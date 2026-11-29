@@ -74,11 +74,16 @@ Watching on a TV instead? See [Nixie on your TV](#nixie-on-your-tv).
   trickplay, and reports to the server as one session.
 - **Skips that learn.** Skip intro and credits, "Skip this every episode?" when a show repeats a part, and online intro
   lookups if you turn them on.
-- **Collections made for you.** The server's collections and playlists, and Nixie's own, made on this PC from the
-  server's libraries: about ten picks a week, each saying why it's there, among them "Next in", "More like" and "More
-  from" picks tied to what you finished and a weekly Spotlight; franchises, keywords and awards, "Acclaimed, not seen
-  yet" and "Under 90 minutes". A collection's order can be reversed. A library's filters add its decades, genre mixes
-  and countries.
+- **Collections made for you, learning from what you watch.** The server's collections and playlists, and Nixie's own,
+  all made on this PC; nothing about your library leaves it.
+  - **More like** rows for what you've been watching.
+  - **Categories:** named categories of films and shows, such as "Crime Dramas from the 1970s". A Categories row picks
+    about 12 for the week from what you watch, and each names up to two of your titles inside.
+  - **A weekly Spotlight** drawn from the directors, actors and studios nearest what you've played.
+  - **Franchises** ordered by where you are in them, plus awards, "Acclaimed, not seen yet" and "Under 90 minutes".
+  - Every tile says why it's there. A collection's order can be reversed. A library's filters add its decades, genre
+    mixes and countries.
+  - Big servers are read gently: the whole library at most once a day, and only what changed otherwise.
 - **A TV diary.** Episodes are logged when you finish them, with half-star ratings and reviews, kept on your PC.
 - **Keyboard, mouse and Narrator.** Shortcuts everywhere (press **?** for the list), back and forward on mouse buttons
   4 and 5, and every card and button read by name.

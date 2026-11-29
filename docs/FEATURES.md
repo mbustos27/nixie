@@ -70,6 +70,29 @@ changed in each version is in [CHANGELOG.md](../CHANGELOG.md); every key is in [
     watched, and an end date when there is one ("TMDb keyword “heist” · 5 films, none watched"). With Wikidata's awards
     on, up to two award badges ("Best Picture winner"). Narrator reads all of it. A pin that has moved on (last week's
     Spotlight) stays in Saved, made again where Nixie can, or marked "Ended" with a way to unpin it.
+- **Collections 2: Made by Nixie learns from what you watch** (1.9):
+  - **More like, for what you're watching:** one row for each show you watched 3 or more episodes of, or finished, in
+    the last 30 days, and each film you finished, newest first, up to six. Titles count as alike only when they share
+    more than a studio or network, and the reason says what they share.
+  - **Categories:** named categories of films and shows ("Crime Dramas from the 1970s", "BBC Sitcoms Made Since 2000").
+    They're made on this PC from the server's genres, networks, decades, countries and keywords, and for shows from what
+    each summary says. Summaries are read once, on this PC.
+    - The Collections page's **Categories** row picks about 12 for the week from what you watch. Each names up to two
+      of your titles inside. A category made of a genre, a network or a decade alone shows only with two or more of
+      your titles inside. Up to six of your categories stay from week to week.
+    - **See all** shows the categories your watching supports, plus one to explore, best fit first and the same all
+      week; A to Z is a click away.
+    - Holiday categories show only in their season: Christmas from 20 November, Thanksgiving from 1 November.
+    - **Settings > Collections > Categories** turns them off, which also stops the summary reading and deletes what it
+      found.
+  - **The weekly Spotlight follows your taste:** drawn from the directors, actors and studios nearest what you've
+    played, and none comes back within 8 weeks.
+  - **Franchises** open on the ones in progress, then the ones you haven't started, then the ones you finished.
+  - **Fairer rankings:** brand-new titles and concert films no longer lead Acclaimed on a handful of ratings, and shows
+    aren't ranked below films for having no critics' ratings.
+  - **Big servers:** Nixie reads the whole library of a server at most once a day; other starts, and R, read only what
+    changed (13 requests where it made about 200 on a server of 190,000 titles).
+  - **Scrolling:** the Collections page moves a full step per wheel notch at any speed, and Page Down works.
 - **Discover** (1.7): **Settings → Look up lists online**, each source off until you turn it on. Award winners and
   finer genres from Wikidata, franchise names from TMDb, and what's trending on Trakt and TMDb, each matched to your
   libraries on this PC: an Awards row and Trending, Popular, Most anticipated and Box office rows on the Collections
