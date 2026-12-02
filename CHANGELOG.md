@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.10.1
+
+The Silo sign-in's words: no "Jellyfin address" on the way to Silo.
+
+- **Signing in at a Silo server** no longer says "Choose a Jellyfin server" or "Jellyfin address". The page shows one
+  heading, "Sign in to Silo", and the address Nixie uses is called Silo's address for apps like Nixie, in the box,
+  for Narrator, in the progress lines and in the messages.
+- **The example address** on the Silo path is a neutral one.
+- Adding a Jellyfin server by its address is unchanged.
+
+**Verified**
+
+- **The change was reviewed** and its findings fixed. They were a doubled heading, two untested progress lines, and a
+  "jellyfin" example address. A test now checks every word the Silo path can show, in any case, for "Jellyfin".
+- **The release build:** Core 6,559 and UI 2,071 tests passed. One timing test failed in the full run and passed on its
+  own. Windows Defender found no threats in the installer or the zip.
+- **The basics gate on the release package:** 120 of 124 jobs. None of the misses is an app bug:
+  - Back took longer than 1.2 s on three pages under the gate's load, as in 1.9.1 and 1.10.0 (a known issue).
+  - One item-buttons check in Drive-in, a season marked watched with the mouse, missed its server call while other work
+    loaded the machine. Rerun on its own, it passed 48 of 48.
+
+**Known issues:** as in 1.10.0, apart from the sign-in's words.
+
 ## 1.10.0
 
 Silo: on a Silo server, Nixie keeps its Silo sign-in, reads Silo's own catalog for keywords, critics' scores and box

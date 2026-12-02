@@ -103,7 +103,7 @@ public class JellyfinAuthenticationService(IJellyfinClient jellyfinClient,
 
 	internal const string WebPageText = "This address answered with a web page, not a Jellyfin server. Check the address with whoever runs the server.";
 
-	internal const string SiloPageText = "This is a Silo server's own address. Nixie signs in to Silo through its Jellyfin address; ask the server's owner for it (often the old Jellyfin address).";
+	internal const string SiloPageText = "This is a Silo server's own address. Nixie signs in to Silo through Silo's address for apps like Nixie; ask the server's owner for it (often the address the server had before Silo).";
 
 	/// <summary>
 	/// Nixie 1.9.1 (silo): the words for an address that answered HTML. A page that is clearly Silo's (not on :8096 already) may

@@ -49,7 +49,8 @@
                     Foreground="{ThemeResource GlassTextSecondaryBrush}"
                     Style="{ThemeResource BodyTextBlockStyle}"
                     Text="Choose a Jellyfin server"
-                    TextAlignment="Center" />
+                    TextAlignment="Center"
+                    Visibility="{x:Bind ViewModel.Silo.IsClosed, Converter={StaticResource BooleanToVisibilityConverter}, Mode=OneWay}" />
             </StackPanel>
 
             <StackPanel Margin="{StaticResource MediumBottomMargin}" Visibility="{x:Bind local:SelectServerPage.SavedServersShown(ViewModel.HasServers, ViewModel.Silo.IsOpen), Mode=OneWay}">
@@ -325,9 +326,9 @@
                 <StackPanel Spacing="10" Visibility="{x:Bind ViewModel.Silo.NeedsJellyfinAddress, Converter={StaticResource BooleanToVisibilityConverter}, Mode=OneWay}">
                     <TextBox
                         x:Name="SiloAddressBox"
-                        AutomationProperties.Name="Jellyfin address"
-                        Header="Jellyfin address"
-                        PlaceholderText="https://jellyfin.example.com:8920"
+                        AutomationProperties.Name="Silo's address for apps like Nixie"
+                        Header="Silo's address for apps like Nixie"
+                        PlaceholderText="https://media.example.com:8920"
                         Text="{x:Bind ViewModel.Silo.JellyfinAddress, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                     <Button
                         HorizontalAlignment="Center"

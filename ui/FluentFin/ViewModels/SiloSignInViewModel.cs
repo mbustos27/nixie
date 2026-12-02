@@ -28,9 +28,9 @@ namespace FluentFin.ViewModels;
 /// </summary>
 public partial class SiloSignInViewModel(IJellyfinAuthenticationService authentication, ILogger<SiloSignInViewModel>? logger = null) : ObservableObject
 {
-	public const string LayerOff = "This Silo server has its Jellyfin layer turned off, so Nixie can't sign in to it. Only the server's owner can turn it on.";
+	public const string LayerOff = "This Silo server has its address for apps like Nixie turned off, so Nixie can't sign in to it. Only the server's owner can turn it on.";
 
-	public const string NoAddress = "Silo didn't give an address that answers as a Jellyfin server. If you know the server's Jellyfin address, enter it here.";
+	public const string NoAddress = "Silo didn't give an address for apps like Nixie that answers. If you know it, enter Silo's address for apps like Nixie here.";
 
 	public const string WrongPassword = "Wrong username or password. Check both (the password is case-sensitive) and try again, or use a code instead.";
 
@@ -40,7 +40,7 @@ public partial class SiloSignInViewModel(IJellyfinAuthenticationService authenti
 
 	public const string CodeDenied = "The sign-in was declined on the other device. Use a code again to start over.";
 
-	public const string QuickConnectFailed = "Nixie couldn't sign in through this Silo server's Jellyfin layer. Try again; if it keeps happening, the app's log has the details.";
+	public const string QuickConnectFailed = "Nixie couldn't sign in through this Silo server's address for apps like Nixie. Try again; if it keeps happening, the app's log has the details.";
 
 	/// <summary>1.10 (silo, B0): "Sign in to Silo too" signed in, but the session couldn't be kept on this PC (it is ended).</summary>
 	public const string KeepFailed = "Nixie signed in to Silo but couldn't keep the sign-in on this PC. Try again; if it keeps happening, the app's log has the details.";
@@ -145,7 +145,7 @@ public partial class SiloSignInViewModel(IJellyfinAuthenticationService authenti
 	[NotifyPropertyChangedFor(nameof(ConfirmText))]
 	public partial string PendingAddress { get; set; } = "";
 
-	public string ConfirmText => $"Silo says its Jellyfin address is {PendingAddress}, which isn't the address you typed. Nixie would sign in there with this Silo account. Use it?";
+	public string ConfirmText => $"Silo serves apps like Nixie at {PendingAddress}, a different address from the one you typed. Nixie browses and plays through it, signed in with this Silo account. Use it?";
 
 	// ---- seams (tests) ----
 	// the review's nit: the panel's native requests on a budget too (a pause Silo asks for holds them all); before a sign-in there is no
@@ -175,7 +175,7 @@ public partial class SiloSignInViewModel(IJellyfinAuthenticationService authenti
 	internal Func<SiloConnectInfo, bool>? SameServer { get; set; }
 
 	/// <summary>1.10 (silo, the review's Minor 9): "Sign in to Silo too" at a Silo that isn't this server.</summary>
-	public const string NotThisServer = "That Silo server isn't the server Nixie is signed in to here (its Jellyfin address is another one), so the sign-in wasn't kept. Enter the Silo address of this server.";
+	public const string NotThisServer = "That Silo server isn't the server Nixie is signed in to here (its address for apps like Nixie is another one), so the sign-in wasn't kept. Enter the Silo address of this server.";
 
 	/// <summary>
 	/// 1.10 (silo, B2's review of B0): "Sign in to Silo too" as another account or profile than the Jellyfin user Nixie is signed in as
@@ -681,7 +681,7 @@ public partial class SiloSignInViewModel(IJellyfinAuthenticationService authenti
 	/// <summary>Asks where the Jellyfin layer is, and what to do with the address it names.</summary>
 	private async Task Handoff(CancellationToken ct)
 	{
-		SetStatus("Asking Silo where its Jellyfin address is…");
+		SetStatus("Asking Silo for its address for apps like Nixie…");
 		_info = await Api().ConnectInfoAsync(_token!, ct);
 		if (!_info.Enabled)
 		{
@@ -767,7 +767,7 @@ public partial class SiloSignInViewModel(IJellyfinAuthenticationService authenti
 			var text = JellyfinAddress.Trim();
 			if (!Uri.TryCreate(text, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https") || uri.UserInfo.Length > 0)
 			{
-				FailAsk($"“{text}” is not a full address. Start it with http:// or https://, for example https://jellyfin.example.com:8920.");
+				FailAsk($"“{text}” is not a full address. Start it with http:// or https://, for example https://media.example.com:8920.");
 				return;
 			}
 
@@ -779,7 +779,7 @@ public partial class SiloSignInViewModel(IJellyfinAuthenticationService authenti
 				return;
 			}
 
-			FailAsk($"{uri.Authority} didn't answer as a Jellyfin server. Check the address and port, then try again.");
+			FailAsk($"{uri.Authority} didn't answer as Silo's address for apps like Nixie. Check the address and port, then try again.");
 		}
 		catch (OperationCanceledException)
 		{
@@ -811,7 +811,7 @@ public partial class SiloSignInViewModel(IJellyfinAuthenticationService authenti
 	private async Task SignInThere(string jellyfinUrl, PublicSystemInfo info, CancellationToken ct)
 	{
 		var server = BuildServer(jellyfinUrl, info);
-		SetStatus("Signing in through Silo's Jellyfin address…");
+		SetStatus("Signing in through Silo's address for apps like Nixie…");
 		var clock = System.Diagnostics.Stopwatch.StartNew();
 		var (api, token, profileId, profileToken) = (Api(), _token!, _profileId!, _profileToken); // the session may be ended meanwhile (Cancel, leaving)
 		try

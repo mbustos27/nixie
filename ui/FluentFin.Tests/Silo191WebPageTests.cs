@@ -79,7 +79,7 @@ public sealed class Silo191WebPageTests : IDisposable
 		var (_, error) = await JellyfinAuthenticationService.GetPublicInfo(_url);
 
 		Assert.Equal(JellyfinAuthenticationService.SiloPageText, error);
-		Assert.Equal("This is a Silo server's own address. Nixie signs in to Silo through its Jellyfin address; ask the server's owner for it (often the old Jellyfin address).", error);
+		Assert.Equal("This is a Silo server's own address. Nixie signs in to Silo through Silo's address for apps like Nixie; ask the server's owner for it (often the address the server had before Silo).", error);
 		Assert.DoesNotContain("8096", error); // no port is promised
 	}
 

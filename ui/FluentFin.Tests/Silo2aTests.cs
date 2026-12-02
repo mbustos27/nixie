@@ -128,6 +128,7 @@ public sealed class Silo2aTests
 		public string? SavedSiloUrl;
 		public SiloSignInViewModel Vm { get; }
 		public List<TimeSpan> Waits { get; } = [];
+		public List<string> Statuses { get; } = []; // every StatusText the page showed, in order
 		public DateTimeOffset Clock = DateTimeOffset.UnixEpoch;
 		public ListLogger Log { get; } = new();
 
@@ -158,6 +159,11 @@ public sealed class Silo2aTests
 					Clock += wait; // the wait passes, so a deadline can be reached
 					return Task.CompletedTask;
 				}),
+			};
+			Vm.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(SiloSignInViewModel.StatusText) && Vm.StatusText.Length > 0)
+					Statuses.Add(Vm.StatusText);
 			};
 			Vm.Begin(Silo);
 		}
@@ -296,6 +302,9 @@ public sealed class Silo2aTests
 		await run.Vm.UseAddressCommand.ExecuteAsync(null);
 
 		Assert.Equal("http://typed.test:8096", run.Saved!.PublicUrl);
+		Assert.Contains("Asking Silo for its address for apps like Nixie…", run.Statuses);
+		Assert.Contains("Signing in through Silo's address for apps like Nixie…", run.Statuses);
+		Assert.DoesNotContain(run.Statuses, s => s.Contains("jellyfin", StringComparison.OrdinalIgnoreCase));
 		Assert.False(run.Vm.IsOpen);
 		Assert.True(run.Server.Called("/api/v2/auth/logout"));
 	}
@@ -311,7 +320,7 @@ public sealed class Silo2aTests
 
 		await run.Vm.UseAddressCommand.ExecuteAsync(null);
 
-		Assert.Equal("typed.test:1 didn't answer as a Jellyfin server. Check the address and port, then try again.", run.Vm.ErrorMessage);
+		Assert.Equal("typed.test:1 didn't answer as Silo's address for apps like Nixie. Check the address and port, then try again.", run.Vm.ErrorMessage);
 		Assert.True(run.Vm.NeedsJellyfinAddress);
 		Assert.Null(run.Saved);
 	}
@@ -585,6 +594,48 @@ public sealed class Silo2aTests
 	}
 
 	[Fact]
+	public void TheSiloPath_NeverShowsTheWordJellyfin_InAnyCase()
+	{
+		var xaml = File.ReadAllText(FindUp(Path.Combine("ui", "FluentFin", "Views", "SelectServerPage.xaml")));
+		// the page's plain header is hidden while the Silo panel is open (the panel keeps its own "Sign in to Silo" heading), whole binding
+		Assert.Contains("Text=\"Choose a Jellyfin server\"\r\n                    TextAlignment=\"Center\"\r\n                    Visibility=\"{x:Bind ViewModel.Silo.IsClosed, Converter={StaticResource BooleanToVisibilityConverter}, Mode=OneWay}\"", xaml.Replace("\r\n", "\n").Replace("\n", "\r\n"));
+		Assert.Single(System.Text.RegularExpressions.Regex.Matches(xaml, "Sign in to Silo\""));
+
+		// every user-visible attribute inside the Silo panel
+		var panel = xaml[xaml.IndexOf("x:Name=\"SiloPanel\"", StringComparison.Ordinal)..];
+		var shown = System.Text.RegularExpressions.Regex.Matches(panel, "\\b(?:Text|Header|PlaceholderText|Content|Name|ToolTipService\\.ToolTip)=\"([^\"{][^\"]*)\"")
+			.Select(m => m.Groups[1].Value).ToList();
+		Assert.Contains("Silo's address for apps like Nixie", shown);
+		Assert.DoesNotContain(shown, s => s.Contains("jellyfin", StringComparison.OrdinalIgnoreCase));
+
+		// every string the view model can put on the page
+		var strings = typeof(SiloSignInViewModel).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
+			.Where(f => f.IsLiteral && f.FieldType == typeof(string)).Select(f => (string)f.GetRawConstantValue()!).ToList();
+		Assert.NotEmpty(strings);
+		strings.Add(new SiloSignInViewModel(new Mock<IJellyfinAuthenticationService>().Object).ConfirmText);
+		strings.Add(SiloSignInViewModel.NotThisProfile("Kid"));
+		strings.Add(SiloSignInViewModel.NotThisProfile(""));
+		Assert.DoesNotContain(strings, s => s.Replace("Kid", "").Contains("jellyfin", StringComparison.OrdinalIgnoreCase));
+	}
+
+	[Fact]
+	public async Task TheSiloPath_TheTypedAddressMessages_NeverSayJellyfin()
+	{
+		var run = new Run();
+		run.Server.PublicUrl = "";
+		await run.PasswordSignIn();
+		run.Vm.JellyfinAddress = "typed.test:1";
+		await run.Vm.UseAddressCommand.ExecuteAsync(null);
+		Assert.Contains("not a full address", run.Vm.ErrorMessage);
+		Assert.DoesNotContain("jellyfin", run.Vm.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+		run.JellyfinAnswers = false;
+		run.Vm.JellyfinAddress = "http://typed.test:1";
+		await run.Vm.UseAddressCommand.ExecuteAsync(null);
+		Assert.DoesNotContain("jellyfin", run.Vm.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+		Assert.DoesNotContain(run.Statuses, s => s.Contains("jellyfin", StringComparison.OrdinalIgnoreCase));
+	}
+
+	[Fact]
 	public void Major1_TheSavedServersAndFind_StayOutOfTheWayWhileTheSiloPanelIsOpen()
 	{
 		var xaml = File.ReadAllText(FindUp(Path.Combine("ui", "FluentFin", "Views", "SelectServerPage.xaml")));
@@ -634,6 +685,8 @@ public sealed class Silo2aTests
 
 		Assert.True(run.Vm.ConfirmingAddress);
 		Assert.Contains("http://elsewhere.test:8096", run.Vm.ConfirmText);
+		Assert.Equal("Silo serves apps like Nixie at http://elsewhere.test:8096, a different address from the one you typed. Nixie browses and plays through it, signed in with this Silo account. Use it?", run.Vm.ConfirmText);
+		Assert.DoesNotContain("Jellyfin", run.Vm.ConfirmText);
 		Assert.Empty(run.JellyfinAsked);   // not even the GET
 		run.Auth.Verify(x => x.GetQuickConnectCode(It.IsAny<SavedServer>()), Times.Never);
 		run.Auth.Verify(x => x.Authenticate(It.IsAny<SavedServer>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>()), Times.Never); // the password goes nowhere
