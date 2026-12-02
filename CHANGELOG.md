@@ -39,6 +39,9 @@ sets, and looks up trailers on TMDb when the server lists none.
     1.9.1 (a known issue);
   - one scroll check in Editorial didn't reach the end in time. It passed in all four themes when rerun;
   - one scroll stress in Drive-in hit the known WinUI crash in its library under synthetic jumps (1.7.3's).
+- The upgrade, in Windows Sandbox as a standard user, right after publishing (9:47 to 10:02 PM): passed, every check.
+  1.10.0 installs over 1.9.1 and keeps its data; Restart to update installs quietly and opens Nixie again; and 1.9.1's
+  own Restart to update brings 1.10.0, which says "Updated".
 
 **Known issues:**
 
