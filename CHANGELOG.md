@@ -55,6 +55,7 @@ address. Plus fixes: the player says why when nothing can play, instead of a bla
   - one scroll stress in Drive-in hit the known WinUI crash in its library under synthetic jumps (1.7.3's, below).
 
   The row checks at full size, the scroll checks and both keyboard-focus checks passed in all four themes.
+- The upgrade, in Windows Sandbox as a standard user, right after publishing (5:55 to 6:09 PM): passed, every check.\n  1.9.1 installs over 1.9.0 and keeps its data; Restart to update installs quietly and opens Nixie again; and 1.9.0's\n  own Restart to update brings 1.9.1, which says "Updated".
 
 **Known issues:**
 
