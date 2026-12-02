@@ -93,6 +93,9 @@ public sealed class AnswerWatch : DelegatingHandler
 			throw;
 		}
 
+		RetryAfterHeader.Note(response); // 1.9.1 (silo): the wait a 429 or 503 asks for, which Kiota's retries consume
+		await PlaybackRefusal.Look(request, response); // 1.9.1 (silo): a PlaybackInfo the server refuses with its reason named
+		await SignInRefusal.Look(request, response); // 1.9.1 (leftovers): a sign-in refused for a temporary password
 		trace?.Answered(response.StatusCode, response.Content?.Headers.ContentType?.MediaType);
 		return response;
 	}

@@ -183,7 +183,7 @@ public sealed class JellyfinClientMpvRequestTests : IAsyncLifetime
 		Assert.NotNull(SessionInfo.Plugins);
 		Assert.Empty(SessionInfo.Plugins);
 		Assert.DoesNotContain(_log.Entries, x => x.Level >= LogLevel.Error);
-		Assert.Contains(_log.Entries, x => x.Level == LogLevel.Debug && x.Message.Contains("plugins", StringComparison.OrdinalIgnoreCase) && x.Message.Contains(status.ToString(), StringComparison.Ordinal));
+		Assert.Contains(_log.Entries, x => x.Level == LogLevel.Information && x.Message.Contains("plugin", StringComparison.OrdinalIgnoreCase) && x.Message.Contains(status.ToString(), StringComparison.Ordinal));
 	}
 
 	[Fact]
@@ -198,13 +198,16 @@ public sealed class JellyfinClientMpvRequestTests : IAsyncLifetime
 	}
 
 	[Fact]
-	public async Task Plugins_ThatFailOtherwise_AreStillAnError()
+	public async Task Plugins_ThatFailOtherwise_AreNoneAndAWarning_NotAnUnhandledError()
 	{
+		// 1.9.1 leftovers: it logged "[ERR] Unhandled exception" with the stack after every sign-in
 		_server.Respond("/Plugins", 500, "");
 
 		await LogIn();
 
-		Assert.Contains(_log.Entries, x => x.Level == LogLevel.Error);
+		Assert.Empty(SessionInfo.Plugins);
+		Assert.Contains(_log.Entries, x => x.Level == LogLevel.Warning && x.Message.Contains("plugin list", StringComparison.Ordinal));
+		Assert.DoesNotContain(_log.Entries, x => x.Level >= LogLevel.Error);
 	}
 }
 
@@ -231,6 +234,11 @@ internal sealed class FakeJellyfin : IDisposable
 	public IReadOnlyList<FakeRequest> ApiRequests => [.. _requests.Where(x => !x.Path.Equals("/socket", StringComparison.OrdinalIgnoreCase))];
 
 	public void Respond(string path, int status, string body) => _responses[path] = (status, body);
+
+	/// <summary>Nixie 1.9.1 (silo): an answer worked out per request (a server that caps its pages, or asks for a wait): status, body, and headers.</summary>
+	public void Respond(string path, Func<FakeRequest, (int Status, string Body, IReadOnlyDictionary<string, string>? Headers)> answer) => _dynamic[path] = answer;
+
+	private readonly ConcurrentDictionary<string, Func<FakeRequest, (int Status, string Body, IReadOnlyDictionary<string, string>? Headers)>> _dynamic = new(StringComparer.OrdinalIgnoreCase);
 
 	public void Start()
 	{
@@ -273,12 +281,21 @@ internal sealed class FakeJellyfin : IDisposable
 				sent = await reader.ReadToEndAsync();
 			}
 
-			_requests.Enqueue(new FakeRequest(context.Request.HttpMethod, url.AbsolutePath, url.ToString(), System.Web.HttpUtility.ParseQueryString(url.Query), sent,
-				context.Request.Headers["Authorization"] ?? context.Request.Headers["X-Emby-Authorization"], context.Request.UserAgent));
-			var (status, body) = _responses.TryGetValue(url.AbsolutePath, out var response) ? response : (404, "");
+			var seen = new FakeRequest(context.Request.HttpMethod, url.AbsolutePath, url.ToString(), System.Web.HttpUtility.ParseQueryString(url.Query), sent,
+				context.Request.Headers["Authorization"] ?? context.Request.Headers["X-Emby-Authorization"], context.Request.UserAgent);
+			_requests.Enqueue(seen);
+			IReadOnlyDictionary<string, string>? headers = null;
+			var (status, body) = _dynamic.TryGetValue(url.AbsolutePath, out var dynamic)
+				? ((Func<(int, string)>)(() => { var a = dynamic(seen); headers = a.Headers; return (a.Status, a.Body); }))()
+				: _responses.TryGetValue(url.AbsolutePath, out var response) ? response : (404, "");
 			try
 			{
 				context.Response.StatusCode = status;
+				foreach (var h in headers ?? new Dictionary<string, string>())
+				{
+					context.Response.Headers[h.Key] = h.Value;
+				}
+
 				if (body.Length > 0)
 				{
 					var bytes = Encoding.UTF8.GetBytes(body);

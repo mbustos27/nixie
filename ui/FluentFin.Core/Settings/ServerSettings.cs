@@ -24,6 +24,13 @@ public class SavedServer
 	/// (a data folder from 1.7.3 or earlier) keeps the old rule: one server with one saved user.
 	/// </summary>
 	public DateTimeOffset? LastSignIn { get; set; }
+
+	/// <summary>
+	/// Nixie 1.9.1 (silo, step 2a): the Silo address this server was added from (the address Silo's own API answers at), "" for a server
+	/// that was not. The server's own address is its Jellyfin-compatible layer; this one is kept for Silo's extras (step 2b). Older
+	/// Nixie versions ignore it.
+	/// </summary>
+	public string SiloUrl { get; set; } = "";
 }
 
 public class SavedUser

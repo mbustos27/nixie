@@ -1,4 +1,5 @@
 using CommunityToolkit.WinUI;
+using Microsoft.Extensions.Logging;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -8,6 +9,8 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Windows.Foundation;
 using Windows.System;
+using UiDispatch = FluentFin.Services.UiDispatch;
+using UiTrail = FluentFin.Services.UiTrail;
 
 namespace FluentFin.Controls;
 
@@ -44,7 +47,10 @@ public sealed partial class ShelfRow : UserControl
 	internal static IEnumerable<ShelfRow> Shown => s_rows.Where(r => r.IsShown);
 
 	/// <summary>The item of the row's remembered card (the last focused or pressed), or null.</summary>
-	internal object? LastItem => Repeater.ItemsSourceView is { } view && _lastIndex >= 0 && _lastIndex < view.Count ? view.GetAt(_lastIndex) : null;
+	internal object? LastItem => ItemAt(_memory.Index);
+
+	/// <summary>The item at <paramref name="index"/>, or null.</summary>
+	private object? ItemAt(int index) => Repeater.ItemsSourceView is { } view && index >= 0 && index < view.Count ? view.GetAt(index) : null;
 
 	/// <summary>Seaglass 1.1.4: focuses the card of the first item that <paramref name="match"/> finds (Back to Home); false when none.</summary>
 	internal bool FocusItem(Func<object, bool> match, FocusState state)
@@ -65,7 +71,8 @@ public sealed partial class ShelfRow : UserControl
 		return false;
 	}
 
-	private int _lastIndex = -1;
+	// the remembered card (the last focused or pressed), followed by what it is (Nixie 1.9.1, fix2: RowMemory)
+	private readonly RowMemory _memory = new();
 	private bool _directed;
 	private ScrollViewer? _pageScroller;
 
@@ -85,7 +92,11 @@ public sealed partial class ShelfRow : UserControl
 
 			UpdateNames();
 		};
-		Unloaded += (_, _) => s_rows.Remove(this);
+		Unloaded += (_, _) =>
+		{
+			s_rows.Remove(this);
+			StopTimers(); // Nixie 1.9.1 (fix2): what the row had under way for the keyboard ends with it
+		};
 
 		// Nixie 1.7.4: the arrows at the row's ends on hover, the wheel (the page's while it can move, else the row's) and a
 		// mouse drag: the one behaviour of every row and strip (EdgeScroller)
@@ -101,7 +112,7 @@ public sealed partial class ShelfRow : UserControl
 		{
 			if (IndexOf(e.OriginalSource as DependencyObject) is >= 0 and var index)
 			{
-				_lastIndex = index;
+				_memory.Remember(index, ItemAt(index));
 				LastUsed = this;
 			}
 		}), true);
@@ -120,7 +131,7 @@ public sealed partial class ShelfRow : UserControl
 		// that ever showed it alive, one more film page (10 to 13 MB) for each Back or return from the player
 		_watch = new LoadedSourceWatch(Source_CollectionChanged);
 		Services.WhileLoaded.Hold(this, () => _watch.Loaded(IsLoaded ? ItemsSource : null), _watch.Unloaded);
-		RegisterPropertyChangedCallback(ItemsSourceProperty, (_, _) => { _lastIndex = -1; _watch.SourceChanged(ItemsSource, IsLoaded); DispatcherQueue.TryEnqueue(() => { UpdateNames(); _edge.UpdateArrows(); }); });
+		RegisterPropertyChangedCallback(ItemsSourceProperty, (_, _) => { _memory.Forget(); StopTimers(); _watch.SourceChanged(ItemsSource, IsLoaded); DispatcherQueue.TryEnqueue(() => { UpdateNames(); _edge.UpdateArrows(); }); });
 	}
 
 	private readonly LoadedSourceWatch _watch;
@@ -132,97 +143,269 @@ public sealed partial class ShelfRow : UserControl
 	/// </summary>
 	private void Source_CollectionChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
 	{
-		// Nixie 1.8 (the re-review): and a card replaced where it is (Home's Made by Nixie row taking a new lineup's
-		// collection): the keyboard on it goes to the card in its place, not out of the window
-		var replaced = e.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Replace;
-		// 1.8 (BH-180-M1): a row that takes a newer one's tiles in place (the Collections page's This week when the people come
-		// in) puts tiles in before the remembered one and moves it: the remembered card is the same card at its new place, and a
-		// moved card the keyboard was on keeps it
-		if (e.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Add)
+		// Nixie 1.9.1 (fix2): once the repeater has the change, every card's place in the row again (StampPlaces)
+		_ = UiDispatch.Enqueue(DispatcherQueue, "a row's places after its cards changed", StampPlaces);
+
+		// where the keyboard is right after the change (the repeater handles it first: a card it took out with the keyboard has
+		// handed it to a neighbour): in the row, or outside the page (a popup: the menu of the row's remembered card, a gone card)
+		var root = XamlRoot;
+		var focused = root is not null ? FocusManager.GetFocusedElement(root) as DependencyObject : null;
+		var place = PlaceOf(focused);
+		var inRow = place == RowMemory.Place.InRow;
+		var inMenu = place is RowMemory.Place.InMenu or RowMemory.Place.InDialog or RowMemory.Place.Gone && ReferenceEquals(LastUsed, this);
+		var state = inRow && focused is Control { FocusState: FocusState.Keyboard } ? FocusState.Keyboard : FocusState.Programmatic;
+
+		// 1.8 (BH-180-M1), 1.9.1 (fix2, the review's Major): the remembered card followed by what it is (RowMemory): a row taking
+		// newer tiles in place (This week when the people come in) keeps the keyboard on its card, moved, shifted or renamed.
+		// Each decision ends the earlier ones (RowMemory.IsCurrent): only the latest acts
+		var decision = _memory.Changed(e, CurrentItems(), inRow || inMenu);
+		if (_memory.Waiting)
 		{
-			_lastIndex = RowPaging.IndexAfterInsert(_lastIndex, e.NewStartingIndex, e.NewItems?.Count ?? 1);
+			_ = UiDispatch.Enqueue(DispatcherQueue, "a row's change is over", _memory.Settled);
+		}
+
+		if (root is null)
+		{
 			return;
 		}
 
-		if (e.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Move)
+		switch (decision.Act)
 		{
-			var was = _lastIndex;
-			_lastIndex = RowPaging.IndexAfterMove(_lastIndex, e.OldStartingIndex, e.NewStartingIndex);
-			if (was >= 0 && was == e.OldStartingIndex && XamlRoot is { } at)
+			case RowMemory.Act.KeyboardBack when decision.Item is { } back:
+				FocusLog("took out the card with the keyboard and put it back at {Index} (the keyboard {Place})", decision.Index, place);
+				KeyboardBack(decision, back, state);
+				break;
+			case RowMemory.Act.Leaving:
+				HandOn(decision, state);
+				break;
+			case RowMemory.Act.Replaced:
+				// Nixie 1.8 (the re-review): a card replaced where it is (Home's Made by Nixie row taking a new lineup's
+				// collection; 1.9.1: a tile renamed, the Franchises row): the keyboard on it goes to the card in its place
+				RefocusReplaced(root, decision);
+				break;
+			case RowMemory.Act.Moved:
+				Refocus(root, decision, decision.Index, "a moved card's focus");
+				break;
+		}
+	}
+
+	/// <summary>The row's items as a list (RowMemory's), as they are now.</summary>
+	private System.Collections.IList CurrentItems()
+	{
+		if (ItemsSource is System.Collections.IList list)
+		{
+			return list;
+		}
+
+		var items = new List<object?>();
+		if (Repeater.ItemsSourceView is { } view)
+		{
+			for (var i = 0; i < view.Count; i++)
 			{
-				Refocus(at, _lastIndex, "a moved card's focus");
+				items.Add(view.GetAt(i));
+			}
+		}
+
+		return items;
+	}
+
+	/// <summary>
+	/// Nixie 1.9.1 (fix2): where the keyboard is, for the row's timers (RowMemory.KeyboardBackTakes, HandOnTakes): on nothing,
+	/// on this row's cards (or one it holds no longer shown), in a menu or flyout, in another popup (a ContentDialog: F1's
+	/// Shortcuts sheet), elsewhere in the window, or on an element no longer in it.
+	/// </summary>
+	private RowMemory.Place PlaceOf(DependencyObject? at)
+	{
+		if (at is null)
+		{
+			return RowMemory.Place.Nowhere;
+		}
+
+		if (IsInside(at, Repeater))
+		{
+			return RowMemory.Place.InRow;
+		}
+
+		if (XamlRoot is not { } root)
+		{
+			return RowMemory.Place.Gone;
+		}
+
+		foreach (var popup in VisualTreeHelper.GetOpenPopupsForXamlRoot(root))
+		{
+			if (IsInside(at, popup) || (popup.Child is { } child && IsInside(at, child)))
+			{
+				return popup.Child is MenuFlyoutPresenter or FlyoutPresenter ? RowMemory.Place.InMenu : RowMemory.Place.InDialog;
+			}
+		}
+
+		return root.Content is { } content && IsInside(at, content) ? RowMemory.Place.OnPage : RowMemory.Place.Gone;
+	}
+
+	private bool MenuOpen(XamlRoot root) => VisualTreeHelper.GetOpenPopupsForXamlRoot(root).Any(p => p.Child is MenuFlyoutPresenter or FlyoutPresenter);
+
+	/// <summary>
+	/// Seaglass 1.1.4: the card the user was on leaves the row (Remove from Continue Watching, from its menu): once the menu is
+	/// closed (it gives the focus back to the card it came from, which is gone), the focus goes to the card that took its place
+	/// (or the new last one), not out of the window. A row left empty leaves it to the page. Nixie 1.9.1 (fix2): only while this
+	/// decision is the row's latest (a card put straight back, renamed or moved again has a newer one), and never out of a
+	/// dialog or from anything else the user is on (RowMemory.HandOnTakes).
+	/// </summary>
+	private void HandOn(RowMemory.Decision decision, FocusState state)
+	{
+		var tries = 0;
+		Every60Ms("a gone card's keyboard handed on", () =>
+		{
+			if (!_memory.IsCurrent(decision) || !IsLoaded || XamlRoot is not { } xamlRoot || Count == 0)
+			{
+				return true;
 			}
 
-			return;
-		}
+			var place = PlaceOf(FocusManager.GetFocusedElement(xamlRoot) as DependencyObject);
+			if (RowMemory.HandOnWaits(place, MenuOpen(xamlRoot)) && ++tries < 30)
+			{
+				return false; // the menu (or a dialog) is still closing
+			}
 
-		if ((e.Action != System.Collections.Specialized.NotifyCollectionChangedAction.Remove && !replaced) || XamlRoot is not { Content: { } content } root)
-		{
-			return;
-		}
+			if (decision.Item is { } item && RowMemory.IndexOf(CurrentItems(), item) >= 0)
+			{
+				return true; // put straight back: not gone
+			}
 
-		if (replaced)
-		{
-			RefocusReplaced(root, e.OldStartingIndex);
-			return;
-		}
+			if (!RowMemory.HandOnTakes(place))
+			{
+				FocusLog("leaves the keyboard where it is ({Place})", place);
+				return true;
+			}
 
-		// the card may be off the repeater's books already (it handles the change first): inside it is enough; or the
-		// focus is in the menu of the row's remembered card (a menu is a popup, outside the page's tree)
-		var focused = FocusManager.GetFocusedElement(root) as DependencyObject;
-		var inRow = IsInside(focused, Repeater);
-		var inMenu = focused is not null && !IsInside(focused, content) && e.OldStartingIndex == _lastIndex && ReferenceEquals(LastUsed, this);
-		if (!inRow && !inMenu)
-		{
-			return;
-		}
+			Repeater.UpdateLayout();
+			var to = RowPaging.FocusAfterRemoval(decision.Index, decision.Removed, Count);
+			FocusLog("hands the keyboard on to the card at {Index}: its card is gone (the keyboard {Place})", to, place);
+			FocusIndex(to, state);
+			return true;
+		});
+	}
 
-		var index = _lastIndex >= 0 ? _lastIndex : e.OldStartingIndex;
-		var removed = e.OldStartingIndex;
-		var state = inRow && focused is Control { FocusState: FocusState.Keyboard } ? FocusState.Keyboard : FocusState.Programmatic;
-		var tries = 0;
+	/// <summary>
+	/// Nixie 1.9.1 (fix2): <paramref name="tick"/> every 60 ms until it says it is done (true). The timer is held by the row
+	/// while it runs (a timer only a local holds can be collected before it ticks: in one Editorial run in two the keyboard
+	/// stayed on the neighbour the repeater gave it, the people step's allocations having collected KeyboardBack's timer), goes
+	/// through UiDispatch.Tick (nothing once the app is closing, never a throw out of the tick), stops when a tick throws, and
+	/// ends with the row (StopTimers: unloaded, or its items replaced).
+	/// </summary>
+	private void Every60Ms(string what, Func<bool> tick)
+	{
 		var timer = DispatcherQueue.CreateTimer();
 		timer.Interval = TimeSpan.FromMilliseconds(60);
-		timer.Tick += (t, _) =>
+		_timers.Add(timer);
+		timer.Tick += UiDispatch.Tick(what, () =>
 		{
-			if (App.IsClosing)
+			var done = true; // (a tick that throws is done)
+			try
 			{
-				return; // 1.7.3 fix round (the close crash's class): nothing in the window's teardown
+				done = tick();
 			}
-
-			if (XamlRoot is not { Content: { } now } xamlRoot || Count == 0)
+			finally
 			{
-				t.Stop();
-				return;
+				if (done)
+				{
+					StopTimer(timer);
+				}
 			}
-
-			if (VisualTreeHelper.GetOpenPopupsForXamlRoot(xamlRoot).Any(p => p.Child is MenuFlyoutPresenter or FlyoutPresenter) && ++tries < 30)
-			{
-				return; // the menu is still closing
-			}
-
-			t.Stop();
-			var at = FocusManager.GetFocusedElement(xamlRoot) as DependencyObject;
-			if (at is null || IsInside(at, Repeater) || !IsInside(at, now))
-			{
-				Repeater.UpdateLayout();
-				FocusIndex(RowPaging.FocusAfterRemoval(index, removed, Count), state);
-			}
-		};
+		});
 		timer.Start();
 	}
 
-	// Nixie 1.8 (the re-review): the card the keyboard was on was replaced: once the repeater has made the new one, it takes the focus
-	private void RefocusReplaced(XamlRoot root, int replaced)
+	private void StopTimer(Microsoft.UI.Dispatching.DispatcherQueueTimer timer)
 	{
-		if (RowPaging.FocusAfterReplace(_lastIndex, replaced, Count) is >= 0 and var index)
+		timer.Stop();
+		_timers.Remove(timer);
+	}
+
+	/// <summary>Nixie 1.9.1 (fix2): the row's timers end (it left the window, or shows other items).</summary>
+	private void StopTimers()
+	{
+		foreach (var timer in _timers)
 		{
-			Refocus(root, index, "a replaced card's focus");
+			timer.Stop();
+		}
+
+		_timers.Clear();
+	}
+
+	// the row's running timers (Every60Ms), held until they are done
+	private readonly HashSet<Microsoft.UI.Dispatching.DispatcherQueueTimer> _timers = [];
+
+	/// <summary>
+	/// Nixie 1.9.1 (fix2, the review's Major and its Minor 3): the card with the keyboard taken out and put straight back (a
+	/// tile moved: CollectionsRow.Take) has the keyboard back, at its place now, while this decision is the row's latest. It
+	/// waits for a menu opened on the card before (the menu gives the focus back to the card it came from, which the repeater
+	/// no longer shows) or a dialog (F1's Shortcuts sheet) to close, then takes the keyboard only from nowhere or this row
+	/// (RowMemory.KeyboardBackTakes): the keyboard taken elsewhere in the meantime (another row, the top bar) stays there.
+	/// </summary>
+	private void KeyboardBack(RowMemory.Decision decision, object item, FocusState state)
+	{
+		var ticks = 0;
+		Every60Ms("a moved card's keyboard back", () =>
+		{
+			if (!_memory.IsCurrent(decision) || !IsLoaded || XamlRoot is not { } xamlRoot || ++ticks > 3000)
+			{
+				return true; // (3000 ticks: a menu left open three minutes; the card is still here, so nothing is handed on)
+			}
+
+			var at = FocusManager.GetFocusedElement(xamlRoot) as DependencyObject;
+			var place = PlaceOf(at);
+			if (RowMemory.KeyboardBackWaits(place, MenuOpen(xamlRoot)))
+			{
+				if (ticks == 1)
+				{
+					FocusLog("waits for a menu or a dialog to close (the keyboard {Place})", place);
+				}
+
+				return false;
+			}
+
+			var index = RowMemory.IndexOf(CurrentItems(), item);
+			if (index < 0 || !RowMemory.KeyboardBackTakes(place))
+			{
+				// gone after all (a later change hands the keyboard on), or the keyboard went elsewhere
+				FocusLog("leaves the keyboard where it is ({Why}, the keyboard {Place})", index < 0 ? "the card is gone" : "it went elsewhere", place);
+				return true;
+			}
+
+			Repeater.UpdateLayout();
+			if (Repeater.TryGetElement(index) is { } card && ReferenceEquals(card, at))
+			{
+				return true; // on it already
+			}
+
+			FocusLog("gives the keyboard back to its card at {Index} (the keyboard {Place})", index, place);
+			FocusIndex(index, state);
+			return true;
+		});
+	}
+
+	/// <summary>
+	/// Nixie 1.9.1 (fix2): the row's keyboard after a change of its cards, in the app's log: "[focus] ShelfRow &lt;the row as
+	/// UiTrail says it&gt; ...". Places and where the keyboard is (RowMemory.Place) only, never a card's or the row's words: a
+	/// Made by Nixie row or tile is named after titles the user watched ("More like ..."), and the log goes into "Report a
+	/// problem" issues.
+	/// </summary>
+	private void FocusLog(string what, params object?[] args) =>
+		App.GetService<ILogger<ShelfRow>>().LogInformation($"[focus] ShelfRow {{Row}} {what}", [UiTrail.Describe(this), .. args]);
+
+	// Nixie 1.8 (the re-review): the card the keyboard was on was replaced: once the repeater has made the new one, it takes the focus
+	private void RefocusReplaced(XamlRoot root, RowMemory.Decision decision)
+	{
+		if (RowPaging.FocusAfterReplace(_memory.Index, decision.Index, Count) is >= 0 and var index)
+		{
+			Refocus(root, decision, index, "a replaced card's focus");
 		}
 	}
 
-	// the keyboard in this row: once the repeater has the card at `index` again, that card takes it
-	private void Refocus(XamlRoot root, int index, string what)
+	// the keyboard in this row: once the repeater has the card at `index` again, that card takes it (while the decision is the
+	// row's latest: Nixie 1.9.1, fix2)
+	private void Refocus(XamlRoot root, RowMemory.Decision decision, int index, string what)
 	{
 		var focused = FocusManager.GetFocusedElement(root) as DependencyObject;
 		if (!IsInside(focused, Repeater) || index < 0)
@@ -231,9 +414,9 @@ public sealed partial class ShelfRow : UserControl
 		}
 
 		var state = focused is Control { FocusState: FocusState.Keyboard } ? FocusState.Keyboard : FocusState.Programmatic;
-		_ = FluentFin.Services.UiDispatch.Enqueue(DispatcherQueue, what, () =>
+		_ = UiDispatch.Enqueue(DispatcherQueue, what, () =>
 		{
-			if (!App.IsClosing && XamlRoot is not null && index < Count)
+			if (!App.IsClosing && _memory.IsCurrent(decision) && IsLoaded && XamlRoot is not null && index < Count)
 			{
 				Repeater.UpdateLayout();
 				FocusIndex(index, state);
@@ -283,6 +466,22 @@ public sealed partial class ShelfRow : UserControl
 		// 1.4.0: See all is one link at the header's right (the Link role), when the row has one; the title is always the
 		// heading, and its visibility is left alone here (a theme may draw its own title in its place: Drive-in's marquee)
 		SeeAllButton.Visibility = HasSeeAll ? Visibility.Visible : Visibility.Collapsed;
+		StampPlaces();
+	}
+
+	/// <summary>
+	/// Every card the row has drawn: its place and the row's count ("3 of 9" for Narrator), from where it is now. Nixie 1.9.1
+	/// (fix2): the repeater gives a card a new place (ElementIndexChanged) only when an Add or a Remove shifts it, and a new count
+	/// never: the cards before a tile put in kept the row's old count ("1 of 7" in a row of 9) when This week took its newer
+	/// tiles in place. (A Move it does not follow at all: CollectionsRow.Take sends none.)
+	/// </summary>
+	private void StampPlaces()
+	{
+		if (App.IsClosing)
+		{
+			return;
+		}
+
 		for (var i = 0; i < Count; i++)
 		{
 			if (Repeater.TryGetElement(i) is { } element)
@@ -348,7 +547,7 @@ public sealed partial class ShelfRow : UserControl
 	}
 
 	/// <summary>Seaglass 1.1.4: the keyboard to the row (Home's N and C): its remembered card, else its first; false when it shows none.</summary>
-	internal bool FocusRow() => IsShown && FocusIndex(Math.Clamp(_lastIndex, 0, Count - 1));
+	internal bool FocusRow() => IsShown && FocusIndex(Math.Clamp(_memory.Index, 0, Count - 1));
 
 	/// <summary>Focuses card <paramref name="index"/> (made if the row has not drawn it yet); the focus scrolls it into view.</summary>
 	internal bool FocusIndex(int index, FocusState state = FocusState.Keyboard)
@@ -506,7 +705,7 @@ public sealed partial class ShelfRow : UserControl
 		}
 
 		var pick = RowPaging.NearestByCenter(centers, centerX);
-		return pick >= 0 ? FocusIndex(indexes[pick]) || true : FocusIndex(Math.Max(0, _lastIndex)) || true;
+		return pick >= 0 ? FocusIndex(indexes[pick]) || true : FocusIndex(Math.Max(0, _memory.Index)) || true;
 	}
 
 	/// <summary>The row remembers the card that had the focus: coming back to the row (Tab, Shift+Tab) lands on it.</summary>
@@ -515,12 +714,12 @@ public sealed partial class ShelfRow : UserControl
 		// only the keyboard's focus coming in from outside the row is redirected; one moving along it is the row's own keys,
 		// and a programmatic one (UI Automation, Narrator) keeps the card it names (RowPaging.RedirectsToRemembered)
 		var fromOutside = IndexOf(e.NewFocusedElement) >= 0 && IndexOf(e.OldFocusedElement) < 0;
-		if (!RowPaging.RedirectsToRemembered(e.FocusState == FocusState.Keyboard, _directed, _lastIndex, Count, fromOutside))
+		if (!RowPaging.RedirectsToRemembered(e.FocusState == FocusState.Keyboard, _directed, _memory.Index, Count, fromOutside))
 		{
 			return;
 		}
 
-		if (Repeater.TryGetElement(_lastIndex) is Control last && !ReferenceEquals(last, e.NewFocusedElement) && last.IsTabStop)
+		if (Repeater.TryGetElement(_memory.Index) is Control last && !ReferenceEquals(last, e.NewFocusedElement) && last.IsTabStop)
 		{
 			e.TrySetNewFocusedElement(last);
 		}
@@ -540,7 +739,7 @@ public sealed partial class ShelfRow : UserControl
 			return;
 		}
 
-		_lastIndex = index;
+		_memory.Remember(index, ItemAt(index));
 		LastUsed = this;
 		if (Repeater.TryGetElement(index) is not FrameworkElement card || card.ActualWidth <= 0)
 		{

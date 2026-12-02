@@ -31,7 +31,6 @@ public partial class JellyfinClient
 		var endPointInfo = await EndpointInfo();
 		var bitRate = endPointInfo?.IsInNetwork == true ? 0 : await BitrateTest();
 
-		var startTime = TimeProvider.System.GetTimestamp();
 		// fluentfin-mpv (startup-perf, O13): the Windows player's profile is probed the first time it is needed
 		await PrepareDeviceProfile();
 		var playbackInfoDto = new PlaybackInfoDto
@@ -39,7 +38,8 @@ public partial class JellyfinClient
 			UserId = UserId,
 			AutoOpenLiveStream = true,
 			DeviceProfile = deviceProfileFactory.GetDeviceProfile(),
-			StartTimeTicks = startTime,
+			// Nixie 1.9.1 (silo): no StartTimeTicks. It was the stopwatch's tick count (TimeProvider.GetTimestamp), not a play
+			// position; the player seeks to the resume point itself
 		};
 
 		if (bitRate != 0)
@@ -63,7 +63,19 @@ public partial class JellyfinClient
 			playbackInfoDto.SubtitleStreamIndex = subtitleIndex;
 		}
 
-		var playbackInfo = await _jellyfinApiClient.Items[id].PlaybackInfo.PostAsync(playbackInfoDto);
+		PlaybackInfoResponse? playbackInfo;
+		var refusal = PlaybackRefusal.Begin();
+		try
+		{
+			playbackInfo = await _jellyfinApiClient.Items[id].PlaybackInfo.PostAsync(playbackInfoDto);
+		}
+		catch (Microsoft.Kiota.Abstractions.ApiException ex) when (refusal.Named && ex.ResponseStatusCode is >= 400 and < 500 and not 401)
+		{
+			// Nixie 1.9.1 (silo): a refusal that names its reason (PlaybackUnavailable over an account's stream limit) is "nothing to
+			// play"; any other 4xx (a 401 above all, which ends the session) throws as it always did
+			logger.LogWarning("PlaybackInfo of {ItemId} was refused (HTTP {Status}): nothing can play it", id, ex.ResponseStatusCode);
+			return null;
+		}
 
 		if (playbackInfo is null or { PlaySessionId: null } or { MediaSources: null })
 		{
@@ -71,7 +83,10 @@ public partial class JellyfinClient
 		}
 
 		var sessionId = playbackInfo.PlaySessionId;
-		var mediaSource = playbackInfo.MediaSources.FirstOrDefault(x => x.Id == id.ToString("N"));
+		// Nixie 1.9.1 (silo): Silo gives each version a media-source id of its own (Jellyfin reuses the item id): the version
+		// offers is played when none of them has the item's id
+		var mediaSource = playbackInfo.MediaSources.FirstOrDefault(x => x.Id == id.ToString("N"))
+			?? playbackInfo.MediaSources.FirstOrDefault();
 
 		if (mediaSource is null)
 		{
@@ -92,7 +107,6 @@ public partial class JellyfinClient
 				query.PlaySessionId = sessionId;
 				query.Static = true;
 				query.Tag = mediaSource.ETag;
-				query.StartTimeTicks = startTime;
 			});
 
 			return new(AddApiKey(info.URI), PlaybackProgressInfo_PlayMethod.DirectPlay, sessionId, mediaSource.Id ?? "", mediaSource);

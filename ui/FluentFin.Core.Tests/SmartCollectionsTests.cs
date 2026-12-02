@@ -378,7 +378,7 @@ public sealed class SmartCollectionsTests
 		var director = new IndexPerson("Ava Abara", Guid.NewGuid(), "Director");
 		var actor = new IndexPerson("Otto Always", Guid.NewGuid(), "Actor");
 		var films = Enumerable.Range(0, 3).Select(i => Film($"D{i}", 2000 + i, people: [director, actor])).ToList();
-		films.AddRange(Enumerable.Range(0, 2).Select(i => Film($"A{i}", 2010 + i, people: [actor])));
+		films.AddRange(Enumerable.Range(0, 2).Select(i => Film($"A{i}", 2010 + i, rating: i == 0 ? 9 : 5, people: [actor]))); // 1.9.1: best rated first
 
 		var directed = Assert.Single(Built(new DirectorBuilder(), Index(films)));
 		var with = Assert.Single(Built(new ActorBuilder(), Index(films)));
@@ -386,7 +386,7 @@ public sealed class SmartCollectionsTests
 		Assert.Equal("Ava Abara", directed.Title);
 		Assert.True(directed.HasOwnOrder);
 		Assert.Equal(5, with.ItemIds.Count);
-		Assert.Equal(films[^1].Id, with.ItemIds[0]); // newest first
+		Assert.Equal(films[^2].Id, with.ItemIds[0]); // 1.9.1: the best rated first (it was the newest first)
 		Assert.Empty(Built(new DirectorBuilder(), Index(films.Take(2))));
 	}
 
@@ -450,7 +450,7 @@ public sealed class SmartCollectionsTests
 	// 1.8.1 (the owner's library, fix 4): Christmas and Halloween best first by the quality score, the unwatched first (by the raw
 	// rating a 2026 release with a handful of votes led them), and a watched Halloween title is out, as watched horror films are
 	[Fact]
-	public void TheSeasonalRows_ComeBestFirstByScore_UnwatchedFirst_AndHalloweensWatchedTitlesAreOut()
+	public void TheSeasonalRows_ComeBestFirstByScore_UnwatchedFirst_AndHalloweensWatchedTitlesAreLast()
 	{
 		var fewVotes = Film("New and Barely Rated", 2026, tags: ["christmas"], rating: 9.8);
 		var classic = Film("Classic", 1946, tags: ["christmas"], rating: 8.0, tagCount: 20, critic: 94);
@@ -466,7 +466,7 @@ public sealed class SmartCollectionsTests
 		var barely = Film("Barely", 2026, tags: ["halloween"], genres: ["Horror"], rating: 9.9);
 		var horror = Film("The Thing", 1982, genres: ["Horror"], rating: 8.1, tagCount: 20, critic: 85);
 		var halloween = Assert.Single(Built(new SeasonalBuilder(), Index([watchedHalloween, tagged, barely, horror, .. others]), new DateTimeOffset(2026, 10, 20, 12, 0, 0, TimeSpan.Zero)));
-		Assert.Equal([tagged.Id, barely.Id, horror.Id], halloween.ItemIds); // the tagged first, each part best first; the watched one out
+		Assert.Equal([horror.Id, tagged.Id, barely.Id, watchedHalloween.Id], halloween.ItemIds); // 1.9.1: the tagged and the horror films together by score, as the page ranks them; the watched one last
 	}
 
 	[Fact]

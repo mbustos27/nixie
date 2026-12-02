@@ -497,23 +497,26 @@ public partial class JellyfinClient
 		}
 	}
 
+	/// <summary>
+	/// The plugin list. Many servers do not give it to a regular user: Jellyfin answers 401/403, and Silo's Jellyfin layer 404s
+	/// (/Plugins is not served): "no plugin list" is an empty list, said once at Information. Nothing that fails here may escape
+	/// (it runs beside the sign-in's other reads) or look like an unhandled exception in the log (1.9.1 leftovers: it did, with a 404).
+	/// </summary>
 	private async Task GetPlugins()
 	{
 		try
 		{
 			SessionInfo.Plugins = await _jellyfinApiClient.Plugins.GetAsync() ?? [];
 		}
-		// fluentfin-mpv: the server lists its plugins to administrators only; anyone else is refused (401/403), which means
-		// no plugin features (they are for administrators too), not an error
-		catch (Microsoft.Kiota.Abstractions.ApiException ex) when (ex.ResponseStatusCode is 401 or 403)
+		catch (Microsoft.Kiota.Abstractions.ApiException ex) when (ex.ResponseStatusCode is 401 or 403 or 404)
 		{
 			SessionInfo.Plugins = [];
-			logger.LogDebug("The server does not list its plugins to this user (HTTP {Status}): no plugin features", ex.ResponseStatusCode);
+			logger.LogInformation("The server does not give this user a plugin list (HTTP {Status}): no plugin features", ex.ResponseStatusCode);
 		}
-		catch (Exception ex)
+		catch (Exception ex) when (ex is not OperationCanceledException)
 		{
-			logger.LogError(ex, @"Unhandled exception");
-			return;
+			SessionInfo.Plugins = [];
+			logger.LogWarning("The plugin list could not be read ({Error}): no plugin features this session", Mpv.BridgeRedaction.Redact(ex.Message));
 		}
 	}
 }

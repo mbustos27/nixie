@@ -6,6 +6,24 @@ namespace FluentFin.Core.Services;
 /// <summary>fluentfin-mpv: requests only the mpv player makes (a file of its own, so upstream pulls do not touch it).</summary>
 public partial class JellyfinClient
 {
+	/// <summary>Nixie 1.9.1: the most episodes of one series queued (a server whose total never comes true stops here).</summary>
+	internal const int EpisodesMost = 100_000;
+
+	private Task<BaseItemDtoQueryResult?> EpisodesPage(Guid seriesId, int? start) =>
+		_jellyfinApiClient.Shows[seriesId].Episodes.GetAsync(x =>
+		{
+			var query = x.QueryParameters;
+			query.UserId = UserId;
+			query.IsMissing = false;
+			query.EnableImages = false;
+			query.EnableUserData = true;
+			if (start is { } from)
+			{
+				query.StartIndex = from;
+				query.Limit = 1000;
+			}
+		});
+
 	/// <summary>
 	/// <c>GET /Shows/{seriesId}/Episodes</c> as jellyfin-web asks it when it plays a series (no missing episodes), but with
 	/// nothing the queue does not need: the ids in order and the user data (played, resume point); no images, no extra fields.
@@ -14,14 +32,43 @@ public partial class JellyfinClient
 	{
 		try
 		{
-			return await _jellyfinApiClient.Shows[seriesId].Episodes.GetAsync(x =>
+			var first = await EpisodesPage(seriesId, null);
+			// Nixie 1.9.1 (silo): a server that caps its pages (Silo: 1,000 rows, jellycompat-api.md 267-277) says in
+			// TotalRecordCount that there are more: read on from where the rows ended, so a long series is queued whole.
+			// A server that answers everything (Jellyfin) is still the one request.
+			if (first?.Items is not { Count: > 0 } rows || first.TotalRecordCount is not { } total || rows.Count >= total)
 			{
-				var query = x.QueryParameters;
-				query.UserId = UserId;
-				query.IsMissing = false;
-				query.EnableImages = false;
-				query.EnableUserData = true;
-			});
+				return first;
+			}
+
+			List<BaseItemDto> all = [.. rows];
+			try
+			{
+				while (all.Count < total && all.Count < EpisodesMost)
+				{
+					var page = await EpisodesPage(seriesId, all.Count);
+					if (page?.Items is not { Count: > 0 } more)
+					{
+						break;
+					}
+
+					// a server that leaves StartIndex out answers the first episodes again: stop, and keep none twice
+					var have = all.Select(x => x.Id).ToHashSet();
+					var fresh = more.Where(x => !have.Contains(x.Id)).ToList();
+					if (fresh.Count == 0)
+					{
+						break;
+					}
+
+					all.AddRange(fresh);
+				}
+			}
+			catch (Exception ex)
+			{
+				logger.LogWarning("The episodes of series {SeriesId} from {Start}: {Error}; the {Count} read stand", seriesId, all.Count, ex.Message, all.Count);
+			}
+
+			return new BaseItemDtoQueryResult { Items = all, TotalRecordCount = total, StartIndex = 0 };
 		}
 		catch (Exception ex)
 		{

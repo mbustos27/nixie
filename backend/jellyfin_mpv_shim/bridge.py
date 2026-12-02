@@ -249,13 +249,15 @@ def item_title(video):
     return '"%s"' % title if title else "this item"
 
 
-def failure_cause(code, error=None, no_source=False):
+def failure_cause(code, error=None, no_source=False, why=None):
     """Why a negotiation found nothing, in words for the user: what the
     server answered (``error`` None: it answered, with no media source or
     nothing this player can play), or what became of the request."""
     if error is None:
-        return ("the server has no version of it to play" if no_source
-                else "the server offered no stream this player can play")
+        return (why or ("the server has no version of it to play" if no_source
+                        else "the server offered no stream this player can play"))
+    if playback_error_words(getattr(error, "bridge_error_code", None)):
+        return playback_error_words(error.bridge_error_code)   # 1.9.1 (Silo)
     if code == AUTH_FAILED:
         return "the server refused the request"
     if code == SERVER_UNREACHABLE:
@@ -349,7 +351,19 @@ class _SessionLedger:
             return len(self._sessions)
 
 
+def playback_error_words(code):
+    """1.9.1 (Silo): the user's words for a PlaybackInfo that named why
+    nothing can play (``PlaybackUnavailable``, ``NoCompatibleStream``), or
+    None."""
+    from .bridge_http import PLAYBACK_ERROR_WORDS
+
+    return PLAYBACK_ERROR_WORDS.get(code)
+
+
 def describe_exception(error):
+    words = playback_error_words(getattr(error, "bridge_error_code", None))
+    if words is not None:
+        return words
     status = getattr(error, "status", None)
     if status is not None:
         # The apiclient's HTTPException: a status, and a message that is
@@ -1648,7 +1662,12 @@ class Bridge:
                         message = describe_exception(raised)
                         raised._bridge_reported = True
                     else:
-                        code, message = MPV_FAILED, "could not start playback"
+                        code = MPV_FAILED
+                        # 1.9.1 (Silo): PlaybackInfo answered 200 with no
+                        # source and an ErrorCode saying why
+                        message = playback_error_words(getattr(
+                            video, "playback_error_code", None)
+                        ) or "could not start playback"
                     if stale:
                         # Superseded since: a stop, a newer play or a switch
                         # (whose retirement is what made this request fail)
@@ -2250,7 +2269,8 @@ class Bridge:
         # the log line above.
         self.tracker.report_error(
             code, change_failed_message(
-                video, change, failure_cause(code, raised, no_source)),
+                video, change, failure_cause(code, raised, no_source, playback_error_words(
+                    getattr(video, "playback_error_code", None)))),
             item_id=item, sticky=False)
 
     def _change_asked(self, video):

@@ -439,6 +439,15 @@ class MultiVersionSourcePinTest(unittest.TestCase):
         with mock.patch.object(settings, "always_transcode", False):
             return video.get_playback_url()
 
+    def test_the_error_code_of_an_earlier_negotiation_is_not_kept(self):
+        """1.9.1 review: ``playback_error_code`` (why PlaybackInfo found
+        nothing) is cleared before each ``get_play_info``, so a stale
+        NoCompatibleStream is not shown for a later start that worked."""
+        v, api = _multi_version_video([_source()])
+        v.playback_error_code = "NoCompatibleStream"
+        self._play(v)
+        self.assertIsNone(v.playback_error_code)
+
     def test_a_remembered_track_pins_the_first_version(self):
         """The accepted cost, stated plainly."""
         from jellyfin_mpv_shim.conf import settings

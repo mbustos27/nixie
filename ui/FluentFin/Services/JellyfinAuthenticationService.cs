@@ -37,21 +37,118 @@ public class JellyfinAuthenticationService(IJellyfinClient jellyfinClient,
 		}).URI;
 	}
 
+	/// <summary>
+	/// Nixie 1.9.1 (silo): what the failure of <see cref="GetPublicInfo"/> was, for the caller that decides whether one more request is
+	/// worth making (the Silo check): set by the caller through <see cref="Noting"/>, filled by the failure. A busy answer (429, 503), any
+	/// timeout and a TLS failure say the address is slow, pausing or not plain: no second request goes to it.
+	/// </summary>
+	public sealed class PublicInfoNote
+	{
+		public bool SkipSilo { get; set; }
+	}
+
+	internal static readonly AsyncLocal<PublicInfoNote?> Noting = new();
+
+	internal static bool IsSlowOrPausing(Exception ex, string url)
+	{
+		if (RetryAfterHeader.Busy(ex, url) is not null || IsSecureConnectionFailure(ex))
+		{
+			return true;
+		}
+
+		for (var e = ex; e is not null; e = e.InnerException)
+		{
+			if (e is TimeoutException or OperationCanceledException or System.Net.Sockets.SocketException { SocketErrorCode: System.Net.Sockets.SocketError.TimedOut })
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
 	// fluentfin-mpv: cancellable, so the server page can give up on an address that does not answer (a 10 s timeout)
 	public static async Task<(PublicSystemInfo? Info, string? Error)> GetPublicInfo(string url, CancellationToken cancellationToken = default)
 	{
+		var page = new HtmlAnswer(); // 1.9.1 (silo): what a web page answer says, from the answer itself
 		try
 		{
-			var client = GetClient(url);
+			var client = GetClient(url, http: HtmlWatchedClient(page));
 			return (await client.System.Info.Public.GetAsync(cancellationToken: cancellationToken), null);
+		}
+		catch (Exception ex) when (page.Head is not null)
+		{
+			Serilog.Log.Warning(ex, "The server page's address {Url} answered with a web page, not a Jellyfin server", BridgeRedaction.ServerForLog(url));
+			return (null, await DescribeWebPage(url, page, cancellationToken));
 		}
 		catch (Exception ex)
 		{
 			// 1.1.4 (states): the technical detail goes to the log (the address without what a pasted user:password@ or
 			// ?api_key= would add); the page says what happened and what to do
 			Serilog.Log.Warning(ex, "The server page's address {Url} did not answer as a Jellyfin server", BridgeRedaction.ServerForLog(url));
+			if (Noting.Value is { } note)
+			{
+				note.SkipSilo = IsSlowOrPausing(ex, url);
+			}
+
 			var https = IsSecureConnectionFailure(ex) ? await DiagnoseHttps(url, cancellationToken) : HttpsProblem.None;
 			return (null, DescribeFailure(ex, url, https, serverPage: true));
+		}
+	}
+
+	private static HttpClient HtmlWatchedClient(HtmlAnswer page) =>
+		Microsoft.Kiota.Http.HttpClientLibrary.KiotaClientFactory.Create(
+			new HtmlPageWatch(page) { InnerHandler = Microsoft.Kiota.Http.HttpClientLibrary.KiotaClientFactory.GetDefaultHttpMessageHandler() }, RetryAfterHeader.Options());
+
+	internal const string WebPageText = "This address answered with a web page, not a Jellyfin server. Check the address with whoever runs the server.";
+
+	internal const string SiloPageText = "This is a Silo server's own address. Nixie signs in to Silo through its Jellyfin address; ask the server's owner for it (often the old Jellyfin address).";
+
+	/// <summary>
+	/// Nixie 1.9.1 (silo): the words for an address that answered HTML. A page that is clearly Silo's (not on :8096 already) may
+	/// have the Jellyfin-compatible API on the same host's port 8096: one GET of /System/Info/Public, made only here, offered
+	/// ("Use ... instead") and never switched to. Any other page gets the plain line and no request.
+	/// </summary>
+	internal static async Task<string> DescribeWebPage(string url, HtmlAnswer page, CancellationToken cancellationToken, Func<string, CancellationToken, Task<bool>>? answersAsJellyfin = null)
+	{
+		if (!page.IsSilo)
+		{
+			return WebPageText;
+		}
+
+		if (Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Port != 8096 && uri.UserInfo.Length == 0)
+		{
+			var alternative = new UriBuilder(uri.Scheme, uri.Host, 8096).Uri.GetLeftPart(UriPartial.Authority);
+			if (await (answersAsJellyfin ?? Probe ?? AnswersAsJellyfin)(alternative, cancellationToken))
+			{
+				return $"This is a Silo server's own address, and the same host answers as a Jellyfin server on port 8096. Use {alternative} instead.";
+			}
+		}
+
+		return SiloPageText;
+	}
+
+	/// <summary>The tests' stand-in for the one GET of the :8096 offer (no test touches a real port).</summary>
+	internal static Func<string, CancellationToken, Task<bool>>? Probe { get; set; }
+
+	// one GET of /System/Info/Public: Jellyfin-shaped JSON (a version and a server id) or not
+	private static async Task<bool> AnswersAsJellyfin(string address, CancellationToken cancellationToken)
+	{
+		try
+		{
+			using var http = new HttpClient(new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(4), AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(4) };
+			using var response = await http.GetAsync(new Uri(address + "/System/Info/Public"), cancellationToken);
+			if (!response.IsSuccessStatusCode || response.Content.Headers.ContentType?.MediaType?.Contains("json", StringComparison.OrdinalIgnoreCase) != true)
+			{
+				return false;
+			}
+
+			using var doc = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+			return doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object && doc.RootElement.TryGetProperty("Version", out _) && doc.RootElement.TryGetProperty("Id", out _);
+		}
+		catch (Exception)
+		{
+			return false;
 		}
 	}
 
@@ -150,6 +247,12 @@ public class JellyfinAuthenticationService(IJellyfinClient jellyfinClient,
 		ApiException { ResponseStatusCode: 401 } => "Wrong username or password. Check both (the password is case-sensitive) and try again, or sign in with Quick Connect.",
 		ApiException { ResponseStatusCode: 403 } =>
 			$"{url} doesn't let this account sign in (it may be disabled, or not allowed on this device). Ask the server's administrator.",
+		// Nixie 1.9.1 (silo): a server that asks for a pause (429: a locked sign-in name, too many requests) or is too busy to
+		// check a password (503) says so, with Retry-After; Kiota's own retries end in a "too many retries" error that names the
+		// status. It was "answered with an error (429). Check that this is the address of the Jellyfin server you use."
+		_ when RetryAfterHeader.Busy(ex, url) is { Status: 429 } busy => TooManyRequests(busy.Asked, serverPage),
+		// a 503 with no Retry-After is as it was ("it may be starting up"); with one (or after Kiota's retries) the server is busy
+		_ when RetryAfterHeader.Busy(ex, url) is { Status: 503 } busy503 && (busy503.Asked is not null || ex is not ApiException) => "The server is busy right now. Try again in a moment.",
 		ApiException { ResponseStatusCode: >= 500 } api =>
 			$"{url} answered with an error ({api.ResponseStatusCode}): it may be starting up or have a problem. Wait a moment and try again; if it keeps happening, its owner may need to know.",
 		ApiException api =>
@@ -171,6 +274,19 @@ public class JellyfinAuthenticationService(IJellyfinClient jellyfinClient,
 		OperationCanceledException => $"{url} didn't answer in time. Check the address and port, and that this PC can reach the server (VPN, firewall), then try again.",
 		_ => $"Something went wrong talking to {url}. Try again; if it keeps happening, the app's log has the details.",
 	};
+
+	/// <summary>Nixie 1.9.1 (silo): "too many" says how long when the server did (a locked name: 15 minutes).</summary>
+	internal static string TooManyRequests(TimeSpan? asked, bool serverPage = false)
+	{
+		var what = serverPage ? "The server asked this app to slow down." : "Too many sign-in attempts just now.";
+		return asked switch
+		{
+			{ } wait when wait >= TimeSpan.FromMinutes(60) => $"{what} Try again in about an hour.", // a longer ask is not said in hours
+			{ } wait when wait >= TimeSpan.FromSeconds(90) => $"{what} Try again in about {(int)Math.Ceiling(wait.TotalMinutes)} minutes.",
+			{ } wait => $"{what} Try again in about {Math.Max(1, (int)Math.Ceiling(wait.TotalSeconds))} seconds.",
+			_ => $"{what} Wait a few minutes, then try again.",
+		};
+	}
 
 	public async Task<QuickConnectResult?> GetQuickConnectCode(SavedServer server)
 	{
@@ -194,6 +310,14 @@ public class JellyfinAuthenticationService(IJellyfinClient jellyfinClient,
 			{
 				x.QueryParameters.Secret = result.Secret;
 			});
+		}
+		catch (ApiException gone) when (gone.ResponseStatusCode == 404)
+		{
+			throw new QuickConnectGoneException(); // 1.9.1 (silo): "A denied, expired or unknown request is 404, so the app stops polling"
+		}
+		catch (Exception ex) when (RetryAfterHeader.Busy(ex, server.GetServerUrl()) is { Status: 429 } busy)
+		{
+			throw new QuickConnectBusyException(busy.Asked is { } asked ? asked : TimeSpan.FromSeconds(5));
 		}
 		catch
 		{
@@ -320,9 +444,13 @@ public class JellyfinAuthenticationService(IJellyfinClient jellyfinClient,
 		return error;
 	}
 
+	/// <summary>1.9.1 (leftovers): Silo's 401 for an account that holds a temporary password (its Jellyfin layer cannot run the change).</summary>
+	internal const string PasswordChangeNeeded = "This account has to set a new password in Silo first, then sign in here.";
+
 	/// <returns><c>null</c> on success, otherwise a message describing why sign-in failed; a refusal: the server said no (401, 403).</returns>
 	private async Task<(string? Error, int? Refusal)> Authenticate(string url, string username, string password, CancellationToken cancellationToken)
 	{
+		var signInWatch = SignInRefusal.Begin(); // 1.9.1 (leftovers): a 401's body says a temporary password (the SDK's exception has none)
 		try
 		{
 			var client = GetClient(url);
@@ -344,7 +472,17 @@ public class JellyfinAuthenticationService(IJellyfinClient jellyfinClient,
 		{
 			// 1.1.4 (states): the address as a log may show it (no user info, no query)
 			logger.LogError(ex, "Sign-in to {Url} failed", BridgeRedaction.ServerForLog(url));
+			if (ex is ApiException { ResponseStatusCode: 401 } && signInWatch.PasswordChangeNeeded)
+			{
+				// not a wrong password: nothing is forgotten (no refusal code), and the words say what to do
+				return (PasswordChangeNeeded, null);
+			}
+
 			return (await Describe(ex, url, cancellationToken), ex is ApiException { ResponseStatusCode: 401 or 403 } refused ? refused.ResponseStatusCode : null);
+		}
+		finally
+		{
+			SignInRefusal.End(); // 1.9.1 leftovers: this sign-in's watch ends with it
 		}
 	}
 
@@ -561,7 +699,7 @@ public class JellyfinAuthenticationService(IJellyfinClient jellyfinClient,
 		titleBarViewModel.User = auth.User;
 	}
 
-	private static JellyfinApiClient GetClient(string url, string? token = null)
+	private static JellyfinApiClient GetClient(string url, string? token = null, HttpClient? http = null)
 	{
 		var id = Core.InstallDeviceId.Current; // 1.5.1 fixes (BH-150-M2): this copy's id, not the PC's (sign-in and the server page alike)
 		var settings = new JellyfinSdkSettings();
@@ -571,6 +709,8 @@ public class JellyfinAuthenticationService(IJellyfinClient jellyfinClient,
 		{
 			settings.SetAccessToken(token); // 174-signin: a saved Quick Connect sign-in (Resume)
 		}
-		return new JellyfinApiClient(new JellyfinRequestAdapter(new JellyfinAuthenticationProvider(settings), settings));
+		// 1.9.1 (silo): the same retry setting as the app's client: a locked name's 900 s Retry-After reaches the sign-in's words
+		return new JellyfinApiClient(new JellyfinRequestAdapter(new JellyfinAuthenticationProvider(settings), settings,
+			http ?? RetryAfterHeader.CreateClient()));
 	}
 }

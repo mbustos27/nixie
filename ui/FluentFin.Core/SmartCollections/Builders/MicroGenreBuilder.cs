@@ -217,7 +217,8 @@ public sealed class MicroGenreBuilder : ISmartCollectionBuilder
 			// show by its played episodes, as More like reads them), each part best first. The unwatched first by Played alone put
 			// a show with 15 of 16 episodes watched first in This week's category, its tile saying "none watched"
 			var (fresh, started, finished) = Watched(match.Titles, context, plays);
-			List<IndexEntry> ordered = [.. Best.Of(fresh, context.Quality), .. Best.Of(started, context.Quality), .. Best.Of(finished, context.Quality)];
+			var fits = new Dictionary<Guid, double>();
+			List<IndexEntry> ordered = [.. Best.ForYou(fresh, context, fits), .. Best.ForYou(started, context, fits), .. Best.ForYou(finished, context, fits)]; // 1.9.1: fit to what they watched lately x quality
 			var count = ReasonCount.Titles(ordered.Count, ReasonCount.OnlyOf(ordered), fresh.Count); // "41 shows, 38 unwatched": a started one isn't
 			// 1.9 (stream text): one matched from summaries says so first ("From each title's summary"), then its facts
 			var reason = category.Rule.WaitsForText ? ReasonLine.Of(TextPass.ReasonFact, category.Reason, count) : ReasonLine.Of(category.Reason, count);
@@ -261,7 +262,7 @@ public sealed class MicroGenreBuilder : ISmartCollectionBuilder
 	// 1.9 (the pre-release fix C): a category's titles as the user watched them: not started; started (a film begun, a show with
 	// an episode played, any copy's: AnchorFinder.Started) but not finished; finished (played, or a show at 90 % of its
 	// episodes: AnchorFinder.Finished, the anchors' and the slots' one rule)
-	private static (List<IndexEntry> Fresh, List<IndexEntry> Started, List<IndexEntry> Finished) Watched(IReadOnlyList<IndexEntry> titles, BuildContext context, Anchors.IAnchorSource plays)
+	internal static (List<IndexEntry> Fresh, List<IndexEntry> Started, List<IndexEntry> Finished) Watched(IReadOnlyList<IndexEntry> titles, BuildContext context, Anchors.IAnchorSource plays)
 	{
 		var (fresh, started, finished) = (new List<IndexEntry>(titles.Count), new List<IndexEntry>(), new List<IndexEntry>());
 		var episodes = context.Index.SeriesPlays;

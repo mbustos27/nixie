@@ -68,9 +68,26 @@ public sealed record NixieCollection(SmartCollection Collection) : ICollectionSo
 	{
 		Name = Collection.Title,
 		Type = BaseItemDto_Type.BoxSet,
-		DisplayOrder = Collection.InListOrder ? CollectionBrowse.ListOrder : Collection.HasOwnOrder ? "PremiereDate" : "SortName", // 1.7 trending: ListOrder
+		DisplayOrder = OrderOf(Collection), // 1.7 trending: ListOrder; 1.9.1: each kind's own
 		UserData = new UserItemDataDto { IsFavorite = favorite },
 	};
+
+	/// <summary>
+	/// 1.9.1 (the owner: "the categories themselves shouldnt be alphabetical they need to be individually sorted"): the order a
+	/// collection opens in, by its kind. A franchise, an award and Next in: release order. Trending, Spotlight: the list's own.
+	/// More like and More from: the order that picked them, a title played since last. A category: the builder's best fit and
+	/// quality, unwatched first. The other kinds Nixie makes (a decade, a country, Acclaimed, Under 90 minutes, Unfinished series,
+	/// the holidays...): best rated, unwatched first. A saved filter keeps A to Z, as it always did.
+	/// </summary>
+	public static string OrderOf(SmartCollection collection) =>
+		collection.Kind == SmartCollectionKind.UnfinishedSeries ? CollectionBrowse.RecentOrder
+		: collection.InListOrder ? collection.Kind is SmartCollectionKind.MoreLike or SmartCollectionKind.MoreFrom ? CollectionBrowse.PickOrder : CollectionBrowse.ListOrder
+		: collection.HasOwnOrder ? "PremiereDate"
+		: collection.Kind == SmartCollectionKind.MicroGenre ? CollectionBrowse.BestForYouOrder
+		: collection.Kind is SmartCollectionKind.Decade or SmartCollectionKind.Network or SmartCollectionKind.Studio or SmartCollectionKind.Country
+			or SmartCollectionKind.GenreMix or SmartCollectionKind.Keyword or SmartCollectionKind.Actor or SmartCollectionKind.HighlyRated
+			or SmartCollectionKind.ShortFilms or SmartCollectionKind.Seasonal ? CollectionBrowse.BestRatedOrder
+		: "SortName";
 
 	public async Task<IReadOnlyList<BaseItemDto>?> LoadItems(IJellyfinClient client, CancellationToken cancellationToken = default)
 	{

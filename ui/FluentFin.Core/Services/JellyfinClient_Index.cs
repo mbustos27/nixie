@@ -12,6 +12,18 @@ public sealed class IndexRefusedException(int status) : Exception($"the server r
 	public int Status { get; } = status;
 }
 
+/// <summary>
+/// Nixie 1.9.1 (silo): the server is busy (429, 503) and still was after the client's own retries: how long it asked to wait
+/// (<c>Retry-After</c>, at most <see cref="RetryAfterHeader.Most"/>; a second when it said nothing). The read waits that long
+/// and asks again at the same size, rather than treating it as a page too big (jellycompat-api.md 1006-1008, 977-984).
+/// </summary>
+public sealed class IndexBusyException(int status, TimeSpan retryAfter) : Exception($"the server is busy (HTTP {status}); it asked for {retryAfter.TotalSeconds:0} s")
+{
+	public int Status { get; } = status;
+
+	public TimeSpan RetryAfter { get; } = retryAfter;
+}
+
 /// <summary>What the server answered a "Save as playlist": the new playlist's id, or why it said no.</summary>
 public sealed record PlaylistCreation(Guid? Id, int Status, string? Error)
 {
@@ -70,6 +82,7 @@ public partial class JellyfinClient
 			var page = await _jellyfinApiClient.Items.GetAsync(x =>
 			{
 				var query = x.QueryParameters;
+				x.Options.Add(RetryAfterHeader.RequestOption); // 1.9.1 (leftovers): an index read hands a long Retry-After to the index
 				query.Ids = [.. ids.Select(id => (Guid?)id)];
 				query.Fields = TextFields;
 				query.EnableImages = false;
@@ -110,6 +123,7 @@ public partial class JellyfinClient
 			return await _jellyfinApiClient.Items.GetAsync(x =>
 			{
 				var query = x.QueryParameters;
+				x.Options.Add(RetryAfterHeader.RequestOption); // 1.9.1 (leftovers): an index read hands a long Retry-After to the index
 				query.SortBy = [ItemSortBy.SortName, ItemSortBy.ProductionYear];
 				query.SortOrder = [SortOrder.Ascending, SortOrder.Ascending];
 				query.MinDateLastSaved = savedSince; // 1.7.5 (BH-171-m5): null for every title
@@ -143,6 +157,14 @@ public partial class JellyfinClient
 			logger.LogWarning("Index page {Start}+{Limit}: refused (HTTP {Status})", startIndex, limit, ex.ResponseStatusCode); // no id (rule 10)
 			throw new IndexRefusedException(ex.ResponseStatusCode);
 		}
+		catch (Exception ex) when (RetryAfterHeader.BusyWait(ex, BaseUrl) is not null)
+		{
+			// 1.9.1 (silo): busy, and the client's own retries were spent: the wait the server asked for, not a failed page
+			var wait = RetryAfterHeader.BusyWait(ex, BaseUrl)!.Value;
+			var status = RetryAfterHeader.Busy(ex, BaseUrl)!.Value.Status;
+			logger.LogWarning("Index page {Start}+{Limit}: the server is busy (HTTP {Status}); asked to wait {Seconds} s", startIndex, limit, status, (int)wait.TotalSeconds);
+			throw new IndexBusyException(status, wait);
+		}
 		catch (Exception ex)
 		{
 			logger.LogWarning("Index page {Start}+{Limit} of {Library}: {Error}", startIndex, limit, library.Id, ex.Message);
@@ -162,6 +184,7 @@ public partial class JellyfinClient
 			var answer = await _jellyfinApiClient.Items.GetAsync(x =>
 			{
 				var query = x.QueryParameters;
+				x.Options.Add(RetryAfterHeader.RequestOption); // 1.9.1 (leftovers): an index read hands a long Retry-After to the index
 				query.IncludeItemTypes = [BaseItemKind.Movie, BaseItemKind.Series];
 				query.Recursive = true;
 				query.SortBy = [ItemSortBy.DateCreated, ItemSortBy.SortName];
@@ -198,6 +221,7 @@ public partial class JellyfinClient
 			var answer = await _jellyfinApiClient.Items.GetAsync(x =>
 			{
 				var query = x.QueryParameters;
+				x.Options.Add(RetryAfterHeader.RequestOption); // 1.9.1 (leftovers): an index read hands a long Retry-After to the index
 				query.ParentId = library.Id;
 				query.IncludeItemTypes = IndexKinds(library);
 				query.Recursive = true;
@@ -245,6 +269,7 @@ public partial class JellyfinClient
 			var answer = await _jellyfinApiClient.Items.GetAsync(x =>
 			{
 				var query = x.QueryParameters;
+				x.Options.Add(RetryAfterHeader.RequestOption); // 1.9.1 (leftovers): an index read hands a long Retry-After to the index
 				query.ParentId = seriesId;
 				query.IncludeItemTypes = [BaseItemKind.Episode];
 				query.Recursive = true;
@@ -284,6 +309,7 @@ public partial class JellyfinClient
 			var page = await _jellyfinApiClient.Items.GetAsync(x =>
 			{
 				var query = x.QueryParameters;
+				x.Options.Add(RetryAfterHeader.RequestOption); // 1.9.1 (leftovers): an index read hands a long Retry-After to the index
 				query.Ids = [.. ids.Select(id => (Guid?)id)];
 				query.EnableImages = false;
 				query.EnableTotalRecordCount = false;
@@ -313,6 +339,7 @@ public partial class JellyfinClient
 			return await _jellyfinApiClient.Items.GetAsync(x =>
 			{
 				var query = x.QueryParameters;
+				x.Options.Add(RetryAfterHeader.RequestOption); // 1.9.1 (leftovers): an index read hands a long Retry-After to the index
 				query.IncludeItemTypes = kinds;
 				query.Recursive = true;
 				query.Filters = [filter];
@@ -359,6 +386,7 @@ public partial class JellyfinClient
 			return await _jellyfinApiClient.Items.GetAsync(x =>
 			{
 				var query = x.QueryParameters;
+				x.Options.Add(RetryAfterHeader.RequestOption); // 1.9.1 (leftovers): an index read hands a long Retry-After to the index
 				query.IncludeItemTypes = [BaseItemKind.Episode];
 				query.Recursive = true;
 				query.Filters = [ItemFilter.IsPlayed];
@@ -392,8 +420,9 @@ public partial class JellyfinClient
 				var page = await _jellyfinApiClient.Items.GetAsync(x =>
 				{
 					var query = x.QueryParameters;
+					x.Options.Add(RetryAfterHeader.RequestOption); // 1.9.1 (leftovers): an index read hands a long Retry-After to the index
 					query.Ids = [.. chunk.Select(id => (Guid?)id)];
-					query.Fields = [.. LibraryFields, ItemFields.ProviderIds];
+					query.Fields = [.. LibraryFields, ItemFields.ProviderIds, ItemFields.RecursiveItemCount]; // 1.9.1: with it Jellyfin counts a show's played episodes (UserData.PlayedPercentage)
 					query.ImageTypeLimit = 1;
 					query.EnableImageTypes = [ImageType.Primary, ImageType.Backdrop, ImageType.Banner, ImageType.Thumb];
 				}, cancellationToken);
@@ -456,6 +485,7 @@ public partial class JellyfinClient
 				page = await _jellyfinApiClient.Items.GetAsync(x =>
 				{
 					var query = x.QueryParameters;
+					x.Options.Add(RetryAfterHeader.RequestOption); // 1.9.1 (leftovers): an index read hands a long Retry-After to the index
 					query.IncludeItemTypes = [kind];
 					query.Recursive = true;
 					query.SortBy = [ItemSortBy.SortName];
@@ -486,7 +516,11 @@ public partial class JellyfinClient
 			var items = page.Items ?? [];
 			all.AddRange(items.OfType<BaseItemDto>());
 			total = page.TotalRecordCount;
-			if (items.Count < SetsPageSize || (total is { } known && all.Count >= known))
+			// Nixie 1.9.1 (silo): a server that caps its pages under SetsPageSize (Silo: 1,000) answers a short page with more behind
+			// it: when the short page is a round number of rows (a cap; any other short page ends the read as it always did) and
+			// the total says more, go on until the total is read or a page is empty
+			var capped = items.Count < SetsPageSize && items.Count > 0 && items.Count % SmartCollections.IndexPages.CapStep == 0 && total is { } more && all.Count < more;
+			if (items.Count == 0 || (items.Count < SetsPageSize && !capped) || (total is { } known && all.Count >= known))
 			{
 				break;
 			}

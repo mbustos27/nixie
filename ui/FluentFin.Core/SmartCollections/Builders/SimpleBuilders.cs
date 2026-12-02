@@ -20,7 +20,7 @@ public sealed class DecadeBuilder : ISmartCollectionBuilder
 			.ToList();
 		var made = groups.Where(g => g.Count() >= Least)
 			.OrderBy(g => g.Key.Kind).ThenByDescending(g => g.Key.Decade)
-			.Select(g => (g.Key.Kind, g.Key.Decade, Titles: Make.ByName(g)))
+			.Select(g => (g.Key.Kind, g.Key.Decade, Titles: Best.Ranked(g, context)))
 			.Select(g => Make.Of(context, $"decade:{g.Kind.ToString().ToLowerInvariant()}:{g.Decade}", Kind, $"{g.Decade}s {Make.Noun(g.Kind, 2)}",
 				ReasonLine.Of($"Released {g.Decade} to {g.Decade + 9}", ReasonCount.Of(g.Titles)), hasOwnOrder: false, g.Titles))
 			.ToList();
@@ -71,9 +71,9 @@ public sealed class ActorBuilder : ISmartCollectionBuilder
 			.ToList();
 		var made = groups.Where(g => g.Titles.Count >= Least)
 			.OrderByDescending(g => g.Titles.Count).ThenBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase)
-			.Select(g => (Name: g.Name, Titles: (IReadOnlyList<IndexEntry>)[.. Make.ByRelease(g.Titles).AsEnumerable().Reverse()]))
+			.Select(g => (Name: g.Name, Titles: (IReadOnlyList<IndexEntry>)Best.Ranked(g.Titles, context))) // 1.9.1: best rated first, unwatched before watched
 			.Select(g => Make.Of(context, $"actor:{Make.Key(g.Name)}", Kind, g.Name, ReasonLine.Of("Among the first five billed", ReasonCount.Of(g.Titles)), hasOwnOrder: false,
-				g.Titles, why: $"Films and shows with {g.Name} among the first five billed, the newest first"))
+				g.Titles, why: $"Films and shows with {g.Name} among the first five billed, best rated first"))
 			.ToList();
 		context.Gates.Count(Kind, groups.Count, made.Count, made.Count);
 		return made;
@@ -102,7 +102,7 @@ public sealed class StudioBuilder(IndexKind kind) : ISmartCollectionBuilder
 			.ToList();
 		var made = groups.Where(g => g.Titles.Count >= Least)
 			.OrderByDescending(g => g.Titles.Count).ThenBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase)
-			.Select(g => (g.Key, g.Name, Titles: Make.ByName(g.Titles)))
+			.Select(g => (g.Key, g.Name, Titles: Best.Ranked(g.Titles, context)))
 			.Select(g => Make.Of(context, $"{(kind == IndexKind.Movie ? "studio" : "network")}:{g.Key}", Kind, g.Name,
 				ReasonLine.Of(kind == IndexKind.Movie ? "Studio" : "Studio or network", ReasonCount.Of(g.Titles)), hasOwnOrder: false, g.Titles,
 				why: kind == IndexKind.Movie ? $"Films from {g.Name}" : $"Shows from {g.Name}"))
@@ -152,7 +152,7 @@ public sealed class GenreMixBuilder : ISmartCollectionBuilder
 		}
 
 		var made = found.OrderByDescending(x => x.Titles.Count).ThenBy(x => x.A).ThenBy(x => x.B).Take(context.Whole ? int.MaxValue : Most) // fix round (BH-173-M2)
-			.Select(x => (x.Kind, x.A, x.B, Titles: Make.ByName(x.Titles)))
+			.Select(x => (x.Kind, x.A, x.B, Titles: Best.Ranked(x.Titles, context)))
 			.Select(x => Make.Of(context, $"genres:{x.Kind.ToString().ToLowerInvariant()}:{Make.Key(x.A)}+{Make.Key(x.B)}", Kind, $"{x.A} · {x.B}",
 				ReasonLine.Of($"Both {x.A} and {x.B}", ReasonCount.Of(x.Titles)), hasOwnOrder: false, x.Titles))
 			.ToList();
@@ -198,7 +198,7 @@ public sealed class KeywordBuilder : ISmartCollectionBuilder
 		// only the allowlist's keywords, each confirmed by TMDb's names when its export is on (Keywords.NameOf)
 		var made = merged.Where(g => Keywords.NameOf(g.Tag, tmdb) is not null && g.Titles.Count >= Least)
 			.OrderByDescending(g => g.Titles.Count).ThenBy(g => g.Tag)
-			.Select(g => (g.Tag, g.Tagged, Wikidata: g.FromWikidata ? genreWhy[g.Tag] : null, Titles: Make.ByName(g.Titles)))
+			.Select(g => (g.Tag, g.Tagged, Wikidata: g.FromWikidata ? genreWhy[g.Tag] : null, Titles: Best.Ranked(g.Titles, context)))
 			.Select(g => Make.Of(context, $"keyword:{Make.Key(g.Tag)}", Kind, Keywords.NameOf(g.Tag, tmdb)!, Reason(g.Tag, g.Tagged, g.Wikidata, g.Titles), hasOwnOrder: false,
 				g.Titles, why: Why(g.Tag, g.Tagged, g.Wikidata)))
 			.ToList();
@@ -251,7 +251,7 @@ public sealed class HighlyRatedBuilder : ISmartCollectionBuilder
 		// 9.8 with a poster and two tags took the places of the films everyone knows. Fix round (BH-173-M1, m1): only where
 		// the index has something that can back a rating (missing data is not a decision, rule 4)
 		var pool = backing.Any ? rated.Where(quality.IsBacked).ToList() : rated;
-		var titles = Best.Of(pool, quality).Take(context.Whole ? int.MaxValue : Most).ToList();
+		var titles = Best.Ranked(Best.Of(pool, quality).Take(context.Whole ? int.MaxValue : Most), context); // 1.9.1: unwatched, then started
 		context.Gates.Note(Kind, backing.Census);
 		var made = pool.Count >= Fewest
 			? [Make.Of(context, "pick:highly-rated", Kind, Title, ReasonLine.Of("Rated 7.5 or more, weighted by what backs each rating", ReasonCount.OfAll(titles)), hasOwnOrder: false,
@@ -280,7 +280,7 @@ public sealed class ShortFilmsBuilder : ISmartCollectionBuilder
 	public IEnumerable<SmartCollection> Build(BuildContext context)
 	{
 		var pool = context.Titles.Entries.Where(x => x.Kind == IndexKind.Movie && !x.Played && x.RunTimeTicks >= AtLeast && x.RunTimeTicks < Under).ToList();
-		var films = Best.Of(pool, context.Quality).Take(context.Whole ? int.MaxValue : Most).ToList(); // fix round (BH-173-M2): a saved filter's, uncapped
+		var films = Best.Ranked(Best.Of(pool, context.Quality).Take(context.Whole ? int.MaxValue : Most), context); // 1.9.1: unwatched, then started; // fix round (BH-173-M2): a saved filter's, uncapped
 		var made = pool.Count >= Fewest
 			? [Make.Of(context, "pick:short-films", Kind, Title, ReasonLine.Of("Feature films of 60 to 90 minutes, best rated first", ReasonCount.OfAll(films)), hasOwnOrder: false,
 				films, why: "Feature films of 60 to 90 minutes, not watched yet, the best rated first")]
@@ -293,6 +293,63 @@ public sealed class ShortFilmsBuilder : ISmartCollectionBuilder
 /// <summary>1.7.3 (P0-4): best first: by score (titles with none last), then rating, name, id (the same order every time).</summary>
 internal static class Best
 {
+	/// <summary>
+	/// 1.9.1 (the owner: "fit to what they watch x quality"): a category's titles best for the user first: each title's likeness
+	/// (<see cref="Anchors.TitleSimilarity"/>, the likeness More like ranks by) to what they watched lately (the last 30 days'
+	/// anchors, else their played titles: <c>AnchorData.Lately</c>, at most six), averaged, times its score
+	/// (<see cref="Anchors.AnchorData.ScoreOf"/>); titles with no likeness keep <see cref="Of"/>'s order after those that have one.
+	/// Made in the builder, once a build, from the similarity the index keeps (no work at page open). A user who watched nothing gets <see cref="Of"/>'s.
+	/// </summary>
+	public static List<IndexEntry> ForYou(IEnumerable<IndexEntry> titles, BuildContext context) => ForYou(titles, context, null);
+
+	/// <param name="fits">A category's fits so far (title id to fit x score), so a title is worked out once for its three groups.</param>
+	internal static List<IndexEntry> ForYou(IEnumerable<IndexEntry> titles, BuildContext context, Dictionary<Guid, double>? fits)
+	{
+		var best = Of(titles, context.Quality).ToList();
+		if (best.Count < 2)
+		{
+			return best;
+		}
+
+		var data = Anchors.AnchoredSlots.DataOf(context, Anchors.IndexAnchorSource.For(context));
+		if (data.Lately.Count == 0)
+		{
+			return best;
+		}
+
+		var profile = data.Lately.ToLookup(x => x.Title.Kind, x => x.Title);
+		double Score(IndexEntry title)
+		{
+			if (fits is not null && fits.TryGetValue(title.Id, out var known))
+			{
+				return known;
+			}
+
+			var anchors = profile[title.Kind].Where(x => x.Id != title.Id).ToList();
+			var score = (anchors.Count == 0 ? 0 : anchors.Average(x => data.Similarity.Of(title, x))) * data.ScoreOf(title);
+			if (fits is not null)
+			{
+				fits[title.Id] = score;
+			}
+
+			return score;
+		}
+
+		return [.. best.Select((x, i) => (Title: x, At: i, Score: Score(x))).OrderByDescending(x => x.Score).ThenBy(x => x.At).Select(x => x.Title)];
+	}
+
+	/// <summary>
+	/// 1.9.1 (the owner: the titles of a category "need to be individually sorted"): the order a Made by Nixie collection of a
+	/// rating keeps: the titles not started first, then the ones started, then the ones finished (the category's own rule,
+	/// <see cref="MicroGenreBuilder.Watched"/>), each best first (<see cref="Of"/>). The page keeps this order and only moves
+	/// a title the user has played since (<c>CollectionBrowse.WatchedLast</c>).
+	/// </summary>
+	public static List<IndexEntry> Ranked(IEnumerable<IndexEntry> titles, BuildContext context)
+	{
+		var (fresh, started, finished) = MicroGenreBuilder.Watched([.. titles], context, Anchors.IndexAnchorSource.For(context));
+		return [.. Of(fresh, context.Quality), .. Of(started, context.Quality), .. Of(finished, context.Quality)];
+	}
+
 	public static IEnumerable<IndexEntry> Of(IEnumerable<IndexEntry> titles, QualityScore quality) =>
 		titles.Select(x => (Entry: x, Q: quality.Of(x)))
 			.OrderBy(x => x.Q is null)
@@ -338,7 +395,7 @@ public sealed class UnfinishedSeriesBuilder : ISmartCollectionBuilder
 			.ToList();
 		var made = shows.Count >= Fewest
 			? [Make.Of(context, "pick:unfinished-series", Kind, "Unfinished series", ReasonLine.Of("Episodes left, none watched for a month", ReasonCount.OfAll(shows)), hasOwnOrder: false,
-				shows, why: "Shows with episodes left and none watched for a month or more, the most recently left first")]
+				shows, why: "Shows with episodes left and none watched for a month or more, the most recently left first") with { InListOrder = true }] // 1.9.1: opens in that order, not A to Z
 			: new List<SmartCollection>();
 		context.Gates.Count(Kind, shows.Count, made.Count == 0 ? 0 : shows.Count, made.Count == 0 ? 0 : shows.Count);
 		return made;
@@ -360,7 +417,7 @@ public sealed class CountryBuilder : ISmartCollectionBuilder
 			.OrderByDescending(g => g.Films.Count).ThenBy(g => g.Country).ToList();
 		var home = groups.FirstOrDefault().Country;
 		var made = groups.Where(g => g.Country != home && g.Films.Count >= Least)
-			.Select(g => (g.Country, Films: Make.ByName(g.Films)))
+			.Select(g => (g.Country, Films: Best.Ranked(g.Films, context)))
 			.Select(g => Make.Of(context, $"country:{Make.Key(g.Country)}", Kind, $"Films from {Short(g.Country)}", ReasonLine.Of("First production country", ReasonCount.Of(g.Films)),
 				hasOwnOrder: false, g.Films, why: $"Films made in {Short(g.Country)}"))
 			.ToList();
@@ -466,7 +523,7 @@ public sealed class SeasonalBuilder : ISmartCollectionBuilder
 		if (IsThanksgiving(context.Now))
 		{
 			var thanksgiving = entries.Where(x => x.Tags.Any(t => t.Trim().Equals("thanksgiving", StringComparison.OrdinalIgnoreCase))).ToList();
-			List<IndexEntry> all = [.. Best.Of(thanksgiving.Where(x => !x.Played), context.Quality), .. Best.Of(thanksgiving.Where(x => x.Played), context.Quality)];
+			var all = Best.Ranked(thanksgiving, context); // 1.9.1: the page's order: not started, started, finished, each best first
 			candidates += all.Count;
 			if (all.Count >= Fewest)
 			{
@@ -482,10 +539,9 @@ public sealed class SeasonalBuilder : ISmartCollectionBuilder
 		{
 			case 10 when IsHalloween(context.Now): // 1.9: its window in one place (InSeason)
 				{
-					// 1.8.1 (fix 4): the tagged ones not watched, as the horror films (a watched one led the row), each best first
-					var tagged = Best.Of(entries.Where(x => !x.Played && x.Tags.Contains("halloween", StringComparer.OrdinalIgnoreCase)), context.Quality);
-					var horror = Best.Of(entries.Where(x => x.Kind == IndexKind.Movie && !x.Played && x.Genres.Contains("Horror", StringComparer.OrdinalIgnoreCase)), context.Quality);
-					var all = tagged.Concat(horror).DistinctBy(x => x.Id).ToList();
+					// 1.9.1: the tagged ones and the horror films together, ranked as the page does (not started, started, finished, each by quality)
+					var all = Best.Ranked(entries.Where(x => x.Tags.Contains("halloween", StringComparer.OrdinalIgnoreCase)
+						|| (x.Kind == IndexKind.Movie && x.Genres.Contains("Horror", StringComparer.OrdinalIgnoreCase))), context);
 					candidates += all.Count;
 					if (all.Count >= Fewest)
 					{
@@ -503,7 +559,7 @@ public sealed class SeasonalBuilder : ISmartCollectionBuilder
 				{
 					var christmas = entries.Where(x => x.Tags.Any(IsChristmasTag)).ToList(); // 1.9: the Christmas keywords in one place
 					// 1.8.1 (fix 4): best first by the quality score, the unwatched before the watched
-					List<IndexEntry> all = [.. Best.Of(christmas.Where(x => !x.Played), context.Quality), .. Best.Of(christmas.Where(x => x.Played), context.Quality)];
+					var all = Best.Ranked(christmas, context); // 1.9.1: the page's order (not started, started, finished)
 					candidates += all.Count;
 					if (all.Count >= Fewest)
 					{

@@ -1,5 +1,39 @@
 # Changelog
 
+## 1.9.1
+
+Each Made by Nixie collection opens in its own order, and Nixie works with Silo servers, including a Silo server's own
+address. Plus fixes: the player says why when nothing can play, instead of a black page.
+
+- **Each collection opens in its own order.**
+  - **Categories** open best for you: titles like what you've watched lately, better rated first.
+  - **Decades, networks, genres, Acclaimed and the holiday rows** open best rated first.
+  - **More like** opens closest first, **franchises** in release order, and **Unfinished series** with the one you left
+    most recently first.
+  - In each, titles you haven't started come first and finished ones last. A to Z is still in the Order menu with its
+    reverse, and your choice is kept across Back and R.
+  - A collection's tile shows the same titles first as its page.
+- **Silo servers.** Nixie works with Silo servers through their Jellyfin-compatible address, and now also when you type
+  a Silo server's own address.
+  - Nixie signs in to Silo with your password, or with a code you approve on another device, and asks which profile.
+    "name#profile" works, and a profile with a PIN asks for it.
+  - It then asks Silo for its Jellyfin address and signs you in there, without asking for the password again. If Silo
+    names an address on another host, Nixie shows it and asks first.
+  - Libraries, box sets and long series are read in full on servers that send at most 1,000 titles at a time.
+  - When a server asks Nixie to wait (too many tries, or busy), Nixie waits as long as asked and says so in plain words.
+  - On a server without playlists, Save as playlist says so, and the offer goes after a second refusal.
+  - An account that has to set a new password in Silo first is told so, and its saved password is kept.
+  - A title whose file has its own id plays in Nixie's own player too.
+- **When nothing can play**, the player says why ("the server has no version of this that can play here") and offers Go
+  back, instead of a black page. The same goes for a next episode that can't play.
+- **An address that answers with a web page** says so, instead of "something went wrong". A Silo server's own web page
+  is recognised.
+- **Sign-in no longer logs an error** on servers that don't give a plugin list.
+- **A show's watch state** reads correctly on servers that count its episodes differently.
+- **This week on the Collections page** keeps the keyboard on the tile it was on when its tiles change while the page is
+  open, and End, the arrow keys and Down from the row above land on tiles you can see (they could land on one that wasn't
+  drawn). Narrator says each tile's place in the row correctly.
+
 ## 1.9.0
 
 Collections 2: Made by Nixie learns from what you watch. More like rows for what you've been watching, categories that

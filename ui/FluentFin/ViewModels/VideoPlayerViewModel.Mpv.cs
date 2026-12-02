@@ -27,6 +27,10 @@ public partial class VideoPlayerViewModel
 	private bool _mpvLeaving;
 	private string? _mpvLastEndReason;
 	private string? _mpvLastError;
+	private bool _mpvReachedPlay; // Nixie 1.9.1 (leftovers): a Playing or Paused state came: the "opening" state alone is not a playback
+	private string? _mpvStartFailureText; // the message a failed start showed (dismissed when something plays)
+	private string? _mpvStateItem; // the item the last active state was for
+	private bool _mpvStartFailed; // Nixie 1.9.1 (silo): an error came before anything played
 
 	/// <summary>The app's own controls were chosen but cannot be had on this PC: this page plays with mpv's (1.2.0).</summary>
 	private bool _mpvControlsFellBack;
@@ -186,6 +190,10 @@ public partial class VideoPlayerViewModel
 
 		MediaPlayerType = MediaPlayerType.Mpv;
 		IsMpv = true;
+		_mpvReachedPlay = false; // 1.9.1 leftovers: a new play (this page) starts with no failure and no playback behind it
+		_mpvStartFailed = false;
+		_mpvStartFailureText = null;
+		_mpvStateItem = null;
 		ShowStarting(parameter);
 		// until this page's play is known, every active state belongs to the page before (null = any: the self-test only)
 		_mpvItems = parameter is MpvSelfTestRequest ? null : new HashSet<string>(StringComparer.Ordinal);
@@ -400,13 +408,21 @@ public partial class VideoPlayerViewModel
 			.DisposeWith(_mpvDisposables);
 	}
 
-	private void OnMpvPlayAccepted()
+	internal void OnMpvPlayAccepted()
 	{
 		_mpvPlayAccepted = true;
 
 		// fluentfin-mpv player controls: from here the controls tell the backend where their bar is (set_controls went
 		// before the play already, so mpv's own controls never showed)
 		_ = MpvControls?.SendControls();
+
+		// Nixie 1.9.1 (silo): the backend's error for this start (no version can play; over the stream limit) can arrive before the
+		// play's own answer: the video window is not shown over the words it hid it for. (Any error before anything played sets
+		// this, a refused report too: the item may still play, and its "playing" state shows the window, so this only waits for it.)
+		if (_mpvStartFailed)
+		{
+			return;
+		}
 
 		// shown before mpv creates its window, so mpv's window gets the final size from the start
 		IsMpvVideoVisible = true;
@@ -459,9 +475,21 @@ public partial class VideoPlayerViewModel
 
 				case Bridge.Events.Error when e.DataAs<BridgeError>() is { } error:
 					_mpvLastError = BridgeRedaction.Redact(error.Message);
-					if (error.Fatal || !_mpvSawPlayback)
+					if (error.Fatal || !_mpvReachedPlay)
 					{
+						// Nixie 1.9.1 (silo): the video window was shown when the play was accepted (OnMpvPlayAccepted); a start
+						// that failed before anything played left it up, and a native window draws over the XAML message bar:
+						// the viewer saw black with no words (PlaybackUnavailable, NoCompatibleStream)
+						if (!_mpvReachedPlay)
+						{
+							// (1.9.1 leftovers: the backend's "opening" state comes first and shows the window, so _mpvSawPlayback is
+							// true by now; only a state that played counts. The error was shown as a brief notice, the window stayed.)
+							_mpvStartFailed = true;
+							IsMpvVideoVisible = false;
+						}
+
 						ShowMpvMessage($"MPV: {_mpvLastError}", isError: true);
+						_mpvStartFailureText = _mpvStartFailed ? MpvMessage : null;
 					}
 					else
 					{
@@ -490,6 +518,23 @@ public partial class VideoPlayerViewModel
 		}
 	}
 
+	/// <summary>The start failure is over (something is opening or playing): its flag and, if it is still the one up, its message.</summary>
+	private void ClearStartFailure()
+	{
+		if (!_mpvStartFailed)
+		{
+			return;
+		}
+
+		_mpvStartFailed = false;
+		if (_mpvStartFailureText is not null && MpvMessage == _mpvStartFailureText)
+		{
+			DismissMpvMessage();
+		}
+
+		_mpvStartFailureText = null;
+	}
+
 	private void OnMpvState(BridgeState state)
 	{
 		if (state.IsActive)
@@ -500,7 +545,23 @@ public partial class VideoPlayerViewModel
 				return;
 			}
 
+			// 1.9.1 leftovers: "opening" is a new item's start (the backend says it before any error of that item): after a failed start,
+			// or for another item than the last (next episode, queue advance), it is a new attempt: its own "reached play" and no
+			// old failure words, so its own failure is a start failure again, not a notice under the video window
+			if (state.State == Bridge.States.Opening && (_mpvStartFailed || (state.ItemId is not null && _mpvStateItem is not null && !string.Equals(NormalizeId(state.ItemId), _mpvStateItem, StringComparison.Ordinal))))
+			{
+				_mpvReachedPlay = false;
+				ClearStartFailure();
+			}
+
+			_mpvStateItem = state.ItemId is null ? null : NormalizeId(state.ItemId);
 			_mpvSawPlayback = true;
+			if (state.State is Bridge.States.Playing or Bridge.States.Paused)
+			{
+				_mpvReachedPlay = true;
+				ClearStartFailure(); // an earlier failure's words are stale once something plays (a refused first report, say)
+			}
+
 			IsMpvVideoVisible = true;
 			IsMpvStarting = false;
 			MpvControls?.OnState(state);
@@ -518,6 +579,12 @@ public partial class VideoPlayerViewModel
 		if (state.State == Bridge.States.Idle && _mpvSawPlayback)
 		{
 			_mpvSawPlayback = false;
+			_mpvReachedPlay = false;
+			if (_mpvStartFailed)
+			{
+				return; // a start that failed: its words stay, nothing "ended"
+			}
+
 			OnMpvPlaybackFinished();
 		}
 	}
@@ -549,6 +616,7 @@ public partial class VideoPlayerViewModel
 		if (status.State is MpvBackendState.Crashed)
 		{
 			_mpvSawPlayback = false;
+			_mpvReachedPlay = false;
 			IsMpvVideoVisible = false;
 			ShowMpvMessage($"{status.LastError}. It starts again with the next playback.", isError: true);
 		}
@@ -815,6 +883,7 @@ public partial class VideoPlayerViewModel
 		}
 
 		_mpvSawPlayback = false;
+		_mpvReachedPlay = false;
 		IsMpvVideoVisible = false;
 		ShowMpvMessage("mpv ended. It starts again with the next playback.", isError: true);
 	}

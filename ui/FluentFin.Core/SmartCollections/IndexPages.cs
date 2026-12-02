@@ -83,6 +83,14 @@ internal sealed class IndexPages
 	private readonly int[] _next;
 	private readonly int[] _end;
 
+	// Nixie 1.9.1 (silo): the ranges a page shorter than asked left unread, and the most rows a page has given with more behind it
+	private readonly System.Collections.Concurrent.ConcurrentQueue<(int Library, int Start, int Limit)> _gaps = new();
+	private int _serverMost = int.MaxValue;
+	private int _lastShort;
+
+	/// <summary>Nixie 1.9.1 (silo): a server's page maximum is a round number of rows (a multiple of this).</summary>
+	internal const int CapStep = 100;
+
 	/// <summary>Review M3: the page size now: smaller than it began after a page ran out of time (the next read starts here).</summary>
 	public int PageSizeNow
 	{
@@ -100,6 +108,30 @@ internal sealed class IndexPages
 
 	/// <summary>The pause before try <c>n + 1</c> (tests shorten it).</summary>
 	internal Func<int, CancellationToken, Task> Pause { get; init; } = (tried, cancellationToken) => Task.Delay(TimeSpan.FromSeconds(tried), cancellationToken);
+
+	/// <summary>Nixie 1.9.1 (silo): how a wait the server asked for (Retry-After) is waited out (tests shorten it).</summary>
+	internal Func<TimeSpan, CancellationToken, Task> Wait { get; init; } = Task.Delay;
+
+	// Nixie 1.9.1 (silo): when every worker may ask again after a 429 or 503 (Environment.TickCount64): the server asked for a
+	// wait, so none of them asks before it is over
+	private long _holdUntil;
+
+	private void HoldFor(TimeSpan wait)
+	{
+		var until = Environment.TickCount64 + (long)wait.TotalMilliseconds;
+		long now;
+		do
+		{
+			now = Interlocked.Read(ref _holdUntil);
+		}
+		while (until > now && Interlocked.CompareExchange(ref _holdUntil, until, now) != now);
+	}
+
+	private Task Hold(CancellationToken cancellationToken)
+	{
+		var left = Interlocked.Read(ref _holdUntil) - Environment.TickCount64;
+		return left > 0 ? Wait(TimeSpan.FromMilliseconds(left), cancellationToken) : Task.CompletedTask;
+	}
 
 	// 1.9 (stream text)
 	/// <summary>
@@ -191,7 +223,8 @@ internal sealed class IndexPages
 				var first = FirstCount(library);
 				lock (_lock)
 				{
-					(_next[library], _end[library]) = first >= FirstPageSize && _totals[library] is { } total ? (first, total) : (0, 0);
+					// Nixie 1.9.1 (silo): a first page shorter than asked with more behind it by the count (a cap under FirstPageSize) goes on too
+					(_next[library], _end[library]) = _totals[library] is { } total && first < total ? (first, total) : (0, 0);
 				}
 			}
 
@@ -243,6 +276,11 @@ internal sealed class IndexPages
 	{
 		lock (_lock)
 		{
+			if (_gaps.TryDequeue(out var gap))
+			{
+				return gap; // 1.9.1 (silo): what a short page left behind, before the pages after it
+			}
+
 			for (var library = 0; library < _libraries.Count; library++)
 			{
 				if (_next[library] < _end[library])
@@ -298,7 +336,7 @@ internal sealed class IndexPages
 	private async Task<bool> Page(int library, int start, int limit, bool withTotal, int tried, CancellationToken cancellationToken)
 	{
 		cancellationToken.ThrowIfCancellationRequested();
-		var (answer, took, ranOut) = await AskTimed(library, start, limit, withTotal, cancellationToken).ConfigureAwait(false);
+		var (answer, took, ranOut, busy) = await AskTimed(library, start, limit, withTotal, cancellationToken).ConfigureAwait(false);
 		cancellationToken.ThrowIfCancellationRequested();
 		if (answer?.Items is { } items)
 		{
@@ -321,9 +359,31 @@ internal sealed class IndexPages
 					// re-review (Major A): a server that is quick again gets its bigger pages back. Check of 69002e14: only a full page
 					// says so (a small library's only page, a big one's last, is quick whatever the server)
 					_fastPages = limit >= _size && items.Count >= limit && took < PageTimeout / 4 ? _fastPages + 1 : 0;
-					if (_fastPages >= FastPagesToGrow && _size < PageSize)
+					// Nixie 1.9.1 (silo): a page shorter than asked, with titles still behind it by the count, and a round number of
+					// rows (a server's maximum: 1,000, 500, 100...; the review: not any short page, which a library that changed while
+					// it was read also gives) is a server that caps its pages: the rows after what came are not read by any other
+					// page (the offsets are planned from the count), so they are asked as a page of their own. The pages after it ask
+					// what the server gives only once a second short page says the same (one short page is no lasting change).
+					if (items.Count > 0 && items.Count < limit && items.Count % CapStep == 0 && start + items.Count < _end[library])
 					{
-						(_size, _fastPages) = (Math.Min(PageSize, _size * 2), 0);
+						_gaps.Enqueue((library, start + items.Count, limit - items.Count));
+						if (_lastShort == items.Count)
+						{
+							_serverMost = Math.Max(MinPageSize, Math.Min(_serverMost, items.Count));
+							_size = Math.Max(MinPageSize, Math.Min(_size, items.Count));
+						}
+
+						_lastShort = items.Count;
+						_fastPages = 0;
+					}
+					else if (items.Count >= limit)
+					{
+						_lastShort = 0;
+					}
+
+					if (_fastPages >= FastPagesToGrow && _size < Math.Min(PageSize, _serverMost))
+					{
+						(_size, _fastPages) = (Math.Min(Math.Min(PageSize, _serverMost), _size * 2), 0);
 						grew = _size;
 					}
 				}
@@ -340,6 +400,21 @@ internal sealed class IndexPages
 			PageCame?.Invoke(library, start, items); // 1.8 (BH-180-m2): before PageIn, so what PageIn keeps has it
 			PageIn?.Invoke(read, total);
 			return true;
+		}
+
+		if (busy is { } asked)
+		{
+			// Nixie 1.9.1 (silo): 429 or 503 with a wait: every worker waits it out, and the page is asked again at the same size
+			// (halving it would only be more requests); the tries still end the pass
+			tried++;
+			_log?.LogWarning("Library index: {Pass} page of library {Library} from {Start} ({Limit} titles): the server is busy, asked to wait {Seconds} s (try {Try} of {Tries})", _pass, library + 1, start, limit, (int)asked.TotalSeconds, tried, Tries);
+			if (tried >= Tries)
+			{
+				return false;
+			}
+
+			HoldFor(asked);
+			return await Page(library, start, limit, withTotal, tried, cancellationToken).ConfigureAwait(false);
 		}
 
 		tried++;
@@ -374,8 +449,9 @@ internal sealed class IndexPages
 		return await Page(library, start, limit, withTotal, tried, cancellationToken).ConfigureAwait(false);
 	}
 
-	private async Task<(BaseItemDtoQueryResult? Answer, TimeSpan Took, bool RanOut)> AskTimed(int library, int start, int limit, bool withTotal, CancellationToken cancellationToken)
+	private async Task<(BaseItemDtoQueryResult? Answer, TimeSpan Took, bool RanOut, TimeSpan? Busy)> AskTimed(int library, int start, int limit, bool withTotal, CancellationToken cancellationToken)
 	{
+		await Hold(cancellationToken).ConfigureAwait(false); // 1.9.1 (silo): outside the page's time, like BeforeAsk
 		if (BeforeAsk is { } before)
 		{
 			await before(cancellationToken).ConfigureAwait(false); // 1.9 (stream text): before the page's time starts
@@ -389,11 +465,15 @@ internal sealed class IndexPages
 		{
 			var answer = await _ask(_libraries[library], start, limit, withTotal, timeout.Token).ConfigureAwait(false);
 			// re-review (Major A): the app's client answers null when its time runs out (it never throws): ran out all the same
-			return (answer, Stopwatch.GetElapsedTime(started), answer is null && timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested);
+			return (answer, Stopwatch.GetElapsedTime(started), answer is null && timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested, null);
 		}
 		catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
 		{
-			return (null, Stopwatch.GetElapsedTime(started), true); // the page's own time ran out
+			return (null, Stopwatch.GetElapsedTime(started), true, null); // the page's own time ran out
+		}
+		catch (Services.IndexBusyException busy)
+		{
+			return (null, Stopwatch.GetElapsedTime(started), false, busy.RetryAfter); // 1.9.1 (silo): the wait it asked for
 		}
 	}
 

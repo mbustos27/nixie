@@ -92,7 +92,9 @@ public partial class JellyfinClient
 	{
 		try
 		{
-			return await _jellyfinApiClient.Items[id].GetAsync(x => x.QueryParameters.UserId = UserId);
+			var item = await _jellyfinApiClient.Items[id].GetAsync(x => x.QueryParameters.UserId = UserId);
+			ServerKind.Note(item, logger, BaseUrl);
+			return item;
 		}
 		catch (Exception ex)
 		{

@@ -52,6 +52,8 @@ public partial class JellyfinClient(ILogger<JellyfinClient> logger,
 		_settings.SetAccessToken(_token);
 		_settings.SetServerUrl(baseUrl);
 		ForgetUserViews(); // fluentfin-mpv: another server or user (GetUserViews)
+		ServerKind.Forget(baseUrl); // 1.9.1 (silo): what was seen of a server is for that sign-in
+		RetryAfterHeader.Forget(); // 1.9.1 (silo): a busy server's last ask was for the one before
 		_jellyfinApiClient = new Jellyfin.Sdk.JellyfinApiClient(new Jellyfin.Sdk.JellyfinRequestAdapter(new Jellyfin.Sdk.JellyfinAuthenticationProvider(_settings), _settings,
 			WatchedHttpClient(baseUrl, authResult.AccessToken)));
 		// 1.5.1 fixes (BH-150-M2): a token the server stops taking makes the pages ask for a new sign-in (SignInWatch). 1.7.5: once the
@@ -88,7 +90,7 @@ public partial class JellyfinClient(ILogger<JellyfinClient> logger,
 		Microsoft.Kiota.Http.HttpClientLibrary.KiotaClientFactory.Create(new SignInWatch(baseUrl, token, logger)
 		{
 			InnerHandler = new AnswerWatch { InnerHandler = network ?? Microsoft.Kiota.Http.HttpClientLibrary.KiotaClientFactory.GetDefaultHttpMessageHandler() },
-		});
+		}); // 1.9.1 (silo): the index's reads and the sign-in hand a long Retry-After to the app (RetryAfterHeader.RequestOption, per request); the rest keep Kiota's waits
 
 	/// <summary>
 	/// fluentfin-mpv (startup-perf, O13): the device profile ready for the selected player. A probe that fails (the Windows

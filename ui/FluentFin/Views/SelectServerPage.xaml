@@ -52,7 +52,7 @@
                     TextAlignment="Center" />
             </StackPanel>
 
-            <StackPanel Margin="{StaticResource MediumBottomMargin}" Visibility="{x:Bind ViewModel.HasServers, Converter={StaticResource BooleanToVisibilityConverter}, Mode=OneWay}">
+            <StackPanel Margin="{StaticResource MediumBottomMargin}" Visibility="{x:Bind local:SelectServerPage.SavedServersShown(ViewModel.HasServers, ViewModel.Silo.IsOpen), Mode=OneWay}">
                 <TextBlock
                     AutomationProperties.HeadingLevel="Level2"
                     FontWeight="SemiBold"
@@ -142,7 +142,7 @@
             </StackPanel>
 
             <!--  fluentfin-mpv: a labelled address box with an example (docs/research/ux-review.md F2)  -->
-            <StackPanel>
+            <StackPanel Visibility="{x:Bind ViewModel.Silo.IsClosed, Converter={StaticResource BooleanToVisibilityConverter}, Mode=OneWay}">
                 <TextBox
                     x:Name="TxtUrl"
                     AutomationProperties.Name="Server address"
@@ -155,7 +155,8 @@
             <StackPanel
                 HorizontalAlignment="Center"
                 Orientation="Horizontal"
-                Spacing="10">
+                Spacing="10"
+                Visibility="{x:Bind ViewModel.Silo.IsClosed, Converter={StaticResource BooleanToVisibilityConverter}, Mode=OneWay}">
                 <!--  fluentfin-mpv: named (a text in a panel does not name its button for Narrator)  -->
                 <!--  1.1.4 (states): "Find servers" (it was "Detect": what it finds was not said)  -->
                 <Button
@@ -196,6 +197,169 @@
                         <TextBlock Text="Connect" />
                     </StackPanel>
                 </Button>
+            </StackPanel>
+
+            <!--
+                1.9.1 (silo, step 2a): the address typed is a Silo server's own. Its name and password (or a code to enter on another
+                device), then the profile (a PIN one asks its PIN), then Nixie signs in through Silo's Jellyfin address by itself.
+            -->
+            <StackPanel
+                x:Name="SiloPanel"
+                Spacing="10"
+                Visibility="{x:Bind ViewModel.Silo.IsOpen, Converter={StaticResource BooleanToVisibilityConverter}, Mode=OneWay}">
+                <TextBlock
+                    AutomationProperties.HeadingLevel="Level2"
+                    FontWeight="SemiBold"
+                    Text="Sign in to Silo" />
+                <TextBlock
+                    Foreground="{ThemeResource GlassTextSecondaryBrush}"
+                    Text="{x:Bind ViewModel.Silo.SiloAddress, Mode=OneWay}"
+                    TextTrimming="CharacterEllipsis" />
+
+                <StackPanel Spacing="10" Visibility="{x:Bind ViewModel.Silo.ShowForm, Converter={StaticResource BooleanToVisibilityConverter}, Mode=OneWay}">
+                    <TextBox
+                        x:Name="SiloUsername"
+                        AutomationProperties.Name="Silo username"
+                        Header="Username"
+                        Text="{x:Bind ViewModel.Silo.Username, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    <PasswordBox
+                        x:Name="SiloPassword"
+                        AutomationProperties.Name="Silo password"
+                        Header="Password"
+                        KeyDown="SiloPassword_KeyDown"
+                        PasswordChanged="SiloPassword_PasswordChanged" />
+                    <StackPanel
+                        HorizontalAlignment="Center"
+                        Orientation="Horizontal"
+                        Spacing="10">
+                        <Button
+                            AutomationProperties.Name="Use a code instead"
+                            Command="{x:Bind ViewModel.Silo.UseCodeCommand}"
+                            Content="Use a code instead"
+                            Style="{StaticResource NixieButtonStyle}" />
+                        <Button
+                            AutomationProperties.Name="Sign in"
+                            Command="{x:Bind ViewModel.Silo.SignInCommand}"
+                            Content="Sign in"
+                            Style="{StaticResource NixiePrimaryButtonStyle}" />
+                    </StackPanel>
+                </StackPanel>
+
+                <!--  the code to enter on a device that is already signed in to Silo  -->
+                <StackPanel Spacing="6" Visibility="{x:Bind ViewModel.Silo.ShowCode, Converter={StaticResource BooleanToVisibilityConverter}, Mode=OneWay}">
+                    <TextBlock
+                        x:Name="SiloCodeText"
+                        HorizontalAlignment="Center"
+                        AutomationProperties.LiveSetting="Polite"
+                        AutomationProperties.Name="{x:Bind ViewModel.Silo.SpokenCode, Mode=OneWay}"
+                        IsTabStop="True"
+                        FontSize="32"
+                        FontWeight="SemiBold"
+                        Text="{x:Bind ViewModel.Silo.UserCode, Mode=OneWay}" />
+                    <TextBlock
+                        HorizontalAlignment="Center"
+                        Text="On a device that's signed in to Silo, open this address and enter the code:"
+                        TextAlignment="Center"
+                        TextWrapping="Wrap" />
+                    <TextBlock
+                        HorizontalAlignment="Center"
+                        IsTextSelectionEnabled="True"
+                        Text="{x:Bind ViewModel.Silo.VerificationUri, Mode=OneWay}"
+                        TextWrapping="Wrap" />
+                </StackPanel>
+
+                <StackPanel Spacing="10" Visibility="{x:Bind ViewModel.Silo.ChoosingProfile, Converter={StaticResource BooleanToVisibilityConverter}, Mode=OneWay}">
+                    <ComboBox
+                        x:Name="SiloProfileBox"
+                        HorizontalAlignment="Stretch"
+                        AutomationProperties.Name="Profile"
+                        DisplayMemberPath="Name"
+                        Header="Profile"
+                        ItemsSource="{x:Bind ViewModel.Silo.Profiles}"
+                        SelectedItem="{x:Bind ViewModel.Silo.SelectedProfile, Mode=TwoWay}" />
+                    <PasswordBox
+                        x:Name="SiloPin"
+                        AutomationProperties.Name="Profile PIN"
+                        Header="PIN"
+                        KeyDown="SiloPin_KeyDown"
+                        PasswordChanged="SiloPin_PasswordChanged"
+                        Visibility="{x:Bind ViewModel.Silo.ShowPin, Converter={StaticResource BooleanToVisibilityConverter}, Mode=OneWay}" />
+                    <Button
+                        HorizontalAlignment="Center"
+                        AutomationProperties.Name="Continue"
+                        Command="{x:Bind ViewModel.Silo.ContinueCommand}"
+                        Content="Continue"
+                        Style="{StaticResource NixiePrimaryButtonStyle}" />
+                </StackPanel>
+
+                <!--  Silo named another address than the one typed: asked before anything is checked, signed in or saved there  -->
+                <StackPanel Spacing="10" Visibility="{x:Bind ViewModel.Silo.ConfirmingAddress, Converter={StaticResource BooleanToVisibilityConverter}, Mode=OneWay}">
+                    <TextBlock
+                        AutomationProperties.LiveSetting="Assertive"
+                        Text="{x:Bind ViewModel.Silo.ConfirmText, Mode=OneWay}"
+                        TextWrapping="Wrap" />
+                    <StackPanel
+                        HorizontalAlignment="Center"
+                        Orientation="Horizontal"
+                        Spacing="10">
+                        <Button
+                            AutomationProperties.Name="Enter another address"
+                            Command="{x:Bind ViewModel.Silo.DeclineAddressCommand}"
+                            Content="Enter another address"
+                            Style="{StaticResource NixieButtonStyle}" />
+                        <Button
+                            x:Name="SiloAcceptButton"
+                            AutomationProperties.Name="Use this address"
+                            Command="{x:Bind ViewModel.Silo.AcceptAddressCommand}"
+                            Content="Use this address"
+                            Style="{StaticResource NixiePrimaryButtonStyle}" />
+                    </StackPanel>
+                </StackPanel>
+
+                <!--  Silo's Jellyfin address was missing or didn't answer: the one to use  -->
+                <StackPanel Spacing="10" Visibility="{x:Bind ViewModel.Silo.NeedsJellyfinAddress, Converter={StaticResource BooleanToVisibilityConverter}, Mode=OneWay}">
+                    <TextBox
+                        x:Name="SiloAddressBox"
+                        AutomationProperties.Name="Jellyfin address"
+                        Header="Jellyfin address"
+                        PlaceholderText="https://jellyfin.example.com:8920"
+                        Text="{x:Bind ViewModel.Silo.JellyfinAddress, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    <Button
+                        HorizontalAlignment="Center"
+                        AutomationProperties.Name="Use this address"
+                        Command="{x:Bind ViewModel.Silo.UseAddressCommand}"
+                        Content="Use this address"
+                        Style="{StaticResource NixiePrimaryButtonStyle}" />
+                </StackPanel>
+
+                <StackPanel
+                    HorizontalAlignment="Center"
+                    Orientation="Horizontal"
+                    Spacing="10"
+                    Visibility="{x:Bind ViewModel.Silo.IsBusy, Converter={StaticResource BooleanToVisibilityConverter}, Mode=OneWay}">
+                    <ProgressRing
+                        Width="16"
+                        Height="16"
+                        AutomationProperties.AccessibilityView="Raw"
+                        IsActive="{x:Bind ViewModel.Silo.IsBusy, Mode=OneWay}" />
+                    <TextBlock
+                        AutomationProperties.LiveSetting="Polite"
+                        Foreground="{ThemeResource GlassTextSecondaryBrush}"
+                        Text="{x:Bind ViewModel.Silo.StatusText, Mode=OneWay}" />
+                </StackPanel>
+                <InfoBar
+                    CornerRadius="{StaticResource GlassCardCornerRadius}"
+                    IsClosable="False"
+                    AutomationProperties.LiveSetting="Assertive"
+                    IsOpen="{x:Bind ViewModel.Silo.HasError, Mode=OneWay}"
+                    Message="{x:Bind ViewModel.Silo.ErrorMessage, Mode=OneWay}"
+                    Severity="Warning" />
+                <Button
+                    HorizontalAlignment="Center"
+                    AutomationProperties.Name="Cancel"
+                    Command="{x:Bind ViewModel.Silo.CancelCommand}"
+                    Content="Cancel"
+                    Style="{StaticResource NixieButtonStyle}" />
             </StackPanel>
 
             <!--  fluentfin-mpv: what is going on, and why the last attempt did not work (on the page, not in a dialog)  -->

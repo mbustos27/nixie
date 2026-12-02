@@ -322,7 +322,7 @@
                                     GroupName="Collection_Order"
                                     IsChecked="{x:Bind local:CollectionPage.Is(ViewModel.Order, vm:CollectionOrder.Collection), Mode=OneWay}"
                                     Tag="Collection"
-                                    Text="{x:Bind local:CollectionPage.OwnOrderText(ViewModel.Kind), Mode=OneWay}" />
+                                    Text="{x:Bind ViewModel.OwnOrderText, Mode=OneWay}" />
                                 <RadioMenuFlyoutItem
                                     Click="Order_Click"
                                     GroupName="Collection_Order"

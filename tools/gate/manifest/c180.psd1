@@ -58,17 +58,42 @@
         Id       = 'focus180'
         Class    = 1
         Owner    = 'c180'
-        What     = 'the keyboard on a This week tile stays on a tile when the people step publishes (This week gains More from and the Spotlight), and a Right arrow after it is still on a tile, on a 25,000-film first start'
+        What     = 'the keyboard on a This week tile stays on that same tile when the people step publishes (This week gains More from and the Spotlight and takes its tiles in place), and a Right arrow after it is still on a tile, on a 25,000-film first start'
         Kind     = 'then'
         Then     = 'tools\ui-harness\offscreen\then-180-focus.ps1'
         Steps    = 'home'
         SignIn   = 'quickconnect'
         Settings = @()
-        Env      = @{ FAKESERVER_BIG_LIBRARY = '25000'; FAKESERVER_REAL_SHAPE = '1' }
+        # Nixie 1.9.1 (fix2, the review's Major): FAKESERVER_FRANCHISES190 too (1.9's categories, which the people step moves to
+        # This week's end: Take takes tiles out and puts them back; without it This week only gains tiles and nothing moves), and
+        # the people's pages 1.5 s each, so the keyboard is on its tile well before the people come in (under load they came
+        # first: the 1.9.1 gate's Editorial "early: True"). 3de2b1bb fails "the same tile"
+        Env      = @{ FAKESERVER_BIG_LIBRARY = '25000'; FAKESERVER_REAL_SHAPE = '1'; FAKESERVER_FRANCHISES190 = '1' }
+        RunArgs  = @{ LatencyRule = '^/Items\?(.*&)?fields=People(&|$)=1500' }
         Themes   = 'all'
         Sizes    = 'none'   # the keyboard, not the window's size
         Minutes  = 20
-        Fails173 = '1.8 before its fix (BH-180-M1, 1dcf4ec8): the keyboard went to Back in Classic and Drive-in'
+        Fails173 = '1.8 before its fix (BH-180-M1, 1dcf4ec8): the keyboard went to Back in Classic and Drive-in; 3de2b1bb (1.9.1 fix2 before its review): "the same tile" fails, the keyboard on the next tile'
+    }
+    @{
+        # Nixie 1.9.1 (fix2, the review of 31b41cdf): focus180 with the keyboard on This week's fourth tile (a category), which the people
+        # step only shifts (tiles put in and taken out around it): 3de2b1bb's Major (the review's "Time Travel Romances" case). The first
+        # tile, shifted too, passed on 3de2b1bb by chance (its last stale refocus named the first tile's new place)
+        Id       = 'focus180-shifted'
+        Class    = 1
+        Owner    = 'c180'
+        What     = 'the keyboard on This week''s fourth tile, which the people step only shifts (tiles taken out and put in around it), stays on that same tile when the people come in, and a Right arrow after it is still on a tile, on a 25,000-film first start'
+        Kind     = 'then'
+        Then     = 'tools\ui-harness\offscreen\then-180-focus.ps1'
+        Steps    = 'home'
+        SignIn   = 'quickconnect'
+        Settings = @()
+        Env      = @{ FAKESERVER_BIG_LIBRARY = '25000'; FAKESERVER_REAL_SHAPE = '1'; FAKESERVER_FRANCHISES190 = '1'; GATE_FOCUS_PICK = '3' }
+        RunArgs  = @{ LatencyRule = '^/Items\?(.*&)?fields=People(&|$)=1500' }
+        Themes   = 'all'
+        Sizes    = 'none'   # the keyboard, not the window's size
+        Minutes  = 20
+        Fails173 = '3de2b1bb (1.9.1 fix2 before its review, Classic, 2026-12-01): "the same tile" fails: before Time Travel Romances, after Acclaimed, not seen yet'
     }
     @{
         Id       = 'off180'

@@ -39,6 +39,7 @@ public sealed class SessionsTests : IDisposable
 	private readonly HttpListener _listener = new();
 	private readonly List<(string User, int Status)> _signIns = [];
 	private readonly TaskCompletionSource _hangUntil = new(TaskCreationOptions.RunContinuationsAsynchronously);
+	private volatile string _answerBody = ""; // the body of a refused sign-in
 	private volatile int _answer;    // 0: as the accounts say; else this status for every sign-in
 	private volatile bool _hang;     // a sign-in is never answered (until the test ends)
 	private readonly string _baseUrl;
@@ -135,7 +136,7 @@ public sealed class SessionsTests : IDisposable
 				}
 				else
 				{
-					answer = "";
+					answer = _answerBody;
 				}
 			}
 
@@ -524,6 +525,37 @@ public sealed class SessionsTests : IDisposable
 		Assert.False(await titleBar.SignInAgain(first.Auth));
 		Assert.Equal(ServerList, OnlyPage(await Restart()).Page);
 		Assert.Single(SignIns().Skip(asked));
+	}
+
+	/// <summary>
+	/// 1.9.1 (leftovers): Silo answers an account that holds a temporary password with a 401 and a message to sign in to Silo first.
+	/// It read as a wrong password and the saved one was forgotten; now the words say what to do and the saved password stays.
+	/// </summary>
+	[Fact]
+	public async Task ATemporaryPassword401_SaysSoInPlainWords_AndKeepsTheSavedPassword()
+	{
+		var first = Start();
+		var server = AddServer(first);
+		Assert.Null(await first.Auth.Authenticate(server, "alice", "s3cret", remember: true));
+		_answer = 401;
+		_answerBody = "{\"Error\":\"Unauthorized\",\"Message\":\"This account has a temporary password. Sign in to Silo first to change it.\"}";
+
+		// typed on the sign-in page
+		Assert.Equal("This account has to set a new password in Silo first, then sign in here.", await first.Auth.Authenticate(server, "alice", "s3cret", remember: false));
+
+		// the start's automatic sign-in with the saved password
+		var run = await Restart();
+		var (page, parameter) = OnlyPage(run);
+		Assert.Equal(ServerList, page);
+		Assert.Contains("This account has to set a new password in Silo first, then sign in here.", Assert.IsType<SetupNotice>(parameter).Message);
+		Assert.False(run.Auth.SavedSignInRefused);
+		Assert.Equal("alice", Assert.Single(run.Server().Users).Username); // kept
+
+		// a plain 401 (a wrong password) is still forgotten, as before
+		_answerBody = "";
+		var again = await Restart();
+		Assert.True(again.Auth.SavedSignInRefused);
+		Assert.Empty(again.Server().Users);
 	}
 
 	// ---- BS-m1: "Remember me" off doesn't forget an earlier remembered sign-in

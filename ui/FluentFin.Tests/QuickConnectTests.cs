@@ -176,6 +176,68 @@ public sealed class QuickConnectTests
 		Assert.True(vm.QuickConnectCommand.CanExecute(null));
 	}
 
+	// 1.9.1 (silo): "A denied, expired or unknown request is 404, so the app stops polling"; a 429 is a pause, not a failed check
+	[Fact]
+	public async Task ARequestTheServerSaysIsGoneTwiceInARow_EndsTheWait_NotAfterFourMoreChecks()
+	{
+		_auth.Setup(x => x.CheckQuickConnectStatus(_server, _code)).ThrowsAsync(new QuickConnectGoneException());
+		var vm = await SignInPage();
+
+		await vm.QuickConnectCommand.ExecuteAsync(null).WaitAsync(TimeSpan.FromSeconds(5));
+
+		Assert.True(_dialog.Closed);
+		Assert.Equal(LoginViewModel.QuickConnectExpired, vm.ErrorMessage);
+		_auth.Verify(x => x.CheckQuickConnectStatus(_server, _code), Times.Exactly(2));
+	}
+
+	[Fact]
+	public async Task OneGone404_IsNotTheEnd_WhenTheNextCheckAnswers()
+	{
+		var checks = 0;
+		_auth.Setup(x => x.CheckQuickConnectStatus(_server, _code)).ReturnsAsync(() =>
+		{
+			if (++checks == 1)
+			{
+				throw new QuickConnectGoneException(); // a blip
+			}
+
+			return new QuickConnectResult { Code = "123456", Secret = "s3cret", Authenticated = true };
+		});
+		_auth.Setup(x => x.Authenticate(_server, It.Is<QuickConnectResult>(r => r.Authenticated == true), It.IsAny<bool>())).ReturnsAsync(true);
+		var vm = await SignInPage();
+		vm.Username = "alice";
+
+		await vm.QuickConnectCommand.ExecuteAsync(null).WaitAsync(TimeSpan.FromSeconds(5));
+
+		Assert.Equal(2, checks);
+		Assert.False(vm.HasError);
+	}
+
+	[Fact]
+	public async Task APauseTheServerAsksFor_IsWaitedOut_AndTheApprovalAfterItSignsIn()
+	{
+		var checks = 0;
+		_auth.Setup(x => x.CheckQuickConnectStatus(_server, _code)).ReturnsAsync(() =>
+		{
+			// six 429s in a row: more than the four failed checks that end a wait
+			if (++checks <= 6)
+			{
+				throw new QuickConnectBusyException(TimeSpan.FromMilliseconds(5));
+			}
+
+			return new QuickConnectResult { Code = "123456", Secret = "s3cret", Authenticated = true };
+		});
+		_auth.Setup(x => x.Authenticate(_server, It.Is<QuickConnectResult>(r => r.Authenticated == true), It.IsAny<bool>())).ReturnsAsync(true);
+		var vm = await SignInPage();
+		vm.Username = "alice";
+
+		await vm.QuickConnectCommand.ExecuteAsync(null).WaitAsync(TimeSpan.FromSeconds(5));
+
+		Assert.Equal(7, checks);
+		Assert.False(vm.HasError);
+		_auth.Verify(x => x.Authenticate(_server, It.IsAny<QuickConnectResult>(), It.IsAny<bool>()), Times.Once);
+	}
+
 	private static async Task WaitFor(Func<bool> condition)
 	{
 		var deadline = DateTime.UtcNow.AddSeconds(5);

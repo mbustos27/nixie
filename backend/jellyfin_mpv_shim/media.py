@@ -1013,9 +1013,13 @@ class Video(object):
         if srcid is None and ((self.aid is not None and self.aid >= 0)
                               or (self.sid is not None and self.sid >= 0)):
             srcid = (self.source_for_track_rules() or {}).get("Id")
+        self.playback_error_code = None     # fluentfin-mpv: of this negotiation only
         self.playback_info = self.client.jellyfin.get_play_info(
             self.item_id, profile, self.aid, self.sid, media_source_id=srcid)
 
+        # fluentfin-mpv (1.9.1, Silo): why PlaybackInfo found nothing, for the words the bridge shows
+        self.playback_error_code = (self.playback_info.get("ErrorCode")
+                                    if isinstance(self.playback_info, dict) else None)
         self.media_source = self.get_best_media_source(self.srcid)
         if self.media_source is None:
             # A virtual episode -- one the server lists out of the series

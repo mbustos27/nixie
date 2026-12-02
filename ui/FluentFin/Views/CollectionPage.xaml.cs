@@ -446,9 +446,6 @@ public sealed partial class CollectionPage : Page
 
 	public static bool Is(CollectionOrder current, CollectionOrder item) => current == item;
 
-	/// <summary>The set's own order in the Order menu: "Collection order", "Playlist order", "Album order" (always offered: the way back).</summary>
-	public static string OwnOrderText(string kind) => $"{kind} order";
-
 	public static Visibility LettersVisibility(IReadOnlyList<LetterJump> letters) => letters.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
 
 	/// <summary>The grid's name for Narrator: "Copper and Glass, collection".</summary>

@@ -40,6 +40,16 @@ Two jobs, both bridge mode only (docs/bridge.md section 3):
    the None is turned into the apiclient's own ``HTTPException`` where it
    comes back, before anything stores it.
 
+5. **A busy server is waited for, once or twice** (1.9.1, Silo: its 429
+   and 503 carry ``Retry-After``, jellycompat-api.md 1006-1008). The
+   apiclient raised ``HTTPException(429)`` at once, with no wait, and a
+   play start failed with "the server answered with an error". A read (GET)
+   or a PlaybackInfo POST that is answered 429 or 503 with a ``Retry-After``
+   of at most `BUSY_WAIT_MOST` seconds waits that long and asks again, at
+   most `BUSY_TRIES` times; a longer ask, a retired client, and every other
+   request (reports above all: they are queued, and a late one is no use)
+   are left as they were.
+
 No shim imports: the apiclient and the standard library only.
 """
 
@@ -59,6 +69,85 @@ RETIRED_TIMEOUT = 5.0
 
 #: How often a waiting caller looks at the retirement flag.
 _POLL = 0.05
+
+#: 1.9.1 (Silo): the answers that mean "busy, ask again" and the most a caller
+#: waits for one (seconds), and how many times it asks again.
+BUSY_STATUSES = (429, 503)
+BUSY_WAIT_MOST = 5.0
+BUSY_TRIES = 2
+
+
+def busy_wait(response):
+    """Seconds a busy answer asked for (``Retry-After``: seconds or a date);
+    None when the answer is not busy **or named no wait** -- a plain 503 is
+    as it always was (the review of 1.9.1: Jellyfin starting up)."""
+    if getattr(response, "status_code", None) not in BUSY_STATUSES:
+        return None
+    value = (getattr(response, "headers", None) or {}).get("Retry-After")
+    if not value:
+        return None
+    try:
+        return max(0.0, float(value))
+    except (TypeError, ValueError):
+        pass
+    try:
+        from email.utils import parsedate_to_datetime
+        import datetime
+        then = parsedate_to_datetime(value)
+        if then.tzinfo is None:
+            then = then.replace(tzinfo=datetime.timezone.utc)
+        return max(0.0, (then - datetime.datetime.now(
+            datetime.timezone.utc)).total_seconds())
+    except (TypeError, ValueError):
+        return None
+
+
+#: 1.9.1 (Silo): the ``ErrorCode``/``Error`` values of a PlaybackInfo that
+#: found nothing to play (jellycompat-api.md 452-475, 1067) and the words the
+#: user is shown for each (never "your server"; nothing to blame on them).
+PLAYBACK_ERROR_WORDS = {
+    "PlaybackUnavailable": "the server won't play this at the stream limit "
+                           "set for this account",
+    "NoCompatibleStream": "the server has no version of this that can play "
+                          "here",
+}
+
+
+def playback_error_in(error):
+    """The ``PLAYBACK_ERROR_WORDS`` key a failed PlaybackInfo's body names,
+    or None. ``error`` is the apiclient's HTTPException; its ``message`` is
+    the requests error, which holds the response."""
+    response = getattr(getattr(error, "message", None), "response", None)
+    try:
+        body = response.json() if response is not None else None
+    except Exception:
+        return None
+    if isinstance(body, dict):
+        for key in ("ErrorCode", "Error"):
+            if body.get(key) in PLAYBACK_ERROR_WORDS:
+                return body[key]
+    return None
+
+
+def _waits_for_busy(method, kwargs):
+    """A read, or the PlaybackInfo POST: never a report."""
+    if method == "GET":
+        return True
+    if method != "POST":
+        return False
+    from urllib.parse import urlsplit
+
+    path = urlsplit(str(kwargs.get("url", ""))).path.rstrip("/").lower()
+    if not path.endswith("/playbackinfo"):
+        return False
+    # a PlaybackInfo that opens a live stream is never sent twice (the
+    # server would hold two)
+    for part in (kwargs.get("json"), kwargs.get("params")):
+        if isinstance(part, dict) and any(
+                str(k).lower() == "autoopenlivestream" and v
+                and str(v).lower() != "false" for k, v in part.items()):
+            return False
+    return True
 
 
 def _unreachable(why):
@@ -166,6 +255,16 @@ class ClientGuard:
             # retired: its caller has moved on.
             raise _unreachable("no retries after a switch")
         response = self._send(session, method, **kwargs)
+        waits = 0
+        while (waits < BUSY_TRIES and _waits_for_busy(method, kwargs)
+               and (asked := busy_wait(response)) is not None
+               and asked <= BUSY_WAIT_MOST):
+            log.info("The server is busy (HTTP %s): waiting %.1f s.",
+                     response.status_code, asked)
+            if self._retired.wait(asked):
+                break           # switched away while waiting: no more asking
+            waits += 1
+            response = self._send(session, method, **kwargs)
         local.status = getattr(response, "status_code", None)
         return response
 
@@ -276,7 +375,14 @@ def check_play_info(client):
     guard_ = getattr(client, "bridge_guard", None)
 
     def get_play_info(*args, **kwargs):
-        info = original(*args, **kwargs)
+        try:
+            info = original(*args, **kwargs)
+        except Exception as error:
+            # 1.9.1 (Silo): a 4xx whose body names why nothing can play
+            code = playback_error_in(error)
+            if code is not None:
+                error.bridge_error_code = code
+            raise
         if isinstance(info, dict) and isinstance(info.get("MediaSources"),
                                                  list):
             return info

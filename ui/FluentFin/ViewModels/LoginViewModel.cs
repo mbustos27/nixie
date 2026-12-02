@@ -329,15 +329,37 @@ public partial class LoginViewModel(IJellyfinAuthenticationService jellyfinAuthe
 	{
 		var started = Time.GetUtcNow();
 		var failures = 0;
+		var gone = 0;
 		try
 		{
 			await Task.Delay(TimeSpan.FromSeconds(Math.Min(1, QuickConnectPollInterval.TotalSeconds)), cancellationToken);
 			while (!cancellationToken.IsCancellationRequested)
 			{
 				QuickConnectResult? status;
+				var pause = QuickConnectPollInterval;
+				var busy = false;
 				try
 				{
 					status = await jellyfinAuthenticator.CheckQuickConnectStatus(server, code);
+				}
+				catch (QuickConnectGoneException)
+				{
+					// 1.9.1 (silo): the server says the request is gone (404): the wait ends after a second 404 in a row (one could be a
+					// proxy's or a restart's blip), not after four more failed checks
+					if (++gone >= 2)
+					{
+						return null;
+					}
+
+					status = null;
+					busy = true; // not a failed check, and the next one comes after the usual pause
+				}
+				catch (QuickConnectBusyException asked)
+				{
+					// 1.9.1 (silo): a pause was asked for (429): wait it out, then check again; it is not a failed check
+					status = null;
+					busy = true;
+					pause = TimeSpan.FromTicks(Math.Clamp(asked.RetryAfter.Ticks, QuickConnectPollInterval.Ticks, TimeSpan.FromSeconds(60).Ticks));
 				}
 				catch (Exception)
 				{
@@ -351,7 +373,7 @@ public partial class LoginViewModel(IJellyfinAuthenticationService jellyfinAuthe
 
 				if (status is null)
 				{
-					if (++failures >= QuickConnectFailuresAllowed)
+					if (!busy && ++failures >= QuickConnectFailuresAllowed)
 					{
 						return null;
 					}
@@ -359,6 +381,7 @@ public partial class LoginViewModel(IJellyfinAuthenticationService jellyfinAuthe
 				else
 				{
 					failures = 0;
+					gone = 0;
 					if (status.Authenticated == true)
 					{
 						return status;
@@ -370,7 +393,7 @@ public partial class LoginViewModel(IJellyfinAuthenticationService jellyfinAuthe
 					return null;
 				}
 
-				await Task.Delay(QuickConnectPollInterval, cancellationToken);
+				await Task.Delay(pause, cancellationToken);
 			}
 		}
 		catch (OperationCanceledException)

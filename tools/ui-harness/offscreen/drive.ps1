@@ -884,11 +884,14 @@ try {
     # 1.5 qacheck (BH-140X-m4): the fake server reads the token only as Jellyfin 12 does (Authorization: MediaBrowser, ApiKey)
     # and says 12.4.0; NIXIE_FAKE_LEGACY_AUTH=1 for a run that needs the old forms (X-Emby-*, api_key) and 10.11.11
     $serverArgs += @('--auth', $(if ($env:NIXIE_FAKE_LEGACY_AUTH -eq '1') { 'legacy' } else { 'strict' }))
+    # Nixie 1.9.1 (silo): NIXIE_FAKE_PROFILE=silo: the fake answers as a Silo server's Jellyfin API does (12.1.0, a 1,000-row cap, no playlists...)
+    if ($env:NIXIE_FAKE_PROFILE) { $serverArgs += @('--profile', $env:NIXIE_FAKE_PROFILE) }
     if ($QaUpstream) {
         # sg-qa: the QA server's logging tap instead (no latency injection there)
         $serverArgs = @('-B', '-I', (Join-Path $PSScriptRoot '..\..\qa-servers\qaproxy.py'), '--upstream', $QaUpstream,
             '--out', (Join-Path $Out 'server'), '--ready-file', $ready)
         # 1.5 qacheck: behind a reverse proxy on a sub-path (NIXIE_QA_BASE_PATH=/jellyfin; tools\qa-servers\subpath-probe.ps1)
+        if ($env:NIXIE_QA_CREDENTIALS) { $serverArgs += @('--credentials', $env:NIXIE_QA_CREDENTIALS) }
         if ($env:NIXIE_QA_BASE_PATH) { $serverArgs += @('--base-path', $env:NIXIE_QA_BASE_PATH) }
     }
     $quoted = @($serverArgs | ForEach-Object { if ("$_" -match '[\s"]') { '"' + ("$_" -replace '"', '\"') + '"' } else { "$_" } })

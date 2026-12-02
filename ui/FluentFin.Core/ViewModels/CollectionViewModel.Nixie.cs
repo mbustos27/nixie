@@ -22,6 +22,87 @@ public static class SmartCollectionServices
 /// Nixie 1.7.5 (the review): the playlist each Nixie collection was saved as ("Save as playlist"), by server, user and
 /// collection, kept on this PC: the earlier save is found by its id first, so one renamed on the server is still the one.
 /// </summary>
+/// <summary>
+/// Nixie 1.9.1 (silo): the servers (this run) that answered "Save as playlist" with 404 or 405: they serve no <c>/Playlists</c>
+/// (Silo's contract says so), and the offer is not made again for them.
+/// </summary>
+internal static class PlaylistsUnsupported
+{
+	// per server and user: the 404 or 405 answers "Save as playlist" got, and when the last came. The second one is what the offer goes on
+	// when it is a different save: at least MinGap after the first (a quick double press is one attempt) and within Window (a route that
+	// is not served keeps answering; one 404 could be an item removed while it was saved, and a lone one long ago is not part of this);
+	// a save that worked clears the count (1.9.1 leftovers)
+	private static readonly Dictionary<string, (int Count, DateTimeOffset Last)> s_refusals = [];
+
+	internal static readonly TimeSpan Window = TimeSpan.FromMinutes(10);
+	internal static readonly TimeSpan MinGap = TimeSpan.FromSeconds(30);
+
+	/// <summary>The clock (tests move it).</summary>
+	internal static Func<DateTimeOffset> Now { get; set; } = () => DateTimeOffset.UtcNow;
+
+	private static string? KeyOf(string? serverId, Guid userId) => serverId is null ? null : serverId + "|" + userId.ToString("N");
+
+	public static bool Is(string? serverId, Guid userId)
+	{
+		lock (s_refusals)
+		{
+			return KeyOf(serverId, userId) is { } key && s_refusals.TryGetValue(key, out var seen) && seen.Count >= 2;
+		}
+	}
+
+	/// <summary>Notes a 404 or 405; true when this was the second, separate one for the server and user within <see cref="Window"/> (no playlists here).</summary>
+	public static bool Refused(string? serverId, Guid userId)
+	{
+		if (KeyOf(serverId, userId) is not { } key)
+		{
+			return false;
+		}
+
+		lock (s_refusals)
+		{
+			var now = Now();
+			if (!s_refusals.TryGetValue(key, out var seen) || (seen.Count < 2 && now - seen.Last > Window))
+			{
+				s_refusals[key] = (1, now); // the first (or a lone one long ago)
+				return false;
+			}
+
+			if (seen.Count >= 2)
+			{
+				return true;
+			}
+
+			if (now - seen.Last < MinGap)
+			{
+				return false; // the same attempt pressed again
+			}
+
+			s_refusals[key] = (2, now);
+			return true;
+		}
+	}
+
+	/// <summary>A playlist was made: whatever was refused before was something else (an item gone), not a route that is not served.</summary>
+	public static void Saved(string? serverId, Guid userId)
+	{
+		if (KeyOf(serverId, userId) is { } key)
+		{
+			lock (s_refusals)
+			{
+				s_refusals.Remove(key);
+			}
+		}
+	}
+
+	public static void Forget()
+	{
+		lock (s_refusals)
+		{
+			s_refusals.Clear();
+		}
+	}
+}
+
 internal static class SavedPlaylists
 {
 	internal const string SettingKey = "SavedAsPlaylist";
@@ -160,11 +241,18 @@ public partial class CollectionViewModel
 
 		_serverOrder = [.. items];
 		_placeKnown = false;
-		RecallDirection(KeepsPlace?.Invoke() == true); // 1.8: R puts a Made by Nixie collection's direction back too
+		// 1.9.1: R puts the page back as it was: its order, Hide watched and (only with them) its direction
+		if (KeepsPlace?.Invoke() == true && CollectionPlaces.Recall(JellyfinClient.UserId, CollectionPlaces.KeyOf(nixie.Collection.Id)) is { } place)
+		{
+			Order = place.Order;
+			HideWatched = place.HideWatched;
+			RecallDirection(true); // 1.8
+		}
+
 		_placeKnown = true;
 		Update();
 
-		OffersSaveAsPlaylist = _serverOrder.Any(IsPlaylistItem); // 1.6.1 (BH-160-m2): never on shows only
+		OffersSaveAsPlaylist = _serverOrder.Any(IsPlaylistItem) && !PlaylistsUnsupported.Is(SessionInfo.ServerId, JellyfinClient.UserId); // 1.6.1 (BH-160-m2): never on shows only; 1.9.1: nor where the server has no playlists
 		CanSaveAsPlaylist = OffersSaveAsPlaylist && SavedPlaylist is null;
 		return _serverOrder.Count == 0 ? EmptyOutcome(nixie.Collection) : LoadOutcome.Loaded;
 	}
@@ -246,6 +334,7 @@ public partial class CollectionViewModel
 		var made = await JellyfinClient.CreatePlaylist(Title, ids);
 		if (made.Created)
 		{
+			PlaylistsUnsupported.Saved(SessionInfo.ServerId, JellyfinClient.UserId);
 			SavedPlaylists.Set(key, made.Id);
 			SavedPlaylist = new BaseItemDto { Id = made.Id, Name = Title, Type = BaseItemDto_Type.Playlist };
 			PlaylistMessage = SavedText(Title, ids.Count, playable.Count, shows);
@@ -253,6 +342,15 @@ public partial class CollectionViewModel
 		}
 
 		PlaylistMessage = PlaylistRefusal(made.Status);
+		if (made.Status is 404 or 405 && PlaylistsUnsupported.Refused(SessionInfo.ServerId, JellyfinClient.UserId))
+		{
+			// Nixie 1.9.1 (silo): "/Playlists is not served" (jellycompat-api.md 1038): a second 404 or 405 says it never will be
+			// here: the button goes, for this server, until the app is started again (one could be an item removed mid-save)
+			PlaylistMessage = NoPlaylistsText;
+			OffersSaveAsPlaylist = false;
+			return;
+		}
+
 		CanSaveAsPlaylist = true;
 	}
 
@@ -313,6 +411,9 @@ public partial class CollectionViewModel
 		return shows == 0 ? text
 			: $"{text} {(shows == 1 ? "1 show was" : $"{shows.ToString("N0", System.Globalization.CultureInfo.CurrentCulture)} shows were")} left out: a show would add every one of its episodes.";
 	}
+
+	/// <summary>Nixie 1.9.1 (silo): what a server that answered the route with 404 or 405 twice says.</summary>
+	public const string NoPlaylistsText = "This server doesn't support playlists.";
 
 	/// <summary>Why a playlist wasn't made, in Nixie's words (never the server's error page).</summary>
 	public static string PlaylistRefusal(int status) => status switch

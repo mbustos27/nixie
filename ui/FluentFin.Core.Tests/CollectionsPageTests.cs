@@ -641,6 +641,135 @@ public sealed class CollectionsPageTests : IDisposable
 		Assert.Null(vm.SavedPlaylist);
 	}
 
+	// Nixie 1.9.1 (silo): "/Playlists is not served" (jellycompat-api.md 1038). One 404 could be an item removed mid-save (the review):
+	// the offer goes on the second 404 or 405 for the server
+	[Theory]
+	[InlineData(404)]
+	[InlineData(405)]
+	public async Task SaveAsPlaylist_OnASecond404Or405_SaysTheServerHasNoPlaylists_AndTheOfferGoesForThatServer(int status)
+	{
+		var serverBefore = SessionInfo.ServerId;
+		SessionInfo.ServerId = "silo-" + status;
+		PlaylistsUnsupported.Forget();
+		var clock = DateTimeOffset.UtcNow;
+		PlaylistsUnsupported.Now = () => clock;
+		try
+		{
+			var (vm, _) = await NixiePage();
+			_client.Setup(x => x.CreatePlaylist(It.IsAny<string>(), It.IsAny<IReadOnlyList<Guid>>())).ReturnsAsync(new PlaylistCreation(null, status, "Not Found"));
+
+			await vm.SaveAsPlaylistCommand.ExecuteAsync(null);
+
+			// the first: as any refusal (it could be one item gone), tried again
+			Assert.Contains($"didn't make the playlist (error {status})", vm.PlaylistMessage);
+			Assert.True(vm.OffersSaveAsPlaylist);
+			Assert.True(vm.CanSaveAsPlaylist);
+
+			clock += TimeSpan.FromSeconds(31); // a separate attempt, not the same press again
+			await vm.SaveAsPlaylistCommand.ExecuteAsync(null);
+
+			Assert.Equal("This server doesn't support playlists.", vm.PlaylistMessage);
+			Assert.False(vm.OffersSaveAsPlaylist);
+			Assert.False(vm.CanSaveAsPlaylist);
+			Assert.Null(vm.SavedPlaylist);
+
+			// leaving the page and coming back: not offered, nothing asked of the server again
+			var (again, _) = await NixiePage();
+			Assert.False(again.OffersSaveAsPlaylist);
+			_client.Verify(x => x.CreatePlaylist(It.IsAny<string>(), It.IsAny<IReadOnlyList<Guid>>()), Times.Exactly(2));
+
+			// another server is still offered it, and a 500 is as it was: tried again later
+			SessionInfo.ServerId = "another-server";
+			var (other, _) = await NixiePage();
+			Assert.True(other.OffersSaveAsPlaylist);
+			_client.Setup(x => x.CreatePlaylist(It.IsAny<string>(), It.IsAny<IReadOnlyList<Guid>>())).ReturnsAsync(new PlaylistCreation(null, 500, "boom"));
+			await other.SaveAsPlaylistCommand.ExecuteAsync(null);
+			clock += TimeSpan.FromSeconds(31);
+			await other.SaveAsPlaylistCommand.ExecuteAsync(null);
+			Assert.True(other.OffersSaveAsPlaylist);
+			Assert.True(other.CanSaveAsPlaylist);
+		}
+		finally
+		{
+			PlaylistsUnsupported.Now = () => DateTimeOffset.UtcNow;
+			PlaylistsUnsupported.Forget();
+			SessionInfo.ServerId = serverBefore;
+		}
+	}
+
+	// Nixie 1.9.1 (leftovers, the Silo re-review's m1): two 404s days apart, or with a save that worked between, are not "never served"
+	[Fact]
+	public async Task TwoPlaylistRefusals_DaysApart_OrWithASaveBetween_DoNotTakeTheOfferAway()
+	{
+		var serverBefore = SessionInfo.ServerId;
+		SessionInfo.ServerId = "jellyfin-days";
+		PlaylistsUnsupported.Forget();
+		var clock = DateTimeOffset.UtcNow;
+		PlaylistsUnsupported.Now = () => clock;
+		try
+		{
+			var (vm, _) = await NixiePage();
+			_client.Setup(x => x.CreatePlaylist(It.IsAny<string>(), It.IsAny<IReadOnlyList<Guid>>())).ReturnsAsync(new PlaylistCreation(null, 404, "Not Found"));
+			await vm.SaveAsPlaylistCommand.ExecuteAsync(null);
+			clock += TimeSpan.FromDays(2); // another day: an item had been removed then
+			await vm.SaveAsPlaylistCommand.ExecuteAsync(null);
+			Assert.True(vm.OffersSaveAsPlaylist);
+			Assert.True(vm.CanSaveAsPlaylist);
+			Assert.DoesNotContain("doesn't support", vm.PlaylistMessage);
+
+			// a save that worked clears what was counted
+			_client.Setup(x => x.CreatePlaylist(It.IsAny<string>(), It.IsAny<IReadOnlyList<Guid>>())).ReturnsAsync(new PlaylistCreation(Guid.NewGuid(), 200, ""));
+			await vm.SaveAsPlaylistCommand.ExecuteAsync(null);
+			Assert.False(PlaylistsUnsupported.Is(SessionInfo.ServerId, _client.Object.UserId));
+			_client.Setup(x => x.CreatePlaylist(It.IsAny<string>(), It.IsAny<IReadOnlyList<Guid>>())).ReturnsAsync(new PlaylistCreation(null, 404, "Not Found"));
+			var (next, _) = await NixiePage();
+			await next.SaveAsPlaylistCommand.ExecuteAsync(null);
+			Assert.True(next.OffersSaveAsPlaylist); // one refusal after the success is the first again
+		}
+		finally
+		{
+			PlaylistsUnsupported.Now = () => DateTimeOffset.UtcNow;
+			PlaylistsUnsupported.Forget();
+			SessionInfo.ServerId = serverBefore;
+		}
+	}
+
+	// review m5: a quick double press is one attempt; a lone refusal expires; the count is per server and user
+	[Fact]
+	public void ThePlaylistRefusalCount_NeedsASeparateAttempt_ExpiresAndIsPerUser()
+	{
+		var user = Guid.NewGuid();
+		var other = Guid.NewGuid();
+		PlaylistsUnsupported.Forget();
+		var clock = DateTimeOffset.UtcNow;
+		PlaylistsUnsupported.Now = () => clock;
+		try
+		{
+			Assert.False(PlaylistsUnsupported.Refused("s", user));
+			clock += TimeSpan.FromSeconds(5);
+			Assert.False(PlaylistsUnsupported.Refused("s", user)); // pressed again at once: the same attempt
+			Assert.False(PlaylistsUnsupported.Is("s", user));
+			Assert.False(PlaylistsUnsupported.Refused("s", other)); // another user's own count starts
+			clock += TimeSpan.FromSeconds(40);
+			Assert.False(PlaylistsUnsupported.Is("s", other));
+			Assert.True(PlaylistsUnsupported.Refused("s", user)); // a separate attempt
+			Assert.True(PlaylistsUnsupported.Is("s", user));
+			Assert.False(PlaylistsUnsupported.Is("s", other));
+			Assert.False(PlaylistsUnsupported.Is("t", user)); // another server
+
+			PlaylistsUnsupported.Forget();
+			Assert.False(PlaylistsUnsupported.Refused("s", user));
+			clock += TimeSpan.FromMinutes(11); // the window passed: this one is a first again
+			Assert.False(PlaylistsUnsupported.Refused("s", user));
+			Assert.False(PlaylistsUnsupported.Is("s", user));
+		}
+		finally
+		{
+			PlaylistsUnsupported.Now = () => DateTimeOffset.UtcNow;
+			PlaylistsUnsupported.Forget();
+		}
+	}
+
 	[Fact]
 	public async Task AnAdminsBoxSet_ShowsTheOwnedFilmsItLeavesOut()
 	{

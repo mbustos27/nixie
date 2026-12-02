@@ -1336,8 +1336,10 @@ class Library:
         return out
 
     # ---------------------------------------------------------------- queries
-    def query(self, q):
-        """GET /Items: q holds lower-cased keys with lists of values."""
+    def query(self, q, silo=None):
+        """GET /Items: q holds lower-cased keys with lists of values. silo (Nixie 1.9.1, the "silo" profile; None: Jellyfin):
+        {"cap": rows per page, "default": rows with no Limit, "delta": honour|ignore|refuse for MinDateLastSaved*,
+        "compound": more than the first SortBy key counts}; jellycompat-api.md 267-284, 409-411. A refused read raises Refused."""
         def one(key, default=None):
             v = q.get(key)
             return v[0] if v else default
@@ -1356,6 +1358,9 @@ class Library:
         ids = [norm_id(i) for i in many("ids")]
         term = (one("searchterm") or "").lower()
 
+        if silo:
+            if silo.get("delta") == "refuse" and (one("mindatelastsaved") or one("mindatelastsavedforuser")):
+                raise Refused(400)
         if ids:
             pool = [self.items[i] for i in ids if i in self.items]
         elif parent:
@@ -1384,18 +1389,21 @@ class Library:
             pool = [i for i in pool if i["kind"] in ("movie", "series", "episode", "person", "boxset")]
         else:
             pool = [i for i in pool if i["kind"] != "person"]
+        if silo:   # no playlists on Silo (jellycompat-api.md 1038): none is listed
+            pool = [i for i in pool if not i.get("playlist")]
         if exclude:
             gone = {kind_of.get(t) for t in exclude}
             pool = [i for i in pool if i["kind"] not in gone]
         # Nixie 1.8.1 (BH-175-q4): only what the server saved since (Jellyfin's MinDateLastSaved: a title added, whatever its
         # DateCreated, or changed); the fake answered every title, so no harness run took the index's read of a change
-        saved_since = self.parse_date(one("mindatelastsaved"))
+        honour = not silo or silo.get("delta") == "honour"   # the contract is silent: "ignore" is the silo profile's default
+        saved_since = self.parse_date(one("mindatelastsaved")) if honour else None
         if saved_since is not None:
             pool = [i for i in pool if self.saved_at(i) >= saved_since]
         # Nixie 1.9 (the index's load): MinDateLastSavedForUser as 10.11.11 and 12.4.0 answer it (tools\qa-servers\
         # live-user-data-since.ps1): by the title's own save date, not the user's data (a film marked played a minute ago
         # isn't among them), so a client can't take it for the user's marks
-        saved_for_user = self.parse_date(one("mindatelastsavedforuser"))
+        saved_for_user = self.parse_date(one("mindatelastsavedforuser")) if honour else None
         if saved_for_user is not None:
             pool = [i for i in pool if self.saved_at(i) >= saved_for_user]
         # 1.5 search: matched as 12.4 matches (search.py), not as one plain substring of the name
@@ -1405,6 +1413,8 @@ class Library:
         if person_ids:
             pool = [i for i in pool if any(norm_id(p.get("Id")) in person_ids for p in i.get("people") or [])]
         for key, field in (("genres", "genres"), ("tags", "tags")):
+            if silo and key == "tags":
+                continue   # populated tag facets are outside Silo's subset (jellycompat-api.md 409-411): the filter is ignored
             values = {x for v in q.get(key, []) for x in v.split("|") if x}
             if values:
                 pool = [i for i in pool if values & set(i.get(field) or [])]
@@ -1431,11 +1441,27 @@ class Library:
             pool = [i for i in pool if self.sort_name(i).lstrip().startswith(prefix)]
         start = self.int_of(one("startindex"), 0)
         limit = self.int_of(one("limit"), None)
+        sort_keys = many("sortby")
+        if silo:
+            # jellycompat-api.md 267-284: a series or season's children and Ids with a filter/search/sort get a 1,000-row
+            # page when no Limit is sent, every other /Items read 24; an explicit Limit is capped at 1,000
+            cap = silo.get("cap") or 1000
+            if limit is None:
+                parent_kind = (self.items.get(parent) or {}).get("kind") if parent else None
+                if parent_kind in ("series", "season") or (ids and (term or sort_keys)):
+                    limit = cap
+                elif not ids:
+                    limit = silo.get("default") or 24
+            else:
+                limit = min(max(limit, 0), cap)
+            sort_keys = [k for k in sort_keys if k.lower() != "criticrating"]   # not served without the plugin (339-348)
+            if not silo.get("compound"):
+                sort_keys = sort_keys[:1]
         if term:
             # 1.5 search: by score, then sort name (12.4 ignores sortBy when searching); at most three times the limit
             pool = self.search.rank(pool, raw_term, self.sort_name, limit)
         elif not (all(i["kind"] == "view" for i in pool) and not many("sortby")):   # views keep their order
-            pool = self.sort(pool, many("sortby"), (one("sortorder") or "Ascending").split(",")[0])
+            pool = self.sort(pool, sort_keys, (one("sortorder") or "Ascending").split(",")[0])
         total = len(pool)
         page = pool[start:start + limit if limit is not None else None]
         # 1.5 search (review m5): SortName and OriginalTitle only when asked for (fields=), as Jellyfin answers: a client
@@ -1469,7 +1495,7 @@ class Library:
             ranked = ranked[:limit]
         return {"SearchHints": [search_mod.hint(self, i) for i in ranked], "TotalRecordCount": len(ranked)}
 
-    def persons(self, q):
+    def persons(self, q, cap=None):
         """GET /Persons: people whose name holds the term (all of them without one)."""
         term = (q.get("searchterm") or [""])[0]
         pool = list(self.people.values())
@@ -1478,6 +1504,8 @@ class Library:
             pool = [p for p in pool if c and c in search_mod.clean(p["Name"])]
         pool.sort(key=lambda p: p["Name"].lower())
         limit = self.int_of((q.get("limit") or [None])[0], None)
+        if cap:
+            limit = cap if limit is None else min(limit, cap)
         page = pool[:limit] if limit is not None else pool
         return {"Items": [self.dto(p) for p in page], "TotalRecordCount": len(pool), "StartIndex": 0}
 
@@ -1598,9 +1626,13 @@ class Library:
         kids = [self.items[c] for c in self.children.get(s["Id"], [])] if s else []
         return {"Items": [self.dto(k) for k in kids], "TotalRecordCount": len(kids), "StartIndex": 0}
 
-    def episodes(self, series_id, season_id=None, start=0, limit=None):
+    def episodes(self, series_id, season_id=None, start=0, limit=None, cap=None):
         s = self.get(series_id)
         eps = self.episodes_of(s["Id"], norm_id(season_id) or None) if s else []
+        if cap:   # the silo profile: a 1,000-row page with no Limit, an explicit Limit capped at 1,000, Limit=0 only the count
+            limit = cap if limit is None else min(limit, cap)
+            page = eps[start:start + limit]
+            return {"Items": [self.dto(e) for e in page], "TotalRecordCount": len(eps), "StartIndex": start}
         page = eps[start:start + limit if limit else None]
         return {"Items": [self.dto(e) for e in page], "TotalRecordCount": len(eps), "StartIndex": start}
 
@@ -1609,6 +1641,13 @@ class Library:
         for i in self.items.values():
             kinds[i["kind"]] = kinds.get(i["kind"], 0) + 1
         return kinds
+
+
+class Refused(Exception):
+    """The silo profile refuses a read (the HTTP status in .status)."""
+    def __init__(self, status):
+        super().__init__(status)
+        self.status = status
 
 
 def _utcnow():

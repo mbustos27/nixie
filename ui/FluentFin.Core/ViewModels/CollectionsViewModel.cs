@@ -153,7 +153,8 @@ public sealed class CollectionsRow(string title, CollectionsSection section, Sma
 	/// 1.8 (BH-180-M1): the same row (its title, section, kind, heading and See all) whose tiles changed: This week when the
 	/// people come in, a first read's rows growing. In place, by what each tile is: the tile of a collection (or set) still in
 	/// it stays (its contents the newer one's) and moves to its place, a new one is put in, a gone one taken out. The keyboard
-	/// stays on its tile; one whose tile went goes to its neighbour (ShelfRow). Making the row again sent it to Back.
+	/// stays on its tile; one whose tile went goes to its neighbour (ShelfRow). Making the row again sent it to Back. 1.9.1
+	/// (fix2): a tile moves by being taken out and put back (Remove, Insert), never a Move, which ItemsRepeater does not follow.
 	/// </summary>
 	internal void Take(CollectionsRow newer)
 	{
@@ -174,7 +175,14 @@ public sealed class CollectionsRow(string title, CollectionsSection section, Sma
 
 			if (at != i)
 			{
-				_tiles.Move(at, i);
+				// 1.9.1 (fix2): taken out and put straight back, the same tile, never a Move: the row's ItemsRepeater does not follow
+				// a Move (its ViewManager has no Move case; its layout does), so its cards kept their old places ("7 of 9" on the
+				// ninth), a card was made twice and End gave the keyboard to the one never drawn (rows190 at 2560 x 1392, 1.9.1's
+				// lineup moving its categories to the row's end). ShelfRow follows the tile by what it is (RowMemory): the keyboard
+				// on it stays on it
+				var tile = _tiles[at];
+				_tiles.RemoveAt(at);
+				_tiles.Insert(i, tile);
 			}
 
 			if (_tiles[i].Title != newer.Tiles[i].Title)

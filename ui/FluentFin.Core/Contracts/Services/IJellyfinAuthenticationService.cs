@@ -3,6 +3,15 @@ using Jellyfin.Sdk.Generated.Models;
 
 namespace FluentFin.Core.Contracts.Services;
 
+/// <summary>Nixie 1.9.1 (silo): the server says the Quick Connect request is gone (404: denied, expired, unknown): the wait ends at once.</summary>
+public sealed class QuickConnectGoneException() : Exception("the server no longer knows the Quick Connect request");
+
+/// <summary>Nixie 1.9.1 (silo): the server asked for a pause (429 with Retry-After): the wait goes on after it, and the check is not a failure.</summary>
+public sealed class QuickConnectBusyException(TimeSpan retryAfter) : Exception("the server asked for a pause")
+{
+	public TimeSpan RetryAfter { get; } = retryAfter;
+}
+
 public interface IJellyfinAuthenticationService
 {
 	/// <returns><c>null</c> on success, otherwise a message describing why sign-in failed.</returns>
@@ -40,5 +49,9 @@ public interface IJellyfinAuthenticationService
 	/// <summary>174-signin: <paramref name="remember"/> keeps the sign-in for the next start, as a password one's does ("Remember me").</summary>
 	Task<bool> Authenticate(SavedServer server, QuickConnectResult result, bool remember);
 	Task<QuickConnectResult?> GetQuickConnectCode(SavedServer server);
+	/// <summary>
+	/// The request's state; null when the check failed. Throws <see cref="QuickConnectGoneException"/> (404) and
+	/// <see cref="QuickConnectBusyException"/> (429), which a failure does not count as.
+	/// </summary>
 	Task<QuickConnectResult?> CheckQuickConnectStatus(SavedServer server, QuickConnectResult result);
 }

@@ -236,6 +236,7 @@ public sealed class SelectServerViewModelTests
 		var vm = new SelectServerViewModel(_settings.Object, _navigation.Object, TestHomeCache.Unused())
 		{
 			NetworkNames = () => [],
+			SiloDetect = (_, _) => Task.FromResult(false), // 1.9.1 (silo): no test asks a real address whether it is Silo's
 		};
 		vm.PublicInfo = (url, cancellationToken) =>
 		{

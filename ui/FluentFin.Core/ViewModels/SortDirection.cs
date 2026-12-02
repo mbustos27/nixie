@@ -26,6 +26,9 @@ public enum OrderRuns
 
 	/// <summary>1.9: the categories "For you" (the lineup's ranking: the best fit first); reversed, the best fit last.</summary>
 	ForYou,
+
+	/// <summary>1.9.1: Unfinished series' own order, the show left most recently first; reversed, least recently.</summary>
+	RecentFirst,
 }
 
 /// <summary>
@@ -53,6 +56,8 @@ public static class SortDirections
 		(OrderRuns.OldestFirst, true) or (OrderRuns.NewestFirst, false) => "Newest first",
 		(OrderRuns.HighestFirst, false) => "Highest first",
 		(OrderRuns.HighestFirst, true) => "Lowest first",
+		(OrderRuns.RecentFirst, false) => "Most recent first", // 1.9.1
+		(OrderRuns.RecentFirst, true) => "Least recent first",
 		(OrderRuns.ForYou, false) => "Best fit first", // 1.9
 		(OrderRuns.ForYou, true) => "Best fit last",
 		(_, false) => "First to last",
@@ -73,7 +78,7 @@ public static class SortDirections
 	public static string ToolTip(OrderRuns runs, bool reversed) => $"Switch to {Lower(OtherWords(runs, reversed))}";
 
 	/// <summary>Whether the cards run up (A to Z, oldest first, first to last, lowest first): the arrow's way.</summary>
-	public static bool RunsUp(OrderRuns runs, bool reversed) => (runs is OrderRuns.NewestFirst or OrderRuns.HighestFirst or OrderRuns.ForYou) == reversed;
+	public static bool RunsUp(OrderRuns runs, bool reversed) => (runs is OrderRuns.NewestFirst or OrderRuns.HighestFirst or OrderRuns.ForYou or OrderRuns.RecentFirst) == reversed;
 
 	/// <summary>The arrow on the button, the Library's (Segoe Fluent Icons): up while the cards run up, down while they run down.</summary>
 	public static string Glyph(OrderRuns runs, bool reversed) =>
@@ -95,6 +100,10 @@ public static class SortDirections
 		CollectionOrder.Name => OrderRuns.AToZ,
 		CollectionOrder.ReleaseDate => OrderRuns.OldestFirst,
 		CollectionOrder.DateAdded => OrderRuns.NewestFirst,
+		_ when !playlist && displayOrder == CollectionBrowse.RecentOrder => OrderRuns.RecentFirst, // 1.9.1
+		_ when !playlist && displayOrder == CollectionBrowse.BestForYouOrder => OrderRuns.ForYou, // 1.9.1
+		_ when !playlist && displayOrder == CollectionBrowse.BestRatedOrder => OrderRuns.HighestFirst,
+		_ when !playlist && displayOrder == CollectionBrowse.PickOrder => OrderRuns.FirstToLast,
 		_ when playlist || displayOrder is CollectionBrowse.TrackOrder or CollectionBrowse.ListOrder => OrderRuns.FirstToLast,
 		_ => CollectionBrowse.OwnOrder(displayOrder) == CollectionOrder.Name ? OrderRuns.AToZ : OrderRuns.OldestFirst,
 	};

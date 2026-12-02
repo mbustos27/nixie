@@ -26,11 +26,43 @@ public sealed partial class SelectServerPage : Page
 			await ViewModel.OnShown();
 		};
 
+		// 1.9.1 (silo): the Silo sign-in opens with empty boxes and the keyboard in its name box; closed (cancelled, signed in), the
+		// password and PIN typed are gone from the boxes (their text is not bound), and the keyboard returns to the address box
+		ViewModel.Silo.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName != nameof(ViewModel.Silo.IsOpen))
+			{
+				return;
+			}
+
+			SiloPassword.Password = "";
+			SiloPin.Password = "";
+			(ViewModel.Silo.IsOpen ? SiloUsername : TxtUrl).Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
+		};
+
 		// 174-signin: the list lets go of the saved servers when the page goes. The collection is the settings' and outlives
 		// the page: a server page left for the sign-in page kept listening, and Remove on the next one threw in that old
 		// list's handler (COMException, "Unspecified error") after the file was saved and before this page's list heard of
 		// it, so the removed server stayed on the list.
 		Unloaded += (_, _) => SavedServersView.ItemsSource = null;
+
+		// 1.9.1 (silo): a sign-in under way ends with the page (its code withdrawn, its native session ended)
+		Unloaded += (_, _) => _ = ViewModel.Silo.LeaveAsync();
+
+		// 1.9.1 (silo): each new step puts the keyboard on its first control
+		ViewModel.Silo.FocusRequested += (_, target) => DispatcherQueue.TryEnqueue(() =>
+		{
+			Microsoft.UI.Xaml.UIElement? control = target switch
+			{
+				"username" => SiloUsername,
+				"profile" => SiloProfileBox,
+				"code" => SiloCodeText,
+				"address" => SiloAddressBox,
+				"confirm" => SiloAcceptButton,
+				_ => null,
+			};
+			control?.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
+		});
 	}
 
 	/// <summary>
@@ -61,6 +93,31 @@ public sealed partial class SelectServerPage : Page
 			ViewModel.CheckConnectivityAndGoToLoginCommand.Execute(tb.Text);
 		}
 	}
+
+	// 1.9.1 (silo): the Silo sign-in's boxes (a PasswordBox has no binding of its own)
+	private void SiloPassword_PasswordChanged(object sender, Microsoft.UI.Xaml.RoutedEventArgs e) => ViewModel.Silo.Password = SiloPassword.Password;
+
+	private void SiloPin_PasswordChanged(object sender, Microsoft.UI.Xaml.RoutedEventArgs e) => ViewModel.Silo.Pin = SiloPin.Password;
+
+	private void SiloPassword_KeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+	{
+		if (e.Key == Windows.System.VirtualKey.Enter && ViewModel.Silo.SignInCommand.CanExecute(null))
+		{
+			ViewModel.Silo.SignInCommand.Execute(null);
+		}
+	}
+
+	private void SiloPin_KeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+	{
+		if (e.Key == Windows.System.VirtualKey.Enter && ViewModel.Silo.ContinueCommand.CanExecute(null))
+		{
+			ViewModel.Silo.ContinueCommand.Execute(null);
+		}
+	}
+
+	/// <summary>1.9.1 (silo): the saved servers (and with them Find) stay out of the way while the Silo sign-in is open.</summary>
+	public static Microsoft.UI.Xaml.Visibility SavedServersShown(bool hasServers, bool siloOpen) =>
+		hasServers && !siloOpen ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
 
 	/// <summary>1.1.4 (states): a saved server's address under its name (the address this PC uses first).</summary>
 	public static string AddressOf(string localUrl, string publicUrl) =>

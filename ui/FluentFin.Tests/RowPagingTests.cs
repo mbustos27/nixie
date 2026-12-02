@@ -158,16 +158,19 @@ public sealed class RowPagingTests
 		Assert.Equal(expected, RowPaging.IndexAfterMove(remembered, from, to));
 
 	[Fact]
-	public void ARowTakingItsTilesInPlace_KeepsTheKeyboardOnItsCard()
+	public void ARowTakingItsTilesInPlace_AsksItsMemory_WhatTheKeyboardDoes()
 	{
-		// ShelfRow follows the remembered card through cards put in and moved (BH-180-M1), and a moved card with the keyboard
-		// keeps it
+		// ShelfRow hands every change of its items to RowMemory (BH-180-M1; 1.9.1 fix2: the card followed by what it is,
+		// RowMove191Tests), then does what it says: the keyboard back on a card put straight back, handed on from one really
+		// gone, to the card in a replaced one's place, after a moved one
 		var row = File.ReadAllText(AppVersionTests.FindUp(Path.Combine("ui", "FluentFin", "Controls", "ShelfRow.xaml.cs")));
 		var changed = row[row.IndexOf("private void Source_CollectionChanged", StringComparison.Ordinal)..];
 		changed = changed[..changed.IndexOf("\n\t}", StringComparison.Ordinal)];
-		Assert.Contains("_lastIndex = RowPaging.IndexAfterInsert(_lastIndex, e.NewStartingIndex, e.NewItems?.Count ?? 1);", changed, StringComparison.Ordinal);
-		Assert.Contains("_lastIndex = RowPaging.IndexAfterMove(_lastIndex, e.OldStartingIndex, e.NewStartingIndex);", changed, StringComparison.Ordinal);
-		Assert.Contains("Refocus(at, _lastIndex, \"a moved card's focus\");", changed, StringComparison.Ordinal);
+		Assert.Contains("var decision = _memory.Changed(e, CurrentItems(), inRow || inMenu);", changed, StringComparison.Ordinal);
+		Assert.Contains("KeyboardBack(decision, back, state);", changed, StringComparison.Ordinal);
+		Assert.Contains("HandOn(decision, state);", changed, StringComparison.Ordinal);
+		Assert.Contains("Refocus(root, decision, decision.Index, \"a moved card's focus\");", changed, StringComparison.Ordinal);
+		Assert.DoesNotContain("_lastIndex", row, StringComparison.Ordinal); // one memory of the remembered card, not a second index
 		// the Collections page's rows: a ShelfRow over the row's tiles (an observable list since 1.8)
 		var page = File.ReadAllText(AppVersionTests.FindUp(Path.Combine("ui", "FluentFin", "Views", "CollectionsPage.xaml")));
 		var template = page[page.IndexOf("x:DataType=\"vm:CollectionsRow\"", StringComparison.Ordinal)..];
@@ -182,9 +185,9 @@ public sealed class RowPagingTests
 		var row = File.ReadAllText(AppVersionTests.FindUp(Path.Combine("ui", "FluentFin", "Controls", "ShelfRow.xaml.cs")));
 		var changed = row[row.IndexOf("private void Source_CollectionChanged", StringComparison.Ordinal)..];
 		changed = changed[..changed.IndexOf("\n\t}", StringComparison.Ordinal)];
-		Assert.Contains("RefocusReplaced(root, e.OldStartingIndex);", changed, StringComparison.Ordinal);
+		Assert.Contains("RefocusReplaced(root, decision);", changed, StringComparison.Ordinal);
 		var refocus = row[row.IndexOf("private void RefocusReplaced", StringComparison.Ordinal)..];
-		Assert.Contains("RowPaging.FocusAfterReplace(_lastIndex, replaced, Count)", refocus, StringComparison.Ordinal);
+		Assert.Contains("RowPaging.FocusAfterReplace(_memory.Index, decision.Index, Count)", refocus, StringComparison.Ordinal);
 		Assert.Contains("FocusIndex(index, state);", refocus, StringComparison.Ordinal);
 
 		// every theme's Home binds a Nixie row's words one way: the row stays (its cards, the keyboard), its collection changes

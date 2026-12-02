@@ -1426,5 +1426,377 @@ class SavedSinceTests(unittest.TestCase):
         self.assertIsNone(lib.dto(lib.items[mixed[0]])["CollectionType"])   # a mixed library: no CollectionType
 
 
+class SiloProfileTests(unittest.TestCase):
+    """Nixie 1.9.1: --profile silo answers as jellycompat-api.md says a Silo server does (from the contract, not a live Silo)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp(prefix="ffh-silo-")
+        keys = ("FAKESERVER_BIG_LIBRARY", "FAKESERVER_BIG_SERIES", "FAKESERVER_COLLECTIONS")
+        old = {k: os.environ.get(k) for k in keys}
+        os.environ.update({"FAKESERVER_BIG_LIBRARY": "2500", "FAKESERVER_BIG_SERIES": "30x40", "FAKESERVER_COLLECTIONS": "1"})
+        try:
+            cls.srv = server.Server(os.path.join(cls.tmp, "out"), make_media(os.path.join(cls.tmp, "media")), CREDS,
+                                    profile=server.PROFILE_SILO)
+        finally:
+            for k, v in old.items():
+                os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+        threading.Thread(target=cls.srv.serve, daemon=True).start()
+        cls.token = cls.login(CREDS["username"], CREDS["password"], device="silo-class")["AccessToken"]
+        cls.fixture = cls.get("/__harness/fixture")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.httpd.shutdown()
+        cls.srv.httpd.server_close()
+        cls.srv.log_file.close()
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def setUp(self):
+        self.srv.silo.clear()
+        self.srv.silo.update(server.SILO_DEFAULTS)
+        self.srv.silo_fails.clear()
+        self.srv.native_fails.clear()
+        self.srv.native_devices.clear()
+        self.srv.silo_authorized = 0
+        self.srv.rules = []
+        self.srv.rule_used.clear()
+
+    request = classmethod(ServerTests.request.__func__)
+    login = classmethod(ServerTests.login.__func__)
+
+    @classmethod
+    def get(cls, path):
+        status, data, _ = cls.request(path, token=cls.token)
+        assert status == 200, (path, status)
+        return data
+
+    @classmethod
+    def api(cls, path, method="GET", body=None, **kw):
+        return cls.request(path, method, body, token=kw.pop("token", cls.token), **kw)
+
+    def silo(self, **settings):
+        status, answer, _ = self.request("/__harness/silo", "POST", settings)
+        self.assertEqual(200, status, answer)
+        return answer
+
+    def movies(self, query):
+        return self.api("/Items?Recursive=true&IncludeItemTypes=Movie&" + query)[1]
+
+    # --- 1 identity
+    def test_identity_is_12_1_0_with_an_empty_cast_receiver_list_and_ping(self):
+        public = self.request("/System/Info/Public")[1]
+        self.assertEqual("12.1.0", public["Version"])
+        info = self.api("/System/Info")[1]
+        self.assertEqual("12.1.0", info["Version"])
+        self.assertEqual([], info["CastReceiverApplications"])
+        status, body, _ = self.request("/System/Ping")
+        self.assertEqual((200, "Jellyfin Server"), (status, body))
+        self.assertEqual(200, self.request("/System/Ping", method="HEAD")[0])
+
+    def test_the_jellyfin_profile_is_unchanged(self):
+        tmp = tempfile.mkdtemp(prefix="ffh-jf-")
+        srv = server.Server(os.path.join(tmp, "out"), make_media(os.path.join(tmp, "media")), CREDS)
+        threading.Thread(target=srv.serve, daemon=True).start()
+        try:
+            def call(path, method="GET", token=None):
+                req = urllib.request.Request(srv.url + path, method=method,
+                                             headers={"Authorization": AUTH + (', Token="%s"' % token if token else "")})
+                try:
+                    with urllib.request.urlopen(req, timeout=10) as r:
+                        return r.status, json.loads(r.read() or b"null")
+                except urllib.error.HTTPError as e:
+                    return e.code, None
+            self.assertEqual("12.4.0", call("/System/Info/Public")[1]["Version"])
+            token = json.loads(urllib.request.urlopen(urllib.request.Request(
+                srv.url + "/Users/AuthenticateByName", method="POST", headers={"Authorization": AUTH},
+                data=json.dumps({"Username": CREDS["username"], "Pw": CREDS["password"]}).encode()), timeout=10).read())["AccessToken"]
+            self.assertEqual(200, call("/Devices", token=token)[0])
+            self.assertEqual(404, call("/__harness/silo")[0], "the modes exist on the silo profile only")
+            self.assertEqual(200, call("/Items?Recursive=true&Limit=5000&IncludeItemTypes=Movie", token=token)[0])
+            self.assertEqual("12.4.0", call("/System/Info", token=token)[1]["Version"])
+            self.assertNotIn("CastReceiverApplications", call("/System/Info", token=token)[1])
+        finally:
+            srv.httpd.shutdown()
+            srv.httpd.server_close()
+            srv.log_file.close()
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    # --- 2 the row cap
+    def test_a_page_is_capped_at_1000_rows_with_the_full_total(self):
+        page = self.movies("Limit=5000")
+        self.assertEqual(1000, len(page["Items"]))
+        self.assertGreater(page["TotalRecordCount"], 2000)
+        later = self.movies("StartIndex=1000&Limit=1000")
+        self.assertEqual(1000, later["StartIndex"])
+        self.assertEqual(1000, len(later["Items"]))
+        self.assertEqual([], self.movies("Limit=0")["Items"])
+        self.assertEqual(page["TotalRecordCount"], self.movies("Limit=0")["TotalRecordCount"])
+
+    def test_no_limit_is_24_rows_but_a_series_and_a_season_get_the_cap(self):
+        self.assertEqual(24, len(self.movies("")["Items"]))
+        big = self.fixture["big_series"]
+        self.assertEqual(30, len(self.api("/Items?ParentId=%s" % big["id"])[1]["Items"]), "30 seasons: under the cap")
+        season = big["seasons"][0]["id"]
+        self.assertEqual(40, len(self.api("/Items?ParentId=%s" % season)[1]["Items"]))
+        eps = self.api("/Shows/%s/Episodes" % big["id"])[1]
+        self.assertEqual((1000, 1200), (len(eps["Items"]), eps["TotalRecordCount"]), "1,200 episodes, one page of 1,000")
+        rest = self.api("/Shows/%s/Episodes?StartIndex=1000" % big["id"])[1]
+        self.assertEqual(200, len(rest["Items"]))
+        self.assertEqual(1000, len(self.api("/Shows/%s/Episodes?Limit=5000" % big["id"])[1]["Items"]))
+
+    def test_ids_without_a_limit_return_every_named_item(self):
+        ids = [i["Id"] for i in self.movies("Limit=1000")["Items"]][:300]
+        self.assertEqual(300, len(self.api("/Items?Ids=" + ",".join(ids))[1]["Items"]))
+
+    # --- 4 MinDateLastSaved
+    def test_min_date_last_saved_is_ignored_by_default_and_honoured_or_refused_on_request(self):
+        future = "2999-01-01T00:00:00Z"
+        every = self.movies("Limit=0")["TotalRecordCount"]
+        self.assertEqual("ignore", self.srv.silo["delta"])
+        self.assertEqual(every, self.movies("Limit=0&MinDateLastSaved=" + future)["TotalRecordCount"])
+        self.assertEqual(every, self.movies("Limit=0&MinDateLastSavedForUser=" + future)["TotalRecordCount"])
+        self.silo(delta="honour")
+        self.assertEqual(0, self.movies("Limit=0&MinDateLastSaved=" + future)["TotalRecordCount"])
+        self.silo(delta="refuse")
+        status, body, _ = self.api("/Items?Recursive=true&Limit=1&MinDateLastSaved=" + future)
+        self.assertEqual(400, status)
+        self.assertEqual("BadRequest", json.loads(body)["Error"])
+        self.assertEqual(200, self.api("/Items?Recursive=true&Limit=1")[0], "a read without it is fine")
+        self.assertEqual(400, self.request("/__harness/silo", "POST", {"delta": "maybe"})[0])
+        self.assertEqual(400, self.request("/__harness/silo", "POST", {"nonsense": 1})[0])
+
+    # --- 5 refused routes
+    def test_playlists_devices_syncplay_groups_and_remote_control_are_refused_with_404(self):
+        for method, path in (("POST", "/Playlists"), ("GET", "/Playlists/%s" % ("a" * 32)),
+                             ("GET", "/Playlists/%s/Items" % ("a" * 32)), ("GET", "/Devices"), ("POST", "/SyncPlay/New"),
+                             ("POST", "/Sessions/%s/Playing" % ("b" * 32)), ("POST", "/Sessions/%s/Message" % ("b" * 32))):
+            status, body, _ = self.api(path, method, {"Name": "x", "Ids": []})
+            self.assertEqual(404, status, path)
+            self.assertEqual("NotFound", json.loads(body)["Error"], path)
+        self.assertEqual(200, self.api("/SyncPlay/List")[0], "the empty discovery answer stays")
+        listed = self.api("/Items?Recursive=true&IncludeItemTypes=Playlist&Limit=50")[1]
+        self.assertEqual(0, listed["TotalRecordCount"], "no playlist is listed")
+
+    def test_more_routes_can_be_refused_for_a_live_silo_that_lacks_them(self):
+        self.assertEqual(200, self.api("/Users/Me")[0])
+        self.silo(refuse=["users-me", "favorite"])
+        self.assertEqual(404, self.api("/Users/Me")[0])
+        self.assertEqual(404, self.api("/UserFavoriteItems/%s" % ("c" * 32), "POST")[0])
+
+    # --- 6 tags and sort
+    def test_the_tags_filter_is_ignored_and_critic_rating_sort_is_skipped(self):
+        every = self.movies("Limit=0")["TotalRecordCount"]
+        self.assertEqual(every, self.movies("Limit=0&Tags=no-such-tag")["TotalRecordCount"])
+        self.assertTrue(all(i.get("Tags") == [] for i in self.movies("Limit=50&Fields=Tags")["Items"]))
+        by_name = [i["Id"] for i in self.movies("Limit=30&SortBy=SortName")["Items"]]
+        self.assertEqual(by_name, [i["Id"] for i in self.movies("Limit=30&SortBy=CriticRating,SortName")["Items"]],
+                         "CriticRating is skipped, the next key applies")
+        self.assertEqual(by_name, [i["Id"] for i in self.movies("Limit=30&SortBy=SortName,ProductionYear")["Items"]])
+
+    # --- 7 sign-in and Quick Connect
+    def test_quick_connect_code_secret_and_status_codes(self):
+        entry = self.request("/QuickConnect/Initiate", "POST")[1]
+        self.assertRegex(entry["Code"], r"^[1-9][0-9]{5}$")
+        self.assertRegex(entry["Secret"], r"^[0-9A-F]{64}$")
+        poll = "/QuickConnect/Connect?secret="
+        self.assertFalse(self.request(poll + entry["Secret"].lower())[1]["Authenticated"], "any case")
+        self.assertEqual(404, self.request(poll + "F" * 64)[0], "an unknown request is 404")
+        self.assertEqual(404, self.request("/Users/AuthenticateWithQuickConnect", "POST", {"Secret": entry["Secret"]})[0])
+        self.assertEqual(404, self.api("/QuickConnect/Authorize?code=000000", "POST")[0])
+        self.assertEqual((200, True), self.api("/QuickConnect/Authorize?code=" + entry["Code"], "POST")[:2])
+        self.assertEqual(409, self.api("/QuickConnect/Authorize?code=" + entry["Code"], "POST")[0])
+        first = self.request("/Users/AuthenticateWithQuickConnect", "POST", {"Secret": entry["Secret"]})[1]
+        again = self.request("/Users/AuthenticateWithQuickConnect", "POST", {"Secret": entry["Secret"]})[1]
+        self.assertEqual(first["AccessToken"], again["AccessToken"], "the same secret gives the same session")
+
+    def test_quick_connect_approval_refusals(self):
+        other = self.request("/QuickConnect/Initiate", "POST")[1]
+        foreign = "d" * 32
+        self.assertEqual(403, self.api("/QuickConnect/Authorize?code=%s&userId=%s" % (other["Code"], foreign), "POST")[0])
+        status, body, _ = self.request("/QuickConnect/Authorize?code=%s&ApiKey=%s" % (other["Code"], self.token), "POST")
+        self.assertEqual(401, status, "an API key is refused")
+        self.silo(authorize_budget=1)
+        self.assertEqual(200, self.api("/QuickConnect/Authorize?code=" + other["Code"], "POST")[0])
+        third = self.request("/QuickConnect/Initiate", "POST")[1]
+        status, body, headers = self.api("/QuickConnect/Authorize?code=" + third["Code"], "POST")
+        self.assertEqual(429, status)
+        self.assertEqual("60", headers["Retry-After"])
+
+    def test_password_sign_in_profile_name_temp_password_lock_busy_and_big_body(self):
+        user, pw = CREDS["username"], CREDS["password"]
+        sign = lambda name, pwd=pw, **kw: self.request("/Users/AuthenticateByName", "POST", {"Username": name, "Pw": pwd}, **kw)
+        self.assertEqual(200, sign(user + "#kids")[0], "name#profile signs in the account")
+        self.silo(temp_password=[user])
+        status, body, _ = sign(user)
+        self.assertEqual(401, status)
+        self.assertIn("temporary password", json.loads(body)["Message"])
+        self.silo(temp_password=[], locked=[user])
+        status, body, headers = sign(user)
+        self.assertEqual((429, "TooManyRequests", "900"), (status, json.loads(body)["Error"], headers["Retry-After"]))
+        self.silo(locked=[], busy=2)
+        for _ in range(2):
+            status, body, headers = sign(user)
+            self.assertEqual((503, "1", "ServiceUnavailable"), (status, headers["Retry-After"], json.loads(body)["Error"]))
+        self.assertEqual(200, sign(user)[0], "busy ended")
+        self.assertEqual(413, self.request("/Users/AuthenticateByName", "POST", {"Username": user, "Pw": "x" * 70000})[0])
+        # five wrong passwords lock the name
+        for _ in range(5):
+            self.assertEqual(401, sign(user, "wrong")[0])
+        self.assertEqual(429, sign(user)[0])
+
+    # --- 8 429 rules
+    def test_a_429_rule_sends_retry_after_and_rate_limit_headers_for_count_requests_then_recovers(self):
+        self.assertEqual("status:429;retry-after=2;count=3", server.rule_value("status:429;retry-after=2;count=3"))
+        self.assertEqual("status:503", server.rule_value("STATUS:503"))
+        for bad in ("status:429;retry-after=x", "status:429;count=0", "status:429;speed=1", "status:200;count=1"):
+            with self.assertRaises(ValueError, msg=bad):
+                server.rule_value(bad)
+        import re as _re
+        self.srv.rules = [(_re.compile("/Items/Latest", _re.I), server.rule_value("status:429;retry-after=2;count=2")),
+                          (_re.compile("^/UserViews", _re.I), server.rule_value("status:503;retry-after=1"))]
+        for _ in range(2):
+            status, body, headers = self.api("/Items/Latest")
+            self.assertEqual(429, status)
+            self.assertEqual("2", headers["Retry-After"])
+            self.assertEqual("0", headers["X-RateLimit-Remaining"])
+            self.assertIn("X-RateLimit-Limit", headers)
+            self.assertEqual("TooManyRequests", json.loads(body)["Error"])
+        self.assertEqual(200, self.api("/Items/Latest")[0], "spent after count")
+        for _ in range(3):   # no count: every request
+            status, body, headers = self.api("/UserViews")
+            self.assertEqual((503, "1"), (status, headers["Retry-After"]))
+            self.assertNotIn("X-RateLimit-Limit", headers)
+        self.assertEqual(200, self.api("/System/Info")[0], "another path is untouched")
+
+    def test_a_plain_status_rule_still_answers_as_before(self):
+        import re as _re
+        self.srv.rules = [(_re.compile("/UserViews", _re.I), server.rule_value("status:500"))]
+        status, body, headers = self.api("/UserViews")
+        self.assertEqual((500, {"error": "injected by the harness"}), (status, json.loads(body)))
+        self.assertNotIn("Retry-After", headers)
+
+    # --- 9 playback
+    def test_a_version_has_an_id_of_its_own_and_the_routes_take_either_id(self):
+        movie = self.movies("Limit=1")["Items"][0]["Id"]
+        item = self.api("/Items/%s" % movie)[1]
+        src = item["MediaSources"][0]
+        self.assertNotEqual(movie, src["Id"])
+        self.assertRegex(src["Id"], r"^[0-9a-f]{32}$")
+        self.assertEqual("/silo/%s.mkv" % src["Id"], src["Path"])
+        self.assertEqual(src["Path"], item["Path"])
+        self.assertTrue(src["SupportsDirectPlay"] and src["SupportsDirectStream"])
+        self.assertEqual(movie, self.api("/Items/%s" % src["Id"])[1]["Id"], "a media-source id where an item id belongs")
+        info = self.api("/Items/%s/PlaybackInfo" % src["Id"], "POST", {})[1]
+        self.assertEqual(src["Id"], info["MediaSources"][0]["Id"])
+        self.assertEqual(200, self.api("/Videos/%s/stream?static=true&MediaSourceId=%s" % (movie, src["Id"]), "HEAD")[0])
+        self.assertEqual(200, self.api("/Videos/%s/stream?static=true" % src["Id"], "HEAD")[0])
+
+    def test_playback_info_modes(self):
+        movie, other = [i["Id"] for i in self.movies("Limit=2")["Items"]]
+        self.silo(playback="nocompat")
+        status, body, _ = self.api("/Items/%s/PlaybackInfo" % movie, "POST", {})
+        self.assertEqual((200, [], "NoCompatibleStream"), (status, body["MediaSources"], body["ErrorCode"]))
+        self.silo(playback="unavailable200")
+        self.assertEqual("PlaybackUnavailable", self.api("/Items/%s/PlaybackInfo" % movie, "POST", {})[1]["ErrorCode"])
+        self.silo(playback="unavailable", playback_item=movie)
+        status, body, _ = self.api("/Items/%s/PlaybackInfo" % movie, "POST", {})
+        self.assertEqual((400, "PlaybackUnavailable"), (status, json.loads(body)["Error"]))
+        self.assertEqual(1, len(self.api("/Items/%s/PlaybackInfo" % other, "POST", {})[1]["MediaSources"]), "only the named item")
+
+    def test_the_capabilities_body_and_a_rating_have_limits_on_silo(self):
+        self.assertEqual(413, self.api("/Sessions/Capabilities/Full", "POST", {"x": "y" * 300000})[0])
+        self.assertEqual(204, self.api("/Sessions/Capabilities/Full", "POST", {})[0])
+        movie = self.movies("Limit=1")["Items"][0]["Id"]
+        self.assertEqual(400, self.api("/UserItems/%s/UserData" % movie, "POST", {"Rating": 8.0})[0])
+        self.assertEqual(200, self.api("/UserItems/%s/UserData" % movie, "POST", {"Played": False})[0])
+
+    # ---- Nixie 1.9.1 (silo 2a): Silo's own address (Host: localhost) and its native API, silonative.py ----
+
+    def own(self, path, method="GET", body=None, token=None, headers=None):
+        """A request to Silo's own address: the same listener, reached as localhost."""
+        h = {"Host": "localhost:%d" % self.srv.port, "Authorization": ("Bearer " + token) if token else ""}
+        h.update(headers or {})
+        status, data, hdrs = self.request(path, method, body, headers=h)
+        if isinstance(data, bytes):
+            try:
+                data = json.loads(data)
+            except ValueError:
+                pass
+        return status, data, hdrs
+
+    def native_login(self, password=None):
+        status, body, _ = self.own("/api/v2/auth/login", "POST", {"username": CREDS["username"], "password": password or CREDS["password"]})
+        return status, body
+
+    def test_silos_own_address_is_a_web_page_and_the_native_api_while_the_same_listener_as_127_is_the_jellyfin_layer(self):
+        req = urllib.request.Request(self.srv.url + "/System/Info/Public", headers={"Host": "localhost:%d" % self.srv.port})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            self.assertIn("text/html", r.headers["Content-Type"])
+            self.assertIn(b"<title>Silo</title>", r.read())
+        status, info, _ = self.own("/api/v2/system/info")
+        self.assertEqual((200, 2), (status, info["api_major"]))
+        self.assertIn("server_version", info)
+        self.assertIn(self.request("/api/v2/system/info")[0], (401, 404))   # the layer's address knows nothing of /api/v2
+        self.assertEqual(200, self.request("/System/Info/Public")[0])
+
+    def test_native_login_and_the_handoff_by_quick_connect(self):
+        self.assertEqual(401, self.native_login("wrong")[0])
+        status, pair = self.native_login()
+        self.assertEqual(200, status)
+        token = pair["access_token"]
+        self.assertEqual(401, self.own("/api/v2/profiles")[0])
+        status, profiles, _ = self.own("/api/v2/profiles", token=token)
+        self.assertEqual(["Main"], [p["name"] for p in profiles["items"]])
+        status, info, _ = self.own("/api/v2/compat/connect-info", token=token)
+        self.assertEqual((True, self.srv.url), (info["jellyfin"]["enabled"], info["jellyfin"]["public_url"]))
+        # the Jellyfin layer's Quick Connect, approved with the native session
+        status, qc, _ = self.request("/QuickConnect/Initiate", "POST")
+        self.assertEqual(200, status)
+        self.assertEqual(422, self.own("/api/v2/auth/device/approve-handoff", "POST", {"code": qc["Code"]}, token=token)[0])   # a profile is needed
+        status, _, _ = self.own("/api/v2/auth/device/approve-handoff", "POST", {"code": qc["Code"]}, token=token, headers={"X-Profile-Id": "prof-main"})
+        self.assertEqual(200, status)
+        status, state, _ = self.request("/QuickConnect/Connect?secret=" + qc["Secret"])
+        self.assertTrue(state["Authenticated"])
+        self.assertEqual(200, self.request("/Users/AuthenticateWithQuickConnect", "POST", {"Secret": qc["Secret"]})[0])
+        self.assertEqual(204, self.own("/api/v2/auth/logout", "POST", token=token)[0])
+        self.assertEqual(401, self.own("/api/v2/profiles", token=token)[0])
+
+    def test_native_modes_layer_off_bad_url_pin_profile_lock_and_password_login(self):
+        token = self.native_login()[1]["access_token"]
+        for mode, enabled, url in (("off", False, ""), ("nourl", True, ""), ("badurl", True, "http://127.0.0.1:9")):
+            self.silo(native_layer=mode)
+            jellyfin = self.own("/api/v2/compat/connect-info", token=token)[1]["jellyfin"]
+            self.assertEqual((enabled, url), (jellyfin["enabled"], jellyfin["public_url"]), mode)
+        self.silo(native_password_login=True)
+        self.assertTrue(self.own("/api/v2/compat/connect-info", token=token)[1]["account"]["password_login_available"])
+        self.silo(native_profiles="pin")
+        profiles = self.own("/api/v2/profiles", token=token)[1]["items"]
+        self.assertEqual([("Main", False), ("locked", True)], [(p["name"], p["has_pin"]) for p in profiles])
+        self.assertFalse(self.own("/api/v2/profiles/prof-locked/verify-pin", "POST", {"pin": "0000"}, token=token)[1]["valid"])
+        ok = self.own("/api/v2/profiles/prof-locked/verify-pin", "POST", {"pin": "1234"}, token=token)[1]
+        self.assertTrue(ok["valid"])
+        qc = self.request("/QuickConnect/Initiate", "POST")[1]
+        self.assertEqual(403, self.own("/api/v2/auth/device/approve-handoff", "POST", {"code": qc["Code"]}, token=token,
+                                       headers={"X-Profile-Id": "prof-locked"})[0])   # a PIN profile needs its token
+        self.assertEqual(200, self.own("/api/v2/auth/device/approve-handoff", "POST", {"code": qc["Code"]}, token=token,
+                                       headers={"X-Profile-Id": "prof-locked", "X-Profile-Token": ok["profile_token"]})[0])
+        for _ in range(5):
+            self.native_login("wrong")
+        status, _, headers = self.own("/api/v2/auth/login", "POST", {"username": CREDS["username"], "password": "wrong"})
+        self.assertEqual((429, "900"), (status, headers["Retry-After"]))
+
+    def test_native_device_code_pending_then_approved_by_a_signed_in_account(self):
+        token = self.native_login()[1]["access_token"]
+        status, start, _ = self.own("/api/v2/auth/device/start", "POST", {})
+        self.assertEqual(201, status)
+        self.assertRegex(start["user_code"], r"^\d{4}-\d{4}$")
+        self.assertEqual("pending", self.own("/api/v2/auth/device/poll", "POST", {"device_code": start["device_code"]})[1]["status"])
+        self.assertEqual(200, self.own("/api/v2/auth/device/approve", "POST", {"code": start["user_code"]}, token=token)[0])
+        poll = self.own("/api/v2/auth/device/poll", "POST", {"device_code": start["device_code"]})[1]
+        self.assertEqual("consumed", poll["status"])
+        self.assertEqual(200, self.own("/api/v2/profiles", token=poll["tokens"]["access_token"])[0])
+
+
 if __name__ == "__main__":
     unittest.main()

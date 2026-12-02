@@ -5,6 +5,9 @@
 # went to Back: the row was made again, and its tile with it), and a Right arrow must stay on a tile.
 # Run with `-Script home -NoA11y -Then offscreen\then-180-focus.ps1` (NIXIE_LAYOUT the theme). Dot-sourced by drive.ps1:
 # every name here starts with f180. ASCII only.
+# Nixie 1.9.1 (fix2, the review's Major): the gate runs it with the people's pages 1.5 s each (-LatencyRule: the page shows and
+# the keyboard is on its tile well before the people come in, which came first under load: the 1.9.1 gate's Editorial "early"),
+# and the keyboard must stay on the same tile, not only on a tile.
 $f180Tag = if ($env:NIXIE_LAYOUT) { $env:NIXIE_LAYOUT.ToLowerInvariant() } else { 'classic' }
 function F180-Lines([string]$Pattern) {
     @(Get-ChildItem (Join-Path $DataDir 'Logs') -Filter 'log*.txt' -ErrorAction SilentlyContinue | ForEach-Object {
@@ -36,7 +39,14 @@ F180-IntoView (@(F180-NixieTiles) | Select-Object -First 1)
 F180-IntoView (Find-Ui -Name 'This week' -OffscreenToo)
 $f180Tile = @(F180-NixieTiles) | Select-Object -First 1
 F180-IntoView $f180Tile
-if ($f180Tile) { [void][OffscreenUi]::SetFocus($f180Tile); Start-Sleep -Milliseconds 500; Key 0x27; Start-Sleep -Milliseconds 500 }
+# Nixie 1.9.1 (fix2): GATE_FOCUS_PICK the tile (1, the default: the second, which the people step moves; 3: the fourth, a category it only shifts;
+# 0 the first); the keyboard there by the keys (Right, then Left back for the first), so it is the keyboard's focus, not UI Automation's
+$f180Pick = if ($env:GATE_FOCUS_PICK) { [int]$env:GATE_FOCUS_PICK } else { 1 }
+if ($f180Tile) {
+    [void][OffscreenUi]::SetFocus($f180Tile); Start-Sleep -Milliseconds 500; Key 0x27; Start-Sleep -Milliseconds 500
+    if ($f180Pick -eq 0) { Key 0x25; Start-Sleep -Milliseconds 500 }
+    for ($k = 2; $k -le $f180Pick; $k++) { Key 0x27; Start-Sleep -Milliseconds 500 }
+}
 $f180Before = F180-Focus
 $f180PeopleEarly = (F180-Lines 'the people are in').Count -gt 0
 Say "focus180 before the people: focus $f180Before; people in already: $f180PeopleEarly"
@@ -51,6 +61,10 @@ Say "focus180 after the people ($([bool]$f180In)): focus $f180After"
 Shot "$f180Tag-focus-after"
 Check "focus180 ($f180Tag): the people came in while the page showed" ([bool]$f180In -and -not $f180PeopleEarly) "early: $f180PeopleEarly"
 Check "focus180 ($f180Tag): the keyboard stays on a This week tile when the people come in" ($f180After -like '*, made by Nixie, *') "before: $f180Before; after: $f180After"
+# Nixie 1.9.1 (fix2, the review's Major): and on the same tile (its title: a tile's counts may change as the people come in).
+# 3de2b1bb followed the tile by its place while This week took its tiles in place: the keyboard went to another tile
+$f180Title = { param($Name) ($Name -split ', made by Nixie')[0] }
+Check "focus180 ($f180Tag): the keyboard stays on the same tile when the people come in" ((& $f180Title $f180Before) -eq (& $f180Title $f180After) -and $f180After -like '*, made by Nixie, *') "before: $(& $f180Title $f180Before); after: $(& $f180Title $f180After)"
 
 # 3. a Right arrow now stays on a tile (not Back's, nor out of the row)
 Key 0x27; Start-Sleep -Milliseconds 600

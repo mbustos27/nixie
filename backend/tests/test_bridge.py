@@ -3572,6 +3572,30 @@ class NextTargetNeverOpenedTest(BridgeCase):
                         self.assertEqual(self.journal("report_stopped"), [A])
                         self.assertEqual(self.journal("release_stream"), [A])
 
+    def test_a_start_the_server_answered_with_an_error_code_says_why(self):
+        """1.9.1 (Silo): PlaybackInfo answered 200 with no source and an
+        ``ErrorCode``: the error event says why instead of "could not
+        start playback"."""
+        for code, words in (
+                ("PlaybackUnavailable", bridge_http.PLAYBACK_ERROR_WORDS[
+                    "PlaybackUnavailable"]),
+                ("NoCompatibleStream", bridge_http.PLAYBACK_ERROR_WORDS[
+                    "NoCompatibleStream"]),
+                (None, "could not start playback")):
+            with self.subTest(code=code):
+                self.start_a()
+                nxt = FakeVideo(B)
+                nxt.playback_error_code = code
+                self.pm.queue_next = nxt
+                self.pm.next_play = "fail"
+                self.assertIsNone(self.code("next"))
+                self.run_plays()
+                self.pm.run_deferred()
+                events = self.bridge.tracker.update(self.bridge._observe())
+                errors = [d for n, d in events if n == "error"]
+                self.assertEqual([e["message"] for e in errors], [words])
+                self.assertEqual([e["code"] for e in errors], ["mpv_failed"])
+
     def test_no_idle_between_the_failed_start_and_its_error(self):
         """A start failing before mpv was reported only after `opening` was
         cleared and its play session settled -- which pokes the monitor:
@@ -7201,6 +7225,133 @@ class _RealClientCase(unittest.TestCase):
 class ClientGuardTest(_RealClientCase):
     """`bridge_http.ClientGuard` on a real apiclient client."""
 
+    # 1.9.1 (Silo): a busy server (429, 503 with Retry-After) is waited for
+    def busy(self, status, after="1", url="/Items/x"):
+        response = self.answer(status)
+        if after is not None:
+            response.headers["Retry-After"] = after
+        response.url = self.server["url"] + url
+        return response
+
+    def test_a_read_answered_busy_waits_what_was_asked_and_asks_again(self):
+        for status in (429, 503):
+            with self.subTest(status=status):
+                ok = self.answer(200)
+                ok._content = b'{"Items": []}'
+                ok.encoding = "utf-8"
+                asked = []
+
+                def get(**kwargs):
+                    asked.append(time.monotonic())
+                    return self.busy(status) if len(asked) == 1 else ok
+
+                with mock.patch.object(self.session, "get",
+                                       side_effect=get):
+                    self.client.jellyfin._http("GET", "Items", {})
+                self.assertEqual(len(asked), 2)
+                self.assertGreaterEqual(asked[1] - asked[0], 0.9)
+
+    def test_playback_info_is_waited_for_and_asked_again_as_a_post(self):
+        """Not the one a play start sends: that opens a live stream
+        (``AutoOpenLiveStream``, the apiclient's default) and is never
+        sent twice; this is a PlaybackInfo that does not."""
+        asked = []
+        ok = self.answer(200)
+        ok._content = b'{"MediaSources": [], "PlaySessionId": "p"}'
+        ok.encoding = "utf-8"
+
+        def post(**kwargs):
+            asked.append(kwargs.get("json"))
+            return self.busy(429, "0", "/Items/%s/PlaybackInfo" % A) \
+                if len(asked) == 1 else ok
+
+        with mock.patch.object(self.session, "post", side_effect=post), \
+                mock.patch.object(self.session, "get") as get:
+            info = self.client.jellyfin.get_play_info(A, {"Name": "p"},
+                                                     is_playback=False)
+        self.assertEqual(info["PlaySessionId"], "p")
+        self.assertEqual(len(asked), 2)
+        self.assertEqual(asked[0], asked[1], "the same body")
+        get.assert_not_called()
+
+    def test_the_waits_are_bounded_and_a_long_ask_is_not_waited_for(self):
+        from jellyfin_apiclient_python.exceptions import HTTPException
+
+        asked = []
+
+        def get(**kwargs):
+            asked.append(1)
+            return self.busy(429, "0")
+
+        with mock.patch.object(self.session, "get", side_effect=get), \
+                self.assertRaises(HTTPException) as caught:
+            self.client.jellyfin._http("GET", "Items", {})
+        self.assertEqual(caught.exception.status, 429)
+        self.assertEqual(len(asked), 1 + bridge_http.BUSY_TRIES)
+        asked.clear()
+        started = time.monotonic()
+        with mock.patch.object(self.session, "get", side_effect=lambda **k:
+                               asked.append(1) or self.busy(429, "900")), \
+                self.assertRaises(HTTPException):
+            self.client.jellyfin._http("GET", "Items", {})
+        self.assertEqual(len(asked), 1, "900 s is not waited for")
+        self.assertLess(time.monotonic() - started, 1.0)
+
+    def test_a_plain_busy_answer_with_no_retry_after_is_as_it_was(self):
+        """The review of 1.9.1: Jellyfin starting up answers 503 with no
+        Retry-After: no wait, no second ask."""
+        from jellyfin_apiclient_python.exceptions import HTTPException
+
+        for status in (429, 503):
+            with self.subTest(status=status):
+                asked = []
+                with mock.patch.object(
+                        self.session, "get", side_effect=lambda **k:
+                        asked.append(1) or self.busy(status, None)),                         self.assertRaises(HTTPException):
+                    self.client.jellyfin._http("GET", "Items", {})
+                self.assertEqual(len(asked), 1)
+
+    def test_playback_info_is_matched_by_its_path_and_never_resent_live(self):
+        for url, kwargs, resent in (
+                ("http://s/Items/x/PlaybackInfo?UserId=u", {}, True),
+                ("http://s/Items/x/PlaybackInfo", {"json": {}}, True),
+                ("http://s/Items/x/PlaybackInfo",
+                 {"json": {"AutoOpenLiveStream": True}}, False),
+                ("http://s/Items/x/PlaybackInfo?AutoOpenLiveStream=true",
+                 {"params": {"AutoOpenLiveStream": "true"}}, False),
+                ("http://s/Sessions/Playing/Progress", {}, False)):
+            with self.subTest(url=url, kwargs=kwargs):
+                self.assertEqual(
+                    bridge_http._waits_for_busy("POST", dict(kwargs, url=url)),
+                    resent)
+
+    def test_a_report_answered_busy_is_not_asked_again(self):
+        from jellyfin_apiclient_python.exceptions import HTTPException
+
+        posts = []
+
+        def post(**kwargs):
+            posts.append(1)
+            return self.busy(429, "0", "/Sessions/Playing/Progress")
+
+        with mock.patch.object(self.session, "post", side_effect=post), \
+                self.assertRaises(HTTPException):
+            self.client.jellyfin.session_progress({"ItemId": A})
+        self.assertEqual(len(posts), 1)
+
+    def test_a_retired_client_does_not_wait_for_a_busy_server(self):
+        from jellyfin_apiclient_python.exceptions import HTTPException
+
+        asked = []
+        self.runtime.retire_client(self.client)
+        started = time.monotonic()
+        with mock.patch.object(self.session, "get", side_effect=lambda **k:
+                               asked.append(1) or self.busy(429, "4")), \
+                self.assertRaises(HTTPException):
+            self.client.jellyfin._http("GET", "Items", {})
+        self.assertEqual(len(asked), 1)
+        self.assertLess(time.monotonic() - started, 2.0)
+
     def test_a_retried_post_stays_a_post(self):
         """The apiclient pops the method inside its retry loop
         (``http.py:149``): the first attempt took it, the retry went out as
@@ -7606,6 +7757,32 @@ class PlaybackInfoAnswerTest(_RealClientCase):
                 # above): the server did answer.
                 self.assertEqual(bridge_mod.failure_cause(
                     "server_unreachable", error), user)
+
+    def test_a_4xx_that_names_why_nothing_can_play_is_marked_and_worded(self):
+        """1.9.1 (Silo): PlaybackInfo's refusal for a bitrate limit
+        (``PlaybackUnavailable``, jellycompat-api.md 452-455) was "the
+        server answered with an error"; the words now say why."""
+        from jellyfin_apiclient_python.exceptions import HTTPException
+
+        for name, body in (("PlaybackUnavailable",
+                            {"Error": "PlaybackUnavailable"}),
+                           ("NoCompatibleStream",
+                            {"ErrorCode": "NoCompatibleStream"})):
+            with self.subTest(name):
+                with self.assertRaises(HTTPException) as caught:
+                    self.info(400, body)
+                error = caught.exception
+                self.assertEqual(error.bridge_error_code, name)
+                words = bridge_http.PLAYBACK_ERROR_WORDS[name]
+                self.assertEqual(bridge_mod.describe_exception(error), words)
+                self.assertEqual(bridge_mod.failure_cause(
+                    "server_unreachable", error), words)
+                self.assertNotIn("your server", words)
+        with self.assertRaises(HTTPException) as other:
+            self.info(400, {"Error": "BadRequest"})
+        self.assertFalse(hasattr(other.exception, "bridge_error_code"))
+        self.assertEqual(bridge_mod.describe_exception(other.exception),
+                         "400 (HTTPException)")
 
     def test_only_the_bridges_own_sentence_is_shown(self):
         """`describe_exception`: the apiclient's HTTPException carries the

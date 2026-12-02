@@ -44,11 +44,19 @@ public static class CollectionBrowse
 		int Place(BaseItemDto item) => places.TryGetValue(item, out var i) ? i : int.MaxValue;
 
 		// 1.7 trending: a Nixie collection in its list's order (a rank): the order the titles came in
-		if (order == CollectionOrder.Collection && !playlist && displayOrder == ListOrder)
+		if (order == CollectionOrder.Collection && !playlist && displayOrder is ListOrder or RecentOrder)
 		{
 			return [.. serverOrder];
 		}
 		// end 1.7 trending
+
+		// 1.9.1 (the owner: "the categories themselves shouldnt be alphabetical they need to be individually sorted"): a Nixie
+		// collection ranked best first (or a pick in its closeness order) keeps the order its builder made, with the titles the
+		// user has played since moved to the end: the watch state is the page's, current, not the one the builder saw
+		if (order == CollectionOrder.Collection && !playlist && IsRanked(displayOrder))
+		{
+			return WatchedLast(serverOrder);
+		}
 
 		if (order == CollectionOrder.Collection && !playlist && displayOrder == TrackOrder)
 		{
@@ -92,6 +100,70 @@ public static class CollectionBrowse
 	/// <summary>The display order of a Nixie collection kept in its list's order (trending's rank): never a server value.</summary>
 	public const string ListOrder = "Nixie.ListOrder";
 	// end 1.7 trending
+
+	// 1.9.1 (order)
+	/// <summary>The display order of a category: best fit and best rated first (the builder's order), the unwatched before the started before the finished.</summary>
+	public const string BestForYouOrder = "Nixie.BestForYou";
+
+	/// <summary>The display order of a decade, a country, Acclaimed, a holiday...: best rated first, the unwatched before the started before the finished.</summary>
+	public const string BestRatedOrder = "Nixie.BestRated";
+
+	/// <summary>The display order of More like and More from: the order that picked them (closeness), a title played since last.</summary>
+	public const string PickOrder = "Nixie.PickOrder";
+
+	/// <summary>The orders whose own order is the builder's, with what is watched moved to the end.</summary>
+	public static bool IsRanked(string? displayOrder) => displayOrder is BestForYouOrder or BestRatedOrder or PickOrder;
+
+	/// <summary>The display order of Unfinished series: the builder's, the show left most recently first (never moved: all are started).</summary>
+	public const string RecentOrder = "Nixie.RecentOrder";
+
+	/// <summary>The words of a collection's own order in the Order button and its menu: "Best for you", "Best rated"; null for the others (the kind's).</summary>
+	public static string? RankedName(string? displayOrder) => displayOrder switch
+	{
+		BestForYouOrder => "Best for you",
+		BestRatedOrder => "Best rated",
+		PickOrder => "Closest first",
+		RecentOrder => "Recently left",
+		_ => null,
+	};
+
+	/// <summary>0: not started, 1: started (a film begun or played before, a show with an episode played), 2: finished (played; a show at 90 % of its episodes).</summary>
+	public static int WatchState(BaseItemDto item)
+	{
+		var data = item.UserData;
+		if (data is null)
+		{
+			return 0;
+		}
+
+		if (data.Played == true)
+		{
+			return 2;
+		}
+
+		// 1.9.1: a show by its episodes: Jellyfin gives the unplayed count always, the played share only when it was asked for the
+		// recursive count (and some servers leave it out): played = all - unplayed
+		if (item.Type == BaseItemDto_Type.Series)
+		{
+			if (item.RecursiveItemCount is > 0 and var all && data.UnplayedItemCount is { } left && all >= left) // Silo's count can be under the unplayed one: then the signals below
+			{
+				var played = all - left;
+				return played <= 0 ? 0 : played >= 0.9 * all ? 2 : 1;
+			}
+
+			if (data.PlayedPercentage >= 90)
+			{
+				return 2;
+			}
+		}
+
+		return data.PlaybackPositionTicks is > 0 || data.PlayedPercentage is > 0 || data.PlayCount is > 0 || data.LastPlayedDate is not null ? 1 : 0;
+	}
+
+	/// <summary>The items in the order given, the ones not started first, then the started, then the finished (each part keeps its order).</summary>
+	public static IReadOnlyList<BaseItemDto> WatchedLast(IReadOnlyList<BaseItemDto> inOrder) =>
+		[.. inOrder.Select((item, i) => (item, i)).OrderBy(x => WatchState(x.item)).ThenBy(x => x.i).Select(x => x.item)];
+	// end 1.9.1
 
 	/// <summary>"Collection", "Playlist" or "Album": what the page is (its eyebrow, the list's name, the empty state).</summary>
 	public static string KindOf(BaseItemDto? collection) => collection?.Type switch
@@ -166,7 +238,8 @@ public static class CollectionBrowse
 	/// says nothing a title doesn't), and never in another order picked here.
 	/// </summary>
 	public static bool PositionsMeanSomething(CollectionOrder order, bool playlist, string? displayOrder) =>
-		order == CollectionOrder.Collection && (playlist || displayOrder == TrackOrder || displayOrder == ListOrder /* 1.7 trending */ || OwnOrder(displayOrder) == CollectionOrder.ReleaseDate);
+		order == CollectionOrder.Collection && !IsRanked(displayOrder) && displayOrder != RecentOrder /* 1.9.1: a ranking's places say nothing a title doesn't */
+		&& (playlist || displayOrder == TrackOrder || displayOrder == ListOrder /* 1.7 trending */ || OwnOrder(displayOrder) == CollectionOrder.ReleaseDate);
 
 	/// <summary>The card's caption prefix: "1" before "· Wild Canyons" (the separator is the card's).</summary>
 	public static string CaptionPrefix(int position) => position.ToString(CultureInfo.CurrentCulture);
@@ -243,7 +316,8 @@ public static class CollectionBrowse
 		: $"{(next.Resume ? "Resume" : "Play")} {next.Item.Name}";
 
 	/// <summary>The Primary button for Narrator, with where the film is in the set: "Resume Forest of Brightwater, film 3 of 6".</summary>
-	public static string PlayName(CollectionNext next, IReadOnlyList<BaseItemDto> items) => next.Item is null ? "Play"
+	public static string PlayName(CollectionNext next, IReadOnlyList<BaseItemDto> items, bool placed = true) => next.Item is null ? "Play"
+		: !placed ? (next.Again ? $"Play again from the start: {next.Item.Name}" : PlayLabel(next)) // 1.9.1: a ranking's place says nothing ("film 3 of 6")
 		: next.Again ? $"Play again from the start: {next.Item.Name}, {Noun(items).One} {next.Position.ToString(CultureInfo.CurrentCulture)} of {items.Count.ToString(CultureInfo.CurrentCulture)}"
 		: $"{PlayLabel(next)}, {Noun(items).One} {next.Position.ToString(CultureInfo.CurrentCulture)} of {items.Count.ToString(CultureInfo.CurrentCulture)}";
 

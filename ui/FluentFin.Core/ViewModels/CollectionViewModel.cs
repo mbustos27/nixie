@@ -28,6 +28,9 @@ public sealed record CollectionPlace(CollectionOrder Order, bool HideWatched);
 
 public static class CollectionPlaces
 {
+	/// <summary>1.9.1: the key of a Made by Nixie collection (it has no server id): a Guid made of its own id.</summary>
+	public static Guid KeyOf(string nixieId) => new(System.Security.Cryptography.MD5.HashData(System.Text.Encoding.UTF8.GetBytes("nixie:" + nixieId)));
+
 	private const int Kept = 32;
 	private static readonly Lock s_lock = new();
 	private static readonly List<(Guid User, Guid Collection, CollectionPlace Place)> s_places = [];
@@ -72,7 +75,7 @@ public partial class CollectionViewModel(IJellyfinClient jellyfinClient, GlobalC
 
 	/// <summary>The box set or the playlist.</summary>
 	[ObservableProperty]
-	[NotifyPropertyChangedFor(nameof(Title), nameof(Overview), nameof(IsFavorite), nameof(Kind), nameof(OrderLabel), nameof(OrderButtonName))]
+	[NotifyPropertyChangedFor(nameof(Title), nameof(Overview), nameof(IsFavorite), nameof(Kind), nameof(OrderLabel), nameof(OrderButtonName), nameof(OwnOrderText))]
 	[NotifyPropertyChangedFor(nameof(DirectionWords), nameof(OtherDirectionWords), nameof(DirectionGlyph), nameof(DirectionButtonName), nameof(DirectionToolTip))] // 1.8: a box set's own order (its DisplayOrder) says the direction's words
 	public partial BaseItemDto? Collection { get; private set; }
 
@@ -127,7 +130,7 @@ public partial class CollectionViewModel(IJellyfinClient jellyfinClient, GlobalC
 
 	public string PlayLabel => CollectionBrowse.PlayLabel(Next);
 
-	public string PlayName => CollectionBrowse.PlayName(Next, _serverOrder);
+	public string PlayName => CollectionBrowse.PlayName(Next, _serverOrder, placed: !CollectionBrowse.IsRanked(OwnDisplayOrder) && OwnDisplayOrder != CollectionBrowse.RecentOrder);
 
 	public bool CanPlay => Next.Item is not null;
 
@@ -137,7 +140,10 @@ public partial class CollectionViewModel(IJellyfinClient jellyfinClient, GlobalC
 	public partial CollectionOrder Order { get; set; } = CollectionOrder.Collection;
 
 	/// <summary>"Order: Collection".</summary>
-	public string OrderLabel => Order == CollectionOrder.Collection ? $"Order: {Kind}" : CollectionBrowse.OrderLabel(Order, IsPlaylist);
+	public string OrderLabel => Order == CollectionOrder.Collection ? $"Order: {CollectionBrowse.RankedName(OwnDisplayOrder) ?? Kind}" : CollectionBrowse.OrderLabel(Order, IsPlaylist); // 1.9.1: "Order: Best for you"
+
+	/// <summary>1.9.1: the first entry of the Order menu: "Best for you", "Best rated" for a ranked Nixie collection, else "Collection order".</summary>
+	public string OwnOrderText => CollectionBrowse.RankedName(OwnDisplayOrder) ?? $"{Kind} order";
 
 	public string OrderButtonName => $"{OrderLabel}, change the order";
 
@@ -178,6 +184,7 @@ public partial class CollectionViewModel(IJellyfinClient jellyfinClient, GlobalC
 	partial void OnReversedChanged(bool value)
 	{
 		Update();
+		Remember(); // 1.9.1: the direction is only ever put back with its order
 		if (_placeKnown && DirectionView is { } view)
 		{
 			SortDirections.Remember(JellyfinClient.UserId, view, value); // the user's flip only (never a page's default: CollectionPlaces' rule)
@@ -396,6 +403,11 @@ public partial class CollectionViewModel(IJellyfinClient jellyfinClient, GlobalC
 		if (_placeKnown && Collection?.Id is { } set)
 		{
 			CollectionPlaces.Remember(JellyfinClient.UserId, set, new CollectionPlace(Order, HideWatched));
+		}
+		else if (_placeKnown && Nixie is { } nixie)
+		{
+			// 1.9.1: a Made by Nixie page has no server id: its place is kept under its own id (as its direction is)
+			CollectionPlaces.Remember(JellyfinClient.UserId, CollectionPlaces.KeyOf(nixie.Collection.Id), new CollectionPlace(Order, HideWatched));
 		}
 	}
 

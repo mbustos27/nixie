@@ -162,8 +162,15 @@ if ($QaServer) {
     if (-not (Test-Path -LiteralPath (Join-Path (Get-QaDir $QaServer) 'seeded\seed.json'))) { throw "QA server $QaServer is not seeded: tools\qa-servers\seed.ps1 -Version $QaServer" }
     $qaUpstream = Get-QaUrl $QaServer   # started below, once this run holds an off-screen slot
 }
+# Nixie 1.9.1 (silo): NIXIE_QA_UPSTREAM=http://127.0.0.1:8296 (the local Silo QA server, F:\Dev\silo-qa) with NIXIE_QA_CREDENTIALS
+# (its qa-credentials.json, a "user" with username and password as the Jellyfin QA ones): the same tap and Quick Connect as -QaServer
+if (-not $QaServer -and $env:NIXIE_QA_UPSTREAM) {
+    if ($env:NIXIE_QA_UPSTREAM -notmatch '^http://127\.0\.0\.1:\d+$') { throw "NIXIE_QA_UPSTREAM must be a loopback address" }
+    if ($SignIn -ne 'quickconnect') { throw "NIXIE_QA_UPSTREAM signs in with Quick Connect only (no password is typed)" }
+    $qaUpstream = $env:NIXIE_QA_UPSTREAM
+}
 function Test-MediaNeeded { -not (Test-Path $mediaJson) -or -not ((Get-Content $mediaJson -Raw | ConvertFrom-Json).silent) }
-if (-not $QaServer -and (Test-MediaNeeded)) {
+if (-not $QaServer -and -not $qaUpstream -and (Test-MediaNeeded)) {
     # sg-parallel: one run builds it; a run that waited for that one finds it made
     Use-HarnessFolderLock $media ([TimeSpan]::FromMinutes(20)) {
         if (Test-MediaNeeded) {

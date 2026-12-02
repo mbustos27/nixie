@@ -20,9 +20,16 @@ namespace FluentFin.Core.ViewModels;
 public partial class SelectServerViewModel(ISettings settings,
 										   [FromKeyedServices(NavigationRegions.InitialSetup)] INavigationService navigationService,
 										   HomeCache homeCache,
-										   IJellyfinAuthenticationService? sessions = null) : ObservableObject, INavigationAware
+										   IJellyfinAuthenticationService? sessions = null,
+										   Microsoft.Extensions.Logging.ILogger<SiloSignInViewModel>? siloLogger = null) : ObservableObject, INavigationAware
 {
 	private int _found;
+
+	/// <summary>1.9.1 (silo, step 2a): the sign-in for an address that is a Silo server's own (shown in place of the address box).</summary>
+	public SiloSignInViewModel Silo { get; } = new(sessions!, siloLogger);
+
+	/// <summary>1.9.1 (silo): whether an address that did not answer as Jellyfin is Silo's own (one GET of /api/v2/system/info; a seam for tests).</summary>
+	internal Func<string, CancellationToken, Task<bool>> SiloDetect { get; set; } = SiloSignInViewModel.Detect;
 
 	[ObservableProperty]
 	public partial bool HasServers { get; set; } = settings.Servers.Count > 0;
@@ -79,7 +86,8 @@ public partial class SelectServerViewModel(ISettings settings,
 		return Task.CompletedTask;
 	}
 
-	public Task OnNavigatedFrom() => Task.CompletedTask;
+	/// <summary>1.9.1 (silo): leaving the page ends a Silo sign-in that is under way (its code withdrawn, its native session ended): it never opens the shell from a page the user left.</summary>
+	public Task OnNavigatedFrom() => Silo.LeaveAsync();
 
 	/// <summary>fluentfin-mpv: the first time (no saved server) the page looks for servers on this network by itself.</summary>
 	public Task OnShown() => HasServers || IsDetecting ? Task.CompletedTask : DetectServers();
@@ -153,17 +161,46 @@ public partial class SelectServerViewModel(ISettings settings,
 		ErrorMessage = "";
 		IsConnecting = true;
 		StatusText = $"Connecting to {address.Authority}…";
-		PublicSystemInfo? info;
-		string? error;
+		PublicSystemInfo? info = null;
+		string? error = null;
+		var silo = false;
 		try
 		{
 			using var timeout = new CancellationTokenSource(ConnectTimeout);
-			(info, error) = await PublicInfo(url, timeout.Token);
+			var note = new JellyfinAuthenticationService.PublicInfoNote();
+			JellyfinAuthenticationService.Noting.Value = note;
+			try
+			{
+				(info, error) = await PublicInfo(url, timeout.Token);
+			}
+			finally
+			{
+				JellyfinAuthenticationService.Noting.Value = null;
+			}
+
+			// 1.9.1 (silo): an address that is not a Jellyfin server may be a Silo server's own (the web app's address): one more request,
+			// only here (a user-started add), and not when the first one ran out of time. A Jellyfin answers 404 there.
+			if (info is null && !note.SkipSilo && !timeout.IsCancellationRequested && await SiloDetect(url, timeout.Token))
+			{
+				silo = true;
+			}
+		}
+		catch (OperationCanceledException) when (info is null && error is not null)
+		{
+			// the extra request ran out of time: the first one's words stand
 		}
 		finally
 		{
 			IsConnecting = false;
 			StatusText = "";
+		}
+
+		if (silo)
+		{
+			Silo.BuildServer = BuildSiloServer;
+			Silo.CommitServer = CommitSiloServer;
+			Silo.Begin(url);
+			return;
 		}
 
 		if (info is null)
@@ -172,6 +209,23 @@ public partial class SelectServerViewModel(ISettings settings,
 			return;
 		}
 
+		var server = RememberServer(url, info);
+
+		navigationService.NavigateTo<LoginViewModel>(server);
+	}
+
+	/// <summary>The server at <paramref name="url"/> is saved (as the list's, when its id is already there). Added by its plain Jellyfin address, it has no Silo address (it may be another server now).</summary>
+	private SavedServer RememberServer(string url, PublicSystemInfo info)
+	{
+		var server = BuildServer(url, info);
+		server.SiloUrl = "";
+		SaveServer(server);
+		return server;
+	}
+
+	/// <summary>The server for an address (the list's when its id is there, else a new one) with the address that answered; not added to the list.</summary>
+	private SavedServer BuildServer(string url, PublicSystemInfo info)
+	{
 		var server = Servers.FirstOrDefault(x => x.Id == info.Id) ?? new SavedServer()
 		{
 			Id = info.Id ?? "",
@@ -188,15 +242,22 @@ public partial class SelectServerViewModel(ISettings settings,
 			// (loopback like http://[::1]:8096, a container IP), which made every login fail
 			server.LocalUrl = url;
 			server.LocalNetworkNames = [.. networkNames];
-			settings.SaveServerDetails();
 		}
 		else
 		{
 			server.PublicUrl = url;
-			settings.SaveServerDetails();
 		}
 
-		if (!Servers.Any(x => x.Id == info.Id))
+		return server;
+	}
+
+	private SavedServer BuildSiloServer(string url, PublicSystemInfo info) => BuildServer(url, info);
+
+	/// <summary>Adds the server to the list when it isn't there and saves the list.</summary>
+	private void SaveServer(SavedServer server)
+	{
+		settings.SaveServerDetails();
+		if (!Servers.Any(x => x.Id == server.Id))
 		{
 			RxSchedulers.MainThreadScheduler.Schedule(() =>
 			{
@@ -204,8 +265,13 @@ public partial class SelectServerViewModel(ISettings settings,
 				HasServers = true;
 			});
 		}
+	}
 
-		navigationService.NavigateTo<LoginViewModel>(server);
+	/// <summary>A Silo sign-in worked: the server is saved with the Silo address it came from (only now: a failed one leaves nothing).</summary>
+	private void CommitSiloServer(SavedServer server, string siloUrl)
+	{
+		server.SiloUrl = siloUrl;
+		SaveServer(server);
 	}
 
 	/// <summary>1.1.4 (states): asks before a saved server goes; set by the page. Without it nothing is removed.</summary>

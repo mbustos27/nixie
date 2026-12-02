@@ -86,3 +86,84 @@ public sealed class ClientRefusalTests : IAsyncLifetime
 		Assert.StartsWith("Couldn't start a group on", await _client.StartSyncPlayGroup(), StringComparison.Ordinal);
 	}
 }
+
+/// <summary>
+/// Nixie 1.9.1 (leftovers): the plugin list asked at every sign-in. Silo's Jellyfin layer 404s it and Jellyfin refuses it to a regular
+/// user (401/403): an empty list, said once at Information; it logged "[ERR] Unhandled exception" with the stack after every sign-in.
+/// </summary>
+[Collection(SessionInfoCollection.Name)]
+public sealed class PluginListTests
+{
+	[Theory]
+	[InlineData(404)]
+	[InlineData(403)]
+	[InlineData(401)]
+	[InlineData(500)]
+	public async Task AServerThatRefusesThePluginList_IsNoPluginFeatures_AndNoErrorInTheLog(int status)
+	{
+		using var server = new FakeJellyfin();
+		server.Start();
+		server.Respond("/Plugins", status, "");
+		var log = new CoreListLogger<JellyfinClient>();
+		var client = new JellyfinClient(log, Mock.Of<IObserver<IOutboundWebSocketMessage>>(), Mock.Of<IJumpListService>(), Mock.Of<IDeviceProfileFactory>(), Mock.Of<ISettings>(), TestHomeCache.Unused());
+		try
+		{
+			await client.Initialize(server.BaseUrl, new AuthenticationResult { AccessToken = "fake-token-0123456789", ServerId = "s", User = new UserDto { Id = Guid.NewGuid(), Name = "alice" } });
+		}
+		finally
+		{
+			client.StopWebSocket();
+		}
+
+		Assert.Empty(SessionInfo.Plugins);
+		Assert.DoesNotContain(log.Entries, e => e.Level >= Microsoft.Extensions.Logging.LogLevel.Error || e.Message.Contains("Unhandled", StringComparison.Ordinal));
+		var said = log.Entries.Where(e => e.Message.Contains("plugin list", StringComparison.Ordinal)).ToList();
+		Assert.Single(said);
+		Assert.Equal(status == 500 ? Microsoft.Extensions.Logging.LogLevel.Warning : Microsoft.Extensions.Logging.LogLevel.Information, said[0].Level);
+	}
+}
+
+/// <summary>1.9.1 leftovers (review m4): a sign-in refusal's body is read only when it is small and its length is known.</summary>
+public sealed class SignInRefusalBodyTests
+{
+	private sealed class Unseekable(byte[] bytes) : MemoryStream(bytes)
+	{
+		public bool Read_ { get; private set; }
+		public override bool CanSeek => false;
+		public override int Read(byte[] buffer, int offset, int count) { Read_ = true; return base.Read(buffer, offset, count); }
+		public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) { Read_ = true; return base.ReadAsync(buffer, offset, count, cancellationToken); }
+		public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) { Read_ = true; return base.ReadAsync(buffer, cancellationToken); }
+	}
+
+	private static HttpRequestMessage Request() => new(HttpMethod.Post, "http://127.0.0.1:1/Users/AuthenticateByName");
+
+	[Fact]
+	public async Task AChunkedBody_IsNotConsumed_AndSaysNothing()
+	{
+		var watch = SignInRefusal.Begin();
+		var stream = new Unseekable("This account has a temporary password. Sign in to Silo first."u8.ToArray());
+		var response = new HttpResponseMessage(System.Net.HttpStatusCode.Unauthorized) { Content = new StreamContent(stream) };
+		Assert.Null(response.Content.Headers.ContentLength);
+
+		await SignInRefusal.Look(Request(), response);
+
+		Assert.False(watch.PasswordChangeNeeded);
+		Assert.False(stream.Read_);
+		SignInRefusal.End();
+	}
+
+	[Fact]
+	public async Task ABodyOver16KB_IsNotRead_AndASmallOneIs()
+	{
+		var watch = SignInRefusal.Begin();
+		var big = new HttpResponseMessage(System.Net.HttpStatusCode.Unauthorized) { Content = new ByteArrayContent(new byte[20_000]) };
+		await SignInRefusal.Look(Request(), big);
+		Assert.False(watch.PasswordChangeNeeded);
+
+		var small = new HttpResponseMessage(System.Net.HttpStatusCode.Unauthorized) { Content = new StringContent("sign in to Silo first") };
+		await SignInRefusal.Look(Request(), small);
+		Assert.True(watch.PasswordChangeNeeded);
+		SignInRefusal.End();
+		await SignInRefusal.Look(Request(), small); // ended: nothing watches any more
+	}
+}

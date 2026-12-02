@@ -200,6 +200,13 @@ internal static class RowPaging
 	/// </summary>
 	public static int IndexAfterInsert(int remembered, int at, int added) => remembered >= 0 && at >= 0 && at <= remembered ? remembered + Math.Max(added, 0) : remembered;
 
+	/// <summary>
+	/// Nixie 1.9.1 (fix2): the remembered card's place after <paramref name="removed"/> cards are taken out at <paramref name="at"/>:
+	/// taken out before it, that many nearer (not past <paramref name="at"/>); itself or after it, where it was (-1 stays).
+	/// </summary>
+	public static int IndexAfterRemoval(int remembered, int at, int removed) =>
+		remembered >= 0 && at >= 0 && at < remembered ? Math.Max(at, remembered - Math.Max(removed, 0)) : remembered;
+
 	/// <summary>Nixie 1.8 (BH-180-M1): the remembered card's place after a card moves from <paramref name="from"/> to <paramref name="to"/>: itself moved, its new place; another one moved past it, one nearer.</summary>
 	public static int IndexAfterMove(int remembered, int from, int to)
 	{

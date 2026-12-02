@@ -195,6 +195,140 @@ public sealed partial class VideoPlayerViewModelMpvTests
 		Assert.Equal(["set_fullscreen", "play", "set_fullscreen", "play", "stop"], _backend.Commands);
 	}
 
+	// Nixie 1.9.1 (silo): PlaybackInfo answering "no version can play" / "over the stream limit" ended a start with the video window
+	// (a native window, drawn over the message bar) still shown: black, no words
+	[Theory]
+	[InlineData("mpv_failed", "the server has no version of this that can play with these limits")]
+	[InlineData("server_unreachable", "the server won't play this at the stream limit set for this account")]
+	public async Task AStartThatFailsBeforeAnythingPlayed_HidesTheVideoWindow_SoTheWordsShow(string code, string words)
+	{
+		var movie = Movie();
+		_client.Setup(x => x.GetItem(movie.Id!.Value)).ReturnsAsync(movie);
+		var vm = CreateViewModel();
+		await vm.OnNavigatedTo(movie);
+		Assert.True(vm.IsMpvVideoVisible); // shown when the play was accepted
+
+		vm.OnMpvEvent(vm.MpvGeneration, new BridgeEvent("error", new JsonObject { ["code"] = code, ["message"] = words, ["fatal"] = false, ["itemId"] = movie.Id!.Value.ToString("N") }));
+
+		Assert.False(vm.IsMpvVideoVisible);
+		Assert.True(vm.HasMpvMessage);
+		Assert.Equal("MPV: " + words, vm.MpvMessage);
+		Assert.True(vm.MpvMessageIsError);
+	}
+
+	[Fact]
+	public async Task TheErrorBeforeThePlaysAnswer_StillLeavesTheVideoWindowHidden()
+	{
+		// the black page seen against Silo: the backend's error event came first, then the play's answer showed the window again
+		var movie = Movie();
+		_client.Setup(x => x.GetItem(movie.Id!.Value)).ReturnsAsync(movie);
+		var vm = CreateViewModel();
+		await vm.OnNavigatedTo(movie);
+		vm.OnMpvEvent(vm.MpvGeneration, new BridgeEvent("error", new JsonObject { ["code"] = "mpv_failed", ["message"] = "the server has no version of this that can play with these limits", ["fatal"] = false }));
+		Assert.False(vm.IsMpvVideoVisible);
+
+		var sent = _backend.Commands.Count(c => c == "set_controls");
+		vm.OnMpvPlayAccepted(); // the answer, late
+		Assert.True(_backend.Commands.Count(c => c == "set_controls") >= sent, "the controls are still told where their bar is");
+
+		Assert.False(vm.IsMpvVideoVisible);
+		Assert.True(vm.HasMpvMessage);
+		// a later playing state (the next try) shows it again
+		await PushState(vm, "opening", movie.Id!.Value);
+		await PushState(vm, "playing", movie.Id!.Value);
+		Assert.True(vm.IsMpvVideoVisible);
+	}
+
+	[Fact]
+	public async Task AnErrorAfterTheOpeningState_IsAStartFailure_WordsShownWindowHiddenAndWayBack()
+	{
+		// the real order against Silo (found in the harness, 1.9.1 leftovers): "opening" showed the window and counted as a playback,
+		// so the non-fatal error became a brief notice under a native window: black, no Go back
+		var movie = Movie();
+		_client.Setup(x => x.GetItem(movie.Id!.Value)).ReturnsAsync(movie);
+		var vm = CreateViewModel();
+		await vm.OnNavigatedTo(movie);
+		await PushState(vm, "opening", movie.Id!.Value);
+
+		vm.OnMpvEvent(vm.MpvGeneration, new BridgeEvent("error", new JsonObject { ["code"] = "mpv_failed", ["message"] = "the server has no version of this that can play here", ["fatal"] = false }));
+
+		Assert.False(vm.IsMpvVideoVisible);
+		Assert.True(vm.IsMpvStartScreenVisible); // the page with its Go back button
+		Assert.False(vm.IsMpvStarting);
+		Assert.Equal("Go back", vm.MpvLeaveText);
+		Assert.Equal("MPV: the server has no version of this that can play here", vm.MpvMessage);
+		Assert.False(vm.HasMpvNotice);
+
+		await PushState(vm, "idle", null); // the backend going idle ends nothing: the words stay
+		Assert.True(vm.HasMpvMessage);
+		Assert.False(vm.IsMpvVideoVisible);
+	}
+
+	// 1.9.1 leftovers (review m1): a failed start's words are stale once the item plays (a refused first report, a retry)
+	[Fact]
+	public async Task AFailedStartsWords_GoWhenSomethingPlays()
+	{
+		var movie = Movie();
+		_client.Setup(x => x.GetItem(movie.Id!.Value)).ReturnsAsync(movie);
+		var vm = CreateViewModel();
+		await vm.OnNavigatedTo(movie);
+		await PushState(vm, "opening", movie.Id!.Value);
+		vm.OnMpvEvent(vm.MpvGeneration, new BridgeEvent("error", new JsonObject { ["code"] = "mpv_failed", ["message"] = "no version can play here", ["fatal"] = false }));
+		Assert.True(vm.HasMpvMessage);
+
+		await PushState(vm, "opening", movie.Id!.Value); // the try again: not the old words, and the window for it
+		Assert.False(vm.HasMpvMessage);
+		Assert.True(vm.IsMpvVideoVisible);
+		await PushState(vm, "playing", movie.Id!.Value);
+
+		Assert.False(vm.HasMpvMessage);
+		Assert.True(vm.IsMpvVideoVisible);
+	}
+
+	// review m2: episode 2 failing after episode 1 played is a start failure of its own (it was the black page again: a notice under
+	// the video window because "reached play" stayed true from episode 1)
+	[Fact]
+	public async Task TheNextItemFailing_AfterTheFirstPlayed_IsAStartFailure_WithItsWordsAndWayBack()
+	{
+		var movie = Movie();
+		var second = Guid.NewGuid();
+		_client.Setup(x => x.GetItem(movie.Id!.Value)).ReturnsAsync(movie);
+		var vm = CreateViewModel();
+		await vm.OnNavigatedTo(new QueuePlayRequest(movie, new BridgePlayRequest([BridgePlayRequest.ToBridgeId(movie.Id!.Value), BridgePlayRequest.ToBridgeId(second)], 0, 0, null, null, null)));
+		await PushState(vm, "opening", movie.Id!.Value);
+		await PushState(vm, "playing", movie.Id!.Value);
+		Assert.True(vm.IsMpvVideoVisible);
+
+		await PushState(vm, "opening", second); // episode 2
+		vm.OnMpvEvent(vm.MpvGeneration, new BridgeEvent("error", new JsonObject { ["code"] = "mpv_failed", ["message"] = "the server has no version of this that can play here", ["fatal"] = false }));
+
+		Assert.False(vm.IsMpvVideoVisible);
+		Assert.Equal("MPV: the server has no version of this that can play here", vm.MpvMessage);
+		Assert.False(vm.HasMpvNotice);
+		Assert.Equal("Go back", vm.MpvLeaveText);
+		Assert.True(vm.IsMpvStartScreenVisible);
+
+		// and a third item that plays shows the window and drops the words
+		await PushState(vm, "playing", movie.Id!.Value);
+		Assert.False(vm.HasMpvMessage);
+		Assert.True(vm.IsMpvVideoVisible);
+	}
+
+	[Fact]
+	public async Task AnErrorWhilePlaying_KeepsTheVideoWindow()
+	{
+		var movie = Movie();
+		_client.Setup(x => x.GetItem(movie.Id!.Value)).ReturnsAsync(movie);
+		var vm = CreateViewModel();
+		await vm.OnNavigatedTo(movie);
+		await PushState(vm, "opening", movie.Id!.Value);
+		await PushState(vm, "playing", movie.Id!.Value);
+
+		vm.OnMpvEvent(vm.MpvGeneration, new BridgeEvent("error", new JsonObject { ["code"] = "mpv_failed", ["message"] = "the audio track could not be changed", ["fatal"] = false }));
+
+		Assert.True(vm.IsMpvVideoVisible);
+	}
+
 	[Fact]
 	public async Task IdleAfterPlayback_GoesBack()
 	{
