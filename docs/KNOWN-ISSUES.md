@@ -174,6 +174,29 @@ runs post keys and cannot move the real cursor or hear sound).
     its reason and count, and its badges; the button as "Newest first, switch to oldest first", and the new words after
     a press (off-screen runs read the UI Automation names, not what Narrator says): not run, for the owner.
 
+## Nixie 1.10: Silo
+Released 2026-12-01 at 9:47 PM (`547dfca4`, tag `v1.10.0`). It has three streams, each reviewed and fixed:
+- **B0 and B1,** the kept Silo session and Silo's catalog in the index. Their review found 2 Majors, both fixed: a native
+  session could follow another user's sign-in, and an unfinished delta read polled again on every visit.
+- **B11,** Nixie's own TMDb trailer lookup. It's on by default (the owner: "Keep it on"), and README and PRIVACY name it
+  as the one exception.
+- **The gate's Silo manifest,** 10 checks.
+
+Two fixes went in before the build:
+- box sets are read only where `user/libraries` says `box_sets_enabled`, instead of being switched off after 25 misses;
+- the player's messages lost their "MPV:" prefix.
+
+**Gate:** 118 of 124 jobs, with all 10 Silo checks passing. The misses were rerun on their own:
+- Back went over 1.2 s on three pages, as in 1.9.1 (1,518 to 2,667 ms on the rerun; above).
+- scroll190 in Editorial passed in all four themes on the rerun, so the miss was load from unit-test runs alongside.
+- One scroll stress in Drive-in hit 1.7.3's library crash (below in 1.7.x).
+
+**Left:**
+- **The Silo sign-in's words** still say "Jellyfin address" (the owner, testing 1.10's release candidate: "why are we
+  still connecting to a jellyfin address"). This is fixed for 1.10.1 (`wip/1101-words`, reviewed): the Silo path never
+  shows the word, and a test enforces it. 1.11 makes Nixie work at a Silo server's own address alone.
+- **1.9.1's list below is still open,** except where 1.11's native path replaces it.
+
 ## Nixie 1.9.1: Silo, each collection's order, fixes
 Released 2026-12-01 at 5:54 PM (`0c229075`, tag `v1.9.1`). Four streams, each reviewed and fixed:
 - each Made by Nixie collection's own order;
