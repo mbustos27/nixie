@@ -34,6 +34,40 @@ address. Plus fixes: the player says why when nothing can play, instead of a bla
   open, and End, the arrow keys and Down from the row above land on tiles you can see (they could land on one that wasn't
   drawn). Narrator says each tile's place in the row correctly.
 
+**Verified**
+
+- **The streams:** each Made by Nixie collection's own order, Silo compatibility, signing in at a Silo server's own
+  address, and the leftovers. Each was reviewed and its findings fixed; the Silo fixes were reviewed twice. Every fix has a
+  test that fails without it.
+- **Silo, live on a local Silo test server:**
+  - On desktop: sign-in by password, by code and with a profile, Home, libraries, playback with progress and stop
+    reports, and resume.
+  - On TV, the same checks on an emulator.
+  - Signing in at a real Silo server's own address was also tried on a real Silo server, and it worked.
+- **Held before tagging, and a regression found:** the first release gate's misses were rerun on 1.9.0 and 1.9.1. They
+  showed that This week's new order triggered an old row bug: Narrator read wrong places, and End could land on a tile
+  that wasn't drawn. It was fixed, then reviewed twice. The keyboard now stays on its tile, and a new gate check would
+  catch it.
+- **The release build:** Core 6,426 and UI 2,035 tests passed, none failed. Windows Defender found no threats in the
+  installer or the zip.
+- **The basics gate on the release package:** 110 of 114 jobs. No app bug:
+  - Back took longer than 1.2 s on three pages under the gate's load (3 jobs; a known issue);
+  - one scroll stress in Drive-in hit the known WinUI crash in its library under synthetic jumps (1.7.3's, below).
+
+  The row checks at full size, the scroll checks and both keyboard-focus checks passed in all four themes.
+
+**Known issues:**
+
+- **On Silo,** many film categories stay empty. Silo's Jellyfin-compatible address sends few keywords and critics'
+  ratings; 1.10 reads Silo's own catalog for them.
+- **Silo doesn't narrow "what changed since"**, so R reads a little more there (16 requests on a small server); this is
+  bounded.
+- **Closing Nixie during the first full read of a new server** means the next start reads it all again.
+- **A Silo server behind a proxy that redirects** isn't recognised as Silo.
+- **Back to a page** can take longer than 1.2 s late in a long session under load.
+- **A rare WinUI crash** in Drive-in's library under synthetic scroll jumps, since 1.7.3. It hasn't been seen with a
+  real mouse or keyboard.
+
 ## 1.9.0
 
 Collections 2: Made by Nixie learns from what you watch. More like rows for what you've been watching, categories that

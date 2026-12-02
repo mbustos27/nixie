@@ -174,6 +174,36 @@ runs post keys and cannot move the real cursor or hear sound).
     its reason and count, and its badges; the button as "Newest first, switch to oldest first", and the new words after
     a press (off-screen runs read the UI Automation names, not what Narrator says): not run, for the owner.
 
+## Nixie 1.9.1: Silo, each collection's order, fixes
+Released 2026-12-01 at 5:54 PM (`0c229075`, tag `v1.9.1`). Four streams, each reviewed and fixed:
+- each Made by Nixie collection's own order;
+- Silo compatibility (contract audits in `briefs\silo\`, a "silo" profile in the fake server);
+- signing in at a Silo server's own address (native Silo 2a);
+- the leftovers.
+
+The release was held before its tag for reruns of the first gate's misses on 1.9.0 and 1.9.1. They found a regression:
+This week's new order triggered `ObservableCollection.Move` on a row the WinUI repeater doesn't follow. Narrator read
+wrong places, and End could land on an undrawn tile. It was fixed and reviewed twice (`RowMemory`: the keyboard follows
+its tile; the timers are held by the row and end with it; no card text in its log; never out of a dialog). The gate
+gained `focus180-shifted`.
+
+**Gate:** 110 of 114 jobs, with no app bug. Back went over 1.2 s on three pages under load (above). One scroll stress hit
+1.7.3's Drive-in library crash (`Microsoft.UI.Xaml.dll` +0x3a9dbd, E_UNEXPECTED, below in 1.7.x; Windows' crash record
+matches).
+
+**Left (1.10.1 or later):**
+- **Latent `Move` callers:** `UpNextShelf.Apply` and `DriveInHome.Sync` (truly latent: their kept items never swap), and
+  `ManageLibraryViewModel` (admin-only).
+- **A temporary-password 401** is detected only from a body with a known length (16 KB at most); a chunked body falls
+  back to "wrong password".
+- **Halving under load:** the library page reader and the user-data reads still halve their pages on a busy server.
+  Only the index pages wait out `Retry-After`.
+- **Closing Nixie during the first full read** of a new server means the next start reads everything again.
+- **Silo behind a proxy that redirects** isn't recognised (the Silo client follows no redirects).
+- **Not live-checked:** the temporary-password case on Silo (its admin API needs the primary profile's header), and
+  Save as playlist live (the QA library is too small).
+- **Audit items 10 and 11:** Silo quirks switched off by detection, and the favourites fallback.
+
 ## Nixie 1.9: Collections 2
 Released 2026-11-27 at 6:16 PM (`93de2611`, tag `v1.9.0`). Six streams for the categories, each reviewed when done and
 again after its fixes; an independent critical review (`briefs\collections2-critical-review.md`) that led to the
