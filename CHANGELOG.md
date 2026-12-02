@@ -20,6 +20,9 @@ The Silo sign-in's words: no "Jellyfin address" on the way to Silo.
   - Back took longer than 1.2 s on three pages under the gate's load, as in 1.9.1 and 1.10.0 (a known issue).
   - One item-buttons check in Drive-in, a season marked watched with the mouse, missed its server call while other work
     loaded the machine. Rerun on its own, it passed 48 of 48.
+- The upgrade, in Windows Sandbox as a standard user, right after publishing (12:11 to 12:27 AM): passed, every check.
+  1.10.1 installs over 1.10.0 and keeps its data; Restart to update installs quietly and opens Nixie again; and 1.10.0's
+  own Restart to update brings 1.10.1, which says "Updated".
 
 **Known issues:** as in 1.10.0, apart from the sign-in's words.
 

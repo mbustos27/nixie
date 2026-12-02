@@ -193,8 +193,10 @@ Two fixes went in before the build:
 
 **Left:**
 - **The Silo sign-in's words** still say "Jellyfin address" (the owner, testing 1.10's release candidate: "why are we
-  still connecting to a jellyfin address"). This is fixed for 1.10.1 (`wip/1101-words`, reviewed): the Silo path never
-  shows the word, and a test enforces it. 1.11 makes Nixie work at a Silo server's own address alone.
+  still connecting to a jellyfin address"). **Fixed in 1.10.1** (released 2026-12-02 at 12:10 AM, `fc10b2db`, tag
+  `v1.10.1`): the Silo path never shows the word, and a test enforces it. Its gate was 120 of 124 (Back's known timing on
+  3 pages, and one Drive-in item-buttons job under load that passed 48 of 48 on its own), and its Sandbox upgrade from
+  1.10.0 passed. 1.11 makes Nixie work at a Silo server's own address alone.
 - **1.9.1's list below is still open,** except where 1.11's native path replaces it.
 
 ## Nixie 1.9.1: Silo, each collection's order, fixes
