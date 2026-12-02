@@ -25,6 +25,14 @@ public sealed class TmdbToken(ILocalSettingsService settings)
 	/// <summary>Whether a token is kept that this Windows user can read.</summary>
 	public bool HasToken => Read() is not null;
 
+	// 1.10 trailer (B11)
+	/// <summary>
+	/// Whether a token is kept at all (the settings entry has bytes), without decrypting it: the Trailer button's draw reads this
+	/// (a page draw never decrypts); a press then reads the token itself (<see cref="Read"/>).
+	/// </summary>
+	public bool IsKept => OperatingSystem.IsWindows() && Protected() is { Length: > 0 };
+	// end 1.10 trailer
+
 	/// <summary>The token, or null: none kept, or one this Windows user can't decrypt (another account's, another PC's).</summary>
 	public string? Read()
 	{

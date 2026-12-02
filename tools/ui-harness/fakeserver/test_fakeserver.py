@@ -24,6 +24,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import imagegen  # noqa: E402
+import re  # noqa: E402
+import silonative  # noqa: E402  # Nixie 1.10 (silo, B1)
+import smartdata  # noqa: E402
 import library  # noqa: E402
 import media  # noqa: E402
 import server  # noqa: E402
@@ -405,8 +408,16 @@ class ServerTests(unittest.TestCase):
             self.request("/__harness/trailer", "POST", {"url": "javascript:alert(1)"})
             movie = self.get("/Items/%s?userId=%s" % (fx["movie"]["id"], self.srv.user_id))
             self.assertEqual(["https://www.youtube.com/watch?v=" + library.TRAILER_ID], [t["Url"] for t in movie["RemoteTrailers"]])
+            # 1.10 trailer: {"none": true}: the showcase movie lists no trailer (the app asks TMDb by its Tmdb id instead)
+            self.assertTrue(self.request("/__harness/trailer", "POST", {"none": True})[1]["none"])
+            movie = self.get("/Items/%s?userId=%s" % (fx["movie"]["id"], self.srv.user_id))
+            self.assertEqual([], movie["RemoteTrailers"])
+            self.assertTrue(movie["ProviderIds"]["Tmdb"].isdigit())
+            self.request("/__harness/trailer", "POST", {"none": False})
+            movie = self.get("/Items/%s?userId=%s" % (fx["movie"]["id"], self.srv.user_id))
+            self.assertEqual(1, len(movie["RemoteTrailers"]))
         finally:
-            self.request("/__harness/trailer", "POST", {"mode": "play", "url": ""})
+            self.request("/__harness/trailer", "POST", {"mode": "play", "url": "", "none": False})
 
     def test_stream_serves_ranges(self):
         fx = self.get("/__harness/fixture")
@@ -1748,6 +1759,9 @@ class SiloProfileTests(unittest.TestCase):
         self.assertEqual(401, self.own("/api/v2/profiles")[0])
         status, profiles, _ = self.own("/api/v2/profiles", token=token)
         self.assertEqual(["Main"], [p["name"] for p in profiles["items"]])
+        status, me, _ = self.own("/api/v2/account/me", token=token)   # 1.10 (B2's review): whose account it is
+        self.assertEqual((200, pair["user"]["username"]), (status, me["username"]))
+        self.assertEqual(401, self.own("/api/v2/account/me")[0])
         status, info, _ = self.own("/api/v2/compat/connect-info", token=token)
         self.assertEqual((True, self.srv.url), (info["jellyfin"]["enabled"], info["jellyfin"]["public_url"]))
         # the Jellyfin layer's Quick Connect, approved with the native session
@@ -1796,6 +1810,121 @@ class SiloProfileTests(unittest.TestCase):
         poll = self.own("/api/v2/auth/device/poll", "POST", {"device_code": start["device_code"]})[1]
         self.assertEqual("consumed", poll["status"])
         self.assertEqual(200, self.own("/api/v2/profiles", token=poll["tokens"]["access_token"])[0])
+
+
+class SiloNativeProfileTests(unittest.TestCase):
+    """Nixie 1.10 (silo, B1): --profile silo-native adds Silo's native catalog to the silo profile: cards tied to the layer's titles by
+    their Tmdb id, generated keywords (the categories' own), critics on some, networks on shows, box sets from sequels, refresh."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp(prefix="ffh-silonative-")
+        old = os.environ.get("FAKESERVER_BIG_LIBRARY")
+        os.environ["FAKESERVER_BIG_LIBRARY"] = "3000"
+        try:
+            cls.srv = server.Server(os.path.join(cls.tmp, "out"), make_media(os.path.join(cls.tmp, "media")), CREDS,
+                                    profile=server.PROFILE_SILO_NATIVE)
+        finally:
+            os.environ.pop("FAKESERVER_BIG_LIBRARY", None) if old is None else os.environ.__setitem__("FAKESERVER_BIG_LIBRARY", old)
+        threading.Thread(target=cls.srv.serve, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.httpd.shutdown()
+        cls.srv.httpd.server_close()
+        cls.srv.log_file.close()
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    request = classmethod(ServerTests.request.__func__)
+    own = SiloProfileTests.own
+
+    def session(self):
+        status, pair, _ = self.own("/api/v2/auth/login", "POST", {"username": CREDS["username"], "password": CREDS["password"]})
+        self.assertEqual(200, status)
+        return pair
+
+    def test_the_catalog_pages_every_film_and_show_newest_first_by_its_cursor_and_wants_the_profile(self):
+        token = self.session()["access_token"]
+        self.assertEqual(422, self.own("/api/v2/catalog?type=video&limit=200", token=token)[0])
+        self.assertEqual(401, self.own("/api/v2/catalog?type=video", headers={"X-Profile-Id": "prof-main"})[0])
+        seen, cursor, pages = [], None, 0
+        while True:
+            q = "/api/v2/catalog?type=video&limit=200&sort=-added_at" + ("&cursor=" + cursor if cursor else "")
+            status, page, _ = self.own(q, token=token, headers={"X-Profile-Id": "prof-main"})
+            self.assertEqual(200, status)
+            pages += 1
+            seen.extend(page["items"])
+            if not page["page"]["has_more"]:
+                break
+            cursor = page["page"]["next_cursor"]
+        titles = [v for v in self.srv.lib.items.values() if v.get("kind") in ("movie", "series") and not v.get("playlist")]
+        self.assertEqual(len(titles), len(seen))
+        self.assertEqual(len(seen), page["total"])
+        self.assertEqual(-(-len(seen) // 200), pages)
+        added = [c["added_at"] for c in seen]
+        self.assertEqual(sorted(added, reverse=True), added)
+        film = next(c for c in seen if c["type"] == "movie")
+        self.assertRegex(film["content_id"], r"^movie-tmdb-\d+$")
+        self.assertEqual(film["content_id"].rsplit("-", 1)[1], film["tmdb_id"])
+        self.assertTrue(any(c.get("rating_rt_critic") for c in seen))
+        self.assertTrue(any(c.get("networks") for c in seen if c["type"] == "series"))
+        self.assertGreater(sum(1 for c in seen if set(c["keywords"]) & {"heist", "bank robbery", "time travel", "christmas"}), 0)
+        self.assertEqual(422, self.own("/api/v2/catalog?type=video&limit=500", token=token, headers={"X-Profile-Id": "prof-main"})[0])
+
+    def test_a_sequels_box_set_names_its_films_and_a_film_in_none_has_none(self):
+        token = self.session()["access_token"]
+        h = {"X-Profile-Id": "prof-main"}
+        sequel = next(v for v in self.srv.lib.items.values() if v.get("kind") == "movie" and v.get("tmdb_collection"))
+        self.assertNotIn("TmdbCollection", smartdata.provider_ids(self.srv.lib, sequel))   # not on the layer
+        cid = silonative._content_id(self.srv, sequel)
+        status, answer, _ = self.own("/api/v2/catalog/items/%s/box-set" % cid, token=token, headers=h)
+        self.assertEqual(200, status)
+        box = answer["box_set"]
+        self.assertEqual(sequel["tmdb_collection"], box["id"])   # the TMDb collection's id
+        self.assertGreaterEqual(len(box["items"]), 2)
+        self.assertIn(cid, [c["content_id"] for c in box["items"]])
+        self.assertTrue(box["title"].endswith("Box Set"))
+        lone = next(v for v in self.srv.lib.items.values() if v.get("kind") == "movie" and v["Id"] not in self.srv.native_cache["box_members"])
+        self.assertEqual({}, self.own("/api/v2/catalog/items/%s/box-set" % silonative._content_id(self.srv, lone), token=token, headers=h)[1])
+
+    def test_each_library_says_whether_its_box_sets_are_on_and_a_film_in_one_with_them_off_is_in_none(self):
+        # 1.10.0: listUserLibraries' box_sets_enabled; the default ("some") has a library with them on and one with them off
+        token = self.session()["access_token"]
+        h = {"X-Profile-Id": "prof-main"}
+        status, libraries, _ = self.own("/api/v2/user/libraries", token=token, headers=h)
+        self.assertEqual(200, status)
+        on = {x["name"]: x["box_sets_enabled"] for x in libraries["items"]}
+        self.assertEqual((True, False, False, True), (on["Movies"], on["Documentaries"], on["Shows"], on["Archive"]))
+        self.assertEqual({"movies", "series"}, {x["type"] for x in libraries["items"]})
+        self.assertEqual(401, self.own("/api/v2/user/libraries")[0])
+        docs = next(vid for vid in self.srv.lib.views if self.srv.lib.items[vid]["Name"] == "Documentaries")
+        sets, by_member, _ = silonative._box_sets(self.srv)
+        sequel = next(v for v in self.srv.lib.items.values() if v.get("kind") == "movie" and v["Id"] in by_member and v.get("view") != docs)
+        cid = silonative._content_id(self.srv, sequel)
+        self.assertIn("box_set", self.own("/api/v2/catalog/items/%s/box-set" % cid, token=token, headers=h)[1])
+        saved = self.srv.silo["native_box_sets"]
+        try:
+            self.srv.silo["native_box_sets"] = "off"
+            self.assertFalse(any(x["box_sets_enabled"] for x in self.own("/api/v2/user/libraries", token=token, headers=h)[1]["items"]))
+            self.assertEqual({}, self.own("/api/v2/catalog/items/%s/box-set" % cid, token=token, headers=h)[1])
+            self.srv.silo["native_box_sets"] = "on"
+            on = {x["name"]: x["box_sets_enabled"] for x in self.own("/api/v2/user/libraries", token=token, headers=h)[1]["items"]}
+            self.assertEqual((True, False), (on["Documentaries"], on["Shows"]))   # shows' libraries never have them
+        finally:
+            self.srv.silo["native_box_sets"] = saved
+
+    def test_refresh_gives_a_new_pair_once_per_refresh_token(self):
+        pair = self.session()
+        status, new, _ = self.own("/api/v2/auth/refresh", "POST", {"refresh_token": pair["refresh_token"]})
+        self.assertEqual(200, status)
+        self.assertNotEqual(pair["access_token"], new["access_token"])
+        self.assertEqual(401, self.own("/api/v2/auth/refresh", "POST", {"refresh_token": pair["refresh_token"]})[0])
+        self.assertEqual(200, self.own("/api/v2/catalog?type=video&limit=1", token=new["access_token"], headers={"X-Profile-Id": "prof-main"})[0])
+
+    def test_the_silo_profile_alone_has_no_native_catalog(self):
+        self.assertTrue(self.srv.silo_native)
+        self.assertEqual(server.PROFILE_SILO_NATIVE, self.srv.profile)
+        self.assertIsNotNone(self.srv.silo)
 
 
 if __name__ == "__main__":

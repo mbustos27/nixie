@@ -11,6 +11,8 @@ subtitle tracks, media segments, trickplay, progress reports). Standard library 
   next GET /QuickConnect/Connect sees it and signs in (POST /Users/AuthenticateWithQuickConnect). Either way each
   sign-in gets a fresh random access token; tokens and Quick Connect secrets are never printed or logged. A signed-in
   client approves another device's code with POST /QuickConnect/Authorize?code=... (Settings > Other devices).
+- Nixie 1.10 (silo, B1): --profile silo-native is the silo profile with Silo's native catalog (keywords, critics, box sets) at its own
+  address too (silonative.py); with FAKESERVER_BIG_LIBRARY=152800 FAKESERVER_BIG_SHOWS=37700, the owner's scale (190,992 titles).
 - Nixie 1.9.1 (silo): --profile silo (run-offscreen: NIXIE_FAKE_PROFILE=silo) answers as a Silo server's Jellyfin API does
   (briefs/silo/jellycompat-api.md, no live Silo yet): version 12.1.0, a 1,000-row page cap with the full TotalRecordCount, 24 rows
   with no Limit except a series' or season's children, MinDateLastSaved ignored (or honoured/refused), no /Playlists, /Devices
@@ -204,6 +206,7 @@ VERSIONS = {AUTH_STRICT: "12.4.0", AUTH_LEGACY: "10.11.11"}
 # API does, from briefs\silo\jellycompat-api.md (not from a live Silo, none exists yet). The Jellyfin profile is the default and
 # is unchanged. POST /__harness/silo sets the modes below at run time.
 PROFILE_JELLYFIN, PROFILE_SILO = "jellyfin", "silo"
+PROFILE_SILO_NATIVE = "silo-native"   # Nixie 1.10 (silo, B1): the silo profile with Silo's native catalog too (silonative.py)
 SILO_VERSION = "12.1.0"
 SILO_DEFAULTS = {
     "cap": 1000,              # rows per page (an explicit Limit above it gets this many)
@@ -223,6 +226,9 @@ SILO_DEFAULTS = {
     "native_layer": "on",
     "native_profiles": "one",
     "native_password_login": False,
+    # 1.10.0 (silo-native): each library's box_sets_enabled (listUserLibraries): some (every movie library but Documentaries, so a run
+    # sees a library with box sets on and one with them off) | on | off
+    "native_box_sets": "some",
 }
 SILO_REFUSED = ("/playlists", "/devices", "/syncplay/")
 SILO_ROUTES = {"users-me": "/users/me", "favorite": "/userfavoriteitems", "search-hints": "/search/hints",
@@ -303,11 +309,14 @@ class Server:
         self.out = out
         if auth not in VERSIONS:
             raise ValueError("auth must be %s or %s" % (AUTH_STRICT, AUTH_LEGACY))
-        if profile not in (PROFILE_JELLYFIN, PROFILE_SILO):
-            raise ValueError("profile must be %s or %s" % (PROFILE_JELLYFIN, PROFILE_SILO))
+        if profile not in (PROFILE_JELLYFIN, PROFILE_SILO, PROFILE_SILO_NATIVE):
+            raise ValueError("profile must be %s, %s or %s" % (PROFILE_JELLYFIN, PROFILE_SILO, PROFILE_SILO_NATIVE))
         self.auth = auth            # 1.5 qacheck: AUTH_STRICT (Jellyfin 12) or AUTH_LEGACY
         self.profile = profile
-        self.silo = dict(SILO_DEFAULTS) if profile == PROFILE_SILO else None   # Nixie 1.9.1: the silo profile's modes
+        self.silo = dict(SILO_DEFAULTS) if profile in (PROFILE_SILO, PROFILE_SILO_NATIVE) else None   # Nixie 1.9.1: the silo profile's modes
+        self.silo_native = profile == PROFILE_SILO_NATIVE   # 1.10 (silo, B1): and Silo's native catalog
+        self.native_refresh = {}    # 1.10: refresh token -> user id (never logged)
+        self.native_cache = {}      # 1.10: the native catalog's order and box sets, made once a library size
         if self.silo and os.environ.get("FAKESERVER_SILO"):
             # a run's starting modes (the same names as POST /__harness/silo): FAKESERVER_SILO='{"playback": "nocompat"}'
             start = json.loads(os.environ["FAKESERVER_SILO"])
@@ -334,6 +343,7 @@ class Server:
         self.admin = admin
         runtime = int(media_meta["duration_ms"]) * 10_000
         self.lib = library.Library(self.server_id, self.user_id, runtime, seed=seed)
+        self.lib.no_collection_ids = profile == PROFILE_SILO_NATIVE   # 1.10 (silo, B1): franchises come as native box sets
         self.tokens = {}            # token -> user id (never logged)
         self.token_device = {}      # 1.5.1 fixes (BH-150-M2): token -> (device id, client) it was given to (never logged)
         self.quick = {}             # Quick Connect secret -> {code, user (once approved), client...} (never logged)
@@ -1366,7 +1376,10 @@ class Server:
                     if "url" in body:
                         url = str(body.get("url") or "")
                         outer.lib.trailer_url = url if re.match(r"^https?://[^\s\"<>]+$", url) else None
-                    return self._json(200, {"mode": outer.trailer_mode, "url": outer.lib.trailer_url, "slow": outer.trailer_slow})
+                    if isinstance(body.get("none"), bool):   # 1.10 trailer: the showcase movie lists no trailer at all
+                        outer.lib.trailer_none = body["none"]
+                    return self._json(200, {"mode": outer.trailer_mode, "url": outer.lib.trailer_url, "slow": outer.trailer_slow,
+                                            "none": outer.lib.trailer_none})
                 if low == "/__harness/played" and method == "POST":
                     # sg-cw: {"series": id, "played": true}: the test user marks a whole series (or any item) watched or not,
                     # as from another device (clients hear UserDataChanged); answers its episodes for the driver
@@ -1810,7 +1823,7 @@ def main(argv=None):
     # 1.5 qacheck (BH-140X-m4)
     ap.add_argument("--auth", choices=[AUTH_STRICT, AUTH_LEGACY], default=AUTH_STRICT,
                     help="strict (default): only the token forms Jellyfin 12 reads, and version 12.4.0; legacy: every form, 10.11.11")
-    ap.add_argument("--profile", choices=[PROFILE_JELLYFIN, PROFILE_SILO], default=PROFILE_JELLYFIN,
+    ap.add_argument("--profile", choices=[PROFILE_JELLYFIN, PROFILE_SILO, PROFILE_SILO_NATIVE], default=PROFILE_JELLYFIN,
                     help="jellyfin (default), or silo: answers as a Silo server's Jellyfin API does (version 12.1.0, 1,000-row cap, "
                          "no playlists or devices, Quick Connect shapes, media-source ids of their own; jellycompat-api.md)")
     a = ap.parse_args(argv)

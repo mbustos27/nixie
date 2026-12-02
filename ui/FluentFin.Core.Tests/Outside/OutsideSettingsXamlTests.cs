@@ -100,7 +100,8 @@ public sealed class OutsideSettingsXamlTests
 	public void About_credits_TMDb_in_its_terms_words_and_Wikidata_with_a_place_for_Trakt()
 	{
 		var card = Named(Load("FluentFin/Views/SettingsPage.xaml").Root!, "ListCreditsCard");
-		Assert.Equal("Lists from outside sources", Narrator(card));
+		Assert.Equal("Lists and trailers from outside sources", Narrator(card)); // 1.10 trailer: TMDb gives trailers too
+		Assert.Equal("Lists and trailers from outside sources", (string?)card.Attribute("Header"));
 		Assert.Equal("{x:Bind outside:OutsideCredits.TmdbNotice}", (string?)Named(card, "TmdbNotice").Attribute("Text"));
 		Assert.Equal("{x:Bind outside:OutsideCredits.WikidataCredit}", (string?)Named(card, "WikidataCredit").Attribute("Text"));
 		Assert.Equal("Nixie uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.", OutsideCredits.TmdbNotice);

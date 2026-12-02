@@ -32,6 +32,13 @@ public interface IJellyfinAuthenticationService
 	string? SavedSignInProblem { get; }
 
 	/// <summary>
+	/// Nixie 1.10 (silo, the review's Major 1): the sign-in in use: the name its saved sign-in has (the name typed, or the user a Quick
+	/// Connect code was approved for), and whether "Remember me" kept it. A native Silo session kept beside it is saved with exactly that
+	/// entry, and only when it was kept. Null before any sign-in.
+	/// </summary>
+	(string Name, bool Kept)? CurrentSignIn => null;
+
+	/// <summary>
 	/// 174-sessions (BS-M4): the last <see cref="Authenticate(SavedServer, SavedUser)"/> was refused (a 401; a 403 is the
 	/// account not let in now, and keeps it): its saved password or token is forgotten (Jellyfin disables an account after a few failed sign-ins, and only the server's
 	/// administrator can turn it on again), its name kept, and the next page is the server's sign-in page.

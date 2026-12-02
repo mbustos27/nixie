@@ -26,13 +26,18 @@ public partial class TitleBarViewModel : ObservableObject, ITitleBarViewModel
 	// Seaglass 1.1.4: whether the player page shows a Back of its own (null: it does; tests)
 	private readonly ISettings? _settings;
 
+	// 1.10 (silo, B0): the kept native Silo session goes with the Jellyfin sign-in (null: tests)
+	private readonly Core.Services.SiloSessions? _silo;
+
 	public TitleBarViewModel(INavigationService navigationService,
 							 [FromKeyedServices(NavigationRegions.InitialSetup)] INavigationService setupNavigationService,
 							 INavigationViewService navigationViewService,
 							 IJellyfinClient jellyfinClient,
 							 MpvPlaybackService mpvPlayback,
-							 ISettings? settings = null)
+							 ISettings? settings = null,
+							 Core.Services.SiloSessions? silo = null)
 	{
+		_silo = silo;
 		_navigationService = navigationService;
 		_setupNavigationService = setupNavigationService;
 		_navigationViewService = navigationViewService;
@@ -328,11 +333,21 @@ public partial class TitleBarViewModel : ObservableObject, ITitleBarViewModel
 				if (forgetPassword)
 				{
 					SessionInfo.CurrentUserCrendentials = null!; // nothing of it in memory either (Sign in again, Jellyseerr)
+					if (_silo is not null)
+					{
+						await _silo.ForgetUsersAsync(CurrentServer, signedOut); // 1.10 (silo, the review's Minor 4): native sessions saved with it ended first
+					}
+
 					SavedSignIns.Forget(CurrentServer, signedOut);
 				}
 				else if (!keepSession)
 				{
 					// Sign in again: the server refused this session, so a saved Quick Connect token of it is dead (174-signin)
+					if (_silo is not null)
+					{
+						await _silo.ForgetUsersAsync(CurrentServer, signedOut, tokenOnly: true); // 1.10 (silo, the review's Minor 4)
+					}
+
 					SavedSignIns.ForgetToken(CurrentServer, signedOut);
 				}
 			}
@@ -340,6 +355,13 @@ public partial class TitleBarViewModel : ObservableObject, ITitleBarViewModel
 			{
 				Serilog.Log.Warning(ex, "Sign out: the saved sign-in could not be removed from the settings");
 				notice = new SetupNotice(password ? ForgetPasswordFailedNotice : ForgetFailedNotice);
+			}
+
+			// 1.10 (silo, B0): the native session goes with the Jellyfin one: Sign out ends it on Silo and forgets it (both sessions
+			// cleared); Switch user and Sign in again keep a remembered one for its user (one kept for the run only is ended)
+			if (_silo is { } silo)
+			{
+				await (forgetPassword ? silo.SignOutAsync() : silo.LeaveAsync());
 			}
 
 			navigate(notice);

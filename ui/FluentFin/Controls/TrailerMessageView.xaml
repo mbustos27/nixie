@@ -22,11 +22,21 @@
             AutomationProperties.LiveSetting="Assertive"
             Spacing="10">
             <FontIcon
+                x:Name="MessageIcon"
                 HorizontalAlignment="Center"
                 AutomationProperties.AccessibilityView="Raw"
                 FontSize="32"
                 Foreground="{ThemeResource GlassTextSecondaryBrush}"
                 Glyph="&#xE714;" />
+            <!--  1.10 trailer (B11): "Looking for a trailer" while TMDb is asked: a ring in the icon's place, the same size  -->
+            <ProgressRing
+                x:Name="BusyRing"
+                Width="32"
+                Height="32"
+                HorizontalAlignment="Center"
+                AutomationProperties.AccessibilityView="Raw"
+                IsActive="False"
+                Visibility="Collapsed" />
             <TextBlock
                 x:Name="HeadingText"
                 HorizontalAlignment="Center"

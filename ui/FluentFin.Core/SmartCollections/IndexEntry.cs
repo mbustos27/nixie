@@ -68,6 +68,14 @@ public sealed record IndexEntry
 	// (Tags keeps only the builders' own): both feed the confidence of a title's score
 	public float? Critic { get; init; }
 	public int TagCount { get; init; }
+
+	/// <summary>
+	/// Nixie 1.10 (silo, B1): the audience's score (0-100, Rotten Tomatoes' audience score), from Silo's native catalog
+	/// (<see cref="SiloOverlay"/>); null when not known. Backs a title's rating as the critics' rating does
+	/// (<see cref="QualityScore"/>). Saved only when known.
+	/// </summary>
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public float? Audience { get; init; }
 	public string? OfficialRating { get; init; }
 	public long? RunTimeTicks { get; init; }
 	public bool Played { get; init; }
@@ -136,7 +144,7 @@ public sealed record IndexEntry
 			Tags = Keywords.Kept(dto.Tags),
 			Genres = Clean(dto.Genres),
 			Studios = Clean(dto.Studios?.Select(x => x.Name)),
-			Countries = Clean(dto.ProductionLocations),
+			Countries = CountryNames.Named(Clean(dto.ProductionLocations)), // 1.10 (silo, B1): Silo's layer sends ISO codes ("JP")
 			Rating = dto.CommunityRating,
 			Critic = dto.CriticRating, // 1.7.3 (P0-4)
 			TagCount = dto.Tags?.Count ?? 0, // 1.7.3 (P0-4)
@@ -291,6 +299,13 @@ public sealed record IndexSnapshot(
 	/// the rating alone (<see cref="RatingBacking"/>) until the index is read again.
 	/// </summary>
 	public bool BackingKnown { get; init; } = true;
+
+	/// <summary>
+	/// Nixie 1.10 (silo, B1): Silo's native catalog facts of this index's titles (keywords, critics, box sets), laid over them
+	/// (<see cref="SiloOverlay"/>); null for an index of a server that isn't Silo, or one whose native catalog wasn't read yet.
+	/// Saved with the index (its revision 5).
+	/// </summary>
+	public SiloIndex? Silo { get; init; }
 
 	/// <summary>
 	/// 1.9 (Collections 2): the index keeps each title's matchable keywords (<see cref="Keywords.Matchable"/>: the saved index's

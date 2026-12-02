@@ -43,6 +43,9 @@ internal sealed record PeopleRun(IndexSnapshot Index, bool Complete, int Asked, 
 /// </summary>
 internal sealed class PeoplePass(ILogger? log)
 {
+	/// <summary>1.10 (silo, B0): the account's one request budget (<see cref="Services.SiloBudget"/>), shared with its native reads; null: the pass's own.</summary>
+	public Services.SiloBudget? Budget { get; init; }
+
 	/// <summary>Titles a request by id asks for.</summary>
 	public const int ByIdsChunk = 100;
 
@@ -153,7 +156,7 @@ internal sealed class PeoplePass(ILogger? log)
 		// 1.8 (BH-180-m2): each page's directors and first three billed, as names, taken as it comes, and the page let go (a
 		// page's whole cast and crew, with image tags and blurhashes, was held until the pass ended); the one map, kept whole
 		var came = new System.Collections.Concurrent.ConcurrentDictionary<Guid, IndexPerson[]>();
-		var pages = new IndexPages(libraries, ask, "people", log, pageSize) { KeepItems = false };
+		var pages = new IndexPages(libraries, ask, "people", log, pageSize) { KeepItems = false, Budget = Budget }; // 1.10 (silo, B0): the account's one budget
 		pages.PageCame += (_, _, items) =>
 		{
 			foreach (var item in items)

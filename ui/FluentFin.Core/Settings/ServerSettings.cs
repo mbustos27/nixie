@@ -48,6 +48,14 @@ public class SavedUser
 	/// server, so switching back signs in with it (<see cref="SavedSignIns.WithToken"/>), with no new code.
 	/// </summary>
 	public byte[] Token { get; set; } = [];
+
+	/// <summary>
+	/// Nixie 1.10 (silo, B0): the kept native Silo session of this user on this server (Silo's own API, beside the Jellyfin layer's
+	/// sign-in): its address, token pair and profile, as JSON protected as <see cref="Token"/> is (DPAPI for the Windows user, the
+	/// settings' entropy). Kept only with a sign-in that is (this entry exists only for "Remember me"); empty for none. Sign out ends it
+	/// on Silo and forgets it with the entry (<see cref="Services.SiloSessions"/>). Older Nixie versions ignore it.
+	/// </summary>
+	public byte[] Silo { get; set; } = [];
 }
 
 /// <summary>174-signin: the saved sign-ins of a server: one per user, whatever the case of the name.</summary>
@@ -66,6 +74,13 @@ public static class SavedSignIns
 		{
 			server.Users.Add(user);
 			return;
+		}
+
+		// 1.10 (silo, B0): the user's kept native session belongs to the user, not to the Jellyfin sign-in it came with: signing in
+		// again (a password typed, a new Quick Connect) keeps it
+		if (user.Silo.Length == 0 && same.FirstOrDefault(x => x.Silo.Length > 0) is { } native)
+		{
+			user.Silo = native.Silo;
 		}
 
 		server.Users[server.Users.IndexOf(same[0])] = user;

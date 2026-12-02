@@ -677,6 +677,7 @@ public sealed class TextPass : IDisposable
 		var pages = new IndexPages(libraries, _client.GetLibraryTextPage, "summaries", _logger, state.PageSize)
 		{
 			KeepItems = false, // each page's summaries matched as it comes, and let go
+			Budget = Services.SiloBudget.ForClient(_client), // 1.10 (silo, B0): the account's one request budget
 			BeforeAsk = GateAsync,
 			PageTimeout = PageTimeout,
 			Pause = RetryPause,

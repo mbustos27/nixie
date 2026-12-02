@@ -443,6 +443,33 @@
                         </ctk:SettingsExpander.Items>
                     </ctk:SettingsExpander>
                     <!--
+                        1.10 trailer (B11): the Trailer button's own lookup on TMDb when the server lists no trailer for a film or
+                        show. Only on a press, never on a page draw; on by default (the press is the user's ask). Its "What is
+                        sent" card says what leaves the PC, as the intro lookup's does.
+                    -->
+                    <ctk:SettingsExpander
+                        x:Name="TrailerLookupExpander"
+                        Description="{x:Bind TrailerLookup.Description, Mode=OneWay}"
+                        Header="{x:Bind TrailerLookup.Header}"
+                        HeaderIcon="{ui:FontIcon Glyph=&#xE714;}">
+                        <ToggleSwitch
+                            x:Name="TrailerLookupSwitch"
+                            AutomationProperties.Name="{x:Bind TrailerLookup.Header}"
+                            IsOn="{x:Bind TrailerLookup.IsOn, Mode=TwoWay}" />
+                        <ctk:SettingsExpander.Items>
+                            <ctk:SettingsCard
+                                AutomationProperties.Name="{x:Bind outside:TrailerLookupSettingsViewModel.WhatIsSentName}"
+                                Description="{x:Bind TrailerLookup.WhatIsSent}"
+                                Header="What is sent">
+                                <HyperlinkButton
+                                    AutomationProperties.Name="{x:Bind TrailerLookup.LinkName}"
+                                    Content="{x:Bind TrailerLookup.Link.Text}"
+                                    NavigateUri="{x:Bind TrailerLookup.Link.Uri}" />
+                            </ctk:SettingsCard>
+                        </ctk:SettingsExpander.Items>
+                    </ctk:SettingsExpander>
+                    <!--  end 1.10 trailer  -->
+                    <!--
                         1.6 skip: skipping repeated extras (docs/BRIDGE.md set_skip_options, skip_rules). The server's ad and
                         preview segments; learning from the viewer's seeks (1.5's "Learn intros from my skips", the same switch);
                         what a show's skip rule does; and the rules themselves, read from the backend when the list opens, with a
@@ -673,6 +700,36 @@
                         </ItemsRepeater.ItemTemplate>
                     </ItemsRepeater>
                     <!--
+                        1.10 (silo, B0): the signed-in server's Silo sign-in, beside its Jellyfin one: shown for a Silo server only. Signed in,
+                        where and as which profile, with Sign out of Silo; else Sign in to Silo too (Silo's own address, then its sign-in)
+                    -->
+                    <!--  the review's nits: one height whichever words it says (they wrap to two lines), and one slot for the two buttons, so
+                          signing in or out of Silo moves nothing on the page; the keyboard goes to the button that takes the other's place  -->
+                    <ctk:SettingsCard
+                        x:Name="SiloCard"
+                        MinHeight="96"
+                        Description="{x:Bind ViewModel.SiloStatus, Mode=OneWay}"
+                        Header="Silo"
+                        HeaderIcon="{ui:FontIcon Glyph=&#xE77B;}"
+                        Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.SiloShown), Mode=OneWay}">
+                        <Grid MinWidth="150">
+                            <Button
+                                x:Name="SiloSignInButton"
+                                HorizontalAlignment="Stretch"
+                                AutomationProperties.Name="Sign in to Silo too"
+                                Command="{x:Bind ViewModel.SignInToSiloCommand}"
+                                Content="Sign in to Silo too"
+                                Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.SiloSignedOut), Mode=OneWay}" />
+                            <Button
+                                x:Name="SiloSignOutButton"
+                                HorizontalAlignment="Stretch"
+                                AutomationProperties.Name="Sign out of Silo"
+                                Command="{x:Bind ViewModel.SignOutOfSiloCommand}"
+                                Content="Sign out of Silo"
+                                Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.SiloSignedIn), Mode=OneWay}" />
+                        </Grid>
+                    </ctk:SettingsCard>
+                    <!--
                         Seaglass 1.1.4 (UX review, prioritised fix 15): the server's administration (the account menu's old Dashboard:
                         users, libraries, playback, activity, scheduled tasks), for administrators only
                     -->
@@ -843,10 +900,11 @@
                         1.7 keyless: credits for the outside lists (Look up lists online): TMDb's notice in its terms' words, and
                         Wikidata's. TMDb's terms also ask for its approved logo here; none is downloaded yet (an open item).
                     -->
+                    <!--  1.10 trailer (B11): TMDb now gives trailers too (the Trailer button's lookup): the credits say so  -->
                     <ctk:SettingsCard
                         x:Name="ListCreditsCard"
-                        AutomationProperties.Name="Lists from outside sources"
-                        Header="Lists from outside sources"
+                        AutomationProperties.Name="Lists and trailers from outside sources"
+                        Header="Lists and trailers from outside sources"
                         HeaderIcon="{ui:FontIcon Glyph=&#xE774;}">
                         <ctk:SettingsCard.Description>
                             <StackPanel x:Name="ListCreditsPanel" Spacing="2">

@@ -16,6 +16,9 @@ public sealed partial class SettingsPage : Page
 {
 	public SettingsViewModel ViewModel { get; } = App.GetService<SettingsViewModel>();
 
+	// 1.10 (silo): one of the Silo card's buttons was pressed: the keyboard goes to the one that takes its place
+	private bool _siloButtonPressed;
+
 	/// <summary>1.2.0 merge (the library stream's setting, kept on this PC): Home leaves out Continue Watching items not played for a while.</summary>
 	public ContinueWatchingSettingViewModel ContinueWatching { get; } = new(App.GetService<Core.Contracts.Services.ILocalSettingsService>());
 
@@ -36,6 +39,11 @@ public sealed partial class SettingsPage : Page
 		new(App.GetService<Core.Outside.TrendingSources>(), App.GetService<Core.Outside.TmdbToken>(),
 			Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread() is { } queue ? a => queue.TryEnqueue(() => a()) : null);
 	// end 1.7 trending
+
+	// 1.10 trailer (B11)
+	/// <summary>1.10: Settings &gt; Playback, "Look up trailers on TMDb" (on by default; a press only) and its "What is sent" card.</summary>
+	public Core.Outside.TrailerLookupSettingsViewModel TrailerLookup { get; } = new(App.GetService<Core.Outside.TmdbTrailerLookup>());
+	// end 1.10 trailer
 
 	/// <summary>Nixie 1.3.0: Settings &gt; Appearance &gt; Theme: a choice applies at once (ThemeSwitcher) and is saved on this PC.</summary>
 	public FluentFin.ViewModels.ThemePickerViewModel ThemePicker { get; } =
@@ -68,6 +76,42 @@ public sealed partial class SettingsPage : Page
 
 		// Seaglass 1.1.3: removing a saved server or sign-in asks first, naming it; Cancel is the default button
 		ViewModel.Confirm = prompt => ConfirmDialog.AskAsync(XamlRoot, prompt);
+		// 1.10 (silo, the review's nit): signing in or out of Silo hides the button the keyboard was on: it goes to the one in its place
+		ViewModel.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName != nameof(SettingsViewModel.SiloSignedIn))
+			{
+				return;
+			}
+
+			if (_siloButtonPressed)
+			{
+				_siloButtonPressed = false;
+				DispatcherQueue.TryEnqueue(() => (ViewModel.SiloSignedIn ? SiloSignOutButton : SiloSignInButton).Focus(FocusState.Keyboard));
+			}
+		};
+		// pressed (by any input): the Click comes before the command runs, so the keyboard follows only a press of these buttons
+		SiloSignInButton.Click += (_, _) => _siloButtonPressed = true;
+		SiloSignOutButton.Click += (_, _) => _siloButtonPressed = true;
+		// 1.10 (silo, B0): Sign in to Silo too: the native sign-in, kept beside the Jellyfin one in use
+		ViewModel.OpenSiloSignIn = async () =>
+		{
+			var client = App.GetService<Core.Contracts.Services.IJellyfinClient>();
+			var silo = App.GetService<Core.Services.SiloSessions>();
+			var signIn = App.GetService<Core.Contracts.Services.IJellyfinAuthenticationService>().CurrentSignIn;
+			var server = App.GetService<Core.ViewModels.ITitleBarViewModel>().CurrentServer;
+			// kept with exactly this sign-in's saved entry, and only when that sign-in was kept (the review's Major 1, Minor 3); at a Silo
+			// whose Jellyfin address is this server's, or the one this server was added from (Minor 9); as the Jellyfin user's own account
+			// and profile (B2's review: the server's name for the user, "name#profile" or the account's)
+			var jellyfinUser = Core.SessionInfo.CurrentUser?.Name is { Length: > 0 } serverName ? serverName : signIn?.Name;
+			await SiloSignInDialog.ShowAsync(XamlRoot, ViewModel.SiloAddress, jellyfinUser,
+				kept => silo.KeepAsync(client.BaseUrl, client.UserId, kept, signIn?.Name, signIn?.Kept == true, server),
+				(address, info) => Core.Services.SiloSessions.IsSameServer(client.BaseUrl, server, address, info),
+				silo.Budget(Core.Services.HomeCache.FileKey(client.BaseUrl, client.UserId)),
+				App.GetService<Microsoft.Extensions.Logging.ILogger<FluentFin.ViewModels.SiloSignInViewModel>>());
+			ViewModel.ShowSilo();
+			_siloButtonPressed = false; // cancelled: nothing changed, the dialog gave the keyboard back
+		};
 	}
 
 	private void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)

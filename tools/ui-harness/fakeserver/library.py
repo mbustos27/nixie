@@ -115,6 +115,9 @@ class Library:
         self.outro_seconds = 40
         #: Nixie 1.4.0: the showcase movie's trailer link instead of the harness's YouTube id (POST /__harness/trailer {"url"})
         self.trailer_url = None
+        #: Nixie 1.10 (B11): the showcase movie lists no trailer either (POST /__harness/trailer {"none": true}): the app's
+        #: Trailer button then asks TMDb (the outside fake) by the movie's Tmdb id
+        self.trailer_none = False
         self.now = now or datetime.datetime(2026, 11, 14, 20, 0, 0)
         self.lock = threading.RLock()
         self.items = {}          # id -> item dict
@@ -1242,7 +1245,7 @@ class Library:
             # Nixie 1.3.1: the showcase movie has a YouTube trailer (the app plays it in its theatre window from the fake
             # server's own page, GET /__harness/trailer/<id>: no run ever contacts YouTube)
             d["RemoteTrailers"] = [{"Url": self.trailer_url or "https://www.youtube.com/watch?v=" + TRAILER_ID, "Name": "Trailer"}] \
-                if item.get("showcase") == "movie" else []
+                if item.get("showcase") == "movie" and not self.trailer_none else []
             d["LockedFields"] = []
             d["LockData"] = False
             d["Path"] = self.path(item)

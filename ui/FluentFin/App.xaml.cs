@@ -232,6 +232,7 @@ public partial class App : Application
 			services.AddSingleton<DialogCommands>();
 
 			services.AddSingleton<HomeCache>(); // fluentfin-mpv: the last home page, shown at once (HomeViewModel)
+			services.AddSingleton<Core.Services.SiloSessions>(); // 1.10 (silo, B0): the kept native Silo session beside the Jellyfin sign-in
 			services.AddSingleton<SeriesEpisodes>(); // 1.2.0: a series' episodes for Play's label, kept (series and season pages)
 			services.AddSingleton<RecentPlays>(); // sg-cw: what the mpv player just played, on Home and the item pages at once
 			// 1.6 collections: the library index Nixie's collections are built from, and what the user keeps of them (on this PC)
@@ -262,6 +263,18 @@ public partial class App : Application
 			services.AddSingleton(sp => new Core.Outside.TrendingCollections(sp.GetRequiredService<Core.Outside.TrendingSources>(), sp.GetRequiredService<Core.SmartCollections.LibraryIndex>(),
 				sp.GetRequiredService<HomeCache>()));
 			// end 1.7 trending
+			// 1.10 trailer (B11): the Trailer button's own lookup on TMDb when the server lists no trailer (a press only), on the
+			// outside layer's routing (the harness's fake in a harness run), with Nixie's token (the harness's) or the user's own
+			services.AddSingleton(sp =>
+			{
+				var hub = sp.GetRequiredService<Core.Outside.OutsideHub>();
+				var lookup = Core.Outside.TmdbTrailerLookup.Create(hub.Routing, AppVersion.Current, sp.GetRequiredService<ILocalSettingsService>(),
+					sp.GetRequiredService<Core.Outside.TmdbToken>(), Core.Outside.TmdbAppToken.Current(harness: hub.Routing.IsHarness));
+				var log = sp.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>().CreateLogger("Trailer");
+				lookup.Noted += note => log.LogInformation("{Note}", note);
+				return lookup;
+			});
+			// end 1.10 trailer
 
 			// Views and ViewModels
 			services.AddTransient<ShellViewModel>();

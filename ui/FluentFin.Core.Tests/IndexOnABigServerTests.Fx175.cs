@@ -17,9 +17,9 @@ public sealed partial class IndexOnABigServerTests
 		await ReadAndSave(time);
 		var folder = Path.Combine(_folder, "LibraryIndex");
 		var file = Directory.GetFiles(folder, "*.json").Single();
-		await File.WriteAllTextAsync(file, (await File.ReadAllTextAsync(file)).Replace(",\"Revision\":4", "", StringComparison.Ordinal)); // 1.7.2's index
+		await File.WriteAllTextAsync(file, (await File.ReadAllTextAsync(file)).Replace($",\"Revision\":{LibraryIndex.FormatRevision}", "", StringComparison.Ordinal)); // 1.7.2's index
 		var note = Directory.GetFiles(Path.Combine(folder, "Reads"), "*.json").Single();
-		await File.WriteAllTextAsync(note, (await File.ReadAllTextAsync(note)).Replace(",\"Revision\":4", "", StringComparison.Ordinal)); // and its note
+		await File.WriteAllTextAsync(note, (await File.ReadAllTextAsync(note)).Replace($",\"Revision\":{LibraryIndex.FormatRevision}", "", StringComparison.Ordinal)); // and its note
 
 		// the first start after the update: the upgrade read begins at once, and the server goes away part way
 		time.Now += TimeSpan.FromMinutes(10);
@@ -34,7 +34,7 @@ public sealed partial class IndexOnABigServerTests
 
 		await index.Settled;
 		Assert.True(_pages > before, "the upgrade read began");
-		Assert.DoesNotContain("\"Revision\":4", await File.ReadAllTextAsync(file), StringComparison.Ordinal); // it never came in
+		Assert.DoesNotContain($"\"Revision\":{LibraryIndex.FormatRevision}", await File.ReadAllTextAsync(file), StringComparison.Ordinal); // it never came in
 
 		// pages opened within the hour: the old index shows, nothing is read (a failing server isn't asked at every visit)
 		Pages(_ => Task.CompletedTask);
@@ -58,7 +58,7 @@ public sealed partial class IndexOnABigServerTests
 
 		await index.Settled;
 		Assert.True(_pages > failed, "the upgrade read was tried again after the hour, without a restart");
-		await WaitForSaved(x => x.Contains("\"Revision\":4", StringComparison.Ordinal));
+		await WaitForSaved(x => x.Contains($"\"Revision\":{LibraryIndex.FormatRevision}", StringComparison.Ordinal));
 		Assert.True(index.Current!.BackingKnown);
 
 		// and once it is in, nothing more: the next visit reads nothing
@@ -134,7 +134,7 @@ public sealed partial class IndexOnABigServerTests
 			});
 
 		var read = await ReadAndSave();
-		await WaitForSaved(x => x.Contains("\"Revision\":4", StringComparison.Ordinal));
+		await WaitForSaved(x => x.Contains($"\"Revision\":{LibraryIndex.FormatRevision}", StringComparison.Ordinal));
 		var text = await File.ReadAllTextAsync(Directory.GetFiles(Path.Combine(_folder, "LibraryIndex"), "*.json").Single());
 
 		Assert.Equal(3, text.Split("\"LibraryIds\":").Length - 1); // the three shared titles only, of 2,501

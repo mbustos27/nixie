@@ -116,8 +116,15 @@ internal sealed class IndexPages
 	// wait, so none of them asks before it is over
 	private long _holdUntil;
 
+	/// <summary>
+	/// Nixie 1.10 (silo, B0): the account's one request budget (<see cref="Services.SiloBudget"/>): a pause asked of this pass holds the
+	/// account's native reads too, one asked of them holds these pages, and each request is counted with theirs. Null: this pass's own.
+	/// </summary>
+	internal Services.SiloBudget? Budget { get; init; }
+
 	private void HoldFor(TimeSpan wait)
 	{
+		Budget?.HoldFor(wait); // 1.10 (B0)
 		var until = Environment.TickCount64 + (long)wait.TotalMilliseconds;
 		long now;
 		do
@@ -129,7 +136,7 @@ internal sealed class IndexPages
 
 	private Task Hold(CancellationToken cancellationToken)
 	{
-		var left = Interlocked.Read(ref _holdUntil) - Environment.TickCount64;
+		var left = Math.Max(Interlocked.Read(ref _holdUntil) - Environment.TickCount64, (long)(Budget?.Left.TotalMilliseconds ?? 0)); // 1.10 (B0): either side's pause
 		return left > 0 ? Wait(TimeSpan.FromMilliseconds(left), cancellationToken) : Task.CompletedTask;
 	}
 
@@ -460,6 +467,7 @@ internal sealed class IndexPages
 		using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 		timeout.CancelAfter(PageTimeout);
 		Interlocked.Increment(ref _requests);
+		Budget?.Count(); // 1.10 (B0): the account's requests, both sides together
 		var started = Stopwatch.GetTimestamp();
 		try
 		{

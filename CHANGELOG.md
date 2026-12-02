@@ -1,5 +1,53 @@
 # Changelog
 
+## 1.10.0
+
+Silo: on a Silo server, Nixie keeps its Silo sign-in, reads Silo's own catalog for keywords, critics' scores and box
+sets, and looks up trailers on TMDb when the server lists none.
+
+- **The Silo sign-in is kept.** After you sign in at a Silo server's own address, Nixie keeps the Silo session and reads
+  Silo's own catalog beside the Jellyfin address. "Remember me" keeps it across restarts.
+  - A server added by its Jellyfin address can **Sign in to Silo too**, in Settings > Servers and accounts.
+  - The Silo session is always the Jellyfin user's own profile.
+  - Sign out ends both.
+- **Silo's catalog in Made by Nixie.** On a Silo server, Nixie reads Silo's keywords, networks, critics' and audience
+  scores and box sets into its library.
+  - Categories that need keywords or networks can now be made.
+  - Acclaimed and "Best rated" use the scores.
+  - Franchises come from Silo's box sets.
+  - Countries Silo sends as codes are named.
+  - Silo's whole catalog is read at most once a day; between those reads, only what's newly added.
+- **Trailers when the server has none.** Pressing Trailer on a film or show the server lists no trailer for looks one
+  up on TMDb: a YouTube trailer, or else a teaser, in your language, then English, then the film's own.
+  - Nothing is asked before you press it.
+  - Settings > Playback turns it off.
+- **One budget on Silo:** Nixie's reads through Silo's own address and its Jellyfin address share Silo's limits.
+- **The player's messages** no longer start with "MPV:"; they're in Nixie's own words.
+- **After the update:** the saved library shows at once, and Silo's catalog is read at the next start on a Silo server.
+
+**Verified**
+
+- **The streams:** the kept Silo sign-in with Silo's catalog, and the trailer lookup. Each was reviewed and its findings
+  fixed. Every fix has a test that fails without it.
+- **Silo, live on a local Silo test server:** the kept sign-in, Silo's catalog read beside the Jellyfin address, and the
+  trailer lookup. A test library of 190,000 titles read Silo's catalog within its request limits, and scrolled smoothly.
+- **The release build:** Core 6,559 and UI 2,070 tests passed, none failed. Windows Defender found no threats in the
+  installer or the zip.
+- **The basics gate on the release package:** 118 of 124 jobs. Its 10 new Silo checks all passed. None of the misses is
+  an app bug:
+  - Back took longer than 1.2 s on some pages under the gate's load: 4 jobs at first; when rerun on their own, 3, as in
+    1.9.1 (a known issue);
+  - one scroll check in Editorial didn't reach the end in time. It passed in all four themes when rerun;
+  - one scroll stress in Drive-in hit the known WinUI crash in its library under synthetic jumps (1.7.3's).
+
+**Known issues:**
+
+- **The Silo sign-in still says "Jellyfin address"** where it means Silo's address for apps like Nixie. 1.10.1 changes
+  the words, and 1.11 makes Nixie work at a Silo server's own address alone.
+- **Back to a page** can take longer than 1.2 s late in a long session under load.
+- **A rare WinUI crash** in Drive-in's library under synthetic scroll jumps, since 1.7.3. It hasn't been seen with a real
+  mouse or keyboard.
+
 ## 1.9.1
 
 Each Made by Nixie collection opens in its own order, and Nixie works with Silo servers, including a Silo server's own
@@ -55,7 +103,9 @@ address. Plus fixes: the player says why when nothing can play, instead of a bla
   - one scroll stress in Drive-in hit the known WinUI crash in its library under synthetic jumps (1.7.3's, below).
 
   The row checks at full size, the scroll checks and both keyboard-focus checks passed in all four themes.
-- The upgrade, in Windows Sandbox as a standard user, right after publishing (5:55 to 6:09 PM): passed, every check.\n  1.9.1 installs over 1.9.0 and keeps its data; Restart to update installs quietly and opens Nixie again; and 1.9.0's\n  own Restart to update brings 1.9.1, which says "Updated".
+- The upgrade, in Windows Sandbox as a standard user, right after publishing (5:55 to 6:09 PM): passed, every check.
+  1.9.1 installs over 1.9.0 and keeps its data; Restart to update installs quietly and opens Nixie again; and 1.9.0's
+  own Restart to update brings 1.9.1, which says "Updated".
 
 **Known issues:**
 

@@ -107,6 +107,78 @@ public static partial class Trailers
 	/// <summary>Whether the item has a trailer the button can play (a local one, or a remote web address).</summary>
 	public static bool HasTrailer(BaseItemDto? dto) => Choose(dto).Kind != TrailerKind.None;
 
+	// 1.10 trailer (B11)
+	/// <summary>
+	/// Whether the Trailer button shows: the server lists a trailer (<see cref="HasTrailer"/>), or the title is a film or show
+	/// TMDb can be asked about (<see cref="Outside.TmdbTrailers.TitleOf"/>) and the lookup is offered (<paramref name="lookupOffered"/>:
+	/// the switch on and a key to send, <see cref="Outside.TmdbTrailerLookup.Offered"/>, local settings only). Nothing is asked of
+	/// TMDb to draw the button.
+	/// </summary>
+	public static bool ShowsButton(BaseItemDto? dto, Func<bool> lookupOffered) =>
+		HasTrailer(dto) || (Outside.TmdbTrailers.TitleOf(dto) is not null && lookupOffered());
+
+	/// <summary>Whether a press asks TMDb: the server's own trailers (local, then remote) come first, so only when it gives none.</summary>
+	public static Outside.TmdbTitle? LookupFor(BaseItemDto? dto, TrailerChoice choice) =>
+		choice.Kind == TrailerKind.None ? Outside.TmdbTrailers.TitleOf(dto) : null;
+
+	/// <summary>
+	/// Whether the record doesn't say what trailers the server lists: a list's record, read without its remote trailers (a
+	/// library page's has the TMDb id but not them). The press then reads the whole item before it asks TMDb; only when the whole
+	/// item can't be had is TMDb asked with what the page has.
+	/// </summary>
+	public static bool TrailersUnknown(BaseItemDto? dto) => dto is { Id: not null, RemoteTrailers: null };
+
+	// the words say what Nixie got from the server, never "the server lists none": it may list one it couldn't give (a local
+	// trailer not given, a link that isn't a web address), or not have answered at all
+
+	/// <summary>The theatre's message while TMDb is asked (Close only; Narrator hears it).</summary>
+	public static TrailerMessage Looking { get; } = new("Looking for a trailer", "Nixie got no trailer from the server, so it's asking TMDb.") { Busy = true };
+
+	/// <summary>The heading when nothing was found, or nothing could be looked up.</summary>
+	public const string NoneFoundHeading = "No trailer found";
+
+	/// <summary>Nixie's message when TMDb has no trailer in the languages looked in: said plainly, and honestly ("in English").</summary>
+	public static TrailerMessage NoneFound(string searchedWords) => new(NoneFoundHeading, $"Nixie got no trailer from the server, and TMDb has none {searchedWords}.");
+
+	/// <summary>TMDb doesn't have the title at all (its own 404).</summary>
+	public static TrailerMessage NotOnTmdb { get; } = new(NoneFoundHeading, "Nixie got no trailer from the server, and TMDb doesn't have this title.");
+
+	/// <summary>The honest line when the lookup is off: TMDb wasn't asked.</summary>
+	public static TrailerMessage LookupOff { get; } = new(NoneFoundHeading,
+		"Nixie got no trailer from the server and didn't ask TMDb: Look up trailers on TMDb is off in Settings, under Playback.");
+
+	/// <summary>A build with no TMDb key of its own, and no token of the user's.</summary>
+	public static TrailerMessage LookupNoKey { get; } = new(NoneFoundHeading,
+		"Nixie got no trailer from the server, and this copy of Nixie has no TMDb key to ask TMDb. You can enter your own TMDb token in Settings, under Trending from TMDb.");
+
+	/// <summary>The heading when TMDb couldn't be asked.</summary>
+	public const string LookupFailedHeading = "Couldn't look up a trailer";
+
+	/// <summary>
+	/// What the Trailer button does once TMDb answered (<paramref name="theaterUp"/>: the theatre is there): a trailer found plays
+	/// in the theatre (or, with no theatre, the dialog with Watch on YouTube); anything else is Nixie's message, never a stranger's
+	/// page: "No trailer found" (in which languages), TMDb not having the title, the switch off, no key, or what failed and what
+	/// the user can do.
+	/// </summary>
+	public static TrailerStep AfterLookup(Outside.TrailerLookupResult result, bool theaterUp)
+	{
+		if (result is { Outcome: Outside.TrailerLookupOutcome.Found, Video.VideoId: var id } && IsVideoId(id))
+		{
+			return theaterUp ? new TrailerStep(TrailerStepKind.Theater, id) : new TrailerStep(TrailerStepKind.Dialog, id, NotReady(id));
+		}
+
+		var message = result.Outcome switch
+		{
+			Outside.TrailerLookupOutcome.Off => LookupOff,
+			Outside.TrailerLookupOutcome.NoKey => LookupNoKey,
+			Outside.TrailerLookupOutcome.NotOnTmdb => NotOnTmdb,
+			Outside.TrailerLookupOutcome.Failed => new TrailerMessage(LookupFailedHeading, result.Problem ?? Outside.TmdbTrailerLookup.Words.Failed),
+			_ => NoneFound(result.SearchedWords),
+		};
+		return new TrailerStep(theaterUp ? TrailerStepKind.Message : TrailerStepKind.Dialog, null, message);
+	}
+	// end 1.10 trailer
+
 	/// <summary>
 	/// What the Trailer button does for <paramref name="dto"/>: a local trailer first (when the server has one), then the first
 	/// remote one: a YouTube link plays in the theatre, any other web address opens in the browser.
@@ -554,11 +626,19 @@ public enum TrailerVerdict
 /// <summary>
 /// Nixie 1.4.0: the theatre's own message when a trailer can't play there: the heading, a one-line reason, and the one way to
 /// watch it elsewhere (<see cref="LinkText"/>, opening <see cref="Link"/> in the browser only when the user picks it).
+/// Nixie 1.10 (B11): the way elsewhere is optional (no link: "No trailer found" has nowhere to go, only Close), and a message
+/// can stand for work under way (<see cref="Busy"/>: "Looking for a trailer").
 /// </summary>
-public sealed record TrailerMessage(string Heading, string Reason, string LinkText, Uri Link)
+public sealed record TrailerMessage(string Heading, string Reason, string? LinkText = null, Uri? Link = null)
 {
 	/// <summary>What Narrator reads: the heading and the reason.</summary>
 	public string AutomationText => $"{Heading}. {Reason}";
+
+	/// <summary>1.10: whether there is a way to watch it elsewhere (the link button shows).</summary>
+	public bool HasLink => !string.IsNullOrWhiteSpace(LinkText) && Link is not null;
+
+	/// <summary>1.10: work under way (TMDb is asked): a progress ring stands in for the icon.</summary>
+	public bool Busy { get; init; }
 }
 
 /// <summary>Nixie 1.4.0: what the Trailer button does (<see cref="Trailers.Plan"/>). None of them opens the browser.</summary>
@@ -652,6 +732,17 @@ public sealed class TrailerWindowState(Action<object> refocus)
 	/// <summary>Narrator's name of the window: "Trailer: Heat".</summary>
 	public string AutomationName => string.IsNullOrWhiteSpace(Title) ? "Trailer" : $"Trailer: {Title}";
 
+	// 1.10 trailer (B11)
+	/// <summary>
+	/// This opening's ticket: it moves on with each opening and each close, so an answer that arrives later (TMDb's, for the
+	/// "Looking" opening) takes the screen only while the same opening is up (<see cref="Holds"/>).
+	/// </summary>
+	public long Ticket { get; private set; }
+
+	/// <summary>Whether <paramref name="ticket"/> is the opening that is up now.</summary>
+	public bool Holds(long ticket) => IsOpen && ticket == Ticket;
+	// end 1.10 trailer
+
 	/// <summary>Opens the window for <paramref name="title"/>; false (nothing changes) while the player is open.</summary>
 	public bool TryOpen(string? title, object? returnTo, bool playerOpen)
 	{
@@ -664,6 +755,7 @@ public sealed class TrailerWindowState(Action<object> refocus)
 		// a second trailer opened over the first keeps the first one's way back
 		ReturnTo = IsOpen ? ReturnTo ?? returnTo : returnTo;
 		IsOpen = true;
+		Ticket++; // 1.10 trailer
 		return true;
 	}
 
@@ -676,6 +768,7 @@ public sealed class TrailerWindowState(Action<object> refocus)
 		}
 
 		IsOpen = false;
+		Ticket++; // 1.10 trailer: an answer for the opening just closed shows nowhere
 		var back = ReturnTo;
 		ReturnTo = null;
 		if (back is not null)

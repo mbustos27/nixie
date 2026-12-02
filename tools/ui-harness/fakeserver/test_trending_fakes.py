@@ -189,6 +189,61 @@ class TmdbFakeTests(unittest.TestCase):
         self.assertGreater(len(films & listed), 5)
         self.assertGreater(len(listed - films), 30)
 
+    # ---- 1.10 trailer (B11): a title's videos, for the Trailer button's own lookup
+
+    def test_videos_answer_as_tmdb_does_in_the_languages_asked(self):
+        answer = self.ask("/3/movie/603/videos", {"include_video_language": "en"}).json()
+        self.assertEqual(603, answer["id"])
+        keys = [r["key"] for r in answer["results"]]
+        self.assertIn(tmdb_trending.TRAILER_KEY, keys)
+        self.assertNotIn(tmdb_trending.GERMAN_KEY, keys)
+        self.assertEqual({"iso_639_1", "iso_3166_1", "name", "key", "site", "size", "type", "official", "published_at", "id"},
+                         set(answer["results"][0]))
+        # newest first, as TMDb orders them
+        dates = [r["published_at"] for r in answer["results"]]
+        self.assertEqual(sorted(dates, reverse=True), dates)
+        both = [r["key"] for r in self.ask("/3/tv/6357/videos", {"include_video_language": "de,en"}).json()["results"]]
+        self.assertIn(tmdb_trending.GERMAN_KEY, both)
+        # no include_video_language: English only (TMDb's default language)
+        self.assertNotIn(tmdb_trending.GERMAN_KEY, [r["key"] for r in self.ask("/3/movie/603/videos").json()["results"]])
+
+    def test_the_title_comes_with_its_original_language_and_its_videos_appended(self):
+        answer = self.ask("/3/movie/603", {"append_to_response": "videos", "include_video_language": "de,en,null"}).json()
+        self.assertEqual(("en", 603), (answer["original_language"], answer["id"]))
+        keys = [r["key"] for r in answer["videos"]["results"]]
+        self.assertIn(tmdb_trending.TRAILER_KEY, keys)
+        self.assertIn(tmdb_trending.GERMAN_KEY, keys)
+        self.assertNotIn(tmdb_trending.JAPANESE_KEY, keys)
+        self.fake.configure({"videos": {"original": "ja"}})
+        self.assertEqual("ja", self.ask("/3/tv/6357", {"append_to_response": "videos"}).json()["original_language"])
+        self.assertEqual([tmdb_trending.JAPANESE_KEY],
+                         [r["key"] for r in self.ask("/3/tv/6357/videos", {"include_video_language": "ja"}).json()["results"]])
+        self.assertNotIn("videos", self.ask("/3/movie/603").json())   # without append_to_response, the title alone
+        self.fake.configure({"videos": {"mode": "404"}})
+        self.assertEqual((404, 34), (self.ask("/3/movie/603", {"append_to_response": "videos"}).status,
+                                     self.ask("/3/movie/603", {"append_to_response": "videos"}).json()["status_code"]))
+
+    def test_videos_need_the_bearer_and_answer_each_mode(self):
+        self.assertEqual(401, self.ask("/3/movie/603/videos", auth=None).status)
+        self.assertEqual(401, self.ask("/3/movie/603/videos", {"api_key": tmdb_trending.HARNESS_TOKEN}).status)
+        self.fake.configure({"videos": {"mode": "none"}})
+        kinds = {r["type"] for r in self.ask("/3/movie/603/videos").json()["results"]}
+        self.assertFalse(kinds & {"Trailer", "Teaser"})
+        self.fake.configure({"videos": {"mode": "404"}})
+        self.assertEqual((404, 34), (self.ask("/3/movie/603/videos").status, self.ask("/3/movie/603/videos").json()["status_code"]))
+        self.fake.configure({"videos": {"mode": "429"}})
+        self.assertEqual((429, "10"), (self.ask("/3/movie/603/videos").status, self.ask("/3/movie/603/videos").sent_headers["Retry-After"]))
+        self.fake.configure({"videos": {"mode": "error"}})
+        self.assertEqual(502, self.ask("/3/movie/603/videos").status)
+        self.fake.configure({"videos": {"mode": "bogus", "slow": 99}})
+        self.assertEqual({"mode": "error", "slow": 30, "original": "en"}, self.fake.state()["videos"])
+        # the trending lists are unchanged by the videos' mode, and a path that isn't a title's videos is TMDb's 404
+        self.fake.configure({"videos": {"mode": "ok", "slow": 0}})
+        self.assertEqual(200, self.ask("/3/trending/movie/week").status)
+        self.assertEqual(404, self.ask("/3/movie/603/videos/extra").status)
+        self.assertEqual(404, self.ask("/3/movie/abc/videos").status)
+        self.assertNotIn(tmdb_trending.HARNESS_TOKEN, json.dumps(self.fake.state()))
+
 
 class RoutedHandler(Handler):
     """The handler as outside.py sees it: the raw path with its query, the body bytes."""

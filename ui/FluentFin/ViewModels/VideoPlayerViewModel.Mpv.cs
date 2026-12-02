@@ -21,6 +21,13 @@ namespace FluentFin.ViewModels;
 /// </summary>
 public partial class VideoPlayerViewModel
 {
+	/// <summary>1.10.0: the player's words when the backend's error said none (before: "MPV: " and nothing).</summary>
+	public const string CouldNotPlay = "This couldn't be played.";
+
+	public const string PlaybackStopped = "Playback stopped: the player couldn't go on.";
+
+	public const string NotDoneGoesOn = "Something couldn't be done; playback goes on.";
+
 	private readonly CompositeDisposable _mpvDisposables = [];
 	private long _mpvGeneration;
 	private bool _mpvSawPlayback;
@@ -369,7 +376,7 @@ public partial class VideoPlayerViewModel
 			MpvStartStep.LoadingQueue => $"Loading the queue failed: {why}",
 			MpvStartStep.StartingBackend => $"Starting mpv failed: {why}",
 			MpvStartStep.Connecting => $"Connecting failed: {why}",
-			_ => ex is BridgeException ? why : $"MPV playback could not start: {why}",
+			_ => ex is BridgeException ? why : $"Playback couldn't start: {why}", // 1.10.0: no "MPV" in the words shown
 		};
 	}
 
@@ -488,14 +495,15 @@ public partial class VideoPlayerViewModel
 							IsMpvVideoVisible = false;
 						}
 
-						ShowMpvMessage($"MPV: {_mpvLastError}", isError: true);
+						// 1.10.0: in Nixie's own words, no "MPV:" before them (the backend host's log has the code and the words)
+						ShowMpvMessage(string.IsNullOrWhiteSpace(_mpvLastError) ? (_mpvStartFailed ? CouldNotPlay : PlaybackStopped) : _mpvLastError, isError: true);
 						_mpvStartFailureText = _mpvStartFailed ? MpvMessage : null;
 					}
 					else
 					{
 						// the item plays on (a track or quality change that could not be applied, or 1.6.1: a progress report the
 						// server refused): said briefly, nothing stops
-						ShowMpvNotice(string.IsNullOrEmpty(_mpvLastError) ? "MPV: something could not be done; playback goes on." : $"MPV: {_mpvLastError}");
+						ShowMpvNotice(string.IsNullOrWhiteSpace(_mpvLastError) ? NotDoneGoesOn : _mpvLastError);
 					}
 
 					if (error.Code == "auth_failed")

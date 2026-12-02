@@ -802,8 +802,8 @@ public sealed partial class IndexOnABigServerTests : IDisposable
 		var file = Directory.GetFiles(Path.Combine(_folder, "LibraryIndex"), "*.json").Single();
 		var text = await File.ReadAllTextAsync(file);
 		Assert.Contains("\"Version\":2", text);
-		Assert.Contains("\"Revision\":4", text);
-		await File.WriteAllTextAsync(file, text.Replace(",\"Revision\":4", "", StringComparison.Ordinal)); // as 1.7.2 left it
+		Assert.Contains($"\"Revision\":{LibraryIndex.FormatRevision}", text);
+		await File.WriteAllTextAsync(file, text.Replace($",\"Revision\":{LibraryIndex.FormatRevision}", "", StringComparison.Ordinal)); // as 1.7.2 left it
 		var read = _pages;
 
 		time.Now += TimeSpan.FromMinutes(10); // within the hour of its read: shown, not read yet
@@ -832,7 +832,7 @@ public sealed partial class IndexOnABigServerTests : IDisposable
 		await Task.Delay(100);
 		await later.Settled;
 		Assert.True(_pages > read); // then read again behind it
-		await WaitForSaved(x => x.Contains("\"Revision\":4", StringComparison.Ordinal));
+		await WaitForSaved(x => x.Contains($"\"Revision\":{LibraryIndex.FormatRevision}", StringComparison.Ordinal));
 	}
 
 	// 1.7.3 fix round (BH-173-M1): the update from 1.7.2 within the hour of 1.7.2's last read. 1.7.2's index has no Critic or
@@ -863,7 +863,7 @@ public sealed partial class IndexOnABigServerTests : IDisposable
 		await File.WriteAllTextAsync(file, root.ToJsonString()); // as 1.7.2 left it
 		var note = Directory.GetFiles(Path.Combine(folder, "Reads"), "*.json").Single();
 		var reads = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(note))!.AsObject();
-		Assert.Equal(4, (int?)reads["Revision"]);
+		Assert.Equal(LibraryIndex.FormatRevision, (int?)reads["Revision"]);
 		reads.Remove("Revision");
 		await File.WriteAllTextAsync(note, reads.ToJsonString()); // 1.7.2's note of its read, ten minutes before the update
 		var read = _pages;
@@ -892,7 +892,7 @@ public sealed partial class IndexOnABigServerTests : IDisposable
 		}
 
 		await index.Settled;
-		await WaitForSaved(x => x.Contains("\"Revision\":4", StringComparison.Ordinal) && x.Contains("\"TagCount\":6", StringComparison.Ordinal));
+		await WaitForSaved(x => x.Contains($"\"Revision\":{LibraryIndex.FormatRevision}", StringComparison.Ordinal) && x.Contains("\"TagCount\":6", StringComparison.Ordinal));
 		Assert.True(index.Current!.BackingKnown);
 		Assert.Single(SmartCollectionCatalog.BuildAll(index.Current, time.Now), x => x.Kind == SmartCollectionKind.HighlyRated);
 	}
@@ -906,9 +906,9 @@ public sealed partial class IndexOnABigServerTests : IDisposable
 		await ReadAndSave(time);
 		var folder = Path.Combine(_folder, "LibraryIndex");
 		var file = Directory.GetFiles(folder, "*.json").Single();
-		await File.WriteAllTextAsync(file, (await File.ReadAllTextAsync(file)).Replace(",\"Revision\":4", "", StringComparison.Ordinal)); // 1.7.2's index
+		await File.WriteAllTextAsync(file, (await File.ReadAllTextAsync(file)).Replace($",\"Revision\":{LibraryIndex.FormatRevision}", "", StringComparison.Ordinal)); // 1.7.2's index
 		var note = Directory.GetFiles(Path.Combine(folder, "Reads"), "*.json").Single();
-		await File.WriteAllTextAsync(note, (await File.ReadAllTextAsync(note)).Replace(",\"Revision\":4", "", StringComparison.Ordinal)); // and its note
+		await File.WriteAllTextAsync(note, (await File.ReadAllTextAsync(note)).Replace($",\"Revision\":{LibraryIndex.FormatRevision}", "", StringComparison.Ordinal)); // and its note
 		Assert.DoesNotContain("Revision", await File.ReadAllTextAsync(note), StringComparison.Ordinal);
 
 		// the first start after the update: the read begins at once, and the server goes away part way
@@ -927,7 +927,7 @@ public sealed partial class IndexOnABigServerTests : IDisposable
 		}
 
 		Assert.True(_pages > before, "the upgrade read began");
-		Assert.DoesNotContain("\"Revision\":4", await File.ReadAllTextAsync(file), StringComparison.Ordinal); // it never came in
+		Assert.DoesNotContain($"\"Revision\":{LibraryIndex.FormatRevision}", await File.ReadAllTextAsync(file), StringComparison.Ordinal); // it never came in
 
 		// the next start, five minutes later: read again at once (the note's read never finished)
 		time.Now += TimeSpan.FromMinutes(5);
@@ -945,9 +945,9 @@ public sealed partial class IndexOnABigServerTests : IDisposable
 			await again.Settled;
 		}
 
-		await WaitForSaved(x => x.Contains("\"Revision\":4", StringComparison.Ordinal));
+		await WaitForSaved(x => x.Contains($"\"Revision\":{LibraryIndex.FormatRevision}", StringComparison.Ordinal));
 		var stamped = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(note))!;
-		Assert.Equal(4, (int?)stamped["Revision"]); // this read came in: stamped
+		Assert.Equal(LibraryIndex.FormatRevision, (int?)stamped["Revision"]); // this read came in: stamped
 	}
 
 	// 1.7.3 (P0-4): the critics' rating and the tag count before the allowlist (the confidence of a title's score) are kept

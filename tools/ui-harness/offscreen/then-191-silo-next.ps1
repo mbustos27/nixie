@@ -1,7 +1,8 @@
 # Nixie 1.9.1 (leftovers): next episode and the subtitle choice against the local Silo QA server (NIXIE_QA_UPSTREAM; after
 # `-Script login,home,series`: this picks Season 1 and presses Play): the Next media key starts the second episode, each start reports Playing by the backend only,
 # PlaybackInfo is answered 200 for both, and the subtitle/audio indexes each PlaybackInfo asked for are logged (Say). Names start with sn.
-$snS1 = Wait-Ui -Name 'Season 1' -Type 'Button' -Seconds 10
+# (1.10, the gate's Silo profile: the season picked already is named "Season 1, current season", as Drive-in's is on the fake)
+$snS1 = Wait-Until { $b = Find-Ui -Name 'Season 1' -Type 'Button'; if (-not $b) { $b = Find-Ui -Name 'Season 1, ' -Type 'Button' -Contains }; $b } -Seconds 10 -PollMs 150
 if ($snS1) { [void](Invoke-Element $snS1); Start-Sleep -Seconds 3 }
 Check 'silo next: Season 1 picked' ([bool]$snS1)
 $snAt = Get-Epoch

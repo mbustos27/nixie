@@ -302,9 +302,9 @@ public sealed partial class IndexOnABigServerTests
 		var asked = SavedSince();
 		var first = await ReadAndSave(time);
 		var pages = _pages;
-		await WaitForSaved(x => x.Contains("\"Revision\":4", StringComparison.Ordinal));
+		await WaitForSaved(x => x.Contains($"\"Revision\":{LibraryIndex.FormatRevision}", StringComparison.Ordinal));
 		var file = Directory.GetFiles(Path.Combine(_folder, "LibraryIndex"), "*.json").Single();
-		await File.WriteAllTextAsync(file, (await File.ReadAllTextAsync(file)).Replace("\"Revision\":4", "\"Revision\":3", StringComparison.Ordinal)); // 1.8.1's
+		await File.WriteAllTextAsync(file, (await File.ReadAllTextAsync(file)).Replace($"\"Revision\":{LibraryIndex.FormatRevision}", "\"Revision\":3", StringComparison.Ordinal)); // 1.8.1's
 
 		_films.Add(Added(2500, time.Now + TimeSpan.FromHours(1), time.Now + TimeSpan.FromHours(1)));
 		_check = "2501:newer";

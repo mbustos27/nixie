@@ -19,7 +19,8 @@ namespace FluentFin.ViewModels;
 
 public partial class LoginViewModel(IJellyfinAuthenticationService jellyfinAuthenticator,
 									[FromKeyedServices(NavigationRegions.InitialSetup)] INavigationService navigationService,
-									ILocalSettingsService settingsService) : ObservableObject, INavigationAware
+									ILocalSettingsService settingsService,
+									Core.Services.SiloSessions? silo = null) : ObservableObject, INavigationAware // 1.10 (silo): the kept native sessions (null: tests)
 {
 	[ObservableProperty]
 	public partial string Username { get; set; } = "";
@@ -142,11 +143,16 @@ public partial class LoginViewModel(IJellyfinAuthenticationService jellyfinAuthe
 	/// earlier saved sign-in of that user goes only when the box was unticked for that very name. An unticked box alone
 	/// means "don't keep this one", never "forget the one kept before".
 	/// </summary>
-	private void ForgetIfUnticked(SavedServer server, string? signedIn)
+	private async Task ForgetIfUnticked(SavedServer server, string? signedIn)
 	{
 		if (KeepMeLoggedIn || _untickedFor is not { Length: > 0 } name || !SavedSignIns.SameUserName(name, signedIn))
 		{
 			return;
+		}
+
+		if (silo is not null)
+		{
+			await silo.ForgetUsersAsync(server, name); // 1.10 (silo, the review's Minor 4): its saved native session ended first (the one in use stays for the run)
 		}
 
 		try
@@ -189,7 +195,7 @@ public partial class LoginViewModel(IJellyfinAuthenticationService jellyfinAuthe
 				if (await jellyfinAuthenticator.Authenticate(server, saved, CancellationToken.None))
 				{
 					error = null;
-					ForgetIfUnticked(server, Username);
+					await ForgetIfUnticked(server, Username);
 					navigationService.NavigateTo<ShellViewModel>();
 				}
 				else
@@ -202,7 +208,7 @@ public partial class LoginViewModel(IJellyfinAuthenticationService jellyfinAuthe
 				error = await jellyfinAuthenticator.Authenticate(server, Username.Trim(), Password, KeepMeLoggedIn);
 				if (error is null)
 				{
-					ForgetIfUnticked(server, Username);
+					await ForgetIfUnticked(server, Username);
 				}
 			}
 		}
@@ -300,7 +306,7 @@ public partial class LoginViewModel(IJellyfinAuthenticationService jellyfinAuthe
 			signedIn = await jellyfinAuthenticator.Authenticate(server, approved, KeepMeLoggedIn); // 174-signin: "Remember me" keeps it too
 			if (signedIn)
 			{
-				ForgetIfUnticked(server, SessionInfo.CurrentUser?.Name); // the user the code was approved for
+				await ForgetIfUnticked(server, SessionInfo.CurrentUser?.Name); // the user the code was approved for
 			}
 		}
 		catch (Exception ex)

@@ -82,7 +82,7 @@ public sealed class NextInFranchiseBuilder(Func<BuildContext, IAnchorSource>? so
 			// more than half of them start with ("Next in X-Men", not "Next after X-Men": "X2" shares none). 1.8.1 (BH-181-m1): a
 			// title never names the film it offers: when the user hasn't watched the first film (it's the next one), "Next after" the
 			// film they did watch in it ("Next after Return to Avalon" offered Return to Avalon)
-			var title = context.Outside.FranchiseNames.TryGetValue(key, out var tmdbName) && FranchiseNames.FromTmdb(tmdbName) is { Length: > 0 } named ? NixieTitles.NextIn(named)
+			var title = (context.Outside.FranchiseNames.TryGetValue(key, out var tmdbName) ? tmdbName : SiloOverlay.BoxSetName(context.Index, key)) is { } known && FranchiseNames.FromTmdb(known) is { Length: > 0 } named ? NixieTitles.NextIn(named) // 1.10 (silo, B1): Silo's box set's name too
 				: (FranchiseNames.Common(films) ?? FranchiseNames.Majority(films)) is { } words ? NixieTitles.NextIn(words)
 				: NixieTitles.NextAfter(AfterWhich(films, playedAt));
 			var reason = ReasonLine.Of(ReasonFacts.Next(next.Name, next.Year), ReasonCount.Watched(films.Count(x => x.Played), films.Count, IndexKind.Movie));

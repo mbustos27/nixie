@@ -21,12 +21,22 @@ public partial class SelectServerViewModel(ISettings settings,
 										   [FromKeyedServices(NavigationRegions.InitialSetup)] INavigationService navigationService,
 										   HomeCache homeCache,
 										   IJellyfinAuthenticationService? sessions = null,
-										   Microsoft.Extensions.Logging.ILogger<SiloSignInViewModel>? siloLogger = null) : ObservableObject, INavigationAware
+										   Microsoft.Extensions.Logging.ILogger<SiloSignInViewModel>? siloLogger = null,
+										   SiloSessions? native = null) : ObservableObject, INavigationAware // 1.10 (silo, B0): the kept native sessions (null: tests)
 {
 	private int _found;
 
-	/// <summary>1.9.1 (silo, step 2a): the sign-in for an address that is a Silo server's own (shown in place of the address box).</summary>
-	public SiloSignInViewModel Silo { get; } = new(sessions!, siloLogger);
+	/// <summary>
+	/// 1.9.1 (silo, step 2a): the sign-in for an address that is a Silo server's own (shown in place of the address box). 1.10 (B0): its
+	/// native session is kept beside the Jellyfin one it hands off to (<see cref="SiloSessions"/>).
+	/// </summary>
+	public SiloSignInViewModel Silo { get; } = new(sessions!, siloLogger)
+	{
+		// the review's Major 1 and Minor 3: saved with exactly the entry the sign-in made, and only with "Remember me"
+		KeepNative = native is null ? null : (kept, remember) => SessionInfo.CurrentUser?.Id is { } user && SessionInfo.BaseUrl is { Length: > 0 } url
+			? native!.KeepAsync(url, user, kept, sessions?.CurrentSignIn?.Name, remember && sessions?.CurrentSignIn?.Kept == true)
+			: throw new InvalidOperationException("no Jellyfin sign-in to keep the native session beside"),
+	};
 
 	/// <summary>1.9.1 (silo): whether an address that did not answer as Jellyfin is Silo's own (one GET of /api/v2/system/info; a seam for tests).</summary>
 	internal Func<string, CancellationToken, Task<bool>> SiloDetect { get; set; } = SiloSignInViewModel.Detect;
@@ -294,6 +304,11 @@ public partial class SelectServerViewModel(ISettings settings,
 		if (sessions is not null)
 		{
 			await sessions.EndKeptSessions(server, server.Users);
+		}
+
+		if (native is not null)
+		{
+			await native.ForgetServerAsync(server); // 1.10 (silo, B0): and the kept native Silo sessions (both sessions go with the server)
 		}
 
 		Servers.Remove(server);

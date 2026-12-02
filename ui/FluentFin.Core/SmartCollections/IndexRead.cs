@@ -24,6 +24,9 @@ internal sealed class IndexRead(IJellyfinClient client, TimeProvider time, ILogg
 {
 	private IReadOnlyList<BaseItemDto> _libraries = [];
 
+	/// <summary>Nixie 1.10 (silo, B0): the account's one request budget, shared with its native reads (<see cref="SiloBudget"/>).</summary>
+	public SiloBudget Budget { get => field ??= SiloBudget.ForClient(client); init; }
+
 	/// <summary>Review M3: the size of the titles' pages, from the read before; smaller after a page ran out of time.</summary>
 	public int TitlesPageSize { get; set; } = IndexPages.PageSize;
 
@@ -58,7 +61,7 @@ internal sealed class IndexRead(IJellyfinClient client, TimeProvider time, ILogg
 		var libraries = _libraries.Select(l => new IndexLibrary(l.Id!.Value, l.Name ?? "", l.CollectionType == BaseItemDto_CollectionType.Movies ? IndexKind.Movie : IndexKind.Series)).ToList();
 		IndexKind? only = libraries.Count > 0 && libraries.All(l => l.Kind == libraries[0].Kind) ? libraries[0].Kind : null;
 		var counted = CountOf(check); // 1.7.3 (BH-171-q1)
-		var pages = new IndexPages(_libraries, client.GetLibraryIndexPage, "titles", log, TitlesPageSize);
+		var pages = new IndexPages(_libraries, client.GetLibraryIndexPage, "titles", log, TitlesPageSize) { Budget = Budget }; // 1.10 (B0)
 		var watch = Stopwatch.StartNew();
 		var lastPartial = TimeSpan.MinValue;
 		var partialLock = new Lock();
@@ -213,7 +216,7 @@ internal sealed class IndexRead(IJellyfinClient client, TimeProvider time, ILogg
 			}
 
 			return answer;
-		}, "changes", log, TitlesPageSize);
+		}, "changes", log, TitlesPageSize) { Budget = Budget }; // 1.10 (B0)
 		try
 		{
 			if (!await pages.ReadAsync(tooMany.Token).ConfigureAwait(false))
@@ -563,7 +566,7 @@ internal sealed class IndexRead(IJellyfinClient client, TimeProvider time, ILogg
 	/// during a long step.
 	/// </summary>
 	public Task<Anchors.PeopleRun> PeopleAsync(IndexSnapshot index, Anchors.PeoplePass.Keep? keep, CancellationToken cancellationToken) =>
-		new Anchors.PeoplePass(log) { KeepEvery = PeopleKeptEvery }.RunAsync(index, index, index.PeopleToAsk, _libraries, client.GetLibraryPeoplePage, client.GetPeopleByIds,
+		new Anchors.PeoplePass(log) { KeepEvery = PeopleKeptEvery, Budget = Budget }.RunAsync(index, index, index.PeopleToAsk, _libraries, client.GetLibraryPeoplePage, client.GetPeopleByIds,
 			PeoplePageSize, cancellationToken, keep);
 
 	/// <summary>

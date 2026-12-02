@@ -142,6 +142,15 @@ public static class SettingKeys
 	public static Key<byte[]?> TmdbReadAccessToken { get; } = new Key<byte[]?>("TmdbReadAccessToken", (byte[]?)null);
 	// end 1.7 trending
 	// end 1.7 keyless
+
+	// 1.10 trailer (B11)
+	/// <summary>
+	/// 1.10: Settings &gt; Playback, "Look up trailers on TMDb": when the server lists no trailer for a film or show, the Trailer
+	/// button asks TMDb for one by the title's TMDb id (<see cref="Outside.TmdbTrailerLookup"/>). Only on a press, never on a
+	/// page draw. On by default: the press is the user's ask, as a YouTube trailer's is (the owner's decision of 2026-11-29).
+	/// </summary>
+	public static Key<bool> LookUpTmdbTrailers { get; } = new Key<bool>("LookUpTmdbTrailers", true);
+	// end 1.10 trailer
 }
 
 /// <summary>fluentfin-mpv: who draws the controls over the mpv player's video.</summary>

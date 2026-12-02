@@ -41,7 +41,7 @@ and the player's controls; settings; lifecycle).
     tools\gate\run-job.ps1                 one job in its own hidden PowerShell (the runner's; checks don't call it)
     tools\gate\gate-common.ps1             helpers a check may dot-source
     tools\gate\manifest\<owner>.psd1       each owner's checks (g1.psd1, g2.psd1, g3.psd1, g4.psd1, back.psd1, c180.psd1, m181.psd1,
-                                           c190.psd1, s190.psd1): one file
+                                           c190.psd1, s190.psd1, silo.psd1): one file
                                            per owner, so no two streams write the same file; the runner reads them all
     tools\gate\checks\<class>-<name>.ps1   a check's own script, e.g. 1-signin-methods.ps1
 
@@ -149,3 +149,12 @@ check in one theme. A job that failed while Windows minimized its window (a moni
   Page Down and Page Up, the keys and the D-pad; nightly scroll190-nav: See all's grid and mixed input, kept out of release
   runs by WinUI's known input fail-fast after a page change; both timed in frames by the dev build's frame clock,
   `HarnessFrames`) at 190,992 titles (`FAKESERVER_BIG_LIBRARY=152800`, `FAKESERVER_BIG_SHOWS=37700`).
+- silo (1.10, the Silo profile): Silo compatibility on the fake server's silo profiles only (`NIXIE_FAKE_PROFILE=silo` or
+  `silo-native`), never a real server nor the local Silo QA server, one theme a job and the four over the set, about 15 to 20
+  slot-minutes. Its own scripts: `checks\2-silo-add.ps1` (a `-Before`: Add server at Silo's own address by code or password,
+  `GATE_SILO_MODE`, the code approved through the fake's native API) with `checks\2-silo-add-then.ps1` (what was kept, a
+  restart), `checks\8-silo-native.ps1` (`then-110-native` on a small library, `SN_SCROLL=0`, and every title tied),
+  `checks\5-silo-trailer.ps1` (the server's trailer wins; TMDb only on the press, through the fake TMDb) and
+  `checks\4-silo-cap.ps1` (the 1,000-row cap: the index's pages end to end, End to a 2,500-film library's last title). As they
+  are: `before-110-silo-native`, `then-110-alongside`, `then-191-noplay`, and 1.9.1's QA-server checks `then-191-silo-live`,
+  `then-191-silo-r` and `then-191-silo-next` on the fake.

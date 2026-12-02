@@ -228,6 +228,11 @@
                         Header="Password"
                         KeyDown="SiloPassword_KeyDown"
                         PasswordChanged="SiloPassword_PasswordChanged" />
+                    <!--  1.10 (silo, B0): as the sign-in page's box: kept, both sessions (Silo's own and its Jellyfin layer's) sign in at the next start  -->
+                    <CheckBox
+                        AutomationProperties.Name="Remember me"
+                        Content="Remember me"
+                        IsChecked="{x:Bind ViewModel.Silo.RememberMe, Mode=TwoWay}" />
                     <StackPanel
                         HorizontalAlignment="Center"
                         Orientation="Horizontal"

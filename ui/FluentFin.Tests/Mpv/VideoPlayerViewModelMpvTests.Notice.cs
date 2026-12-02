@@ -43,7 +43,7 @@ public sealed partial class VideoPlayerViewModelMpvTests
 
 		Error(vm, NotApplied, code: code);
 
-		Assert.Equal($"MPV: {NotApplied}", vm.MpvNotice);
+		Assert.Equal(NotApplied, vm.MpvNotice); // 1.10.0: no "MPV:" before the words
 		// not the page's message (that one is for what ended or never started), and nothing stops
 		Assert.Null(vm.MpvMessage);
 		Assert.True(vm.IsMpvVideoVisible);
@@ -109,7 +109,7 @@ public sealed partial class VideoPlayerViewModelMpvTests
 		Error(vm, "second");
 		_noticeTimers[0].SetResult();
 
-		Assert.Equal("MPV: second", vm.MpvNotice);
+		Assert.Equal("second", vm.MpvNotice);
 		_noticeTimers[1].SetResult();
 		Assert.Null(vm.MpvNotice);
 	}
@@ -134,10 +134,10 @@ public sealed partial class VideoPlayerViewModelMpvTests
 
 		// the bar hears it again (it was closed by its button: the text alone would not reopen it)
 		Assert.Equal(2, shown);
-		Assert.Equal($"MPV: {NotApplied}", vm.MpvNotice);
+		Assert.Equal(NotApplied, vm.MpvNotice); // 1.10.0: no "MPV:" before the words
 		// the first one's time running out does not take the second away
 		_noticeTimers[0].SetResult();
-		Assert.Equal($"MPV: {NotApplied}", vm.MpvNotice);
+		Assert.Equal(NotApplied, vm.MpvNotice); // 1.10.0: no "MPV:" before the words
 	}
 
 	[Fact]
@@ -152,6 +152,25 @@ public sealed partial class VideoPlayerViewModelMpvTests
 		Assert.Contains("exit code 3", vm.MpvMessage);
 	}
 
+	// 1.10.0: an error with no words of its own gets Nixie's, never "MPV: " and nothing
+	[Fact]
+	public async Task AnErrorWithNoWords_GetsNixiesOwn()
+	{
+		var vm = await PagePlayingWithNoticeTimers();
+
+		Error(vm, "");
+		Assert.Equal(VideoPlayerViewModel.NotDoneGoesOn, vm.MpvNotice);
+		Error(vm, " ", fatal: true);
+		Assert.Equal(VideoPlayerViewModel.PlaybackStopped, vm.MpvMessage);
+
+		var movie = Movie();
+		_client.Setup(x => x.GetItem(movie.Id!.Value)).ReturnsAsync(movie);
+		var before = CreateViewModel();
+		await before.OnNavigatedTo(movie);
+		Error(before, "");
+		Assert.Equal(VideoPlayerViewModel.CouldNotPlay, before.MpvMessage);
+	}
+
 	[Fact]
 	public async Task AFatalError_StaysThePagesMessage()
 	{
@@ -159,7 +178,7 @@ public sealed partial class VideoPlayerViewModelMpvTests
 
 		Error(vm, "mpv is gone", fatal: true);
 
-		Assert.Equal("MPV: mpv is gone", vm.MpvMessage);
+		Assert.Equal("mpv is gone", vm.MpvMessage);
 		Assert.True(vm.MpvMessageIsError);
 		Assert.Null(vm.MpvNotice);
 		Assert.Empty(_noticeTimers);
@@ -175,7 +194,7 @@ public sealed partial class VideoPlayerViewModelMpvTests
 
 		Error(vm, "A movie could not be opened");
 
-		Assert.Equal("MPV: A movie could not be opened", vm.MpvMessage);
+		Assert.Equal("A movie could not be opened", vm.MpvMessage);
 		Assert.Null(vm.MpvNotice);
 	}
 
@@ -223,7 +242,7 @@ public sealed partial class VideoPlayerViewModelMpvTests
 
 		Error(vm, ReportRefused, code: "auth_failed");
 
-		Assert.Equal($"MPV: {ReportRefused}", vm.MpvNotice);
+		Assert.Equal(ReportRefused, vm.MpvNotice);
 		Assert.Null(vm.MpvMessage);
 		Assert.False(vm.MpvSignInNeeded);
 		Assert.True(vm.IsMpvVideoVisible);

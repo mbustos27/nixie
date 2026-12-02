@@ -229,6 +229,7 @@ public sealed class CanonicalTitles
 			Countries = first.Countries is { Length: > 0 } countries ? countries : rest.Select(x => x.Countries).FirstOrDefault(x => x is { Length: > 0 }) ?? first.Countries ?? [],
 			Rating = first.Rating ?? rest.Select(x => x.Rating).FirstOrDefault(x => x is not null),
 			Critic = first.Critic ?? rest.Select(x => x.Critic).FirstOrDefault(x => x is not null),
+			Audience = first.Audience ?? rest.Select(x => x.Audience).FirstOrDefault(x => x is not null), // 1.10 (silo, B1)
 			TagCount = all.Max(x => x.TagCount),
 			OfficialRating = first.OfficialRating ?? rest.Select(x => x.OfficialRating).FirstOrDefault(x => x is not null),
 			RunTimeTicks = first.RunTimeTicks ?? rest.Select(x => x.RunTimeTicks).FirstOrDefault(x => x is not null),

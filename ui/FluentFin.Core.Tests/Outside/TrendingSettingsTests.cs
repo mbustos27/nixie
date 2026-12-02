@@ -208,12 +208,12 @@ public sealed class TrendingSettingsTests
 		Assert.True(vm.TmdbTrending.IsAvailable);
 		Assert.Equal("Films and shows trending this week. Uses Nixie's own TMDb key. You can enter your own instead. Off by default.", vm.TmdbTrending.Description);
 		Assert.Contains("Nixie's TMDb key (or yours, if you enter one), only in the request's Authorization header", vm.TmdbTrending.WhatIsSent, StringComparison.Ordinal);
-		Assert.StartsWith("Nixie uses its own TMDb key. To use yours instead", vm.TokenDescription, StringComparison.Ordinal);
+		Assert.StartsWith("Nixie uses its own TMDb key. To use yours for TMDb trending instead (trailers keep Nixie's key while it works)", vm.TokenDescription, StringComparison.Ordinal);
 		Assert.False(vm.HasToken);
 
 		vm.TokenEntry = TrendingFake.Token;
 		vm.SaveTokenCommand.Execute(null);
-		Assert.StartsWith("Your own token is kept on this PC, encrypted for your Windows account, and used instead of Nixie's key.", vm.TokenDescription, StringComparison.Ordinal);
+		Assert.StartsWith("Your own token is kept on this PC, encrypted for your Windows account, and used for TMDb trending instead of Nixie's key (trailers use Nixie's key first, yours only when it can't be used).", vm.TokenDescription, StringComparison.Ordinal);
 
 		vm.RemoveTokenCommand.Execute(null);
 		Assert.Equal("Removed. Nixie uses its own TMDb key again.", vm.TokenMessage);
@@ -239,7 +239,7 @@ public sealed class TrendingSettingsTests
 		vm.SaveTokenCommand.Execute(null);
 		Assert.True(vm.HasToken);
 		Assert.Equal("", vm.TokenEntry);   // the field empties: the token is never shown back
-		Assert.Equal("Saved. Nixie uses it for TMDb trending.", vm.TokenMessage);
+		Assert.Equal("Saved. Nixie uses it for TMDb trending, and for trailers only when its own key can't be used.", vm.TokenMessage);
 		Assert.StartsWith("Your own token is kept on this PC", vm.TokenDescription, StringComparison.Ordinal);
 		Assert.Equal(TrendingFake.Token, rig.Token.Read());
 		Assert.True(vm.TmdbTrending.IsAvailable);

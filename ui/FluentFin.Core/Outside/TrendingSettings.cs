@@ -133,10 +133,10 @@ public sealed partial class TrendingSourcesSettingsViewModel : ObservableObject
 	/// <summary>The token card's description: whose token TMDb trending uses, and what entering one does.</summary>
 	public string TokenDescription => HasToken
 		? Sources.HasAppTmdbToken && !Sources.AppTmdbTokenRefused
-			? "Your own token is kept on this PC, encrypted for your Windows account, and used instead of Nixie's key. Paste a new one to replace it, or Remove it to use Nixie's key."
+			? "Your own token is kept on this PC, encrypted for your Windows account, and used for TMDb trending instead of Nixie's key (trailers use Nixie's key first, yours only when it can't be used). Paste a new one to replace it, or Remove it to use Nixie's key."
 			: "Your own token is kept on this PC, encrypted for your Windows account. Paste a new one to replace it."
 		: Sources.HasAppTmdbToken && !Sources.AppTmdbTokenRefused
-			? "Nixie uses its own TMDb key. To use yours instead, paste your API Read Access Token from TMDb's API settings (the long one); it's kept on this PC, encrypted for your Windows account."
+			? "Nixie uses its own TMDb key. To use yours for TMDb trending instead (trailers keep Nixie's key while it works), paste your API Read Access Token from TMDb's API settings (the long one); it's kept on this PC, encrypted for your Windows account."
 			: "Your API Read Access Token from TMDb's API settings (the long one). Kept on this PC, encrypted for your Windows account.";
 
 	private bool CanSaveToken() => !string.IsNullOrWhiteSpace(TokenEntry);
@@ -153,7 +153,7 @@ public sealed partial class TrendingSourcesSettingsViewModel : ObservableObject
 		}
 
 		TokenEntry = "";
-		TokenMessage = "Saved. Nixie uses it for TMDb trending.";
+		TokenMessage = "Saved. Nixie uses it for TMDb trending, and for trailers only when its own key can't be used.";
 		RefreshToken();
 	}
 

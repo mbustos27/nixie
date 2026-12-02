@@ -266,6 +266,22 @@ public sealed class OutsideSource(OutsideSourceInfo info, HttpClient http, Outsi
 	/// <summary>The User-Agent this source sends.</summary>
 	public string UserAgent { get; } = OutsideSources.UserAgent(version);
 
+	// 1.10 trailer (B11)
+	/// <summary>
+	/// Which refusals are an answer, not a failure: returned as <see cref="OutsideOutcome.Refused"/> but never counted toward a
+	/// run of failures (<see cref="OutsideSources.ErrorsInARow"/>) or <see cref="LastFailedAt"/>. The trailer lookup's: TMDb's
+	/// own 404 for a title it doesn't have (<see cref="TmdbTrailers.SaysNotFound"/>), so three such titles in a row never pause
+	/// it; any other 404 still counts. None by default.
+	/// </summary>
+	public Func<OutsideResult, bool>? IsAnswer { get; init; }
+
+	/// <summary>
+	/// How long the source pauses after <see cref="OutsideSources.ErrorsInARow"/> failures in a row: the lists' 15 minutes by
+	/// default; the trailer lookup, which a person's press asks, pauses 30 seconds.
+	/// </summary>
+	public TimeSpan ErrorPause { get; init; } = OutsideSources.ErrorPause;
+	// end 1.10 trailer
+
 	/// <summary>Until when nothing is sent, after a 429; null when the source isn't paused.</summary>
 	public DateTimeOffset? PausedUntil => _pausedUntil is { } until && until > _clock() ? until : null;
 
@@ -497,6 +513,16 @@ public sealed class OutsideSource(OutsideSourceInfo info, HttpClient http, Outsi
 
 	private OutsideResult Finish(OutsideResult result, Uri url)
 	{
+		// 1.10 trailer (B11): a refusal that is an answer (IsAnswer) is neither a failure nor a success
+		if (result.Outcome is OutsideOutcome.Refused && IsAnswer?.Invoke(result) == true)
+		{
+			Last = result;
+			Noted?.Invoke($"[outside] {info.Name} {url.Host}{url.AbsolutePath}: {result.Outcome} {result.Status?.ToString(CultureInfo.InvariantCulture)}");
+			Answered?.Invoke(this, result);
+			return result;
+		}
+		// end 1.10 trailer
+
 		if (result.Outcome is OutsideOutcome.Refused or OutsideOutcome.TimedOut or OutsideOutcome.Failed or OutsideOutcome.Blocked)
 		{
 			LastFailedAt = _clock();
@@ -511,7 +537,7 @@ public sealed class OutsideSource(OutsideSourceInfo info, HttpClient http, Outsi
 			if (++_errorsInARow >= OutsideSources.ErrorsInARow)
 			{
 				_errorsInARow = 0;
-				var until = _clock() + OutsideSources.ErrorPause;
+				var until = _clock() + ErrorPause; // 1.10 trailer: the source's own (the lists' 15 minutes by default)
 				_pausedUntil = _pausedUntil is { } later && later > until ? later : until;
 				_pausedBy = result;
 				result = result with { PausedUntil = _pausedUntil };

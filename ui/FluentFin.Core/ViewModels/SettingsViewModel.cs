@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Reactive.Concurrency;
 using System.Reactive.Linq;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -41,7 +42,8 @@ public sealed record SubtitleModeChoice(UserConfiguration_SubtitleMode Mode, str
 	public override string ToString() => Name;
 }
 
-public partial class SettingsViewModel(ISettings settings, IMpvBackend mpvBackend, IJellyfinClient jellyfinClient, Services.HomeCache homeCache, KnownFolders? knownFolders = null, MpvPlaybackService? mpvPlayback = null, ITitleBarViewModel? titleBar = null, IJellyfinAuthenticationService? sessions = null) : ObservableObject, INavigationAware
+public partial class SettingsViewModel(ISettings settings, IMpvBackend mpvBackend, IJellyfinClient jellyfinClient, Services.HomeCache homeCache, KnownFolders? knownFolders = null, MpvPlaybackService? mpvPlayback = null, ITitleBarViewModel? titleBar = null, IJellyfinAuthenticationService? sessions = null,
+	Services.SiloSessions? silo = null) : ObservableObject, INavigationAware // 1.10 (silo, B0): the kept native Silo session (null: tests)
 {
 	private IDisposable? _statusSubscription;
 
@@ -498,6 +500,11 @@ public partial class SettingsViewModel(ISettings settings, IMpvBackend mpvBacken
 	{
 		_statusSubscription?.Dispose();
 		_statusSubscription = null;
+		if (silo is not null && _siloWatched)
+		{
+			silo.Changed -= OnSiloChanged; // 1.10 (silo, the review's Minor 6)
+			_siloWatched = false;
+		}
 		PlaybackPreferences.Reset();
 
 		// a change still waiting for its save goes now
@@ -532,8 +539,111 @@ public partial class SettingsViewModel(ISettings settings, IMpvBackend mpvBacken
 			.ObserveOn(RxSchedulers.MainThreadScheduler)
 			.Subscribe(status => MpvBackendStatus = status.Describe());
 
+		ShowSilo(); // 1.10 (silo, B0)
+		if (silo is not null && !_siloWatched)
+		{
+			_siloWatched = true;
+			silo.Changed += OnSiloChanged; // the review's Minor 6: and off again when the page is left
+		}
+
+		_ = ProbeSiloAsync();
+
 		await PlaybackPreferences.RunAsync(LoadPlaybackPreferences);
 	}
+
+	// ---- 1.10 (silo, B0): the server's details: its Silo sign-in beside the Jellyfin one
+
+	private bool _siloWatched;
+
+	private void OnSiloChanged(object? sender, EventArgs e) => RxSchedulers.MainThreadScheduler.Schedule(ShowSilo);
+
+	/// <summary>The signed-in server is a Silo server (added at Silo's address, its reads looked like Silo's, or a native session is kept): the Silo card shows.</summary>
+	[ObservableProperty]
+	public partial bool SiloShown { get; set; }
+
+	/// <summary>A native Silo session is kept beside the Jellyfin sign-in: the card offers Sign out of Silo, else Sign in to Silo too.</summary>
+	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(SiloSignedOut))]
+	public partial bool SiloSignedIn { get; set; }
+
+	public bool SiloSignedOut => !SiloSignedIn;
+
+	/// <summary>What the card says of it (plain: where, and as which profile; never a token).</summary>
+	[ObservableProperty]
+	public partial string SiloStatus { get; set; } = "";
+
+	/// <summary>Silo's own address the server was added from ("" when not known): the sign-in starts with it.</summary>
+	public string SiloAddress => titleBar?.CurrentServer?.SiloUrl ?? "";
+
+	/// <summary>Opens the Silo sign-in (set by the page: a dialog with Silo's address, then its sign-in).</summary>
+	public Func<Task>? OpenSiloSignIn { get; set; }
+
+	/// <summary>Sign in to Silo too: a native sign-in kept beside the Jellyfin one, which stays as it is.</summary>
+	[RelayCommand]
+	private Task SignInToSilo() => OpenSiloSignIn?.Invoke() ?? Task.CompletedTask;
+
+	/// <summary>Sign out of Silo: the native session ends (on Silo and on this PC); the Jellyfin sign-in goes on.</summary>
+	[RelayCommand]
+	private async Task SignOutOfSilo()
+	{
+		if (silo is not null)
+		{
+			await silo.EndNativeAsync();
+		}
+
+		ShowSilo();
+	}
+
+	/// <summary>
+	/// A server added through its Jellyfin layer (no Silo address saved, or 2a from before 1.10) is Silo only by what a detail read shows
+	/// (<see cref="Services.ServerKind"/>: Silo's stand-in file paths). Not known yet when Settings opens: one detail read of one title the
+	/// index has, once per sign-in (the review's Minor 6: remembered by the run's <see cref="Services.SiloSessions"/>, not by this page,
+	/// so Settings opened again asks nothing), so the card can offer "Sign in to Silo too". Never throws.
+	/// </summary>
+	private async Task ProbeSiloAsync()
+	{
+		try
+		{
+			var key = CurrentKey;
+			if (silo is null || SiloShown || titleBar?.User is null || silo.Probed(key)
+				|| SmartCollectionServices.Index?.Current?.Entries.FirstOrDefault(x => x.Kind == SmartCollections.IndexKind.Movie) is not { } film
+				|| !silo.MarkProbed(key))
+			{
+				return;
+			}
+
+			await jellyfinClient.GetItem(film.Id);
+			ShowSilo();
+		}
+		catch (Exception)
+		{
+			// the card stays as it was
+		}
+	}
+
+	/// <summary>The account key of the sign-in in use (<see cref="Services.HomeCache.FileKey"/>).</summary>
+	private string CurrentKey => Services.HomeCache.FileKey(jellyfinClient.BaseUrl, jellyfinClient.UserId);
+
+	public void ShowSilo()
+	{
+		var described = silo?.Describe(CurrentKey);
+		SiloSignedIn = described is not null;
+		SiloShown = silo is not null && titleBar?.User is not null
+			&& (described is not null || SiloAddress.Length > 0 || Services.ServerKind.IsSilo(jellyfinClient.BaseUrl));
+		SiloStatus = SiloWords(described);
+		OnPropertyChanged(nameof(SiloAddress));
+	}
+
+	/// <summary>The Silo card's words: where Nixie is signed in to Silo and as which profile, or what signing in does.</summary>
+	public static string SiloWords((string SiloUrl, string? ProfileName, bool Remembered)? described) => described switch
+	{
+		{ } d => $"Signed in to Silo at {HostOf(d.SiloUrl)}{(d.ProfileName is { Length: > 0 } p ? $" as {p}" : "")}. Its keywords, critics' scores and box sets fill in Collections."
+			+ (d.Remembered ? "" : " This Silo sign-in isn't kept for the next start."),
+		null => $"Signing in to Silo itself lets {AppIdentity.Name} read its keywords, critics' scores and box sets for Collections. The Jellyfin sign-in stays as it is.",
+	};
+
+	private static string HostOf(string url) => Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.Authority : url;
+	// end 1.10
 
 	/// <summary>
 	/// fluentfin-mpv: the user's playback preferences as the server keeps them (the same ones jellyfin-web shows). They
@@ -777,6 +887,11 @@ public partial class SettingsViewModel(ISettings settings, IMpvBackend mpvBacken
 			await sessions.EndKeptSessions(server, server.Users.Where(x => !SavedSignIns.SameUserName(x.Username, current)).ToList());
 		}
 
+		if (silo is not null)
+		{
+			await silo.ForgetServerAsync(server); // 1.10 (silo, B0): and every kept native Silo session of it (the one in use too)
+		}
+
 		Servers.Remove(server);
 		foreach (var user in server.Users.ToList())
 		{
@@ -805,6 +920,11 @@ public partial class SettingsViewModel(ISettings settings, IMpvBackend mpvBacken
 		if (sessions is not null && !(InUse(server) && SavedSignIns.SameUserName(user.Username, titleBar?.User?.Name)))
 		{
 			await sessions.EndKeptSessions(server, [user]);
+		}
+
+		if (silo is not null)
+		{
+			await silo.ForgetUserAsync(server, user); // 1.10 (silo, B0): its kept native session goes with it (the one in use stays for the run)
 		}
 
 		SavedSignIns.ForgetName(server, user.Username); // 174-sessions (the review's m3): the sign-in page opened with the name, ticked

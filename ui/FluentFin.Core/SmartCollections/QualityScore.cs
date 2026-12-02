@@ -161,11 +161,14 @@ public sealed class QualityScore
 	/// <summary>Tags (before the allowlist) that back a title on their own (<see cref="IsBacked"/>).</summary>
 	public const int TagsBacking = 5;
 
+	/// <summary>1.10 (silo, B1): what an audience's score (<see cref="IndexEntry.Audience"/>) adds to the confidence; a critics' rating adds 1.</summary>
+	public const double AudienceWeight = 0.5;
+
 	/// <summary>
 	/// 1.7.3 (M1's review): whether something beyond its own rating backs the title: a critics' rating, <see cref="TagsBacking"/>
 	/// or more tags, or an outside list. "Acclaimed, not seen yet" takes only these.
 	/// </summary>
-	public bool IsBacked(IndexEntry title) => title.Critic is > 0 || title.TagCount >= TagsBacking || _listed.Contains(title.Id);
+	public bool IsBacked(IndexEntry title) => title.Critic is > 0 || title.Audience is > 0 || title.TagCount >= TagsBacking || _listed.Contains(title.Id); // 1.10 (silo, B1): the audience's score too
 
 	/// <summary>
 	/// How much backs the title's rating (k, 0–4). 1.9 (fix 9): halved for a new title (<see cref="IsNew"/>), and again for a
@@ -194,6 +197,13 @@ public sealed class QualityScore
 		if (title.Critic is > 0 && !_plain)
 		{
 			k += 1;
+		}
+
+		// 1.10 (silo, B1): the audience's score (Silo's native catalog) backs it too, half as much as the critics': many keen voters
+		// of one site, not reviews
+		if (title.Audience is > 0 && !_plain)
+		{
+			k += AudienceWeight;
 		}
 
 		if (_titles.CopiesOf(title.Id) >= 2 || (title.LibraryIds ?? []).Distinct().Count() >= 2)
@@ -237,5 +247,5 @@ public sealed record RatingBacking(bool Known, int Critic, int Tags, int Listed)
 
 	/// <summary>The counts over <paramref name="titles"/>; <paramref name="known"/>: the index keeps critics' ratings and tag counts.</summary>
 	public static RatingBacking Of(IReadOnlyList<IndexEntry> titles, IReadOnlySet<Guid> listed, bool known) =>
-		new(known, titles.Count(x => x.Critic is > 0), titles.Count(x => x.TagCount >= QualityScore.TagsBacking), titles.Count(x => listed.Contains(x.Id)));
+		new(known, titles.Count(x => x.Critic is > 0 || x.Audience is > 0), titles.Count(x => x.TagCount >= QualityScore.TagsBacking), titles.Count(x => listed.Contains(x.Id))); // 1.10 (silo, B1): an audience's score backs as a critics' does
 }

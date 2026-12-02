@@ -89,7 +89,7 @@ if ($ttBox) {
     try { Set-ElementValue $ttBox $ttToken; TT-Settle 500 } catch { Say "token field: $($_.Exception.Message)" }
     $ttSave = Wait-Ui -Name 'Save TMDb token' -Type 'Button' -Seconds 5
     if ($ttSave) { [void](Invoke-Element $ttSave) }
-    $ttSaved = Wait-Until { Find-Ui -Name 'Saved. Nixie uses it for TMDb trending.' -OffscreenToo } -Seconds 8 -PollMs 200
+    $ttSaved = Wait-Until { Find-Ui -Name 'Saved. Nixie uses it for TMDb trending, and for trailers only when its own key can''t be used.' -OffscreenToo } -Seconds 8 -PollMs 200
     Check "trending ($ttTag): the token is saved and the field says so" ([bool]$ttSaved) ''
     $ttRemove = Wait-Ui -Name 'Remove TMDb token' -Type 'Button' -Seconds 5
     Check "trending ($ttTag): Remove is offered for the kept token" ([bool]$ttRemove) ''

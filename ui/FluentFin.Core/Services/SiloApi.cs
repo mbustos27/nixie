@@ -25,28 +25,53 @@ public enum SiloFailure
 	Malformed,
 }
 
-public sealed class SiloException(SiloFailure failure, int status = 0, TimeSpan? retryAfter = null, Exception? inner = null)
-	: Exception($"Silo's API answered {status} ({failure})", inner)
+public sealed class SiloException(SiloFailure failure, int status = 0, TimeSpan? retryAfter = null, Exception? inner = null, string? code = null)
+	: Exception($"Silo's API answered {status} ({failure}{(code is null ? "" : ", " + code)})", inner)
 {
 	public SiloFailure Failure { get; } = failure;
 
 	public int Status { get; } = status;
 
 	public TimeSpan? RetryAfter { get; } = retryAfter;
+
+	/// <summary>
+	/// Nixie 1.10 (B0): the problem's identifier (auth-api.md: the last segment of its <c>type</c>, or the <c>code</c> member):
+	/// <c>token_refresh_required</c>, <c>session_expired</c>, <c>password_change_required</c>...; null when the answer named none.
+	/// </summary>
+	public string? Code { get; } = code;
 }
 
 public sealed record SiloSystemInfo(string ServerVersion, int ApiMajor);
 
-public sealed record SiloSession(string AccessToken);
+/// <summary>
+/// A native sign-in's token pair (login, device-code collection, refreshSession). 1.10 (B0): the refresh token and how long the access
+/// token lives are kept too: the session is kept and refreshed quietly (<see cref="SiloSessions"/>).
+/// </summary>
+public sealed record SiloSession(string AccessToken, string? RefreshToken = null, int ExpiresIn = 0)
+{
+	/// <summary>Never the tokens: a session's record in a log or a message says only whether it has a refresh token.</summary>
+	public override string ToString() => $"SiloSession {{ refresh: {RefreshToken is { Length: > 0 }}, expires_in: {ExpiresIn} }}";
+}
 
 public sealed record SiloProfile(string Id, string Name, bool HasPin, bool IsPrimary);
 
 public sealed record SiloDeviceStart(string DeviceCode, string UserCode, string VerificationUri, string? VerificationUriComplete, int ExpiresIn, int Interval);
 
 /// <summary>A device-code poll: <c>Status</c> is pending, approved, denied, consumed, canceled or expired; the token is set when it carries the session.</summary>
-public sealed record SiloDevicePoll(string Status, int PollAfter, string? AccessToken, string? ProfileId, string? ProfileToken);
+public sealed record SiloDevicePoll(string Status, int PollAfter, string? AccessToken, string? ProfileId, string? ProfileToken, string? RefreshToken = null, int ExpiresIn = 0)
+{
+	/// <summary>1.10 (B0): never the tokens.</summary>
+	public override string ToString() => $"SiloDevicePoll {{ status: {Status}, session: {AccessToken is { Length: > 0 }} }}";
+}
 
-public sealed record SiloConnectInfo(bool Enabled, string PublicUrl, bool PasswordLoginAvailable);
+public sealed record SiloConnectInfo(bool Enabled, string PublicUrl, bool PasswordLoginAvailable)
+{
+	/// <summary>
+	/// 1.10 (silo, B2's review of B0): the account's username at the server's directory (LDAP), when a Jellyfin client's password sign-in
+	/// goes there (<c>account.directory_username</c>): the account part of the layer's user name can be it.
+	/// </summary>
+	public string? DirectoryUsername { get; init; }
+}
 
 /// <summary>
 /// Nixie 1.9.1 (silo, step 2a): Silo's own API (<c>/api/v2</c>), the few routes a sign-in and a handoff to its Jellyfin-compatible layer
@@ -54,9 +79,18 @@ public sealed record SiloConnectInfo(bool Enabled, string PublicUrl, bool Passwo
 /// is only ever the body of <see cref="LoginAsync"/>: it is never kept, logged or put in a message; the tokens live as long as the
 /// handoff. Never throws anything but <see cref="SiloException"/> (or cancellation).
 /// </summary>
-public sealed class SiloApi(HttpClient http, string baseAddress)
+public sealed class SiloApi(HttpClient http, string baseAddress, SiloBudget? budget = null)
 {
 	private readonly string _base = baseAddress.TrimEnd('/');
+
+	/// <summary>Silo's own address this talks to (no trailing slash).</summary>
+	public string BaseAddress => _base;
+
+	/// <summary>
+	/// Nixie 1.10 (B0): the account's one request budget (<see cref="SiloBudget"/>): each request waits out a pause the server asked
+	/// for on either side (a native or a Jellyfin-layer 429 or 503), and a native one it asks for holds the Jellyfin side's reads too.
+	/// </summary>
+	public SiloBudget? Budget { get; } = budget;
 
 	private static readonly JsonSerializerOptions s_json = new() { PropertyNameCaseInsensitive = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
 
@@ -88,9 +122,29 @@ public sealed class SiloApi(HttpClient http, string baseAddress)
 	public async Task<SiloSession> LoginAsync(string username, string password, CancellationToken ct = default)
 	{
 		using var body = await SendAsync(HttpMethod.Post, "/api/v2/auth/login", token: null, content: new { username, password }, ct: ct);
-		var token = Text(body.RootElement, "access_token") ?? throw new SiloException(SiloFailure.Other, 200);
-		return new SiloSession(token);
+		return Pair(body.RootElement);
 	}
+
+	/// <summary>
+	/// Nixie 1.10 (B0) refreshSession: <c>POST /api/v2/auth/refresh</c> with the refresh token; the new pair (each refresh token is used
+	/// once). A 401 (<c>session_expired</c>) is the session's end; a 503 keeps it (auth-api.md "When the server cannot check a session").
+	/// Never repeated by itself: a refresh answered but not received has spent its token.
+	/// </summary>
+	public async Task<SiloSession> RefreshAsync(string refreshToken, CancellationToken ct = default)
+	{
+		using var body = await SendAsync(HttpMethod.Post, "/api/v2/auth/refresh", token: null, content: new { refresh_token = refreshToken }, ct: ct);
+		return Pair(body.RootElement);
+	}
+
+	private static SiloSession Pair(JsonElement root) =>
+		new(Text(root, "access_token") ?? throw new SiloException(SiloFailure.Malformed, 200), Text(root, "refresh_token"), Number(root, "expires_in") ?? 0);
+
+	/// <summary>
+	/// Nixie 1.10 (B1): an authenticated read of Silo's own API (<paramref name="pathAndQuery"/> under the base address, <c>/api/v2/...</c>),
+	/// as the profile (<c>X-Profile-Id</c>, and <c>X-Profile-Token</c> for a PIN profile). The answer's JSON object, to dispose.
+	/// </summary>
+	public Task<JsonDocument> GetAsync(string pathAndQuery, string token, string? profileId, string? profileToken, CancellationToken ct = default) =>
+		SendAsync(HttpMethod.Get, pathAndQuery, token, profileId: profileId, profileToken: profileToken, ct: ct);
 
 	/// <summary>startDeviceLogin: <c>POST /api/v2/auth/device/start</c>; the code to show and the link to open.</summary>
 	public async Task<SiloDeviceStart> StartDeviceAsync(CancellationToken ct = default)
@@ -107,8 +161,10 @@ public sealed class SiloApi(HttpClient http, string baseAddress)
 	{
 		using var body = await SendAsync(HttpMethod.Post, "/api/v2/auth/device/poll", token: null, content: new { device_code = deviceCode }, ct: ct);
 		var root = body.RootElement;
-		string? access = root.TryGetProperty("tokens", out var tokens) && tokens.ValueKind == JsonValueKind.Object ? Text(tokens, "access_token") : null;
-		return new SiloDevicePoll(Text(root, "status") ?? "pending", Math.Max(1, Number(root, "poll_after") ?? 5), access, Text(root, "profile_id"), Text(root, "profile_token"));
+		var pair = root.TryGetProperty("tokens", out var tokens) && tokens.ValueKind == JsonValueKind.Object ? tokens : default;
+		string? access = pair.ValueKind == JsonValueKind.Object ? Text(pair, "access_token") : null;
+		return new SiloDevicePoll(Text(root, "status") ?? "pending", Math.Max(1, Number(root, "poll_after") ?? 5), access, Text(root, "profile_id"), Text(root, "profile_token"),
+			pair.ValueKind == JsonValueKind.Object ? Text(pair, "refresh_token") : null, pair.ValueKind == JsonValueKind.Object ? Number(pair, "expires_in") ?? 0 : 0); // 1.10 (B0)
 	}
 
 	/// <summary>cancelDeviceLogin: <c>POST /api/v2/auth/device/cancel</c> withdraws a code nobody should approve any more; never throws.</summary>
@@ -159,7 +215,20 @@ public sealed class SiloApi(HttpClient http, string baseAddress)
 		var account = root.TryGetProperty("account", out var a) && a.ValueKind == JsonValueKind.Object ? a : default;
 		return new SiloConnectInfo(jellyfin.ValueKind == JsonValueKind.Object && Flag(jellyfin, "enabled"),
 			jellyfin.ValueKind == JsonValueKind.Object ? Text(jellyfin, "public_url") ?? "" : "",
-			account.ValueKind == JsonValueKind.Object && Flag(account, "password_login_available"));
+			account.ValueKind == JsonValueKind.Object && Flag(account, "password_login_available"))
+		{
+			DirectoryUsername = account.ValueKind == JsonValueKind.Object && Flag(account, "directory_login_available") ? Text(account, "directory_username") : null,
+		};
+	}
+
+	/// <summary>
+	/// getCurrentUser: <c>GET /api/v2/account/me</c>: the signed-in login account's username ("" when it names none). 1.10 (silo, B2's
+	/// review of B0): whose account a native session is, for "Sign in to Silo too" (<see cref="SiloLayerUser"/>).
+	/// </summary>
+	public async Task<string> AccountNameAsync(string token, CancellationToken ct = default)
+	{
+		using var body = await SendAsync(HttpMethod.Get, "/api/v2/account/me", token, ct: ct);
+		return Text(body.RootElement, "username") ?? "";
 	}
 
 	/// <summary>approveDeviceHandoff: <c>POST /api/v2/auth/device/approve-handoff</c> approves a Jellyfin Quick Connect request (its <paramref name="code"/>) for the profile named in X-Profile-Id (device-login.md "Jellyfin Quick Connect").</summary>
@@ -204,26 +273,36 @@ public sealed class SiloApi(HttpClient http, string baseAddress)
 
 		if (content is not null)
 		{
-			request.Content = JsonContent.Create(content, options: s_json);
+			// 1.10 (silo): with its length, not chunked (JsonContent's is): a body any server or proxy reads; "application/json;
+			// charset=utf-8" is the media type the contract takes (auth-api.md: 415 for anything else)
+			request.Content = new StringContent(JsonSerializer.Serialize(content, s_json), System.Text.Encoding.UTF8, "application/json");
 		}
 
 		try
 		{
+			if (Budget is { } waiting)
+			{
+				await waiting.WaitAsync(ct); // 1.10 (B0): a pause either side was asked for holds this one too
+			}
+
 			using var response = await http.SendAsync(request, ct);
 			var status = (int)response.StatusCode;
+			Budget?.Count();
 			if (status is 429 or 503)
 			{
-				throw new SiloException(SiloFailure.Busy, status, RetryAfterHeader.Parse(response.Headers.RetryAfter));
+				var asked = RetryAfterHeader.Parse(response.Headers.RetryAfter);
+				Budget?.HoldFor(asked ?? TimeSpan.FromSeconds(status == 503 ? 1 : 5)); // 1.10 (B0): the account's one budget
+				throw new SiloException(SiloFailure.Busy, status, asked, code: await ProblemCode(response, ct));
 			}
 
 			if (status == 401)
 			{
-				throw new SiloException(SiloFailure.Refused, status);
+				throw new SiloException(SiloFailure.Refused, status, code: await ProblemCode(response, ct));
 			}
 
 			if (!response.IsSuccessStatusCode)
 			{
-				throw new SiloException(SiloFailure.Other, status);
+				throw new SiloException(SiloFailure.Other, status, code: await ProblemCode(response, ct));
 			}
 
 			// the body is read here too: a connection that drops mid-answer is a failure of this request, not a crash
@@ -245,6 +324,46 @@ public sealed class SiloApi(HttpClient http, string baseAddress)
 		{
 			throw new SiloException(SiloFailure.Unreachable, inner: ex);
 		}
+	}
+
+	/// <summary>
+	/// 1.10 (B0): a refusal's problem identifier: the last segment of the problem's <c>type</c> URI (the contract), else its <c>code</c>
+	/// member; null for none. Reads at most 16 KB of the body; never throws (a body that can't be read names nothing).
+	/// </summary>
+	private static async Task<string?> ProblemCode(HttpResponseMessage response, CancellationToken ct)
+	{
+		try
+		{
+			if (response.Content.Headers.ContentType?.MediaType?.Contains("json", StringComparison.OrdinalIgnoreCase) != true)
+			{
+				return null;
+			}
+
+			await using var stream = await response.Content.ReadAsStreamAsync(ct);
+			var buffer = new byte[16 * 1024];
+			var read = 0;
+			while (read < buffer.Length && await stream.ReadAsync(buffer.AsMemory(read), ct) is > 0 and var n)
+			{
+				read += n;
+			}
+
+			using var doc = JsonDocument.Parse(buffer.AsMemory(0, read));
+			return ProblemCodeOf(doc.RootElement);
+		}
+		catch (Exception ex) when (ex is JsonException or IOException or HttpRequestException or InvalidOperationException)
+		{
+			return null;
+		}
+	}
+
+	internal static string? ProblemCodeOf(JsonElement root)
+	{
+		if (Text(root, "type") is { Length: > 0 } type && type != "about:blank" && type.TrimEnd('/') is var t && t[(t.LastIndexOfAny(['/', ':', '#']) + 1)..] is { Length: > 0 } last)
+		{
+			return last;
+		}
+
+		return Text(root, "code") is { Length: > 0 } code ? code : null;
 	}
 
 	private static string? Text(JsonElement e, string name) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;

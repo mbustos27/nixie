@@ -19,9 +19,22 @@ public sealed partial class TrailerMessageView : UserControl
 		Message = message;
 		HeadingText.Text = message.Heading;
 		ReasonText.Text = message.Reason;
-		LinkButton.Content = new TextBlock { Text = message.LinkText, TextTrimming = TextTrimming.CharacterEllipsis };
-		AutomationProperties.SetName(LinkButton, message.LinkText);
-		ToolTipService.SetToolTip(LinkButton, message.Link.AbsoluteUri);
+		// 1.10 trailer (B11): a message with nowhere else to watch ("No trailer found", "Looking for a trailer") has Close only
+		if (message.HasLink)
+		{
+			LinkButton.Content = new TextBlock { Text = message.LinkText, TextTrimming = TextTrimming.CharacterEllipsis };
+			AutomationProperties.SetName(LinkButton, message.LinkText);
+			ToolTipService.SetToolTip(LinkButton, message.Link!.AbsoluteUri);
+		}
+		else
+		{
+			LinkButton.Visibility = Visibility.Collapsed;
+		}
+
+		MessageIcon.Visibility = message.Busy ? Visibility.Collapsed : Visibility.Visible;
+		BusyRing.Visibility = message.Busy ? Visibility.Visible : Visibility.Collapsed;
+		BusyRing.IsActive = message.Busy;
+		// end 1.10 trailer
 		AutomationProperties.SetName(Panel, message.AutomationText);
 		AutomationProperties.SetName(this, message.AutomationText);
 	}
@@ -41,8 +54,9 @@ public sealed partial class TrailerMessageView : UserControl
 	public void Announce()
 	{
 		var peer = FrameworkElementAutomationPeer.FromElement(this) ?? FrameworkElementAutomationPeer.CreatePeerForElement(this);
-		peer?.RaiseNotificationEvent(AutomationNotificationKind.ActionAborted, AutomationNotificationProcessing.ImportantMostRecent,
-			Message.AutomationText, "TrailerMessage");
+		// 1.10: "Looking for a trailer" is work under way, not an action that failed
+		peer?.RaiseNotificationEvent(Message.Busy ? AutomationNotificationKind.Other : AutomationNotificationKind.ActionAborted,
+			AutomationNotificationProcessing.ImportantMostRecent, Message.AutomationText, "TrailerMessage");
 	}
 
 	private void LinkButton_Click(object sender, RoutedEventArgs e) => LinkRequested?.Invoke(this, EventArgs.Empty);

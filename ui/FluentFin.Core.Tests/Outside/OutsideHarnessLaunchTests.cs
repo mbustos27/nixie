@@ -194,9 +194,12 @@ public sealed class OutsideHarnessLaunchTests
 			&& a.ConstructorArguments.Select(x => x.Value as string).SequenceEqual(["Category", category]));
 		var assembly = typeof(OutsideHarnessLaunchTests).Assembly;
 		Assert.Equal([typeof(LiveOutsideSourcesTests)], assembly.GetTypes().Where(Live("LiveOutside")).ToList());
-		// 1.9: and the index's requests on a big fake server (LiveIndexLoad190Tests), in the same category
-		Assert.Equal([typeof(LiveIndexLoad190Tests), typeof(LiveIndexTests)], assembly.GetTypes().Where(Live("LiveIndex")).OrderBy(t => t.Name, StringComparer.Ordinal).ToList());
-		Assert.Equal([typeof(LiveTrendingSourcesTests)], assembly.GetTypes().Where(Live("LiveTrending")).ToList());
+		// 1.9: and the index's requests on a big fake server (LiveIndexLoad190Tests), in the same category; 1.10 (silo): and the index's
+		// native reads on the local Silo QA server (LiveSiloNativeTests, NIXIE_LIVE_SILO)
+		Assert.Equal([typeof(LiveIndexLoad190Tests), typeof(LiveIndexTests), typeof(LiveSiloNativeTests)], assembly.GetTypes().Where(Live("LiveIndex")).OrderBy(t => t.Name, StringComparer.Ordinal).ToList());
+		// 1.10 trailer (B11): and the trailer lookup's live check of TMDb through the app's own requests, in the same category
+		Assert.Equal([typeof(LiveTrailerLookupTests), typeof(LiveTrendingSourcesTests)],
+			assembly.GetTypes().Where(Live("LiveTrending")).OrderBy(t => t.Name, StringComparer.Ordinal).ToList());
 
 		// every test the release can't run (an opt-in Skip) sits in one of the three categories left out, so none is "not run"
 		var optIn = assembly.GetTypes().Where(t => t.GetMethods().Any(m => m.GetCustomAttributes(typeof(FactAttribute), true)

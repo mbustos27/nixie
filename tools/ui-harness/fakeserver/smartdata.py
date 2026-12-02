@@ -124,7 +124,8 @@ def provider_ids(lib, item):
     if item["kind"] == "boxset":
         return {"Tmdb": item["tmdb"]} if item.get("tmdb") else {}
     ids = {"Tmdb": str(int(iid[:6], 16)), "Imdb": "tt%07d" % (int(iid[6:12], 16) % 10000000)}
-    if item.get("tmdb_collection"):
+    # Nixie 1.10 (silo, B1): the silo-native profile's layer sends no franchise ids, as the owner's Silo doesn't: its box sets are native
+    if item.get("tmdb_collection") and not getattr(lib, "no_collection_ids", False):
         ids["TmdbCollection"] = item["tmdb_collection"]
     return ids
 

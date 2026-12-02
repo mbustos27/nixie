@@ -246,8 +246,8 @@ public sealed partial class IndexOnABigServerTests
 	{
 		var index = new IndexSnapshot([], [], new Dictionary<Guid, SeriesPlays>(), false, new DateTimeOffset(2026, 11, 25, 8, 0, 0, TimeSpan.Zero));
 
-		Assert.Equal(4, LibraryIndex.FormatRevision);
-		Assert.Equal(4, LibraryIndex.RevisionOf(index)); // a read now
+		Assert.Equal(5, LibraryIndex.FormatRevision); // 1.10 (silo, B1): 5 names the countries and keeps the native facts
+		Assert.Equal(5, LibraryIndex.RevisionOf(index)); // a read now
 		Assert.Equal(3, LibraryIndex.RevisionOf(index with { KeywordsKnown = false })); // 1.8.1's, saved again
 		Assert.Equal(0, LibraryIndex.RevisionOf(index with { BackingKnown = false, KeywordsKnown = false })); // 1.7.2's
 		// 1.9 (the index's load): 1.8.1's index takes what changed within the day and stays revision 3 (its old titles keep the

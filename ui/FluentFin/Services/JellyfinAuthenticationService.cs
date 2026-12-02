@@ -23,7 +23,8 @@ public class JellyfinAuthenticationService(IJellyfinClient jellyfinClient,
 										   ILocalSettingsService settingsService,
 										   [FromKeyedServices(NavigationRegions.InitialSetup)] INavigationService setupNavigationService,
 										   ILogger<JellyfinAuthenticationService> logger,
-										   ISettings? settings = null) : IJellyfinAuthenticationService // 174-sessions: the saved servers (null: tests)
+										   ISettings? settings = null, // 174-sessions: the saved servers (null: tests)
+										   SiloSessions? silo = null) : IJellyfinAuthenticationService // 1.10 (silo, B0): the kept native sessions (null: tests)
 {
 
 	public static Uri GetSplashScreen(string url)
@@ -371,6 +372,9 @@ public class JellyfinAuthenticationService(IJellyfinClient jellyfinClient,
 
 	public string? SavedSignInProblem { get; private set; }
 
+	/// <inheritdoc/>
+	public (string Name, bool Kept)? CurrentSignIn { get; private set; }
+
 	public bool SavedSignInRefused { get; private set; }
 
 	public Task<bool> Authenticate(SavedServer server, SavedUser user) => Authenticate(server, user, CancellationToken.None);
@@ -400,7 +404,7 @@ public class JellyfinAuthenticationService(IJellyfinClient jellyfinClient,
 			// 174-sessions (BS-M4): a saved password the server refuses is never sent again by itself. Jellyfin disables an
 			// account after 3 failed sign-ins (5 for an administrator) and only the server's administrator can turn it on again;
 			// every start sent it once, and so did Sign in again. Forgotten, the name kept: the sign-in page asks once
-			Forget(server, user.Username);
+			await ForgetAsync(server, user.Username);
 			SavedSignInRefused = true;
 			SavedSignInProblem = NoLongerWorks(server);
 		}
@@ -538,6 +542,11 @@ public class JellyfinAuthenticationService(IJellyfinClient jellyfinClient,
 			}
 
 			settings?.SaveServerDetails();
+			CurrentSignIn = (keep?.Username ?? userName.Trim(), keep is not null); // 1.10 (silo, the review's Major 1)
+			if (keep is not null)
+			{
+				silo?.Restore(server, jellyfinClient.BaseUrl, jellyfinClient.UserId, keep.Username); // 1.10 (silo, B0): the user's kept native session, when there is one
+			}
 		}
 		catch (Exception ex)
 		{
@@ -550,6 +559,8 @@ public class JellyfinAuthenticationService(IJellyfinClient jellyfinClient,
 	{
 		if (!server.Users.Any(x => SavedSignIns.CanSignIn(x) && string.Equals(x.Username.Trim(), user.Username.Trim(), StringComparison.OrdinalIgnoreCase)))
 		{
+			CurrentSignIn = (user.Username, false); // 1.10 (silo): not kept, so no native session is saved with it
+			silo?.Restore(server, jellyfinClient.BaseUrl, jellyfinClient.UserId, null); // and none of another user's stays in use
 			return; // a sign-in without "Remember me", signed in again: still not remembered
 		}
 
@@ -557,6 +568,8 @@ public class JellyfinAuthenticationService(IJellyfinClient jellyfinClient,
 		{
 			SavedSignIns.SignedIn(settings?.Servers ?? [server], server, user.Username, kept: true);
 			settings?.SaveServerDetails();
+			CurrentSignIn = (user.Username, true); // 1.10 (silo, the review's Major 1)
+			silo?.Restore(server, jellyfinClient.BaseUrl, jellyfinClient.UserId, user.Username); // 1.10 (silo, B0): exactly that saved user's kept native session
 		}
 		catch (Exception ex)
 		{
@@ -568,8 +581,13 @@ public class JellyfinAuthenticationService(IJellyfinClient jellyfinClient,
 	/// 174-sessions (BS-M4): a saved sign-in the server refused goes (its password or its token; the name stays as the
 	/// server's last user, for the sign-in page), and the session's copy of it, so nothing sends it again.
 	/// </summary>
-	private void Forget(SavedServer server, string userName)
+	private async Task ForgetAsync(SavedServer server, string userName)
 	{
+		if (silo is not null)
+		{
+			await silo.ForgetUsersAsync(server, userName); // 1.10 (silo, the review's Minor 4): its native session ended on Silo first
+		}
+
 		if (SessionInfo.CurrentUserCrendentials is { } current && string.Equals(current.Username.Trim(), userName.Trim(), StringComparison.OrdinalIgnoreCase))
 		{
 			SessionInfo.CurrentUserCrendentials = null!;
@@ -624,6 +642,11 @@ public class JellyfinAuthenticationService(IJellyfinClient jellyfinClient,
 		catch (ApiException refused) when (refused.ResponseStatusCode is 401)
 		{
 			logger.LogWarning("The server at {Url} refused the saved Quick Connect sign-in ({Status}); it is forgotten", BridgeRedaction.ServerForLog(url), refused.ResponseStatusCode);
+			if (silo is not null)
+			{
+				await silo.ForgetUsersAsync(server, user.Username, tokenOnly: true); // 1.10 (silo, the review's Minor 4)
+			}
+
 			try
 			{
 				SavedSignIns.ForgetToken(server, user.Username);

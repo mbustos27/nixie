@@ -83,10 +83,16 @@ public sealed class LibraryIndex : IDisposable
 	// 1.9 (Collections 2): 4 keeps the categories' matchable keywords in Tags (Keywords.Matchable). A file of revision 3 (1.7.3
 	// to 1.8.1) shows at once, its ratings' backing known (BackingRevision), and is not read again for it (the review's Major
 	// 2): its day's read, within 24 hours, brings revision 4; meanwhile a category needing those keywords waits
-	internal const int FormatRevision = 4;
+	// 1.10 (silo, B1): 5 names the countries Silo's Jellyfin layer sends as codes ("JP": CountryNames) and keeps Silo's native catalog
+	// facts (IndexSnapshot.Silo). A file of revision 4 shows at once, its countries named as it loads; it is not read again for it (the
+	// day's read brings revision 5), and a Silo server's native read comes once a native session is kept
+	internal const int FormatRevision = 5;
 
 	/// <summary>1.9: the revision since which the index keeps the critics' rating and the tag count (<see cref="IndexSnapshot.BackingKnown"/>).</summary>
 	internal const int BackingRevision = 3;
+
+	/// <summary>1.10: the revision since which the index keeps the categories' matchable keywords (<see cref="IndexSnapshot.KeywordsKnown"/>; 1.9's FormatRevision).</summary>
+	internal const int KeywordsRevision = 4;
 
 	// 1.9 (the review of wip/190-wire, Minor 6): the keywords FormatRevision keeps (Keywords.Matchable: the allowlist, the seasonal
 	// ones and Data\keywords-matchable.json), pinned by their count and a hash (KeptKeywordsTests). A change to them changes what a
@@ -152,7 +158,9 @@ public sealed class LibraryIndex : IDisposable
 
 	// fix round (BH-173-M1): Revision, the index revision of the last read that finished (0: before 1.7.3, or none finished).
 	// 1.9: LastWhole, when a read of every title last began (finished or not): the next one waits a day from it
-	private sealed record Reads(DateTimeOffset LastRead, int TitlesPage, int Revision = 0, DateTimeOffset LastWhole = default);
+	// 1.10 (silo, B1): LastNative, when a whole read of Silo's native catalog last began: the next waits a day from it. In memory as it
+	// begins, on this PC once it is done or failed on Silo's side (the review's Minor 2: a close part way holds nothing, as EndWhole)
+	private sealed record Reads(DateTimeOffset LastRead, int TitlesPage, int Revision = 0, DateTimeOffset LastWhole = default, DateTimeOffset LastNative = default);
 
 	// 1.9 (the index's load on a server that isn't the user's: about 190,000 titles there, so a read of every title is about 190
 	// requests of 1,000 titles). A read of every title at most once a day per server and user: the day's, which brings the
@@ -190,6 +198,9 @@ public sealed class LibraryIndex : IDisposable
 
 		/// <summary>1.9 (the index's load): the user's marks alone (played lately, favourites, the shows played), once a run.</summary>
 		Marks,
+
+		/// <summary>1.10 (silo, B1): Silo's native catalog alone (its whole read, or what it added since), the titles staying.</summary>
+		Native,
 	}
 
 	// 1.9 (the index's load): whose marks this run brought up to date (a read of every title, or of the marks), and whose
@@ -199,11 +210,92 @@ public sealed class LibraryIndex : IDisposable
 
 	private bool MarksDue(string key) => !_marksIn.Contains(key) && !_marksUnanswered.Contains(key);
 
-	public LibraryIndex(IJellyfinClient client, HomeCache homeCache, KnownFolders folders, IObservable<IOutboundWebSocketMessage> serverMessages, ILogger<LibraryIndex> logger)
+	public LibraryIndex(IJellyfinClient client, HomeCache homeCache, KnownFolders folders, IObservable<IOutboundWebSocketMessage> serverMessages, ILogger<LibraryIndex> logger,
+		SiloSessions? silo = null)
 		: this(client, homeCache, Path.Combine(folders.ApplicationData, "LibraryIndex"), serverMessages, logger, TimeProvider.System)
 	{
 		FirstScreen = TextPass.FirstRow; // the review's item 3: the day's read after Home's first row
+		// 1.10 (silo, B1): the native catalog is read through the kept native session of the signed-in server and user
+		if (silo is not null)
+		{
+			NativeReader = key => silo.Has(key) ? (path, cancellationToken) => silo.GetAsync(key, path, cancellationToken) : null;
+			silo.Changed += (_, _) => SiloSwitched();
+		}
 	}
+
+	// 1.10 (silo, B1)
+	/// <summary>
+	/// The native catalog's reader of an account (<see cref="HomeCache.FileKey"/>): a read of Silo's own API through its kept native session;
+	/// null when it has none (a server that isn't Silo, or no native session kept). Tests give their own.
+	/// </summary>
+	internal Func<string, Func<string, CancellationToken, Task<JsonDocument>>?> NativeReader { get; init; } = _ => null;
+
+	/// <summary>The account's one request budget (shared with its Jellyfin-layer reads; tests give their own).</summary>
+	internal Func<string, SiloBudget> NativeBudget { get; init; } = SiloBudget.For;
+
+	/// <summary>The native catalog's whole read at most this often per server and user (a day).</summary>
+	internal TimeSpan NativeWholeEvery { get; init; } = FreshFor;
+
+	/// <summary>A read of what the native catalog added, at most this often (a start, R, a library change).</summary>
+	public static readonly TimeSpan NativeDeltaEvery = TimeSpan.FromMinutes(30);
+
+	/// <summary>How a native read waits between tries (tests shorten it).</summary>
+	internal Func<TimeSpan, CancellationToken, Task>? NativePause { get; init; }
+
+	/// <summary>
+	/// 1.10 (silo, B1): the native session changed (kept, ended, another server's): its catalog is read now when it is due and nothing
+	/// else is reading this user's index.
+	/// </summary>
+	public void SiloSwitched()
+	{
+		string key;
+		lock (_lock)
+		{
+			key = CurrentKey;
+			if (_memoryKey != key || _memory is not { } known || _reading is { IsCompleted: false } && _readingKey == key || NativeDue(key, known, _time.GetUtcNow()) is (false, false))
+			{
+				return;
+			}
+		}
+
+		_ = Read(key, ReadKind.Native);
+	}
+
+	// whether the native catalog is due for this user's index: its whole read (none yet, or a day since the last one began) or what it
+	// added since (NativeDeltaEvery); neither without a native session
+	private (bool Whole, bool Delta) NativeDue(string key, IndexSnapshot known, DateTimeOffset now)
+	{
+		if (known.Entries.Count == 0 || NativeReader(key) is null)
+		{
+			return (false, false);
+		}
+
+		var last = known.Silo?.WholeAt ?? default;
+		if (_reads.TryGetValue(key, out var reads) && reads.LastNative > last)
+		{
+			last = reads.LastNative;
+		}
+
+		var age = now - last;
+		if (last == default || age >= NativeWholeEvery || age < TimeSpan.Zero)
+		{
+			return (true, false); // a time after now (the clock moved back) holds nothing
+		}
+
+		// the review's Major 2: more added than a read of what was added reads: the whole read, brought forward (NativeDeltaEvery from
+		// the last whole one at most)
+		if (known.Silo is { WholeDue: true } && age >= NativeDeltaEvery)
+		{
+			return (true, false);
+		}
+
+		// what was added since reads down to the newest the last whole read saw: none before a whole read finished. The review's Major 2:
+		// NativeDeltaEvery from the last one that began, done or not (one cut at its pages was asked again at every visit)
+		var lastDelta = known.Silo is { } s ? (s.DeltaTriedAt > s.DeltaAt ? s.DeltaTriedAt : s.DeltaAt) : default;
+		var since = now - lastDelta;
+		return (false, known.Silo is { WholeAt: var whole } && whole != default && (since >= NativeDeltaEvery || since < TimeSpan.Zero));
+	}
+	// end 1.10
 
 	/// <summary>
 	/// The review's item 3: Home's first row of this run (<see cref="TextPass.FirstRowShown"/>): a day's read with the saved index
@@ -541,6 +633,8 @@ public sealed class LibraryIndex : IDisposable
 				// 1.8 (P1-2): the people alone when only they are missing (an index saved before 1.8, a people step that didn't
 				// finish), after the check as the played episodes are
 				: PeopleWanting(known) && !(_checkDue && now - _lastCheck >= CheckEvery) ? ReadKind.People
+				// 1.10 (silo, B1): Silo's native catalog alone, when only it is due (its day's whole read, or what it added since)
+				: NativeDue(key, known, now) is not (false, false) && !(_checkDue && now - _lastCheck >= CheckEvery) ? ReadKind.Native
 				: null;
 			if (due is null && _checkDue && now - _lastCheck >= CheckEvery)
 			{
@@ -613,6 +707,10 @@ public sealed class LibraryIndex : IDisposable
 			else if (MarksDue(key) && known.Entries.Count > 0)
 			{
 				kind = ReadKind.Marks;
+			}
+			else if (NativeDue(key, known, _time.GetUtcNow()) is not (false, false))
+			{
+				kind = ReadKind.Native; // 1.10 (silo, B1)
 			}
 			else
 			{
@@ -711,8 +809,8 @@ public sealed class LibraryIndex : IDisposable
 			// 1.8: a read in its people step (its titles in) gives way to a read of the titles (R, a library change): the people come
 			// again after them, lent and planned anew
 			// 1.9: a read of the marks alone gives way to any other read (each brings the marks, or reads them first)
-			if (_reading is { IsCompleted: false } && _readingKey == key && _firstIn is { } running && !(_peoplePhase && kind is not (ReadKind.Plays or ReadKind.People))
-				&& !(_readingKind == ReadKind.Marks && kind != ReadKind.Marks))
+			if (_reading is { IsCompleted: false } && _readingKey == key && _firstIn is { } running && !(_peoplePhase && kind is not (ReadKind.Plays or ReadKind.People or ReadKind.Native))
+				&& !(_readingKind is ReadKind.Marks or ReadKind.Native && kind is not (ReadKind.Marks or ReadKind.Native))) // 1.10: a native read alone gives way too
 			{
 				return running;
 			}
@@ -736,12 +834,12 @@ public sealed class LibraryIndex : IDisposable
 			// 1.7.5 (fx1; stream I's review of 1.7.3): the older format is forgotten when a read of every title is in
 			// (ReadFromServer), not when one begins: 1.7.3 cleared it here, so a failed upgrade read wasn't tried again until a
 			// restart (1.7.2's index, without LibraryIds, stayed till then or the day's read)
-			if (kind is not (ReadKind.Plays or ReadKind.People or ReadKind.Marks) && previous is { } shown && OlderFormat(shown))
+			if (kind is not (ReadKind.Plays or ReadKind.People or ReadKind.Marks or ReadKind.Native) && previous is { } shown && OlderFormat(shown))
 			{
 				_upgradesBegun.Add(key); // 1.9 (review Minor 5): this index's
 			}
 
-			if (kind is not (ReadKind.Plays or ReadKind.People or ReadKind.Marks))
+			if (kind is not (ReadKind.Plays or ReadKind.People or ReadKind.Marks or ReadKind.Native))
 			{
 				_checkDue = false; // its titles answer the check (the played episodes, or the people, alone don't; 1.9: nor the marks)
 			}
@@ -754,7 +852,7 @@ public sealed class LibraryIndex : IDisposable
 			// this one is in, ThisVersionsReadIsIn): an upgrade read that fails or is closed part way doesn't hold the next start
 			// 1.9: a read of the marks alone isn't noted (it held a library change's read for the hour)
 			reads = _reads.GetValueOrDefault(key) ?? new Reads(DateTimeOffset.MinValue, IndexPages.PageSize);
-			if (kind != ReadKind.Marks)
+			if (kind is not (ReadKind.Marks or ReadKind.Native)) // 1.10: nor Silo's native catalog (another API, its own day)
 			{
 				reads = reads with { LastRead = _time.GetUtcNow() };
 			}
@@ -806,6 +904,7 @@ public sealed class LibraryIndex : IDisposable
 			["TitlesPage"] = reads.TitlesPage, // 1.7.3: no PeoplePage (1.7.2 reads its default if it comes back)
 			["Revision"] = reads.Revision, // fix round (BH-173-M1): which version began it
 			["LastWhole"] = reads.LastWhole == default ? null : reads.LastWhole.ToString("O"), // 1.9
+			["LastNative"] = reads.LastNative == default ? null : reads.LastNative.ToString("O"), // 1.10 (silo, B1)
 		}, _homeCache.LoginKey(url, user), since);
 
 	// re-review (Minor): one load per user; a second start-up ask waits for it (it went on without the note, and read)
@@ -838,7 +937,8 @@ public sealed class LibraryIndex : IDisposable
 		{
 			var kept = new Reads(DateTimeOffset.Parse((string)saved["LastRead"]!, System.Globalization.CultureInfo.InvariantCulture),
 				(int?)saved["TitlesPage"] ?? IndexPages.PageSize, (int?)saved["Revision"] ?? 0,
-				(string?)saved["LastWhole"] is { } whole ? DateTimeOffset.Parse(whole, System.Globalization.CultureInfo.InvariantCulture) : default); // 1.9
+				(string?)saved["LastWhole"] is { } whole ? DateTimeOffset.Parse(whole, System.Globalization.CultureInfo.InvariantCulture) : default, // 1.9
+				(string?)saved["LastNative"] is { } native ? DateTimeOffset.Parse(native, System.Globalization.CultureInfo.InvariantCulture) : default); // 1.10
 			lock (_lock)
 			{
 				if (!_reads.TryGetValue(key, out var now) || now.LastRead < kept.LastRead)
@@ -861,7 +961,7 @@ public sealed class LibraryIndex : IDisposable
 		var read = new IndexRead(_client, _time, _logger) { TitlesPageSize = reads.TitlesPage, CheckTimeout = CheckTimeout, PeopleKeptEvery = PeopleKeptEvery };
 		try
 		{
-			if (kind != ReadKind.Marks)
+			if (kind is not (ReadKind.Marks or ReadKind.Native)) // 1.10: a native read alone notes its own (NativeStep)
 			{
 				await KeepReads(key, reads, url, user, since).ConfigureAwait(false); // review M2: a restart within the hour begins no other
 			}
@@ -887,10 +987,11 @@ public sealed class LibraryIndex : IDisposable
 
 				await (changed ? Publish(key, marked, url, user, since) : KeepQuietly(key, previous, marked, url, user, since)).ConfigureAwait(false);
 				firstIn.TrySetResult(marked);
+				await NativeStep(key, LatestOf(key, marked) ?? marked, url, user, since, Current, cancellationToken).ConfigureAwait(false); // 1.10 (silo, B1): a start's read of what Silo added
 				return;
 			}
 
-			if (kind is ReadKind.Plays or ReadKind.People && previous is not null)
+			if (kind is ReadKind.Plays or ReadKind.People or ReadKind.Native && previous is not null)
 			{
 				// 1.9: the marks first, when this run hasn't brought them (these reads come instead of the marks' own)
 				var (marked, changed) = await WithMarks(key, previous, read, always: false, cancellationToken).ConfigureAwait(false);
@@ -941,6 +1042,14 @@ public sealed class LibraryIndex : IDisposable
 				}
 
 				await PeopleStep(key, previous, read, url, user, since, Current, cancellationToken).ConfigureAwait(false);
+				return;
+			}
+
+			if (kind == ReadKind.Native && previous is not null)
+			{
+				// 1.10 (silo, B1): only Silo's native catalog is due: the titles stay, and the index keeps its date
+				firstIn.TrySetResult(previous);
+				await NativeStep(key, previous, url, user, since, Current, cancellationToken).ConfigureAwait(false);
 				return;
 			}
 
@@ -998,12 +1107,14 @@ public sealed class LibraryIndex : IDisposable
 					}
 
 					merged = WithLentPeople(merged with { Key = key }, LatestOf(key, previous)); // 1.8: the new titles' people asked after them
+					merged = SiloOverlay.Apply(merged); // 1.10 (silo, B1): the titles read again keep Silo's native facts
 					LastReadTook = watch.Elapsed;
 					_logger.LogInformation("Library index: a library change read as the titles saved since the last read: {Titles} titles, {Seconds:0.0} s",
 						merged.Entries.Count, watch.Elapsed.TotalSeconds);
 
 					await Publish(key, merged, url, user, since).ConfigureAwait(false);
 					firstIn.TrySetResult(merged);
+					merged = await NativeStep(key, merged, url, user, since, Current, cancellationToken).ConfigureAwait(false); // 1.10 (silo, B1): what Silo added since
 					await PeopleStep(key, merged, read, url, user, since, Current, cancellationToken).ConfigureAwait(false);
 					return;
 				}
@@ -1057,6 +1168,7 @@ public sealed class LibraryIndex : IDisposable
 
 			titles = titles with { Key = key }; // BH-171-m6: whose it is
 			titles = WithLentPeople(titles, LatestOf(key, previous)); // 1.8 (P1-2): shown with the people it had; the rest asked after
+			titles = SiloOverlay.Apply(titles with { Silo = LatestOf(key, previous)?.Silo }); // 1.10 (silo, B1): and with Silo's native facts it had
 			if (previous is not null)
 			{
 				if (read.PlaysFailed)
@@ -1088,6 +1200,7 @@ public sealed class LibraryIndex : IDisposable
 			await EndWhole(key, wholeWas, kept: true, url, user, since).ConfigureAwait(false); // item 3: in: the next waits a day
 			await ThisVersionsReadIsIn(key, url, user, since).ConfigureAwait(false);
 			firstIn.TrySetResult(titles);
+			titles = await NativeStep(key, titles, url, user, since, Current, cancellationToken).ConfigureAwait(false); // 1.10 (silo, B1): behind the titles, before the people
 			await PeopleStep(key, titles, read, url, user, since, Current, cancellationToken).ConfigureAwait(false); // 1.8: behind the titles
 		}
 		catch (OperationCanceledException)
@@ -1117,6 +1230,170 @@ public sealed class LibraryIndex : IDisposable
 			}
 		}
 	}
+
+	// 1.10 (silo, B1)
+	/// <summary>
+	/// Silo's native catalog read into the index shown (rule 1: no page waits for it), in the read that showed it: its whole read when due
+	/// (none yet, a day since the last one began, or brought forward: more added than a read of what was added reads), else what it added
+	/// since (<see cref="NativeDeltaEvery"/> from the last one that began, done or not); with the whole read, films' box sets. A whole read's
+	/// time is kept on this PC once it is done or failed on Silo's side, so one that fails holds the day too. Published when anything new
+	/// came (else its times kept quietly); one that stopped part way on Silo's side keeps what came. One cut short here (R, a close, a
+	/// sign-in elsewhere) is let go and holds no day: the next read asks again. Nothing without a native session. Returns the index as it
+	/// is after it (the one shown when nothing changed).
+	/// </summary>
+	private async Task<IndexSnapshot> NativeStep(string key, IndexSnapshot shown, string url, Guid user, long since, Func<bool> current, CancellationToken cancellationToken)
+	{
+		if (NativeReader(key) is not { } get)
+		{
+			return shown;
+		}
+
+		long signIns;
+		var now = _time.GetUtcNow();
+		var (whole, delta) = (false, false);
+		lock (_lock)
+		{
+			(whole, delta) = NativeDue(key, shown, now);
+			if (!whole && !delta)
+			{
+				return shown;
+			}
+
+			signIns = _signIns;
+			if (_readingCancel is { } running && running.Token == cancellationToken)
+			{
+				_peoplePhase = true; // past its titles: R reads them again (MarkStale)
+			}
+		}
+
+		var read = new SiloCatalogRead(get, NativeBudget(key), _time, _logger) { Pause = NativePause ?? Task.Delay };
+		var silo = shown.Silo ?? SiloIndex.Empty;
+		var changed = 0;
+		DateTimeOffset? wholeWas = null;
+		try
+		{
+			if (delta)
+			{
+				(silo, _, _, changed) = await read.DeltaAsync(shown, cancellationToken).ConfigureAwait(false);
+				// the review's Major 2: more added than its pages read: the whole read comes forward now, not more reads of what was added
+				whole = silo.WholeDue && NativeWholeForward(key, now);
+			}
+
+			if (whole)
+			{
+				wholeWas = NoteNativeWhole(key, now);
+				int wholeChanged;
+				bool complete;
+				(silo, complete, _, wholeChanged) = await read.WholeAsync(shown with { Silo = silo }, cancellationToken).ConfigureAwait(false);
+				changed += wholeChanged;
+				if (complete)
+				{
+					var boxed = await read.BoxSetsAsync(shown, silo, cancellationToken).ConfigureAwait(false);
+					changed += boxed.Facts.Count(x => x.Value.BoxSet is not null && !(silo.Facts.TryGetValue(x.Key, out var was) && was.BoxSet == x.Value.BoxSet));
+					silo = boxed;
+				}
+
+				// the review's Minor 2: kept on this PC only now, the read done or failed on Silo's side (a close part way holds nothing)
+				await KeepNativeNote(key, url, user, since).ConfigureAwait(false);
+			}
+		}
+		catch (OperationCanceledException)
+		{
+			// cut short by a close, R or a sign-in elsewhere: no day held. The note on this PC was never written with this read's time;
+			// the one in memory is the one before again
+			RollBackNativeNote(key, wholeWas);
+			_logger.LogInformation("Library index: Silo's native catalog read was cut short");
+			return shown;
+		}
+		catch (Exception ex)
+		{
+			_logger.LogWarning("Library index: Silo's native catalog read failed ({Error}); asked again later", ex.GetType().Name);
+			return shown;
+		}
+
+		if (ReferenceEquals(silo, shown.Silo ?? SiloIndex.Empty))
+		{
+			return shown; // nothing came
+		}
+
+		var latest = LatestOf(key, shown) ?? shown;
+		var made = SiloOverlay.Apply(latest with { Silo = silo }, latest.Silo); // the review's Minor 11: newer native values replace older ones
+		if (current() && changed == 0)
+		{
+			// what was added since brought nothing new: its time is kept quietly (no page made again for it)
+			await KeepQuietly(key, latest, made, url, user, since).ConfigureAwait(false);
+			return LatestOf(key, made) ?? made;
+		}
+
+		if (current())
+		{
+			await Publish(key, made, url, user, since).ConfigureAwait(false);
+			return made;
+		}
+
+		if (KeepInMemory(key, made, shown, signIns) is { } revision)
+		{
+			await Save(key, made, revision, url, user, since).ConfigureAwait(false);
+		}
+
+		return shown;
+	}
+
+	// the time a whole native read begins, in memory (KeepNativeNote keeps it on this PC once it is done); the time the one before began
+	private DateTimeOffset? NoteNativeWhole(string key, DateTimeOffset now)
+	{
+		lock (_lock)
+		{
+			var reads = _reads.GetValueOrDefault(key) ?? new Reads(DateTimeOffset.MinValue, IndexPages.PageSize);
+			_reads[key] = reads with { LastNative = now };
+			return reads.LastNative;
+		}
+	}
+
+	private Task KeepNativeNote(string key, string url, Guid user, long since)
+	{
+		Reads reads;
+		lock (_lock)
+		{
+			if (!_reads.TryGetValue(key, out var now))
+			{
+				return Task.CompletedTask;
+			}
+
+			reads = now;
+		}
+
+		return KeepReads(key, reads, url, user, since); // a restart within the day begins no other
+	}
+
+	private void RollBackNativeNote(string key, DateTimeOffset? was)
+	{
+		if (was is not { } before)
+		{
+			return;
+		}
+
+		lock (_lock)
+		{
+			if (_reads.TryGetValue(key, out var reads))
+			{
+				_reads[key] = reads with { LastNative = before };
+			}
+		}
+	}
+
+	// the review's Major 2: a whole read brought forward (more added than a read of what was added reads) waits NativeDeltaEvery from
+	// the last whole read that began, so a server adding faster than that is read whole at most twice an hour, not at each visit
+	private bool NativeWholeForward(string key, DateTimeOffset now)
+	{
+		lock (_lock)
+		{
+			var last = _reads.TryGetValue(key, out var reads) ? reads.LastNative : default;
+			return last == default || now - last >= NativeDeltaEvery || now < last;
+		}
+	}
+
+	// end 1.10
 
 	// 1.8 (P1-2, stream a)
 	/// <summary>
@@ -1473,7 +1750,8 @@ public sealed class LibraryIndex : IDisposable
 		login,
 		snapshot.TitlesAt.ToString("O"), // 1.9
 		snapshot.RemovalsDue, // 1.9
-		snapshot.MarksAt.ToString("O")); // 1.9 (the review's item 6)
+		snapshot.MarksAt.ToString("O"), // 1.9 (the review's item 6)
+		snapshot.Silo); // 1.10 (silo, B1)
 
 	/// <summary>
 	/// 1.9: the revision an index is saved as: what its data is, not this version's. An index loaded from 1.8.1's file and saved
@@ -1481,14 +1759,16 @@ public sealed class LibraryIndex : IDisposable
 	/// the next start would take it as read and never keep its titles' matchable keywords.
 	/// </summary>
 	internal static int RevisionOf(IndexSnapshot snapshot) => !snapshot.BackingKnown ? 0 : !snapshot.KeywordsKnown ? BackingRevision : FormatRevision;
+	// 1.10: an index loaded from revision 4 is saved as 5: its countries are named as it loads (Load), and nothing else of 5 needs a read
 
 	private sealed record SavedDocument(int Version, string ReadAt, bool HasPeople, IReadOnlyList<IndexLibrary> Libraries, IReadOnlyList<IndexEntry> Entries,
 		IReadOnlyDictionary<Guid, SeriesPlays> SeriesPlays, string? Check, bool PeopleDue, IReadOnlyList<Guid> PeopleToAsk, int Revision, bool PlaysDue, string? Login,
-		string TitlesAt, bool RemovalsDue, string MarksAt);
+		string TitlesAt, bool RemovalsDue, string MarksAt, SiloIndex? Silo);
 
 	// 1.7.1: the saved index read straight into its records (a 1.6.1 index of 34,001 titles is a 40 MB file)
 	private sealed record Saved(int Version, string ReadAt, bool HasPeople, List<IndexLibrary>? Libraries, List<IndexEntry>? Entries, Dictionary<Guid, SeriesPlays>? SeriesPlays, string? Check,
-		bool PeopleDue = false, int Revision = 0, bool PlaysDue = false, List<Guid>? PeopleToAsk = null, string? TitlesAt = null, bool RemovalsDue = false, string? MarksAt = null);
+		bool PeopleDue = false, int Revision = 0, bool PlaysDue = false, List<Guid>? PeopleToAsk = null, string? TitlesAt = null, bool RemovalsDue = false, string? MarksAt = null,
+		SiloIndex? Silo = null); // 1.10 (silo, B1)
 
 	private async Task<IndexSnapshot?> Load(string key)
 	{
@@ -1511,16 +1791,23 @@ public sealed class LibraryIndex : IDisposable
 			// read began at every start after the update and from its first page each time, a whole read of the server the user
 			// uses at every short session; the day's read (within 24 hours) brings revision 4, and the categories that need its
 			// keywords wait until then (MicroGenreVerdict.WaitsForKeywords)
-			return new IndexSnapshot(saved.Libraries ?? [], Once(saved.Entries ?? []), saved.SeriesPlays ?? [], saved.HasPeople,
+			var entries = Once(saved.Entries ?? []);
+			if (saved.Revision < FormatRevision)
+			{
+				entries = Named(entries); // 1.10 (silo, B1): the countries an older index kept as codes, named
+			}
+
+			return new IndexSnapshot(saved.Libraries ?? [], entries, saved.SeriesPlays ?? [], saved.HasPeople,
 				DateTimeOffset.Parse(saved.ReadAt, System.Globalization.CultureInfo.InvariantCulture))
 			{
 				Check = saved.Check, PeopleDue = saved.PeopleDue, PlaysDue = saved.PlaysDue, Key = key, PeopleToAsk = saved.PeopleToAsk ?? [], // 1.8
 				BackingKnown = saved.Version == FormatVersion && saved.Revision >= BackingRevision, // fix round (BH-173-M1); 1.9: since revision 3
-				KeywordsKnown = saved.Version == FormatVersion && saved.Revision >= FormatRevision, // 1.9: the matchable keywords, revision 4
+				KeywordsKnown = saved.Version == FormatVersion && saved.Revision >= KeywordsRevision, // 1.9: the matchable keywords, revision 4
 				// 1.9 (the index's load): since when a read of what changed asks (an older file: its ReadAt), and removals due
 				TitlesAt = saved.TitlesAt is { } titlesAt ? DateTimeOffset.Parse(titlesAt, System.Globalization.CultureInfo.InvariantCulture) : default,
 				RemovalsDue = saved.RemovalsDue,
 				MarksAt = saved.MarksAt is { } marksAt ? DateTimeOffset.Parse(marksAt, System.Globalization.CultureInfo.InvariantCulture) : default, // the review's item 6
+				Silo = saved.Silo, // 1.10 (silo, B1)
 			};
 		}
 		catch (Exception ex)
@@ -1571,6 +1858,20 @@ public sealed class LibraryIndex : IDisposable
 		}
 
 		return once;
+	}
+
+	// 1.10 (silo, B1): each title's countries as the rules name them (an index of revision 4 or older kept Silo's codes)
+	private static List<IndexEntry> Named(List<IndexEntry> entries)
+	{
+		for (var i = 0; i < entries.Count; i++)
+		{
+			if (entries[i] is { } entry && CountryNames.Named(entry.Countries) is var named && !ReferenceEquals(named, entry.Countries))
+			{
+				entries[i] = entry with { Countries = named };
+			}
+		}
+
+		return entries;
 	}
 
 	// 1.7.3: the libraries an entry is in, its first first (an index saved before 1.7.3 has LibraryId alone)

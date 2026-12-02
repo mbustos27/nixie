@@ -30,7 +30,7 @@ public sealed class FranchiseBuilder : ISmartCollectionBuilder
 		// 1.7 keyless: TMDb's own name for the franchise when its export file is on; else the name from the films. 1.9 (the
 		// owner's library, fix 6): a name two franchises share takes its years ("Godzilla (1954–1975)"), counted over every
 		// franchise of two films or more, boxed or published or not, so a pin, a title page and the Collections page name it alike
-		string? TmdbName(string key) => context.Outside.FranchiseNames.TryGetValue(key, out var tmdbName) ? tmdbName : null;
+		string? TmdbName(string key) => context.Outside.FranchiseNames.TryGetValue(key, out var tmdbName) ? tmdbName : SiloOverlay.BoxSetName(context.Index, key); // 1.10 (silo, B1): else Silo's box set's
 		string NameOf(IGrouping<string, IndexEntry> g) => TmdbName(g.Key) is { } tmdb && FranchiseNames.FromTmdb(tmdb) is { Length: > 0 } named
 			? named
 			: FranchiseNames.Name(Make.ByRelease(g));

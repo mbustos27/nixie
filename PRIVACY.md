@@ -1,6 +1,6 @@
 # Nixie's privacy policy
 
-*Last updated for Nixie 1.7 (November 2026).*
+*Last updated for Nixie 1.10 (December 2026).*
 
 Nixie is a free, open-source (GPL-3.0) Windows app for watching films and shows from a Jellyfin server. It has no account of its own, no
 analytics, no telemetry and no crash reporting. **Nixie collects nothing about you.** What it keeps, it keeps on your PC,
@@ -16,6 +16,13 @@ in Nixie's data folder (`%LOCALAPPDATA%\Nixie`), and on the Jellyfin server you 
   download to GitHub's file host, `release-assets.githubusercontent.com`) in the background; a portable copy only opens
   the release page. Nothing else is sent to GitHub.
 - **YouTube, for trailers**, when you play one.
+- **TMDb, for trailers the server doesn't list** (on by default; **Settings → Playback → Look up trailers on TMDb** turns
+  it off). Only when you press Trailer on a film or show that the server gives no trailer for, Nixie asks TMDb
+  (`api.themoviedb.org`) for the title and its videos. It sends the title's TMDb ID, whether it's a film or a show, and
+  the languages it looks for (Windows' display language, then English, then the title's original language), with Nixie's
+  TMDb key in the request's `Authorization` header (your own token only if this copy of Nixie has no key or TMDb refused
+  it). Nothing is sent when a page shows the Trailer button. Nixie keeps TMDb's answer in memory for up to a day and
+  forgets it when it closes. The trailer it finds plays from YouTube, as above.
 - **Look up intros online** (off until you turn it on): TheIntroDB, AniSkip and arm.haglund.dev get the show's public id,
   the season, the episode and its length. Nothing else.
 - **Look up lists online** (each source off until you turn it on): see below.
@@ -65,7 +72,7 @@ Settings' "What is sent" card for each source says the same. Nixie never shows a
 
 Turn the source off in **Settings → Look up lists online**. Nixie stops asking it at once and stops showing its rows;
 turning Trakt or TMDb trending off also deletes the lists Nixie saved from it. **Remove** next to the TMDb token forgets
-your token. The other switches above (updates, intros) work the same way. Nixie talks to your Jellyseerr only while you
+your token. The other switches above (updates, intros, trailers from TMDb) work the same way. Nixie talks to your Jellyseerr only while you
 use its page.
 
 ## How to delete what is kept

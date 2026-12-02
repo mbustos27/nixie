@@ -160,6 +160,101 @@ public sealed partial class TrailerTheater : Grid
 		return true;
 	}
 
+	// 1.10 trailer (B11)
+	/// <summary>How the theatre was opened (the keyboard or a click): the focus TMDb's answer gives Close when it takes the screen.</summary>
+	private FocusState _openHow = FocusState.Programmatic;
+
+	/// <summary>
+	/// Nixie 1.10 (B11): opens the theatre with Nixie's "Looking for a trailer" while TMDb is asked (the press visibly does
+	/// something, and Esc, Close, Back and a click on the dim close it as ever). Returns the ticket that lets TMDb's answer take
+	/// the screen's place (<see cref="ContinueWithVideo"/>, <see cref="ContinueWithMessage"/>) only while this same opening is up;
+	/// null when it cannot open (the player is open, the window is not up).
+	/// </summary>
+	public long? OpenLooking(TrailerMessage message, string? title, Control? returnTo, FocusState how)
+	{
+		if (!Begin(title, returnTo))
+		{
+			return null;
+		}
+
+		var generation = _generation;
+		_openHow = how;
+		Log()?.LogInformation("[trailer] theatre opened (looking on TMDb, {Theme} frame)", FrameKind());
+		ShowMessage(message, "looking on TMDb");
+		Show(generation, how);
+		return _state.Ticket;
+	}
+
+	/// <summary>
+	/// TMDb found <paramref name="videoId"/>: it plays in the theatre opened by <see cref="OpenLooking"/> (<paramref name="ticket"/>),
+	/// in the message's place. False, and nothing happens, when that theatre was closed (or another opened) meanwhile.
+	/// </summary>
+	public bool ContinueWithVideo(long ticket, string videoId)
+	{
+		if (!IsOpenFor(ticket) || !Trailers.IsVideoId(videoId))
+		{
+			return false;
+		}
+
+		_embedBase = EmbedBase();
+		var embed = Trailers.EmbedUri(videoId, _embedBase);
+		Log()?.LogInformation("[trailer] TMDb's trailer plays in the theatre (embed {Host} in Nixie's page {Page}, {Theme} frame)", embed.Host, Trailers.WrapperHost, FrameKind());
+		KeepKeyboardInside();
+		ClearContent();
+		_web = new WebView2 { DefaultBackgroundColor = Color.FromArgb(255, 0, 0, 0) };
+		AutomationProperties.SetName(_web, _state.AutomationName);
+		_frame.Content = _web;
+		Resize();
+		_ = LoadAsync(_web, _generation, videoId);
+		return true;
+	}
+
+	/// <summary>
+	/// TMDb's answer is a message ("No trailer found", the switch off, what failed): it takes the "Looking" message's place in
+	/// the theatre of <paramref name="ticket"/>. False when that theatre was closed meanwhile.
+	/// </summary>
+	public bool ContinueWithMessage(long ticket, TrailerMessage message)
+	{
+		if (!IsOpenFor(ticket))
+		{
+			return false;
+		}
+
+		KeepKeyboardInside();
+		ShowMessage(message, "TMDb's answer");
+		return true;
+	}
+
+	private bool IsOpenFor(long ticket) => _state.Holds(ticket);
+
+	/// <summary>
+	/// Before the "Looking" message goes: the keyboard on it (its Close) moves to the frame's Close first, so taking the
+	/// message away never drops the keyboard outside the theatre (or nowhere).
+	/// </summary>
+	private void KeepKeyboardInside()
+	{
+		if (_message is not { } message || XamlRoot is null || FocusManager.GetFocusedElement(XamlRoot) is not DependencyObject focused || IsUnder(focused, message))
+		{
+			var how = _openHow is FocusState.Unfocused or FocusState.Pointer ? FocusState.Programmatic : _openHow;
+			var took = Place(() => _frame.FocusClose(how));
+			Log()?.LogInformation("[trailer] keyboard to the theatre's Close before TMDb's answer: {Took}", took);
+		}
+	}
+
+	private static bool IsUnder(DependencyObject element, DependencyObject ancestor)
+	{
+		for (var node = element; node is not null; node = VisualTreeHelper.GetParent(node))
+		{
+			if (ReferenceEquals(node, ancestor))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+	// end 1.10 trailer
+
 	/// <summary>Opens the window's state for a trailer (false while the player is open); a new generation either way it opens.</summary>
 	private bool Begin(string? title, Control? returnTo)
 	{
@@ -472,7 +567,7 @@ public sealed partial class TrailerTheater : Grid
 
 		_message = view;
 		_frame.Content = view;
-		Log()?.LogInformation("[trailer] Nixie's message ({Why}): {Text} [{Link}]", why, message.AutomationText, message.LinkText);
+		Log()?.LogInformation("[trailer] Nixie's message ({Why}): {Text} [{Link}]", why, message.AutomationText, message.LinkText ?? "Close only");
 		var generation = _generation;
 		void Focus()
 		{

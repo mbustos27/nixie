@@ -212,7 +212,8 @@ public sealed partial class VideoPlayerViewModelMpvTests
 
 		Assert.False(vm.IsMpvVideoVisible);
 		Assert.True(vm.HasMpvMessage);
-		Assert.Equal("MPV: " + words, vm.MpvMessage);
+		Assert.Equal(words, vm.MpvMessage); // 1.10.0: Nixie's own words, no "MPV:" before them
+		Assert.DoesNotContain("MPV", vm.MpvMessage, StringComparison.Ordinal);
 		Assert.True(vm.MpvMessageIsError);
 	}
 
@@ -256,7 +257,7 @@ public sealed partial class VideoPlayerViewModelMpvTests
 		Assert.True(vm.IsMpvStartScreenVisible); // the page with its Go back button
 		Assert.False(vm.IsMpvStarting);
 		Assert.Equal("Go back", vm.MpvLeaveText);
-		Assert.Equal("MPV: the server has no version of this that can play here", vm.MpvMessage);
+		Assert.Equal("the server has no version of this that can play here", vm.MpvMessage);
 		Assert.False(vm.HasMpvNotice);
 
 		await PushState(vm, "idle", null); // the backend going idle ends nothing: the words stay
@@ -303,7 +304,7 @@ public sealed partial class VideoPlayerViewModelMpvTests
 		vm.OnMpvEvent(vm.MpvGeneration, new BridgeEvent("error", new JsonObject { ["code"] = "mpv_failed", ["message"] = "the server has no version of this that can play here", ["fatal"] = false }));
 
 		Assert.False(vm.IsMpvVideoVisible);
-		Assert.Equal("MPV: the server has no version of this that can play here", vm.MpvMessage);
+		Assert.Equal("the server has no version of this that can play here", vm.MpvMessage);
 		Assert.False(vm.HasMpvNotice);
 		Assert.Equal("Go back", vm.MpvLeaveText);
 		Assert.True(vm.IsMpvStartScreenVisible);

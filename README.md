@@ -92,7 +92,8 @@ address. If that address is on another host, Nixie shows it and asks first. Chec
 - **A TV diary.** Episodes are logged when you finish them, with half-star ratings and reviews, kept on your PC.
 - **Keyboard, mouse and Narrator.** Shortcuts everywhere (press **?** for the list), back and forward on mouse buttons
   4 and 5, and every card and button read by name.
-- **Private by default.** No account, analytics or telemetry. Online lookups stay off until you turn them on.
+- **Private by default.** No account, analytics or telemetry. Online lookups stay off until you turn them on, except
+  Trailer: pressing it on a title the server has no trailer for asks TMDb (**Settings → Playback** turns that off).
 
 Everything it does: [docs/FEATURES.md](docs/FEATURES.md). Every key: [docs/SHORTCUTS.md](docs/SHORTCUTS.md).
 
@@ -163,8 +164,9 @@ issues live in [mbustos27/nixie-tv](https://github.com/mbustos27/nixie-tv).
 
 ## Outside services
 
-What Nixie sends to GitHub for update checks, to YouTube for trailers, and to Trakt, TMDB and the other outside
-sources (each off until you turn it on) is in [PRIVACY.md](PRIVACY.md).
+What Nixie sends to GitHub for update checks, to YouTube for trailers, to TMDB to find a trailer the server doesn't list
+(only when you press Trailer; **Settings → Playback → Look up trailers on TMDb** turns it off), and to Trakt, TMDB and
+the other outside list sources (each off until you turn it on) is in [PRIVACY.md](PRIVACY.md).
 
 Nixie uses Trakt but is not endorsed or certified by Trakt.
 
