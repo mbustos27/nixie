@@ -17,7 +17,10 @@ Playback (protocol v3):
 - DELETE /playback/{sid} {installation_id, stop_id (a UUID), sequence?, position?}: the first stop wins and is stored; every later one,
   any stop_id, replays it (outcome replayed). Reports: outer.reports gets NativeStart, NativeProgress and NativeStop (position in ticks).
 - POST /playback/{sid}/replan: a whole new plan for the same session (new plan_id and stream reference), idempotent on
-  replan_request_id plus the body; a failed_plan_id that isn't the current plan is 409.
+  replan_request_id plus the body; a failed_plan_id that isn't the current plan is 409. 1.11.2: native_replan_terminal (a reason; ""
+  off) refuses every replan as Silo refuses a change it can't make: 200 adaptation_unavailable with terminal {reason, retryable
+  false}; the session goes on with the plan it had (its progress and stop as before). native_replan_media_fails (true) takes a
+  replan, but its new plan's media then answers 500 (a stream the player can't load): the session stays open until a stop.
 Media: the plan's URLs carry a signed stream reference st that alone authorizes the session's media while the session and its login
 session live (native_st_ttl, 24 h); a Bearer or token= works too. GET /stream/{sid} is the fake's test video (Range honoured; a
 server_remux_progressive stream answers 200 from the start whatever the Range); /playback/transcode/{sid}/master.m3u8 is a static
@@ -628,6 +631,19 @@ def replan(outer, h, psid, profile):
         if not isinstance(pos, (int, float)) or pos < 0:
             return sn.invalid(h, "body.position_seconds", "out_of_range", "position_seconds is 0 or more")
         op = body.get("operation") or "failure_recovery"
+        refuse = str(sn.mode(outer, "native_replan_terminal", "") or "")
+        if refuse:
+            # 1.11.2: the change refused; the session and its plan stay as they were
+            decision = _decision(play, terminal={"reason": refuse, "retryable": False,
+                                                 "message": "The server can't make this change for this play."})
+            play["replans"][rid] = (digest, decision)
+            play["last_seen"] = time.time()
+            with outer.lock:
+                outer.reports.append({"kind": "NativeReplan", "operation": op, "refused": refuse, "item": play["item_id"],
+                                      "play_session": psid, "position": int(float(pos) * 10_000_000), "client": "native",
+                                      "t": round(time.time(), 3)})
+            h.extra = {"play_session": psid, "operation": op, "terminal": refuse}
+            return h._json(200, decision)
         quality = str(body.get("quality_preference") or "auto")
         delivery = play["delivery"]
         if any(r["label"] == quality for r in RUNGS):
@@ -639,6 +655,8 @@ def replan(outer, h, psid, profile):
             delivery = "server_transcode_hls"   # a route that failed falls back to a transcode
         tracks = body.get("selected_tracks") if isinstance(body.get("selected_tracks"), dict) else {}
         play["last_seen"] = time.time()
+        if sn.mode(outer, "native_replan_media_fails", False):
+            play["media_fails"] = True   # 1.11.2: the new plan's stream can't be loaded
         plan = _plan(outer, play, delivery, float(pos), tracks, quality)
         decision = _decision(play, plan)
         play["replans"][rid] = (digest, decision)
@@ -710,6 +728,10 @@ def _media_auth(outer, h, psid):
         how = "st"
     if play["ended"]:
         sn.problem(h, 410, "playback_session_ended", "The playback session ended.")
+        return None
+    if play.get("media_fails"):
+        h.extra = {"play_session": psid, "problem": "replan_media_fails"}
+        sn.problem(h, 500, "internal_error", "The stream could not be made.")
         return None
     h.extra = {"play_session": psid, "auth": how}
     return play

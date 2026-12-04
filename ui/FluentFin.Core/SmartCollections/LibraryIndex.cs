@@ -56,7 +56,7 @@ namespace FluentFin.Core.SmartCollections;
 /// (<see cref="IndexRead.MarksAsync"/>, <see cref="WithMarks"/>): a play on another device shows after R.
 /// </para>
 /// </summary>
-public sealed class LibraryIndex : IDisposable
+public sealed partial class LibraryIndex : IDisposable
 {
 	public static readonly TimeSpan FreshFor = TimeSpan.FromDays(1);
 
@@ -527,6 +527,9 @@ public sealed class LibraryIndex : IDisposable
 		_files = new UserFiles(folder, homeCache, logger);
 		_files.Deleted += Drop;
 		_readsFiles = new UserFiles(Path.Combine(folder, "Reads"), homeCache, logger); // review M2: forgotten with the index
+		_limitsFiles = new UserFiles(Path.Combine(folder, "Limits"), homeCache, logger); // 1.11.2: the age limits it was read under
+		homeCache.SigningIn += (url, user) => BeginLimitsCheck(HomeCache.FileKey(url, user)); // 1.11.2: sign-in, restore, profile switch
+		homeCache.SavedNixieRows = SavedRowsAllowed; // 1.11.2: Home's saved Made by Nixie rows only once that check kept the index
 		// BH-171-m7: a sign-out ends the index's asking for that user (a late ask started a read with the ended sign-in), and
 		// the next sign-in starts it again
 		homeCache.Forgetting += (url, user) =>
@@ -763,6 +766,7 @@ public sealed class LibraryIndex : IDisposable
 
 		if (known is null)
 		{
+			await LimitsSettledAsync(key).ConfigureAwait(false); // 1.11.2: an index read under looser age limits is never shown
 			var watch = Stopwatch.StartNew();
 			var since = _files.Generation;
 			await LoadReads(key).ConfigureAwait(false); // review M2: when a read last began, before deciding on another
@@ -1391,6 +1395,7 @@ public sealed class LibraryIndex : IDisposable
 			}
 
 			// 1.11 (silo, S3): on a native sign-in the titles' own pages carry Silo's facts: the index's only whole read of the catalog
+			var readUnder = await LimitsAtReadAsync(key, cancellationToken).ConfigureAwait(false); // 1.11.2 (the review's Minor 3): as it begins
 			var facts = native?.IndexReads.BeginFacts();
 			IndexSnapshot? titles;
 			try
@@ -1451,6 +1456,7 @@ public sealed class LibraryIndex : IDisposable
 			}
 
 			await saving.ConfigureAwait(false);
+			await KeepLimits(key, readUnder, url, user, since).ConfigureAwait(false); // 1.11.2: every title, read under these age limits
 			await EndWhole(key, wholeWas, kept: true, url, user, since).ConfigureAwait(false); // item 3: in: the next waits a day
 			await ThisVersionsReadIsIn(key, url, user, since).ConfigureAwait(false);
 			firstIn.TrySetResult(titles);

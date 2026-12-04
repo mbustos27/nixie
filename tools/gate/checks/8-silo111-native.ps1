@@ -13,6 +13,10 @@
 #   next     a season's first episode, the Next media key starts the second: one stop for the first, a start for the second
 #   tracks   on a transcode, an audio track change and a quality change, each a replan
 #   refresh  a short-lived access token (FAKESERVER_SILO native_token_ttl) expires mid-play: refreshed, progress goes on, one stop
+#   lost     (1.11.2) on a transcode, Audio > Japanese: Silo takes the replan, the player can't load its stream
+#            (native_replan_media_fails): Nixie stops the session itself, one DELETE at the last spot Silo took
+#   refused  (1.11.2) on a transcode, Audio > Japanese asks a replan Silo refuses (FAKESERVER_SILO native_replan_terminal): the
+#            video goes on in the same session, and leaving sends exactly one stop
 #   link     (1.11.1) a short-lived stream link (FAKESERVER_SILO native_st_ttl): before it runs out the player restarts at its spot on a
 #            new plan (refresh_stream, a seek_reanchor replan of the same session), and the play goes on past the first link's end
 #   refusal  a film Silo can't play (native_delivery terminal): words, never "Jellyfin", Go back to the film
@@ -517,6 +521,101 @@ switch ($sxCase) {
                 Start-Sleep -Seconds 4
             }
             Sx-Leave $sxP.At $sxP.Start.play_session
+        }
+    }
+    'lost' {
+        # 1.11.2: Silo takes a mid-play change (a replan), but the player can't load its new stream (FAKESERVER_SILO
+        # native_replan_media_fails): mpv's stop() sends nothing after an aborted load, so Nixie stops the session itself (the
+        # backend's `reported` failed): exactly one DELETE, at the last spot Silo took, and none more after Back
+        $sxP = Sx-PlayFilm
+        if ($sxP -and $sxP.Start) {
+            $env:NIXIE_MATRIX_ONLY = 'helpers'
+            . (Join-Path $PSScriptRoot '..\..\ui-harness\offscreen\then-keys-matrix.ps1')
+            $env:NIXIE_MATRIX_ONLY = $null
+            function Sx-Bar([string]$Id) { $e = Find-Ui -Id $Id; if (-not $e) { KM-OvMove; $e = Wait-Until { Find-Ui -Id $Id } -Seconds 3 -PollMs 100 }; $e }
+            Start-Sleep -Seconds 5
+            KM-SetWindowed
+            KM-HomeKeyboard
+            $sxSid = $sxP.Start.play_session
+            $sxAt = Get-Epoch
+            $sxWhy = ''
+            $sxB = Sx-Bar 'TracksButton'
+            if ($sxB) {
+                [void](Invoke-Element $sxB)
+                [void](Wait-Until { if ((Find-Ui -Id 'TracksMenu') -or (Find-Ui -Name 'Audio: ' -Type 'Button' -Contains)) { $true } } -Seconds 4 -PollMs 150)
+                $sxG = Find-Ui -Id 'AudioTracks'
+                $sxItem = if ($sxG) {
+                    @($sxG.FindAll([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::RadioButton))) |
+                        Where-Object { $_.Current.Name.StartsWith('Japanese') }) | Select-Object -First 1
+                }
+                else {
+                    @([OffscreenUi]::Where($script:hwnd, $script:ui.Id, (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button))) |
+                        Where-Object { try { $_.Cached.Name.StartsWith('Audio: Japanese') -and -not $_.Cached.IsOffscreen } catch { $false } }) | Select-Object -First 1
+                }
+                if ($sxItem) { [void](Invoke-Element $sxItem) } else { $sxWhy = "the menu lists no 'Japanese'" }
+                [void](KM-Press 'Esc')
+            }
+            else { $sxWhy = 'no Audio and subtitles button'; Shot 'silo111-lost-no-audio-button' }
+            $sxRe = Wait-Until { S111-Reports 'NativeReplan' $sxAt | Where-Object { $_.play_session -eq $sxSid } | Select-Object -First 1 } -Seconds 20 -PollMs 300
+            $sxStop = Wait-Until { S111-Reports 'NativeStop' $sxAt | Where-Object { $_.play_session -eq $sxSid } | Select-Object -First 1 } -Seconds 45 -PollMs 500
+            $sxBefore = @(S111-Reports 'NativeProgress' $sxP.At | Where-Object { $_.play_session -eq $sxSid -and $sxRe -and [double]$_.t -le [double]$sxRe.t }) | Select-Object -Last 1
+            $sxOwn = if ($sxStop -and $sxStop.sample) { [double]$sxStop.sample.position / 1e7 } else { -1 }
+            $sxPrev = if ($sxBefore) { [double]$sxBefore.position / 1e7 } else { -1 }
+            Shot 'silo111-lost'
+            S111-Check $sxCase 'Silo takes the replan and the player can''t load its stream: Nixie stops the session itself, at the last spot Silo took' `
+                ([bool]$sxRe -and [bool]$sxStop -and $sxOwn -ge 0 -and $sxPrev -ge 0 -and [Math]::Abs($sxOwn - $sxPrev) -le 1) `
+                $(if ($sxWhy) { $sxWhy } else { "replan $(if ($sxRe) { $sxRe.operation } else { 'none' }); stop $(if ($sxStop) { 'sent' } else { 'none in 45 s' }); its sample {0:N1} s; the last progress Silo took before the replan {1:N1} s" -f $sxOwn, $sxPrev })
+            Key 0xA6
+            Start-Sleep -Seconds 4
+            $sxAll = @(Get-Requests $sxP.At | Where-Object { $_.route -eq 'native-playback-stop' })
+            $sxStarts = @(S111-Reports 'NativeStart' $sxP.At)
+            S111-Check $sxCase 'the play ends with exactly one DELETE, and no new start' ($sxAll.Count -eq 1 -and $sxStarts.Count -eq 1) "$($sxAll.Count) DELETE(s); $($sxStarts.Count) start(s)"
+        }
+    }
+    'refused' {
+        # 1.11.2: a mid-play change Silo refuses (a terminal replan): the play goes on with the plan it had, and its one stop is the leave's
+        $sxP = Sx-PlayFilm
+        if ($sxP -and $sxP.Start) {
+            $env:NIXIE_MATRIX_ONLY = 'helpers'
+            . (Join-Path $PSScriptRoot '..\..\ui-harness\offscreen\then-keys-matrix.ps1')
+            $env:NIXIE_MATRIX_ONLY = $null
+            function Sx-Bar([string]$Id) { $e = Find-Ui -Id $Id; if (-not $e) { KM-OvMove; $e = Wait-Until { Find-Ui -Id $Id } -Seconds 3 -PollMs 100 }; $e }
+            Start-Sleep -Seconds 5
+            KM-SetWindowed
+            KM-HomeKeyboard
+            $sxSid = $sxP.Start.play_session
+            $sxAt = Get-Epoch
+            $sxWhy = ''
+            $sxB = Sx-Bar 'TracksButton'
+            if ($sxB) {
+                [void](Invoke-Element $sxB)
+                [void](Wait-Until { if ((Find-Ui -Id 'TracksMenu') -or (Find-Ui -Name 'Audio: ' -Type 'Button' -Contains)) { $true } } -Seconds 4 -PollMs 150)
+                $sxG = Find-Ui -Id 'AudioTracks'
+                $sxItem = if ($sxG) {
+                    @($sxG.FindAll([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::RadioButton))) |
+                        Where-Object { $_.Current.Name.StartsWith('Japanese') }) | Select-Object -First 1
+                }
+                else {
+                    @([OffscreenUi]::Where($script:hwnd, $script:ui.Id, (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button))) |
+                        Where-Object { try { $_.Cached.Name.StartsWith('Audio: Japanese') -and -not $_.Cached.IsOffscreen } catch { $false } }) | Select-Object -First 1
+                }
+                if ($sxItem) { [void](Invoke-Element $sxItem) } else { $sxWhy = "the menu lists no 'Japanese'" }
+                [void](KM-Press 'Esc')
+            }
+            else { $sxWhy = 'no Audio and subtitles button'; Shot 'silo111-refused-no-audio-button' }
+            $sxRe = Wait-Until { S111-Reports 'NativeReplan' $sxAt | Where-Object { $_.play_session -eq $sxSid -and $_.refused } | Select-Object -First 1 } -Seconds 20 -PollMs 300
+            Start-Sleep -Seconds 8
+            $sxAfter = @(S111-Reports 'NativeProgress' ($sxAt + 4) | Where-Object { $_.play_session -eq $sxSid })
+            $sxStops = @(S111-Reports 'NativeStop' $sxP.At)
+            $sxStarts = @(S111-Reports 'NativeStart' $sxP.At)
+            $sxLit = [OffscreenUi]::RegionLit($script:hwnd, $script:ui.Id, 0.3, 0.3, 0.7, 0.7)
+            Shot 'silo111-refused'
+            S111-Check $sxCase 'Audio > Japanese asks a replan Silo refuses, and the video goes on in the same session (progress, the picture, no stop, no new start)' `
+                ([bool]$sxRe -and $sxAfter.Count -ge 1 -and $sxLit -gt 20 -and $sxStops.Count -eq 0 -and $sxStarts.Count -eq 1) `
+                $(if ($sxWhy) { $sxWhy } else { "refused: $(if ($sxRe) { $sxRe.refused } else { 'no replan' }); progress after it $($sxAfter.Count); $sxLit% lit; stops $($sxStops.Count); starts $($sxStarts.Count)" })
+            Sx-Leave $sxP.At $sxSid
+            $sxAll = @(Get-Requests $sxP.At | Where-Object { $_.route -eq 'native-playback-stop' })
+            S111-Check $sxCase 'the play ends with exactly one DELETE' ($sxAll.Count -eq 1) "$($sxAll.Count) DELETE(s)"
         }
     }
     'refresh' {

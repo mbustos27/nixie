@@ -133,6 +133,24 @@
         Fails173 = 'not revert-run; 1.11.0 never makes the link new: no re-anchor, and the first check fails (by the 1.11.1 branch with refresh_stream answered unknown_cmd)'
     }
     @{
+        # 1.11.2 (Dev, as silo111-tracks): Silo takes a mid-play change, and the player can't load its new stream
+        Id = 'silo111-replan-lost'; Class = 6; Owner = 'silo111'; Dev = $true
+        What = 'On a transcode, Audio > Japanese: Silo takes the replan, but the player can''t load its new stream: Nixie stops the session itself (mpv sends nothing after an aborted load), exactly one DELETE at the last spot Silo took, none more after Back, no new start; no Jellyfin-layer request'
+        Kind = 'then'; Before = 'tools\gate\checks\2-silo111-add.ps1'; Then = 'tools\gate\checks\8-silo111-native.ps1'; Steps = 'wait:1'; SignIn = 'quickconnect'; Settings = @()
+        Env = @{ NIXIE_FAKE_PROFILE = 'silo-native'; FAKESERVER_SILO = '{"native_delivery": "server_transcode_hls", "native_replan_media_fails": true}'; GATE_SILO111 = 'lost' }
+        Themes = @('Cinematic'); Sizes = 'none'; Minutes = 10
+        Fails173 = 'not revert-run here; 1.11.1 leaves the session open: no stop until Silo ends it 45 s later, and the first check fails'
+    }
+    @{
+        # 1.11.2 (Dev, as silo111-tracks: the bars up by the dev build's pointer hook): a mid-play change Silo refuses
+        Id = 'silo111-replan-refused'; Class = 6; Owner = 'silo111'; Dev = $true
+        What = 'On a transcode, Audio > Japanese asks a replan Silo refuses (a terminal decision): the video goes on in the same session with progress, no new start and no stop until the Back key, which sends exactly one DELETE at the spot; no Jellyfin-layer request'
+        Kind = 'then'; Before = 'tools\gate\checks\2-silo111-add.ps1'; Then = 'tools\gate\checks\8-silo111-native.ps1'; Steps = 'wait:1'; SignIn = 'quickconnect'; Settings = @()
+        Env = @{ NIXIE_FAKE_PROFILE = 'silo-native'; FAKESERVER_SILO = '{"native_delivery": "server_transcode_hls", "native_replan_terminal": "burn_in_unavailable"}'; GATE_SILO111 = 'refused' }
+        Themes = @('DriveIn'); Sizes = 'none'; Minutes = 10
+        Fails173 = 'not revert-run; 1.11.1 had no refused replan on the fake (native_replan_terminal is 1.11.2)'
+    }
+    @{
         Id = 'silo111-refusal'; Class = 6; Owner = 'silo111'
         What = 'Play on a film Silo can''t play (a terminal decision): words that say why, never "Jellyfin", Go back returns to the film''s page; no Jellyfin-layer request'
         Kind = 'then'; Before = 'tools\gate\checks\2-silo111-add.ps1'; Then = 'tools\gate\checks\8-silo111-native.ps1'; Steps = 'wait:1'; SignIn = 'quickconnect'; Settings = @()

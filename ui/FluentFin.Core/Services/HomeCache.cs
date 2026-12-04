@@ -271,8 +271,24 @@ public sealed class HomeCache : IDisposable
 
 			return Read(path);
 		}) : null;
+
+		// 1.11.2: the saved Made by Nixie rows show only once the library index has checked the profile's age limits and kept the index;
+		// while that check is under way, or it dropped the index, the page shows at once without them (the review's Major: the whole page
+		// waited for the check), and Home's own fill of those rows brings them from the index
+		if (snapshot is { NixieRows.Count: > 0 } && SavedNixieRows is { } allowed && !allowed(key))
+		{
+			snapshot = snapshot with { NixieRows = [] };
+		}
+
 		return new CachedHome(snapshot, IsFresh: false, changes);
 	}
+
+	/// <summary>
+	/// Nixie 1.11.2: asked (with <see cref="FileKey"/>) before a saved home page's Made by Nixie rows are shown, at once, never waited for: false
+	/// while the profile's age limits are being checked, or when the rows were made under looser ones (<see cref="SmartCollections.LibraryIndex"/>
+	/// sets it). Null: they show.
+	/// </summary>
+	public Func<string, bool>? SavedNixieRows { get; set; }
 
 	/// <summary>
 	/// Keeps what the page now shows. <paramref name="changesSeen"/> is from the <see cref="Get"/> that started the refresh:

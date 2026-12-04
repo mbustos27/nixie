@@ -72,7 +72,11 @@ public sealed record SiloSession(string AccessToken, string? RefreshToken = null
 	public override string ToString() => $"SiloSession {{ refresh: {RefreshToken is { Length: > 0 }}, expires_in: {ExpiresIn} }}";
 }
 
-public sealed record SiloProfile(string Id, string Name, bool HasPin, bool IsPrimary);
+public sealed record SiloProfile(string Id, string Name, bool HasPin, bool IsPrimary)
+{
+	/// <summary>Nixie 1.11.2: the profile's age limits as listProfiles gave them; null when not read.</summary>
+	public SiloProfileLimits? Limits { get; init; }
+}
 
 public sealed record SiloDeviceStart(string DeviceCode, string UserCode, string VerificationUri, string? VerificationUriComplete, int ExpiresIn, int Interval);
 
@@ -333,7 +337,7 @@ public sealed partial class SiloApi(HttpClient http, string baseAddress, SiloBud
 			{
 				if (Text(item, "id") is { Length: > 0 } id)
 				{
-					list.Add(new SiloProfile(id, Text(item, "name") ?? "", Flag(item, "has_pin"), Flag(item, "is_primary")));
+					list.Add(new SiloProfile(id, Text(item, "name") ?? "", Flag(item, "has_pin"), Flag(item, "is_primary")) { Limits = SiloProfileLimits.Of(item) });
 				}
 			}
 		}

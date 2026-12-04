@@ -43,6 +43,7 @@ public sealed class BridgeServerDispatcher : IDisposable
 	private readonly TimeProvider _time;
 	private IDisposable? _calls;
 	private IDisposable? _statuses;
+	private IDisposable? _reports;
 	private long _generation;
 
 	/// <param name="plays">Silo's playback of the session in use (<see cref="SiloClient.Plays"/>): null until it is wired.</param>
@@ -75,12 +76,14 @@ public sealed class BridgeServerDispatcher : IDisposable
 			}
 		});
 		_calls = _backend.Events.Where(e => e.Name == Bridge.Events.ServerCall).Subscribe(OnCall);
+		_reports = _backend.Events.Where(e => e.Name == Bridge.Events.Reported).Subscribe(OnReported); // 1.11.2
 	}
 
 	public void Dispose()
 	{
 		_calls?.Dispose();
 		_statuses?.Dispose();
+		_reports?.Dispose();
 		lock (_hearing)
 		{
 			if (_heard is not null)
@@ -240,6 +243,44 @@ public sealed class BridgeServerDispatcher : IDisposable
 	// ---- playback: S5's SiloPlays ----
 
 	private SiloPlays Plays => Hear(_plays() ?? throw Failure(Bridge.ServerErrors.UnknownOp, "Silo playback isn't wired to this sign-in"));
+
+	// ---- 1.11.2: a play the backend let go (docs\BRIDGE.md §7, "One reporter") ----
+
+	/// <summary>
+	/// 1.11.2: the backend is done with a play session's Stopped (<c>reported</c>) but didn't get it through (<c>failed</c>, <c>none</c>: a load
+	/// that failed after Silo planned it sends no stop): when Silo's playback here still holds that session open, it is stopped here, with its
+	/// one <c>stop_id</c> (<see cref="SiloPlays.StopLetGoAsync"/>). A <c>sent</c> one, one already stopped, and one Silo ended itself get
+	/// nothing; nothing on Jellyfin.
+	/// </summary>
+	private void OnReported(BridgeEvent e)
+	{
+		if (!_isSilo() || _plays() is not { } plays || e.Data is not JsonObject data
+			|| data["playSessionId"] is not JsonValue id || !id.TryGetValue<string>(out var sessionId) || sessionId.Length == 0)
+		{
+			return;
+		}
+
+		var outcome = data["outcome"] is JsonValue o && o.TryGetValue<string>(out var said) ? said : null;
+		if (outcome == "sent" || plays.Session(sessionId) is not { Ended: SiloPlayEnd.None or SiloPlayEnd.Stopped })
+		{
+			return;
+		}
+
+		_ = StopLetGoAsync(plays, sessionId, outcome);
+	}
+
+	private async Task StopLetGoAsync(SiloPlays plays, string sessionId, string? outcome)
+	{
+		_logger.LogInformation("[silo] the mpv backend let a play session go without its stop ({Outcome}): Nixie stops it on Silo", outcome ?? "?");
+		try
+		{
+			await plays.StopLetGoAsync(sessionId).ConfigureAwait(false);
+		}
+		catch (Exception ex) when (ex is SiloException or OperationCanceledException)
+		{
+			_logger.LogInformation("[silo] that stop didn't get through ({Error}); Silo ends the session by itself", ex is SiloException s ? $"{s.Status}, {s.Code ?? s.Failure.ToString()}" : "cancelled");
+		}
+	}
 
 	// ---- 1.11.1: a stream link that runs out (docs\BRIDGE.md §7) ----
 

@@ -935,6 +935,52 @@ class PlaybackTests(Native):
         plan = q
         self.problem(self.call("/api/v2/playback/%s/replan" % sid, "POST", body(), token=self.tok, headers=MAIN), 404, "not_found")
 
+    def test_a_refused_replan_keeps_the_session_and_its_plan_and_its_stop_is_one(self):
+        # 1.11.2: native_replan_terminal refuses every change as Silo refuses one it can't make
+        self.modes(native_delivery="server_transcode_hls", native_replan_terminal="burn_in_unavailable")
+        attempt = str(uuid.uuid4())
+        d = self.start(playback_attempt_id=attempt)
+        sid, plan = d["session_id"], d["playback_plan"]
+        b = start_body(self.srv, "prof-main", self.fid)
+        for k in ("file_id", "profile_id", "subtitle_fidelity_preference"):
+            b.pop(k)
+        b.update(playback_attempt_id=attempt, replan_request_id=str(uuid.uuid4()), failed_plan_id=plan["plan_id"],
+                 plan_attempt_id=str(uuid.uuid4()), plan_attempt_key=plan["plan_attempt_key"], attempted_plan_keys=[],
+                 attempt_count=1, position_seconds=60.0, selected_tracks={"audio": {"id": "file:%s:audio:1" % self.fid, "index": 1}},
+                 operation="track_change")
+        status, refused, _ = self.call("/api/v2/playback/%s/replan" % sid, "POST", b, token=self.tok, headers=MAIN)
+        self.assertEqual(200, status, refused)
+        self.assertEqual(("adaptation_unavailable", "burn_in_unavailable", False),
+                         (refused["outcome"], refused["terminal"]["reason"], refused["terminal"]["retryable"]))
+        self.assertNotIn("playback_plan", refused)
+        self.assertEqual(200, self.media(plan["stream"]["url"])[0])   # the plan it had plays on
+        self.assertEqual(200, self.progress(sid, 1, 61)[0])
+        self.stop(sid)
+        self.assertEqual(1, len([r for r in self.srv.reports if r.get("kind") == "NativeStop" and r.get("play_session") == sid]))
+        replans = [r for r in self.srv.reports if r.get("kind") == "NativeReplan" and r.get("play_session") == sid]
+        self.assertEqual([("track_change", "burn_in_unavailable")], [(r["operation"], r["refused"]) for r in replans])
+
+    def test_a_replan_whose_stream_fails_is_taken_and_its_session_stays_open_until_a_stop(self):
+        # 1.11.2: native_replan_media_fails: Silo takes the replan, but the player can't load its new stream
+        self.modes(native_delivery="server_transcode_hls", native_replan_media_fails=True)
+        attempt = str(uuid.uuid4())
+        d = self.start(playback_attempt_id=attempt)
+        sid, plan = d["session_id"], d["playback_plan"]
+        self.assertEqual(200, self.media(plan["stream"]["url"])[0])   # the start's stream plays
+        b = start_body(self.srv, "prof-main", self.fid)
+        for k in ("file_id", "profile_id", "subtitle_fidelity_preference"):
+            b.pop(k)
+        b.update(playback_attempt_id=attempt, replan_request_id=str(uuid.uuid4()), failed_plan_id=plan["plan_id"],
+                 plan_attempt_id=str(uuid.uuid4()), plan_attempt_key=plan["plan_attempt_key"], attempted_plan_keys=[],
+                 attempt_count=1, position_seconds=60.0, selected_tracks={"audio": {"id": "file:%s:audio:1" % self.fid, "index": 1}},
+                 operation="track_change")
+        status, taken, _ = self.call("/api/v2/playback/%s/replan" % sid, "POST", b, token=self.tok, headers=MAIN)
+        self.assertEqual((200, "playable", sid), (status, taken["outcome"], taken["session_id"]))
+        self.problem(self.media(taken["playback_plan"]["stream"]["url"]), 500, "internal_error")
+        self.assertEqual(200, self.progress(sid, 1, 61)[0])   # open until a stop
+        self.stop(sid)
+        self.assertEqual(1, len([r for r in self.srv.reports if r.get("kind") == "NativeStop" and r.get("play_session") == sid]))
+
     def test_the_stream_answers_its_bytes_by_its_signed_reference(self):
         d = self.start()
         url = d["playback_plan"]["stream"]["url"]

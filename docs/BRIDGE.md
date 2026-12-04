@@ -403,6 +403,14 @@ itself. The mapping is written once, in C# (`docs\SILO-NATIVE.md`). On a Jellyfi
 - **One reporter.** The backend still decides every report (Playing, progress, Stopped) and when it goes. The UI
   only carries each one out, and never reports on its own. The one exception is §6's crash rule, which on Silo is the
   native stop with the session's `stop_id`.
+  <!-- 1.11.2 silo -->
+  **And a play the backend let go (1.11.2):** on Silo the start itself opens the play session, so a play whose load
+  failed (a first start, or a restart Silo planned and mpv couldn't open: `stop()` sends nothing after an aborted load)
+  had no stop, and Silo held the session open for up to 45 s (on an account limited to one stream, the next play was
+  refused). So when a `reported` (§5) other than `sent` names a session the UI's playback still holds open, the UI
+  stops it itself: the `DELETE` with its one `stop_id`, carrying the last spot Silo took, or no sample when Silo took
+  none (its saved spot stays). A `sent` session, one already stopped, and one Silo ended itself get nothing.
+  <!-- end 1.11.2 silo -->
 <!-- 1.11 silo, S6 -->
 - **Answered by the backend itself, never sent** (no request has anything to say on Silo): the Playing report (Silo's
   start is the report), media segments (`{"Items": []}`: Silo's markers come by `set_markers`), the display

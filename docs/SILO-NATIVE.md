@@ -377,6 +377,16 @@ They're used for:
 - a summary the newest pages didn't have;
 - a show's marks the history list didn't have.
 
+**Age limits (1.11.2).** Silo hides the titles over a profile's age limits (`max_content_rating`, `max_advisory_age`,
+`require_advisory_age`) from every list and page, but an index read before a limit was added kept them. Each read of every
+title keeps the limits it was read under (`LibraryIndex\Limits\`, forgotten with the index). At each sign-in, restore and
+profile switch the profile's limits are read (`SiloClient.ProfileLimitsAsync`: one `GET /api/v2/profiles`); stricter
+(`SiloProfileLimits.StricterThan`) drops the saved index as a sign-out would for that user alone, and every title is read
+again at once. Until that check answers (3 s at most) the saved index waits, and Home's saved page shows at once
+without its Made by Nixie rows (`HomeCache.SavedNixieRows`, never waited for); Home's own fill brings them from the
+index. So no card of a hidden title shows, and nothing else on Home waits. An index saved before 1.11.2 counts as read under no
+limit (a limited profile reads it again once). Nothing of this runs on a Jellyfin server.
+
 **One whole read.** On a native sign-in the titles' own pages carry Silo's facts (keywords, networks, scores), collected
 by `SiloIndexReads.BeginFacts`. So 1.10's second, native whole read (`SiloCatalogRead.WholeAsync`) and its read of what was
 added are never made. `LibraryIndex.NativeDue` asks only Silo's recommendations, and box sets are asked behind each whole

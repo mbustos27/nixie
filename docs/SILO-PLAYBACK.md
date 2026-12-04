@@ -170,6 +170,10 @@ sample:
   player asks for the next item's URL before it stops the one it played. With none reported, it stops the one
   `Playing()` was told of (a file that didn't open), with no sample.
 - **Played** is Silo's own threshold; marking played explicitly is `POST /watched` (S4).
+- **A play the backend let go (1.11.2):** the start opens the session, so a load that failed after Silo planned it (a
+  first start, or a restart mpv couldn't open) left it open for up to 45 s. The bridge's dispatcher hears the backend's
+  `reported`; one other than `sent` for a session still open here is stopped (`SiloPlays.StopLetGoAsync`): the same
+  `stop_id`, the last spot Silo took, or no sample when it took none. `docs\BRIDGE.md` §7, "One reporter".
 
 ## Stream credentials: what was found
 

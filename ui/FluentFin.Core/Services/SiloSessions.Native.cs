@@ -266,7 +266,10 @@ public sealed partial class SiloSessions
 				if (item.ValueKind == JsonValueKind.Object && item.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String && id.GetString() is { Length: > 0 } profileId)
 				{
 					list.Add(new SiloProfile(profileId, item.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String ? name.GetString() ?? "" : "",
-						item.TryGetProperty("has_pin", out var pin) && pin.ValueKind == JsonValueKind.True, item.TryGetProperty("is_primary", out var primary) && primary.ValueKind == JsonValueKind.True));
+						item.TryGetProperty("has_pin", out var pin) && pin.ValueKind == JsonValueKind.True, item.TryGetProperty("is_primary", out var primary) && primary.ValueKind == JsonValueKind.True)
+					{
+						Limits = SiloProfileLimits.Of(item), // 1.11.2
+					});
 				}
 			}
 		}

@@ -5088,6 +5088,10 @@ class RestartNotTakenTest(BridgeCase):
         self.restart_reaching_mpv("fail_load", session=self.old)
         self.assertIsNone(self.pm._video)
         self.assertEqual(self.reported(), [(A, self.old, "failed")])
+        # 1.11.2: and no Stopped of its own (mpv dropped the file: stop() returns early), which is why the UI stops a Silo session
+        # it is told ``failed`` for (BRIDGE.md section 7, "One reporter")
+        self.stop()
+        self.assertEqual(self.stops(), [])
 
     def test_its_track_change_does_not_raise_once_it_ended(self):
         """`PlayerManager.set_streams` -- the real source, compiled on its

@@ -730,7 +730,23 @@ public sealed class SiloPlays(SiloPlayback playback, string appVersion, ILogger?
 	/// Stops a session: <c>DELETE</c> with its one <c>stop_id</c> and the final sample (the item's position), retried for up to 30 s. A stop
 	/// already on its way is waited for, not sent twice. Silo's receipt, or null when there was no such session (or Silo no longer knew it).
 	/// </summary>
-	public Task<SiloPlaybackMutation?> StopAsync(string sessionId, double? positionSeconds, bool paused = false, CancellationToken cancellationToken = default)
+	public Task<SiloPlaybackMutation?> StopAsync(string sessionId, double? positionSeconds, bool paused = false, CancellationToken cancellationToken = default) =>
+		StopCoreAsync(sessionId, positionSeconds, paused, lastIfNone: true, cancellationToken);
+
+	/// <summary>
+	/// 1.11.2: a play the mpv backend let go without its stop (its load failed after Silo planned it; docs\BRIDGE.md §7, "One reporter"):
+	/// stopped with its one <c>stop_id</c>, carrying the last spot Silo took, or no sample when Silo took none (its saved spot stays). As
+	/// <see cref="StopAsync"/> otherwise: a stop on its way is waited for, nothing is sent twice.
+	/// </summary>
+	public Task<SiloPlaybackMutation?> StopLetGoAsync(string sessionId)
+	{
+		// the review's Minor 5: the spot Silo took, never LastPosition, which after a replan is the spot it asked for (a failed seek's
+		// re-anchor would have saved the seek's target as the resume point)
+		var taken = Session(sessionId)?.Accepted;
+		return StopCoreAsync(sessionId, taken?.PositionSeconds, taken?.IsPaused ?? false, lastIfNone: false, default);
+	}
+
+	private Task<SiloPlaybackMutation?> StopCoreAsync(string sessionId, double? positionSeconds, bool paused, bool lastIfNone, CancellationToken cancellationToken)
 	{
 		Task<SiloPlaybackMutation?> stop;
 		if (Session(sessionId) is not { } session)
@@ -749,7 +765,7 @@ public sealed class SiloPlays(SiloPlayback playback, string appVersion, ILogger?
 				else
 				{
 					// made here, under the lock a progress sample takes its sequence under: no sample takes one after the stop's (Minor 5)
-					var position = positionSeconds ?? session.LastPosition;
+					var position = positionSeconds ?? (lastIfNone ? session.LastPosition : null);
 					var request = new SiloStopRequest
 					{
 						InstallationId = session.InstallationId,

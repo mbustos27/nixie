@@ -72,6 +72,16 @@ internal sealed class UserFiles
 	}
 	// end 1.9 (stream text)
 
+	/// <summary>
+	/// Nixie 1.11.2: one user's file goes (<paramref name="key"/>: <see cref="HomeCache.FileKey"/>), as at their sign-out but with nothing else of
+	/// theirs: a write that began before this is refused, and <see cref="Deleted"/> is raised.
+	/// </summary>
+	internal Task ForgetUser(string key)
+	{
+		Forgot(key, login: null);
+		return Delete(path => string.Equals(Path.GetFileNameWithoutExtension(path), key, StringComparison.OrdinalIgnoreCase));
+	}
+
 	/// <summary>Raised when files were deleted (a sign-out, a removed login): what is in memory for them goes too.</summary>
 	public event Action? Deleted;
 

@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.11.2
+
+Two more Silo fixes.
+
+- **A Silo profile given an age limit** no longer shows cards of titles it can no longer open in Made by Nixie, the
+  categories and Collections 2. Nixie notices the new limit at sign-in or when you switch profiles, and builds those
+  rows again right away.
+- **A play that couldn't start its stream** on a Silo server is now ended on the server at once. Before, the server could
+  keep it open for up to 45 seconds, and on an account allowed one stream at a time, your next play was refused.
+
+**Verified**
+
+- **Both fixes were reviewed** and their findings fixed. Those findings:
+  - all of Home waited for the limits check, where only the Made by Nixie rows should;
+  - a check that failed could fail Home;
+  - a library read could be saved beside the wrong limits;
+  - a rebuild forgot a slow server's page size;
+  - the stop saved the replan's target instead of the last spot Silo took.
+
+  Every fix has a test that fails without it.
+- **Checked live on a local Silo test server before this release:** a profile with a PG limit saw 3 of 9 titles, and a
+  hidden title's page and playback were refused, so Silo applies a profile's limits everywhere.
+- **The release build:** Core 7,272 and UI 2,136 tests passed. Six timing tests failed in the full run, while other work
+  loaded the PC, and passed on their own. Windows Defender found no threats in the installer or the zip.
+- **The basics gate on the release package:** 139 of 147 jobs. It has two new checks: a mid-play change Silo refuses, and
+  one it accepts that the player can't load. Each ends with exactly one stop at the right spot. Its only misses were 8
+  row checks at full size, which couldn't run at 2560 x 1440 because that monitor wasn't available (a known gap).
+
+**Known issues:** as in 1.11.1.
+
 ## 1.11.1
 
 Fixes for 1.11's Silo sign-in and playback.

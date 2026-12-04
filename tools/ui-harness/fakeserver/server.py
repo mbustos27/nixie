@@ -262,6 +262,8 @@ SILO_DEFAULTS = {
     "native_idle_timeout": 45,
     "native_paused_timeout": 1800,
     "native_st_ttl": 86400,
+    "native_replan_terminal": "",   # 1.11.2: a reason refuses every replan (adaptation_unavailable); "" off
+    "native_replan_media_fails": False,   # 1.11.2: a replan is taken, but its new stream answers 500 (the player can't load it)
     # media: the life of a signed artwork URL, how an expired one is refused (404 as the QA server; 403), seek-bar previews
     "native_art_ttl": 86400,
     "native_art_refusal": 404,
