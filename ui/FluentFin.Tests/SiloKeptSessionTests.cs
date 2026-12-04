@@ -18,8 +18,9 @@ using Moq;
 namespace FluentFin.Tests;
 
 /// <summary>
-/// Nixie 1.10 (silo, B0): 2a's native session is kept beside the Jellyfin sign-in it hands off to (no longer signed out), "Remember me"
-/// keeps both, "Sign in to Silo too" signs in natively beside a Jellyfin sign-in made another way (no handoff), and Sign out ends both.
+/// Nixie 1.10 (silo, B0): "Sign in to Silo too" signs in natively beside a Jellyfin sign-in made another way (no handoff), and Sign out ends
+/// both. Nixie 1.11 (silo, S1): Add server at Silo's address hands its native session to the sign-in, as the app's session (no handoff to
+/// the layer); "Remember me" keeps it.
 /// </summary>
 public sealed class SiloKeptSessionTests
 {
@@ -86,24 +87,23 @@ public sealed class SiloKeptSessionTests
 
 		public Run(bool keep = true)
 		{
-			Auth.Setup(x => x.GetQuickConnectCode(It.IsAny<SavedServer>())).ReturnsAsync(new QuickConnectResult { Code = "123456", Secret = "sec" });
-			Auth.Setup(x => x.CheckQuickConnectStatus(It.IsAny<SavedServer>(), It.IsAny<QuickConnectResult>())).ReturnsAsync(new QuickConnectResult { Code = "123456", Secret = "sec", Authenticated = true });
-			Auth.Setup(x => x.Authenticate(It.IsAny<SavedServer>(), It.IsAny<QuickConnectResult>(), It.IsAny<bool>())).ReturnsAsync(true);
-			Vm = new SiloSignInViewModel(Auth.Object)
-			{
-				CreateApi = address => new SiloApi(new HttpClient(Server), address),
-				PublicInfo = (_, _) => Task.FromResult<(PublicSystemInfo?, string?)>((new PublicSystemInfo { Id = "jf-id", ServerName = "Home" }, null)),
-				BuildServer = (url, info) => new SavedServer { Id = info.Id ?? "", PublicUrl = url },
-				CommitServer = (_, _) => { },
-				Now = () => DateTimeOffset.Parse("2026-12-01T12:00:00Z"),
-				Delay = (_, _) => Task.CompletedTask,
-				KeepNative = keep ? (kept, remember) =>
+			// 1.11 (S1): Add server's native session becomes the app's session (the auth service's), kept with "Remember me"
+			Auth.Setup(x => x.SignInToSilo(It.IsAny<SavedServer>(), It.IsAny<SiloKept>(), It.IsAny<string>(), It.IsAny<bool>()))
+				.Returns((SavedServer _, SiloKept kept, string _, bool remember) =>
 				{
 					Kept.Add(kept);
 					Remembered.Add(remember);
-					return Task.CompletedTask;
-				} : null,
+					return Task.FromResult<string?>(null);
+				});
+			Vm = new SiloSignInViewModel(Auth.Object)
+			{
+				CreateApi = address => new SiloApi(new HttpClient(Server), address),
+				BuildServer = (url, id, _) => new SavedServer { Id = id ?? "", PublicUrl = url },
+				CommitServer = (_, _) => { },
+				Now = () => DateTimeOffset.Parse("2026-12-01T12:00:00Z"),
+				Delay = (_, _) => Task.CompletedTask,
 			};
+			_ = keep;
 		}
 
 		public async Task Password()
@@ -115,7 +115,7 @@ public sealed class SiloKeptSessionTests
 	}
 
 	[Fact]
-	public async Task AfterTheHandoff_TheNativeSessionIsKept_NotSignedOut_WithItsRefreshTokenAndProfile()
+	public async Task AddServer_TheNativeSessionIsTheSignIns_NotSignedOut_WithItsRefreshTokenAndProfile()
 	{
 		var run = new Run();
 		run.Vm.Begin(Silo);
@@ -125,7 +125,10 @@ public sealed class SiloKeptSessionTests
 		var kept = Assert.Single(run.Kept);
 		Assert.Equal(("native-a", "native-r", "p1", Silo), (kept.AccessToken, kept.RefreshToken, kept.ProfileId, kept.SiloUrl));
 		Assert.Equal(DateTimeOffset.Parse("2026-12-01T12:00:00Z").AddSeconds(28800), kept.AccessExpires);
+		Assert.Equal(DateTimeOffset.Parse("2026-12-01T12:00:00Z"), kept.AccessIssued); // for the refresh at 80% of its life
 		Assert.False(run.Server.Called("/api/v2/auth/logout"));
+		Assert.False(run.Server.Called("/api/v2/auth/device/approve-handoff")); // no handoff
+		Assert.False(run.Server.Called("/api/v2/compat/connect-info")); // nothing whose only use is the layer
 		Assert.False(run.Vm.IsOpen);
 	}
 
@@ -135,11 +138,12 @@ public sealed class SiloKeptSessionTests
 	public async Task TheSignInThatOpensTheShell_LeavesThePage_AndStillKeepsTheNativeSession()
 	{
 		var run = new Run();
-		run.Auth.Setup(x => x.Authenticate(It.IsAny<SavedServer>(), It.IsAny<QuickConnectResult>(), It.IsAny<bool>()))
-			.Returns(async () =>
+		run.Auth.Setup(x => x.SignInToSilo(It.IsAny<SavedServer>(), It.IsAny<SiloKept>(), It.IsAny<string>(), It.IsAny<bool>()))
+			.Returns(async (SavedServer _, SiloKept kept, string _, bool _) =>
 			{
+				run.Kept.Add(kept);
 				await run.Vm.LeaveAsync(); // the shell opens: the page is left (OnNavigatedFrom, Unloaded)
-				return true;
+				return (string?)null;
 			});
 		run.Vm.Begin(Silo);
 
@@ -167,7 +171,7 @@ public sealed class SiloKeptSessionTests
 	}
 
 	[Fact]
-	public async Task RememberMe_KeepsTheJellyfinSignInToo_AndUnticked_ItIsNotKept()
+	public async Task RememberMe_KeepsTheSignIn_AndUnticked_ItIsNotKept()
 	{
 		var run = new Run();
 		run.Vm.Begin(Silo);
@@ -175,14 +179,13 @@ public sealed class SiloKeptSessionTests
 
 		await run.Password();
 
-		run.Auth.Verify(x => x.Authenticate(It.IsAny<SavedServer>(), It.IsAny<QuickConnectResult>(), true), Times.Once);
 		Assert.Equal([true], run.Remembered); // the native session kept with it
 
 		var off = new Run();
 		off.Vm.Begin(Silo);
 		await off.Password();
-		off.Auth.Verify(x => x.Authenticate(It.IsAny<SavedServer>(), It.IsAny<QuickConnectResult>(), false), Times.Once);
 		Assert.Equal([false], off.Remembered); // the review's Minor 3: off, the native session is for the run only (nothing written)
+		run.Auth.Verify(x => x.Authenticate(It.IsAny<SavedServer>(), It.IsAny<QuickConnectResult>(), It.IsAny<bool>()), Times.Never);
 	}
 
 	[Fact]
@@ -201,7 +204,6 @@ public sealed class SiloKeptSessionTests
 
 		Assert.Single(kept);
 		Assert.False(run.Vm.IsOpen);
-		Assert.False(run.Server.Called("/api/v2/compat/connect-info")); // no handoff
 		Assert.False(run.Server.Called("/api/v2/auth/device/approve-handoff"));
 		Assert.False(run.Server.Called("/api/v2/auth/logout"));
 		run.Auth.VerifyNoOtherCalls(); // no Jellyfin sign-in, no Quick Connect
@@ -397,10 +399,46 @@ public sealed class SiloKeptSessionTests
 		Assert.True(run.Server.Called("/api/v2/account/me"));
 	}
 
-	// 2a (Add server at Silo's address) can't differ: the Jellyfin sign-in is the one the handoff approved for the profile chosen, and the
-	// native session kept beside it is that same profile's
+	// 1.11 base (B2 on B0's rule): what B0 keeps, B2's recommendations accept as the same profile. A code approved for Kid set only the
+	// id, so the session was kept with no name and B2's own copy of the rule took it for the primary's; "qa#Main" is the primary by name
+	[Theory]
+	[InlineData("qa#Kid", "p2", "Kid", null)] // by a code approved for Kid
+	[InlineData("qa#Main", "p1", null, "Main")] // by a code approved for the primary, named after the #
+	[InlineData("qa#Main", null, null, "Main")] // by the password, the primary named after the #
+	[InlineData("qa", null, null, "Main")] // by the password, the bare account name
+	public async Task WhatSignInToSiloTooKeeps_ActsAsTheJellyfinUser_ForTheRecommendations(string jellyfinUser, string? approvedFor, string? profileName, string? primaryName)
+	{
+		var run = new Run(keep: false);
+		run.Server.ProfilesJson = MainAndKid;
+		run.Server.PollProfile = approvedFor;
+		SiloKept? kept = null;
+		run.Vm.BeginAlongside(Silo, jellyfinUser, session =>
+		{
+			kept = session;
+			return Task.CompletedTask;
+		});
+
+		if (approvedFor is null)
+		{
+			await run.Password();
+		}
+		else
+		{
+			await run.Vm.UseCodeCommand.ExecuteAsync(null);
+		}
+
+		Assert.NotNull(kept);
+		Assert.Equal((profileName, primaryName), (kept.ProfileName, kept.PrimaryName));
+		var sessions = new SiloSessions(null, null, null);
+		var user = Guid.NewGuid();
+		await sessions.KeepAsync("http://layer.test", user, kept, null, remember: false);
+		Assert.True(sessions.ActsAs(HomeCache.FileKey("http://layer.test", user), jellyfinUser));
+		Assert.False(sessions.ActsAs(HomeCache.FileKey("http://layer.test", user), jellyfinUser.StartsWith("qa#Kid", StringComparison.Ordinal) ? "qa#Main" : "qa#Kid"));
+	}
+
+	// 1.11 (S1): Add server's session acts as the profile chosen (no handoff: nothing approved on the layer)
 	[Fact]
-	public async Task AddServer_KeepsTheNativeSessionOfTheProfileTheHandoffSignedIntoJellyfin()
+	public async Task AddServer_TheSessionActsAsTheProfileChosen()
 	{
 		var run = new Run();
 		run.Server.ProfilesJson = MainAndKid;
@@ -410,8 +448,8 @@ public sealed class SiloKeptSessionTests
 
 		await run.Vm.ContinueCommand.ExecuteAsync(null);
 
-		Assert.Equal("p2", run.Server.HandoffProfile);
-		Assert.Equal("p2", Assert.Single(run.Kept).ProfileId);
+		Assert.Null(run.Server.HandoffProfile);
+		Assert.Equal(("p2", "Kid"), (Assert.Single(run.Kept).ProfileId, run.Kept[0].ProfileName));
 	}
 
 	// ---- Sign out and Switch user (the title bar)

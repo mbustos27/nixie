@@ -138,8 +138,22 @@ public sealed partial class SettingsPage : Page
 	// 1.5 updater: Check now and every step of an update are in Controls\UpdateSettingsPanel
 
 	// fluentfin-mpv: where the next settings live, so changing them here is no surprise elsewhere
-	public string ServerPreferencesCaption() =>
-		$"Saved to your account on {LoadMessages.ServerName()}, so other Jellyfin apps use them too. They choose each item's default audio and subtitles in every player.";
+	public string ServerPreferencesCaption() => ServerPreferencesCaptionFor(SessionInfo.Kind, LoadMessages.ServerName());
+
+	// 1.11 (silo, S1): a native Silo sign-in keeps them on this PC, for this profile (no word of Jellyfin on the Silo path)
+	internal static string ServerPreferencesCaptionFor(ServerSessionKind kind, string serverName) => kind == ServerSessionKind.Silo
+		? "Kept on this PC for this profile. They choose each item's default audio and subtitles in every player."
+		: $"Saved to your account on {serverName}, so other Jellyfin apps use them too. They choose each item's default audio and subtitles in every player.";
+
+	/// <summary>
+	/// 1.11 (silo, S1): the auto-play card's line: a Jellyfin account keeps it for its other apps too; a native Silo sign-in keeps it on this PC
+	/// (no word of Jellyfin on the Silo path).
+	/// </summary>
+	public string AutoPlayDescription() => AutoPlayDescriptionFor(SessionInfo.Kind);
+
+	internal static string AutoPlayDescriptionFor(ServerSessionKind kind) => kind == ServerSessionKind.Silo
+		? "When an episode ends, the next one starts by itself."
+		: "When an episode ends, the next one starts by itself. Other Jellyfin apps follow this too.";
 
 	/// <summary>Seaglass 1.1.3: the Player list only when this copy can run more than one player.</summary>
 	public bool HasPlayerChoice => SettingsViewModel.HasPlayerChoice;

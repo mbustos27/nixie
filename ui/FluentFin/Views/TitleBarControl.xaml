@@ -418,6 +418,16 @@
                                     Visibility="Collapsed" />
                                 <!--  end 1.6 topbar  -->
 
+                                <!--  1.11 (silo, S1): a native Silo sign-in's profiles ("Who's watching"), no new sign-in  -->
+                                <lc:MenuFlyoutButton
+                                    x:Name="SwitchProfileItem"
+                                    HorizontalAlignment="Stretch"
+                                    AutomationProperties.Name="Switch profile"
+                                    Click="CloseAccountFlyout"
+                                    Command="{x:Bind ViewModel.SwitchProfileCommand}"
+                                    Content="Switch profile"
+                                    Icon="{ui:FontIcon Glyph=&#xE716;}"
+                                    Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.IsProfileSwitchShown), Mode=OneWay}" />
                                 <lc:MenuFlyoutButton
                                     x:Name="SwitchUserItem"
                                     HorizontalAlignment="Stretch"

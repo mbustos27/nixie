@@ -195,8 +195,15 @@ public sealed class OutsideHarnessLaunchTests
 		var assembly = typeof(OutsideHarnessLaunchTests).Assembly;
 		Assert.Equal([typeof(LiveOutsideSourcesTests)], assembly.GetTypes().Where(Live("LiveOutside")).ToList());
 		// 1.9: and the index's requests on a big fake server (LiveIndexLoad190Tests), in the same category; 1.10 (silo): and the index's
-		// native reads on the local Silo QA server (LiveSiloNativeTests, NIXIE_LIVE_SILO)
-		Assert.Equal([typeof(LiveIndexLoad190Tests), typeof(LiveIndexTests), typeof(LiveSiloNativeTests)], assembly.GetTypes().Where(Live("LiveIndex")).OrderBy(t => t.Name, StringComparer.Ordinal).ToList());
+		// native reads on the local Silo QA server (LiveSiloNativeTests, NIXIE_LIVE_SILO); 1.10 (silo, B3): and Silo's markers there
+		// (LiveSiloMarkersTests, the same switch); 1.10 (silo, B2): and its recommendations there (LiveSiloRecsTests); 1.11 (silo, S2): and
+		// the native catalog there (LiveSiloCatalogTests); 1.11 (silo, S5): and native playback there (LiveSiloPlaybackTests); 1.11 (silo,
+		// S4): and Home's rows, marks and hides there (LiveSiloHomeTests); 1.11 (silo, S7): and Silo's events socket there
+		// (LiveSiloEventsTests, the same switch); 1.11 (silo, S1): and the native sign-in there (LiveSiloSignInTests); 1.11 (silo, S3): and
+		// the index's native reads there and on the fake at scale (LiveSiloIndexTests: NIXIE_LIVE_SILO, NIXIE_SILO_INDEX_SCALE_URL); 1.11
+		// (silo, S9): and Silo's expiring artwork on the harness's fake server (LiveSiloArtTests, NIXIE_LIVE_SILO_ART)
+		Assert.Equal([typeof(LiveIndexLoad190Tests), typeof(LiveIndexTests), typeof(LiveSiloArtTests), typeof(LiveSiloCatalogTests), typeof(LiveSiloEventsTests), typeof(LiveSiloHomeTests), typeof(LiveSiloIndexTests), typeof(LiveSiloMarkersTests), typeof(LiveSiloNativeTests), typeof(LiveSiloPlaybackTests), typeof(LiveSiloRecsTests), typeof(LiveSiloSignInTests)],
+			assembly.GetTypes().Where(Live("LiveIndex")).OrderBy(t => t.Name, StringComparer.Ordinal).ToList());
 		// 1.10 trailer (B11): and the trailer lookup's live check of TMDb through the app's own requests, in the same category
 		Assert.Equal([typeof(LiveTrailerLookupTests), typeof(LiveTrendingSourcesTests)],
 			assembly.GetTypes().Where(Live("LiveTrending")).OrderBy(t => t.Name, StringComparer.Ordinal).ToList());

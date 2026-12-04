@@ -179,6 +179,10 @@ public partial class App : Application
 				(sp.GetRequiredService<IMpvBackendLauncher>() as WindowsMpvBackendLauncher)?.ConfigDirectory));
 			services.AddSingleton<IMpvVideoSurface, MpvVideoSurfaceChoice>();
 			services.AddSingleton<IMpvBackend, MpvBackendHost>();
+			// 1.11 (silo, S6): on a native Silo sign-in the backend's server requests come to the UI (docs/BRIDGE.md §7); its playback is
+			// S5's SiloPlays, the one SiloClient keeps for the session (wired with the native sign-in), read at each call
+			services.AddSingleton(sp => new BridgeServerDispatcher(sp.GetRequiredService<IMpvBackend>(), sp.GetRequiredService<IJellyfinClient>(),
+				() => sp.GetRequiredService<Core.Services.SiloClient>().Plays, sp.GetRequiredService<ILogger<BridgeServerDispatcher>>()));
 			services.AddSingleton<MpvPlaybackService>();
 			services.AddSingleton<MpvPrewarm>();
 			// fluentfin-mpv: the nav pane and search hide while a player page is open (docs/research/ux-review.md V9)
@@ -218,7 +222,11 @@ public partial class App : Application
 			services.AddTransient<LoginViewModel>();
 			services.AddSingleton<ILocalSettingsService, LocalSettingsService>();
 			services.AddSingleton<IJellyfinAuthenticationService, JellyfinAuthenticationService>();
-			services.AddSingleton<IJellyfinClient, JellyfinClient>();
+			// 1.11 (silo, S0): the app's one client is the router: every call goes to JellyfinClient (untouched) or, for a native Silo
+			// sign-in, to SiloClient, by the sign-in's kind (docs\SILO-NATIVE.md)
+			services.AddSingleton<JellyfinClient>();
+			services.AddSingleton<Core.Services.SiloClient>();
+			services.AddSingleton<IJellyfinClient>(sp => new Core.Services.ServerClient(sp.GetRequiredService<JellyfinClient>(), sp.GetRequiredService<Core.Services.SiloClient>()));
 			services.AddSingleton<ISettings, Settings>();
 			services.AddSingleton(knownFolders);
 			services.AddSingleton<ITaskBarProgress, TaskBarProgress>();
@@ -233,10 +241,14 @@ public partial class App : Application
 
 			services.AddSingleton<HomeCache>(); // fluentfin-mpv: the last home page, shown at once (HomeViewModel)
 			services.AddSingleton<Core.Services.SiloSessions>(); // 1.10 (silo, B0): the kept native Silo session beside the Jellyfin sign-in
+			services.AddSingleton<Core.Services.SiloMarkers>(); // 1.10 (silo, B3): Silo's own intro, credits, recap and preview markers
+			services.AddSingleton<Core.Services.SiloLive>(); // 1.11 (silo, S7): live updates of a native sign-in, from Silo's events socket
+			services.AddSingleton<Core.Services.SiloArtKeeper>(); // 1.11 (silo, S9): Silo's signed, expiring pictures in Nixie's own cache
 			services.AddSingleton<SeriesEpisodes>(); // 1.2.0: a series' episodes for Play's label, kept (series and season pages)
 			services.AddSingleton<RecentPlays>(); // sg-cw: what the mpv player just played, on Home and the item pages at once
 			// 1.6 collections: the library index Nixie's collections are built from, and what the user keeps of them (on this PC)
 			services.AddSingleton<Core.SmartCollections.LibraryIndex>();
+		services.AddSingleton<Core.SmartCollections.SiloNotInterested>(); // 1.10 (silo, B2): Silo's Not interested in the title menu
 			services.AddSingleton<Core.SmartCollections.SmartCollectionStore>();
 			services.AddSingleton<Core.SmartCollections.TextPass>(); // 1.9 (stream text): the summaries' pass, behind the index
 			services.AddSingleton<Core.SmartCollections.NixieLibraryPresets>();
@@ -439,10 +451,13 @@ public partial class App : Application
 			await Host.StartAsync();
 
 			Locator.SetServiceProvider(Host.Services);
+			// 1.11 (silo, S9): Silo's pictures by their stable address, signed again when they expire (Silo's side of ServerImages only)
+			Core.ServerImages.Keeper = GetService<Core.Services.SiloArtKeeper>();
 			// 1.6 collections: the Collection page (colpage's view model) reads the index and the saved collections through these
 			Core.ViewModels.SmartCollectionServices.Index = GetService<Core.SmartCollections.LibraryIndex>();
 			Core.ViewModels.SmartCollectionServices.Store = GetService<Core.SmartCollections.SmartCollectionStore>();
 			Core.ViewModels.SmartCollectionServices.Settings = GetService<ILocalSettingsService>();
+			Core.SmartCollections.SiloNotInterested.App = GetService<Core.SmartCollections.SiloNotInterested>(); // 1.10 (silo, B2): the title menu's Not interested
 			// 1.9 (the ui stream; wire's review, Minor 9): every 1.8.1 kind off keeps Made by Nixie off: the categories go off too,
 			// once, before anything reads the kinds (the summaries' pass below, the index, the pages)
 			Core.SmartCollections.CollectionSettings.Migrate(GetService<ILocalSettingsService>(), GetService<ILogger<App>>());
@@ -451,6 +466,9 @@ public partial class App : Application
 			Core.SmartCollections.TextPass.App = GetService<Core.SmartCollections.TextPass>();
 			// end 1.9 (stream text)
 			GetService<Core.SmartCollections.NixieLibraryPresets>(); // listening to the index from the start: the presets are ready when a library opens
+			GetService<Core.Services.SiloLive>(); // 1.11 (silo, S7): following the sign-in from the start: a native one gets Silo's live updates
+			// 1.11 (silo, S10): a native sign-in's plays on the built-in players: their device profiles, and the one selected in Settings
+			GetService<Core.Services.SiloClient>().UseBuiltInPlayers(GetService<IDeviceProfileFactory>(), () => Core.Services.SiloClient.BuiltInPlayerOf(GetService<ISettings>().MediaPlayer));
 			Core.SmartCollections.SmartCollectionCatalog.Log = GetService<Microsoft.Extensions.Logging.ILoggerFactory>().CreateLogger(typeof(Core.SmartCollections.SmartCollectionCatalog)); // 1.7.2: a kind that couldn't be made
 			// 1.7 keyless: the outside lists (each source's cache; what is stale is fetched, for the sources turned on). When they
 			// change, Home builds its Made by Nixie rows again
@@ -485,6 +503,8 @@ public partial class App : Application
 
 			// sg-cw: listening before the first play (it follows the backend's events)
 			GetService<RecentPlays>();
+			// 1.11 (silo, S6): answering the backend's server calls, from before the first connect (its own get_user is one)
+			GetService<BridgeServerDispatcher>().Start();
 
 			// Seaglass: the saved Glass choice, and the glass brushes following GlassMode
 			GlassSetting.Apply(GetService<ISettings>());
@@ -566,11 +586,16 @@ public partial class App : Application
 			// fluentfin-mpv: upstream's stop report (bounded: a hung server must not keep a hidden FluentFin alive) and, side by
 			// side, the mpv backend's shutdown and any crash report FluentFin is sending for it. Before the window goes, so the
 			// backend's mpv window is gone before ours is destroyed.
-			await CloseSequence.RunAsync(GetService<IJellyfinClient>(), GetService<MpvPlaybackService>(), log);
+			// 1.11 (silo, S10): and a native Silo sign-in's plays still open after the backend's stop, stopped (bounded) before the app goes
+			var silo = GetService<Core.Services.SiloClient>();
+			await CloseSequence.RunAsync(GetService<IJellyfinClient>(), GetService<MpvPlaybackService>(), log, stopSiloPlays: () => silo.StopPlaysAsync());
 			log.LogInformation("[close] the reports and the backend: done after {Ms} ms", s_closing.ElapsedMilliseconds);
 			// fluentfin-mpv player controls: the in-process mpv after the backend that used it (bounded)
 			GetService<MpvCompositionVideo>().Dispose();
+			// 1.11 (silo, S7; the review's Minor 3): Silo's events socket gets its normal close with the app (bounded, 3 s)
+			await GetService<Core.Services.SiloLive>().CloseAsync();
 			await Host.StopAsync();
+			GetService<Core.Services.SiloArtKeeper>().Dispose(); // 1.11 (silo, S9): the saved pictures' list written (at most 2 s)
 			log.LogInformation("[close] the app's services: stopped after {Ms} ms", s_closing.ElapsedMilliseconds);
 		}
 		finally

@@ -1,0 +1,697 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Reactive.Linq;
+using FluentFin.Core.Services;
+using FluentFin.Core.Tests.Outside;
+using Jellyfin.Sdk.Generated.Models;
+using Jellyfin.Sdk.WebSockets;
+
+namespace FluentFin.Core.Tests;
+
+/// <summary>
+/// Nixie 1.11 (silo, S9): Silo's signed, expiring pictures in Nixie's caches (<see cref="SiloArtKeeper"/>). A picture is kept under its
+/// stable address, never its signature; a saved page's picture is drawn from the disk, or signed again by one read of its item; an expired
+/// or refused URL is signed again once per item and expiry, within the budget; no token goes with a picture and no log line has a signature.
+/// The fake server here is Silo's artwork rule (the fake server's <c>silonative_play.artwork</c>, the QA server's): a URL is good until its
+/// <c>exp</c> on the server's clock, then 404.
+/// </summary>
+public sealed class SiloArtKeeperTests : IDisposable
+{
+	private const string Server = "http://localhost:8290";
+	private static readonly Guid User = Guid.Parse("11111111-2222-3333-4444-555555555555");
+	private static readonly Guid Film = Guid.Parse("02c00103-0000-0000-0000-000000000603");
+	private static readonly Guid Show = Guid.Parse("02c10303-0000-0000-0000-000000073587");
+
+	private readonly string _folder = Path.Combine(Path.GetTempPath(), "nixie-siloart-test-" + Guid.NewGuid().ToString("N"));
+
+	// the clocks: this PC's and the server's (the same unless a test moves one)
+	private DateTimeOffset _now = DateTimeOffset.FromUnixTimeSeconds(1_800_000_000);
+	private DateTimeOffset _serverNow;
+
+	public SiloArtKeeperTests() => _serverNow = _now;
+
+	public void Dispose()
+	{
+		try
+		{
+			Directory.Delete(_folder, recursive: true);
+		}
+		catch (Exception ex) when (ex is DirectoryNotFoundException or IOException)
+		{
+		}
+	}
+
+	// ---- the fake server and the store ----
+
+	private static string Path_(Guid owner, string what, int width) => $"/api/v2/artwork/tmdb/{owner:N}/{what}/w{width}.abc.webp";
+
+	private string Signed(Guid owner, string what, int width, int liveSeconds = 3600, string sig = "S1") =>
+		$"{Path_(owner, what, width)}?exp={(_serverNow + TimeSpan.FromSeconds(liveSeconds)).ToUnixTimeSeconds()}&sig={sig}";
+
+	private sealed class Store : ISiloArtwork
+	{
+		public ConcurrentDictionary<(Guid, string), string> Urls { get; } = new();
+
+		public string? Find(Guid owner, string kind, string? tag, int width) => Urls.GetValueOrDefault((owner, kind));
+	}
+
+	private sealed record Seen(string Url, string? Authorization, IReadOnlyList<string> Headers);
+
+	private sealed class Fake
+	{
+		public ConcurrentQueue<Seen> Requests { get; } = new();
+		public Func<string, HttpResponseMessage?>? Override { get; set; }
+	}
+
+	private (SiloArtKeeper Keeper, Store Store, Fake Fake, List<Guid> Rereads, CoreListLogger<SiloArtKeeper> Log) Make(
+		HomeCache? homeCache = null, Store? store = null, Action<Guid, Store>? reread = null, SiloBudget? budget = null, ISiloArtwork? artwork = null)
+	{
+		store ??= new Store();
+		var fake = new Fake();
+		var rereads = new List<Guid>();
+		var log = new CoreListLogger<SiloArtKeeper>();
+		var http = new HttpClient(new FuncHandler(request =>
+		{
+			var url = request.RequestUri!.OriginalString;
+			fake.Requests.Enqueue(new Seen(url, request.Headers.Authorization?.ToString(), [.. request.Headers.Select(h => h.Key)]));
+			if (fake.Override?.Invoke(url) is { } answer)
+			{
+				return answer;
+			}
+
+			// Silo's artwork: good until exp on the server's clock, then 404 not_found
+			var exp = SiloArtKeeper.ExpiryOf(url);
+			if (exp is null || !url.Contains("sig=", StringComparison.Ordinal) || DateTimeOffset.FromUnixTimeSeconds(exp.Value) <= _serverNow)
+			{
+				return new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new StringContent("""{"type":"about:blank#not_found","title":"Artwork not found."}""") };
+			}
+
+			return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(System.Text.Encoding.UTF8.GetBytes("picture:" + request.RequestUri.AbsolutePath)) };
+		}));
+		var keeper = new SiloArtKeeper(_folder, homeCache, http, ownsHttp: true, () => artwork ?? store,
+			(owner, _) =>
+			{
+				lock (rereads)
+				{
+					rereads.Add(owner);
+				}
+
+				reread?.Invoke(owner, store);
+				return Task.CompletedTask;
+			},
+			() => budget, () => (Server, User), () => _now, log);
+		return (keeper, store, fake, rereads, log);
+	}
+
+	private HomeCache NewHomeCache(string? folder = null) =>
+		new(folder ?? Path.Combine(_folder, "HomeCache"), Observable.Never<IOutboundWebSocketMessage>(), new CoreListLogger<HomeCache>(), TimeProvider.System);
+
+	private static Uri At(string url) => ServerImages.Resolve(Server, url)!;
+
+	private static string Text(byte[]? bytes) => bytes is null ? "(none)" : System.Text.Encoding.UTF8.GetString(bytes);
+
+	private int PicturesOnDisk() => Directory.Exists(Path.Combine(_folder, "Pictures")) ? Directory.GetFiles(Path.Combine(_folder, "Pictures")).Length : 0;
+
+	// ---- keys ----
+
+	[Fact]
+	public void AKey_IsThePicturesAddress_NeverItsSignature()
+	{
+		var a = At("/api/v2/artwork/tmdb/movies/603/poster/w500.abc.webp?exp=1796270400&sig=N-9GS9mM5PZA");
+		var b = At("/api/v2/artwork/tmdb/movies/603/poster/w500.abc.webp?exp=1796299999&sig=other");
+		Assert.Equal(SiloArtKeeper.KeyOf(a), SiloArtKeeper.KeyOf(b));
+		Assert.Equal(SiloArtKeeper.KeyOf(a), SiloArtKeeper.KeyOf(new Uri("HTTP://LOCALHOST:8290/api/v2/artwork/tmdb/movies/603/poster/w500.abc.webp")));
+		Assert.Equal(SiloArtKeeper.KeyOf(a), SiloArtKeeper.KeyOf(Server + "/", "/api/v2/artwork/tmdb/movies/603/poster/w500.abc.webp?sig=x&exp=1"));
+
+		// another size, another path (paths are case-sensitive), another server, another parameter that isn't the signature: another picture
+		Assert.NotEqual(SiloArtKeeper.KeyOf(a), SiloArtKeeper.KeyOf(At("/api/v2/artwork/tmdb/movies/603/poster/w780.abc.webp?exp=1&sig=x")));
+		Assert.NotEqual(SiloArtKeeper.KeyOf(a), SiloArtKeeper.KeyOf(At("/api/v2/artwork/tmdb/movies/603/Poster/w500.abc.webp?exp=1&sig=x")));
+		Assert.NotEqual(SiloArtKeeper.KeyOf(a), SiloArtKeeper.KeyOf(new Uri("http://localhost:8291/api/v2/artwork/tmdb/movies/603/poster/w500.abc.webp")));
+		Assert.NotEqual(SiloArtKeeper.KeyOf(a), SiloArtKeeper.KeyOf(At("/api/v2/artwork/tmdb/movies/603/poster/w500.abc.webp?fmt=avif&exp=1&sig=x")));
+		Assert.Null(SiloArtKeeper.KeyOf(new Uri("file:///C:/a.webp")));
+
+		Assert.Equal("/api/v2/artwork/a/w500.webp?fmt=avif", SiloArtKeeper.Unsigned("/api/v2/artwork/a/w500.webp?exp=1&fmt=avif&sig=x#f"));
+		Assert.Equal("https://cdn.example/a.webp", SiloArtKeeper.Unsigned("https://cdn.example/a.webp?Expires=1&Signature=x&Key-Pair-Id=k&X-Amz-Date=d"));
+		Assert.Equal(1796270400L, SiloArtKeeper.ExpiryOf("/a?sig=x&exp=1796270400"));
+		Assert.Null(SiloArtKeeper.ExpiryOf("/a?sig=x"));
+	}
+
+	// ---- 1: a rotated signature finds the same file; the cache doesn't grow with signatures ----
+
+	[Fact]
+	public async Task ARotatedSignature_FindsTheSameFile_WithNoRequest()
+	{
+		var (keeper, store, fake, rereads, _) = Make();
+		using var _k = keeper;
+		store.Urls[(Film, "Primary")] = Signed(Film, "poster", 500, sig: "S1");
+		var first = keeper.Find(store, Server, Film, "Primary", "t1", 302)!;
+		Assert.Equal("picture:" + Path_(Film, "poster", 500), Text(await keeper.GetBytesAsync(At(first))));
+		Assert.Single(fake.Requests);
+
+		for (var i = 2; i < 6; i++)
+		{
+			store.Urls[(Film, "Primary")] = Signed(Film, "poster", 500, liveSeconds: 3600 + i, sig: "S" + i);
+			var again = keeper.Find(store, Server, Film, "Primary", "t1", 302)!;
+			Assert.NotEqual(first, again);
+			Assert.True(keeper.Knows(At(again)));
+			Assert.Equal("picture:" + Path_(Film, "poster", 500), Text(await keeper.GetBytesAsync(At(again))));
+		}
+
+		Assert.Single(fake.Requests); // drawn from the disk every time
+		Assert.Equal(1, PicturesOnDisk());
+		Assert.Empty(rereads);
+	}
+
+	// ---- 2: saved pages ----
+
+	[Fact]
+	public async Task ASavedPage_AfterARestart_ShowsItsPicture_FromTheDisk_WithNoRequest_AndNoSignatureSaved()
+	{
+		var homeFolder = Path.Combine(_folder, "HomeCache");
+		using (var home = NewHomeCache(homeFolder))
+		{
+			var (keeper, store, fake, _, _) = Make(home);
+			using var _k = keeper;
+			await keeper.ListLoaded();
+			store.Urls[(Film, "Primary")] = Signed(Film, "poster", 500);
+			store.Urls[(Show, "Backdrop")] = Signed(Show, "backdrop", 1920);
+			Assert.NotNull(await keeper.GetBytesAsync(At(keeper.Find(store, Server, Film, "Primary", "t1", 302)!)));
+			Assert.NotNull(await keeper.GetBytesAsync(At(keeper.Find(store, Server, Show, "Backdrop", "b1", 1920)!)));
+			await keeper.Save();
+			Assert.Equal(2, fake.Requests.Count);
+		}
+
+		// the saved list has no signature in it, only the pictures' addresses
+		var saved = Directory.GetFiles(Path.Combine(_folder, "Index"));
+		var text = await File.ReadAllTextAsync(Assert.Single(saved));
+		Assert.DoesNotContain("sig=", text);
+		Assert.DoesNotContain("exp=", text);
+		Assert.Contains(Path_(Film, "poster", 500), text);
+
+		// a day later, a new run: the store knows nothing, every signature Home was given has expired
+		_now += TimeSpan.FromDays(1);
+		_serverNow = _now;
+		using var home2 = NewHomeCache(homeFolder);
+		var (keeper2, store2, fake2, rereads2, _) = Make(home2);
+		using var _k2 = keeper2;
+		await keeper2.ListLoaded();
+		var poster = keeper2.Find(store2, Server, Film, "Primary", "t1", 302);
+		Assert.Equal(Path_(Film, "poster", 500), poster); // its unsigned address
+		Assert.Equal("picture:" + Path_(Film, "poster", 500), Text(await keeper2.GetBytesAsync(At(poster!))));
+		Assert.Equal(Path_(Show, "backdrop", 1920), keeper2.Find(store2, Server, Show, "Backdrop", "b1", 1920));
+		Assert.Null(keeper2.Find(store2, Server, Show, "Logo", null, 600)); // never seen: nothing, as before
+		Assert.Empty(fake2.Requests);
+		Assert.Empty(rereads2);
+	}
+
+	[Fact]
+	public async Task ASavedPage_WhosePictureIsNotOnDisk_IsSignedAgain_ByOneReadOfItsItem()
+	{
+		var home = NewHomeCache();
+		var (keeper, store, _, _, _) = Make(home);
+		using (keeper)
+		{
+			await keeper.ListLoaded();
+			store.Urls[(Film, "Primary")] = Signed(Film, "poster", 500);
+			_ = keeper.Find(store, Server, Film, "Primary", "t1", 302);
+			await keeper.Save();
+		}
+
+		_now += TimeSpan.FromDays(1);
+		_serverNow = _now;
+		var (keeper2, store2, fake2, rereads2, _) = Make(home, reread: (owner, s) => s.Urls[(owner, "Primary")] = Signed(owner, "poster", 500, sig: "fresh"));
+		using var _k2 = keeper2;
+		await keeper2.ListLoaded();
+		var saved = keeper2.Find(store2, Server, Film, "Primary", "t1", 302)!;
+		Assert.Equal("picture:" + Path_(Film, "poster", 500), Text(await keeper2.GetBytesAsync(At(saved))));
+		Assert.Equal([Film], rereads2);
+		var request = Assert.Single(fake2.Requests); // only the fresh URL: the unsigned address is never asked
+		Assert.Contains("sig=fresh", request.Url);
+	}
+
+	[Fact]
+	public async Task HomeCache_ReadsTheSavedPicturesList_BeforeItsSavedPage()
+	{
+		using var silo = SessionInfo.KindForTests(ServerSessionKind.Silo);
+		var homeFolder = Path.Combine(_folder, "HomeCache");
+		var snapshot = new HomeSnapshot([new BaseItemDto { Id = Film, Name = "A film" }], [], [], []);
+		using (var home = NewHomeCache(homeFolder))
+		{
+			var (keeper, store, _, _, _) = Make(home);
+			using var _k = keeper;
+			await keeper.ListLoaded();
+			store.Urls[(Film, "Primary")] = Signed(Film, "poster", 500);
+			_ = keeper.Find(store, Server, Film, "Primary", "t1", 302);
+			await keeper.Save();
+			await home.Save(Server, User, snapshot, (await home.Get(Server, User)).ChangesSeen);
+		}
+
+		using var home2 = NewHomeCache(homeFolder);
+		var (keeper2, store2, _, _, _) = Make(home2);
+		using var _k2 = keeper2;
+		var cached = await home2.Get(Server, User); // the saved page, read from the disk at a start
+		Assert.NotNull(cached.Snapshot);
+		// the moment the saved page is shown, its cards find their pictures (no wait for the list in the background)
+		Assert.Equal(Path_(Film, "poster", 500), keeper2.Find(store2, Server, Film, "Primary", "t1", 302));
+	}
+
+	[Fact]
+	public async Task ASignOut_TakesTheSavedPicturesList_WithIt()
+	{
+		var home = NewHomeCache();
+		var (keeper, store, _, _, _) = Make(home);
+		using var _k = keeper;
+		await keeper.ListLoaded();
+		store.Urls[(Film, "Primary")] = Signed(Film, "poster", 500);
+		_ = keeper.Find(store, Server, Film, "Primary", "t1", 302);
+		await keeper.Save();
+		Assert.Single(Directory.GetFiles(Path.Combine(_folder, "Index")));
+
+		await home.Forget(Server, User);
+		// UserFiles deletes off the caller's thread, then the list in memory goes
+		var gone = false;
+		for (var i = 0; i < 100 && !gone; i++)
+		{
+			await keeper.ListLoaded();
+			gone = Directory.GetFiles(Path.Combine(_folder, "Index")).Length == 0 && keeper.Find(new Store(), Server, Film, "Primary", "t1", 302) is null;
+			if (!gone)
+			{
+				await Task.Delay(50);
+			}
+		}
+
+		Assert.True(gone, "the saved list and its copy in memory went with the sign-out");
+	}
+
+	// ---- 3: signed again, rarely ----
+
+	[Fact]
+	public async Task AnExpiredUrl_IsSignedAgainBeforeItIsAsked_ByOneReread()
+	{
+		var (keeper, store, fake, rereads, _) = Make(reread: (owner, s) => s.Urls[(owner, "Primary")] = Signed(owner, "poster", 500, sig: "fresh"));
+		using var _k = keeper;
+		store.Urls[(Film, "Primary")] = Signed(Film, "poster", 500, liveSeconds: 60);
+		var handed = keeper.Find(store, Server, Film, "Primary", "t1", 302)!;
+		_now += TimeSpan.FromMinutes(5);
+		_serverNow = _now; // the page sat there five minutes: its picture's URL expired before it was drawn
+
+		Assert.NotNull(await keeper.GetBytesAsync(At(handed)));
+		Assert.Equal([Film], rereads);
+		var request = Assert.Single(fake.Requests); // the expired URL was never asked
+		Assert.Contains("sig=fresh", request.Url);
+	}
+
+	[Fact]
+	public async Task OnS2sStore_AListPictureSignedAgainByAnItemPage_IsDrawnFromThePagesSize()
+	{
+		// S2's SiloArtwork: a list notes the medium picture (w500); the item's page, read again, notes the large one (w780). The store
+		// still answers the list's expired w500 for a card's width: the keeper takes the fresh size, never asks the expired one
+		var art = new SiloArtwork();
+		var (keeper, _, fake, rereads, _) = Make(artwork: art, reread: (owner, _) => art.Note(owner, "Primary", Signed(owner, "poster", 780, sig: "page")));
+		using var _k = keeper;
+		var tag = art.Note(Film, "Primary", Signed(Film, "poster", 500, liveSeconds: 60, sig: "list"));
+		var handed = keeper.Find(art, Server, Film, "Primary", tag, 302)!;
+		Assert.Contains("/w500.", handed);
+		_now += TimeSpan.FromMinutes(5);
+		_serverNow = _now;
+
+		Assert.Equal("picture:" + Path_(Film, "poster", 780), Text(await keeper.GetBytesAsync(At(handed))));
+		Assert.Equal([Film], rereads);
+		Assert.Contains("sig=page", Assert.Single(fake.Requests).Url);
+
+		// the card drawn again (its list's address), and the page's size: both from the disk
+		Assert.NotNull(await keeper.GetBytesAsync(At(keeper.Find(art, Server, Film, "Primary", tag, 302)!)));
+		Assert.NotNull(await keeper.GetBytesAsync(At(keeper.Find(art, Server, Film, "Primary", tag, 780)!)));
+		Assert.Single(fake.Requests);
+	}
+
+	[Fact]
+	public async Task ANewerUrlTheStoreHas_IsTaken_WithNoReread()
+	{
+		var (keeper, store, fake, rereads, _) = Make();
+		using var _k = keeper;
+		store.Urls[(Film, "Primary")] = Signed(Film, "poster", 500, liveSeconds: 60);
+		var handed = keeper.Find(store, Server, Film, "Primary", "t1", 302)!;
+		_now += TimeSpan.FromMinutes(5);
+		_serverNow = _now;
+		store.Urls[(Film, "Primary")] = Signed(Film, "poster", 500, sig: "page"); // the page's own read noted a newer one
+
+		Assert.NotNull(await keeper.GetBytesAsync(At(handed)));
+		Assert.Empty(rereads);
+		Assert.Contains("sig=page", Assert.Single(fake.Requests).Url);
+	}
+
+	[Fact]
+	public async Task ReadsAgain_OncePerItemAndExpiry_NeverInALoop()
+	{
+		// the item's read brings nothing newer (the store keeps the expired URL): the placeholder stays, and asking again reads nothing more
+		var (keeper, store, fake, rereads, _) = Make();
+		using var _k = keeper;
+		store.Urls[(Film, "Primary")] = Signed(Film, "poster", 500, liveSeconds: 60);
+		store.Urls[(Film, "Backdrop")] = Signed(Film, "backdrop", 1920, liveSeconds: 60);
+		var poster = keeper.Find(store, Server, Film, "Primary", "t1", 302)!;
+		var backdrop = keeper.Find(store, Server, Film, "Backdrop", "b1", 1920)!;
+		_now += TimeSpan.FromMinutes(5);
+		_serverNow = _now;
+
+		// the poster and the backdrop at once (one expiry): one read of the item
+		var both = await Task.WhenAll(keeper.GetBytesAsync(At(poster)), keeper.GetBytesAsync(At(backdrop)));
+		for (var i = 0; i < 5; i++)
+		{
+			Assert.Null(await keeper.GetBytesAsync(At(poster)));
+		}
+
+		Assert.All(both, Assert.Null);
+		Assert.Equal([Film], rereads);
+		Assert.Equal(1, keeper.RereadsThisHour);
+	}
+
+	[Fact]
+	public async Task ARefusal_MidWay_IsSignedAgain_AndTriedOnce()
+	{
+		// the URL looked good on this PC's clock, but its signature expired at the server before the picture was asked (mid-way)
+		var (keeper, store, fake, rereads, _) = Make(reread: (owner, s) => s.Urls[(owner, "Primary")] = Signed(owner, "poster", 500, liveSeconds: 7200, sig: "fresh"));
+		using var _k = keeper;
+		store.Urls[(Film, "Primary")] = Signed(Film, "poster", 500, liveSeconds: 60);
+		var handed = keeper.Find(store, Server, Film, "Primary", "t1", 302)!;
+		_serverNow += TimeSpan.FromMinutes(2);
+
+		Assert.NotNull(await keeper.GetBytesAsync(At(handed)));
+		Assert.Equal([Film], rereads);
+		Assert.Equal(2, fake.Requests.Count); // the refused one, then the fresh one
+	}
+
+	[Fact]
+	public async Task ACutOffAnswer_IsTriedOnceMore_ThenThePlaceholderStays()
+	{
+		var (keeper, store, fake, rereads, _) = Make();
+		using var _k = keeper;
+		store.Urls[(Film, "Primary")] = Signed(Film, "poster", 500);
+		var handed = keeper.Find(store, Server, Film, "Primary", "t1", 302)!;
+		var cut = 0;
+		fake.Override = _ => Interlocked.Increment(ref cut) <= 1 ? CutOff() : null;
+		Assert.NotNull(await keeper.GetBytesAsync(At(handed))); // cut off, then whole
+		Assert.Equal(2, fake.Requests.Count);
+
+		// a picture that never comes: two asks, then nothing more (no loop), nothing written
+		store.Urls[(Show, "Primary")] = Signed(Show, "poster", 500);
+		var never = keeper.Find(store, Server, Show, "Primary", "t2", 302)!;
+		fake.Override = url => url.Contains(Show.ToString("N"), StringComparison.Ordinal) ? CutOff() : null;
+		Assert.Null(await keeper.GetBytesAsync(At(never)));
+		Assert.Equal(4, fake.Requests.Count);
+		Assert.Empty(rereads);
+		Assert.Equal(1, PicturesOnDisk());
+
+		static HttpResponseMessage CutOff()
+		{
+			var content = new ByteArrayContent([1, 2, 3]);
+			content.Headers.ContentLength = 1000;
+			return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+		}
+	}
+
+	[Fact]
+	public async Task ASpentBudget_ReadsNothingAgain()
+	{
+		var budget = SiloBudget.Fresh();
+		for (var i = 0; i < SiloBudget.HourlyMost; i++)
+		{
+			budget.Count();
+		}
+
+		var (keeper, store, fake, rereads, _) = Make(budget: budget, reread: (owner, s) => s.Urls[(owner, "Primary")] = Signed(owner, "poster", 500, sig: "fresh"));
+		using var _k = keeper;
+		store.Urls[(Film, "Primary")] = Signed(Film, "poster", 500, liveSeconds: 60);
+		var handed = keeper.Find(store, Server, Film, "Primary", "t1", 302)!;
+		_now += TimeSpan.FromMinutes(5);
+		_serverNow = _now;
+
+		Assert.Null(await keeper.GetBytesAsync(At(handed)));
+		Assert.Empty(rereads);
+	}
+
+	[Fact]
+	public async Task ReadsAgain_AtMostTheHourlyMost()
+	{
+		var (keeper, store, _, rereads, _) = Make(reread: (owner, s) => s.Urls[(owner, "Primary")] = Signed(owner, "poster", 500, sig: "fresh"));
+		using var _k = keeper;
+		var handed = new List<string>();
+		for (var i = 0; i < SiloArtKeeper.RereadsHourlyMost + 20; i++)
+		{
+			var owner = Guid.NewGuid();
+			store.Urls[(owner, "Primary")] = Signed(owner, "poster", 500, liveSeconds: 60);
+			handed.Add(keeper.Find(store, Server, owner, "Primary", null, 302)!);
+		}
+
+		_now += TimeSpan.FromMinutes(5);
+		_serverNow = _now;
+		var got = await Task.WhenAll(handed.Select(url => keeper.GetBytesAsync(At(url))));
+		Assert.Equal(SiloArtKeeper.RereadsHourlyMost, rereads.Count);
+		Assert.Equal(SiloArtKeeper.RereadsHourlyMost, got.Count(x => x is not null));
+
+		// the next hour reads again, and an item not read in the last one is read now (a read not made is not remembered: review m2)
+		_now += TimeSpan.FromHours(1);
+		var notRead = handed[Array.FindIndex(got, x => x is null)];
+		Assert.NotNull(await keeper.GetBytesAsync(At(notRead)));
+		Assert.Equal(SiloArtKeeper.RereadsHourlyMost + 1, rereads.Count);
+	}
+
+	[Fact]
+	public async Task AReadThatFailed_IsAskedAgainByTheNextLoad_NotRememberedForTheRun()
+	{
+		// the item's read fails once (a dropped connection): the next time the picture is drawn, it is read again and the picture comes
+		var fails = 1;
+		var (keeper, store, _, rereads, _) = Make(reread: (owner, s) =>
+		{
+			if (Interlocked.Decrement(ref fails) >= 0)
+			{
+				throw new HttpRequestException("dropped");
+			}
+
+			s.Urls[(owner, "Primary")] = Signed(owner, "poster", 500, sig: "fresh");
+		});
+		using var _k = keeper;
+		store.Urls[(Film, "Primary")] = Signed(Film, "poster", 500, liveSeconds: 60);
+		var handed = keeper.Find(store, Server, Film, "Primary", "t1", 302)!;
+		_now += TimeSpan.FromMinutes(5);
+		_serverNow = _now;
+
+		Assert.Null(await keeper.GetBytesAsync(At(handed)));
+		Assert.NotNull(await keeper.GetBytesAsync(At(handed)));
+		Assert.Equal([Film, Film], rereads);
+	}
+
+	[Fact]
+	public async Task APictureThatIsReallyGone_CostsOneReadOfItsItem_ThenNoneForTheRun()
+	{
+		// the server refuses every link of this picture, the freshly signed one too (the artwork was removed): one read in the first
+		// load (not one before the ask and one after the refusal), and none in the next
+		var (keeper, store, fake, rereads, _) = Make(reread: (owner, s) => s.Urls[(owner, "Primary")] = Signed(owner, "poster", 500, sig: "fresh"));
+		using var _k = keeper;
+		fake.Override = url => url.Contains(Film.ToString("N"), StringComparison.Ordinal) ? new HttpResponseMessage(HttpStatusCode.NotFound) : null;
+		store.Urls[(Film, "Primary")] = Signed(Film, "poster", 500, liveSeconds: 60);
+		var handed = keeper.Find(store, Server, Film, "Primary", "t1", 302)!;
+		_now += TimeSpan.FromMinutes(5);
+		_serverNow = _now;
+
+		Assert.Null(await keeper.GetBytesAsync(At(handed)));
+		Assert.Single(rereads);
+		_now += TimeSpan.FromHours(2); // its fresh link expired too: still no read
+		_serverNow = _now;
+		Assert.Null(await keeper.GetBytesAsync(At(keeper.Find(store, Server, Film, "Primary", "t1", 302)!)));
+		Assert.Single(rereads);
+	}
+
+	[Fact]
+	public async Task TheClose_WritesWhatWasNotedInItsLastSeconds()
+	{
+		// noted a second before the close: Dispose writes the list (the timer's write waits SaveAfter)
+		var home = NewHomeCache();
+		var (keeper, store, _, _, _) = Make(home);
+		await keeper.ListLoaded();
+		store.Urls[(Film, "Primary")] = Signed(Film, "poster", 500);
+		_ = keeper.Find(store, Server, Film, "Primary", "t1", 302);
+		keeper.Dispose();
+
+		var saved = Assert.Single(Directory.GetFiles(Path.Combine(_folder, "Index")));
+		Assert.Contains(Path_(Film, "poster", 500), await File.ReadAllTextAsync(saved));
+	}
+
+	[Fact]
+	public async Task AClockAheadOfTheServers_StillDrawsThePicture()
+	{
+		// this PC's clock runs two hours ahead: every URL looks expired here; the server is the judge
+		var (keeper, store, fake, rereads, _) = Make();
+		using var _k = keeper;
+		store.Urls[(Film, "Primary")] = Signed(Film, "poster", 500, liveSeconds: 3600);
+		_now += TimeSpan.FromHours(2);
+		Assert.NotNull(await keeper.GetBytesAsync(At(keeper.Find(store, Server, Film, "Primary", "t1", 302)!)));
+		Assert.Single(fake.Requests);
+		Assert.True(rereads.Count <= 1);
+	}
+
+	// ---- the UI thread: a load started there does its work elsewhere (review, Major 1) ----
+
+	// one thread and its queue, as the UI's DispatcherQueue context is: whatever is posted to it runs on that thread
+	private sealed class OneThread : SynchronizationContext, IDisposable
+	{
+		private readonly System.Collections.Concurrent.BlockingCollection<(SendOrPostCallback Callback, object? State)> _queue = [];
+
+		public OneThread()
+		{
+			Thread = new Thread(() =>
+			{
+				SetSynchronizationContext(this);
+				foreach (var (callback, state) in _queue.GetConsumingEnumerable())
+				{
+					callback(state);
+				}
+			}) { IsBackground = true };
+			Thread.Start();
+		}
+
+		public Thread Thread { get; }
+
+		public override void Post(SendOrPostCallback d, object? state) => _queue.Add((d, state));
+
+		public override void Send(SendOrPostCallback d, object? state) => throw new NotSupportedException();
+
+		public Task<T> Run<T>(Func<T> work)
+		{
+			var done = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+			Post(_ =>
+			{
+				try
+				{
+					done.SetResult(work());
+				}
+				catch (Exception ex)
+				{
+					done.SetException(ex);
+				}
+			}, null);
+			return done.Task;
+		}
+
+		public void Dispose() => _queue.CompleteAdding();
+	}
+
+	private sealed class Watched(Store inner) : ISiloArtwork
+	{
+		public ConcurrentBag<int> Threads { get; } = [];
+
+		public string? Find(Guid owner, string kind, string? tag, int width)
+		{
+			Threads.Add(Environment.CurrentManagedThreadId);
+			return inner.Find(owner, kind, tag, width);
+		}
+	}
+
+	[Fact]
+	public async Task ALoadStartedOnTheUiThread_ReadsTheStoreDiskAndServer_OffIt()
+	{
+		var store = new Store();
+		var watched = new Watched(store);
+		var (keeper, _, fake, _, _) = Make(store: store, artwork: watched);
+		using var _k = keeper;
+		var handlerThreads = new ConcurrentBag<int>();
+		fake.Override = _ =>
+		{
+			handlerThreads.Add(Environment.CurrentManagedThreadId);
+			return null;
+		};
+		store.Urls[(Film, "Primary")] = Signed(Film, "poster", 500);
+		using var ui = new OneThread();
+
+		// the card's binding (on the UI thread, as ServerImages asks), then its picture asked from there
+		var load = await ui.Run(() =>
+		{
+			var handed = keeper.Find(watched, Server, Film, "Primary", "t1", 302)!;
+			watched.Threads.Clear();
+			return keeper.GetBytesAsync(At(handed));
+		});
+
+		Assert.NotNull(await load);
+		Assert.NotEmpty(watched.Threads); // the load asked the store (the URL's newest) and the server
+		Assert.NotEmpty(handlerThreads);
+		Assert.DoesNotContain(ui.Thread.ManagedThreadId, watched.Threads);
+		Assert.DoesNotContain(ui.Thread.ManagedThreadId, handlerThreads);
+	}
+
+	// ---- 5: no token, no signature in a log ----
+
+	[Fact]
+	public async Task APicture_GoesWithNoToken_ExactlyAsSigned_AndNoLogLineHasASignature()
+	{
+		var (keeper, store, fake, _, log) = Make(reread: (_, _) => throw new HttpRequestException("down"));
+		using var _k = keeper;
+		var signed = Signed(Film, "poster", 500, sig: "SECRET-SIG");
+		store.Urls[(Film, "Primary")] = signed;
+		Assert.NotNull(await keeper.GetBytesAsync(At(keeper.Find(store, Server, Film, "Primary", "t1", 302)!)));
+		var request = Assert.Single(fake.Requests);
+		Assert.Equal(Server + signed, request.Url);
+		Assert.Null(request.Authorization);
+		Assert.DoesNotContain(request.Headers, h => h.StartsWith("X-", StringComparison.OrdinalIgnoreCase) || h.Equals("Cookie", StringComparison.OrdinalIgnoreCase));
+
+		// failures: a refusal (expired at the server), then a re-read that fails
+		store.Urls[(Show, "Primary")] = Signed(Show, "poster", 500, sig: "SECRET-SIG");
+		_serverNow += TimeSpan.FromDays(2);
+		Assert.Null(await keeper.GetBytesAsync(At(keeper.Find(store, Server, Show, "Primary", "t2", 302)!)));
+		Assert.NotEmpty(log.Entries);
+		Assert.All(log.Entries, e =>
+		{
+			Assert.DoesNotContain("SECRET-SIG", e.Message);
+			Assert.DoesNotContain("sig=", e.Message);
+			Assert.DoesNotContain("exp=", e.Message);
+			Assert.DoesNotContain("/api/v2/artwork", e.Message);
+		});
+	}
+
+	// ---- disk ----
+
+	[Fact]
+	public async Task ThePicturesOnDisk_StayUnderTheirMost()
+	{
+		var (keeper, store, _, _, _) = Make();
+		using var _k = keeper;
+		keeper.DiskLimit = 200;
+		for (var i = 0; i < 12; i++)
+		{
+			var owner = Guid.NewGuid();
+			store.Urls[(owner, "Primary")] = Signed(owner, "poster", 500);
+			Assert.NotNull(await keeper.GetBytesAsync(At(keeper.Find(store, Server, owner, "Primary", null, 302)!)));
+		}
+
+		keeper.Trim();
+		var total = new DirectoryInfo(Path.Combine(_folder, "Pictures")).EnumerateFiles().Sum(f => f.Length);
+		Assert.InRange(total, 1, 200);
+	}
+
+	// ---- ServerImages asks the keeper on Silo only ----
+
+	private sealed class Asked : ISiloArtworkKeeper
+	{
+		public int Calls { get; private set; }
+
+		public string? Find(ISiloArtwork store, string? baseUrl, Guid owner, string kind, string? tag, int width)
+		{
+			Calls++;
+			return "/api/v2/artwork/kept/w500.k.webp";
+		}
+	}
+
+	[Fact]
+	public void ServerImages_AsksTheKeeper_OnSiloOnly()
+	{
+		using var silo = SessionInfo.KindForTests(ServerSessionKind.Silo);
+		var asked = new Asked();
+		using var keeper = ServerImages.KeeperForTests(asked);
+		Assert.Equal(Server + "/api/v2/artwork/kept/w500.k.webp", ServerImages.ItemImage(Server, Film.ToString(), "Primary", fillHeight: 302, tag: "t")!.OriginalString);
+		Assert.Equal("/api/v2/artwork/kept/w500.k.webp", ServerImages.ItemImagePath(Film, "Backdrop", "b", 1920));
+		Assert.Equal(2, asked.Calls);
+
+		using var jellyfin = SessionInfo.KindForTests(ServerSessionKind.Jellyfin);
+		Assert.Equal($"{Server}/Items/{Film}/Images/Primary?fillHeight=302&tag=t", ServerImages.ItemImage(Server, Film.ToString(), "Primary", fillHeight: 302, tag: "t")!.OriginalString);
+		Assert.Equal(2, asked.Calls);
+	}
+}

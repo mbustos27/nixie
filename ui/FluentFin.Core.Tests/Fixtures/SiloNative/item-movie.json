@@ -1,0 +1,733 @@
+{
+ "themes": {
+  "owner_id": "movie-tmdb-194",
+  "items": []
+ },
+ "content_id": "movie-tmdb-194",
+ "play_content_id": "movie-tmdb-194",
+ "type": "movie",
+ "title": "Amélie",
+ "year": 2001,
+ "runtime": 122,
+ "genres": [
+  "Comedy",
+  "Romance"
+ ],
+ "keywords": [],
+ "studios": [
+  "Victoires Productions",
+  "Tapioca Films",
+  "France 3 Cinéma",
+  "MMC Independent",
+  "UGC"
+ ],
+ "content_rating": "R",
+ "status": "",
+ "rating_tmdb": 7.922,
+ "imdb_id": "tt0211915",
+ "tmdb_id": "194",
+ "overview": "At a tiny Parisian café, the adorable yet painfully shy Amélie accidentally discovers a gift for helping others. Soon Amelie is spending her days as a matchmaker, guardian angel, and all-around do-gooder. But when she bumps into a handsome stranger, will she find the courage to become the star of her very own love story?",
+ "release_date": "2001-04-25",
+ "poster_url": "/api/v2/artwork/tmdb/movies/194/poster/w1000.d9e6f2ff58f7b733a74df642b20750c97a399534d1cb58397306957b31a9f381.webp?sig=redacted",
+ "poster_thumbhash": "jcgJFQolm3uZB8gmmIy1eAeRlQF3",
+ "backdrop_url": "/api/v2/artwork/tmdb/movies/194/backdrop/w2560.5c7523fa424d4f81cf66ad27594633a4951f7ea7541a8c19ae3af62448826109.webp?sig=redacted",
+ "backdrop_thumbhash": "UrgJFI4ErmRxfIWSWZdHcIdQtw==",
+ "logo_url": "/api/v2/artwork/tmdb/movies/194/logo/w1280.a18ccb7db2a8e38a0fc7d86d194ae32155b68e1ebca806a71e4c3a6656ebb112.webp?sig=redacted",
+ "overlay_summary": {
+  "resolution": "480p",
+  "audio": "AAC",
+  "audio_channels": "Stereo",
+  "video_codec": "H.264",
+  "container": "MKV",
+  "aspect_ratio": "16:9"
+ },
+ "user_state": {
+  "played": false,
+  "is_favorite": false,
+  "in_watchlist": false,
+  "not_interested": false
+ },
+ "original_title": "Le Fabuleux Destin d'Amélie Poulain",
+ "tagline": "She’ll change your life.",
+ "backdrop_urls": [
+  "/api/v2/artwork/tmdb/movies/194/backdrop/w2560.5c7523fa424d4f81cf66ad27594633a4951f7ea7541a8c19ae3af62448826109.webp?sig=redacted"
+ ],
+ "cast": [
+  {
+   "name": "Audrey Tautou",
+   "character": "Amélie Poulain",
+   "order": 0,
+   "person_id": "154015672245267565",
+   "tmdb_id": "2405",
+   "tvdb_id": "360434",
+   "imdb_id": "nm0851582",
+   "photo_url": "/api/v2/artwork/tmdb/people/2405/profile/w500.04cc5c000939ac82c111259d7c456655f22bbf9fb41710f1962a89d23da90ec3.webp?sig=redacted",
+   "photo_thumbhash": "nzkOHQJWp3CJaKh4dnzHiGdweRBI"
+  },
+  {
+   "name": "Mathieu Kassovitz",
+   "character": "Nino Quincampoix",
+   "order": 1,
+   "person_id": "154015672245333101",
+   "tmdb_id": "2406",
+   "tvdb_id": "508677",
+   "imdb_id": "nm0440913",
+   "photo_url": "/api/v2/artwork/tmdb/people/2406/profile/w500.512a7de43736093e2351bc27325decf9fe6d74b4e59b3c4934c75d3799280d33.webp?sig=redacted",
+   "photo_thumbhash": "IxgSFQK5h394WGeHeHqIhwh7gaAn"
+  },
+  {
+   "name": "Rufus",
+   "character": "Raphaël Poulain",
+   "order": 2,
+   "person_id": "154015672245398637",
+   "tmdb_id": "2407",
+   "tvdb_id": "509264",
+   "imdb_id": "nm0749363",
+   "photo_url": "/api/v2/artwork/tmdb/people/2407/profile/w500.1f2fc058ad325557266580a1af50aeb24a1b2f5726ba19bb28f3f047500549f8.webp?sig=redacted",
+   "photo_thumbhash": "pjgGLQjI14+cmmeYl4tpmAh3d6BX"
+  },
+  {
+   "name": "Serge Merlin",
+   "character": "Raymond Dufayel",
+   "order": 3,
+   "person_id": "154015672245464173",
+   "tmdb_id": "2410",
+   "tvdb_id": "578081",
+   "imdb_id": "nm0581014",
+   "photo_url": "/api/v2/artwork/tmdb/people/2410/profile/w500.37269957324b55c099fd88ac558ae1e136056335620b637bedd29d8cd5242505.webp?sig=redacted",
+   "photo_thumbhash": "jRgKDQIGqHp3KLdXl4dpeDJtQMAG"
+  },
+  {
+   "name": "Jamel Debbouze",
+   "character": "Lucien",
+   "order": 4,
+   "person_id": "154015672245529709",
+   "tmdb_id": "2408",
+   "tvdb_id": "516493",
+   "imdb_id": "nm0213354",
+   "photo_url": "/api/v2/artwork/tmdb/people/2408/profile/w500.60a83c9a46c7fe045d43d27b7de8b7347c1126280f6ce4bd638ead397b963b4d.webp?sig=redacted",
+   "photo_thumbhash": "HRgGFQQijPRraNEKe5m4igWcU6A4"
+  },
+  {
+   "name": "Clotilde Mollet",
+   "character": "Gina",
+   "order": 5,
+   "person_id": "154015672245595245",
+   "tmdb_id": "2411",
+   "tvdb_id": "8078549",
+   "imdb_id": "nm0597042",
+   "photo_url": "/api/v2/artwork/tmdb/people/2411/profile/w500.238ccbfbfd98ccd812ec0ab5c78663b44107d1203777349e611fcdfc5e2384d7.webp?sig=redacted",
+   "photo_thumbhash": "mCgODQIneI2JB6iYeIeJh2WPY+II"
+  },
+  {
+   "name": "Claire Maurier",
+   "character": "Suzanne",
+   "order": 6,
+   "person_id": "154015672245660781",
+   "tmdb_id": "1654",
+   "tvdb_id": "626197",
+   "imdb_id": "nm0561158",
+   "photo_url": "/api/v2/artwork/tmdb/people/1654/profile/w500.0e1b63f0ae92a1bdbfd34a34518dade33b8df93a3beeecac17fb298e233e50f1.webp?sig=redacted",
+   "photo_thumbhash": "GggOBQDBmqyHCndGd5h3VwAAAAAA"
+  },
+  {
+   "name": "Isabelle Nanty",
+   "character": "Georgette",
+   "order": 7,
+   "person_id": "154015672245726317",
+   "tmdb_id": "2412",
+   "tvdb_id": "295042",
+   "imdb_id": "nm0620964",
+   "photo_url": "/api/v2/artwork/tmdb/people/2412/profile/w500.93243fd2af75dbbe09692e112d6725ca2108a520e83bbaca438dc4038dd4fba4.webp?sig=redacted",
+   "photo_thumbhash": "X0kOHQYLd5uIVlh3eHdnhyqGgCIH"
+  },
+  {
+   "name": "Dominique Pinon",
+   "character": "Joseph",
+   "order": 8,
+   "person_id": "154015672245791853",
+   "tmdb_id": "2413",
+   "tvdb_id": "495286",
+   "imdb_id": "nm0684500",
+   "photo_url": "/api/v2/artwork/tmdb/people/2413/profile/w500.9d0038de6323084092f65e5e3fe323fbb31c2973c7cc4fcdb8da5a8974ba08af.webp?sig=redacted",
+   "photo_thumbhash": "nygOHQZnl355B4i4mHeImAeIcYAY"
+  },
+  {
+   "name": "Artus de Penguern",
+   "character": "Hipolito",
+   "order": 9,
+   "person_id": "154015672245857389",
+   "tmdb_id": "2414",
+   "tvdb_id": "615153",
+   "imdb_id": "nm0671844",
+   "photo_url": "/api/v2/artwork/tmdb/people/2414/profile/w500.9ff89d8df4a56d9d1e0c686a587f70ed9c260c74023c77174d4badb63d168df0.webp?sig=redacted",
+   "photo_thumbhash": "lSgKFQYLdmWaWIhHp4h4hwhqgYAm"
+  },
+  {
+   "name": "Yolande Moreau",
+   "character": "Madeleine Wallace",
+   "order": 10,
+   "person_id": "154015672245922925",
+   "tmdb_id": "2415",
+   "tvdb_id": "554224",
+   "imdb_id": "nm0603446",
+   "photo_url": "/api/v2/artwork/tmdb/people/2415/profile/w500.13846ecbf37f93e7ab2c542ef88dddb72a006cfe2ce4e7274ca285e81a582cad.webp?sig=redacted",
+   "photo_thumbhash": "VhgSDQR7up96aIamd4qnhwaKU5An"
+  },
+  {
+   "name": "Urbain Cancelier",
+   "character": "Collignon",
+   "order": 11,
+   "person_id": "154015672245988461",
+   "tmdb_id": "2416",
+   "tvdb_id": "8019224",
+   "imdb_id": "nm0133636",
+   "photo_url": "/api/v2/artwork/tmdb/people/2416/profile/w500.83e17e7ef98c729a55527529342ae4d09bb3c036f68a5f793378e7b9290df130.webp?sig=redacted",
+   "photo_thumbhash": "XjkKFQT0vJx6OWinuYpqmAOWZHAZ"
+  },
+  {
+   "name": "Lorella Cravotta",
+   "character": "Amandine Poulain",
+   "order": 12,
+   "person_id": "154015672246053997",
+   "tmdb_id": "2409",
+   "tvdb_id": "554227",
+   "imdb_id": "nm0186677",
+   "photo_url": "/api/v2/artwork/tmdb/people/2409/profile/w500.a38242326b7d3c09292fac61b08414266cd1f50376267725bc3bd1a2e7ec3c7e.webp?sig=redacted",
+   "photo_thumbhash": "VxgODQIHi4SbaJlUmHiYiAOmM2A5"
+  },
+  {
+   "name": "Maurice Bénichou",
+   "character": "Dominique Bretodeau",
+   "order": 13,
+   "person_id": "154015672246119533",
+   "tmdb_id": "2417",
+   "tvdb_id": "627512",
+   "imdb_id": "nm0126870",
+   "photo_url": "/api/v2/artwork/tmdb/people/2417/profile/w500.38ff9d0b7c0e1de81e6164828b13492c009a0e8d11fd20dc5d84b2031001f465.webp?sig=redacted",
+   "photo_thumbhash": "4DgKFQZ6yG95GIi3qHhLeAhpgpAm"
+  },
+  {
+   "name": "Michel Robin",
+   "character": "M. Collignon",
+   "order": 14,
+   "person_id": "154015672246185069",
+   "tmdb_id": "32092",
+   "tvdb_id": "523123",
+   "imdb_id": "nm0732220",
+   "photo_url": "/api/v2/artwork/tmdb/people/32092/profile/w500.dbc8990ba7fd1cc17db2e6eec1b3bd0a1780b0d5323e086767a37057a9b06e47.webp?sig=redacted",
+   "photo_thumbhash": "3TgOFQY4eI+EVph3d3hod7/O4vls"
+  },
+  {
+   "name": "Andrée Damant",
+   "character": "Mme Collignon",
+   "order": 15,
+   "person_id": "154015672246250605",
+   "tmdb_id": "231607",
+   "tvdb_id": "500309",
+   "imdb_id": "nm0198610",
+   "photo_url": "/api/v2/artwork/tmdb/people/231607/profile/w500.81e6b416e304b8d10e8dc07f3a025485b28a77be5774ce9aa12df7ca960d6ed1.webp?sig=redacted",
+   "photo_thumbhash": "5xcGLQgFln2IOHcWRmWISSl/kKMH"
+  },
+  {
+   "name": "Claude Perron",
+   "character": "Eva",
+   "order": 16,
+   "person_id": "154015672246316141",
+   "tmdb_id": "119199",
+   "tvdb_id": "566204",
+   "imdb_id": "nm0674816",
+   "photo_url": "/api/v2/artwork/tmdb/people/119199/profile/w500.0fcc4e78db260a6544ff8440d8b545b18cf73dcb23ad5dff46069d6b1b9a8609.webp?sig=redacted",
+   "photo_thumbhash": "pCgODQSm6JBY2ZZXp5eXdx5UoHAn"
+  },
+  {
+   "name": "Armelle",
+   "character": "Philomène",
+   "order": 17,
+   "person_id": "154015672246381677",
+   "tmdb_id": "77736",
+   "tvdb_id": "577738",
+   "imdb_id": "nm0035382",
+   "photo_url": "/api/v2/artwork/tmdb/people/77736/profile/w500.46efa6c76abd2884d2b0cf5352d388fd25391684ac5bee19946ba919cb0fc2f8.webp?sig=redacted",
+   "photo_thumbhash": "3ygKDQIHqqVpyfZIyW5pyAiFkVAI"
+  },
+  {
+   "name": "Ticky Holgado",
+   "character": "L'homme sur les photos",
+   "order": 18,
+   "person_id": "154015672246447213",
+   "tmdb_id": "13689",
+   "tvdb_id": "474633",
+   "imdb_id": "nm0390458",
+   "photo_url": "/api/v2/artwork/tmdb/people/13689/profile/w500.104654898f51e248eba6e6c3c84ac4625eba142528c820c8eda938296c22adde.webp?sig=redacted",
+   "photo_thumbhash": "JjkKHQZgR4SUeIhId4ZZSAmWsnA5"
+  },
+  {
+   "name": "André Dussollier",
+   "character": "Le narrateurr (voice)",
+   "order": 19,
+   "person_id": "154015672246512749",
+   "tmdb_id": "18177",
+   "tvdb_id": "285099",
+   "imdb_id": "nm0244707",
+   "photo_url": "/api/v2/artwork/tmdb/people/18177/profile/w500.3209d34e887bb6125d52aa9b6f907f17c5b1eba4766477be0988a276a76adb90.webp?sig=redacted",
+   "photo_thumbhash": "khgWFQQGiXd4Z5hniIWJdwZ/YuAH"
+  }
+ ],
+ "crew": [
+  {
+   "name": "Jean-Pierre Jeunet",
+   "job": "Director",
+   "person_id": "154015672246840429",
+   "tmdb_id": "2419",
+   "tvdb_id": "547641",
+   "imdb_id": "nm0000466",
+   "photo_url": "/api/v2/artwork/tmdb/people/2419/profile/w500.ec820cc864caad05e8cffcefa7af6eb41a47005b09661a364fe9396bb0f059ae.webp?sig=redacted",
+   "photo_thumbhash": "WygOFQQneJ+GN5lodlhYeAd8c8An"
+  },
+  {
+   "name": "Guillaume Laurant",
+   "job": "Writer",
+   "person_id": "154015672246774893",
+   "tmdb_id": "2420",
+   "imdb_id": "nm0491011",
+   "photo_url": "/api/v2/artwork/tmdb/people/2420/profile/w500.4696c98d320fe61a362b35655fbb6ba6cc9fe4ff0c8a1f73570a3e8f8fed6926.webp?sig=redacted",
+   "photo_thumbhash": "HkkOFQaIcn+GOWenhoaHiB5r8LAn"
+  },
+  {
+   "name": "Jean-Pierre Jeunet",
+   "job": "Writer",
+   "person_id": "154015672246840429",
+   "tmdb_id": "2419",
+   "tvdb_id": "547641",
+   "imdb_id": "nm0000466",
+   "photo_url": "/api/v2/artwork/tmdb/people/2419/profile/w500.ec820cc864caad05e8cffcefa7af6eb41a47005b09661a364fe9396bb0f059ae.webp?sig=redacted",
+   "photo_thumbhash": "WygOFQQneJ+GN5lodlhYeAd8c8An"
+  },
+  {
+   "name": "Corinne Saglio",
+   "job": "Producer",
+   "person_id": "154015672247561325",
+   "tmdb_id": "1551973",
+   "imdb_id": "nm1400685"
+  },
+  {
+   "name": "Eric Duchêne",
+   "job": "Producer",
+   "person_id": "154015672247430253",
+   "tmdb_id": "3920148"
+  },
+  {
+   "name": "Chantal Bégasse",
+   "job": "Producer",
+   "person_id": "154015672247823469",
+   "tmdb_id": "2215115",
+   "imdb_id": "nm0126742"
+  },
+  {
+   "name": "Alberte Garo",
+   "job": "Producer",
+   "person_id": "154015672247889005",
+   "tmdb_id": "1470641",
+   "imdb_id": "nm0307897"
+  },
+  {
+   "name": "Pascal Roy",
+   "job": "Producer",
+   "person_id": "154015672247299181",
+   "tmdb_id": "1735712",
+   "imdb_id": "nm1050453",
+   "photo_url": "/api/v2/artwork/tmdb/people/1735712/profile/w500.853fb7235ee6314644a41e88d25137e4ab98536bf4530cb15e9cc3b13392c664.webp?sig=redacted",
+   "photo_thumbhash": "IggOBQDJiGZICrmKloephwAAAAAA"
+  },
+  {
+   "name": "Sylvain Bressollette",
+   "job": "Producer",
+   "person_id": "154015672247495789",
+   "tmdb_id": "1365211",
+   "imdb_id": "nm2087811",
+   "photo_url": "/api/v2/artwork/tmdb/people/1365211/profile/w500.de2c69a2352c8049994b603f7c2d46422aa503cda566a651a5e25f470c770c66.webp?sig=redacted",
+   "photo_thumbhash": "lCgOFQSHeX+LCaZ3ZmuHlzmM0MAa"
+  },
+  {
+   "name": "Christophe Vassort",
+   "job": "Producer",
+   "person_id": "154015672247233645",
+   "tmdb_id": "1551970",
+   "imdb_id": "nm0890844"
+  },
+  {
+   "name": "Guillaume Laurant",
+   "job": "Producer",
+   "person_id": "154015672246774893",
+   "tmdb_id": "2420",
+   "imdb_id": "nm0491011",
+   "photo_url": "/api/v2/artwork/tmdb/people/2420/profile/w500.4696c98d320fe61a362b35655fbb6ba6cc9fe4ff0c8a1f73570a3e8f8fed6926.webp?sig=redacted",
+   "photo_thumbhash": "HkkOFQaIcn+GOWenhoaHiB5r8LAn"
+  },
+  {
+   "name": "Patricia Van",
+   "job": "Producer",
+   "person_id": "154015672247364717",
+   "tmdb_id": "1735713",
+   "imdb_id": "nm0888420"
+  },
+  {
+   "name": "Arne Meerkamp van Embden",
+   "job": "Producer",
+   "person_id": "154015672246643821",
+   "tmdb_id": "2404",
+   "imdb_id": "nm0576205",
+   "photo_url": "/api/v2/artwork/tmdb/people/2404/profile/w500.ebde9b95589647154b58b4c78f75c94c7383ce2a1721501dc5b44186ceb63b41.webp?sig=redacted",
+   "photo_thumbhash": "J0kKHQj61lKFenh2p3hpeAWZZYBZ"
+  },
+  {
+   "name": "Claudie Ossard",
+   "job": "Producer",
+   "person_id": "154015672246578285",
+   "tmdb_id": "2402",
+   "tvdb_id": "8275754",
+   "imdb_id": "nm0652226",
+   "photo_url": "/api/v2/artwork/tmdb/people/2402/profile/w500.a009c2f74469c53d94ad0cb42069d0155176da43851573cc96cf172dbf58115a.webp?sig=redacted",
+   "photo_thumbhash": "GhgKJQgFippZiGZYp4Z4aAWYVWBp"
+  },
+  {
+   "name": "Helmut Breuer",
+   "job": "Producer",
+   "person_id": "154015672246905965",
+   "tmdb_id": "2421",
+   "imdb_id": "nm1089227",
+   "photo_url": "/api/v2/artwork/tmdb/people/2421/profile/w500.4259d3aa7a50e864978a484b2a165b7c6a4b20bf76c53496b73a744a45676e03.webp?sig=redacted",
+   "photo_thumbhash": "3UgKHQgLR5Nqi5dYh4aJZwmIg5A4"
+  },
+  {
+   "name": "Svetlana Novak",
+   "job": "Producer",
+   "person_id": "154015672247757933",
+   "tmdb_id": "13832",
+   "imdb_id": "nm0636922",
+   "photo_url": "/api/v2/artwork/tmdb/people/13832/profile/w500.9d94faba15b774b77c9cb5646a5c15875bbbda95f700bd668fa61ad4c839e1b7.webp?sig=redacted",
+   "photo_thumbhash": "WBgWFQRGiYB4dqhneHmHZwh2goAX"
+  },
+  {
+   "name": "Anne Wermelinger",
+   "job": "Producer",
+   "person_id": "154015672247102573",
+   "tmdb_id": "1551188",
+   "imdb_id": "nm0921325"
+  },
+  {
+   "name": "Valérie Espagne",
+   "job": "Producer",
+   "person_id": "154015672246971501",
+   "tmdb_id": "960658",
+   "imdb_id": "nm0260766",
+   "photo_url": "/api/v2/artwork/tmdb/people/960658/profile/w500.8811bd034a77bd42f04ae6820f4e13a86a83229f5e11b115f9981fcbdad0c4ed.webp?sig=redacted",
+   "photo_thumbhash": "lxgKFQQwuE99R6hpmXqYeAiNs6Ap"
+  },
+  {
+   "name": "Marc Grewe",
+   "job": "Producer",
+   "person_id": "154015672247168109",
+   "tmdb_id": "1415038",
+   "imdb_id": "nm0340499",
+   "photo_url": "/api/v2/artwork/tmdb/people/1415038/profile/w500.7cebdcf9565c4acc1d44b595aade1be38d464142b9e54cfea325772b2018092a.webp?sig=redacted",
+   "photo_thumbhash": "HAgKBQANV8p6SXN5d3apiAAAAAAA"
+  },
+  {
+   "name": "Jean-Marc Deschamps",
+   "job": "Producer",
+   "person_id": "154015672247954541",
+   "tmdb_id": "2401",
+   "imdb_id": "nm0221019",
+   "photo_url": "/api/v2/artwork/tmdb/people/2401/profile/w500.9fbba89a2d5df09860596f3aefb652bfd08664978e21b54e652bc3823e936247.webp?sig=redacted",
+   "photo_thumbhash": "aRgKHQb29nOJOpjXuJmZtxeMcLAY"
+  },
+  {
+   "name": "Bastian Griese",
+   "job": "Producer",
+   "person_id": "154015672248020077",
+   "tmdb_id": "59344",
+   "tvdb_id": "8477031",
+   "imdb_id": "nm1292474",
+   "photo_url": "/api/v2/artwork/tmdb/people/59344/profile/w500.8ba7b1eab29357443241bf425729c8c181cb21c7dae584662f861982227a5909.webp?sig=redacted",
+   "photo_thumbhash": "YygGFQTblnmfOXmFqZ2JhgZ9cMEI"
+  },
+  {
+   "name": "Pierre-Jacques Bénichou",
+   "job": "Producer",
+   "person_id": "154015672246709357",
+   "tmdb_id": "2424",
+   "imdb_id": "nm0071170"
+  },
+  {
+   "name": "Nicolas Davy",
+   "job": "Producer",
+   "person_id": "154015672247692397",
+   "tmdb_id": "2215114",
+   "imdb_id": "nm0205851"
+  },
+  {
+   "name": "Wendy K. Hope",
+   "job": "Producer",
+   "person_id": "154015672247037037",
+   "tmdb_id": "1551975",
+   "imdb_id": "nm4130398"
+  },
+  {
+   "name": "Eva Neufahrt",
+   "job": "Producer",
+   "person_id": "154015672247626861",
+   "tmdb_id": "2215113",
+   "imdb_id": "nm0626870"
+  }
+ ],
+ "countries": [
+  "FR"
+ ],
+ "versions": [
+  {
+   "file_id": "5",
+   "resolution": "480p",
+   "codec_video": "h264",
+   "codec_audio": "aac",
+   "hdr": false,
+   "container": "mkv",
+   "file_size": 4198985,
+   "duration": 90,
+   "bitrate": 373,
+   "added_at": "2026-11-28T12:08:12.818Z",
+   "effective_audio_track_index": 0,
+   "effective_audio_language": "fr",
+   "video_tracks": [
+    {
+     "title": "H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10",
+     "codec": "h264",
+     "dv_config_present": false,
+     "dv_bl_compat_id_present": false,
+     "dv_enhancement_layer": "none",
+     "profile": "High",
+     "level": 30,
+     "width": 640,
+     "height": 360,
+     "aspect_ratio": "16:9",
+     "interlaced": false,
+     "frame_rate": "24.000",
+     "video_range_type": "SDR",
+     "color_range": "tv",
+     "bit_depth": 8,
+     "pixel_format": "yuv420p",
+     "hdr10_plus": false
+    }
+   ],
+   "audio_tracks": [
+    {
+     "title": "Français",
+     "embedded_title": "Français",
+     "language": "fr",
+     "codec": "aac",
+     "profile": "LC",
+     "layout": "stereo",
+     "channels": 2,
+     "sample_rate": 48000,
+     "default": true
+    }
+   ]
+  }
+ ],
+ "playback_variants": [
+  {
+   "variant_id": "default",
+   "part_count": 1,
+   "total_duration": 90,
+   "default_file_id": "5",
+   "parts": [
+    {
+     "part_index": 1,
+     "default_file_id": "5",
+     "total_duration": 90,
+     "versions": [
+      {
+       "file_id": "5",
+       "resolution": "480p",
+       "codec_video": "h264",
+       "codec_audio": "aac",
+       "hdr": false,
+       "container": "mkv",
+       "file_size": 4198985,
+       "duration": 90,
+       "bitrate": 373,
+       "added_at": "2026-11-28T12:08:12.818Z",
+       "effective_audio_track_index": 0,
+       "effective_audio_language": "fr",
+       "video_tracks": [
+        {
+         "title": "H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10",
+         "codec": "h264",
+         "dv_config_present": false,
+         "dv_bl_compat_id_present": false,
+         "dv_enhancement_layer": "none",
+         "profile": "High",
+         "level": 30,
+         "width": 640,
+         "height": 360,
+         "aspect_ratio": "16:9",
+         "interlaced": false,
+         "frame_rate": "24.000",
+         "video_range_type": "SDR",
+         "color_range": "tv",
+         "bit_depth": 8,
+         "pixel_format": "yuv420p",
+         "hdr10_plus": false
+        }
+       ],
+       "audio_tracks": [
+        {
+         "title": "Français",
+         "embedded_title": "Français",
+         "language": "fr",
+         "codec": "aac",
+         "profile": "LC",
+         "layout": "stereo",
+         "channels": 2,
+         "sample_rate": 48000,
+         "default": true
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "videos": [
+  {
+   "kind": "trailer",
+   "site": "youtube",
+   "site_key": "555A7T_kmIc",
+   "name": "25th Anniversary | Official UK & IRE Trailer [Subtitled]",
+   "language": "en",
+   "is_official": true
+  },
+  {
+   "kind": "trailer",
+   "site": "youtube",
+   "site_key": "Py7cDXQae2U",
+   "name": "Official Trailer",
+   "language": "en",
+   "is_official": true
+  },
+  {
+   "kind": "trailer",
+   "site": "youtube",
+   "site_key": "2UT5xaAfxWU",
+   "name": "Official Trailer",
+   "language": "en",
+   "is_official": true
+  },
+  {
+   "kind": "teaser",
+   "site": "youtube",
+   "site_key": "j0aotpJRPgc",
+   "name": "The Wait is Over! It's time to get (re)Acquainted with AMÉLIE. [Subtitled]",
+   "language": "en",
+   "is_official": true
+  },
+  {
+   "kind": "teaser",
+   "site": "youtube",
+   "site_key": "NkvJh8cpVCE",
+   "name": "AMÉLIE Is Coming Back to The Big Screen on 3 April [Subtitled]",
+   "language": "en",
+   "is_official": true
+  },
+  {
+   "kind": "featurette",
+   "site": "youtube",
+   "site_key": "LqZ3eW33oRw",
+   "name": "How 'Amélie' Convinced Eva Longoria She Was in Paris!",
+   "language": "en",
+   "is_official": true
+  },
+  {
+   "kind": "featurette",
+   "site": "youtube",
+   "site_key": "I-WJ8Hwp7vU",
+   "name": "Behind the scenes with Javi Aznarez, illustrator of the AMÉLIE 25th anniversary poster",
+   "language": "en",
+   "is_official": true
+  },
+  {
+   "kind": "featurette",
+   "site": "youtube",
+   "site_key": "KKroz2iyjUM",
+   "name": "One-Word Reactions.",
+   "language": "en",
+   "is_official": true
+  },
+  {
+   "kind": "featurette",
+   "site": "youtube",
+   "site_key": "plJwBl7uDls",
+   "name": "25 years of Amélie (2001)",
+   "language": "en",
+   "is_official": true
+  },
+  {
+   "kind": "clip",
+   "site": "youtube",
+   "site_key": "UkLkim0HYME",
+   "name": "True Love",
+   "language": "en",
+   "is_official": true
+  },
+  {
+   "kind": "clip",
+   "site": "youtube",
+   "site_key": "e2vTkFFuQYY",
+   "name": "The Letter",
+   "language": "en",
+   "is_official": true
+  },
+  {
+   "kind": "clip",
+   "site": "youtube",
+   "site_key": "vD0h-Nb5qhs",
+   "name": "The Phone Booth",
+   "language": "en",
+   "is_official": true
+  },
+  {
+   "kind": "clip",
+   "site": "youtube",
+   "site_key": "cT0bGB0eCpI",
+   "name": "‘You Two Belong Together'",
+   "language": "en",
+   "is_official": true
+  },
+  {
+   "kind": "clip",
+   "site": "youtube",
+   "site_key": "YWqs2hDO4Eg",
+   "name": "The Hidden Box",
+   "language": "en",
+   "is_official": true
+  }
+ ],
+ "rating_sources": [
+  {
+   "source": "tmdb",
+   "score": 79.22,
+   "votes": 12872
+  }
+ ],
+ "ratings": [
+  {
+   "source": "tmdb",
+   "name": "TMDB",
+   "score": 79.22,
+   "display": "7.9"
+  }
+ ],
+ "subtitles": []
+}

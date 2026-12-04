@@ -29,6 +29,9 @@ and the player's controls; settings; lifecycle).
 - `Tier = 'nightly'` in an entry keeps it out of a release run (`-Nightly`, or the entry named in `-Checks`, runs it);
   every entry is `release` by default. Use it only for a variant of a check (another theme or size) whose class stays
   covered on every release build.
+- `Tier = 'held'` (1.11): kept out of release runs and `-Nightly` runs alike; it runs only when named in `-Checks`. For a set
+  of checks written ahead of the feature they check (the app can't pass them yet), so no run turns red before it lands; the
+  stream that lands the feature sets them to `release`.
 - Exit **0** every job passed, **1** a job failed, **2** the gate couldn't run (bad input, a manifest error).
 - `-Python` absolute (a relative one fails under another working folder); `-Backend` defaults to this checkout's
   `backend\`.
@@ -41,7 +44,7 @@ and the player's controls; settings; lifecycle).
     tools\gate\run-job.ps1                 one job in its own hidden PowerShell (the runner's; checks don't call it)
     tools\gate\gate-common.ps1             helpers a check may dot-source
     tools\gate\manifest\<owner>.psd1       each owner's checks (g1.psd1, g2.psd1, g3.psd1, g4.psd1, back.psd1, c180.psd1, m181.psd1,
-                                           c190.psd1, s190.psd1, silo.psd1): one file
+                                           c190.psd1, s190.psd1, silo.psd1, silo111.psd1): one file
                                            per owner, so no two streams write the same file; the runner reads them all
     tools\gate\checks\<class>-<name>.ps1   a check's own script, e.g. 1-signin-methods.ps1
 
@@ -65,7 +68,7 @@ and the player's controls; settings; lifecycle).
             Themes   = 'all'                  # 'all' (Classic, DriveIn, Cinematic, Editorial) or @('Cinematic')
             Sizes    = 'gate'                 # GATE_SIZES: 'gate' = 1280x720,max (the sizes that matter); 'none' (one
                                               # size: the window as it opens, maximised); or 'WxH,WxH'
-            Tier     = 'release'              # (optional) 'nightly': a variant kept out of release runs (above)
+            Tier     = 'release'              # (optional) 'nightly': a variant kept out of release runs; 'held': only by name (above)
             Dev      = $false                 # needs a dev build's hooks (above)
             Minutes  = 20                     # the run's time limit
             Fails173 = 'what fails on 1.7.3 (its revert check), or why it can''t'
@@ -158,3 +161,14 @@ check in one theme. A job that failed while Windows minimized its window (a moni
   `checks\4-silo-cap.ps1` (the 1,000-row cap: the index's pages end to end, End to a 2,500-film library's last title). As they
   are: `before-110-silo-native`, `then-110-alongside`, `then-191-noplay`, and 1.9.1's QA-server checks `then-191-silo-live`,
   `then-191-silo-r` and `then-191-silo-next` on the fake.
+- silo111 (1.11, "Silo, fully native", stream S8): the release gate's Silo-native profile, on the fake server's `silo-native` profile
+  only (its native API: `fakeserver\silonative*.py`). **On in release runs since 1.11's b2** (S10, 2026-12-03: each passed on
+  the release candidate's build in two runs; until then every entry was `Tier = 'held'`). 20 jobs, one theme each: Add
+  server by password and by code with a restart, and while Silo's system/info takes 12 s (`GATE_SILO_SLOW_INFO`: its page
+  still opens Silo's sign-in), a PIN profile switch, browsing (paging past a page, the letter jump, filters, search), the film, show, season, episode and person pages,
+  marks with their socket echo, play by each delivery (direct, progressive remux, HLS remux, transcode), a track and a quality
+  change, the next episode, a token refresh mid-play, a refusal's words, 426 client_upgrade_required, a 429 burst waited out, and
+  expired artwork read again (in a live Home, in the saved Home after a restart, and in the heroes). `checks\2-silo111-add.ps1` (a `-Before`: Add server at Silo's own address, signed in natively,
+  never asked for Silo's Jellyfin address) and `checks\8-silo111-native.ps1` (`GATE_SILO111` names the case). Every job ends with
+  `Test-SiloZeroCompat` (`checks\silo111-common.ps1`): it fails on any request to Silo's Jellyfin layer in the run, and on a
+  Jellyfin path asked of Silo's own address after the sign-in; `tests\test-silo111-common.ps1` tests how it decides.

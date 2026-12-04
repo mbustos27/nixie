@@ -25,13 +25,15 @@ namespace FluentFin.ViewModels;
 /// Jellyfin sign-in made another way (<see cref="BeginAlongside"/>: the server's details, "Sign in to Silo too"): the native sign-in and the
 /// profile only, the Jellyfin session kept as it is.
 /// </para>
+/// <para>
+/// Nixie 1.11 (silo, S1): Add server at Silo's own address is a native sign-in, the app's session (<see cref="FinishNativeAsync"/>): the
+/// contract is checked first (getSystemInfo), then the password or a code, the profile (a PIN one asks its PIN, once per press), and the
+/// session goes to the auth service (<see cref="IJellyfinAuthenticationService.SignInToSilo"/>). Nothing is asked of Silo's
+/// Jellyfin-compatible layer: 2a's handoff (connect-info, approve-handoff, its address steps) is gone from it.
+/// </para>
 /// </summary>
 public partial class SiloSignInViewModel(IJellyfinAuthenticationService authentication, ILogger<SiloSignInViewModel>? logger = null) : ObservableObject
 {
-	public const string LayerOff = "This Silo server has its address for apps like Nixie turned off, so Nixie can't sign in to it. Only the server's owner can turn it on.";
-
-	public const string NoAddress = "Silo didn't give an address for apps like Nixie that answers. If you know it, enter Silo's address for apps like Nixie here.";
-
 	public const string WrongPassword = "Wrong username or password. Check both (the password is case-sensitive) and try again, or use a code instead.";
 
 	public const string WrongPin = "That PIN isn't right. Check it and try again.";
@@ -40,7 +42,19 @@ public partial class SiloSignInViewModel(IJellyfinAuthenticationService authenti
 
 	public const string CodeDenied = "The sign-in was declined on the other device. Use a code again to start over.";
 
-	public const string QuickConnectFailed = "Nixie couldn't sign in through this Silo server's address for apps like Nixie. Try again; if it keeps happening, the app's log has the details.";
+	/// <summary>1.11 (silo, S1): the account lists no profile to act as.</summary>
+	public const string NoProfiles = "This Silo account has no profile Nixie can use. Try again; if it keeps happening, the app's log has the details.";
+
+	/// <summary>1.11 (silo, S1): the native sign-in worked on Silo but couldn't become the app's session.</summary>
+	public const string FinishFailed = "Nixie couldn't finish signing in to Silo. Try again; if it keeps happening, the app's log has the details.";
+
+	/// <summary>
+	/// 1.11 (silo, S1): five wrong PINs lock the profile for five minutes (429 with Retry-After): how long, when Silo said. Never retried by
+	/// itself: every check counts toward the lockout.
+	/// </summary>
+	public static string PinLocked(TimeSpan? retryAfter) => retryAfter is { } wait && wait > TimeSpan.Zero
+		? $"Too many wrong PINs. This profile is locked for about {Math.Max(1, (int)Math.Ceiling(wait.TotalMinutes))} minute{(Math.Ceiling(wait.TotalMinutes) > 1 ? "s" : "")}; try again then, or pick another profile."
+		: "Too many wrong PINs. This profile is locked for a few minutes; try again then, or pick another profile.";
 
 	/// <summary>1.10 (silo, B0): "Sign in to Silo too" signed in, but the session couldn't be kept on this PC (it is ended).</summary>
 	public const string KeepFailed = "Nixie signed in to Silo but couldn't keep the sign-in on this PC. Try again; if it keeps happening, the app's log has the details.";
@@ -59,14 +73,14 @@ public partial class SiloSignInViewModel(IJellyfinAuthenticationService authenti
 	[NotifyCanExecuteChangedFor(nameof(SignInCommand))]
 	public partial string Username { get; set; } = "";
 
-	/// <summary>Held only while the page is open: sent to Silo, and to the Jellyfin layer when Quick Connect can't be used; never saved or logged.</summary>
+	/// <summary>Held only while the page is open: sent to Silo's own sign-in only; never saved or logged.</summary>
 	[ObservableProperty]
 	[NotifyCanExecuteChangedFor(nameof(SignInCommand))]
 	public partial string Password { get; set; } = "";
 
 	[ObservableProperty]
 	[NotifyPropertyChangedFor(nameof(IsIdle), nameof(ShowForm))]
-	[NotifyCanExecuteChangedFor(nameof(SignInCommand), nameof(UseCodeCommand), nameof(ContinueCommand), nameof(UseAddressCommand), nameof(AcceptAddressCommand), nameof(DeclineAddressCommand))]
+	[NotifyCanExecuteChangedFor(nameof(SignInCommand), nameof(UseCodeCommand), nameof(ContinueCommand))]
 	public partial bool IsBusy { get; set; }
 
 	public bool IsIdle => !IsBusy;
@@ -121,41 +135,20 @@ public partial class SiloSignInViewModel(IJellyfinAuthenticationService authenti
 
 	public bool ShowPin => ChoosingProfile && SelectedProfile is { HasPin: true };
 
-	/// <summary>Silo's Jellyfin address was missing or didn't answer: the page asks for it.</summary>
-	[ObservableProperty]
-	[NotifyPropertyChangedFor(nameof(ShowForm))]
-	public partial bool NeedsJellyfinAddress { get; set; }
-
-	[ObservableProperty]
-	[NotifyCanExecuteChangedFor(nameof(UseAddressCommand))]
-	public partial string JellyfinAddress { get; set; } = "";
-
 	/// <summary>The name and password boxes (and Use a code) are showing: no code, profile choice or address step is in the way.</summary>
-	public bool ShowForm => IsIdle && !ShowCode && !ChoosingProfile && !NeedsJellyfinAddress && !ConfirmingAddress;
-
-	/// <summary>
-	/// Silo named a Jellyfin address that is not the one typed (another host, or a plain-http one for an https address): the page shows it
-	/// and asks before anything is checked, signed in or saved there. The password goes to no address the user didn't accept.
-	/// </summary>
-	[ObservableProperty]
-	[NotifyPropertyChangedFor(nameof(ShowForm), nameof(ConfirmText))]
-	public partial bool ConfirmingAddress { get; set; }
-
-	[ObservableProperty]
-	[NotifyPropertyChangedFor(nameof(ConfirmText))]
-	public partial string PendingAddress { get; set; } = "";
-
-	public string ConfirmText => $"Silo serves apps like Nixie at {PendingAddress}, a different address from the one you typed. Nixie browses and plays through it, signed in with this Silo account. Use it?";
+	public bool ShowForm => IsIdle && !ShowCode && !ChoosingProfile;
 
 	// ---- seams (tests) ----
 	// the review's nit: the panel's native requests on a budget too (a pause Silo asks for holds them all); before a sign-in there is no
 	// account yet, so the Silo address's own (Sign in to Silo too gives the account's, BeginAlongside)
 	internal Func<string, SiloApi> CreateApi { get; set; } = address => new SiloApi(SharedHttp, address, SiloBudget.For("silo-sign-in:" + address.TrimEnd('/').ToLowerInvariant()));
 
-	internal Func<string, CancellationToken, Task<(PublicSystemInfo? Info, string? Error)>> PublicInfo { get; set; } = JellyfinAuthenticationService.GetPublicInfo;
-
-	/// <summary>The server for the Jellyfin address, not saved yet (it is saved by <see cref="CommitServer"/> once a sign-in worked).</summary>
-	internal Func<string, PublicSystemInfo, SavedServer> BuildServer { get; set; } = (_, _) => throw new InvalidOperationException("no server list");
+	/// <summary>
+	/// 1.11 (silo, S1): the server for Silo's own address (the list's when it is that server: <see cref="SelectServerViewModel"/>'s rule),
+	/// with its id (getServerIdentity; null when not known) and name (the server's branding, else "Silo"); not saved yet
+	/// (<see cref="CommitServer"/>).
+	/// </summary>
+	internal Func<string, string?, string, SavedServer> BuildServer { get; set; } = (_, _, _) => throw new InvalidOperationException("no server list");
 
 	/// <summary>Saves the server that was signed in to, with the Silo address it came from.</summary>
 	internal Action<SavedServer, string> CommitServer { get; set; } = (_, _) => throw new InvalidOperationException("no server list");
@@ -187,17 +180,26 @@ public partial class SiloSignInViewModel(IJellyfinAuthenticationService authenti
 
 	internal Func<DateTimeOffset> Now { get; set; } = () => DateTimeOffset.UtcNow;
 
-	internal TimeSpan CheckTimeout { get; set; } = TimeSpan.FromSeconds(10);
-
-	internal int QuickConnectChecks { get; set; } = 30;
-
 	/// <summary>The longest any wait goes on for, whatever Silo asks (Retry-After, poll_after).</summary>
 	internal static readonly TimeSpan LongestWait = TimeSpan.FromSeconds(60);
 
 	internal static TimeSpan Clamp(TimeSpan wait) => wait < TimeSpan.FromSeconds(1) ? TimeSpan.FromSeconds(1) : wait > LongestWait ? LongestWait : wait;
 
 	/// <summary>The one request that tells Silo's own address: <c>GET /api/v2/system/info</c> (see <see cref="SiloApi.DetectAsync"/>).</summary>
-	internal static async Task<bool> Detect(string address, CancellationToken ct) => await new SiloApi(SharedHttp, address).DetectAsync(ct) is not null;
+	internal static async Task<bool> Detect(string address, CancellationToken ct) => await Detect(address, ct, null);
+
+	/// <summary>1.11 (silo, S1): the same, its outcome one line of <paramref name="log"/> (the status, not JSON, not Silo's shape, timed out).</summary>
+	internal static async Task<bool> Detect(string address, CancellationToken ct, ILogger? log) => await DetectAt(address, ct, log) is not null;
+
+	/// <summary>
+	/// 1.11 (silo, S1; the review of b2): where Silo's own address answered as Silo: <paramref name="address"/>, or where its one same-host
+	/// redirect led (http to https); null when it isn't Silo's.
+	/// </summary>
+	internal static async Task<string?> DetectAt(string address, CancellationToken ct, ILogger? log)
+	{
+		var api = new SiloApi(SharedHttp, address);
+		return await api.DetectAsync(ct, log) is null ? null : api.RedirectedTo ?? address.Trim().TrimEnd('/');
+	}
 
 	private static readonly HttpClient SharedHttp = new(new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(8), AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(15) };
 
@@ -218,44 +220,39 @@ public partial class SiloSignInViewModel(IJellyfinAuthenticationService authenti
 	private IReadOnlyList<SiloProfile>? _listed; // 1.10 (B2's review): the account's profiles, as asked once
 	private string? _jellyfinUser; // 1.10 (B2's review): "Sign in to Silo too": the Jellyfin user signed in as (the layer's name: its profile)
 	private SiloConnectInfo? _info;
-	private string? _password;
-	private string? _pin;
+	private string? _accountId; // 1.11 (silo, S1): the account the session is (the token pair's user, else account/me)
+	private string? _accountName;
 	private string? _deviceCode;
 	private string _siloUrl = "";
 	private CancellationTokenSource? _running;
 
-	/// <summary>The address Silo may be signed in at without asking: the typed one's host, with the same scheme (or http upgraded to https).</summary>
-	internal enum AddressVerdict { Unusable, Silent, Ask }
-
-	internal static AddressVerdict Judge(string siloUrl, string publicUrl)
-	{
-		if (!Uri.TryCreate(publicUrl, UriKind.Absolute, out var given) || given.Scheme is not ("http" or "https") || given.UserInfo.Length > 0 || given.Host.Length == 0)
-		{
-			return AddressVerdict.Unusable;
-		}
-
-		if (!Uri.TryCreate(siloUrl, UriKind.Absolute, out var typed))
-		{
-			return AddressVerdict.Ask;
-		}
-
-		var scheme = given.Scheme == typed.Scheme || (typed.Scheme == "http" && given.Scheme == "https");
-		return scheme && string.Equals(given.Host, typed.Host, StringComparison.OrdinalIgnoreCase) ? AddressVerdict.Silent : AddressVerdict.Ask;
-	}
-
 	/// <summary>Opens the sign-in for Silo's own address (<paramref name="siloAddress"/> answered /api/v2/system/info, or said so in its page).</summary>
-	public void Begin(string siloAddress)
+	public void Begin(string siloAddress) => Begin(siloAddress, null, null);
+
+	/// <summary>
+	/// 1.11 (silo, S1): opens the sign-in for a saved Silo server: with the name its saved sign-in had (<paramref name="username"/>: the
+	/// layer's "name#profile" picks that profile) and the line that says why it is asked (<paramref name="message"/>: a 1.10 sign-in through
+	/// Silo's layer with no native session, asked once; a session Silo ended).
+	/// </summary>
+	public void Begin(string siloAddress, string? username, string? message)
 	{
 		_running?.Cancel();
 		_ = EndEverythingAsync();
-		_siloUrl = siloAddress.TrimEnd('/');
+		_siloUrl = siloAddress.Trim().TrimEnd('/');
 		SiloAddress = _siloUrl;
 		Reset();
 		Alongside = false;
 		_jellyfinUser = null;
+		if (username is not null)
+		{
+			Username = username.Trim();
+			RememberMe = Username.Length > 0; // a saved sign-in's name: it was remembered (unticked, the next start would sign in as nobody)
+		}
+
+		ErrorMessage = message ?? "";
 		IsOpen = true;
 		logger?.LogInformation("[silo] sign-in opened for {Url}", BridgeRedaction.ServerForLog(_siloUrl));
-		Focus("username");
+		Focus(username is { Length: > 0 } ? "password" : "username");
 	}
 
 	/// <summary>
@@ -297,10 +294,6 @@ public partial class SiloSignInViewModel(IJellyfinAuthenticationService authenti
 		Profiles.Clear();
 		SelectedProfile = null;
 		ChoosingProfile = false;
-		NeedsJellyfinAddress = false;
-		ConfirmingAddress = false;
-		PendingAddress = "";
-		JellyfinAddress = "";
 		IsBusy = false;
 	}
 
@@ -322,8 +315,13 @@ public partial class SiloSignInViewModel(IJellyfinAuthenticationService authenti
 			}
 
 			var password = Password;
-			SetStatus("Signing in to Silo…");
 			var api = Api();
+			if (!await ContractUsableAsync(api, run.Token))
+			{
+				return;
+			}
+
+			SetStatus("Signing in to Silo…");
 			var session = await api.LoginAsync(name, password, run.Token);
 			if (run.Token.IsCancellationRequested)
 			{
@@ -333,7 +331,7 @@ public partial class SiloSignInViewModel(IJellyfinAuthenticationService authenti
 
 			_token = session.AccessToken;
 			(_refresh, _expiresIn) = (session.RefreshToken, session.ExpiresIn); // 1.10 (silo, B0)
-			_password = password;
+			(_accountId, _accountName) = (session.AccountId, session.AccountName ?? name); // 1.11 (silo, S1)
 			logger?.LogInformation("[silo] signed in natively");
 			await ChooseProfile(run.Token);
 		}
@@ -358,8 +356,13 @@ public partial class SiloSignInViewModel(IJellyfinAuthenticationService authenti
 		try
 		{
 			await EndSessionAsync();
-			SetStatus("Asking Silo for a code…");
 			var api = Api();
+			if (!await ContractUsableAsync(api, run.Token))
+			{
+				return;
+			}
+
+			SetStatus("Asking Silo for a code…");
 			var start = await api.StartDeviceAsync(run.Token);
 			_deviceCode = start.DeviceCode;
 			if (run.Token.IsCancellationRequested)
@@ -408,6 +411,7 @@ public partial class SiloSignInViewModel(IJellyfinAuthenticationService authenti
 					(_refresh, _expiresIn) = (poll.RefreshToken, poll.ExpiresIn); // 1.10 (silo, B0)
 					_profileId = string.IsNullOrEmpty(poll.ProfileId) ? null : poll.ProfileId;
 					_profileToken = string.IsNullOrEmpty(poll.ProfileToken) ? null : poll.ProfileToken;
+					(_accountId, _accountName) = (poll.AccountId, poll.AccountName); // 1.11 (silo, S1)
 					break;
 				}
 
@@ -450,6 +454,9 @@ public partial class SiloSignInViewModel(IJellyfinAuthenticationService authenti
 	{
 		if (_profileId is not null)
 		{
+			// 1.11 (silo, S1; the base merge's find): a code approved for a profile names only its id: the profiles are listed once, so it is
+			// saved and shown with its own name (and known to be the primary, or not)
+			await NameTheApprovedProfile(ct);
 			await Next(ct);
 			return;
 		}
@@ -459,7 +466,7 @@ public partial class SiloSignInViewModel(IJellyfinAuthenticationService authenti
 		_listed = profiles;
 		if (profiles.Count == 0)
 		{
-			await FailAsync(QuickConnectFailed);
+			await FailAsync(NoProfiles);
 			return;
 		}
 
@@ -502,6 +509,28 @@ public partial class SiloSignInViewModel(IJellyfinAuthenticationService authenti
 
 		ChoosingProfile = true;
 		Focus("profile");
+	}
+
+	/// <summary>
+	/// 1.11 (silo, S1): the profile a code was approved for, named from the account's profiles (listed once; a session bound to a profile that
+	/// may not list them keeps the id alone, and fails safe: shown as the account's).
+	/// </summary>
+	private async Task NameTheApprovedProfile(CancellationToken ct)
+	{
+		try
+		{
+			_listed ??= await Api().ProfilesAsync(_token!, ct);
+		}
+		catch (SiloException ex) when (ex.Failure is SiloFailure.Other or SiloFailure.Refused)
+		{
+			logger?.LogInformation("[silo] the code's profile couldn't be named ({Status}); it is kept by its id", ex.Status);
+			return;
+		}
+
+		if (_listed.FirstOrDefault(x => x.Id == _profileId) is { } listed)
+		{
+			_profileName = listed.IsPrimary ? null : listed.Name;
+		}
 	}
 
 	/// <summary>
@@ -583,7 +612,6 @@ public partial class SiloSignInViewModel(IJellyfinAuthenticationService authenti
 			}
 
 			verified = true;
-			_pin = pin; // set, not appended to: a second Continue never makes "password#pin#pin"
 			_profileId = profile.Id;
 			_profileName = profile.IsPrimary ? null : profile.Name;
 			ChoosingProfile = false;
@@ -591,7 +619,8 @@ public partial class SiloSignInViewModel(IJellyfinAuthenticationService authenti
 		}
 		catch (SiloException ex) when (!verified)
 		{
-			await FailKeepProfileAsync(Describe(ex), ex); // the PIN check itself failed (the network, a pause): the choice stays
+			// the PIN check itself failed (the network, a pause, the profile locked after five wrong PINs): the choice stays; never asked again by itself
+			await FailKeepProfileAsync(ex.Failure == SiloFailure.Busy && SelectedProfile is { HasPin: true } ? PinLocked(ex.RetryAfter) : Describe(ex), ex);
 		}
 		catch (SiloException ex)
 		{
@@ -607,12 +636,15 @@ public partial class SiloSignInViewModel(IJellyfinAuthenticationService authenti
 		}
 	}
 
-	/// <summary>1.10 (silo, B0): the profile is chosen: the handoff (Add server), or the session kept beside the Jellyfin sign-in (alongside).</summary>
+	/// <summary>
+	/// 1.10 (silo, B0): the profile is chosen: the session kept beside the Jellyfin sign-in (alongside). 1.11 (silo, S1): Add server, the
+	/// native sign-in becomes the app's session (<see cref="FinishNativeAsync"/>).
+	/// </summary>
 	private async Task Next(CancellationToken ct)
 	{
 		if (!Alongside)
 		{
-			await Handoff(ct);
+			await FinishNativeAsync(ct);
 			return;
 		}
 
@@ -659,7 +691,11 @@ public partial class SiloSignInViewModel(IJellyfinAuthenticationService authenti
 			return false;
 		}
 
-		var kept = SiloKept.From(_siloUrl, new SiloSession(token, _refresh, _expiresIn), profile, _profileToken, _profileName, Now());
+		// 1.11 base (B2 on B0's rule): the profile as listed, when it was: a code approved for "Kid" names it too (it set only the id), and
+		// the primary keeps its own name, so the recommendations' profile check (SiloSessions.ActsAs) can tell "account#Main" is it
+		var listed = _listed?.FirstOrDefault(x => x.Id == profile);
+		var kept = SiloKept.From(_siloUrl, new SiloSession(token, _refresh, _expiresIn), profile, _profileToken, listed is null ? _profileName : listed.IsPrimary ? null : listed.Name, Now())
+			with { PrimaryName = listed is { IsPrimary: true } ? listed.Name : null };
 		// the review's Minor 8: handed over before the keep is awaited, so a leave meanwhile (Unloaded, Escape) can't sign the session
 		// out from under it; given back when the keep fails, so the failure's path ends it
 		var refresh = _refresh;
@@ -678,215 +714,88 @@ public partial class SiloSignInViewModel(IJellyfinAuthenticationService authenti
 		return true;
 	}
 
-	/// <summary>Asks where the Jellyfin layer is, and what to do with the address it names.</summary>
-	private async Task Handoff(CancellationToken ct)
+	/// <summary>
+	/// 1.11 (silo, S1): Add server: the native sign-in is the app's session. The account (named by the sign-in, else account/me), the server
+	/// (its identity and name, public reads), then the auth service makes the session the app's and opens the shell; the server is saved
+	/// only then. The tokens are the sign-in's from the moment they are handed over: given back (and ended) only when it fails.
+	/// </summary>
+	private async Task FinishNativeAsync(CancellationToken ct)
 	{
-		SetStatus("Asking Silo for its address for apps like Nixie…");
-		_info = await Api().ConnectInfoAsync(_token!, ct);
-		if (!_info.Enabled)
+		ct.ThrowIfCancellationRequested();
+		SetStatus("Opening Silo…");
+		var api = Api();
+		if (_accountId is not { Length: > 0 } || string.IsNullOrWhiteSpace(_accountName))
 		{
-			logger?.LogWarning("[silo] the Jellyfin layer is turned off");
-			await FailAsync(LayerOff);
+			var account = await api.AccountAsync(_token!, ct);
+			(_accountId, _accountName) = (account.Id, string.IsNullOrWhiteSpace(account.Username) ? _accountName : account.Username);
+		}
+
+		var serverId = await Public(() => api.IdentityAsync(ct));
+		var serverName = await Public(() => api.ServerNameAsync(ct)) ?? "Silo";
+		ct.ThrowIfCancellationRequested();
+		var server = BuildServer(_siloUrl, serverId, serverName); // nothing asked of the layer (not even connect-info): the coordinator's rule
+		var listed = _listed?.FirstOrDefault(x => x.Id == _profileId);
+		var profile = listed ?? new SiloProfile(_profileId!, _profileName ?? "", HasPin: _profileToken is not null, IsPrimary: _profileName is null);
+		var kept = SiloKept.From(_siloUrl, new SiloSession(_token!, _refresh, _expiresIn) { AccountId = _accountId }, _profileId!, _profileToken, profile.IsPrimary ? null : profile.Name, Now())
+			with { PrimaryName = profile.IsPrimary && profile.Name.Length > 0 ? profile.Name : null, ServerId = serverId };
+		var savedName = JellyfinAuthenticationService.SavedNameFor(_accountName ?? "", profile);
+
+		// handed over before it is awaited (the review's Minor 8, as KeepSessionAsync): the shell it opens leaves this page, whose leave must
+		// not sign the session out from under it
+		var (token, refresh) = (_token, _refresh);
+		_token = _refresh = null;
+		string? error;
+		try
+		{
+			error = await HandingOver(() => authentication.SignInToSilo(server, kept, savedName, RememberMe));
+		}
+		catch (Exception ex)
+		{
+			logger?.LogWarning("[silo] the native sign-in couldn't become the session ({Error})", ex.GetType().Name);
+			error = FinishFailed;
+		}
+
+		if (error is null)
+		{
+			CommitServer(server, _siloUrl);
+			logger?.LogInformation("[silo] signed in natively: the native session is the app's");
+			Close();
 			return;
 		}
 
-		switch (Judge(_siloUrl, _info.PublicUrl))
-		{
-			case AddressVerdict.Silent:
-				await CheckAndSignIn(_info.PublicUrl, ct);
-				return;
-			case AddressVerdict.Ask:
-				logger?.LogInformation("[silo] public_url is another address than the typed one; asking");
-				PendingAddress = _info.PublicUrl.TrimEnd('/');
-				StatusText = "";
-				ConfirmingAddress = true;
-				Focus("confirm");
-				return;
-			default:
-				logger?.LogWarning("[silo] public_url is missing or not a plain http(s) address");
-				FailAsk(NoAddress);
-				return;
-		}
+		(_token, _refresh) = (token, refresh); // given back: the failure's path ends it
+		await FailAsync(error);
 	}
 
-	private bool CanDecide() => IsIdle && ConfirmingAddress;
-
-	[RelayCommand(CanExecute = nameof(CanDecide))]
-	private async Task AcceptAddress()
+	// a public read that only names the server: its failure (a route this Silo lacks, a pause) leaves the name or id unknown, never the sign-in
+	private async Task<string?> Public(Func<Task<string?>> read)
 	{
-		var run = Start();
 		try
 		{
-			var address = PendingAddress;
-			ConfirmingAddress = false;
-			await CheckAndSignIn(address, run.Token);
+			return await read();
 		}
-		catch (OperationCanceledException)
+		catch (SiloException ex) when (ex.Failure != SiloFailure.UpgradeRequired)
 		{
-			// Cancel or leaving
-		}
-		finally
-		{
-			Stop(run);
-		}
-	}
-
-	[RelayCommand(CanExecute = nameof(CanDecide))]
-	private void DeclineAddress()
-	{
-		ConfirmingAddress = false;
-		NeedsJellyfinAddress = true;
-		Focus("address");
-	}
-
-	/// <summary>The one GET of /System/Info/Public at an address the user accepted (or the typed host's own), then the sign-in there.</summary>
-	private async Task CheckAndSignIn(string url, CancellationToken ct)
-	{
-		if (Uri.TryCreate(url, UriKind.Absolute, out var uri))
-		{
-			SetStatus($"Checking {uri.Authority}…");
-		}
-
-		if (await CheckJellyfin(url, ct) is { } found)
-		{
-			await SignInThere(found.Url, found.Info, ct);
-			return;
-		}
-
-		FailAsk(NoAddress);
-	}
-
-	private bool CanUseAddress() => IsIdle && NeedsJellyfinAddress && JellyfinAddress.Trim().Length > 0;
-
-	[RelayCommand(CanExecute = nameof(CanUseAddress))]
-	private async Task UseAddress()
-	{
-		var run = Start();
-		try
-		{
-			var text = JellyfinAddress.Trim();
-			if (!Uri.TryCreate(text, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https") || uri.UserInfo.Length > 0)
-			{
-				FailAsk($"“{text}” is not a full address. Start it with http:// or https://, for example https://media.example.com:8920.");
-				return;
-			}
-
-			SetStatus($"Checking {uri.Authority}…");
-			if (await CheckJellyfin(text, run.Token) is { } found)
-			{
-				NeedsJellyfinAddress = false; // typed by the user: accepted
-				await SignInThere(found.Url, found.Info, run.Token);
-				return;
-			}
-
-			FailAsk($"{uri.Authority} didn't answer as Silo's address for apps like Nixie. Check the address and port, then try again.");
-		}
-		catch (OperationCanceledException)
-		{
-			// Cancel or leaving
-		}
-		finally
-		{
-			Stop(run);
-		}
-	}
-
-	/// <summary>The one GET of /System/Info/Public at an address: its info when it answers as Jellyfin, null otherwise (the address is only a hint).</summary>
-	private async Task<(string Url, PublicSystemInfo Info)?> CheckJellyfin(string url, CancellationToken ct)
-	{
-		using var bound = CancellationTokenSource.CreateLinkedTokenSource(ct);
-		bound.CancelAfter(CheckTimeout);
-		try
-		{
-			var (info, _) = await PublicInfo(url.TrimEnd('/'), bound.Token);
-			return info is { Id.Length: > 0 } ? (url.TrimEnd('/'), info) : null;
-		}
-		catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-		{
+			logger?.LogInformation("[silo] a public detail of the server couldn't be read ({Status}); it is left out", ex.Status);
 			return null;
 		}
 	}
 
-	/// <summary>Signs in on the Jellyfin address: Quick Connect approved with the native session, else the password when Silo says it works there. The server is saved only once one worked.</summary>
-	private async Task SignInThere(string jellyfinUrl, PublicSystemInfo info, CancellationToken ct)
+	/// <summary>
+	/// 1.11 (silo, S1): the contract, checked before any sign-in (getSystemInfo): only api_major 2; a server that wants a newer Nixie says
+	/// "update Nixie", one older than Nixie's API says so; a digest that differs is logged only. False (said) when the sign-in can't go on.
+	/// </summary>
+	private async Task<bool> ContractUsableAsync(SiloApi api, CancellationToken ct)
 	{
-		var server = BuildServer(jellyfinUrl, info);
-		SetStatus("Signing in through Silo's address for apps like Nixie…");
-		var clock = System.Diagnostics.Stopwatch.StartNew();
-		var (api, token, profileId, profileToken) = (Api(), _token!, _profileId!, _profileToken); // the session may be ended meanwhile (Cancel, leaving)
-		try
+		SetStatus("Checking Silo…");
+		var verdict = SiloContract.Check(await api.SystemInfoAsync(ct), logger);
+		if (SiloContract.Words(verdict) is { } words)
 		{
-			var code = await authentication.GetQuickConnectCode(server);
-			if (code?.Code is { Length: > 0 } digits && code.Secret is { Length: > 0 })
-			{
-				ct.ThrowIfCancellationRequested();
-				await api.ApproveHandoffAsync(token, profileId, profileToken, digits, ct);
-				for (var check = 0; check < QuickConnectChecks; check++)
-				{
-					QuickConnectResult? state;
-					try
-					{
-						state = await authentication.CheckQuickConnectStatus(server, code);
-					}
-					catch (QuickConnectGoneException)
-					{
-						break;
-					}
-					catch (QuickConnectBusyException busy)
-					{
-						await Delay(Clamp(busy.RetryAfter), ct);
-						continue;
-					}
-
-					if (state?.Authenticated == true)
-					{
-						ct.ThrowIfCancellationRequested(); // the page was left: never open the shell from it
-						if (await HandingOver(() => authentication.Authenticate(server, state, remember: RememberMe))) // 1.10 (silo, B0): "Remember me" keeps it
-						{
-							await Finished(server, clock);
-							return;
-						}
-
-						break;
-					}
-
-					await Delay(TimeSpan.FromSeconds(1), ct);
-				}
-			}
-		}
-		catch (SiloException ex)
-		{
-			logger?.LogWarning("[silo] the handoff was refused ({Failure} {Status})", ex.Failure, ex.Status);
+			await FailAsync(words);
+			return false;
 		}
 
-		if (_info is { PasswordLoginAvailable: true } && _password is { Length: > 0 } password)
-		{
-			ct.ThrowIfCancellationRequested();
-			var name = Username.Trim() + (_profileName is { Length: > 0 } p ? "#" + p : "");
-			var layerPassword = _pin is { Length: > 0 } pin ? password + "#" + pin : password;
-			var error = await HandingOver(() => authentication.Authenticate(server, name, layerPassword, remember: RememberMe)); // 1.10 (silo, B0)
-			if (error is null)
-			{
-				await Finished(server, clock);
-				return;
-			}
-
-			logger?.LogWarning("[silo] the password sign-in on the Jellyfin address failed");
-			await FailAsync(error);
-			return;
-		}
-
-		logger?.LogWarning("[silo] Quick Connect on the Jellyfin address did not sign in");
-		await FailAsync(QuickConnectFailed);
-	}
-
-	private async Task Finished(SavedServer server, System.Diagnostics.Stopwatch clock)
-	{
-		CommitServer(server, _siloUrl);
-		logger?.LogInformation("[silo] signed in through the Jellyfin address in {Ms} ms", clock.ElapsedMilliseconds);
-		await KeepSessionAsync(); // 1.10 (silo, B0): kept beside the Jellyfin sign-in (nowhere to keep it: ended below, as 1.9.1 did)
-		await EndSessionAsync();
-		Close();
+		return true;
 	}
 
 	[RelayCommand]
@@ -969,14 +878,13 @@ public partial class SiloSignInViewModel(IJellyfinAuthenticationService authenti
 		UserCode = "";
 		VerificationUri = "";
 		ChoosingProfile = false;
-		ConfirmingAddress = false;
-		NeedsJellyfinAddress = false;
 		await EndEverythingAsync();
 		Focus("username");
 	}
 
 	private Task FailAsync(SiloException ex)
 	{
+		SiloUpgrade.Notice(ex); // 1.11 (silo, S1): 410/426 client_upgrade_required: S2's signal too (the shell's "update Nixie")
 		logger?.LogWarning("[silo] a native request failed ({Failure} {Status})", ex.Failure, ex.Status);
 		return FailAsync(Describe(ex));
 	}
@@ -995,15 +903,6 @@ public partial class SiloSignInViewModel(IJellyfinAuthenticationService authenti
 		return Task.CompletedTask;
 	}
 
-	/// <summary>The Jellyfin address is missing or didn't answer: the session waits for the address the user types.</summary>
-	private void FailAsk(string message)
-	{
-		ErrorMessage = message;
-		StatusText = "";
-		NeedsJellyfinAddress = true;
-		Focus("address");
-	}
-
 	/// <summary>The words for a refusal from Silo's own API.</summary>
 	internal static string Describe(SiloException ex) => ex.Failure switch
 	{
@@ -1011,6 +910,7 @@ public partial class SiloSignInViewModel(IJellyfinAuthenticationService authenti
 		SiloFailure.Busy => JellyfinAuthenticationService.TooManyRequests(ex.RetryAfter),
 		SiloFailure.Unreachable => "Can't reach this Silo server. Check that this PC can reach it (VPN, firewall), then try again.",
 		SiloFailure.Malformed => "Silo's answer wasn't what Nixie expected. Try again; if it keeps happening, the app's log has the details.",
+		SiloFailure.UpgradeRequired => SiloContract.UpdateNixie, // 1.11 (silo, S1): 426, or 410 client_upgrade_required
 		_ => "Silo refused the sign-in. Try again; if it keeps happening, the app's log has the details.",
 	};
 
@@ -1036,7 +936,7 @@ public partial class SiloSignInViewModel(IJellyfinAuthenticationService authenti
 	private async Task EndSessionAsync()
 	{
 		var (api, token) = (_api, _token);
-		_token = _refresh = _profileId = _profileToken = _profileName = _wantedProfile = _pin = _password = null;
+		_token = _refresh = _profileId = _profileToken = _profileName = _wantedProfile = _accountId = _accountName = null;
 		_expiresIn = 0;
 		_info = null;
 		_listed = null;

@@ -23,6 +23,9 @@ public static class CollectionSettingKeys
 
 	/// <summary>1.9 (wire's review, Minor 9): the categories' one-time step ran (<see cref="CollectionSettings.Migrate"/>).</summary>
 	public static Key<bool> CategoriesSettled { get; } = new("CollectionsCategoriesSettled", false);
+
+	/// <summary>1.10 (silo, B2): the taste clusters' one-time step ran (<see cref="CollectionSettings.Migrate"/>).</summary>
+	public static Key<bool> TastesSettled { get; } = new("CollectionsTastesSettled", false);
 }
 
 /// <summary>Nixie 1.6: the Made by Nixie rows Home can show (the owner's decision: the first three on, a rotating one a day).</summary>
@@ -61,6 +64,9 @@ public static class CollectionSettings
 		SmartCollectionKind.MoreFrom, SmartCollectionKind.Spotlight,
 	];
 
+	/// <summary>1.10 (silo, B2): the kinds 1.9 had a switch for (1.8.1's and the categories).</summary>
+	public static IReadOnlyList<SmartCollectionKind> Kinds191 { get; } = [.. Kinds181, SmartCollectionKind.MicroGenre];
+
 	/// <summary>
 	/// 1.9, at start, once: a user who turned every Made by Nixie kind off in 1.8.1 keeps Made by Nixie off. The categories are a
 	/// new kind, on by default (the off-list names the kinds turned off), so they came on after the update and the Collections
@@ -76,17 +82,26 @@ public static class CollectionSettings
 	{
 		try
 		{
-			if (settings.ReadSetting(CollectionSettingKeys.CategoriesSettled))
+			if (!settings.ReadSetting(CollectionSettingKeys.CategoriesSettled))
 			{
-				return;
+				if (Kinds181.All(KindsOff(settings).Contains))
+				{
+					Set(settings, CollectionSettingKeys.KindsOff, SmartCollectionKind.MicroGenre, on: false);
+				}
+
+				settings.SaveSetting(CollectionSettingKeys.CategoriesSettled, true);
 			}
 
-			if (Kinds181.All(KindsOff(settings).Contains))
+			// 1.10 (silo, B2): the same for the taste clusters, a new kind on by default: every 1.9 kind off keeps Made by Nixie off
+			if (!settings.ReadSetting(CollectionSettingKeys.TastesSettled))
 			{
-				Set(settings, CollectionSettingKeys.KindsOff, SmartCollectionKind.MicroGenre, on: false);
-			}
+				if (Kinds191.All(KindsOff(settings).Contains))
+				{
+					Set(settings, CollectionSettingKeys.KindsOff, SmartCollectionKind.TasteCluster, on: false);
+				}
 
-			settings.SaveSetting(CollectionSettingKeys.CategoriesSettled, true);
+				settings.SaveSetting(CollectionSettingKeys.TastesSettled, true);
+			}
 		}
 		catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidOperationException or IOException or UnauthorizedAccessException)
 		{
@@ -103,6 +118,12 @@ public static class CollectionSettings
 
 	/// <summary>1.8 (BH-180-M2): whether a kind made of people is on (the library index's people step runs only then).</summary>
 	public static bool PeopleWanted(ILocalSettingsService? settings) => !PeopleKinds.All(KindsOff(settings).Contains);
+
+	/// <summary>1.10 (silo, B2): the kinds made with Silo's recommendations: the index reads them while one of them is on.</summary>
+	public static IReadOnlySet<SmartCollectionKind> SiloRecsKinds { get; } = new HashSet<SmartCollectionKind> { SmartCollectionKind.MoreLike, SmartCollectionKind.TasteCluster };
+
+	/// <summary>1.10 (silo, B2): whether a kind made with Silo's recommendations is on (the library index reads them only then).</summary>
+	public static bool SiloRecsWanted(ILocalSettingsService? settings) => !SiloRecsKinds.All(KindsOff(settings).Contains);
 
 	public static IReadOnlySet<NixieHomeRow> HomeRowsOff(ILocalSettingsService? settings) =>
 		Parse<NixieHomeRow>(settings?.ReadSetting(CollectionSettingKeys.HomeRowsOff));
@@ -203,6 +224,13 @@ public sealed class CollectionsSettingsViewModel
 					ViewModels.SmartCollectionServices.Index?.PeopleSwitched();
 				}
 
+				// 1.10 (silo, B2; rule 9): More like and For fans of read Silo's recommendations: on, they are read when due; both off, what
+				// the index kept of them goes now (a read under way stops between its requests)
+				if (CollectionSettings.SiloRecsKinds.Contains(kind))
+				{
+					ViewModels.SmartCollectionServices.Index?.SiloSwitched();
+				}
+
 				// 1.9 (the text stream's review, Major 1; rule 9): the categories' switch turns the shows' summaries pass off and on
 				// at once: off cancels it and deletes the matches (in memory and LibraryIndex\Summaries), on reads them now
 				if (kind == TextPass.Kind)
@@ -220,7 +248,8 @@ public sealed class CollectionsSettingsViewModel
 	public static string KindText(SmartCollectionKind kind) => kind switch
 	{
 		SmartCollectionKind.NextIn => "The next film of a franchise you started.",
-		SmartCollectionKind.MoreLike => "Titles like one you finished.",
+		SmartCollectionKind.MoreLike => "Titles like one you finished. On a Silo server, Silo's picks join Nixie's.", // 1.10 (silo, B2)
+		SmartCollectionKind.TasteCluster => TasteClusterText, // 1.10 (silo, B2)
 		SmartCollectionKind.MoreFrom => "More of a director or actor of a title you finished. Off with Spotlight, Nixie doesn't read the titles' people.",
 		SmartCollectionKind.Spotlight => "A director, actor or studio each week. Off with More from, Nixie doesn't read the titles' people.",
 		// 1.9 (Collections 2): what the categories are, and that they are matched on this PC (nothing is sent anywhere)
@@ -231,6 +260,10 @@ public sealed class CollectionsSettingsViewModel
 	/// <summary>1.9 (Collections 2): the Categories switch's words.</summary>
 	public const string CategoriesText = "Films or shows that share a genre and a decade, a country or a subject, such as crime dramas from the 1970s. "
 		+ "Matched on this PC from the server's own data. Off, the Collections page and This week show none.";
+
+	/// <summary>1.10 (silo, B2): the For fans of switch's words.</summary>
+	public const string TasteClusterText = "On a Silo server, Silo's picks for each kind of title you watch, named after two titles you played. "
+		+ "Off with More like, Nixie doesn't ask Silo for its picks.";
 
 	/// <summary>Acclaimed's Home row switch, its words (fix round, BH-173-q1).</summary>
 	public const string HighlyRatedText = "The best-rated titles on the server that you haven't watched. Titles with more behind their rating come first.";

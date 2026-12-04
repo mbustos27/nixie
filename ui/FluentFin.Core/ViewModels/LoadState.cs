@@ -255,9 +255,23 @@ public static class LoadMessages
 	/// an answer: <see cref="Services.AnswerTrace.ServersFault"/>), the server's words (<see cref="ServerHadAProblem"/>): the client
 	/// answers null for a 5xx, so the page's "couldn't load" said the connection's.
 	/// </remarks>
-	public static string CheckServer() => Services.AnswerTrace.Current is { ServersFault: true }
-		? ServerHadAProblem()
-		: $"{AppIdentity.Name} couldn't get it from {ServerName()} just now. Check this PC's connection, then select Try again.";
+	public static string CheckServer() => Services.AnswerTrace.Current switch
+	{
+		{ Withheld: { } why } => NotAsked(why), // 1.11 (silo, S4): never asked, so not "couldn't get it"
+		{ ServersFault: true } => ServerHadAProblem(),
+		_ => $"{AppIdentity.Name} couldn't get it from {ServerName()} just now. Check this PC's connection, then select Try again.",
+	};
+
+	/// <summary>
+	/// Nixie 1.11 (silo, S4: the review's Minor 2): a request that was never sent (<see cref="Services.AnswerTrace.Withheld"/>), in this
+	/// PC's words (rule 11): what Nixie didn't do and what the user can do here; nothing about the server not answering, which it wasn't asked.
+	/// </summary>
+	public static string NotAsked(Services.AnswerWithheld why) => why switch
+	{
+		Services.AnswerWithheld.Paused => $"{(ServerName() is var name && name == "the server" ? "The server" : name)} asked {AppIdentity.Name} to wait a moment before asking again. Try again in a minute.",
+		Services.AnswerWithheld.SignedOut => $"{AppIdentity.Name} isn't signed in to {ServerName()} any more. Sign in again, then try again.",
+		_ => $"{AppIdentity.Name} couldn't find this title on {ServerName()}. Go back, open it again, then try again.",
+	};
 
 	public static LoadOutcome CouldNotLoad(string what) => LoadOutcome.Failed($"Couldn't load {what}", CheckServer());
 

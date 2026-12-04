@@ -106,7 +106,7 @@ public partial class JellyfinFlyoutConverter : IValueConverter
 	// Seaglass 1.1.4: a card of Home's Continue Watching row (its item record is registered by the row) offers to take it out
 	private static IReadOnlyList<IReadOnlyList<ItemMenuEntry>> Groups(BaseItemDto dto, bool includePlay, bool includeToggles = true) =>
 		ItemMenu.For(dto, SessionInfo.CurrentUser, includePlay, CanEditSegments(), inContinueWatching: includePlay && ContinueWatchingRows.RowOf(dto) is not null,
-			includeToggles: includeToggles);
+			includeToggles: includeToggles, notInterested: Core.SmartCollections.SiloNotInterested.App?.StateOf(dto.Id, dto.Type)); // 1.10 (silo, B2): on Silo only
 
 	// an administrator signed in before the server's plugins were read has no list yet
 	private static bool CanEditSegments() => SessionInfo.CurrentUser?.Policy?.IsAdministrator == true && SessionInfo.Plugins is not null && SessionInfo.CanEditMediaSegments();
@@ -149,6 +149,8 @@ public partial class JellyfinFlyoutConverter : IValueConverter
 		ItemMenuCommand.Identify => new SymbolIcon { Symbol = Symbol.Find }, // its own icon (layout audit, item 13): Edit metadata has the pencil
 		ItemMenuCommand.RefreshMetadata => new SymbolIcon { Symbol = Symbol.Refresh },
 		ItemMenuCommand.Delete => new SymbolIcon { Symbol = Symbol.Delete },
+		ItemMenuCommand.NotInterested => new FontIcon { Glyph = "" }, // 1.10 (silo, B2): Segoe's "Dislike"
+		ItemMenuCommand.ShowInSuggestions => new FontIcon { Glyph = "" }, // Segoe's "Like"
 		_ => new FontIcon { Glyph = "" },
 	};
 
@@ -156,6 +158,16 @@ public partial class JellyfinFlyoutConverter : IValueConverter
 	private static readonly AsyncRelayCommand<BaseItemDto> s_removeFromContinueWatching =
 		new(dto => dto is null ? Task.CompletedTask : ContinueWatchingRows.RowOf(dto)?.Remove(dto) ?? Task.CompletedTask,
 			AsyncRelayCommandOptions.AllowConcurrentExecutions); // two cards taken out in a row: the second does not wait for the first's answer
+
+	// 1.10 (silo, B2): Silo's Not interested and its clear (its Undo is in the window's notice); the review's Minor 7: each its own command, so
+	// the entry does what it said when the menu opened
+	private static readonly AsyncRelayCommand<BaseItemDto> s_notInterested =
+		new(dto => dto is null || Core.SmartCollections.SiloNotInterested.App is not { } silo ? Task.CompletedTask : silo.SetAsync(dto, notInterested: true),
+			AsyncRelayCommandOptions.AllowConcurrentExecutions);
+
+	private static readonly AsyncRelayCommand<BaseItemDto> s_showInSuggestions =
+		new(dto => dto is null || Core.SmartCollections.SiloNotInterested.App is not { } silo ? Task.CompletedTask : silo.SetAsync(dto, notInterested: false),
+			AsyncRelayCommandOptions.AllowConcurrentExecutions);
 
 	// what each entry does once ItemMenu.RunAsync lets it run (after the yes, for Delete)
 	private static Task Run(ItemMenuCommand command, BaseItemDto dto)
@@ -175,6 +187,8 @@ public partial class JellyfinFlyoutConverter : IValueConverter
 			ItemMenuCommand.Identify => (App.Dialogs.IdentifyDialogCommand, dto),
 			ItemMenuCommand.RefreshMetadata => (App.Dialogs.RefreshMetadataDialogCommand, dto.Id),
 			ItemMenuCommand.Delete => (App.Commands.DeleteItemCommand, dto),
+			ItemMenuCommand.NotInterested => (s_notInterested, dto), // 1.10 (silo, B2)
+			ItemMenuCommand.ShowInSuggestions => (s_showInSuggestions, dto),
 			_ => (null, null),
 		};
 		var (action, parameter) = target;

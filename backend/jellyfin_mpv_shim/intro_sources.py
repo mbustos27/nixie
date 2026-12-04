@@ -3,7 +3,8 @@ server has no media segment for it (docs/BRIDGE.md, ``segments.source``).
 
 Precedence, per segment type: server > chapters > online > learned. A
 source fills a type only when no source before it gave one, so the viewer
-never gets two pills for the same part.
+never gets two pills for the same part. 1.10 silo (B3): Silo's own markers
+(`silo_markers`, from ``set_markers``) come before all of them.
 
 * **chapters** -- the file's own chapters named Intro, Opening, OP, Recap,
   Previously, Credits, Ending, ED and so on (`chapter_segments`); 1.6 skip:
@@ -34,6 +35,8 @@ SOURCE_SERVER = "server"
 SOURCE_CHAPTERS = "chapters"
 SOURCE_ONLINE = "online"
 SOURCE_LEARNED = "learned"
+#: 1.10 silo (B3): Silo's own marker (`silo_markers`), before all others.
+SOURCE_SILO = "silo"
 
 TICKS = 10_000_000
 
@@ -137,6 +140,11 @@ def augment(video, make_segment, store_=None):
         from . import conf, skip_rules
 
         item = getattr(video, "item", None) or {}
+        # 1.10 silo (B3): Silo's own markers of the item, held from
+        # `set_markers`, first of all (they outrank the server's)
+        from . import silo_markers
+        silo_markers.apply_held(video, make_segment,
+                                skip_rules.current_account())
         have = {s.type for s in video.intros}
         wanted = {t for t in ("Intro", "Outro", "Recap", "Preview",
                               "Commercial")
@@ -189,7 +197,8 @@ def apply_online(video, make_segment, kind, start, end):
     learned one (online outranks learned) and yields to server, chapters or
     a skip rule. Returns whether it was added."""
     if any(s.type == kind and getattr(s, "source", "server")
-           in (SOURCE_SERVER, SOURCE_CHAPTERS, SOURCE_ONLINE, SOURCE_RULE)
+           in (SOURCE_SERVER, SOURCE_CHAPTERS, SOURCE_ONLINE, SOURCE_RULE,
+               SOURCE_SILO)     # 1.10 silo (B3)
            for s in video.intros):
         return False
     video.intros[:] = [s for s in video.intros

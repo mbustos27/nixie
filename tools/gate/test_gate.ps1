@@ -167,6 +167,12 @@ $a = Invoke-Gate @('-ManifestDir', $tier, '-Exe', (Join-Path $devDir 'Nixie.exe'
 $b = Invoke-Gate @('-ManifestDir', $tier, '-Exe', (Join-Path $devDir 'Nixie.exe'), '-Out', (Join-Path $Out 'tier-b'), '-Python', $Python, '-Nightly')
 $c = Invoke-Gate @('-ManifestDir', $tier, '-Exe', (Join-Path $devDir 'Nixie.exe'), '-Out', (Join-Path $Out 'tier-c'), '-Python', $Python, '-Checks', 'fixture-night')
 T 'a nightly entry: not in a release run, in with -Nightly, and by name' ($a.Text -notmatch 'fixture-night' -and $a.Text -match 'PASS fixture-every' -and $b.Text -match 'PASS fixture-night' -and $c.Text -match 'PASS fixture-night') ''
+# 1.11 (S8's review): a Tier = 'held' entry: in no release run and no -Nightly run, only by name
+$held = Write-Manifest 'held' "@{ Checks = @( @{ Id = 'fixture-every'; $fixture; Themes = @('Classic') }, @{ Id = 'fixture-held'; $fixture; Themes = @('Classic'); Tier = 'held' } ) }"
+$d = Invoke-Gate @('-ManifestDir', $held, '-Exe', (Join-Path $devDir 'Nixie.exe'), '-Out', (Join-Path $Out 'held-a'), '-Python', $Python)
+$e = Invoke-Gate @('-ManifestDir', $held, '-Exe', (Join-Path $devDir 'Nixie.exe'), '-Out', (Join-Path $Out 'held-b'), '-Python', $Python, '-Nightly')
+$f = Invoke-Gate @('-ManifestDir', $held, '-Exe', (Join-Path $devDir 'Nixie.exe'), '-Out', (Join-Path $Out 'held-c'), '-Python', $Python, '-Checks', 'fixture-held')
+T 'a held entry: not in a release run, not with -Nightly, only by name' ($d.Text -notmatch 'fixture-held' -and $d.Text -match 'PASS fixture-every' -and $e.Text -notmatch 'fixture-held' -and $f.Text -match 'PASS fixture-held') ''
 $bad2 = Write-Manifest 'badtier' "@{ Checks = @( @{ Id = 'fixture-x'; $fixture; Tier = 'weekly' } ) }"
 T 'a Tier other than release or nightly is refused' ((Invoke-Gate @('-List', '-ManifestDir', $bad2)).Text -match "Tier must be")
 

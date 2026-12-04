@@ -277,8 +277,41 @@ public sealed record IndexSnapshot(
 	/// 1.8 re-review (Minor): the people of at least <see cref="PeopleCoveredShare"/> of the titles are in (none due, few still
 	/// to ask): what a slot made of people waits for. <see cref="HasPeople"/> alone says only that some are.
 	/// </summary>
-	public bool PeopleCovered => HasPeople && !PeopleDue && PeopleToAsk.Count <= (1 - PeopleCoveredShare) * Entries.Count;
+	public bool PeopleCovered => HasPeople && !PeopleDue && (PeopleByAnchors ? !AnchorsStillToAsk() : PeopleToAsk.Count <= (1 - PeopleCoveredShare) * Entries.Count);
 	// end 1.8
+
+	// 1.11 (silo, S3)
+	/// <summary>
+	/// 1.11 (silo, S3): this index's people come by id under an hour's cap (a native Silo sign-in: Silo's lists carry no cast), the played
+	/// and favourite titles' first (<see cref="IndexRead.PeopleAsync"/>). Its people slots wait only for those titles' people (what More
+	/// from and the Spotlight are made from), which come within the first hour, not for 98 % of every title, which takes days on a big
+	/// library. Saved with the index (only when set).
+	/// </summary>
+	public bool PeopleByAnchors { get; init; }
+
+	/// <summary>1.11 (silo, S3): whether a title the people slots are made from (played, or a favourite) still has its people to ask.</summary>
+	public bool AnchorsStillToAsk()
+	{
+		if (PeopleToAsk.Count == 0)
+		{
+			return false;
+		}
+
+		var ask = PeopleToAsk as IReadOnlySet<Guid> ?? new HashSet<Guid>(PeopleToAsk);
+		foreach (var entry in Entries)
+		{
+			if (entry is not null && IsAnchor(entry) && ask.Contains(entry.Id))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/// <summary>1.11 (silo, S3): a title the people slots are made from: played (or played before), or a favourite.</summary>
+	public static bool IsAnchor(IndexEntry entry) => entry.Played || entry.PlayCount > 0 || entry.LastPlayed is not null || entry.Favorite;
+	// end 1.11
 
 	/// <summary>
 	/// 1.7.3 (BH-171-M1's other half): the played episodes didn't come with this index's read (a first read then has none,

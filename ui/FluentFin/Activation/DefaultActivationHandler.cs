@@ -99,6 +99,12 @@ public class DefaultActivationHandler : ActivationHandler<LaunchActivatedEventAr
 					_mainNavigationService.NavigateTo<LibraryViewModel>(libraryId);
 				}
 			}
+			else if (_jellyfinAuthenticationService.NativeSignInNeeded)
+			{
+				// 1.11 (silo, S1): a Silo server's saved sign-in with no native session to go on with (a 1.10 one through its layer, or one
+				// Silo ended): Silo's own sign-in for it, asked once, with the name and the line
+				_navigationService.NavigateTo<SelectServerViewModel>(new SetupNotice(problem ?? JellyfinAuthenticationService.NoLongerWorks(server), server, user.Username) { SiloSignIn = true });
+			}
 			else if (_jellyfinAuthenticationService.SavedSignInRefused)
 			{
 				// 174-sessions (BS-M3, BS-M4): refused (its saved password or token forgotten): the server's sign-in page, with the

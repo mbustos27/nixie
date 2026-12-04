@@ -168,8 +168,12 @@ public sealed partial class HomeHero : UserControl
 
 		var baseUrl = SessionInfo.BaseUrl ?? "";
 		var backdrop = slide.BackdropUri(baseUrl, BackdropWidth);
-		var next = new BitmapImage { DecodePixelWidth = BackdropWidth };
-		next.UriSource = backdrop;
+		var next = Services.SiloPictures.Bitmap(backdrop, BackdropWidth); // 1.11 (S9): a Silo picture from Nixie's cache
+		if (next is null)
+		{
+			next = new BitmapImage { DecodePixelWidth = BackdropWidth };
+			next.UriSource = backdrop;
+		}
 		_shown = backdrop;
 		_shownHash = slide.BackdropBlurHash;
 		if (IsLoaded) // a hero that is off screen must not overwrite another page's backdrop; Loaded sets it again
@@ -203,7 +207,7 @@ public sealed partial class HomeHero : UserControl
 
 		if (slide.LogoUri(baseUrl, 600) is { } logo)
 		{
-			Logo.Source = new BitmapImage { DecodePixelWidth = 600, UriSource = logo };
+			Logo.Source = Services.SiloPictures.Bitmap(logo, 600) ?? new BitmapImage { DecodePixelWidth = 600, UriSource = logo }; // 1.11 (S9)
 			Logo.Visibility = Visibility.Visible;
 			// the logo stands for the title; Narrator still gets it from the buttons and the landmark
 			TitleText.Visibility = Visibility.Collapsed;

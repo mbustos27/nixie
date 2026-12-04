@@ -18,7 +18,7 @@ using Microsoft.Kiota.Abstractions;
 
 namespace FluentFin.Services;
 
-public class JellyfinAuthenticationService(IJellyfinClient jellyfinClient,
+public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClient,
 										   ITitleBarViewModel titleBarViewModel,
 										   ILocalSettingsService settingsService,
 										   [FromKeyedServices(NavigationRegions.InitialSetup)] INavigationService setupNavigationService,
@@ -46,6 +46,15 @@ public class JellyfinAuthenticationService(IJellyfinClient jellyfinClient,
 	public sealed class PublicInfoNote
 	{
 		public bool SkipSilo { get; set; }
+
+		/// <summary>
+		/// Nixie 1.11 (silo, S1; the owner's b1 test): the address answered with a page that is clearly Silo's (<see cref="HtmlAnswer.IsSilo"/>):
+		/// the server page opens Silo's own sign-in, whatever Silo's <c>system/info</c> then does. No :8096 probe is made for it.
+		/// </summary>
+		public bool SiloPage { get; set; }
+
+		/// <summary>1.11 (silo, S1; the review of b2): the address answered with a web page (Silo's or another's).</summary>
+		public bool WebPage { get; set; }
 	}
 
 	internal static readonly AsyncLocal<PublicInfoNote?> Noting = new();
@@ -80,6 +89,20 @@ public class JellyfinAuthenticationService(IJellyfinClient jellyfinClient,
 		catch (Exception ex) when (page.Head is not null)
 		{
 			Serilog.Log.Warning(ex, "The server page's address {Url} answered with a web page, not a Jellyfin server", BridgeRedaction.ServerForLog(url));
+			if (Noting.Value is { } webNote)
+			{
+				webNote.WebPage = true;
+			}
+
+			if (Noting.Value is { } siloNote && page.IsSilo)
+			{
+				// 1.11 (silo, S1; the owner's b1 test): the server page opens Silo's own sign-in for it: no :8096 probe (it took up to 4 s of
+				// the page's 10), and none of 1.9.1's words about another address (they contradict native Silo)
+				siloNote.SiloPage = true;
+				Serilog.Log.Information("[silo] the page is Silo's own: Silo's sign-in opens for it");
+				return (null, null);
+			}
+
 			return (null, await DescribeWebPage(url, page, cancellationToken));
 		}
 		catch (Exception ex)
@@ -383,6 +406,13 @@ public class JellyfinAuthenticationService(IJellyfinClient jellyfinClient,
 	{
 		SavedSignInProblem = null;
 		SavedSignInRefused = false;
+		NativeSignInNeeded = false;
+
+		// 1.11 (silo, S1): a Silo server's saved sign-in goes on natively (its kept session), a 1.10 one through Silo's layer included
+		if (IsSiloNative(server, user))
+		{
+			return await ResumeNative(server, user, cancellationToken);
+		}
 
 		// 174-signin: a saved Quick Connect sign-in goes on with its token (there is no password to send)
 		if (user.Token.Length > 0)
@@ -716,8 +746,11 @@ public class JellyfinAuthenticationService(IJellyfinClient jellyfinClient,
 	/// last, the menu exists only once the shell is about to open (the callers navigate right after, with no wait between).
 	/// A sign-in that fails leaves no user behind.
 	/// </summary>
-	internal async Task FinishSignIn(string url, AuthenticationResult auth)
+	internal async Task FinishSignIn(string url, AuthenticationResult auth, ServerSessionKind kind = ServerSessionKind.Jellyfin)
 	{
+		// 1.11 (silo, S0): the sign-in's kind first: the app's client (ServerClient) routes by it from Initialize on. Every sign-in here
+		// is a Jellyfin one (Silo's layer included); a native Silo sign-in (S1) says Silo
+		SessionInfo.Kind = kind;
 		await jellyfinClient.Initialize(url, auth);
 		titleBarViewModel.User = auth.User;
 	}

@@ -50,6 +50,8 @@ public static class Bridge
 		/// <summary>1.6 skip: the answer to a <see cref="Events.SkipSuggestion"/>.</summary>
 		public const string AnswerSkipSuggestion = "answer_skip_suggestion";
 		// end 1.6 skip
+		/// <summary>1.10 silo (B3): Silo's own markers of an item, read through the kept native session (docs/BRIDGE.md §4).</summary>
+		public const string SetMarkers = "set_markers";
 		public const string GetState = "get_state";
 		public const string Shutdown = "shutdown";
 		public const string PlayFile = "play_file";
@@ -61,7 +63,69 @@ public static class Bridge
 		/// <summary>1.6: the Playback stats, read only while the panel is open (<see cref="BridgeStats"/>; docs/BRIDGE.md §4).</summary>
 		public const string GetStats = "get_stats";
 		// end 1.6 player
+		// 1.11 silo
+		/// <summary>1.11 (silo, S0): the answer to a <see cref="Events.ServerCall"/> (<see cref="BridgeCommands.ServerResult"/>; docs/BRIDGE.md §7).</summary>
+		public const string ServerResult = "server_result";
+		// end 1.11 silo
 	}
+
+	// 1.11 silo
+	/// <summary>1.11 (silo, S0): <c>connect.server.kind</c> and <c>hello.serverKinds</c> (docs/BRIDGE.md §7).</summary>
+	public static class ServerKinds
+	{
+		/// <summary>A Jellyfin server (or Silo's Jellyfin layer): the backend talks to it itself. What an absent kind means.</summary>
+		public const string Jellyfin = "jellyfin";
+
+		/// <summary>Silo's own API: every server request is a <see cref="Events.ServerCall"/> the UI answers; the backend holds no token.</summary>
+		public const string Silo = "silo";
+	}
+
+	/// <summary>1.11 (silo, S0): the ops of a <see cref="Events.ServerCall"/> (docs/BRIDGE.md §7).</summary>
+	public static class ServerOps
+	{
+		public const string GetUser = "get_user";
+		public const string GetItem = "get_item";
+		public const string GetEpisodes = "get_episodes";
+		public const string GetPlayInfo = "get_play_info";
+		public const string SessionPlaying = "session_playing";
+		public const string SessionProgress = "session_progress";
+		public const string SessionStop = "session_stop";
+		public const string ItemPlayed = "item_played";
+		public const string Favorite = "favorite";
+		public const string GetMediaSegments = "get_media_segments";
+		public const string GetUserSettings = "get_user_settings";
+		public const string GetAncestors = "get_ancestors";
+		public const string CloseTranscode = "close_transcode";
+
+		/// <summary>Every op of protocol 1's server calls.</summary>
+		public static IReadOnlyList<string> All { get; } =
+			[GetUser, GetItem, GetEpisodes, GetPlayInfo, SessionPlaying, SessionProgress, SessionStop, ItemPlayed, Favorite, GetMediaSegments, GetUserSettings, GetAncestors, CloseTranscode];
+	}
+
+	/// <summary>1.11 (silo, S0): the codes of a failed server call (<see cref="BridgeServerError.Code"/>; docs/BRIDGE.md §7).</summary>
+	public static class ServerErrors
+	{
+		public const string ServerUnreachable = "server_unreachable";
+		public const string AuthFailed = "auth_failed";
+		public const string NotFound = "not_found";
+		public const string Busy = "busy";
+		public const string Conflict = "conflict";
+		public const string Refused = "refused";
+		public const string UpdateRequired = "update_required";
+		public const string NoSession = "no_session";
+		public const string UnknownOp = "unknown_op";
+		public const string BadArgs = "bad_args";
+
+		/// <summary>The backend's own: no answer within the call's <see cref="BridgeServerCall.TimeoutMs"/>.</summary>
+		public const string Timeout = "timeout";
+
+		/// <summary>The backend's own: the call's connection was replaced, or the backend is shutting down.</summary>
+		public const string Retired = "retired";
+
+		/// <summary>The codes the UI sends.</summary>
+		public static IReadOnlyList<string> FromUi { get; } = [ServerUnreachable, AuthFailed, NotFound, Busy, Conflict, Refused, UpdateRequired, NoSession, UnknownOp, BadArgs];
+	}
+	// end 1.11 silo
 
 	public static class Events
 	{
@@ -85,6 +149,8 @@ public static class Bridge
 		/// <summary>1.6: how the item is served and the quality chosen for it, <see cref="BridgeStream"/> (docs/BRIDGE.md §5).</summary>
 		public const string Stream = "stream";
 		// end 1.6 player
+		/// <summary>1.11 (silo, S0): a request the backend asks the UI to make for it on a Silo server, <see cref="BridgeServerCall"/> (docs/BRIDGE.md §7).</summary>
+		public const string ServerCall = "server_call";
 	}
 
 	/// <summary>fluentfin-mpv: what the backend's settings do with a segment type (<see cref="BridgeSegment.Action"/>).</summary>
@@ -146,7 +212,38 @@ public sealed class BridgeQueue
 	public int Index { get; set; }
 }
 
-public sealed record BridgeHello(int Protocol, string? Backend, string? Version, string? Bridge);
+/// <summary>The <c>hello</c> event. 1.11 (silo, S0): <see cref="ServerKinds"/>, the kinds the backend can connect as (null: Jellyfin only).</summary>
+public sealed record BridgeHello(int Protocol, string? Backend, string? Version, string? Bridge, IReadOnlyList<string>? ServerKinds = null)
+{
+	/// <summary>Whether <c>connect.server.kind</c> may be <paramref name="kind"/> for this backend (an absent list is Jellyfin only).</summary>
+	public bool Accepts(string kind) => kind == global::FluentFin.Core.Mpv.Bridge.ServerKinds.Jellyfin || (ServerKinds?.Contains(kind) ?? false);
+}
+
+// 1.11 silo
+/// <summary>
+/// 1.11 (silo, S0): the <c>server_call</c> event (docs/BRIDGE.md §7): the backend asks the UI to make one server request for it, on a server
+/// whose <c>connect.server.kind</c> is <c>silo</c>. Answered with exactly one <c>server_result</c> of the same <see cref="CallId"/> within
+/// <see cref="TimeoutMs"/>. <see cref="Args"/> never carries a token.
+/// </summary>
+public sealed record BridgeServerCall(long CallId, string Op, JsonObject? Args, int TimeoutMs)
+{
+	/// <summary>The bounds of <see cref="TimeoutMs"/>.</summary>
+	public const int LeastTimeoutMs = 1_000, MostTimeoutMs = 120_000;
+
+	/// <summary>Whether the call is one the protocol allows (a positive id, an op, a timeout in bounds); an invalid one is answered <c>bad_args</c>.</summary>
+	public bool IsValid => CallId > 0 && !string.IsNullOrEmpty(Op) && TimeoutMs is >= LeastTimeoutMs and <= MostTimeoutMs;
+
+	/// <summary>Never the args (an item id is harmless, but a body is not for the log): the op and the id.</summary>
+	public override string ToString() => $"server_call {{ callId: {CallId}, op: {Op}, timeoutMs: {TimeoutMs} }}";
+}
+
+/// <summary>1.11 (silo, S0): a failed server call's <c>error</c> (docs/BRIDGE.md §7): <see cref="Bridge.ServerErrors"/>, for the log only.</summary>
+public sealed record BridgeServerError(string Code, string? Message = null, int? Status = null, long? RetryAfterMs = null,
+	string? Words = null); // 1.11 (silo, S6): with refused, the plain words the viewer is shown (docs/BRIDGE.md §7, Errors)
+
+/// <summary>1.11 (silo, S0): the backend's answer to a <c>server_result</c>: false when it no longer waited for that call (the answer was dropped).</summary>
+public sealed record BridgeServerResultAck(bool Accepted);
+// end 1.11 silo
 
 /// <summary>fluentfin-mpv: the <c>item</c> event, when a queue item starts (docs/BRIDGE.md §5).</summary>
 public sealed record BridgeItem(string? ItemId, string? Name, string? Type, string? SeriesName = null, int? SeasonNumber = null, int? EpisodeNumber = null, long? RunTimeTicks = null);
@@ -166,7 +263,8 @@ public sealed record BridgeTrack(int Index, string? Language = null, string? Tit
 /// <c>Outro</c>, <c>Commercial</c>, <c>Preview</c>, <c>Recap</c>), its span in ticks, and <see cref="Bridge.SegmentActions"/>.
 /// </summary>
 public sealed record BridgeSegment(string Type, long StartTicks, long EndTicks, string Action, string Source = "server",
-	string? RuleId = null, string? Origin = null, string? Anchor = null) // 1.6 skip: a rule's (source "rule")
+	string? RuleId = null, string? Origin = null, string? Anchor = null, // 1.6 skip: a rule's (source "rule")
+	string? By = null) // 1.10 silo (B3): who set Silo's marker (source "silo"): "manual" or "found"
 {
 	/// <summary>The quiet tooltip line for where the skip came from; null for the server's own segments and unknown sources.</summary>
 	[JsonIgnore]
@@ -177,6 +275,8 @@ public sealed record BridgeSegment(string Type, long StartTicks, long EndTicks, 
 		"learned" => "from your earlier skips",
 		// 1.6 skip: a show's skip rule, the viewer's own or a yes to a suggestion
 		"rule" => Origin == "learned" ? "Learned from your skips" : "Your rule for this show",
+		// 1.10 silo (B3): Silo's own marker, set by hand there or found by Silo
+		"silo" => By == "manual" ? "marked on Silo" : "from Silo",
 		_ => null,
 	};
 

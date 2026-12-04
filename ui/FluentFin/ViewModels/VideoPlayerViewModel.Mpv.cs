@@ -52,6 +52,12 @@ public partial class VideoPlayerViewModel
 	/// <summary>The items this page asked for (null = any, the self-test): states of other items are not this page's playback.</summary>
 	private HashSet<string>? _mpvItems;
 
+	/// <summary>1.10 silo (B3): Silo's own markers for this page's items, on a Silo server with a kept native session; null otherwise.</summary>
+	private SiloMarkerFeed? _siloFeed;
+
+	/// <summary>1.10 silo (B3; the review's Minor 6): a save to Silo in flight stops when this page is left.</summary>
+	private CancellationTokenSource _siloSaves = new();
+
 	/// <summary>The page shows the mpv video area instead of FluentFin's own player.</summary>
 	[ObservableProperty]
 	public partial bool IsMpv { get; set; }
@@ -208,6 +214,11 @@ public partial class VideoPlayerViewModel
 		// fluentfin-mpv player controls: the same answer the video surface gives the backend at connect
 		var (useFluentFinControls, whyNot) = ChooseControls();
 		UsesFluentFinControls = useFluentFinControls;
+		_siloFeed = parameter is MpvSelfTestRequest ? null : CreateSiloFeed(generation); // 1.10 silo (B3)
+		if (_siloSaves.IsCancellationRequested)
+		{
+			_siloSaves = new(); // a page played again after a leave
+		}
 		MpvControls = useFluentFinControls ? CreateMpvControls(generation) : null;
 		_mpvControlsFellBack = whyNot is not null;
 		if (whyNot is not null)
@@ -564,6 +575,7 @@ public partial class VideoPlayerViewModel
 
 			_mpvStateItem = state.ItemId is null ? null : NormalizeId(state.ItemId);
 			_mpvSawPlayback = true;
+			_siloFeed?.OnState(state); // 1.10 silo (B3): an item or version not read yet: Silo's markers, in the background
 			if (state.State is Bridge.States.Playing or Bridge.States.Paused)
 			{
 				_mpvReachedPlay = true;
@@ -763,6 +775,7 @@ public partial class VideoPlayerViewModel
 		logger.LogInformation("Player page (generation {Generation}): {Reason}", _mpvGeneration, reason);
 		_mpvLeaving = true;
 		_mpvDisposables.Dispose();
+		_siloSaves.Cancel(); // 1.10 silo (B3): a save to Silo in flight goes no further
 		IsMpvVideoVisible = false;
 		IsMpvStarting = false;
 		await mpvPlayback.StopAsync(_mpvGeneration, reason);
@@ -808,6 +821,9 @@ public partial class VideoPlayerViewModel
 		// 1.6 skip: the mark sheet's default, and answers that know whether the backend took them
 		SkipRuleAction = settings.SkipRuleAction,
 		Request = (command, args) => SendMpvChecked(generation, command, args),
+		// 1.10 silo (B3): after a Yes, the offer to save the skip to Silo too, where this profile may
+		SiloOfferFor = OfferSiloSkip,
+		SaveToSilo = SaveSiloSkip,
 		TrickplaySheetAt = (itemId, width, sheet) => Guid.TryParse(itemId, out var id) ? JellyfinClient.GetTrickplayImage(new BaseItemDto { Id = id }, sheet, width) : null,
 		IsFullScreen = IsFullScreen?.Invoke() ?? false,
 		// 1.6 player: the Playback stats (Settings' button; get_stats answered through this page's generation)
@@ -828,6 +844,48 @@ public partial class VideoPlayerViewModel
 			}
 		},
 	};
+
+	// ---- 1.10 silo (B3): Silo's own markers ----
+
+	/// <summary>
+	/// The page's feed of Silo's markers (<see cref="SiloMarkerFeed"/>), when the server is Silo and its native session is kept for
+	/// this server and user; null otherwise (a real Jellyfin: its media segments path stays as it is).
+	/// </summary>
+	private SiloMarkerFeed? CreateSiloFeed(long generation)
+	{
+		if (siloMarkers is null || string.IsNullOrEmpty(JellyfinClient.BaseUrl) || JellyfinClient.UserId == Guid.Empty)
+		{
+			return null;
+		}
+
+		var key = Core.Services.HomeCache.FileKey(JellyfinClient.BaseUrl, JellyfinClient.UserId);
+		return siloMarkers.IsSilo(key)
+			? new SiloMarkerFeed(siloMarkers, key, JellyfinClient.GetItem, (command, args) => mpvPlayback.SendIfCurrentAsync(generation, command, args), logger)
+			: null;
+	}
+
+	/// <summary>The offer to save a skip the viewer said Yes to back to Silo; null when there is none to make. Never throws.</summary>
+	private Task<Core.Services.SiloSkipOffer?> OfferSiloSkip(BridgeSkipSuggestion suggestion) =>
+		_siloFeed is { } feed && siloMarkers is { } markers && feed.SeasonOf(suggestion.ItemId) is var (season, seasonId)
+			? markers.OfferAsync(feed.Key, suggestion, feed.MarkersOf(suggestion.ItemId), seasonId, season)
+			: Task.FromResult<Core.Services.SiloSkipOffer?>(null);
+
+	/// <summary>
+	/// The viewer's Save to Silo: the episode files of the season playing (the Jellyfin layer's paths), written one at a time; stopped
+	/// when the page is left; the toast's words.
+	/// </summary>
+	private async Task<string> SaveSiloSkip(Core.Services.SiloSkipOffer offer)
+	{
+		if (siloMarkers is null)
+		{
+			return "Couldn't save to Silo just now. It's still skipped on this PC.";
+		}
+
+		var result = await siloMarkers.SaveAsync(offer, async (series, season, cancellationToken) =>
+			await JellyfinClient.GetSeasonEpisodeFiles(series, season, cancellationToken) is { } episodes ? Core.Services.SiloMarkers.Files(episodes, season) : null,
+			_siloSaves.Token);
+		return result.Words;
+	}
 
 	/// <summary>
 	/// fluentfin-mpv player controls: an item's title for the Next button's tooltip, from the server (the <c>next</c> event

@@ -13,6 +13,8 @@
 
   <ItemGroup>
     <None Include="..\.editorconfig" Link=".editorconfig" />
+    <!-- 1.11 (silo, S10): S5's fake of Silo's playback routes, for the title bar's and the close's stops of native plays -->
+    <Compile Include="..\FluentFin.Core.Tests\SiloPlaybackFake.cs" Link="Silo\SiloPlaybackFake.cs" />
   </ItemGroup>
 
   <ItemGroup>

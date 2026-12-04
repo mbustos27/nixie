@@ -308,6 +308,70 @@ instead of printed raw to stderr.
 global, and the last server item's token would otherwise go to the file's
 host (docs/auth-headers.md).
 
+## 3a. Silo: no token, every request through the UI (1.11)
+
+With `connect.server.kind` `"silo"` (BRIDGE.md section 7) the backend holds
+no token and sends nothing to the server itself. `bridge_silo.make_client`
+builds the client:
+
+- **The shell.** The apiclient's `JellyfinClient`, for what the shim reads
+  off it: the address, the user, the device. It has an empty token, no
+  `Authorization` header (`_get_authenication_header` answers `""`, so
+  `_apply_auth_headers` installs none) and an HTTP layer that refuses every
+  request.
+- **`client.jellyfin` is a `SiloForwarder`.** It is also the client's
+  `bridge_guard`, so `watch_stops`, `watch_refusals`, `check_play_info` and a
+  switch's retirement work unchanged. Each call is one of three kinds:
+  - **Sent:** each op of BRIDGE.md section 7 is a `server_call` event.
+    `ServerCalls` waits for its `server_result`, which the reader takes
+    beside the queue.
+  - **Answered here:** the Playing report, segments, display preferences,
+    ancestors, the end of a transcode, chapter images, trickplay tiles, and
+    the user and its policy (connect's `get_user` answer).
+  - **Refused:** anything else is logged as an error, counted in
+    `REFUSED_CALLS`, never sent, and raised as the apiclient's
+    `ServerUnreachable`.
+
+  A failed call raises the `HTTPException` of the HTTP answer its code
+  stands for (`exception_for`), so every caller handles it as before.
+- **The bounds:**
+  - at most 8 calls in flight;
+  - `timeoutMs` is the request's 30 s plus 5 s, capped by the shutdown's
+    deadline (`set_deadline`);
+  - a retired connection's calls get `RETIRED_WAIT` more;
+  - at stdin EOF (`close`) every call fails at once, and a Stopped report
+    that can't go is logged (item, session, position) and `failed`.
+
+  The reader goes on after `shutdown`, for `server_result` only: the final
+  Stopped is a call.
+- **The `media.py` branch** (`Video._silo_url`, BRIDGE.md section 7, "What
+  the backend sends"):
+  - The plan's `TranscodingUrl` is used as given, and so are its sidecars'.
+    A URL with a token is never used. The plan's headers go to mpv just
+    before its `loadfile` (`Bridge._install_hooks`, `load_url`), and the
+    next start clears them.
+  - Every delivery but `original_http` counts as a transcode for its
+    tracks, but a remux isn't called one.
+  - **The timeline offset.** The item's position is mpv's time plus the
+    offset. It is applied in four places:
+    - the reports (`get_timeline_options`);
+    - the monitor's `position`, `state` and duration;
+    - a `seek`, a skip and the resume (`_apply_resume_offset`);
+    - a restart's start (the `play()` hook, `restart_position`).
+  - A restart of a Silo item asks with `replan` (`play_info_extra`). The
+    operation is worked out by comparing the quality override and the tracks
+    with what the last negotiation was for (`note_asked`).
+- **Redaction** (`bridge_protocol._PATTERNS`):
+  - `st=`, `sig=`, `signature=`, `token=` and `refresh_token=`;
+  - `X-Profile-Token`, as a header, a quoted pair or a query key;
+  - any `Bearer` value;
+  - every plan header value (`note_plan` registers it), from 6 characters,
+    as every secret.
+
+Tests: `tests/test_bridge_silo.py` (no `player` import). Its
+`CoverageTest` scans the shim for `client.jellyfin.<name>(` calls that
+bridge mode can reach and fails on one not decided for Silo.
+
 ## 4. The window
 
 `connect.window` is fixed for the process (`window_locked` otherwise).

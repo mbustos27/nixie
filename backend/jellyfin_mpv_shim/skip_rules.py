@@ -1045,19 +1045,33 @@ def add_rules(video, make_segment, key, store_):
     `START_TOLERANCE` before its start (a bumper is not the same length
     twice); an "always" one skips exactly its span. 1.7.5: the segment a
     rule takes over is kept on the rule's (``replaced``), so a refresh puts
-    it back first (`taken_over`)."""
+    it back first (`taken_over`). 1.10 silo (B3): a rule the viewer said
+    yes to (origin ``"learned"``) yields to a Silo marker it covers most of
+    (`silo_markers`: Silo first where it has a marker); one the viewer
+    marked takes its place as it takes any other's."""
     for rule, start, end, action in rule_parts(video, key, store_):
         kind = "Commercial"
         replaced = None
+        yields = False
         for other in list(video.intros):
             if other.type not in ("Intro", "Outro"):
                 continue
             span = max(0.001, other.end - other.start)
             if _overlap(start, end, other.start, other.end) >= 0.5 * span:
+                # 1.10 silo (B3): Silo first; a rule set to skip by itself
+                # still skips that part by itself (the review's Minor 7)
+                if (getattr(other, "source", None) == "silo"
+                        and rule.get("origin") == "learned"):
+                    yields = True
+                    from . import silo_markers
+                    silo_markers.carry_rule_action(other, rule["id"], action)
+                    break
                 kind = other.type
                 video.intros.remove(other)
                 replaced = other
                 break
+        if yields:
+            continue
         offered = start
         if action == "ask" and rule["anchor"] == "start":
             offered = max(0.0, start - START_TOLERANCE)

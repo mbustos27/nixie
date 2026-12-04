@@ -15,7 +15,7 @@
         Id       = 'silo-add-code'
         Class    = 2
         Owner    = 'silo'
-        What     = 'Add server with Silo''s own address opens the Silo sign-in; Remember me ticked; Use a code instead shows the code, Narrator reads it digit by digit; approved on another device (the fake''s native API), the panel asks before using Silo''s Jellyfin address on another host, Home opens with its rows; the server kept with Silo''s address beside it, the native session DPAPI-protected on this PC; a restart opens Home signed in with no page asking, the kept native session in use again, no sign-in again on either side'
+        What     = 'Add server with Silo''s own address opens the Silo sign-in; Remember me ticked; Use a code instead shows the code, Narrator reads it digit by digit; approved on another device (the fake''s native API), the sign-in is native (1.11: never asks to use Silo''s Jellyfin address), Home opens with its rows read natively; the server kept at Silo''s own address, the native session DPAPI-protected on this PC; a restart opens Home signed in with no page asking, the kept native session in use again, no sign-in again; no Jellyfin-layer request in the whole run (Test-SiloZeroCompat)'
         Kind     = 'then'
         Before   = 'tools\gate\checks\2-silo-add.ps1'
         Then     = 'tools\gate\checks\2-silo-add-then.ps1'
@@ -48,7 +48,7 @@
         Id       = 'silo-native'
         Class    = 8
         Owner    = 'silo'
-        What     = 'Add server with Silo''s own address by password (before-110-silo-native.ps1, Remember me), then then-110-native.ps1 on a small library: the native session kept on this PC (DPAPI); the index''s titles, then Silo''s whole native read behind them, one page per 200 titles, box sets within the day''s lookups, no busy answer (429, 503) on either side; every title of the index tied to Silo''s catalog; a relaunch signs in with the kept sessions, shows the saved index at once and reads no whole native catalog again (at most once a day); Settings'' Silo card says where, with Sign out of Silo'
+        What     = 'Add server with Silo''s own address by password (before-110-silo-native.ps1, Remember me; 1.11: signed in natively, never asked to use Silo''s Jellyfin address), then then-110-native.ps1 on a small library: the native session kept on this PC (DPAPI); the index''s titles, then Silo''s whole native read behind them, one page per 200 titles, box sets within the day''s lookups, no busy answer (429, 503) on either side; every title of the index tied to Silo''s catalog; a relaunch signs in with the kept sessions, shows the saved index at once and reads no whole native catalog again (at most once a day); Settings'' Silo card says where, with Sign out of Silo; no Jellyfin-layer request in the whole run (Test-SiloZeroCompat)'
         Kind     = 'then'
         Before   = 'tools\ui-harness\offscreen\before-110-silo-native.ps1'
         Then     = 'tools\gate\checks\8-silo-native.ps1'

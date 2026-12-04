@@ -3,10 +3,12 @@
 # Silo's own address, as 127.0.0.1 its Jellyfin layer), never a real server nor the local Silo QA server. A -Before script of
 # run-offscreen.ps1: it replaces Step-SignIn. GATE_SILO_MODE = code (default: "Use a code instead", the code approved on
 # "another device" through the fake's native API, as before-191-silo-add.ps1 does on the QA server) | password (the fake's
-# generated test account). "Remember me" is ticked, so a restart signs in with both sessions (2-silo-add-then.ps1).
-# Silo names its layer at 127.0.0.1, another host than the one typed, so the panel asks first: "Use this address".
+# generated test account). "Remember me" is ticked, so a restart signs in with the kept session (2-silo-add-then.ps1).
+# 1.11 (S10): the sign-in is native, Silo's own API only: 1.10's "Use this address" (the handoff to Silo's Jellyfin layer) is never
+# asked, and the run ends with the zero-Jellyfin check (2-silo-add-then.ps1, silo111-common.ps1's Test-SiloZeroCompat).
 # Accounts: fakeserver\credentials.json (generated, never a real one); no password is printed, logged or on a command line.
-# Dot-sourced by drive.ps1: every name here starts with gsa / Gsa. ASCII only.
+# Dot-sourced by drive.ps1: every name here starts with gsa / Gsa (silo111-common.ps1's with s111 / S111-). ASCII only.
+. (Join-Path $PSScriptRoot 'silo111-common.ps1')   # S111-SignedInAt
 $gsaId = if ($env:GATE_ID) { $env:GATE_ID } else { 'silo-add' }
 $gsaMode = if ($env:GATE_SILO_MODE) { $env:GATE_SILO_MODE } else { 'code' }
 $gsaCreds = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\..\ui-harness\fakeserver\credentials.json') -Raw -Encoding utf8 | ConvertFrom-Json
@@ -18,6 +20,7 @@ function Step-SignIn([bool]$Capture, [switch]$OnSignInPage) {
     $url = Wait-Ui -Id 'TxtUrl' -Type 'Edit' -Seconds 30
     if (-not $url) { throw 'no server page (TxtUrl) within 30 s' }
     Start-Sleep -Milliseconds 1200
+    $script:gsaAddAt = Get-Epoch
     Set-ElementValue $url $gsaOwn
     [void](Invoke-Element ([OffscreenUi]::FindButton($script:hwnd, $script:ui.Id, 'Connect')))
     $user = Wait-Ui -Name 'Silo username' -Type 'Edit' -Seconds 20
@@ -53,19 +56,23 @@ function Step-SignIn([bool]$Capture, [switch]$OnSignInPage) {
         [void](Invoke-RestMethod -Method Post -Uri "$gsaOwn/api/v2/auth/logout" -Headers $bearer -TimeoutSec 10)
         $login = $null; $bearer = $null
         Say "${gsaId}: the code was approved through the fake's native API"
-        # a household with more than one profile asks which: Continue takes the one chosen
-        $cont = Wait-Until { [OffscreenUi]::FindButton($script:hwnd, $script:ui.Id, 'Continue') } -Seconds 4 -PollMs 200
-        if ($cont) { Say "${gsaId}: the profile choice showed"; [void](Invoke-Element $cont) }
     }
-    # the layer's address (127.0.0.1) is another host than the one typed (localhost): the panel asks before using it
-    $use = Wait-Until { [OffscreenUi]::FindButton($script:hwnd, $script:ui.Id, 'Use this address') } -Seconds 20 -PollMs 200
-    Check "${gsaId}: the panel asks before using Silo's Jellyfin address on another host (Use this address)" ([bool]$use)
-    if ($use) { Shot 'silo-add-use-address'; [void](Invoke-Element $use) }
+    # 1.11 (S10): the sign-in is native (Silo's own API only): the panel never asks to use Silo's Jellyfin address ("Use this address",
+    # 1.10's handoff to the layer), and Home opens. A household of more than one profile asks which: Main (no PIN), then Continue.
+    $main = Wait-Until { Find-Ui -Name 'Main' -Type 'ListItem' -Contains } -Seconds 4 -PollMs 200
+    if ($main) { try { ($main.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)).Select() } catch { [void](Invoke-Element $main) } }
+    $cont = Wait-Until { [OffscreenUi]::FindButton($script:hwnd, $script:ui.Id, 'Continue') } -Seconds 3 -PollMs 200
+    if ($cont) { Say "${gsaId}: the profile choice showed"; [void](Invoke-Element $cont) }
     $shell = Wait-Until { $p = [OffscreenUi]::NavPane($script:hwnd, $script:ui.Id); if ($p -and ([OffscreenUi]::NavItem($p, 'Home') -or (Find-Ui -Id 'TopTabsMenu'))) { $p } } -Seconds 60 -PollMs 200
-    Check "${gsaId}: signed in ($gsaMode) through Silo's Jellyfin address, Home opens" ([bool]$shell)
+    $asked = [bool]([OffscreenUi]::FindButton($script:hwnd, $script:ui.Id, 'Use this address'))
+    Check "${gsaId}: signed in natively ($gsaMode), Home opens, never asking to use Silo's Jellyfin address" ([bool]$shell -and -not $asked) "Home: $([bool]$shell); 'Use this address' asked: $asked"
     if (-not $shell) { Shot 'silo-add-noshell'; throw 'no navigation pane after the Silo sign-in' }
     $script:navPane = $shell
     $script:page = 'home'
     $script:signedInAt = Get-Epoch
-    $script:gsaSignedInAt = Get-Epoch
+    # the zero-Jellyfin check's window opens at the native sign-in's 200 (silo111-common.ps1), not when Home showed
+    $at = S111-SignedInAt $script:gsaAddAt
+    Check "${gsaId}: the app's own native sign-in was answered 200" ($at -gt 0) $(if ($at -gt 0) { '{0:N1} s after Add server' -f ($at - $script:gsaAddAt) } else { 'none in the request log' })
+    $script:s1aSignedInAt = if ($at -gt 0) { $at } else { $script:gsaAddAt }
+    $script:gsaSignedInAt = $script:s1aSignedInAt
 }

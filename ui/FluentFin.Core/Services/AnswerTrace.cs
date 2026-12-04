@@ -71,6 +71,18 @@ public sealed class AnswerTrace
 
 	internal void NoAnswer() => Interlocked.Increment(ref _noAnswers);
 
+	// 1.11 (silo, S4: the review's Minor 2)
+	private int _withheld; // an AnswerWithheld + 1; 0: none
+
+	/// <summary>
+	/// Nixie 1.11 (silo): a request this work needed was never sent, and why (the first reason): its words are this PC's
+	/// (<see cref="ViewModels.LoadMessages.NotAsked"/>), never "the server didn't answer". Null when every request was sent.
+	/// </summary>
+	public AnswerWithheld? Withheld => Volatile.Read(ref _withheld) is > 0 and var n ? (AnswerWithheld)(n - 1) : null;
+
+	internal void Withhold(AnswerWithheld why) => Interlocked.CompareExchange(ref _withheld, (int)why + 1, 0);
+	// end 1.11
+
 	private static bool IsPage(string? mediaType) => mediaType is not null &&
 		(mediaType.Equals("text/html", StringComparison.OrdinalIgnoreCase) || mediaType.Equals("application/xhtml+xml", StringComparison.OrdinalIgnoreCase));
 }
@@ -99,4 +111,17 @@ public sealed class AnswerWatch : DelegatingHandler
 		trace?.Answered(response.StatusCode, response.Content?.Headers.ContentType?.MediaType);
 		return response;
 	}
+}
+
+/// <summary>Nixie 1.11 (silo, S4): why a request was never sent (<see cref="AnswerTrace.Withheld"/>).</summary>
+public enum AnswerWithheld
+{
+	/// <summary>The server asked Nixie to wait (a 429 or 503's <c>Retry-After</c>) longer than a person waits.</summary>
+	Paused,
+
+	/// <summary>No sign-in to the server is in place any more.</summary>
+	SignedOut,
+
+	/// <summary>The title has no id Nixie can name to the server (not in its id map on this PC).</summary>
+	NotKnown,
 }

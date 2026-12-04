@@ -1,5 +1,47 @@
 # Changelog
 
+## 1.11.0
+
+Silo, fully native: on a Silo server, Nixie works at the server's own address alone, with no Jellyfin address.
+
+- **Signing in** at a Silo server's own address goes straight to Silo: by password, by a code you approve on another
+  device, or by profile, PIN profiles included. "Who's watching?" switches profiles without signing in again.
+- **Everything else runs on Silo's own API too:** Home, Continue watching and Next up, libraries, A to Z, filters and
+  search, film, show, season, episode and person pages, marks and favourites, collections, Made by Nixie and
+  Collections 2, playback, and live updates from Silo's own apps.
+- **What you had carries over:** your library index, Journal, learned skips and saved collections keep working, because
+  Silo's ids map to the same ones.
+- Adding a Jellyfin server is unchanged.
+
+**Verified**
+
+- **Ten streams, each reviewed and its findings fixed:** the setup, sign-in, the catalog, the library index, Home,
+  playback, the player's bridge, live updates, pictures, and the test server's Silo API. Every fix has a test that fails
+  without it.
+- **No Jellyfin address on Silo:** the test server counts every request to Silo's Jellyfin layer, and every Silo check
+  counted zero.
+- **Silo, live on a local Silo test server:** sign-in by password, by code and by profile; Home; film and series pages;
+  playback with seeks, a stop and the resume spot kept; a restart staying signed in: 25 of 25.
+- **Scale:** a test library of 190,000 titles was read in 958 requests, within Silo's request limits.
+- **The owner's test builds:** b1 found that typing a Silo server's own address could fail to open Silo's sign-in. b2
+  fixes it, and a new gate check makes the server slow to answer.
+- **The release build:** Core 7,239 and UI 2,129 tests passed; two UI timing tests failed in the full run and passed on
+  their own. Windows Defender found no threats in the installer or the zip.
+- **The basics gate on the release package:** 133 of 144 jobs, with 22 new Silo checks. None of the misses is an app bug:
+  - 8 row checks at full size couldn't run at 2560 x 1440, because that monitor wasn't available (a known gap);
+  - a menus check and a Back check in Classic passed when rerun. The Back run had hit the rare close crash known since
+    1.6 (in `coreclr.dll`), not seen since 24 November;
+  - the audio and quality check couldn't open the player's menus on the release package. Run on the gate's own build,
+    which can move the pointer, it passed 17 of 17: Audio > Japanese and Quality > 480p each made a new plan on Silo and
+    the video went on.
+
+**Known issues:**
+
+- **On a Silo server, Settings' Quick Connect** approves Silo's own sign-in codes ("ABCD-1234"), not the six-digit codes of
+  other Jellyfin apps.
+- **A single play longer than 24 hours** on a Silo server can stop when its stream link runs out. Play it again to carry on
+  from where it stopped.
+
 ## 1.10.1
 
 The Silo sign-in's words: no "Jellyfin address" on the way to Silo.

@@ -12,14 +12,21 @@ internal sealed class FakeBackendProcess : IMpvBackendProcess
 	private readonly TaskCompletionSource<int> _exited = new(TaskCreationOptions.RunContinuationsAsynchronously);
 	private readonly Task _loop;
 
-	public FakeBackendProcess(Func<FakeBackendProcess, JsonObject, JsonObject?>? respond = null, bool sayHello = true, int protocol = 1, bool readsInput = true)
+	public FakeBackendProcess(Func<FakeBackendProcess, JsonObject, JsonObject?>? respond = null, bool sayHello = true, int protocol = 1, bool readsInput = true,
+		string[]? serverKinds = null) // 1.11 (silo, S6): hello's serverKinds; null: none, as a backend before 1.11
 	{
 		Respond = respond ?? ((_, _) => new JsonObject());
 		// a backend that never reads its stdin: the pipe fills and the UI's writes block
 		_loop = readsInput ? Task.Run(Loop) : Task.CompletedTask;
 		if (sayHello)
 		{
-			_ = Event("hello", new JsonObject { ["protocol"] = protocol, ["backend"] = "jellyfin-mpv-shim", ["version"] = "3.3.0", ["bridge"] = "1" });
+			var hello = new JsonObject { ["protocol"] = protocol, ["backend"] = "jellyfin-mpv-shim", ["version"] = "3.3.0", ["bridge"] = "1" };
+			if (serverKinds is not null)
+			{
+				hello["serverKinds"] = new JsonArray([.. serverKinds.Select(kind => (JsonNode)kind)]);
+			}
+
+			_ = Event("hello", hello);
 		}
 	}
 

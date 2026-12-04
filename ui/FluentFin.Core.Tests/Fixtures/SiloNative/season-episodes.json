@@ -1,0 +1,144 @@
+{
+ "items": [
+  {
+   "content_id": "episode-tvdb-73587-1-1",
+   "season_number": 1,
+   "episode_number": 1,
+   "title": "Where Is Everybody?",
+   "overview": "Mike Ferris finds himself in a town strangely devoid of people. But despite the emptiness, he has the odd feeling that he's being watched...",
+   "air_date": "1959-10-02",
+   "runtime": 25,
+   "tmdb_id": "374331",
+   "tvdb_id": "119249",
+   "ratings": [
+    {
+     "source": "tmdb",
+     "name": "TMDB",
+     "score": 76.73,
+     "display": "7.7"
+    }
+   ],
+   "still_is_episode_still": true,
+   "still_url": "/api/v2/artwork/tvdb/series/73587/seasons/1/episodes/1/still/w500.8a6c43a6eb02f0c550221cdb8dada9b524c58d377b0bb7a1c981e6822f0fe84b.webp?sig=redacted",
+   "still_thumbhash": "FAgGBYD7FZaVdHlwdUmFdAAAAAAA",
+   "user_data": {
+    "position_seconds": 3.5,
+    "duration_seconds": 60,
+    "is_in_progress": true,
+    "watched_count": 0,
+    "unplayed_count": 0,
+    "in_progress_count": 0,
+    "played": false,
+    "last_file_id": "13",
+    "last_resolution": "480p",
+    "last_hdr": false,
+    "last_codec_video": "h264"
+   },
+   "files": [
+    {
+     "file_id": "13",
+     "resolution": "480p",
+     "codec_video": "h264",
+     "hdr": false,
+     "audio_channels": 2,
+     "container": "mkv",
+     "file_size": 2783045
+    }
+   ],
+   "overlay_summary": {
+    "resolution": "480p",
+    "audio": "AAC",
+    "audio_channels": "Stereo",
+    "video_codec": "H.264",
+    "container": "MKV",
+    "aspect_ratio": "16:9",
+    "multi_audio": true,
+    "multi_sub": true
+   }
+  },
+  {
+   "content_id": "episode-tvdb-73587-1-2",
+   "season_number": 1,
+   "episode_number": 2,
+   "title": "One for the Angels",
+   "overview": "A street salesman cleverly eludes Death. But if he lives, a little girl must die in his place.",
+   "air_date": "1959-10-09",
+   "runtime": 25,
+   "tmdb_id": "374336",
+   "tvdb_id": "119250",
+   "ratings": [
+    {
+     "source": "tmdb",
+     "name": "TMDB",
+     "score": 74.69,
+     "display": "7.5"
+    }
+   ],
+   "still_is_episode_still": true,
+   "still_url": "/api/v2/artwork/tvdb/series/73587/seasons/1/episodes/2/still/w500.3f029b173fed9a90ec1092a0024c7b984b0b26b1003b2a2c5ebe520f5f49c4cf.webp?sig=redacted",
+   "still_thumbhash": "EAgGBYAuUsRfZYZgWkeJmAAAAAAA",
+   "files": [
+    {
+     "file_id": "9",
+     "resolution": "480p",
+     "codec_video": "h264",
+     "hdr": false,
+     "audio_channels": 2,
+     "container": "mkv",
+     "file_size": 2787992
+    }
+   ],
+   "overlay_summary": {
+    "resolution": "480p",
+    "audio": "AAC",
+    "audio_channels": "Stereo",
+    "video_codec": "H.264",
+    "container": "MKV",
+    "aspect_ratio": "16:9",
+    "multi_audio": true,
+    "multi_sub": true
+   }
+  },
+  {
+   "content_id": "episode-tvdb-73587-1-3",
+   "season_number": 1,
+   "episode_number": 3,
+   "title": "Mr. Denton on Doomsday",
+   "overview": "A has-been, drunk gunslinger finds his fast-draw abilities magically restored.",
+   "air_date": "1959-10-16",
+   "runtime": 25,
+   "tmdb_id": "374338",
+   "tvdb_id": "119251",
+   "ratings": [
+    {
+     "source": "tmdb",
+     "name": "TMDB",
+     "score": 69.72,
+     "display": "7.0"
+    }
+   ],
+   "still_is_episode_still": true,
+   "still_url": "/api/v2/artwork/tvdb/series/73587/seasons/1/episodes/3/still/w500.e5839413b96c0caf26d3fc18adc23d1ce5f490bd6207b3b803e1513749ba8643.webp?sig=redacted",
+   "still_thumbhash": "GQgOBYCfa3iWZ3hmmHd3hgAAAAAA",
+   "files": [
+    {
+     "file_id": "10",
+     "resolution": "480p",
+     "codec_video": "h264",
+     "hdr": false,
+     "audio_channels": 2,
+     "container": "mkv",
+     "file_size": 2829393
+    }
+   ],
+   "overlay_summary": {
+    "resolution": "480p",
+    "audio": "AAC",
+    "audio_channels": "Stereo",
+    "video_codec": "H.264",
+    "container": "MKV",
+    "aspect_ratio": "16:9"
+   }
+  }
+ ]
+}

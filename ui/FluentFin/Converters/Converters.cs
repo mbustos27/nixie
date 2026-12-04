@@ -86,7 +86,7 @@ public static class Converters
 
 		try
 		{
-			return new BitmapImage(uri);
+			return Services.SiloPictures.Bitmap(uri) ?? new BitmapImage(uri); // 1.11 (silo, S9): a Silo picture (the image editor's) from Nixie's cache
 		}
 		catch 
 		{
@@ -163,7 +163,7 @@ public static class Converters
 
 			if (stream.UsesDeliveryUrl(response!.PlayMethod))
 			{
-				var url = HttpUtility.UrlDecode(App.GetService<IJellyfinClient>().BaseUrl.AppendPathSegment(stream.DeliveryUrl).ToString());
+				var url = stream.DeliveryAddress(App.GetService<IJellyfinClient>().BaseUrl); // 1.11 (silo): an absolute one (Silo's signed sidecar) as it is
 				logger.LogInformation("Menu: opening subtitle {Stream} as external file with {Player}, playMethod={PlayMethod}, url={Url}",
 					stream.Describe(), mp.GetType().Name, response.PlayMethod, SubtitleStreamDiagnostics.WithoutToken(url));
 				mp.OpenExternalSubtitleTrack(url);

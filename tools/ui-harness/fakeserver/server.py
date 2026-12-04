@@ -13,6 +13,10 @@ subtitle tracks, media segments, trickplay, progress reports). Standard library 
   client approves another device's code with POST /QuickConnect/Authorize?code=... (Settings > Other devices).
 - Nixie 1.10 (silo, B1): --profile silo-native is the silo profile with Silo's native catalog (keywords, critics, box sets) at its own
   address too (silonative.py); with FAKESERVER_BIG_LIBRARY=152800 FAKESERVER_BIG_SHOWS=37700, the owner's scale (190,992 titles).
+- Nixie 1.11 (S8): and Silo's whole native API for "Silo, fully native" (silonative.py and silonative_items, _play, _events): sign-in
+  and sessions, the catalog and its pages, Home, user data, playback with a playable stream and HLS, signed artwork, the events socket,
+  the pressure modes (SILO_DEFAULTS' native_*), and the zero-Jellyfin counter (GET/POST /__harness/silo-compat; summary.json's
+  silo_compat; the request log's "compat"), with GET/POST /__harness/silo-native for the native state and its actions.
 - Nixie 1.9.1 (silo): --profile silo (run-offscreen: NIXIE_FAKE_PROFILE=silo) answers as a Silo server's Jellyfin API does
   (briefs/silo/jellycompat-api.md, no live Silo yet): version 12.1.0, a 1,000-row page cap with the full TotalRecordCount, 24 rows
   with no Limit except a series' or season's children, MinDateLastSaved ignored (or honoured/refused), no /Playlists, /Devices
@@ -193,7 +197,8 @@ TRANSPARENT_GIF = base64.b64decode("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAAB
 TICKS = library.TICKS
 TOKEN_RE = re.compile(r'Token="([^"]*)"')
 CLIENT_RE = re.compile(r'Client="([^"]*)"')
-SECRET_KEYS = {"api_key", "apikey", "token", "x-emby-token", "pw", "password", "secret"}
+SECRET_KEYS = {"api_key", "apikey", "token", "x-emby-token", "pw", "password", "secret",
+               "st", "sig"}   # Nixie 1.11 (S8): Silo's stream reference and artwork signature are credentials too
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 # 1.5 qacheck (BH-140X-m4): how the token may be sent. "strict", the default, as Jellyfin 12 (EnableLegacyAuthorization off,
 # its default from v12; tools\qa-servers\live-auth.ps1 checks it against 12.4.0): only "Authorization: MediaBrowser ...
@@ -229,7 +234,43 @@ SILO_DEFAULTS = {
     # 1.10.0 (silo-native): each library's box_sets_enabled (listUserLibraries): some (every movie library but Documentaries, so a run
     # sees a library with box sets on and one with them off) | on | off
     "native_box_sets": "some",
+    # 1.10 (silo, B2): the recommendations (silonative.py): on | off (404, as a Silo with its engine off) | empty (every list empty),
+    # and Not interested's capability: available | disabled
+    "native_recs": "on",
+    "native_not_interested": "available",
+    # 1.10 (silo, B3): Silo's markers on the silo-native profile (silonative.py): episodes | intro | none (the QA server's, no detection),
+    # and who may write them: the account's role (user | admin: an admin may on the primary profile) and its permissions (marker_edit)
+    "native_markers": "episodes",
+    "native_role": "user",
+    "native_permissions": [],
+    # Nixie 1.11 (S8, silo-native; silonative*.py): sign-in and session: the access token's life (s; 28,800 on the QA server; a
+    # short one tests expiry) and the refresh token's (each refresh rotates it)
+    "native_token_ttl": 28800,
+    "native_refresh_ttl": 2592000,
+    # pressure: the hourly session quota ({"burst": N, "per_hour": R}: enforced; null: counted only), a burst of refusals
+    # ({"count": M, "retry_after": S, "status": 429 | 503, "match": "regex of the route under /api/v2"}), every request refused as
+    # too old an app (410 | 426, client_upgrade_required; 0 off), and the next N requests with a cursor answered invalid_cursor
+    "native_quota": None,
+    "native_burst": None,
+    "native_upgrade": 0,
+    "native_invalid_cursor": 0,
+    # playback: how the server delivers (original_http | server_remux_progressive | server_remux_hls | server_transcode_hls |
+    # terminal: a refusal with native_terminal_reason), a session's end after so many seconds with no progress, or paused, and the
+    # life of a plan's stream reference (st)
+    "native_delivery": "original_http",
+    "native_terminal_reason": "no_compatible_route",
+    "native_idle_timeout": 45,
+    "native_paused_timeout": 1800,
+    "native_st_ttl": 86400,
+    # media: the life of a signed artwork URL, how an expired one is refused (404 as the QA server; 403), seek-bar previews
+    "native_art_ttl": 86400,
+    "native_art_refusal": 404,
+    "native_trickplay": True,
+    # realtime: available | disabled, and a socket's life (s)
+    "native_events": "available",
+    "native_ws_lifetime": 300,
 }
+NATIVE_DELIVERIES = ("original_http", "server_remux_progressive", "server_remux_hls", "server_transcode_hls", "terminal")
 SILO_REFUSED = ("/playlists", "/devices", "/syncplay/")
 SILO_ROUTES = {"users-me": "/users/me", "favorite": "/userfavoriteitems", "search-hints": "/search/hints",
                "plugins": "/plugins"}
@@ -317,6 +358,9 @@ class Server:
         self.silo_native = profile == PROFILE_SILO_NATIVE   # 1.10 (silo, B1): and Silo's native catalog
         self.native_refresh = {}    # 1.10: refresh token -> user id (never logged)
         self.native_cache = {}      # 1.10: the native catalog's order and box sets, made once a library size
+        self.native_not_interested = {}   # 1.10 (silo, B2): by profile (X-Profile-Id), the content ids marked Not interested, newest first
+        self.native_markers = {}    # 1.10 (silo, B3): the manual markers written (file id -> kind -> segment)
+        self.nstate = silonative.State()   # 1.11 (S8): the native API's sessions, plays, sockets and the zero-Jellyfin counter
         if self.silo and os.environ.get("FAKESERVER_SILO"):
             # a run's starting modes (the same names as POST /__harness/silo): FAKESERVER_SILO='{"playback": "nocompat"}'
             start = json.loads(os.environ["FAKESERVER_SILO"])
@@ -410,11 +454,14 @@ class Server:
 
     def summary(self):
         with self.lock:
-            return {"url": self.url, "uptime_s": round(time.time() - self.started, 1), "requests": self.seq,
-                    "by_route": dict(self.counts.most_common()), "unhandled": dict(self.unhandled.most_common()),
-                    "play_sessions": list(self.sessions), "reports": list(self.reports),
-                    "latency": {"default_ms": self.latency, "rules": [[r.pattern, ms] for r, ms in self.rules],
-                                "jitter_ms": self.jitter}}
+            out = {"url": self.url, "uptime_s": round(time.time() - self.started, 1), "requests": self.seq,
+                   "by_route": dict(self.counts.most_common()), "unhandled": dict(self.unhandled.most_common()),
+                   "play_sessions": list(self.sessions), "reports": list(self.reports),
+                   "latency": {"default_ms": self.latency, "rules": [[r.pattern, ms] for r, ms in self.rules],
+                               "jitter_ms": self.jitter}}
+        if self.silo_native:   # Nixie 1.11 (S8): what the zero-Jellyfin check reads
+            out["silo_compat"] = silonative.compat_summary(self)
+        return out
 
     def write_summary(self):
         with open(os.path.join(self.out, "summary.json"), "w", encoding="utf-8") as f:
@@ -705,9 +752,13 @@ class Server:
                 path = urllib.parse.unquote(parsed.path)
                 raw_query = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
                 self.q = {k.lower(): v for k, v in raw_query.items()}
+                self.q_raw = raw_query   # Nixie 1.11 (S8): Silo's own API reads its query keys case-sensitively
                 self.method = method
                 self.status, self.sent, self.route, self.pattern, self.unhandled = 0, 0, None, None, False
                 self.extra = None
+                self.compat = None
+                if outer.silo_native:   # Nixie 1.11 (S8): the zero-Jellyfin counter counts a request when it arrives (a held /socket too)
+                    self.compat = silonative.count_compat(outer, self, path)
                 self.body_bytes = b""
                 if method in ("POST", "PUT", "DELETE"):
                     n = int(self.headers.get("Content-Length") or 0)
@@ -754,10 +805,12 @@ class Server:
                                                   "{id}", path)
                     if self.extra:
                         entry["report"] = self.extra
+                    if outer.silo_native:   # Nixie 1.11 (S8): the counted request's kind and a native one's acting profile
+                        silonative.annotate(outer, self, path, entry)
                     outer.record(entry)
 
             def _redacted(self):
-                return {k: (["<redacted>"] if k in SECRET_KEYS else v) for k, v in self.q.items()}
+                return {k: (["<redacted>"] if k.lower() in SECRET_KEYS else v) for k, v in self.q.items()}
 
             # ---------------- responses
             def _send(self, code, body=b"", ctype=None, headers=None):
@@ -1111,9 +1164,16 @@ class Server:
                 mm = match(r"/shows/" + ID + r"/episodes")
                 if mm:
                     self.route = "episodes"
-                    return self._json(200, lib.episodes(mm.group(1), self._one("seasonid"),
-                                                        int(self._one("startindex", "0")),
-                                                        lib.int_of(self._one("limit"), None), (outer.silo or {}).get("cap")))
+                    page = lib.episodes(mm.group(1), self._one("seasonid"), int(self._one("startindex", "0")),
+                                        lib.int_of(self._one("limit"), None), (outer.silo or {}).get("cap"))
+                    # 1.10 (silo, B3): Fields=MediaSources gives each episode its versions (their ids, paths and lengths)
+                    if "mediasources" in {f.lower() for v in self.q.get("fields", []) for f in v.split(",")}:
+                        for d in page.get("Items", []):
+                            ep = lib.get(d["Id"])
+                            if ep:
+                                d["MediaSources"] = [outer.media_source(ep)]
+                                d["Path"] = d["MediaSources"][0]["Path"]
+                    return self._json(200, page)
                 mm = match(r"/(?:items|movies|shows)/" + ID + r"/similar")
                 if mm:
                     self.route = "similar"
@@ -1124,6 +1184,8 @@ class Server:
                     self.route = "segments"
                     item = lib.get(mm.group(1))
                     segs = lib.segments(item) if item else []
+                    if outer.silo_native and item:   # 1.10 (silo, B3): Silo's layer serves its own markers (seen on the QA server)
+                        segs = silonative.layer_segments(outer, item)
                     if os.environ.get("FAKESERVER_NO_SEGMENTS"):
                         segs = []      # a server without Intro Skipper: Skip intro then comes from the file's chapters
                     types = {t.lower() for v in self.q.get("includesegmenttypes", []) for t in v.split(",") if t}
@@ -1408,6 +1470,8 @@ class Server:
                         bad = [k for k in body if k not in SILO_DEFAULTS]
                         if bad:
                             return self._json(400, {"error": "unknown setting", "settings": sorted(SILO_DEFAULTS), "got": bad})
+                        if body.get("native_delivery", "original_http") not in NATIVE_DELIVERIES:   # 1.11 (S8)
+                            return self._json(400, {"error": "native_delivery is " + " | ".join(NATIVE_DELIVERIES)})
                         if body.get("delta", "ignore") not in ("honour", "ignore", "refuse") or \
                                 body.get("playback", "ok") not in ("ok", "unavailable", "unavailable200", "nocompat"):
                             return self._json(400, {"error": "delta is honour|ignore|refuse; playback is ok|unavailable|unavailable200|nocompat"})
@@ -1443,6 +1507,28 @@ class Server:
                         seen = sorted({(d, c, outer.users[u]["name"]) for t, u in outer.tokens.items()
                                        for d, c in [outer.token_device.get(t, ("", ""))]})
                     return self._json(200, [{"device": d, "client": c, "user": n} for d, c, n in seen])
+                # Nixie 1.11 (S8): the silo-native profile's zero-Jellyfin counter (GET; POST {"reset": true}) and its native state
+                # (GET: sessions, plays, sockets, quota, bursts, events; POST: {"end_session": id | "all"} as an administrator,
+                # {"expire_tokens": true}, {"mark": {"content_id", "played" | "favorite", "profile"}} as Silo's own web app would)
+                if low in ("/__harness/silo-compat", "/__harness/silo-native"):
+                    if not outer.silo_native:
+                        return self._json(404, {"error": "the silo-native profile is not on (--profile silo-native)"})
+                    body = self._body() if method == "POST" else {}
+                    if low == "/__harness/silo-compat":
+                        if body.get("reset"):
+                            silonative.compat_reset(outer)
+                        since = self._one("since")
+                        try:
+                            since = None if since in (None, "") else float(since)
+                        except ValueError:
+                            return self._json(400, {"error": "since is an epoch time (seconds)"})
+                        return self._json(200, silonative.compat_summary(outer, since))
+                    return self._json(200, silonative.harness(outer, body))
+                if low == "/__harness/silo-played":
+                    # Nixie 1.10 (silo, B2): the names of the titles the test user played (a film played, a show with an episode
+                    # played), for a run's check that a taste cluster is named only by them; and the recommendations' rows' sizes
+                    names = sorted({outer.lib.items[i]["Name"] for i in silonative._played(outer) if i in outer.lib.items})
+                    return self._json(200, {"names": names, "count": len(names)})
                 if low == "/__harness/shutdown" and method == "POST":
                     self._json(200, {"ok": True})
                     outer.stop()
@@ -1501,6 +1587,8 @@ class Server:
                     message = {"MessageType": "LibraryChanged", "MessageId": uuid.uuid4().hex,
                                "Data": {"FoldersAddedTo": [], "FoldersRemovedFrom": [], "ItemsAdded": added,
                                         "ItemsRemoved": removed, "ItemsUpdated": [], "CollectionFolders": []}}
+                    if outer.silo_native:   # Nixie 1.11 (S8): and the native socket's catalog.item.changed
+                        silonative.titles_changed(outer, added, removed)
                     for ws in sockets:
                         try:
                             ws.send_json(message)

@@ -549,6 +549,12 @@ public sealed class MpvBackendHost(IMpvBackendLauncher launcher,
 				return session.MpvVersion;
 			}
 
+			// 1.11 (silo, S6): a kind other than Jellyfin's goes only to a backend whose hello lists it (docs/BRIDGE.md §7)
+			if (identity?.ServerKind is { } kind && !BridgeCommands.IsJellyfinKind(kind) && session.Hello?.Accepts(kind) != true)
+			{
+				throw new BridgeException("This mpv backend is older than this Nixie and can't play from this server. Reinstall Nixie to update it.");
+			}
+
 			logger.LogInformation("Connecting the mpv backend: {Identity}, window {Mode} {Hwnd}{Prewarm}", identity?.ToString() ?? "(dev, no server)", window.Mode, window.Hwnd?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? window.Ipc,
 				prewarm ? ", pre-warmed (no video window until the first play)" : "");
 

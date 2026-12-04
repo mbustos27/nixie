@@ -91,7 +91,7 @@ public sealed partial class AmbientBackdropView : UserControl
 	}
 
 	/// <summary>The decoded-small source for an artwork address.</summary>
-	public static BitmapImage SourceFor(Uri uri) => new() { DecodePixelWidth = DecodeWidth, UriSource = uri };
+	public static BitmapImage SourceFor(Uri uri) => Services.SiloPictures.Bitmap(uri, DecodeWidth) ?? new() { DecodePixelWidth = DecodeWidth, UriSource = uri }; // 1.11 (S9)
 
 	/// <summary>
 	/// What the backdrop draws: the BlurHash as a 32x18 picture (a smooth colour field, no recognisable shapes), else, with no hash,
@@ -680,7 +680,7 @@ public sealed partial class AmbientBackdropView : UserControl
 	private void OnFrontImageOpened(object sender, RoutedEventArgs e)
 	{
 		// 1.7.5 (fx3): App.IsClosing, nothing in the window's teardown (a picture that arrives there)
-		if (App.IsClosing || _shown is null ||FrontImage.Source is not BitmapImage { UriSource: { } source } || source != _shown)
+		if (App.IsClosing || _shown is null ||Services.SiloPictures.SourceOf(FrontImage.Source) is not { } source || source != _shown) // 1.11 (S9): a Silo picture has no UriSource
 		{
 			return;
 		}

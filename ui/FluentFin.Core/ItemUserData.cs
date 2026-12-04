@@ -57,10 +57,21 @@ public static class ItemUserData
 	public static string RefusedText(string what, Services.AnswerTrace? trace)
 	{
 		var server = ViewModels.LoadMessages.ServerName();
+		if (trace is { Withheld: { } why })
+		{
+			return ViewModels.LoadMessages.ActionFailed(what, $"{what}: {ViewModels.LoadMessages.NotAsked(why)}"); // 1.11 (silo, S4): never sent
+		}
+
 		return ViewModels.LoadMessages.ActionFailed(what, trace is { ServersFault: true }
 			? $"{what}: {server} had a problem answering just now. Try again; if it keeps happening, its owner may need to know."
 			: $"{what}: {AppIdentity.Name} couldn't reach {server} just now. Check this PC's connection, then try again.");
 	}
+
+	/// <summary>1.10 (silo, B2): another action's refusal in the window's notice (Silo's Not interested), as a toggle's is.</summary>
+	internal static void SayRefused(string text) => Refused?.Invoke(null, text);
+
+	/// <summary>1.10 (silo, B2): another action's Undo in the window's notice (Silo's Not interested).</summary>
+	internal static void OfferUndo(UndoOffer offer) => UndoOffered?.Invoke(null, offer);
 
 	/// <summary>1.7.5: "Couldn't mark Lost, S1 E4 as watched", "Couldn't add Heat to your favourites".</summary>
 	internal static string PlayedNotTaken(BaseItemDto dto, bool played) => $"Couldn't mark {ItemLabels.ActionTarget(dto)} as {(played ? "watched" : "unwatched")}";

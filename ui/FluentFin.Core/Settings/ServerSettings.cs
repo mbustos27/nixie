@@ -56,6 +56,15 @@ public class SavedUser
 	/// on Silo and forgets it with the entry (<see cref="Services.SiloSessions"/>). Older Nixie versions ignore it.
 	/// </summary>
 	public byte[] Silo { get; set; } = [];
+
+	/// <summary>
+	/// Nixie 1.11 (silo, S0): the kind of this saved sign-in: <see cref="ServerSessionKind.Jellyfin"/> (every one saved before 1.11, which has
+	/// none and reads as Jellyfin) or <see cref="ServerSessionKind.Silo"/> (a native Silo sign-in, S1). Saved as its name; a name this version
+	/// doesn't know reads as Jellyfin (<see cref="ServerSessionKindConverter"/>, named here: the settings' own enum converter would win over
+	/// one on the type, and throw on an unknown name). Older Nixie versions ignore it.
+	/// </summary>
+	[System.Text.Json.Serialization.JsonConverter(typeof(ServerSessionKindConverter))]
+	public ServerSessionKind Kind { get; set; }
 }
 
 /// <summary>174-signin: the saved sign-ins of a server: one per user, whatever the case of the name.</summary>
@@ -115,7 +124,9 @@ public static class SavedSignIns
 	/// password) or a Quick Connect token. Nothing else is saved now (a forgotten sign-in goes from the list), but the start
 	/// asks only such users.
 	/// </summary>
-	public static bool CanSignIn(SavedUser user) => user.Password.Length > 0 || user.Token.Length > 0;
+	public static bool CanSignIn(SavedUser user) => user.Kind == ServerSessionKind.Silo
+		? user.Silo.Length > 0 // 1.11 (silo, S1): a native sign-in signs in with its kept session alone (its password is an empty one)
+		: user.Password.Length > 0 || user.Token.Length > 0;
 
 	/// <summary>
 	/// The saved sign-in of <paramref name="userName"/> on <paramref name="server"/> goes, whatever it holds (a password or a

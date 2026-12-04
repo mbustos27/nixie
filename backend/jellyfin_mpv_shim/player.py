@@ -2662,7 +2662,7 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         self._last_ui_seek_time = time.time()
         self.seek(target, absolute=True)
 
-    def _apply_resume_offset(self, offset):
+    def _apply_resume_offset(self, offset, video=None):
         """Seek to the saved position on a fresh start.
 
         **Marked as one of ours**, which is the whole reason this is a method:
@@ -2701,7 +2701,10 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
             # libmpv and silently did nothing on the external backend, where
             # the `except` below turned it into a resume that never happened
             # (docs/mpv-backends.md section 1).
-            self._player.command("set", "playback-time", str(offset))
+            # 1.11 silo (S6): mpv's time (a Silo plan's timeline offset)
+            from .bridge_silo import stream_time
+            self._player.command("set", "playback-time",
+                                 str(stream_time(video, offset)))
         except Exception:
             # Broader than _mpv_errors on purpose: with nothing loaded this is
             # a bare `SystemError` (-12), which is in neither backend's error
@@ -2724,7 +2727,10 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
             return
 
         if not self._player.playback_abort:
-            self._player.command("seek", intro.end, "absolute")
+            # 1.11 silo (S6): segments are the item's time
+            from .bridge_silo import stream_time
+            self._player.command("seek", stream_time(video, intro.end),
+                                 "absolute")
 
         intro.has_triggered = True
         # 1.6 skip: when the app made this jump, so the skip learner never
@@ -3595,7 +3601,8 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
             win_utils.raise_mpv()
 
         if offset is not None and offset > 0:
-            self._apply_resume_offset(offset)
+            # 1.11 silo (S6): mpv's time of the item's position
+            self._apply_resume_offset(offset, video)
 
         if not no_initial_timeline:
             self.send_timeline_initial()

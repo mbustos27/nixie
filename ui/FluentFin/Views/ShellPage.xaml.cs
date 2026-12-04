@@ -1,5 +1,6 @@
 ﻿using FluentFin.Contracts.Services;
 using FluentFin.Controls;
+using FluentFin.Core.Services;
 using FluentFin.Core.ViewModels;
 using FluentFin.Services;
 using FluentFin.ViewModels;
@@ -70,7 +71,42 @@ public sealed partial class ShellPage : Page
 		// Seaglass 1.1.4 (interaction audit, item 16): a page a tab opens is a switch of section (PageTransition's refresh);
 		// anything else opened is a drill in, Back a drill out
 		PageTransition.IsTopLevel = IsTabPage;
+
+		// 1.11 (silo, S1): Silo asked for a newer Nixie (S2's signal, raised on the thread of the read that heard it): the bar says so
+		SiloUpgrade.Required += OnSiloUpgradeRequired;
+		Unloaded += (_, _) => SiloUpgrade.Required -= OnSiloUpgradeRequired;
+		Loaded += (_, _) => ShowSiloUpgrade();
 	}
+
+	// ---- 1.11 (silo, S1): "update Nixie"
+
+	private bool _siloUpgradeClosed;
+
+	private void OnSiloUpgradeRequired(object? sender, EventArgs e) => DispatcherQueue.TryEnqueue(ShowSiloUpgrade);
+
+	/// <summary>The bar's state for this run: open once Silo asked for a newer Nixie, until it is closed (a new shell shows it again).</summary>
+	internal static bool SiloUpgradeShown(bool raised, bool closed) => raised && !closed;
+
+	private void ShowSiloUpgrade()
+	{
+		var open = SiloUpgradeShown(SiloUpgrade.Raised, _siloUpgradeClosed);
+		if (open == SiloUpgradeBar.IsOpen)
+		{
+			return;
+		}
+
+		SiloUpgradeBar.Message = SiloContract.UpdateNixieSignedIn;
+		SiloUpgradeBar.IsOpen = open;
+		UpdateInsets();
+	}
+
+	private void OnSiloUpgradeBarClosed(InfoBar sender, InfoBarClosedEventArgs args)
+	{
+		_siloUpgradeClosed = true;
+		UpdateInsets();
+	}
+
+	private void OnSiloUpgradeSettingsClick(object sender, RoutedEventArgs e) => ViewModel.NavigationService.NavigateTo<SettingsViewModel>();
 
 	// 1.2.0: the top bar's tabs
 	private readonly TopNavigation _top = App.GetService<TopNavigation>();
@@ -249,6 +285,8 @@ public sealed partial class ShellPage : Page
 		var top = TopBar.TopInset(_titleBar.IsVisible, extendsUnder);
 		ContentRoot.Padding = new Thickness(0, top, 0, 0);
 		UpdateBar.Margin = UpdateBarTop(UpdateBarOpen, _titleBar.IsVisible, extendsUnder) is { } barTop ? new Thickness(16, barTop, 16, 0) : new Thickness(0);
+		// 1.11 (silo, S1): the "update Nixie" bar sits as the update notice does (below it when both show)
+		SiloUpgradeBar.Margin = UpdateBarTop(SiloUpgradeBar.IsOpen, _titleBar.IsVisible && !UpdateBarOpen, extendsUnder) is { } siloTop ? new Thickness(16, siloTop, 16, 0) : new Thickness(0);
 		_titleBar.IsContentUnderBar = _titleBar.IsVisible && extendsUnder;
 	}
 

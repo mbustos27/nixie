@@ -196,6 +196,9 @@
             in the tree, so Tab reaches it first; its buttons take no focus from a click. Escape is Not now (ClosePanels), and it
             goes by itself as a Not now after 45 s. On the prompts' dense fill, radius 8. Narrator hears it as it comes
             (MpvPlayerControls.Skip: the question, the span, how to answer); UI Automation lists its two lines and its buttons.
+            1.10 silo (B3): after a Yes on a Silo server whose profile may write markers, the card asks again, "Save this skip to
+            Silo for season N?", with a third line, "It applies for everyone on this server." (Save to Silo, Not now; no Never; Save
+            takes no press for 600 ms, where Yes was), with the same Escape, time and Narrator.
         -->
         <Border
             x:Name="SkipSuggestionCard"
@@ -216,7 +219,7 @@
                         FontSize="16"
                         FontWeight="SemiBold"
                         Foreground="{ThemeResource PlayerGlassForeground}"
-                        Text="Skip this every episode?" />
+                        Text="{x:Bind Controls.SuggestionQuestionText, Mode=OneWay}" />
                     <TextBlock
                         x:Name="SkipSuggestionDetail"
                         MaxWidth="420"
@@ -225,14 +228,22 @@
                         Text="{x:Bind Controls.SuggestionDetail, Mode=OneWay}"
                         TextTrimming="CharacterEllipsis"
                         Typography.NumeralAlignment="Tabular" />
+                    <TextBlock
+                        x:Name="SkipSuggestionNote"
+                        MaxWidth="420"
+                        Foreground="{ThemeResource PlayerGlassForeground}"
+                        Opacity="0.85"
+                        Text="{x:Bind Controls.SuggestionNote, Mode=OneWay}"
+                        TextWrapping="Wrap"
+                        Visibility="{x:Bind VisibleIf(Controls.IsSiloOffer), Mode=OneWay}" />
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <Button
                         x:Name="SkipSuggestionYes"
                         AllowFocusOnInteraction="False"
-                        AutomationProperties.Name="Yes, skip it every episode"
+                        AutomationProperties.Name="{x:Bind Controls.SuggestionYesName, Mode=OneWay}"
                         Click="OnSuggestionYes"
-                        Content="Yes"
+                        Content="{x:Bind Controls.SuggestionYesText, Mode=OneWay}"
                         MinWidth="88"
                         HorizontalContentAlignment="Center"
                         Style="{StaticResource PlayerPromptPrimaryStyle}"
@@ -249,7 +260,8 @@
                         AllowFocusOnInteraction="False"
                         Click="OnSuggestionNever"
                         Content="Never for this show"
-                        Style="{StaticResource PlayerPromptStyle}" />
+                        Style="{StaticResource PlayerPromptStyle}"
+                        Visibility="{x:Bind VisibleIf(Controls.IsNeverOffered), Mode=OneWay}" />
                 </StackPanel>
             </StackPanel>
         </Border>

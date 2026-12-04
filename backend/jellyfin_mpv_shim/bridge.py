@@ -30,6 +30,7 @@ samples the player and emits events through `bridge_state.Tracker`.
 """
 
 import argparse
+import collections
 import logging
 import os
 import queue
@@ -46,6 +47,7 @@ from . import bridge_state
 from . import intro_sources
 from . import bridge_skip, skip_rules, skip_snap  # 1.6 skip
 from . import quality  # 1.6 player
+from . import bridge_silo  # 1.11 silo (S6)
 from .bridge_protocol import (BAD_ARGS, INTERNAL, MPV_FAILED, NOT_CONNECTED,
                               NO_PLAYBACK, UNKNOWN_CMD, WINDOW_LOCKED,
                               AUTH_FAILED, SERVER_UNREACHABLE, BridgeError,
@@ -364,6 +366,11 @@ def describe_exception(error):
     words = playback_error_words(getattr(error, "bridge_error_code", None))
     if words is not None:
         return words
+    # 1.11 silo (S6): a play Silo won't make, in the UI's plain words
+    # (BRIDGE.md section 7, Errors), checked by `viewer_words`
+    words = getattr(error, "bridge_words", None)
+    if isinstance(words, str) and words:
+        return words
     status = getattr(error, "status", None)
     if status is not None:
         # The apiclient's HTTPException: a status, and a message that is
@@ -468,6 +475,13 @@ class ShimRuntime:
         #: or Stopped report the server refused (401/403,
         #: `bridge_http.watch_refusals`). Set by the `Bridge`.
         self.on_report_refused = None
+        #: 1.11 silo (S6): the bridge's server calls (`bridge_silo.
+        #: ServerCalls`), which a Silo connection's client forwards to. Set by
+        #: the `Bridge`.
+        self.silo_calls = None
+        #: 1.11 silo (S6): ``(item_id, play_session_id)`` of a play session
+        #: Silo has ended (`bridge_silo.watch_ended`). Set by the `Bridge`.
+        self.on_session_ended = None
         #: ``(pm)``, run by the shutdown's orderly stop under both locks
         #: right after its ``stop()`` (the name is older than that order):
         #: the end of an item the bridge held for a ``play``
@@ -704,6 +718,18 @@ class ShimRuntime:
         id/name and client name, so the server sees one session. REST only:
         no login, no websocket, no capabilities post (those are
         FluentFin's)."""
+        if server.get("kind") == bridge_silo.KIND_SILO:
+            # 1.11 silo (S6): no token, no request of its own: every server
+            # request is a `server_call` the UI answers (BRIDGE.md section 7)
+            client = bridge_silo.make_client(server, self.silo_calls)
+            bridge_http.watch_stops(client, self._stop_outcome)
+            bridge_http.watch_refusals(client, self._report_refused)
+            bridge_http.check_play_info(client)
+            # a play session Silo has ended starts again from the viewer's
+            # position (BRIDGE.md section 7, "What the backend sends")
+            bridge_silo.watch_ended(client, self._session_ended)
+            return client
+
         from jellyfin_apiclient_python import JellyfinClient
 
         from .conf import settings
@@ -747,6 +773,13 @@ class ShimRuntime:
         if callback is not None:
             callback(item_id, session)
 
+    def _session_ended(self, item_id, session):
+        """1.11 silo (S6): Silo has ended this play session (a progress
+        report answered not_found). Set by the `Bridge`."""
+        callback = self.on_session_ended
+        if callback is not None:
+            callback(item_id, session)
+
     @staticmethod
     def retire_client(client, grace=None):
         """Nothing waits on ``client`` for long from now on: a server switch
@@ -771,8 +804,13 @@ class ShimRuntime:
         user object is.
         """
         try:
-            me = client.jellyfin._http("GET", "Users/Me", {
-                "params": {}, "timeout": VERIFY_TIMEOUT, "retry": 0})
+            if bridge_silo.is_silo(client):
+                # 1.11 silo (S6): the UI's `get_user`, from its session
+                me = client.jellyfin.fetch_user(
+                    VERIFY_TIMEOUT + bridge_silo.UI_RETRY)
+            else:
+                me = client.jellyfin._http("GET", "Users/Me", {
+                    "params": {}, "timeout": VERIFY_TIMEOUT, "retry": 0})
         except Exception as error:
             raise BridgeError(classify_exception(error),
                               "the server did not accept the connection: "
@@ -1041,7 +1079,8 @@ class Bridge:
 
     #: 1.6.1: commands the UI asks again and again (the open Playback stats,
     #: once a second): their "<-" line is DEBUG, not INFO.
-    POLLED = frozenset({"get_stats"})
+    POLLED = frozenset({"get_stats",
+                        "server_result"})   # 1.11 silo (S6): every 5 s
 
     def __init__(self, writer, runtime, dev=False):
         self.writer = writer
@@ -1146,6 +1185,18 @@ class Bridge:
         #: been said (`_report_refused`)
         self._refused_said = set()
         runtime.on_report_refused = self._report_refused
+        #: 1.11 silo (S6): a Silo connection's server calls (BRIDGE.md
+        #: section 7), answered by ``server_result``.
+        self.silo_calls = bridge_silo.ServerCalls(
+            lambda data: self.writer.event("server_call", data))
+        runtime.silo_calls = self.silo_calls
+        #: 1.11 silo (S6): the play sessions Silo ended that a restart was
+        #: queued for, once each (`_silo_session_ended`); the newest 32
+        self._silo_restarted = collections.deque(maxlen=32)
+        runtime.on_session_ended = self._silo_session_ended
+        #: 1.11 silo (S6): ``(video, item seconds)`` of a seek Silo must make,
+        #: for the restart `_reanchor_soon` is making (the ``play()`` hook)
+        self._pending_reanchor = None
         runtime.before_final_stop = (
             lambda pm: self._end_held(pm, unload=False))
 
@@ -1195,6 +1246,7 @@ class Bridge:
             "backend": "jellyfin-mpv-shim",
             "version": CLIENT_VERSION,
             "bridge": proto.BRIDGE_VERSION,
+            "serverKinds": list(proto.SERVER_KINDS),     # 1.11 silo (S6)
         })
         self._control_thread = self._spawn("bridge-control",
                                            self._control_loop)
@@ -1252,6 +1304,8 @@ class Bridge:
             # reads the flag, so one of the two retires the client.
             verifying = self._verifying
         self.shutdown_deadline = deadline
+        # 1.11 silo (S6): no server call is waited for past the deadline
+        self.silo_calls.set_deadline(deadline)
         log.info("Shutting down (%s).", self.shutdown_reason)
         self.snapper.close()    # 1.6 skip: its analysers end, folders go
         self._monitor_stop.set()
@@ -1299,21 +1353,56 @@ class Bridge:
     # -- reading -----------------------------------------------------------
 
     def _read_loop(self, stream):
+        # 1.11 silo (S6): the reader goes on after a shutdown began, for
+        # `server_result` only: the shutdown's final Stopped report is itself
+        # a server call on Silo, and its answer comes in on stdin (BRIDGE.md
+        # section 7). Any other line then gets no answer, as before.
+        stopping = False
         try:
-            while not self._shutdown.is_set():
+            while True:
                 line = stream.readline()
                 if not line:
                     break
                 try:
-                    if self.handle_line(line) == "stop":
-                        return
+                    if stopping or self._shutdown.is_set():
+                        self._after_shutdown(line)
+                    elif self.handle_line(line) == "stop":
+                        stopping = True
                 except Exception:
                     # One line must never take the reader -- and with it
                     # every later command -- down.
                     log.exception("could not handle a line")
         except Exception:
             log.exception("stdin reader failed")
+        # 1.11 silo (S6): no answer can come any more, so nothing waits for
+        # one (a final Stopped report of a Silo play fails at once)
+        self.silo_calls.close("stdin closed")
         self.request_shutdown("stdin closed", 0)
+
+    def _after_shutdown(self, raw):
+        """1.11 silo (S6): a line read once a shutdown began: a
+        ``server_result`` is taken, anything else is not answered."""
+        try:
+            req = proto.decode_line(raw)
+        except (proto.FramingError, BridgeError):
+            return
+        if req is not None and req.cmd == "server_result":
+            self._server_result(req)
+        elif req is not None:
+            log.debug("<- %s (id %d) after the shutdown began: not run",
+                      req.cmd, req.id)
+
+    def _server_result(self, req):
+        """1.11 silo (S6): the UI's answer to a ``server_call``: accepted, or
+        not (a call no longer waited for); ``bad_args`` as BRIDGE.md
+        section 7 says."""
+        try:
+            answer = proto.validate_server_result(req.args)
+        except BridgeError as error:
+            self.writer.fail(req.id, error.code, error.message)
+            return
+        self.writer.respond(req.id,
+                            {"accepted": self.silo_calls.answer(answer)})
 
     def handle_line(self, raw):
         """Parse and dispatch one line. Returns "stop" after ``shutdown``."""
@@ -1350,6 +1439,10 @@ class Bridge:
         elif req.cmd == "get_stats":
             # 1.6 player: beside the command queue, never ahead of a stop
             self._ask_stats(req)
+        elif req.cmd == "server_result":
+            # 1.11 silo (S6): beside the command queue -- a play waiting for
+            # its PlaybackInfo is in it -- and never not_connected
+            self._server_result(req)
         elif req.cmd not in self.HANDLERS or (req.cmd == "play_file"
                                               and not self.dev):
             self.writer.fail(req.id, UNKNOWN_CMD,
@@ -1574,6 +1667,27 @@ class Bridge:
                 # 1.6 player: an item's first start gets the default
                 # quality for home or away (set_quality_defaults).
                 quality.apply_default(video)
+            # 1.11 silo (S6): a restart starts at mpv's time of the plan it
+            # leaves (`restart_playback`): the item's position is that plus
+            # the plan's timeline offset. Then where this play starts in the
+            # item, for a Silo ask's StartTimeTicks (a Silo video only).
+            if restart is not None:
+                with self._state_lock:
+                    pending = self._pending_reanchor
+                    if pending is not None and pending[0] is video:
+                        self._pending_reanchor = None
+                    else:
+                        pending = None
+                if pending is not None:
+                    # a seek Silo must make (`_reanchor_soon`): the item's
+                    # position, asked as seek_reanchor
+                    args = (pending[1],) + tuple(args[1:])
+                    video.silo_next_operation = "seek_reanchor"
+                else:
+                    args, kwargs = bridge_silo.restart_position(video, args,
+                                                                kwargs)
+            bridge_silo.note_start(video, args[0] if args
+                                   else kwargs.get("offset", 0))
             try:
                 return original_play(video, *args, **kwargs)
             except BaseException as error:
@@ -1688,6 +1802,9 @@ class Bridge:
                             and self._restart_shown[0] is video):
                         self._restart_shown = None
                 self._settle_sessions(pm, video, before)
+                if pm._video is video and raised is None:
+                    # 1.10 silo (B3): Silo's markers that came while it opened
+                    bridge_skip.after_start(self, pm, video)
                 self.poke()
 
         def finished_callback(has_lock, epoch=None):
@@ -1810,12 +1927,36 @@ class Bridge:
                 finally:
                     self._local.tracks_before = outer
 
+        # 1.11 silo (S6): a Silo plan's own stream headers, written to mpv's
+        # global http-header-fields just before its loadfile, for that file:
+        # the next start's `_apply_auth_headers` clears them first thing
+        # (docs/auth-headers.md). Never logged, only counted.
+        original_load = getattr(pm, "_load_url", None)
+
+        def load_url(url, options):
+            start = getattr(self._local, "start", None) or {}
+            plan = getattr(start.get("video"), "silo_plan", None)
+            headers = (plan or {}).get("headers") if isinstance(
+                plan, dict) else None
+            if headers:
+                try:
+                    pm._player.http_header_fields = [
+                        "%s: %s" % (k, v) for k, v in headers.items()]
+                    log.info("Handing mpv the Silo plan's %d stream "
+                             "header(s).", len(headers))
+                except Exception:
+                    log.warning("mpv would not take the Silo plan's stream "
+                                "headers.")
+            return original_load(url, options)
+
         pm.play = play
         pm.finished_callback = finished_callback
         pm.send_timeline_stopped = send_timeline_stopped
         pm.send_timeline_initial = send_timeline_initial
         pm.release_stream = release_stream
         pm.set_streams = set_streams
+        if original_load is not None:
+            pm._load_url = load_url     # 1.11 silo (S6)
         pm.on_load_error = self._on_load_error
         pm.on_load_start = self._on_load_start
         pm.on_reopen_failed = self._on_reopen_failed
@@ -2065,6 +2206,34 @@ class Bridge:
         self.tracker.report_error(AUTH_FAILED, self.REPORT_REFUSED,
                                   item_id=item_id, sticky=False)
         self.poke()
+
+    def _silo_session_ended(self, item_id, session):
+        """1.11 silo (S6): Silo has ended the play session of the item
+        playing (a progress report answered not_found: no report in time, a
+        long pause), so its later reports and its Stopped would go to a dead
+        session. The item restarts from where the viewer is: a restart asks
+        with ``replan`` of that session, which the UI's playback makes a new
+        start from that position (BRIDGE.md section 7). Once per session,
+        and only while that session is the item's; on the play worker, as a
+        track change's restart. Runs on the reporting thread: it only
+        queues."""
+        pm = self.runtime.pm
+        video = getattr(pm, "_video", None) if pm is not None else None
+        if video is None or not session or _play_session(video) != session:
+            return
+        with self._state_lock:
+            if session in self._silo_restarted:
+                return
+            self._silo_restarted.append(session)
+        log.info("The Silo play session of %s ended on the server: playing "
+                 "on from here in a new one.", item_id)
+
+        def restart():
+            if _play_session(video) == session:
+                pm.restart_playback()
+
+        self._queue_play("silo_session_ended", lambda: self._for_item(
+            pm, video, "the ended play session", restart))
 
     def _stop_outcome(self, item_id, session, outcome):
         """A client's Stopped report returned or raised
@@ -2888,8 +3057,10 @@ class Bridge:
         ticks = proto.get_int(args, "positionTicks", minimum=0)
         self._need_playback(pm)
         seconds = proto.ticks_to_seconds(ticks)
+        # 1.11 silo (S6): worked out when the seek runs, for the item playing
+        # then: mpv's time of the item's position, or Silo's new plan there
         self._transport(pm, "seek",
-                        lambda p: p.seek(seconds, absolute=True),
+                        lambda p: self._seek_to(p, seconds),
                         lambda p: p.command("seek", str(seconds),
                                             "absolute+exact"))
         return {}
@@ -2898,9 +3069,59 @@ class Bridge:
         pm = self._require_player()
         seconds = float(proto.get_number(args, "seconds"))
         self._need_playback(pm)
-        self._transport(pm, "seek_relative", lambda p: p.seek(seconds),
+        self._transport(pm, "seek_relative",
+                        lambda p: self._seek_by(p, seconds),
                         lambda p: p.command("seek", str(seconds)))
         return {}
+
+    # -- 1.11 silo (S6): a seek Silo must make --------------------------------
+
+    def _seek_to(self, pm, seconds):
+        """An absolute seek to the item's ``seconds``: mpv's time of it, or,
+        on a Silo plan that can't reach it (`bridge_silo.needs_reanchor`), a
+        restart there with ``seek_reanchor``."""
+        video = pm._video
+        if bridge_silo.needs_reanchor(video, seconds):
+            self._reanchor_soon(pm, video, seconds)
+            return
+        pm.seek(bridge_silo.stream_time(video, seconds), absolute=True)
+
+    def _seek_by(self, pm, seconds):
+        """A relative seek: as mpv's, unless its target is one Silo must
+        make (`_seek_to`)."""
+        video = pm._video
+        if getattr(video, "silo_plan", None) is not None:
+            try:
+                now = bridge_silo.item_time(video, pm._player.playback_time)
+            except Exception:
+                now = None
+            if isinstance(now, (int, float)) and bridge_silo.needs_reanchor(
+                    video, now + seconds):
+                self._reanchor_soon(pm, video, max(0.0, now + seconds))
+                return
+        pm.seek(seconds)
+
+    def _reanchor_soon(self, pm, video, seconds):
+        """A restart of ``video`` at the item's ``seconds``, asked of Silo as
+        ``seek_reanchor`` (BRIDGE.md section 7), on the play worker as a
+        track change's restart; the ``play()`` hook gives the restart that
+        position and operation (`_pending_reanchor`)."""
+        log.info("A seek outside the Silo plan's window: asking for a plan "
+                 "from %.1f s.", seconds)
+
+        def reanchor():
+            with self._state_lock:
+                self._pending_reanchor = (video, seconds)
+            try:
+                pm.restart_playback()
+            finally:
+                with self._state_lock:
+                    if (self._pending_reanchor is not None
+                            and self._pending_reanchor[0] is video):
+                        self._pending_reanchor = None
+
+        self._queue_play("seek_reanchor", lambda: self._for_item(
+            pm, video, "the seek", reanchor))
 
     def cmd_next(self, args):
         return self._move(+1)
@@ -3238,7 +3459,8 @@ class Bridge:
         def seek():
             if pm._video is not video:
                 return
-            position = pm._player.playback_time
+            # 1.11 silo (S6): the item's time, as the segment's
+            position = bridge_silo.item_time(video, pm._player.playback_time)
             if position is None or not start <= position < end:
                 log.info("Not skipping: the position has left the segment")
                 return
@@ -3250,7 +3472,8 @@ class Bridge:
                  and proto.seconds_to_ticks(s.start) == offer["startTicks"]),
                 None)
             self.learner.note_skip(skipped)    # not a seek to learn from
-            pm._player.command("seek", end, "absolute")
+            pm._player.command("seek", bridge_silo.stream_time(video, end),
+                               "absolute")
             # What `skip_intro` records for the segment it skips.
             for segment in getattr(video, "intros", None) or ():
                 if (getattr(segment, "type", None) == offer["type"]
@@ -3325,6 +3548,9 @@ class Bridge:
         "answer_skip_suggestion": lambda self, args:
             bridge_skip.cmd_answer_skip_suggestion(self, args),
         # -- end 1.6 skip --
+        # 1.10 silo (B3)
+        "set_markers": lambda self, args: bridge_skip.cmd_set_markers(
+            self, args),
         # 1.6 player
         "set_quality": cmd_set_quality,
         "set_quality_defaults": cmd_set_quality_defaults,
@@ -3490,8 +3716,11 @@ class Bridge:
                 obs.fullscreen = self._last_fullscreen = bool(
                     player.fullscreen)
             if obs.video is not None or obs.dev is not None:
-                obs.position = player.playback_time
-                obs.duration = player.duration
+                # 1.11 silo (S6): the item's time (a Silo plan's offset)
+                obs.position = bridge_silo.item_time(obs.video,
+                                                     player.playback_time)
+                obs.duration = bridge_silo.item_time(obs.video,
+                                                     player.duration)
                 obs.paused = player.pause
             if obs.video is not None:
                 obs.mpv_aid = player.aid

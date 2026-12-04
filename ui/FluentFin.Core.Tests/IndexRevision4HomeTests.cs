@@ -201,7 +201,7 @@ public sealed class IndexRevision4HomeTests : IDisposable
 	{
 		Assert.Contains(SmartCollectionKind.MicroGenre, HomeViewModel.HomeBuildOff(new HashSet<SmartCollectionKind>()));
 		var off = new HashSet<SmartCollectionKind> { SmartCollectionKind.Keyword };
-		Assert.Equal([SmartCollectionKind.Keyword, SmartCollectionKind.MicroGenre], HomeViewModel.HomeBuildOff(off).Order());
+		Assert.Equal([SmartCollectionKind.Keyword, SmartCollectionKind.MicroGenre, SmartCollectionKind.TasteCluster], HomeViewModel.HomeBuildOff(off).Order()); // 1.10 (silo, B2): nor the taste clusters
 		// this test's own log (the class is serial with the others that set the static one; one of them leaves it null)
 		var log = new CoreListLogger<IndexRevision4HomeTests>();
 		SmartCollectionCatalog.Log = log;

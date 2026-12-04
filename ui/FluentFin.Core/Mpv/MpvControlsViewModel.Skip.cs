@@ -50,14 +50,139 @@ public sealed partial class MpvControlsViewModel
 	[ObservableProperty]
 	public partial string SuggestionDetail { get; set; } = "";
 
-	/// <summary>The toast's name for Narrator: the question and the detail.</summary>
-	public string SuggestionName => $"{SuggestionQuestion} {SuggestionDetail}";
+	/// <summary>The toast's name for Narrator: the question and the detail (1.10 silo: and the offer's third line).</summary>
+	public string SuggestionName => IsSiloOffer ? $"{SuggestionQuestionText} {SuggestionDetail}. {SuggestionNote}" : $"{SuggestionQuestionText} {SuggestionDetail}";
 
 	public const string SuggestionQuestion = "Skip this every episode?";
 
 	partial void OnIsSuggestionVisibleChanged(bool value) => OnPropertyChanged(nameof(AnythingVisible));
 
 	partial void OnSuggestionDetailChanged(string value) => OnPropertyChanged(nameof(SuggestionName));
+
+	// ---- 1.10 silo (B3): the offer to save the skip back to Silo, after a Yes ----
+
+	/// <summary>
+	/// 1.10 silo (B3): the card asks the offer's question ("Save this skip to Silo for season 2?", Save to Silo, Not now) instead of
+	/// <see cref="SuggestionQuestion"/>: the viewer said Yes, the server is Silo, this profile may write Silo's markers, and Silo has no
+	/// say on that part for the episode. A third line says it applies for everyone on this server. Always asked, never done by itself;
+	/// Escape, Not now and the card's time running out leave Silo as it is.
+	/// </summary>
+	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(SuggestionQuestionText), nameof(SuggestionName), nameof(SuggestionYesText), nameof(SuggestionYesName), nameof(IsNeverOffered),
+		nameof(SuggestionNote))]
+	public partial bool IsSiloOffer { get; set; }
+
+	/// <summary>The card's first line: <see cref="SuggestionQuestion"/>, or the offer's question.</summary>
+	public string SuggestionQuestionText => IsSiloOffer && _siloOffer is { } offer ? offer.Question : SuggestionQuestion;
+
+	/// <summary>The card's third line, the offer's only: who the save changes Silo for. Empty otherwise.</summary>
+	public string SuggestionNote => IsSiloOffer ? Services.SiloSkipOffer.ForEveryone : "";
+
+	/// <summary>The card's first button: Yes, or Save to Silo.</summary>
+	public string SuggestionYesText => IsSiloOffer ? "Save to Silo" : "Yes";
+
+	/// <summary>The first button's name for Narrator.</summary>
+	public string SuggestionYesName => IsSiloOffer && _siloOffer is { } offer
+		? $"Save to Silo: {offer.Question.TrimEnd('?')}, for everyone on this server"
+		: "Yes, skip it every episode";
+
+	/// <summary>"Never for this show" is the question's only (the offer has Save to Silo and Not now).</summary>
+	public bool IsNeverOffered => !IsSiloOffer;
+
+	/// <summary>
+	/// The page's: the offer to save this suggestion's skip to Silo, or null for none (not Silo, a profile that may not write, Silo
+	/// already has its say on that part). Asked after a Yes the backend took; at most <see cref="SiloOfferWithin"/>.
+	/// </summary>
+	public Func<BridgeSkipSuggestion, Task<Services.SiloSkipOffer?>>? SiloOfferFor { get; set; }
+
+	/// <summary>The page's: saves the offer to Silo (in the background); the toast's words when it is done.</summary>
+	public Func<Services.SiloSkipOffer, Task<string>>? SaveToSilo { get; set; }
+
+	/// <summary>How long the Yes waits for whether the offer can be made (a slow Silo makes none).</summary>
+	public static readonly TimeSpan SiloOfferWithin = TimeSpan.FromSeconds(5);
+
+	/// <summary>
+	/// The review's Major 5: Save to Silo sits where Yes was, so it takes no press this soon after the offer shows (a double click on
+	/// Yes, or Enter held, would otherwise save to Silo with no look at the question).
+	/// </summary>
+	public static readonly TimeSpan SiloSaveArmsAfter = TimeSpan.FromMilliseconds(600);
+
+	private Services.SiloSkipOffer? _siloOffer;
+	private DateTimeOffset _siloOfferShown;
+
+	/// <summary>The save running now (tests wait for it).</summary>
+	internal Task SiloSaving { get; private set; } = Task.CompletedTask;
+
+	private async Task OfferSilo(BridgeSkipSuggestion answered)
+	{
+		if (SiloOfferFor is not { } offerFor)
+		{
+			return;
+		}
+
+		Services.SiloSkipOffer? offer;
+		try
+		{
+			offer = await offerFor(answered).WaitAsync(SiloOfferWithin);
+		}
+		catch (Exception)
+		{
+			return;
+		}
+
+		// a new question in the meantime keeps the card
+		if (offer is null || _suggestion is not null || IsSuggestionVisible)
+		{
+			return;
+		}
+
+		_siloOffer = offer;
+		_siloOfferShown = _now();
+		IsSiloOffer = true;
+		OnPropertyChanged(nameof(SuggestionQuestionText));
+		OnPropertyChanged(nameof(SuggestionYesName));
+		_suggestionUntil = _now() + SuggestionFor;
+		SuggestionDetail = offer.Detail;
+		IsSuggestionVisible = true;
+	}
+
+	/// <summary>
+	/// The offer's answer: Save to Silo (yes) saves it in the background and says how it went, unless pressed within
+	/// <see cref="SiloSaveArmsAfter"/> of the card showing (ignored: the card stays); anything else leaves Silo as it is.
+	/// </summary>
+	private void AnswerSiloOffer(Services.SiloSkipOffer offer, string answer)
+	{
+		if (answer == SkipRuleWords.Yes && _now() - _siloOfferShown < SiloSaveArmsAfter)
+		{
+			return;
+		}
+
+		_siloOffer = null;
+		IsSuggestionVisible = false;
+		IsSiloOffer = false;
+		if (answer != SkipRuleWords.Yes || SaveToSilo is not { } save)
+		{
+			return;
+		}
+
+		ShowToast("Saving this skip to Silo…");
+		SiloSaving = SaveAndSay(save, offer);
+	}
+
+	private async Task SaveAndSay(Func<Services.SiloSkipOffer, Task<string>> save, Services.SiloSkipOffer offer)
+	{
+		string words;
+		try
+		{
+			words = await save(offer);
+		}
+		catch (Exception)
+		{
+			words = "Couldn't save to Silo just now. It's still skipped on this PC.";
+		}
+
+		ShowToast(words);
+	}
 
 	/// <summary>
 	/// The <c>skip_suggestion</c> event: the toast shows, for the item playing or the one just before it. A skip of the promos
@@ -78,6 +203,9 @@ public sealed partial class MpvControlsViewModel
 			_ = SendChecked(Bridge.Commands.AnswerSkipSuggestion, BridgeSkipCommands.Answer(shown.Id, SkipRuleWords.NotNow));
 		}
 
+		// 1.10 silo (B3): an offer still up goes (Silo left as it is): the new question takes the card
+		_siloOffer = null;
+		IsSiloOffer = false;
 		_suggestion = suggestion;
 		_suggestionUntil = _now() + SuggestionFor;
 		var show = string.IsNullOrWhiteSpace(suggestion.SeriesName) ? "this show" : suggestion.SeriesName.Trim();
@@ -96,6 +224,13 @@ public sealed partial class MpvControlsViewModel
 			NotifyActivity();
 		}
 
+		// 1.10 silo (B3): the card asks the offer: its answer
+		if (_siloOffer is { } offer)
+		{
+			AnswerSiloOffer(offer, answer);
+			return;
+		}
+
 		if (_suggestion is not { } suggestion)
 		{
 			return;
@@ -107,6 +242,10 @@ public sealed partial class MpvControlsViewModel
 		if (answer == SkipRuleWords.Yes)
 		{
 			ShowToast(taken ? "Skipping it in every episode" : "Couldn't save that. Try Shift+S.");
+			if (taken && byUser)
+			{
+				await OfferSilo(suggestion); // 1.10 silo (B3): and, where it may, the offer to save it to Silo too
+			}
 		}
 		else if (answer == SkipRuleWords.Never && taken)
 		{

@@ -28,12 +28,72 @@ public sealed record SiloKept
 	/// <summary>The profile's name, for the words that name it ("Signed in to Silo as …"); null for the account's primary profile.</summary>
 	public string? ProfileName { get; init; }
 
+	/// <summary>
+	/// 1.11 base (B2 on B0's rule): the primary profile's own name, when the session is the primary's (<see cref="ProfileName"/> null),
+	/// so a Jellyfin user named <c>account#Main</c> is known to be it (<see cref="SiloLayerUser.ProfileOf"/>). Null for another profile,
+	/// or for a session kept before 1.11 (such a primary session matches only the bare account name). Never in the words.
+	/// </summary>
+	public string? PrimaryName { get; init; }
+
+	/// <summary>
+	/// The profile as <see cref="SiloLayerUser"/> takes it: the session's id, its own name (a primary's when kept, else ""), a PIN when the
+	/// session holds a PIN proof, and primary when no name is kept.
+	/// </summary>
+	public SiloProfile AsProfile() => new(ProfileId, ProfileName ?? PrimaryName ?? "", HasPin: ProfileToken is not null, IsPrimary: ProfileName is null);
+
+	/// <summary>
+	/// Nixie 1.11 (silo, S1): the account the session is (account/me's id): with the profile, the user Nixie keys this profile's files by
+	/// (<see cref="SiloIds.ProfileUser"/>). Null for a session kept by 1.10, until the first native start reads it.
+	/// </summary>
+	public string? AccountId { get; init; }
+
+	/// <summary>
+	/// Nixie 1.11 (silo, S1): the server's own id (<c>system/identity</c>: the same at every address), which keys the catalog's id map
+	/// (<see cref="SiloIds"/>); null for a session kept by 1.10, until the first native start reads it.
+	/// </summary>
+	public string? ServerId { get; init; }
+
+	/// <summary>Nixie 1.11 (silo, S1): when the access token was issued (UTC), for the refresh at about 80% of its life; null for one kept by 1.10.</summary>
+	public DateTimeOffset? AccessIssued { get; init; }
+
+	/// <summary>
+	/// Nixie 1.11 (silo, S1): whether the access token is due for its refresh at <paramref name="now"/>: 80% of its life gone, or less than
+	/// <see cref="SiloSessions.RefreshAhead"/> left (a token kept by 1.10 knows only the second). Never without a refresh token.
+	/// </summary>
+	public bool RefreshDue(DateTimeOffset now)
+	{
+		if (RefreshToken is not { Length: > 0 } || AccessExpires == DateTimeOffset.MaxValue)
+		{
+			return false;
+		}
+
+		if (AccessExpires - now < SiloSessions.RefreshAhead)
+		{
+			return true;
+		}
+
+		return AccessIssued is { } issued && AccessExpires > issued && now >= issued + (AccessExpires - issued) * SiloSessions.RefreshAt;
+	}
+
 	/// <summary>A new token pair (a refresh): the profile stays.</summary>
 	public SiloKept With(SiloSession pair, DateTimeOffset now) => this with
 	{
 		AccessToken = pair.AccessToken,
 		RefreshToken = pair.RefreshToken is { Length: > 0 } refresh ? refresh : RefreshToken,
 		AccessExpires = pair.ExpiresIn > 0 ? now.AddSeconds(pair.ExpiresIn) : DateTimeOffset.MaxValue,
+		AccessIssued = now,
+	};
+
+	/// <summary>
+	/// Nixie 1.11 (silo, S1): the same session (its tokens: the account's one stored session) acting as another of the account's profiles:
+	/// its proof (a PIN profile's), and its name (null: the primary, whose own name goes in <see cref="PrimaryName"/>).
+	/// </summary>
+	public SiloKept ActingAs(SiloProfile profile, string? profileToken) => this with
+	{
+		ProfileId = profile.Id,
+		ProfileToken = string.IsNullOrEmpty(profileToken) ? null : profileToken,
+		ProfileName = profile.IsPrimary ? null : profile.Name,
+		PrimaryName = profile.IsPrimary ? profile.Name : null,
 	};
 
 	/// <summary>A session from a sign-in's token pair, for <paramref name="profileId"/>.</summary>
@@ -43,9 +103,11 @@ public sealed record SiloKept
 		AccessToken = pair.AccessToken,
 		RefreshToken = pair.RefreshToken,
 		AccessExpires = pair.ExpiresIn > 0 ? now.AddSeconds(pair.ExpiresIn) : DateTimeOffset.MaxValue,
+		AccessIssued = now,
 		ProfileId = profileId,
 		ProfileToken = string.IsNullOrEmpty(profileToken) ? null : profileToken,
 		ProfileName = string.IsNullOrEmpty(profileName) ? null : profileName,
+		AccountId = string.IsNullOrEmpty(pair.AccountId) ? null : pair.AccountId,
 	};
 
 	public override string ToString() => $"SiloKept {{ profile: {(ProfileName is null ? "primary" : "named")}, refresh: {RefreshToken is { Length: > 0 }} }}";
@@ -70,7 +132,7 @@ public sealed record SiloKept
 /// <item><b>One request budget</b> with the Jellyfin side (<see cref="SiloBudget"/>, keyed by the account).</item>
 /// </list>
 /// </summary>
-public sealed class SiloSessions
+public sealed partial class SiloSessions
 {
 	private static readonly HttpClient s_http = new(new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(8), AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(30) };
 
@@ -84,7 +146,14 @@ public sealed class SiloSessions
 	private Current? _current;
 
 	/// <summary>The current session: whose (the account key), the Jellyfin address and user it goes with, and whether it is kept on this PC.</summary>
-	private sealed record Current(string Key, string JellyfinUrl, SiloKept Session, bool Remembered, string? UserName);
+	private sealed record Current(string Key, string JellyfinUrl, SiloKept Session, bool Remembered, string? UserName)
+	{
+		/// <summary>
+		/// Nixie 1.11 (silo, S1): the native sign-in's own session (the app's one session on this server: <see cref="JellyfinUrl"/> is then Silo's
+		/// own address, and the key its profile's), not one kept beside a Jellyfin sign-in.
+		/// </summary>
+		public bool Native { get; init; }
+	}
 
 	public SiloSessions(ISettings? settings, ILocalSettingsService? local, HomeCache? homeCache, ILogger<SiloSessions>? logger = null)
 	{
@@ -118,6 +187,9 @@ public sealed class SiloSessions
 	/// <summary>An access token this close to its end is refreshed before a read, not after its 401.</summary>
 	public static readonly TimeSpan RefreshAhead = TimeSpan.FromSeconds(60);
 
+	/// <summary>Nixie 1.11 (silo, S1): the share of an access token's life after which it is refreshed before a read (Moonfin's 80%).</summary>
+	public const double RefreshAt = 0.8;
+
 	/// <summary>The current session changed: kept, ended, or another server's or user's. Never says a token.</summary>
 	public event EventHandler? Changed;
 
@@ -150,6 +222,32 @@ public sealed class SiloSessions
 			return _current is { } c && c.Key == key ? (c.Session.SiloUrl, c.Session.ProfileName, c.Remembered) : null;
 		}
 	}
+
+	/// <summary>
+	/// 1.10 (silo, B2; the review's Major 3): whether the native session of <paramref name="key"/>'s account acts as the profile the Jellyfin
+	/// user <paramref name="jellyfinUserName"/> is (jellycompat-api.md: Silo's layer names a profile's user <c>account#profile</c>, or the bare
+	/// account name for the profile named after the account): its recommendations and Not interested marks are that user's only then.
+	/// True or false; null when there is no native session for the account, or the Jellyfin user's name isn't known yet.
+	/// </summary>
+	public bool? ActsAs(string key, string? jellyfinUserName)
+	{
+		SiloKept? session;
+		lock (_lock)
+		{
+			session = _current is { } c && c.Key == key ? c.Session : null;
+		}
+
+		return session is null || string.IsNullOrWhiteSpace(jellyfinUserName) ? null : IsProfileOf(session, jellyfinUserName);
+	}
+
+	/// <summary>
+	/// 1.11 base (B2 on B0's rule): whether a kept session's profile is the one the layer's user <paramref name="jellyfinUserName"/> is, by
+	/// B0's own rule (<see cref="SiloLayerUser.ProfileOf"/>, which "Sign in to Silo too" checked before keeping it): <c>account#profile</c>
+	/// is the profile so named, the primary one too when its name is kept; a bare account name, the profile named like the account, else the
+	/// primary one without a PIN. The account part is B0's to check at the sign-in (account/me), as the session holds no account name.
+	/// </summary>
+	internal static bool IsProfileOf(SiloKept session, string jellyfinUserName) =>
+		SiloLayerUser.ProfileOf([session.AsProfile()], jellyfinUserName) is { } own && own.Id == session.ProfileId;
 
 	/// <summary>Tests: the current session's tokens as kept now.</summary>
 	internal SiloKept? Peek()
@@ -215,7 +313,7 @@ public sealed class SiloSessions
 				return; // this sign-in's own (kept just now, or for the run): nothing saved to replace it with
 			}
 
-			_current = kept is null ? null : new Current(key, jellyfinUrl, kept, Remembered: true, saved!.Value.User.Username);
+			_current = kept is null ? null : new Current(key, jellyfinUrl, kept, Remembered: true, saved!.Value.User.Username) { Native = saved.Value.User.Kind == ServerSessionKind.Silo }; // 1.11 (S1)
 		}
 
 		if (kept is not null)
@@ -420,12 +518,12 @@ public sealed class SiloSessions
 	public async Task<JsonDocument> GetAsync(string key, string pathAndQuery, CancellationToken cancellationToken = default)
 	{
 		var session = SessionOf(key);
-		if (session.AccessExpires - Now() < RefreshAhead && session.RefreshToken is { Length: > 0 })
+		if (session.RefreshDue(Now())) // 1.11 (silo, S1): at about 80% of its life, or under a minute left
 		{
 			session = await RefreshAsync(key, session, cancellationToken).ConfigureAwait(false);
 		}
 
-		var api = CreateApi(session.SiloUrl, BudgetFor(key));
+		var api = CreateApi(session.SiloUrl, BudgetOf(key));
 		try
 		{
 			return await api.GetAsync(pathAndQuery, session.AccessToken, session.ProfileId, session.ProfileToken, cancellationToken).ConfigureAwait(false);
@@ -437,8 +535,86 @@ public sealed class SiloSessions
 		}
 	}
 
+	/// <summary>
+	/// Nixie 1.10 (B2): an authenticated write with no body (<c>PUT</c>, <c>DELETE</c>) as the current session's profile, for
+	/// <paramref name="key"/>'s account only, refreshed as <see cref="GetAsync"/> is. Throws <see cref="SiloException"/>.
+	/// </summary>
+	public async Task WriteAsync(string key, HttpMethod method, string pathAndQuery, CancellationToken cancellationToken = default)
+	{
+		var session = SessionOf(key);
+		if (session.RefreshDue(Now())) // 1.11 (silo, S1): at about 80% of its life, or under a minute left
+		{
+			session = await RefreshAsync(key, session, cancellationToken).ConfigureAwait(false);
+		}
+
+		var api = CreateApi(session.SiloUrl, BudgetOf(key));
+		try
+		{
+			await api.WriteAsync(method, pathAndQuery, session.AccessToken, session.ProfileId, session.ProfileToken, cancellationToken).ConfigureAwait(false);
+		}
+		catch (SiloException refused) when (refused.Failure == SiloFailure.Refused && session.RefreshToken is { Length: > 0 })
+		{
+			session = await RefreshAsync(key, session, cancellationToken).ConfigureAwait(false);
+			await api.WriteAsync(method, pathAndQuery, session.AccessToken, session.ProfileId, session.ProfileToken, cancellationToken).ConfigureAwait(false);
+		}
+	}
+
+	/// <summary>
+	/// Nixie 1.10 (B3): an authenticated write of Silo's own API as the current session's profile, for <paramref name="key"/>'s
+	/// account only (a manual marker the viewer said yes to). Refreshed as <see cref="GetAsync"/> is: a <c>401</c> was not
+	/// carried out, so after a refresh it is asked once more; any other answer is never repeated. Throws <see cref="SiloException"/>.
+	/// </summary>
+	public async Task<JsonDocument> PutAsync(string key, string path, object body, CancellationToken cancellationToken = default)
+	{
+		var session = SessionOf(key);
+		if (session.RefreshDue(Now())) // 1.11 (silo, S1): at about 80% of its life, or under a minute left
+		{
+			session = await RefreshAsync(key, session, cancellationToken).ConfigureAwait(false);
+		}
+
+		var api = CreateApi(session.SiloUrl, BudgetOf(key));
+		try
+		{
+			return await api.PutAsync(path, body, session.AccessToken, session.ProfileId, session.ProfileToken, cancellationToken).ConfigureAwait(false);
+		}
+		catch (SiloException refused) when (refused.Failure == SiloFailure.Refused && session.RefreshToken is { Length: > 0 })
+		{
+			session = await RefreshAsync(key, session, cancellationToken).ConfigureAwait(false);
+			return await api.PutAsync(path, body, session.AccessToken, session.ProfileId, session.ProfileToken, cancellationToken).ConfigureAwait(false);
+		}
+	}
+
+	/// <summary>Nixie 1.10 (B3): the household profile the current session of <paramref name="key"/> acts as (its id; no token); null when none.</summary>
+	public string? ProfileIdOf(string key)
+	{
+		lock (_lock)
+		{
+			return _current is { } c && c.Key == key ? c.Session.ProfileId : null;
+		}
+	}
+
 	/// <summary>The account's budget (shared with its Jellyfin-layer reads).</summary>
-	public SiloBudget Budget(string key) => BudgetFor(key);
+	public SiloBudget Budget(string key) => BudgetOf(key);
+
+	/// <summary>
+	/// The review's Minor 7: Silo's quota is the account's, so a native session's budget is its account's, whichever profile acts (a
+	/// switch keeps it); a session beside a Jellyfin sign-in keeps the sign-in's (shared with its layer reads), as in 1.10.
+	/// </summary>
+	private SiloBudget BudgetOf(string key)
+	{
+		lock (_lock)
+		{
+			if (_current is { Native: true } c && c.Key == key && c.Session.AccountId is { Length: > 0 } account)
+			{
+				return BudgetFor(AccountBudgetKey(c.Session.SiloUrl, account));
+			}
+		}
+
+		return BudgetFor(key);
+	}
+
+	/// <summary>The account's budget key on that Silo (nothing readable: the address and the account's id, as every key here is).</summary>
+	internal static string AccountBudgetKey(string siloUrl, string accountId) => "silo-account:" + siloUrl.Trim().TrimEnd('/').ToLowerInvariant() + "|" + accountId;
 
 	private SiloKept SessionOf(string key)
 	{
@@ -452,18 +628,73 @@ public sealed class SiloSessions
 	private async Task<SiloKept> RefreshAsync(string key, SiloKept used, CancellationToken cancellationToken)
 	{
 		await _refreshing.WaitAsync(cancellationToken).ConfigureAwait(false);
+		SiloKept now;
 		try
 		{
-			var now = SessionOf(key);
-			if (!SameTokens(now, used))
+			now = SessionOf(key);
+		}
+		catch
+		{
+			_refreshing.Release();
+			throw;
+		}
+
+		if (!SameTokens(now, used))
+		{
+			_refreshing.Release();
+			return now; // refreshed by another read meanwhile
+		}
+
+		// 1.11 (silo, S1; the review's Major 1): the refresh runs to its end under its own bound, whatever the caller does: a refresh
+		// Silo answered has spent the old refresh token, so its new pair is kept even when the read that asked for it was cancelled (a
+		// page left, the start's 10 s); only this caller's wait ends early
+		return await RefreshHeldAsync(key, used).WaitAsync(cancellationToken).ConfigureAwait(false);
+	}
+
+	/// <summary>Nixie 1.11 (silo, S1): how long a refresh may take, whatever the read that asked for it (its own bound, the review's Major 1).</summary>
+	internal TimeSpan RefreshBound { get; set; } = TimeSpan.FromSeconds(30);
+
+	// the refresh itself, with the one-at-a-time hold taken by the caller: it releases the hold when it ends
+	private async Task<SiloKept> RefreshHeldAsync(string key, SiloKept used)
+	{
+		IDisposable? otherWindows = null;
+		try
+		{
+			// the review's Major 4: a kept session's refresh under the lock every window of the app takes, from the newest saved pair
+			Current? current;
+			lock (_lock)
 			{
-				return now; // refreshed by another read meanwhile
+				current = _current is { } c && c.Key == key ? c : null;
 			}
 
+			var keptAt = current is { Remembered: true } ? SavedUserOf(null, current.JellyfinUrl, current.UserName) : null;
+			var source = used;
+			if (keptAt is { } entry)
+			{
+				otherWindows = await CrossWindowAsync(used.SiloUrl, current!.UserName).ConfigureAwait(false);
+				if (NewerOnDisk(entry.Server, entry.User, used) is { } newer)
+				{
+					KeepInMemory(entry.User, newer);
+					if (!newer.RefreshDue(Now()))
+					{
+						lock (_lock)
+						{
+							_current = _current is { } c && c.Key == key ? c with { Session = newer } : _current;
+						}
+
+						_logger.LogInformation("[silo] another window refreshed the native session: its new pair is used");
+						return newer;
+					}
+
+					source = newer;
+				}
+			}
+
+			using var bound = new CancellationTokenSource(RefreshBound);
 			SiloSession pair;
 			try
 			{
-				pair = await CreateApi(used.SiloUrl, BudgetFor(key)).RefreshAsync(used.RefreshToken!, cancellationToken).ConfigureAwait(false);
+				pair = await CreateApi(used.SiloUrl, BudgetOf(key)).RefreshAsync(source.RefreshToken!, bound.Token).ConfigureAwait(false);
 			}
 			catch (SiloException ended) when (ended.Failure == SiloFailure.Refused)
 			{
@@ -482,14 +713,20 @@ public sealed class SiloSessions
 				if (gone is not null)
 				{
 					ForgetSaved(gone);
-					_logger.LogWarning("[silo] Silo refused the native session's refresh ({Code}): it ended; the Jellyfin sign-in goes on", ended.Code ?? ended.Status.ToString(System.Globalization.CultureInfo.InvariantCulture));
+					_logger.LogWarning("[silo] Silo refused the native session's refresh ({Code}): it ended{Then}", ended.Code ?? ended.Status.ToString(System.Globalization.CultureInfo.InvariantCulture),
+						gone.Native ? "; the pages ask for a sign-in again" : "; the Jellyfin sign-in goes on");
+					if (gone.Native)
+					{
+						SignInState.MarkEnded(); // 1.11 (silo, S1): the native session was the sign-in: every page offers Sign in again
+					}
+
 					Changed?.Invoke(this, EventArgs.Empty);
 				}
 
 				throw new SiloException(SiloFailure.Refused, ended.Status, code: "no_session");
 			}
 
-			var refreshed = used.With(pair, Now());
+			var refreshed = source.With(pair, Now());
 			Current? kept;
 			lock (_lock)
 			{
@@ -512,6 +749,7 @@ public sealed class SiloSessions
 		}
 		finally
 		{
+			otherWindows?.Dispose(); // after the save: the other window reads the new pair
 			_refreshing.Release();
 		}
 	}
@@ -568,8 +806,9 @@ public sealed class SiloSessions
 	/// <summary>The probe of this sign-in's server is made (once).</summary>
 	public bool MarkProbed(string key) => _probed.TryAdd(key, true);
 
+	// 1.11 (silo, S1): a native sign-in's address is the server's Silo address (a 1.10 server added through Silo keeps its layer's as its own)
 	private static bool IsUrlOf(SavedServer server, string url) =>
-		SameUrl(server.LocalUrl, url) || SameUrl(server.PublicUrl, url);
+		SameUrl(server.LocalUrl, url) || SameUrl(server.PublicUrl, url) || SameUrl(server.SiloUrl, url);
 
 	private static bool SameUrl(string? a, string? b) =>
 		!string.IsNullOrWhiteSpace(a) && !string.IsNullOrWhiteSpace(b) && string.Equals(a.Trim().TrimEnd('/'), b.Trim().TrimEnd('/'), StringComparison.OrdinalIgnoreCase);
@@ -631,6 +870,7 @@ public sealed class SiloSessions
 	private async Task EndOnSiloAsync(SiloKept session, string? key)
 	{
 		using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-		await CreateApi(session.SiloUrl, key is null ? null : BudgetFor(key)).LogoutAsync(session.AccessToken, bound.Token).ConfigureAwait(false);
+		var budget = session.AccountId is { Length: > 0 } account ? BudgetFor(AccountBudgetKey(session.SiloUrl, account)) : key is null ? null : BudgetFor(key);
+		await CreateApi(session.SiloUrl, budget).LogoutAsync(session.AccessToken, bound.Token).ConfigureAwait(false);
 	}
 }

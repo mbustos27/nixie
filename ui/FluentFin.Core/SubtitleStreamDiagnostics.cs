@@ -10,7 +10,10 @@ public static class SubtitleStreamDiagnostics
 		$"#{stream.Index} codec={stream.Codec}, language={stream.Language}, title={stream.DisplayTitle}, isExternal={stream.IsExternal}, " +
 		$"isTextSubtitle={stream.IsTextSubtitleStream}, delivery={stream.DeliveryMethod}, deliveryUrl={WithoutToken(stream.DeliveryUrl)}";
 
-	/// <summary>The url without the access token that the server puts into the urls it hands out, so that it can be logged.</summary>
+	/// <summary>
+	/// The url without the access token that the server puts into the urls it hands out, so that it can be logged. Nixie 1.11 (silo, S5):
+	/// nor Silo's signed stream reference (<c>st</c>) or a <c>token</c>.
+	/// </summary>
 	public static string WithoutToken(string? url) =>
-		string.IsNullOrEmpty(url) ? "" : new Url(url).RemoveQueryParams("ApiKey", "api_key").ToString();
+		string.IsNullOrEmpty(url) ? "" : new Url(url).RemoveQueryParams("ApiKey", "api_key", "st", "token").ToString();
 }

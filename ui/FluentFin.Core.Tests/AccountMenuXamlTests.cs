@@ -36,6 +36,7 @@ public sealed class AccountMenuXamlTests
 		// layout audit item 18: account flyouts end with Sign out, after a separator
 		Assert.Equal(
 		[
+			("Switch profile", "{x:Bind ViewModel.SwitchProfileCommand}"), // 1.11 (silo, S1): shown on a native Silo sign-in only
 			("Switch user", "{x:Bind ViewModel.SwitchUserCommand}"),
 			("Settings", "{x:Bind ViewModel.GoToSettingsCommand}"),
 			("Sign out", "{x:Bind ViewModel.LogoutCommand}"),
@@ -45,6 +46,11 @@ public sealed class AccountMenuXamlTests
 
 		// each closes the menu as it runs
 		Assert.All(flyout.Descendants(Local + "MenuFlyoutButton"), b => Assert.Equal("CloseAccountFlyout", (string?)b.Attribute("Click")));
+
+		// 1.11 (silo, S1): Switch profile is there only on a native Silo sign-in (Who's watching); never on a Jellyfin one
+		var profile = flyout.Descendants(Local + "MenuFlyoutButton").First();
+		Assert.Equal("{x:Bind c:Converters.BooleanToVisibility(ViewModel.IsProfileSwitchShown), Mode=OneWay}", (string?)profile.Attribute("Visibility"));
+		Assert.Equal("Switch profile", (string?)profile.Attribute(XName.Get("AutomationProperties.Name")));
 	}
 
 	[Fact]

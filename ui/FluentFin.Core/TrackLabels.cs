@@ -192,7 +192,7 @@ public static partial class TrackLabels
 	private static partial Regex TechnicalWords();
 
 	// ISO 639-2/B codes some servers use, to the /T codes .NET knows
-	private static readonly Dictionary<string, string> BibliographicCodes = new(StringComparer.Ordinal)
+	internal static readonly Dictionary<string, string> BibliographicCodes = new(StringComparer.Ordinal)
 	{
 		["fre"] = "fra", ["ger"] = "deu", ["chi"] = "zho", ["cze"] = "ces", ["dut"] = "nld", ["gre"] = "ell", ["per"] = "fas",
 		["rum"] = "ron", ["slo"] = "slk", ["wel"] = "cym", ["ice"] = "isl", ["mac"] = "mkd", ["alb"] = "sqi", ["arm"] = "hye",

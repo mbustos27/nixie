@@ -9,4 +9,11 @@ namespace FluentFin.ViewModels;
 /// sign-in page opens with (a saved sign-in the server refused: its password is asked once, BS-M4; "" for Switch user's
 /// empty page); null leaves it to the server's saved sign-ins. An empty <see cref="Message"/> shows no line.
 /// </summary>
-public sealed record SetupNotice(string Message, SavedServer? Server = null, string? Username = null);
+public sealed record SetupNotice(string Message, SavedServer? Server = null, string? Username = null)
+{
+	/// <summary>
+	/// Nixie 1.11 (silo, S1): <see cref="Server"/> is a Silo server whose sign-in is Silo's own: the server page opens it (at its Silo address,
+	/// with <see cref="Username"/> and the line), in place of the Jellyfin sign-in page.
+	/// </summary>
+	public bool SiloSignIn { get; init; }
+}

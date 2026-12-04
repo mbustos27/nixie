@@ -31,6 +31,17 @@ public sealed class MoreLikeBuilder(Func<BuildContext, IAnchorSource>? source = 
 
 	public const int ReasonFrom = 8;
 
+	// 1.10 (silo, B2)
+	/// <summary>
+	/// 1.10 (silo, B2): how much a Silo card's likeness is lifted for each of Silo's lists that holds it ("because you watched", "similar"):
+	/// Silo knows what was watched together, which Nixie can't see; Nixie's own likeness still decides most of the order.
+	/// </summary>
+	public const double SiloLift = 0.1;
+
+	/// <summary>1.10 (silo, B2): the reason's second fact when Silo's picks are among the first shown.</summary>
+	public const string WithSiloPicks = "With Silo's picks";
+	// end 1.10
+
 	public SmartCollectionKind Kind => SmartCollectionKind.MoreLike;
 
 	public IEnumerable<SmartCollection> Build(BuildContext context)
@@ -80,22 +91,54 @@ public sealed class MoreLikeBuilder(Func<BuildContext, IAnchorSource>? source = 
 			like = [.. like.Where(x => !taken.Contains(x.Title.Id))]; // 1.9 (Phase 3, R1)
 		}
 
-		if (like.Count < Least)
+		// 1.10 (silo, B2): on Silo, its "because you watched" and "similar" cards join Nixie's own likes as candidates (never one marked Not
+		// interested, started, of its own franchise or another kind); Nixie ranks them all by its likeness, a Silo card lifted by SiloLift
+		// for each of Silo's lists that holds it, times its score
+		var notInterested = SiloSuggestions.NotInterested(context);
+		var candidates = new Dictionary<Guid, (IndexEntry Title, double Likeness, bool FromSilo)>();
+		foreach (var (x, similarity) in like.Take(Considered))
+		{
+			if (!notInterested.Contains(x.Id))
+			{
+				candidates[x.Id] = (x, similarity, false);
+			}
+		}
+
+		var franchise = title.TmdbCollection;
+		foreach (var (x, lists, _) in SiloSuggestions.LikesOf(context, title))
+		{
+			if (x.Kind != title.Kind || notInterested.Contains(x.Id) || taken?.Contains(x.Id) == true || data.Started(x)
+				|| !string.IsNullOrEmpty(franchise) && string.Equals(x.TmdbCollection, franchise, StringComparison.Ordinal))
+			{
+				continue;
+			}
+
+			var nixie = candidates.TryGetValue(x.Id, out var own) ? own.Likeness : data.Similarity.Of(title, x);
+			candidates[x.Id] = (x, nixie + (SiloLift * lists), !candidates.ContainsKey(x.Id));
+		}
+
+		if (candidates.Count < Least)
 		{
 			return null;
 		}
 
-		var shown = like.Take(Considered)
-			.OrderByDescending(x => x.Similarity * data.ScoreOf(x.Title))
+		var picked = candidates.Values
+			.OrderByDescending(x => x.Likeness * data.ScoreOf(x.Title))
 			.ThenBy(x => x.Title.OrderName, StringComparer.OrdinalIgnoreCase)
 			.ThenBy(x => x.Title.Id)
 			.Take(Most)
-			.Select(x => x.Title)
 			.ToList();
-		var shared = data.Similarity.Shared(title, shown.Take(ReasonFrom), Named).Select(x => x.Label).ToList();
+		var shown = picked.Select(x => x.Title).ToList();
+		// 1.10 (silo, B2): what they share first (Nixie's words); Silo's picks said when any of the first shown is Silo's alone, and then a
+		// decade alone is no reason ("Shares the 2010s" of titles Silo picked for what was watched together)
+		var silo = picked.Take(ReasonFrom).Any(x => x.FromSilo);
+		var features = data.Similarity.Shared(title, shown.Take(ReasonFrom), Named);
+		var shared = silo && features.All(x => x.Kind == TitleSimilarity.FeatureKind.Decade) ? [] : features.Select(x => x.Label).ToList();
 		// the count alone: every title is unwatched, and the title says what they are like
 		var count = ReasonCount.OfAll(shown);
-		var reason = shared.Count > 0 ? ReasonLine.Of($"Shares {AnchoredSlots.Listed(shared)}", count) : new ReasonLine { Count = count };
+		var reason = shared.Count > 0 ? silo ? ReasonLine.Of($"Shares {AnchoredSlots.Listed(shared)}", WithSiloPicks, count) : ReasonLine.Of($"Shares {AnchoredSlots.Listed(shared)}", count)
+			: silo ? ReasonLine.Of(Builders.TasteClusterBuilder.SiloPicks, count)
+			: new ReasonLine { Count = count };
 		// its order is the collection's own on its page (the most alike and best first), not A to Z
 		// 1.8.1 (the owner's library, fix 1): its anchor's date, which the lineup ranks the personal picks by
 		return Make.Of(context, $"{IdPrefix}{title.Id:N}", SmartCollectionKind.MoreLike, NixieTitles.MoreLike(title.Name), reason, hasOwnOrder: false, shown)

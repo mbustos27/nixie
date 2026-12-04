@@ -1,0 +1,904 @@
+using System.Net;
+using System.Reactive.Linq;
+using System.Text;
+using FluentFin.Contracts.Services;
+using FluentFin.Core;
+using FluentFin.Core.Contracts.Services;
+using FluentFin.Core.Mpv;
+using FluentFin.Core.Services;
+using FluentFin.Core.Settings;
+using FluentFin.Core.ViewModels;
+using FluentFin.Services;
+using FluentFin.UI.Core;
+using FluentFin.UI.Core.Contracts.Services;
+using FluentFin.ViewModels;
+using Jellyfin.Sdk.Generated.Models;
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
+
+namespace FluentFin.Tests;
+
+/// <summary>
+/// Nixie 1.11 (silo, S1): the native Silo sign-in as the app's session, run with the app's own pieces (the settings file in a data folder
+/// of its own, DPAPI, the sign-in service, the router over the real <see cref="SiloClient"/>, the start's sign-in, the title bar) against
+/// a fake of Silo's own API. A "restart" reads everything again from the data folder. No real server is asked; nothing is asked of Silo's
+/// Jellyfin layer (the Jellyfin client is a mock that fails the test when it's initialized).
+/// </summary>
+[Collection(SavedSignInCollection.Name)] // SessionInfo is static
+public sealed class Silo111SignInTests : IDisposable
+{
+	private const string Native = "http://silo.test:8290";
+	private const string LayerAddress = "http://silo.test:8296";
+	private static readonly Guid Main = SiloIds.ProfileUser("acct-1", "p-main");
+	private static readonly Guid Kid = SiloIds.ProfileUser("acct-1", "p-kid");
+	private readonly string _folder = Path.Combine(Path.GetTempPath(), "nixie-111-signin", Guid.NewGuid().ToString("N"));
+	private readonly FakeSilo _silo = new();
+	private readonly IDisposable _kind = SessionInfo.KindForTests(ServerSessionKind.Jellyfin); // the sign-ins' kind is this test's own
+
+	static Silo111SignInTests() => ReactiveUI.Builder.RxAppBuilder.CreateReactiveUIBuilder().BuildApp();
+
+	public Silo111SignInTests()
+	{
+		Directory.CreateDirectory(_folder);
+		File.WriteAllText(Path.Combine(_folder, KnownFolders.SettingsFileName), """{ "Servers": [] }""");
+	}
+
+	public void Dispose()
+	{
+		_kind.Dispose();
+		SessionInfo.CurrentUserCrendentials = null!;
+		try
+		{
+			Directory.Delete(_folder, true);
+		}
+		catch (IOException)
+		{
+		}
+	}
+
+	/// <summary>Silo's own API as a native sign-in uses it (the contract's shapes); every request kept.</summary>
+	private sealed class FakeSilo : HttpMessageHandler
+	{
+		private readonly Lock _lock = new();
+		public readonly List<(string Method, string Path, string? Bearer, string? Profile, string? ProfileToken)> Requests = [];
+		public readonly HashSet<string> Live = ["access-1"];
+		public string RefreshNow = "refresh-1";
+		public HttpStatusCode RefreshStatus = HttpStatusCode.OK;
+		public int Refreshes;
+		public bool PinLocked;
+
+		private static HttpResponseMessage Locked()
+		{
+			var response = new HttpResponseMessage((HttpStatusCode)429)
+			{
+				Content = new StringContent("""{"type":"https://siloserver.org/docs/api/v2/problems/rate_limited","status":429}""", Encoding.UTF8, "application/problem+json"),
+			};
+			response.Headers.TryAddWithoutValidation("Retry-After", "300");
+			return response;
+		}
+
+		protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+		{
+			var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken);
+			var path = request.RequestUri!.AbsolutePath;
+			var bearer = request.Headers.Authorization?.Parameter;
+			lock (_lock)
+			{
+				Requests.Add((request.Method.Method, path, bearer, request.Headers.TryGetValues("X-Profile-Id", out var p) ? p.Single() : null,
+					request.Headers.TryGetValues("X-Profile-Token", out var t) ? t.Single() : null));
+			}
+
+			static HttpResponseMessage Json(HttpStatusCode status, string json) => new(status) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+			static HttpResponseMessage Refused() => new(HttpStatusCode.Unauthorized)
+			{
+				Content = new StringContent("""{"type":"https://siloserver.org/docs/api/v2/problems/invalid_token","status":401}""", Encoding.UTF8, "application/problem+json"),
+			};
+			switch (path)
+			{
+				case "/api/v2/auth/refresh":
+					lock (_lock)
+					{
+						if (RefreshStatus != HttpStatusCode.OK || !body.Contains(RefreshNow, StringComparison.Ordinal))
+						{
+							return Refused();
+						}
+
+						var n = ++Refreshes;
+						RefreshNow = $"refresh-{n + 1}";
+						Live.Add($"access-{n + 1}");
+						return Json(HttpStatusCode.OK, $$"""{"access_token":"access-{{n + 1}}","refresh_token":"{{RefreshNow}}","expires_in":28800}""");
+					}
+
+				case "/api/v2/auth/logout":
+					lock (_lock)
+					{
+						Live.Remove(bearer ?? "");
+					}
+
+					return new HttpResponseMessage(HttpStatusCode.NoContent);
+			}
+
+			lock (_lock)
+			{
+				if (bearer is null || !Live.Contains(bearer))
+				{
+					return Refused();
+				}
+			}
+
+			return path switch
+			{
+				"/api/v2/account/me" => Json(HttpStatusCode.OK, """{"id":"acct-1","username":"qa"}"""),
+				"/api/v2/profiles" => Json(HttpStatusCode.OK, """{"items":[{"id":"p-main","name":"Main","has_pin":false,"is_primary":true},{"id":"p-kid","name":"Kid","has_pin":true,"is_primary":false}]}"""),
+				"/api/v2/profiles/p-kid/verify-pin" when PinLocked => Locked(),
+				"/api/v2/profiles/p-kid/verify-pin" => Json(HttpStatusCode.OK, body.Contains("\"1234\"", StringComparison.Ordinal) ? """{"valid":true,"profile_token":"pin-proof","expires_at":null}""" : """{"valid":false,"expires_at":null}"""),
+				_ => Json(HttpStatusCode.OK, "{}"),
+			};
+		}
+
+		public int Count(string path)
+		{
+			lock (_lock)
+			{
+				return Requests.Count(x => x.Path == path);
+			}
+		}
+	}
+
+	/// <summary>One run of the app on the data folder.</summary>
+	private sealed class Run
+	{
+		public required LocalSettingsService LocalSettings { get; init; }
+		public required FluentFin.Core.Settings.Settings Settings { get; init; }
+		public required SiloSessions Silo { get; init; }
+		public required ServerClient Client { get; init; }
+		public required SiloClient SiloClient { get; init; }
+		public required Mock<IJellyfinClient> Jellyfin { get; init; }
+		public required Mock<ITitleBarViewModel> TitleBar { get; init; }
+		public required Mock<INavigationService> Setup { get; init; }
+		public required JellyfinAuthenticationService Auth { get; init; }
+		public required HomeCache HomeCache { get; init; }
+	}
+
+	private Run Start()
+	{
+		SessionInfo.CurrentUserCrendentials = null!; // a new process remembers nothing
+		var localSettings = new LocalSettingsService(new KnownFolders(_folder));
+		var settings = new FluentFin.Core.Settings.Settings(localSettings);
+		settings.ListenToChanges();
+		var homeCache = TestHomeCache.In(Path.Combine(_folder, "HomeCache"));
+		var silo = new SiloSessions(settings, localSettings, homeCache) // DPAPI as the app keeps it
+		{
+			CreateApi = (url, budget) => new SiloApi(new HttpClient(_silo), url, budget),
+			BudgetFor = _ => SiloBudget.Fresh(),
+		};
+		var jellyfin = new Mock<IJellyfinClient>(MockBehavior.Loose);
+		jellyfin.Setup(x => x.Initialize(It.IsAny<string>(), It.IsAny<AuthenticationResult>())).Throws(new InvalidOperationException("no Jellyfin sign-in on the Silo path"));
+		var siloClient = new SiloClient(silo, homeCache, _folder) { UsePictures = false };
+		var client = new ServerClient(jellyfin.Object, siloClient);
+		var titleBar = new Mock<ITitleBarViewModel>();
+		titleBar.SetupAllProperties();
+		var setup = new Mock<INavigationService>();
+		var auth = new JellyfinAuthenticationService(client, titleBar.Object, localSettings, setup.Object, NullLogger<JellyfinAuthenticationService>.Instance, settings, silo);
+		return new Run { LocalSettings = localSettings, Settings = settings, Silo = silo, Client = client, SiloClient = siloClient, Jellyfin = jellyfin, TitleBar = titleBar, Setup = setup, Auth = auth, HomeCache = homeCache };
+	}
+
+	private sealed class StartSignIn(Run run)
+		: FluentFin.Activation.DefaultActivationHandler(run.Setup.Object, Mock.Of<INavigationService>(), run.Settings, Mock.Of<ILocalSettingsService>(),
+			Mock.Of<IPluginManager>(), run.Auth, Mock.Of<IMainWindowViewModel>(), NullLogger<FluentFin.Activation.DefaultActivationHandler>.Instance)
+	{
+		public Task Go() => HandleInternalAsync(null!);
+	}
+
+	private async Task<Run> Restart()
+	{
+		var run = Start();
+		await new StartSignIn(run).Go().WaitAsync(TimeSpan.FromSeconds(30));
+		return run;
+	}
+
+	private static List<(string Page, object? Parameter)> Pages(Run run) =>
+		[.. run.Setup.Invocations.Where(i => i.Method.Name == "NavigateTo").Select(i => ((string)i.Arguments[0]!, i.Arguments[1]))];
+
+	private const string Shell = "FluentFin.ViewModels.ShellViewModel";
+	private const string ServerList = "FluentFin.Core.ViewModels.SelectServerViewModel";
+
+	private static SiloKept Session(string access = "access-1", string refresh = "refresh-1", string? account = "acct-1", int expiresIn = 28800) =>
+		SiloKept.From(Native, new SiloSession(access, refresh, expiresIn) { AccountId = account }, "p-main", null, null, DateTimeOffset.UtcNow) with { PrimaryName = "Main" };
+
+	private static SavedServer NativeServer() => new() { Id = "4ce4148b", DisplayName = "Den", LocalUrl = Native, SiloUrl = Native };
+
+	private async Task<(Run Run, SavedServer Server)> SignedInNatively(bool remember = true)
+	{
+		var run = Start();
+		var server = NativeServer();
+		Assert.Null(await run.Auth.SignInToSilo(server, Session(), "qa", remember));
+		return (run, server);
+	}
+
+	// ---- a new native sign-in
+
+	[Fact]
+	public async Task ANativeSignIn_IsTheSession_SilosClientTakesEveryCall_TheShellOpens_AndNothingIsAskedOfTheLayer()
+	{
+		var (run, server) = await SignedInNatively();
+
+		Assert.Equal(ServerSessionKind.Silo, SessionInfo.Kind);
+		Assert.Equal(ServerSessionKind.Silo, run.Client.Kind);
+		Assert.Equal((Native, Main), (run.Client.BaseUrl, run.Client.UserId));
+		Assert.Equal("", SessionInfo.AccessToken); // no token outside SiloSessions
+		Assert.Equal(("Main", Main, false), (run.TitleBar.Object.User!.Name, run.TitleBar.Object.User.Id!.Value, run.TitleBar.Object.User.Policy!.IsAdministrator == true));
+		Assert.Same(server, run.TitleBar.Object.CurrentServer);
+		Assert.True(run.Silo.IsNative(HomeCache.FileKey(Native, Main)));
+		Assert.NotNull(run.SiloClient.CatalogMap); // S2's catalog began with it
+		Assert.Equal(Shell, Assert.Single(Pages(run)).Page);
+		run.Jellyfin.Verify(x => x.Initialize(It.IsAny<string>(), It.IsAny<AuthenticationResult>()), Times.Never);
+		Assert.Equal(("qa", true), run.Auth.CurrentSignIn!.Value);
+
+		// saved: the server (once), one entry for the account, Silo's kind, its session protected
+		var saved = Assert.Single(run.Settings.Servers);
+		var user = Assert.Single(saved.Users);
+		Assert.Equal(("qa", ServerSessionKind.Silo, "qa"), (user.Username, user.Kind, saved.LastUser));
+		Assert.NotEmpty(user.Silo);
+		Assert.DoesNotContain("access-1", Encoding.UTF8.GetString(user.Silo), StringComparison.Ordinal);
+		Assert.True(SavedSignIns.CanSignIn(user));
+		Assert.Empty(user.Token);
+	}
+
+	[Fact]
+	public async Task RememberMeOff_KeepsNothing_AndTheNextStartSignsInAsNobody()
+	{
+		var (run, _) = await SignedInNatively(remember: false);
+		Assert.Empty(Assert.Single(run.Settings.Servers).Users);
+		Assert.Equal(("qa", false), run.Auth.CurrentSignIn!.Value);
+
+		var next = await Restart();
+		Assert.Equal(ServerList, Assert.Single(Pages(next)).Page);
+		Assert.Equal(0, _silo.Count("/api/v2/account/me"));
+	}
+
+	[Fact]
+	public async Task ARestart_GoesOnWithTheKeptSession_NoNewSignIn_AndTheProfilesFilesAreTheSame()
+	{
+		await SignedInNatively();
+
+		var next = await Restart();
+
+		Assert.Equal(Shell, Assert.Single(Pages(next)).Page);
+		Assert.Equal(ServerSessionKind.Silo, next.Client.Kind);
+		Assert.Equal((Native, Main), (next.Client.BaseUrl, next.Client.UserId));
+		Assert.Equal(0, _silo.Count("/api/v2/auth/login"));
+		Assert.Equal(1, _silo.Count("/api/v2/account/me")); // checked once, with the kept token
+		Assert.True(next.Silo.IsNative(HomeCache.FileKey(Native, Main)));
+		Assert.NotNull(next.SiloClient.CatalogMap); // a restored sign-in begins the catalog too
+		next.Jellyfin.Verify(x => x.Initialize(It.IsAny<string>(), It.IsAny<AuthenticationResult>()), Times.Never);
+	}
+
+	// 1.11 (S10, S6's ask): the bridge's dispatcher plays through SiloClient.Plays; until a native sign-in sets it, every backend playback
+	// call is unknown_op. A new sign-in, a restored one (a restart) and a profile switch each set it, as that profile; Sign out clears it
+	[Fact]
+	public async Task ThePlays_TheDispatcherUses_AreSetByANewARestoredAndASwitchedSignIn_AndClearedAtSignOut()
+	{
+		var (first, _) = await SignedInNatively();
+		Assert.NotNull(first.SiloClient.Plays); // a new sign-in
+
+		var next = await Restart();
+		var restored = next.SiloClient.Plays;
+		Assert.NotNull(restored); // a restored one
+		Assert.Equal((Native, "p-main"), (restored!.Playback.Transport.BaseAddress, restored.Playback.Transport.ProfileId));
+
+		Assert.True(await next.Auth.SwitchSiloProfile(new SiloProfile("p-kid", "Kid", HasPin: true, IsPrimary: false), "pin-proof"));
+		Assert.NotNull(next.SiloClient.Plays); // a profile switch: its own plays, as the profile
+		Assert.NotSame(restored, next.SiloClient.Plays);
+		Assert.Equal("p-kid", next.SiloClient.Plays!.Playback.Transport.ProfileId);
+
+		await next.Client.Logout(); // Sign out's last step
+		Assert.Null(next.SiloClient.Plays);
+	}
+
+	[Fact]
+	public async Task ARestart_RefreshesADueToken_AndTheRotatedPairIsInTheSettingsFile_BeforeAnythingElse()
+	{
+		var run = Start();
+		var server = NativeServer();
+		var due = Session() with { AccessIssued = DateTimeOffset.UtcNow.AddHours(-7), AccessExpires = DateTimeOffset.UtcNow.AddHours(1) }; // 87% of its life gone
+		Assert.Null(await run.Auth.SignInToSilo(server, due, "qa", remember: true));
+
+		var next = await Restart();
+
+		Assert.Equal(Shell, Assert.Single(Pages(next)).Page);
+		Assert.Equal(1, _silo.Refreshes);
+		var third = Start(); // the file as written: the new pair (the old refresh token is spent)
+		var kept = third.Silo.ReadSaved(Assert.Single(Assert.Single(third.Settings.Servers).Users))!;
+		Assert.Equal(("access-2", "refresh-2", "acct-1"), (kept.AccessToken, kept.RefreshToken, kept.AccountId));
+	}
+
+	[Fact]
+	public async Task ASessionSiloEnded_IsForgotten_AndTheStartAsksForSilosSignInOnce()
+	{
+		var run = Start();
+		var due = Session() with { AccessIssued = DateTimeOffset.UtcNow.AddHours(-7), AccessExpires = DateTimeOffset.UtcNow.AddHours(1) };
+		Assert.Null(await run.Auth.SignInToSilo(NativeServer(), due, "qa", remember: true));
+		_silo.RefreshStatus = HttpStatusCode.Unauthorized;
+
+		var next = await Restart();
+
+		var (page, parameter) = Assert.Single(Pages(next));
+		Assert.Equal(ServerList, page);
+		var notice = Assert.IsType<SetupNotice>(parameter);
+		Assert.True(notice.SiloSignIn);
+		Assert.Equal(("qa", Native), (notice.Username, notice.Server!.SiloUrl));
+		Assert.Equal(JellyfinAuthenticationService.NoLongerWorks(notice.Server), notice.Message);
+		Assert.Empty(Assert.Single(Assert.Single(Start().Settings.Servers).Users).Silo); // forgotten: the next start sends nothing again
+	}
+
+	// ---- a 1.10 user signed in through Silo's layer
+
+	private SavedServer Server110(Run run, bool withNativeSession, string? layerAddress = null)
+	{
+		var entropy = run.LocalSettings.GetEntropyBytes();
+		var b0 = new SiloKept { SiloUrl = Native, AccessToken = "access-1", RefreshToken = "refresh-1", ProfileId = "p-kid", ProfileName = "Kid", AccessExpires = DateTimeOffset.UtcNow.AddHours(5) };
+		var user = new SavedUser { Username = "qa#Kid", Password = "pw#1234".Protect(entropy), Token = "layer-token".Protect(entropy) };
+		if (withNativeSession)
+		{
+			user.Silo = System.Text.Json.JsonSerializer.Serialize(b0).Protect(entropy); // B0's form: no account id, no issue time
+		}
+
+		// as 1.10 saved one added on this network at Silo's address: its own address the layer's (2a's handoff), Silo's kept beside it
+		var server = new SavedServer
+		{
+			Id = "layer-server-id", DisplayName = "Den", LocalUrl = layerAddress ?? LayerAddress, LocalNetworkNames = [.. CommunityToolkit.WinUI.Helpers.NetworkHelper.Instance.ConnectionInformation.NetworkNames],
+			SiloUrl = Native, Users = [user], LastUser = "qa#Kid", LastSignIn = DateTimeOffset.UtcNow,
+		};
+		run.Settings.Servers.Add(server);
+		run.Settings.SaveServerDetails();
+		return server;
+	}
+
+	[Fact]
+	public async Task A110SignInThroughTheLayer_BecomesNativeAtFirstStart_ItsFilesFound_ItsLayerSecretsDropped_NothingAskedOfTheLayer()
+	{
+		Server110(Start(), withNativeSession: true);
+
+		var next = await Restart();
+
+		Assert.Equal(Shell, Assert.Single(Pages(next)).Page);
+		Assert.Equal(ServerSessionKind.Silo, next.Client.Kind);
+		Assert.Equal((Native, Kid), (next.Client.BaseUrl, next.Client.UserId)); // the layer's user for qa#Kid is this same id
+		Assert.Equal("Kid", next.TitleBar.Object.User!.Name);
+		next.Jellyfin.Verify(x => x.Initialize(It.IsAny<string>(), It.IsAny<AuthenticationResult>()), Times.Never);
+		// the profile's saved Home, index and collections: the 1.10 files were keyed by the layer's address and this user
+		Assert.Equal(HomeCache.FileKey(LayerAddress, Kid), HomeCache.FileKey(Native, Kid));
+		Assert.Equal(HomeCache.FileKey(LayerAddress, Kid), HomeCache.FileKey(next.Client.BaseUrl, next.Client.UserId));
+
+		var saved = Start();
+		var server = Assert.Single(saved.Settings.Servers);
+		var user = Assert.Single(server.Users);
+		Assert.Equal(("qa#Kid", ServerSessionKind.Silo), (user.Username, user.Kind)); // its name kept: its files' login
+		Assert.Empty(user.Token);
+		Assert.Empty(user.Password); // the review's Minor 5: 1.10.1 passes it by, sending nothing
+		Assert.Equal(("layer-server-id", LayerAddress), (server.Id, server.LocalUrl)); // the server as it was
+		Assert.Equal("acct-1", saved.Silo.ReadSaved(user)!.AccountId);
+	}
+
+	// the coordinator's rule (it replaced the review's Minor 6): the move-over asks the layer nothing, not even to end the 1.10 token
+	[Fact]
+	public async Task TheMoveOver_AsksTheLayerNothing()
+	{
+		using var layer = new HttpListener();
+		var port = FreePort();
+		var address = $"http://127.0.0.1:{port}";
+		layer.Prefixes.Add(address + "/");
+		layer.Start();
+		var ended = new List<string>();
+		var serving = Task.Run(async () =>
+		{
+			while (layer.IsListening)
+			{
+				HttpListenerContext context;
+				try
+				{
+					context = await layer.GetContextAsync();
+				}
+				catch (Exception) when (!layer.IsListening)
+				{
+					return;
+				}
+
+				lock (ended)
+				{
+					ended.Add($"{context.Request.HttpMethod} {context.Request.Url!.AbsolutePath} {(context.Request.Headers["Authorization"] ?? "").Contains("layer-token", StringComparison.Ordinal)}");
+				}
+
+				context.Response.StatusCode = 204;
+				context.Response.Close();
+			}
+		});
+		Server110(Start(), withNativeSession: true, layerAddress: address);
+
+		var next = await Restart();
+
+		Assert.Equal(Shell, Assert.Single(Pages(next)).Page);
+		await Task.Delay(500); // a request sent in the background would have arrived
+		lock (ended)
+		{
+			Assert.Empty(ended);
+		}
+
+		Assert.Empty(Assert.Single(Assert.Single(Start().Settings.Servers).Users).Token); // dropped on this PC, unused
+		layer.Stop();
+	}
+
+	private static int FreePort()
+	{
+		var probe = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+		probe.Start();
+		var port = ((IPEndPoint)probe.LocalEndpoint).Port;
+		probe.Stop();
+		return port;
+	}
+
+	// the review's Minor 8: a sign-in that fails keeps the session it would have replaced (it was ended first)
+	[Fact]
+	public async Task ANewSignInThatFails_KeepsTheSavedSessionItWouldReplace_AndOneThatWorks_EndsIt()
+	{
+		await SignedInNatively(); // "qa" kept with access-1
+		var run = Start();
+		var server = Assert.Single(run.Settings.Servers);
+		_silo.Live.Add("access-new");
+		run.TitleBar.SetupSet(x => x.User = It.IsAny<UserDto>()).Throws(new InvalidOperationException("the shell couldn't take the sign-in"));
+
+		Assert.NotNull(await run.Auth.SignInToSilo(server, Session(access: "access-new", refresh: "refresh-new"), "qa", remember: true));
+		Assert.DoesNotContain(_silo.Requests, x => x.Path == "/api/v2/auth/logout" && x.Bearer == "access-1"); // the old one lives
+
+		var again = Start();
+		var saved = Assert.Single(again.Settings.Servers);
+		Assert.Null(await again.Auth.SignInToSilo(saved, Session(access: "access-new", refresh: "refresh-new"), "qa", remember: true));
+		Assert.Single(_silo.Requests, x => x.Path == "/api/v2/auth/logout" && x.Bearer == "access-1"); // replaced, then ended
+		Assert.Equal("access-new", again.Silo.ReadSaved(Assert.Single(saved.Users))!.AccessToken);
+	}
+
+	[Fact]
+	public async Task A110SignInThroughTheLayer_WithNoNativeSession_IsAskedOnceForSilosSignIn_WithItsName()
+	{
+		Server110(Start(), withNativeSession: false);
+
+		var next = await Restart();
+
+		var (page, parameter) = Assert.Single(Pages(next));
+		Assert.Equal(ServerList, page);
+		var notice = Assert.IsType<SetupNotice>(parameter);
+		Assert.True(notice.SiloSignIn);
+		Assert.Equal("qa#Kid", notice.Username); // the panel picks that profile
+		Assert.Equal("Nixie now signs in to Silo directly. Sign in to Den once more.", notice.Message);
+		Assert.Empty(_silo.Requests);
+		next.Jellyfin.Verify(x => x.Initialize(It.IsAny<string>(), It.IsAny<AuthenticationResult>()), Times.Never);
+		Assert.True(next.Auth.NativeSignInNeeded);
+		Assert.False(next.Auth.SavedSignInRefused);
+	}
+
+	[Fact]
+	public void AServerAddedByItsLayerAddress_StaysAJellyfinOne()
+	{
+		var layerAdded = new SavedServer { LocalUrl = LayerAddress, SiloUrl = "" };
+		Assert.False(JellyfinAuthenticationService.IsSiloNative(layerAdded, new SavedUser { Username = "qa", Password = [1], Silo = [1] })); // B0's beside it: still Jellyfin
+		Assert.True(JellyfinAuthenticationService.IsSiloNative(new SavedServer { SiloUrl = Native }, new SavedUser { Username = "qa", Password = [1] }));
+		Assert.True(JellyfinAuthenticationService.IsSiloNative(layerAdded, new SavedUser { Username = "qa", Kind = ServerSessionKind.Silo }));
+	}
+
+	[Fact]
+	public void TheSavedName_IsTheLayersNameOfTheProfilesUser()
+	{
+		Assert.Equal("qa", JellyfinAuthenticationService.SavedNameFor("qa", new SiloProfile("1", "Main", false, IsPrimary: true)));
+		Assert.Equal("qa", JellyfinAuthenticationService.SavedNameFor(" qa ", new SiloProfile("2", "QA", false, IsPrimary: false))); // named like the account
+		Assert.Equal("qa#Kid", JellyfinAuthenticationService.SavedNameFor("qa", new SiloProfile("3", " Kid ", true, IsPrimary: false)));
+		Assert.Equal("qa", JellyfinAuthenticationService.SavedNameFor("qa", null));
+	}
+
+	// ---- a server switch moves to the right kind
+
+	[Fact]
+	public async Task AJellyfinSignInAfterANativeOne_RoutesToJellyfin_AndANativeOneAfterIt_BackToSilo()
+	{
+		var (run, server) = await SignedInNatively(remember: false);
+		Assert.Equal(ServerSessionKind.Silo, run.Client.Kind);
+		run.Jellyfin.Setup(x => x.Initialize(It.IsAny<string>(), It.IsAny<AuthenticationResult>())).Returns(Task.CompletedTask);
+		run.Jellyfin.SetupGet(x => x.BaseUrl).Returns("http://jellyfin.test:8096");
+		var jellyfinUser = Guid.NewGuid();
+		run.Jellyfin.SetupGet(x => x.UserId).Returns(jellyfinUser);
+
+		// what every Jellyfin sign-in ends with (a password, Quick Connect, a saved token)
+		await run.Auth.FinishSignIn("http://jellyfin.test:8096", new AuthenticationResult { AccessToken = "jf-token", User = new UserDto { Id = jellyfinUser, Name = "alice" } });
+		run.HomeCache.SignedIn("http://jellyfin.test:8096", jellyfinUser, "jf", "alice"); // the Jellyfin client's own (mocked here)
+
+		Assert.Equal(ServerSessionKind.Jellyfin, SessionInfo.Kind);
+		Assert.Equal(ServerSessionKind.Jellyfin, run.Client.Kind);
+		Assert.Equal("http://jellyfin.test:8096", run.Client.BaseUrl);
+		Assert.Null(run.SiloClient.CatalogMap); // the native catalog ended with the switch
+		await Until(() => _silo.Count("/api/v2/auth/logout") == 1); // the native session was for the run only: ended
+		Assert.False(run.Silo.IsNative(HomeCache.FileKey(Native, Main)));
+
+		Assert.Null(await run.Auth.SignInToSilo(server, Session(access: "access-1"), "qa", remember: false));
+		Assert.Equal(ServerSessionKind.Silo, run.Client.Kind);
+		Assert.NotNull(run.SiloClient.CatalogMap);
+		Assert.Equal(ServerSessionKind.Silo, SessionInfo.Kind);
+	}
+
+	private static async Task Until(Func<bool> condition)
+	{
+		for (var i = 0; i < 300 && !condition(); i++)
+		{
+			await Task.Delay(10);
+		}
+
+		Assert.True(condition());
+	}
+
+	[Fact]
+	public void TheSettingsWords_OnANativeSignIn_NeverSayJellyfin()
+	{
+		Assert.DoesNotContain("Jellyfin", FluentFin.Views.JellyfinSettings.SettingsPage.ServerPreferencesCaptionFor(ServerSessionKind.Silo, "Den"), StringComparison.OrdinalIgnoreCase);
+		Assert.DoesNotContain("Jellyfin", FluentFin.Views.JellyfinSettings.SettingsPage.AutoPlayDescriptionFor(ServerSessionKind.Silo), StringComparison.OrdinalIgnoreCase);
+		Assert.Contains("this PC", FluentFin.Views.JellyfinSettings.SettingsPage.ServerPreferencesCaptionFor(ServerSessionKind.Silo, "Den"), StringComparison.Ordinal);
+		// a Jellyfin sign-in's words as before
+		Assert.Equal("Saved to your account on Den, so other Jellyfin apps use them too. They choose each item's default audio and subtitles in every player.",
+			FluentFin.Views.JellyfinSettings.SettingsPage.ServerPreferencesCaptionFor(ServerSessionKind.Jellyfin, "Den"));
+		Assert.Equal("When an episode ends, the next one starts by itself. Other Jellyfin apps follow this too.",
+			FluentFin.Views.JellyfinSettings.SettingsPage.AutoPlayDescriptionFor(ServerSessionKind.Jellyfin));
+	}
+
+	// ---- "update Nixie" in the shell (S2's signal)
+
+	[Fact]
+	public void TheShell_SaysUpdateNixie_OnceSiloAsksForIt_InPlainWords_WithTheWayToSettings()
+	{
+		Assert.False(FluentFin.Views.ShellPage.SiloUpgradeShown(raised: false, closed: false));
+		Assert.True(FluentFin.Views.ShellPage.SiloUpgradeShown(raised: true, closed: false));
+		Assert.False(FluentFin.Views.ShellPage.SiloUpgradeShown(raised: true, closed: true)); // closed: it stays closed this run
+
+		var xaml = File.ReadAllText(FindUp(Path.Combine("ui", "FluentFin", "Views", "ShellPage.xaml")));
+		var code = File.ReadAllText(FindUp(Path.Combine("ui", "FluentFin", "Views", "ShellPage.xaml.cs")));
+		Assert.Contains("x:Name=\"SiloUpgradeBar\"", xaml);
+		Assert.Contains("Click=\"OnSiloUpgradeSettingsClick\"", xaml);
+		Assert.Contains("SiloUpgrade.Required += OnSiloUpgradeRequired;", code);
+		Assert.Contains("SiloUpgradeBar.Message = SiloContract.UpdateNixieSignedIn;", code);
+		Assert.Contains("Loaded += (_, _) => ShowSiloUpgrade();", code); // raised before the shell came: shown when it does
+		Assert.DoesNotContain("jellyfin", SiloContract.UpdateNixieSignedIn, StringComparison.OrdinalIgnoreCase);
+	}
+
+	private static string FindUp(string relative)
+	{
+		for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+		{
+			var candidate = Path.Combine(dir.FullName, relative);
+			if (File.Exists(candidate))
+			{
+				return candidate;
+			}
+		}
+
+		throw new FileNotFoundException(relative);
+	}
+
+	// ---- Who's watching
+
+	[Fact]
+	public async Task SwitchingProfile_NeedsNoNewSignIn_TheShellOpensForTheProfile_AndTheOneSavedEntryActsAsIt()
+	{
+		var (run, _) = await SignedInNatively();
+		var mainKey = HomeCache.FileKey(Native, Main);
+		var mainCatalog = run.SiloClient.CatalogMap;
+
+		Assert.True(await run.Auth.SwitchSiloProfile(new SiloProfile("p-kid", "Kid", HasPin: true, IsPrimary: false), "pin-proof"));
+		Assert.NotNull(run.SiloClient.CatalogMap);
+		Assert.NotSame(mainCatalog, run.SiloClient.CatalogMap); // begun again, as the profile
+
+		Assert.Equal((Native, Kid), (run.Client.BaseUrl, run.Client.UserId));
+		Assert.Equal("Kid", run.TitleBar.Object.User!.Name);
+		Assert.False(run.Silo.IsNative(mainKey));
+		Assert.True(run.Silo.IsNative(HomeCache.FileKey(Native, Kid)));
+		Assert.Equal([Shell, Shell], Pages(run).Select(x => x.Page));
+		// opened anew: an equal parameter (none) is "shown already" and never opens (NavigationService.ShowsAlready)
+		Assert.IsType<ProfileSwitch>(Pages(run)[1].Parameter);
+		Assert.False(NavigationService.ShowsAlready(typeof(ShellPageStandIn), null, typeof(ShellPageStandIn), Pages(run)[1].Parameter));
+		Assert.True(NavigationService.ShowsAlready(typeof(ShellPageStandIn), null, typeof(ShellPageStandIn), null));
+		Assert.Equal(0, _silo.Count("/api/v2/auth/login"));
+		var user = Assert.Single(Assert.Single(Start().Settings.Servers).Users);
+		var kept = Start().Silo.ReadSaved(user)!;
+		Assert.Equal(("p-kid", "pin-proof", "access-1"), (kept.ProfileId, kept.ProfileToken, kept.AccessToken)); // the same session
+
+		// the next start goes on as the profile last used
+		var next = await Restart();
+		Assert.Equal(Kid, next.Client.UserId);
+	}
+
+	[Fact]
+	public async Task SwitchingProfile_OnAJellyfinSignIn_DoesNothing()
+	{
+		var run = Start();
+		Assert.False(await run.Auth.SwitchSiloProfile(new SiloProfile("p-kid", "Kid", false, false), null));
+		Assert.Empty(Pages(run));
+	}
+
+	// ---- the title bar
+
+	private static TitleBarViewModel TitleBar(Run run, SavedServer server, string name)
+	{
+		var backend = new Mock<IMpvBackend>();
+		backend.Setup(x => x.Events).Returns(Observable.Never<BridgeEvent>());
+		backend.Setup(x => x.PlaybackInterrupted).Returns(Observable.Never<MpvInterruptedPlayback>());
+		var playback = new MpvPlaybackService(backend.Object, run.Client, NullLogger<MpvPlaybackService>.Instance);
+		return new TitleBarViewModel(Mock.Of<INavigationService>(), run.Setup.Object, Mock.Of<INavigationViewService>(), run.Client, playback, run.Settings, run.Silo)
+		{
+			LibmpvUnavailable = () => null,
+			User = new UserDto { Name = name, Id = run.Client.UserId },
+			CurrentServer = server,
+			Authentication = () => run.Auth,
+		};
+	}
+
+	[Fact]
+	public async Task SwitchProfile_IsInTheAccountMenu_OnANativeSignInOnly()
+	{
+		var (run, server) = await SignedInNatively();
+		Assert.True(TitleBar(run, server, "Main").IsProfileSwitchShown);
+
+		var jellyfin = Start();
+		using var kind = SessionInfo.KindForTests(ServerSessionKind.Jellyfin);
+		Assert.False(TitleBar(jellyfin, new SavedServer { LocalUrl = LayerAddress }, "qa").IsProfileSwitchShown);
+	}
+
+	[Fact]
+	public async Task SwitchProfile_FromTheMenu_PicksInWhosWatching_ThenSwitches_AndCancelChangesNothing()
+	{
+		var (run, server) = await SignedInNatively();
+		var bar = TitleBar(run, server, "Main");
+		SiloProfilePickerViewModel? shown = null;
+		bar.ChooseProfile = picker =>
+		{
+			shown = picker;
+			return Task.FromResult<SiloProfilePick?>(null); // Cancel
+		};
+
+		await bar.SwitchProfileCommand.ExecuteAsync(null);
+		Assert.NotNull(shown);
+		Assert.Equal(Main, run.Client.UserId);
+
+		bar.ChooseProfile = async picker =>
+		{
+			Assert.True(await picker.LoadAsync());
+			Assert.Equal(["Main, in use", "Kid, PIN"], picker.Profiles.Select(x => x.Label));
+			picker.Selected = picker.Profiles[1];
+			picker.Pin = "1234";
+			return new SiloProfilePick(picker.Selected.Profile, "pin-proof");
+		};
+		await bar.SwitchProfileCommand.ExecuteAsync(null);
+
+		Assert.Equal(Kid, run.Client.UserId);
+		Assert.False(bar.IsSigningOut);
+	}
+
+	// 1.11 (S10): the profile's open native plays are stopped as that profile before the switch (after it, its session acts as another
+	// profile, and a play left open is ended by Silo 45 s later at an older spot)
+	[Fact]
+	public async Task SwitchProfile_StopsTheProfilesOpenNativePlays_BeforeTheSwitch()
+	{
+		var (run, server) = await SignedInNatively();
+		var fake = new FluentFin.Core.Tests.SiloPlaybackFake();
+		var plays = run.SiloClient.BeginPlayback(new SiloApiTransport(new SiloApi(new HttpClient(fake), FluentFin.Core.Tests.SiloPlaybackFake.Base), "token", FluentFin.Core.Tests.SiloPlaybackFake.Profile));
+		var session = (await plays.PlayInfoAsync(FluentFin.Core.Tests.SiloPlaybackFake.Item, new SiloPlayOptions { Player = SiloPlayer.Flyleaf })).Session!;
+		int? openAtSwitch = null;
+		var auth = new Mock<IJellyfinAuthenticationService>();
+		auth.Setup(x => x.SwitchSiloProfile(It.IsAny<SiloProfile>(), It.IsAny<string?>())).Callback(() => openAtSwitch = plays.Open.Count).ReturnsAsync(true);
+		var backend = new Mock<IMpvBackend>();
+		backend.Setup(x => x.Events).Returns(Observable.Never<BridgeEvent>());
+		backend.Setup(x => x.PlaybackInterrupted).Returns(Observable.Never<MpvInterruptedPlayback>());
+		var playback = new MpvPlaybackService(backend.Object, run.Client, NullLogger<MpvPlaybackService>.Instance);
+		var bar = new TitleBarViewModel(Mock.Of<INavigationService>(), run.Setup.Object, Mock.Of<INavigationViewService>(), run.Client, playback, run.Settings, run.Silo, run.SiloClient)
+		{
+			LibmpvUnavailable = () => null,
+			User = new UserDto { Name = "Main", Id = run.Client.UserId },
+			CurrentServer = server,
+			Authentication = () => auth.Object,
+			ChooseProfile = _ => Task.FromResult<SiloProfilePick?>(new SiloProfilePick(new SiloProfile("p-kid", "Kid", HasPin: false, IsPrimary: false), null)),
+		};
+
+		await bar.SwitchProfileCommand.ExecuteAsync(null);
+
+		Assert.Equal(0, openAtSwitch);
+		Assert.Single(fake.To("DELETE", "/playback/" + session.SessionId));
+	}
+
+	[Fact]
+	public async Task SignOut_OfANativeSignIn_EndsItsSession_AndForgetsTheAccountsEntry_ByItsSavedName()
+	{
+		var (run, server) = await SignedInNatively();
+		var bar = TitleBar(run, server, "Main"); // the profile shown is not the entry's name
+
+		await bar.Logout();
+
+		Assert.Equal("access-1", Assert.Single(_silo.Requests, x => x.Path == "/api/v2/auth/logout").Bearer);
+		Assert.Empty(server.Users);
+		Assert.False(run.Silo.IsNative(HomeCache.FileKey(Native, Main)));
+		Assert.Null(run.SiloClient.CatalogMap);
+		Assert.Equal(ServerList, Pages(run).Last().Page);
+
+		var next = await Restart();
+		Assert.Equal(ServerList, Assert.Single(Pages(next)).Page); // signed out stays signed out
+	}
+
+	[Fact]
+	public async Task SwitchUser_OnANativeSignIn_OpensSilosOwnSignIn_AndKeepsTheSessionForSwitchingBack()
+	{
+		var (run, server) = await SignedInNatively();
+		var bar = TitleBar(run, server, "Main");
+
+		await bar.SwitchUser();
+
+		var notice = Assert.IsType<SetupNotice>(Pages(run).Last().Parameter);
+		Assert.Equal(ServerList, Pages(run).Last().Page);
+		Assert.True(notice.SiloSignIn);
+		Assert.Equal("", notice.Username);
+		Assert.Same(server, notice.Server);
+		Assert.Empty(_silo.Requests.Where(x => x.Path == "/api/v2/auth/logout"));
+		Assert.NotEmpty(Assert.Single(server.Users).Silo);
+	}
+
+	[Fact]
+	public async Task SignInAgain_OnANativeSignIn_GoesOnWithItsKeptSession()
+	{
+		var (run, server) = await SignedInNatively();
+		var bar = TitleBar(run, server, "Main");
+
+		Assert.True(await bar.SignInAgain(run.Auth));
+		Assert.Equal(1, _silo.Count("/api/v2/account/me"));
+
+		_silo.RefreshStatus = HttpStatusCode.Unauthorized;
+		_silo.Live.Clear(); // Silo ended it
+		Assert.False(await bar.SignInAgain(run.Auth));
+		var notice = Assert.IsType<SetupNotice>(Pages(run).Last().Parameter);
+		Assert.True(notice.SiloSignIn);
+		Assert.Equal("qa", notice.Username);
+	}
+
+	// the review's Major 2: Silo refused the refresh, so the session is gone before the pages offer Sign in again: it still opens
+	// Silo's own sign-in, with the saved entry's name (it opened the Jellyfin sign-in page with the profile's name)
+	[Fact]
+	public async Task SignInAgain_AfterSiloEndedTheSession_OpensSilosSignIn_WithTheSavedName()
+	{
+		var run = Start();
+		var server = NativeServer();
+		var kid = SiloKept.From(Native, new SiloSession("access-1", "refresh-1", 28800) { AccountId = "acct-1" }, "p-kid", "pin-proof", "Kid", DateTimeOffset.UtcNow)
+			with { AccessIssued = DateTimeOffset.UtcNow.AddHours(-7), AccessExpires = DateTimeOffset.UtcNow.AddHours(1) }; // due
+		Assert.Null(await run.Auth.SignInToSilo(server, kid, "qa#Kid", remember: true));
+		var bar = TitleBar(run, server, "Kid");
+		_silo.RefreshStatus = HttpStatusCode.Unauthorized;
+		try
+		{
+			await Assert.ThrowsAsync<SiloException>(() => run.SiloClient.GetJsonAsync("/api/v2/user/libraries")); // the refresh refused: ended
+			Assert.False(run.Silo.IsNative(HomeCache.FileKey(Native, Kid)));
+
+			Assert.False(await bar.SignInAgain(run.Auth));
+
+			var (page, parameter) = Pages(run).Last();
+			Assert.Equal(ServerList, page);
+			var notice = Assert.IsType<SetupNotice>(parameter);
+			Assert.True(notice.SiloSignIn);
+			Assert.Equal("qa#Kid", notice.Username);
+			Assert.Same(server, notice.Server);
+		}
+		finally
+		{
+			SignInState.SignedIn(); // the refused refresh ended the sign-in (static)
+		}
+	}
+
+	// ---- the server list: a saved Silo server
+
+	[Fact]
+	public async Task ASavedSiloServer_GoesOnWithItsKeptSession_FromTheList()
+	{
+		var (first, server) = await SignedInNatively();
+		var run = Start();
+		var nav = new Mock<INavigationService>();
+		var page = new SelectServerViewModel(run.Settings, nav.Object, run.HomeCache, run.Auth) { NetworkNames = () => [] };
+
+		await page.OpenSavedServerCommand.ExecuteAsync(Assert.Single(run.Settings.Servers));
+
+		nav.Verify(x => x.NavigateTo(Shell, null, false), Times.Once);
+		Assert.False(page.Silo.IsOpen);
+		Assert.Equal(ServerSessionKind.Silo, run.Client.Kind);
+		_ = first;
+		_ = server;
+	}
+
+	[Fact]
+	public async Task ASavedSiloServer_WhoseSessionEnded_OpensSilosSignIn_WithTheNameAndWhy()
+	{
+		await SignedInNatively();
+		_silo.Live.Clear();
+		_silo.RefreshStatus = HttpStatusCode.Unauthorized;
+		var run = Start();
+		var nav = new Mock<INavigationService>();
+		var page = new SelectServerViewModel(run.Settings, nav.Object, run.HomeCache, run.Auth) { NetworkNames = () => [] };
+
+		await page.OpenSavedServerCommand.ExecuteAsync(Assert.Single(run.Settings.Servers));
+
+		Assert.True(page.Silo.IsOpen);
+		Assert.Equal((Native, "qa", true), (page.Silo.SiloAddress, page.Silo.Username, page.Silo.RememberMe));
+		Assert.Equal("The saved sign-in to Den no longer works. Sign in again.", page.Silo.ErrorMessage);
+		nav.Verify(x => x.NavigateTo(It.IsAny<string>(), It.IsAny<object?>(), It.IsAny<bool>()), Times.Never);
+	}
+
+	[Fact]
+	public void TheStartsNotice_OpensSilosSignInOnTheServerPage()
+	{
+		var run = Start();
+		var page = new SelectServerViewModel(run.Settings, Mock.Of<INavigationService>(), run.HomeCache, run.Auth) { NetworkNames = () => [] };
+		var server = NativeServer();
+
+		page.OnNavigatedTo(new SetupNotice("Nixie now signs in to Silo directly. Sign in to Den once more.", server, "qa#Kid") { SiloSignIn = true });
+
+		Assert.True(page.Silo.IsOpen);
+		Assert.Equal(("qa#Kid", "Nixie now signs in to Silo directly. Sign in to Den once more."), (page.Silo.Username, page.Silo.ErrorMessage));
+		Assert.False(page.HasError); // said once, in the panel
+	}
+
+	// ---- Who's watching's own rules
+
+	[Fact]
+	public async Task WhosWatching_ChecksAPinOncePerPress_SaysAWrongOneAndALock_AndTheProfileInUseChangesNothing()
+	{
+		var (run, _) = await SignedInNatively();
+		var key = HomeCache.FileKey(Native, Main);
+		var picker = new SiloProfilePickerViewModel(run.Silo, key, "p-main");
+		Assert.True(await picker.LoadAsync());
+		Assert.Equal("Main, in use", picker.Selected!.Label);
+		Assert.False(picker.ShowPin);
+		Assert.Null(await picker.ConfirmAsync()); // the profile in use: nothing to switch
+		Assert.False(picker.HasError);
+
+		picker.Selected = picker.Profiles[1];
+		Assert.True(picker.ShowPin);
+		Assert.Null(await picker.ConfirmAsync());
+		Assert.Equal(SiloProfilePickerViewModel.EnterPin, picker.ErrorMessage);
+		Assert.Equal(0, _silo.Count("/api/v2/profiles/p-kid/verify-pin")); // nothing sent without a PIN
+
+		picker.Pin = "0000";
+		Assert.Null(await picker.ConfirmAsync());
+		Assert.Equal(SiloSignInViewModel.WrongPin, picker.ErrorMessage);
+		Assert.Equal("", picker.Pin); // gone from the box
+		Assert.Equal(1, _silo.Count("/api/v2/profiles/p-kid/verify-pin")); // once, never again by itself
+
+		_silo.PinLocked = true;
+		picker.Pin = "1234";
+		Assert.Null(await picker.ConfirmAsync());
+		Assert.Equal(SiloSignInViewModel.PinLocked(TimeSpan.FromMinutes(5)), picker.ErrorMessage);
+		Assert.Equal(2, _silo.Count("/api/v2/profiles/p-kid/verify-pin"));
+
+		_silo.PinLocked = false;
+		picker.Pin = "1234";
+		var pick = await picker.ConfirmAsync();
+		Assert.Equal(("p-kid", "pin-proof"), (pick!.Profile.Id, pick.ProfileToken));
+		Assert.DoesNotContain("pin-proof", pick.ToString(), StringComparison.Ordinal);
+		Assert.Null(Assert.Single(_silo.Requests, x => x.Path == "/api/v2/profiles").Profile); // the account's route, no profile headers
+	}
+
+	[Fact]
+	public void WhosWatching_WordsAreSilos_NeverJellyfinsNorAdminAdvice()
+	{
+		foreach (var words in new[] { SiloProfilePickerViewModel.NoneListed, SiloProfilePickerViewModel.EnterPin, Dialogs.SiloProfileDialog.Title,
+			SiloSignInViewModel.PinLocked(TimeSpan.FromSeconds(30)), SiloSignInViewModel.PinLocked(null) })
+		{
+			Assert.DoesNotContain("jellyfin", words, StringComparison.OrdinalIgnoreCase);
+			Assert.DoesNotContain("your server", words, StringComparison.OrdinalIgnoreCase);
+			Assert.DoesNotContain("admin", words, StringComparison.OrdinalIgnoreCase);
+		}
+
+		Assert.Equal("Who's watching?", Dialogs.SiloProfileDialog.Title);
+		Assert.Equal("Too many wrong PINs. This profile is locked for about 1 minute; try again then, or pick another profile.", SiloSignInViewModel.PinLocked(TimeSpan.FromSeconds(30)));
+	}
+}
+
+/// <summary>A page type for the navigation's rule (the shell's own page can't be made outside WinUI).</summary>
+internal sealed class ShellPageStandIn;

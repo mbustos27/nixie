@@ -1,0 +1,92 @@
+{
+ "themes": {
+  "owner_id": "season-tvdb-73587-1",
+  "items": []
+ },
+ "content_id": "season-tvdb-73587-1",
+ "play_content_id": "episode-tvdb-73587-1-1",
+ "type": "season",
+ "title": "Season 1",
+ "series_id": "series-tvdb-73587",
+ "series_title": "The Twilight Zone",
+ "season_number": 1,
+ "genres": [],
+ "keywords": [],
+ "status": "",
+ "overview": "The first season of The Twilight Zone aired Fridays at 10:00–10:30 pm on CBS from October 2, 1959 to July 1, 1960. There are 36 episodes, including the pilot, \"Where Is Everybody?\". The theme music for this season, written by Bernard Herrman, is different from the music most commonly associated with the series, written by Marius Constant for the second season onwards.",
+ "poster_url": "/api/v2/artwork/tvdb/series/73587/seasons/1/poster/w1000.d01d8d2e0f14d8490a84650a2257647a1d0289510e0a5fb6ea8a80468dc27c34.webp?sig=redacted",
+ "poster_thumbhash": "DggOBQAIp4WJRreHWHeIaAAAAAAA",
+ "backdrop_url": "/api/v2/artwork/tvdb/series/73587/backdrop/w2560.082458087bde86da701b2ca226162d4d082f9302fa4e6a077c591695ef6a0050.webp?sig=redacted",
+ "backdrop_thumbhash": "GAgKDIIEPpSGl4dpeHh1kGEJVg==",
+ "user_state": {
+  "played": false,
+  "is_favorite": false,
+  "in_watchlist": false,
+  "not_interested": false
+ },
+ "play_season_number": 1,
+ "cast": [
+  {
+   "name": "Rod Serling",
+   "character": "Narrator",
+   "order": 0,
+   "person_id": "154015694843849837",
+   "tmdb_id": "13268",
+   "tvdb_id": "257368",
+   "imdb_id": "nm0785245",
+   "photo_url": "/api/v2/artwork/tmdb/people/13268/profile/w500.2c896a4381aeba5a5e0313ccfc7206fb9147adc50e3e16e03d009c18fad09cfe.webp?sig=redacted",
+   "photo_thumbhash": "GfgJBQBUm5tZCVdoeHppViZ/mAc4"
+  }
+ ],
+ "crew": [
+  {
+   "name": "Buck Houghton",
+   "job": "Producer",
+   "person_id": "154015694843915373",
+   "tmdb_id": "47756",
+   "imdb_id": "nm0396443",
+   "photo_url": "/api/v2/artwork/tmdb/people/47756/profile/w500.dfc752bf36542519d2762222828fa544c9abd43e83544befbb1580f8aeaccf62.webp?sig=redacted",
+   "photo_thumbhash": "KggOBQCHmX95N1eYiHhYdwAAAAAA"
+  },
+  {
+   "name": "Rod Serling",
+   "job": "Producer",
+   "person_id": "154015694843849837",
+   "tmdb_id": "13268",
+   "tvdb_id": "257368",
+   "imdb_id": "nm0785245",
+   "photo_url": "/api/v2/artwork/tmdb/people/13268/profile/w500.2c896a4381aeba5a5e0313ccfc7206fb9147adc50e3e16e03d009c18fad09cfe.webp?sig=redacted",
+   "photo_thumbhash": "GfgJBQBUm5tZCVdoeHppViZ/mAc4"
+  },
+  {
+   "name": "Herbert Hirschman",
+   "job": "Producer",
+   "person_id": "154015694843980909",
+   "tmdb_id": "1211924",
+   "imdb_id": "nm0386619",
+   "photo_url": "/api/v2/artwork/tmdb/people/1211924/profile/w500.f2da3b9ff54f10eea79d1fdf69cebc854caeb3ab95028d7106ecd6a17f71c9d2.webp?sig=redacted",
+   "photo_thumbhash": "IwgOBQBZqX+LR3eWiIl5h8l/SPoX"
+  },
+  {
+   "name": "Rod Serling",
+   "job": "Creator",
+   "person_id": "154015694843849837",
+   "tmdb_id": "13268",
+   "tvdb_id": "257368",
+   "imdb_id": "nm0785245",
+   "photo_url": "/api/v2/artwork/tmdb/people/13268/profile/w500.2c896a4381aeba5a5e0313ccfc7206fb9147adc50e3e16e03d009c18fad09cfe.webp?sig=redacted",
+   "photo_thumbhash": "GfgJBQBUm5tZCVdoeHppViZ/mAc4"
+  }
+ ],
+ "episode_count": 3,
+ "air_date": "1959-10-01",
+ "user_data": {
+  "watched_count": 0,
+  "unplayed_count": 3,
+  "in_progress_count": 1,
+  "played": false
+ },
+ "versions": [],
+ "ratings": [],
+ "subtitles": []
+}

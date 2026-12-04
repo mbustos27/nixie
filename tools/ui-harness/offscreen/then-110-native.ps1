@@ -36,8 +36,10 @@ $snSince = if ($script:snSignedInAt) { $script:snSignedInAt } else { 0 }
 $snStart = [DateTimeOffset]::MinValue
 
 # 1. kept as the Jellyfin token is
-$snKept = Sn-Wait '\[silo\] the native session is kept beside the Jellyfin sign-in' $snStart 60
-Check 'silo-native: the native session is kept beside the Jellyfin sign-in, on this PC' (@($snKept | Where-Object { $_ -match 'on this PC' }).Count -ge 1) ($snKept | Select-Object -First 1)
+# 1.11 (S10): a native sign-in is the session itself ("the native session is the sign-in (kept on this PC)"); 1.10 kept it beside
+# the layer's ("... kept beside the Jellyfin sign-in (on this PC ...)")
+$snKept = Sn-Wait '\[silo\] the native session (is kept beside the Jellyfin sign-in|is the sign-in)' $snStart 60
+Check 'silo-native: the native session is kept on this PC' (@($snKept | Where-Object { $_ -match 'on this PC' }).Count -ge 1) ($snKept | Select-Object -First 1)
 $snSettings = Get-Content -LiteralPath (Join-Path $DataDir 'LocalSettings.json') -Raw -Encoding utf8 | ConvertFrom-Json
 $snUser = @(@($snSettings.Servers | Where-Object { $null -ne $_ })[0].Users | Where-Object { $_.Silo })[0]
 $snBlob = if ($snUser) { [Convert]::FromBase64String([string]$snUser.Silo) } else { [byte[]]@() }
@@ -49,12 +51,28 @@ Check 'silo-native: the settings file holds no token in the clear' (-not ((Get-C
 # 2. the whole reads, both sides
 $snTitles = Sn-Wait 'Library index: \d+ titles in \d+ libraries' $snStart $snIndexSeconds
 Check 'silo-native: the index read every title' ($snTitles.Count -ge 1) ($snTitles | Select-Object -First 1)
-$snWhole = Sn-Wait "Library index: Silo's catalog read whole" $snStart 900
-Check "silo-native: Silo's native catalog was read whole behind the titles" (@($snWhole | Where-Object { $_ -notmatch 'stopped' }).Count -ge 1) ($snWhole | Select-Object -First 1)
-$snSeen = if (($snWhole | Select-Object -First 1) -match 'read whole: (\d+) titles, (\d+) index titles') { [int]$Matches[1] } else { 0 }
-$snPages = (Sn-Routes $snSince 'native-catalog').Count
-$snLeast = [Math]::Ceiling($snSeen / 200.0)
-Check 'silo-native: the whole native read was one page per 200 titles (a few tries more at most)' ($snSeen -gt 0 -and $snPages -ge $snLeast -and $snPages -le $snLeast + 6) "$snPages pages for $snSeen titles (at least $snLeast)"
+# 1.11 (S10, S3's design): on a native sign-in the index's own read IS Silo's catalog (its pages carry the facts), so 1.10's
+# second, native whole read behind the titles is never made; the index's read is the one that must be a page per 200 titles
+$snNative = @(Sn-Lines '\[silo\] the native session is the sign-in').Count -ge 1
+if ($snNative) {
+    $snWhole = @($snTitles)
+    Check "silo-native: Silo's native catalog was read whole (the index's own read, 1.11)" ($snTitles.Count -ge 1) ($snTitles | Select-Object -First 1)
+    $snSeen = if (($snTitles | Select-Object -First 1) -match 'Library index: (\d+) titles in') { [int]$Matches[1] } else { 0 }
+    $snLibs = if (($snTitles | Select-Object -First 1) -match 'titles in (\d+) libraries') { [int]$Matches[1] } else { 1 }
+    # the index's list pages (S3: fixed pages of 200, the fake's native-browse or native-catalog route; Home's and the counts' reads
+    # ask other sizes): a page per 200 titles of each library, so at most one more per library, and a few tries more at most
+    $snPages = @(Get-Requests $snSince | Where-Object { $_.route -in @('native-browse', 'native-catalog') -and "$(@($_.query.limit)[0])" -eq '200' }).Count
+    $snLeast = [Math]::Ceiling($snSeen / 200.0)
+    Check 'silo-native: the whole native read was one page per 200 titles (a few tries more at most)' ($snSeen -gt 0 -and $snPages -ge $snLeast -and $snPages -le $snLeast + $snLibs + 2) "$snPages pages of 200 for $snSeen titles in $snLibs libraries (at least $snLeast)"
+}
+else {
+    $snWhole = Sn-Wait "Library index: Silo's catalog read whole" $snStart 900
+    Check "silo-native: Silo's native catalog was read whole behind the titles" (@($snWhole | Where-Object { $_ -notmatch 'stopped' }).Count -ge 1) ($snWhole | Select-Object -First 1)
+    $snSeen = if (($snWhole | Select-Object -First 1) -match 'read whole: (\d+) titles, (\d+) index titles') { [int]$Matches[1] } else { 0 }
+    $snPages = (Sn-Routes $snSince 'native-catalog').Count
+    $snLeast = [Math]::Ceiling($snSeen / 200.0)
+    Check 'silo-native: the whole native read was one page per 200 titles (a few tries more at most)' ($snSeen -gt 0 -and $snPages -ge $snLeast -and $snPages -le $snLeast + 6) "$snPages pages for $snSeen titles (at least $snLeast)"
+}
 $snBoxes = Sn-Wait "Library index: Silo's box sets" $snStart 600
 $snBoxAsks = (Sn-Routes $snSince 'native-box-set').Count
 Check "silo-native: films' box sets asked within the day's lookups (300)" ($snBoxes.Count -ge 1 -and $snBoxAsks -le 300) "$snBoxAsks asked; $($snBoxes | Select-Object -First 1)"
@@ -76,7 +94,7 @@ Start-App 'relaunch_window_ms'
 $snShell = Wait-Until { $p = [OffscreenUi]::NavPane($script:hwnd, $script:ui.Id); if ($p -and ([OffscreenUi]::NavItem($p, 'Home') -or (Find-Ui -Id 'TopTabsMenu'))) { $p } } -Seconds 90 -PollMs 200
 Check 'silo-native: the relaunch signs in with the remembered sign-in, no page asks' ([bool]$snShell)
 if ($snShell) { $script:navPane = $snShell; $script:page = 'home' }
-$snAgainUsed = Sn-Wait '\[silo\] the kept native session of this server and user is in use again' $snAgain 60
+$snAgainUsed = Sn-Wait '\[silo\] (the kept native session of this server and user is in use again|the native session is the sign-in)' $snAgain 60
 Check 'silo-native: the kept native session is used again after the relaunch' ($snAgainUsed.Count -ge 1)
 $snSaved = Sn-Wait 'Library index: the saved one \(\d+ titles' $snAgain 120
 Check 'silo-native: the saved index shows at once' ($snSaved.Count -ge 1) ($snSaved | Select-Object -First 1)
@@ -90,11 +108,22 @@ foreach ($l in @(Sn-Lines "Library index: (the saved one|Silo's)" | Where-Object
 
 # 3b. Settings, the server's details: the Silo card says where Nixie is signed in to Silo, with Sign out of Silo (and no Sign in too)
 Open-Nav 'Settings'
-$snOut = Wait-Ui -Name 'Sign out of Silo' -Type 'Button' -OffscreenToo -Seconds 20
-Check "silo-native: Settings shows the Silo card with Sign out of Silo" ([bool]$snOut)
-$snWords = Find-Ui -Name 'Signed in to Silo at' -Contains -OffscreenToo
-Check "silo-native: the Silo card says where (Silo's own address)" ([bool]$snWords) $(if ($snWords) { ($snWords.Current.Name -replace 'localhost:\d+', 'localhost:PORT') } else { '' })
-Check 'silo-native: no Sign in to Silo too while signed in to Silo' (-not (Find-Ui -Name 'Sign in to Silo too' -Type 'Button' -OffscreenToo))
+if ($snNative) {
+    # 1.11 (S10, S1's rule): on a native sign-in the Silo card isn't shown: the sign-in is Silo's itself (the card is a Jellyfin
+    # sign-in's Silo extras), so Settings offers neither Sign in to Silo too nor Sign out of Silo (the Account menu signs out)
+    $snSettings = Wait-Ui -Name 'Settings' -Contains -Seconds 20
+    Start-Sleep -Seconds 2
+    Check 'silo-native: Settings opens on a native sign-in' ([bool]$snSettings)
+    Check 'silo-native: no Silo card on a native sign-in (no Sign in to Silo too, no Sign out of Silo)' `
+        (-not (Find-Ui -Name 'Sign in to Silo too' -Type 'Button' -OffscreenToo) -and -not (Find-Ui -Name 'Sign out of Silo' -Type 'Button' -OffscreenToo))
+}
+else {
+    $snOut = Wait-Ui -Name 'Sign out of Silo' -Type 'Button' -OffscreenToo -Seconds 20
+    Check "silo-native: Settings shows the Silo card with Sign out of Silo" ([bool]$snOut)
+    $snWords = Find-Ui -Name 'Signed in to Silo at' -Contains -OffscreenToo
+    Check "silo-native: the Silo card says where (Silo's own address)" ([bool]$snWords) $(if ($snWords) { ($snWords.Current.Name -replace 'localhost:\d+', 'localhost:PORT') } else { '' })
+    Check 'silo-native: no Sign in to Silo too while signed in to Silo' (-not (Find-Ui -Name 'Sign in to Silo too' -Type 'Button' -OffscreenToo))
+}
 Shot 'sn-settings'
 
 # 4. the Collections page at that size

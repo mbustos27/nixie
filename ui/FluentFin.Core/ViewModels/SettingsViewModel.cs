@@ -605,7 +605,7 @@ public partial class SettingsViewModel(ISettings settings, IMpvBackend mpvBacken
 		try
 		{
 			var key = CurrentKey;
-			if (silo is null || SiloShown || titleBar?.User is null || silo.Probed(key)
+			if (silo is null || SiloShown || titleBar?.User is null || SessionInfo.Kind == ServerSessionKind.Silo || silo.Probed(key)
 				|| SmartCollectionServices.Index?.Current?.Entries.FirstOrDefault(x => x.Kind == SmartCollections.IndexKind.Movie) is not { } film
 				|| !silo.MarkProbed(key))
 			{
@@ -628,7 +628,8 @@ public partial class SettingsViewModel(ISettings settings, IMpvBackend mpvBacken
 	{
 		var described = silo?.Describe(CurrentKey);
 		SiloSignedIn = described is not null;
-		SiloShown = silo is not null && titleBar?.User is not null
+		// 1.11 (silo, S1): not on a native Silo sign-in: it is the sign-in itself (the card is for a Jellyfin sign-in's Silo extras)
+		SiloShown = silo is not null && titleBar?.User is not null && SessionInfo.Kind != ServerSessionKind.Silo
 			&& (described is not null || SiloAddress.Length > 0 || Services.ServerKind.IsSilo(jellyfinClient.BaseUrl));
 		SiloStatus = SiloWords(described);
 		OnPropertyChanged(nameof(SiloAddress));

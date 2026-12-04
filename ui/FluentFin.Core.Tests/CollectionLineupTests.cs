@@ -563,7 +563,8 @@ public sealed class CollectionLineupTests(ITestOutputHelper output)
 		// Minor 3: three candidates of one slot, nothing alike (disjoint titles, different decades): the lineup takes as many as
 		// the slot's cap (two "More like", themes and seasonal rows; one of every other), never more. Two started franchises,
 		// two people, two Spotlights: one each
-		var sets = Enumerable.Range(0, 3).Select(i => Films($"{slot} {i}", 12, year: 1940 + (i * 30))).ToList();
+		// 1.10 (silo, B2): a taste cluster holds two played titles (its gate, a category of filters alone's)
+		var sets = Enumerable.Range(0, 3).Select(i => Films($"{slot} {i}", 12, year: 1940 + (i * 30)).Select((x, j) => slot == LineupSlot.Cluster && j >= 10 ? x with { Played = true } : x).ToList()).ToList();
 		var lineup = Assemble(sets.SelectMany(x => x), sets.Select((titles, i) => new LineupCandidate(Of($"{slot}:{i}", SmartCollectionKind.Keyword, titles), slot)));
 
 		Assert.Equal(Math.Min(3, CollectionLineup.Cap(slot)), lineup.Picks.Count(x => x.Slot == slot));

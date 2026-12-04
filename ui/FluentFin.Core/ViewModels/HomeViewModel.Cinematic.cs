@@ -492,9 +492,10 @@ public static class CinematicArtwork
 
 		foreach (var (owner, kind, tag) in candidates)
 		{
-			if (owner is { } item && !string.IsNullOrEmpty(tag))
+			// 1.11 (silo, S0): ServerImages makes it (the same path on Jellyfin; on Silo the signed URL, else the next candidate)
+			if (owner is { } item && !string.IsNullOrEmpty(tag) && ServerImages.ItemImagePath(item, kind, tag, maxWidth) is { } path)
 			{
-				return string.Create(CultureInfo.InvariantCulture, $"/Items/{item:D}/Images/{kind}?tag={Uri.EscapeDataString(tag)}&maxWidth={maxWidth}");
+				return path;
 			}
 		}
 

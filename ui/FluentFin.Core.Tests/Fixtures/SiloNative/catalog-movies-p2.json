@@ -1,0 +1,190 @@
+{
+ "window_cursor": "cursor-1",
+ "items": [
+  {
+   "content_id": "movie-tmdb-603",
+   "play_content_id": "movie-tmdb-603",
+   "type": "movie",
+   "title": "The Matrix",
+   "year": 1999,
+   "runtime": 136,
+   "genres": [
+    "Action",
+    "Science Fiction"
+   ],
+   "keywords": [
+    "man vs machine",
+    "martial arts",
+    "fortune teller",
+    "artificial intelligence (a.i.)",
+    "saving the world",
+    "prophecy",
+    "philosophy",
+    "dystopia",
+    "allegory",
+    "insurgence",
+    "chosen one",
+    "simulated reality",
+    "cyberpunk",
+    "christ allegory",
+    "messiah",
+    "gnosticism",
+    "christ figure",
+    "christian allegory",
+    "bold"
+   ],
+   "studios": [
+    "Village Roadshow Pictures",
+    "Groucho II Film Partnership",
+    "Silver Pictures",
+    "Warner Bros. Pictures"
+   ],
+   "content_rating": "R",
+   "status": "matched",
+   "rating_tmdb": 8.265,
+   "imdb_id": "tt0133093",
+   "tmdb_id": "603",
+   "original_language": "en",
+   "overview": "Set in the 22nd century, The Matrix tells the story of a computer hacker who joins a group of underground insurgents fighting the vast and powerful computers who now rule the earth.",
+   "release_date": "1999-03-31",
+   "added_at": "2026-11-28T12:08:12.903Z",
+   "poster_url": "/api/v2/artwork/tmdb/movies/603/poster/w500.f970d4ff197b63223d1d99255c230e1e2983e165f1746d3ff7635e2568608940.webp?sig=redacted",
+   "poster_thumbhash": "TrgNDQiXaH+Hp2h4eIdnZ7d/egV4",
+   "backdrop_url": "/api/v2/artwork/tmdb/movies/603/backdrop/w1920.d02e2665e17607c3146e74379e5e9bb6d5a348f15591b0718e8626dbb2e1684a.webp?sig=redacted",
+   "backdrop_thumbhash": "7vcVDIL6dIhslYiIhnf6a6qPpw==",
+   "logo_url": "/api/v2/artwork/tmdb/movies/603/logo/w500.88728e001b8971f5d7fe04df92d617ad7e9d706bf1d06992e7e7aefc426b3492.webp?sig=redacted",
+   "overlay_summary": {
+    "resolution": "480p",
+    "audio": "AAC",
+    "audio_channels": "Stereo",
+    "video_codec": "H.264",
+    "container": "MKV",
+    "aspect_ratio": "16:9"
+   },
+   "user_state": {
+    "played": false,
+    "is_favorite": false,
+    "in_watchlist": false,
+    "not_interested": false
+   }
+  },
+  {
+   "content_id": "movie-tmdb-10331",
+   "play_content_id": "movie-tmdb-10331",
+   "type": "movie",
+   "title": "Night of the Living Dead",
+   "year": 1968,
+   "runtime": 96,
+   "genres": [
+    "Horror"
+   ],
+   "keywords": [
+    "sibling relationship",
+    "pennsylvania, usa",
+    "loss of loved one",
+    "gun",
+    "gas station",
+    "cemetery",
+    "cellar",
+    "halloween",
+    "house",
+    "barricade",
+    "zombie",
+    "black and white",
+    "trapped",
+    "bitten",
+    "farm house",
+    "suspenseful",
+    "intense"
+   ],
+   "studios": [
+    "Image Ten"
+   ],
+   "content_rating": "NR",
+   "status": "matched",
+   "rating_tmdb": 7.6,
+   "imdb_id": "tt0063350",
+   "tmdb_id": "10331",
+   "original_language": "en",
+   "overview": "A ragtag group barricade themselves in an old Pennsylvania farmhouse to remain safe from a horde of flesh-eating ghouls ravaging the Northeast.",
+   "release_date": "1968-10-04",
+   "added_at": "2026-11-28T12:08:12.904Z",
+   "poster_url": "/api/v2/artwork/tmdb/movies/10331/poster/w500.59bd3cf608cd8756251d29b10acc6cbd0fcdf214b1fe548e36c50a0bdf2c1fad.webp?sig=redacted",
+   "poster_thumbhash": "zvcJBQAHeHaHKJiHiWSYaPtqvJ/G",
+   "backdrop_url": "/api/v2/artwork/tmdb/movies/10331/backdrop/w1920.6c7e053dd20e6d4f568ccece16fe67d19c679034628c1cf352d511ec7ae65cd0.webp?sig=redacted",
+   "backdrop_thumbhash": "0xcODIheUIhcd5kxqYUwMEn6tw==",
+   "logo_url": "/api/v2/artwork/tmdb/movies/10331/logo/w500.42194c38664cdf9d773cb1d144f203ad11a9d5c0ae2d834b2f1f61b48485b95f.webp?sig=redacted",
+   "overlay_summary": {
+    "resolution": "480p",
+    "audio": "AAC",
+    "audio_channels": "Stereo",
+    "video_codec": "H.264",
+    "container": "MKV",
+    "aspect_ratio": "16:9"
+   },
+   "user_state": {
+    "played": false,
+    "is_favorite": false,
+    "in_watchlist": false,
+    "not_interested": false
+   }
+  },
+  {
+   "content_id": "movie-tmdb-45745",
+   "play_content_id": "movie-tmdb-45745",
+   "type": "movie",
+   "title": "Sintel",
+   "year": 2010,
+   "runtime": 14,
+   "genres": [
+    "Animation",
+    "Fantasy",
+    "Adventure"
+   ],
+   "keywords": [
+    "pet",
+    "dragon",
+    "blender",
+    "short film"
+   ],
+   "studios": [
+    "Blender Foundation"
+   ],
+   "content_rating": "PG",
+   "status": "matched",
+   "rating_tmdb": 7.322,
+   "imdb_id": "tt1727587",
+   "tmdb_id": "45745",
+   "original_language": "en",
+   "overview": "A wandering warrior finds an unlikely friend in the form of a young dragon. The two develop a close bond, until one day the dragon is snatched away. She then sets out on a relentless quest to reclaim her friend, finding in the end that her quest exacts a far greater price than she had ever imagined.",
+   "release_date": "2010-09-30",
+   "added_at": "2026-11-28T12:08:12.901Z",
+   "poster_url": "/api/v2/artwork/tmdb/movies/45745/poster/w500.f05f9899b4c856f21c64cc030c978cd536d7f4deb3a368df3a27bbce086b7a66.webp?sig=redacted",
+   "poster_thumbhash": "1TgODQJGh293aGiHaYhniCYPUfJT",
+   "backdrop_url": "/api/v2/artwork/tmdb/movies/45745/backdrop/w1920.cab16c898e24f971038df012adbf6988abd80bc3704d2074470c1ab7208d6e30.webp?sig=redacted",
+   "backdrop_thumbhash": "0SgGFIRYf7R2mYhjankIWoOgNQ==",
+   "logo_url": "/api/v2/artwork/tmdb/movies/45745/logo/w500.978ea569d130beb56885b90081be009f67b65e6732a856f82c36788b8dabcbf4.webp?sig=redacted",
+   "overlay_summary": {
+    "resolution": "480p",
+    "audio": "AAC",
+    "audio_channels": "Stereo",
+    "video_codec": "H.264",
+    "container": "MKV",
+    "aspect_ratio": "16:9",
+    "multi_sub": true
+   },
+   "user_state": {
+    "played": false,
+    "is_favorite": false,
+    "in_watchlist": false,
+    "not_interested": false
+   }
+  }
+ ],
+ "page": {
+  "next_cursor": "cursor-3",
+  "has_more": true
+ },
+ "total": 0,
+ "total_exact": false
+}

@@ -53,7 +53,7 @@ param(
     [switch]$SaveTimings,
     # the release build's budget for the gate's real time (minutes; 1.7.5: 2 h, the coordinator's decision): the plan says when it doesn't fit
     [int]$Budget = 120,
-    # also the entries marked Tier = 'nightly' (a release build runs the rest)
+    # also the entries marked Tier = 'nightly' (a release build runs the rest; a 'held' entry runs only by name, -Checks)
     [switch]$Nightly,
     # NAME=value for every job (a script's parts for a revert run: -JobEnv GATE_SI_PARTS=qc). The caller's own shell
     # variables never reach a job (below); this is the way to give one
@@ -94,7 +94,7 @@ function Read-GateManifests([string]$Folder) {
                 Fails173 = "$($c.Fails173)"; Script = "$($c.Script)"; Args = $(if ($c.Args) { $c.Args } else { @{} })
                 RunArgs = $(if ($c.RunArgs) { $c.RunArgs } else { @{} }); Tier = $(if ($c.Tier) { "$($c.Tier)" } else { 'release' }); File = $f.Name
             }
-            if ($e.Tier -notin @('release', 'nightly')) { $problems.Add("${where}: Tier must be 'release' (every release build, the default) or 'nightly'") }
+            if ($e.Tier -notin @('release', 'nightly', 'held')) { $problems.Add("${where}: Tier must be 'release' (every release build, the default), 'nightly' or 'held' (only by name)") }
             if ($e.RunArgs -isnot [hashtable]) { $problems.Add("${where}: RunArgs must be @{ Name = value }") }
             else { foreach ($k in $e.RunArgs.Keys) { if ($RunArgKeys -notcontains $k) { $problems.Add("${where}: RunArgs '$k' (run-offscreen.ps1's: $($RunArgKeys -join ', '))") } } }
             if ($e.Id -notmatch '^[a-z0-9]+(-[a-z0-9]+)*$') { $problems.Add("${where}: Id '$($e.Id)' is not [a-z0-9-]") }
@@ -151,10 +151,11 @@ try {
     $classFilter = @(Split-List $Classes | ForEach-Object { [int]$_ })
     foreach ($t in $Themes) { if ($AllThemes -notcontains $t) { throw "-Themes: '$t' is no theme ($($AllThemes -join ', '))" } }
     foreach ($id in $Checks) { if (-not @($entries | Where-Object { $_.Id -eq $id }).Count) { throw "-Checks: no check '$id' in $manifestDir (run-gate.ps1 -List)" } }
-    # a nightly entry runs when asked by name (-Checks) or with -Nightly
+    # a nightly entry runs when asked by name (-Checks) or with -Nightly; a held one (1.11: a set waiting for its feature) only by name
     $chosen = @($entries | Where-Object {
             (-not $Checks.Count -or $Checks -contains $_.Id) -and (-not $Owners.Count -or $Owners -contains $_.Owner) -and
-            (-not $classFilter.Count -or $classFilter -contains $_.Class) -and ($_.Tier -eq 'release' -or $Nightly -or $Checks -contains $_.Id) })
+            (-not $classFilter.Count -or $classFilter -contains $_.Class) -and
+            ($_.Tier -eq 'release' -or ($Nightly -and $_.Tier -eq 'nightly') -or $Checks -contains $_.Id) })
 
     # each job's own run time, measured before (seconds): "<id>|<theme>" -> seconds, from timings.json and -Timings gate.json files
     $timingsFile = Join-Path $PSScriptRoot 'timings.json'

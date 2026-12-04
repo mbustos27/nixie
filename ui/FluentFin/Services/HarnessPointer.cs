@@ -61,6 +61,12 @@ public static class HarnessPointer
 		/// the UI thread draws, 2 stops and logs them ("[harness] frames: ..."). No point needed.
 		/// </summary>
 		Frames = 9,
+		/// <summary>
+		/// Nixie 1.11 (silo, S9; the review): the window's named pictures logged ("[harness] pictures: ..."): each Image's control and name,
+		/// its effective opacity (its own times its ancestors'), whether it and they are shown, and its bitmap's decoded size. The heroes
+		/// fade in on ImageOpened; a Silo picture is filled after it is attached (SetSourceAsync). No point needed.
+		/// </summary>
+		Pictures = 10,
 	}
 
 	/// <summary>Whether the hook listens: never in a release package, otherwise only with <see cref="Variable"/> exactly 1.</summary>
@@ -136,6 +142,13 @@ public static class HarnessPointer
 					HarnessFrames.Log(Log(), HarnessFrames.Stop());
 				}
 
+				return;
+			}
+
+			// 1.11 (silo, S9): the named pictures and how they are drawn (no point)
+			if (kind is Kind.Pictures)
+			{
+				Log().LogInformation("[harness] pictures: {Pictures}", Pictures(content));
 				return;
 			}
 
@@ -322,6 +335,47 @@ public static class HarnessPointer
 		}
 
 		return null;
+	}
+
+	// 1.11 (silo, S9): "Owner.Name opacity 1 shown 1920x1080; ..." for every named Image with a bitmap (the cards' own Image and Blur
+	// left out: there are hundreds), at most 40
+	private static string Pictures(UIElement content)
+	{
+		var found = new List<string>();
+		var stack = new Stack<DependencyObject>();
+		stack.Push(content);
+		while (stack.Count > 0 && found.Count < 40)
+		{
+			var node = stack.Pop();
+			if (node is Image { Name.Length: > 0 } image && image.Name is not ("Image" or "Blur") && image.Source is Microsoft.UI.Xaml.Media.Imaging.BitmapSource bitmap)
+			{
+				var opacity = 1.0;
+				var shown = true;
+				var owner = "";
+				for (var up = (DependencyObject)image; up is not null; up = VisualTreeHelper.GetParent(up))
+				{
+					if (up is UIElement element)
+					{
+						opacity *= element.Opacity;
+						shown &= element.Visibility == Visibility.Visible;
+					}
+
+					if (owner.Length == 0 && !ReferenceEquals(up, image) && up is UserControl control)
+					{
+						owner = control.GetType().Name;
+					}
+				}
+
+				found.Add(FormattableString.Invariant($"{owner}.{image.Name} opacity {opacity:0.##} {(shown ? "shown" : "hidden")} {bitmap.PixelWidth}x{bitmap.PixelHeight}"));
+			}
+
+			for (var i = VisualTreeHelper.GetChildrenCount(node) - 1; i >= 0; i--)
+			{
+				stack.Push(VisualTreeHelper.GetChild(node, i));
+			}
+		}
+
+		return found.Count == 0 ? "none" : string.Join("; ", found);
 	}
 
 	private static string Describe(UIElement? element) => element switch

@@ -14,8 +14,10 @@ using Moq;
 namespace FluentFin.Tests;
 
 /// <summary>
-/// Nixie 1.9.1 (silo, step 2a): a Silo server's own address signs in natively and hands off to its Jellyfin layer. Silo's answers are
-/// built from the contract (briefs/silo: auth-api.md, device-login.md; the OpenAPI's schemas), with the QA server's behaviour checked live.
+/// Nixie 1.9.1 (silo, step 2a): a Silo server's own address signs in natively. Silo's answers are built from the contract (briefs/silo:
+/// auth-api.md, device-login.md; the OpenAPI's schemas), with the QA server's behaviour checked live. Nixie 1.11 (silo, S1): the sign-in is
+/// the app's session (<see cref="IJellyfinAuthenticationService.SignInToSilo"/>): the contract is checked first, and nothing is asked of
+/// Silo's Jellyfin-compatible layer (2a's handoff and its address steps are gone).
 /// </summary>
 public sealed class Silo2aTests
 {
@@ -36,6 +38,9 @@ public sealed class Silo2aTests
 		public string PublicUrl = Jellyfin;
 		public bool PasswordLoginAvailable;
 		public bool PinValid = true;
+		public bool PinLocked; // 1.11 (S1): five wrong PINs: 429 with Retry-After
+		public int UpgradeStatus; // 1.11 (S1): 410 or 426 client_upgrade_required on every route
+		public string SystemInfo = """{"server_version":"1.0.0","api_major":2,"contract_digest":"x","links":{}}""";
 		public int ApproveStatus = 200;
 		public readonly Queue<string> Polls = new();
 		public int Logins;
@@ -55,18 +60,27 @@ public sealed class Silo2aTests
 				request.Headers.TryGetValues("X-Profile-Id", out var p) ? p.Single() : null,
 				request.Headers.TryGetValues("X-Profile-Token", out var t) ? t.Single() : null, body));
 			HttpResponseMessage Json(HttpStatusCode status, string json) => new(status) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+			if (UpgradeStatus is 410 or 426)
+			{
+				return Json((HttpStatusCode)UpgradeStatus, """{"type":"https://siloserver.org/docs/api/v2/problems/client_upgrade_required","status":426}""");
+			}
+
 			return path switch
 			{
-				"/api/v2/system/info" => Json(HttpStatusCode.OK, """{"server_version":"1.0.0","api_major":2,"contract_digest":"x","links":{}}"""),
+				"/api/v2/system/info" => Json(HttpStatusCode.OK, SystemInfo),
+				"/api/v2/system/identity" => Json(HttpStatusCode.OK, """{"server_id":"4ce4148b-0000-0000-0000-000000000111"}"""),
+				"/api/v2/theme/branding" => Json(HttpStatusCode.OK, """{"server_name":"Den Silo","storage_available":true}"""),
+				"/api/v2/account/me" => Json(HttpStatusCode.OK, """{"id":"acct-1","username":"qa"}"""),
 				"/api/v2/auth/login" when LoginReadFails is not null => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ThrowingContent(LoginReadFails) },
 				"/api/v2/auth/login" when LoginBody is not null => Json(HttpStatusCode.OK, LoginBody),
-				"/api/v2/auth/login" when LoginStatus == 200 => Json(HttpStatusCode.OK, $$$"""{"access_token":"{{{LastToken = "native-token-" + ++Logins}}}","refresh_token":"r","expires_in":900,"user":{"id":"u","username":"u"}}"""),
+				"/api/v2/auth/login" when LoginStatus == 200 => Json(HttpStatusCode.OK, $$$"""{"access_token":"{{{LastToken = "native-token-" + ++Logins}}}","refresh_token":"r","expires_in":900,"user":{"id":"acct-1","username":"qa"}}"""),
 				"/api/v2/auth/login" => Throttle((HttpStatusCode)LoginStatus),
 				"/api/v2/auth/device/start" => Json(HttpStatusCode.Created, """{"device_code":"dc","user_code":"4821-7730","verification_uri":"http://silo.test:8290/activate","expires_in":900,"interval":1}"""),
 				"/api/v2/auth/device/poll" when PollBusy is { } busy => Throttle((HttpStatusCode)busy, PollBusyRetryAfter),
 				"/api/v2/auth/device/cancel" => Json(HttpStatusCode.OK, """{"status":"canceled"}"""),
 				"/api/v2/auth/device/poll" => Json(HttpStatusCode.OK, Polls.Count > 0 ? Polls.Dequeue() : """{"status":"pending","poll_after":1}"""),
 				"/api/v2/profiles" => Json(HttpStatusCode.OK, ProfilesRaw ?? ProfilesJson),
+				"/api/v2/profiles/p2/verify-pin" when PinLocked => Throttle((HttpStatusCode)429, "240"),
 				"/api/v2/profiles/p2/verify-pin" => Json(HttpStatusCode.OK, PinValid ? """{"valid":true,"profile_token":"pt","expires_at":null}""" : """{"valid":false,"expires_at":null}"""),
 				"/api/v2/compat/connect-info" when ConnectInfoRaw is not null => Json(HttpStatusCode.OK, ConnectInfoRaw),
 				"/api/v2/compat/connect-info" => Json(HttpStatusCode.OK, $$$"""{"jellyfin":{"enabled":{{{JellyfinEnabled.ToString().ToLowerInvariant()}}},"pending_restart":false,"public_url":"{{{PublicUrl}}}","server_name":"Silo"},"account":{"password_login_available":{{{PasswordLoginAvailable.ToString().ToLowerInvariant()}}},"directory_login_available":false}}"""),
@@ -122,8 +136,8 @@ public sealed class Silo2aTests
 	{
 		public FakeSilo Server { get; } = new();
 		public Mock<IJellyfinAuthenticationService> Auth { get; } = new();
-		public List<string> JellyfinAsked { get; } = [];
-		public bool JellyfinAnswers = true;
+		public List<(SavedServer Server, SiloKept Session, string SavedName, bool Remember)> SignedIn { get; } = []; // 1.11 (S1): what became the session
+		public string? SignInError; // what the auth service answers (null: it worked)
 		public SavedServer? Saved;
 		public string? SavedSiloUrl;
 		public SiloSignInViewModel Vm { get; }
@@ -134,19 +148,17 @@ public sealed class Silo2aTests
 
 		public Run(Action<Mock<IJellyfinAuthenticationService>>? setup = null, Func<TimeSpan, CancellationToken, Task>? delay = null)
 		{
-			Auth.Setup(x => x.GetQuickConnectCode(It.IsAny<SavedServer>())).ReturnsAsync(new QuickConnectResult { Code = "123456", Secret = "sec" });
-			Auth.Setup(x => x.CheckQuickConnectStatus(It.IsAny<SavedServer>(), It.IsAny<QuickConnectResult>())).ReturnsAsync(new QuickConnectResult { Code = "123456", Secret = "sec", Authenticated = true });
-			Auth.Setup(x => x.Authenticate(It.IsAny<SavedServer>(), It.IsAny<QuickConnectResult>(), false)).ReturnsAsync(true);
+			Auth.Setup(x => x.SignInToSilo(It.IsAny<SavedServer>(), It.IsAny<SiloKept>(), It.IsAny<string>(), It.IsAny<bool>()))
+				.Returns((SavedServer server, SiloKept session, string name, bool remember) =>
+				{
+					SignedIn.Add((server, session, name, remember));
+					return Task.FromResult(SignInError);
+				});
 			setup?.Invoke(Auth);
 			Vm = new SiloSignInViewModel(Auth.Object, Log)
 			{
 				CreateApi = address => new SiloApi(new HttpClient(Server), address),
-				PublicInfo = (url, _) =>
-				{
-					JellyfinAsked.Add(url);
-					return Task.FromResult<(PublicSystemInfo?, string?)>(JellyfinAnswers ? (new PublicSystemInfo { Id = "jf-id", ServerName = "Home" }, null) : (null, "no"));
-				},
-				BuildServer = (url, info) => new SavedServer { Id = info.Id ?? "", DisplayName = info.ServerName ?? "", PublicUrl = url },
+				BuildServer = (url, id, name) => new SavedServer { Id = id ?? "", DisplayName = name, PublicUrl = url },
 				CommitServer = (server, silo) =>
 				{
 					SavedSiloUrl = silo;
@@ -180,7 +192,7 @@ public sealed class Silo2aTests
 	public async Task Detect_IsSilosJson_NotAJellyfin404_NotAWebPage()
 	{
 		var server = new FakeSilo();
-		Assert.Equal(new SiloSystemInfo("1.0.0", 2), await new SiloApi(new HttpClient(server), Silo).DetectAsync());
+		Assert.Equal(new SiloSystemInfo("1.0.0", 2) { ContractDigest = "x" }, await new SiloApi(new HttpClient(server), Silo).DetectAsync());
 		Assert.Null(await new SiloApi(new HttpClient(new Fixed(HttpStatusCode.NotFound, "text/plain", "")), Silo).DetectAsync());
 		Assert.Null(await new SiloApi(new HttpClient(new Fixed(HttpStatusCode.OK, "text/html", "<html>Silo</html>")), Silo).DetectAsync());
 		Assert.Null(await new SiloApi(new HttpClient(new Fixed(HttpStatusCode.OK, "application/json", """{"Version":"10.9"}""")), Silo).DetectAsync());
@@ -192,38 +204,42 @@ public sealed class Silo2aTests
 			Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, type) });
 	}
 
+	// the calls whose only use is Silo's Jellyfin layer: never made on the native path (the coordinator's rule; S8's counter's "handoff")
+	private static readonly string[] Layer = ["/api/v2/compat/connect-info", "/api/v2/auth/device/approve-handoff"];
+
 	[Fact]
-	public async Task ByPassword_SignsInThroughTheJellyfinAddress_ByQuickConnectApprovedNatively_ThenEndsTheNativeSession()
+	public async Task ByPassword_TheNativeSignIn_IsTheSession_NothingIsAskedOfTheLayer_AndTheTokensAreHandedOverNotEnded()
 	{
 		var run = new Run();
 
 		await run.PasswordSignIn();
 
-		Assert.Equal([Jellyfin], run.JellyfinAsked); // the one check of public_url
+		var (server, session, name, remember) = Assert.Single(run.SignedIn);
+		Assert.Equal((run.Server.LastToken, "r", "acct-1", "p1"), (session.AccessToken, session.RefreshToken, session.AccountId, session.ProfileId));
+		Assert.Equal((Silo, (string?)null, "Main"), (session.SiloUrl, session.ProfileName, session.PrimaryName));
+		Assert.Equal(DateTimeOffset.UnixEpoch.AddSeconds(900), session.AccessExpires);
+		Assert.Equal(("qa", false), (name, remember));
+		Assert.Equal(("4ce4148b-0000-0000-0000-000000000111", "Den Silo", Silo), (server.Id, server.DisplayName, server.PublicUrl)); // the native identity, its name
+		Assert.Same(server, run.Saved);
 		Assert.Equal(Silo, run.SavedSiloUrl);
-		Assert.Equal(Jellyfin, run.Saved!.PublicUrl);
-		var approve = Assert.Single(run.Server.Requests, x => x.Path == "/api/v2/auth/device/approve-handoff");
-		Assert.Equal(run.Server.LastToken, approve.Bearer);
-		Assert.Equal("p1", approve.Profile);
-		Assert.Contains("\"code\":\"123456\"", approve.Body);
-		Assert.DoesNotContain("sec", approve.Body); // the Jellyfin secret never goes to Silo
-		run.Auth.Verify(x => x.Authenticate(run.Saved!, It.Is<QuickConnectResult>(r => r.Authenticated == true), false), Times.Once);
-		run.Auth.Verify(x => x.Authenticate(It.IsAny<SavedServer>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>()), Times.Never);
-		Assert.True(run.Server.Called("/api/v2/auth/logout"));
-		Assert.Equal(run.Server.LastToken, run.Server.Requests.Last(x => x.Path == "/api/v2/auth/logout").Bearer);
+		Assert.DoesNotContain(run.Server.Requests, x => Layer.Contains(x.Path)); // 2a's handoff is gone
+		Assert.False(run.Server.Called("/api/v2/auth/logout")); // the session is the sign-in's now
 		Assert.False(run.Vm.IsOpen);
 		Assert.False(run.Vm.HasError);
-		// the password went to Silo's login once, and nowhere else
+		// the contract first, then the sign-in; the password went to Silo's login once, and nowhere else
+		Assert.Equal(["/api/v2/system/info", "/api/v2/auth/login"], run.Server.Requests.Take(2).Select(x => x.Path));
 		Assert.Equal(["/api/v2/auth/login"], run.Server.Requests.Where(x => x.Body.Contains("hunter2-secret")).Select(x => x.Path));
 		Assert.Equal("", run.Vm.Password);
+		run.Auth.Verify(x => x.Authenticate(It.IsAny<SavedServer>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>()), Times.Never);
+		run.Auth.Verify(x => x.GetQuickConnectCode(It.IsAny<SavedServer>()), Times.Never);
 	}
 
 	[Fact]
-	public async Task ByDeviceCode_ShowsTheCodeAndLink_WaitsForApproval_ThenGoesOn_WithTheProfileItWasApprovedFor()
+	public async Task ByDeviceCode_ShowsTheCodeAndLink_WaitsForApproval_ThenGoesOn_WithTheProfileItWasApprovedFor_Named()
 	{
 		var run = new Run();
 		run.Server.Polls.Enqueue("""{"status":"pending","poll_after":1}""");
-		run.Server.Polls.Enqueue("""{"status":"consumed","poll_after":1,"profile_id":"p1","profile_token":"","tokens":{"access_token":"dev-token","refresh_token":"r","expires_in":900,"user":{"id":"u","username":"u"}}}""");
+		run.Server.Polls.Enqueue("""{"status":"consumed","poll_after":1,"profile_id":"p1","profile_token":"","tokens":{"access_token":"dev-token","refresh_token":"r","expires_in":900,"user":{"id":"acct-1","username":"qa"}}}""");
 		var shown = new List<(string Code, string Link, string Spoken)>();
 		run.Vm.PropertyChanged += (_, e) =>
 		{
@@ -238,11 +254,29 @@ public sealed class Silo2aTests
 		Assert.Equal("4821 7730", shown[0].Code);
 		Assert.Equal("4 8 2 1 7 7 3 0", shown[0].Spoken);
 		Assert.Equal(2, run.Server.Requests.Count(x => x.Path == "/api/v2/auth/device/poll"));
-		Assert.Equal("dev-token", run.Server.Requests.Single(x => x.Path == "/api/v2/auth/device/approve-handoff").Bearer);
+		var (_, session, name, _) = Assert.Single(run.SignedIn);
+		Assert.Equal(("dev-token", "acct-1", "p1", "Main"), (session.AccessToken, session.AccountId, session.ProfileId, session.PrimaryName));
+		Assert.Equal("qa", name);
 		Assert.False(run.Vm.IsOpen);
 		Assert.Equal("", run.Vm.UserCode);
-		Assert.False(run.Server.Called("/api/v2/profiles")); // the approval named the profile
-		Assert.True(run.Server.Called("/api/v2/auth/logout"));
+		Assert.False(run.Server.Called("/api/v2/auth/logout"));
+		Assert.DoesNotContain(run.Server.Requests, x => Layer.Contains(x.Path));
+	}
+
+	// the base merge's find: a code approved for a profile named only its id, so the sign-in was saved as the primary's
+	[Fact]
+	public async Task ByDeviceCode_ApprovedForAnotherProfile_SavesThatProfilesName()
+	{
+		var run = new Run();
+		run.Server.ProfilesJson = TwoProfiles;
+		run.Server.Polls.Enqueue("""{"status":"approved","poll_after":1,"profile_id":"p2","profile_token":"pt","tokens":{"access_token":"dev-token","refresh_token":"r","expires_in":900,"user":{"id":"acct-1","username":"qa"}}}""");
+
+		await run.Vm.UseCodeCommand.ExecuteAsync(null);
+
+		var (_, session, name, _) = Assert.Single(run.SignedIn);
+		Assert.Equal(("p2", "locked", "pt", (string?)null), (session.ProfileId, session.ProfileName, session.ProfileToken, session.PrimaryName));
+		Assert.Equal("qa#locked", name); // as the layer named that profile's user: a 1.10 entry of it is replaced, its files found
+		Assert.Single(run.Server.Requests, x => x.Path == "/api/v2/profiles");
 	}
 
 	[Theory]
@@ -259,70 +293,57 @@ public sealed class Silo2aTests
 		Assert.True(run.Vm.ShowForm);
 		Assert.Equal("", run.Vm.UserCode);
 		Assert.True(run.Vm.IsOpen);
-		Assert.Empty(run.JellyfinAsked);
-	}
-
-	[Fact]
-	public async Task WhenTheJellyfinLayerIsOff_ItSaysSo_AndAsksNothingElse()
-	{
-		var run = new Run();
-		run.Server.JellyfinEnabled = false;
-
-		await run.PasswordSignIn();
-
-		Assert.Equal(SiloSignInViewModel.LayerOff, run.Vm.ErrorMessage);
-		Assert.Empty(run.JellyfinAsked);
-		Assert.Null(run.Saved);
-		Assert.False(run.Server.Called("/api/v2/auth/device/approve-handoff"));
-		Assert.True(run.Server.Called("/api/v2/auth/logout"));
-		Assert.False(run.Vm.NeedsJellyfinAddress); // nothing the user can type changes it
-		Assert.DoesNotContain("your server", run.Vm.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+		Assert.Empty(run.SignedIn);
 	}
 
 	[Theory]
-	[InlineData("")]
-	[InlineData("not a url")]
-	[InlineData(Jellyfin)] // a container's port nobody can reach: it does not answer as Jellyfin
-	public async Task AMissingOrWrongPublicUrl_IsSaid_AndTheUserTypesTheJellyfinAddress_WhichThenSignsIn(string publicUrl)
+	[InlineData(426)]
+	[InlineData(410)]
+	public async Task AServerThatWantsANewerNixie_SaysUpdateNixie_AndNoPasswordIsSent(int status)
 	{
 		var run = new Run();
-		run.Server.PublicUrl = publicUrl;
-		run.JellyfinAnswers = publicUrl != Jellyfin;
+		run.Server.UpgradeStatus = status;
+		using var signal = SiloUpgrade.ForTests();
 
 		await run.PasswordSignIn();
 
-		Assert.Equal(SiloSignInViewModel.NoAddress, run.Vm.ErrorMessage);
-		Assert.True(run.Vm.NeedsJellyfinAddress);
-		Assert.False(run.Vm.ShowForm);
-		Assert.Equal(publicUrl.StartsWith("http") ? [Jellyfin] : [], run.JellyfinAsked); // never more than the one check of the hint
-		Assert.False(run.Server.Called("/api/v2/auth/logout")); // the native session waits for the address
+		Assert.True(SiloUpgrade.Raised); // S2's signal, raised from the sign-in too
+		Assert.Equal(SiloContract.UpdateNixie, run.Vm.ErrorMessage);
+		Assert.Equal(["/api/v2/system/info"], run.Server.Requests.Select(x => x.Path));
+		Assert.True(run.Vm.ShowForm);
+		Assert.Empty(run.SignedIn);
 
-		run.JellyfinAnswers = true;
-		run.Vm.JellyfinAddress = "http://typed.test:8096/";
-		await run.Vm.UseAddressCommand.ExecuteAsync(null);
+		var code = new Run();
+		code.Server.UpgradeStatus = status;
+		await code.Vm.UseCodeCommand.ExecuteAsync(null);
+		Assert.Equal(SiloContract.UpdateNixie, code.Vm.ErrorMessage);
+		Assert.False(code.Server.Called("/api/v2/auth/device/start"));
+	}
 
-		Assert.Equal("http://typed.test:8096", run.Saved!.PublicUrl);
-		Assert.Contains("Asking Silo for its address for apps like Nixie…", run.Statuses);
-		Assert.Contains("Signing in through Silo's address for apps like Nixie…", run.Statuses);
-		Assert.DoesNotContain(run.Statuses, s => s.Contains("jellyfin", StringComparison.OrdinalIgnoreCase));
-		Assert.False(run.Vm.IsOpen);
-		Assert.True(run.Server.Called("/api/v2/auth/logout"));
+	[Theory]
+	[InlineData(3, SiloContract.UpdateNixie)]
+	[InlineData(1, SiloContract.ServerTooOld)]
+	public async Task OnlyApiMajor2_IsSignedInTo(int major, string words)
+	{
+		var run = new Run();
+		run.Server.SystemInfo = $$$"""{"server_version":"x","api_major":{{{major}}},"contract_digest":"x","links":{}}""";
+
+		await run.PasswordSignIn();
+
+		Assert.Equal(words, run.Vm.ErrorMessage);
+		Assert.False(run.Server.Called("/api/v2/auth/login"));
 	}
 
 	[Fact]
-	public async Task AWrongTypedJellyfinAddress_SaysSo_AndAsksAgain()
+	public async Task AContractThatDiffers_IsLogged_AndTheSignInGoesOn()
 	{
 		var run = new Run();
-		run.Server.PublicUrl = "";
+		run.Server.SystemInfo = """{"server_version":"newer","api_major":2,"contract_digest":"0000","links":{}}""";
+
 		await run.PasswordSignIn();
-		run.JellyfinAnswers = false;
-		run.Vm.JellyfinAddress = "http://typed.test:1";
 
-		await run.Vm.UseAddressCommand.ExecuteAsync(null);
-
-		Assert.Equal("typed.test:1 didn't answer as Silo's address for apps like Nixie. Check the address and port, then try again.", run.Vm.ErrorMessage);
-		Assert.True(run.Vm.NeedsJellyfinAddress);
-		Assert.Null(run.Saved);
+		Assert.Single(run.SignedIn);
+		Assert.Contains(run.Log.Lines, line => line.Contains("contract differs", StringComparison.Ordinal));
 	}
 
 	[Fact]
@@ -337,7 +358,7 @@ public sealed class Silo2aTests
 		Assert.True(run.Vm.ShowForm);
 		Assert.Equal("hunter2-secret", run.Vm.Password); // the box still holds it, so Sign in works again
 		Assert.True(run.Vm.SignInCommand.CanExecute(null));
-		Assert.Equal(["/api/v2/auth/login"], run.Server.Requests.Select(x => x.Path));
+		Assert.Equal(["/api/v2/system/info", "/api/v2/auth/login"], run.Server.Requests.Select(x => x.Path));
 	}
 
 	[Fact]
@@ -354,17 +375,16 @@ public sealed class Silo2aTests
 	}
 
 	[Fact]
-	public async Task APinProfile_AsksWhichProfile_ThenItsPin_AWrongPinIsSaid_TheRightOneApprovesWithItsToken()
+	public async Task APinProfile_AsksWhichProfile_ThenItsPin_AWrongPinIsSaid_TheRightOneSignsInWithItsProof()
 	{
 		var run = new Run();
-		run.Server.ProfilesJson = """{"items":[{"id":"p1","name":"Main","has_pin":false,"is_primary":true},{"id":"p2","name":"locked","has_pin":true,"is_primary":false}]}""";
+		run.Server.ProfilesJson = TwoProfiles;
 
 		await run.PasswordSignIn();
 
 		Assert.True(run.Vm.ChoosingProfile);
 		Assert.Equal(["Main", "locked"], run.Vm.Profiles.Select(x => x.Name));
 		Assert.False(run.Vm.ShowPin); // the primary one has none
-		Assert.Empty(run.JellyfinAsked);
 
 		run.Vm.SelectedProfile = run.Vm.Profiles[1];
 		Assert.True(run.Vm.ShowPin);
@@ -374,16 +394,43 @@ public sealed class Silo2aTests
 
 		Assert.Equal(SiloSignInViewModel.WrongPin, run.Vm.ErrorMessage);
 		Assert.True(run.Vm.ChoosingProfile);
-		Assert.False(run.Server.Called("/api/v2/auth/device/approve-handoff"));
+		Assert.Empty(run.SignedIn);
+		Assert.Single(run.Server.Requests, x => x.Path == "/api/v2/profiles/p2/verify-pin"); // never retried by itself
 
 		run.Server.PinValid = true;
 		run.Vm.Pin = "1234";
 		await run.Vm.ContinueCommand.ExecuteAsync(null);
 
-		var approve = Assert.Single(run.Server.Requests, x => x.Path == "/api/v2/auth/device/approve-handoff");
-		Assert.Equal("p2", approve.Profile);
-		Assert.Equal("pt", approve.ProfileToken);
+		var (_, session, name, _) = Assert.Single(run.SignedIn);
+		Assert.Equal(("p2", "pt", "locked"), (session.ProfileId, session.ProfileToken, session.ProfileName));
+		Assert.Equal("qa#locked", name);
 		Assert.False(run.Vm.IsOpen);
+	}
+
+	[Fact]
+	public async Task FiveWrongPins_LockTheProfile_TheWordsSayHowLong_AndTheCheckIsNeverRetried()
+	{
+		var run = new Run();
+		var budget = SiloBudget.Fresh(); // one budget for the panel's requests, as the app has it
+		run.Vm.CreateApi = address => new SiloApi(new HttpClient(run.Server), address, budget);
+		run.Server.ProfilesJson = TwoProfiles;
+		await run.PasswordSignIn();
+		run.Vm.SelectedProfile = run.Vm.Profiles[1];
+		run.Server.PinLocked = true;
+		run.Vm.Pin = "1234";
+
+		await run.Vm.ContinueCommand.ExecuteAsync(null);
+
+		Assert.Equal(SiloSignInViewModel.PinLocked(TimeSpan.FromSeconds(240)), run.Vm.ErrorMessage);
+		Assert.Contains("about 4 minutes", run.Vm.ErrorMessage, StringComparison.Ordinal);
+		Assert.True(run.Vm.ChoosingProfile); // the choice stays: another profile can be picked
+		Assert.Single(run.Server.Requests, x => x.Path == "/api/v2/profiles/p2/verify-pin");
+		Assert.False(run.Server.Called("/api/v2/auth/logout"));
+
+		// the review's Major 3: the lockout is that profile's alone: another one signs in at once (it sat at "Opening Silo…" for 4 minutes)
+		run.Vm.SelectedProfile = run.Vm.Profiles[0];
+		await run.Vm.ContinueCommand.ExecuteAsync(null).WaitAsync(TimeSpan.FromSeconds(5));
+		Assert.Equal("p1", Assert.Single(run.SignedIn).Session.ProfileId);
 	}
 
 	// 1.9.1 leftovers (a live finding): "qa-admin#second" typed as the name was refused as a wrong password; the # form is split
@@ -396,8 +443,8 @@ public sealed class Silo2aTests
 		await run.PasswordSignIn("qa#Second"); // the case of the profile does not matter
 
 		Assert.False(run.Vm.ChoosingProfile); // no question: it was typed
-		var approve = Assert.Single(run.Server.Requests, x => x.Path == "/api/v2/auth/device/approve-handoff");
-		Assert.Equal("p3", approve.Profile);
+		Assert.Equal("p3", Assert.Single(run.SignedIn).Session.ProfileId);
+		Assert.Contains("\"username\":\"qa\"", run.Server.Requests.Single(x => x.Path == "/api/v2/auth/login").Body);
 	}
 
 	[Fact]
@@ -420,29 +467,6 @@ public sealed class Silo2aTests
 	}
 
 	[Fact]
-	public async Task TheSamePassword_IsTriedOnTheJellyfinLayer_OnlyWhenQuickConnectCantBeUsed_AndSiloSaysItWorksThere()
-	{
-		var run = new Run(auth =>
-		{
-			auth.Setup(x => x.GetQuickConnectCode(It.IsAny<SavedServer>())).ReturnsAsync((QuickConnectResult?)null);
-			auth.Setup(x => x.Authenticate(It.IsAny<SavedServer>(), "qa", "hunter2-secret", false)).ReturnsAsync((string?)null);
-		});
-		run.Server.PasswordLoginAvailable = true;
-
-		await run.PasswordSignIn();
-
-		run.Auth.Verify(x => x.Authenticate(It.IsAny<SavedServer>(), "qa", "hunter2-secret", false), Times.Once);
-		Assert.False(run.Vm.IsOpen);
-		Assert.False(run.Server.Called("/api/v2/auth/device/approve-handoff"));
-
-		var refused = new Run(auth => auth.Setup(x => x.GetQuickConnectCode(It.IsAny<SavedServer>())).ReturnsAsync((QuickConnectResult?)null));
-		await refused.PasswordSignIn(); // password_login_available is false: never tried
-		refused.Auth.Verify(x => x.Authenticate(It.IsAny<SavedServer>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>()), Times.Never);
-		Assert.Equal(SiloSignInViewModel.QuickConnectFailed, refused.Vm.ErrorMessage);
-		Assert.True(refused.Vm.IsOpen);
-	}
-
-	[Fact]
 	public async Task Cancel_EndsTheNativeSession_ClosesThePanel_AndForgetsWhatWasTyped()
 	{
 		var run = new Run();
@@ -458,6 +482,26 @@ public sealed class Silo2aTests
 		Assert.Equal("", run.Vm.Password);
 		Assert.False(run.Vm.ChoosingProfile);
 		Assert.Empty(run.Vm.Profiles);
+		Assert.Empty(run.SignedIn);
+	}
+
+	[Fact]
+	public void ASavedSilosSignIn_OpensWithItsNameAndItsLine_TheKeyboardInThePassword()
+	{
+		var run = new Run();
+		var focus = new List<string>();
+		run.Vm.FocusRequested += (_, target) => focus.Add(target);
+
+		run.Vm.Begin(Silo + "/", "qa#Kid", "Nixie now signs in to Silo directly. Sign in to Den once more.");
+
+		Assert.True(run.Vm.IsOpen);
+		Assert.Equal((Silo, "qa#Kid", true), (run.Vm.SiloAddress, run.Vm.Username, run.Vm.RememberMe));
+		Assert.Equal("Nixie now signs in to Silo directly. Sign in to Den once more.", run.Vm.ErrorMessage);
+		Assert.Equal("password", focus.Last());
+
+		run.Vm.Begin(Silo, "", null); // Switch user: empty, nothing ticked for nobody
+		Assert.Equal(("", false, ""), (run.Vm.Username, run.Vm.RememberMe, run.Vm.ErrorMessage));
+		Assert.Equal("username", focus.Last());
 	}
 
 	// ---- the server page: when an address is Silo's own ----
@@ -519,7 +563,7 @@ public sealed class Silo2aTests
 		Assert.False(slow.IsConnecting);
 	}
 
-	// ---- the review's Majors and Minors (1.9.1 native Silo) ----
+	// ---- the review's Majors and Minors (1.9.1 native Silo), as they stand in 1.11 ----
 
 	private const string TwoProfiles = """{"items":[{"id":"p1","name":"Main","has_pin":false,"is_primary":true},{"id":"p2","name":"locked","has_pin":true,"is_primary":false}]}""";
 
@@ -549,33 +593,29 @@ public sealed class Silo2aTests
 		Assert.True(run.Server.Called("/api/v2/auth/device/cancel"));
 		Assert.False(run.Vm.IsOpen);
 		Assert.Equal("", run.Vm.UserCode);
-		run.Auth.Verify(x => x.Authenticate(It.IsAny<SavedServer>(), It.IsAny<QuickConnectResult>(), It.IsAny<bool>()), Times.Never);
+		Assert.Empty(run.SignedIn);
 		Assert.Null(run.Saved);
 	}
 
+	// the first silo-native harness run (1.10): the sign-in opens the shell, which leaves the server page, and the leave signed the
+	// native session out before the sign-in could keep it
 	[Fact]
-	public async Task Major1_LeavingWhileTheJellyfinSignInIsChecked_NeverOpensTheShellFromTheLeftPage()
+	public async Task Major1_TheSignInOpensTheShell_LeavingThePage_ThatNeverSignsTheSessionOut()
 	{
-		var run = new Run(auth => auth.Setup(x => x.CheckQuickConnectStatus(It.IsAny<SavedServer>(), It.IsAny<QuickConnectResult>()))
+		var run = new Run();
+		run.Auth.Setup(x => x.SignInToSilo(It.IsAny<SavedServer>(), It.IsAny<SiloKept>(), It.IsAny<string>(), It.IsAny<bool>()))
 			.Returns(async () =>
 			{
-				await Task.Yield();
-				return new QuickConnectResult { Code = "123456", Secret = "sec", Authenticated = true };
-			}));
-		var left = false;
-		run.Auth.Setup(x => x.CheckQuickConnectStatus(It.IsAny<SavedServer>(), It.IsAny<QuickConnectResult>())).Returns(() =>
-		{
-			left = true;
-			_ = run.Vm.LeaveAsync(); // the user goes back while the answer is on its way
-			return Task.FromResult<QuickConnectResult?>(new QuickConnectResult { Code = "123456", Secret = "sec", Authenticated = true });
-		});
+				await run.Vm.LeaveAsync(); // the shell opens: the page is left (OnNavigatedFrom, Unloaded)
+				return null;
+			});
 
 		await run.PasswordSignIn();
+		await run.Vm.LeaveAsync(); // Unloaded, later
 
-		Assert.True(left);
-		run.Auth.Verify(x => x.Authenticate(It.IsAny<SavedServer>(), It.IsAny<QuickConnectResult>(), It.IsAny<bool>()), Times.Never);
-		Assert.Null(run.Saved);
-		Assert.True(run.Server.Called("/api/v2/auth/logout"));
+		Assert.False(run.Server.Called("/api/v2/auth/logout"));
+		Assert.False(run.Vm.IsOpen);
+		Assert.NotNull(run.Saved);
 	}
 
 	[Fact]
@@ -605,34 +645,26 @@ public sealed class Silo2aTests
 		var panel = xaml[xaml.IndexOf("x:Name=\"SiloPanel\"", StringComparison.Ordinal)..];
 		var shown = System.Text.RegularExpressions.Regex.Matches(panel, "\\b(?:Text|Header|PlaceholderText|Content|Name|ToolTipService\\.ToolTip)=\"([^\"{][^\"]*)\"")
 			.Select(m => m.Groups[1].Value).ToList();
-		Assert.Contains("Silo's address for apps like Nixie", shown);
+		Assert.Contains("Silo password", shown);
 		Assert.DoesNotContain(shown, s => s.Contains("jellyfin", StringComparison.OrdinalIgnoreCase));
+		Assert.DoesNotContain("Use this address", shown); // 1.11 (S1): no address step any more
 
 		// every string the view model can put on the page
 		var strings = typeof(SiloSignInViewModel).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
 			.Where(f => f.IsLiteral && f.FieldType == typeof(string)).Select(f => (string)f.GetRawConstantValue()!).ToList();
 		Assert.NotEmpty(strings);
-		strings.Add(new SiloSignInViewModel(new Mock<IJellyfinAuthenticationService>().Object).ConfirmText);
 		strings.Add(SiloSignInViewModel.NotThisProfile("Kid"));
 		strings.Add(SiloSignInViewModel.NotThisProfile(""));
-		Assert.DoesNotContain(strings, s => s.Replace("Kid", "").Contains("jellyfin", StringComparison.OrdinalIgnoreCase));
-	}
+		strings.Add(SiloSignInViewModel.PinLocked(TimeSpan.FromSeconds(300)));
+		strings.Add(SiloSignInViewModel.PinLocked(null));
+		strings.AddRange([SiloContract.UpdateNixie, SiloContract.ServerTooOld, JellyfinAuthenticationService.NowSignsInToSilo(new SavedServer { DisplayName = "Den" })]);
+		foreach (var failure in Enum.GetValues<SiloFailure>())
+		{
+			strings.Add(SiloSignInViewModel.Describe(new SiloException(failure)));
+		}
 
-	[Fact]
-	public async Task TheSiloPath_TheTypedAddressMessages_NeverSayJellyfin()
-	{
-		var run = new Run();
-		run.Server.PublicUrl = "";
-		await run.PasswordSignIn();
-		run.Vm.JellyfinAddress = "typed.test:1";
-		await run.Vm.UseAddressCommand.ExecuteAsync(null);
-		Assert.Contains("not a full address", run.Vm.ErrorMessage);
-		Assert.DoesNotContain("jellyfin", run.Vm.ErrorMessage, StringComparison.OrdinalIgnoreCase);
-		run.JellyfinAnswers = false;
-		run.Vm.JellyfinAddress = "http://typed.test:1";
-		await run.Vm.UseAddressCommand.ExecuteAsync(null);
-		Assert.DoesNotContain("jellyfin", run.Vm.ErrorMessage, StringComparison.OrdinalIgnoreCase);
-		Assert.DoesNotContain(run.Statuses, s => s.Contains("jellyfin", StringComparison.OrdinalIgnoreCase));
+		Assert.DoesNotContain(strings, s => s.Replace("Kid", "").Contains("jellyfin", StringComparison.OrdinalIgnoreCase));
+		Assert.DoesNotContain(strings, s => s.Contains("your server", StringComparison.OrdinalIgnoreCase));
 	}
 
 	[Fact]
@@ -655,76 +687,6 @@ public sealed class Silo2aTests
 		}
 
 		throw new FileNotFoundException(relative);
-	}
-
-	[Theory]
-	[InlineData("http://silo.test:8290", "http://silo.test:8296", AddressVerdictCase.Silent)]
-	[InlineData("http://silo.test:8290", "http://SILO.test/jellyfin", AddressVerdictCase.Silent)]
-	[InlineData("https://silo.test", "https://silo.test:8920", AddressVerdictCase.Silent)]
-	[InlineData("http://silo.test:8290", "https://silo.test", AddressVerdictCase.Silent)] // upgraded, not downgraded
-	[InlineData("https://silo.test", "http://silo.test:8096", AddressVerdictCase.Ask)]   // https to http
-	[InlineData("http://silo.test:8290", "http://other.test:8096", AddressVerdictCase.Ask)]
-	[InlineData("http://silo.test:8290", "http://127.0.0.1:8096", AddressVerdictCase.Ask)]
-	[InlineData("http://silo.test:8290", "http://user:pw@silo.test:8096", AddressVerdictCase.Unusable)]
-	[InlineData("http://silo.test:8290", "ftp://silo.test", AddressVerdictCase.Unusable)]
-	[InlineData("http://silo.test:8290", "javascript:alert(1)", AddressVerdictCase.Unusable)]
-	[InlineData("http://silo.test:8290", "", AddressVerdictCase.Unusable)]
-	public void Major2_PublicUrl_IsAcceptedSilentlyOnlyForTheTypedHostWithoutADowngrade(string typed, string given, AddressVerdictCase expected) =>
-		Assert.Equal(expected.ToString(), SiloSignInViewModel.Judge(typed, given).ToString());
-
-	public enum AddressVerdictCase { Unusable, Silent, Ask }
-
-	[Fact]
-	public async Task Major2_AnotherHostsAddress_IsShownAndAskedAbout_BeforeAnythingIsCheckedSignedInOrSaved()
-	{
-		var run = new Run(auth => auth.Setup(x => x.Authenticate(It.IsAny<SavedServer>(), It.IsAny<string>(), It.IsAny<string>(), false)).ReturnsAsync((string?)null));
-		run.Server.PublicUrl = "http://elsewhere.test:8096";
-		run.Server.PasswordLoginAvailable = true;
-
-		await run.PasswordSignIn();
-
-		Assert.True(run.Vm.ConfirmingAddress);
-		Assert.Contains("http://elsewhere.test:8096", run.Vm.ConfirmText);
-		Assert.Equal("Silo serves apps like Nixie at http://elsewhere.test:8096, a different address from the one you typed. Nixie browses and plays through it, signed in with this Silo account. Use it?", run.Vm.ConfirmText);
-		Assert.DoesNotContain("Jellyfin", run.Vm.ConfirmText);
-		Assert.Empty(run.JellyfinAsked);   // not even the GET
-		run.Auth.Verify(x => x.GetQuickConnectCode(It.IsAny<SavedServer>()), Times.Never);
-		run.Auth.Verify(x => x.Authenticate(It.IsAny<SavedServer>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>()), Times.Never); // the password goes nowhere
-		Assert.Null(run.Saved);
-
-		run.Vm.DeclineAddressCommand.Execute(null); // "Enter another address"
-		Assert.False(run.Vm.ConfirmingAddress);
-		Assert.True(run.Vm.NeedsJellyfinAddress);
-		Assert.Empty(run.JellyfinAsked);
-	}
-
-	[Fact]
-	public async Task Major2_AcceptingAnotherHostsAddress_ThenChecksAndSignsInThere()
-	{
-		var run = new Run();
-		run.Server.PublicUrl = "http://elsewhere.test:8096";
-		await run.PasswordSignIn();
-
-		await run.Vm.AcceptAddressCommand.ExecuteAsync(null);
-
-		Assert.Equal(["http://elsewhere.test:8096"], run.JellyfinAsked);
-		Assert.Equal("http://elsewhere.test:8096", run.Saved!.PublicUrl);
-		Assert.False(run.Vm.IsOpen);
-	}
-
-	[Fact]
-	public async Task Major2_AnAddressWithUserInfo_IsNeverUsed_NorAskedAbout()
-	{
-		var run = new Run();
-		run.Server.PublicUrl = "http://admin:secret@silo.test:8096";
-
-		await run.PasswordSignIn();
-
-		Assert.False(run.Vm.ConfirmingAddress);
-		Assert.True(run.Vm.NeedsJellyfinAddress);
-		Assert.Equal(SiloSignInViewModel.NoAddress, run.Vm.ErrorMessage);
-		Assert.Empty(run.JellyfinAsked);
-		Assert.DoesNotContain(run.Log.Lines, line => line.Contains("secret"));
 	}
 
 	[Fact]
@@ -769,6 +731,7 @@ public sealed class Silo2aTests
 		await run.Vm.UseCodeCommand.ExecuteAsync(null);
 
 		Assert.Equal([TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(7)], run.Waits.Take(2));
+		Assert.Equal("acct-1", Assert.Single(run.SignedIn).Session.AccountId); // the account, asked of account/me when the pair named none
 	}
 
 	[Theory]
@@ -813,22 +776,7 @@ public sealed class Silo2aTests
 		Assert.False(run.Vm.IsBusy);
 		Assert.True(run.Vm.HasError);
 		Assert.True(run.Vm.ShowForm);
-	}
-
-	[Theory]
-	[InlineData("{\"jellyfin\":5,\"account\":[]}")]
-	[InlineData("{\"jellyfin\":{\"enabled\":\"yes\",\"public_url\":7}}")]
-	[InlineData("null")]
-	public async Task Major4_ConnectInfoInTheWrongShape_IsTheLayerOff_OrMalformed_NeverACrash(string raw)
-	{
-		var run = new Run();
-		run.Server.ConnectInfoRaw = raw;
-
-		await run.PasswordSignIn();
-
-		Assert.True(run.Vm.HasError);
-		Assert.False(run.Vm.IsBusy);
-		Assert.Empty(run.JellyfinAsked);
+		Assert.Empty(run.SignedIn);
 	}
 
 	[Fact]
@@ -841,60 +789,39 @@ public sealed class Silo2aTests
 		await Assert.ThrowsAsync<SiloException>(() => arrays.PollDeviceAsync("x"));
 		await Assert.ThrowsAsync<SiloException>(() => arrays.ConnectInfoAsync("t"));
 		await Assert.ThrowsAsync<SiloException>(() => arrays.VerifyPinAsync("t", "p", "1"));
+		await Assert.ThrowsAsync<SiloException>(() => arrays.SystemInfoAsync());
+		await Assert.ThrowsAsync<SiloException>(() => arrays.AccountAsync("t"));
 		var numbers = new SiloApi(new HttpClient(new Fixed(HttpStatusCode.OK, "application/json", """{"interval":"x","expires_in":[],"device_code":"d","poll_after":{}}""")), Silo);
 		Assert.Equal(5, (await numbers.StartDeviceAsync()).Interval); // a wrong-typed number is the default, not a crash
 	}
 
 	[Fact]
-	public async Task Major5_AFailedStepAfterTheProfileChoice_EndsTheSession_ForgetsTheProfile_AndASecondTryStartsClean()
+	public async Task Major5_AFailedSignInAfterTheProfileChoice_EndsTheSession_ForgetsTheProfile_AndASecondTryStartsClean()
 	{
 		var run = new Run();
 		run.Server.ProfilesJson = TwoProfiles;
-		run.Server.JellyfinEnabled = false;
+		run.SignInError = "Nixie couldn't finish signing in to Silo.";
 		await run.PasswordSignIn();
 		run.Vm.SelectedProfile = run.Vm.Profiles[1];
 		run.Vm.Pin = "1234";
 		await run.Vm.ContinueCommand.ExecuteAsync(null);
 
 		var first = run.Server.LastToken;
-		Assert.Equal(SiloSignInViewModel.LayerOff, run.Vm.ErrorMessage);
-		Assert.Equal(first, Assert.Single(run.Server.Requests, x => x.Path == "/api/v2/auth/logout").Bearer);
+		Assert.Equal("Nixie couldn't finish signing in to Silo.", run.Vm.ErrorMessage);
+		Assert.Equal(first, Assert.Single(run.Server.Requests, x => x.Path == "/api/v2/auth/logout").Bearer); // given back, and ended
 		Assert.False(run.Vm.ChoosingProfile);
 		Assert.True(run.Vm.ShowForm);
+		Assert.Null(run.Saved); // nothing saved for a sign-in that didn't work
 
-		run.Server.JellyfinEnabled = true;
+		run.SignInError = null;
 		run.Server.ProfilesJson = """{"items":[{"id":"p1","name":"Main","has_pin":false,"is_primary":true}]}""";
 		await run.Vm.SignInCommand.ExecuteAsync(null);
 
-		var approve = Assert.Single(run.Server.Requests, x => x.Path == "/api/v2/auth/device/approve-handoff");
-		Assert.Equal("p1", approve.Profile);
-		Assert.Null(approve.ProfileToken);               // the first try's PIN proof is gone
-		Assert.NotEqual(first, approve.Bearer);          // and so is its token
-		Assert.Equal(2, run.Server.Requests.Count(x => x.Path == "/api/v2/auth/logout")); // both sessions ended
-	}
-
-	[Fact]
-	public async Task Major5_TheLayersPassword_CarriesThePinOnce_WhateverTheNumberOfTries()
-	{
-		var run = new Run(auth =>
-		{
-			auth.Setup(x => x.GetQuickConnectCode(It.IsAny<SavedServer>())).ReturnsAsync((QuickConnectResult?)null);
-			auth.Setup(x => x.Authenticate(It.IsAny<SavedServer>(), It.IsAny<string>(), It.IsAny<string>(), false)).ReturnsAsync("no");
-		});
-		run.Server.PasswordLoginAvailable = true;
-		run.Server.ProfilesJson = TwoProfiles;
-		await run.PasswordSignIn();
-		run.Vm.SelectedProfile = run.Vm.Profiles[1];
-		run.Vm.Pin = "1234";
-		await run.Vm.ContinueCommand.ExecuteAsync(null); // fails on the layer: back to the form
-		await run.Vm.SignInCommand.ExecuteAsync(null);
-		run.Vm.SelectedProfile = run.Vm.Profiles[1];
-		await run.Vm.ContinueCommand.ExecuteAsync(null);
-
-		var sent = run.Auth.Invocations.Where(i => i.Method.Name == nameof(IJellyfinAuthenticationService.Authenticate) && i.Arguments.Count == 4 && i.Arguments[2] is string)
-			.Select(i => (string)i.Arguments[2]).ToList();
-		Assert.NotEmpty(sent);
-		Assert.All(sent, password => Assert.Equal("hunter2-secret#1234", password));
+		var second = run.SignedIn.Last().Session;
+		Assert.Equal("p1", second.ProfileId);
+		Assert.Null(second.ProfileToken);        // the first try's PIN proof is gone
+		Assert.NotEqual(first, second.AccessToken); // and so is its token
+		Assert.NotNull(run.Saved);
 	}
 
 	[Fact]
@@ -964,6 +891,7 @@ public sealed class Silo2aTests
 
 		Assert.Equal(run.Server.LastToken, run.Server.Requests.Last(x => x.Path == "/api/v2/auth/logout").Bearer);
 		Assert.False(run.Server.Called("/api/v2/profiles")); // it went no further
+		Assert.Empty(run.SignedIn);
 	}
 
 	private sealed class SlowLogin(FakeSilo inner, Task gate) : HttpMessageHandler
@@ -983,27 +911,12 @@ public sealed class Silo2aTests
 	}
 
 	[Fact]
-	public async Task M5_TheServerIsSavedOnlyAfterAJellyfinSignInWorked()
-	{
-		var failing = new Run(auth => auth.Setup(x => x.GetQuickConnectCode(It.IsAny<SavedServer>())).ReturnsAsync((QuickConnectResult?)null));
-		await failing.PasswordSignIn();
-		Assert.Null(failing.Saved);
-
-		var working = new Run();
-		await working.PasswordSignIn();
-		Assert.NotNull(working.Saved);
-		Assert.Equal(Silo, working.SavedSiloUrl);
-	}
-
-	[Fact]
-	public async Task M5_M6_ThroughTheServerPage_TheServerIsListedWithItsSiloAddressOnlyOnSuccess_AndAPlainReAddClearsIt()
+	public async Task M5_M6_ThroughTheServerPage_TheServerIsListedWithItsSiloAddressOnlyOnSuccess_AndItsLayerAddressStaysAnotherServer()
 	{
 		var list = new ObservableCollection<SavedServer>();
 		_settings.SetupGet(x => x.Servers).Returns(list);
 		var auth = new Mock<IJellyfinAuthenticationService>();
-		auth.Setup(x => x.GetQuickConnectCode(It.IsAny<SavedServer>())).ReturnsAsync(new QuickConnectResult { Code = "123456", Secret = "s" });
-		auth.Setup(x => x.CheckQuickConnectStatus(It.IsAny<SavedServer>(), It.IsAny<QuickConnectResult>())).ReturnsAsync(new QuickConnectResult { Authenticated = true, Secret = "s" });
-		auth.Setup(x => x.Authenticate(It.IsAny<SavedServer>(), It.IsAny<QuickConnectResult>(), false)).ReturnsAsync(true);
+		auth.Setup(x => x.SignInToSilo(It.IsAny<SavedServer>(), It.IsAny<SiloKept>(), It.IsAny<string>(), It.IsAny<bool>())).ReturnsAsync((string?)null);
 		var info = new PublicSystemInfo { Id = "jf", ServerName = "Home" };
 		var vm = new SelectServerViewModel(_settings.Object, _navigation.Object, TestHomeCache.Unused(), auth.Object)
 		{
@@ -1011,9 +924,8 @@ public sealed class Silo2aTests
 			PublicInfo = (url, _) => Task.FromResult<(PublicSystemInfo?, string?)>(url.Contains("8290") ? (null, "web page") : (info, null)),
 			SiloDetect = (_, _) => Task.FromResult(true),
 		};
-		var server = new FakeSilo { PublicUrl = "http://127.0.0.1:8296" };
+		var server = new FakeSilo();
 		vm.Silo.CreateApi = address => new SiloApi(new HttpClient(server), address);
-		vm.Silo.PublicInfo = (_, _) => Task.FromResult<(PublicSystemInfo?, string?)>((info, null));
 		vm.Silo.Delay = (_, _) => Task.CompletedTask;
 
 		await vm.CheckConnectivityAndGoToLoginCommand.ExecuteAsync("http://127.0.0.1:8290");
@@ -1023,28 +935,72 @@ public sealed class Silo2aTests
 		await vm.Silo.SignInCommand.ExecuteAsync(null);
 		await Until(() => list.Count == 1 || vm.Silo.HasError);
 		Assert.True(list.Count == 1, vm.Silo.ErrorMessage + "|" + vm.Silo.IsOpen + "|" + vm.Silo.StatusText);
+		Assert.Equal(("http://127.0.0.1:8290", "http://127.0.0.1:8290", "4ce4148b-0000-0000-0000-000000000111", "Den Silo"),
+			(list[0].SiloUrl, list[0].LocalUrl, list[0].Id, list[0].DisplayName)); // its own address is Silo's: its files are keyed by it
 
+		// the same Silo by its Jellyfin-layer address: a Jellyfin server of its own, exactly as in 1.10; the native one is untouched
+		await vm.CheckConnectivityAndGoToLoginCommand.ExecuteAsync("http://127.0.0.1:8096");
+		await Until(() => list.Count == 2);
 		Assert.Equal("http://127.0.0.1:8290", list[0].SiloUrl);
+		Assert.Equal("", list[1].SiloUrl);
 
-		await vm.CheckConnectivityAndGoToLoginCommand.ExecuteAsync("http://127.0.0.1:8096"); // the same server, by its Jellyfin address
-		Assert.Single(list);
-		Assert.Equal("", list[0].SiloUrl);
+		// adding the native address again finds the saved Silo server (no second entry)
+		vm.Silo.Begin("http://127.0.0.1:8290/");
+		vm.Silo.Username = "qa";
+		vm.Silo.Password = "pw";
+		await vm.Silo.SignInCommand.ExecuteAsync(null);
+		Assert.Equal(2, list.Count);
+		auth.Verify(x => x.SignInToSilo(list[0], It.IsAny<SiloKept>(), "qa", false), Times.Exactly(2));
+	}
+
+	// the review's Minor 10, with nothing asked of the layer: the same server added in 1.10 by its Jellyfin-layer address is this one (one
+	// entry; its saved Home and index are under its own address), known by what this PC kept of it: a saved sign-in's native session
+	// ("Sign in to Silo too") at this Silo
+	[Fact]
+	public async Task TheSameServerAddedBefore_ByItsLayerAddress_IsRecognised_OneEntry_AskingTheLayerNothing()
+	{
+		var keptBeside = new SiloSessions(null, null, null)
+		{
+			Protect = text => [.. Encoding.UTF8.GetBytes(text).Select(b => (byte)(b ^ 0x5A))],
+			Unprotect = bytes => Encoding.UTF8.GetString([.. bytes.Select(b => (byte)(b ^ 0x5A))]),
+		};
+		var b0 = keptBeside.SavedNative("qa", new SiloKept { SiloUrl = Silo, AccessToken = "b0", RefreshToken = "r", ProfileId = "p1" }).Silo;
+		var layerAdded = new SavedServer { Id = "layer-server-id", DisplayName = "Den", LocalUrl = Jellyfin, Users = [new SavedUser { Username = "qa", Password = [1], Silo = b0 }] };
+		var elsewhere = new SavedServer { Id = "other", DisplayName = "Other", LocalUrl = "http://other.test:8096" };
+		var list = new ObservableCollection<SavedServer> { elsewhere, layerAdded };
+		_settings.SetupGet(x => x.Servers).Returns(list);
+		var auth = new Mock<IJellyfinAuthenticationService>();
+		auth.Setup(x => x.SignInToSilo(It.IsAny<SavedServer>(), It.IsAny<SiloKept>(), It.IsAny<string>(), It.IsAny<bool>())).ReturnsAsync((string?)null);
+		var vm = new SelectServerViewModel(_settings.Object, _navigation.Object, TestHomeCache.Unused(), auth.Object, native: keptBeside)
+		{
+			NetworkNames = () => [],
+			PublicInfo = (_, _) => Task.FromResult<(PublicSystemInfo?, string?)>((null, "web page")),
+			SiloDetect = (_, _) => Task.FromResult(true),
+		};
+		var server = new FakeSilo();
+		vm.Silo.CreateApi = address => new SiloApi(new HttpClient(server), address);
+		await vm.CheckConnectivityAndGoToLoginCommand.ExecuteAsync(Silo);
+		vm.Silo.Username = "qa";
+		vm.Silo.Password = "pw";
+
+		await vm.Silo.SignInCommand.ExecuteAsync(null);
+
+		auth.Verify(x => x.SignInToSilo(layerAdded, It.IsAny<SiloKept>(), "qa", false), Times.Once);
+		Assert.Equal((2, Silo, Jellyfin, "layer-server-id"), (list.Count, layerAdded.SiloUrl, layerAdded.LocalUrl, layerAdded.Id));
+		Assert.Equal("", elsewhere.SiloUrl);
+		Assert.DoesNotContain(server.Requests, x => Layer.Contains(x.Path)); // not even connect-info
 	}
 
 	[Fact]
-	public async Task M7_ASingleNonPrimaryProfile_NamesItselfOnTheLayersPasswordSignIn()
+	public async Task M7_ASingleNonPrimaryProfile_IsSavedUnderItsLayerName()
 	{
-		var run = new Run(auth =>
-		{
-			auth.Setup(x => x.GetQuickConnectCode(It.IsAny<SavedServer>())).ReturnsAsync((QuickConnectResult?)null);
-			auth.Setup(x => x.Authenticate(It.IsAny<SavedServer>(), "qa#Kid", "hunter2-secret", false)).ReturnsAsync((string?)null);
-		});
-		run.Server.PasswordLoginAvailable = true;
+		var run = new Run();
 		run.Server.ProfilesJson = """{"items":[{"id":"k","name":"Kid","has_pin":false,"is_primary":false}]}""";
 
 		await run.PasswordSignIn();
 
-		run.Auth.Verify(x => x.Authenticate(It.IsAny<SavedServer>(), "qa#Kid", "hunter2-secret", false), Times.Once);
+		var (_, session, name, _) = Assert.Single(run.SignedIn);
+		Assert.Equal(("qa#Kid", "k", "Kid"), (name, session.ProfileId, session.ProfileName));
 	}
 
 	[Fact]
@@ -1058,12 +1014,12 @@ public sealed class Silo2aTests
 		await run.Vm.ContinueCommand.ExecuteAsync(null);
 
 		Assert.Contains(run.Log.Lines, line => line.Contains("[silo]"));
-		Assert.Contains(run.Log.Lines, line => line.Contains("signed in through the Jellyfin address"));
+		Assert.Contains(run.Log.Lines, line => line.Contains("signed in natively: the native session is the app's"));
 		var everything = string.Join('\n', run.Log.Lines);
 		Assert.DoesNotContain("hunter2", everything);
 		Assert.DoesNotContain("native-token", everything);
 		Assert.DoesNotContain("1234", everything);
-		Assert.DoesNotContain("123456", everything); // the Quick Connect code
+		Assert.DoesNotContain("\"pt\"", everything); // the PIN's proof
 	}
 
 	[Fact]
@@ -1085,17 +1041,11 @@ public sealed class Silo2aTests
 		await run.PasswordSignIn();
 		await run.Vm.SignInCommand.ExecuteAsync(null);
 		Assert.Equal([true, false, true], errors); // closed and opened again, so Narrator says it again
+		Assert.Equal("username", focus.Last());
 
 		run.Server.LoginStatus = 200;
 		await run.Vm.SignInCommand.ExecuteAsync(null);
 		Assert.Equal("profile", focus.Last());
-
-		run.Server.PublicUrl = "http://elsewhere.test";
-		run.Vm.SelectedProfile = run.Vm.Profiles[0];
-		await run.Vm.ContinueCommand.ExecuteAsync(null);
-		Assert.Equal("confirm", focus.Last());
-		run.Vm.DeclineAddressCommand.Execute(null);
-		Assert.Equal("address", focus.Last());
 
 		var code = new Run(delay: Forever);
 		var codeFocus = new List<string>();

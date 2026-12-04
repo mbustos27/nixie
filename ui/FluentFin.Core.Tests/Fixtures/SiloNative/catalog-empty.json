@@ -1,0 +1,14 @@
+{
+ "window_cursor": "cursor-9",
+ "items": [],
+ "page": {
+  "has_more": false
+ },
+ "total": 0,
+ "total_exact": true,
+ "search_diagnostics": {
+  "provider": "postgres",
+  "mode": "keyword",
+  "semantic_used": false
+ }
+}

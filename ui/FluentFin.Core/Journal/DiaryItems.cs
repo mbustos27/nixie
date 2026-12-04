@@ -120,22 +120,14 @@ public static class JournalImages
 			return null;
 		}
 
-		if (!string.IsNullOrEmpty(entry.ImageTag))
+		if (!string.IsNullOrEmpty(entry.ImageTag) && Primary(serverUrl, entry.ItemId, entry.ImageTag, height) is { } own)
 		{
-			return Primary(serverUrl, entry.ItemId, entry.ImageTag, height);
+			return own; // 1.11 (silo, S0): on Silo, an episode's still with no signed URL known falls back to its series' poster
 		}
 
 		return entry.SeriesId is { } seriesId ? Primary(serverUrl, seriesId, entry.SeriesImageTag, height) : null;
 	}
 
-	private static string Primary(string serverUrl, Guid id, string? tag, int height)
-	{
-		var url = serverUrl.AppendPathSegments("Items", id.ToString("N"), "Images", "Primary").SetQueryParam("fillHeight", height);
-		if (!string.IsNullOrEmpty(tag))
-		{
-			url.SetQueryParam("tag", tag);
-		}
-
-		return url.ToString();
-	}
+	// 1.11 (silo, S0): ServerImages makes it (the same URL on Jellyfin; Silo's signed one on Silo, null when not known)
+	private static string? Primary(string serverUrl, Guid id, string? tag, int height) => ServerImages.JournalPrimary(serverUrl, id, tag, height);
 }

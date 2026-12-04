@@ -18,6 +18,8 @@ if (options is null)
 		  --format     write the catalogue in the shipped layout; --keep cuts it to the ids a file lists
 		  --names      the names list for the owner's review, with example titles, written to a local file (never printed)
 		  --patch      apply a batch of rule or reason-line changes to the catalogue first (with --format, to write them)
+		  --shown      the watched shows the app's own lineup shows: the Categories row and the For fans of row (taste clusters);
+		               said by itself when the index has Silo's recommendations
 		The catalogue and the list default to the repository's ui\FluentFin.Core\SmartCollections\Data.
 		""");
 	return 2;
@@ -85,6 +87,12 @@ var index = IndexFile.Read(options.Index);
 Console.Error.WriteLine(string.Create(CultureInfo.InvariantCulture, $"index revision {index.Revision}: {(index.Revision >= 4 ? "every matchable keyword kept" : "the allowlist and the six seasonal keywords kept")}"));
 var census = Census.Of(index.Titles, index.Plays, catalogue, index.Kept);
 Console.Write(Report.Table(census));
+// 1.10 (silo, B2): the bar's count on the app's own lineup (the Categories row and the taste clusters' row), with --shown, or by itself
+// when the index has Silo's recommendations
+if (options.Shown || index.Snapshot.Silo?.Recs is not null)
+{
+	Console.Write(Shown.Lines(Shown.Of(census, index.Snapshot, DateTimeOffset.Now)));
+}
 if (options.Json is { } json)
 {
 	File.WriteAllText(json, Report.Json(census));
@@ -114,11 +122,15 @@ internal sealed record Options(string? Index, string? Catalogue, string? Matchab
 
 	public string? Patch { get; init; }
 
+	/// <summary>1.10 (silo, B2): the shown rows' count (the app's lineup).</summary>
+	public bool Shown { get; init; }
+
 	public static Options? Parse(string[] args)
 	{
 		string? index = null, catalogue = null, matchable = null, json = null, examples = null, format = null, keep = null, names = null, patch = null;
 		int? vocab = null;
 		var check = false;
+		var shown = false;
 		for (var i = 0; i < args.Length; i++)
 		{
 			string? Next() => i + 1 < args.Length ? args[++i] : null;
@@ -134,6 +146,7 @@ internal sealed record Options(string? Index, string? Catalogue, string? Matchab
 				case "--names": names = Next(); break;
 				case "--patch": patch = Next(); break;
 				case "--check": check = true; break;
+				case "--shown": shown = true; break;
 				case "--vocab" when i + 1 < args.Length && int.TryParse(args[i + 1], CultureInfo.InvariantCulture, out var n):
 					vocab = n;
 					i++;
@@ -143,7 +156,7 @@ internal sealed record Options(string? Index, string? Catalogue, string? Matchab
 			}
 		}
 
-		return new Options(index, catalogue, matchable, check, vocab, json, examples) { Format = format, Keep = keep, Names = names, Patch = patch };
+		return new Options(index, catalogue, matchable, check, vocab, json, examples) { Format = format, Keep = keep, Names = names, Patch = patch, Shown = shown };
 	}
 
 	/// <summary>The repository's Data folder, found from the working folder or the tool's own folder upwards; null when neither is in it.</summary>

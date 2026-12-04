@@ -136,6 +136,14 @@ public sealed class TitleSimilarity
 		_at.TryGetValue(a.Id, out var i) && _at.TryGetValue(b.Id, out var j) && a.Kind == b.Kind ? Cosine(i, j, out _) : 0;
 
 	/// <summary>
+	/// 1.10 (silo, B2): how alike two titles are, as <see cref="Like"/> counts them: only when they share a rare feature (a keyword, a person,
+	/// anything at most <see cref="RareShare"/> of their kind has; a studio only beside another trait), else 0. A common decade alone isn't
+	/// likeness: a documentary of the 2010s isn't near a row of 2010s comedies.
+	/// </summary>
+	public double Alike(IndexEntry a, IndexEntry b) =>
+		_at.TryGetValue(a.Id, out var i) && _at.TryGetValue(b.Id, out var j) && a.Kind == b.Kind && Cosine(i, j, out var rare) is var similarity && rare ? similarity : 0;
+
+	/// <summary>
 	/// The titles of <paramref name="anchor"/>'s kind like it, most alike first, that <paramref name="keep"/> keeps and that
 	/// share a rare feature with it (a keyword, a person, or anything at most <see cref="RareShare"/> of its kind has):
 	/// two dramas of the same decade aren't alike. 1.9: a keyword of the allowlist; a matchable one only by its rarity; a

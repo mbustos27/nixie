@@ -548,6 +548,29 @@ def is_window_handle(hwnd):
 
 _SERVER_KEYS = ("server", "user", "accessToken", "device", "client")
 
+# 1.11 silo (S6): `connect.server.kind` (BRIDGE.md section 7). Absent or
+# null is a Jellyfin server, as everything before 1.11; on Silo the backend
+# holds no token, and every server request is a `server_call`.
+KIND_JELLYFIN = "jellyfin"
+KIND_SILO = "silo"
+SERVER_KINDS = (KIND_JELLYFIN, KIND_SILO)
+
+
+def _server_kind(args):
+    """``connect.server.kind``: ``jellyfin`` (absent or null) or ``silo``;
+    anything else is ``bad_args``. Read before the token is asked for,
+    which a Silo connect does not send."""
+    server = args.get("server")
+    if not isinstance(server, dict):
+        return KIND_JELLYFIN
+    kind = server.get("kind")
+    if kind is None:
+        return KIND_JELLYFIN
+    if kind not in SERVER_KINDS:
+        raise _bad("server.kind must be one of %s" % ", ".join(SERVER_KINDS))
+    return kind
+# end 1.11 silo (S6)
+
 
 def validate_connect(args, dev=False):
     """``connect`` args, normalised.
@@ -585,7 +608,12 @@ def validate_connect(args, dev=False):
             raise _bad("server, user, accessToken, device and client are "
                        "required")
         return {"window": window, "server": None, "prewarm": prewarm}
-    missing = [k for k in _SERVER_KEYS if args.get(k) is None]
+    kind = _server_kind(args)   # 1.11 silo (S6)
+    # 1.11 silo (S6): no token on Silo, and one sent anyway is never used
+    keys = _SERVER_KEYS if kind == KIND_JELLYFIN else tuple(
+        k for k in _SERVER_KEYS if k != "accessToken")
+    present = [k for k in keys if args.get(k) is not None]
+    missing = [k for k in keys if args.get(k) is None]
     if missing:
         raise _bad("%s required alongside %s" % (", ".join(missing),
                                                   ", ".join(present)))
@@ -598,7 +626,8 @@ def validate_connect(args, dev=False):
     parsed = urllib.parse.urlsplit(url.strip())
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         raise _bad("server.url must be an http(s) URL")
-    token = get_str(args, "accessToken")
+    # 1.11 silo (S6): a Silo connect's token, if one came, is never read
+    token = get_str(args, "accessToken") if kind == KIND_JELLYFIN else None
     user_id = get_str(user, "id", label="user.id")
     device_id = get_str(device, "id", label="device.id")
     device_name = get_str(device, "name", label="device.name")
@@ -625,8 +654,73 @@ def validate_connect(args, dev=False):
             "deviceName": device_name,
             "clientName": client_name,
             "clientVersion": client_version or "0.0.0",
+            "kind": kind,   # 1.11 silo (S6)
         },
     }
+
+
+# 1.11 silo (S6): `server_result` (BRIDGE.md section 7)
+def validate_server_result(args):
+    """``server_result`` args, normalised: ``{"callId", "ok", "result"}`` or
+    ``{"callId", "ok", "error": {"code", "message", "status",
+    "retryAfterMs"}}``. ``bad_args`` for a ``callId`` that is not a positive
+    integer, an ``ok`` that is not a bool, ``ok: true`` without ``result``
+    (``null`` is a result), and ``ok: false`` without an ``error`` object
+    with a string ``code``."""
+    call_id = args.get("callId")
+    if not _is_int(call_id) or call_id < 1:
+        raise _bad("callId must be a positive integer")
+    ok = args.get("ok")
+    if not isinstance(ok, bool):
+        raise _bad("ok must be true or false")
+    if ok:
+        if "result" not in args:
+            raise _bad("result is required with ok: true")
+        result = args["result"]
+        if result is not None and not isinstance(result, (dict, list)):
+            raise _bad("result must be an object, an array or null")
+        return {"callId": call_id, "ok": True, "result": result}
+    error = args.get("error")
+    if not isinstance(error, dict) or not isinstance(error.get("code"), str) \
+            or not error["code"]:
+        raise _bad("error must be an object with a string code")
+    message = error.get("message")
+    status = error.get("status")
+    retry = error.get("retryAfterMs")
+    return {"callId": call_id, "ok": False, "error": {
+        "code": error["code"],
+        "message": message if isinstance(message, str) else None,
+        "status": status if _is_int(status) else None,
+        "retryAfterMs": retry if _is_int(retry) and retry >= 0 else None,
+        "words": viewer_words(error.get("words")),
+    }}
+
+
+#: Words the viewer is never shown (BRIDGE.md section 7, Errors: never
+#: "Jellyfin", never "your server").
+_UNSHOWN_WORDS = re.compile(r"(?i)jellyfin|\byour server\b")
+
+#: The most characters of a refusal's words the viewer is shown.
+MAX_WORDS = 300
+
+
+def viewer_words(words):
+    """A ``server_result`` error's ``words`` as the viewer may be shown them:
+    one line of at most `MAX_WORDS` characters that never says "Jellyfin"
+    or "your server". None for anything else (the backend then says its
+    own), logged when it was dropped."""
+    if not isinstance(words, str):
+        return None
+    words = " ".join(words.split())
+    if not words:
+        return None
+    if len(words) > MAX_WORDS or _UNSHOWN_WORDS.search(words):
+        logging.getLogger("bridge").warning(
+            "A refusal's words for the viewer broke the protocol's rules; "
+            "the backend says its own.")
+        return None
+    return words
+# end 1.11 silo (S6)
 
 
 # ---------------------------------------------------------------------------
@@ -663,6 +757,25 @@ _PATTERNS = (
     # The MediaBrowser scheme's own spelling, plain and escaped.
     (re.compile(r'Token=\\"[^"\\]*\\"'), lambda m: 'Token=\\"%s\\"' % _REDACTED),
     (re.compile(r'Token="[^"]*"'), lambda m: 'Token="%s"' % _REDACTED),
+    # 1.11 silo (S6). On Silo the backend is never handed a token, so
+    # `add_secret` has nothing to learn and these patterns are the whole of
+    # the protection: Silo's signed stream reference (`st=`), a signed URL's
+    # `sig=`/`signature=`, a `token=` in any URL, a refresh token, the
+    # profile's PIN proof (`X-Profile-Token`) and any Bearer value. The short
+    # keys need a word boundary before them, so `last=` or `first=` stay.
+    (re.compile(r'(?i)(?<![\w-])(st|sig|signature|token|refresh_?token|'
+                r'x-profile-token)=([^&\s"\'<>,;]+)'),
+     lambda m: "%s=%s" % (m.group(1), _REDACTED)),
+    (re.compile(r'(?i)(["\']?(?:(?<![\w-])st|(?<![\w-])sig|signature|'
+                r'(?<![\w-])token|refresh_?token|x-profile-token)'
+                r'["\']?\s*[:=]\s*)(["\'])((?:\\.|(?!\2).)*)\2'),
+     lambda m: "%s%s%s%s" % (m.group(1), m.group(2), _REDACTED,
+                             m.group(2))),
+    (re.compile(r'(?i)\b(x-profile-token\s*:\s*)[^\s,;"\']+'),
+     lambda m: m.group(1) + _REDACTED),
+    (re.compile(r'(?i)\b(bearer\s+)[A-Za-z0-9._~+/=-]+'),
+     lambda m: m.group(1) + _REDACTED),
+    # end 1.11 silo (S6)
 )
 
 
@@ -882,8 +995,8 @@ def _clamp_ticks(ticks):
 
 
 #: Where a segment came from (BRIDGE.md ``segments.source``; 1.6 skip:
-#: ``rule``).
-SEGMENT_SOURCES = ("server", "chapters", "online", "learned", "rule")
+#: ``rule``; 1.10 silo: ``silo``, Silo's own marker, ``set_markers``).
+SEGMENT_SOURCES = ("server", "chapters", "online", "learned", "rule", "silo")
 
 
 def segment_list(segments):
@@ -897,8 +1010,10 @@ def segment_list(segments):
     for entry in segments or ():
         kind, start, end, action = entry[:4]
         source = entry[4] if len(entry) > 4 else "server"
-        # 1.6 skip: a rule's segment names its rule and where it came from
-        extra = entry[5] if len(entry) > 5 and source == "rule" else None
+        # 1.6 skip: a rule's segment names its rule and where it came from;
+        # 1.10 silo: Silo's marker says who set it
+        extra = (entry[5] if len(entry) > 5 and source in ("rule", "silo")
+                 else None)
         if source not in SEGMENT_SOURCES:
             source = "server"
         start_ticks = seconds_to_ticks(start)
@@ -914,8 +1029,10 @@ def segment_list(segments):
         segment = {"type": kind, "startTicks": start_ticks,
                    "endTicks": end_ticks, "action": action,
                    "source": source}
-        if extra:   # 1.6 skip
+        if extra and source == "rule":   # 1.6 skip
             segment.update(_rule_fields(extra))
+        if extra and source == "silo" and extra.get("by") in MARKER_BY:
+            segment["by"] = extra["by"]     # 1.10 silo
         out.append(segment)
     return out
 
@@ -1091,6 +1208,63 @@ def validate_skip_suggestion_answer(args):
     if action is not None and action not in SKIP_RULE_ACTIONS:
         raise _bad("action must be one of %s" % ", ".join(SKIP_RULE_ACTIONS))
     return {"id": suggestion, "answer": answer, "action": action}
+
+
+# -- 1.10 silo (B3): Silo's own markers (BRIDGE.md section 4 ``set_markers``)
+
+#: The segment types Silo's markers map to (intro, credits, recap, preview).
+MARKER_TYPES = ("Intro", "Outro", "Recap", "Preview")
+#: Who set a Silo marker: by hand, or found by Silo's detection or a
+#: marker provider.
+MARKER_BY = ("manual", "found")
+MAX_MARKERS = 8
+
+
+def validate_set_markers(args):
+    """``set_markers`` args: ``itemId``, ``mediaSourceId`` (the version) and
+    ``markers`` (0 to `MAX_MARKERS`, at most one per type), each ``{"type",
+    "startTicks", "endTicks", "by"?}``. Returns ``{"itemId", "mediaSourceId",
+    "markers": [(type, start, end, by)]}`` in seconds, ``by`` "found" when
+    left out."""
+    item_id = normalize_item_id(get_str(args, "itemId"))
+    if item_id is None:
+        raise _bad("itemId must be a Jellyfin item id")
+    source_id = get_str(args, "mediaSourceId").strip()
+    if not 0 < len(source_id) <= 128:
+        raise _bad("mediaSourceId must be a media source's id")
+    markers = args.get("markers", _MISSING)
+    if markers is _MISSING:
+        raise _bad("markers is required")
+    if not isinstance(markers, list):
+        raise _bad("markers must be a list")
+    if len(markers) > MAX_MARKERS:
+        raise _bad("markers holds at most %d" % MAX_MARKERS)
+    out, seen = [], set()
+    for index, marker in enumerate(markers):
+        label = "markers[%d]" % index
+        if not isinstance(marker, dict):
+            raise _bad("%s must be an object" % label)
+        kind = marker.get("type")
+        if kind not in MARKER_TYPES:
+            raise _bad("%s.type must be one of %s"
+                       % (label, ", ".join(MARKER_TYPES)))
+        if kind in seen:
+            raise _bad("%s: a second %s" % (label, kind))
+        seen.add(kind)
+        start = get_int(marker, "startTicks", minimum=0, maximum=MAX_TICKS,
+                        label=label + ".startTicks")
+        end = get_int(marker, "endTicks", minimum=0, maximum=MAX_TICKS,
+                      label=label + ".endTicks")
+        if end <= start:
+            raise _bad("%s.endTicks must be after startTicks" % label)
+        by = marker.get("by")
+        if by is None:
+            by = "found"
+        elif by not in MARKER_BY:
+            raise _bad("%s.by must be one of %s"
+                       % (label, ", ".join(MARKER_BY)))
+        out.append((kind, ticks_to_seconds(start), ticks_to_seconds(end), by))
+    return {"itemId": item_id, "mediaSourceId": source_id, "markers": out}
 
 
 def validate_skip_rules_account(args):

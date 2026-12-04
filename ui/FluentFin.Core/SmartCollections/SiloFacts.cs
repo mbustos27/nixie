@@ -119,6 +119,13 @@ public sealed record SiloIndex
 
 	/// <summary>Native titles no index title could be tied to at the last whole read (a count, for the log).</summary>
 	public int Untied { get; init; }
+
+	/// <summary>
+	/// Nixie 1.10 (silo, B2): Silo's recommendations for the profile (<see cref="SiloRecs"/>), read at most once a local day after a whole
+	/// read; null until the first.
+	/// </summary>
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+	public SiloRecs? Recs { get; init; }
 }
 
 /// <summary>

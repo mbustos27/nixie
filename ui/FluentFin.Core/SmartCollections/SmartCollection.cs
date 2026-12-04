@@ -53,6 +53,14 @@ public enum SmartCollectionKind
 	/// <summary>1.9: "Crime Dramas from the 1970s": a category of the shipped catalogue (<see cref="MicroGenres"/>, <c>micro:&lt;id&gt;</c>).</summary>
 	MicroGenre = 300,
 	// end 1.9
+
+	// 1.10 (silo, B2)
+	/// <summary>
+	/// 1.10: "For fans of The Office and Parks and Recreation": one of Silo's taste clusters (its "For you" rows), named by the played titles
+	/// nearest it (<see cref="Builders.TasteClusterBuilder"/>, <c>taste:&lt;ids&gt;</c>). Only on a Silo server with a native session.
+	/// </summary>
+	TasteCluster = 301,
+	// end 1.10
 }
 
 /// <summary>
@@ -158,7 +166,9 @@ public static class SmartCollectionKinds
 	/// <summary>1.8 (BH-180-M2): the kinds made of what the user watched (stream a), and the week's Spotlight (stream s).</summary>
 	public static IReadOnlyList<SmartCollectionKind> FromWhatYouWatched { get; } =
 	[
-		SmartCollectionKind.NextIn, SmartCollectionKind.MoreLike, SmartCollectionKind.MoreFrom, SmartCollectionKind.Spotlight,
+		SmartCollectionKind.NextIn, SmartCollectionKind.MoreLike,
+		SmartCollectionKind.TasteCluster, // 1.10 (silo, B2): Silo's taste clusters, beside More like
+		SmartCollectionKind.MoreFrom, SmartCollectionKind.Spotlight,
 	];
 
 	/// <summary>
@@ -199,6 +209,7 @@ public static class SmartCollectionKinds
 		SmartCollectionKind.Spotlight => "Spotlight",
 		// end 1.8
 		SmartCollectionKind.MicroGenre => "Category", // 1.9
+		SmartCollectionKind.TasteCluster => "Taste", // 1.10 (silo, B2): "Made by Nixie · Taste"
 		_ => "Collection",
 	};
 
@@ -233,6 +244,7 @@ public static class SmartCollectionKinds
 		SmartCollectionKind.Spotlight => "Spotlight",
 		// end 1.8
 		SmartCollectionKind.MicroGenre => "Categories", // 1.9
+		SmartCollectionKind.TasteCluster => "For fans of", // 1.10 (silo, B2): as "More like", the row of its tiles
 		_ => "Collections",
 	};
 

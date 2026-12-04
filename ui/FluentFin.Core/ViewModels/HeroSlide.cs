@@ -25,12 +25,15 @@ public sealed record HeroSlide(
 
 	public bool HasLogo => LogoItemId is not null && !string.IsNullOrEmpty(LogoTag);
 
-	/// <summary>The backdrop at <paramref name="width"/> pixels wide (the window's), cached by the server under its tag.</summary>
-	public Uri BackdropUri(string baseUrl, int width) =>
-		baseUrl.AppendPathSegment($"/Items/{BackdropItemId}/Images/Backdrop").SetQueryParam("fillWidth", width).SetQueryParam("tag", BackdropTag).ToUri();
+	/// <summary>
+	/// The backdrop at <paramref name="width"/> pixels wide (the window's), cached by the server under its tag. 1.11 (silo, S0):
+	/// <see cref="ServerImages"/> makes it (the same URL on Jellyfin; Silo's signed one on Silo, null when not known).
+	/// </summary>
+	public Uri? BackdropUri(string baseUrl, int width) =>
+		ServerImages.ItemImage(baseUrl, BackdropItemId.ToString(), "Backdrop", fillWidth: width, tag: BackdropTag);
 
 	public Uri? LogoUri(string baseUrl, int width) => HasLogo
-		? baseUrl.AppendPathSegment($"/Items/{LogoItemId}/Images/Logo").SetQueryParam("fillWidth", width).SetQueryParam("tag", LogoTag).ToUri()
+		? ServerImages.ItemImage(baseUrl, LogoItemId?.ToString(), "Logo", fillWidth: width, tag: LogoTag)
 		: null;
 
 	/// <summary>The blur hash Jellyfin keeps for the slide's backdrop, or null.</summary>

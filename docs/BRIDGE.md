@@ -34,11 +34,13 @@ file is the contract both sides build against. Change it here first, then on bot
     stray `print` or a C library writing to stdout can never corrupt the stream.
   - **stderr** is free-form log text. The UI copies it to its own log file. Neither side
     ever logs an access token (redact `accessToken`, `api_key=`, `X-Emby-Token`,
-    `Authorization` values).
+    `Authorization` values). <!-- 1.11 silo --> 1.11: and Silo's credentials: `st=` (a stream's signed reference),
+    `token=`, `X-Profile-Token` values, and every value of a `headers` object (`NixieSilo.headers`, §7). <!-- end 1.11 silo -->
 - The UI puts the child in a Windows **Job Object with KILL_ON_JOB_CLOSE**, so the backend
   (and the mpv it may spawn) dies with the UI even on a crash.
 - **stdin EOF = shutdown** (final progress report, then exit 0; same 8 s deadline as the
-  `shutdown` command in §3, exit 1 when it runs out).
+  `shutdown` command in §3, exit 1 when it runs out). <!-- 1.11 silo --> On a server connected as `"silo"` there is
+  no final report after EOF: it would be a `server_call` nobody can answer (§7, "stdin EOF"). <!-- end 1.11 silo -->
 
 ## 2. Message shapes
 
@@ -67,7 +69,7 @@ file is the contract both sides build against. Change it here first, then on bot
   backend emits `error {"code":"bad_args","fatal":false}` and keeps reading. A valid `id`
   with a missing or non-string `cmd`, or non-object `args`, is answered `bad_args`.
 - Responses are matched by `id` and need not follow request order. Commands other than
-  `ping`, `get_state` and `shutdown` run in the order received. A command that needs a
+  `ping`, `get_state`, `shutdown` <!-- 1.11 silo -->and `server_result` (1.11, §7)<!-- end 1.11 silo --> run in the order received. A command that needs a
   connection fails `not_connected` before its args are checked. <!-- 1.6 player --> `get_stats` (1.6) is
   read beside them, never in that order: it never delays another command (§4). <!-- end 1.6 player -->
 
@@ -87,9 +89,10 @@ Its message is written to be shown as it is. A UI that does not know the code sh
 ## 3. Lifecycle
 
 1. Backend starts, emits `{"event":"hello","data":{"protocol":1,"backend":"jellyfin-mpv-shim","version":"<CLIENT_VERSION>","bridge":"<bridge version>"}}`
-   once it is reading stdin.
+   once it is reading stdin. <!-- 1.11 silo --> 1.11: and `"serverKinds": ["jellyfin", "silo"]`, the server kinds it can connect as
+   (§7); absent means `["jellyfin"]`. <!-- end 1.11 silo -->
 2. UI sends `connect` (§4). Until it succeeds, every other command except `ping`,
-   `get_state` and `shutdown` fails with `not_connected`. The UI may start the backend and
+   `get_state`, `shutdown` <!-- 1.11 silo -->and `server_result` (1.11: `connect`'s own `get_user` on Silo is answered by one, §7)<!-- end 1.11 silo --> fails with `not_connected`. The UI may start the backend and
    send it right after sign-in, with `prewarm` (§4), and only `play` when the user does (with an
    `attached` window it starts the backend then and connects at the first play); it
    shuts such a backend down when the user signs out. A backend that dies while idle
@@ -159,11 +162,17 @@ the backend to change it.
 | `add_skip_rule` | `anchor: "start"\|"end"`, `startS: number`, `endS: number`, `action: "ask"\|"always"?`, `seriesId: string?`, `seriesName: string?` | **1.6 skip.** A part to skip in every episode of a show (the player's "Skip a part every episode"): `seriesId` (Jellyfin id) or, left out, the show playing (`no_playback` when no episode of a show plays). Times as in `skip_rules`, 0 to 4 h, at most 600 s long, `startS` before `endS` for `"start"` and farther from the end than `endS` for `"end"`; else `bad_args`. A rule within 2 s of one already there (same anchor) replaces it. Applies to the episode playing at once (a new `segments` follows). Result `{"ruleId"}`. Needs `connect` (`not_connected`). Added in protocol 1 without a version bump. |
 | `forget_skip_rules` | `seriesId: string?`, `ruleId: string?`, and `serverId`/`userId` as `skip_rules` | **1.6 skip.** Forgets one rule or learned intro (`ruleId`, from `skip_rules`), one show's rules, learned intros, candidates and refusal (`seriesId`), or with neither all of the account's. Result `{"forgotten": <shows changed>}`; the episode playing loses a forgotten rule's segment at once. Connection as `skip_rules`. Added in protocol 1 without a version bump. |
 | `answer_skip_suggestion` | `id: string` (the `skip_suggestion`'s), `answer: "yes"\|"not_now"\|"never"`, `action: "ask"\|"always"?` | **1.6 skip.** The viewer's answer to a `skip_suggestion` (§5): `yes` makes it a rule (`origin` `"learned"`, the two skips' average span; it applies to the episode playing at once), result `{"ruleId"}`; `not_now` drops it (the same skip in two more episodes asks again), `never` stops all suggestions for that show (until it is forgotten); result `{}` for both. `bad_args` for an id the backend does not know (any more): each is answered once. Needs `connect` (`not_connected`). Added in protocol 1 without a version bump. |
+<!-- 1.10 silo -->
+| `set_markers` | `itemId: string` (required), `mediaSourceId: string` (required: the version, `state.mediaSourceId`), `markers: [Marker]` (required, 0 to 8); Marker = `{"type": "Intro"\|"Outro"\|"Recap"\|"Preview", "startTicks": int, "endTicks": int, "by": "manual"\|"found"?}` | **1.10 silo (B3).** Silo's own markers of one version of an item, for a server that is Silo: the UI reads them through its kept native Silo session (`GET /api/v2/markers/files/{file id}` of the version playing, the file id from its `MediaSources[].Path`, `/silo/{file id}.{container}`), so the backend never talks to Silo's own API and holds no Silo token. `type`: Silo's intro is `Intro`, its credits `Outro`, its recap `Recap` and its preview `Preview`; `by`: `"manual"` when Silo's marker was set by hand, `"found"` when Silo's detection or a marker provider found it (left out: `"found"`). **Silo's whole say for that version:** the UI sends one for every version it reads, an empty list included; held in memory per account, item and version (they apply only to that version, while that account is connected), the newest 64. A set takes the place of the one before: a Silo segment of a type it no longer has goes, and what that segment had taken the place of comes back (an empty list: the version's segments are as they were without Silo). They take effect for that version: at once while it plays or opens (a new `segments` follows; a start that read its segments before they came gets them once it is done), else when it next starts. Ids compare without case or dashes. **Precedence per type:** `"silo"` before `"server"`, `"chapters"`, `"online"` and `"learned"` (those are not listed for a type Silo gives), and before a skip rule the viewer said yes to (`origin` `"learned"`): one that covers at least half of a Silo intro or credits is not listed for that item (Silo comes first where it has a marker; Nixie's learned skips fill what it has not), and when that rule skips by itself (`"always"`) Silo's segment does too (its `action` is `"always"` while the rule is there). A rule the viewer marked (`origin` `"marked"`) takes a Silo intro's or credits' place as it takes any other's (§5). Types set to off are not listed. A marker that arrives once the position is more than a second past its start is listed but not skipped by itself for that viewing (`"always"` makes no jump the viewer did not see coming); a later seek back before it does not re-arm it; while the item opens nothing of it has passed. Never delays playback: a `play` never waits for it. Result `{}`. Needs `connect` (`not_connected`), then `bad_args`: `itemId` not a Jellyfin id, `mediaSourceId` missing, empty or over 128 characters, `markers` not a list, more than 8, an unknown `type` or `by`, two of one type, ticks not integers from 0 to 2^63-1, or `endTicks` not after `startTicks`. Added in protocol 1 without a version bump: an older backend answers `unknown_cmd`, and the UI sends no more of them to it. |
+<!-- end 1.10 silo -->
 <!-- 1.6 player -->
 | `set_quality` | `bitrate: int?` (bits per second, 100000 to 1000000000; null or left out = no cap), `original: bool = false` | 1.6: the quality of the item playing, for the rest of that item (not a setting: the next item starts with its default, `set_quality_defaults`). **Auto** (`bitrate` null, `original` false): what the backend does without a choice, the shim's own settings (today's behaviour). **Original** (`original` true): no cap at all, so the server sends the file as it is wherever this player can open it. **A cap** (`bitrate`): the profile's maximum bitrate, compared by the server with the file as jellyfin-web's quality menu does: a file under the cap still plays directly, one over it is converted down (Transcode). `original` true with a bitrate is `bad_args`. Answered at once; on the play worker the item then restarts at its position **as the same viewing**, exactly as a track change that needs a new stream (§5 `reported`: no second Playing, progress under the new `playSessionId`); a choice that is already in effect does nothing. Refused, with an `error` event `not_allowed` (non-fatal; message: `This server doesn't allow a lower quality for your account. Playing at the original quality.`) and the item playing on untouched: a cap under the file's bitrate for an account whose policy says it may not have video converted (`EnableVideoPlaybackTranscoding` false, read from `connect`'s `Users/Me` answer, no request of its own; an unknown policy does not refuse); and, after the restart, a cap the server ignored (the file still sent as it is although it is over the cap), whose choice then reads Original. A change that finds no stream is the §5 rule for a track or quality change that cannot be applied (`error` naming "the quality", the item plays on). Needs `connect` first (on a `--dev` backend, a `connect` with only its window will do) (`not_connected`, before the args are checked), then `bad_args`, then `no_playback` when nothing is playing. The choice in effect is in the `stream` event (§5). Added in protocol 1 without a version bump: an older backend answers `unknown_cmd`. |
 | `set_quality_defaults` | `home: Quality?`, `away: Quality?` (each optional: left out or null = unchanged); Quality = `{"bitrate": int?, "original": bool}` as `set_quality`'s args | 1.6: the default quality at home and away, held in memory for every later item (a backend starts with Auto for both). Each item's **first** start takes the one for where its server is, by the shim's local-or-remote rule (the address it reaches the server at, `utils.is_local_domain`); a restart, a retry of the same item and the item playing now keep theirs. Auto is the shim's own settings, as without the command; the backend never changes a default by itself. The UI sends its Settings before every `play`. Needs `connect` first (a `--dev` backend takes it before one too), else `not_connected`; `bad_args` for anything else in either. Added in protocol 1 without a version bump. |
 | `get_stats` | — | 1.6: the Playback stats, read from mpv **when asked and only then** (the UI asks about once a second while its panel is open, never while it is closed): result `{"itemId", "playMethod", "transcodeReasons": [string], "container", "streamFormat", "videoCodec", "videoProfile", "streamVideoCodec", "sourceWidth", "sourceHeight", "width", "height", "frameRate", "hdr", "hardwareDecoding", "droppedFrames", "delayedFrames", "audioCodec", "audioChannels", "audioSampleRate", "audioTrack", "subtitleFormat", "subtitlesOff": bool, "streamBitrate", "measuredBitrate", "bufferSeconds", "bufferBytes", "networkSpeed", "isLocal": bool, "mpvVersion"}`, every field but the two bools nullable. From the server's negotiation: the play method and its reasons, the file's container, the video stream's codec, profile and size (`source…`) and its range type (`hdr`: the server's `VideoRangeType`, e.g. `SDR`, `HDR10`, `DOVI`), the audio track's title, the subtitle's codec, and `streamBitrate` (what the server sends: a transcode's target, else the file's own; bits per second). From mpv: `streamFormat` (`file-format`), `streamVideoCodec` (`video-format`: what mpv decodes, a transcode's own codec), `width`/`height` (the decoded picture), `frameRate`, `hardwareDecoding` (the decoder in use, null for software), `droppedFrames` (output and decoder drops), `delayedFrames`, the audio's codec, channels and sample rate as decoded, `measuredBitrate` (video plus audio, bits per second), `bufferSeconds` and `bufferBytes` (the demuxer's cache ahead), `networkSpeed` (bytes per second) and `mpvVersion`. No ids but the item's, no URL, path or header. Takes no lock (a quality restart may hold the player's). **It never delays another command:** it is read beside the command queue, one read at a time (a `get_stats` sent while one is still being read is answered at once with `mpv_failed`), and answered within 1.5 s: with what mpv has answered by then, or `mpv_failed` when mpv has not answered (no property is asked after that; a property read already sent to an mpv that does not answer can hold the next `get_stats` back, answered `mpv_failed` at once, until it returns). A `stop`, `play` or `connect` ends a read in progress: its `get_stats` is answered `no_playback` at once and mpv is asked nothing more for it; the shutdown answers it `internal` before its own answer. Needs `connect` (on a `--dev` backend, a `connect` with only its window will do) (`not_connected`), then `no_playback` when nothing is playing (a `play_file` playback included). Added in protocol 1 without a version bump: an older backend answers `unknown_cmd`, and the UI shows that the stats are not available. |
 <!-- end 1.6 player -->
+<!-- 1.11 silo -->
+| `server_result` | `callId: int`, `ok: bool`, `result: object\|array\|null` (with `ok: true`) or `error: {"code", "message"?, "status"?, "retryAfterMs"?}` (with `ok: false`) | **1.11 silo.** The UI's answer to a `server_call` (§5, §7). Read beside the command queue like `ping` and `get_state`, never behind another command, and never `not_connected`. Result `{"accepted": bool}`. Added in protocol 1 without a version bump: only a backend whose `hello` lists `"silo"` in `serverKinds` sends `server_call`. |
+<!-- end 1.11 silo -->
 | `get_state` | — | result = the `state` snapshot (§5). |
 | `shutdown` | — | result `{}`, then the process exits 0 (1 when the 8 s deadline in §3 ran out). |
 | `play_file` | `url: string`, `title: string?` | **Dev only**: exists only when the bridge was started with `--dev`, otherwise `unknown_cmd`. Plays a local file or an mpv URL such as `av://lavfi:testsrc=size=1280x720:rate=30` in the same mpv/window with no server and no reporting, and still emits `state`/`position`/`ended`. Works before `connect` (but after the window is known — with `--dev`, `connect` may be sent with only `protocol` and `window`). Used to verify embedding without a Jellyfin server. |
@@ -197,6 +206,11 @@ Command details:
 }
 ```
 
+<!-- 1.11 silo -->
+- `server.kind` (1.11) is `"jellyfin"` or `"silo"`. Absent or null means `"jellyfin"`, which is everything before
+  1.11; anything else is `bad_args`. The UI sends `accessToken` only when the kind is absent or exactly `"jellyfin"`.
+  With `"silo"`, every server request is a `server_call` (§7).
+<!-- end 1.11 silo -->
 - `server.name` and `user.name` are optional. `window.hwnd` is the HWND as an **unsigned
   32-bit integer** (0 < hwnd ≤ 4294967295), never negative; the backend rejects anything
   else with `bad_args` (a negative or truncated value makes mpv open its own window).
@@ -259,7 +273,7 @@ Command details:
 | `position` | `{"positionTicks", "durationTicks"}` ~every 500 ms while playing, only when changed |
 | `item` | `{"itemId", "name", "type", "seriesName"?, "seasonNumber"?, "episodeNumber"?, "runTimeTicks"?}` when a queue item starts |
 | `tracks` | `{"audio": [Track], "subtitle": [Track]}` when an item opens; Track = `{"index", "language"?, "title"?, "streamTitle"?, "codec"?, "channels"?, "isDefault", "isForced"?, "isHearingImpaired"?, "isExternal"}`. `title` is the server's `DisplayTitle` (or the stream's own title when there is none); `streamTitle` is only the stream's own title tag, absent when it has none ("SDH", "Commentary", "Signs & Songs"); `isHearingImpaired` is sent when the server says (Jellyfin 10.9+). `streamTitle` and `isHearingImpaired` were added in protocol 1 without a version bump: a UI that does not know them builds its labels from `title`. |
-| `segments` | fluentfin-mpv: `{"itemId", "segments": [Segment], "current": int?}`; Segment = `{"type", "startTicks", "endTicks", "action", "source"}`. `source` is where it came from, by precedence per type: `"server"` (media segments), `"chapters"` (the file's chapters named Intro, Opening, OP, Recap, Previously, Credits, Ending, ED, End Credits and the like), `"online"` (`set_skip_options`) or `"learned"` (a range the viewer skipped by hand earlier in the season); the UI may say so quietly, as a tooltip. **1.6 skip:** chapters named Commercial, Ad break, Advertisement, Promo or Sponsor (whole words, any case) are `Commercial` segments with `source` `"chapters"`, each at most 5 minutes, any number per item. And `"rule"`: a show's skip rule (`skip_rules`, §4), which also carries `ruleId`, `origin` (`"marked"`/`"learned"`) and `anchor`; its `action` is the rule's own (or `set_skip_options.ruleAction`), whatever its type is set to, so it is listed with every type off. Its `type` is `Commercial` (the UI's "Skip extra"), or `Intro`/`Outro` when it covers at least half of an intro or credits segment from another source, which it then replaces (never two offers for one part; a learned range under a rule is dropped and the rule stays `Commercial`). An `"ask"` start rule is offered from 5 s before its start (a bumper is not the same length twice), an `"always"` one skips exactly its span. A rule's edge (the end of a start rule, the start of an end rule) may move once while the item plays (a new `segments`): it snaps to the nearest black frame or silence within 3 s (1.5 s once corrected), found in what mpv has already cached (`dump-cache` of those few seconds, analysed by a windowless, silent mpv, deleted at once; 1.6.1: that mpv is the libmpv the release ships, in a process of the backend's own, so no `mpv.exe` is needed; kept under the backend's own folder in the system's temp folder, whose leftovers (a crash) it removes as it next starts, and whose analysers it ends on a stop and at its exit; nothing more is read from the server); a seek of the viewer's within 15 s after the backend skipped a start rule's part moves that rule's end to where it lands. Items with no rule get exactly the segments they got before. `type` is Jellyfin's `MediaSegmentType` (`Intro`, `Outro`, `Commercial`, `Preview`, `Recap`); `action` is what the backend's settings do with it: `"ask"` (offer a skip) or `"always"` (the backend skips it by itself, in either controls mode). Types set to off are neither fetched nor listed. `current` is the index in `segments` of the one on offer now: an `ask` segment the position is in (start inclusive, end exclusive; 1.6 skip: not its last 0.1 s, as mpv's exact seek to a segment's end can land a frame short of it), else null; with `set_controls` `"mpv"` the backend's bar offers it too (a Skip button, a prompt, the S key), with `"ui"` only the UI does. Sent after `tracks` for every Jellyfin item that starts (an empty list included), and whenever the list or `current` changes; `current` follows the position at the backend's sampling (about every 0.5 s). Never for `play_file`. Added in protocol 1 without a version bump |
+| `segments` | fluentfin-mpv: `{"itemId", "segments": [Segment], "current": int?}`; Segment = `{"type", "startTicks", "endTicks", "action", "source"}`. `source` is where it came from, by precedence per type: `"server"` (media segments), `"chapters"` (the file's chapters named Intro, Opening, OP, Recap, Previously, Credits, Ending, ED, End Credits and the like), `"online"` (`set_skip_options`) or `"learned"` (a range the viewer skipped by hand earlier in the season); the UI may say so quietly, as a tooltip. **1.10 silo (B3):** and first of all `"silo"`, Silo's own marker (`set_markers`, §4), which also carries `by` (`"manual"`/`"found"`). **1.6 skip:** chapters named Commercial, Ad break, Advertisement, Promo or Sponsor (whole words, any case) are `Commercial` segments with `source` `"chapters"`, each at most 5 minutes, any number per item. And `"rule"`: a show's skip rule (`skip_rules`, §4), which also carries `ruleId`, `origin` (`"marked"`/`"learned"`) and `anchor`; its `action` is the rule's own (or `set_skip_options.ruleAction`), whatever its type is set to, so it is listed with every type off. Its `type` is `Commercial` (the UI's "Skip extra"), or `Intro`/`Outro` when it covers at least half of an intro or credits segment from another source, which it then replaces (never two offers for one part; a learned range under a rule is dropped and the rule stays `Commercial`). An `"ask"` start rule is offered from 5 s before its start (a bumper is not the same length twice), an `"always"` one skips exactly its span. A rule's edge (the end of a start rule, the start of an end rule) may move once while the item plays (a new `segments`): it snaps to the nearest black frame or silence within 3 s (1.5 s once corrected), found in what mpv has already cached (`dump-cache` of those few seconds, analysed by a windowless, silent mpv, deleted at once; 1.6.1: that mpv is the libmpv the release ships, in a process of the backend's own, so no `mpv.exe` is needed; kept under the backend's own folder in the system's temp folder, whose leftovers (a crash) it removes as it next starts, and whose analysers it ends on a stop and at its exit; nothing more is read from the server); a seek of the viewer's within 15 s after the backend skipped a start rule's part moves that rule's end to where it lands. Items with no rule get exactly the segments they got before. `type` is Jellyfin's `MediaSegmentType` (`Intro`, `Outro`, `Commercial`, `Preview`, `Recap`); `action` is what the backend's settings do with it: `"ask"` (offer a skip) or `"always"` (the backend skips it by itself, in either controls mode). Types set to off are neither fetched nor listed. `current` is the index in `segments` of the one on offer now: an `ask` segment the position is in (start inclusive, end exclusive; 1.6 skip: not its last 0.1 s, as mpv's exact seek to a segment's end can land a frame short of it), else null; with `set_controls` `"mpv"` the backend's bar offers it too (a Skip button, a prompt, the S key), with `"ui"` only the UI does. Sent after `tracks` for every Jellyfin item that starts (an empty list included), and whenever the list or `current` changes; `current` follows the position at the backend's sampling (about every 0.5 s). Never for `play_file`. Added in protocol 1 without a version bump |
 <!-- 1.6 player -->
 | `stream` | 1.6: how the item is served and the quality chosen for it: `{"itemId", "playSessionId", "playMethod", "transcodeReasons": [string], "bitrate", "sourceBitrate", "sourceWidth", "sourceHeight", "quality": {"bitrate": int?, "original": bool}, "isLocal": bool}`. `playMethod` as in `state`; `transcodeReasons` the server's own words (`TranscodeReasons`, e.g. `ContainerBitrateExceedsLimit`), empty when it plays directly; `bitrate` what the server sends in bits per second (a transcode's target, else the file's own, null when unknown); `sourceBitrate`, `sourceWidth` and `sourceHeight` the file's (its first video stream), null when unknown; `quality` the choice in effect for this item (`set_quality`: Auto is `{"bitrate": null, "original": false}`); `isLocal` whether its server is at home (the rule `set_quality_defaults` uses). Sent after `segments` and `next` for every Jellyfin item that starts, and whenever it changes once no start or restart is negotiating (a quality or track change that took, a refused cap reading Original). Never for `play_file`. Added in protocol 1 without a version bump. |
 <!-- end 1.6 player -->
@@ -267,6 +281,9 @@ Command details:
 | `ended` | `{"itemId", "reason": "eof" \| "stopped" \| "error" \| "replaced"}` per item; after the last item, state → `idle` |
 | `reported` | `{"itemId", "playSessionId", "outcome": "sent" \| "failed" \| "none"}` once the backend is **done with its Stopped report** for that play session: `sent` = the server accepted it (a 2xx status, not merely "no exception"), `failed` = it errored, timed out or was abandoned (old client retired, shutdown deadline), `none` = the session never reached the server (no Playing was sent, e.g. it failed while opening), so there is nothing to stop. At most one per `playSessionId` for the life of the process (a server that reuses ids gets one in all). Written on the backend's next state tick after the attempt ends, after that tick's `state` events, or directly within about 1 s if no tick completes (an mpv that stops answering); so a `state` sampled earlier can still show the session after its `reported` (the UI keeps it closed, §6). Everything pending is written before the `shutdown` answer or the EOF exit, and a session whose Stopped is still pending then gets `failed`. A restart (a track or quality change that renegotiates the stream) goes on as the same viewing: the server gets progress reports under the new `playSessionId`, no second Playing, and no Stopped for the old session (1.5; upstream sent Playing again, two starts on the server for one viewing). A restart that leaves the item on a new `playSessionId` gets `failed` for the old session when the restart's start has finished (which can be up to the playback timeout after the new PlaybackInfo), whether the new session then opened, was cancelled or failed to load. A restart that never got a usable stream (its PlaybackInfo request failed, or it returned no playable source or URL) keeps the old session, which goes on reporting and gets its normal Stopped. While a restart negotiates, `state` keeps showing the old `playSessionId`; the new one appears only once mpv has started loading the new stream (so a UI tracking sessions never drops the old one for a restart that then fails). After a server switch the old server's outcome may arrive after the `connect` answer (`failed` within the 2 s grace if it hangs). It can name a session the UI never saw in a `state` (e.g. `none` for one that failed before any snapshot); a UI ignores ids it is not tracking. A UI closes the session on **any** outcome value, including ones it does not know. Not tied to `ended` or `idle`, which can come earlier (a deferred `stop`) or later. Never for `play_file`. Added in protocol 1 without a version bump: a UI that ignores it loses nothing but the §6 crash rule's precision. |
 | `skip_suggestion` | **1.6 skip:** `{"id", "itemId", "seriesId", "seriesName"?, "anchor": "start"\|"end", "startTicks", "endTicks"}` once per candidate: the viewer made the same forward seek of 10 s to 5 min near the start (first 10 minutes) or the end (last 10 minutes) of two episodes of a show (starts within 10 s, lengths within 10 % or 5 s), with `set_skip_options.learnSkips` on and the show not refused; seeks one after another (each leaving within 3 s of where the last landed, within 4 s of it) are one skip, judged 4 s after the last, or at once when it lands within 4 s of the item's end (so an end skip is asked while its episode still plays). Not asked again while it waits for an answer, also through the next item (a question about the promos after an episode stays up as the next one starts; the UI shows a question about the item playing or the one just before it); one still unanswered after that may be asked again at the next matching skip. App-made jumps never count (`skip_segment`, a segment skipped by itself, a seek to a chapter's start). `startTicks`/`endTicks` are the span in the item playing. The UI asks "Skip this every episode?" and answers with `answer_skip_suggestion`. Candidates are dropped after 30 days or 10 other episodes of the show. Never for `play_file`. Added in protocol 1 without a version bump. |
+<!-- 1.11 silo -->
+| `server_call` | **1.11 silo:** `{"callId", "op", "args", "timeoutMs"}`: on a server connected as `"silo"`, a request the backend asks the UI to make for it, answered by one `server_result` (§7). Never on a Jellyfin server. |
+<!-- end 1.11 silo -->
 | `fullscreen_request` | `{"fullscreen": bool}` (embedded mode only) |
 | `error` | `{"code", "message", "fatal": bool}`; `fatal` = the backend is about to exit. 1.6.1 (BH-151-m8): `auth_failed`, not fatal, when the server refuses a progress or Stopped report of the item playing (401 or 403: the sign-in ended mid-playback, or the account lost access), once per play session; playback goes on, and the place is not being saved on the server. The UI asks the server itself whether the sign-in ended (a 403 alone ends nothing) and, if it did, says so with Sign in again. 1.7.5: a play session with `auth_failed` whose `reported` is `failed` keeps the place the UI last saw (`position`), and after the next sign-in of the same server and user the UI writes it as the item's user data (by the server's resume rules), not as a playback report |
 
@@ -323,7 +340,7 @@ the item has started (a `stop` in between drops them); they are not acknowledged
 | PlaybackInfo, device profile, direct play vs transcode, stream URL | backend |
 | Track defaults and remembered tracks | backend (UI may pass explicit indices) |
 | Progress / start / stop reports to the server | **backend only** — the UI must not also report. One exception: when the backend exits **unexpectedly** (crash or watchdog kill, not `shutdown`/EOF or a kill the UI's own close decided, whatever the exit code) while a play session is still **open**, the UI sends **one** Stopped report itself. A session is open from the first `state` that shows it (`opening`/`playing`/`paused` with a `playSessionId`) until a `reported` event for that `playSessionId` arrives — **not** until `idle` or `ended`, since a deferred `stop` answers and goes `idle` before its report is sent. The UI tracks only the latest session (a newer one replaces it; the backend reports the outgoing one itself). A session stays closed once its `reported` has arrived, even if a later `state` shows it again (a replacement that fails before mpv starts can leave the old item showing after its Stopped was sent), and a `reported` that arrives before any `state` of its session keeps that session from opening. Whether the exit was unexpected is decided by what happened **first**, the process exit or the UI's own shutdown, not by when the UI gets round to handling the exit. The report carries that session's `itemId`, `mediaSourceId`, `playSessionId` and the position from the latest `position` event **for that play session** (not the older `state` snapshot, and not a position of an earlier session of the same item), so the server closes the session and its transcode instead of waiting for its idle timeout. If no `position` event was seen for that session (e.g. it was still `opening`, whose snapshot always says 0, even when the same item played before), the report is sent with **`Failed = true`** and no position, so the server closes the session without overwriting the item's resume point. The report goes only to the server and user the session was played as: if the UI has since switched to another server or user, it is skipped and logged (the backend reports a switched-away session itself, §5). After `shutdown`/EOF, or a kill the UI's own close decided (a backend still starting, or with a `connect` unanswered, after 3 s), the UI never reports, even on exit 1 (the backend's report may still be in flight or its server hung); a session whose Stopped was still pending then gets none, an accepted cost of closing a hung backend. Once the close returns, any Stopped the UI owes has been attempted (it waits, bounded, for the exit it caused before deciding). Accepted cost: a backend that dies between sending its Stopped and emitting `reported` gets a second Stopped from the UI |
-| Media segments (skip intro/credits), trickplay preview | backend: it fetches the segments and skips the types set to skip automatically, in either controls mode. With `set_controls` `"mpv"` its bar offers the others (a Skip button and an on-screen prompt) and draws the trickplay previews; with `"ui"` it draws neither, and the UI offers the skip from the `segments` event with `skip_segment` (so the two never disagree about which segments to offer) and asks the server for trickplay tiles itself |
+| Media segments (skip intro/credits), trickplay preview | backend: it fetches the segments and skips the types set to skip automatically, in either controls mode. 1.10 silo (B3): on a Silo server the UI reads Silo's own markers natively and hands them over (`set_markers`); it alone asks to save a skip back to Silo for the season playing, and writes it there itself, only after the viewer says yes, and never over a marker Silo has (one set or cleared by hand included). With `set_controls` `"mpv"` its bar offers the others (a Skip button and an on-screen prompt) and draws the trickplay previews; with `"ui"` it draws neither, and the UI offers the skip from the `segments` event with `skip_segment` (so the two never disagree about which segments to offer) and asks the server for trickplay tiles itself |
 | Player controls, and all input over the video | mpv's bar (`"mpv"`: FluentFin's key map, the wheel as volume ±5 held to 0–100 and never a seek, `backend/docs/bridge.md` §4a; a volume or mute change made there reaches the UI in `state`), or the UI (`"ui"`: mpv's window gets no input, the UI sends commands) |
 | Video surface | backend's mpv inside the UI's child window (embedded), or the UI's own in-process mpv the backend attaches to (attached) |
 | Window, fullscreen, back navigation | UI |
@@ -342,3 +359,253 @@ then resumed): the venv `python.exe` is a launcher that starts the real interpre
 and the interpreter puts mpv in a breakaway job of its own, so assigning the job after start
 can leave the interpreter and mpv outside it. The host window also
 hides while a flyout, dialog or notification is open over the video area (airspace).
+
+<!-- 1.11 silo -->
+## 7. Server calls (1.11 silo)
+
+On a Silo server, Nixie 1.11 uses Silo's own API (`/api/v2`) and nothing of its Jellyfin layer. The backend holds no
+Silo token (B3's rule). So with `connect.server.kind` `"silo"`, each request the shim would send its server goes to
+the UI instead, as a `server_call` event, and the answer comes back as a `server_result` command. The UI makes the
+request on Silo's own API and maps Silo's answer into the Jellyfin JSON the shim reads, or answers from what it knows
+itself. The mapping is written once, in C# (`docs\SILO-NATIVE.md`). On a Jellyfin server (`kind` absent or
+`"jellyfin"`) none of this happens: no `server_call` is ever sent.
+
+### connect
+
+- **`server.kind`**: `"jellyfin"` (the default: absent or null) or `"silo"`; anything else is `bad_args`.
+- **`accessToken`** goes only with a kind that is absent or exactly `"jellyfin"`. With any other kind the UI sends none
+  (`BridgeCommands.IsJellyfinKind`), and a backend never uses one it gets with `"silo"`.
+- **With `"silo"`:**
+  - `server.url` is Silo's own address. It's used for the log and the local-or-remote rule (`set_quality_defaults`).
+  - The backend makes no HTTP request of its own to the server.
+  - The token check of §3 (`GET /Users/Me`) is the `server_call` `get_user`. Its `Id` must equal `connect.user.id`,
+    else `auth_failed`. A failed call fails `connect` as §3 says: `auth_failed` for `auth_failed` and `no_session`,
+    and `server_unreachable` for anything else. <!-- 1.11 silo, S6 --> Its answer stands for the connection: every later
+    read of the user or the account's policy (the shim's `Users/{id}` and `Users/Me`, `set_quality`'s refusal) is
+    answered from it, with no call. <!-- end 1.11 silo, S6 -->
+- **Which backends:** the UI sends `"silo"` only to a backend whose `hello` lists it in `serverKinds` (§3). An older
+  backend has no `serverKinds` and is never connected as Silo.
+
+### server_call (event, backend → UI)
+
+```jsonc
+{"event": "server_call", "data": {"callId": 12, "op": "get_play_info", "args": {"itemId": "02c00103db0400000000000000000000", "body": {}}, "timeoutMs": 20000}}
+```
+
+- **`callId`** is a positive integer the backend chooses. It's unique for the process's lifetime: a counter of its
+  own, apart from the UI's command ids.
+- **`op`** is one of the ops below. **`args`** is an object (`{}` when there are none) and never carries a token.
+  Ids in it are in N format, as everywhere in this protocol.
+- **`timeoutMs`** (1000 to 120000) is how long the backend waits for the answer: the timeout the shim gives that
+  request today, plus 5 s for the UI's own retry (its one refresh after a 401).
+- **At most 8 calls are in flight** per backend. A ninth waits inside the backend, unsent, until one ends.
+- **One reporter.** The backend still decides every report (Playing, progress, Stopped) and when it goes. The UI
+  only carries each one out, and never reports on its own. The one exception is §6's crash rule, which on Silo is the
+  native stop with the session's `stop_id`.
+<!-- 1.11 silo, S6 -->
+- **Answered by the backend itself, never sent** (no request has anything to say on Silo): the Playing report (Silo's
+  start is the report), media segments (`{"Items": []}`: Silo's markers come by `set_markers`), the display
+  preferences (`{"CustomPrefs": {}}`: the skip lengths are this PC's), the ancestors (`[]`), the end of a transcode or
+  a live stream (the stop ends it), chapter images and trickplay tiles (nothing is fetched; the UI draws trickplay).
+  The ops `session_playing`, `get_media_segments`, `get_user_settings`, `get_ancestors` and `close_transcode` stay in
+  the table below, and a UI still answers them so if they come.
+- **Refused, never sent:** any other request the shim would make (SyncPlay, bulk subtitles, a photo's URL, the
+  sessions list, capabilities). The backend logs it as an error, by name only, and the caller sees a failed request.
+- **Logging:** the backend logs each call's op, `callId`, duration and outcome code, never its args or result.
+<!-- end 1.11 silo, S6 -->
+
+### server_result (command, UI → backend)
+
+```jsonc
+{"id": 41, "cmd": "server_result", "args": {"callId": 12, "ok": true, "result": {"MediaSources": []}}}
+{"id": 42, "cmd": "server_result", "args": {"callId": 13, "ok": false, "error": {"code": "busy", "status": 429, "retryAfterMs": 5000}}}
+```
+
+- **Read beside the command queue,** like `ping` and `get_state` (§2). A `play` that waits for its `get_play_info`
+  must not hold the answer behind itself. It works before `connect` succeeds (connect's own `get_user`), so it's
+  never `not_connected`.
+- **Result `{"accepted": true}`,** or `{"accepted": false}` for a `callId` the backend no longer waits for: one
+  answered already, timed out, retired by a `connect` or a shutdown, or never sent. A late answer is dropped and
+  never applied.
+- **`bad_args`** for:
+  - a `callId` that isn't a positive integer, or an `ok` that isn't a bool;
+  - `ok: true` without `result` (an object, an array, or `null` for an op answered with nothing);
+  - `ok: false` without an `error` object that has a string `code`.
+- **Exactly one `server_result` per call.** A UI that can't answer (its session ended, or it doesn't know the op)
+  answers `ok: false` with a code. It never stays silent.
+- **Closing:** while the UI closes (§3), it keeps answering until the backend exits, because the shutdown's final
+  Stopped report is itself a `server_call`. The backend caps that call's `timeoutMs` by what is left of its 8 s.
+  <!-- 1.11 silo, S6 --> So the backend reads its input after `shutdown` as well, for `server_result` only (any other
+  command then gets no answer, as before). At stdin EOF no answer can come ("stdin EOF", below).
+  <!-- end 1.11 silo, S6 -->
+- **No credential in a result.** A `result` never carries a token (`BridgeCommands.ServerResult` refuses one with
+  `CarriesCredential`):
+  - no key naming one (an access, refresh or profile token, an API key, `Authorization`, `X-Profile-Token`);
+  - no URL with `token=`, `api_key=`, `ApiKey=` or `access_token=`. **`token=` is forbidden on the bridge**, though
+    Silo's media routes take it.
+
+  A call whose answer would carry one is answered `refused`.
+
+### stdin EOF
+
+On a server connected as `"silo"`, stdin's EOF means the UI is gone, and nobody can answer a `server_call`. So the
+backend:
+1. fails every call in flight at once (`retired`) and sends no new one, the final Stopped included;
+2. writes to its log what that report would have said (item, play session, position), never a credential;
+3. emits `reported` with `failed` for each open play session, in case anyone still reads stdout;
+4. exits 0 at once, without waiting out the 8 s.
+
+Silo ends such a session itself 45 s after its last progress, at the position that progress carried. A `shutdown`
+command is different: the UI is still there, so the final Stopped goes as a `server_call`, under the 8 s deadline.
+
+### Signed stream URLs only
+
+Silo authorises a plan's media either by the URL's own signed reference (`st`) or by headers. With headers, it leaves
+`st` out, so the media would need the session's token. The bridge carries none, so:
+- **The UI asks for `st`:** every start and replan sends `auth_header_refresh: false` on each delivery of
+  `client_playback_context.deliveries` (`SiloDeliveries.AskForSignedUrls`).
+- **A plan without `st` is refused:** a `get_play_info` whose plan's stream URL has no `st`, or whose stream needs
+  `Authorization` or `X-Profile-Token`, is answered `refused`, with the message `header_authenticated`
+  (`SiloStream.IsBridgeSafe`). The UI never adds `token=`, `api_key=` or a session header to make one play.
+
+### Errors
+
+`error` is `{"code", "message"?, "status"?, "retryAfterMs"?, "words"?}`. `message` is for the log only. No error carries a
+token, a URL with credentials, or a response body.
+<!-- 1.11 silo, S6 -->
+- **`words`** (with `refused`, for `get_play_info`): the plain words to show the viewer for a play Silo won't make. They
+  are the UI's own (`SiloPlays`' refusal, from Silo's `decision_reason` or terminal reason): what Nixie couldn't do and
+  what the viewer can do on this PC. They never say "Jellyfin" or "your server" and give no advice for the server's
+  administrator, and they are one line of at most 300 characters. The backend shows them as that start's `error`
+  message, as it shows the Jellyfin path's "nothing can play here". It drops words that break those rules and says its
+  own. A backend that doesn't know the field ignores it (§2).
+<!-- end 1.11 silo, S6 -->
+
+| code | When | The backend treats it as |
+|---|---|---|
+| `server_unreachable` | no answer from Silo, a 5xx other than 503, or an answer that isn't Silo's JSON | a request that failed with no status |
+| `auth_failed` | Silo refused the session (401 after the UI's one refresh, or 403) | an HTTP 401 or 403 (`status`) |
+| `no_session` | the native session is gone (signed out meanwhile) | an HTTP 401 |
+| `not_found` | 404 | an HTTP 404 |
+| `busy` | 429 or 503, with `retryAfterMs` from Silo's Retry-After | an HTTP 429 or 503 with that Retry-After |
+| `conflict` | a 409 the UI couldn't settle (progress resends once under the next `sequence` itself first) | an HTTP 409 |
+| `refused` | any other 4xx (`status`); also a start's terminal refusal, whose `message` is Silo's own words | an HTTP error with that status |
+| `update_required` | 410, or 426 `client_upgrade_required`: Nixie needs an update | an HTTP 410 |
+| `unknown_op` | the UI has no answer for this op | a failed request, not retried |
+| `bad_args` | args the UI couldn't read | a failed request, not retried |
+| `timeout` | (the backend's own) no `server_result` within `timeoutMs` | a request that timed out |
+| `retired` | (the backend's own) a `connect` replaced the call's connection, or a shutdown began | a failed request (as §3's 2 s grace) |
+
+The UI waits out a Retry-After only within `timeoutMs`; a longer one is answered `busy` at once. Writes Silo marks
+non-retryable (watched, sync) are sent once.
+
+### Ops
+
+Results are the JSON of the Jellyfin answer to that request (PascalCase, as the shim reads it), mapped by the UI from
+Silo's answer. Ids in args and results are the Jellyfin layer's Guids (`SiloIds`), so the shim's ids, its queue and
+its skip rules are the same on both kinds.
+
+| op | args | result | The UI's native answer |
+|---|---|---|---|
+| `get_user` | `{}` | `UserDto` (`Id`, `Name`, `Policy`) | from its session, no request |
+| `get_item` | `{"itemId", "fields"?}` | `BaseItemDto` | `catalog/items/{id}` |
+| `get_episodes` | `{"seriesId"}` | `BaseItemDtoQueryResult` | the series' seasons and their episodes |
+| `get_play_info` | `{"itemId", "body"}`, where `body` is the `PlaybackInfoDto` the shim builds; on a restart also `"replan": {"playSessionId", "operation"}` | `PlaybackInfoResponse` (below) | `playback/start`, or `playback/{sid}/replan` |
+| `session_playing` | `{"body"}` (`PlaybackStartInfo`) | `null` | answered at once: Silo's start is the report |
+| `session_progress` | `{"body"}` (`PlaybackProgressInfo`) | `null` | `playback/{sid}/progress` with the next `sequence` |
+| `session_stop` | `{"body"}` (`PlaybackStopInfo`) | `null` | `DELETE playback/{sid}` with the session's one `stop_id` |
+| `item_played` | `{"itemId", "played": bool}` | `UserItemDataDto` | `watched/{id}` POST or DELETE |
+| `favorite` | `{"itemId", "favorite": bool}` | `UserItemDataDto` | `favorites/{id}` PUT or DELETE |
+| `get_media_segments` | `{"itemId"}` | `{"Items": []}` | answered at once: Silo's markers come by `set_markers` (§4) |
+| `get_user_settings` | `{}` | `DisplayPreferencesDto` | from this PC |
+| `get_ancestors` | `{"itemId"}` | `BaseItemDto[]` | from the item's library |
+| `close_transcode` | `{"playSessionId"}` | `null` | answered at once: the stop ends it |
+
+**`get_play_info`'s answer** has one `MediaSources` entry, and its `PlaySessionId` is Silo's `session_id`. Its
+`TranscodingUrl` is the plan's stream URL, absolute and as Silo gave it, with its own signed reference (`st`). The
+entry also carries `"NixieSilo": {"delivery", "planId", "timelineOffsetSeconds", "canSeekAnywhere",
+"seekWindowStartSeconds"?, "seekWindowEndSeconds"?, "headers"?, "expiresAt"?}`. The shim's `media.py` branch uses
+the URL and the timeline offset as given (S6). `headers` holds only the plan's own stream headers, never an
+`Authorization` header with the session's token and never `X-Profile-Token`. A plan that needs either is refused
+("Signed stream URLs only", above). Every `headers` value is redacted in both sides' logs (§1).
+<!-- 1.11 silo, S6 -->
+
+**What the backend sends, and does with the answer** (S6, `backend\jellyfin_mpv_shim\bridge_silo.py` and the
+`media.py` branch):
+- **The ask.** `body` is the `PlaybackInfoDto` without `UserId` (the UI knows its user): `DeviceProfile`,
+  `AudioStreamIndex` and `SubtitleStreamIndex` when the shim asks for a track, `MediaSourceId` when it pins a version,
+  `IsPlayback` and `AutoOpenLiveStream`, and `StartTimeTicks` on every ask, 0 included: the item's position the play
+  starts at. 0 is "from the beginning"; an ask with none would let Silo start at its own saved spot.
+  `replan` comes on a restart of an item already playing on Silo (its `MediaSources[0]` had `NixieSilo`), with the
+  session it plays on and the reason: `track_change` (an audio or subtitle change that needs a new stream),
+  `quality_change` (`set_quality`), `seek_reanchor` (a seek the plan can't make, below), or `failure_recovery`
+  (anything else: a failed start tried again, a session Silo ended). Its `StartTimeTicks` is then the item's
+  position, the replan's `position_seconds`.
+- **The URL** is `TranscodingUrl`, used exactly as given: no Jellyfin URL is built, no direct path is tried and no
+  token is added. A root-relative URL is joined to `server.url`. Sidecar subtitles are each `MediaStreams` entry's
+  `DeliveryUrl` with `IsExternalUrl: true`, also used as given. A URL with `token=`, `api_key=`, `ApiKey=` or
+  `access_token=` in its query is never used and never logged: the item has no stream (or that subtitle no sidecar),
+  and the log says why without the URL.
+- **The headers** are handed to mpv for that file only: written to mpv's `http-header-fields` just before its
+  `loadfile` and cleared by the next start, as §1's rule for the token header. Each value is registered with the
+  redactor as the plan is read; the log gets only their count. An `Authorization`, `Cookie` or `X-Profile-Token`
+  header that arrives anyway is dropped and logged as an error, by name.
+- **The timeline offset** (`timelineOffsetSeconds`, seconds): the item's position is mpv's time plus the offset. The
+  backend adds it to every position it reports (progress, Stopped, `position`, `state`, `durationTicks`), and
+  subtracts it from a `seek`, a skip's seek and the position a play or restart starts mpv at. Known limit: the
+  shim's own seek-bar chapters, trickplay and learned-skip positions are mpv's time, which differ when the offset
+  isn't 0.
+- **A seek the plan can't make** (`seek`, `seek_relative`): its target (the item's position) is before the stream's
+  start (the offset), or the plan can't seek anywhere (`canSeekAnywhere` false) and the target is outside its window
+  (`seekWindowStartSeconds` to `seekWindowEndSeconds`; with no end, every seek is). Then mpv isn't asked: the item
+  restarts at the target, asked as `replan` `seek_reanchor`. The rule is the UI's (`SiloPlaySession.NeedsReanchor`)
+  plus the stream's start. Known limit: mpv's own seeks (its bar and keys, with `set_controls` `"mpv"`) and a skip's
+  seek go to mpv as before.
+- **Tracks:** a delivery other than `original_http` is a stream Silo made with the chosen audio and no other, so
+  an audio change restarts it (a `track_change` replan), as on a Jellyfin transcode; `original_http` switches audio
+  inside the file. Subtitles are what `MediaStreams` says: `Embed` (in the file), `External` (a sidecar of the plan,
+  switched to without a restart), or `Encode` for one the plan has no sidecar for, which restarts with it.
+- **How it plays** (`state.playMethod`, `stream`): `original_http` is `DirectPlay`, `server_remux_progressive` and
+  `server_remux_hls` are `DirectStream`, and `server_transcode_hls` is `Transcode`.
+- **A session Silo ended:** a `session_progress` answered `not_found` means Silo has ended that play session (no report
+  in time, a long pause) or never knew it. The backend restarts the item playing it from where the viewer is, once per
+  session: a restart asks `get_play_info` with `replan` of that session, which the UI makes a new start from that
+  position. Its later reports and its Stopped then go to the new session. An administrator's end is answered `refused`
+  (`status` 410), and the backend leaves it: the item plays on until its stream ends.
+<!-- end 1.11 silo, S6 -->
+
+`NixieSilo` also carries (1.11, S5; a reader ignores what it doesn't know):
+- the rest of the timeline: `playerStartSeconds`, `sourceStartSeconds` and `seekRestoration`;
+- why and how: `decisionReason` and `transformations` (their names);
+- the quality rungs: `qualities` (`label`, `name`, `height`, `bitrateKbps`) and `activeQuality`;
+- the subtitle Silo selected: `subtitleMode`, `subtitleIndex` and `subtitleArtifact` (`url`, `format`,
+  `timingOriginSeconds`).
+
+The media source's tracks use the layer's numbering, and each subtitle says how it arrives: `Embed`, `External` with
+an absolute `DeliveryUrl`, or `Encode`. `docs\SILO-PLAYBACK.md` has the mapping.
+
+**A restart (`replan`) of a live session** sends `body.StartTimeTicks`: where the viewer is, in the item's time
+(0 counts). It should name its `operation` (`seek_reanchor`, `track_change`, `quality_change`, `failure_recovery`,
+`seek_failure_recovery`, `output_change`). With none, the UI tells it from what changed:
+- a bitrate cap that moved (the profile's and the body's, the lower): `quality_change`;
+- a track: `track_change`;
+- else, with `StartTimeTicks`: `seek_reanchor`;
+- else: `failure_recovery`.
+
+A guessed `failure_recovery` doesn't count toward Silo's 8 failure replans; only a named one does. The capabilities
+come from the restart's own `DeviceProfile`, except on a seek, where Silo takes no new evidence.
+
+**Not sent on the Silo path:**
+- `post_capabilities`, `sessions`, `close_live_stream` and SyncPlay's requests;
+- trickplay tiles and chapter images (their URLs come in the item);
+- bulk subtitles.
+
+`artwork` and `download_url` build URLs and make no request; the Silo branch uses the URLs the item and the plan
+carry.
+
+**Logging:** neither side writes a `server_call` or `server_result` line in full. The UI logs the op, the `callId`,
+the duration and the outcome's code. `st=`, `token=`, `X-Profile-Token` and `headers` values join the redacted forms
+(§1): `BridgeRedaction` on the UI's side, the backend's redactor on its own (S6). <!-- 1.11 silo, S6 --> The
+backend's also takes a signed URL's `sig=` and `signature=`, a `refresh_token`, and any `Bearer` value.
+<!-- end 1.11 silo, S6 -->
+<!-- end 1.11 silo -->

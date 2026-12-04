@@ -1,0 +1,7 @@
+{
+ "type": "https://problems.invalid/not_found",
+ "title": "Not found",
+ "status": 404,
+ "detail": "Item not found",
+ "instance": "urn:silo:request:0"
+}

@@ -14,7 +14,8 @@ public sealed record BridgeIdentity(
 	string DeviceId,
 	string DeviceName,
 	string ClientName,
-	string ClientVersion)
+	string ClientVersion,
+	string? ServerKind = null) // 1.11 (silo, S0): connect.server.kind (Bridge.ServerKinds); null = Jellyfin, sent as before (no kind)
 {
 	/// <summary>Never print the token (records print every member by default), nor credentials or a query in the server URL.</summary>
 	public override string ToString() => $"{UserName} ({UserId}) on {ServerName} {BridgeRedaction.ServerForLog(ServerUrl)} as {ClientName} {ClientVersion} / {DeviceName}";
@@ -85,7 +86,7 @@ public static class MpvTrackPick
 	}
 }
 
-public static class BridgeCommands
+public static partial class BridgeCommands
 {
 	/// <summary>
 	/// <c>connect</c> args. Without an identity only <c>protocol</c> and <c>window</c> are sent, which a backend started with
@@ -106,13 +107,20 @@ public static class BridgeCommands
 				["url"] = identity.ServerUrl,
 				["id"] = identity.ServerId,
 				["name"] = identity.ServerName,
+				["kind"] = identity.ServerKind, // 1.11 (silo, S0): only when given (a Jellyfin connect is as before)
 			});
 			args["user"] = WithoutNulls(new JsonObject
 			{
 				["id"] = identity.UserId,
 				["name"] = identity.UserName,
 			});
-			args["accessToken"] = identity.AccessToken;
+			// 1.11 (silo, S0): the token goes to a Jellyfin connect only (no kind, or "jellyfin"); with any other kind the backend holds
+			// none: every request it would make is a server_call the UI answers (§7)
+			if (IsJellyfinKind(identity.ServerKind))
+			{
+				args["accessToken"] = identity.AccessToken;
+			}
+
 			args["device"] = new JsonObject
 			{
 				["id"] = identity.DeviceId,
@@ -198,6 +206,81 @@ public static class BridgeCommands
 
 	/// <summary>fluentfin-mpv: <c>set_skip_options</c> (docs/BRIDGE.md §4): Settings > Playback's two switches for Skip intro.</summary>
 	public static JsonObject SkipOptions(bool onlineLookup, bool learnIntros) => new() { ["onlineLookup"] = onlineLookup, ["learnIntros"] = learnIntros };
+
+	/// <summary>
+	/// 1.10 silo (B3): <c>set_markers</c> (docs/BRIDGE.md §4): Silo's markers of version <paramref name="mediaSourceId"/> of
+	/// <paramref name="itemId"/> (none: an empty list, sent too), at most one per type, as the backend takes them (the first of each
+	/// type; at most 8).
+	/// </summary>
+	public static JsonObject SetMarkers(string itemId, string mediaSourceId, IEnumerable<Services.SiloMarker> markers)
+	{
+		var list = new JsonArray();
+		foreach (var marker in markers.DistinctBy(x => x.Type).Take(8))
+		{
+			list.Add(new JsonObject { ["type"] = marker.Type, ["startTicks"] = marker.StartTicks, ["endTicks"] = marker.EndTicks, ["by"] = marker.By });
+		}
+
+		return new JsonObject { ["itemId"] = itemId.Replace("-", "", StringComparison.Ordinal).ToLowerInvariant(), ["mediaSourceId"] = mediaSourceId, ["markers"] = list };
+	}
+
+	// 1.11 silo
+	/// <summary>1.11 (silo, S0; the review's Major): whether <c>connect.server.kind</c> is Jellyfin's: absent, or exactly <c>jellyfin</c>.</summary>
+	public static bool IsJellyfinKind(string? kind) => kind is null || kind == Bridge.ServerKinds.Jellyfin;
+
+	/// <summary>
+	/// 1.11 (silo, S0): <c>server_result</c> for a call that worked (docs/BRIDGE.md §7): <paramref name="result"/> is the Jellyfin-shaped JSON
+	/// of the op (an object or an array; null only for the ops answered with nothing). The review's Major: never a credential: a result
+	/// that carries one (<see cref="CarriesCredential"/>) throws <see cref="ArgumentException"/>, and the call is to be answered
+	/// <c>refused</c> instead.
+	/// </summary>
+	public static JsonObject ServerResult(long callId, JsonNode? result) => CarriesCredential(result)
+		? throw new ArgumentException("A server result never carries a credential (docs/BRIDGE.md §7)", nameof(result))
+		: new JsonObject
+		{
+			["callId"] = callId,
+			["ok"] = true,
+			["result"] = result,
+		};
+
+	/// <summary>1.11 (silo, S0): <c>server_result</c> for a call that failed (docs/BRIDGE.md §7). Its message is redacted (it is for the log).</summary>
+	public static JsonObject ServerFailure(long callId, BridgeServerError error) => new()
+	{
+		["callId"] = callId,
+		["ok"] = false,
+		["error"] = WithoutNulls(new JsonObject
+		{
+			["code"] = error.Code,
+			["message"] = error.Message is null ? null : BridgeRedaction.Redact(error.Message),
+			["status"] = error.Status,
+			["retryAfterMs"] = error.RetryAfterMs,
+			["words"] = error.Words, // 1.11 (silo, S6): shown to the viewer as they are
+		}),
+	};
+
+	// the names a credential goes by, as a key (any case, "-" or "_" or none between words)
+	private static readonly HashSet<string> CredentialKeys = new(StringComparer.OrdinalIgnoreCase)
+	{
+		"accesstoken", "apikey", "token", "authorization", "xembytoken", "xmediabrowsertoken", "xprofiletoken", "profiletoken", "refreshtoken",
+	};
+
+	/// <summary>
+	/// 1.11 (silo, S0; the review's Major): whether JSON bound for the backend carries a credential: a key that names one (an access,
+	/// refresh or profile token, an API key, <c>Authorization</c>, <c>X-Profile-Token</c>; a stream header so named included), or a URL
+	/// whose query has <c>token=</c>, <c>api_key=</c>, <c>ApiKey=</c> or <c>access_token=</c>. A stream's own signed reference
+	/// (<c>st=</c>) is not one: it is how Silo authorises a plan's media without the session's token.
+	/// </summary>
+	public static bool CarriesCredential(JsonNode? node) => node switch
+	{
+		JsonObject o => o.Any(x => CredentialKeys.Contains(x.Key.Replace("-", "", StringComparison.Ordinal).Replace("_", "", StringComparison.Ordinal))
+			&& x.Value is not null && !(x.Value is JsonValue v && v.TryGetValue<string>(out var s) && s.Length == 0) || CarriesCredential(x.Value)),
+		JsonArray a => a.Any(CarriesCredential),
+		JsonValue v when v.TryGetValue<string>(out var text) => CredentialQuery().IsMatch(text),
+		_ => false,
+	};
+
+	[System.Text.RegularExpressions.GeneratedRegex(@"[?&;](?:token|api_?key|access_?token)=", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+	private static partial System.Text.RegularExpressions.Regex CredentialQuery();
+	// end 1.11 silo
 
 	/// <summary>The inset as sent: 0..0.5, three decimals; anything not a number is 0.</summary>
 	public static double RoundInset(double inset) => double.IsFinite(inset) ? Math.Round(Math.Clamp(inset, 0, MaxSubtitleInset), 3) : 0;

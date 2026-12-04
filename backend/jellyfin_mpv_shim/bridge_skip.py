@@ -3,6 +3,9 @@
 ``forget_skip_rules``, ``answer_skip_suggestion``; section 5
 ``skip_suggestion``).
 
+1.10 silo (B3): and ``set_markers``, Silo's own markers of an item
+(`silo_markers`).
+
 Kept out of ``bridge.py`` so the protocol's skip half reads in one place:
 ``Bridge`` routes the four commands here and calls `account_connected`,
 `apply_skip_options` and `suggestion_events` at their seams. The store is
@@ -12,7 +15,7 @@ Kept out of ``bridge.py`` so the protocol's skip half reads in one place:
 import logging
 
 from . import bridge_protocol as proto
-from . import skip_rules
+from . import silo_markers, skip_rules
 from .bridge_protocol import NO_PLAYBACK, NOT_CONNECTED, BridgeError
 
 log = logging.getLogger("bridge_skip")
@@ -184,6 +187,9 @@ def refresh_rules(bridge, series):
             kept += [s for s in skip_rules.taken_over(video.intros)
                      if not any(s is k for k in kept)]
             video.intros[:] = kept
+            # 1.10 silo (B3): the action a learned rule lent Silo's segment
+            # goes; the rule lends it again below if it is still there
+            silo_markers.release_rule_actions(video.intros)
             if key is not None:
                 skip_rules.add_rules(video, Intro, key, skip_rules.store())
                 # 1.6.1: what this episode already did with each rule (an
@@ -221,9 +227,111 @@ def suggestion_events(watcher):
 
 
 def segment_extra(segment):
-    """What a rule's segment adds to the ``segments`` event, else None."""
-    if getattr(segment, "source", None) != skip_rules.SOURCE_RULE:
+    """What a rule's segment (1.10 silo: or Silo's marker) adds to the
+    ``segments`` event, else None."""
+    source = getattr(segment, "source", None)
+    if source == silo_markers.SOURCE_SILO:      # 1.10 silo (B3)
+        return {"by": getattr(segment, "by", None)}
+    if source != skip_rules.SOURCE_RULE:
         return None
     return {"ruleId": getattr(segment, "rule_id", None),
             "origin": getattr(segment, "origin", None),
             "anchor": getattr(segment, "anchor", None)}
+
+
+# -- 1.10 silo (B3): Silo's own markers (BRIDGE.md section 4 ``set_markers``)
+
+def cmd_set_markers(bridge, args):
+    """Silo's markers of an item's version, read by the UI through its kept
+    native session: held for the account (`silo_markers.hold`), and laid over
+    that version's segments at once while it plays, or while it opens (the
+    review's Major 2: its start may have read the segments already), on the
+    action thread (the next ``segments`` shows them); else when it next
+    starts (`intro_sources.augment`, and `after_start` once it is done)."""
+    if not bridge.connected:
+        raise BridgeError(NOT_CONNECTED, "send connect first")
+    request = proto.validate_set_markers(args)
+    item, source = request["itemId"], request["mediaSourceId"]
+    silo_markers.hold(skip_rules.current_account(), item, request["markers"],
+                      source)
+    pm = bridge.runtime.pm
+    if pm is None:
+        return {}
+    playing = getattr(pm, "_video", None)
+    opening = getattr(bridge, "opening", None)
+    if silo_markers.is_version(playing, item, source):
+        video, loading = playing, False
+    elif silo_markers.is_version(opening, item, source):
+        video, loading = opening, True
+    else:
+        return {}
+    markers = request["markers"]
+
+    def run():
+        if pm._video is not video and getattr(bridge, "opening",
+                                              None) is not video:
+            return
+        try:
+            from .media import Intro
+
+            # during a start mpv's position can still be the outgoing
+            # item's: nothing of this item has passed yet
+            try:
+                position = (None if loading or pm._video is not video
+                            or bridge._starting(pm)
+                            else pm._player.playback_time)
+            except Exception:
+                position = None
+            if silo_markers.apply(video, Intro, markers, position):
+                log.info("Silo's markers laid over the item's segments (%s)",
+                         ", ".join(m[0] for m in markers) or "none")
+        except Exception:
+            log.debug("could not lay Silo's markers over the item",
+                      exc_info=True)
+
+    try:
+        pm.put_task(run)
+        bridge.poke()
+    except Exception:
+        log.debug("could not queue Silo's markers", exc_info=True)
+    return {}
+
+
+def after_start(bridge, pm, video):
+    """A start of ``video`` is done (the bridge's play hook): the markers held
+    for its version are laid over again, on the action thread. They may have
+    come after its segments were read (`augment`) and before it was the item
+    playing; and a lower source's segment that arrived meanwhile goes under
+    Silo's. Nothing is queued when none are held for that version (a real
+    Jellyfin: its starts are as they were) or while the backend shuts down.
+    Never raises."""
+    try:
+        shutting = getattr(bridge, "_shutdown", None)
+        if shutting is not None and shutting.is_set():
+            return
+        if silo_markers.held(skip_rules.current_account(),
+                             silo_markers.video_item_id(video),
+                             silo_markers.video_source_id(video)) is None:
+            return
+    except Exception:
+        return
+
+    def run():
+        if pm._video is not video:
+            return
+        try:
+            from .media import Intro
+
+            if silo_markers.apply_held(video, Intro,
+                                       skip_rules.current_account()):
+                log.info("Silo's markers laid over the item's segments once "
+                         "its start was done")
+        except Exception:
+            log.debug("could not lay Silo's markers over the started item",
+                      exc_info=True)
+
+    try:
+        pm.put_task(run)
+        bridge.poke()
+    except Exception:
+        log.debug("could not queue Silo's markers after a start", exc_info=True)

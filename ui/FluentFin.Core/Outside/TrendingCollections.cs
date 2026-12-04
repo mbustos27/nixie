@@ -197,10 +197,11 @@ public sealed class TrendingCollections
 	public event Action? Changed;
 
 	/// <summary>The Collections page's trending collections for this index (none while no source is active).</summary>
-	public IReadOnlyList<SmartCollection> For(IndexSnapshot index) => Matched(index).Made;
+	public IReadOnlyList<SmartCollection> For(IndexSnapshot index) => SmartCollections.NotInterestedTitles.Without(Matched(index).Made, index); // 1.10 (silo, B2): none marked Not interested
 
 	/// <summary>Home's "Trending in your library", or null (no source active, or none of its titles in the library).</summary>
-	public SmartCollection? HomeRowFor(IndexSnapshot index) => Matched(index).Home;
+	public SmartCollection? HomeRowFor(IndexSnapshot index) =>
+		Matched(index).Home is { } home ? SmartCollections.NotInterestedTitles.Without([home], index).FirstOrDefault() : null; // 1.10 (silo, B2)
 
 	/// <summary>Asks again the lists that aren't fresh (in the background); <see cref="Changed"/> when they came in.</summary>
 	public Task RefreshAsync() => Sources.AnyActive ? Sources.RefreshAsync() : Task.CompletedTask;

@@ -202,7 +202,8 @@
 
             <!--
                 1.9.1 (silo, step 2a): the address typed is a Silo server's own. Its name and password (or a code to enter on another
-                device), then the profile (a PIN one asks its PIN), then Nixie signs in through Silo's Jellyfin address by itself.
+                device), then the profile (a PIN one asks its PIN). 1.11 (silo, S1): then that sign-in is Nixie's session on Silo, with
+                nothing asked of Silo's other address (2a's address steps are gone).
             -->
             <StackPanel
                 x:Name="SiloPanel"
@@ -229,7 +230,7 @@
                         Header="Password"
                         KeyDown="SiloPassword_KeyDown"
                         PasswordChanged="SiloPassword_PasswordChanged" />
-                    <!--  1.10 (silo, B0): as the sign-in page's box: kept, both sessions (Silo's own and its Jellyfin layer's) sign in at the next start  -->
+                    <!--  1.10 (silo, B0): as the sign-in page's box: kept, the sign-in goes on at the next start  -->
                     <CheckBox
                         AutomationProperties.Name="Remember me"
                         Content="Remember me"
@@ -295,46 +296,6 @@
                         AutomationProperties.Name="Continue"
                         Command="{x:Bind ViewModel.Silo.ContinueCommand}"
                         Content="Continue"
-                        Style="{StaticResource NixiePrimaryButtonStyle}" />
-                </StackPanel>
-
-                <!--  Silo named another address than the one typed: asked before anything is checked, signed in or saved there  -->
-                <StackPanel Spacing="10" Visibility="{x:Bind ViewModel.Silo.ConfirmingAddress, Converter={StaticResource BooleanToVisibilityConverter}, Mode=OneWay}">
-                    <TextBlock
-                        AutomationProperties.LiveSetting="Assertive"
-                        Text="{x:Bind ViewModel.Silo.ConfirmText, Mode=OneWay}"
-                        TextWrapping="Wrap" />
-                    <StackPanel
-                        HorizontalAlignment="Center"
-                        Orientation="Horizontal"
-                        Spacing="10">
-                        <Button
-                            AutomationProperties.Name="Enter another address"
-                            Command="{x:Bind ViewModel.Silo.DeclineAddressCommand}"
-                            Content="Enter another address"
-                            Style="{StaticResource NixieButtonStyle}" />
-                        <Button
-                            x:Name="SiloAcceptButton"
-                            AutomationProperties.Name="Use this address"
-                            Command="{x:Bind ViewModel.Silo.AcceptAddressCommand}"
-                            Content="Use this address"
-                            Style="{StaticResource NixiePrimaryButtonStyle}" />
-                    </StackPanel>
-                </StackPanel>
-
-                <!--  Silo's Jellyfin address was missing or didn't answer: the one to use  -->
-                <StackPanel Spacing="10" Visibility="{x:Bind ViewModel.Silo.NeedsJellyfinAddress, Converter={StaticResource BooleanToVisibilityConverter}, Mode=OneWay}">
-                    <TextBox
-                        x:Name="SiloAddressBox"
-                        AutomationProperties.Name="Silo's address for apps like Nixie"
-                        Header="Silo's address for apps like Nixie"
-                        PlaceholderText="https://media.example.com:8920"
-                        Text="{x:Bind ViewModel.Silo.JellyfinAddress, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                    <Button
-                        HorizontalAlignment="Center"
-                        AutomationProperties.Name="Use this address"
-                        Command="{x:Bind ViewModel.Silo.UseAddressCommand}"
-                        Content="Use this address"
                         Style="{StaticResource NixiePrimaryButtonStyle}" />
                 </StackPanel>
 

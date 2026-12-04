@@ -25,6 +25,49 @@ public partial class JellyfinClient
 		});
 
 	/// <summary>
+	/// Nixie 1.10 (silo, B3): <c>GET /Shows/{seriesId}/Episodes?seasonId=</c> with the versions (<c>Fields=MediaSources,Path</c>), no
+	/// images and no user data, page by page (Silo caps a page at 1,000 rows), at most <see cref="EpisodesMost"/>: the one season only
+	/// (the review's Minor 9), never the whole series with its versions.
+	/// </summary>
+	public async Task<IReadOnlyList<BaseItemDto>?> GetSeasonEpisodeFiles(Guid seriesId, Guid seasonId, CancellationToken cancellationToken = default)
+	{
+		try
+		{
+			List<BaseItemDto> all = [];
+			while (all.Count < EpisodesMost)
+			{
+				var start = all.Count;
+				var page = await _jellyfinApiClient.Shows[seriesId].Episodes.GetAsync(x =>
+				{
+					var query = x.QueryParameters;
+					query.UserId = UserId;
+					query.IsMissing = false;
+					query.EnableImages = false;
+					query.EnableUserData = false;
+					query.SeasonId = seasonId;
+					query.Fields = [ItemFields.MediaSources, ItemFields.Path];
+					query.StartIndex = start;
+					query.Limit = 1000;
+				}, cancellationToken);
+				var have = all.Select(x => x.Id).ToHashSet();
+				var fresh = page?.Items?.Where(x => !have.Contains(x.Id)).ToList() ?? [];
+				all.AddRange(fresh);
+				if (fresh.Count == 0 || page?.TotalRecordCount is not { } total || all.Count >= total)
+				{
+					break;
+				}
+			}
+
+			return all;
+		}
+		catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+		{
+			logger.LogWarning("The episode files of season {SeasonId} of series {SeriesId}: {Error}", seasonId, seriesId, ex.Message);
+			return null;
+		}
+	}
+
+	/// <summary>
 	/// <c>GET /Shows/{seriesId}/Episodes</c> as jellyfin-web asks it when it plays a series (no missing episodes), but with
 	/// nothing the queue does not need: the ids in order and the user data (played, resume point); no images, no extra fields.
 	/// </summary>

@@ -775,6 +775,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		ShowNextUp();
 		Notice = new HomeNotice($"Removed {ContinueWatchingRules.NameOf(item.Dto)} from Continue watching", removal);
 
+		var trace = AnswerTrace.Begin(); // 1.11 (silo, S4): a request never sent gets its own words (NotDone)
 		removal.Done = JellyfinClient.SetResumePosition(id, 0);
 		var ok = await removal.Done;
 		_continueChanges++; // nor does an answer asked for while the server took it
@@ -789,7 +790,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 			removal.Settled = true;
 			PutBack(removal);
 			var what = $"Couldn't remove {ContinueWatchingRules.NameOf(item.Dto)}";
-			Notice = new HomeNotice(LoadMessages.ActionFailed(what, $"{what}: {LoadMessages.ServerName()} didn't answer"), null); // 1.6.1 (BH-151-m2)
+			Notice = new HomeNotice(LoadMessages.ActionFailed(what, NotDone(what, trace)), null); // 1.6.1 (BH-151-m2)
 		}
 	}
 
@@ -822,6 +823,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 			_ownResumePoints[id] = (removal.PositionTicks, _time.GetTimestamp(), removal.Dto.UserData?.Played == true);
 		}
 
+		var trace = AnswerTrace.Begin(); // 1.11 (silo, S4)
 		var ok = await JellyfinClient.SetResumePosition(id, removal.PositionTicks);
 		_continueChanges++;
 		if (!ok)
@@ -831,11 +833,18 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 			_continueAnswer = [.. _continueAnswer.Where(x => x.Id != id)];
 			ShowNextUp();
 			var what = $"Couldn't put {ContinueWatchingRules.NameOf(removal.Dto)} back";
-			Notice = new HomeNotice(LoadMessages.ActionFailed(what, $"{what}: {LoadMessages.ServerName()} didn't answer"), null); // 1.6.1 (BH-151-m2)
+			Notice = new HomeNotice(LoadMessages.ActionFailed(what, NotDone(what, trace)), null); // 1.6.1 (BH-151-m2)
 		}
 
 		await SaveShown();
 	}
+
+	/// <summary>
+	/// Why a removal or its Undo didn't happen: the server didn't answer, as before; 1.11 (silo, S4: the review's Minor 2) a request that
+	/// was never sent (a pause the server asked for, no sign-in, a title it can't be named by) in this PC's words.
+	/// </summary>
+	internal static string NotDone(string what, AnswerTrace trace) =>
+		trace.Withheld is { } why ? $"{what}: {LoadMessages.NotAsked(why)}" : $"{what}: {LoadMessages.ServerName()} didn't answer";
 
 	/// <summary>The notice's time is up (or it was closed): it goes, and the removal stays.</summary>
 	public void DismissNotice(HomeNotice notice)

@@ -19,6 +19,15 @@ public enum ItemMenuCommand
 	Identify,
 	RefreshMetadata,
 	Delete,
+
+	/// <summary>Nixie 1.10 (silo, B2): on a Silo server, Silo's "Not interested": <see cref="SmartCollections.SiloNotInterested"/>.</summary>
+	NotInterested,
+
+	/// <summary>
+	/// Nixie 1.10 (silo, B2; the review's Minor 7): the mark cleared, "Show in suggestions again": its own command, so what the entry says is
+	/// what it does whatever changed since the menu opened.
+	/// </summary>
+	ShowInSuggestions,
 }
 
 /// <summary>Seaglass 1.1.3: one line of an item's More menu.</summary>
@@ -46,7 +55,12 @@ public static class ItemMenu
 	/// Seaglass 1.1.4 (layout audit, item 23): Mark as watched and the favorite; an item page leaves them out (its own Watched
 	/// and Favorite buttons are beside the menu), cards and episode rows keep them.
 	/// </param>
-	public static IReadOnlyList<IReadOnlyList<ItemMenuEntry>> For(BaseItemDto dto, UserDto? user, bool includePlay, bool canEditSegments, bool inContinueWatching = false, bool includeToggles = true)
+	/// <param name="notInterested">
+	/// Nixie 1.10 (silo, B2): Silo's Not interested for this title (<see cref="SmartCollections.SiloNotInterested.StateOf"/>): null, not
+	/// offered (a server that isn't Silo); false, "Not interested"; true, marked: "Show in suggestions again".
+	/// </param>
+	public static IReadOnlyList<IReadOnlyList<ItemMenuEntry>> For(BaseItemDto dto, UserDto? user, bool includePlay, bool canEditSegments, bool inContinueWatching = false, bool includeToggles = true,
+		bool? notInterested = null)
 	{
 		if (dto.Type is not { } type)
 		{
@@ -71,6 +85,12 @@ public static class ItemMenu
 				yours.Add(new(ItemMenuCommand.ToggleWatched, dto.UserData?.Played == true ? "Mark as unwatched" : "Mark as watched"));
 				yours.Add(new(ItemMenuCommand.ToggleFavorite, dto.UserData?.IsFavorite == true ? "Remove from favorites" : "Add to favorites"));
 			}
+		}
+
+		// 1.10 (silo, B2): Silo's Not interested, after the toggles, on a film or show only
+		if (notInterested is { } marked && type is (BaseItemDto_Type.Movie or BaseItemDto_Type.Series) && dto.Id is not null)
+		{
+			yours.Add(marked ? new(ItemMenuCommand.ShowInSuggestions, ShowAgainText) : new(ItemMenuCommand.NotInterested, NotInterestedText));
 		}
 
 		if (inContinueWatching && dto.Id is not null)
@@ -138,6 +158,12 @@ public static class ItemMenu
 		await run(entry.Command, dto);
 		return true;
 	}
+
+	/// <summary>1.10 (silo, B2): the entry that marks a title Not interested on Silo.</summary>
+	public const string NotInterestedText = "Not interested";
+
+	/// <summary>1.10 (silo, B2): the entry that clears the mark.</summary>
+	public const string ShowAgainText = "Show in suggestions again";
 
 	private static string? DeleteText(BaseItemDto_Type type) => type switch
 	{

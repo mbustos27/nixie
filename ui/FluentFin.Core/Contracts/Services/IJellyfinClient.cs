@@ -189,6 +189,13 @@ namespace FluentFin.Core.Contracts.Services
 		Task<BaseItemDtoQueryResult?> GetSeriesEpisodes(Guid seriesId);
 
 		/// <summary>
+		/// Nixie 1.10 (silo, B3): the episodes of one season of a series with their versions (<c>MediaSources</c>: their ids, paths and
+		/// lengths), for a skip saved to Silo for that season (Silo's file ids are in the paths). Null when the request failed (logged).
+		/// Never throws.
+		/// </summary>
+		Task<IReadOnlyList<BaseItemDto>?> GetSeasonEpisodeFiles(Guid seriesId, Guid seasonId, CancellationToken cancellationToken = default);
+
+		/// <summary>
 		/// fluentfin-mpv: the user's views (libraries) in the server's order, read once and shared by sign-in, Home and the
 		/// Libraries page; read again after a new sign-in, a library added, removed or renamed here, a server message that
 		/// this user changed (UserUpdated: library access, view order) or that a library changed (LibraryChanged, which the

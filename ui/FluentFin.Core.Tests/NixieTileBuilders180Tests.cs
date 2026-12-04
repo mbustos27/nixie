@@ -136,6 +136,8 @@ public sealed class NixieTileBuilders180Tests : IDisposable
 		var anchored = FluentFin.Core.SmartCollections.Anchors.AnchoredSlots.Builders.Select(x => x.Kind).ToHashSet();
 		// and (stream s's Major 2) the Spotlight, made after the first rows (LaterBuilders), which needs the people this fixture hasn't: SpotlightTests
 		anchored.UnionWith(SmartCollectionCatalog.LaterBuilders.Select(x => x.Kind));
+		// 1.10 (silo, B2): and the taste clusters, made only of Silo's recommendations: SiloRecsBuildTests checks their title and reason rules
+		anchored.Add(SmartCollectionKind.TasteCluster);
 		Assert.Equal(SmartCollectionCatalog.Builders.Select(x => x.Kind).Where(x => !anchored.Contains(x)).ToHashSet(), kinds.Where(x => !anchored.Contains(x)).ToHashSet());
 	}
 

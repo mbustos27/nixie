@@ -1,0 +1,406 @@
+{
+ "themes": {
+  "owner_id": "episode-tvdb-73587-1-1",
+  "items": []
+ },
+ "content_id": "episode-tvdb-73587-1-1",
+ "play_content_id": "episode-tvdb-73587-1-1",
+ "type": "episode",
+ "title": "Where Is Everybody?",
+ "series_id": "series-tvdb-73587",
+ "series_title": "The Twilight Zone",
+ "season_number": 1,
+ "episode_number": 1,
+ "runtime": 25,
+ "genres": [],
+ "keywords": [],
+ "status": "",
+ "rating_tmdb": 7.673,
+ "tmdb_id": "374331",
+ "tvdb_id": "119249",
+ "overview": "Mike Ferris finds himself in a town strangely devoid of people. But despite the emptiness, he has the odd feeling that he's being watched...",
+ "poster_is_episode_still": true,
+ "backdrop_is_episode_still": false,
+ "poster_url": "/api/v2/artwork/tvdb/series/73587/seasons/1/episodes/1/still/w1280.8a6c43a6eb02f0c550221cdb8dada9b524c58d377b0bb7a1c981e6822f0fe84b.webp?sig=redacted",
+ "poster_thumbhash": "FAgGBYD7FZaVdHlwdUmFdAAAAAAA",
+ "backdrop_url": "/api/v2/artwork/tvdb/series/73587/backdrop/w2560.082458087bde86da701b2ca226162d4d082f9302fa4e6a077c591695ef6a0050.webp?sig=redacted",
+ "backdrop_thumbhash": "GAgKDIIEPpSGl4dpeHh1kGEJVg==",
+ "overlay_summary": {
+  "resolution": "480p",
+  "audio": "AAC",
+  "audio_channels": "Stereo",
+  "video_codec": "H.264",
+  "container": "MKV",
+  "aspect_ratio": "16:9",
+  "multi_audio": true,
+  "multi_sub": true
+ },
+ "user_state": {
+  "played": false,
+  "is_favorite": false,
+  "in_watchlist": false,
+  "not_interested": false
+ },
+ "series_poster_url": "/api/v2/artwork/tvdb/series/73587/poster/w1000.22e49aae7e616c02a5d401f861ed5d6a8774edfcdadd186393b7efe7463bd417.webp?sig=redacted",
+ "series_poster_thumbhash": "yAcKDQAoeIp3CLdXh3uGaLR0f/JX",
+ "series_backdrop_url": "/api/v2/artwork/tvdb/series/73587/backdrop/w2560.082458087bde86da701b2ca226162d4d082f9302fa4e6a077c591695ef6a0050.webp?sig=redacted",
+ "series_backdrop_thumbhash": "GAgKDIIEPpSGl4dpeHh1kGEJVg==",
+ "season_poster_url": "/api/v2/artwork/tvdb/series/73587/seasons/1/poster/w1000.d01d8d2e0f14d8490a84650a2257647a1d0289510e0a5fb6ea8a80468dc27c34.webp?sig=redacted",
+ "season_poster_thumbhash": "DggOBQAIp4WJRreHWHeIaAAAAAAA",
+ "play_season_number": 1,
+ "cast": [
+  {
+   "name": "Rod Serling",
+   "character": "Narrator",
+   "order": 0,
+   "person_id": "154015694843849837",
+   "tmdb_id": "13268",
+   "tvdb_id": "257368",
+   "imdb_id": "nm0785245",
+   "photo_url": "/api/v2/artwork/tmdb/people/13268/profile/w500.2c896a4381aeba5a5e0313ccfc7206fb9147adc50e3e16e03d009c18fad09cfe.webp?sig=redacted",
+   "photo_thumbhash": "GfgJBQBUm5tZCVdoeHppViZ/mAc4"
+  }
+ ],
+ "crew": [
+  {
+   "name": "Buck Houghton",
+   "job": "Producer",
+   "person_id": "154015694843915373",
+   "tmdb_id": "47756",
+   "imdb_id": "nm0396443",
+   "photo_url": "/api/v2/artwork/tmdb/people/47756/profile/w500.dfc752bf36542519d2762222828fa544c9abd43e83544befbb1580f8aeaccf62.webp?sig=redacted",
+   "photo_thumbhash": "KggOBQCHmX95N1eYiHhYdwAAAAAA"
+  },
+  {
+   "name": "Rod Serling",
+   "job": "Producer",
+   "person_id": "154015694843849837",
+   "tmdb_id": "13268",
+   "tvdb_id": "257368",
+   "imdb_id": "nm0785245",
+   "photo_url": "/api/v2/artwork/tmdb/people/13268/profile/w500.2c896a4381aeba5a5e0313ccfc7206fb9147adc50e3e16e03d009c18fad09cfe.webp?sig=redacted",
+   "photo_thumbhash": "GfgJBQBUm5tZCVdoeHppViZ/mAc4"
+  },
+  {
+   "name": "Herbert Hirschman",
+   "job": "Producer",
+   "person_id": "154015694843980909",
+   "tmdb_id": "1211924",
+   "imdb_id": "nm0386619",
+   "photo_url": "/api/v2/artwork/tmdb/people/1211924/profile/w500.f2da3b9ff54f10eea79d1fdf69cebc854caeb3ab95028d7106ecd6a17f71c9d2.webp?sig=redacted",
+   "photo_thumbhash": "IwgOBQBZqX+LR3eWiIl5h8l/SPoX"
+  },
+  {
+   "name": "Rod Serling",
+   "job": "Creator",
+   "person_id": "154015694843849837",
+   "tmdb_id": "13268",
+   "tvdb_id": "257368",
+   "imdb_id": "nm0785245",
+   "photo_url": "/api/v2/artwork/tmdb/people/13268/profile/w500.2c896a4381aeba5a5e0313ccfc7206fb9147adc50e3e16e03d009c18fad09cfe.webp?sig=redacted",
+   "photo_thumbhash": "GfgJBQBUm5tZCVdoeHppViZ/mAc4"
+  }
+ ],
+ "air_date": "1959-10-02",
+ "user_data": {
+  "position_seconds": 3.5,
+  "duration_seconds": 60,
+  "is_in_progress": true,
+  "watched_count": 0,
+  "unplayed_count": 0,
+  "in_progress_count": 0,
+  "played": false,
+  "last_file_id": "13",
+  "last_resolution": "480p",
+  "last_hdr": false,
+  "last_codec_video": "h264"
+ },
+ "versions": [
+  {
+   "file_id": "13",
+   "resolution": "480p",
+   "codec_video": "h264",
+   "codec_audio": "aac",
+   "hdr": false,
+   "container": "mkv",
+   "file_size": 2783045,
+   "duration": 60,
+   "bitrate": 370,
+   "added_at": "2026-11-28T12:08:14.906Z",
+   "effective_audio_track_index": 0,
+   "effective_audio_language": "en",
+   "video_tracks": [
+    {
+     "title": "H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10",
+     "codec": "h264",
+     "dv_config_present": false,
+     "dv_bl_compat_id_present": false,
+     "dv_enhancement_layer": "none",
+     "profile": "High",
+     "level": 30,
+     "width": 640,
+     "height": 360,
+     "aspect_ratio": "16:9",
+     "interlaced": false,
+     "frame_rate": "24.000",
+     "video_range_type": "SDR",
+     "color_range": "tv",
+     "bit_depth": 8,
+     "pixel_format": "yuv420p",
+     "hdr10_plus": false
+    }
+   ],
+   "audio_tracks": [
+    {
+     "title": "English",
+     "embedded_title": "English",
+     "language": "en",
+     "codec": "aac",
+     "profile": "LC",
+     "layout": "stereo",
+     "channels": 2,
+     "sample_rate": 48000,
+     "default": true
+    },
+    {
+     "title": "Español",
+     "embedded_title": "Español",
+     "language": "es",
+     "codec": "aac",
+     "profile": "LC",
+     "layout": "stereo",
+     "channels": 2,
+     "sample_rate": 48000,
+     "default": false
+    },
+    {
+     "title": "日本語 (commentary)",
+     "embedded_title": "日本語 (commentary)",
+     "language": "ja",
+     "codec": "aac",
+     "profile": "LC",
+     "layout": "stereo",
+     "channels": 2,
+     "sample_rate": 48000,
+     "default": false
+    }
+   ],
+   "subtitle_tracks": [
+    {
+     "index": 4,
+     "language": "en",
+     "codec": "subrip",
+     "title": "English",
+     "embedded_title": "English",
+     "forced": false,
+     "default": false,
+     "hearing_impaired": false,
+     "external": false
+    },
+    {
+     "index": 5,
+     "language": "es",
+     "codec": "subrip",
+     "title": "Español",
+     "embedded_title": "Español",
+     "forced": false,
+     "default": false,
+     "hearing_impaired": false,
+     "external": false
+    },
+    {
+     "index": 6,
+     "language": "en",
+     "codec": "subrip",
+     "title": "English (forced)",
+     "embedded_title": "English (forced)",
+     "forced": true,
+     "default": false,
+     "hearing_impaired": false,
+     "external": false
+    },
+    {
+     "index": 7,
+     "language": "fr",
+     "codec": "srt",
+     "forced": false,
+     "default": false,
+     "hearing_impaired": false,
+     "external": true
+    }
+   ]
+  }
+ ],
+ "playback_variants": [
+  {
+   "variant_id": "default",
+   "part_count": 1,
+   "total_duration": 60,
+   "default_file_id": "13",
+   "parts": [
+    {
+     "part_index": 1,
+     "default_file_id": "13",
+     "total_duration": 60,
+     "versions": [
+      {
+       "file_id": "13",
+       "resolution": "480p",
+       "codec_video": "h264",
+       "codec_audio": "aac",
+       "hdr": false,
+       "container": "mkv",
+       "file_size": 2783045,
+       "duration": 60,
+       "bitrate": 370,
+       "added_at": "2026-11-28T12:08:14.906Z",
+       "effective_audio_track_index": 0,
+       "effective_audio_language": "en",
+       "video_tracks": [
+        {
+         "title": "H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10",
+         "codec": "h264",
+         "dv_config_present": false,
+         "dv_bl_compat_id_present": false,
+         "dv_enhancement_layer": "none",
+         "profile": "High",
+         "level": 30,
+         "width": 640,
+         "height": 360,
+         "aspect_ratio": "16:9",
+         "interlaced": false,
+         "frame_rate": "24.000",
+         "video_range_type": "SDR",
+         "color_range": "tv",
+         "bit_depth": 8,
+         "pixel_format": "yuv420p",
+         "hdr10_plus": false
+        }
+       ],
+       "audio_tracks": [
+        {
+         "title": "English",
+         "embedded_title": "English",
+         "language": "en",
+         "codec": "aac",
+         "profile": "LC",
+         "layout": "stereo",
+         "channels": 2,
+         "sample_rate": 48000,
+         "default": true
+        },
+        {
+         "title": "Español",
+         "embedded_title": "Español",
+         "language": "es",
+         "codec": "aac",
+         "profile": "LC",
+         "layout": "stereo",
+         "channels": 2,
+         "sample_rate": 48000,
+         "default": false
+        },
+        {
+         "title": "日本語 (commentary)",
+         "embedded_title": "日本語 (commentary)",
+         "language": "ja",
+         "codec": "aac",
+         "profile": "LC",
+         "layout": "stereo",
+         "channels": 2,
+         "sample_rate": 48000,
+         "default": false
+        }
+       ],
+       "subtitle_tracks": [
+        {
+         "index": 4,
+         "language": "en",
+         "codec": "subrip",
+         "title": "English",
+         "embedded_title": "English",
+         "forced": false,
+         "default": false,
+         "hearing_impaired": false,
+         "external": false
+        },
+        {
+         "index": 5,
+         "language": "es",
+         "codec": "subrip",
+         "title": "Español",
+         "embedded_title": "Español",
+         "forced": false,
+         "default": false,
+         "hearing_impaired": false,
+         "external": false
+        },
+        {
+         "index": 6,
+         "language": "en",
+         "codec": "subrip",
+         "title": "English (forced)",
+         "embedded_title": "English (forced)",
+         "forced": true,
+         "default": false,
+         "hearing_impaired": false,
+         "external": false
+        },
+        {
+         "index": 7,
+         "language": "fr",
+         "codec": "srt",
+         "forced": false,
+         "default": false,
+         "hearing_impaired": false,
+         "external": true
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "ratings": [
+  {
+   "source": "tmdb",
+   "name": "TMDB",
+   "score": 76.73,
+   "display": "7.7"
+  }
+ ],
+ "subtitles": [
+  {
+   "source": "embedded",
+   "language": "en",
+   "codec": "subrip",
+   "forced": false,
+   "hearing_impaired": false,
+   "title": "English"
+  },
+  {
+   "source": "embedded",
+   "language": "es",
+   "codec": "subrip",
+   "forced": false,
+   "hearing_impaired": false,
+   "title": "Español"
+  },
+  {
+   "source": "embedded",
+   "language": "en",
+   "codec": "subrip",
+   "forced": true,
+   "hearing_impaired": false,
+   "title": "English (forced)"
+  },
+  {
+   "source": "external",
+   "language": "fr",
+   "codec": "srt",
+   "forced": false,
+   "hearing_impaired": false
+  }
+ ]
+}

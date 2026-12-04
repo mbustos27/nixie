@@ -25,9 +25,9 @@ public static class ItemArtwork
 
 		foreach (var kind in new[] { "Thumb", "Primary" })
 		{
-			if (tags.AdditionalData.TryGetValue(kind, out var tag) && $"{tag}" is { Length: > 0 } text)
+			if (tags.AdditionalData.TryGetValue(kind, out var tag) && $"{tag}" is { Length: > 0 } text && Url(id, kind, text, maxWidth) is { } path)
 			{
-				return Url(id, kind, text, maxWidth);
+				return path; // 1.11 (silo, S0): on Silo, a Thumb with no signed URL known tries the Primary
 			}
 		}
 
@@ -70,8 +70,8 @@ public static class ItemArtwork
 		return Url(owner.Value, kind, tag ?? "", maxWidth);
 	}
 
-	private static string Url(Guid owner, string kind, string tag, int maxWidth) =>
-		$"/Items/{owner:D}/Images/{kind}?tag={Uri.EscapeDataString(tag)}&maxWidth={maxWidth.ToString(CultureInfo.InvariantCulture)}";
+	// 1.11 (silo, S0): ServerImages makes it (the same path on Jellyfin; Silo's signed URL on Silo, null when not known)
+	private static string? Url(Guid owner, string kind, string tag, int maxWidth) => ServerImages.ItemImagePath(owner, kind, tag, maxWidth);
 
 	private static (Guid? Owner, string? Tag) Logo(BaseItemDto dto, Guid id)
 	{

@@ -29,10 +29,11 @@ SmartScreen asks the first time (**More info → Run anyway**). Your settings an
 What's new: [CHANGELOG.md](CHANGELOG.md).
 Watching on a TV instead? See [Nixie on your TV](#nixie-on-your-tv).
 
-**Servers:** Nixie works with Jellyfin servers, and with Silo servers through Silo's Jellyfin-compatible API (1.9.1).
-You can type a Silo server's own address, for example `https://silo.example.com`. Nixie signs in to Silo with your
-password, or a code you approve on another device, asks for the profile, then connects through Silo's Jellyfin
-address. If that address is on another host, Nixie shows it and asks first. Checked on a local Silo test server.
+**Servers:** Nixie works with Jellyfin servers and, since 1.11, natively with Silo servers. Type a Silo server's own
+address, for example `https://silo.example.com`: Nixie signs in to Silo with your password, a code you approve on another
+device, or a profile (PIN profiles too), and from then on uses only Silo's own API, with no Jellyfin address. A Silo
+server added by its Jellyfin-compatible address works as a Jellyfin server, as before. Checked on a local Silo test
+server.
 
 ## The four themes
 

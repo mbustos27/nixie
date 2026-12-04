@@ -18,8 +18,13 @@ public static class CloseSequence
 	public static readonly TimeSpan UpstreamStopTimeout = TimeSpan.FromSeconds(5);
 	public static readonly TimeSpan InterruptedReportTimeout = TimeSpan.FromSeconds(2);
 
+	/// <param name="stopSiloPlays">
+	/// Nixie 1.11 (silo, S10): a native Silo sign-in's open play sessions stopped (<see cref="Services.SiloClient.StopPlaysAsync"/>, bounded
+	/// there), after the backend's shutdown: the backend's own stop (its final spot) goes first, and this stops whatever it left (a backend
+	/// that died, a built-in player's play), so Silo doesn't end them 45 s later at an older spot. Null: nothing (tests, a Jellyfin-only app).
+	/// </param>
 	public static async Task RunAsync(IJellyfinClient jellyfinClient, MpvPlaybackService mpvPlayback, ILogger logger,
-								TimeSpan? upstreamStopTimeout = null, TimeSpan? interruptedReportTimeout = null)
+								TimeSpan? upstreamStopTimeout = null, TimeSpan? interruptedReportTimeout = null, Func<Task>? stopSiloPlays = null)
 	{
 		// 1.7.5: the window is gone for the user: its device slot is free for a window opened meanwhile (Restart to update, a
 		// quick start), which is then the same device on the server, not a second window's.
@@ -49,7 +54,7 @@ public static class CloseSequence
 		{
 			await Task.WhenAll(
 				StopUpstreamPlaybackAsync(jellyfinClient, logger, upstreamStopTimeout ?? UpstreamStopTimeout),
-				StopMpvAsync(mpvPlayback, logger, interruptedReportTimeout ?? InterruptedReportTimeout));
+				StopMpvThenSiloAsync(mpvPlayback, logger, interruptedReportTimeout ?? InterruptedReportTimeout, stopSiloPlays));
 		}
 		finally
 		{
@@ -73,6 +78,25 @@ public static class CloseSequence
 		catch (Exception ex)
 		{
 			logger.LogWarning(ex, "Reporting the playback stop failed");
+		}
+	}
+
+	// 1.11 (silo, S10): the native Silo plays left open after the backend's own stop (never throws: StopPlaysAsync doesn't, and this guards it)
+	private static async Task StopMpvThenSiloAsync(MpvPlaybackService mpvPlayback, ILogger logger, TimeSpan interruptedReportTimeout, Func<Task>? stopSiloPlays)
+	{
+		await StopMpvAsync(mpvPlayback, logger, interruptedReportTimeout);
+		if (stopSiloPlays is null)
+		{
+			return;
+		}
+
+		try
+		{
+			await stopSiloPlays();
+		}
+		catch (Exception ex)
+		{
+			logger.LogWarning(ex, "Stopping the open Silo plays failed");
 		}
 	}
 

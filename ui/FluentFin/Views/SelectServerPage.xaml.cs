@@ -37,7 +37,8 @@ public sealed partial class SelectServerPage : Page
 
 			SiloPassword.Password = "";
 			SiloPin.Password = "";
-			(ViewModel.Silo.IsOpen ? SiloUsername : TxtUrl).Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
+			Microsoft.UI.Xaml.Controls.Control first = !ViewModel.Silo.IsOpen ? TxtUrl : ViewModel.Silo.Username.Length > 0 ? SiloPassword : SiloUsername;
+			first.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
 		};
 
 		// 174-signin: the list lets go of the saved servers when the page goes. The collection is the settings' and outlives
@@ -55,10 +56,9 @@ public sealed partial class SelectServerPage : Page
 			Microsoft.UI.Xaml.UIElement? control = target switch
 			{
 				"username" => SiloUsername,
+				"password" => SiloPassword, // 1.11 (silo, S1): a saved Silo server's sign-in opens with its name
 				"profile" => SiloProfileBox,
 				"code" => SiloCodeText,
-				"address" => SiloAddressBox,
-				"confirm" => SiloAcceptButton,
 				_ => null,
 			};
 			control?.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
@@ -180,7 +180,7 @@ public sealed partial class SelectServerPage : Page
 			return;
 		}
 
-		ViewModel.CheckConnectivityAndGoToLoginCommand.Execute(server.GetServerUrl());
+		ViewModel.OpenSavedServerCommand.Execute(server); // 1.11 (silo, S1): a Silo server opens Silo's own sign-in
 	}
 
 }

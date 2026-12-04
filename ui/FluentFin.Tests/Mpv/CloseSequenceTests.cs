@@ -78,6 +78,39 @@ public sealed class CloseSequenceTests : IDisposable
 		Assert.InRange(watch.Elapsed.TotalSeconds, 2.8, 5);
 		Assert.Equal(MpvBackendState.Stopped, _host.Status.State);
 	}
+
+	[Fact]
+	public async Task ANativeSilosOpenPlays_AreStopped_AfterTheBackendsOwnStop()
+	{
+		// 1.11 (silo, S10): a play left open on Silo is ended by Silo 45 s later at an older spot; the backend's own stop (its final spot)
+		// goes first, then whatever it left
+		_client.Setup(x => x.Stop()).Returns(Task.CompletedTask);
+		await _host.StartAsync();
+		var commandsThen = new List<string>();
+		var stopped = 0;
+
+		await CloseSequence.RunAsync(_client.Object, _service, NullLogger.Instance, stopSiloPlays: () =>
+		{
+			stopped++;
+			commandsThen.AddRange(_launcher.Started[0].Commands);
+			return Task.CompletedTask;
+		}).WaitAsync(TimeSpan.FromSeconds(15));
+
+		Assert.Equal(1, stopped);
+		Assert.Contains("shutdown", commandsThen);
+		Assert.Equal(MpvBackendState.Stopped, _host.Status.State);
+	}
+
+	[Fact]
+	public async Task ANativeSilosStopThatThrows_DoesNotStopTheClose()
+	{
+		_client.Setup(x => x.Stop()).Returns(Task.CompletedTask);
+		await _host.StartAsync();
+		var error = await Record.ExceptionAsync(() => CloseSequence.RunAsync(_client.Object, _service, NullLogger.Instance,
+			stopSiloPlays: () => throw new InvalidOperationException("no session")).WaitAsync(TimeSpan.FromSeconds(15)));
+		Assert.Null(error);
+		Assert.Contains("shutdown", _launcher.Started[0].Commands);
+	}
 }
 
 /// <summary>

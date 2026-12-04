@@ -1,0 +1,47 @@
+{
+ "genres": [
+  "Action",
+  "Adventure",
+  "Animation",
+  "Comedy",
+  "Family",
+  "Fantasy",
+  "Horror",
+  "Romance",
+  "Science Fiction",
+  "Thriller"
+ ],
+ "studios": [
+  "Blender Foundation",
+  "France 3 Cinéma",
+  "Groucho II Film Partnership",
+  "Image Ten",
+  "MMC Independent",
+  "NPV Entertainment",
+  "Silver Pictures",
+  "Tapioca Films",
+  "UGC",
+  "Victoires Productions",
+  "Village Roadshow Pictures",
+  "Warner Bros. Pictures"
+ ],
+ "networks": [],
+ "countries": [
+  "FR",
+  "NL",
+  "US"
+ ],
+ "original_languages": [
+  "en",
+  "fr"
+ ],
+ "content_ratings": [
+  "G",
+  "NR",
+  "PG",
+  "R"
+ ],
+ "authors": [],
+ "narrators": [],
+ "series": []
+}

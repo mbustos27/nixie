@@ -12,11 +12,13 @@ namespace FluentFin.Converters;
 /// </summary>
 public static class ItemArtworkConverters
 {
-	// 1.5 qacheck: one join for every address (a sub-path, a "/" at its end)
-	private static Uri? ToUri(string? path) => ServerAddress.Join(SessionInfo.BaseUrl, path);
+	// 1.5 qacheck: one join for every address (a sub-path, a "/" at its end). 1.11 (silo, S0): ServerImages.Resolve, which is that join for
+	// a path and takes an absolute URL (a Silo picture's signed one) as it is
+	private static Uri? ToUri(string? path) => ServerImages.Resolve(SessionInfo.BaseUrl, path);
 
+	// 1.11 (silo, S9): a Silo picture from Nixie's own cache (signed again when its URL expired)
 	private static BitmapImage? Load(string? path, int decodeWidth) =>
-		ToUri(path) is { } uri ? new BitmapImage { DecodePixelWidth = decodeWidth, UriSource = uri } : null;
+		ToUri(path) is { } uri ? Services.SiloPictures.Bitmap(uri, decodeWidth) ?? new BitmapImage { DecodePixelWidth = decodeWidth, UriSource = uri } : null;
 
 	/// <summary>
 	/// Nixie 1.5 (season stream, review M1): <paramref name="next"/>, unless <paramref name="shown"/> is already that picture
@@ -24,7 +26,7 @@ public static class ItemArtworkConverters
 	/// opened from a pill), or the item again after a toggle, keeps its pictures instead of loading them again.
 	/// </summary>
 	public static ImageSource? Keep(ImageSource? shown, BitmapImage? next) =>
-		shown is BitmapImage current && next is not null && current.UriSource == next.UriSource && current.DecodePixelWidth == next.DecodePixelWidth
+		shown is BitmapImage current && next is not null && Services.SiloPictures.SameSource(current, next) && current.DecodePixelWidth == next.DecodePixelWidth // 1.11 (S9): a Silo picture signed again is the same
 			? current
 			: next;
 

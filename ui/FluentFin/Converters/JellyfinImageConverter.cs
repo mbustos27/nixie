@@ -37,14 +37,14 @@ public partial class JellyfinVirtualFolderImageConverter : IValueConverter
 		{
 			return null;
 		}
-		var uri = _jellyfinClient.BaseUrl.AppendPathSegment($"/Items/{info.ItemId}/Images/Primary").ToUri();
+		var uri = Core.ServerImages.ItemImage(_jellyfinClient.BaseUrl, info.ItemId, "Primary"); // 1.11 (silo, S0)
 
 		if (uri is null)
 		{
 			return null;
 		}
 
-		return new BitmapImage(uri);
+		return Services.SiloPictures.Bitmap(uri) ?? new BitmapImage(uri); // 1.11 (silo, S9): a Silo picture from Nixie's cache
 	}
 
 	public object ConvertBack(object value, Type targetType, object parameter, string language)

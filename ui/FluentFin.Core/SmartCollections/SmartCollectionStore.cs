@@ -295,12 +295,13 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 				return;
 			}
 
-			if (state.Categories.TryGetValue(week, out var was) && was.Ids.SequenceEqual(shown.Ids, StringComparer.Ordinal) && was.Explore == shown.Explore)
+			if (state.Categories.TryGetValue(week, out var was) && was.Ids.SequenceEqual(shown.Ids, StringComparer.Ordinal) && was.Explore == shown.Explore
+				&& was.Clusters.SequenceEqual(shown.Clusters, StringComparer.Ordinal)) // 1.10 (silo, B2): and the taste clusters
 			{
 				return;
 			}
 
-			state.Categories[week] = shown with { Ids = [.. shown.Ids] };
+			state.Categories[week] = shown with { Ids = [.. shown.Ids], Clusters = [.. shown.Clusters] };
 			foreach (var old in state.Categories.Keys.OrderByDescending(x => x, StringComparer.Ordinal).Skip(CategoryWeeksKept).ToList())
 			{
 				state.Categories.Remove(old);

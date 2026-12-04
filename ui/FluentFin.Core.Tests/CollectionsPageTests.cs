@@ -979,7 +979,7 @@ public sealed class CollectionsPageTests : IDisposable
 
 		// the next visit, from the saved index: the same line at once; every kind turned off: that is why
 		var settings = new SwitchSettings();
-		settings.SaveSetting(CollectionSettingKeys.KindsOff, "MicroGenre,Franchise,Keyword,HighlyRated,UnfinishedSeries,Seasonal,ShortFilms,NextIn,MoreLike,MoreFrom,Spotlight"); // 1.8 (BH-180-M2): and 1.8's kinds; 1.9: and the categories
+		settings.SaveSetting(CollectionSettingKeys.KindsOff, "MicroGenre,Franchise,Keyword,HighlyRated,UnfinishedSeries,Seasonal,ShortFilms,NextIn,MoreLike,MoreFrom,Spotlight,TasteCluster"); // 1.8 (BH-180-M2): and 1.8's kinds; 1.9: and the categories; 1.10: the taste clusters
 		var again = new CollectionsViewModel(_client.Object, Commands(), index, store, settings);
 		await again.OnNavigatedTo(new CollectionsPlace(CollectionsSection.All));
 		Assert.True(again.ShowsReadingLine);
@@ -1347,7 +1347,7 @@ public sealed class CollectionsPageTests : IDisposable
 		var settings = new SwitchSettings();
 		var page = new CollectionsSettingsViewModel(settings);
 
-		Assert.Equal(["Categories", "Franchises", "Keywords", "Acclaimed, not seen yet", "Unfinished series", "In season", "Under 90 minutes", "Next in a franchise", "More like", "More from", "Spotlight"], page.Kinds.Select(x => x.Name)); // 1.8 (BH-180-M2): 1.8's kinds; 1.9: the categories first
+		Assert.Equal(["Categories", "Franchises", "Keywords", "Acclaimed, not seen yet", "Unfinished series", "In season", "Under 90 minutes", "Next in a franchise", "More like", "For fans of", "More from", "Spotlight"], page.Kinds.Select(x => x.Name)); // 1.8 (BH-180-M2): 1.8's kinds; 1.9: the categories first; 1.10: For fans of
 		Assert.Equal(["Acclaimed, not seen yet", "Unfinished series", "In season", "This week's picks", "A third row of picks"], page.HomeRows.Select(x => x.Name)); // 1.8: the lineup's
 		Assert.Equal(["Decades", "Genre mixes", "Countries"], page.LibraryFilters.Select(x => x.Name)); // fix round (BH-173-m2): the strip's switches
 		Assert.All(page.HomeRows.Concat(page.Kinds).Concat(page.LibraryFilters), x => Assert.DoesNotContain("your server", x.Description, StringComparison.OrdinalIgnoreCase)); // rule 11

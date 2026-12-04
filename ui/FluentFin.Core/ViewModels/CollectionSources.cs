@@ -83,7 +83,7 @@ public sealed record NixieCollection(SmartCollection Collection) : ICollectionSo
 		collection.Kind == SmartCollectionKind.UnfinishedSeries ? CollectionBrowse.RecentOrder
 		: collection.InListOrder ? collection.Kind is SmartCollectionKind.MoreLike or SmartCollectionKind.MoreFrom ? CollectionBrowse.PickOrder : CollectionBrowse.ListOrder
 		: collection.HasOwnOrder ? "PremiereDate"
-		: collection.Kind == SmartCollectionKind.MicroGenre ? CollectionBrowse.BestForYouOrder
+		: collection.Kind is SmartCollectionKind.MicroGenre or SmartCollectionKind.TasteCluster ? CollectionBrowse.BestForYouOrder // 1.10 (silo, B2): a taste cluster's too
 		: collection.Kind is SmartCollectionKind.Decade or SmartCollectionKind.Network or SmartCollectionKind.Studio or SmartCollectionKind.Country
 			or SmartCollectionKind.GenreMix or SmartCollectionKind.Keyword or SmartCollectionKind.Actor or SmartCollectionKind.HighlyRated
 			or SmartCollectionKind.ShortFilms or SmartCollectionKind.Seasonal ? CollectionBrowse.BestRatedOrder

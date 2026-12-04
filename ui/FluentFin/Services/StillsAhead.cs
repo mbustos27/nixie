@@ -79,7 +79,7 @@ internal static class StillsAhead
 			}
 
 			page = shown.Page;
-			urls = Plan(episodes, shown.Still, SessionInfo.BaseUrl, s_asked, s_order, MostPerSeason, MostRemembered);
+			urls = Plan(episodes, shown.Still, SessionInfo.BaseUrl, s_asked, s_order, MostPerSeason, MostRemembered, KeyOf);
 		}
 
 		if (urls.Count > 0)
@@ -99,9 +99,11 @@ internal static class StillsAhead
 
 	/// <summary>
 	/// The pictures to ask for <paramref name="episodes"/>: the first <paramref name="most"/> that have one and were not asked
-	/// before, remembered as asked (<paramref name="asked"/>, the oldest forgotten past <paramref name="remembered"/>).
+	/// before, remembered as asked (<paramref name="asked"/>, the oldest forgotten past <paramref name="remembered"/>). 1.11 (silo, S9):
+	/// remembered by <paramref name="keyOf"/> (a Silo picture by its stable address, so a new signature isn't a new picture; else the URL).
 	/// </summary>
-	internal static List<string> Plan(IEnumerable<BaseItemDto> episodes, Func<BaseItemDto, string?> still, string baseUrl, HashSet<string> asked, Queue<string> order, int most, int remembered)
+	internal static List<string> Plan(IEnumerable<BaseItemDto> episodes, Func<BaseItemDto, string?> still, string baseUrl, HashSet<string> asked, Queue<string> order, int most, int remembered,
+		Func<string, string>? keyOf = null)
 	{
 		var urls = new List<string>();
 		foreach (var episode in episodes.Take(most))
@@ -111,13 +113,14 @@ internal static class StillsAhead
 				continue;
 			}
 
-			var url = baseUrl.TrimEnd('/') + path;
-			if (!asked.Add(url))
+			var url = Core.ServerImages.IsAbsolute(path) ? path : baseUrl.TrimEnd('/') + path; // 1.11 (silo, S0): a Silo picture's signed URL can be absolute
+			var key = keyOf?.Invoke(url) ?? url;
+			if (!asked.Add(key))
 			{
 				continue;
 			}
 
-			order.Enqueue(url);
+			order.Enqueue(key);
 			urls.Add(url);
 			while (order.Count > remembered && order.TryDequeue(out var oldest))
 			{
@@ -179,9 +182,14 @@ internal static class StillsAhead
 	}
 
 	// into WinINet's cache (as WinUI's own loader would, no token: a picture needs none); false when it failed (not cached: the
-	// row asks for it when it is drawn)
+	// row asks for it when it is drawn). 1.11 (silo, S9): a Silo picture into Nixie's own cache, where its row draws it from
 	private static bool Download(string url)
 	{
+		if (SiloPictures.Bytes(Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri : null) is { } silo)
+		{
+			return silo.GetAwaiter().GetResult() is not null;
+		}
+
 		var file = new System.Text.StringBuilder(1024);
 		return URLDownloadToCacheFile(IntPtr.Zero, url, file, file.Capacity, 0, IntPtr.Zero) == 0;
 	}
@@ -194,10 +202,13 @@ internal static class StillsAhead
 		{
 			foreach (var url in urls)
 			{
-				s_asked.Remove(url);
+				s_asked.Remove(KeyOf(url));
 			}
 		}
 	}
+
+	// 1.11 (silo, S9): what a picture is remembered by: a Silo picture's stable address, else its URL
+	private static string KeyOf(string url) => SiloPictures.KeyOf(url) ?? url;
 
 	[DllImport("urlmon.dll", EntryPoint = "URLDownloadToCacheFileW", CharSet = CharSet.Unicode)]
 	private static extern int URLDownloadToCacheFile(IntPtr caller, string url, System.Text.StringBuilder fileName, int length, int reserved, IntPtr callback);

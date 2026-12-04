@@ -1,0 +1,89 @@
+{
+ "window_cursor": "cursor-13",
+ "items": [
+  {
+   "content_id": "movie-tmdb-194",
+   "play_content_id": "movie-tmdb-194",
+   "type": "movie",
+   "title": "Amélie",
+   "year": 2001,
+   "runtime": 122,
+   "genres": [
+    "Comedy",
+    "Romance"
+   ],
+   "keywords": [
+    "daughter",
+    "paris, france",
+    "love triangle",
+    "photography",
+    "ghost train",
+    "sex shop",
+    "shyness",
+    "journey around the world",
+    "postcard",
+    "romcom",
+    "hypochondriac",
+    "romance",
+    "cafe",
+    "kindness",
+    "magic realism",
+    "child's point of view",
+    "nostalgic",
+    "montmartre, paris",
+    "neighbor neighbor relationship",
+    "father daughter relationship",
+    "wonder",
+    "loving",
+    "playful",
+    "happy ending",
+    "childhood memory",
+    "lighthearted",
+    "adoring",
+    "comforting",
+    "hopeful",
+    "vibrant"
+   ],
+   "studios": [
+    "Victoires Productions",
+    "Tapioca Films",
+    "France 3 Cinéma",
+    "MMC Independent",
+    "UGC"
+   ],
+   "content_rating": "R",
+   "status": "matched",
+   "rating_tmdb": 7.922,
+   "imdb_id": "tt0211915",
+   "tmdb_id": "194",
+   "original_language": "fr",
+   "overview": "At a tiny Parisian café, the adorable yet painfully shy Amélie accidentally discovers a gift for helping others. Soon Amelie is spending her days as a matchmaker, guardian angel, and all-around do-gooder. But when she bumps into a handsome stranger, will she find the courage to become the star of her very own love story?",
+   "release_date": "2001-04-25",
+   "added_at": "2026-11-28T12:08:12.903Z",
+   "poster_url": "/api/v2/artwork/tmdb/movies/194/poster/w500.d9e6f2ff58f7b733a74df642b20750c97a399534d1cb58397306957b31a9f381.webp?sig=redacted",
+   "poster_thumbhash": "jcgJFQolm3uZB8gmmIy1eAeRlQF3",
+   "backdrop_url": "/api/v2/artwork/tmdb/movies/194/backdrop/w1920.5c7523fa424d4f81cf66ad27594633a4951f7ea7541a8c19ae3af62448826109.webp?sig=redacted",
+   "backdrop_thumbhash": "UrgJFI4ErmRxfIWSWZdHcIdQtw==",
+   "logo_url": "/api/v2/artwork/tmdb/movies/194/logo/w500.a18ccb7db2a8e38a0fc7d86d194ae32155b68e1ebca806a71e4c3a6656ebb112.webp?sig=redacted",
+   "overlay_summary": {
+    "resolution": "480p",
+    "audio": "AAC",
+    "audio_channels": "Stereo",
+    "video_codec": "H.264",
+    "container": "MKV",
+    "aspect_ratio": "16:9"
+   },
+   "user_state": {
+    "played": false,
+    "is_favorite": false,
+    "in_watchlist": false,
+    "not_interested": false
+   }
+  }
+ ],
+ "page": {
+  "has_more": false
+ },
+ "total": 1,
+ "total_exact": true
+}

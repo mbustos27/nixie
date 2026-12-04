@@ -1,0 +1,55 @@
+{
+ "items": [
+  {
+   "content_id": "season-tvdb-73587-0",
+   "play_content_id": "episode-tvdb-73587-0-1",
+   "season_number": 0,
+   "is_specials": true,
+   "title": "Specials",
+   "air_date": "1958-11-24",
+   "episode_count": 1,
+   "poster_url": "/api/v2/artwork/tvdb/series/73587/seasons/0/poster/w500.b777bcf96fef1be30647fcf413c1fec7c196d8462552fa2df8bf5621fa65b19b.webp?sig=redacted",
+   "poster_thumbhash": "EggKBQBFeZB3V5iVhodGWLZfUUMI",
+   "user_data": {
+    "watched_count": 1,
+    "unplayed_count": 0,
+    "in_progress_count": 0,
+    "played": true
+   }
+  },
+  {
+   "content_id": "season-tvdb-73587-1",
+   "play_content_id": "episode-tvdb-73587-1-1",
+   "season_number": 1,
+   "title": "Season 1",
+   "overview": "The first season of The Twilight Zone aired Fridays at 10:00–10:30 pm on CBS from October 2, 1959 to July 1, 1960. There are 36 episodes, including the pilot, \"Where Is Everybody?\". The theme music for this season, written by Bernard Herrman, is different from the music most commonly associated with the series, written by Marius Constant for the second season onwards.",
+   "air_date": "1959-10-01",
+   "episode_count": 3,
+   "poster_url": "/api/v2/artwork/tvdb/series/73587/seasons/1/poster/w500.d01d8d2e0f14d8490a84650a2257647a1d0289510e0a5fb6ea8a80468dc27c34.webp?sig=redacted",
+   "poster_thumbhash": "DggOBQAIp4WJRreHWHeIaAAAAAAA",
+   "user_data": {
+    "watched_count": 0,
+    "unplayed_count": 3,
+    "in_progress_count": 1,
+    "played": false
+   }
+  },
+  {
+   "content_id": "season-tvdb-73587-2",
+   "play_content_id": "episode-tvdb-73587-2-1",
+   "season_number": 2,
+   "title": "Season 2",
+   "overview": "The second season of The Twilight Zone aired Fridays at 10:00–10:30 pm on CBS from September 30, 1960 to June 2, 1961. There are 29 episodes.",
+   "air_date": "1960-09-29",
+   "episode_count": 2,
+   "poster_url": "/api/v2/artwork/tvdb/series/73587/seasons/2/poster/w500.eec1972ff06556fb404a7a80a546a96bbfb6c1b85c4628484222e80d3d9f2be0.webp?sig=redacted",
+   "poster_thumbhash": "EwgKBQBGVoCGKJeGiIZpZ49mAFs4",
+   "user_data": {
+    "watched_count": 0,
+    "unplayed_count": 2,
+    "in_progress_count": 0,
+    "played": false
+   }
+  }
+ ]
+}

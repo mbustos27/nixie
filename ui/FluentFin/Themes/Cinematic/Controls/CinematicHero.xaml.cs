@@ -170,7 +170,7 @@ public sealed partial class CinematicHero : UserControl
 			else
 			{
 				var thumb = new Grid { Width = ThumbWidth, Height = ThumbHeight, CornerRadius = new CornerRadius(6) };
-				thumb.Children.Add(new Image { Stretch = Stretch.UniformToFill, Source = new BitmapImage { DecodePixelWidth = ThumbWidth * 2, UriSource = slide.BackdropUri(baseUrl, ThumbWidth * 2) } });
+				thumb.Children.Add(new Image { Stretch = Stretch.UniformToFill, Source = Services.SiloPictures.Bitmap(slide.BackdropUri(baseUrl, ThumbWidth * 2), ThumbWidth * 2) ?? new BitmapImage { DecodePixelWidth = ThumbWidth * 2, UriSource = slide.BackdropUri(baseUrl, ThumbWidth * 2) } }); // 1.11 (S9)
 				thumb.Children.Add(new Border { BorderBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF)), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6) });
 				var bar = new Border { Height = 3, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Width = 0 };
 				bar.Background = Accent;
@@ -296,7 +296,7 @@ public sealed partial class CinematicHero : UserControl
 
 		var baseUrl = SessionInfo.BaseUrl ?? "";
 		var backdrop = slide.BackdropUri(baseUrl, BackdropWidth);
-		var next = new BitmapImage { DecodePixelWidth = BackdropWidth, UriSource = backdrop };
+		var next = Services.SiloPictures.Bitmap(backdrop, BackdropWidth) ?? new BitmapImage { DecodePixelWidth = BackdropWidth, UriSource = backdrop }; // 1.11 (S9)
 		_shown = backdrop;
 		_shownHash = slide.BackdropBlurHash;
 		if (IsLoaded)

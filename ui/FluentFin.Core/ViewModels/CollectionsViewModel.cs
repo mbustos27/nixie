@@ -1198,6 +1198,9 @@ public partial class CollectionsViewModel(IJellyfinClient jellyfinClient, Global
 				// 1.9 (Collections 2): every category
 				// 1.9 (the owner: not alphabetical): For you (the lineup's ranking), or A to Z when chosen
 				_ when Place.Kind == CategoryKind => CategoryGrid(nixie.Where(x => x.Nixie!.Kind == CategoryKind)),
+				// 1.10 (silo, B2): the taste clusters in the row's order (those adding played titles first), then the rest as made
+				_ when Place.Kind == SmartCollectionKind.TasteCluster => [.. InOrder([.. nixie.Where(x => x.Nixie!.Kind == SmartCollectionKind.TasteCluster)], lineup.Clusters)
+					.UnionBy(nixie.Where(x => x.Nixie!.Kind == SmartCollectionKind.TasteCluster), x => x.Nixie!.Id)],
 				_ when Place.Kind is { } kind => [.. nixie.Where(x => x.Nixie!.Kind == kind)],
 				_ => nixie,
 			};
@@ -1253,6 +1256,7 @@ public partial class CollectionsViewModel(IJellyfinClient jellyfinClient, Global
 		var likesShown = false;
 		void MoreLikeRow()
 		{
+			TasteRow(); // 1.10 (silo, B2): For fans of first, beside the categories (its tiles hold played titles, as theirs)
 			likesShown = true;
 			var all = nixie.Where(x => x.Nixie!.Kind == SmartCollectionKind.MoreLike).ToList();
 			var likes = ReferenceEquals(lineup, Lineup.Empty) ? all : InOrder(all, lineup.MoreLike);
@@ -1260,6 +1264,20 @@ public partial class CollectionsViewModel(IJellyfinClient jellyfinClient, Global
 			{
 				rows.Add(new CollectionsRow(SmartCollectionKinds.Plural(SmartCollectionKind.MoreLike), CollectionsSection.MadeByNixie, SmartCollectionKind.MoreLike,
 					[.. likes.Take(RowLength)], all.Count > Math.Min(likes.Count, RowLength)) { Heading = heading });
+				heading = "";
+			}
+		}
+
+		// 1.10 (silo, B2): the "For fans of" row, after the Categories row: the lineup's taste clusters in the week's order (the most played
+		// titles the categories don't hold first); See all every one. Before a lineup (or when it couldn't be made), as made
+		void TasteRow()
+		{
+			var all = nixie.Where(x => x.Nixie!.Kind == SmartCollectionKind.TasteCluster).ToList();
+			var tastes = ReferenceEquals(lineup, Lineup.Empty) ? all : InOrder(all, lineup.Clusters);
+			if (tastes.Count > 0)
+			{
+				rows.Add(new CollectionsRow(SmartCollectionKinds.Plural(SmartCollectionKind.TasteCluster), CollectionsSection.MadeByNixie, SmartCollectionKind.TasteCluster,
+					[.. tastes.Take(RowLength)], all.Count > Math.Min(tastes.Count, RowLength)) { Heading = heading });
 				heading = "";
 			}
 		}

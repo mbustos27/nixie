@@ -1921,10 +1921,157 @@ class SiloNativeProfileTests(unittest.TestCase):
         self.assertEqual(401, self.own("/api/v2/auth/refresh", "POST", {"refresh_token": pair["refresh_token"]})[0])
         self.assertEqual(200, self.own("/api/v2/catalog?type=video&limit=1", token=new["access_token"], headers={"X-Profile-Id": "prof-main"})[0])
 
+    def test_silos_markers_by_file_who_may_write_them_and_the_layer_mirrors_them(self):
+        """Nixie 1.10 (silo, B3): as the local Silo QA server answered them (2026-12-01): by the file id in the layer's path, the
+        profile required, 404 for a file Silo doesn't know; a user may not write, an admin may on the primary profile only; credits
+        0:15 to 7:30; a clear is kept as a manual entry with no times; the layer's MediaSegments are the effective markers."""
+        token = self.session()["access_token"]
+        h = {"X-Profile-Id": "prof-main"}
+        ep = next(v for v in self.srv.lib.items.values() if v.get("kind") == "episode")
+        fid = self.srv.silo_source_id(ep["Id"])
+        path = "/api/v2/markers/files/" + fid
+        self.assertEqual("/silo/%s.mkv" % fid, self.srv.media_source(ep)["Path"])
+        self.assertEqual(422, self.own(path, token=token)[0])
+        status, m, _ = self.own(path, token=token, headers=h)
+        self.assertEqual(200, status)
+        self.assertEqual((12.0, 52.0, "detected"), (m["intro"]["start_seconds"], m["intro"]["end_seconds"], m["intro"]["source"]))
+        self.assertEqual(["intro", "credits"], [o["kind"] for o in m["marker_segments"]])
+        self.assertEqual({}, m["recap"])
+        self.assertEqual(404, self.own("/api/v2/markers/files/nope", token=token, headers=h)[0])
+        self.assertEqual(["Intro", "Outro"], [s["Type"] for s in silonative.layer_segments(self.srv, ep)])
+        status, me, _ = self.own("/api/v2/account/me", token=token)
+        self.assertEqual((200, "user", []), (status, me["role"], me["permissions"]))
+        body = {"intro": {"start_seconds": 5, "end_seconds": 35}}
+        self.assertEqual(403, self.own(path, "PUT", body, token=token, headers=h)[0])
+        try:
+            self.srv.silo["native_role"] = "admin"
+            self.assertEqual(403, self.own(path, "PUT", body, token=token, headers={"X-Profile-Id": "prof-locked"})[0])
+            status, m, _ = self.own(path, "PUT", body, token=token, headers=h)
+            self.assertEqual(200, status)
+            self.assertEqual((5.0, 35.0, "manual"), (m["intro"]["start_seconds"], m["intro"]["end_seconds"], m["intro"]["source"]))
+            self.assertEqual(5.0, silonative.layer_segments(self.srv, ep)[0]["StartTicks"] / 10_000_000)   # the layer mirrors it
+            self.assertEqual(422, self.own(path, "PUT", {"credits": {"start_seconds": 0, "end_seconds": 10}}, token=token, headers=h)[0])
+            self.assertEqual(200, self.own(path, "PUT", {"intro": None}, token=token, headers=h)[0])
+            m = self.own(path, token=token, headers=h)[1]
+            self.assertEqual("manual", m["intro"]["source"])
+            self.assertNotIn("start_seconds", m["intro"])
+            self.srv.silo["native_markers"] = "none"
+            self.assertEqual([], silonative.layer_segments(self.srv, ep))
+        finally:
+            self.srv.silo["native_role"] = "user"
+            self.srv.silo["native_markers"] = "episodes"
+            self.srv.native_markers.clear()
+
+    def test_the_episodes_with_fields_mediasources_carry_each_versions_path(self):
+        series = next(v for v in self.srv.lib.items.values() if v.get("kind") == "series")
+        token = ServerTests.login.__func__(type(self), CREDS["username"], CREDS["password"], device="b3-episodes")["AccessToken"]
+        status, page, _ = self.request("/Shows/%s/Episodes?Fields=MediaSources,Path" % series["Id"], token=token)
+        self.assertEqual(200, status)
+        page = json.loads(page) if isinstance(page, bytes) else page
+        self.assertTrue(page["Items"])
+        self.assertTrue(all(d["MediaSources"][0]["Path"].startswith("/silo/") for d in page["Items"]))
+        status, plain, _ = self.request("/Shows/%s/Episodes" % series["Id"], token=token)
+        plain = json.loads(plain) if isinstance(plain, bytes) else plain
+        self.assertNotIn("MediaSources", plain["Items"][0])
+
     def test_the_silo_profile_alone_has_no_native_catalog(self):
         self.assertTrue(self.srv.silo_native)
         self.assertEqual(server.PROFILE_SILO_NATIVE, self.srv.profile)
         self.assertIsNotNone(self.srv.silo)
+
+    # ---- Nixie 1.10 (silo, B2): the recommendations and Not interested
+
+    def played_films(self, genre, count):
+        """Marks `count` films of `genre` played (the layer's user data), returns their ids."""
+        films = [v for v in self.srv.lib.items.values() if v.get("kind") == "movie" and (v.get("genres") or [None])[0] == genre][:count]
+        for f in films:
+            self.srv.lib.set_played(f["Id"], True)
+        return [f["Id"] for f in films]
+
+    def test_the_for_you_rows_are_one_cluster_a_played_genre_of_unplayed_titles_and_a_popular_row(self):
+        token = self.session()["access_token"]
+        h = {"X-Profile-Id": "prof-main"}
+        genre = next(v["genres"][0] for v in self.srv.lib.items.values() if v.get("kind") == "movie" and v.get("genres"))
+        played = self.played_films(genre, 40)   # the most played genre: the first row
+        self.assertEqual(422, self.own("/api/v2/recommendations/for-you/rows?limit=50", token=token)[0])   # profile_scoped
+        status, body, _ = self.own("/api/v2/recommendations/for-you/rows?limit=50", token=token, headers=h)
+        self.assertEqual(200, status)
+        clusters = [r for r in body["items"] if r["type"] == "cluster"]
+        self.assertIn("popular", [r["type"] for r in body["items"]])
+        row = next(r for r in clusters if r["title"] == "Because you enjoy " + genre)
+        self.assertLessEqual(len(row["items"]), 50)
+        self.assertGreater(len(row["items"]), 8)
+        cids = {silonative._content_id(self.srv, self.srv.lib.items[i]) for i in played}
+        self.assertFalse(cids & {c["content_id"] for c in row["items"]})   # never a played title
+        self.assertTrue(all(c["type"] == "movie" and genre in c["genres"] for c in row["items"]))
+        self.assertEqual(422, self.own("/api/v2/recommendations/for-you/rows?limit=51", token=token, headers=h)[0])
+
+    def test_because_watched_and_similar_are_unplayed_titles_of_its_kind_and_genre_in_two_orders(self):
+        token = self.session()["access_token"]
+        h = {"X-Profile-Id": "prof-main"}
+        genre = next(v["genres"][0] for v in self.srv.lib.items.values() if v.get("kind") == "movie" and v.get("genres"))
+        film = self.srv.lib.items[self.played_films(genre, 1)[0]]
+        cid = silonative._content_id(self.srv, film)
+        status, because, _ = self.own("/api/v2/recommendations/because-watched/%s?limit=20" % cid, token=token, headers=h)
+        self.assertEqual(200, status)
+        status, similar, _ = self.own("/api/v2/recommendations/similar/%s?limit=20" % cid, token=token, headers=h)
+        self.assertEqual(200, status)
+        self.assertEqual(20, len(because["items"]))
+        self.assertNotIn(cid, [c["content_id"] for c in because["items"] + similar["items"]])
+        self.assertNotEqual([c["content_id"] for c in because["items"]], [c["content_id"] for c in similar["items"]])
+        self.assertEqual(404, self.own("/api/v2/recommendations/similar/movie-tmdb-0?limit=20", token=token, headers=h)[0])
+
+    def test_not_interested_marks_lists_and_clears_and_leaves_the_title_out_of_the_lists(self):
+        token = self.session()["access_token"]
+        h = {"X-Profile-Id": "prof-main"}
+        status, cap, _ = self.own("/api/v2/capabilities/not-interested", token=token, headers=h)
+        self.assertEqual((200, "available", True), (status, cap["state"], cap["allowed"]))
+        genre = next(v["genres"][0] for v in self.srv.lib.items.values() if v.get("kind") == "movie" and v.get("genres"))
+        film = self.srv.lib.items[self.played_films(genre, 1)[0]]
+        first = self.own("/api/v2/recommendations/because-watched/%s?limit=20" % silonative._content_id(self.srv, film), token=token, headers=h)[1]["items"][0]
+        self.assertEqual(204, self.own("/api/v2/not-interested/%s" % first["content_id"], "PUT", token=token, headers=h)[0])
+        listed = self.own("/api/v2/not-interested?limit=200", token=token, headers=h)[1]
+        self.assertEqual([first["content_id"]], [c["content_id"] for c in listed["items"]])
+        again = self.own("/api/v2/recommendations/because-watched/%s?limit=20" % silonative._content_id(self.srv, film), token=token, headers=h)[1]
+        self.assertNotIn(first["content_id"], [c["content_id"] for c in again["items"]])
+        self.assertEqual(422, self.own("/api/v2/not-interested/episode-tvdb-1", "PUT", token=token, headers=h)[0])
+        self.assertEqual(204, self.own("/api/v2/not-interested/%s" % first["content_id"], "DELETE", token=token, headers=h)[0])
+        self.assertEqual([], self.own("/api/v2/not-interested?limit=200", token=token, headers=h)[1]["items"])
+
+    def test_not_interested_is_each_profiles_own(self):
+        token = self.session()["access_token"]
+        # 1.11 (S8): the other profile is the household's PIN profile, named with its PIN proof, as Silo's viewer gate wants it
+        self.srv.silo["native_profiles"] = "pin"
+        proof = self.own("/api/v2/profiles/prof-locked/verify-pin", "POST", {"pin": "1234"}, token=token)[1]["profile_token"]
+        main, other = {"X-Profile-Id": "prof-main"}, {"X-Profile-Id": "prof-locked", "X-Profile-Token": proof}
+        self.assertEqual(403, self.own("/api/v2/not-interested?limit=200", token=token, headers={"X-Profile-Id": "prof-locked"})[0])
+        genre = next(v["genres"][0] for v in self.srv.lib.items.values() if v.get("kind") == "movie" and v.get("genres"))
+        film = self.srv.lib.items[self.played_films(genre, 1)[0]]
+        cid = silonative._content_id(self.srv, film)
+        self.addCleanup(self.srv.silo.__setitem__, "native_profiles", "one")
+        try:
+            self.assertEqual(204, self.own("/api/v2/not-interested/%s" % cid, "PUT", token=token, headers=main)[0])
+            self.assertEqual([cid], [c["content_id"] for c in self.own("/api/v2/not-interested?limit=200", token=token, headers=main)[1]["items"]])
+            self.assertEqual([], self.own("/api/v2/not-interested?limit=200", token=token, headers=other)[1]["items"])   # not the other profile's
+            self.assertEqual(404, self.own("/api/v2/not-interested/%s" % cid, token=token, headers=other)[0])
+        finally:
+            self.own("/api/v2/not-interested/%s" % cid, "DELETE", token=token, headers=main)
+
+    def test_the_recommendations_modes_off_and_empty_and_not_interested_disabled(self):
+        token = self.session()["access_token"]
+        h = {"X-Profile-Id": "prof-main"}
+        try:
+            self.srv.silo["native_recs"] = "off"
+            self.assertEqual(404, self.own("/api/v2/recommendations/for-you/rows?limit=50", token=token, headers=h)[0])
+            self.srv.silo["native_recs"] = "empty"
+            self.assertEqual([], self.own("/api/v2/recommendations/for-you/rows?limit=50", token=token, headers=h)[1]["items"])
+            self.srv.silo["native_not_interested"] = "disabled"
+            cap = self.own("/api/v2/capabilities/not-interested", token=token, headers=h)[1]
+            self.assertEqual(("disabled", False), (cap["state"], cap["allowed"]))
+            self.assertEqual(403, self.own("/api/v2/not-interested?limit=200", token=token, headers=h)[0])
+        finally:
+            self.srv.silo["native_recs"] = "on"
+            self.srv.silo["native_not_interested"] = "available"
 
 
 if __name__ == "__main__":

@@ -9,6 +9,12 @@ public interface ILocalSettingsService
 	void SaveSetting<T>(string key, T value);
 	void RemoveSetting(string key);
 	byte[] GetEntropyBytes();
+
+	/// <summary>
+	/// Nixie 1.11 (silo, S1; the review's Major 4): <paramref name="key"/> as the settings file holds it now (another window of the app may
+	/// have written it since this one read it); null when the file can't be read or has none. Never throws.
+	/// </summary>
+	JsonNode? ReadSettingFromDisk(string key) => null;
 }
 
 public static class LocalSettingsServiceExtensions

@@ -258,7 +258,19 @@ public sealed class HomeCache : IDisposable
 		// the first visit since the start (or another user): the snapshot saved on disk, refreshed whatever its age; read
 		// off the UI thread, and not at all on a first start
 		var path = PathOf(key);
-		var snapshot = File.Exists(path) ? await Task.Run(() => Read(path)) : null;
+		var snapshot = File.Exists(path) ? await Task.Run(() =>
+		{
+			try
+			{
+				ReadingSaved?.Invoke(serverUrl, userId); // 1.11 (silo, S9): the saved pictures' list first, so the saved cards find their pictures
+			}
+			catch (Exception ex)
+			{
+				_logger.LogInformation(ex, "What goes with the saved home page could not be read");
+			}
+
+			return Read(path);
+		}) : null;
 		return new CachedHome(snapshot, IsFresh: false, changes);
 	}
 
@@ -316,6 +328,12 @@ public sealed class HomeCache : IDisposable
 	/// <summary>Nixie 1.6: a saved login is removed (<see cref="ForgetLogin"/>): the login as <see cref="LoginKey"/> writes it.</summary>
 	public event Action<string>? ForgettingLogin;
 
+	/// <summary>
+	/// Nixie 1.11 (silo, S9): a saved page is about to be read from disk (the server and the user), off the UI thread: what its cards need
+	/// that is saved apart (<see cref="SiloArtKeeper"/>'s list of saved pictures) is read first. A handler never throws and waits briefly.
+	/// </summary>
+	public event Action<string, Guid>? ReadingSaved;
+
 	/// <summary>Nixie 1.6: the file name this cache uses for a server and user (hashed: nothing readable about either).</summary>
 	public static string FileKey(string serverUrl, Guid userId) => Key(serverUrl, userId);
 
@@ -334,8 +352,40 @@ public sealed class HomeCache : IDisposable
 
 	private string PathOf(string key) => Path.Combine(_folder, key + ".json");
 
-	// the server address and user, hashed: a file name, and nothing readable about either
-	private static string Key(string serverUrl, Guid userId) => Hash($"{serverUrl.TrimEnd('/').ToLowerInvariant()}|{userId:N}");
+	// the server address and user, hashed: a file name, and nothing readable about either. 1.11 (silo, S1): a native Silo sign-in's
+	// address is the one its server's files are kept under (FilesUnder)
+	private static string Key(string serverUrl, Guid userId) => Hash($"{FilesAddressOf(serverUrl)}|{userId:N}");
+
+	// ---- Nixie 1.11 (silo, S1): which address keys a native Silo sign-in's files
+
+	private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> s_filesUnder = new(StringComparer.Ordinal);
+
+	private static string Normal(string url) => url.TrimEnd('/').ToLowerInvariant(); // exactly the key's form before 1.11 (files keep their names)
+
+	private static string FilesAddressOf(string serverUrl) => s_filesUnder.TryGetValue(Normal(serverUrl), out var files) ? files : Normal(serverUrl);
+
+	/// <summary>
+	/// Nixie 1.11 (silo, S1): the files of a sign-in at <paramref name="address"/> (Silo's own address, a native sign-in's) are the ones kept
+	/// under <paramref name="filesAddress"/>: the saved server's own address. A server added through Silo in 1.10 has its Jellyfin layer's
+	/// there, and its users' saved Home, library index and collections were written under it; the layer's user id is the profile's user
+	/// (<see cref="SiloIds.ProfileUser"/>), so with this they are found. Every per-user file goes by <see cref="FileKey"/>, so all follow.
+	/// The same address (a server added natively) changes nothing. For the run; set at each native sign-in.
+	/// </summary>
+	public static void FilesUnder(string address, string filesAddress)
+	{
+		if (string.IsNullOrWhiteSpace(address) || string.IsNullOrWhiteSpace(filesAddress))
+		{
+			return;
+		}
+
+		if (Normal(address) == Normal(filesAddress))
+		{
+			s_filesUnder.TryRemove(Normal(address), out _);
+			return;
+		}
+
+		s_filesUnder[Normal(address)] = Normal(filesAddress);
+	}
 
 	// a saved login (the server's id and the user name, which Jellyfin compares without case), hashed; null if either is missing
 	private static string? LoginOf(string? serverId, string? userName) =>

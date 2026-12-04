@@ -27,19 +27,44 @@ public partial class SelectServerViewModel(ISettings settings,
 	private int _found;
 
 	/// <summary>
-	/// 1.9.1 (silo, step 2a): the sign-in for an address that is a Silo server's own (shown in place of the address box). 1.10 (B0): its
-	/// native session is kept beside the Jellyfin one it hands off to (<see cref="SiloSessions"/>).
+	/// 1.9.1 (silo, step 2a): the sign-in for an address that is a Silo server's own (shown in place of the address box). 1.11 (silo, S1): it
+	/// is a native sign-in, the app's session (<see cref="IJellyfinAuthenticationService.SignInToSilo"/>), with nothing asked of Silo's
+	/// Jellyfin-compatible layer.
 	/// </summary>
-	public SiloSignInViewModel Silo { get; } = new(sessions!, siloLogger)
-	{
-		// the review's Major 1 and Minor 3: saved with exactly the entry the sign-in made, and only with "Remember me"
-		KeepNative = native is null ? null : (kept, remember) => SessionInfo.CurrentUser?.Id is { } user && SessionInfo.BaseUrl is { Length: > 0 } url
-			? native!.KeepAsync(url, user, kept, sessions?.CurrentSignIn?.Name, remember && sessions?.CurrentSignIn?.Kept == true)
-			: throw new InvalidOperationException("no Jellyfin sign-in to keep the native session beside"),
-	};
+	public SiloSignInViewModel Silo { get; } = new(sessions!, siloLogger);
 
-	/// <summary>1.9.1 (silo): whether an address that did not answer as Jellyfin is Silo's own (one GET of /api/v2/system/info; a seam for tests).</summary>
-	internal Func<string, CancellationToken, Task<bool>> SiloDetect { get; set; } = SiloSignInViewModel.Detect;
+	/// <summary>
+	/// 1.9.1 (silo): whether an address that did not answer as Jellyfin is Silo's own (one GET of /api/v2/system/info; a seam for tests).
+	/// 1.11 (silo, S1): its outcome is one line of the log. Null (the app): the real check, which also says where a same-host redirect led.
+	/// </summary>
+	internal Func<string, CancellationToken, Task<bool>>? SiloDetect { get; set; }
+
+	// the review of b2: where the Silo check found Silo (its one same-host redirect's address, else the typed one): the sign-in opens
+	// there; null when it isn't Silo's
+	private async Task<string?> DetectSilo(string url, CancellationToken ct)
+	{
+		if (SiloDetect is { } seam)
+		{
+			return await seam(url, ct) ? url : null;
+		}
+
+		return await SiloSignInViewModel.DetectAt(url, ct, siloLogger);
+	}
+
+	/// <summary>
+	/// The review of b2 (Minor 4): the page's own cancellation: leaving it ends the checks under way, so a late answer never opens a sign-in
+	/// on a page the user left.
+	/// </summary>
+	private CancellationTokenSource _page = new();
+
+	/// <summary>
+	/// 1.11 (silo, S1; the owner's b1 test): the Silo check's own time, after the address's own answer (the 10 s of
+	/// <see cref="ConnectTimeout"/> could be used up before it began).
+	/// </summary>
+	internal TimeSpan DetectTimeout { get; set; } = TimeSpan.FromSeconds(8);
+
+	/// <summary>1.11 (silo, S1): the Silo check ran out of time on a page that isn't clearly Silo's: a plain retry.</summary>
+	public const string SiloTimedOut = "Silo didn't answer in time. Try again.";
 
 	[ObservableProperty]
 	public partial bool HasServers { get; set; } = settings.Servers.Count > 0;
@@ -88,6 +113,14 @@ public partial class SelectServerViewModel(ISettings settings,
 	/// </summary>
 	public Task OnNavigatedTo(object parameter)
 	{
+		if (parameter is SetupNotice { SiloSignIn: true, Server: { SiloUrl.Length: > 0 } server } silo)
+		{
+			// 1.11 (silo, S1): a Silo server's sign-in is Silo's own (asked once for a 1.10 sign-in through its layer, a session Silo ended,
+			// Switch user): the panel opens at its Silo address, with the name and the line
+			OpenSilo(server, silo.Username, silo.Message.Length > 0 ? silo.Message : null);
+			return Task.CompletedTask;
+		}
+
 		if (parameter is SetupNotice notice)
 		{
 			ErrorMessage = notice.Message;
@@ -96,8 +129,81 @@ public partial class SelectServerViewModel(ISettings settings,
 		return Task.CompletedTask;
 	}
 
+	/// <summary>1.11 (silo, S1): Silo's own sign-in for a saved Silo server (its Silo address), with a name and a line.</summary>
+	private void OpenSilo(SavedServer server, string? username, string? message)
+	{
+		ErrorMessage = "";
+		Silo.BuildServer = BuildSiloServer;
+		Silo.CommitServer = CommitSiloServer;
+		Silo.Begin(server.SiloUrl, username, message);
+	}
+
+	/// <summary>
+	/// A saved server's row: 1.11 (silo, S1): a Silo server (one with a Silo address) goes on with its saved native sign-in (a 1.10 one
+	/// through its layer becomes native), as the start does, else opens Silo's own sign-in, with the name; any other server as before
+	/// (checked, then its sign-in page).
+	/// </summary>
+	[RelayCommand]
+	private async Task OpenSavedServer(SavedServer server)
+	{
+		if (IsConnecting)
+		{
+			return;
+		}
+
+		if (string.IsNullOrWhiteSpace(server.SiloUrl))
+		{
+			await CheckConnectivityAndGoToLogin(server.GetServerUrl());
+			return;
+		}
+
+		var name = SavedSignIns.UsernameFor(server);
+		string? message = null;
+		if (sessions is not null && SavedSignIns.Saved(server, name) is { } saved)
+		{
+			ErrorMessage = "";
+			IsConnecting = true;
+			StatusText = $"Signing in to {LoginViewModel.ServerNameOf(server)}…";
+			bool signedIn;
+			try
+			{
+				using var bound = new CancellationTokenSource(ConnectTimeout);
+				signedIn = await sessions.Authenticate(server, saved, bound.Token);
+			}
+			catch (Exception ex)
+			{
+				Serilog.Log.Warning(ex, "A saved Silo sign-in from the server list failed");
+				signedIn = false;
+			}
+			finally
+			{
+				IsConnecting = false;
+				StatusText = "";
+			}
+
+			if (signedIn)
+			{
+				navigationService.NavigateTo<ShellViewModel>();
+				return;
+			}
+
+			message = sessions.SavedSignInProblem;
+			if (!sessions.NativeSignInNeeded)
+			{
+				ErrorMessage = message ?? $"Couldn't sign in to {LoginViewModel.ServerNameOf(server)}. Try again; if it keeps happening, the app's log has the details.";
+				return; // kept for the next try (the network, a pause): no sign-in is asked for
+			}
+		}
+
+		OpenSilo(server, name, message);
+	}
+
 	/// <summary>1.9.1 (silo): leaving the page ends a Silo sign-in that is under way (its code withdrawn, its native session ended): it never opens the shell from a page the user left.</summary>
-	public Task OnNavigatedFrom() => Silo.LeaveAsync();
+	public Task OnNavigatedFrom()
+	{
+		_page.Cancel(); // the review of b2: the checks under way end with the page
+		return Silo.LeaveAsync();
+	}
 
 	/// <summary>fluentfin-mpv: the first time (no saved server) the page looks for servers on this network by itself.</summary>
 	public Task OnShown() => HasServers || IsDetecting ? Task.CompletedTask : DetectServers();
@@ -169,35 +275,90 @@ public partial class SelectServerViewModel(ISettings settings,
 		}
 
 		ErrorMessage = "";
+
+		// 1.11 (silo, S1; the owner's b1 test): a saved Silo server's own address, typed: straight to that server, as its row does, with no
+		// check of the address
+		if (Servers.FirstOrDefault(x => SameAddress(x.SiloUrl, url)) is { } savedSilo)
+		{
+			await OpenSavedServer(savedSilo);
+			return;
+		}
+
+		if (_page.IsCancellationRequested)
+		{
+			_page = new CancellationTokenSource(); // the page is shown again
+		}
+
+		var page = _page.Token;
 		IsConnecting = true;
 		StatusText = $"Connecting to {address.Authority}…";
 		PublicSystemInfo? info = null;
 		string? error = null;
 		var silo = false;
+		string? siloAt = null;
 		try
 		{
-			using var timeout = new CancellationTokenSource(ConnectTimeout);
 			var note = new JellyfinAuthenticationService.PublicInfoNote();
-			JellyfinAuthenticationService.Noting.Value = note;
-			try
+			var slow = false;
+			using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(page))
 			{
-				(info, error) = await PublicInfo(url, timeout.Token);
-			}
-			finally
-			{
-				JellyfinAuthenticationService.Noting.Value = null;
+				timeout.CancelAfter(ConnectTimeout);
+				JellyfinAuthenticationService.Noting.Value = note;
+				try
+				{
+					(info, error) = await PublicInfo(url, timeout.Token);
+				}
+				catch (OperationCanceledException) when (page.IsCancellationRequested)
+				{
+					return; // the page was left
+				}
+				finally
+				{
+					JellyfinAuthenticationService.Noting.Value = null;
+				}
+
+				slow = timeout.IsCancellationRequested; // the address ran out of time: not asked again
 			}
 
-			// 1.9.1 (silo): an address that is not a Jellyfin server may be a Silo server's own (the web app's address): one more request,
-			// only here (a user-started add), and not when the first one ran out of time. A Jellyfin answers 404 there.
-			if (info is null && !note.SkipSilo && !timeout.IsCancellationRequested && await SiloDetect(url, timeout.Token))
+			if (page.IsCancellationRequested)
 			{
+				return; // the page was left: nothing opens on it
+			}
+
+			if (info is null && note.SiloPage)
+			{
+				// 1.11 (silo, S1; the owner's b1 test): the page is clearly Silo's: its own sign-in opens, whatever system/info does (the
+				// sign-in checks the contract itself and says what's wrong)
 				silo = true;
 			}
-		}
-		catch (OperationCanceledException) when (info is null && error is not null)
-		{
-			// the extra request ran out of time: the first one's words stand
+			else if (info is null && !note.SkipSilo && !slow)
+			{
+				// 1.9.1 (silo): an address that is not a Jellyfin server may be a Silo server's own (the web app's address): one more
+				// request, only here (a user-started add), and not when the first one was slow or pausing. A Jellyfin answers 404 there.
+				// 1.11 (silo, S1): with its own time (the first answer could use up the page's 10 s), its outcome logged
+				using var detecting = CancellationTokenSource.CreateLinkedTokenSource(page);
+				detecting.CancelAfter(DetectTimeout);
+				try
+				{
+					siloAt = await DetectSilo(url, detecting.Token);
+					silo = siloAt is not null;
+				}
+				catch (OperationCanceledException) when (detecting.IsCancellationRequested)
+				{
+					silo = false;
+				}
+
+				if (page.IsCancellationRequested)
+				{
+					return; // the page was left: nothing opens on it
+				}
+
+				if (!silo && detecting.IsCancellationRequested && note.WebPage)
+				{
+					// the review of b2 (Minor 3): only after a web page (nothing said it isn't Silo); any other first answer keeps its words
+					error = SiloTimedOut;
+				}
+			}
 		}
 		finally
 		{
@@ -209,7 +370,7 @@ public partial class SelectServerViewModel(ISettings settings,
 		{
 			Silo.BuildServer = BuildSiloServer;
 			Silo.CommitServer = CommitSiloServer;
-			Silo.Begin(url);
+			Silo.Begin(siloAt ?? url); // the review of b2: where the check found Silo (a same-host redirect: https)
 			return;
 		}
 
@@ -261,7 +422,46 @@ public partial class SelectServerViewModel(ISettings settings,
 		return server;
 	}
 
-	private SavedServer BuildSiloServer(string url, PublicSystemInfo info) => BuildServer(url, info);
+	/// <summary>
+	/// 1.11 (silo, S1): the server for Silo's own address: the list's with that Silo address (a 1.10 one added through Silo keeps its own
+	/// address, and with it its users' saved Home and index), else the list's Silo server with that id, else a new one whose own address is
+	/// Silo's (local or public by the same rule as any server). Not added to the list (<see cref="CommitSiloServer"/>).
+	/// </summary>
+	private SavedServer BuildSiloServer(string siloUrl, string? serverId, string name)
+	{
+		var address = siloUrl.Trim().TrimEnd('/');
+		var known = Servers.FirstOrDefault(x => SameAddress(x.SiloUrl, address))
+			?? (serverId is { Length: > 0 } ? Servers.FirstOrDefault(x => x.SiloUrl.Length > 0 && string.Equals(x.Id, serverId, StringComparison.OrdinalIgnoreCase)) : null)
+			// the review's Minor 10, with nothing asked of the layer: the same server added in 1.10 by its Jellyfin-layer address, known by
+			// what this PC kept of it: a saved sign-in's native session (1.10's "Sign in to Silo too") at this Silo, or of this server's id
+			?? Servers.FirstOrDefault(x => KeptNativeSessionIsOf(x, address, serverId));
+		if (known is not null)
+		{
+			return known;
+		}
+
+		var networkNames = NetworkNames();
+		var server = new SavedServer { Id = serverId ?? "", DisplayName = name };
+		if (address.IsLocalUrl() || server.LocalNetworkNames.SequenceEqual(networkNames)) // the rule BuildServer keeps for any server
+		{
+			server.LocalUrl = address;
+			server.LocalNetworkNames = [.. networkNames];
+		}
+		else
+		{
+			server.PublicUrl = address;
+		}
+
+		return server;
+	}
+
+	// a saved server whose users keep a native session at this Silo address, or of this Silo's own id (read on this PC, no request)
+	private bool KeptNativeSessionIsOf(SavedServer server, string siloAddress, string? serverId) =>
+		native is not null && server.Users.Any(user => user.Silo.Length > 0 && native.ReadSaved(user) is { } kept
+			&& (SameAddress(kept.SiloUrl, siloAddress) || serverId is { Length: > 0 } && string.Equals(kept.ServerId, serverId, StringComparison.OrdinalIgnoreCase)));
+
+	private static bool SameAddress(string? a, string? b) =>
+		!string.IsNullOrWhiteSpace(a) && !string.IsNullOrWhiteSpace(b) && string.Equals(a.Trim().TrimEnd('/'), b.Trim().TrimEnd('/'), StringComparison.OrdinalIgnoreCase);
 
 	/// <summary>Adds the server to the list when it isn't there and saves the list.</summary>
 	private void SaveServer(SavedServer server)
@@ -280,7 +480,7 @@ public partial class SelectServerViewModel(ISettings settings,
 	/// <summary>A Silo sign-in worked: the server is saved with the Silo address it came from (only now: a failed one leaves nothing).</summary>
 	private void CommitSiloServer(SavedServer server, string siloUrl)
 	{
-		server.SiloUrl = siloUrl;
+		server.SiloUrl = siloUrl.Trim().TrimEnd('/');
 		SaveServer(server);
 	}
 

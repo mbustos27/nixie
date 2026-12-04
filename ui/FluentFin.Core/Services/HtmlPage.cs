@@ -13,8 +13,37 @@ public sealed class HtmlAnswer
 	/// <summary>The start of the page, null when the answer was not a 2xx HTML page.</summary>
 	public string? Head { get; internal set; }
 
-	/// <summary>True when the page is clearly Silo's: its name in the markup (title, meta, asset paths).</summary>
-	public bool IsSilo => Head is not null && Head.Contains("silo", StringComparison.OrdinalIgnoreCase);
+	/// <summary>
+	/// True when the page is clearly Silo's: the whole word "Silo" in its <c>&lt;title&gt;</c> (Silo's web app says
+	/// <c>&lt;title&gt;Silo&lt;/title&gt;</c>), or Silo's own asset paths (<c>/assets/silo-…</c>). Nixie 1.11's review of b2: never "silo"
+	/// anywhere in the page (a word like "silos" in another site's text).
+	/// </summary>
+	public bool IsSilo => Head is { } head && (TitleSaysSilo(head) || SiloAsset.IsMatch(head));
+
+	private static readonly TimeSpan Budget = TimeSpan.FromMilliseconds(200);
+
+	private static readonly System.Text.RegularExpressions.Regex Title = new(
+		@"<title[^>]*>(?<t>[^<]*)</title>",
+		System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant, Budget);
+
+	private static readonly System.Text.RegularExpressions.Regex Word = new(
+		@"\bSilo\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant, Budget);
+
+	private static readonly System.Text.RegularExpressions.Regex SiloAsset = new(
+		@"\b(?:src|href)\s*=\s*[""']?(?:[^""'\s>]*/)?silo[-_.][^""'\s>/]*\.(?:js|mjs|css)\b",
+		System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant, Budget);
+
+	private static bool TitleSaysSilo(string head)
+	{
+		try
+		{
+			return Title.Match(head) is { Success: true } title && Word.IsMatch(title.Groups["t"].Value);
+		}
+		catch (System.Text.RegularExpressions.RegexMatchTimeoutException)
+		{
+			return false;
+		}
+	}
 }
 
 /// <summary>Writes the start of a 2xx HTML answer into an <see cref="HtmlAnswer"/> (the body stays readable for the client).</summary>

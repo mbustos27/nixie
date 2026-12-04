@@ -53,6 +53,27 @@ public interface IJellyfinAuthenticationService
 	/// </summary>
 	Task EndKeptSessions(SavedServer server, IEnumerable<SavedUser> users);
 
+	/// <summary>
+	/// Nixie 1.11 (silo, S1): a native Silo sign-in (a password, a code approved elsewhere, a profile picked) becomes the app's session on
+	/// <paramref name="server"/> (its <see cref="SavedServer.SiloUrl"/>), with no Jellyfin-layer request: <paramref name="session"/> (its
+	/// account named) acts as its profile; <paramref name="remember"/> keeps it for the next start, saved as <paramref name="savedName"/> (the
+	/// account's login name). The shell opens. Null when it worked, else the words that say why not.
+	/// </summary>
+	Task<string?> SignInToSilo(SavedServer server, FluentFin.Core.Services.SiloKept session, string savedName, bool remember) => Task.FromResult<string?>("Signing in to Silo isn't available here.");
+
+	/// <summary>
+	/// Nixie 1.11 (silo, S1): the last saved sign-in (<see cref="Authenticate(SavedServer, SavedUser, CancellationToken)"/>) was a Silo
+	/// server's with no native session to go on with (a 1.10 sign-in through Silo's layer without a kept native session, or one Silo ended):
+	/// the next page is Silo's own sign-in for that server, asked once, with <see cref="SavedSignInProblem"/> as its line.
+	/// </summary>
+	bool NativeSignInNeeded => false;
+
+	/// <summary>
+	/// Nixie 1.11 (silo, S1): "Who's watching": the native sign-in in use acts as <paramref name="profile"/> from now on (with its PIN's
+	/// proof, <paramref name="profileToken"/>), with no new sign-in; the shell opens again for it. False when there is no native sign-in.
+	/// </summary>
+	Task<bool> SwitchSiloProfile(FluentFin.Core.Services.SiloProfile profile, string? profileToken) => Task.FromResult(false);
+
 	/// <summary>174-signin: <paramref name="remember"/> keeps the sign-in for the next start, as a password one's does ("Remember me").</summary>
 	Task<bool> Authenticate(SavedServer server, QuickConnectResult result, bool remember);
 	Task<QuickConnectResult?> GetQuickConnectCode(SavedServer server);

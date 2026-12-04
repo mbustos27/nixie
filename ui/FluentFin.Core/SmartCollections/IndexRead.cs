@@ -566,8 +566,138 @@ internal sealed class IndexRead(IJellyfinClient client, TimeProvider time, ILogg
 	/// during a long step.
 	/// </summary>
 	public Task<Anchors.PeopleRun> PeopleAsync(IndexSnapshot index, Anchors.PeoplePass.Keep? keep, CancellationToken cancellationToken) =>
-		new Anchors.PeoplePass(log) { KeepEvery = PeopleKeptEvery, Budget = Budget }.RunAsync(index, index, index.PeopleToAsk, _libraries, client.GetLibraryPeoplePage, client.GetPeopleByIds,
+		PeopleById ? PeopleByIdAsync(index, keep, cancellationToken)
+		: new Anchors.PeoplePass(log) { KeepEvery = PeopleKeptEvery, Budget = Budget }.RunAsync(index, index, index.PeopleToAsk, _libraries, client.GetLibraryPeoplePage, client.GetPeopleByIds,
 			PeoplePageSize, cancellationToken, keep);
+
+	// 1.11 (silo, S3)
+	/// <summary>
+	/// 1.11: the people are asked by id only (a native Silo sign-in: its lists carry no cast, only a title's own page does, read under the
+	/// hour's cap). Every library's people are never read as a pass there.
+	/// </summary>
+	public bool PeopleById { get; init; }
+
+	/// <summary>
+	/// 1.11 (silo, S3; the review's item 5): on a native sign-in, the ask of titles' people that keeps every read that finished: the titles
+	/// read, and the ids left for later (<see cref="SiloClient.PeopleByIdsAsync"/>). Null: <see cref="IJellyfinClient.GetPeopleByIds"/>, all of
+	/// a chunk or none.
+	/// </summary>
+	public Func<IReadOnlyList<Guid>, CancellationToken, Task<SiloClient.DetailAnswer>>? PeopleAsk { get; init; }
+
+	/// <summary>
+	/// 1.11 (silo, S3): the people of <paramref name="index"/>'s titles still to ask (every title when a whole pass is due), by id, the
+	/// titles the people slots are made from first (<see cref="IndexSnapshot.IsAnchor"/>: the played, the latest first, then the favourites),
+	/// then the newest added. What the hour's cap leaves stays to ask (<see cref="IndexSnapshot.PeopleToAsk"/>, in that order) and is asked
+	/// again within the hour. The index's people slots wait only for the anchors' people (<see cref="IndexSnapshot.PeopleByAnchors"/>).
+	/// </summary>
+	private async Task<Anchors.PeopleRun> PeopleByIdAsync(IndexSnapshot index, Anchors.PeoplePass.Keep? keep, CancellationToken cancellationToken)
+	{
+		var at = new Dictionary<Guid, IndexEntry>(index.Entries.Count);
+		foreach (var entry in index.Entries)
+		{
+			if (entry is not null)
+			{
+				at.TryAdd(entry.Id, entry);
+			}
+		}
+
+		IEnumerable<Guid> still = index.PeopleDue || !index.HasPeople ? at.Keys : index.PeopleToAsk;
+		var ask = still.Distinct().Where(at.ContainsKey).Select(id => at[id])
+			.OrderByDescending(x => x.Played || x.PlayCount > 0 || x.LastPlayed is not null)
+			.ThenByDescending(x => x.LastPlayed ?? DateTimeOffset.MinValue)
+			.ThenByDescending(x => x.Favorite)
+			.ThenByDescending(x => x.Added ?? DateTimeOffset.MinValue)
+			.Select(x => x.Id)
+			.ToList();
+		var lent = index with { HasPeople = true, PeopleByAnchors = true };
+		if (ask.Count == 0)
+		{
+			return new Anchors.PeopleRun(lent with { PeopleDue = false, PeopleToAsk = [] }, true, 0, 0);
+		}
+
+		var watch = Stopwatch.StartNew();
+		var came = new Dictionary<Guid, IndexPerson[]>(Math.Min(ask.Count, 4096));
+		var complete = true;
+		var lastKeep = TimeSpan.Zero;
+		try
+		{
+			foreach (var chunk in ask.Chunk(Anchors.PeoplePass.ByIdsChunk))
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+				IReadOnlyCollection<Guid> left;
+				if (PeopleAsk is { } partial)
+				{
+					var answer = await partial(chunk, cancellationToken).ConfigureAwait(false);
+					foreach (var item in answer.Items)
+					{
+						if (item?.Id is { } id)
+						{
+							came.TryAdd(id, Anchors.PeoplePass.Billed(item));
+						}
+					}
+
+					left = answer.Left;
+				}
+				else if (await client.GetPeopleByIds(chunk, cancellationToken).ConfigureAwait(false) is { } items)
+				{
+					foreach (var item in items)
+					{
+						if (item?.Id is { } id)
+						{
+							came.TryAdd(id, Anchors.PeoplePass.Billed(item));
+						}
+					}
+
+					left = [];
+				}
+				else
+				{
+					left = chunk;
+				}
+
+				// answered: a title its answer left out (Silo no longer has it) keeps none, and is done; what was left waits
+				var waits = left as IReadOnlySet<Guid> ?? left.ToHashSet();
+				foreach (var id in chunk)
+				{
+					if (!waits.Contains(id))
+					{
+						came.TryAdd(id, []);
+					}
+				}
+
+				if (keep is not null && watch.Elapsed - lastKeep >= PeopleKeptEvery)
+				{
+					lastKeep = watch.Elapsed;
+					await keep(Anchors.PeoplePass.WithWhatCame(lent, came, ask, complete: false)).ConfigureAwait(false);
+				}
+
+				if (waits.Count > 0)
+				{
+					complete = false; // the hour's cap (or a failure): the rest within the hour
+					break;
+				}
+			}
+		}
+		catch (OperationCanceledException)
+		{
+			complete = false; // cut short: what came is the caller's to keep
+		}
+		catch (IndexRefusedException ex)
+		{
+			log?.LogInformation("Library index: the people by id were refused (HTTP {Status})", ex.Status);
+			complete = false;
+		}
+
+		log?.LogInformation("Library index: the people of {Came} of {Asked} titles by id ({Anchors} of them the people slots' titles), {Seconds:0.0} s{Rest}", came.Count, ask.Count,
+			ask.Count(id => IndexSnapshot.IsAnchor(at[id]) && came.ContainsKey(id)), watch.Elapsed.TotalSeconds, complete ? "" : "; the rest asked again within the hour");
+		if (came.Count == 0 && !complete)
+		{
+			return new Anchors.PeopleRun(index with { PeopleByAnchors = true }, false, ask.Count, 0); // nothing came (the hour's cap): asked again within the hour
+		}
+
+		return new Anchors.PeopleRun(Anchors.PeoplePass.WithWhatCame(lent, came, ask, complete), complete, ask.Count, came.Count);
+	}
+	// end 1.11
 
 	/// <summary>
 	/// 1.8 (the people alone, for an index whose people are due): the server's libraries that <paramref name="known"/> was read

@@ -31,7 +31,8 @@ public partial class VideoPlayerViewModel(IJellyfinClient jellyfinClient,
 							ISettings settings,
 							ITaskBarProgress taskBarProgress,
 							Core.Mpv.MpvPlaybackService mpvPlayback,
-							HomeCache homeCache) : ObservableObject, INavigationAware // fluentfin-mpv: homeCache
+							HomeCache homeCache,
+							Core.Services.SiloMarkers? siloMarkers = null) : ObservableObject, INavigationAware // fluentfin-mpv: homeCache; 1.10 silo (B3): Silo's markers
 {
 	private readonly CompositeDisposable _disposables = [];
 	private readonly PlaybackProgressInfo _playbackProgressInfo = new();
@@ -307,8 +308,9 @@ public partial class VideoPlayerViewModel(IJellyfinClient jellyfinClient,
 
 		PlayMethod = mediaResponse.PlayMethod;
 
-		// fluentfin-mpv: the resume point, unless the item page asked for "Play from beginning"
-		if (selectedItem.TakeStartPosition() is { } start)
+		// fluentfin-mpv: the resume point, unless the item page asked for "Play from beginning". 1.11 (silo, S5): in the stream's own time,
+		// which on a Silo plan anchored mid-file is the item's less the plan's offset (on a Jellyfin server the same position)
+		if (Core.Services.SiloPlayerTime.PlayerPosition(mediaResponse.PlaybackSessionId, selectedItem.TakeStartPosition()) is { } start)
 		{
 			MediaPlayer.SeekTo(start);
 		}
@@ -369,7 +371,7 @@ public partial class VideoPlayerViewModel(IJellyfinClient jellyfinClient,
 		{
 			if (stream.UsesDeliveryUrl(response!.PlayMethod))
 			{
-				var url = HttpUtility.UrlDecode(JellyfinClient.BaseUrl.AppendPathSegment(stream.DeliveryUrl).ToString());
+				var url = stream.DeliveryAddress(JellyfinClient.BaseUrl); // 1.11 (silo): an absolute one (Silo's signed sidecar) as it is
 				logger.LogInformation("Opening subtitle {Stream} as external file with {Player}, playMethod={PlayMethod}, url={Url}",
 					stream.Describe(), mp.GetType().Name, response.PlayMethod, SubtitleStreamDiagnostics.WithoutToken(url));
 				mp.OpenExternalSubtitleTrack(url);

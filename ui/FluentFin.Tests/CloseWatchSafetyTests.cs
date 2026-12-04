@@ -27,6 +27,16 @@ public sealed class CloseWatchSafetyTests
 		throw new InvalidOperationException("unbalanced braces");
 	}
 
+	/// <summary>1.11 (silo, S7; the review's Minor 3): Silo's events socket closes with the app, before the host stops.</summary>
+	[Fact]
+	public void TheCloseSequence_ClosesSilosEventsSocket_BeforeTheHostStops()
+	{
+		var code = App();
+		var close = code.IndexOf("await GetService<Core.Services.SiloLive>().CloseAsync();", StringComparison.Ordinal);
+		var host = code.IndexOf("await Host.StopAsync();", StringComparison.Ordinal);
+		Assert.True(close > 0 && host > close, "SiloLive.CloseAsync is awaited before Host.StopAsync in the close sequence");
+	}
+
 	[Fact]
 	public void ThePagesName_IsReadInsideATry()
 	{

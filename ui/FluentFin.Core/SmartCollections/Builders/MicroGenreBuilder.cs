@@ -216,7 +216,9 @@ public sealed class MicroGenreBuilder : ISmartCollectionBuilder
 			// 1.9 (the pre-release fix C): what the user hasn't started first, then what they started, then what they finished (a
 			// show by its played episodes, as More like reads them), each part best first. The unwatched first by Played alone put
 			// a show with 15 of 16 episodes watched first in This week's category, its tile saying "none watched"
-			var (fresh, started, finished) = Watched(match.Titles, context, plays);
+			// 1.10 (silo, B2): none the user marked Not interested on Silo (a server that isn't Silo has none)
+			var notInterested = SiloSuggestions.NotInterested(context);
+			var (fresh, started, finished) = Watched(notInterested.Count == 0 ? match.Titles : [.. match.Titles.Where(x => !notInterested.Contains(x.Id))], context, plays);
 			var fits = new Dictionary<Guid, double>();
 			List<IndexEntry> ordered = [.. Best.ForYou(fresh, context, fits), .. Best.ForYou(started, context, fits), .. Best.ForYou(finished, context, fits)]; // 1.9.1: fit to what they watched lately x quality
 			var count = ReasonCount.Titles(ordered.Count, ReasonCount.OnlyOf(ordered), fresh.Count); // "41 shows, 38 unwatched": a started one isn't

@@ -7,6 +7,7 @@ from io import BytesIO
 from sys import platform
 
 from . import conf, intro_sources
+from . import bridge_silo as _silo  # 1.11 silo (S6): the Silo branch
 from .conf import settings
 from .language_config import apply as apply_language_config
 from .utils import (IMAGE_SUBTITLE_CODECS, answering_server,
@@ -255,6 +256,21 @@ class Video(object):
     audio_external = frozenset()
     #: Embedded image subtitles a transcode delivers as extracted sidecars.
     subtitle_extracted = frozenset()
+    # 1.11 silo (S6): the plan a Silo server answered with (its media
+    # source's ``NixieSilo``), and its timeline offset in seconds: the item's
+    # position is mpv's time plus it (BRIDGE.md section 7). Class-level for
+    # the reason `_tracks_resolved` is.
+    silo_plan = None
+    timeline_offset = 0.0
+
+    def item_time(self, seconds):
+        """1.11 silo (S6): mpv's time as the item's position."""
+        return _silo.item_time(self, seconds)
+
+    def stream_time(self, seconds):
+        """1.11 silo (S6): the item's position as mpv's time."""
+        return _silo.stream_time(self, seconds)
+    # end 1.11 silo (S6)
 
     def __init__(
         self,
@@ -566,8 +582,11 @@ class Video(object):
             from .fluentfin_osc import media_title
 
             setattr(self, "_title", media_title(self.item, self.is_tv))
+        # 1.11 silo (S6): a Silo remux counts as a transcode for its tracks
+        # only (bridge_silo), and is not called one
         return getattr(self, "_title") + (
-            _(" (Transcode)") if self.is_transcode else ""
+            _(" (Transcode)") if self.is_transcode and not (
+                self.silo_plan and self.play_method == PLAY_REMUX) else ""
         )
 
     def set_trs_override(self, video_bitrate: Optional[int], force_transcode: bool):
@@ -692,6 +711,10 @@ class Video(object):
         self.play_method = None
         self.transcode_reasons = []
         self.direct_path = False
+        # 1.11 silo (S6): a Silo plan's URL, exactly as given -- never a
+        # direct path, a Jellyfin URL or a token (BRIDGE.md section 7)
+        if _silo.is_silo(self.client) or _silo.plan_of(self.media_source):
+            return self._silo_url()
         # Only use Direct Paths if:
         # - The media source supports direct paths.
         # - Direct paths are enabled in the config.
@@ -798,6 +821,42 @@ class Video(object):
                 self.media_source, transcoding_url, self.aid)
             return self.client.config.data["auth.server"] + transcoding_url
 
+    def _silo_url(self):
+        """1.11 silo (S6): the URL of a Silo plan (BRIDGE.md section 7): its
+        ``TranscodingUrl`` as given (a root-relative one joined to the
+        server's address), with its sidecars' ``DeliveryUrl`` the same way.
+        None -- no URL, nothing played -- for a source with no plan, or a URL
+        that is not usable or carries a token. The plan's headers are noted
+        for the load (`bridge_silo.note_plan`), its timeline offset kept."""
+        plan = _silo.plan_of(self.media_source)
+        self.silo_plan = None
+        self.timeline_offset = 0.0
+        if plan is None:
+            log.error("The Silo answer has no plan for this item; there is "
+                      "nothing to play.")
+            return None
+        server = self.client.config.data.get("auth.server") or ""
+        url = _silo.stream_url(server, self.media_source.get("TranscodingUrl"))
+        if url is None:
+            return None
+        for index, sidecar in list(self.subtitle_url.items()):
+            stream = next((s for s in self.media_source.get("MediaStreams")
+                           or () if s.get("Index") == index), {})
+            kept = _silo.stream_url(server, stream.get("DeliveryUrl"),
+                                    "subtitle")
+            if kept is None:
+                del self.subtitle_url[index]
+            else:
+                self.subtitle_url[index] = kept
+        plan = dict(plan, headers=_silo.note_plan(plan))
+        self.silo_plan = plan
+        self.timeline_offset = _silo.offset_of(plan)
+        self.play_method, self.is_transcode = _silo.play_method_of(
+            plan.get("delivery"))
+        _silo.note_asked(self)
+        log.info("Using the Silo plan's stream (%s).", plan.get("delivery"))
+        return url
+
     def get_best_media_source(self, preferred: Optional[str] = None):
         weight_selected = 0
         preferred_selected = None
@@ -851,6 +910,7 @@ class Video(object):
             )
 
     def get_current_intro(self, time):
+        time = self.item_time(time)     # 1.11 silo (S6): segments are item time
         for intro in self.intros:
             if intro.start <= time and time <= intro.end:
                 return intro.start <= time, intro
@@ -872,6 +932,8 @@ class Video(object):
         ]
 
     def get_chapter_images(self, max_width=400, quality=90):
+        if _silo.is_silo(self.client):
+            return      # 1.11 silo (S6): nothing is fetched on Silo
         for i, item in self._imaged_chapters():
             data = BytesIO()
             self.client.jellyfin.get_chapter_image(
@@ -891,6 +953,8 @@ class Video(object):
         after a window of the video asks for the tiles that window falls in
         rather than for all of them. See ``trickplay.TrickPlay._window_for``.
         """
+        if _silo.is_silo(self.client):
+            return      # 1.11 silo (S6): the UI draws trickplay on Silo
         for i in range(start, start + count):
             data = BytesIO()
             self.client.jellyfin.get_trickplay_tile(
@@ -903,6 +967,8 @@ class Video(object):
             yield data.getvalue()
 
     def get_bif(self, prefer_width=320):
+        if _silo.is_silo(self.client):
+            return None     # 1.11 silo (S6): the UI draws trickplay on Silo
         manifest = self.item.get("Trickplay")
         if manifest is None:
             # Trickplay data may not be included in default item fields.
@@ -1014,8 +1080,12 @@ class Video(object):
                               or (self.sid is not None and self.sid >= 0)):
             srcid = (self.source_for_track_rules() or {}).get("Id")
         self.playback_error_code = None     # fluentfin-mpv: of this negotiation only
+        # 1.11 silo (S6): where the play starts and, on a restart, the replan
+        silo = _silo.play_info_extra(self) if _silo.is_silo(self.client) \
+            else {}
         self.playback_info = self.client.jellyfin.get_play_info(
-            self.item_id, profile, self.aid, self.sid, media_source_id=srcid)
+            self.item_id, profile, self.aid, self.sid, media_source_id=srcid,
+            **silo)
 
         # fluentfin-mpv (1.9.1, Silo): why PlaybackInfo found nothing, for the words the bridge shows
         self.playback_error_code = (self.playback_info.get("ErrorCode")
@@ -1060,9 +1130,12 @@ class Video(object):
                         break
 
         if settings.log_decisions:
+            # 1.11 silo (S6): a Silo plan's headers by name only (for_log)
             if len(self.playback_info["MediaSources"]) > 1:
-                log.info("Full Playback Info: {0}".format(self.playback_info))
-            log.info("Media Decision: {0}".format(self.media_source))
+                log.info("Full Playback Info: {0}".format(
+                    _silo.for_log(self.playback_info)))
+            log.info("Media Decision: {0}".format(
+                _silo.for_log(self.media_source)))
         return url
 
     def _declines_extraction(self):

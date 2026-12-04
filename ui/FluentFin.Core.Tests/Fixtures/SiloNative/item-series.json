@@ -1,0 +1,156 @@
+{
+ "themes": {
+  "owner_id": "series-tvdb-73587",
+  "items": []
+ },
+ "content_id": "series-tvdb-73587",
+ "play_content_id": "episode-tvdb-73587-1-1",
+ "type": "series",
+ "title": "The Twilight Zone",
+ "year": 1959,
+ "genres": [
+  "Science Fiction",
+  "Horror",
+  "Fantasy",
+  "Drama",
+  "Suspense",
+  "Thriller",
+  "Mystery"
+ ],
+ "keywords": [],
+ "studios": [
+  "Cayuga Productions",
+  "CBS"
+ ],
+ "networks": [
+  "CBS"
+ ],
+ "content_rating": "TV-PG",
+ "status": "",
+ "show_status": "ended",
+ "rating_tmdb": 8.513,
+ "imdb_id": "tt0052520",
+ "tmdb_id": "6357",
+ "tvdb_id": "73587",
+ "overview": "The Twilight Zone was a popular American anthology series. The series was a collection of various tales that range from the tragic to the comedic. They may be scary or just thought-provoking. Most episodes have unexpected endings and a moral lesson. But, no matter what, it's \"a journey into a wondrous land, whose boundaries are that of the imagination.\"",
+ "last_air_date": "1964-06-19",
+ "poster_url": "/api/v2/artwork/tvdb/series/73587/poster/w1000.22e49aae7e616c02a5d401f861ed5d6a8774edfcdadd186393b7efe7463bd417.webp?sig=redacted",
+ "poster_thumbhash": "yAcKDQAoeIp3CLdXh3uGaLR0f/JX",
+ "backdrop_url": "/api/v2/artwork/tvdb/series/73587/backdrop/w2560.082458087bde86da701b2ca226162d4d082f9302fa4e6a077c591695ef6a0050.webp?sig=redacted",
+ "backdrop_thumbhash": "GAgKDIIEPpSGl4dpeHh1kGEJVg==",
+ "logo_url": "/api/v2/artwork/tvdb/series/73587/logo/w1280.82c46c27a08e76c024a341a111b0390142a8686ff6dea1bf3260a1813de31680.webp?sig=redacted",
+ "user_state": {
+  "played": false,
+  "is_favorite": false,
+  "in_watchlist": false,
+  "not_interested": false
+ },
+ "play_season_number": 1,
+ "sort_title": "Twilight Zone, The",
+ "original_title": "The Twilight Zone",
+ "tagline": "You are about to enter another dimension.",
+ "backdrop_urls": [
+  "/api/v2/artwork/tvdb/series/73587/backdrop/w2560.082458087bde86da701b2ca226162d4d082f9302fa4e6a077c591695ef6a0050.webp?sig=redacted"
+ ],
+ "cast": [
+  {
+   "name": "Rod Serling",
+   "character": "Narrator",
+   "order": 0,
+   "person_id": "154015694843849837",
+   "tmdb_id": "13268",
+   "tvdb_id": "257368",
+   "imdb_id": "nm0785245",
+   "photo_url": "/api/v2/artwork/tmdb/people/13268/profile/w500.2c896a4381aeba5a5e0313ccfc7206fb9147adc50e3e16e03d009c18fad09cfe.webp?sig=redacted",
+   "photo_thumbhash": "GfgJBQBUm5tZCVdoeHppViZ/mAc4"
+  }
+ ],
+ "crew": [
+  {
+   "name": "Buck Houghton",
+   "job": "Producer",
+   "person_id": "154015694843915373",
+   "tmdb_id": "47756",
+   "imdb_id": "nm0396443",
+   "photo_url": "/api/v2/artwork/tmdb/people/47756/profile/w500.dfc752bf36542519d2762222828fa544c9abd43e83544befbb1580f8aeaccf62.webp?sig=redacted",
+   "photo_thumbhash": "KggOBQCHmX95N1eYiHhYdwAAAAAA"
+  },
+  {
+   "name": "Rod Serling",
+   "job": "Producer",
+   "person_id": "154015694843849837",
+   "tmdb_id": "13268",
+   "tvdb_id": "257368",
+   "imdb_id": "nm0785245",
+   "photo_url": "/api/v2/artwork/tmdb/people/13268/profile/w500.2c896a4381aeba5a5e0313ccfc7206fb9147adc50e3e16e03d009c18fad09cfe.webp?sig=redacted",
+   "photo_thumbhash": "GfgJBQBUm5tZCVdoeHppViZ/mAc4"
+  },
+  {
+   "name": "Herbert Hirschman",
+   "job": "Producer",
+   "person_id": "154015694843980909",
+   "tmdb_id": "1211924",
+   "imdb_id": "nm0386619",
+   "photo_url": "/api/v2/artwork/tmdb/people/1211924/profile/w500.f2da3b9ff54f10eea79d1fdf69cebc854caeb3ab95028d7106ecd6a17f71c9d2.webp?sig=redacted",
+   "photo_thumbhash": "IwgOBQBZqX+LR3eWiIl5h8l/SPoX"
+  },
+  {
+   "name": "Rod Serling",
+   "job": "Creator",
+   "person_id": "154015694843849837",
+   "tmdb_id": "13268",
+   "tvdb_id": "257368",
+   "imdb_id": "nm0785245",
+   "photo_url": "/api/v2/artwork/tmdb/people/13268/profile/w500.2c896a4381aeba5a5e0313ccfc7206fb9147adc50e3e16e03d009c18fad09cfe.webp?sig=redacted",
+   "photo_thumbhash": "GfgJBQBUm5tZCVdoeHppViZ/mAc4"
+  }
+ ],
+ "countries": [
+  "US"
+ ],
+ "first_air_date": "1959-10-02",
+ "air_time": "21:30",
+ "air_timezone": "America/New_York",
+ "season_count": 5,
+ "user_data": {
+  "watched_count": 1,
+  "unplayed_count": 5,
+  "in_progress_count": 1,
+  "played": false
+ },
+ "versions": [],
+ "videos": [
+  {
+   "kind": "trailer",
+   "site": "youtube",
+   "site_key": "G11AhAIf18A",
+   "name": "The Twilight Zone- Both Original 1959 Intros",
+   "language": "en",
+   "is_official": false
+  },
+  {
+   "kind": "other",
+   "site": "youtube",
+   "site_key": "5ymjp2uIBws",
+   "name": "The Twilight Zone ~ 1959 ~ Original Opening Title  ~ UPA Animation",
+   "language": "en",
+   "is_official": false
+  }
+ ],
+ "rating_sources": [
+  {
+   "source": "tmdb",
+   "score": 85.13,
+   "votes": 1109
+  }
+ ],
+ "ratings": [
+  {
+   "source": "tmdb",
+   "name": "TMDB",
+   "score": 85.13,
+   "display": "8.5"
+  }
+ ],
+ "subtitles": []
+}

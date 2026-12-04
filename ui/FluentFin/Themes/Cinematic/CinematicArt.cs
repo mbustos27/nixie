@@ -12,9 +12,10 @@ namespace FluentFin.Themes.Cinematic;
 /// </summary>
 public static class CinematicArt
 {
-	// 1.5 qacheck: one join for every address (a sub-path, a "/" at its end)
+	// 1.5 qacheck: one join for every address (a sub-path, a "/" at its end). 1.11 (silo, S0): ServerImages.Resolve (a Silo picture's
+	// signed URL can be absolute)
 	private static BitmapImage? Load(string? path, int decodeWidth) =>
-		ServerAddress.Join(SessionInfo.BaseUrl, path) is { } uri ? new BitmapImage { DecodePixelWidth = decodeWidth, UriSource = uri } : null;
+		ServerImages.Resolve(SessionInfo.BaseUrl, path) is { } uri ? Services.SiloPictures.Bitmap(uri, decodeWidth) ?? new BitmapImage { DecodePixelWidth = decodeWidth, UriSource = uri } : null; // 1.11 (S9)
 
 	/// <summary>A shelf's still: a film's or a show's wide picture; an episode's show's.</summary>
 	public static BitmapImage? Still(BaseItemDto? dto, int width) => Load(CinematicArtwork.StillPath(dto, width), width);

@@ -639,7 +639,7 @@
                         -->
                         <ctk:SettingsCard
                             x:Name="AutoPlayCard"
-                            Description="When an episode ends, the next one starts by itself. Other Jellyfin apps follow this too."
+                            Description="{x:Bind AutoPlayDescription()}"
                             Header="Play the next episode automatically"
                             HeaderIcon="{ui:FontIcon Glyph=&#xE893;}">
                             <ToggleSwitch AutomationProperties.Name="Play the next episode automatically" IsOn="{x:Bind ViewModel.AutoPlayNextEpisode, Mode=TwoWay}" />

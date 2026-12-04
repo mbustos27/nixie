@@ -192,6 +192,19 @@ public static class NixieTitles
 	/// <summary>"Spotlight: Jean-Pierre Melville": the week's person or studio (stream s).</summary>
 	public static string Spotlight(string name) => $"Spotlight: {name.Trim()}";
 
+	/// <summary>
+	/// 1.10 (silo, B2): "For fans of The Office and Parks and Recreation": one of Silo's taste clusters, named by its anchor titles (two, or
+	/// one when the two make the title longer than <see cref="ForFansOfMost"/> characters).
+	/// </summary>
+	public static string ForFansOf(string first, string? second)
+	{
+		var both = string.IsNullOrWhiteSpace(second) ? null : $"For fans of {first.Trim()} and {second.Trim()}";
+		return both is { Length: <= ForFansOfMost } ? both : $"For fans of {first.Trim()}";
+	}
+
+	/// <summary>1.10 (silo, B2): a taste cluster's title names two titles only within this many characters (a tile shows two lines).</summary>
+	public const int ForFansOfMost = 60;
+
 	// the words a title may not start with (the report: "never start with 'Your'"), and those that speak of the viewer
 	private static readonly string[] s_notFirst = ["your", "you", "my", "for you"];
 	private static readonly string[] s_viewer = ["you", "your", "you're", "you've", "yours"];

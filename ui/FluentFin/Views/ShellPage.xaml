@@ -35,7 +35,29 @@
             shell gives it room (OpenChanged, UpdateInsets).
         -->
         <Grid Visibility="{x:Bind Chrome.IsNavigationVisible, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
-            <controls:UpdateNotice x:Name="UpdateBar" OpenChanged="OnUpdateBarOpenChanged" />
+            <StackPanel>
+                <controls:UpdateNotice x:Name="UpdateBar" OpenChanged="OnUpdateBarOpenChanged" />
+                <!--
+                    1.11 (silo, S1): Silo said this Nixie is too old for its API (SiloUpgrade.Required, S2's signal, once a run): "update
+                    Nixie", in plain words, with the way to Settings > Updates. Closable; never over the player (as the update notice).
+                -->
+                <InfoBar
+                    x:Name="SiloUpgradeBar"
+                    AutomationProperties.LiveSetting="Assertive"
+                    AutomationProperties.Name="Update Nixie"
+                    CornerRadius="{StaticResource GlassCardCornerRadius}"
+                    IsClosable="True"
+                    IsOpen="False"
+                    Severity="Warning"
+                    Closed="OnSiloUpgradeBarClosed">
+                    <InfoBar.ActionButton>
+                        <Button
+                            AutomationProperties.Name="Open Settings, Updates"
+                            Click="OnSiloUpgradeSettingsClick"
+                            Content="Settings" />
+                    </InfoBar.ActionButton>
+                </InfoBar>
+            </StackPanel>
         </Grid>
         <!--  end 1.5 updater  -->
         <Frame

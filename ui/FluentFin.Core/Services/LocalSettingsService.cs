@@ -69,6 +69,19 @@ public class LocalSettingsService : ILocalSettingsService
 		}
 	}
 
+	/// <inheritdoc/>
+	public JsonNode? ReadSettingFromDisk(string key)
+	{
+		try
+		{
+			return File.Exists(_file) && JsonNode.Parse(File.ReadAllText(_file)) is JsonObject root && root.TryGetPropertyValue(key, out var node) ? node?.DeepClone() : null;
+		}
+		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
+		{
+			return null; // mid-replace, or unreadable: as if no other window had written
+		}
+	}
+
 	public void RemoveSetting(string key)
 	{
 		lock (_gate)

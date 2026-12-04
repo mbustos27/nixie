@@ -666,7 +666,9 @@ public static class MpvIdentity
 	/// <summary>Null when nobody is logged in.</summary>
 	public static BridgeIdentity? FromSession(ISettings? settings)
 	{
-		if (string.IsNullOrEmpty(SessionInfo.BaseUrl) || SessionInfo.CurrentUser?.Id is not { } userId || string.IsNullOrEmpty(SessionInfo.AccessToken))
+		// 1.11 (silo, S6): a native Silo sign-in connects the backend as Silo, holding no token at all (docs/BRIDGE.md §7)
+		var silo = SessionInfo.Kind == ServerSessionKind.Silo;
+		if (string.IsNullOrEmpty(SessionInfo.BaseUrl) || SessionInfo.CurrentUser?.Id is not { } userId || (!silo && string.IsNullOrEmpty(SessionInfo.AccessToken)))
 		{
 			return null;
 		}
@@ -683,10 +685,11 @@ public static class MpvIdentity
 			serverName,
 			userId.ToString("N"),
 			SessionInfo.CurrentUser.Name,
-			SessionInfo.AccessToken,
+			silo ? "" : SessionInfo.AccessToken, // 1.11 (silo, S6)
 			SessionInfo.DeviceId ?? "",
 			SessionInfo.DeviceName ?? Environment.MachineName,
 			SessionInfo.ClientName ?? AppIdentity.ClientName,
-			SessionInfo.ClientVersion ?? "");
+			SessionInfo.ClientVersion ?? "",
+			silo ? Bridge.ServerKinds.Silo : null); // 1.11 (silo, S6): no kind on Jellyfin, as before
 	}
 }

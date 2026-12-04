@@ -1,0 +1,7 @@
+{
+ "type": "https://problems.invalid/invalid_cursor",
+ "title": "Invalid cursor",
+ "status": 400,
+ "detail": "The cursor is malformed, tampered with, or belongs to a different query.",
+ "instance": "urn:silo:request:0"
+}

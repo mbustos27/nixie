@@ -31,6 +31,7 @@ public static class SmartCollectionCatalog
 		// 1.9 (Collections 2): the catalogue's categories, with the first rows: its posting lists are made once an index (the
 		// round's titles, CollapsedOf), and 300 rules match in about 5 ms over 31,000 titles (MicroGenreBuilderBudgetTests)
 		new MicroGenreBuilder(),
+		new TasteClusterBuilder(), // 1.10 (silo, B2): Silo's taste clusters (none on a server that isn't Silo)
 	];
 
 	/// <summary>The builders of the kinds made only when asked for (<see cref="Find"/>, <see cref="BuildKinds"/>), never published.</summary>
@@ -123,7 +124,10 @@ public static class SmartCollectionCatalog
 			return null;
 		}
 
-		return BuildAll([.. Builders.Where(x => x.Kind == kind)], index, now, null, null, outside, log, whole: whole, titles: CollapsedOf(index)).FirstOrDefault(x => x.Id == collectionId);
+		var found = BuildAll([.. Builders.Where(x => x.Kind == kind)], index, now, null, null, outside, log, whole: whole, titles: CollapsedOf(index)).FirstOrDefault(x => x.Id == collectionId);
+		// 1.10 (silo, B2): a collection opened by its id (a pin, a title page) without what was marked Not interested; a saved filter's
+		// preset (whole) is the library's filter, which Silo's mark leaves as it is
+		return found is null || whole ? found : NotInterestedTitles.Without([found], index).FirstOrDefault();
 	}
 
 	// 1.7.5 (fx1; M1's review of 1.7.3): an index's titles, copies collapsed, made once and kept while the index is. Find is asked
@@ -160,6 +164,7 @@ public static class SmartCollectionCatalog
 		("pick:unfinished-series", SmartCollectionKind.UnfinishedSeries), ("seasonal:", SmartCollectionKind.Seasonal), ("award:", SmartCollectionKind.Award),
 		("spotlight:", SmartCollectionKind.Spotlight), // 1.8 (P1-3, stream s)
 		(MicroGenre.IdPrefix, SmartCollectionKind.MicroGenre), // 1.9 (Collections 2): "micro:crime-dramas-1970s"
+		(TasteClusterBuilder.IdPrefix, SmartCollectionKind.TasteCluster), // 1.10 (silo, B2): "taste:<id>+<id>"
 	];
 
 	// 1.7.2: a kind whose builder throws is left out, and said once in the log (its kind and the exception's type: no titles);
@@ -195,6 +200,10 @@ public static class SmartCollectionCatalog
 			try
 			{
 				made = [.. builder.Build(context).Where(x => x.ItemIds.Count > 0)]; // all of it here: a builder's throw is part way through
+				if (publishing)
+				{
+					made = [.. NotInterestedTitles.Without(made, index)]; // 1.10 (silo, B2; the review's Minor 4): every kind, none marked Not interested
+				}
 			}
 			catch (Exception ex)
 			{
@@ -300,7 +309,7 @@ public static class SmartCollectionCatalog
 			// 1.8.1 (BH-180-q1): the picks of whose index it is (its key), read and saved for that sign-in only
 			var kept = picks is null ? null : await picks.SpotlightPicksAsync(index.Key).ConfigureAwait(false);
 			var context = new BuildContext(index, now, new HashSet<string>()) { Outside = lists, Collapsed = CollapsedOf(index) };
-			made = [.. new SpotlightBuilder(kept).Build(context).Where(x => x.ItemIds.Count > 0)];
+			made = NotInterestedTitles.Without([.. new SpotlightBuilder(kept).Build(context).Where(x => x.ItemIds.Count > 0)], index); // 1.10 (silo, B2): none marked Not interested
 			var gate = context.Gates.Of(SmartCollectionKind.Spotlight) ?? new BuildGates.Gate(made.Count, made.Count, made.Count);
 			if (Log is { } log && index.Key is not null && LaterSaid.GetOrCreateValue(log).TryAdd((index.Key, index.ReadAt, index.Entries.Count), 0))
 			{

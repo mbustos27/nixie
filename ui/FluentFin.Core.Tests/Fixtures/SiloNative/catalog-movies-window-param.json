@@ -1,0 +1,14 @@
+{
+ "type": "https://problems.invalid/validation_failed",
+ "title": "Validation failed",
+ "status": 422,
+ "detail": "unknown query parameter",
+ "instance": "urn:silo:request:0",
+ "errors": [
+  {
+   "location": "query.window_cursor",
+   "code": "unknown_parameter",
+   "detail": "unknown query parameter"
+  }
+ ]
+}

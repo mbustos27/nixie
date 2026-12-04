@@ -100,7 +100,8 @@ public partial class HomeViewModel
 	/// build cost Home's first rows about 40 ms at 31,000 titles for nothing.
 	/// </summary>
 	internal static IReadOnlySet<SmartCollectionKind> HomeBuildOff(IReadOnlySet<SmartCollectionKind> kindsOff) =>
-		kindsOff.Contains(SmartCollectionKind.MicroGenre) ? kindsOff : new HashSet<SmartCollectionKind>(kindsOff) { SmartCollectionKind.MicroGenre };
+		kindsOff.Contains(SmartCollectionKind.MicroGenre) && kindsOff.Contains(SmartCollectionKind.TasteCluster) ? kindsOff
+			: new HashSet<SmartCollectionKind>(kindsOff) { SmartCollectionKind.MicroGenre, SmartCollectionKind.TasteCluster }; // 1.10 (silo, B2): nor the taste clusters
 
 	internal static bool NixieRowShown(SmartCollection collection, IReadOnlySet<NixieHomeRow> rowsOff, IReadOnlySet<SmartCollectionKind> kindsOff) =>
 		(SmartCollectionCatalog.Published.Contains(collection.Kind) || Outside.TrendingBuilder.PageOrder.Contains(collection.Kind))

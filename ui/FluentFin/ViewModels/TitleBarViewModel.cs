@@ -29,15 +29,20 @@ public partial class TitleBarViewModel : ObservableObject, ITitleBarViewModel
 	// 1.10 (silo, B0): the kept native Silo session goes with the Jellyfin sign-in (null: tests)
 	private readonly Core.Services.SiloSessions? _silo;
 
+	// 1.11 (silo, S10): a native sign-in's open plays are stopped before its token goes (null: tests)
+	private readonly Core.Services.SiloClient? _siloClient;
+
 	public TitleBarViewModel(INavigationService navigationService,
 							 [FromKeyedServices(NavigationRegions.InitialSetup)] INavigationService setupNavigationService,
 							 INavigationViewService navigationViewService,
 							 IJellyfinClient jellyfinClient,
 							 MpvPlaybackService mpvPlayback,
 							 ISettings? settings = null,
-							 Core.Services.SiloSessions? silo = null)
+							 Core.Services.SiloSessions? silo = null,
+							 Core.Services.SiloClient? siloClient = null)
 	{
 		_silo = silo;
+		_siloClient = siloClient;
 		_navigationService = navigationService;
 		_setupNavigationService = setupNavigationService;
 		_navigationViewService = navigationViewService;
@@ -62,7 +67,86 @@ public partial class TitleBarViewModel : ObservableObject, ITitleBarViewModel
 	[NotifyPropertyChangedFor(nameof(IsAccountShown))]
 	[NotifyPropertyChangedFor(nameof(IsSearchShown))]
 	[NotifyPropertyChangedFor(nameof(IsNavigationShown))]
+	[NotifyPropertyChangedFor(nameof(IsProfileSwitchShown))]
 	public partial UserDto? User { get; set; }
+
+	// ---- Nixie 1.11 (silo, S1): a native Silo sign-in's profiles ("Who's watching") and its own sign-in
+
+	/// <summary>The Account menu's Switch profile: on a native Silo sign-in only (the account's profiles, no new sign-in).</summary>
+	public bool IsProfileSwitchShown => User is not null && IsNativeSilo;
+
+	/// <summary>The sign-in in use is a native Silo one (Silo's own API; its profiles, its own sign-in page).</summary>
+	private bool IsNativeSilo => IsNativeSignIn && _silo?.IsNative(CurrentKey) == true;
+
+	/// <summary>
+	/// The review's Major 2: the sign-in in use is a native Silo one, by its kind, whether its session is still alive or Silo ended it
+	/// (a refused refresh forgets the session before the pages offer Sign in again): its own sign-in page, its saved name.
+	/// </summary>
+	private bool IsNativeSignIn => SessionInfo.Kind == ServerSessionKind.Silo;
+
+	// the review's Major 2: the native sign-in's saved name, kept from when it came in (the session it is read from can end first)
+	private string? _nativeSavedName;
+
+	private string CurrentKey => HomeCache.FileKey(_jellyfinClient.BaseUrl ?? "", _jellyfinClient.UserId);
+
+	/// <summary>
+	/// The name the sign-in in use is saved under: a native Silo sign-in's saved entry (the account's, as the layer named the profile's user),
+	/// which is not the profile's name the title bar shows; else the user's name, as before.
+	/// </summary>
+	private string? SavedNameInUse() => !IsNativeSignIn ? User?.Name
+		: _silo?.NativeOf(CurrentKey)?.SavedName is { Length: > 0 } saved ? saved
+		: _nativeSavedName is { Length: > 0 } kept ? kept
+		: User?.Name;
+
+	/// <summary>Shows "Who's watching" (set by the title bar control): the profile picked, its PIN checked; null for none.</summary>
+	public Func<SiloProfilePickerViewModel, Task<SiloProfilePick?>>? ChooseProfile { get; set; }
+
+	/// <summary>The auth service (the app's; tests give their own): it depends on this view model, so it is asked for when needed.</summary>
+	internal Func<IJellyfinAuthenticationService> Authentication { get; set; } = () => App.GetService<IJellyfinAuthenticationService>();
+
+	/// <summary>
+	/// Account > Switch profile: "Who's watching", then the native sign-in acts as the profile picked (no new sign-in): what plays stops and is
+	/// reported first, the shell opens again for the profile (its Home, its files). Cancel, or the profile in use, changes nothing; a switch
+	/// that fails leaves the shell as it was.
+	/// </summary>
+	[RelayCommand(CanExecute = nameof(CanSignOut))]
+	private async Task SwitchProfile()
+	{
+		if (IsSigningOut || ChooseProfile is not { } choose || _silo is null || !IsNativeSilo)
+		{
+			return;
+		}
+
+		var picker = new SiloProfilePickerViewModel(_silo, CurrentKey, _silo.NativeOf(CurrentKey)?.ProfileId);
+		if (await choose(picker) is not { } pick)
+		{
+			return;
+		}
+
+		IsSigningOut = true;
+		try
+		{
+			SignOutStatus = _mpvPlayback.HasPlayback ? "Stopping playback…" : "Switching profile…";
+			await _mpvPlayback.StopForSignOutAsync();
+			await StopSiloPlaysAsync(); // 1.11 (S10): this profile's open native plays, stopped as this profile (bounded)
+			SignOutStatus = "Switching profile…";
+			// the new profile's shell replaces this one (its frame lets go of this profile's pages, as the sign-in's SigningIn does); a switch
+			// that fails leaves this shell as it is, never a released one with nothing in its place
+			if (!await Authentication().SwitchSiloProfile(pick.Profile, pick.ProfileToken))
+			{
+				Serilog.Log.Warning("Switch profile: the native sign-in wasn't there to switch");
+			}
+		}
+		catch (Exception ex)
+		{
+			Serilog.Log.Warning(ex, "Switch profile failed");
+		}
+		finally
+		{
+			SignOutStatus = "";
+			IsSigningOut = false;
+		}
+	}
 
 	/// <summary>
 	/// Seaglass 1.1.4 (layout audit, item 20): the title bar's subtitle: nothing on a release (the version is in Settings >
@@ -181,7 +265,11 @@ public partial class TitleBarViewModel : ObservableObject, ITitleBarViewModel
 		{
 			SearchText = "";
 			SearchReset?.Invoke(this, EventArgs.Empty);
+			return;
 		}
+
+		// 1.11 (silo, S1; the review's Major 2): a native sign-in's saved name, while its session is there to say it
+		_nativeSavedName = IsNativeSignIn ? _silo?.NativeOf(CurrentKey)?.SavedName : null;
 	}
 
 	/// <summary>Seaglass 1.1.4: the title bar's search box's text (two-way), cleared by <see cref="OnPageShown"/>.</summary>
@@ -215,6 +303,7 @@ public partial class TitleBarViewModel : ObservableObject, ITitleBarViewModel
 	[ObservableProperty]
 	[NotifyCanExecuteChangedFor(nameof(LogoutCommand))]
 	[NotifyCanExecuteChangedFor(nameof(SwitchUserCommand))]
+	[NotifyCanExecuteChangedFor(nameof(SwitchProfileCommand))]
 	public partial bool IsSigningOut { get; set; }
 
 	/// <summary>fluentfin-mpv: what the sign-out in progress waits for, next to its progress ring.</summary>
@@ -235,7 +324,10 @@ public partial class TitleBarViewModel : ObservableObject, ITitleBarViewModel
 	/// 174-sessions: the page opens with no name (it is for someone else; the saved ones are in its list).
 	/// </summary>
 	[RelayCommand(CanExecute = nameof(CanSignOut))]
-	public Task SwitchUser() => SignOut(notice => _setupNavigationService.NavigateTo<LoginViewModel>((notice ?? new SetupNotice("")) with { Server = CurrentServer, Username = "" }), switchUser: true);
+	public Task SwitchUser() => IsNativeSignIn
+		// 1.11 (silo, S1): Silo's own sign-in for this server, empty (it is for someone else; the kept one stays for switching back)
+		? SignOut(notice => _setupNavigationService.NavigateTo<SelectServerViewModel>((notice ?? new SetupNotice("")) with { Server = CurrentServer, Username = "", SiloSignIn = true }), switchUser: true)
+		: SignOut(notice => _setupNavigationService.NavigateTo<LoginViewModel>((notice ?? new SetupNotice("")) with { Server = CurrentServer, Username = "" }), switchUser: true);
 
 	/// <summary>174-signin: Sign out's one line when the saved Quick Connect sign-in couldn't be removed from this PC.</summary>
 	public static string ForgetFailedNotice =>
@@ -262,8 +354,11 @@ public partial class TitleBarViewModel : ObservableObject, ITitleBarViewModel
 		}
 
 		SetupNotice? why = null;
-		var name = User?.Name; // 174-sessions: the sign-in page opens with this user's name
-		if (CurrentServer is { } server && SessionInfo.CurrentUserCrendentials is { Password.Length: > 0 } saved)
+		var native = IsNativeSignIn; // the review's Major 2: also once Silo ended the session (a refused refresh)
+		var name = SavedNameInUse(); // 174-sessions: the sign-in page opens with this user's name (1.11: a native sign-in's saved name)
+		// 1.11 (silo, S1): a native sign-in goes on with its kept session when it is saved (its refresh may have failed for a moment)
+		var again = native ? SavedSignIns.Saved(CurrentServer, name) : SessionInfo.CurrentUserCrendentials is { Password.Length: > 0 } password ? password : null;
+		if (CurrentServer is { } server && again is { } saved)
 		{
 			IsSigningOut = true;
 			SignOutStatus = $"Signing in to {ServerName} again…";
@@ -278,7 +373,7 @@ public partial class TitleBarViewModel : ObservableObject, ITitleBarViewModel
 				// is its one try: the next press, or the next start, sends nothing)
 				if (authentication.SavedSignInProblem is { Length: > 0 } problem)
 				{
-					why = new SetupNotice(problem, server, saved.Username);
+					why = new SetupNotice(problem, server, saved.Username) { SiloSignIn = native };
 				}
 			}
 			catch (Exception)
@@ -292,9 +387,19 @@ public partial class TitleBarViewModel : ObservableObject, ITitleBarViewModel
 			}
 		}
 
+		if (native)
+		{
+			// 1.11 (silo, S1): Silo's own sign-in for this server, with the name and why
+			await SignOut(notice => _setupNavigationService.NavigateTo<SelectServerViewModel>((notice ?? why ?? new SetupNotice(Services.JellyfinAuthenticationService.NoLongerWorks(CurrentServer!))) with { Server = CurrentServer, Username = why?.Username ?? name, SiloSignIn = true }));
+			return false;
+		}
+
 		await SignOut(notice => _setupNavigationService.NavigateTo<LoginViewModel>((notice ?? why ?? new SetupNotice("")) with { Server = CurrentServer, Username = why?.Username ?? name }));
 		return false;
 	}
+
+	/// <summary>1.11 (silo, S10): the native Silo plays still open, stopped (<see cref="Core.Services.SiloClient.StopPlaysAsync"/>, bounded; never throws).</summary>
+	private Task StopSiloPlaysAsync() => _siloClient?.StopPlaysAsync() ?? Task.CompletedTask;
 
 	/// <summary>
 	/// fluentfin-mpv: Sign out and Switch user. The mpv playback stops and is reported before the page goes and the token is
@@ -313,14 +418,19 @@ public partial class TitleBarViewModel : ObservableObject, ITitleBarViewModel
 		{
 			SignOutStatus = _mpvPlayback.HasPlayback ? "Stopping playback…" : "Signing out…";
 			await _mpvPlayback.StopForSignOutAsync();
+			// 1.11 (silo, S10): a native Silo sign-in's plays still open (a built-in player's, one the backend left) are stopped while the
+			// session's token is good: Silo would end them 45 s later at an older spot (bounded; nothing on a Jellyfin sign-in)
+			await StopSiloPlaysAsync();
 			SignOutStatus = "Signing out…";
-			var signedOut = User?.Name;
+			var nativeKept = IsNativeSilo && _silo?.NativeOf(CurrentKey) is { Remembered: true };
+			var signedOut = SavedNameInUse(); // 1.11 (silo, S1): a native sign-in's saved entry is named for the account, not the profile shown
 			User = null;
 			// 1.7.5 (the basics gate; decided as a basics bug): Switch user keeps the leaving user's saved sign-in. A remembered
 			// Quick Connect sign-in is its token: it stays saved and its session stays on the server (no Logout), so switching
 			// back signs in with it at once, with no new code (1.7.4 ended it here and forgot it). Only Sign out forgets a saved
 			// sign-in and ends its session; a token the server refuses is still forgotten when it is used (401).
-			var keepSession = switchUser && SavedSignIns.WithToken(CurrentServer, signedOut) is not null;
+			// 1.11 (silo, S1): and a kept native Silo session: Switch user leaves it kept (on this PC and on Silo) for switching back
+			var keepSession = switchUser && (SavedSignIns.WithToken(CurrentServer, signedOut) is not null || nativeKept);
 			// 174-signin: Sign out ends the token on the server next, so a saved sign-in goes with it.
 			// A settings file that can't be written must not stop the sign-out halfway (no page change, the token alive on the
 			// server): the sign-out goes on and says it in one line; the next start removes the refused token.

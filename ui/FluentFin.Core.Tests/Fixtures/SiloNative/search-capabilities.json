@@ -1,0 +1,15 @@
+{
+ "revision": "675ba08daca3b515b1fd42ac3c45744285a58689f3ae544164bead44741780ce",
+ "state": "available",
+ "allowed": true,
+ "people_media_scope": true,
+ "facet_value_search": true,
+ "person_prefetch": true,
+ "video_with_episodes_scope": true,
+ "extended_query_rules": true,
+ "show_title_rules": true,
+ "letter_index": true,
+ "box_sets": true,
+ "item_collections": true,
+ "provider": "postgres"
+}

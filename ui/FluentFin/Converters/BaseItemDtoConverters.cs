@@ -106,14 +106,15 @@ public static class BaseItemDtoConverters
 		return dto.EndDate?.Year is { } end && end != start ? $"{start}–{end}" : $"{start}";
 	}
 
+	// 1.11 (silo, S0): every image URL is ServerImages' (the same URL on Jellyfin; Silo's signed one on Silo)
 	public static BitmapImage? GetImage(BaseItemPerson personDto, double height)
 	{
-		return new BitmapImage(SessionInfo.BaseUrl.AppendPathSegment($"/Items/{personDto.Id}/Images/Primary").SetQueryParam("fillHeight", height).ToUri());
+		return ServerImages.ItemImage(SessionInfo.BaseUrl, personDto.Id?.ToString(), "Primary", fillHeight: height) is { } uri ? Services.SiloPictures.Bitmap(uri) ?? new BitmapImage(uri) : null; // 1.11 (S9): a Silo picture from Nixie's cache
 	}
 
 	public static BitmapImage? GetImage(VirtualFolderInfo folderInfo)
 	{
-		return new BitmapImage(SessionInfo.BaseUrl.AppendPathSegment($"/Items/{folderInfo.ItemId}/Images/Primary").ToUri());
+		return ServerImages.ItemImage(SessionInfo.BaseUrl, folderInfo.ItemId, "Primary") is { } uri ? Services.SiloPictures.Bitmap(uri) ?? new BitmapImage(uri) : null; // 1.11 (S9)
 	}
 
 
@@ -257,21 +258,16 @@ public static class BaseItemDtoConverters
 			}
 		}
 
-		var uri = SessionInfo.BaseUrl.AppendPathSegment($"/Items/{id}/Images/{imageType}");
-
-		if (height is { } h)
+		// 1.11 (silo, S0): ServerImages builds it (the same URL on Jellyfin; Silo's signed one on Silo, none when not known)
+		if (ServerImages.ItemImage(SessionInfo.BaseUrl, id.ToString(), imageType.ToString(), fillHeight: height, tag: string.IsNullOrEmpty(tag) ? null : tag) is not { } uri)
 		{
-			uri.SetQueryParam("fillHeight", h);
+			return null;
 		}
 
-		if (!string.IsNullOrEmpty(tag))
-		{
-			uri.SetQueryParam("tag", tag);
-		}
-
-
-		// Seaglass: decoded at the size it is drawn (the server sends fillHeight tall), not at the picture's own
-		return new BitmapImage(uri.ToUri()) { DecodePixelWidth = Core.Imaging.ImageSizes.DecodeWidth(requestedType, height) };
+		// Seaglass: decoded at the size it is drawn (the server sends fillHeight tall), not at the picture's own. 1.11 (silo, S9): a Silo
+		// picture from Nixie's own cache (signed again when its URL expired)
+		return Services.SiloPictures.Bitmap(uri, Core.Imaging.ImageSizes.DecodeWidth(requestedType, height))
+			?? new BitmapImage(uri) { DecodePixelWidth = Core.Imaging.ImageSizes.DecodeWidth(requestedType, height) };
 	}
 
 	// 1.4.0 (the library UX review, X10): two marks, never one capsule for both meanings (Core.ItemBadges)

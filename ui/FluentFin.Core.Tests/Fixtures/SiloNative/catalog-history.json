@@ -1,0 +1,149 @@
+{
+ "window_cursor": "cursor-11",
+ "items": [
+  {
+   "content_id": "series-tvdb-73587",
+   "play_content_id": "episode-tvdb-73587-1-1",
+   "type": "series",
+   "title": "The Twilight Zone",
+   "year": 1959,
+   "genres": [
+    "Science Fiction",
+    "Horror",
+    "Fantasy",
+    "Drama",
+    "Suspense",
+    "Thriller",
+    "Mystery"
+   ],
+   "keywords": [
+    "time travel",
+    "computer",
+    "anthology",
+    "misfit",
+    "space",
+    "surrealism",
+    "alien",
+    "escape",
+    "social commentary",
+    "paranormal phenomena",
+    "robot",
+    "second chance",
+    "psychotronic",
+    "wishes come true",
+    "morality tale",
+    "humanoid alien",
+    "suspenseful",
+    "horror",
+    "sentimental",
+    "hilarious",
+    "narrator",
+    "exhilarated",
+    "horrified"
+   ],
+   "studios": [
+    "Cayuga Productions",
+    "CBS"
+   ],
+   "networks": [
+    "CBS"
+   ],
+   "content_rating": "TV-PG",
+   "status": "matched",
+   "show_status": "ended",
+   "rating_tmdb": 8.513,
+   "imdb_id": "tt0052520",
+   "tmdb_id": "6357",
+   "tvdb_id": "73587",
+   "original_language": "en",
+   "overview": "The Twilight Zone was a popular American anthology series. The series was a collection of various tales that range from the tragic to the comedic. They may be scary or just thought-provoking. Most episodes have unexpected endings and a moral lesson. But, no matter what, it's \"a journey into a wondrous land, whose boundaries are that of the imagination.\"",
+   "last_air_date": "1964-06-19",
+   "added_at": "2026-11-28T12:08:25.963Z",
+   "poster_url": "/api/v2/artwork/tvdb/series/73587/poster/w500.22e49aae7e616c02a5d401f861ed5d6a8774edfcdadd186393b7efe7463bd417.webp?sig=redacted",
+   "poster_thumbhash": "yAcKDQAoeIp3CLdXh3uGaLR0f/JX",
+   "backdrop_url": "/api/v2/artwork/tvdb/series/73587/backdrop/w1920.082458087bde86da701b2ca226162d4d082f9302fa4e6a077c591695ef6a0050.webp?sig=redacted",
+   "backdrop_thumbhash": "GAgKDIIEPpSGl4dpeHh1kGEJVg==",
+   "logo_url": "/api/v2/artwork/tvdb/series/73587/logo/w500.82c46c27a08e76c024a341a111b0390142a8686ff6dea1bf3260a1813de31680.webp?sig=redacted",
+   "overlay_summary": {
+    "resolution": "480p",
+    "audio": "AAC",
+    "audio_channels": "Stereo",
+    "video_codec": "H.264",
+    "container": "MKV",
+    "aspect_ratio": "16:9"
+   },
+   "user_state": {
+    "played": false,
+    "is_favorite": false,
+    "in_watchlist": false,
+    "not_interested": false,
+    "watched_count": 1,
+    "unplayed_count": 5
+   }
+  },
+  {
+   "content_id": "movie-tmdb-10378",
+   "play_content_id": "movie-tmdb-10378",
+   "type": "movie",
+   "title": "Big Buck Bunny",
+   "year": 2008,
+   "runtime": 8,
+   "genres": [
+    "Animation",
+    "Comedy",
+    "Family"
+   ],
+   "keywords": [
+    "squirrel",
+    "bunny",
+    "repayment",
+    "mobbing",
+    "revenge",
+    "open source",
+    "blender",
+    "conejo",
+    "short film",
+    "hilarious"
+   ],
+   "studios": [
+    "Blender Foundation"
+   ],
+   "content_rating": "G",
+   "status": "matched",
+   "rating_tmdb": 6.466,
+   "imdb_id": "tt1254207",
+   "tmdb_id": "10378",
+   "original_language": "en",
+   "overview": "Follow a day of the life of Big Buck Bunny when he meets three bullying rodents: Frank, Rinky, and Gamera. The rodents amuse themselves by harassing helpless creatures by throwing fruits, nuts and rocks at them. After the deaths of two of Bunny's favorite butterflies, and an offensive attack on Bunny himself, Bunny sets aside his gentle nature and orchestrates a complex plan for revenge.",
+   "release_date": "2008-04-10",
+   "added_at": "2026-11-28T12:08:12.901Z",
+   "position_seconds": 7.458,
+   "duration_seconds": 90,
+   "poster_url": "/api/v2/artwork/tmdb/movies/10378/poster/w500.d821ae45b35b5058dd0f1c3c0beaaa707496e2eb45c53904c137eab5e5d6b17e.webp?sig=redacted",
+   "poster_thumbhash": "sOcJJQrHh5qJ5oh3l39XlnaPZ/do",
+   "backdrop_url": "/api/v2/artwork/tmdb/movies/10378/backdrop/w1920.5fa1f0d888420a8e415481e8bd1f7a3e19f1ae6a4e6b334ee3fca6c35aeff8eb.webp?sig=redacted",
+   "backdrop_thumbhash": "Z8cRLIJ6h4d/iHhXeIaGYMiIgA==",
+   "logo_url": "/api/v2/artwork/tmdb/movies/10378/logo/w500.51b59197f7962821d6dd338aa047f9d27dc01fd6e8e85c90e72db2dee66258fb.webp?sig=redacted",
+   "overlay_summary": {
+    "resolution": "480p",
+    "audio": "AAC",
+    "audio_channels": "Stereo",
+    "video_codec": "H.264",
+    "container": "MKV",
+    "aspect_ratio": "16:9",
+    "multi_sub": true
+   },
+   "user_state": {
+    "played": false,
+    "is_favorite": false,
+    "in_watchlist": false,
+    "not_interested": false
+   }
+  }
+ ],
+ "page": {
+  "has_more": false
+ },
+ "total": 2,
+ "total_exact": true
+}

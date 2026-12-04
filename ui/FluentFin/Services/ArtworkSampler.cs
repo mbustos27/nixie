@@ -16,7 +16,10 @@ public static class ArtworkSampler
 	{
 		try
 		{
-			using var stream = await RandomAccessStreamReference.CreateFromUri(uri).OpenReadAsync();
+			// 1.11 (silo, S9): a Silo picture from Nixie's own cache (its URL may have expired); anything else as before
+			using IRandomAccessStream stream = SiloPictures.Bytes(uri) is { } silo
+				? (await silo is { } bytes ? new MemoryStream(bytes, writable: false).AsRandomAccessStream() : throw new IOException("no picture"))
+				: await RandomAccessStreamReference.CreateFromUri(uri).OpenReadAsync();
 			var decoder = await BitmapDecoder.CreateAsync(stream);
 			var transform = new BitmapTransform { ScaledWidth = Width, ScaledHeight = Height, InterpolationMode = BitmapInterpolationMode.Fant };
 			var data = await decoder.GetPixelDataAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore, transform, ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.DoNotColorManage);

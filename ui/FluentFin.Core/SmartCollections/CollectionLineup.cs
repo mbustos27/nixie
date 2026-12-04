@@ -57,6 +57,12 @@ public enum LineupSlot
 	/// in a tie.
 	/// </summary>
 	Category,
+
+	/// <summary>
+	/// 1.10 (silo, B2): a taste cluster (<see cref="SmartCollectionKind.TasteCluster"/>): Silo's "For you" row, named and ordered by Nixie
+	/// (<see cref="Lineup.Clusters"/>). Last, so every earlier slot keeps its place in a tie.
+	/// </summary>
+	Cluster,
 }
 
 // 1.9 (Collections 2, stream lineup)
@@ -65,7 +71,14 @@ public enum LineupSlot
 /// its first that pass), and the one chosen to explore. Kept on this PC (<see cref="ICategoryWeeks"/>): the week holds them,
 /// and the next three weeks leave them out.
 /// </summary>
-public sealed record CategoryWeek(IReadOnlyList<string> Ids, string? Explore = null);
+public sealed record CategoryWeek(IReadOnlyList<string> Ids, string? Explore = null)
+{
+	/// <summary>
+	/// 1.10 (silo, B2): the taste clusters the week's "For fans of" row showed, in its order (<see cref="Lineup.Clusters"/>): held as the
+	/// categories are, and those of the three weeks before rotate but <see cref="CollectionLineup.CarriedMost"/>. Empty in a week kept before 1.10.
+	/// </summary>
+	public IReadOnlyList<string> Clusters { get; init => field = value ?? []; } = [];
+}
 
 /// <summary>Nixie 1.9: where the weeks' categories are kept, per server and user (<see cref="SmartCollectionStore"/>).</summary>
 public interface ICategoryWeeks
@@ -115,6 +128,14 @@ public sealed record CategoryCounts(int Passed, int Ranked, int Recent, bool Kep
 	// end 1.9 (Phase 3)
 }
 // end 1.9
+
+/// <summary>1.10 (silo, B2): what the week's choice of taste clusters did (counts only: the lineup's log line says them).</summary>
+/// <param name="Passed">Taste clusters past the gates (floor, artwork).</param>
+/// <param name="InRow">Those in the "For fans of" row.</param>
+/// <param name="Carried">Of the row, those carried over from the three weeks before.</param>
+/// <param name="PlayedInRow">The played titles the row's clusters hold.</param>
+/// <param name="PlayedBeyond">Of those, the ones no category of the Categories row holds (what the clusters add).</param>
+public sealed record ClusterCounts(int Passed, int InRow, int Carried, int PlayedInRow, int PlayedBeyond);
 
 /// <summary>Nixie 1.8: how often a slot's choice changes, and so the date part its seed is made of.</summary>
 public enum LineupRefresh
@@ -190,8 +211,21 @@ public sealed class Lineup
 	/// </summary>
 	public IReadOnlyList<string> WeekOrder { get; init; } = [];
 
-	/// <summary>1.9: what this lineup's week holds of the categories (to keep: <see cref="ICategoryWeeks"/>); null for none.</summary>
-	public CategoryWeek? CategoryWeek => WeekOrder.Count == 0 ? null : new CategoryWeek([.. WeekOrder], Explore);
+	/// <summary>1.9: what this lineup's week holds of the categories (to keep: <see cref="ICategoryWeeks"/>); null for none. 1.10 (silo, B2): and of the taste clusters.</summary>
+	public CategoryWeek? CategoryWeek => WeekOrder.Count == 0 && Clusters.Count == 0 ? null : new CategoryWeek([.. WeekOrder], Explore) { Clusters = [.. Clusters] };
+
+	// 1.10 (silo, B2)
+	/// <summary>
+	/// 1.10 (silo, B2): the Collections page's "For fans of" row: the taste clusters past the gates (two played titles inside, the floor), at
+	/// most <see cref="CollectionLineup.ClusterRow"/>, ids, in the week's order (<see cref="CollectionLineup"/>'s cluster choice): the week
+	/// kept first, then those holding the most played titles the Categories row doesn't, then the rest; those of the three weeks before
+	/// rotate, but <see cref="CollectionLineup.CarriedMost"/> carried over. Empty: none (a server that isn't Silo).
+	/// </summary>
+	public IReadOnlyList<string> Clusters { get; init; } = [];
+
+	/// <summary>1.10 (silo, B2): the week's choice of taste clusters, counted; null when none passed the gates.</summary>
+	public ClusterCounts? ClusterCounts { get; init; }
+	// end 1.10
 
 	/// <summary>
 	/// 1.9 (the owner, trying the test copy: "i dont think the categories should be alphabetical"): the categories of the
@@ -228,7 +262,7 @@ public sealed class Lineup
 	public IReadOnlyList<SmartCollection> ForHome(int rows, Func<SmartCollection, bool>? shown = null)
 	{
 		rows = Math.Clamp(rows, 0, CollectionLineup.HomeMost);
-		var open = Picks.Where(x => x.Slot is not (LineupSlot.Unfinished or LineupSlot.Category) && (shown?.Invoke(x.Collection) ?? true)).ToList();
+		var open = Picks.Where(x => x.Slot is not (LineupSlot.Unfinished or LineupSlot.Category or LineupSlot.Cluster) && (shown?.Invoke(x.Collection) ?? true)).ToList(); // 1.10 (silo, B2): nor a cluster
 		var home = new List<LineupPick>();
 		if (open.FirstOrDefault(x => CollectionLineup.IsPersonal(x.Slot)) is { } personal)
 		{
@@ -533,6 +567,11 @@ public static class CollectionLineup
 	public const int CarriedMost = 6;
 	// end 1.9 (Phase 3)
 
+	// 1.10 (silo, B2)
+	/// <summary>1.10 (silo, B2): the "For fans of" row's taste clusters at most (R4's five to eight).</summary>
+	public const int ClusterRow = 8;
+	// end 1.10
+
 	/// <summary>The setting: how many of the lineup's rows Home shows (0 to <see cref="HomeMost"/>).</summary>
 	public static Key<int> HomeRowsKey { get; } = new("CollectionsHomeLineupRows", HomeDefault);
 
@@ -544,14 +583,14 @@ public static class CollectionLineup
 	{
 		LineupSlot.MoreLike or LineupSlot.Theme or LineupSlot.Seasonal => 2,
 		LineupSlot.Category => CategoriesInWeek, // 1.9
-		_ => 1,
+		_ => 1, // 1.10 (silo, B2): one taste cluster
 	};
 
 	/// <summary>How often a slot's choice changes.</summary>
 	public static LineupRefresh Refresh(LineupSlot slot) => slot switch
 	{
 		LineupSlot.NextIn or LineupSlot.MoreLike or LineupSlot.MoreFrom => LineupRefresh.ThreeDays,
-		LineupSlot.Spotlight or LineupSlot.Theme or LineupSlot.Category => LineupRefresh.Weekly, // 1.9: and the categories
+		LineupSlot.Spotlight or LineupSlot.Theme or LineupSlot.Category or LineupSlot.Cluster => LineupRefresh.Weekly, // 1.9: and the categories; 1.10: the clusters
 		LineupSlot.Canon or LineupSlot.Seasonal => LineupRefresh.Monthly,
 		LineupSlot.Unfinished => LineupRefresh.Live,
 		_ => LineupRefresh.Daily, // Trending, Under 90 minutes, Acclaimed
@@ -566,6 +605,7 @@ public static class CollectionLineup
 		LineupSlot.NextIn => 1.00,
 		LineupSlot.MoreLike => 0.96,
 		LineupSlot.MoreFrom => 0.92,
+		LineupSlot.Cluster => 0.90, // 1.10 (silo, B2): named by the viewer's own titles, as the personal slots are
 		LineupSlot.Seasonal => 0.88,
 		LineupSlot.Spotlight => 0.84,
 		LineupSlot.Canon => 0.80,
@@ -612,6 +652,7 @@ public static class CollectionLineup
 		SmartCollectionKind.Seasonal => LineupSlot.Seasonal,
 		SmartCollectionKind.UnfinishedSeries => LineupSlot.Unfinished,
 		SmartCollectionKind.MicroGenre => LineupSlot.Category, // 1.9 (Collections 2)
+		SmartCollectionKind.TasteCluster => LineupSlot.Cluster, // 1.10 (silo, B2)
 		SmartCollectionKind.Trending when collection.Id == Outside.TrendingBuilder.HomeRowId => LineupSlot.Trending,
 		_ => null,
 	};
@@ -864,6 +905,16 @@ public static class CollectionLineup
 			Of(LineupSlot.Category)[4] = Of(LineupSlot.Category)[5] = categories.Order.Count;
 		}
 
+		// 1.10 (silo, B2): the week's taste clusters, in order (the "For fans of" row; This week takes its first): first those holding the
+		// most played titles the Categories row doesn't
+		var inCategories = categories.Order.Take(CategoryRow).SelectMany(x => x.Pool.Where(data.Played.ContainsKey)).ToHashSet();
+		var categoriesFirst = categories.Order.Take(CategoryRow).SelectMany(x => x.First).ToHashSet(); // the review's Minor 6: what they open on
+		var clusters = Clusters([.. kept.Where(x => x.Slot == LineupSlot.Cluster)], data, now, inCategories, categoriesFirst);
+		if (clusters.Counts is not null)
+		{
+			Of(LineupSlot.Cluster)[4] = Of(LineupSlot.Cluster)[5] = clusters.Order.Count;
+		}
+
 		// each slot's own order: its titles' quality, turned by the slot's seed (the better still come up more often); the
 		// personal slots and the Spotlight as their builders gave them
 		var queues = new Dictionary<LineupSlot, Queue<Seen>>();
@@ -872,6 +923,12 @@ public static class CollectionLineup
 			if (group.Key == LineupSlot.Category)
 			{
 				queues[group.Key] = new Queue<Seen>(categories.Order); // 1.9: the week's order
+				continue;
+			}
+
+			if (group.Key == LineupSlot.Cluster)
+			{
+				queues[group.Key] = new Queue<Seen>(clusters.Order); // 1.10 (silo, B2): the row's order
 				continue;
 			}
 
@@ -979,14 +1036,130 @@ public static class CollectionLineup
 			now)
 		{
 			Categories = [.. row.Select(x => x.Collection)],
-			MoreLike = MoreLikeRow(kept, row, now), // 1.9 (Phase 3, R1)
+			MoreLike = MoreLikeRow(kept, [.. row, .. clusters.Order], now), // 1.9 (Phase 3, R1); 1.10 (silo, B2; the review's Minor 6): nor what For fans of opens on
 			WeekOrder = [.. categories.Order.Take(CategoryRow).Select(x => x.Collection.Id)], // the review's item 6: kept as chosen
 			Explore = categories.Explore,
 			CategoryCounts = categories.Counts,
 			CategoryRanking = categories.Ranking, // 1.9: See all's "For you"
 			CarriedCategories = categories.Carried, // 1.9 (the Phase 3 review's Major)
+			Clusters = [.. clusters.Order.Select(x => x.Collection.Id)], // 1.10 (silo, B2)
+			ClusterCounts = clusters.Counts,
 		};
 	}
+
+	// ---- 1.10 (silo, B2): the week's taste clusters ----------------------------------------------------------------------
+
+	private sealed record ClusterChoice(List<Seen> Order, ClusterCounts? Counts)
+	{
+		public static ClusterChoice None { get; } = new([], null);
+	}
+
+	/// <summary>
+	/// 1.10 (silo, B2; 1.9's R4): the "For fans of" row: the taste clusters past the gates, in the week's order, as the categories are chosen:
+	/// <list type="number">
+	/// <item>the gate of a category of filters alone (R3): a cluster holds <see cref="FilteredLeast"/> played titles or more (its builder
+	/// makes none with fewer: it is named by two);</item>
+	/// <item>the week already kept holds: its clusters still past the gates first, in its order;</item>
+	/// <item>then the one holding the most played titles neither the Categories row (<paramref name="inCategories"/>) nor a cluster taken
+	/// holds, those played lately, then their weight (<see cref="Taste"/>) breaking ties: what the clusters add to the categories;</item>
+	/// <item>then the rest by quality and the week's draw; those shown in the three weeks before rotate (put last, back while there is
+	/// room), but <see cref="CarriedMost"/> of the user's taste (those holding a title played lately first) carried over;</item>
+	/// <item>at most <see cref="ClusterRow"/>.</item>
+	/// </list>
+	/// </summary>
+	private static ClusterChoice Clusters(List<Seen> passed, LineupData data, DateTimeOffset now, IReadOnlySet<Guid> inCategories, IReadOnlySet<Guid>? categoriesFirst = null)
+	{
+		if (passed.Count == 0)
+		{
+			return ClusterChoice.None;
+		}
+
+		var week = Builders.SpotlightWeek.Of(now);
+		var seed = Seed(LineupRefresh.Weekly, now);
+		var ranked = passed
+			.Select(x => (Seen: x, Id: x.Collection.Id, Hits: x.Pool.Where(data.Played.ContainsKey).ToHashSet(), Order: x.Quality * (0.6 + (0.4 * Draw(seed, x.Collection.Id)))))
+			.Where(x => x.Hits.Count >= FilteredLeast)
+			.ToList();
+		var byId = ranked.ToDictionary(x => x.Id, StringComparer.Ordinal);
+
+		// the weeks before this one: each cluster's most recent (1 = last week)
+		var lastShown = new Dictionary<string, int>(StringComparer.Ordinal);
+		for (var w = CategoryWeeksApart - 1; w >= 1; w--)
+		{
+			if (data.CategoryHistory.TryGetValue(week.Before(w).Seed, out var shown) && shown?.Clusters is { } ids)
+			{
+				foreach (var id in ids)
+				{
+					lastShown[id] = w;
+				}
+			}
+		}
+
+		bool Lately(Guid title) => data.Played.TryGetValue(title, out var at) && Anchors.AnchoredSlots.Lately(at, now);
+		var carried = ranked.Where(x => lastShown.ContainsKey(x.Id) && x.Hits.Count >= TasteStays)
+			.OrderByDescending(x => x.Hits.Count(Lately)).ThenByDescending(x => x.Hits.Count).ThenBy(x => x.Id, StringComparer.Ordinal)
+			.Take(CarriedMost).Select(x => x.Id).ToHashSet(StringComparer.Ordinal);
+		bool Rotates(string id) => lastShown.ContainsKey(id) && !carried.Contains(id);
+
+		var order = new List<(Seen Seen, string Id, HashSet<Guid> Hits, double Order)>();
+		var taken = new HashSet<string>(StringComparer.Ordinal);
+		var covered = new HashSet<Guid>(inCategories);
+		// the review's Minor 6 (More like's rule): none whose first posters are more than MostShown among those the Categories row or a
+		// cluster taken already opens on
+		var opened = new HashSet<Guid>(categoriesFirst ?? new HashSet<Guid>());
+		var copies = new HashSet<string>(StringComparer.Ordinal);
+		void Take((Seen Seen, string Id, HashSet<Guid> Hits, double Order) x)
+		{
+			if (x.Seen.First.Count > 0 && x.Seen.First.Count(opened.Contains) / (double)x.Seen.First.Count > MostShown)
+			{
+				copies.Add(x.Id); // opens on what is already shown: not in the row
+				return;
+			}
+
+			order.Add(x);
+			taken.Add(x.Id);
+			covered.UnionWith(x.Hits);
+			opened.UnionWith(x.Seen.First);
+		}
+
+		foreach (var id in data.CategoryHistory.GetValueOrDefault(week.Seed)?.Clusters ?? [])
+		{
+			if (order.Count < ClusterRow && id is not null && byId.TryGetValue(id, out var x) && !taken.Contains(id) && !copies.Contains(id))
+			{
+				Take(x);
+			}
+		}
+
+		while (order.Count < ClusterRow)
+		{
+			var best = ranked.Where(x => !taken.Contains(x.Id) && !copies.Contains(x.Id) && !Rotates(x.Id))
+				.Select(x => (Cluster: x, New: x.Hits.Where(h => !covered.Contains(h)).ToList()))
+				.Where(x => x.New.Count > 0)
+				.OrderByDescending(x => x.New.Count).ThenByDescending(x => x.New.Count(Lately)).ThenByDescending(x => x.New.Sum(data.Taste.WeightOf))
+				.ThenByDescending(x => x.Cluster.Order).ThenBy(x => x.Cluster.Id, StringComparer.Ordinal)
+				.Select(x => x.Cluster).ToList();
+			if (best.Count == 0)
+			{
+				break;
+			}
+
+			Take(best[0]);
+		}
+
+		foreach (var x in ranked.Where(x => !Rotates(x.Id)).OrderByDescending(x => x.Order).ThenBy(x => x.Id, StringComparer.Ordinal)
+			.Concat(ranked.Where(x => Rotates(x.Id)).OrderByDescending(x => lastShown[x.Id]).ThenByDescending(x => x.Order).ThenBy(x => x.Id, StringComparer.Ordinal)))
+		{
+			if (order.Count < ClusterRow && !taken.Contains(x.Id) && !copies.Contains(x.Id))
+			{
+				Take(x);
+			}
+		}
+
+		var played = order.SelectMany(x => x.Hits).ToHashSet();
+		return new ClusterChoice([.. order.Select(x => x.Seen)],
+			new ClusterCounts(passed.Count, order.Count, order.Count(x => carried.Contains(x.Id)), played.Count, played.Count(x => !inCategories.Contains(x))));
+	}
+	// end 1.10 (silo, B2)
 
 	// 1.9 (Phase 3, R1): the More like row: the More likes past the gates, newest anchor first (by their anchor's recency, then
 	// as their builder made them: the latest played first), less one whose first posters are more than MostShown among those a
@@ -1632,6 +1805,12 @@ public static class CollectionLineup
 		var categories = lineup.CategoryCounts is { } c
 			? string.Create(CultureInfo.InvariantCulture, $"categories {c.Passed} past the gates, {c.Ranked} in the week's order (one a family), {c.Recent} shown in the 3 weeks before, explore {(lineup.Explore is null ? "none" : "1")}{(c.Kept ? ", the week's kept" : "")}, {c.Anchored} through titles played lately, {c.FiltersOnly} of filters alone out of the row, {c.PlayedInRow} played titles in the row")
 			: "no categories";
+		// 1.10 (silo, B2): the taste clusters, counted
+		if (lineup.ClusterCounts is { } t)
+		{
+			categories += string.Create(CultureInfo.InvariantCulture, $"; taste clusters {t.Passed} past the gates, {t.InRow} in the row ({t.Carried} carried over), {t.PlayedInRow} played titles in them, {t.PlayedBeyond} in no category of the row");
+		}
+
 		var key = string.Create(CultureInfo.InvariantCulture, $"{index.Key}|{index.ReadAt.UtcTicks}|{index.Entries.Count}|{Seed(LineupRefresh.Daily, lineup.Day)}|{slots}|{order}|{categories}");
 		if (Said.GetOrCreateValue(log).TryAdd(key, 0))
 		{

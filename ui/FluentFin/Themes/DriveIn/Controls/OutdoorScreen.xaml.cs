@@ -189,7 +189,7 @@ public sealed partial class OutdoorScreen : UserControl
 		}
 
 		var baseUrl = SessionInfo.BaseUrl ?? "";
-		var next = new BitmapImage { DecodePixelWidth = _decodeWidth, UriSource = slide.BackdropUri(baseUrl, _decodeWidth) };
+		var next = Services.SiloPictures.Bitmap(slide.BackdropUri(baseUrl, _decodeWidth), _decodeWidth) ?? new BitmapImage { DecodePixelWidth = _decodeWidth, UriSource = slide.BackdropUri(baseUrl, _decodeWidth) }; // 1.11 (S9)
 		var fade = animate && SafeMotion.Allowed ? FadeTime : animate ? TimeSpan.FromMilliseconds(150) : TimeSpan.Zero;
 		BackdropTop.Opacity = 0;
 		BackdropTop.Source = next;
@@ -211,7 +211,7 @@ public sealed partial class OutdoorScreen : UserControl
 
 		if (slide.LogoUri(baseUrl, 600) is { } logo)
 		{
-			Logo.Source = new BitmapImage { DecodePixelWidth = 600, UriSource = logo };
+			Logo.Source = Services.SiloPictures.Bitmap(logo, 600) ?? new BitmapImage { DecodePixelWidth = 600, UriSource = logo }; // 1.11 (S9)
 			Logo.Visibility = Visibility.Visible;
 			TitleText.Visibility = Visibility.Collapsed;
 		}

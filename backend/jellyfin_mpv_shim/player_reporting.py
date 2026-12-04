@@ -319,6 +319,9 @@ class ReportingMixin:
             playback_time = player.playback_time
         except _mpv_errors:
             volume = mute = pause = duration = cache_buffering = playback_time = None
+        # 1.11 silo (S6): the item's position (a Silo plan's timeline offset)
+        from .bridge_silo import item_time
+        playback_time = item_time(video, playback_time)
 
         if playback_time is not None:
             self._last_playback_position = playback_time
