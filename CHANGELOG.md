@@ -27,6 +27,7 @@ Two more Silo fixes.
 - **The basics gate on the release package:** 139 of 147 jobs. It has two new checks: a mid-play change Silo refuses, and
   one it accepts that the player can't load. Each ends with exactly one stop at the right spot. Its only misses were 8
   row checks at full size, which couldn't run at 2560 x 1440 because that monitor wasn't available (a known gap).
+- The upgrade, in Windows Sandbox as a standard user, right after publishing (8:39 to 8:53 AM): passed, every check.
 
 **Known issues:** as in 1.11.1.
 

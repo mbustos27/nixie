@@ -181,6 +181,8 @@ issues live in [mbustos27/nixie-tv](https://github.com/mbustos27/nixie-tv).
 ## What's next
 
 - **Nixie for TV 1.1:** native Silo on the TV, with no Jellyfin address needed.
+- **Silo extras:** ratings synced with Silo, the watchlist, Save as a Silo collection, seasonal picks for the holiday
+  rows, and Hide from Next up. Silo servers only.
 - **The player** (on hold): a floating picture-in-picture player and chapters.
 - **Social features** (on hold): friends and suggestions through the shared server.
 - **A Rust rewrite spike** (not scheduled).
