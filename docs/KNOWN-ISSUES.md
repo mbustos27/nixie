@@ -201,7 +201,10 @@ the gate gained `silo111-add-slow`.
 - **Going back to 1.10.1** needs one new sign-in there (`docs\SILO-NATIVE.md`).
 - **A saved Silo address that now points to another server** can't be re-added by typing it; remove its row first.
 - **The 1.10 layer token** stays valid but unused on Silo (Nixie never contacts the layer).
-- **Hide from Next up** works in the client but has no menu entry.
+- **Not an issue, a feature waiting for the owner:** Silo's home dismissals (B8) are in `SiloClient.Home` but unwired on
+  purpose. Nixie never had "Hide from Next up" (not on Jellyfin either), and Silo's dismissal hides the whole show from
+  both Continue watching and Next up and can tell a connected watch service (Trakt) the show was dropped. Offering it is
+  a feature decision, with B4–B7 ("Silo extras, after the core").
 - **People-based rows** on a new large library fill from played and favourite titles first, then at 600 titles an hour.
 - **Silo's own playback refusals** that the OpenAPI doesn't name (`stale_sample`, `paused_timeout`) are handled from
   what the QA server answered.
