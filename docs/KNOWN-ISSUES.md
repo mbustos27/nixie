@@ -194,9 +194,20 @@ the gate gained `silo111-add-slow`.
 - `silo111-tracks` couldn't open the player's menus on the release package, which can't move the pointer. It now runs on
   the gate's dev build (`Dev = $true`) and passed 17 of 17.
 
-**Left (1.11.1 or later):**
-- **Two windows of one copy:** a stale save from one window can still overwrite newer tokens on disk.
-- **A play longer than 24 hours** can stop when its stream link runs out (`StreamRefreshed` isn't wired yet).
+**1.11.1** (released 2026-12-04 at 4:23 AM, `a28a5474`, tag `v1.11.1`) fixed three of these:
+- two windows' token saves;
+- a play longer than 24 hours, which now replans at its spot before the link runs out;
+- a saved Silo address that now leads to another server.
+
+Its review's six Minors were fixed too. Its gate was 134 of 145: the 2560 monitor was unavailable, Back was slow under
+load, and a restart check missed under load and passed 40 of 40 when rerun. Its Sandbox upgrade from 1.11.0 passed.
+
+**1.11.2** (in its release run) carries the following:
+- a profile given a stricter age limit rebuilds its index at once;
+- a Silo session is stopped when mpv can't load a replan Silo accepted;
+- the fake's replan refusal, with the gate cases `silo111-replan-refused` and `silo111-replan-lost`.
+
+**Left (later):**
 - **Quick Connect on a Silo server** approves Silo's own codes, not other Jellyfin apps' six-digit codes.
 - **Going back to 1.10.1** needs one new sign-in there (`docs\SILO-NATIVE.md`).
 - **A saved Silo address that now points to another server** can't be re-added by typing it; remove its row first.

@@ -30,6 +30,9 @@ Fixes for 1.11's Silo sign-in and playback.
   - Back took longer than 1.2 s on two pages under the gate's load (a known issue);
   - one restart check in Editorial missed the closing copy's last report under load. Rerun on its own, it passed 40 of 40
     in Editorial and in Classic.
+- The upgrade, in Windows Sandbox as a standard user, right after publishing (4:23 to 4:38 AM): passed, every check.
+  1.11.1 installs over 1.11.0 and keeps its data; Restart to update installs quietly and opens Nixie again; and 1.11.0's
+  own Restart to update brings 1.11.1, which says "Updated".
 
 **Known issues:** as in 1.11.0, apart from these.
 
