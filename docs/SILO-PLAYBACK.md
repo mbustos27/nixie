@@ -190,9 +190,27 @@ So **mpv's progressive GET survives a token refresh,** and nothing has to be ref
   session.
 - **`"none"`:** `st` lives with its plan, so only a new plan (a replan) gives a new URL.
 
-Either way `SiloPlays.StreamRefreshed` tells the player side. Its consumer isn't wired yet (S10): fresh headers or a new
-plan for mpv need a message the bridge doesn't have (a `docs\BRIDGE.md` addition first). The UI only takes `st`-signed
-plans, so it matters only past 24 h, where the backend's failure replan gets a new plan.
+Either way `SiloPlays.StreamRefreshed` tells the player side. **1.11.1 wires it** (`docs\BRIDGE.md` §7, "A stream link
+that runs out"). Neither mpv's open GET nor a built-in player can take a new URL mid-stream, so the play restarts at its
+spot on a new plan:
+- **When:** once per plan, 90 s before its link runs out, and never in the plan's first half (`CredentialsDue`, from
+  `PlanSince`), so a link that lives only minutes isn't restarted over and over.
+- **mpv:** the bridge's dispatcher hears the plays it carries reports for and sends `refresh_stream`. The backend restarts
+  the item where the viewer is, asked as a `seek_reanchor` replan, paused again if it was.
+- **The built-in players:** `SiloClient.StreamDue` (built-in sessions only) reaches the player page, which reopens the
+  play on `SiloClient.RestreamAsync`'s new plan at its spot, with its start's tracks, paused again if it was. The old
+  stream's Stopped is the reopen's own (10 s), so no stop is reported for it.
+- **Silo keeps the old limit:** the replan that answers a restart owed for a link (`SiloPlaySession.RestreamFor`) checks
+  that the new plan's link runs out later. If not, the old session is stopped at the spot and a new start from there
+  answers instead (a new `PlaySessionId`). If even that session's link runs out no later, it is marked
+  (`RestreamGivenUp`) and gets no more restarts, so none repeats on every report.
+- **Checked live on the QA server (2026-12-04, `LiveSiloStreamLinkTests`, opt-in):** a link lives 24 h from its plan, and
+  the restart's `seek_reanchor` replan keeps the session and gives a new link that runs out 24 h from the replan (3 s
+  later after a 3 s wait), for `original_http` and `server_remux_hls` alike; the new link opens with `st` alone (206,
+  200). So on Silo the replan is what runs, and the fallback stays for a Silo that keeps the old limit (the fake's
+  `KeepLinkOnReplan`).
+- **Known limit (built-in players):** the reopen uses the tracks the play started with, not one changed in the player
+  since.
 
 **The built-in players can't send headers as Nixie wires them.** `IMediaPlayerController.Play` takes only a URL:
 - Flyleaf opens it with `Open(url)`;

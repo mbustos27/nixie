@@ -81,6 +81,14 @@ public sealed class BridgeServerDispatcher : IDisposable
 	{
 		_calls?.Dispose();
 		_statuses?.Dispose();
+		lock (_hearing)
+		{
+			if (_heard is not null)
+			{
+				_heard.StreamRefreshed -= OnStreamRefreshed;
+				_heard = null;
+			}
+		}
 	}
 
 	private void OnCall(BridgeEvent e)
@@ -231,7 +239,64 @@ public sealed class BridgeServerDispatcher : IDisposable
 
 	// ---- playback: S5's SiloPlays ----
 
-	private SiloPlays Plays => _plays() ?? throw Failure(Bridge.ServerErrors.UnknownOp, "Silo playback isn't wired to this sign-in");
+	private SiloPlays Plays => Hear(_plays() ?? throw Failure(Bridge.ServerErrors.UnknownOp, "Silo playback isn't wired to this sign-in"));
+
+	// ---- 1.11.1: a stream link that runs out (docs\BRIDGE.md §7) ----
+
+	// the plays whose StreamRefreshed this hears: the ones it carries the backend's reports to (a new sign-in's are others)
+	private readonly Lock _hearing = new();
+	private SiloPlays? _heard;
+
+	private SiloPlays Hear(SiloPlays plays)
+	{
+		lock (_hearing)
+		{
+			if (!ReferenceEquals(_heard, plays))
+			{
+				if (_heard is not null)
+				{
+					_heard.StreamRefreshed -= OnStreamRefreshed;
+				}
+
+				plays.StreamRefreshed += OnStreamRefreshed;
+				_heard = plays;
+			}
+		}
+
+		return plays;
+	}
+
+	// an mpv session's link runs out within 90 s (SiloPlays decides when, from the reports this carries): the backend restarts the item
+	// at its spot on a new plan. A built-in player's is its own (SiloClient.StreamDue)
+	private void OnStreamRefreshed(object? sender, SiloStreamRefreshed e)
+	{
+		if (e.Player == SiloPlayer.Mpv && e.Credentials is null && _isSilo())
+		{
+			_ = RefreshStreamAsync(e.SessionId);
+		}
+	}
+
+	/// <summary>
+	/// 1.11.1: <c>refresh_stream</c> for <paramref name="playSessionId"/> (docs\BRIDGE.md §7, "A stream link that runs out"): the backend
+	/// restarts the item playing on it where the viewer is, asking a <c>seek_reanchor</c> replan this answers with a new plan. Never throws;
+	/// the outcome is logged (never a URL).
+	/// </summary>
+	internal async Task RefreshStreamAsync(string playSessionId)
+	{
+		try
+		{
+			var answer = await _backend.SendAsync(Bridge.Commands.RefreshStream, BridgeCommands.RefreshStream(playSessionId), s_sendTimeout);
+			_logger.LogInformation("[silo] the play's stream link runs out soon: {Outcome}",
+				answer?["restarted"] is JsonValue r && r.TryGetValue<bool>(out var restarted) && restarted
+					? "the mpv backend restarts it at its spot on a new plan"
+					: "nothing plays on that session in the mpv backend now");
+		}
+		catch (Exception ex)
+		{
+			_logger.LogWarning("[silo] the mpv backend couldn't be asked to play on a new stream link ({Error}); the play stops when its link runs out",
+				ex is BridgeCommandException command ? command.Code : ex.GetType().Name);
+		}
+	}
 
 	/// <summary>
 	/// A start or (with <c>replan</c>) a restart, carried out by <see cref="SiloPlays.PlayInfoAsync"/>: its <c>PlaybackInfoResponse</c>, or

@@ -32,7 +32,8 @@ public partial class VideoPlayerViewModel(IJellyfinClient jellyfinClient,
 							ITaskBarProgress taskBarProgress,
 							Core.Mpv.MpvPlaybackService mpvPlayback,
 							HomeCache homeCache,
-							Core.Services.SiloMarkers? siloMarkers = null) : ObservableObject, INavigationAware // fluentfin-mpv: homeCache; 1.10 silo (B3): Silo's markers
+							Core.Services.SiloMarkers? siloMarkers = null,
+							Core.Services.SiloClient? siloClient = null) : ObservableObject, INavigationAware // fluentfin-mpv: homeCache; 1.10 silo (B3): Silo's markers; 1.11.1 silo: siloClient
 {
 	private readonly CompositeDisposable _disposables = [];
 	private readonly PlaybackProgressInfo _playbackProgressInfo = new();
@@ -151,6 +152,7 @@ public partial class VideoPlayerViewModel(IJellyfinClient jellyfinClient,
 
 		this.WhenAnyValue(x => x.MediaPlayer).WhereNotNull().Subscribe(SubscribeEvents);
 		SubscribeWebsocketMessage();
+		ListenForStreamLinks(); // 1.11.1 silo: a stream link that runs out (VideoPlayerViewModel.Silo.cs)
 		NativeMethods.PreventSleep();
 
 		Playlist.PropertyChanged += OnPlaylistPropertyChanged;
@@ -448,6 +450,14 @@ public partial class VideoPlayerViewModel(IJellyfinClient jellyfinClient,
 			return;
 		}
 
+		// 1.11.1 silo (the review's Minor 3): not while the play reopens on a new stream link: the player can still say the old stream's
+		// time while the item's media is the new plan's (another offset), and a report then saved a wrong spot. The stop meanwhile carries
+		// the last report's spot (SiloClient.Stop: the session's last position, which only reports and the replan set)
+		if (Restreaming)
+		{
+			return;
+		}
+
 		if (MediaPlayer.Position.Ticks == 0)
 		{
 			return;
@@ -507,7 +517,8 @@ public partial class VideoPlayerViewModel(IJellyfinClient jellyfinClient,
 			taskBarProgress.Clear();
 			Playlist.SelectNext();
 		});
-		mp.Stopped.Subscribe(async _ => await JellyfinClient.Stop());
+		// 1.11.1 silo: not while the play reopens on a new stream link (the player stops the old one; the play goes on)
+		mp.Stopped.Where(_ => !Restreaming).Subscribe(async _ => await JellyfinClient.Stop());
 		mp.Errored.Subscribe(async _ =>
 		{
 			// described before the session is stopped, the backends do not report what went wrong

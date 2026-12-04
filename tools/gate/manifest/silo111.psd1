@@ -124,6 +124,15 @@
         Fails173 = 'not revert-run; 1.10 plays through the layer'
     }
     @{
+        # 1.11.1: a stream link that runs out (docs\BRIDGE.md section 7): on HLS every segment asks with the plan's st
+        Id = 'silo111-link'; Class = 6; Owner = 'silo111'
+        What = 'A stream link of 100 s (HLS: every segment asks with it): before it runs out the item restarts at its spot on a new plan (refresh_stream, a seek_reanchor replan of the same session), and the play goes on past the first link''s end with no expired link asked, no new start, one stop at the spot; no Jellyfin-layer request'
+        Kind = 'then'; Before = 'tools\gate\checks\2-silo111-add.ps1'; Then = 'tools\gate\checks\8-silo111-native.ps1'; Steps = 'wait:1'; SignIn = 'quickconnect'; Settings = @()
+        Env = @{ NIXIE_FAKE_PROFILE = 'silo-native'; FAKESERVER_SILO = '{"native_delivery": "server_remux_hls", "native_st_ttl": 100}'; GATE_SILO111 = 'link' }
+        Themes = @('Editorial'); Sizes = 'none'; Minutes = 12
+        Fails173 = 'not revert-run; 1.11.0 never makes the link new: no re-anchor, and the first check fails (by the 1.11.1 branch with refresh_stream answered unknown_cmd)'
+    }
+    @{
         Id = 'silo111-refusal'; Class = 6; Owner = 'silo111'
         What = 'Play on a film Silo can''t play (a terminal decision): words that say why, never "Jellyfin", Go back returns to the film''s page; no Jellyfin-layer request'
         Kind = 'then'; Before = 'tools\gate\checks\2-silo111-add.ps1'; Then = 'tools\gate\checks\8-silo111-native.ps1'; Steps = 'wait:1'; SignIn = 'quickconnect'; Settings = @()

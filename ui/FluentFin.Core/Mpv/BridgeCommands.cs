@@ -223,6 +223,9 @@ public static partial class BridgeCommands
 		return new JsonObject { ["itemId"] = itemId.Replace("-", "", StringComparison.Ordinal).ToLowerInvariant(), ["mediaSourceId"] = mediaSourceId, ["markers"] = list };
 	}
 
+	/// <summary>1.11.1 silo: <c>refresh_stream</c> (docs/BRIDGE.md §7, "A stream link that runs out"): the Silo play session whose link runs out.</summary>
+	public static JsonObject RefreshStream(string playSessionId) => new() { ["playSessionId"] = playSessionId };
+
 	// 1.11 silo
 	/// <summary>1.11 (silo, S0; the review's Major): whether <c>connect.server.kind</c> is Jellyfin's: absent, or exactly <c>jellyfin</c>.</summary>
 	public static bool IsJellyfinKind(string? kind) => kind is null || kind == Bridge.ServerKinds.Jellyfin;

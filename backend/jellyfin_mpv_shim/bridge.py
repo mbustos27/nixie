@@ -3123,6 +3123,50 @@ class Bridge:
         self._queue_play("seek_reanchor", lambda: self._for_item(
             pm, video, "the seek", reanchor))
 
+    # -- 1.11.1 silo: a stream link that runs out ------------------------------
+
+    def cmd_refresh_stream(self, args):
+        """BRIDGE.md section 7, "A stream link that runs out": the plan's
+        stream URL carries its own signed reference, which lives with its
+        plan (24 h at most), and mpv's open GET can't take a new URL. So the
+        item playing on Silo play session ``playSessionId`` restarts where
+        the viewer is, asked as ``seek_reanchor`` (the restart a seek outside
+        the plan's window makes), on the play worker, and is paused again
+        if it was. ``{"restarted": false}``, and nothing done, when no Silo
+        item plays on that session."""
+        pm = self._require_player()
+        session = proto.get_str(args, "playSessionId")
+        video = self._playing(pm)
+        if (video is None or getattr(video, "silo_plan", None) is None
+                or not bridge_silo.is_silo(getattr(video, "client", None))
+                or _play_session(video) != session):
+            log.info("A new Silo stream link was asked for a play session "
+                     "that isn't playing: nothing to do.")
+            return {"restarted": False}
+        try:
+            paused = bool(pm._player.pause)
+        except Exception:
+            paused = False
+        log.info("The Silo stream link runs out soon: playing on from here "
+                 "on a new plan%s.", " (paused)" if paused else "")
+
+        def restart():
+            if _play_session(video) != session:
+                return
+            # the restart's own position (mpv's time now, made the item's
+            # by the play() hook), asked as a re-anchor there, used once
+            video.silo_next_operation = "seek_reanchor"
+            try:
+                pm.restart_playback()
+            finally:
+                video.silo_next_operation = None
+            if paused and pm._video is video:
+                pm.pause_if_playing()
+
+        self._queue_play("refresh_stream", lambda: self._for_item(
+            pm, video, "the stream link", restart))
+        return {"restarted": True}
+
     def cmd_next(self, args):
         return self._move(+1)
 
@@ -3551,6 +3595,8 @@ class Bridge:
         # 1.10 silo (B3)
         "set_markers": lambda self, args: bridge_skip.cmd_set_markers(
             self, args),
+        # 1.11.1 silo
+        "refresh_stream": cmd_refresh_stream,
         # 1.6 player
         "set_quality": cmd_set_quality,
         "set_quality_defaults": cmd_set_quality_defaults,

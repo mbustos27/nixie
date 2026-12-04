@@ -44,6 +44,14 @@ public sealed partial class SiloClient
 	/// </summary>
 	public void UsePlayback(SiloPlays plays, IDeviceProfileFactory? profiles = null, Func<SiloPlayer>? builtInPlayer = null)
 	{
+		// 1.11.1: a built-in player's link that runs out is told on (StreamDue), once however often this is called
+		if (Plays is { } before && !ReferenceEquals(before, plays))
+		{
+			before.StreamRefreshed -= ForwardStreamDue;
+		}
+
+		plays.StreamRefreshed -= ForwardStreamDue;
+		plays.StreamRefreshed += ForwardStreamDue;
 		Plays = plays;
 		_profiles = profiles;
 		_builtInPlayer = builtInPlayer ?? _builtInPlayer;
@@ -79,32 +87,103 @@ public sealed partial class SiloClient
 				// window starts at it instead of the player waiting for the stream to get there (the review's Minor 8)
 				StartSeconds = dto.UserData?.PlaybackPositionTicks is > 0 and var resume ? resume / (double)TimeSpan.TicksPerSecond : 0,
 			};
-			var info = await plays.PlayInfoAsync(id, ask);
-			if (info.Response?["MediaSources"] is not JsonArray { Count: > 0 } sources || info.Session is not { } session)
-			{
-				return null;
-			}
-
-			using var doc = JsonDocument.Parse(sources[0]!.ToJsonString());
-			var source = new JsonParseNode(doc.RootElement).GetObjectValue(MediaSourceInfo.CreateFromDiscriminatorValue);
-			if (source?.TranscodingUrl is not { } url || !Uri.TryCreate(url, UriKind.Absolute, out var uri))
-			{
-				return null;
-			}
-
-			_builtInSession = session;
-			SiloPlayerTime.Note(session.SessionId, session.Plan.Timeline.TimelineOffsetSeconds); // the player seeks in the stream's own time
-			var method = session.Plan.Delivery switch
-			{
-				SiloDeliveries.OriginalHttp => PlaybackProgressInfo_PlayMethod.DirectPlay,
-				SiloDeliveries.RemuxProgressive or SiloDeliveries.RemuxHls => PlaybackProgressInfo_PlayMethod.DirectStream,
-				_ => PlaybackProgressInfo_PlayMethod.Transcode,
-			};
-			return new MediaResponse(uri, method, session.SessionId, source.Id ?? "", source);
+			return Respond(await plays.PlayInfoAsync(id, ask));
 		}
 		catch (Exception ex) when (ex is SiloException or JsonException or HttpRequestException or OperationCanceledException)
 		{
 			_logger.LogWarning("[silo] {ItemId} couldn't be started ({Error})", id, ex is SiloException s ? $"{s.Status}, {s.Code ?? s.Failure.ToString()}" : ex.GetType().Name);
+			return null;
+		}
+	}
+
+	// a plan as the built-in player opens it: its URL, how it plays, its session (the one Stop() stops), its media source
+	private MediaResponse? Respond(SiloPlayInfo info)
+	{
+		if (info.Response?["MediaSources"] is not JsonArray { Count: > 0 } sources || info.Session is not { } session)
+		{
+			return null;
+		}
+
+		using var doc = JsonDocument.Parse(sources[0]!.ToJsonString());
+		var source = new JsonParseNode(doc.RootElement).GetObjectValue(MediaSourceInfo.CreateFromDiscriminatorValue);
+		if (source?.TranscodingUrl is not { } url || !Uri.TryCreate(url, UriKind.Absolute, out var uri))
+		{
+			return null;
+		}
+
+		_builtInSession = session;
+		SiloPlayerTime.Note(session.SessionId, session.Plan.Timeline.TimelineOffsetSeconds); // the player seeks in the stream's own time
+		var method = session.Plan.Delivery switch
+		{
+			SiloDeliveries.OriginalHttp => PlaybackProgressInfo_PlayMethod.DirectPlay,
+			SiloDeliveries.RemuxProgressive or SiloDeliveries.RemuxHls => PlaybackProgressInfo_PlayMethod.DirectStream,
+			_ => PlaybackProgressInfo_PlayMethod.Transcode,
+		};
+		return new MediaResponse(uri, method, session.SessionId, source.Id ?? "", source);
+	}
+
+	// ---- 1.11.1: a stream link that runs out (docs\BRIDGE.md §7) ----
+
+	/// <summary>
+	/// 1.11.1: a built-in player's play whose stream link runs out within 90 s (Silo's signed reference lives with its plan): the player
+	/// restarts at its spot on a new plan (<see cref="RestreamAsync"/>). mpv's are the bridge's (<c>refresh_stream</c>), never told here.
+	/// </summary>
+	public event EventHandler<SiloStreamRefreshed>? StreamDue;
+
+	private void ForwardStreamDue(object? sender, SiloStreamRefreshed e)
+	{
+		if (e.Player != SiloPlayer.Mpv && e.Credentials is null)
+		{
+			StreamDue?.Invoke(this, e);
+		}
+	}
+
+	/// <summary>
+	/// 1.11.1: the built-in player's play of <paramref name="sessionId"/> on a new stream link, from <paramref name="playerPosition"/> (the
+	/// player's own time): a <c>seek_reanchor</c> replan there, so Silo's new plan carries a new link (a new session from the same spot when
+	/// Silo kept the old limit). As <see cref="GetMediaUrl"/> answers; null when it can't (no such built-in session, a refusal: logged), and
+	/// the play then goes on until its link runs out.
+	/// </summary>
+	public async Task<MediaResponse?> RestreamAsync(string sessionId, TimeSpan playerPosition)
+	{
+		if (Plays is not { } plays || plays.Session(sessionId) is not { Player: not SiloPlayer.Mpv } session)
+		{
+			return null;
+		}
+
+		try
+		{
+			var info = await plays.PlayInfoAsync(session.ItemId, new SiloPlayOptions
+			{
+				Player = session.Player,
+				ReplanSessionId = sessionId,
+				Operation = SiloReplanOperations.SeekReanchor,
+				StartSeconds = Math.Max(0, playerPosition.TotalSeconds) + session.Plan.Timeline.TimelineOffsetSeconds, // the item's time
+			});
+			if (Respond(info) is not { } fresh)
+			{
+				_logger.LogWarning("[silo] the play couldn't go on on a new stream link ({Reason}); it stops when its link runs out", info.Refusal?.Reason ?? "no stream");
+				return null;
+			}
+
+			if (fresh.PlaybackSessionId != sessionId)
+			{
+				// a new session took over (Silo kept the old one's limit): the old one is stopped; Stop() stops the new one from now on
+				_playingSession = fresh.PlaybackSessionId;
+				if (_reportedSession == sessionId)
+				{
+					_reportedSession = null;
+				}
+
+				SiloPlayerTime.Forget(sessionId);
+			}
+
+			_logger.LogInformation("[silo] the play goes on on a new stream link from its spot ({How})", fresh.PlaybackSessionId == sessionId ? "the same session" : "a new session");
+			return fresh;
+		}
+		catch (Exception ex) when (ex is SiloException or JsonException or HttpRequestException or OperationCanceledException)
+		{
+			_logger.LogWarning("[silo] the play couldn't go on on a new stream link ({Error}); it stops when its link runs out", ex is SiloException s ? $"{s.Status}, {s.Code ?? s.Failure.ToString()}" : ex.GetType().Name);
 			return null;
 		}
 	}

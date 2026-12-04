@@ -15,6 +15,17 @@ public class LocalSettingsService : ILocalSettingsService
 	private readonly JsonObject _settings = [];
 	private readonly string _file;
 	private readonly JsonSerializerOptions _options;
+
+	// Nixie 1.11.1: every window of the copy (each its own process, each its own copy of the file in memory) writes this file
+	// whole, so each write is a read, merge and write under one lock the windows share (SaveLocked)
+	private Mutex? _fileLock;
+
+	/// <summary>Nixie 1.11.1: the name of the lock every window of the copy takes around a write of this file (tests hold it).</summary>
+	internal string FileLockName { get; }
+
+	/// <summary>Nixie 1.11.1: how long a write waits for another window's before it goes on without the lock.</summary>
+	internal static TimeSpan FileLockWait { get; set; } = TimeSpan.FromSeconds(5);
+
 	public LocalSettingsService(KnownFolders knownFolders)
 	{
 		_options = new JsonSerializerOptions()
@@ -28,6 +39,7 @@ public class LocalSettingsService : ILocalSettingsService
 		};
 
 		_file = Path.Combine(knownFolders.ApplicationData, KnownFolders.SettingsFileName);
+		FileLockName = @"Local\Nixie.Settings." + Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(_file).ToLowerInvariant())))[..32];
 		try
 		{
 			if (File.Exists(_file) && JsonNode.Parse(File.ReadAllText(_file)) is { } jsonNode)
@@ -72,6 +84,28 @@ public class LocalSettingsService : ILocalSettingsService
 	/// <inheritdoc/>
 	public JsonNode? ReadSettingFromDisk(string key)
 	{
+		// 1.11.1 (the review's Minor 6): under the lock every window's write takes (SaveLocked), so a read never meets another window's
+		// replace of the file half-way (a sharing violation read as "nothing written": a refresh with the spent token)
+		lock (_gate)
+		{
+			var held = TakeFileLock();
+			try
+			{
+				return ReadFromDisk(key);
+			}
+			finally
+			{
+				if (held)
+				{
+					_fileLock!.ReleaseMutex();
+				}
+			}
+		}
+	}
+
+	// the file as it is now, with _gate and (when it could be had) the file's lock held
+	private JsonNode? ReadFromDisk(string key)
+	{
 		try
 		{
 			return File.Exists(_file) && JsonNode.Parse(File.ReadAllText(_file)) is JsonObject root && root.TryGetPropertyValue(key, out var node) ? node?.DeepClone() : null;
@@ -106,17 +140,85 @@ public class LocalSettingsService : ILocalSettingsService
 	private void SaveLocked(string key, JsonNode? node)
 	{
 		_settings[key] = node;
-		// write then rename, so a crash mid-write can't leave a truncated settings file
-		var tempFile = $"{_file}.{Guid.NewGuid():N}.tmp";
+		// Nixie 1.11.1: under the windows' shared lock, the file's newer Silo token pairs are kept (KeepNewerSiloPairs) before it is written
+		var held = TakeFileLock();
 		try
 		{
-			File.WriteAllText(tempFile, _settings.ToJsonString(_options));
-			File.Move(tempFile, _file, true);
+			KeepNewerSiloPairs();
+			// write then rename, so a crash mid-write can't leave a truncated settings file
+			var tempFile = $"{_file}.{Guid.NewGuid():N}.tmp";
+			try
+			{
+				File.WriteAllText(tempFile, _settings.ToJsonString(_options));
+				File.Move(tempFile, _file, true);
+			}
+			catch
+			{
+				TryDelete(tempFile);
+				throw;
+			}
 		}
-		catch
+		finally
 		{
-			TryDelete(tempFile);
-			throw;
+			if (held)
+			{
+				_fileLock!.ReleaseMutex();
+			}
+		}
+	}
+
+	// ---- Nixie 1.11.1: two windows of one copy, one settings file
+
+	// with _gate held, so one thread of this window at a time: taken and let go on that thread (a mutex is the thread's). False: not
+	// held (another window held it too long, or none can be had here): the write goes on as before
+	private bool TakeFileLock()
+	{
+		if (!OperatingSystem.IsWindows())
+		{
+			return false;
+		}
+
+		try
+		{
+			_fileLock ??= new Mutex(false, FileLockName);
+			return _fileLock.WaitOne(FileLockWait);
+		}
+		catch (AbandonedMutexException)
+		{
+			return true; // a window that ended mid-write left it: it's this one's now
+		}
+		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or WaitHandleCannotBeOpenedException or PlatformNotSupportedException)
+		{
+			return false;
+		}
+	}
+
+	/// <summary>
+	/// The server list about to be written keeps the file's newer native Silo token pairs (<see cref="SiloSessions.KeepNewerPairs"/>): another
+	/// window may have refreshed the session and saved its new pair since this one read the file, and the pair this window has is spent then.
+	/// With _gate and the file's lock held. Only when the list holds a native session; never throws (the list is written as it is).
+	/// </summary>
+	private void KeepNewerSiloPairs()
+	{
+		var servers = Settings.SettingKeys.Servers.Name;
+		if (!OperatingSystem.IsWindows() || !_settings.TryGetPropertyValue(servers, out var mine) || !SiloSessions.HoldsPairs(mine)
+			|| !_settings.TryGetPropertyValue("Entropy", out var saved) || saved is null)
+		{
+			return;
+		}
+
+		try
+		{
+			var entropy = saved.Deserialize<byte[]>(_options) ?? [];
+			if (ReadFromDisk(servers) is { } disk
+				&& SiloSessions.KeepNewerPairs(mine, disk, bytes => bytes.Unprotect(entropy), text => text.Protect(entropy)) is { } merged)
+			{
+				_settings[servers] = merged;
+			}
+		}
+		catch (Exception ex) when (ex is JsonException or InvalidOperationException or NotSupportedException or System.Security.Cryptography.CryptographicException)
+		{
+			// written as it is
 		}
 	}
 

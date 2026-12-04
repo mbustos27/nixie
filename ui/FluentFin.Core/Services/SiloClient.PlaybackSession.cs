@@ -113,6 +113,7 @@ public sealed partial class SiloClient
 	private Task LetGoAsync(SiloPlays plays, TimeSpan bound)
 	{
 		plays.Playback.Stopped -= ForwardStopped;
+		plays.StreamRefreshed -= ForwardStreamDue;
 		return StopBoundedAsync(plays, bound);
 	}
 

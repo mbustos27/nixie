@@ -1,4 +1,4 @@
-﻿using System.Collections.ObjectModel;
+using System.Collections.ObjectModel;
 using System.Reactive.Concurrency;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -277,10 +277,22 @@ public partial class SelectServerViewModel(ISettings settings,
 		ErrorMessage = "";
 
 		// 1.11 (silo, S1; the owner's b1 test): a saved Silo server's own address, typed: straight to that server, as its row does, with no
-		// check of the address
-		if (Servers.FirstOrDefault(x => SameAddress(x.SiloUrl, url)) is { } savedSilo)
+		// check of the address. 1.11.1: unless Silo's own id there (system/identity) names another server than the saved one: then it is a
+		// new server, and the page says so
+		if (Servers.Where(x => SameAddress(x.SiloUrl, url)).ToList() is { Count: > 0 } savedAt)
 		{
-			await OpenSavedServer(savedSilo);
+			var (open, other) = await SavedSiloAtAsync(url, address, savedAt);
+			if (open is not null)
+			{
+				await OpenSavedServer(open);
+			}
+			else if (other is not null)
+			{
+				Silo.BuildServer = BuildSiloServer;
+				Silo.CommitServer = CommitSiloServer;
+				Silo.Begin(url, null, AnotherServerAt(LoginViewModel.ServerNameOf(other)));
+			}
+
 			return;
 		}
 
@@ -385,6 +397,97 @@ public partial class SelectServerViewModel(ISettings settings,
 		navigationService.NavigateTo<LoginViewModel>(server);
 	}
 
+	// ---- 1.11.1: a saved Silo address that now leads to another server
+
+	/// <summary>1.11.1: Silo's own id at an address (<c>system/identity</c>, public; a seam for tests). Null (the app): the real read.</summary>
+	internal Func<string, CancellationToken, Task<string?>>? SiloIdentity { get; set; }
+
+	/// <summary>1.11.1: how long the typed saved Silo address's id may take; past it, the saved server opens as before.</summary>
+	internal TimeSpan IdentityTimeout { get; set; } = TimeSpan.FromSeconds(5);
+
+	/// <summary>1.11.1: the words when a saved Silo server's address now leads to another server: it is added as a new one.</summary>
+	public static string AnotherServerAt(string savedName) =>
+		$"This address now leads to a different server from the saved “{savedName}”. Sign in to add it as a new server; “{savedName}” stays in the list until you remove it.";
+
+	/// <summary>
+	/// 1.11.1: which saved server a typed Silo address (<paramref name="savedAt"/>: the saved servers with that Silo address) opens, by Silo's
+	/// own id there: the one it names (Open); one this PC can't tell (no id kept), as before (Open); else none (Other: the first saved one,
+	/// for the words). An id that can't be read in <see cref="IdentityTimeout"/> opens the first saved one, as before. Both null: the page
+	/// was left.
+	/// </summary>
+	private async Task<(SavedServer? Open, SavedServer? Other)> SavedSiloAtAsync(string url, Uri address, List<SavedServer> savedAt)
+	{
+		if (_page.IsCancellationRequested)
+		{
+			_page = new CancellationTokenSource(); // the page is shown again
+		}
+
+		var page = _page.Token;
+		string? id = null;
+		IsConnecting = true;
+		StatusText = $"Connecting to {address.Authority}…";
+		try
+		{
+			using var bound = CancellationTokenSource.CreateLinkedTokenSource(page);
+			bound.CancelAfter(IdentityTimeout);
+			id = await (SiloIdentity ?? SiloSignInViewModel.IdentityAt)(url, bound.Token);
+		}
+		catch (Exception ex) when (ex is SiloException or HttpRequestException or OperationCanceledException or InvalidOperationException or IOException)
+		{
+			Serilog.Log.Information("A saved Silo server's address was typed; its id couldn't be read ({Error}): the saved server opens", ex.GetType().Name);
+		}
+		finally
+		{
+			IsConnecting = false;
+			StatusText = "";
+		}
+
+		if (page.IsCancellationRequested)
+		{
+			return (null, null);
+		}
+
+		if (id is null)
+		{
+			return (savedAt[0], null);
+		}
+
+		if ((savedAt.FirstOrDefault(x => NativeIdsOf(x).Contains(id)) ?? savedAt.FirstOrDefault(x => NativeIdsOf(x).Count == 0)) is { } same)
+		{
+			return (same, null);
+		}
+
+		Serilog.Log.Information("A saved Silo server's address was typed, and it now leads to another server (its id differs): added as a new one");
+		return (null, savedAt[0]);
+	}
+
+	/// <summary>
+	/// 1.11.1: Silo's own ids this PC knows for a saved server: the id each kept native session read from <c>system/identity</c>
+	/// (<see cref="SiloKept.ServerId"/>). Never the row's own id (the review's Minor 2): a row added in 1.10 through Silo's layer has the layer's
+	/// id, at the same address too, and taking it for Silo's said "a different server" and added a second row at every native sign-in. Empty:
+	/// can't tell.
+	/// </summary>
+	private HashSet<string> NativeIdsOf(SavedServer server)
+	{
+		var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+		if (native is not null)
+		{
+			foreach (var user in server.Users.Where(x => x.Silo.Length > 0))
+			{
+				if (native.ReadSaved(user)?.ServerId is { Length: > 0 } kept)
+				{
+					ids.Add(kept);
+				}
+			}
+		}
+
+		return ids;
+	}
+
+	// 1.11.1: a saved server this PC knows to be another server than Silo's own id here says (never one it can't tell)
+	private bool IsAnotherServer(SavedServer server, string? serverId) =>
+		serverId is { Length: > 0 } && NativeIdsOf(server) is { Count: > 0 } ids && !ids.Contains(serverId);
+
 	/// <summary>The server at <paramref name="url"/> is saved (as the list's, when its id is already there). Added by its plain Jellyfin address, it has no Silo address (it may be another server now).</summary>
 	private SavedServer RememberServer(string url, PublicSystemInfo info)
 	{
@@ -430,11 +533,12 @@ public partial class SelectServerViewModel(ISettings settings,
 	private SavedServer BuildSiloServer(string siloUrl, string? serverId, string name)
 	{
 		var address = siloUrl.Trim().TrimEnd('/');
-		var known = Servers.FirstOrDefault(x => SameAddress(x.SiloUrl, address))
+		// 1.11.1: never a saved server known to be another one than this Silo's own id (its address now leads elsewhere): a new one then
+		var known = Servers.FirstOrDefault(x => SameAddress(x.SiloUrl, address) && !IsAnotherServer(x, serverId))
 			?? (serverId is { Length: > 0 } ? Servers.FirstOrDefault(x => x.SiloUrl.Length > 0 && string.Equals(x.Id, serverId, StringComparison.OrdinalIgnoreCase)) : null)
 			// the review's Minor 10, with nothing asked of the layer: the same server added in 1.10 by its Jellyfin-layer address, known by
 			// what this PC kept of it: a saved sign-in's native session (1.10's "Sign in to Silo too") at this Silo, or of this server's id
-			?? Servers.FirstOrDefault(x => KeptNativeSessionIsOf(x, address, serverId));
+			?? Servers.FirstOrDefault(x => KeptNativeSessionIsOf(x, address, serverId) && !IsAnotherServer(x, serverId));
 		if (known is not null)
 		{
 			return known;

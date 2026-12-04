@@ -1038,6 +1038,65 @@ def silo_video(plan=None, url="http://127.0.0.1:8290/api/v2/stream/s1?st=abc",
     return v, ui
 
 
+class RefreshStreamTest(SiloBridgeCase):
+    """1.11.1 (BRIDGE.md section 7, "A stream link that runs out"): the plan's
+    stream URL carries a signed reference that lives with its plan, and
+    mpv's open GET can't take a new URL, so before it runs out the UI sends
+    ``refresh_stream`` and the item restarts where the viewer is, asked as
+    ``seek_reanchor``, paused again if it was. Anything not playing on that
+    Silo session is left alone."""
+
+    playing = PositionsTest.playing
+    silo_plan = PositionsTest.silo_plan
+    restarts = PositionsTest.restarts
+
+    def refresh(self, session="s1"):
+        return self.send("refresh_stream", {"playSessionId": session})
+
+    def test_the_item_restarts_where_it_is_as_a_reanchor(self):
+        pm, video = self.playing(3600.0, 400.0)
+        self.silo_plan(video, 3600.0, canSeekAnywhere=True)
+        answers = []
+        seen = self.restarts(pm, lambda: answers.append(self.refresh()))
+        self.assertEqual(answers[0]["result"], {"restarted": True})
+        self.assertEqual(len(seen), 1)
+        args, kwargs, operation = seen[0]
+        self.assertEqual(args, (4000.0,))           # the item's position
+        self.assertEqual(operation, "seek_reanchor")
+        self.assertEqual(kwargs.get("no_initial_timeline"), True)
+        self.assertEqual(video.silo_start_at, 4000.0)
+        self.assertIsNone(video.silo_next_operation, "used once")
+        self.assertFalse(pm._player.pause, "it was playing: it plays on")
+
+    def test_a_paused_item_is_paused_again_after_its_restart(self):
+        pm, video = self.playing(0.0, 120.0)
+        self.silo_plan(video, 0.0, canSeekAnywhere=True)
+        pm._player.pause = True
+        seen = self.restarts(pm, self.refresh)
+        self.assertEqual(len(seen), 1)
+        self.assertTrue(pm._player.pause)
+        self.assertIn(("pause_if_playing",), pm.journal)
+
+    def test_another_session_or_a_jellyfin_item_restarts_nothing(self):
+        pm, video = self.playing(0.0, 120.0)
+        answers = []
+        # a Jellyfin item: no Silo plan
+        seen = self.restarts(pm, lambda: answers.append(self.refresh()))
+        self.assertEqual(seen, [])
+        self.silo_plan(video, 0.0, canSeekAnywhere=True)
+        seen = self.restarts(pm, lambda: answers.append(
+            self.refresh("an-older-session")))
+        self.assertEqual(seen, [])
+        self.assertEqual([a["result"] for a in answers],
+                         [{"restarted": False}, {"restarted": False}])
+        self.assertEqual(self.code("refresh_stream", {}), "bad_args")
+
+    def test_before_connect_it_is_not_connected(self):
+        self.assertEqual(self.code("refresh_stream",
+                                   {"playSessionId": "s1"}),
+                         "not_connected")
+
+
 class MediaBranchTest(unittest.TestCase):
     def setUp(self):
         bridge_silo.REFUSED_CALLS.clear()

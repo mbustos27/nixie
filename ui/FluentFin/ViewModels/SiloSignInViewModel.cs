@@ -201,6 +201,9 @@ public partial class SiloSignInViewModel(IJellyfinAuthenticationService authenti
 		return await api.DetectAsync(ct, log) is null ? null : api.RedirectedTo ?? address.Trim().TrimEnd('/');
 	}
 
+	/// <summary>1.11.1: Silo's own id at <paramref name="address"/> (<c>system/identity</c>, public, no sign-in); null when it names none.</summary>
+	internal static Task<string?> IdentityAt(string address, CancellationToken ct) => new SiloApi(SharedHttp, address.Trim().TrimEnd('/')).IdentityAsync(ct);
+
 	private static readonly HttpClient SharedHttp = new(new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(8), AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(15) };
 
 	/// <summary>A step has a new first control: the page puts the keyboard there ("username", "profile", "code", "address", "confirm").</summary>

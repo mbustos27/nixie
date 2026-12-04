@@ -46,6 +46,18 @@ internal sealed class SiloPlaybackFake : HttpMessageHandler
 	/// <summary>Plans whose media needs the session's headers (header-authenticated: no <c>st</c> in the URL).</summary>
 	public bool NoStreamReference;
 
+	/// <summary>1.11.1: each plan's link lives this long from <see cref="Now"/> (<c>expires_at</c>); null: 2030, as before.</summary>
+	public TimeSpan? StreamLife;
+
+	/// <summary>1.11.1: a replan's plan keeps the session's first link limit (a Silo that bounds <c>st</c> by its session).</summary>
+	public bool KeepLinkOnReplan;
+
+	/// <summary>1.11.1 (the review's Minor 5): every plan's link, a new session's too, runs out at this moment (a Silo whose links all end together).</summary>
+	public DateTimeOffset? FixedLinkExpiry;
+
+	/// <summary>1.11.1: the fake's clock for <see cref="StreamLife"/>.</summary>
+	public Func<DateTimeOffset> Now = () => DateTimeOffset.UtcNow;
+
 	private sealed class Play
 	{
 		public required string Sid;
@@ -54,6 +66,7 @@ internal sealed class SiloPlaybackFake : HttpMessageHandler
 		public JsonObject? Accepted;
 		public JsonObject? Receipt;
 		public string PlanId = "";
+		public DateTimeOffset? LinkExpires;
 		public readonly Dictionary<string, string> Replans = new(StringComparer.Ordinal);
 	}
 
@@ -288,6 +301,13 @@ internal sealed class SiloPlaybackFake : HttpMessageHandler
 	{
 		var n = ++_plans;
 		play.PlanId = $"plan:{n:x32}";
+		if (StreamLife is { } life && (play.LinkExpires is null || !KeepLinkOnReplan))
+		{
+			play.LinkExpires = Now() + life;
+		}
+
+		play.LinkExpires = FixedLinkExpiry ?? play.LinkExpires;
+
 		var sid = play.Sid;
 		var delivery = Delivery;
 		var hls = delivery is SiloDeliveries.RemuxHls or SiloDeliveries.TranscodeHls;
@@ -337,7 +357,7 @@ internal sealed class SiloPlaybackFake : HttpMessageHandler
 			["plan_id"] = play.PlanId,
 			["plan_attempt_key"] = $"v3:{n:x16}",
 			["session_id"] = sid,
-			["expires_at"] = "2030-01-01T00:00:00Z",
+			["expires_at"] = play.LinkExpires is { } link ? link.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture) : "2030-01-01T00:00:00Z",
 			["delivery"] = transcode && delivery == SiloDeliveries.OriginalHttp ? SiloDeliveries.TranscodeHls : delivery,
 			["stream"] = new JsonObject
 			{

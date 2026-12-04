@@ -109,8 +109,9 @@ public sealed partial class SiloSessions
 					return null;
 				}
 
-				return Read(new SavedUser { Username = name, Silo = bytes }) is { RefreshToken.Length: > 0 } disk && disk.RefreshToken != mine.RefreshToken
-					? mine with { AccessToken = disk.AccessToken, RefreshToken = disk.RefreshToken, AccessExpires = disk.AccessExpires, AccessIssued = disk.AccessIssued }
+				// 1.11.1 (the review's Minor 1): only a newer pair (by its refresh count within the sign-in), and its count and sign-in come with it
+				return Read(new SavedUser { Username = name, Silo = bytes }) is { RefreshToken.Length: > 0 } disk && disk.RefreshToken != mine.RefreshToken && IsNewer(disk, mine)
+					? mine with { AccessToken = disk.AccessToken, RefreshToken = disk.RefreshToken, AccessExpires = disk.AccessExpires, AccessIssued = disk.AccessIssued, Rotation = disk.Rotation, Lineage = disk.Lineage }
 					: null;
 			}
 		}

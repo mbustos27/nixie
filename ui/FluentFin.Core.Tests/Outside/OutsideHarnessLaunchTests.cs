@@ -201,8 +201,9 @@ public sealed class OutsideHarnessLaunchTests
 		// S4): and Home's rows, marks and hides there (LiveSiloHomeTests); 1.11 (silo, S7): and Silo's events socket there
 		// (LiveSiloEventsTests, the same switch); 1.11 (silo, S1): and the native sign-in there (LiveSiloSignInTests); 1.11 (silo, S3): and
 		// the index's native reads there and on the fake at scale (LiveSiloIndexTests: NIXIE_LIVE_SILO, NIXIE_SILO_INDEX_SCALE_URL); 1.11
-		// (silo, S9): and Silo's expiring artwork on the harness's fake server (LiveSiloArtTests, NIXIE_LIVE_SILO_ART)
-		Assert.Equal([typeof(LiveIndexLoad190Tests), typeof(LiveIndexTests), typeof(LiveSiloArtTests), typeof(LiveSiloCatalogTests), typeof(LiveSiloEventsTests), typeof(LiveSiloHomeTests), typeof(LiveSiloIndexTests), typeof(LiveSiloMarkersTests), typeof(LiveSiloNativeTests), typeof(LiveSiloPlaybackTests), typeof(LiveSiloRecsTests), typeof(LiveSiloSignInTests)],
+		// (silo, S9): and Silo's expiring artwork on the harness's fake server (LiveSiloArtTests, NIXIE_LIVE_SILO_ART); 1.11.1: and a stream
+		// link's restart on the QA server (LiveSiloStreamLinkTests, NIXIE_LIVE_SILO)
+		Assert.Equal([typeof(LiveIndexLoad190Tests), typeof(LiveIndexTests), typeof(LiveSiloArtTests), typeof(LiveSiloCatalogTests), typeof(LiveSiloEventsTests), typeof(LiveSiloHomeTests), typeof(LiveSiloIndexTests), typeof(LiveSiloMarkersTests), typeof(LiveSiloNativeTests), typeof(LiveSiloPlaybackTests), typeof(LiveSiloRecsTests), typeof(LiveSiloSignInTests), typeof(LiveSiloStreamLinkTests)],
 			assembly.GetTypes().Where(Live("LiveIndex")).OrderBy(t => t.Name, StringComparer.Ordinal).ToList());
 		// 1.10 trailer (B11): and the trailer lookup's live check of TMDb through the app's own requests, in the same category
 		Assert.Equal([typeof(LiveTrailerLookupTests), typeof(LiveTrendingSourcesTests)],

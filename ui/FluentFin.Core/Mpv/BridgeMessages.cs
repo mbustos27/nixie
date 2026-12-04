@@ -67,6 +67,10 @@ public static class Bridge
 		/// <summary>1.11 (silo, S0): the answer to a <see cref="Events.ServerCall"/> (<see cref="BridgeCommands.ServerResult"/>; docs/BRIDGE.md §7).</summary>
 		public const string ServerResult = "server_result";
 		// end 1.11 silo
+		// 1.11.1 silo
+		/// <summary>1.11.1: the stream link of a Silo play session runs out soon: the backend restarts the item at its spot on a new plan (docs/BRIDGE.md §7).</summary>
+		public const string RefreshStream = "refresh_stream";
+		// end 1.11.1 silo
 	}
 
 	// 1.11 silo

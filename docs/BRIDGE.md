@@ -172,6 +172,7 @@ the backend to change it.
 <!-- end 1.6 player -->
 <!-- 1.11 silo -->
 | `server_result` | `callId: int`, `ok: bool`, `result: object\|array\|null` (with `ok: true`) or `error: {"code", "message"?, "status"?, "retryAfterMs"?}` (with `ok: false`) | **1.11 silo.** The UI's answer to a `server_call` (§5, §7). Read beside the command queue like `ping` and `get_state`, never behind another command, and never `not_connected`. Result `{"accepted": bool}`. Added in protocol 1 without a version bump: only a backend whose `hello` lists `"silo"` in `serverKinds` sends `server_call`. |
+| `refresh_stream` | `playSessionId: string` (required) | **1.11.1 silo.** The stream link of the Silo play session `playSessionId` runs out soon: the backend restarts the item playing on it where the viewer is, on a new plan (§7, "A stream link that runs out"). Result `{"restarted": bool}`: `false`, and nothing done, when no Silo item plays on that session. Added in protocol 1 without a version bump. |
 <!-- end 1.11 silo -->
 | `get_state` | — | result = the `state` snapshot (§5). |
 | `shutdown` | — | result `{}`, then the process exits 0 (1 when the 8 s deadline in §3 ran out). |
@@ -467,6 +468,26 @@ Silo authorises a plan's media either by the URL's own signed reference (`st`) o
 - **A plan without `st` is refused:** a `get_play_info` whose plan's stream URL has no `st`, or whose stream needs
   `Authorization` or `X-Profile-Token`, is answered `refused`, with the message `header_authenticated`
   (`SiloStream.IsBridgeSafe`). The UI never adds `token=`, `api_key=` or a session header to make one play.
+
+### A stream link that runs out (1.11.1)
+
+A plan's stream URL carries its own signed reference (`st`), and it lives with its plan, 24 h at most
+(`NixieSilo.expiresAt`). mpv's open GET can't take a new URL, so a play that went on past it stopped when the link ran
+out. So the item restarts at the spot on a new plan before then:
+- **The UI** decides when, from the reports it carries out (`SiloPlays.StreamRefreshed`): once per plan, 90 s before
+  its `expiresAt`, and never in its first half (a plan whose link lives only minutes is not restarted over and over).
+  It then sends `refresh_stream` with the session. It never sends it on a Jellyfin connection.
+- **The backend** restarts the item playing on that session where the viewer is, asked as `get_play_info` with
+  `replan` `{"playSessionId", "operation": "seek_reanchor"}` (the restart a seek outside the plan's window makes), and
+  pauses it again if it was paused. Result `{"restarted": true}` once the restart is queued; `{"restarted": false}`, and
+  nothing done, when no Silo item plays on that session (another item, a later session, a Jellyfin item). Like every
+  command, `not_connected` before `connect`.
+- **The UI's answer to that replan** is the new plan, with its new link. When Silo kept the old limit (the new plan's
+  link runs out no later than the old one's), the UI stops that session and answers with a new start from the same
+  spot instead: a new `PlaySessionId`, which the backend takes as it takes any replan's answer. If even the new session's
+  link runs out no later, that play gets no more restarts (logged), so none repeats on every report.
+- A backend without the command answers `unknown_cmd`; the UI logs it, and the play stops at the link's end as in
+  1.11.0.
 
 ### Errors
 

@@ -13,6 +13,8 @@
 #   next     a season's first episode, the Next media key starts the second: one stop for the first, a start for the second
 #   tracks   on a transcode, an audio track change and a quality change, each a replan
 #   refresh  a short-lived access token (FAKESERVER_SILO native_token_ttl) expires mid-play: refreshed, progress goes on, one stop
+#   link     (1.11.1) a short-lived stream link (FAKESERVER_SILO native_st_ttl): before it runs out the player restarts at its spot on a
+#            new plan (refresh_stream, a seek_reanchor replan of the same session), and the play goes on past the first link's end
 #   refusal  a film Silo can't play (native_delivery terminal): words, never "Jellyfin", Go back to the film
 #   upgrade  Silo answers 426 client_upgrade_required: Nixie says to update Nixie
 #   burst    Silo's 429s with Retry-After on the catalog: Nixie waits them out (never early) and the library shows
@@ -528,6 +530,35 @@ switch ($sxCase) {
             S111-Check $sxCase "the access token ($sxTtl s) is refreshed mid-play and progress goes on after it" ($sxRefreshed.Count -ge 1 -and $sxLate.Count -ge 1) `
                 "refreshes $($sxRefreshed.Count); progress after the first token's end $($sxLate.Count); 401s answered $($sxDeadToken.Count)"
             Sx-Leave $sxP.At $sxP.Start.play_session
+        }
+    }
+    'link' {
+        # 1.11.1 (docs\BRIDGE.md section 7, "A stream link that runs out"): Silo's signed reference lives with its plan; on HLS every
+        # segment asks with it. Before it runs out (90 s before, never in the plan's first half) the item restarts at its spot on a new
+        # plan: a seek_reanchor replan of the same session, no new start, no stop; then progress and the picture go on past its end
+        $sxTtl = [int](Invoke-Server '/__harness/silo').native_st_ttl
+        $sxP = Sx-PlayFilm
+        if ($sxP -and $sxP.Start) {
+            Start-Sleep -Seconds ([Math]::Min(170, $sxTtl + 25))
+            $sxSid = $sxP.Start.play_session
+            $sxRe = @(S111-Reports 'NativeReplan' $sxP.At | Where-Object { $_.play_session -eq $sxSid -and $_.operation -eq 'seek_reanchor' })
+            $sxFirst = $sxRe | Select-Object -First 1
+            $sxBefore = if ($sxFirst) { @(S111-Reports 'NativeProgress' $sxP.At | Where-Object { $_.play_session -eq $sxSid -and [double]$_.t -le [double]$sxFirst.t }) | Select-Object -Last 1 }
+            $sxGap = if ($sxFirst -and $sxBefore) { [Math]::Abs([double]$sxFirst.position - [double]$sxBefore.position) / 1e7 } else { -1 }
+            $sxWhen = if ($sxFirst) { [double]$sxFirst.t - $sxP.At } else { -1 }
+            S111-Check $sxCase "before the stream link ($sxTtl s) runs out, the item restarts at its spot on a new plan (a seek_reanchor replan of its session)" `
+                ($sxRe.Count -ge 1 -and $sxWhen -gt 0 -and $sxWhen -lt $sxTtl -and $sxGap -ge 0 -and $sxGap -le 12) `
+                ("{0} re-anchor(s); the first {1:N0} s into the play, {2:N1} s from the last progress before it" -f $sxRe.Count, $sxWhen, $sxGap)
+            $sxStarts = @(S111-Reports 'NativeStart' $sxP.At)
+            $sxStops = @(S111-Reports 'NativeStop' $sxP.At)
+            $sxLate = @(S111-Reports 'NativeProgress' ($sxP.At + $sxTtl + 2) | Where-Object { $_.play_session -eq $sxSid })
+            $sxExpired = @(Get-Requests $sxP.At | Where-Object { $_.report.problem -eq 'st_expired' })
+            $sxLit = [OffscreenUi]::RegionLit($script:hwnd, $script:ui.Id, 0.3, 0.3, 0.7, 0.7)
+            S111-Check $sxCase 'the play goes on past the first link''s end in the same session: progress, the picture, no expired link asked, no new start or stop' `
+                ($sxLate.Count -ge 1 -and $sxLit -gt 20 -and $sxExpired.Count -eq 0 -and $sxStarts.Count -eq 1 -and $sxStops.Count -eq 0) `
+                "progress after the first link's end $($sxLate.Count); $sxLit% lit; expired links asked $($sxExpired.Count); starts $($sxStarts.Count); stops $($sxStops.Count)"
+            Shot 'silo111-link'
+            Sx-Leave $sxP.At $sxSid
         }
     }
     'refusal' {

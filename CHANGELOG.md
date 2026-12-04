@@ -1,5 +1,38 @@
 # Changelog
 
+## 1.11.1
+
+Fixes for 1.11's Silo sign-in and playback.
+
+- **Two Nixie windows on one Silo account** no longer undo each other's sign-in. When one window renewed the sign-in,
+  the other could save the old one over it, and the next start asked you to sign in again.
+- **A play longer than 24 hours** on a Silo server goes on. Before its stream link runs out, the player picks up again
+  at the same spot on a new link, paused if you had paused it.
+- **Typing a saved Silo server's address** that now leads to a different server adds it as a new server, and says so.
+  Before, it always opened the saved one.
+
+**Verified**
+
+- **Each fix was reviewed** and its findings fixed. The review's findings:
+  - a "newer sign-in" decided by the PC's clock;
+  - a false "different server" for 1.10 upgraders;
+  - a wrong spot saved while a long play reopened;
+  - a restart loop that could happen;
+  - a settings read outside its lock.
+
+  Every fix has a test that fails without it.
+- **Live on a local Silo test server:** a new plan gives the same play a fresh stream link, good for 24 hours from that
+  moment, for direct play and for HLS.
+- **The release build:** Core 7,251 and UI 2,135 tests passed. Five timing tests failed in the full run, while other
+  work loaded the PC, and passed on their own. Windows Defender found no threats in the installer or the zip.
+- **The basics gate on the release package:** 134 of 145 jobs. None of the misses is an app bug:
+  - 8 row checks at full size couldn't run at 2560 x 1440, because that monitor wasn't available (a known gap);
+  - Back took longer than 1.2 s on two pages under the gate's load (a known issue);
+  - one restart check in Editorial missed the closing copy's last report under load. Rerun on its own, it passed 40 of 40
+    in Editorial and in Classic.
+
+**Known issues:** as in 1.11.0, apart from these.
+
 ## 1.11.0
 
 Silo, fully native: on a Silo server, Nixie works at the server's own address alone, with no Jellyfin address.

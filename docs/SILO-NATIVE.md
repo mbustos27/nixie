@@ -435,6 +435,11 @@ Notes for the streams:
   (`BeginCatalog`: reads through `SiloSessions.GetAsync` as the profile, the session's budget, `SiloIds` keyed by Silo's own
   server id, `SiloKept.ServerId`) at every native sign-in, a restored one and a profile switch; `Logout` and any other
   sign-in end it (`EndCatalog`).
+  - **Two windows of one copy (1.11.1):** a refresh runs under a lock both windows take and reads the saved pair first
+    (S1). Each window still writes the whole settings file from its own memory, so every write is a read, merge and write
+    under the file's own lock (`LocalSettingsService`, `Local\Nixie.Settings.<hash>`): each saved native entry keeps the
+    newer token pair of the two, by when its access token was issued (`SiloSessions.KeepNewerPairs`). Only the tokens are
+    taken over; the window's profile and its other changes stay. `SiloTwoWindowsSaveTests` runs two "windows" on one file.
   - **Going back to 1.10.1:** a native saved entry has no password and no token (its session is in `Silo`), so 1.10.1's
     start passes it by and asks nothing: the server list opens, and a sign-in there works through the layer as before. A
     1.10 entry moved over at its first native start loses its layer password and token the same way. On a native session
@@ -446,9 +451,12 @@ Notes for the streams:
     `<title>`, or Silo's own asset paths) opens Silo's sign-in whatever `system/info` does. Otherwise the Silo check
     (`SiloApi.DetectAsync`) has its own 8 s and follows at most one redirect, only to the same host (http to https, never
     back); a body in `system/info`'s shape counts whatever its content type. Leaving the page ends both checks, so a late
-    answer opens nothing. An address equal to a saved server's `SiloUrl` goes straight to that server with no check, so a
-    saved `SiloUrl` that now points elsewhere can't be re-added by typing it: remove that server first (accepted in the
-    review of b2).
+    answer opens nothing. An address equal to a saved server's `SiloUrl` goes straight to that server with no address
+    check. **1.11.1:** it first reads Silo's own id there (`system/identity`, public, 5 s). When that id names another
+    server than the saved one (the `ServerId` its kept native sessions read; never the row's own `Id`, which is the layer's
+    for a row added in 1.10, even at the same address), Silo's sign-in opens for a new server and says so in plain words
+    (`SelectServerViewModel.AnotherServerAt`), and `BuildSiloServer` never folds it into the old row. An id that can't be
+    read, or a saved server with no kept session that read one, opens the saved server as before.
 - **S2:** native (see "The catalog" below). `UserViewsChanged` is S2's to raise (`SiloClient.RaiseUserViewsChanged`; S7's
   library messages call `SiloClient.ForgetViews`). The router passes on only the
   events of the client in use.

@@ -57,6 +57,18 @@ public sealed record SiloKept
 	public DateTimeOffset? AccessIssued { get; init; }
 
 	/// <summary>
+	/// Nixie 1.11.1 (the review's Minor 1): how many refreshes this sign-in's pair has had (each one rotates it), so which of two saved pairs is
+	/// newer is known whatever this PC's clock did meanwhile (<see cref="SiloSessions.IsNewer"/>). 0 for a sign-in's own pair and one kept by 1.11.0.
+	/// </summary>
+	public long Rotation { get; init; }
+
+	/// <summary>
+	/// Nixie 1.11.1: the sign-in this pair comes from (made at the sign-in, kept by every refresh and profile switch): rotations compare only within
+	/// one sign-in. Null for one kept by 1.11.0 or earlier. Never shown, nothing secret.
+	/// </summary>
+	public string? Lineage { get; init; }
+
+	/// <summary>
 	/// Nixie 1.11 (silo, S1): whether the access token is due for its refresh at <paramref name="now"/>: 80% of its life gone, or less than
 	/// <see cref="SiloSessions.RefreshAhead"/> left (a token kept by 1.10 knows only the second). Never without a refresh token.
 	/// </summary>
@@ -82,6 +94,7 @@ public sealed record SiloKept
 		RefreshToken = pair.RefreshToken is { Length: > 0 } refresh ? refresh : RefreshToken,
 		AccessExpires = pair.ExpiresIn > 0 ? now.AddSeconds(pair.ExpiresIn) : DateTimeOffset.MaxValue,
 		AccessIssued = now,
+		Rotation = Rotation + 1, // 1.11.1: newer whatever the clock says
 	};
 
 	/// <summary>
@@ -108,6 +121,7 @@ public sealed record SiloKept
 		ProfileToken = string.IsNullOrEmpty(profileToken) ? null : profileToken,
 		ProfileName = string.IsNullOrEmpty(profileName) ? null : profileName,
 		AccountId = string.IsNullOrEmpty(pair.AccountId) ? null : pair.AccountId,
+		Lineage = Guid.NewGuid().ToString("N"), // 1.11.1: this sign-in's, kept by its refreshes
 	};
 
 	public override string ToString() => $"SiloKept {{ profile: {(ProfileName is null ? "primary" : "named")}, refresh: {RefreshToken is { Length: > 0 }} }}";

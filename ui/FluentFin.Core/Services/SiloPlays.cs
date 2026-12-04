@@ -86,6 +86,12 @@ public sealed record SiloPlayInfo(JsonObject? Response, SiloRefusal? Refusal, Si
 /// </summary>
 public sealed record SiloStreamRefreshed(string SessionId, SiloStreamCredentials? Credentials)
 {
+	/// <summary>1.11.1: the player of the session (mpv through the bridge, or a built-in player), so each side restarts only its own.</summary>
+	public SiloPlayer Player { get; init; }
+
+	/// <summary>1.11.1: the item the session plays.</summary>
+	public Guid ItemId { get; init; }
+
 	/// <summary>Never a URL or a header's value.</summary>
 	public override string ToString() => $"SiloStreamRefreshed {{ fresh: {Credentials is not null} }}";
 }
@@ -313,6 +319,7 @@ public sealed class SiloPlays(SiloPlayback playback, string appVersion, ILogger?
 		var session = new SiloPlaySession(itemId, parts.ContentId, request.PlaybackAttemptId, request.InstallationId, ask.Player, parts.Offer, parts.BandwidthCapKbps,
 			parts.AllowAlternateVersions == false, decision.SessionId, plan, TracksOf(parts.Watch, plan, parts.Tracks), parts.Watch, "auto");
 		_sessions[session.SessionId] = session;
+		session.LoadedAt(Now()); // 1.11.1: its link is never made new in the plan's first half
 		if (ask.Player == SiloPlayer.Mpv)
 		{
 			// the backend's start is where it plays from. A built-in player's position is its own first report: a file that never
@@ -468,11 +475,47 @@ public sealed class SiloPlays(SiloPlayback playback, string appVersion, ILogger?
 		session.Quality = quality;
 		session.BandwidthCapKbps = askedCap;
 		session.Offer = offer;
+		var owed = session.RestreamFor; // 1.11.1: asked for a new link (the old one runs out); Load forgets it
 		session.Load(next, TracksOf(session.Watch, next, tracks));
+		session.LoadedAt(Now());
 		session.Report(position, session.LastPaused, Now());
 		if (!next.Stream.IsBridgeSafe())
 		{
 			return await RefuseUnsafeAsync(session, cancellationToken).ConfigureAwait(false);
+		}
+
+		if (owed is { } oldLink && next.ExpiresAt is { } newLink && newLink <= oldLink)
+		{
+			// 1.11.1: Silo kept the session's limit, so this plan's link runs out with the old one: the play goes on in a new session from
+			// the same spot (a new PlaySessionId, taken as any replan's answer), and the old one is stopped there
+			_logger.LogInformation("[silo] the new plan's stream link runs out no later than the old one's: a new play session from the same spot");
+			try
+			{
+				await StopAsync(session.SessionId, position, session.LastPaused, cancellationToken).ConfigureAwait(false);
+			}
+			catch (Exception failed) when (failed is SiloException or OperationCanceledException)
+			{
+				_logger.LogInformation("[silo] the old play session couldn't be stopped ({Error}); Silo ends it by itself", failed is SiloException f ? $"{f.Status}, {f.Code ?? f.Failure.ToString()}" : "cancelled");
+			}
+
+			_sessions.TryRemove(session.SessionId, out _);
+			var started = await StartAsync(session.ItemId, ask with
+			{
+				StartSeconds = position,
+				ReplanSessionId = null,
+				Operation = null,
+				FailureClass = null,
+				AudioIndex = ask.AudioIndex ?? (audio?.Index is { } keptAudio ? tracks.AudioIndex((int)keptAudio) : null),
+				MediaSourceId = ask.MediaSourceId ?? (session.FixedFile ? FileGuid(tracks.FileId) : null),
+			}, cancellationToken).ConfigureAwait(false);
+			if (started.Session is { } fresh && fresh.Plan.ExpiresAt is { } freshLink && freshLink <= oldLink)
+			{
+				// the review's Minor 5: a new session's link ends no later either: once is enough, never a restart on every report after it
+				fresh.GiveUpRestream();
+				_logger.LogWarning("[silo] the new play session's stream link runs out no later than the old one's either: no more restarts for this play; it stops when its link runs out");
+			}
+
+			return started;
 		}
 
 		return new SiloPlayInfo(SiloPlayPlans.ToPlaybackInfo(next, session.SessionId, session.Tracks, playback.Transport.BaseAddress, ask.SubtitleIndex == PlaybackSelectionNoSubtitles),
@@ -872,8 +915,11 @@ public sealed class SiloPlays(SiloPlayback playback, string appVersion, ILogger?
 		var stream = session.Plan.Stream;
 		if (!string.Equals(stream.HeaderRefresh, "session", StringComparison.OrdinalIgnoreCase) || string.IsNullOrWhiteSpace(stream.HeaderRefreshUrl))
 		{
-			_logger.LogInformation("[silo] the stream's signed reference runs out within 90 s: a new plan gives the player a new one");
-			StreamRefreshed?.Invoke(this, new SiloStreamRefreshed(session.SessionId, null));
+			// 1.11.1: the player restarts at its spot on a new plan (the bridge's refresh_stream, a built-in player's own restart); that
+			// replan checks the new link outlives this one (ReplanAsync)
+			_logger.LogInformation("[silo] the stream's signed reference runs out soon: the player restarts at its spot on a new plan");
+			session.OweRestream(session.CredentialsExpire);
+			StreamRefreshed?.Invoke(this, new SiloStreamRefreshed(session.SessionId, null) { Player = session.Player, ItemId = session.ItemId });
 			return;
 		}
 
@@ -881,7 +927,7 @@ public sealed class SiloPlays(SiloPlayback playback, string appVersion, ILogger?
 		{
 			var fresh = await playback.RefreshStreamAsync(stream).ConfigureAwait(false);
 			session.Refreshed(fresh);
-			StreamRefreshed?.Invoke(this, new SiloStreamRefreshed(session.SessionId, fresh));
+			StreamRefreshed?.Invoke(this, new SiloStreamRefreshed(session.SessionId, fresh) { Player = session.Player, ItemId = session.ItemId });
 		}
 		catch (SiloException failed)
 		{

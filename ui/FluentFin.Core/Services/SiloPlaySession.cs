@@ -153,6 +153,50 @@ public sealed class SiloPlaySession
 			Selected = plan.SelectedTracks ?? new SiloSelectedTracks();
 			Credentials = null; // a new plan's stream carries its own
 			_refreshedFor = null;
+			RestreamFor = null; // 1.11.1: a new plan's link is its own
+		}
+	}
+
+	/// <summary>
+	/// 1.11.1: when (this PC's clock) the current plan was loaded (<see cref="SiloPlays"/> notes it at the start and every replan); null
+	/// before. A link is never made new in its plan's first half (<see cref="CredentialsDue"/>).
+	/// </summary>
+	internal DateTimeOffset? PlanSince { get; private set; }
+
+	internal void LoadedAt(DateTimeOffset at)
+	{
+		lock (_lock)
+		{
+			PlanSince = at;
+		}
+	}
+
+	/// <summary>
+	/// 1.11.1: the expiry of the plan's link a restart at the spot was asked for (<c>header_refresh: "none"</c>: only a new plan has a new
+	/// link; <see cref="SiloPlays.StreamRefreshed"/>); null when none is owed. The replan that answers it checks the new plan's link runs out
+	/// later than this, else a new session takes over.
+	/// </summary>
+	internal DateTimeOffset? RestreamFor { get; private set; }
+
+	internal void OweRestream(DateTimeOffset? expires)
+	{
+		lock (_lock)
+		{
+			RestreamFor = expires;
+		}
+	}
+
+	/// <summary>
+	/// 1.11.1 (the review's Minor 5): a restart for a link that runs out gave this session a link that runs out no later than the old one (a new
+	/// session's too): no more restarts for it, so none repeats; the play stops when its link runs out.
+	/// </summary>
+	internal bool RestreamGivenUp { get; private set; }
+
+	internal void GiveUpRestream()
+	{
+		lock (_lock)
+		{
+			RestreamGivenUp = true;
 		}
 	}
 
@@ -241,15 +285,32 @@ public sealed class SiloPlaySession
 	/// <summary>When the stream's credentials run out: the fresh ones', else the plan's (<c>expires_at</c>); null when Silo didn't say.</summary>
 	public DateTimeOffset? CredentialsExpire => Credentials?.ExpiresAt ?? Plan.ExpiresAt;
 
-	/// <summary>Whether the stream's credentials are due a refresh at <paramref name="now"/> (90 s before they run out).</summary>
-	public bool CredentialsDue(DateTimeOffset now) => CredentialsExpire is { } expires && now >= expires - CredentialsAhead;
+	/// <summary>
+	/// Whether the stream's credentials are due a refresh at <paramref name="now"/>: 90 s before they run out, but (1.11.1) never in the first
+	/// half of the plan's time (since <see cref="PlanSince"/>), so a link that lives only minutes isn't made new over and over.
+	/// </summary>
+	public bool CredentialsDue(DateTimeOffset now)
+	{
+		if (CredentialsExpire is not { } expires)
+		{
+			return false;
+		}
+
+		var due = expires - CredentialsAhead;
+		if (PlanSince is { } since && expires > since && since + (expires - since) / 2 is var half && half > due)
+		{
+			due = half;
+		}
+
+		return now >= due;
+	}
 
 	/// <summary>True once per expiry: a refresh of credentials that run out at that moment begins (never two for one expiry).</summary>
 	internal bool TryBeginRefresh(DateTimeOffset now)
 	{
 		lock (_lock)
 		{
-			if (!CredentialsDue(now) || _refreshedFor == CredentialsExpire)
+			if (!CredentialsDue(now) || _refreshedFor == CredentialsExpire || RestreamGivenUp)
 			{
 				return false;
 			}

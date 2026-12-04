@@ -361,6 +361,13 @@ builds the client:
   - A restart of a Silo item asks with `replan` (`play_info_extra`). The
     operation is worked out by comparing the quality override and the tracks
     with what the last negotiation was for (`note_asked`).
+  - **A stream link that runs out (1.11.1, `cmd_refresh_stream`).** The
+    plan's URL carries a signed reference that lives with its plan (24 h at
+    most), and mpv's open GET can't take a new URL. The UI sends
+    `refresh_stream` 90 s before it runs out; the item playing on that
+    session restarts where the viewer is, as `seek_reanchor`
+    (`silo_next_operation`, used once), on the play worker, and is paused
+    again if it was. Anything else is `{"restarted": false}`.
 - **Redaction** (`bridge_protocol._PATTERNS`):
   - `st=`, `sig=`, `signature=`, `token=` and `refresh_token=`;
   - `X-Profile-Token`, as a header, a quoted pair or a query key;

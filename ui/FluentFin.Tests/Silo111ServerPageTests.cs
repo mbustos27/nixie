@@ -34,13 +34,25 @@ public sealed class Silo111ServerPageTests
 
 	public Silo111ServerPageTests() => _settings.SetupGet(x => x.Servers).Returns(_servers);
 
+	// 1.11.1: the kept native sessions, read as the app reads them (their Silo server id, from system/identity)
+	private readonly SiloSessions _native = new(null, null, null)
+	{
+		Protect = text => [.. Encoding.UTF8.GetBytes(text).Select(b => (byte)(b ^ 0x5A))],
+		Unprotect = bytes => Encoding.UTF8.GetString([.. bytes.Select(b => (byte)(b ^ 0x5A))]),
+	};
+
+	// a saved native sign-in whose session read Silo's own id (null: one kept beside a 1.10 sign-in, never resumed natively yet)
+	private SavedUser Kept(string address, string? serverId) =>
+		_native.SavedNative("qa", SiloKept.From(address, new SiloSession("access", "refresh", 1000), "p-main", null, null, DateTimeOffset.UtcNow) with { ServerId = serverId });
+
 	private SelectServerViewModel Page(IJellyfinAuthenticationService? auth = null, Func<string, CancellationToken, Task<(PublicSystemInfo?, string?)>>? publicInfo = null,
 		Func<string, CancellationToken, Task<bool>>? detect = null) =>
-		new(_settings.Object, _navigation.Object, TestHomeCache.Unused(), auth ?? Mock.Of<IJellyfinAuthenticationService>())
+		new(_settings.Object, _navigation.Object, TestHomeCache.Unused(), auth ?? Mock.Of<IJellyfinAuthenticationService>(), null, _native)
 		{
 			NetworkNames = () => [],
 			PublicInfo = publicInfo ?? ((_, _) => throw new InvalidOperationException("the address is checked")),
 			SiloDetect = detect ?? ((_, _) => throw new InvalidOperationException("Silo's system/info is asked")),
+			SiloIdentity = (_, _) => throw new InvalidOperationException("Silo's system/identity is asked"), // 1.11.1: unread, the saved server opens
 		};
 
 	private static Task<(PublicSystemInfo?, string?)> SiloWebPage()
@@ -190,11 +202,121 @@ public sealed class Silo111ServerPageTests
 		var auth = new Mock<IJellyfinAuthenticationService>();
 		auth.Setup(x => x.Authenticate(server, user, It.IsAny<CancellationToken>())).ReturnsAsync(true);
 		var vm = Page(auth.Object); // the address check and the Silo check would throw: neither is made
+		vm.SiloIdentity = (_, _) => Task.FromResult<string?>("srv"); // 1.11.1: Silo's own id there is still the saved server's
 
 		await vm.CheckConnectivityAndGoToLoginCommand.ExecuteAsync(Silo + "/");
 
 		auth.Verify(x => x.Authenticate(server, user, It.IsAny<CancellationToken>()), Times.Once);
 		_navigation.Verify(x => x.NavigateTo("FluentFin.ViewModels.ShellViewModel", null, false), Times.Once);
+	}
+
+	// ---- 1.11.1: a saved Silo address that now leads to another server
+
+	[Fact]
+	public async Task ASavedSiloAddress_ThatNowLeadsToAnotherServer_IsAddedAsANewOne_AndThePageSaysSo()
+	{
+		const string Silo = "http://127.0.0.1:18290"; // a new server's address is told local or public by resolving it (BuildSiloServer)
+		var user = Kept(Silo, "srv");
+		var den = new SavedServer { Id = "srv", DisplayName = "Den", LocalUrl = Silo, SiloUrl = Silo, Users = [user], LastUser = "qa" };
+		_servers.Add(den);
+		var auth = new Mock<IJellyfinAuthenticationService>();
+		var vm = Page(auth.Object);
+		vm.SiloIdentity = (url, _) => Task.FromResult<string?>(url.TrimEnd('/') == Silo ? "attic-id" : null);
+
+		await vm.CheckConnectivityAndGoToLoginCommand.ExecuteAsync(Silo);
+
+		auth.Verify(x => x.Authenticate(It.IsAny<SavedServer>(), It.IsAny<SavedUser>(), It.IsAny<CancellationToken>()), Times.Never); // not Den's sign-in
+		_navigation.Verify(x => x.NavigateTo(It.IsAny<string>(), It.IsAny<object?>(), It.IsAny<bool>()), Times.Never);
+		Assert.True(vm.Silo.IsOpen);
+		Assert.Equal(Silo, vm.Silo.SiloAddress);
+		Assert.Equal(SelectServerViewModel.AnotherServerAt("Den"), vm.Silo.ErrorMessage);
+		Assert.Equal("This address now leads to a different server from the saved “Den”. Sign in to add it as a new server; “Den” stays in the list until you remove it.", vm.Silo.ErrorMessage);
+		Assert.DoesNotContain("Jellyfin", vm.Silo.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+		Assert.DoesNotContain("your server", vm.Silo.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+		Assert.Empty(vm.Silo.Username); // never Den's name: another server's sign-in
+		Assert.False(vm.IsConnecting);
+
+		// the sign-in that works there saves a new server, never Den with another server's session
+		var attic = vm.Silo.BuildServer(Silo, "attic-id", "Attic");
+		Assert.NotSame(den, attic);
+		Assert.Equal(("attic-id", "Attic", Silo), (attic.Id, attic.DisplayName, attic.LocalUrl));
+		vm.Silo.CommitServer(attic, Silo);
+		await Until(() => _servers.Count == 2);
+		Assert.Equal(("srv", "Den"), (den.Id, den.DisplayName)); // Den as it was
+		Assert.Single(den.Users);
+
+		// typed again: the new one opens (its id is Silo's there), with no "different server" words
+		await vm.Silo.CancelCommand.ExecuteAsync(null);
+		Assert.False(vm.Silo.IsOpen);
+		await vm.CheckConnectivityAndGoToLoginCommand.ExecuteAsync(Silo);
+		Assert.True(vm.Silo.IsOpen);
+		Assert.Equal("", vm.Silo.ErrorMessage);
+	}
+
+	// the review's Minor 2: a row added in 1.10 through Silo's layer, at the same address, has the layer's id: never "a different server"
+	[Theory]
+	[InlineData(null)]          // its kept session never resumed natively: no Silo id read yet
+	[InlineData("native-id")]   // resumed natively once: Silo's own id read
+	public async Task ARowAddedIn110ThroughTheLayer_IsTheSameServer_AndANativeSignInNeverAddsASecondRow(string? keptId)
+	{
+		const string Silo = "http://127.0.0.1:18291";
+		var user = Kept(Silo, keptId);
+		var den = new SavedServer { Id = "layer-id", DisplayName = "Den", LocalUrl = Silo, SiloUrl = Silo, Users = [user], LastUser = "qa" };
+		_servers.Add(den);
+		var auth = new Mock<IJellyfinAuthenticationService>();
+		auth.Setup(x => x.Authenticate(den, It.IsAny<SavedUser>(), It.IsAny<CancellationToken>())).ReturnsAsync(false); // its session ended on Silo:
+		auth.SetupGet(x => x.NativeSignInNeeded).Returns(true);                                                          // Silo's own sign-in, for Den
+		var vm = Page(auth.Object);
+		vm.SiloIdentity = (_, _) => Task.FromResult<string?>("native-id");
+
+		await vm.CheckConnectivityAndGoToLoginCommand.ExecuteAsync(Silo);
+
+		auth.Verify(x => x.Authenticate(den, It.IsAny<SavedUser>(), It.IsAny<CancellationToken>()), Times.Once); // Den, as its row opens
+		Assert.True(vm.Silo.IsOpen);
+		Assert.Equal("qa", vm.Silo.Username); // Den's own sign-in, with its name
+		Assert.DoesNotContain("different server", vm.Silo.ErrorMessage, StringComparison.Ordinal);
+
+		// the native sign-in there is saved into Den, never a second row
+		var built = vm.Silo.BuildServer(Silo, "native-id", "Den");
+		Assert.Same(den, built);
+		vm.Silo.CommitServer(built, Silo);
+		await Task.Delay(50);
+		Assert.Single(_servers);
+	}
+
+	[Fact]
+	public async Task ASavedSiloAddress_WhoseIdCantBeRead_OrCantBeTold_OpensTheSavedServerAsBefore()
+	{
+		var user = new SavedUser { Username = "qa", Kind = ServerSessionKind.Silo, Silo = [1] };
+		var den = new SavedServer { Id = "srv", DisplayName = "Den", LocalUrl = Silo, SiloUrl = Silo, Users = [user], LastUser = "qa" };
+		_servers.Add(den);
+		var auth = new Mock<IJellyfinAuthenticationService>();
+		auth.Setup(x => x.Authenticate(den, user, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+		var vm = Page(auth.Object);
+		vm.IdentityTimeout = TimeSpan.FromMilliseconds(100);
+		vm.SiloIdentity = async (_, ct) => { await Task.Delay(Timeout.Infinite, ct); return "attic-id"; }; // no answer in time
+
+		await vm.CheckConnectivityAndGoToLoginCommand.ExecuteAsync(Silo);
+		auth.Verify(x => x.Authenticate(den, user, It.IsAny<CancellationToken>()), Times.Once);
+
+		// a server added in 1.10 by its layer's address has the layer's id: another id at its Silo address can't be told from it
+		var layer = new SavedServer { Id = "layer-id", DisplayName = "Old den", LocalUrl = "http://silo.test:8296", SiloUrl = "http://silo.test:8291", Users = [user], LastUser = "qa" };
+		_servers.Add(layer);
+		auth.Setup(x => x.Authenticate(layer, user, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+		vm.SiloIdentity = (_, _) => Task.FromResult<string?>("native-id");
+		await vm.CheckConnectivityAndGoToLoginCommand.ExecuteAsync("http://silo.test:8291");
+		auth.Verify(x => x.Authenticate(layer, user, It.IsAny<CancellationToken>()), Times.Once);
+		Assert.False(vm.Silo.IsOpen);
+	}
+
+	private static async Task Until(Func<bool> condition)
+	{
+		for (var i = 0; i < 200 && !condition(); i++)
+		{
+			await Task.Delay(10);
+		}
+
+		Assert.True(condition());
 	}
 
 	// ---- on S8's fake: Silo's own web page, its system/info hanging, then slow
