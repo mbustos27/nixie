@@ -21,9 +21,10 @@ All of it is drawn by hand from the app's own shapes and colours, with no stock 
 - **The glass card** uses the panel colours in `ui/FluentFin/Styles/Glass.xaml`: the plum tint `#34181D` (noon:
   `#FFF3F1`), a lit top edge, and the text colours `#F8EFF0` / `#D3BFC1` (noon: `#2D0F16` / `#633A41`).
 - **The text** is real text in Segoe UI Variable, with system fonts after it on other systems. The banners say "A
-  Windows Jellyfin client / with mpv playback and four themes"; the social preview only "A Windows Jellyfin client",
-  which still reads when a chat app shows the card about 400 px wide. Check a new version at that size before
-  uploading it.
+  Windows Jellyfin and Silo client / with mpv playback and four themes"; the social preview only "A Windows Jellyfin
+  and Silo client", at 43 px so it ends under the wordmark's E, which still reads when a chat app shows the card about
+  400 px wide. Check a new version at that size before uploading it. Silo is named in plain text only, never with its
+  logo.
 
 ## The palette
 
@@ -50,5 +51,5 @@ backend\.venv\Scripts\python.exe -I tools\backend-bench\hidden_run.py --timeout 
   file:///<repository>/docs/brand/social-preview.svg
 ```
 
-Then save it over `docs/brand/social-preview.png` (keep it under 1 MB; it is about 290 KB) and upload it again on
+Then save it over `docs/brand/social-preview.png` (keep it under 1 MB; it is about 300 KB) and upload it again on
 GitHub: **Settings › General › Social preview › Edit › Upload an image**.

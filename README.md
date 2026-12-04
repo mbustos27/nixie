@@ -1,7 +1,7 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/brand/banner-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/brand/banner-light.svg">
-  <img alt="Nixie: a Windows Jellyfin client with mpv playback and four themes"
+  <img alt="Nixie: a Windows Jellyfin and Silo client with mpv playback and four themes"
     src="docs/brand/banner-dark.svg" width="100%">
 </picture>
 
@@ -12,9 +12,28 @@
     src="https://img.shields.io/github/license/mbustos27/nixie?style=flat-square&label=licence&labelColor=1A0710&color=BC1E47"></a>
   <a href="https://github.com/mbustos27/nixie#download"><img alt="Platform: Windows 10 and 11"
     src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-BC1E47?style=flat-square&labelColor=1A0710"></a>
+  <a href="#works-with-silo"><img alt="Silo: native, since Nixie 1.11"
+    src="https://img.shields.io/badge/Silo-native-BC1E47?style=flat-square&labelColor=1A0710"></a>
 </p>
 
-**Nixie is a Windows app for the Jellyfin server you use: browse in four glassy themes, and play in mpv in its own window.**
+**Nixie is a Windows app for the Jellyfin or Silo server you use: browse in four glassy themes, and play in mpv in its
+own window.** On a Silo server it speaks Silo's own API, with no Jellyfin address needed; on a Jellyfin server it works
+as it always has.
+
+## Works with Silo
+
+Since 1.11, Nixie works natively with Silo servers, beside Jellyfin:
+
+- **Sign in at the Silo server's own address**, for example `https://silo.example.com`: with a password, a code you
+  approve on another device, or a profile (PIN profiles too). "Who's watching?" switches profiles without signing in
+  again.
+- **Everything after that runs on Silo's own API:** Home, libraries, search, the item pages, collections, playback and
+  progress. Nixie never asks for a Jellyfin address.
+- **What you had carries over:** the library index, the Journal, learned skips and saved collections keep working.
+- **Jellyfin servers work as before,** and so does a Silo server added by its Jellyfin-compatible address.
+
+Checked on a local Silo test server. What's still open on Silo is in [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md).
+Nixie is an independent app: it is not made, endorsed or certified by Silo's developers.
 
 ## Download
 
@@ -29,11 +48,7 @@ SmartScreen asks the first time (**More info → Run anyway**). Your settings an
 What's new: [CHANGELOG.md](CHANGELOG.md).
 Watching on a TV instead? See [Nixie on your TV](#nixie-on-your-tv).
 
-**Servers:** Nixie works with Jellyfin servers and, since 1.11, natively with Silo servers. Type a Silo server's own
-address, for example `https://silo.example.com`: Nixie signs in to Silo with your password, a code you approve on another
-device, or a profile (PIN profiles too), and from then on uses only Silo's own API, with no Jellyfin address. A Silo
-server added by its Jellyfin-compatible address works as a Jellyfin server, as before. Checked on a local Silo test
-server.
+**Servers:** Jellyfin, and Silo natively since 1.11 ([Works with Silo](#works-with-silo)).
 
 ## The four themes
 
@@ -156,12 +171,22 @@ public-domain and Creative Commons films (credits below).
 
 ## Nixie on your TV
 
-[Nixie for TV](https://github.com/mbustos27/nixie-tv) is a separate app for Android TV and Google TV. It brings the
-Drive-in, Cinematic and Editorial themes to the big screen, with a player built for the remote, and is based on
-[Glacier](https://github.com/Glacier-Jellyfin/glacier-androidtv).
+[Nixie for TV](https://github.com/mbustos27/nixie-tv) is a separate app for Android TV and Google TV, and it works with
+Jellyfin and Silo servers too. It brings the Drive-in, Cinematic and Editorial themes to the big screen, with a player
+built for the remote, and is based on [Glacier](https://github.com/Glacier-Jellyfin/glacier-androidtv).
 
 To install it, open Downloader on the TV and enter **`6673217`**, or type `is.gd/nixietv`. Its releases, source and
 issues live in [mbustos27/nixie-tv](https://github.com/mbustos27/nixie-tv).
+
+## What's next
+
+- **Nixie for TV 1.1:** native Silo on the TV, with no Jellyfin address needed.
+- **The player** (on hold): a floating picture-in-picture player and chapters.
+- **Social features** (on hold): friends and suggestions through the shared server.
+- **A Rust rewrite spike** (not scheduled).
+
+For dates, see [What's Next for Nixie](https://claude.ai/artifact/3yHm5yJ1yyETe52qbJQDt5), updated with every release.
+The full working notes are in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Outside services
 
@@ -243,9 +268,9 @@ Nixie combines [FluentFin](https://github.com/insomniachi/FluentFin)'s WinUI 3 i
 [jellyfin-mpv-shim](https://github.com/jellyfin/jellyfin-mpv-shim) as its playback engine: you browse in Nixie, and
 video plays in mpv inside Nixie's own window. The server sees a single session, Nixie's.
 
-This is a personal project. It is not affiliated with FluentFin, Jellyfin or mpv. It is tested by automated suites
-against a fake server and in daily use against a real Jellyfin server; [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md)
-says what is still unverified.
+This is a personal project. It is not affiliated with FluentFin, Jellyfin, Silo or mpv. It is tested by automated
+suites against a fake server and a local Silo test server, and in daily use against a real Jellyfin server;
+[docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md) says what is still unverified.
 
 ## Credits and licence
 
