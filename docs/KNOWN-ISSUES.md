@@ -174,6 +174,38 @@ runs post keys and cannot move the real cursor or hear sound).
     its reason and count, and its badges; the button as "Newest first, switch to oldest first", and the new words after
     a press (off-screen runs read the UI Automation names, not what Narrator says): not run, for the owner.
 
+## Nixie 1.11: Silo, fully native
+Released 2026-12-03 at 11:40 PM (`3fedc315`, tag `v1.11.0`). On a Silo server, Nixie uses only Silo's own API (`/api/v2`),
+with no request to its Jellyfin layer. The streams were planned in `briefs\silo-plan.md` ("Phase 3: native") and
+`briefs\111-plan.md`: S0 the seam, S1 sign-in, S2 the catalog, S3 the library index, S4 Home, S5 playback, S6 the player's
+bridge, S7 live updates, S8 the test server's Silo API, S9 pictures, then integration. Each was reviewed and its findings
+fixed. Silo's Jellyfin-layer ids are computed from its native ids, so the index, Journal, skips and saved collections carry
+over (42 of 42 matched on the QA server).
+
+**The owner's test builds:** b1 found that typing a Silo server's own address could fail to open Silo's sign-in (the check
+shared one 10 s budget; it logged nothing). b2 opens Silo's sign-in on a Silo page or a saved Silo address even when
+`system/info` fails, follows one same-host redirect, accepts Silo's JSON whatever its content type, logs every outcome, and
+the gate gained `silo111-add-slow`.
+
+**Gate:** 133 of 144 jobs, with 22 new Silo checks. The misses were these:
+- the 2560 x 1440 monitor wasn't available, so 8 row checks at full size didn't run at that size;
+- `menus` and `back` in Classic passed when rerun; the Back run hit the close crash in `coreclr.dll` at `0x35916f`, known
+  since 1.6 and not seen since 2026-11-24;
+- `silo111-tracks` couldn't open the player's menus on the release package, which can't move the pointer. It now runs on
+  the gate's dev build (`Dev = $true`) and passed 17 of 17.
+
+**Left (1.11.1 or later):**
+- **Two windows of one copy:** a stale save from one window can still overwrite newer tokens on disk.
+- **A play longer than 24 hours** can stop when its stream link runs out (`StreamRefreshed` isn't wired yet).
+- **Quick Connect on a Silo server** approves Silo's own codes, not other Jellyfin apps' six-digit codes.
+- **Going back to 1.10.1** needs one new sign-in there (`docs\SILO-NATIVE.md`).
+- **A saved Silo address that now points to another server** can't be re-added by typing it; remove its row first.
+- **The 1.10 layer token** stays valid but unused on Silo (Nixie never contacts the layer).
+- **Hide from Next up** works in the client but has no menu entry.
+- **People-based rows** on a new large library fill from played and favourite titles first, then at 600 titles an hour.
+- **Silo's own playback refusals** that the OpenAPI doesn't name (`stale_sample`, `paused_timeout`) are handled from
+  what the QA server answered.
+
 ## Nixie 1.10: Silo
 Released 2026-12-01 at 9:47 PM (`547dfca4`, tag `v1.10.0`). It has three streams, each reviewed and fixed:
 - **B0 and B1,** the kept Silo session and Silo's catalog in the index. Their review found 2 Majors, both fixed: a native

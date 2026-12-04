@@ -34,6 +34,9 @@ Silo, fully native: on a Silo server, Nixie works at the server's own address al
   - the audio and quality check couldn't open the player's menus on the release package. Run on the gate's own build,
     which can move the pointer, it passed 17 of 17: Audio > Japanese and Quality > 480p each made a new plan on Silo and
     the video went on.
+- The upgrade, in Windows Sandbox as a standard user, right after publishing (11:40 to 11:54 PM): passed, every check.
+  1.11.0 installs over 1.10.1 and keeps its data; Restart to update installs quietly and opens Nixie again; and 1.10.1's
+  own Restart to update brings 1.11.0, which says "Updated".
 
 **Known issues:**
 
