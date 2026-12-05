@@ -174,6 +174,55 @@ runs post keys and cannot move the real cursor or hear sound).
     its reason and count, and its badges; the button as "Newest first, switch to oldest first", and the new words after
     a press (off-screen runs read the UI Automation names, not what Narrator says): not run, for the owner.
 
+## Nixie 1.12: Silo extras
+Released 2026-12-04 at 8:51 PM (`8bc5c43f`, tag `v1.12.0`). Five of Silo's own features, each only on a Silo server, planned
+in `briefs\112-plan.md`: B4 ratings synced with Silo, B5 Save as a Silo collection and Silo's library collections, B6 the
+watchlist, B7 Silo's seasonal picks, B8 Hide from Next up with Undo. Jellyfin servers are unchanged. Each stream was
+reviewed; the merged review (one Major, six Minors) and the bug hunt (`sg112-rel-bughunt.md` beside the worktrees: two
+Majors, nine Minors, four nits) were fixed in three streams, and the parts together were reviewed again.
+
+**Gate:** 148 of 157 jobs on the release package, with new checks for each of B4 to B8. The misses:
+- the 2560 x 1440 monitor was off (this PC's display was 1920 x 1080), so the 8 row checks at full size didn't run at that
+  size. The owner: "No, publish first". `rows` and `rows190` in all four themes run on the same package once the monitor
+  is on; any miss becomes a 1.12.1 fix;
+- `silo-noplay` in Drive-in: the player page stayed black for 8 s under load instead of saying the film can't play. It
+  passed twice alone; 1.12 didn't change the player page. Shot: `_verify1120b\Gate\runs\silo-noplay\DriveIn\shots\02-noplay.png`.
+
+Two misses on the way were settled before publishing:
+- `scroll190` in Editorial found a real pause (up to 2 s) on the Collections page's first scroll on a busy PC: Editorial's
+  genre strip kept all 190,992 items. A per-genre digest fixed it (`bda1dedd`; Editorial's memory from about 3.4 GB to
+  1.35 GB; its longest frame then 57 ms), and `scroll190` gained a heap check (`SC_HEAP_MB`, 1,000 MB).
+- `silo112-hide` in Editorial counted 2 requests where 1 was wanted: Windows stepped the PC clock back 1.92 s at 3:41:46 PM
+  (Kernel-General event 1) inside the check's request window. It passed 4 of 4 rerun.
+
+Its Sandbox upgrade test from 1.11.2 passed right after publishing (8:51 to 9:05 PM, all 3 legs; the reopened 1.12.0 logged
+"Updated").
+
+**1.12.1** (queued, beside the next release):
+- **Major:** the black player page above, when a film can't play on a busy PC. The title bar's Nixie button still leads
+  Home.
+- **The gate:** a dev-build hook that sizes the window as the 2560 monitor would (`WM_GETMINMAXINFO`), so the row checks
+  run with the monitors off, the normal gate step from now on (the owner: "just simulate 2k"); request checks that don't
+  trust the PC clock; the fake's watchlist settings (B6) settable from a gate run.
+- **Words:** a refused played or favourite toggle still says to check this PC's connection when the server answered (on
+  Jellyfin and on Silo: `ItemUserData.RefusedText`); 1.12's "refused it" and "busy just now" words cover Silo's new
+  features only.
+- **Minor, older (1.11):** a genre read that starts under one sign-in keeps reading under the next and caches under the
+  first one's key (check `SignInState.Generation` per page).
+- **Minor:** when the last title leaves Home's watchlist row, the keyboard lands on the next row's See all.
+- **Speed:** WinUI full collections every 10 to 40 s during the first library index read, up to 0.8 s (all themes); the
+  genre read still pulls about 327 MB of JSON beside the index; collections/server and collections are read 8 times in a
+  second on a first start (no shared read; Jellyfin's box sets the same).
+- **Small:** a show that comes back by being watched still offers Show again (harmless); the watchlist marks' list is never
+  pruned on Jellyfin; `scroll190`'s "end reached" and keys rows are flaky under load; a non-number `SC_HEAP_MB` stops the
+  script; `EditorialThemeTests`' Clear() can race `LibraryPageReaderTests`; no fixture with a full tie in the genre digest.
+
+**Left (later):**
+- **No list of hidden shows on the server:** Silo's API has no read for home dismissals, so Nixie keeps each profile's hides
+  on this PC. A show hidden from another app or PC can't be shown again from Nixie until an episode is played.
+- **Not checked:** whether Silo passes each rating on to a watch service. (The bug hunt's other open items, the age-limit
+  path and Editorial's hide by gamepad, are gate checks now.)
+
 ## Nixie 1.11: Silo, fully native
 Released 2026-12-03 at 11:40 PM (`3fedc315`, tag `v1.11.0`). On a Silo server, Nixie uses only Silo's own API (`/api/v2`),
 with no request to its Jellyfin layer. The streams were planned in `briefs\silo-plan.md` ("Phase 3: native") and
@@ -202,7 +251,7 @@ the gate gained `silo111-add-slow`.
 Its review's six Minors were fixed too. Its gate was 134 of 145: the 2560 monitor was unavailable, Back was slow under
 load, and a restart check missed under load and passed 40 of 40 when rerun. Its Sandbox upgrade from 1.11.0 passed.
 
-**1.11.2** (in its release run) carries the following:
+**1.11.2** (released 2026-12-04 at 8:39 AM, `68235451`, tag `v1.11.2`) carries the following:
 - a profile given a stricter age limit rebuilds its index at once;
 - a Silo session is stopped when mpv can't load a replan Silo accepted;
 - the fake's replan refusal, with the gate cases `silo111-replan-refused` and `silo111-replan-lost`.
@@ -212,7 +261,7 @@ load, and a restart check missed under load and passed 40 of 40 when rerun. Its 
 - **Going back to 1.10.1** needs one new sign-in there (`docs\SILO-NATIVE.md`).
 - **A saved Silo address that now points to another server** can't be re-added by typing it; remove its row first.
 - **The 1.10 layer token** stays valid but unused on Silo (Nixie never contacts the layer).
-- **Not an issue, a feature coming in 1.12:** Silo's home dismissals (B8) are in `SiloClient.Home` but not wired up in
+- **Not an issue, shipped in 1.12.0 (its section):** Silo's home dismissals (B8) are in `SiloClient.Home` but not wired up in
   1.11. Nixie never had "Hide from Next up" (not on Jellyfin either), and Silo's dismissal hides the whole show from
   both Continue watching and Next up and can tell a connected watch service (Trakt) the show was dropped. The owner
   chose it for 1.12, "Silo extras" (2026-12-04), with words that say exactly that, and Undo.

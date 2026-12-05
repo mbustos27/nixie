@@ -54,6 +54,7 @@ Silo extras: five of Silo's own features, on Silo servers only. Jellyfin servers
     on);
   - one no-play check in Drive-in, where the player page stayed black, with no words, for 8 seconds under load. It
     passed twice when rerun alone. 1.12 didn't change the player page; it's in Known issues.
+- The upgrade, in Windows Sandbox as a standard user, right after publishing (8:51 to 9:05 PM): passed, every check.
 
 **Known issues:** as in 1.11.2, and:
 - **Rarely, on a busy PC,** a film that can't play can leave the player page black for a while instead of saying why.
