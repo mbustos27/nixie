@@ -174,6 +174,44 @@ runs post keys and cannot move the real cursor or hear sound).
     its reason and count, and its badges; the button as "Newest first, switch to oldest first", and the new words after
     a press (off-screen runs read the UI Automation names, not what Narrator says): not run, for the owner.
 
+## Nixie 1.12.1: posters on Silo
+Released 2026-12-05 at 3:52 AM (`b826dc5e`, tag `v1.12.1`), out of turn as a Blocker fix. The owner's first real use of
+native Silo on desktop (1.12.0, 2026-12-04 at 11:50 PM) showed almost every card blank. Their Silo hands out TMDb's and
+TVDB's own picture addresses unsigned (413 of their 415 noted addresses), and `SiloArtKeeper` (new in 1.11) took each
+unsigned address for a saved one to sign again: it read the item again instead of fetching the picture (at most 400 an
+hour, the log's "400 this hour already"), got the same address back and gave up. The fake signed every picture, so no test
+or gate had seen an unsigned one. The fix fetches an unsigned address as it is, with no token, cookie or Silo header, and
+tries a list saved by 1.12.0 as it is first; failed picture requests are logged by host and reason only. The fake can serve
+pictures from a second host (`silo111-images-outside`, in the basics gate; 1.12.0 shows no picture there). Sign-out no
+longer warns about a missing hidden-shows folder. Nixie for TV 1.1.0 passes absolute picture addresses to its loader
+unchanged (code read, not checked on a real Silo).
+
+**Gate:** 154 of 159 jobs, with the 2560 monitor on, so `rows` and `rows190` ran at full size and passed in all four themes
+(1.12.0's missing 8; `rows` in Classic on its rerun). The misses:
+- `rows` in Classic: the gate's Debug build crashed in `Microsoft.UI.Xaml.dll` (0xc000027b at 0x3a9dbd, during `ScrollPage`,
+  "Unrecognized error"), the signature seen 9 times in 14 days since 1.7.3, under load. It passed 55 of 55 alone.
+- `back` in Cinematic (4,559 ms, 4,304 of them putting the season page's place back), Drive-in and Editorial (1,276 to
+  1,446 ms), against 1,200, with no requests after Back. Each passed 38 of 38 alone.
+- `silo112-hide` in Cinematic: after A on the notice's Undo, Silo takes the Undo (one DELETE, 204), but Up next shows an
+  empty space where the show's card should be, and the keyboard lands on the next card. It fails the same way alone and
+  on the 1.12.0 package with 1.12.0's harness at this window size (2576 x 1408; it passed at 1920 in 1.12.0's gate), so
+  1.12.1 didn't cause it. Shot: `_verify1121-rerun-hide\runs\silo112-hide\Cinematic\shots\09-silo112-hide-pad-a.png`.
+
+The review found nothing to hold the release. Its Sandbox upgrade test from 1.12.0 passed right after publishing (3:52 to
+4:06 AM, all 3 legs; the reopened 1.12.1 logged "Updated").
+
+**1.12.2** adds to the queue below:
+- **Major (1.12.0, B8):** the empty space in Up next after the gamepad's Undo in Cinematic on a very wide window, above.
+- **From the review (Minors):** a Silo-hosted picture saved by 1.12.0 is signed again only on 401, 403, 404 or 410; any
+  other refusal leaves it blank until the page reads it again (count any 4xx when it isn't known whether it was public).
+  The gate's list of sign-in headers misses `x-silo-device-id` and `x-silo-device-name` (check `x-silo-*` and
+  `x-profile-*` by prefix; the app sends none today). `Newer()`'s unsigned path and a refused 1.12.0-saved outside address
+  have no test. `open` isn't worked out again when the address changes (`SiloArtKeeper.cs:247`).
+- **Nits:** a refused public address is asked again at each load (one GET, no item read); picture requests send no
+  User-Agent (TMDb and TVDB don't need one today).
+- **TV 1.2:** a guard test that loads an unsigned picture from a second local host through the app's image loader, with no
+  Authorization header (TV's fakes serve same-host signed pictures, and its live tests never fetch one).
+
 ## Nixie 1.12: Silo extras
 Released 2026-12-04 at 8:51 PM (`8bc5c43f`, tag `v1.12.0`). Five of Silo's own features, each only on a Silo server, planned
 in `briefs\112-plan.md`: B4 ratings synced with Silo, B5 Save as a Silo collection and Silo's library collections, B6 the
@@ -184,7 +222,7 @@ Majors, nine Minors, four nits) were fixed in three streams, and the parts toget
 **Gate:** 148 of 157 jobs on the release package, with new checks for each of B4 to B8. The misses:
 - the 2560 x 1440 monitor was off (this PC's display was 1920 x 1080), so the 8 row checks at full size didn't run at that
   size. The owner: "No, publish first". `rows` and `rows190` in all four themes run on the same package once the monitor
-  is on; any miss becomes a 1.12.1 fix;
+  is on; any miss becomes a 1.12.1 fix. Done in 1.12.1's gate with the monitor on: all passed (its section);
 - `silo-noplay` in Drive-in: the player page stayed black for 8 s under load instead of saying the film can't play. It
   passed twice alone; 1.12 didn't change the player page. Shot: `_verify1120b\Gate\runs\silo-noplay\DriveIn\shots\02-noplay.png`.
 
@@ -198,7 +236,7 @@ Two misses on the way were settled before publishing:
 Its Sandbox upgrade test from 1.11.2 passed right after publishing (8:51 to 9:05 PM, all 3 legs; the reopened 1.12.0 logged
 "Updated").
 
-**1.12.1** (queued, beside the next release):
+**1.12.2** (queued, beside the next release; renumbered 2026-12-05, when 1.12.1 became the poster fix, its section above):
 - **Major:** the black player page above, when a film can't play on a busy PC. The title bar's Nixie button still leads
   Home.
 - **Major, likely since 1.11 (found in the owner's own 1.12.0 log, 2026-12-04 11:46 to 11:54 PM):** after a switch from a
@@ -210,9 +248,8 @@ Its Sandbox upgrade test from 1.11.2 passed right after publishing (8:51 to 9:05
   fresh native sign-in and never switch. Fix: stop the Jellyfin socket on sign-out and when a native Silo sign-in takes
   over. Check: a harness row for a Jellyfin sign-in, sign-out, then native Silo, with no Jellyfin socket attempt after the
   switch.
-- **Minor (the same log):** on a first native sign-in to a big library, "[silo-art] not reading an item again for its
-  pictures: 400 this hour already" came 3.5 minutes in, so posters can stay blank for up to an hour. Check the cap against
-  a first sign-in's real need, or read what's on screen first.
+- **Fixed in 1.12.1 (the same log):** "[silo-art] not reading an item again for its pictures: 400 this hour already", 3.5
+  minutes into a first native sign-in. It wasn't the cap: each blank poster cost an item read (1.12.1's section).
 - **The gate:** a dev-build hook that sizes the window as the 2560 monitor would (`WM_GETMINMAXINFO`), so the row checks
   run with the monitors off, the normal gate step from now on (the owner: "just simulate 2k"); request checks that don't
   trust the PC clock; the fake's watchlist settings (B6) settable from a gate run.
@@ -227,9 +264,8 @@ Its Sandbox upgrade test from 1.11.2 passed right after publishing (8:51 to 9:05
   second on a first start (no shared read; Jellyfin's box sets the same).
 - **Small:** a show that comes back by being watched still offers Show again (harmless); the watchlist marks' list is never
   pruned on Jellyfin; `scroll190`'s "end reached" and keys rows are flaky under load; a non-number `SC_HEAP_MB` stops the
-  script; `EditorialThemeTests`' Clear() can race `LibraryPageReaderTests`; no fixture with a full tie in the genre digest;
-  on sign-out, "The hidden shows' note couldn't be removed (DirectoryNotFoundException)" for `HiddenShows\<hash>.json`
-  (B8: a missing folder should count as already removed, with no warning; the owner's log).
+  script; `EditorialThemeTests`' Clear() can race `LibraryPageReaderTests`; no fixture with a full tie in the genre digest.
+  (The sign-out warning about a missing hidden-shows folder, from the owner's log, was fixed in 1.12.1.)
 - **To look at (the owner's log):** Silo said its contract differs from the one Nixie was built against (a newer server
   build; used as `api_major` 2), so diff the OpenAPI against the current Silo build. On the first native sign-in, the
   titles pass took 126.5 s for 191,500 titles in 200 requests, and the people pass kept 558 of 191,028, so More from and

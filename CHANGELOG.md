@@ -35,6 +35,7 @@ A fix release: posters on Silo.
   - the row check in Classic, where the gate's test build closed with a WinUI error seen before (since 1.7.3) while the
     PC was busy, and Back's timing in three themes under load (up to 4.6 seconds). Each passed when rerun alone;
   - one gamepad Undo step in Cinematic, which fails the same way on 1.12.0 at this window size. It's in Known issues.
+- The upgrade, in Windows Sandbox as a standard user, right after publishing (3:52 to 4:06 AM): passed, every check.
 
 **Known issues:** as in 1.12.0, and:
 - **In Cinematic on a very wide window,** a show brought back with the gamepad's Undo can leave an empty space in Up next
