@@ -263,6 +263,9 @@ public sealed class PageRefreshTests
 		Assert.Contains("ThemeAnchors.Capture(shown)", run);
 		Assert.Contains("anchors.RestoreAfterRefresh(fresh, RestoreWithin,", run);
 		Assert.Contains("cache.MarkStale()", run);
+		// 1.12 bug hunt m5: R reads the watchlist again (the list kept ten minutes is forgotten: SiloWatchlistTests.TheList_IsKeptTenMinutes_…)
+		Assert.True(run.IndexOf("Core.Services.Watchlists.MarkStale();", StringComparison.Ordinal) is var stale and > 0
+			&& stale < run.IndexOf("if (page is not { } fresh)", StringComparison.Ordinal), "R doesn't forget the watchlist read");
 		Assert.Equal("Refreshed", PageRefresh.Announcement);
 		Assert.Contains("case AppShortcut.Refresh:\n\t\t\t\t\treturn PageRefresh.Run();", Source("Services", "WindowShortcuts.cs").Replace("\r\n", "\n"));
 	}

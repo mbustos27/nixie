@@ -92,6 +92,20 @@
             Fails173 = '1.7.3: Editorial''s film page shows Play and an Audio picker behind "Couldn''t load this movie" (rvoff-e); its restarts open the server page (Quick Connect forgotten)'
         }
         @{
+            # 1.9's own check (the review of wip/190-text, item 8), in no manifest until 1.12: test_gate's "every then-19x check is in a manifest"
+            Id       = 'minimise-pause'
+            Class    = 8
+            Owner    = 'g4'
+            What     = 'design rule 5: minimised as the user minimises it, Nixie''s background work pauses (its log says so, naming the minimise) and stays paused while minimised; restored, it goes again'
+            Kind     = 'then'
+            Then     = 'tools\ui-harness\offscreen\then-190-minimise.ps1'
+            Steps    = 'home'
+            Themes   = @('Classic')   # the pause is the whole app's, not a theme's
+            Sizes    = 'none'
+            Minutes  = 4
+            Fails173 = 'not revert-run: 1.7.3 had no background gate (1.9 added it)'
+        }
+        @{
             Id       = 'player-hud'
             Class    = 6
             Owner    = 'g4'

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <!--
     Nixie 1.4.0 (the UX review's X18, item 13): a library's list view, one row a title: a small poster, the title, its year,
-    length and kind, and whether it is watched. One keyboard stop (Enter and Space open it), one Narrator element named as
+    length and kind, and whether it is watched (and, on a Silo sign-in, on the watchlist: 1.12). One keyboard stop (Enter and Space open it), one Narrator element named as
     the card is ("Bridge of Avalon, 2023, watched"), a click anywhere opens it.
 -->
 <UserControl
@@ -54,14 +54,28 @@
                 TextTrimming="CharacterEllipsis"
                 TextWrapping="NoWrap" />
         </StackPanel>
-        <FontIcon
+        <StackPanel
             Grid.Column="2"
             Margin="0,0,8,0"
             VerticalAlignment="Center"
-            AutomationProperties.AccessibilityView="Raw"
-            FontSize="16"
-            Foreground="{ThemeResource GlassTextSecondaryBrush}"
-            Glyph="&#xE73E;"
-            Visibility="{x:Bind local:LibraryListRow.WatchedVisibility(Model.Dto), Mode=OneWay}" />
+            Orientation="Horizontal"
+            Spacing="12">
+            <!--  1.12 bug hunt (q3): "On your watchlist" (a Silo sign-in only; the row's name says it), the cards' glyph, following the marks  -->
+            <FontIcon
+                x:Name="WatchlistGlyph"
+                local:WatchlistMark.ItemId="{x:Bind Model.Dto.Id, Mode=OneWay}"
+                AutomationProperties.AccessibilityView="Raw"
+                FontSize="16"
+                Foreground="{ThemeResource GlassTextSecondaryBrush}"
+                Glyph="&#xE728;"
+                ToolTipService.ToolTip="On your watchlist"
+                Visibility="Collapsed" />
+            <FontIcon
+                AutomationProperties.AccessibilityView="Raw"
+                FontSize="16"
+                Foreground="{ThemeResource GlassTextSecondaryBrush}"
+                Glyph="&#xE73E;"
+                Visibility="{x:Bind local:LibraryListRow.WatchedVisibility(Model.Dto), Mode=OneWay}" />
+        </StackPanel>
     </Grid>
 </UserControl>

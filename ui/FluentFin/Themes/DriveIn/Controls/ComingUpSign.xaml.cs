@@ -137,23 +137,103 @@ public sealed partial class ComingUpSign : UserControl
 		EmptyText.Visibility = empty is null ? Visibility.Collapsed : Visibility.Visible;
 	}
 
+	/// <summary>
+	/// The board's entries from <see cref="Items"/>. Nixie 1.12 (silo, B8: the review's Minor 4): the entries already on the board are filled
+	/// again in place, as a row's repeater reuses its cards, so an entry that leaves (a show hidden from its menu) hands the keyboard to the one
+	/// that takes its place: the menu, closing, gives the keyboard back to the same button, now that entry. When the board gets shorter, the
+	/// entry with the keyboard is kept (at the new last place) and another one goes. They were made again each time, so the keyboard, given
+	/// back to a button no longer on the board, went to the screen's Resume.
+	/// </summary>
 	private void BuildEntries()
 	{
-		Entries.Children.Clear();
 		var wide = _layout?.Wide ?? true;
 		var items = (Items ?? []).Take(DriveInHome.SignEntries(wide)).ToList();
+		var shown = Entries.Children.OfType<Button>().ToList();
+		while (shown.Count > items.Count)
+		{
+			var gone = GoneIndex(shown.Count, items.Count, _keyboardAt);
+			Entries.Children.Remove(shown[gone]);
+			shown.RemoveAt(gone);
+			if (_keyboardAt > gone)
+			{
+				_keyboardAt--;
+			}
+		}
+
 		for (var i = 0; i < items.Count; i++)
 		{
-			var entry = Entry(items[i].Dto, wide);
+			var entry = i < shown.Count ? shown[i] : NewEntry();
+			Fill(entry, items[i].Dto, wide);
 			AutomationProperties.SetPositionInSet(entry, i + 1);
 			AutomationProperties.SetSizeOfSet(entry, items.Count);
-			Entries.Children.Add(entry);
+			if (i >= shown.Count)
+			{
+				Entries.Children.Add(entry);
+			}
 		}
 
 		UpdateLink();
 	}
 
-	private static Button Entry(Jellyfin.Sdk.Generated.Models.BaseItemDto dto, bool wide)
+	// 1.12 (B8): the entry the keyboard is on, or whose menu is open (its place on the board); -1 once the keyboard went elsewhere on the page
+	private int _keyboardAt = -1;
+
+	/// <summary>
+	/// 1.12 (B8): which of <paramref name="shown"/> entries goes when the board is to show <paramref name="wanted"/> (fewer): the last, unless the
+	/// keyboard is on an entry past the new end (<paramref name="keyboardAt"/>): then the one at the new last place goes, and the entry with the
+	/// keyboard, filled again, takes that place.
+	/// </summary>
+	internal static int GoneIndex(int shown, int wanted, int keyboardAt) =>
+		keyboardAt >= wanted && keyboardAt < shown && wanted > 0 ? wanted - 1 : shown - 1;
+
+	/// <summary>The keyboard on the entry of <paramref name="id"/> (an Undo that put it back, from the notice); false when it isn't on the board.</summary>
+	public bool FocusItem(Guid? id)
+	{
+		if (id is null || Entries.Children.OfType<Button>().FirstOrDefault(x => (x.Tag as Jellyfin.Sdk.Generated.Models.BaseItemDto)?.Id == id) is not { } entry)
+		{
+			return false;
+		}
+
+		entry.UpdateLayout();
+		return entry.Focus(FocusState.Keyboard);
+	}
+
+	private Button NewEntry()
+	{
+		var button = new Button { Style = (Style)Application.Current.Resources["DriveInEntryButtonStyle"] };
+		button.Click += (sender, _) =>
+		{
+			if ((sender as Button)?.Tag is Jellyfin.Sdk.Generated.Models.BaseItemDto dto)
+			{
+				App.Commands.DisplayDto(dto);
+			}
+		};
+		button.GotFocus += (sender, _) => _keyboardAt = Entries.Children.IndexOf(sender as UIElement);
+		// to another entry, or into its menu (a popup, not on the page): still the sign's; anywhere else on the page: not any more
+		button.LosingFocus += (_, args) =>
+		{
+			if (args.NewFocusedElement is DependencyObject next && XamlRoot?.Content is { } page && IsUnder(next, page) && !IsUnder(next, Entries))
+			{
+				_keyboardAt = -1;
+			}
+		};
+		return button;
+	}
+
+	private static bool IsUnder(DependencyObject element, DependencyObject ancestor)
+	{
+		for (var node = element; node is not null; node = VisualTreeHelper.GetParent(node))
+		{
+			if (ReferenceEquals(node, ancestor))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	private static void Fill(Button button, Jellyfin.Sdk.Generated.Models.BaseItemDto dto, bool wide)
 	{
 		var grid = new Grid { ColumnSpacing = 14 };
 		grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -218,19 +298,17 @@ public sealed partial class ComingUpSign : UserControl
 			grid.Children.Add(cue);
 		}
 
-		var button = new Button
-		{
-			Content = grid,
-			Style = (Style)Application.Current.Resources["DriveInEntryButtonStyle"],
-			Padding = wide ? new Thickness(12, 9, 12, 9) : new Thickness(10, 7, 10, 7),
-			Tag = dto,
-		};
+		button.Content = grid;
+		button.Padding = wide ? new Thickness(12, 9, 12, 9) : new Thickness(10, 7, 10, 7);
 		var name = DriveInHome.UpNextName(dto);
 		AutomationProperties.SetName(button, name);
 		ToolTipService.SetToolTip(button, name);
-		button.ContextFlyout = new JellyfinFlyoutConverter { IncludePlay = true }.Convert(dto, typeof(object), null!, "") as FlyoutBase;
-		button.Click += (_, _) => App.Commands.DisplayDto(dto);
-		return button;
+		if (!ReferenceEquals(button.Tag, dto) || button.ContextFlyout is null)
+		{
+			button.ContextFlyout = new JellyfinFlyoutConverter { IncludePlay = true }.Convert(dto, typeof(object), null!, "") as FlyoutBase;
+		}
+
+		button.Tag = dto;
 	}
 
 	private void AllLink_Click(object sender, RoutedEventArgs e) => AllRequested?.Invoke(this, EventArgs.Empty);

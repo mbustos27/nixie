@@ -226,7 +226,9 @@ public sealed class CollectionsSettingsViewModel
 
 				// 1.10 (silo, B2; rule 9): More like and For fans of read Silo's recommendations: on, they are read when due; both off, what
 				// the index kept of them goes now (a read under way stops between its requests)
-				if (CollectionSettings.SiloRecsKinds.Contains(kind))
+				// 1.12 (silo, B7): and In season reads Silo's seasonal picks: on, read when due (not again on a day already read: the
+				// review's Minor 5); off, nothing is asked and a read under way lands nothing
+				if (CollectionSettings.SiloRecsKinds.Contains(kind) || kind == SmartCollectionKind.Seasonal)
 				{
 					ViewModels.SmartCollectionServices.Index?.SiloSwitched();
 				}

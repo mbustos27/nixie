@@ -255,9 +255,11 @@ public partial class CollectionsViewModel(IJellyfinClient jellyfinClient, Global
 	[NotifyPropertyChangedFor(nameof(GridDirectionName), nameof(GridDirectionTip), nameof(GridDirectionGlyph), nameof(GridDirectionWords))]
 	public partial bool GridReversed { get; private set; }
 
-	/// <summary>What the grid's order runs by: names A to Z (the server's sets, playlists, franchises), else the list's own sequence.</summary>
+	/// <summary>What the grid's order runs by: names A to Z (the server's sets, playlists, franchises; Silo's sets in Silo's own order), else the list's own sequence.</summary>
 	public OrderRuns GridRuns => Place.Section switch
 	{
+		// 1.12 (silo, B5): Silo's collections come in Silo's own order (the server's owner's, then the profile's), not by name
+		CollectionsSection.Server when Services.SiloCollections.Of(JellyfinClient) is not null => OrderRuns.FirstToLast,
 		CollectionsSection.Server or CollectionsSection.Playlists => OrderRuns.AToZ,
 		CollectionsSection.MadeByNixie when Place.Kind == SmartCollectionKind.Franchise => OrderRuns.AToZ,
 		// 1.9 (the owner: "i dont think the categories should be alphabetical"): For you (the lineup's ranking), or A to Z when chosen

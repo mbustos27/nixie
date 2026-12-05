@@ -19,10 +19,10 @@ public enum HomeSurface
 }
 
 /// <summary>
-/// Nixie 1.11 (silo, S4, B8): a server that keeps Home's hides itself (Silo's <c>home/dismissals/{surface}/{id}</c>). <b>Called from nowhere
-/// for now</b> (the coordinator, S4's review, Major 1): a dismissal drops every card of an episode's show from both rows until it is watched
-/// again, and Silo may send the drop to a connected watch service (dropped-show sync), so Remove from Continue watching clears the resume point
-/// instead, as on Jellyfin. Kept for a later, explicit "Hide from Next up".
+/// Nixie 1.11 (silo, S4, B8): a server that keeps Home's hides itself (Silo's <c>home/dismissals/{surface}/{id}</c>). A dismissal drops every
+/// card of an episode's show from both rows until it is watched again, and Silo may send the drop to a connected watch service (dropped-show
+/// sync), so Remove from Continue watching clears the resume point instead, as on Jellyfin (S4's review, Major 1). 1.12 (B8): called from
+/// Home's explicit "Hide show from Continue watching and Next up" only (<see cref="ViewModels.HomeViewModel.HideShow"/>), whose words say all that.
 /// </summary>
 public interface IHomeDismissals
 {
@@ -478,7 +478,8 @@ public sealed partial class SiloClient : IHomeDismissals
 
 	/// <summary>
 	/// The collections the profile sees, as box sets: the server's (<c>collections/server</c>, each library's) and the profile's own and
-	/// shared ones (<c>collections</c>, one list), by name. A list that can't be read is left out; null only when neither could be.
+	/// shared ones (<c>collections</c>, one list), in Silo's own order (1.12, B5). A list that can't be read is left out; null only when
+	/// neither could be.
 	/// </summary>
 	public async Task<BaseItemDtoQueryResult?> GetBoxSets(CancellationToken cancellationToken = default)
 	{
@@ -536,7 +537,10 @@ public sealed partial class SiloClient : IHomeDismissals
 		}
 
 		session.Saved();
-		List<BaseItemDto> named = [.. sets.DistinctBy(x => x.Id).OrderBy(x => x.SortName ?? x.Name, StringComparer.OrdinalIgnoreCase)];
+		// 1.12 (silo, B5): in Silo's own order, as its apps show them: each library's server collections in the order the server's owner
+		// set (the QA server, 2026-12-04: collections/server follows the library's manual order, not the names), then the profile's own
+		// and shared ones in the profile's order (listCollections). It was by name
+		List<BaseItemDto> named = [.. sets.DistinctBy(x => x.Id)];
 		ViewModels.CollectionNames.RememberBoxSets(named); // as JellyfinClient's: tidy names stay unique against the list read
 		_logger.LogDebug("[silo] the collections list read in {Ms} ms ({Count})", watch.ElapsedMilliseconds, named.Count);
 		return new BaseItemDtoQueryResult { Items = named, TotalRecordCount = named.Count, StartIndex = 0 };
@@ -781,8 +785,8 @@ public sealed partial class SiloClient : IHomeDismissals
 
 	/// <summary>
 	/// Hides a card from Continue watching (until it is played again; an episode's hides its whole show from both rows, Silo's rule) or a
-	/// show's episode from Next up: <c>PUT home/dismissals/{surface}/{id}</c>. Its resume point stays. Called from nowhere for now
-	/// (<see cref="IHomeDismissals"/>): kept for a later, explicit "Hide from Next up".
+	/// show's episode from Next up: <c>PUT home/dismissals/{surface}/{id}</c>. Its resume point stays. 1.12 (B8): Home's "Hide show from
+	/// Continue watching and Next up" (<see cref="IHomeDismissals"/>).
 	/// </summary>
 	public async Task<bool> DismissAsync(BaseItemDto card, HomeSurface surface, CancellationToken cancellationToken = default)
 	{

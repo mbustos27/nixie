@@ -70,13 +70,21 @@ public sealed class SiloLetGoStopTests
 
 	private static async Task Until(Func<bool> condition)
 	{
-		for (var i = 0; i < 300 && !condition(); i++)
+		// 1.12: a deadline, not a count of naps (a busy machine stretches each nap); generous, and over as soon as it holds
+		var waited = System.Diagnostics.Stopwatch.StartNew();
+		while (!condition() && waited.Elapsed < TimeSpan.FromSeconds(30))
 		{
 			await Task.Delay(10);
 		}
 
 		Assert.True(condition());
 	}
+
+	/// <summary>
+	/// 1.12: the play is forgotten here only once Silo's answer to the stop is read, a moment after the fake counted the DELETE (on a busy
+	/// machine, long enough to see it still open): so the wait is for the state, and what was sent is read after it.
+	/// </summary>
+	private static Task UntilStopped(Rig rig) => Until(() => rig.Plays.Open.Count == 0 && rig.Fake.To("DELETE", "/playback/").Any());
 
 	[Fact]
 	public async Task AReplanSiloTook_WhoseLoadFailed_IsStoppedOnce_AtTheLastSpotSiloTook()
@@ -90,7 +98,7 @@ public sealed class SiloLetGoStopTests
 		Assert.Equal(900.0, rig.Plays.Session(session)!.LastPosition); // what the replan asked: never the resume point
 
 		Reported(rig, session, "failed");
-		await Until(() => rig.Fake.To("DELETE", "/playback/").Count() == 1);
+		await UntilStopped(rig);
 		var stop = rig.Fake.To("DELETE", "/playback/").Single();
 		Assert.Contains(session, stop.Path, StringComparison.Ordinal);
 		Assert.Equal(100.0, stop.Body!["position"]!.GetValue<double>());
@@ -108,7 +116,7 @@ public sealed class SiloLetGoStopTests
 		var rig = Make();
 		var session = (string)(await Answer(rig, Bridge.ServerOps.GetPlayInfo, PlayInfo(0)))["result"]!["PlaySessionId"]!;
 		Reported(rig, session, "none"); // the load failed before any report
-		await Until(() => rig.Fake.To("DELETE", "/playback/").Count() == 1);
+		await UntilStopped(rig);
 		var stop = rig.Fake.To("DELETE", "/playback/").Single();
 		Assert.Null(stop.Body!["position"]);
 		Assert.Null(stop.Body!["sequence"]);

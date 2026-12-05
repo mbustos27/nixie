@@ -359,6 +359,89 @@ public sealed class SiloRecsBuildTests
 		Assert.Equal("0 of 1 show watched", without.Reason!.Count.Text);
 	}
 
+	// ---- 1.12 (silo, B4): the profile's ratings
+
+	// the ratings beside Silo's recommendations (SiloIndex.Ratings); recs: null, none of them (More like and For fans of off: the review's 4)
+	private static IndexSnapshot Rated(Library lib, params (IndexEntry Title, int Rating, DateTimeOffset? At)[] ratings) => Rated(lib, lib.Recs(), ratings);
+
+	private static IndexSnapshot Rated(Library lib, SiloRecs? recs, params (IndexEntry Title, int Rating, DateTimeOffset? At)[] ratings) =>
+		new([], [.. lib.All], lib.Plays, HasPeople: true, Now)
+		{
+			Silo = new SiloIndex { WholeAt = Now, Recs = recs, Ratings = Scores(ratings) },
+		};
+
+	private static SiloRatings Scores(params (IndexEntry Title, int Rating, DateTimeOffset? At)[] ratings) => new()
+	{
+		Scores = ratings.ToDictionary(x => x.Title.Id, x => x.Rating),
+		At = ratings.Where(x => x.At is not null).ToDictionary(x => x.Title.Id, x => x.At!.Value),
+	};
+
+	[Fact]
+	public void ATitleRatedFourStarsOrMore_Anchors_DatedByItsRating_FirstWhenRatedLately_ItsReasonSayingTheStars()
+	{
+		var lib = new Library();
+		var liked = lib.Sitcoms[5]; // never played here (watched elsewhere, say)
+		var index = Rated(lib, (liked, 9, Now.AddHours(-1)));
+		var context = BuildContext.For(index, Now);
+
+		var anchors = AnchorFinder.Of(context, IndexAnchorSource.For(context));
+		var anchor = Assert.Single(anchors, x => x.Title.Id == liked.Id);
+
+		Assert.Equal(AnchorWhy.Liked, anchor.Why);
+		Assert.Equal(Now.AddHours(-1), anchor.When);
+		Assert.Equal(9, anchor.Rating);
+		Assert.Equal("You gave Sitcom 5 4½ stars", anchor.Said);
+		Assert.Equal(liked.Id, Hold.Order(anchors, Now)[0].Title.Id); // rated today: first, as one finished today is
+		Assert.Contains(MoreLikes(index), x => x.Title == "More like Sitcom 5");
+		Assert.DoesNotContain(MoreLikes(lib.Index(lib.Recs())), x => x.Title == "More like Sitcom 5"); // unrated: no anchor
+
+		// a title played (8 episodes, yesterday) and rated four stars a month ago: dated by its play, the later, and says the stars
+		var played = BuildContext.For(Rated(lib, (lib.S2, 8, Now.AddDays(-30))), Now);
+		var parks = Assert.Single(AnchorFinder.Of(played, IndexAnchorSource.For(played)), x => x.Title.Id == lib.S2.Id);
+		Assert.Equal(AnchorWhy.Liked, parks.Why);
+		Assert.Equal("You gave Parks Days 4 stars", parks.Said);
+		Assert.Equal(lib.Plays[lib.S2.Id].LastPlayed, parks.When);
+	}
+
+	[Fact]
+	public void ATitleRatedTwoStarsOrLess_AnchorsNothing_AndEveryMadeByNixieCollectionLeavesItOut()
+	{
+		var lib = new Library();
+		var plain = lib.Index(lib.Recs());
+		var index = Rated(lib, (lib.S2, 2, Now), (lib.Sitcoms[2], 4, Now));
+		var context = BuildContext.For(index, Now);
+
+		Assert.Contains(MoreLikes(plain), x => x.Title == "More like Parks Days");
+		Assert.DoesNotContain(MoreLikes(index), x => x.Title == "More like Parks Days"); // played yesterday, yet no anchor
+		Assert.DoesNotContain(AnchorFinder.Of(context, IndexAnchorSource.For(context)), x => x.Title.Id == lib.S2.Id);
+
+		var all = SmartCollectionCatalog.BuildAll(index, Now);
+		Assert.NotEmpty(all);
+		Assert.All(all, x => Assert.DoesNotContain(lib.Sitcoms[2].Id, x.ItemIds));
+		Assert.All(all, x => Assert.DoesNotContain(lib.S2.Id, x.ItemIds));
+		Assert.Contains(SmartCollectionCatalog.BuildAll(plain, Now), x => x.ItemIds.Contains(lib.Sitcoms[2].Id)); // unrated, it is in them
+
+		// a kind with no Silo picks of its own (Acclaimed) leaves it out too, its count one less
+		var acclaimed = lib.Sitcoms.Select(x => x.Id).ToHashSet();
+		var entries = lib.All.Select(x => acclaimed.Contains(x.Id) ? x with { Rating = 8.6 } : x).ToList();
+		IndexSnapshot With(params (Guid Id, int Rating)[] ratings) =>
+			new([], entries, lib.Plays, true, Now) { Silo = new SiloIndex { WholeAt = Now, Recs = lib.Recs(), Ratings = new SiloRatings { Scores = ratings.ToDictionary(x => x.Id, x => x.Rating) } } };
+		var before = Assert.Single(SmartCollectionCatalog.BuildAll(With(), Now), x => x.Kind == SmartCollectionKind.HighlyRated);
+		var after = Assert.Single(SmartCollectionCatalog.BuildAll(With((lib.Sitcoms[4].Id, 3)), Now), x => x.Kind == SmartCollectionKind.HighlyRated);
+		Assert.Contains(lib.Sitcoms[4].Id, before.ItemIds);
+		Assert.Equal(before.ItemIds.Where(x => x != lib.Sitcoms[4].Id), after.ItemIds);
+		Assert.Equal(before.Reason!.Count.Count - 1, after.Reason!.Count.Count);
+	}
+
+	[Fact]
+	public void TheScoresBetween_ChangeNothing()
+	{
+		var lib = new Library();
+		static string Of(IndexSnapshot index) => string.Join(" | ", SmartCollectionCatalog.BuildAll(index, Now).Select(x => $"{x.Id} {x.Title} {x.ReasonText} {string.Join(",", x.ItemIds)}"));
+
+		Assert.Equal(Of(lib.Index(lib.Recs())), Of(Rated(lib, (lib.S2, 6, Now), (lib.Sitcoms[2], 5, Now), (lib.Crime[1], 7, Now))));
+	}
+
 	// ---- the lineup
 
 	private static (Lineup Lineup, List<SmartCollection> Clusters) Lineup(Library lib, IReadOnlyDictionary<string, CategoryWeek>? history = null, IEnumerable<SmartCollection>? extra = null)

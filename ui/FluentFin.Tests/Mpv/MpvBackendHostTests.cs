@@ -122,9 +122,8 @@ public sealed class MpvBackendHostTests : IDisposable
 		var hanging = new TaskCompletionSource();
 		first.Respond = (_, _) => { hanging.Task.Wait(); return new JsonObject(); };
 		var unanswered = _host.SendAsync(Bridge.Commands.GetState, timeout: TimeSpan.FromSeconds(10));
-		await first.Stderr("Fatal Python error: Segmentation fault");
-		await first.Stderr("2026-11-14 00:10:09,753 [    INFO] mpv: cplayer: VO: [gpu-next] 1280x720 rgb24");
-		await Task.Delay(100);
+		// 1.12: exits once the host has read both lines (a fixed 100 ms wait let a busy run exit before they were read)
+		await StderrRead(first, "Fatal Python error: Segmentation fault", "2026-11-14 00:10:09,753 [    INFO] mpv: cplayer: VO: [gpu-next] 1280x720 rgb24");
 		first.Exit(3);
 		hanging.SetResult();
 
@@ -440,7 +439,10 @@ public sealed class MpvBackendHostTests : IDisposable
 
 		await _launcher.Started[0].Event("state", new JsonObject { ["state"] = "playing", ["volume"] = 70, ["itemId"] = "abc" });
 
-		await BridgeClientTests.WaitUntil(() => _host.LastState?.State == "playing");
+		// 1.12: waits for the relay, which comes after the host remembers the state (waiting for the state alone could check the
+		// events before the relay)
+		await BridgeClientTests.WaitUntil(() => events.Any(x => x.Name == "state"));
+		Assert.Equal("playing", _host.LastState?.State);
 		Assert.Equal(70, _host.LastState!.Volume);
 		Assert.Contains(events, x => x.Name == "state");
 	}
@@ -450,8 +452,12 @@ internal sealed class ListLogger<T> : ILogger<T>
 {
 	private readonly ConcurrentQueue<string> _messages = new();
 	private readonly ConcurrentQueue<(LogLevel Level, string Message)> _entries = new();
+	private readonly ConcurrentQueue<(long At, string Message)> _timed = new();
 
 	public IReadOnlyList<string> Messages => [.. _messages];
+
+	/// <summary>1.12: the messages with when they were said (<see cref="System.Diagnostics.Stopwatch.GetTimestamp"/>).</summary>
+	public IReadOnlyList<(long At, string Message)> Timed => [.. _timed];
 
 	/// <summary>The messages with their levels.</summary>
 	public IReadOnlyList<(LogLevel Level, string Message)> Entries => [.. _entries];
@@ -462,7 +468,9 @@ internal sealed class ListLogger<T> : ILogger<T>
 
 	public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
 	{
+		var at = System.Diagnostics.Stopwatch.GetTimestamp();
 		var message = formatter(state, exception);
+		_timed.Enqueue((at, message));
 		_entries.Enqueue((logLevel, message));
 		_messages.Enqueue(message);
 	}

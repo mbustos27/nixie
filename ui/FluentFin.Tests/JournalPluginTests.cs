@@ -78,6 +78,21 @@ public sealed class JournalPluginTests : IDisposable
 		Assert.False(File.Exists(store.Path));
 	}
 
+	// 1.12 (silo, B4): the user's ratings for "My rating", one for the app; not offered where the server keeps no ratings (Jellyfin)
+	[Fact]
+	public void MyRatings_IsOneForTheApp_AndNotOfferedOnAJellyfinServer()
+	{
+		var provider = Build();
+
+		var ratings = provider.GetRequiredService<IMyRatings>();
+
+		Assert.IsType<MyRatings>(ratings);
+		Assert.Same(ratings, provider.GetRequiredService<IMyRatings>());
+		Assert.Same(provider.GetRequiredService<MyRatings>(), ratings);
+		Assert.False(ratings.Offered);
+		Assert.Null(provider.GetRequiredService<JournalService>().ServerRatings);
+	}
+
 	[Fact]
 	public void TheJournalServer_IsFluentFinsOwnClient()
 	{

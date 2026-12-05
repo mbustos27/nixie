@@ -102,13 +102,14 @@ public sealed class CollectionPage160Tests
 		Assert.Contains("lc:CardCaption.Prefix=\"{x:Bind CaptionPrefix}\"", page, StringComparison.Ordinal);
 		Assert.DoesNotContain("CaptionPrefix", code, StringComparison.Ordinal); // the entry hands it over (CardCaption), not the page
 
-		// the shared card: the prefix is a run of its caption, in the secondary colour; the overlay holds two marks, no more
+		// the shared card: the prefix is a run of its caption, in the secondary colour; the overlay holds two marks, no more (1.12, B6: and a
+		// Silo watchlist's, bottom left)
 		var card = XDocument.Load(Path.Combine(RepoRoot, "FluentFin/Controls/BaseItemDtoCard.xaml"));
 		var prefix = card.Descendants().Single(e => (string?)e.Attribute(X + "Name") == "CaptionPrefixRun");
 		Assert.Equal("Run", prefix.Name.LocalName);
 		Assert.Equal("CaptionText", (string?)prefix.Parent!.Attribute(X + "Name"));
 		var overlay = card.Descendants().Single(e => (string?)e.Attribute(X + "Name") == "ContentOverlay");
-		Assert.Equal(["CountChip", "WatchedMark"], overlay.Elements().Where(e => e.Name.LocalName == "Border").Select(e => (string?)e.Attribute(X + "Name")));
+		Assert.Equal(["CountChip", "WatchedMark", "WatchlistBadge"], overlay.Elements().Where(e => e.Name.LocalName == "Border").Select(e => (string?)e.Attribute(X + "Name")));
 
 		// Editorial's poster takes a place too
 		Assert.Contains("ICaptionPrefixed", File.ReadAllText(Path.Combine(RepoRoot, "FluentFin/Themes/Editorial/Controls/EditorialPoster.xaml.cs")), StringComparison.Ordinal);

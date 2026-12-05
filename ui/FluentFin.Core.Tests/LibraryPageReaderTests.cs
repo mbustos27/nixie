@@ -120,13 +120,13 @@ public sealed class LibraryPageReaderTests
 		client.SetupGet(c => c.UserId).Returns(user);
 		client.Setup(x => x.GetLibraryItems(It.IsAny<BaseItemDto>(), 0, It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>())).Returns(held.Task);
 
-		var first = EditorialGenreSource.Titles(client.Object, [library]);
-		var again = EditorialGenreSource.Titles(client.Object, [library]);
+		var first = EditorialGenreSource.Digest(client.Object, [library]);
+		var again = EditorialGenreSource.Digest(client.Object, [library]);
 		Assert.True(EditorialGenreSource.IsReading(server, user, library.Id!.Value));
 		held.SetResult(new BaseItemDtoQueryResult { Items = Titles(3), TotalRecordCount = 3 });
 
-		Assert.Equal(3, (await first).Count);
-		Assert.Equal(3, (await again).Count);
+		Assert.Equal(3, (await first).Titles);
+		Assert.Equal(3, (await again).Titles);
 		client.VerifyLibraryLoads(Times.Once);
 		// done: the read is not kept on its way (a later visit, once FreshFor is past, reads again)
 		Assert.False(EditorialGenreSource.IsReading(server, user, library.Id!.Value));

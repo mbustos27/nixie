@@ -30,8 +30,25 @@ function Step-SignIn([bool]$Capture, [switch]$OnSignInPage) {
     }
     Shot 'sn-add-panel'
     [void](Invoke-Element ([OffscreenUi]::FindButton($script:hwnd, $script:ui.Id, 'Sign in')))
-    # 1.11: a household of more than one profile asks which: Main (no PIN), then Continue
-    $main = Wait-Until { Find-Ui -Name 'Main' -Type 'ListItem' -Contains } -Seconds 4 -PollMs 200
+    # 1.11: a household of more than one profile asks which: Main (no PIN), then Continue. 1.12 (B6, age limits): SN_PROFILE names
+    # another (the fake's "Kids", native_profiles "kids"), and then the run checks it was offered
+    $snProfile = if ($env:SN_PROFILE) { $env:SN_PROFILE } else { 'Main' }
+    if ($env:SN_PROFILE) {
+        # the sign-in's Profile box (a combo box: its items are there once it's opened), the profile picked in it
+        $snBox = Wait-Until { Find-Ui -Name 'Profile' -Type 'ComboBox' } -Seconds 20 -PollMs 200
+        $snPicked = @()
+        if ($snBox) {
+            try { ($snBox.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)).Expand() } catch { Say "the Profile box didn't open: $($_.Exception.Message)" }
+            $snItem = Wait-Until { Find-Ui -Name $snProfile -Type 'ListItem' } -Seconds 5 -PollMs 200
+            if ($snItem) { try { ($snItem.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)).Select() } catch { [void](Invoke-Element $snItem) } }
+            Start-Sleep -Milliseconds 400
+            try { ($snBox.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)).Collapse() } catch { }
+            try { $snPicked = @(($snBox.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern)).Current.GetSelection() | ForEach-Object { $_.Current.Name }) } catch { }
+        }
+        Check "silo-native: the sign-in's Profile box offers '$snProfile', and it is picked" ($snPicked -contains $snProfile) "box: $([bool]$snBox); picked: $($snPicked -join ', ')"
+        $main = $null
+    }
+    else { $main = Wait-Until { Find-Ui -Name $snProfile -Type 'ListItem' -Contains } -Seconds 4 -PollMs 200 }
     if ($main) { try { ($main.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)).Select() } catch { [void](Invoke-Element $main) } }
     $cont = Wait-Until { [OffscreenUi]::FindButton($script:hwnd, $script:ui.Id, 'Continue') } -Seconds 3 -PollMs 200
     if ($cont) { [void](Invoke-Element $cont) }

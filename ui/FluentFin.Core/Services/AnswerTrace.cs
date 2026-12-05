@@ -49,6 +49,11 @@ public sealed class AnswerTrace
 
 	internal void Answered(HttpStatusCode status, string? mediaType)
 	{
+		if (status is HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable)
+		{
+			Interlocked.Increment(ref _busy); // 1.12 bug hunt (M1); a 503 still counts as the server's own error below
+		}
+
 		if (status is HttpStatusCode.NotFound or HttpStatusCode.Gone)
 		{
 			Interlocked.Increment(ref _notFound); // 1.9
@@ -67,7 +72,22 @@ public sealed class AnswerTrace
 			// a captive portal or a proxy's sign-in page answering for the server: the connection, not the server
 			Interlocked.Increment(ref _noAnswers);
 		}
+		else if ((int)status is >= 400 and <= 499 && status is not (HttpStatusCode.Unauthorized or HttpStatusCode.ProxyAuthenticationRequired
+			or HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests))
+		{
+			Interlocked.Increment(ref _refused); // 1.12 (silo, B8)
+		}
 	}
+
+	// 1.12 (silo, B8: the review's Minor 5)
+	private int _refused;
+
+	/// <summary>
+	/// Nixie 1.12: the server answered no (a 4xx: a 404 or 410 too; not a sign-in's 401, a timeout's 408 or a pause's 429), and every request
+	/// got an answer with no error of its own: an action's words say it refused, never that it didn't answer.
+	/// </summary>
+	public bool Refused => (Volatile.Read(ref _refused) > 0 || Volatile.Read(ref _notFound) > 0) && !SawNoAnswer && !SawServerError;
+	// end 1.12
 
 	internal void NoAnswer() => Interlocked.Increment(ref _noAnswers);
 
@@ -82,6 +102,28 @@ public sealed class AnswerTrace
 
 	internal void Withhold(AnswerWithheld why) => Interlocked.CompareExchange(ref _withheld, (int)why + 1, 0);
 	// end 1.11
+
+	// 1.12 (B6, the review's Minor 4)
+	private int _declined;
+
+	/// <summary>
+	/// Nixie 1.12: the server declined what was asked on purpose, and how (the first 403 or 409, as its client saw it: Silo's watchlist titles
+	/// with requests off on the server, or not for this profile); null when none. Its words are the refusal's, not the connection's.
+	/// </summary>
+	public int? Declined => Volatile.Read(ref _declined) is > 0 and var n ? n : null;
+
+	internal void Decline(int status) => Interlocked.CompareExchange(ref _declined, status, 0);
+	// end 1.12
+
+	// 1.12 bug hunt (M1)
+	private int _busy;
+
+	/// <summary>
+	/// Nixie 1.12: the server answered that it is busy (a 429, or a 503) and every request got an answer: a Silo action's words say so ("is busy
+	/// just now"), never "check this PC's connection". Read on Silo's paths only; Jellyfin's words don't look at it.
+	/// </summary>
+	public bool Busy => Volatile.Read(ref _busy) > 0 && !SawNoAnswer;
+	// end 1.12 bug hunt
 
 	private static bool IsPage(string? mediaType) => mediaType is not null &&
 		(mediaType.Equals("text/html", StringComparison.OrdinalIgnoreCase) || mediaType.Equals("application/xhtml+xml", StringComparison.OrdinalIgnoreCase));

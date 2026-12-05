@@ -104,9 +104,12 @@ public partial class JellyfinFlyoutConverter : IValueConverter
 	public static bool PageMenuHasItems(BaseItemDto? dto) => dto is not null && Groups(dto, includePlay: false, includeToggles: false).Count > 0;
 
 	// Seaglass 1.1.4: a card of Home's Continue Watching row (its item record is registered by the row) offers to take it out
-	private static IReadOnlyList<IReadOnlyList<ItemMenuEntry>> Groups(BaseItemDto dto, bool includePlay, bool includeToggles = true) =>
+	internal static IReadOnlyList<IReadOnlyList<ItemMenuEntry>> Groups(BaseItemDto dto, bool includePlay, bool includeToggles = true) =>
 		ItemMenu.For(dto, SessionInfo.CurrentUser, includePlay, CanEditSegments(), inContinueWatching: includePlay && ContinueWatchingRows.RowOf(dto) is not null,
-			includeToggles: includeToggles, notInterested: Core.SmartCollections.SiloNotInterested.App?.StateOf(dto.Id, dto.Type)); // 1.10 (silo, B2): on Silo only
+			includeToggles: includeToggles, notInterested: Core.SmartCollections.SiloNotInterested.App?.StateOf(dto.Id, dto.Type), // 1.10 (silo, B2): on Silo only
+			hideShow: includePlay && HomeHides.CanHide(dto), // 1.12 (silo, B8): an episode's card on Home's two rows, on Silo only
+			onWatchlist: Core.Services.Watchlists.MenuState(dto), // 1.12 (B6): on a native Silo sign-in only
+			hiddenShow: Core.Services.HiddenShows.App?.Offers(dto) == true); // 1.12 (BH-112-M2): a show this profile hid, on Silo only
 
 	// an administrator signed in before the server's plugins were read has no list yet
 	private static bool CanEditSegments() => SessionInfo.CurrentUser?.Policy?.IsAdministrator == true && SessionInfo.Plugins is not null && SessionInfo.CanEditMediaSegments();
@@ -114,6 +117,13 @@ public partial class JellyfinFlyoutConverter : IValueConverter
 	private static MenuFlyoutItem Make(ItemMenuEntry entry, BaseItemDto dto)
 	{
 		var item = new MenuFlyoutItem { Text = entry.Text, Icon = IconFor(entry.Command, dto) };
+		// 1.12 (silo, B8): what one line can't say (Hide show's "until you watch it again" and the watch service), on hover and to Narrator
+		if (entry.Detail is { Length: > 0 } detail)
+		{
+			ToolTipService.SetToolTip(item, detail);
+			Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(item, detail);
+		}
+
 		// 1.2.0 (the button review, L46): Delete in the danger ink (it is the last entry, after a separator)
 		if (entry.Command is ItemMenuCommand.Delete && Application.Current?.Resources.TryGetValue("NixieDangerForegroundBrush", out var danger) == true && danger is Microsoft.UI.Xaml.Media.Brush ink)
 		{
@@ -151,6 +161,9 @@ public partial class JellyfinFlyoutConverter : IValueConverter
 		ItemMenuCommand.Delete => new SymbolIcon { Symbol = Symbol.Delete },
 		ItemMenuCommand.NotInterested => new FontIcon { Glyph = "" }, // 1.10 (silo, B2): Segoe's "Dislike"
 		ItemMenuCommand.ShowInSuggestions => new FontIcon { Glyph = "" }, // Segoe's "Like"
+		ItemMenuCommand.HideShow => new FontIcon { Glyph = "" }, // 1.12 (silo, B8): Segoe's "Hide"
+		ItemMenuCommand.AddToWatchlist or ItemMenuCommand.RemoveFromWatchlist => new FontIcon { Glyph = WatchlistGlyph }, // 1.12 (B6)
+		ItemMenuCommand.ShowHiddenShow => new FontIcon { Glyph = "" }, // 1.12 (BH-112-M2): Segoe's "View", Hide's opposite
 		_ => new FontIcon { Glyph = "" },
 	};
 
@@ -169,8 +182,30 @@ public partial class JellyfinFlyoutConverter : IValueConverter
 		new(dto => dto is null || Core.SmartCollections.SiloNotInterested.App is not { } silo ? Task.CompletedTask : silo.SetAsync(dto, notInterested: false),
 			AsyncRelayCommandOptions.AllowConcurrentExecutions);
 
+	// 1.12 (silo, B8): Home hides the card's show from both rows (at once, with an Undo on its notice); not on Home any more, nothing
+	private static readonly AsyncRelayCommand<BaseItemDto> s_hideShow =
+		new(dto => dto is null ? Task.CompletedTask : HomeHides.RowOf(dto)?.HideShow(dto) ?? Task.CompletedTask,
+			AsyncRelayCommandOptions.AllowConcurrentExecutions);
+
+	/// <summary>1.12 (B6): the watchlist's glyph (Segoe's "FavoriteList"), in the menu and on the cards' mark.</summary>
+	public const string WatchlistGlyph = "";
+
+	// 1.12 (B6): Silo's watchlist, on and off (the window's notice says it, with an Undo); each its own command, so the entry does what it said
+	private static readonly AsyncRelayCommand<BaseItemDto> s_addToWatchlist =
+		new(dto => dto is null ? Task.CompletedTask : Core.Services.WatchlistActions.SetAsync(Core.Services.Watchlists.Current, dto, onWatchlist: true),
+			AsyncRelayCommandOptions.AllowConcurrentExecutions);
+
+	private static readonly AsyncRelayCommand<BaseItemDto> s_removeFromWatchlist =
+		new(dto => dto is null ? Task.CompletedTask : Core.Services.WatchlistActions.SetAsync(Core.Services.Watchlists.Current, dto, onWatchlist: false),
+			AsyncRelayCommandOptions.AllowConcurrentExecutions);
+
+	// 1.12 (BH-112-M2 (b)): a show hidden from Home's two rows shown there again (the window's notice says so); its own command
+	private static readonly AsyncRelayCommand<BaseItemDto> s_showHiddenShow =
+		new(dto => dto is null || Core.Services.HiddenShows.App is not { } hidden ? Task.CompletedTask : hidden.ShowAgainAsync(dto),
+			AsyncRelayCommandOptions.AllowConcurrentExecutions);
+
 	// what each entry does once ItemMenu.RunAsync lets it run (after the yes, for Delete)
-	private static Task Run(ItemMenuCommand command, BaseItemDto dto)
+	internal static Task Run(ItemMenuCommand command, BaseItemDto dto)
 	{
 		(ICommand? Action, object? Parameter) target = command switch
 		{
@@ -189,6 +224,10 @@ public partial class JellyfinFlyoutConverter : IValueConverter
 			ItemMenuCommand.Delete => (App.Commands.DeleteItemCommand, dto),
 			ItemMenuCommand.NotInterested => (s_notInterested, dto), // 1.10 (silo, B2)
 			ItemMenuCommand.ShowInSuggestions => (s_showInSuggestions, dto),
+			ItemMenuCommand.HideShow => (s_hideShow, dto), // 1.12 (silo, B8)
+			ItemMenuCommand.AddToWatchlist => (s_addToWatchlist, dto), // 1.12 (B6)
+			ItemMenuCommand.RemoveFromWatchlist => (s_removeFromWatchlist, dto),
+			ItemMenuCommand.ShowHiddenShow => (s_showHiddenShow, dto), // 1.12 (BH-112-M2)
 			_ => (null, null),
 		};
 		var (action, parameter) = target;

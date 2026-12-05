@@ -88,6 +88,12 @@ public enum RatedItemKind
 	Series,
 	Season,
 	Episode,
+
+	/// <summary>
+	/// Nixie 1.12 (silo, B4): a film, rated on a server that keeps ratings itself (Silo); a Jellyfin server's journal rates no film. Stored as
+	/// "movie": an older Nixie reads it as an episode's (its fallback), which shows nowhere.
+	/// </summary>
+	Movie,
 }
 
 /// <summary>When to offer the rating prompt after an episode (the prompt itself is a later increment; off by default).</summary>
@@ -233,6 +239,12 @@ public sealed record JournalSyncState
 public sealed record PendingJournalAction(long Id, Guid ItemId, string Action, DateTimeOffset At, long? EntryId, int Attempts)
 {
 	public const string MarkPlayed = "mark_played";
+
+	/// <summary>
+	/// Nixie 1.12 (silo, B4): the rating of a film or show still owed to a server that keeps ratings (Silo): what this journal holds of it
+	/// when it is sent (a score, or none: a clear). One an item; an older Nixie drops it (it sends only <see cref="MarkPlayed"/>).
+	/// </summary>
+	public const string Rating = "rating";
 }
 
 /// <summary>The journal store could not be opened (a newer schema, a file it cannot use): the journal is off, the app runs on.</summary>

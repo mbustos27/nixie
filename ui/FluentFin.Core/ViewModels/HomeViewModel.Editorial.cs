@@ -34,8 +34,8 @@ public partial class HomeViewModel
 		EditorialGenres.IsLoading = EditorialGenres.Genres.Count == 0;
 		try
 		{
-			var titles = await EditorialGenreSource.Titles(JellyfinClient, libraries);
-			EditorialGenres.SetTitles(titles, EditorialGenreSource.LastPicked(JellyfinClient.UserId));
+			var digest = await EditorialGenreSource.Digest(JellyfinClient, libraries); // 1.12 (the scroll freeze): never the whole list
+			EditorialGenres.SetDigest(digest, EditorialGenreSource.LastPicked(JellyfinClient.UserId));
 		}
 		finally
 		{
@@ -371,11 +371,12 @@ public sealed record EditorialGenre(string Name, int Count)
 
 /// <summary>
 /// Editorial: the genre strip's state: the genres (most titles first), the one picked, and its shelf (newest first). The
-/// titles are the libraries' own (<see cref="EditorialGenreSource"/>), so a pick is instant: no request.
+/// titles are the libraries' own (<see cref="EditorialGenreSource"/>), so a pick is instant: no request. Nixie 1.12 (the scroll
+/// freeze): it keeps their <see cref="EditorialGenreDigest"/>, never the titles themselves.
 /// </summary>
 public sealed partial class EditorialGenreStrip : ObservableObject
 {
-	private IReadOnlyList<BaseItemDto> _titles = [];
+	private EditorialGenreDigest _digest = EditorialGenreDigest.Empty;
 
 	/// <summary>Every genre, most titles first (then A to Z).</summary>
 	[ObservableProperty]
@@ -402,18 +403,21 @@ public sealed partial class EditorialGenreStrip : ObservableObject
 	/// <summary>The most titles a genre's shelf holds (its count says how many there are).</summary>
 	public const int ShelfSize = 40;
 
-	/// <summary>The libraries' titles (a refresh keeps the pick when its genre is still there).</summary>
-	public void SetTitles(IReadOnlyList<BaseItemDto> titles, string? remembered = null)
+	/// <summary>The libraries' titles (a refresh keeps the pick when its genre is still there): their digest, the titles let go.</summary>
+	public void SetTitles(IReadOnlyList<BaseItemDto> titles, string? remembered = null) => SetDigest(EditorialGenreDigest.Of(titles), remembered);
+
+	/// <summary>Nixie 1.12 (the scroll freeze): the libraries' digest (<see cref="EditorialGenreSource.Digest"/>); a refresh keeps the pick when its genre is still there.</summary>
+	public void SetDigest(EditorialGenreDigest digest, string? remembered = null)
 	{
-		_titles = titles;
-		Genres = Count(titles);
+		_digest = digest;
+		Genres = digest.Genres;
 		var pick = Selected ?? remembered;
 		Select(Genres.Any(g => g.Name == pick) ? pick! : Genres.FirstOrDefault()?.Name);
 	}
 
 	public void Select(string? genre)
 	{
-		if (genre is null || Genres.All(g => g.Name != genre))
+		if (genre is null || Genres.All(g => g.Name != genre) || _digest.ShelfOf(genre) is not { } shelf)
 		{
 			Selected = null;
 			Items = [];
@@ -422,9 +426,8 @@ public sealed partial class EditorialGenreStrip : ObservableObject
 		}
 
 		Selected = genre;
-		var shelf = Shelf(_titles, genre);
-		Items = [.. shelf.Take(ShelfSize).Select(BaseItemViewModel.FromDto)];
-		Caption = CaptionFor(shelf);
+		Items = [.. shelf.Newest.Select(BaseItemViewModel.FromDto)];
+		Caption = CaptionFor(shelf.Count, shelf.Films, shelf.Shows);
 	}
 
 	/// <summary>The genres of <paramref name="titles"/> with how many titles have each (a title counts once per genre), most first, then A to Z.</summary>
@@ -437,17 +440,21 @@ public sealed partial class EditorialGenreStrip : ObservableObject
 
 	/// <summary>The titles of a genre, newest first (added to the server, then released), then A to Z.</summary>
 	public static IReadOnlyList<BaseItemDto> Shelf(IEnumerable<BaseItemDto> titles, string genre) =>
-		[.. titles.Where(t => t.Genres?.Any(g => string.Equals(g?.Trim(), genre, StringComparison.OrdinalIgnoreCase)) == true)
-			.OrderByDescending(t => t.DateCreated ?? DateTimeOffset.MinValue)
-			.ThenByDescending(t => t.PremiereDate ?? DateTimeOffset.MinValue)
-			.ThenBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase)];
+		[.. Newest(titles.Where(t => t.Genres?.Any(g => string.Equals(g?.Trim(), genre, StringComparison.OrdinalIgnoreCase)) == true))];
+
+	/// <summary>The shelf's order: newest first (added to the server, then released), then A to Z; ties keep their order.</summary>
+	internal static IEnumerable<BaseItemDto> Newest(IEnumerable<BaseItemDto> titles) => titles
+		.OrderByDescending(t => t.DateCreated ?? DateTimeOffset.MinValue)
+		.ThenByDescending(t => t.PremiereDate ?? DateTimeOffset.MinValue)
+		.ThenBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase);
 
 	/// <summary>"31 films and shows · newest first", "12 films · newest first", "1 show · newest first".</summary>
-	public static string CaptionFor(IReadOnlyList<BaseItemDto> shelf)
+	public static string CaptionFor(IReadOnlyList<BaseItemDto> shelf) =>
+		CaptionFor(shelf.Count, shelf.Count(t => t.Type == BaseItemDto_Type.Movie), shelf.Count(t => t.Type == BaseItemDto_Type.Series));
+
+	/// <summary>The caption of a shelf of <paramref name="count"/> titles, <paramref name="films"/> of them films and <paramref name="shows"/> shows.</summary>
+	public static string CaptionFor(int count, int films, int shows)
 	{
-		var films = shelf.Count(t => t.Type == BaseItemDto_Type.Movie);
-		var shows = shelf.Count(t => t.Type == BaseItemDto_Type.Series);
-		var count = shelf.Count;
 		var what = (films, shows) switch
 		{
 			( > 0, > 0) => "films and shows",
@@ -459,62 +466,188 @@ public sealed partial class EditorialGenreStrip : ObservableObject
 	}
 }
 
+/// <summary>One genre's shelf in a <see cref="EditorialGenreDigest"/>: its titles counted (films, shows) and its newest <see cref="EditorialGenreStrip.ShelfSize"/>.</summary>
+public sealed record EditorialGenreShelf(string Name, int Count, int Films, int Shows, IReadOnlyList<BaseItemDto> Newest);
+
+/// <summary>
+/// Nixie 1.12 (the Collections page's first scroll froze 1.6 to 2 s in Editorial at 1280 x 720 under load): what the genre strip keeps of
+/// the libraries' titles: every genre (<see cref="EditorialGenreStrip.Count"/>'s), and per genre its count, its films and shows (the caption)
+/// and its newest <see cref="EditorialGenreStrip.ShelfSize"/> titles in the shelf's order (<see cref="EditorialGenreStrip.Shelf"/>'s), so a
+/// pick is still instant. Never the titles themselves: at 190,992 titles their full items were about 1 GB more kept for the session than
+/// in the other themes, and every full blocking collection on the UI thread (WinUI's own GC.Collect as the page's memory settles, or the
+/// runtime's under memory load) had to walk them: 450 ms to 2.1 s against about 150 ms in the other themes.
+/// </summary>
+public sealed class EditorialGenreDigest
+{
+	private readonly Dictionary<string, EditorialGenreShelf> _shelves;
+
+	private EditorialGenreDigest(IReadOnlyList<EditorialGenre> genres, Dictionary<string, EditorialGenreShelf> shelves, int titles)
+	{
+		Genres = genres;
+		_shelves = shelves;
+		Titles = titles;
+	}
+
+	public static readonly EditorialGenreDigest Empty = new([], new Dictionary<string, EditorialGenreShelf>(StringComparer.OrdinalIgnoreCase), 0);
+
+	/// <summary>Every genre, most titles first (then A to Z): <see cref="EditorialGenreStrip.Count"/>'s.</summary>
+	public IReadOnlyList<EditorialGenre> Genres { get; }
+
+	/// <summary>How many titles it was made from.</summary>
+	public int Titles { get; }
+
+	/// <summary>A genre's shelf (any case), null for one no title has.</summary>
+	public EditorialGenreShelf? ShelfOf(string genre) => _shelves.GetValueOrDefault(genre.Trim());
+
+	/// <summary>The digest of <paramref name="titles"/>: the same genres, counts, shelves and captions as the titles themselves give.</summary>
+	public static EditorialGenreDigest Of(IEnumerable<BaseItemDto> titles)
+	{
+		// each genre (trimmed, any case: Count's and Shelf's rule), first spelling seen, in the order first seen
+		var order = new List<string>();
+		var found = new Dictionary<string, (string Name, List<BaseItemDto> Titles, int Films, int Shows)>(StringComparer.OrdinalIgnoreCase);
+		var count = 0;
+		foreach (var title in titles)
+		{
+			count++;
+			foreach (var genre in (title.Genres ?? []).Where(g => !string.IsNullOrWhiteSpace(g)).Select(g => g.Trim()).Distinct(StringComparer.OrdinalIgnoreCase))
+			{
+				if (!found.TryGetValue(genre, out var entry))
+				{
+					entry = (genre, [], 0, 0);
+					order.Add(genre);
+				}
+
+				entry.Titles.Add(title);
+				found[genre] = (entry.Name, entry.Titles, entry.Films + (title.Type == BaseItemDto_Type.Movie ? 1 : 0), entry.Shows + (title.Type == BaseItemDto_Type.Series ? 1 : 0));
+			}
+		}
+
+		return Made(order.Select(g => found[g]).Select(x => new EditorialGenreShelf(x.Name, x.Titles.Count, x.Films, x.Shows, x.Titles)), count);
+	}
+
+	/// <summary>
+	/// The digests of several libraries' titles as one, as <see cref="Of"/> of their titles one after the other would be: counts added, the
+	/// first spelling of a genre kept, each shelf the newest of their newest (a title among all the newest is among its own library's).
+	/// </summary>
+	public static EditorialGenreDigest Merge(IReadOnlyList<EditorialGenreDigest> digests)
+	{
+		if (digests.Count == 1)
+		{
+			return digests[0];
+		}
+
+		var order = new List<string>();
+		var found = new Dictionary<string, (string Name, int Count, int Films, int Shows, List<BaseItemDto> Newest)>(StringComparer.OrdinalIgnoreCase);
+		foreach (var digest in digests)
+		{
+			foreach (var shelf in digest.InOrder)
+			{
+				if (!found.TryGetValue(shelf.Name, out var entry))
+				{
+					entry = (shelf.Name, 0, 0, 0, []);
+					order.Add(shelf.Name);
+				}
+
+				entry.Newest.AddRange(shelf.Newest);
+				found[shelf.Name] = (entry.Name, entry.Count + shelf.Count, entry.Films + shelf.Films, entry.Shows + shelf.Shows, entry.Newest);
+			}
+		}
+
+		return Made(order.Select(g => found[g]).Select(x => new EditorialGenreShelf(x.Name, x.Count, x.Films, x.Shows, x.Newest)), digests.Sum(d => d.Titles));
+	}
+
+	// the shelves in the order their genres were first seen (Merge's spelling and ties follow it)
+	private readonly List<EditorialGenreShelf> _inOrder = [];
+
+	private IReadOnlyList<EditorialGenreShelf> InOrder => _inOrder;
+
+	// each shelf cut to its newest ShelfSize in the shelf's order; the genres most titles first, then A to Z (Count's order; a tie
+	// keeps the order first seen)
+	private static EditorialGenreDigest Made(IEnumerable<EditorialGenreShelf> shelves, int titles)
+	{
+		var cut = shelves.Select(s => s with { Newest = [.. EditorialGenreStrip.Newest(s.Newest).Take(EditorialGenreStrip.ShelfSize)] }).ToList();
+		var genres = cut.Select(s => new EditorialGenre(s.Name, s.Count))
+			.OrderByDescending(g => g.Count)
+			.ThenBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase)
+			.ToList();
+		var digest = new EditorialGenreDigest(genres, cut.ToDictionary(s => s.Name, StringComparer.OrdinalIgnoreCase), titles);
+		digest._inOrder.AddRange(cut);
+		return digest;
+	}
+}
+
 /// <summary>
 /// Editorial: the movie and show libraries' titles for the genre strip, one request per library (the Library page's own
 /// request: every title with its genres), kept for the session per server, user and library for <see cref="FreshFor"/>.
+/// Nixie 1.12 (the scroll freeze): kept as each library's <see cref="EditorialGenreDigest"/>, each page folded in as it
+/// comes and let go, off the UI thread; never the titles.
 /// </summary>
 public static class EditorialGenreSource
 {
 	public static readonly TimeSpan FreshFor = TimeSpan.FromMinutes(15);
 
-	private static readonly ConcurrentDictionary<(string Server, Guid User, Guid Library), (DateTimeOffset At, IReadOnlyList<BaseItemDto> Items)> s_titles = new();
+	private static readonly ConcurrentDictionary<(string Server, Guid User, Guid Library), (DateTimeOffset At, EditorialGenreDigest Digest)> s_kept = new();
 	private static readonly ConcurrentDictionary<Guid, string> s_picked = new();
 
 	/// <summary>The time, replaceable by tests.</summary>
 	internal static Func<DateTimeOffset> Now { get; set; } = () => DateTimeOffset.UtcNow;
 
-	public static async Task<IReadOnlyList<BaseItemDto>> Titles(IJellyfinClient client, IReadOnlyList<BaseItemDto> libraries)
+	/// <summary>The libraries' titles as one digest (a library that failed: what was kept of it, if anything).</summary>
+	public static async Task<EditorialGenreDigest> Digest(IJellyfinClient client, IReadOnlyList<BaseItemDto> libraries)
 	{
 		var server = client.BaseUrl ?? "";
 		var user = client.UserId;
-		var lists = await Task.WhenAll(libraries.Where(l => l.Id is not null).Select(async library =>
+		var digests = await Task.WhenAll(libraries.Where(l => l.Id is not null).Select(async library =>
 		{
 			var key = (server, user, library.Id!.Value);
-			if (s_titles.TryGetValue(key, out var kept) && Now() - kept.At < FreshFor)
+			if (s_kept.TryGetValue(key, out var kept) && Now() - kept.At < FreshFor)
 			{
-				return kept.Items;
+				return kept.Digest;
 			}
 
 			// Nixie 1.4.1: a page at a time, as the Library page (a whole 25,842-movie library in one request timed out); a
 			// big library takes a while, and Home opened again meanwhile shares the read on its way rather than starting another
 			var reading = s_reading.GetOrAdd(key, _ => ReadAsync(client, library, key));
-			IReadOnlyList<BaseItemDto>? items;
+			EditorialGenreDigest? digest;
 			try
 			{
-				items = await reading;
+				digest = await reading.ConfigureAwait(false);
 			}
 			finally
 			{
 				s_reading.TryRemove(KeyValuePair.Create(key, reading)); // this read, done (not a newer one)
 			}
 
-			return items ?? kept.Items ?? []; // failed: what was kept, if anything
-		}));
+			return digest ?? kept.Digest ?? EditorialGenreDigest.Empty; // failed: what was kept, if anything
+		})).ConfigureAwait(false);
 
-		return [.. lists.SelectMany(x => x)];
+		return digests.Length == 0 ? EditorialGenreDigest.Empty : EditorialGenreDigest.Merge(digests);
 	}
 
-	private static readonly ConcurrentDictionary<(string Server, Guid User, Guid Library), Task<IReadOnlyList<BaseItemDto>?>> s_reading = new();
+	private static readonly ConcurrentDictionary<(string Server, Guid User, Guid Library), Task<EditorialGenreDigest?>> s_reading = new();
 
-	private static async Task<IReadOnlyList<BaseItemDto>?> ReadAsync(IJellyfinClient client, BaseItemDto library, (string Server, Guid User, Guid Library) key)
+	private static async Task<EditorialGenreDigest?> ReadAsync(IJellyfinClient client, BaseItemDto library, (string Server, Guid User, Guid Library) key)
 	{
-		var items = await new Services.LibraryPageReader(client, library).ReadAllAsync();
-		if (items is not null)
+		// each page folded into the digest on a pool thread and let go: the library's titles are never all held at once
+		var reader = new Services.LibraryPageReader(client, library);
+		if (await reader.ReadFirstAsync().ConfigureAwait(false) is not { } first)
 		{
-			s_titles[key] = (Now(), items);
+			return null;
 		}
 
-		return items;
+		var digest = EditorialGenreDigest.Of(first);
+		while (await reader.ReadNextAsync().ConfigureAwait(false) is { } page)
+		{
+			digest = EditorialGenreDigest.Merge([digest, EditorialGenreDigest.Of(page)]);
+		}
+
+		if (reader.HasFailed)
+		{
+			return null;
+		}
+
+		s_kept[key] = (Now(), digest);
+		return digest;
 	}
 
 	/// <summary>Tests: a read of this library is on its way.</summary>
@@ -527,7 +660,7 @@ public static class EditorialGenreSource
 	/// <summary>Tests: forget everything.</summary>
 	internal static void Clear()
 	{
-		s_titles.Clear();
+		s_kept.Clear();
 		s_picked.Clear();
 		s_reading.Clear();
 	}

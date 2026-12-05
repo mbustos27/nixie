@@ -37,6 +37,13 @@ internal sealed class SiloPlaybackFake : HttpMessageHandler
 	/// <summary>1.11 (S6): a replan answered with this status and problem code (an ended session's 410s).</summary>
 	public readonly Queue<(int Status, string Code)> ReplanAnswers = new();
 	public readonly Queue<HttpStatusCode> StopFailures = new();
+
+	/// <summary>
+	/// 1.12 (load-proof tests): while set, a stop's <c>DELETE</c> waits for it before Silo reads it, so a test acts while the stop is on
+	/// its way however busy the machine is (without it, a stop can be answered before the test's next line runs).
+	/// </summary>
+	public TaskCompletionSource? HoldStops;
+
 	public readonly Queue<(int Status, string Code)> ProgressAnswers = new();
 	public bool EndEverySession404;
 	public string HeaderRefresh = "none";
@@ -84,6 +91,11 @@ internal sealed class SiloPlaybackFake : HttpMessageHandler
 		var body = string.IsNullOrEmpty(text) ? null : JsonNode.Parse(text) as JsonObject;
 		var path = request.RequestUri!.PathAndQuery;
 		var method = request.Method.Method;
+		if (method == "DELETE" && HoldStops is { } hold)
+		{
+			await hold.Task.WaitAsync(cancellationToken);
+		}
+
 		lock (_lock)
 		{
 			Requests.Add((method, path, body));

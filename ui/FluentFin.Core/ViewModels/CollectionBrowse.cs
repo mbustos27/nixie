@@ -11,6 +11,12 @@ public enum CollectionOrder
 	ReleaseDate,
 	Name,
 	DateAdded,
+
+	/// <summary>
+	/// Nixie 1.12 (silo, B4): the user's own stars, highest first, the titles not rated after them (either way); offered where the server keeps
+	/// ratings (a native Silo sign-in, <see cref="Journal.IMyRatings.Offered"/>).
+	/// </summary>
+	MyRating,
 }
 
 /// <summary>What Play does on a collection page: the film it starts, and whether it resumes it or starts it again.</summary>
@@ -36,9 +42,10 @@ public static class CollectionBrowse
 
 	/// <summary>
 	/// The items in <paramref name="order"/>. <paramref name="serverOrder"/> is the order the server gave them in (a playlist's
-	/// own); a box set's own order is its DisplayOrder's.
+	/// own); a box set's own order is its DisplayOrder's. 1.12 (silo, B4): <paramref name="ratingOf"/> is the user's rating of a title
+	/// (1-10, 0 for none) for <see cref="CollectionOrder.MyRating"/>; without it that order is by name.
 	/// </summary>
-	public static IReadOnlyList<BaseItemDto> Ordered(IReadOnlyList<BaseItemDto> serverOrder, CollectionOrder order, bool playlist, string? displayOrder)
+	public static IReadOnlyList<BaseItemDto> Ordered(IReadOnlyList<BaseItemDto> serverOrder, CollectionOrder order, bool playlist, string? displayOrder, Func<BaseItemDto, int>? ratingOf = null)
 	{
 		var places = serverOrder.Select((item, i) => (item, i)).ToDictionary(x => x.item, x => x.i, ReferenceEqualityComparer.Instance);
 		int Place(BaseItemDto item) => places.TryGetValue(item, out var i) ? i : int.MaxValue;
@@ -70,6 +77,8 @@ public static class CollectionBrowse
 			CollectionOrder.ReleaseDate => serverOrder.OrderBy(ReleaseKey).ThenBy(SortKey, StringComparer.CurrentCultureIgnoreCase).ThenBy(Place),
 			CollectionOrder.Name => serverOrder.OrderBy(SortKey, StringComparer.CurrentCultureIgnoreCase).ThenBy(Place),
 			CollectionOrder.DateAdded => serverOrder.OrderByDescending(x => x.DateCreated ?? DateTimeOffset.MinValue).ThenBy(Place),
+			// 1.12 (silo, B4): the user's stars, the rated first, then by name
+			CollectionOrder.MyRating => serverOrder.OrderByDescending(x => ratingOf?.Invoke(x) ?? 0).ThenBy(SortKey, StringComparer.CurrentCultureIgnoreCase).ThenBy(Place),
 			_ => serverOrder,
 		};
 		return [.. sorted];
@@ -342,6 +351,7 @@ public static class CollectionBrowse
 		CollectionOrder.ReleaseDate => "Release date",
 		CollectionOrder.Name => "Name",
 		CollectionOrder.DateAdded => "Date added",
+		CollectionOrder.MyRating => "My rating", // 1.12 (silo, B4)
 		_ => order.ToString(),
 	};
 

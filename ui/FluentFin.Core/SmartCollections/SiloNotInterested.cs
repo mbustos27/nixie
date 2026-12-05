@@ -104,7 +104,8 @@ public sealed class SiloNotInterested(SiloSessions sessions, LibraryIndex index,
 		logger?.LogInformation("Silo took a Not interested {Change}", notInterested ? "mark" : "clear");
 		if (notInterested)
 		{
-			ItemUserData.OfferUndo(new UndoOffer($"{ItemLabels.ActionTarget(item)} won't be suggested.", () => SetAsync(item, false)));
+			ItemUserData.OfferUndo(new UndoOffer($"{ItemLabels.ActionTarget(item)} won't be suggested.", () => SetAsync(item, false))
+				.SignedInAs(Services.Watchlists.App)); // 1.12 (m4): undone only as the profile that marked it
 		}
 
 		return true;

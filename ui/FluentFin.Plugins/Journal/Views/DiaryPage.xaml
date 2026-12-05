@@ -38,7 +38,7 @@
                 Orientation="Horizontal"
                 Spacing="8">
                 <Button
-                    AutomationProperties.Name="Sync with Jellyfin"
+                    AutomationProperties.Name="{x:Bind ViewModel.SyncName, Mode=OneWay}"
                     Command="{x:Bind ViewModel.SyncCommand}"
                     ToolTipService.ToolTip="Bring in what you watched in other apps">
                     <StackPanel Orientation="Horizontal" Spacing="8">
@@ -64,7 +64,7 @@
                         <Flyout Placement="BottomEdgeAlignedRight">
                             <StackPanel Width="340" Spacing="16">
                                 <ToggleSwitch Header="Log episodes when they finish playing" IsOn="{x:Bind ViewModel.AutoLog, Mode=TwoWay}" />
-                                <StackPanel Spacing="4">
+                                <StackPanel Spacing="4" Visibility="{x:Bind ViewModel.OffersMirrorRating, Mode=OneWay}">
                                     <ToggleSwitch Header="Send my star ratings to Jellyfin" IsOn="{x:Bind ViewModel.MirrorRating, Mode=TwoWay}" />
                                     <TextBlock
                                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -72,6 +72,14 @@
                                         Text="Not checked with the server yet: it may not keep them. Watched state goes to Jellyfin either way."
                                         TextWrapping="Wrap" />
                                 </StackPanel>
+                                <!--  1.12 (silo, B4): a native Silo sign-in keeps the ratings of films and shows itself  -->
+                                <TextBlock
+                                    x:Name="RatingsOnServerNote"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Style="{ThemeResource CaptionTextBlockStyle}"
+                                    Text="Your star ratings of films and shows are kept on Silo. Ratings of seasons and episodes stay on this PC."
+                                    TextWrapping="Wrap"
+                                    Visibility="{x:Bind ViewModel.RatingsOnServer, Mode=OneWay}" />
                             </StackPanel>
                         </Flyout>
                     </Button.Flyout>
@@ -240,7 +248,7 @@
                                 FontSize="16"
                                 Foreground="{ThemeResource SystemFillColorCautionBrush}"
                                 Glyph="&#xE753;"
-                                ToolTipService.ToolTip="Jellyfin was not told yet; it is marked played when the server answers"
+                                ToolTipService.ToolTip="{x:Bind NotToldText}"
                                 Visibility="{x:Bind NotOnServer}" />
                             <controls:HalfStarRating
                                 IsReadOnly="True"

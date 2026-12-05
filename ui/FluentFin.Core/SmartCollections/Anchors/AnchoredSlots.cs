@@ -215,9 +215,16 @@ internal sealed class AnchorData(BuildContext context, IAnchorSource source, Anc
 	{
 		var own = Anchors.ToDictionary(x => x.Title.Id);
 		var played = new List<Anchor>();
+		var rated = RatedTitles.Of(context.Index).Count > 0; // 1.12 (silo, B4)
 		foreach (var title in context.Titles.Entries)
 		{
 			if (title is null || string.IsNullOrWhiteSpace(title.Name))
+			{
+				continue;
+			}
+
+			// 1.12 (silo, B4): a title the user rated two stars or less anchors nothing, played or not
+			if (rated && RatedTitles.RatingOf(context.Index, context.Titles, title) <= RatedTitles.DislikedTo)
 			{
 				continue;
 			}
@@ -243,6 +250,10 @@ internal sealed class AnchorData(BuildContext context, IAnchorSource source, Anc
 	/// </summary>
 	public IReadOnlyList<Anchor> Lately => _lately ??= [.. Played.Where(x => AnchoredSlots.Lately(x.When, context.Now)
 			&& AnchoredSlots.AnchorsMoreLike(x.Title, context.Titles, context.Index.SeriesPlays)) // 1.9 (the rebuild's blocker 2)
+		// 1.12 (silo, B4): a title rated four stars or more lately is one played lately (watched elsewhere, or a rating that says more
+		// than its play), dated by the later of the two; the played ones' order is as before (a stable sort on their own keys)
+		.Concat(Anchors.Where(x => x.Why.HasFlag(AnchorWhy.Liked) && AnchoredSlots.Lately(x.When, context.Now)))
+		.OrderBy(x => x.When is null).ThenByDescending(x => x.When ?? DateTimeOffset.MinValue)
 		.Concat(Ordered).DistinctBy(x => x.Title.Id).Take(AnchorFinder.Recent)];
 	// end 1.9 (Phase 3)
 

@@ -36,6 +36,8 @@ public sealed partial class CinematicItemStage : UserControl
 			toggle.Indeterminate += (_, _) => UpdateActionNames();
 		}
 
+		// 1.12 (silo, B4): the rating shows once the journal has read it (a film on Silo with no credits listed still shows its stars)
+		RatingPanel.RegisterPropertyChangedCallback(VisibilityProperty, (_, _) => ShowCredits());
 		Words.SizeChanged += (_, _) => Fit(); // Nixie 1.7.5: a longer title, the logo coming, Up next drawn: the stage holds them
 		BottomPresenter.SizeChanged += (_, _) => Fit();
 		Loaded += (_, _) =>
@@ -177,6 +179,8 @@ public sealed partial class CinematicItemStage : UserControl
 		CreditsPanel.MaxWidth = narrow ? 0 : 440;
 	}
 
+	private void ShowCredits() => CreditsPanel.Visibility = CreditsList.Children.Count > 0 || RatingPanel.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
+
 	private void Apply()
 	{
 		var dto = Dto;
@@ -213,7 +217,7 @@ public sealed partial class CinematicItemStage : UserControl
 		}
 
 		RatingPanel.Item = dto;
-		CreditsPanel.Visibility = CreditsList.Children.Count > 0 || RatingPanel.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
+		ShowCredits();
 		ApplyUserData();
 
 		_ambient = ItemArtworkConverters.AmbientBackdrop(dto);

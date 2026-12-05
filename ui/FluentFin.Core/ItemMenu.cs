@@ -28,10 +28,31 @@ public enum ItemMenuCommand
 	/// what it does whatever changed since the menu opened.
 	/// </summary>
 	ShowInSuggestions,
+
+	/// <summary>
+	/// Nixie 1.12 (silo, B8): on a Silo server, an episode's card in Home's Continue watching or Next up: Silo's home dismissal, which drops the
+	/// whole show from both rows until an episode of it is watched again (<see cref="ItemMenu.HideShowText"/>), with an Undo.
+	/// </summary>
+	HideShow,
+
+	/// <summary>Nixie 1.12 (Silo extras, B6): on a Silo server, the title onto the profile's watchlist (<see cref="Services.IWatchlist"/>).</summary>
+	AddToWatchlist,
+
+	/// <summary>Nixie 1.12 (B6): the title off the watchlist; its own command, so the entry does what it said when the menu opened.</summary>
+	RemoveFromWatchlist,
+
+	/// <summary>
+	/// Nixie 1.12 (the 1.12 bug hunt, BH-112-M2 (b)): a show this profile hid from Continue watching and Next up on this PC, on Silo: the
+	/// dismissal undone (<see cref="Services.HiddenShows.ShowAgainAsync"/>), long after its notice's Undo is gone.
+	/// </summary>
+	ShowHiddenShow,
 }
 
-/// <summary>Seaglass 1.1.3: one line of an item's More menu.</summary>
-public sealed record ItemMenuEntry(ItemMenuCommand Command, string Text);
+/// <summary>
+/// Seaglass 1.1.3: one line of an item's More menu. 1.12 (silo, B8): <paramref name="Detail"/>, the rest of what it does when one line can't
+/// say it all (its tooltip, and what Narrator reads after the name).
+/// </summary>
+public sealed record ItemMenuEntry(ItemMenuCommand Command, string Text, string? Detail = null);
 
 /// <summary>Seaglass 1.1.3: what a destructive action asks before it runs; the dialog's default button is Cancel.</summary>
 public sealed record ConfirmPrompt(string Title, string Message, string ConfirmText);
@@ -59,8 +80,20 @@ public static class ItemMenu
 	/// Nixie 1.10 (silo, B2): Silo's Not interested for this title (<see cref="SmartCollections.SiloNotInterested.StateOf"/>): null, not
 	/// offered (a server that isn't Silo); false, "Not interested"; true, marked: "Show in suggestions again".
 	/// </param>
+	/// <param name="hideShow">
+	/// Nixie 1.12 (silo, B8): the card is an episode's in Home's Continue watching or Next up on a Silo server (<c>HomeHides.CanHide</c>): "Hide
+	/// show from Continue watching and Next up". Never on a Jellyfin server.
+	/// </param>
+	/// <param name="onWatchlist">
+	/// Nixie 1.12 (B6): the title's place on Silo's watchlist (<see cref="Services.Watchlists.MenuState"/>): null, not offered (a server that
+	/// isn't Silo); false, "Add to watchlist"; true, "Remove from watchlist". On item pages too (they have no watchlist button of their own).
+	/// </param>
+	/// <param name="hiddenShow">
+	/// Nixie 1.12 (BH-112-M2 (b)): a show this profile hid on this PC, on Silo (<see cref="Services.HiddenShows.Offers"/>): "Show in Continue
+	/// watching and Next up again".
+	/// </param>
 	public static IReadOnlyList<IReadOnlyList<ItemMenuEntry>> For(BaseItemDto dto, UserDto? user, bool includePlay, bool canEditSegments, bool inContinueWatching = false, bool includeToggles = true,
-		bool? notInterested = null)
+		bool? notInterested = null, bool hideShow = false, bool? onWatchlist = null, bool hiddenShow = false)
 	{
 		if (dto.Type is not { } type)
 		{
@@ -87,6 +120,12 @@ public static class ItemMenu
 			}
 		}
 
+		// 1.12 (B6): Silo's watchlist, after the toggles, on a film or show only
+		if (onWatchlist is { } listed && type is (BaseItemDto_Type.Movie or BaseItemDto_Type.Series) && dto.Id is not null)
+		{
+			yours.Add(listed ? new(ItemMenuCommand.RemoveFromWatchlist, Services.WatchlistWords.Remove) : new(ItemMenuCommand.AddToWatchlist, Services.WatchlistWords.Add));
+		}
+
 		// 1.10 (silo, B2): Silo's Not interested, after the toggles, on a film or show only
 		if (notInterested is { } marked && type is (BaseItemDto_Type.Movie or BaseItemDto_Type.Series) && dto.Id is not null)
 		{
@@ -100,6 +139,18 @@ public static class ItemMenu
 		else if (video && dto.UserData?.PlaybackPositionTicks is > 0 && dto.Id is not null)
 		{
 			yours.Add(new(ItemMenuCommand.ResetWatchProgress, "Reset watch progress"));
+		}
+
+		// 1.12 (silo, B8): Silo's hide, after Remove (which clears one resume point; this drops the whole show)
+		if (hideShow && type == BaseItemDto_Type.Episode && dto.Id is not null && dto.SeriesId is not null)
+		{
+			yours.Add(new(ItemMenuCommand.HideShow, HideShowText, HideShowDetail));
+		}
+
+		// 1.12 (BH-112-M2 (b)): a show hidden that way, on its own page (and its card): shown again
+		if (hiddenShow && type == BaseItemDto_Type.Series && dto.Id is not null)
+		{
+			yours.Add(new(ItemMenuCommand.ShowHiddenShow, Services.HiddenShows.ShowAgainText));
 		}
 
 		List<ItemMenuEntry> metadata = [];
@@ -164,6 +215,20 @@ public static class ItemMenu
 
 	/// <summary>1.10 (silo, B2): the entry that clears the mark.</summary>
 	public const string ShowAgainText = "Show in suggestions again";
+
+	/// <summary>
+	/// 1.12 (silo, B8): Silo's home dismissal of an episode (<c>PUT home/dismissals/{surface}/{id}</c>): every card of its show leaves both
+	/// rows, not only this one.
+	/// </summary>
+	public const string HideShowText = "Hide show from Continue watching and Next up";
+
+	/// <summary>
+	/// 1.12 (silo, B8): the rest of what Silo's hide does (its contract, <c>dismissHomeItem</c>): it holds until an episode of the show is
+	/// watched again, here or in any app on the server; and where the profile connected a watch service with dropped-show sync on, Silo sends
+	/// it the drop (for the services that take one; the Undo's DELETE undrops it).
+	/// </summary>
+	public const string HideShowDetail =
+		"Until you watch an episode of it again. If a watch service is connected with dropped-show sync on, the server may tell it you dropped the show.";
 
 	private static string? DeleteText(BaseItemDto_Type type) => type switch
 	{

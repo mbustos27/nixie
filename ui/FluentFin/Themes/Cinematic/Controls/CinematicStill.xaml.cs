@@ -262,6 +262,7 @@ public sealed partial class CinematicStill : UserControl, FluentFin.Controls.IUp
 		var toWatch = Kind == StillKind.Episode ? "" : ItemBadges.ToWatchText(dto);
 		CountText.Text = toWatch;
 		CountChip.Visibility = toWatch.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+		WatchlistMark.SetItemId(WatchlistBadge, Kind == StillKind.Episode ? null : dto?.Id); // 1.12 (B6): a film's or show's "On your watchlist"
 
 		var play = Kind == StillKind.Episode ? ItemLabels.EpisodeAction("Play", dto) : ItemLabels.PlayAction(dto);
 		AutomationProperties.SetName(PlayButton, play);

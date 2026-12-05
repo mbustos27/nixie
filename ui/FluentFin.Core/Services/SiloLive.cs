@@ -18,6 +18,8 @@ public sealed record SiloLiveTarget(string Key, string SiloUrl, string ProfileId
 /// (<c>catalog/items/{id}</c>, the frame carries no position) and goes out as <see cref="UserDataChangedMessage"/> for its Guid
 /// (<see cref="SiloIds"/>, the layer's Guid), with the series' when it names one. Marks and favourites are read at once; progress waits until
 /// the item's progress has been quiet a while (a play elsewhere sends it every few seconds), or at once when its play stopped.</item>
+/// <item><b>1.12 (B6): the watchlist</b> (<c>user_state</c>'s <c>watchlist</c> change): the title's mark from the frame's <c>in_watchlist</c>,
+/// or from a read of it when the frame has none (<see cref="WatchlistHeard"/>); a title read for any frame notes its mark too.</item>
 /// <item><b><c>catalog</c></b> (titles added, removed, changed): one <see cref="LibraryChangedMessage"/> per burst, with their Guids.</item>
 /// <item><b>Playback ended:</b> the socket doesn't say so, so a stop Silo took (<see cref="ISiloPlayback.Stopped"/>,
 /// <see cref="PlaybackStopped"/>) reads the item again as a frame would.</item>
@@ -79,6 +81,7 @@ public sealed class SiloLive : IDisposable
 		}
 
 		_client = client;
+		WatchlistHeard = client.WatchlistHeard; // 1.12 (B6): the marks of the sign-in's watchlist
 		// 1.11 (S10): the plays of whichever native session is current (one SiloPlays per session: SiloClient.BeginPlayback)
 		_unsubscribe.Add(Watch(client).Dispose);
 		TargetNow = () => client.LiveTarget(sessions);
@@ -115,6 +118,9 @@ public sealed class SiloLive : IDisposable
 	internal Func<ISiloEventsHost, ISiloEventsListener, SiloEventsSocket> CreateSocket { get; set; }
 
 	internal Func<TimeSpan, CancellationToken, Task> Delay { get; set; } = (wait, ct) => Task.Delay(wait, ct);
+
+	/// <summary>1.12 (B6): a title's watchlist mark, as a frame or a read said (the app's: <see cref="SiloClient.WatchlistHeard"/>; tests count them).</summary>
+	internal Action<Guid, bool> WatchlistHeard { get; set; } = (_, _) => { };
 
 	/// <summary>Library-level changes: the views are read again (S2's <see cref="SiloClient.ForgetViews"/>; tests count them).</summary>
 	internal Action? OnLibrariesChanged { get; set; }
@@ -266,6 +272,19 @@ public sealed class SiloLive : IDisposable
 
 	/// <summary>Ends the socket (bounded) and stops following the sign-in (<see cref="CloseAsync"/>).</summary>
 	public void Dispose() => CloseAsync().Wait(TimeSpan.FromSeconds(4));
+
+	// 1.12 (B6): a watchlist mark, only from the sign-in listened for now
+	private void Heard(Connection from, Guid itemId, bool on)
+	{
+		if (ReferenceEquals(Volatile.Read(ref _current), from))
+		{
+			WatchlistHeard(itemId, on);
+		}
+	}
+
+	/// <summary>1.12 (B6): a title's <c>user_state.in_watchlist</c>; null when its state doesn't say.</summary>
+	internal static bool? WatchlistOf(JsonElement root) =>
+		root.ValueKind == JsonValueKind.Object && root.TryGetProperty("user_state", out var state) ? SiloEventFrame.Flag(state, "in_watchlist") : null;
 
 	// one message at a time on the app's stream (Rx's rule), and only from the sign-in listened for now
 	private void Publish(Connection from, IOutboundWebSocketMessage message)
@@ -505,7 +524,17 @@ public sealed class SiloLive : IDisposable
 					Reload("user_state"); // Home's rows, read again as they're shown (Silo keeps the item's own state as it was)
 					break;
 				case "in_watchlist" or "watchlist":
-					break; // no watchlist in Nixie
+					// 1.12 (B6): the mark, from the frame when it carries it, else from the title's state read soon (a burst is read once)
+					if (SiloEventFrame.Flag(data, "in_watchlist") is { } on)
+					{
+						live.Heard(this, Ids.GuidOf(contentId), on);
+					}
+					else
+					{
+						Schedule(contentId, live.Soon, trailing: false);
+					}
+
+					break;
 				case var change:
 					if (change is not ("watched" or "favorite" or "progress"))
 					{
@@ -729,6 +758,10 @@ public sealed class SiloLive : IDisposable
 			{
 				using var doc = await host.GetAsync("/api/v2/catalog/items/" + Uri.EscapeDataString(contentId), _cancel.Token).ConfigureAwait(false);
 				state = UserDataOf(contentId, doc.RootElement);
+				if (WatchlistOf(doc.RootElement) is { } on)
+				{
+					live.Heard(this, Ids.GuidOf(contentId), on); // 1.12 (B6): its watchlist mark too
+				}
 			}
 			catch (SiloException ex) when (ex.Failure == SiloFailure.Refused)
 			{

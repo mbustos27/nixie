@@ -25,6 +25,13 @@ public sealed class SignOutStopReportTests : IDisposable
 	private readonly Mock<IJellyfinClient> _client = new();
 	private readonly MpvPlaybackService _service;
 
+	/// <summary>
+	/// 1.12: the bound of a wait that's meant to end by what the backend says (idle, reported, its exit), and the test's own wait
+	/// beyond it. It was 10 s and 5 s: a full run's busy start ran the wait's ending continuations later than 5 s after the host had
+	/// already handled the event. A wait that wrongly ran to its bound still answers false.
+	/// </summary>
+	private static readonly TimeSpan Bound = TimeSpan.FromSeconds(30);
+
 	/// <summary>What the fake backend does when it gets <c>stop</c> (after answering it).</summary>
 	private Func<FakeBackendProcess, Task>? _onStop;
 
@@ -87,13 +94,13 @@ public sealed class SignOutStopReportTests : IDisposable
 		// a deferred stop answers and goes idle before its report is sent (docs/BRIDGE.md §6)
 		await Playing();
 
-		var waiting = _host.WaitForStopReportsAsync(TimeSpan.FromSeconds(10));
+		var waiting = _host.WaitForStopReportsAsync(Bound);
 		await State("idle");
 		await Task.Delay(200);
 		Assert.False(waiting.IsCompleted);
 		await Backend.Reported(Item.ToString("N"), "ps-1");
 
-		Assert.True(await waiting.WaitAsync(TimeSpan.FromSeconds(5)));
+		Assert.True(await waiting.WaitAsync(Bound * 1.5));
 	}
 
 	[Fact]
@@ -102,14 +109,14 @@ public sealed class SignOutStopReportTests : IDisposable
 		// a snapshot sampled before the stop can still show the session after its `reported` (docs/BRIDGE.md §5)
 		await Playing();
 
-		var waiting = _host.WaitForStopReportsAsync(TimeSpan.FromSeconds(10));
+		var waiting = _host.WaitForStopReportsAsync(Bound);
 		await Event("reported", new JsonObject { ["itemId"] = Item.ToString("N"), ["playSessionId"] = "ps-1", ["outcome"] = "sent" });
 		await State("paused");
 		await Task.Delay(200);
 		Assert.False(waiting.IsCompleted);
 		await State("idle");
 
-		Assert.True(await waiting.WaitAsync(TimeSpan.FromSeconds(5)));
+		Assert.True(await waiting.WaitAsync(Bound * 1.5));
 	}
 
 	[Fact]
@@ -119,12 +126,12 @@ public sealed class SignOutStopReportTests : IDisposable
 		await _host.ConnectAsync(Alice);
 		await State("opening", withSession: false);
 
-		var waiting = _host.WaitForStopReportsAsync(TimeSpan.FromSeconds(10));
+		var waiting = _host.WaitForStopReportsAsync(Bound);
 		await Task.Delay(200);
 		Assert.False(waiting.IsCompleted);
 		await State("idle");
 
-		Assert.True(await waiting.WaitAsync(TimeSpan.FromSeconds(5)));
+		Assert.True(await waiting.WaitAsync(Bound * 1.5));
 	}
 
 	[Fact]
@@ -157,10 +164,10 @@ public sealed class SignOutStopReportTests : IDisposable
 		var interrupted = 0;
 		using var subscription = _host.PlaybackInterrupted.Subscribe(_ => Interlocked.Increment(ref interrupted));
 
-		var waiting = _host.WaitForStopReportsAsync(TimeSpan.FromSeconds(10));
+		var waiting = _host.WaitForStopReportsAsync(Bound);
 		Backend.Exit(3);
 
-		Assert.True(await waiting.WaitAsync(TimeSpan.FromSeconds(5)));
+		Assert.True(await waiting.WaitAsync(Bound * 1.5));
 		Assert.Equal(1, Volatile.Read(ref interrupted));
 	}
 

@@ -34,6 +34,9 @@ public sealed class JournalPlugin : IPlugin
 		services.AddSingleton(sp => new JournalAutoLogger(sp.GetRequiredService<IMpvBackend>().Events, sp.GetRequiredService<JournalService>(), sp.GetRequiredService<ILogger<JournalAutoLogger>>()));
 		services.AddTransient<DiaryViewModel>();
 		services.AddTransient<JournalRatingViewModel>();
+		// 1.12 (silo, B4): the user's ratings for "My rating" in the Library's Sort and the Collection page's Order menus
+		services.AddSingleton(sp => new MyRatings(sp.GetRequiredService<JournalService>()));
+		services.AddSingleton<IMyRatings>(sp => sp.GetRequiredService<MyRatings>());
 	}
 
 	public void ConfigurePages(IPageRegistration pageRegistration)

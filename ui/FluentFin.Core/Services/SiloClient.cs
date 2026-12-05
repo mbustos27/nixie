@@ -278,9 +278,6 @@ public sealed partial class SiloClient(ILogger<SiloClient>? logger = null) : IJe
 
 	public Task SendMessage(string sessionId, MessageCommand command) => Task.CompletedTask;
 
-	/// <summary>Silo keeps no Journal rating through the layer either (B4).</summary>
-	public Task<bool> SetRatingAsync(Guid itemId, int rating, CancellationToken cancellationToken = default) => Task.FromResult(false);
-
 	/// <summary>Playback Reporting is a Jellyfin plugin: not on Silo.</summary>
 	public Task<PlaybackHistory> GetPlaybackHistoryAsync(Guid userId, CancellationToken cancellationToken = default) =>
 		Task.FromResult(PlaybackHistory.Unavailable("not on Silo"));

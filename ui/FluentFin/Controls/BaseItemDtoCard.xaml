@@ -127,6 +127,13 @@
                     Visibility="{x:Bind c:BaseItemDtoConverters.WatchedMarkVisibility(Model), Mode=OneWay}">
                     <FontIcon Style="{StaticResource NixieWatchedGlyphStyle}" />
                 </Border>
+                <!--  1.12 (B6): "On your watchlist", bottom left; a Silo sign-in only (WatchlistMark follows the marks)  -->
+                <Border
+                    x:Name="WatchlistBadge"
+                    local:WatchlistMark.ItemId="{x:Bind Model.Dto.Id, Mode=OneWay}"
+                    Style="{StaticResource NixieWatchlistBadgeStyle}">
+                    <FontIcon Style="{StaticResource NixieWatchlistGlyphStyle}" />
+                </Border>
 
                 <!--
                     1.4.0 (DI-m6, CL-M12): the actions in one strip along the art's foot, on the button system: Play the Primary

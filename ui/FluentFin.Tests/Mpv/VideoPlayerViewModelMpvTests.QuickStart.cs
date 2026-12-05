@@ -34,8 +34,10 @@ public sealed partial class VideoPlayerViewModelMpvTests
 		_output.WriteLine($"navigation to play: {elapsed.TotalMilliseconds:F0} ms with {library.Requests.Length} request(s) of {latency.TotalMilliseconds:F0} ms ({seasons} seasons)");
 		Assert.Equal(["set_fullscreen", "play"], _backend.Commands);
 		Assert.Equal([$"GetSeriesEpisodes {show.Series.Name}"], library.Requests);
-		// one round trip, not one per season (that was seasons + 3 of them)
-		Assert.True(elapsed < latency * (seasons / 2), $"play was sent {elapsed.TotalMilliseconds:F0} ms after the navigation");
+		// one round trip, not one per season (that was seasons + 3 of them). 1.12: the bound sits just under the old path's own floor
+		// (each of its round trips takes at least the latency, however idle the machine), so the old path fails it every time, and a
+		// full run on a busy machine (2 s and more for the one round trip) no longer does; the requests above are counted exactly
+		Assert.True(elapsed < latency * (seasons + 3), $"play was sent {elapsed.TotalMilliseconds:F0} ms after the navigation");
 		var play = _backend.Args("play");
 		Assert.Equal(240, play["itemIds"]!.AsArray().Count);
 		Assert.Equal(125, (int?)play["startIndex"]);

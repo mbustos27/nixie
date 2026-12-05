@@ -103,7 +103,7 @@ internal static class PlaylistsUnsupported
 	}
 }
 
-internal static class SavedPlaylists
+internal static partial class SavedPlaylists // 1.12 (silo, B5): its Silo part in CollectionViewModel.SiloSave.cs
 {
 	internal const string SettingKey = "SavedAsPlaylist";
 
@@ -207,6 +207,7 @@ public partial class CollectionViewModel
 		IsPlaylist = false;
 		UseHeaderHook(nixie);
 		await State.RunAsync(() => LoadNixie(nixie));
+		ShowOutsideTitles(nixie); // 1.12 (B6): a trending list's titles the library doesn't have, behind the cards (Silo only)
 	}
 
 	/// <summary>
@@ -223,7 +224,13 @@ public partial class CollectionViewModel
 
 	private async Task<LoadOutcome> LoadNixie(NixieCollection nixie)
 	{
+		// 1.12 (silo, B5): on Silo, whether the profile may make collections, asked beside the titles (once a sign-in): the button is
+		// there, or not, when the page shows (no jump)
+		var silo = SiloCollections.Of(JellyfinClient);
+		SavesToSilo = silo is not null;
+		var siloMay = silo?.CanSaveAsync() ?? Task.FromResult<bool?>(false);
 		var items = await nixie.LoadItems(JellyfinClient);
+		var mayMake = await siloMay;
 		if (items is null)
 		{
 			CanSaveAsPlaylist = false;
@@ -244,7 +251,7 @@ public partial class CollectionViewModel
 		// 1.9.1: R puts the page back as it was: its order, Hide watched and (only with them) its direction
 		if (KeepsPlace?.Invoke() == true && CollectionPlaces.Recall(JellyfinClient.UserId, CollectionPlaces.KeyOf(nixie.Collection.Id)) is { } place)
 		{
-			Order = place.Order;
+			Order = Offered(place.Order); // 1.12 (silo, B4)
 			HideWatched = place.HideWatched;
 			RecallDirection(true); // 1.8
 		}
@@ -252,8 +259,13 @@ public partial class CollectionViewModel
 		_placeKnown = true;
 		Update();
 
-		OffersSaveAsPlaylist = _serverOrder.Any(IsPlaylistItem) && !PlaylistsUnsupported.Is(SessionInfo.ServerId, JellyfinClient.UserId); // 1.6.1 (BH-160-m2): never on shows only; 1.9.1: nor where the server has no playlists
-		CanSaveAsPlaylist = OffersSaveAsPlaylist && SavedPlaylist is null;
+		OffersSaveAsPlaylist = silo is not null
+			// 1.12 (silo, B5): films and shows, where the profile may make collections; the 1.12 bug hunt's m7: where that couldn't be read too
+			// (a busy Silo): Save's own refusal words speak if it may not
+			? mayMake != false && _serverOrder.Any(SiloCollections.Holds)
+			: _serverOrder.Any(IsPlaylistItem) && !PlaylistsUnsupported.Is(SessionInfo.ServerId, JellyfinClient.UserId); // 1.6.1 (BH-160-m2): never on shows only; 1.9.1: nor where the server has no playlists
+		CanSaveAsPlaylist = OffersSaveAsPlaylist && (SavedPlaylist is null || _siloUnfinished is not null);
+		SiloOpened(nixie); // 1.12 review (B5, Major): a save to Silo left part way, kept on this PC
 		return _serverOrder.Count == 0 ? EmptyOutcome(nixie.Collection) : LoadOutcome.Loaded;
 	}
 
@@ -304,9 +316,15 @@ public partial class CollectionViewModel
 			return;
 		}
 
+		if (SiloCollections.Of(JellyfinClient) is { } silo)
+		{
+			await SaveToSilo(silo, Nixie);
+			return;
+		}
+
 		// review Major 3: films and episodes only (the server adds every episode of a show sent to it), and at most
 		// PlaylistMost of them, the first in the collection's order
-		var ordered = SortDirections.Apply(CollectionBrowse.Ordered(_serverOrder, Order, IsPlaylist, OwnDisplayOrder), Reversed, SortDirections.Undated(Order, IsPlaylist, OwnDisplayOrder)); // 1.8: as shown
+		var ordered = InShownOrder(); // as the cards run (1.12 review, Major: "My rating" too)
 		var playable = ordered.Where(IsPlaylistItem).ToList();
 		var shows = ordered.Count - playable.Count;
 		if (playable.Count == 0)

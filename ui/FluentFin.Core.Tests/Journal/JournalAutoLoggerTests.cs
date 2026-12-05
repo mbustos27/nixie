@@ -140,6 +140,28 @@ public sealed class JournalAutoLoggerTests : IDisposable
 		Assert.Equal(2, Entries().Count);
 	}
 
+	// 1.12 (silo, B4; the review's 2): a rating owed to Silo goes once a play's report is taken, after Silo's list is read (the drain itself
+	// leaves it to the ratings' sync)
+	[Fact]
+	public async Task OnSilo_ARatingOwed_GoesAfterTheNextPlaysReport_SilosListReadFirst()
+	{
+		Server.KeepsRatings = true;
+		Server.RatingClock = () => _journal.Clock.GetUtcNow();
+		var film = Guid.NewGuid();
+		Server.RefuseRatings = true;
+		await _journal.Service.SetRatingAsync(new RatedItem(film, RatedItemKind.Movie, null, "Heat"), 8);
+		Server.RefuseRatings = false;
+		Assert.Equal([film], _journal.Store.OwedRatings(TempJournal.Alice));
+		var calls = Server.Calls.Count;
+
+		await PlayAsync("ps-1", Unplayed, new JournalUserData(true, 1, null));
+
+		Assert.Equal(8, Server.OnServer[film].Rating);
+		Assert.Empty(_journal.Store.OwedRatings(TempJournal.Alice));
+		var silo = Server.Calls.Skip(calls).Where(x => x.StartsWith("silo-", StringComparison.Ordinal)).ToList();
+		Assert.Equal(["silo-ratings", $"silo-rating {film:N} 8"], silo);
+	}
+
 	[Fact]
 	public async Task AFailedReport_InTheMiddle_LogsAndQueuesNothing()
 	{

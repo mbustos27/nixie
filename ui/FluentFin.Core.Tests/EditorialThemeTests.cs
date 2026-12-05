@@ -178,12 +178,12 @@ public sealed class EditorialThemeTests
 		EditorialGenreSource.Now = () => now;
 		try
 		{
-			Assert.Single(await EditorialGenreSource.Titles(client.Object, [library]));
-			Assert.Single(await EditorialGenreSource.Titles(client.Object, [library]));
+			Assert.Equal(1, (await EditorialGenreSource.Digest(client.Object, [library])).Titles);
+			Assert.Equal(1, (await EditorialGenreSource.Digest(client.Object, [library])).Titles);
 			client.VerifyLibraryLoads(Times.Once);
 
 			now += EditorialGenreSource.FreshFor;
-			await EditorialGenreSource.Titles(client.Object, [library]);
+			await EditorialGenreSource.Digest(client.Object, [library]);
 			client.VerifyLibraryLoads(Times.Exactly(2));
 		}
 		finally
@@ -191,6 +191,171 @@ public sealed class EditorialThemeTests
 			EditorialGenreSource.Now = () => DateTimeOffset.UtcNow;
 			EditorialGenreSource.Clear();
 		}
+	}
+
+	// ---- Nixie 1.12, the scroll freeze: the genre strip keeps a digest, never the libraries' titles ---------------------
+
+	// titles of two libraries at the edges the digest must keep: one genre past a shelf (ShelfSize), spellings in any case and
+	// with spaces, titles added the same day (the tie: released, then A to Z, then the order read), none added, shows and films,
+	// a title without genres and one with a blank genre
+	private static (List<BaseItemDto> Films, List<BaseItemDto> Shows) Libraries()
+	{
+		var day = DateTimeOffset.Parse("2026-01-01T00:00:00Z");
+		string[][] genres = [["Drama"], ["drama ", "Comedy"], ["Sci-fi", "DRAMA"], ["Comedy"], [], [" "], ["Western", "Drama"]];
+		var films = Enumerable.Range(0, 130).Select(i =>
+		{
+			var film = Movie($"Film {i % 17:00}", genres: genres[i % genres.Length], added: i % 11 == 0 ? null : day.AddDays(-(i % 23)));
+			film.PremiereDate = i % 5 == 0 ? null : day.AddYears(-(i % 7));
+			return film;
+		}).ToList();
+		var shows = Enumerable.Range(0, 70).Select(i => new BaseItemDto
+		{
+			Id = Guid.NewGuid(), Name = $"Show {i % 9}", Type = BaseItemDto_Type.Series, Genres = [.. genres[(i + 3) % genres.Length]],
+			DateCreated = day.AddDays(-(i % 19)), PremiereDate = day.AddYears(-(i % 4)),
+		}).ToList();
+		return (films, shows);
+	}
+
+	// the digest gives what the titles themselves give: Count's genres, and per genre Shelf's newest ShelfSize and CaptionFor's caption
+	private static void AssertIsTheTitles(EditorialGenreDigest digest, IReadOnlyList<BaseItemDto> titles)
+	{
+		var genres = EditorialGenreStrip.Count(titles);
+		Assert.Equal(genres.Select(g => (g.Name, g.Count)), digest.Genres.Select(g => (g.Name, g.Count)));
+		Assert.Equal(titles.Count, digest.Titles);
+		foreach (var genre in genres)
+		{
+			var shelf = EditorialGenreStrip.Shelf(titles, genre.Name);
+			var kept = digest.ShelfOf(genre.Name.ToUpperInvariant()); // any case
+			Assert.NotNull(kept);
+			Assert.Equal(shelf.Take(EditorialGenreStrip.ShelfSize).Select(t => t.Id), kept.Newest.Select(t => t.Id));
+			Assert.Equal(EditorialGenreStrip.CaptionFor(shelf), EditorialGenreStrip.CaptionFor(kept.Count, kept.Films, kept.Shows));
+		}
+
+		Assert.Null(digest.ShelfOf("Horror"));
+	}
+
+	[Fact]
+	public void TheGenreDigest_GivesWhatTheTitlesGive_ReadAtOnce_ByLibrary_OrAPageAtATime()
+	{
+		var (films, shows) = Libraries();
+		List<BaseItemDto> all = [.. films, .. shows];
+		Assert.True(EditorialGenreStrip.Shelf(all, "Drama").Count > EditorialGenreStrip.ShelfSize); // a shelf cut short
+
+		AssertIsTheTitles(EditorialGenreDigest.Of(all), all);
+		AssertIsTheTitles(EditorialGenreDigest.Merge([EditorialGenreDigest.Of(films), EditorialGenreDigest.Of(shows)]), all);
+
+		// the source's way: each page folded into what came before
+		foreach (var size in new[] { 1, 7, 50 })
+		{
+			var digest = EditorialGenreDigest.Empty;
+			foreach (var page in all.Chunk(size))
+			{
+				digest = EditorialGenreDigest.Merge([digest, EditorialGenreDigest.Of(page)]);
+			}
+
+			AssertIsTheTitles(digest, all);
+		}
+
+		AssertIsTheTitles(EditorialGenreDigest.Of([]), []);
+	}
+
+	[Fact]
+	public void TheStrip_FromADigest_ShowsWhatItShowedFromTheTitles()
+	{
+		var (films, shows) = Libraries();
+		List<BaseItemDto> all = [.. films, .. shows];
+		var strip = new EditorialGenreStrip();
+		strip.SetDigest(EditorialGenreDigest.Merge([EditorialGenreDigest.Of(films), EditorialGenreDigest.Of(shows)]));
+
+		Assert.Equal("Drama", strip.Selected); // the largest
+		var shelf = EditorialGenreStrip.Shelf(all, "Drama");
+		Assert.Equal(shelf.Take(EditorialGenreStrip.ShelfSize).Select(t => t.Id), strip.Items.Select(i => i.Dto.Id));
+		Assert.Equal(EditorialGenreStrip.CaptionFor(shelf), strip.Caption);
+
+		strip.Select("comedy"); // a genre is picked by its shown name only, as before
+		Assert.Null(strip.Selected);
+		strip.Select("Comedy");
+		Assert.Equal(EditorialGenreStrip.CaptionFor(EditorialGenreStrip.Shelf(all, "Comedy")), strip.Caption);
+
+		strip.SetDigest(EditorialGenreDigest.Empty);
+		Assert.False(strip.HasGenres);
+		Assert.Empty(strip.Items);
+	}
+
+	// The scroll freeze (1.12.0's gate, Collections, Editorial at 1280 x 720, 1.6 to 1.9 s): the strip held every title of the
+	// libraries (190,000 full items, about 1 GB the collector walked in every full collection); it keeps its shelves only.
+	[Fact]
+	public void TheStrip_LetsGoOfTheTitlesOffItsShelves()
+	{
+		var strip = new EditorialGenreStrip();
+		var (off, on) = FillStrip(strip);
+		GC.Collect();
+		GC.WaitForPendingFinalizers();
+		GC.Collect();
+
+		Assert.False(off.TryGetTarget(out _), "a title past its genre's shelf is still held");
+		Assert.True(on.TryGetTarget(out _)); // the shelf's own: shown
+		Assert.Equal(EditorialGenreStrip.ShelfSize, strip.Items.Count);
+		Assert.Equal("200 films · newest first", strip.Caption);
+	}
+
+	[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+	private static (WeakReference<BaseItemDto> Off, WeakReference<BaseItemDto> On) FillStrip(EditorialGenreStrip strip)
+	{
+		var day = DateTimeOffset.Parse("2026-01-01T00:00:00Z");
+		var titles = Enumerable.Range(0, 200).Select(i => Movie($"Film {i}", genres: ["Drama"], added: day.AddDays(i))).ToList();
+		strip.SetTitles(titles);
+		return (new(titles[0]), new(titles[^1])); // the oldest, the newest
+	}
+
+	[Fact]
+	public async Task TheGenreSource_KeepsTheShelves_NotTheLibrarysTitles()
+	{
+		EditorialGenreSource.Clear();
+		try
+		{
+			var made = new List<WeakReference<BaseItemDto>>();
+			var client = await ReadLibrary(made, 600);
+
+			client.Invocations.Clear(); // (Moq keeps what each call returned)
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+			GC.Collect();
+
+			Assert.Equal(600, made.Count);
+			Assert.InRange(made.Count(x => x.TryGetTarget(out _)), 1, EditorialGenreStrip.ShelfSize); // the shelf's, kept for FreshFor
+		}
+		finally
+		{
+			EditorialGenreSource.Clear();
+		}
+	}
+
+	[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+	private static async Task<Mock<IJellyfinClient>> ReadLibrary(List<WeakReference<BaseItemDto>> made, int size)
+	{
+		var library = new BaseItemDto { Id = Guid.NewGuid(), Name = "Movies", CollectionType = BaseItemDto_CollectionType.Movies };
+		var client = new Mock<IJellyfinClient>();
+		client.SetupGet(c => c.BaseUrl).Returns("http://keeps-test-" + Guid.NewGuid().ToString("N"));
+		client.SetupGet(c => c.UserId).Returns(Guid.NewGuid());
+		var day = DateTimeOffset.Parse("2026-01-01T00:00:00Z");
+		// each page made when asked (a server's answer): nothing here holds its titles
+		client.Setup(x => x.GetLibraryItems(It.IsAny<BaseItemDto>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+			.Returns<BaseItemDto, int, int, bool, CancellationToken>((_, start, limit, withTotal, _) =>
+			{
+				var items = Enumerable.Range(start, Math.Max(0, Math.Min(limit, size - start))).Select(i => Movie($"Film {i}", genres: ["Drama"], added: day.AddDays(-i))).ToList();
+				lock (made)
+				{
+					made.AddRange(items.Select(t => new WeakReference<BaseItemDto>(t)));
+				}
+
+				return Task.FromResult<BaseItemDtoQueryResult?>(new BaseItemDtoQueryResult { Items = items, StartIndex = start, TotalRecordCount = withTotal ? size : 0 });
+			});
+
+		var digest = await EditorialGenreSource.Digest(client.Object, [library]);
+		Assert.Equal(size, digest.Titles);
+		Assert.Equal(EditorialGenreStrip.ShelfSize, digest.ShelfOf("Drama")!.Newest.Count);
+		return client;
 	}
 
 	// ---- the cards' words -------------------------------------------------------------------------------------------

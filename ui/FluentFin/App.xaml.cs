@@ -249,6 +249,7 @@ public partial class App : Application
 			// 1.6 collections: the library index Nixie's collections are built from, and what the user keeps of them (on this PC)
 			services.AddSingleton<Core.SmartCollections.LibraryIndex>();
 		services.AddSingleton<Core.SmartCollections.SiloNotInterested>(); // 1.10 (silo, B2): Silo's Not interested in the title menu
+		services.AddSingleton<Core.Services.HiddenShows>(); // 1.12 (BH-112-M2): the shows each profile hid from Home's two rows, on this PC
 			services.AddSingleton<Core.SmartCollections.SmartCollectionStore>();
 			services.AddSingleton<Core.SmartCollections.TextPass>(); // 1.9 (stream text): the summaries' pass, behind the index
 			services.AddSingleton<Core.SmartCollections.NixieLibraryPresets>();
@@ -458,6 +459,10 @@ public partial class App : Application
 			Core.ViewModels.SmartCollectionServices.Store = GetService<Core.SmartCollections.SmartCollectionStore>();
 			Core.ViewModels.SmartCollectionServices.Settings = GetService<ILocalSettingsService>();
 			Core.SmartCollections.SiloNotInterested.App = GetService<Core.SmartCollections.SiloNotInterested>(); // 1.10 (silo, B2): the title menu's Not interested
+			// 1.12 (silo, B4): a rating Silo has now (sent, or brought by the Journal's sync) is in Made by Nixie at once (for the app's life)
+			_ = Core.SmartCollections.RatedTitles.Follow(GetService<Core.Journal.JournalService>(), GetService<Core.SmartCollections.LibraryIndex>());
+			Core.Services.Watchlists.App = GetService<IJellyfinClient>(); // 1.12 (Silo extras, B6): the watchlist of the sign-in in use (none on Jellyfin)
+			Core.Services.HiddenShows.App = GetService<Core.Services.HiddenShows>(); // 1.12 (BH-112-M2): a hidden show's menu shows it again
 			// 1.9 (the ui stream; wire's review, Minor 9): every 1.8.1 kind off keeps Made by Nixie off: the categories go off too,
 			// once, before anything reads the kinds (the summaries' pass below, the index, the pages)
 			Core.SmartCollections.CollectionSettings.Migrate(GetService<ILocalSettingsService>(), GetService<ILogger<App>>());
@@ -494,6 +499,10 @@ public partial class App : Application
 			Commands.CannotOpen += (_, e) => _ = GetService<IContentDialogService>().ShowMessage(e.Title, e.Message);
 
 			base.OnLaunched(args);
+
+			// 1.12 (the 1.12 bug hunt's m9, the gate in Editorial): the window's notice listens from the start, not from the first card or
+			// item hero made (Editorial's Home has neither: a film taken off the watchlist from its row said nothing and offered no Undo)
+			FluentFin.Controls.UndoToast.Listen();
 
 			MainWindow.AppWindow.Closing += AppWindow_Closing;
 			Services.BackgroundPauseWatch.Start(MainWindow, GetService<ILogger<App>>()); // 1.9 (stream text, rule 5): standby, display off, minimised

@@ -41,6 +41,8 @@ PARAMS = {   # each JSON route's query parameters (the OpenAPI): anything else i
     "collection_items": {"limit", "cursor"},
     "home": {"item_limit", "image_size", "poster_width", "backdrop_width", "logo_width", "still_width", "photo_width"},
     "progress": {"status", "library_id", "limit", "cursor"},
+    "watchlist": {"image_size", "poster_width", "backdrop_width", "logo_width", "still_width", "photo_width", "limit", "cursor"},   # 1.12 (B6)
+    "watchlist_titles": {"limit", "cursor"},
     "none": set(),
 }
 SORTS = {"title", "year", "release_date", "added_at", "runtime"}
@@ -186,7 +188,9 @@ def next_episode(outer, profile, series_item, season_id=None):
 def user_state(outer, profile, item):
     """CatalogItemUserState (played, is_favorite, in_watchlist, not_interested; a started, unfinished show's counts)."""
     d = ud(outer, profile, item["Id"])
-    out = {"played": bool(d.get("played")), "is_favorite": bool(d.get("favorite")), "in_watchlist": False, "not_interested": False}
+    import silonative_watchlist
+    out = {"played": bool(d.get("played")), "is_favorite": bool(d.get("favorite")),
+           "in_watchlist": silonative_watchlist.on_watchlist(outer, profile, item), "not_interested": False}   # 1.12 (B6)
     if item["kind"] in ("series", "season"):
         roll = series_rollup(outer, profile, outer.lib.items[item["series"]] if item["kind"] == "season" else item,
                              item["Id"] if item["kind"] == "season" else None)
@@ -377,9 +381,12 @@ def _pool(outer, h, profile, source, kinds, sort):
         y0, y1 = int(h._one("year_min") or 0), int(h._one("year_max") or 9999)
     except ValueError:
         return None
+    limit_ok = sn.allows(outer, profile)   # 1.12 (B6, age limits): the profile's ceiling hides titles from every list
 
     def keep(i):
         v = lib.items[i]
+        if limit_ok and not limit_ok(v):
+            return False
         if library_id and v.get("view") != library_id:
             return False
         if genre and genre not in (v.get("genres") or (lib.items[v["series"]].get("genres") if v.get("series") else [])):
@@ -397,7 +404,7 @@ def _pool(outer, h, profile, source, kinds, sort):
     if q and not q_words:
         return []
     if source == "query":
-        key = ("pool", kinds, library_id, genre, prefix, tuple(sorted(ratings)), y0, y1, tuple(q_words), sort)
+        key = ("pool", kinds, library_id, genre, prefix, tuple(sorted(ratings)), y0, y1, tuple(q_words), sort, profile if limit_ok else None)
         with sn._lock:
             c = outer.native_cache
             sn._titles(outer)
@@ -435,7 +442,14 @@ def _pool(outer, h, profile, source, kinds, sort):
         pool = [i for i in (members or []) if lib.items[i]["kind"] in kinds and keep(i)]
         if not sort:
             return pool
-    else:   # watchlist, sections: the fake has none
+    elif source == "watchlist":   # 1.12 (B6): the profile's watchlist, newest entry first unless a sort is asked
+        import silonative_watchlist
+        silonative_watchlist._settle(outer, profile)
+        listed, _ = silonative_watchlist._lists(outer, profile)
+        pool = [i for i, _ in sorted(listed.items(), key=lambda x: -x[1]) if i in lib.items and lib.items[i]["kind"] in kinds and keep(i)]
+        if not sort:
+            return pool
+    else:   # sections: the fake has none
         return []
     field = (sort or "title").lstrip("-")
     pool.sort(key=_sort_key(outer, field), reverse=(sort or "").startswith("-"))
@@ -898,6 +912,40 @@ def collections(outer, h, profile):
     return h._json(200, {"items": items, "groups": []})
 
 
+def server_order(set_id):
+    """1.12 (the bug hunt's m8): where a box set sits in its library's collections, the order the server's owner set: fixed, and not by
+    name (the QA server, 2026-12-04: collections/server follows the library's manual order, not the names)."""
+    return sn._n("order:" + set_id, 1 << 30)
+
+
+def server_collections(outer, h, profile):
+    """GET /collections/server (listServerCollections; 1.12, the bug hunt's m8: it was a 404, so Nixie's "Silo's collections in Silo's
+    own order" never ran here): each library's collections, for each library with box sets on, its box sets in the owner's order
+    (server_order). A box set is in the library of its first film; it opens by catalog?source=library_collection (_collection_members)."""
+    h.route = "native-collections-server"
+    if _unknown(h, "none"):
+        return
+    import silonative_play
+    lib = outer.lib
+    sets, _, _ = sn._box_sets(outer)
+    per = {}
+    for key, films in sets.items():
+        named = sn._box_set_named(outer, key, films)
+        if named is None:
+            continue
+        set_id, title, members = named
+        per.setdefault(lib.items[members[0]].get("view"), []).append(
+            {"id": set_id, "title": title, "item_count": len(members), "featured": False, "poster_is_collage": False,
+             "poster_thumbhash": _thumbhash(set_id), "poster_url": silonative_play.art_url(outer, "collections/%s/poster" % set_id, 500)})
+    libraries = []
+    for vid in lib.views:
+        if not sn._box_sets_on(outer, vid) or vid not in per:
+            continue
+        cards = sorted(per[vid], key=lambda c: server_order(c["id"]))
+        libraries.append({"library_id": vid, "library_name": lib.items[vid]["Name"], "total_count": len(cards), "collections": cards})
+    return h._json(200, {"libraries": libraries})
+
+
 def collection_items(outer, h, profile, cid):
     h.route = "native-collection-items"
     if _unknown(h, "collection_items"):
@@ -916,12 +964,13 @@ def collection_items(outer, h, profile, cid):
         offset = read_cursor(outer, h._one("cursor"), qhash)
         if offset is None:
             return sn.problem(h, 400, "invalid_cursor")
-    members = col["items"]
+    lib = outer.lib
+    members = [i for i in col["items"] if sn.allowed(outer, profile, lib.items.get(i))]   # 1.12 (B6, age limits)
     page = members[offset:offset + limit]
     more = offset + limit < len(members)
-    lib = outer.lib
     return h._json(200, {"items": [{"added_at": col["created_at"], "collection_id": cid, "media_item_id": cid_of(outer, lib.items[i]),
-                                    "position": offset + k, "title": lib.items[i]["Name"]} for k, i in enumerate(page)],
+                                    "position": col.get("positions", {}).get(i, offset + k), "title": lib.items[i]["Name"]}   # B5: as given (Silo)
+                                   for k, i in enumerate(page)],
                          "page": {"has_more": True, "next_cursor": make_cursor(outer, qhash, offset + limit)} if more else {"has_more": False}})
 
 
@@ -974,9 +1023,10 @@ def continue_watching(outer, profile, w):
         entries = [(k, dict(v)) for k, v in data.items()]
     rows = []
     last_by_series = {}
+    limit_ok = sn.allows(outer, profile)   # 1.12 (B6, age limits)
     for item_id, d in entries:
         item = lib.items.get(item_id)
-        if not item or item["kind"] not in ("movie", "episode"):
+        if not item or item["kind"] not in ("movie", "episode") or (limit_ok and not limit_ok(item)):
             continue
         t = d.get("last_played") or never
         if item["kind"] == "episode" and (d.get("played") or d.get("position")):
@@ -986,7 +1036,10 @@ def continue_watching(outer, profile, w):
             key = cid_of(outer, item)
             if _dismissed(outer, profile, "continue_watching", key, t):
                 continue
-            if item["kind"] == "episode" and _dismissed(outer, profile, "continue_watching", cid_of(outer, lib.items[item["series"]]), t):
+            # an episode's dismissal from either row drops its whole show from both (dismissHomeItem), until it's played again
+            # (1.12, B8: a next_up dismissal hid only the Next up card here)
+            show = cid_of(outer, lib.items[item["series"]]) if item["kind"] == "episode" else None
+            if show and (_dismissed(outer, profile, "continue_watching", show, t) or _dismissed(outer, profile, "next_up", show, t)):
                 continue
             rows.append((t, item, "in_progress"))
     going = {r[1].get("series") for r in rows if r[1]["kind"] == "episode"}
@@ -1016,7 +1069,8 @@ def continue_watching(outer, profile, w):
 
 
 def _recent(outer, profile, kind, w, limit):
-    titles = [i for i in sn._titles(outer) if outer.lib.items[i]["kind"] == kind]
+    limit_ok = sn.allows(outer, profile)   # 1.12 (B6, age limits)
+    titles = [i for i in sn._titles(outer) if outer.lib.items[i]["kind"] == kind and not (limit_ok and not limit_ok(outer.lib.items[i]))]
     return [card(outer, outer.lib.items[i], profile, "home", widths=w) for i in titles[:limit]], len(titles)
 
 
@@ -1031,6 +1085,9 @@ def section(outer, profile, sid, w, item_limit, with_more):
     elif sid in (SECTION_MOVIES, SECTION_TV):
         cards, total = _recent(outer, profile, "movie" if sid == SECTION_MOVIES else "series", w, limit)
         out = {"id": sid, "section_type": "recently_added", "title": "Recently Added Movies" if sid == SECTION_MOVIES else "Recently Added TV"}
+    elif sid == "910000000000000009":   # Nixie 1.12 (silo, B7): the Seasonal Picks row (silonative_seasonal.SECTION_SEASONAL)
+        import silonative_seasonal
+        out, cards, total = silonative_seasonal.section(outer, profile, w, limit)
     else:
         return None
     out.update(featured=False, item_limit=limit, total_count=total, is_custom=False, customized=False, items=cards)
@@ -1267,10 +1324,20 @@ def route(outer, h, method, route_, uid, sid):
     """The catalog, pages, Home and user-data routes. True when answered (a refusal included)."""
     lib = outer.lib
     r = route_
-    if not (r == "/catalog" or r.startswith(("/catalog/", "/collections", "/home/", "/progress", "/sync/", "/favorites/", "/watched/"))):
+    if not (r == "/catalog" or r == "/watchlist" or r == "/requests/status" or r.startswith(("/catalog/", "/collections", "/home/", "/progress", "/sync/", "/favorites/", "/watched/",
+                                                                  "/watchlist/"))):
         return False
     profile = sn.viewer(outer, h, sid)
     if profile is None:
+        return True
+    if r == "/requests/status" and method == "GET":   # 1.12 (Silo extras, B6): whether titles by TMDb id are kept
+        import silonative_watchlist
+        silonative_watchlist.status(outer, h)
+        return True
+    if r == "/watchlist" or r.startswith("/watchlist/"):   # 1.12 (Silo extras, B6)
+        import silonative_watchlist
+        if not silonative_watchlist.route(outer, h, method, r, profile):
+            sn.problem(h, 404, "not_found", "Not found")
         return True
     if r == "/catalog" and method == "GET":
         catalog(outer, h, profile)
@@ -1285,6 +1352,8 @@ def route(outer, h, method, route_, uid, sid):
     m = re.fullmatch(r"/catalog/items/([^/]+)(/versions|/episodes|/collections)?", r)
     if m and method == "GET":
         item = item_of(outer, m.group(1))
+        if item and not sn.allowed(outer, profile, item):   # 1.12 (B6, age limits): hidden from this profile
+            item = None
         sub = m.group(2) or ""
         h.route = "native-item" + sub.replace("/", "-")
         if _unknown(h, "item_collections" if sub == "/collections" else "item"):
@@ -1318,7 +1387,7 @@ def route(outer, h, method, route_, uid, sid):
             return True
         series = item_of(outer, m.group(1))
         w = sizes(h, "list")
-        if not series or series["kind"] != "series":
+        if not series or series["kind"] != "series" or not sn.allowed(outer, profile, series):   # 1.12 (B6, age limits)
             sn.problem(h, 404, "not_found", "Item not found")
             return True
         if w is None:
@@ -1343,8 +1412,15 @@ def route(outer, h, method, route_, uid, sid):
     if m and method == "GET":
         person(outer, h, m.group(1))
         return True
+    if r.startswith("/collections"):   # 1.12 (silo, B5): the collection writes (silonative_collections)
+        import silonative_collections
+        if silonative_collections.route(outer, h, method, r):
+            return True
     if r == "/collections" and method == "GET":
         collections(outer, h, profile)
+        return True
+    if r == "/collections/server" and method == "GET":   # 1.12 (the bug hunt's m8)
+        server_collections(outer, h, profile)
         return True
     m = re.fullmatch(r"/collections/([^/]+)/items", r)
     if m and method == "GET":

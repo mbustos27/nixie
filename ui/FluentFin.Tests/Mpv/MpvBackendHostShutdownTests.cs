@@ -106,69 +106,6 @@ public sealed class MpvBackendHostShutdownTests
 	}
 
 	[Fact]
-	public async Task Shutdown_ThatIsNeverAnswered_KillsTheBackendTenSecondsAfterSendingIt()
-	{
-		// docs/BRIDGE.md §3: the UI waits up to 10 s for the exit, then kills the job; not 10 s plus a grace period
-		var hang = new TaskCompletionSource();
-		long shutdownSentAt = 0;
-		var launcher = new FakeLauncher(() => new FakeBackendProcess((_, request) =>
-		{
-			if ((string?)request["cmd"] == "shutdown")
-			{
-				shutdownSentAt = Stopwatch.GetTimestamp();
-				hang.Task.Wait();
-			}
-			return new JsonObject();
-		}));
-		var host = new MpvBackendHost(launcher, new FakeSurface(), _log);
-		try
-		{
-			await host.StartAsync();
-			var backend = launcher.Started[0];
-
-			await host.ShutdownAsync().WaitAsync(TimeSpan.FromSeconds(30));
-
-			Assert.True(backend.Killed);
-			var killedAfter = Stopwatch.GetElapsedTime(shutdownSentAt, backend.KilledAt);
-			Assert.InRange(killedAfter.TotalSeconds, 9.8, 10.4);
-			Assert.Equal(MpvBackendState.Stopped, host.Status.State);
-		}
-		finally
-		{
-			hang.TrySetResult();
-			host.Dispose();
-		}
-	}
-
-	[Fact]
-	public async Task Shutdown_AnsweredJustBeforeTheDeadline_ByABackendThatDoesNotExit_IsKilledAtTheDeadline()
-	{
-		// docs/BRIDGE.md §3: the kill comes no later than the deadline after `shutdown` was sent, however late the answer
-		// came; no half second more for an answer in the last half second (scaled down: a 2 s deadline, answered at 1.9 s)
-		long shutdownSentAt = 0;
-		var launcher = new FakeLauncher(() => new FakeBackendProcess((_, request) =>
-		{
-			if ((string?)request["cmd"] == "shutdown")
-			{
-				shutdownSentAt = Stopwatch.GetTimestamp();
-				Thread.Sleep(TimeSpan.FromSeconds(1.9));
-			}
-			return new JsonObject();
-		})
-		{ ShutdownExitCode = null });
-		using var host = new MpvBackendHost(launcher, new FakeSurface(), _log) { ShutdownTimeout = TimeSpan.FromSeconds(2) };
-		await host.StartAsync();
-		var backend = launcher.Started[0];
-
-		await host.ShutdownAsync().WaitAsync(TimeSpan.FromSeconds(30));
-
-		Assert.True(backend.Killed);
-		var killedAfter = Stopwatch.GetElapsedTime(shutdownSentAt, backend.KilledAt);
-		Assert.InRange(killedAfter.TotalSeconds, 1.85, 2.2);
-		Assert.Equal(MpvBackendState.Stopped, host.Status.State);
-	}
-
-	[Fact]
 	public async Task AWatchdogKill_DuringAGracefulShutdown_IsIgnored()
 	{
 		// the backend is sending its final report and answers shutdown after it: a hang check that fires meanwhile must not
@@ -369,4 +306,90 @@ public sealed class MpvBackendHostShutdownTests
 		Assert.DoesNotContain("token-alice-123", host.Status.LastError);
 		Assert.Contains("api_key=***", host.Status.LastError);
 	}
+}
+
+/// <summary>
+/// 1.12: the shutdown's deadline, alone (each fake holds a pool thread to its deadline) and timed from the host's own moments, so a
+/// busy run measures the code and not its load. They were timed from when the fake read <c>shutdown</c>, which a starved pool read
+/// late (killed "8.2 s" after it, "1.48 s" of 2), and the 10 s one against a fixed 10.4 s, which a starved pool's late timer passed
+/// (19 to 23 s in full runs).
+/// </summary>
+[Collection(AloneCollection.Name)]
+public sealed class MpvBackendHostShutdownDeadlineTests
+{
+	private readonly ListLogger<MpvBackendHost> _log = new();
+
+	[Fact]
+	public async Task Shutdown_ThatIsNeverAnswered_KillsTheBackendTenSecondsAfterSendingIt()
+	{
+		// docs/BRIDGE.md §3: the UI waits up to 10 s for the exit, then kills the job; not 10 s plus a grace period
+		var hang = new TaskCompletionSource();
+		var launcher = new FakeLauncher(() => new FakeBackendProcess((_, request) =>
+		{
+			if ((string?)request["cmd"] == "shutdown")
+			{
+				hang.Task.Wait();
+			}
+			return new JsonObject();
+		}));
+		var host = new MpvBackendHost(launcher, new FakeSurface(), _log);
+		try
+		{
+			await host.StartAsync();
+			var backend = launcher.Started[0];
+
+			await host.ShutdownAsync().WaitAsync(TimeSpan.FromSeconds(30));
+
+			Assert.True(backend.Killed);
+			// the stop starts its 10 s just after it says so, and `shutdown` goes out after that: never killed sooner
+			var stopping = _log.Timed.First(x => x.Message.StartsWith("Stopping the mpv backend: ", StringComparison.Ordinal)).At;
+			Assert.True(Stopwatch.GetElapsedTime(stopping, backend.KilledAt) >= TimeSpan.FromSeconds(9.8),
+				$"killed {Stopwatch.GetElapsedTime(stopping, backend.KilledAt).TotalSeconds:0.00} s after the stop began");
+			// the wait that ran out was the 10 s, and the kill follows it at once: no grace period after it (one is at least 0.5 s)
+			var ranOut = _log.Timed.First(x => x.Message.StartsWith("The mpv backend did not confirm shutdown: ", StringComparison.Ordinal));
+			Assert.Contains("within 10 s", ranOut.Message, StringComparison.Ordinal);
+			Assert.True(Stopwatch.GetElapsedTime(ranOut.At, backend.KilledAt) < TimeSpan.FromSeconds(0.4),
+				$"killed {Stopwatch.GetElapsedTime(ranOut.At, backend.KilledAt).TotalSeconds:0.00} s after the deadline ran out");
+			Assert.Equal(MpvBackendState.Stopped, host.Status.State);
+		}
+		finally
+		{
+			hang.TrySetResult();
+			host.Dispose();
+		}
+	}
+
+	[Fact]
+	public async Task Shutdown_AnsweredJustBeforeTheDeadline_ByABackendThatDoesNotExit_IsKilledAtTheDeadline()
+	{
+		// docs/BRIDGE.md §3: the kill comes no later than the deadline after `shutdown` was sent, however late the answer
+		// came; no half second more for an answer in the last half second (scaled down: a 2 s deadline, answered at 1.9 s)
+		var launcher = new FakeLauncher(() => new FakeBackendProcess((_, request) =>
+		{
+			if ((string?)request["cmd"] == "shutdown")
+			{
+				// 1.12: answered 1.9 s into the host's own deadline, however late this fake read the line
+				var left = TimeSpan.FromSeconds(1.9) - Stopwatch.GetElapsedTime(Stopping());
+				if (left > TimeSpan.Zero)
+				{
+					Thread.Sleep(left);
+				}
+			}
+			return new JsonObject();
+		})
+		{ ShutdownExitCode = null });
+		using var host = new MpvBackendHost(launcher, new FakeSurface(), _log) { ShutdownTimeout = TimeSpan.FromSeconds(2) };
+		await host.StartAsync();
+		var backend = launcher.Started[0];
+
+		await host.ShutdownAsync().WaitAsync(TimeSpan.FromSeconds(30));
+
+		Assert.True(backend.Killed);
+		var killedAfter = Stopwatch.GetElapsedTime(Stopping(), backend.KilledAt);
+		Assert.InRange(killedAfter.TotalSeconds, 1.85, 2.2);
+		Assert.Equal(MpvBackendState.Stopped, host.Status.State);
+	}
+
+	/// <summary>When the host said it was stopping the backend: its deadline starts right after, before <c>shutdown</c> is sent.</summary>
+	private long Stopping() => _log.Timed.First(x => x.Message.StartsWith("Stopping the mpv backend: ", StringComparison.Ordinal)).At;
 }

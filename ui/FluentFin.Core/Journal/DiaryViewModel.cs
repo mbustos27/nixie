@@ -97,6 +97,31 @@ public sealed partial class DiaryViewModel(JournalService journal, JournalSync s
 	[ObservableProperty]
 	public partial bool MirrorRating { get; set; }
 
+	/// <summary>
+	/// Nixie 1.12 (silo, B4): the server keeps the ratings of films and shows (a native Silo sign-in), so the settings say so in place of
+	/// the switch that sends ratings to Jellyfin (which never applies there).
+	/// </summary>
+	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(OffersMirrorRating))]
+	public partial bool RatingsOnServer { get; private set; }
+
+	/// <summary>Whether the settings show "Send my star ratings to Jellyfin": not where the server keeps ratings itself.</summary>
+	public bool OffersMirrorRating => !RatingsOnServer;
+
+	/// <summary>
+	/// Nixie 1.12 (silo, B4; the review's 5): the sign-in is Silo's (<see cref="JournalService.OnSilo"/>): the page's words name Silo, never
+	/// Jellyfin; on a Jellyfin server they are as before.
+	/// </summary>
+	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(ServerName), nameof(SyncName))]
+	public partial bool OnSilo { get; private set; }
+
+	/// <summary>"Silo" or "Jellyfin": the server in the page's words.</summary>
+	public string ServerName => OnSilo ? "Silo" : "Jellyfin";
+
+	/// <summary>The Sync button's name (Narrator): "Sync with Silo", "Sync with Jellyfin".</summary>
+	public string SyncName => $"Sync with {ServerName}";
+
 	public async Task OnNavigatedTo(object parameter)
 	{
 		_context = SynchronizationContext.Current;
@@ -153,6 +178,8 @@ public sealed partial class DiaryViewModel(JournalService journal, JournalSync s
 			AutoLog = settings.AutoLog;
 			MirrorRating = settings.MirrorRatingToJellyfin;
 			_loading = false;
+			OnSilo = journal.OnSilo; // 1.12 (silo, B4)
+			RatingsOnServer = OnSilo;
 			Heading = profile.UserName is { Length: > 0 } user ? $"{user}{(profile.ServerName is { Length: > 0 } server ? $" on {server}" : "")}" : "";
 			StatusText = Describe(state);
 			ShowError(state.LastError is { } error ? $"The last sync did not finish: {error}." : null);
@@ -177,12 +204,12 @@ public sealed partial class DiaryViewModel(JournalService journal, JournalSync s
 	{
 		if (state.LastSyncAt is not { } last)
 		{
-			return IsSyncing ? "Reading your watch history from Jellyfin…" : "Not synced with Jellyfin yet.";
+			return IsSyncing ? $"Reading your watch history from {ServerName}…" : $"Not synced with {ServerName} yet.";
 		}
 
 		var dates = state.PlaybackReportingAvailable == true
 			? "dates of plays in other apps come from Playback Reporting"
-			: "dates of plays in other apps are approximate (Jellyfin keeps only the last one)";
+			: $"dates of plays in other apps are approximate ({ServerName} keeps only the last one)";
 		return $"Synced {TimeZoneInfo.ConvertTime(last, TimeZone).ToString("g", Culture)}; {dates}.";
 	}
 
@@ -233,7 +260,7 @@ public sealed partial class DiaryViewModel(JournalService journal, JournalSync s
 	/// <summary>Builds the filters and the month groups from what was read.</summary>
 	private void Rebuild()
 	{
-		var views = _entries.Select(x => new DiaryEntryViewModel(x, _ratings.TryGetValue(x.ItemId, out var r) ? r.Value : 0, journal.CurrentProfile?.ServerUrl, TimeZone, Culture)).ToList();
+		var views = _entries.Select(x => new DiaryEntryViewModel(x, _ratings.TryGetValue(x.ItemId, out var r) ? r.Value : 0, journal.CurrentProfile?.ServerUrl, TimeZone, Culture, ServerName)).ToList();
 
 		// the selection is taken first: a combo box whose list is replaced may hand back null for its selected item
 		var year = SelectedYear ?? AllYears;
@@ -296,7 +323,7 @@ public sealed partial class DiaryViewModel(JournalService journal, JournalSync s
 		HasEntries = shown.Count > 0;
 		IsEmpty = !HasEntries;
 		EmptyText = _entries.Count == 0
-			? "Nothing in your diary yet. Episodes you finish in the MPV player are logged here, and a sync brings in what Jellyfin has as played."
+			? $"Nothing in your diary yet. Episodes you finish in the MPV player are logged here, and a sync brings in what {ServerName} has as played."
 			: "No episodes match these filters.";
 		SummaryText = shown.Count == 1 ? "1 episode" : $"{shown.Count} episodes";
 	}
@@ -310,14 +337,17 @@ public sealed partial class DiaryViewModel(JournalService journal, JournalSync s
 		}
 
 		IsSyncing = true;
-		StatusText = "Syncing with Jellyfin…";
+		StatusText = $"Syncing with {ServerName}…";
+		var ratingsNotSynced = false;
 		try
 		{
 			var result = await sync.SyncAsync();
-			if (!result.Completed)
+			if (!result.Completed || result.RatingsNotSynced)
 			{
-				logger.LogInformation("Journal sync from the Diary page: {Result}", result);
+				logger.LogInformation("Journal sync from the Diary page: {Result}, ratings not synced: {Ratings}", result, result.RatingsNotSynced);
 			}
+
+			ratingsNotSynced = result.RatingsNotSynced;
 		}
 		finally
 		{
@@ -325,7 +355,15 @@ public sealed partial class DiaryViewModel(JournalService journal, JournalSync s
 		}
 
 		await LoadAsync();
+		if (ratingsNotSynced && !HasError)
+		{
+			ShowError(RatingsNotSyncedText); // 1.12 bug hunt (m3): never "Synced" alone when the ratings weren't
+		}
 	}
+
+	/// <summary>1.12 bug hunt (m3): the Diary's Sync when the server's ratings list couldn't be read (a native Silo sign-in only).</summary>
+	public string RatingsNotSyncedText =>
+		$"Your ratings of films and shows weren't synced: {ServerName} didn't answer just now. They're kept on this PC. Press Sync to try again.";
 
 	[RelayCommand]
 	private async Task Edit(DiaryEntryViewModel? entry)

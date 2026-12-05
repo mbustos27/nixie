@@ -23,14 +23,28 @@ internal sealed class ManualClock(DateTimeOffset now) : TimeProvider
 
 internal sealed class FakeSession(JournalProfile? current) : IJournalSession
 {
-	public JournalProfile? Current { get; set; } = current;
+	private JournalProfile? _current = current;
+
+	/// <summary>1.12 (silo, B4): run at each read of <see cref="Current"/> (a test holds one caller on its way).</summary>
+	public Action? WhileAsked { get; set; }
+
+	public JournalProfile? Current
+	{
+		get
+		{
+			WhileAsked?.Invoke();
+			return _current;
+		}
+		set => _current = value;
+	}
 }
 
 /// <summary>
 /// Jellyfin as the journal sees it. <see cref="State"/> is the user data the server has now (the test changes it the way the
 /// server would). Records every call. <see cref="Down"/> makes every call throw what a hung server gives: HttpClient's timeout.
+/// Nixie 1.12 (silo, B4): with <see cref="KeepsRatings"/> it is a server that keeps ratings (a native Silo sign-in): <see cref="OnServer"/>.
 /// </summary>
-internal sealed class FakeJournalServer : IJournalServer
+internal sealed class FakeJournalServer : IJournalServer, IServerRatings
 {
 	private int _userDataReads;
 
@@ -180,6 +194,96 @@ internal sealed class FakeJournalServer : IJournalServer
 	{
 		Calls.Enqueue("history");
 		return Down ? Task.FromException<PlaybackHistory>(Timeout()) : Task.FromResult(History);
+	}
+
+	// ---- 1.12 (silo, B4): a server that keeps ratings
+
+	/// <summary>Whether this server keeps ratings now (a native Silo sign-in); off, it is a Jellyfin server.</summary>
+	public bool KeepsRatings { get; set; }
+
+	/// <summary>The ratings the server has (a film's or a show's).</summary>
+	public ConcurrentDictionary<Guid, ServerRating> OnServer { get; } = new();
+
+	/// <summary>The kind the server gives a title it rates (a film unless named here).</summary>
+	public ConcurrentDictionary<Guid, RatedItemKind> Kinds { get; } = new();
+
+	/// <summary>Writes aren't taken (Silo refused or didn't answer).</summary>
+	public bool RefuseRatings { get; set; }
+
+	/// <summary>The list can't be read.</summary>
+	public bool RatingsUnread { get; set; }
+
+	/// <summary>What Silo answered a refused write (noted in the work's trace); null: nothing noted (no answer).</summary>
+	public System.Net.HttpStatusCode? RefusedWith { get; set; }
+
+	/// <summary>The list is longer than is read at once.</summary>
+	public bool RatingsInPart { get; set; }
+
+	/// <summary>Run while the list is read (a switch of sign-in meanwhile, say).</summary>
+	public Action? WhileReading { get; set; }
+
+	/// <summary>When the server sets a rating it takes.</summary>
+	public Func<DateTimeOffset> RatingClock { get; set; } = () => DateTimeOffset.UtcNow;
+
+	/// <summary>Awaited before a write lands (a test holds one under way).</summary>
+	public Func<Guid, int, Task>? WhileSaving { get; set; }
+
+	public Task<bool> SaveRatingAsync(Guid itemId, int rating, CancellationToken cancellationToken = default)
+	{
+		Calls.Enqueue($"silo-rating {itemId:N} {rating}");
+		if (WhileSaving is { } hold)
+		{
+			return Held();
+		}
+
+		return Down ? Task.FromException<bool>(Timeout()) : Task.FromResult(Save());
+
+		async Task<bool> Held()
+		{
+			await hold(itemId, rating);
+			return Down ? throw Timeout() : Save();
+		}
+
+		bool Save()
+		{
+			if (RefuseRatings || rating is < 0 or > 10)
+			{
+				if (RefusedWith is { } status)
+				{
+					FluentFin.Core.Services.AnswerTrace.Current?.Answered(status, "application/json"); // as Silo's answer is noted
+				}
+
+				return false;
+			}
+
+			if (rating == 0)
+			{
+				OnServer.TryRemove(itemId, out _);
+			}
+			else
+			{
+				OnServer[itemId] = new ServerRating(itemId, Kinds.TryGetValue(itemId, out var kind) ? kind : RatedItemKind.Movie, rating, RatingClock());
+			}
+
+			return true;
+		}
+	}
+
+	/// <summary>1.12 review (Minor): the list read on this local day in this run (<see cref="IServerRatings.ReadToday"/>); none by default.</summary>
+	public ServerRatings? Today { get; set; }
+
+	public ServerRatings? ReadToday() => Today;
+
+	public Task<ServerRatings?> ReadRatingsAsync(CancellationToken cancellationToken = default)
+	{
+		Calls.Enqueue("silo-ratings");
+		WhileReading?.Invoke();
+		if (Down)
+		{
+			return Task.FromException<ServerRatings?>(Timeout());
+		}
+
+		return Task.FromResult(RatingsUnread ? null : new ServerRatings([.. OnServer.Values.OrderByDescending(x => x.RatedAt)], Whole: !RatingsInPart));
 	}
 }
 

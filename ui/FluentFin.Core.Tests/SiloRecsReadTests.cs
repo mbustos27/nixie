@@ -106,6 +106,9 @@ public sealed class SiloRecsReadTests : IDisposable
 		public int[] NotInterested = [150];
 		public string Capability = "available";
 
+		/// <summary>1.12 (silo, B4): the profile's ratings (film, score, when), newest first; a film past 299 isn't in the catalog.</summary>
+		public (int Film, int Rating, string At)[] Ratings = [];
+
 		/// <summary>The recommendation requests (every route but the catalog's), each try counted.</summary>
 		public int Recs
 		{
@@ -113,7 +116,7 @@ public sealed class SiloRecsReadTests : IDisposable
 			{
 				lock (_lock)
 				{
-					return Asked.Where(x => x.Key is not ("catalog" or "other")).Sum(x => x.Value); // B1's box-set asks are "other"
+					return Asked.Where(x => x.Key is not ("catalog" or "other" or "ratings")).Sum(x => x.Value); // B1's box-set asks are "other"; B4's ratings their own
 				}
 			}
 		}
@@ -135,6 +138,7 @@ public sealed class SiloRecsReadTests : IDisposable
 				: path.StartsWith("/api/v2/recommendations/similar/", StringComparison.Ordinal) ? "similar"
 				: path.StartsWith("/api/v2/capabilities/not-interested", StringComparison.Ordinal) ? "capability"
 				: path.StartsWith("/api/v2/not-interested", StringComparison.Ordinal) ? "marks"
+				: path.StartsWith("/api/v2/ratings?", StringComparison.Ordinal) ? "ratings"
 				: "other";
 			lock (_lock)
 			{
@@ -184,6 +188,14 @@ public sealed class SiloRecsReadTests : IDisposable
 				case "marks":
 					body = new JsonObject { ["items"] = new JsonArray([.. NotInterested.Select(i => (JsonNode)Card(i))]), ["page"] = new JsonObject { ["has_more"] = false } };
 					break;
+				case "ratings":
+					Assert.Equal("200", query["limit"]);
+					body = new JsonObject
+					{
+						["items"] = new JsonArray([.. Ratings.Select(x => (JsonNode)new JsonObject { ["item_id"] = $"movie-tmdb-{1000 + x.Film}", ["rating"] = x.Rating, ["rated_at"] = x.At })]),
+						["page"] = new JsonObject { ["has_more"] = false },
+					};
+					break;
 				default:
 					throw new SiloException(SiloFailure.Other, 404);
 			}
@@ -201,7 +213,7 @@ public sealed class SiloRecsReadTests : IDisposable
 		public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
 	}
 
-	private LibraryIndex Index(TimeProvider time, bool wanted = true, SiloBudget? budget = null, CoreListLogger<LibraryIndex>? log = null) =>
+	private LibraryIndex Index(TimeProvider time, bool wanted = true, SiloBudget? budget = null, CoreListLogger<LibraryIndex>? log = null, SiloRatingsDay? day = null) =>
 		new(_client.Object, _homeCache, Path.Combine(_folder, "LibraryIndex"), _messages, log ?? new CoreListLogger<LibraryIndex>(), time)
 		{
 			PeopleWanted = () => false,
@@ -209,6 +221,7 @@ public sealed class SiloRecsReadTests : IDisposable
 			NativeBudget = _ => budget ?? SiloBudget.Fresh(),
 			NativePause = (_, _) => Task.CompletedTask,
 			RecsWanted = () => wanted,
+			RatingsDay = day, // 1.12 review (Minor)
 		};
 
 	// ---- the read, into the index
@@ -919,5 +932,316 @@ public sealed class SiloRecsReadTests : IDisposable
 		Assert.Equal(asked, _silo.Recs);
 		Assert.Equal(0, read.Requests);
 		Assert.Equal(2, recs.Rows.Count); // what the index had stays
+	}
+
+	// ---- 1.12 (silo, B4): the profile's ratings
+
+	[Fact]
+	public async Task TheRatings_AreReadOnTheirOwn_TiedToTheIndexsTitles_WithWhenEachWasSet()
+	{
+		_silo.Ratings = [(5, 9, "2026-12-04T10:00:00.000Z"), (6, 2, "2026-12-03T10:00:00.000Z"), (7, 6, "2026-12-02T10:00:00.000Z"), (5, 3, "2026-11-01T10:00:00.000Z"), (900, 10, "2026-12-01T10:00:00.000Z")];
+		var log = new CoreListLogger<LibraryIndex>();
+		using var index = Index(new ManualTime(Morning), log: log);
+
+		await index.GetAsync();
+		await index.Settled;
+		var ratings = index.Current!.Silo!.Ratings!;
+
+		// the newest score of a title; one the index hasn't (film 900) left out
+		Assert.Equal(new Dictionary<Guid, int> { [FilmId(5)] = 9, [FilmId(6)] = 2, [FilmId(7)] = 6 }, ratings.Scores);
+		Assert.Equal(DateTimeOffset.Parse("2026-12-04T10:00:00Z", System.Globalization.CultureInfo.InvariantCulture), ratings.At[FilmId(5)]);
+		Assert.Equal(1, _silo.Of("ratings"));
+		Assert.Equal(Morning, ratings.ReadAt);
+		Assert.Contains(log.Entries, x => x.Message.Contains("Silo's ratings: 3 titles rated, 1 requests", StringComparison.Ordinal));
+		Assert.NotNull(index.Current.Silo.Recs); // the recommendations read apart
+		Assert.Equal([FilmId(6)], RatedTitles.Disliked(index.Current));
+		Assert.Contains(FilmId(6), NotInterestedTitles.LeftOut(index.Current));
+		Assert.DoesNotContain(FilmId(6), NotInterestedTitles.Of(index.Current)); // the title menu's own mark stays its own
+	}
+
+	// the review's 4: with More like and For fans of both off, the ratings are still read (on their own path) and laid over at once, so a
+	// disliked title leaves the candidates and a liked one anchors; nothing of the recommendations is asked
+	[Fact]
+	public async Task WithMoreLikeAndForFansOfOff_TheRatingsAreStillRead_AndOneLaidTakesEffectAtOnce()
+	{
+		_silo.Ratings = [(6, 2, "2026-12-03T10:00:00.000Z"), (5, 9, "2026-12-04T10:00:00.000Z")];
+		using var index = Index(new ManualTime(Morning), wanted: false);
+
+		await index.GetAsync();
+		await index.Settled;
+
+		Assert.Null(index.Current!.Silo!.Recs);
+		Assert.Equal(0, _silo.Recs);
+		Assert.Equal(1, _silo.Of("ratings"));
+		Assert.Contains(FilmId(6), NotInterestedTitles.LeftOut(index.Current));
+		Assert.Contains(FilmId(5), RatedTitles.Liked(index.Current));
+
+		Assert.True(await index.LayRatings([(FilmId(120), 2), (FilmId(5), 0)]));
+		Assert.Contains(FilmId(120), NotInterestedTitles.LeftOut(index.Current!));
+		Assert.DoesNotContain(FilmId(5), RatedTitles.Liked(index.Current!));
+		Assert.Equal(1, _silo.Of("ratings")); // nothing asked for it
+	}
+
+	// "no extra requests when nothing changed": one cursor-paged read a local day, none at a visit or a restart the same day; a read that
+	// brings the same ratings is kept quietly (SiloRatings.SameScores: the read times aside)
+	[Fact]
+	public async Task TheRatings_AreReadOnceALocalDay_AndAReadThatBringsNothingNewIsTheSame()
+	{
+		_silo.Ratings = [(6, 2, "2026-12-03T10:00:00.000Z")];
+		var time = new ManualTime(Morning);
+		using (var first = Index(time, wanted: false))
+		{
+			await first.GetAsync();
+			await first.Settled;
+			for (var visit = 0; visit < 4; visit++)
+			{
+				time.Now += TimeSpan.FromMinutes(40);
+				await first.GetAsync();
+				await first.Checking;
+				await first.Settled;
+			}
+
+			Assert.Equal(1, _silo.Of("ratings"));
+		}
+
+		time.Now += TimeSpan.FromHours(2); // a restart the same day
+		using var second = Index(time, wanted: false);
+		await second.GetAsync();
+		await second.Checking;
+		await second.Settled;
+		Assert.Equal(1, _silo.Of("ratings"));
+		Assert.Equal(2, second.Current!.Silo!.Ratings!.Scores[FilmId(6)]);
+
+		var before = second.Current!.Silo!.Ratings!;
+		time.Now += TimeSpan.FromDays(1); // the next day: read again, the same ratings
+		await second.GetAsync();
+		await second.Checking;
+		await second.Settled;
+		Assert.Equal(2, _silo.Of("ratings"));
+		var after = second.Current!.Silo!.Ratings!;
+		Assert.Equal(time.Now, after.ReadAt); // its day kept
+		Assert.True(after.SameScores(before)); // nothing new: nothing to build again for
+		Assert.False(after.SameScores(after with { Scores = new Dictionary<Guid, int> { [FilmId(6)] = 3 } }));
+		Assert.False(after.SameScores(after with { At = new Dictionary<Guid, DateTimeOffset>() }));
+	}
+
+	// ---- the 1.12 review (Minor): one read of the ratings a local day, shared by the Journal and the index
+
+	private static readonly string ProfileKey = HomeCache.FileKey("http://silo-layer", Guid.Parse("aaaaaaaa-0000-0000-0000-000000000b20"));
+
+	// the Journal's side: the app's Silo client over the same Silo, its ratings requests counted with the index's (FakeSilo's "ratings")
+	private SiloClient JournalSide(SiloRatingsDay day) => new(new CoreListLogger<SiloClient>())
+	{
+		HomeSessionForTests = new FakeHomeSession
+		{
+			Answer = (method, path, _) =>
+			{
+				if (method != HttpMethod.Get)
+				{
+					return new(204);
+				}
+
+				using var doc = _silo.Get(path, CancellationToken.None).GetAwaiter().GetResult();
+				return new(200, doc.RootElement.GetRawText());
+			},
+		},
+		RatingsKeyForTests = ProfileKey,
+		RatingsDay = day,
+	};
+
+	private static Guid Silo(int film) => SiloIds.Compat(SiloIdKind.Item, $"movie-tmdb-{1000 + film}");
+
+	[Fact]
+	public async Task TheJournalsReadAtSignIn_IsTheIndexsReadOfTheDay_OneRequestForBoth()
+	{
+		_silo.Ratings = [(5, 9, "2026-12-04T10:00:00.000Z"), (6, 2, "2026-12-03T10:00:00.000Z")];
+		var time = new ManualTime(Morning);
+		var day = new SiloRatingsDay(time);
+		var journal = JournalSide(day);
+
+		var read = await journal.ReadRatingsAsync(fresh: false); // the Journal's sync at sign-in
+		Assert.Equal([Silo(5), Silo(6)], read!.Items.Select(x => x.ItemId));
+		Assert.Equal(1, _silo.Of("ratings"));
+
+		using var index = Index(time, day: day);
+		await index.GetAsync();
+		await index.Settled;
+
+		Assert.Equal(1, _silo.Of("ratings")); // the index's day read used the Journal's
+		Assert.Equal(new Dictionary<Guid, int> { [FilmId(5)] = 9, [FilmId(6)] = 2 }, index.Current!.Silo!.Ratings!.Scores);
+		Assert.Equal(Morning, index.Current.Silo.Ratings.ReadAt); // its day held, as after its own read
+	}
+
+	[Fact]
+	public async Task TheIndexsReadOfTheDay_IsTheJournals_AndTheDiarysSyncReadsAgain()
+	{
+		_silo.Ratings = [(5, 9, "2026-12-04T10:00:00.000Z"), (6, 2, "2026-12-03T10:00:00.000Z")];
+		var time = new ManualTime(Morning);
+		var day = new SiloRatingsDay(time);
+		using var index = Index(time, day: day);
+		await index.GetAsync();
+		await index.Settled;
+		Assert.Equal(1, _silo.Of("ratings"));
+
+		var journal = JournalSide(day);
+		var read = await journal.ReadRatingsAsync(fresh: false);
+
+		Assert.Equal(1, _silo.Of("ratings"));
+		Assert.True(read!.Whole);
+		Assert.Equal([(Silo(5), 9), (Silo(6), 2)], read.Items.Select(x => (x.ItemId, x.Rating)));
+
+		await journal.ReadRatingsAsync(); // the Diary's Sync
+		Assert.Equal(2, _silo.Of("ratings"));
+
+		time.Now += TimeSpan.FromDays(1); // the next local day
+		await journal.ReadRatingsAsync(fresh: false);
+		Assert.Equal(3, _silo.Of("ratings"));
+	}
+
+	[Fact]
+	public async Task ALocalChange_IsLaidOverTheDaysList_SoNeitherTakesItBack()
+	{
+		_silo.Ratings = [(5, 9, "2026-12-04T10:00:00.000Z"), (6, 2, "2026-12-03T10:00:00.000Z")];
+		var time = new ManualTime(Morning);
+		var day = new SiloRatingsDay(time);
+		using var index = Index(time, day: day);
+		await index.GetAsync();
+		await index.Settled;
+		var journal = JournalSide(day);
+
+		time.Now += TimeSpan.FromMinutes(5);
+		Assert.True(await journal.SaveRatingAsync(Silo(7), 8)); // sent at once
+		Assert.True(await journal.SaveRatingAsync(Silo(6), 0)); // a clear
+		var today = journal.ReadToday();
+
+		Assert.Equal([(Silo(7), 8), (Silo(5), 9)], today!.Items.Select(x => (x.ItemId, x.Rating))); // newest first, the cleared one gone
+		Assert.Equal(time.Now, today.Items[0].RatedAt);
+		Assert.Equal(1, _silo.Of("ratings"));
+	}
+
+	[Fact]
+	public async Task ARatingsRouteSiloDoesntServe_IsNotKeptForTheJournal()
+	{
+		// a 404 is "none" for the index; kept, the Journal would read it as Silo's whole list (and clear every rating it holds)
+		_silo.Fail = route => route == "ratings" ? new SiloException(SiloFailure.Other, 404) : null;
+		var time = new ManualTime(Morning);
+		var day = new SiloRatingsDay(time);
+		using var index = Index(time, day: day);
+		await index.GetAsync();
+		await index.Settled;
+		Assert.Empty(index.Current!.Silo!.Ratings!.Scores);
+
+		Assert.Null(day.Today(ProfileKey));
+		Assert.Null(await JournalSide(day).ReadRatingsAsync(fresh: false)); // its own read: Silo's 404, no list
+		Assert.Equal(2, _silo.Of("ratings"));
+	}
+
+	[Fact]
+	public async Task ARatingsReadThatFails_KeepsTheRatingsHad_AndTheReadIsTriedAgainLater()
+	{
+		_silo.Fail = route => route == "ratings" ? new SiloException(SiloFailure.Unreachable) : null;
+		var time = new ManualTime(Morning);
+		int tried;
+		using (var first = Index(time))
+		{
+			await first.GetAsync();
+			await first.Settled;
+			var ratings = first.Current!.Silo!.Ratings!;
+
+			Assert.Empty(ratings.Scores);
+			Assert.Equal(default, ratings.ReadAt); // not a whole read: asked again after the half hour
+			Assert.Equal(Morning, ratings.TriedAt);
+			Assert.Equal(2, first.Current.Silo.Recs!.Rows.Count); // the recommendations came all the same
+			Assert.NotEqual(default, first.Current.Silo.Recs.ReadAt);
+			tried = _silo.Of("ratings");
+		}
+
+		_silo.Fail = null;
+		_silo.Ratings = [(6, 2, "2026-12-03T10:00:00.000Z")];
+		time.Now += TimeSpan.FromMinutes(10); // a restart within the half hour: not asked
+		using (var second = Index(time))
+		{
+			await second.GetAsync();
+			await second.Checking;
+			await second.Settled;
+			Assert.Equal(tried, _silo.Of("ratings"));
+		}
+
+		time.Now += TimeSpan.FromMinutes(30);
+		using var third = Index(time);
+		await third.GetAsync();
+		await third.Checking;
+		await third.Settled;
+		Assert.Equal(tried + 1, _silo.Of("ratings"));
+		Assert.Equal(2, third.Current!.Silo!.Ratings!.Scores[FilmId(6)]);
+	}
+
+	[Fact]
+	public async Task ARatingLaidOver_TakesEffectAtOnce_EveryCopy_AndAClearTakesItAway()
+	{
+		using var index = Index(new ManualTime(Morning));
+		await index.GetAsync();
+		await index.Settled;
+		var changed = 0;
+		index.Changed += (_, _) => Interlocked.Increment(ref changed);
+		var asked = _silo.Recs + _silo.Of("ratings") + _silo.Of("catalog");
+
+		Assert.True(await index.LayRatings([(FilmId(120), 2), (FilmId(121), 9)]));
+
+		var ratings = index.Current!.Silo!.Ratings!;
+		Assert.Equal(2, ratings.Scores[FilmId(120)]);
+		Assert.Equal(9, ratings.Scores[FilmId(121)]);
+		Assert.Equal(Morning, ratings.At[FilmId(121)]);
+		Assert.Contains(FilmId(120), NotInterestedTitles.LeftOut(index.Current));
+		Assert.Contains(FilmId(121), RatedTitles.Liked(index.Current));
+		Assert.Equal(1, changed); // the pages build again once for the two
+		Assert.Equal(asked, _silo.Recs + _silo.Of("ratings") + _silo.Of("catalog")); // nothing asked for it
+
+		Assert.True(await index.LayRatings([(FilmId(120), 0)]));
+		Assert.False(index.Current!.Silo!.Ratings!.Scores.ContainsKey(FilmId(120)));
+		Assert.DoesNotContain(FilmId(120), NotInterestedTitles.LeftOut(index.Current));
+		Assert.False(await index.LayRatings([])); // nothing to lay
+	}
+
+	[Fact]
+	public async Task ForAServerThatIsntSilo_NoRatingIsLaid()
+	{
+		using var index = new LibraryIndex(_client.Object, _homeCache, Path.Combine(_folder, "LibraryIndex"), _messages, new CoreListLogger<LibraryIndex>(), new ManualTime(Morning))
+		{
+			PeopleWanted = () => false,
+		};
+		await index.GetAsync();
+		await index.Settled;
+
+		Assert.Null(index.Current!.Silo);
+		Assert.False(await index.LayRatings([(FilmId(120), 2)]));
+		Assert.Empty(RatedTitles.Of(index.Current!));
+	}
+
+	[Fact]
+	public async Task MadeByNixie_FollowsTheJournalsRatings_OfTheSignedInProfileOnly()
+	{
+		using var index = Index(new ManualTime(Morning));
+		await index.GetAsync();
+		await index.Settled;
+		using var journal = new Journal.TempJournal();
+		using var follow = RatedTitles.Follow(journal.Service, index);
+
+		journal.Service.RaiseRatingsOnServer(Journal.TempJournal.Bob, [(FilmId(130), 2)]); // not the one signed in
+		journal.Service.RaiseRatingsOnServer(Journal.TempJournal.Alice, [(FilmId(131), 2)]);
+
+		var until = DateTime.UtcNow.AddSeconds(10);
+		while (!RatedTitles.Of(index.Current!).ContainsKey(FilmId(131)) && DateTime.UtcNow < until)
+		{
+			await Task.Delay(10);
+		}
+
+		Assert.Equal(2, RatedTitles.Of(index.Current!)[FilmId(131)]);
+		Assert.False(RatedTitles.Of(index.Current!).ContainsKey(FilmId(130)));
+
+		follow.Dispose();
+		journal.Service.RaiseRatingsOnServer(Journal.TempJournal.Alice, [(FilmId(132), 2)]);
+		await Task.Delay(100);
+		Assert.False(RatedTitles.Of(index.Current!).ContainsKey(FilmId(132)));
 	}
 }

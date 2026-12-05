@@ -53,7 +53,17 @@ public sealed partial class ShelfRow : UserControl
 	private object? ItemAt(int index) => Repeater.ItemsSourceView is { } view && index >= 0 && index < view.Count ? view.GetAt(index) : null;
 
 	/// <summary>Seaglass 1.1.4: focuses the card of the first item that <paramref name="match"/> finds (Back to Home); false when none.</summary>
-	internal bool FocusItem(Func<object, bool> match, FocusState state)
+	internal bool FocusItem(Func<object, bool> match, FocusState state) => FocusItem(match, state, intoView: false);
+
+	/// <summary>
+	/// Nixie 1.12 (the 1.12 bug hunt, m2): <see cref="FocusItem(Func{object, bool}, FocusState)"/> for a card that came back to a row the
+	/// page may have scrolled away from (the gamepad went down to the notice at the page's bottom): the row is brought into the page's view
+	/// first. Out of view the row has no cards drawn, and the one made for the keyboard was let go again before it could take it (the gate:
+	/// Cinematic's Up next, its 13th card, the keyboard left nowhere).
+	/// </summary>
+	internal bool FocusItemInView(Func<object, bool> match, FocusState state) => FocusItem(match, state, intoView: true);
+
+	private bool FocusItem(Func<object, bool> match, FocusState state, bool intoView)
 	{
 		if (Repeater.ItemsSourceView is not { } view)
 		{
@@ -64,11 +74,35 @@ public sealed partial class ShelfRow : UserControl
 		{
 			if (match(view.GetAt(i)))
 			{
+				if (intoView)
+				{
+					BringIntoPageView();
+				}
+
 				return FocusIndex(i, state);
 			}
 		}
 
 		return false;
+	}
+
+	// 1.12 (m2): the row into the page's view at once (no animation), centred, when any of it is outside
+	private void BringIntoPageView()
+	{
+		if (!IsLoaded || PageScroller is not { Content: UIElement content } page)
+		{
+			return;
+		}
+
+		var top = TransformToVisual(page).TransformPoint(new Point(0, 0)).Y;
+		if (top >= 0 && top + ActualHeight <= page.ViewportHeight)
+		{
+			return;
+		}
+
+		var within = TransformToVisual(content).TransformPoint(new Point(0, 0)).Y;
+		page.ChangeView(null, Math.Clamp(within - ((page.ViewportHeight - ActualHeight) / 2), 0, page.ScrollableHeight), null, disableAnimation: true);
+		page.UpdateLayout();
 	}
 
 	// the remembered card (the last focused or pressed), followed by what it is (Nixie 1.9.1, fix2: RowMemory)
@@ -647,9 +681,17 @@ public sealed partial class ShelfRow : UserControl
 			page.UpdateLayout();
 		}
 
+		// Nixie 1.12 (the 1.12 bug hunt, BH-112-M2): no row below: onto the newest notice's Undo while one shows (Home's or the
+		// window's), the gamepad's way to it; else the keyboard stays on the row
+		if (down)
+		{
+			NoticeFocus.Enter(from);
+			return true;
+		}
+
 		// no row above: up to the hero, never to the row's own header (See all and the arrows are above its cards; the keys
 		// leave them alone)
-		return down || CardGrid.MoveFocusOut(from, FocusNavigationDirection.Up, exclude: this);
+		return CardGrid.MoveFocusOut(from, FocusNavigationDirection.Up, exclude: this);
 	}
 
 	private ShelfRow? NeighbourOf(bool down, UIElement root)

@@ -21,6 +21,12 @@ public sealed class QuickConnectTests
 	private readonly FakeDialog _dialog = new();
 	private readonly StepClock _clock = new();
 
+	/// <summary>
+	/// 1.12: how long a test waits for the sign-in to end before it fails (a hang guard, not a speed check: the polls and pauses are real
+	/// 1-5 ms delays, and a busy full run starved them past the old 5 s)
+	/// </summary>
+	private static readonly TimeSpan Bound = TimeSpan.FromSeconds(30);
+
 	static QuickConnectTests() => ReactiveUI.Builder.RxAppBuilder.CreateReactiveUIBuilder().BuildApp();
 
 	private async Task<LoginViewModel> SignInPage()
@@ -58,7 +64,7 @@ public sealed class QuickConnectTests
 		Assert.False(vm.LoginCommand.CanExecute(null));
 		Assert.False(vm.CanLogin);
 		signingIn.SetResult(false);
-		await running.WaitAsync(TimeSpan.FromSeconds(5));
+		await running.WaitAsync(Bound);
 
 		Assert.False(vm.IsSigningIn);
 		Assert.Equal(1, failed);
@@ -73,7 +79,7 @@ public sealed class QuickConnectTests
 		_auth.Setup(x => x.Authenticate(_server, It.IsAny<QuickConnectResult>(), It.IsAny<bool>())).ReturnsAsync(true);
 		var vm = await SignInPage();
 
-		await vm.QuickConnectCommand.ExecuteAsync(null).WaitAsync(TimeSpan.FromSeconds(5));
+		await vm.QuickConnectCommand.ExecuteAsync(null).WaitAsync(Bound);
 
 		Assert.False(vm.HasError);
 		_auth.Verify(x => x.Authenticate(_server, It.IsAny<QuickConnectResult>(), It.IsAny<bool>()), Times.Once);
@@ -90,7 +96,7 @@ public sealed class QuickConnectTests
 		var vm = await SignInPage();
 		vm.KeepMeLoggedIn = remember;
 
-		await vm.QuickConnectCommand.ExecuteAsync(null).WaitAsync(TimeSpan.FromSeconds(5));
+		await vm.QuickConnectCommand.ExecuteAsync(null).WaitAsync(Bound);
 
 		_auth.Verify(x => x.Authenticate(_server, It.IsAny<QuickConnectResult>(), remember), Times.Once);
 	}
@@ -104,7 +110,7 @@ public sealed class QuickConnectTests
 		var failed = 0;
 		vm.SignInFailed += (_, _) => failed++;
 
-		await vm.QuickConnectCommand.ExecuteAsync(null).WaitAsync(TimeSpan.FromSeconds(5));
+		await vm.QuickConnectCommand.ExecuteAsync(null).WaitAsync(Bound);
 
 		Assert.True(_dialog.Closed);
 		Assert.Equal("This code expired. Try again.", vm.ErrorMessage);
@@ -126,7 +132,7 @@ public sealed class QuickConnectTests
 		});
 		var vm = await SignInPage();
 
-		await vm.QuickConnectCommand.ExecuteAsync(null).WaitAsync(TimeSpan.FromSeconds(5));
+		await vm.QuickConnectCommand.ExecuteAsync(null).WaitAsync(Bound);
 
 		Assert.True(_dialog.Closed);
 		Assert.Equal(LoginViewModel.QuickConnectExpired, vm.ErrorMessage);
@@ -147,7 +153,7 @@ public sealed class QuickConnectTests
 		var running = vm.QuickConnectCommand.ExecuteAsync(null);
 		await WaitFor(() => checks >= 2);
 		_dialog.Cancel();
-		await running.WaitAsync(TimeSpan.FromSeconds(5));
+		await running.WaitAsync(Bound);
 		var atCancel = checks;
 		await Task.Delay(100);
 
@@ -183,7 +189,7 @@ public sealed class QuickConnectTests
 		_auth.Setup(x => x.CheckQuickConnectStatus(_server, _code)).ThrowsAsync(new QuickConnectGoneException());
 		var vm = await SignInPage();
 
-		await vm.QuickConnectCommand.ExecuteAsync(null).WaitAsync(TimeSpan.FromSeconds(5));
+		await vm.QuickConnectCommand.ExecuteAsync(null).WaitAsync(Bound);
 
 		Assert.True(_dialog.Closed);
 		Assert.Equal(LoginViewModel.QuickConnectExpired, vm.ErrorMessage);
@@ -207,7 +213,7 @@ public sealed class QuickConnectTests
 		var vm = await SignInPage();
 		vm.Username = "alice";
 
-		await vm.QuickConnectCommand.ExecuteAsync(null).WaitAsync(TimeSpan.FromSeconds(5));
+		await vm.QuickConnectCommand.ExecuteAsync(null).WaitAsync(Bound);
 
 		Assert.Equal(2, checks);
 		Assert.False(vm.HasError);
@@ -231,7 +237,7 @@ public sealed class QuickConnectTests
 		var vm = await SignInPage();
 		vm.Username = "alice";
 
-		await vm.QuickConnectCommand.ExecuteAsync(null).WaitAsync(TimeSpan.FromSeconds(5));
+		await vm.QuickConnectCommand.ExecuteAsync(null).WaitAsync(Bound);
 
 		Assert.Equal(7, checks);
 		Assert.False(vm.HasError);
@@ -240,7 +246,7 @@ public sealed class QuickConnectTests
 
 	private static async Task WaitFor(Func<bool> condition)
 	{
-		var deadline = DateTime.UtcNow.AddSeconds(5);
+		var deadline = DateTime.UtcNow + Bound;
 		while (!condition())
 		{
 			Assert.True(DateTime.UtcNow < deadline, "timed out");

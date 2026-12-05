@@ -214,17 +214,17 @@
                                 ToolTipService.ToolTip="Favourite">
                                 <FontIcon Glyph="&#xEB51;" />
                             </ToggleButton>
-                            <!--  1.6 collections: "Save as playlist", a Nixie collection only (the user's own playlist on the server); 1.6.1: never one of shows only  -->
+                            <!--  1.6 collections: "Save as playlist", a Nixie collection only (the user's own playlist on the server); 1.6.1: never one of shows only; 1.12 (silo, B5): on Silo "Save as a Silo collection" (SaveWords)  -->
                             <Button
                                 x:Name="SaveAsPlaylistButton"
-                                AutomationProperties.Name="Save as playlist"
+                                AutomationProperties.Name="{x:Bind ViewModel.SaveWords, Mode=OneWay}"
                                 Command="{x:Bind ViewModel.SaveAsPlaylistCommand}"
                                 Style="{StaticResource NixieButtonStyle}"
-                                ToolTipService.ToolTip="Save as a playlist of your own on the server"
+                                ToolTipService.ToolTip="{x:Bind ViewModel.SaveTip, Mode=OneWay}"
                                 Visibility="{x:Bind ViewModel.OffersSaveAsPlaylist, Mode=OneWay}">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                     <FontIcon FontSize="16" Glyph="&#xE710;" />
-                                    <TextBlock Text="Save as playlist" />
+                                    <TextBlock Text="{x:Bind ViewModel.SaveWords, Mode=OneWay}" />
                                 </StackPanel>
                             </Button>
                             <!--  1.6 collections: a saved filter's way out (it lives on this PC, in Saved)  -->
@@ -256,7 +256,7 @@
                                 TextWrapping="Wrap" />
                             <HyperlinkButton
                                 x:Name="OpenPlaylistLink"
-                                AutomationProperties.Name="Open the playlist"
+                                AutomationProperties.Name="{x:Bind ViewModel.OpenSavedName, Mode=OneWay}"
                                 Command="{x:Bind ViewModel.OpenSavedPlaylistCommand}"
                                 Content="Open"
                                 Style="{StaticResource NixieLinkButtonStyle}"
@@ -315,7 +315,10 @@
                             <FontIcon FontSize="10" Glyph="&#xE70D;" />
                         </StackPanel>
                         <Button.Flyout>
-                            <MenuFlyout x:Name="OrderMenu" Placement="BottomEdgeAlignedRight">
+                            <MenuFlyout
+                                x:Name="OrderMenu"
+                                Opening="OrderMenu_Opening"
+                                Placement="BottomEdgeAlignedRight">
                                 <RadioMenuFlyoutItem
                                     x:Name="OrderCollection"
                                     Click="Order_Click"
@@ -341,6 +344,15 @@
                                     IsChecked="{x:Bind local:CollectionPage.Is(ViewModel.Order, vm:CollectionOrder.DateAdded), Mode=OneWay}"
                                     Tag="DateAdded"
                                     Text="Date added" />
+                                <!--  1.12 (silo, B4): the user's own stars, where the server keeps ratings (a native Silo sign-in)  -->
+                                <RadioMenuFlyoutItem
+                                    x:Name="OrderMyRating"
+                                    Click="Order_Click"
+                                    GroupName="Collection_Order"
+                                    IsChecked="{x:Bind local:CollectionPage.Is(ViewModel.Order, vm:CollectionOrder.MyRating), Mode=OneWay}"
+                                    Tag="MyRating"
+                                    Text="My rating"
+                                    Visibility="{x:Bind ViewModel.OffersMyRating, Mode=OneWay}" />
                             </MenuFlyout>
                         </Button.Flyout>
                     </Button>
@@ -489,6 +501,74 @@
                             </ItemsRepeater.ItemTemplate>
                         </ItemsRepeater>
                     </lc:RowList>
+                </StackPanel>
+
+                <!--
+                    1.12 (Silo extras, B6): a trending collection's titles this server doesn't have, on a native Silo sign-in only: a name and a
+                    year each (no picture: Nixie shows none from TMDb) and its watchlist button. One keyboard stop for the list, arrows within.
+                -->
+                <StackPanel
+                    x:Name="OutsideTitlesPanel"
+                    MaxWidth="720"
+                    HorizontalAlignment="Left"
+                    Spacing="8"
+                    Visibility="{x:Bind local:CollectionPage.Shown(ViewModel.OutsideTitlesTitle), Mode=OneWay}">
+                    <TextBlock
+                        AutomationProperties.HeadingLevel="Level2"
+                        Style="{StaticResource GlassSectionTitleTextBlockStyle}"
+                        Text="{x:Bind ViewModel.OutsideTitlesTitle, Mode=OneWay}" />
+                    <TextBlock
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        Text="{x:Bind ViewModel.OutsideTitlesWhy, Mode=OneWay}"
+                        TextWrapping="Wrap" />
+                    <ItemsRepeater
+                        x:Name="OutsideTitlesList"
+                        AutomationProperties.Name="{x:Bind ViewModel.OutsideTitlesTitle, Mode=OneWay}"
+                        ItemsSource="{x:Bind ViewModel.OutsideTitles, Mode=OneWay}"
+                        TabFocusNavigation="Once"
+                        XYFocusKeyboardNavigation="Enabled">
+                        <ItemsRepeater.Layout>
+                            <StackLayout Spacing="4" />
+                        </ItemsRepeater.Layout>
+                        <ItemsRepeater.ItemTemplate>
+                            <DataTemplate x:DataType="vm:OutsideTitleViewModel">
+                                <Grid MinHeight="40" ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <!--  1.12 (B6, the review's Major 1): under a title on the watchlist, what taking it off does to its request  -->
+                                    <StackPanel VerticalAlignment="Center" Spacing="2">
+                                        <TextBlock
+                                            Text="{x:Bind Text}"
+                                            TextTrimming="CharacterEllipsis"
+                                            ToolTipService.ToolTip="{x:Bind Text}" />
+                                        <TextBlock
+                                            x:Name="RequestNoteText"
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                            Style="{StaticResource CaptionTextBlockStyle}"
+                                            Text="{x:Bind RequestNote, Mode=OneWay}"
+                                            TextWrapping="Wrap"
+                                            Visibility="{x:Bind local:CollectionPage.Shown(RequestNote), Mode=OneWay}" />
+                                    </StackPanel>
+                                    <Button
+                                        Grid.Column="1"
+                                        MinWidth="200"
+                                        HorizontalContentAlignment="Left"
+                                        AutomationProperties.Name="{x:Bind ButtonName, Mode=OneWay}"
+                                        Command="{x:Bind ToggleCommand}"
+                                        Style="{StaticResource NixieCompactButtonStyle}"
+                                        ToolTipService.ToolTip="{x:Bind ButtonName, Mode=OneWay}">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <FontIcon FontSize="14" Glyph="{x:Bind Glyph, Mode=OneWay}" />
+                                            <TextBlock Text="{x:Bind ButtonText, Mode=OneWay}" />
+                                        </StackPanel>
+                                    </Button>
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsRepeater.ItemTemplate>
+                    </ItemsRepeater>
                 </StackPanel>
             </StackPanel>
             </Grid>

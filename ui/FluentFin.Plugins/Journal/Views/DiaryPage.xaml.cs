@@ -113,7 +113,7 @@ public sealed partial class DiaryPage : Page, IJournalDialogs
 			Title = "Delete this diary entry?",
 			Content = new TextBlock
 			{
-				Text = $"{entry.SeriesName} {entry.EpisodeCode}, {entry.DateText}. Jellyfin still has it as watched; a sync does not bring the entry back.",
+				Text = entry.DeleteText, // 1.12 (silo, B4; the review's 5): "Silo still has it" on a Silo sign-in
 				TextWrapping = TextWrapping.Wrap,
 			},
 			PrimaryButtonText = "Delete",

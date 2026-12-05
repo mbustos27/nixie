@@ -7,7 +7,8 @@ namespace FluentFin.Core.Journal;
 /// <summary>
 /// "Your rating" on the episode, season and series pages: half-stars stored 1-10 in the journal of whoever is signed in
 /// (sent to Jellyfin as well only with that setting on). Hidden for anything else (movies come later) and when nobody is
-/// signed in or the journal is off.
+/// signed in or the journal is off. Nixie 1.12 (silo, B4): on a server that keeps ratings (a native Silo sign-in) a film's page has it
+/// too, and a film's or a show's rating is Silo's (<see cref="JournalService.SetRatingAsync"/>).
 /// </summary>
 public sealed partial class JournalRatingViewModel(JournalService journal, ILogger<JournalRatingViewModel> logger) : ObservableObject
 {
@@ -27,8 +28,12 @@ public sealed partial class JournalRatingViewModel(JournalService journal, ILogg
 	public Task LastSave { get; private set; } = Task.CompletedTask;
 
 	/// <summary>Null for items the journal does not rate.</summary>
-	public static RatedItem? From(BaseItemDto? dto) => dto switch
+	public static RatedItem? From(BaseItemDto? dto) => From(dto, films: false);
+
+	/// <summary>Nixie 1.12 (silo, B4): with <paramref name="films"/> (a server that keeps ratings: Silo), a film is rated too.</summary>
+	public static RatedItem? From(BaseItemDto? dto, bool films) => dto switch
 	{
+		{ Id: { } id, Type: BaseItemDto_Type.Movie } when films => new RatedItem(id, RatedItemKind.Movie, null, dto.Name),
 		{ Id: { } id, Type: BaseItemDto_Type.Episode } => new RatedItem(id, RatedItemKind.Episode, dto.SeriesId, dto.Name),
 		{ Id: { } id, Type: BaseItemDto_Type.Season } => new RatedItem(id, RatedItemKind.Season, dto.SeriesId, dto.Name),
 		{ Id: { } id, Type: BaseItemDto_Type.Series } => new RatedItem(id, RatedItemKind.Series, id, dto.Name),
@@ -39,7 +44,7 @@ public sealed partial class JournalRatingViewModel(JournalService journal, ILogg
 	public async Task LoadAsync(BaseItemDto? dto)
 	{
 		var load = ++_loads;
-		var item = journal.CurrentProfile is null ? null : From(dto);
+		var item = journal.CurrentProfile is null ? null : From(dto, films: journal.ServerRatings is not null); // 1.12 (silo, B4)
 		var value = 0;
 		if (item is not null)
 		{
@@ -70,7 +75,51 @@ public sealed partial class JournalRatingViewModel(JournalService journal, ILogg
 	{
 		if (!_loading && _item is { } item)
 		{
-			LastSave = SaveAsync(item, value);
+			LastSave = Save(item, value);
+		}
+	}
+
+	// 1.12 (silo, B4; the review's 6): one save of a title at a time; a click made while one is under way is saved when it ends (the latest
+	// of them), so two quick clicks can't be written, nor sent, in the other order
+	private readonly Lock _saves = new();
+	private readonly Dictionary<Guid, Task> _saving = [];
+	private readonly Dictionary<Guid, (RatedItem Item, int Value)> _next = [];
+
+	private Task Save(RatedItem item, int value)
+	{
+		lock (_saves)
+		{
+			if (_saving.TryGetValue(item.Id, out var running))
+			{
+				_next[item.Id] = (item, value);
+				return running;
+			}
+
+			var save = SaveInTurnAsync(item, value);
+			if (!save.IsCompleted)
+			{
+				_saving[item.Id] = save;
+			}
+
+			return save;
+		}
+	}
+
+	private async Task SaveInTurnAsync(RatedItem item, int value)
+	{
+		while (true)
+		{
+			await SaveAsync(item, value);
+			lock (_saves)
+			{
+				if (!_next.Remove(item.Id, out var next))
+				{
+					_saving.Remove(item.Id);
+					return;
+				}
+
+				(item, value) = next;
+			}
 		}
 	}
 

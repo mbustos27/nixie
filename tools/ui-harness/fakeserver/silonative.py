@@ -5,7 +5,8 @@ The silo profile answers on one listener. A request whose Host header starts wit
 run types http://localhost:PORT into Add server and the app finds the layer at http://127.0.0.1:PORT by itself.
 
 Modes (SILO_DEFAULTS, POST /__harness/silo): native_layer on | off | badurl | nourl, native_profiles one | pin (a second, PIN
-profile "locked", PIN 1234), native_password_login (connect-info's password_login_available), native_box_sets some | on | off (each
+profile "locked", PIN 1234) | kids (1.12: a second profile "Kids" with a PG ceiling: allows), native_profiles_refuse (1.12: GET /profiles
+answers that status), native_password_login (connect-info's password_login_available), native_box_sets some | on | off (each
 library's box_sets_enabled in GET /api/v2/user/libraries; "some": off in Documentaries only). Tokens are random per run and never logged.
 
 Nixie 1.10 (silo, B1): the "silo-native" profile (--profile silo-native; run-offscreen: NIXIE_FAKE_PROFILE=silo-native) is the silo
@@ -56,6 +57,12 @@ NATIVE_PIN = "1234"
 PAGE = b'<!doctype html><html><head><title>Silo</title><script type="module" src="/assets/silo-app.js"></script></head><body></body></html>'
 PRIMARY = "prof-main"   # the account's primary profile (the Jellyfin layer's user data is this profile's)
 LOCKED = "prof-locked"  # the PIN profile (native_profiles "pin")
+KIDS = "prof-kids"      # 1.12 (B6, age limits): the PG profile (native_profiles "kids")
+KIDS_CEILING = "PG"
+# 1.12 (B6, age limits): a US content rating's minimum age, as Silo compares a profile's ceiling "by minimum age" (the app's
+# SiloProfileLimits.AgeOf has the same list)
+RATING_AGE = {"G": 0, "TV-Y": 0, "TV-G": 0, "TV-Y7": 7, "TV-Y7-FV": 7, "PG": 10, "TV-PG": 10, "PG-13": 13, "TV-14": 14, "R": 17,
+              "TV-MA": 17, "NC-17": 18}
 
 
 def is_native(outer, headers):
@@ -176,6 +183,7 @@ class State:
         self.collections = None    # the personal collections (silonative_items), made once a library size
         self.etag_hits = 0         # conditional reads answered 304
         self.events_sent = collections.Counter()
+        self.profiles_refused = 0  # 1.12 (B6, age limits): GET /profiles answered native_profiles_refuse
 
 
 def state(outer):
@@ -201,7 +209,31 @@ def _profiles(outer):
     items = [dict(base, id=PRIMARY, name="Main", has_pin=False, is_primary=True)]
     if outer.silo.get("native_profiles") == "pin":
         items.append(dict(base, id=LOCKED, name="locked", has_pin=True, is_primary=False))
+    if outer.silo.get("native_profiles") == "kids":   # 1.12 (B6, age limits): a child's profile with a content-rating ceiling
+        items.append(dict(base, id=KIDS, name="Kids", has_pin=False, is_primary=False, is_child=True, max_content_rating=KIDS_CEILING))
     return items
+
+
+def allows(outer, profile):
+    """1.12 (B6, age limits): the acting profile's (X-Profile-Id) content-rating ceiling, as Silo applies it to every list and page: a
+    test on a library item, or None when the profile has none. By minimum age (seasons and episodes carry their show's rating); a title
+    with no rating, or one whose age isn't known (NR), is hidden under a ceiling, as Silo's "a title with neither does not match"."""
+    found = next((p for p in _profiles(outer) if p["id"] == (profile or PRIMARY)), None)
+    ceiling = (found or {}).get("max_content_rating") or ""
+    if not ceiling:
+        return None
+    top = RATING_AGE.get(ceiling.upper())
+
+    def ok(item):
+        age = RATING_AGE.get((item.get("rating") or "").upper())
+        return top is not None and age is not None and age <= top
+    return ok
+
+
+def allowed(outer, profile, item):
+    """Whether the profile may see the library item (allows)."""
+    ok = allows(outer, profile)
+    return ok is None or bool(item and ok(item))
 
 
 def _account(outer, uid):
@@ -479,6 +511,14 @@ def handle(outer, h, method, path):
     if route == "/profiles" and method == "GET":
         if viewer(outer, h, sid, required=False) is None:
             return
+        refuse = int(mode(outer, "native_profiles_refuse", 0) or 0)
+        if refuse:   # 1.12 (B6, age limits): the profiles (and so their limits) can't be read now
+            st = state(outer)
+            with st.lock:
+                st.profiles_refused += 1
+            h.route = "native-profiles-refused"
+            return problem(h, refuse, "dependency_unavailable" if refuse == 503 else "internal_error",
+                           "The server can't read the profiles now." if refuse == 503 else "Internal error")
         return h._json(200, {"items": _profiles(outer), "avatar_upload_enabled": False, "max_profiles": 5,
                              "max_advisory_age_supported": True, "require_advisory_age_supported": True,
                              "requests_allowed_supported": True})
@@ -541,6 +581,25 @@ def handle(outer, h, method, path):
         if _unknown_params(h, known):   # 1.11 (the review): Silo's query keys, case-sensitive
             return
         return _recs(outer, h, method, route)
+    # Nixie 1.12 (silo, B7): Seasonal Picks' holidays and the profile's Home rows (silonative_seasonal; the row's cards are
+    # silonative_items' /home/sections/{id}/items)
+    if outer.silo_native and route in ("/sections/seasonal-themes", "/profile/sections/settings") and method == "GET":
+        import silonative_seasonal
+        profile = viewer(outer, h, sid)   # profile_scoped
+        if profile is None:
+            return
+        if _unknown_params(h, {"scope", "library_id"} if route == "/profile/sections/settings" else set()):
+            return
+        return silonative_seasonal.themes(outer, h) if route == "/sections/seasonal-themes" else silonative_seasonal.settings(outer, h, profile)
+
+    # Nixie 1.12 (silo, B4): the profile's ratings
+    if outer.silo_native and (route == "/ratings" or route.startswith("/ratings/")):
+        h.route = "native-ratings"
+        if viewer(outer, h, sid) is None:   # profile_scoped
+            return
+        if _unknown_params(h, {"limit", "cursor"} if route == "/ratings" else set()):
+            return
+        return _ratings(outer, h, method, route)
     if outer.silo_native:
         # Nixie 1.11 (S8): the rest of the native API (silonative_items: catalog, pages, home, user data; silonative_play: playback;
         # silonative_events: the socket's ticket)
@@ -630,8 +689,9 @@ def compat_reset(outer):
 def harness(outer, body):
     """GET /__harness/silo-native: the native API's state, never a token, ticket, PIN proof or stream reference. POST actions:
     {"end_session": id | "all"} (an administrator ends playback: 410 from then on), {"expire_tokens": true} (every access token expires
-    now: the next request is 401 invalid_token, a refresh works), {"mark": {"content_id", "played": bool | "favorite": bool, "profile"}}
-    (a mark made in Silo's own web app: the user data changes and the socket hears user_state.changed)."""
+    now: the next request is 401 invalid_token, a refresh works), {"mark": {"content_id", "played": bool | "favorite": bool | "watchlist": bool,
+    "profile"}} (a mark made in Silo's own web app: the user data changes and the socket hears user_state.changed; 1.12: "watchlist" puts a
+    film or show on the profile's watchlist or takes it off)."""
     import silonative_items
     import silonative_play
     import silonative_events
@@ -666,6 +726,15 @@ def harness(outer, body):
                 told += silonative_events.user_state(outer, profile, cid, "watched", played=bool(mark["played"]))
             if "favorite" in mark:
                 told += silonative_events.user_state(outer, profile, cid, "favorite", is_favorite=bool(mark["favorite"]))
+            if "watchlist" in mark and item["kind"] in ("movie", "series"):   # 1.12 (Silo extras, B6)
+                import silonative_watchlist
+                listed, _ = silonative_watchlist._lists(outer, profile)
+                with st.lock:
+                    if mark["watchlist"]:
+                        listed.setdefault(item["Id"], time.time())
+                    else:
+                        listed.pop(item["Id"], None)
+                told += silonative_events.user_state(outer, profile, cid, "watchlist", in_watchlist=bool(mark["watchlist"]))
             done["mark"] = {"content_id": cid, "told": told}
     now = time.time()
     with st.lock:
@@ -683,6 +752,10 @@ def harness(outer, body):
                "events": dict(st.events_sent), "event_log": list(getattr(st, "event_log", []))[-50:],
                "burst": {"sent": st.burst_sent, "early": st.burst_early, "left": st.burst_left},
                "cursor_refusals": st.cursor_refusals, "etag_304": st.etag_hits,
+               "watchlist_writes": dict(getattr(st, "watchlist_writes", None) or {"item": 0, "title": 0}),   # 1.12 (B6)
+               "watchlist_seeded": list(getattr(st, "watchlist_seeded", None) or []),   # 1.12 (B6, age limits)
+               "watchlist_spare": getattr(st, "watchlist_spare", None),
+               "profiles_refused": st.profiles_refused,
                "pin_locked": sorted(k for k, v in st.pin_fails.items() if v[2] > now),
                "compat": {"layer": st.compat_counts["layer"], "probe": st.compat_counts["probe"]}}
     return out
@@ -883,18 +956,27 @@ def _box_sets_on(outer, vid):
     return mode == "on" or (mode == "some" and view.get("Name") != "Documentaries")
 
 
+def _box_set_named(outer, key, films):
+    """(id, title, its films by year then name) of a box set as its library shows it, or None when it shows fewer than two (1.12, m8:
+    _box_set's and collections/server's). A TMDb collection's id is TMDb's; a sequels' one is made from the name."""
+    on = [m for m in films if _box_sets_on(outer, outer.lib.items[m].get("view"))]   # the films the box set's library shows
+    if len(on) < 2:
+        return None
+    members = sorted(on, key=lambda m: (outer.lib.items[m].get("year") or 0, outer.lib.items[m]["Name"]))
+    first = outer.lib.items[members[0]]["Name"]
+    set_id, title = (key[1], first + " Box Set") if key[0] == "tmdb" else (str(100000 + _n("set:" + key[1], 900000)), key[1] + " Box Set")
+    return set_id, title, members
+
+
 def _box_set(outer, content_id):
     sets, by_member, by_cid = _box_sets(outer)
     iid = by_cid.get(content_id)
     if iid is None or iid not in by_member or not _box_sets_on(outer, outer.lib.items[iid].get("view")):
         return {}   # in no box set, or in a library with box sets off ("box_set is absent")
-    key = by_member[iid]
-    on = [m for m in sets[key] if _box_sets_on(outer, outer.lib.items[m].get("view"))]   # the films the box set's library shows
-    if len(on) < 2:
+    named = _box_set_named(outer, by_member[iid], sets[by_member[iid]])
+    if named is None:
         return {}
-    members = sorted(on, key=lambda m: (outer.lib.items[m].get("year") or 0, outer.lib.items[m]["Name"]))
-    first = outer.lib.items[members[0]]["Name"]
-    set_id, title = (key[1], first + " Box Set") if key[0] == "tmdb" else (str(100000 + _n("set:" + key[1], 900000)), key[1] + " Box Set")
+    set_id, title, members = named
     return {"box_set": {"id": set_id, "title": title, "library_id": "fake-movies",
                         "movie_count": len(members), "played_count": 0,
                         "items": [_card(outer, outer.lib.items[m]) for m in members]}}
@@ -954,10 +1036,11 @@ def _unplayed_of(outer, kind, genre, played, skip, limit, start=0, profile=None)
     pool = pools.get((kind, genre), [])
     out = []
     marked = set(_marks(outer, profile))
+    limit_ok = allows(outer, profile)   # 1.12 (B6, age limits): what the profile's ceiling hides is never recommended
     n = len(pool)
     for k in range(n):
         iid = pool[(start + k) % n]
-        if iid in played or iid in skip or _content_id(outer, outer.lib.items[iid]) in marked:
+        if iid in played or iid in skip or _content_id(outer, outer.lib.items[iid]) in marked or (limit_ok and not limit_ok(outer.lib.items[iid])):
             continue
         out.append(iid)
         if len(out) >= limit:
@@ -1086,6 +1169,70 @@ def _recs(outer, h, method, route):
         return h._json(200, _cards_body(outer, _unplayed_of(outer, item["kind"], genres[0], played, {iid}, limit, start, profile=profile), profile))
     h.route = "native-recs"
     return problem(h, 404, "not_found", "Not found")
+# ---- Nixie 1.12 (silo, B4): the profile's ratings, as the QA server answers them
+#
+# GET /api/v2/ratings?limit=&cursor=: {items: [{item_id, rating, rated_at}], page: {has_more, next_cursor?}}, the most recently rated
+# first (limit 1-200, default 50; anything else 422). GET /ratings/{content_id}: the entry, or 404 when it has none. PUT with {"rating": n}
+# (1-10, else 422; any other key 422): 204. DELETE: 204, rated or not. A film's or a show's only: a season's or an episode's is 404, as one
+# the catalog hasn't. Each profile its own. Logged as native-ratings; SILO_DEFAULTS' native_ratings (on | down) sets the mode.
+
+def _ratings_of(outer, profile):
+    """A profile's ratings: content id -> {"rating", "rated_at", "seq"} (each profile its own: Silo's are the acting profile's)."""
+    return outer.native_ratings.setdefault(profile or "", {})
+
+
+def _rating_entry(cid, r):
+    return {"item_id": cid, "rating": r["rating"], "rated_at": r["rated_at"]}
+
+
+def _ratings(outer, h, method, route):
+    profile = h.headers.get("X-Profile-Id")
+    if outer.silo.get("native_ratings", "on") == "down":
+        return problem(h, 503, "service_unavailable", "Ratings are not available right now.")
+    if route == "/ratings":
+        if method != "GET":
+            return problem(h, 405, "method_not_allowed", "This route takes no such method.")
+        try:
+            limit = int(h._one("limit") or 50)
+            start = int(h._one("cursor") or 0)
+        except ValueError:
+            return problem(h, 422, "validation_failed")
+        if not 1 <= limit <= 200 or start < 0:
+            return problem(h, 422, "validation_failed")
+        with _lock:
+            rated = sorted(_ratings_of(outer, profile).items(), key=lambda x: -x[1]["seq"])
+        page = rated[start:start + limit]
+        more = start + limit < len(rated)
+        return h._json(200, {"items": [_rating_entry(c, r) for c, r in page],
+                             "page": {"has_more": True, "next_cursor": str(start + limit)} if more else {"has_more": False}})
+    m = re.fullmatch(r"/ratings/([^/]+)", route)
+    if not m:
+        return problem(h, 404, "not_found", "Not found")
+    cid = urllib.parse.unquote(m.group(1))
+    _, by_cid = _genre_pools(outer)
+    if cid not in by_cid:   # a season's, an episode's (the QA server's 404) or one the catalog hasn't
+        return problem(h, 404, "not_found", "Item not found")
+    with _lock:
+        ratings = _ratings_of(outer, profile)
+        if method == "GET":
+            return h._json(200, _rating_entry(cid, ratings[cid])) if cid in ratings else problem(h, 404, "not_found", "Not found")
+        if method == "DELETE":
+            ratings.pop(cid, None)
+            return h._send(204)
+        if method == "PUT":
+            body = h._body()
+            if unknown_body(h, body, {"rating"}):
+                return
+            score = body.get("rating")
+            if isinstance(score, bool) or not isinstance(score, int) or not 1 <= score <= 10:
+                return invalid(h, "body.rating", "out_of_range", "rating must be between 1 and 10")
+            seq = 1 + max((r["seq"] for r in ratings.values()), default=0)
+            now = time.time()
+            ratings[cid] = {"rating": score, "rated_at": time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(now)) + ".%03dZ" % (now * 1000 % 1000), "seq": seq}
+            return h._send(204)
+    return problem(h, 405, "method_not_allowed", "This route takes no such method.")
+
+
 # ---- Nixie 1.10 (silo, B3): Silo's markers
 
 KINDS = ("intro", "credits", "recap", "preview")

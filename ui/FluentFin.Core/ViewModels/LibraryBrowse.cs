@@ -16,6 +16,7 @@ public static class LibraryBrowse
 	/// <summary>The sort's name, as its menu says it. Nixie 1.4.0 (the UX review's item 8): the name sort is "Title".</summary>
 	public static string SortName(ItemSortBy sortBy) => sortBy switch
 	{
+		MyRating => "My rating", // 1.12 (silo, B4)
 		ItemSortBy.Name => "Title",
 		ItemSortBy.CommunityRating => "Community rating",
 		ItemSortBy.CriticRating => "Critic rating",
@@ -24,8 +25,15 @@ public static class LibraryBrowse
 		ItemSortBy.PlayCount => "Play count",
 		ItemSortBy.PremiereDate => "Release date",
 		ItemSortBy.Runtime => "Runtime",
+		WatchlistOrder => Services.WatchlistWords.Sort, // 1.12 (B6)
 		_ => sortBy.ToString(),
 	};
+
+	/// <summary>
+	/// Nixie 1.12 (Silo extras, B6): "Added to watchlist", a key of Nixie's own (no server sorts by it: the library sorts on this PC, and this value
+	/// is never sent). Offered on a Silo sign-in only (<see cref="SortKeysWith"/>): the titles on the watchlist by when each was added, then the rest.
+	/// </summary>
+	public const ItemSortBy WatchlistOrder = (ItemSortBy)0x5712;
 
 	/// <summary>The keys the Sort menu offers, in its order.</summary>
 	public static IReadOnlyList<ItemSortBy> SortKeys { get; } =
@@ -33,6 +41,22 @@ public static class LibraryBrowse
 		ItemSortBy.Name, ItemSortBy.DateCreated, ItemSortBy.PremiereDate, ItemSortBy.CommunityRating, ItemSortBy.CriticRating,
 		ItemSortBy.DatePlayed, ItemSortBy.PlayCount, ItemSortBy.Runtime,
 	];
+
+	/// <summary>
+	/// Nixie 1.12 (silo, B4): "My rating", the user's own stars (the Journal's, Silo's on a native Silo sign-in), offered after the others
+	/// only where the server keeps ratings (<see cref="Journal.IMyRatings.Offered"/>). Nixie's own sort, sorted on this PC: it is kept under a
+	/// key of the SDK's no sort here uses (a server is never asked to sort by it; <see cref="Services.SiloPager"/>'s sorts don't map it).
+	/// </summary>
+	public const ItemSortBy MyRating = ItemSortBy.IsFavoriteOrLiked;
+
+	/// <summary>
+	/// Nixie 1.12: the keys of a Sort menu: B6's watchlist key (a Silo sign-in) after Date added, B4's "My rating" last when it is offered.
+	/// </summary>
+	public static IReadOnlyList<ItemSortBy> SortKeysWith(bool watchlist = false, bool myRating = false)
+	{
+		IReadOnlyList<ItemSortBy> keys = watchlist ? [.. SortKeys.Take(2), WatchlistOrder, .. SortKeys.Skip(2)] : SortKeys;
+		return myRating ? [.. keys, MyRating] : keys;
+	}
 
 	/// <summary>
 	/// Nixie 1.4.0 (the UX review's X5, item 8): the direction a key opens in: titles A to Z, the shortest first, and every
@@ -51,8 +75,8 @@ public static class LibraryBrowse
 		return sortBy switch
 		{
 			ItemSortBy.Name => descending ? "Z to A" : "A to Z",
-			ItemSortBy.DateCreated or ItemSortBy.DatePlayed or ItemSortBy.PremiereDate => descending ? "newest first" : "oldest first",
-			ItemSortBy.CommunityRating or ItemSortBy.CriticRating => descending ? "highest first" : "lowest first",
+			ItemSortBy.DateCreated or ItemSortBy.DatePlayed or ItemSortBy.PremiereDate or WatchlistOrder => descending ? "newest first" : "oldest first", // 1.12 (B6)
+			ItemSortBy.CommunityRating or ItemSortBy.CriticRating or MyRating => descending ? "highest first" : "lowest first",
 			ItemSortBy.PlayCount => descending ? "most played first" : "least played first",
 			ItemSortBy.Runtime => descending ? "longest first" : "shortest first",
 			_ => descending ? "descending" : "ascending",
@@ -83,7 +107,7 @@ public static class LibraryBrowse
 
 	/// <summary>The filters on: Unwatched, Favorites, a preset's titles, and every genre, tag, year and rating picked counts one.</summary>
 	public static int ActiveFilters(LibraryFilter filter) =>
-		(filter.Unwatched ? 1 : 0) + (filter.Favorites ? 1 : 0) + (filter.Preset is null ? 0 : 1) + FilterCount(filter);
+		(filter.Unwatched ? 1 : 0) + (filter.Favorites ? 1 : 0) + (filter.Preset is null ? 0 : 1) + (filter.Watchlist ? 1 : 0) + FilterCount(filter); // 1.12 (B6): the watchlist
 
 	/// <summary>1.6 colpage (LB3): Filter's own count: the genres, tags, years and ratings picked in it (the switches have their own place).</summary>
 	public static int FilterCount(LibraryFilter filter) => filter.Genres.Count + filter.Tags.Count + filter.Years.Count + filter.OfficialRatings.Count;
@@ -368,7 +392,8 @@ public sealed record LetterJump(string Letter, int Index)
 /// puts them there again. Kept for the session, per user and library.
 /// </summary>
 public sealed record LibraryPlace(ItemSortBy SortBy, SortOrder Order, IReadOnlyList<string> Genres, IReadOnlyList<string> Tags,
-	IReadOnlyList<string> Years, IReadOnlyList<string> OfficialRatings, Guid? ItemId, double Offset = 0, bool Unwatched = false, bool Favorites = false);
+	IReadOnlyList<string> Years, IReadOnlyList<string> OfficialRatings, Guid? ItemId, double Offset = 0, bool Unwatched = false, bool Favorites = false,
+	bool Watchlist = false); // 1.12 (B6): the watchlist filter
 
 public static class LibraryPlaces
 {

@@ -472,6 +472,9 @@ public sealed partial class CollectionPage : Page
 
 	private async void FavoriteToggle_Click(object sender, RoutedEventArgs e) => await ViewModel.SetFavorite(FavoriteToggle.IsChecked == true);
 
+	// 1.12 (silo, B4): "My rating" as offered now (a native session begun since the page was shown)
+	private void OrderMenu_Opening(object? sender, object e) => ViewModel.OrderMenuOpening();
+
 	private void Order_Click(object sender, RoutedEventArgs e)
 	{
 		if (sender is FrameworkElement { Tag: string tag } && Enum.TryParse<CollectionOrder>(tag, out var order))

@@ -211,10 +211,7 @@
     <Page.KeyboardAccelerators>
         <KeyboardAccelerator Key="N" Invoked="NextUpInvoked" />
         <KeyboardAccelerator Key="C" Invoked="ContinueInvoked" />
-        <KeyboardAccelerator
-            Key="Z"
-            Invoked="UndoInvoked"
-            Modifiers="Control" />
+        <!--  Nixie 1.12 (the 1.12 bug hunt, m9): Ctrl+Z (and the gamepad's Y) is the window's, for the newest notice (UndoNotices)  -->
     </Page.KeyboardAccelerators>
 
     <Grid>
@@ -443,6 +440,17 @@
                     Title="{x:Bind local:EditorialHomePage.Text(ViewModel.EditorialGenres.Selected), Mode=OneWay}"
                     Visibility="{x:Bind local:EditorialHomePage.Shown(ViewModel.EditorialGenres.Items.Count), Mode=OneWay}" />
 
+                <!--  1.12 (B6): Silo's watchlist (a Silo sign-in only), newest first, a shelf before the libraries' "New in"  -->
+                <ec:EditorialShelf
+                    x:Name="WatchlistRow"
+                    Margin="0,34,0,0"
+                    HasSeeAll="True"
+                    IsNarrow="{x:Bind IsNarrow, Mode=OneWay}"
+                    SeeAll="WatchlistSeeAll"
+                    ItemsSource="{x:Bind ViewModel.WatchlistItems, Mode=OneWay}"
+                    Title="{x:Bind ViewModel.WatchlistTitle}"
+                    Visibility="{x:Bind ViewModel.HasWatchlistItems, Mode=OneWay}" />
+
                 <!--  the libraries' "New in ..." shelves, dense; a placeholder row while each loads  -->
                 <ItemsControl
                     x:Name="RecentShelves"
@@ -549,7 +557,7 @@
                     Click="UndoButton_Click"
                     Content="Undo"
                     Style="{StaticResource NixieCompactButtonStyle}"
-                    ToolTipService.ToolTip="Undo (Ctrl+Z)"
+                    ToolTipService.ToolTip="Undo (Ctrl+Z, or Y on a gamepad)"
                     Visibility="Collapsed" />
                 <Button
                     x:Name="NoticeCloseButton"

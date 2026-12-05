@@ -1,4 +1,6 @@
-﻿using Jellyfin.Sdk.Generated.Models;
+﻿using System.Globalization;
+using FluentFin.Core.Services;
+using Jellyfin.Sdk.Generated.Models;
 
 namespace FluentFin.Core.ViewModels;
 
@@ -32,8 +34,74 @@ public partial class LibraryViewModel
 	/// <summary>Sorted by date added, newest first (Recently added's sort), and not in a playlist's own order.</summary>
 	public bool IsRecentSort => SortBy == ItemSortBy.DateCreated && Order == SortOrder.Descending && !InPlaylistOrder;
 
-	/// <summary>Save as collection shows: somewhere to save, and a filter on to save.</summary>
-	public bool CanSaveFilter => SavedFilters is not null && ActiveFilters > 0;
+	/// <summary>
+	/// Save as collection shows: somewhere to save, and a filter on to save. 1.12 (B6, the review's Major 2): the watchlist filter isn't one (a live
+	/// list, not something of the titles: a saved filter keeps none of it), so it alone saved the whole library. The 1.12 review (Major): with it on,
+	/// the titles shown are saved to Silo's collections (<see cref="SavesShownToSilo"/>), so it shows whenever films or shows are shown.
+	/// </summary>
+	public bool CanSaveFilter => SavedFilters is not null && (SavesShownToSilo ? _items.Any(x => SiloCollections.Holds(x.Dto)) : ActiveFilters - (Filter.Watchlist ? 1 : 0) > 0);
+
+	// ---- the 1.12 review (Major): "On your watchlist only" with a genre, saved as a collection, said "These filters" and kept the genre alone (the
+	// whole library's titles of it). A saved filter on this PC can't keep the watchlist part (a live list of Silo's), so with it on, the titles shown
+	// are saved to the profile's Silo collections instead, in the order shown: what's saved is what's shown, and the flyout says so before Save
+
+	/// <summary>Save as collection saves the titles shown to Silo's collections: the watchlist filter is on (a native Silo sign-in only).</summary>
+	public bool SavesShownToSilo => Filter.Watchlist && SiloCollections.Of(JellyfinClient) is not null;
+
+	/// <summary>The Save as collection flyout's line: what Save keeps, and where.</summary>
+	public string SaveFilterWords
+	{
+		get
+		{
+			if (!SavesShownToSilo)
+			{
+				return "These filters, kept on this PC as a collection.";
+			}
+
+			var n = Math.Min(_items.Count(x => SiloCollections.Holds(x.Dto)), SiloClient.CollectionSaveMost);
+			var count = n.ToString("N0", CultureInfo.CurrentCulture);
+			return $"A collection on this PC can't keep “{WatchlistWords.Filter}”, so the {(n == 1 ? "title shown is" : $"{count} titles shown are")} saved to your Silo collections instead, as {(n == 1 ? "it is" : "they are")} now.";
+		}
+	}
+
+	/// <summary>Why the last Save as collection didn't save, in Nixie's words (Silo's refusal); null: the flyout's own words.</summary>
+	public string? SaveFilterFailure { get; private set; }
+
+	private async Task<bool> SaveShownToSiloAsync(ISiloCollections silo, string name)
+	{
+		var shown = _items.Select(x => x.Dto).ToList();
+		var titles = shown.Where(SiloCollections.Holds).ToList();
+		var ids = titles.Take(SiloClient.CollectionSaveMost).Select(x => x.Id).OfType<Guid>().ToList();
+		if (ids.Count == 0)
+		{
+			SaveFilterFailure = "Nothing to save: no films or shows are shown.";
+			return false;
+		}
+
+		SiloCollectionSave saved;
+		try
+		{
+			saved = await silo.SaveCollectionAsync(name, ids);
+		}
+		catch (Exception ex)
+		{
+			_logger?.LogPresetsFailed(ex);
+			return false;
+		}
+
+		if (saved.Collection is not { } made)
+		{
+			SaveFilterFailure = saved.Code == SiloCollectionSave.NoneFound ? CollectionViewModel.SiloNoneFoundText : CollectionViewModel.SiloRefusal(saved.Status);
+			return false;
+		}
+
+		// what Silo kept, in the window's notice (the flyout closes): a stop part way says what's missing (Save again here makes a new one)
+		var said = saved.Stopped && !saved.Refused
+			? $"Saved {(saved.Held + saved.Added).ToString("N0", CultureInfo.CurrentCulture)} of {ids.Count.ToString("N0", CultureInfo.CurrentCulture)} titles to your Silo collections as “{made.Name ?? name}”. {LoadMessages.ServerName()} stopped taking them, so the rest weren't added."
+			: CollectionViewModel.SiloSavedText(made.Name ?? name, saved, ids.Count, titles.Count, shown.Count - titles.Count);
+		ItemUserData.Say(said);
+		return true;
+	}
 
 	/// <summary>A click (or Enter, Space) on a preset.</summary>
 	public void TogglePreset(LibraryPreset? preset)
@@ -232,8 +300,18 @@ public partial class LibraryViewModel
 			return false;
 		}
 
+		SaveFilterFailure = null;
+		if (SavesShownToSilo && SiloCollections.Of(JellyfinClient) is { } silo)
+		{
+			// the 1.12 review (Major): the titles shown, to Silo (a filter on this PC would drop the watchlist part)
+			var toSilo = SaveShownToSiloAsync(silo, name!.Trim());
+			_savingFilter = toSilo;
+			return await toSilo;
+		}
+
+		// 1.12 (B6): nor the watchlist's sort, a key of Nixie's own that's never sent (a saved filter is read with the server's sorts)
 		var filter = new LibrarySavedFilter(id, library.Name ?? "", Filter.Unwatched, Filter.Favorites, [.. Filter.Genres], [.. Filter.Years],
-			[.. Filter.OfficialRatings], [.. Filter.Tags], Filter.Preset?.Id, SortBy, Order);
+			[.. Filter.OfficialRatings], [.. Filter.Tags], Filter.Preset?.Id, SortBy == LibraryBrowse.WatchlistOrder ? ItemSortBy.DateCreated : SortBy, Order);
 		var saving = SaveFilterAsync(saved, name!.Trim(), filter);
 		_savingFilter = saving;
 		return await saving;

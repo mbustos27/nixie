@@ -6,7 +6,14 @@ using FluentFin.Core.Contracts.Services;
 namespace FluentFin.Core.ViewModels;
 
 /// <summary>What "See all" on a row opens: the row's items as they are (a title and the cards).</summary>
-public sealed record ItemGridRequest(string Title, IReadOnlyList<BaseItemViewModel> Items);
+public sealed record ItemGridRequest(string Title, IReadOnlyList<BaseItemViewModel> Items)
+{
+	/// <summary>
+	/// The 1.12 review (Minor): the rest of a row whose read stopped at what it shows (Home's watchlist reads only the pages its row needs):
+	/// read when the grid opens, the whole list in its order; null when it couldn't be read (the grid keeps what it has). None: the items are all.
+	/// </summary>
+	public Func<CancellationToken, Task<IReadOnlyList<BaseItemViewModel>?>>? Rest { get; init; }
+}
 
 /// <summary>
 /// Seaglass scrolling: the vertical grid page behind a row's "See all" where the row has no library of its own (Continue
@@ -31,12 +38,55 @@ public partial class ItemGridViewModel(IJellyfinClient jellyfinClient) : Observa
 			{
 				Items.Add(item);
 			}
+
+			if (request.Rest is { } rest)
+			{
+				_restCancel?.Cancel();
+				_restCancel = new CancellationTokenSource();
+				RestRead = AddRestAsync(rest, _restCancel.Token);
+			}
 		}
 
 		return Task.CompletedTask;
 	}
 
-	public Task OnNavigatedFrom() => Task.CompletedTask;
+	public Task OnNavigatedFrom()
+	{
+		_restCancel?.Cancel(); // 1.12 review (Minor): a grid left doesn't wait for its rest
+		return Task.CompletedTask;
+	}
+
+	// ---- the 1.12 review (Minor): the rest of a row whose read stopped at what it shows ----
+
+	private CancellationTokenSource? _restCancel;
+
+	/// <summary>The rest's read (tests wait for it).</summary>
+	public Task RestRead { get; private set; } = Task.CompletedTask;
+
+	// the titles the grid shows stay where they are (the keyboard and the place too); the rest come after them, in the list's order
+	private async Task AddRestAsync(Func<CancellationToken, Task<IReadOnlyList<BaseItemViewModel>?>> rest, CancellationToken cancellationToken)
+	{
+		IReadOnlyList<BaseItemViewModel>? all;
+		try
+		{
+			all = await rest(cancellationToken);
+		}
+		catch (OperationCanceledException)
+		{
+			return;
+		}
+
+		if (all is null || cancellationToken.IsCancellationRequested)
+		{
+			return;
+		}
+
+		var shown = Items.Select(x => x.Id).OfType<Guid>().ToHashSet();
+		foreach (var item in all.Where(x => x.Id is { } id && shown.Add(id)))
+		{
+			Items.Add(item);
+		}
+	}
 
 	// ---- Seaglass 1.1.4 (interaction audit, item 5): Back to the grid puts the user where they were ------------------
 

@@ -64,8 +64,9 @@ internal sealed class PipePair : IDisposable
 
 	private readonly SemaphoreSlim _sendLock = new(1, 1);
 
+	/// <summary>The UI's next line; the deadline only bounds a failure (1.12: 30 s, from 5: a full run's busy start delays the read).</summary>
 	public async Task<string> ReadRawRequest(TimeSpan? timeout = null) =>
-		await BackendReader.ReadLineAsync().WaitAsync(timeout ?? TimeSpan.FromSeconds(5)) ?? throw new EndOfStreamException();
+		await BackendReader.ReadLineAsync().WaitAsync(timeout ?? TimeSpan.FromSeconds(30)) ?? throw new EndOfStreamException();
 
 	public async Task<JsonObject> ReadRequest(TimeSpan? timeout = null) => JsonNode.Parse(await ReadRawRequest(timeout))!.AsObject();
 

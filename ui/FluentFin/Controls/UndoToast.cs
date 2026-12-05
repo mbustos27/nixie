@@ -6,7 +6,6 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
-using Windows.System;
 
 namespace FluentFin.Controls;
 
@@ -16,6 +15,10 @@ namespace FluentFin.Controls;
 /// it was (<see cref="ItemUserData.UndoOffered"/>). Narrator reads it when it appears; it stays while the pointer or the
 /// keyboard is on it; Close takes it away. One at a time: a new one replaces the last. The cards and the item pages' heroes,
 /// where the toggles are, start it listening (<see cref="Listen"/>).
+/// 1.12 (the 1.12 bug hunt, BH-112-M2, m4, m9): one of <see cref="UndoNotices"/>: Ctrl+Z and the gamepad's Y undo the newest notice (the
+/// window's key handler; its own while the keyboard is on it, in its popup), D-pad Down from the bottom row reaches its Undo
+/// (<see cref="NoticeFocus"/>), it sits above Home's notice when both show, and a sign-in (a profile switch) closes it: its Undo was the
+/// last profile's, and runs only as that one (<see cref="UndoOffer.UndoAs"/>).
 /// </summary>
 internal static class UndoToast
 {
@@ -27,8 +30,10 @@ internal static class UndoToast
 	private static bool s_listening;
 	private static Popup? s_popup;
 	private static DispatcherTimer? s_timer;
-	private static KeyboardAccelerator? s_accelerator;
-	private static UIElement? s_acceleratorHost;
+
+	// 1.12: its entry in the window's one stack of notices (UndoNotices), and the one placing it now
+	private static readonly object s_owner = new();
+	private static Action? s_place;
 
 	public static void Listen()
 	{
@@ -41,6 +46,15 @@ internal static class UndoToast
 		ItemUserData.UndoOffered += (_, offer) => App.MainWindow.DispatcherQueue.TryEnqueue(() => Show(offer.Message, offer));
 		// 1.7.5: a toggle that sprang back says why (the sign-in ended, the server's error, the connection), with no Undo
 		ItemUserData.Refused += (_, message) => App.MainWindow.DispatcherQueue.TryEnqueue(() => Show(message, null));
+		// 1.12 (the 1.12 bug hunt, m4): a sign-in, a restore or a profile switch: the notice was the last sign-in's, and so was its Undo
+		App.GetService<Core.Services.HomeCache>().SigningIn += (_, _) => App.MainWindow.DispatcherQueue.TryEnqueue(() =>
+		{
+			if (!App.IsClosing)
+			{
+				Close();
+			}
+		});
+		UndoNotices.Shared.Changed += () => App.MainWindow.DispatcherQueue.TryEnqueue(() => s_place?.Invoke());
 	}
 
 	/// <summary>Whether the notice should still show: its time is not up, or the pointer or the keyboard is on it.</summary>
@@ -57,10 +71,11 @@ internal static class UndoToast
 		var text = new TextBlock { Text = message, MaxWidth = 460, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
 		var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
 		panel.Children.Add(text);
+		Button? undo = null;
 		if (offer is not null)
 		{
-			var undo = new Button { Content = "Undo", MinHeight = 32, VerticalAlignment = VerticalAlignment.Center };
-			ToolTipService.SetToolTip(undo, "Undo (Ctrl+Z)");
+			undo = new Button { Content = "Undo", MinHeight = 32, VerticalAlignment = VerticalAlignment.Center };
+			ToolTipService.SetToolTip(undo, "Undo (Ctrl+Z, or Y on a gamepad)");
 			AutomationProperties.SetAcceleratorKey(undo, "Control+Z");
 			undo.Click += (_, _) => Undo(offer);
 			panel.Children.Add(undo);
@@ -95,30 +110,40 @@ internal static class UndoToast
 		AutomationProperties.SetLiveSetting(card, AutomationLiveSetting.Polite);
 
 		var popup = new Popup { Child = card, XamlRoot = root.XamlRoot, Tag = NoticeTag };
+		// 1.12 (m9): above Home's notice when both show (UndoNotices.BottomOf), never in the same spot
+		void Place()
+		{
+			if (!ReferenceEquals(s_popup, popup))
+			{
+				return;
+			}
+
+			popup.HorizontalOffset = Math.Max(0, (root.ActualWidth - card.ActualWidth) / 2);
+			popup.VerticalOffset = Math.Max(0, root.ActualHeight - card.ActualHeight - UndoNotices.Shared.BottomOf(s_owner));
+		}
+
 		card.SizeChanged += (_, _) =>
 		{
-			popup.HorizontalOffset = Math.Max(0, (root.ActualWidth - card.ActualWidth) / 2);
-			popup.VerticalOffset = Math.Max(0, root.ActualHeight - card.ActualHeight - 32);
+			UndoNotices.Shared.Measured(s_owner, card.ActualHeight);
+			Place();
 		};
+		// 1.12 (BH-112-M2): Left/Right between its buttons, Up, B or Esc back where the keyboard came from, Ctrl+Z and Y the newest notice's
+		card.KeyDown += (_, e) => NoticeFocus.OnKeyDown(e, ownKeys: true, [.. new Control?[] { undo, close }.OfType<Control>()]);
 		popup.IsOpen = true;
 		s_popup = popup;
+		s_place = Place;
+		UndoNotices.Shared.Show(s_owner, card, offer is null ? null : () =>
+		{
+			Undo(offer);
+			return Task.CompletedTask;
+		}, undo is null ? null : () => undo.Focus(FocusState.Keyboard));
 
 		// Narrator hears it without the focus moving to it
 		var peer = FrameworkElementAutomationPeer.FromElement(text) ?? FrameworkElementAutomationPeer.CreatePeerForElement(text);
 		peer?.RaiseNotificationEvent(AutomationNotificationKind.ActionCompleted, AutomationNotificationProcessing.ImportantMostRecent,
 			offer is null ? message : message + " Undo with Control+Z.", "NixieUndoNotice");
 
-		if (offer is not null)
-		{
-			s_accelerator = new KeyboardAccelerator { Key = VirtualKey.Z, Modifiers = VirtualKeyModifiers.Control };
-			s_accelerator.Invoked += (_, e) =>
-			{
-				e.Handled = true;
-				Undo(offer);
-			};
-			s_acceleratorHost = root;
-			root.KeyboardAccelerators.Add(s_accelerator);
-		}
+		// 1.12 (m9): Ctrl+Z is the window's key handler's now (UndoNotices: the newest notice's), not an accelerator of its own
 
 		var pointerOver = false;
 		card.PointerEntered += (_, _) => pointerOver = true;
@@ -144,8 +169,17 @@ internal static class UndoToast
 	private static async void Undo(UndoOffer offer)
 	{
 		Close();
-		var all = await offer.Undo();
-		Show(all ? "Undone." : "Some episodes could not be put back. Check your connection, then try again.", null);
+		// 1.12 (the 1.12 bug hunt, m4): as the one who did it, or nothing at all (a profile switched since: the notice closed then too)
+		if (await offer.UndoAs(App.GetService<FluentFin.Core.Contracts.Services.IJellyfinClient>()) is not { } all)
+		{
+			return;
+		}
+
+		// 1.12 (B6, the review's Minor 4): the offer's own words (a watchlist's Undo isn't a season's episodes); none when it said them itself
+		if (offer.AfterUndo(all) is { } said)
+		{
+			Show(said, null);
+		}
 	}
 
 	private static bool IsWithin(DependencyObject element, DependencyObject container)
@@ -165,17 +199,20 @@ internal static class UndoToast
 	{
 		s_timer?.Stop();
 		s_timer = null;
-		if (s_accelerator is not null && s_acceleratorHost is not null)
-		{
-			s_acceleratorHost.KeyboardAccelerators.Remove(s_accelerator);
-		}
-
-		s_accelerator = null;
-		s_acceleratorHost = null;
+		s_place = null;
 		if (s_popup is not null)
 		{
-			s_popup.IsOpen = false;
+			// 1.12 (BH-112-M2): the keyboard on it (Undo or Close pressed, by a key or the gamepad) goes back where it came from, not nowhere
+			var popup = s_popup;
+			var focusWithin = popup.XamlRoot is { } xamlRoot && popup.Child is { } child
+				&& FocusManager.GetFocusedElement(xamlRoot) is DependencyObject focused && IsWithin(focused, child);
+			popup.IsOpen = false;
 			s_popup = null;
+			UndoNotices.Shared.Gone(s_owner);
+			if (focusWithin)
+			{
+				NoticeFocus.Back();
+			}
 		}
 	}
 }

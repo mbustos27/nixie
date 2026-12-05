@@ -323,15 +323,141 @@ The QA server refused `rating`, `random`, `play_count` and `viewed_at` (422).
   catalog by `-added_at`.
 - **Remove from Continue watching** is `DELETE progress/{id}/position`, as on Jellyfin (the resume point cleared, nothing
   else); its Undo puts the position back with one `sync/progress`. Reset watch progress is the same request.
-- **Home's dismissals** (`home/dismissals/{surface}/{id}`, `IHomeDismissals`) are written but **called from nowhere**:
-  dismissing an episode drops every card of its show from both rows until it's watched again, and Silo can send the drop
-  to a connected watch service with dropped-show sync on. They're kept for a later, explicit "Hide from Next up".
+- **Home's dismissals** (`home/dismissals/{surface}/{id}`, `IHomeDismissals`): dismissing an episode drops every card of
+  its show from both rows until it's watched again, and Silo can send the drop to a connected watch service with
+  dropped-show sync on. So Remove from Continue watching never uses them. 1.12 (B8) calls them from one explicit entry
+  only, on an episode's card in Continue watching or Next up on Silo: **"Hide show from Continue watching and Next up"**,
+  whose tooltip (and Narrator's help text) says the rest: "Until you watch an episode of it again. If a watch service is
+  connected with dropped-show sync on, the server may tell it you dropped the show."
+  - Every card of the show leaves both rows at once. The notice, beside its Undo, says the whole effect, since a click
+    straight away never sees the tooltip: "*Show* is hidden from Continue watching and Next up until you watch it
+    again. If a watch service is connected, Silo may tell it you dropped the show." Undo (or Ctrl+Z) puts the cards
+    back at once and sends the `DELETE`; from the notice, the keyboard goes back with the card (a row's card, DriveIn's
+    sign entry, Editorial's Up next line or its hero).
+  - The `PUT` names the card and the row it's on: `continue_watching` with the card's `progress_updated_at`, or
+    `next_up` with its `series_id`. The Undo's `DELETE` names the same card and row.
+  - A hide the server doesn't take puts the cards back, with a notice that says why: "*server* refused it." (its saved name) for a 4xx,
+    "is busy just now. Try again in a minute." for a 429 or 503 (the 1.12 bug hunt's m1), its own problem (its owner
+    named) for a 5xx, this PC's words when nothing was sent, "didn't answer." only when it didn't. A Jellyfin server's
+    removal keeps 1.11.2's words exactly. When another hide or removal's Undo is on the notice meanwhile, the failure comes first and that Undo stays.
+  - The rows are saved as Home's saved page only while the same profile is signed in: one switched while Silo took
+    the hide (or a removal) saves nothing as the new profile's Home.
+  - Films aren't offered it (their hide would only keep the resume point out of sight; Remove is clearer). Jellyfin
+    servers never see the entry.
+  - Code: `ViewModels\HomeHide.cs` (the card registry, the hide's record, the words) and `HomeViewModel.Hide.cs`.
 - **The Journal's watched mark** is `POST watched/{id}`, which takes no date (Silo dates it now). On a film or episode
   being watched again (watched, with a resume point), Silo records another play and clears the resume point.
 - **The budget:** reads a page can do without (a series' Next up, more of the section, the Journal's read) aren't asked
   once the hour's reads are spent or while a pause holds them, as S2's. A request that's never sent (no native session, a
   title with no Silo id, a pause over 10 s) says why (`AnswerTrace.Withheld`, `LoadMessages.NotAsked`), not "the server
   didn't answer".
+
+## Collections (1.12, B5)
+
+`SiloClient.Collections.cs` (`ISiloCollections`, found through the router by `SiloCollections.Of`; none on Jellyfin), on S4's
+session. Checked on the QA server on 2026-12-04 as qa-user (and qa-admin for the order), everything made deleted again.
+
+- **Save as a Silo collection.** Silo has no playlists, so on a native sign-in a Nixie collection's Save is "Save as a Silo
+  collection" (`CollectionViewModel.SiloSave.cs`): its films and shows, in the order shown, at most 200.
+  - Nothing is made until a title Silo has is found (`catalog/items/{id}`; a 404 is one it doesn't have), so no empty
+    collection is left on Silo. None found: "Nothing was saved", and nothing is kept.
+  - `POST collections` (`name`, `collection_type: manual`) is sent once: it's `non_retryable`, and a retry after a lost
+    answer makes a second collection. Then `PUT collections/{id}/items/{content id}` with `{position}` for each title.
+  - `position` is each title's place in the order asked. Silo keeps a position as given and lists by it, with no shift
+    and no cap (QA server, 2026-12-04; titles of one position go by content id). So a title after a gap, one sent again
+    at the end, or one a later save adds lands where it belongs. "The count added so far" would put them out of order.
+    The one-request reorder (`PUT collections/{id}/items/order`) needs `If-Match`, which the session doesn't send.
+  - Silo takes a show as one title. An episode is 404 `not_found`, so episodes are never sent and the page says they
+    were left out. A title Silo doesn't have (404) is left out and counted.
+  - A title Silo refused for a short pause (a 429) is sent once more at the end. Any other refusal stops the save part
+    way. A stop is kept on this PC beside the saved id (`SavedAsSiloUnfinished`), so after leaving the page or a restart
+    the page says "Part of … is in your Silo collections" and Save adds the rest into the same collection. That save
+    reads what the collection holds (`collections/{id}/items`) and sends only what it doesn't hold, each at its place.
+    The mark is cleared when a save finishes or the collection is gone.
+  - A stop Silo refused (401: the sign-in ended; 403: the profile may not) says so plainly, never "press Save again".
+  - Offered only when `collections/capabilities` says `state: available` and `allowed` (read once a sign-in, beside the
+    page's titles, so the button doesn't jump in). The 1.12 bug hunt's m7: when it can't be read (a busy Silo, a pause,
+    no answer) Save is offered all the same, and the "saved part way" note shows; Save's own refusal words speak if the
+    profile may not.
+  - The earlier save is found again by its id (kept on this PC, as Save as playlist's), else as an empty one of the
+    profile's own of the same name (a lost answer: filled, not made again). Own means not shared (another profile's are
+    listed only when shared), or made by the acting profile. The 1.12 bug hunt's m6: a same-named one that holds titles is
+    another collection (made in Silo's own app): a new one is made.
+  - A refusal is said in Nixie's words (`SiloRefusal`): no "Jellyfin", no "your server".
+- **Silo's own order.** `GetBoxSets` keeps Silo's order: each library's server collections in the order the server's owner
+  set (`collections/server` follows the library's manual order, not the names), then the profile's own and shared ones
+  in the profile's order. It was by name. The Collections page's row and its See all show that order, and the See all's
+  direction button says "First to last" on Silo (A to Z on Jellyfin).
+- **Not done:** a saved filter as a Silo smart collection. Silo's `query_definition` is untyped in the OpenAPI (`{}`), so
+  mapping Nixie's filters onto its rules isn't cheap; left for later.
+- **Checks:** `SiloCollectionSaveTests` (the client, the page, the order), `LiveSiloCollectionsTests` (opt-in, the QA
+  server), and the fake's routes in `tools\ui-harness\fakeserver\silonative_collections.py`. The 1.12 bug hunt's m8: the
+  fake answered `collections/server` 404, so the order never ran in the harness; it now lists each library's box sets in
+  an owner's order that isn't the names' (`silonative_items.server_collections`), and the gate's `silo112-collections`
+  row checks the Collections row against it.
+
+## The watchlist (1.12, B6)
+
+`SiloClient.Watchlist.cs` (`IWatchlist`), on S4's Home session (its budget, pauses, mappers and ids). `Watchlists.Of` finds it
+on a native sign-in only: on Jellyfin, or with no native session, there's no row, mark, menu entry, filter or sort, and
+nothing is asked.
+
+- **The list** is `GET watchlist` (catalog cards, newest entry first; Silo leaves out a show watched to the end), in pages of
+  100, at most 1,000. Pages after the first are optional reads (not asked once the hour is spent). The 1.12 review: the
+  list read is kept in memory 10 minutes; a write of the user's own, a live update or R asks again. Home's row reads only
+  the pages its 40 newest need (one page; Silo lists the newest first), and See all reads the rest when it opens. The
+  library reads the list only for the "Added to watchlist" sort, once a visit (the filter needs only the cards' marks).
+  A read of the whole list kept answers Home's row with no request.
+- **The marks** (`SiloWatchlistMarks`, on the catalog session, so a sign-out takes them) come from every card the mapper
+  reads (`user_state.in_watchlist`), the list, the writes and live updates. A card shows "On your watchlist" only when
+  its title is known to be on it. A change raises `Watchlists.Changed` only when what a card shows changes.
+- **Writes:** `PUT`/`DELETE watchlist/{id}` for a film or show (Silo lets them be repeated, so one is asked again after a
+  short pause); `PUT`/`DELETE watchlist/titles/{movie|series}/{tmdb id}` for a title by TMDb id, sent once (Silo:
+  "automatic retries are unsafe", since an add may request the title). A title the library has goes onto the library's
+  watchlist, and Silo answers its `item_id`.
+- **Where it shows:** Home's "Your watchlist" row after Up next in all four themes (in Home's saved page, so it paints at
+  once); the mark on every card kind, bottom left (in the library's list view, the glyph beside the watched check; in
+  Editorial's list form, "On your watchlist" in words at the line's end: the 1.12 bug hunt's q3); "Add to watchlist" and "Remove from watchlist" in a film's or show's
+  menu, with an Undo; the library's "On your watchlist only" filter and its "Added to watchlist" sort. The sort is a key
+  of Nixie's own (`LibraryBrowse.WatchlistOrder`): the library sorts on this PC and the key is never sent.
+- **Discover's titles the library doesn't have:** a trending collection's page (Trending, Popular, Most anticipated, Box
+  office, and Home's "Trending on this server") lists the titles of its lists this server doesn't have, up to 40, each
+  with "Add to watchlist". They're matched on this PC from the lists already read; one read of `watchlist/titles` says
+  which are on it already. Silo moves an entry to the library's watchlist when the library gets the title, so it shows on
+  Home then.
+- **Only where the server keeps them:** Silo keeps such titles only while it takes requests. `GET requests/status`
+  (`FeatureStatus`) says so in `watchlist_titles_supported`; when it is false, every `watchlist/titles` operation answers
+  409 `capability_disabled` (requests off on the server, as on the QA server) or 403 (the profile may not request).
+  `SiloClient.TitleRulesAsync` reads the status once per sign-in (kept 10 minutes; a refused add of such a title asks
+  again). The section stays hidden when the titles aren't kept, or the status can't be read. Where `watchlist_requests`
+  is true, an add also requests the title, so the line, the button ("Add and request") and the notice say so.
+- **Never to a profile with age limits:** these titles carry no rating Nixie can hold against the profile's limits
+  (`ProfileLimitsAsync`), so the section stays hidden for a profile with any limit, or one whose limits can't be read.
+- **Read again right before an add:** an add reads the request status again first, without the cache. If what an add
+  does has changed since the page came (requests turned on or off, titles no longer kept), nothing is sent: the notice
+  says what an add does now, and the section follows.
+- **Its request:** a title's `request` (`RequestMediaState`) gives the profile's own request (`requested_by_viewer`)
+  and its `state`. `deleteWatchlistTitle` withdraws the request the watchlist made "while nothing has been sent", so:
+  - a title on the watchlist says what taking it off does, before and after: "withdraws the request" while it's
+    pending; "it stays" once it's past pending;
+  - a removal has no Undo, since putting it back would request it again;
+  - an add that requested the title has an Undo only while its request is pending, and the Undo reads it again first.
+    Once it's past pending, nothing is sent and the notice says why. An add whose request went on at once has no Undo.
+- **Refusals:** a 409 says the server isn't taking requests; a 403 says it doesn't allow it for this profile (never
+  "check this PC's connection"). A watchlist Undo that fails says so in its own words. The 1.12 bug hunt (M1): a
+  library title's add, removal or Undo says "*server* refused it." for another 4xx and "is busy just now. Try again in a
+  minute." for a 429 or 503 (`AnswerTrace.Busy`, `ItemUserData.SiloRefusedText`); "check this PC's connection" only when
+  a request got no answer.
+- **Saved filters** keep neither the watchlist filter (a live list) nor its sort. The 1.12 review (Major): with the watchlist
+  filter on, Save as collection saves the titles shown (films and shows, at most 200, in the order shown) to the profile's
+  Silo collections instead, and its flyout says so before Save ("A collection on this PC can't keep ..."); the window's
+  notice says what Silo kept, and the flyout Silo's refusal. Without it, the filters are kept on this PC as before.
+- **Home catches up:** Home listens for changes only while it shows, and a fresh saved page skips its reads. So every
+  change bumps `Watchlists.Version`; Home notes the version its row was read at (and, in this run of the app, the one the saved
+  page was written with), and when Home shows again, opened or by Back, a newer version reads the row again, behind what
+  shows.
+- **Live:** a `user_state.changed` frame with `change` `watchlist` (or `in_watchlist`) notes the mark from the frame's
+  `in_watchlist`, or reads the title when the frame has no flag.
 
 ## The library index (S3)
 
@@ -413,6 +539,119 @@ the disk caches.
 numbers). Tests give their own (`IndexTransport`, `IndexMap`, `IndexNativeId` in `SiloClient.Index.cs`). The reads are
 kept per server, profile and session. `LibraryIndex` sets `IndexLookup` (its titles by id).
 
+## Seasonal picks (B7, 1.12)
+
+Nixie's holiday rows (Christmas, Thanksgiving, Halloween: `SeasonalBuilder`) were made of TMDb keywords alone, so a library
+with no tags had none. On Silo, the titles of Silo's own Seasonal Picks row join them (`SmartCollections\SiloSeasonal.cs`).
+Silo's row is curated public lists (MDBList's), which Silo downloads and matches on the server (its
+`docs/architecture/seasonal-picks.md`). Nixie asks only Silo: no outside service, and nothing is written.
+
+**The read** (`SiloSeasonalRead`), behind the recommendations' step of the index's native step (`LibraryIndex.SeasonalStep`):
+1. `GET /api/v2/sections/seasonal-themes`: the holidays Silo's rows can follow. It answers whether Silo has any of Nixie's three, and
+   gives each one's name and its vibes' row titles. A 403 or 404 (a Silo without it) ends the read as done, with no other request.
+2. `GET /api/v2/profile/sections/settings`: the profile's Home rows as it sees them. The `seasonal_themed` ones it shows are read,
+   at most 4: a row it hid (`hidden: true`) is passed by, and one it removed isn't listed. Each row's `config` says which holidays it
+   follows: `enabled_themes`, else Silo's older single `theme`.
+3. `GET /api/v2/home/sections/{id}/items?image_size=small`: each row's cards.
+   - The row's holiday comes from its `title_key`, `home.section.seasonal.<theme>.<vibe>`.
+   - A row whose title an administrator typed has no key, so its title is matched against a vibe's title or the holiday's name.
+   - A row out of season has no cards ("Seasonal Picks", `home.section.seasonalPicks`: the QA server in December), and a row on
+     another holiday (New Year, Valentine's) is passed by.
+   - Its cards are tied to the index's titles by provider ids (`SiloIdMap`), in Silo's order.
+
+**When:** only while one of Nixie's own windows is open on the PC's date (October; 1 November to Thanksgiving Day; 20 November to
+31 December). The rest of the year, no request is made.
+- A read settles its local day when Silo's row was on a holiday whose Nixie window is open, or when no row Silo shows follows one
+  (nothing to wait for). The next is then due on the next local day.
+- Otherwise Silo's row hasn't moved on yet, and the next read comes 3 hours later at the earliest
+  (`SiloSeasonalRead.Again`). Silo's days are its server's (UTC by default), so on Pacific time, at 1 AM on 1 December, its row is
+  still on Thanksgiving.
+- A read that fails waits half an hour from its try.
+- While In season is off (Settings > Collections), nothing is asked, and a read under way stops between its requests and lands
+  nothing (rule 9). What was read stays saved, unused while the rows are off, so turning it back on the same day uses that day's
+  picks and asks nothing.
+- While the session is another profile's (`RecsProfile`), nothing is asked and the kept picks go.
+- Every request counts in the account's budget, and a refused session stops the read.
+
+**Kept:** in the saved index (`SiloIndex.Seasonal`), by holiday. A holiday's picks stay until Silo's row is on that holiday again,
+and at most 400 days. So Nixie's windows, which open before Silo's (Christmas on 20 November, Silo's on 1 December; Thanksgiving
+on 1 November, Silo's on the 22nd), use last season's picks until Silo's row moves on.
+
+A read that finished takes away the picks of a holiday no row Silo shows follows any longer: the holiday not enabled, the row hidden
+or removed, or a route this Silo hasn't (403 or 404). Nixie's row is then its own again, with no "With Silo's picks". A read that
+stopped (no answer, a 5xx, a refused session) keeps them. A row whose config isn't given is taken to follow every holiday Silo offers.
+
+**The rows:** each holiday's own titles (its keywords; Halloween's horror films too) and Silo's picks, each title once. Nixie's
+window and order stay: not started first, then started, then finished, each best first. With at least 3 titles a row is made, as
+before. When Silo's picks add titles to those shown, the reason's second fact is "With Silo's picks", and the Collection page's line
+names "Silo's seasonal picks". Not interested titles leave the row as before (`NotInterestedTitles`).
+
+**What the QA server can't show:** its 7 public-domain films and 2 shows aren't on Silo's Christmas lists, so in December its
+row has no cards. `LiveSiloSeasonalTests` (opt-in, `NIXIE_LIVE_SILO=1`) checks the mechanics there: the three requests, Nixie's three
+holidays offered, and the read finishing. The fake's `native_seasonal` (`silonative_seasonal.py`) covers a row in season, an
+administrator's title, out of season and no holidays route.
+
+## Ratings (B4, 1.12)
+
+`Services\SiloClient.Ratings.cs` (`IServerRatings`), `Journal\JournalRatingsSync.cs`, `SmartCollections\RatedTitles.cs`. Silo
+refuses Jellyfin's `UserData.Rating` (audit item 11), so on a native sign-in the Journal's rating of a film or a show is Silo's
+own. What the QA server answered (2026-12-04):
+
+- `PUT /api/v2/ratings/{id}` with `{"rating": n}`, n 1 to 10 (0 or 11 is a 422), and `DELETE` (a clear; one not rated is a 204
+  too). Both 204. Films and shows only: a season's or an episode's is a 404. The OpenAPI marks both `non_retryable`, so
+  each is sent once (the 1.12 bug hunt's q1): a pause Silo asks for leaves it owed, sent at the next sync.
+- `GET /api/v2/ratings?limit=&cursor=`: the profile's ratings, the most recently rated first, `{items: [{item_id, rating,
+  rated_at}], page: {has_more, next_cursor}}`, limit 1 to 200. `GET /ratings/{id}` is a 404 for a title not rated. A title's
+  detail carries `user_rating`.
+
+**The Journal.** A film's or a show's rating is sent at every change, a clear too, whatever "Send my star ratings to Jellyfin"
+says (the Diary's settings show a note in its place on Silo). One save of a title at a time: two quick clicks go one after the
+other, the latest last (the rating panel saves in turn, and so does `JournalService`). One Silo doesn't take is kept on this
+PC and owed (`pending_actions`, action `rating`, one an item), and the window says so, in words that follow what Silo
+answered (the 1.12 bug hunt's q2): it refused it (a 4xx), it's busy (a 429 or 503), it had a problem (a 5xx), or "once
+Silo answers" only when it didn't. A season's or an episode's stays on this PC.
+
+Each Journal sync (the start of a session, the Diary's Sync, and after a play's report once the server answers again) reads
+Silo's list first, then:
+
+- an owed rating older than Silo's rating of the title (set in Silo's own app since) gives way to it; the others are sent, the
+  value held then. A drain never sends one: it waits for the list.
+- one Silo has refused 20 times stays on this PC, owed and not tried again, and the window says once "Silo didn't take your
+  rating of Heat. It stays on this PC; change it to send it again." A change gives it a fresh try. It is never deleted
+  because Silo refused it.
+- each of Silo's ratings is taken; a film or show rated here and no longer on Silo was cleared there and goes here too.
+- a title rated here after the list began to be read, or whose save is under way, is left as it is here: its own save sends
+  it. The list is laid over only the rows still as they were when it was asked for (`JournalStore.ApplyServerRatings`).
+
+**One read a day (1.12 review).** The list is read at most once a local day per profile, and the Journal and the index share
+that read (`SiloRatingsDay`, held by the app's one `SiloClient`, keyed as the index is): the first to need it reads it, the
+other waits for that read or uses it, and it stays in memory for the day. Nixie's own changes, each still sent at once, are
+laid over it, so neither takes one back; a read a change crossed, a profile switch cut across, a failure, or a 404 or 403
+("none" for the index) is never kept. The sign-in's sync and the one after a play's report, once the Journal has synced
+today, use the day's list kept in this run, else only send what this PC owes (a restart the same day reads nothing). The
+Diary's Sync reads the list again.
+
+Not on the journal's first sync with Silo (no `ratings_synced.<profile>` in its `settings`): what only this PC has (rated
+before 1.12) is sent up, and the newer of two ratings wins. Nor from a list longer than 25 pages (read in part). The marker
+lives in `settings`, so the journal's schema stays 2 and an older Nixie still opens it. On a Jellyfin server nothing changes.
+On a Silo sign-in the Diary's words name Silo, never Jellyfin (its status, the Sync button's name, the date notes, the "not
+told yet" mark, the delete dialog, a sync's error).
+
+**Made by Nixie.** The index reads the ratings on their own path, apart from Silo's recommendations, so they count whatever
+More like and For fans of say: one cursor-paged read of `/ratings` once a local day after a whole native read, none when it
+isn't due, and a read that brings the same ratings makes no page again (`SiloIndex.Ratings`, `SiloRatings`; each title by its
+content id, every copy). A rating the Journal sends or its sync brings is laid over the index at once
+(`LibraryIndex.LayRatings`, as a Not interested mark is), until the next read of the ratings. Four stars and up
+(8 or more) is **liked**: an anchor (`AnchorWhy.Liked`), dated by the later of its rating and its last play, so one rated
+today comes first and makes a More like; More from says "You gave Arrival 4½ stars". Two stars and under (4 or less) is
+**disliked**: no anchor, played or not, and left out of every Made by Nixie collection as one marked Not interested is
+(`NotInterestedTitles.LeftOut`). The scores between change nothing.
+
+**My rating.** The Library's Sort and the Collection page's Order offer "My rating" on a native sign-in (`IMyRatings`, the
+Journal's ratings): highest first, lowest first when turned, the titles not rated last either way. It is kept across Back;
+a kept "My rating" of a sign-in that no longer offers it opens by title (the Library) or in the collection's own order. In
+the Library it is kept under `ItemSortBy.IsFavoriteOrLiked`, a key no sort here uses and no server is asked to sort by.
+
 ## Who owns each member
 
 `SiloClient`'s members by owner. "stub" means stubbed for good: it never throws and is never made native. "local" means
@@ -426,10 +665,10 @@ backticks. A stream marks the members it made native by naming its row `S2 nativ
 | S1 native | `Initialize`, `Logout`, `LeaveSession`, `GetCurrentUser`, `SaveUserConfiguration`, `Authenticate`, `ApproveQuickConnect` |
 | S2 native | `GetItems`, `GetLibraryItems`, `GetSimilarItems`, `GetLocalTrailers`, `Search(string)`, `Search(string, IReadOnlyList, int)`, `SearchPeople`, `GetSearchItems`, `GetPersonItems`, `GetPersonEpisodes`, `GetItem`, `GetAncestors`, `GetSeriesEpisodes`, `GetSeasonEpisodeFiles`, `GetUserViews`, `GetUserViewsOrNull`, `GetLibraryCounts`, `GetUserLibraries`, `GetFilters`, `GetItemAsync` |
 | S3 native | `GetLibraryIndexPage`, `GetLibraryPeoplePage`, `GetLibraryIndexPageSavedSince`, `GetLibraryTitleCount`, `GetPlayedLatelyPage`, `GetFavoritesPage`, `GetPlayedEpisodeCount`, `GetUserDataByIds`, `GetPeopleByIds`, `GetLibraryTextPage`, `GetTextByIds`, `GetIndexCheck`, `GetPlayedEpisodesPage`, `GetItemsByIds`, `GetPlayedEpisodesAsync` |
-| S4 native | `GetContinueWatching`, `GetNextUp()`, `GetNextUp(BaseItemDto)`, `GetLatestItems`, `ResetProgress`, `SetResumePosition`, `SetIsFavorite`, `SetPlayed`, `SetUserData`, `SetPlace`, `GetItemCollections`, `GetBoxSets`, `GetUserDataAsync`, `MarkPlayedAsync` |
+| S4 native | `GetContinueWatching`, `GetNextUp()`, `GetNextUp(BaseItemDto)`, `GetLatestItems`, `ResetProgress`, `SetResumePosition`, `SetIsFavorite`, `SetPlayed`, `SetUserData`, `SetPlace`, `GetItemCollections`, `GetBoxSets`, `GetUserDataAsync`, `MarkPlayedAsync`, `SetRatingAsync` |
 | S5 native | `GetMediaUrl`, `GetStreamUrl`, `GetTrickplayImage`, `Playing`, `Progress`, `Stop(PlaybackStopInfo)`, `Stop()`, `GetMediaSegments` |
 | local | `GetCultures` |
-| stub | `GetImage`, `EndpointInfo`, `GetMediaFolders`, `GetDirectoryContents`, `GetVirtualFolders`, `DeleteItem`, `CreateLibrary`, `DeleteLibrary`, `RenameLibrary`, `GetPlaylistItems`, `GetPlaylists`, `CreatePlaylist`, `IsOwnPlaylist`, `UpdateCapabilities`, `SearchHints`, `GetControllableSessions`, `BitrateTest`, `IdentifySeries`, `IdentifyMovie`, `ApplyRemoteResult`, `UpdateMetadata`, `GetExternalIdInfo`, `GetMetadataEditorInfo`, `GetParentalRatings`, `GetImages`, `DeleteImage`, `GetImageProviders`, `SearchImages`, `UpdateImage`, `SearchSubtitles`, `DownloadSubtitle`, `DeleteSubtitle`, `RefreshMetadata`, `GetCountries`, `CreateMediaSegment`, `DeleteMediaSegment`, `GetSystemInfo`, `GetSystemStorage`, `GetActiveSessions`, `GetActivities`, `GetAllActivities`, `GetUsers`, `GetUser`, `CreateUser`, `DeleteUser`, `UpdatePolicy`, `ChangePassword`, `ResetPassword`, `GetScheduledTasks(bool?)`, `GetScheduledTasks()`, `RunTask`, `RunScheduledTask`, `Restart`, `Shutdown`, `ScanAllLibraries`, `GetConfiguration`, `GetXbmcMetadata`, `SaveXbmcMetadata`, `GetMetadata`, `SaveMetadata`, `SaveConfiguration`, `TrySaveConfiguration`, `GetTranscodeOptions`, `SaveTranscodeOptions`, `GetAvailableInfo`, `SaveLibraryOptions`, `PlayOnSession`, `TogglePlayPause`, `Stop(string)`, `ObserveWebSocket`, `GetSyncPlayGroups`, `CreateSyncPlayGroup`, `StartSyncPlayGroup`, `JoinSyncPlayGroup`, `LeaveSyncPlayGroup`, `SignalReadyForSyncPlay`, `SignalPauseForSyncPlay`, `SignalUnpauseForSyncPlay`, `SignalSeekForSyncPlay`, `SignalNewPlaylist`, `SyncTime`, `SendMessage`, `SetRatingAsync`, `GetPlaybackHistoryAsync` |
+| stub | `GetImage`, `EndpointInfo`, `GetMediaFolders`, `GetDirectoryContents`, `GetVirtualFolders`, `DeleteItem`, `CreateLibrary`, `DeleteLibrary`, `RenameLibrary`, `GetPlaylistItems`, `GetPlaylists`, `CreatePlaylist`, `IsOwnPlaylist`, `UpdateCapabilities`, `SearchHints`, `GetControllableSessions`, `BitrateTest`, `IdentifySeries`, `IdentifyMovie`, `ApplyRemoteResult`, `UpdateMetadata`, `GetExternalIdInfo`, `GetMetadataEditorInfo`, `GetParentalRatings`, `GetImages`, `DeleteImage`, `GetImageProviders`, `SearchImages`, `UpdateImage`, `SearchSubtitles`, `DownloadSubtitle`, `DeleteSubtitle`, `RefreshMetadata`, `GetCountries`, `CreateMediaSegment`, `DeleteMediaSegment`, `GetSystemInfo`, `GetSystemStorage`, `GetActiveSessions`, `GetActivities`, `GetAllActivities`, `GetUsers`, `GetUser`, `CreateUser`, `DeleteUser`, `UpdatePolicy`, `ChangePassword`, `ResetPassword`, `GetScheduledTasks(bool?)`, `GetScheduledTasks()`, `RunTask`, `RunScheduledTask`, `Restart`, `Shutdown`, `ScanAllLibraries`, `GetConfiguration`, `GetXbmcMetadata`, `SaveXbmcMetadata`, `GetMetadata`, `SaveMetadata`, `SaveConfiguration`, `TrySaveConfiguration`, `GetTranscodeOptions`, `SaveTranscodeOptions`, `GetAvailableInfo`, `SaveLibraryOptions`, `PlayOnSession`, `TogglePlayPause`, `Stop(string)`, `ObserveWebSocket`, `GetSyncPlayGroups`, `CreateSyncPlayGroup`, `StartSyncPlayGroup`, `JoinSyncPlayGroup`, `LeaveSyncPlayGroup`, `SignalReadyForSyncPlay`, `SignalPauseForSyncPlay`, `SignalUnpauseForSyncPlay`, `SignalSeekForSyncPlay`, `SignalNewPlaylist`, `SyncTime`, `SendMessage`, `GetPlaybackHistoryAsync` |
 
 Notes for the streams:
 
@@ -529,6 +768,8 @@ sign-in it does nothing.
     `playback_stopped` it is read at once.
   - Another profile's frame is dropped.
   - `home_dismissal` and `not_interested` are a quiet reload.
+  - `watchlist` (1.12, B6) notes the title's watchlist mark from the frame's `in_watchlist`, or reads the title when the
+    frame has no flag. Every title read for a frame notes its `user_state.in_watchlist` too.
   - Bursts past 50 titles are a quiet reload instead of the reads (below).
 - `catalog` (`catalog.item.changed`) becomes one `LibraryChangedMessage` per 2 s burst, with the titles' Guids and
   their library's. A catalog event about a library also calls S2's `SiloClient.ForgetViews`: the views are read again

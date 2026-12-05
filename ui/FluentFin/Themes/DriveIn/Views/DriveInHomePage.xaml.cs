@@ -33,6 +33,9 @@ public sealed partial class DriveInHomePage : Page
 
 	private TimeSpan NoticeShownFor => System.Diagnostics.Stopwatch.GetElapsedTime(_noticeShownAt);
 
+	// Nixie 1.12 (the 1.12 bug hunt, BH-112-M2 and m9): the notice in the window's one stack (keys, the gamepad's way in, its place)
+	private readonly HomeNoticeSlot _noticeSlot;
+
 	public DriveInHomePage()
 	{
 		InitializeComponent();
@@ -41,6 +44,7 @@ public sealed partial class DriveInHomePage : Page
 		NavigationCacheMode = Microsoft.UI.Xaml.Navigation.NavigationCacheMode.Enabled;
 		TopBar.SetExtendsUnder(this, true);
 		_compact = ReadCompact();
+		_noticeSlot = new HomeNoticeSlot(NoticePanel, UndoButton, NoticeCloseButton, Undo);
 		ShowNotice(ViewModel.Notice);
 
 		_noticeTimer = DispatcherQueue.CreateTimer();
@@ -77,6 +81,10 @@ public sealed partial class DriveInHomePage : Page
 			ViewModel.PropertyChanged += OnViewModelChanged;
 			ViewModel.State.PropertyChanged -= OnHomeStateChanged; // 1.7.3: the sign's "Nothing up next" waits for Home's load
 			ViewModel.State.PropertyChanged += OnHomeStateChanged;
+			ViewModel.CardReturned -= OnCardReturned; // 1.12 (m2)
+			ViewModel.CardReturned += OnCardReturned;
+			_noticeSlot.Attach();
+			ShowNotice(ViewModel.Notice);
 			Watch(null, null);
 			// the lot is opaque: nothing of the window's soft artwork shows behind Home
 			AmbientBackdrop.Set(null);
@@ -90,6 +98,8 @@ public sealed partial class DriveInHomePage : Page
 			_noticeTimer.Stop();
 			ViewModel.PropertyChanged -= OnViewModelChanged;
 			ViewModel.State.PropertyChanged -= OnHomeStateChanged;
+			ViewModel.CardReturned -= OnCardReturned; // 1.12 (m2)
+			_noticeSlot.Detach();
 			Unwatch();
 		};
 	}
@@ -406,6 +416,10 @@ public sealed partial class DriveInHomePage : Page
 		}
 	}
 
+	// 1.12 (Silo extras, B6): the watchlist row's See all: every title of it read, as a grid
+	private void WatchlistSeeAll(object sender, EventArgs e) =>
+		App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<ItemGridViewModel>(ViewModel.WatchlistSeeAllRequest()); // 1.12 review (Minor): the rest read when it opens
+
 	// 1.6 collections: a Made by Nixie row's "See all" opens its collection
 	private void NixieSeeAll(object sender, EventArgs e)
 	{
@@ -449,6 +463,7 @@ public sealed partial class DriveInHomePage : Page
 		NoticeText.Text = notice?.Message ?? "";
 		UndoButton.Visibility = notice?.CanUndo == true ? Visibility.Visible : Visibility.Collapsed;
 		NoticePanel.Visibility = notice is null ? Visibility.Collapsed : Visibility.Visible;
+		_noticeSlot.Show(notice); // 1.12
 	}
 
 	private void HoldNotice(bool pointer, bool focus)
@@ -473,18 +488,41 @@ public sealed partial class DriveInHomePage : Page
 
 	private async Task Undo()
 	{
-		var item = ViewModel.Notice?.Removal?.Item;
-		var focused = XamlRoot is null ? null : FocusManager.GetFocusedElement(XamlRoot) as DependencyObject;
-		var fromNotice = focused is not null && OutdoorScreen.IsInside(focused, NoticePanel);
+		var item = ViewModel.Notice?.Card; // 1.12 (silo, B8): a hidden show's card is on either row
+		var keeps = KeepsKeyboard(); // 1.12 (m2): from the notice, or from the rows and the sign (Ctrl+Z, Y)
 		var undo = ViewModel.UndoRemoval();
-		if (item is not null && fromNotice)
+		if (item is not null && keeps)
 		{
-			Refresh();
-			ContinueRow.UpdateLayout();
-			ContinueRow.FocusItem(x => ReferenceEquals(x, item), FocusState.Keyboard);
+			FocusCard(item);
 		}
 
 		await undo;
+	}
+
+	// 1.12 (m2): the keyboard on the notice, nowhere, or where the card comes back (Continue watching, Coming up, the sign): it goes to it
+	private bool KeepsKeyboard()
+	{
+		var focused = XamlRoot is null ? null : FocusManager.GetFocusedElement(XamlRoot) as DependencyObject;
+		return focused is null || OutdoorScreen.IsInside(focused, NoticePanel) || OutdoorScreen.IsInside(focused, ContinueRow)
+			|| OutdoorScreen.IsInside(focused, ComingUpRow) || OutdoorScreen.IsInside(focused, Sign);
+	}
+
+	private bool FocusCard(BaseItemViewModel item)
+	{
+		Refresh();
+		ContinueRow.UpdateLayout();
+		return ContinueRow.FocusItemInView(x => ReferenceEquals(x, item), FocusState.Keyboard) // 1.12: the page may be at its bottom
+			|| (ComingUpRow.Visibility == Visibility.Visible && ComingUpRow.FocusItemInView(x => ReferenceEquals(x, item), FocusState.Keyboard))
+			|| (_layout?.HasSign == true && Sign.FocusItem(item.Id)); // 1.12 (B8: the review's Minor 4): Next up's entries are on the sign
+	}
+
+	// 1.12 (m2): a hide or removal the server refused put its card back: the keyboard on the rows or the sign goes to it
+	private void OnCardReturned(object? sender, BaseItemViewModel card)
+	{
+		if (KeepsKeyboard())
+		{
+			FocusCard(card);
+		}
 	}
 
 	private void NoticeCloseButton_Click(object sender, RoutedEventArgs e)
@@ -493,16 +531,5 @@ public sealed partial class DriveInHomePage : Page
 		{
 			ViewModel.DismissNotice(notice);
 		}
-	}
-
-	private async void UndoInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
-	{
-		if (ViewModel.Notice?.CanUndo != true || FluentFin.Services.TextInput.IsTextInput(FocusManager.GetFocusedElement(XamlRoot)))
-		{
-			return;
-		}
-
-		args.Handled = true;
-		await Undo();
 	}
 }

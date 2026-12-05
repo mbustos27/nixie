@@ -76,6 +76,9 @@ public sealed class SiloCatalogContext(SiloIds ids, SiloArtwork artwork)
 
 	public SiloArtwork Artwork { get; } = artwork;
 
+	/// <summary>Nixie 1.12 (B6): the profile's watchlist marks, as this sign-in's cards said them (<c>user_state.in_watchlist</c>).</summary>
+	public SiloWatchlistMarks Watchlist { get; } = new();
+
 	/// <summary>The title was read in this library.</summary>
 	public void InLibrary(Guid item, Guid library)
 	{
@@ -270,6 +273,11 @@ public static class SiloCatalogMap
 
 		Pictures(dto, e, cx);
 		dto.UserData = UserData(e, id, contentId, leaf: type is BaseItemDto_Type.Movie or BaseItemDto_Type.Episode, RuntimeSeconds(e));
+		if (Object(e, "user_state") is { } listed && Bool(listed, "in_watchlist") is { } onWatchlist)
+		{
+			cx.Watchlist.Seen(id, onWatchlist); // 1.12 (B6): the card's "On your watchlist"
+		}
+
 		Detail(dto, e, cx);
 		return dto;
 	}

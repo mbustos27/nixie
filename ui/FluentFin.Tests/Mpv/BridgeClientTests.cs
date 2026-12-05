@@ -11,7 +11,9 @@ public sealed class BridgeClientTests : IDisposable
 
 	public BridgeClientTests()
 	{
-		_client = new BridgeClient(_pipes.UiReader, _pipes.UiWriter) { DefaultTimeout = TimeSpan.FromSeconds(5) };
+		// 1.12: generous, as every wait here is for something that comes (a test of the timeout names its own): at the start of a full
+		// run on a busy machine the pipes' reads wait for pool threads, and 5 s ran out before an answered request was read
+		_client = new BridgeClient(_pipes.UiReader, _pipes.UiWriter) { DefaultTimeout = TimeSpan.FromSeconds(30) };
 		_client.Start();
 	}
 
@@ -411,7 +413,8 @@ public sealed class BridgeClientTests : IDisposable
 		Assert.Equal(Enumerable.Range(0, 400), events.Select(e => (int)e.Data!["i"]!).Order());
 	}
 
-	internal static async Task WaitUntil(Func<bool> condition, int timeoutMs = 5000)
+	/// <summary>Polls until the condition holds; the deadline only bounds a failure (1.12: 30 s, from 5, for full runs on a busy machine).</summary>
+	internal static async Task WaitUntil(Func<bool> condition, int timeoutMs = 30_000)
 	{
 		var deadline = Environment.TickCount64 + timeoutMs;
 		while (!condition())

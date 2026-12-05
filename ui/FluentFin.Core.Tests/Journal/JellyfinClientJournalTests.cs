@@ -235,6 +235,10 @@ internal sealed class RecordingJellyfin : IDisposable
 	private readonly ConcurrentQueue<RecordedRequest> _requests = new();
 	private Task? _loop;
 
+	// 1.12: set before the listener stops: Stop closes the listener's handle before IsListening turns false, so a wait
+	// for the next request can fail (ObjectDisposedException) while the listener still says it listens
+	private volatile bool _stopping;
+
 	public string BaseUrl { get; private set; } = "";
 
 	/// <summary>Without the session websocket's connection attempts and the login's own requests.</summary>
@@ -272,7 +276,7 @@ internal sealed class RecordingJellyfin : IDisposable
 			{
 				context = await _listener.GetContextAsync();
 			}
-			catch (Exception) when (!_listener.IsListening)
+			catch (Exception) when (_stopping || !_listener.IsListening)
 			{
 				return;
 			}
@@ -330,6 +334,7 @@ internal sealed class RecordingJellyfin : IDisposable
 
 	public void Dispose()
 	{
+		_stopping = true;
 		_released.TrySetResult();
 		try
 		{

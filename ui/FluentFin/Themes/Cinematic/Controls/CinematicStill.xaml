@@ -129,6 +129,10 @@
             <Border x:Name="WatchedMark" Style="{StaticResource NixieWatchedBadgeStyle}" Margin="12" Visibility="Collapsed">
                 <FontIcon Style="{StaticResource NixieWatchedGlyphStyle}" />
             </Border>
+            <!--  1.12 (B6): "On your watchlist", bottom left; a Silo sign-in only (its item set in ApplyItem: lc:WatchlistMark)  -->
+            <Border x:Name="WatchlistBadge" Style="{StaticResource NixieWatchlistBadgeStyle}" Margin="12,12,12,16">
+                <FontIcon Style="{StaticResource NixieWatchlistGlyphStyle}" />
+            </Border>
 
             <!--  the sheen: a soft diagonal light from the top-left corner while zoomed  -->
             <Rectangle

@@ -73,7 +73,7 @@ public sealed partial class AppliedFilterRow : UserControl
 		_saving = ViewModel?.IsSavingFilter == true;
 		SaveName.Text = ViewModel is { } vm ? LibraryPresets.SuggestedName(vm.Filter) : "";
 		SaveName.SelectAll();
-		SaveMessage.Text = _saving ? "Saving the last one…" : "These filters, kept on this PC as a collection.";
+		SaveMessage.Text = _saving ? "Saving the last one…" : ViewModel?.SaveFilterWords ?? "These filters, kept on this PC as a collection."; // the 1.12 review (Major): what Save keeps
 		SaveConfirm.IsEnabled = !_saving && LibraryPresets.IsValidName(SaveName.Text);
 		DispatcherQueue.TryEnqueue(() => SaveName.Focus(FocusState.Programmatic));
 	}
@@ -114,7 +114,7 @@ public sealed partial class AppliedFilterRow : UserControl
 		}
 
 		// said in the flyout, which stays open with the name kept (a Nixie message, never nothing)
-		SaveMessage.Text = $"Couldn't save \"{name}\". Try again, or another name.";
+		SaveMessage.Text = vm.SaveFilterFailure ?? $"Couldn't save \"{name}\". Try again, or another name."; // the 1.12 review (Major): Silo's refusal in Nixie's words
 		SaveConfirm.IsEnabled = LibraryPresets.IsValidName(SaveName.Text);
 	}
 

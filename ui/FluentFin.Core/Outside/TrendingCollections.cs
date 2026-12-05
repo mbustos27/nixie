@@ -118,6 +118,61 @@ public static class TrendingBuilder
 		};
 	}
 
+	/// <summary>1.12 (Silo extras, B6): the most titles of a list the library doesn't have that a collection's page offers.</summary>
+	public const int OutsideMost = 40;
+
+	/// <summary>
+	/// 1.12 (Silo extras, B6): the titles of a trending collection's lists (<paramref name="collectionId"/>, one <see cref="Build"/> or
+	/// <see cref="HomeRow"/> made) that the library doesn't have, best place first, each once, only those with a TMDb id (Silo's watchlist keeps
+	/// them by it); at most <see cref="OutsideMost"/>. None for any other collection. Pure: matched on this PC, nothing sent.
+	/// </summary>
+	public static IReadOnlyList<ListedTitle> Outside(OutsideMatcher matcher, TrendingSnapshot lists, string collectionId)
+	{
+		IEnumerable<TrendingListRead> reads;
+		if (collectionId == HomeRowId)
+		{
+			reads = lists.Lists.Where(x => x.List == TrendingList.Trending);
+		}
+		else if (collectionId.Split(':') is [var list, var kind] && ListNamed(list) is { } named && kind is "movie" or "series")
+		{
+			var listed = kind == "movie" ? ListedKind.Movie : ListedKind.Series;
+			reads = lists.Lists.Where(x => x.List == named && x.Kind == listed);
+		}
+		else
+		{
+			return [];
+		}
+
+		var found = new List<(int Rank, int List, int Order, ListedTitle Title)>();
+		var i = 0;
+		foreach (var read in reads.OrderBy(x => x.Source).ThenBy(x => x.Kind))
+		{
+			var order = 0;
+			foreach (var title in read.Titles)
+			{
+				if (title.Tmdb is { } tmdb && long.TryParse(tmdb, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var id) && id > 0
+					&& !string.IsNullOrWhiteSpace(title.Title) && matcher.Match(Ref(title)) is null)
+				{
+					found.Add((title.Rank, i, order++, title));
+				}
+			}
+
+			i++;
+		}
+
+		var seen = new HashSet<(ListedKind, string)>();
+		return [.. found.OrderBy(x => x.Rank).ThenBy(x => x.List).ThenBy(x => x.Order).Select(x => x.Title).Where(x => seen.Add((x.Kind, x.Tmdb!))).Take(OutsideMost)];
+	}
+
+	private static TrendingList? ListNamed(string id) => id switch
+	{
+		"trending" => TrendingList.Trending,
+		"popular" => TrendingList.Popular,
+		"anticipated" => TrendingList.Anticipated,
+		"boxoffice" => TrendingList.BoxOffice,
+		_ => null,
+	};
+
 	private static TrendingList ListOf(SmartCollectionKind kind) => kind switch
 	{
 		SmartCollectionKind.Popular => TrendingList.Popular,
@@ -202,6 +257,16 @@ public sealed class TrendingCollections
 	/// <summary>Home's "Trending in your library", or null (no source active, or none of its titles in the library).</summary>
 	public SmartCollection? HomeRowFor(IndexSnapshot index) =>
 		Matched(index).Home is { } home ? SmartCollections.NotInterestedTitles.Without([home], index).FirstOrDefault() : null; // 1.10 (silo, B2)
+
+	/// <summary>
+	/// 1.12 (Silo extras, B6): a trending collection's titles the library doesn't have (<see cref="TrendingBuilder.Outside"/>), for its page's
+	/// "Not on this server" list; none while no source is active, or for another collection.
+	/// </summary>
+	public IReadOnlyList<ListedTitle> OutsideFor(IndexSnapshot index, string collectionId)
+	{
+		var lists = Sources.Current();
+		return lists.Lists.Count == 0 ? [] : TrendingBuilder.Outside(new OutsideMatcher(index), lists, collectionId);
+	}
 
 	/// <summary>Asks again the lists that aren't fresh (in the background); <see cref="Changed"/> when they came in.</summary>
 	public Task RefreshAsync() => Sources.AnyActive ? Sources.RefreshAsync() : Task.CompletedTask;

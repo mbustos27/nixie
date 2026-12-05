@@ -7,8 +7,10 @@ namespace FluentFin.Core.Journal;
 /// <summary>One diary line as the Diary page shows it.</summary>
 public sealed partial class DiaryEntryViewModel : ObservableObject
 {
-	public DiaryEntryViewModel(DiaryEntry entry, int rating, string? serverUrl, TimeZoneInfo timeZone, CultureInfo culture)
+	/// <param name="server">The server in the line's words (1.12, B4, the review's 5): "Silo" on a Silo sign-in, else "Jellyfin".</param>
+	public DiaryEntryViewModel(DiaryEntry entry, int rating, string? serverUrl, TimeZoneInfo timeZone, CultureInfo culture, string server = "Jellyfin")
 	{
+		Server = server;
 		Entry = entry;
 		Rating = StarRating.Normalize(rating);
 		ImageUrl = JournalImages.ForEntry(serverUrl, entry, 180);
@@ -22,11 +24,20 @@ public sealed partial class DiaryEntryViewModel : ObservableObject
 		{
 			DiaryDateSource.Session => "Logged when it finished playing here",
 			DiaryDateSource.PlaybackReporting => "Date from the Playback Reporting plugin",
-			DiaryDateSource.LastPlayed => "Approximate: Jellyfin's last-played date",
+			DiaryDateSource.LastPlayed => $"Approximate: {server}'s last-played date",
 			DiaryDateSource.Manual => "Date set by you",
-			_ => "Jellyfin has it as played, with no date",
+			_ => $"{server} has it as played, with no date",
 		};
 	}
+
+	/// <summary>"Silo" or "Jellyfin": the server in the line's words.</summary>
+	public string Server { get; }
+
+	/// <summary>The "not on the server yet" mark's tooltip.</summary>
+	public string NotToldText => $"{Server} was not told yet; it is marked played when the server answers";
+
+	/// <summary>What the delete dialog says of the entry.</summary>
+	public string DeleteText => $"{SeriesName} {EpisodeCode}, {DateText}. {Server} still has it as watched; a sync does not bring the entry back.";
 
 	public DiaryEntry Entry { get; }
 

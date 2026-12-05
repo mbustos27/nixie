@@ -725,7 +725,7 @@ public sealed class SiloHomeTests
 	// ---- collections ----
 
 	[Fact]
-	public async Task TheCollectionsList_IsTheServersAndTheProfiles_ByName()
+	public async Task TheCollectionsList_IsTheServersAndTheProfiles_InSilosOwnOrder()
 	{
 		_silo.Answer = (_, path, _) => path switch
 		{
@@ -746,7 +746,7 @@ public sealed class SiloHomeTests
 
 		var sets = await _client.GetBoxSets();
 
-		Assert.Equal(["Anime Nights", "Weekend Films", "Zombie Classics"], sets!.Items!.Select(x => x.Name));
+		Assert.Equal(["Zombie Classics", "Weekend Films", "Anime Nights"], sets!.Items!.Select(x => x.Name)); // 1.12 (silo, B5): Silo's order, not the names
 		Assert.All(sets.Items!, x => Assert.Equal(BaseItemDto_Type.BoxSet, x.Type));
 		Assert.Equal(["library", "user", "user"], _silo.Collections.Select(x => x.GetProperty("source").GetString()).Order());
 		Assert.Equal("1", _silo.Collections.Single(x => x.GetProperty("id").GetString() == "77").GetProperty("library_id").GetString());

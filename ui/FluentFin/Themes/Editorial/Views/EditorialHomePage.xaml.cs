@@ -42,9 +42,13 @@ public sealed partial class EditorialHomePage : Page
 	private bool _noticeFocus;
 	private long _noticeShownAt;
 
+	// Nixie 1.12 (the 1.12 bug hunt, BH-112-M2 and m9): the notice in the window's one stack (keys, the gamepad's way in, its place)
+	private readonly HomeNoticeSlot _noticeSlot;
+
 	public EditorialHomePage()
 	{
 		InitializeComponent();
+		_noticeSlot = new HomeNoticeSlot(NoticePanel, UndoButton, NoticeCloseButton, Undo);
 		// Nixie 1.7.5: kept whole by the frame for Back (its rows, its scroll, the card left from, at once); a new visit makes it anew
 		// (NavigationService.KeptWhole)
 		NavigationCacheMode = Microsoft.UI.Xaml.Navigation.NavigationCacheMode.Enabled;
@@ -125,6 +129,8 @@ public sealed partial class EditorialHomePage : Page
 			ViewModel.ContinueItems.CollectionChanged += OnSectionChanged;
 			ViewModel.NextUpItems.CollectionChanged += OnSectionChanged;
 			ViewModel.EditorialGenres.PropertyChanged += OnGenresChanged;
+			ViewModel.CardReturned += OnCardReturned; // 1.12 (m2)
+			_noticeSlot.Attach();
 		}
 		else
 		{
@@ -132,6 +138,8 @@ public sealed partial class EditorialHomePage : Page
 			ViewModel.ContinueItems.CollectionChanged -= OnSectionChanged;
 			ViewModel.NextUpItems.CollectionChanged -= OnSectionChanged;
 			ViewModel.EditorialGenres.PropertyChanged -= OnGenresChanged;
+			ViewModel.CardReturned -= OnCardReturned;
+			_noticeSlot.Detach();
 		}
 	}
 
@@ -517,6 +525,10 @@ public sealed partial class EditorialHomePage : Page
 		}
 	}
 
+	// 1.12 (Silo extras, B6): the watchlist row's See all: every title of it read, as a grid
+	private void WatchlistSeeAll(object sender, EventArgs e) =>
+		App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<ItemGridViewModel>(ViewModel.WatchlistSeeAllRequest()); // 1.12 review (Minor): the rest read when it opens
+
 	// 1.6 collections: a Made by Nixie row's "See all" opens its collection
 	private void NixieSeeAll(object sender, EventArgs e)
 	{
@@ -642,6 +654,7 @@ public sealed partial class EditorialHomePage : Page
 		NoticeText.Text = notice?.Message ?? "";
 		UndoButton.Visibility = notice?.CanUndo == true ? Visibility.Visible : Visibility.Collapsed;
 		NoticePanel.Visibility = notice is null ? Visibility.Collapsed : Visibility.Visible;
+		_noticeSlot.Show(notice); // 1.12
 	}
 
 	private void HoldNotice(bool pointer, bool focus)
@@ -662,7 +675,62 @@ public sealed partial class EditorialHomePage : Page
 
 	private void Notice_LostFocus(object sender, RoutedEventArgs e) => HoldNotice(_noticePointer, false);
 
-	private async void UndoButton_Click(object sender, RoutedEventArgs e) => await ViewModel.UndoRemoval();
+	private async void UndoButton_Click(object sender, RoutedEventArgs e) => await Undo();
+
+	/// <summary>
+	/// Undo: the item back (at once, before the server answers), and the keyboard with it when it was on the notice, which goes: it would be
+	/// left nowhere (Nixie 1.12, silo, B8: the review's Minor 4; it went to the top bar's Home). The item is back on an Up next line, or it is
+	/// the hero's again (Resume).
+	/// </summary>
+	private async Task Undo()
+	{
+		var item = ViewModel.Notice?.Card;
+		var keeps = KeepsKeyboard(); // 1.12 (m2): from the notice, or from Up next and the hero (Ctrl+Z, Y)
+		var undo = ViewModel.UndoRemoval();
+		if (item is not null && keeps)
+		{
+			FocusCard(item);
+		}
+
+		await undo;
+	}
+
+	// 1.12 (m2): the keyboard on the notice, nowhere, or where the item comes back (an Up next line, the hero): it goes to it
+	private bool KeepsKeyboard()
+	{
+		var focused = XamlRoot is null ? null : FocusManager.GetFocusedElement(XamlRoot) as DependencyObject;
+		return focused is null || IsInside(focused, NoticePanel) || IsInside(focused, UpNextRepeater) || IsInside(focused, HeroTile);
+	}
+
+	private bool FocusCard(BaseItemViewModel item)
+	{
+		Refresh();
+		UpNextRepeater.UpdateLayout();
+		return (_hero?.Dto.Id == item.Id && HeroTile.Visibility == Visibility.Visible && HeroPlayButton.Focus(FocusState.Keyboard))
+			|| FocusUpNext(e => ReferenceEquals(e.Item, item) || e.Item.Id == item.Id);
+	}
+
+	// 1.12 (m2): a hide or removal the server refused put its item back: the keyboard on Up next or the hero goes to it
+	private void OnCardReturned(object? sender, BaseItemViewModel card)
+	{
+		if (KeepsKeyboard())
+		{
+			FocusCard(card);
+		}
+	}
+
+	private static bool IsInside(DependencyObject element, DependencyObject ancestor)
+	{
+		for (var node = element; node is not null; node = VisualTreeHelper.GetParent(node))
+		{
+			if (ReferenceEquals(node, ancestor))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
 
 	private void NoticeCloseButton_Click(object sender, RoutedEventArgs e)
 	{
@@ -670,17 +738,6 @@ public sealed partial class EditorialHomePage : Page
 		{
 			ViewModel.DismissNotice(notice);
 		}
-	}
-
-	private async void UndoInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
-	{
-		if (ViewModel.Notice?.CanUndo != true || TextInput.IsTextInput(FocusManager.GetFocusedElement(XamlRoot)))
-		{
-			return;
-		}
-
-		args.Handled = true;
-		await ViewModel.UndoRemoval();
 	}
 
 	// ---- x:Bind helpers ------------------------------------------------------------------------------------------------

@@ -11,7 +11,8 @@ namespace FluentFin.Core.Tests;
 /// here and never printed. As qa-user's primary profile, through SiloClient's Home members on the real API: Home's rows (Continue watching,
 /// Next up, a library's latest, a series' next episode), a favourite and a watched mark each made and undone, and Remove from Continue
 /// watching (the resume point cleared) with its Undo (<c>sync/progress</c>); every request counted in the account's budget. Each change is
-/// put back as it was. No home dismissal is sent (the review's Major 1: called from nowhere). The cards are mapped by S2's mapper
+/// put back as it was. No home dismissal is sent here (Remove isn't one: the review's Major 1; 1.12's hide has its own live check,
+/// <see cref="LiveSiloHideTests"/>). The cards are mapped by S2's mapper
 /// (<see cref="SiloCatalogMap"/>); the requests go through <see cref="SiloApi"/>'s request of any method (S1's).
 /// </summary>
 [Trait("Category", "LiveIndex")] // the release build leaves this category out: it asks a local server

@@ -74,6 +74,11 @@ public static class ItemLabels
 			Add("favorite");
 		}
 
+		if (Services.Watchlists.Marked(dto.Id))
+		{
+			Add(Services.WatchlistWords.Mark); // 1.12 (B6): its "On your watchlist" mark, on a Silo sign-in only
+		}
+
 		return string.Join(", ", parts);
 	}
 

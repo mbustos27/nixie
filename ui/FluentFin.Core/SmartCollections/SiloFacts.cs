@@ -126,6 +126,22 @@ public sealed record SiloIndex
 	/// </summary>
 	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 	public SiloRecs? Recs { get; init; }
+
+	// 1.12 (silo, B7)
+	/// <summary>
+	/// Nixie 1.12 (silo, B7): Silo's seasonal picks for Nixie's holiday rows (<see cref="SiloSeasonal"/>), read at most once a local day
+	/// while one of their windows is open; null until the first.
+	/// </summary>
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+	public SiloSeasonal? Seasonal { get; init; }
+	// end 1.12 (silo, B7)
+
+	/// <summary>
+	/// Nixie 1.12 (silo, B4; the review's 4): the profile's own ratings (<see cref="SiloRatings"/>), read on their own at most once a local
+	/// day after a whole read, whatever the recommendations' switches say; null until the first.
+	/// </summary>
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+	public SiloRatings? Ratings { get; init; }
 }
 
 /// <summary>

@@ -89,6 +89,33 @@ public sealed class SiloLiveTests : IDisposable
 	}
 
 	[Fact]
+	public async Task AWatchlistFrame_MarksTheTitleAtOnce_AndOneWithoutTheFlag_IsReadForIt()
+	{
+		// 1.12 (Silo extras, B6): an add or removal in Silo's own apps (or another Nixie) shows on this one's cards, Home's row and the library
+		var heard = new ConcurrentQueue<(Guid Id, bool On)>();
+		const string Other = "movie-tmdb-949";
+		_fake.Items[Other] = FakeSiloEvents.Film(Other, watchlist: true);
+		_fake.Items[Film] = FakeSiloEvents.Film(Film, favorite: true, watchlist: true);
+		await StartAsync(live => live.WatchlistHeard = (id, on) => heard.Enqueue((id, on)));
+		await Until(() => _fake.Open == 1, "the socket");
+
+		await _fake.SendAsync(FakeSiloEvents.UserState(Profile, Film, "watchlist", inWatchlist: true));
+		await Until(() => heard.Count == 1, "the frame's mark");
+		Assert.Equal((FilmId, true), heard.Single());
+		Assert.False(_fake.Reads.ContainsKey(Film)); // the frame said it: nothing read
+
+		await _fake.SendAsync(FakeSiloEvents.UserState(Profile, Other, "watchlist")); // no flag: the title's state says
+		await Until(() => heard.Count == 2, "the read's mark");
+		Assert.Equal((SiloIds.Compat(SiloIdKind.Item, Other), true), heard.Last());
+		Assert.Equal(1, _fake.Reads[Other]);
+
+		await _fake.SendAsync(FakeSiloEvents.UserState("prof-other", Film, "watchlist", inWatchlist: false)); // another profile's: never this one's
+		await _fake.SendAsync(FakeSiloEvents.UserState(Profile, Film, "favorite", favorite: true));
+		await Until(() => Changes.Any(x => x.ItemId == FilmId), "the next frame");
+		Assert.DoesNotContain(heard, x => x is { Id: var id, On: false } && id == FilmId);
+	}
+
+	[Fact]
 	public async Task TheTicketGoesOnlyInTheSubprotocol_AndAMarkInAnotherAppBecomesUserDataChanged_ForItsGuid()
 	{
 		_fake.Items[Film] = FakeSiloEvents.Film(Film, favorite: true, position: 1620);

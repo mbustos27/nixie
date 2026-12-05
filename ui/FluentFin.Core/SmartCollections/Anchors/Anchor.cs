@@ -19,6 +19,9 @@ public enum AnchorWhy
 
 	/// <summary>A favourite.</summary>
 	Favourite = 4,
+
+	/// <summary>Nixie 1.12 (silo, B4): rated four stars or more on Silo (<see cref="RatedTitles.Liked"/>), finished or not.</summary>
+	Liked = 8,
 }
 
 /// <summary>
@@ -34,12 +37,16 @@ public sealed record Anchor(IndexEntry Title, AnchorWhy Why, DateTimeOffset? Whe
 	/// </summary>
 	public (int Played, int Of)? Episodes { get; init; }
 
+	/// <summary>Nixie 1.12 (silo, B4): the profile's rating of the title on Silo (1-10), when it has one.</summary>
+	public int? Rating { get; init; }
+
 	/// <summary>
 	/// The reason's fact (stream t's <see cref="ReasonFacts"/>): "You finished Arrival", "A favourite: Arrival". Review (Major):
 	/// never "You watched Heat twice": the play count counts starts (<see cref="AnchorWhy.Rewatched"/>). 1.8.1 (fix 3): a show
 	/// with episodes left says how far: "You watched 36 of 39 episodes of Moonlit Flatmates", not "You finished".
 	/// </summary>
-	public string Said => !Why.HasFlag(AnchorWhy.Finished) ? ReasonFacts.Favourite(Title.Name)
+	public string Said => Why.HasFlag(AnchorWhy.Liked) && Rating is { } rating ? ReasonFacts.Rated(Title.Name, rating) // 1.12 (silo, B4): the user's own word first
+		: !Why.HasFlag(AnchorWhy.Finished) ? ReasonFacts.Favourite(Title.Name)
 		: Episodes is { } episodes && episodes.Played < episodes.Of ? ReasonFacts.WatchedEpisodes(Title.Name, episodes.Played, episodes.Of)
 		: ReasonFacts.Finished(Title.Name);
 }
@@ -57,13 +64,15 @@ public static class AnchorFinder
 	/// Every anchor of the index's titles (copies collapsed), the latest played first; then those with no date, by name. A
 	/// title is an anchor when it is finished (<see cref="Finished"/>) or a favourite; a finished one started twice or more is
 	/// also rewatched. A title started and never finished is no anchor, however often it was started. None for an index
-	/// with nothing finished or favoured.
+	/// with nothing finished or favoured. Nixie 1.12 (silo, B4): a title rated four stars or more on Silo is an anchor too
+	/// (<see cref="AnchorWhy.Liked"/>), and one rated two stars or less is none, whatever else it is (<see cref="RatedTitles"/>).
 	/// </summary>
 	public static IReadOnlyList<Anchor> Of(BuildContext context, IAnchorSource source)
 	{
 		var titles = context.Titles;
 		var plays = context.Index.SeriesPlays;
 		var anchors = new List<Anchor>();
+		var rated = RatedTitles.Of(context.Index).Count > 0; // 1.12 (silo, B4)
 		foreach (var title in titles.Entries)
 		{
 			if (title is null || string.IsNullOrWhiteSpace(title.Name))
@@ -91,12 +100,29 @@ public static class AnchorFinder
 				why |= AnchorWhy.Favourite;
 			}
 
+			// 1.12 (silo, B4): the user's own rating: four stars and up anchors (dated by the rating when it is the later), two and under never does
+			var mine = rated ? RatedTitles.Rated(context.Index, titles, title) : null;
+			var rating = mine?.Rating;
+			if (rating <= RatedTitles.DislikedTo)
+			{
+				continue;
+			}
+
+			if (rating >= RatedTitles.LikedFrom)
+			{
+				why |= AnchorWhy.Liked;
+				if (mine?.At is { } at && (when is null || at > when))
+				{
+					when = at;
+				}
+			}
+
 			if (why != AnchorWhy.None)
 			{
 				// 1.8.1 (fix 3): a show finished by the 90 % rule with episodes left says how far, not "You finished"
 				var left = why.HasFlag(AnchorWhy.Finished) && !title.Played && title.Kind == IndexKind.Series && title.Unplayed is { } unplayed && unplayed > 0
 					&& EpisodesOf(title, titles, plays) is { Played: > 0 } seen ? (seen.Played, seen.Played + unplayed) : ((int, int)?)null;
-				anchors.Add(new Anchor(title, why, when, Math.Max(played.Count, title.Played ? 1 : 0)) { Episodes = left });
+				anchors.Add(new Anchor(title, why, when, Math.Max(played.Count, title.Played ? 1 : 0)) { Episodes = left, Rating = rating });
 			}
 		}
 

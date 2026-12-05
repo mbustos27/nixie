@@ -67,11 +67,34 @@ public static class ItemUserData
 			: $"{what}: {AppIdentity.Name} couldn't reach {server} just now. Check this PC's connection, then try again.");
 	}
 
+	/// <summary>
+	/// 1.12 bug hunt (M1): a Silo action's refusal (the watchlist's add, removal and Undo): Silo refused it (a 4xx: "refused it"), or is busy (a
+	/// 429 or 503: "is busy just now"); else as <see cref="RefusedText"/> (its own error, or no answer: the connection). Silo's only: a Jellyfin
+	/// server's toggles keep <see cref="RefusedText"/>'s words exactly.
+	/// </summary>
+	public static string SiloRefusedText(string what, Services.AnswerTrace trace)
+	{
+		var server = ViewModels.LoadMessages.ServerName();
+		return trace switch
+		{
+			{ Withheld: not null } => RefusedText(what, trace),
+			{ Refused: true } => ViewModels.LoadMessages.ActionFailed(what, $"{what}: {server} refused it."),
+			{ Busy: true } => ViewModels.LoadMessages.ActionFailed(what, BusyText(what)),
+			_ => RefusedText(what, trace),
+		};
+	}
+
+	/// <summary>1.12 bug hunt (M1, m1): "Couldn't add Heat to your watchlist: Silo is busy just now. Try again in a minute."</summary>
+	public static string BusyText(string what) => $"{what}: {ViewModels.LoadMessages.ServerName()} is busy just now. Try again in a minute.";
+
 	/// <summary>1.10 (silo, B2): another action's refusal in the window's notice (Silo's Not interested), as a toggle's is.</summary>
 	internal static void SayRefused(string text) => Refused?.Invoke(null, text);
 
 	/// <summary>1.10 (silo, B2): another action's Undo in the window's notice (Silo's Not interested).</summary>
 	internal static void OfferUndo(UndoOffer offer) => UndoOffered?.Invoke(null, offer);
+
+	/// <summary>1.12 (B6): what an action did, in the window's notice with no Undo (shown as a refusal is: <see cref="Refused"/>).</summary>
+	internal static void Say(string text) => Refused?.Invoke(null, text);
 
 	/// <summary>1.7.5: "Couldn't mark Lost, S1 E4 as watched", "Couldn't add Heat to your favourites".</summary>
 	internal static string PlayedNotTaken(BaseItemDto dto, bool played) => $"Couldn't mark {ItemLabels.ActionTarget(dto)} as {(played ? "watched" : "unwatched")}";
@@ -120,7 +143,7 @@ public static class ItemUserData
 			.ToList();
 		if (changed.Count > 0)
 		{
-			UndoOffered?.Invoke(null, new UndoOffer(UndoOffer.Said(dto, played, changed.Count), () => UndoAsync(client, dto, id, changed)));
+			UndoOffered?.Invoke(null, new UndoOffer(UndoOffer.Said(dto, played, changed.Count), () => UndoAsync(client, dto, id, changed)).SignedInAs(client)); // 1.12 (m4)
 		}
 
 		return took;
@@ -239,7 +262,7 @@ public static class ItemUserData
 				}
 
 				return undone;
-			}));
+			}).SignedInAs(client)); // 1.12 (m4): undone only as the one who reset it
 		}
 
 		return true;
@@ -327,6 +350,37 @@ public static class ItemUserData
 /// </summary>
 public sealed record UndoOffer(string Message, Func<Task<bool>> Undo)
 {
+	/// <summary>
+	/// What the window says once <see cref="Undo"/> is done (its result in): "Undone.", or a season's episodes not all put back; null says
+	/// nothing more (1.12, B6: the watchlist's Undo says its own words, and one that didn't go back has said why already).
+	/// </summary>
+	public Func<bool, string?> AfterUndo { get; init; } = all => all ? "Undone." : "Some episodes could not be put back. Check your connection, then try again.";
+
+	// 1.12 (the 1.12 bug hunt, m4): whose Undo it is
+	/// <summary>
+	/// The server the action was done on (its client's <c>BaseUrl</c>); null: not tied to a sign-in. With <see cref="User"/>: an Undo pressed
+	/// after a profile switch (or another sign-in) would run as whoever is signed in now, so it runs only as the one who did it
+	/// (<see cref="UndoAs"/>), as Home's removal and hide do.
+	/// </summary>
+	public string? Server { get; init; }
+
+	/// <summary>The user (a Silo profile's user) the action was done as.</summary>
+	public Guid User { get; init; }
+
+	/// <summary>The offer, tied to <paramref name="client"/>'s sign-in now (its server and user).</summary>
+	public UndoOffer SignedInAs(IJellyfinClient? client) => this with { Server = client?.BaseUrl ?? "", User = client?.UserId ?? Guid.Empty };
+
+	/// <summary>Whether <paramref name="client"/> is signed in as the one who did it (an offer tied to no sign-in: always).</summary>
+	public bool IsFor(IJellyfinClient? client) =>
+		Server is null || (string.Equals((client?.BaseUrl ?? "").TrimEnd('/'), Server.TrimEnd('/'), StringComparison.OrdinalIgnoreCase) && (client?.UserId ?? Guid.Empty) == User);
+
+	/// <summary>
+	/// The Undo, as <paramref name="client"/>'s sign-in now: run only when it is the one who did it; else nothing is sent and the answer is null
+	/// (the window closes its notice at a sign-in, so this is the guard for a press that came first).
+	/// </summary>
+	public async Task<bool?> UndoAs(IJellyfinClient? client) => IsFor(client) ? await Undo() : null;
+	// end 1.12
+
 	/// <summary>"Marked 8 episodes of Season 1 of Lost as watched."</summary>
 	public static string Said(BaseItemDto dto, bool played, int episodes) =>
 		$"Marked {episodes} {(episodes == 1 ? "episode" : "episodes")} of {ItemLabels.ActionTarget(dto)} as {(played ? "watched" : "unwatched")}.";

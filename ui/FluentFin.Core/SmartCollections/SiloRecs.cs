@@ -113,6 +113,9 @@ internal sealed class SiloRecsRead(Func<string, CancellationToken, Task<JsonDocu
 	/// <summary>Pages of the Not interested list read at most (200 a page).</summary>
 	public const int NotInterestedPagesMost = 5;
 
+	/// <summary>Nixie 1.12 (silo, B4): pages of the profile's ratings read at most (200 a page), as the Journal's sync reads them.</summary>
+	public const int RatingsPagesMost = Services.SiloClient.RatingsPagesMost;
+
 	/// <summary>The requests this read made (every try).</summary>
 	public int Requests { get; private set; }
 
@@ -127,6 +130,10 @@ internal sealed class SiloRecsRead(Func<string, CancellationToken, Task<JsonDocu
 	/// a show with an episode played, a film played to its end) that the native catalog knows (a content id), those More like is made of
 	/// first (played lately, a film finished or a show of three episodes), each part the latest played first; at most <see cref="AnchorsMost"/>.
 	/// <paramref name="silo"/>: the native facts (their content ids), apart from the index so its titles' collapse is the one the pages made.
+	/// The 1.12 review (Minor): the profile's own ratings (<paramref name="silo"/>'s), as Made by Nixie's anchors read them (<see cref="RatedTitles"/>):
+	/// a title rated <see cref="RatedTitles.DislikedTo"/> or under anchors nothing; one rated <see cref="RatedTitles.LikedFrom"/> or more anchors,
+	/// played or not, as a finished one does, dated by its rating when that is later than its last play; within the same
+	/// <see cref="AnchorsMost"/>.
 	/// </summary>
 	public static IReadOnlyList<Guid> AnchorsOf(IndexSnapshot index, SiloIndex? silo, DateTimeOffset now)
 	{
@@ -137,10 +144,52 @@ internal sealed class SiloRecsRead(Func<string, CancellationToken, Task<JsonDocu
 
 		var titles = SmartCollectionCatalog.CollapsedOf(index);
 		var played = LineupData.PlayedOf(titles, index.SeriesPlays);
-		return [.. played
+		var scores = silo.Ratings?.Scores ?? new Dictionary<Guid, int>();
+		var ratedAt = silo.Ratings?.At ?? new Dictionary<Guid, DateTimeOffset>();
+
+		// a title's rating: its own id's, else any copy's (every copy shares it)
+		(int Rating, DateTimeOffset? At)? Rated(Guid id)
+		{
+			foreach (var copy in titles.CopyIds(id).Prepend(id))
+			{
+				if (scores.TryGetValue(copy, out var rating))
+				{
+					return (rating, ratedAt.TryGetValue(copy, out var at) ? at : null);
+				}
+			}
+
+			return null;
+		}
+
+		var anchors = new Dictionary<Guid, (DateTimeOffset? When, bool Liked)>();
+		foreach (var (id, when) in played)
+		{
+			switch (Rated(id))
+			{
+				case { Rating: <= RatedTitles.DislikedTo }:
+					continue; // disliked: never asked "because you watched" of it
+				case { Rating: >= RatedTitles.LikedFrom, At: var at }:
+					anchors[id] = (at is { } rated && (when is null || rated > when) ? rated : when, true);
+					break;
+				default:
+					anchors[id] = (when, false);
+					break;
+			}
+		}
+
+		foreach (var id in scores.Where(x => x.Value >= RatedTitles.LikedFrom).Select(x => x.Key))
+		{
+			// liked, never played: an anchor too (by the title, once for its copies)
+			if (titles.TitleOf(id) is { } title && !anchors.ContainsKey(title.Id) && Rated(title.Id) is { Rating: >= RatedTitles.LikedFrom, At: var at })
+			{
+				anchors[title.Id] = (at, true);
+			}
+		}
+
+		return [.. anchors
 			.Where(x => silo.Facts.TryGetValue(x.Key, out var f) && f.ContentId.Length > 0 && titles.TitleOf(x.Key) is not null)
-			.Select(x => (Id: x.Key, When: x.Value, Title: titles.TitleOf(x.Key)!))
-			.OrderByDescending(x => Anchors.AnchoredSlots.Lately(x.When, now) && Anchors.AnchoredSlots.AnchorsMoreLike(x.Title, titles, index.SeriesPlays))
+			.Select(x => (Id: x.Key, x.Value.When, x.Value.Liked, Title: titles.TitleOf(x.Key)!))
+			.OrderByDescending(x => Anchors.AnchoredSlots.Lately(x.When, now) && (x.Liked || Anchors.AnchoredSlots.AnchorsMoreLike(x.Title, titles, index.SeriesPlays)))
 			.ThenBy(x => x.When is null)
 			.ThenByDescending(x => x.When ?? DateTimeOffset.MinValue)
 			.ThenBy(x => x.Id)
@@ -235,6 +284,148 @@ internal sealed class SiloRecsRead(Func<string, CancellationToken, Task<JsonDocu
 			complete ? "" : " (stopped: " + why + ")", recs.Rows.Count, recs.Rows.Sum(x => x.Titles.Length), asked, recs.NotInterested.Count, Requests, watch.Elapsed.TotalSeconds);
 		return (recs, complete, why);
 	}
+
+	/// <summary>
+	/// Nixie 1.12 (silo, B4; the review's 4): a read of the profile's ratings on its own (<see cref="SiloIndex.Ratings"/>), whatever More like
+	/// and For fans of say: one cursor-paged read of <c>GET /api/v2/ratings</c> (<see cref="Ratings"/>) laid over what the index had.
+	/// <see cref="SiloRatings.TriedAt"/> is when it began, done or not; <see cref="SiloRatings.ReadAt"/> only when it finished. Construct it
+	/// with no <see cref="Wanted"/> of its own: the ratings are read while the native session is the profile's.
+	/// </summary>
+	public async Task<(SiloRatings Ratings, bool Complete)> RatingsAsync(IndexSnapshot index, CancellationToken cancellationToken)
+	{
+		var began = time.GetUtcNow();
+		var watch = Stopwatch.StartNew();
+		var silo = index.Silo ?? SiloIndex.Empty;
+		var had = silo.Ratings ?? SiloRatings.Empty;
+		var read = await Ratings(silo, new SiloIdMap(index.Entries), cancellationToken).ConfigureAwait(false);
+		var ratings = had with
+		{
+			TriedAt = began,
+			ReadAt = read is null ? had.ReadAt : began,
+			Scores = read?.Scores ?? had.Scores,
+			At = read?.At ?? had.At,
+		};
+		log?.LogInformation("Library index: Silo's ratings{Part}: {Rated} titles rated, {Requests} requests, {Seconds:0.0} s",
+			read is null ? " (stopped: the ratings couldn't be read)" : "", ratings.Scores.Count, Requests, watch.Elapsed.TotalSeconds);
+		return (ratings, read is not null);
+	}
+
+	/// <summary>
+	/// Nixie 1.12 (silo, B4): the profile's ratings (<c>GET /api/v2/ratings</c>, page by page, at most <see cref="RatingsPagesMost"/>), each tied
+	/// to the index's titles (every copy) by its content id: the native facts' own first, else its provider id. Null when a page couldn't be
+	/// read; none for a 404 (a server without them) or a 403. The 1.12 review (Minor): the list read on this local day when there is one
+	/// (<see cref="RatingsDay"/>: the Journal's at sign-in, with Nixie's own changes since), or the Journal's read under way; what is read here
+	/// is kept for the day for the Journal (never a 404's or a 403's "none").
+	/// </summary>
+	private async Task<(IReadOnlyDictionary<Guid, int> Scores, IReadOnlyDictionary<Guid, DateTimeOffset> At)?> Ratings(SiloIndex silo, SiloIdMap map, CancellationToken cancellationToken)
+	{
+		var byContent = new Dictionary<string, List<Guid>>(StringComparer.Ordinal);
+		foreach (var (id, facts) in silo.Facts)
+		{
+			if (facts.ContentId.Length > 0)
+			{
+				if (!byContent.TryGetValue(facts.ContentId, out var ids))
+				{
+					byContent[facts.ContentId] = ids = [];
+				}
+
+				ids.Add(id);
+			}
+		}
+
+		SiloRatingsList? none = null;
+		async Task<SiloRatingsList?> Read(CancellationToken ct)
+		{
+			var (list, missing) = await RatingsList(ct).ConfigureAwait(false);
+			if (missing)
+			{
+				none = list; // what came before a 404 or a 403: used here, never kept for the Journal (it would take it as Silo's whole list)
+				return null;
+			}
+
+			return list;
+		}
+
+		var read = RatingsDay is { } day
+			? await day.GetAsync(RatingsKey, Read, fresh: false, RatingsStillSame, cancellationToken).ConfigureAwait(false)
+			: await Read(cancellationToken).ConfigureAwait(false);
+		if ((read ?? none) is not { } list)
+		{
+			return null;
+		}
+
+		var ratings = new Dictionary<Guid, int>();
+		var ratedAt = new Dictionary<Guid, DateTimeOffset>();
+		foreach (var entry in list.Items)
+		{
+			IReadOnlyList<Guid> ids = byContent.TryGetValue(entry.ContentId, out var own) ? own
+				: map.Find(entry.ContentId.StartsWith("series-", StringComparison.Ordinal) ? IndexKind.Series : IndexKind.Movie, null, null, null, entry.ContentId);
+			foreach (var id in ids)
+			{
+				if (ratings.TryAdd(id, entry.Rating) && entry.RatedAt is { } set) // the list is newest first: a title's latest score
+				{
+					ratedAt[id] = set;
+				}
+			}
+		}
+
+		return (ratings, ratedAt);
+	}
+
+	// 1.12 review (Minor)
+	/// <summary>The profile's ratings list shared with the Journal, read once a local day (the app's Silo client's); null: this read's own.</summary>
+	internal SiloRatingsDay? RatingsDay { get; init; }
+
+	/// <summary>The profile's key in <see cref="RatingsDay"/> (the index's: <see cref="HomeCache.FileKey"/>).</summary>
+	internal string RatingsKey { get; init; } = "";
+
+	/// <summary>Whether what this read brought is still the profile's (not kept for the day otherwise).</summary>
+	internal Func<bool>? RatingsStillSame { get; init; }
+
+	// the list, page by page: null when a page couldn't be read; Missing for a 404 or a 403 (with what came before it)
+	private async Task<(SiloRatingsList? List, bool Missing)> RatingsList(CancellationToken cancellationToken)
+	{
+		var began = time.GetUtcNow();
+		var entries = new List<SiloRatingEntry>();
+		string? cursor = null;
+		for (var page = 0; page < RatingsPagesMost; page++)
+		{
+			var (doc, missing) = await Ask($"/api/v2/ratings?limit={Services.SiloClient.RatingsPage}" + (cursor is null ? "" : "&cursor=" + Uri.EscapeDataString(cursor)), cancellationToken).ConfigureAwait(false);
+			using (doc)
+			{
+				if (missing)
+				{
+					return (new SiloRatingsList(entries, Whole: false, began), true);
+				}
+
+				if (doc is null)
+				{
+					return (null, false);
+				}
+
+				if (doc.RootElement.TryGetProperty("items", out var items) && items.ValueKind == JsonValueKind.Array)
+				{
+					foreach (var item in items.EnumerateArray())
+					{
+						if (SiloRatingEntry.Of(item) is { } entry)
+						{
+							entries.Add(entry);
+						}
+					}
+				}
+
+				cursor = doc.RootElement.TryGetProperty("page", out var p) && p.ValueKind == JsonValueKind.Object && Flag(p, "has_more") && Text(p, "next_cursor") is { Length: > 0 } next ? next : null;
+			}
+
+			if (cursor is null)
+			{
+				return (new SiloRatingsList(entries, Whole: true, began), false);
+			}
+		}
+
+		return (new SiloRatingsList(entries, Whole: false, began), false);
+	}
+	// end 1.12 review
 
 	// a card list's titles (the index's ids, tied by provider ids, the anchor itself left out); null when it couldn't be read; a 404 is none
 	private async Task<Guid[]?> Cards(string path, SiloIdMap map, Guid anchor, CancellationToken cancellationToken)
@@ -438,6 +629,24 @@ public static class NotInterestedTitles
 	/// <summary>The ids of the title <paramref name="id"/> is (copies are one title): its own first, then the others'.</summary>
 	public static IReadOnlyList<Guid> CopiesOf(IndexSnapshot index, Guid id) => CopiesOf(SmartCollectionCatalog.CollapsedOf(index), id);
 
+	private static readonly ConditionalWeakTable<IndexSnapshot, IReadOnlySet<Guid>> s_left = new();
+
+	/// <summary>
+	/// Nixie 1.12 (silo, B4): every id Made by Nixie leaves out: the titles marked Not interested (<see cref="Of"/>) and those rated low
+	/// (<see cref="RatedTitles.Disliked"/>), each copy. Made once an index.
+	/// </summary>
+	public static IReadOnlySet<Guid> LeftOut(IndexSnapshot index)
+	{
+		var marked = Of(index);
+		var disliked = RatedTitles.Disliked(index);
+		if (disliked.Count == 0)
+		{
+			return marked;
+		}
+
+		return s_left.GetValue(index, _ => marked.Concat(disliked).ToHashSet());
+	}
+
 	private static List<Guid> CopiesOf(CanonicalTitles titles, Guid id)
 	{
 		List<Guid> ids = [id];
@@ -455,10 +664,13 @@ public static class NotInterestedTitles
 		return ids;
 	}
 
-	/// <summary><paramref name="collections"/> without the titles <paramref name="index"/> marks Not interested (none left: the collection goes).</summary>
+	/// <summary>
+	/// <paramref name="collections"/> without the titles <paramref name="index"/> marks Not interested (none left: the collection goes). Nixie
+	/// 1.12 (silo, B4): nor those the profile rated low (<see cref="RatedTitles.Disliked"/>).
+	/// </summary>
 	public static IReadOnlyList<SmartCollection> Without(IReadOnlyList<SmartCollection> collections, IndexSnapshot index)
 	{
-		var ids = Of(index);
+		var ids = LeftOut(index);
 		if (ids.Count == 0)
 		{
 			return collections;
@@ -507,7 +719,8 @@ internal static class SiloSuggestions
 		public Lazy<HashSet<Guid>> NotInterested { get; } = new(() =>
 		{
 			var set = new HashSet<Guid>();
-			foreach (var id in context.Index.Silo?.Recs?.NotInterested ?? [])
+			// 1.12 (silo, B4): a title rated low is left out as one marked Not interested is
+			foreach (var id in (context.Index.Silo?.Recs?.NotInterested ?? []).Concat(RatedTitles.Disliked(context.Index)))
 			{
 				if (context.Titles.TitleOf(id) is { } title)
 				{
@@ -526,7 +739,10 @@ internal static class SiloSuggestions
 	/// <summary>Whether the index has Silo's recommendations.</summary>
 	public static bool Any(BuildContext context) => Of(context).Recs is { } recs && (recs.Rows.Count > 0 || recs.Likes.Count > 0);
 
-	/// <summary>The titles (canonical ids) marked Not interested on Silo: Made by Nixie's suggestions leave them out.</summary>
+	/// <summary>
+	/// The titles (canonical ids) marked Not interested on Silo, and (1.12, B4) those the profile rated low: Made by Nixie's suggestions leave
+	/// them out.
+	/// </summary>
 	public static IReadOnlySet<Guid> NotInterested(BuildContext context) => Of(context).NotInterested.Value;
 
 	/// <summary>The "For you" rows.</summary>

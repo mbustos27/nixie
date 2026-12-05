@@ -242,6 +242,8 @@ public sealed partial class EditorialPoster : UserControl, FluentFin.Controls.IC
 		// 1.4.0 (X10, E-m4): the count Narrator hears ("5 unwatched items") is on screen too
 		CountText.Text = ItemBadges.ToWatchText(dto);
 		CountChip.Visibility = CountText.Text.Length > 0 && !ListForm ? Visibility.Visible : Visibility.Collapsed;
+		WatchlistMark.SetItemId(WatchlistBadge, ListForm ? null : dto?.Id); // 1.12 (B6): "On your watchlist" on the art
+		WatchlistMark.SetItemId(WatchlistText, ListForm ? dto?.Id : null); // 1.12 bug hunt (q3): the list form says it in words, at the line's end
 		var progress = EditorialCards.Progress(dto);
 		ProgressTrack.Visibility = progress > 0 ? Visibility.Visible : Visibility.Collapsed;
 		ProgressFill.Width = Math.Max(4, (ArtWidthNow - 20) * progress / 100);

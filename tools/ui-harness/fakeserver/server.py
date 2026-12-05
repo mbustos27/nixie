@@ -231,6 +231,11 @@ SILO_DEFAULTS = {
     "native_layer": "on",
     "native_profiles": "one",
     "native_password_login": False,
+    # 1.12 (B6, age limits): native_profiles "kids" adds the profile "Kids" with a PG ceiling (every native list and page hides what's
+    # above it); GET /api/v2/profiles answers this status instead (0 off: the profiles' limits can't be read); each profile's watchlist
+    # starts with N titles rated PG or under and N above (silonative_watchlist.seed; GET /__harness/silo-native's watchlist_seeded)
+    "native_profiles_refuse": 0,
+    "native_watchlist_seed": 0,
     # 1.10.0 (silo-native): each library's box_sets_enabled (listUserLibraries): some (every movie library but Documentaries, so a run
     # sees a library with box sets on and one with them off) | on | off
     "native_box_sets": "some",
@@ -238,6 +243,12 @@ SILO_DEFAULTS = {
     # and Not interested's capability: available | disabled
     "native_recs": "on",
     "native_not_interested": "available",
+    # 1.12 (silo, B7): Seasonal Picks (silonative_seasonal.py): date (Silo's windows on today's date) | off (no holidays route: 404) |
+    # none (out of season) | a theme key (christmas, thanksgiving, halloween, new_year) | untitled:<theme> (a title an admin typed)
+    "native_seasonal": "date",
+    # 1.12 (silo, B4): the profile's ratings (/api/v2/ratings, silonative.py): on | down (503 on every ratings route, as a Silo that
+    # can't answer)
+    "native_ratings": "on",
     # 1.10 (silo, B3): Silo's markers on the silo-native profile (silonative.py): episodes | intro | none (the QA server's, no detection),
     # and who may write them: the account's role (user | admin: an admin may on the primary profile) and its permissions (marker_edit)
     "native_markers": "episodes",
@@ -361,6 +372,7 @@ class Server:
         self.native_refresh = {}    # 1.10: refresh token -> user id (never logged)
         self.native_cache = {}      # 1.10: the native catalog's order and box sets, made once a library size
         self.native_not_interested = {}   # 1.10 (silo, B2): by profile (X-Profile-Id), the content ids marked Not interested, newest first
+        self.native_ratings = {}    # 1.12 (silo, B4): by profile (X-Profile-Id), content id -> {"rating", "rated_at", "seq"}
         self.native_markers = {}    # 1.10 (silo, B3): the manual markers written (file id -> kind -> segment)
         self.nstate = silonative.State()   # 1.11 (S8): the native API's sessions, plays, sockets and the zero-Jellyfin counter
         if self.silo and os.environ.get("FAKESERVER_SILO"):

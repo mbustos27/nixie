@@ -63,6 +63,12 @@ internal sealed class FakeBackendProcess : IMpvBackendProcess
 	/// </summary>
 	public int? ShutdownExitCode { get; set; } = 0;
 
+	/// <summary>
+	/// 1.12: the process exits (code 0) once it has answered a request this says yes to, as a backend does when its last work is done
+	/// (its final report's answer read). Null: never.
+	/// </summary>
+	public Func<JsonObject, bool>? ExitsAfter { get; set; }
+
 	/// <summary>The exit code at stdin EOF (also a shutdown request, docs/BRIDGE.md §1); null: it does not exit.</summary>
 	public int? EofExitCode { get; set; } = 0;
 
@@ -158,6 +164,12 @@ internal sealed class FakeBackendProcess : IMpvBackendProcess
 				if ((string?)request["cmd"] == "shutdown" && ShutdownExitCode is { } code)
 				{
 					Exit(code);
+					return;
+				}
+
+				if (ExitsAfter?.Invoke(request) == true)
+				{
+					Exit(0);
 					return;
 				}
 			}

@@ -49,9 +49,11 @@ public sealed partial class SiloPlaybackReviewTests
 
 	private static async Task WaitFor(Func<bool> condition)
 	{
-		for (var i = 0; i < 200 && !condition(); i++)
+		// 1.12: a deadline, not a count of naps (a busy machine stretches each nap); generous, and over as soon as it holds
+		var waited = System.Diagnostics.Stopwatch.StartNew();
+		while (!condition() && waited.Elapsed < TimeSpan.FromSeconds(30))
 		{
-			await Task.Delay(25);
+			await Task.Delay(10);
 		}
 
 		Assert.True(condition());

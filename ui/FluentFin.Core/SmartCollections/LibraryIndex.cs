@@ -225,6 +225,7 @@ public sealed partial class LibraryIndex : IDisposable
 		{
 			NativeIndex = () => client is ServerClient { Kind: ServerSessionKind.Silo } ? native : null;
 			native.IndexLookup = Known;
+			RatingsDay = native.RatingsDay; // 1.12 review (Minor): the profile's ratings list, read once a local day for the Journal and the index
 		}
 
 		// 1.10 (silo, B1): the native catalog is read through the kept native session of the signed-in server and user
@@ -250,6 +251,13 @@ public sealed partial class LibraryIndex : IDisposable
 	/// <see cref="SiloCatalogRead.WholeAsync"/> and its read of what was added); the people come by id. Tests give their own.
 	/// </summary>
 	internal Func<SiloClient?> NativeIndex { get; init; } = () => null;
+
+	// 1.12 review (Minor)
+	/// <summary>
+	/// The profile's ratings list, read once a local day and shared with the Journal (the app's Silo client's, <see cref="SiloRatingsDay"/>):
+	/// the ratings step uses the Journal's read of the day, or waits for the one under way. Null (tests): the step reads its own.
+	/// </summary>
+	internal SiloRatingsDay? RatingsDay { get; init; }
 
 	// the reader of the native steps: the native sign-in's own session, else the native session kept beside a Jellyfin-layer sign-in
 	private Func<string, CancellationToken, Task<JsonDocument>>? Reader(string key) => NativeIndex() is { } native ? native.IndexGetAsync : NativeReader(key);
@@ -367,7 +375,131 @@ public sealed partial class LibraryIndex : IDisposable
 		return (recs.ReadAt == default || LocalDay(recs.ReadAt) != LocalDay(now)) && (recs.TriedAt == default || sinceTry >= NativeDeltaEvery || sinceTry < TimeSpan.Zero);
 	}
 
+	// 1.12 (silo, B4; the review's 4): whether the profile's ratings are due, on their own (SiloIndex.Ratings): as Silo's recommendations are
+	// (a whole native read finished, none read on this local day, one that failed waiting NativeDeltaEvery from its try), whatever More like
+	// and For fans of say; the native session another profile's, due only to take kept ones away; while the profile isn't known, nothing
+	private bool RatingsDue(string key, SiloIndex? silo, DateTimeOffset now)
+	{
+		if (silo is not { WholeAt: var whole } || whole == default || silo.Facts.Count == 0)
+		{
+			return false;
+		}
+
+		var profile = RecsProfile(key);
+		if (profile != true)
+		{
+			return profile == false && silo.Ratings is not null;
+		}
+
+		if (silo.Ratings is not { } ratings)
+		{
+			return true;
+		}
+
+		var sinceTry = now - ratings.TriedAt;
+		return (ratings.ReadAt == default || LocalDay(ratings.ReadAt) != LocalDay(now)) && (ratings.TriedAt == default || sinceTry >= NativeDeltaEvery || sinceTry < TimeSpan.Zero);
+	}
+
 	private DateOnly LocalDay(DateTimeOffset at) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(at, _time.LocalTimeZone).DateTime);
+
+	// 1.12 (silo, B7)
+	/// <summary>
+	/// Silo's seasonal picks are read only while the In season rows are on (Settings > Collections); off, none is asked, one under way
+	/// stops between its requests and lands nothing (rule 9). What was read stays saved, unused while the rows are off, so a switch back
+	/// on the same day uses that day's picks and asks nothing (the review's Minor 5). Tests give their own.
+	/// </summary>
+	internal Func<bool> SeasonalWanted { get; init; } = () => !CollectionSettings.KindsOff(ViewModels.SmartCollectionServices.Settings).Contains(SmartCollectionKind.Seasonal);
+
+	// whether Silo's seasonal picks are due: one of Nixie's holiday windows open on the PC's own date (SiloSeasonalRead.AnyOpen; no
+	// request the rest of the year) and this local day not done (SiloSeasonal.DayDone): a read that left it open waits
+	// SiloSeasonalRead.Again, one that failed NativeDeltaEvery from its try. Off, nothing; the native session another profile's (its picks
+	// would be that profile's), due only to take kept ones away; while the profile isn't known, nothing
+	private bool SeasonalDue(string key, SiloIndex? silo, DateTimeOffset now)
+	{
+		if (!SeasonalWanted())
+		{
+			return false; // the review's Minor 5: what was read is kept for the day
+		}
+
+		var profile = RecsProfile(key);
+		if (profile == false)
+		{
+			return silo?.Seasonal is not null;
+		}
+
+		if (profile is null || !SiloSeasonalRead.AnyOpen(TimeZoneInfo.ConvertTime(now, _time.LocalTimeZone)))
+		{
+			return false;
+		}
+
+		if (silo?.Seasonal is not { } seasonal)
+		{
+			return true;
+		}
+
+		if (seasonal.ReadAt != default && seasonal.DayDone && LocalDay(seasonal.ReadAt) == LocalDay(now))
+		{
+			return false; // today's is done
+		}
+
+		var sinceTry = now - seasonal.TriedAt;
+		if (seasonal.TriedAt != default && sinceTry >= TimeSpan.Zero && sinceTry < NativeDeltaEvery)
+		{
+			return false; // a try within the half hour (a time after now, the clock moved back, holds nothing)
+		}
+
+		// the review's Minor 1: the last read finished with the day open (Silo's row not yet on the holiday Nixie's window opened for)
+		var sinceRead = now - seasonal.ReadAt;
+		return seasonal.ReadAt == default || seasonal.DayDone || seasonal.ReadAt < seasonal.TriedAt || sinceRead >= SiloSeasonalRead.Again || sinceRead < TimeSpan.Zero;
+	}
+
+	// the seasonal picks' step, behind the recommendations': read (or taken away) when due, landed as the recommendations are. A close,
+	// R or a failure keeps the index as it was; the next native step asks again
+	private async Task<IndexSnapshot> SeasonalStep(string key, IndexSnapshot landed, Func<string, CancellationToken, Task<JsonDocument>> get, DateTimeOffset now, string url, Guid user,
+		long since, Func<bool> current, long signIns, CancellationToken cancellationToken)
+	{
+		var basis = landed.Silo ?? SiloIndex.Empty;
+		if (cancellationToken.IsCancellationRequested || !current() || !SeasonalDue(key, basis, now))
+		{
+			return landed;
+		}
+
+		SiloIndex withPicks;
+		int changed;
+		try
+		{
+			if (RecsProfile(key) != true)
+			{
+				withPicks = basis with { Seasonal = null }; // the session is another profile's: what was kept goes
+				changed = 1;
+			}
+			else
+			{
+				var read = new SiloSeasonalRead(get, NativeBudget(key), _time, _logger) { Pause = NativePause ?? Task.Delay, Wanted = SeasonalWanted };
+				var (seasonal, _, _) = await read.ReadAsync(landed, cancellationToken).ConfigureAwait(false);
+				if (!SeasonalWanted())
+				{
+					return landed; // switched off while it read: nothing it began lands (rule 9)
+				}
+
+				changed = seasonal.SamePicks(basis.Seasonal) ? 0 : 1;
+				withPicks = basis with { Seasonal = seasonal };
+			}
+		}
+		catch (OperationCanceledException)
+		{
+			_logger.LogInformation("Library index: Silo's seasonal picks read was cut short; the index is kept");
+			return landed;
+		}
+		catch (Exception ex)
+		{
+			_logger.LogWarning("Library index: Silo's seasonal picks read failed ({Error}); the index is kept, asked again later", ex.GetType().Name);
+			return landed;
+		}
+
+		return await LandNative(key, landed, withPicks, changed, url, user, since, current, signIns).ConfigureAwait(false);
+	}
+	// end 1.12 (silo, B7)
 
 	/// <summary>The signed-in server and user (<see cref="HomeCache.FileKey"/>): whose index <see cref="Current"/> is.</summary>
 	internal string Account => CurrentKey;
@@ -377,26 +509,58 @@ public sealed partial class LibraryIndex : IDisposable
 	// (WithLocalMarks), until a recommendations read that began after it has brought Silo's own list (which has it)
 	private readonly Dictionary<string, List<LocalMark>> _localMarks = new(StringComparer.Ordinal);
 
-	private sealed record LocalMark(Guid[] Ids, bool Marked, DateTimeOffset At);
+	// 1.12 (silo, B4): a rating (Rating set: 1-10, 0 for a clear) is a local mark too, laid over the index's own ratings (SiloIndex.Ratings,
+	// the review's 4: whatever the recommendations' switches say) the same way, until a ratings read that began after it
+	private sealed record LocalMark(Guid[] Ids, bool Marked, DateTimeOffset At, int? Rating = null);
 
 	// the index as given (a read's, a step's) under the local marks: itself when none applies. Under _lock
 	private IndexSnapshot WithLocalMarks(string key, IndexSnapshot snapshot)
 	{
-		if (!_localMarks.TryGetValue(key, out var marks) || marks.Count == 0 || snapshot.Silo is not { Recs: { } recs } silo)
+		if (!_localMarks.TryGetValue(key, out var marks) || marks.Count == 0 || snapshot.Silo is not { } silo)
 		{
 			return snapshot;
 		}
 
 		// a read that began after a mark read Silo's list after Silo took it: the mark is in it
-		marks.RemoveAll(x => recs.ReadAt != default && recs.ReadAt > x.At);
+		var recs = silo.Recs;
+		var rated = silo.Ratings ?? SiloRatings.Empty;
+		marks.RemoveAll(x => x.Rating is null ? recs is { ReadAt: var read } && read != default && read > x.At : rated.ReadAt != default && rated.ReadAt > x.At);
 		if (marks.Count == 0)
 		{
 			return snapshot;
 		}
 
-		var list = recs.NotInterested.ToList();
+		var list = recs?.NotInterested.ToList();
+		Dictionary<Guid, int>? ratings = null; // 1.12 (silo, B4)
+		Dictionary<Guid, DateTimeOffset>? ratedAt = null;
 		foreach (var mark in marks)
 		{
+			if (mark.Rating is { } rating)
+			{
+				ratings ??= new Dictionary<Guid, int>(rated.Scores);
+				ratedAt ??= new Dictionary<Guid, DateTimeOffset>(rated.At);
+				foreach (var id in mark.Ids)
+				{
+					if (rating > 0)
+					{
+						ratings[id] = rating;
+						ratedAt[id] = mark.At;
+					}
+					else
+					{
+						ratings.Remove(id);
+						ratedAt.Remove(id);
+					}
+				}
+
+				continue;
+			}
+
+			if (list is null)
+			{
+				continue; // a Not interested mark needs Silo's recommendations in the index
+			}
+
 			list.RemoveAll(mark.Ids.Contains);
 			if (mark.Marked)
 			{
@@ -404,7 +568,12 @@ public sealed partial class LibraryIndex : IDisposable
 			}
 		}
 
-		return list.SequenceEqual(recs.NotInterested) ? snapshot : snapshot with { Silo = silo with { Recs = recs with { NotInterested = list } } };
+		var laidRatings = ratings is null ? null : rated with { Scores = ratings, At = ratedAt! };
+		var sameRatings = laidRatings is null || laidRatings.SameScores(rated);
+		var sameList = list is null || list.SequenceEqual(recs!.NotInterested);
+		return sameList && sameRatings
+			? snapshot
+			: snapshot with { Silo = silo with { Recs = sameList ? recs : recs! with { NotInterested = list! }, Ratings = sameRatings ? silo.Ratings : laidRatings } };
 	}
 
 	/// <summary>
@@ -413,7 +582,32 @@ public sealed partial class LibraryIndex : IDisposable
 	/// saves after it, until a recommendations read that began after it brings Silo's own list. False when the index in memory isn't that
 	/// user's or has none of Silo's recommendations.
 	/// </summary>
-	internal async Task<bool> MarkNotInterested(IReadOnlyCollection<Guid> ids, bool marked)
+	internal Task<bool> MarkNotInterested(IReadOnlyCollection<Guid> ids, bool marked) => LayLocal([new LocalMark([.. ids], marked, _time.GetUtcNow())]);
+
+	/// <summary>
+	/// Nixie 1.12 (silo, B4): ratings Silo has now (a change the Journal sent, or what its sync brought), each title by id (1-10, 0 for a
+	/// clear): laid over the signed-in user's index as a Not interested mark is (<see cref="MarkNotInterested"/>), every copy of each title,
+	/// so a liked title anchors Made by Nixie and a disliked one leaves its candidates at once (<see cref="RatedTitles"/>), whatever More like
+	/// and For fans of say (the review's 4). False when the index in memory isn't that user's or isn't a Silo server's.
+	/// </summary>
+	internal Task<bool> LayRatings(IReadOnlyList<(Guid Id, int Rating)> ratings)
+	{
+		IndexSnapshot? current;
+		lock (_lock)
+		{
+			current = _memoryKey == CurrentKey ? _memory : null;
+		}
+
+		if (current is null || ratings.Count == 0)
+		{
+			return Task.FromResult(false);
+		}
+
+		var at = _time.GetUtcNow();
+		return LayLocal([.. ratings.Select(x => new LocalMark([.. NotInterestedTitles.CopiesOf(current, x.Id)], false, at, Math.Clamp(x.Rating, 0, 10)))], rating: true);
+	}
+
+	private async Task<bool> LayLocal(IReadOnlyList<LocalMark> laid, bool rating = false)
 	{
 		string key;
 		IndexSnapshot made;
@@ -422,7 +616,9 @@ public sealed partial class LibraryIndex : IDisposable
 		lock (_lock)
 		{
 			key = CurrentKey;
-			if (ids.Count == 0 || _memoryKey != key || _memory is not { Silo.Recs: not null } || _memoryGiven is not { } given)
+			// 1.12 (silo, B4; the review's 4): a rating needs a Silo server's index, not its recommendations
+			if (laid.Count == 0 || laid.All(x => x.Ids.Length == 0) || _memoryKey != key || _memoryGiven is not { } given
+				|| (rating ? _memory is not { Silo: not null } : _memory is not { Silo.Recs: not null }))
 			{
 				return false;
 			}
@@ -432,7 +628,7 @@ public sealed partial class LibraryIndex : IDisposable
 				_localMarks[key] = marks = [];
 			}
 
-			marks.Add(new LocalMark([.. ids], marked, _time.GetUtcNow()));
+			marks.AddRange(laid);
 			made = WithLocalMarks(key, given);
 			_memory = made; // the review's Minor 8: in memory under the same lock as the mark, never over a newer read's index
 			revision = ++_revision;
@@ -477,7 +673,8 @@ public sealed partial class LibraryIndex : IDisposable
 			return (false, false, false);
 		}
 
-		var recs = RecsDue(key, known.Silo, now); // 1.10 (silo, B2)
+		var recs = RecsDue(key, known.Silo, now) || RatingsDue(key, known.Silo, now); // 1.10 (silo, B2); 1.12 (silo, B4): or the ratings alone
+		recs |= SeasonalDue(key, known.Silo, now); // 1.12 (silo, B7): the seasonal picks ride with the recommendations' step
 		if (NativeIndex() is not null)
 		{
 			return (false, false, recs); // 1.11 (silo, S3): on a native sign-in the titles' own reads bring Silo's facts
@@ -1585,11 +1782,74 @@ public sealed partial class LibraryIndex : IDisposable
 		// 1.10 (silo, B2; the review's Major 2): the catalog's facts land first (published or kept, as before), then Silo's recommendations
 		// in their own step: a close, R or a failure there keeps the whole read whose day is already held on this PC
 		var landed = await LandNative(key, shown, silo, changed, url, user, since, current, signIns).ConfigureAwait(false);
-		if (cancellationToken.IsCancellationRequested || !current() || landed.Silo is not { } basis || !RecsDue(key, basis, now))
+		if (cancellationToken.IsCancellationRequested || !current() || landed.Silo is not { } basis)
+		{
+			return await SeasonalStep(key, landed, get, now, url, user, since, current, signIns, cancellationToken).ConfigureAwait(false); // 1.12 (silo, B7)
+		}
+
+		if (RecsDue(key, basis, now))
+		{
+			landed = await RecsStep(key, landed, basis, get, now, url, user, since, current, signIns, cancellationToken).ConfigureAwait(false);
+		}
+
+		// 1.12 (silo, B4; the review's 4): the profile's ratings in their own step, whatever More like and For fans of say; then (B7) Silo's
+		// seasonal picks, after every native step as they came after the recommendations' (1.12's merge of the two: the picks were left
+		// behind the recommendations' step alone, so a day with no recommendations due read none)
+		landed = await RatingsStep(key, landed, get, now, url, user, since, current, signIns, cancellationToken).ConfigureAwait(false);
+		return await SeasonalStep(key, landed, get, now, url, user, since, current, signIns, cancellationToken).ConfigureAwait(false); // 1.12 (silo, B7)
+	}
+
+	// 1.12 (silo, B4; the review's 4): the profile's ratings, read on their own when due. The index as it is after it
+	private async Task<IndexSnapshot> RatingsStep(string key, IndexSnapshot landed, Func<string, CancellationToken, Task<JsonDocument>> get, DateTimeOffset now,
+		string url, Guid user, long since, Func<bool> current, long signIns, CancellationToken cancellationToken)
+	{
+		if (cancellationToken.IsCancellationRequested || !current() || landed.Silo is not { } rated || !RatingsDue(key, rated, now))
 		{
 			return landed;
 		}
 
+		SiloIndex withRatings;
+		int ratingsChanged;
+		try
+		{
+			if (RecsProfile(key) != true)
+			{
+				withRatings = rated with { Ratings = null }; // the session is another profile's: what was kept goes
+				ratingsChanged = 1;
+			}
+			else
+			{
+				var ratingsRead = new SiloRecsRead(get, NativeBudget(key), _time, _logger)
+				{
+					Pause = NativePause ?? Task.Delay,
+					RatingsDay = RatingsDay, // 1.12 review (Minor): one read a local day, shared with the Journal
+					RatingsKey = key,
+					RatingsStillSame = () => current() && RecsProfile(key) == true,
+				};
+				var (ratings, _) = await ratingsRead.RatingsAsync(landed, cancellationToken).ConfigureAwait(false);
+				ratingsChanged = ratings.SameScores(rated.Ratings) ? 0 : 1;
+				withRatings = rated with { Ratings = ratings };
+			}
+		}
+		catch (OperationCanceledException)
+		{
+			_logger.LogInformation("Library index: Silo's ratings read was cut short; the rest is kept");
+			return landed;
+		}
+		catch (Exception ex)
+		{
+			_logger.LogWarning("Library index: Silo's ratings read failed ({Error}); the rest is kept, asked again later", ex.GetType().Name);
+			return landed;
+		}
+
+		return await LandNative(key, landed, withRatings, ratingsChanged, url, user, since, current, signIns).ConfigureAwait(false);
+	}
+
+	// 1.10 (silo, B2): Silo's recommendations in their own step after the catalog's facts (1.12, B4: a method of its own, the ratings' step
+	// after it). The index as it is after it
+	private async Task<IndexSnapshot> RecsStep(string key, IndexSnapshot landed, SiloIndex basis, Func<string, CancellationToken, Task<JsonDocument>> get, DateTimeOffset now,
+		string url, Guid user, long since, Func<bool> current, long signIns, CancellationToken cancellationToken)
+	{
 		SiloIndex withRecs;
 		int recsChanged;
 		try

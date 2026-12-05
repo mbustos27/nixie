@@ -130,8 +130,10 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		// fluentfin-mpv: listen from the start, since rows can be used (mark watched...) while others still load
 		ListenToUserDataChanges();
 		ListenToPlays();
+		ListenToWatchlist(); // 1.12 (B6)
 
 		await State.RunAsync(() => LoadSections());
+		CatchUpWatchlist(); // 1.12 (B6): a change made while Home wasn't shown, over a fresh saved page
 	}
 
 	// ---- Nixie 1.7.4: Back shows Home as it was (IKeptOnBack) ----------------------------------------------------------------
@@ -155,12 +157,14 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		_disposable = [];
 		ListenToUserDataChanges();
 		ListenToPlays();
+		ListenToWatchlist(); // 1.12 (B6)
 		if (stale)
 		{
 			await State.RefreshBehindAsync(newest => LoadSections(behind: true, newest)); // 1.8.1 (BH-175-q2): an older refresh writes nothing
 		}
 
 		await RefreshNixieIfNewDay(); // 1.8 (P1-1): kept across a day change: the new day's Made by Nixie rows behind
+		CatchUpWatchlist(); // 1.12 (B6): a change made while Home wasn't shown
 	}
 
 	/// <summary>
@@ -204,11 +208,12 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 
 				var continueLoaded = UpdateContinueItems(newest);
 				var nextUpLoaded = UpdateNextUpItems(newest);
-				await Task.WhenAll(continueLoaded, nextUpLoaded, UpdateRecentItems(newest), UpdateNixieRows()); // 1.6 collections: Nixie's rows
+				await Task.WhenAll(continueLoaded, nextUpLoaded, UpdateRecentItems(newest), UpdateNixieRows(), UpdateWatchlistRow(newest)); // 1.6 collections: Nixie's rows; 1.12 (B6): the watchlist
 				failed = !continueLoaded.Result || !nextUpLoaded.Result;
 
 				if (newest?.Invoke() != false && Snapshot() is { } shown && JellyfinClient.BaseUrl == serverUrl && JellyfinClient.UserId == userId)
 				{
+					WatchlistSaved(); // 1.12 (B6)
 					await homeCache.Save(serverUrl, userId, shown, cached.ChangesSeen);
 				}
 			}
@@ -217,7 +222,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 				await RefreshNixieIfNewDay(); // 1.8 (P1-1): a page saved under five minutes ago, before midnight: the new day's rows behind
 			}
 
-			var nothing = ContinueItems.Count == 0 && NextUpItems.Count == 0 && RecentItems.Count == 0;
+			var nothing = ContinueItems.Count == 0 && NextUpItems.Count == 0 && RecentItems.Count == 0 && WatchlistItems.Count == 0; // 1.12 (B6)
 			return (failed, nothing) switch
 			{
 				(true, true) => LoadMessages.CouldNotLoad("Home"),
@@ -245,6 +250,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		}
 		_emptyLibraries.UnionWith(snapshot.EmptyLibraries);
 		ShowNixieRows(snapshot.NixieRows); // 1.6 collections
+		ShowWatchlist(snapshot.WatchlistItems, whole: snapshot.WatchlistItems.Count < WatchlistRowLength); // 1.12 (B6): the saved row (a Silo sign-in's only); a full one may have more (See all reads them)
 		RefreshHero();
 	}
 
@@ -254,7 +260,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		var rows = RecentItems.Where(x => !x.IsLoading && x.Items.Count > 0).Select(x => new HomeSnapshotRow(x.Library, [.. x.Items.Select(i => i.Dto)])).ToList();
 		return _continueAnswer.Count + _nextUpAnswer.Count + rows.Count == 0
 			? null
-			: new HomeSnapshot([.. _continueAnswer], [.. _nextUpAnswer], rows, [.. _emptyLibraries]) { NixieRows = NixieSnapshot() }; // 1.6 collections
+			: new HomeSnapshot([.. _continueAnswer], [.. _nextUpAnswer], rows, [.. _emptyLibraries]) { NixieRows = NixieSnapshot(), WatchlistItems = [.. WatchlistItems.Select(x => x.Dto)] }; // 1.6 collections; 1.12 (B6)
 	}
 
 	// fluentfin-mpv: an answer that matches what the page shows (a cached page that has not changed) keeps its cards,
@@ -315,6 +321,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		foreach (var dto in visible)
 		{
 			ContinueWatchingRows.Register(dto, this);
+			HomeHides.Register(dto, this); // 1.12 (silo, B8)
 		}
 
 		if (!KeepCards(ContinueItems, visible))
@@ -338,6 +345,11 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 	private void ShowNextUp()
 	{
 		var items = ContinueWatchingRules.NextUpWithout(ContinueWatchingRules.NextUpWithoutPlays(_nextUpAnswer, _plays.Values), ContinueItems.Select(x => x.Dto));
+		foreach (var dto in items)
+		{
+			HomeHides.Register(dto, this); // 1.12 (silo, B8): a Next up card's menu asks whose row it is on
+		}
+
 		if (!KeepCards(NextUpItems, items))
 		{
 			NextUpItems = [.. items.Select(BaseItemViewModel.FromDto)];
@@ -773,7 +785,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		ContinueItems.Remove(item);
 		_continueAnswer = [.. _continueAnswer.Where(x => x.Id != id)];
 		ShowNextUp();
-		Notice = new HomeNotice($"Removed {ContinueWatchingRules.NameOf(item.Dto)} from Continue watching", removal);
+		Notice = new HomeNotice(RemovedText(item.Dto), removal);
 
 		var trace = AnswerTrace.Begin(); // 1.11 (silo, S4): a request never sent gets its own words (NotDone)
 		removal.Done = JellyfinClient.SetResumePosition(id, 0);
@@ -781,7 +793,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		_continueChanges++; // nor does an answer asked for while the server took it
 		if (ok)
 		{
-			await SaveShown();
+			await SaveShownAs(removal.Server, removal.User); // 1.12 (silo, B8: the review's Minor 2)
 			return;
 		}
 
@@ -790,7 +802,8 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 			removal.Settled = true;
 			PutBack(removal);
 			var what = $"Couldn't remove {ContinueWatchingRules.NameOf(item.Dto)}";
-			Notice = new HomeNotice(LoadMessages.ActionFailed(what, NotDone(what, trace)), null); // 1.6.1 (BH-151-m2)
+			SayFailed(LoadMessages.ActionFailed(what, NotDone(what, trace, SaysSilosWords)), removal); // 1.6.1 (BH-151-m2); 1.12 (B8: the review's Minor 3)
+			Returned(item); // 1.12 (m2): the keyboard back on it, as after an Undo
 		}
 	}
 
@@ -798,6 +811,12 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 	[RelayCommand]
 	public async Task UndoRemoval()
 	{
+		if (Notice?.Hide is { Settled: false } hide)
+		{
+			await UndoHide(hide); // 1.12 (silo, B8): the notice's Undo is a hide's (every theme's Undo and Ctrl+Z come here)
+			return;
+		}
+
 		if (Notice?.Removal is not { Settled: false } removal)
 		{
 			return;
@@ -833,18 +852,30 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 			_continueAnswer = [.. _continueAnswer.Where(x => x.Id != id)];
 			ShowNextUp();
 			var what = $"Couldn't put {ContinueWatchingRules.NameOf(removal.Dto)} back";
-			Notice = new HomeNotice(LoadMessages.ActionFailed(what, NotDone(what, trace)), null); // 1.6.1 (BH-151-m2)
+			SayFailed(LoadMessages.ActionFailed(what, NotDone(what, trace, SaysSilosWords)), removal); // 1.6.1 (BH-151-m2); 1.12 (B8: the review's Minor 3)
 		}
 
-		await SaveShown();
+		await SaveShownAs(removal.Server, removal.User); // 1.12 (silo, B8: the review's Minor 2)
 	}
 
 	/// <summary>
-	/// Why a removal or its Undo didn't happen: the server didn't answer, as before; 1.11 (silo, S4: the review's Minor 2) a request that
-	/// was never sent (a pause the server asked for, no sign-in, a title it can't be named by) in this PC's words.
+	/// Why a removal, a hide or its Undo didn't happen: 1.11 (silo, S4: the review's Minor 2) a request that was never sent (a pause the server
+	/// asked for, no sign-in, a title it can't be named by) in this PC's words; 1.12 (silo, B8: the review's Minor 5) the server answered no
+	/// (a 4xx: "refused it"), or had a problem of its own (a 5xx, its owner named); else it didn't answer, as before. The 1.12 review (Minor):
+	/// those two are Silo's only (<paramref name="silo"/>); a Jellyfin server keeps 1.11.2's words exactly, whatever it answered.
 	/// </summary>
-	internal static string NotDone(string what, AnswerTrace trace) =>
-		trace.Withheld is { } why ? $"{what}: {LoadMessages.NotAsked(why)}" : $"{what}: {LoadMessages.ServerName()} didn't answer";
+	// the sign-in is Silo's own (a native one keeps Home's hides): only there do NotDone's 1.12 words apply
+	private bool SaysSilosWords => HomeDismissals.Of(JellyfinClient) is not null;
+
+	internal static string NotDone(string what, AnswerTrace trace, bool silo) => trace switch
+	{
+		{ Withheld: { } why } => $"{what}: {LoadMessages.NotAsked(why)}",
+		_ when !silo => $"{what}: {LoadMessages.ServerName()} didn't answer", // Jellyfin: as in 1.11.2
+		{ Refused: true } => $"{what}: {LoadMessages.ServerName()} refused it.",
+		{ Busy: true } => ItemUserData.BusyText(what), // 1.12 bug hunt (m1): a 429 or 503 is Silo's pause, not "didn't answer"
+		{ ServersFault: true } => $"{what}: {LoadMessages.ServerName()} had a problem with it just now. Try again in a minute; if it keeps happening, its owner may need to know.",
+		_ => $"{what}: {LoadMessages.ServerName()} didn't answer.", // 1.12 bug hunt (m1): Silo's ends with a full stop
+	};
 
 	/// <summary>The notice's time is up (or it was closed): it goes, and the removal stays.</summary>
 	public void DismissNotice(HomeNotice notice)
@@ -887,6 +918,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 			var cached = await homeCache.Get(serverUrl, userId);
 			if (JellyfinClient.BaseUrl == serverUrl && JellyfinClient.UserId == userId)
 			{
+				WatchlistSaved(); // 1.12 (B6)
 				await homeCache.Save(serverUrl, userId, shown, cached.ChangesSeen);
 			}
 		}

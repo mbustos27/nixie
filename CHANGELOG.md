@@ -1,5 +1,63 @@
 # Changelog
 
+## 1.12.0
+
+Silo extras: five of Silo's own features, on Silo servers only. Jellyfin servers are unchanged.
+
+- **Your ratings, synced with Silo.** The Journal's stars are Silo's own ratings, both ways. A title you rate highly
+  can start a Made by Nixie row; one you rate low leaves them. "My rating" joins the Order menus. A rating Silo
+  doesn't take stays on this PC, and the Journal says so.
+- **Your watchlist.** A "Your watchlist" row on Home in every theme, an "On your watchlist" mark on cards, add and
+  remove from a card's menu with Undo, and a watchlist filter and sort in the library. Where the server takes
+  requests, Discover's titles that aren't on the server can be added too; Nixie says before you click that this
+  also asks the server for the title.
+- **Save as a Silo collection.** On Silo, Save as playlist becomes Save as a Silo collection, in the order shown.
+  If Silo stops part way, Save again adds the rest, even after a restart. Silo's own collections show in Silo's order.
+- **Seasonal picks.** Silo's seasonal picks fill Nixie's Christmas, Thanksgiving and Halloween rows, so a library
+  without tags gets them too, with Nixie's own dates.
+- **Hide from Next up.** An episode's menu in Continue watching and Next up can hide the whole show from both rows
+  until you watch it again. The notice says what it does, including that Silo may tell a connected watch service you
+  dropped the show, and Undo puts it back. Later, the show's own menu can show it in both rows again.
+- **Undo with a gamepad.** Y undoes the newest notice, and D-pad Down from the bottom row reaches its Undo. With two
+  notices up, Ctrl+Z and Y undo the newest one first.
+- **The Diary on Silo** says Silo, not Jellyfin.
+- **Editorial on a very big library** uses far less memory: its genre strip keeps a summary instead of every title
+  (about 3.4 GB down to 1.35 GB at 190,000 titles). That also ends a pause of up to 2 seconds on the Collections page's
+  first scroll on a busy PC.
+
+**Verified**
+
+- Each part was reviewed and its findings fixed, five Majors among them: a save to Silo that stopped part way was
+  forgotten after leaving the page; watchlist removals and their Undo changed a title's request without saying so; a
+  saved filter dropped the watchlist part; titles not on the server were offered to a profile with an age limit; and
+  what hiding a show tells a watch service was only in a tooltip. Every fix has a test that fails without it.
+- **The parts together were reviewed again, and bug-hunted.** Fixed from those:
+  - Save as a Silo collection saves in the page's own order, "My rating" included;
+  - a refusal and a busy Silo are said in their own words, never as "couldn't reach Silo";
+  - a hidden show can be undone with a gamepad, and shown again later from its menu;
+  - the keyboard goes back to the card that came back;
+  - an Undo runs only for the profile that made it;
+  - two notices never share a spot or an Undo key.
+
+  Every fix has a test that fails without it.
+- **A pause the gate found:** in Editorial, with 190,000 titles and a busy PC, the Collections page's first scroll
+  paused 1.6 to 2 seconds while Nixie reclaimed the memory its genre strip held. The strip now keeps a summary, and
+  the gate checks the memory left after a scroll.
+- Checked live on a local Silo test server: ratings both ways, the watchlist, saving a collection, seasonal picks,
+  hiding, Undo and showing a show again, each left as it was found.
+- Tests that failed only on a busy PC now wait on what they check; both suites passed twice in full under load.
+- **The release build:** Core 7,577 and UI 2,171 tests passed. Windows Defender found no threats in the installer or the
+  zip.
+- **The basics gate on the release package:** 148 of 157 jobs. New checks cover the watchlist on a profile with an age
+  limit, Silo's collection order, and Undo with a gamepad in every theme. Its misses:
+  - 8 row checks at full size: the row checks need the 2560 monitor on, and it was off (a known gap; they run once it's
+    on);
+  - one no-play check in Drive-in, where the player page stayed black, with no words, for 8 seconds under load. It
+    passed twice when rerun alone. 1.12 didn't change the player page; it's in Known issues.
+
+**Known issues:** as in 1.11.2, and:
+- **Rarely, on a busy PC,** a film that can't play can leave the player page black for a while instead of saying why.
+  The title bar's Nixie button still leads Home. A fix is planned for 1.12.1.
 ## 1.11.2
 
 Two more Silo fixes.

@@ -64,7 +64,7 @@ public static class CollectionPlaces
 /// Shuffle, the Watched and Favourite toggles, an Order menu and Hide watched; no genre filter, and an A to Z only from
 /// <see cref="CollectionBrowse.LettersFrom"/> items. A playlist opens here too, as an ordered list (its own order, 1.3.1's).
 /// </summary>
-public partial class CollectionViewModel(IJellyfinClient jellyfinClient, GlobalCommands commands) : ObservableObject, INavigationAware, IKeptOnBack
+public partial class CollectionViewModel(IJellyfinClient jellyfinClient, GlobalCommands commands, Journal.IMyRatings? myRatings = null) : ObservableObject, INavigationAware, IKeptOnBack
 {
 	private IReadOnlyList<BaseItemDto> _serverOrder = [];
 
@@ -235,7 +235,11 @@ public partial class CollectionViewModel(IJellyfinClient jellyfinClient, GlobalC
 	// the view is kept from the first time it is shown on (not the defaults a new view model starts with)
 	private bool _placeKnown;
 
-	public Task OnNavigatedFrom() => Task.CompletedTask;
+	public Task OnNavigatedFrom()
+	{
+		ListenToRatings(false); // 1.12 (silo, B4)
+		return Task.CompletedTask;
+	}
 
 	// ---- Nixie 1.7.4: Back shows the collection as it was (IKeptOnBack; NavigationService keeps it) -------------------------
 
@@ -250,6 +254,7 @@ public partial class CollectionViewModel(IJellyfinClient jellyfinClient, GlobalC
 	public async Task Returned(object parameter, bool stale)
 	{
 		FocusRequest = -1;
+		RatingsBack(); // 1.12 (silo, B4): a rating changed on a title's page orders "My rating" again
 		if (!stale)
 		{
 			return;
@@ -315,6 +320,7 @@ public partial class CollectionViewModel(IJellyfinClient jellyfinClient, GlobalC
 
 	public async Task OnNavigatedTo(object parameter)
 	{
+		ListenToRatings(true); // 1.12 (silo, B4)
 		// 1.6 collections: a Nixie collection loads through its source (CollectionViewModel.Nixie.cs)
 		if (parameter is NixieCollection nixie)
 		{
@@ -362,7 +368,7 @@ public partial class CollectionViewModel(IJellyfinClient jellyfinClient, GlobalC
 		if (keeps && known.Id is { } set && CollectionPlaces.Recall(JellyfinClient.UserId, set) is { } place)
 		{
 			// Back or R: the order and Hide watched as the user left them
-			Order = place.Order;
+			Order = Offered(place.Order); // 1.12 (silo, B4): "My rating" only while it's offered
 			HideWatched = place.HideWatched;
 		}
 
@@ -411,13 +417,20 @@ public partial class CollectionViewModel(IJellyfinClient jellyfinClient, GlobalC
 		}
 	}
 
+	/// <summary>
+	/// The collection in the order its cards run (before Hide watched): the Order chosen, its direction, the undated (1.12: the titles not
+	/// rated, under "My rating") last either way. The cards and both Saves use this one, so a save runs as the cards do (1.12 review, Major:
+	/// the Silo save sorted "My rating" by name).
+	/// </summary>
+	private IReadOnlyList<BaseItemDto> InShownOrder() =>
+		SortDirections.Apply(CollectionBrowse.Ordered(_serverOrder, Order, IsPlaylist, OwnDisplayOrder, RatingOf), Reversed, LastEitherWay());
+
 	/// <param name="keepCards">Nixie 1.7.4: a refresh behind the cards Back showed: the same films in the same places keep their cards.</param>
 	private void Update(bool keepCards = false)
 	{
 		var own = CollectionBrowse.Ordered(_serverOrder, CollectionOrder.Collection, IsPlaylist, OwnDisplayOrder);
 		var places = own.Select((item, i) => (item, i)).ToDictionary(x => x.item, x => x.i + 1, ReferenceEqualityComparer.Instance);
-		var shown = SortDirections.Apply(CollectionBrowse.Ordered(_serverOrder, Order, IsPlaylist, OwnDisplayOrder), Reversed, SortDirections.Undated(Order, IsPlaylist, OwnDisplayOrder)) // 1.8: either way, undated last
-			.Where(x => !HideWatched || !CollectionBrowse.IsWatched(x)).ToList();
+		var shown = InShownOrder().Where(x => !HideWatched || !CollectionBrowse.IsWatched(x)).ToList();
 
 		// 1.6 colpage (LB1): places only where the order means something (a franchise's release order, a playlist, an album)
 		var numbered = Order == CollectionOrder.Collection && (PositionsOverride ?? CollectionBrowse.PositionsMeanSomething(Order, IsPlaylist, OwnDisplayOrder));
@@ -487,7 +500,7 @@ public partial class CollectionViewModel(IJellyfinClient jellyfinClient, GlobalC
 	}
 
 	[RelayCommand]
-	public void SetOrder(CollectionOrder order) => Order = order;
+	public void SetOrder(CollectionOrder order) => Order = Offered(order); // 1.12 (silo, B4): "My rating" only while it's offered
 
 	/// <summary>Hide watched off again (the "all watched" message's button).</summary>
 	[RelayCommand]

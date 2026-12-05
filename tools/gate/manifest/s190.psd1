@@ -15,7 +15,7 @@
         Id       = 'scroll190'
         Class    = 4
         Owner    = 's190'
-        What     = 'the Collections page at 190,000 titles scrolls top to bottom and back: the wheel reaches its end in the notches its height asks at 96 px a notch (no later than 1 s after the last it needed), Page Down and Page Up move it most of a view a press to its end and back, Down and the D-pad reach its last row with the tile on screen, Up and the D-pad its first, and each full scroll has at most 2 s of frames over 50 ms'
+        What     = 'the Collections page at 190,000 titles scrolls top to bottom and back: the wheel reaches its end in the notches its height asks at 96 px a notch (no later than 1 s after the last it needed), Page Down and Page Up move it most of a view a press to its end and back, Down and the D-pad reach its last row with the tile on screen, Up and the D-pad its first, and each full scroll has at most 2 s of frames over 50 ms; and (1.12, the scroll freeze) a full collection after the wheel down finds at most 1,000 MB of managed memory kept'
         Kind     = 'then'
         Then     = 'tools\ui-harness\offscreen\then-190-scroll.ps1'
         Steps    = 'wait:1'

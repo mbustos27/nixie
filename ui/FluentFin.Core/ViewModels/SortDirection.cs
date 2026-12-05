@@ -100,6 +100,7 @@ public static class SortDirections
 		CollectionOrder.Name => OrderRuns.AToZ,
 		CollectionOrder.ReleaseDate => OrderRuns.OldestFirst,
 		CollectionOrder.DateAdded => OrderRuns.NewestFirst,
+		CollectionOrder.MyRating => OrderRuns.HighestFirst, // 1.12 (silo, B4)
 		_ when !playlist && displayOrder == CollectionBrowse.RecentOrder => OrderRuns.RecentFirst, // 1.9.1
 		_ when !playlist && displayOrder == CollectionBrowse.BestForYouOrder => OrderRuns.ForYou, // 1.9.1
 		_ when !playlist && displayOrder == CollectionBrowse.BestRatedOrder => OrderRuns.HighestFirst,

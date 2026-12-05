@@ -118,6 +118,7 @@ public static class PageRefresh
 
 			// Home's page and a series' episodes are kept between visits: this visit asks the server
 			cache.MarkStale();
+			Core.Services.Watchlists.MarkStale(); // 1.12 review (Minor): the watchlist kept ten minutes is read again too
 			// 1.6 collections: R on Home or a collections page reads the library index again (the old one shows meanwhile)
 			if (viewModel == typeof(HomeViewModel) || viewModel == typeof(CollectionsViewModel) || viewModel == typeof(CollectionViewModel))
 			{

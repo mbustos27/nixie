@@ -42,11 +42,7 @@
     <Page.KeyboardAccelerators>
         <KeyboardAccelerator Key="N" Invoked="NextUpInvoked" />
         <KeyboardAccelerator Key="C" Invoked="ContinueInvoked" />
-        <!--  Seaglass 1.1.4: Undo of a removal from Continue Watching, while its notice shows  -->
-        <KeyboardAccelerator
-            Key="Z"
-            Invoked="UndoInvoked"
-            Modifiers="Control" />
+        <!--  Nixie 1.12 (the 1.12 bug hunt, m9): Ctrl+Z (and the gamepad's Y) is the window's, for the newest notice (UndoNotices)  -->
     </Page.KeyboardAccelerators>
 
     <!--
@@ -156,6 +152,28 @@
                     </lc:ShelfRow.ItemTemplate>
                 </lc:ShelfRow>
             </StackPanel>
+
+            <!--  1.12 (B6): Silo's watchlist (a Silo sign-in only), newest first, after Up next; no See all (the row is the list)  -->
+            <lc:ShelfRow
+                x:Name="WatchlistRow"
+                Margin="{StaticResource SmallLeftRightMargin}"
+                HasSeeAll="True"
+                Header="{x:Bind ViewModel.WatchlistTitle}"
+                SeeAll="WatchlistSeeAll"
+                ItemsSource="{x:Bind ViewModel.WatchlistItems, Mode=OneWay}"
+                Visibility="{x:Bind ViewModel.HasWatchlistItems, Mode=OneWay}">
+                <lc:ShelfRow.ItemTemplate>
+                    <DataTemplate x:DataType="vm:BaseItemViewModel">
+                        <lc:BaseItemDtoCard
+                            Width="225"
+                            Height="385"
+                            BlurHashImageSource="{x:Bind c:BaseItemDtoConverters.GetBlurHash(Dto, jm:ImageType.Primary, 302)}"
+                            ImageSource="{x:Bind c:BaseItemDtoConverters.GetImage(Dto, jm:ImageType.Primary, 302)}"
+                            JellyfinClient="{Binding ElementName=Page, Path=ViewModel.JellyfinClient}"
+                            Model="{x:Bind}" />
+                    </DataTemplate>
+                </lc:ShelfRow.ItemTemplate>
+            </lc:ShelfRow>
 
             <!--  Seaglass scrolling: an ItemsControl, not a virtualizing ItemsRepeater: Tab never reached the rows after the first one in a repeater (the audit's gap)  -->
             <ItemsControl IsTabStop="False" ItemsSource="{x:Bind ViewModel.RecentItems, Mode=OneWay}">
@@ -317,7 +335,7 @@
                 Click="UndoButton_Click"
                 Content="Undo"
                 Style="{StaticResource NixieCompactButtonStyle}"
-                ToolTipService.ToolTip="Undo (Ctrl+Z)"
+                ToolTipService.ToolTip="Undo (Ctrl+Z, or Y on a gamepad)"
                 Visibility="Collapsed" />
             <Button
                 x:Name="NoticeCloseButton"

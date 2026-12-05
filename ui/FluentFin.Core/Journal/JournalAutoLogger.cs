@@ -202,6 +202,12 @@ public sealed class JournalAutoLogger : IDisposable
 		{
 			// the server answers again: anything still owed can go now
 			await _journal.DrainPendingAsync(profile);
+
+			// 1.12 (silo, B4; the review's 2): a rating owed to a server that keeps them goes after its list is read (JournalRatingsSync)
+			if (_journal.ServerRatings is not null && _journal.Store.GetPendingActions(profile).Any(x => x.Action == PendingJournalAction.Rating && x.Attempts < JournalService.MaxAttempts))
+			{
+				await JournalRatingsSync.RunAsync(_journal, profile, _logger, daily: true); // 1.12 review (Minor): Silo's list at most once a local day
+			}
 		}
 	}
 

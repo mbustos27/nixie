@@ -256,6 +256,18 @@ public static class ReasonFacts
 	/// <summary>"A favourite: Arrival".</summary>
 	public static string Favourite(string name) => $"A favourite: {name.Trim()}";
 
+	/// <summary>
+	/// Nixie 1.12 (silo, B4): "You gave Arrival 4½ stars", "You gave Heat 5 stars": a title the user rated four stars or more anchors the
+	/// personal slots, and says so in the user's own stars (the Journal's half stars, 1-10).
+	/// </summary>
+	public static string Rated(string name, int rating)
+	{
+		var value = Journal.StarRating.Normalize(rating);
+		var whole = (value / 2).ToString(CultureInfo.InvariantCulture);
+		var stars = value % 2 == 1 ? (value == 1 ? "½" : whole + "½") : whole;
+		return $"You gave {name.Trim()} {stars} {(value <= 2 ? "star" : "stars")}";
+	}
+
 	/// <summary>"Next: Mission: Impossible III (2006)".</summary>
 	public static string Next(string name, int? year) => $"Next: {Named(name, year)}";
 

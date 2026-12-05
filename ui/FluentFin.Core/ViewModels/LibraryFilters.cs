@@ -17,6 +17,9 @@ public enum FilterGroup
 
 	/// <summary>1.6 colpage: a Nixie collection's titles, picked in the presets strip.</summary>
 	Preset,
+
+	/// <summary>1.12 (Silo extras, B6): only what's on the profile's Silo watchlist.</summary>
+	Watchlist,
 }
 
 /// <summary>
@@ -63,6 +66,11 @@ public static class LibraryNoMatches
 		}
 
 		words.Add(noun);
+		if (filter.Watchlist)
+		{
+			words.Add("on your watchlist"); // 1.12 (B6)
+		}
+
 		if (filter.Genres.Count > 0)
 		{
 			words.Add($"in {Or(filter.Genres)}");

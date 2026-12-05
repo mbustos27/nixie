@@ -54,10 +54,7 @@
     <Page.KeyboardAccelerators>
         <KeyboardAccelerator Key="N" Invoked="NextUpInvoked" />
         <KeyboardAccelerator Key="C" Invoked="ContinueInvoked" />
-        <KeyboardAccelerator
-            Key="Z"
-            Invoked="UndoInvoked"
-            Modifiers="Control" />
+        <!--  Nixie 1.12 (the 1.12 bug hunt, m9): Ctrl+Z (and the gamepad's Y) is the window's, for the newest notice (UndoNotices)  -->
     </Page.KeyboardAccelerators>
 
     <!--
@@ -124,6 +121,18 @@
                     AutomationProperties.AccessibilityView="Raw"
                     Background="{ThemeResource CinematicFirstScreenFadeBrush}"
                     IsHitTestVisible="False" />
+                <!--  1.12 (B6): Silo's watchlist (a Silo sign-in only), newest first, before the libraries' newest; no See all (the row is the list)  -->
+                <lc:ShelfRow
+                    x:Name="WatchlistRow"
+                    Margin="{x:Bind RowMargin, Mode=OneWay}"
+                    Padding="0,8,0,0"
+                    HasSeeAll="True"
+                    Header="{x:Bind ViewModel.WatchlistTitle}"
+                    SeeAll="WatchlistSeeAll"
+                    ItemTemplate="{StaticResource StillSmall}"
+                    ItemsSource="{x:Bind ViewModel.WatchlistItems, Mode=OneWay}"
+                    Loaded="RecentRow_Loaded"
+                    Visibility="{x:Bind ViewModel.HasWatchlistItems, Mode=OneWay}" />
                 <!--  the libraries' newest, as smaller stills; an ItemsControl so Tab reaches every row  -->
                 <ItemsControl
                     x:Name="RecentRows"
@@ -258,7 +267,7 @@
                     Click="UndoButton_Click"
                     Content="Undo"
                     Style="{StaticResource NixieCompactButtonStyle}"
-                    ToolTipService.ToolTip="Undo (Ctrl+Z)"
+                    ToolTipService.ToolTip="Undo (Ctrl+Z, or Y on a gamepad)"
                     Visibility="Collapsed" />
                 <Button
                     x:Name="NoticeCloseButton"

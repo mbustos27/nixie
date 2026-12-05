@@ -83,13 +83,17 @@ public static class HarnessFrames
 		s_page = null;
 		s_content = null;
 		// the pictures still alive once the collector has run, and those in the window (each hears every layout pass: ImageEx's
-		// lazy loading)
+		// lazy loading). Nixie 1.12 (the scroll freeze): the first collection timed, and the managed memory left after them: what
+		// WinUI's own full collection on the UI thread (GC.Collect, as the page's memory settles) costs mid-scroll, and what it walks
+		var full = Stopwatch.GetTimestamp();
 		GC.Collect();
+		var fullMs = Stopwatch.GetElapsedTime(full).TotalMilliseconds;
 		GC.WaitForPendingFinalizers();
 		GC.Collect();
 		s_images.RemoveAll(x => !x.TryGetTarget(out _));
 		var loaded = s_images.Count(x => x.TryGetTarget(out var image) && image.IsLoaded);
-		return stats with { EndOffset = offset, Layouts = s_layouts, Images = s_images.Count, ImagesLoaded = loaded, GcPauseMs = gcMs, Gen2 = gen2, WorkingSetMb = Environment.WorkingSet / 1048576 };
+		return stats with { EndOffset = offset, Layouts = s_layouts, Images = s_images.Count, ImagesLoaded = loaded, GcPauseMs = gcMs, Gen2 = gen2, WorkingSetMb = Environment.WorkingSet / 1048576,
+			FullGcMs = fullMs, HeapMb = GC.GetTotalMemory(false) / 1048576 };
 	}
 
 	/// <summary>A picture made (LoadingImage's constructor): counted while the hook listens (dev builds under the harness).</summary>
@@ -160,9 +164,9 @@ public static class HarnessFrames
 		}
 
 		log.LogInformation(
-			"[harness] frames: {Frames} in {Ms:0} ms, {Slow} over 50 ms ({SlowMs:0} ms together), longest {Longest:0} ms, p95 {P95:0} ms; page end {Scrollable:0}, at {Offset:0}, reached at {Reached} ms; {Layouts} layout passes; pictures {Images} alive, {Loaded} in the window; the collector paused {GcMs:0} ms ({Gen2} gen 2); working set {Mb} MB",
+			"[harness] frames: {Frames} in {Ms:0} ms, {Slow} over 50 ms ({SlowMs:0} ms together), longest {Longest:0} ms, p95 {P95:0} ms; page end {Scrollable:0}, at {Offset:0}, reached at {Reached} ms; {Layouts} layout passes; pictures {Images} alive, {Loaded} in the window; the collector paused {GcMs:0} ms ({Gen2} gen 2); working set {Mb} MB; a full collection after it {FullMs:0} ms, managed memory left {HeapMb} MB",
 			s.Frames, s.Ms, s.Slow, s.SlowMs, s.LongestMs, s.P95Ms, s.Scrollable, s.EndOffset, s.ReachedEndMs is { } at ? at.ToString("0", System.Globalization.CultureInfo.InvariantCulture) : "never",
-			s.Layouts, s.Images, s.ImagesLoaded, s.GcPauseMs, s.Gen2, s.WorkingSetMb);
+			s.Layouts, s.Images, s.ImagesLoaded, s.GcPauseMs, s.Gen2, s.WorkingSetMb, s.FullGcMs, s.HeapMb);
 	}
 }
 
@@ -182,8 +186,10 @@ public static class HarnessFrames
 /// <param name="GcPauseMs">How long the collector paused the app in the stretch.</param>
 /// <param name="Gen2">Its gen-2 collections in the stretch.</param>
 /// <param name="WorkingSetMb">The app's working set at the stop.</param>
+/// <param name="FullGcMs">Nixie 1.12: how long a full blocking collection took after the stretch (what one in it would have cost).</param>
+/// <param name="HeapMb">Nixie 1.12: the managed memory left after the stop's full collections (what every full collection walks).</param>
 public readonly record struct FrameStats(int Frames, double Ms, int Slow, double SlowMs, double LongestMs, double P95Ms, double Scrollable, double? ReachedEndMs, double EndOffset,
-	int Layouts = 0, int Images = 0, int ImagesLoaded = 0, double GcPauseMs = 0, int Gen2 = 0, long WorkingSetMb = 0)
+	int Layouts = 0, int Images = 0, int ImagesLoaded = 0, double GcPauseMs = 0, int Gen2 = 0, long WorkingSetMb = 0, double FullGcMs = 0, long HeapMb = 0)
 {
 	/// <summary>The stats of frames drawn at <paramref name="frames"/> (timestamps) between <paramref name="start"/> and <paramref name="end"/>, the page's offset at each.</summary>
 	public static FrameStats Of(IReadOnlyList<long> frames, long start, long end, long frequency, IReadOnlyList<double> offsets, double scrollable)

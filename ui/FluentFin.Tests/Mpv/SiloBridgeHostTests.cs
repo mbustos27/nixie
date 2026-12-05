@@ -102,8 +102,12 @@ public sealed class SiloBridgeHostTests
 			// a real backend answers `shutdown` only after its final report; this one answers at once and stays to read, as one that
 			// is still finishing does (the fake answers inline, so it can't hold its answer back)
 			ShutdownExitCode = null,
+			// 1.12: and it exits once its final report's answer is read, as a real one does. It used to be killed at a 2 s deadline,
+			// which a busy machine could reach before the answer was written; the deadline is now generous, and the answer still
+			// has to come before it (a close that unwired Silo's playback answers unknown_op; one that answers nothing is killed)
+			ExitsAfter = request => (string?)request["cmd"] == "server_result",
 		};
-		var host = new MpvBackendHost(new FakeLauncher(() => process), new FakeSurface(), new ListLogger<MpvBackendHost>()) { ShutdownTimeout = TimeSpan.FromSeconds(2) };
+		var host = new MpvBackendHost(new FakeLauncher(() => process), new FakeSurface(), new ListLogger<MpvBackendHost>()) { ShutdownTimeout = TimeSpan.FromSeconds(30) };
 		await host.StartAsync();
 		var client = new Mock<IJellyfinClient>(MockBehavior.Strict);
 		client.SetupGet(x => x.BaseUrl).Returns(Silo.ServerUrl);
@@ -114,7 +118,7 @@ public sealed class SiloBridgeHostTests
 		using var dispatcher = new BridgeServerDispatcher(host, client.Object, () => silo.Plays, NullLogger<BridgeServerDispatcher>.Instance, isSilo: () => true);
 		dispatcher.Start();
 
-		await host.ShutdownAsync(); // the fake never exits by itself: the close kills it at its deadline
+		await host.ShutdownAsync(); // the fake exits once the answer is read; with none, the close kills it at its deadline
 
 		var commands = process.Requests.Select(x => (string?)x["cmd"]).ToList();
 		Assert.Contains("server_result", commands);

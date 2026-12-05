@@ -98,6 +98,22 @@ public static class WindowShortcuts
 			return;
 		}
 
+		// Nixie 1.12 (the 1.12 bug hunt, BH-112-M2 and m9): Ctrl+Z and the gamepad's Y are the newest notice's Undo (Home's or the
+		// window's), here before any page's handler, so the two never race (Home's own Ctrl+Z undid the older hide); a held key's
+		// repeats undo nothing more
+		if (UndoNotices.IsUndoKey((int)e.Key, Down(VirtualKey.Control), Down(VirtualKey.Shift), Down(VirtualKey.Menu), TextInput.IsTextInput(e.OriginalSource))
+			&& UndoNotices.Shared.Newest is not null // the context and the popups are read only for an Undo key with a notice to undo
+			&& TakesUndo(isUndoKey: true, aNoticeHasUndo: true, CurrentContext(), OpenPopups(root.XamlRoot).Open))
+		{
+			e.Handled = true;
+			if (!e.KeyStatus.WasKeyDown)
+			{
+				UndoNotices.Shared.UndoNewest();
+			}
+
+			return;
+		}
+
 		// Nixie 1.4.0 (bug hunt M4): a held key's repeats are handled and do nothing (Run); they never reach the page either
 		if (shortcut is { } found && Run(root, found, e.KeyStatus.WasKeyDown, (int)e.Key))
 		{
@@ -215,6 +231,13 @@ public static class WindowShortcuts
 			: !AppShortcuts.AllowedIn(shortcut, context) || popupOpen ? ShortcutGate.Ignore
 			: ShortcutGate.Run;
 	}
+
+	/// <summary>
+	/// Nixie 1.12 (BH-112-M2, m9): whether an Undo key (<see cref="UndoNotices.IsUndoKey"/>) goes to the newest notice's Undo: one is on
+	/// screen, the user is browsing (the player's keys are its own), and no menu or dialog holds the keys (the notice itself doesn't).
+	/// </summary>
+	internal static bool TakesUndo(bool isUndoKey, bool aNoticeHasUndo, ShortcutContext context, bool popupOpen) =>
+		isUndoKey && aNoticeHasUndo && context == ShortcutContext.Browsing && !popupOpen;
 
 	private static ShortcutContext CurrentContext()
 	{

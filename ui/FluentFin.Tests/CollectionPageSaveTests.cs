@@ -19,6 +19,26 @@ public sealed class CollectionPageSaveTests
 		Assert.Contains("Visibility=\"{x:Bind ViewModel.OffersSaveAsPlaylist, Mode=OneWay}\"", button);
 	}
 
+	/// <summary>
+	/// Nixie 1.12 (silo, B5): on Silo the button is "Save as a Silo collection" (Silo has no playlists): its words, its Narrator name and
+	/// its tooltip come from the view model, and so does the Open link's name; none of them is the playlist's fixed text any more.
+	/// </summary>
+	[Fact]
+	public void SavesWords_AndOpensName_FollowTheServer()
+	{
+		var xaml = Source("Views", "CollectionPage.xaml");
+		var at = xaml.IndexOf("x:Name=\"SaveAsPlaylistButton\"", StringComparison.Ordinal);
+		var button = xaml[at..xaml.IndexOf("</Button>", at, StringComparison.Ordinal)];
+		Assert.Contains("AutomationProperties.Name=\"{x:Bind ViewModel.SaveWords, Mode=OneWay}\"", button);
+		Assert.Contains("ToolTipService.ToolTip=\"{x:Bind ViewModel.SaveTip, Mode=OneWay}\"", button);
+		Assert.Contains("<TextBlock Text=\"{x:Bind ViewModel.SaveWords, Mode=OneWay}\" />", button);
+		Assert.DoesNotContain("\"Save as playlist\"", button);
+
+		var open = xaml[xaml.IndexOf("x:Name=\"OpenPlaylistLink\"", StringComparison.Ordinal)..];
+		open = open[..open.IndexOf("/>", StringComparison.Ordinal)];
+		Assert.Contains("AutomationProperties.Name=\"{x:Bind ViewModel.OpenSavedName, Mode=OneWay}\"", open);
+	}
+
 	[Fact]
 	public void TheKeyboard_LeavesSaveWhenItTurnsOff_ForOpenOnceSaved_OrBackToSave()
 	{

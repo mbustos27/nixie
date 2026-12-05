@@ -29,6 +29,7 @@ import silonative  # noqa: E402
 import silonative_events  # noqa: E402
 import silonative_items  # noqa: E402
 import silonative_play  # noqa: E402
+import silonative_seasonal  # noqa: E402
 from test_fakeserver import CREDS, make_media  # noqa: E402
 
 PROBLEM = "https://siloserver.org/docs/api/v2/problems/"
@@ -657,6 +658,18 @@ class HomeAndUserDataTests(Native):
         silonative.state(self.srv).dismissals["prof-main"].pop(("next_up", scid), None)
         self.assertIn(nxt, self.cw())
 
+    def test_an_episodes_dismissal_from_either_row_drops_the_whole_show_from_both(self):
+        # 1.12 (B8): dismissHomeItem: "Dismissing an episode or series drops the whole show: every card of it leaves both rows"
+        series, scid = self.fresh(9, "series")
+        eps = self.srv.lib.episodes_of(series["Id"])
+        under = silonative_items.cid_of(self.srv, eps[1])
+        self.sync(under, 60000)
+        self.assertEqual("in_progress", self.cw()[under]["item_source"])
+        self.assertEqual(204, self.call("/api/v2/home/dismissals/next_up/" + under, "PUT", {"series_id": scid}, token=self.tok, headers=MAIN)[0])
+        self.assertNotIn(under, self.cw())   # a next_up dismissal takes its show's card under way too
+        self.assertEqual(204, self.call("/api/v2/home/dismissals/next_up/" + under, "DELETE", token=self.tok, headers=MAIN)[0])
+        self.assertIn(under, self.cw())
+
     def test_progress_lists_newest_first_by_status(self):
         a, acid = self.fresh(20)
         b, bcid = self.fresh(21)
@@ -1234,6 +1247,24 @@ class EventsTests(Native):
         ev = ws.until(lambda f: f.get("type") == "event" and f["data"].get("playback_stopped"))
         self.assertEqual("progress", ev["data"]["change"])
 
+    def test_watchlist_changes_are_user_state_frames_with_in_watchlist_and_a_repeat_sends_none(self):
+        """1.12 (Silo extras, B6): an add or removal (here or in Silo's own apps) is a "watchlist" frame carrying in_watchlist."""
+        ws = self.open("?channels=user_state")
+        ws.frame()
+        film, cid = self.fresh(72)
+        self.addCleanup(self.call, "/api/v2/watchlist/" + cid, "DELETE", None, self.tok, MAIN)
+        self.assertEqual(204, self.call("/api/v2/watchlist/" + cid, "PUT", token=self.tok, headers=MAIN)[0])
+        ev = ws.until(lambda f: f.get("type") == "event")
+        self.assertEqual({"profile_id": "prof-main", "content_id": cid, "change": "watchlist", "in_watchlist": True}, ev["data"])
+        sent = self.srv.nstate.events_sent["watchlist"]
+        self.assertEqual(204, self.call("/api/v2/watchlist/" + cid, "PUT", token=self.tok, headers=MAIN)[0])   # already there
+        self.assertEqual(sent, self.srv.nstate.events_sent["watchlist"])
+        told = self.call("/__harness/silo-native", "POST", {"mark": {"content_id": cid, "watchlist": False}}, host="127.0.0.1")[1]["done"]["mark"]
+        self.assertEqual(1, told["told"])
+        ev = ws.until(lambda f: f.get("type") == "event")
+        self.assertEqual(("watchlist", False), (ev["data"]["change"], ev["data"]["in_watchlist"]))
+        self.assertFalse(self.get("/api/v2/catalog/items/" + cid, self.tok)[1]["user_state"]["in_watchlist"])
+
     def test_a_ticket_is_single_use_and_the_subprotocols_are_required(self):
         t = self.ticket()["ticket"]
         first = Ws(self, t)
@@ -1402,6 +1433,242 @@ class ReviewFixTests(Native):
         self.assertEqual(400000000, stops[bare]["position"])   # the receipt still names the last accepted progress
 
 
+class WatchlistTests(Native):
+    """1.12 (Silo extras, B6): the watchlist's routes (silonative_watchlist), as the OpenAPI names them."""
+
+    def setUp(self):
+        self.tok = self.token()
+
+    def put(self, path, method="PUT", headers=MAIN):
+        return self.call(path, method, token=self.tok, headers=headers)
+
+    def listed(self, query="", headers=MAIN):
+        status, body, _ = self.get("/api/v2/watchlist?limit=200" + query, self.tok, headers)
+        self.assertEqual(200, status, body)
+        return [c["content_id"] for c in body["items"]], body
+
+    def on(self, cid):
+        self.addCleanup(self.call, "/api/v2/watchlist/" + cid, "DELETE", None, self.tok, MAIN)
+        self.assertEqual(204, self.put("/api/v2/watchlist/" + cid)[0])
+
+    def tmdb_of(self, n, kind="movie"):
+        for k in range(n, n + 40):
+            item, cid = self.film(k, kind)
+            if "~" not in cid:
+                return item, cid, int(cid.rsplit("-", 1)[1])
+        self.fail("no title with a plain TMDb id")
+
+    def test_library_titles_newest_first_their_cards_marked_and_writes_repeatable(self):
+        _, a = self.fresh(90)
+        _, b = self.fresh(91)
+        self.on(a)
+        time.sleep(0.01)
+        self.on(b)
+        ids, body = self.listed()
+        self.assertEqual([b, a], [i for i in ids if i in (a, b)])   # newest entry first
+        self.assertEqual({"items", "page"}, set(body))
+        self.assertTrue(all(c["user_state"]["in_watchlist"] for c in body["items"]))
+        self.assertTrue(self.get("/api/v2/catalog/items/" + a, self.tok)[1]["user_state"]["in_watchlist"])
+        self.assertIn(a, [c["content_id"] for c in self.get("/api/v2/catalog?source=watchlist&type=video&limit=200", self.tok)[1]["items"]])
+        self.assertEqual(204, self.put("/api/v2/watchlist/" + a)[0])   # already there: succeeds
+        self.assertEqual(a, self.get("/api/v2/watchlist/" + a, self.tok)[1]["item_id"])
+        self.assertEqual(True, self.get("/api/v2/watchlist/%s/membership" % a, self.tok)[1]["is_member"])
+        self.assertEqual(204, self.put("/api/v2/watchlist/" + a, "DELETE")[0])
+        self.assertEqual(204, self.put("/api/v2/watchlist/" + a, "DELETE")[0])   # not there: succeeds
+        self.assertNotIn(a, self.listed()[0])
+        self.assertFalse(self.get("/api/v2/catalog/items/" + a, self.tok)[1]["user_state"]["in_watchlist"])
+        self.problem(self.get("/api/v2/watchlist/" + a, self.tok), 404, "not_found")
+        self.assertEqual({"item_id": a, "is_member": False}, self.get("/api/v2/watchlist/%s/membership" % a, self.tok)[1])
+
+    def test_paging_limits_kinds_and_unknown_parameters(self):
+        cids = [self.fresh(100 + k)[1] for k in range(5)]
+        for cid in cids:
+            self.on(cid)
+        status, first, _ = self.get("/api/v2/watchlist?limit=2", self.tok)
+        self.assertEqual((200, 2, True), (status, len(first["items"]), first["page"]["has_more"]))
+        second = self.get("/api/v2/watchlist?limit=2&cursor=" + urllib.parse.quote(first["page"]["next_cursor"]), self.tok)[1]
+        self.assertEqual(2, len(second["items"]))
+        self.assertFalse({c["content_id"] for c in first["items"]} & {c["content_id"] for c in second["items"]})
+        self.problem(self.get("/api/v2/watchlist?limit=201", self.tok), 422, "validation_failed")
+        self.problem(self.get("/api/v2/watchlist?offset=2", self.tok), 422, "validation_failed")
+        self.problem(self.get("/api/v2/watchlist/titles?image_size=small", self.tok), 422, "validation_failed")
+        self.problem(self.get("/api/v2/watchlist?limit=2&cursor=bogus", self.tok), 400, "invalid_cursor")
+        self.assertEqual(200, self.get("/api/v2/watchlist?limit=2&image_size=medium&backdrop_width=780", self.tok)[0])
+        _, ecid = self.episode(2, 0)
+        self.problem(self.put("/api/v2/watchlist/" + ecid), 422, "validation_failed")
+        self.problem(self.put("/api/v2/watchlist/movie-tmdb-1"), 404, "not_found")
+
+    def test_a_show_watched_to_the_end_is_left_out_of_the_list_but_stays_on_it(self):
+        show, cid = self.fresh(3, "series")
+        self.on(cid)
+        self.assertIn(cid, self.listed()[0])
+        self.assertEqual(204, self.call("/api/v2/watched/" + cid, "POST", token=self.tok, headers=MAIN)[0])
+        self.addCleanup(self.call, "/api/v2/watched/" + cid, "DELETE", None, self.tok, MAIN)
+        self.assertNotIn(cid, self.listed()[0])
+        self.assertTrue(self.get("/api/v2/watchlist/%s/membership" % cid, self.tok)[1]["is_member"])
+
+    def test_titles_by_tmdb_id_kept_apart_and_one_the_library_has_goes_to_its_watchlist(self):
+        outside = 9_500_000 + 7
+        self.addCleanup(self.call, "/api/v2/watchlist/titles/movie/%d" % outside, "DELETE", None, self.tok, MAIN)
+        status, entry, _ = self.put("/api/v2/watchlist/titles/movie/%d" % outside)
+        self.assertEqual(200, status, entry)
+        self.assertEqual(("movie", outside), (entry["media_type"], entry["tmdb_id"]))
+        self.assertNotIn("item_id", entry)
+        self.assertTrue({"media_type", "tmdb_id", "added_at", "request"} <= set(entry))
+        titles = self.get("/api/v2/watchlist/titles?limit=50", self.tok)[1]["items"]
+        mine = next(t for t in titles if t["tmdb_id"] == outside)
+        self.assertEqual(("Elsewhere 7", 2008, "active", "movie"), (mine["title"], mine["year"], mine["status"], mine["media_type"]))
+        self.assertEqual({"requestable", "following", "requested_by_viewer"}, set(mine["request"]))
+        film, cid, tmdb = self.tmdb_of(110)
+        self.addCleanup(self.call, "/api/v2/watchlist/" + cid, "DELETE", None, self.tok, MAIN)
+        status, entry, _ = self.put("/api/v2/watchlist/titles/movie/%d" % tmdb)
+        self.assertEqual((200, cid), (status, entry.get("item_id")))
+        self.assertIn(cid, self.listed()[0])
+        self.assertNotIn(tmdb, [t["tmdb_id"] for t in self.get("/api/v2/watchlist/titles", self.tok)[1]["items"]])
+        self.assertEqual(204, self.put("/api/v2/watchlist/titles/movie/%d" % tmdb, "DELETE")[0])   # from the library's watchlist too
+        self.assertNotIn(cid, self.listed()[0])
+        self.assertEqual(204, self.put("/api/v2/watchlist/titles/movie/%d" % outside, "DELETE")[0])
+        self.assertNotIn(outside, [t["tmdb_id"] for t in self.get("/api/v2/watchlist/titles", self.tok)[1]["items"]])
+        self.problem(self.put("/api/v2/watchlist/titles/tv/5"), 422, "validation_failed")
+        self.problem(self.put("/api/v2/watchlist/titles/movie/0"), 422, "validation_failed")
+
+    def test_another_profiles_watchlist_is_its_own_and_a_refusal_is_a_503(self):
+        self.modes(native_profiles="pin")
+        _, cid = self.fresh(120)
+        self.on(cid)
+        proof = self.call("/api/v2/profiles/prof-locked/verify-pin", "POST", {"pin": "1234"}, token=self.tok)[1]["profile_token"]
+        kid = {"X-Profile-Id": "prof-locked", "X-Profile-Token": proof}
+        self.assertNotIn(cid, self.listed(headers=kid)[0])
+        self.assertFalse(self.get("/api/v2/catalog/items/" + cid, self.tok, kid)[1]["user_state"]["in_watchlist"])
+        self.modes(native_watchlist_refuse=1)
+        _, other = self.fresh(121)
+        self.problem(self.put("/api/v2/watchlist/" + other), 503, "service_unavailable")
+        self.assertNotIn(other, self.listed()[0])
+        self.assertEqual(204, self.put("/api/v2/watchlist/" + other, "DELETE")[0])   # the refusal was the one
+
+    def test_request_status_says_whether_titles_are_kept_and_with_requests_off_or_blocked_they_are_refused(self):
+        required = {"requests_enabled", "rating_restrictions_enforced", "follow_supported", "season_requests_supported", "missing_seasons_requestable",
+                    "download_progress_supported", "watchlist_titles_supported", "watchlist_requests", "discover_rows_supported",
+                    "remove_failed_supported", "revision", "state", "allowed"}
+        status, body, _ = self.get("/api/v2/requests/status", self.tok)
+        self.assertEqual(200, status, body)
+        self.assertTrue(required <= set(body))
+        self.assertEqual((True, False, "available"), (body["watchlist_titles_supported"], body["watchlist_requests"], body["state"]))
+        self.problem(self.get("/api/v2/requests/status?x=1", self.tok), 422, "validation_failed")
+        outside = 9_500_000 + 11
+        self.addCleanup(self.call, "/api/v2/watchlist/titles/movie/%d" % outside, "DELETE", None, self.tok, MAIN)
+        self.modes(native_requests="watchlist")   # an add requests it too
+        self.assertTrue(self.get("/api/v2/requests/status", self.tok)[1]["watchlist_requests"])
+        self.assertTrue(self.put("/api/v2/watchlist/titles/movie/%d" % outside)[1]["request"]["requested_by_viewer"])
+        self.modes(native_requests="off")   # as the QA server: requests disabled
+        body = self.get("/api/v2/requests/status", self.tok)[1]
+        self.assertEqual((False, False, "disabled"), (body["watchlist_titles_supported"], body["requests_enabled"], body["state"]))
+        self.problem(self.get("/api/v2/watchlist/titles", self.tok), 409, "capability_disabled")
+        self.problem(self.put("/api/v2/watchlist/titles/movie/%d" % outside), 409, "capability_disabled")
+        self.problem(self.put("/api/v2/watchlist/titles/movie/%d" % outside, "DELETE"), 409, "capability_disabled")
+        self.assertEqual(200, self.get("/api/v2/watchlist", self.tok)[0])   # the library's watchlist is still there
+        self.modes(native_requests="blocked")
+        body = self.get("/api/v2/requests/status", self.tok)[1]
+        self.assertEqual((False, False), (body["watchlist_titles_supported"], body["allowed"]))
+        self.problem(self.get("/api/v2/watchlist/titles", self.tok), 403, "forbidden")
+        self.modes(native_requests="on")
+        self.assertIn(outside, [t["tmdb_id"] for t in self.get("/api/v2/watchlist/titles", self.tok)[1]["items"]])   # the entry was kept
+
+    def test_a_title_added_with_requests_on_carries_the_profiles_own_request_pending_until_it_goes_on(self):
+        outside = 9_500_000 + 12
+        self.addCleanup(self.call, "/api/v2/watchlist/titles/movie/%d" % outside, "DELETE", None, self.tok, MAIN)
+        self.modes(native_requests="watchlist")
+        request = self.put("/api/v2/watchlist/titles/movie/%d" % outside)[1]["request"]
+        self.assertEqual((True, "pending", "req-%d" % outside), (request["requested_by_viewer"], request["state"], request["request_id"]))
+        listed = lambda: next(t for t in self.get("/api/v2/watchlist/titles", self.tok)[1]["items"] if t["tmdb_id"] == outside)["request"]
+        self.assertEqual("pending", listed()["state"])
+        self.modes(native_request_state="approved")
+        self.assertEqual("approved", listed()["state"])
+        self.modes(native_requests="on")   # a title added without requests carries none
+        plain = 9_500_000 + 13
+        self.addCleanup(self.call, "/api/v2/watchlist/titles/movie/%d" % plain, "DELETE", None, self.tok, MAIN)
+        self.assertEqual(False, self.put("/api/v2/watchlist/titles/movie/%d" % plain)[1]["request"]["requested_by_viewer"])
+        self.assertEqual(204, self.put("/api/v2/watchlist/titles/movie/%d" % outside, "DELETE")[0])   # withdrawn with the entry
+        self.assertNotIn(outside, [t["tmdb_id"] for t in self.get("/api/v2/watchlist/titles", self.tok)[1]["items"]])
+
+
+class AgeLimitTests(Native):
+    """1.12 (B6, age limits): native_profiles "kids" (a PG profile), the ceiling Silo applies to every list and page by the request's
+    X-Profile-Id, the watchlist's seed (native_watchlist_seed) and a profiles read that fails (native_profiles_refuse)."""
+    KIDS = {"X-Profile-Id": "prof-kids"}
+    ALLOWED = {"G", "TV-Y", "TV-G", "TV-Y7", "TV-Y7-FV", "PG", "TV-PG"}
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.srv.silo.update(native_profiles="kids", native_watchlist_seed=2)
+
+    def setUp(self):
+        self.tok = self.token()
+
+    def every(self, path, headers):
+        out, cursor = [], ""
+        while True:
+            status, body, _ = self.get(path + ("&cursor=" + urllib.parse.quote(cursor) if cursor else ""), self.tok, headers)
+            self.assertEqual(200, status, body)
+            out += body["items"]
+            if not body["page"].get("has_more"):
+                return out
+            cursor = body["page"]["next_cursor"]
+
+    def test_the_kids_profile_is_listed_with_its_ceiling_and_every_list_and_page_hides_what_is_above_it(self):
+        kids = next(p for p in self.call("/api/v2/profiles", token=self.tok)[1]["items"] if p["id"] == "prof-kids")
+        self.assertEqual(("Kids", "PG", True, False, False), (kids["name"], kids["max_content_rating"], kids["is_child"], kids["has_pin"], kids["is_primary"]))
+        mains = self.every("/api/v2/catalog?type=movie&limit=200", MAIN)
+        theirs = self.every("/api/v2/catalog?type=movie&limit=200", self.KIDS)
+        self.assertTrue(theirs and all(c["content_rating"] in self.ALLOWED for c in theirs))
+        over = [c for c in mains if c["content_rating"] not in self.ALLOWED]
+        self.assertTrue(over)   # the primary profile has no ceiling: it sees them all
+        self.assertEqual({c["content_id"] for c in mains if c["content_rating"] in self.ALLOWED}, {c["content_id"] for c in theirs})
+        hidden = over[0]["content_id"]
+        self.problem(self.get("/api/v2/catalog/items/" + hidden, self.tok, self.KIDS), 404, "not_found")
+        self.assertEqual(200, self.get("/api/v2/catalog/items/" + hidden, self.tok)[0])
+        self.assertNotIn(hidden, [c["content_id"] for c in self.every("/api/v2/catalog?type=movie&limit=200&q=" + urllib.parse.quote(over[0]["title"]), self.KIDS)])
+        home = self.get("/api/v2/home/sections?item_limit=50", self.tok, self.KIDS)[1]
+        cards = [c for sec in home["sections"] for c in sec["items"]]
+        self.assertTrue(cards and all(c["content_rating"] in self.ALLOWED for c in cards))
+        shows = self.every("/api/v2/catalog?type=series&limit=200", self.KIDS)
+        self.assertTrue(shows and all(c["content_rating"] in self.ALLOWED for c in shows))
+
+    def test_the_seeded_watchlist_shows_each_profile_only_what_its_ceiling_allows(self):
+        mains = [c["content_id"] for c in self.every("/api/v2/watchlist?limit=200", MAIN)]
+        theirs = self.every("/api/v2/watchlist?limit=200", self.KIDS)
+        seeded = self.call("/__harness/silo-native", host="127.0.0.1")[1]["watchlist_seeded"]
+        self.assertEqual([False, True, False, True], [t["over_pg"] for t in seeded])   # in turn, newest first
+        self.assertEqual([t["content_id"] for t in seeded], mains)
+        self.assertEqual([t["content_id"] for t in seeded if not t["over_pg"]], [c["content_id"] for c in theirs])
+        self.assertTrue(all(c["content_rating"] in self.ALLOWED and c["user_state"]["in_watchlist"] for c in theirs))
+        hidden = next(t["content_id"] for t in seeded if t["over_pg"])
+        self.problem(self.get("/api/v2/watchlist/" + hidden, self.tok, self.KIDS), 404, "not_found")
+        self.problem(self.call("/api/v2/watchlist/" + hidden, "PUT", token=self.tok, headers=self.KIDS), 404, "not_found")
+        self.assertEqual(hidden, self.get("/api/v2/watchlist/" + hidden, self.tok)[1]["item_id"])   # the primary's own entry
+        spare = self.call("/__harness/silo-native", host="127.0.0.1")[1]["watchlist_spare"]   # a film a run puts on in Silo's own app
+        self.assertIn(spare["rating"], self.ALLOWED)
+        self.assertNotIn(spare["content_id"], mains)
+        self.addCleanup(self.call, "/__harness/silo-native", "POST", {"mark": {"content_id": spare["content_id"], "watchlist": False, "profile": "prof-kids"}},
+                        host="127.0.0.1")
+        self.call("/__harness/silo-native", "POST", {"mark": {"content_id": spare["content_id"], "watchlist": True, "profile": "prof-kids"}}, host="127.0.0.1")
+        self.assertEqual(spare["content_id"], self.every("/api/v2/watchlist?limit=200", self.KIDS)[0]["content_id"])   # newest first
+
+    def test_a_profiles_read_can_be_refused_and_is_counted(self):
+        before = self.call("/__harness/silo-native", host="127.0.0.1")[1]["profiles_refused"]
+        self.modes(native_profiles_refuse=503)
+        self.problem(self.call("/api/v2/profiles", token=self.tok), 503, "dependency_unavailable")
+        self.assertEqual(before + 1, self.call("/__harness/silo-native", host="127.0.0.1")[1]["profiles_refused"])
+        self.assertEqual(200, self.get("/api/v2/watchlist?limit=5", self.tok, self.KIDS)[0])   # the rest is answered
+        self.modes(native_profiles_refuse=0)
+        self.assertEqual(200, self.call("/api/v2/profiles", token=self.tok)[0])
+
+    def test_the_new_modes_are_settable_by_a_run(self):
+        self.assertTrue({"native_profiles_refuse", "native_watchlist_seed"} <= set(server.SILO_DEFAULTS))
+        self.assertEqual((0, 0), (server.SILO_DEFAULTS["native_profiles_refuse"], server.SILO_DEFAULTS["native_watchlist_seed"]))
+
+
 class CompatCounterTests(Native):
     def test_native_requests_count_nothing_and_every_layer_request_and_probe_is_counted(self):
         began = time.time()
@@ -1458,6 +1725,143 @@ class CompatCounterTests(Native):
         self.addCleanup(srv.log_file.close)
         self.addCleanup(srv.httpd.server_close)
         self.assertNotIn("silo_compat", srv.summary())
+
+
+# ------------------------------------------------------------------------------------------------ Nixie 1.12 (silo, B7): Seasonal Picks
+
+class SeasonalPicksTests(Native):
+    def setUp(self):
+        self.tok = self.token()
+
+    def row(self):
+        return self.get("/api/v2/home/sections/%s/items?image_size=small" % silonative_seasonal.SECTION_SEASONAL, self.tok)[1]
+
+    def test_the_holidays_the_rows_and_the_row_in_season(self):
+        themes = self.get("/api/v2/sections/seasonal-themes", self.tok)[1]
+        self.assertEqual(12, themes["max_custom_holidays"])
+        by_key = {t["key"]: t for t in themes["themes"]}
+        self.assertEqual(("12-01", "12-31", "Christmas Favorites"), (by_key["christmas"]["start"], by_key["christmas"]["end"], by_key["christmas"]["vibes"][0]["title"]))
+        self.assertNotIn("start", by_key["easter"])   # a holiday that moves has no window
+        rows = self.get("/api/v2/profile/sections/settings", self.tok)[1]["items"]
+        self.assertEqual([silonative_seasonal.SECTION_SEASONAL], [r["id"] for r in rows if r["section_type"] == "seasonal_themed"])
+        self.modes(native_seasonal="christmas")
+        row = self.row()
+        self.assertEqual(("seasonal_themed", "Christmas Favorites", "home.section.seasonal.christmas.favorites"), (row["section_type"], row["title"], row["title_key"]))
+        self.assertTrue(row["items"])
+        self.assertTrue(all(c["type"] in ("movie", "series") and c["content_id"] for c in row["items"]))
+        self.assertEqual(row["items"], self.row()["items"])   # the same picks each read
+        self.assertEqual(3, len(self.get("/api/v2/home/sections/%s/items?item_limit=3" % silonative_seasonal.SECTION_SEASONAL, self.tok)[1]["items"]))
+
+    def test_out_of_season_an_admins_title_and_no_holidays_route(self):
+        self.modes(native_seasonal="none")
+        row = self.row()
+        self.assertEqual(([], "Seasonal Picks", "home.section.seasonalPicks"), (row["items"], row["title"], row["title_key"]))   # the QA server's
+        self.srv.silo["native_seasonal"] = "untitled:halloween"
+        row = self.row()
+        self.assertEqual(("Holiday Picks", False), (row["title"], "title_key" in row))
+        self.assertTrue(row["items"])
+        self.srv.silo["native_seasonal"] = "off"
+        self.problem(self.get("/api/v2/sections/seasonal-themes", self.tok), 404, "not_found")
+
+    def test_silos_windows_by_date_with_a_short_holiday_first(self):
+        import datetime
+        at = lambda m, d: datetime.datetime(2026, m, d, 12, tzinfo=datetime.timezone.utc)   # noqa: E731
+        self.assertEqual(("halloween", None), silonative_seasonal.in_season(self.srv, at(10, 31)))
+        self.assertEqual(("thanksgiving", None), silonative_seasonal.in_season(self.srv, at(11, 25)))
+        self.assertEqual(("christmas", None), silonative_seasonal.in_season(self.srv, at(12, 4)))
+        self.assertEqual(("new_year", None), silonative_seasonal.in_season(self.srv, at(12, 31)))   # the short holiday first
+        self.assertEqual((None, None), silonative_seasonal.in_season(self.srv, at(11, 10)))
+
+    def test_the_routes_are_profile_scoped_and_take_only_their_keys(self):
+        self.problem(self.call("/api/v2/sections/seasonal-themes", token=self.tok, headers={}), 422, "validation_failed")
+        self.problem(self.get("/api/v2/sections/seasonal-themes?limit=5", self.tok), 422, "validation_failed")
+        self.assertEqual(200, self.get("/api/v2/profile/sections/settings?scope=home", self.tok)[0])
+
+
+class RatingsTests(Native):
+    """Nixie 1.12 (silo, B4): /api/v2/ratings as the QA server answered it (2026-12-04): a film's or a show's 1-10, PUT and DELETE 204,
+    GET of one not rated 404, a season's or an episode's 404, the list newest first in pages, each profile its own."""
+
+    def setUp(self):
+        self.tok = self.token()
+        self.film_item, self.film_cid = self.film(3)
+        self.show_item, self.show_cid = self.film(1, "series")
+        self.srv.native_ratings.clear()
+
+    def put(self, cid, rating, headers=MAIN):
+        return self.call("/api/v2/ratings/" + urllib.parse.quote(cid, safe=""), "PUT", {"rating": rating}, token=self.tok, headers=headers)
+
+    def test_a_rating_is_set_read_replaced_and_cleared(self):
+        self.problem(self.get("/api/v2/ratings/" + self.film_cid, self.tok), 404, "not_found")
+        self.assertEqual(204, self.put(self.film_cid, 7)[0])
+        status, entry, _ = self.get("/api/v2/ratings/" + self.film_cid, self.tok)
+        self.assertEqual((200, self.film_cid, 7), (status, entry["item_id"], entry["rating"]))
+        self.assertRegex(entry["rated_at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$")
+        self.assertEqual(204, self.put(self.film_cid, 9)[0])
+        self.assertEqual(9, self.get("/api/v2/ratings/" + self.film_cid, self.tok)[1]["rating"])
+        self.assertEqual(204, self.call("/api/v2/ratings/" + self.film_cid, "DELETE", token=self.tok, headers=MAIN)[0])
+        self.problem(self.get("/api/v2/ratings/" + self.film_cid, self.tok), 404, "not_found")
+        self.assertEqual(204, self.call("/api/v2/ratings/" + self.film_cid, "DELETE", token=self.tok, headers=MAIN)[0])   # not rated: 204 still
+
+    def test_scores_outside_1_to_10_and_other_keys_are_422(self):
+        for bad in (0, 11, -1, 7.5, "7", True, None):
+            self.problem(self.put(self.film_cid, bad), 422, "validation_failed")
+        body = self.problem(self.call("/api/v2/ratings/" + self.film_cid, "PUT", {"rating": 5, "Rating": 5}, token=self.tok, headers=MAIN),
+                            422, "validation_failed")
+        self.assertEqual("body.Rating", body["errors"][0]["location"])
+        self.assertEqual({}, self.srv.native_ratings.get("prof-main", {}))
+
+    def test_a_season_or_an_episode_is_404_and_a_show_is_rated(self):
+        ep, ep_cid = self.episode(1, 0)
+        self.problem(self.put(ep_cid, 6), 404, "not_found")
+        self.problem(self.put("season-tmdb-1-1", 6), 404, "not_found")
+        self.problem(self.put("movie-tmdb-does-not-exist", 6), 404, "not_found")
+        self.assertEqual(204, self.put(self.show_cid, 8)[0])
+
+    def test_the_list_is_newest_first_in_pages_with_a_checked_limit(self):
+        cids = [self.film(n)[1] for n in range(5)]
+        for n, cid in enumerate(cids):
+            self.assertEqual(204, self.put(cid, n + 1)[0])
+        self.put(cids[0], 10)   # rated again: newest
+        status, page1, _ = self.get("/api/v2/ratings?limit=2", self.tok)
+        self.assertEqual(200, status)
+        self.assertEqual([(cids[0], 10), (cids[4], 5)], [(e["item_id"], e["rating"]) for e in page1["items"]])
+        self.assertEqual({"item_id", "rating", "rated_at"}, set(page1["items"][0]))
+        self.assertTrue(page1["page"]["has_more"])
+        seen = [e["item_id"] for e in page1["items"]]
+        cursor = page1["page"]["next_cursor"]
+        while cursor:
+            page = self.get("/api/v2/ratings?limit=2&cursor=" + urllib.parse.quote(cursor), self.tok)[1]
+            seen += [e["item_id"] for e in page["items"]]
+            cursor = page["page"].get("next_cursor") if page["page"]["has_more"] else None
+        self.assertEqual([cids[0], cids[4], cids[3], cids[2], cids[1]], seen)
+        for limit in (0, 201, "x"):
+            self.problem(self.get("/api/v2/ratings?limit=%s" % limit, self.tok), 422, "validation_failed")
+        self.problem(self.get("/api/v2/ratings?Limit=5", self.tok), 422, "validation_failed")
+        self.assertEqual(200, self.get("/api/v2/ratings?limit=200", self.tok)[0])
+
+    def test_each_profile_has_its_own_and_one_is_needed(self):
+        self.modes(native_profiles="pin")
+        self.put(self.film_cid, 9)
+        proof = self.call("/api/v2/profiles/prof-locked/verify-pin", "POST", {"pin": "1234"}, token=self.tok)[1]["profile_token"]
+        locked = {"X-Profile-Id": "prof-locked", "X-Profile-Token": proof}
+        self.assertEqual([], self.get("/api/v2/ratings", self.tok, headers=locked)[1]["items"])
+        self.assertEqual(204, self.put(self.film_cid, 2, headers=locked)[0])
+        self.assertEqual([(self.film_cid, 9)], [(e["item_id"], e["rating"]) for e in self.get("/api/v2/ratings", self.tok)[1]["items"]])
+        self.assertEqual([(self.film_cid, 2)], [(e["item_id"], e["rating"]) for e in self.get("/api/v2/ratings", self.tok, headers=locked)[1]["items"]])
+        self.problem(self.get("/api/v2/ratings", self.tok, headers={"X-Profile-Id": "prof-locked"}), 403, "profile_verification_required")
+        body = self.problem(self.call("/api/v2/ratings", token=self.tok), 422, "validation_failed")   # no profile: profile_scoped
+        self.assertEqual("header.x-profile-id", body["errors"][0]["location"])
+
+    def test_down_is_503_on_every_ratings_route_and_the_log_names_them(self):
+        self.modes(native_ratings="down")
+        self.problem(self.get("/api/v2/ratings", self.tok), 503, "service_unavailable")
+        self.problem(self.put(self.film_cid, 5), 503, "service_unavailable")
+        self.srv.silo["native_ratings"] = "on"
+        self.assertEqual(204, self.put(self.film_cid, 5)[0])
+        with open(os.path.join(self.tmp, "out", "requests.jsonl"), encoding="utf-8") as f:
+            log = [json.loads(line) for line in f]
+        self.assertIn("native-ratings", {e.get("route") for e in log})
 
 
 if __name__ == "__main__":

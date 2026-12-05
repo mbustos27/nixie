@@ -53,6 +53,10 @@
             <Border x:Name="WatchedMark" Style="{StaticResource NixieWatchedBadgeStyle}" Visibility="Collapsed">
                 <FontIcon Style="{StaticResource NixieWatchedGlyphStyle}" />
             </Border>
+            <!--  1.12 (B6): "On your watchlist", bottom left; a Silo sign-in only (its item set in ApplyUserData: controls:WatchlistMark)  -->
+            <Border x:Name="WatchlistBadge" Style="{StaticResource NixieWatchlistBadgeStyle}" Margin="8,8,8,18">
+                <FontIcon Style="{StaticResource NixieWatchlistGlyphStyle}" />
+            </Border>
             <!--  in progress: the accent on a dark track as tall as the bar, along the foot  -->
             <Grid
                 x:Name="ProgressTrack"
@@ -162,12 +166,24 @@
         </StackPanel>
 
         <!--  1.6 colpage: the list form's state at the line's end ("Watched", "45% watched", "5 left"), in the kicker's peach  -->
-        <TextBlock
-            x:Name="StateText"
+        <StackPanel
             Grid.Column="2"
             Margin="16,0,0,0"
             VerticalAlignment="Center"
-            Style="{StaticResource EditorialKickerTextBlockStyle}"
-            Visibility="Collapsed" />
+            Spacing="2">
+            <TextBlock
+                x:Name="StateText"
+                HorizontalAlignment="Right"
+                Style="{StaticResource EditorialKickerTextBlockStyle}"
+                Visibility="Collapsed" />
+            <!--  1.12 bug hunt (q3): "On your watchlist" in words, as the state is (a Silo sign-in only; set in ApplyUserData: controls:WatchlistMark)  -->
+            <TextBlock
+                x:Name="WatchlistText"
+                HorizontalAlignment="Right"
+                AutomationProperties.AccessibilityView="Raw"
+                Style="{StaticResource EditorialKickerTextBlockStyle}"
+                Text="On your watchlist"
+                Visibility="Collapsed" />
+        </StackPanel>
     </Grid>
 </UserControl>

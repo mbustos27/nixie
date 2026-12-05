@@ -359,6 +359,39 @@ public sealed class ItemMenuTests
 		Assert.Contains("ContinueWatchingRows.RowOf(dto)?.Remove(dto)", code);
 	}
 
+	// Nixie 1.12 (silo, B8): Silo's hide, only where the caller says the card can hide its show (Home's two rows, on Silo), and only on an
+	// episode of a show; its words say the whole effect
+	[Theory]
+	[InlineData(BaseItemDto_Type.Episode, true, true)]
+	[InlineData(BaseItemDto_Type.Episode, false, false)] // a Jellyfin server, or a card off Home
+	[InlineData(BaseItemDto_Type.Movie, true, false)]
+	[InlineData(BaseItemDto_Type.Series, true, false)]
+	public void HideShow_IsOffered_OnlyOnAnEpisodeWhoseCardCanHideItsShow(BaseItemDto_Type type, bool canHide, bool offered)
+	{
+		var item = Item(type, position: 100);
+		item.SeriesId = Guid.NewGuid();
+
+		var entries = ItemMenu.For(item, Viewer, includePlay: true, canEditSegments: false, hideShow: canHide).SelectMany(x => x).ToList();
+
+		Assert.Equal(offered, entries.Any(x => x.Command == ItemMenuCommand.HideShow));
+		if (offered)
+		{
+			var hide = entries.Single(x => x.Command == ItemMenuCommand.HideShow);
+			Assert.Equal(("Hide show from Continue watching and Next up", ItemMenu.HideShowDetail), (hide.Text, hide.Detail));
+			Assert.Contains("until you watch an episode of it again", hide.Detail, StringComparison.OrdinalIgnoreCase);
+			Assert.Contains("dropped", hide.Detail, StringComparison.Ordinal);
+			Assert.DoesNotContain("Jellyfin", hide.Text + hide.Detail, StringComparison.OrdinalIgnoreCase);
+			Assert.DoesNotContain("your server", hide.Detail, StringComparison.OrdinalIgnoreCase);
+		}
+
+		// an episode with no show has nothing to hide
+		item.SeriesId = null;
+		Assert.DoesNotContain(ItemMenu.For(item, Viewer, true, false, hideShow: true).SelectMany(x => x), x => x.Command == ItemMenuCommand.HideShow);
+	}
+
+	// the converter's part (the entry asked of Home, the hide run through it) is FluentFin.Tests' HideShowMenuTests; its help text on the
+	// menu item and every theme's Undo focus are the basics gate's (silo112-hide, in the four themes): behaviour, not source text (the review)
+
 	[Fact]
 	public void OnlyCards_AskForPlay()
 	{

@@ -14,6 +14,7 @@ namespace FluentFin.Core.Tests;
 /// greedy novelty rule, the type caps and ten slots, the date seeds (the same all day, a new one tomorrow; themes by the
 /// week), and Home's rows from it.
 /// </summary>
+[Collection(TimedAloneCollection.Name)] // 1.12: timed at real shape, alone
 public sealed class CollectionLineupTests(ITestOutputHelper output)
 {
 	// a Tuesday in California: the local date is what counts (SmartCollectionCatalog.Now)

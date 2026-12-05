@@ -26,6 +26,15 @@
 #   images-saved  (S9) Home's pictures shown, then a restart after every signature expired, with Silo's Home and catalog answers
 #            held 20 s (so what shows is the saved Home alone): its cards show the same pictures at once (Nixie's own cache, by the
 #            pictures' stable addresses), no picture link asked, none left broken
+#   hide     (1.12, B8) "Hide show from Continue watching and Next up" (the menu key) on a Next up entry, then on a Continue watching
+#            one, in every theme: its help text; the show leaves Home, the notice says the whole effect, one dismissal PUT on the
+#            row's surface, nothing else written, the keyboard kept on Home's entries; Undo (Enter on it, then a click): back, one DELETE,
+#            the keyboard back on the show's entry after the Enter (manifest\silo112-hide.psd1). 1.12 (the 1.12 bug hunt): then the
+#            gamepad only: Y undoes it (the keyboard on the show's entry again); D-pad Down reaches the notice's Undo, Up goes back, A
+#            undoes; and two notices (the hide, then a film off the watchlist from Home's row): apart, Ctrl+Z the newer's, Y the older's
+#   collections-order (1.12, the bug hunt's m8) Collections' "The server's collections" row in Silo's own order: each library's
+#            collections as collections/server lists them (the order the server's owner set, not the names'), then the profile's own
+#            as collections lists them; collections/server read by the app and answered (manifest\silo112-collections.psd1)
 #   images-heroes (S9, the review) Home's hero and a film page's hero show their backdrops, opaque: the heroes fade in on ImageOpened,
 #            and a Silo picture is filled after it is attached (SetSourceAsync); read through the dev build's hook (HarnessPointer kind 10)
 # Every case ends with Test-SiloZeroCompat (silo111-common.ps1). A case whose control the app doesn't have yet fails, naming it:
@@ -63,6 +72,300 @@ function Sx-Cid([string]$Name, [string]$Kind = 'movie') {
     [void](Invoke-RestMethod -Method Post -Uri "$own/api/v2/auth/logout" -Headers @{ Authorization = $h.Authorization } -TimeoutSec 10)
     $login = $null; $h = $null
     @($found.items | Where-Object { $_.title -eq $Name } | ForEach-Object { $_.content_id }) | Select-Object -First 1
+}
+
+function Sx-WebRead([string]$Path) {
+    # (1.12, B8) a read of Silo's own API as the fake account (the harness's own native session, never the app's), signed out at once
+    $own = $script:serverUrl -replace '127\.0\.0\.1', 'localhost'
+    $creds = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\..\ui-harness\fakeserver\credentials.json') -Raw -Encoding utf8 | ConvertFrom-Json
+    $login = Invoke-RestMethod -Method Post -Uri "$own/api/v2/auth/login" -ContentType 'application/json' -TimeoutSec 10 -Body (@{ username = $creds.username; password = $creds.password } | ConvertTo-Json)
+    $h = @{ Authorization = "Bearer $($login.access_token)"; 'X-Profile-Id' = 'prof-main' }
+    try { Invoke-RestMethod -Uri "$own$Path" -Headers $h -TimeoutSec 20 }
+    finally {
+        [void](Invoke-RestMethod -Method Post -Uri "$own/api/v2/auth/logout" -Headers @{ Authorization = $h.Authorization } -TimeoutSec 10)
+        $login = $null; $h = $null
+    }
+}
+
+function Sx-RowTileNames([string]$Row) {
+    # (1.12, m8) the names of a Collections row's tiles, left to right: its list (ShelfRow names it after the row) holds buttons named
+    # "<name>, collection, <what it holds>"; in view or not
+    $sxList = Find-Ui -Name $Row -Type 'List' -OffscreenToo
+    if (-not $sxList) { return @() }
+    $sxBtn = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
+    @($sxList.FindAll([System.Windows.Automation.TreeScope]::Descendants, $sxBtn) | ForEach-Object {
+            try { [pscustomobject]@{ X = $_.Current.BoundingRectangle.X; Name = [string]$_.Current.Name } } catch { }
+        } | Where-Object { $_.Name -match '^.+?, collection(, |$)' } | Sort-Object X | ForEach-Object { $_.Name -replace '^(.+?), collection(, .*)?$', '$1' })
+}
+
+function Sx-IsEpisodeOf([string]$Name, [string]$Show) {
+    # (1.12, B8) an episode's card, sign entry or Up next line of the show: its name is the show, then the episode ("A Signal in Winter,
+    # season 1 episode 5, ..." on a card; "A Signal in Winter S1 E5 ..." on DriveIn's sign and Editorial's lines). Not the show's own card
+    # (a New in row's), nor a hero's Play or More info
+    $Name -match ('^' + [regex]::Escape($Show) + '(, season \d+ episode \d+| S\d+ E\d+)')
+}
+
+function Sx-HomeEntry([string]$Show) {
+    # (1.12, B8) the show's episode on Home, in every theme: a row's card (a list item: Classic's and DriveIn's BaseItemDtoCard, Cinematic's
+    # CinematicStill), DriveIn's sign entry or Editorial's Up next line (buttons); in view or not
+    $sxOne = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)
+    $sxTwo = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
+    @([OffscreenUi]::Where($script:hwnd, $script:ui.Id, (New-Object System.Windows.Automation.OrCondition($sxOne, $sxTwo))) |
+        Where-Object { try { Sx-IsEpisodeOf ([string]$_.Cached.Name) $Show } catch { $false } }) | Select-Object -First 1
+}
+
+function Sx-FindEntry([string]$Show) {
+    # (1.12, B8) the show's entry, the page scrolled down a step at a time until it is there (Cinematic's and DriveIn's rows are below a
+    # hero or a lot, unrealised until scrolled to); left where it was found
+    foreach ($sxStep in 0, 25, 50, 75, 100) {
+        [void][OffscreenUi]::ScrollPage($script:hwnd, $script:ui.Id, $sxStep)
+        $sxAt = Wait-Until { Sx-HomeEntry $Show } -Seconds $(if ($sxStep -eq 0) { 20 } else { 3 }) -PollMs 300
+        if ($sxAt) { return $sxAt }
+    }
+    # a long row (Cinematic's Up next: Continue watching, then Next up) realises its cards as they come into view: along it by the keyboard
+    # (Right), as a user goes, from its first card
+    foreach ($sxRow in @('Up next', 'Continue watching', 'Next up')) {
+        $sxList = Find-Ui -Name $sxRow -Type 'List' -OffscreenToo
+        if (-not $sxList) { continue }
+        $sxCond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)
+        $sxFirst = $sxList.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $sxCond)
+        if (-not $sxFirst) { continue }
+        [void][OffscreenUi]::SetFocus($sxFirst)
+        Start-Sleep -Milliseconds 300
+        for ($sxI = 0; $sxI -lt 60; $sxI++) {
+            if ($sxAt = Sx-HomeEntry $Show) { return $sxAt }
+            Key 0x27
+            Start-Sleep -Milliseconds 150
+        }
+    }
+    $null
+}
+
+function Sx-Focused {
+    # (1.12, B8) what has the keyboard: its name and class ('' when nothing in the window has it)
+    $sxCond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::HasKeyboardFocusProperty, $true)
+    $sxEl = @([OffscreenUi]::Where($script:hwnd, $script:ui.Id, $sxCond) | Where-Object { try { $_.Cached.ControlType -ne [System.Windows.Automation.ControlType]::Window } catch { $false } })[0]
+    if ($sxEl) { [pscustomobject]@{ Name = [string]$sxEl.Cached.Name; Class = [string]$sxEl.Cached.ClassName } } else { [pscustomobject]@{ Name = ''; Class = '' } }
+}
+
+function Sx-UnderWay {
+    # (1.12, B8) a show under way in Continue watching that no theme shows on its hero or screen (they show the section's first in-progress
+    # card): the next in-progress episode's show, from the harness's own native read of Home's section
+    $sxSections = Sx-WebRead '/api/v2/home/sections?image_size=small'
+    $sxCw = @($sxSections.sections | Where-Object { $_.section_type -eq 'continue_watching' })[0]
+    if (-not $sxCw) { return $null }
+    $sxItems = @((Sx-WebRead "/api/v2/home/sections/$($sxCw.id)/items?image_size=small").items | Where-Object { $_.item_source -eq 'in_progress' })
+    @($sxItems | Select-Object -Skip 1 | Where-Object { $_.type -eq 'episode' -and $_.series_title } | ForEach-Object { [string]$_.series_title }) | Select-Object -First 1
+}
+
+function Sx-HideCase([string]$Show, [string]$Surface, [bool]$KeyUndo, [string]$Tag) {
+    # (1.12, B8) one hide and its Undo, in the theme the job runs: the show's entry, the menu key, the entry's words and help text; chosen:
+    # every entry of the show leaves Home at once, the notice says the whole effect (the review's Major), one dismissal PUT on the row's
+    # surface and nothing else written, the keyboard left on Home's entries (not the page's top), no page opened. Undo: by the keyboard on
+    # the notice (Enter on its Undo; the keyboard goes back to the show's entry) or invoked; the entry back, one DELETE
+    $sxAt0 = Sx-FindEntry $Show
+    S111-Check $sxCase "$Tag`: the show's entry is on Home" ([bool]$sxAt0) "$Show"
+    if (-not $sxAt0) { return }
+    [void][OffscreenUi]::SetFocus($sxAt0)
+    Start-Sleep -Milliseconds 400
+    Key 0x5D                                                             # the menu key on the entry: its menu
+    $sxItem = Wait-Ui -Name 'Hide show from Continue watching and Next up' -Type 'MenuItem' -Seconds 5
+    $sxHelp = if ($sxItem) { $sxItem.Current.HelpText } else { '' }
+    S111-Check $sxCase "$Tag`: the entry's menu has ""Hide show from Continue watching and Next up"", its help text saying until when and the watch service" `
+        ([bool]$sxItem -and $sxHelp -eq 'Until you watch an episode of it again. If a watch service is connected with dropped-show sync on, the server may tell it you dropped the show.') `
+        $(if ($sxItem) { "on '$($sxAt0.Current.Name)'; help text: $sxHelp" } else { "no such entry on '$($sxAt0.Current.Name)'" })
+    Shot "silo112-hide-$Tag-menu"
+    if (-not $sxItem) { Key 0x1B; return }
+
+    $sxAt = Get-Epoch
+    [void](Invoke-Element $sxItem)
+    $sxGone = Wait-Until { if (-not (Sx-HomeEntry $Show)) { $true } } -Seconds 10 -PollMs 200
+    $sxWords = "$Show is hidden from Continue watching and Next up until you watch it again. If a watch service is connected, Silo may tell it you dropped the show."
+    $sxSaid = Wait-Ui -Name $sxWords -Type 'Text' -Seconds 5
+    $sxPut = @(S111-Requests 'native-dismissal' $sxAt)
+    $sxOther = @(Get-Requests $sxAt | Where-Object { $_.method -ne 'GET' -and $_.route -ne 'native-dismissal' -and $_.route -like 'native*' })
+    S111-Check $sxCase "$Tag`: chosen, the show leaves Home at once, the notice says the whole effect, one dismissal (PUT $Surface, 204), nothing else written" `
+        ([bool]$sxGone -and [bool]$sxSaid -and $sxPut.Count -eq 1 -and $sxPut[0].method -eq 'PUT' -and $sxPut[0].status -eq 204 -and "$($sxPut[0].path)" -like "*/home/dismissals/$Surface/*" -and $sxOther.Count -eq 0) `
+        ("gone {0}; notice {1}; {2} dismissal(s){3}; other writes: {4}" -f [bool]$sxGone, [bool]$sxSaid, $sxPut.Count, $(if ($sxPut.Count) { " $($sxPut[0].method) $($sxPut[0].path) $($sxPut[0].status)" } else { '' }), (@($sxOther | ForEach-Object { "$($_.method) $($_.path)" }) -join ', '))
+    # the keyboard stays on Home's entries (the one that took the hidden one's place), not thrown to the page's top or nowhere
+    Start-Sleep -Milliseconds 900
+    $sxF = Sx-Focused
+    S111-Check $sxCase "$Tag`: the keyboard stays on Home's entries (a card, a sign entry or a line), not the show's" `
+        ($sxF.Class -in @('BaseItemDtoCard', 'CinematicStill', 'Button') -and $sxF.Name -and -not $sxF.Name.StartsWith($Show) -and $sxF.Name -notmatch '^(Play|Resume|More info|Undo|Close)') `
+        ("on '{0}' [{1}]" -f $sxF.Name, $sxF.Class)
+    # still Home, read where the page is (Sx-HomeRows would scroll it to the top)
+    $sxRows = @($sxRowNames | ForEach-Object { Find-Ui -Name $_ -Contains } | Where-Object { $_ })
+    S111-Check $sxCase "$Tag`: no page opened (still Home)" (-not (Find-Ui -Name 'Full details' -Type 'Button' -Contains) -and ($sxRows.Count -ge 1 -or [bool]$sxSaid))
+    Shot "silo112-hide-$Tag-hidden"
+
+    $sxUndo = Wait-Ui -Name 'Undo' -Type 'Button' -Seconds 5
+    $sxUAt = Get-Epoch
+    if ($sxUndo -and $KeyUndo) {
+        [void][OffscreenUi]::SetFocus($sxUndo)
+        Start-Sleep -Milliseconds 300
+        $sxOn = (Sx-Focused).Name
+        Key 0x0D                                                         # Enter on the notice's Undo
+    }
+    elseif ($sxUndo) { [void](Invoke-Element $sxUndo); $sxOn = '' }
+    $sxBack = Wait-Until { Sx-HomeEntry $Show } -Seconds 10 -PollMs 200
+    $sxDel = @(S111-Requests 'native-dismissal' $sxUAt)
+    S111-Check $sxCase "$Tag`: Undo$(if ($KeyUndo) { ' (Enter, the keyboard on it)' }): the show's entry is back, one dismissal DELETE (204)" `
+        ([bool]$sxUndo -and (-not $KeyUndo -or $sxOn -eq 'Undo') -and [bool]$sxBack -and $sxDel.Count -eq 1 -and $sxDel[0].method -eq 'DELETE' -and $sxDel[0].status -eq 204) `
+        ("Undo {0}; the keyboard on '{1}' before; back {2}; {3} request(s)" -f [bool]$sxUndo, $sxOn, [bool]$sxBack, $sxDel.Count)
+    if ($KeyUndo) {
+        Start-Sleep -Milliseconds 900
+        $sxF = Sx-Focused
+        S111-Check $sxCase "$Tag`: the keyboard went back with the show's entry (the notice it was on is gone)" (Sx-IsEpisodeOf $sxF.Name $Show) ("on '{0}' [{1}]" -f $sxF.Name, $sxF.Class)
+    }
+    Shot "silo112-hide-$Tag-undone"
+}
+
+function Sx-Hide([string]$Show, [string]$Tag) {
+    # (1.12) the show hidden by its entry's menu (the menu key, then the entry, as Sx-HideCase checks it in full): true once every entry
+    # of it left Home
+    $sxAt0 = Sx-FindEntry $Show
+    if (-not $sxAt0) { S111-Check $sxCase "$Tag`: the show's entry is on Home" $false "$Show"; return $false }
+    [void][OffscreenUi]::SetFocus($sxAt0)
+    Start-Sleep -Milliseconds 400
+    Key 0x5D
+    $sxItem = Wait-Ui -Name 'Hide show from Continue watching and Next up' -Type 'MenuItem' -Seconds 5
+    if (-not $sxItem) { Key 0x1B; S111-Check $sxCase "$Tag`: the entry's menu offers the hide" $false "on '$($sxAt0.Current.Name)'"; return $false }
+    [void](Invoke-Element $sxItem)
+    [bool](Wait-Until { if (-not (Sx-HomeEntry $Show)) { $true } } -Seconds 10 -PollMs 200)
+}
+
+function Sx-Undone([string]$Show, [double]$Since) {
+    # (1.12) after an Undo of the hide: the show's entry back on Home, and the dismissal requests since (one DELETE, 204, is right)
+    $sxBack = [bool](Wait-Until { Sx-HomeEntry $Show } -Seconds 10 -PollMs 200)
+    [void](S111-Wait 'native-dismissal' $Since 5)
+    Start-Sleep -Milliseconds 900                                       # a second request would be logged by now
+    $sxDel = @(S111-Requests 'native-dismissal' $Since)
+    [pscustomobject]@{ Back = $sxBack; Ok = ($sxBack -and $sxDel.Count -eq 1 -and $sxDel[0].method -eq 'DELETE' -and $sxDel[0].status -eq 204)
+        Said = ("back {0}; {1} dismissal request(s){2}" -f $sxBack, $sxDel.Count, $(if ($sxDel.Count) { ': ' + (@($sxDel | ForEach-Object { "$($_.method) $($_.status)" }) -join ', ') } else { '' })) }
+}
+
+function Sx-DownToNotice([int]$Most = 30) {
+    # (1.12, BH-112-M2) the gamepad's D-pad Down, a press at a time, until the keyboard is on a notice's Undo (from the bottom row: there
+    # is no other way down to it with a gamepad); the presses it took, or 0 when it never got there
+    for ($sxI = 1; $sxI -le $Most; $sxI++) {
+        Key 0xCC                                                         # D-pad Down
+        Start-Sleep -Milliseconds 200
+        if ((Sx-Focused).Name -eq 'Undo') { return $sxI }
+    }
+    0
+}
+
+function Sx-HidePad([string]$Show, [string]$Tag) {
+    # (1.12, the 1.12 bug hunt's BH-112-M2 and m2) the show hidden, then the gamepad only, in the job's theme. Y with the keyboard where the
+    # hide left it (a neighbour's entry): the show back, one DELETE, the keyboard on the show's entry. Hidden again: D-pad Down reaches the
+    # notice's Undo from the bottom row, D-pad Up goes back to the row, Down again and A: back, one DELETE, the keyboard on its entry
+    if (-not (Sx-Hide $Show $Tag)) { S111-Check $sxCase "$Tag`: hidden by its menu" $false "$Show"; return }
+    Start-Sleep -Milliseconds 900
+    $sxFrom = Sx-Focused
+    $sxAt = Get-Epoch
+    Key 0xC6                                                             # the gamepad's Y
+    $sxGot = Sx-Undone $Show $sxAt
+    Start-Sleep -Milliseconds 600
+    $sxF = Sx-Focused
+    S111-Check $sxCase "$Tag`: the gamepad's Y, with the keyboard where the hide left it: the show is back, one dismissal DELETE (204), the keyboard on the show's entry" `
+        ($sxGot.Ok -and (Sx-IsEpisodeOf $sxF.Name $Show)) ("Y on '{0}' [{1}]; {2}; then the keyboard on '{3}' [{4}]" -f $sxFrom.Name, $sxFrom.Class, $sxGot.Said, $sxF.Name, $sxF.Class)
+    Shot "silo112-hide-$Tag-y"
+
+    if (-not (Sx-Hide $Show $Tag)) { S111-Check $sxCase "$Tag`: hidden again by its menu" $false "$Show"; return }
+    $sxT0 = Get-Date
+    $sxPresses = Sx-DownToNotice
+    $sxSecs = [math]::Round(((Get-Date) - $sxT0).TotalSeconds, 1)
+    S111-Check $sxCase "$Tag`: D-pad Down, a press at a time, reaches the notice's Undo (from the bottom row)" ($sxPresses -gt 0) ("{0} press(es) in {1} s; the keyboard on '{2}'" -f $sxPresses, $sxSecs, (Sx-Focused).Name)
+    if ($sxPresses -le 0) { Key 0xC6; [void](Sx-Undone $Show (Get-Epoch)); return }
+    Shot "silo112-hide-$Tag-down"
+    Key 0xCB                                                             # D-pad Up: back where it came from
+    Start-Sleep -Milliseconds 500
+    $sxRow = Sx-Focused
+    S111-Check $sxCase "$Tag`: D-pad Up from the notice goes back to the bottom row's entry" `
+        ($sxRow.Class -in @('BaseItemDtoCard', 'CinematicStill', 'Button', 'EditorialPoster') -and $sxRow.Name -and $sxRow.Name -notmatch '^(Undo|Close)') ("on '{0}' [{1}]" -f $sxRow.Name, $sxRow.Class)
+    Key 0xCC                                                             # D-pad Down: from the bottom row, straight onto it
+    Start-Sleep -Milliseconds 400
+    $sxOn = (Sx-Focused).Name
+    S111-Check $sxCase "$Tag`: D-pad Down from the bottom row goes straight to the notice's Undo" ($sxOn -eq 'Undo') "on '$sxOn'"
+    $sxAt = Get-Epoch
+    Key 0xC3                                                             # A on it
+    $sxGot = Sx-Undone $Show $sxAt
+    Start-Sleep -Milliseconds 600
+    $sxF = Sx-Focused
+    S111-Check $sxCase "$Tag`: A on the notice's Undo: the show is back, one dismissal DELETE (204), the keyboard on the show's entry" `
+        ($sxGot.Ok -and (Sx-IsEpisodeOf $sxF.Name $Show)) ("{0}; then the keyboard on '{1}' [{2}]" -f $sxGot.Said, $sxF.Name, $sxF.Class)
+    Shot "silo112-hide-$Tag-a"
+}
+
+function Sx-WatchlistCard([string]$Film) {
+    # (1.12) the film's card in Home's "Your watchlist" row (not its card in another row), in view or not
+    $sxRow = Find-Ui -Name 'Your watchlist' -Type 'List' -OffscreenToo
+    if (-not $sxRow) { $sxRow = Find-Ui -Name 'Your watchlist' -OffscreenToo }
+    if (-not $sxRow) { return $null }
+    $sxCond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)
+    @($sxRow.FindAll([System.Windows.Automation.TreeScope]::Descendants, $sxCond) | Where-Object { try { $_.Current.Name -like "$Film,*" } catch { $false } }) | Select-Object -First 1
+}
+
+function Sx-TwoNotices([string]$Show, [string]$Film) {
+    # (1.12, the 1.12 bug hunt's m9) Home's notice (a hide) and then the window's (a film taken off the watchlist from Home's row): the two
+    # apart, the window's above; Ctrl+Z undoes the newer (the watchlist's: one PUT, no dismissal request), then Y the older (the hide's: one
+    # DELETE). Before: Ctrl+Z undid the hide and the two notices were drawn in the same spot
+    $sxCid = Sx-Cid $Film 'movie'
+    S111-Check $sxCase 'm9: the fake names the film' ([bool]$sxCid) "$Film"
+    if (-not $sxCid) { return }
+    [void](Invoke-Server '/__harness/silo-native' 'POST' @{ mark = @{ content_id = $sxCid; watchlist = $true } })
+    $sxCard = Wait-Until { Sx-WatchlistCard $Film } -Seconds 20 -PollMs 300
+    S111-Check $sxCase "m9: Home's ""Your watchlist"" row has the film (put on it in Silo's own app)" ([bool]$sxCard) "$Film"
+    if (-not $sxCard) { return }
+
+    if (-not (Sx-Hide $Show 'm9')) { S111-Check $sxCase 'm9: hidden by its menu' $false "$Show"; return }
+    $sxHidAt = Get-Date
+    $sxCard = Sx-WatchlistCard $Film
+    [void][OffscreenUi]::SetFocus($sxCard)
+    Start-Sleep -Milliseconds 400
+    Key 0x5D
+    $sxRemove = Wait-Ui -Name 'Remove from watchlist' -Type 'MenuItem' -Seconds 5
+    S111-Check $sxCase "m9: the row's card offers ""Remove from watchlist""" ([bool]$sxRemove) "on '$(try { $sxCard.Current.Name } catch { '' })'"
+    if (-not $sxRemove) { Key 0x1B; Key 0xC6; return }
+    $sxAt = Get-Epoch
+    [void](Invoke-Element $sxRemove)
+    $sxHomeWords = "$Show is hidden from Continue watching and Next up until you watch it again. If a watch service is connected, Silo may tell it you dropped the show."
+    $sxWlText = Wait-Ui -Name "Removed $Film from your watchlist." -Type 'Text' -Seconds 6
+    $sxHomeText = Find-Ui -Name $sxHomeWords -Type 'Text'
+    $sxUndos = @([OffscreenUi]::Where($script:hwnd, $script:ui.Id, (New-Object System.Windows.Automation.AndCondition(
+        (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, 'Undo')),
+        (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button))))))
+    $sxR = @($sxWlText, $sxHomeText) | ForEach-Object { if ($_) { [OffscreenUi]::RectOf($_) } else { $null } }
+    $sxU = @($sxUndos | ForEach-Object { [OffscreenUi]::RectOf($_) } | Sort-Object Y)
+    $sxApart = $sxWlText -and $sxHomeText -and $sxU.Count -eq 2 -and -not $sxR[0].IntersectsWith($sxR[1]) -and -not $sxU[0].IntersectsWith($sxU[1]) -and
+        $sxR[0].Bottom -le $sxR[1].Top -and $sxU[0].Bottom -le $sxU[1].Top
+    S111-Check $sxCase "m9: both notices show, apart: the window's (the watchlist's) above Home's (the hide's), their texts and Undo buttons never overlapping" ([bool]$sxApart) `
+        ("watchlist notice {0}; Home's {1}; {2} Undo button(s): {3}" -f $(if ($sxWlText) { $sxR[0] } else { 'missing' }), $(if ($sxHomeText) { $sxR[1] } else { 'missing' }), $sxU.Count, (@($sxU | ForEach-Object { "$_" }) -join ' / '))
+    Shot 'silo112-hide-m9-two'
+
+    # Ctrl+Z, as the keyboard sends it, with the keyboard on Home's entries (where the removal left it; a card when it was left nowhere)
+    $sxF = Sx-Focused
+    if (-not $sxF.Name) {
+        $sxAnyCard = @([OffscreenUi]::Where($script:hwnd, $script:ui.Id, (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem))))[0]
+        if ($sxAnyCard) { [void][OffscreenUi]::SetFocus($sxAnyCard); Start-Sleep -Milliseconds 300 }
+    }
+    $sxZAt = Get-Epoch
+    CK-Key 'Ctrl+Z'
+    [void](S111-Wait 'native-watchlist-put' $sxZAt 6)
+    Start-Sleep -Milliseconds 600
+    $sxPuts = @(S111-Requests 'native-watchlist-put' $sxZAt)
+    $sxDis = @(S111-Requests 'native-dismissal' $sxZAt)
+    $sxStill = -not (Sx-HomeEntry $Show)
+    $sxHeld = [math]::Round(((Get-Date) - $sxHidAt).TotalSeconds, 1)
+    S111-Check $sxCase "m9: Ctrl+Z undoes the newer notice's (the film back on the watchlist: one PUT), not the hide (no dismissal request, the show still hidden)" `
+        ($sxPuts.Count -eq 1 -and $sxDis.Count -eq 0 -and $sxStill) ("keyboard on '{0}' [{1}]; {2} watchlist PUT(s), {3} dismissal request(s); show still hidden {4}; {5} s after the hide" -f $sxF.Name, $sxF.Class, $sxPuts.Count, $sxDis.Count, $sxStill, $sxHeld)
+    $sxYAt = Get-Epoch
+    Key 0xC6                                                             # then the gamepad's Y: the older one's
+    $sxGot = Sx-Undone $Show $sxYAt
+    $sxWl = @(S111-Requests 'native-watchlist-*' $sxYAt)
+    S111-Check $sxCase "m9: then Y undoes the hide's (the show back, one dismissal DELETE), nothing more on the watchlist" ($sxGot.Ok -and $sxWl.Count -eq 0) ("{0}; {1} watchlist request(s)" -f $sxGot.Said, $sxWl.Count)
+    Shot 'silo112-hide-m9-undone'
+    [void](Invoke-Server '/__harness/silo-native' 'POST' @{ mark = @{ content_id = $sxCid; watchlist = $false } })
 }
 
 function Sx-WebApp([string]$Method, [string]$Path, [hashtable]$Body) {
@@ -783,6 +1086,56 @@ switch ($sxCase) {
             S111-Check $sxCase "the item page's logo is drawn" (@(Sx-Drawn $sxItem 'ItemHero' @('LogoImage')).Count -ge 1) (Sx-Said $sxItem)
         }
         Shot 'silo111-images-heroes-item'
+    }
+    'hide' {
+        # 1.12 (B8): "Hide show from Continue watching and Next up" on a Next up entry and on a Continue watching one, in the job's theme
+        # (Sx-HideCase): its menu entry says what Silo's hide does (its help text the rest); chosen, every entry of the show leaves Home at
+        # once, the notice says the whole effect, one native dismissal (PUT), nothing else written, the keyboard kept on Home's entries, no
+        # page opened; the notice's Undo puts the entry back with the dismissal's DELETE (and the keyboard with it, from the notice)
+        $sxShow = $fixture.series.name
+        $sxSid = Sx-Cid $sxShow 'series'
+        $sxFirst = if ($sxSid) { (Sx-WebRead "/api/v2/catalog/items/$sxSid`?image_size=small").play_content_id }
+        S111-Check $sxCase 'the fake names the showcase show and its first episode' ([bool]$sxFirst) "$sxShow"
+        # its first episode watched (as Silo's web app would), so its second is up next; Home asked again (R)
+        [void](Invoke-Server '/__harness/silo-native' 'POST' @{ mark = @{ content_id = $sxFirst; played = $true } })
+        [void](Sx-HomeRows)
+        Key 0x52
+        # Next up, its Undo by the keyboard on the notice; then a Continue watching episode's, its Undo invoked (as a click)
+        Sx-HideCase $sxShow 'next_up' $true 'nextup'
+        $sxUnder = Sx-UnderWay
+        S111-Check $sxCase 'the fake has a show under way past the first in Continue watching' ([bool]$sxUnder) "$sxUnder"
+        if ($sxUnder) { Sx-HideCase $sxUnder 'continue_watching' $false 'continue' }
+        # 1.12 (the 1.12 bug hunt, BH-112-M2, m2, m9): the gamepad only (Y; D-pad Down into the notice, Up back, Down and A), and two
+        # notices (Home's hide, then a film taken off the watchlist from Home's row): apart, Ctrl+Z the newer's, Y the older's
+        if (-not (Get-Command CK-Key -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot '..\..\ui-harness\offscreen\chord-keys.ps1') }
+        Sx-HidePad $sxShow 'pad'
+        Sx-TwoNotices $sxShow $fixture.movie.name
+        if ($sxFirst) { [void](Invoke-Server '/__harness/silo-native' 'POST' @{ mark = @{ content_id = $sxFirst; played = $false } }) }
+    }
+    'collections-order' {
+        # 1.12 (the bug hunt's m8: the fake answered collections/server 404, so this never ran): Collections' "The server's collections"
+        # row in Silo's own order, as Silo's apps show it: the server's collections in the order its owner set (the fake's isn't the
+        # names'), then the profile's own in the profile's order; never sorted by name
+        $sxServer = @(@((Sx-WebRead '/api/v2/collections/server').libraries) | ForEach-Object { @($_.collections) } | ForEach-Object { [string]$_.title })
+        $sxOwn = @(@((Sx-WebRead '/api/v2/collections').items) | ForEach-Object { [string]$_.name })
+        $sxNamed = [string[]]@($sxServer)
+        [Array]::Sort($sxNamed, [StringComparer]::OrdinalIgnoreCase)
+        S111-Check $sxCase "the fake lists the server's collections (collections/server) in an owner's order that isn't the names'" `
+            ($sxServer.Count -ge 3 -and ($sxServer -join '|') -ne ($sxNamed -join '|')) ($sxServer -join '; ')
+        $sxWant = @($sxServer) + @($sxOwn)
+        Open-Nav 'Collections'
+        [void](Wait-Ui -Id 'TitleText' -Name 'Collections' -OffscreenToo -Seconds 20)
+        [void][OffscreenUi]::ScrollPage($script:hwnd, $script:ui.Id, 0)
+        $sxRow = "The server's collections"
+        $sxNeed = [Math]::Min(4, $sxWant.Count)
+        $sxShown = @(Wait-Until { $sxT = @(Sx-RowTileNames $sxRow); if ($sxT.Count -ge $sxNeed) { $sxT } } -Seconds 30 -PollMs 300)
+        $sxExpect = @($sxWant | Select-Object -First $sxShown.Count)
+        S111-Check $sxCase "Collections' row '$sxRow' shows Silo's collections in Silo's own order (the server's in its owner's order, then the profile's)" `
+            ($sxNeed -ge 1 -and $sxShown.Count -ge $sxNeed -and ($sxShown -join '|') -eq ($sxExpect -join '|')) `
+            ("shown: {0}; Silo's: {1}" -f ($sxShown -join '; '), ($sxWant -join '; '))
+        $sxRead = @(S111-Requests 'native-collections-server' $sxStart | Where-Object { [int]$_.status -eq 200 })
+        S111-Check $sxCase "the app read Silo's collections/server, answered" ($sxRead.Count -ge 1) "$($sxRead.Count) read(s) answered 200"
+        Shot 'silo112-collections-order'
     }
     default { S111-Check $sxCase 'GATE_SILO111 names a case' $false "'$sxCase'" }
 }

@@ -160,13 +160,14 @@ public static class ShortcutCatalog
 			new("? (Shift+/), F1", "This list", ShortcutScope.Global, C(AppShortcuts.Keys.Slash, Shift: true), C(AppShortcuts.Keys.F1)),
 			new("R, F5, Ctrl+R", "Refresh the page from the server", ShortcutScope.Global,
 				C(AppShortcuts.Keys.R), C(AppShortcuts.Keys.F5), C(AppShortcuts.Keys.R, Control: true)),
+			// 1.5 (the button review's L3): it was only on the notice's tooltip. 1.12 (the 1.12 bug hunt, BH-112-M2, m9): every notice's
+			// (Home's and the window's), the newest one's, and the gamepad's Y too (UndoNotices; no chord: the window's own key handler)
+			new("Ctrl+Z, Y on a gamepad", "Undo, while a notice offers it (the newest one first)", ShortcutScope.Page),
 		]),
 		new("Home page",
 		[
 			new("N", "Go to the Up next row (Enter plays)", ShortcutScope.Page),
 			new("C", "Go to the Continue watching row (Enter plays)", ShortcutScope.Page),
-			// 1.5 (the button review's L3): it was only on the notice's tooltip
-			new("Ctrl+Z", "Undo the last removal from Continue watching, while its notice shows", ShortcutScope.Page),
 		]),
 		// Nixie 1.4.0: R refreshes; while you're typing a title, R is a letter; R titles: the A to Z bar
 		new("Library grids",

@@ -16,6 +16,18 @@ public sealed class LauncherUpdateHelperTests : IDisposable
 	private readonly string _dir = Path.Combine(Path.GetTempPath(), "nixie-helper-tests-" + Guid.NewGuid().ToString("N"));
 	private readonly List<Process> _started = [];
 
+	// 1.12: a thread's own Windows handle, to wait for its end (Windows abandons the mutexes it owned then)
+	private const uint Synchronize = 0x00100000;
+
+	[System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+	private static extern IntPtr OpenThread(uint access, bool inherit, uint threadId);
+
+	[System.Runtime.InteropServices.DllImport("kernel32.dll")]
+	private static extern uint GetCurrentThreadId();
+
+	[System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+	private static extern uint WaitForSingleObject(Microsoft.Win32.SafeHandles.SafeWaitHandle handle, uint milliseconds);
+
 	/// <summary>The helper's mutex in these tests: never the real one, which would make a Nixie starting meanwhile end at once.</summary>
 	private readonly string _mutex = @"Local\Nixie-update-install-test-" + Guid.NewGuid().ToString("N");
 
@@ -332,9 +344,22 @@ public sealed class LauncherUpdateHelperTests : IDisposable
 		}
 
 		Mutex? kept = null;
-		var dies = new Thread(() => kept = new Mutex(true, _mutex, out _));  // owned by a thread that ends without releasing
+		var itself = IntPtr.Zero;
+		var dies = new Thread(() =>
+		{
+			kept = new Mutex(true, _mutex, out _);  // owned by a thread that ends without releasing
+			itself = OpenThread(Synchronize, false, GetCurrentThreadId());
+		});
 		dies.Start();
 		dies.Join();
+		// 1.12: Windows abandons the mutex as the thread's own Windows thread ends, which can come a moment after Join returns (a
+		// busy full run saw it still owned): the look comes once that thread has ended
+		using (var ended = new Microsoft.Win32.SafeHandles.SafeWaitHandle(itself, ownsHandle: true))
+		{
+			Assert.False(ended.IsInvalid);
+			Assert.Equal(0u, WaitForSingleObject(ended, 30_000)); // WAIT_OBJECT_0: it ended
+		}
+
 		try
 		{
 			Assert.False(UpdateHandoff.InstallRunning(_mutex));             // abandoned
@@ -425,7 +450,9 @@ public sealed class LauncherUpdateHelperTests : IDisposable
 		Assert.True(helper.WaitForExit(30_000), "the helper did not finish");
 		Assert.Equal(0, helper.ExitCode);
 		Assert.False(Ends(folder));
-		Assert.True(SpinWait.SpinUntil(() => File.Exists(Path.Combine(folder, "Nixie-mutex.txt")), 10_000), "Nixie was not opened again");
+		// 1.12: waited for the stand-in's record, which it writes after its mutex line is closed (as above): a busy run read the
+		// mutex line while the stand-in still had it open ("in use")
+		Assert.True(SpinWait.SpinUntil(() => File.Exists(Path.ChangeExtension(app, ".txt")), 10_000), "Nixie was not opened again");
 		Assert.Equal("exists=False", File.ReadAllText(Path.Combine(folder, "Nixie-mutex.txt")));   // let go before Nixie opened
 	}
 

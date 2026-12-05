@@ -9,7 +9,8 @@
 #   notch   how far a notch moves the page, read by UI Automation (any build): 5 notches 400 ms apart, 12 notches 40 ms apart
 #   wheel   from the top, a notch every SC_GAP_MS (40: a quick steady spin) over the page's middle, as many as the page's height
 #           asks at 96 px a notch and a few more: the page reaches its end, no later than SC_LAG_MS (1000) after the notches it
-#           needed were sent, and its slow frames (over 50 ms) take at most SC_BUDGET_MS (2000) together; then back up the same
+#           needed were sent, and its slow frames (over 50 ms) take at most SC_BUDGET_MS (2000) together; then back up the same.
+#           1.12: after the wheel down, the managed memory a full collection leaves is at most SC_HEAP_MB (1000; 0: unchecked)
 #   seeall  See all Categories (a grid of every category): the wheel to its end and back, timed; Back
 #   pgdn    Page Down and Page Up from a tile: 85 % of the view a press, to the end and
 #           back to the top
@@ -36,6 +37,8 @@ $sc190Gap = if ($env:SC_GAP_MS) { [int]$env:SC_GAP_MS } else { 40 }
 $sc190KeyGap = if ($env:SC_KEY_GAP_MS) { [int]$env:SC_KEY_GAP_MS } else { 150 }
 $sc190Lag = if ($env:SC_LAG_MS) { [double]$env:SC_LAG_MS } else { 1000 }
 $sc190IndexSeconds = if ($env:SC_INDEX_SECONDS) { [int]$env:SC_INDEX_SECONDS } else { 1500 }
+# (SC_HEAP_MB: the most managed memory a full collection may find kept after the wheel down; 0: not checked)
+$sc190HeapMb = if ($null -ne $env:SC_HEAP_MB -and $env:SC_HEAP_MB -ne '') { [int]$env:SC_HEAP_MB } else { 1000 }
 # (SC_NOTCH_PX: the notch the wheel's count is reckoned at; 96 is RowPaging.PixelsPerNotch)
 $sc190NotchPx = if ($env:SC_NOTCH_PX) { [double]$env:SC_NOTCH_PX } else { 96 }
 $sc190A = [System.Windows.Automation.AutomationElement]
@@ -132,6 +135,7 @@ function Sc190-Timed([scriptblock]$Action, [int]$SettleMs = 1800) {
     $m = [regex]::Match($line, 'frames: (\d+) in (\d+) ms, (\d+) over 50 ms \((\d+) ms together\), longest (\d+) ms, p95 (\d+) ms; page end ([\d.NaN-]+), at ([\d.NaN-]+), reached at (\w+)')
     $more = [regex]::Match($line, '(\d+) layout passes; pictures (\d+) alive, (\d+) in the window')
     $gc = [regex]::Match($line, 'the collector paused (\d+) ms \((\d+) gen 2\); working set (\d+) MB')
+    $full = [regex]::Match($line, 'a full collection after it (\d+) ms, managed memory left (\d+) MB')
     if (-not $m.Success) { return [pscustomobject]@{ Ok = $false; Line = $line; Extra = $extra } }
     $reached = if ($m.Groups[9].Value -eq 'never') { $null } else { [double]$m.Groups[9].Value - 250 }
     [pscustomobject]@{ Ok = $true; Frames = [int]$m.Groups[1].Value; Ms = [double]$m.Groups[2].Value; Slow = [int]$m.Groups[3].Value
@@ -139,11 +143,13 @@ function Sc190-Timed([scriptblock]$Action, [int]$SettleMs = 1800) {
         End = $m.Groups[7].Value; At = $m.Groups[8].Value; Reached = $reached; Line = ($line -replace '^.*\[harness\] ', ''); Extra = $extra
         Layouts = if ($more.Success) { [int]$more.Groups[1].Value } else { -1 }; Pictures = if ($more.Success) { [int]$more.Groups[2].Value } else { -1 }
         PicturesShown = if ($more.Success) { [int]$more.Groups[3].Value } else { -1 }
-        GcMs = if ($gc.Success) { [int]$gc.Groups[1].Value } else { -1 }; WorkingSet = if ($gc.Success) { [int]$gc.Groups[3].Value } else { -1 } }
+        GcMs = if ($gc.Success) { [int]$gc.Groups[1].Value } else { -1 }; WorkingSet = if ($gc.Success) { [int]$gc.Groups[3].Value } else { -1 }
+        FullGcMs = if ($full.Success) { [int]$full.Groups[1].Value } else { -1 }; HeapMb = if ($full.Success) { [int]$full.Groups[2].Value } else { -1 } }
 }
 function Sc190-Record([string]$Part, $T, [hashtable]$More = @{}) {
     $row = [ordered]@{ theme = $sc190Theme; size = $script:sc190Size; part = $Part; frames = $T.Frames; ms = $T.Ms; slow = $T.Slow; slow_ms = $T.SlowMs
-        longest = $T.Longest; p95 = $T.P95; reached = $T.Reached; layouts = $T.Layouts; pictures = $T.Pictures; pictures_shown = $T.PicturesShown; gc_ms = $T.GcMs; working_set_mb = $T.WorkingSet; line = $T.Line }
+        longest = $T.Longest; p95 = $T.P95; reached = $T.Reached; layouts = $T.Layouts; pictures = $T.Pictures; pictures_shown = $T.PicturesShown; gc_ms = $T.GcMs; working_set_mb = $T.WorkingSet
+        full_gc_ms = $T.FullGcMs; heap_mb = $T.HeapMb; line = $T.Line }
     foreach ($k in $More.Keys) { $row[$k] = $More[$k] }
     $script:sc190Rows.Add([pscustomobject]$row)
     Say "scroll190 $Part [$sc190Theme $($script:sc190Size)]: $($T.Line) $(($More.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ' ')"
@@ -246,6 +252,14 @@ foreach ($sc190S in $sc190Sizes) {
             Sc190-Check "the wheel takes the page from $(if ($dir -eq 'down') { 'top to bottom' } else { 'bottom to top' }) in the notches its height asks ($needed at $sc190NotchPx px, a notch every $sc190Gap ms)" ($endOk -and $inTime) `
                 "at $pct %; end reached at $(if ($null -ne $t.Reached) { "$([int]$t.Reached) ms" } else { 'never' }) (within $([int]$want) ms); $sc190Said"
             Sc190-Check "the wheel $dir`: slow frames within $([int]$sc190Budget) ms together" ($t.SlowMs -le $sc190Budget) "$($t.Slow) frames over 50 ms, $([int]$t.SlowMs) ms together; longest $([int]$t.Longest) ms; p95 $([int]$t.P95) ms; $($t.Frames) frames in $([int]$t.Ms) ms"
+            if ($dir -eq 'down' -and $sc190HeapMb -gt 0) {
+                # 1.12 (the scroll freeze): WinUI asks .NET for a full blocking collection on the UI thread once the page's memory
+                # settles (as after new cards are made), and it walks every managed object: 1.12.0's Editorial genre strip kept every
+                # title of the libraries (about 1,540 MB left after a full collection against 565 in the other themes; a full
+                # collection 450 ms to 2.1 s against 150 to 220), and the first wheel down froze 1.6 to 1.9 s. Fixed: 562 MB, 175 ms
+                Sc190-Check "the managed memory a full collection walks: at most $sc190HeapMb MB" ($t.HeapMb -ge 0 -and $t.HeapMb -le $sc190HeapMb) `
+                    $(if ($t.HeapMb -ge 0) { "$($t.HeapMb) MB left after a full collection; it took $($t.FullGcMs) ms" } else { "no measure in the frames line (a dev build before 1.12?): $($t.Line)" })
+            }
         }
     }
 

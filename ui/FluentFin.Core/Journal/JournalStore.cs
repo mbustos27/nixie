@@ -582,6 +582,103 @@ public sealed class JournalStore : IDisposable
 	private static ItemRating ReadRating(SqliteDataReader r) =>
 		new(Guid.Parse(r.GetString(0)), ParseKind(r.GetString(1)), r.GetInt32(2), OptionalGuid(r, 3), OptionalString(r, 4), OptionalTime(r, 5)!.Value);
 
+	// ---------------------------------------------------------------- Nixie 1.12 (silo, B4): ratings a server keeps
+
+	/// <summary>
+	/// The server's list laid over this journal's in one transaction: <paramref name="set"/> written as the server has them (its score and
+	/// its time; a name or series kept), <paramref name="remove"/> deleted. The caller leaves out what this journal still owes the server.
+	/// The review's 1: only where this journal's rating is still as <paramref name="asRead"/> had it (none where it had none), so a change made
+	/// here while the server's list was read (its send maybe under way) is kept. What was written and deleted.
+	/// </summary>
+	public (IReadOnlyList<ServerRating> Set, IReadOnlyList<Guid> Removed) ApplyServerRatings(JournalProfile profile, IReadOnlyCollection<ServerRating> set,
+		IReadOnlyCollection<Guid> remove, IReadOnlyDictionary<Guid, ItemRating> asRead) => Run(connection =>
+	{
+		var profileId = ProfileId(connection, profile);
+		using var transaction = connection.BeginTransaction();
+		bool Unchanged(Guid id)
+		{
+			var now = Query(connection, "SELECT item_id, kind, rating, series_id, name, updated_at FROM ratings WHERE profile_id = $profile AND item_id = $item", ReadRating, transaction,
+				("$profile", profileId), ("$item", Id(id))).FirstOrDefault();
+			return asRead.TryGetValue(id, out var had) ? now is not null && now.Value == had.Value && now.UpdatedAt == had.UpdatedAt : now is null;
+		}
+
+		List<ServerRating> written = [];
+		foreach (var rating in set)
+		{
+			if (!Unchanged(rating.ItemId))
+			{
+				continue;
+			}
+
+			Execute(connection, """
+				INSERT INTO ratings (profile_id, item_id, kind, rating, updated_at) VALUES ($profile, $item, $kind, $rating, $at)
+				ON CONFLICT (profile_id, item_id) DO UPDATE SET rating = excluded.rating, updated_at = excluded.updated_at
+				""",
+				transaction, ("$profile", profileId), ("$item", Id(rating.ItemId)), ("$kind", Name(rating.Kind)), ("$rating", StarRating.Normalize(rating.Rating)), ("$at", Time(rating.RatedAt)));
+			written.Add(rating);
+		}
+
+		List<Guid> removed = [];
+		foreach (var id in remove)
+		{
+			if (!Unchanged(id))
+			{
+				continue;
+			}
+
+			Execute(connection, "DELETE FROM ratings WHERE profile_id = $profile AND item_id = $item", transaction, ("$profile", profileId), ("$item", Id(id)));
+			removed.Add(id);
+		}
+
+		transaction.Commit();
+		return ((IReadOnlyList<ServerRating>)written, (IReadOnlyList<Guid>)removed);
+	});
+
+	/// <summary>
+	/// When this journal last laid the server's ratings over its own (null: never, so what only this PC has is sent up once, not taken as
+	/// cleared there). Kept in <c>settings</c> under the journal's own key, which an older Nixie leaves as it is (no new schema).
+	/// </summary>
+	public DateTimeOffset? GetRatingsSyncedAt(JournalProfile profile) => Run<DateTimeOffset?>(connection =>
+	{
+		var text = Query(connection, "SELECT value FROM settings WHERE key = $key", r => r.GetString(0), ("$key", RatingsSyncedKey(ProfileId(connection, profile)))).FirstOrDefault();
+		return text is not null && DateTimeOffset.TryParseExact(text, TimeFormat, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var at)
+			? at
+			: null;
+	});
+
+	public void SetRatingsSyncedAt(JournalProfile profile, DateTimeOffset at) => Run(connection =>
+	{
+		Execute(connection, "INSERT INTO settings (key, value) VALUES ($key, $value) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+			("$key", RatingsSyncedKey(ProfileId(connection, profile))), ("$value", Time(at)));
+	});
+
+	private static string RatingsSyncedKey(long profileId) => "ratings_synced." + profileId.ToString(CultureInfo.InvariantCulture);
+
+	/// <summary>The rating of <paramref name="itemId"/> is owed to the server (one owed write an item: a newer change replaces the older).</summary>
+	public void OweRating(JournalProfile profile, Guid itemId) => Run(connection =>
+	{
+		var profileId = ProfileId(connection, profile);
+		using var transaction = connection.BeginTransaction();
+		Execute(connection, "DELETE FROM pending_actions WHERE profile_id = $profile AND item_id = $item AND action = $action", transaction,
+			("$profile", profileId), ("$item", Id(itemId)), ("$action", PendingJournalAction.Rating));
+		Execute(connection, "INSERT INTO pending_actions (profile_id, item_id, action, at, created_at) VALUES ($profile, $item, $action, $now, $now)", transaction,
+			("$profile", profileId), ("$item", Id(itemId)), ("$action", PendingJournalAction.Rating), ("$now", Now()));
+		transaction.Commit();
+	});
+
+	/// <summary>The server took the rating of <paramref name="itemId"/>: nothing of it is owed any more.</summary>
+	public void RatingSent(JournalProfile profile, Guid itemId) => Run(connection =>
+	{
+		Execute(connection, "DELETE FROM pending_actions WHERE profile_id = $profile AND item_id = $item AND action = $action",
+			("$profile", ProfileId(connection, profile)), ("$item", Id(itemId)), ("$action", PendingJournalAction.Rating));
+	});
+
+	/// <summary>The items whose rating this journal still owes the server.</summary>
+	public IReadOnlySet<Guid> OwedRatings(JournalProfile profile) => Run(connection =>
+		Query(connection, "SELECT item_id FROM pending_actions WHERE profile_id = $profile AND action = $action", r => Guid.Parse(r.GetString(0)),
+			("$profile", ProfileId(connection, profile)), ("$action", PendingJournalAction.Rating)).ToHashSet());
+	// end 1.12 (silo, B4)
+
 	// ---------------------------------------------------------------- sync state
 
 	public JournalSyncState GetSyncState(JournalProfile profile) => Run(connection =>
@@ -718,6 +815,7 @@ public sealed class JournalStore : IDisposable
 	{
 		RatedItemKind.Series => "series",
 		RatedItemKind.Season => "season",
+		RatedItemKind.Movie => "movie", // 1.12 (silo, B4)
 		_ => "episode",
 	};
 
@@ -725,6 +823,7 @@ public sealed class JournalStore : IDisposable
 	{
 		"series" => RatedItemKind.Series,
 		"season" => RatedItemKind.Season,
+		"movie" => RatedItemKind.Movie, // 1.12 (silo, B4)
 		_ => RatedItemKind.Episode,
 	};
 
@@ -765,9 +864,12 @@ public sealed class JournalStore : IDisposable
 		return command.ExecuteScalar();
 	}
 
-	private static List<T> Query<T>(SqliteConnection connection, string sql, Func<SqliteDataReader, T> read, params (string Name, object? Value)[] parameters)
+	private static List<T> Query<T>(SqliteConnection connection, string sql, Func<SqliteDataReader, T> read, params (string Name, object? Value)[] parameters) =>
+		Query(connection, sql, read, null, parameters);
+
+	private static List<T> Query<T>(SqliteConnection connection, string sql, Func<SqliteDataReader, T> read, SqliteTransaction? transaction, params (string Name, object? Value)[] parameters)
 	{
-		using var command = Command(connection, sql, null, parameters);
+		using var command = Command(connection, sql, transaction, parameters);
 		using var reader = command.ExecuteReader();
 		var results = new List<T>();
 		while (reader.Read())

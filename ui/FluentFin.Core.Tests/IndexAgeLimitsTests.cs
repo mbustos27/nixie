@@ -29,6 +29,9 @@ public sealed class IndexAgeLimitsTests : IDisposable
 	private int _pages;
 	private readonly System.Collections.Concurrent.ConcurrentQueue<(int Start, int Limit)> _asked = new();
 
+	/// <summary>1.12: the server's pages wait for this (a test holds a read back to look before it can land).</summary>
+	private Task _pagesGate = Task.CompletedTask;
+
 	public IndexAgeLimitsTests()
 	{
 		CollectionNames.RememberBoxSets([]);
@@ -38,8 +41,9 @@ public sealed class IndexAgeLimitsTests : IDisposable
 		_client.Setup(x => x.GetUserViewsOrNull()).ReturnsAsync([movies]);
 		_client.Setup(x => x.GetIndexCheck(It.IsAny<CancellationToken>())).ReturnsAsync(() => $"{_films.Count}:newest");
 		_client.Setup(x => x.GetLibraryIndexPage(It.IsAny<BaseItemDto>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-			.ReturnsAsync((BaseItemDto _, int start, int limit, bool total, CancellationToken _) =>
+			.Returns(async (BaseItemDto _, int start, int limit, bool total, CancellationToken cancellationToken) =>
 			{
+				await Volatile.Read(ref _pagesGate).WaitAsync(cancellationToken);
 				Interlocked.Increment(ref _pages);
 				_asked.Enqueue((start, limit));
 				return new BaseItemDtoQueryResult { Items = [.. _films.Skip(start).Take(limit)], TotalRecordCount = total ? _films.Count : null };
@@ -117,10 +121,15 @@ public sealed class IndexAgeLimitsTests : IDisposable
 		_limits = new SiloProfileLimits("PG-13", null, false);
 		_films.Remove(hidden);
 		var pagesBefore = _pages;
+		// 1.12: the read again is held until the look below: on a busy run it could land first, and an index read under the limit may
+		// show (it isn't the one read under no limit, which is what this looks for)
+		var readAgain = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		Volatile.Write(ref _pagesGate, readAgain.Task);
 		using (var second = await SignedIn())
 		{
 			Assert.Null(await second.Index.SavedAsync()); // the index read under no limit is never shown
 			Assert.Empty((await second.Home.Get(Url, User)).Snapshot?.NixieRows ?? []); // nor Home's saved Made by Nixie rows
+			readAgain.SetResult();
 			await Settle(second.Index);
 			var now = second.Index.Current;
 			Assert.NotNull(now);

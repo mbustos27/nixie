@@ -1838,6 +1838,30 @@
         <Setter Property="TextLineBounds" Value="Tight" />
         <Setter Property="Foreground" Value="{ThemeResource NixieBadgeForegroundBrush}" />
     </Style>
+    <!--
+        1.12 (B6): "On your watchlist" (a Silo sign-in only): the watchlist's glyph on the same neutral plate, bottom left, clear of the
+        count (top left), the watched check (top right) and the progress bar (the foot); the actions' strip covers it while it shows.
+        The card's name says it to Narrator ("..., on your watchlist"). Its Visibility follows the marks (Controls\WatchlistMark.cs).
+    -->
+    <Style x:Key="NixieWatchlistBadgeStyle" TargetType="Border">
+        <Setter Property="Width" Value="{StaticResource NixieBadgeSize}" />
+        <Setter Property="Height" Value="{StaticResource NixieBadgeSize}" />
+        <Setter Property="Margin" Value="8,8,8,12" />
+        <Setter Property="HorizontalAlignment" Value="Left" />
+        <Setter Property="VerticalAlignment" Value="Bottom" />
+        <Setter Property="Background" Value="{ThemeResource NixieBadgeFillBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource NixieBadgeStrokeBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="{StaticResource NixieBadgeCornerRadius}" />
+        <Setter Property="IsHitTestVisible" Value="False" />
+        <Setter Property="Visibility" Value="Collapsed" />
+        <Setter Property="AutomationProperties.AccessibilityView" Value="Raw" />
+    </Style>
+    <Style x:Key="NixieWatchlistGlyphStyle" TargetType="FontIcon">
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="Glyph" Value="&#xE728;" />
+        <Setter Property="Foreground" Value="{ThemeResource NixieBadgeForegroundBrush}" />
+    </Style>
 
     <!--
         A card's actions: one strip along the foot of the art (over NixieCardStripScrimBrush), centred, 8 apart: Play (the

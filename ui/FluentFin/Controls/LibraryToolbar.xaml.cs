@@ -126,7 +126,8 @@ public sealed partial class LibraryToolbar : UserControl
 			return;
 		}
 
-		foreach (var key in LibraryBrowse.SortKeys)
+		// 1.12: the view model's keys: "Added to watchlist" on a Silo sign-in (B6), "My rating" last where the server keeps ratings (B4)
+		foreach (var key in vm.SortKeys)
 		{
 			var item = new RadioMenuFlyoutItem { Text = LibraryBrowse.SortName(key), GroupName = "LibrarySortKey", IsChecked = !vm.InPlaylistOrder && vm.SortBy == key };
 			item.Click += (_, _) => vm.UpdateSortBy(key);

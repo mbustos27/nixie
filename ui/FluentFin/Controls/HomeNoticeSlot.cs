@@ -1,0 +1,110 @@
+using FluentFin.Core;
+using FluentFin.Core.ViewModels;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+
+namespace FluentFin.Controls;
+
+/// <summary>
+/// Nixie 1.12 (the 1.12 bug hunt, BH-112-M2 and m9): a Home page's notice (each theme's <c>NoticePanel</c>, after a removal or a hide) as
+/// one of the window's <see cref="UndoNotices"/>: while it shows with an Undo, Ctrl+Z and the gamepad's Y undo it when it is the newest
+/// notice (the window's key handler), D-pad Down from the bottom row reaches its Undo, Left/Right/Up/B/Esc on it are
+/// <see cref="NoticeFocus"/>'s, and it is drawn where no other notice is (<see cref="UndoNotices.BottomOf"/>). In the stack only while
+/// its page is loaded (<see cref="Attach"/>, <see cref="Detach"/>): a notice of a page left behind owns no key.
+/// </summary>
+internal sealed class HomeNoticeSlot
+{
+	private readonly FrameworkElement _panel;
+	private readonly Button _undo;
+	private readonly Func<Task> _undoAction;
+	private bool _attached;
+	private HomeNotice? _notice;
+
+	/// <param name="panel">The notice (its <c>Margin</c> is set here: 24 a side, its place from the bottom).</param>
+	/// <param name="undo">Its Undo button.</param>
+	/// <param name="close">Its Close button.</param>
+	/// <param name="undoAction">The page's Undo (the keyboard goes back with the card, as from the button).</param>
+	public HomeNoticeSlot(FrameworkElement panel, Button undo, Button close, Func<Task> undoAction)
+	{
+		_panel = panel;
+		_undo = undo;
+		_undoAction = undoAction;
+		panel.SizeChanged += (_, _) =>
+		{
+			UndoNotices.Shared.Measured(this, panel.ActualHeight);
+			Place();
+		};
+		panel.KeyDown += (_, e) => NoticeFocus.OnKeyDown(e, ownKeys: false, undo, close);
+	}
+
+	/// <summary>The page is shown: its notice joins the stack (if one shows), and follows the others' places.</summary>
+	public void Attach()
+	{
+		if (!_attached)
+		{
+			_attached = true;
+			UndoNotices.Shared.Changed += OnChanged;
+		}
+
+		Show(_notice);
+	}
+
+	/// <summary>The page is left: its notice leaves the stack (the view model keeps it, for the page shown next).</summary>
+	public void Detach()
+	{
+		_attached = false;
+		UndoNotices.Shared.Changed -= OnChanged;
+		UndoNotices.Shared.Gone(this);
+	}
+
+	/// <summary>Whether the keyboard is on the notice now.</summary>
+	public bool HasFocus => _panel.XamlRoot is { } root && NoticeFocus.IsWithin(FocusManager.GetFocusedElement(root) as DependencyObject, _panel);
+
+	/// <summary>
+	/// The page shows <paramref name="notice"/> (null: none). When it goes with the keyboard on it (Close, its time up) the keyboard goes back
+	/// where it came from, once the page has had its say (an Undo puts it on the card that came back).
+	/// </summary>
+	public void Show(HomeNotice? notice)
+	{
+		var hadFocus = notice is null && HasFocus;
+		_notice = notice;
+		if (!_attached)
+		{
+			return;
+		}
+
+		if (notice is null)
+		{
+			UndoNotices.Shared.Gone(this);
+			if (hadFocus)
+			{
+				_panel.DispatcherQueue.TryEnqueue(() =>
+				{
+					if (_panel.XamlRoot is { } root && (FocusManager.GetFocusedElement(root) is null || HasFocus))
+					{
+						NoticeFocus.Back();
+					}
+				});
+			}
+
+			return;
+		}
+
+		UndoNotices.Shared.Show(this, notice, notice.CanUndo ? _undoAction : null,
+			notice.CanUndo ? () => _undo.Visibility == Visibility.Visible && _undo.Focus(FocusState.Keyboard) : null);
+		UndoNotices.Shared.Measured(this, _panel.ActualHeight);
+		Place();
+	}
+
+	private void OnChanged() => _panel.DispatcherQueue.TryEnqueue(Place);
+
+	private void Place()
+	{
+		var bottom = UndoNotices.Shared.BottomOf(this);
+		if (Math.Abs(_panel.Margin.Bottom - bottom) > 0.5)
+		{
+			_panel.Margin = new Thickness(24, 0, 24, bottom);
+		}
+	}
+}

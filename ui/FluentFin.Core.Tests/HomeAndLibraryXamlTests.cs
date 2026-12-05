@@ -75,8 +75,10 @@ public sealed class HomeAndLibraryXamlTests
 		Assert.Equal("Undo", (string?)undo.Attribute("AutomationProperties.Name"));
 		Assert.Contains("Ctrl+Z", (string?)undo.Attribute("ToolTipService.ToolTip"));
 		Assert.Equal("Polite", (string?)FindByName(home, "NoticeText").Attribute("AutomationProperties.LiveSetting"));
-		Assert.Contains(home.Descendants(Presentation + "KeyboardAccelerator"),
-			k => (string?)k.Attribute("Key") == "Z" && (string?)k.Attribute("Modifiers") == "Control" && (string?)k.Attribute("Invoked") == "UndoInvoked");
+		// 1.12 (the 1.12 bug hunt, m9): Ctrl+Z is the window's key handler's, the newest notice's (UndoNotices), not a page accelerator that
+		// won over the window's notice; the notice joins the window's stack
+		Assert.DoesNotContain(home.Descendants(Presentation + "KeyboardAccelerator"), k => (string?)k.Attribute("Key") == "Z");
+		Assert.Contains("_noticeSlot.Show(notice);", code);
 	}
 
 	[Fact]
@@ -100,7 +102,8 @@ public sealed class HomeAndLibraryXamlTests
 		Assert.Contains(FindByName(bar, "SortButton"), unwatched.ElementsAfterSelf());
 		Assert.Equal("Collapsed", (string?)unwatched.Attribute("Visibility"));
 		var code = File.ReadAllText(Path.Combine(RepoRoot, "FluentFin/Controls/LibraryToolbar.xaml.cs"));
-		Assert.Contains("foreach (var key in LibraryBrowse.SortKeys)", code);
+		// 1.12: the view model's keys ("My rating" where it's offered, B4; a Silo sign-in's "Added to watchlist", B6)
+		Assert.Contains("foreach (var key in vm.SortKeys)", code);
 		Assert.Contains("LibraryBrowse.DirectionWords(vm.SortBy, order)", code);
 	}
 
@@ -267,8 +270,10 @@ public sealed class HomeAndLibraryXamlTests
 		Assert.DoesNotContain("Play", code[code.IndexOf("private void NextUpInvoked", StringComparison.Ordinal)..code.IndexOf("// Seaglass scrolling: \"See all\"", StringComparison.Ordinal)]);
 
 		var home = Core.Shortcuts.ShortcutCatalog.Sections.Single(s => s.Title == "Home page").Entries;
-		Assert.Equal(["Go to the Up next row (Enter plays)", "Go to the Continue watching row (Enter plays)",
-			"Undo the last removal from Continue watching, while its notice shows"], home.Select(e => e.Description)); // 1.5: Ctrl+Z (L3)
+		Assert.Equal(["Go to the Up next row (Enter plays)", "Go to the Continue watching row (Enter plays)"], home.Select(e => e.Description));
+		// 1.5: Ctrl+Z (L3) on the sheet; 1.12 (BH-112-M2, m9): every notice's, with the gamepad's Y, so under Everywhere
+		Assert.Contains(Core.Shortcuts.ShortcutCatalog.Sections.Single(s => s.Title == "Everywhere").Entries,
+			e => e.Keys == "Ctrl+Z, Y on a gamepad" && e.Description == "Undo, while a notice offers it (the newest one first)");
 		Assert.Contains("no\nlonger play anything", File.ReadAllText(Path.Combine(RepoRoot, "../docs/SHORTCUTS.md")).Replace("\r\n", "\n"));
 	}
 

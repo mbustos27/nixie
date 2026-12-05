@@ -4,6 +4,12 @@ namespace FluentFin.Core.Journal;
 
 public sealed record JournalSyncResult(bool Completed, int Added, bool Backfill, bool ExactDates, string? Error)
 {
+	/// <summary>
+	/// 1.12 bug hunt (m3): the ratings of films and shows weren't synced (a server that keeps them couldn't be read): the Diary's Sync says
+	/// so, not "Synced" alone. False on a Jellyfin server, and when another sync of them was under way or the profile switched.
+	/// </summary>
+	public bool RatingsNotSynced { get; init; }
+
 	public static JournalSyncResult Failed(string error, bool backfill = false) => new(false, 0, backfill, false, error);
 }
 
@@ -43,13 +49,19 @@ public sealed class JournalSync(JournalService journal, ILogger<JournalSync> log
 	{
 		_ = Task.Run(async () =>
 		{
-			var result = await SyncAsync();
+			var result = await SyncAsync(daily: true); // 1.12 review (Minor): Silo's ratings list at most once a local day, shared with the index
 			logger.LogInformation("Journal sync ({Reason}): {Result}", reason, result);
 		});
 	}
 
-	/// <summary>Never throws (but for cancellation); runs on the thread pool whoever calls it.</summary>
-	public async Task<JournalSyncResult> SyncAsync(CancellationToken cancellationToken = default)
+	/// <summary>Never throws (but for cancellation); runs on the thread pool whoever calls it. The Diary's Sync: Silo's ratings list is read again.</summary>
+	public Task<JournalSyncResult> SyncAsync(CancellationToken cancellationToken = default) => SyncAsync(daily: false, cancellationToken);
+
+	/// <summary>
+	/// 1.12 review (Minor): <paramref name="daily"/>, a sync of its own (the sign-in's): Silo's ratings list is read at most once a local day,
+	/// shared with the library index (<see cref="JournalRatingsSync"/>).
+	/// </summary>
+	internal async Task<JournalSyncResult> SyncAsync(bool daily, CancellationToken cancellationToken = default)
 	{
 		if (journal.CurrentProfile is not { } profile)
 		{
@@ -64,7 +76,20 @@ public sealed class JournalSync(JournalService journal, ILogger<JournalSync> log
 		try
 		{
 			// a backfill writes thousands of rows: never on the caller's (UI) thread
-			return await Task.Run(() => RunAsync(profile, cancellationToken), cancellationToken).ConfigureAwait(false);
+			var result = await Task.Run(() => RunAsync(profile, cancellationToken), cancellationToken).ConfigureAwait(false);
+			// 1.12 (silo, B4): a server that keeps ratings (Silo): its ratings of films and shows and this journal's, synced (none asked of
+			// a Jellyfin server); not after a switch, and whatever the episodes' part did (it reads other lists)
+			if (result.Error != SwitchedError)
+			{
+				var ratings = await Task.Run(() => JournalRatingsSync.RunAsync(journal, profile, logger, cancellationToken, daily), cancellationToken).ConfigureAwait(false);
+				// 1.12 bug hunt (m3): the ratings' part is in the result, so the Diary doesn't say it synced when they couldn't be read
+				if (ratings is { Completed: false, Error: { } why } && why is not (JournalRatingsSync.RunningError or SwitchedError))
+				{
+					return result with { RatingsNotSynced = true };
+				}
+			}
+
+			return result;
 		}
 		catch (JournalUnavailableException ex)
 		{
@@ -128,13 +153,14 @@ public sealed class JournalSync(JournalService journal, ILogger<JournalSync> log
 
 			if (page is null)
 			{
-				store.SaveSyncState(profile, state with { LastError = "Jellyfin did not answer", PlaybackReportingAvailable = history.Available, PlaybackReportingCheckedAt = startedAt });
+				var silent = $"{journal.ServerName} did not answer"; // 1.12 (silo, B4; the review's 5): "Silo" on a Silo sign-in
+				store.SaveSyncState(profile, state with { LastError = silent, PlaybackReportingAvailable = history.Available, PlaybackReportingCheckedAt = startedAt });
 				if (added > 0)
 				{
 					journal.NotifyChanged(profile);
 				}
 
-				return new JournalSyncResult(false, added, backfill, history.Available, "Jellyfin did not answer");
+				return new JournalSyncResult(false, added, backfill, history.Available, silent);
 			}
 
 			// Playback Reporting keeps the server's local time; read in this PC's zone, then moved by what Jellyfin's own

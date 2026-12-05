@@ -65,10 +65,7 @@
     <Page.KeyboardAccelerators>
         <KeyboardAccelerator Key="N" Invoked="NextUpInvoked" />
         <KeyboardAccelerator Key="C" Invoked="ContinueInvoked" />
-        <KeyboardAccelerator
-            Key="Z"
-            Invoked="UndoInvoked"
-            Modifiers="Control" />
+        <!--  Nixie 1.12 (the 1.12 bug hunt, m9): Ctrl+Z (and the gamepad's Y) is the window's, for the newest notice (UndoNotices)  -->
     </Page.KeyboardAccelerators>
 
     <Grid>
@@ -134,6 +131,17 @@
                         ItemsSource="{x:Bind ViewModel.NextUpItems, Mode=OneWay}"
                         SeeAll="NextUpSeeAll"
                         Visibility="Collapsed" />
+
+                    <!--  1.12 (B6): Silo's watchlist (a Silo sign-in only), newest first, a marquee row of posters before "New in"  -->
+                    <lc:ShelfRow
+                        x:Name="WatchlistRow"
+                        dc:DriveInRows.Marquee="True"
+                        HasSeeAll="True"
+                        Header="{x:Bind ViewModel.WatchlistTitle}"
+                        SeeAll="WatchlistSeeAll"
+                        ItemTemplate="{StaticResource DriveInPoster}"
+                        ItemsSource="{x:Bind ViewModel.WatchlistItems, Mode=OneWay}"
+                        Visibility="{x:Bind ViewModel.HasWatchlistItems, Mode=OneWay}" />
 
                     <!--  "New in <library>": marquee rows of posters  -->
                     <ItemsControl IsTabStop="False" ItemsSource="{x:Bind ViewModel.RecentItems, Mode=OneWay}">
@@ -238,7 +246,7 @@
                     Click="UndoButton_Click"
                     Content="Undo"
                     Style="{StaticResource NixieCompactButtonStyle}"
-                    ToolTipService.ToolTip="Undo (Ctrl+Z)"
+                    ToolTipService.ToolTip="Undo (Ctrl+Z, or Y on a gamepad)"
                     Visibility="Collapsed" />
                 <Button
                     x:Name="NoticeCloseButton"

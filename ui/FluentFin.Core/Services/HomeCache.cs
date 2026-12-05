@@ -18,6 +18,9 @@ public sealed record HomeSnapshot(IReadOnlyList<BaseItemDto> ContinueItems, IRea
 	// 1.6 collections
 	/// <summary>Nixie 1.6: Home's Made by Nixie rows (a saved page from before 1.6 has none).</summary>
 	public IReadOnlyList<HomeSnapshotNixieRow> NixieRows { get; init; } = [];
+
+	/// <summary>Nixie 1.12 (B6): Home's "Your watchlist" row (a Silo sign-in's only; a saved page from before 1.12 has none).</summary>
+	public IReadOnlyList<BaseItemDto> WatchlistItems { get; init; } = [];
 }
 
 /// <summary>Nixie 1.6: a Made by Nixie row on Home: its collection and the cards it showed.</summary>
@@ -428,6 +431,7 @@ public sealed class HomeCache : IDisposable
 				["Collection"] = JsonSerializer.SerializeToNode(row.Collection with { Cover = [] }),
 				["Items"] = Kiota(row.Items),
 			})]),
+			["Watchlist"] = Kiota(snapshot.WatchlistItems), // 1.12 (B6)
 		};
 
 		var temporary = path + ".tmp";
@@ -458,6 +462,7 @@ public sealed class HomeCache : IDisposable
 				NixieRows = root.TryGetProperty("Nixie", out var nixie)
 					? [.. nixie.EnumerateArray().Select(row => new HomeSnapshotNixieRow(row.GetProperty("Collection").Deserialize<SmartCollections.SmartCollection>()!, Items(row.GetProperty("Items"))))]
 					: [],
+				WatchlistItems = root.TryGetProperty("Watchlist", out var watchlist) ? Items(watchlist) : [], // 1.12 (B6): none before 1.12
 			};
 		}
 		catch (Exception ex)

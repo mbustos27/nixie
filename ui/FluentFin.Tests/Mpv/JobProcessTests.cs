@@ -91,11 +91,16 @@ public sealed class JobProcessTests
 	public async Task ExitedAt_IsWhenTheProcessEnded_KnownWhenItsExitIsSeen()
 	{
 		// the crash message counts its second from the exit itself (MpvBackendHost.OnExited), not from when it was seen
-		using var process = WindowsMpvBackendLauncher.StartInJob(VenvPython(), ["-I", "-c", "import sys, time; print('up', flush=True); time.sleep(0.6)"], Path.GetTempPath());
+		// 1.12: "up" carries the moment the process said it (GetTickCount64, Environment.TickCount64's clock), not the moment this test
+		// read it: on a busy machine the line was read after the exit (an inverted range); the exit still comes 0.6 s after it
+		using var process = WindowsMpvBackendLauncher.StartInJob(VenvPython(),
+			["-I", "-c", "import ctypes, time; k = ctypes.windll.kernel32; k.GetTickCount64.restype = ctypes.c_uint64; print('up', k.GetTickCount64(), flush=True); time.sleep(0.6)"],
+			Path.GetTempPath());
 		Assert.Null(process.ExitedAt);
 
-		Assert.Equal("up", await process.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(30)));
-		var upAt = Environment.TickCount64;
+		var up = (await process.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(30)))!.Split(' ');
+		Assert.Equal("up", up[0]);
+		var upAt = long.Parse(up[1], System.Globalization.CultureInfo.InvariantCulture);
 		await process.Exited.WaitAsync(TimeSpan.FromSeconds(30));
 		var seenAt = Environment.TickCount64;
 

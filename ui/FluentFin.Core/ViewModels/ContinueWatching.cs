@@ -192,13 +192,19 @@ public static class ContinueWatchingRows
 /// Seaglass 1.1.4: the short notice Home shows after a removal from Continue Watching: what happened, and an Undo while
 /// <see cref="CanUndo"/> (a removal), or only the words (a removal or an undo the server did not take).
 /// </summary>
-public sealed partial class HomeNotice(string message, ContinueRemoval? removal) : ObservableObject
+public sealed partial class HomeNotice(string message, ContinueRemoval? removal, ShowHide? hide = null) : ObservableObject
 {
 	public string Message { get; } = message;
 
 	public ContinueRemoval? Removal { get; } = removal;
 
-	public bool CanUndo => Removal is not null;
+	/// <summary>Nixie 1.12 (silo, B8): a show hidden from both rows (Silo's dismissal), which the Undo shows again.</summary>
+	public ShowHide? Hide { get; } = hide;
+
+	public bool CanUndo => Removal is not null || Hide is not null;
+
+	/// <summary>The card the keyboard goes back to after an Undo from the notice (the one taken out, or the one whose show was hidden).</summary>
+	public BaseItemViewModel? Card => Removal?.Item ?? Hide?.Card;
 }
 
 /// <summary>Seaglass 1.1.4: an item taken out of Continue Watching: its card, where it was, and the resume point it had.</summary>

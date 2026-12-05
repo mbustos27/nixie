@@ -14,6 +14,7 @@ namespace FluentFin.Core.Tests;
 /// most people in one or two. It picks someone, that someone passes every gate, the long tail never does, and the pick is
 /// timed.
 /// </summary>
+[Collection(TimedAloneCollection.Name)] // 1.12: timed at real shape, alone
 public sealed class SpotlightPeople180Tests(ITestOutputHelper output)
 {
 	// Tuesday 24 November 2026: ISO week 48 (Monday 23 to Sunday 29)

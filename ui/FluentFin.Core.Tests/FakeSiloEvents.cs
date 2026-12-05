@@ -130,7 +130,8 @@ internal sealed class FakeSiloEvents : IDisposable
 	}
 
 	/// <summary>A <c>user_state.changed</c> frame as Silo sends it.</summary>
-	public static JsonObject UserState(string profile, string contentId, string change, string? seriesId = null, bool? played = null, bool? favorite = null, bool stopped = false)
+	public static JsonObject UserState(string profile, string contentId, string change, string? seriesId = null, bool? played = null, bool? favorite = null, bool stopped = false,
+		bool? inWatchlist = null)
 	{
 		var data = new JsonObject { ["profile_id"] = profile, ["content_id"] = contentId, ["change"] = change };
 		if (seriesId is not null)
@@ -151,6 +152,11 @@ internal sealed class FakeSiloEvents : IDisposable
 		if (stopped)
 		{
 			data["playback_stopped"] = true;
+		}
+
+		if (inWatchlist is { } w)
+		{
+			data["in_watchlist"] = w; // 1.12 (B6)
 		}
 
 		return Event("user_state", "user_state.changed", data);
@@ -175,12 +181,12 @@ internal sealed class FakeSiloEvents : IDisposable
 	};
 
 	/// <summary>A film's detail with the viewer's state (getCatalogItem's shape on the QA server).</summary>
-	public static JsonObject Film(string contentId, bool played = false, bool favorite = false, double? position = null, double duration = 5400)
+	public static JsonObject Film(string contentId, bool played = false, bool favorite = false, double? position = null, double duration = 5400, bool watchlist = false)
 	{
 		var item = new JsonObject
 		{
 			["content_id"] = contentId, ["type"] = "movie", ["title"] = "A film",
-			["user_state"] = new JsonObject { ["played"] = played, ["is_favorite"] = favorite, ["in_watchlist"] = false, ["not_interested"] = false },
+			["user_state"] = new JsonObject { ["played"] = played, ["is_favorite"] = favorite, ["in_watchlist"] = watchlist, ["not_interested"] = false },
 		};
 		if (position is { } at)
 		{

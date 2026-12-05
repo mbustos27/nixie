@@ -523,15 +523,16 @@ public sealed class SeasonalBuilder : ISmartCollectionBuilder
 		if (IsThanksgiving(context.Now))
 		{
 			var thanksgiving = entries.Where(x => x.Tags.Any(t => t.Trim().Equals("thanksgiving", StringComparison.OrdinalIgnoreCase))).ToList();
-			var all = Best.Ranked(thanksgiving, context); // 1.9.1: the page's order: not started, started, finished, each best first
+			var (pool, silo) = PoolWithPicks(context, thanksgiving, SiloSeasonalRead.Thanksgiving); // 1.12 (silo, B7)
+			var all = Best.Ranked(pool, context); // 1.9.1: the page's order: not started, started, finished, each best first
 			candidates += all.Count;
 			if (all.Count >= Fewest)
 			{
 				var titles = all.Take(context.Whole ? int.MaxValue : Most).ToList();
 				shown += titles.Count;
 				made.Add(Make.Of(context, "seasonal:thanksgiving", Kind, "Thanksgiving",
-					ReasonLine.Of("Thanksgiving films and shows", ReasonCount.Of(titles)) with { Until = ThanksgivingDay(context.Now.Year) }, hasOwnOrder: false, titles,
-					why: "Thanksgiving films and shows, up to Thanksgiving Day"));
+					Reason("Thanksgiving films and shows", titles, silo) with { Until = ThanksgivingDay(context.Now.Year) }, hasOwnOrder: false, titles,
+					why: Why("Thanksgiving films and shows", ", up to Thanksgiving Day", titles, silo)));
 			}
 		}
 
@@ -540,16 +541,17 @@ public sealed class SeasonalBuilder : ISmartCollectionBuilder
 			case 10 when IsHalloween(context.Now): // 1.9: its window in one place (InSeason)
 				{
 					// 1.9.1: the tagged ones and the horror films together, ranked as the page does (not started, started, finished, each by quality)
-					var all = Best.Ranked(entries.Where(x => x.Tags.Contains("halloween", StringComparer.OrdinalIgnoreCase)
-						|| (x.Kind == IndexKind.Movie && x.Genres.Contains("Horror", StringComparer.OrdinalIgnoreCase))), context);
+					var (pool, silo) = PoolWithPicks(context, entries.Where(x => x.Tags.Contains("halloween", StringComparer.OrdinalIgnoreCase)
+						|| (x.Kind == IndexKind.Movie && x.Genres.Contains("Horror", StringComparer.OrdinalIgnoreCase))), SiloSeasonalRead.Halloween); // 1.12 (silo, B7)
+					var all = Best.Ranked(pool, context);
 					candidates += all.Count;
 					if (all.Count >= Fewest)
 					{
 						var titles = all.Take(context.Whole ? int.MaxValue : Most).ToList(); // fix round (BH-173-M2)
 						shown += titles.Count;
 						made.Add(Make.Of(context, "seasonal:halloween", Kind, "Halloween",
-							ReasonLine.Of("Halloween and horror", ReasonCount.Of(titles)) with { Until = new DateOnly(context.Now.Year, 10, 31) }, hasOwnOrder: false, titles,
-							why: "Halloween and horror, for October"));
+							Reason("Halloween and horror", titles, silo) with { Until = new DateOnly(context.Now.Year, 10, 31) }, hasOwnOrder: false, titles,
+							why: Why("Halloween and horror", ", for October", titles, silo)));
 					}
 
 					break;
@@ -558,16 +560,17 @@ public sealed class SeasonalBuilder : ISmartCollectionBuilder
 			case 11 or 12 when IsChristmas(context.Now): // 1.8.1 (fix 4): from 20 November
 				{
 					var christmas = entries.Where(x => x.Tags.Any(IsChristmasTag)).ToList(); // 1.9: the Christmas keywords in one place
+					var (pool, silo) = PoolWithPicks(context, christmas, SiloSeasonalRead.Christmas); // 1.12 (silo, B7)
 					// 1.8.1 (fix 4): best first by the quality score, the unwatched before the watched
-					var all = Best.Ranked(christmas, context); // 1.9.1: the page's order (not started, started, finished)
+					var all = Best.Ranked(pool, context); // 1.9.1: the page's order (not started, started, finished)
 					candidates += all.Count;
 					if (all.Count >= Fewest)
 					{
 						var titles = all.Take(context.Whole ? int.MaxValue : Most).ToList(); // fix round (BH-173-M2)
 						shown += titles.Count;
 						made.Add(Make.Of(context, "seasonal:christmas", Kind, "Christmas",
-							ReasonLine.Of("Christmas films and shows", ReasonCount.Of(titles)) with { Until = new DateOnly(context.Now.Year, 12, 31) }, hasOwnOrder: false, titles,
-							why: "Christmas films and shows, for the holidays"));
+							Reason("Christmas films and shows", titles, silo) with { Until = new DateOnly(context.Now.Year, 12, 31) }, hasOwnOrder: false, titles,
+							why: Why("Christmas films and shows", ", for the holidays", titles, silo)));
 					}
 
 					break;
@@ -577,4 +580,37 @@ public sealed class SeasonalBuilder : ISmartCollectionBuilder
 		context.Gates.Count(Kind, candidates, made.Count == 0 ? 0 : candidates, shown);
 		return made;
 	}
+
+	// 1.12 (silo, B7)
+	/// <summary>
+	/// 1.12 (silo, B7): the reason's second fact when Silo's seasonal picks (<see cref="SiloSeasonal"/>) are among the titles shown and
+	/// the row's own rule wouldn't have them: the same words More like uses.
+	/// </summary>
+	public const string WithSiloPicks = Anchors.MoreLikeBuilder.WithSiloPicks;
+
+	// a holiday's own titles (its keywords, Halloween's horror) and Silo's picks for it (SiloSeasonalPicks), each title once; the picks
+	// its own rule doesn't have. Nixie's window and order decide the rest: the picks only join the candidates
+	private static (List<IndexEntry> Pool, HashSet<Guid> FromSilo) PoolWithPicks(BuildContext context, IEnumerable<IndexEntry> own, string holiday)
+	{
+		var pool = own.ToList();
+		var fromSilo = new HashSet<Guid>();
+		var ids = pool.Select(x => x.Id).ToHashSet();
+		foreach (var pick in SiloSeasonalPicks.Of(context, holiday))
+		{
+			if (ids.Add(pick.Id))
+			{
+				pool.Add(pick);
+				fromSilo.Add(pick.Id);
+			}
+		}
+
+		return (pool, fromSilo);
+	}
+
+	private static ReasonLine Reason(string fact, List<IndexEntry> titles, HashSet<Guid> fromSilo) =>
+		titles.Any(x => fromSilo.Contains(x.Id)) ? ReasonLine.Of(fact, WithSiloPicks, ReasonCount.Of(titles)) : ReasonLine.Of(fact, ReasonCount.Of(titles));
+
+	private static string Why(string fact, string when, List<IndexEntry> titles, HashSet<Guid> fromSilo) =>
+		titles.Any(x => fromSilo.Contains(x.Id)) ? $"{fact} and Silo's seasonal picks{when}" : fact + when;
+	// end 1.12 (silo, B7)
 }

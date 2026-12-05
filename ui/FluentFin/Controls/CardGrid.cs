@@ -254,7 +254,12 @@ internal sealed class CardGrid
 			// past the first or the last line: what is above (sort, filter) or below (the pager) in the page; else nowhere (the
 			// See all grid has nothing there). Looked for across the grid's whole width: from a card on the left, straight up
 			// is the page's title
-			MoveFocusOut(from, gridKey == GridKey.Up ? FocusNavigationDirection.Up : FocusNavigationDirection.Down, columns: _scroller, line: from as FrameworkElement);
+			// 1.12 (the 1.12 bug hunt, BH-112-M2): below the last line with nothing under it, onto the window's notice's Undo while one shows
+			if (!MoveFocusOut(from, gridKey == GridKey.Up ? FocusNavigationDirection.Up : FocusNavigationDirection.Down, columns: _scroller, line: from as FrameworkElement)
+				&& gridKey == GridKey.Down)
+			{
+				NoticeFocus.Enter(from);
+			}
 		}
 
 		e.Handled = true; // the grid's scroller does not also scroll by a line

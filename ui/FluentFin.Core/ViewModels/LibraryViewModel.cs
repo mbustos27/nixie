@@ -29,11 +29,12 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 	private readonly ILogger<LibraryViewModel>? _logger;
 
 	public LibraryViewModel(IJellyfinClient jellyfinClient, ILocalSettingsService? localSettings = null, ILogger<LibraryViewModel>? logger = null,
-		ILibraryPresetSource? presetSource = null, ISavedFilters? savedFilters = null)
+		ILibraryPresetSource? presetSource = null, ISavedFilters? savedFilters = null, Journal.IMyRatings? myRatings = null)
 	{
 		JellyfinClient = jellyfinClient;
 		_localSettings = localSettings;
 		_logger = logger;
+		MyRatings = myRatings; // 1.12 (silo, B4): "My rating" in Sort, where the server keeps ratings
 		// 1.6 colpage: the presets strip's Nixie collections and Save as collection (the collections stream registers both)
 		PresetSource = presetSource;
 		SavedFilters = savedFilters;
@@ -42,7 +43,8 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 
 		// tie-break so equal keys (e.g. unrated, never played) keep a stable order
 		// Nixie 1.3.1: a playlist keeps its own order until a sort is picked (InPlaylistOrder)
-		this.WhenAnyValue(x => x.SortBy, x => x.Order, x => x.InPlaylistOrder)
+		// 1.12 (silo, B4): and again when the user's ratings change under "My rating" (RatingsVersion)
+		this.WhenAnyValue(x => x.SortBy, x => x.Order, x => x.InPlaylistOrder, x => x.RatingsVersion)
 			.Select(x => (IComparer<BaseItemViewModel>)(x.Item3 ? PlaylistComparer() : GetComparer((x.Item1, x.Item2))).ThenByAscending(LibraryBrowse.SortKey).ThenByAscending(i => i.Id ?? Guid.Empty))
 			.Subscribe(x =>
 			{
@@ -180,9 +182,103 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 			(ItemSortBy.PremiereDate, SortOrder.Descending) => SortExpressionComparer<BaseItemViewModel>.Descending(x => x.PremiereDate ?? new DateTimeOffset()),
 			(ItemSortBy.Runtime, SortOrder.Descending) => SortExpressionComparer<BaseItemViewModel>.Descending(x => x.RunTimeTicks ?? 0),
 
+			// 1.12 (silo, B4): the user's stars, the rated titles first either way (lowest first starts with the lowest rated, not the
+			// hundreds not rated), the rest by title
+			// (the ratings read once a sort: a comparison reads no session)
+			(LibraryBrowse.MyRating, var order) when MyRatings?.Now() is { } ratings => order == SortOrder.Descending
+				? SortExpressionComparer<BaseItemViewModel>.Ascending(x => Unrated(ratings, x)).ThenByDescending(x => RatingOf(ratings, x))
+				: SortExpressionComparer<BaseItemViewModel>.Ascending(x => Unrated(ratings, x)).ThenByAscending(x => RatingOf(ratings, x)),
+			(LibraryBrowse.WatchlistOrder, var order) => WatchlistComparer(order), // 1.12 (B6)
+
 			_ => SortExpressionComparer<BaseItemViewModel>.Ascending(LibraryBrowse.SortKey),
 		};
 	}
+
+	// ---- 1.12 (silo, B4): "My rating" ----
+
+	/// <summary>The user's ratings ("My rating" in Sort), where the server keeps them; null in tests that give none.</summary>
+	public Journal.IMyRatings? MyRatings { get; }
+
+	/// <summary>Whether Sort offers "My rating" now (a native Silo sign-in, its journal open).</summary>
+	public bool OffersMyRating => MyRatings?.Offered == true;
+
+	/// <summary>The keys Sort offers now, in its order: the watchlist's on a Silo sign-in (B6), "My rating" last where it is offered.</summary>
+	public IReadOnlyList<ItemSortBy> SortKeys => LibraryBrowse.SortKeysWith(watchlist: HasWatchlist, myRating: OffersMyRating);
+
+	/// <summary>Bumped when the user's ratings change under "My rating": the grid is sorted again.</summary>
+	[ObservableProperty]
+	public partial int RatingsVersion { get; private set; }
+
+	private SynchronizationContext? _ratingsContext;
+	private bool _listeningToRatings;
+
+	private static int RatingOf(IReadOnlyDictionary<Guid, int> ratings, BaseItemViewModel item) => item.Id is { } id ? ratings.GetValueOrDefault(id) : 0;
+
+	private static int Unrated(IReadOnlyDictionary<Guid, int> ratings, BaseItemViewModel item) => RatingOf(ratings, item) > 0 ? 0 : 1;
+
+	// while the library is shown: a rating changed (a sync brought Silo's, another window rated one) sorts the grid again, on its thread
+	private void ListenToRatings(bool listen)
+	{
+		if (MyRatings is not { } ratings || listen == _listeningToRatings)
+		{
+			return;
+		}
+
+		_listeningToRatings = listen;
+		if (listen)
+		{
+			_ratingsContext = SynchronizationContext.Current;
+			ratings.Changed += OnRatingsChanged;
+		}
+		else
+		{
+			ratings.Changed -= OnRatingsChanged;
+		}
+	}
+
+	private void OnRatingsChanged(object? sender, EventArgs e)
+	{
+		if (_ratingsContext is { } context && context != SynchronizationContext.Current)
+		{
+			context.Post(_ => Resort(), null);
+		}
+		else
+		{
+			Resort();
+		}
+
+		void Resort()
+		{
+			if (_listeningToRatings && SortBy == LibraryBrowse.MyRating && !InPlaylistOrder)
+			{
+				RatingsVersion++;
+			}
+		}
+	}
+
+	// Back to the kept library: the grid follows the ratings again, and "My rating" is sorted by the ratings now (one changed on a
+	// title's page while the library wasn't listening), or by title once the sign-in no longer offers it
+	private void RatingsBack()
+	{
+		ListenToRatings(true);
+		if (SortBy != LibraryBrowse.MyRating || InPlaylistOrder)
+		{
+			return;
+		}
+
+		if (OffersMyRating)
+		{
+			RatingsVersion++;
+		}
+		else
+		{
+			SetSort(ItemSortBy.Name, SortOrder.Ascending);
+		}
+	}
+
+	// a key Sort doesn't offer now ("My rating" kept from a Silo sign-in that has ended) is the title order
+	private ItemSortBy Offered(ItemSortBy sortBy) => sortBy == LibraryBrowse.MyRating && !OffersMyRating ? ItemSortBy.Name : sortBy;
+	// end 1.12 (silo, B4)
 
 	public ReadOnlyObservableCollection<BaseItemViewModel> Items => _items;
 
@@ -588,7 +684,11 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 	public double? ReturnOffset { get; set; }
 
 
-	partial void OnSortByChanged(ItemSortBy value) => SortWordsChanged();
+	partial void OnSortByChanged(ItemSortBy value)
+	{
+		SortWordsChanged();
+		WatchlistSortChosen(); // 1.12 review (Minor): the watchlist's order read only for its sort
+	}
 
 	partial void OnOrderChanged(SortOrder value) => SortWordsChanged();
 
@@ -761,7 +861,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 		}
 
 		LibraryPlaces.Remember(JellyfinClient.UserId, library, new LibraryPlace(SortBy, Order, [.. Filter.Genres], [.. Filter.Tags], [.. Filter.Years],
-			[.. Filter.OfficialRatings], item?.Id, offset, Filter.Unwatched, Filter.Favorites));
+			[.. Filter.OfficialRatings], item?.Id, offset, Filter.Unwatched, Filter.Favorites, Filter.Watchlist)); // 1.12 (B6)
 	}
 
 	/// <summary>Back in the library: its sort and filters as they were, the grid as far down, and the card that was left gets the focus.</summary>
@@ -770,8 +870,8 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 		_puttingBack = true;
 		try
 		{
-			SortBy = place.SortBy;
-			Order = place.Order;
+			SortBy = Offered(place.SortBy); // 1.12 (silo, B4): "My rating" only while it's offered
+			Order = SortBy == place.SortBy ? place.Order : LibraryBrowse.NaturalOrder(SortBy);
 			Replace(Filter.Genres, place.Genres);
 			Replace(Filter.Tags, place.Tags);
 			Replace(Filter.Years, place.Years);
@@ -779,6 +879,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 
 			Filter.Unwatched = place.Unwatched;
 			Filter.Favorites = place.Favorites;
+			Filter.Watchlist = place.Watchlist; // 1.12 (B6)
 		}
 		finally
 		{
@@ -856,6 +957,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 	{
 		Filter.Unwatched = false;
 		Filter.Favorites = false;
+		Filter.Watchlist = false; // 1.12 (B6)
 		Filter.Preset = null;
 		Filter.Genres.Clear();
 		Filter.Tags.Clear();
@@ -891,6 +993,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 	[RelayCommand]
 	public void UpdateSortBy(ItemSortBy sortBy)
 	{
+		sortBy = Offered(sortBy); // 1.12 (silo, B4)
 		var again = sortBy == SortBy && !InPlaylistOrder;
 		InPlaylistOrder = false; // Nixie 1.3.1: a sort picked replaces a playlist's own order
 		if (again)
@@ -921,10 +1024,12 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 
 	public Task OnNavigatedFrom()
 	{
+		ListenToRatings(false); // 1.12 (silo, B4)
 		// Nixie 1.4.1: the rest of a big library is not asked for once the page is left
 		_visit++; // Nixie 1.7.5: and a read on that Back started does not start after it
 		_loading?.Cancel();
 		StopPresets(); // 1.6 colpage (review Major 4): the presets source's Changed let go
+		StopWatchlist(); // 1.12 (B6)
 		return Task.CompletedTask;
 	}
 
@@ -952,10 +1057,13 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 		ComingBack = false;
 		_lastJump = null; // a run of the same letter typed on the last visit starts over
 		Listen(PresetSource);
+		ListenToWatchlist(); // 1.12 (B6)
 		if (_library?.Id is { } library && LibraryPlaces.Recall(JellyfinClient.UserId, library) is { } place)
 		{
 			PutBack(place);
 		}
+
+		RatingsBack(); // 1.12 (silo, B4)
 
 		// Nixie 1.7.5: a big library left before all its titles came reads on from where it stopped (the page it was reading
 		// when left is asked again: the reader moves on only with a page that came), once the read that leaving stopped is over
@@ -1015,6 +1123,12 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 
 	public async Task OnNavigatedTo(object parameter)
 	{
+		ListenToRatings(true); // 1.12 (silo, B4): the grid follows the ratings while it's shown
+		if (SortBy == LibraryBrowse.MyRating && !OffersMyRating)
+		{
+			SetSort(ItemSortBy.Name, SortOrder.Ascending); // a kept "My rating" of a Silo sign-in that has ended
+		}
+
 		if (parameter is BaseItemDto libraryDto)
 		{
 			await State.RunAsync(() => Initialize(libraryDto));
@@ -1100,6 +1214,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 			}
 
 			FiltersChanged();
+			ListenToWatchlist(); // 1.12 (B6): the marks followed, the list's order read behind
 
 			// Nixie 1.4.1: Back or R to a title further on: a few more pages before the grid shows (it shows at once otherwise),
 			// so the card comes back where it was rather than the grid jumping to it later
@@ -1317,6 +1432,10 @@ public partial class LibraryFilter : ObservableObject
 	[ObservableProperty]
 	public partial bool Favorites { get; set; }
 
+	/// <summary>1.12 (Silo extras, B6): only what's on the profile's Silo watchlist (offered on a Silo sign-in only).</summary>
+	[ObservableProperty]
+	public partial bool Watchlist { get; set; }
+
 	/// <summary>1.6 colpage: only a Nixie collection's titles (a preset of the strip), null for none.</summary>
 	[ObservableProperty]
 	public partial LibraryPresetItems? Preset { get; set; }
@@ -1348,6 +1467,11 @@ public partial class LibraryFilter : ObservableObject
 		if (except != FilterGroup.Favorites && Favorites && dto.UserData?.IsFavorite != true)
 		{
 			return false;
+		}
+
+		if (except != FilterGroup.Watchlist && Watchlist && !Services.Watchlists.Marked(dto.Id))
+		{
+			return false; // 1.12 (B6)
 		}
 
 		if (except != FilterGroup.Preset && Preset is { } preset && !(dto.Id is { } id && preset.Items.Contains(id)))
@@ -1395,6 +1519,11 @@ public partial class LibraryFilter : ObservableObject
 			applied.Add(new AppliedFilter(FilterGroup.Favorites, "", "Favorites"));
 		}
 
+		if (Watchlist)
+		{
+			applied.Add(new AppliedFilter(FilterGroup.Watchlist, "", Services.WatchlistWords.Filter)); // 1.12 (B6)
+		}
+
 		if (Preset is { } preset)
 		{
 			applied.Add(new AppliedFilter(FilterGroup.Preset, preset.Id, preset.Label));
@@ -1417,6 +1546,9 @@ public partial class LibraryFilter : ObservableObject
 				break;
 			case FilterGroup.Favorites:
 				Favorites = false;
+				break;
+			case FilterGroup.Watchlist:
+				Watchlist = false; // 1.12 (B6)
 				break;
 			case FilterGroup.Preset:
 				Preset = null;

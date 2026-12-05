@@ -226,6 +226,10 @@ internal sealed class FakeJellyfin : IDisposable
 	private readonly ConcurrentQueue<FakeRequest> _requests = new();
 	private Task? _loop;
 
+	// 1.12: set before the listener stops: Stop closes the listener's handle before IsListening turns false, so a wait
+	// for the next request can fail (ObjectDisposedException) while the listener still says it listens
+	private volatile bool _stopping;
+
 	public string BaseUrl { get; private set; } = "";
 
 	public IReadOnlyList<FakeRequest> Requests => [.. _requests];
@@ -264,7 +268,7 @@ internal sealed class FakeJellyfin : IDisposable
 			{
 				context = await _listener.GetContextAsync();
 			}
-			catch (Exception) when (!_listener.IsListening)
+			catch (Exception) when (_stopping || !_listener.IsListening)
 			{
 				return;
 			}
@@ -314,6 +318,7 @@ internal sealed class FakeJellyfin : IDisposable
 
 	public void Dispose()
 	{
+		_stopping = true;
 		try
 		{
 			_listener.Stop();

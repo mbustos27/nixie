@@ -42,6 +42,9 @@ public sealed partial class CinematicHomePage : Page
 
 	private TimeSpan NoticeShownFor => System.Diagnostics.Stopwatch.GetElapsedTime(_noticeShownAt);
 
+	// Nixie 1.12 (the 1.12 bug hunt, BH-112-M2 and m9): the notice in the window's one stack (keys, the gamepad's way in, its place)
+	private readonly HomeNoticeSlot _noticeSlot;
+
 	public CinematicHomePage()
 	{
 		CinematicResources.Ensure();
@@ -49,6 +52,7 @@ public sealed partial class CinematicHomePage : Page
 		// Nixie 1.7.5: kept whole by the frame for Back (its rows, its scroll, the card left from, at once); a new visit makes it anew
 		// (NavigationService.KeptWhole)
 		NavigationCacheMode = Microsoft.UI.Xaml.Navigation.NavigationCacheMode.Enabled;
+		_noticeSlot = new HomeNoticeSlot(NoticePanel, UndoButton, NoticeCloseButton, Undo);
 		ShowNotice(ViewModel.Notice);
 
 		_noticeTimer = DispatcherQueue.CreateTimer();
@@ -83,6 +87,8 @@ public sealed partial class CinematicHomePage : Page
 			_noticeTimer.Stop();
 			ViewModel.PropertyChanged -= OnViewModelChanged;
 			ViewModel.UpNext.PropertyChanged -= OnUpNextChanged;
+			ViewModel.CardReturned -= OnCardReturned; // 1.12 (m2)
+			_noticeSlot.Detach();
 		};
 		Loaded += (_, _) =>
 		{
@@ -90,6 +96,9 @@ public sealed partial class CinematicHomePage : Page
 			ViewModel.PropertyChanged += OnViewModelChanged;
 			ViewModel.UpNext.PropertyChanged -= OnUpNextChanged;
 			ViewModel.UpNext.PropertyChanged += OnUpNextChanged;
+			ViewModel.CardReturned -= OnCardReturned;
+			ViewModel.CardReturned += OnCardReturned;
+			_noticeSlot.Attach();
 			ResumeNotice();
 			LayoutFirstScreen();
 			RestorePlace();
@@ -310,6 +319,7 @@ public sealed partial class CinematicHomePage : Page
 		NoticeText.Text = notice?.Message ?? "";
 		UndoButton.Visibility = notice?.CanUndo == true ? Visibility.Visible : Visibility.Collapsed;
 		NoticePanel.Visibility = notice is null ? Visibility.Collapsed : Visibility.Visible;
+		_noticeSlot.Show(notice); // 1.12
 	}
 
 	private void HoldNotice(bool pointer, bool focus)
@@ -334,17 +344,37 @@ public sealed partial class CinematicHomePage : Page
 
 	private async Task Undo()
 	{
-		var item = ViewModel.Notice?.Removal?.Item;
-		var focused = XamlRoot is null ? null : FocusManager.GetFocusedElement(XamlRoot) as DependencyObject;
-		var fromNotice = focused is not null && IsInside(focused, NoticePanel);
+		var item = ViewModel.Notice?.Card; // 1.12 (silo, B8): a hidden show's card too (Up next has both rows' cards)
+		var keeps = KeepsKeyboard(); // 1.12 (m2): from the notice, or from Up next (Ctrl+Z, Y)
 		var undo = ViewModel.UndoRemoval();
-		if (item is not null && fromNotice)
+		if (item is not null && keeps)
 		{
-			UpNextRow.UpdateLayout();
-			UpNextRow.FocusItem(x => ReferenceEquals(x, item), FocusState.Keyboard);
+			FocusCard(item);
 		}
 
 		await undo;
+	}
+
+	// 1.12 (m2): the keyboard on the notice, nowhere, or on Up next: it goes to the card that came back, not the one that took its place
+	private bool KeepsKeyboard()
+	{
+		var focused = XamlRoot is null ? null : FocusManager.GetFocusedElement(XamlRoot) as DependencyObject;
+		return focused is null || IsInside(focused, NoticePanel) || IsInside(focused, UpNextRow);
+	}
+
+	private bool FocusCard(BaseItemViewModel item)
+	{
+		UpNextRow.UpdateLayout();
+		return UpNextRow.FocusItemInView(x => ReferenceEquals(x, item), FocusState.Keyboard); // the page may be at its bottom (the gamepad's way to the notice)
+	}
+
+	// 1.12 (m2): a hide or removal the server refused put its card back: the keyboard on Up next goes to it
+	private void OnCardReturned(object? sender, BaseItemViewModel card)
+	{
+		if (KeepsKeyboard())
+		{
+			FocusCard(card);
+		}
 	}
 
 	private static bool IsInside(DependencyObject element, DependencyObject ancestor)
@@ -366,17 +396,6 @@ public sealed partial class CinematicHomePage : Page
 		{
 			ViewModel.DismissNotice(notice);
 		}
-	}
-
-	private async void UndoInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
-	{
-		if (ViewModel.Notice?.CanUndo != true || FluentFin.Services.TextInput.IsTextInput(FocusManager.GetFocusedElement(XamlRoot)))
-		{
-			return;
-		}
-
-		args.Handled = true;
-		await Undo();
 	}
 
 	// ---- keys: N and C take the keyboard to Up next (never playing: a stray letter must not start a video) -------------
@@ -414,6 +433,10 @@ public sealed partial class CinematicHomePage : Page
 			App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<LibraryViewModel>(library);
 		}
 	}
+
+	// 1.12 (Silo extras, B6): the watchlist row's See all: every title of it read, as a grid
+	private void WatchlistSeeAll(object sender, EventArgs e) =>
+		App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<ItemGridViewModel>(ViewModel.WatchlistSeeAllRequest()); // 1.12 review (Minor): the rest read when it opens
 
 	// 1.6 collections: a Made by Nixie row's "See all" opens its collection
 	private void NixieSeeAll(object sender, EventArgs e)

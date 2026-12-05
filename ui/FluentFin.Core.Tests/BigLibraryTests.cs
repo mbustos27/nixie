@@ -434,9 +434,9 @@ public sealed class BigLibraryTests : IAsyncLifetime
 	{
 		// (kept per server: this fake server's address is its own, so nothing another test keeps is read; no Clear, which
 		// would wipe what EditorialThemeTests keeps while it runs)
-		var titles = await Within(EditorialGenreSource.Titles(_client, [Movies]), TimeSpan.FromSeconds(60));
+		var digest = await Within(EditorialGenreSource.Digest(_client, [Movies]), TimeSpan.FromSeconds(60));
 
-		Assert.Equal(Size, titles.Count);
+		Assert.Equal(Size, digest.Titles);
 		Assert.Equal(0, _refused);
 		Assert.All(_pages, p => Assert.InRange(p.Limit, LibraryPageReader.MinPageSize, LibraryPageReader.MaxPageSize));
 	}
