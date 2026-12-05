@@ -1,5 +1,45 @@
 # Changelog
 
+## 1.12.1
+
+A fix release: posters on Silo.
+
+- **Posters show on Silo servers that hand out TMDb's or TVDB's own picture addresses.** On such a server, 1.11 and
+  1.12.0 left almost every card blank, with only its title under it. Nixie took each of those addresses for one whose
+  permission had run out, asked the server about the title again instead of fetching the picture, and then gave up.
+  Every blank card also cost one of those extra requests to the server, up to 400 an hour. Nixie now fetches such a
+  picture as it was given, with nothing of your sign-in sent along, and keeps it on this PC like any other. Pictures
+  your PC already noted from 1.12.0 are fetched the same way.
+- **When a picture can't be fetched,** Nixie's log now says from which site and why (for example, refused or timed
+  out), so a blank card can be explained. It never writes the picture's full address.
+- **Signing out** no longer logs a warning about hidden shows on a PC where no show was ever hidden.
+
+**Verified**
+
+- **The cause, on the owner's own list of noted pictures:** 413 of its 415 addresses had no signature, 401 of them on
+  TMDb's or TVDB's site, and 1.12.0 fetched none of them. A test with the posters on a second site leaves every card
+  blank on 1.12.0, as the owner saw, and spends a request to the server on each; four more tests beside it fail on
+  1.12.0 too, and so does the sign-out test without its fix. One small part, taking a newer public address the server
+  gives later, was checked by review only.
+- **Reviewed:** an independent review found nothing to hold the release; its four small findings are queued.
+- **A new basics-gate check** has the test server hand out its posters from a second site, as a real Silo does. Every
+  card in view on Home and in Movies shows its picture, in Classic and Drive-in, and nothing of the sign-in went to the
+  other site. On 1.12.0 the same check shows no picture at all.
+- **TMDb's and TVDB's picture sites** answer a plain request with no key and no sign-in, checked once against the real
+  sites.
+- **The release build:** Core 7,584 and UI 2,181 tests passed. Windows Defender found no threats in the installer or the
+  zip.
+- **The basics gate on the release package:** 154 of 159 jobs. The 2560 monitor was on this time, so the row checks ran
+  at full size and passed in all four themes, including the 8 that 1.12.0 shipped without. The new poster check passed.
+  Its misses:
+  - the row check in Classic, where the gate's test build closed with a WinUI error seen before (since 1.7.3) while the
+    PC was busy, and Back's timing in three themes under load (up to 4.6 seconds). Each passed when rerun alone;
+  - one gamepad Undo step in Cinematic, which fails the same way on 1.12.0 at this window size. It's in Known issues.
+
+**Known issues:** as in 1.12.0, and:
+- **In Cinematic on a very wide window,** a show brought back with the gamepad's Undo can leave an empty space in Up next
+  where its card should be. The show itself is back. This was in 1.12.0 too; a fix is planned for 1.12.2.
+
 ## 1.12.0
 
 Silo extras: five of Silo's own features, on Silo servers only. Jellyfin servers are unchanged.

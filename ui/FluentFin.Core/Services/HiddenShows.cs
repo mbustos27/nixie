@@ -240,6 +240,10 @@ public sealed class HiddenShows
 			{
 				File.Delete(PathOf(key));
 			}
+			catch (DirectoryNotFoundException)
+			{
+				// 1.12.1: no notes' folder (this PC never hid a show) is no note: already removed, nothing to warn of
+			}
 			catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
 			{
 				_logger?.LogWarning("The hidden shows' note couldn't be removed ({Error})", ex.GetType().Name);

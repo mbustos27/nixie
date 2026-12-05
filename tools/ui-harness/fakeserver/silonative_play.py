@@ -28,7 +28,9 @@ multivariant playlist whose media playlist (silo_rendition=video) lists the test
 (segment/{n}.mkv); /stream/{sid}/subtitles/{n}.vtt|.srt the plan's subtitle inventory. An expired st is 401 invalid_token, an ended
 session's media 410 playback_session_ended.
 Artwork: every URL is signed (/api/v2/artwork/<key>?exp=&sig=) and expires after native_art_ttl seconds (a day); an expired or
-tampered one is 404 not_found as the QA server answers (native_art_refusal 403 for the other answer). GET /watch/{id}/trickplay?file_id=
+tampered one is 404 not_found as the QA server answers (native_art_refusal 403 for the other answer). 1.12.1: native_art_host
+"outside" hands the pictures out unsigned instead, as a real Silo that doesn't proxy them: items' and people's absolute on a second
+host (OutsideArt, the fake's own second port, TMDb's path shape), collections' root-relative (/images/collection-templates/...). GET /watch/{id}/trickplay?file_id=
 lists signed sheet URLs (404 "no seek-bar previews" when the media has none or native_trickplay is off).
 """
 import hashlib
@@ -38,6 +40,7 @@ import math
 import os
 import re
 import secrets
+import threading
 import time
 import uuid
 
@@ -88,14 +91,123 @@ def _sign(outer, text):
 def art_url(outer, ref, width):
     """A signed artwork URL for ref (items/<id>/<poster|backdrop|logo|still|thumb>, people/<id>/profile, collections/<id>/poster), as
     Silo's: the path names the picture and stays the same (a client's image tag), only exp and sig change. It expires after
-    native_art_ttl seconds; within a slice of that it is the same URL (exp rounded up), so a page read twice asks for one picture."""
+    native_art_ttl seconds; within a slice of that it is the same URL (exp rounded up), so a page read twice asks for one picture.
+    Nixie 1.12.1: native_art_host "outside" answers as a real Silo that doesn't proxy its pictures (the owner's, 2026-12-04): an item's
+    and a person's picture is an absolute, UNSIGNED URL on another host (TMDb's image.tmdb.org shape, /t/p/w<width>/<name>, served by
+    the fake's second listener, OutsideArt), and a collection's a root-relative, unsigned /images/collection-templates/... on Silo's
+    own address."""
     import imagegen
+    tag = hashlib.md5(("%s|%s" % (ref, imagegen.ART)).encode()).hexdigest()
+    if sn.mode(outer, "native_art_host", "signed") == "outside":
+        name = ref.replace("/", "~")   # one path segment (no id has a ~)
+        if ref.startswith("collections/"):
+            return "/images/collection-templates/w%d/%s.%s.png" % (width, name, tag[:12])
+        return "%s/t/p/w%d/%s.%s.png" % (outside_art(outer).url, width, name, tag[:12])
     ttl = max(1, int(sn.mode(outer, "native_art_ttl", 86400)))
     grain = max(1, ttl // 8)
     exp = ((int(time.time()) + ttl) // grain + 1) * grain
-    tag = hashlib.md5(("%s|%s" % (ref, imagegen.ART)).encode()).hexdigest()
     path = "/api/v2/artwork/fake/%s/w%d.%s.png" % (ref, width, tag)
     return "%s?exp=%d&sig=%s" % (path, exp, _sign(outer, "%s|%d" % (path, exp)))
+
+
+# ---- Nixie 1.12.1: pictures Silo hands out unsigned (native_art_host "outside")
+
+# what a picture request to another host must never carry: a token, a cookie, Silo's own headers (the profile, the device)
+OUTSIDE_FORBIDDEN = ("authorization", "cookie", "x-profile-id", "x-profile-token", "x-device-id", "x-emby-authorization",
+                     "x-emby-token", "x-mediabrowser-token")
+_OUTSIDE_PATH = re.compile(r"/t/p/w(\d+)/((?:items|people|collections)~[^~/]+~[a-z]+)\.[0-9a-f]+\.png")
+_STATIC_PATH = re.compile(r"/images/collection-templates/w(\d+)/(collections~[^~/]+~poster)\.[0-9a-f]+\.png")
+
+
+def _bytes_of(outer, name, width):
+    space, key, what = name.split("~")
+    return _art_bytes(outer, "/api/v2/artwork/fake/%s/%s/%s/w%d.0.png" % (space, key, what, width))
+
+
+def static_art(outer, h, method, path):
+    """GET /images/collection-templates/... on Silo's own address (native_art_host "outside"): a collection's picture, unsigned and
+    public, as a real Silo's static collection pictures are; no token needed."""
+    h.route = "native-static-art"
+    if method not in ("GET", "HEAD"):
+        return sn.problem(h, 405, "method_not_allowed", "Use GET.")
+    m = _STATIC_PATH.fullmatch(path)
+    data, ctype = _bytes_of(outer, m.group(2), int(m.group(1))) if m else (None, None)
+    if data is None:
+        return sn.problem(h, 404, "not_found", "Not found")
+    return h._send(200, data, ctype, {"Cache-Control": "public, max-age=86400"})
+
+
+class OutsideArt:
+    """The fake's second listener (127.0.0.1, its own port): the picture host a real Silo's unsigned URLs point at (TMDb's, TVDB's).
+    It answers anyone, as they do, and logs each request into the run's requests.jsonl (route outside-art, the host, the status) with
+    the names of any credential headers it carried ("credentials": OUTSIDE_FORBIDDEN's), so a run can check none went there."""
+
+    def __init__(self, outer):
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        art = self
+
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, fmt, *args):
+                pass
+
+            def do_HEAD(self):
+                self._answer("HEAD")
+
+            def do_GET(self):
+                self._answer("GET")
+
+            def _answer(self, method):
+                t0 = time.perf_counter()
+                path = self.path.split("?", 1)[0]
+                status, sent = 404, 0
+                try:
+                    m = _OUTSIDE_PATH.fullmatch(path)
+                    data, ctype = _bytes_of(outer, m.group(2), int(m.group(1))) if m else (None, None)
+                    if data is None:
+                        data, ctype = b"Not Found", "text/plain"
+                    else:
+                        status = 200
+                    self.send_response(status)
+                    self.send_header("Content-Type", ctype)
+                    self.send_header("Content-Length", str(len(data)))
+                    self.send_header("Cache-Control", "public, max-age=31536000")
+                    self.end_headers()
+                    if method == "GET":
+                        self.wfile.write(data)
+                        sent = len(data)
+                except (ConnectionError, OSError):
+                    self.close_connection = True
+                finally:
+                    carried = sorted({k.lower() for k in self.headers.keys() if k.lower() in OUTSIDE_FORBIDDEN})
+                    outer.record({"t": round(time.time(), 4), "method": method, "path": path, "query": {}, "status": status,
+                                  "bytes": sent, "ms": round((time.perf_counter() - t0) * 1000, 1), "delay_ms": 0, "client": "",
+                                  "ua": self.headers.get("User-Agent") or "", "auth": False, "route": "outside-art", "auth_form": "none",
+                                  "host": art.host, "credentials": carried})
+
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.httpd.daemon_threads = True
+        self.port = self.httpd.server_address[1]
+        self.host = "127.0.0.1:%d" % self.port
+        self.url = "http://" + self.host
+        threading.Thread(target=self.httpd.serve_forever, kwargs={"poll_interval": 0.2}, daemon=True).start()
+
+    def close(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+
+_outside_lock = threading.Lock()
+
+
+def outside_art(outer):
+    """The fake's outside picture host, started the first time a URL names it (a run that never asks has no second listener)."""
+    with _outside_lock:
+        art = getattr(outer, "art_outside", None)
+        if art is None:
+            art = outer.art_outside = OutsideArt(outer)
+        return art
 
 
 def _sheet_url(outer, file_id, n):

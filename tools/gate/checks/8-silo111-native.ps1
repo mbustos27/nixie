@@ -35,6 +35,9 @@
 #   collections-order (1.12, the bug hunt's m8) Collections' "The server's collections" row in Silo's own order: each library's
 #            collections as collections/server lists them (the order the server's owner set, not the names'), then the profile's own
 #            as collections lists them; collections/server read by the app and answered (manifest\silo112-collections.psd1)
+#   images-outside (1.12.1) Silo's pictures given UNSIGNED, an item's on another host (as TMDb's), a collection's on Silo's own
+#            (native_art_host outside): Home's and Movies' cards show them; the other host asked with no credential header, every one
+#            answered
 #   images-heroes (S9, the review) Home's hero and a film page's hero show their backdrops, opaque: the heroes fade in on ImageOpened,
 #            and a Silo picture is filled after it is attached (SetSourceAsync); read through the dev build's hook (HarnessPointer kind 10)
 # Every case ends with Test-SiloZeroCompat (silo111-common.ps1). A case whose control the app doesn't have yet fails, naming it:
@@ -1054,6 +1057,38 @@ switch ($sxCase) {
         $sxRefused = @($sxArt | Where-Object { $_.status -ne 200 })
         S111-Check "$sxCase, restart" 'no expired or unsigned picture link asked (the cache by stable address; links signed again)' ($sxRefused.Count -eq 0) `
             "$($sxArt.Count) picture request(s) since the restart, $($sxRefused.Count) refused: $((@($sxRefused | ForEach-Object { $_.report.problem }) | Sort-Object -Unique) -join ', ')"
+    }
+    'images-outside' {
+        # 1.12.1 (the owner's 1.12.0 Home, every poster blank): a real Silo that doesn't proxy its pictures hands them out UNSIGNED, an
+        # item's as TMDb's or TVDB's own address on their host (FAKESERVER_SILO native_art_host outside: the fake's second port), a
+        # collection's root-relative on Silo's own. Home's cards and the Movies library's cards show their pictures; every picture asked
+        # of the other host went as it was given (no token, cookie or Silo header) and was answered (1.12.0 asked none: it took each for a
+        # saved address and read its item again instead; the Core tests count those reads, which the fake's sign-in reads would hide here)
+        S111-Check $sxCase 'Home shows its rows' ([bool](Sx-HomeRows))
+        Start-Sleep -Seconds 8                                             # the pictures in view arrive
+        foreach ($sxWhere in 'Home', 'Movies') {
+            if ($sxWhere -eq 'Movies') {
+                Open-Library $fixture.movie.library
+                [void](Wait-Until { Sx-AnyCard } -Seconds 30 -PollMs 250)
+                Start-Sleep -Seconds 8
+            }
+            $sxCards = Sx-Cards
+            $sxShot = "silo111-images-outside-$($sxWhere.ToLowerInvariant())"
+            Shot $sxShot
+            $sxArt = Sx-Art $sxCards $shots[$sxShot]
+            $sxWith = @($sxArt.Keys | Where-Object { $sxArt[$_] -and $sxArt[$_].Share -ge 0.3 })
+            S111-Check $sxCase "$sxWhere's cards show their pictures, given unsigned on another host (every card in view has pixels)" `
+                ($sxCards.Count -ge 3 -and $sxWith.Count -eq $sxCards.Count) `
+                ("{0} card(s) in view, {1} with a picture: {2}" -f $sxCards.Count, $sxWith.Count, (($sxArt.Keys | ForEach-Object { "$($_.Split(',')[0])=$(if ($sxArt[$_]) { $sxArt[$_].Share } else { 'none' })" }) -join '; '))
+        }
+        $sxOut = @(Get-Requests $sxStart | Where-Object { $_.route -eq 'outside-art' })
+        $sxCarried = @($sxOut | Where-Object { @($_.credentials).Count -gt 0 })
+        $sxBad = @($sxOut | Where-Object { [int]$_.status -ne 200 })
+        $sxHosts = (@($sxOut | ForEach-Object { [string]$_.host }) | Sort-Object -Unique) -join ', '
+        $sxNames = (@($sxCarried | ForEach-Object { @($_.credentials) }) | Sort-Object -Unique) -join ', '
+        S111-Check $sxCase 'the pictures were asked of the other host as Silo gave them: no token, cookie or Silo header, every one answered' `
+            ($sxOut.Count -ge 6 -and $sxCarried.Count -eq 0 -and $sxBad.Count -eq 0) `
+            ("{0} request(s) to {1}; with a credential header: {2} ({3}); not answered 200: {4}" -f $sxOut.Count, $sxHosts, $sxCarried.Count, $sxNames, $sxBad.Count)
     }
     'images-heroes' {
         S111-Check $sxCase 'Home shows its rows' ([bool](Sx-HomeRows))

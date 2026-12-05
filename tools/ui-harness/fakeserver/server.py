@@ -278,6 +278,10 @@ SILO_DEFAULTS = {
     # media: the life of a signed artwork URL, how an expired one is refused (404 as the QA server; 403), seek-bar previews
     "native_art_ttl": 86400,
     "native_art_refusal": 404,
+    # 1.12.1: where the pictures are: signed (every one signed on Silo's own address, as the QA server's) | outside (as a real Silo that
+    # doesn't proxy them: items' and people's absolute and unsigned on a second host, the fake's own second port; collections'
+    # root-relative and unsigned, /images/collection-templates/...; silonative_play.art_url)
+    "native_art_host": "signed",
     "native_trickplay": True,
     # realtime: available | disabled, and a socket's life (s)
     "native_events": "available",
@@ -381,6 +385,8 @@ class Server:
             unknown = [k for k in start if k not in SILO_DEFAULTS]
             if unknown:
                 raise ValueError("FAKESERVER_SILO: unknown setting %s" % unknown)
+            if start.get("native_art_host", "signed") not in ("signed", "outside"):   # 1.12.1
+                raise ValueError("FAKESERVER_SILO: native_art_host is signed | outside")
             self.silo.update(start)
         self.silo_fails = collections.Counter()   # wrong passwords per name (the silo lock)
         self.native_tokens, self.native_devices = {}, {}   # 1.9.1 (silo 2a): the native sessions and device codes (never logged)
@@ -442,6 +448,8 @@ class Server:
     def stop(self):
         self.write_summary()
         threading.Thread(target=self.httpd.shutdown, daemon=True).start()
+        if getattr(self, "art_outside", None) is not None:   # 1.12.1: the outside picture host (silonative_play.OutsideArt)
+            threading.Thread(target=self.art_outside.close, daemon=True).start()
 
     def delay_for(self, path, query=""):
         # season speed: a rule with "\?" in its regex is matched against the path and its query string, unquoted
@@ -1486,6 +1494,8 @@ class Server:
                             return self._json(400, {"error": "unknown setting", "settings": sorted(SILO_DEFAULTS), "got": bad})
                         if body.get("native_delivery", "original_http") not in NATIVE_DELIVERIES:   # 1.11 (S8)
                             return self._json(400, {"error": "native_delivery is " + " | ".join(NATIVE_DELIVERIES)})
+                        if body.get("native_art_host", "signed") not in ("signed", "outside"):   # 1.12.1
+                            return self._json(400, {"error": "native_art_host is signed | outside"})
                         if body.get("delta", "ignore") not in ("honour", "ignore", "refuse") or \
                                 body.get("playback", "ok") not in ("ok", "unavailable", "unavailable200", "nocompat"):
                             return self._json(400, {"error": "delta is honour|ignore|refuse; playback is ok|unavailable|unavailable200|nocompat"})

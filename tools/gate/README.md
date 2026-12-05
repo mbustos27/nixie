@@ -168,8 +168,9 @@ check in one theme. A job that failed while Windows minimized its window (a moni
   server by password and by code with a restart, and while Silo's system/info takes 12 s (`GATE_SILO_SLOW_INFO`: its page
   still opens Silo's sign-in), a PIN profile switch, browsing (paging past a page, the letter jump, filters, search), the film, show, season, episode and person pages,
   marks with their socket echo, play by each delivery (direct, progressive remux, HLS remux, transcode), a track and a quality
-  change, the next episode, a token refresh mid-play, a refusal's words, 426 client_upgrade_required, a 429 burst waited out, and
-  expired artwork read again (in a live Home, in the saved Home after a restart, and in the heroes). `checks\2-silo111-add.ps1` (a `-Before`: Add server at Silo's own address, signed in natively,
+  change, the next episode, a token refresh mid-play, a refusal's words, 426 client_upgrade_required, a 429 burst waited out,
+  expired artwork read again (in a live Home, in the saved Home after a restart, and in the heroes), and (1.12.1) artwork
+  handed out unsigned on another host, as a real Silo hands out TMDb's posters (`silo111-images-outside`, Classic and DriveIn). `checks\2-silo111-add.ps1` (a `-Before`: Add server at Silo's own address, signed in natively,
   never asked for Silo's Jellyfin address) and `checks\8-silo111-native.ps1` (`GATE_SILO111` names the case). Every job ends with
   `Test-SiloZeroCompat` (`checks\silo111-common.ps1`): it fails on any request to Silo's Jellyfin layer in the run, and on a
   Jellyfin path asked of Silo's own address after the sign-in; `tests\test-silo111-common.ps1` tests how it decides.

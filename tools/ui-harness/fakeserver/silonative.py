@@ -390,6 +390,9 @@ def handle(outer, h, method, path):
     # Nixie 1.11 (S8, the review): Silo's paths and query keys are case-sensitive, as Silo's router is: /API/V2/... is 404, Limit= an
     # unknown parameter (422 where a route checks them); the request log keeps its lower-cased copy for redaction
     if not p.startswith("/api/v2/"):
+        if p.startswith("/images/collection-templates/"):   # Nixie 1.12.1: a collection's unsigned picture (native_art_host "outside")
+            import silonative_play
+            return silonative_play.static_art(outer, h, method, p)
         if p.lower().startswith("/api/"):
             h.route = "native"
             return problem(h, 404, "not_found", "Not found")
@@ -624,7 +627,7 @@ def handle(outer, h, method, path):
 # Test-SiloZeroCompat fails the run on any). (S10: connect-info was let through for a while when S1 read it at sign-in; S1's
 # cc4e3eb2 dropped that read, so it counts again.)
 
-WEB_APP = re.compile(r"^/(?:$|activate\b|assets/|favicon\.ico$|manifest\.webmanifest$|robots\.txt$)", re.I)
+WEB_APP = re.compile(r"^/(?:$|activate\b|assets/|images/collection-templates/|favicon\.ico$|manifest\.webmanifest$|robots\.txt$)", re.I)
 HANDOFF = ("/api/v2/compat/connect-info", "/api/v2/auth/device/approve-handoff")
 _IDS = re.compile(r"[0-9a-fA-F]{8}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{12}")
 

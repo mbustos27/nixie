@@ -1129,6 +1129,50 @@ class PlaybackTests(Native):
         self.assertEqual((200, "image/png"), (status, hdrs["content-type"]))
         self.problem(self.media("%s?exp=%d&sig=%s" % (path, exp, "x" * 22)), 404, "not_found")
 
+    def test_outside_art_is_unsigned_on_a_second_host_and_a_collections_on_silos_own(self):
+        # 1.12.1: native_art_host "outside", as the owner's real Silo answered (2026-12-04): posters on image.tmdb.org, unsigned
+        self.modes(native_art_host="outside")
+        self.addCleanup(lambda: getattr(self.srv, "art_outside", None) and (self.srv.art_outside.close(), setattr(self.srv, "art_outside", None)))
+        card = self.get("/api/v2/catalog?type=video&limit=1", self.tok)[1]["items"][0]
+        m = re.fullmatch(r"http://127\.0\.0\.1:(\d+)(/t/p/w\d+/items~[0-9a-f]{32}~poster\.[0-9a-f]{12}\.png)", card["poster_url"])
+        self.assertTrue(m, card["poster_url"])
+        port, path = int(m.group(1)), m.group(2)
+        self.assertNotEqual(self.srv.port, port)   # another host: its own port
+        self.assertNotIn("?", card["backdrop_url"])
+        self.assertTrue(card["backdrop_url"].startswith("http://127.0.0.1:%d/t/p/" % port))
+
+        def outside(headers, at=path):
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=15)
+            conn.request("GET", at, headers=headers)
+            r = conn.getresponse()
+            body, ctype = r.read(), r.getheader("Content-Type")
+            conn.close()
+            return r.status, body, ctype
+
+        status, png, ctype = outside({})   # anyone, no token, no signature
+        self.assertEqual((200, "image/png"), (status, ctype))
+        self.assertTrue(png.startswith(b"\x89PNG"))
+        self.assertEqual(404, outside({}, "/t/p/w300/nothing.png")[0])
+        self.assertEqual(200, outside({"Authorization": "Bearer x", "X-Profile-Id": "prof-main"})[0])   # answered, and noted
+        with open(os.path.join(self.tmp, "out", "requests.jsonl"), encoding="utf-8") as f:
+            log = [json.loads(line) for line in f]
+        seen = [e for e in log if e.get("route") == "outside-art" and e["path"] == path]
+        self.assertEqual([[], ["authorization", "x-profile-id"]], [e["credentials"] for e in seen[-2:]])
+        self.assertEqual("127.0.0.1:%d" % port, seen[-1]["host"])
+
+        # a collection's: root-relative and unsigned on Silo's own address, answered with no token; Silo's web path, not a Jellyfin probe
+        self.call("/__harness/silo-compat", "POST", {"reset": True}, host="127.0.0.1")
+        cols = self.get("/api/v2/collections", self.tok)[1]["items"]
+        url = cols[0]["poster_url"]
+        self.assertRegex(url, r"^/images/collection-templates/w\d+/collections~[^~/]+~poster\.[0-9a-f]{12}\.png$")
+        status, png, hdrs = self.media(url)
+        self.assertEqual((200, "image/png"), (status, hdrs["content-type"]))
+        self.assertEqual(404, self.media("/images/collection-templates/w500/nothing.png")[0])
+        self.assertEqual(0, self.call("/__harness/silo-compat", host="127.0.0.1")[1]["probe"])
+
+        # the mode is checked where it is set
+        self.assertEqual(400, self.call("/__harness/silo", "POST", {"native_art_host": "elsewhere"}, host="127.0.0.1")[0])
+
 
 # ------------------------------------------------------------------------------------------------ realtime
 

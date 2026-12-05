@@ -647,6 +647,169 @@ public sealed class SiloArtKeeperTests : IDisposable
 		});
 	}
 
+	// ---- 6: 1.12.1, pictures Silo hands out with no signature (TMDb's and TVDB's own addresses, its static pictures) ----
+	// The owner's real server (1.12.0, 2026-12-04) gave its posters as image.tmdb.org and TVDB banner URLs, unsigned: none was ever asked,
+	// each cost a read of its item "to sign it again", and every card stayed blank. The QA server and the fake sign everything.
+
+	private const string Outside = "https://posters.example.test";
+
+	private static string OutsidePoster(Guid owner, int width = 300) => $"{Outside}/t/p/w{width}/{owner:N}.jpg";
+
+	// the outside host: a public picture is there for anyone (no signature, no token); a path under /gone/ is refused
+	private static HttpResponseMessage? OutsideHost(string url) =>
+		!url.StartsWith(Outside + "/", StringComparison.Ordinal) ? null
+		: url.Contains("/gone/", StringComparison.Ordinal) ? new HttpResponseMessage(HttpStatusCode.Forbidden)
+		: new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(System.Text.Encoding.UTF8.GetBytes("picture:" + new Uri(url).AbsolutePath)) };
+
+	[Fact]
+	public async Task APictureWithNoSignature_OnAnotherHost_IsAskedAsItIs_WithNoReadOfItsItem_AndNoToken()
+	{
+		using var silo = SessionInfo.KindForTests(ServerSessionKind.Silo);
+		var (keeper, store, fake, rereads, _) = Make();
+		using var _k = keeper;
+		using var _s = ServerImages.SiloForTests(store);
+		using var _h = ServerImages.KeeperForTests(keeper);
+		fake.Override = OutsideHost;
+		var poster = OutsidePoster(Film);
+		store.Urls[(Film, "Primary")] = poster;
+
+		// the card's address is the outside one as Silo gave it, and the keeper draws it
+		var handed = ServerImages.ItemImage(Server, Film.ToString(), "Primary", fillHeight: 302, tag: "t1")!;
+		Assert.Equal(poster, handed.OriginalString);
+		Assert.True(keeper.Knows(handed));
+
+		Assert.Equal($"picture:/t/p/w300/{Film:N}.jpg", Text(await keeper.GetBytesAsync(handed)));
+		var request = Assert.Single(fake.Requests);
+		Assert.Equal(poster, request.Url); // as it is: nothing added
+		Assert.Null(request.Authorization);
+		Assert.DoesNotContain(request.Headers, h => h.StartsWith("X-", StringComparison.OrdinalIgnoreCase) || h.Equals("Cookie", StringComparison.OrdinalIgnoreCase));
+		Assert.Empty(rereads);
+
+		// drawn again: from the disk
+		Assert.NotNull(await keeper.GetBytesAsync(handed));
+		Assert.Single(fake.Requests);
+
+		// a root-relative one with no signature (Silo's static pictures) is asked as it is on the server's address
+		fake.Override = url => url == Server + "/images/collection-templates/a.webp"
+			? new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([7, 7, 7]) }
+			: null;
+		store.Urls[(Show, "Primary")] = "/images/collection-templates/a.webp";
+		Assert.NotNull(await keeper.GetBytesAsync(At(keeper.Find(store, Server, Show, "Primary", "t2", 252)!)));
+		Assert.Empty(rereads);
+		Assert.Equal(0, keeper.RereadsThisHour);
+	}
+
+	[Fact]
+	public async Task AFirstSignIn_WithHundredsOfOutsidePictures_ShowsThemAll_AndReadsNoItemAgain()
+	{
+		var (keeper, store, fake, rereads, _) = Make();
+		using var _k = keeper;
+		fake.Override = OutsideHost;
+		var handed = new List<string>();
+		for (var i = 0; i < SiloArtKeeper.RereadsHourlyMost + 50; i++)
+		{
+			var owner = Guid.NewGuid();
+			store.Urls[(owner, "Primary")] = OutsidePoster(owner, i % 2 == 0 ? 300 : 500);
+			handed.Add(keeper.Find(store, Server, owner, "Primary", null, 302)!);
+		}
+
+		var got = await Task.WhenAll(handed.Select(url => keeper.GetBytesAsync(At(url))));
+		Assert.All(got, Assert.NotNull);
+		Assert.Empty(rereads);
+		Assert.Equal(0, keeper.RereadsThisHour);
+		Assert.Equal(handed.Count, fake.Requests.Count);
+	}
+
+	[Fact]
+	public async Task ASavedPictureWithNoSignature_AfterARestart_NotOnDisk_IsAskedAsItIs()
+	{
+		var home = NewHomeCache();
+		var (keeper, store, _, _, _) = Make(home);
+		using (keeper)
+		{
+			await keeper.ListLoaded();
+			store.Urls[(Film, "Primary")] = OutsidePoster(Film);
+			_ = keeper.Find(store, Server, Film, "Primary", "t1", 302); // shown, never drawn (the app closed first)
+			await keeper.Save();
+		}
+
+		_now += TimeSpan.FromDays(1);
+		_serverNow = _now;
+		var (keeper2, store2, fake2, rereads2, _) = Make(home);
+		using var _k2 = keeper2;
+		fake2.Override = OutsideHost;
+		await keeper2.ListLoaded();
+		var saved = keeper2.Find(store2, Server, Film, "Primary", "t1", 302)!;
+		Assert.Equal(OutsidePoster(Film), saved);
+		Assert.NotNull(await keeper2.GetBytesAsync(At(saved)));
+		Assert.Equal(OutsidePoster(Film), Assert.Single(fake2.Requests).Url);
+		Assert.Empty(rereads2);
+	}
+
+	[Fact]
+	public async Task AListSavedBefore1121_ItsAddressesAreAskedAsTheyAreFirst_ThenSignedAgainWhenRefused()
+	{
+		// 1.11 and 1.12.0 saved every address without saying whether it had been signed (the owner's list): an outside poster is asked as it
+		// is; a signed picture's stripped address is refused by the server, then signed again by one read of its item
+		var home = NewHomeCache();
+		var (keeper, store, _, _, _) = Make(home);
+		using (keeper)
+		{
+			await keeper.ListLoaded();
+			store.Urls[(Film, "Primary")] = OutsidePoster(Film);
+			store.Urls[(Show, "Primary")] = Signed(Show, "poster", 500);
+			_ = keeper.Find(store, Server, Film, "Primary", "t1", 302);
+			_ = keeper.Find(store, Server, Show, "Primary", "t2", 302);
+			await keeper.Save();
+		}
+
+		var file = Assert.Single(Directory.GetFiles(Path.Combine(_folder, "Index")));
+		var text = await File.ReadAllTextAsync(file);
+		var before = System.Text.RegularExpressions.Regex.Replace(text, ",\"p\":(true|false)", "");
+		Assert.NotEqual(text, before); // the new list says which were signed
+		await File.WriteAllTextAsync(file, before);
+
+		_now += TimeSpan.FromDays(1);
+		_serverNow = _now;
+		var (keeper2, store2, fake2, rereads2, _) = Make(home, reread: (owner, s) => s.Urls[(owner, "Primary")] = Signed(owner, "poster", 500, sig: "fresh"));
+		using var _k2 = keeper2;
+		fake2.Override = OutsideHost;
+		await keeper2.ListLoaded();
+		Assert.NotNull(await keeper2.GetBytesAsync(At(keeper2.Find(store2, Server, Film, "Primary", "t1", 302)!)));
+		Assert.Empty(rereads2);
+		Assert.Equal("picture:" + Path_(Show, "poster", 500), Text(await keeper2.GetBytesAsync(At(keeper2.Find(store2, Server, Show, "Primary", "t2", 302)!))));
+		Assert.Equal([Show], rereads2);
+		Assert.Equal(3, fake2.Requests.Count); // the poster; the stripped address (refused), then the fresh one
+	}
+
+	[Fact]
+	public async Task APictureWithNoSignature_ThatIsRefusedOrUnreachable_ReadsNoItemAgain_AndTheLogSaysTheHostAndWhy()
+	{
+		var (keeper, store, fake, rereads, log) = Make();
+		using var _k = keeper;
+		fake.Override = OutsideHost;
+		var gone = $"{Outside}/t/p/w300/gone/{Film:N}.jpg?x-id=SECRET-QUERY";
+		store.Urls[(Film, "Primary")] = gone;
+		Assert.Null(await keeper.GetBytesAsync(At(keeper.Find(store, Server, Film, "Primary", "t1", 302)!)));
+		Assert.Empty(rereads); // a read of the item can't sign a public picture
+		Assert.Single(fake.Requests);
+
+		fake.Override = url => url.StartsWith(Outside, StringComparison.Ordinal) ? throw new HttpRequestException("no route") : null;
+		store.Urls[(Show, "Primary")] = OutsidePoster(Show);
+		Assert.Null(await keeper.GetBytesAsync(At(keeper.Find(store, Server, Show, "Primary", "t2", 302)!)));
+		Assert.Empty(rereads);
+
+		var lines = log.Entries.Select(e => e.Message).ToList();
+		Assert.Contains(lines, l => l.Contains("posters.example.test", StringComparison.Ordinal) && l.Contains("403", StringComparison.Ordinal));
+		Assert.Contains(lines, l => l.Contains("posters.example.test", StringComparison.Ordinal) && l.Contains(nameof(HttpRequestException), StringComparison.Ordinal));
+		Assert.All(lines, l =>
+		{
+			Assert.DoesNotContain("SECRET-QUERY", l);
+			Assert.DoesNotContain("/t/p/", l);
+			Assert.DoesNotContain(Film.ToString("N"), l);
+		});
+	}
+
 	// ---- disk ----
 
 	[Fact]

@@ -197,6 +197,20 @@ app). On Jellyfin none of it runs.
   2 s), so the pictures noted in the last seconds aren't lost.
 - **No token.** A picture's request carries no token, no Silo header and no cookie: the signature is its own
   permission. No log line has a URL or a signature.
+- **Unsigned pictures (1.12.1).** A Silo that doesn't proxy its pictures hands them out with no signature: an item's
+  as TMDb's or TVDB's own address on their host (`https://image.tmdb.org/t/p/w300/….jpg`), a collection's
+  root-relative on its own (`/images/collection-templates/…`). The QA server proxies everything through its signed
+  `/api/v2/artwork/…`, so 1.11 and 1.12.0 met these only on a real server (the owner's, 2026-12-04: 413 of 415 noted
+  pictures unsigned, 401 of them on TMDb's or TVDB's host; every Home card blank but the 2 signed ones). They took each for a saved page's stripped address, read its item again to
+  "sign" it, got the same URL back and gave up: no picture, and one of the 400 hourly reads spent per card.
+  - A URL the store handed out with no signature is asked **as it is**, never signed again, and never the cause of a
+    read of its item. Refused, it takes only another URL the store has for it now; else the placeholder stays.
+  - The saved list notes whether each address was signed (`"p"`: true for a public one). An entry from a list written
+    before 1.12.1 can't say, so it's asked as it is first and signed again only when the server refuses it.
+  - A failed request is logged by its host and why (a status, too big, cut off, empty, or the error's kind), the
+    first of each and every hundredth at Information, the rest at Debug. Never its path or query.
+  - The gate's `silo111-images-outside` runs the fake with `native_art_host` `outside` (its second port as the
+    picture host) and checks every card in view on Home and in Movies has its picture, in Classic and Drive-in.
 - **Where pictures are made.** Every place that makes a picture from an address asks `SiloPictures.Bitmap` first:
   the card converters, `ItemArtworkConverters`, `CinematicArt`, the three heroes, the ambient backdrop, the image
   editor's `Converters.GetImage(Uri)`, and `LoadingImage.ProvideCachedResourceAsync`. `SiloPicturesTests` checks

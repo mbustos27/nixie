@@ -192,6 +192,16 @@
         Fails173 = 'not revert-run; 1.10 builds image paths on the layer (/Items/{id}/Images)'
     }
     @{
+        # 1.12.1: the owner's 1.12.0 Home was every poster blank: their Silo hands its pictures out unsigned on TMDb's and TVDB's own
+        # hosts, and the fake signed every one on its own address. Classic (Sx-Cards' cards) and DriveIn (the owner's theme)
+        Id = 'silo111-images-outside'; Class = 4; Owner = 'silo111'
+        What = 'Silo hands its pictures out unsigned, an item''s on another host (TMDb''s shape, the fake''s second port) and a collection''s on its own: every card in view on Home and in Movies shows its picture; every picture asked of the other host went with no token, cookie or Silo header and was answered; no Jellyfin-layer request'
+        Kind = 'then'; Before = 'tools\gate\checks\2-silo111-add.ps1'; Then = 'tools\gate\checks\8-silo111-native.ps1'; Steps = 'wait:1'; SignIn = 'quickconnect'; Settings = @()
+        Env = @{ NIXIE_FAKE_PROFILE = 'silo-native'; FAKESERVER_SILO = '{"native_art_host": "outside"}'; GATE_SILO111 = 'images-outside' }
+        Themes = @('Classic', 'DriveIn'); Sizes = 'none'; Minutes = 8
+        Fails173 = '1.12.0 (its revert check): every card blank on Home and in Movies, no picture asked of the other host, an item read again for each (the keeper took each unsigned URL for a saved address to sign again)'
+    }
+    @{
         # 1.11 (S9, the review): the heroes fade in on ImageOpened; a Silo picture is filled after it is attached (SetSourceAsync)
         Id = 'silo111-images-heroes'; Class = 4; Owner = 'silo111'; Dev = $true
         What = 'Home''s hero shows its backdrop faded in to opaque, and its item''s page (by More info) its hero''s backdrop, opaque (Silo''s pictures, filled after they are attached; read through the dev build''s hook); no Jellyfin-layer request'

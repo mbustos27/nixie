@@ -28,6 +28,9 @@ namespace FluentFin.Core.Services;
 /// <see cref="SiloBudget"/> is spent. A failed load is tried once more; then the placeholder stays.</item>
 /// <item><b>No token:</b> a picture's request carries no token and no Silo header (the signature is its own permission), and no log line has a
 /// signed query string (<see cref="Unsigned"/>).</item>
+/// <item><b>Public pictures (1.12.1):</b> Silo may hand a picture out with no signature: TMDb's and TVDB's own addresses on their hosts, its
+/// own static pictures. Such a URL is asked as it is, never signed again and never the cause of a read of its item; the saved list says which
+/// addresses were signed. A failed request is logged by its host and why, never its path or query.</item>
 /// </list>
 /// On Jellyfin none of this runs: ServerImages asks the keeper only on Silo, and the pictures load through WinINet as before.
 /// </summary>
@@ -128,8 +131,9 @@ public sealed class SiloArtKeeper : ISiloArtworkKeeper, IDisposable
 		}
 	}
 
-	// a picture's request: no cookies, no token, no Silo header; 6 at a time to a server, as WinINet's pictures (ImageDownloads)
-	private static HttpClient NewHttp() => new(new SocketsHttpHandler
+	// a picture's request: no cookies, no token, no Silo header; 6 at a time to a server, as WinINet's pictures (ImageDownloads). Internal
+	// for 1.12.1's opt-in live check of TMDb's and TVDB's hosts (LiveSiloOutsideArtTests): the app's own client
+	internal static HttpClient NewHttp() => new(new SocketsHttpHandler
 	{
 		MaxConnectionsPerServer = 6,
 		UseCookies = false,
@@ -141,7 +145,9 @@ public sealed class SiloArtKeeper : ISiloArtworkKeeper, IDisposable
 		Timeout = TimeSpan.FromSeconds(30),
 	};
 
-	private sealed record Known(Guid Owner, string Kind, string? Tag, int Width, string? BaseUrl, string Url);
+	// 1.12.1: Public is whether Silo handed the URL out with no signature (TMDb's and TVDB's own addresses, Silo's static pictures): true,
+	// asked as it is and never signed again; false, signed; null, a saved address from a list written before 1.12.1, which didn't say
+	private sealed record Known(Guid Owner, string Kind, string? Tag, int Width, string? BaseUrl, string Url, bool? Public);
 
 	// ---------------------------------------------------------------------------------------------------- ServerImages' side
 
@@ -156,10 +162,10 @@ public sealed class SiloArtKeeper : ISiloArtworkKeeper, IDisposable
 
 		// none in the store this run (a saved page after a restart, or one the store let go): the picture this account saw before, by its
 		// unsigned address, drawn from the disk or signed again where it is drawn
-		if (SavedFor(owner, kind, tag, width) is { } saved && KeyOf(baseUrl, saved) is { } key)
+		if (SavedFor(owner, kind, tag, width) is { } saved && KeyOf(baseUrl, saved.Url) is { } key)
 		{
-			_known.AddOrUpdate(key, _ => new Known(owner, kind, tag, width, baseUrl, saved), (_, before) => before);
-			return saved;
+			_known.AddOrUpdate(key, _ => new Known(owner, kind, tag, width, baseUrl, saved.Url, saved.Public), (_, before) => before);
+			return saved.Url;
 		}
 
 		return null;
@@ -168,7 +174,7 @@ public sealed class SiloArtKeeper : ISiloArtworkKeeper, IDisposable
 	/// <summary>Whether <paramref name="uri"/> is a Silo picture ServerImages handed out this run (drawn from this cache).</summary>
 	public bool Knows(Uri? uri) => uri is not null && KeyOf(uri) is { } key && _known.ContainsKey(key);
 
-	// the newest URL of a picture handed out, and its unsigned address in the account's saved list
+	// the newest URL of a picture handed out, and its unsigned address in the account's saved list (1.12.1: with whether it was signed)
 	private void Note(string? baseUrl, Guid owner, string kind, string? tag, int width, string signed)
 	{
 		if (KeyOf(baseUrl, signed) is not { } key)
@@ -176,9 +182,13 @@ public sealed class SiloArtKeeper : ISiloArtworkKeeper, IDisposable
 			return;
 		}
 
-		_known[key] = new Known(owner, kind, tag, width, baseUrl, signed);
-		Remember(owner, kind, tag, width, Unsigned(signed));
+		var open = !IsSigned(signed);
+		_known[key] = new Known(owner, kind, tag, width, baseUrl, signed, open);
+		Remember(owner, kind, tag, width, Unsigned(signed), open);
 	}
+
+	// 1.12.1: a URL with no signature that Silo handed out so (now, or as the saved list says): there is nothing to sign again
+	private bool IsOpen(Known known, string url) => !IsSigned(url) && (known.Public == true || Current(known) == url);
 
 	// ---------------------------------------------------------------------------------------------------- the bytes
 
@@ -230,7 +240,12 @@ public sealed class SiloArtKeeper : ISiloArtworkKeeper, IDisposable
 			var url = Newer(known, known.Url) ?? known.Url;
 			var reread = false;     // one read of the item a load, at most
 			var fromReread = false; // the URL came from that read
-			if (!IsSigned(url) || Expired(url))
+
+			// 1.12.1: a URL with no signature is asked as it is when Silo handed it out so (a public picture: TMDb's, TVDB's, Silo's static
+			// ones; 1.11 and 1.12.0 took each for a saved address and never asked it), or when its saved list predates 1.12.1 and can't say
+			// (signed again only if refused). Only a signed picture's saved address is signed again before it is asked.
+			var open = IsOpen(known, url);
+			if (IsSigned(url) ? Expired(url) : known.Public == false && !open)
 			{
 				// signed again; else, a signed one as it is: the server judges an expiry this PC's clock may misread
 				var (fresh, didRead) = await Fresh(known, url, mayReread: true).ConfigureAwait(false);
@@ -275,7 +290,14 @@ public sealed class SiloArtKeeper : ISiloArtworkKeeper, IDisposable
 				// refused (an expired or rotated signature) or cut off: once more, signed again when it was refused or has expired since (a
 				// newer URL the store has; a read of the item only when this load hasn't read it yet)
 				string? next;
-				if (refused || Expired(url))
+				if (open && refused)
+				{
+					// 1.12.1: a public picture refused: no signature to renew, and a read of its item can't make one; only another URL the
+					// store has for it now
+					next = Newer(known, url);
+					fromReread = false;
+				}
+				else if (refused || Expired(url))
 				{
 					var (fresh, didRead) = await Fresh(known, url, mayReread: !reread).ConfigureAwait(false);
 					reread |= didRead;
@@ -376,10 +398,11 @@ public sealed class SiloArtKeeper : ISiloArtworkKeeper, IDisposable
 	// the pictures (an owner and a kind) the server refused right after signing them again: gone for the run, never read again for
 	private readonly ConcurrentDictionary<(Guid Owner, string Kind), byte> _gone = new();
 
-	// the store's URL for the picture when it is signed, not <paramref name="stale"/>, and expires no sooner (noted); else null
+	// the store's URL for the picture when it is not <paramref name="stale"/> and, signed, expires no sooner (noted); else null. 1.12.1: or
+	// one with no signature (Silo hands the picture out public now), never stale; 1.11 and 1.12.0 took only a signed one
 	private string? Newer(Known known, string? stale)
 	{
-		if (Current(known) is { } current && current != stale && IsSigned(current)
+		if (Current(known) is { } current && current != stale && (IsSigned(current) || !_refused.ContainsKey(current))
 			&& !(ExpiryOf(current) is { } now && ExpiryOf(stale) is { } before && now < before))
 		{
 			Note(known.BaseUrl, known.Owner, known.Kind, known.Tag, known.Width, current);
@@ -477,11 +500,13 @@ public sealed class SiloArtKeeper : ISiloArtworkKeeper, IDisposable
 			var status = (int)response.StatusCode;
 			if (status is 401 or 403 or 404 or 410)
 			{
+				Failed(absolute, status.ToString(CultureInfo.InvariantCulture));
 				return (null, true);
 			}
 
 			if (status != 200 || response.Content.Headers.ContentLength is > PictureMostBytes)
 			{
+				Failed(absolute, status != 200 ? status.ToString(CultureInfo.InvariantCulture) : "too big");
 				return (null, false);
 			}
 
@@ -493,6 +518,7 @@ public sealed class SiloArtKeeper : ISiloArtworkKeeper, IDisposable
 			{
 				if (buffer.Length + read > PictureMostBytes)
 				{
+					Failed(absolute, "too big");
 					return (null, false);
 				}
 
@@ -501,15 +527,42 @@ public sealed class SiloArtKeeper : ISiloArtworkKeeper, IDisposable
 
 			if (response.Content.Headers.ContentLength is { } length && length != buffer.Length)
 			{
+				Failed(absolute, "cut off");
 				return (null, false); // cut off mid-way
 			}
 
-			return buffer.Length > 0 ? (buffer.ToArray(), false) : (null, false);
+			if (buffer.Length == 0)
+			{
+				Failed(absolute, "empty");
+				return (null, false);
+			}
+
+			return (buffer.ToArray(), false);
 		}
 		catch (Exception ex) when (ex is HttpRequestException or IOException or TaskCanceledException or OperationCanceledException)
 		{
+			Failed(absolute, ex is HttpRequestException { HttpRequestError: var error and not HttpRequestError.Unknown }
+				? $"{nameof(HttpRequestException)} {error}" : ex.GetType().Name);
 			return (null, false);
 		}
+	}
+
+	// 1.12.1: the picture requests that failed this run, by host and why (the review: 1.12.0's failures were silent)
+	private readonly ConcurrentDictionary<string, int> _failed = new(StringComparer.Ordinal);
+
+	// a failed picture request in the log: its host (and port) and why (a status, or the error's kind), never its path, query or signature.
+	// The first of each host and why at Information, then every hundredth (a page of 400 cards is one line, not 400); the rest at Debug
+	private void Failed(Uri absolute, string why)
+	{
+		if (_failed.Count > 1000)
+		{
+			_failed.Clear();
+		}
+
+		var host = absolute.Authority;
+		var times = _failed.AddOrUpdate(host + " " + why, 1, (_, n) => n + 1);
+		_logger.Log(times == 1 || times % 100 == 0 ? LogLevel.Information : LogLevel.Debug,
+			"[silo-art] a picture could not be had from {Host}: {Why} ({Times} this run)", host, why, times);
 	}
 
 	// ---------------------------------------------------------------------------------------------------- the disk
@@ -708,7 +761,8 @@ public sealed class SiloArtKeeper : ISiloArtworkKeeper, IDisposable
 
 	// ---------------------------------------------------------------------------------------------------- the saved list (per account)
 
-	private sealed record Saved(string? Tag, int Width, string Url, long Used);
+	// 1.12.1: Public as Known's (null: saved before 1.12.1)
+	private sealed record Saved(string? Tag, int Width, string Url, long Used, bool? Public);
 
 	private sealed class SavedList(string key, string url, Guid user)
 	{
@@ -732,7 +786,8 @@ public sealed class SiloArtKeeper : ISiloArtworkKeeper, IDisposable
 		[property: JsonPropertyName("t")] string? Tag,
 		[property: JsonPropertyName("w")] int Width,
 		[property: JsonPropertyName("u")] string Url,
-		[property: JsonPropertyName("a")] long Used);
+		[property: JsonPropertyName("a")] long Used,
+		[property: JsonPropertyName("p")] bool? Public = null); // 1.12.1: absent in an older list (and an older Nixie skips it)
 
 	private const int SavedVersion = 1;
 
@@ -796,7 +851,7 @@ public sealed class SiloArtKeeper : ISiloArtworkKeeper, IDisposable
 					var sizes = list.Pictures.TryGetValue((entry.Owner, entry.Kind), out var found) ? found : list.Pictures[(entry.Owner, entry.Kind)] = [];
 					if (sizes.Count < SizesMost && !sizes.Any(x => x.Tag == entry.Tag && x.Width == entry.Width))
 					{
-						sizes.Add(new Saved(entry.Tag, entry.Width, Unsigned(entry.Url), entry.Used));
+						sizes.Add(new Saved(entry.Tag, entry.Width, Unsigned(entry.Url), entry.Used, entry.Public));
 					}
 				}
 			}
@@ -808,7 +863,7 @@ public sealed class SiloArtKeeper : ISiloArtworkKeeper, IDisposable
 	}
 
 	// a saved page's picture: the asked size of the tag asked (else the newest), else the nearest size; null when none is saved
-	private string? SavedFor(Guid owner, string kind, string? tag, int width)
+	private Saved? SavedFor(Guid owner, string kind, string? tag, int width)
 	{
 		if (Current() is not { } list || !list.Loaded.IsCompleted)
 		{
@@ -824,11 +879,11 @@ public sealed class SiloArtKeeper : ISiloArtworkKeeper, IDisposable
 
 			var pick = tag is not null && sizes.Any(x => x.Tag == tag) ? tag : sizes[0].Tag;
 			var same = sizes.Where(x => x.Tag == pick).OrderBy(x => x.Width).ToList();
-			return (same.FirstOrDefault(x => x.Width == width) ?? same.FirstOrDefault(x => x.Width >= width) ?? same[^1]).Url;
+			return same.FirstOrDefault(x => x.Width == width) ?? same.FirstOrDefault(x => x.Width >= width) ?? same[^1];
 		}
 	}
 
-	private void Remember(Guid owner, string kind, string? tag, int width, string url)
+	private void Remember(Guid owner, string kind, string? tag, int width, string url, bool open)
 	{
 		if (Current() is not { } list)
 		{
@@ -840,10 +895,10 @@ public sealed class SiloArtKeeper : ISiloArtworkKeeper, IDisposable
 		{
 			var sizes = list.Pictures.TryGetValue((owner, kind), out var found) ? found : list.Pictures[(owner, kind)] = [];
 			var at = sizes.FindIndex(x => x.Tag == tag && x.Width == width);
-			if (at == 0 && sizes[0].Url == url)
+			if (at == 0 && sizes[0].Url == url && sizes[0].Public == open)
 			{
 				sizes[0] = sizes[0] with { Used = used };
-				return; // nothing new to write
+				return; // nothing new to write (1.12.1: a list saved before it is written again once, to say which were signed)
 			}
 
 			if (at >= 0)
@@ -851,7 +906,7 @@ public sealed class SiloArtKeeper : ISiloArtworkKeeper, IDisposable
 				sizes.RemoveAt(at);
 			}
 
-			sizes.Insert(0, new Saved(tag, width, url, used));
+			sizes.Insert(0, new Saved(tag, width, url, used, open));
 			if (sizes.Count > SizesMost)
 			{
 				sizes.RemoveRange(SizesMost, sizes.Count - SizesMost);
@@ -900,7 +955,7 @@ public sealed class SiloArtKeeper : ISiloArtworkKeeper, IDisposable
 				}
 			}
 
-			entries = [.. owners.SelectMany(x => x.Value.Select(s => new SavedEntry(x.Key.Owner, x.Key.Kind, s.Tag, s.Width, s.Url, s.Used)))];
+			entries = [.. owners.SelectMany(x => x.Value.Select(s => new SavedEntry(x.Key.Owner, x.Key.Kind, s.Tag, s.Width, s.Url, s.Used, s.Public)))];
 		}
 
 		var login = _homeCache?.LoginKey(list.ServerUrl, list.User);
