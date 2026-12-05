@@ -201,6 +201,18 @@ Its Sandbox upgrade test from 1.11.2 passed right after publishing (8:51 to 9:05
 **1.12.1** (queued, beside the next release):
 - **Major:** the black player page above, when a film can't play on a busy PC. The title bar's Nixie button still leads
   Home.
+- **Major, likely since 1.11 (found in the owner's own 1.12.0 log, 2026-12-04 11:46 to 11:54 PM):** after a switch from a
+  Jellyfin sign-in to a native Silo one, the Jellyfin websocket keeps redialing the old server: 14 "Connecting" /
+  "Disconnected" pairs over 4 minutes, its backoff growing to about 86 s, while Silo's own live updates connected fine.
+  The sign-out never logs "the sign-in ended: the websocket stops", and a native sign-in skips `JellyfinClient.Initialize`,
+  so `StartWebSocketConnection`'s `StopWebSocket` never runs (`JellyfinClient_WebSocket.cs:17-41`, `JellyfinClient.cs:73`).
+  The result is repeated refused connections to a server that isn't the owner's. Gate gap: the Silo checks start from a
+  fresh native sign-in and never switch. Fix: stop the Jellyfin socket on sign-out and when a native Silo sign-in takes
+  over. Check: a harness row for a Jellyfin sign-in, sign-out, then native Silo, with no Jellyfin socket attempt after the
+  switch.
+- **Minor (the same log):** on a first native sign-in to a big library, "[silo-art] not reading an item again for its
+  pictures: 400 this hour already" came 3.5 minutes in, so posters can stay blank for up to an hour. Check the cap against
+  a first sign-in's real need, or read what's on screen first.
 - **The gate:** a dev-build hook that sizes the window as the 2560 monitor would (`WM_GETMINMAXINFO`), so the row checks
   run with the monitors off, the normal gate step from now on (the owner: "just simulate 2k"); request checks that don't
   trust the PC clock; the fake's watchlist settings (B6) settable from a gate run.
@@ -215,7 +227,14 @@ Its Sandbox upgrade test from 1.11.2 passed right after publishing (8:51 to 9:05
   second on a first start (no shared read; Jellyfin's box sets the same).
 - **Small:** a show that comes back by being watched still offers Show again (harmless); the watchlist marks' list is never
   pruned on Jellyfin; `scroll190`'s "end reached" and keys rows are flaky under load; a non-number `SC_HEAP_MB` stops the
-  script; `EditorialThemeTests`' Clear() can race `LibraryPageReaderTests`; no fixture with a full tie in the genre digest.
+  script; `EditorialThemeTests`' Clear() can race `LibraryPageReaderTests`; no fixture with a full tie in the genre digest;
+  on sign-out, "The hidden shows' note couldn't be removed (DirectoryNotFoundException)" for `HiddenShows\<hash>.json`
+  (B8: a missing folder should count as already removed, with no warning; the owner's log).
+- **To look at (the owner's log):** Silo said its contract differs from the one Nixie was built against (a newer server
+  build; used as `api_major` 2), so diff the OpenAPI against the current Silo build. On the first native sign-in, the
+  titles pass took 126.5 s for 191,500 titles in 200 requests, and the people pass kept 558 of 191,028, so More from and
+  Spotlight's director and actor picks stay empty until the people are read again within the hour. The first Home rows
+  came in 3 s. Expected for a first sign-in, but the people pass may deserve a look.
 
 **Left (later):**
 - **No list of hidden shows on the server:** Silo's API has no read for home dismissals, so Nixie keeps each profile's hides
