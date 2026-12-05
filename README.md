@@ -180,9 +180,11 @@ issues live in [mbustos27/nixie-tv](https://github.com/mbustos27/nixie-tv).
 
 ## What's next
 
-- **Silo extras:** ratings synced with Silo, the watchlist, Save as a Silo collection, seasonal picks for the holiday
-  rows, and Hide from Next up. Silo servers only.
-- **Nixie for TV 1.2:** the watchlist, seasonal picks and Hide from Next up on the TV, for Silo.
+- **Fewer clicks:** one "New films" and one "New shows" row on Home, your best pick right after Continue watching, and a
+  "For you" view on Movies and Shows, with See all on every row that holds more. Before that, Continue watching plays on
+  a click, and a gamepad's B goes back everywhere.
+- **Nixie for TV 1.2:** the watchlist, seasonal picks and Hide from Next up on the TV, for Silo, plus See all on every
+  row and faster search.
 - **The player** (on hold): a floating picture-in-picture player and chapters.
 - **Social features** (on hold): friends and suggestions through the shared server.
 - **A Rust rewrite spike** (not scheduled).
