@@ -115,6 +115,14 @@ def art_url(outer, ref, width):
 # what a picture request to another host must never carry: a token, a cookie, Silo's own headers (the profile, the device)
 OUTSIDE_FORBIDDEN = ("authorization", "cookie", "x-profile-id", "x-profile-token", "x-device-id", "x-emby-authorization",
                      "x-emby-token", "x-mediabrowser-token")
+# 1.12.2 (the 1.12.1 review's Minor b): and any of Silo's own headers by their prefix (x-silo-device-id and x-silo-device-name were missed)
+OUTSIDE_FORBIDDEN_PREFIXES = ("x-silo-", "x-profile-")
+
+
+def outside_forbidden(name):
+    """Whether a header (any case) is one a picture request to another host must never carry."""
+    low = name.lower()
+    return low in OUTSIDE_FORBIDDEN or low.startswith(OUTSIDE_FORBIDDEN_PREFIXES)
 _OUTSIDE_PATH = re.compile(r"/t/p/w(\d+)/((?:items|people|collections)~[^~/]+~[a-z]+)\.[0-9a-f]+\.png")
 _STATIC_PATH = re.compile(r"/images/collection-templates/w(\d+)/(collections~[^~/]+~poster)\.[0-9a-f]+\.png")
 
@@ -160,6 +168,7 @@ class OutsideArt:
 
             def _answer(self, method):
                 t0 = time.perf_counter()
+                arrived = outer.arrive()   # 1.12.2: the run's one arrival sequence (the gate counts by it, not by the PC's clock)
                 path = self.path.split("?", 1)[0]
                 status, sent = 404, 0
                 try:
@@ -180,8 +189,8 @@ class OutsideArt:
                 except (ConnectionError, OSError):
                     self.close_connection = True
                 finally:
-                    carried = sorted({k.lower() for k in self.headers.keys() if k.lower() in OUTSIDE_FORBIDDEN})
-                    outer.record({"t": round(time.time(), 4), "method": method, "path": path, "query": {}, "status": status,
+                    carried = sorted({k.lower() for k in self.headers.keys() if outside_forbidden(k)})
+                    outer.record({"t": round(time.time(), 4), "n": arrived, "method": method, "path": path, "query": {}, "status": status,
                                   "bytes": sent, "ms": round((time.perf_counter() - t0) * 1000, 1), "delay_ms": 0, "client": "",
                                   "ua": self.headers.get("User-Agent") or "", "auth": False, "route": "outside-art", "auth_form": "none",
                                   "host": art.host, "credentials": carried})

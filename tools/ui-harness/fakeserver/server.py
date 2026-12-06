@@ -53,6 +53,8 @@ subtitle tracks, media segments, trickplay, progress reports). Standard library 
   ("Encode"), so picking it renegotiates the stream (a track change that can fail, with a PlaybackInfo rule).
 - Request log: <out>/requests.jsonl, one line per request (time, method, path, query with keys/tokens redacted,
   status, bytes, total ms, injected delay, client); <out>/summary.json on shutdown and on GET /__harness/summary.
+  1.12.2: each line's "n" is the request's arrival number, in order on both listeners; GET /__harness/mark answers its own
+  {"n"}, so a gate check counts what came after it by "n", never by the PC's clock (drive.ps1's Get-Mark).
   Unknown endpoints answer 404 and are listed there as unhandled.
 - Control (127.0.0.1 only, no auth): GET /__harness/fixture (the showcase items the UI harness navigates to),
   GET /__harness/trailer/<id> (Nixie 1.3.1: a still page standing in for YouTube's trailer embed),
@@ -236,6 +238,13 @@ SILO_DEFAULTS = {
     # starts with N titles rated PG or under and N above (silonative_watchlist.seed; GET /__harness/silo-native's watchlist_seeded)
     "native_profiles_refuse": 0,
     "native_watchlist_seed": 0,
+    # 1.12 (B6, the watchlist: silonative_watchlist.py), settable from a gate run since 1.12.2 (they were read, never declared, so only the
+    # fake's own tests could set them): requests on (titles kept, an add doesn't request) | watchlist (an add requests it too) | off
+    # (requests disabled: every /watchlist/titles operation 409 capability_disabled, as the QA server) | blocked (the profile may not
+    # request: 403); the state of a request a watchlist add made (pending | approved | processing); the next N watchlist writes answered 503
+    "native_requests": "on",
+    "native_request_state": "pending",
+    "native_watchlist_refuse": 0,
     # 1.10.0 (silo-native): each library's box_sets_enabled (listUserLibraries): some (every movie library but Documentaries, so a run
     # sees a library with box sets on and one with them off) | on | off
     "native_box_sets": "some",
@@ -287,6 +296,24 @@ SILO_DEFAULTS = {
     "native_events": "available",
     "native_ws_lifetime": 300,
 }
+# 1.12.2: the settings with a fixed set of values, checked where they are set (POST /__harness/silo, FAKESERVER_SILO)
+SILO_CHOICES = {
+    "native_requests": ("on", "watchlist", "off", "blocked"),
+    "native_request_state": ("pending", "approved", "processing"),
+}
+
+
+def silo_choice_error(body):
+    """1.12.2: why the silo settings in body can't be taken (a value not among its choices; a count that isn't one), or None."""
+    for key, choices in SILO_CHOICES.items():
+        if key in body and body[key] not in choices:
+            return "%s is %s" % (key, " | ".join(choices))
+    refuse = body.get("native_watchlist_refuse", 0)
+    if isinstance(refuse, bool) or not isinstance(refuse, int) or refuse < 0:
+        return "native_watchlist_refuse is a count (0 or more)"
+    return None
+
+
 NATIVE_DELIVERIES = ("original_http", "server_remux_progressive", "server_remux_hls", "server_transcode_hls", "terminal")
 SILO_REFUSED = ("/playlists", "/devices", "/syncplay/")
 SILO_ROUTES = {"users-me": "/users/me", "favorite": "/userfavoriteitems", "search-hints": "/search/hints",
@@ -385,6 +412,8 @@ class Server:
             unknown = [k for k in start if k not in SILO_DEFAULTS]
             if unknown:
                 raise ValueError("FAKESERVER_SILO: unknown setting %s" % unknown)
+            if silo_choice_error(start):   # 1.12.2
+                raise ValueError("FAKESERVER_SILO: " + silo_choice_error(start))
             if start.get("native_art_host", "signed") not in ("signed", "outside"):   # 1.12.1
                 raise ValueError("FAKESERVER_SILO: native_art_host is signed | outside")
             self.silo.update(start)
@@ -425,6 +454,7 @@ class Server:
         self.trailer_mode = "play"
         self.trailer_slow = 0
         self.seq = 0
+        self.arrivals = 0           # 1.12.2: every request's arrival number, in order (entries' "n"; GET /__harness/mark)
         self.counts = collections.Counter()
         self.unhandled = collections.Counter()
         self.sessions = []          # PlaySessionIds issued
@@ -463,6 +493,13 @@ class Server:
                         self.rule_used[n] += 1
                 return ms
         return self.latency
+
+    def arrive(self):
+        """1.12.2: the next arrival number (a request's "n" in requests.jsonl, given when it arrives, on either listener). A gate check
+        counts the requests after a mark (GET /__harness/mark) by it, never by the PC's clock, which Windows may step back."""
+        with self.lock:
+            self.arrivals += 1
+            return self.arrivals
 
     def record(self, entry):
         with self.lock:
@@ -770,6 +807,7 @@ class Server:
 
             def _dispatch(self, method):
                 t0 = time.perf_counter()
+                self.arrived = outer.arrive()   # 1.12.2
                 parsed = urllib.parse.urlsplit(self.path)
                 path = urllib.parse.unquote(parsed.path)
                 raw_query = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
@@ -817,7 +855,7 @@ class Server:
                         self._json(500, {"error": type(ex).__name__})
                     print("fakeserver: %s %s failed: %r" % (method, path, ex), file=sys.stderr)
                 finally:
-                    entry = {"t": round(time.time(), 4), "method": method, "path": path, "query": self._redacted(),
+                    entry = {"t": round(time.time(), 4), "n": self.arrived, "method": method, "path": path, "query": self._redacted(),
                              "status": self.status, "bytes": self.sent, "ms": round((time.perf_counter() - t0) * 1000, 1),
                              "delay_ms": round(delay, 1), "client": self.client, "ua": self.headers.get("User-Agent") or "",
                              "auth": self.uid is not None, "route": self.route, "auth_form": self.auth_form}
@@ -1401,6 +1439,9 @@ class Server:
                     if "mode" in body:
                         outer.lib.search = library.search_mod.Search(str(body["mode"]))
                     return self._json(200, {"mode": outer.lib.search.mode})
+                if low == "/__harness/mark":
+                    # 1.12.2: this request's own arrival number: every request after it has a larger "n" (drive.ps1's Get-Mark)
+                    return self._json(200, {"n": self.arrived})
                 if low == "/__harness/summary":
                     outer.write_summary()
                     return self._json(200, outer.summary())
@@ -1492,6 +1533,8 @@ class Server:
                         bad = [k for k in body if k not in SILO_DEFAULTS]
                         if bad:
                             return self._json(400, {"error": "unknown setting", "settings": sorted(SILO_DEFAULTS), "got": bad})
+                        if silo_choice_error(body):   # 1.12.2
+                            return self._json(400, {"error": silo_choice_error(body)})
                         if body.get("native_delivery", "original_http") not in NATIVE_DELIVERIES:   # 1.11 (S8)
                             return self._json(400, {"error": "native_delivery is " + " | ".join(NATIVE_DELIVERIES)})
                         if body.get("native_art_host", "signed") not in ("signed", "outside"):   # 1.12.1

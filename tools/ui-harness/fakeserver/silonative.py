@@ -174,7 +174,8 @@ class State:
         self.compat = []           # Jellyfin-layer requests on the silo-native profile (the zero counter), newest last
         self.compat_counts = collections.Counter()
         self.burst_left = 0        # native_burst: answers still to refuse
-        self.burst_until = {}      # token or address -> when its Retry-After ends (a request before it counts early)
+        self.burst_until = {}      # token or address -> when its Retry-After ends (a request before it counts early); time.monotonic(),
+                                   # never the PC clock: a clock stepped back made a late request look early (1.12.2)
         self.burst_early = 0
         self.burst_sent = 0
         self.cursor_refusals = 0   # native_invalid_cursor answers given
@@ -334,13 +335,13 @@ def _pressure(outer, h, method, route):
             rx = burst.get("match") or ""
             if not rx or re.search(rx, route):
                 wait = st.burst_until.get(who)
-                if wait and time.time() < wait:
+                if wait and time.monotonic() < wait:
                     st.burst_early += 1   # asked again before Retry-After ended
                 if st.burst_left > 0:
                     st.burst_left -= 1
                     st.burst_sent += 1
                     after = int(burst.get("retry_after") or 2)
-                    st.burst_until[who] = time.time() + after
+                    st.burst_until[who] = time.monotonic() + after
                     status = int(burst.get("status") or 429)
                     h.route = "native-burst"
                     if status == 503:

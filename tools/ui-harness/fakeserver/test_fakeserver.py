@@ -16,6 +16,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 import urllib.error
 import urllib.request
 import zlib
@@ -97,6 +98,29 @@ class ServerTests(unittest.TestCase):
         status, data, _ = cls.request("/Users/AuthenticateByName", "POST", {"Username": user, "Pw": password}, headers=headers)
         assert status == 200, status
         return data
+
+    # 1.12.2 (KNOWN-ISSUES, 1.12's gate items): 1.12.0's silo112-hide counted 2 requests where 1 was wanted when Windows stepped the PC's
+    # clock back 1.92 s between the hide and its Undo: a check counted "since" by the clock. Every request has its arrival number, and a
+    # mark (GET /__harness/mark) is one: what came after it has a larger "n", whatever the clock did
+    def test_requests_are_numbered_as_they_arrive_and_a_mark_counts_what_came_after_it_whatever_the_clock_did(self):
+        def logged():
+            with open(os.path.join(self.srv.out, "requests.jsonl"), encoding="utf-8") as f:
+                return [json.loads(line) for line in f]
+
+        self.assertEqual(200, self.request("/System/Info/Public")[0])
+        status, mark, _ = self.request("/__harness/mark")
+        self.assertEqual(200, status)
+        real = time.time
+        with mock.patch("time.time", lambda: real() - 3600):   # the PC's clock set back an hour after the mark
+            self.assertEqual(200, self.request("/System/Info/Public?after=1")[0])
+        entries = logged()
+        numbers = [e["n"] for e in entries]
+        self.assertEqual(len(numbers), len(set(numbers)))
+        own = next(e for e in entries if e["path"] == "/__harness/mark" and e["n"] == mark["n"])
+        after = [e for e in entries if e["n"] > mark["n"]]
+        self.assertEqual(["/System/Info/Public"], [e["path"] for e in after])
+        self.assertLess(after[0]["t"], own["t"])   # by the clock, it came first: never counted that way
+        self.assertGreater(self.request("/__harness/mark")[1]["n"], after[0]["n"])
 
     # 1.5.1 fixes (BH-150-M2): devices, as Jellyfin keeps them
     def test_a_sign_in_ends_the_same_users_older_session_on_the_same_device_only(self):

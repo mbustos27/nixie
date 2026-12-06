@@ -390,6 +390,47 @@ $m3Then = @(Get-ChildItem (Join-Path $repo 'tools\gate\manifest') -Filter '*.psd
 $m3Missing = @(Get-ChildItem (Join-Path $repo 'tools\ui-harness\offscreen') -Filter 'then-1*.ps1' | Where-Object { $_.Name -match '^then-(1[89]\d|112)-' -and $m3Then -notcontains "tools\ui-harness\offscreen\$($_.Name)" } | ForEach-Object { $_.Name })
 T 'every then-18x, then-19x and then-112 check is in a gate manifest (release or nightly)' ($m3Missing.Count -eq 0) "not in one: $($m3Missing -join ', ')"
 
+# 1.12.2 (KNOWN-ISSUES, 1.12's gate items): request counts by the fake's arrival number, not the PC's clock. 1.12.0's silo112-hide in
+# Editorial counted 2 requests where 1 was wanted: Windows stepped the clock back 1.92 s between the hide's PUT and its Undo, so the PUT's
+# time was after the Undo's start. drive.ps1's Get-Requests counts by "n" after a mark (Get-Mark), and the hide's checks take marks
+$rmLog = Join-Path $Out 'requests-mark\requests.jsonl'
+New-Item -ItemType Directory -Force (Split-Path $rmLog) | Out-Null
+$rmLines = @(
+    '{"t": 1000.0, "n": 1, "method": "GET", "path": "/api/v2/home/sections", "route": "native-home", "status": 200}',
+    '{"t": 1010.0, "n": 2, "method": "PUT", "path": "/api/v2/home/dismissals/next_up/x", "route": "native-dismissal", "status": 204}',
+    '{"t": 1010.5, "n": 3, "method": "GET", "path": "/__harness/mark", "route": null, "status": 200}',
+    '{"t": 1008.6, "n": 4, "method": "DELETE", "path": "/api/v2/home/dismissals/next_up/x", "route": "native-dismissal", "status": 204}')
+[IO.File]::WriteAllText($rmLog, ($rmLines -join "`n") + "`n", [Text.UTF8Encoding]::new($false))
+$rmFns = @('Get-Requests', 'Get-Mark', 'Test-Mark' | ForEach-Object { Get-FunctionText $Drive $_ }) +
+    @('S111-Requests', 'S111-Wait' | ForEach-Object { Get-FunctionText (Join-Path $repo 'tools\gate\checks\silo111-common.ps1') $_ })
+$rmGot = & {
+    $requestLog = $rmLog
+    function Invoke-Server([string]$Path) { if ($Path -eq '/__harness/mark') { [pscustomobject]@{ n = 3 } } }
+    function Get-Epoch { 1008.5 }   # the PC's clock, stepped back 2 s after the hide's PUT (t 1010.0)
+    function Wait-Until([scriptblock]$Block, [int]$Seconds, [int]$PollMs) { & $Block }
+    foreach ($f in $rmFns) { if ($f) { . ([scriptblock]::Create($f)) } }
+    try {
+        $mark = Get-Mark
+        [pscustomobject]@{
+            ByMark = @(S111-Requests 'native-dismissal' $mark); ByClock = @(S111-Requests 'native-dismissal' (Get-Epoch))
+            Waited = S111-Wait 'native-dismissal' $mark 1; All = @(Get-Requests); Mark = $mark; Error = ''
+        }
+    }
+    catch { [pscustomobject]@{ ByMark = @(); ByClock = @(); Waited = $null; All = @(); Mark = $null; Error = "$_" } }
+}
+T 'drive.ps1: after a mark, the hide''s Undo counts 1 request (its DELETE) though the clock stepped back; by the clock it counted 2' (
+    $rmFns.Count -eq 5 -and @($rmFns | Where-Object { -not $_ }).Count -eq 0 -and -not $rmGot.Error -and
+    $rmGot.ByMark.Count -eq 1 -and $rmGot.ByMark[0].method -eq 'DELETE' -and $rmGot.Waited.method -eq 'DELETE' -and
+    $rmGot.ByClock.Count -eq 2 -and $rmGot.All.Count -eq 4 -and $rmGot.Mark.N -eq 3 -and $rmGot.Mark.T -eq 1008.5) `
+    ("by mark {0}, by clock {1}, all {2}; {3}" -f @($rmGot.ByMark).Count, @($rmGot.ByClock).Count, @($rmGot.All).Count, $rmGot.Error)
+# and the silo checks that count requests after an action take marks: the hide, its Undo, the gamepad's and the two notices' (Sx-HideCase,
+# Sx-HidePad, Sx-TwoNotices) and Sx-Undone, whose $Since is no [double] (a mark would not pass)
+$rmNative = Join-Path $repo 'tools\gate\checks\8-silo111-native.ps1'
+$rmClock = @('Sx-HideCase', 'Sx-HidePad', 'Sx-TwoNotices', 'Sx-Undone' | Where-Object {
+    $rmText = Get-FunctionText $rmNative $_
+    -not $rmText -or $rmText -match '\[double\]\$Since' -or ($rmText -match '\$sx(At|UAt|ZAt|YAt) = Get-Epoch') -or ($_ -ne 'Sx-Undone' -and $rmText -notmatch 'Get-Mark') })
+T 'the silo hide''s request counts take marks, not the PC''s clock' ($rmClock.Count -eq 0) "by the clock: $($rmClock -join ', ')"
+
 Write-Host ("--- test_gate: {0}" -f $(if ($failures) { "$failures failed" } else { 'all passed' }))
 if ($failures) { exit 1 }
 exit 0

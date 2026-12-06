@@ -180,7 +180,7 @@ function Sx-HideCase([string]$Show, [string]$Surface, [bool]$KeyUndo, [string]$T
     Shot "silo112-hide-$Tag-menu"
     if (-not $sxItem) { Key 0x1B; return }
 
-    $sxAt = Get-Epoch
+    $sxAt = Get-Mark
     [void](Invoke-Element $sxItem)
     $sxGone = Wait-Until { if (-not (Sx-HomeEntry $Show)) { $true } } -Seconds 10 -PollMs 200
     $sxWords = "$Show is hidden from Continue watching and Next up until you watch it again. If a watch service is connected, Silo may tell it you dropped the show."
@@ -202,7 +202,7 @@ function Sx-HideCase([string]$Show, [string]$Surface, [bool]$KeyUndo, [string]$T
     Shot "silo112-hide-$Tag-hidden"
 
     $sxUndo = Wait-Ui -Name 'Undo' -Type 'Button' -Seconds 5
-    $sxUAt = Get-Epoch
+    $sxUAt = Get-Mark
     if ($sxUndo -and $KeyUndo) {
         [void][OffscreenUi]::SetFocus($sxUndo)
         Start-Sleep -Milliseconds 300
@@ -237,7 +237,7 @@ function Sx-Hide([string]$Show, [string]$Tag) {
     [bool](Wait-Until { if (-not (Sx-HomeEntry $Show)) { $true } } -Seconds 10 -PollMs 200)
 }
 
-function Sx-Undone([string]$Show, [double]$Since) {
+function Sx-Undone([string]$Show, $Since) {   # $Since: a mark (Get-Mark), 1.12.2
     # (1.12) after an Undo of the hide: the show's entry back on Home, and the dismissal requests since (one DELETE, 204, is right)
     $sxBack = [bool](Wait-Until { Sx-HomeEntry $Show } -Seconds 10 -PollMs 200)
     [void](S111-Wait 'native-dismissal' $Since 5)
@@ -265,7 +265,7 @@ function Sx-HidePad([string]$Show, [string]$Tag) {
     if (-not (Sx-Hide $Show $Tag)) { S111-Check $sxCase "$Tag`: hidden by its menu" $false "$Show"; return }
     Start-Sleep -Milliseconds 900
     $sxFrom = Sx-Focused
-    $sxAt = Get-Epoch
+    $sxAt = Get-Mark
     Key 0xC6                                                             # the gamepad's Y
     $sxGot = Sx-Undone $Show $sxAt
     Start-Sleep -Milliseconds 600
@@ -279,7 +279,7 @@ function Sx-HidePad([string]$Show, [string]$Tag) {
     $sxPresses = Sx-DownToNotice
     $sxSecs = [math]::Round(((Get-Date) - $sxT0).TotalSeconds, 1)
     S111-Check $sxCase "$Tag`: D-pad Down, a press at a time, reaches the notice's Undo (from the bottom row)" ($sxPresses -gt 0) ("{0} press(es) in {1} s; the keyboard on '{2}'" -f $sxPresses, $sxSecs, (Sx-Focused).Name)
-    if ($sxPresses -le 0) { Key 0xC6; [void](Sx-Undone $Show (Get-Epoch)); return }
+    if ($sxPresses -le 0) { Key 0xC6; [void](Sx-Undone $Show (Get-Mark)); return }
     Shot "silo112-hide-$Tag-down"
     Key 0xCB                                                             # D-pad Up: back where it came from
     Start-Sleep -Milliseconds 500
@@ -290,7 +290,7 @@ function Sx-HidePad([string]$Show, [string]$Tag) {
     Start-Sleep -Milliseconds 400
     $sxOn = (Sx-Focused).Name
     S111-Check $sxCase "$Tag`: D-pad Down from the bottom row goes straight to the notice's Undo" ($sxOn -eq 'Undo') "on '$sxOn'"
-    $sxAt = Get-Epoch
+    $sxAt = Get-Mark
     Key 0xC3                                                             # A on it
     $sxGot = Sx-Undone $Show $sxAt
     Start-Sleep -Milliseconds 600
@@ -330,7 +330,7 @@ function Sx-TwoNotices([string]$Show, [string]$Film) {
     $sxRemove = Wait-Ui -Name 'Remove from watchlist' -Type 'MenuItem' -Seconds 5
     S111-Check $sxCase "m9: the row's card offers ""Remove from watchlist""" ([bool]$sxRemove) "on '$(try { $sxCard.Current.Name } catch { '' })'"
     if (-not $sxRemove) { Key 0x1B; Key 0xC6; return }
-    $sxAt = Get-Epoch
+    $sxAt = Get-Mark
     [void](Invoke-Element $sxRemove)
     $sxHomeWords = "$Show is hidden from Continue watching and Next up until you watch it again. If a watch service is connected, Silo may tell it you dropped the show."
     $sxWlText = Wait-Ui -Name "Removed $Film from your watchlist." -Type 'Text' -Seconds 6
@@ -352,7 +352,7 @@ function Sx-TwoNotices([string]$Show, [string]$Film) {
         $sxAnyCard = @([OffscreenUi]::Where($script:hwnd, $script:ui.Id, (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem))))[0]
         if ($sxAnyCard) { [void][OffscreenUi]::SetFocus($sxAnyCard); Start-Sleep -Milliseconds 300 }
     }
-    $sxZAt = Get-Epoch
+    $sxZAt = Get-Mark
     CK-Key 'Ctrl+Z'
     [void](S111-Wait 'native-watchlist-put' $sxZAt 6)
     Start-Sleep -Milliseconds 600
@@ -362,7 +362,7 @@ function Sx-TwoNotices([string]$Show, [string]$Film) {
     $sxHeld = [math]::Round(((Get-Date) - $sxHidAt).TotalSeconds, 1)
     S111-Check $sxCase "m9: Ctrl+Z undoes the newer notice's (the film back on the watchlist: one PUT), not the hide (no dismissal request, the show still hidden)" `
         ($sxPuts.Count -eq 1 -and $sxDis.Count -eq 0 -and $sxStill) ("keyboard on '{0}' [{1}]; {2} watchlist PUT(s), {3} dismissal request(s); show still hidden {4}; {5} s after the hide" -f $sxF.Name, $sxF.Class, $sxPuts.Count, $sxDis.Count, $sxStill, $sxHeld)
-    $sxYAt = Get-Epoch
+    $sxYAt = Get-Mark
     Key 0xC6                                                             # then the gamepad's Y: the older one's
     $sxGot = Sx-Undone $Show $sxYAt
     $sxWl = @(S111-Requests 'native-watchlist-*' $sxYAt)
@@ -549,7 +549,7 @@ switch ($sxCase) {
         Shot 'silo111-add-home'
         Start-Sleep -Seconds 3
         Step-Close 'restart'
-        $sxAgain = Get-Epoch
+        $sxAgain = Get-Mark
         $script:navPane = $null
         Start-App 'restart_window_ms'
         $sxShell = Wait-Until { $sxP = [OffscreenUi]::NavPane($script:hwnd, $script:ui.Id); if ($sxP -and ([OffscreenUi]::NavItem($sxP, 'Home') -or (Find-Ui -Id 'TopTabsMenu'))) { $sxP } } -Seconds 90 -PollMs 200
@@ -562,7 +562,7 @@ switch ($sxCase) {
     }
     'pin' {
         S111-Check $sxCase "Home shows the primary profile's rows" ([bool](Sx-HomeRows))
-        $sxAt = Get-Epoch
+        $sxAt = Get-Mark
         $sxSwitch = Wait-Until { foreach ($sxN in @('Switch profile', 'Profiles', 'Change profile')) { $sxB = Find-Ui -Name $sxN -Contains; if ($sxB) { return $sxB } } } -Seconds 5 -PollMs 200
         if (-not $sxSwitch) {
             $sxAcct = Find-Ui -Name 'Account, ' -Type 'Button' -Contains
@@ -591,7 +591,7 @@ switch ($sxCase) {
     }
     'browse' {
         S111-Check $sxCase "Home shows its rows (Silo's home sections)" ([bool](Sx-HomeRows))
-        $sxAt = Get-Epoch
+        $sxAt = Get-Mark
         Open-Library $fixture.movie.library
         # (S10) its first screen's titles (the showcase film sorts under Q in 320 titles, off the first screen)
         $sxFirst = Wait-Until { Sx-AnyCard } -Seconds 30 -PollMs 250
@@ -613,7 +613,7 @@ switch ($sxCase) {
             Shot 'silo111-browse-end'
             Key 0x24   # Home
             Start-Sleep -Seconds 2
-            $sxJumpAt = Get-Epoch
+            $sxJumpAt = Get-Mark
             Key 0x4D   # M: the letter jump
             Start-Sleep -Seconds 3
             $sxFocused = [OffscreenUi]::Focused($script:hwnd, $script:ui.Id)
@@ -625,7 +625,7 @@ switch ($sxCase) {
         $sxBox = Wait-Ui -Name 'Search' -Type 'Edit' -Contains -Seconds 10
         $sxWord = ($fixture.movie.name -split ' ' | Where-Object { $_.Length -ge 4 } | Select-Object -First 1)
         if ($sxBox -and $sxWord) {
-            $sxSAt = Get-Epoch
+            $sxSAt = Get-Mark
             [void][OffscreenUi]::SetFocus($sxBox)
             try { ($sxBox.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)).SetValue($sxWord) } catch { }
             Start-Sleep -Milliseconds 600
@@ -638,11 +638,11 @@ switch ($sxCase) {
         else { S111-Check $sxCase 'the search box' $false 'not found' }
     }
     'pages' {
-        $sxAt = Get-Epoch
+        $sxAt = Get-Mark
         Sx-StepMovie
         $sxFilm = S111-Requests 'native-item' $sxAt
         S111-Check $sxCase 'the film page was read natively (GET /catalog/items/{id})' ($sxFilm.Count -ge 1) "$($sxFilm.Count) read(s)"
-        $sxCastAt = Get-Epoch
+        $sxCastAt = Get-Mark
         $sxPerson = $null
         # (S10) the cast row's cards (CastCard, named "<name>, <role>" for Narrator; S8 looked for " as ", which no card says)
         $sxCastCard = @([OffscreenUi]::Where($script:hwnd, $script:ui.Id, (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ClassNameProperty, 'CastCard')))) | Select-Object -First 1
@@ -663,7 +663,7 @@ switch ($sxCase) {
             }
         }
         S111-Check $sxCase 'a cast member''s page (from search) lists their titles, read natively (catalog?source=person)' ([bool]$sxPerson) $(if ($sxCastName) { $sxCastName } else { 'no cast card on the film page' })
-        $sxSAt = Get-Epoch
+        $sxSAt = Get-Mark
         Sx-StepSeries
         Step-Season $false
         $sxShow = S111-Requests 'native-item' $sxSAt
@@ -671,7 +671,7 @@ switch ($sxCase) {
         $sxEps = S111-Requests 'native-item-episodes' $sxSAt
         S111-Check $sxCase 'the show and season pages were read natively (the show, its seasons, a season''s episodes)' ($sxShow.Count -ge 1 -and $sxSeasons.Count -ge 1 -and $sxEps.Count -ge 1) `
             "items $($sxShow.Count), seasons $($sxSeasons.Count), episodes $($sxEps.Count)"
-        $sxEpAt = Get-Epoch
+        $sxEpAt = Get-Mark
         $sxRow = Find-EpisodeRow
         $sxDetails = Find-Ui -Name "$($fixture.episode.name) details" -Contains
         if ($sxDetails) { [void](Invoke-Element $sxDetails) }
@@ -687,7 +687,7 @@ switch ($sxCase) {
     }
     'marks' {
         Sx-StepMovie
-        $sxAt = Get-Epoch
+        $sxAt = Get-Mark
         $sxSockets = @((S111-Native).sockets | Where-Object { $_.channels -contains 'user_state' })
         S111-Check $sxCase 'the app listens on Silo''s events socket (user_state)' ($sxSockets.Count -ge 1) "$($sxSockets.Count) socket(s)"
         $sxOff = Wait-Ui -Name "Mark $($fixture.movie.name) as watched" -Type 'Button' -Seconds 10
@@ -699,7 +699,7 @@ switch ($sxCase) {
                 "$($sxWrites.Count) write(s)"
         }
         else { S111-Check $sxCase 'the film page''s Watched button' $false 'not found' }
-        $sxFAt = Get-Epoch
+        $sxFAt = Get-Mark
         $sxFav = Wait-Ui -Name 'to favorites' -Type 'Button' -Contains -Seconds 5
         if ($sxFav) {
             try { ([System.Windows.Automation.TogglePattern]$sxFav.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)).Toggle() } catch { [void](Invoke-Element $sxFav) }
@@ -720,7 +720,7 @@ switch ($sxCase) {
         $sxCard = Sx-ContinueCard $fixture.movie.name 30
         S111-Check $sxCase 'Home''s Continue watching shows the film the web app put in progress' ([bool]$sxCard) $(if ($sxCard) { $sxCard.Current.Name } else { 'no card names it with a share watched' })
         if ($sxCard) {
-            $sxMarkAt = Get-Epoch
+            $sxMarkAt = Get-Mark
             $sxTold = (Invoke-Server '/__harness/silo-native' 'POST' @{ mark = @{ content_id = $sxCid; played = $true } }).done.mark
             $sxGone = Wait-Until { if (-not (Sx-ContinueCard $fixture.movie.name 1)) { $true } } -Seconds 20 -PollMs 500
             $sxRead = @(Get-Requests $sxMarkAt | Where-Object { $_.route -like 'native-item*' -and $_.path -match [regex]::Escape($sxCid) })
@@ -990,7 +990,7 @@ switch ($sxCase) {
     }
     'burst' {
         [void](S111-Modes @{ native_burst = @{ count = 2; retry_after = 3; match = '^/catalog' } })
-        $sxAt = Get-Epoch
+        $sxAt = Get-Mark
         Open-Library $fixture.movie.library
         $sxCard = Wait-Until { Sx-AnyCard } -Seconds 40 -PollMs 300   # (S10) the first screen's titles (the showcase film sorts under Q)
         $sxB = (S111-Native).burst
@@ -1003,7 +1003,7 @@ switch ($sxCase) {
         $sxTtl = [int](Invoke-Server '/__harness/silo').native_art_ttl
         S111-Check $sxCase 'Home shows its rows' ([bool](Sx-HomeRows))
         Start-Sleep -Seconds ($sxTtl + [Math]::Ceiling($sxTtl / 8) + 2)   # every URL Home was given has expired
-        $sxAt = Get-Epoch
+        $sxAt = Get-Mark
         Open-Library $fixture.movie.library
         Start-Sleep -Seconds 3
         Open-Nav 'Home'
@@ -1033,7 +1033,7 @@ switch ($sxCase) {
         # (a fast server's fresh read would repaint them within a second and hide a saved page with no pictures)
         [void](Invoke-Server '/__harness/latency' 'POST' @{ default = 0; rules = @(, @('^/api/v2/(home|catalog)', 20000)) })
         Step-Close 'restart'
-        $sxAgain = Get-Epoch
+        $sxAgain = Get-Mark
         $script:navPane = $null
         Start-App 'restart_window_ms'
         $sxShell = Wait-Until { $sxP = [OffscreenUi]::NavPane($script:hwnd, $script:ui.Id); if ($sxP -and ([OffscreenUi]::NavItem($sxP, 'Home') -or (Find-Ui -Id 'TopTabsMenu'))) { $sxP } } -Seconds 90 -PollMs 200
@@ -1089,6 +1089,10 @@ switch ($sxCase) {
         S111-Check $sxCase 'the pictures were asked of the other host as Silo gave them: no token, cookie or Silo header, every one answered' `
             ($sxOut.Count -ge 6 -and $sxCarried.Count -eq 0 -and $sxBad.Count -eq 0) `
             ("{0} request(s) to {1}; with a credential header: {2} ({3}); not answered 200: {4}" -f $sxOut.Count, $sxHosts, $sxCarried.Count, $sxNames, $sxBad.Count)
+        # 1.12.2 (the 1.12.1 review's nit): each says Nixie's own User-Agent (1.12.1 sent none)
+        $sxAgents = (@($sxOut | ForEach-Object { "$($_.ua)" }) | Sort-Object -Unique) -join '; '
+        S111-Check $sxCase 'each picture request to the other host said Nixie''s own User-Agent' `
+            ($sxOut.Count -ge 1 -and @($sxOut | Where-Object { "$($_.ua)" -notmatch '^Nixie/\S+ \(' }).Count -eq 0) "User-Agent(s): $(if ($sxAgents) { $sxAgents } else { 'none' })"
     }
     'images-heroes' {
         S111-Check $sxCase 'Home shows its rows' ([bool](Sx-HomeRows))

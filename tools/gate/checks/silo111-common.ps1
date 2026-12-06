@@ -32,9 +32,10 @@ function S111-Native { Invoke-Server '/__harness/silo-native' }
 
 function S111-Modes([hashtable]$Modes) { Invoke-Server '/__harness/silo' 'POST' $Modes }
 
-function S111-Requests([string]$Route, [double]$Since = 0) { @(Get-Requests $Since | Where-Object { $_.route -like $Route }) }
+# $Since: an epoch, or (1.12.2) a mark (Get-Mark: the requests that arrived after it, whatever the PC's clock did); a count takes a mark
+function S111-Requests([string]$Route, $Since = 0) { @(Get-Requests $Since | Where-Object { $_.route -like $Route }) }
 
-function S111-Wait([string]$Route, [double]$Since, [int]$Seconds = 20) {
+function S111-Wait([string]$Route, $Since, [int]$Seconds = 20) {
     Wait-Until { S111-Requests $Route $Since | Select-Object -First 1 } -Seconds $Seconds -PollMs 250
 }
 

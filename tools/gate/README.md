@@ -83,6 +83,11 @@ and the player's controls; settings; lifecycle).
   `Start-App`, `Shot`, `Capture-Page`, `Invoke-Server`, `Get-Requests`; `offscreen\states-common.ps1`'s `Set-Rules`,
   `Submit-Address`, `Focused-Element`, `Capture-State`). **It reports through drive.ps1's `Check`**, into result.json's
   `checks`. Existing then-scripts are registered as they are, not rewritten.
+- **Counting requests after an action (1.12.2)**: take a mark with `Get-Mark` just before the action and pass it to
+  `Get-Requests` (or `S111-Requests`, `S111-Wait`): it counts by the fake's arrival number (each request's `n`; `GET
+  /__harness/mark`), never by the PC's clock. Windows may step the clock back: 1.12.0's `silo112-hide` counted 2 requests
+  where 1 was wanted when it went back 1.92 s between a hide and its Undo. An epoch from `Get-Epoch` still works for the
+  rest (the app's log lines, reports, durations).
 - **Kind `script`**: `Script = 'tools\...\x.ps1'`, `Args = @{ Name = 'value' }`. Called as `powershell -File <Script>
   -Out <dir> -Exe <exe> -Python <py> -Cache <dir> -Backend <dir> -Theme <theme> [-<Name> <value> ...]`. It takes its
   slots through `run-offscreen.ps1` (or `offscreen\prepare.ps1`'s `Enter-HarnessRunSlot` and `Exit-HarnessRunSlot`, for a

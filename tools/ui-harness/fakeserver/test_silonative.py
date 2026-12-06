@@ -18,6 +18,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 import urllib.parse
 import uuid
 
@@ -257,6 +258,22 @@ class PressureTests(Native):
         self.assertEqual(200, self.get("/api/v2/catalog?type=video&limit=1", token)[0])
         burst = self.call("/__harness/silo-native", host="127.0.0.1")[1]["burst"]
         self.assertEqual((2, 1, 0), (burst["sent"], burst["early"], burst["left"]))
+
+    def test_a_retry_that_waited_out_retry_after_is_not_early_when_the_pc_clock_steps_back(self):
+        # 1.12.2: "early" is judged by a monotonic clock; Windows stepping the clock back (1.92 s in 1.12.0's gate) made the
+        # fake count a request that had waited the whole Retry-After as early
+        token = self.token()
+        before = self.call("/__harness/silo-native", host="127.0.0.1")[1]["burst"]   # the class's server counts on from its other tests
+        self.modes(native_burst={"count": 2, "retry_after": 1, "match": "^/catalog"})
+        self.problem(self.get("/api/v2/catalog?type=video&limit=1", token), 429, "rate_limited")
+        real = time.time
+        with mock.patch.object(time, "time", lambda: real() - 3600):   # the PC clock goes back an hour
+            time.sleep(1.2)
+            self.problem(self.get("/api/v2/catalog?type=video&limit=1", token), 429, "rate_limited")
+            time.sleep(1.2)
+            self.assertEqual(200, self.get("/api/v2/catalog?type=video&limit=1", token)[0])
+        burst = self.call("/__harness/silo-native", host="127.0.0.1")[1]["burst"]
+        self.assertEqual((2, 0, 0), (burst["sent"] - before["sent"], burst["early"] - before["early"], burst["left"]))
 
     def test_a_burst_of_503s(self):
         token = self.token()
@@ -1154,10 +1171,16 @@ class PlaybackTests(Native):
         self.assertTrue(png.startswith(b"\x89PNG"))
         self.assertEqual(404, outside({}, "/t/p/w300/nothing.png")[0])
         self.assertEqual(200, outside({"Authorization": "Bearer x", "X-Profile-Id": "prof-main"})[0])   # answered, and noted
+        # 1.12.2 (the 1.12.1 review's Minor b): Silo's own headers by their prefix, x-silo-device-id and x-silo-device-name among them
+        self.assertEqual(200, outside({"X-Silo-Device-Id": "d", "X-Silo-Device-Name": "n", "X-Profile-Anything": "p", "User-Agent": "Nixie/1"})[0])
         with open(os.path.join(self.tmp, "out", "requests.jsonl"), encoding="utf-8") as f:
             log = [json.loads(line) for line in f]
         seen = [e for e in log if e.get("route") == "outside-art" and e["path"] == path]
-        self.assertEqual([[], ["authorization", "x-profile-id"]], [e["credentials"] for e in seen[-2:]])
+        self.assertEqual([[], ["authorization", "x-profile-id"], ["x-profile-anything", "x-silo-device-id", "x-silo-device-name"]],
+                         [e["credentials"] for e in seen[-3:]])
+        self.assertEqual("Nixie/1", seen[-1]["ua"])
+        self.assertFalse(silonative_play.outside_forbidden("User-Agent"))
+        self.assertTrue(silonative_play.outside_forbidden("X-SILO-Anything"))
         self.assertEqual("127.0.0.1:%d" % port, seen[-1]["host"])
 
         # a collection's: root-relative and unsigned on Silo's own address, answered with no token; Silo's web path, not a Jellyfin probe
@@ -1617,6 +1640,44 @@ class WatchlistTests(Native):
         self.problem(self.get("/api/v2/watchlist/titles", self.tok), 403, "forbidden")
         self.modes(native_requests="on")
         self.assertIn(outside, [t["tmdb_id"] for t in self.get("/api/v2/watchlist/titles", self.tok)[1]["items"]])   # the entry was kept
+
+    def test_the_watchlist_settings_are_set_by_a_gate_run_and_checked(self):
+        # 1.12.2: native_requests, native_request_state and native_watchlist_refuse were read but never declared, so POST /__harness/silo
+        # and FAKESERVER_SILO refused them as unknown settings: only these tests could set them, never a gate run
+        names = ("native_requests", "native_request_state", "native_watchlist_refuse")
+        self.assertEqual(("on", "pending", 0), tuple(server.SILO_DEFAULTS[k] for k in names))
+        self.addCleanup(self.call, "/__harness/silo", "POST", dict(zip(names, ("on", "pending", 0))), None, None, "127.0.0.1")
+        status, modes, _ = self.call("/__harness/silo", "POST", {"native_requests": "off", "native_request_state": "approved",
+                                                                 "native_watchlist_refuse": 2}, host="127.0.0.1")
+        self.assertEqual(200, status, modes)
+        self.assertEqual(("off", "approved", 2), tuple(modes[k] for k in names))
+        self.assertEqual("disabled", self.get("/api/v2/requests/status", self.tok)[1]["state"])
+        _, cid = self.fresh(140)
+        self.addCleanup(self.call, "/api/v2/watchlist/" + cid, "DELETE", None, self.tok, MAIN)
+        self.problem(self.put("/api/v2/watchlist/" + cid), 503, "service_unavailable")
+        self.problem(self.put("/api/v2/watchlist/" + cid), 503, "service_unavailable")
+        self.assertEqual(204, self.put("/api/v2/watchlist/" + cid)[0])   # the two refusals were the ones asked
+        for bad in ({"native_requests": "maybe"}, {"native_request_state": "done"}, {"native_watchlist_refuse": -1},
+                    {"native_watchlist_refuse": "2"}, {"native_watchlist_refuse": True}):
+            status, why, _ = self.call("/__harness/silo", "POST", bad, host="127.0.0.1")
+            self.assertEqual(400, status, bad)
+            self.assertIn(list(bad)[0], why["error"])
+        self.assertEqual("off", self.call("/__harness/silo", host="127.0.0.1")[1]["native_requests"])   # a refused setting changed nothing
+
+    def test_the_watchlist_settings_are_taken_from_a_runs_start_and_checked(self):
+        old = os.environ.get("FAKESERVER_SILO")
+        self.addCleanup(lambda: os.environ.__setitem__("FAKESERVER_SILO", old) if old is not None else os.environ.pop("FAKESERVER_SILO", None))
+        out = os.path.join(self.tmp, "start-%s" % uuid.uuid4().hex[:6])
+        os.environ["FAKESERVER_SILO"] = json.dumps({"native_requests": "blocked", "native_watchlist_refuse": 1})
+        srv = server.Server(out, self.srv.media, CREDS, profile=server.PROFILE_SILO_NATIVE)
+        try:
+            self.assertEqual(("blocked", "pending", 1), (srv.silo["native_requests"], srv.silo["native_request_state"], srv.silo["native_watchlist_refuse"]))
+        finally:
+            srv.httpd.server_close()
+            srv.log_file.close()
+        os.environ["FAKESERVER_SILO"] = json.dumps({"native_request_state": "lost"})
+        with self.assertRaises(ValueError):
+            server.Server(out + "-bad", self.srv.media, CREDS, profile=server.PROFILE_SILO_NATIVE)
 
     def test_a_title_added_with_requests_on_carries_the_profiles_own_request_pending_until_it_goes_on(self):
         outside = 9_500_000 + 12

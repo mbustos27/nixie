@@ -195,7 +195,7 @@
         # 1.12.1: the owner's 1.12.0 Home was every poster blank: their Silo hands its pictures out unsigned on TMDb's and TVDB's own
         # hosts, and the fake signed every one on its own address. Classic (Sx-Cards' cards) and DriveIn (the owner's theme)
         Id = 'silo111-images-outside'; Class = 4; Owner = 'silo111'
-        What = 'Silo hands its pictures out unsigned, an item''s on another host (TMDb''s shape, the fake''s second port) and a collection''s on its own: every card in view on Home and in Movies shows its picture; every picture asked of the other host went with no token, cookie or Silo header and was answered; no Jellyfin-layer request'
+        What = 'Silo hands its pictures out unsigned, an item''s on another host (TMDb''s shape, the fake''s second port) and a collection''s on its own: every card in view on Home and in Movies shows its picture; every picture asked of the other host went with no token, cookie or Silo header (x-silo-* and x-profile-* by prefix, 1.12.2) and was answered, each saying Nixie''s own User-Agent (1.12.2); no Jellyfin-layer request'
         Kind = 'then'; Before = 'tools\gate\checks\2-silo111-add.ps1'; Then = 'tools\gate\checks\8-silo111-native.ps1'; Steps = 'wait:1'; SignIn = 'quickconnect'; Settings = @()
         Env = @{ NIXIE_FAKE_PROFILE = 'silo-native'; FAKESERVER_SILO = '{"native_art_host": "outside"}'; GATE_SILO111 = 'images-outside' }
         Themes = @('Classic', 'DriveIn'); Sizes = 'none'; Minutes = 8
