@@ -799,6 +799,58 @@ class ServerTests(unittest.TestCase):
             sock.close()
             self.assertIn(want, line, query or "no token")
 
+    def _open_socket(self, token):
+        sock = socket.create_connection(("127.0.0.1", self.srv.port), timeout=10)
+        key = base64.b64encode(os.urandom(16)).decode()
+        sock.sendall(("GET /socket?ApiKey=%s&deviceId=t1 HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\n"
+                      "Connection: Upgrade\r\nSec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n\r\n"
+                      % (token, key)).encode())
+        reader = sock.makefile("rb")
+        status = reader.readline()
+        while reader.readline() not in (b"\r\n", b""):
+            pass
+        return sock, reader, status
+
+    def test_sign_out_closes_the_sessions_socket_and_a_dial_again_is_refused(self):
+        # Nixie 1.12.2 (sess): as Jellyfin, a session's end closes its socket; the app's socket then dials again with the ended
+        # token, refused (403), which is what the owner's 1.12.0 log showed after a sign-out
+        token = self.login(CREDS["username"], CREDS["password"], device="socket-end")["AccessToken"]
+        other, other_reader, _ = self._open_socket(self.token)
+        sock, reader, status = self._open_socket(token)
+        def frame():
+            head = reader.read(2)
+            if len(head) < 2:
+                return None, b""
+            n = head[1] & 0x7F
+            if n == 126:
+                n = struct.unpack(">H", reader.read(2))[0]
+            return head[0] & 0x0F, reader.read(n)
+
+        try:
+            self.assertIn(b" 101 ", status)
+            self.assertEqual(1, frame()[0], "ForceKeepAlive, a text frame")
+            open_before = self.get("/__harness/summary")["jellyfin_sockets"]
+            self.assertGreaterEqual(open_before, 2)
+
+            self.assertEqual(204, self.request("/Sessions/Logout", "POST", token=token)[0])
+
+            # the close frame (1000), then the end of the connection
+            opcode, body = frame()
+            self.assertEqual(8, opcode, "the ended session's socket stayed open")
+            self.assertEqual(1000, struct.unpack(">H", body[:2])[0])
+            self.assertEqual((None, b""), frame())
+            deadline = time.time() + 5
+            while self.get("/__harness/summary")["jellyfin_sockets"] != open_before - 1 and time.time() < deadline:
+                time.sleep(0.05)
+            self.assertEqual(open_before - 1, self.get("/__harness/summary")["jellyfin_sockets"], "another session's socket stays")
+
+            again, _, refused = self._open_socket(token)
+            again.close()
+            self.assertIn(b" 403 ", refused)
+        finally:
+            sock.close()
+            other.close()
+
     def test_strict_by_default_says_12_and_logs_the_form(self):
         # 1.5 qacheck (BH-140X-m4): the version a v12 server reports, and each request's auth form in the log
         self.assertEqual("12.4.0", self.get("/System/Info/Public")["Version"])
