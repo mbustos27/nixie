@@ -261,7 +261,7 @@ public sealed class SiloClientCatalogTests : IDisposable
 		_budget.HoldFor(TimeSpan.FromSeconds(3)); // as SiloApi holds the account's reads on a 429
 		Assert.NotNull(await _client.GetItem(Amelie));
 		Assert.Equal(2, AskedFor("/api/v2/catalog/items/movie-tmdb-194"));
-		Assert.InRange(Assert.Single(_waited).TotalSeconds, 2.5, 3.0);
+		Assert.InRange(Assert.Single(_waited).TotalSeconds, 2.5, 3.0 + SiloBudget.Slack.TotalSeconds); // 1.12.2: and the slack
 
 		// the review's Major 2: the account held for two minutes (a 429's Retry-After): the read fails at once, with no request and no wait
 		_budget.HoldFor(TimeSpan.FromMinutes(2));

@@ -609,7 +609,7 @@ public sealed class SiloSessionsTests : IDisposable
 		var budget = SiloBudget.Fresh();
 		var api = new SiloApi(new HttpClient(new Busy()), Silo, budget);
 		await Assert.ThrowsAsync<SiloException>(() => api.GetAsync("/api/v2/catalog", "t", "p", null));
-		Assert.InRange(budget.Left.TotalSeconds, 25, 30);
+		Assert.InRange(budget.Left.TotalSeconds, 25, 30 + SiloBudget.Slack.TotalSeconds); // 1.12.2: and the slack
 
 		var waits = new List<TimeSpan>();
 		var library = new Jellyfin.Sdk.Generated.Models.BaseItemDto { Id = Guid.NewGuid(), Name = "Movies" };
