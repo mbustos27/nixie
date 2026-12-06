@@ -132,7 +132,9 @@ restyle and re-lay out the controls and never change a key (`PlayerKeysContractT
 - **A held key** repeats only the seeks, the volume, the speed steps and the subtitle delay; a held Space, K, M, F, F11,
   Alt+Enter, Shift+N, Shift+P, S, C, V, B, I, Home, a digit or Backspace does its job once. On the loading screen (1.12.2:
   with Nixie's controls it stays until the item plays) a held Enter or Space presses its Cancel once: the Enter held from the
-  film's Play no longer repeats onto Cancel and calls the start off.
+  film's Play no longer repeats onto Cancel and calls the start off. Space does nothing there at all (it is play and pause,
+  and a viewer pressing it to pause was sent back); Enter, Esc and the Back keys still cancel the start. While the loading
+  screen covers them, the player's controls are out of reach: Tab, the D-pad and Narrator meet only the screen's button.
 - **Escape** stays the page's, one thing per press (1.6): an open menu or flyout (its own Esc), then the Playback stats
   panel, then a theme's panel, then "Skip this every episode?" as Not now, then full screen ends; in a window it shows the
   controls. With the keyboard in Cinematic's panel the order is the same (`MpvControlsViewModel.ClosePanels`).

@@ -118,18 +118,18 @@ public static class MpvPlayerKeys
 		wasKeyDown && key is VirtualKey.F or VirtualKey.F11 or VirtualKey.Escape;
 
 	/// <summary>The router's decision for a key event, with the modifiers read from the keyboard's state now.</summary>
-	public static PlayerKeyDecision Decide(VirtualKey key, bool wasKeyDown, bool videoShown, PlayerFocus focus)
+	public static PlayerKeyDecision Decide(VirtualKey key, bool wasKeyDown, bool videoShown, PlayerFocus focus, bool loading = false)
 	{
 		var state = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread;
 		bool Down(VirtualKey k) => state(k).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
-		return PlayerKeyRouter.Route((int)key, Down(VirtualKey.Control), Down(VirtualKey.Shift), Down(VirtualKey.Menu), wasKeyDown, videoShown, focus);
+		return PlayerKeyRouter.Route((int)key, Down(VirtualKey.Control), Down(VirtualKey.Shift), Down(VirtualKey.Menu), wasKeyDown, videoShown, focus, loading);
 	}
 
 	/// <summary>
 	/// The page's key handler with FluentFin's controls (on the window's root, before any focused element): the router decides,
 	/// <paramref name="view"/> does the player's action, and the key is handled; otherwise it goes on to the focused element.
 	/// </summary>
-	public static void OnPreviewKeyDown(MpvPlayerControls view, bool videoShown, KeyRoutedEventArgs e)
+	public static void OnPreviewKeyDown(MpvPlayerControls view, bool videoShown, KeyRoutedEventArgs e, bool loading = false)
 	{
 		if (e.Handled)
 		{
@@ -141,7 +141,7 @@ public static class MpvPlayerKeys
 		// Nixie 1.4.0 (the bug hunt's m1): with a dialog open over the player (F1's sheet, a confirmation) every key is the
 		// dialog's; Escape and F1 close the sheet as before (its own keys, then the window's)
 		var focus = root is not null && HasOpenDialog(root) ? PlayerFocus.Modal : FocusOf(focused, root?.Content);
-		var decision = Decide(e.Key, e.KeyStatus.WasKeyDown, videoShown, focus);
+		var decision = Decide(e.Key, e.KeyStatus.WasKeyDown, videoShown, focus, loading);
 		switch (decision.Route)
 		{
 			case PlayerKeyRoute.Player when decision.Action is { } action:

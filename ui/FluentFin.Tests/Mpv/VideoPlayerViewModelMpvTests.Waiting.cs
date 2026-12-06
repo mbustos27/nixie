@@ -49,7 +49,7 @@ public sealed partial class VideoPlayerViewModelMpvTests
 		await PushState(vm, "error", movie.Id!.Value);
 
 		AssertTheWordsAndGoBack(vm, NoVersion);
-		Assert.Contains(_pageLog.Messages, m => m.Contains("the backend's state is error with nothing played", StringComparison.Ordinal));
+		Assert.Contains(_pageLog.Messages, m => m.Contains("the backend's state is error for an item that never played", StringComparison.Ordinal));
 	}
 
 	[Fact]
@@ -156,6 +156,37 @@ public sealed partial class VideoPlayerViewModelMpvTests
 
 		await PushState(vm, "playing", movie.Id!.Value);
 		Assert.False(vm.IsMpvStartScreenVisible);
+	}
+
+	// the review's Major 1: after an episode played, the next one failed before the backend ever showed it opening (the backend
+	// sends ended, error, then state "error" naming it); "reached play" was still the first one's, so the error was only an
+	// 8-second notice and the state was skipped: the page sat black. Either controls mode, and the next item's notice goes
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task TheNextItemFailing_BeforeItOpened_AfterTheFirstPlayed_IsAStartFailure(bool nixiesControls)
+	{
+		var movie = Movie();
+		var second = Guid.NewGuid();
+		_client.Setup(x => x.GetItem(movie.Id!.Value)).ReturnsAsync(movie);
+		var vm = CreateViewModelWithControls(nixiesControls);
+		await vm.OnNavigatedTo(new QueuePlayRequest(movie, new BridgePlayRequest([BridgePlayRequest.ToBridgeId(movie.Id!.Value), BridgePlayRequest.ToBridgeId(second)], 0, 0, null, null, null)));
+		await PushState(vm, "opening", movie.Id!.Value);
+		await PushState(vm, "playing", movie.Id!.Value);
+		Assert.False(vm.IsMpvStartScreenVisible);
+
+		vm.OnMpvEvent(vm.MpvGeneration, new BridgeEvent("ended", new JsonObject { ["itemId"] = movie.Id.Value.ToString("N"), ["reason"] = "eof" }));
+		PushError(vm, NoVersion);
+		await PushState(vm, "error", second);
+
+		AssertTheWordsAndGoBack(vm, NoVersion);
+		Assert.False(vm.HasMpvNotice);
+		Assert.Contains(_pageLog.Messages, m => m.Contains("the backend's state is error for an item that never played", StringComparison.Ordinal));
+
+		// the state again (a later sample) changes nothing; nothing "ended" either
+		await PushState(vm, "error", second);
+		await PushState(vm, "idle", null);
+		AssertTheWordsAndGoBack(vm, NoVersion);
 	}
 
 	// the way out of the waiting when the item ends before it plays (an empty file) and the page has nowhere to go back to (the

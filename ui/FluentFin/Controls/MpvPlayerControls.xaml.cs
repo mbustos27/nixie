@@ -213,6 +213,46 @@ public sealed partial class MpvPlayerControls : UserControl
 	/// </summary>
 	public UIElement? KeyboardHome { get; set; }
 
+	// Nixie 1.12.2 (the review's Minor 3) ------------------------------------------------------------------------------------
+
+	private bool _covered;
+
+	/// <summary>
+	/// Set by the page: its loading screen is drawn over these controls (with Nixie's controls the video is shown under it,
+	/// at its size, until the item plays). Covered, they are disabled, so Tab and the D-pad pass them by, and out of the
+	/// accessibility tree, so Narrator meets none of them; uncovered, as before. The page uncovers them before it gives them
+	/// the keyboard.
+	/// </summary>
+	public bool Covered
+	{
+		get => _covered;
+		set
+		{
+			if (_covered == value)
+			{
+				return;
+			}
+
+			_covered = value;
+			IsEnabled = !value;
+			FrameworkElementAutomationPeer.FromElement(this)?.RaiseStructureChangedEvent(AutomationStructureChangeType.ChildrenInvalidated, null);
+		}
+	}
+
+	protected override AutomationPeer OnCreateAutomationPeer() => new PlayerPeer(this);
+
+	/// <summary>
+	/// The player as UI Automation sees it: its controls, none while the loading screen covers them. Reads its element through
+	/// <c>Owner</c> (a peer holds no element of its own: Mem181Tests).
+	/// </summary>
+	private sealed partial class PlayerPeer(MpvPlayerControls owner) : FrameworkElementAutomationPeer(owner)
+	{
+		protected override IList<AutomationPeer> GetChildrenCore() => Owner is MpvPlayerControls { Covered: true } ? [] : base.GetChildrenCore();
+
+		protected override string GetClassNameCore() => nameof(MpvPlayerControls);
+	}
+	// end 1.12.2
+
 	// -- the keyboard in the bars ----------------------------------------------------------------------------------------
 
 	/// <summary>

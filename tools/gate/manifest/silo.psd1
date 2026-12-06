@@ -5,7 +5,7 @@
 # over the set (Classic: silo-add-code, silo-refresh; Drive-in: silo-alongside, silo-noplay, silo-next; Cinematic: silo-native,
 # silo-play, silo-noplay-limit; Editorial: silo-trailer, silo-cap): 10 jobs, 7.9 slot-minutes of runs (1 Dec 2026, a Debug
 # build of 1.10's candidate, 3 slots: 3.2 min real time), under the 15 to 20 asked. 1.12.2: silo-noplay in all four themes (its
-# black page was Drive-in's in 1.12.0's gate), 13 jobs.
+# black page was Drive-in's in 1.12.0's gate), and silo-noplay-next (Drive-in: the next episode can't play), 14 jobs.
 # Every way in: Add server at Silo's own address by code (silo-add-code) and by password (silo-native's Before), each with a
 # restart; Sign in to Silo too on a server added through its layer (silo-alongside). Silo's catalog in the index (silo-native),
 # the trailer lookup (silo-trailer), playback that can't start (silo-noplay: no version; silo-noplay-limit: the stream limit) and
@@ -174,5 +174,21 @@
         Sizes    = 'none'
         Minutes  = 10
         Fails173 = 'not revert-run; 1.9.1''s Silo sweep check (the QA server), on the fake here'
+    }
+    @{
+        Id       = 'silo-noplay-next'
+        Class    = 6
+        Owner    = 'silo'
+        What     = 'then-1122-noplay-next.ps1 (1.12.2, the play stream''s review, Major 1): Season 1''s Play, the first episode plays; then every PlaybackInfo is refused (no version) and the Next media key starts the second episode, which fails before any "opening" of it (the slow samples): the words with Go back within 8 s, never a black page, the keyboard on Go back, still there 10 s later (past the old 8-second notice), Go back returns to the show''s page'
+        Kind     = 'then'
+        Then     = 'tools\ui-harness\offscreen\then-1122-noplay-next.ps1'
+        Steps    = 'series'
+        SignIn   = 'quickconnect'
+        Settings = @()
+        Env      = @{ NIXIE_FAKE_PROFILE = 'silo'; NIXIE_HARNESS_SLOW_OPENING_SAMPLE_MS = '600' }
+        Themes   = @('DriveIn')
+        Sizes    = 'none'
+        Minutes  = 10
+        Fails173 = 'revert-run on 1.12.1 (5 Dec 2026: its release app with the 1.12.2 backend, which sends no "opening" after a start''s error, and the slow samples, Drive-in): 4 of 14 checks failed: the error only as the 8-second notice over the player''s bar, then black with no words and no Go back, the keyboard on nothing'
     }
 ) }

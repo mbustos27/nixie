@@ -728,6 +728,11 @@ now shows a start whose own sticky error is set (`report_error`, the same
 item, not a restart or another item's start) as ``error``
 (`_failed_opening`): the state after a start's error is ``error`` at once
 (BRIDGE.md section 5). `TrackerTest.test_a_failed_start_shows_no_opening_after_its_error`.
+The same for a start that failed before the player took it: `cmd_play`'s
+job reports the item fetch's or PlaybackInfo's error, then lets go of
+``pending`` in its ``finally``; a waiting play whose current item has the
+sticky error is ``error``, not ``opening`` (`_failed_pending`).
+`TrackerTest.test_a_start_that_failed_before_the_player_shows_no_opening`.
 
 **Done with a play session: ``reported``** (BRIDGE.md sections 5 and 6;
 the UI keeps a session open until it gets one). Where each outcome comes

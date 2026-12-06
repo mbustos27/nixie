@@ -573,6 +573,10 @@ public partial class VideoPlayerViewModel
 	private bool IsThisPagesItem(string? itemId) =>
 		_mpvItems is null || (itemId is not null && _mpvItems.Contains(NormalizeId(itemId)));
 
+	/// <summary>Nixie 1.12.2 (the review's Major 1): a state's item is not the one the page last saw opening or playing.</summary>
+	private bool IsAnotherItemThanPlayed(string? itemId) =>
+		itemId is not null && _mpvStateItem is not null && !string.Equals(NormalizeId(itemId), _mpvStateItem, StringComparison.Ordinal);
+
 	/// <summary>The start failure is over (something is opening or playing): its flag and, if it is still the one up, its message.</summary>
 	private void ClearStartFailure()
 	{
@@ -642,12 +646,15 @@ public partial class VideoPlayerViewModel
 			return;
 		}
 
-		if (state.State == Bridge.States.Error && !_mpvReachedPlay && !_mpvStartFailed && IsThisPagesItem(state.ItemId))
+		if (state.State == Bridge.States.Error && !_mpvStartFailed && IsThisPagesItem(state.ItemId)
+			&& (!_mpvReachedPlay || IsAnotherItemThanPlayed(state.ItemId)))
 		{
 			// Nixie 1.12.2 (the black player page; docs/BRIDGE.md §5): the backend's word that this page's start failed, with
 			// nothing played. Its error event said so first, but an "opening" sampled before it could follow it on a busy PC
 			// and take the words away (a new attempt, as far as anyone could tell): the page sat black. Said again here.
-			logger.LogInformation("Player page (generation {Generation}): the backend's state is error with nothing played: the start failed", _mpvGeneration);
+			// The review's Major 1: also a next episode that failed before it opened (ended, error, then this, no "opening"
+			// for it): the episode before it had played, so its error was only an 8-second notice over a black page
+			logger.LogInformation("Player page (generation {Generation}): the backend's state is error for an item that never played: the start failed", _mpvGeneration);
 			FailStart(string.IsNullOrWhiteSpace(_mpvLastError) ? CouldNotPlay : _mpvLastError);
 			return;
 		}

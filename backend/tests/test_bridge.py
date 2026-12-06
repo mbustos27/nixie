@@ -2384,6 +2384,37 @@ class TrackerTest(unittest.TestCase):
         events = self.step(opening=a, start_in_progress=True)
         self.assertEqual((events[-1][1]["state"], events[-1][1]["itemId"]),
                          ("opening", A))
+
+    def test_a_start_that_failed_before_the_player_shows_no_opening(self):
+        """1.12.2 (the review's Minor 2): a start that failed before the
+        player took it (its item fetch, its PlaybackInfo: `cmd_play`'s job)
+        reports its error, then lets go of ``pending``; a sample read before
+        that showed "opening" after the error, and the UI's words blinked
+        off for it. The state after the error is "error" (BRIDGE.md
+        section 5)."""
+        waiting = {"itemIds": [A, B], "index": 0}
+        for case, shown_first in (("nothing shown for the start yet", False),
+                                  ("its opening shown before the error",
+                                   True)):
+            with self.subTest(case=case):
+                self.setUp()
+                if shown_first:
+                    self.assertEqual(
+                        self.step(pending=waiting)[-1][1]["state"], "opening")
+                self.tracker.report_error(
+                    "server_unreachable", "the item could not be read",
+                    item_id=A)
+                events = self.step(pending=waiting)
+                self.assertEqual(self.names(events), ["error", "state"])
+                self.assertEqual((events[1][1]["state"],
+                                  events[1][1]["itemId"]), ("error", A))
+                self.assertEqual(self.step(), [], "let go: still error")
+        # a waiting play of another item than the failed one still opens
+        self.setUp()
+        self.tracker.report_error("server_unreachable", "x", item_id=A)
+        events = self.step(pending={"itemIds": [A, B], "index": 1})
+        self.assertEqual((events[-1][1]["state"], events[-1][1]["itemId"]),
+                         ("opening", B))
     # end 1.12.2
 
     def test_duration_alone_does_not_repeat_the_state(self):
