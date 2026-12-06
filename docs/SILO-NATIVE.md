@@ -765,6 +765,10 @@ runs it and `SiloEventsSocket` (`Services\SiloEventsSocket.cs`) is the connectio
 5. **Switch user** (`SiloSessions.LeaveAsync`) stops it too, as the Jellyfin socket stops then.
 6. **The end:** a refused session (401, and its refresh) ends it. So do a sign-out, another server, user or profile,
    `SignInState.Ended`, and the app closing (`SiloLive.CloseAsync` in its close sequence).
+7. **The Jellyfin websocket (1.12.2):** a native sign-in never reaches `JellyfinClient`, so its socket can't wait for the next
+   `Initialize` to stop. It stops at Sign out (`Logout`, first), and whenever another sign-in takes over while it runs
+   (`HomeCache.SigningIn` of another server or user, or of any kind but Jellyfin). 1.12.0 kept redialling the old Jellyfin
+   server with the ended token after a sign-out and a native sign-in (`JellyfinSocketSwitchTests`, the gate's `sess-switch`).
 
 **Who starts it:** `SiloLive` is a singleton the app makes at start. It follows the sign-in (`Reconcile`) on four signals:
 `HomeCache.SigningIn` (both clients' `Initialize`), `HomeCache.Forgetting`, `SiloSessions.Changed` and
