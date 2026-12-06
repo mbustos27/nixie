@@ -70,9 +70,18 @@ public partial class VideoPlayerViewModel
 
 	/// <summary>
 	/// fluentfin-mpv: the loading screen (and its Cancel / Go back) is there only while the video is not: under mpv's window
-	/// it would still hold the keyboard, take Space or Enter as a click and be read out by Narrator.
+	/// it would still hold the keyboard, take Space or Enter as a click and be read out by Narrator. Nixie 1.12.2 (the black
+	/// player page): with Nixie's controls the video is XAML's (no window on top), so the screen stays over it while the start
+	/// is under way (<see cref="IsMpvStarting"/>), until the item plays or the start fails: before, the page was black from the
+	/// backend's taking the play until its answer, for seconds on a busy PC.
 	/// </summary>
-	public bool IsMpvStartScreenVisible => !IsMpvVideoVisible;
+	public bool IsMpvStartScreenVisible => !IsMpvVideoVisible || (IsMpvStarting && UsesFluentFinControls);
+
+	/// <summary>Nixie 1.12.2: this page's item played (a Playing or Paused state came); the loading screen never comes back after.</summary>
+	private bool _mpvPagePlayed;
+
+	/// <summary>Nixie 1.12.2: the loading screen stays over the video while the start is under way (Nixie's controls, nothing played yet).</summary>
+	private bool WaitsOverTheVideo => UsesFluentFinControls && !_mpvPagePlayed;
 
 	/// <summary>Shown in the bar above the video area.</summary>
 	[ObservableProperty]
@@ -121,6 +130,8 @@ public partial class VideoPlayerViewModel
 	/// FluentFin, and libmpv is there), decided when the page opens. Otherwise mpv's own controls in its own window.
 	/// </summary>
 	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(IsMpvStartScreenVisible))]
+	[NotifyCanExecuteChangedFor(nameof(LeaveMpvCommand))]
 	public partial bool UsesFluentFinControls { get; set; }
 
 	/// <summary>fluentfin-mpv player controls: the controls' state and actions while <see cref="UsesFluentFinControls"/>.</summary>
@@ -155,10 +166,13 @@ public partial class VideoPlayerViewModel
 	/// <summary>
 	/// fluentfin-mpv: the start is under way (queue, backend, connect, play): the page shows its loading screen with
 	/// <see cref="MpvStatusText"/> as the step and a Cancel (docs/research/ux-review.md V10). False once the backend took the
-	/// play (mpv's window covers the area from then on), when the start fails, and when the page is left.
+	/// play (mpv's window covers the area from then on), when the start fails, and when the page is left. Nixie 1.12.2: with
+	/// Nixie's controls, false only once the item plays (<see cref="IsMpvStartScreenVisible"/>).
 	/// </summary>
 	[ObservableProperty]
 	[NotifyPropertyChangedFor(nameof(MpvLeaveText))]
+	[NotifyPropertyChangedFor(nameof(IsMpvStartScreenVisible))]
+	[NotifyCanExecuteChangedFor(nameof(LeaveMpvCommand))]
 	public partial bool IsMpvStarting { get; set; }
 
 	/// <summary>What is being started, as the loading screen names it (empty when not known, e.g. a remote play).</summary>
@@ -204,6 +218,7 @@ public partial class VideoPlayerViewModel
 		MediaPlayerType = MediaPlayerType.Mpv;
 		IsMpv = true;
 		_mpvReachedPlay = false; // 1.9.1 leftovers: a new play (this page) starts with no failure and no playback behind it
+		_mpvPagePlayed = false; // 1.12.2
 		_mpvStartFailed = false;
 		_mpvStartFailureText = null;
 		_mpvStateItem = null;
@@ -444,6 +459,13 @@ public partial class VideoPlayerViewModel
 
 		// shown before mpv creates its window, so mpv's window gets the final size from the start
 		IsMpvVideoVisible = true;
+		if (WaitsOverTheVideo)
+		{
+			// Nixie 1.12.2 (the black player page): the loading screen (its title, "Starting playback…", Cancel) stays over the
+			// video until the item plays or the start fails; it was black here until the backend's answer
+			return;
+		}
+
 		IsMpvStarting = false;
 		MpvStatusText = "";
 	}
@@ -498,17 +520,18 @@ public partial class VideoPlayerViewModel
 						// Nixie 1.9.1 (silo): the video window was shown when the play was accepted (OnMpvPlayAccepted); a start
 						// that failed before anything played left it up, and a native window draws over the XAML message bar:
 						// the viewer saw black with no words (PlaybackUnavailable, NoCompatibleStream)
+						// 1.10.0: in Nixie's own words, no "MPV:" before them (the backend host's log has the code and the words)
 						if (!_mpvReachedPlay)
 						{
 							// (1.9.1 leftovers: the backend's "opening" state comes first and shows the window, so _mpvSawPlayback is
 							// true by now; only a state that played counts. The error was shown as a brief notice, the window stayed.)
-							_mpvStartFailed = true;
-							IsMpvVideoVisible = false;
+							FailStart(string.IsNullOrWhiteSpace(_mpvLastError) ? CouldNotPlay : _mpvLastError);
 						}
-
-						// 1.10.0: in Nixie's own words, no "MPV:" before them (the backend host's log has the code and the words)
-						ShowMpvMessage(string.IsNullOrWhiteSpace(_mpvLastError) ? (_mpvStartFailed ? CouldNotPlay : PlaybackStopped) : _mpvLastError, isError: true);
-						_mpvStartFailureText = _mpvStartFailed ? MpvMessage : null;
+						else
+						{
+							ShowMpvMessage(string.IsNullOrWhiteSpace(_mpvLastError) ? PlaybackStopped : _mpvLastError, isError: true);
+							_mpvStartFailureText = null;
+						}
 					}
 					else
 					{
@@ -536,6 +559,19 @@ public partial class VideoPlayerViewModel
 			logger.LogWarning("Unreadable {Event} event from the mpv backend: {Message}", e.Name, ex.Message);
 		}
 	}
+
+	/// <summary>Nixie 1.12.2: a start that failed before anything played: its words, the video hidden, the loading screen's Go back.</summary>
+	private void FailStart(string words)
+	{
+		_mpvStartFailed = true;
+		IsMpvVideoVisible = false;
+		ShowMpvMessage(words, isError: true);
+		_mpvStartFailureText = MpvMessage;
+	}
+
+	/// <summary>Nixie 1.12.2: a state's item is one this page asked for (any, for the self-test); an unnamed one is not.</summary>
+	private bool IsThisPagesItem(string? itemId) =>
+		_mpvItems is null || (itemId is not null && _mpvItems.Contains(NormalizeId(itemId)));
 
 	/// <summary>The start failure is over (something is opening or playing): its flag and, if it is still the one up, its message.</summary>
 	private void ClearStartFailure()
@@ -579,13 +615,23 @@ public partial class VideoPlayerViewModel
 			if (state.State is Bridge.States.Playing or Bridge.States.Paused)
 			{
 				_mpvReachedPlay = true;
+				_mpvPagePlayed = true;
 				ClearStartFailure(); // an earlier failure's words are stale once something plays (a refused first report, say)
 			}
 
 			IsMpvVideoVisible = true;
-			IsMpvStarting = false;
 			MpvControls?.OnState(state);
-			MpvStatusText = "";
+			if (WaitsOverTheVideo)
+			{
+				// Nixie 1.12.2: still opening; the loading screen stays (and comes back for a new attempt after a failed start)
+				MpvStatusText = StepText(MpvStartStep.Playing);
+				IsMpvStarting = true;
+			}
+			else
+			{
+				IsMpvStarting = false;
+				MpvStatusText = "";
+			}
 
 			// once the item has started: a pause queued while opening goes from opening straight to paused
 			if (!_mpvFocused && state.State is Bridge.States.Playing or Bridge.States.Paused)
@@ -593,6 +639,16 @@ public partial class VideoPlayerViewModel
 				_mpvFocused = true;
 				FocusVideo?.Invoke();
 			}
+			return;
+		}
+
+		if (state.State == Bridge.States.Error && !_mpvReachedPlay && !_mpvStartFailed && IsThisPagesItem(state.ItemId))
+		{
+			// Nixie 1.12.2 (the black player page; docs/BRIDGE.md §5): the backend's word that this page's start failed, with
+			// nothing played. Its error event said so first, but an "opening" sampled before it could follow it on a busy PC
+			// and take the words away (a new attempt, as far as anyone could tell): the page sat black. Said again here.
+			logger.LogInformation("Player page (generation {Generation}): the backend's state is error with nothing played: the start failed", _mpvGeneration);
+			FailStart(string.IsNullOrWhiteSpace(_mpvLastError) ? CouldNotPlay : _mpvLastError);
 			return;
 		}
 

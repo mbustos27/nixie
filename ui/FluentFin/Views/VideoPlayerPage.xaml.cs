@@ -32,6 +32,9 @@ public sealed partial class VideoPlayerPage : Page
 	// fluentfin-mpv: the loading screen's button has the keyboard (GotFocus/LostFocus come after the change that causes them)
 	private bool _leaveButtonFocused;
 
+	// Nixie 1.12.2: the loading screen as last shown (its visibility is told on every change of what it depends on)
+	private bool _startScreenShown = true;
+
 	/// <summary>This page's frame navigated away from it (the only way the page hears it was left).</summary>
 	private bool _navigatedFrom;
 
@@ -164,7 +167,16 @@ public sealed partial class VideoPlayerPage : Page
 					_videoHost.SetVideoVisible(ViewModel.IsMpvVideoVisible);
 				}
 
-				MoveFocusWithTheStartScreen();
+				break;
+			case nameof(VideoPlayerViewModel.IsMpvStartScreenVisible) when ViewModel.IsMpvStartScreenVisible != _startScreenShown:
+				// Nixie 1.12.2: the keyboard moves with the loading screen itself, which (Nixie's controls) stays over the video
+				// until the item plays; only on a change, so a state that changes nothing never takes the keyboard back
+				_startScreenShown = ViewModel.IsMpvStartScreenVisible;
+				if (_videoAttached)
+				{
+					MoveFocusWithTheStartScreen();
+				}
+
 				break;
 			case nameof(VideoPlayerViewModel.MpvStatusText) when IsLoaded && !string.IsNullOrEmpty(ViewModel.MpvStatusText):
 				// fluentfin-mpv: Narrator hears each step without focus moving (WCAG 4.1.3, docs/research/ux-review.md A4)
@@ -184,7 +196,7 @@ public sealed partial class VideoPlayerPage : Page
 	/// </summary>
 	private void MoveFocusWithTheStartScreen()
 	{
-		if (ViewModel.IsMpvVideoVisible)
+		if (!ViewModel.IsMpvStartScreenVisible)
 		{
 			if (_leaveButtonFocused)
 			{
@@ -573,7 +585,9 @@ public sealed partial class VideoPlayerPage : Page
 		{
 			if (ViewModel.UsesFluentFinControls && !_navigatedFrom)
 			{
-				FluentFin.Controls.MpvPlayerKeys.OnPreviewKeyDown(MpvControlsView, ViewModel.IsMpvVideoVisible, e);
+				// Nixie 1.12.2: the player's keys once its video is shown and the loading screen is not over it (until then the
+				// screen's Cancel has them)
+				FluentFin.Controls.MpvPlayerKeys.OnPreviewKeyDown(MpvControlsView, !ViewModel.IsMpvStartScreenVisible, e);
 			}
 
 			return;

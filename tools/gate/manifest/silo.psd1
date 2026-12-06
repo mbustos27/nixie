@@ -4,7 +4,8 @@
 # local Silo QA server, so it runs on any PC. The pattern: tools\gate\README.md. A lean set, one theme a job and the four themes
 # over the set (Classic: silo-add-code, silo-refresh; Drive-in: silo-alongside, silo-noplay, silo-next; Cinematic: silo-native,
 # silo-play, silo-noplay-limit; Editorial: silo-trailer, silo-cap): 10 jobs, 7.9 slot-minutes of runs (1 Dec 2026, a Debug
-# build of 1.10's candidate, 3 slots: 3.2 min real time), under the 15 to 20 asked.
+# build of 1.10's candidate, 3 slots: 3.2 min real time), under the 15 to 20 asked. 1.12.2: silo-noplay in all four themes (its
+# black page was Drive-in's in 1.12.0's gate), 13 jobs.
 # Every way in: Add server at Silo's own address by code (silo-add-code) and by password (silo-native's Before), each with a
 # restart; Sign in to Silo too on a server added through its layer (silo-alongside). Silo's catalog in the index (silo-native),
 # the trailer lookup (silo-trailer), playback that can't start (silo-noplay: no version; silo-noplay-limit: the stream limit) and
@@ -82,29 +83,29 @@
         Id       = 'silo-noplay'
         Class    = 6
         Owner    = 'silo'
-        What     = 'then-191-noplay.ps1 as it is: Play on a film Silo can''t play (PlaybackInfo NoCompatibleStream) says why in words, offers Go back, never sits on Starting playback, and Go back returns to the film''s page'
+        What     = 'then-191-noplay.ps1: Play on a film Silo can''t play (PlaybackInfo NoCompatibleStream), looked at from the click on: a waiting state (the loading screen, its Cancel) until the words, never a black page with neither; the words within 8 s, still there 2 s later; Go back, never left on Starting playback; Go back returns to the film''s page; played again, the title bar''s Nixie button leads Home. 1.12.2: with the backend''s state samples slow while a start opens (NIXIE_HARNESS_SLOW_OPENING_SAMPLE_MS, run_backend.py), as on 1.12.0''s busy gate PC, every theme'
         Kind     = 'then'
         Then     = 'tools\ui-harness\offscreen\then-191-noplay.ps1'
         Steps    = 'movie'
         SignIn   = 'quickconnect'
         Settings = @()
-        Env      = @{ NIXIE_FAKE_PROFILE = 'silo'; FAKESERVER_SILO = '{"playback": "nocompat"}' }
-        Themes   = @('DriveIn')
+        Env      = @{ NIXIE_FAKE_PROFILE = 'silo'; FAKESERVER_SILO = '{"playback": "nocompat"}'; NIXIE_HARNESS_SLOW_OPENING_SAMPLE_MS = '600' }
+        Themes   = 'all'
         Sizes    = 'none'
         Minutes  = 8
-        Fails173 = 'not revert-run; before 54ccb413 (1.9.1) an error after the backend''s opening state left the player page black, with no words and no Go back'
+        Fails173 = 'before 54ccb413 (1.9.1) an error after the backend''s opening state left the player page black, with no words and no Go back. Revert-run on 1.12.1 (5 Dec 2026: its release package and its own backend, with the slow samples, Drive-in): 5 of 13 checks failed, as 1.12.0''s gate did: the page showed the player''s bar for 2 s, then black, never the words, no Go back'
     }
     @{
         Id       = 'silo-noplay-limit'
         Class    = 6
         Owner    = 'silo'
-        What     = 'then-191-noplay.ps1 as it is, Silo''s other refusal: Play on a film over the account''s stream limit (PlaybackInfo 400 PlaybackUnavailable) says why in words, offers Go back, never sits on Starting playback, and Go back returns to the film''s page'
+        What     = 'then-191-noplay.ps1, Silo''s other refusal: Play on a film over the account''s stream limit (PlaybackInfo 400 PlaybackUnavailable): as silo-noplay (a waiting state, never black; the words within 8 s and staying; Go back; the title bar''s Nixie button leads Home), with the stream limit''s words and the same slow samples'
         Kind     = 'then'
         Then     = 'tools\ui-harness\offscreen\then-191-noplay.ps1'
         Steps    = 'movie'
         SignIn   = 'quickconnect'
         Settings = @()
-        Env      = @{ NIXIE_FAKE_PROFILE = 'silo'; FAKESERVER_SILO = '{"playback": "unavailable"}' }
+        Env      = @{ NIXIE_FAKE_PROFILE = 'silo'; FAKESERVER_SILO = '{"playback": "unavailable"}'; NIXIE_HARNESS_SLOW_OPENING_SAMPLE_MS = '600' }
         Themes   = @('Cinematic')
         Sizes    = 'none'
         Minutes  = 8

@@ -719,6 +719,16 @@ not after: with the item before it gone, a sample in between -- the play
 session's settling pokes the monitor -- read ``idle``, and a UI leaves the
 player page on that.
 
+FluentFin MPV (Nixie 1.12.2, the black player page): so a sample can read
+``opening`` with the error already queued, and the monitor reads its sample
+(`_observe`, mpv's properties too) before it turns it into events, so the
+error can be reported in between. Either way that ``opening`` went out
+after the error, and the UI took it for a new start. `Tracker._snapshot`
+now shows a start whose own sticky error is set (`report_error`, the same
+item, not a restart or another item's start) as ``error``
+(`_failed_opening`): the state after a start's error is ``error`` at once
+(BRIDGE.md section 5). `TrackerTest.test_a_failed_start_shows_no_opening_after_its_error`.
+
 **Done with a play session: ``reported``** (BRIDGE.md sections 5 and 6;
 the UI keeps a session open until it gets one). Where each outcome comes
 from:

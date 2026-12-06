@@ -292,7 +292,11 @@ Command details:
 item that never opened gets no `item` or `ended`: only an `error` event and
 `state: "error"` (also when it was the target of `next`, `previous` or an auto-advance: the
 item before it, already reported stopped, does not stay current), which clears on the next `play`, `play_file`, `stop` or **successful**
-`connect` that includes a server (a window-only or failed `connect` leaves it). A start
+`connect` that includes a server (a window-only or failed `connect` leaves it). Once that
+`error` is sent, no `state` shows that start `opening` again: the next `state` for it is
+`"error"` (1.12.2: a sample read while it still opened could follow its `error` on a busy PC,
+and the UI took it for a new start and dropped its words). A UI that sees `state: "error"` for
+the item it asked for, with nothing played, treats it as that start's failure. A start
 superseded by `stop`, `play` or `connect` reports no `error`, even if its request fails
 later (so an old server's late failure never lands after a switch).
 A track or quality change that cannot be applied (no usable stream for it) gets only an

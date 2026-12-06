@@ -88,8 +88,14 @@
                 <!--
                     fluentfin-mpv: the loading screen (docs/research/ux-review.md V10): what is starting, its backdrop, the
                     step and a Cancel. Collapsed while mpv's window is shown: under it the button would keep the keyboard.
+                    Nixie 1.12.2 (the black player page): with Nixie's controls it stays over their video (above it, opaque)
+                    until the item plays or the start fails.
                 -->
-                <Grid x:Name="MpvStartScreen" Visibility="{x:Bind VisibleIf(ViewModel.IsMpvStartScreenVisible), Mode=OneWay}">
+                <Grid
+                    x:Name="MpvStartScreen"
+                    Canvas.ZIndex="1"
+                    Background="Black"
+                    Visibility="{x:Bind VisibleIf(ViewModel.IsMpvStartScreenVisible), Mode=OneWay}">
                     <Image
                         x:Name="MpvBackdrop"
                         AutomationProperties.AccessibilityView="Raw"

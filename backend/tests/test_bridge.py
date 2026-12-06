@@ -2329,6 +2329,63 @@ class TrackerTest(unittest.TestCase):
                 self.assertEqual((snap["state"], snap["playSessionId"]),
                                  ("opening", shown))
 
+    # 1.12.2 (the black player page)
+    def _failed_start(self):
+        """A start of A that Silo answered with no version that can play:
+        requested, then resolved (its PlaybackInfo is on the video, so the
+        ``opening`` snapshot differs from the requested one)."""
+        a = FakeVideo(A)
+        a.media_source = None
+        a.playback_info = {"PlaySessionId": "ps-nocompat", "MediaSources": [],
+                           "ErrorCode": "NoCompatibleStream"}
+        self.step(pending={"itemIds": [A], "index": 0})
+        return a
+
+    def test_a_failed_start_shows_no_opening_after_its_error(self):
+        """1.12.2 (the black player page, BRIDGE.md section 5): the monitor
+        reads its sample (the start still ``opening``), then mpv, then turns
+        it into events; a start that failed in between had its ``error``
+        go out first and that stale ``opening`` after it. The UI took the
+        ``opening`` for a new start: the words went and the page sat black.
+        The same for a sample read after the error was queued but before
+        the start let go of ``opening``. The state after the error is
+        "error", for good."""
+        for case, sampled in (
+                ("read before the error, sent after it",
+                 dict(start_in_progress=True)),
+                ("read after the error, opening not let go yet", {})):
+            with self.subTest(case=case):
+                self.setUp()
+                a = self._failed_start()
+                stale = self.obs(opening=a, **sampled)
+                self.tracker.report_error(
+                    "mpv_failed", "the server has no version of this that "
+                    "can play here", item_id=A)
+                events = self.tracker.update(stale)
+                self.assertEqual(self.names(events), ["error", "state"])
+                self.assertEqual((events[1][1]["state"],
+                                  events[1][1]["itemId"]), ("error", A))
+                self.assertEqual(self.step(), [], "the start let go: still "
+                                 "error, nothing more")
+
+    def test_a_new_start_after_a_failed_one_still_opens(self):
+        """The rule above is for the failed start only: a new `play` of the
+        same item (it clears the error), and another item's start (a queue
+        going on), show "opening" as before."""
+        a = self._failed_start()
+        self.tracker.report_error("mpv_failed", "no version", item_id=A)
+        self.assertEqual(self.step()[-1][1]["state"], "error")
+        b = FakeVideo(B)
+        events = self.step(opening=b, start_in_progress=True)
+        self.assertEqual((events[-1][1]["state"], events[-1][1]["itemId"]),
+                         ("opening", B))
+        self.tracker.clear_error()      # cmd_play
+        self.step(pending={"itemIds": [A], "index": 0})
+        events = self.step(opening=a, start_in_progress=True)
+        self.assertEqual((events[-1][1]["state"], events[-1][1]["itemId"]),
+                         ("opening", A))
+    # end 1.12.2
+
     def test_duration_alone_does_not_repeat_the_state(self):
         a = FakeVideo(A)
         self.step(video=a, position=1.0, duration=2.0)
@@ -2363,11 +2420,14 @@ class TrackerTest(unittest.TestCase):
         self.step(video=a, opening=b, start_in_progress=True)
         self.tracker.report_error("mpv_failed", "timed out", item_id=B)
         events = self.step(video=None, opening=b, start_in_progress=True)
-        self.assertEqual(self.names(events), ["ended", "error"])
+        # 1.12.2 (the black player page): "error" at once, with the error,
+        # though the start has not let go of ``opening`` yet; before, the
+        # state stayed "opening" until it had (BRIDGE.md section 5)
+        self.assertEqual(self.names(events), ["ended", "error", "state"])
         self.assertEqual(events[0][1], {"itemId": A, "reason": "replaced"})
-        events = self.step(video=None)
         self.assertEqual(events[-1][1]["state"], "error")
         self.assertEqual(events[-1][1]["itemId"], B)
+        self.assertEqual(self.step(video=None), [], "let go: no change")
         self.tracker.clear_error()
         self.assertEqual(self.step(video=None)[-1][1]["state"], "idle")
 
