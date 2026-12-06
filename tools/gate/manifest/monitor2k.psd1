@@ -1,6 +1,7 @@
 # The basics gate (Nixie 1.12.2, the rows stream): the simulated 2560 x 1440 monitor (the owner: "just simulate 2k"). Every run of
 # run-offscreen.ps1 asks a dev build for the 2560 monitor's work area (-Monitor, default 2560x1392; NIXIE_HARNESS_WORKAREA), so rows,
-# rows190 and every check at "max" (or as the window opens) run at 2576 x 1408 with the monitors on or off; this check fails when
+# rows190 and every check at "max" (or as the window opens) run with the client area 2560 x 1392 with the monitors on or off (the window 2576 x 1408 maximised on the
+# real 2560 monitor, 2576 x 1400 as the simulated maximise, a normal window with no top border); this check fails when
 # the window didn't get it. Dev: a release package never carries the hook (verify-package.ps1 checks app\Nixie.dll for it).
 @{ Checks = @(
     @{

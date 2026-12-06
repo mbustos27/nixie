@@ -31,9 +31,39 @@ public sealed class Rows1122Tests
 	public void ACardDrawnOverTheNext_DoesNotHold() =>
 		Assert.False(RowPaging.PlacesHold([Card(4), Card(5), Card(6, 16 + (5 * Stride)), Card(7)]));
 
+	// the review's Minor: the card that holds the keyboard, scrolled out of the row, is parked by ItemsRepeater about 10,000 px
+	// left of the row (the reviewer's log: "0@-10390 3@1170 ...: laid out again"); it is no card out of its place
 	[Fact]
-	public void TheCardKeptForTheKeyboard_OutsideTheDrawnOnes_AtItsOwnPlace_Holds() =>
-		Assert.True(RowPaging.PlacesHold(new[] { Card(3) }.Concat(Enumerable.Range(20, 10).Select(i => Card(i)))));
+	public void TheCardKeptForTheKeyboard_ParkedFarLeftOfTheRow_IsLeftOut_AndTheRowHolds() =>
+		Assert.True(RowPaging.PlacesHold(new[] { Card(0, -10390) }.Concat(Enumerable.Range(3, 10).Select(i => Card(i)))));
+
+	// MendPlaces lays a row out again only when PlacesHold fails: the reviewer's own row, a parked card and the cards drawn from
+	// 1170 at Classic's pitch, gets no new layout on a change in place
+	[Fact]
+	public void TheReviewersRow_AParkedCardAndItsDrawnCards_IsNotLaidOutAgain()
+	{
+		var row = new[] { (0, -10390.0, 351.0) }.Concat(Enumerable.Range(3, 8).Select(i => (i, 1170.0 + ((i - 3) * 390.0), 351.0)));
+		Assert.True(RowPaging.PlacesHold(row));
+		var source = File.ReadAllText(Path.Combine(FlyleafEngineTests.RepoRoot, "FluentFin", "Controls", "ShelfRow.xaml.cs"));
+		var at = source.IndexOf("private bool MendPlaces()", StringComparison.Ordinal);
+		var holds = source.IndexOf("if (RowPaging.PlacesHold(drawn))", at, StringComparison.Ordinal);
+		var again = source.IndexOf("Repeater.Layout = new StackLayout", at, StringComparison.Ordinal);
+		Assert.True(at >= 0 && holds > at && again > holds, "MendPlaces lays the row out again only past PlacesHold");
+	}
+
+	// a parked card never hides a real hole: B8's run with the keyboard's card parked still fails
+	[Fact]
+	public void AParkedCard_BesideTheB8Run_StillDoesNotHold() =>
+		Assert.False(RowPaging.PlacesHold(new[] { Card(2, -10000) }.Concat(Enumerable.Range(4, 8).Select(i => Card(i))).Append(Card(12, 5424)).Append(Card(14))));
+
+	[Theory]
+	[InlineData(-10390, true)]
+	[InlineData(-10000, true)]
+	[InlineData(-2, true)]
+	[InlineData(0, false)] // a row's first card with no margin of its own
+	[InlineData(-0.5, false)] // layout rounding
+	[InlineData(16, false)]
+	public void ACardLeftOfTheRow_IsParked(double left, bool parked) => Assert.Equal(parked, RowPaging.Parked(left));
 
 	[Fact]
 	public void AMissingCard_WhoseSpaceIsNotLeft_DoesNotHold() =>
@@ -55,17 +85,83 @@ public sealed class Rows1122Tests
 		Assert.True(RowPaging.PlacesHold([]));
 	}
 
-	// the row's last card gone with the keyboard: the neighbouring row takes it from where HandOn would, and from the page only at
-	// its first look (WinUI's own fallback, the next row's See all), never later (the user is there) nor out of a dialog
+	// the row's last card gone with the keyboard: the neighbouring row takes it from where HandOn would, and from the page (WinUI's
+	// own fallback, the next row's See all: HandOn looks once, as soon as a menu or dialog is closed), never out of a dialog
 	[Theory]
-	[InlineData("Nowhere", true, true)]
-	[InlineData("Nowhere", false, true)]
-	[InlineData("InRow", false, true)]
-	[InlineData("Gone", false, true)]
-	[InlineData("InMenu", false, true)]
-	[InlineData("OnPage", true, true)]
-	[InlineData("OnPage", false, false)]
-	[InlineData("InDialog", true, false)]
-	public void AnEmptiedRow_HandsTheKeyboardOn_FromItsFallback_AtTheFirstLookOnly(string where, bool firstLook, bool takes) =>
-		Assert.Equal(takes, RowMemory.EmptiedHandOnTakes(Enum.Parse<RowMemory.Place>(where), firstLook));
+	[InlineData("Nowhere", true)]
+	[InlineData("InRow", true)]
+	[InlineData("Gone", true)]
+	[InlineData("InMenu", true)]
+	[InlineData("OnPage", true)]
+	[InlineData("InDialog", false)]
+	public void AnEmptiedRow_HandsTheKeyboardOn_FromItsFallback_NeverOutOfADialog(string where, bool takes) =>
+		Assert.Equal(takes, RowMemory.EmptiedHandOnTakes(Enum.Parse<RowMemory.Place>(where)));
+
+	// ---- the Cinematic hunt's F9: steps and snaps on whole cards ----------------------------------------------------------
+
+	// Cinematic's posters: 300 wide, 12 px margins a side, so 324 apart (1.12.1's stride was the width alone, 300)
+	[Fact]
+	public void ARowsPitch_IsACardAndItsMargins()
+	{
+		Assert.Equal(324, RowPaging.Pitch([(0, 12, 300), (1, 336, 300)], margins: 24));
+		Assert.Equal(324, RowPaging.Pitch([(5, 1632, 300)], margins: 24)); // one card drawn: its width and margins
+		Assert.Equal(416, RowPaging.Pitch([(0, -10390, 384), (7, 2928, 384), (8, 3344, 384)], margins: 32)); // far along, card 0 parked
+		Assert.Equal(0, RowPaging.Pitch([], margins: 24));
+	}
+
+	// the hunter's numbers: at 1920 the sixth poster (300 at 1632) goes to the second card's edge (324), not 112 (a third of the
+	// first poster cut off); maximised, Up next going back to 1264 goes to 1248, not 1152 (80 px of the card before left showing)
+	[Theory]
+	[InlineData(0, 1820, 12 + (20 * 324), 1632, 300, 324, 324.0)]
+	[InlineData(1456, 2476, 16 + (24 * 416), 1264, 384, 416, 1248.0)]
+	[InlineData(324, 1820, 12 + (20 * 324), 1956, 300, 324, 648.0)] // Right again: one more card
+	[InlineData(648, 1820, 12 + (20 * 324), 660, 300, 324, null)] // already in view: no move
+	public void AStepAlongARow_LandsOnACardEdge(double current, double viewport, double extent, double left, double width, double pitch, double? expected) =>
+		Assert.Equal(expected, RowPaging.ScrollToShow(current, viewport, extent, left, width, pitch));
+
+	// every step right and back along a 20-poster row at 1920 leaves the row's left edge on a card's edge (or the row's end)
+	[Fact]
+	public void DPadRightAndBack_NeverLeaveACardCutAtTheLeftEdge()
+	{
+		const double viewport = 1820, pitch = 324, margin = 12, width = 300;
+		var extent = 20 * pitch;
+		var max = extent - viewport;
+		var offset = 0.0;
+		var steps = Enumerable.Range(1, 19).Concat(Enumerable.Range(0, 19).Reverse());
+		foreach (var card in steps)
+		{
+			offset = RowPaging.ScrollToShow(offset, viewport, extent, margin + (card * pitch), width, pitch) ?? offset;
+			Assert.True(Math.Abs(offset - max) < 0.5 || Math.Abs(Math.IEEERemainder(offset, pitch)) < 0.5, $"card {card}: the row at {offset}");
+		}
+	}
+
+	// the hover arrows page by whole cards with the true pitch (1.12.1's 300 landed 1500: 108 px of a poster at the edge)
+	[Fact]
+	public void TheHoverArrows_PageToACardEdge() =>
+		Assert.Equal(0, Math.IEEERemainder(RowPaging.Page(0, 1820, 20 * 324, 324, forward: true), 324), 3);
+
+	// ---- the Cinematic hunt's F4: the keyboard on Home's hero ---------------------------------------------------------------
+
+	// Up held from Home's last row: the hero (the page's first 1408 px) scrolled 2000 px out of view is brought back at once
+	[Theory]
+	[InlineData(-2000, 0, 1408, 1408, 5000, 0.0)] // scrolled away: back to the page's top
+	[InlineData(-300, 0, 900, 1392, 5000, 0.0)] // partly out: whole
+	[InlineData(0, 0, 900, 1392, 5000, null)] // already whole: no move
+	[InlineData(-500, 200, 1600, 1392, 5000, 200.0)] // taller than the view: its top first
+	public void TheHero_ShowsWhole_WhenTheKeyboardReachesIt(double top, double within, double height, double viewport, double scrollable, double? expected) =>
+		Assert.Equal(expected, HeroKeys.OffsetToShow(top, within, height, viewport, scrollable));
+
+	// both heroes (Classic's HomeHero, Cinematic's) carry the keys: shown whole, and Down to the row below
+	[Theory]
+	[InlineData("Controls/HomeHero.xaml.cs")]
+	[InlineData("Themes/Cinematic/Controls/CinematicHero.xaml.cs")]
+	public void EachHomeHero_HasTheHeroKeys(string path)
+	{
+		var source = File.ReadAllText(Path.Combine(FlyleafEngineTests.RepoRoot, "FluentFin", path.Replace('/', Path.DirectorySeparatorChar)));
+		Assert.Contains("HeroKeys.Attach(this);", source, StringComparison.Ordinal);
+		var keys = File.ReadAllText(Path.Combine(FlyleafEngineTests.RepoRoot, "FluentFin", "Controls", "HeroKeys.cs"));
+		Assert.Contains("VirtualKey.Down or VirtualKey.GamepadDPadDown", keys, StringComparison.Ordinal);
+		Assert.Contains("ShelfRow.FocusRowBelow(from)", keys, StringComparison.Ordinal);
+		Assert.Contains("disableAnimation: true", keys, StringComparison.Ordinal);
+	}
 }

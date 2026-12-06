@@ -9,7 +9,8 @@
   24 episodes with long names, a film with a cast of 48). Pages: rows-gate's and season24 and film. "max" must be at least
   2560 x 1392 (RG_MAX_MIN): with the 2560 x 1440 monitor gone the run fails and says so (1.7.4's integration ran Cinematic
   and Editorial at 1936 x 1048 and passed). Nixie 1.12.2: run-offscreen.ps1 asks the dev build for the 2560 monitor's work area
-  (-Monitor, NIXIE_HARNESS_WORKAREA; the owner: "just simulate 2k"), so "max" is 2576 x 1408 with the monitors on or off; the
+  (-Monitor, NIXIE_HARNESS_WORKAREA; the owner: "just simulate 2k"), so "max" has the client area 2560 x 1392 with the monitors on or off (the window 2576 x 1408 maximised
+  on the real 2560 monitor, 2576 x 1400 as the simulated one's maximise, a normal window with no top border); the
   size it got is in result.json's display.window. Each row x input x size is one check in <Out>\result.json, named
   "rows [<size> <page>]: '<row>' <input>"; exit 0 when every one passed.
 #>

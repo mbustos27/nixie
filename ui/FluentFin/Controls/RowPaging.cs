@@ -250,11 +250,12 @@ internal static class RowPaging
 	/// with its space left for it. ItemsRepeater's StackLayout broke this when a card was put back while the row was far outside
 	/// the page's view (Cinematic's Up next at 2576 wide, the gamepad's Undo at the page's bottom): the card came back in the
 	/// next one's place, that one wasn't drawn, and the slot the card should have filled stayed empty. Cards not laid out yet
-	/// (no width) are left out.
+	/// (no width) are left out, and so is a parked card (<see cref="Parked"/>): the review's Minor, a card kept for the keyboard
+	/// out of the row's view had every change to the row lay it out again.
 	/// </summary>
 	public static bool PlacesHold(IEnumerable<(int Index, double Left, double Width)> cards)
 	{
-		var drawn = cards.Where(c => c.Width > 0).OrderBy(c => c.Index).ToList();
+		var drawn = Laid(cards).ToList();
 		double? space = null;
 		for (var i = 1; i < drawn.Count; i++)
 		{
@@ -287,6 +288,74 @@ internal static class RowPaging
 		}
 
 		return true;
+	}
+
+	/// <summary>
+	/// Nixie 1.12.2 (rows review): whether a card is parked. ItemsRepeater keeps a card that holds the keyboard after it leaves
+	/// the drawn range, and arranges it far outside the row (about 10,000 px to the left: the reviewer's log, "0@-10390"); the
+	/// row's StackLayout itself puts no card left of 0.
+	/// </summary>
+	public static bool Parked(double left) => left < -1;
+
+	// the cards laid out where the row's layout puts them, by index: none parked, none not laid out yet
+	private static IEnumerable<(int Index, double Left, double Width)> Laid(IEnumerable<(int Index, double Left, double Width)> cards) =>
+		cards.Where(c => c.Width > 0 && !Parked(c.Left)).OrderBy(c => c.Index);
+
+	/// <summary>
+	/// Nixie 1.12.2 (rows, the Cinematic hunt's F9): a row's pitch, one card and the space after it: the difference between two
+	/// side-by-side cards' left edges, else a card's width and its margins (<paramref name="margins"/>, left and right). The
+	/// row's StackLayout has no spacing: the space between cards is their own margins (Cinematic's posters 12 px a side, Up
+	/// next 16 px), so the card's width alone left every step and snap short, and a card cut at the row's left edge.
+	/// </summary>
+	public static double Pitch(IEnumerable<(int Index, double Left, double Width)> cards, double margins)
+	{
+		var laid = Laid(cards).ToList();
+		for (var i = 1; i < laid.Count; i++)
+		{
+			if (laid[i].Index == laid[i - 1].Index + 1 && laid[i].Left - laid[i - 1].Left is > 0 and var pitch)
+			{
+				return pitch;
+			}
+		}
+
+		return laid.Count > 0 ? laid[0].Width + Math.Max(0, margins) : 0;
+	}
+
+	/// <summary>
+	/// Nixie 1.12.2 (rows, F9): a row's offset to show a card the keyboard moved to (<paramref name="left"/> and
+	/// <paramref name="width"/>: the card in the row's content), from where the row is going (<paramref name="current"/>): a
+	/// card edge the way it moves when that still shows the card (<see cref="SnapToShow"/>), else just far enough; null when the
+	/// card already shows.
+	/// </summary>
+	public static double? ScrollToShow(double current, double viewport, double extent, double left, double width, double stride)
+	{
+		if (RowScroll.OffsetToShow(current, viewport, left, width) is not { } offset)
+		{
+			return null;
+		}
+
+		var snapped = SnapToShow(offset, current, stride, extent, viewport);
+		return snapped <= left + 1 && snapped + viewport >= left + width - 1 ? snapped : offset;
+	}
+
+	/// <summary>
+	/// Nixie 1.12.2 (rows, F9): the card edge to scroll to so that a card shows, moving from <paramref name="from"/> towards
+	/// <paramref name="offset"/> (the least scroll that shows it, <see cref="RowScroll.OffsetToShow"/>): going right the first
+	/// edge at or past it, going left the last at or before it, so the row's left edge is always a card's edge and the card
+	/// always shows; the row's end is its own edge. 1.12.1 rounded to the nearest edge, which going right often didn't show the
+	/// card and fell back to the raw offset: a third of the first card cut off.
+	/// </summary>
+	public static double SnapToShow(double offset, double from, double stride, double extent, double viewport)
+	{
+		var max = MaxOffset(extent, viewport);
+		if (stride <= 0)
+		{
+			return Math.Clamp(offset, 0, max);
+		}
+
+		// a pixel's slack: layout rounding never moves the row a whole card
+		var steps = offset > from ? Math.Ceiling((offset - 1) / stride) : Math.Floor((offset + 1) / stride);
+		return Math.Clamp(steps * stride, 0, max);
 	}
 }
 

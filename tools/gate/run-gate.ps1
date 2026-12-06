@@ -388,7 +388,7 @@ function Read-GateJob($Job) {
     $ran = $null
     if ($r -and $r.started) { try { $ran = [int]((Get-Item -LiteralPath $resultFile).LastWriteTimeUtc - [DateTimeOffset]::FromUnixTimeMilliseconds([long]([double]$r.started * 1000)).UtcDateTime).TotalSeconds } catch { $ran = $null } }
     # Nixie 1.12.2 (the simulated 2K monitor): the size the run's window opened at (drive.ps1's display.window; a script check copies
-    # its run's), said beside the result: "2576x1408 (client 2560x1392, simulated)", "1936x1048 (client 1920x1032, real monitor)"
+    # its run's), said beside the result: "2576x1400 (client 2560x1392, simulated)", "1936x1048 (client 1920x1032, real monitor)"
     $window = $null
     if ($r -and $r.display -and $r.display.window) {
         $w = $r.display.window

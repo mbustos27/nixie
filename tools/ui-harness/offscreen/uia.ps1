@@ -235,6 +235,26 @@ public static class OffscreenUi {
     if (ProcessOf(main) != (uint)pid) throw new InvalidOperationException("not FluentFin's window");
     return ShowWindow(main, 9);
   }
+  // Nixie 1.12.2 (rows review; drive.ps1's NIXIE_HARNESS_ON_MONITOR=smallest): FluentFin's window restored, placed at x, y and
+  // maximised there, on the monitor that holds x, y (SWP_NOZORDER | SWP_NOACTIVATE; only this run's window)
+  public static void MaximizeAt(IntPtr main, int pid, int x, int y) {
+    if (ProcessOf(main) != (uint)pid) throw new InvalidOperationException("not FluentFin's window");
+    ShowWindow(main, 9);
+    SetWindowPos(main, IntPtr.Zero, x, y, 1200, 800, 0x0004 | 0x0010);
+    ShowWindow(main, 3);
+  }
+  // the work area of the PC's smallest monitor (by area; on a tie the rightmost): left, top, width, height; null with one monitor
+  public static int[] SmallestWorkArea() {
+    var l = new List<int[]>();
+    EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (h, dc, r, d) => {
+      var mi = new MONITORINFOEX { cbSize = Marshal.SizeOf(typeof(MONITORINFOEX)) };
+      if (GetMonitorInfoW(h, ref mi)) l.Add(new[] { mi.rcWork.L, mi.rcWork.T, mi.rcWork.R - mi.rcWork.L, mi.rcWork.B - mi.rcWork.T, (mi.rcMonitor.R - mi.rcMonitor.L) * (mi.rcMonitor.B - mi.rcMonitor.T) });
+      return true;
+    }, IntPtr.Zero);
+    if (l.Count < 2) return null;
+    l.Sort((a, b) => a[4] != b[4] ? a[4].CompareTo(b[4]) : b[0].CompareTo(a[0]));
+    return new[] { l[0][0], l[0][1], l[0][2], l[0][3] };
+  }
 
   public static string Shot(IntPtr main, int pid, string file) {
     if (ProcessOf(main) != (uint)pid) throw new InvalidOperationException("not FluentFin's window");

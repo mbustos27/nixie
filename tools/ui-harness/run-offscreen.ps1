@@ -95,7 +95,7 @@ param(
     [switch]$WithoutMpv,
     # Nixie 1.12.2 (the gate's simulated 2K monitor; the owner: "just simulate 2k"): a dev build maximises as on a monitor with this
     # work area (NIXIE_HARNESS_WORKAREA, ui\FluentFin\Services\HarnessMonitor.cs), whatever the PC's displays are: 2560x1392 (default)
-    # is the 2560 x 1440 monitor's, the window 2576 x 1408. 'real' (or NIXIE_HARNESS_MONITOR=real) leaves the real monitor in charge.
+    # is the 2560 x 1440 monitor's (client 2560 x 1392; the window 2576 x 1400, a normal one with no top border). 'real' (or NIXIE_HARNESS_MONITOR=real) leaves the real monitor in charge.
     # A release package never carries the hook; drive.ps1 says in drive.log and result.json (display.window) what the window got.
     # The display's own settings are never touched.
     [ValidatePattern('^(real|\d{3,5}x\d{3,5})$')][string]$Monitor = $(if ($env:NIXIE_HARNESS_MONITOR) { $env:NIXIE_HARNESS_MONITOR } else { '2560x1392' })

@@ -817,6 +817,19 @@ function Start-App([string]$Timing) {
     $script:shownSeen = Get-Epoch; $script:shownMonitor = [OffscreenUi]::MonitorOf($script:hwnd)
     if (-not $script:display.window_monitor) { $script:display.window_monitor = $script:shownMonitor }
     Say "window after $($timings[$Timing]) ms, on $($script:shownMonitor) (monitors: $($script:display.monitors -join '; '))"
+    # Nixie 1.12.2 (the rows review): NIXIE_HARNESS_ON_MONITOR=smallest maximises the window on the PC's smallest monitor (a
+    # 1920 x 1080 one beside the 2560): a dev build's simulated monitor is then bigger than the display, the window past the
+    # display's edge, as when the 2560 monitor is off. Only this run's window moves; the display's settings are never touched.
+    if ($env:NIXIE_HARNESS_ON_MONITOR -eq 'smallest') {
+        $small = [OffscreenUi]::SmallestWorkArea()
+        if ($small) {
+            [OffscreenUi]::MaximizeAt($script:hwnd, $script:ui.Id, $small[0] + 40, $small[1] + 40)
+            [void](Wait-Until { if ([OffscreenUi]::MonitorOf($script:hwnd) -ne $script:shownMonitor) { $true } } -Seconds 3 -PollMs 100)
+            $script:shownSeen = Get-Epoch; $script:shownMonitor = [OffscreenUi]::MonitorOf($script:hwnd)
+            $script:display.window_monitor = $script:shownMonitor
+            Say "window moved to the smallest monitor (NIXIE_HARNESS_ON_MONITOR=smallest; its work area $($small[2])x$($small[3]) at $($small[0]),$($small[1])), maximised there: on $($script:shownMonitor)"
+        } else { Say "NIXIE_HARNESS_ON_MONITOR=smallest: the PC has one monitor; the window stays on it" }
+    }
     # Nixie 1.12.2: the size it opened at (maximised), and whether that is the simulated monitor's
     $sizeNote = Get-WindowSizeNote
     if (-not $script:display.window) { $script:display.window = $sizeNote }

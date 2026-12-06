@@ -118,7 +118,12 @@ Dot-source it from a `then` script in `tools\gate\checks\`: `. (Join-Path $PSScr
   `Get-GateWindowState` counts that window as maximised (`Simulated`). Each run says the size it got (drive.log's "window
   size:" line, result.json's `display.window`), and the gate's report adds it to each job (`window` in gate.json). A
   release package carries none of it (the file is left out of its build; `tools\release\verify-package.ps1` scans
-  `app\Nixie.dll`); the `monitor2k` check (Dev) fails when a dev build doesn't get the size, on each smaller monitor that's on.
+  `app\Nixie.dll`); the `monitor2k` check (Dev) fails when a dev build doesn't get the size, on each smaller monitor that's on,
+  or at a DPI other than 96 (a scaled display lays the same pixels out narrower), and checks that past such a display's
+  right edge UI Automation still counts the cards as on screen and a click (the pointer hook) still lands. The simulated
+  window is 2576 x 1400 (a normal window: no top border); maximised on the real 2560 monitor it is 2576 x 1408; the client
+  area is 2560 x 1392 either way. `NIXIE_HARNESS_ON_MONITOR=smallest` (drive.ps1) maximises a run's window on the PC's
+  smallest monitor, so the simulated monitor is used as with the 2560 monitor off.
 - `Invoke-GateLiveResize [-Steps 6]`: the window's size dragged through several sizes in a row without waiting (a live
   resize), then back where it was.
 - `Get-GateTheme`: the run's theme.

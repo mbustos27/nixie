@@ -204,15 +204,7 @@ public sealed partial class ShelfRow : UserControl
 
 		_placesUnchecked = false;
 		Repeater.UpdateLayout();
-		var drawn = new List<(int Index, double Left, double Width)>();
-		for (var i = 0; i < VisualTreeHelper.GetChildrenCount(Repeater); i++)
-		{
-			if (VisualTreeHelper.GetChild(Repeater, i) is FrameworkElement card && Repeater.GetElementIndex(card) is >= 0 and var index && card.Visibility == Visibility.Visible)
-			{
-				drawn.Add((index, card.ActualOffset.X, card.ActualWidth));
-			}
-		}
-
+		var drawn = DrawnCards(out _);
 		if (RowPaging.PlacesHold(drawn))
 		{
 			return false;
@@ -381,7 +373,6 @@ public sealed partial class ShelfRow : UserControl
 	private void HandOn(RowMemory.Decision decision, FocusState state)
 	{
 		var tries = 0;
-		var looks = 0;
 		// found now, while the emptied row still has its place on the page
 		// (the items' own count: the repeater may not have the change yet)
 		var empty = CurrentItems().Count == 0;
@@ -414,7 +405,7 @@ public sealed partial class ShelfRow : UserControl
 
 			if (emptyNow && neighbour is not null)
 			{
-				if (!RowMemory.EmptiedHandOnTakes(place, firstLook: ++looks == 1) || !neighbour.IsShown)
+				if (!RowMemory.EmptiedHandOnTakes(place) || !neighbour.IsShown)
 				{
 					FocusLog("is empty and leaves the keyboard where it is ({Place})", place);
 					return true;
@@ -646,7 +637,30 @@ public sealed partial class ShelfRow : UserControl
 
 	private void SeeAllButton_Click(object sender, RoutedEventArgs e) => SeeAll?.Invoke(this, EventArgs.Empty);
 
-	private double Stride => Repeater.TryGetElement(0) is FrameworkElement first ? first.ActualWidth : 0;
+	/// <summary>
+	/// The row's pitch: one card and the space after it (RowPaging.Pitch), from the cards it has drawn, wherever along the row.
+	/// Nixie 1.12.2 (rows, the Cinematic hunt's F9): 1.12.1 took the first card's width alone (0 once the row had let the first
+	/// card go), so steps and snaps fell short of card edges by the cards' margins and left a card cut at the row's left edge.
+	/// </summary>
+	private double Stride => RowPaging.Pitch(DrawnCards(out var margins), margins);
+
+	// the cards the row has drawn: each one's index, left edge and width in the row (a parked one too; RowPaging leaves it out),
+	// and the left and right margins of one of them
+	private List<(int Index, double Left, double Width)> DrawnCards(out double margins)
+	{
+		margins = 0;
+		var drawn = new List<(int Index, double Left, double Width)>();
+		for (var i = 0; i < VisualTreeHelper.GetChildrenCount(Repeater); i++)
+		{
+			if (VisualTreeHelper.GetChild(Repeater, i) is FrameworkElement card && Repeater.GetElementIndex(card) is >= 0 and var index && card.Visibility == Visibility.Visible)
+			{
+				drawn.Add((index, card.ActualOffset.X, card.ActualWidth));
+				margins = card.Margin.Left + card.Margin.Right;
+			}
+		}
+
+		return drawn;
+	}
 
 	private void PageRow(bool forward) => _edge.Page(forward);
 
@@ -845,6 +859,47 @@ public sealed partial class ShelfRow : UserControl
 
 	private static double TopOf(UIElement element, UIElement root) => element.TransformToVisual(root).TransformPoint(new Point(0, 0)).Y;
 
+	/// <summary>
+	/// Nixie 1.12.2 (rows, the Cinematic hunt's F4): Down from what is above a page's rows (Home's hero, HeroKeys): the keyboard
+	/// to the nearest card of the first row shown below <paramref name="from"/> on its page, the row brought into the page's view
+	/// first; false when no row shows below it.
+	/// </summary>
+	internal static bool FocusRowBelow(FrameworkElement from)
+	{
+		if (from.XamlRoot?.Content is not UIElement root)
+		{
+			return false;
+		}
+
+		var page = EdgeScroller.PageScroller(from);
+		var mine = TopOf(from, root);
+		ShelfRow? best = null;
+		var bestTop = double.MaxValue;
+		foreach (var row in s_rows)
+		{
+			if (!row.IsShown || !ReferenceEquals(row.XamlRoot, from.XamlRoot) || !ReferenceEquals(row.PageScroller, page))
+			{
+				continue;
+			}
+
+			var top = TopOf(row, root);
+			if (top > mine + 1 && top < bestTop)
+			{
+				best = row;
+				bestTop = top;
+			}
+		}
+
+		if (best is null)
+		{
+			return false;
+		}
+
+		best.BringIntoPageView();
+		var centerX = from.TransformToVisual(root).TransformPoint(new Point(from.ActualWidth / 2, 0)).X;
+		return best.FocusNearest(centerX, root);
+	}
+
 	/// <summary>Focuses the card whose centre is nearest to <paramref name="centerX"/> (window coordinates) among the ones drawn.</summary>
 	private bool FocusNearest(double centerX, UIElement root)
 	{
@@ -916,12 +971,10 @@ public sealed partial class ShelfRow : UserControl
 		var left = card.TransformToVisual(List).TransformPoint(new Point(0, 0)).X;
 		// Nixie 1.7.4: from where the row is going, not where it is: a card focused while the row still glides back (Home,
 		// then Right pressed quickly) showed at the start of the glide, which then left it cut off at the row's edge
-		if (RowScroll.OffsetToShow(SmoothScroll.Current(Scroller, horizontal: true), Scroller.ViewportWidth, left, card.ActualWidth) is { } offset)
+		// to a card edge (Nixie 1.12.2, rows, F9: the one the way the row moves, with the cards' true pitch; RowPaging.ScrollToShow)
+		if (RowPaging.ScrollToShow(SmoothScroll.Current(Scroller, horizontal: true), Scroller.ViewportWidth, Scroller.ExtentWidth, left, card.ActualWidth, Stride) is { } offset)
 		{
-			// to a card edge when that still shows the card, else just far enough
-			var snapped = RowPaging.Snap(offset, Stride, Scroller.ExtentWidth, Scroller.ViewportWidth);
-			var shows = snapped <= left && snapped + Scroller.ViewportWidth >= left + card.ActualWidth;
-			RowScrollTo(shows ? snapped : offset);
+			RowScrollTo(offset);
 		}
 
 		RevealOnPage();
