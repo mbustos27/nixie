@@ -23,17 +23,19 @@ letter accelerators on Home had no explicit text-input rule.
 | Key | Does |
 |---|---|
 | Alt+Left, Back key, Mouse 4 | Back (in the player: leaves it, as its Back button does) |
+| B on a gamepad | Back (1.12.2), last: whatever is open closes on it first (a menu, flyout or dialog; the search box's list; Editorial's open details; a notice's way back), and in the search box it goes back where the keyboard came from while that is still on the page. A held B acts once. Not in the player (see "Gamepad") |
 | Alt+Right, Forward key, Mouse 5 | Forward. The player and dialogs are never forward targets |
 | Ctrl+F, Ctrl+E, / | Search |
+| Y on a gamepad | Search (1.12.2): the keyboard into the search box; B goes back where it was. Not while typing, in a menu or dialog, or in the player |
 | Alt+Home | Home |
 | Ctrl+, | Settings |
 | ? (Shift+/), F1 | The shortcut sheet; pressed while it is open, they close it (1.3.1), as Esc does, and the keyboard goes back where it was |
-| Ctrl+Z, Y on a gamepad | Undo, while a notice offers it (1.12): Home's after a removal or a hide, or the window's (a watchlist change, a season marked, a reset). With two up, the newest one first; a held key undoes one. Not while typing (Ctrl+Z is the text box's), in a menu or dialog, or in the player. D-pad Down (or Down) from the bottom row goes onto the notice's Undo; on it, Left and Right move between Undo and Close, and Up, B or Esc go back where the keyboard came from |
+| Ctrl+Z, X on a gamepad | Undo, while a notice offers it (1.12; the gamepad's was Y until 1.12.2): Home's after a removal or a hide, or the window's (a watchlist change, a season marked, a reset). With two up, the newest one first; a held key undoes one. Not while typing (Ctrl+Z is the text box's), in a menu or dialog, or in the player. D-pad Down (or Down) from the bottom row goes onto the notice's Undo; on it, Left and Right move between Undo and Close, and Up, B or Esc go back where the keyboard came from |
 | R, F5, Ctrl+R | Refresh the page from the server (1.3.1): Home, a library, a See all grid, an item, series or season page, search results, the Diary. The page loads again in place (the item the keyboard was on and each row's first item kept) and Narrator says "Refreshed". Not while typing, in a dialog or menu, in the player or over a trailer; nothing on pages without server data (Settings). 1.4.0: once per press (a held R or F5 refreshes once); a second R while the page is still loading joins the first; the keyboard goes back to the button it was on (Trailer stays Trailer) unless you moved first; on a closed list box (Audio, Subtitles) R is the box's letter, and F5 and Ctrl+R refresh; in a grid, within a second of another letter typed on it, R is a letter of the title, and on the A to Z R is the letter (see Library grids) |
 
 A held key acts once, but Back and Forward step on while held (1.4.0).
 
-**Over a trailer** (the theatre, 1.3.1; modal since 1.4.0): Esc, Alt+Left, the Back key and Mouse 4 close it, from wherever
+**Over a trailer** (the theatre, 1.3.1; modal since 1.4.0): Esc, Alt+Left, the Back key, Mouse 4 and a gamepad's B close it, from wherever
 the keyboard is; Tab and Shift+Tab move between Close and the video and stay inside; Enter and Space press Close. Every other
 key, global or a page's own (Ctrl+F, /, R, F1, Alt+Home, Ctrl+, N, C, Ctrl+Z), does nothing. A click on the dimmed page,
 its top band included, closes it.
@@ -41,7 +43,32 @@ its top band included, closes it.
 Home page only: N goes to the Next Up row, C to the Continue Watching row (they ignore typing too). Since 1.1.4 they no
 longer play anything: a single letter must never start a video (Enter on the focused card does). 1.5: Settings > About >
 "Letter keys on Home" turns N and C off (WCAG 2.1.4), and Ctrl+Z (undo the last removal from Continue Watching, while its
-notice shows) is on the "?" sheet. 1.12: Ctrl+Z is every notice's (see the global keys), and the gamepad's Y with it.
+notice shows) is on the "?" sheet. 1.12: Ctrl+Z is every notice's (see the global keys), and the gamepad's Y with it (X since 1.12.2).
+
+**Continue watching plays on a press (1.12.2, F1).** A Continue watching card plays its title from the saved spot, as Play on
+the item's page does, on a click, Enter, Space, a gamepad's A or Narrator's Invoke (Narrator hears "Resume <title>" as its
+help): Classic's and Drive-in's cards, Cinematic's stills of Continue watching in its Up next shelf, Editorial's Continue
+watching lines, and the cards of Continue watching's See all. Until 1.12.2 they opened the item's page, though this file said
+Enter played. Its details are one step away: the first entry of its menu ("Details", or "Episode details") from the menu key,
+a gamepad's Menu, a right click or More options. Up next's cards and lines, and every other row, open the page as before. A
+title that can't play shows the player's can't-play words, as Play on its page does.
+
+## Gamepad (1.12.2)
+
+Microsoft's design for Xbox and TV apps: A presses, B goes back, Y searches, Menu opens the focused item's menu.
+
+| Button | Does |
+|---|---|
+| A | Presses what has the keyboard (a card: its page, or Continue watching's: plays) |
+| B | Back, after whatever is open closes on it (see the global keys). The player keeps its own keys: B did nothing there before 1.12.2 and still does nothing (Back, Alt+Left, Mouse 4 and its Back button leave it). Over a trailer it closes the theatre (1.4.0), and on a notice it goes back where the keyboard came from (1.12) |
+| Y | Search (the keyboard into the search box) |
+| X | Undo, while a notice offers it (it was Y in 1.12 and 1.12.1) |
+| Menu | The focused item's menu |
+| D-pad, shoulders | Move; a row's page sideways (1.7.4) |
+
+What moved in 1.12.2: a notice's Undo from Y to X, so Y is search. Before, B was Back in four places only: the trailer's theatre,
+a notice (its way back), and Editorial's open details on Home and in a library; they keep it, and take it before the window's
+Back.
 
 ## Library grids (1.4.0)
 
@@ -156,7 +183,8 @@ seeked twice) and never toggles full screen. The keys work straight after either
 ## Rules
 
 - Every key does one thing; the global and player maps never share a key (tested).
-- No shortcut fires while the focus is in a text box, password box, search box, number box or editable combo box. The
+- No shortcut fires while the focus is in a text box, password box, search box, number box or editable combo box, except the
+  keys that type nothing: the Back and Forward keys (1.7.5) and a gamepad's B (1.12.2), when the box doesn't take it. The
   mouse buttons are not keys and always work. A dialog or menu being open also stops them (Esc and the open control's own
   keys are theirs).
 - No CapsLock or Insert chords (Narrator's keys); no Windows-reserved chords (Win, Alt+Tab, Alt+F4, Ctrl+Shift+Esc).

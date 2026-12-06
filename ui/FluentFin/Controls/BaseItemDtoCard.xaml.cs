@@ -101,15 +101,25 @@ public sealed partial class BaseItemDtoCard : UserControl, ICaptionPrefixed
 		ContextRequested += Card_ContextRequested;
 	}
 
-	/// <summary>fluentfin-mpv: what a click on the image does: the item's page.</summary>
+	/// <summary>
+	/// fluentfin-mpv: what a click on the card does: the item's page. Nixie 1.12.2 (F1): a Continue watching card plays instead, from the
+	/// saved spot, as the item page's Play (<see cref="CardPresses"/>); its page is first in its menu. A click, Enter, Space, a gamepad's A
+	/// and Narrator's Invoke all come here.
+	/// </summary>
 	internal void Open()
 	{
-		if (Model is null)
+		if (Model?.Dto is not { } dto)
 		{
 			return;
 		}
 
-		App.Commands.DisplayDto(Model.Dto);
+		if (CardPresses.Of(dto) == CardPress.Play)
+		{
+			_ = App.Commands.PlayDto(dto);
+			return;
+		}
+
+		App.Commands.DisplayDto(dto);
 	}
 
 	// 1.5 search: a person's card (search's People, "With <name>")
@@ -142,7 +152,7 @@ public sealed partial class BaseItemDtoCard : UserControl, ICaptionPrefixed
 
 	/// <summary>
 	/// 1.2.0: a click anywhere on the card opens its item (the artwork and, now, the title under it), except on one of
-	/// its buttons, which do their own thing.
+	/// its buttons, which do their own thing. 1.12.2 (F1): through <see cref="Open"/>, so a Continue watching card plays.
 	/// </summary>
 	private void Card_Tapped(object sender, TappedRoutedEventArgs e)
 	{
@@ -151,7 +161,7 @@ public sealed partial class BaseItemDtoCard : UserControl, ICaptionPrefixed
 			return;
 		}
 
-		App.Commands.DisplayDto(Model.Dto);
+		Open();
 		e.Handled = true;
 	}
 
@@ -553,6 +563,12 @@ internal sealed partial class BaseItemDtoCardAutomationPeer(BaseItemDtoCard owne
 	protected override bool IsControlElementCore() => true;
 
 	protected override bool IsContentElementCore() => true;
+
+	// Nixie 1.12.2 (F1): a Continue watching card says what its press does ("Resume Inception"), as its Play button's name
+	protected override string GetHelpTextCore() =>
+		Card is { } card && string.IsNullOrEmpty(AutomationProperties.GetHelpText(card)) && CardPresses.Of(card.Model?.Dto) == CardPress.Play
+			? ItemLabels.PlayAction(card.Model?.Dto)
+			: base.GetHelpTextCore();
 
 	// Nixie 1.8.1 (the mem review): "3 of 24": the card's own place (a row sets it), else the one its entry holds (CardPlace)
 	protected override int GetPositionInSetCore() => CardPlace.Position(base.GetPositionInSetCore(), Card);

@@ -8,7 +8,7 @@ namespace FluentFin.Controls;
 
 /// <summary>
 /// Nixie 1.12 (the 1.12 bug hunt, BH-112-M2 and m9): a Home page's notice (each theme's <c>NoticePanel</c>, after a removal or a hide) as
-/// one of the window's <see cref="UndoNotices"/>: while it shows with an Undo, Ctrl+Z and the gamepad's Y undo it when it is the newest
+/// one of the window's <see cref="UndoNotices"/>: while it shows with an Undo, Ctrl+Z and the gamepad's X (1.12.2; Y until then) undo it when it is the newest
 /// notice (the window's key handler), D-pad Down from the bottom row reaches its Undo, Left/Right/Up/B/Esc on it are
 /// <see cref="NoticeFocus"/>'s, and it is drawn where no other notice is (<see cref="UndoNotices.BottomOf"/>). In the stack only while
 /// its page is loaded (<see cref="Attach"/>, <see cref="Detach"/>): a notice of a page left behind owns no key.

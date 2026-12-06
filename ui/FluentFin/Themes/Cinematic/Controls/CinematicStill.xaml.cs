@@ -130,7 +130,13 @@ public sealed partial class CinematicStill : UserControl, FluentFin.Controls.IUp
 
 	private bool _keyboardElsewhere;
 
-	private StillLook CurrentLook => Look(_pointerOver, _focused, _keyboard, _keyboardElsewhere, enterPlays: Kind == StillKind.Episode);
+	private StillLook CurrentLook => Look(_pointerOver, _focused, _keyboard, _keyboardElsewhere, enterPlays: PressPlays);
+
+	/// <summary>
+	/// Whether a press plays: an episode's still (the series page's shelf), or, Nixie 1.12.2 (F1), a Continue watching title's in Home's
+	/// Up next shelf or its See all (<see cref="CardPresses"/>); Next up's and every other still opens the item's page.
+	/// </summary>
+	internal bool PressPlays => Kind == StillKind.Episode || CardPresses.Of(Model?.Dto) == CardPress.Play;
 
 	/// <summary>
 	/// Nixie 1.4.0 (the library UX review, C-M7): one highlight per meaning. The keyboard's still zooms (the art only) and gets
@@ -158,7 +164,7 @@ public sealed partial class CinematicStill : UserControl, FluentFin.Controls.IUp
 		}
 	}
 
-	/// <summary>The item's page (a shelf's still) or its playback (an episode's).</summary>
+	/// <summary>The item's page (a shelf's still) or its playback (an episode's; 1.12.2, F1: a Continue watching title's too).</summary>
 	internal void Invoke()
 	{
 		if (Model?.Dto is not { } dto)
@@ -166,7 +172,7 @@ public sealed partial class CinematicStill : UserControl, FluentFin.Controls.IUp
 			return;
 		}
 
-		if (Kind == StillKind.Episode)
+		if (PressPlays)
 		{
 			_ = App.Commands.PlayDto(dto);
 		}
@@ -506,6 +512,12 @@ internal sealed partial class CinematicStillAutomationPeer(CinematicStill elemen
 	protected override bool IsControlElementCore() => true;
 
 	protected override bool IsContentElementCore() => true;
+
+	// Nixie 1.12.2 (F1): a Continue watching still says what its press does ("Resume Inception"), as the shared card does
+	protected override string GetHelpTextCore() =>
+		Owner is CinematicStill { Kind: StillKind.Item } still && string.IsNullOrEmpty(AutomationProperties.GetHelpText(still)) && still.PressPlays
+			? ItemLabels.PlayAction(still.Model?.Dto)
+			: base.GetHelpTextCore();
 
 	protected override object GetPatternCore(PatternInterface patternInterface) =>
 		patternInterface == PatternInterface.Invoke ? this : base.GetPatternCore(patternInterface);

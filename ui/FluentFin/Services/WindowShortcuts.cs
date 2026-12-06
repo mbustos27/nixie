@@ -29,6 +29,8 @@ public static class WindowShortcuts
 	public static void Attach(UIElement root)
 	{
 		root.AddHandler(UIElement.PreviewKeyDownEvent, new KeyEventHandler(OnPreviewKeyDown), false);
+		// Nixie 1.12.2 (F2): a gamepad's B, last of all (only when nothing on its way took it)
+		root.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler(OnKeyDown), false);
 		// Nixie 1.4.0 (review): the key that closed the theatre comes up (its held repeats no longer reopen it)
 		root.AddHandler(UIElement.PreviewKeyUpEvent, new KeyEventHandler((_, e) => Controls.TrailerTheater.Repeats.KeyUp((int)e.Key)), true);
 		root.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(OnPointerPressed), true);
@@ -98,7 +100,7 @@ public static class WindowShortcuts
 			return;
 		}
 
-		// Nixie 1.12 (the 1.12 bug hunt, BH-112-M2 and m9): Ctrl+Z and the gamepad's Y are the newest notice's Undo (Home's or the
+		// Nixie 1.12 (the 1.12 bug hunt, BH-112-M2 and m9): Ctrl+Z and the gamepad's X (1.12.2; it was Y, search now) are the newest notice's Undo (Home's or the
 		// window's), here before any page's handler, so the two never race (Home's own Ctrl+Z undid the older hide); a held key's
 		// repeats undo nothing more
 		if (UndoNotices.IsUndoKey((int)e.Key, Down(VirtualKey.Control), Down(VirtualKey.Shift), Down(VirtualKey.Menu), TextInput.IsTextInput(e.OriginalSource))
@@ -114,10 +116,56 @@ public static class WindowShortcuts
 			return;
 		}
 
+		// Nixie 1.12.2 (F2): a gamepad's B is not taken here, ahead of the page: OnKeyDown takes it after everything on its way had it
+		if (AppShortcuts.IsGamepadBack((int)e.Key, Down(VirtualKey.Control), Down(VirtualKey.Shift), Down(VirtualKey.Menu)))
+		{
+			return;
+		}
+
 		// Nixie 1.4.0 (bug hunt M4): a held key's repeats are handled and do nothing (Run); they never reach the page either
 		if (shortcut is { } found && Run(root, found, e.KeyStatus.WasKeyDown, (int)e.Key))
 		{
 			e.Handled = true;
+		}
+	}
+
+	/// <summary>
+	/// Nixie 1.12.2 (F2, Microsoft's Back button for gamepads and remotes): a gamepad's B, once nothing on its way used it. An open menu,
+	/// flyout or dialog closes on its own B (a key in a menu never reaches the window at all), and so do Editorial's open details and a
+	/// notice (its way back): they take the key first, so B closes the innermost thing. What is left is decided by
+	/// <see cref="AppShortcuts.GamepadBack"/>: the search box's list of suggestions closes, the keyboard leaves the search box back where it
+	/// came from, or Back. Never in the player (its keys are its own; B was never its Back), and a held B's repeats do nothing.
+	/// </summary>
+	private static void OnKeyDown(object sender, KeyRoutedEventArgs e)
+	{
+		if (e.Handled || sender is not UIElement root)
+		{
+			return;
+		}
+
+		var state = InputKeyboardSource.GetKeyStateForCurrentThread;
+		bool Down(VirtualKey k) => state(k).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+		if (!AppShortcuts.IsGamepadBack((int)e.Key, Down(VirtualKey.Control), Down(VirtualKey.Shift), Down(VirtualKey.Menu)))
+		{
+			return;
+		}
+
+		try
+		{
+			var (popupOpen, searchListOnly) = OpenPopups(root.XamlRoot);
+			var inSearch = TitleBarControl.IsInSearch(e.OriginalSource as DependencyObject);
+			var step = AppShortcuts.GamepadBack(CurrentContext(), e.KeyStatus.WasKeyDown, popupOpen, searchListOnly, inSearch, inSearch && TitleBarControl.SearchCameFromShown());
+			e.Handled = step switch
+			{
+				GamepadBackStep.CloseSuggestions => TitleBarControl.CloseSuggestions(),
+				GamepadBackStep.LeaveSearch => TitleBarControl.LeaveSearch(),
+				GamepadBackStep.Back => Run(root, AppShortcut.Back, repeat: false, AppShortcuts.Keys.GamepadB),
+				_ => e.KeyStatus.WasKeyDown, // a held B's repeats reach nothing
+			};
+		}
+		catch (Exception ex)
+		{
+			App.GetService<ILogger<MainWindow>>().LogWarning(ex, "The gamepad's B failed");
 		}
 	}
 
@@ -160,8 +208,8 @@ public static class WindowShortcuts
 					return true;
 			}
 
-			// Nixie 1.4.0 (bug hunt M4: a held R reloaded the page 16 times in a second): a held key acts once
-			if (repeat && !AppShortcuts.Repeats(shortcut))
+			// Nixie 1.4.0 (bug hunt M4: a held R reloaded the page 16 times in a second): a held key acts once (1.12.2: a gamepad's B too)
+			if (repeat && !AppShortcuts.Repeats(shortcut, key))
 			{
 				return true;
 			}

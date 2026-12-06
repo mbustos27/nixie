@@ -15,7 +15,7 @@ namespace FluentFin.Controls;
 /// it was (<see cref="ItemUserData.UndoOffered"/>). Narrator reads it when it appears; it stays while the pointer or the
 /// keyboard is on it; Close takes it away. One at a time: a new one replaces the last. The cards and the item pages' heroes,
 /// where the toggles are, start it listening (<see cref="Listen"/>).
-/// 1.12 (the 1.12 bug hunt, BH-112-M2, m4, m9): one of <see cref="UndoNotices"/>: Ctrl+Z and the gamepad's Y undo the newest notice (the
+/// 1.12 (the 1.12 bug hunt, BH-112-M2, m4, m9): one of <see cref="UndoNotices"/>: Ctrl+Z and the gamepad's X (1.12.2; Y until then) undo the newest notice (the
 /// window's key handler; its own while the keyboard is on it, in its popup), D-pad Down from the bottom row reaches its Undo
 /// (<see cref="NoticeFocus"/>), it sits above Home's notice when both show, and a sign-in (a profile switch) closes it: its Undo was the
 /// last profile's, and runs only as that one (<see cref="UndoOffer.UndoAs"/>).
@@ -75,7 +75,7 @@ internal static class UndoToast
 		if (offer is not null)
 		{
 			undo = new Button { Content = "Undo", MinHeight = 32, VerticalAlignment = VerticalAlignment.Center };
-			ToolTipService.SetToolTip(undo, "Undo (Ctrl+Z, or Y on a gamepad)");
+			ToolTipService.SetToolTip(undo, "Undo (Ctrl+Z, or X on a gamepad)");
 			AutomationProperties.SetAcceleratorKey(undo, "Control+Z");
 			undo.Click += (_, _) => Undo(offer);
 			panel.Children.Add(undo);

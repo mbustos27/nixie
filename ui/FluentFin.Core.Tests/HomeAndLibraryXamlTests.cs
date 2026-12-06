@@ -270,10 +270,11 @@ public sealed class HomeAndLibraryXamlTests
 		Assert.DoesNotContain("Play", code[code.IndexOf("private void NextUpInvoked", StringComparison.Ordinal)..code.IndexOf("// Seaglass scrolling: \"See all\"", StringComparison.Ordinal)]);
 
 		var home = Core.Shortcuts.ShortcutCatalog.Sections.Single(s => s.Title == "Home page").Entries;
-		Assert.Equal(["Go to the Up next row (Enter plays)", "Go to the Continue watching row (Enter plays)"], home.Select(e => e.Description));
-		// 1.5: Ctrl+Z (L3) on the sheet; 1.12 (BH-112-M2, m9): every notice's, with the gamepad's Y, so under Everywhere
+		// 1.12.2 (F1): Enter plays on Continue watching; Up next's opens the episode's page, as it always did (the sheet said it played)
+		Assert.Equal(["Go to the Up next row (Enter opens the episode)", "Go to the Continue watching row (Enter plays)"], home.Select(e => e.Description));
+		// 1.5: Ctrl+Z (L3) on the sheet; 1.12 (BH-112-M2, m9): every notice's, with the gamepad's Y, so under Everywhere; 1.12.2 (F2): X
 		Assert.Contains(Core.Shortcuts.ShortcutCatalog.Sections.Single(s => s.Title == "Everywhere").Entries,
-			e => e.Keys == "Ctrl+Z, Y on a gamepad" && e.Description == "Undo, while a notice offers it (the newest one first)");
+			e => e.Keys == "Ctrl+Z, X on a gamepad" && e.Description == "Undo, while a notice offers it (the newest one first)");
 		Assert.Contains("no\nlonger play anything", File.ReadAllText(Path.Combine(RepoRoot, "../docs/SHORTCUTS.md")).Replace("\r\n", "\n"));
 	}
 

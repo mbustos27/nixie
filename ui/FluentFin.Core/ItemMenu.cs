@@ -46,6 +46,12 @@ public enum ItemMenuCommand
 	/// dismissal undone (<see cref="Services.HiddenShows.ShowAgainAsync"/>), long after its notice's Undo is gone.
 	/// </summary>
 	ShowHiddenShow,
+
+	/// <summary>
+	/// Nixie 1.12.2 (F1): the item's page, first in the menu of a card that plays on a press (Continue watching's, <see cref="CardPresses"/>):
+	/// "Details", or "Episode details". It takes Play's place there: Play is the press itself.
+	/// </summary>
+	OpenDetails,
 }
 
 /// <summary>
@@ -92,8 +98,12 @@ public static class ItemMenu
 	/// Nixie 1.12 (BH-112-M2 (b)): a show this profile hid on this PC, on Silo (<see cref="Services.HiddenShows.Offers"/>): "Show in Continue
 	/// watching and Next up again".
 	/// </param>
+	/// <param name="pressPlays">
+	/// Nixie 1.12.2 (F1): the card plays on a press (Continue watching's, <see cref="CardPresses.Of(BaseItemDto?)"/>): with
+	/// <paramref name="includePlay"/>, its page comes first ("Details", "Episode details") in Play's place, one step away.
+	/// </param>
 	public static IReadOnlyList<IReadOnlyList<ItemMenuEntry>> For(BaseItemDto dto, UserDto? user, bool includePlay, bool canEditSegments, bool inContinueWatching = false, bool includeToggles = true,
-		bool? notInterested = null, bool hideShow = false, bool? onWatchlist = null, bool hiddenShow = false)
+		bool? notInterested = null, bool hideShow = false, bool? onWatchlist = null, bool hiddenShow = false, bool pressPlays = false)
 	{
 		if (dto.Type is not { } type)
 		{
@@ -106,9 +116,16 @@ public static class ItemMenu
 		var video = type is BaseItemDto_Type.Movie or BaseItemDto_Type.Episode;
 
 		List<ItemMenuEntry> yours = [];
+		// 1.12.2 (F1): a card whose press plays has its page first instead of Play
+		var detailsFirst = includePlay && pressPlays && dto.Id is not null;
+		if (detailsFirst)
+		{
+			yours.Add(new(ItemMenuCommand.OpenDetails, CardPresses.DetailsText(dto)));
+		}
+
 		if (playable)
 		{
-			if (includePlay)
+			if (includePlay && !detailsFirst)
 			{
 				yours.Add(new(ItemMenuCommand.Play, "Play"));
 			}

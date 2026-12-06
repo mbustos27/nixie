@@ -578,7 +578,9 @@ public static partial class Trailers
 		}
 
 		var modifierAlone = Shortcuts.AppShortcuts.IsModifierKey(virtualKey);
-		var gamepad = virtualKey is >= 0xC3 and <= 0xDA;
+		// Nixie 1.12.2 (F2): a gamepad's Y is the global Search now; like Ctrl+F it is held back, so it never moves the keyboard
+		// behind the dim
+		var gamepad = virtualKey is >= 0xC3 and <= 0xDA && virtualKey != Shortcuts.AppShortcuts.Keys.GamepadY;
 		var plain = !control && !alt;
 		return modifierAlone || gamepad || (plain && virtualKey is Tab or Enter or Space or (>= Left and <= Down))
 			? TheaterKey.Pass

@@ -259,27 +259,27 @@ function Sx-DownToNotice([int]$Most = 30) {
 }
 
 function Sx-HidePad([string]$Show, [string]$Tag) {
-    # (1.12, the 1.12 bug hunt's BH-112-M2 and m2) the show hidden, then the gamepad only, in the job's theme. Y with the keyboard where the
-    # hide left it (a neighbour's entry): the show back, one DELETE, the keyboard on the show's entry. Hidden again: D-pad Down reaches the
+    # (1.12, the 1.12 bug hunt's BH-112-M2 and m2) the show hidden, then the gamepad only, in the job's theme. X (Y until 1.12.2, which made
+    # Y search) with the keyboard where the hide left it (a neighbour's entry): the show back, one DELETE, the keyboard on the show's entry. Hidden again: D-pad Down reaches the
     # notice's Undo from the bottom row, D-pad Up goes back to the row, Down again and A: back, one DELETE, the keyboard on its entry
     if (-not (Sx-Hide $Show $Tag)) { S111-Check $sxCase "$Tag`: hidden by its menu" $false "$Show"; return }
     Start-Sleep -Milliseconds 900
     $sxFrom = Sx-Focused
     $sxAt = Get-Epoch
-    Key 0xC6                                                             # the gamepad's Y
+    Key 0xC5                                                             # the gamepad's X (1.12.2: Y is search)
     $sxGot = Sx-Undone $Show $sxAt
     Start-Sleep -Milliseconds 600
     $sxF = Sx-Focused
-    S111-Check $sxCase "$Tag`: the gamepad's Y, with the keyboard where the hide left it: the show is back, one dismissal DELETE (204), the keyboard on the show's entry" `
-        ($sxGot.Ok -and (Sx-IsEpisodeOf $sxF.Name $Show)) ("Y on '{0}' [{1}]; {2}; then the keyboard on '{3}' [{4}]" -f $sxFrom.Name, $sxFrom.Class, $sxGot.Said, $sxF.Name, $sxF.Class)
-    Shot "silo112-hide-$Tag-y"
+    S111-Check $sxCase "$Tag`: the gamepad's X, with the keyboard where the hide left it: the show is back, one dismissal DELETE (204), the keyboard on the show's entry" `
+        ($sxGot.Ok -and (Sx-IsEpisodeOf $sxF.Name $Show)) ("X on '{0}' [{1}]; {2}; then the keyboard on '{3}' [{4}]" -f $sxFrom.Name, $sxFrom.Class, $sxGot.Said, $sxF.Name, $sxF.Class)
+    Shot "silo112-hide-$Tag-x"
 
     if (-not (Sx-Hide $Show $Tag)) { S111-Check $sxCase "$Tag`: hidden again by its menu" $false "$Show"; return }
     $sxT0 = Get-Date
     $sxPresses = Sx-DownToNotice
     $sxSecs = [math]::Round(((Get-Date) - $sxT0).TotalSeconds, 1)
     S111-Check $sxCase "$Tag`: D-pad Down, a press at a time, reaches the notice's Undo (from the bottom row)" ($sxPresses -gt 0) ("{0} press(es) in {1} s; the keyboard on '{2}'" -f $sxPresses, $sxSecs, (Sx-Focused).Name)
-    if ($sxPresses -le 0) { Key 0xC6; [void](Sx-Undone $Show (Get-Epoch)); return }
+    if ($sxPresses -le 0) { Key 0xC5; [void](Sx-Undone $Show (Get-Epoch)); return }
     Shot "silo112-hide-$Tag-down"
     Key 0xCB                                                             # D-pad Up: back where it came from
     Start-Sleep -Milliseconds 500
@@ -329,7 +329,7 @@ function Sx-TwoNotices([string]$Show, [string]$Film) {
     Key 0x5D
     $sxRemove = Wait-Ui -Name 'Remove from watchlist' -Type 'MenuItem' -Seconds 5
     S111-Check $sxCase "m9: the row's card offers ""Remove from watchlist""" ([bool]$sxRemove) "on '$(try { $sxCard.Current.Name } catch { '' })'"
-    if (-not $sxRemove) { Key 0x1B; Key 0xC6; return }
+    if (-not $sxRemove) { Key 0x1B; Key 0xC5; return }
     $sxAt = Get-Epoch
     [void](Invoke-Element $sxRemove)
     $sxHomeWords = "$Show is hidden from Continue watching and Next up until you watch it again. If a watch service is connected, Silo may tell it you dropped the show."
@@ -363,10 +363,10 @@ function Sx-TwoNotices([string]$Show, [string]$Film) {
     S111-Check $sxCase "m9: Ctrl+Z undoes the newer notice's (the film back on the watchlist: one PUT), not the hide (no dismissal request, the show still hidden)" `
         ($sxPuts.Count -eq 1 -and $sxDis.Count -eq 0 -and $sxStill) ("keyboard on '{0}' [{1}]; {2} watchlist PUT(s), {3} dismissal request(s); show still hidden {4}; {5} s after the hide" -f $sxF.Name, $sxF.Class, $sxPuts.Count, $sxDis.Count, $sxStill, $sxHeld)
     $sxYAt = Get-Epoch
-    Key 0xC6                                                             # then the gamepad's Y: the older one's
+    Key 0xC5                                                             # then the gamepad's X (1.12.2; Y until then): the older one's
     $sxGot = Sx-Undone $Show $sxYAt
     $sxWl = @(S111-Requests 'native-watchlist-*' $sxYAt)
-    S111-Check $sxCase "m9: then Y undoes the hide's (the show back, one dismissal DELETE), nothing more on the watchlist" ($sxGot.Ok -and $sxWl.Count -eq 0) ("{0}; {1} watchlist request(s)" -f $sxGot.Said, $sxWl.Count)
+    S111-Check $sxCase "m9: then X undoes the hide's (the show back, one dismissal DELETE), nothing more on the watchlist" ($sxGot.Ok -and $sxWl.Count -eq 0) ("{0}; {1} watchlist request(s)" -f $sxGot.Said, $sxWl.Count)
     Shot 'silo112-hide-m9-undone'
     [void](Invoke-Server '/__harness/silo-native' 'POST' @{ mark = @{ content_id = $sxCid; watchlist = $false } })
 }

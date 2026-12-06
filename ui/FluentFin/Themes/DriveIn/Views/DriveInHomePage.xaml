@@ -65,7 +65,7 @@
     <Page.KeyboardAccelerators>
         <KeyboardAccelerator Key="N" Invoked="NextUpInvoked" />
         <KeyboardAccelerator Key="C" Invoked="ContinueInvoked" />
-        <!--  Nixie 1.12 (the 1.12 bug hunt, m9): Ctrl+Z (and the gamepad's Y) is the window's, for the newest notice (UndoNotices)  -->
+        <!--  Nixie 1.12 (the 1.12 bug hunt, m9): Ctrl+Z (and the gamepad's X; 1.12.2: Y is search) is the window's, for the newest notice (UndoNotices)  -->
     </Page.KeyboardAccelerators>
 
     <Grid>
@@ -246,7 +246,7 @@
                     Click="UndoButton_Click"
                     Content="Undo"
                     Style="{StaticResource NixieCompactButtonStyle}"
-                    ToolTipService.ToolTip="Undo (Ctrl+Z, or Y on a gamepad)"
+                    ToolTipService.ToolTip="Undo (Ctrl+Z, or X on a gamepad)"
                     Visibility="Collapsed" />
                 <Button
                     x:Name="NoticeCloseButton"
