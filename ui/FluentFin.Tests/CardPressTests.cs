@@ -66,9 +66,12 @@ public sealed class CardPressTests
 			var line = xaml[at..xaml.IndexOf("</DataTemplate>", at, StringComparison.Ordinal)];
 			Assert.Contains("Command=\"{x:Bind local:EditorialHomePage.PressCommand(Item)}\"", line, StringComparison.Ordinal);
 			Assert.Contains("ToolTipService.ToolTip=\"{x:Bind local:EditorialHomePage.PressName(Item)}\"", line, StringComparison.Ordinal);
+			// Narrator hears what the press does (the basics gate's clicks-resume-silo, Editorial: the line had no help text)
+			Assert.Contains("AutomationProperties.HelpText=\"{x:Bind local:EditorialHomePage.PressHelp(Item)}\"", line, StringComparison.Ordinal);
 			Assert.DoesNotContain("DisplayDtoCommand", line, StringComparison.Ordinal);
 		}
 
 		Assert.Contains("CardPresses.Of(item.Dto) == CardPress.Play ? App.Commands.PlayDtoCommand : App.Commands.DisplayDtoCommand;", code, StringComparison.Ordinal);
+		Assert.Contains("CardPresses.Of(item.Dto) == CardPress.Play ? ItemLabels.PlayAction(item.Dto) : \"\";", code, StringComparison.Ordinal);
 	}
 }

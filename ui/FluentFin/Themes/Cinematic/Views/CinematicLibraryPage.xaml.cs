@@ -1,5 +1,6 @@
 ﻿using FluentFin.Controls;
 using FluentFin.Core;
+using FluentFin.Core.Shortcuts;
 using FluentFin.Core.ViewModels;
 using FluentFin.Themes.Cinematic.Controls;
 using Jellyfin.Sdk.Generated.Models;
@@ -121,6 +122,64 @@ public sealed partial class CinematicLibraryPage : Page
 		SizeChanged += (_, _) => Layout();
 		Stage.WordsSizeChanged += (_, _) => Layout();
 		ShowTabs();
+		// Nixie 1.12.2 (the Cinematic bug hunt's F8): the D-pad (and the arrows) reach the header line: the sections, Sort, Filter, View
+		LibraryRoot.AddHandler(KeyDownEvent, new Microsoft.UI.Xaml.Input.KeyEventHandler(LibraryRoot_KeyDown), false);
+		SectionTabs.AddHandler(PreviewKeyDownEvent, new Microsoft.UI.Xaml.Input.KeyEventHandler(HeaderLine_PreviewKeyDown), false);
+		SortFilterBar.AddHandler(PreviewKeyDownEvent, new Microsoft.UI.Xaml.Input.KeyEventHandler(HeaderLine_PreviewKeyDown), false);
+	}
+
+	// ---- the header line by the D-pad (1.12.2, the Cinematic bug hunt's F8; LibraryHeaderReach) ---------------------------
+
+	/// <summary>An arrow nothing on its way took: Up from the A to Z, the filters on or the grid's top row (no A to Z), Down from the stage.</summary>
+	private void LibraryRoot_KeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+	{
+		if (e.Handled || e.OriginalSource is not DependencyObject source)
+		{
+			return;
+		}
+
+		var place = IsWithin(source, LetterRow) ? HeaderPlace.Letters
+			: IsWithin(source, AppliedFilters) ? HeaderPlace.AppliedFilters
+			: IsWithin(source, GridList) ? HeaderPlace.Grid
+			: IsWithin(source, Stage) ? HeaderPlace.Stage
+			: HeaderPlace.Elsewhere;
+		e.Handled = Reach(place, e);
+	}
+
+	/// <summary>Right from the last section (the strip would go round to the first), Left from the toolbar's first button.</summary>
+	private void HeaderLine_PreviewKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+	{
+		if (e.Handled || e.OriginalSource is not DependencyObject source)
+		{
+			return;
+		}
+
+		var place = SectionTabs.Buttons.Count > 0 && IsWithin(source, SectionTabs.Buttons[^1]) ? HeaderPlace.LastSection
+			: Microsoft.UI.Xaml.Input.FocusManager.FindFirstFocusableElement(SortFilterBar) is DependencyObject first && IsWithin(source, first) ? HeaderPlace.ToolbarFirst
+			: HeaderPlace.Elsewhere;
+		e.Handled = Reach(place, e);
+	}
+
+	private bool Reach(HeaderPlace place, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+	{
+		if (place == HeaderPlace.Elsewhere || AnyModifier())
+		{
+			return false;
+		}
+
+		var lettersShown = Microsoft.UI.Xaml.Input.FocusManager.FindFirstFocusableElement(LetterRow) is not null;
+		return LibraryHeaderReach.For(place, LibraryHeaderReach.Of((int)e.Key, (int)e.OriginalKey), lettersShown) switch
+		{
+			LibraryHeaderTarget.Sections => HeaderLine.Visibility == Visibility.Visible && SectionTabs.FocusSelected(FocusState.Keyboard),
+			LibraryHeaderTarget.Toolbar => Microsoft.UI.Xaml.Input.FocusManager.FindFirstFocusableElement(SortFilterBar) is Control first && first.Focus(FocusState.Keyboard),
+			_ => false,
+		};
+
+		static bool AnyModifier()
+		{
+			bool Down(Windows.System.VirtualKey k) => Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(k).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+			return Down(Windows.System.VirtualKey.Control) || Down(Windows.System.VirtualKey.Shift) || Down(Windows.System.VirtualKey.Menu);
+		}
 	}
 
 	public static string LineFor(BaseItemDto? dto)

@@ -328,10 +328,24 @@ function Find-MediaCard([string]$Title) {
 # opens a media card: the card is one UIA button named after its item (a11y-items) that opens the item on Invoke; an
 # older build's card (an image that opens on a pointer tap) gets a posted click on its image, above its title. Editorial's
 # poster opens its details in place: their "Full details" opens the page.
+# Nixie 1.12.2 (F1): a Continue watching entry plays on a press (its help text says so: "Resume <title>", "Play <title>"); its page is
+# its menu's first entry, "Details" ("Episode details" for an episode), as a user opens it. Any other card or button is invoked as
+# before. Returns how it was opened.
+function Open-EntryPage($Element) {
+    $help = try { [string]$Element.Current.HelpText } catch { '' }
+    if ($help -notmatch '^(Resume|Play) ') { return Invoke-Element $Element }
+    if (-not (Get-Command G2-PopupItem -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot '..\..\gate\checks\g2-common.ps1') }
+    [void][OffscreenUi]::SetFocus($Element)
+    Start-Sleep -Milliseconds 400
+    Key 0x5D
+    $item = Wait-Until { foreach ($n in @('Episode details', 'Details')) { $i = G2-PopupItem $n; if (-not $i) { $i = Find-Ui -Name $n -Type 'MenuItem' }; if ($i) { return $i } } } -Seconds 6 -PollMs 200
+    if (-not $item) { Key 0x1B; Start-Sleep -Milliseconds 300; return "$(Invoke-Element $Element) (its menu had no Details: '$help')" }
+    "its menu's $($item.Current.Name): $(Invoke-Element $item)"
+}
 function Open-Card([string]$Title, [double]$Seconds = 30) {
     $card = Wait-Until { Find-MediaCard $Title } -Seconds $Seconds -PollMs 200
     if ($card) {
-        Say "card '$Title' ($(Invoke-Element $card))"
+        Say "card '$Title' ($(Open-EntryPage $card))"
         $full = Wait-Until { Find-Ui -Name 'Full details' -Type 'Button' -Contains } -Seconds 2 -PollMs 150
         if ($full) { Say "card '$Title': its details in place, then Full details ($(Invoke-Element $full))" }
         return

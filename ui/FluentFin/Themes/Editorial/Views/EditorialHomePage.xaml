@@ -85,6 +85,7 @@
         <DataTemplate x:Key="WideUpNextTemplate" x:DataType="vm:EditorialUpNextEntry">
             <Button
                 Height="62"
+                AutomationProperties.HelpText="{x:Bind local:EditorialHomePage.PressHelp(Item)}"
                 AutomationProperties.Name="{x:Bind Name}"
                 Command="{x:Bind local:EditorialHomePage.PressCommand(Item)}"
                 CommandParameter="{x:Bind Item.Dto}"
@@ -152,6 +153,7 @@
             <Button
                 Height="62"
                 Padding="8,0"
+                AutomationProperties.HelpText="{x:Bind local:EditorialHomePage.PressHelp(Item)}"
                 AutomationProperties.Name="{x:Bind Name}"
                 Command="{x:Bind local:EditorialHomePage.PressCommand(Item)}"
                 CommandParameter="{x:Bind Item.Dto}"

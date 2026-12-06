@@ -694,6 +694,23 @@ class ServerTests(unittest.TestCase):
         unhandled = self.get("/__harness/summary")["unhandled"]
         self.assertFalse([k for k in unhandled if "user_usage_stats" in k or "UserData" in k], unhandled)
 
+    def test_a_resume_point_set_by_the_harness_leads_continue_watching_and_zero_takes_it_out(self):
+        # Nixie 1.12.2 (F1): the gate's saved spot, known to the second, for "a Continue watching card plays from the saved spot"
+        fx = self.get("/__harness/fixture")
+        movie = fx["movie"]["id"]
+        try:
+            status, set_, _ = self.request("/__harness/position", "POST", {"id": movie, "seconds": 42.5})
+            self.assertEqual(200, status)
+            self.assertEqual((movie, 425_000_000), (set_["id"], set_["position_ticks"]))
+            self.assertAlmostEqual(self.srv.lib.runtime / 1e7, set_["runtime_seconds"])
+            first = self.get("/UserItems/Resume?Limit=12")["Items"][0]
+            self.assertEqual((movie, 425_000_000), (first["Id"], first["UserData"]["PlaybackPositionTicks"]))
+            self.assertEqual(404, self.request("/__harness/position", "POST", {"id": fx["series"]["id"], "seconds": 5})[0])
+            self.assertEqual(404, self.request("/__harness/position", "POST", {"id": "nothing", "seconds": 5})[0])
+        finally:
+            self.request("/__harness/position", "POST", {"id": movie, "seconds": 0})
+        self.assertNotIn(movie, [i["Id"] for i in self.get("/UserItems/Resume?Limit=50")["Items"]])
+
     def test_directory_contents_is_a_small_folder_tree(self):
         # the dashboard's folder picker: / > media > one folder per library > A, B, C (empty)
         self.assertEqual(["media"], [e["Name"] for e in self.get("/Environment/DirectoryContents?path=/&includeDirectories=true")])

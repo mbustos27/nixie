@@ -60,15 +60,15 @@ Microsoft's design for Xbox and TV apps: A presses, B goes back, Y searches, Men
 | Button | Does |
 |---|---|
 | A | Presses what has the keyboard (a card: its page, or Continue watching's: plays) |
-| B | Back, after whatever is open closes on it (see the global keys). The player keeps its own keys: B did nothing there before 1.12.2 and still does nothing (Back, Alt+Left, Mouse 4 and its Back button leave it). Over a trailer it closes the theatre (1.4.0), and on a notice it goes back where the keyboard came from (1.12) |
+| B | Back, after whatever is open closes on it (see the global keys). WinUI hands B to the page as Esc, so whatever Esc closes closes on B first: over a trailer the theatre (1.4.0), on a notice the way back to where the keyboard came from (1.12). The player keeps its own keys: B is its Esc there, as before 1.12.2 (leave full screen, or cancel a start still loading; never stops the video), never Back (Back, Alt+Left, Mouse 4 and its Back button leave it) |
 | Y | Search (the keyboard into the search box) |
 | X | Undo, while a notice offers it (it was Y in 1.12 and 1.12.1) |
 | Menu | The focused item's menu |
 | D-pad, shoulders | Move; a row's page sideways (1.7.4) |
 
-What moved in 1.12.2: a notice's Undo from Y to X, so Y is search. Before, B was Back in four places only: the trailer's theatre,
-a notice (its way back), and Editorial's open details on Home and in a library; they keep it, and take it before the window's
-Back.
+What moved in 1.12.2: a notice's Undo from Y to X, so Y is search. Before, B was only what WinUI makes of it, Esc: it closed
+what Esc closes (a menu, flyout or dialog, the trailer's theatre, a notice (its way back), Editorial's open details on Home and in
+a library) and was the player's Esc, and did nothing anywhere else. All of that stays, and comes before the window's Back.
 
 ## Library grids (1.4.0)
 
@@ -80,6 +80,7 @@ Back.
 | A letter (or a digit) on the A to Z | Presses that letter (# for a digit): its row goes to the top, its first title gets the keyboard. R there is the letter, not Refresh |
 | Enter on a letter of the A to Z | That letter's row goes to the top, its first title gets the keyboard |
 | Ctrl+Up on a Cinematic still | The stage's Play |
+| Up from Cinematic's A to Z (1.12.2) | The section shown (All, Unwatched...), then Right along the sections and on to the toolbar (Unwatched, Sort, its direction, Filter, View); Left from the toolbar's first button comes back. Down from the stage's Play or More info goes to the sections too, and so does Up from the grid's top row when there is no A to Z. The arrows and a gamepad's D-pad alike: before, the D-pad never reached Sort, Filter or View |
 
 ## Search results (1.5)
 
@@ -187,6 +188,11 @@ seeked twice) and never toggles full screen. The keys work straight after either
   keys that type nothing: the Back and Forward keys (1.7.5) and a gamepad's B (1.12.2), when the box doesn't take it. The
   mouse buttons are not keys and always work. A dialog or menu being open also stops them (Esc and the open control's own
   keys are theirs).
+- A quick second press (Enter, Space or a gamepad's A, 1.12.2) while the page the first one opened arrives is held back, with
+  its key-up: within 400 ms of the page coming (ArrivalFocus's grace), or a held press's repeats on the page it opened. Before,
+  it pressed whatever held the keyboard for that moment (the title bar's Back, a top-bar tab, the new page's Play): the page
+  opened and went straight back, or the film started. Only a page a press opened arms it (a page a click, Back or a refresh
+  brought holds back nothing); not in a text box.
 - No CapsLock or Insert chords (Narrator's keys); no Windows-reserved chords (Win, Alt+Tab, Alt+F4, Ctrl+Shift+Esc).
 - Back and Forward use the page history of the window's frame. Back from the player drops the player from the forward
   history, a player page replacing another keeps one entry, and Forward never starts playback.

@@ -33,6 +33,8 @@ public static class WindowShortcuts
 		root.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler(OnKeyDown), false);
 		// Nixie 1.4.0 (review): the key that closed the theatre comes up (its held repeats no longer reopen it)
 		root.AddHandler(UIElement.PreviewKeyUpEvent, new KeyEventHandler((_, e) => Controls.TrailerTheater.Repeats.KeyUp((int)e.Key)), true);
+		// Nixie 1.12.2 (the Cinematic bug hunt's F6): a held-back press's key-up is held back with it (a button presses on Space's up)
+		root.AddHandler(UIElement.PreviewKeyUpEvent, new KeyEventHandler(OnPreviewKeyUp), false);
 		root.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(OnPointerPressed), true);
 		// Nixie 1.4.0 (bug hunt M3): the wheel is the user moving too (a refresh's place restore stops); and (bug hunt m6) a
 		// page's arrival focus leaves the keyboard alone (a user reading down a slow film page with the wheel kept their place)
@@ -55,6 +57,14 @@ public static class WindowShortcuts
 
 		if (e.Handled || sender is not UIElement root)
 		{
+			return;
+		}
+
+		// Nixie 1.12.2 (the Cinematic bug hunt's F6): the second press of a double press, while the page the first one opened arrives,
+		// is held back before anything sees it (it pressed the title bar's Back, a top-bar tab or the new page's Play)
+		if (HoldsBackEcho(e))
+		{
+			e.Handled = true;
 			return;
 		}
 
@@ -116,9 +126,17 @@ public static class WindowShortcuts
 			return;
 		}
 
-		// Nixie 1.12.2 (F2): a gamepad's B is not taken here, ahead of the page: OnKeyDown takes it after everything on its way had it
-		if (AppShortcuts.IsGamepadBack((int)e.Key, Down(VirtualKey.Control), Down(VirtualKey.Shift), Down(VirtualKey.Menu)))
+		// Nixie 1.12.2 (F2): a gamepad's B (WinUI's Esc with B as its original key, AppShortcuts.KeyOf) is not taken here, ahead of the
+		// page: OnKeyDown takes it after everything on its way had it. The search box is the exception: its text box takes an Esc for
+		// itself (marks it handled, the keyboard staying in the box), so the window never heard it there (the gate's clicks-pad). Nothing
+		// else is on its way in the box, so it is decided here
+		if (AppShortcuts.IsGamepadBack(AppShortcuts.KeyOf((int)e.Key, (int)e.OriginalKey), Down(VirtualKey.Control), Down(VirtualKey.Shift), Down(VirtualKey.Menu)))
 		{
+			if (TitleBarControl.IsInSearch(e.OriginalSource as DependencyObject))
+			{
+				TakeGamepadB(root, e);
+			}
+
 			return;
 		}
 
@@ -129,10 +147,75 @@ public static class WindowShortcuts
 		}
 	}
 
+	// Nixie 1.12.2 (the Cinematic bug hunt's F6): when the last press (Enter, Space or A) went down, whether it was held back, when the
+	// last press that went through went down (the opener of a page that came after it), and the key whose key-up is held back with its
+	// press
+	private static long _pressDownAt;
+	private static bool _pressHeldBack;
+	private static long _passedPressAt;
+	private static int _heldBackUp;
+
 	/// <summary>
-	/// Nixie 1.12.2 (F2, Microsoft's Back button for gamepads and remotes): a gamepad's B, once nothing on its way used it. An open menu,
-	/// flyout or dialog closes on its own B (a key in a menu never reaches the window at all), and so do Editorial's open details and a
-	/// notice (its way back): they take the key first, so B closes the innermost thing. What is left is decided by
+	/// Nixie 1.12.2 (the Cinematic bug hunt's F6): whether a press is the echo of the one that opened the page now arriving
+	/// (<see cref="PressEcho"/>: within <see cref="ArrivalFocus.GraceMs"/> of the arrival of a page a press opened, or a held press's repeat
+	/// after it opened one). Not in a text box (its keys are its own).
+	/// </summary>
+	private static bool HoldsBackEcho(KeyRoutedEventArgs e)
+	{
+		var key = (int)e.Key;
+		var original = (int)e.OriginalKey;
+		if (!PressEcho.IsPress(key, original))
+		{
+			return false;
+		}
+
+		// when the key went down: a second press waits in the queue while the page the first one opened is built
+		var now = Environment.TickCount64;
+		var at = PressEcho.PressedAt(now, unchecked((uint)GetMessageTime()));
+		var repeat = e.KeyStatus.WasKeyDown;
+		var held = PressEcho.HoldsBack(key, original, repeat, TextInput.IsTextInput(e.OriginalSource), at, ArrivalFocus.ArrivedAt, ArrivalFocus.GraceMs, _pressDownAt, _pressHeldBack, _passedPressAt);
+		if (!repeat)
+		{
+			_pressDownAt = at;
+			_pressHeldBack = held;
+			if (held)
+			{
+				App.GetService<ILogger<MainWindow>>().LogInformation("[focus] a press {Ms} ms after the page came ({Queued} ms in the queue) is the echo of the one that opened it: held back (on {On})",
+					at - ArrivalFocus.ArrivedAt, now - at, e.OriginalSource is FrameworkElement { Name.Length: > 0 } named ? named.Name : e.OriginalSource?.GetType().Name);
+			}
+			else
+			{
+				_passedPressAt = at;
+			}
+		}
+
+		// a new press that goes through lets its own key-up through too (a held-back key-up lost to another window eats no later one)
+		if (held || !repeat)
+		{
+			_heldBackUp = held ? key : 0;
+		}
+
+		return held;
+	}
+
+	// the time the key message being handled was put in the queue (GetTickCount's lower 32 bits)
+	[System.Runtime.InteropServices.DllImport("user32.dll")]
+	private static extern int GetMessageTime();
+
+	private static void OnPreviewKeyUp(object sender, KeyRoutedEventArgs e)
+	{
+		if (_heldBackUp != 0 && (int)e.Key == _heldBackUp)
+		{
+			_heldBackUp = 0;
+			e.Handled = true;
+		}
+	}
+
+	/// <summary>
+	/// Nixie 1.12.2 (F2, Microsoft's Back button for gamepads and remotes): a gamepad's B, once nothing on its way used it. WinUI hands B
+	/// to the page as Esc, B only its original key (<see cref="AppShortcuts.KeyOf"/>), so an open menu, flyout or dialog closes on it
+	/// (a key in a menu never reaches the window at all), and so do Editorial's open details, a notice (its way back) and the trailer
+	/// theatre: they take it first, as their Esc, so B closes the innermost thing. What is left is decided by
 	/// <see cref="AppShortcuts.GamepadBack"/>: the search box's list of suggestions closes, the keyboard leaves the search box back where it
 	/// came from, or Back. Never in the player (its keys are its own; B was never its Back), and a held B's repeats do nothing.
 	/// </summary>
@@ -145,11 +228,15 @@ public static class WindowShortcuts
 
 		var state = InputKeyboardSource.GetKeyStateForCurrentThread;
 		bool Down(VirtualKey k) => state(k).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
-		if (!AppShortcuts.IsGamepadBack((int)e.Key, Down(VirtualKey.Control), Down(VirtualKey.Shift), Down(VirtualKey.Menu)))
+		if (AppShortcuts.IsGamepadBack(AppShortcuts.KeyOf((int)e.Key, (int)e.OriginalKey), Down(VirtualKey.Control), Down(VirtualKey.Shift), Down(VirtualKey.Menu)))
 		{
-			return;
+			TakeGamepadB(root, e);
 		}
+	}
 
+	/// <summary>What a gamepad's B does once nothing on its way took it (<see cref="AppShortcuts.GamepadBack"/>).</summary>
+	private static void TakeGamepadB(UIElement root, KeyRoutedEventArgs e)
+	{
 		try
 		{
 			var (popupOpen, searchListOnly) = OpenPopups(root.XamlRoot);

@@ -764,6 +764,11 @@ public sealed partial class EditorialHomePage : Page
 	public static string PressName(BaseItemViewModel item) =>
 		CardPresses.Of(item.Dto) == CardPress.Play ? ItemLabels.PlayAction(item.Dto) : OpenName(item);
 
+	/// <summary>Nixie 1.12.2 (F1): what Narrator says a Continue watching line's press does ("Resume Inception"), as a card and a still say
+	/// it (their peers' help text); nothing on an Up next line, which opens its page as every line did.</summary>
+	public static string PressHelp(BaseItemViewModel item) =>
+		CardPresses.Of(item.Dto) == CardPress.Play ? ItemLabels.PlayAction(item.Dto) : "";
+
 	/// <summary>The narrow tiles' one line: what is left, or "Next episode".</summary>
 	public static string ShortDetail(BaseItemViewModel item, bool resume) =>
 		resume ? EditorialHome.TimeLeft(item.Dto) is { Length: > 0 } left ? left : "In progress" : "Next episode";

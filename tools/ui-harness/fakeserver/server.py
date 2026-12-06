@@ -1478,6 +1478,20 @@ class Server:
                     return self._json(200, {"episodes": [{"id": e["Id"], "name": e["Name"], "season": e["parent_index"],
                                                           "index": e["index"], "runtime": outer.lib.runtime / 1e7}
                                                          for e in eps]})
+                # Nixie 1.12.2 (F1): {"id": item, "seconds": s}: the test user's resume point, as from another device a moment ago
+                # (its last-played date now, so it leads Continue watching; clients hear UserDataChanged); 0 takes it out
+                if low == "/__harness/position" and method == "POST":
+                    body = self._body()
+                    item = outer.lib.get(str(body.get("id") or ""))
+                    if not item or item["kind"] not in ("movie", "episode"):
+                        return self._json(404, {"error": "no such film or episode"})
+                    ticks = max(0, int(float(body.get("seconds") or 0) * 10_000_000))
+                    outer.lib.report(item["Id"], ticks)
+                    name = outer.creds["username"].lower()
+                    uid = next((u for u, v in outer.users.items() if v["name"].lower() == name), None)
+                    outer.push_user_data(uid, [item])
+                    return self._json(200, {"id": item["Id"], "name": item["Name"], "position_ticks": ticks,
+                                            "runtime_seconds": outer.lib.runtime / 1e7})
                 # 1.6 collections: {"refuse": 403|401|500|0}: "Save as playlist" is refused with that status from now on (0: made)
                 if low == "/__harness/playlists" and method == "POST":
                     outer.refuse_playlists = int(self._body().get("refuse") or 0)

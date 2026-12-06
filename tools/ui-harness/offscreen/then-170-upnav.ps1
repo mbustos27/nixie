@@ -83,7 +83,8 @@ $upSeasonWord = if ($upSeasonNo -eq 0) { 'Specials' } else { "Season $upSeasonNo
 Say "upnav: opening '$($upCard.Cached.Name)' (series '$upSeries', $upSeasonWord)"
 
 $upT0 = Get-Epoch
-Say "upnav: card ($(Invoke-Element $upCard))"
+# (1.12.2, F1: a Continue watching entry plays on a press; its page is its menu's Details: Open-EntryPage)
+Say "upnav: card ($(Open-EntryPage $upCard))"
 # Editorial: a poster opens its details in place, whose Full details opens the page
 $upFull = Wait-Until { Find-Ui -Name 'Full details' -Type 'Button' -Contains } -Seconds 2.5 -PollMs 150
 if ($upFull) { Say "upnav: Full details ($(Invoke-Element $upFull))" }

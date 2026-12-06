@@ -7,8 +7,8 @@ namespace FluentFin.Core.Tests;
 /// Nixie 1.12.2 (F2, Microsoft's design for Xbox and TV): a gamepad's B is Back everywhere and its Y opens search. Before, B was Back in
 /// four places only (the trailer's theatre, a notice's way back, Editorial's open details on Home and in a library) and search had no button;
 /// Y was a notice's Undo, which moved to X. B goes last, after whatever is on its way (an open menu, flyout or dialog closes on its own B), so
-/// it closes the innermost thing first; the player keeps its own keys, where B never was Back. What each theme does is the basics gate's
-/// (clicks-pad).
+/// it closes the innermost thing first (WinUI hands B to the page as Esc, so whatever Esc closes closes on B); the player keeps its own keys,
+/// where B never was Back (it was the player's Esc, and still is). What each theme does is the basics gate's (clicks-pad).
 /// </summary>
 public sealed class GamepadKeysTests
 {
@@ -25,6 +25,22 @@ public sealed class GamepadKeysTests
 		Assert.Null(AppShortcuts.For(0x59, false, false, false, inTextInput: false)); // the letter Y is nothing
 		Assert.Null(AppShortcuts.For(GamepadA, false, false, false, inTextInput: false));
 		Assert.Null(AppShortcuts.For(GamepadX, false, false, false, inTextInput: false)); // X is the notices' Undo (UndoNotices), not a global key
+	}
+
+	/// <summary>
+	/// WinUI hands a gamepad's B to the page as Esc (the key event's Key), B only its OriginalKey: what the window reads as B. Before,
+	/// the window looked for B in the Key, never saw it, and B did nothing outside the places whose Esc it was (the gate's clicks-pad).
+	/// </summary>
+	[Fact]
+	public void B_ComesAsEsc_WithBAsTheOriginalKey()
+	{
+		const int Escape = 0x1B;
+		Assert.Equal(AppShortcuts.Keys.GamepadB, AppShortcuts.KeyOf(Escape, AppShortcuts.Keys.GamepadB));
+		Assert.True(AppShortcuts.IsGamepadBack(AppShortcuts.KeyOf(Escape, AppShortcuts.Keys.GamepadB), false, false, false));
+		Assert.Equal(Escape, AppShortcuts.KeyOf(Escape, Escape)); // the keyboard's Esc stays Esc: never Back
+		Assert.False(AppShortcuts.IsGamepadBack(AppShortcuts.KeyOf(Escape, Escape), false, false, false));
+		Assert.Equal(AppShortcuts.Keys.GamepadY, AppShortcuts.KeyOf(AppShortcuts.Keys.GamepadY, AppShortcuts.Keys.GamepadY)); // Y comes as itself
+		Assert.Equal(GamepadX, AppShortcuts.KeyOf(GamepadX, GamepadX));
 	}
 
 	[Fact]

@@ -70,6 +70,14 @@ public static class AppShortcuts
 	/// </summary>
 	public static bool IsGamepadBack(int virtualKey, bool control, bool shift, bool alt) => virtualKey == Keys.GamepadB && !control && !shift && !alt;
 
+	/// <summary>
+	/// Nixie 1.12.2 (F2): the key a key event is, for the window's map: WinUI hands a gamepad's B to the page as Esc (the event's Key,
+	/// down and up), keeping B only as its OriginalKey, so whatever Esc closes (a flyout, a dialog, Editorial's details, a notice, the
+	/// trailer theatre, the search box's suggestions) closes on B first. The window reads B from the original key; every other key (an
+	/// Esc from the keyboard too, whose original key is Esc) is its Key. The basics gate's clicks-pad: the window never saw B (0xC4).
+	/// </summary>
+	public static int KeyOf(int key, int originalKey) => originalKey == Keys.GamepadB ? Keys.GamepadB : key;
+
 	/// <summary>Nixie 1.4.0: Shift, Ctrl, Alt, the Windows keys and Caps Lock alone (the start of a chord, not a key of its own).</summary>
 	public static bool IsModifierKey(int virtualKey) => virtualKey is 0x10 or 0x11 or 0x12 or (>= 0xA0 and <= 0xA5) or 0x5B or 0x5C or 0x14;
 
