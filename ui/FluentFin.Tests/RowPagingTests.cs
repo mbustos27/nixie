@@ -166,7 +166,7 @@ public sealed class RowPagingTests
 		var row = File.ReadAllText(AppVersionTests.FindUp(Path.Combine("ui", "FluentFin", "Controls", "ShelfRow.xaml.cs")));
 		var changed = row[row.IndexOf("private void Source_CollectionChanged", StringComparison.Ordinal)..];
 		changed = changed[..changed.IndexOf("\n\t}", StringComparison.Ordinal)];
-		Assert.Contains("var decision = _memory.Changed(e, CurrentItems(), inRow || inMenu);", changed, StringComparison.Ordinal);
+		Assert.Contains("var decision = _memory.Changed(e, CurrentItems(), inRow || inMenu || lastWithKeyboard);", changed, StringComparison.Ordinal); // 1.12.2: and the row's last card gone with the keyboard
 		Assert.Contains("KeyboardBack(decision, back, state);", changed, StringComparison.Ordinal);
 		Assert.Contains("HandOn(decision, state);", changed, StringComparison.Ordinal);
 		Assert.Contains("Refocus(root, decision, decision.Index, \"a moved card's focus\");", changed, StringComparison.Ordinal);

@@ -80,6 +80,14 @@ internal sealed class RowMemory
 	public static bool HandOnTakes(Place place) => place is Place.Nowhere or Place.InRow or Place.Gone or Place.InMenu;
 
 	/// <summary>
+	/// Nixie 1.12.2 (rows, 1.12's Minor): the row's last card gone with the keyboard (Home's watchlist row, its last title taken
+	/// off): HandOn gives the keyboard to the neighbouring row's card from where <see cref="HandOnTakes"/> would, and from the page
+	/// at its first look once a menu or dialog is closed, where WinUI's own fallback put it (the next row's See all) before anyone
+	/// could move it; later, the page is the user's.
+	/// </summary>
+	public static bool EmptiedHandOnTakes(Place place, bool firstLook) => HandOnTakes(place) || place == Place.OnPage && firstLook;
+
+	/// <summary>
 	/// Nixie 1.9.1 (fix2): KeyboardBack waits while a menu is open (one opened on the moved card gives the focus back to it when
 	/// it closes) or the keyboard is in a dialog (F1's Shortcuts sheet): it never takes the keyboard out of either.
 	/// </summary>

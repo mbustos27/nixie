@@ -242,6 +242,52 @@ internal static class RowPaging
 
 	public static string SeeAllName(string header) =>
 		string.IsNullOrWhiteSpace(header) ? "See all" : $"See all {header}";
+
+	/// <summary>
+	/// Nixie 1.12.2 (rows, 1.12.0's B8): whether the cards a row has drawn (<paramref name="cards"/>: each one's index, left edge
+	/// and width in the row's own coordinates) are where the row's layout puts them: each one where the one before it ends, the
+	/// same space apart, and a card not drawn between two (the one the repeater keeps for the keyboard, outside the drawn ones)
+	/// with its space left for it. ItemsRepeater's StackLayout broke this when a card was put back while the row was far outside
+	/// the page's view (Cinematic's Up next at 2576 wide, the gamepad's Undo at the page's bottom): the card came back in the
+	/// next one's place, that one wasn't drawn, and the slot the card should have filled stayed empty. Cards not laid out yet
+	/// (no width) are left out.
+	/// </summary>
+	public static bool PlacesHold(IEnumerable<(int Index, double Left, double Width)> cards)
+	{
+		var drawn = cards.Where(c => c.Width > 0).OrderBy(c => c.Index).ToList();
+		double? space = null;
+		for (var i = 1; i < drawn.Count; i++)
+		{
+			var (a, b) = (drawn[i - 1], drawn[i]);
+			if (b.Index == a.Index + 1)
+			{
+				var between = b.Left - (a.Left + a.Width);
+				if (between < -1 || space is { } seen && Math.Abs(between - seen) > 1)
+				{
+					return false;
+				}
+
+				space ??= between;
+			}
+		}
+
+		if (space is not { } apart)
+		{
+			return true; // no two cards side by side: nothing to measure a missing one's space by
+		}
+
+		for (var i = 1; i < drawn.Count; i++)
+		{
+			var (a, b) = (drawn[i - 1], drawn[i]);
+			if (b.Index > a.Index + 1 && Math.Abs(a.Width - b.Width) <= 1
+				&& Math.Abs(b.Left - a.Left - ((b.Index - a.Index) * (a.Width + apart))) > 1)
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
 }
 
 public enum RowKey

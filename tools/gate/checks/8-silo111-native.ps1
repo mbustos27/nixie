@@ -300,13 +300,44 @@ function Sx-HidePad([string]$Show, [string]$Tag) {
     Shot "silo112-hide-$Tag-a"
 }
 
-function Sx-WatchlistCard([string]$Film) {
-    # (1.12) the film's card in Home's "Your watchlist" row (not its card in another row), in view or not
+function Sx-WatchlistCards {
+    # (1.12.2, rows) the cards in Home's "Your watchlist" row, in view or not; none when the row isn't there
     $sxRow = Find-Ui -Name 'Your watchlist' -Type 'List' -OffscreenToo
     if (-not $sxRow) { $sxRow = Find-Ui -Name 'Your watchlist' -OffscreenToo }
-    if (-not $sxRow) { return $null }
+    if (-not $sxRow) { return @() }
     $sxCond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)
-    @($sxRow.FindAll([System.Windows.Automation.TreeScope]::Descendants, $sxCond) | Where-Object { try { $_.Current.Name -like "$Film,*" } catch { $false } }) | Select-Object -First 1
+    @($sxRow.FindAll([System.Windows.Automation.TreeScope]::Descendants, $sxCond))
+}
+
+function Sx-WatchlistCard([string]$Film) {
+    # (1.12) the film's card in Home's "Your watchlist" row (not its card in another row), in view or not
+    @(Sx-WatchlistCards | Where-Object { try { $_.Current.Name -like "$Film,*" } catch { $false } }) | Select-Object -First 1
+}
+
+function Sx-RowLists {
+    # (1.12.2, rows) Home's rows as UI Automation lists that hold cards (their name the row's), top to bottom
+    $sxListCond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::List)
+    $sxItemCond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)
+    @([OffscreenUi]::Where($script:hwnd, $script:ui.Id, $sxListCond) | ForEach-Object {
+        try { $c = $_.Cached; if ($c.Name -and -not $c.BoundingRectangle.IsEmpty -and $_.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $sxItemCond)) { [pscustomobject]@{ Name = [string]$c.Name; Top = $c.BoundingRectangle.Top } } } catch {}
+    } | Sort-Object Top)
+}
+
+function Sx-FocusedCardRow {
+    # (1.12.2, rows) the keyboard's element and, when it is a card (a list item), the name of the row (list) it is in
+    $sxCond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::HasKeyboardFocusProperty, $true)
+    $sxEl = @([OffscreenUi]::Where($script:hwnd, $script:ui.Id, $sxCond) | Where-Object { try { $_.Cached.ControlType -ne [System.Windows.Automation.ControlType]::Window } catch { $false } })[0]
+    if (-not $sxEl) { return [pscustomobject]@{ Name = ''; Type = ''; Row = '' } }
+    $sxType = $sxEl.Cached.ControlType.ProgrammaticName -replace '^ControlType\.', ''
+    $sxRowName = ''
+    if ($sxType -eq 'ListItem') {
+        $p = $sxEl
+        for ($i = 0; $i -lt 4 -and $p; $i++) {
+            $p = [System.Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($p)
+            if ($p -and $p.Current.ControlType -eq [System.Windows.Automation.ControlType]::List) { $sxRowName = [string]$p.Current.Name; break }
+        }
+    }
+    [pscustomobject]@{ Name = [string]$sxEl.Cached.Name; Type = $sxType; Row = $sxRowName }
 }
 
 function Sx-TwoNotices([string]$Show, [string]$Film) {
@@ -330,6 +361,12 @@ function Sx-TwoNotices([string]$Show, [string]$Film) {
     $sxRemove = Wait-Ui -Name 'Remove from watchlist' -Type 'MenuItem' -Seconds 5
     S111-Check $sxCase "m9: the row's card offers ""Remove from watchlist""" ([bool]$sxRemove) "on '$(try { $sxCard.Current.Name } catch { '' })'"
     if (-not $sxRemove) { Key 0x1B; Key 0xC6; return }
+    # (1.12.2, rows, 1.12's Minor) the row's last title: the rows above it now (the one below may not be drawn yet: the row that takes
+    # its place is the first one after these once it's gone, else the last of them)
+    $sxRows = @(Sx-RowLists)
+    $sxWlAt = [array]::IndexOf(@($sxRows | ForEach-Object { $_.Name }), 'Your watchlist')
+    $sxAbove = if ($sxWlAt -gt 0) { @($sxRows[0..($sxWlAt - 1)] | ForEach-Object { $_.Name }) } else { @() }
+    $sxLast = @(Sx-WatchlistCards).Count -eq 1
     $sxAt = Get-Epoch
     [void](Invoke-Element $sxRemove)
     $sxHomeWords = "$Show is hidden from Continue watching and Next up until you watch it again. If a watch service is connected, Silo may tell it you dropped the show."
@@ -345,6 +382,17 @@ function Sx-TwoNotices([string]$Show, [string]$Film) {
     S111-Check $sxCase "m9: both notices show, apart: the window's (the watchlist's) above Home's (the hide's), their texts and Undo buttons never overlapping" ([bool]$sxApart) `
         ("watchlist notice {0}; Home's {1}; {2} Undo button(s): {3}" -f $(if ($sxWlText) { $sxR[0] } else { 'missing' }), $(if ($sxHomeText) { $sxR[1] } else { 'missing' }), $sxU.Count, (@($sxU | ForEach-Object { "$_" }) -join ' / '))
     Shot 'silo112-hide-m9-two'
+
+    # (1.12.2, rows, 1.12's Minor) the row's last title gone: the row goes, and the keyboard is on a card of the row that took its
+    # place, not on that row's See all (where WinUI's own fallback left it before)
+    $sxGone = [bool](Wait-Until { if (-not (Find-Ui -Name 'Your watchlist' -Type 'List' -OffscreenToo)) { $true } } -Seconds 6 -PollMs 200)
+    Start-Sleep -Milliseconds 800
+    $sxK = Sx-FocusedCardRow
+    $sxAfter = @(Sx-RowLists | ForEach-Object { $_.Name } | Where-Object { $_ -ne 'Your watchlist' })
+    $sxNextRow = @($sxAfter | Where-Object { $sxAbove -notcontains $_ })[0]
+    if (-not $sxNextRow -and $sxAbove.Count) { $sxNextRow = $sxAbove[-1] }
+    S111-Check $sxCase "m9: the film the watchlist row's only title, taken off: the row goes, the keyboard on a card of the row that took its place, not its See all" `
+        ($sxLast -and $sxGone -and $sxNextRow -and $sxK.Type -eq 'ListItem' -and $sxK.Row -eq $sxNextRow) ("only title {0}; row gone {1}; the keyboard on '{2}' [{3}] in '{4}' (the row in its place: '{7}'); rows before: {5}; after: {6}" -f $sxLast, $sxGone, $sxK.Name, $sxK.Type, $sxK.Row, (@($sxRows | ForEach-Object { $_.Name }) -join ' / '), ($sxAfter -join ' / '), $sxNextRow)
 
     # Ctrl+Z, as the keyboard sends it, with the keyboard on Home's entries (where the removal left it; a card when it was left nowhere)
     $sxF = Sx-Focused
@@ -1135,16 +1183,20 @@ switch ($sxCase) {
         [void](Invoke-Server '/__harness/silo-native' 'POST' @{ mark = @{ content_id = $sxFirst; played = $true } })
         [void](Sx-HomeRows)
         Key 0x52
+        # 1.12.2: SX_HIDE_PARTS picks parts (default all: nextup,continue,pad,two), for a rerun of one
+        $sxParts = @(if ($env:SX_HIDE_PARTS) { $env:SX_HIDE_PARTS -split ',' | ForEach-Object { $_.Trim() } } else { 'nextup', 'continue', 'pad', 'two' })
         # Next up, its Undo by the keyboard on the notice; then a Continue watching episode's, its Undo invoked (as a click)
-        Sx-HideCase $sxShow 'next_up' $true 'nextup'
-        $sxUnder = Sx-UnderWay
-        S111-Check $sxCase 'the fake has a show under way past the first in Continue watching' ([bool]$sxUnder) "$sxUnder"
-        if ($sxUnder) { Sx-HideCase $sxUnder 'continue_watching' $false 'continue' }
+        if ($sxParts -contains 'nextup') { Sx-HideCase $sxShow 'next_up' $true 'nextup' }
+        if ($sxParts -contains 'continue') {
+            $sxUnder = Sx-UnderWay
+            S111-Check $sxCase 'the fake has a show under way past the first in Continue watching' ([bool]$sxUnder) "$sxUnder"
+            if ($sxUnder) { Sx-HideCase $sxUnder 'continue_watching' $false 'continue' }
+        }
         # 1.12 (the 1.12 bug hunt, BH-112-M2, m2, m9): the gamepad only (Y; D-pad Down into the notice, Up back, Down and A), and two
         # notices (Home's hide, then a film taken off the watchlist from Home's row): apart, Ctrl+Z the newer's, Y the older's
         if (-not (Get-Command CK-Key -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot '..\..\ui-harness\offscreen\chord-keys.ps1') }
-        Sx-HidePad $sxShow 'pad'
-        Sx-TwoNotices $sxShow $fixture.movie.name
+        if ($sxParts -contains 'pad') { Sx-HidePad $sxShow 'pad' }
+        if ($sxParts -contains 'two') { Sx-TwoNotices $sxShow $fixture.movie.name }
         if ($sxFirst) { [void](Invoke-Server '/__harness/silo-native' 'POST' @{ mark = @{ content_id = $sxFirst; played = $false } }) }
     }
     'collections-order' {
