@@ -43,7 +43,7 @@ public sealed record SubtitleModeChoice(UserConfiguration_SubtitleMode Mode, str
 }
 
 public partial class SettingsViewModel(ISettings settings, IMpvBackend mpvBackend, IJellyfinClient jellyfinClient, Services.HomeCache homeCache, KnownFolders? knownFolders = null, MpvPlaybackService? mpvPlayback = null, ITitleBarViewModel? titleBar = null, IJellyfinAuthenticationService? sessions = null,
-	Services.SiloSessions? silo = null) : ObservableObject, INavigationAware // 1.10 (silo, B0): the kept native Silo session (null: tests)
+	Services.SiloSessions? silo = null, LogDetail? logDetail = null) : ObservableObject, INavigationAware // 1.10 (silo, B0): the kept native Silo session (null: tests); devlogs: this run's log level (null: tests)
 {
 	private IDisposable? _statusSubscription;
 
@@ -352,6 +352,49 @@ public partial class SettingsViewModel(ISettings settings, IMpvBackend mpvBacken
 		}
 	}
 	// END 1.5 fixes
+
+	// devlogs (2026-12-06): Settings > About, "Detailed logs"
+	/// <summary>The switch's words (the owner's, 2026-12-06).</summary>
+	public const string DetailedLogsText = "Keeps a fuller log on this PC to help track down problems. Nothing is sent anywhere.";
+
+	/// <summary>
+	/// Kept on this PC (<see cref="SettingKeys.DetailedLogs"/>). Shown on when saved on, or when <c>NIXIE_LOG_LEVEL</c> asks for detail;
+	/// the variable decides then, and the switch can't change it (<see cref="DetailedLogsChangeable"/>). The app's log follows at once;
+	/// an idle player starts again with it (as a new backend command does), a playing one at its next start.
+	/// </summary>
+	public bool DetailedLogs
+	{
+		get => logDetail?.Current.SetByEnvironment == true ? logDetail.Current.Detailed : settings.DetailedLogs;
+		set
+		{
+			if (!DetailedLogsChangeable || settings.DetailedLogs == value)
+			{
+				return;
+			}
+
+			settings.DetailedLogs = value;
+			var before = logDetail?.Current;
+			logDetail?.SwitchTo(value);
+			if (logDetail is not null && logDetail.Current.Level != before?.Level)
+			{
+				BackendRestarted = RestartIdleBackendAsync();
+			}
+
+			OnPropertyChanged();
+		}
+	}
+
+	/// <summary>False when <c>NIXIE_LOG_LEVEL</c> decides this run's level.</summary>
+	public bool DetailedLogsChangeable => logDetail?.Current.SetByEnvironment != true;
+
+	/// <summary>The switch's description: its words, and why it can't change things when it can't.</summary>
+	public string DetailedLogsDescription => logDetail switch
+	{
+		{ Current.SetByEnvironment: true } => $"{DetailedLogsText} Set on this PC by {NixieLogLevel.Variable}.",
+		{ DetailedAnyway: true } => $"{DetailedLogsText} A test copy keeps the fuller log either way.",
+		_ => DetailedLogsText,
+	};
+	// end devlogs
 
 	/// <summary>Kept on this PC: see <see cref="SettingKeys.ShowSkipPrompt"/>.</summary>
 	public bool ShowSkipPrompt

@@ -284,9 +284,21 @@ public static class UiTrail
 			if (KeyName(e.Key, InTextEntry(e.OriginalSource as Microsoft.UI.Xaml.DependencyObject)) is { } key)
 			{
 				Note(key);
+				// devlogs: a key that moves around, said once per press (not its auto-repeat); typing never (a count says a length)
+				if (key != Typing && !e.KeyStatus.WasKeyDown)
+				{
+					Said(key);
+				}
 			}
 		}), true);
-		root.AddHandler(Microsoft.UI.Xaml.UIElement.PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, e) => Note($"press on {Describe(e.OriginalSource)}")), true);
+		root.AddHandler(Microsoft.UI.Xaml.UIElement.PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, e) =>
+		{
+			Note($"press on {Describe(e.OriginalSource)}");
+			if (Log?.IsEnabled(LogLevel.Debug) == true)
+			{
+				Said($"press on {Target(e.OriginalSource)}"); // devlogs
+			}
+		}), true);
 		// the wheel by name only: the trail asks nothing more of the input stack (no GetCurrentPoint) on the busiest event
 		root.AddHandler(Microsoft.UI.Xaml.UIElement.PointerWheelChangedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => Note("wheel")), true);
 		Microsoft.UI.Xaml.Input.FocusManager.GotFocus += (_, e) => Note($"focus on {Describe(e.NewFocusedElement)}");
@@ -340,6 +352,51 @@ public static class UiTrail
 		Microsoft.UI.Xaml.FrameworkElement { Name.Length: > 0 } named => $"{named.GetType().Name} {named.Name}",
 		_ => element.GetType().Name,
 	};
+
+	// devlogs (2026-12-06)
+	/// <summary>
+	/// Where each input that acts is said, at Debug (<c>[input] pressed Enter</c>, <c>[input] press on Border in Button PlayButton</c>):
+	/// the keys the trail names, once per press, and a press's target, by kind and x:Name as the trail says them. Never typing, a
+	/// character, the wheel, the focus's moves or a key's auto-repeat. Null until the app sets it.
+	/// </summary>
+	public static ILogger? Log { get; set; }
+
+	private static void Said(string what)
+	{
+		try
+		{
+			if (Log is { } log && log.IsEnabled(LogLevel.Debug))
+			{
+				log.LogDebug("[input] {What}", what);
+			}
+		}
+		catch (Exception)
+		{
+			// never let the log stop an input
+		}
+	}
+
+	/// <summary>A press's target: the element, and the nearest named element around it when it has no name of its own (kinds and x:Names only).</summary>
+	internal static string Target(object? element)
+	{
+		var said = Describe(element);
+		if (element is Microsoft.UI.Xaml.FrameworkElement { Name.Length: > 0 } || element is not Microsoft.UI.Xaml.DependencyObject node)
+		{
+			return said;
+		}
+
+		var parent = node;
+		for (var i = 0; i < 12 && (parent = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(parent)) is not null; i++)
+		{
+			if (parent is Microsoft.UI.Xaml.FrameworkElement { Name.Length: > 0 } named)
+			{
+				return $"{said} in {Describe(named)}";
+			}
+		}
+
+		return said;
+	}
+	// end devlogs
 }
 
 /// <summary>

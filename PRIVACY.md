@@ -66,7 +66,9 @@ Settings' "What is sent" card for each source says the same. Nixie never shows a
   header: never in an address, and never written to a log.
 - **What matched** (which of your titles are on a list) is worked out on your PC, kept for that server and user only, and
   forgotten when you sign out.
-- Nixie's logs stay on your PC. They never contain a TMDb key or token, or Nixie's Trakt Client ID.
+- Nixie's logs stay on your PC. They never contain a TMDb key or token, or Nixie's Trakt Client ID. **Settings → About →
+  Detailed logs** keeps a fuller log, on this PC too: each request to the server by its path only, never its query,
+  headers or body (README, "Detailed logs").
 
 ## How to stop
 

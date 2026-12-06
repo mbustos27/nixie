@@ -238,6 +238,31 @@ To play video, a source build needs **one** of these:
 Settings, logs and the journal go to `%LOCALAPPDATA%\Nixie`. For a separate data folder, start it with
 `Nixie.exe --data-dir <folder>`.
 
+### Detailed logs
+
+A detailed log adds Debug lines: each server request by its path, status, time and size (never its query, headers or
+body), each page shown, each key or click that acts, mpv's `v` messages, and the backend at DEBUG. Each line also ends
+with the class that wrote it and its thread (` {JellyfinClient t7}`). Every run, detailed or not, starts its log with a
+`[run]` line: the version, the log level and why, the Windows build, the display and the themes.
+
+It is on in a dev build (`run-dev.ps1`, Debug), with `--data-dir` or `FLUENTFIN_MPV_DATA_DIR`, with **Settings → About →
+Detailed logs**, or with the user environment variable `NIXIE_LOG_LEVEL`:
+
+- `debug`: the detailed log, in any build, release included;
+- `verbose`: that and Verbose lines, and mpv's `debug` messages;
+- `info`: the usual log, even in a dev build.
+
+While `NIXIE_LOG_LEVEL` is set, the switch shows its choice and can't change it.
+
+The files are in `%LOCALAPPDATA%\Nixie\Logs`, or `<data folder>\Logs`:
+
+- `log<date>.txt`: the app's. A detailed run starts a new file at 50 MB and keeps 34 of them.
+- `mpv-backend.log`: the backend's. The last five runs are kept as `.1` to `.5`, each at most 50 MB.
+
+In use, the two grow by about 5 MB an hour, so a day of a few hours' use costs 10 to 20 MB. All of it stays under
+about 2 GB, and nothing is sent anywhere. No line holds a token or a password, but a log names
+the server you use and what you watched: never share one with a server's name or address in it.
+
 ## Development
 
 - [docs/BRIDGE.md](docs/BRIDGE.md): the protocol between the UI and the backend. This is the contract both sides are

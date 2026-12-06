@@ -6,13 +6,20 @@ repository root (`../docs/BRIDGE.md` from `backend/`), protocol 1, and is
 not repeated here; this file is how the shim implements it, and what it
 switches off to do so.
 
-    <venv>\Scripts\python.exe -I -m jellyfin_mpv_shim.bridge --config-dir DIR [--log-file PATH] [--dev]
+    <venv>\Scripts\python.exe -I -m jellyfin_mpv_shim.bridge --config-dir DIR [--log-file PATH] [--log-level debug|verbose] [--dev]
 
 `--config-dir` defaults to `%LOCALAPPDATA%\FluentFinMpv\mpv-backend\`
 (`~/.config/FluentFinMpv/mpv-backend` elsewhere): its own `conf.json`,
 `mpv.conf`, `input.conf`, scripts and shader packs, never shared with a
 standalone shim or an upstream FluentFin install. `--log-file` is written
-fresh each start, in addition to stderr. `--dev` adds `play_file`.
+in addition to stderr; each start moves the last one to `.1` (up to `.5`,
+`keep_earlier_logs`), or appends when another backend still has it open,
+and one run's file takes only WARNING and up past 50 MB
+(`CappedFileHandler`). `--log-level` (a detailed UI log; never read from the
+environment) puts the file at DEBUG and asks mpv for `v` (`verbose`: mpv's
+`debug`) through `_apply_log_detail`, never saved to `conf.json`; stderr keeps
+the user's level, and `QUIET_LOGGERS` keeps the apiclient's headers and
+bodies and urllib3's query strings out. `--dev` adds `play_file`.
 
 Code: `jellyfin_mpv_shim/bridge.py` (process, threads, commands),
 `bridge_protocol.py` (framing, validation, redaction, translations -- no shim

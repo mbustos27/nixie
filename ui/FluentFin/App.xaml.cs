@@ -101,6 +101,13 @@ public partial class App : Application
 		}
 	}
 
+	/// <summary>devlogs (2026-12-06): a Debug build (run-dev.ps1's): its log is detailed (<see cref="NixieLogLevel.For"/>).</summary>
+#if DEBUG
+	internal const bool IsDebugBuild = true;
+#else
+	internal const bool IsDebugBuild = false;
+#endif
+
 	/// <summary>Nixie: the title of the error box a failed start shows.</summary>
 	internal const string CouldNotStart = Core.AppIdentity.Name + " could not start";
 
@@ -155,10 +162,12 @@ public partial class App : Application
 		.UseContentRoot(AppContext.BaseDirectory)
 		.ConfigureServices((context, services) =>
 		{
-			Log.Logger = new LoggerConfiguration()
-				.Enrich.FromLogContext()
-				.WriteTo.File(new RedactingLogFormatter(), knownFolders.LogFile, Serilog.Events.LogEventLevel.Debug, rollingInterval: RollingInterval.Day) // Nixie 1.2.0: no token in the log
-				.CreateLogger();
+			// devlogs (2026-12-06): this run's level, decided once (NIXIE_LOG_LEVEL in any build, the Detailed logs switch, a dev
+			// build, a data folder of its own), and the log made at it (NixieLogging; Nixie 1.2.0: no token in the log)
+			var logDetail = new LogDetail(Environment.GetEnvironmentVariable, IsDebugBuild, knownFolders.IsCustom,
+				NixieLogLevel.ReadSwitch(Path.Combine(knownFolders.ApplicationData, Core.KnownFolders.SettingsFileName)));
+			services.AddSingleton(logDetail);
+			Log.Logger = NixieLogging.CreateLogger(knownFolders.LogFile, logDetail);
 			if (migrationNote is not null)
 			{
 				Log.Information("{Note}", migrationNote);
@@ -176,7 +185,7 @@ public partial class App : Application
 			services.AddSingleton<IMpvBackendLauncher, WindowsMpvBackendLauncher>();
 			// fluentfin-mpv player controls: or into an mpv inside FluentFin, attached to by the backend (Settings, Player controls)
 			services.AddSingleton(sp => new MpvCompositionVideo(sp.GetRequiredService<ILogger<MpvCompositionVideo>>(),
-				(sp.GetRequiredService<IMpvBackendLauncher>() as WindowsMpvBackendLauncher)?.ConfigDirectory));
+				(sp.GetRequiredService<IMpvBackendLauncher>() as WindowsMpvBackendLauncher)?.ConfigDirectory) { LogDetail = logDetail }); // devlogs: mpv's own level
 			services.AddSingleton<IMpvVideoSurface, MpvVideoSurfaceChoice>();
 			services.AddSingleton<IMpvBackend, MpvBackendHost>();
 			// 1.11 (silo, S6): on a native Silo sign-in the backend's server requests come to the UI (docs/BRIDGE.md §7); its playback is
@@ -429,11 +438,32 @@ public partial class App : Application
 		e.Handled = true;
 	}
 
+	/// <summary>
+	/// devlogs (2026-12-06): the run's header, first in the log (<see cref="Core.RunHeader"/>): the version and build, the log level and
+	/// why, Windows, the display and the themes. Never a path, server or name; never stops the start.
+	/// </summary>
+	private void WriteRunHeader()
+	{
+		var log = GetService<ILogger<App>>();
+		try
+		{
+			log.LogInformation("{Header}", Core.RunHeader.Line(AppVersion.Current, IsDebugBuild, AppVersion.IsReleasePackage, GetService<LogDetail>().Current,
+				GetService<Core.KnownFolders>().IsCustom, Environment.OSVersion.Version, Services.RunFacts.Display(MainWindow),
+				GetService<ThemeService>().Chosen.ToString(), $"{RequestedTheme}, glass {GetService<ISettings>().Glass}"));
+		}
+		catch (Exception ex)
+		{
+			log.LogWarning(ex, "[run] the run's header could not be written");
+		}
+	}
+
 	protected async override void OnLaunched(LaunchActivatedEventArgs args)
 	{
 		try
 		{
 			PerfLog.Startup(GetService<ILogger<App>>(), "launched");
+			WriteRunHeader(); // devlogs (2026-12-06)
+			Core.Services.ServerRequestLog.Log = GetService<ILoggerFactory>().CreateLogger("ServerRequest"); // devlogs: each server request, in a detailed log
 			// 1.8.1 (the review of BH-175-m4): which device the server sees this window as (0: the copy's own), and how long the
 			// claim took (a window started during the copy's last close waits for its slot)
 			var slotLog = GetService<ILogger<App>>();
@@ -530,7 +560,12 @@ public partial class App : Application
 			GlassTheme.Attach((FrameworkElement)MainWindow.Content);
 			// 1.7.5 (fx3): the last things done in the window, said with the crash trail's lines (kinds only, no titles)
 			Services.UiTrail.Attach(MainWindow.Content);
+			Services.UiTrail.Log = GetService<ILoggerFactory>().CreateLogger("UiInput"); // devlogs: and each input that acts, in a detailed log
 			GetService<INavigationService>().Navigated += (_, e) => Services.UiTrail.NotePage(e.SourcePageType);
+			// devlogs: each page shown, by its type and its parameter's (never the parameter: an id, a title)
+			var navigationLog = GetService<ILogger<INavigationService>>();
+			GetService<INavigationService>().Navigated += (_, e) =>
+				navigationLog.LogDebug("[nav] {Page} ({Parameter}, {Mode})", e.SourcePageType?.Name ?? "none", e.Parameter?.GetType().Name ?? "no parameter", e.NavigationMode.ToString());
 			NixieTheme.Attach();
 			TitleTint.Attach();
 

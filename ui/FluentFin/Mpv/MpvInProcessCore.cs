@@ -18,6 +18,7 @@ internal sealed unsafe class MpvInProcessCore : IDisposable
 	private readonly Thread _events;
 	private volatile bool _stop;
 	private int _disposed;
+	private readonly bool _detailed; // devlogs: this run's log is detailed (mpv's levels map to the log's)
 
 	public nint Ctx { get; }
 
@@ -39,9 +40,10 @@ internal sealed unsafe class MpvInProcessCore : IDisposable
 	/// <summary>The picture's display aspect (width / height) changed (event thread); 0 when there is no video.</summary>
 	public event Action<MpvInProcessCore, double>? VideoAspectChanged;
 
-	private MpvInProcessCore(ILogger logger, nint ctx, string pipe)
+	private MpvInProcessCore(ILogger logger, nint ctx, string pipe, bool detailed)
 	{
 		_logger = logger;
+		_detailed = detailed;
 		Ctx = ctx;
 		Pipe = pipe;
 		_events = new Thread(EventLoop) { IsBackground = true, Name = "mpv core events" };
@@ -97,8 +99,11 @@ internal sealed unsafe class MpvInProcessCore : IDisposable
 	public static string NewPipeName() =>
 		string.Create(CultureInfo.InvariantCulture, $"fluentfin-mpv-{Environment.ProcessId}-{Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(8)).ToLowerInvariant()}");
 
-	/// <summary>Creates and starts a core. <paramref name="extraOptions"/> come after the defaults (tests: <c>ao=null</c>).</summary>
-	public static MpvInProcessCore Create(ILogger logger, string? configDir, IEnumerable<(string Name, string Value)>? extraOptions = null)
+	/// <summary>
+	/// Creates and starts a core. <paramref name="extraOptions"/> come after the defaults (tests: <c>ao=null</c>). devlogs: mpv's messages
+	/// at <paramref name="log"/>'s level (an installed run's when null: warn and up, as before; a detailed run's: v and up).
+	/// </summary>
+	public static MpvInProcessCore Create(ILogger logger, string? configDir, IEnumerable<(string Name, string Value)>? extraOptions = null, Core.LogLevelChoice? log = null)
 	{
 		var ctx = Libmpv.mpv_create();
 		if (ctx == 0)
@@ -124,7 +129,7 @@ internal sealed unsafe class MpvInProcessCore : IDisposable
 				}
 			}
 
-			Libmpv.mpv_request_log_messages(ctx, "warn");
+			Libmpv.mpv_request_log_messages(ctx, log?.MpvLevel ?? "warn");
 			var init = Libmpv.mpv_initialize(ctx);
 			if (init < 0)
 			{
@@ -137,7 +142,7 @@ internal sealed unsafe class MpvInProcessCore : IDisposable
 			throw;
 		}
 
-		var core = new MpvInProcessCore(logger, ctx, pipe);
+		var core = new MpvInProcessCore(logger, ctx, pipe, log?.Detailed == true);
 		Libmpv.mpv_observe_property(ctx, 1, "display-swapchain", Libmpv.FormatInt64);
 		Libmpv.mpv_observe_property(ctx, 2, "video-out-params/aspect", Libmpv.FormatDouble);
 		core._events.Start();
@@ -196,7 +201,14 @@ internal sealed unsafe class MpvInProcessCore : IDisposable
 							continue;
 						}
 
-						_logger.LogWarning("mpv [{Prefix}] {Level}: {Text}", Libmpv.Utf8(m->Prefix), Libmpv.Utf8(m->Level), BridgeRedaction.Redact(Libmpv.Utf8(m->Text)?.TrimEnd() ?? ""));
+						// devlogs: at the log's level for mpv's (an installed run's: Warning, as before), without the per-frame chatter
+						var level = Libmpv.Utf8(m->Level);
+						if (Core.NixieLogLevel.IsMpvNoise(level, Libmpv.Utf8(m->Prefix), Libmpv.Utf8(m->Text)))
+						{
+							continue;
+						}
+
+						_logger.Log(Core.NixieLogLevel.OfMpv(level, _detailed), "mpv [{Prefix}] {Level}: {Text}", Libmpv.Utf8(m->Prefix), level, BridgeRedaction.Redact(Libmpv.Utf8(m->Text)?.TrimEnd() ?? ""));
 						continue;
 
 					case Libmpv.EventIdPropertyChange:

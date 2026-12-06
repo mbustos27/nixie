@@ -506,6 +506,7 @@ class ShimRuntime:
         i18n.configure()
         for key, value in self.HEADLESS_OVERRIDES:
             self._override(key, value)
+        self._apply_log_detail()
         if not settings.mpv_ext_path:
             path = find_mpv_binary()
             if path:
@@ -518,6 +519,18 @@ class ShimRuntime:
             log.debug("could not clean up trickplay files", exc_info=True)
         self._check_shader_pack()
         return settings
+
+    def _apply_log_detail(self):
+        """devlogs: a detailed run asks mpv for more (``v``, or ``debug``
+        for "verbose") unless the user's own ``mpv_log_level`` already asks
+        for as much; never written to ``conf.json`` (`_override`)."""
+        from .conf import settings
+        from .log_utils import _level
+
+        self.user_log_level = _level(settings.mpv_log_level)
+        mpv_level = DETAIL_MPV_LEVELS.get(self.log_detail)
+        if mpv_level is not None and _level(mpv_level) < self.user_log_level:
+            self._override("mpv_log_level", mpv_level)
 
     def _check_shader_pack(self):
         """Shader profiles off for the run when there is no pack to load.
@@ -557,11 +570,22 @@ class ShimRuntime:
         except (KeyError, AttributeError):
             log.warning("bridge override %s: no such setting", key)
 
-    @staticmethod
-    def log_level():
+    #: fluentfin-mpv (devlogs, 2026-12-06): ``--log-level`` ("debug" or
+    #: "verbose" from a UI whose own log is detailed; None or "info": the
+    #: user's ``mpv_log_level`` as before). Set by `main` before
+    #: `load_settings`.
+    log_detail = None
+
+    #: The level the user's own settings give the app (`load_settings`):
+    #: stderr keeps it in a detailed run, so the UI's copy is unchanged.
+    user_log_level = logging.INFO
+
+    def log_level(self):
         from .conf import settings
         from .log_utils import _level
 
+        if self.log_detail in DETAIL_MPV_LEVELS:
+            return min(logging.DEBUG, self.user_log_level)
         return _level(settings.mpv_log_level)
 
     # -- the player --------------------------------------------------------
@@ -619,7 +643,7 @@ class ShimRuntime:
         pm.action_trigger = actionThread.trigger
         self._threads = (("timeline", timelineManager),
                          ("action thread", actionThread))
-        logging.getLogger().setLevel(self.log_level())
+        apply_log_level(self)
         try:
             version = str(pm._player.mpv_version)
         except Exception:
@@ -3836,6 +3860,11 @@ def parse_args(argv=None):
                              "stderr)")
     parser.add_argument("--dev", action="store_true",
                         help="enable the play_file command (testing only)")
+    # fluentfin-mpv (devlogs, 2026-12-06): docs/BRIDGE.md section 1
+    parser.add_argument("--log-level", choices=("info", "debug", "verbose"),
+                        help="a detailed log: the log file at DEBUG and mpv "
+                             "at v (debug) or debug (verbose); stderr keeps "
+                             "the level it would have had")
     return parser.parse_args(argv)
 
 
@@ -3849,29 +3878,121 @@ def preseed_shim_args(config_dir):
         ["--config", config_dir, "--no-gui"])
 
 
+# fluentfin-mpv (devlogs, 2026-12-06): docs/BRIDGE.md section 1.
+#: ``--log-level`` -> what mpv is asked for (`ShimRuntime._apply_log_detail`).
+DETAIL_MPV_LEVELS = {"debug": "v", "verbose": "debug"}
+
+#: The earlier runs' log files kept beside ``--log-file`` (``.1`` to ``.5``).
+BACKEND_LOGS_KEPT = 5
+
+#: One run's log file takes lines below WARNING up to this size.
+LOG_FILE_CAP = 50 * 1024 * 1024
+
+#: Loggers whose debug lines carry request headers, bodies or query
+#: strings: never below INFO (`apply_log_level`).
+QUIET_LOGGERS = {"requests": logging.CRITICAL, "urllib3": logging.WARNING,
+                 "Jellyfin": logging.INFO, "JELLYFIN": logging.INFO}
+
+#: The stderr handler `configure_logging` made (its level: `apply_log_level`).
+_stderr_handler = None
+
+
+def keep_earlier_logs(path, keep=BACKEND_LOGS_KEPT):
+    """``path`` becomes ``path.1``, ``.1`` becomes ``.2`` ... up to ``.keep``
+    (the oldest is dropped), so a restart keeps the run before it. False when
+    ``path`` could not be moved (another backend still writes it): the caller
+    appends to it then. Never raises."""
+    try:
+        if not os.path.exists(path):
+            return True
+        oldest = "%s.%d" % (path, keep)
+        if os.path.exists(oldest):
+            os.remove(oldest)
+        for n in range(keep - 1, 0, -1):
+            older = "%s.%d" % (path, n)
+            if os.path.exists(older):
+                os.replace(older, "%s.%d" % (path, n + 1))
+        os.replace(path, path + ".1")
+        return True
+    except OSError:
+        return False
+
+
+class CappedFileHandler(logging.FileHandler):
+    """A log file that stops taking lines below WARNING once it reaches
+    ``cap`` bytes, and says so once: a detailed run's backend log can't fill
+    a disk, and a crash at the end of a long run still lands in it."""
+
+    def __init__(self, filename, mode="a", cap=LOG_FILE_CAP,
+                 encoding="utf-8"):
+        super().__init__(filename, mode=mode, encoding=encoding)
+        self.cap = cap
+        self.full = False
+
+    def emit(self, record):
+        if self.full and record.levelno < logging.WARNING:
+            return
+        super().emit(record)
+        if self.full:
+            return
+        try:
+            size = self.stream.tell() if self.stream is not None else 0
+        except (OSError, ValueError):
+            return
+        if size >= self.cap:
+            self.full = True
+            note = logging.LogRecord(
+                "bridge.log", logging.WARNING, __file__, 0,
+                "The log file reached %d MB: only warnings and errors are "
+                "written from here.", (self.cap // (1024 * 1024),), None)
+            super().emit(note)
+
+
 def configure_logging(log_file=None, level=logging.INFO):
+    global _stderr_handler
     root = logging.getLogger()
     for handler in list(root.handlers):
         root.removeHandler(handler)
     formatter = proto.RedactingFormatter(
         "%(asctime)s [%(levelname)8s] %(name)s: %(message)s")
+    _stderr_handler = None
     if sys.stderr is not None:
         stream = logging.StreamHandler(sys.stderr)
         stream.setFormatter(formatter)
         root.addHandler(stream)
+        _stderr_handler = stream
     if log_file:
+        # devlogs: the earlier runs' logs kept (.1 to .5), in every run
+        mode = "w" if keep_earlier_logs(log_file) else "a"
         try:
-            handler = logging.FileHandler(log_file, mode="w",
-                                          encoding="utf-8")
+            handler = CappedFileHandler(log_file, mode=mode,
+                                        encoding="utf-8")
             handler.setFormatter(formatter)
             root.addHandler(handler)
         except OSError:
             log.warning("could not open the log file %s", log_file,
                         exc_info=True)
     root.setLevel(level)
-    logging.getLogger("requests").setLevel(logging.CRITICAL)
-    logging.getLogger("urllib3").setLevel(logging.WARNING)
+    for name, quiet in QUIET_LOGGERS.items():
+        logging.getLogger(name).setLevel(quiet)
     install_excepthooks()
+
+
+def apply_log_level(runtime):
+    """The root logger at ``runtime.log_level()``. devlogs: in a detailed
+    run (``--log-level``) stderr keeps the user's own level, so the UI's
+    copy of it is as before, and the loggers that would print headers,
+    bodies or query strings stay quiet (`QUIET_LOGGERS`)."""
+    level = runtime.log_level()
+    root = logging.getLogger()
+    root.setLevel(level)
+    for name, quiet in QUIET_LOGGERS.items():
+        logging.getLogger(name).setLevel(max(quiet, level))
+    if _stderr_handler is not None:
+        detailed = getattr(runtime, "log_detail", None) in DETAIL_MPV_LEVELS
+        _stderr_handler.setLevel(
+            getattr(runtime, "user_log_level", logging.INFO) if detailed
+            else logging.NOTSET)
 
 
 def install_excepthooks():
@@ -3931,14 +4052,17 @@ def main(argv=None):
     system_trust.use_system_trust()
 
     runtime = ShimRuntime(config_dir)
+    runtime.log_detail = options.log_level  # devlogs: before the settings
     runtime.load_settings()
-    logging.getLogger().setLevel(runtime.log_level())
+    apply_log_level(runtime)
     if not runtime.load_ok:
         log.error("conf.json in %s is not valid JSON and was ignored.",
                   config_dir)
-    log.info("Bridge %s (protocol %d) starting; config %s%s",
+    log.info("Bridge %s (protocol %d) starting; config %s%s%s",
              proto.BRIDGE_VERSION, proto.PROTOCOL_VERSION, config_dir,
-             " [dev]" if options.dev else "")
+             " [dev]" if options.dev else "",
+             " [log level %s]" % options.log_level
+             if options.log_level else "")
 
     writer = proto.ProtocolWriter(protocol_out)
     bridge = Bridge(writer, runtime, dev=options.dev)
