@@ -189,6 +189,29 @@ $seen = @($partsRuns | ForEach-Object { $_.'fixture-parts: the parts it was give
 T 'a part selector set in the caller''s shell is left out of the jobs; -JobEnv gives one' ($seen[0] -eq "parts ''" -and $seen[1] -eq "parts 'bsN'") ($seen -join ' / ')
 T 'Windows'' own variables (SystemRoot, LOCALAPPDATA, USERPROFILE) still reach every job' (@($partsRuns | Where-Object { $_."fixture-parts: Windows' own variables reach it".ok }).Count -eq 2) ''
 
+# 12b. (devlogs, the review's Minor) the app's log level is each check's own: NIXIE_LOG_LEVEL on this PC (the owner's has it
+# for the user, which the blanking above leaves alone; here also in this process) never reaches a job unless its entry's Env
+# or -JobEnv sets it. Without the fix this fails on a PC with it set for the user, as the owner's is
+$levels = Write-Manifest 'levels' "@{ Checks = @( @{ Id = 'fixture-level'; $fixture; Themes = @('Classic') }, @{ Id = 'fixture-level-env'; $fixture; Themes = @('Classic'); Env = @{ NIXIE_LOG_LEVEL = 'verbose' } } ) }"
+$levelSaved = @($env:NIXIE_LOG_LEVEL, $env:SEAGLASS_LOG_LEVEL)
+$env:NIXIE_LOG_LEVEL = 'debug'; $env:SEAGLASS_LOG_LEVEL = 'debug'
+try {
+    $levelRun = Invoke-Gate @('-ManifestDir', $levels, '-Exe', (Join-Path $devDir 'Nixie.exe'), '-Out', (Join-Path $Out 'levels-a'), '-Python', $Python)
+    $null = Invoke-Gate @('-ManifestDir', $levels, '-Exe', (Join-Path $devDir 'Nixie.exe'), '-Out', (Join-Path $Out 'levels-b'), '-Python', $Python, '-Checks', 'fixture-level', '-JobEnv', 'NIXIE_LOG_LEVEL=info')
+}
+finally {
+    foreach ($p in @(@('NIXIE_LOG_LEVEL', $levelSaved[0]), @('SEAGLASS_LOG_LEVEL', $levelSaved[1]))) {
+        if ($null -eq $p[1]) { Remove-Item "Env:$($p[0])" -ErrorAction SilentlyContinue } else { Set-Item "Env:$($p[0])" $p[1] }
+    }
+}
+$levelSeen = @(foreach ($r in @(@('levels-a', 'fixture-level'), @('levels-a', 'fixture-level-env'), @('levels-b', 'fixture-level'))) {
+        $j = Join-Path $Out "$($r[0])\runs\$($r[1])\Classic\result.json"
+        if (Test-Path $j) { (Get-Content $j -Raw | ConvertFrom-Json).checks."$($r[1]): the log level it was given".detail } else { 'no result' }
+    })
+T 'NIXIE_LOG_LEVEL (and SEAGLASS_LOG_LEVEL) set on this PC never reaches a job; an entry''s Env or -JobEnv gives one' (
+    $levelSeen[0] -eq "log level '' ''" -and $levelSeen[1] -eq "log level 'verbose' ''" -and $levelSeen[2] -eq "log level 'info' ''" -and
+    $levelRun.Text -match "the app's log level is each check's own") ($levelSeen -join ' / ')
+
 # 13. (the review's Minor) drive.ps1's Check: a later PASS of a name never replaces its FAIL (the function itself, run here)
 $dAst = [System.Management.Automation.Language.Parser]::ParseFile([IO.Path]::GetFullPath($Drive), [ref]$tokens, [ref]$errors)
 $checkFn = $dAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Check' }, $true) | Select-Object -First 1

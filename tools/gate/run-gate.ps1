@@ -259,6 +259,15 @@ $blanked = @($read | Where-Object {
         $null -eq [Environment]::GetEnvironmentVariable($n, 'Machine') -and $null -eq [Environment]::GetEnvironmentVariable($n, 'User')
     } | Sort-Object)
 if ($blanked.Count) { Write-Host "gate: set in this shell, left out of every job (an entry's Env or -JobEnv gives one): $($blanked -join ', ')" }
+# devlogs (2026-12-06, the review's Minor): the app's log level is each check's own. NIXIE_LOG_LEVEL (and the former
+# SEAGLASS_LOG_LEVEL) is left out of every job whatever set it, the user's own variables included (the owner's PC has it for
+# the user, and the devlogs check then skipped its switch steps); an entry's Env or -JobEnv gives one on purpose
+$levelVars = @(@('NIXIE_LOG_LEVEL', 'SEAGLASS_LOG_LEVEL') | Where-Object { Test-Path -LiteralPath "Env:$_" })
+if ($levelVars.Count) {
+    Write-Host "gate: the app's log level is each check's own: $($levelVars -join ', ') left out of every job (an entry's Env or -JobEnv gives one)"
+    $blanked = @(@($blanked) + $levelVars | Sort-Object -Unique)
+}
+# end devlogs
 
 # --- the jobs --------------------------------------------------------------------------------------------------------------
 New-Item -ItemType Directory -Force $Out, (Join-Path $Out 'runs'), (Join-Path $Out 'data'), (Join-Path $Out 'jobs') | Out-Null

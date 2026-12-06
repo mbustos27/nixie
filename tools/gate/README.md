@@ -65,7 +65,9 @@ and the player's controls; settings; lifecycle).
             Settings = @()                    # run-offscreen.ps1 -Setting Name=Value
             RunArgs  = @{ WithoutMpv = $true }  # run-offscreen.ps1's other parameters: Latency, LatencyRule, WithoutMpv,
                                               # GlassFollowsActivity, TabStops, QaServer
-            Env      = @{ SS_PARTS = 'bs6' }  # environment for the run: the fake server's shapes (FAKESERVER_*), a script's parts
+            Env      = @{ SS_PARTS = 'bs6' }  # environment for the run: the fake server's shapes (FAKESERVER_*), a script's parts;
+                                              # NIXIE_LOG_LEVEL only from here or -JobEnv (the PC's own, even the
+                                              # user's, never reaches a job: devlogs and devlogs-env run both ways)
             Themes   = 'all'                  # 'all' (Classic, DriveIn, Cinematic, Editorial) or @('Cinematic')
             Sizes    = 'gate'                 # GATE_SIZES: 'gate' = 1280x720,max (the sizes that matter); 'none' (one
                                               # size: the window as it opens, maximised); or 'WxH,WxH'
