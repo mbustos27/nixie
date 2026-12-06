@@ -55,7 +55,7 @@ public sealed class SiloArtKeeperTests : IDisposable
 		public string? Find(Guid owner, string kind, string? tag, int width) => Urls.GetValueOrDefault((owner, kind));
 	}
 
-	private sealed record Seen(string Url, string? Authorization, IReadOnlyList<string> Headers);
+	private sealed record Seen(string Url, string? Authorization, IReadOnlyList<string> Headers, string? Agent = null);
 
 	private sealed class Fake
 	{
@@ -73,7 +73,8 @@ public sealed class SiloArtKeeperTests : IDisposable
 		var http = new HttpClient(new FuncHandler(request =>
 		{
 			var url = request.RequestUri!.OriginalString;
-			fake.Requests.Enqueue(new Seen(url, request.Headers.Authorization?.ToString(), [.. request.Headers.Select(h => h.Key)]));
+			fake.Requests.Enqueue(new Seen(url, request.Headers.Authorization?.ToString(), [.. request.Headers.Select(h => h.Key)],
+				request.Headers.TryGetValues("User-Agent", out var agent) ? string.Join(" ", agent) : null));
 			if (fake.Override?.Invoke(url) is { } answer)
 			{
 				return answer;
@@ -807,6 +808,213 @@ public sealed class SiloArtKeeperTests : IDisposable
 			Assert.DoesNotContain("SECRET-QUERY", l);
 			Assert.DoesNotContain("/t/p/", l);
 			Assert.DoesNotContain(Film.ToString("N"), l);
+		});
+	}
+
+	// ---- 7: 1.12.2, the 1.12.1 review's Minors and nits ----
+
+	// the first run: each picture noted under the tag "t1" (shown, never drawn: the app closed first) and the saved list written
+	private async Task FirstRun(HomeCache home, params (Guid Owner, string Url)[] pictures)
+	{
+		var (keeper, store, _, _, _) = Make(home);
+		using (keeper)
+		{
+			await keeper.ListLoaded();
+			foreach (var (owner, url) in pictures)
+			{
+				store.Urls[(owner, "Primary")] = url;
+				_ = keeper.Find(store, Server, owner, "Primary", "t1", 302);
+			}
+
+			await keeper.Save();
+		}
+
+		_now += TimeSpan.FromDays(1);
+		_serverNow = _now;
+	}
+
+	// the saved list as 1.11 and 1.12.0 wrote it: the same, without saying which addresses were signed
+	private async Task AsWrittenBefore1121()
+	{
+		var file = Assert.Single(Directory.GetFiles(Path.Combine(_folder, "Index")));
+		var text = await File.ReadAllTextAsync(file);
+		var before = System.Text.RegularExpressions.Regex.Replace(text, ",\"p\":(true|false)", "");
+		Assert.NotEqual(text, before);
+		await File.WriteAllTextAsync(file, before);
+	}
+
+	private static string OutsideGone(Guid owner) => $"{Outside}/t/p/w300/gone/{owner:N}.jpg";
+
+	[Theory]
+	[InlineData(HttpStatusCode.BadRequest, true)]
+	[InlineData(HttpStatusCode.UnprocessableEntity, true)]
+	[InlineData(HttpStatusCode.Conflict, true)]
+	[InlineData(HttpStatusCode.RequestTimeout, false)] // a timeout says nothing about the address
+	[InlineData(HttpStatusCode.TooManyRequests, false)] // nor does a pause
+	public async Task AnAddressSavedBefore1121_RefusedByAny4xx_IsSignedAgain(HttpStatusCode answer, bool signedAgain)
+	{
+		// (a) Silo's answer to its own picture's address without the signature need not be 401, 403, 404 or 410: 1.12.1 counted only those,
+		// so any other left the card blank until its page was read again
+		var home = NewHomeCache();
+		await FirstRun(home, (Film, Signed(Film, "poster", 500)));
+		await AsWrittenBefore1121();
+		var (keeper, store, fake, rereads, _) = Make(home, reread: (owner, s) => s.Urls[(owner, "Primary")] = Signed(owner, "poster", 500, sig: "fresh"));
+		using var _k = keeper;
+		fake.Override = url => url.StartsWith(Server, StringComparison.Ordinal) && !url.Contains("sig=", StringComparison.Ordinal) ? new HttpResponseMessage(answer) : null;
+		await keeper.ListLoaded();
+		var saved = keeper.Find(store, Server, Film, "Primary", "t1", 302)!;
+		Assert.Equal(Path_(Film, "poster", 500), saved);
+
+		var got = await keeper.GetBytesAsync(At(saved));
+
+		Assert.Equal(2, fake.Requests.Count); // the saved address; then the fresh one, or the same once more
+		if (signedAgain)
+		{
+			Assert.Equal("picture:" + Path_(Film, "poster", 500), Text(got));
+			Assert.Equal([Film], rereads);
+			Assert.Contains("sig=fresh", fake.Requests.Last().Url);
+		}
+		else
+		{
+			Assert.Null(got);
+			Assert.Empty(rereads);
+		}
+	}
+
+	[Fact]
+	public async Task Newer_TakesAnAddressWithNoSignature_ASavedSignedPictureSiloNowHandsOutPublic_IsDrawnFromIt_WithNoReadOfItsItem()
+	{
+		// (c) Newer()'s unsigned path: a picture saved signed (1.12.1's list says so), and this run a page's read noted its item's picture
+		// as Silo hands it out now, public on another host. 1.12.0's Newer took a signed URL only: the saved address was signed again by a
+		// read of its item, which brought the same public one, and the card stayed blank
+		var home = NewHomeCache();
+		await FirstRun(home, (Film, Signed(Film, "poster", 500)));
+		var (keeper, store, fake, rereads, _) = Make(home);
+		using var _k = keeper;
+		fake.Override = OutsideHost;
+		await keeper.ListLoaded();
+		var saved = keeper.Find(store, Server, Film, "Primary", "t1", 302)!;
+		Assert.Equal(Path_(Film, "poster", 500), saved);
+		store.Urls[(Film, "Primary")] = OutsidePoster(Film); // the page's read
+
+		Assert.Equal($"picture:/t/p/w300/{Film:N}.jpg", Text(await keeper.GetBytesAsync(At(saved))));
+		Assert.Equal(OutsidePoster(Film), Assert.Single(fake.Requests).Url);
+		Assert.Empty(rereads);
+		Assert.NotNull(await keeper.GetBytesAsync(At(saved))); // kept: drawn again from the disk
+		Assert.Single(fake.Requests);
+	}
+
+	[Fact]
+	public async Task ARefusedOutsideAddressSavedBefore1121_CostsOneReadOfItsItem_ThenNoRequestUntilANewerAddress()
+	{
+		// (c) the owner's 1.12.0 list held TMDb's addresses without saying they were public; one TMDb no longer has: asked as it is,
+		// refused, its item read once (its picture may have moved); the same address back, the card stays blank, and drawn again it asks
+		// nothing (the nit: 1.12.1 asked it again at every load); a newer address from a page's read is drawn at once
+		var home = NewHomeCache();
+		await FirstRun(home, (Film, OutsideGone(Film)));
+		await AsWrittenBefore1121();
+		var (keeper, store, fake, rereads, _) = Make(home, reread: (owner, s) => s.Urls[(owner, "Primary")] = OutsideGone(owner));
+		using var _k = keeper;
+		fake.Override = OutsideHost;
+		await keeper.ListLoaded();
+		var saved = keeper.Find(store, Server, Film, "Primary", "t1", 302)!;
+		Assert.Equal(OutsideGone(Film), saved);
+
+		Assert.Null(await keeper.GetBytesAsync(At(saved)));
+		Assert.Single(fake.Requests);
+		Assert.Equal([Film], rereads);
+
+		for (var i = 0; i < 3; i++)
+		{
+			Assert.Null(await keeper.GetBytesAsync(At(saved))); // the card drawn again (a page shown again)
+		}
+
+		Assert.Single(fake.Requests);
+		Assert.Equal([Film], rereads);
+
+		store.Urls[(Film, "Primary")] = OutsidePoster(Film);
+		Assert.Equal($"picture:/t/p/w300/{Film:N}.jpg", Text(await keeper.GetBytesAsync(At(saved))));
+		Assert.Equal(2, fake.Requests.Count);
+		Assert.Equal([Film], rereads);
+	}
+
+	[Fact]
+	public async Task ARefusedPublicAddress_IsNotAskedAgain_ForTheHold_ThenOnceMore()
+	{
+		// the nit: a refused public address was asked again at every load (one GET each, no item read)
+		var (keeper, store, fake, rereads, _) = Make();
+		using var _k = keeper;
+		fake.Override = OutsideHost;
+		store.Urls[(Film, "Primary")] = OutsideGone(Film);
+		var card = At(keeper.Find(store, Server, Film, "Primary", "t1", 302)!);
+
+		for (var i = 0; i < 4; i++)
+		{
+			Assert.Null(await keeper.GetBytesAsync(card));
+		}
+
+		Assert.Single(fake.Requests);
+		_now += SiloArtKeeper.RefusedHold - TimeSpan.FromSeconds(1);
+		Assert.Null(await keeper.GetBytesAsync(card));
+		Assert.Single(fake.Requests);
+
+		_now += TimeSpan.FromSeconds(1); // the hold is over: asked once more, and held again
+		Assert.Null(await keeper.GetBytesAsync(card));
+		Assert.Null(await keeper.GetBytesAsync(card));
+		Assert.Equal(2, fake.Requests.Count);
+
+		_now -= TimeSpan.FromHours(2); // this PC's clock set back past the refusal: asked again (never held for longer than the hold)
+		Assert.Null(await keeper.GetBytesAsync(card));
+		Assert.Equal(3, fake.Requests.Count);
+		Assert.Empty(rereads);
+	}
+
+	// a store whose first two answers for an owner are none, then the address a page's read noted while the card's load ran
+	private sealed class NotedMidLoad(Guid owner, string url) : ISiloArtwork
+	{
+		private int _asked;
+
+		public string? Find(Guid o, string kind, string? tag, int width) => o == owner && Interlocked.Increment(ref _asked) > 2 ? url : null;
+	}
+
+	[Fact]
+	public async Task AnAddressThatChangesMidLoad_IsJudgedByItsOwnKind_APublicOnesRefusalReadsNoItem()
+	{
+		// (d) open was worked out once, for the address the load began with: a saved signed picture whose item's public address a page's
+		// read noted while the load ran took that address for a signed one, and its refusal cost a read of its item
+		var home = NewHomeCache();
+		await FirstRun(home, (Film, Signed(Film, "poster", 500)));
+		var noted = new NotedMidLoad(Film, OutsideGone(Film));
+		var (keeper, store, fake, rereads, _) = Make(home, artwork: noted);
+		using var _k = keeper;
+		fake.Override = OutsideHost;
+		await keeper.ListLoaded();
+		var saved = keeper.Find(store, Server, Film, "Primary", "t1", 302)!; // the store this run knows nothing yet
+		Assert.Equal(Path_(Film, "poster", 500), saved);
+
+		Assert.Null(await keeper.GetBytesAsync(At(saved)));
+
+		Assert.Equal(OutsideGone(Film), Assert.Single(fake.Requests).Url); // the saved address never asked: the noted one, refused
+		Assert.Empty(rereads);
+	}
+
+	[Fact]
+	public async Task APictureRequest_SaysNixiesOwnUserAgent_OnSiloAndOnAnotherHost()
+	{
+		var (keeper, store, fake, _, _) = Make();
+		using var _k = keeper;
+		fake.Override = OutsideHost;
+		store.Urls[(Film, "Primary")] = Signed(Film, "poster", 500);
+		store.Urls[(Show, "Primary")] = OutsidePoster(Show);
+		Assert.NotNull(await keeper.GetBytesAsync(At(keeper.Find(store, Server, Film, "Primary", "t1", 302)!)));
+		Assert.NotNull(await keeper.GetBytesAsync(At(keeper.Find(store, Server, Show, "Primary", "t2", 302)!)));
+
+		Assert.Equal(2, fake.Requests.Count);
+		Assert.All(fake.Requests, r =>
+		{
+			Assert.Equal(SiloArtKeeper.UserAgent, r.Agent);
+			Assert.StartsWith(AppIdentity.Name + "/", r.Agent, StringComparison.Ordinal);
+			Assert.Null(r.Authorization);
 		});
 	}
 

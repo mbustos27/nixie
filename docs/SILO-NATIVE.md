@@ -196,7 +196,9 @@ app). On Jellyfin none of it runs.
 - **At the close.** The app disposes the keeper after its services stop, and the keeper writes its list then (at most
   2 s), so the pictures noted in the last seconds aren't lost.
 - **No token.** A picture's request carries no token, no Silo header and no cookie: the signature is its own
-  permission. No log line has a URL or a signature.
+  permission. No log line has a URL or a signature. 1.12.2: it says Nixie's own User-Agent, as its outside requests do
+  (`Nixie/<version> (<the repository's address>)`); the gate checks the other host saw no `x-silo-*` or `x-profile-*`
+  header, by prefix.
 - **Unsigned pictures (1.12.1).** A Silo that doesn't proxy its pictures hands them out with no signature: an item's
   as TMDb's or TVDB's own address on their host (`https://image.tmdb.org/t/p/w300/….jpg`), a collection's
   root-relative on its own (`/images/collection-templates/…`). The QA server proxies everything through its signed
@@ -206,7 +208,14 @@ app). On Jellyfin none of it runs.
   - A URL the store handed out with no signature is asked **as it is**, never signed again, and never the cause of a
     read of its item. Refused, it takes only another URL the store has for it now; else the placeholder stays.
   - The saved list notes whether each address was signed (`"p"`: true for a public one). An entry from a list written
-    before 1.12.1 can't say, so it's asked as it is first and signed again only when the server refuses it.
+    before 1.12.1 can't say, so it's asked as it is first and signed again only when the server refuses it. 1.12.2: for
+    such an address any 4xx is a refusal (Silo's answer to a missing signature need not be one of the four), but a 408 or
+    a 429, which say nothing about the address.
+  - 1.12.2: an address with no signature that was refused isn't asked again for `RefusedHold` (30 minutes; a clock set
+    back past the refusal asks once more). A card drawn again in that time takes a newer address the store has, or one
+    not known to be public is signed again; else the placeholder stays, with no request.
+  - 1.12.2: whether an address is public is worked out again each time the load's address changes (a page's read can
+    note a public one while a load runs).
   - A failed request is logged by its host and why (a status, too big, cut off, empty, or the error's kind), the
     first of each and every hundredth at Information, the rest at Debug. Never its path or query.
   - The gate's `silo111-images-outside` runs the fake with `native_art_host` `outside` (its second port as the
