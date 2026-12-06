@@ -131,9 +131,12 @@ class RuntimeLevelTest(unittest.TestCase):
         self.assertEqual(settings.dict()["mpv_log_level"], "info",
                          "the override never reaches conf.json")
 
-    def test_verbose_asks_mpv_for_debug(self):
+    def test_verbose_asks_mpv_for_v_never_debug(self):
+        """mpv's ``debug`` passes FFmpeg's request dumps (every header of
+        every request) through: a detailed run stops at ``v`` (the review's
+        Major, devlogs)."""
         self.runtime("verbose", "warn")
-        self.assertEqual(settings.mpv_log_level, "debug")
+        self.assertEqual(settings.mpv_log_level, "v")
 
     def test_a_user_who_asked_for_more_keeps_it(self):
         runtime = self.runtime("debug", "debug")
@@ -141,18 +144,22 @@ class RuntimeLevelTest(unittest.TestCase):
         self.assertEqual(runtime.log_level(), logging.DEBUG)
 
 
+def _runtime(detail, user_level=logging.INFO):
+    """A stand-in `ShimRuntime` for `apply_log_level`."""
+    runtime = mock.Mock(spec=["log_level", "log_detail", "user_log_level"])
+    runtime.log_detail = detail
+    runtime.user_log_level = user_level
+    runtime.log_level.return_value = (
+        logging.DEBUG if detail in ("debug", "verbose") else user_level)
+    return runtime
+
+
 class ApplyLogLevelTest(_LoggingCase):
     """`apply_log_level`: the file at DEBUG, stderr at the user's level,
     the header-printing loggers quiet."""
 
     def runtime(self, detail, user_level=logging.INFO):
-        runtime = mock.Mock(spec=["log_level", "log_detail",
-                                  "user_log_level"])
-        runtime.log_detail = detail
-        runtime.user_log_level = user_level
-        runtime.log_level.return_value = (
-            logging.DEBUG if detail in ("debug", "verbose") else user_level)
-        return runtime
+        return _runtime(detail, user_level)
 
     def test_a_detailed_run_writes_debug_to_the_file_not_to_stderr(self):
         self.configure()
@@ -165,12 +172,29 @@ class ApplyLogLevelTest(_LoggingCase):
         self.assertNotIn("a debug line", self.stderr.getvalue())
         self.assertIn("an info line", self.stderr.getvalue())
 
+    def test_a_detailed_run_says_so_at_debug_played_or_not(self):
+        """The file's first DEBUG line, before anything plays (the gate's
+        devlogs check opens Settings only: a backend that made no player
+        wrote no DEBUG line at all)."""
+        for detail in ("debug", "verbose"):
+            with self.subTest(detail=detail):
+                self.configure()
+                bridge_mod.apply_log_level(self.runtime(detail))
+                text = self.file_text()
+                self.assertRegex(
+                    text, r"\[\s*DEBUG\] bridge: Detailed log \(--log-level "
+                          r"%s\): this file at DEBUG, stderr at INFO, mpv at "
+                    % detail)
+                self.assertNotIn("Detailed log", self.stderr.getvalue())
+                self.close_handlers()
+
     def test_an_installed_run_is_as_before(self):
         self.configure()
         bridge_mod.apply_log_level(self.runtime(None))
         logging.getLogger("bridge.test").debug("a debug line")
         logging.getLogger("bridge.test").info("an info line")
         self.assertNotIn("a debug line", self.file_text())
+        self.assertNotIn("Detailed log", self.file_text())
         self.assertIn("an info line", self.stderr.getvalue())
         self.assertEqual(bridge_mod._stderr_handler.level, logging.NOTSET)
 
@@ -203,6 +227,84 @@ class ApplyLogLevelTest(_LoggingCase):
         text = self.file_text()
         self.assertIn("static=true", text)
         self.assertNotIn(secret, text)
+
+
+class MpvLineRedactionTest(_LoggingCase):
+    """mpv's own lines at ``v`` (the ``mpv`` logger, `mpv_log_handler`'s
+    ``prefix: text``) echo the stream headers it was given and the signed
+    links it opens: no header value and no signature reaches the file,
+    whatever they are called (the review's Major, devlogs)."""
+
+    SECRET = "SECRETVALUE1234567890abcdef"
+
+    def setUp(self):
+        super().setUp()
+        self.configure()
+        bridge_mod.apply_log_level(_runtime("debug"))
+
+    def logged(self, line, logger="mpv"):
+        """What this one line wrote to the file (each subtest its own)."""
+        before = len(self.file_text())
+        logging.getLogger(logger).debug(line)
+        written = self.file_text()[before:]
+        self.assertTrue(written.strip(), "nothing written for %r" % line)
+        return written
+
+    def test_no_header_value_and_no_signature(self):
+        s = self.SECRET
+        lines = [
+            'cplayer: Set property: http-header-fields=["X-Stream-Key: %s"]'
+            ' -> 1' % s,
+            'cplayer: Set property: http-header-fields=["X-Silo-Stream-Token:'
+            ' %s","X-Other: %s"] -> 1' % (s, s),
+            "cplayer: Setting option 'http-header-fields' = 'X-Stream-Key: "
+            "%s' (flags = 4)" % s,
+            "cplayer: Setting option 'http-header-fields' = 'Authorization: "
+            'MediaBrowser Client="Nixie", Token="%s"\' (flags = 4)' % s,
+            "ffmpeg: Opening 'https://cdn.example/seg/1.ts?exp=1765000000&"
+            "sig=%s' for reading" % s,
+            "ffmpeg: Opening 'https://cdn.example/seg/1.ts?signature=%s' for "
+            "reading" % s,
+            "cplayer: Playing: https://silo.example/api/v2/stream/s-1/"
+            "master.m3u8?exp=1765000000&sig=%s" % s,
+            "cplayer: Run command: loadfile, flags=64, args=[url=\"https://"
+            "silo.example/api/v2/stream/s-1?exp=1765000000&sig=%s\"]" % s,
+            "stream: stream-open: https://cdn.example/v.mp4?X-Amz-Signature="
+            "%s&X-Amz-Expires=300" % s,
+            "ffmpeg: X-Stream-Key: %s" % s,
+            "ffmpeg/demuxer: Authorization: Bearer-ish %s" % s,
+        ]
+        for line in lines:
+            with self.subTest(line=line):
+                text = self.logged(line)
+                self.assertNotIn(s, text)
+        self.assertIn(proto._REDACTED, self.file_text())
+
+    def test_header_names_and_url_paths_stay(self):
+        text = self.logged(
+            'cplayer: Set property: http-header-fields=["X-Stream-Key: %s",'
+            '"X-Other: b"] -> 1' % self.SECRET)
+        self.assertIn("http-header-fields=[X-Stream-Key: REDACTED, "
+                      "X-Other: REDACTED]", text)
+        text = self.logged("ffmpeg: Opening 'https://cdn.example/seg/1.ts?"
+                           "exp=1&sig=%s' for reading" % self.SECRET)
+        self.assertIn("Opening 'https://cdn.example/seg/1.ts?REDACTED' for "
+                      "reading", text)
+
+    def test_any_logger_loses_a_header_fields_value_and_a_signature(self):
+        s = self.SECRET
+        for line in ('set http-header-fields=["X-Stream-Key: %s"]' % s,
+                     "GET /seg/1.ts?exp=1&sig=%s" % s,
+                     "GET /seg/1.ts?signature=%s" % s,
+                     "refresh_token=%s" % s):
+            with self.subTest(line=line):
+                self.assertNotIn(s, self.logged(line, "bridge.test"))
+
+    def test_what_is_no_credential_stays(self):
+        for line in ("cplayer: Set property: volume=80 -> 1",
+                     "cplayer: could not clear http-header-fields"):
+            with self.subTest(line=line):
+                self.assertIn(line, self.logged(line))
 
 
 class KeptLogsTest(_LoggingCase):
@@ -252,6 +354,38 @@ class KeptLogsTest(_LoggingCase):
         self.assertIn("the other window's line", text)
         self.assertIn("this run", text)
 
+    @unittest.skipUnless(os.name == "nt", "Windows keeps an open file")
+    def test_a_held_file_loses_no_kept_log_over_several_starts(self):
+        """The review's Major (devlogs): with the current log held, the
+        older ones were shifted (and the oldest deleted) before the move
+        that failed, so each start lost one. Now nothing moves unless the
+        current log could, over any number of starts."""
+        for n in range(1, 6):
+            self.write("%s.%d" % (self.log_path, n), "run -%d" % n)
+        holder = open(self.log_path, "a", encoding="utf-8")
+        self.addCleanup(holder.close)
+        holder.write("run 0")
+        holder.flush()
+        for start in range(5):
+            with self.subTest(start=start):
+                self.assertFalse(bridge_mod.keep_earlier_logs(self.log_path))
+                for n in range(1, 6):
+                    with open("%s.%d" % (self.log_path, n),
+                              encoding="utf-8") as fh:
+                        self.assertEqual(fh.read(), "run -%d" % n)
+                self.assertEqual(
+                    sorted(os.listdir(self.folder)),
+                    sorted(["mpv-backend.log"] + ["mpv-backend.log.%d" % n
+                                                  for n in range(1, 6)]))
+        holder.close()
+        self.assertTrue(bridge_mod.keep_earlier_logs(self.log_path))
+        with open(self.log_path + ".1", encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), "run 0")
+        with open(self.log_path + ".5", encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), "run -4")
+        self.assertFalse(os.path.exists(self.log_path))
+        self.assertFalse(os.path.exists(self.log_path + ".moving"))
+
 
 class CappedFileTest(_LoggingCase):
     """One run's file stops taking lines below WARNING at its cap."""
@@ -278,6 +412,29 @@ class CappedFileTest(_LoggingCase):
         self.assertEqual(text.count("only warnings and errors"), 1)
         self.assertNotIn("an info line after the cap", text)
         self.assertIn("an error after the cap", text)
+
+    def test_at_the_cap_nothing_more_warnings_included(self):
+        """The review's Nit (devlogs): past the cap warnings went on with no
+        limit; now the file stops at its cap and says so once."""
+        handler = bridge_mod.CappedFileHandler(self.log_path, mode="w",
+                                               cap=400)
+        handler.setFormatter(logging.Formatter("%(levelname)s %(message)s"))
+        logger = logging.getLogger("bridge.capped2")
+        logger.propagate = False
+        logger.setLevel(logging.DEBUG)
+        logger.addHandler(handler)
+        self.addCleanup(logger.removeHandler, handler)
+        self.addCleanup(handler.close)
+        self.addCleanup(setattr, logger, "propagate", True)
+        for n in range(200):
+            logger.error("an error line %03d", n)
+        handler.flush()
+        with open(self.log_path, encoding="utf-8") as fh:
+            text = fh.read()
+        self.assertLess(text.count("an error line"), 30)
+        self.assertNotIn("an error line 199", text)
+        self.assertEqual(text.count("nothing more is written"), 1)
+        self.assertLess(os.path.getsize(self.log_path), 400 + 200)
 
 
 if __name__ == "__main__":

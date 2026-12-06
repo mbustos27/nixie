@@ -241,22 +241,23 @@ Settings, logs and the journal go to `%LOCALAPPDATA%\Nixie`. For a separate data
 ### Detailed logs
 
 A detailed log adds Debug lines: each server request by its path, status, time and size (never its query, headers or
-body), each page shown, each key or click that acts, mpv's `v` messages, and the backend at DEBUG. Each line also ends
-with the class that wrote it and its thread (` {JellyfinClient t7}`). Every run, detailed or not, starts its log with a
-`[run]` line: the version, the log level and why, the Windows build, the display and the themes.
+body), each page shown, each key or click that acts, mpv's `v` messages (with no link's query and no header's value),
+and the backend at DEBUG. Each line also ends with the class that wrote it and its thread (` {JellyfinClient t7}`).
+Every run, detailed or not, starts its log with a `[run]` line: the version, the log level and why, the Windows build,
+the display and the themes.
 
 It is on in a dev build (`run-dev.ps1`, Debug), with `--data-dir` or `FLUENTFIN_MPV_DATA_DIR`, with **Settings → About →
 Detailed logs**, or with the user environment variable `NIXIE_LOG_LEVEL`:
 
 - `debug`: the detailed log, in any build, release included;
-- `verbose`: that and Verbose lines, and mpv's `debug` messages;
+- `verbose`: that and Verbose lines;
 - `info`: the usual log, even in a dev build.
 
 While `NIXIE_LOG_LEVEL` is set, the switch shows its choice and can't change it.
 
 The files are in `%LOCALAPPDATA%\Nixie\Logs`, or `<data folder>\Logs`:
 
-- `log<date>.txt`: the app's. A detailed run starts a new file at 50 MB and keeps 34 of them.
+- `log<date>.txt`: the app's. A new file each day and at 50 MB, whenever detailed logs are turned on; 34 are kept.
 - `mpv-backend.log`: the backend's. The last five runs are kept as `.1` to `.5`, each at most 50 MB.
 
 In use, the two grow by about 5 MB an hour, so a day of a few hours' use costs 10 to 20 MB. All of it stays under

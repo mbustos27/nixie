@@ -16,13 +16,13 @@ namespace FluentFin.Services;
 public static class NixieLogging
 {
 	/// <summary>
-	/// devlogs: a detailed run's file: a new one at 50 MB, and at most <see cref="DetailedFilesKept"/> kept: 1.7 GB, and the backend's
-	/// six logs of at most 50 MB each (docs/BRIDGE.md §1) bring the whole to about 2 GB on a PC that runs it every day.
+	/// devlogs: every run's file: a new one at 50 MB (and each day), and at most <see cref="FilesKept"/> kept: 1.7 GB, and the backend's
+	/// six logs of at most 50 MB each (docs/BRIDGE.md §1) bring the whole to about 2 GB on a PC that runs a detailed log every day.
 	/// </summary>
-	public const long DetailedFileBytes = 50L * 1024 * 1024;
+	public const long FileBytes = 50L * 1024 * 1024;
 
-	/// <summary>devlogs: how many of the app's log files a detailed run keeps.</summary>
-	public const int DetailedFilesKept = 34;
+	/// <summary>devlogs: how many of the app's log files are kept.</summary>
+	public const int FilesKept = 34;
 
 	/// <summary>devlogs: the level the app's log writes from now; Settings' switch moves it (<see cref="Follow"/>).</summary>
 	public static LoggingLevelSwitch Level { get; } = new(LogEventLevel.Information);
@@ -59,11 +59,12 @@ public static class NixieLogging
 	}
 
 	/// <summary>
-	/// devlogs: the app's log, to <paramref name="file"/> (daily files, <c>log20261206.txt</c>) at <see cref="Level"/>. A run detailed at
-	/// its start rolls to a new file at <see cref="DetailedFileBytes"/> and keeps <see cref="DetailedFilesKept"/>; an installed run keeps
-	/// Serilog's defaults, as before (31 files of at most 1 GB, which also bounds a day the switch turned on).
+	/// devlogs: the app's log, to <paramref name="file"/> (daily files, <c>log20261206.txt</c>) at <see cref="Level"/>. Every run's file,
+	/// detailed at its start or not, rolls to a new one at <see cref="FileBytes"/> and keeps <see cref="FilesKept"/>: a run whose switch
+	/// is turned on midway is bound as a detailed one is (the review's Minor: an installed run's one file a day took up to 1 GB, and then
+	/// Serilog dropped every line). <paramref name="fileBytes"/>: tests, a smaller file.
 	/// </summary>
-	public static Logger CreateLogger(string file, LogDetail detail, LoggingLevelSwitch? level = null)
+	public static Logger CreateLogger(string file, LogDetail detail, LoggingLevelSwitch? level = null, long fileBytes = FileBytes)
 	{
 		level ??= Level; // (tests: their own)
 		Follow(detail, level);
@@ -72,9 +73,7 @@ public static class NixieLogging
 			.Enrich.FromLogContext()
 			.Enrich.With<ThreadEnricher>();
 		var formatter = new RedactingLogFormatter(() => level.MinimumLevel <= LogEventLevel.Debug); // Nixie 1.2.0: no token in the log
-		return (detail.Current.Detailed
-			? configuration.WriteTo.File(formatter, file, LogEventLevel.Verbose, rollingInterval: RollingInterval.Day,
-				fileSizeLimitBytes: DetailedFileBytes, rollOnFileSizeLimit: true, retainedFileCountLimit: DetailedFilesKept)
-			: configuration.WriteTo.File(formatter, file, LogEventLevel.Debug, rollingInterval: RollingInterval.Day)).CreateLogger();
+		return configuration.WriteTo.File(formatter, file, LogEventLevel.Verbose, rollingInterval: RollingInterval.Day,
+			fileSizeLimitBytes: fileBytes, rollOnFileSizeLimit: true, retainedFileCountLimit: FilesKept).CreateLogger();
 	}
 }

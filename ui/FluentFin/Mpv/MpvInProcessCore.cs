@@ -208,7 +208,7 @@ internal sealed unsafe class MpvInProcessCore : IDisposable
 							continue;
 						}
 
-						_logger.Log(Core.NixieLogLevel.OfMpv(level, _detailed), "mpv [{Prefix}] {Level}: {Text}", Libmpv.Utf8(m->Prefix), level, BridgeRedaction.Redact(Libmpv.Utf8(m->Text)?.TrimEnd() ?? ""));
+						_logger.Log(Core.NixieLogLevel.OfMpv(level, _detailed), "mpv [{Prefix}] {Level}: {Text}", Libmpv.Utf8(m->Prefix), level, BridgeRedaction.RedactMpv(Libmpv.Utf8(m->Text)?.TrimEnd() ?? "")); // devlogs: a URL's query, a header's value never
 						continue;
 
 					case Libmpv.EventIdPropertyChange:

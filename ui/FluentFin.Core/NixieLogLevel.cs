@@ -24,13 +24,11 @@ public sealed record LogLevelChoice(LogLevel Level, string Why, bool SetByEnviro
 		_ => null,
 	};
 
-	/// <summary>What the in-process mpv asks mpv for (<c>mpv_request_log_messages</c>): "warn" as before, "v", or "debug".</summary>
-	public string MpvLevel => Level switch
-	{
-		<= LogLevel.Trace => "debug",
-		LogLevel.Debug => "v",
-		_ => "warn",
-	};
+	/// <summary>
+	/// What the in-process mpv asks mpv for (<c>mpv_request_log_messages</c>): "warn" as before, or "v" in a detailed run, Verbose
+	/// too: never "debug", where FFmpeg writes each request's headers (a Silo plan's stream headers among them; the review's Major).
+	/// </summary>
+	public string MpvLevel => Level <= LogLevel.Debug ? "v" : "warn";
 }
 
 /// <summary>devlogs: <see cref="LogLevelChoice"/>'s decision, the switch read before the settings service exists, and mpv's levels.</summary>

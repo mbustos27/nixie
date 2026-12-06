@@ -521,9 +521,9 @@ class ShimRuntime:
         return settings
 
     def _apply_log_detail(self):
-        """devlogs: a detailed run asks mpv for more (``v``, or ``debug``
-        for "verbose") unless the user's own ``mpv_log_level`` already asks
-        for as much; never written to ``conf.json`` (`_override`)."""
+        """devlogs: a detailed run asks mpv for more (``v``, never ``debug``:
+        `DETAIL_MPV_LEVELS`) unless the user's own ``mpv_log_level`` already
+        asks for as much; never written to ``conf.json`` (`_override`)."""
         from .conf import settings
         from .log_utils import _level
 
@@ -3863,8 +3863,8 @@ def parse_args(argv=None):
     # fluentfin-mpv (devlogs, 2026-12-06): docs/BRIDGE.md section 1
     parser.add_argument("--log-level", choices=("info", "debug", "verbose"),
                         help="a detailed log: the log file at DEBUG and mpv "
-                             "at v (debug) or debug (verbose); stderr keeps "
-                             "the level it would have had")
+                             "at v (never debug); stderr keeps the level it "
+                             "would have had")
     return parser.parse_args(argv)
 
 
@@ -3880,7 +3880,9 @@ def preseed_shim_args(config_dir):
 
 # fluentfin-mpv (devlogs, 2026-12-06): docs/BRIDGE.md section 1.
 #: ``--log-level`` -> what mpv is asked for (`ShimRuntime._apply_log_detail`).
-DETAIL_MPV_LEVELS = {"debug": "v", "verbose": "debug"}
+#: Never above ``v`` (the review's Major, devlogs): at mpv's ``debug`` FFmpeg
+#: writes each request's headers, a Silo plan's stream headers among them.
+DETAIL_MPV_LEVELS = {"debug": "v", "verbose": "v"}
 
 #: The earlier runs' log files kept beside ``--log-file`` (``.1`` to ``.5``).
 BACKEND_LOGS_KEPT = 5
@@ -3901,10 +3903,19 @@ def keep_earlier_logs(path, keep=BACKEND_LOGS_KEPT):
     """``path`` becomes ``path.1``, ``.1`` becomes ``.2`` ... up to ``.keep``
     (the oldest is dropped), so a restart keeps the run before it. False when
     ``path`` could not be moved (another backend still writes it): the caller
-    appends to it then. Never raises."""
+    appends to it then, and no kept log was touched. Never raises.
+
+    The review's Major (devlogs): the one move that can fail goes first, to
+    a name of its own; the kept logs shift only once it worked. Shifting
+    first lost one kept log for every start beside a held file."""
+    moving = path + ".moving"
     try:
         if not os.path.exists(path):
             return True
+        os.replace(path, moving)
+    except OSError:
+        return False
+    try:
         oldest = "%s.%d" % (path, keep)
         if os.path.exists(oldest):
             os.remove(oldest)
@@ -3912,40 +3923,53 @@ def keep_earlier_logs(path, keep=BACKEND_LOGS_KEPT):
             older = "%s.%d" % (path, n)
             if os.path.exists(older):
                 os.replace(older, "%s.%d" % (path, n + 1))
-        os.replace(path, path + ".1")
-        return True
     except OSError:
-        return False
+        pass  # a kept log another program holds stays where it is
+    try:
+        if not os.path.exists(path + ".1"):
+            os.replace(moving, path + ".1")
+    except OSError:
+        pass  # left as .moving: the next start's own move replaces it
+    return True
 
 
 class CappedFileHandler(logging.FileHandler):
-    """A log file that stops taking lines below WARNING once it reaches
-    ``cap`` bytes, and says so once: a detailed run's backend log can't fill
-    a disk, and a crash at the end of a long run still lands in it."""
+    """A log file of at most ``cap`` bytes: past ``cap`` less a tenth (at
+    most 5 MB) it takes only warnings and errors, so a crash at the end of a
+    long run still lands in it, and at ``cap`` nothing more; each step says
+    so once. A detailed run's backend log can't fill a disk, warnings
+    included (the review's Nit, devlogs)."""
 
     def __init__(self, filename, mode="a", cap=LOG_FILE_CAP,
                  encoding="utf-8"):
         super().__init__(filename, mode=mode, encoding=encoding)
         self.cap = cap
-        self.full = False
+        self.detail_cap = cap - min(cap // 10, 5 * 1024 * 1024)
+        self.full = False   # past detail_cap: warnings and errors only
+        self.closed_for_good = False   # at cap: nothing
+
+    def _note(self, message):
+        super().emit(logging.LogRecord(
+            "bridge.log", logging.WARNING, __file__, 0, message, None, None))
 
     def emit(self, record):
-        if self.full and record.levelno < logging.WARNING:
+        if self.closed_for_good or (
+                self.full and record.levelno < logging.WARNING):
             return
         super().emit(record)
-        if self.full:
-            return
         try:
             size = self.stream.tell() if self.stream is not None else 0
         except (OSError, ValueError):
             return
         if size >= self.cap:
+            self.closed_for_good = True
+            self._note("The log file reached %d MB: nothing more is written "
+                       "to it this run." % (self.cap // (1024 * 1024)))
+        elif size >= self.detail_cap and not self.full:
             self.full = True
-            note = logging.LogRecord(
-                "bridge.log", logging.WARNING, __file__, 0,
-                "The log file reached %d MB: only warnings and errors are "
-                "written from here.", (self.cap // (1024 * 1024),), None)
-            super().emit(note)
+            self._note("The log file reached %d MB: only warnings and errors "
+                       "are written from here." %
+                       (self.detail_cap // (1024 * 1024)))
 
 
 def configure_logging(log_file=None, level=logging.INFO):
@@ -3988,11 +4012,18 @@ def apply_log_level(runtime):
     root.setLevel(level)
     for name, quiet in QUIET_LOGGERS.items():
         logging.getLogger(name).setLevel(max(quiet, level))
+    detailed = getattr(runtime, "log_detail", None) in DETAIL_MPV_LEVELS
+    user_level = getattr(runtime, "user_log_level", logging.INFO)
     if _stderr_handler is not None:
-        detailed = getattr(runtime, "log_detail", None) in DETAIL_MPV_LEVELS
-        _stderr_handler.setLevel(
-            getattr(runtime, "user_log_level", logging.INFO) if detailed
-            else logging.NOTSET)
+        _stderr_handler.setLevel(user_level if detailed else logging.NOTSET)
+    if detailed:
+        # devlogs (the review round): the file's first DEBUG line, in every
+        # detailed run, played or not, so a reader sees the level took
+        from .conf import settings
+        log.debug("Detailed log (--log-level %s): this file at DEBUG, "
+                  "stderr at %s, mpv at %s", runtime.log_detail,
+                  logging.getLevelName(user_level),
+                  getattr(settings, "mpv_log_level", "?"))
 
 
 def install_excepthooks():

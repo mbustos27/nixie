@@ -53,10 +53,11 @@ public sealed partial class DetailedLogTests : IDisposable
 	private static partial Regex Origin();
 
 	// the app's log made as App makes it, behind Microsoft.Extensions.Logging as App's host has it (NixieLogging.OnlyNixiesLog)
-	private (ILoggerFactory Factory, ServiceProvider Services, string File) MakeLog(LogDetail detail, LoggingLevelSwitch level)
+	private (ILoggerFactory Factory, ServiceProvider Services, string File) MakeLog(LogDetail detail, LoggingLevelSwitch level,
+		long fileBytes = NixieLogging.FileBytes)
 	{
 		var file = Path.Combine(_folder, "log.txt");
-		Serilog.Log.Logger = NixieLogging.CreateLogger(file, detail, level);
+		Serilog.Log.Logger = NixieLogging.CreateLogger(file, detail, level, fileBytes);
 		var services = new ServiceCollection().AddLogging(NixieLogging.OnlyNixiesLog).BuildServiceProvider();
 		return (services.GetRequiredService<ILoggerFactory>(), services, file);
 	}
@@ -138,6 +139,33 @@ public sealed partial class DetailedLogTests : IDisposable
 		Assert.Matches(Origin(), Assert.Single(lines, l => l.Contains("after the switch", StringComparison.Ordinal)));
 		Assert.DoesNotContain(lines, l => l.Contains("switched off again", StringComparison.Ordinal));
 		Assert.DoesNotMatch(Origin(), Assert.Single(lines, l => l.Contains("an info line after", StringComparison.Ordinal)));
+	}
+
+	[Fact]
+	public void AnInstalledRun_TurnedOnMidway_RollsItsFileAtTheLimit_AndLosesNoLine()
+	{
+		// the review's Minor: an installed run had one file a day with no size roll (Serilog's 1 GB, then every line dropped), so a
+		// switch turned on midway wrote past the detailed bound. Every run now rolls at the limit (here 4 KB) and keeps the kept count.
+		const long limit = 4096;
+		var detail = new LogDetail(NoEnv, debugBuild: false, dataDir: false, switchOn: false); // an installed run
+		var (factory, services, _) = MakeLog(detail, new LoggingLevelSwitch(), limit);
+		using (services)
+		{
+			var log = factory.CreateLogger<DetailedLogTests>();
+			log.LogInformation("before the switch");
+			detail.SwitchTo(true);
+			for (var n = 0; n < 200; n++)
+			{
+				log.LogDebug("a detailed line {N:000} with some words to fill the file up quickly", n);
+			}
+		}
+
+		var files = Directory.GetFiles(_folder, "log*.txt");
+		Assert.True(files.Length >= 4, $"{files.Length} file(s): the log never rolled");
+		Assert.All(files, f => Assert.True(new FileInfo(f).Length <= limit + 256, /* Serilog checks before a line, so one line past it */ $"{Path.GetFileName(f)}: {new FileInfo(f).Length} bytes"));
+		var lines = Lines();
+		Assert.Single(lines, l => l.Contains("a detailed line 199 ", StringComparison.Ordinal)); // the last line written, kept
+		Assert.Equal(200, lines.Count(l => l.Contains("a detailed line ", StringComparison.Ordinal)));
 	}
 
 	[Fact]
@@ -256,7 +284,7 @@ public sealed partial class DetailedLogTests : IDisposable
 	public void TheBound_OnAPCThatRunsItEveryDay_IsAbout2GB()
 	{
 		const long backend = 6L * 50 * 1024 * 1024; // mpv-backend.log and its five kept (docs/BRIDGE.md §1)
-		Assert.True(NixieLogging.DetailedFileBytes * NixieLogging.DetailedFilesKept + backend <= 2L * 1024 * 1024 * 1024);
+		Assert.True(NixieLogging.FileBytes * NixieLogging.FilesKept + backend <= 2L * 1024 * 1024 * 1024);
 	}
 
 	// ---- the backend's --log-level (docs/BRIDGE.md §1)
@@ -297,6 +325,9 @@ public sealed partial class DetailedLogTests : IDisposable
 		var core = Code("Mpv", "MpvInProcessCore.cs");
 		Assert.Contains("Libmpv.mpv_request_log_messages(ctx, log?.MpvLevel ?? \"warn\");", core, StringComparison.Ordinal);
 		Assert.Contains("_logger.Log(Core.NixieLogLevel.OfMpv(level, _detailed), ", core, StringComparison.Ordinal);
+		// the review's Major: each of mpv's lines without a URL's query or a header's value (BridgeRedaction.RedactMpv), the old Redact gone
+		Assert.Contains("BridgeRedaction.RedactMpv(Libmpv.Utf8(m->Text)", core, StringComparison.Ordinal);
+		Assert.DoesNotContain("BridgeRedaction.Redact(Libmpv.Utf8(m->Text)", core, StringComparison.Ordinal);
 		Assert.Contains("logLevel: logDetail?.Current.BackendLevel", Code("Mpv", "WindowsMpvBackendLauncher.cs"), StringComparison.Ordinal);
 	}
 

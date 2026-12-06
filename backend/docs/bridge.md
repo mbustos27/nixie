@@ -13,11 +13,14 @@ switches off to do so.
 `mpv.conf`, `input.conf`, scripts and shader packs, never shared with a
 standalone shim or an upstream FluentFin install. `--log-file` is written
 in addition to stderr; each start moves the last one to `.1` (up to `.5`,
-`keep_earlier_logs`), or appends when another backend still has it open,
-and one run's file takes only WARNING and up past 50 MB
+`keep_earlier_logs`: the current file first, the older ones only if that
+worked), or appends when another backend still has it open, and one run's
+file takes only WARNING and up from 45 MB and nothing from 50 MB
 (`CappedFileHandler`). `--log-level` (a detailed UI log; never read from the
-environment) puts the file at DEBUG and asks mpv for `v` (`verbose`: mpv's
-`debug`) through `_apply_log_detail`, never saved to `conf.json`; stderr keeps
+environment) puts the file at DEBUG and asks mpv for `v`, never `debug`
+(FFmpeg's request headers), through `_apply_log_detail`, never saved to
+`conf.json`; the `mpv` logger's lines lose every URL's query and header
+value (`RedactingFormatter`, `redact_mpv`); stderr keeps
 the user's level, and `QUIET_LOGGERS` keeps the apiclient's headers and
 bodies and urllib3's query strings out. `--dev` adds `play_file`.
 

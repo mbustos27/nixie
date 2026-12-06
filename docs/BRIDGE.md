@@ -19,16 +19,18 @@ file is the contract both sides build against. Change it here first, then on bot
   `tools\release`). **argv and the environment carry no secrets.**
 - <!-- devlogs --> `--log-level` (2026-12-06): passed by a UI whose own log is detailed (a dev build, a data folder of
   its own, `NIXIE_LOG_LEVEL`, or Settings > About > Detailed logs; README "Detailed logs"), never by an installed run
-  with none of them. `debug`: the backend's log file at DEBUG and mpv's messages from `v`; `verbose`: the same with mpv
-  at `debug` (its per-frame chatter still left out). Either way the apiclient's, `requests`' and `urllib3`'s loggers
-  stay at INFO or above (their debug lines carry request headers, bodies and query strings), and **stderr keeps the
-  level it would have had without the flag**, so the UI's copy of it is unchanged. `info`, or no flag, is today's
-  level (`mpv_log_level` in `conf.json`).
+  with none of them. `debug` and `verbose`: the backend's log file at DEBUG and mpv's messages from `v`, never mpv's
+  `debug` (FFmpeg's request dumps there carry every header); the file's first DEBUG line names these levels, whether
+  anything plays or not. mpv's own lines lose every URL's query and every header value (`http-header-fields` keeps
+  only its names; the UI's in-process mpv does the same). Either way the apiclient's, `requests`' and `urllib3`'s
+  loggers stay at INFO or above (their debug lines carry request headers, bodies and query strings), and **stderr
+  keeps the level it would have had without the flag**, so the UI's copy of it is unchanged. `info`, or no flag, is
+  today's level (`mpv_log_level` in `conf.json`).
 - `--log-file`: opened afresh at each start, after the earlier ones are kept: `mpv-backend.log` becomes
   `mpv-backend.log.1`, and so on up to `.5` (the oldest is dropped), in every run, so a restart no longer wipes the
-  run before it. When the file can't be moved (another window's backend still writes it), this run appends to it
-  instead. One run's file stops taking lines below WARNING at 50 MB (one line says so), so the backend's logs stay
-  under about 300 MB. <!-- end devlogs -->
+  run before it. The current file is moved first; when it can't be (another window's backend still writes it),
+  nothing is shifted or dropped and this run appends to it instead. One run's file takes only WARNING and up from
+  45 MB and nothing at all from 50 MB (one line says each), so the backend's logs stay under about 300 MB. <!-- end devlogs -->
 - Config dir: `%LOCALAPPDATA%\Nixie\mpv-backend\` (the UI passes it as `--config-dir`) — the shim's `conf.json`,
   `mpv.conf`, `input.conf`, shader packs live there. It is separate from a standalone
   jellyfin-mpv-shim install so the two never share a lock, credentials or settings.

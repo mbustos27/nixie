@@ -387,11 +387,17 @@ public partial class SettingsViewModel(ISettings settings, IMpvBackend mpvBacken
 	/// <summary>False when <c>NIXIE_LOG_LEVEL</c> decides this run's level.</summary>
 	public bool DetailedLogsChangeable => logDetail?.Current.SetByEnvironment != true;
 
-	/// <summary>The switch's description: its words, and why it can't change things when it can't.</summary>
+	/// <summary>What the switch adds for a copy that keeps the fuller log whatever it says (a dev build, a test copy).</summary>
+	public const string DetailedAnywayText = "This copy of Nixie keeps the fuller log either way.";
+
+	/// <summary>
+	/// The switch's description: its words, and why it can't change things when it can't. A copy detailed anyway is a dev build or a
+	/// test copy (a data folder of its own): words that fit both (the review's Nit, devlogs).
+	/// </summary>
 	public string DetailedLogsDescription => logDetail switch
 	{
 		{ Current.SetByEnvironment: true } => $"{DetailedLogsText} Set on this PC by {NixieLogLevel.Variable}.",
-		{ DetailedAnyway: true } => $"{DetailedLogsText} A test copy keeps the fuller log either way.",
+		{ DetailedAnyway: true } => $"{DetailedLogsText} {DetailedAnywayText}",
 		_ => DetailedLogsText,
 	};
 	// end devlogs

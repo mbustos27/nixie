@@ -736,7 +736,41 @@ _MIN_SECRET = 6
 
 _REDACTED = "REDACTED"
 
+# fluentfin-mpv (devlogs, 2026-12-06; the review's Major): mpv's
+# ``http-header-fields`` as its ``v`` level echoes it (``Set property:
+# http-header-fields=["X-Stream-Key: ..."]``, ``Setting option
+# 'http-header-fields' = '...'``): a Silo plan's stream headers, a server's
+# Authorization. Only the names are kept; nothing of a value is.
+_HEADER_FIELDS = re.compile(
+    r'(?i)(http[-_]header[-_]fields["\']?\s*[:=]\s*)([^\r\n]*)')
+_HEADER_NAME = re.compile(r'^\s*[\[(]?\s*["\']?\s*([A-Za-z][A-Za-z0-9-]*)\s*:')
+
+
+def _header_names_only(match):
+    names = []
+    for part in match.group(2).split(","):
+        found = _HEADER_NAME.match(part)
+        if found:
+            names.append("%s: %s" % (found.group(1), _REDACTED))
+    return "%s[%s]" % (match.group(1), ", ".join(names))
+
+
+#: A URL's whole query, in a line of mpv's own (`RedactingFormatter`): what
+#: mpv opens can be signed in any parameter (``sig=``, ``exp=``, a CDN's).
+_URL_QUERY = re.compile(
+    r'(?i)\b([a-z][a-z0-9+.-]*://[^\s\'"?#<>\]]*)\?[^\s\'"<>\]]*')
+
+#: A header line of FFmpeg's (``ffmpeg: X-Stream-Key: ...``), which mpv's
+#: ``debug`` level (a user's own ``mpv_log_level``) prints per request; also
+#: after the formatter's own ``time [level] mpv:`` start.
+_FFMPEG_HEADER = re.compile(
+    r'(?<![\w/.-])(ffmpeg(?:/[\w-]+)?:\s*[A-Za-z][A-Za-z0-9-]*:\s*)\S.*$',
+    re.MULTILINE)
+# end fluentfin-mpv (devlogs)
+
 _PATTERNS = (
+    # devlogs: mpv's http-header-fields, the names only (before the rest)
+    (_HEADER_FIELDS, _header_names_only),
     # Quoted key/value pairs: JSON ("accessToken": "x"), a dict repr
     # ('X-Emby-Token': 'x'), with escaped quotes inside the value allowed.
     (re.compile(r'(?i)(["\']?(?:access_?token|x-emby-token|'
@@ -809,10 +843,27 @@ def redact(text):
 
 class RedactingFormatter(logging.Formatter):
     """Formats the whole record -- message, arguments, traceback -- and only
-    then redacts, so no field can carry a token past it."""
+    then redacts, so no field can carry a token past it. devlogs: a line of
+    mpv's own (the ``mpv`` logger) also loses every URL's query and FFmpeg's
+    header values, whatever their names."""
 
     def format(self, record):
-        return redact(super().format(record))
+        text = super().format(record)
+        if record.name == "mpv" or record.name.startswith("mpv."):
+            text = redact_mpv(text)
+        return redact(text)
+
+
+def redact_mpv(text):
+    """devlogs: one of mpv's log lines with every URL's query and every
+    header value of FFmpeg's masked (then `redact` as for any line)."""
+    try:
+        text = _URL_QUERY.sub(lambda m: "%s?%s" % (m.group(1), _REDACTED),
+                              str(text))
+        text = _FFMPEG_HEADER.sub(lambda m: m.group(1) + _REDACTED, text)
+        return redact(text)
+    except Exception:
+        return "<unloggable>"
 
 
 # ---------------------------------------------------------------------------

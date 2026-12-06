@@ -38,7 +38,7 @@ if ($dlSwitch) {
     Check "$dlId [$dlTag]: the switch is on screen, named for Narrator" (-not $dlSwitch.Current.IsOffscreen -and $dlRect.Width -gt 0 -and $dlSwitch.Current.Name -eq 'Detailed logs') "'$($dlSwitch.Current.Name)' at $([int]$dlRect.X),$([int]$dlRect.Y) $([int]$dlRect.Width)x$([int]$dlRect.Height)"
     $dlText = Find-Ui -Name $dlWords -Contains -Type 'Text'
     Check "$dlId [$dlTag]: the card says what it does, on screen" ($dlText -and -not $dlText.Current.IsOffscreen) $(if ($dlText) { $dlText.Current.Name } else { 'not found' })
-    $dlNote = if (-not $dlText) { '' } elseif ($dlByEnv) { 'Set on this PC by NIXIE_LOG_LEVEL.' } else { 'A test copy keeps the fuller log either way.' }
+    $dlNote = if (-not $dlText) { '' } elseif ($dlByEnv) { 'Set on this PC by NIXIE_LOG_LEVEL.' } else { 'This copy of Nixie keeps the fuller log either way.' }
     Check "$dlId [$dlTag]: and why it can't make this copy's log less detailed" ($dlText -and $dlText.Current.Name.Contains($dlNote)) $(if ($dlText) { $dlText.Current.Name } else { '' })
     Shot "$dlTag-devlogs-settings"
     if ($dlByEnv) {

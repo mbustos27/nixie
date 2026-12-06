@@ -57,9 +57,9 @@ public sealed class NixieLogLevelTests
 	[Theory]
 	[InlineData("debug", LogLevel.Debug, "debug", "v")]
 	[InlineData("DEBUG ", LogLevel.Debug, "debug", "v")]
-	[InlineData("verbose", LogLevel.Trace, "verbose", "debug")]
-	[InlineData("Verbose", LogLevel.Trace, "verbose", "debug")]
-	[InlineData("trace", LogLevel.Trace, "verbose", "debug")]
+	[InlineData("verbose", LogLevel.Trace, "verbose", "v")] // never mpv's debug: FFmpeg writes request headers there
+	[InlineData("Verbose", LogLevel.Trace, "verbose", "v")]
+	[InlineData("trace", LogLevel.Trace, "verbose", "v")]
 	public void TheVariable_InAnyBuild_ARelease_Too(string value, LogLevel level, string backend, string mpv)
 	{
 		foreach (var (debugBuild, dataDir, switchOn) in new[] { (false, false, false), (true, true, true), (false, false, true) })
@@ -315,13 +315,17 @@ public sealed class DetailedLogsSwitchTests : IDisposable
 		backend.Verify(x => x.ShutdownAsync(), Times.Never);
 	}
 
-	[Fact]
-	public void ATestCopy_SaysItKeepsTheFullerLogEitherWay_AndTheSwitchRestartsNothing()
+	[Theory]
+	[InlineData(false, true)] // a test copy (a data folder of its own)
+	[InlineData(true, false)] // a dev build (the review's Nit: it said "A test copy" there too)
+	[InlineData(true, true)]
+	public void ACopyDetailedAnyway_SaysItKeepsTheFullerLogEitherWay_InWordsThatFitIt_AndTheSwitchRestartsNothing(bool debugBuild, bool dataDir)
 	{
-		var detail = new LogDetail(NoEnv, debugBuild: false, dataDir: true, switchOn: false);
+		var detail = new LogDetail(NoEnv, debugBuild, dataDir, switchOn: false);
 		var (page, backend) = Open(detail);
 
-		Assert.EndsWith("A test copy keeps the fuller log either way.", page.DetailedLogsDescription, StringComparison.Ordinal);
+		Assert.Equal(SettingsViewModel.DetailedLogsText + " This copy of Nixie keeps the fuller log either way.", page.DetailedLogsDescription);
+		Assert.DoesNotContain("test copy", page.DetailedLogsDescription, StringComparison.OrdinalIgnoreCase);
 		page.DetailedLogs = true;
 		Assert.True(NixieLogLevel.ReadSwitch(SettingsFile));
 		backend.Verify(x => x.ShutdownAsync(), Times.Never); // the level didn't change
@@ -331,7 +335,7 @@ public sealed class DetailedLogsSwitchTests : IDisposable
 	public void TheWords_AreTheOwners_AndPlain()
 	{
 		Assert.Equal("Keeps a fuller log on this PC to help track down problems. Nothing is sent anywhere.", SettingsViewModel.DetailedLogsText);
-		var words = SettingsViewModel.DetailedLogsText + " Set on this PC by NIXIE_LOG_LEVEL. A test copy keeps the fuller log either way.";
+		var words = SettingsViewModel.DetailedLogsText + " Set on this PC by NIXIE_LOG_LEVEL. " + SettingsViewModel.DetailedAnywayText;
 		Assert.DoesNotContain("your server", words, StringComparison.OrdinalIgnoreCase);
 		Assert.DoesNotContain("dashboard", words, StringComparison.OrdinalIgnoreCase);
 		Assert.DoesNotContain("admin", words, StringComparison.OrdinalIgnoreCase);
