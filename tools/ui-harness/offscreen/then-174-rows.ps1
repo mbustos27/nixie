@@ -583,8 +583,6 @@ function Rg-TestEdge([string]$Name) {
     $r = Rg-Show $Name; if (-not $r) { Rg-Record $Name 'edge' 'fail' 'row not found'; return }
     if (Rg-InView $r (Rg-Last $r)) { Rg-Record $Name 'edge' 'fits' "the last item in view at rest; $(Rg-Describe $r)"; return }
     if (-not (Rg-FocusFirst $Name)) { Rg-Record $Name 'edge' 'fail' 'no item of the row takes the keyboard'; return }
-    $first = @((Rg-Row $Name).Items | Where-Object { $_.Pos -eq 1 }) | Select-Object -First 1
-    $x0 = if ($first -and $first.Rect) { $first.Rect.X } else { $null }
     $bad = New-Object System.Collections.Generic.List[string]
     $told = 0
     $n = [Math]::Min(9, [Math]::Max(1, $r.Count - 1))
@@ -595,10 +593,14 @@ function Rg-TestEdge([string]$Name) {
         if ($null -ne $cut) { $told++ }
         if ($cut) { $bad.Add("D-pad $(if ($right) { "Right x$($i + 1)" } else { "Left x$($i - $n + 1)" }): $cut") }
     }
+    # back on the first card, the row at its start (a card the keyboard is on grows about its middle: its left edge moves, so
+    # the row's scroll is what tells)
     $f = Rg-Focus
-    $first = @((Rg-Row $Name).Items | Where-Object { $_.Pos -eq 1 }) | Select-Object -First 1
-    $back = $first -and $first.Rect -and $null -ne $x0 -and [Math]::Abs($first.Rect.X - $x0) -le 2 -and $f -and $f.name -eq $first.Name
-    if (-not $back) { $bad.Add("back on the first card: $(if ($first -and $first.Rect) { "it stands at $([int]$first.Rect.X), not $([int]$x0)" } else { 'not drawn' }), focus '$($f.name)'") }
+    $r = Rg-Row $Name
+    $first = if ($r) { @($r.Items | Where-Object { $_.Pos -eq 1 }) | Select-Object -First 1 } else { $null }
+    $h = if ($r) { Rg-H $r } else { -2 }
+    $back = $first -and $f -and $f.name -eq $first.Name -and $h -ge 0 -and $h -le 0.5
+    if (-not $back) { $bad.Add("back on the first card: the row at $([Math]::Round($h, 1)) % (0 wanted), focus '$($f.name -replace ',.*$', '')'") }
     # the hover arrows (the hook's pointer over the row, then its clicks)
     Rg-Reset $Name
     $r = Rg-Show $Name
