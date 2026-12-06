@@ -120,7 +120,8 @@ public sealed class AnswerTrace
 
 	/// <summary>
 	/// Nixie 1.12: the server answered that it is busy (a 429, or a 503) and every request got an answer: a Silo action's words say so ("is busy
-	/// just now"), never "check this PC's connection". Read on Silo's paths only; Jellyfin's words don't look at it.
+	/// just now"), never "check this PC's connection". 1.12.2: read on Jellyfin's paths too (<see cref="ItemUserData.RefusedText"/>, the
+	/// same words on both servers).
 	/// </summary>
 	public bool Busy => Volatile.Read(ref _busy) > 0 && !SawNoAnswer;
 	// end 1.12 bug hunt

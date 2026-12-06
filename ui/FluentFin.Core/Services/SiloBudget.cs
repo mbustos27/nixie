@@ -48,7 +48,14 @@ public sealed class SiloBudget
 	/// <summary>Tests: the clock in milliseconds (Environment.TickCount64).</summary>
 	internal Func<long> Ticks { get; set; } = () => Environment.TickCount64;
 
-	/// <summary>A 429 or 503 asked for this pause: no read of this account, on either side, asks before it is over.</summary>
+	/// <summary>
+	/// 1.12.2: what a pause is held beyond what the server asked. Its start is read from Windows' tick count (about 15.6 ms a step, so up
+	/// to a step behind), and the timer that ends a wait fires on the same tick: a read could be sent a few milliseconds before the
+	/// server's <c>Retry-After</c> was over (the gate's silo111-burst: 5 ms early). One tick and a little more: never early.
+	/// </summary>
+	public static readonly TimeSpan Slack = TimeSpan.FromMilliseconds(20);
+
+	/// <summary>A 429 or 503 asked for this pause: no read of this account, on either side, asks before it is over (and <see cref="Slack"/>).</summary>
 	public void HoldFor(TimeSpan wait)
 	{
 		if (wait <= TimeSpan.Zero)
@@ -56,7 +63,7 @@ public sealed class SiloBudget
 			return;
 		}
 
-		var until = Ticks() + (long)Math.Min(wait.TotalMilliseconds, TimeSpan.FromDays(1).TotalMilliseconds);
+		var until = Ticks() + (long)Math.Min(wait.TotalMilliseconds, TimeSpan.FromDays(1).TotalMilliseconds) + (long)Slack.TotalMilliseconds; // 1.12.2: Slack
 		long now;
 		do
 		{

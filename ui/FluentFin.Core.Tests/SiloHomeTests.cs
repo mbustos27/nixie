@@ -605,7 +605,7 @@ public sealed class SiloHomeTests
 		};
 
 		Assert.Equal(["Big Buck Bunny"], Names(await _client.GetContinueWatching()));
-		Assert.Contains(TimeSpan.FromSeconds(3), _silo.Waits);
+		Assert.Contains(TimeSpan.FromSeconds(3) + SiloBudget.Slack, _silo.Waits); // 1.12.2: and the slack
 		Assert.Equal(_silo.Sent.Count, _silo.Budget.ThisHour); // every request counted
 	}
 

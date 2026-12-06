@@ -230,19 +230,33 @@ function Capture-Page([string]$Name, [switch]$TabWalk) {
 
 # --- requests the fake server logged (its clock is this machine's) ------------------------------------------------
 $requestLog = Join-Path $Out 'server\requests.jsonl'
-function Get-Requests([double]$Since = 0) {
+# The requests since $Since: an epoch (Get-Epoch: by the PC's clock, each request's "t"), or a mark (Get-Mark: by the fake's arrival
+# number, each request's "n"). 1.12.2: a check that counts the requests after an action takes a mark. Windows may step the PC's clock
+# back (1.12.0's silo112-hide counted 2 requests where 1 was wanted when it went back 1.92 s between the hide and its Undo)
+function Get-Requests($Since = 0) {
     if (-not (Test-Path $requestLog)) { return @() }
-    @(Get-Content -LiteralPath $requestLog -Encoding utf8 | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.t -ge $Since })
+    $all = @(Get-Content -LiteralPath $requestLog -Encoding utf8 | ForEach-Object { $_ | ConvertFrom-Json })
+    if (Test-Mark $Since) { return @($all | Where-Object { $null -ne $_.n -and [long]$_.n -gt $Since.N }) }
+    @($all | Where-Object { $_.t -ge [double]$Since })
 }
+# 1.12.2: a mark in the fake's request log: its own arrival number (GET /__harness/mark), so every request that arrives after it is
+# counted by Get-Requests whatever the PC's clock does; T is the PC's time then, for a check's words only
+function Get-Mark {
+    [pscustomobject]@{ PSTypeName = 'Nixie.RequestMark'; N = [long](Invoke-Server '/__harness/mark').n; T = Get-Epoch }
+}
+function Test-Mark($Value) { $null -ne $Value -and $Value.PSObject.TypeNames -contains 'Nixie.RequestMark' }
 # when a request finished (its start + its duration), epoch seconds
 function Get-Done($Request) { $Request.t + $Request.ms / 1000.0 }
 # Who sent a request, by its User-Agent (FluentFin and its backend both say Client="Nixie", and FluentFin's
 # signed-in SDK requests carry no Client at all): 'ui' = FluentFin (the Jellyfin SDK's kiota-dotnet, WinUI's image
 # loader), 'backend' = the mpv backend (python, "<client name>/<version>"), 'mpv' = mpv's own HTTP (the stream),
-# 'harness' = this script.
+# 'harness' = this script, 'outside' = the app's requests to an outside service (TMDb, Trakt and the others: the fake's
+# outside:, tmdb: and trakt: routes in a run), never counted as the app asking its server.
 function Get-Origin($Request) {
     $ua = [string]$Request.ua
     if ($ua -like 'kiota-dotnet/*' -or $ua -match 'Trident/|MSIE ') { return 'ui' }
+    # 1.12.2: the app's own outside requests and its Silo pictures say "Nixie/<version> (<contact>)"; the backend's say no contact
+    if ($ua -match '^Nixie/\S+ \(') { if ("$($Request.route)" -match '^(outside|tmdb|trakt):') { return 'outside' }; return 'ui' }
     if ($ua -match '^(Nixie|Seaglass|FluentFin|Jellyfin-MPV-Shim)/') { return 'backend' }
     if ($ua -match '^(Lavf|libmpv|mpv)') { return 'mpv' }
     if ($ua -match 'WindowsPowerShell') { return 'harness' }

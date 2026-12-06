@@ -100,7 +100,7 @@
             Kind     = 'then'
             Then     = 'tools\ui-harness\offscreen\then-190-minimise.ps1'
             Steps    = 'home'
-            Themes   = @('Classic')   # the pause is the whole app's, not a theme's
+            Themes   = @('Classic', 'Cinematic')   # the pause is the whole app's; 1.12.2 (the Cinematic hunt's gaps): Cinematic's player panel is its own
             Sizes    = 'none'
             Minutes  = 4
             Fails173 = 'not revert-run: 1.7.3 had no background gate (1.9 added it)'
@@ -114,7 +114,7 @@
             Then     = 'tools\ui-harness\offscreen\then-174-hud.ps1'
             Steps    = 'season,play'
             Env      = @{ HUD_PARTS = 'collapse,uia,start,open'; HUD_OPENS = '3' }
-            Themes   = @('Classic')   # the 2 h budget: Editorial in player-hud-themes, nightly
+            Themes   = @('Classic', 'Cinematic')   # the 2 h budget: Editorial in player-hud-themes, nightly; 1.12.2: Cinematic's player panel is its own
             Sizes    = 'none'
             Dev      = $true
             Minutes  = 10

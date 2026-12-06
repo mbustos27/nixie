@@ -34,6 +34,23 @@
         Tier     = 'nightly'
     }
     @{
+        Id       = 'library-fit'
+        Class    = 4
+        Owner    = 'g3'
+        What     = 'Cinematic''s library at laptop sizes (1280 x 720 is a 1080p laptop at 150 %): the stage''s Play, More info and heart, the presets All and Unwatched and the A to Z''s A each on screen, inside the window, none overlapping (1.12.2, the Cinematic hunt''s F5)'
+        Kind     = 'then'
+        Then     = 'tools\gate\checks\4-library-fit.ps1'
+        Steps    = 'wait:1'
+        SignIn   = 'quickconnect'
+        Settings = @()
+        Env      = @{}
+        Themes   = @('Cinematic')   # the preview stage is Cinematic's own
+        Sizes    = '1280x720,1366x768,1536x864'
+        Dev      = $false
+        Minutes  = 8
+        Fails173 = '1.12.0 and 1.12.1 (Cinematic, 1280 x 720): the stage cut to a third of the page, All and Unwatched over the lower half of Play and More info (the hunt''s shot 03-tour-1280x720-library.png); fails on this branch''s build before the fix'
+    }
+    @{
         Id       = 'topbar'
         Class    = 4
         Owner    = 'g3'

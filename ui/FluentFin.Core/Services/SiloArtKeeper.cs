@@ -31,6 +31,9 @@ namespace FluentFin.Core.Services;
 /// <item><b>Public pictures (1.12.1):</b> Silo may hand a picture out with no signature: TMDb's and TVDB's own addresses on their hosts, its
 /// own static pictures. Such a URL is asked as it is, never signed again and never the cause of a read of its item; the saved list says which
 /// addresses were signed. A failed request is logged by its host and why, never its path or query.</item>
+/// <item><b>1.12.2:</b> an address saved before 1.12.1 (signed or not, the list didn't say) is signed again on any refusal (a 4xx but 408
+/// and 429), not only the four a signature's are; an address with no signature that was refused isn't asked again for
+/// <see cref="RefusedHold"/>; each request says Nixie's own User-Agent.</item>
 /// </list>
 /// On Jellyfin none of this runs: ServerImages asks the keeper only on Silo, and the pictures load through WinINet as before.
 /// </summary>
@@ -59,6 +62,15 @@ public sealed class SiloArtKeeper : ISiloArtworkKeeper, IDisposable
 
 	/// <summary>How long after a change the saved list is written (one write for a page's pictures).</summary>
 	public static readonly TimeSpan SaveAfter = TimeSpan.FromSeconds(5);
+
+	/// <summary>
+	/// 1.12.2 (the 1.12.1 review's nit): how long an address with no signature that the server refused isn't asked again (a public picture's,
+	/// or one saved before 1.12.1): a card drawn again in that time waits for a newer address, with no request.
+	/// </summary>
+	public static readonly TimeSpan RefusedHold = TimeSpan.FromMinutes(30);
+
+	/// <summary>1.12.2 (the 1.12.1 review's nit): the User-Agent of every picture request, Nixie's own (as its outside requests').</summary>
+	internal static string UserAgent { get; } = Outside.OutsideSources.UserAgent(AppVersion.Current);
 
 	// the parameters of a signature, never part of a key nor of a saved address (Silo's exp and sig; the usual CDN ones)
 	private static readonly HashSet<string> s_signature = new(StringComparer.OrdinalIgnoreCase)
@@ -245,10 +257,14 @@ public sealed class SiloArtKeeper : ISiloArtworkKeeper, IDisposable
 			// ones; 1.11 and 1.12.0 took each for a saved address and never asked it), or when its saved list predates 1.12.1 and can't say
 			// (signed again only if refused). Only a signed picture's saved address is signed again before it is asked.
 			var open = IsOpen(known, url);
-			if (IsSigned(url) ? Expired(url) : known.Public == false && !open)
+
+			// 1.12.2 (the 1.12.1 review's nit): one with no signature that the server refused lately isn't asked again: a newer URL the store
+			// has, or (one not known to be public) signed again; else the placeholder stays, with no request
+			var held = !IsSigned(url) && RefusedLately(url);
+			if (held || (IsSigned(url) ? Expired(url) : known.Public == false && !open))
 			{
 				// signed again; else, a signed one as it is: the server judges an expiry this PC's clock may misread
-				var (fresh, didRead) = await Fresh(known, url, mayReread: true).ConfigureAwait(false);
+				var (fresh, didRead) = await Fresh(known, url, mayReread: !open).ConfigureAwait(false);
 				reread = didRead;
 				fromReread = didRead && fresh is not null;
 				url = fresh ?? (IsSigned(url) ? url : null);
@@ -256,11 +272,15 @@ public sealed class SiloArtKeeper : ISiloArtworkKeeper, IDisposable
 				{
 					return null;
 				}
+
+				open = IsOpen(known, url); // 1.12.2 (the 1.12.1 review's Minor d): worked out again for the address it is now
 			}
 
 			for (var attempt = 0; ; attempt++)
 			{
-				var (bytes, refused) = await Fetch(known.BaseUrl, url).ConfigureAwait(false);
+				// 1.12.2 (the 1.12.1 review's Minor a): an address with no signature not known to be public (saved before 1.12.1, which
+				// didn't say) is refused by any 4xx (Silo's answer to a missing signature need not be one of the four), and signed again
+				var (bytes, refused) = await Fetch(known.BaseUrl, url, anyRefusal: !IsSigned(url) && !open).ConfigureAwait(false);
 				if (refused)
 				{
 					Refused(url);
@@ -316,6 +336,7 @@ public sealed class SiloArtKeeper : ISiloArtworkKeeper, IDisposable
 				}
 
 				url = next;
+				open = IsOpen(known, url); // 1.12.2 (the 1.12.1 review's Minor d)
 			}
 		}
 		catch (Exception ex)
@@ -347,8 +368,8 @@ public sealed class SiloArtKeeper : ISiloArtworkKeeper, IDisposable
 		}
 	}
 
-	// the URLs the server refused this run (bounded): never newer than anything
-	private readonly ConcurrentDictionary<string, byte> _refused = new(StringComparer.Ordinal);
+	// the URLs the server refused this run (bounded), and when (1.12.2: RefusedLately): never newer than anything
+	private readonly ConcurrentDictionary<string, DateTimeOffset> _refused = new(StringComparer.Ordinal);
 
 	private bool Stale(string url) => Expired(url) || _refused.ContainsKey(url);
 
@@ -359,8 +380,11 @@ public sealed class SiloArtKeeper : ISiloArtworkKeeper, IDisposable
 			_refused.Clear();
 		}
 
-		_refused[url] = 0;
+		_refused[url] = _now();
 	}
+
+	// 1.12.2: refused within RefusedHold (this PC's clock; set back past the refusal, it is asked again)
+	private bool RefusedLately(string url) => _refused.TryGetValue(url, out var at) && _now() - at is var since && since >= TimeSpan.Zero && since < RefusedHold;
 
 	/// <summary>
 	/// A URL for <paramref name="known"/> newer than <paramref name="stale"/>: the store's when it has one, else, when
@@ -484,8 +508,9 @@ public sealed class SiloArtKeeper : ISiloArtworkKeeper, IDisposable
 		}
 	}
 
-	// the picture's bytes, and whether the server refused it (an expired or rotated signature: 401, 403, 404 or 410)
-	private async Task<(byte[]? Bytes, bool Refused)> Fetch(string? baseUrl, string url)
+	// the picture's bytes, and whether the server refused it (an expired or rotated signature: 401, 403, 404 or 410; 1.12.2, with
+	// anyRefusal: any 4xx but a timeout's 408 and a pause's 429, which say nothing about the address)
+	private async Task<(byte[]? Bytes, bool Refused)> Fetch(string? baseUrl, string url, bool anyRefusal = false)
 	{
 		if (ServerImages.Resolve(baseUrl, url) is not { } absolute)
 		{
@@ -494,11 +519,12 @@ public sealed class SiloArtKeeper : ISiloArtworkKeeper, IDisposable
 
 		try
 		{
-			// the URL exactly as Silo signed it: no token added, no Silo header
+			// the URL exactly as Silo signed it: no token added, no Silo header; 1.12.2: Nixie's own User-Agent
 			using var request = new HttpRequestMessage(HttpMethod.Get, absolute);
+			request.Headers.TryAddWithoutValidation("User-Agent", UserAgent);
 			using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
 			var status = (int)response.StatusCode;
-			if (status is 401 or 403 or 404 or 410)
+			if (status is 401 or 403 or 404 or 410 || (anyRefusal && status is >= 400 and <= 499 and not (408 or 429)))
 			{
 				Failed(absolute, status.ToString(CultureInfo.InvariantCulture));
 				return (null, true);

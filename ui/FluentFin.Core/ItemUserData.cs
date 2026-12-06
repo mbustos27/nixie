@@ -46,43 +46,36 @@ public static class ItemUserData
 	/// <summary>
 	/// 1.7.5 (the 1.6.1 streams): a Watched or Favourite toggle the server didn't take springs back; this says why, in the
 	/// window's notice (UndoToast, no Undo): the sign-in ended, the server had a problem, or the connection
-	/// (<see cref="RefusedText"/>). Raised on the thread that asked.
+	/// (<see cref="RefusedText"/>; 1.12.2: or the server refused it, or is busy). Raised on the thread that asked.
 	/// </summary>
 	public static event EventHandler<string>? Refused;
 
 	/// <summary>
 	/// 1.7.5: why a toggle sprang back, after what it couldn't do (<paramref name="what"/>: "Couldn't mark Lost, S1 E4 as
 	/// watched"): an ended sign-in (Sign in again), the server's own error (a 5xx: <paramref name="trace"/>), else the connection.
+	/// 1.12.2 (KNOWN-ISSUES, 1.12's "Words"): on Jellyfin and on Silo alike, a server that answered no (a 4xx: "refused it") or that it is
+	/// busy (a 429 or 503: "is busy just now") says so, in 1.12's words; the connection's words only when a request got no answer (or
+	/// nothing is known of one). A sign-in's 401 is the ended sign-in's words; a 408 the connection's.
 	/// </summary>
 	public static string RefusedText(string what, Services.AnswerTrace? trace)
 	{
 		var server = ViewModels.LoadMessages.ServerName();
-		if (trace is { Withheld: { } why })
+		return ViewModels.LoadMessages.ActionFailed(what, trace switch
 		{
-			return ViewModels.LoadMessages.ActionFailed(what, $"{what}: {ViewModels.LoadMessages.NotAsked(why)}"); // 1.11 (silo, S4): never sent
-		}
-
-		return ViewModels.LoadMessages.ActionFailed(what, trace is { ServersFault: true }
-			? $"{what}: {server} had a problem answering just now. Try again; if it keeps happening, its owner may need to know."
-			: $"{what}: {AppIdentity.Name} couldn't reach {server} just now. Check this PC's connection, then try again.");
+			{ Withheld: { } why } => $"{what}: {ViewModels.LoadMessages.NotAsked(why)}", // 1.11 (silo, S4): never sent
+			{ Refused: true } => $"{what}: {server} refused it.",
+			{ Busy: true } => BusyText(what),
+			{ ServersFault: true } => $"{what}: {server} had a problem answering just now. Try again; if it keeps happening, its owner may need to know.",
+			_ => $"{what}: {AppIdentity.Name} couldn't reach {server} just now. Check this PC's connection, then try again.",
+		});
 	}
 
 	/// <summary>
 	/// 1.12 bug hunt (M1): a Silo action's refusal (the watchlist's add, removal and Undo): Silo refused it (a 4xx: "refused it"), or is busy (a
-	/// 429 or 503: "is busy just now"); else as <see cref="RefusedText"/> (its own error, or no answer: the connection). Silo's only: a Jellyfin
-	/// server's toggles keep <see cref="RefusedText"/>'s words exactly.
+	/// 429 or 503: "is busy just now"); else its own error, or no answer: the connection. 1.12.2: the toggles' words are the same on every server
+	/// (<see cref="RefusedText"/>), so this is that.
 	/// </summary>
-	public static string SiloRefusedText(string what, Services.AnswerTrace trace)
-	{
-		var server = ViewModels.LoadMessages.ServerName();
-		return trace switch
-		{
-			{ Withheld: not null } => RefusedText(what, trace),
-			{ Refused: true } => ViewModels.LoadMessages.ActionFailed(what, $"{what}: {server} refused it."),
-			{ Busy: true } => ViewModels.LoadMessages.ActionFailed(what, BusyText(what)),
-			_ => RefusedText(what, trace),
-		};
-	}
+	public static string SiloRefusedText(string what, Services.AnswerTrace trace) => RefusedText(what, trace);
 
 	/// <summary>1.12 bug hunt (M1, m1): "Couldn't add Heat to your watchlist: Silo is busy just now. Try again in a minute."</summary>
 	public static string BusyText(string what) => $"{what}: {ViewModels.LoadMessages.ServerName()} is busy just now. Try again in a minute.";

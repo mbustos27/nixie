@@ -153,10 +153,19 @@ public sealed partial class CinematicLibraryPage : Page
 	/// <summary>
 	/// Nixie 1.4.0 (the UX review's C-M1, item 12): the stage takes a third of the window at most (it took 61 %: 12 stills on
 	/// screen), its words under the library's name, the header line on the night ground under them; three rows of stills at
-	/// 1080. Scrolled, it is a 96 px band (the name only). The grid shows stills, posters or the list (View).
+	/// 1080. Scrolled, it is a 96 px band (the name only). The grid shows stills, posters or the list (View). 1.12.2 (F5): the
+	/// stage is its words' room (<see cref="StageRowHeight"/>), never cut to a third on a short window.
 	/// </summary>
 	/// <summary>The stage's words' height when last shown, wide and narrow (a typical title's until then).</summary>
 	private static readonly double[] s_words = [180, 168];
+
+	/// <summary>
+	/// The stage's row: from the page's top to the header line, its words under the library's name (<paramref name="top"/>) and 12 px
+	/// more; scrolled, the 96 px band. Nixie 1.12.2 (the Cinematic hunt's F5): never shorter than its words. 1.4.0 capped it at a third
+	/// of the page (a third at 1080 is more than the words need): a page under about 930 px (1280 x 720, a 1080p laptop at 150 %) cut
+	/// the row short, and the presets and the A to Z sat over the lower half of Play and More info, a click on Play landing on "All".
+	/// </summary>
+	internal static double StageRowHeight(bool band, double top, double words) => band ? 96 : Math.Max(96, Math.Round(top + words + 12));
 
 	private void Layout()
 	{
@@ -188,10 +197,10 @@ public sealed partial class CinematicLibraryPage : Page
 			words = s_words[narrow ? 1 : 0];
 		}
 
-		var stageRow = _band ? 96 : Math.Min(Math.Round(height * 0.34), top + words + 12);
-		StageRow.Height = new GridLength(Math.Max(96, stageRow));
+		var stageRow = StageRowHeight(_band, top, words); // 1.12.2 (F5)
+		StageRow.Height = new GridLength(stageRow);
 		// the art ends where the header line starts: the sections and the toolbar sit on the night ground, never on art (C-M2)
-		Stage.ArtHeight = Math.Max(96, stageRow) + 8;
+		Stage.ArtHeight = stageRow + 8;
 		TitleText.FontSize = _band ? 26 : narrow ? 34 : 40;
 		TopLine.Margin = new Thickness(side, _band ? 54 : titleY, side, 0);
 		if (_narrow != narrow || Math.Abs(_side - side) >= 1)
