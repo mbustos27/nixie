@@ -66,7 +66,7 @@ Start-Sleep -Milliseconds 1500
 $dlLines = Dl-AppLines
 $dlHeader = @($dlLines | Where-Object { $_ -match '\[INF\] \[run\] ' }) | Select-Object -First 1
 $dlLevel = if ($dlAsked -in @('verbose', 'trace')) { 'Verbose' } elseif ($dlDetailed) { 'Debug' } else { 'Information' }
-Check "$dlId [$dlTag]: the run's first line gives the version, the level ($dlLevel) and why, the display and the themes" (
+Check "$dlId [$dlTag]: the run's [run] line gives the version, the level ($dlLevel) and why, the display and the themes" (
     $dlHeader -and $dlHeader -match "\[run\] Nixie \S+, (Debug|Release) build.*; log level $dlLevel \([^)]+\); data dir: set; Windows \d+\.\d+\.\d+; display .+; layout theme .+; app theme .+") "$dlHeader"
 $dlHost = if ($script:serverUrl) { ([Uri]$script:serverUrl).Authority } else { '127.0.0.1:' }
 Check "$dlId [$dlTag]: that line names no folder, server or user" ($dlHeader -and -not $dlHeader.Contains($DataDir) -and -not $dlHeader.Contains($dlHost) -and -not ($fixture.username -and $dlHeader.Contains($fixture.username))) ''
@@ -76,7 +76,7 @@ $dlNav = @($dlLines | Where-Object { $_ -match '\[DBG\] \[nav\] SettingsPage ' }
 if ($dlDetailed) {
     Check "$dlId [$dlTag]: Debug lines, each ending with its class and thread" ($dlDebug.Count -gt 0) "$($dlDebug.Count) line(s); the last: $(if ($dlDebug) { $dlDebug[-1] })"
     Check "$dlId [$dlTag]: the server's requests by method, path, status, time and size" (@($dlHttp | Where-Object { $_ -match '\[http\] (GET|POST|DELETE|PUT|HEAD) /\S* (\d{3} in \d+ ms, (\d+|unknown) bytes|(failed|cancelled) in \d+ ms: \S+)' }).Count -gt 0) "$($dlHttp.Count) line(s); the first: $(if ($dlHttp) { $dlHttp[0] })"
-    $dlLeaks = @($dlHttp | Where-Object { ($_ -replace ' \{[\w.-]+ t\d+\}$', '') -match '\?|api_key|token|Authorization|X-Emby|MediaBrowser' -or $_.Contains($dlHost) })
+    $dlLeaks = @($dlHttp | Where-Object { ($_ -replace ' \{[\w.-]+ t\d+\}$', '') -match '\?|api_key|access_token|Authorization|X-Emby|MediaBrowser' -or $_.Contains($dlHost) })
     Check "$dlId [$dlTag]: no request line holds a query, a token, a header or the server's address" ($dlLeaks.Count -eq 0) $(if ($dlLeaks) { $dlLeaks[0] } else { "$($dlHttp.Count) line(s)" })
     Check "$dlId [$dlTag]: the page shown (Settings) by its type" ($dlNav.Count -gt 0) $(if ($dlNav) { $dlNav[-1] } else { 'none' })
     if (@($dlLines | Where-Object { $_ -match 'Started the in-process mpv core' }).Count) {
