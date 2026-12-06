@@ -597,6 +597,7 @@ public static class EditorialGenreSource
 	{
 		var server = client.BaseUrl ?? "";
 		var user = client.UserId;
+		var signIn = SignInState.Generation; // 1.12.2 (sess): the sign-in this read is for
 		var digests = await Task.WhenAll(libraries.Where(l => l.Id is not null).Select(async library =>
 		{
 			var key = (server, user, library.Id!.Value);
@@ -607,7 +608,7 @@ public static class EditorialGenreSource
 
 			// Nixie 1.4.1: a page at a time, as the Library page (a whole 25,842-movie library in one request timed out); a
 			// big library takes a while, and Home opened again meanwhile shares the read on its way rather than starting another
-			var reading = s_reading.GetOrAdd(key, _ => ReadAsync(client, library, key));
+			var reading = s_reading.GetOrAdd(key, _ => ReadAsync(client, library, key, signIn));
 			EditorialGenreDigest? digest;
 			try
 			{
@@ -626,22 +627,48 @@ public static class EditorialGenreSource
 
 	private static readonly ConcurrentDictionary<(string Server, Guid User, Guid Library), Task<EditorialGenreDigest?>> s_reading = new();
 
-	private static async Task<EditorialGenreDigest?> ReadAsync(IJellyfinClient client, BaseItemDto library, (string Server, Guid User, Guid Library) key)
+	private static async Task<EditorialGenreDigest?> ReadAsync(IJellyfinClient client, BaseItemDto library, (string Server, Guid User, Guid Library) key, int signIn)
 	{
+		// 1.12.2 (sess): the app's client follows the sign-in, so a read that began under one went on under the next (another server,
+		// user or profile answering a library id of the first) and kept what came under the first one's key. Before and after each
+		// page: a sign-in since (SignInState.Generation) to another server or user ends the read, and nothing of it is kept; the same
+		// server and user signing in again keeps what came and reads on, as the library index does
+		bool Over()
+		{
+			var now = SignInState.Generation;
+			if (now == signIn)
+			{
+				return false;
+			}
+
+			if (string.Equals(client.BaseUrl ?? "", key.Server, StringComparison.Ordinal) && client.UserId == key.User)
+			{
+				signIn = now;
+				return false;
+			}
+
+			return true;
+		}
+
 		// each page folded into the digest on a pool thread and let go: the library's titles are never all held at once
 		var reader = new Services.LibraryPageReader(client, library);
-		if (await reader.ReadFirstAsync().ConfigureAwait(false) is not { } first)
+		if (Over() || await reader.ReadFirstAsync().ConfigureAwait(false) is not { } first || Over())
 		{
 			return null;
 		}
 
 		var digest = EditorialGenreDigest.Of(first);
-		while (await reader.ReadNextAsync().ConfigureAwait(false) is { } page)
+		while (!Over() && await reader.ReadNextAsync().ConfigureAwait(false) is { } page)
 		{
+			if (Over())
+			{
+				return null;
+			}
+
 			digest = EditorialGenreDigest.Merge([digest, EditorialGenreDigest.Of(page)]);
 		}
 
-		if (reader.HasFailed)
+		if (reader.HasFailed || Over())
 		{
 			return null;
 		}
@@ -652,6 +679,9 @@ public static class EditorialGenreSource
 
 	/// <summary>Tests: a read of this library is on its way.</summary>
 	internal static bool IsReading(string server, Guid user, Guid library) => s_reading.ContainsKey((server, user, library));
+
+	/// <summary>1.12.2 tests: a digest of this library is kept (fresh or not).</summary>
+	internal static bool IsKept(string server, Guid user, Guid library) => s_kept.ContainsKey((server, user, library));
 
 	public static void RememberPick(Guid user, string genre) => s_picked[user] = genre;
 
