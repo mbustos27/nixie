@@ -23,7 +23,7 @@ function Ib5-Refresh {
     $at = Get-Epoch
     Key 0x52
     $done = Wait-Until { @(Get-ChildItem (Join-Path $DataDir 'Logs') -Filter 'log*.txt' -ErrorAction SilentlyContinue | ForEach-Object {
-                Get-Content -LiteralPath $_.FullName -Encoding utf8 | Where-Object { $_ -match '\[INF\] Refresh: ' } | ForEach-Object {
+                Get-Content -LiteralPath $_.FullName -Encoding utf8 | ForEach-Object { $_ -replace ' \{[\w.-]+ t\d+\}$', '' } | Where-Object { $_ -match '\[INF\] Refresh: ' } | ForEach-Object {
                     $w = [DateTimeOffset]::MinValue
                     if ([DateTimeOffset]::TryParse(($_ -split ' \[INF\] ')[0], [ref]$w) -and $w.ToUnixTimeMilliseconds() / 1000.0 -ge $at) { $_ } } }) | Select-Object -First 1 } -Seconds 8 -PollMs 200
     G3-Settle 3000

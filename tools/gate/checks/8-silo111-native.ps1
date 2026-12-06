@@ -511,7 +511,7 @@ public static class SxPointer {
 
 function Sx-PictureLines([string]$sxLogs) {
     foreach ($sxF in @(Get-ChildItem $sxLogs -Filter 'log*.txt' -ErrorAction SilentlyContinue | Sort-Object Name)) {
-        Get-Content -LiteralPath $sxF.FullName -Encoding utf8 | Where-Object { $_.Contains('[harness] pictures: ') }
+        Get-Content -LiteralPath $sxF.FullName -Encoding utf8 | ForEach-Object { $_ -replace ' \{[\w.-]+ t\d+\}$', '' } | Where-Object { $_.Contains('[harness] pictures: ') }
     }
 }
 

@@ -334,6 +334,20 @@ $lkGot = if ($lkFns[1] -and $lkFns[2]) {   # (an older script has no Lk-Logs: it
 T 'leak check: its "[leak]" lines come from every log since Nixie started (the midnight rollover), none from before' (
     $lkGot.Count -eq 2 -and $lkGot[0] -eq 3 -and $lkGot[1] -eq 'CollectionPage 1, HomePage 1') "navigations $($lkGot[0]) (want 3), last line '$($lkGot[1])'"
 
+# devlogs (2026-12-06): a detailed run (every harness run: --data-dir) ends each line of the app's log with " {Class tN}"; the
+# readers that compare a line's end drop it first (sign-out, leak, CK-Log and its users such as the gate's trailer check)
+$dlFn = Get-FunctionText $BackScript 'Bk-SignOutLetGo'
+$dlSo = if ($dlFn) { & { . ([scriptblock]::Create($dlFn)); @(Bk-SignOutLetGo @($soLines | ForEach-Object { "$_ {NavigationService t1}" })) } } else { @() }
+$dlData = Join-Path $Out 'detailed-logs'
+New-Item -ItemType Directory -Force (Join-Path $dlData 'Logs') | Out-Null
+$dlStamp = (Get-Date).AddMinutes(1).ToString('yyyy-MM-dd HH:mm:ss.fff zzz')
+[IO.File]::WriteAllText((Join-Path $dlData 'Logs\log20261206.txt'), ("$dlStamp [DBG] [nav] HomePage (null, New) {App t1}`r`n" +
+    "$dlStamp [INF] [leak] live pages: CollectionPage 1, HomePage 1 {LeakWatch t1}`r`n$dlStamp [INF] [trailer] theatre closed {TrailerTheatre t1}`r`n"))
+$dlLk = & { $DataDir = $dlData; $script:ui = [pscustomobject]@{ StartTime = (Get-Date).AddMinutes(-10) }; foreach ($f in @($lkFns | Where-Object { $_ })) { . ([scriptblock]::Create($f)) }; Lk-LastLine }
+$dlCk = @(& { $DataDir = $dlData; . ([scriptblock]::Create((Get-FunctionText (Join-Path $repo 'tools\ui-harness\offscreen\chord-keys.ps1') 'CK-Log'))); CK-Log 0 '^\[trailer\] ' })
+T 'detailed logs: a line''s " {Class tN}" never reaches a reader (sign-out, leak, CK-Log)' (
+    $dlSo.Count -eq 2 -and $dlSo[0] -like '*the shell went' -and $dlLk -eq 'CollectionPage 1, HomePage 1' -and $dlCk.Count -eq 1 -and $dlCk[0] -eq '[trailer] theatre closed') "sign-out $($dlSo.Count) (want 2), leak '$dlLk', CK-Log '$($dlCk -join ' | ')'"
+
 # 27. (1.8.1, BH-181-M1) drive.ps1's end of run: a line in the app's log of an exception that reached XAML's last handler, or of
 # a failed index read, stamped after the run began, fails the run; one before it doesn't; a gate check that expects one by
 # name (AppLogExpected) passes its own line and no other. The first start's settings race passed 18 of collections' 28 checks

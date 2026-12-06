@@ -157,7 +157,7 @@ if ($ssOk) {
 $ssLines = [System.Collections.Generic.List[string]]::new()
 foreach ($ssFile in @(Get-ChildItem (Join-Path $DataDir 'Logs') -Filter 'log*.txt' -ErrorAction SilentlyContinue)) {
     $ssAfter = $false
-    foreach ($ssLine in @(Get-Content -LiteralPath $ssFile.FullName -Encoding utf8)) {
+    foreach ($ssLine in @(Get-Content -LiteralPath $ssFile.FullName -Encoding utf8 | ForEach-Object { $_ -replace ' \{[\w.-]+ t\d+\}$', '' })) {
         if ($ssLine -match '^(\S+ \S+ [+-]\d\d:\d\d) \[') {
             $ssWhen = [DateTimeOffset]::MinValue
             $ssAfter = [DateTimeOffset]::TryParse($Matches[1], [ref]$ssWhen) -and $ssWhen -ge $ssBegan

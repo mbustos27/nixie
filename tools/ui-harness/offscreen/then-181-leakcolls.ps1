@@ -22,7 +22,7 @@ New-Item -ItemType Directory -Force $lcDir | Out-Null
 function Lc-LastLine {
     $file = Get-ChildItem (Join-Path $DataDir 'Logs') -Filter 'log*.txt' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if (-not $file) { return $null }
-    $hit = Select-String -LiteralPath $file.FullName -Pattern '\[leak\] live pages: (.*)$' -ErrorAction SilentlyContinue | Select-Object -Last 1
+    $hit = Select-String -LiteralPath $file.FullName -Pattern '\[leak\] live pages: (.*?)(?: \{[\w.-]+ t\d+\})?$' -ErrorAction SilentlyContinue | Select-Object -Last 1
     if ($hit) { $hit.Matches[0].Groups[1].Value.Trim() } else { $null }
 }
 # a page type's count in the line ("CollectionsPage 1, CollectionPage 2"): the whole name, so CollectionPage is not CollectionsPage

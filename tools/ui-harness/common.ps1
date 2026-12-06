@@ -283,7 +283,8 @@ function Get-LogMark([string]$Path) {
 function Get-LinesSince($Mark, [string]$Path = $null) {
     $file = if ($Path) { $Path } else { $Mark.Path }
     if (-not $file -or -not (Test-Path $file)) { return @() }
-    $lines = @(Get-Content -LiteralPath $file)
+    # devlogs: a detailed run's line ends " {Class tN}" (the app's log); dropped here, as every reader of the log does
+    $lines = @(Get-Content -LiteralPath $file | ForEach-Object { $_ -replace ' \{[\w.-]+ t\d+\}$', '' })
     if ($file -ne $Mark.Path -or $lines.Count -lt $Mark.Lines) { return $lines }
     $lines | Select-Object -Skip $Mark.Lines
 }

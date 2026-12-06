@@ -172,7 +172,7 @@ function Hd-Calibrate {
 function Hd-LastHit {
     $f = Get-ChildItem (Join-Path $DataDir 'Logs') -Filter 'log*.txt' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if (-not $f) { return $null }
-    $m = Select-String -LiteralPath $f.FullName -Pattern '\[harness\] "?Click"? at [-\d]+,[-\d]+: (.+)$' | Select-Object -Last 1
+    $m = Select-String -LiteralPath $f.FullName -Pattern '\[harness\] "?Click"? at [-\d]+,[-\d]+: (.+?)(?: \{[\w.-]+ t\d+\})?$' | Select-Object -Last 1
     if ($m) { $m.Matches[0].Groups[1].Value.Trim() } else { $null }
 }
 # hidden: a click where Play/Pause was is the video's (the hit is the video panel or the player's root, never a bar's part)
