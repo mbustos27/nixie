@@ -161,6 +161,7 @@ public partial class JellyfinClient(ILogger<JellyfinClient> logger,
 
 	public async Task Logout()
 	{
+		StopWebSocketAtSignOut(); // 1.12.2 (sess): first, before the token ends on the server
 		// fluentfin-mpv: the user's saved home page (their watch history) does not outlive the session; first, as it needs no server
 		await homeCache.Forget(BaseUrl, UserId);
 

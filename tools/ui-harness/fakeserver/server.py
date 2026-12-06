@@ -479,6 +479,8 @@ class Server:
             out = {"url": self.url, "uptime_s": round(time.time() - self.started, 1), "requests": self.seq,
                    "by_route": dict(self.counts.most_common()), "unhandled": dict(self.unhandled.most_common()),
                    "play_sessions": list(self.sessions), "reports": list(self.reports),
+                   # Nixie 1.12.2 (sess): the session sockets open now (/socket, 101), none the server closed
+                   "jellyfin_sockets": sum(1 for ws in self.sockets if not ws.closed),
                    "latency": {"default_ms": self.latency, "rules": [[r.pattern, ms] for r, ms in self.rules],
                                "jitter_ms": self.jitter}}
         if self.silo_native:   # Nixie 1.11 (S8): what the zero-Jellyfin check reads
@@ -1346,6 +1348,11 @@ class Server:
                     with outer.lock:
                         outer.tokens.pop(token, None)
                         outer.token_device.pop(token, None)
+                        ended = [ws for ws in outer.sockets if token and ws.token == token]
+                    # Nixie 1.12.2 (sess): as Jellyfin, the ended session's socket closes (its WebSocketController goes with the
+                    # session), so a client that keeps it dials again, and is refused (403): the owner's 1.12.0 log showed those dials
+                    for ws in ended:
+                        ws.close()
                     return self._send(204)
                 if low == "/sessions":
                     self.route = "sessions"
@@ -1821,7 +1828,7 @@ class Server:
                 self.send_header("Sec-WebSocket-Accept", accept)
                 self.end_headers()
                 self.wfile.flush()
-                ws = WebSocket(self.connection, self.rfile, self.uid)
+                ws = WebSocket(self.connection, self.rfile, self.uid, self._token_value())
                 outer.sockets.append(ws)
                 try:
                     ws.send_json({"MessageType": "ForceKeepAlive", "MessageId": uuid.uuid4().hex, "Data": 60})
@@ -1852,9 +1859,20 @@ class Server:
 class WebSocket:
     """The server side of one RFC 6455 connection (text frames, ping/pong, close)."""
 
-    def __init__(self, conn, rfile, user_id):
+    def __init__(self, conn, rfile, user_id, token=None):
         self.conn, self.rfile, self.user_id = conn, rfile, user_id
+        self.token = token   # Nixie 1.12.2 (sess): the session it belongs to (a sign-out closes it); never logged
+        self.closed = False  # closed by the server (its reader may wait for the client's answer a while)
         self.lock = threading.Lock()
+
+    def close(self):
+        """Nixie 1.12.2 (sess): the server ends the connection (1000, normal closure), as Jellyfin does when its session ends."""
+        self.closed = True
+        self.send_frame(8, struct.pack(">H", 1000))
+        try:
+            self.conn.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
 
     def _exact(self, n):
         data = b""

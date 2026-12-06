@@ -39,9 +39,22 @@ public partial class JellyfinClient
 			}
 		};
 		SignInState.Changed += _stopWhenSignInEnds;
+		// 1.12.2 (sess): another sign-in takes over: a native Silo one (its client never comes here, so the line above never stopped it),
+		// or another server or user. The owner's 1.12.0 log: after a Jellyfin sign-out then a native Silo sign-in, this socket redialled
+		// the old server with the ended token for minutes. The same user signing in again keeps it until Initialize starts the new one.
+		var mine = HomeCache.FileKey(BaseUrl, UserId);
+		_stopWhenAnotherSignsIn = (url, user) =>
+		{
+			if ((SessionInfo.Kind != ServerSessionKind.Jellyfin || HomeCache.FileKey(url, user) != mine) && StopWebSocket(socket))
+			{
+				logger.LogInformation("[sign-in] another sign-in took over: the websocket stops");
+			}
+		};
+		homeCache.SigningIn += _stopWhenAnotherSignsIn;
 	}
 
 	private Action? _stopWhenSignInEnds;
+	private Action<string, Guid>? _stopWhenAnotherSignsIn;
 
 	/// <summary>1.6.1 tests: whether a websocket is open or dialling.</summary>
 	internal bool WebSocketRunning => _webSocket is not null;
@@ -81,7 +94,21 @@ public partial class JellyfinClient
 			SignInState.Changed -= watch;
 		}
 
+		if (Interlocked.Exchange(ref _stopWhenAnotherSignsIn, null) is { } other)
+		{
+			homeCache.SigningIn -= other; // 1.12.2 (sess)
+		}
+
 		socket.Dispose();
 		return true;
+	}
+
+	/// <summary>1.12.2 (sess): Sign out: the socket stops with the sign-in (it dialled on with the ended token, refused each time).</summary>
+	private void StopWebSocketAtSignOut()
+	{
+		if (_webSocket is { } socket && StopWebSocket(socket))
+		{
+			logger.LogInformation("[sign-in] Sign out: the websocket stops until the next sign-in");
+		}
 	}
 }
