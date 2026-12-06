@@ -207,6 +207,15 @@ public static class OffscreenUi {
   }
   // the monitor the window is on (a minimized one: where it is restored to); null when it is on none
   public static string MonitorOf(IntPtr h) { return MonitorText(MonitorFromWindow(h, 0)); }
+  // Nixie 1.12.2 (the simulated 2K monitor, run-offscreen.ps1 -Monitor): the window's outer width and height, its client area's,
+  // 1 when maximised, and its DPI: what the run's checks got, said in drive.log and result.json (display.window)
+  [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);
+  [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr h);
+  public static int[] WindowGeometry(IntPtr h) {
+    RECT r, c; GetWindowRect(h, out r); GetClientRect(h, out c);
+    return new[] { r.R - r.L, r.B - r.T, c.R - c.L, c.B - c.T, IsZoomed(h) ? 1 : 0, (int)GetDpiForWindow(h) };
+  }
   static string Device(string monitor) { return string.IsNullOrEmpty(monitor) ? "" : monitor.Split(' ')[0]; }
   // why the window is minimized, when a monitor explains it; null otherwise (not minimized, or minimized by something else: the
   // app, a test's own minimize, and then the run's checks say so). lastMonitor: the window's monitor when it was last seen

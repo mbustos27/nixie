@@ -92,10 +92,17 @@ param(
     # 1.7.3 (the close crash with no mpv): mpv is left off the run's PATH (and the run's LOCALAPPDATA has no WinGet folder), so
     # with mpv's controls (-Setting MpvPlayerControls=Mpv) the player page says "mpv isn't installed on this PC", as
     # verify-package's NoMpv run does
-    [switch]$WithoutMpv
+    [switch]$WithoutMpv,
+    # Nixie 1.12.2 (the gate's simulated 2K monitor; the owner: "just simulate 2k"): a dev build maximises as on a monitor with this
+    # work area (NIXIE_HARNESS_WORKAREA, ui\FluentFin\Services\HarnessMonitor.cs), whatever the PC's displays are: 2560x1392 (default)
+    # is the 2560 x 1440 monitor's, the window 2576 x 1408. 'real' (or NIXIE_HARNESS_MONITOR=real) leaves the real monitor in charge.
+    # A release package never carries the hook; drive.ps1 says in drive.log and result.json (display.window) what the window got.
+    # The display's own settings are never touched.
+    [ValidatePattern('^(real|\d{3,5}x\d{3,5})$')][string]$Monitor = $(if ($env:NIXIE_HARNESS_MONITOR) { $env:NIXIE_HARNESS_MONITOR } else { '2560x1392' })
 )
 
 $ErrorActionPreference = 'Stop'
+if ($Monitor -notmatch '^(real|\d{3,5}x\d{3,5})$') { throw "-Monitor (or NIXIE_HARNESS_MONITOR) '$Monitor': give WxH (a work area, e.g. 2560x1392) or real" }
 . (Join-Path $PSScriptRoot 'offscreen\prepare.ps1')
 $repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $Out = [IO.Path]::GetFullPath($Out)
@@ -215,6 +222,9 @@ $glassEnv = if ($GlassFollowsActivity) { @() } else { @('--env', 'FLUENTFIN_MPV_
 # Nixie 1.3.1: the harness's mouse (posted clicks never reach WinUI off-screen): a dev build takes a registered window message
 # and clicks through its own code (ui\FluentFin\Services\HarnessPointer.cs; a release package never listens)
 $pointerEnv = @('--env', 'NIXIE_HARNESS_POINTER=1')
+# Nixie 1.12.2: the simulated monitor (dev builds only; -Monitor)
+$monitorEnv = if ($Monitor -ne 'real') { @('--env', "NIXIE_HARNESS_WORKAREA=$Monitor") } else { @() }
+$driveArgs += @('-Monitor', $Monitor)
 # Nixie 1.4.x (sg-parallel): N off-screen runs at once on this machine (NIXIE_HARNESS_PARALLEL, default 3; offscreen\prepare.ps1's
 # Enter-HarnessRunSlot), each started only while the machine has NIXIE_HARNESS_MIN_FREE_GB (3) of RAM and of commit available.
 # Nixie 1.4.0 ran one at a time after bug hunt m10 (three at once all ended minimized): that was the primary monitor dropping
@@ -241,7 +251,7 @@ try {
         Write-Host "QA server $QaServer at $qaUpstream$(if ($qaStarted) { ' (started for this run, stopped after it)' })"
     }
     & $Python -B -I $hidden --log (Join-Path $Out 'hidden_run.log') --timeout $TimeoutSeconds --desktop "ffh-ui-$PID" `
-        --env "APPDATA=$envA" --env "LOCALAPPDATA=$envL" @glassEnv @pointerEnv `
+        --env "APPDATA=$envA" --env "LOCALAPPDATA=$envL" @glassEnv @pointerEnv @monitorEnv `
         --env "PATH=$(if (-not $WithoutMpv) { "$mpvDir;" })$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0" `
         -- $ps @driveArgs | Out-Host
     $code = $LASTEXITCODE

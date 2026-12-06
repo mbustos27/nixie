@@ -716,7 +716,9 @@ foreach ($rgSize in $rgSizes) {
     if ($rgSize -eq 'max' -and $env:RG_MAX_MIN) {
         $rgMin = $env:RG_MAX_MIN -split 'x'
         $rgPage = '(window)'
-        Rg-Record '(window)' 'size' $(if ($wr.Width -ge [int]$rgMin[0] - 24 -and $wr.Height -ge [int]$rgMin[1] - 24) { 'pass' } else { 'fail' }) "maximised: $([int]$wr.Width) x $([int]$wr.Height) (at least $($env:RG_MAX_MIN) wanted: the 2560 x 1440 monitor)"
+        # Nixie 1.12.2: which monitor gave it: the dev build's simulated one (run-offscreen.ps1 -Monitor), or the real one
+        $rgSim = if ($env:NIXIE_HARNESS_WORKAREA) { "; the simulated $($env:NIXIE_HARNESS_WORKAREA) work area asked (run-offscreen.ps1 -Monitor)" } else { '; the real monitor (no simulated one asked)' }
+        Rg-Record '(window)' 'size' $(if ($wr.Width -ge [int]$rgMin[0] - 24 -and $wr.Height -ge [int]$rgMin[1] - 24) { 'pass' } else { 'fail' }) "maximised: $([int]$wr.Width) x $([int]$wr.Height) (at least $($env:RG_MAX_MIN) wanted: the 2560 x 1440 monitor$rgSim)"
     }
     foreach ($rgPage in $rgPages) {
         try {
