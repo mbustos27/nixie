@@ -999,6 +999,35 @@ public sealed class SiloArtKeeperTests : IDisposable
 	}
 
 	[Fact]
+	public async Task AnAddressChangedForTheSecondTry_IsJudgedByItsOwnKind_APublicOnesHiccupIsNoRefusal()
+	{
+		// (d), the second try (the 1.12.2 review): a signed picture refused at the server, its item read again, and the read brought the
+		// address Silo hands it out at now, public on another host, which answered a 400 (a hiccup: no refusal of a public address).
+		// Judged as the signed one it replaced, the 400 was a refusal right after a read: the picture was gone for the run
+		var hiccupAt = $"{Outside}/t/p/w300/hiccup/{Film:N}.jpg";
+		var (keeper, store, fake, rereads, _) = Make(reread: (owner, s) => s.Urls[(owner, "Primary")] = hiccupAt);
+		using var _k = keeper;
+		var hiccup = true;
+		fake.Override = url => url != hiccupAt ? null
+			: hiccup ? new HttpResponseMessage(HttpStatusCode.BadRequest)
+			: new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(System.Text.Encoding.UTF8.GetBytes("picture:public")) };
+		store.Urls[(Film, "Primary")] = Signed(Film, "poster", 500, liveSeconds: 60);
+		var card = At(keeper.Find(store, Server, Film, "Primary", "t1", 302)!);
+		_serverNow += TimeSpan.FromMinutes(2); // its signature expired at the server
+
+		Assert.Null(await keeper.GetBytesAsync(card));
+		Assert.Equal([Film], rereads);
+		Assert.Equal(2, fake.Requests.Count); // the signed one refused, then the public one's 400
+		Assert.Equal(hiccupAt, fake.Requests.Last().Url);
+
+		hiccup = false; // the other host answers again: the card drawn again asks the public address, and shows it
+		Assert.Equal("picture:public", Text(await keeper.GetBytesAsync(card)));
+		Assert.Equal(3, fake.Requests.Count);
+		Assert.Equal(hiccupAt, fake.Requests.Last().Url);
+		Assert.Equal([Film], rereads);
+	}
+
+	[Fact]
 	public async Task APictureRequest_SaysNixiesOwnUserAgent_OnSiloAndOnAnotherHost()
 	{
 		var (keeper, store, fake, _, _) = Make();

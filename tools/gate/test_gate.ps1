@@ -431,6 +431,33 @@ $rmClock = @('Sx-HideCase', 'Sx-HidePad', 'Sx-TwoNotices', 'Sx-Undone' | Where-O
     -not $rmText -or $rmText -match '\[double\]\$Since' -or ($rmText -match '\$sx(At|UAt|ZAt|YAt) = Get-Epoch') -or ($_ -ne 'Sx-Undone' -and $rmText -notmatch 'Get-Mark') })
 T 'the silo hide''s request counts take marks, not the PC''s clock' ($rmClock.Count -eq 0) "by the clock: $($rmClock -join ', ')"
 
+# 1.12.2 review: the app's outside requests (TMDb, Trakt and the others: "Nixie/<v> (<contact>)", the fake's outside:, tmdb: and
+# trakt: routes in a run) are 'outside', never the app asking its server; with them as 'ui', back's Bk-Asked counted them, so
+# "R still asks the server" could pass on one alone and the Forward cell (0 wanted) fail on one. A Silo picture is the app's
+# ('ui') but no ask of a page's either
+$orLog = Join-Path $Out 'requests-origin\requests.jsonl'
+New-Item -ItemType Directory -Force (Split-Path $orLog) | Out-Null
+$orUa = 'Nixie/1.12.2 (https://example.invalid/nixie)'
+$orLines = @(
+    '{"t": 100.0, "n": 1, "method": "GET", "path": "/Users/u/Items", "route": "items", "status": 200, "ua": "kiota-dotnet/1.0"}',
+    ('{"t": 100.1, "n": 2, "method": "GET", "path": "/3/trending/movie/week", "route": "tmdb:trending movie p1", "status": 200, "ua": "' + $orUa + '"}'),
+    ('{"t": 100.2, "n": 3, "method": "GET", "path": "/movies/trending", "route": "trakt:trending", "status": 200, "ua": "' + $orUa + '"}'),
+    ('{"t": 100.3, "n": 4, "method": "GET", "path": "/api/v1/media", "route": "outside:intro", "status": 200, "ua": "' + $orUa + '"}'),
+    ('{"t": 100.4, "n": 5, "method": "GET", "path": "/api/v2/artwork/fake/items/x/poster/w500", "route": "native-artwork", "status": 200, "ua": "' + $orUa + '"}'),
+    ('{"t": 100.5, "n": 6, "method": "GET", "path": "/t/p/w500/x.jpg", "route": "outside-art", "status": 200, "ua": "' + $orUa + '"}'),
+    '{"t": 100.6, "n": 7, "method": "POST", "path": "/Sessions/Playing/Progress", "route": "report-progress", "status": 204, "ua": "Nixie/1.12.2"}')
+[IO.File]::WriteAllText($orLog, ($orLines -join "`n") + "`n", [Text.UTF8Encoding]::new($false))
+$orFns = @(@('Get-Requests', 'Test-Mark', 'Get-Origin' | ForEach-Object { Get-FunctionText $Drive $_ }) + @(Get-FunctionText $BackScript 'Bk-Asked'))
+$orGot = & {
+    $requestLog = $orLog
+    foreach ($f in $orFns) { if ($f) { . ([scriptblock]::Create($f)) } }
+    try { [pscustomobject]@{ Origins = (@(Get-Requests 0 | ForEach-Object { Get-Origin $_ }) -join ','); Asked = Bk-Asked 0; Error = '' } }
+    catch { [pscustomobject]@{ Origins = ''; Asked = $null; Error = "$_" } }
+}
+T 'drive.ps1: the app''s TMDb, Trakt and other outside requests are ''outside'', its Silo pictures ''ui''; back''s Bk-Asked counts neither' (
+    @($orFns | Where-Object { -not $_ }).Count -eq 0 -and -not $orGot.Error -and $orGot.Origins -eq 'ui,outside,outside,outside,ui,ui,backend' -and
+    $orGot.Asked.Count -eq 1 -and @($orGot.Asked.Paths)[0] -eq '/Users/u/Items') ("origins {0}; Bk-Asked {1}: {2}; {3}" -f $orGot.Origins, $orGot.Asked.Count, (@($orGot.Asked.Paths) -join ' '), $orGot.Error)
+
 Write-Host ("--- test_gate: {0}" -f $(if ($failures) { "$failures failed" } else { 'all passed' }))
 if ($failures) { exit 1 }
 exit 0

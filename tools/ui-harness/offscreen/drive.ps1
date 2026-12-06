@@ -250,12 +250,13 @@ function Get-Done($Request) { $Request.t + $Request.ms / 1000.0 }
 # Who sent a request, by its User-Agent (FluentFin and its backend both say Client="Nixie", and FluentFin's
 # signed-in SDK requests carry no Client at all): 'ui' = FluentFin (the Jellyfin SDK's kiota-dotnet, WinUI's image
 # loader), 'backend' = the mpv backend (python, "<client name>/<version>"), 'mpv' = mpv's own HTTP (the stream),
-# 'harness' = this script.
+# 'harness' = this script, 'outside' = the app's requests to an outside service (TMDb, Trakt and the others: the fake's
+# outside:, tmdb: and trakt: routes in a run), never counted as the app asking its server.
 function Get-Origin($Request) {
     $ua = [string]$Request.ua
     if ($ua -like 'kiota-dotnet/*' -or $ua -match 'Trident/|MSIE ') { return 'ui' }
     # 1.12.2: the app's own outside requests and its Silo pictures say "Nixie/<version> (<contact>)"; the backend's say no contact
-    if ($ua -match '^Nixie/\S+ \(') { return 'ui' }
+    if ($ua -match '^Nixie/\S+ \(') { if ("$($Request.route)" -match '^(outside|tmdb|trakt):') { return 'outside' }; return 'ui' }
     if ($ua -match '^(Nixie|Seaglass|FluentFin|Jellyfin-MPV-Shim)/') { return 'backend' }
     if ($ua -match '^(Lavf|libmpv|mpv)') { return 'mpv' }
     if ($ua -match 'WindowsPowerShell') { return 'harness' }
