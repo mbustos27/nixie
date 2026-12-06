@@ -319,6 +319,25 @@ public sealed class PlayerKeyRouterTests
 		Assert.Equal(PlayerKeyDecision.Swallow, PlayerKeyRouter.Route(key, control, shift, alt, repeat: true, true, PlayerFocus.Player));
 	}
 
+	/// <summary>
+	/// Nixie 1.12.2: with Nixie's controls the loading screen stays over the video until the item plays, its Cancel with the
+	/// keyboard. The Enter held from the film's Play repeats onto that Cancel: the first press is the button's, a held one
+	/// does nothing (it called the start off).
+	/// </summary>
+	[Theory]
+	[InlineData(Enter)]
+	[InlineData(Space)]
+	public void OnTheLoadingScreen_AHeldEnterOrSpace_DoesNotPressCancelAgain(int key)
+	{
+		Assert.Equal(PlayerKeyDecision.Element, PlayerKeyRouter.Route(key, false, false, false, repeat: false, videoShown: false, PlayerFocus.Button));
+		Assert.Equal(PlayerKeyDecision.Swallow, PlayerKeyRouter.Route(key, false, false, false, repeat: true, videoShown: false, PlayerFocus.Button));
+		Assert.Equal(PlayerKeyDecision.Swallow, PlayerKeyRouter.Route(key, false, false, false, repeat: true, videoShown: false, PlayerFocus.Player));
+		// under a dialog the key stays the dialog's, held or not
+		Assert.Equal(PlayerKeyDecision.Element, PlayerKeyRouter.Route(key, false, false, false, repeat: true, videoShown: false, PlayerFocus.Modal));
+		// the other keys on the loading screen are still the focused element's, as before
+		Assert.Equal(PlayerKeyDecision.Element, PlayerKeyRouter.Route(Left, false, false, false, repeat: true, videoShown: false, PlayerFocus.Button));
+	}
+
 	[Theory]
 	[InlineData(Left, false, false)]
 	[InlineData(Right, true, false)]

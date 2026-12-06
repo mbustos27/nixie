@@ -68,7 +68,8 @@ public readonly record struct PlayerKeyDecision(PlayerKeyRoute Route, MpvControl
 /// <item>Escape is the page's accelerator (an open panel first, then full screen; PlayerEscape).</item>
 /// <item>A held key repeats only seeks, volume, speed steps and the subtitle delay (<see cref="Repeats"/>); a held F, Space or
 /// Shift+N does nothing more than its first press.</item>
-/// <item>Nothing is the player's while the focus is in a text input, nor before the video shows (the loading screen's Cancel).</item>
+/// <item>Nothing is the player's while the focus is in a text input, nor before the video shows (the loading screen's Cancel);
+/// there a held Enter or Space presses the Cancel once (1.12.2: the Enter held from the film's Play called the start off).</item>
 /// </list>
 /// Pure: the matrix of keys, modifiers, focus kinds and states is tested without a window (PlayerKeyRouterTests).
 /// </summary>
@@ -87,6 +88,14 @@ public static class PlayerKeyRouter
 	/// </summary>
 	public static PlayerKeyDecision Route(int key, bool control, bool shift, bool alt, bool repeat, bool videoShown, PlayerFocus focus)
 	{
+		if (!videoShown && repeat && (key is MpvControlsViewModel.Keys.Enter or MpvControlsViewModel.Keys.Space)
+			&& focus is not (PlayerFocus.TextInput or PlayerFocus.Modal))
+		{
+			// Nixie 1.12.2: the loading screen (its Cancel has the keyboard) stays until the item plays; the Enter held from the
+			// film's Play went on repeating onto its Cancel and called the start off. A held Enter or Space presses it once
+			return PlayerKeyDecision.Swallow;
+		}
+
 		if (!videoShown || focus is PlayerFocus.TextInput or PlayerFocus.Modal || key == MpvControlsViewModel.Keys.Escape)
 		{
 			return PlayerKeyDecision.Element;

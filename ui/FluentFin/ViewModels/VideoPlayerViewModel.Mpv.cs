@@ -678,6 +678,7 @@ public partial class VideoPlayerViewModel
 
 		if (!(GoBack?.Invoke() ?? navigationService.GoBack()))
 		{
+			IsMpvStarting = false; // 1.12.2: an item that ended before it played no longer waits (the loading screen's ring)
 			MpvStatusText = "Playback ended";
 		}
 	}

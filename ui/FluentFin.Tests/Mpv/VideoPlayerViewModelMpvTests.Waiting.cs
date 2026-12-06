@@ -158,6 +158,29 @@ public sealed partial class VideoPlayerViewModelMpvTests
 		Assert.False(vm.IsMpvStartScreenVisible);
 	}
 
+	// the way out of the waiting when the item ends before it plays (an empty file) and the page has nowhere to go back to (the
+	// self-test's page): "Playback ended", not still waiting under it
+	[Fact]
+	public async Task WithNixiesControls_AnItemThatEndsBeforeItPlays_StopsWaiting()
+	{
+		var movie = Movie();
+		_client.Setup(x => x.GetItem(movie.Id!.Value)).ReturnsAsync(movie);
+		var vm = CreateViewModelWithControls(use: true);
+		vm.GoBack = () => false;
+		await vm.OnNavigatedTo(movie);
+		await PushState(vm, "opening", movie.Id!.Value);
+		Assert.True(vm.IsMpvStarting);
+
+		await PushState(vm, "idle", null);
+
+		Assert.False(vm.IsMpvStarting);
+		Assert.Equal("Playback ended", vm.MpvStatusText);
+		Assert.True(vm.IsMpvStartScreenVisible);
+		Assert.False(vm.HasMpvMessage);
+		Assert.Equal("Go back", vm.MpvLeaveText);
+		Assert.True(vm.LeaveMpvCommand.CanExecute(null));
+	}
+
 	[Fact]
 	public async Task WithMpvsOwnControls_TheVideoWindowStillShowsWhenThePlayIsTaken()
 	{
