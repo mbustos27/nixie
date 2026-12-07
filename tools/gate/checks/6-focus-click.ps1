@@ -132,7 +132,9 @@ function FC-Case([string]$Case, [int[]]$At, [string]$Target, [bool]$Paused, [boo
     KM-SetWindowed
     KM-SetPaused $Paused
     KM-HomeKeyboard      # the keyboard on the player (one left on a bar's control would hold the bars up)
-    FC-Cursor $fcVideo   # the cursor resting over the video: still, it wakes nothing
+    # the cursor resting over the video: still, it wakes nothing. Put there it moved, so its own wake comes at the next
+    # heartbeat (250 ms): waited out first, or the bars' fade was read before it (the review's merge check, 2026-12-06)
+    FC-Cursor $fcVideo; FC-Sleep 700
     if ($BarsUp) { KM-ShowBars; $pre = KM-Bars; $preWhat = 'the bars are up (paused)' }
     else { $pre = KM-OvWaitHidden 10; Start-Sleep -Milliseconds 500; $preWhat = 'the bars have faded (playing)' }
     G4-Check $Case $preWhat ([bool]$pre)
@@ -225,7 +227,7 @@ G4-Part 'other' {
     # the other window over the player: a cursor over it is the other window's, never Nixie's (no bars, no focus)
     FC-Front; KM-SetWindowed; KM-SetPaused $false
     KM-HomeKeyboard
-    FC-Cursor $fcVideo
+    FC-Cursor $fcVideo; FC-Sleep 700   # its own wake (a move) at the next heartbeat, before the fade is waited for
     $hidden = KM-OvWaitHidden 10; Start-Sleep -Milliseconds 500
     G4-Check 'other window' 'the bars have faded (playing)' $hidden
     $away = FC-Away
