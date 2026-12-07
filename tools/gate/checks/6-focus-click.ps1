@@ -80,8 +80,10 @@ function FC-Front {
 
 # ---- what the app and the backend say -------------------------------------------------------------------------------------
 function FC-AppLog {
+    # 1.12.2 devlogs: a detailed log (every harness run) ends each line with " {Class tN}"; dropped, as every reader does, so a
+    # line's end ("Nixie in the background") is its own (the merge check with devlogs: 26 of 90 failed without it)
     $f = Get-ChildItem (Join-Path $DataDir 'Logs') -Filter 'log*.txt' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-    if ($f) { @(Get-Content -LiteralPath $f.FullName -Encoding utf8) } else { @() }
+    if ($f) { @(Get-Content -LiteralPath $f.FullName -Encoding utf8 | ForEach-Object { $_ -replace ' \{[\w.-]+ t\d+\}$', '' }) } else { @() }
 }
 function FC-Presses { @(FC-AppLog | Where-Object { $_ -match '\[harness\] the press goes to ' } | ForEach-Object { ($_ -split '\[harness\] the press goes to ', 2)[1].Trim() }) }
 function FC-Toggles {
