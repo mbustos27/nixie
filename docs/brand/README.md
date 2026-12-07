@@ -1,5 +1,27 @@
 # Nixie's brand files
 
+## The logo (from 1.12.2)
+
+The owner's art of 2026-12-06: an orange two-line neon N in a glass nixie tube on a black stand, on a dark navy plate.
+The master is `tools/icons/nixie-master.webp` (2000 × 2000), and `tools/icons/make_icons.py` makes every size from it
+(Pillow only; run it with `backend\.venv\Scripts\python.exe -I tools\icons\make_icons.py`):
+
+- **40 px and up** (40, 48, 64, 128, 256 and the package manifest's 55, 63, 66, 75): the master cropped so the tube
+  fills 80% of the icon's height, sharpened for the size, with a brighter glass edge so the outline still reads at 48
+  and 64 px, on a rounded plate with see-through corners.
+- **16, 20, 24 and 32 px** are drawn on the pixel grid (`SMALL` in the script; `tools/icons/small-<size>.svg` are the
+  same shapes as SVG): one thicker N, orange with a bright core at 24 and 32, and the tube as a one-pixel dome and a
+  stand of one or two rows. The tube is what keeps it from reading as any other orange or red N.
+- **`Nixie.ico`** holds 16, 20, 24, 32, 40, 48, 64 and 256. The installer's pictures
+  (`tools/release/installer/make-installer-art.ps1`) use `Nixie-256.png` and `Nixie-48.png`.
+- **Nixie for TV** gets its launcher icon (the tube on transparent over the plate as a vector) and its 320 × 180
+  banner (the tube and NIXIE in the N's neon) with `--tv-res <nixie-tv>pp\src
+ixiees`.
+- `--sheet`, `--previews` and `--social` write a contact sheet of every size, the owner's previews, and 1280 × 640
+  social previews for both repositories with the logo.
+
+The files below are the README banners and the earlier dusk social preview.
+
 - `banner-dark.svg`: the README banner at dusk, for GitHub's dark mode (1280 × 320).
 - `banner-light.svg`: the same banner at noon, for the light mode.
 - `social-preview.svg`: the repository's link preview (1280 × 640), dusk.
