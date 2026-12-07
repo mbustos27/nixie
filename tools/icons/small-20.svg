@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20">
+<!-- Nixie's 20 px icon, drawn on the pixel grid by tools/icons/make_icons.py (SMALL[20]). -->
+<defs>
+<linearGradient id="plate" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#11151E"/><stop offset="1" stop-color="#06070B"/></linearGradient>
+<radialGradient id="g1"><stop offset="0" stop-color="#FF7014" stop-opacity="0.16"/><stop offset="0.45" stop-color="#FF7014" stop-opacity="0.096"/><stop offset="1" stop-color="#FF7014" stop-opacity="0"/></radialGradient>
+<radialGradient id="g2"><stop offset="0" stop-color="#FF7014" stop-opacity="0.26"/><stop offset="0.45" stop-color="#FF7014" stop-opacity="0.156"/><stop offset="1" stop-color="#FF7014" stop-opacity="0"/></radialGradient>
+<linearGradient id="rim" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#D6C8BA" stop-opacity="0.88"/><stop offset="1" stop-color="#D6C8BA" stop-opacity="0.62"/></linearGradient>
+</defs>
+<rect width="20" height="20" rx="4" fill="url(#plate)"/>
+<circle cx="10.0" cy="9.5" r="11.0" fill="url(#g1)"/>
+<path d="M5,15 V8.0 A5.0,5.0 0 0 1 15,8.0 V15 Z" fill="#120C09" fill-opacity="0.92"/>
+<circle cx="10.0" cy="9.5" r="5" fill="url(#g2)"/>
+<path d="M4.5,15 V8.0 A5.5,5.5 0 0 1 15.5,8.0 V15" fill="none" stroke="url(#rim)" stroke-width="1"/>
+<rect x="3" y="15" width="14" height="1" fill="#DEA874" fill-opacity="0.95"/>
+<rect x="3" y="16" width="14" height="1" fill="#424856" fill-opacity="1.0"/>
+<rect x="5" y="17" width="10" height="1" fill="#2C313C" fill-opacity="1.0"/>
+<path d="M6,5 L8,5 L8,14 L6,14 Z M12,5 L14,5 L14,14 L12,14 Z M6,5 L8.404,5 L14,14 L11.596,14 Z" fill="#FFB04C" fill-opacity="1.0"/>
+</svg>
