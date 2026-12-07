@@ -13,7 +13,7 @@ namespace FluentFin.Mpv;
 /// (the venv's real interpreter behind the launcher python.exe, an external mpv.exe) dies when that backend is stopped,
 /// killed or crashes, and at the latest when FluentFin exits, because then Windows closes the job handles.
 /// </summary>
-public sealed class WindowsMpvBackendLauncher(ISettings settings, KnownFolders knownFolders, ILogger<WindowsMpvBackendLauncher> logger) : IMpvBackendLauncher
+public sealed class WindowsMpvBackendLauncher(ISettings settings, KnownFolders knownFolders, ILogger<WindowsMpvBackendLauncher> logger, LogDetail? logDetail = null) : IMpvBackendLauncher
 {
 	private static readonly UTF8Encoding s_utf8 = new(encoderShouldEmitUTF8Identifier: false);
 
@@ -25,9 +25,10 @@ public sealed class WindowsMpvBackendLauncher(ISettings settings, KnownFolders k
 	public MpvBackendCommand? Resolve(bool dev, out string searched)
 	{
 		Directory.CreateDirectory(ConfigDirectory);
-		// fluentfin-mpv (release 1.0): a release never looks for a dev checkout above its folder
+		// fluentfin-mpv (release 1.0): a release never looks for a dev checkout above its folder. devlogs: a detailed run's backend logs
+		// at DEBUG (--log-level, read at each start: Settings' switch reaches the next backend)
 		return MpvBackendCommand.Resolve(settings.MpvBackendCommand, AppContext.BaseDirectory, ConfigDirectory, LogFile, dev, File.Exists, out searched,
-										 searchCheckout: !AppVersion.IsReleasePackage);
+										 searchCheckout: !AppVersion.IsReleasePackage, logLevel: logDetail?.Current.BackendLevel);
 	}
 
 	public IMpvBackendProcess Start(MpvBackendCommand command)

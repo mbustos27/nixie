@@ -869,6 +869,22 @@
                         <ToggleSwitch AutomationProperties.Name="Letter keys on Home" IsOn="{x:Bind ViewModel.HomeLetterKeys, Mode=TwoWay}" />
                     </ctk:SettingsCard>
                     <!--  END 1.5 fixes  -->
+                    <!--
+                        devlogs (2026-12-06, the owner): a fuller log on this PC, off by default; NIXIE_LOG_LEVEL decides when it is set
+                        (the switch then shows it, and can't change it), and a dev build or a test copy keeps the fuller log either way
+                    -->
+                    <ctk:SettingsCard
+                        x:Name="DetailedLogsCard"
+                        Description="{x:Bind ViewModel.DetailedLogsDescription}"
+                        Header="Detailed logs"
+                        HeaderIcon="{ui:FontIcon Glyph=&#xE8A5;}">
+                        <ToggleSwitch
+                            x:Name="DetailedLogsSwitch"
+                            AutomationProperties.Name="Detailed logs"
+                            IsEnabled="{x:Bind ViewModel.DetailedLogsChangeable}"
+                            IsOn="{x:Bind ViewModel.DetailedLogs, Mode=TwoWay}" />
+                    </ctk:SettingsCard>
+                    <!--  end devlogs  -->
                     <ctk:SettingsCard
                         x:Name="ReportProblemCard"
                         ActionIcon="{ui:FontIcon Glyph=&#xE8A7;}"

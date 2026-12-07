@@ -16,6 +16,8 @@ public sealed record MpvBackendCommand(string FileName, IReadOnlyList<string> Ar
 	/// <c>backend\pyproject.toml</c> and using <c>backend\.venv\Scripts\python.exe -I -m jellyfin_mpv_shim.bridge</c>.
 	/// Returns null with the places looked at when nothing is found. fluentfin-mpv (release 1.0): a release passes
 	/// <paramref name="searchCheckout"/> false, so a folder above it (a <c>C:\backend\</c>) can never supply the backend.
+	/// devlogs (2026-12-06): <paramref name="logLevel"/> ("debug" or "verbose", a detailed run's) is passed as <c>--log-level</c>
+	/// (docs/BRIDGE.md §1); an installed run passes none, so its command line is as before.
 	/// </summary>
 	public static MpvBackendCommand? Resolve(string? overrideCommand,
 											 string appDirectory,
@@ -24,13 +26,19 @@ public sealed record MpvBackendCommand(string FileName, IReadOnlyList<string> Ar
 											 bool dev,
 											 Func<string, bool> fileExists,
 											 out string searched,
-											 bool searchCheckout = true)
+											 bool searchCheckout = true,
+											 string? logLevel = null)
 	{
 		var tail = new List<string> { "--config-dir", configDirectory };
 		if (!string.IsNullOrEmpty(logFile))
 		{
 			tail.AddRange(["--log-file", logFile]);
 		}
+		if (!string.IsNullOrEmpty(logLevel))
+		{
+			tail.AddRange(["--log-level", logLevel]);
+		}
+
 		if (dev)
 		{
 			tail.Add("--dev");

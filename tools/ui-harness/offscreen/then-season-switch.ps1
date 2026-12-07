@@ -336,7 +336,7 @@ $ssRows = New-Object System.Collections.ArrayList
 # the click) and errors, each with its time (epoch s)
 function Ss-AppLog([double]$Since) {
     @(Get-ChildItem (Join-Path $DataDir 'Logs') -Filter 'log*.txt' -ErrorAction SilentlyContinue | ForEach-Object {
-        Get-Content -LiteralPath $_.FullName -Encoding utf8 -Tail 400 } | ForEach-Object {
+        Get-Content -LiteralPath $_.FullName -Encoding utf8 -Tail 400 | ForEach-Object { $_ -replace ' \{[\w.-]+ t\d+\}$', '' } } | ForEach-Object {
         if ($_ -match '^(\S+ \S+ [+-]\d\d:\d\d) \[(\w+)\] (.*)$') {
             # (kept before the next -match, which replaces $Matches)
             $stamp = $Matches[1]; $level = $Matches[2]; $text = $Matches[3]

@@ -12,7 +12,7 @@ $gstId = if ($env:GATE_ID) { $env:GATE_ID } else { 'silo-add' }
 $gstMode = if ($env:GATE_SILO_MODE) { $env:GATE_SILO_MODE } else { 'code' }
 function Gst-Lines([string]$Pattern, [double]$Since) {
     @(Get-ChildItem (Join-Path $DataDir 'Logs') -Filter 'log*.txt' -ErrorAction SilentlyContinue | ForEach-Object {
-            Get-Content -LiteralPath $_.FullName -Encoding utf8 -ErrorAction SilentlyContinue | Where-Object { $_ -match $Pattern } | Where-Object {
+            Get-Content -LiteralPath $_.FullName -Encoding utf8 -ErrorAction SilentlyContinue | ForEach-Object { $_ -replace ' \{[\w.-]+ t\d+\}$', '' } | Where-Object { $_ -match $Pattern } | Where-Object {
                 $w = [DateTimeOffset]::MinValue
                 [DateTimeOffset]::TryParse(($_ -split ' \[(INF|WRN|ERR|DBG)\] ')[0], [ref]$w) -and $w.ToUnixTimeMilliseconds() / 1000.0 -ge $Since
             }

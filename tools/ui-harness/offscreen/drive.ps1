@@ -128,7 +128,7 @@ $AppLogExpected = @{}
 function Get-AppLogFailures([string]$Logs, [double]$Since, [string[]]$Says) {
     $found = @()
     foreach ($f in @(Get-ChildItem $Logs -Filter 'log*.txt' -ErrorAction SilentlyContinue | Sort-Object Name)) {
-        $lines = @(Get-Content -LiteralPath $f.FullName -Encoding utf8)
+        $lines = @(Get-Content -LiteralPath $f.FullName -Encoding utf8 | ForEach-Object { $_ -replace ' \{[\w.-]+ t\d+\}$', '' })
         for ($i = 0; $i -lt $lines.Count; $i++) {
             if ($lines[$i] -notmatch '^(\S+ \S+ [+-]\d\d:\d\d) \[\w+\] (.*)$') { continue }
             $stamp = $Matches[1]; $text = $Matches[2]
@@ -997,7 +997,7 @@ finally {
     # FluentFin's own errors during this run ([ERR]/[FTL] lines of its log stamped after the run began): reported, not a check
     $appErrors = @()
     foreach ($f in @(Get-ChildItem (Join-Path $DataDir 'Logs') -Filter 'log*.txt' -ErrorAction SilentlyContinue)) {
-        $lines = @(Get-Content -LiteralPath $f.FullName -Encoding utf8)
+        $lines = @(Get-Content -LiteralPath $f.FullName -Encoding utf8 | ForEach-Object { $_ -replace ' \{[\w.-]+ t\d+\}$', '' })
         for ($i = 0; $i -lt $lines.Count; $i++) {
             if ($lines[$i] -match '^(\S+ \S+ [+-]\d\d:\d\d) \[(ERR|FTL)\] (.*)$') {
                 $when = [DateTimeOffset]::MinValue

@@ -284,6 +284,9 @@ SILO_DEFAULTS = {
     "native_st_ttl": 86400,
     "native_replan_terminal": "",   # 1.11.2: a reason refuses every replan (adaptation_unavailable); "" off
     "native_replan_media_fails": False,   # 1.11.2: a replan is taken, but its new stream answers 500 (the player can't load it)
+    # devlogs (stall watch): the original file breaks at at_s seconds of its length for for_s seconds: {"kind": "silent", ...} stops
+    # sending bytes but keeps the connection; {"kind": "close", ...} closes it, and a new request waits out the rest (silonative_play)
+    "native_stream_fault": None,
     # media: the life of a signed artwork URL, how an expired one is refused (404 as the QA server; 403), seek-bar previews
     "native_art_ttl": 86400,
     "native_art_refusal": 404,
@@ -315,6 +318,15 @@ def silo_choice_error(body):
 
 
 NATIVE_DELIVERIES = ("original_http", "server_remux_progressive", "server_remux_hls", "server_transcode_hls", "terminal")
+
+
+def stream_fault_ok(fault):
+    """devlogs (stall watch): native_stream_fault is None or {"kind": "silent" | "close", "at_s": s >= 0, "for_s": s >= 0}."""
+    if fault is None:
+        return True
+    if not isinstance(fault, dict) or set(fault) - {"kind", "at_s", "for_s"} or fault.get("kind") not in ("silent", "close"):
+        return False
+    return all(isinstance(fault.get(k, 0), (int, float)) and fault.get(k, 0) >= 0 for k in ("at_s", "for_s"))
 SILO_REFUSED = ("/playlists", "/devices", "/syncplay/")
 SILO_ROUTES = {"users-me": "/users/me", "favorite": "/userfavoriteitems", "search-hints": "/search/hints",
                "plugins": "/plugins"}
@@ -416,6 +428,8 @@ class Server:
                 raise ValueError("FAKESERVER_SILO: " + silo_choice_error(start))
             if start.get("native_art_host", "signed") not in ("signed", "outside"):   # 1.12.1
                 raise ValueError("FAKESERVER_SILO: native_art_host is signed | outside")
+            if not stream_fault_ok(start.get("native_stream_fault")):   # devlogs (stall watch)
+                raise ValueError("FAKESERVER_SILO: native_stream_fault is null or {kind: silent | close, at_s, for_s}")
             self.silo.update(start)
         self.silo_fails = collections.Counter()   # wrong passwords per name (the silo lock)
         self.native_tokens, self.native_devices = {}, {}   # 1.9.1 (silo 2a): the native sessions and device codes (never logged)
@@ -1546,6 +1560,8 @@ class Server:
                             return self._json(400, {"error": "native_delivery is " + " | ".join(NATIVE_DELIVERIES)})
                         if body.get("native_art_host", "signed") not in ("signed", "outside"):   # 1.12.1
                             return self._json(400, {"error": "native_art_host is signed | outside"})
+                        if not stream_fault_ok(body.get("native_stream_fault")):   # devlogs (stall watch)
+                            return self._json(400, {"error": "native_stream_fault is null or {kind: silent | close, at_s, for_s}"})
                         if body.get("delta", "ignore") not in ("honour", "ignore", "refuse") or \
                                 body.get("playback", "ok") not in ("ok", "unavailable", "unavailable200", "nocompat"):
                             return self._json(400, {"error": "delta is honour|ignore|refuse; playback is ok|unavailable|unavailable200|nocompat"})

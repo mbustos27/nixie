@@ -22,6 +22,8 @@ $checks = [ordered]@{
     "${id}: the third thing shows" = [ordered]@{ ok = -not $Fail; detail = 'and again' }
     # test_gate.ps1 test 12: what of a part selector reaches a job (the caller's shell must not)
     "${id}: the parts it was given" = [ordered]@{ ok = $true; detail = "parts '$env:SS_PARTS'" }
+    # devlogs (test_gate.ps1 test 12b): the app's log level it was given (the PC's, set for the user, must not reach it)
+    "${id}: the log level it was given" = [ordered]@{ ok = $true; detail = "log level '$env:NIXIE_LOG_LEVEL' '$env:SEAGLASS_LOG_LEVEL'" }
     # ... while Windows' own (no registry scope lists SystemRoot or LOCALAPPDATA) always do
     "${id}: Windows' own variables reach it" = [ordered]@{ ok = [bool]$env:SystemRoot -and [bool]$env:LOCALAPPDATA -and [bool]$env:USERPROFILE; detail = 'SystemRoot, LOCALAPPDATA, USERPROFILE' }
 }

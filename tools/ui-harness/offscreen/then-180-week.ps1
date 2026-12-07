@@ -11,7 +11,7 @@ $wk180Sizes = @(Get-GateSizes)
 if ($wk180Sizes.Count -eq 0) { $wk180Sizes = @('1920x1080') }
 function Wk180-Lines([string]$Pattern) {
     @(Get-ChildItem (Join-Path $DataDir 'Logs') -Filter 'log*.txt' -ErrorAction SilentlyContinue | ForEach-Object {
-            Get-Content $_.FullName -Encoding utf8 -ErrorAction SilentlyContinue | Where-Object { $_ -match $Pattern }
+            Get-Content $_.FullName -Encoding utf8 -ErrorAction SilentlyContinue | ForEach-Object { $_ -replace ' \{[\w.-]+ t\d+\}$', '' } | Where-Object { $_ -match $Pattern }
         })
 }
 function Wk180-IntoView($Element) {

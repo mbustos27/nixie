@@ -443,7 +443,7 @@ function KB-ArrowsAndEnds([string]$Page, $Start, [string[]]$Pairs) {
 # Nixie 1.4.0: FluentFin's "Refresh:" log lines since an epoch (R in a grid: refreshed or a letter)
 function KM-RefreshLog([double]$Since) {
     @(Get-ChildItem (Join-Path $DataDir 'Logs') -Filter 'log*.txt' -ErrorAction SilentlyContinue | ForEach-Object {
-        Get-Content -LiteralPath $_.FullName -Encoding utf8 | Where-Object { $_ -match '\[INF\] Refresh: ' } | ForEach-Object {
+        Get-Content -LiteralPath $_.FullName -Encoding utf8 | ForEach-Object { $_ -replace ' \{[\w.-]+ t\d+\}$', '' } | Where-Object { $_ -match '\[INF\] Refresh: ' } | ForEach-Object {
             $kmWhen = [DateTimeOffset]::MinValue
             if ([DateTimeOffset]::TryParse(($_ -split ' \[INF\] ')[0], [ref]$kmWhen) -and $kmWhen.ToUnixTimeMilliseconds() / 1000.0 -ge $Since) { ($_ -split '\[INF\] ', 2)[1] }
         }

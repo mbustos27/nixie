@@ -136,17 +136,21 @@ public sealed class AnswerWatch : DelegatingHandler
 	protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
 	{
 		var trace = AnswerTrace.Current;
+		var started = ServerRequestLog.Start(); // devlogs: each request, in a detailed log (0: none)
 		HttpResponseMessage response;
 		try
 		{
 			response = await base.SendAsync(request, cancellationToken);
 		}
-		catch (Exception) when (trace is not null)
+		catch (Exception ex)
 		{
+			ServerRequestLog.Failed(started, request.Method, request.RequestUri?.ToString(), ex);
 			// no answer, or none in time (a page that stops its own load shows no words, so its cancellation counts too)
-			trace.NoAnswer();
+			trace?.NoAnswer();
 			throw;
 		}
+
+		ServerRequestLog.Answered(started, request.Method, request.RequestUri?.ToString(), (int)response.StatusCode, response.Content?.Headers.ContentLength);
 
 		RetryAfterHeader.Note(response); // 1.9.1 (silo): the wait a 429 or 503 asks for, which Kiota's retries consume
 		await PlaybackRefusal.Look(request, response); // 1.9.1 (silo): a PlaybackInfo the server refuses with its reason named

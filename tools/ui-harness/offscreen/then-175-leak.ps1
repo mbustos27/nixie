@@ -41,7 +41,7 @@ function Lk-Logs {
 function Lk-LastLine {
     $files = @(Lk-Logs)
     for ($k = $files.Count - 1; $k -ge 0; $k--) {
-        $hit = Select-String -LiteralPath $files[$k].FullName -Pattern '\[leak\] live pages: (.*)$' -ErrorAction SilentlyContinue | Select-Object -Last 1
+        $hit = Select-String -LiteralPath $files[$k].FullName -Pattern '\[leak\] live pages: (.*?)(?: \{[\w.-]+ t\d+\})?$' -ErrorAction SilentlyContinue | Select-Object -Last 1
         if ($hit) { return $hit.Matches[0].Groups[1].Value.Trim() }
     }
     $null

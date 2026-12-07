@@ -11,7 +11,7 @@
 # Dot-sourced by drive.ps1: no variable here may reuse one of its names ($out is its -Out).
 function Speed-PerfLines {
     @(Get-ChildItem (Join-Path $DataDir 'Logs') -Filter 'log*.txt' -ErrorAction SilentlyContinue | ForEach-Object {
-        Get-Content -LiteralPath $_.FullName -Encoding utf8 | Where-Object { $_ -match '\[perf\] library: first card (\d+) ms' } })
+        Get-Content -LiteralPath $_.FullName -Encoding utf8 | ForEach-Object { $_ -replace ' \{[\w.-]+ t\d+\}$', '' } | Where-Object { $_ -match '\[perf\] library: first card (\d+) ms' } })
 }
 function Speed-Tile {
     Open-Nav 'Home'

@@ -94,7 +94,7 @@ function IcKey([int]$Vk) { [void][IcW]::Key($script:hwnd, $Vk); IcSettle 450 }
 function IcBack { IcKey 0xA6 }
 function IcLog([double]$Since, [string]$Pattern) {
     @(Get-ChildItem (Join-Path $DataDir 'Logs') -Filter 'log*.txt' -ErrorAction SilentlyContinue | ForEach-Object {
-        Get-Content -LiteralPath $_.FullName -Encoding utf8 | Where-Object { $_ -match $Pattern } | ForEach-Object {
+        Get-Content -LiteralPath $_.FullName -Encoding utf8 | ForEach-Object { $_ -replace ' \{[\w.-]+ t\d+\}$', '' } | Where-Object { $_ -match $Pattern } | ForEach-Object {
             $icWhen = [DateTimeOffset]::MinValue
             if ([DateTimeOffset]::TryParse(($_ -split ' \[[A-Z]{3}\] ')[0], [ref]$icWhen) -and $icWhen.ToUnixTimeMilliseconds() / 1000.0 -ge $Since) { ($_ -split '\] ', 2)[1] }
         }

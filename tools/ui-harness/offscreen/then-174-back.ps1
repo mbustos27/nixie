@@ -698,7 +698,7 @@ Bk-Case 'searchlist' {
 # the log's lines that say a sign-out let the kept pages go: "a sign-out" (HomeCache.Forgetting), or, since 1.7.5's Switch user fix
 # (bea16c2f), "the shell went" (NavigationService.Release, which the sign-out reaches first, so Forgetting finds none kept);
 # never Back's own reach ("Back's reach") or a theme switch
-function Bk-SignOutLetGo([string[]]$Lines) { @($Lines | Where-Object { $_ -match '\[back\] \d+ kept page\(s\) let go: (a sign-out|a sign-in|the shell went)\s*$' }) }
+function Bk-SignOutLetGo([string[]]$Lines) { @($Lines | ForEach-Object { $_ -replace ' \{[\w.-]+ t\d+\}$', '' } | Where-Object { $_ -match '\[back\] \d+ kept page\(s\) let go: (a sign-out|a sign-in|the shell went)\s*$' }) }
 Bk-Case 'signout' {
     Bk-OpenCollection 'Collections' 'Copper and Glass'
     $left = Bk-FocusCard 2

@@ -26,7 +26,9 @@ session live (native_st_ttl, 24 h); a Bearer or token= works too. GET /stream/{s
 server_remux_progressive stream answers 200 from the start whatever the Range); /playback/transcode/{sid}/master.m3u8 is a static
 multivariant playlist whose media playlist (silo_rendition=video) lists the test video in segments cut at Matroska cluster bounds
 (segment/{n}.mkv); /stream/{sid}/subtitles/{n}.vtt|.srt the plan's subtitle inventory. An expired st is 401 invalid_token, an ended
-session's media 410 playback_session_ended.
+session's media 410 playback_session_ended. devlogs (the stall watch): native_stream_fault {"kind": "silent" | "close", "at_s",
+"for_s"} breaks the stream mid-file once (_faulty_file): silent for for_s seconds with the connection open, or closed there and
+slow to answer again for for_s seconds.
 Artwork: every URL is signed (/api/v2/artwork/<key>?exp=&sig=) and expires after native_art_ttl seconds (a day); an expired or
 tampered one is 404 not_found as the QA server answers (native_art_refusal 403 for the other answer). 1.12.1: native_art_host
 "outside" hands the pictures out unsigned instead, as a real Silo that doesn't proxy them: items' and people's absolute on a second
@@ -858,6 +860,87 @@ def _media_auth(outer, h, psid):
     return play
 
 
+# devlogs (2026-12-06, the stall watch; the owner: "playback stops"): a stream that breaks mid-file. native_stream_fault
+# {"kind": "silent" | "close", "at_s": media seconds (12), "for_s": seconds (25)}: the first response that reaches the byte at at_s
+# (of the file's duration) sends up to it, then
+#   silent: nothing more for for_s seconds, the connection left open, and then the rest;
+#   close:  the connection closed there (the client was promised more), and any request in the next for_s seconds answered only
+#           when they are over (a server slow to come back).
+# Once for each mode set (FAKESERVER_SILO's: once a run). The response's log entry says what it did (report: fault, fault_at, silent_from/silent_until; a later request's
+# fault_wait_ms; range_from).
+_FAULT_LOCK = threading.Lock()
+_FAULTS = {}
+
+
+def _faulty_file(outer, h, fault, path, ctype):
+    size = os.path.getsize(path)
+    seconds = (outer.media.get("duration_ms") or 600000) / 1000.0
+    at = max(1, min(size - 1, int(size * float(fault.get("at_s", 12)) / seconds)))
+    for_s = float(fault.get("for_s", 25))
+    kind = fault["kind"]
+    with _FAULT_LOCK:
+        state = _FAULTS.setdefault((id(outer), id(fault)), {"fired": None, "until": 0.0})
+        wait = state["until"] - time.time() if kind == "close" and state["fired"] else 0.0
+    report = h.extra if isinstance(h.extra, dict) else {}
+    h.extra = report
+    if wait > 0:
+        report["fault_wait_ms"] = int(wait * 1000)
+        time.sleep(wait)
+    start, end, code = 0, size - 1, 200
+    m = re.match(r"bytes=(\d*)-(\d*)", h.headers.get("Range") or "")
+    if m:
+        if m.group(1):
+            start = int(m.group(1))
+            if m.group(2):
+                end = min(int(m.group(2)), size - 1)
+        elif m.group(2):
+            start = max(0, size - int(m.group(2)))
+        code = 206
+    report["range_from"] = start
+    if start >= size:
+        return h._send(416, b"", None, {"Content-Range": "bytes */%d" % size})
+    h.status = code
+    h.send_response(code)
+    h.send_header("Content-Type", ctype)
+    h.send_header("Accept-Ranges", "bytes")
+    h.send_header("Content-Length", str(end - start + 1))
+    if code == 206:
+        h.send_header("Content-Range", "bytes %d-%d/%d" % (start, end, size))
+    h.end_headers()
+    if h.method == "HEAD":
+        return
+    with open(path, "rb") as f:
+        f.seek(start)
+        pos = start
+        while pos <= end:
+            n = min(262144, end + 1 - pos)
+            with _FAULT_LOCK:
+                fire = state["fired"] is None and pos < at <= pos + n
+                if fire:
+                    state["fired"] = time.time()
+                    state["until"] = state["fired"] + for_s
+            if fire:
+                part = f.read(at - pos)
+                h.wfile.write(part)
+                h.sent += len(part)
+                pos = at
+                h.wfile.flush()
+                report.update({"fault": kind, "fault_at": at})
+                if kind == "close":
+                    h.close_connection = True
+                    return
+                report["silent_from"] = round(state["fired"], 3)
+                time.sleep(for_s)
+                report["silent_until"] = round(time.time(), 3)
+                continue
+            chunk = f.read(n)
+            if not chunk:
+                break
+            h.wfile.write(chunk)
+            h.sent += len(chunk)
+            pos += len(chunk)
+
+
 def media(outer, h, method, path):
     """/api/v2/stream/{sid}[/subtitles/{track}[/fonts]] and /api/v2/playback/transcode/{sid}/master.m3u8 | segment/{n}.mkv."""
     if method not in ("GET", "HEAD"):
@@ -872,6 +955,9 @@ def media(outer, h, method, path):
             return sn.problem(h, 404, "not_found", "This session's media is its HLS playlist.")
         if play["delivery"] == "server_remux_progressive" and h.headers.get("Range"):
             del h.headers["Range"]   # one forward-only response from the origin, whatever the Range (playback-api.md)
+        fault = sn.mode(outer, "native_stream_fault")
+        if isinstance(fault, dict) and fault.get("kind") in ("silent", "close"):
+            return _faulty_file(outer, h, fault, outer.media["path"], "video/x-matroska")
         return h._file(outer.media["path"], "video/x-matroska")
     m = re.fullmatch(r"/stream/([^/]+)/subtitles/(\d+)(?:\.(vtt|srt|ass))?(/fonts)?", path)
     if m:
