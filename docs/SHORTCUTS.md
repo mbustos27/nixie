@@ -107,7 +107,10 @@ The Diary and other plugin sections are in the account menu (Enter or Space on t
 
 The mouse: a click on the video pauses or plays at once (1.2.0; 1.1.3 waited the double-click time), a double click is full
 screen and puts the play state back to what it was before its first click, the wheel is volume, Mouse 4 / 5 are back /
-forward. Every button of the player names its key in its tooltip.
+forward. Every button of the player names its key in its tooltip. With another app in front (1.12.2), moving the mouse over
+the player shows its controls (taking no focus), and one click on a control does what it says and brings Nixie to the front;
+a click on the video pauses or plays then too. A drag from the other app across the player (a file, a text selection)
+leaves the controls hidden.
 
 ## How the player's keys are routed (1.3.1)
 
