@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.12.2
+
+A hotfix: a paused show on Silo no longer starts playing by itself.
+
+- **A show you pause on a Silo server stays paused, however long you leave it.** Silo ends a play that stays paused
+  too long, about 15 minutes in. Nixie then started it again by itself, from where you paused, and it played on with
+  nobody watching: in one evening's log it happened 7 times, once for 11 minutes. Now the player stays paused on the
+  same picture, with the controls as they were. Press Play and it carries on from that spot; move to another spot and
+  it waits there, paused, until you press Play. If you were watching when Silo ended a play, Nixie carries on as
+  before.
+- **The Journal keeps those plays.** Each of those restarts made Nixie count the play as one the server never
+  received, so the Journal dropped it. The play Silo ended now counts as stopped where you paused it, and the play you
+  finish afterwards is logged as usual.
+
 ## 1.12.1
 
 A fix release: posters on Silo.

@@ -401,6 +401,16 @@ builds the client:
     session restarts where the viewer is, as `seek_reanchor`
     (`silo_next_operation`, used once), on the play worker, and is paused
     again if it was. Anything else is `{"restarted": false}`.
+  - **A session Silo ended (1.12.2 hotfix, `_silo_session_ended`).** Decided
+    on the play worker: mpv playing, the item restarts there and plays on;
+    mpv paused (Silo's paused timeout), it is parked (`_park`): no restart,
+    no more progress (`should_send_timeline` off), no Stopped (the
+    `_reported` ledger), its `reported` `sent` at once. Play (`unpause`,
+    `toggle_pause`, mpv's own unpause seen by `_parked_step`) restarts it
+    from the spot and plays (`_reopen_parked`); a seek restarts at its
+    target, paused (`_reanchor_soon` with `keep_paused`); a restart that
+    finds no stream stays parked. **Never let a restart of an ended session
+    run unasked:** `restart_playback` ends with an unpause, so it plays.
 - **Redaction** (`bridge_protocol._PATTERNS`):
   - `st=`, `sig=`, `signature=`, `token=` and `refresh_token=`;
   - `X-Profile-Token`, as a header, a quoted pair or a query key;
