@@ -315,7 +315,8 @@ public sealed partial class MpvPlayerControls : UserControl
 	/// app in front. Until then the cursor counted only while Nixie was the foreground window, so over Nixie in the background
 	/// only XAML's own pointer events could show the bars, and with them hidden the first click on Pause, the seek bar, Next,
 	/// the volume or full screen landed on the video under it (a pause, or nothing the user meant). What keeps another app's
-	/// cursor out now is the window under it: one of Nixie's (<see cref="CursorOverOurWindow"/>), not one covering the player.
+	/// cursor out now is the window under it: one of Nixie's (<see cref="CursorOverOurWindow"/>), not one covering the player;
+	/// and (the review) with another app in front, a held mouse button: a drag from it across the player wakes nothing.
 	/// </para>
 	/// </summary>
 	private void WakeOnCursorMove()
@@ -335,7 +336,7 @@ public sealed partial class MpvPlayerControls : UserControl
 			_inBackgroundAt = Environment.TickCount64;
 		}
 
-		if (CursorWakes(last, at, OverPlayer(at), CursorOverOurWindow(at)))
+		if (CursorWakesNow(last, at, OverPlayer(at), RealCursorSystem))
 		{
 			if (!heard && !controls.ControlsVisible && !_missedLogged)
 			{
@@ -400,6 +401,33 @@ public sealed partial class MpvPlayerControls : UserControl
 		overOurWindow && overPlayer && last is { } before && before != now;
 
 	/// <summary>
+	/// What the heartbeat reads of Windows for the cursor (<see cref="RealCursorSystem"/>; a test's own): the window under a point
+	/// is one of the app's, one of the app's windows is in front, a mouse button is held.
+	/// </summary>
+	internal sealed record CursorSystem(Func<(int X, int Y), bool> OverOurWindow, Func<bool> InFront, Func<bool> ButtonDown);
+
+	/// <summary>The heartbeat's readings: <see cref="CursorOverOurWindow"/>, <see cref="InFront"/>, <see cref="AnyMouseButtonDown"/>.</summary>
+	internal static readonly CursorSystem RealCursorSystem = new(CursorOverOurWindow, InFront, AnyMouseButtonDown);
+
+	/// <summary>
+	/// The heartbeat's whole decision (<see cref="WakeOnCursorMove"/>): <see cref="CursorWakes"/> with the window under the cursor
+	/// (1.12.2: whichever app is in front), and, with another app in front, no mouse button held (the review, 1.12.2: a drag from
+	/// another app across the player, a file from Explorer or a text selection, is not the user coming to Nixie). In front, a
+	/// held button is Nixie's own drag (the seek bar, the volume): it keeps the bars up.
+	/// </summary>
+	internal static bool CursorWakesNow((int X, int Y)? last, (int X, int Y) now, bool overPlayer, CursorSystem system) =>
+		CursorWakes(last, now, overPlayer, system.OverOurWindow(now)) && (system.InFront() || !system.ButtonDown());
+
+	/// <summary>A mouse button (left, right or middle) is held down, whichever window has the mouse.</summary>
+	private static bool AnyMouseButtonDown() =>
+		(GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0 || (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0 || (GetAsyncKeyState(VK_MBUTTON) & 0x8000) != 0;
+
+	private const int VK_LBUTTON = 0x01, VK_RBUTTON = 0x02, VK_MBUTTON = 0x04;
+
+	[System.Runtime.InteropServices.DllImport("user32.dll")]
+	private static extern short GetAsyncKeyState(int key);
+
+	/// <summary>
 	/// 1.12.2 (focusclick): the window under the cursor is one of the app's: its top-level window (a child of another process,
 	/// such as mpv's own window, counts as the window it is in) belongs to this process. Another app's window over the player,
 	/// in front or not, is not ours: its cursor wakes nothing (1.4.0 kept that out by asking for the app in front).
@@ -461,7 +489,8 @@ public sealed partial class MpvPlayerControls : UserControl
 		}
 	}
 
-	/// <summary>One of the app's windows is the foreground window (1.12.2: only for the log of a click that brings it to the front).</summary>
+	/// <summary>One of the app's windows is the foreground window (1.12.2: the log of a click that brings it to the front, and with
+	/// another app in front a held button wakes nothing: <see cref="CursorWakesNow"/>).</summary>
 	private static bool InFront()
 	{
 		var front = GetForegroundWindow();

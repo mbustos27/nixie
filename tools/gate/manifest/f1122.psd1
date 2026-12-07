@@ -16,6 +16,6 @@
         Sizes    = 'none'
         Dev      = $true   # the pointer hook's clicks and its cursor (kind 11)
         Minutes  = 12
-        Fails173 = '1.12.1 (the bars woke for the cursor only with Nixie in front): with the fix reverted (WakeOnCursorMove asking InFront again), the bars stay hidden while the cursor comes over Nixie in the background, and the first click where Pause, the seek bar, Next, the volume or full screen shows lands on the video (Classic, 2026-12-06: 59 of 78; the bars never shown in 8 cases, and Pause, the seek bar, Next, the volume and full screen each reached the video, the last four pausing instead of their own action)'
+        Fails173 = '1.12.1 (the bars woke for the cursor only with Nixie in front): with the fix reverted (the wake asking InFront again; since the review, MpvPlayerControls.CursorWakesNow, whose unit tests fail too), the bars stay hidden while the cursor comes over Nixie in the background, and the first click where Pause, the seek bar, Next, the volume or full screen shows lands on the video (Classic, 2026-12-06: 59 of 78; the bars never shown in 8 cases, and Pause, the seek bar, Next, the volume and full screen each reached the video, the last four pausing instead of their own action)'
     }
 ) }
