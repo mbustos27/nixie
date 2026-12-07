@@ -10,6 +10,11 @@ both are this module's ``attach`` -- and logs:
   ``time-pos`` does not move for ``STALL_S`` or more. A Warning when it
   begins, once more at ``STILL_S``, an Information line when it ends, with
   how long it lasted;
+- a seek that has not finished after ``SEEK_STUCK_S`` (the review, 1.12.2):
+  mpv keeps ``seeking`` on until playback restarts, and libmpv's curl stream
+  never gives up on a silent connection, so a seek into one waits for ever
+  (measured: ``seeking`` on for the whole silence, the cache empty). A
+  Warning with the same facts, and an Information line when it finishes;
 - its kind (``kind_of``): waiting on the stream; a stuck picture (the sound
   moving, the picture not); a decoder or output hang (both stopped with the
   cache full);
@@ -42,8 +47,14 @@ NUDGE_S = 60.0
 #: How often time-pos is read while a file plays.
 POLL_S = 0.5
 #: A forward step of time-pos between two reads that counts as playing on
-#: (a seek jumps further, or back).
+#: (a seek jumps further, or back), on top of the time between the reads
+#: times the speed (a late look, a slow answer from mpv, a fast speed).
 MOVE_MAX_S = 4.0
+#: A look this late after the last (the PC slept, the thread waited): what
+#: happened in the gap is unknown, so the stall's 2 s start again from it.
+LATE_S = 4.0
+#: A seek still not finished this long is a stall.
+SEEK_STUCK_S = 15.0
 #: Cache ahead (s) at or past which a stall with both stopped is a hang.
 CACHE_FULL_S = 1.0
 
@@ -182,15 +193,17 @@ def _at(seconds):
 
 class _Stall:
     __slots__ = ("began", "pos", "kind", "facts", "retries", "said_still",
-                 "nudges", "last_nudge", "ended", "how", "moved_again")
+                 "nudges", "last_nudge", "ended", "how", "moved_again", "seek")
 
-    def __init__(self, began, pos, kind, facts, retries):
+    def __init__(self, began, pos, kind, facts, retries, seek=False):
         self.began = began
         self.pos = pos
         self.kind = kind
         self.facts = facts
         self.retries = retries
-        self.said_still = False
+        self.seek = seek
+        # a stuck seek is first said at 15 s: no second line
+        self.said_still = seek
         self.nudges = collections.Counter()
         self.last_nudge = None
         self.ended = None
@@ -220,6 +233,9 @@ class StallWatch:
         self.at_end = False
         self.idle = True
         self.loaded = False
+        self.speed = 1.0
+        self._seek_at = None      # when the seek going on began
+        self._look_at = None      # the last look's time
         self._item = None
         self._starting = False
         self._pos = None
@@ -296,7 +312,8 @@ class StallWatch:
 
         for prop, what in (("pause", "pause"), ("seeking", "seeking"),
                            ("paused-for-cache", "cache"),
-                           ("eof-reached", "eof"), ("idle-active", "idle")):
+                           ("eof-reached", "eof"), ("idle-active", "idle"),
+                           ("speed", "speed")):
             try:
                 observe(player, prop, self._flag(what))
             except Exception:
@@ -328,14 +345,14 @@ class StallWatch:
         """One look: what happened since the last, then time-pos and the
         sound's position (read from mpv while a file plays, unless given)."""
         self._drain()
-        now = self._clock()
+        now = asked = self._clock()
         if read and self.loaded and not self.idle and not self.paused:
             pos = _number(self._read("time-pos"))
             sound = _number(self._read("audio-pts"))
             now = self._clock()
         elif read:
             pos, sound = self._pos, self._sound
-        self._look(now, pos, sound)
+        self._look(now, pos, sound, asked)
 
     def _drain(self):
         while self._events:
@@ -357,10 +374,17 @@ class StallWatch:
                 self.seeking = value
                 if value:
                     self._was_seeking = True
+                    self._seek_at = at
                     if self.loaded and not self._starting:
                         self._nudge(at, "a seek")
                 else:
                     self._clear_at = at
+                    self._seek_at = None
+                    if self._stall is not None and self._stall.seek:
+                        self._end(at, None)     # playback restarted
+        elif what == "speed":
+            value = _number(value)
+            self.speed = value if value is not None and value > 0 else 1.0
         elif what == "cache":
             self.cache_paused = bool(value)
         elif what == "eof":
@@ -402,18 +426,29 @@ class StallWatch:
                 self._end(at, "mpv was replaced")
             self.loaded, self.paused, self.seeking = False, False, False
             self.cache_paused, self.at_end, self.idle = False, False, True
+            self.speed, self._seek_at = 1.0, None
             self._new_play_warnings()
 
-    def _look(self, now, pos, sound):
+    def _look(self, now, pos, sound, asked=None):
+        last, self._look_at = self._look_at, now
         self._close_after(now)
         if not self.loaded or self.idle:
             self._pos, self._sound = pos, sound
             return
+        # the review (1.12.2): a look that came late (a sleep, a slow answer
+        # from mpv) or a fast speed moves time-pos further than MOVE_MAX_S
+        passed = 0.0 if last is None else max(0.0, now - last)
+        step_max = MOVE_MAX_S + passed * max(self.speed, 1.0)
+        if last is not None and (now if asked is None else asked) - last >= LATE_S:
+            # nothing was watched in the gap: the clocks start again here
+            self._clear_at = now
+            if self._seek_at is not None:
+                self._seek_at = now
         compare = not self._was_seeking and not self.seeking
         moved = (compare and pos is not None and self._pos is not None
-                 and 0 < pos - self._pos <= MOVE_MAX_S)
+                 and 0 < pos - self._pos <= step_max)
         if (sound is not None and self._sound is not None
-                and 0 < sound - self._sound <= MOVE_MAX_S):
+                and 0 < sound - self._sound <= step_max):
             self._sound_at = now
         self._pos, self._sound = pos, sound
         if not self.seeking:
@@ -434,7 +469,14 @@ class StallWatch:
             if not self._stall.said_still and now - self._stall.began >= STILL_S:
                 self._still(now)
             return
-        if self._starting or self.paused or self.seeking or self.at_end:
+        if self._starting or self.at_end:
+            return
+        if self.seeking:
+            # mpv's seeking stays on until playback restarts (paused or not)
+            if self._seek_at is not None and now - self._seek_at >= SEEK_STUCK_S:
+                self._begin(now, self._seek_at, seek=True)
+            return
+        if self.paused:
             return
         since = max(self._moved_at or now, self._clear_at or now)
         if now - since >= STALL_S:
@@ -466,14 +508,20 @@ class StallWatch:
             note += ", %d in the stall" % (self._retries - stall.retries)
         return "%s, the last %s" % (note, self._last_retry)
 
-    def _begin(self, now, since):
+    def _begin(self, now, since, seek=False):
         if self._after is not None:
             self._close_after(now, force=True)
         facts = self._facts()
         sound = self._sound_moving(now)
         stall = _Stall(since, self._pos, kind_of(facts, sound), facts,
-                       self._retries)
+                       self._retries, seek)
         self._stall = stall
+        if seek:
+            self._log.warning(
+                "[stall] a seek has not finished after %.1f s, at %s: %s (%s; %s)",
+                now - since, _at(stall.pos), stall.kind, describe(facts, sound),
+                self._retry_note(stall, during=False))
+            return
         self._log.warning(
             "[stall] playback stopped at %s, %.1f s ago: %s (%s; %s)",
             _at(stall.pos), now - since, stall.kind, describe(facts, sound),
@@ -502,7 +550,8 @@ class StallWatch:
             facts = self._facts()
             last = stall.last_nudge
             self._log.info(
-                "[stall] playback moved again after %.1f s (%s; %s; %s; %s)",
+                "[stall] %s after %.1f s (%s; %s; %s; %s)",
+                "the seek finished" if stall.seek else "playback moved again",
                 lasted, stall.kind,
                 "on its own" if last is None
                 else "%.1f s after %s" % (now - last[0], last[1]),
@@ -510,8 +559,10 @@ class StallWatch:
                 self._retry_note(stall))
         else:
             self._log.info(
-                "[stall] over after %.1f s: %s; it never moved again (%s; %s)",
-                lasted, how, stall.kind, self._retry_note(stall))
+                "[stall] over after %.1f s: %s; %s (%s; %s)",
+                lasted, how,
+                "the seek never finished" if stall.seek else "it never moved again",
+                stall.kind, self._retry_note(stall))
         self._after = stall
 
     def _nudge(self, at, what, say=True):

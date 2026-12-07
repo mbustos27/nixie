@@ -66,7 +66,7 @@ public sealed class FreezeWatchHostTests
 	[Fact]
 	public void TheHarnessBlock_IsADevHook_NamedAsItsWork()
 	{
-		Assert.Equal(11, (int)HarnessPointer.Kind.Block);
+		Assert.Equal(12, (int)HarnessPointer.Kind.Block);
 		Assert.False(HarnessPointer.Listens("1", releasePackage: true));
 		var hook = File.ReadAllText(Path.Combine(UiSource(), "Services", "HarnessPointer.cs"));
 		Assert.Contains("UiDispatch.Run(BlockWork, () => Thread.Sleep(Math.Clamp(high, 0, 30_000)));", hook, StringComparison.Ordinal);

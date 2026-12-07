@@ -39,6 +39,7 @@ public sealed class FreezeWatchTests
 		public bool Detailed;
 		public bool Resting;
 		public bool Refuse;
+		public bool Debugging; // never the test run's own debugger
 		public Func<FreezeWatch.Facts> Facts = () => new("HomePage", "pressed Enter 0.4 s ago", "playing", "running the Home rows' build");
 		public readonly FreezeWatch Watch;
 
@@ -51,7 +52,7 @@ public sealed class FreezeWatchTests
 
 			Queue.Add(action);
 			return true;
-		}, Log, Meter, () => Facts(), () => Detailed, () => Resting);
+		}, Log, Meter, () => Facts(), () => Detailed, () => Resting, () => Debugging);
 
 		/// <summary>The UI thread runs what waits (the no-op answers now).</summary>
 		public void UiRuns()
@@ -163,6 +164,30 @@ public sealed class FreezeWatchTests
 		rig.After(FreezeWatch.EveryMs);
 		Assert.Equal(2, rig.Lines.Count);
 		Assert.StartsWith("[freeze] the window didn't answer for 7500 ms (", rig.Lines[1].Message);
+	}
+
+	[Fact]
+	public void ADebuggersBreak_IsDebugLines_NeverAFreezeWarning()
+	{
+		// the review (1.12.2): a break in a debugger holds the UI thread as a freeze would
+		var rig = new Rig { Debugging = true };
+		rig.Watch.Tick();
+		for (var i = 0; i < 30; i++)
+		{
+			rig.After(FreezeWatch.EveryMs); // 7.5 s held at a breakpoint
+		}
+
+		rig.UiRuns();
+		rig.After(FreezeWatch.EveryMs);
+		Assert.Equal(2, rig.Lines.Count);
+		Assert.All(rig.Lines, l => Assert.Equal(LogLevel.Debug, l.Level));
+		Assert.StartsWith("[freeze] the window hasn't answered for 5000 ms", rig.Lines[0].Message);
+		Assert.StartsWith("[freeze] the window didn't answer for 7500 ms (", rig.Lines[1].Message);
+
+		// the debugger gone (detached): a freeze is a Warning again
+		rig.Debugging = false;
+		rig.Wait(1500);
+		Assert.Equal(LogLevel.Warning, rig.Lines[^1].Level);
 	}
 
 	[Fact]

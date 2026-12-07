@@ -18,6 +18,7 @@ namespace FluentFin.Core;
 /// <item>A sleep is never a freeze: the wait is timed on the awake clock (it stops in sleep and hibernation), and one whose wall
 /// clock ran on <see cref="SleptMs"/> past it, or that a power change (<see cref="NotePower"/>) or a rest (standby, the display
 /// off) fell in, is not counted.</item>
+/// <item>A debugger's break is never a freeze: while one is attached the lines are Debug, not Warning.</item>
 /// <item>Its thread never touches a UI object: it posts (<c>post</c>) and reads numbers; the facts are read from fields the UI
 /// thread keeps.</item>
 /// </list>
@@ -65,6 +66,7 @@ public sealed class FreezeWatch
 	private readonly Func<Facts> _facts;
 	private readonly Func<bool> _detailed;
 	private readonly Func<bool> _resting;
+	private readonly Func<bool> _debugging;
 	private readonly Action _probe;
 
 	private long _power;
@@ -88,9 +90,12 @@ public sealed class FreezeWatch
 	/// <param name="facts">What was going on, read on the watch's thread (never a UI object).</param>
 	/// <param name="detailed">A detailed run (hitches said): read at each wait, so the Settings switch counts at once.</param>
 	/// <param name="resting">The PC rests (standby, the display off): nothing is posted, and a wait it falls in isn't counted.</param>
+	/// <param name="debugging">A debugger is attached (<see cref="System.Diagnostics.Debugger.IsAttached"/> by default): a break holds the
+	/// UI thread, so a wait is a Debug line then, never a Warning (the review, 1.12.2).</param>
 	public FreezeWatch(Func<Action, bool> post, ILogger log, IMeter? meter = null, Func<Facts>? facts = null, Func<bool>? detailed = null,
-		Func<bool>? resting = null)
+		Func<bool>? resting = null, Func<bool>? debugging = null)
 	{
+		_debugging = debugging ?? (() => System.Diagnostics.Debugger.IsAttached);
 		_post = post;
 		_log = log;
 		_meter = meter ?? new ProcessMeter();
@@ -131,7 +136,7 @@ public sealed class FreezeWatch
 				if (!_saidStill && waited >= StillMs && !Slept(now))
 				{
 					_saidStill = true;
-					_log.LogWarning("[freeze] the window hasn't answered for {Ms} ms, and still waits ({Facts})", waited, Describe(waited));
+					_log.Log(FreezeLevel(), "[freeze] the window hasn't answered for {Ms} ms, and still waits ({Facts})", waited, Describe(waited));
 				}
 
 				return;
@@ -167,6 +172,19 @@ public sealed class FreezeWatch
 		}
 	}
 
+	/// <summary>A freeze's level: a Warning, or Debug while a debugger is attached (a break holds the thread).</summary>
+	private LogLevel FreezeLevel()
+	{
+		try
+		{
+			return _debugging() ? LogLevel.Debug : LogLevel.Warning;
+		}
+		catch (Exception)
+		{
+			return LogLevel.Warning;
+		}
+	}
+
 	/// <summary>The PC slept or rested over the wait so far: its wall clock ran on past its awake clock, or the power changed.</summary>
 	private bool Slept(Clock now) =>
 		_rested || Interlocked.Read(ref _power) != _postedPower || (now.Wall - _postedAt.Wall) - (now.Awake - _postedAt.Awake) >= SleptMs;
@@ -191,7 +209,7 @@ public sealed class FreezeWatch
 
 		if (waited >= FreezeMs)
 		{
-			_log.LogWarning("[freeze] the window didn't answer for {Ms} ms ({Facts})", waited, Describe(waited));
+			_log.Log(FreezeLevel(), "[freeze] the window didn't answer for {Ms} ms ({Facts})", waited, Describe(waited));
 		}
 		else if (_detailed())
 		{

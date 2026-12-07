@@ -93,7 +93,7 @@ class _Play:
         """mpv's observer (``what`` is the property), as attach registers it."""
         self.watch._push({"pause": "pause", "seeking": "seeking",
                           "paused-for-cache": "cache",
-                          "eof-reached": "eof"}[what], value)
+                          "eof-reached": "eof", "speed": "speed"}[what], value)
 
     def lines(self, run, *args, **kwargs):
         with self.case.assertLogs(self.logger, level="DEBUG") as seen:
@@ -185,6 +185,121 @@ class StallTimingTest(unittest.TestCase):
                           if "stopped at" in l], [])
         self.assertTrue(any("stopped at 0:10:05" in l
                             for l in play2.lines(play2.run, 1, picture=False)))
+
+
+class SeekStallTest(unittest.TestCase):
+    """The review (1.12.2, Major): mpv keeps ``seeking`` on until playback
+    restarts, and libmpv's curl stream waits on a silent connection for ever
+    (measured: a seek during a silence kept ``seeking`` on for all of it,
+    paused-for-cache off, underrun on, the cache empty), so a seek that never
+    lands wrote nothing."""
+
+    def seeking(self, facts=None):
+        play = _Play(self, facts)
+        play.load()
+        play.run(5)
+        play.event("seeking", True)
+        play.pos = 30.0           # time-pos is the seek's target while it seeks
+        return play
+
+    def test_a_seek_not_finished_after_fifteen_seconds_is_a_stall_and_its_end_is_said(self):
+        play = self.seeking()
+        self.assertEqual(play.lines(play.run, 14.5, picture=False), [])
+        said = play.levels(play.run, 20.5, picture=False)
+        self.assertEqual(len(said), 1, said)
+        level, line = said[0]
+        self.assertEqual(level, "WARNING")
+        self.assertTrue(line.startswith("[stall] a seek has not finished after 15.0 s, at 0:00:30: "
+                                        + stalls.STREAM + " ("), line)
+        for fact in ("paused-for-cache no", "buffering 0%", "cache 0.0 s ahead", "underrun yes",
+                     "last input rate 0 B/s", "frames dropped 3, decoder-dropped 0, delayed 1",
+                     "sound stopped too", "stream warnings 0"):
+            self.assertIn(fact, line)
+        # playback restarts: the seek's end, how long it took
+        play.event("seeking", False)
+        said = play.levels(play.run, 0.5)
+        self.assertEqual(len(said), 1, said)
+        level, line = said[0]
+        self.assertEqual(level, "INFO")
+        self.assertTrue(line.startswith("[stall] the seek finished after 35.0 s (%s; on its own; "
+                                        % stalls.STREAM), line)
+        # then it plays on: no stall of its own for the jump
+        self.assertEqual([l for l in play.lines(play.run, 5) if "stopped at" in l], [])
+
+    def test_a_full_cache_is_a_hang_and_a_stop_ends_it(self):
+        play = self.seeking(FULL)
+        began = play.lines(play.run, 15, picture=False)
+        self.assertEqual(1, len(began), began)
+        self.assertIn(": " + stalls.HANG + " (", began[0])
+        play.watch.file_ended("stop")
+        ended = play.lines(play.watch.step, read=False)
+        self.assertTrue(ended[0].startswith(
+            "[stall] over after 15.0 s: the play ended (stop); the seek never finished (%s; "
+            % stalls.HANG), ended)
+
+
+class LateLookTest(unittest.TestCase):
+    """The review (1.12.2, Minor): a look more than 4 s late (a sleep, a slow
+    answer from mpv) or a speed above 8x moved time-pos further than 4 s and
+    counted as "not moved": a false "stopped, 5.0 s ago"."""
+
+    def playing(self):
+        play = _Play(self)
+        play.load()
+        play.run(5)
+        return play
+
+    def test_a_late_look_that_moved_is_playing_on(self):
+        with self.subTest("the watch's look came 6 s late"):
+            play = self.playing()
+
+            def late():
+                play.clock.t += 6
+                play.pos += 6
+                play.sound += 6
+                play.watch.step(play.pos, play.sound, read=False)
+                play.run(3)
+            self.assertEqual(play.lines(late), [])
+        with self.subTest("mpv answered time-pos 6 s late"):
+            play = self.playing()
+
+            def slow(name):
+                if name == "time-pos":
+                    play.clock.t += 6
+                    play.pos += 6.5
+                    play.sound = play.pos
+                    return play.pos
+                return play.sound if name == "audio-pts" else play.facts.get(name)
+
+            def late():
+                play.watch._read = slow
+                play.clock.t += 0.5
+                play.watch.step()
+                play.watch._read = play.facts.get
+                play.run(3)
+            self.assertEqual(play.lines(late), [])
+
+    def test_after_a_long_gap_with_no_movement_the_two_seconds_start_again(self):
+        play = self.playing()
+        play.clock.t += 6          # a sleep: nothing watched, time-pos where it was
+        self.assertEqual(play.lines(play.watch.step, play.pos, play.sound, read=False), [])
+        said = play.lines(play.run, 2, picture=False)
+        self.assertEqual(1, len(said), said)
+        self.assertTrue(said[0].startswith("[stall] playback stopped at 0:00:05, 2.0 s ago: "), said[0])
+
+    def test_speeds_above_eight_times_are_playing_on(self):
+        for speed in (10, 16, 100):
+            with self.subTest(speed=speed):
+                play = self.playing()
+                play.event("speed", speed)
+
+                def fast():
+                    for _ in range(12):
+                        play.clock.t += stalls.POLL_S
+                        play.pos += stalls.POLL_S * speed
+                        play.sound += stalls.POLL_S * speed
+                        play.watch.step(play.pos, play.sound, read=False)
+                self.assertEqual(play.lines(fast), [])
 
 
 class StallKindTest(unittest.TestCase):
@@ -423,7 +538,7 @@ class ReadAndAttachTest(unittest.TestCase):
         self.assertIsNone(stalls.read_property(Libmpv(), "audio-pts"))
         self.assertIsNone(stalls.read_property(Ipc(), "audio-pts"))
 
-    def test_attach_follows_the_five_properties(self):
+    def test_attach_follows_the_six_properties(self):
         class Ipc:
             """python-mpv-jsonipc's shape: observers by bind_property_observer, reads by command."""
 
@@ -442,7 +557,7 @@ class ReadAndAttachTest(unittest.TestCase):
         watch._thread = object()      # no thread in a test
         watch.attach(fake)
         self.assertEqual(sorted(fake.observers), ["eof-reached", "idle-active", "pause",
-                                                  "paused-for-cache", "seeking"])
+                                                  "paused-for-cache", "seeking", "speed"])
         watch.file_loaded("x")
         fake.observers["pause"][0]("pause", True)
         fake.observers["paused-for-cache"][0]("paused-for-cache", True)

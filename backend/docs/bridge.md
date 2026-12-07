@@ -34,7 +34,12 @@ or more while playing (not paused, not seeking, past the start) is a
 decoder or output hang), the cache's facts and the play's stream warnings
 (counted from the last play's end, so a retry while the file opens is in
 it), once more at 15 s, and an Information line when it moves again, with
-what was done in the minute after. Only the external backend (jsonipc) is
+what was done in the minute after. A seek not finished after 15 s is a
+stall too (mpv keeps `seeking` on until playback restarts; measured: a seek
+during a silence waited all of it), its end said when playback restarts. A
+look that came late (a sleep, a slow answer) or a fast speed may move
+time-pos by up to the time passed times the speed; after a gap of 4 s the
+2 s start again. Only the external backend (jsonipc) is
 watched: a read from the watch's thread racing python-mpv's terminate()
 would crash the standalone shim. Logs only: it changes nothing. Measured
 (2026-12-06): the in-process

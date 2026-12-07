@@ -38,6 +38,15 @@
         Themes = @('Classic'); Sizes = 'none'; Minutes = 10
         Fails173 = 'main before the stall watch: no [stall] line (nothing watched playback): the stall checks fail'
     },
+    # the review (1.12.2, Major): a seek into the silence. mpv keeps seeking on until playback restarts, so no ordinary stall
+    @{
+        Id = 'stall-seek'; Class = 6; Owner = 'devlogs'
+        What = 'As stall-silent, the stream silent 20 s in for 45 s, and Right x6 (a spot past what mpv holds) asked in the silence: the backend''s log says the seek not finished after 15 s (a Warning, waiting on the stream, with the same facts) and its end (Information, how long) when playback restarts once bytes flow again; no ordinary stall beside it; one stop on leaving'
+        Kind = 'then'; Before = 'tools\gate\checks\2-silo111-add.ps1'; Then = 'tools\gate\checks\8-silo111-native.ps1'; Steps = 'wait:1'; SignIn = 'quickconnect'; Settings = @()
+        Env = @{ NIXIE_FAKE_PROFILE = 'silo-native'; FAKESERVER_SILO = '{"native_delivery": "original_http", "native_stream_fault": {"kind": "silent", "at_s": 20, "for_s": 45}}'; GATE_SILO111 = 'stall-seek' }
+        Themes = @('Classic'); Sizes = 'none'; Minutes = 10
+        Fails173 = 'devlogs before the review (3b301a43): a seek is never a stall, so nothing is said while it waits (the seek checks fail)'
+    },
     @{
         Id = 'stall-close'; Class = 6; Owner = 'devlogs'
         What = 'As stall-silent, the stream closed 12 s in and Silo slow to answer again for 25 s: mpv''s retry line at Warning with its count and byte offset, the stall (waiting on the stream) naming it among the play''s stream warnings, and its end once bytes flow again'

@@ -62,17 +62,18 @@ public static class HarnessPointer
 		/// </summary>
 		Frames = 9,
 		/// <summary>
+		/// devlogs (2026-12-06, the freeze watch): the UI thread kept busy for the high word's milliseconds, as named work
+		/// (<see cref="BlockWork"/>, through <see cref="UiDispatch.Run"/>), so the watch's <c>[freeze]</c> line can be checked
+		/// (tools\ui-harness\offscreen\then-freeze.ps1). No point needed. 12, not 11 (1.12.2 focusclick's Cursor); written here,
+		/// out of number order, so the two additions merge without a conflict.
+		/// </summary>
+		Block = 12,
+		/// <summary>
 		/// Nixie 1.11 (silo, S9; the review): the window's named pictures logged ("[harness] pictures: ..."): each Image's control and name,
 		/// its effective opacity (its own times its ancestors'), whether it and they are shown, and its bitmap's decoded size. The heroes
 		/// fade in on ImageOpened; a Silo picture is filled after it is attached (SetSourceAsync). No point needed.
 		/// </summary>
 		Pictures = 10,
-		/// <summary>
-		/// devlogs (2026-12-06, the freeze watch): the UI thread kept busy for the high word's milliseconds, as named work
-		/// (<see cref="BlockWork"/>, through <see cref="UiDispatch.Run"/>), so the watch's <c>[freeze]</c> line can be checked
-		/// (tools\ui-harness\offscreen\then-freeze.ps1). No point needed.
-		/// </summary>
-		Block = 11,
 	}
 
 	/// <summary>devlogs: the name <see cref="Kind.Block"/>'s work runs under (the <c>[freeze]</c> line's "UI work").</summary>

@@ -1,5 +1,5 @@
 ﻿# devlogs (2026-12-06, the freeze watch; the owner: "Its also kinda been freezing randomly lately"): the UI thread kept busy on
-# purpose through the dev build's pointer hook (HarnessPointer's Block, kind 11; run-offscreen sets NIXIE_HARNESS_POINTER=1), posted
+# purpose through the dev build's pointer hook (HarnessPointer's Block, kind 12; run-offscreen sets NIXIE_HARNESS_POINTER=1), posted
 # with the harness's own OffscreenUi and the hook's message number from the app log (this file compiles no type: Defender's machine
 # learning quarantined the one it had as a trojan, 2026-12-06), and
 # the watch's [freeze] lines in the app log (FreezeWatch, on in every run):
@@ -23,14 +23,14 @@ function Fz-At([string]$Line) {
     try { [DateTimeOffset]::ParseExact($Line.Substring(0, 30), 'yyyy-MM-dd HH:mm:ss.fff zzz', [Globalization.CultureInfo]::InvariantCulture) } catch { [DateTimeOffset]::MinValue }
 }
 function Fz-Since([string]$Pattern, [DateTimeOffset]$Since) { @(Fz-Lines $Pattern | Where-Object { (Fz-At $_) -ge $Since }) }
-# the dev build's pointer hook: kind 11 (Block) in the low word, the milliseconds in the high word (at most 32767); the message's
+# the dev build's pointer hook: kind 12 (Block) in the low word, the milliseconds in the high word (at most 32767); the message's
 # number is the one the hook's start line names
 $fzMessage = 0
 $fzHook = @(Fz-Lines '\[harness\] the pointer hook listens .*; message 0x[0-9A-F]+\)') | Select-Object -Last 1
 if ($fzHook -and $fzHook -match 'message 0x([0-9A-F]+)\)') { $fzMessage = [Convert]::ToUInt32($Matches[1], 16) }
 function Fz-Block([int]$Ms) {
     if (-not $fzMessage) { return $false }
-    [OffscreenUi]::PostMessage($script:hwnd, [uint32]$fzMessage, [IntPtr][long](11 -bor (($Ms -band 0x7FFF) -shl 16)), [IntPtr]::Zero)
+    [OffscreenUi]::PostMessage($script:hwnd, [uint32]$fzMessage, [IntPtr][long](12 -bor (($Ms -band 0x7FFF) -shl 16)), [IntPtr]::Zero)
 }
 # the line's fields, by name (null when the line isn't the watch's shape)
 $fzShape = '\[freeze\] the window (?:didn''t answer|hasn''t answered) for (?<ms>\d+) ms(?:, and still waits)? \(GC pause (?<gc>\d+) ms, gen0 \+(?<g0>\d+), gen1 \+(?<g1>\d+), gen2 \+(?<g2>\d+); heap (?<heap>\d+) MB, working set (?<ws>\d+) MB; CPU (?<cpu>\d+)% of one core; page (?<page>[^;]+); last input (?<input>[^;]+); video (?<video>[^;]+); UI work (?<work>[^)]+)\)$'
