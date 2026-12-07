@@ -566,6 +566,8 @@ public partial class App : Application
 			var navigationLog = GetService<ILogger<INavigationService>>();
 			GetService<INavigationService>().Navigated += (_, e) =>
 				navigationLog.LogDebug("[nav] {Page} ({Parameter}, {Mode})", e.SourcePageType?.Name ?? "none", e.Parameter?.GetType().Name ?? "no parameter", e.NavigationMode.ToString());
+			// devlogs (the owner: "freezing randomly"): the UI thread watched in every run; a wait of a second or more is said
+			Services.FreezeWatchHost.Start(MainWindow, GetService<ILoggerFactory>().CreateLogger("FreezeWatch"), GetService<IMpvBackend>());
 			NixieTheme.Attach();
 			TitleTint.Attach();
 

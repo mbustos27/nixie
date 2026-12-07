@@ -84,6 +84,9 @@ public static class UiDispatch
 	/// <summary>Runs <paramref name="action"/> now; an exception is logged with its stack, and the app goes on.</summary>
 	public static void Run(string what, Action action)
 	{
+		// devlogs (the freeze watch): what runs, and what ran last, by name (field writes; read by the watch's thread)
+		var outer = Volatile.Read(ref s_running);
+		Volatile.Write(ref s_running, what);
 		try
 		{
 			action();
@@ -92,7 +95,36 @@ public static class UiDispatch
 		{
 			Failed(what, ex);
 		}
+		finally
+		{
+			Volatile.Write(ref s_running, outer);
+			Volatile.Write(ref s_ranLastAt, Environment.TickCount64);
+			Volatile.Write(ref s_ranLast, what);
+		}
 	}
+
+	// devlogs (2026-12-06, the freeze watch)
+	private static string? s_running;
+	private static string? s_ranLast;
+	private static long s_ranLastAt;
+
+	/// <summary>
+	/// The UI thread's named work for the <c>[freeze]</c> line (any thread): what runs through <see cref="Run"/> now ("running
+	/// the Collection page's arrival focus"), else the last it ran and how long ago. Names are the code's own, never a title.
+	/// </summary>
+	public static string Work()
+	{
+		if (Volatile.Read(ref s_running) is { } running)
+		{
+			return $"running {running}";
+		}
+
+		var last = Volatile.Read(ref s_ranLast);
+		return last is null
+			? "none named yet"
+			: string.Create(System.Globalization.CultureInfo.InvariantCulture, $"last ran {last} {(Environment.TickCount64 - Volatile.Read(ref s_ranLastAt)) / 1000.0:0.0} s ago");
+	}
+	// end devlogs
 
 	/// <summary>How many queued callbacks failed this session (the harness reads the log lines; tests read this).</summary>
 	public static int Failures { get; private set; }
@@ -343,7 +375,37 @@ public static class UiTrail
 	}
 
 	/// <summary>A page shown (its type's name).</summary>
-	public static void NotePage(Type? page) => Note($"page {page?.Name ?? "none"}");
+	public static void NotePage(Type? page)
+	{
+		Note($"page {page?.Name ?? "none"}");
+		Volatile.Write(ref s_page, page?.Name ?? "none"); // devlogs (the freeze watch)
+	}
+
+	// devlogs (2026-12-06, the freeze watch)
+	private static string? s_page;
+
+	/// <summary>The page shown (its type's name; any thread), "none yet" before the first.</summary>
+	public static string Page => Volatile.Read(ref s_page) ?? "none yet";
+
+	/// <summary>The newest input (a key that moves around, a press, the wheel, typing) and how long ago; "none yet" (any thread).</summary>
+	public static string LastInput()
+	{
+		lock (s_lock)
+		{
+			for (var i = s_last.Count - 1; i >= 0; i--)
+			{
+				var (at, what, times) = s_last[i];
+				if (what.StartsWith("pressed ", StringComparison.Ordinal) || what.StartsWith("press on ", StringComparison.Ordinal) || what is "wheel" or Typing)
+				{
+					return string.Create(System.Globalization.CultureInfo.InvariantCulture,
+						$"{what}{(times > 1 ? $" x{times}" : "")} {(Environment.TickCount64 - at) / 1000.0:0.0} s ago");
+				}
+			}
+
+			return "none yet";
+		}
+	}
+	// end devlogs
 
 	/// <summary>An element as the trail says it: its type, and its x:Name when it has one (never its text).</summary>
 	internal static string Describe(object? element) => element switch

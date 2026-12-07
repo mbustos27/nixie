@@ -19,5 +19,31 @@
         Env = @{ NIXIE_LOG_LEVEL = 'debug' }
         Themes = @('Classic'); Sizes = 'none'; Minutes = 10
         Fails173 = 'main before devlogs (ab053a64): no Detailed logs switch and no Debug line (NIXIE_LOG_LEVEL not read): the switch, header and Debug checks fail'
+    },
+    # devlogs (the freeze watch; the owner: "freezing randomly"): the UI thread kept busy on purpose by the dev build's hook
+    @{
+        Id = 'freeze'; Class = 7; Owner = 'devlogs'; Dev = $true
+        What = 'The freeze watch is on; the UI thread kept busy 1.5 s (the dev build''s hook) is one Warning when it ends, "[freeze] the window didn''t answer for N ms", with the GC''s pause and collections, the heap, the working set, the CPU, the page, the last input (a Tab), the video and the named work; a 6 s block is said once at 5 s and at its end; no title in any [freeze] line'
+        Kind = 'then'; Then = 'tools\ui-harness\offscreen\then-freeze.ps1'; Steps = 'wait:1'; SignIn = 'quickconnect'; Settings = @()
+        Env = @{}
+        Themes = @('Classic'); Sizes = 'none'; Minutes = 6
+        Fails173 = 'main before the freeze watch: no [freeze] line at all (nothing watches the UI thread): every check fails'
+    },
+    # devlogs (the stall watch; the owner: "playback stops"): Silo's stream breaks mid-file (the fake's native_stream_fault)
+    @{
+        Id = 'stall-silent'; Class = 6; Owner = 'devlogs'
+        What = 'A film Silo plays as it is (original_http) whose stream goes silent 12 s in with its connection open, for 35 s: the backend''s log says the stall, a Warning (waiting on the stream) after the break, once more at 15 s, and its end (Information, how long) once bytes flow again; one stop on leaving; no Jellyfin-layer request'
+        Kind = 'then'; Before = 'tools\gate\checks\2-silo111-add.ps1'; Then = 'tools\gate\checks\8-silo111-native.ps1'; Steps = 'wait:1'; SignIn = 'quickconnect'; Settings = @()
+        Env = @{ NIXIE_FAKE_PROFILE = 'silo-native'; FAKESERVER_SILO = '{"native_delivery": "original_http", "native_stream_fault": {"kind": "silent", "at_s": 12, "for_s": 35}}'; GATE_SILO111 = 'stall' }
+        Themes = @('Classic'); Sizes = 'none'; Minutes = 10
+        Fails173 = 'main before the stall watch: no [stall] line (nothing watched playback): the stall checks fail'
+    },
+    @{
+        Id = 'stall-close'; Class = 6; Owner = 'devlogs'
+        What = 'As stall-silent, the stream closed 12 s in and Silo slow to answer again for 25 s: mpv''s retry line at Warning with its count and byte offset, the stall (waiting on the stream) naming it among the play''s stream warnings, and its end once bytes flow again'
+        Kind = 'then'; Before = 'tools\gate\checks\2-silo111-add.ps1'; Then = 'tools\gate\checks\8-silo111-native.ps1'; Steps = 'wait:1'; SignIn = 'quickconnect'; Settings = @()
+        Env = @{ NIXIE_FAKE_PROFILE = 'silo-native'; FAKESERVER_SILO = '{"native_delivery": "original_http", "native_stream_fault": {"kind": "close", "at_s": 12, "for_s": 25}}'; GATE_SILO111 = 'stall' }
+        Themes = @('Classic'); Sizes = 'none'; Minutes = 10
+        Fails173 = 'main before the stall watch: no [stall] line: the stall checks fail'
     }
 ) }

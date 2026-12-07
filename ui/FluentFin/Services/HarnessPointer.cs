@@ -67,7 +67,16 @@ public static class HarnessPointer
 		/// fade in on ImageOpened; a Silo picture is filled after it is attached (SetSourceAsync). No point needed.
 		/// </summary>
 		Pictures = 10,
+		/// <summary>
+		/// devlogs (2026-12-06, the freeze watch): the UI thread kept busy for the high word's milliseconds, as named work
+		/// (<see cref="BlockWork"/>, through <see cref="UiDispatch.Run"/>), so the watch's <c>[freeze]</c> line can be checked
+		/// (tools\ui-harness\offscreen\then-freeze.ps1). No point needed.
+		/// </summary>
+		Block = 11,
 	}
+
+	/// <summary>devlogs: the name <see cref="Kind.Block"/>'s work runs under (the <c>[freeze]</c> line's "UI work").</summary>
+	public const string BlockWork = "the harness's block";
 
 	/// <summary>Whether the hook listens: never in a release package, otherwise only with <see cref="Variable"/> exactly 1.</summary>
 	public static bool Listens(string? value, bool releasePackage) => !releasePackage && value == "1";
@@ -115,7 +124,10 @@ public static class HarnessPointer
 			ScreenToClient(hwnd, ref toPoint);
 			window.DispatcherQueue.TryEnqueue(() => Run(window, kind, point, toPoint, toX));
 		};
-		Log().LogInformation("[harness] the pointer hook listens ({Variable}=1, a dev build)", Variable);
+		// devlogs: the message's number, so a check can post it with a type the harness already has (then-freeze.ps1 compiles none:
+		// Defender's machine learning took its own Add-Type DLL for a trojan, 2026-12-06)
+		Log().LogInformation("[harness] the pointer hook listens ({Variable}=1, a dev build; message {MessageId})", Variable,
+			string.Create(System.Globalization.CultureInfo.InvariantCulture, $"0x{message:X4}"));
 	}
 
 	private static ILogger Log() => App.GetService<ILogger<MainWindow>>();
@@ -142,6 +154,14 @@ public static class HarnessPointer
 					HarnessFrames.Log(Log(), HarnessFrames.Stop());
 				}
 
+				return;
+			}
+
+			// devlogs (the freeze watch): the UI thread busy for the high word's ms, on purpose (no point)
+			if (kind is Kind.Block)
+			{
+				Log().LogInformation("[harness] the UI thread kept busy for {Ms} ms", high);
+				UiDispatch.Run(BlockWork, () => Thread.Sleep(Math.Clamp(high, 0, 30_000)));
 				return;
 			}
 

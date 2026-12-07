@@ -22,7 +22,25 @@ environment) puts the file at DEBUG and asks mpv for `v`, never `debug`
 `conf.json`; the `mpv` logger's lines lose every URL's query and header
 value (`RedactingFormatter`, `redact_mpv`); stderr keeps
 the user's level, and `QUIET_LOGGERS` keeps the apiclient's headers and
-bodies and urllib3's query strings out. `--dev` adds `play_file`.
+bodies and urllib3's query strings out. FFmpeg's own lines of a broken
+transfer (`ffmpeg: https: Will reconnect at N ...`, a premature end, an HTTP
+error) keep their byte offset; any other `ffmpeg: Name: value` line loses its
+value. `--dev` adds `play_file`.
+
+Every run watches playback (`playback_stalls`, attached to each mpv the
+player builds, the in-process one over its pipe too): time-pos still for 2 s
+or more while playing (not paused, not seeking, past the start) is a
+`[stall]` Warning naming its kind (waiting on the stream, a stuck picture, a
+decoder or output hang), the cache's facts and the play's stream warnings
+(counted from the last play's end, so a retry while the file opens is in
+it), once more at 15 s, and an Information line when it moves again, with
+what was done in the minute after. Only the external backend (jsonipc) is
+watched: a read from the watch's thread racing python-mpv's terminate()
+would crash the standalone shim. Logs only: it changes nothing. Measured
+(2026-12-06): the in-process
+libmpv 0.42's curl stream never times out a connection that goes silent
+(not with `network-timeout` either), while the CI mpv's FFmpeg http
+reconnects after its 60 s `network-timeout`.
 
 Code: `jellyfin_mpv_shim/bridge.py` (process, threads, commands),
 `bridge_protocol.py` (framing, validation, redaction, translations -- no shim

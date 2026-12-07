@@ -1,0 +1,528 @@
+"""FluentFin MPV (devlogs, 2026-12-06): playback stalls in the log.
+
+The owner: "playback stops" while the window keeps working, and they nudge
+it. ``playback_stalls`` watches the mpv the backend drives and says each
+stall (a Warning when it begins, once more at 15 s, an Information line when
+it ends), its kind, what was done in the minute after it and whether
+playback moved again; and FFmpeg's retry lines keep their byte offset.
+
+Nothing here imports ``player`` (no mpv is built): the watch is driven with
+a fake clock, given positions and a fake property reader.
+"""
+
+# Run as a script, this is what puts the repo root on sys.path.
+if __name__ == "__main__":
+    import os
+    import sys
+
+    sys.path.insert(0, os.path.dirname(
+        os.path.dirname(os.path.abspath(__file__))))
+
+import ast
+import logging
+import os
+import subprocess
+import sys
+import unittest
+
+from jellyfin_mpv_shim import bridge_protocol as proto
+from jellyfin_mpv_shim import playback_stalls as stalls
+from jellyfin_mpv_shim.playback_stalls import StallWatch
+
+_BACKEND = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+#: A cache that ran dry (mpv paused for it).
+DRY = {
+    "cache-buffering-state": 0, "demuxer-cache-duration": 0.0,
+    "demuxer-cache-state": {"underrun": True, "eof": False,
+                            "raw-input-rate": 0, "fw-bytes": 0},
+    "frame-drop-count": 3, "decoder-frame-drop-count": 0,
+    "vo-delayed-frame-count": 1,
+}
+#: A cache with half a minute ahead.
+FULL = {
+    "cache-buffering-state": 100, "demuxer-cache-duration": 30.0,
+    "demuxer-cache-state": {"underrun": False, "eof": False,
+                            "raw-input-rate": 700000, "fw-bytes": 20000000},
+    "frame-drop-count": 3, "decoder-frame-drop-count": 0,
+    "vo-delayed-frame-count": 1,
+}
+
+
+class _Clock:
+    def __init__(self):
+        self.t = 5000.0
+
+    def __call__(self):
+        return self.t
+
+
+class _Play:
+    """A play the watch follows: time-pos and the sound, a step every
+    ``POLL_S`` of the fake clock."""
+
+    def __init__(self, case, facts=None):
+        self.clock = _Clock()
+        self.logger = logging.getLogger("test.stall.%x" % id(self))
+        self.logger.propagate = False
+        self.logger.setLevel(logging.DEBUG)
+        self.watch = StallWatch(clock=self.clock, logger=self.logger)
+        self.watch._on = True         # as attach leaves it for the external backend
+        self.facts = dict(facts or DRY)
+        self.watch._read = lambda name: self.facts.get(name)
+        self.pos = 0.0
+        self.sound = 0.0
+        self.case = case
+
+    def load(self, item="item-a"):
+        self.watch.file_loaded(item)
+        self.pos = self.sound = 0.0
+        self.watch.step(self.pos, self.sound, read=False)
+
+    def run(self, seconds, picture=True, sound=None):
+        sound = picture if sound is None else sound
+        for _ in range(int(round(seconds / stalls.POLL_S))):
+            self.clock.t += stalls.POLL_S
+            if picture:
+                self.pos += stalls.POLL_S
+            if sound:
+                self.sound += stalls.POLL_S
+            self.watch.step(self.pos, self.sound, read=False)
+
+    def event(self, what, value):
+        """mpv's observer (``what`` is the property), as attach registers it."""
+        self.watch._push({"pause": "pause", "seeking": "seeking",
+                          "paused-for-cache": "cache",
+                          "eof-reached": "eof"}[what], value)
+
+    def lines(self, run, *args, **kwargs):
+        with self.case.assertLogs(self.logger, level="DEBUG") as seen:
+            self.logger.debug("(start)")
+            run(*args, **kwargs)
+        return [r.getMessage() for r in seen.records][1:]
+
+    def levels(self, run, *args, **kwargs):
+        with self.case.assertLogs(self.logger, level="DEBUG") as seen:
+            self.logger.debug("(start)")
+            run(*args, **kwargs)
+        return [(r.levelname, r.getMessage()) for r in seen.records][1:]
+
+
+class StallTimingTest(unittest.TestCase):
+
+    def playing(self, facts=None):
+        play = _Play(self, facts)
+        play.load()
+        play.run(5)
+        return play
+
+    def test_a_stall_begins_after_two_seconds_still(self):
+        play = self.playing()
+        play.event("paused-for-cache", True)
+        self.assertEqual(play.lines(play.run, 1.5, picture=False), [])
+        said = play.levels(play.run, 0.5, picture=False)
+        self.assertEqual(len(said), 1, said)
+        level, line = said[0]
+        self.assertEqual(level, "WARNING")
+        self.assertTrue(line.startswith("[stall] playback stopped at 0:00:05, 2.0 s ago: "
+                                        + stalls.STREAM), line)
+        for fact in ("paused-for-cache yes", "buffering 0%", "cache 0.0 s ahead",
+                     "underrun yes", "eof no", "last input rate 0 B/s", "forward 0 B",
+                     "frames dropped 3, decoder-dropped 0, delayed 1",
+                     "sound stopped too", "stream warnings 0"):
+            self.assertIn(fact, line)
+
+    def test_its_end_says_how_long_it_lasted(self):
+        play = self.playing()
+        play.run(7.5, picture=False)
+        play.event("paused-for-cache", False)
+        said = play.levels(play.run, 0.5)
+        self.assertEqual(len(said), 1, said)
+        level, line = said[0]
+        self.assertEqual(level, "INFO")
+        self.assertTrue(line.startswith(
+            "[stall] playback moved again after 8.0 s (%s; on its own; " % stalls.STREAM), line)
+        self.assertIn("frames dropped +0", line)
+
+    def test_said_once_more_at_fifteen_seconds_and_no_more(self):
+        play = self.playing()
+        play.run(2, picture=False)
+        said = play.levels(play.run, 30, picture=False)
+        self.assertEqual(len(said), 1, said)
+        self.assertEqual(said[0][0], "WARNING")
+        self.assertTrue(said[0][1].startswith("[stall] still stopped after 15 s: " + stalls.STREAM),
+                        said[0][1])
+
+    def test_no_stall_while_paused_seeking_starting_or_at_the_end(self):
+        for name, setup in (
+                ("paused", lambda p: p.event("pause", True)),
+                ("seeking", lambda p: p.event("seeking", True)),
+                ("at the end", lambda p: p.event("eof-reached", True))):
+            with self.subTest(name):
+                play = self.playing()
+                setup(play)
+                self.assertEqual(play.lines(play.run, 10, picture=False), [])
+        with self.subTest("starting"):
+            play = _Play(self)
+            play.load()
+            # never moved since the file loaded: a start (playback_timeout's)
+            self.assertEqual(play.lines(play.run, 10, picture=False), [])
+
+    def test_the_clock_starts_again_after_a_pause_and_a_seek(self):
+        play = self.playing()
+        play.event("pause", True)
+        play.run(10, picture=False)
+        play.event("pause", False)
+        # resumed: two seconds from the resume, not from the last movement
+        self.assertEqual([l for l in play.lines(play.run, 1.5, picture=False)
+                          if "stopped at" in l], [])
+        play2 = self.playing()
+        play2.event("seeking", True)
+        play2.run(3, picture=False)
+        play2.event("seeking", False)
+        play2.pos += 600       # landed far away: not a movement
+        self.assertEqual([l for l in play2.lines(play2.run, 1.5, picture=False)
+                          if "stopped at" in l], [])
+        self.assertTrue(any("stopped at 0:10:05" in l
+                            for l in play2.lines(play2.run, 1, picture=False)))
+
+
+class StallKindTest(unittest.TestCase):
+
+    def kind_of_stall(self, facts, sound):
+        play = _Play(self, facts)
+        play.load()
+        play.run(5)
+        if facts.get("paused-for-cache"):
+            play.event("paused-for-cache", True)
+        said = play.lines(play.run, 2, picture=False, sound=sound)
+        return said[0]
+
+    def test_waiting_on_the_stream(self):
+        self.assertIn(": " + stalls.STREAM + " (", self.kind_of_stall(DRY, sound=False))
+
+    def test_a_stuck_picture_is_the_sound_moving_without_it(self):
+        line = self.kind_of_stall(FULL, sound=True)
+        self.assertIn(": " + stalls.PICTURE + " (", line)
+        self.assertIn("sound moving", line)
+
+    def test_both_stopped_with_the_cache_full_is_a_hang(self):
+        line = self.kind_of_stall(FULL, sound=False)
+        self.assertIn(": " + stalls.HANG + " (", line)
+        for fact in ("paused-for-cache no", "buffering 100%", "cache 30.0 s ahead",
+                     "underrun no", "last input rate 684 KB/s", "forward 19.1 MB"):
+            self.assertIn(fact, line)
+
+    def test_kind_rules(self):
+        self.assertEqual(stalls.kind_of({"paused-for-cache": True, **FULL}, False), stalls.STREAM)
+        self.assertEqual(stalls.kind_of({"demuxer-cache-duration": 0.4}, False), stalls.STREAM)
+        self.assertEqual(stalls.kind_of({"demuxer-cache-duration": 9.0,
+                                         "cache-buffering-state": 40}, False), stalls.STREAM)
+        self.assertEqual(stalls.kind_of({"demuxer-cache-state": {"underrun": True,
+                                                                 "cache-duration": 9.0}}, False),
+                         stalls.STREAM)
+        self.assertEqual(stalls.kind_of({"demuxer-cache-state": {"cache-duration": 9.0}}, False),
+                         stalls.HANG)
+        self.assertEqual(stalls.kind_of({}, False), stalls.STREAM)
+        self.assertEqual(stalls.kind_of({}, True), stalls.PICTURE)
+
+
+class NudgeTest(unittest.TestCase):
+
+    def stalled(self):
+        play = _Play(self)
+        play.load("item-a")
+        play.run(5)
+        play.event("paused-for-cache", True)
+        play.run(3, picture=False)
+        return play
+
+    def test_pause_and_resume_in_a_stall_then_it_moves(self):
+        play = self.stalled()
+
+        def nudge():
+            play.event("pause", True)
+            play.run(0.5, picture=False)
+            play.event("pause", False)
+            play.run(0.5, picture=False)
+            play.event("paused-for-cache", False)
+            play.run(0.5)
+        said = play.lines(nudge)
+        self.assertEqual(said[0], "[stall] nudge: paused, 3.0 s into the stall (still stopped)")
+        self.assertEqual(said[1], "[stall] nudge: resumed, 3.5 s into the stall (still stopped)")
+        self.assertTrue(said[2].startswith(
+            "[stall] playback moved again after 4.5 s (%s; 1.0 s after resumed; " % stalls.STREAM),
+            said[2])
+
+    def test_a_stop_and_a_new_play_then_the_minute_after(self):
+        play = self.stalled()
+
+        def stop_and_replay():
+            play.run(2, picture=False)
+            play.watch.file_ended("stop")
+            play.run(1, picture=False)
+            play.load("item-a")
+            play.run(3, picture=False)    # the new play's start
+            play.run(1)                   # it moves
+            play.run(60)
+        said = play.lines(stop_and_replay)
+        self.assertTrue(said[0].startswith(
+            "[stall] over after 5.0 s: the play ended (stop); it never moved again (%s; "
+            % stalls.STREAM), said[0])
+        self.assertEqual(said[1], "[stall] nudge: a new play of the same title, 1.0 s after "
+                                  "the stall ended (it never moved again)")
+        self.assertEqual(said[2], "[stall] playback moved again, in a new play, 9.5 s after "
+                                  "the stall began")
+        self.assertEqual(said[3], "[stall] the minute after a stall (%s): a new play of the same "
+                                  "title x1, the play ended (stop) x1; playback moved again: yes, "
+                                  "9.5 s after it began" % stalls.STREAM)
+        self.assertEqual(len(said), 4, said)
+
+    def test_another_title_is_a_new_play(self):
+        play = self.stalled()
+        play.watch.file_ended("stop")
+        play.watch.step(read=False)
+        said = play.lines(play.load, "item-b")
+        self.assertEqual(said, ["[stall] nudge: a new play, 0.0 s after the stall ended "
+                                "(it never moved again)"])
+
+    def test_a_seek_is_a_nudge_and_nothing_outside_a_minute_is(self):
+        play = _Play(self)
+        play.load()
+        play.run(5)
+
+        def seek(play):
+            play.event("seeking", True)
+            play.run(0.5, picture=False)
+            play.event("seeking", False)
+            play.run(1)
+        with self.assertNoLogs(play.logger, level="DEBUG"):
+            seek(play)
+        stalled = self.stalled()
+        said = stalled.lines(seek, stalled)
+        self.assertEqual(said[0], "[stall] nudge: a seek, 3.0 s into the stall (still stopped)")
+
+
+class RetryTest(unittest.TestCase):
+
+    def test_the_stream_warnings_in_a_stall_with_the_last_offset(self):
+        play = _Play(self)
+        play.load()
+        play.run(5)
+        play.event("paused-for-cache", True)
+        play.run(2.5, picture=False)
+        w = play.watch
+        w.note_log("warn", "curl", "Stream error in the HTTP/2 framing layer, "
+                                   "retrying (#1) from 52428800")
+        w.note_log("warn", "ffmpeg", "https: Will reconnect at 52430000 in 0 second(s), "
+                                     "error=End of file.")
+        w.note_log("warn", "stream", "something else")
+        # not the stream's: not counted
+        w.note_log("warn", "ffmpeg/video", "h264: error while decoding MB 1 2")
+        w.note_log("info", "curl", "retrying (#9) from 1")
+        w.note_log("v", "cache", "reading at 1")
+        play.event("paused-for-cache", False)
+        said = play.lines(play.run, 0.5)
+        self.assertIn("stream warnings 3 in this play, 3 in the stall, the last stream", said[0])
+        w.note_log("error", "curl", "transfer failed (#2) from 1234")
+        play.event("paused-for-cache", True)
+        play.run(2.5, picture=False)
+        w.note_log("warn", "curl", "retrying (#2) from 99")
+        play.event("paused-for-cache", False)
+        said = play.lines(play.run, 0.5)
+        self.assertIn("stream warnings 5 in this play, 1 in the stall, the last curl #2 from byte 99", said[0])
+
+    def test_a_break_logged_long_before_the_stall_is_in_its_lines(self):
+        # the gate's closed stream (2026-12-06): mpv read ahead, curl's retry came while the file opened, 12 s before the stall
+        play = _Play(self)
+        w = play.watch
+        w.note_log("warn", "curl", "Transferred a partial file, retrying (#1) from 1657909")
+        play.load()
+        play.run(12)
+        play.event("paused-for-cache", True)
+        began = play.lines(play.run, 2.5, picture=False)
+        self.assertEqual(1, len(began), began)
+        self.assertIn("; stream warnings 1 in this play, the last curl #1 from byte 1657909)", began[0])
+        play.event("paused-for-cache", False)
+        ended = play.lines(play.run, 0.5)
+        self.assertIn("stream warnings 1 in this play, 0 in the stall, the last curl #1 from byte 1657909)", ended[0])
+        # the next play counts its own
+        w.file_ended("stop")
+        play.load()
+        play.run(5)
+        play.event("paused-for-cache", True)
+        again = play.lines(play.run, 2.5, picture=False)
+        began = [line for line in again if line.startswith("[stall] playback stopped at")]
+        self.assertEqual(1, len(began), again)
+        self.assertIn("; stream warnings 0)", began[0])
+
+    def test_ffmpeg_retry_offsets(self):
+        play = _Play(self)
+        w = play.watch
+        w.note_log("warn", "ffmpeg", "https: Will reconnect at 52430000 in 1 second(s), error=x")
+        w._drain()
+        self.assertEqual(w._last_retry, "ffmpeg from byte 52430000")
+
+    def test_stream_prefixes(self):
+        for prefix, want in (("curl", True), ("stream", True), ("cache", True),
+                             ("demux", True), ("ffmpeg", True), ("ffmpeg/demuxer", True),
+                             ("lavf", True), ("mkv", True), ("ffmpeg/video", False),
+                             ("ffmpeg/audio", False), ("vo/gpu-next", False),
+                             ("cplayer", False), ("", False), (None, False)):
+            with self.subTest(prefix):
+                self.assertEqual(stalls.is_stream_prefix(prefix), want)
+
+
+class RetryLineRedactionTest(unittest.TestCase):
+    """devlogs (the stall watch): FFmpeg's own lines of a broken transfer keep
+    their byte offset; a header line of FFmpeg's still loses its value."""
+
+    def test_ffmpegs_retry_lines_are_kept(self):
+        for line in (
+                "ffmpeg: https: Will reconnect at 52428800 in 0 second(s), error=End of file.",
+                "ffmpeg: http: Stream ends prematurely at 1048576, should be 9437184",
+                "ffmpeg: https: Failed to reconnect at 52428800.",
+                "ffmpeg: https: HTTP error 503 Service Unavailable",
+                "ffmpeg: tls: IO error: Connection reset by peer",
+                "12:00:01 [WARNING] mpv: ffmpeg: https: Will reconnect at 7 in 1 second(s), error=x"):
+            with self.subTest(line):
+                self.assertEqual(proto.redact_mpv(line), line)
+
+    def test_a_header_line_still_loses_its_value(self):
+        for line, kept in (
+                ("ffmpeg: X-Stream-Key: abcdef123456", "ffmpeg: X-Stream-Key: "),
+                ("ffmpeg: https: request: GET /api/v2/stream/s?st=abcdef123456 HTTP/1.1",
+                 "ffmpeg: https: "),
+                ("ffmpeg: https: header='X-Stream-Key: abcdef123456'", "ffmpeg: https: ")):
+            with self.subTest(line):
+                said = proto.redact_mpv(line)
+                self.assertNotIn("abcdef123456", said)
+                self.assertTrue(said.startswith(kept), said)
+
+    def test_a_query_in_a_kept_line_is_still_masked(self):
+        said = proto.redact_mpv("ffmpeg: https: Opening 'https://127.0.0.1:1/s?st=abcdef123456' "
+                                "for reading")
+        self.assertNotIn("abcdef123456", said)
+        self.assertIn("Opening 'https://127.0.0.1:1/s?", said)
+
+
+class ReadAndAttachTest(unittest.TestCase):
+
+    def test_read_property_on_both_backends(self):
+        class Libmpv:
+            def _get_property(self, name):
+                return {"time-pos": 4.5}[name]
+
+        class Ipc:
+            def command(self, *args):
+                assert args[0] == "get_property"
+                return {"time-pos": 7.0}[args[1]]
+
+        self.assertEqual(stalls.read_property(Libmpv(), "time-pos"), 4.5)
+        self.assertEqual(stalls.read_property(Ipc(), "time-pos"), 7.0)
+        self.assertIsNone(stalls.read_property(Libmpv(), "audio-pts"))
+        self.assertIsNone(stalls.read_property(Ipc(), "audio-pts"))
+
+    def test_attach_follows_the_five_properties(self):
+        class Ipc:
+            """python-mpv-jsonipc's shape: observers by bind_property_observer, reads by command."""
+
+            def __init__(self):
+                self.observers = {}
+
+            def bind_property_observer(self, name, handler):
+                self.observers.setdefault(name, []).append(handler)
+                return len(self.observers)
+
+            def command(self, *args):
+                return {"time-pos": 3.5}.get(args[1]) if args[0] == "get_property" else None
+
+        fake = Ipc()
+        watch = StallWatch(clock=_Clock())
+        watch._thread = object()      # no thread in a test
+        watch.attach(fake)
+        self.assertEqual(sorted(fake.observers), ["eof-reached", "idle-active", "pause",
+                                                  "paused-for-cache", "seeking"])
+        watch.file_loaded("x")
+        fake.observers["pause"][0]("pause", True)
+        fake.observers["paused-for-cache"][0]("paused-for-cache", True)
+        watch.step(read=False)
+        self.assertTrue(watch.paused)
+        self.assertTrue(watch.cache_paused)
+        self.assertTrue(watch.loaded)
+        self.assertEqual(watch._read("time-pos"), 3.5)
+
+    def test_a_libmpv_player_is_never_read_from_the_watchs_thread(self):
+        class Libmpv:
+            """python-mpv's shape: a read racing terminate() crashes the process, so none is made."""
+
+            def __init__(self):
+                self.reads = []
+                self.observed = []
+
+            def observe_property(self, name, handler):
+                self.observed.append(name)
+
+            def _get_property(self, name):
+                self.reads.append(name)
+                return 1.0
+
+        fake = Libmpv()
+        watch = StallWatch(clock=_Clock())
+        watch._thread = object()
+        watch.attach(fake)
+        watch.file_loaded("x")
+        watch.step()
+        self.assertEqual((fake.observed, fake.reads), ([], []))
+        self.assertFalse(watch.loaded)       # nothing queued for it
+        self.assertEqual(list(watch._events), [])
+
+    def test_a_new_mpv_ends_a_stall(self):
+        play = _Play(self)
+        play.load()
+        play.run(5)
+        play.run(3, picture=False)
+        play.watch._thread = object()
+
+        class Ipc:
+            def bind_property_observer(self, name, handler):
+                return 1
+
+        said = play.lines(lambda: (play.watch.attach(Ipc()), play.watch.step(read=False)))
+        self.assertTrue(said[0].startswith("[stall] over after 3.0 s: mpv was replaced"), said)
+
+
+class WiringTest(unittest.TestCase):
+    """player.py hands the watch each mpv, each file's start and end and each
+    log line (read from its source: importing it builds an mpv)."""
+
+    def test_player_wires_the_watch(self):
+        with open(os.path.join(_BACKEND, "jellyfin_mpv_shim", "player.py"),
+                  encoding="utf-8") as f:
+            tree = ast.parse(f.read())
+        calls = {}
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                for inner in ast.walk(node):
+                    if (isinstance(inner, ast.Call) and isinstance(inner.func, ast.Attribute)
+                            and isinstance(inner.func.value, ast.Attribute)
+                            and inner.func.value.attr == "WATCH"):
+                        calls.setdefault(inner.func.attr, set()).add(node.name)
+        self.assertEqual(calls, {
+            "attach": {"_bind_mpv_handlers"},
+            "file_loaded": {"_on_file_loaded"},
+            "file_ended": {"_on_end_file"},
+            "note_log": {"mpv_log_handler"},
+        })
+
+    def test_the_watch_imports_no_player(self):
+        code = ("import sys; sys.path.insert(0, %r); "
+                "import jellyfin_mpv_shim.playback_stalls; "
+                "print('jellyfin_mpv_shim.player' in sys.modules)" % _BACKEND)
+        out = subprocess.run([sys.executable, "-I", "-c", code],
+                             capture_output=True, text=True, timeout=60)
+        self.assertEqual(out.stdout.strip(), "False", out.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -764,8 +764,27 @@ _URL_QUERY = re.compile(
 #: ``debug`` level (a user's own ``mpv_log_level``) prints per request; also
 #: after the formatter's own ``time [level] mpv:`` start.
 _FFMPEG_HEADER = re.compile(
-    r'(?<![\w/.-])(ffmpeg(?:/[\w-]+)?:\s*[A-Za-z][A-Za-z0-9-]*:\s*)\S.*$',
+    r'(?<![\w/.-])(ffmpeg(?:/[\w-]+)?:\s*([A-Za-z][A-Za-z0-9-]*):\s*)(\S.*)$',
     re.MULTILINE)
+
+#: devlogs (the stall watch): FFmpeg's network protocols, the name its own
+#: lines start with (``ffmpeg: https: Will reconnect at 52428800 in 0
+#: second(s)``), and what they say of a broken transfer: a retry's byte
+#: offset, a premature end, an HTTP error, a reset. Kept whole (a URL's query
+#: still masked): a stall's cause is in them, and no header reads so.
+_FFMPEG_PROTOCOLS = frozenset(
+    ("http", "https", "tcp", "tls", "hls", "crypto", "httpproxy"))
+_FFMPEG_SAID = re.compile(
+    r"(?:Will reconnect at \d|Failed to reconnect at \d|"
+    r"Stream ends prematurely at \d|HTTP error \d|Opening '|Connection to |"
+    r"IO error|Error in the pull function)")
+
+
+def _ffmpeg_header(match):
+    if (match.group(2).lower() in _FFMPEG_PROTOCOLS
+            and _FFMPEG_SAID.match(match.group(3))):
+        return match.group(0)
+    return match.group(1) + _REDACTED
 # end fluentfin-mpv (devlogs)
 
 _PATTERNS = (
@@ -860,7 +879,7 @@ def redact_mpv(text):
     try:
         text = _URL_QUERY.sub(lambda m: "%s?%s" % (m.group(1), _REDACTED),
                               str(text))
-        text = _FFMPEG_HEADER.sub(lambda m: m.group(1) + _REDACTED, text)
+        text = _FFMPEG_HEADER.sub(_ffmpeg_header, text)
         return redact(text)
     except Exception:
         return "<unloggable>"

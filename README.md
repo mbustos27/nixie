@@ -246,6 +246,20 @@ and the backend at DEBUG. Each line also ends with the class that wrote it and i
 Every run, detailed or not, starts its log with a `[run]` line: the version, the log level and why, the Windows build,
 the display and the themes.
 
+Every run also says two kinds of stop, at Warning:
+
+- `[freeze]` (the app's log): the window didn't answer for a second or more. The line gives how long, the .NET GC's pause
+  and collections over it, the memory, the CPU, and the page, the last key or click, the video's state and the work the
+  window was doing. One still going at 5 s is said then too. A sleep or standby is never one. A detailed log adds the
+  shorter hitches (250 ms to 1 s) at Debug.
+- `[stall]` (`mpv-backend.log`): playback stopped moving for 2 s or more while it should play. The line gives its kind:
+  waiting on the stream, a stuck picture (the sound going on) or a decoder or output hang (the cache full). It also gives
+  the cache's state, the frames and the stream's warnings in that play (mpv reads ahead, so a broken connection is often
+  logged well before the stop). One still going at 15 s is said then too. Its end (at Information) says how long it
+  lasted, and what was done in the minute after it (pause, seek, stop, play again) and whether playback moved again.
+
+Neither names a title or anything the server named.
+
 It is on in a dev build (`run-dev.ps1`, Debug), with `--data-dir` or `FLUENTFIN_MPV_DATA_DIR`, with **Settings → About →
 Detailed logs**, or with the user environment variable `NIXIE_LOG_LEVEL`:
 

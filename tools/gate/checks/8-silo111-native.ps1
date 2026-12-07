@@ -10,6 +10,10 @@
 #            events socket and Home follows it (Continue watching; S10: Home, as on Jellyfin, not the open film page)
 #   play     Play (the delivery FAKESERVER_SILO's native_delivery names): the video shows, sequenced progress, a seek, the Back
 #            key leaves with one stop at the spot
+#   stall    (devlogs, the stall watch; the owner: "playback stops") the film plays and Silo's stream breaks mid-file
+#            (FAKESERVER_SILO native_stream_fault: silent with its connection open, or closed and slow to answer again): the
+#            backend's log says the stall, a Warning of its kind (waiting on the stream) after the break, said again at 15 s when
+#            it lasts that long, and its end, with how long it lasted, once bytes flow again; a closed one's retry by its byte offset
 #   next     a season's first episode, the Next media key starts the second: one stop for the first, a start for the second
 #   tracks   on a transcode, an audio track change and a quality change, each a replan
 #   refresh  a short-lived access token (FAKESERVER_SILO native_token_ttl) expires mid-play: refreshed, progress goes on, one stop
@@ -747,6 +751,57 @@ switch ($sxCase) {
             $sxRising = ($sxSeqs.Count -ge 2) -and -not @(1..($sxSeqs.Count - 1) | Where-Object { $sxSeqs[$_] -le $sxSeqs[$_ - 1] }).Count
             $sxRefused = @(Get-Requests $sxP.At | Where-Object { $_.route -like 'native-playback-*' -and $_.status -ge 400 })
             S111-Check $sxCase 'progress every few seconds with a rising sequence, none refused' ($sxRising -and $sxRefused.Count -eq 0) "sequences $($sxSeqs -join ','); refused: $(($sxRefused | ForEach-Object { "$($_.route) $($_.status) $($_.report.problem)" }) -join '; ')"
+            Sx-Leave $sxP.At $sxP.Start.play_session
+        }
+    }
+    'stall' {
+        # devlogs (2026-12-06, the stall watch): the break, from the fake's log (report.fault), and the backend's [stall] lines
+        $sxFault = (Invoke-Server '/__harness/silo').native_stream_fault
+        $sxP = Sx-PlayFilm
+        if ($sxP -and $sxP.Start) {
+            $sxLog = Join-Path $DataDir 'Logs\mpv-backend.log'
+            function Sx-StallLines([string]$Pattern) { @(Get-Content -LiteralPath $sxLog -Encoding utf8 -ErrorAction SilentlyContinue | Where-Object { $_ -match "\] stall: \[stall\] $Pattern" }) }
+            # the backend's lines are local time with milliseconds after a comma
+            function Sx-StallAt([string]$Line) {
+                try { ([DateTimeOffset][datetime]::ParseExact($Line.Substring(0, 23), 'yyyy-MM-dd HH:mm:ss,fff', [Globalization.CultureInfo]::InvariantCulture)).ToUnixTimeMilliseconds() / 1000.0 } catch { 0 }
+            }
+            $sxEnded = Wait-Until { $l = Sx-StallLines 'playback moved again after '; if ($l.Count) { $l } } -Seconds ([int]$sxFault.for_s + 75) -PollMs 500
+            $sxStream = @(Get-Requests $sxP.At | Where-Object { $_.route -eq 'native-stream' -and $_.report.range_from -ne $null })
+            $sxBroke = @($sxStream | Where-Object { $_.report.fault }) | Select-Object -First 1
+            # when the bytes stopped, and when they flowed again: silent, the fake's own times; closed, the close and the held
+            # request's answer (its end less its sending)
+            $sxStopped = 0; $sxFlowed = 0
+            if ($sxBroke -and $sxBroke.report.fault -eq 'silent') { $sxStopped = [double]$sxBroke.report.silent_from; $sxFlowed = [double]$sxBroke.report.silent_until }
+            if ($sxBroke -and $sxBroke.report.fault -eq 'close') {
+                $sxStopped = [double]$sxBroke.t
+                $sxHeld = @($sxStream | Where-Object { $_.report.fault_wait_ms }) | Select-Object -First 1
+                if ($sxHeld) { $sxFlowed = [double]$sxHeld.t - [double]$sxHeld.ms / 1000.0 + [double]$sxHeld.report.fault_wait_ms / 1000.0 }
+            }
+            S111-Check $sxCase "Silo's stream broke mid-file ($($sxFault.kind), at $($sxFault.at_s) s of the film, for $($sxFault.for_s) s)" ($sxBroke -and $sxBroke.report.fault -eq $sxFault.kind -and $sxFlowed -gt $sxStopped) `
+                $(if ($sxBroke) { "fault $($sxBroke.report.fault) at byte $($sxBroke.report.fault_at); the bytes flowed again $([Math]::Round($sxFlowed - $sxStopped, 1)) s after" } else { "no faulty response in $($sxStream.Count) stream request(s)" })
+            $sxBegan = @(Sx-StallLines 'playback stopped at ') | Select-Object -First 1
+            S111-Check $sxCase 'the backend says the stall when it begins: a Warning, waiting on the stream, after the break' `
+                ($sxBegan -and $sxBegan -match '\[ WARNING\]' -and $sxBegan -match ': waiting on the stream \(paused-for-cache \w+; buffering [^;]+; cache [^;]+ ahead; underrun \w+; eof \w+; last input rate [^;]+; forward [^;]+; frames [^;]+; sound [^;]+; stream warnings \d+' -and (Sx-StallAt $sxBegan) -ge $sxStopped) `
+                $(if ($sxBegan) { $sxBegan.Substring(24) } else { 'no [stall] line' })
+            $sxEnd = @($sxEnded) | Select-Object -First 1
+            $sxLasted = if ($sxEnd -match 'moved again after ([\d.]+) s') { [double]$Matches[1] } else { 0 }
+            S111-Check $sxCase 'and its end once bytes flow again: Information, how long it lasted, waiting on the stream' `
+                ($sxEnd -and $sxEnd -match '\[    INFO\]' -and $sxEnd -match 'moved again after [\d.]+ s \(waiting on the stream; ' -and $sxFlowed -gt 0 -and (Sx-StallAt $sxEnd) -ge $sxFlowed -and $sxLasted -ge 2) `
+                $(if ($sxEnd) { "$($sxEnd.Substring(24)); the bytes flowed again $([Math]::Round((Sx-StallAt $sxEnd) - $sxFlowed, 1)) s before it" } else { 'no end line' })
+            $sxStill = @(Sx-StallLines 'still stopped after 15 s: ')   # @(): one line comes back a string
+            if ($sxLasted -ge 16) {
+                S111-Check $sxCase 'a stall of more than 15 s is said once more at 15 s, a Warning' ($sxStill.Count -eq 1 -and $sxStill[0] -match '\[ WARNING\]' -and $sxStill[0] -match 'still stopped after 15 s: waiting on the stream') "$($sxStill.Count) line(s)"
+            }
+            if ($sxFault.kind -eq 'close') {
+                # mpv reads ahead: the close and its retry come long before the stall (the gate's first run: 12 s), so the lines
+                # count the play's warnings, the stall's own among them
+                $sxRetry = @(Get-Content -LiteralPath $sxLog -Encoding utf8 -ErrorAction SilentlyContinue | Where-Object { $_ -match '\[ WARNING\] mpv: (curl|stream|ffmpeg)[\w/]*: .*(retrying \(#\d+\) from \d+|Will reconnect at \d+)' }) | Select-Object -First 1
+                S111-Check $sxCase "mpv's retry of the closed stream reaches the log at Warning, with its count and byte offset" ([bool]$sxRetry) `
+                    $(if ($sxRetry) { $sxRetry.Substring(24) } else { 'no retry line from curl, stream or ffmpeg' })
+                S111-Check $sxCase "and the stall's lines name it: the play's stream warnings, the last one's byte offset" `
+                    ($sxBegan -match 'stream warnings [1-9]\d* in this play, the last \S+.* from byte \d+\)$' -and $sxEnd -match 'stream warnings [1-9]\d* in this play, \d+ in the stall, the last \S+.* from byte \d+\)$') `
+                    $(if ($sxEnd -match '(stream warnings [^)]*)') { $Matches[1] } else { 'none' })
+            }
             Sx-Leave $sxP.At $sxP.Start.play_session
         }
     }
