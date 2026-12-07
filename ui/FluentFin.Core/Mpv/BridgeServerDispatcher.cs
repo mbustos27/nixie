@@ -324,6 +324,14 @@ public sealed class BridgeServerDispatcher : IDisposable
 	/// </summary>
 	internal async Task RefreshStreamAsync(string playSessionId)
 	{
+		if (_plays() is { } plays && plays.Session(playSessionId) is { Ended: not SiloPlayEnd.None })
+		{
+			// 1.12.2 hotfix (docs\BRIDGE.md §7, "A session Silo ended"): Silo ended that play (a long pause) as its link came due: a restart
+			// would open a new session by itself and, paused or not, nobody asked for one. The next Play or seek in the backend opens it
+			_logger.LogInformation("[silo] the play's stream link runs out soon, but Silo has ended that play: no restart asked");
+			return;
+		}
+
 		try
 		{
 			var answer = await _backend.SendAsync(Bridge.Commands.RefreshStream, BridgeCommands.RefreshStream(playSessionId), s_sendTimeout);
@@ -371,7 +379,8 @@ public sealed class BridgeServerDispatcher : IDisposable
 		return await plays.ProgressAsync(body, cancellationToken) switch
 		{
 			// an administrator's end is left as it is (SiloPlays never starts it again): refused, which the backend only logs; a session
-			// Silo forgot or ended for a long pause is not_found, and the backend restarts the item from there (docs\BRIDGE.md §7)
+			// Silo forgot or ended for a long pause is not_found, and the backend restarts the item from there while it plays, or (1.12.2
+			// hotfix) leaves a paused one paused until Play or a seek (docs\BRIDGE.md §7)
 			SiloProgressOutcome.Ended when plays.Session(body["PlaySessionId"]!.GetValue<string>())?.Ended == SiloPlayEnd.AdminEnded =>
 				throw new BridgeCallFailure(new BridgeServerError(Bridge.ServerErrors.Refused, "playback_session_ended", 410)),
 			SiloProgressOutcome.Ended => throw Failure(Bridge.ServerErrors.NotFound, "the play session has ended"),

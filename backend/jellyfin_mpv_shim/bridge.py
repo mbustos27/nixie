@@ -232,6 +232,8 @@ CHANGE_TEXT = {
     "subtitles": "The subtitles of %s could not be changed",
     "quality": "The quality of %s could not be changed",
     None: "The track or quality change for %s could not be applied",
+    # 1.12.2 hotfix: Play or a seek of a Silo session that ended while paused
+    "reopen": "%s could not open again from where it was paused",
 }
 
 
@@ -278,8 +280,10 @@ def failure_cause(code, error=None, no_source=False, why=None):
 
 def change_failed_message(video, change, cause):
     """The ``error`` message of a change that could not be applied."""
-    return "%s: %s. It goes on playing as before." % (
-        CHANGE_TEXT.get(change, CHANGE_TEXT[None]) % item_title(video), cause)
+    return "%s: %s. %s" % (
+        CHANGE_TEXT.get(change, CHANGE_TEXT[None]) % item_title(video), cause,
+        "Press Play to try again." if change == "reopen"
+        else "It goes on playing as before.")
 
 
 class _SessionLedger:
@@ -1194,6 +1198,11 @@ class Bridge:
         #: queued for, once each (`_silo_session_ended`); the newest 32
         self._silo_restarted = collections.deque(maxlen=32)
         runtime.on_session_ended = self._silo_session_ended
+        #: 1.12.2 hotfix: the Silo play session Silo ended while mpv was
+        #: paused, left paused with no new session until Play or a seek
+        #: (`_park`): ``{"video", "session", "reopening"}``, or None. Read
+        #: only while that video still plays on that session (`_parked`).
+        self._silo_parked = None
         #: 1.11 silo (S6): ``(video, item seconds)`` of a seek Silo must make,
         #: for the restart `_reanchor_soon` is making (the ``play()`` hook)
         self._pending_reanchor = None
@@ -2225,15 +2234,117 @@ class Bridge:
             if session in self._silo_restarted:
                 return
             self._silo_restarted.append(session)
-        log.info("The Silo play session of %s ended on the server: playing "
-                 "on from here in a new one.", item_id)
+        log.info("The Silo play session of %s ended on the server.", item_id)
 
         def restart():
-            if _play_session(video) == session:
-                pm.restart_playback()
+            if _play_session(video) != session:
+                return
+            # 1.12.2 hotfix (BRIDGE.md section 7): a viewer who paused stays
+            # paused: nothing restarts until Play or a seek (`_park`). The
+            # restart below always played on, so a show paused past Silo's
+            # paused timeout started again by itself, unwatched.
+            if self._mpv_paused(pm):
+                self._park(pm, video, session)
+                return
+            log.info("Playing %s on from here in a new Silo play session.",
+                     item_id)
+            pm.restart_playback()
 
         self._queue_play("silo_session_ended", lambda: self._for_item(
             pm, video, "the ended play session", restart))
+
+    # -- 1.12.2 hotfix: a Silo session that ended while paused ----------------
+
+    @staticmethod
+    def _mpv_paused(pm):
+        """Whether mpv is paused now; True when it can't be read (an ended
+        session is never restarted to play on a player nobody can see)."""
+        try:
+            return bool(pm._player.pause)
+        except Exception:
+            return True
+
+    def _park(self, pm, video, session):
+        """Silo ended ``session`` of ``video`` while mpv was paused: it stays
+        paused on its frame, with no new session. No more progress and no
+        Stopped go to the ended session, and its ``reported`` is ``sent`` now
+        (Silo ended it at the last spot it took: the viewer's). The next
+        Play or seek restarts the item from the spot (`_reopen_parked`,
+        `_reanchor_soon`). On the play worker, the player's lock held."""
+        item = getattr(video, "item_id", None)
+        self._reported.add(video, session)      # no Stopped for it
+        pm.should_send_timeline = False         # and no more progress
+        with self._state_lock:
+            self._silo_parked = {"video": video, "session": session,
+                                 "reopening": False}
+        log.info("The ended Silo play session of %s was paused: it stays "
+                 "paused, and Play or a seek opens a new one from here.",
+                 item or "an item")
+        self._session_done(item, session, bridge_state.SENT,
+                           "Silo ended it while paused")
+
+    def _parked(self, pm):
+        """The parked record (`_park`) while its video still plays on its
+        ended session; None otherwise."""
+        with self._state_lock:
+            parked = self._silo_parked
+        if (parked is None or pm is None or pm._video is not parked["video"]
+                or _play_session(parked["video"]) != parked["session"]):
+            return None
+        return parked
+
+    def _reopen_parked(self, pm, play):
+        """Play (``play`` True) of a parked item: a restart from the spot on
+        the play worker -- a ``replan`` of the ended session, which the UI
+        makes a new start there -- then playing. False, and nothing done,
+        when nothing is parked."""
+        parked = self._parked(pm)
+        if parked is None:
+            return False
+        with self._state_lock:
+            if parked["reopening"]:
+                return True
+            parked["reopening"] = True
+        video, session = parked["video"], parked["session"]
+        log.info("Opening a new Silo play session of %s from where it was "
+                 "paused.", getattr(video, "item_id", "an item"))
+
+        def reopen():
+            try:
+                if _play_session(video) != session:
+                    return
+                self._local.silo_reopen = video
+                try:
+                    pm.restart_playback()
+                finally:
+                    self._local.silo_reopen = None
+                if pm._video is video and _play_session(video) != session:
+                    if play:
+                        pm.play_if_paused()
+                    else:
+                        pm.pause_if_playing()
+            finally:
+                with self._state_lock:
+                    parked["reopening"] = False
+
+        self._queue_play("silo_reopen", lambda: self._for_item(
+            pm, video, "the ended play session", reopen))
+        return True
+
+    def _parked_step(self, obs):
+        """mpv's own unpause (its keys, its bar) of a parked item: Play, as
+        ``unpause`` is. On the monitor thread: only queues."""
+        if obs is None or obs.paused is not False or obs.video is None:
+            return
+        if (obs.pending is not None or obs.opening is not None
+                or obs.start_in_progress):
+            return
+        pm = self.runtime.pm
+        parked = self._parked(pm)
+        if parked is None or parked["video"] is not obs.video \
+                or parked["reopening"]:
+            return
+        self._reopen_parked(pm, play=True)
 
     def _stop_outcome(self, item_id, session, outcome):
         """A client's Stopped report returned or raised
@@ -2449,6 +2560,8 @@ class Bridge:
         a `set_streams` on this thread wrote (``tracks_before``), and a
         quality override that differs from the one the stream playing was
         negotiated with (`_quality`)."""
+        if getattr(self._local, "silo_reopen", None) is video:
+            return "reopen"     # 1.12.2 hotfix (`_reopen_parked`)
         changes = []
         tracks = getattr(self._local, "tracks_before", None)
         if tracks is not None and tracks[0] is video:
@@ -3033,6 +3146,8 @@ class Bridge:
     def _set_paused(self, value):
         pm = self._require_player()
         self._need_playback(pm)
+        if not value and self._reopen_parked(pm, play=True):
+            return {}       # 1.12.2 hotfix: Play of an ended Silo session
         self._transport(
             pm, "pause" if value else "unpause",
             (lambda p: p.pause_if_playing()) if value
@@ -3043,6 +3158,9 @@ class Bridge:
     def cmd_toggle_pause(self, args):
         pm = self._require_player()
         self._need_playback(pm)
+        if (self._parked(pm) is not None and self._mpv_paused(pm)
+                and self._reopen_parked(pm, play=True)):
+            return {}       # 1.12.2 hotfix: Play of an ended Silo session
 
         def toggle(p):
             p.toggle_pause()
@@ -3081,6 +3199,11 @@ class Bridge:
         on a Silo plan that can't reach it (`bridge_silo.needs_reanchor`), a
         restart there with ``seek_reanchor``."""
         video = pm._video
+        if self._parked(pm) is not None:
+            # 1.12.2 hotfix: Silo ended the session while paused: a new one
+            # at the target, paused there
+            self._reanchor_soon(pm, video, seconds, keep_paused=True)
+            return
         if bridge_silo.needs_reanchor(video, seconds):
             self._reanchor_soon(pm, video, seconds)
             return
@@ -3095,30 +3218,42 @@ class Bridge:
                 now = bridge_silo.item_time(video, pm._player.playback_time)
             except Exception:
                 now = None
-            if isinstance(now, (int, float)) and bridge_silo.needs_reanchor(
-                    video, now + seconds):
-                self._reanchor_soon(pm, video, max(0.0, now + seconds))
+            parked = self._parked(pm) is not None   # 1.12.2 hotfix
+            if isinstance(now, (int, float)) and (
+                    parked or bridge_silo.needs_reanchor(video, now + seconds)):
+                self._reanchor_soon(pm, video, max(0.0, now + seconds),
+                                    keep_paused=parked)
                 return
         pm.seek(seconds)
 
-    def _reanchor_soon(self, pm, video, seconds):
+    def _reanchor_soon(self, pm, video, seconds, keep_paused=False):
         """A restart of ``video`` at the item's ``seconds``, asked of Silo as
         ``seek_reanchor`` (BRIDGE.md section 7), on the play worker as a
         track change's restart; the ``play()`` hook gives the restart that
-        position and operation (`_pending_reanchor`)."""
-        log.info("A seek outside the Silo plan's window: asking for a plan "
-                 "from %.1f s.", seconds)
+        position and operation (`_pending_reanchor`). 1.12.2 hotfix:
+        ``keep_paused``, a seek of a session Silo ended while paused
+        (`_park`): a new session at the target, paused there."""
+        if keep_paused:
+            log.info("A seek of an ended Silo play session: a new one from "
+                     "%.1f s, paused.", seconds)
+        else:
+            log.info("A seek outside the Silo plan's window: asking for a "
+                     "plan from %.1f s.", seconds)
 
         def reanchor():
             with self._state_lock:
                 self._pending_reanchor = (video, seconds)
+            self._local.silo_reopen = video if keep_paused else None
             try:
                 pm.restart_playback()
             finally:
+                self._local.silo_reopen = None
                 with self._state_lock:
                     if (self._pending_reanchor is not None
                             and self._pending_reanchor[0] is video):
                         self._pending_reanchor = None
+            if keep_paused and pm._video is video:
+                pm.pause_if_playing()
 
         self._queue_play("seek_reanchor", lambda: self._for_item(
             pm, video, "the seek", reanchor))
@@ -3142,6 +3277,12 @@ class Bridge:
                 or _play_session(video) != session):
             log.info("A new Silo stream link was asked for a play session "
                      "that isn't playing: nothing to do.")
+            return {"restarted": False}
+        if self._parked(pm) is not None:
+            # 1.12.2 hotfix: Silo ended it while paused: Play or a seek
+            # opens a new session, never a link's restart by itself
+            log.info("A new Silo stream link was asked for a play session "
+                     "Silo ended while paused: nothing to do.")
             return {"restarted": False}
         try:
             paused = bool(pm._player.pause)
@@ -3633,6 +3774,7 @@ class Bridge:
             try:
                 obs = self._observe()
                 self._dev_step(obs)
+                self._parked_step(obs)      # 1.12.2 hotfix
             except Exception:
                 log.exception("monitor tick failed")
                 obs = None
