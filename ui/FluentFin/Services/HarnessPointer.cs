@@ -67,6 +67,12 @@ public static class HarnessPointer
 		/// fade in on ImageOpened; a Silo picture is filled after it is attached (SetSourceAsync). No point needed.
 		/// </summary>
 		Pictures = 10,
+		/// <summary>
+		/// 1.12.2 (focusclick): the system cursor at the point, as the player's heartbeat reads it (GetCursorPos), with no pointer
+		/// event (XAML heard nothing, as for a window in the background); a high word of 1 gives the cursor back to GetCursorPos.
+		/// A private desktop has no cursor of its own. Logged with the window under it and Nixie's activation ("[harness] cursor ...").
+		/// </summary>
+		Cursor = 11,
 	}
 
 	/// <summary>Whether the hook listens: never in a release package, otherwise only with <see cref="Variable"/> exactly 1.</summary>
@@ -110,6 +116,15 @@ public static class HarnessPointer
 			var kind = (Kind)(w & 0xFFFF);
 			var toX = (short)((w >> 16) & 0xFFFF);
 			var point = new POINT { X = (short)(l & 0xFFFF), Y = (short)((l >> 16) & 0xFFFF) };
+			if (kind == Kind.Cursor)
+			{
+				// 1.12.2 (focusclick): on the screen, as GetCursorPos has it; the player's heartbeat reads it at its next beat
+				MpvPlayerControls.HarnessCursorAt = toX == 1 ? null : (point.X, point.Y);
+				Log().LogInformation("[harness] cursor at {X},{Y} on the screen{Back}, over {Window}, Nixie {Front}", point.X, point.Y, toX == 1 ? " (given back to GetCursorPos)" : "",
+					MpvPlayerControls.DescribeWindowAt((point.X, point.Y)), KeyboardFocus.AppIsActive() ? "active" : "in the background");
+				return;
+			}
+
 			var toPoint = new POINT { X = toX, Y = point.Y };
 			ScreenToClient(hwnd, ref point);
 			ScreenToClient(hwnd, ref toPoint);
@@ -234,6 +249,8 @@ public static class HarnessPointer
 	{
 		var player = Ancestor<MpvPlayerControls>(hit);
 		var target = PressTarget(hit);
+		// 1.12.2 (focusclick): what the press went to, for a check that a click reached its control and not the video under it
+		Log().LogInformation("[harness] the press goes to {Target}", target is null ? $"no control ({Describe(hit)})" : Describe(target));
 		FocusOnPress(target);
 		var seek = player is not null && target is Slider { Name: MpvPlayerKeys.SeekBarName } slider ? slider : null;
 		if (seek is not null)

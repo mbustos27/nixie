@@ -68,6 +68,7 @@ public sealed partial class MpvPlayerControls : UserControl
 		// Nixie 1.3.1: after any press of the mouse on the player, the keyboard is the player's (KeepKeyboardAfterPointer)
 		Root.AddHandler(PointerReleasedEvent, new PointerEventHandler(OnRootPointerReleased), handledEventsToo: true);
 		Root.AddHandler(PointerCaptureLostEvent, new PointerEventHandler(OnRootPointerReleased), handledEventsToo: true);
+		Root.AddHandler(PointerPressedEvent, new PointerEventHandler(OnRootPointerPressed), handledEventsToo: true); // 1.12.2 (focusclick)
 
 		// Nixie 1.4.0 (the user's "lost the player controls overlay" on 1.3.1): any move of the pointer over the player shows the
 		// bars, also one a control below it marked handled (in 1.3.1 Root heard only moves nothing had handled)
@@ -307,8 +308,15 @@ public sealed partial class MpvPlayerControls : UserControl
 	/// Nixie 1.4.0, the user's report on 1.3.1: "we've lost the player controls overlay" ("i opened the player and then hit the
 	/// spacebar and it like locked me in keyboard only mode"): the keys worked, and moving the mouse never brought the bars back
 	/// until the player was opened again. Showing the bars on a move hung on XAML's pointer events reaching the player alone.
-	/// Now the heartbeat also reads the cursor itself: a cursor that moved over the player, with the window in front, shows the
-	/// bars, whichever element (or window) the pointer's input went to. No mode: a move always shows them, a key always works.
+	/// Now the heartbeat also reads the cursor itself: a cursor that moved over the player shows the bars, whichever element (or
+	/// window) the pointer's input went to. No mode: a move always shows them, a key always works.
+	/// <para>
+	/// Nixie 1.12.2 (focusclick; the owner: "pausing from out of focus like clicking into on the pause button"): also with another
+	/// app in front. Until then the cursor counted only while Nixie was the foreground window, so over Nixie in the background
+	/// only XAML's own pointer events could show the bars, and with them hidden the first click on Pause, the seek bar, Next,
+	/// the volume or full screen landed on the video under it (a pause, or nothing the user meant). What keeps another app's
+	/// cursor out now is the window under it: one of Nixie's (<see cref="CursorOverOurWindow"/>), not one covering the player.
+	/// </para>
 	/// </summary>
 	private void WakeOnCursorMove()
 	{
@@ -322,7 +330,12 @@ public sealed partial class MpvPlayerControls : UserControl
 
 		var heard = _pointerHeard;
 		_pointerHeard = false;
-		if (CursorWakes(last, at, OverPlayer(at), InFront()))
+		if (!InFront())
+		{
+			_inBackgroundAt = Environment.TickCount64;
+		}
+
+		if (CursorWakes(last, at, OverPlayer(at), CursorOverOurWindow(at)))
 		{
 			if (!heard && !controls.ControlsVisible && !_missedLogged)
 			{
@@ -341,11 +354,100 @@ public sealed partial class MpvPlayerControls : UserControl
 	/// <summary>A move XAML missed was logged for this player.</summary>
 	private bool _missedLogged;
 
-	/// <summary>The bars show: the cursor moved since the last heartbeat, it is over the player, and the window is the one in front.</summary>
-	internal static bool CursorWakes((int X, int Y)? last, (int X, int Y) now, bool overPlayer, bool inFront) =>
-		inFront && overPlayer && last is { } before && before != now;
+	/// <summary>1.12.2 (focusclick): when a heartbeat last saw another app in front (Environment.TickCount64); 0: never.</summary>
+	private long _inBackgroundAt;
 
-	private static (int X, int Y)? CursorPosition() => GetCursorPos(out var p) ? (p.X, p.Y) : null;
+	/// <summary>A press that came with the app in the background was logged for this player.</summary>
+	private bool _backgroundPressLogged;
+
+	/// <summary>
+	/// 1.12.2 (focusclick), the evidence a hand check needs (an off-screen run can't make a real click on a window in the
+	/// background): a press on the player within a heartbeat of another app being in front is the click that brought Nixie to
+	/// the front. Once per player: where XAML put the press and the bars' state then. No line after such a click: XAML heard
+	/// no press. Whether it played or paused, the backend's log says ("&lt;- toggle_pause").
+	/// </summary>
+	private void OnRootPointerPressed(object sender, PointerRoutedEventArgs e)
+	{
+		if (_backgroundPressLogged || _inBackgroundAt == 0 || Environment.TickCount64 - _inBackgroundAt > 400)
+		{
+			return;
+		}
+
+		_backgroundPressLogged = true;
+		var source = e.OriginalSource as DependencyObject;
+		string Named(DependencyObject? node)
+		{
+			for (; node is not null; node = VisualTreeHelper.GetParent(node))
+			{
+				if (node is FrameworkElement { Name.Length: > 0 } named)
+				{
+					return $"{named.GetType().Name} {named.Name}";
+				}
+			}
+
+			return "nothing named";
+		}
+
+		App.GetService<ILogger<MpvPlayerControls>>().LogInformation("[player] a click with another app in front: pressed on {Element} ({Device}), the bars on it {OnBars}; overlay {State}",
+			Named(source), e.Pointer.PointerDeviceType, IsInBars(source) || (source is not null && IsWithin(source, PillRow)), OverlayState());
+	}
+
+	/// <summary>
+	/// The bars show: the cursor moved since the last heartbeat, it is over the player, and the window under it is one of the
+	/// app's (whichever app is in front: 1.12.2).
+	/// </summary>
+	internal static bool CursorWakes((int X, int Y)? last, (int X, int Y) now, bool overPlayer, bool overOurWindow) =>
+		overOurWindow && overPlayer && last is { } before && before != now;
+
+	/// <summary>
+	/// 1.12.2 (focusclick): the window under the cursor is one of the app's: its top-level window (a child of another process,
+	/// such as mpv's own window, counts as the window it is in) belongs to this process. Another app's window over the player,
+	/// in front or not, is not ours: its cursor wakes nothing (1.4.0 kept that out by asking for the app in front).
+	/// </summary>
+	private static bool CursorOverOurWindow((int X, int Y) at)
+	{
+		var under = WindowFromPoint(new POINT { X = at.X, Y = at.Y });
+		if (under == 0)
+		{
+			return false;
+		}
+
+		var top = GetAncestor(under, GA_ROOT);
+		return GetWindowThreadProcessId(top != 0 ? top : under, out var process) != 0 && IsOurs(process, (uint)Environment.ProcessId);
+	}
+
+	/// <summary>The harness's log (HarnessPointer's Cursor): the window under a point as <see cref="CursorOverOurWindow"/> judges it.</summary>
+	internal static string DescribeWindowAt((int X, int Y) at)
+	{
+		var under = WindowFromPoint(new POINT { X = at.X, Y = at.Y });
+		var top = under == 0 ? 0 : GetAncestor(under, GA_ROOT);
+		_ = GetWindowThreadProcessId(top != 0 ? top : under, out var process);
+		var name = new System.Text.StringBuilder(128);
+		_ = GetClassNameW(top != 0 ? top : under, name, name.Capacity);
+		return $"{name} {top:X} of process {process} ({(CursorOverOurWindow(at) ? "Nixie's" : "not Nixie's")})";
+	}
+
+	[System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+	private static extern int GetClassNameW(nint hwnd, System.Text.StringBuilder name, int count);
+
+	/// <summary>Whether a window's process (<paramref name="process"/>, 0 when it could not be read) is this one.</summary>
+	internal static bool IsOurs(uint process, uint ours) => process != 0 && process == ours;
+
+	[System.Runtime.InteropServices.DllImport("user32.dll")]
+	private static extern nint WindowFromPoint(POINT point);
+
+	[System.Runtime.InteropServices.DllImport("user32.dll")]
+	private static extern nint GetAncestor(nint hwnd, uint flags);
+
+	private const uint GA_ROOT = 2;
+
+	private static (int X, int Y)? CursorPosition() => HarnessCursorAt ?? (GetCursorPos(out var p) ? (p.X, p.Y) : null);
+
+	/// <summary>
+	/// 1.12.2 (focusclick), dev builds' harness only (HarnessPointer's Cursor): the cursor's place on the screen as the heartbeat
+	/// reads it. A private desktop has no cursor of its own (GetCursorPos reads the one the user moves); null: GetCursorPos.
+	/// </summary>
+	internal static (int X, int Y)? HarnessCursorAt { get; set; }
 
 	private static nint MainWindowHandle()
 	{
@@ -359,7 +461,7 @@ public sealed partial class MpvPlayerControls : UserControl
 		}
 	}
 
-	/// <summary>One of the app's windows is the foreground window (never wake the bars for a cursor moving over another app).</summary>
+	/// <summary>One of the app's windows is the foreground window (1.12.2: only for the log of a click that brings it to the front).</summary>
 	private static bool InFront()
 	{
 		var front = GetForegroundWindow();
