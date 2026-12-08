@@ -17,7 +17,7 @@ namespace FluentFin.Core.Tests;
 /// names a title or quotes a summary.
 /// </summary>
 [Collection(CollectionNamesSerial.Name)]
-public sealed class TextPassTests : IDisposable
+public sealed partial class TextPassTests : IDisposable
 {
 	private const string Url = "http://server";
 	private static readonly Guid MoviesId = Guid.Parse("aaaaaaaa-1111-0000-0000-000000000190");
@@ -72,6 +72,7 @@ public sealed class TextPassTests : IDisposable
 			{
 				_asked.Enqueue("index");
 				await Task.Delay(5, token);
+				await _indexWait(token); // 1.12.3 logs: a test holds the index's read here (TextPassTests.OneRead.cs)
 				var all = library.Id == MoviesId ? _films : _shows;
 				return new BaseItemDtoQueryResult { Items = [.. all.Skip(start).Take(limit)], TotalRecordCount = total ? all.Count : null };
 			});
