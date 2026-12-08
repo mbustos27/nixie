@@ -109,12 +109,13 @@ Dot-source it from a `then` script in `tools\gate\checks\`: `. (Join-Path $PSScr
   max. A page check runs at those two; everything else at one size (`Sizes = 'none'`).
 - `Set-GateSize <'WxH'|'max'>`: the window restored and sized (or maximised) and the layout settled; returns
   `@{ W; H; ClientW; ClientH; Dpi; Max; Simulated; Label }`, which the check names in its detail.
-- **The simulated 2K monitor (1.12.2; the owner: "just simulate 2k"):** `run-offscreen.ps1 -Monitor` (default `2560x1392`,
-  or `NIXIE_HARNESS_MONITOR`; `real` turns it off) asks a dev build for that work area (`NIXIE_HARNESS_WORKAREA`). Its hook
+- **The simulated 2K monitor (1.12.2; the owner: "just simulate 2k"):** `run-offscreen.ps1 -Monitor 2560x1392` (or
+  `NIXIE_HARNESS_MONITOR`; the default is `real` since 1.12.3, when it stopped being on for every run) asks a dev build for that
+  work area (`NIXIE_HARNESS_WORKAREA`). The entries that need the size ask for it in their `Env` (`rows`, `rows190`, `monitor2k`). Its hook
   (`ui\FluentFin\Services\HarnessMonitor.cs`) makes every maximise that misses the work area (a 1920 x 1080 display, the only
   one with the monitors off) a normal window whose client area is exactly the work area, at the monitor's corner: Windows
-  keeps a maximised window inside its monitor whatever `WM_GETMINMAXINFO` answers. So `rows`, `rows190` and every check at
-  `max` run at the 2560 monitor's size whatever the PC's displays are, and the display's settings are never touched.
+  keeps a maximised window inside its monitor whatever `WM_GETMINMAXINFO` answers. So `rows`, `rows190` and `monitor2k` run
+  at the 2560 monitor's size at `max` whatever the PC's displays are, and the display's settings are never touched.
   `Get-GateWindowState` counts that window as maximised (`Simulated`). Each run says the size it got (drive.log's "window
   size:" line, result.json's `display.window`), and the gate's report adds it to each job (`window` in gate.json). A
   release package carries none of it (the file is left out of its build; `tools\release\verify-package.ps1` scans

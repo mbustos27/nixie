@@ -6,8 +6,9 @@
 
   Get-GateSizes           GATE_SIZES as a list: 'gate' (or unset) = 1280x720, 1920x1080, max; 'none' = none
   Set-GateSize <size>     'WxH' (the window's outer size, at the screen's origin) or 'max' (maximised: 2560 x 1392 on a
-                          2560 x 1440 monitor, or on the dev build's simulated one, run-offscreen.ps1 -Monitor: the default since
-                          1.12.2); the layout settled; returns @{ Label; W; H; ClientW; ClientH; Dpi; Max; Simulated }
+                          2560 x 1440 monitor, or on the dev build's simulated one, run-offscreen.ps1 -Monitor, which an
+                          entry asks for with NIXIE_HARNESS_MONITOR: 1.12.3; the real monitor otherwise); the layout settled;
+                          returns @{ Label; W; H; ClientW; ClientH; Dpi; Max; Simulated }
   Invoke-GateLiveResize   the window's size dragged through several sizes in a row without waiting, then back
   Get-GateTheme           the run's theme (GATE_THEME, else NIXIE_LAYOUT)
   Format-GateSize $s      "1280x720 (client 1264x681, 96 dpi)" for a check's detail

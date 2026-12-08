@@ -12,6 +12,8 @@
         Script   = 'tools\gate\checks\4-rows.ps1'
         # Nixie 1.12.2 (rows, the Cinematic hunt's F9): at 1920 x 1080 too, where Cinematic's rows cut a card soonest
         Args     = @{ Sizes = 'max,1920x1080' }
+        # 1.12.3: "max" is the 2560 monitor's, simulated where the PC lacks it (run-offscreen.ps1 -Monitor; real by default since)
+        Env      = @{ NIXIE_HARNESS_MONITOR = '2560x1392' }
         Themes   = 'all'
         Sizes    = 'none'
         Dev      = $true

@@ -1,6 +1,7 @@
 <#
   Nixie 1.12.2, the basics gate (manifest\monitor2k.psd1): the simulated 2560 x 1440 monitor (the owner: "just simulate 2k").
-  run-offscreen.ps1 asks a dev build for a work area (-Monitor, default 2560x1392: NIXIE_HARNESS_WORKAREA), and the dev build's
+  run-offscreen.ps1 asks a dev build for a work area (-Monitor 2560x1392, which this entry's NIXIE_HARNESS_MONITOR gives: 1.12.3,
+  the real monitor otherwise; NIXIE_HARNESS_WORKAREA in the app), and the dev build's
   hook (ui\FluentFin\Services\HarnessMonitor.cs) maximises the window to it whatever the PC's displays are, so the row checks run
   at the 2560 monitor's size with the monitors off (the PC's only display is then a 1920 x 1080 one). This check says what the
   window got and fails when it isn't the simulated monitor's:

@@ -94,11 +94,13 @@ param(
     # verify-package's NoMpv run does
     [switch]$WithoutMpv,
     # Nixie 1.12.2 (the gate's simulated 2K monitor; the owner: "just simulate 2k"): a dev build maximises as on a monitor with this
-    # work area (NIXIE_HARNESS_WORKAREA, ui\FluentFin\Services\HarnessMonitor.cs), whatever the PC's displays are: 2560x1392 (default)
-    # is the 2560 x 1440 monitor's (client 2560 x 1392; the window 2576 x 1400, a normal one with no top border). 'real' (or NIXIE_HARNESS_MONITOR=real) leaves the real monitor in charge.
+    # work area (NIXIE_HARNESS_WORKAREA, ui\FluentFin\Services\HarnessMonitor.cs), whatever the PC's displays are: 2560x1392 is the
+    # 2560 x 1440 monitor's (client 2560 x 1392; the window 2576 x 1400, a normal one with no top border). 'real' (the default since
+    # 1.12.3, the rows review: the simulation was on for every run) leaves the real monitor in charge; a gate entry that needs the 2K
+    # size asks for it (its Env's NIXIE_HARNESS_MONITOR, as tools\gate\manifest\monitor2k.psd1 does).
     # A release package never carries the hook; drive.ps1 says in drive.log and result.json (display.window) what the window got.
     # The display's own settings are never touched.
-    [ValidatePattern('^(real|\d{3,5}x\d{3,5})$')][string]$Monitor = $(if ($env:NIXIE_HARNESS_MONITOR) { $env:NIXIE_HARNESS_MONITOR } else { '2560x1392' })
+    [ValidatePattern('^(real|\d{3,5}x\d{3,5})$')][string]$Monitor = $(if ($env:NIXIE_HARNESS_MONITOR) { $env:NIXIE_HARNESS_MONITOR } else { 'real' })
 )
 
 $ErrorActionPreference = 'Stop'

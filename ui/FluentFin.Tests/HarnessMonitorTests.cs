@@ -116,6 +116,31 @@ public sealed class HarnessMonitorTests
 		Assert.Contains("Find-DevHookTraces (Join-Path $app 'Nixie.dll')", verify, StringComparison.Ordinal);
 	}
 
+	/// <summary>
+	/// 1.12.3 (the rows review): the simulated monitor was on for every harness run (run-offscreen.ps1's default). The real monitor is
+	/// the default now, and only the gate entries that need the 2560 monitor's size at "max" ask for it, in their Env.
+	/// </summary>
+	[Fact]
+	public void TheHarnessRunsOnTheRealMonitor_ButForTheEntriesThatNeedThe2560MonitorsSize()
+	{
+		var runner = File.ReadAllText(Path.Combine(Repo, "tools", "ui-harness", "run-offscreen.ps1"));
+		Assert.Contains("[string]$Monitor = $(if ($env:NIXIE_HARNESS_MONITOR) { $env:NIXIE_HARNESS_MONITOR } else { 'real' })", runner, StringComparison.Ordinal);
+
+		var asking = new List<string>();
+		foreach (var file in Directory.GetFiles(Path.Combine(Repo, "tools", "gate", "manifest"), "*.psd1"))
+		{
+			var text = string.Join('\n', File.ReadAllLines(file).Where(line => !line.TrimStart().StartsWith('#'))); // the entries, not their notes
+			var ids = System.Text.RegularExpressions.Regex.Matches(text, @"\bId\s*=\s*'([^']+)'");
+			foreach (System.Text.RegularExpressions.Match ask in System.Text.RegularExpressions.Regex.Matches(text, @"NIXIE_HARNESS_MONITOR\s*=\s*'([^']+)'"))
+			{
+				Assert.Equal("2560x1392", ask.Groups[1].Value);
+				asking.Add(ids.Last(x => x.Index < ask.Index).Groups[1].Value); // the entry it is in
+			}
+		}
+
+		Assert.Equal(["monitor2k", "rows", "rows190"], asking.Order(StringComparer.Ordinal));
+	}
+
 	/// <summary>verify-package's scan finds the hook in a dev build's Nixie.dll (this test's own), and nothing in a file without it.</summary>
 	[Fact]
 	public void ThePackagesScan_FindsTheHookInADevBuild_AndNothingWithoutIt()

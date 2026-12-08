@@ -19,7 +19,8 @@ namespace FluentFin.Services;
 /// </list>
 /// Every maximise goes through it: the app's own at start, the harness's ShowWindow from any of its scripts, a title bar's double
 /// click. The display's settings are never touched; the part past the display is drawn all the same (the harness's shots are
-/// PrintWindow's). tools\ui-harness\run-offscreen.ps1 sets the variable (-Monitor, default 2560x1392). A release package carries none
+/// PrintWindow's). tools\ui-harness\run-offscreen.ps1 sets the variable (-Monitor 2560x1392; 1.12.3: asked by the gate entries that
+/// need it, the real monitor otherwise). A release package carries none
 /// of it: this file is left out of its build (FluentFin.csproj, FluentFinMpvRelease), and tools\release\verify-package.ps1 checks
 /// app\Nixie.dll for <see cref="Variable"/>.
 /// </summary>
