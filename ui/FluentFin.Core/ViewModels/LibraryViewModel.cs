@@ -666,6 +666,40 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 		Art = view.Art;
 	}
 
+	// ---- 1.12.3 (the restart sweep): each library's sort, kept across restarts (LibrarySorts) ----------------------------------
+
+	// a library opened anew opens in the sort its user left it in (before its first page shows: no resort in view); a playlist in
+	// its own order. A kept key Sort doesn't offer now opens by title, and stays kept for when it is offered again
+	private void ReadSort(BaseItemDto dto)
+	{
+		if (dto.Type == BaseItemDto_Type.Playlist || dto.Id is not { } library || LibrarySorts.Read(_localSettings, JellyfinClient.UserId, library) is not { } kept)
+		{
+			return;
+		}
+
+		var sortBy = SortKeys.Contains(kept.SortBy) ? kept.SortBy : ItemSortBy.Name;
+		_puttingBack = true; // (not the user's move)
+		try
+		{
+			Order = sortBy == kept.SortBy ? kept.Order : LibraryBrowse.NaturalOrder(sortBy);
+			SortBy = sortBy;
+		}
+		finally
+		{
+			_puttingBack = false;
+		}
+	}
+
+	// the user's press only (never a load's, Back's or a fallback's): the sort shown now is kept for this library
+	private void KeepSort()
+	{
+		if (!InPlaylistOrder && _library is { Id: { } library, Type: not BaseItemDto_Type.Playlist })
+		{
+			LibrarySorts.Save(_localSettings, JellyfinClient.UserId, library, SortBy, Order);
+		}
+	}
+	// end 1.12.3
+
 	/// <summary>The A-Z jump: the letters the library's titles start with, while it is sorted by name (else none).</summary>
 	[ObservableProperty]
 	public partial IReadOnlyList<LetterJump> Letters { get; set; } = [];
@@ -1004,6 +1038,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 
 		Order = LibraryBrowse.NaturalOrder(sortBy);
 		SortBy = sortBy;
+		KeepSort(); // 1.12.3
 	}
 
 	/// <summary>Cinematic's presets: a key and a direction at once (no turn for the key in use).</summary>
@@ -1019,6 +1054,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 	{
 		InPlaylistOrder = false;
 		Order = order;
+		KeepSort(); // 1.12.3 (the direction button, the letter row's directions, the Sort menu's key picked again)
 	}
 
 
@@ -1173,6 +1209,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 		Title = CollectionNames.DisplayView(dto); // 1.6 collections: a tidy library (or box set) name
 		_library = dto;
 		ReadView();
+		ReadSort(dto); // 1.12.3
 		_firstShown = 0;
 
 		try

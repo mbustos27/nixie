@@ -309,7 +309,7 @@ public partial class CollectionsViewModel(IJellyfinClient jellyfinClient, Global
 		}
 
 		GridAToZ = !GridAToZ;
-		SortDirections.Remember(JellyfinClient.UserId, GridOrderView, GridAToZ);
+		SortDirections.RememberGrid(settings, JellyfinClient.UserId, GridOrderView, GridAToZ); // 1.12.3: and on this PC
 		GridTiles = [.. SortDirections.Apply(CategoryGrid(GridTiles), GridReversed)]; // the same tiles in the other order (no read, no build)
 	}
 
@@ -364,7 +364,7 @@ public partial class CollectionsViewModel(IJellyfinClient jellyfinClient, Global
 		}
 
 		GridReversed = !GridReversed;
-		SortDirections.Remember(JellyfinClient.UserId, GridView, GridReversed);
+		SortDirections.RememberGrid(settings, JellyfinClient.UserId, GridView, GridReversed); // 1.12.3: and on this PC
 		GridTiles = [.. GridTiles.Reverse()]; // the same tiles, the other way (no read, no build)
 	}
 	// end 1.8
@@ -601,8 +601,8 @@ public partial class CollectionsViewModel(IJellyfinClient jellyfinClient, Global
 		Place = parameter as CollectionsPlace ?? new CollectionsPlace(parameter is CollectionsSection section ? section : CollectionsSection.All);
 		OnPropertyChanged(nameof(IsSeeAll));
 		// 1.8: this grid's direction as the user left it this session (R makes a new page: it reads it back here)
-		GridReversed = Place.SeeAll && SortDirections.Recall(JellyfinClient.UserId, GridView) == true;
-		GridAToZ = HasGridOrder && SortDirections.Recall(JellyfinClient.UserId, GridOrderView) == true; // 1.9: For you unless A to Z was chosen
+		GridReversed = Place.SeeAll && SortDirections.RecallGrid(settings, JellyfinClient.UserId, GridView); // 1.12.3: or as kept on this PC
+		GridAToZ = HasGridOrder && SortDirections.RecallGrid(settings, JellyfinClient.UserId, GridOrderView); // 1.9: For you unless A to Z was chosen (1.12.3: kept on this PC too)
 		OnPropertyChanged(nameof(HasGridOrder));
 		OnPropertyChanged(nameof(GridRuns));
 		OnPropertyChanged(nameof(GridDirectionName));

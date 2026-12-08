@@ -19,10 +19,13 @@
 #           place); on the film's Continue watching entry it plays the film once, the player staying.
 #   reach   (the Cinematic bug hunt's F8) from Movies' grid at 1920 x 1080, the D-pad alone reaches a section, Sort, Filter and View: Up
 #           (then Right along what it reached), and Up from the grid's right-hand cards.
+#   kept    (1.12.3, the restart sweep) Movies' sort (Sort and its menu by a click's way, Enter on the direction button) and view (the View
+#           menu), and the server's collections' See all direction (Space), are the same after a restart (FAKESERVER_COLLECTIONS=1,
+#           FAKESERVER_COLLIDE=1).
 # The playing title is left by the Back key (one stop). Each entry's saved spot is set again before each press, and a newer one (the
 # showcase documentary) leads Continue watching, so the film is a row's entry in every theme (Drive-in's screen and Editorial's hero
 # show the newest, which their rows leave out).
-#   GATE_CLICKS=resume|pad|double|reach; run-offscreen.ps1 ... -Script wait:1 -NoA11y -Then tools\gate\checks\4-clicks.ps1
+#   GATE_CLICKS=resume|pad|double|reach|kept; run-offscreen.ps1 ... -Script wait:1 -NoA11y -Then tools\gate\checks\4-clicks.ps1
 #   (Silo: NIXIE_FAKE_PROFILE=silo-native GATE_SILO_MODE=password -Before tools\gate\checks\2-silo111-add.ps1)
 # Dot-sourced by drive.ps1: every name here starts with kc / Kc. ASCII only.
 . (Join-Path $PSScriptRoot 'g2-common.ps1')
@@ -553,7 +556,87 @@ switch ($kcCase) {
             Kc-Check 'reach' 'Movies stays (the walk opened nothing)' (Kc-OnLibrary) (Kc-Focused)
         }
     }
-    default { Kc-Check 'setup' 'GATE_CLICKS names a case (resume, pad, double or reach)' $false "'$kcCase'" }
+    'kept' {
+        # 1.12.3 (the restart sweep, 2026-12-07): what the user picks for Movies (its sort, by Sort and its menu (a click's way: Invoke), then Enter on
+        # the direction button; its view, by the View menu) and for See all of the server's collections (its direction, Space) is there
+        # again after Nixie closes and starts on the same data folder (the remembered sign-in): the buttons say so, Sort's words too
+        . (Join-Path $PSScriptRoot 'g4-common.ps1')
+        function Kc-Name([string]$Id) { $e = Find-Ui -Id $Id -Type 'Button' -OffscreenToo; if ($e) { try { $e.Current.Name } catch { '' } } else { '' } }
+        function Kc-Words { $t = Find-Ui -Id 'SortText' -OffscreenToo; if ($t) { try { $t.Current.Name } catch { '' } } else { '' } }
+        function Kc-Movies {
+            # Movies opened anew (from the top bar), its toolbar there
+            Open-Library $fixture.movie.library
+            $script:page = "library:$($fixture.movie.library)"
+            [void](Wait-Ui -Id 'SortButton' -Type 'Button' -Seconds 30)
+            Start-Sleep -Milliseconds 1200
+        }
+        function Kc-Pick([string]$ButtonId, [string]$Item) {
+            # the button by a click's way (UI Automation's Invoke, as a click: no dev hook, so the release package runs it too), then the
+            # menu's item (its Invoke: a menu item's click)
+            [void](Invoke-Element (Find-Ui -Id $ButtonId -Type 'Button'))
+            $kcI = Wait-Until { @(G2-MenuItems | Where-Object { try { $_.Current.Name -eq $Item } catch { $false } })[0] } -Seconds 5 -PollMs 150
+            if ($kcI) { [void](Invoke-Element $kcI) } else { G2-CloseFlyouts }
+            Start-Sleep -Milliseconds 900
+            [bool]$kcI
+        }
+        function Kc-SeeAll {
+            # See all of the server's collections (FAKESERVER_COLLIDE: its row ends in See all), its direction button there
+            Open-Nav 'Collections'
+            $kcSee = Wait-Until { Find-Ui -Name 'See all' -Contains -Type 'Hyperlink' -OffscreenToo } -Seconds 40 -PollMs 400
+            if (-not $kcSee) { return $null }
+            [void](Invoke-Element $kcSee)
+            [void](Wait-Ui -Id 'TitleText' -Name "The server's collections" -OffscreenToo -Seconds 20)
+            [void](Wait-Until { Find-Ui -Id 'GridDirectionButton' -OffscreenToo } -Seconds 20 -PollMs 300)
+            Start-Sleep -Milliseconds 1500   # its transition over
+            Find-Ui -Id 'GridDirectionButton' -OffscreenToo
+        }
+
+        G4-SignInRemembered
+        Kc-Movies
+        $kcFirst = @{ sort = Kc-Name 'SortButton'; words = Kc-Words; dir = Kc-Name 'DirectionButton'; view = Kc-Name 'ViewButton' }
+        $kcSorted = Kc-Pick 'SortButton' 'Date added'
+        $kcDir = Find-Ui -Id 'DirectionButton' -Type 'Button'
+        if ($kcDir) { [void][OffscreenUi]::SetFocus($kcDir); Start-Sleep -Milliseconds 400; Key $kcVk.Enter; Start-Sleep -Milliseconds 900 }
+        $kcSort = Kc-Name 'SortButton'
+        Kc-Check 'kept' 'Movies: Date added by Sort and its menu (a click''s way), then Enter on the direction button: oldest first, said' `
+            ($kcSorted -and $kcSort -eq 'Date added, oldest first, Sort' -and (Kc-Name 'DirectionButton') -eq 'Oldest first, switch to newest first') `
+            ("before: '{0}'; then '{1}', the direction '{2}', the words '{3}'" -f $kcFirst.sort, $kcSort, (Kc-Name 'DirectionButton'), (Kc-Words))
+        $kcViewed = Kc-Pick 'ViewButton' 'Large posters'
+        $kcList = $false
+        [void](Invoke-Element (Find-Ui -Id 'ViewButton' -Type 'Button'))
+        $kcHasList = [bool](Wait-Until { @(G2-MenuItems | Where-Object { try { $_.Current.Name -eq 'List' } catch { $false } })[0] } -Seconds 4 -PollMs 150)
+        G2-CloseFlyouts
+        if ($kcHasList) { $kcList = Kc-Pick 'ViewButton' 'List' }
+        $kcView = Kc-Name 'ViewButton'
+        Kc-Check 'kept' 'Movies: the View menu changes the view (Large posters, then List where the theme offers it), said' `
+            ($kcViewed -and $kcView -and $kcView -ne $kcFirst.view -and ($kcList -eq $kcHasList) -and (-not $kcHasList -or $kcView -eq 'View: list')) "'$($kcFirst.view)' -> '$kcView' (List offered: $kcHasList)"
+        $kcBefore = @{ sort = $kcSort; words = Kc-Words; dir = Kc-Name 'DirectionButton'; view = $kcView }
+        Shot 'clicks-kept-movies-before'
+
+        $kcGrid = Kc-SeeAll
+        $kcGridWas = if ($kcGrid) { $kcGrid.Current.Name } else { '' }
+        if ($kcGrid) { [void][OffscreenUi]::SetFocus($kcGrid); Start-Sleep -Milliseconds 400; Key 0x20; Start-Sleep -Milliseconds 900 }
+        $kcGridNow = Kc-Name 'GridDirectionButton'
+        Kc-Check 'kept' "See all of the server's collections: Space on its direction button reverses it, said" ([bool]$kcGrid -and $kcGridWas -like 'A to Z*' -and $kcGridNow -like 'Z to A*') "'$kcGridWas' -> '$kcGridNow'"
+        Shot 'clicks-kept-grid-before'
+
+        $kcR = G4-Restart 'kept'
+        Kc-Check 'kept' 'closed and started again on the same data folder: Home, signed in by the remembered sign-in' ($kcR.Page -eq 'home') "page '$($kcR.Page)'; exit $($kcR.Code)"
+        if ($kcR.Page -eq 'home') {
+            Kc-Movies
+            $kcAfter = @{ sort = Kc-Name 'SortButton'; words = Kc-Words; dir = Kc-Name 'DirectionButton'; view = Kc-Name 'ViewButton' }
+            Kc-Check 'kept' 'after the restart, Movies opens in the sort it was left in: Sort and the direction button say so, and so do Sort''s words' `
+                ($kcAfter.sort -eq $kcBefore.sort -and $kcAfter.dir -eq $kcBefore.dir -and $kcAfter.words -and $kcAfter.words -eq $kcBefore.words) `
+                ("'{0}' / '{1}' / '{2}' (before the restart: '{3}' / '{4}' / '{5}')" -f $kcAfter.sort, $kcAfter.dir, $kcAfter.words, $kcBefore.sort, $kcBefore.dir, $kcBefore.words)
+            Kc-Check 'kept' 'after the restart, Movies opens in the view it was left in' ($kcAfter.view -eq $kcBefore.view) "'$($kcAfter.view)' (before: '$($kcBefore.view)')"
+            Shot 'clicks-kept-movies-after'
+            $kcGrid = Kc-SeeAll
+            $kcGridAfter = if ($kcGrid) { $kcGrid.Current.Name } else { '' }
+            Kc-Check 'kept' "after the restart, See all of the server's collections runs as it was left (Z to A), its button says so" ($kcGridAfter -like 'Z to A*') "'$kcGridAfter'"
+            Shot 'clicks-kept-grid-after'
+        }
+    }
+    default { Kc-Check 'setup' 'GATE_CLICKS names a case (resume, pad, double, reach or kept)' $false "'$kcCase'" }
 }
 
 if ($kcSilo) { [void](Test-SiloZeroCompat $kcId) }

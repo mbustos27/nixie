@@ -295,7 +295,7 @@ public sealed class LibraryFilterModelTests
 	}
 
 	// R or F5 mid-filter (a new view model for the same library): the sort and the filters come back, as for Back; a plain
-	// visit starts fresh
+	// visit starts fresh (1.12.3: its filters; with settings, the sort is the one kept for the library: LibraryKeptOnRestartTests)
 	[Fact]
 	public async Task ARefresh_PutsTheSortAndTheFiltersBack_AFreshVisitDoesNot()
 	{

@@ -43,4 +43,12 @@
         Themes = 'all'; Sizes = 'none'; Dev = $false; Minutes = 8
         Fails173 = 'revert-run on 1.12.1 (the release package, Cinematic; 1 of 7 fails): the walk never reaches a section, Sort, Filter or View: Up goes from the grid to the A to Z, the stage''s Play and the top bar''s Home, and Right along the top bar'
     }
+    @{
+        Id = 'clicks-kept'; Class = 4; Owner = 'clicks1122'
+        What = 'In every theme (1.12.3, the restart sweep): Movies sorted by Date added (Sort, then its menu, by a click''s way: UI Automation''s Invoke, so the release package runs it) and turned to oldest first (Enter on the direction button), its view changed (the View menu: Large posters, then List where the theme offers it), and See all of the server''s collections turned Z to A (Space on its direction button); then Nixie closed and started again on the same data folder (the remembered sign-in): Movies opened anew says the same sort (Sort''s Narrator name and words, the direction button''s name) and the same view, and the See all grid still runs Z to A'
+        Kind = 'then'; Then = 'tools\gate\checks\4-clicks.ps1'; Steps = 'wait:1'; SignIn = 'quickconnect'; Settings = @()
+        Env = @{ GATE_CLICKS = 'kept'; FAKESERVER_COLLECTIONS = '1'; FAKESERVER_COLLIDE = '1' }
+        Themes = 'all'; Sizes = 'none'; Dev = $false; Minutes = 8
+        Fails173 = 'revert-run on 1.12.1 (the release package, Classic; 2 of 13 fail): after the restart Movies opens Title A to Z (Sort "Title, A to Z, Sort", the direction "A to Z, switch to Z to A") and See all of the server''s collections runs A to Z again; the view (List) was kept there too (since 1.4.0), so that check passes on both'
+    }
 ) }
