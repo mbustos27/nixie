@@ -48,6 +48,7 @@ from . import intro_sources
 from . import bridge_skip, skip_rules, skip_snap  # 1.6 skip
 from . import quality  # 1.6 player
 from . import bridge_silo  # 1.11 silo (S6)
+from . import cancelled_start  # 1.12.3 logs
 from .bridge_protocol import (BAD_ARGS, INTERNAL, MPV_FAILED, NOT_CONNECTED,
                               NO_PLAYBACK, UNKNOWN_CMD, WINDOW_LOCKED,
                               AUTH_FAILED, SERVER_UNREACHABLE, BridgeError,
@@ -2854,6 +2855,7 @@ class Bridge:
         self._require_server()
         request = proto.validate_play(args)
         self.tracker.clear_error()
+        cancelled_start.ECHOES.starting()   # 1.12.3 logs: its lines are its own
         dev = self._supersede()
         if dev is not None:
             self.tracker.mark_ended(dev, "replaced")
@@ -2961,6 +2963,7 @@ class Bridge:
         if pm is None:
             raise BridgeError(NOT_CONNECTED, "send connect with a window "
                               "first")
+        cancelled_start.ECHOES.starting()   # 1.12.3 logs
         url = proto.get_str(args, "url")
         title = proto.get_str(args, "title", required=False, nullable=True)
         self.tracker.clear_error()
@@ -2999,6 +3002,16 @@ class Bridge:
     def cmd_stop(self, args):
         self._require_player()
         self.tracker.clear_error()
+        # 1.12.3 logs: a stop that cancels a start (Back while it opens) cuts
+        # the stream mpv is opening; the demuxer's words on it that follow are
+        # logged as that (cancelled_start.py). Asked before the stop cancels it.
+        pm = self.runtime.pm
+        if pm is not None and self._starting(pm):
+            cancelled_start.ECHOES.cancelled()
+            log.info("The stop cancels a start: mpv's demuxer errors in the "
+                     "next %d s are logged as its side effect.",
+                     cancelled_start.ECHO_S)
+        # end 1.12.3 logs
         self._stop_playback(blocking=False)
         return {}
 

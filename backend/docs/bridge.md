@@ -47,6 +47,16 @@ libmpv 0.42's curl stream never times out a connection that goes silent
 (not with `network-timeout` either), while the CI mpv's FFmpeg http
 reconnects after its 60 s `network-timeout`.
 
+A `stop` that cancels a start (Back while it opens: a `play` queued or a
+start in progress) cuts the stream mpv is opening, and its demuxer says so
+("corrupted STTS atom", "avformat_open_input() failed"). For 10 s after it,
+until the next `play` or `play_file`, those lines (warn and up from
+`ffmpeg*`, `lavf`, `mkv`, `demux*`, `stream*`, `file`, `cache`, `curl`) are
+logged at info as the cancelled start's side effect (`cancelled_start.py`,
+1.12.3); they still count for `last_mpv_error` and the stream-failure check.
+A load that fails with no stop, and mpv's player lines, keep their level.
+The UI does the same with the in-process mpv's lines.
+
 Code: `jellyfin_mpv_shim/bridge.py` (process, threads, commands),
 `bridge_protocol.py` (framing, validation, redaction, translations -- no shim
 imports), `bridge_state.py` (observations -> events), `bridge_http.py`

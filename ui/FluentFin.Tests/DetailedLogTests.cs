@@ -324,9 +324,11 @@ public sealed partial class DetailedLogTests : IDisposable
 			Code("Mpv", "MpvCompositionVideo.cs"), StringComparison.Ordinal);
 		var core = Code("Mpv", "MpvInProcessCore.cs");
 		Assert.Contains("Libmpv.mpv_request_log_messages(ctx, log?.MpvLevel ?? \"warn\");", core, StringComparison.Ordinal);
-		Assert.Contains("_logger.Log(Core.NixieLogLevel.OfMpv(level, _detailed), ", core, StringComparison.Ordinal);
+		// 1.12.3 logs: through LogMpvLine (a cancelled start's demuxer echoes at Information: CancelledStartEchoesTests)
+		Assert.Contains("LogMpvLine(_logger, Core.Mpv.CancelledStartEchoes.Shared, level, Libmpv.Utf8(m->Prefix), Libmpv.Utf8(m->Text), _detailed);", core, StringComparison.Ordinal);
+		Assert.Contains("logger.Log(Core.NixieLogLevel.OfMpv(level, detailed), ", core, StringComparison.Ordinal);
 		// the review's Major: each of mpv's lines without a URL's query or a header's value (BridgeRedaction.RedactMpv), the old Redact gone
-		Assert.Contains("BridgeRedaction.RedactMpv(Libmpv.Utf8(m->Text)", core, StringComparison.Ordinal);
+		Assert.Contains("var line = BridgeRedaction.RedactMpv(text?.TrimEnd() ?? \"\");", core, StringComparison.Ordinal);
 		Assert.DoesNotContain("BridgeRedaction.Redact(Libmpv.Utf8(m->Text)", core, StringComparison.Ordinal);
 		Assert.Contains("logLevel: logDetail?.Current.BackendLevel", Code("Mpv", "WindowsMpvBackendLauncher.cs"), StringComparison.Ordinal);
 	}

@@ -199,6 +199,64 @@ class StreamFailureLineTest(unittest.TestCase):
         self.assertFalse(player.stream_failed())
 
 
+class CancelledStartEchoesTest(unittest.TestCase):
+    """FluentFin MPV (1.12.3 logs): after a stop that cancelled a start, the
+    demuxer's errors on the cut stream are logged at info as its side
+    effect, still counted where they were; with no cancel, and mpv's own
+    player lines, keep their level (`cancelled_start`)."""
+
+    LINE = ("error", "ffmpeg/demuxer", "mov,mp4,m4a,3gp,3g2,mj2: corrupted "
+            "STTS atom")
+
+    def setUp(self):
+        from unittest import mock
+
+        from jellyfin_mpv_shim import cancelled_start, player
+        self.player = player
+        self.echoes = cancelled_start.Echoes()
+        patcher = mock.patch.object(cancelled_start, "ECHOES", self.echoes)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        player.clear_mpv_errors()
+        self.addCleanup(player.clear_mpv_errors)
+
+    def logged(self, *line):
+        with self.assertLogs("mpv", "DEBUG") as logs:
+            self.player.mpv_log_handler(*line)
+        return logs.records
+
+    def test_with_no_cancelled_start_it_is_an_error(self):
+        [record] = self.logged(*self.LINE)
+        self.assertEqual(record.levelname, "ERROR")
+        self.assertNotIn("cancelled", record.getMessage())
+
+    def test_after_a_cancelled_start_it_is_its_side_effect(self):
+        from jellyfin_mpv_shim import cancelled_start
+        self.echoes.cancelled()
+        [record] = self.logged(*self.LINE)
+        self.assertEqual(record.levelname, "INFO")
+        self.assertIn("corrupted STTS atom", record.getMessage())
+        self.assertIn(cancelled_start.NOTE, record.getMessage())
+        self.assertIn("mpv's level: error", record.getMessage())
+        # still counted where it was: only the log line changes
+        self.assertEqual(self.player.last_mpv_error(),
+                         "ffmpeg/demuxer: mov,mp4,m4a,3gp,3g2,mj2: "
+                         "corrupted STTS atom")
+
+    def test_the_players_own_error_keeps_its_level(self):
+        self.echoes.cancelled()
+        [record] = self.logged("error", "cplayer", "Opening failed or was "
+                                                   "aborted: x")
+        self.assertEqual(record.levelname, "ERROR")
+
+    def test_the_next_start_ends_it(self):
+        self.echoes.cancelled()
+        self.echoes.starting()
+        [record] = self.logged("error", "lavf",
+                               "avformat_open_input() failed")
+        self.assertEqual(record.levelname, "ERROR")
+
+
 class DolbyVisionMigrationTest(unittest.TestCase):
     """mpv plays Dolby Vision natively now, so the old force-transcode
     default has to be retired on existing installs too — every key is written

@@ -80,7 +80,24 @@ public sealed class MpvPlaybackService
 		backend.PlaybackInterrupted.Subscribe(playback => Track(ReportInterruptedAsync(playback)));
 		// fluentfin-mpv (startup-perf): the first opening/playing/position of a play, timed (MpvPlayTimeline)
 		backend.Events.Subscribe(e => Volatile.Read(ref _timeline)?.OnEvent(e));
+		backend.Events.Subscribe(NoteStart); // 1.12.3 logs
 	}
+
+	// 1.12.3 logs: whether what the backend plays is still starting (a play sent, or its state "opening", and no "playing" or
+	// "paused" since): a stop then cancels a start, and mpv's demuxer errors on the cut stream are its side effect
+	private int _starting;
+
+	/// <summary>1.12.3 logs: where a cancelled start's echoes are noted (the in-process mpv's log reads it).</summary>
+	public CancelledStartEchoes Echoes { get; init; } = CancelledStartEchoes.Shared;
+
+	private void NoteStart(BridgeEvent e)
+	{
+		if (e.Name == Bridge.Events.State && (e.Data as JsonObject)?["state"] is JsonValue value && value.TryGetValue(out string? state))
+		{
+			Volatile.Write(ref _starting, state == Bridge.States.Opening ? 1 : 0);
+		}
+	}
+	// end 1.12.3 logs
 
 	/// <summary>
 	/// Waits, at most <paramref name="timeout"/>, for the Stopped reports FluentFin is sending for a backend that died
@@ -514,6 +531,13 @@ public sealed class MpvPlaybackService
 				return false;
 			}
 
+			if (startsPlayback)
+			{
+				// 1.12.3 logs: a new start; its own lines are its own
+				Echoes.Starting();
+				Volatile.Write(ref _starting, 1);
+			}
+
 			await _backend.SendAsync(command, args, timeout, cancellationToken);
 			return true;
 		}
@@ -544,6 +568,13 @@ public sealed class MpvPlaybackService
 			{
 				_logger.LogInformation("Nothing to stop: the mpv backend is not running");
 				return;
+			}
+
+			// 1.12.3 logs: Back while it starts: the stop cuts the stream mpv is opening (CancelledStartEchoes)
+			if (Volatile.Read(ref _starting) == 1)
+			{
+				Echoes.Cancelled();
+				_logger.LogInformation("The stop cancels a start: mpv's demuxer errors in the next {Seconds} s are logged as its side effect", CancelledStartEchoes.Window.TotalSeconds);
 			}
 
 			await _backend.SendAsync(Bridge.Commands.Stop, timeout: TimeSpan.FromSeconds(5));
