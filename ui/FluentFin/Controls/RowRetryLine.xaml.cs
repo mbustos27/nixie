@@ -5,8 +5,6 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
-using Windows.Foundation;
-using VirtualKey = Windows.System.VirtualKey;
 
 namespace FluentFin.Controls;
 
@@ -31,14 +29,8 @@ public sealed partial class RowRetryLine : UserControl
 
 	private NamedQueryResult? _watched;
 
-	// Try again was pressed with the keyboard or a gamepad (its focus then), read at the press: by the time the cards come the
-	// line may be collapsed already (the page's binding can run first), and the button's focus with it
-	private bool _pressedByKeyboard;
-
-	// the keyboard left Try again while its row still failed (the user went elsewhere while it asked): the cards then take nothing.
-	// Leaving it as the line collapses is the line going (WinUI puts the keyboard on the next stop, such as the row below's See all:
-	// the gate's home-row-retry, Classic and Editorial), never the user's choice
-	private bool _movedAway;
+	// whether the keyboard goes on to the row's first card once they come (RowRetryRules.cs)
+	private readonly RetryHandOn _handOn = new();
 
 	public RowRetryLine()
 	{
@@ -57,12 +49,10 @@ public sealed partial class RowRetryLine : UserControl
 
 			Watch(Row);
 		};
-		TryAgainButton.Click += (_, _) =>
-		{
-			_pressedByKeyboard = TryAgainButton.FocusState is FocusState.Keyboard;
-			_movedAway = false;
-		};
-		TryAgainButton.LostFocus += (_, _) => _movedAway |= Row is { IsFailed: true };
+		TryAgainButton.Click += (_, _) => _handOn.Pressed(byKeyboard: TryAgainButton.FocusState is FocusState.Keyboard);
+		TryAgainButton.LostFocus += (_, _) => _handOn.Left(rowStillFailed: Row is { IsFailed: true });
+		// before the button's own press on Enter: a held key's repeats press nothing (the review of wip/1122-small, Minor 5)
+		TryAgainButton.PreviewKeyDown += (_, e) => e.Handled |= RowRetryKeys.IsHeldRepeat(e.Key, e.KeyStatus.WasKeyDown);
 		TryAgainButton.KeyDown += TryAgainButton_KeyDown;
 	}
 
@@ -83,27 +73,17 @@ public sealed partial class RowRetryLine : UserControl
 		return true;
 	}
 
-	// Up and Down from Try again: the row above or below, the card nearest in its column (a theme whose rows are ShelfRows, Editorial's
-	// shelves holding one each). Nothing that way: the keys go on as before (above: the hero).
+	// Up and Down from Try again: as a row's (a theme whose rows are ShelfRows, Editorial's shelves holding one each): the row above or
+	// below, the card nearest in its column, or another line's Try again; nothing below: the newest notice's Undo (BH-112-M2); nothing
+	// above: the hero (the review of wip/1122-small, Minor 3: both were missing, and the keys went wherever WinUI's own search found)
 	private void TryAgainButton_KeyDown(object sender, KeyRoutedEventArgs e)
 	{
-		if (e.Key is not (VirtualKey.Up or VirtualKey.Down or VirtualKey.GamepadDPadUp or VirtualKey.GamepadDPadDown)
-			|| TargetRow is null || XamlRoot?.Content is not UIElement root)
+		if (RowRetryKeys.Direction(e.Key) is not { } down || TargetRow is null)
 		{
 			return;
 		}
 
-		var down = e.Key is VirtualKey.Down or VirtualKey.GamepadDPadDown;
-		var centerX = TryAgainButton.TransformToVisual(root).TransformPoint(new Point(TryAgainButton.ActualWidth / 2, 0)).X;
-		switch (ShelfRow.NextStop(down, ShelfRow.TopOf(this, root), root, EdgeScroller.PageScroller(this), except: null))
-		{
-			case ({ } row, _):
-				e.Handled = row.FocusNearest(centerX, root);
-				break;
-			case (_, { } line):
-				e.Handled = line.FocusButton();
-				break;
-		}
+		e.Handled = ShelfRow.MoveVertical(down, TryAgainButton, this, EdgeScroller.PageScroller(this), except: null);
 	}
 
 	partial void OnRowChanged(NamedQueryResult? newValue) => Watch(newValue);
@@ -131,9 +111,7 @@ public sealed partial class RowRetryLine : UserControl
 
 		// the cards came: the keyboard that pressed Try again goes on to the first of them once they are laid out, unless it
 		// went somewhere else meanwhile (wherever WinUI put it as the line collapsed: not a place the user chose)
-		var pressed = _pressedByKeyboard && !_movedAway;
-		_pressedByKeyboard = false;
-		if (pressed)
+		if (_handOn.CardsCame())
 		{
 			FocusCardsSoon(tries: 10);
 		}

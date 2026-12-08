@@ -293,7 +293,9 @@ public sealed class HomeViewModelTests : IDisposable
 		Assert.False(shows.IsLoading);
 		Assert.Equal("Asking again…", shows.LineText);
 		Assert.True(shows.TryAgainCommand.CanExecute(null)); // never disabled: the button keeps the keyboard
-		await shows.TryAgainCommand.ExecuteAsync(null);      // a double click, or a held Enter: nothing more is asked
+		await shows.TryAgainCommand.ExecuteAsync(null);      // a second press while it asks (a double click): nothing more is asked.
+		                                                     // Not a held Enter on a server that fails at once: each repeat comes after
+		                                                     // the answer. Those repeats never press (FluentFin.Tests' RowRetryRulesTests)
 		Assert.Equal(2, _latestAsked.Count(x => x == "Shows"));
 
 		again.SetResult([Item("Show 1"), Item("Show 2")]);
@@ -324,6 +326,57 @@ public sealed class HomeViewModelTests : IDisposable
 		await press;
 		Assert.DoesNotContain(shows, home.RecentItems);
 		Assert.Equal(3, _latestAsked.Count(x => x == "Shows"));
+	}
+
+	// the review of wip/1122-small, Minor 2: the page saved before the row was read had no row there, and Home opened again within five
+	// minutes showed that saved page as it was
+	[Fact]
+	public async Task TryAgain_ThatBringsTheCards_SavesThePage_SoHomeOpenedAgainShowsThem()
+	{
+		var (_, shows) = await HomeWithShowsFailed();
+		_latest[Shows.Id!.Value] = new();
+		var press = shows.TryAgainCommand.ExecuteAsync(null);
+		_latest[Shows.Id!.Value].SetResult([Item("Show 1")]);
+		await press;
+
+		var saved = await _cache.Get(_client.Object.BaseUrl, _client.Object.UserId);
+		Assert.True(saved.IsFresh);
+		Assert.Equal(["Movies", "Shows"], saved.Snapshot!.Rows.Select(x => x.Library.Name));
+
+		_client.Invocations.Clear();
+		var again = NewHome();
+		await again.OnNavigatedTo(null!);
+		Assert.Equal(["Show 1"], Assert.Single(again.RecentItems, x => x.Library.Name == "Shows").Items.Select(x => x.Dto.Name));
+		_client.Verify(x => x.GetLatestItems(It.IsAny<BaseItemDto>()), Times.Never); // the saved page, fresh: nothing asked
+	}
+
+	[Fact]
+	public async Task TryAgain_ThatFindsNothingNew_SavesThePage_WithTheLibraryEmpty()
+	{
+		var (_, shows) = await HomeWithShowsFailed();
+		_latest[Shows.Id!.Value] = new();
+		var press = shows.TryAgainCommand.ExecuteAsync(null);
+		_latest[Shows.Id!.Value].SetResult([]);
+		await press;
+
+		var saved = await _cache.Get(_client.Object.BaseUrl, _client.Object.UserId);
+		Assert.Contains(Shows.Id!.Value, saved.Snapshot!.EmptyLibraries);
+	}
+
+	[Fact]
+	public async Task TryAgain_AnsweredAfterAnotherSignIn_IsNotSavedAsTheirs()
+	{
+		var (_, shows) = await HomeWithShowsFailed();
+		var server = _client.Object.BaseUrl;
+		var user = _client.Object.UserId;
+		_latest[Shows.Id!.Value] = new();
+		var press = shows.TryAgainCommand.ExecuteAsync(null);
+		_client.SetupGet(x => x.UserId).Returns(Guid.Parse("cccccccc-0000-0000-0000-000000000002")); // a profile switched while it asked
+		_latest[Shows.Id!.Value].SetResult([Item("Show 1")]);
+		await press;
+
+		Assert.Equal(["Movies"], (await _cache.Get(server, user)).Snapshot!.Rows.Select(x => x.Library.Name));
+		Assert.Null((await _cache.Get(server, _client.Object.UserId)).Snapshot);
 	}
 
 	[Fact]

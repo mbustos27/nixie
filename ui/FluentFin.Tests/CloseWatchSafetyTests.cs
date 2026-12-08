@@ -40,27 +40,70 @@ public sealed class CloseWatchSafetyTests
 	/// <summary>
 	/// 1.12.3 (the logs review's Minor 1): an installer's Restart Manager (WM_ENDSESSION, ENDSESSION_CLOSEAPP) gets the app closed the
 	/// window's way, queued behind the message: the same close (the services stopped, the window closed), once, never a second stop.
+	/// The wiring is App's (read here); the one close is <see cref="Services.AppCloseOnce"/>'s, run below (the review of wip/1122-small,
+	/// Minor 6: these were source-text matches); the session's end asking for it, SessionEndWatchTests'.
 	/// </summary>
 	[Fact]
 	public void AnAppsEndAlone_ClosesTheAppTheWindowsWay_Queued()
 	{
 		var code = App();
 		Assert.Contains("closeApp: () => MainWindow.DispatcherQueue.TryEnqueue(CloseForSessionEnd));", code, StringComparison.Ordinal);
-
-		var session = Body(code, "private async void CloseForSessionEnd()");
-		Assert.Contains("if (_isClosing)", session, StringComparison.Ordinal); // a window close already under way: nothing more
-		Assert.Contains("await CloseAsync(MainWindow.AppWindow);", session, StringComparison.Ordinal);
-
+		Assert.Contains("_close.Start(() => CloseAsync(MainWindow.AppWindow))", Body(code, "private async void CloseForSessionEnd()"), StringComparison.Ordinal);
 		var window = Body(code, "private async void AppWindow_Closing(AppWindow sender, AppWindowClosingEventArgs args)");
-		Assert.Contains("args.Cancel = true;", window, StringComparison.Ordinal);
-		Assert.Contains("await CloseAsync(sender);", window, StringComparison.Ordinal);
+		Assert.Contains("_close.Start(() => CloseAsync(sender))", window, StringComparison.Ordinal);
+		var through = window.IndexOf("if (_close.IsClosing)", StringComparison.Ordinal);
+		Assert.True(through >= 0 && through < window.IndexOf("args.Cancel = true;", StringComparison.Ordinal), "the close's own window close goes through, before any cancel");
 
 		// the one close: its stop is CloseReportsOnce (done already after the session's end), then the services and the window
 		var close = Body(code, "private async Task CloseAsync(AppWindow sender)");
-		Assert.Contains("_isClosing = true;", close, StringComparison.Ordinal);
 		Assert.Contains("await CloseReportsOnce.RunAsync();", close, StringComparison.Ordinal);
 		Assert.Contains("await Host.StopAsync();", close, StringComparison.Ordinal);
 		Assert.Contains("MainWindow.Close();", close, StringComparison.Ordinal);
+	}
+
+	// the X, then an installer while the close waits for the backend; or an installer, then the close's own MainWindow.Close() (or an X)
+	[Fact]
+	public async Task TheWindowsCloseAndAnAppsEnd_RunOneClose_WhicheverAsksFirst()
+	{
+		var once = new Services.AppCloseOnce();
+		var closes = 0;
+		var running = new TaskCompletionSource();
+		Task Close()
+		{
+			closes++;
+			return running.Task;
+		}
+
+		Assert.False(once.IsClosing);
+		var first = once.Start(Close);
+		Assert.NotNull(first);
+		Assert.True(once.IsClosing); // at once: the close's own window close (and a second X) goes through
+		Assert.False(first.IsCompleted);
+
+		Assert.Null(once.Start(Close)); // the other ask, while the first close runs: nothing more
+		running.SetResult();
+		await first;
+		Assert.Null(once.Start(Close)); // and after it
+		Assert.Equal(1, closes);
+		Assert.True(once.IsClosing);
+	}
+
+	[Fact]
+	public async Task TwoAsksAtOnce_FromTwoThreads_RunOneClose()
+	{
+		var once = new Services.AppCloseOnce();
+		var closes = 0;
+		using var go = new ManualResetEventSlim();
+		var asks = Enumerable.Range(0, 8).Select(_ => Task.Run(() =>
+		{
+			go.Wait();
+			return once.Start(() => { Interlocked.Increment(ref closes); return Task.CompletedTask; }) is not null;
+		})).ToArray();
+		go.Set();
+		var started = await Task.WhenAll(asks);
+
+		Assert.Single(started, x => x);
+		Assert.Equal(1, closes);
 	}
 
 	[Fact]

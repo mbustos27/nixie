@@ -61,23 +61,9 @@ public sealed class HomeRowRetryXamlTests
 		Assert.Equal("Nixie couldn't load this row just now.", ViewModels.NamedQueryResult.FailedText);
 		Assert.DoesNotContain("server", ViewModels.NamedQueryResult.FailedText, StringComparison.OrdinalIgnoreCase);
 
-		// the keyboard that pressed Try again goes on to the row's first card once it comes (read at the press: the line can be
-		// collapsed first); a mouse press leaves the focus alone. The gate's home-row-retry found two more (2026-12-08): as the
-		// line collapsed WinUI put the keyboard on the next row's See all, which the old check took for the user's choice (only
-		// leaving while the row still fails is), and Editorial's shelf's first stop is its See all (the ShelfRow inside it holds the cards)
-		var code = File.ReadAllText(Path.Combine(RepoRoot, "FluentFin/Controls/RowRetryLine.xaml.cs"));
-		Assert.Contains("_pressedByKeyboard = TryAgainButton.FocusState is FocusState.Keyboard;", code, StringComparison.Ordinal);
-		Assert.Contains("TryAgainButton.LostFocus += (_, _) => _movedAway |= Row is { IsFailed: true };", code, StringComparison.Ordinal);
-		Assert.Contains("var pressed = _pressedByKeyboard && !_movedAway;", code, StringComparison.Ordinal);
-		Assert.DoesNotContain("focused is null or ScrollViewer or Page", code, StringComparison.Ordinal);
-		Assert.Contains("FocusTarget as ShelfRow ?? FocusTarget?.FindDescendant<ShelfRow>()", code, StringComparison.Ordinal);
-		Assert.Contains("return shelf.FocusItem(_ => true, FocusState.Keyboard);", code, StringComparison.Ordinal);
-
-		// Up and Down (keys, the gamepad's D-pad) stop at the line between rows, from a row and from Try again
-		var shelf = File.ReadAllText(Path.Combine(RepoRoot, "FluentFin/Controls/ShelfRow.xaml.cs"));
-		Assert.Contains("var lines = RowRetryLine.ShownOn(page).ToList();", shelf, StringComparison.Ordinal);
-		Assert.Contains("switch (NextStop(down, TopOf(this, root), root, PageScroller, this))", shelf, StringComparison.Ordinal);
-		Assert.Contains("TryAgainButton.KeyDown += TryAgainButton_KeyDown;", code, StringComparison.Ordinal);
+		// what the keys do (the hand-on to the cards, Up and Down, a held Enter) is behaviour now: FluentFin.Tests' RowRetryRulesTests
+		// and RowPagingTests, drawn and focused the gate's home-row-retry rows (the review of wip/1122-small, Minor 6: these were
+		// source-text matches)
 	}
 
 	private static XElement NewInTemplate(string page) =>

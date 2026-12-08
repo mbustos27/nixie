@@ -656,9 +656,18 @@ public sealed partial class ShelfRow : UserControl
 	}
 
 	/// <summary>Up or Down: the card nearest in the same column of the neighbouring row; above the first row, whatever is above (the hero).</summary>
-	private bool MoveVertical(bool down, FrameworkElement? from)
+	private bool MoveVertical(bool down, FrameworkElement? from) =>
+		from is null || MoveVertical(down, from, this, PageScroller, except: this);
+
+	/// <summary>
+	/// Up or Down from <paramref name="from"/>, in <paramref name="origin"/> (a row, or since 1.12.3 a failed row's line: the review of
+	/// wip/1122-small, Minor 3, its Try again's keys go the rows' way, fallbacks too): the card nearest in the same column of the next row
+	/// that way, or the next line's Try again; with none below, the newest notice's Undo; with none above, whatever is above (the hero),
+	/// never <paramref name="origin"/>'s own header. <paramref name="except"/>: a row that is no stop (the row the keys are on).
+	/// </summary>
+	internal static bool MoveVertical(bool down, FrameworkElement from, FrameworkElement origin, ScrollViewer? page, ShelfRow? except)
 	{
-		if (from is null || XamlRoot?.Content is not UIElement root)
+		if (from.XamlRoot?.Content is not UIElement root)
 		{
 			return true;
 		}
@@ -667,7 +676,7 @@ public sealed partial class ShelfRow : UserControl
 		for (var attempt = 0; attempt < 4; attempt++)
 		{
 			// 1.12.3 (QOL pass 2, item 20): a Home row that failed alone is a stop on the way, its Try again (its cards are gone)
-			switch (NextStop(down, TopOf(this, root), root, PageScroller, this))
+			switch (NextStop(down, TopOf(origin, root), root, page, except))
 			{
 				case ({ } row, _):
 					return row.FocusNearest(centerX, root);
@@ -676,7 +685,7 @@ public sealed partial class ShelfRow : UserControl
 			}
 
 			// the next row of the page may not be drawn yet (the page draws what is near the view): bring it near and look again
-			if (!down || PageScroller is not { } page || page.VerticalOffset >= page.ScrollableHeight - 1)
+			if (!down || page is null || page.VerticalOffset >= page.ScrollableHeight - 1)
 			{
 				break;
 			}
@@ -695,7 +704,7 @@ public sealed partial class ShelfRow : UserControl
 
 		// no row above: up to the hero, never to the row's own header (See all and the arrows are above its cards; the keys
 		// leave them alone)
-		return CardGrid.MoveFocusOut(from, FocusNavigationDirection.Up, exclude: this);
+		return CardGrid.MoveFocusOut(from, FocusNavigationDirection.Up, exclude: origin);
 	}
 
 	/// <summary>

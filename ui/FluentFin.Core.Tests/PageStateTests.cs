@@ -76,6 +76,50 @@ public sealed class PageStateTests : IDisposable
 		Assert.False(vm.HasContinueItems);
 	}
 
+	// 1.12.3 (the review of wip/1122-small, Minor 1): the views read (the client keeps them five minutes) and every other read failed: a failed
+	// "New in" row shows its line, not content, so it is Home not loaded ("Some of Home couldn't be loaded" over a line per row before)
+	[Fact]
+	public async Task Home_WithTheViewsRead_AndEveryOtherReadFailed_Fails()
+	{
+		var vm = Home(continueWatching: null, nextUp: null, recent: []);
+		FailedRows("Movies", "Shows");
+
+		await vm.OnNavigatedTo(null!);
+
+		Assert.True(vm.State.IsFailed);
+		Assert.Equal("Couldn't load Home", vm.State.Title);
+		Assert.Contains("Home server", vm.State.Message, StringComparison.Ordinal);
+		Assert.Equal(2, vm.RecentItems.Count(x => x.IsFailed));
+	}
+
+	// and with Continue watching and Next up read and empty: Home not loaded either, never "Nothing to watch yet" (there may be plenty)
+	[Fact]
+	public async Task Home_WithEveryRowFailed_AndNothingInProgress_Fails_NotEmpty()
+	{
+		var vm = Home(continueWatching: Items(0), nextUp: Items(0), recent: []);
+		FailedRows("Movies", "Shows");
+
+		await vm.OnNavigatedTo(null!);
+
+		Assert.True(vm.State.IsFailed);
+		Assert.Equal("Couldn't load Home", vm.State.Title);
+	}
+
+	// one row failed beside one that loaded: the page shows, the failed row its own line (no page message)
+	[Fact]
+	public async Task Home_WithOneRowFailed_AndOneLoaded_IsLoaded_WithoutAMessage()
+	{
+		var vm = Home(continueWatching: Items(0), nextUp: Items(0), recent: []);
+		var views = FailedRows("Movies", "Shows");
+		_client.Setup(x => x.GetLatestItems(It.Is<BaseItemDto>(v => v.Id == views[0].Id))).ReturnsAsync([.. Items(3).Items!]);
+
+		await vm.OnNavigatedTo(null!);
+
+		Assert.True(vm.State.IsLoaded);
+		Assert.False(vm.State.HasMessage);
+		Assert.Equal([false, true], vm.RecentItems.Select(x => x.IsFailed));
+	}
+
 	[Fact]
 	public async Task Home_WithNothingOnTheServer_IsEmpty_NotFailed()
 	{
@@ -411,6 +455,15 @@ public sealed class PageStateTests : IDisposable
 		{
 			_client.Setup(x => x.GetLatestItems(It.Is<BaseItemDto>(v => v.Id == view.Id))).ReturnsAsync([.. Items(count).Items!]);
 		}
+	}
+
+	/// <summary>1.12.3: libraries whose "Recently added" read fails (the client's null).</summary>
+	private List<BaseItemDto> FailedRows(params string[] names)
+	{
+		var views = names.Select(View).ToList();
+		_client.Setup(x => x.GetUserViews()).ReturnsAsync(views);
+		_client.Setup(x => x.GetLatestItems(It.IsAny<BaseItemDto>())).ReturnsAsync((List<BaseItemDto>?)null);
+		return views;
 	}
 
 	private static BaseItemDto View(string name) =>

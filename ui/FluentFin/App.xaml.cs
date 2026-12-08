@@ -37,7 +37,8 @@ public partial class App : Application
 {
 	public IHost Host { get; private set; } = null!;
 
-	private bool _isClosing;
+	// 1.12.3: the one close, the window's or an app's end alone (the review of wip/1122-small, Minor 6: was a flag here)
+	private readonly Services.AppCloseOnce _close = new();
 
 	/// <summary>
 	/// Nixie 1.7.3: the app is closing (its window hidden, then closed): what follows a page or the window going away (the
@@ -608,14 +609,17 @@ public partial class App : Application
 
 	private async void AppWindow_Closing(AppWindow sender, AppWindowClosingEventArgs args)
 	{
-		if (_isClosing)
+		if (_close.IsClosing)
 		{
 			return;
 		}
 
 		// the process exits as soon as the window closes, so finish reporting first and close again afterwards
 		args.Cancel = true;
-		await CloseAsync(sender);
+		if (_close.Start(() => CloseAsync(sender)) is { } closing)
+		{
+			await closing;
+		}
 	}
 
 	/// <summary>
@@ -625,17 +629,15 @@ public partial class App : Application
 	/// </summary>
 	private async void CloseForSessionEnd()
 	{
-		if (_isClosing)
+		if (_close.Start(() => CloseAsync(MainWindow.AppWindow)) is { } closing)
 		{
-			return;
+			await closing;
 		}
-
-		await CloseAsync(MainWindow.AppWindow);
 	}
 
+	// the one close (AppCloseOnce runs it once)
 	private async Task CloseAsync(AppWindow sender)
 	{
-		_isClosing = true;
 		IsClosing = true;
 		s_closing.Start();
 		var log = GetService<ILogger<App>>();

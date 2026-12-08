@@ -224,7 +224,11 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 				await RefreshNixieIfNewDay(); // 1.8 (P1-1): a page saved under five minutes ago, before midnight: the new day's rows behind
 			}
 
-			var nothing = ContinueItems.Count == 0 && NextUpItems.Count == 0 && RecentItems.Count == 0 && WatchlistItems.Count == 0; // 1.12 (B6)
+			// 1.12.3 (the review of wip/1122-small, Minor 1): a failed row shows its line, not content. Every read failed with the views read (the
+			// client keeps them five minutes) said "Some of Home couldn't be loaded" over a line per row; every row failed with Continue watching
+			// and Next up empty would have said "Nothing to watch yet": both are Home not loaded
+			var nothing = ContinueItems.Count == 0 && NextUpItems.Count == 0 && RecentItems.All(x => x.IsFailed) && WatchlistItems.Count == 0; // 1.12 (B6)
+			failed |= nothing && RecentItems.Any(x => x.IsFailed);
 			return (failed, nothing) switch
 			{
 				(true, true) => LoadMessages.CouldNotLoad("Home"),
@@ -530,7 +534,8 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 				// (it was taken off the page, only logged)
 				row.Retry ??= RetryRecentRow;
 				row.IsFailed = true;
-				SmartCollectionCatalog.Log?.LogInformation("Home: {Row} couldn't be read: its line with Try again shows", row.Title);
+				// its place and its library's kind, never its name (rule 10: the review of wip/1122-small, Minor 4)
+				SmartCollectionCatalog.Log?.LogInformation("Home: \"New in\" row {Place} ({Kind}) couldn't be read: its line with Try again shows", PlaceOf(row), KindOf(row));
 				return;
 			}
 
@@ -560,7 +565,8 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 	/// <summary>
 	/// 1.12.3 (QOL pass 2, item 20): a "New in" row that failed alone, asked again by its Try again: its line says so while it asks,
 	/// then its cards show, or its line again. Once at a time; a row the page no longer shows (a refresh, a sign-out) is not asked
-	/// for.
+	/// for. An answer is saved with the page (the review of wip/1122-small, Minor 2: Home opened again within five minutes showed the
+	/// saved page, made before the row was read, without it), while the sign-in it was asked as is still the one in place.
 	/// </summary>
 	private async Task RetryRecentRow(NamedQueryResult row)
 	{
@@ -569,6 +575,9 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 			return;
 		}
 
+		var server = JellyfinClient.BaseUrl ?? "";
+		var user = JellyfinClient.UserId;
+		var place = PlaceOf(row);
 		var watch = System.Diagnostics.Stopwatch.StartNew();
 		row.IsRetrying = true;
 		try
@@ -580,9 +589,18 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 			row.IsRetrying = false;
 		}
 
-		SmartCollectionCatalog.Log?.LogInformation("Home: {Row} asked again in {Ms} ms: {Outcome}", row.Title, watch.ElapsedMilliseconds,
+		SmartCollectionCatalog.Log?.LogInformation("Home: \"New in\" row {Place} ({Kind}) asked again in {Ms} ms: {Outcome}", place, KindOf(row), watch.ElapsedMilliseconds,
 			row.IsFailed ? "still couldn't be read" : RecentItems.Contains(row) ? $"{row.Items.Count} card(s)" : "nothing new there now");
+		if (!row.IsFailed)
+		{
+			await SaveShownAs(server, user);
+		}
 	}
+
+	// a "New in" row in the logs: its place among them, and its library's kind (rule 10: never the library's name)
+	private string PlaceOf(NamedQueryResult row) => $"{RecentItems.IndexOf(row) + 1} of {RecentItems.Count}";
+
+	private static string KindOf(NamedQueryResult row) => row.Library.CollectionType?.ToString() ?? "mixed";
 
 	private void ProcessRecentItemChanged(UserItemDataDto userData, Guid guid)
 	{

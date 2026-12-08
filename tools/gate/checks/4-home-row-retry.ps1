@@ -10,10 +10,16 @@
 #      row's first card (the line it was on is gone).
 #   The keyboard comes to Try again as a user's does, from the row above: Down (GATE_RETRY_KEYS=arrows, then Enter) or the
 #   gamepad's D-pad down (GATE_RETRY_KEYS=gamepad, then A); before 1.12.3's ShelfRow.NextStop it went past the line to the row
-#   below. After a failing keyboard press, Up and Down again: off the line to the row above and back. A click is the dev build's
-#   pointer hook (posted clicks never reach WinUI off-screen: g2-common.ps1), so the entries are Dev.
+#   below. After a failing keyboard press, Up and Down again: off the line to the row above and back; then Enter (or A) held,
+#   its auto-repeats posted as a held key sends them: one request (the review of wip/1122-small, Minor 5: one a repeat, on a
+#   server that fails at once). A click is the dev build's pointer hook (posted clicks never reach WinUI off-screen:
+#   g2-common.ps1), so the entries are Dev.
+#   GATE_RETRY_MODE=undo (the review's Minor 3): the failing row is the page's last stop (GATE_RETRY_LIBRARY: Anime, the last
+#   library), a Continue watching card removed by its menu shows Home's notice with Undo, and Down (or the D-pad) from Try again
+#   goes to that Undo, as from a row (BH-112-M2: the gamepad's only way to it); Up from Undo comes back to Try again.
 # Dot-sourced by drive.ps1: every name here starts with gc / Gc. ASCII only.
 $gcId = if ($env:GATE_ID) { $env:GATE_ID } else { 'home-row-retry' }
+$gcMode = if ($env:GATE_RETRY_MODE -eq 'undo') { 'undo' } else { 'presses' }
 $gcFirst = if ($env:GATE_RETRY_FIRST -eq 'keyboard') { 'keyboard' } else { 'mouse' }
 $gcSecond = if ($gcFirst -eq 'mouse') { 'keyboard' } else { 'mouse' }
 $gcPad = $env:GATE_RETRY_KEYS -eq 'gamepad'
@@ -21,8 +27,12 @@ $gcDownVk = if ($gcPad) { 0xCC } else { 0x28 }   # VK_GAMEPAD_DPAD_DOWN, VK_DOWN
 $gcUpVk = if ($gcPad) { 0xCB } else { 0x26 }     # VK_GAMEPAD_DPAD_UP, VK_UP
 $gcPressVk = if ($gcPad) { 0xC3 } else { 0x0D }  # VK_GAMEPAD_A, Enter
 $gcKeys = if ($gcPad) { 'the gamepad (D-pad, A)' } else { 'the keyboard (Down, Enter)' }
-$gcLibrary = 'Documentaries'
-$gcLibraryId = '4443d2c9'   # the fake's id of its Documentaries view (library.py _id("view", "Documentaries")), its first 8
+$gcPressName = if ($gcPad) { 'A' } else { 'Enter' }
+# the failing library: its name and the first 8 of the fake's id of its view (library.py _id("view", <name>)); the manifest's
+# LatencyRule fails the same id
+$gcLibrary = if ($env:GATE_RETRY_LIBRARY) { $env:GATE_RETRY_LIBRARY } else { 'Documentaries' }
+$gcLibraryId = if ($env:GATE_RETRY_LIBRARY_ID) { $env:GATE_RETRY_LIBRARY_ID } else { '4443d2c9' }
+if (-not (Get-Command CK-Key -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot '..\..\ui-harness\offscreen\chord-keys.ps1') }
 $gcRow = "New in $gcLibrary"
 $gcLine = "Nixie couldn't load this row just now."
 $gcButtonName = "Try again: $gcRow"
@@ -96,6 +106,34 @@ function Gc-Press([string]$How, $Button) {
     if ($reached) { Key $gcPressVk }
     @{ How = "from $from, down: the keyboard on $where"; Reached = $reached }
 }
+# the press key held: its down, then auto-repeats (lParam bit 30, as Windows sends a held key's) a little apart, then its up
+function Gc-Hold([int]$Repeats = 6) {
+    [void][ChordKeys]::Key((CK-Target), $gcPressVk, $false, $false, $false, $false, $true)
+    for ($i = 0; $i -lt $Repeats; $i++) {
+        Start-Sleep -Milliseconds 150
+        [void][ChordKeys]::Key((CK-Target), $gcPressVk, $false, $false, $false, $true, $true)
+    }
+    Start-Sleep -Milliseconds 150
+    [ChordKeys]::Up((CK-Target), $gcPressVk)
+}
+# Continue watching's first card removed by its menu (the menu key; Shift+F10 can't be posted): Home's notice with Undo
+function Gc-RemoveFromContinue {
+    [void][OffscreenUi]::ScrollPage($script:hwnd, $script:ui.Id, 0)
+    Start-Sleep -Milliseconds 600
+    $list = Find-Ui -Name 'Continue watching' -Type 'List'
+    if (-not $list) { return 'no Continue watching row' }
+    $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)
+    $card = $list.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $cond)
+    if (-not $card) { return 'no card in Continue watching' }
+    [void][OffscreenUi]::SetFocus($card)
+    Start-Sleep -Milliseconds 500
+    Key 0x5D
+    $item = Wait-Ui -Name 'Remove from Continue watching' -Type 'MenuItem' -Seconds 4
+    if (-not $item) { Key 0x1B; return 'no "Remove from Continue watching" in its menu' }
+    [void](Invoke-Element $item)
+    if (-not (Wait-Ui -Name 'Undo' -Type 'Button' -Seconds 4)) { return 'no Undo after the removal' }
+    $null
+}
 
 # ---- 1. the line in the row's place, drawn -----------------------------------------------------------------------------------
 $gcLoaded = Wait-Until { $n = [OffscreenUi]::CountByClass($script:hwnd, $script:ui.Id, @('BaseItemDtoCard', 'EditorialPoster', 'EditorialStill', 'Shimmer'))
@@ -110,6 +148,38 @@ Check "${gcId}: '$gcRow' keeps its place: its title, '$gcLine' and Try again (na
     "title: $([bool]$gcTitle); line $(Gc-Say-Rect $gcT); Try again $(Gc-Say-Rect $gcB)"
 Shot "$gcId-line"
 if (-not $gcButton) { return }
+
+# ---- undo: Down from Try again, the page's last stop, to the notice's Undo -------------------------------------------------------
+if ($gcMode -eq 'undo') {
+    [void][OffscreenUi]::ScrollPage($script:hwnd, $script:ui.Id, 100)
+    Start-Sleep -Milliseconds 800
+    $gcLineR = Gc-Rect (Gc-Button)
+    $gcBelow = @(Gc-Cards | Where-Object { $gcLineR -and $_.R.Top -ge $gcLineR.Bottom })
+    Check "${gcId}: '$gcRow' is the page's last row (no card drawn below its line, the page at its end)" ([bool]$gcLineR -and $gcBelow.Count -eq 0) `
+        "$($gcBelow.Count) card(s) below the line at $(Gc-Say-Rect $gcLineR)"
+    Shot "$gcId-end"
+    # Try again found first: the notice shows for 10 s from the removal, and finding the line again (scrolled, read through UI
+    # Automation) took 25 s under load
+    $gcButton = Gc-Button
+    $gcNo = Gc-RemoveFromContinue
+    $gcAt = Get-Date
+    Check "${gcId}: a Continue watching card removed by its menu: Home's notice with Undo" (-not $gcNo) $(if ($gcNo) { $gcNo } else { 'Undo shown' })
+    if ($gcNo -or -not $gcButton) { return }
+    [void][OffscreenUi]::SetFocus($gcButton)
+    $gcOn = Wait-Until { $j = Gc-Focused; if ($j -and $j.name -eq $gcButtonName) { $j } } -Seconds 3 -PollMs 100
+    $gcOnSaid = Gc-Say-Focused
+    Key $gcDownVk
+    $gcUndo = Wait-Until { $j = Gc-Focused; if ($j -and $j.name -eq 'Undo') { $j } } -Seconds 3 -PollMs 100
+    Check "${gcId}: by $gcKeys, Down from Try again (the page's last stop) goes to the notice's Undo" ([bool]$gcOn -and [bool]$gcUndo) `
+        ("on Try again: {0}; Down: {1} ({2:0.0} s after the removal)" -f $gcOnSaid, (Gc-Say-Focused), ((Get-Date) - $gcAt).TotalSeconds)
+    Shot "$gcId-undo"
+    if ($gcUndo) {
+        Key $gcUpVk
+        $gcBack = Wait-Until { $j = Gc-Focused; if ($j -and $j.name -eq $gcButtonName) { $j } } -Seconds 3 -PollMs 150
+        Check "${gcId}: by $gcKeys, Up from the notice's Undo comes back to Try again" ([bool]$gcBack) "Up: $(Gc-Say-Focused)"
+    }
+    return
+}
 
 # ---- 2. the first press while the server still fails -----------------------------------------------------------------------
 $gcMark = Get-Mark
@@ -132,6 +202,16 @@ if ($gcFirst -eq 'keyboard' -and $gcP.Reached) {
     Key $gcDownVk
     $gcBack = Wait-Until { $j = Gc-Focused; if ($j -and $j.name -eq $gcButtonName) { $j } } -Seconds 3 -PollMs 150
     Check "${gcId}: by $gcKeys, Up from Try again goes to the row above, Down comes back to it" ([bool]$gcUp -and [bool]$gcBack) "Up: $gcUpSaid; Down: $(Gc-Say-Focused)"
+    if ($gcBack) {
+        # held: the server fails at once, so each repeat would come after the answer
+        $gcMark = Get-Mark
+        Gc-Hold
+        Start-Sleep -Seconds 2
+        $gcReads = @(Gc-Reads $gcMark)
+        $gcStill = Wait-Until { $b = Gc-Button; $t = Find-Ui -Name $gcLine -Type 'Text'; if ($b -and $t) { $b } } -Seconds 5 -PollMs 200
+        Check "${gcId}: $gcPressName held on Try again (6 auto-repeats) while the server fails: one request, the line and Try again again" ($gcReads.Count -eq 1 -and [bool]$gcStill) `
+            "$($gcReads.Count) request(s) ($(@($gcReads | ForEach-Object { $_.status }) -join ', ')); the line again: $([bool]$gcStill)"
+    }
 }
 
 # ---- 3. the server answers again: the second press, by the other input ------------------------------------------------------
