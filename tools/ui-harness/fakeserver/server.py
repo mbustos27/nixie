@@ -248,6 +248,10 @@ SILO_DEFAULTS = {
     # 1.10.0 (silo-native): each library's box_sets_enabled (listUserLibraries): some (every movie library but Documentaries, so a run
     # sees a library with box sets on and one with them off) | on | off
     "native_box_sets": "some",
+    # 1.12.3 (has_more): the Continue watching section's own item_limit (a setting on the server or the profile; None: the QA server's
+    # 100). As the QA server answers (2026-12-08), it caps the section's cards and total_count with no has_more; has_more is sent only
+    # when the request's item_limit cut the section, and the catalog's source=section pages go past it (silonative_items.section)
+    "native_continue_limit": None,
     # 1.10 (silo, B2): the recommendations (silonative.py): on | off (404, as a Silo with its engine off) | empty (every list empty),
     # and Not interested's capability: available | disabled
     "native_recs": "on",
@@ -314,6 +318,9 @@ def silo_choice_error(body):
     refuse = body.get("native_watchlist_refuse", 0)
     if isinstance(refuse, bool) or not isinstance(refuse, int) or refuse < 0:
         return "native_watchlist_refuse is a count (0 or more)"
+    own = body.get("native_continue_limit")
+    if own is not None and (isinstance(own, bool) or not isinstance(own, int) or own < 1):
+        return "native_continue_limit is null or a count (1 or more)"
     return None
 
 

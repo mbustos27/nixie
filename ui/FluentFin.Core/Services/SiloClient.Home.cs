@@ -79,9 +79,9 @@ internal interface ISiloHomeSession
 /// <list type="bullet">
 /// <item><b>Continue watching and Next up</b> are one read: the profile's <c>continue_watching</c> section (<c>home/sections/{id}/items</c>),
 /// whose cards are <c>in_progress</c> (Continue watching, at most <see cref="ContinueMost"/>) or <c>next_up</c> (Next up, at most
-/// <see cref="NextUpMost"/>). A section with more cards (<c>has_more</c>) is paged on (<c>catalog?source=section</c>) until both rows are
-/// full, so titles under way never starve Next up. The section's id is found once among <c>home/sections</c>. Asked together (Home asks both
-/// at once), they share the read; a write since starts a new one. A server with no home sections lists Continue watching from
+/// <see cref="NextUpMost"/>). A section with more cards (<c>has_more</c>, or full at its own <c>item_limit</c>: <see cref="HoldsMore"/>) is
+/// paged on (<c>catalog?source=section</c>) until both rows are full, so titles under way never starve Next up. The section's id is found
+/// once among <c>home/sections</c>. Asked together (Home asks both at once), they share the read; a write since starts a new one. A server with no home sections lists Continue watching from
 /// <c>progress?status=in_progress</c>.</item>
 /// <item><b>A series' Next up</b> is the <c>play_content_id</c> of a fresh read of the series. <b>Latest</b> is a library's catalog by
 /// <c>-added_at</c>.</item>
@@ -309,7 +309,7 @@ public sealed partial class SiloClient : IHomeDismissals
 			using (section)
 			{
 				Add(session, section.RootElement, cards, seen);
-				if (HomeJson.Flag(section.RootElement, "has_more") == true && !cards.Full)
+				if (HoldsMore(section.RootElement) && !cards.Full)
 				{
 					await MoreOfSectionAsync(session, sectionId, cards, seen);
 				}
@@ -387,6 +387,17 @@ public sealed partial class SiloClient : IHomeDismissals
 	/// <summary>The most more pages of the section read for the two rows (the review's Minor 5: <c>has_more</c> followed).</summary>
 	public const int SectionPagesMost = 5;
 
+	/// <summary>
+	/// 1.12.3 (has_more): whether the section may hold more than it sent. <c>has_more</c> says so only when the request's
+	/// <c>item_limit</c> cut it; a section cut at its own limit (a setting on the server or the profile, 20 on some) sends no
+	/// <c>has_more</c> and a <c>total_count</c> no bigger than its cards (the QA server, 2026-12-08), so one that came back full at its
+	/// <c>item_limit</c> is read on too, as Nixie TV 1.2 does. Without it Continue watching and Next up together stopped at that limit.
+	/// </summary>
+	internal static bool HoldsMore(JsonElement section) =>
+		HomeJson.Flag(section, "has_more") == true
+		|| (section.ValueKind == JsonValueKind.Object && section.TryGetProperty("item_limit", out var own) && own.ValueKind == JsonValueKind.Number
+			&& own.TryGetInt32(out var limit) && limit >= 1 && limit <= HomeJson.Items(section).Count());
+
 	// a page of the section's cards into the two rows, in its order (newest activity first): in_progress cards and next_up ones, each once
 	private static void Add(ISiloHomeSession session, JsonElement page, HomeCards cards, HashSet<string> seen)
 	{
@@ -406,8 +417,8 @@ public sealed partial class SiloClient : IHomeDismissals
 		}
 	}
 
-	// the rest of a section that has more than one read gives (has_more): the catalog pages it (source=section, scope=home) from where the read
-	// ended, until both rows are full; what came before a page that fails stands
+	// the rest of a section that has more than one read gives (HoldsMore: has_more, or full at its own item_limit): the catalog pages it
+	// (source=section, scope=home) from where the read ended, until both rows are full; what came before a page that fails stands
 	private async Task MoreOfSectionAsync(ISiloHomeSession session, string sectionId, HomeCards cards, HashSet<string> seen)
 	{
 		var query = $"/api/v2/catalog?source=section&scope=home&section_id={HomeJson.E(sectionId)}&limit={SectionCards}&skip_total=true&{HomePictures}";

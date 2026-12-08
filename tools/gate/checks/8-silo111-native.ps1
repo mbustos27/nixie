@@ -48,6 +48,8 @@
 #            answered
 #   images-heroes (S9, the review) Home's hero and a film page's hero show their backdrops, opaque: the heroes fade in on ImageOpened,
 #            and a Silo picture is filled after it is attached (SetSourceAsync); read through the dev build's hook (HarnessPointer kind 10)
+#   cw-own   (1.12.3, has_more) Continue watching's section cut at its own limit (FAKESERVER_SILO native_continue_limit 20, no has_more):
+#            Home reads on past it (catalog?source=section from 20) and shows a show's next episode from past the section's first 20
 # Every case ends with Test-SiloZeroCompat (silo111-common.ps1). A case whose control the app doesn't have yet fails, naming it:
 # a check never passes by being skipped.
 #   NIXIE_FAKE_PROFILE=silo-native GATE_SILO111=<case>; run-offscreen.ps1 ... -Script wait:1 -NoA11y
@@ -1322,6 +1324,30 @@ switch ($sxCase) {
         $sxRead = @(S111-Requests 'native-collections-server' $sxStart | Where-Object { [int]$_.status -eq 200 })
         S111-Check $sxCase "the app read Silo's collections/server, answered" ($sxRead.Count -ge 1) "$($sxRead.Count) read(s) answered 200"
         Shot 'silo112-collections-order'
+    }
+    'cw-own' {
+        # 1.12.3 (has_more): Continue watching's section set to its own limit (FAKESERVER_SILO native_continue_limit 20): Silo sends its
+        # first 20 cards with item_limit 20, total_count 20 and no has_more (the QA server, 2026-12-08). Home reads on past them
+        # (catalog?source=section from 20), so a show whose next episode is past the section's first 20 is on Home. 1.11 to 1.12.2 read on
+        # only on has_more: Continue watching and Next up together stopped at those 20
+        $sxSections = Sx-WebRead '/api/v2/home/sections?image_size=small'
+        $sxCwId = @(@($sxSections.sections) | Where-Object { $_.section_type -eq 'continue_watching' } | ForEach-Object { [string]$_.id })[0]
+        $sxOwn = if ($sxCwId) { Sx-WebRead "/api/v2/home/sections/$sxCwId/items?image_size=small&item_limit=100" }
+        S111-Check $sxCase 'the fake answers Continue watching cut at its own limit as Silo does: 20 cards, item_limit 20, total_count 20, no has_more' `
+            ($sxOwn -and @($sxOwn.items).Count -eq 20 -and [int]$sxOwn.item_limit -eq 20 -and [int]$sxOwn.total_count -eq 20 -and -not $sxOwn.has_more) `
+            $(if ($sxOwn) { "$(@($sxOwn.items).Count) cards, item_limit $($sxOwn.item_limit), total_count $($sxOwn.total_count), has_more $(if ($sxOwn.has_more) { 'sent' } else { 'not sent' })" } else { 'no section' })
+        $sxAll = if ($sxCwId) { @((Sx-WebRead "/api/v2/catalog?source=section&scope=home&section_id=$sxCwId&limit=100&image_size=small").items) } else { @() }
+        $sxPast = @($sxAll | Select-Object -Skip 20 | Where-Object { $_.item_source -eq 'next_up' -and $_.series_title } | ForEach-Object { [string]$_.series_title }) | Select-Object -First 1
+        S111-Check $sxCase 'the fake has a show whose next episode is past the section''s first 20' ([bool]$sxPast) "$(@($sxAll).Count) cards in the section; $sxPast"
+        [void](Sx-HomeRows)
+        if ($sxPast) {
+            $sxAt = Sx-FindEntry $sxPast
+            S111-Check $sxCase 'Home shows the next episode of a show past the section''s own limit (read on with no has_more)' ([bool]$sxAt) `
+                $(if ($sxAt) { [string]$sxAt.Cached.Name } else { "$sxPast is not on Home" })
+        }
+        $sxMore = @(S111-Requests 'native-catalog-section' $sxStart | Where-Object { [int]$_.status -eq 200 -and @($_.query.seek)[0] -eq '20' })
+        S111-Check $sxCase 'the app read the section on from where its 20 ended (catalog?source=section&seek=20), answered' ($sxMore.Count -ge 1) "$($sxMore.Count) read(s)"
+        Shot 'silo1122-cw-own'
     }
     default { S111-Check $sxCase 'GATE_SILO111 names a case' $false "'$sxCase'" }
 }

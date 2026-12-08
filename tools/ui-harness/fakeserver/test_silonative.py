@@ -636,6 +636,34 @@ class HomeAndUserDataTests(Native):
         self.problem(self.get("/api/v2/home/sections?item_limit=101", self.tok), 422, "validation_failed")
         self.problem(self.get("/api/v2/home/sections?image_size=huge", self.tok), 422, "validation_failed")
 
+    def test_a_section_cut_at_its_own_limit_says_no_has_more_and_the_catalog_pages_past_it(self):
+        # 1.12.3 (has_more), as the QA server answers (2026-12-08): a section's own item_limit caps its cards and total_count with no
+        # has_more; has_more only when the request's item_limit cut it; catalog?source=section&scope=home pages past the own limit
+        for n in range(40, 46):
+            self.sync(self.fresh(n)[1], 60000 + n)
+        cw = "/api/v2/home/sections/%s/items" % silonative_items.SECTION_CW
+        every = [c["content_id"] for c in self.get(cw + "?item_limit=100", self.tok)[1]["items"]]
+        self.assertGreaterEqual(len(every), 6)
+        whole = self.get(cw + "?item_limit=100", self.tok)[1]
+        self.assertEqual((100, len(every), False), (whole["item_limit"], whole["total_count"], "has_more" in whole))
+        try:
+            self.assertEqual(200, self.call("/__harness/silo", "POST", {"native_continue_limit": 4}, host="127.0.0.1")[0])
+            for asked in ("?item_limit=100", ""):
+                own = self.get(cw + asked, self.tok)[1]
+                self.assertEqual((every[:4], 4, 4, False), ([c["content_id"] for c in own["items"]], own["item_limit"], own["total_count"],
+                                                            "has_more" in own), asked)
+            cut = self.get(cw + "?item_limit=2", self.tok)[1]
+            self.assertEqual((2, 2, 4, True), (len(cut["items"]), cut["item_limit"], cut["total_count"], cut.get("has_more")))
+            past = self.get("/api/v2/catalog?source=section&scope=home&section_id=%s&limit=100&skip_total=true&seek=4"
+                            % silonative_items.SECTION_CW, self.tok)[1]
+            self.assertEqual(every[4:], [c["content_id"] for c in past["items"]])
+            self.assertTrue(all(c["item_source"] in ("in_progress", "next_up") for c in past["items"]))
+            self.assertFalse(past["page"]["has_more"])
+            for bad in (0, -1, "20", True):
+                self.assertEqual(400, self.call("/__harness/silo", "POST", {"native_continue_limit": bad}, host="127.0.0.1")[0], bad)
+        finally:
+            self.call("/__harness/silo", "POST", {"native_continue_limit": None}, host="127.0.0.1")
+
     def test_continue_watching_has_in_progress_and_next_up_cards(self):
         film, cid = self.fresh(10)
         self.assertEqual("success", self.sync(cid, 120000)[1]["items"][0]["status"])

@@ -65,4 +65,18 @@
         Themes = @('Classic', 'DriveIn'); Sizes = 'none'; Dev = $true; Minutes = 5
         Fails173 = 'new in 1.12.3 (the review of wip/1122-small, Minor 3): on the build before RowRetryLine took ShelfRow.MoveVertical it failed on 2026-12-08 (Classic: D-pad down stayed on Try again, the notice shown 5 s); with it, 12/12 in Classic and Drive-in'
     }
+    # Silo's Continue watching cut at its own limit (has_more, the coordinator's item after the review): Silo sends has_more only when
+    # the request's item_limit cut a section, so a section set to 20 sends 20 cards and no has_more. 1.11 to 1.12.2 read on only on
+    # has_more, so Continue watching and Next up together stopped at 20. Against the fake's silo-native profile only, set as the QA
+    # server answers (native_continue_limit); the case is in checks\8-silo111-native.ps1 ('cw-own') and ends with the zero-Jellyfin check.
+    @{
+        Id = 'silo-cw-own-limit'; Class = 4; Owner = 'small1123'
+        What = 'On a native Silo server whose Continue watching is set to 20 (20 cards, item_limit 20, no has_more): Home reads on from where the 20 ended (catalog?source=section&seek=20, answered) and shows the next episode of a show past those 20; no Jellyfin-layer request'
+        Kind = 'then'; Before = 'tools\gate\checks\2-silo111-add.ps1'; Then = 'tools\gate\checks\8-silo111-native.ps1'; Steps = 'wait:1'; SignIn = 'quickconnect'; Settings = @()
+        Env = @{ NIXIE_FAKE_PROFILE = 'silo-native'; FAKESERVER_SILO = '{"native_continue_limit": 20}'; GATE_SILO111 = 'cw-own' }
+        # the themes that show every Next up entry on Home (Classic's Next up row, Cinematic's Up next shelf); Drive-in's sign and
+        # Editorial's Up next lines show the first few, the rest under All
+        Themes = @('Classic', 'Cinematic'); Sizes = 'none'; Minutes = 4
+        Fails173 = 'new in 1.12.3 (has_more): on the build before HoldsMore (e9951ff4) it failed on 2026-12-08 (Classic, 12/14: the show past the 20 not on Home, no catalog read past them)'
+    }
 ) }
