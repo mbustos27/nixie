@@ -839,6 +839,8 @@ public partial class SettingsViewModel(ISettings settings, IMpvBackend mpvBacken
 				return;
 			}
 
+			// 1.12.3 play: the Subtitles mode as the server had it, to tell a change of it
+			var modeBefore = configuration.SubtitleMode ?? UserConfiguration_SubtitleMode.Default;
 			configuration.AudioLanguagePreference = AudioLanguage?.Code ?? "";
 			configuration.SubtitleLanguagePreference = SubtitleLanguage?.Code ?? "";
 			configuration.SubtitleMode = SubtitleMode?.Mode ?? UserConfiguration_SubtitleMode.Default;
@@ -850,6 +852,12 @@ public partial class SettingsViewModel(ISettings settings, IMpvBackend mpvBacken
 				if (SessionInfo.CurrentUser is { } user && user.Id == userId)
 				{
 					user.Configuration = configuration;
+				}
+
+				if (configuration.SubtitleMode != modeBefore && MpvIdentity.FromSession(settings) is { } identity && identity.UserId == userId.ToString("N"))
+				{
+					// 1.12.3 play: Settings still means what it says: the subtitles kept on or off in the player go
+					_ = KeptTrackChoices.ForgetSubtitlesAsync(mpvBackend, identity.ServerId, identity.UserId);
 				}
 			}
 			else

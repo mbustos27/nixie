@@ -254,7 +254,8 @@ class ValidationTest(_BadArgs, unittest.TestCase):
         self.assertEqual(proto.validate_play({"itemIds": [A, B]}), {
             "itemIds": [A, B], "startIndex": 0, "startPositionTicks": 0,
             "mediaSourceId": None, "audioStreamIndex": None,
-            "subtitleStreamIndex": None})
+            "subtitleStreamIndex": None,
+            "subtitleMode": None})  # 1.12.3 play
 
     def test_play_accepts_the_full_shape(self):
         got = proto.validate_play({

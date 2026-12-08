@@ -311,6 +311,80 @@ public sealed class PlaybackSettingsTests : IDisposable
 		Assert.Equal(expected, PlaybackPreferences.StepVolume(volume, direction, step, full), precision: 9);
 	}
 
+	// 1.12.3 play: the subtitles kept on or off in the player are the Subtitles mode's exception: changing the mode here forgets
+	// them (forget_subtitle_choices, for this account), so Settings still means what it says; any other change keeps them
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task ChangingTheSubtitlesMode_ForgetsTheKeptSubtitles_OnJellyfinAndSilo(bool silo)
+	{
+		var saved = (SessionInfo.BaseUrl, SessionInfo.AccessToken, SessionInfo.ServerId);
+		var forgets = new List<string>();
+		_backend.Setup(x => x.StartAsync(It.IsAny<bool>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+		_backend.Setup(x => x.SendAsync(It.IsAny<string>(), It.IsAny<System.Text.Json.Nodes.JsonObject?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+			.Callback((string cmd, System.Text.Json.Nodes.JsonObject? args, TimeSpan? _, CancellationToken _) =>
+			{
+				if (cmd == Bridge.Commands.ForgetSubtitleChoices)
+				{
+					lock (forgets)
+					{
+						forgets.Add(args!.ToJsonString());
+					}
+				}
+			})
+			.ReturnsAsync((System.Text.Json.Nodes.JsonNode?)null);
+		try
+		{
+			SessionInfo.BaseUrl = "http://127.0.0.1:8096";
+			SessionInfo.ServerId = "srv1";
+			SessionInfo.AccessToken = "tok-settings-123";
+			using var kind = SessionInfo.KindForTests(silo ? ServerSessionKind.Silo : ServerSessionKind.Jellyfin);
+			var vm = Create();
+			await vm.OnNavigatedTo(null!);
+
+			// not the mode: nothing forgotten
+			vm.AudioLanguage = vm.Languages.Single(x => x.Code == "eng");
+			vm.AutoPlayNextEpisode = true;
+			await WaitUntil(() => _posted.Count >= 1 && _posted[^1].EnableNextEpisodeAutoPlay == true);
+			await Task.Delay(100);
+			Assert.Empty(forgets);
+
+			// the mode: forgotten once, for this account, with no token
+			vm.SubtitleMode = VideoSubtitleMode(UserConfiguration_SubtitleMode.None);
+			await WaitUntil(() => { lock (forgets) { return forgets.Count == 1; } });
+			Assert.Equal($"{{\"serverId\":\"srv1\",\"userId\":\"{_userId:N}\"}}", forgets[0]);
+			Assert.DoesNotContain("tok-settings", forgets[0], StringComparison.Ordinal);
+
+			// away and back before the save: no change reached the server, nothing more forgotten
+			vm.SubtitleMode = VideoSubtitleMode(UserConfiguration_SubtitleMode.Always);
+			vm.SubtitleMode = VideoSubtitleMode(UserConfiguration_SubtitleMode.None);
+			vm.AutoPlayNextEpisode = false;
+			await WaitUntil(() => _posted[^1].EnableNextEpisodeAutoPlay == false);
+			await Task.Delay(100);
+			Assert.Single(forgets);
+		}
+		finally
+		{
+			(SessionInfo.BaseUrl, SessionInfo.AccessToken, SessionInfo.ServerId) = saved;
+		}
+	}
+
+	[Fact]
+	public async Task AForgetTheBackendCantTake_IsNoFailure_TheNextPlayNamesTheMode()
+	{
+		_backend.Setup(x => x.StartAsync(It.IsAny<bool>(), It.IsAny<CancellationToken>())).ThrowsAsync(new InvalidOperationException("no backend"));
+		Assert.False(await KeptTrackChoices.ForgetSubtitlesAsync(_backend.Object, "srv1", "u1"));
+		Assert.False(await KeptTrackChoices.ForgetSubtitlesAsync(_backend.Object, null, "u1"));
+
+		SessionInfo.CurrentUser = new UserDto { Configuration = new UserConfiguration { SubtitleMode = UserConfiguration_SubtitleMode.OnlyForced } };
+		Assert.Equal("OnlyForced", PlaybackPreferences.SubtitleModeName());
+		var play = BridgeCommands.Play(new BridgePlayRequest(["a1"], SubtitleMode: PlaybackPreferences.SubtitleModeName()));
+		Assert.Equal("OnlyForced", (string?)play["subtitleMode"]);
+		SessionInfo.CurrentUser = null!;
+		Assert.Null(PlaybackPreferences.SubtitleModeName());
+		Assert.False(BridgeCommands.Play(new BridgePlayRequest(["a1"])).ContainsKey("subtitleMode"));
+	}
+
 	[Fact]
 	public void TheNextItemPlaysByItself_UnlessTheUserTurnedItOff()
 	{

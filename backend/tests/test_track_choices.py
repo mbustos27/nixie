@@ -1,0 +1,502 @@
+"""Nixie 1.12.3 (the play stream): the viewer's track choices kept across
+restarts (BRIDGE.md section 4, "Kept track choices"; `track_choices`).
+
+The owner: "save subtitles on/off between program restarts". The store on
+its own, then through the bridge with test_bridge's stand-ins (nothing
+imports ``player``): a pick kept, a restart (a new store on the same file
+and a new bridge), a title without the language, a profile switch,
+Settings clearing it, and both ways a pick arrives (``set_subtitle``, the
+UI's menu and C; the shim's own menu calling ``set_streams``)."""
+
+# Run as a script, this is what puts the repo root on sys.path.
+if __name__ == "__main__":
+    import os
+    import sys
+
+    sys.path.insert(0, os.path.dirname(
+        os.path.dirname(os.path.abspath(__file__))))
+
+import json
+import os
+import unittest
+from unittest import mock
+
+# The module, not its classes: a TestCase imported by name would run twice.
+from tests import test_bridge as tb
+from tests import test_bridge_silo as tbs
+from tests._tmpdirs import tmpfile
+
+from jellyfin_mpv_shim import bridge_protocol as proto  # noqa: E402
+from jellyfin_mpv_shim import skip_rules, track_choices  # noqa: E402
+from jellyfin_mpv_shim.track_choices import TrackChoices  # noqa: E402
+
+SERIES = "cd" * 16
+USER = tb.SERVER["user"]["id"]
+OTHER_USER = "fedcba9876543210fedcba9876543210"
+ACCOUNT = skip_rules.account_key("S", USER)
+EP1, EP2, FILM = "1" * 32, "2" * 32, "3" * 32
+
+
+def _streams(subtitles=("eng", "jpn"), audio=("jpn", "eng")):
+    streams = [{"Index": 0, "Type": "Video", "Codec": "h264"}]
+    index = 1
+    for lang in audio:
+        streams.append({"Index": index, "Type": "Audio", "Language": lang,
+                        "Codec": "aac", "DisplayTitle": lang.upper()})
+        index += 1
+    for lang in subtitles:
+        streams.append({"Index": index, "Type": "Subtitle", "Language": lang,
+                        "Codec": "subrip", "DisplayTitle": lang.upper()})
+        index += 1
+    return streams
+
+
+def _index(streams, kind, lang):
+    return next(s["Index"] for s in streams
+                if s["Type"] == kind and s.get("Language") == lang)
+
+
+class TrackVideo(tb.FakeVideo):
+    """`media.Video` as the kept choices read it: the item's own source
+    (`source_for_track_rules`) and the rule step (`resolve_tracks_for_
+    negotiation`), which here decides nothing."""
+
+    def __init__(self, item_id, streams, series=SERIES, aid=None, sid=None,
+                 explicit=False):
+        super().__init__(item_id, name="Ep", aid=aid, sid=sid)
+        source = {"Id": "src-" + item_id, "MediaStreams": streams}
+        self.item = {"Id": item_id, "Name": "Ep",
+                     "Type": "Episode" if series else "Movie",
+                     "RunTimeTicks": 100, "MediaSources": [source]}
+        if series:
+            self.item["SeriesId"] = series
+        # the negotiated source (the same here)
+        self.media_source = source
+        self.explicit_tracks = explicit
+        self.resolved = 0
+
+    def source_for_track_rules(self):
+        return self.media_source
+
+    def resolve_tracks_for_negotiation(self):
+        self.resolved += 1
+
+
+class PickPM(tb.FakePM):
+    """`PlayerManager` whose `set_streams` writes the pick as
+    `Video.set_streams` does (no restart), and whose play() records the
+    tracks it was handed -- what the negotiation posts."""
+
+    def __init__(self, journal):
+        super().__init__(journal)
+        self.handed = []
+
+    def play(self, video, *args, **kwargs):
+        self.handed.append((video.item_id, video.aid, video.sid))
+        return super().play(video, *args, **kwargs)
+
+    def set_streams(self, aid, sid):
+        with self._lock:
+            self._note("set_streams", aid, sid)
+            video = self._video
+            if video is None:
+                return
+            if aid is not None:
+                video.aid = aid
+            if sid is not None:
+                video.sid = sid
+            video.explicit_tracks = True
+
+
+class PickRuntime(tb.FakeRuntime):
+    """Plays the ``play``'s item as the shim's start does: a new video,
+    ``is_initial_play``, an explicit pick only with both indices."""
+
+    def __init__(self, videos):
+        super().__init__()
+        self.videos = videos
+
+    def start_player(self, window, defer_surface=False):
+        result = super().start_player(window, defer_surface)
+        pm = PickPM(self.journal)
+        pm._player._force_window = self.pm._player._force_window
+        self.pm = pm
+        return result
+
+    def start_playback(self, client, user_id, request):
+        self.journal.append(("start_playback", request["itemIds"]))
+        item_id = request["itemIds"][request["startIndex"]]
+        aid, sid = request["audioStreamIndex"], request["subtitleStreamIndex"]
+        video = self.videos[item_id]()
+        if aid is not None and sid is not None:
+            video.aid, video.sid, video.explicit_tracks = aid, sid, True
+        video.client = client
+        self.pm.play(video, 0, is_initial_play=True)
+        return True
+
+
+class StoreTest(unittest.TestCase):
+    def setUp(self):
+        self.path = tmpfile(track_choices.CHOICES_FILE)
+        self.store = TrackChoices(self.path)
+
+    def restart(self):
+        return TrackChoices(self.path)
+
+    def test_off_is_kept_across_a_restart(self):
+        self.store.keep_subtitles(ACCOUNT, None, None, "Default")
+        kept = self.restart().subtitles(ACCOUNT, "Default")
+        self.assertEqual((kept["on"], kept["language"]), (False, None))
+
+    def test_on_keeps_the_language_of_the_track_turned_on(self):
+        streams = _streams()
+        source = {"MediaStreams": streams}
+        described = track_choices.describe(
+            source, _index(streams, "Subtitle", "jpn"), "Subtitle")
+        self.store.keep_subtitles(ACCOUNT, SERIES, described, "Default")
+        kept = self.restart().subtitles(ACCOUNT, "Default")
+        self.assertEqual((kept["on"], kept["language"]), (True, "jpn"))
+        show = self.restart().show(ACCOUNT, SERIES, "Default")
+        self.assertEqual(show["subtitle"]["language"], "jpn")
+
+    def test_another_profile_has_its_own(self):
+        self.store.keep_subtitles(ACCOUNT, None, None)
+        other = skip_rules.account_key("S", OTHER_USER)
+        self.assertIsNone(self.restart().subtitles(other))
+        self.assertIsNone(self.restart().subtitles(
+            skip_rules.account_key("T", USER)), "another server")
+
+    def test_another_subtitles_mode_drops_it(self):
+        self.store.keep_subtitles(ACCOUNT, SERIES, None, "Default")
+        self.store.keep_audio(ACCOUNT, SERIES, {"language": "jpn", "rel": 0})
+        self.assertIsNone(self.store.subtitles(ACCOUNT, "Smart"))
+        self.assertIsNone(self.store.show(ACCOUNT, SERIES, "Smart")["subtitle"])
+        self.assertEqual(self.store.show(ACCOUNT, SERIES, "Smart")["audio"]
+                         ["language"], "jpn", "the audio stays")
+        # dropped for good, also under the first mode again
+        self.assertIsNone(self.restart().subtitles(ACCOUNT, "Default"))
+        # an unknown mode (an older UI) drops nothing
+        self.store.keep_subtitles(ACCOUNT, None, None, "Default")
+        self.assertIsNotNone(self.store.subtitles(ACCOUNT, None))
+
+    def test_forget_subtitles_keeps_the_audio(self):
+        self.store.keep_subtitles(ACCOUNT, SERIES, None, "Default")
+        self.store.keep_audio(ACCOUNT, SERIES, {"language": "jpn", "rel": 0})
+        self.assertTrue(self.store.forget_subtitles(ACCOUNT))
+        fresh = self.restart()
+        self.assertIsNone(fresh.subtitles(ACCOUNT, "Default"))
+        show = fresh.show(ACCOUNT, SERIES, "Default")
+        self.assertIsNone(show["subtitle"])
+        self.assertEqual(show["audio"]["language"], "jpn")
+        self.assertFalse(fresh.forget_subtitles(ACCOUNT), "nothing left")
+
+    def test_an_unreadable_file_starts_over_and_keeps_a_copy(self):
+        with open(self.path, "w", encoding="utf-8") as handle:
+            handle.write("{not json")
+        self.assertIsNone(self.restart().subtitles(ACCOUNT))
+        self.assertTrue(os.path.exists(self.path + ".corrupt"))
+
+    def test_the_file_holds_no_title_and_no_address(self):
+        streams = _streams()
+        described = track_choices.describe(
+            {"MediaStreams": streams}, _index(streams, "Subtitle", "eng"),
+            "Subtitle")
+        self.store.keep_subtitles(ACCOUNT, SERIES, described, "Default")
+        with open(self.path, encoding="utf-8") as handle:
+            text = handle.read()
+        data = json.loads(text)
+        self.assertEqual(list(data["accounts"]), [ACCOUNT])
+        for word in ("http", "jf.example", "Name", "Path", "Ep"):
+            self.assertNotIn(word, text)
+
+    def test_shows_are_bounded(self):
+        ticks = iter(range(1000, 2000))
+        store = TrackChoices(self.path, clock=lambda: next(ticks))
+        with mock.patch.object(track_choices, "MAX_SHOWS", 3):
+            for n in range(5):
+                store.keep_audio(ACCOUNT, "%032x" % n,
+                                 {"language": "eng", "rel": 0})
+            fresh = self.restart()
+            fresh._load()
+            shows = fresh._accounts[ACCOUNT]["shows"]
+        self.assertEqual(len(shows), 3)
+        self.assertNotIn("%032x" % 0, shows, "the oldest went")
+
+
+class ApplyTest(unittest.TestCase):
+    """`apply_kept` on a play's first item."""
+
+    def setUp(self):
+        self.store = TrackChoices()
+
+    def video(self, streams=None, series=SERIES, **kw):
+        return TrackVideo(EP1, streams or _streams(), series=series, **kw)
+
+    def test_off_starts_off(self):
+        self.store.keep_subtitles(ACCOUNT, None, None)
+        video = self.video(series=None)
+        self.assertEqual(track_choices.apply_kept(video, ACCOUNT, None,
+                                                  self.store),
+                         ["subtitles off"])
+        self.assertEqual(video.sid, -1)
+        self.assertEqual(video.resolved, 1, "the rule ran first")
+
+    def test_on_starts_in_that_language(self):
+        self.store.keep_subtitles(ACCOUNT, None, {"language": "jpn",
+                                                  "rel": 1})
+        streams = _streams(subtitles=("eng", "fre", "jpn"))
+        video = self.video(streams, series=None)
+        track_choices.apply_kept(video, ACCOUNT, None, self.store)
+        self.assertEqual(video.sid, _index(streams, "Subtitle", "jpn"))
+
+    def test_a_title_without_the_language_keeps_the_modes_pick(self):
+        self.store.keep_subtitles(ACCOUNT, None, {"language": "jpn",
+                                                  "rel": 1})
+        video = self.video(_streams(subtitles=("eng", "fre")), series=None)
+        self.assertEqual(track_choices.apply_kept(video, ACCOUNT, None,
+                                                  self.store), [])
+        self.assertIsNone(video.sid, "the server's default decides")
+
+    def test_the_flags_of_the_track_turned_on_pick_among_one_language(self):
+        streams = _streams(subtitles=("eng",))
+        streams.append({"Index": 9, "Type": "Subtitle", "Language": "eng",
+                        "IsHearingImpaired": True, "DisplayTitle": "SDH"})
+        self.store.keep_subtitles(ACCOUNT, None, {
+            "language": "eng", "hearingImpaired": True, "rel": 0})
+        video = self.video(streams, series=None)
+        track_choices.apply_kept(video, ACCOUNT, None, self.store)
+        self.assertEqual(video.sid, 9)
+
+    def test_an_explicit_pick_wins(self):
+        self.store.keep_subtitles(ACCOUNT, SERIES, None)
+        video = self.video(sid=3, aid=1, explicit=True)
+        self.assertEqual(track_choices.apply_kept(video, ACCOUNT, None,
+                                                  self.store), [])
+        self.assertEqual((video.aid, video.sid), (1, 3))
+
+    def test_the_shows_choice_goes_over_the_profiles(self):
+        streams = _streams()
+        source = {"MediaStreams": streams}
+        # the show: Japanese audio, English subtitles on
+        self.store.keep_audio(ACCOUNT, SERIES, track_choices.describe(
+            source, _index(streams, "Audio", "jpn"), "Audio"))
+        self.store.keep_subtitles(ACCOUNT, SERIES, track_choices.describe(
+            source, _index(streams, "Subtitle", "eng"), "Subtitle"))
+        # then, in a film, subtitles off: profile-wide off
+        self.store.keep_subtitles(ACCOUNT, None, None)
+        # the next episode lists its streams in another order
+        reordered = _streams(subtitles=("jpn", "eng"), audio=("eng", "jpn"))
+        video = self.video(reordered)
+        applied = track_choices.apply_kept(video, ACCOUNT, None, self.store)
+        self.assertEqual(applied, ["show audio", "show subtitles"])
+        self.assertEqual(video.aid, _index(reordered, "Audio", "jpn"))
+        self.assertEqual(video.sid, _index(reordered, "Subtitle", "eng"))
+        # a film (no show) takes the profile's off
+        film = self.video(series=None)
+        track_choices.apply_kept(film, ACCOUNT, None, self.store)
+        self.assertEqual(film.sid, -1)
+
+    def test_the_shows_choice_follows_the_shims_remember_switches(self):
+        streams = _streams()
+        source = {"MediaStreams": streams}
+        self.store.keep_audio(ACCOUNT, SERIES, track_choices.describe(
+            source, _index(streams, "Audio", "eng"), "Audio"))
+        self.store.keep_subtitles(ACCOUNT, SERIES, track_choices.describe(
+            source, _index(streams, "Subtitle", "jpn"), "Subtitle"))
+        self.store.keep_subtitles(ACCOUNT, None, None)  # then off, in a film
+        from jellyfin_mpv_shim.conf import settings
+        with mock.patch.object(settings, "remember_audio_track", False), \
+                mock.patch.object(settings, "remember_subtitle_track", False):
+            video = self.video()
+            applied = track_choices.apply_kept(video, ACCOUNT, None,
+                                               self.store)
+        # neither of the show's; the profile-wide off still holds
+        self.assertEqual(applied, ["subtitles off"])
+        self.assertEqual((video.aid, video.sid), (None, -1))
+
+    def test_no_account_applies_nothing(self):
+        self.store.keep_subtitles(ACCOUNT, None, None)
+        video = self.video()
+        self.assertEqual(track_choices.apply_kept(video, None, None,
+                                                  self.store), [])
+        self.assertIsNone(video.sid)
+
+
+class BridgeKeptTest(tb.BridgeCase):
+    """Through the bridge: the pick kept, then a restart."""
+
+    def setUp(self):
+        super().setUp()
+        self.path = tmpfile(track_choices.CHOICES_FILE)
+        self.use_store(TrackChoices(self.path))
+        saved = skip_rules.current_account()
+        self.addCleanup(skip_rules.set_account, saved)
+        self.streams = {EP1: _streams(), EP2: _streams(subtitles=("jpn", "eng")),
+                        FILM: _streams(subtitles=("fre",))}
+        self.restart_bridge()
+
+    def use_store(self, store):
+        patcher = mock.patch.object(track_choices, "store",
+                                    return_value=store)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def restart_bridge(self, user=USER):
+        """Nixie closed and opened: a new backend, its store read from the
+        file again."""
+        self.use_store(TrackChoices(self.path))
+        self.runtime = PickRuntime({
+            EP1: lambda: TrackVideo(EP1, self.streams[EP1]),
+            EP2: lambda: TrackVideo(EP2, self.streams[EP2]),
+            FILM: lambda: TrackVideo(FILM, self.streams[FILM], series=None),
+        })
+        self.sink = tb.Sink()
+        self.bridge = tb.bridge_mod.Bridge(proto.ProtocolWriter(self.sink),
+                                           self.runtime)
+        self.next_id = 0
+        server = dict(tb.SERVER)
+        server["user"] = {"id": user, "name": "u"}
+        self.assertTrue(self.connect(**server)["ok"])
+
+    def play(self, item_id, mode="Default", **extra):
+        args = {"itemIds": [item_id], "subtitleMode": mode}
+        args.update(extra)
+        self.assertTrue(self.send("play", args)["ok"])
+        self.run_plays()
+        return self.runtime.pm.handed[-1]
+
+    def pick_subtitle(self, index):
+        self.assertTrue(self.send("set_subtitle", {"index": index})["ok"])
+        self.run_plays()
+
+    def test_off_with_the_menu_or_c_then_a_restart_plays_off(self):
+        # the UI's menu and C both send set_subtitle
+        self.assertEqual(self.play(EP1)[2], None, "nothing kept yet")
+        self.pick_subtitle(-1)
+        self.restart_bridge()
+        self.assertEqual(self.play(FILM)[2], -1)
+        self.assertEqual(self.play(EP2)[2], -1)
+
+    def test_on_then_a_restart_plays_on_in_that_language(self):
+        self.play(FILM)
+        self.pick_subtitle(_index(self.streams[FILM], "Subtitle", "fre"))
+        self.restart_bridge()
+        # a show with no French: the Subtitles mode's pick (none here)
+        self.assertIsNone(self.play(EP1)[2])
+        self.streams[EP2] = _streams(subtitles=("jpn", "fre", "eng"))
+        self.assertEqual(self.play(EP2)[2],
+                         _index(self.streams[EP2], "Subtitle", "fre"))
+
+    def test_the_shims_own_menu_is_a_pick_too(self):
+        self.play(EP1)
+        # the OSD menu and the bar call set_streams on the player
+        self.runtime.pm.set_streams(None, -1)
+        self.restart_bridge()
+        self.assertEqual(self.play(FILM)[2], -1)
+
+    def test_a_start_s_own_tracks_are_never_kept(self):
+        # the details page's pick (both indices) is the start's, not a
+        # choice made in the player: nothing is kept
+        self.play(EP1, audioStreamIndex=2, subtitleStreamIndex=-1)
+        self.restart_bridge()
+        self.assertIsNone(self.play(FILM)[2])
+        self.assertIsNone(track_choices.store().subtitles(ACCOUNT))
+
+    def test_the_show_keeps_its_audio_and_subtitles(self):
+        self.play(EP1)
+        jpn_audio = _index(self.streams[EP1], "Audio", "jpn")
+        self.assertTrue(self.send("set_audio", {"index": jpn_audio})["ok"])
+        self.run_plays()
+        self.pick_subtitle(_index(self.streams[EP1], "Subtitle", "eng"))
+        self.restart_bridge()
+        _, aid, sid = self.play(EP2)
+        self.assertEqual(aid, _index(self.streams[EP2], "Audio", "jpn"))
+        self.assertEqual(sid, _index(self.streams[EP2], "Subtitle", "eng"))
+
+    def test_a_profile_switch_has_its_own(self):
+        self.play(FILM)
+        self.pick_subtitle(-1)
+        self.restart_bridge(user=OTHER_USER)
+        self.assertIsNone(self.play(FILM)[2], "the other profile's: none")
+        self.restart_bridge(user=USER)
+        self.assertEqual(self.play(FILM)[2], -1)
+
+    def test_settings_changing_the_mode_clears_it(self):
+        self.play(FILM)
+        self.pick_subtitle(-1)
+        # Settings: the mode changed (the backend started for it, no connect)
+        self.runtime = tb.FakeRuntime()
+        self.sink = tb.Sink()
+        self.bridge = tb.bridge_mod.Bridge(proto.ProtocolWriter(self.sink),
+                                           self.runtime)
+        self.next_id = 0
+        answer = self.send("forget_subtitle_choices",
+                           {"serverId": "S", "userId": USER})
+        self.assertEqual(answer["result"], {"forgotten": True})
+        self.restart_bridge()
+        self.assertIsNone(self.play(FILM)[2])
+
+    def test_a_play_under_another_mode_drops_it(self):
+        self.play(FILM)
+        self.pick_subtitle(-1)
+        self.restart_bridge()
+        self.assertIsNone(self.play(FILM, mode="Always")[2])
+        self.assertIsNone(self.play(FILM, mode="Default")[2], "dropped")
+
+    def test_forget_needs_an_account(self):
+        self.sink = tb.Sink()
+        self.bridge = tb.bridge_mod.Bridge(proto.ProtocolWriter(self.sink),
+                                           tb.FakeRuntime())
+        self.next_id = 0
+        self.assertEqual(self.code("forget_subtitle_choices", {}),
+                         "not_connected")
+        self.assertEqual(self.code("forget_subtitle_choices",
+                                   {"serverId": "S"}), "bad_args")
+        self.assertEqual(self.code("forget_subtitle_choices",
+                                   {"serverId": "S", "userId": "x"}),
+                         "bad_args")
+
+
+class SiloKeptTest(tbs.SiloBridgeCase):
+    """Silo the same: a Silo profile is an account of its own (the server's
+    id and the profile's), set at its ``connect`` as a Jellyfin one is."""
+
+    def setUp(self):
+        super().setUp()
+        self.store = TrackChoices(tmpfile(track_choices.CHOICES_FILE))
+        patcher = mock.patch.object(track_choices, "store",
+                                    return_value=self.store)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        saved = skip_rules.current_account()
+        self.addCleanup(skip_rules.set_account, saved)
+
+    def test_a_silo_profile_keeps_and_gets_its_own(self):
+        self.assertTrue(self.connect_silo()["ok"])
+        account = skip_rules.account_key("S", tbs.USER)
+        self.assertEqual(skip_rules.current_account(), account)
+        picked = TrackVideo(EP1, _streams(), sid=-1)
+        self.bridge._keep_pick(picked, None, -1)
+        self.assertEqual(self.store.subtitles(account, None)["on"], False)
+        video = TrackVideo(FILM, _streams(), series=None)
+        self.bridge._apply_kept(video)
+        self.assertEqual(video.sid, -1)
+        # another profile of the same Silo has none
+        self.assertIsNone(self.store.subtitles(
+            skip_rules.account_key("S", OTHER_USER), None))
+
+
+class PlayArgsTest(unittest.TestCase):
+    def test_subtitle_mode(self):
+        base = {"itemIds": [EP1]}
+        self.assertIsNone(proto.validate_play(base)["subtitleMode"])
+        self.assertEqual(proto.validate_play(
+            dict(base, subtitleMode="OnlyForced"))["subtitleMode"],
+            "OnlyForced")
+        for bad in ("", "Only Forced", "x" * 33, 5, True, "a/b"):
+            with self.assertRaises(proto.BridgeError, msg=repr(bad)):
+                proto.validate_play(dict(base, subtitleMode=bad))
+
+
+if __name__ == "__main__":
+    unittest.main()

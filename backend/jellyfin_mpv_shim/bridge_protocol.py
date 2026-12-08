@@ -481,7 +481,25 @@ def validate_play(args):
         "subtitleStreamIndex": get_int(args, "subtitleStreamIndex",
                                        default=None, minimum=-1,
                                        nullable=True),
+        # 1.12.3 play: the profile's Subtitles mode (BRIDGE.md section 4,
+        # "Kept track choices"): a short name, compared only
+        "subtitleMode": _subtitle_mode(args),
     }
+
+
+#: 1.12.3 play: the longest Subtitles mode name ``play`` takes.
+_MAX_MODE = 32
+
+
+def _subtitle_mode(args):
+    mode = get_str(args, "subtitleMode", required=False, nullable=True)
+    if mode is None:
+        return None
+    mode = mode.strip()
+    if not mode or len(mode) > _MAX_MODE or not mode.isalnum():
+        raise _bad("subtitleMode must be the profile's Subtitles mode (a "
+                   "name of up to %d letters)" % _MAX_MODE)
+    return mode
 
 
 #: fluentfin-mpv player controls: an ``attached`` window's pipe name, without

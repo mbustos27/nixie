@@ -1032,6 +1032,16 @@ the Snapper sweeps that folder as the bridge starts, ends its analysers
 close it. Nothing is read from the server for it. The four commands are in
 `bridge_skip.py`.
 
+<!-- 1.12.3 play -->
+**Kept track choices** (1.12.3, BRIDGE.md section 4; `track_choices.py`,
+docs/track-selection.md section 9). The `play` wrapper applies them to a
+play's first item (`Bridge._apply_kept`) and the `set_streams` wrapper keeps
+a pick once it took (`Bridge._keep_pick`), both under the account set at
+`connect` and the `play`'s `subtitleMode`; neither raises into the play.
+`forget_subtitle_choices` (Settings' Subtitles mode changed) forgets the
+account's subtitle choices.
+<!-- end 1.12.3 play -->
+
 <!-- 1.6 player -->
 **Quality and Playback stats** (1.6, BRIDGE.md sections 4 and 5;
 `quality.py`). A choice is the shim's own quality override,

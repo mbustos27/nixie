@@ -71,6 +71,10 @@ public static class Bridge
 		/// <summary>1.11.1: the stream link of a Silo play session runs out soon: the backend restarts the item at its spot on a new plan (docs/BRIDGE.md §7).</summary>
 		public const string RefreshStream = "refresh_stream";
 		// end 1.11.1 silo
+		// 1.12.3 play
+		/// <summary>1.12.3: Settings changed the Subtitles mode: the account's kept subtitles choices go (<see cref="KeptTrackChoices"/>; docs/BRIDGE.md §4).</summary>
+		public const string ForgetSubtitleChoices = "forget_subtitle_choices";
+		// end 1.12.3 play
 	}
 
 	// 1.11 silo

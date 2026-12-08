@@ -48,6 +48,7 @@ from . import intro_sources
 from . import bridge_skip, skip_rules, skip_snap  # 1.6 skip
 from . import quality  # 1.6 player
 from . import bridge_silo  # 1.11 silo (S6)
+from . import track_choices  # 1.12.3 play
 from .bridge_protocol import (BAD_ARGS, INTERNAL, MPV_FAILED, NOT_CONNECTED,
                               NO_PLAYBACK, UNKNOWN_CMD, WINDOW_LOCKED,
                               AUTH_FAILED, SERVER_UNREACHABLE, BridgeError,
@@ -1227,6 +1228,11 @@ class Bridge:
         #: (`_park`): ``{"video", "session", "reopening"}``, or None. Read
         #: only while that video still plays on that session (`_parked`).
         self._silo_parked = None
+        #: 1.12.3 play: the profile's Subtitles mode, as the last ``play``
+        #: named it (``subtitleMode``; None: not named): a kept subtitles
+        #: choice holds only under the mode it was made under
+        #: (`track_choices`)
+        self._subtitle_mode = None
         #: 1.11 silo (S6): ``(video, item seconds)`` of a seek Silo must make,
         #: for the restart `_reanchor_soon` is making (the ``play()`` hook)
         self._pending_reanchor = None
@@ -1700,6 +1706,10 @@ class Bridge:
                 # 1.6 player: an item's first start gets the default
                 # quality for home or away (set_quality_defaults).
                 quality.apply_default(video)
+                if kwargs.get("is_initial_play"):
+                    # 1.12.3 play: a play's first item starts with the
+                    # viewer's kept track choices (`track_choices`)
+                    self._apply_kept(video)
             # 1.11 silo (S6): a restart starts at mpv's time of the plan it
             # leaves (`restart_playback`): the item's position is that plus
             # the plan's timeline offset. Then where this play starts in the
@@ -1956,9 +1966,13 @@ class Bridge:
                     getattr(video, "sid", None),
                     getattr(video, "explicit_tracks", None))
                 try:
-                    return original_set_streams(aid, sid)
+                    result = original_set_streams(aid, sid)
                 finally:
                     self._local.tracks_before = outer
+                took = video is not None and pm._video is video
+            if took:
+                self._keep_pick(video, aid, sid)    # 1.12.3 play
+            return result
 
         # 1.11 silo (S6): a Silo plan's own stream headers, written to mpv's
         # global http-header-fields just before its loadfile, for that file:
@@ -2869,6 +2883,7 @@ class Bridge:
         with self._state_lock:
             self.pending = {"itemIds": request["itemIds"],
                             "index": request["startIndex"]}
+            self._subtitle_mode = request["subtitleMode"]   # 1.12.3 play
         pending = self.pending
 
         def run():
@@ -3393,6 +3408,56 @@ class Bridge:
             lambda: pm.set_streams(None, index)))
         return {}
 
+    # -- 1.12.3 play: the viewer's track choices, kept across restarts -------
+
+    def _apply_kept(self, video):
+        """A play's first item: the kept choices of its show, else the
+        profile-wide subtitles (`track_choices.apply_kept`). Never raises:
+        a start goes on with the tracks it would have had."""
+        with self._state_lock:
+            mode = self._subtitle_mode
+        try:
+            applied = track_choices.apply_kept(
+                video, skip_rules.current_account(), mode)
+        except Exception:
+            log.warning("Could not apply the kept track choices",
+                        exc_info=True)
+            return
+        if applied:
+            log.info("Kept track choices applied: %s", ", ".join(applied))
+
+    def _keep_pick(self, video, aid, sid):
+        """The viewer's pick took (``set_streams``): kept for the account and
+        the show (`track_choices.keep_pick`). Never raises."""
+        with self._state_lock:
+            mode = self._subtitle_mode
+        try:
+            kept = track_choices.keep_pick(
+                video, aid, sid, skip_rules.current_account(), mode)
+        except Exception:
+            log.warning("Could not keep the track choice", exc_info=True)
+            return
+        if kept:
+            log.info("Track choice kept: %s", ", ".join(kept))
+
+    def cmd_forget_subtitle_choices(self, args):
+        """Settings changed the Subtitles mode: the account's kept subtitles
+        go (`TrackChoices.forget_subtitles`). The account connected, or
+        before ``connect`` the ``serverId`` and ``userId`` given."""
+        given = proto.validate_skip_rules_account(args)
+        if given is not None:
+            account = skip_rules.account_key(given["serverId"],
+                                             given["userId"])
+        elif not self.connected or skip_rules.current_account() is None:
+            raise BridgeError(NOT_CONNECTED, "send connect first, or name "
+                                             "the serverId and userId")
+        else:
+            account = skip_rules.current_account()
+        forgotten = track_choices.store().forget_subtitles(account)
+        log.info("Kept subtitles choices forgotten: %s",
+                 "yes" if forgotten else "none were kept")
+        return {"forgotten": forgotten}
+
     @staticmethod
     def _for_item(pm, video, what, action):
         """1.6.1 (the 1.6 review's queue, bridge.py:2982): ``action`` on the
@@ -3762,6 +3827,8 @@ class Bridge:
             self, args),
         # 1.11.1 silo
         "refresh_stream": cmd_refresh_stream,
+        # 1.12.3 play
+        "forget_subtitle_choices": cmd_forget_subtitle_choices,
         # 1.6 player
         "set_quality": cmd_set_quality,
         "set_quality_defaults": cmd_set_quality_defaults,

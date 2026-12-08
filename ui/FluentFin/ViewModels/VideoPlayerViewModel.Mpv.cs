@@ -47,6 +47,9 @@ public partial class VideoPlayerViewModel
 	/// to the backend before every play (<c>set_auto_play</c>, either controls mode) and the controls' countdown. Tests replace it.
 	/// </summary>
 	internal Func<bool> PlaysNextItem { get; set; } = FluentFin.Core.Settings.PlaybackPreferences.PlaysNextItem;
+
+	/// <summary>1.12.3 play: the profile's Subtitles mode, sent with each play (the backend's kept track choices). Tests replace it.</summary>
+	internal Func<string?> SubtitleModeName { get; set; } = FluentFin.Core.Settings.PlaybackPreferences.SubtitleModeName;
 	private bool _mpvFocused;
 
 	/// <summary>The items this page asked for (null = any, the self-test): states of other items are not this page's playback.</summary>
@@ -300,6 +303,7 @@ public partial class VideoPlayerViewModel
 			}
 
 			_mpvItems = new HashSet<string>(request.ItemIds.Select(NormalizeId), StringComparer.Ordinal);
+			request = request with { SubtitleMode = SubtitleModeName() }; // 1.12.3 play
 			// 1.6 player: Settings' default quality at home and away goes before the play (set_quality_defaults)
 			mpvPlayback.QualityDefaults = Core.Settings.PlayerQualitySettings.DefaultsCommand(settings);
 			// 1.6 skip: SkipOptions() (the skip rules' settings with the intro ones)

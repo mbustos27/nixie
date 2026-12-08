@@ -154,7 +154,7 @@ the backend to change it.
 |---|---|---|
 | `ping` | — | result `{}` |
 | `connect` | see below | result `{"mpv": "<mpv version>", "mpvBackend": "libmpv" \| "external"}` |
-| `play` | `itemIds: string[]` (required, ≥1), `startIndex: int=0`, `startPositionTicks: int=0`, `mediaSourceId: string?`, `audioStreamIndex: int?`, `subtitleStreamIndex: int?` | Mirrors the server's remote **Play/PlayNow** command and goes down the same path in the shim (`event_handler.start_playback`), so transcode decisions, remembered tracks, next-episode and progress reporting are the shim's own. Replaces anything playing. |
+| `play` | `itemIds: string[]` (required, ≥1), `startIndex: int=0`, `startPositionTicks: int=0`, `mediaSourceId: string?`, `audioStreamIndex: int?`, `subtitleStreamIndex: int?`, `subtitleMode: string?` | Mirrors the server's remote **Play/PlayNow** command and goes down the same path in the shim (`event_handler.start_playback`), so transcode decisions, remembered tracks, next-episode and progress reporting are the shim's own. Replaces anything playing. <!-- 1.12.3 play --> `subtitleMode` (1.12.3): the profile's Subtitles mode as the UI knows it (Jellyfin's `SubtitleMode` name, e.g. `Default`, `Smart`, `None`; letters and digits, at most 32, else `bad_args`), for the kept track choices below; left out or null: not known. Added in protocol 1 without a version bump. <!-- end 1.12.3 play --> |
 | `pause` / `unpause` / `toggle_pause` | — | |
 | `stop` | — | Stops and reports stop to the server. Answered at once; the stop and its report follow (a hung progress report never delays the answer or a following `connect`). State → `idle`. |
 | `next` / `previous` | — | Within the queue. One at a time (1.2.0): while a `next`, a `previous`, a `play` or the backend's own advance is still opening its item, another `next`/`previous` is `no_playback` (until then the item being left still counted as playing, and a second move went on from it: an extra episode). A `next` from inside the item's end credits (an `Outro` segment starting in its second half) marks the item played, after its Stopped report (Jellyfin marks played only from 90 %, and credits often start earlier). |
@@ -188,6 +188,9 @@ the backend to change it.
 | `server_result` | `callId: int`, `ok: bool`, `result: object\|array\|null` (with `ok: true`) or `error: {"code", "message"?, "status"?, "retryAfterMs"?}` (with `ok: false`) | **1.11 silo.** The UI's answer to a `server_call` (§5, §7). Read beside the command queue like `ping` and `get_state`, never behind another command, and never `not_connected`. Result `{"accepted": bool}`. Added in protocol 1 without a version bump: only a backend whose `hello` lists `"silo"` in `serverKinds` sends `server_call`. |
 | `refresh_stream` | `playSessionId: string` (required) | **1.11.1 silo.** The stream link of the Silo play session `playSessionId` runs out soon: the backend restarts the item playing on it where the viewer is, on a new plan (§7, "A stream link that runs out"). Result `{"restarted": bool}`: `false`, and nothing done, when no Silo item plays on that session. Added in protocol 1 without a version bump. |
 <!-- end 1.11 silo -->
+<!-- 1.12.3 play -->
+| `forget_subtitle_choices` | `serverId: string?`, `userId: string?` (both or neither, as `skip_rules`) | **1.12.3.** The Subtitles mode was changed in Settings: the kept subtitles choices of the account connected (or, before `connect`, of `serverId` and `userId`) go, the profile-wide one and every show's ("Kept track choices" below); each show's kept audio stays. Result `{"forgotten": bool}` (whether any was kept). Without `connect` and without both ids: `not_connected`; a `userId` that is not a Jellyfin id: `bad_args`. Added in protocol 1 without a version bump: an older backend answers `unknown_cmd`. |
+<!-- end 1.12.3 play -->
 | `get_state` | — | result = the `state` snapshot (§5). |
 | `shutdown` | — | result `{}`, then the process exits 0 (1 when the 8 s deadline in §3 ran out). |
 | `play_file` | `url: string`, `title: string?` | **Dev only**: exists only when the bridge was started with `--dev`, otherwise `unknown_cmd`. Plays a local file or an mpv URL such as `av://lavfi:testsrc=size=1280x720:rate=30` in the same mpv/window with no server and no reporting, and still emits `state`/`position`/`ended`. Works before `connect` (but after the window is known — with `--dev`, `connect` may be sent with only `protocol` and `window`). Used to verify embedding without a Jellyfin server. |
@@ -205,6 +208,27 @@ Command details:
   silently means "subtitles off". The UI sends both when the user picked either.
 - `connect.result.mpv` is mpv's `mpv-version` string verbatim. `Remux` is reported as
   `DirectStream`.
+<!-- 1.12.3 play -->
+- **Kept track choices (1.12.3).** The backend keeps the viewer's own track picks across
+  restarts, per account (server and user), in `track-choices.json` in its `--config-dir`
+  (Nixie's own data; the backend its only writer). A pick is a `set_audio` or `set_subtitle`
+  that took (or the shim's own menu or bar, in either controls mode); what a start chose by
+  itself is never kept. Two memories: **the subtitles, profile-wide** (turned off, or turned
+  on with the language, forced and hearing-impaired flags of that track) and, for an episode,
+  **its show's audio and subtitles** (each track by language, display title, position and
+  codec, matched against the next episode's streams as the shim's remembered tracks are; used
+  only while the shim's `remember_audio_track` / `remember_subtitle_track` are on). The
+  first item of a `play` (not its later items, a restart or a retry, which keep what they had)
+  starts with its show's kept audio and subtitles, else with the profile-wide subtitles: off
+  when they were off, on in that language when the item has a subtitle in it (the one whose
+  flags match best, the source's default first among equals), otherwise as before (the
+  server's default from the Subtitles mode). An explicit pick (`play` with both indices) wins
+  over both. A kept subtitles choice holds only under the Subtitles mode it was made under: one
+  made under another `subtitleMode` than the `play`'s is dropped (both known), and
+  `forget_subtitle_choices` drops them all when Settings changes the mode. Mute, speed, the
+  delays, the zoom and the stats panel are not kept. On Silo the same, through the same
+  PlaybackInfo indices (§7).
+<!-- end 1.12.3 play -->
 
 `connect` args:
 
