@@ -84,12 +84,24 @@ public sealed class PlayerButtonReviewTests
 		// no shortcut sheet button over the video: ? and F1 open it from anywhere
 		Assert.Null(Named(doc, "ShortcutsButton"));
 
-		// the icons of the 44 px transport buttons are 20
-		foreach (var name in new[] { "PreviousButton", "SkipBackButton", "SkipForwardButton", "NextButton", "TracksButton" })
+		// Nixie 1.12.3 (the owner: "make these consistent make it the first one"): every bar icon draws Previous's ink, its 20
+		// glyph's 18 x 18, not its font size: a glyph that fills more of its em box is 18 to draw that ink (at 20 Tracks, Chapters
+		// and Quality drew 20). Back 10 and Forward 10 are outlines in Previous's 20 box (PlayerSeekIconTests); full screen's way
+		// in is 20, its way out 18 (FullScreenIconSize). The gate's player-buttons check measures them all on the screen.
+		var sizes = new Dictionary<string, string>
 		{
-			var sizes = Button(doc, name).Descendants(Presentation + "FontIcon").Select(i => (string?)i.Attribute("FontSize"));
-			Assert.All(sizes, size => Assert.Equal("20", size));
+			["PreviousButton"] = "20", ["NextButton"] = "20",
+			["BackButton"] = "18", ["ChaptersButton"] = "18", ["QualityButton"] = "18", ["TracksButton"] = "18",
+		};
+		foreach (var (name, size) in sizes)
+		{
+			Assert.Equal(size, (string?)Button(doc, name).Descendants(Presentation + "FontIcon").First().Attribute("FontSize"));
 		}
+
+		Assert.Equal("{x:Bind FullScreenIconSize(Controls.IsFullScreen), Mode=OneWay}",
+			(string?)Button(doc, "FullScreenButton").Descendants(Presentation + "FontIcon").Single().Attribute("FontSize"));
+		// the speed's words in the icons' line (SemiBold's was a third heavier than Previous's)
+		Assert.Equal("Normal", (string?)Button(doc, "SpeedButtonText").Attribute("FontWeight"));
 	}
 
 	[Fact]

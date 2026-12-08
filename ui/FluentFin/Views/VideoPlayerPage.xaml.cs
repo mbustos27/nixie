@@ -607,6 +607,13 @@ public sealed partial class VideoPlayerPage : Page
 		{
 			e.Handled = true;
 		}
+		else if (e.OriginalKey == VirtualKey.GamepadB && ViewModel.IsMpv && !ViewModel.IsMpvStarting && ViewModel.UsesFluentFinControls
+			&& MpvControlsView.HideSkipFromKeyboard())
+		{
+			// Nixie 1.12.3: a gamepad's B (WinUI's Esc with B as its original key) on the Skip pill or its X hides the pill, as the
+			// keyboard's Esc does there (OnEscape). The page's Esc accelerator does not answer B: it is decided here
+			e.Handled = true;
+		}
 	}
 
 	private async void OnEscape(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
@@ -620,6 +627,13 @@ public sealed partial class VideoPlayerPage : Page
 		if (_escapeRepeat)
 		{
 			// a held Escape: the first press did its job
+			return;
+		}
+
+		// Nixie 1.12.3: with the keyboard on the Skip pill or its X, Esc (and a gamepad's B) hides the pill, as its X does: the
+		// innermost thing, the one the keyboard is on
+		if (!ViewModel.IsMpvStarting && ViewModel.UsesFluentFinControls && MpvControlsView.HideSkipFromKeyboard())
+		{
 			return;
 		}
 

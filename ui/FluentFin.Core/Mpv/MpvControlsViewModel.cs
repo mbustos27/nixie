@@ -426,6 +426,12 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		// a new item: its own segments and next item come with the events that follow this one
 		_offered = null;
 		_skipped = null;
+		if (another)
+		{
+			// 1.12.3: another item (Next, Previous, a queue's): what the viewer hid was the last one's; back to it later, it shows again
+			_hiddenSkips.Clear();
+		}
+
 		UpdateSkip();
 		_isEpisode = item.Type == "Episode";
 		// 1.6 skip: the sheet is for episodes; another item's toast and last seek go
@@ -807,6 +813,14 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	private string? _offerItemId;
 
 	/// <summary>
+	/// Nixie 1.12.3 (the owner: "skip intro button needs an x to get rid of it"): the segments whose pill the viewer hid (its X, or
+	/// Esc or a gamepad's B over it), by item, type and start (a refined end or source keeps it hidden, as on TV). Hidden for the
+	/// rest of that segment, a seek back into it too; the next segment's pill shows. Forgotten when playback ends or another item
+	/// plays (<see cref="DropOfferNotOf"/>).
+	/// </summary>
+	private readonly HashSet<(string Item, string Type, long Start)> _hiddenSkips = [];
+
+	/// <summary>
 	/// Settings > Playback, "Show Skip intro and Skip credits": off, the Skip button never shows. S still skips what is on
 	/// offer, as S does in FluentFin's built-in players, whose S (KeyboardMediaPlayerController) does not read the setting
 	/// either (VideoPlayerViewModel.Skip). Which segments are offered at all is the backend's settings' (ask, always: it
@@ -882,6 +896,29 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	}
 
 	/// <summary>
+	/// Nixie 1.12.3: the Skip pill's X (and Esc or a gamepad's B while the pill has the keyboard): the pill goes for the rest of its
+	/// segment, and nothing is skipped or sent. A seek back into the segment keeps it hidden; the next segment (the credits, the next
+	/// episode's intro) shows its own. S still skips what is on offer, as with Settings' switch off. False when no pill shows.
+	/// </summary>
+	public bool HideSkip()
+	{
+		if (!IsSkipVisible || _offered is not { } segment)
+		{
+			return false;
+		}
+
+		_hiddenSkips.Add(HiddenKey(segment));
+		UpdateSkip();
+		return true;
+	}
+
+	/// <summary>The Skip pill's X, for Narrator: "Hide Skip intro".</summary>
+	public static string HideSkipNameFor(string skipText) => $"Hide {skipText}";
+
+	private (string Item, string Type, long Start) HiddenKey(BridgeSegment segment) =>
+		((_offerItemId ?? ItemId ?? "").ToLowerInvariant(), segment.Type, segment.StartTicks);
+
+	/// <summary>
 	/// A seek of the user's back into a segment that was skipped: its skip is offered again. The backend's offer may never
 	/// have left it (its sampling, about every 0.5 s, can miss the time at the segment's end between a skip and a quick
 	/// seek back), so waiting for the offer to change would leave the button away, and S doing nothing, for the segment.
@@ -903,7 +940,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	/// </summary>
 	private void DropOfferNotOf(BridgeState state)
 	{
-		if (_offered is null && _skipped is null)
+		if (_offered is null && _skipped is null && _hiddenSkips.Count == 0)
 		{
 			return;
 		}
@@ -913,6 +950,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		{
 			_offered = null;
 			_skipped = null;
+			_hiddenSkips.Clear(); // 1.12.3: what the viewer hid goes with its item
 			UpdateSkip();
 		}
 	}
@@ -925,7 +963,8 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 			SkipSourceNote = offered.SourceNote;
 		}
 
-		IsSkipVisible = ShowSkipPrompt && _offered is { } shown && shown != _skipped && !(shown.Type == "Outro" && IsNextPromptVisible);
+		IsSkipVisible = ShowSkipPrompt && _offered is { } shown && shown != _skipped && !_hiddenSkips.Contains(HiddenKey(shown))
+			&& !(shown.Type == "Outro" && IsNextPromptVisible);
 	}
 
 	/// <summary>1.6 skip: a show's skip rule over a part that is not the intro or the credits.</summary>

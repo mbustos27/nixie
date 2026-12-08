@@ -127,6 +127,57 @@ public sealed class PlayerPromptContrastTests
 		}
 	}
 
+	/// <summary>
+	/// Nixie 1.12.3 (the owner: "skip intro button needs an x to get rid of it"): the Skip pill's X, right after the pill (Tab
+	/// reaches the pill, then the X), on the prompts' dense fill (its X keeps 4.5:1 over any frame as the pill's words do, the
+	/// measure above), shown and gone with the pill, named for Narrator by what it hides, with Esc as its key.
+	/// </summary>
+	[Fact]
+	public void The_Skip_pill_has_an_X_after_it_on_the_prompts_fill()
+	{
+		var doc = Controls();
+		XElement Named(string name) => doc.Descendants().Single(e => (string?)e.Attribute(Xaml + "Name") == name);
+		var group = Named("SkipGroup");
+		Assert.Equal("{x:Bind VisibleIf(Controls.IsSkipVisible), Mode=OneWay}", (string?)group.Attribute("Visibility"));
+		Assert.Equal(["SkipSegmentButton", "SkipHideButton"], group.Elements(Presentation + "Button").Select(b => (string?)b.Attribute(Xaml + "Name")));
+		// the pill itself is no longer shown on its own: the group shows both, or neither
+		Assert.Null(Named("SkipSegmentButton").Attribute("Visibility"));
+
+		var x = Named("SkipHideButton");
+		Assert.Equal("{x:Bind HideSkipName(Controls.SkipText), Mode=OneWay}", (string?)x.Attribute(XName.Get("AutomationProperties.Name")));
+		Assert.Equal("Escape", (string?)x.Attribute(XName.Get("AutomationProperties.AcceleratorKey")));
+		Assert.Equal("OnSkipHideClick", (string?)x.Attribute("Click"));
+		Assert.Equal("False", (string?)x.Attribute("AllowFocusOnInteraction"));
+		Assert.Equal("E711", ((int)((string)x.Descendants(Presentation + "FontIcon").Single().Attribute("Glyph")!)[0]).ToString("X4", CultureInfo.InvariantCulture));
+
+		var style = doc.Descendants(Presentation + "Style").Single(e => (string?)e.Attribute(Xaml + "Key") == (((string?)x.Attribute("Style"))?.Replace("{StaticResource ", "", StringComparison.Ordinal).TrimEnd('}')));
+		string? Setter(string property) => (string?)style.Elements(Presentation + "Setter").SingleOrDefault(e => (string?)e.Attribute("Property") == property)?.Attribute("Value");
+		Assert.Equal("{ThemeResource PlayerPromptFill}", Setter("Background"));
+		Assert.Equal("{ThemeResource PlayerGlassForeground}", Setter("Foreground"));
+		Assert.Equal("Center", Setter("VerticalAlignment"));
+		Assert.Equal(Setter("Width"), Setter("Height"));
+
+		// the review's Minor 3: on a media surface the target is the Large 44 (docs/design/DESIGN.md), the circle 32: the template
+		// draws it (and its focus glow) 6 in from each side, on a transparent ground that still takes the pointer; WinUI's rings
+		// 3 outside the circle
+		Assert.Equal("{StaticResource NixieButtonHeight}", Setter("Width"));
+		Assert.Equal("3", Setter("FocusVisualMargin"));
+		Assert.Equal("{StaticResource PlayerPromptCloseTemplate}", Setter("Template"));
+		var template = doc.Descendants(Presentation + "ControlTemplate").Single(e => (string?)e.Attribute(Xaml + "Key") == "PlayerPromptCloseTemplate");
+		var ground = template.Elements(Presentation + "Grid").Single();
+		Assert.Equal("Transparent", (string?)ground.Attribute("Background"));
+		foreach (var part in new[] { "RootGrid", "FocusGlow" })
+		{
+			var drawn = ground.Elements().Single(e => (string?)e.Attribute(Xaml + "Name") == part);
+			Assert.Equal("6", (string?)drawn.Attribute("Margin"));
+		}
+
+		// the review's Minor 2: its tooltip names no key (pointing gives it no focus, so an Esc then is the player's)
+		Assert.Equal("Hide without skipping", (string?)x.Attribute(XName.Get("ToolTipService.ToolTip")));
+		// the 8 seen between the pill and the circle: the group's 2 and the X's 6
+		Assert.Equal("2", (string?)group.Attribute("Spacing"));
+	}
+
 	[Fact]
 	public void The_Next_prompt_shows_near_the_end_not_with_the_bars()
 	{

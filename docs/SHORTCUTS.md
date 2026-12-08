@@ -60,11 +60,11 @@ Microsoft's design for Xbox and TV apps: A presses, B goes back, Y searches, Men
 | Button | Does |
 |---|---|
 | A | Presses what has the keyboard (a card: its page, or Continue watching's: plays) |
-| B | Back, after whatever is open closes on it (see the global keys). WinUI hands B to the page as Esc, so whatever Esc closes closes on B first: over a trailer the theatre (1.4.0), on a notice the way back to where the keyboard came from (1.12). The player keeps its own keys: B is its Esc there, as before 1.12.2 (leave full screen, or cancel a start still loading; never stops the video), never Back (Back, Alt+Left, Mouse 4 and its Back button leave it) |
+| B | Back, after whatever is open closes on it (see the global keys). WinUI hands B to the page as Esc, so whatever Esc closes closes on B first: over a trailer the theatre (1.4.0), on a notice the way back to where the keyboard came from (1.12). The player keeps its own keys, and B is never its Back (Back, Alt+Left, Mouse 4 and its Back button leave it). There B closes an open menu or flyout (their own Esc) and, with the keyboard on the Skip pill or its X, hides the pill (1.12.3); nothing else yet: the page's Esc never answers B, so B does not leave full screen (Esc, F, F11 and Alt+Enter do; the gate's skip-hide records it, 1.12.3). It never stops the video |
 | Y | Search (the keyboard into the search box) |
 | X | Undo, while a notice offers it (it was Y in 1.12 and 1.12.1) |
 | Menu | The focused item's menu |
-| D-pad, shoulders | Move; a row's page sideways (1.7.4) |
+| D-pad, shoulders | Move; a row's page sideways (1.7.4). In the player the D-pad is the arrows (seek, volume). While a prompt shows (1.12.3: Keep watching or Watch credits, Next, the Skip pill and its X, in their row at the bottom right), Up from the player puts the keyboard on the prompt nearest the row's right edge (Skip, else Next), Left and Right move along the row, Down goes back to the player, and A presses the prompt the keyboard is on, once however long it is held (Keep watching stops the countdown, Next plays it, Skip skips, the X hides the pill); B hides the Skip pill from it or its X. The trade: while a prompt shows, the D-pad's Up is not the volume (the keyboard's Up arrow and the wheel still are, and the prompt goes by itself) |
 
 What moved in 1.12.2: a notice's Undo from Y to X, so Y is search. Before, B was only what WinUI makes of it, Esc: it closed
 what Esc closes (a menu, flyout or dialog, the trailer's theatre, a notice (its way back), Editorial's open details on Home and in
@@ -118,12 +118,12 @@ The Diary and other plugin sections are in the account menu (Enter or Space on t
 | Shift+Left | 30 s back |
 | 0 to 9 (also the number pad) | Jump to that tenth of the video; 0 is the start |
 | Home | Start |
-| S | Skip intro or credits (or an extra a skip rule marks), while offered |
+| S | Skip intro or credits (or an extra a skip rule marks), while offered; also after the pill's X hid it (1.12.3) |
 | Shift+S | Skip a part every episode (1.6): opens the sheet that marks a part of this episode (pre-filled from your last forward seek) to skip in every episode of the show, from the start or before the end; Esc closes it. Episodes only |
 | Shift+N, Shift+P, media keys | Next / previous item (also the bar's Previous and Next buttons) |
 | [, ] | Speed a step down / up: 0.5×, 0.75×, normal, 1.25×, 1.5×, 1.75×, 2× (the bar's speed button shows any speed but normal) |
 | Backspace | Normal speed |
-| Up, Down, mouse wheel | Volume (by Settings' volume step) |
+| Up, Down, mouse wheel | Volume (by Settings' volume step). A gamepad's D-pad Up goes to the prompts instead while one shows (1.12.3, see "Gamepad") |
 | M | Mute |
 | C | Subtitles off, or back on to the last track |
 | V | Next subtitle track (off, each track, off ...) |
@@ -131,11 +131,14 @@ The Diary and other plugin sections are in the account menu (Enter or Space on t
 | Z, X | Subtitles 0.1 s earlier / later (the subtitles menu has the same, with a reset) |
 | I | Playback stats (1.6): the panel over the video opens or closes (mpv's own stats key). It works with or without Settings' "Show the Playback stats button"; Esc, the panel's Close and the button close it too |
 | F, F11, Alt+Enter | Full screen (Alt+Enter since 1.2.0, the classic Windows players' key) |
-| Esc | One thing per press, the innermost first (1.6): an open menu or flyout closes (Audio and subtitles, Quality, volume, speed, chapters, the "Skip a part every episode" sheet); if none is open, the Playback stats panel closes; if that isn't open either, a panel of the theme closes (Cinematic's tabs panel); only when none of these is open does Esc answer "Skip this every episode?" with Not now; after that, it leaves full screen. In a window it only shows the controls: it never stops the video or leaves the player (1.2.0; Back, Alt+Left, the Back key and Mouse 4 leave). On the loading screen it cancels the start, as its Cancel does. |
+| Esc | One thing per press, the innermost first (1.6). With the keyboard on the Skip pill or its X (Tab reaches the pill, then the X), it hides the pill for the rest of that part without skipping, as the X does (1.12.3; S still skips it, and the next part's pill shows). Otherwise: an open menu or flyout closes (Audio and subtitles, Quality, volume, speed, chapters, the "Skip a part every episode" sheet); if none is open, the Playback stats panel closes; if that isn't open either, a panel of the theme closes (Cinematic's tabs panel); only when none of these is open does Esc answer "Skip this every episode?" with Not now; after that, it leaves full screen. In a window it only shows the controls: it never stops the video or leaves the player (1.2.0; Back, Alt+Left, the Back key and Mouse 4 leave). On the loading screen it cancels the start, as its Cancel does. |
 
 The mouse: a click on the video pauses or plays at once (1.2.0; 1.1.3 waited the double-click time), a double click is full
 screen and puts the play state back to what it was before its first click, the wheel is volume, Mouse 4 / 5 are back /
-forward. Every button of the player names its key in its tooltip. With another app in front (1.12.2), moving the mouse over
+forward. Every button of the player names its key in its tooltip. The Skip pill's X (1.12.3) hides the pill for the rest of
+its part and skips nothing; a seek back into the part keeps it hidden. Its tooltip names no key: pointing gives it no focus,
+so an Esc then is the player's (full screen); Esc hides the pill with the keyboard on it. Its target is 44 square around
+its 32 circle, so a click just outside the circle still hides the pill. With another app in front (1.12.2), moving the mouse over
 the player shows its controls (taking no focus), and one click on a control does what it says and brings Nixie to the front;
 a click on the video pauses or plays then too. A drag from the other app across the player (a file, a text selection)
 leaves the controls hidden.
@@ -166,7 +169,8 @@ restyle and re-lay out the controls and never change a key (`PlayerKeysContractT
   film's Play no longer repeats onto Cancel and calls the start off. Space does nothing there at all (it is play and pause,
   and a viewer pressing it to pause was sent back); Enter, Esc and the Back keys still cancel the start. While the loading
   screen covers them, the player's controls are out of reach: Tab, the D-pad and Narrator meet only the screen's button.
-- **Escape** stays the page's, one thing per press (1.6): an open menu or flyout (its own Esc), then the Playback stats
+- **Escape** stays the page's, one thing per press (1.6): with the keyboard on the Skip pill or its X, the pill hides (1.12.3,
+  `MpvPlayerControls.HideSkipFromKeyboard`); otherwise an open menu or flyout (its own Esc), then the Playback stats
   panel, then a theme's panel, then "Skip this every episode?" as Not now, then full screen ends; in a window it shows the
   controls. With the keyboard in Cinematic's panel the order is the same (`MpvControlsViewModel.ClosePanels`).
 - **A dialog over the player** (F1's sheet, a confirmation) has every key (1.4.0: the router sees the open dialog itself,

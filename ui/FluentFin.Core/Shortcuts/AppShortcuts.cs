@@ -280,7 +280,8 @@ public static class ShortcutCatalog
 			new("Z, X", "Subtitles 0.1 s earlier or later", ShortcutScope.Player, C(MpvControlsViewModel.Keys.Z), C(MpvControlsViewModel.Keys.X)),
 			new("I", "Playback stats: show or hide (Esc hides them too)", ShortcutScope.Player, C(MpvControlsViewModel.Keys.I)), // 1.6 player
 			new("F, F11, Alt+Enter", "Full screen", ShortcutScope.Player, C(MpvControlsViewModel.Keys.F), C(MpvControlsViewModel.Keys.F11), C(MpvControlsViewModel.Keys.Enter, Alt: true)),
-			new("Esc", "Leave full screen, or cancel a start still loading (never stops the video)", ShortcutScope.Player, C(MpvControlsViewModel.Keys.Escape)),
+			// 1.12.3: on the Skip pill or its X, Esc hides the pill
+			new("Esc", "Leave full screen, or cancel a start still loading (never stops the video); on the Skip button or its X, hide it", ShortcutScope.Player, C(MpvControlsViewModel.Keys.Escape)),
 		]),
 	];
 }

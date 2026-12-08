@@ -196,7 +196,7 @@ public sealed partial class MpvPlayerControls : UserControl
 			KeepKeyboardWhenBarsHide();
 		}
 		else if (XamlRoot is not null && FocusManager.GetFocusedElement(XamlRoot) is DependencyObject focused
-			&& (e.PropertyName == nameof(MpvControlsViewModel.IsSkipVisible) && Controls is { IsSkipVisible: true } && IsWithin(focused, SkipSegmentButton)
+			&& (e.PropertyName == nameof(MpvControlsViewModel.IsSkipVisible) && Controls is { IsSkipVisible: true } && IsWithin(focused, SkipGroup) // 1.12.3: its X too
 				|| e.PropertyName == nameof(MpvControlsViewModel.IsNextPromptVisible) && Controls is { IsNextPromptVisible: true } && IsWithin(focused, NextPill)
 				|| e.PropertyName == nameof(MpvControlsViewModel.IsCountingDown) && Controls is { IsCountingDown: true } && IsWithin(focused, CancelNextButton)))
 		{
@@ -1304,6 +1304,109 @@ public sealed partial class MpvPlayerControls : UserControl
 
 	private void OnSkipSegmentClick(object sender, RoutedEventArgs e) => _ = Controls?.SkipSegment();
 
+	// Nixie 1.12.3: the Skip pill's X (a click, Enter or a gamepad's A on it)
+	private void OnSkipHideClick(object sender, RoutedEventArgs e) => HideSkip();
+
+	/// <summary>
+	/// Nixie 1.12.3: Esc (and a gamepad's B, which WinUI hands the page as Esc) with the keyboard on the Skip pill or its X: the pill
+	/// goes for the rest of its segment, as its X does, rather than full screen or the bars. The page asks before its own Esc
+	/// (VideoPlayerPage.OnEscape). False when the keyboard is elsewhere or no pill shows.
+	/// </summary>
+	public bool HideSkipFromKeyboard() =>
+		XamlRoot is not null && FocusManager.GetFocusedElement(XamlRoot) is DependencyObject focused && IsWithin(focused, SkipGroup) && HideSkip();
+
+	/// <summary>
+	/// Nixie 1.12.3: a gamepad's press (<paramref name="originalKey"/>) around the prompts while any shows (MpvPlayerKeys,
+	/// PlayerKeyRouter.PromptPad, one rule for all of them): Up from the player onto the prompt nearest the row's right edge, with
+	/// its focus ring; Left and Right along the row (Keep watching, Next, Skip, its X); Down to the player; A presses the one the
+	/// keyboard is on, as a click (once: a held A's repeats do nothing). True when the press was the prompts' (handled); false
+	/// when it is what it was (the router's arrow, or Space).
+	/// </summary>
+	public bool MovePromptByPad(int originalKey, PlayerFocus focus, bool repeat)
+	{
+		if (Controls is not { } controls)
+		{
+			return false;
+		}
+
+		var row = PlayerKeyRouter.PromptRow(controls.IsCountingDown, controls.IsNextPromptVisible, controls.IsSkipVisible);
+		var focused = XamlRoot is null ? null : FocusManager.GetFocusedElement(XamlRoot) as DependencyObject;
+		var at = PlayerKeyRouter.PromptPadElsewhere;
+		for (var i = 0; i < row.Count && focused is not null; i++)
+		{
+			if (IsWithin(focused, PromptButton(row[i])))
+			{
+				at = i;
+				break;
+			}
+		}
+
+		if (at < 0 && focus == PlayerFocus.Player)
+		{
+			at = PlayerKeyRouter.PromptPadPlayer;
+		}
+
+		var move = PlayerKeyRouter.PromptPad(originalKey, at, row, repeat);
+		switch (move.Action)
+		{
+			case PromptPadAction.Focus:
+				return PromptButton(row[move.Stop]).Focus(FocusState.Keyboard);
+			case PromptPadAction.ToPlayer:
+				Focus(FocusState.Programmatic);
+				return true;
+			case PromptPadAction.Stay:
+				return true;
+			case PromptPadAction.Press:
+				PressPrompt(row[move.Stop]);
+				return true;
+			default:
+				return false;
+		}
+	}
+
+	private Button PromptButton(PromptStop stop) => stop switch
+	{
+		PromptStop.KeepWatching => CancelNextButton,
+		PromptStop.Next => NextPill,
+		PromptStop.Skip => SkipSegmentButton,
+		_ => SkipHideButton,
+	};
+
+	// a gamepad's A on a prompt: what its click does
+	private void PressPrompt(PromptStop stop)
+	{
+		switch (stop)
+		{
+			case PromptStop.KeepWatching:
+				_ = Controls?.CancelNextCountdown();
+				break;
+			case PromptStop.Next:
+				_ = Controls?.Next();
+				break;
+			case PromptStop.Skip:
+				_ = Controls?.SkipSegment();
+				break;
+			default:
+				HideSkip();
+				break;
+		}
+	}
+
+	private bool HideSkip()
+	{
+		var text = Controls?.SkipText;
+		if (Controls?.HideSkip() != true)
+		{
+			return false;
+		}
+
+		App.GetService<ILogger<MpvPlayerControls>>().LogInformation("[player] the viewer hid \"{Skip}\" for the rest of its part", text);
+		Announce($"{text} hidden. S still skips it.", "SkipHidden");
+		return true;
+	}
+
+	public string HideSkipName(string skipText) => MpvControlsViewModel.HideSkipNameFor(skipText);
+
 	private void OnFullScreenClick(object sender, RoutedEventArgs e) => Controls?.ToggleFullScreen();
 
 	private void OnMuteClick(object sender, RoutedEventArgs e) => _ = Controls?.ToggleMute();
@@ -1611,6 +1714,12 @@ public sealed partial class MpvPlayerControls : UserControl
 	public string MuteToolTip(bool muted) => $"{MuteName(muted)} (M)";
 
 	public string FullScreenGlyph(bool fullScreen) => fullScreen ? "\uE73F" : "\uE740";
+
+	/// <summary>
+	/// Nixie 1.12.3 (every bar icon at Previous's ink size): Full screen's arrows (E740) fill 17.5 of 20, as Previous does; Exit full
+	/// screen's (E73F) reach the em box's edges, so 18.
+	/// </summary>
+	public double FullScreenIconSize(bool fullScreen) => fullScreen ? 18 : 20;
 
 	public string FullScreenName(bool fullScreen) => fullScreen ? "Exit full screen" : "Full screen";
 
