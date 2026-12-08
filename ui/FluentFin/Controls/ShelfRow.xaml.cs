@@ -857,6 +857,19 @@ public sealed partial class ShelfRow : UserControl
 		return pick < 0 ? (null, null) : pick < rows.Count ? (rows[pick], null) : (null, lines[pick - rows.Count]);
 	}
 
+	/// <summary>
+	/// The nearest row shown Up or Down from this one on its page, Try again lines aside: the row an emptied row hands the keyboard
+	/// to (<see cref="HandOn"/>, 1.12.3 rows). Kept beside <see cref="NextStop"/> at the 1.12.3 merge (small turned the old
+	/// NeighbourOf into NextStop, which also stops at a failed row's Try again).
+	/// </summary>
+	private ShelfRow? NeighbourOf(bool down, UIElement root)
+	{
+		var page = PageScroller;
+		var rows = s_rows.Where(r => !ReferenceEquals(r, this) && r.IsShown && ReferenceEquals(r.PageScroller, page)).ToList();
+		var pick = RowPaging.NextVertical(rows.Select(r => TopOf(r, root)).ToList(), TopOf(this, root), down);
+		return pick < 0 ? null : rows[pick];
+	}
+
 	internal static double TopOf(UIElement element, UIElement root) => element.TransformToVisual(root).TransformPoint(new Point(0, 0)).Y;
 
 	/// <summary>
