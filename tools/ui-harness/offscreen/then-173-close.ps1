@@ -27,7 +27,7 @@ Check "close from ${cxFrom}: a clean exit (code 0, not a crash)" ($cxCode -eq 0)
 $cxLines = [System.Collections.Generic.List[string]]::new()
 foreach ($cxFile in @(Get-ChildItem (Join-Path $DataDir 'Logs') -Filter 'log*.txt' -ErrorAction SilentlyContinue)) {
     $cxAfter = $false
-    foreach ($cxLine in @(Get-Content -LiteralPath $cxFile.FullName -Encoding utf8)) {
+    foreach ($cxLine in @(Get-Content -LiteralPath $cxFile.FullName -Encoding utf8 | ForEach-Object { $_ -replace ' \{[\w.-]+ t\d+\}$', '' })) {
         if ($cxLine -match '^(\S+ \S+ [+-]\d\d:\d\d) \[') {
             $cxWhen = [DateTimeOffset]::MinValue
             $cxAfter = [DateTimeOffset]::TryParse($Matches[1], [ref]$cxWhen) -and $cxWhen -ge $cxBegan.AddMilliseconds(-50)

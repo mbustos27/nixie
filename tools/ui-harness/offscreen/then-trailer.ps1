@@ -13,7 +13,7 @@ function TR-Button { Wait-Ui -Name 'Watch trailer' -Type 'Button' -Seconds 15 }
 # the theatre did with the keyboard is read from FluentFin's log)
 function TR-Log([double]$Since) {
     @(Get-ChildItem (Join-Path $DataDir 'Logs') -Filter 'log*.txt' -ErrorAction SilentlyContinue | ForEach-Object {
-        Get-Content -LiteralPath $_.FullName -Encoding utf8 | Where-Object { $_ -match '^(\S+ \S+ [+-]\d\d:\d\d) \[INF\] \[trailer\] (.*)$' } | ForEach-Object {
+        Get-Content -LiteralPath $_.FullName -Encoding utf8 | ForEach-Object { $_ -replace ' \{[\w.-]+ t\d+\}$', '' } | Where-Object { $_ -match '^(\S+ \S+ [+-]\d\d:\d\d) \[INF\] \[trailer\] (.*)$' } | ForEach-Object {
             $trWhen = [DateTimeOffset]::MinValue
             if ([DateTimeOffset]::TryParse(($_ -split ' \[INF\] ')[0], [ref]$trWhen) -and $trWhen.ToUnixTimeMilliseconds() / 1000.0 -ge $Since) { ($_ -split '\[trailer\] ', 2)[1] }
         }

@@ -66,3 +66,8 @@ before calling a timeout a regression.
 Every tool writes only where an argument or environment variable says (a scratch folder
 outside the repo) and ends only processes it can prove it started. C# harness projects build with
 `dotnet build <folder>`; their `bin`, `obj` and `out` folders are not kept.
+
+Every harness run is a detailed run (`--data-dir`): each line of the app's log ends with its class and thread,
+` {JellyfinClient t7}` (README, "Detailed logs"). A script that reads the log drops that first, with
+`-replace ' \{[\w.-]+ t\d+\}$', ''` on each line, or allows it in a pattern that ends with `$`
+(`(.*?)(?: \{[\w.-]+ t\d+\})?$`). `gate\test_gate.ps1` checks the sign-out, leak and `CK-Log` readers.

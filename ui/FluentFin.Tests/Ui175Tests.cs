@@ -253,7 +253,11 @@ public sealed class Ui175Tests
 		describe = describe[..describe.IndexOf("};", StringComparison.Ordinal)];
 		Assert.DoesNotContain("Text", describe);
 		Assert.DoesNotContain("AutomationProperties", describe);
-		Assert.Contains("public static void NotePage(Type? page) => Note($\"page {page?.Name ?? \"none\"}\");", code);
+		// a page is its type's name, in the trail and (devlogs, the freeze watch) as the page a [freeze] line names
+		var notePage = code[code.IndexOf("public static void NotePage(Type? page)", StringComparison.Ordinal)..];
+		notePage = notePage[..notePage.IndexOf("\t}", StringComparison.Ordinal)];
+		Assert.Contains("Note($\"page {page?.Name ?? \"none\"}\");", notePage);
+		Assert.Contains("Volatile.Write(ref s_page, page?.Name ?? \"none\");", notePage);
 	}
 
 	[Fact]

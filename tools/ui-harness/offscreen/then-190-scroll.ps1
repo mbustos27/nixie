@@ -90,7 +90,7 @@ function Sc190-Check([string]$What, [bool]$Ok, [string]$Detail = '') {
 }
 function Sc190-Log([string]$Pattern) {
     @(Get-ChildItem (Join-Path $DataDir 'Logs') -Filter 'log*.txt' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | ForEach-Object {
-            Get-Content $_.FullName -Encoding utf8 -ErrorAction SilentlyContinue | Where-Object { $_ -match $Pattern }
+            Get-Content $_.FullName -Encoding utf8 -ErrorAction SilentlyContinue | ForEach-Object { $_ -replace ' \{[\w.-]+ t\d+\}$', '' } | Where-Object { $_ -match $Pattern }
         })
 }
 function Sc190-List([string]$Row) { Find-Ui -Name $Row -Type 'List' -OffscreenToo }

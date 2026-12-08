@@ -200,7 +200,7 @@ if ($fxParts -contains 'update') {
 
 # ---- trail: the crash trail's lines -------------------------------------------------------------------------------------------
 if ($fxParts -contains 'trail') {
-    $fxLog = @(Get-ChildItem (Join-Path $DataDir 'Logs') -Filter 'log*.txt' -ErrorAction SilentlyContinue | ForEach-Object { Get-Content -LiteralPath $_.FullName -Encoding utf8 })
+    $fxLog = @(Get-ChildItem (Join-Path $DataDir 'Logs') -Filter 'log*.txt' -ErrorAction SilentlyContinue | ForEach-Object { Get-Content -LiteralPath $_.FullName -Encoding utf8 | ForEach-Object { $_ -replace ' \{[\w.-]+ t\d+\}$', '' } })
     $fxListen = @($fxLog | Where-Object { $_ -match '\[crash-trail\] (listening for unhandled errors|UnhandledErrorDetected isn.t available)' }) | Select-Object -First 1
     Check "crash-trail: the log says whether the crash trail listens for unhandled errors" ([bool]$fxListen) "$fxListen"
     $fxFirst = @($fxLog | Where-Object { $_ -match 'last in the window: ' }) | Select-Object -First 1

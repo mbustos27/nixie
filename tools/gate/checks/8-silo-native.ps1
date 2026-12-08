@@ -14,7 +14,7 @@
 $gnId = if ($env:GATE_ID) { $env:GATE_ID } else { 'silo-native' }
 function Gn-First([string]$Pattern) {
     @(Get-ChildItem (Join-Path $DataDir 'Logs') -Filter 'log*.txt' -ErrorAction SilentlyContinue | Sort-Object Name | ForEach-Object {
-            Get-Content -LiteralPath $_.FullName -Encoding utf8 -ErrorAction SilentlyContinue | Where-Object { $_ -match $Pattern }
+            Get-Content -LiteralPath $_.FullName -Encoding utf8 -ErrorAction SilentlyContinue | ForEach-Object { $_ -replace ' \{[\w.-]+ t\d+\}$', '' } | Where-Object { $_ -match $Pattern }
         }) | Select-Object -First 1
 }
 # the first start's lines: the index's titles, and Silo's whole read ("... read whole: <seen> titles, <tied> index titles with
