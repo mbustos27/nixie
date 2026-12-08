@@ -464,6 +464,7 @@
                         <DataTemplate x:DataType="vm:NamedQueryResult">
                             <Grid Margin="0,22,0,0">
                                 <ec:EditorialShelf
+                                    x:Name="NewRow"
                                     Caption="{x:Bind local:EditorialHomePage.RecentCaption(Items), Mode=OneWay}"
                                     HasSeeAll="True"
                                     IsNarrow="{Binding ElementName=Page, Path=IsNarrow}"
@@ -471,7 +472,7 @@
                                     SeeAll="RecentSeeAll"
                                     Tag="{x:Bind Library}"
                                     Title="{x:Bind Title}"
-                                    Visibility="{x:Bind local:EditorialHomePage.Hidden(IsLoading), Mode=OneWay}" />
+                                    Visibility="{x:Bind HasCards, Mode=OneWay}" />
                                 <StackPanel Spacing="12" Visibility="{x:Bind IsLoading, Mode=OneWay}">
                                     <TextBlock Style="{StaticResource EditorialShelfTitleTextBlockStyle}" Text="{x:Bind Title}" />
                                     <StackPanel Orientation="Horizontal">
@@ -484,6 +485,11 @@
                                         <ctkl:Shimmer Style="{StaticResource PosterPlaceholder}" />
                                         <ctkl:Shimmer Style="{StaticResource PosterPlaceholder}" />
                                     </StackPanel>
+                                </StackPanel>
+                                <!--  1.12.3 (QOL pass 2, item 20): the row failed alone: its title, what Nixie couldn't do, and Try again  -->
+                                <StackPanel Spacing="12" Visibility="{x:Bind IsFailed, Mode=OneWay}">
+                                    <TextBlock Style="{StaticResource EditorialShelfTitleTextBlockStyle}" Text="{x:Bind Title}" />
+                                    <lc:RowRetryLine FocusTarget="{Binding ElementName=NewRow}" Row="{x:Bind}" />
                                 </StackPanel>
                             </Grid>
                         </DataTemplate>

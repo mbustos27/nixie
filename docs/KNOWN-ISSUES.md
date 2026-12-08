@@ -275,8 +275,10 @@ Its Sandbox upgrade test from 1.11.2 passed right after publishing (8:51 to 9:05
 **Left (later):**
 - **No list of hidden shows on the server:** Silo's API has no read for home dismissals, so Nixie keeps each profile's hides
   on this PC. A show hidden from another app or PC can't be shown again from Nixie until an episode is played.
-- **Not checked:** whether Silo passes each rating on to a watch service. (The bug hunt's other open items, the age-limit
-  path and Editorial's hide by gamepad, are gate checks now.)
+- **Checked in 1.12.3:** Silo passes a profile's ratings of films and shows on to a watch service, unchanged (1 to 10),
+  when the profile connected one in Silo with its ratings sent (Silo's `WatchProviderSettings.export_ratings_enabled`;
+  read from Silo's operations, not tried against a watch service). The Diary's note on a Silo sign-in now says so. (The
+  bug hunt's other open items, the age-limit path and Editorial's hide by gamepad, are gate checks now.)
 
 ## Nixie 1.11: Silo, fully native
 Released 2026-12-03 at 11:40 PM (`3fedc315`, tag `v1.11.0`). On a Silo server, Nixie uses only Silo's own API (`/api/v2`),
@@ -378,6 +380,11 @@ matches).
 - **Not live-checked:** the temporary-password case on Silo (its admin API needs the primary profile's header), and
   Save as playlist live (the QA library is too small).
 - **Audit items 10 and 11:** Silo quirks switched off by detection, and the favourites fallback.
+- **Checked in 1.12.3: "many film categories stay empty" on Silo** (the release notes' known issue). On the local Silo QA
+  server (`LiveSiloCategoriesTests`, opt-in): the Jellyfin-compatible layer sends keywords for 0 of 7 films; Silo's own
+  catalog, as the index reads it since 1.11, for 6 of 7, and the index lays them over its titles. The cause is gone on a
+  native sign-in. Not shown there: categories themselves (each needs 8 unwatched films; the QA library has 7) and
+  critics' scores (the QA server has none on either side). A real-size check needs a big Silo library.
 
 ## Nixie 1.9: Collections 2
 Released 2026-11-27 at 6:16 PM (`93de2611`, tag `v1.9.0`). Six streams for the categories, each reviewed when done and
@@ -1501,7 +1508,12 @@ from the offline run on the owner's library (`docs\reports\Made by Nixie on the 
 - **A rare crash opening a Season page** (seen twice: a dev-harness Debug run on 2026-11-15 and one release
   verification run on 2026-11-16; reruns of the same scenario pass). FluentFin ends with a WinUI stowed exception
   (COMException 0x80004005, 0xc000027b in Microsoft.UI.Xaml.dll via combase.dll) even though
-  `App_UnhandledException` marks it handled. No dump was kept; under investigation for 1.0.1.
+  `App_UnhandledException` marks it handled. No dump was kept; under investigation for 1.0.1. **1.12.3:** a crash's
+  note now names the page and the kind of item it was opened for ("page: SeasonPage, for a Season"; never its name or
+  id: `UiDispatch.NotePage`), so the next one says where it was. One repro try, on 2026-12-08 off-screen: the 190,000-title
+  fake (`FAKESERVER_BIG_LIBRARY=152800`, `FAKESERVER_BIG_SHOWS=37700`), a series' Season 1 opened 7 times in each theme
+  with Back between, while the index was still reading the big library: no crash in any of the four themes (28 opens). Not
+  reproduced; it stays here.
 - **The admin Playback Reporting charts page** uses SkiaSharp's native view, which needs the Microsoft
   Visual C++ runtime (MSVCP140, VCRUNTIME140, VCRUNTIME140_1). The release zip doesn't ship it, so that page
   needs the VC++ Redistributable on PCs without it (found from the DLL imports, not seen failing).
@@ -1510,7 +1522,9 @@ from the offline run on the owner's library (`docs\reports\Made by Nixie on the 
   Their exact source is upstream FFmpeg at that commit; a SOURCES row or `export-ignore` is due in 1.0.1.
 - **With libmpv unavailable and mpv not installed**, the page still says "Switch to FluentFin's controls",
   which is already the setting; a separate message is due in 1.0.1
-  (`ui\FluentFin.Core\Mpv\MpvNotFoundMessage.cs`).
+  (`ui\FluentFin.Core\Mpv\MpvNotFoundMessage.cs`). **Fixed:** 1.2.0 says only "Install mpv" after the fallback (Nixie's
+  controls chosen, libmpv not loading), and 1.12.3 says the same when mpv's controls are the setting on such a PC
+  (`VideoPlayerViewModel.Mpv.cs`, `NixieControlsCantHelp`; tests in `VideoPlayerViewModelMpvTests.MpvNotFound.cs`).
 - **"Player controls: FluentFin"** (the default; mpv's are the other choice; docs\research\player-controls.md). Built
   and measured off-screen only (`tools\ui-harness\composition-spike`, `tools\ui-harness\fluentfin-controls`).
   Not seen on the real desktop: the real mouse (hover, wheel event, clicks, hidden pointer), Tab order
@@ -1940,7 +1954,8 @@ from the offline run on the owner's library (`docs\reports\Made by Nixie on the 
 - **mpv's controls need mpv.exe on PATH** (or a WinGet install): the package has no mpv.exe. Without one the
   backend's `connect` answers `mpv_not_found` (BRIDGE.md section 2) and the player page says to switch to
   FluentFin's controls or install mpv, with the winget line (`Core\Mpv\MpvNotFoundMessage`). When FluentFin fell back
-  to mpv's controls because libmpv would not load, the first of those does not help on that PC.
+  to mpv's controls because libmpv would not load, the first of those does not help on that PC. (Since 1.2.0 the page
+  then says only to install mpv; since 1.12.3 also when mpv's controls are the setting and libmpv would not load.)
 - **Only the MPV and Windows Media Player players**: the release leaves out libvlc and Flyleaf's FFmpeg, and FluentFin
   offers only the players whose libraries are there (`Core\Settings\MediaPlayerAvailability`); a saved VLC or Flyleaf
   choice plays with MPV and stays saved. Their managed assemblies (LibVLCSharp, FlyleafLib) still ship: the XAML

@@ -36,7 +36,11 @@ public partial class SiloSignInViewModel(IJellyfinAuthenticationService authenti
 {
 	public const string WrongPassword = "Wrong username or password. Check both (the password is case-sensitive) and try again, or use a code instead.";
 
-	public const string WrongPin = "That PIN isn't right. Check it and try again.";
+	/// <summary>
+	/// 1.12.3 (QOL pass 2, item 4): why, and what to try, with the rule that comes next (Silo's verifyProfilePIN: the fifth wrong
+	/// PIN within five minutes locks the profile for five minutes; Silo says nothing of how many are left).
+	/// </summary>
+	public const string WrongPin = "That PIN isn't right. Check it and try again, or pick another profile. Five wrong PINs within five minutes lock this profile for five minutes.";
 
 	public const string CodeExpired = "The code expired. Use a code again to get a new one.";
 
@@ -55,6 +59,20 @@ public partial class SiloSignInViewModel(IJellyfinAuthenticationService authenti
 	public static string PinLocked(TimeSpan? retryAfter) => retryAfter is { } wait && wait > TimeSpan.Zero
 		? $"Too many wrong PINs. This profile is locked for about {Math.Max(1, (int)Math.Ceiling(wait.TotalMinutes))} minute{(Math.Ceiling(wait.TotalMinutes) > 1 ? "s" : "")}; try again then, or pick another profile."
 		: "Too many wrong PINs. This profile is locked for a few minutes; try again then, or pick another profile.";
+
+	/// <summary>
+	/// 1.12.3 (QOL pass 2, item 4): Silo was too busy to check the PIN (503): not a lockout, and not the PIN's fault. Never
+	/// retried by itself (every check may count).
+	/// </summary>
+	public static string PinCheckBusy(TimeSpan? retryAfter) => retryAfter is { } wait && wait > TimeSpan.Zero
+		? $"Silo was too busy to check the PIN just now. Try again in about {(wait.TotalSeconds < 60 ? $"{Math.Max(1, (int)Math.Ceiling(wait.TotalSeconds))} seconds" : $"{(int)Math.Ceiling(wait.TotalMinutes)} minute{(Math.Ceiling(wait.TotalMinutes) > 1 ? "s" : "")}")}."
+		: "Silo was too busy to check the PIN just now. Wait a moment, then try again.";
+
+	/// <summary>
+	/// 1.12.3: a PIN check Silo refused with a pause asked for: its 429 is the profile's lockout (five wrong PINs), its 503 being
+	/// too busy to check (it said "locked" for both before).
+	/// </summary>
+	public static string PinRefused(SiloException refused) => refused.Status == 503 ? PinCheckBusy(refused.RetryAfter) : PinLocked(refused.RetryAfter);
 
 	/// <summary>1.10 (silo, B0): "Sign in to Silo too" signed in, but the session couldn't be kept on this PC (it is ended).</summary>
 	public const string KeepFailed = "Nixie signed in to Silo but couldn't keep the sign-in on this PC. Try again; if it keeps happening, the app's log has the details.";
@@ -602,9 +620,16 @@ public partial class SiloSignInViewModel(IJellyfinAuthenticationService authenti
 			string? pin = null;
 			if (profile.HasPin)
 			{
-				SetStatus("Checking the PIN…");
 				pin = Pin;
-				var proof = pin.Length == 0 ? null : await Api().VerifyPinAsync(_token!, profile.Id, pin, run.Token);
+				if (pin.Length == 0)
+				{
+					// 1.12.3 (QOL pass 2, item 4): nothing typed isn't a wrong PIN (it said so); nothing is sent, as Who's watching does
+					await FailKeepProfileAsync(SiloProfilePickerViewModel.EnterPin);
+					return;
+				}
+
+				SetStatus("Checking the PIN…");
+				var proof = await Api().VerifyPinAsync(_token!, profile.Id, pin, run.Token);
 				if (proof is null)
 				{
 					await FailKeepProfileAsync(WrongPin);
@@ -623,7 +648,7 @@ public partial class SiloSignInViewModel(IJellyfinAuthenticationService authenti
 		catch (SiloException ex) when (!verified)
 		{
 			// the PIN check itself failed (the network, a pause, the profile locked after five wrong PINs): the choice stays; never asked again by itself
-			await FailKeepProfileAsync(ex.Failure == SiloFailure.Busy && SelectedProfile is { HasPin: true } ? PinLocked(ex.RetryAfter) : Describe(ex), ex);
+			await FailKeepProfileAsync(ex.Failure == SiloFailure.Busy && SelectedProfile is { HasPin: true } ? PinRefused(ex) : Describe(ex), ex);
 		}
 		catch (SiloException ex)
 		{

@@ -13,7 +13,8 @@ public sealed partial class VideoPlayerViewModelMpvTests
 	{
 		var movie = new FakeLibrary(_client).AddMovie();
 		_backend.ConnectFailure = new BridgeCommandException("connect", "mpv_not_found", "mpv.exe was not found (not set in mpv_ext_path, not on PATH, not installed with WinGet)");
-		var vm = CreateViewModel();
+		var vm = CreateViewModelWithControls(use: false);
+		vm.LibmpvUnavailable = () => null; // Nixie's controls could be had here: switching to them helps
 
 		await vm.OnNavigatedTo(movie);
 
@@ -42,6 +43,43 @@ public sealed partial class VideoPlayerViewModelMpvTests
 		Assert.DoesNotContain("Switch to", vm.MpvMessage);
 		Assert.Contains("winget install mpv-player.mpv-CI.MSVC", vm.MpvMessage);
 		Assert.True(vm.MpvMessageIsError);
+	}
+
+	/// <summary>
+	/// 1.12.3 (the feature review): mpv's controls were chosen (no fallback), there is no mpv, and libmpv can't be loaded on
+	/// this PC either: switching to Nixie's controls would be no help, so the page says only to install mpv, as after a
+	/// fallback. KNOWN-ISSUES (1.0.0) had it still saying "Switch to".
+	/// </summary>
+	[Fact]
+	public async Task NoMpvForMpvsControls_WhereNixiesCantBeHadEither_SaysOnlyToInstallMpv()
+	{
+		var movie = new FakeLibrary(_client).AddMovie();
+		_backend.ConnectFailure = new BridgeCommandException("connect", "mpv_not_found", "mpv.exe was not found");
+		var vm = CreateViewModelWithControls(use: false);
+		vm.LibmpvUnavailable = () => "libmpv-2.dll was not found in the app's libmpv folder";
+
+		await vm.OnNavigatedTo(movie);
+
+		Assert.Equal(MpvNotFoundMessage.FellBackText, vm.MpvMessage);
+		Assert.DoesNotContain("Switch to", vm.MpvMessage);
+		Assert.Contains("winget install mpv-player.mpv-CI.MSVC", vm.MpvMessage);
+		Assert.True(vm.MpvMessageIsError);
+	}
+
+	/// <summary>1.12.3: libmpv is probed only for the mpv-not-found refusal; another failure keeps its own words, probe or not.</summary>
+	[Fact]
+	public async Task AnotherFailure_WithLibmpvMissing_KeepsItsOwnWords_AndNeverProbes()
+	{
+		var movie = new FakeLibrary(_client).AddMovie();
+		_backend.ConnectFailure = new BridgeCommandException("connect", "mpv_failed", "mpv could not be started: boom");
+		var vm = CreateViewModelWithControls(use: false);
+		var probes = 0;
+		vm.LibmpvUnavailable = () => { probes++; return "libmpv-2.dll was not found"; };
+
+		await vm.OnNavigatedTo(movie);
+
+		Assert.Equal("Connecting failed: The backend refused 'connect': mpv_failed (mpv could not be started: boom)", vm.MpvMessage);
+		Assert.Equal(0, probes);
 	}
 
 	[Theory]

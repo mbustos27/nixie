@@ -444,13 +444,30 @@ public sealed class SiloEventsSocket : IAsyncDisposable
 			tries = ended.Code == LifetimeEnded && ended.Lasted >= ShortestLifetime ? 0 : ended.Lasted >= SteadyFor ? 1 : tries + 1;
 			if (tries == 0 && ended.Code == LifetimeEnded && ended.Hello)
 			{
-				renewing = ended.How; // 1.12.3 logs: said with its reconnect's failure, or counted once it says hello
+				if (IsRenewal(ended.Lasted, ticket.MaxConnectionSeconds))
+				{
+					renewing = ended.How; // 1.12.3 logs: said with its reconnect's failure, or counted once it says hello
+					continue;
+				}
+
+				// 1.12.3 (the logs review's Minor 2): a "lifetime's end" well short of the lifetime is no renewal: said at once (a storm of
+				// them showed only in the hour's count), and dialled again at once as before
+				_logger.LogInformation("[silo] live updates: the socket closed ({How}) after {Seconds} s, short of its lifetime; again {When}", ended.How,
+					((int)ended.Lasted.TotalSeconds).ToString(CultureInfo.InvariantCulture), Again(tries));
 				continue;
 			}
 
 			_logger.LogInformation("[silo] live updates: the socket closed ({How}); again {When}", ended.How, Again(tries));
 		}
 	}
+
+	/// <summary>
+	/// 1.12.3 (the logs review's Minor 2): whether a connection Silo ended at its lifetime (<see cref="LifetimeEnded"/>) is one of the hour's
+	/// routine renewals: it lasted <see cref="SteadyFor"/> at least, or most of its ticket's lifetime (<paramref name="maxConnectionSeconds"/>,
+	/// 0: none named). Any shorter one is said at once.
+	/// </summary>
+	internal static bool IsRenewal(TimeSpan lasted, int maxConnectionSeconds) =>
+		lasted >= SteadyFor || (maxConnectionSeconds > 0 && lasted.TotalSeconds >= maxConnectionSeconds * 0.9);
 
 	private static string Again(int tries) =>
 		tries == 0 ? "at once" : $"in about {Backoff(tries, 0.5).TotalSeconds.ToString("0", CultureInfo.InvariantCulture)} s";

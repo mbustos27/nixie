@@ -37,6 +37,13 @@ internal static unsafe partial class SessionEndWatch
 	private const uint QS_SENDMESSAGE = 0x0040;
 	private const uint PM_NOREMOVE = 0x0000;
 	private const uint PM_QS_SENDMESSAGE = QS_SENDMESSAGE << 16;
+
+	/// <summary>
+	/// 1.12.3 (the logs review's Minor 4): the wait also wakes for a sent message already in the queue that something looked at
+	/// (a peek, <c>GetQueueStatus</c>) without dispatching it; with no flags it waited only for a new one, and the sender waited out the bound.
+	/// </summary>
+	internal const uint MWMO_INPUTAVAILABLE = 0x0004;
+
 	private const uint WAIT_OBJECT_0 = 0;
 	private const uint WAIT_FAILED = 0xFFFFFFFF;
 
@@ -44,14 +51,20 @@ internal static unsafe partial class SessionEndWatch
 
 	/// <summary>
 	/// What the window does with Windows' session messages. <paramref name="stop"/> is the close's stop, started on the thread pool by
-	/// its owner (it must never need this thread: this thread waits for it).
+	/// its owner (it must never need this thread: this thread waits for it). <paramref name="closeApp"/> (1.12.3, the logs review's Minor 1)
+	/// closes the app the way its window's close does, queued behind this message: asked when the end is an app's alone
+	/// (<see cref="ENDSESSION_CLOSEAPP"/>: an installer's Restart Manager), after the stop.
 	/// </summary>
-	internal sealed class Handler(Func<Task> stop, ILogger? log, TimeSpan bound)
+	internal sealed class Handler(Func<Task> stop, ILogger? log, TimeSpan bound, Action? closeApp = null)
 	{
 		private int _ended;
+		private int _closes;
 
 		/// <summary>How many times the session's end ran the stop (once at most).</summary>
 		public int Stops => Volatile.Read(ref _ended);
+
+		/// <summary>How many times an app's end (<see cref="ENDSESSION_CLOSEAPP"/>) asked the app to close.</summary>
+		public int Closes => Volatile.Read(ref _closes);
 
 		/// <summary>Never throws: it runs inside the window's procedure.</summary>
 		public void OnMessage(uint message, nint wParam, nint lParam)
@@ -79,11 +92,30 @@ internal static unsafe partial class SessionEndWatch
 
 		private void Ending(nint lParam)
 		{
-			if (Interlocked.Exchange(ref _ended, 1) == 1)
+			// 1.12.3 (the logs review's Minor 1): an app's end alone (an installer's Restart Manager) ends no session: Windows doesn't end the
+			// process after this message, it waits for the app to close. The stop ran, the backend was shut down and the device slot freed,
+			// but the window stayed, black, and its later close got the finished stop back (no shutdown, no Stopped). So it closes now.
+			var appOnly = (unchecked((uint)lParam) & ENDSESSION_CLOSEAPP) != 0;
+			try
 			{
-				return;
+				if (Interlocked.Exchange(ref _ended, 1) == 0)
+				{
+					Stop(lParam, appOnly);
+				}
 			}
+			finally
+			{
+				if (appOnly && closeApp is not null)
+				{
+					Interlocked.Increment(ref _closes);
+					log?.LogInformation("[session] {Kind}: the app closes", Kind(lParam));
+					closeApp();
+				}
+			}
+		}
 
+		private void Stop(nint lParam, bool appOnly)
+		{
 			var watch = Stopwatch.StartNew();
 			log?.LogInformation("[session] Windows is ending the session ({Kind}): stopping what plays and sending its place first, for at most {Seconds} s",
 				Kind(lParam), bound.TotalSeconds);
@@ -101,6 +133,10 @@ internal static unsafe partial class SessionEndWatch
 			if (WaitPumpingSentMessages(running, bound))
 			{
 				log?.LogInformation("[session] the stop and its place: done after {Ms} ms", watch.ElapsedMilliseconds);
+			}
+			else if (appOnly)
+			{
+				log?.LogWarning("[session] the stop wasn't done after {Ms} ms; the app's close waits for it", watch.ElapsedMilliseconds);
 			}
 			else
 			{
@@ -121,16 +157,17 @@ internal static unsafe partial class SessionEndWatch
 
 	/// <summary>
 	/// Follows the main window's session messages (once; later calls are ignored), and asks Windows to end this app before the
-	/// others. Never throws: a Windows that refuses either leaves the close as it was.
+	/// others. Never throws: a Windows that refuses either leaves the close as it was. <paramref name="closeApp"/>: the app's close, for
+	/// an app's end alone (<see cref="ENDSESSION_CLOSEAPP"/>), called on the window's thread inside the message (queue the close).
 	/// </summary>
-	public static void Start(Window window, Func<Task> stop, ILogger? log = null)
+	public static void Start(Window window, Func<Task> stop, ILogger? log = null, Action? closeApp = null)
 	{
 		if (s_main is not null)
 		{
 			return;
 		}
 
-		s_main = new Handler(stop, log, Bound);
+		s_main = new Handler(stop, log, Bound, closeApp);
 		try
 		{
 			if (!SetProcessShutdownParameters(ShutdownLevel, 0))
@@ -195,7 +232,7 @@ internal static unsafe partial class SessionEndWatch
 					return false;
 				}
 
-				var result = MsgWaitForMultipleObjectsEx(1, &raw, (uint)left, QS_SENDMESSAGE, 0);
+				var result = MsgWaitForMultipleObjectsEx(1, &raw, (uint)left, QS_SENDMESSAGE, MWMO_INPUTAVAILABLE);
 				if (result == WAIT_OBJECT_0 + 1)
 				{
 					// dispatches the sent messages waiting for this thread; takes no posted one

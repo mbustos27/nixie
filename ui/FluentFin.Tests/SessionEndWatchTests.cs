@@ -100,6 +100,100 @@ public sealed class SessionEndWatchTests
 	[InlineData(0xC0000000u, "a sign-out, forced")]
 	public void TheLogSaysWhatIsEnding(uint flags, string kind) => Assert.Equal(kind, SessionEndWatch.Kind(unchecked((nint)flags)));
 
+	// ---- 1.12.3 (the logs review's Minor 1): an app's end alone (an installer's Restart Manager) closes the app after the stop
+
+	private static readonly nint AppOnly = unchecked((nint)SessionEndWatch.ENDSESSION_CLOSEAPP);
+
+	[Fact]
+	public void AnAppsEndAlone_RunsTheStop_ThenAsksTheAppToClose()
+	{
+		// Restart Manager: WM_QUERYENDSESSION and WM_ENDSESSION with ENDSESSION_CLOSEAPP. Windows doesn't end the process after it; before
+		// this the stop ran and the window stayed (a black player page), and its later close got the finished stop back
+		var order = new List<string>();
+		var log = new ListLogger<SessionEndWatchTests>();
+		var handler = new SessionEndWatch.Handler(async () =>
+		{
+			await Task.Delay(200);
+			lock (order)
+			{
+				order.Add("stop done");
+			}
+		}, log, TimeSpan.FromSeconds(10), closeApp: () => // (a loaded test host held a 200 ms delay past 3 s: 2026-12-08's full run)
+		{
+			lock (order)
+			{
+				order.Add("close");
+			}
+		});
+
+		handler.OnMessage(SessionEndWatch.WM_QUERYENDSESSION, 0, AppOnly);
+		Assert.Empty(order); // asking closes nothing: another app may still say no
+		handler.OnMessage(SessionEndWatch.WM_ENDSESSION, Ending, AppOnly);
+
+		Assert.Equal(["stop done", "close"], order);
+		Assert.Equal((1, 1), (handler.Stops, handler.Closes));
+		Assert.Contains(log.Messages, x => x == "[session] an app update or restart: the app closes");
+	}
+
+	[Theory]
+	[InlineData(0u)]          // a shutdown or restart: Windows ends the process once the message returns
+	[InlineData(0x80000000u)] // a sign-out: the same
+	public void ASessionsEnd_NeverAsksTheAppToClose(uint flags)
+	{
+		var closes = 0;
+		var handler = new SessionEndWatch.Handler(() => Task.CompletedTask, null, TimeSpan.FromSeconds(1), closeApp: () => closes++);
+
+		handler.OnMessage(SessionEndWatch.WM_ENDSESSION, Ending, unchecked((nint)flags));
+
+		Assert.Equal((1, 0, 0), (handler.Stops, handler.Closes, closes));
+	}
+
+	[Fact]
+	public void ACancelledAppsEnd_NeitherStopsNorCloses()
+	{
+		var closes = 0;
+		var handler = new SessionEndWatch.Handler(() => Task.CompletedTask, null, TimeSpan.FromSeconds(1), closeApp: () => closes++);
+
+		handler.OnMessage(SessionEndWatch.WM_ENDSESSION, 0, AppOnly); // another app said no to the installer
+
+		Assert.Equal((0, 0, 0), (handler.Stops, handler.Closes, closes));
+	}
+
+	[Fact]
+	public void AnAppsEndWhoseStopCantStart_StillClosesTheApp()
+	{
+		var closes = 0;
+		var handler = new SessionEndWatch.Handler(() => throw new InvalidOperationException("no"), null, TimeSpan.FromSeconds(1), closeApp: () => closes++);
+
+		handler.OnMessage(SessionEndWatch.WM_ENDSESSION, Ending, AppOnly);
+
+		Assert.Equal(1, closes);
+	}
+
+	[Fact]
+	public async Task OnARealWindow_AnAppsEndAlone_ClosesTheAppOnTheWindowsThread_AfterTheStop()
+	{
+		var stopDone = false;
+		var closedAfterStop = (bool?)null;
+		var closeThread = -1;
+		using var window = await TestWindow.StartAsync(new SessionEndWatch.Handler(async () =>
+		{
+			await Task.Delay(200);
+			stopDone = true;
+		}, null, TimeSpan.FromSeconds(10), closeApp: () => // (a loaded test host held a 200 ms delay past 3 s: 2026-12-08's full run)
+		{
+			closedAfterStop = stopDone;
+			closeThread = Environment.CurrentManagedThreadId;
+		}));
+
+		SendMessageW(window.Handle, SessionEndWatch.WM_QUERYENDSESSION, 0, AppOnly);
+		Assert.Null(closedAfterStop);
+		SendMessageW(window.Handle, SessionEndWatch.WM_ENDSESSION, Ending, AppOnly);
+
+		Assert.True(closedAfterStop); // asked once the stop was done
+		Assert.Equal(window.ThreadId, closeThread); // inside the window's own message: the app queues its close there
+	}
+
 	// ---- a real window: the subclass, and the messages other threads send while the stop runs
 
 	[Fact]
@@ -141,6 +235,60 @@ public sealed class SessionEndWatchTests
 		Assert.True(held.Elapsed < TimeSpan.FromSeconds(2), $"held {held.Elapsed}");
 	}
 
+	/// <summary>
+	/// 1.12.3 (the logs review's Minor 4): a message another thread sent before the wait began, which something on the window's thread
+	/// looked at without dispatching (here <c>GetQueueStatus</c>; in the app WinUI's own peeks), is answered at once. With no flags
+	/// <c>MsgWaitForMultipleObjectsEx</c> waited only for a new one, so the sender (mpv's child window, in another process) waited out the
+	/// whole bound, and the stop with it.
+	/// </summary>
+	[Fact]
+	public async Task ASentMessageAlreadySeenBeforeTheWait_IsAnsweredAtOnce()
+	{
+		var result = new TaskCompletionSource<(bool Done, TimeSpan Took, TimeSpan Answered)>(TaskCreationOptions.RunContinuationsAsynchronously);
+		var thread = new Thread(() =>
+		{
+			var hwnd = CreateWindowExW(0, "STATIC", "session-end seen test", 0, 0, 0, 0, 0, -3 /* HWND_MESSAGE */, 0, 0, 0);
+			try
+			{
+				var answeredIn = TimeSpan.MaxValue;
+				var sent = Task.Run(() =>
+				{
+					var watch = Stopwatch.StartNew();
+					SendMessageTimeoutW(hwnd, 0 /* WM_NULL */, 0, 0, 0, 5000, out _);
+					answeredIn = watch.Elapsed;
+				});
+
+				// wait until the message is in this thread's queue; the look marks it seen (nothing dispatched)
+				var until = Stopwatch.StartNew();
+				while (((GetQueueStatus(0x0040 /* QS_SENDMESSAGE */) >> 16) & 0x0040) == 0 && until.Elapsed < TimeSpan.FromSeconds(5))
+				{
+					Thread.Sleep(5);
+				}
+
+				var held = Stopwatch.StartNew();
+				var done = SessionEndWatch.WaitPumpingSentMessages(sent, TimeSpan.FromSeconds(2));
+				result.SetResult((done, held.Elapsed, answeredIn));
+			}
+			catch (Exception ex)
+			{
+				result.TrySetException(ex);
+			}
+			finally
+			{
+				DestroyWindow(hwnd);
+			}
+		})
+		{ IsBackground = true, Name = "session-end seen test window" };
+		thread.SetApartmentState(ApartmentState.STA);
+		thread.Start();
+
+		var (done, took, answered) = await result.Task.WaitAsync(TimeSpan.FromSeconds(15));
+
+		Assert.True(done, $"the wait gave up after {took}");
+		Assert.True(took < TimeSpan.FromSeconds(1), $"held {took}");
+		Assert.True(answered < TimeSpan.FromSeconds(1), $"answered in {answered}");
+	}
+
 	/// <summary>A message-only window on its own thread with its own message loop, subclassed by the watch.</summary>
 	private sealed class TestWindow : IDisposable
 	{
@@ -153,6 +301,7 @@ public sealed class SessionEndWatchTests
 			_thread = new Thread(() =>
 			{
 				_threadId = GetCurrentThreadId();
+				ThreadId = Environment.CurrentManagedThreadId;
 				var hwnd = CreateWindowExW(0, "STATIC", "session-end test", 0, 0, 0, 0, 0, -3 /* HWND_MESSAGE */, 0, 0, 0);
 				if (hwnd == 0 || !SessionEndWatch.Attach(hwnd, handler))
 				{
@@ -176,6 +325,9 @@ public sealed class SessionEndWatchTests
 		}
 
 		public nint Handle { get; private set; }
+
+		/// <summary>The window thread's managed id.</summary>
+		public int ThreadId { get; private set; } = -1;
 
 		public static async Task<TestWindow> StartAsync(SessionEndWatch.Handler handler)
 		{
@@ -230,4 +382,7 @@ public sealed class SessionEndWatchTests
 
 	[DllImport("kernel32.dll")]
 	private static extern uint GetCurrentThreadId();
+
+	[DllImport("user32.dll")]
+	private static extern uint GetQueueStatus(uint flags);
 }

@@ -491,7 +491,7 @@
                     </ctk:SettingsCard>
                     <ctk:SettingsCard
                         x:Name="LearnSkipsCard"
-                        Description="Skipped the same part in two episodes of a show? Nixie offers to skip it every time."
+                        Description="When you skip the start of an episode, offers it on the next ones. Skip the same part in two episodes and Nixie asks to skip it every time."
                         Header="Learn skips from my seeks"
                         HeaderIcon="{ui:FontIcon Glyph=&#xE7BE;}"
                         Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.IsMpvSelected), Mode=OneWay}">

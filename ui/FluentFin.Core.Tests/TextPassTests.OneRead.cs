@@ -164,4 +164,36 @@ public sealed partial class TextPassTests
 		await Settle(index, pass);
 		Assert.Contains(Asked(), x => x.StartsWith("text ids", StringComparison.Ordinal));
 	}
+
+	/// <summary>
+	/// 1.12.3 (the logs review's Minor 3): the backoff of a pass that stopped is its user's while their matches are kept. A sign-out
+	/// deletes them; the same user signing in again and reading the library gets the pass at once, not up to RetryAfter later.
+	/// </summary>
+	[Fact]
+	public async Task APassThatStopped_ThenASignOut_TheNextSignInsReadRunsThePassAtOnce()
+	{
+		var time = await ADayAgoAsync();
+		var logBefore = _log.Entries.Count;
+		var failing = true;
+		_textFails = start => failing && start > 0; // the shows' second page never comes: the pass stops with what came
+		var index = Index(time);
+		var pass = Pass(index, time, catalogue: Changed);
+		await index.GetAsync();
+		await Settle(index, pass);
+		await Until(() => _log.Entries.Skip(logBefore).Any(x => x.Message.StartsWith("Summaries: the pass stopped", StringComparison.Ordinal)), "the pass stopped");
+
+		await _homeCache.Forget(Url, User); // Sign out: the user's matches deleted
+		await Until(() => SavedFiles().Length == 0, "the matches deleted at sign-out");
+		Assert.Equal(0, pass.Current.Count);
+		failing = false;
+		_homeCache.SignedIn(Url, User, "server", "alice"); // the same user, again, within RetryAfter
+		var before = TextRequests();
+		Assert.NotNull(await index.RefreshAsync());
+		await Settle(index, pass);
+		await Task.Delay(300);
+		await Settle(index, pass);
+
+		Assert.True(TextRequests() > before, "no summaries asked after the sign-in: the stopped pass's backoff outlived the sign-out");
+		Assert.True(pass.Current.Has("tv-farm", ShowId(2)));
+	}
 }

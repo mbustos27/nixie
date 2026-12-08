@@ -215,6 +215,13 @@ public sealed class TextPass : IDisposable
 					_memory = null; // at once: the file goes after (UserFiles), and nothing may read the matches meanwhile
 				}
 
+				// 1.12.3 (the logs review's Minor 3): a pass that stopped waits RetryAfter for its user only while its matches are kept. A
+				// sign-out deletes them, so the next sign-in's read starts its pass at once, not up to RetryAfter later with none
+				if (_stopped is { } stopped && stopped.Key == key)
+				{
+					_stopped = null;
+				}
+
 				said = Unshare(key); // in the lock a publish takes too (the review's item 5)
 			}
 

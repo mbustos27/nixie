@@ -37,7 +37,8 @@ public partial class App : Application
 {
 	public IHost Host { get; private set; } = null!;
 
-	private bool _isClosing;
+	// 1.12.3: the one close, the window's or an app's end alone (the review of wip/1122-small, Minor 6: was a flag here)
+	private readonly Services.AppCloseOnce _close = new();
 
 	/// <summary>
 	/// Nixie 1.7.3: the app is closing (its window hidden, then closed): what follows a page or the window going away (the
@@ -536,7 +537,9 @@ public partial class App : Application
 
 			MainWindow.AppWindow.Closing += AppWindow_Closing;
 			// 1.12.3 logs: Windows ending the session (a shutdown, a restart, a sign-out) mid-play: the stop and its place first, once
-			Services.SessionEndWatch.Start(MainWindow, () => CloseReportsOnce.RunAsync(), GetService<ILogger<App>>());
+			// 1.12.3 (the logs review's Minor 1): an installer's Restart Manager (an app's end alone) then gets the app closed, the window's way
+			Services.SessionEndWatch.Start(MainWindow, () => CloseReportsOnce.RunAsync(), GetService<ILogger<App>>(),
+				closeApp: () => MainWindow.DispatcherQueue.TryEnqueue(CloseForSessionEnd));
 			Services.BackgroundPauseWatch.Start(MainWindow, GetService<ILogger<App>>()); // 1.9 (stream text, rule 5): standby, display off, minimised
 
 			// a hung mpv window would freeze our input too (the queues of the two processes are attached)
@@ -563,7 +566,7 @@ public partial class App : Application
 			// 1.7.5 (fx3): the last things done in the window, said with the crash trail's lines (kinds only, no titles)
 			Services.UiTrail.Attach(MainWindow.Content);
 			Services.UiTrail.Log = GetService<ILoggerFactory>().CreateLogger("UiInput"); // devlogs: and each input that acts, in a detailed log
-			GetService<INavigationService>().Navigated += (_, e) => Services.UiTrail.NotePage(e.SourcePageType);
+			GetService<INavigationService>().Navigated += (_, e) => Services.UiTrail.NotePage(e.SourcePageType, e.Parameter); // 1.12.3: and its item's kind
 			// devlogs: each page shown, by its type and its parameter's (never the parameter: an id, a title)
 			var navigationLog = GetService<ILogger<INavigationService>>();
 			GetService<INavigationService>().Navigated += (_, e) =>
@@ -606,14 +609,35 @@ public partial class App : Application
 
 	private async void AppWindow_Closing(AppWindow sender, AppWindowClosingEventArgs args)
 	{
-		if (_isClosing)
+		if (_close.IsClosing)
 		{
 			return;
 		}
 
 		// the process exits as soon as the window closes, so finish reporting first and close again afterwards
 		args.Cancel = true;
-		_isClosing = true;
+		if (_close.Start(() => CloseAsync(sender)) is { } closing)
+		{
+			await closing;
+		}
+	}
+
+	/// <summary>
+	/// 1.12.3 (the logs review's Minor 1): Windows' Restart Manager (an installer replacing Nixie's files) sent <c>WM_ENDSESSION</c> with
+	/// <c>ENDSESSION_CLOSEAPP</c>. The session goes on, so nothing ends the process: Nixie closes as its window's close does (the stop
+	/// that message ran is the same one, done already). Queued behind the message, on the window's thread.
+	/// </summary>
+	private async void CloseForSessionEnd()
+	{
+		if (_close.Start(() => CloseAsync(MainWindow.AppWindow)) is { } closing)
+		{
+			await closing;
+		}
+	}
+
+	// the one close (AppCloseOnce runs it once)
+	private async Task CloseAsync(AppWindow sender)
+	{
 		IsClosing = true;
 		s_closing.Start();
 		var log = GetService<ILogger<App>>();

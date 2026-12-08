@@ -7,8 +7,8 @@
 #   run-gate.ps1 ... -Checks playback-basics      (manifest\g4.psd1)
 #   run-offscreen.ps1 ... -Script wait:1 -NoA11y -Then tools\gate\checks\6-playback.ps1
 # Dot-sourced by drive.ps1 after the sign-in (FluentFin's controls, the default). G4_PARTS picks parts: playpause, seek,
-# tracks, episodes, stop, restart, upnext, and sessionend (1.12.3, manifest\logs1123.psd1; not in playback-basics' run: it
-# needs G4_PARTS naming it). Every name here starts with g4p or G4P- (g4-common.ps1: g4 / G4-).
+# tracks, episodes, stop, restart, upnext, and sessionend (1.12.3, manifest\logs1123.psd1) and closeapp (1.12.3,
+# manifest\small1123.psd1); those two are not in playback-basics' run: they need G4_PARTS naming them. Every name here starts with g4p or G4P- (g4-common.ps1: g4 / G4-).
 
 $script:g4DefaultId = 'playback-basics'
 . (Join-Path $PSScriptRoot 'g4-common.ps1')
@@ -391,6 +391,57 @@ if (@("$env:G4_PARTS" -split ',' | ForEach-Object { $_.Trim() }) -contains 'sess
     if ($page -eq 'home') { $script:navPane = G4-Shell; $script:page = 'home' }
     G4-Check $case 'started again: Home, still signed in' ($page -eq 'home') "page: $page"
     if ($page -eq 'home') { G4P-ResumeFromHome 'after Windows ended the session' $g4pE1.name $p }
+} }
+
+# 1.12.3 small: an installer closing Nixie during a paused episode. Restart Manager asks and tells the window with
+# ENDSESSION_CLOSEAPP: no session ends, so Windows ends nothing, and Restart Manager waits for the app to close itself before
+# it ends what's left. 1.12.2 ran the stop but stayed open, black, until then. The harness is Restart Manager: both messages,
+# then up to 15 s for Nixie to close by itself, then each process of the copy still running ended. One Stopped, from the
+# backend, at the paused spot; started again, Home, still signed in, and Resume goes on from there. manifest\small1123.psd1.
+if (@("$env:G4_PARTS" -split ',' | ForEach-Object { $_.Trim() }) -contains 'closeapp') { G4-Part 'closeapp' {
+    $case = 'an installer closing Nixie'
+    KM-SetPaused $false; Start-Sleep -Seconds 3; KM-SetPaused $true
+    $p = G4P-Pos
+    $old = $script:ui
+    $tree = @(Get-Descendants $old.Id)
+    $at = Get-Epoch
+    $closeApp = [IntPtr][long]0x1   # ENDSESSION_CLOSEAPP
+    $answer = [IntPtr]::Zero
+    $asked = [G4SessionEnd]::SendMessageTimeoutW($script:hwnd, 0x11, [IntPtr]::Zero, $closeApp, 0x2, 5000, [ref]$answer)   # SMTO_ABORTIFHUNG
+    $mayEnd = $asked -ne [IntPtr]::Zero -and $answer -ne [IntPtr]::Zero
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    $endResult = [IntPtr]::Zero
+    $told = [G4SessionEnd]::SendMessageTimeoutW($script:hwnd, 0x16, [IntPtr]1, $closeApp, 0x2, 10000, [ref]$endResult)
+    $heldMs = $watch.ElapsedMilliseconds
+    [KeysMatrix]::Close()
+    # Restart Manager's wait: the app closes itself, its processes with it
+    $closed = Wait-Until { if (-not (Get-TrackedProcess ([int]$old.Id))) { $true } } -Seconds 15 -PollMs 200
+    $closedMs = $watch.ElapsedMilliseconds
+    $code = if ($closed) { try { '0x{0:X8}' -f $old.ExitCode } catch { '?' } } else { 'still running' }
+    if ($closed) { [void](Wait-Until { if (-not @($tree | Where-Object { Get-TrackedProcess ([int]$_.ProcessId) })) { $true } } -Seconds 5 -PollMs 200) }
+    $left = @($tree | Where-Object { Get-TrackedProcess ([int]$_.ProcessId) })
+    # then ends what's left, as Restart Manager does
+    $ended = @()
+    foreach ($id in @(@([int]$old.Id) + @($tree | ForEach-Object { [int]$_.ProcessId }))) {
+        $proc = Get-TrackedProcess $id
+        if ($proc -and [G4SessionEnd]::TerminateProcess($proc.Handle, [uint32]1)) { $ended += "$($proc.ProcessName)#$id" }
+    }
+    Say "$(G4-Id): WM_ENDSESSION (CLOSEAPP) answered after $heldMs ms; Nixie gone after $closedMs ms (exit $code); ended after the wait: $(if ($ended) { $ended -join ', ' } else { 'nothing left' })"
+    G4-Check $case 'Nixie lets the installer close it when asked' $mayEnd "answer $answer"
+    G4-Check $case 'Nixie answers the close within Windows'' time (under 5 s)' ($told -ne [IntPtr]::Zero -and $heldMs -lt 5000) "$heldMs ms"
+    G4-Check $case 'Nixie closes by itself, within Restart Manager''s wait (15 s)' ([bool]$closed) "exit $code after $closedMs ms"
+    G4-Check $case 'none of the copy''s processes is left once Nixie closed' ($closed -and $left.Count -eq 0) "$(if ($left) { ($left | ForEach-Object { "$($_.Name)#$($_.ProcessId)" }) -join ', ' } else { 'none' })"
+    [void](Wait-Until { if (@(G4P-Reports $at 'report-stopped').Count -ge 1) { $true } } -Seconds 3 -PollMs 200)
+    Start-Sleep -Seconds 1
+    $stops = @(G4P-Reports $at 'report-stopped')
+    G4-Check $case 'one Stopped, from the backend, at the paused spot' ($stops.Count -eq 1 -and $stops[0].Origin -eq 'backend' -and [math]::Abs($stops[0].Pos - $p) -le 3) "$($stops.Count) Stopped: $(($stops | ForEach-Object { "$($_.Origin) at $([math]::Round([double]$_.Pos, 1)) s" }) -join ', '); paused at $([math]::Round([double]$p, 1)) s"
+    $script:navPane = $null
+    $script:hwnd = [IntPtr]::Zero
+    Start-App 'g4_close_app_window_ms'
+    $page = G4-WaitPage
+    if ($page -eq 'home') { $script:navPane = G4-Shell; $script:page = 'home' }
+    G4-Check $case 'started again: Home, still signed in' ($page -eq 'home') "page: $page"
+    if ($page -eq 'home') { G4P-ResumeFromHome 'after an installer closed Nixie' $g4pE1.name $p }
 } }
 
 [KeysMatrix]::Close()

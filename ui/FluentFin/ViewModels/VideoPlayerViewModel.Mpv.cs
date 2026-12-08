@@ -340,7 +340,7 @@ public partial class VideoPlayerViewModel
 			// 1.5.1 fixes (BH-150-M2): a refused token (the queue's request, or the backend's connect) asks for a new sign-in
 			if (!await ShowMpvSignInIfEnded(ex is BridgeCommandException { Code: "auth_failed" }))
 			{
-				ShowMpvMessage(StartFailureMessage(step, ex, _mpvControlsFellBack), isError: true);
+				ShowMpvMessage(StartFailureMessage(step, ex, _mpvControlsFellBack || NixieControlsCantHelp(ex)), isError: true);
 			}
 		}
 
@@ -410,6 +410,28 @@ public partial class VideoPlayerViewModel
 		await OnNavigatedFromMpv("the start was cancelled with nothing to go back to");
 		IsMpvStarting = false;
 		MpvStatusText = "Playback cancelled";
+	}
+
+	/// <summary>
+	/// 1.12.3 (the feature review): no mpv for mpv's controls, which were chosen, on a PC where libmpv can't be loaded either:
+	/// "Switch to Nixie's controls" would be no help there, as after a fallback. Asked only for that refusal.
+	/// </summary>
+	private bool NixieControlsCantHelp(Exception ex)
+	{
+		if (MpvNotFoundMessage.For(ex) is null)
+		{
+			return false;
+		}
+
+		try
+		{
+			return LibmpvUnavailable() is not null;
+		}
+		catch (Exception probe)
+		{
+			logger.LogDebug("Player page: libmpv's probe failed: {Error}", probe.Message);
+			return false;
+		}
 	}
 
 	/// <summary>What the page shows when a start fails: which step, then why (never a token: redacted).</summary>
