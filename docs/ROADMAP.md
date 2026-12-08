@@ -1,6 +1,8 @@
 # Nixie roadmap
 
-Updated 2026-12-08, 12:24 AM: **dev resumes at 5 AM today, after the weekly reset** (the owner: "make sure all dev starts at 5 am after the reset"). That's 1.12.3's streams and tail, TV 1.1.1, TV 1.2 and the TV parity audit, then 1.13. Streams run side by side again, at most 4 agents at once while unattended; the 6 Dec one-stream rule was for the end of last week's usage. The start list is `briefs\RESUME-2026-12-08.md`. **Also decided** (the owner: "Yes, plan it"): Search, Person, Collections, Settings and the Journal get each theme's own look (the "Themes on every page" row); its plan is being written, then placed.
+Updated 2026-12-08, 5:03 AM: **dev resumed on time.** 1.12.3's play, clicks and logs streams and TV 1.1.1 are running; rows, small, buttons, the window hunt, TV 1.2 and the TV parity audit start as slots free (4 at once while unattended).
+
+Before that, 2026-12-08, 12:24 AM: **dev resumes at 5 AM today, after the weekly reset** (the owner: "make sure all dev starts at 5 am after the reset"). That's 1.12.3's streams and tail, TV 1.1.1, TV 1.2 and the TV parity audit, then 1.13. Streams run side by side again, at most 4 agents at once while unattended; the 6 Dec one-stream rule was for the end of last week's usage. The start list is `briefs\RESUME-2026-12-08.md`. **Also decided** (the owner: "Yes, plan it"): Search, Person, Collections, Settings and the Journal get each theme's own look (the "Themes on every page" row); its plan is being written, then placed.
 
 Before that, 2026-12-07, 1:23 AM: **Nixie 1.12.2 is out, a hotfix** (the owner: "Hotfix tonight"): a show paused on Silo stays paused (its row). The queued fix release is now **1.12.3**: where this page says 1.12.2 for the queued release (anything before 9:38 PM on 6 Dec), read 1.12.3.
 
