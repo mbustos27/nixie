@@ -17,6 +17,13 @@ public sealed class MpvBackendHost(IMpvBackendLauncher launcher,
 {
 	private const int StderrTailLines = 20;
 
+	/// <summary>
+	/// 1.12.3 logs: the exit code of a process Windows ended because the session ended (a shutdown, a restart, a sign-out;
+	/// DBG_TERMINATE_PROCESS). Never a crash; a play session still open then gets FluentFin's one Stopped, even after its own
+	/// <c>shutdown</c> (docs/BRIDGE.md §3, "Windows ending the session").
+	/// </summary>
+	public const int WindowsEndedExitCode = 0x40010004;
+
 	/// <summary>How far before the exit stderr can still say why the backend died (unless its last event came later).</summary>
 	private const long CrashStderrWindowMs = 1000;
 
@@ -260,14 +267,20 @@ public sealed class MpvBackendHost(IMpvBackendLauncher launcher,
 			}
 		}
 
-		/// <summary>The exit is FluentFin's own stop: the stop came first and no kill was decided before it. Not a crash.</summary>
+		/// <summary>
+		/// The exit is FluentFin's own stop: the stop came first and no kill was decided before it. Not a crash. 1.12.3 logs: nor
+		/// an exit Windows made (<see cref="EndedByWindows"/>): then the backend could not finish the stop it was asked for.
+		/// </summary>
 		public bool ExitIsTheStops()
 		{
 			lock (_exitLock)
 			{
-				return _shuttingDown && _killReason is null && !_goneWhenStopped;
+				return _shuttingDown && _killReason is null && !_goneWhenStopped && !EndedByWindows;
 			}
 		}
+
+		/// <summary>1.12.3 logs: Windows ended the process as the session ended (its exit code, once it has exited).</summary>
+		public bool EndedByWindows => Process.Exited is { IsCompletedSuccessfully: true } exited && exited.Result == WindowsEndedExitCode;
 
 		public void AddStderr(string line)
 		{
@@ -883,11 +896,13 @@ public sealed class MpvBackendHost(IMpvBackendLauncher launcher,
 		// fluentfin-mpv player controls: the backend has exited (or was killed): FluentFin's mpv it was attached to ends with it,
 		// before whatever comes next (a restart attaches to a new one), docs/BRIDGE.md §4
 		await EndWindowsOfAsync(session);
-		if (gone is not null)
+		if (gone is not null || session.EndedByWindows)
 		{
 			// a crash: its handling reads the backend's last events (a late `reported` closes the play session), which the
 			// release below would cut off. Waited for even when the kill above was this stop's own (a watchdog kill decided
-			// before the close, not done yet): that exit is seen only a moment after the kill returns (docs/BRIDGE.md §6)
+			// before the close, not done yet): that exit is seen only a moment after the kill returns (docs/BRIDGE.md §6).
+			// 1.12.3 logs: and Windows' end of the backend during this stop, as the session ends (§3): a play it hadn't
+			// reported yet gets FluentFin's Stopped
 			await WaitForExitHandlingAsync(session);
 		}
 
@@ -1095,7 +1110,8 @@ public sealed class MpvBackendHost(IMpvBackendLauncher launcher,
 				return;
 			}
 
-			if (session.ShuttingDown)
+			var windows = exitCode == WindowsEndedExitCode;
+			if (session.ShuttingDown && !windows)
 			{
 				logger.LogInformation("The mpv backend exited with code {Code}", exitCode);
 			}
@@ -1109,6 +1125,28 @@ public sealed class MpvBackendHost(IMpvBackendLauncher launcher,
 			// let the readers finish the last lines (and events) before describing the crash
 			session.Client.Closed.Wait(TimeSpan.FromSeconds(1));
 			session.StderrPump.Wait(TimeSpan.FromSeconds(1));
+			if (windows)
+			{
+				// 1.12.3 logs (docs/BRIDGE.md §3, "Windows ending the session"): Windows' own end of the process, as the session ends
+				// (6 Dec: logged as "[ERR] The mpv backend stopped unexpectedly"), never a crash; a play still open gets FluentFin's
+				// one Stopped, even when FluentFin's own stop had begun (the backend could not finish it)
+				var ended = $"Windows ended the mpv backend as the session ended (exit code 0x{WindowsEndedExitCode:X8})";
+				logger.LogInformation("{Message}{During}; {Play}", ended, session.ShuttingDown ? ", during the app's own stop" : "",
+					session.OpenPlay is { } open ? $"its play session {open.PlaySessionId} had no stop report yet: the app sends it" : "no stop report was owed");
+				if (Interlocked.CompareExchange(ref _session, null, session) == session)
+				{
+					ReleaseSession(session);
+					SetStatus(new MpvBackendStatus(MpvBackendState.Stopped, session.Hello?.Version, session.MpvVersion, session.MpvKind, Command: session.Command.ToString()));
+				}
+
+				if (InterruptedPlayback(session, ended) is { } owed)
+				{
+					_interrupted.OnNext(owed);
+				}
+
+				return;
+			}
+
 			// its cause: what it said in a fatal error event (it exits after one), else what it wrote just before it died: from
 			// about 1 s before the exit, or from its last event if that came later (an error logged earlier, or the startup's
 			// harmless libmpv traceback, is not why it died). The exit as the system recorded it: this handler can run seconds

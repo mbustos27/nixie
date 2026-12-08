@@ -21,6 +21,8 @@ public interface IMpvBackend
 	/// watchdog's; never after <c>shutdown</c>, stdin EOF or a kill the close decided, whatever the exit code) while a play
 	/// session was open: shown by a <c>state</c> and not yet closed by its <c>reported</c>. The playback the backend can no
 	/// longer report as stopped, with the server and user it was played as (docs/BRIDGE.md §6). Not replayed to later subscribers.
+	/// 1.12.3 logs: also when Windows ends the backend as the session ends (exit code 0x40010004), even after <c>shutdown</c>
+	/// (docs/BRIDGE.md §3, "Windows ending the session").
 	/// </summary>
 	IObservable<MpvInterruptedPlayback> PlaybackInterrupted { get; }
 

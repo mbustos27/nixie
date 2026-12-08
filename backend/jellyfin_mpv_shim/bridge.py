@@ -4211,6 +4211,36 @@ def _install_signal_handlers(bridge):
             pass
 
 
+#: 1.12.3 logs (docs/BRIDGE.md section 3, "Windows ending the session"):
+#: the backend's place in Windows' shutdown order, the lowest an app may
+#: ask for (0x100-0x1FF is the apps' "end last" range). The UI asks for
+#: 0x3FF, so Windows ends it first, and the backend and its mpv are still
+#: there while the UI's close sends the stop and its place.
+SHUTDOWN_LEVEL = 0x100
+
+
+def ask_windows_to_end_last(platform=None, kernel32=None):
+    """1.12.3 logs: on Windows, ask to be ended after the other apps when
+    the session ends (``SetProcessShutdownParameters``). Returns whether
+    Windows took it; never raises (a Windows that refuses changes nothing
+    else)."""
+    if (platform or sys.platform) != "win32":
+        return False
+    try:
+        if kernel32 is None:
+            import ctypes
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        if kernel32.SetProcessShutdownParameters(SHUTDOWN_LEVEL, 0):
+            log.debug("Windows ends this backend after the other apps "
+                      "(shutdown level 0x%X)", SHUTDOWN_LEVEL)
+            return True
+        log.info("Windows did not take the backend's shutdown order")
+    except Exception as error:  # noqa: BLE001 -- never a reason not to start
+        log.info("Windows did not take the backend's shutdown order (%s)",
+                 type(error).__name__)
+    return False
+
+
 def main(argv=None):
     protocol_out = proto.isolate_stdout()
     options = parse_args(argv)
@@ -4231,6 +4261,7 @@ def main(argv=None):
     if not runtime.load_ok:
         log.error("conf.json in %s is not valid JSON and was ignored.",
                   config_dir)
+    ask_windows_to_end_last()  # 1.12.3 logs: the UI's stop goes first
     log.info("Bridge %s (protocol %d) starting; config %s%s%s",
              proto.BRIDGE_VERSION, proto.PROTOCOL_VERSION, config_dir,
              " [dev]" if options.dev else "",
