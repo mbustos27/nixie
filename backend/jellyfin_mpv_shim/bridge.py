@@ -1979,13 +1979,14 @@ class Bridge:
                     video, getattr(video, "aid", None),
                     getattr(video, "sid", None),
                     getattr(video, "explicit_tracks", None))
+                sid_before = getattr(video, "sid", None)  # 1.12.3 play
                 try:
                     result = original_set_streams(aid, sid)
                 finally:
                     self._local.tracks_before = outer
                 took = video is not None and pm._video is video
             if took:
-                self._keep_pick(video, aid, sid)    # 1.12.3 play
+                self._keep_pick(video, aid, sid, sid_before)  # 1.12.3 play
             return result
 
         # 1.11 silo (S6): a Silo plan's own stream headers, written to mpv's
@@ -3499,14 +3500,16 @@ class Bridge:
         if applied:
             log.info("Kept track choices applied: %s", ", ".join(applied))
 
-    def _keep_pick(self, video, aid, sid):
+    def _keep_pick(self, video, aid, sid, sid_before=None):
         """The viewer's pick took (``set_streams``): kept for the account and
-        the show (`track_choices.keep_pick`). Never raises."""
+        the show (`track_choices.keep_pick`; ``sid_before``, the subtitle it
+        changed from). Never raises."""
         with self._state_lock:
             mode = self._subtitle_mode
         try:
             kept = track_choices.keep_pick(
-                video, aid, sid, skip_rules.current_account(), mode)
+                video, aid, sid, skip_rules.current_account(), mode,
+                sid_before=sid_before)
         except Exception:
             log.warning("Could not keep the track choice", exc_info=True)
             return

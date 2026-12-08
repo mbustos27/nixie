@@ -189,7 +189,7 @@ the backend to change it.
 | `refresh_stream` | `playSessionId: string` (required) | **1.11.1 silo.** The stream link of the Silo play session `playSessionId` runs out soon: the backend restarts the item playing on it where the viewer is, on a new plan (§7, "A stream link that runs out"). Result `{"restarted": bool}`: `false`, and nothing done, when no Silo item plays on that session. Added in protocol 1 without a version bump. |
 <!-- end 1.11 silo -->
 <!-- 1.12.3 play -->
-| `forget_subtitle_choices` | `serverId: string?`, `userId: string?` (both or neither, as `skip_rules`) | **1.12.3.** The Subtitles mode was changed in Settings: the kept subtitles choices of the account connected (or, before `connect`, of `serverId` and `userId`) go, the profile-wide one and every show's ("Kept track choices" below); each show's kept audio stays. Result `{"forgotten": bool}` (whether any was kept). Without `connect` and without both ids: `not_connected`; a `userId` that is not a Jellyfin id: `bad_args`. Added in protocol 1 without a version bump: an older backend answers `unknown_cmd`. |
+| `forget_subtitle_choices` | `serverId: string?`, `userId: string?` (both or neither, as `skip_rules`) | **1.12.3.** The Subtitles mode or the preferred subtitle language was changed in Settings: the kept subtitles choices of the account connected (or, before `connect`, of `serverId` and `userId`) go, the profile-wide one and every show's ("Kept track choices" below); each show's kept audio stays. Result `{"forgotten": bool}` (whether any was kept). Without `connect` and without both ids: `not_connected`; a `userId` that is not a Jellyfin id: `bad_args`. Added in protocol 1 without a version bump: an older backend answers `unknown_cmd`. |
 <!-- end 1.12.3 play -->
 | `get_state` | — | result = the `state` snapshot (§5). |
 | `shutdown` | — | result `{}`, then the process exits 0 (1 when the 8 s deadline in §3 ran out). |
@@ -212,8 +212,11 @@ Command details:
 - **Kept track choices (1.12.3).** The backend keeps the viewer's own track picks across
   restarts, per account (server and user), in `track-choices.json` in its `--config-dir`
   (Nixie's own data; the backend its only writer). A pick is a `set_audio` or `set_subtitle`
-  that took (or the shim's own menu or bar, in either controls mode); what a start chose by
-  itself is never kept. Two memories: **the subtitles, profile-wide** (turned off, or turned
+  that took (the UI's menu and its C, V and B keys), or the shim's own menu or the fallback
+  bar's track buttons with `set_controls` `"mpv"` (all `set_streams`); what a start chose by
+  itself is never kept. Not kept: with `"mpv"`, uosc's track menu and mpv's own keys (`J`,
+  `v`, `#`) change mpv's track without the shim knowing (its `state` does not follow them
+  either); with `"ui"` mpv's window gets no keys. Two memories: **the subtitles, profile-wide** (turned off, or turned
   on with the language, forced and hearing-impaired flags of that track) and, for an episode,
   **its show's audio and subtitles** (each track by language, display title, position and
   codec, matched against the next episode's streams as the shim's remembered tracks are; used
@@ -222,10 +225,16 @@ Command details:
   starts with its show's kept audio and subtitles, else with the profile-wide subtitles: off
   when they were off, on in that language when the item has a subtitle in it (the one whose
   flags match best, the source's default first among equals), otherwise as before (the
-  server's default from the Subtitles mode). An explicit pick (`play` with both indices) wins
+  server's default from the Subtitles mode). "Off" still starts a forced track, which carries
+  only the lines in another language than the audio's: the source's forced default (the
+  server's default subtitle, or one flagged default, that is forced), else a forced one in the
+  language of the audio that plays; unless the track turned off was itself a forced one, which
+  keeps the forced ones off too, or the `play`'s `subtitleMode` is `None` (the server starts no
+  subtitle at all then, forced included). An explicit pick (`play` with both indices) wins
   over both. A kept subtitles choice holds only under the Subtitles mode it was made under: one
   made under another `subtitleMode` than the `play`'s is dropped (both known), and
-  `forget_subtitle_choices` drops them all when Settings changes the mode. Mute, speed, the
+  `forget_subtitle_choices` drops them all when Settings changes the mode or the preferred
+  subtitle language. Mute, speed, the
   delays, the zoom and the stats panel are not kept. On Silo the same, through the same
   PlaybackInfo indices (§7).
 <!-- end 1.12.3 play -->

@@ -51,6 +51,30 @@ def _streams(subtitles=("eng", "jpn"), audio=("jpn", "eng")):
     return streams
 
 
+def _forced_streams(forced=("jpn", "eng")):
+    """A film with Japanese (1) and English (2) audio, full English (10) and
+    Japanese (11) subtitles, and forced ones (21, 22, ...) in ``forced``."""
+    streams = [{"Index": 0, "Type": "Video", "Codec": "h264"},
+               {"Index": 1, "Type": "Audio", "Language": "jpn"},
+               {"Index": 2, "Type": "Audio", "Language": "eng"},
+               {"Index": 10, "Type": "Subtitle", "Language": "eng",
+                "Codec": "subrip", "DisplayTitle": "English"},
+               {"Index": 11, "Type": "Subtitle", "Language": "jpn",
+                "Codec": "subrip", "DisplayTitle": "Japanese"}]
+    for n, lang in enumerate(forced):
+        streams.append({"Index": 21 + n, "Type": "Subtitle", "Language": lang,
+                        "Codec": "subrip", "IsForced": True,
+                        "DisplayTitle": lang.upper() + " Forced"})
+    return streams
+
+
+def _english_film():
+    """`_forced_streams` with English audio only, and an English forced
+    track (21)."""
+    return [s for s in _forced_streams(forced=("eng",))
+            if not (s["Type"] == "Audio" and s["Language"] == "jpn")]
+
+
 def _index(streams, kind, lang):
     return next(s["Index"] for s in streams
                 if s["Type"] == kind and s.get("Language") == lang)
@@ -196,6 +220,55 @@ class StoreTest(unittest.TestCase):
         self.assertIsNone(self.restart().subtitles(ACCOUNT))
         self.assertTrue(os.path.exists(self.path + ".corrupt"))
 
+    def test_a_read_error_keeps_what_is_kept_and_writes_nothing(self):
+        # the review (1.12.3): one read error (a lock another program held)
+        # was taken for a bad file: every account's choices went, and the
+        # next save wrote only the new one over them
+        other = skip_rules.account_key("S", OTHER_USER)
+        self.store.keep_subtitles(ACCOUNT, SERIES, None, "Default")
+        self.store.keep_subtitles(other, None, None, "Default")
+        with open(self.path, encoding="utf-8") as handle:
+            before = handle.read()
+        reader = self.restart()
+        self.assertIsNotNone(reader.subtitles(ACCOUNT, "Default"))
+        stamp = os.stat(self.path).st_mtime_ns
+        os.utime(self.path, ns=(stamp + 10 ** 9, stamp + 10 ** 9))
+        third = skip_rules.account_key("T", USER)
+        with mock.patch.object(track_choices, "open", create=True,
+                               side_effect=PermissionError(13, "locked")):
+            with self.assertLogs("track_choices", "WARNING"):
+                kept = reader.subtitles(ACCOUNT, "Default")
+            reader.keep_subtitles(third, None, None, "Default")
+        self.assertIsNotNone(kept, "the cache stays")
+        self.assertFalse(os.path.exists(self.path + ".corrupt"))
+        with open(self.path, encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), before, "nothing written over")
+        # read again once it can be: the file's, both accounts
+        fresh = self.restart()
+        self.assertIsNotNone(fresh.subtitles(ACCOUNT, "Default"))
+        self.assertIsNotNone(fresh.subtitles(other, "Default"))
+
+    def test_a_bad_part_drops_only_itself(self):
+        good = skip_rules.account_key("S", OTHER_USER)
+        data = {"version": 1, "accounts": {
+            ACCOUNT: {"subtitles": {"on": False, "mode": "Default", "at": 1},
+                      "shows": ["not", "a", "map"]},
+            good: {"subtitles": {"on": True, "language": "jpn", "at": 1},
+                   "shows": {SERIES: {"audio": {"language": "jpn", "rel": 0},
+                                      "subtitle": "bad"},
+                             "x" * 32: 7}},
+        }}
+        with open(self.path, "w", encoding="utf-8") as handle:
+            json.dump(data, handle)
+        fresh = self.restart()
+        self.assertEqual(fresh.subtitles(ACCOUNT, "Default")["on"], False,
+                         "its profile-wide choice, with its shows dropped")
+        self.assertEqual(fresh.subtitles(good)["language"], "jpn")
+        show = fresh.show(good, SERIES)
+        self.assertEqual((show["audio"]["language"], show["subtitle"]),
+                         ("jpn", None))
+        self.assertFalse(os.path.exists(self.path + ".corrupt"))
+
     def test_the_file_holds_no_title_and_no_address(self):
         streams = _streams()
         described = track_choices.describe(
@@ -321,6 +394,60 @@ class ApplyTest(unittest.TestCase):
                                                   self.store), [])
         self.assertIsNone(video.sid)
 
+    # -- the review (1.12.3, Major): a kept "off" and forced subtitles -------
+
+    def test_off_still_starts_the_sources_forced_default(self):
+        streams = _forced_streams()
+        source_default = 21
+        for series in (None, SERIES):
+            with self.subTest(show=bool(series)):
+                store = TrackChoices()
+                store.keep_subtitles(ACCOUNT, series, None)
+                video = self.video(streams, series=series)
+                video.media_source["DefaultSubtitleStreamIndex"] = \
+                    source_default
+                applied = track_choices.apply_kept(video, ACCOUNT, None,
+                                                   store)
+                self.assertEqual(video.sid, source_default)
+                self.assertTrue(applied[0].endswith("a forced track on"),
+                                applied)
+
+    def test_off_starts_a_forced_one_in_the_audios_language(self):
+        streams = _forced_streams()
+        video = self.video(streams, series=None, aid=2)   # English audio
+        self.store.keep_subtitles(ACCOUNT, None, None)
+        track_choices.apply_kept(video, ACCOUNT, None, self.store)
+        self.assertEqual(video.sid, 22, "the English forced track")
+        video = self.video(streams, series=None, aid=1)   # Japanese audio
+        track_choices.apply_kept(video, ACCOUNT, None, self.store)
+        self.assertEqual(video.sid, 21, "the Japanese forced track")
+
+    def test_off_with_no_forced_track_for_it_is_off(self):
+        streams = _forced_streams(forced=("fre",))
+        video = self.video(streams, series=None, aid=2)
+        self.store.keep_subtitles(ACCOUNT, None, None)
+        self.assertEqual(track_choices.apply_kept(video, ACCOUNT, None,
+                                                  self.store),
+                         ["subtitles off"])
+        self.assertEqual(video.sid, -1)
+
+    def test_off_under_the_mode_none_starts_no_forced_track(self):
+        # the server's "None" starts no subtitle at all, forced included
+        self.store.keep_subtitles(ACCOUNT, None, None, "None")
+        video = self.video(_forced_streams(), series=None, aid=2)
+        track_choices.apply_kept(video, ACCOUNT, "None", self.store)
+        self.assertEqual(video.sid, -1)
+
+    def test_a_forced_track_turned_off_keeps_the_forced_ones_off(self):
+        streams = _forced_streams()
+        for series in (None, SERIES):
+            with self.subTest(show=bool(series)):
+                store = TrackChoices()
+                store.keep_subtitles(ACCOUNT, series, None, forced_off=True)
+                video = self.video(streams, series=series, aid=2)
+                track_choices.apply_kept(video, ACCOUNT, None, store)
+                self.assertEqual(video.sid, -1)
+
 
 class BridgeKeptTest(tb.BridgeCase):
     """Through the bridge: the pick kept, then a restart."""
@@ -436,6 +563,27 @@ class BridgeKeptTest(tb.BridgeCase):
         self.restart_bridge()
         self.assertIsNone(self.play(FILM)[2])
 
+    def test_off_from_a_full_track_still_plays_the_forced_one(self):
+        # the review (1.12.3, Major): after subtitles were turned off once,
+        # every film started without the forced track that translates its
+        # foreign-language lines
+        self.streams[FILM] = _english_film()
+        self.play(FILM)
+        self.pick_subtitle(10)              # full English on
+        self.pick_subtitle(-1)              # then off (C)
+        self.restart_bridge()
+        self.assertEqual(self.play(FILM)[2], 21,
+                         "the English forced track (English audio)")
+        self.assertEqual(self.play(EP1)[2], -1, "a show with none: off")
+
+    def test_off_from_a_forced_track_keeps_it_off(self):
+        self.streams[FILM] = _english_film()
+        self.play(FILM)
+        self.pick_subtitle(21)              # the forced one
+        self.pick_subtitle(-1)              # turned off
+        self.restart_bridge()
+        self.assertEqual(self.play(FILM)[2], -1)
+
     def test_a_play_under_another_mode_drops_it(self):
         self.play(FILM)
         self.pick_subtitle(-1)
@@ -484,6 +632,39 @@ class SiloKeptTest(tbs.SiloBridgeCase):
         # another profile of the same Silo has none
         self.assertIsNone(self.store.subtitles(
             skip_rules.account_key("S", OTHER_USER), None))
+
+    def test_on_in_a_language_and_a_shows_pick_on_silo(self):
+        # the review (1.12.3): SiloKeptTest covered only "off"
+        self.assertTrue(self.connect_silo()["ok"])
+        account = skip_rules.account_key("S", tbs.USER)
+        streams = _streams(subtitles=("eng", "jpn"), audio=("jpn", "eng"))
+        jpn_audio = _index(streams, "Audio", "jpn")
+        eng_subs = _index(streams, "Subtitle", "eng")
+        picked = TrackVideo(EP1, streams, aid=jpn_audio, sid=eng_subs)
+        self.bridge._keep_pick(picked, jpn_audio, eng_subs, -1)
+        self.assertEqual(self.store.subtitles(account, None)["language"],
+                         "eng")
+        # the next episode lists its streams in another order
+        reordered = _streams(subtitles=("jpn", "eng"), audio=("eng", "jpn"))
+        episode = TrackVideo(EP2, reordered)
+        self.bridge._apply_kept(episode)
+        self.assertEqual((episode.aid, episode.sid),
+                         (_index(reordered, "Audio", "jpn"),
+                          _index(reordered, "Subtitle", "eng")))
+        # a film (no show): on in English, which it has
+        film_streams = _streams(subtitles=("fre", "eng"))
+        film = TrackVideo(FILM, film_streams, series=None)
+        self.bridge._apply_kept(film)
+        self.assertEqual(film.sid, _index(film_streams, "Subtitle", "eng"))
+
+    def test_off_on_silo_keeps_a_forced_track(self):
+        self.assertTrue(self.connect_silo()["ok"])
+        picked = TrackVideo(EP1, _streams(), sid=-1)
+        self.bridge._keep_pick(picked, None, -1,
+                               _index(_streams(), "Subtitle", "eng"))
+        film = TrackVideo(FILM, _english_film(), series=None)
+        self.bridge._apply_kept(film)
+        self.assertEqual(film.sid, 21)
 
 
 class PlayArgsTest(unittest.TestCase):

@@ -259,7 +259,7 @@ backend's config directory:
 
 | What | Kept when | Applied |
 |------|-----------|---------|
-| subtitles on/off, profile-wide (with the language and the forced/SDH flags of the track turned on) | any pick through `set_streams` (the UI's menu and C, the shim's own menu) | a play with no choice of its show's: off, or on in that language when the title has it; else the Subtitles mode as before |
+| subtitles on/off, profile-wide (with the language and the forced/SDH flags of the track turned on) | any pick through `set_streams` (the UI's menu and C, V, the shim's own menu, the fallback bar's buttons; not uosc's track menu or mpv's own keys, which the shim never hears) | a play with no choice of its show's: off (but a forced track: the source's forced default, else a forced one in the audio's language; none when the track turned off was forced), or on in that language when the title has it; else the Subtitles mode as before |
 | a show's audio and subtitles | the same, on an episode | the show's next first item, re-matched by `track_choices.rank` (as `_rank_stream`); only while `remember_audio_track`/`remember_subtitle_track` are on |
 
 Where it sits in the chain: the bridge's `play` wrapper, on the play's
@@ -271,5 +271,6 @@ never kept: only what the viewer changes mid-play is. A restart
 
 A kept subtitle choice is the Subtitles mode's exception: the `play` names
 the profile's mode (`subtitleMode`) and a choice made under another one is
-dropped; Settings sends `forget_subtitle_choices` when the mode changes there
+dropped; Settings sends `forget_subtitle_choices` when the mode or the
+preferred subtitle language changes there
 (the audio per show stays). Tests: `tests/test_track_choices.py`.

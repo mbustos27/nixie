@@ -5,10 +5,11 @@ namespace FluentFin.Core.Mpv;
 /// <summary>
 /// 1.12.3 play (the owner: "save subtitles on/off between program restarts"): the mpv backend keeps the viewer's track picks
 /// across restarts, per profile, in Nixie's own data (docs/BRIDGE.md §4, "Kept track choices"); it is their only writer. A
-/// kept subtitles choice is the Subtitles mode's exception, so when Settings changes the mode the account's kept subtitles
-/// go (<c>forget_subtitle_choices</c>): the backend is started for it if it is not running (no mpv, no sign-in of its own:
-/// the account is named by the server's and the user's ids, no token), as for the skip rules. Should that fail, the next
-/// play still drops them, as it names the mode (<see cref="BridgePlayRequest.SubtitleMode"/>).
+/// kept subtitles choice is the Subtitles mode's exception, so when Settings changes the mode or the preferred subtitle
+/// language the account's kept subtitles go (<c>forget_subtitle_choices</c>): the backend is started for it if it is not
+/// running (no mpv, no sign-in of its own: the account is named by the server's and the user's ids, no token), as for the
+/// skip rules. Should that fail after a change of the mode, the next play still drops them, as it names the mode
+/// (<see cref="BridgePlayRequest.SubtitleMode"/>); a change of the language alone is not seen there.
 /// </summary>
 public static class KeptTrackChoices
 {

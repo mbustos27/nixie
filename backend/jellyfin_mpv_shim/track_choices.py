@@ -136,6 +136,61 @@ def by_language(kept, source):
     return None if best is None else best[1]
 
 
+def _audio_language(source, aid):
+    """The language of the audio that plays: ``aid``, else the source's
+    default audio, else its first."""
+    audio = _streams(source, "Audio")
+    for index in (aid, (source or {}).get("DefaultAudioStreamIndex")):
+        if index is None:
+            continue
+        for stream in audio:
+            if stream.get("Index") == index:
+                return _language(stream.get("Language"))
+    return _language(audio[0].get("Language")) if audio else None
+
+
+def forced_track(source, aid=None):
+    """1.12.3 play (the review): the forced subtitle a kept "off" still
+    starts with -- a forced track carries only the lines in another language
+    than the audio's (a film's alien or foreign speech), which "subtitles
+    off" never meant to hide. The source's forced default (the server's
+    default subtitle, or a track flagged default, that is forced), else a
+    forced one in the language of the audio that plays (``aid``). Its
+    Index, or None."""
+    forced = [s for s in _streams(source, "Subtitle")
+              if s.get("IsForced") is True]
+    if not forced:
+        return None
+    default = (source or {}).get("DefaultSubtitleStreamIndex")
+    for stream in forced:
+        if stream.get("Index") == default:
+            return stream.get("Index")
+    for stream in forced:
+        if stream.get("IsDefault") is True:
+            return stream.get("Index")
+    language = _audio_language(source, aid)
+    if language:
+        for stream in forced:
+            if _language(stream.get("Language")) == language:
+                return stream.get("Index")
+    return None
+
+
+#: The Subtitles mode under which the server starts no subtitle at all, not
+#: even a forced one (Jellyfin's ``SubtitlePlaybackMode.None``).
+NO_SUBTITLES_MODE = "None"
+
+
+def _off(video, source, kept, mode=None):
+    """A kept "off" on ``video``: subtitles off, but for a forced track
+    (`forced_track`) unless the one turned off was forced itself
+    (``forcedOff``) or the Subtitles mode is "None", which starts none
+    either. What was applied, for the log."""
+    forced = None if (kept.get("forcedOff") or mode == NO_SUBTITLES_MODE)         else forced_track(source, getattr(video, "aid", None))
+    video.sid = -1 if forced is None else forced
+    return "" if forced is None else ", a forced track on"
+
+
 def _mode_differs(kept, mode):
     """A kept subtitle choice made under another Subtitles mode than ``mode``
     (both known)."""
@@ -147,7 +202,7 @@ def _clean_subtitle(value):
     if not isinstance(value, dict):
         return None
     if value.get("off") is True:
-        out = {"off": True}
+        out = {"off": True, "forcedOff": value.get("forcedOff") is True}
     elif isinstance(value.get("rel"), int) or value.get("language"):
         out = {k: value.get(k) for k in ("language", "title", "codec")}
         out["rel"] = value.get("rel") if isinstance(value.get("rel"), int) \
@@ -173,7 +228,7 @@ def _clean_audio(value):
 
 def _clean_profile(value):
     """The profile-wide subtitles: ``{"on": bool, "language", "forced",
-    "hearingImpaired", "mode", "at"}``, or None."""
+    "hearingImpaired", "forcedOff", "mode", "at"}``, or None."""
     if not isinstance(value, dict) or not isinstance(value.get("on"), bool):
         return None
     return {
@@ -181,6 +236,8 @@ def _clean_profile(value):
         "language": _language(value.get("language")) if value["on"] else None,
         "forced": value.get("forced") is True,
         "hearingImpaired": value.get("hearingImpaired") is True,
+        # turned off from a forced track: the forced ones stay off too
+        "forcedOff": not value["on"] and value.get("forcedOff") is True,
         "mode": value.get("mode") if isinstance(value.get("mode"), str)
         else None,
         "at": value.get("at") if isinstance(value.get("at"), int) else 0,
@@ -188,18 +245,28 @@ def _clean_profile(value):
 
 
 def _clean_account(value):
+    """One account as read from the file, each part on its own: a show (or
+    the profile-wide subtitles) that does not read is dropped, never the
+    account, nor the others (the review, 1.12.3)."""
     if not isinstance(value, dict):
         return None
     shows = {}
-    for series, show in (value.get("shows") or {}).items():
-        if not isinstance(series, str) or not isinstance(show, dict):
+    kept = value.get("shows")
+    for series, show in (kept.items() if isinstance(kept, dict) else ()):
+        try:
+            if not isinstance(series, str) or not isinstance(show, dict):
+                continue
+            audio = _clean_audio(show.get("audio"))
+            subtitle = _clean_subtitle(show.get("subtitle"))
+        except Exception:
             continue
-        audio = _clean_audio(show.get("audio"))
-        subtitle = _clean_subtitle(show.get("subtitle"))
         if audio or subtitle:
             shows[series] = {"audio": audio, "subtitle": subtitle}
-    return {"subtitles": _clean_profile(value.get("subtitles")),
-            "shows": shows}
+    try:
+        subtitles = _clean_profile(value.get("subtitles"))
+    except Exception:
+        subtitles = None
+    return {"subtitles": subtitles, "shows": shows}
 
 
 def _latest(show):
@@ -218,6 +285,10 @@ class TrackChoices:
         self._lock = threading.RLock()
         self._accounts = {}
         self._stamp = None
+        #: The file could not be read just now (not its content: the disk,
+        #: a lock another program holds): what is in memory is kept, and
+        #: nothing is written over the file until a read works again.
+        self._unread = False
 
     # -- disk --------------------------------------------------------------
 
@@ -226,26 +297,34 @@ class TrackChoices:
             return
         try:
             stamp = os.stat(self.path).st_mtime_ns
-        except OSError:
+        except FileNotFoundError:
             if self._stamp is not None:
                 self._accounts = {}     # deleted underneath us
             self._stamp = None
+            self._unread = False
+            return
+        except OSError:
+            self._could_not_read()
             return
         if stamp == self._stamp:
+            self._unread = False
             return
         try:
             with open(self.path, "r", encoding="utf-8") as handle:
-                data = json.load(handle)
+                text = handle.read()
+        except OSError:
+            # the review (1.12.3): a read error is not a bad file: the
+            # choices in memory stay, and the next save would have written
+            # only them over every account's
+            self._could_not_read()
+            return
+        self._unread = False
+        try:
+            data = json.loads(text)
             accounts = data.get("accounts") if isinstance(data, dict) \
                 else None
             if not isinstance(accounts, dict):
                 raise ValueError("no accounts")
-            self._accounts = {}
-            for key, value in accounts.items():
-                account = _clean_account(value) if isinstance(key, str) \
-                    else None
-                if account is not None:
-                    self._accounts[key] = account
         except Exception:
             log.warning("%s is unreadable; kept track choices start over (a "
                         "copy is kept beside it)", CHOICES_FILE)
@@ -254,11 +333,26 @@ class TrackChoices:
                 os.replace(self.path, self.path + ".corrupt")
             except OSError:
                 pass
-            stamp = None
+            self._stamp = None
+            return
+        self._accounts = {}
+        for key, value in accounts.items():
+            # each account on its own (`_clean_account`)
+            account = _clean_account(value) if isinstance(key, str) \
+                else None
+            if account is not None:
+                self._accounts[key] = account
         self._stamp = stamp
 
+    def _could_not_read(self):
+        if not self._unread:
+            log.warning("%s could not be read just now; the kept track "
+                        "choices in memory are used, and none is saved until "
+                        "it can be", CHOICES_FILE)
+        self._unread = True
+
     def _save(self):
-        if not self.path:
+        if not self.path or self._unread:
             return
         try:
             from . import durable
@@ -345,17 +439,20 @@ class TrackChoices:
 
     # -- writing -----------------------------------------------------------
 
-    def keep_subtitles(self, account, series, described, mode=None):
+    def keep_subtitles(self, account, series, described, mode=None,
+                       forced_off=False):
         """The viewer turned subtitles off (``described`` None) or on, to the
         stream ``described`` (`describe`): for ``account``, and for the show
-        ``series`` when it is one."""
+        ``series`` when it is one. ``forced_off``: the track turned off was
+        a forced one, so a later start keeps the forced ones off too."""
         if not account:
             return
         now = self._now()
         if described is None:
             profile = {"on": False, "language": None, "forced": False,
-                       "hearingImpaired": False}
-            show = {"off": True}
+                       "hearingImpaired": False,
+                       "forcedOff": bool(forced_off)}
+            show = {"off": True, "forcedOff": bool(forced_off)}
         else:
             profile = {"on": True, "language": described.get("language"),
                        "forced": bool(described.get("forced")),
@@ -479,9 +576,9 @@ def apply_kept(video, account, mode=None, store_=None):
             applied.append("show audio")
         subtitle = show.get("subtitle") if remember_subtitle else None
         if subtitle and subtitle.get("off"):
-            video.sid = -1
+            applied.append("show subtitles off" + _off(video, source,
+                                                       subtitle, mode))
             subtitles_decided = True
-            applied.append("show subtitles")
         elif subtitle:
             match = rank(subtitle, source, "Subtitle")
             if match is not None:
@@ -491,8 +588,8 @@ def apply_kept(video, account, mode=None, store_=None):
     if not subtitles_decided:
         kept = store_.subtitles(account, mode)
         if kept and not kept["on"]:
-            video.sid = -1
-            applied.append("subtitles off")
+            applied.append("subtitles off" + _off(video, source, kept,
+                                                  mode))
         elif kept:
             match = by_language(kept, source)
             if match is not None:
@@ -501,10 +598,12 @@ def apply_kept(video, account, mode=None, store_=None):
     return applied
 
 
-def keep_pick(video, aid, sid, account, mode=None, store_=None):
+def keep_pick(video, aid, sid, account, mode=None, store_=None,
+              sid_before=None):
     """The viewer's pick on ``video`` (``set_streams``' ``aid``/``sid``, each
     None when not changed), once it took: kept for the account and the
-    show. Returns what was kept, for the log."""
+    show. ``sid_before``: the subtitle it changed from (a forced one turned
+    off keeps the forced ones off). Returns what was kept, for the log."""
     if video is None or not account:
         return []
     store_ = store_ or store()
@@ -513,8 +612,13 @@ def keep_pick(video, aid, sid, account, mode=None, store_=None):
     kept = []
     if sid is not None and getattr(video, "sid", None) == sid:
         if sid == -1:
-            store_.keep_subtitles(account, series, None, mode)
-            kept.append("subtitles off")
+            was = describe(source, sid_before, "Subtitle") \
+                if sid_before is not None and sid_before != -1 else None
+            forced_off = bool(was and was.get("forced"))
+            store_.keep_subtitles(account, series, None, mode,
+                                  forced_off=forced_off)
+            kept.append("subtitles off" + (", forced too" if forced_off
+                                           else ""))
         else:
             described = describe(source, sid, "Subtitle")
             if described is not None:
