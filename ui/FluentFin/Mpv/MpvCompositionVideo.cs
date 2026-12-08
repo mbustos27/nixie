@@ -43,6 +43,9 @@ public sealed partial class MpvCompositionVideo(ILogger<MpvCompositionVideo> log
 	/// <summary>Extra mpv options after the defaults (the test harness: <c>ao=null</c>).</summary>
 	public IReadOnlyList<(string Name, string Value)> ExtraOptions { get; init; } = [];
 
+	/// <summary>devlogs (2026-12-06): this run's log level; what the core asks mpv for follows it when it next starts (an installed run's: warn).</summary>
+	public Core.LogDetail LogDetail { get; init; } = Core.LogDetail.Installed;
+
 	/// <summary>The core ended by itself (UI thread when a page is attached, else the core's event thread).</summary>
 	public event Action? CoreLost;
 
@@ -97,7 +100,7 @@ public sealed partial class MpvCompositionVideo(ILogger<MpvCompositionVideo> log
 			}
 
 			ended?.Dispose(TimeSpan.FromSeconds(1));
-			var core = MpvInProcessCore.Create(logger, configDirectory, [.. display, ("d3d11-composition-size", size), .. ExtraOptions]);
+			var core = MpvInProcessCore.Create(logger, configDirectory, [.. display, ("d3d11-composition-size", size), .. ExtraOptions], LogDetail.Current);
 			lock (_lock)
 			{
 				if (!_disposed)

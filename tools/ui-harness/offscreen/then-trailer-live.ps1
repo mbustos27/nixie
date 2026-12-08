@@ -23,7 +23,7 @@ Say "trailer live ($tlPhase): plays $($tlPlays -join ', '); blocked candidates $
 
 function TL-Log([double]$Since) {
     @(Get-ChildItem (Join-Path $DataDir 'Logs') -Filter 'log*.txt' -ErrorAction SilentlyContinue | ForEach-Object {
-        Get-Content -LiteralPath $_.FullName -Encoding utf8 | Where-Object { $_ -match '^(\S+ \S+ [+-]\d\d:\d\d) \[(INF|WRN)\] \[trailer\] (.*)$' } | ForEach-Object {
+        Get-Content -LiteralPath $_.FullName -Encoding utf8 | ForEach-Object { $_ -replace ' \{[\w.-]+ t\d+\}$', '' } | Where-Object { $_ -match '^(\S+ \S+ [+-]\d\d:\d\d) \[(INF|WRN)\] \[trailer\] (.*)$' } | ForEach-Object {
             $tlWhen = [DateTimeOffset]::MinValue
             if ([DateTimeOffset]::TryParse(($_ -split ' \[(INF|WRN)\] ')[0], [ref]$tlWhen) -and $tlWhen.ToUnixTimeMilliseconds() / 1000.0 -ge $Since) { ($_ -split '\[trailer\] ', 2)[1] }
         }

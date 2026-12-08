@@ -189,6 +189,29 @@ $seen = @($partsRuns | ForEach-Object { $_.'fixture-parts: the parts it was give
 T 'a part selector set in the caller''s shell is left out of the jobs; -JobEnv gives one' ($seen[0] -eq "parts ''" -and $seen[1] -eq "parts 'bsN'") ($seen -join ' / ')
 T 'Windows'' own variables (SystemRoot, LOCALAPPDATA, USERPROFILE) still reach every job' (@($partsRuns | Where-Object { $_."fixture-parts: Windows' own variables reach it".ok }).Count -eq 2) ''
 
+# 12b. (devlogs, the review's Minor) the app's log level is each check's own: NIXIE_LOG_LEVEL on this PC (the owner's has it
+# for the user, which the blanking above leaves alone; here also in this process) never reaches a job unless its entry's Env
+# or -JobEnv sets it. Without the fix this fails on a PC with it set for the user, as the owner's is
+$levels = Write-Manifest 'levels' "@{ Checks = @( @{ Id = 'fixture-level'; $fixture; Themes = @('Classic') }, @{ Id = 'fixture-level-env'; $fixture; Themes = @('Classic'); Env = @{ NIXIE_LOG_LEVEL = 'verbose' } } ) }"
+$levelSaved = @($env:NIXIE_LOG_LEVEL, $env:SEAGLASS_LOG_LEVEL)
+$env:NIXIE_LOG_LEVEL = 'debug'; $env:SEAGLASS_LOG_LEVEL = 'debug'
+try {
+    $levelRun = Invoke-Gate @('-ManifestDir', $levels, '-Exe', (Join-Path $devDir 'Nixie.exe'), '-Out', (Join-Path $Out 'levels-a'), '-Python', $Python)
+    $null = Invoke-Gate @('-ManifestDir', $levels, '-Exe', (Join-Path $devDir 'Nixie.exe'), '-Out', (Join-Path $Out 'levels-b'), '-Python', $Python, '-Checks', 'fixture-level', '-JobEnv', 'NIXIE_LOG_LEVEL=info')
+}
+finally {
+    foreach ($p in @(@('NIXIE_LOG_LEVEL', $levelSaved[0]), @('SEAGLASS_LOG_LEVEL', $levelSaved[1]))) {
+        if ($null -eq $p[1]) { Remove-Item "Env:$($p[0])" -ErrorAction SilentlyContinue } else { Set-Item "Env:$($p[0])" $p[1] }
+    }
+}
+$levelSeen = @(foreach ($r in @(@('levels-a', 'fixture-level'), @('levels-a', 'fixture-level-env'), @('levels-b', 'fixture-level'))) {
+        $j = Join-Path $Out "$($r[0])\runs\$($r[1])\Classic\result.json"
+        if (Test-Path $j) { (Get-Content $j -Raw | ConvertFrom-Json).checks."$($r[1]): the log level it was given".detail } else { 'no result' }
+    })
+T 'NIXIE_LOG_LEVEL (and SEAGLASS_LOG_LEVEL) set on this PC never reaches a job; an entry''s Env or -JobEnv gives one' (
+    $levelSeen[0] -eq "log level '' ''" -and $levelSeen[1] -eq "log level 'verbose' ''" -and $levelSeen[2] -eq "log level 'info' ''" -and
+    $levelRun.Text -match "the app's log level is each check's own") ($levelSeen -join ' / ')
+
 # 13. (the review's Minor) drive.ps1's Check: a later PASS of a name never replaces its FAIL (the function itself, run here)
 $dAst = [System.Management.Automation.Language.Parser]::ParseFile([IO.Path]::GetFullPath($Drive), [ref]$tokens, [ref]$errors)
 $checkFn = $dAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Check' }, $true) | Select-Object -First 1
@@ -333,6 +356,20 @@ $lkGot = if ($lkFns[1] -and $lkFns[2]) {   # (an older script has no Lk-Logs: it
 } else { @() }
 T 'leak check: its "[leak]" lines come from every log since Nixie started (the midnight rollover), none from before' (
     $lkGot.Count -eq 2 -and $lkGot[0] -eq 3 -and $lkGot[1] -eq 'CollectionPage 1, HomePage 1') "navigations $($lkGot[0]) (want 3), last line '$($lkGot[1])'"
+
+# devlogs (2026-12-06): a detailed run (every harness run: --data-dir) ends each line of the app's log with " {Class tN}"; the
+# readers that compare a line's end drop it first (sign-out, leak, CK-Log and its users such as the gate's trailer check)
+$dlFn = Get-FunctionText $BackScript 'Bk-SignOutLetGo'
+$dlSo = if ($dlFn) { & { . ([scriptblock]::Create($dlFn)); @(Bk-SignOutLetGo @($soLines | ForEach-Object { "$_ {NavigationService t1}" })) } } else { @() }
+$dlData = Join-Path $Out 'detailed-logs'
+New-Item -ItemType Directory -Force (Join-Path $dlData 'Logs') | Out-Null
+$dlStamp = (Get-Date).AddMinutes(1).ToString('yyyy-MM-dd HH:mm:ss.fff zzz')
+[IO.File]::WriteAllText((Join-Path $dlData 'Logs\log20261206.txt'), ("$dlStamp [DBG] [nav] HomePage (null, New) {App t1}`r`n" +
+    "$dlStamp [INF] [leak] live pages: CollectionPage 1, HomePage 1 {LeakWatch t1}`r`n$dlStamp [INF] [trailer] theatre closed {TrailerTheatre t1}`r`n"))
+$dlLk = & { $DataDir = $dlData; $script:ui = [pscustomobject]@{ StartTime = (Get-Date).AddMinutes(-10) }; foreach ($f in @($lkFns | Where-Object { $_ })) { . ([scriptblock]::Create($f)) }; Lk-LastLine }
+$dlCk = @(& { $DataDir = $dlData; . ([scriptblock]::Create((Get-FunctionText (Join-Path $repo 'tools\ui-harness\offscreen\chord-keys.ps1') 'CK-Log'))); CK-Log 0 '^\[trailer\] ' })
+T 'detailed logs: a line''s " {Class tN}" never reaches a reader (sign-out, leak, CK-Log)' (
+    $dlSo.Count -eq 2 -and $dlSo[0] -like '*the shell went' -and $dlLk -eq 'CollectionPage 1, HomePage 1' -and $dlCk.Count -eq 1 -and $dlCk[0] -eq '[trailer] theatre closed') "sign-out $($dlSo.Count) (want 2), leak '$dlLk', CK-Log '$($dlCk -join ' | ')'"
 
 # 27. (1.8.1, BH-181-M1) drive.ps1's end of run: a line in the app's log of an exception that reached XAML's last handler, or of
 # a failed index read, stamped after the run began, fails the run; one before it doesn't; a gate check that expects one by

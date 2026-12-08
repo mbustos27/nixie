@@ -13,7 +13,7 @@ $gcCap = 1000
 $gcBig = @($fixture.big) | Where-Object { $_ -and $_.count } | Select-Object -First 1
 function Gc-Lines([string]$Pattern) {
     @(Get-ChildItem (Join-Path $DataDir 'Logs') -Filter 'log*.txt' -ErrorAction SilentlyContinue | Sort-Object Name | ForEach-Object {
-            Get-Content -LiteralPath $_.FullName -Encoding utf8 -ErrorAction SilentlyContinue | Where-Object { $_ -match $Pattern }
+            Get-Content -LiteralPath $_.FullName -Encoding utf8 -ErrorAction SilentlyContinue | ForEach-Object { $_ -replace ' \{[\w.-]+ t\d+\}$', '' } | Where-Object { $_ -match $Pattern }
         })
 }
 if (-not $gcBig -or $gcBig.count -le $gcCap) { Check "${gcId}: the fake server has a library past the cap (FAKESERVER_BIG_LIBRARY over $gcCap)" $false "$(if ($gcBig) { $gcBig.count } else { 'none' })"; return }

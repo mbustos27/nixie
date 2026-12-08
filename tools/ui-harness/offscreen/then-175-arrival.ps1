@@ -25,12 +25,12 @@ function Ar-Focus { $f = [OffscreenUi]::Focused($script:hwnd, $script:ui.Id); if
 function Ar-LogLines([int]$From) {
     $file = Get-ChildItem (Join-Path $DataDir 'Logs') -Filter 'log*.txt' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if (-not $file) { return @() }
-    @(Get-Content -LiteralPath $file.FullName -Encoding utf8 | Select-Object -Skip $From | Where-Object { $_ -match '\[focus\] CollectionsPage' } |
+    @(Get-Content -LiteralPath $file.FullName -Encoding utf8 | ForEach-Object { $_ -replace ' \{[\w.-]+ t\d+\}$', '' } | Select-Object -Skip $From | Where-Object { $_ -match '\[focus\] CollectionsPage' } |
         ForEach-Object { ($_ -replace '^\S+ \S+ \S+ \[\w+\] ', '').Trim() })
 }
 function Ar-LogCount {
     $file = Get-ChildItem (Join-Path $DataDir 'Logs') -Filter 'log*.txt' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-    if ($file) { @(Get-Content -LiteralPath $file.FullName -Encoding utf8).Count } else { 0 }
+    if ($file) { @(Get-Content -LiteralPath $file.FullName -Encoding utf8 | ForEach-Object { $_ -replace ' \{[\w.-]+ t\d+\}$', '' }).Count } else { 0 }
 }
 
 foreach ($arW in $arWidths) {

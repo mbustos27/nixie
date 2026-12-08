@@ -16,7 +16,7 @@ function Fl-Priv { try { $p = Get-Process -Id ([int]$flMe.ProcessId); $p.Refresh
 function Fl-Live {
     $file = Get-ChildItem (Join-Path $DataDir 'Logs') -Filter 'log*.txt' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if (-not $file) { return '' }
-    $hit = Select-String -LiteralPath $file.FullName -Pattern '\[leak\] live pages: (.*)$' -ErrorAction SilentlyContinue | Select-Object -Last 1
+    $hit = Select-String -LiteralPath $file.FullName -Pattern '\[leak\] live pages: (.*?)(?: \{[\w.-]+ t\d+\})?$' -ErrorAction SilentlyContinue | Select-Object -Last 1
     if ($hit) { $hit.Matches[0].Groups[1].Value.Trim() } else { '' }
 }
 # the film pages alive (MoviePage, DriveInMoviePage, CinematicMoviePage, EditorialMoviePage)

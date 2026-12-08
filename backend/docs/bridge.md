@@ -6,13 +6,46 @@ repository root (`../docs/BRIDGE.md` from `backend/`), protocol 1, and is
 not repeated here; this file is how the shim implements it, and what it
 switches off to do so.
 
-    <venv>\Scripts\python.exe -I -m jellyfin_mpv_shim.bridge --config-dir DIR [--log-file PATH] [--dev]
+    <venv>\Scripts\python.exe -I -m jellyfin_mpv_shim.bridge --config-dir DIR [--log-file PATH] [--log-level debug|verbose] [--dev]
 
 `--config-dir` defaults to `%LOCALAPPDATA%\FluentFinMpv\mpv-backend\`
 (`~/.config/FluentFinMpv/mpv-backend` elsewhere): its own `conf.json`,
 `mpv.conf`, `input.conf`, scripts and shader packs, never shared with a
 standalone shim or an upstream FluentFin install. `--log-file` is written
-fresh each start, in addition to stderr. `--dev` adds `play_file`.
+in addition to stderr; each start moves the last one to `.1` (up to `.5`,
+`keep_earlier_logs`: the current file first, the older ones only if that
+worked), or appends when another backend still has it open, and one run's
+file takes only WARNING and up from 45 MB and nothing from 50 MB
+(`CappedFileHandler`). `--log-level` (a detailed UI log; never read from the
+environment) puts the file at DEBUG and asks mpv for `v`, never `debug`
+(FFmpeg's request headers), through `_apply_log_detail`, never saved to
+`conf.json`; the `mpv` logger's lines lose every URL's query and header
+value (`RedactingFormatter`, `redact_mpv`); stderr keeps
+the user's level, and `QUIET_LOGGERS` keeps the apiclient's headers and
+bodies and urllib3's query strings out. FFmpeg's own lines of a broken
+transfer (`ffmpeg: https: Will reconnect at N ...`, a premature end, an HTTP
+error) keep their byte offset; any other `ffmpeg: Name: value` line loses its
+value. `--dev` adds `play_file`.
+
+Every run watches playback (`playback_stalls`, attached to each mpv the
+player builds, the in-process one over its pipe too): time-pos still for 2 s
+or more while playing (not paused, not seeking, past the start) is a
+`[stall]` Warning naming its kind (waiting on the stream, a stuck picture, a
+decoder or output hang), the cache's facts and the play's stream warnings
+(counted from the last play's end, so a retry while the file opens is in
+it), once more at 15 s, and an Information line when it moves again, with
+what was done in the minute after. A seek not finished after 15 s is a
+stall too (mpv keeps `seeking` on until playback restarts; measured: a seek
+during a silence waited all of it), its end said when playback restarts. A
+look that came late (a sleep, a slow answer) or a fast speed may move
+time-pos by up to the time passed times the speed; after a gap of 4 s the
+2 s start again. Only the external backend (jsonipc) is
+watched: a read from the watch's thread racing python-mpv's terminate()
+would crash the standalone shim. Logs only: it changes nothing. Measured
+(2026-12-06): the in-process
+libmpv 0.42's curl stream never times out a connection that goes silent
+(not with `network-timeout` either), while the CI mpv's FFmpeg http
+reconnects after its 60 s `network-timeout`.
 
 Code: `jellyfin_mpv_shim/bridge.py` (process, threads, commands),
 `bridge_protocol.py` (framing, validation, redaction, translations -- no shim

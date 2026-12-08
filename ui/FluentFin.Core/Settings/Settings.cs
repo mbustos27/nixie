@@ -58,6 +58,9 @@ public interface ISettings
 	bool HomeLetterKeysOff { get; set; }
 	// END 1.5 fixes
 
+	/// <summary>devlogs: see <see cref="SettingKeys.DetailedLogs"/>.</summary>
+	bool DetailedLogs { get; set; }
+
 	// 1.6 player
 	/// <summary>1.6: see <see cref="SettingKeys.QualityAtHome"/>.</summary>
 	Mpv.QualityChoice QualityAtHome { get; set; }
@@ -136,6 +139,12 @@ public partial class Settings(ILocalSettingsService localSettingsService, MediaP
 		set => localSettingsService.SaveSetting(SettingKeys.HomeLetterKeysOff, value);
 	}
 	// END 1.5 fixes
+
+	public bool DetailedLogs
+	{
+		get => localSettingsService.ReadSetting(SettingKeys.DetailedLogs);
+		set => localSettingsService.SaveSetting(SettingKeys.DetailedLogs, value);
+	}
 
 	// 1.6 player
 	public Mpv.QualityChoice QualityAtHome

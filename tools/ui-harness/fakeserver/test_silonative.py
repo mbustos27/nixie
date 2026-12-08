@@ -1041,6 +1041,89 @@ class PlaybackTests(Native):
         self.call("/api/v2/auth/logout", "POST", token=pair["access_token"])
         self.problem(self.media(url), 401, "invalid_token")
 
+    # devlogs (2026-12-06, the stall watch): a stream that breaks mid-file
+    def fault_log(self, want):
+        """The faulty stream's log entries, once ``want`` of them holds (each is written when its response ends; up to 5 s)."""
+        deadline = time.monotonic() + 5
+        while True:
+            with open(os.path.join(self.tmp, "out", "requests.jsonl"), encoding="utf-8") as f:
+                entries = [json.loads(line) for line in f if line.strip()]
+            found = [e for e in entries if e.get("route") == "native-stream" and (e.get("report") or {}).get("range_from") is not None]
+            if want(found) or time.monotonic() > deadline:
+                return found
+            time.sleep(0.1)
+
+    def test_the_stream_fault_is_a_setting_the_harness_and_a_runs_start_can_set(self):
+        good = {"kind": "silent", "at_s": 12, "for_s": 35}
+        self.addCleanup(self.srv.silo.__setitem__, "native_stream_fault", self.srv.silo.get("native_stream_fault"))
+        status, answer, _ = self.call("/__harness/silo", "POST", {"native_stream_fault": good}, host="127.0.0.1")
+        self.assertEqual((200, good), (status, answer["native_stream_fault"]))
+        for bad in ({"kind": "slow"}, {"kind": "close", "at_s": -1}, {"kind": "close", "every": 3}, "silent"):
+            self.assertEqual(400, self.call("/__harness/silo", "POST", {"native_stream_fault": bad}, host="127.0.0.1")[0], bad)
+        self.assertEqual(200, self.call("/__harness/silo", "POST", {"native_stream_fault": None}, host="127.0.0.1")[0])
+        self.assertTrue(server.stream_fault_ok({"kind": "close", "at_s": 12, "for_s": 25}))
+        self.assertIn("native_stream_fault", server.SILO_DEFAULTS, "FAKESERVER_SILO takes only the defaults' names")
+
+    def test_a_stream_that_goes_silent_mid_file_keeps_its_connection_and_then_sends_the_rest(self):
+        self.modes(native_stream_fault={"kind": "silent", "at_s": 120, "for_s": 1.5})
+        url = self.start()["playback_plan"]["stream"]["url"]
+        with open(self.srv.media["path"], "rb") as f:
+            whole = f.read()
+        at = len(whole) * 120 // 600
+        conn = http.client.HTTPConnection("127.0.0.1", self.srv.port, timeout=15)
+        conn.request("GET", url, headers={"Host": "localhost:%d" % self.srv.port})
+        r = conn.getresponse()
+        got, gaps, last = b"", [], time.monotonic()
+        while True:
+            chunk = r.read1(65536)
+            if not chunk:
+                break
+            now = time.monotonic()
+            gaps.append((now - last, len(got)))
+            last = now
+            got += chunk
+        conn.close()
+        self.assertEqual(whole, got)
+        gap, before = max(gaps)
+        self.assertGreaterEqual(gap, 1.3)
+        self.assertEqual(at, before)            # the silence began at the fault's byte
+        entry = [e for e in self.fault_log(lambda f: any(e["report"].get("fault") == "silent" for e in f))
+                 if e["report"].get("fault") == "silent"][-1]["report"]
+        self.assertEqual(("silent", at), (entry["fault"], entry["fault_at"]))
+        self.assertGreaterEqual(entry["silent_until"] - entry["silent_from"], 1.4)
+        # once: the next read is whole at once
+        t0 = time.monotonic()
+        self.assertEqual((200, whole), self.media(url)[:2])
+        self.assertLess(time.monotonic() - t0, 1.0)
+
+    def test_a_stream_that_closes_mid_file_answers_again_only_after_its_quiet_time(self):
+        self.modes(native_stream_fault={"kind": "close", "at_s": 120, "for_s": 1.5})
+        url = self.start()["playback_plan"]["stream"]["url"]
+        with open(self.srv.media["path"], "rb") as f:
+            whole = f.read()
+        at = len(whole) * 120 // 600
+        conn = http.client.HTTPConnection("127.0.0.1", self.srv.port, timeout=15)
+        conn.request("GET", url, headers={"Host": "localhost:%d" % self.srv.port})
+        r = conn.getresponse()
+        self.assertEqual(len(whole), int(r.getheader("Content-Length")))
+        with self.assertRaises(http.client.IncompleteRead) as cut:
+            r.read()
+        conn.close()
+        self.assertEqual(whole[:at], cut.exception.partial)
+        t0 = time.monotonic()
+        status, data, hdrs = self.media(url, Range="bytes=%d-" % at)
+        waited = time.monotonic() - t0
+        self.assertEqual((206, whole[at:]), (status, data))
+        self.assertGreaterEqual(waited, 1.0)
+        log = self.fault_log(lambda f: len(f) >= 2 and f[-1]["report"].get("range_from") == at and "fault_wait_ms" in f[-1]["report"])
+        self.assertEqual(("close", at), (log[-2]["report"]["fault"], log[-2]["report"]["fault_at"]))
+        self.assertEqual(at, log[-1]["report"]["range_from"])
+        self.assertGreater(log[-1]["report"]["fault_wait_ms"], 900)
+        # after the quiet time: at once
+        t0 = time.monotonic()
+        self.assertEqual(206, self.media(url, Range="bytes=0-9")[0])
+        self.assertLess(time.monotonic() - t0, 1.0)
+
     def test_a_progressive_remux_answers_from_the_start_whatever_the_range(self):
         self.modes(native_delivery="server_remux_progressive")
         url = self.start()["playback_plan"]["stream"]["url"]

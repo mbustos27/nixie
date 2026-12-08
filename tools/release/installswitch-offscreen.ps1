@@ -49,7 +49,7 @@ $marker = Join-Path $Out '.nixie-upgrade-test'
 [IO.File]::WriteAllText($marker, "made by tools\release\upgrade-test-sandbox.ps1 (stood in for by installswitch-offscreen.ps1)`r`n", [Text.UTF8Encoding]::new($false))
 
 function Get-UpdateLines([string]$LogDir) {
-    @(Get-ChildItem $LogDir -Filter 'log*.txt' -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -ErrorAction SilentlyContinue } |
+    @(Get-ChildItem $LogDir -Filter 'log*.txt' -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -ErrorAction SilentlyContinue | ForEach-Object { $_ -replace ' \{[\w.-]+ t\d+\}$', '' } } |
         Where-Object { $_ -match '\[update\]' })
 }
 
