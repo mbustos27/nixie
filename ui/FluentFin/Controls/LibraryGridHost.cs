@@ -244,11 +244,16 @@ internal sealed class LibraryGridHost
 
 		if (hadFocus)
 		{
-			_page.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+			Services.UiDispatch.Enqueue(_page.DispatcherQueue, "the library's first card after a new order", () => // 1.12.3: through the guard
 			{
+				if (App.IsClosing || _page.XamlRoot is null)
+				{
+					return;
+				}
+
 				_repeater.UpdateLayout();
 				_grid.FocusIndex(0, FocusState.Keyboard);
-			});
+			}, Microsoft.UI.Dispatching.DispatcherQueuePriority.Low);
 		}
 	}
 
@@ -262,14 +267,17 @@ internal sealed class LibraryGridHost
 		}
 
 		_viewQueued = true;
-		_page.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+		// 1.12.3 (the close crash, 0xc000027b): through the guard, and nothing once Nixie is closing: a big library's page that came
+		// as the window closed queued this pass, which read a card's ActualHeight in the teardown (E_UNEXPECTED) and ended the app
+		var queued = Services.UiDispatch.Enqueue(_page.DispatcherQueue, "the library's letter in view", () =>
 		{
 			_viewQueued = false;
-			if (!_vm.IsLoading)
+			if (!_vm.IsLoading && !App.IsClosing && _page.XamlRoot is not null)
 			{
 				_vm.ShowingFrom(ShownIndex());
 			}
-		});
+		}, Microsoft.UI.Dispatching.DispatcherQueuePriority.Low);
+		_viewQueued = queued;
 	}
 
 	/// <summary>Where the user is: the card the keyboard is on while it is in view (a jump's M title, not the L titles before it on its row), else the first card in view.</summary>
