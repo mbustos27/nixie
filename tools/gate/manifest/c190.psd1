@@ -30,7 +30,8 @@
         Kind     = 'script'
         Script   = 'tools\gate\checks\4-rows.ps1'
         Args     = @{ Sizes = 'max,1280x720'; Pages = 'collections'; Depth = 'quick'; RowsPerPage = 0 }
-        Env      = @{ FAKESERVER_FRANCHISES190 = '1'; FAKESERVER_BIG_LIBRARY = '25000'; RG_WAIT_ROW = 'Categories' }
+        # 1.12.3: NIXIE_HARNESS_MONITOR: "max" is the 2560 monitor's, simulated where the PC lacks it (run-offscreen.ps1 -Monitor)
+        Env      = @{ FAKESERVER_FRANCHISES190 = '1'; FAKESERVER_BIG_LIBRARY = '25000'; RG_WAIT_ROW = 'Categories'; NIXIE_HARNESS_MONITOR = '2560x1392' }
         Themes   = 'all'
         Sizes    = 'none'
         Dev      = $true

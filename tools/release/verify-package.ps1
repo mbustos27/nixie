@@ -84,6 +84,7 @@ $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $windowsPath = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\Wbem;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
 
 $results = [ordered]@{}
+. (Join-Path $PSScriptRoot 'dev-hooks.ps1')
 function Check([string]$Name, [bool]$Ok, [string]$Detail = '') {
     $results[$Name] = [ordered]@{ ok = $Ok; detail = $Detail }
     Write-Host ("{0} {1}{2}" -f $(if ($Ok) { 'PASS' } else { 'FAIL' }), $Name, $(if ($Detail) { ": $Detail" }))
@@ -124,6 +125,11 @@ Check 'the release has no VLC or Flyleaf libraries (libvlc\, FFMpeg\)' (-not (Te
 $slimGone = @('System.Windows.Forms.dll', 'Microsoft.VisualBasic.Forms.dll') | Where-Object { Test-Path (Join-Path $app $_) }
 $appTopFiles = @(Get-ChildItem $app -File).Count
 Check 'slim: no Windows Forms/Visual Basic assemblies, and app\ has at most 510 files at its top' ($slimGone.Count -eq 0 -and $appTopFiles -le 510) "$appTopFiles files at the top of app\$(if ($slimGone) { '; present: ' + ($slimGone -join ', ') })"
+# Nixie 1.12.2: the off-screen harness's simulated monitor (ui\FluentFin\Services\HarnessMonitor.cs, NIXIE_HARNESS_WORKAREA) is never
+# in a release package: FluentFin.csproj leaves the file out of a FluentFinMpvRelease build, so app\Nixie.dll carries neither the
+# variable's name (a string literal, UTF-16) nor the type's (UTF-8)
+$devHookTraces = @(Find-DevHookTraces (Join-Path $app 'Nixie.dll'))
+Check 'dev hooks: app\Nixie.dll has no simulated-monitor hook (no NIXIE_HARNESS_WORKAREA, no HarnessMonitor)' ($devHookTraces.Count -eq 0) $(if ($devHookTraces) { 'found: ' + ($devHookTraces -join ', ') } else { 'none found' })
 # libmpv\ as its BUILD-MANIFEST.txt lists it, and no libdvdcss (DVD decryption): at most the stub of it, which the manifest
 # marks (its owner says "stub" and is no MSYS2 package; tools\release\libmpv_check.py is_stub)
 $libmpvPkg = Join-Path $app 'libmpv'

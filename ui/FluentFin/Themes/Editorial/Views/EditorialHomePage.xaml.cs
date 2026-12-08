@@ -95,6 +95,9 @@ public sealed partial class EditorialHomePage : Page
 		};
 		HeroDetails.CloseRequested += (_, _) => CloseHeroDetails(returnFocus: true);
 		HeroDetails.UpRequested += (_, _) => HeroDetailsButton.Focus(FocusState.Keyboard);
+		HeroTile.SizeChanged += (_, _) => FitHeroWords(); // (its width wraps the words; a narrow window makes it lower)
+		// Nixie 1.12.3 (rows, step 5): the hero tile is Home's hero (HeroKeys): whole when the keyboard reaches it, Down to the genres
+		HeroKeys.Attach(HeroTile, HeroDown.Nearest);
 		SizeChanged += (_, e) => Layout(e.NewSize.Width);
 		// Nixie 1.4.0 (bug hunt m6): the view model outlives the page ("Choose a look" hands it to the new theme's Home): listen
 		// only while shown. Subscribed in the constructor, the old page kept listening, and its notice timer closed the new
@@ -252,6 +255,7 @@ public sealed partial class EditorialHomePage : Page
 		HeroLeftRun.Text = left;
 		HeroOverview.Text = dto.Overview?.Trim() ?? "";
 		HeroOverview.Visibility = HeroOverview.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+		FitHeroWords();
 		HeroImage.Source = ItemArtworkConverters.Backdrop(dto, 1280);
 		var resume = ItemLabels.ResumePosition(dto) is not null && dto.Type is not (BaseItemDto_Type.Series or BaseItemDto_Type.Season);
 		HeroPlayText.Text = resume ? "Resume" : "Play";
@@ -264,6 +268,38 @@ public sealed partial class EditorialHomePage : Page
 		{
 			HeroDetails.Item = _hero;
 		}
+	}
+
+	/// <summary>
+	/// Nixie 1.12.3 (rows, step 5): the hero's words in as few lines as its tile needs (<see cref="EditorialHome.HeroFit"/>), so
+	/// its buttons always show: a long title on two lines over a two-line overview left them below the tile's edge.
+	/// </summary>
+	private void FitHeroWords()
+	{
+		if (HeroTile.Visibility != Visibility.Visible || HeroTile.ActualWidth <= 0)
+		{
+			return; // (fitted when the tile gets its size)
+		}
+
+		var overview = HeroOverview.Text.Length > 0;
+		var width = HeroTile.ActualWidth;
+		var step = EditorialHome.HeroFit(
+			at =>
+			{
+				FitHeroLines(at, overview);
+				HeroWords.Measure(new Windows.Foundation.Size(width, double.PositiveInfinity));
+				return HeroWords.DesiredSize.Height; // (its margins included)
+			},
+			HeroTile.Height);
+		FitHeroLines(step, overview);
+	}
+
+	private void FitHeroLines(int step, bool overview)
+	{
+		var (title, lines) = EditorialHome.HeroFitLines(step);
+		HeroTitle.MaxLines = title;
+		HeroOverview.MaxLines = Math.Max(1, lines);
+		HeroOverview.Visibility = overview && lines > 0 ? Visibility.Visible : Visibility.Collapsed;
 	}
 
 	private void UpdateHeroFavorite()

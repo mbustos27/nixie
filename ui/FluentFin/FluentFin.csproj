@@ -136,6 +136,16 @@
 		<AssemblyMetadata Include="FluentFinMpvRelease" Value="true" />
 	</ItemGroup>
 
+	<!-- Nixie 1.12.2: the off-screen harness's simulated monitor (Services\HarnessMonitor.cs, NIXIE_HARNESS_WORKAREA) is never in
+	     a release package's build: the file is left out and MainWindow's call compiled out (NIXIE_RELEASE).
+	     tools\release\verify-package.ps1 checks app\Nixie.dll for the variable's name. -->
+	<PropertyGroup Condition="'$(FluentFinMpvRelease)' == 'true'">
+		<DefineConstants>$(DefineConstants);NIXIE_RELEASE</DefineConstants>
+	</PropertyGroup>
+	<ItemGroup Condition="'$(FluentFinMpvRelease)' == 'true'">
+		<Compile Remove="Services\HarnessMonitor.cs" />
+	</ItemGroup>
+
 	<!-- 1.7 trending: the Trakt Client ID, in a release build only. tools\release\build-release.ps1 sets the environment
 	     variable FluentFinTraktClientId for the publish alone (from NIXIE_TRAKT_CLIENT_ID, else NIXIE_LIVE_TRAKT_CLIENT_ID);
 	     it is never on a command line or in a file of the repository. Core\Outside\TraktClientId reads it back. -->

@@ -56,7 +56,9 @@ param(
     [int]$CloseSeconds = 20,
     # sg-qa (1.5): a local QA Jellyfin server's URL (run-offscreen.ps1 -QaServer): tools\qa-servers\qaproxy.py stands in
     # for the fake server (the same request log and /__harness/ endpoints) in front of it
-    [string]$QaUpstream
+    [string]$QaUpstream,
+    # Nixie 1.12.2: the simulated monitor's work area run-offscreen.ps1 asked a dev build for (NIXIE_HARNESS_WORKAREA), or 'real'
+    [string]$Monitor = 'real'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -165,7 +167,29 @@ function Test-AppLogFailures([string]$Logs, [double]$Since, [string]$GateId) {
 # monitor went away (or a monitor dropped off since it was last seen shown), the run says so in drive.log and in
 # result.json's display.events, restores the window and goes on; the checks keep whatever they found. A minimize nothing
 # like that explains is left alone: Shot's refusal fails the run.
-$script:display = [ordered]@{ monitors = @([OffscreenUi]::Monitors()); window_monitor = $null; events = New-Object System.Collections.ArrayList }
+$script:display = [ordered]@{ monitors = @([OffscreenUi]::Monitors()); window_monitor = $null; window = $null; events = New-Object System.Collections.ArrayList }
+# Nixie 1.12.2 (the simulated 2K monitor): the window's size as the run got it, maximised, and whether that is the work area -Monitor
+# asked a dev build for (NIXIE_HARNESS_WORKAREA; a release package keeps the real monitor's): the first start's in result.json
+# (display.window), each start's in drive.log
+function Get-WindowSizeNote {
+    $asked = if ($Monitor -and $Monitor -ne 'real') { $Monitor } else { $null }
+    # maximised (the app maximises at start), or made the simulated monitor's maximise by the dev build (a normal window whose
+    # client area is the work area asked: Windows keeps a maximised window inside a smaller monitor)
+    [void](Wait-Until { $w = [OffscreenUi]::WindowGeometry($script:hwnd); if ($w[4] -or ($asked -and "$($w[2])x$($w[3])" -eq $asked)) { $true } } -Seconds 3 -PollMs 100)
+    # maximised at another size: the hook's turn (it acts on the UI thread's next pass), a second at most (a release package never does)
+    if ($asked) { [void](Wait-Until { $w = [OffscreenUi]::WindowGeometry($script:hwnd); if ("$($w[2])x$($w[3])" -eq $asked) { $true } } -Seconds 1 -PollMs 100) }
+    $g = [OffscreenUi]::WindowGeometry($script:hwnd)
+    $got = "$($g[2])x$($g[3])"
+    $simulated = [bool]$asked -and -not $g[4] -and $got -eq $asked
+    [ordered]@{ outer = "$($g[0])x$($g[1])"; client = $got; maximised = [bool]$g[4]; simulated = $simulated; dpi = $g[5]; monitor = [OffscreenUi]::MonitorOf($script:hwnd)
+        asked = $(if ($asked) { $asked } else { 'real' }); as_asked = $(if ($asked) { $got -eq $asked -and ([bool]$g[4] -or $simulated) } else { $null }) }
+}
+function Format-WindowSizeNote($Note) {
+    "{0} (client {1}{2}, {3} dpi) on {4}; {5}" -f $Note.outer, $Note.client, $(if ($Note.simulated) { ', a normal window as the simulated monitor''s maximise' } elseif ($Note.maximised) { ', maximised' } else { '' }), $Note.dpi, $Note.monitor,
+        $(if ($Note.asked -eq 'real') { 'the real monitor (no simulated one asked)' }
+          elseif ($Note.as_asked) { "the simulated $($Note.asked) work area asked: got it" }
+          else { "the simulated $($Note.asked) work area asked: NOT got (a release package, or a build without the hook, keeps the real monitor's)" })
+}
 $script:shownSeen = $null     # when the window was last seen shown (epoch s), and its monitor then
 $script:shownMonitor = $null
 # the Kernel-PnP removals of monitors since a time (epoch s): "HH:mm:ss.fff DISPLAY\..."; none when the log has none or is unreadable
@@ -821,6 +845,23 @@ function Start-App([string]$Timing) {
     $script:shownSeen = Get-Epoch; $script:shownMonitor = [OffscreenUi]::MonitorOf($script:hwnd)
     if (-not $script:display.window_monitor) { $script:display.window_monitor = $script:shownMonitor }
     Say "window after $($timings[$Timing]) ms, on $($script:shownMonitor) (monitors: $($script:display.monitors -join '; '))"
+    # Nixie 1.12.2 (the rows review): NIXIE_HARNESS_ON_MONITOR=smallest maximises the window on the PC's smallest monitor (a
+    # 1920 x 1080 one beside the 2560): a dev build's simulated monitor is then bigger than the display, the window past the
+    # display's edge, as when the 2560 monitor is off. Only this run's window moves; the display's settings are never touched.
+    if ($env:NIXIE_HARNESS_ON_MONITOR -eq 'smallest') {
+        $small = [OffscreenUi]::SmallestWorkArea()
+        if ($small) {
+            [OffscreenUi]::MaximizeAt($script:hwnd, $script:ui.Id, $small[0] + 40, $small[1] + 40)
+            [void](Wait-Until { if ([OffscreenUi]::MonitorOf($script:hwnd) -ne $script:shownMonitor) { $true } } -Seconds 3 -PollMs 100)
+            $script:shownSeen = Get-Epoch; $script:shownMonitor = [OffscreenUi]::MonitorOf($script:hwnd)
+            $script:display.window_monitor = $script:shownMonitor
+            Say "window moved to the smallest monitor (NIXIE_HARNESS_ON_MONITOR=smallest; its work area $($small[2])x$($small[3]) at $($small[0]),$($small[1])), maximised there: on $($script:shownMonitor)"
+        } else { Say "NIXIE_HARNESS_ON_MONITOR=smallest: the PC has one monitor; the window stays on it" }
+    }
+    # Nixie 1.12.2: the size it opened at (maximised), and whether that is the simulated monitor's
+    $sizeNote = Get-WindowSizeNote
+    if (-not $script:display.window) { $script:display.window = $sizeNote }
+    Say "window size: $(Format-WindowSizeNote $sizeNote)"
 }
 
 # a user saved with the run's one saved server, as "Remember me" saves one, so that the next start signs itself in

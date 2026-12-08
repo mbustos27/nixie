@@ -207,6 +207,15 @@ public static class OffscreenUi {
   }
   // the monitor the window is on (a minimized one: where it is restored to); null when it is on none
   public static string MonitorOf(IntPtr h) { return MonitorText(MonitorFromWindow(h, 0)); }
+  // Nixie 1.12.2 (the simulated 2K monitor, run-offscreen.ps1 -Monitor): the window's outer width and height, its client area's,
+  // 1 when maximised, and its DPI: what the run's checks got, said in drive.log and result.json (display.window)
+  [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);
+  [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr h);
+  public static int[] WindowGeometry(IntPtr h) {
+    RECT r, c; GetWindowRect(h, out r); GetClientRect(h, out c);
+    return new[] { r.R - r.L, r.B - r.T, c.R - c.L, c.B - c.T, IsZoomed(h) ? 1 : 0, (int)GetDpiForWindow(h) };
+  }
   static string Device(string monitor) { return string.IsNullOrEmpty(monitor) ? "" : monitor.Split(' ')[0]; }
   // why the window is minimized, when a monitor explains it; null otherwise (not minimized, or minimized by something else: the
   // app, a test's own minimize, and then the run's checks say so). lastMonitor: the window's monitor when it was last seen
@@ -225,6 +234,26 @@ public static class OffscreenUi {
   public static bool Restore(IntPtr main, int pid) {
     if (ProcessOf(main) != (uint)pid) throw new InvalidOperationException("not FluentFin's window");
     return ShowWindow(main, 9);
+  }
+  // Nixie 1.12.2 (rows review; drive.ps1's NIXIE_HARNESS_ON_MONITOR=smallest): FluentFin's window restored, placed at x, y and
+  // maximised there, on the monitor that holds x, y (SWP_NOZORDER | SWP_NOACTIVATE; only this run's window)
+  public static void MaximizeAt(IntPtr main, int pid, int x, int y) {
+    if (ProcessOf(main) != (uint)pid) throw new InvalidOperationException("not FluentFin's window");
+    ShowWindow(main, 9);
+    SetWindowPos(main, IntPtr.Zero, x, y, 1200, 800, 0x0004 | 0x0010);
+    ShowWindow(main, 3);
+  }
+  // the work area of the PC's smallest monitor (by area; on a tie the rightmost): left, top, width, height; null with one monitor
+  public static int[] SmallestWorkArea() {
+    var l = new List<int[]>();
+    EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (h, dc, r, d) => {
+      var mi = new MONITORINFOEX { cbSize = Marshal.SizeOf(typeof(MONITORINFOEX)) };
+      if (GetMonitorInfoW(h, ref mi)) l.Add(new[] { mi.rcWork.L, mi.rcWork.T, mi.rcWork.R - mi.rcWork.L, mi.rcWork.B - mi.rcWork.T, (mi.rcMonitor.R - mi.rcMonitor.L) * (mi.rcMonitor.B - mi.rcMonitor.T) });
+      return true;
+    }, IntPtr.Zero);
+    if (l.Count < 2) return null;
+    l.Sort((a, b) => a[4] != b[4] ? a[4].CompareTo(b[4]) : b[0].CompareTo(a[0]));
+    return new[] { l[0][0], l[0][1], l[0][2], l[0][3] };
   }
 
   public static string Shot(IntPtr main, int pid, string file) {

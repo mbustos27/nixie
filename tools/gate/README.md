@@ -116,7 +116,23 @@ Dot-source it from a `then` script in `tools\gate\checks\`: `. (Join-Path $PSScr
 - `Get-GateSizes`: GATE_SIZES as a list (`max` = maximised: 2560 x 1392 on a 2560 x 1440 monitor); `gate` = 1280x720 and
   max. A page check runs at those two; everything else at one size (`Sizes = 'none'`).
 - `Set-GateSize <'WxH'|'max'>`: the window restored and sized (or maximised) and the layout settled; returns
-  `@{ W; H; Dpi; Label }` (its client size and DPI), which the check names in its detail.
+  `@{ W; H; ClientW; ClientH; Dpi; Max; Simulated; Label }`, which the check names in its detail.
+- **The simulated 2K monitor (1.12.2; the owner: "just simulate 2k"):** `run-offscreen.ps1 -Monitor 2560x1392` (or
+  `NIXIE_HARNESS_MONITOR`; the default is `real` since 1.12.3, when it stopped being on for every run) asks a dev build for that
+  work area (`NIXIE_HARNESS_WORKAREA`). The entries that need the size ask for it in their `Env` (`rows`, `rows190`, `monitor2k`). Its hook
+  (`ui\FluentFin\Services\HarnessMonitor.cs`) makes every maximise that misses the work area (a 1920 x 1080 display, the only
+  one with the monitors off) a normal window whose client area is exactly the work area, at the monitor's corner: Windows
+  keeps a maximised window inside its monitor whatever `WM_GETMINMAXINFO` answers. So `rows`, `rows190` and `monitor2k` run
+  at the 2560 monitor's size at `max` whatever the PC's displays are, and the display's settings are never touched.
+  `Get-GateWindowState` counts that window as maximised (`Simulated`). Each run says the size it got (drive.log's "window
+  size:" line, result.json's `display.window`), and the gate's report adds it to each job (`window` in gate.json). A
+  release package carries none of it (the file is left out of its build; `tools\release\verify-package.ps1` scans
+  `app\Nixie.dll`); the `monitor2k` check (Dev) fails when a dev build doesn't get the size, on each smaller monitor that's on,
+  or at a DPI other than 96 (a scaled display lays the same pixels out narrower), and checks that past such a display's
+  right edge UI Automation still counts the cards as on screen and a click (the pointer hook) still lands. The simulated
+  window is 2576 x 1400 (a normal window: no top border); maximised on the real 2560 monitor it is 2576 x 1408; the client
+  area is 2560 x 1392 either way. `NIXIE_HARNESS_ON_MONITOR=smallest` (drive.ps1) maximises a run's window on the PC's
+  smallest monitor, so the simulated monitor is used as with the 2560 monitor off.
 - `Invoke-GateLiveResize [-Steps 6]`: the window's size dragged through several sizes in a row without waiting (a live
   resize), then back where it was.
 - `Get-GateTheme`: the run's theme.

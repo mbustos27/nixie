@@ -46,6 +46,38 @@ $rgSize = ''
 $rgPage = ''
 $rgArrowShots = @{}
 
+# 1.12.3 (the rows review: "posted wheel and tilt fail on the season page", 12-05's runs with the window on the 1920 side monitor):
+# WinUI takes a posted wheel (wheel, tilt, Shift+wheel) only in a window that covers the run's desktop's pointer, which nothing
+# moves from 0,0: probed 2026-12-08 on build3, Home's Up next tilted on the primary monitor with the simulated 2K window and with
+# the real one, and on the left monitor with neither (wp-left-hook, wp-left-real). Keys, Tab, the D-pad, the shoulders, drag and
+# the arrows (the pointer hook's) worked there. Where the window was moved away from the pointer (NIXIE_HARNESS_ON_MONITOR) those
+# three inputs say n/t with the reason instead of failing; the gate never moves the window
+if (-not ('RgPointer' -as [type])) {
+    Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public static class RgPointer {
+  [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
+  [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
+  [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT p);
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+  // null when the window covers the run's desktop's pointer (0,0 when it can't be read); else where each is
+  public static string Away(IntPtr h) {
+    POINT p; RECT r;
+    if (!GetCursorPos(out p)) { p.X = 0; p.Y = 0; }
+    if (!GetWindowRect(h, out r)) return null;
+    return p.X >= r.L && p.X < r.R && p.Y >= r.T && p.Y < r.B ? null
+      : string.Format("the pointer at {0},{1}, the window at {2},{3} to {4},{5}", p.X, p.Y, r.L, r.T, r.R, r.B);
+  }
+}
+"@
+}
+function Rg-WheelAway([string]$Name, [string]$What) {
+    $away = [RgPointer]::Away($script:hwnd)
+    if ($away) { Rg-Record $Name $What 'n/t' "a posted wheel isn't taken by a window away from the run's desktop's pointer ($away; the window was moved to another monitor)" }
+    [bool]$away
+}
+
 if (-not ('RgUi' -as [type])) {
     Add-Type -ReferencedAssemblies UIAutomationClient, UIAutomationTypes, WindowsBase, System.Core @"
 using System;
@@ -435,6 +467,7 @@ function Rg-TestKeys([string]$Name, $Row) {
 }
 
 function Rg-TestTilt([string]$Name) {
+    if (Rg-WheelAway $Name 'tilt') { return }
     Rg-Reset $Name
     $r = Rg-Show $Name; if (-not $r) { Rg-Record $Name 'tilt' 'fail' 'row not found'; return }
     $c = Rg-Center $r
@@ -444,6 +477,7 @@ function Rg-TestTilt([string]$Name) {
 }
 
 function Rg-TestShift([string]$Name) {
+    if (Rg-WheelAway $Name 'shift') { return }
     Rg-Reset $Name
     # from the page's top, where the plain wheel is the page's: only a Shift that reached WinUI moves the row
     [void][OffscreenUi]::ScrollPage($script:hwnd, $script:ui.Id, 0); Start-Sleep -Milliseconds 500
@@ -466,6 +500,7 @@ function Rg-TestShift([string]$Name) {
 
 # the plain wheel: the page's while it can move, the row's once it cannot (Nixie 1.7.4)
 function Rg-TestWheel([string]$Name) {
+    if (Rg-WheelAway $Name 'wheel') { return }
     Rg-Reset $Name
     # from the page's top: the page takes the wheel first, while it can
     [void][OffscreenUi]::ScrollPage($script:hwnd, $script:ui.Id, 0); Start-Sleep -Milliseconds 500
@@ -560,6 +595,131 @@ function Rg-TestButtons([string]$Name) {
         $clicks, $endOk, $(if ($b1.Count) { ($b1.Keys -join '+') + ' shown' } else { 'none shown' }), $(if ($away1.Count) { ($away1.Keys -join '+') + ' shown' } else { 'none' }), (Rg-Describe $r))
 }
 
+# Nixie 1.12.2 (rows, the Cinematic hunt's F9): a card cut at the row's left edge, as UI Automation draws the row (a card's
+# rectangle clipped to the row's view): one at the left edge narrower than the row's whole cards. '' for none, $null when it can't
+# be told (no whole card to measure by; cards of different widths) or the row is at its end, where its last card is aligned right
+# and the left edge is the row's own
+function Rg-LeftCut([string]$Name) {
+    $r = Rg-Row $Name
+    if (-not $r -or -not $r.Rect) { return $null }
+    $drawn = @($r.Items | Where-Object { $_.Rect -and -not $_.Off -and $_.Rect.W -gt 0 })
+    $clear = @($drawn | Where-Object { $_.Rect.X -gt $r.Rect.X + 2 -and $_.Rect.R -lt $r.Rect.R - 2 } | ForEach-Object { $_.Rect.W } | Sort-Object)
+    if (-not $clear.Count -or $clear[-1] -gt $clear[0] * 1.25) { return $null }
+    if ((Rg-H $r) -ge 99.5) { return $null }
+    $typical = $clear[[int][Math]::Floor(($clear.Count - 1) / 2)]
+    $cut = @($drawn | Where-Object { $_.Rect.X -le $r.Rect.X + 2 -and $_.Rect.W -lt $typical * 0.95 })
+    if ($cut.Count) { "'$($cut[0].Name -replace ',.*$', '')' $([int]$cut[0].Rect.W) of $([int]$typical) px" } else { '' }
+}
+# Nixie 1.12.2 (rows, F9; the hunter's rowcut.ps1 and arrows.ps1): D-pad Right x9 (or to the row's last card), then Left as many
+# times, from its first card; then the hover arrows right, right, left: after every press no card cut at the row's left edge
+# (the steps and snaps go by whole cards), and back on the first card it stands where it started. Home's rows, every one.
+function Rg-TestEdge([string]$Name) {
+    Rg-Reset $Name
+    $r = Rg-Show $Name; if (-not $r) { Rg-Record $Name 'edge' 'fail' 'row not found'; return }
+    if (Rg-InView $r (Rg-Last $r)) { Rg-Record $Name 'edge' 'fits' "the last item in view at rest; $(Rg-Describe $r)"; return }
+    if (-not (Rg-FocusFirst $Name)) { Rg-Record $Name 'edge' 'fail' 'no item of the row takes the keyboard'; return }
+    $bad = New-Object System.Collections.Generic.List[string]
+    $told = 0
+    $n = [Math]::Min(9, [Math]::Max(1, $r.Count - 1))
+    for ($i = 0; $i -lt 2 * $n; $i++) {
+        $right = $i -lt $n
+        Key $(if ($right) { 0xCE } else { 0xCD }); Start-Sleep -Milliseconds 600
+        $cut = Rg-LeftCut $Name
+        if ($null -ne $cut) { $told++ }
+        if ($cut) { $bad.Add("D-pad $(if ($right) { "Right x$($i + 1)" } else { "Left x$($i - $n + 1)" }): $cut") }
+    }
+    # back on the first card, the row at its start (a card the keyboard is on grows about its middle: its left edge moves, so
+    # the row's scroll is what tells)
+    $f = Rg-Focus
+    $r = Rg-Row $Name
+    $first = if ($r) { @($r.Items | Where-Object { $_.Pos -eq 1 }) | Select-Object -First 1 } else { $null }
+    $h = if ($r) { Rg-H $r } else { -2 }
+    $back = $first -and $f -and $f.name -eq $first.Name -and $h -ge 0 -and $h -le 0.5
+    if (-not $back) { $bad.Add("back on the first card: the row at $([Math]::Round($h, 1)) % (0 wanted), focus '$($f.name -replace ',.*$', '')'") }
+    # the hover arrows (the hook's pointer over the row, then its clicks)
+    Rg-Reset $Name
+    $r = Rg-Show $Name
+    $arrows = 0
+    if ($r) {
+        $c = Rg-Center $r
+        [void][RgUi]::Hook($script:hwnd, $script:ui.Id, 4, $c[0], $c[1], 0); Start-Sleep -Milliseconds 500
+        foreach ($way in 'right', 'right', 'left') {
+            $b = @([RgUi]::Buttons($script:hwnd, $script:ui.Id, @("Scroll $Name $way")) | Where-Object { ($_ -split [char]0x1f)[2] -eq '1' }) | Select-Object -First 1
+            if (-not $b) { break }
+            $o = Rg-Rect (($b -split [char]0x1f)[1])
+            [void][RgUi]::Hook($script:hwnd, $script:ui.Id, 1, [int]($o.X + $o.W / 2), [int]($o.Y + $o.H / 2), 0); Start-Sleep -Milliseconds 900
+            $arrows++
+            $cut = Rg-LeftCut $Name
+            if ($null -ne $cut) { $told++ }
+            if ($cut) { $bad.Add("arrow $way (press $arrows): $cut") }
+        }
+    }
+    if (-not $told) { Rg-Record $Name 'edge' 'n/t' "no step could be told (cards of different widths, or every step at the row's end)"; Rg-Reset $Name; return }
+    $verdict = if ($bad.Count) { 'fail' } else { 'pass' }
+    if ($bad.Count) { Shot (Safe-Name "$rgTag-$rgSize-$rgPage-edge-$Name") }
+    Rg-Record $Name 'edge' $verdict "D-pad Right x$n, Left x$n, then $arrows arrow presses: $(if ($bad.Count) { $bad -join '; ' } else { 'no card cut at the left edge, the first card back where it started' })"
+    Rg-Reset $Name
+}
+
+# Nixie 1.12.2 (rows, the Cinematic hunt's F4): Up held from Home's last row ends on the hero, shown: the focused element on
+# screen with a rectangle and the page at its top (the hero whole); then Down, the keyboard's and the D-pad's, goes to a card of
+# Home's top row, on screen. Classic and Cinematic (Home's hero; Drive-in has none, Editorial its own tile).
+function Rg-FocusShown($F) {
+    $v = Rg-View
+    [bool]($F -and $F.rect -and $F.rect[2] -gt 0 -and $F.rect[3] -gt 0 -and $F.rect[1] -ge $v.Y - 1 -and $F.rect[1] + $F.rect[3] -le $v.B + 1)
+}
+function Rg-TestHero {
+    # 1.12.3 (the rows review's Minor): Up held in every theme: the keyboard ends on what tops the page (Classic's and Cinematic's
+    # hero, Drive-in's screen, Editorial's hero tile), drawn whole (a button cut by its tile's edge failed: rows step 5), the page
+    # at its top; then from the right side of the rows, to what is beside the hero (Drive-in's sign, Editorial's Up next) and back
+    $rows = @($script:rgAllRows)
+    if ($rows.Count -lt 2) { Rg-Record '(hero)' 'up held' 'n/t' "Home has $($rows.Count) rows"; return }
+    $last = $rows[-1]; $top = $rows[0]
+    [void](Rg-Show $last)
+    if (-not (Rg-FocusFirst $last)) { Rg-Record '(hero)' 'up held' 'fail' "no card of '$last' takes the keyboard"; return }
+    $ups = $rows.Count + 2
+    Rg-Keys (@(1..$ups) | ForEach-Object { 0x26 }) 40
+    Start-Sleep -Milliseconds 1200
+    $f = Rg-Focus
+    $inRow = $f -and @(Rg-Lists | Where-Object { $_.Name -in $rows -and @($_.Items | Where-Object { $_.Name -eq $f.name }).Count }).Count
+    $shown = (Rg-FocusShown $f) -and $f.rect[3] -ge 24
+    $pageV = [RgUi]::PageV($script:hwnd, $script:ui.Id)
+    $atTop = $pageV -ge 0 -and $pageV -le 0.5
+    Shot (Safe-Name "$rgTag-$rgSize-hero-up")
+    Rg-Record '(hero)' 'up held' $(if ($shown -and -not $inRow -and $atTop) { 'pass' } else { 'fail' }) "Up x$ups at 40 ms from '$last': focus '$($f.name)' at $(if ($f -and $f.rect) { $f.rect -join ',' } else { 'no rectangle' }), on screen $shown, in a row $([bool]$inRow); the page at $([Math]::Round($pageV, 1)) % (the hero whole at its top: $atTop)"
+    foreach ($down in @(@('down', 0x28), @('dpad down', 0xCC))) {
+        Key $down[1]; Start-Sleep -Milliseconds 1000
+        $f = Rg-Focus; $t = Rg-Row $top
+        $onTop = $f -and $t -and @($t.Items | Where-Object { $_.Name -eq $f.name }).Count
+        $shown = Rg-FocusShown $f
+        Rg-Record '(hero)' $down[0] $(if ($onTop -and $shown) { 'pass' } else { 'fail' }) "from the hero: focus '$($f.name)' at $(if ($f -and $f.rect) { $f.rect -join ',' } else { 'no rectangle' }), on '$top' $([bool]$onTop), on screen $shown"
+        # back up onto the hero for the D-pad's turn
+        Key 0x26; Start-Sleep -Milliseconds 1000
+    }
+    # the right side: Right along the last row to a card past three quarters of the window, then Up held and Down back
+    [void](Rg-Show $last)
+    if (-not (Rg-FocusFirst $last)) { Rg-Record '(hero)' 'up held right' 'fail' "no card of '$last' takes the keyboard"; return }
+    $w = Rg-Window
+    for ($i = 0; $i -lt 40; $i++) { $f = Rg-Focus; if ($f -and $f.rect -and $f.rect[0] -ge $w.Left + $w.Width * 0.75) { break }; Key 0x27; Start-Sleep -Milliseconds 150 }
+    $from = $f
+    Rg-Keys (@(1..$ups) | ForEach-Object { 0x26 }) 40
+    Start-Sleep -Milliseconds 1200
+    $f = Rg-Focus
+    $inRow = $f -and @(Rg-Lists | Where-Object { $_.Name -in $rows -and @($_.Items | Where-Object { $_.Name -eq $f.name }).Count }).Count
+    $shown = (Rg-FocusShown $f) -and $f.rect[3] -ge 24
+    Shot (Safe-Name "$rgTag-$rgSize-hero-up-right")
+    Rg-Record '(hero)' 'up held right' $(if ($shown -and -not $inRow) { 'pass' } else { 'fail' }) "Up x$ups at 40 ms from '$($from.name)' at $(if ($from -and $from.rect) { $from.rect -join ',' } else { 'no rectangle' }): focus '$($f.name)' at $(if ($f -and $f.rect) { $f.rect -join ',' } else { 'no rectangle' }), on screen $shown, in a row $([bool]$inRow)"
+    # Down back to the top row (through a list beside the hero first: Drive-in's sign, Editorial's Up next)
+    $downs = 0; $onTop = $false
+    while ($downs -lt 10 -and -not $onTop) {
+        Key 0x28; Start-Sleep -Milliseconds 700; $downs++
+        $f = Rg-Focus; $t = Rg-Row $top
+        $onTop = [bool]($f -and $t -and @($t.Items | Where-Object { $_.Name -eq $f.name }).Count)
+    }
+    $shown = Rg-FocusShown $f
+    Rg-Record '(hero)' 'down right' $(if ($onTop -and $shown) { 'pass' } else { 'fail' }) "Down x$downs from beside the hero: focus '$($f.name)' at $(if ($f -and $f.rect) { $f.rect -join ',' } else { 'no rectangle' }), on '$top' $onTop, on screen $shown"
+}
+
 # one row with every input
 function Rg-TestRow([string]$Name) {
     $r = Rg-Show $Name
@@ -604,6 +764,7 @@ function Rg-PageRows {
     }
     [void][OffscreenUi]::ScrollPage($script:hwnd, $script:ui.Id, 0); Start-Sleep -Milliseconds 400
     $out = @($names)
+    $script:rgAllRows = @($names) # (Nixie 1.12.2: every row of the page, for Home's edge and hero checks)
     # (the item pages' rows all count: the season's strip, its episodes, its cast; the limit is for Home and the like)
     if ($rgPerPage -gt 0 -and $rgPage -notin @('season', 'series', 'season24', 'film')) { $out = @($out | Select-Object -First $rgPerPage) }
     Say "rows174 ($rgTag $rgSize $rgPage): rows $($out -join ' | ')"
@@ -716,7 +877,9 @@ foreach ($rgSize in $rgSizes) {
     if ($rgSize -eq 'max' -and $env:RG_MAX_MIN) {
         $rgMin = $env:RG_MAX_MIN -split 'x'
         $rgPage = '(window)'
-        Rg-Record '(window)' 'size' $(if ($wr.Width -ge [int]$rgMin[0] - 24 -and $wr.Height -ge [int]$rgMin[1] - 24) { 'pass' } else { 'fail' }) "maximised: $([int]$wr.Width) x $([int]$wr.Height) (at least $($env:RG_MAX_MIN) wanted: the 2560 x 1440 monitor)"
+        # Nixie 1.12.2: which monitor gave it: the dev build's simulated one (run-offscreen.ps1 -Monitor), or the real one
+        $rgSim = if ($env:NIXIE_HARNESS_WORKAREA) { "; the simulated $($env:NIXIE_HARNESS_WORKAREA) work area asked (run-offscreen.ps1 -Monitor)" } else { '; the real monitor (no simulated one asked)' }
+        Rg-Record '(window)' 'size' $(if ($wr.Width -ge [int]$rgMin[0] - 24 -and $wr.Height -ge [int]$rgMin[1] - 24) { 'pass' } else { 'fail' }) "maximised: $([int]$wr.Width) x $([int]$wr.Height) (at least $($env:RG_MAX_MIN) wanted: the 2560 x 1440 monitor$rgSim)"
     }
     foreach ($rgPage in $rgPages) {
         try {
@@ -733,7 +896,13 @@ foreach ($rgSize in $rgSizes) {
                 }
                 'cast' { if (Rg-OpenSeason) { Rg-TestCast } else { Rg-Record 'Cast & crew' 'found' 'fail' 'the season page did not open' } }
                 'series' { if (Rg-OpenSeries) { Start-Sleep -Seconds 2; Rg-TestPage } else { Rg-Record '(series)' 'found' 'fail' 'the series page did not open' } }
-                'home' { Open-Nav 'Home'; Start-Sleep -Seconds 4; Rg-TestPage }
+                'home' {
+                    Open-Nav 'Home'; Start-Sleep -Seconds 4; Rg-TestPage
+                    # Nixie 1.12.2 (rows, the Cinematic hunt's F9 and F4): every Home row's left edge; Up held to the hero and back
+                    foreach ($n in @($script:rgAllRows)) { Rg-TestEdge $n; Rg-Save }
+                    [void][OffscreenUi]::ScrollPage($script:hwnd, $script:ui.Id, 0); Start-Sleep -Milliseconds 400
+                    Rg-TestHero
+                }
                 'collections' {
                     Open-Nav 'Collections'; [void](Wait-Ui -Id 'TitleText' -Name 'Collections' -Seconds 20); Start-Sleep -Seconds 6
                     # Nixie 1.9 (c190's rows190): RG_WAIT_ROW names a row a first read of a big library brings (the Categories row

@@ -43,6 +43,7 @@ public sealed partial class CinematicHero : UserControl
 	{
 		CinematicResources.Ensure();
 		InitializeComponent();
+		HeroKeys.Attach(this); // Nixie 1.12.2 (rows, F4): the keyboard on the hero shows it whole; Down to the rows
 		Visibility = Visibility.Collapsed;
 		_timer.Tick += (_, _) =>
 		{
