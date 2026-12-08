@@ -196,7 +196,7 @@ public sealed partial class MpvPlayerControls : UserControl
 			KeepKeyboardWhenBarsHide();
 		}
 		else if (XamlRoot is not null && FocusManager.GetFocusedElement(XamlRoot) is DependencyObject focused
-			&& (e.PropertyName == nameof(MpvControlsViewModel.IsSkipVisible) && Controls is { IsSkipVisible: true } && IsWithin(focused, SkipSegmentButton)
+			&& (e.PropertyName == nameof(MpvControlsViewModel.IsSkipVisible) && Controls is { IsSkipVisible: true } && IsWithin(focused, SkipGroup) // 1.12.3: its X too
 				|| e.PropertyName == nameof(MpvControlsViewModel.IsNextPromptVisible) && Controls is { IsNextPromptVisible: true } && IsWithin(focused, NextPill)
 				|| e.PropertyName == nameof(MpvControlsViewModel.IsCountingDown) && Controls is { IsCountingDown: true } && IsWithin(focused, CancelNextButton)))
 		{
@@ -1263,6 +1263,67 @@ public sealed partial class MpvPlayerControls : UserControl
 	private void OnCancelNextClick(object sender, RoutedEventArgs e) => _ = Controls?.CancelNextCountdown();
 
 	private void OnSkipSegmentClick(object sender, RoutedEventArgs e) => _ = Controls?.SkipSegment();
+
+	// Nixie 1.12.3: the Skip pill's X (a click, Enter or a gamepad's A on it)
+	private void OnSkipHideClick(object sender, RoutedEventArgs e) => HideSkip();
+
+	/// <summary>
+	/// Nixie 1.12.3: Esc (and a gamepad's B, which WinUI hands the page as Esc) with the keyboard on the Skip pill or its X: the pill
+	/// goes for the rest of its segment, as its X does, rather than full screen or the bars. The page asks before its own Esc
+	/// (VideoPlayerPage.OnEscape). False when the keyboard is elsewhere or no pill shows.
+	/// </summary>
+	public bool HideSkipFromKeyboard() =>
+		XamlRoot is not null && FocusManager.GetFocusedElement(XamlRoot) is DependencyObject focused && IsWithin(focused, SkipGroup) && HideSkip();
+
+	/// <summary>
+	/// Nixie 1.12.3: a gamepad's D-pad press (<paramref name="originalKey"/>) to and from the Skip pill while it shows (MpvPlayerKeys,
+	/// PlayerKeyRouter.SkipPad): Up from the player onto the pill, with its focus ring; Right to its X, Left back; Down to the
+	/// player; A on the pill skips, on the X hides. True when the press was the pill's (handled); false when it is what it was
+	/// (the router's arrow, or Space).
+	/// </summary>
+	public bool MoveSkipByPad(int originalKey, PlayerFocus focus)
+	{
+		var focused = XamlRoot is null ? null : FocusManager.GetFocusedElement(XamlRoot) as DependencyObject;
+		var place = focused is not null && IsWithin(focused, SkipHideButton) ? SkipPadPlace.X
+			: focused is not null && IsWithin(focused, SkipSegmentButton) ? SkipPadPlace.Pill
+			: focus == PlayerFocus.Player ? SkipPadPlace.Player
+			: SkipPadPlace.Elsewhere;
+		switch (PlayerKeyRouter.SkipPad(originalKey, place, Controls?.IsSkipVisible == true))
+		{
+			case SkipPadMove.ToPill:
+				return SkipSegmentButton.Focus(FocusState.Keyboard);
+			case SkipPadMove.ToX:
+				return SkipHideButton.Focus(FocusState.Keyboard);
+			case SkipPadMove.ToPlayer:
+				Focus(FocusState.Programmatic);
+				return true;
+			case SkipPadMove.Stay:
+				return true;
+			case SkipPadMove.Press when place == SkipPadPlace.X:
+				HideSkip();
+				return true;
+			case SkipPadMove.Press:
+				_ = Controls?.SkipSegment();
+				return true;
+			default:
+				return false;
+		}
+	}
+
+	private bool HideSkip()
+	{
+		var text = Controls?.SkipText;
+		if (Controls?.HideSkip() != true)
+		{
+			return false;
+		}
+
+		App.GetService<ILogger<MpvPlayerControls>>().LogInformation("[player] the viewer hid \"{Skip}\" for the rest of its part", text);
+		Announce($"{text} hidden. S still skips it.", "SkipHidden");
+		return true;
+	}
+
+	public string HideSkipName(string skipText) => MpvControlsViewModel.HideSkipNameFor(skipText);
 
 	private void OnFullScreenClick(object sender, RoutedEventArgs e) => Controls?.ToggleFullScreen();
 

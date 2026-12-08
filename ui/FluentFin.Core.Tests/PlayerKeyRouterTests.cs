@@ -352,6 +352,70 @@ public sealed class PlayerKeyRouterTests
 		}
 	}
 
+	/// <summary>
+	/// Nixie 1.12.3 (the Skip pill's X with a gamepad): WinUI hands the player the D-pad as the arrows (seek, volume), so the pill
+	/// was out of a gamepad's reach. While it shows, the D-pad's Up from the player puts the keyboard on it, Right and Left move
+	/// between the pill and its X, Down goes back; by the original key only, so the keyboard's arrows still seek and change the
+	/// volume; with no pill, or from a button, the seek bar or a list, the D-pad is what it was.
+	/// </summary>
+	[Fact]
+	public void The_DPad_reaches_the_Skip_pill_and_its_X_while_it_shows()
+	{
+		const int DPadUp = 0xCB, DPadDown = 0xCC, DPadLeft = 0xCD, DPadRight = 0xCE, GamepadA = 0xC3, GamepadB = 0xC4;
+		SkipPadMove Pad(int key, SkipPadPlace place, bool shown = true) => PlayerKeyRouter.SkipPad(key, place, shown);
+
+		// from the player: Up onto the pill; the rest of the D-pad stays the arrows (seek back and on, the volume down)
+		Assert.Equal(SkipPadMove.ToPill, Pad(DPadUp, SkipPadPlace.Player));
+		Assert.Equal(SkipPadMove.None, Pad(DPadDown, SkipPadPlace.Player));
+		Assert.Equal(SkipPadMove.None, Pad(DPadLeft, SkipPadPlace.Player));
+		Assert.Equal(SkipPadMove.None, Pad(DPadRight, SkipPadPlace.Player));
+
+		// on the pill: Right to the X, Down back; Up and Left do nothing (no seek or volume from under the pill)
+		Assert.Equal(SkipPadMove.ToX, Pad(DPadRight, SkipPadPlace.Pill));
+		Assert.Equal(SkipPadMove.ToPlayer, Pad(DPadDown, SkipPadPlace.Pill));
+		Assert.Equal(SkipPadMove.Stay, Pad(DPadUp, SkipPadPlace.Pill));
+		Assert.Equal(SkipPadMove.Stay, Pad(DPadLeft, SkipPadPlace.Pill));
+
+		// on the X: Left back to the pill, Down back to the player
+		Assert.Equal(SkipPadMove.ToPill, Pad(DPadLeft, SkipPadPlace.X));
+		Assert.Equal(SkipPadMove.ToPlayer, Pad(DPadDown, SkipPadPlace.X));
+		Assert.Equal(SkipPadMove.Stay, Pad(DPadRight, SkipPadPlace.X));
+		Assert.Equal(SkipPadMove.Stay, Pad(DPadUp, SkipPadPlace.X));
+
+		// A (WinUI's Space: play and pause) presses the pill or the X with the keyboard on it; from the player it is what it was
+		Assert.Equal(SkipPadMove.Press, Pad(GamepadA, SkipPadPlace.Pill));
+		Assert.Equal(SkipPadMove.Press, Pad(GamepadA, SkipPadPlace.X));
+		Assert.Equal(SkipPadMove.None, Pad(GamepadA, SkipPadPlace.Player));
+		Assert.Equal(SkipPadMove.None, Pad(GamepadA, SkipPadPlace.Elsewhere));
+
+		foreach (var key in new[] { DPadUp, DPadDown, DPadLeft, DPadRight, GamepadA })
+		{
+			foreach (var place in Enum.GetValues<SkipPadPlace>())
+			{
+				Assert.Equal(SkipPadMove.None, Pad(key, place, shown: false)); // no pill: what it was
+			}
+
+			Assert.Equal(SkipPadMove.None, Pad(key, SkipPadPlace.Elsewhere));
+		}
+
+		// the keyboard's arrows, Space and Enter (their original key is theirs) and B (the page's) are never these moves
+		foreach (var key in new[] { Left, Right, Up, Down, Space, Enter, Escape, Tab, GamepadB })
+		{
+			foreach (var place in Enum.GetValues<SkipPadPlace>())
+			{
+				Assert.Equal(SkipPadMove.None, Pad(key, place));
+			}
+		}
+
+		// the page asks with the event's original key, before the router
+		var keys = File.ReadAllText(Path.Combine(RepoRoot, "FluentFin", "Controls", "MpvPlayerKeys.cs"));
+		var ask = keys.IndexOf("view.MoveSkipByPad((int)e.OriginalKey, focus)", StringComparison.Ordinal);
+		Assert.True(ask > 0);
+		Assert.True(ask < keys.IndexOf("var decision = Decide(", StringComparison.Ordinal));
+		var controls = File.ReadAllText(Path.Combine(RepoRoot, "FluentFin", "Controls", "MpvPlayerControls.xaml.cs"));
+		Assert.Contains("PlayerKeyRouter.SkipPad(originalKey, place, Controls?.IsSkipVisible == true)", controls);
+	}
+
 	private static string RepoRoot { get; } = FindRepoRoot();
 
 	private static string FindRepoRoot()

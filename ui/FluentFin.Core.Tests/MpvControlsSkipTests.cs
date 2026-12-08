@@ -261,6 +261,131 @@ public sealed class MpvControlsSkipTests
 		Assert.False(_vm.IsSkipVisible, "nothing plays: nothing to skip");
 	}
 
+	// -- 1.12.3: the pill's X ---------------------------------------------------------------------------------------------
+
+	/// <summary>
+	/// Nixie 1.12.3 (the owner: "skip intro button needs an x to get rid of it"): the X hides the pill for the rest of its
+	/// segment and skips nothing; the backend's next sample of the same offer, and a seek back into it, keep it hidden.
+	/// </summary>
+	[Fact]
+	public async Task The_X_hides_the_pill_for_the_rest_of_its_segment_and_skips_nothing()
+	{
+		PlayingEpisode(positionSeconds: 5);
+		Segments(current: 0);
+		Assert.True(_vm.IsSkipVisible);
+		Assert.Equal("Hide Skip intro", MpvControlsViewModel.HideSkipNameFor(_vm.SkipText));
+
+		Assert.True(_vm.HideSkip());
+
+		Assert.False(_vm.IsSkipVisible);
+		Assert.Empty(_sent);
+		Assert.Equal("0:05", _vm.ElapsedText);
+		Assert.False(_vm.HideSkip(), "nothing shows: nothing to hide");
+
+		// the backend's next samples: the same offer, still hidden
+		Segments(current: 0);
+		Assert.False(_vm.IsSkipVisible);
+
+		// a seek back into the intro (unlike a skipped one, which is offered again), and out of it and back in
+		await _vm.SeekTo(Ticks(3));
+		Assert.False(_vm.IsSkipVisible, "a seek back into the hidden intro");
+		Segments(current: null);
+		await _vm.SeekTo(Ticks(1));
+		Segments(current: 0);
+		Assert.False(_vm.IsSkipVisible, "out of the intro and back in: still that segment");
+
+		// the next segment shows its own pill
+		Segments(current: 1);
+		Assert.True(_vm.IsSkipVisible);
+		Assert.Equal("Skip credits", _vm.SkipText);
+		Assert.Equal("Hide Skip credits", MpvControlsViewModel.HideSkipNameFor(_vm.SkipText));
+		Assert.DoesNotContain(Bridge.Commands.SkipSegment, Commands()); // only the test's own seeks were sent
+	}
+
+	[Fact]
+	public void S_still_skips_a_hidden_segment()
+	{
+		PlayingEpisode(positionSeconds: 5);
+		Segments(current: 0);
+		Assert.True(_vm.HideSkip());
+
+		Assert.True(_vm.HandleKey(MpvControlsViewModel.Keys.S));
+
+		Assert.Equal([Bridge.Commands.SkipSegment], Commands());
+		Assert.Equal("0:20", _vm.ElapsedText);
+		Assert.False(_vm.IsSkipVisible);
+	}
+
+	[Fact]
+	public void Hiding_with_the_setting_off_or_nothing_on_offer_does_nothing()
+	{
+		PlayingEpisode();
+		Assert.False(_vm.HideSkip(), "nothing on offer");
+		Segments(current: null);
+		Assert.False(_vm.HideSkip(), "listed, not on offer");
+
+		_vm.ShowSkipPrompt = false;
+		Segments(current: 0);
+		Assert.False(_vm.HideSkip(), "the setting is off: no pill to hide");
+		_vm.ShowSkipPrompt = true;
+		Assert.True(_vm.IsSkipVisible, "nothing was hidden by it");
+		Assert.Empty(_sent);
+	}
+
+	/// <summary>
+	/// Every episode of a series can start its intro at the same time (the fake server's do): the next episode's intro is a
+	/// segment of its own and shows its pill, and back to an episode later its intro shows again.
+	/// </summary>
+	[Fact]
+	public void The_next_episodes_intro_at_the_same_time_shows_its_own_pill()
+	{
+		PlayingEpisode(positionSeconds: 5);
+		Segments(current: 0);
+		Assert.True(_vm.HideSkip());
+
+		// Next: as the backend writes it, the item, its segments (its intro on offer at once), then the tick's state of it
+		_vm.OnEvent(new BridgeEvent(Bridge.Events.Item, JsonNode.Parse($$"""{"itemId": "{{NextItem}}", "name": "Second", "type": "Episode"}""")));
+		Segments(current: 0, itemId: NextItem);
+		_vm.OnState(new BridgeState { State = Bridge.States.Playing, ItemId = NextItem, DurationTicks = Ticks(600), Queue = new BridgeQueue { ItemIds = [Item, NextItem], Index = 1 } });
+		Assert.True(_vm.IsSkipVisible, "the next episode's intro");
+
+		// Previous: the first episode again, the same order (no state of another item in between to drop what was hidden)
+		_vm.OnEvent(new BridgeEvent(Bridge.Events.Item, JsonNode.Parse($$"""{"itemId": "{{Item}}", "name": "Pilot", "type": "Episode"}""")));
+		Segments(current: 0);
+		Assert.True(_vm.IsSkipVisible, "back to the first episode: its intro shows again");
+		_vm.OnState(new BridgeState { State = Bridge.States.Playing, ItemId = Item, DurationTicks = Ticks(600), Queue = new BridgeQueue { ItemIds = [Item, NextItem], Index = 0 } });
+		Assert.True(_vm.IsSkipVisible);
+	}
+
+	[Fact]
+	public void A_hidden_pill_is_forgotten_when_playback_stops()
+	{
+		PlayingEpisode(positionSeconds: 5);
+		Segments(current: 0);
+		Assert.True(_vm.HideSkip());
+
+		_vm.OnState(new BridgeState { State = Bridge.States.Idle });
+		PlayingEpisode(positionSeconds: 5);
+		Segments(current: 0);
+
+		Assert.True(_vm.IsSkipVisible, "played again: offered again");
+	}
+
+	/// <summary>A refined offer of the same segment (a later end, another source) stays hidden, as on TV.</summary>
+	[Fact]
+	public void A_refined_offer_of_the_hidden_segment_stays_hidden()
+	{
+		PlayingEpisode(positionSeconds: 5);
+		Segments(current: 0);
+		Assert.True(_vm.HideSkip());
+
+		_vm.OnEvent(new BridgeEvent(Bridge.Events.Segments, JsonNode.Parse($$"""
+			{"itemId": "{{Item}}", "segments": [{"type": "Intro", "startTicks": {{Ticks(2)}}, "endTicks": {{Ticks(25)}}, "action": "ask", "source": "chapters"}], "current": 0}
+			""")));
+
+		Assert.False(_vm.IsSkipVisible);
+	}
+
 	// -- Next episode -----------------------------------------------------------------------------------------------------
 
 	[Fact]

@@ -48,6 +48,44 @@ public enum PlayerKeyRoute
 	Swallow,
 }
 
+/// <summary>Nixie 1.12.3: where the keyboard is, as a gamepad's moves to and from the Skip pill see it (<see cref="PlayerKeyRouter.SkipPad"/>).</summary>
+public enum SkipPadPlace
+{
+	/// <summary>Anywhere else: a button of the bars, the seek bar, a list or menu, a text box.</summary>
+	Elsewhere,
+
+	/// <summary>The player itself (<see cref="PlayerFocus.Player"/>).</summary>
+	Player,
+
+	/// <summary>The Skip pill.</summary>
+	Pill,
+
+	/// <summary>The pill's X.</summary>
+	X,
+}
+
+/// <summary>Nixie 1.12.3: what a gamepad's D-pad press does around the Skip pill (<see cref="PlayerKeyRouter.SkipPad"/>).</summary>
+public enum SkipPadMove
+{
+	/// <summary>Not the pill's: the press is what it was (the router's arrow).</summary>
+	None,
+
+	/// <summary>The keyboard onto the pill.</summary>
+	ToPill,
+
+	/// <summary>The keyboard onto the pill's X.</summary>
+	ToX,
+
+	/// <summary>The keyboard back on the player.</summary>
+	ToPlayer,
+
+	/// <summary>Handled, and nothing moves (no seek or volume from under the pill).</summary>
+	Stay,
+
+	/// <summary>A gamepad's A on the pill or its X: that one is pressed (the pill skips, the X hides), not play and pause.</summary>
+	Press,
+}
+
 /// <summary>The router's answer for one key: where it goes and, for the player, what it does.</summary>
 public readonly record struct PlayerKeyDecision(PlayerKeyRoute Route, MpvControlsAction? Action = null)
 {
@@ -116,6 +154,38 @@ public static class PlayerKeyRouter
 		}
 
 		return new PlayerKeyDecision(PlayerKeyRoute.Player, action);
+	}
+
+	private const int GamepadA = 0xC3, GamepadDPadUp = 0xCB, GamepadDPadDown = 0xCC, GamepadDPadLeft = 0xCD, GamepadDPadRight = 0xCE;
+
+	/// <summary>
+	/// Nixie 1.12.3 (the Skip pill's X with a gamepad): WinUI hands the player a D-pad press as an arrow (its original key the
+	/// D-pad's), so in the player the D-pad seeks and changes the volume, and never moved the keyboard: the pill was out of a
+	/// gamepad's reach. While the pill shows: Up from the player puts the keyboard on the pill (it sits above the bar); there
+	/// Right reaches its X and Left comes back; Down from either goes back to the player; the other presses on them do nothing
+	/// (no seek from under the pill). A, which WinUI hands the player as Space (play and pause), presses the pill (skips) or the X
+	/// (hides); B hides from either (the page's B). Everywhere else, and with no pill, the D-pad and A are what they were.
+	/// <paramref name="originalKey"/>: the event's original key, so the keyboard's own arrows and Space never take these moves.
+	/// </summary>
+	public static SkipPadMove SkipPad(int originalKey, SkipPadPlace place, bool skipShown)
+	{
+		if (skipShown && originalKey == GamepadA && place is SkipPadPlace.Pill or SkipPadPlace.X)
+		{
+			return SkipPadMove.Press;
+		}
+
+		if (!skipShown || originalKey is not (GamepadDPadUp or GamepadDPadDown or GamepadDPadLeft or GamepadDPadRight))
+		{
+			return SkipPadMove.None;
+		}
+
+		return place switch
+		{
+			SkipPadPlace.Player => originalKey == GamepadDPadUp ? SkipPadMove.ToPill : SkipPadMove.None,
+			SkipPadPlace.Pill => originalKey switch { GamepadDPadRight => SkipPadMove.ToX, GamepadDPadDown => SkipPadMove.ToPlayer, _ => SkipPadMove.Stay },
+			SkipPadPlace.X => originalKey switch { GamepadDPadLeft => SkipPadMove.ToPill, GamepadDPadDown => SkipPadMove.ToPlayer, _ => SkipPadMove.Stay },
+			_ => SkipPadMove.None,
+		};
 	}
 
 	/// <summary>

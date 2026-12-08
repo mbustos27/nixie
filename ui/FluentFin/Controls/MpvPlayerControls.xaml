@@ -144,6 +144,18 @@
             <Setter Property="VerticalAlignment" Value="Center" />
             <Setter Property="VerticalContentAlignment" Value="Stretch" />
         </Style>
+        <!--
+            Nixie 1.12.3: the Skip pill's X, a 32 glass circle (the compact size) on the prompts' dense fill, so its X reads over
+            any picture as the pill's words do; the transport's template (hover, press and the focus glow)
+        -->
+        <Style x:Key="PlayerPromptCloseStyle" BasedOn="{StaticResource NixiePlayerButtonStyle}" TargetType="Button">
+            <Setter Property="Width" Value="{StaticResource NixieCompactButtonHeight}" />
+            <Setter Property="Height" Value="{StaticResource NixieCompactButtonHeight}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Background" Value="{ThemeResource PlayerPromptFill}" />
+            <Setter Property="Foreground" Value="{ThemeResource PlayerGlassForeground}" />
+            <Setter Property="BorderBrush" Value="{ThemeResource GlassStrokeBrush}" />
+        </Style>
         <!--  the one primary action: play/pause, in the accent, at 60 (the hero exception)  -->
         <Style x:Key="PlayerPlayButton" BasedOn="{StaticResource NixiePlayerPlayButtonStyle}" TargetType="Button" />
 
@@ -342,26 +354,48 @@
                     </Grid>
                 </Grid>
             </Button>
-            <Button
-                x:Name="SkipSegmentButton"
-                AllowFocusOnInteraction="False"
-                AutomationProperties.AcceleratorKey="S"
-                AutomationProperties.Name="{x:Bind Controls.SkipText, Mode=OneWay}"
-                Click="OnSkipSegmentClick"
-                Style="{StaticResource PlayerPromptStyle}"
-                ToolTipService.ToolTip="{x:Bind SkipToolTip(Controls.SkipText, Controls.SkipSourceNote), Mode=OneWay}"
+            <!--
+                Nixie 1.12.3 (the owner: "skip intro button needs an x to get rid of it"): the Skip pill with a small round X on its
+                right, on the prompts' dense fill. The X hides the pill for the rest of its segment and skips nothing
+                (MpvControlsViewModel.HideSkip); Esc or a gamepad's B with the keyboard on the pill or its X does the same
+                (HideSkipFromKeyboard, the page's Esc). Tab reaches the pill, then the X. S still skips while the segment plays.
+            -->
+            <StackPanel
+                x:Name="SkipGroup"
+                Orientation="Horizontal"
+                Spacing="8"
                 Visibility="{x:Bind VisibleIf(Controls.IsSkipVisible), Mode=OneWay}">
-                <StackPanel Orientation="Horizontal" Spacing="10">
-                    <FontIcon
-                        VerticalAlignment="Center"
-                        FontSize="16"
-                        Glyph="&#xEB9D;" />
-                    <TextBlock
-                        x:Name="SkipSegmentText"
-                        VerticalAlignment="Center"
-                        Text="{x:Bind Controls.SkipText, Mode=OneWay}" />
-                </StackPanel>
-            </Button>
+                <Button
+                    x:Name="SkipSegmentButton"
+                    AllowFocusOnInteraction="False"
+                    AutomationProperties.AcceleratorKey="S"
+                    AutomationProperties.Name="{x:Bind Controls.SkipText, Mode=OneWay}"
+                    Click="OnSkipSegmentClick"
+                    Style="{StaticResource PlayerPromptStyle}"
+                    ToolTipService.ToolTip="{x:Bind SkipToolTip(Controls.SkipText, Controls.SkipSourceNote), Mode=OneWay}">
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <FontIcon
+                            VerticalAlignment="Center"
+                            FontSize="16"
+                            Glyph="&#xEB9D;" />
+                        <TextBlock
+                            x:Name="SkipSegmentText"
+                            VerticalAlignment="Center"
+                            Text="{x:Bind Controls.SkipText, Mode=OneWay}" />
+                    </StackPanel>
+                </Button>
+                <Button
+                    x:Name="SkipHideButton"
+                    AllowFocusOnInteraction="False"
+                    AutomationProperties.AcceleratorKey="Escape"
+                    AutomationProperties.HelpText="Hides it without skipping, until the next part. S still skips it."
+                    AutomationProperties.Name="{x:Bind HideSkipName(Controls.SkipText), Mode=OneWay}"
+                    Click="OnSkipHideClick"
+                    Style="{StaticResource PlayerPromptCloseStyle}"
+                    ToolTipService.ToolTip="Hide without skipping (Esc)">
+                    <FontIcon FontSize="12" Glyph="&#xE711;" />
+                </Button>
+            </StackPanel>
         </StackPanel>
 
         <!--

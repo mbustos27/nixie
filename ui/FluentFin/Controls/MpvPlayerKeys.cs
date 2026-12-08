@@ -141,6 +141,13 @@ public static class MpvPlayerKeys
 		// Nixie 1.4.0 (the bug hunt's m1): with a dialog open over the player (F1's sheet, a confirmation) every key is the
 		// dialog's; Escape and F1 close the sheet as before (its own keys, then the window's)
 		var focus = root is not null && HasOpenDialog(root) ? PlayerFocus.Modal : FocusOf(focused, root?.Content);
+		// Nixie 1.12.3: a gamepad's D-pad to and from the Skip pill while it shows (PlayerKeyRouter.SkipPad), by its original key
+		if (videoShown && focus != PlayerFocus.Modal && view.MoveSkipByPad((int)e.OriginalKey, focus))
+		{
+			e.Handled = true;
+			return;
+		}
+
 		var decision = Decide(e.Key, e.KeyStatus.WasKeyDown, videoShown, focus);
 		switch (decision.Route)
 		{
