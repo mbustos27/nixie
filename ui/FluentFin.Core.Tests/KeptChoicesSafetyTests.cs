@@ -10,7 +10,8 @@ namespace FluentFin.Core.Tests;
 
 /// <summary>
 /// Nixie 1.12.3 (the review's Minors on the kept choices, 2026-12-08): what is kept on this PC is kept per server, since two Silo servers
-/// give the same library and profile ids. Each run of Nixie is its own <see cref="LocalSettingsService"/> on one real settings file.
+/// give the same library and profile ids, and a second window never writes its older copy over another's newer choices. Each run of
+/// Nixie, and each window, is its own <see cref="LocalSettingsService"/> on one real settings file.
 /// </summary>
 public sealed class KeptChoicesSafetyTests : IDisposable
 {
@@ -137,5 +138,41 @@ public sealed class KeptChoicesSafetyTests : IDisposable
 		Assert.Null(KeptChoices.Read(Start(), SiloB, User, View));
 		Assert.Equal("DateCreated,descending", KeptChoices.Read(Start(), SiloA, User, View));
 		Assert.All(OnDisk(), x => Assert.Equal(HomeCache.ServerKey(SiloA), (string?)x!["Server"]));
+	}
+
+	// ---- A3: two windows of one copy share the file; each saves the whole of it for any setting
+
+	// a second window, opened before the first kept anything, saves a setting of its own: the first's choice stays
+	[Fact]
+	public void ASecondWindowsSave_OfAnySetting_KeepsAChoiceTheFirstKeptSince()
+	{
+		var first = Start();
+		var second = Start();
+		KeptChoices.Save(first, SiloA, User, View, "DateCreated,descending");
+
+		second.SaveSetting("Volume", 7); // its own copy has no kept choice
+
+		var next = Start();
+		Assert.Equal("DateCreated,descending", KeptChoices.Read(next, SiloA, User, View));
+		Assert.Equal(7, next.ReadSetting("Volume", 0));
+		Assert.Equal("DateCreated,descending", KeptChoices.Read(second, SiloA, User, View)); // and the second window reads it now
+	}
+
+	// its copy older than the file's: a choice changed since, and one forgotten since, stay as the first window left them
+	[Fact]
+	public void ASecondWindowsOlderCopy_NeitherUndoesAChangedChoice_NorBringsBackAForgottenOne()
+	{
+		var first = Start();
+		KeptChoices.Save(first, SiloA, User, View, "DateCreated,descending");
+		KeptChoices.Save(first, SiloA, User, "grid", "on");
+		var second = Start(); // reads both
+		KeptChoices.Save(first, SiloA, User, View, "Runtime,ascending");
+		KeptChoices.Save(first, SiloA, User, "grid", null);
+
+		second.SaveSetting("Volume", 7);
+
+		var next = Start();
+		Assert.Equal("Runtime,ascending", KeptChoices.Read(next, SiloA, User, View));
+		Assert.Null(KeptChoices.Read(next, SiloA, User, "grid"));
 	}
 }
