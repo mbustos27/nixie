@@ -37,6 +37,32 @@ public sealed class CloseWatchSafetyTests
 		Assert.True(close > 0 && host > close, "SiloLive.CloseAsync is awaited before Host.StopAsync in the close sequence");
 	}
 
+	/// <summary>
+	/// 1.12.3 (the logs review's Minor 1): an installer's Restart Manager (WM_ENDSESSION, ENDSESSION_CLOSEAPP) gets the app closed the
+	/// window's way, queued behind the message: the same close (the services stopped, the window closed), once, never a second stop.
+	/// </summary>
+	[Fact]
+	public void AnAppsEndAlone_ClosesTheAppTheWindowsWay_Queued()
+	{
+		var code = App();
+		Assert.Contains("closeApp: () => MainWindow.DispatcherQueue.TryEnqueue(CloseForSessionEnd));", code, StringComparison.Ordinal);
+
+		var session = Body(code, "private async void CloseForSessionEnd()");
+		Assert.Contains("if (_isClosing)", session, StringComparison.Ordinal); // a window close already under way: nothing more
+		Assert.Contains("await CloseAsync(MainWindow.AppWindow);", session, StringComparison.Ordinal);
+
+		var window = Body(code, "private async void AppWindow_Closing(AppWindow sender, AppWindowClosingEventArgs args)");
+		Assert.Contains("args.Cancel = true;", window, StringComparison.Ordinal);
+		Assert.Contains("await CloseAsync(sender);", window, StringComparison.Ordinal);
+
+		// the one close: its stop is CloseReportsOnce (done already after the session's end), then the services and the window
+		var close = Body(code, "private async Task CloseAsync(AppWindow sender)");
+		Assert.Contains("_isClosing = true;", close, StringComparison.Ordinal);
+		Assert.Contains("await CloseReportsOnce.RunAsync();", close, StringComparison.Ordinal);
+		Assert.Contains("await Host.StopAsync();", close, StringComparison.Ordinal);
+		Assert.Contains("MainWindow.Close();", close, StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public void ThePagesName_IsReadInsideATry()
 	{

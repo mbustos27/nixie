@@ -536,7 +536,9 @@ public partial class App : Application
 
 			MainWindow.AppWindow.Closing += AppWindow_Closing;
 			// 1.12.3 logs: Windows ending the session (a shutdown, a restart, a sign-out) mid-play: the stop and its place first, once
-			Services.SessionEndWatch.Start(MainWindow, () => CloseReportsOnce.RunAsync(), GetService<ILogger<App>>());
+			// 1.12.3 (the logs review's Minor 1): an installer's Restart Manager (an app's end alone) then gets the app closed, the window's way
+			Services.SessionEndWatch.Start(MainWindow, () => CloseReportsOnce.RunAsync(), GetService<ILogger<App>>(),
+				closeApp: () => MainWindow.DispatcherQueue.TryEnqueue(CloseForSessionEnd));
 			Services.BackgroundPauseWatch.Start(MainWindow, GetService<ILogger<App>>()); // 1.9 (stream text, rule 5): standby, display off, minimised
 
 			// a hung mpv window would freeze our input too (the queues of the two processes are attached)
@@ -613,6 +615,26 @@ public partial class App : Application
 
 		// the process exits as soon as the window closes, so finish reporting first and close again afterwards
 		args.Cancel = true;
+		await CloseAsync(sender);
+	}
+
+	/// <summary>
+	/// 1.12.3 (the logs review's Minor 1): Windows' Restart Manager (an installer replacing Nixie's files) sent <c>WM_ENDSESSION</c> with
+	/// <c>ENDSESSION_CLOSEAPP</c>. The session goes on, so nothing ends the process: Nixie closes as its window's close does (the stop
+	/// that message ran is the same one, done already). Queued behind the message, on the window's thread.
+	/// </summary>
+	private async void CloseForSessionEnd()
+	{
+		if (_isClosing)
+		{
+			return;
+		}
+
+		await CloseAsync(MainWindow.AppWindow);
+	}
+
+	private async Task CloseAsync(AppWindow sender)
+	{
 		_isClosing = true;
 		IsClosing = true;
 		s_closing.Start();

@@ -195,14 +195,70 @@ public sealed class SiloLiveTests : IDisposable
 		Assert.Single(_log.Entries, x => x.Message == "[silo] live updates: connected");
 	}
 
+	// the socket on a clock the test moves (how long a connection lasted is read from it)
+	private Task<SiloLive> StartOnAsync(ManualClock clock) => StartAsync(live => live.CreateSocket = (host, listener) =>
+		new SiloEventsSocket(host, listener, _log) { Delay = RecordWait, Jitter = () => 0.5, ShortestLifetime = TimeSpan.Zero, Time = clock });
+
+	/// <summary>
+	/// 1.12.3 (the logs review's Minor 2): a "lifetime's end" well short of the lifetime (here 20 s of 300) is no routine renewal: said at
+	/// once, with how long it lasted, and the reconnect says "connected", so a storm of them shows in the log as it happens, not in the
+	/// hour's count. It is still dialled again at once.
+	/// </summary>
+	[Fact]
+	public async Task ALifetimesEnd_ShortOfTheLifetime_IsSaidAtOnce_NotCounted()
+	{
+		var clock = new ManualClock();
+		await StartOnAsync(clock);
+		await Until(() => _fake.Open == 1, "the socket");
+		for (var n = 2; n <= 3; n++)
+		{
+			clock.Advance(TimeSpan.FromSeconds(20));
+			await _fake.CloseAsync(SiloEventsSocket.LifetimeEnded, "lifetime_ended");
+			await Until(() => _fake.Accepted == n && QuietReloads == n - 1, $"connection {n}");
+		}
+
+		await Until(() => _log.Entries.Count(x => x.Message == "[silo] live updates: connected") == 3, "each reconnect's line");
+		Assert.Equal(2, _log.Entries.Count(x => x.Message == "[silo] live updates: the socket closed (closed 4003 lifetime_ended) after 20 s, short of its lifetime; again at once"));
+		Assert.Empty(_waits); // at once, as before
+
+		clock.Advance(TimeSpan.FromHours(1)); // an hour on: the next renewal's count has none of them
+		await _fake.CloseAsync(SiloEventsSocket.LifetimeEnded, "lifetime_ended");
+		await Until(() => _fake.Accepted == 4 && QuietReloads == 3, "connection 4");
+		var count = Assert.Single(_log.Entries, x => x.Message.Contains("renewed the connection", StringComparison.Ordinal));
+		Assert.StartsWith("[silo] live updates: Silo renewed the connection 1 time(s) in the last ", count.Message);
+	}
+
+	/// <summary>1.12.3 (the logs review's Minor 2): a ticket naming a short lifetime: an end near it (here 38 s of 40) is a renewal, counted.</summary>
+	[Fact]
+	public async Task ALifetimesEnd_NearAShortLifetime_IsARenewal()
+	{
+		_fake.MaxConnectionSeconds = 40;
+		var clock = new ManualClock();
+		await StartOnAsync(clock);
+		await Until(() => _fake.Open == 1, "the socket");
+
+		clock.Advance(TimeSpan.FromSeconds(38));
+		await _fake.CloseAsync(SiloEventsSocket.LifetimeEnded, "lifetime_ended");
+		await Until(() => _fake.Accepted == 2 && QuietReloads == 1, "connection 2");
+
+		Assert.Single(_log.Entries, x => x.Message == "[silo] live updates: connected");
+		Assert.DoesNotContain(_log.Entries, x => x.Message.Contains("the socket closed", StringComparison.Ordinal));
+		Assert.True(SiloEventsSocket.IsRenewal(TimeSpan.FromSeconds(60), 300));
+		Assert.True(SiloEventsSocket.IsRenewal(TimeSpan.FromSeconds(36), 40));
+		Assert.False(SiloEventsSocket.IsRenewal(TimeSpan.FromSeconds(59), 300));
+		Assert.False(SiloEventsSocket.IsRenewal(TimeSpan.FromSeconds(30), 0)); // no lifetime named: a minute at least
+	}
+
 	/// <summary>1.12.3 logs: a lifetime's end whose reconnect fails is logged at once, with the failure, and waited out as before.</summary>
 	[Fact]
 	public async Task ALifetimesEnd_WhoseReconnectFails_IsLoggedAtOnce()
 	{
-		await StartAsync();
+		var clock = new ManualClock();
+		await StartOnAsync(clock);
 		await Until(() => _fake.Open == 1, "the socket");
 		_fake.HandshakeStatus = 401;
 
+		clock.Advance(TimeSpan.FromMinutes(5)); // the connection lived its lifetime
 		await _fake.CloseAsync(SiloEventsSocket.LifetimeEnded, "lifetime_ended");
 
 		await Until(() => _log.Entries.Any(x => x.Message.Contains("handshake refused", StringComparison.Ordinal)), "the failure");
@@ -221,10 +277,12 @@ public sealed class SiloLiveTests : IDisposable
 	[Fact]
 	public async Task ALifetimesEnd_WhoseNewTicketFails_IsLoggedAtOnce()
 	{
-		await StartAsync();
+		var clock = new ManualClock();
+		await StartOnAsync(clock);
 		await Until(() => _fake.Open == 1, "the socket");
 		_fake.TicketStatus = 503;
 
+		clock.Advance(TimeSpan.FromMinutes(5)); // the connection lived its lifetime
 		await _fake.CloseAsync(SiloEventsSocket.LifetimeEnded, "lifetime_ended");
 
 		await Until(() => _log.Entries.Any(x => x.Message.Contains("its new ticket failed", StringComparison.Ordinal)), "the failure");

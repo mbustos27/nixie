@@ -149,6 +149,9 @@ or is paused, the stop and its place reach the server before the processes go:
   **4 s** in all (Windows shows its "apps still closing" screen after 5 s). `WM_QUERYENDSESSION` only says so in the log:
   another app may still cancel the shutdown, and a cancelled one must find the video where it was. The close's stop runs
   once, whether the session's end or the window's close asks first.
+- **An app's end alone** (`ENDSESSION_CLOSEAPP`, sent by Restart Manager when an installer replaces Nixie's files) ends no
+  session, so Windows doesn't end the process: after the same stop, the UI closes itself the window's way (its services,
+  then the window), queued behind the message. Before 1.12.3 it stayed open, black, with its stop spent.
 - **The backend** changes nothing: `shutdown` sends its final Stopped report as always.
 - **Windows' own end of the backend** has exit code `0x40010004`. The UI logs it as Windows ending the session, never as
   a crash, and it counts as §6's unexpected exit even after the UI's own `shutdown`: a session still open then (no
