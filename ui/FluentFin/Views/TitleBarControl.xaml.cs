@@ -64,6 +64,14 @@ public sealed partial class TitleBarControl : UserControl
 			Relayout();
 			QueuePassthrough();
 		};
+		// Nixie 1.12.3 (the window hunt's W-M4): the click-through areas are the window's physical pixels, and the fold reads the
+		// caption buttons' inset through the scale. A move to a monitor with other scaling keeps the window's size in view pixels,
+		// so no SizeChanged comes: without this, at 150 % the account's and search's right parts dragged the window
+		Helpers.ScaleWatch.Attach(this, () =>
+		{
+			QueueRelayout();
+			QueuePassthrough();
+		});
 		Tabs.TabsChanged += (_, _) => QueueRelayout();
 		ViewModel.PropertyChanged += (_, e) =>
 		{

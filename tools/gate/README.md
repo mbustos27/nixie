@@ -46,7 +46,7 @@ and the player's controls; settings; lifecycle).
     tools\gate\manifest\<owner>.psd1       each owner's checks (g1.psd1, g2.psd1, g3.psd1, g4.psd1, back.psd1, c180.psd1, m181.psd1,
                                            c190.psd1, s190.psd1, silo.psd1, silo111.psd1, silo112-collections.psd1,
                                            silo112-hide.psd1, silo112-watchlist.psd1, sess1122.psd1, h1122.psd1, devlogs.psd1,
-                                           f1122.psd1, logs1123.psd1, clicks1122.psd1, play1123.psd1): one file
+                                           f1122.psd1, logs1123.psd1, clicks1122.psd1, play1123.psd1, window.psd1): one file
                                            per owner, so no two streams write the same file; the runner reads them all
     tools\gate\checks\<class>-<name>.ps1   a check's own script, e.g. 1-signin-methods.ps1
 

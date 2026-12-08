@@ -611,6 +611,9 @@ public partial class App : Application
 			return;
 		}
 
+		// Nixie 1.12.3 (the window hunt's W-M1): its size, place, maximised state and monitor kept for the next start, while it shows
+		Services.WindowPlacementKeeper.SaveNow();
+
 		// the process exits as soon as the window closes, so finish reporting first and close again afterwards
 		args.Cancel = true;
 		_isClosing = true;

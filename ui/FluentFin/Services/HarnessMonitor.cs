@@ -174,6 +174,10 @@ public static class HarnessMonitor
 	private static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int cx, int cy, uint flags);
 
 	private static WinUIEx.Messaging.WindowMessageMonitor? _monitor;
+
+	/// <summary>1.12.3: whether this run simulates the monitor (the window then opens maximised, not at its saved place: WindowPlacementKeeper).</summary>
+	public static bool IsActive => _monitor is not null;
+
 	private static bool _simulating;
 	private static bool _queued;
 	private static int _logged;
