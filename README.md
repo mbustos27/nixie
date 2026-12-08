@@ -30,6 +30,8 @@ Since 1.11, Nixie works natively with Silo servers, beside Jellyfin:
 - **Everything after that runs on Silo's own API:** Home, libraries, search, the item pages, collections, playback and
   progress. Nixie never asks for a Jellyfin address.
 - **What you had carries over:** the library index, the Journal, learned skips and saved collections keep working.
+- **Silo's own extras, since 1.12:** your ratings synced with Silo both ways, a watchlist row and filter, Save as a
+  Silo collection, Silo's seasonal picks in the holiday rows, and Hide from Next up with Undo.
 - **Jellyfin servers work as before,** and so does a Silo server added by its Jellyfin-compatible address.
 
 Checked on a local Silo test server. What's still open on Silo is in [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md).
@@ -180,11 +182,15 @@ issues live in [mbustos27/nixie-tv](https://github.com/mbustos27/nixie-tv).
 
 ## What's next
 
+- **Fixes first:** Continue watching plays on a click, a gamepad's B goes back everywhere and Y opens search, and a
+  film that can't play always says so instead of leaving a black page. Cinematic gets its first fixes: a double press
+  no longer opens a page and bounces back, and the D-pad reaches the library's Sort, Filter and View.
 - **Fewer clicks:** one "New films" and one "New shows" row on Home, your best pick right after Continue watching, and a
-  "For you" view on Movies and Shows, with See all on every row that holds more. Before that, Continue watching plays on
-  a click, and a gamepad's B goes back everywhere.
-- **Nixie for TV 1.2:** the watchlist, seasonal picks and Hide from Next up on the TV, for Silo, plus See all on every
-  row and faster search.
+  "For you" view on Movies and Shows, with See all on every row that holds more. Cinematic gets smoother too: keys go
+  where you expect, and posters and the library's preview move less while you browse.
+- **Nixie for TV:** Continue watching and Up next play on OK, episode pages get Go to show, and Back works the same
+  everywhere; then the watchlist, seasonal picks and Hide from Next up for Silo, See all on every row and faster
+  search.
 - **The player** (on hold): a floating picture-in-picture player and chapters.
 - **Social features** (on hold): friends and suggestions through the shared server.
 - **A Rust rewrite spike** (not scheduled).
