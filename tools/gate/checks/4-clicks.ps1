@@ -17,8 +17,10 @@
 #   double  (the Cinematic bug hunt's F6) a quick double press (Enter or A, 60 or 200 ms apart) on Movies' card of the film opens its page,
 #           which stays, the keyboard on its Play, nothing played, one Back back to the card (not Editorial: its poster opens details in
 #           place); on the film's Continue watching entry it plays the film once, the player staying.
-#   reach   (the Cinematic bug hunt's F8) from Movies' grid at 1920 x 1080, the D-pad alone reaches a section, Sort, Filter and View: Up
-#           (then Right along what it reached), and Up from the grid's right-hand cards.
+#   reach   (the Cinematic bug hunt's F8; its row runs Cinematic) from Movies' grid at 1920 x 1080, the D-pad alone reaches a section, Sort,
+#           Filter and View: Up, then Right along what it reached (a dozen Made by Nixie sections first; where a strip goes round to its
+#           first, Left to its last and Up) and along the toolbar; Up from the grid's right-hand cards; after that walk, Up from the A to Z
+#           reaches the section shown (All). The details count the presses (in any theme).
 #   kept    (1.12.3, the restart sweep) Movies' sort (Sort and its menu by a click's way, Enter on the direction button) and view (the View
 #           menu), and the server's collections' See all direction (Space), are the same after a restart (FAKESERVER_COLLECTIONS=1,
 #           FAKESERVER_COLLIDE=1).
@@ -518,16 +520,22 @@ switch ($kcCase) {
         [void](Kc-Spot $kcLead.id 0)
     }
     'reach' {
-        # the Cinematic bug hunt's F8: from Movies' grid, the D-pad alone reaches a section, Sort, Filter and View (at 1920 x 1080)
+        # the Cinematic bug hunt's F8: from Movies' grid, the D-pad alone reaches a section, Sort, Filter and View (at 1920 x 1080). The fake
+        # makes a dozen Made by Nixie sections, as a big library gets, so Right walks a long line of them first (up to 60 presses; the
+        # details count them)
         $kcSize = G2-Size '1920x1080'
         $kcPad = @{ Up = 0xCB; Down = 0xCC; Left = 0xCD; Right = 0xCE }
         $kcGot = [ordered]@{ section = $null; Sort = $null; Filter = $null; View = $null }
         $kcSeen = New-Object System.Collections.Generic.List[string]
+        $kcSections = New-Object System.Collections.Generic.HashSet[string]
+        function Kc-IsSection($f) { $f.id -like 'Preset-*' -or ($f.type -eq 'TabItem' -and $kcSections.Contains($f.name)) }
         function Kc-Note([string]$Path, [int]$Step) {
             $f = Kc-FocusInfo
             $kcSeen.Add(('{0}#{1}: {2} {3}' -f $Path, $Step, $f.id, $f.name))
             $hit = if ($f.id -eq 'SortButton') { 'Sort' } elseif ($f.id -eq 'FilterButton') { 'Filter' } elseif ($f.id -eq 'ViewButton') { 'View' } elseif ($f.name -match '^All\b' -and $f.type -in @('Button', 'TabItem', 'RadioButton', 'ListItem')) { 'section' } else { $null }
             if ($hit -and -not $kcGot[$hit]) { $kcGot[$hit] = '{0}, {1} press(es)' -f $Path, $Step }
+            # what the walk passes before Sort, from the first section on, are the sections
+            if ($kcGot.section -and -not $kcGot.Sort -and $f.type -in @('Button', 'TabItem', 'RadioButton', 'ListItem')) { [void]$kcSections.Add($f.name) }
             $f
         }
         function Kc-Start([int]$Right) {
@@ -539,11 +547,45 @@ switch ($kcCase) {
         }
         [void](Kc-Library)
         Start-Sleep -Milliseconds 800
-        # Up from the grid, then Right along what it reached (the sections, on to the toolbar)
+        # Up from the grid, then Right along what it reached: the sections, then (Cinematic: Right from the last section) the toolbar. Where the
+        # strip goes round to its first section again (the other themes: their toolbar sits above the strip's right end), Left back to the
+        # last section, Up, and along the toolbar both ways
         Kc-Start 0
         $kcN = 0
         for ($kcI = 1; $kcI -le 6; $kcI++) { Key $kcPad.Up; Start-Sleep -Milliseconds 400; $kcN++; $kcF = Kc-Note 'up' $kcN; if ($kcGot.section) { break } }
-        for ($kcI = 1; $kcI -le 12; $kcI++) { Key $kcPad.Right; Start-Sleep -Milliseconds 400; $kcN++; [void](Kc-Note 'up-then-right' $kcN); if ($kcGot.View) { break } }
+        $kcFirst = $kcF.name
+        $kcRound = $false
+        for ($kcI = 1; $kcI -le 60 -and $kcGot.section; $kcI++) {
+            Key $kcPad.Right; Start-Sleep -Milliseconds 300; $kcN++; $kcF = Kc-Note 'right' $kcN
+            if ($kcGot.View) { break }
+            if ($kcF.name -eq $kcFirst) { $kcRound = $true; break }
+        }
+        if ($kcRound) {
+            Key $kcPad.Left; Start-Sleep -Milliseconds 300; $kcN++; [void](Kc-Note 'left' $kcN)
+            Key $kcPad.Up; Start-Sleep -Milliseconds 400; $kcN++; [void](Kc-Note 'up' $kcN)
+        }
+        # along the toolbar: Right to its end, then Left to its start (a press that leaves it is taken back)
+        $kcBar = @('SortButton', 'DirectionButton', 'FilterButton', 'ViewButton')
+        if ((Kc-FocusInfo).id -in $kcBar) {
+            foreach ($kcWay in @(@('Right', 'Left'), @('Left', 'Right'))) {
+                for ($kcI = 1; $kcI -le 5 -and -not ($kcGot.Sort -and $kcGot.Filter -and $kcGot.View); $kcI++) {
+                    Key $kcPad[$kcWay[0]]; Start-Sleep -Milliseconds 300; $kcN++; $kcF = Kc-Note $kcWay[0].ToLowerInvariant() $kcN
+                    if ($kcF.id -notin $kcBar) { Key $kcPad[$kcWay[1]]; Start-Sleep -Milliseconds 300; $kcN++; [void](Kc-Note $kcWay[1].ToLowerInvariant() $kcN); break }
+                }
+            }
+        }
+        # Cinematic (F8): after that walk, Up from the A to Z goes to the section shown, though the walk left the sections' one tab stop on the
+        # last section it passed (the A to Z given the keyboard by UI Automation: a card given it so keeps WinUI's line from the walk, and its
+        # Up goes back to where the walk ended)
+        $kcUpAgain = $null
+        if ($kcTheme -eq 'Cinematic') {
+            if (-not (Kc-OnLibrary)) { [void](Kc-Library) }
+            $kcA = Find-Ui -Name 'Jump to A' -Type 'Button'
+            if ($kcA) { [void][OffscreenUi]::SetFocus($kcA); Start-Sleep -Milliseconds 500 }
+            [void](Kc-Note 'letters' 0)
+            Key $kcPad.Up; Start-Sleep -Milliseconds 400
+            $kcUpAgain = Kc-Note 'letters-up' 1
+        }
         # from the grid's right-hand cards: Up
         Kc-Start 4
         for ($kcI = 1; $kcI -le 6; $kcI++) { Key $kcPad.Up; Start-Sleep -Milliseconds 400; [void](Kc-Note 'right4-up' ($kcI + 4)) }
@@ -551,6 +593,10 @@ switch ($kcCase) {
         $kcMissing = @($kcGot.Keys | Where-Object { -not $kcGot[$_] })
         Kc-Check 'reach' ("the D-pad alone reaches the library's sections, Sort, Filter and View from its grid ({0})" -f $kcSize) ($kcMissing.Count -eq 0) `
             ("{0}{1}" -f (($kcGot.Keys | ForEach-Object { "$_ $(if ($kcGot[$_]) { $kcGot[$_] } else { 'never' })" }) -join '; '), $(if ($kcMissing.Count) { '; reached: ' + ($kcSeen -join ' | ') } else { '' }))
+        if ($kcTheme -eq 'Cinematic') {
+            Kc-Check 'reach' "after that walk, Up from the A to Z reaches the section shown (All)" ([bool]($kcUpAgain -and (Kc-IsSection $kcUpAgain) -and $kcUpAgain.name -match '^All\b')) `
+                ("reached: {0}" -f (($kcSeen | Where-Object { $_ -like 'letters*' }) -join ' | '))
+        }
         if ($kcGot.Sort) {
             # the walk only moved the keyboard: nothing opened
             Kc-Check 'reach' 'Movies stays (the walk opened nothing)' (Kc-OnLibrary) (Kc-Focused)

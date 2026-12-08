@@ -58,4 +58,16 @@ public sealed class PressEchoWiringTests
 		Assert.Contains("x:Name=\"SectionTabs\"", line, StringComparison.Ordinal);
 		Assert.Contains("x:Name=\"SortFilterBar\"", line, StringComparison.Ordinal);
 	}
+
+	[Fact]
+	public void CinematicsTabs_PutTheirOneStopOnTheTabShown_BeforeFocusingIt()
+	{
+		// 1.12.3: the strip's tab stop roves with the arrows and a tab that isn't the stop takes no focus, so after a walk along the
+		// library's sections Up from the A to Z went past the section shown to the stage (the gate's clicks-reach checks it in the app)
+		var code = Code("Themes", "Cinematic", "Controls", "CinematicTabStrip.cs");
+		var focus = code[code.IndexOf("public bool FocusSelected(", StringComparison.Ordinal)..code.IndexOf("internal void Invoke(CinematicTab tab)", StringComparison.Ordinal)];
+		var stop = focus.IndexOf("other.IsTabStop = ReferenceEquals(other, button);", StringComparison.Ordinal);
+		Assert.True(stop >= 0, "FocusSelected moves the strip's one tab stop to the tab shown");
+		Assert.True(stop < focus.IndexOf("return button.Focus(state);", StringComparison.Ordinal), "FocusSelected moves the stop before it focuses the tab");
+	}
 }
