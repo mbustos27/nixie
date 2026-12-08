@@ -1401,6 +1401,17 @@ class Server:
                     if "mode" in body:
                         outer.lib.search = library.search_mod.Search(str(body["mode"]))
                     return self._json(200, {"mode": outer.lib.search.mode})
+                if low == "/__harness/newest":
+                    # Nixie 1.12.3: a library's newest titles by name, as the server orders Date added, newest first (?view=Archive&n=6),
+                    # for the gate's kept-sort check: what the user should see first
+                    view = (self.q.get("view") or [""])[0]
+                    n = library.Library.int_of((self.q.get("n") or ["6"])[0], 6)
+                    vid = next((v for v in outer.lib.views if outer.lib.items[v]["Name"] == view), None)
+                    if vid is None:
+                        return self._json(404, {"error": "no library named %r" % view})
+                    pool = [i for i in outer.lib.descendants(vid) if i["kind"] in ("movie", "series")]
+                    pool = outer.lib.sort(pool, ["DateCreated", "SortName"], "Descending,Ascending")
+                    return self._json(200, {"names": [i["Name"] for i in pool[:max(0, n)]]})
                 if low == "/__harness/summary":
                     outer.write_summary()
                     return self._json(200, outer.summary())

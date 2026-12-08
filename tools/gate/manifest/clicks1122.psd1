@@ -51,4 +51,12 @@
         Themes = 'all'; Sizes = 'none'; Dev = $false; Minutes = 8
         Fails173 = 'revert-run on 1.12.1 (the release package, Classic; 2 of 13 fail): after the restart Movies opens Title A to Z (Sort "Title, A to Z, Sort", the direction "A to Z, switch to Z to A") and See all of the server''s collections runs A to Z again; the view (List) was kept there too (since 1.4.0), so that check passes on both'
     }
+    @{
+        Id = 'clicks-keptbig'; Class = 4; Owner = 'clicks1122'
+        What = 'In Classic and Cinematic, at real scale (the Archive, 152,800 films, its pages coming for about a minute; 1.12.3, the review''s Major): Date added picked once by Sort and its menu (newest first, kept), then the Archive opened anew from Home: Sort says Date added, newest first; its pages still come after the grid shows, asked of the server in that sort (the fake''s log); the first card in view is the newest title as the server orders it, and stays the first while the pages come (none lands above it); the keyboard the arrival put on it stays on it, in view; Right moves it to the next card in view, and Enter opens that card''s own page'
+        Kind = 'then'; Then = 'tools\gate\checks\4-clicks.ps1'; Steps = 'wait:1'; SignIn = 'quickconnect'; Settings = @()
+        Env = @{ GATE_CLICKS = 'keptbig'; FAKESERVER_BIG_LIBRARY = '152800' }
+        Themes = @('Classic', 'Cinematic'); Sizes = 'none'; Dev = $false; Minutes = 15
+        Fails173 = 'run on 1.12.3 before the fix (this branch''s build, Classic; 6 of 15 fail): the first card in view was a title A to Z (The Archive and the Archive 2), not the newest; newer titles landed above it from 16 s; the keyboard''s card left the view at 20 s; Right went to a card that was no longer the second in view; and the close crashed (0xC000027B: the grid''s queued pass read a closing page, LibraryGridHost.QueueView, fixed with it). Sort''s name was read too early there (since waited for); the pages-in-the-sort check came after (its pages came by title there, so it fails too)'
+    }
 ) }

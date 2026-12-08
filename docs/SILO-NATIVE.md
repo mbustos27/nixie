@@ -240,7 +240,7 @@ no request.
 | Member | Silo's read |
 |---|---|
 | `GetUserViews`, `GetUserViewsOrNull`, `GetUserLibraries` | `user/libraries`, kept 5 minutes (as on Jellyfin). Films are `movies`, shows are `series`, and a library of another video kind is any video; books, audiobooks, manga and podcasts are left out |
-| `GetLibraryItems` | `catalog?library_id&type&sort=title&image_size=medium` through the pager: 100 a page up to a screen's ask, 200 beyond |
+| `GetLibraryItems` | `catalog?library_id&type&sort=title&image_size=medium` through the pager: 100 a page up to a screen's ask, 200 beyond; 1.12.3: `sort=-title`, `added_at` or `-added_at` for a library shown in that sort |
 | `GetLibraryCounts` | the catalog's `total` (`limit=1`). Silo's lists can't count the unwatched, so that count is none |
 | `GetFilters` | `catalog/filters` (genres and ratings; no years) |
 | `GetItems` | a show: `catalog/series/{id}/seasons`; a season: `catalog/items/{season}/episodes` (a show's id is 404 there); a library: all of it (200 a page, at most 20,000); a collection: `catalog?source=library_collection` or `user_collection`, a box set `catalog/box-sets/{id}` |
@@ -272,6 +272,8 @@ no request.
 A list read by offset (a library's pages, a person's episodes) never leaves a card out: a kind Nixie doesn't open becomes a plain
 video in its place (`SiloCatalogMap.Card`). The library page takes the cards it gets back as Silo's offsets, so a card left out
 would show a title twice.
+
+**Library pages in the sort shown (1.12.3).** A library shown in a sort (kept across restarts since 1.12.3) asks its pages in it where the pages then come in the library's own order: the title either way and the date added (`-title`, `added_at`, `-added_at`; every title has both). Then the first page is the first screen and a later page never lands above it. A title can lack a release date, a runtime or a rating, and where Silo puts one that does (first or last) isn't known to match the library's (first going up, last going down), so those, date played, play count and Nixie's own sorts are asked by title and sorted on the PC; the first card then takes the keyboard once every page is in. A term Silo refuses (422 `invalid_sort_field`) is asked by title for the rest of that sign-in (`SiloClient.SortsLibraryBy`). The opt-in live check `LiveSiloLibraryOrderTests` checks the order on the QA server and records where it puts the titles that lack a value.
 
 **Sorts.** Silo takes one term. Nixie's library sorts on the PC, so only the reads that ask a server order map one (`SiloSorts`): a library by name
 (`title`), a person's titles newest first (`-year`, which `source=person` takes on the QA server).
@@ -677,7 +679,7 @@ backticks. A stream marks the members it made native by naming its row `S2 nativ
 | Owner | Members |
 |---|---|
 | S1 native | `Initialize`, `Logout`, `LeaveSession`, `GetCurrentUser`, `SaveUserConfiguration`, `Authenticate`, `ApproveQuickConnect` |
-| S2 native | `GetItems`, `GetLibraryItems`, `GetSimilarItems`, `GetLocalTrailers`, `Search(string)`, `Search(string, IReadOnlyList, int)`, `SearchPeople`, `GetSearchItems`, `GetPersonItems`, `GetPersonEpisodes`, `GetItem`, `GetAncestors`, `GetSeriesEpisodes`, `GetSeasonEpisodeFiles`, `GetUserViews`, `GetUserViewsOrNull`, `GetLibraryCounts`, `GetUserLibraries`, `GetFilters`, `GetItemAsync` |
+| S2 native | `GetItems`, `GetLibraryItems(BaseItemDto, int, int, bool, CancellationToken)`, `GetLibraryItems(BaseItemDto, LibraryOrder, int, int, bool, CancellationToken)`, `SortsLibraryBy`, `GetSimilarItems`, `GetLocalTrailers`, `Search(string)`, `Search(string, IReadOnlyList, int)`, `SearchPeople`, `GetSearchItems`, `GetPersonItems`, `GetPersonEpisodes`, `GetItem`, `GetAncestors`, `GetSeriesEpisodes`, `GetSeasonEpisodeFiles`, `GetUserViews`, `GetUserViewsOrNull`, `GetLibraryCounts`, `GetUserLibraries`, `GetFilters`, `GetItemAsync` |
 | S3 native | `GetLibraryIndexPage`, `GetLibraryPeoplePage`, `GetLibraryIndexPageSavedSince`, `GetLibraryTitleCount`, `GetPlayedLatelyPage`, `GetFavoritesPage`, `GetPlayedEpisodeCount`, `GetUserDataByIds`, `GetPeopleByIds`, `GetLibraryTextPage`, `GetTextByIds`, `GetIndexCheck`, `GetPlayedEpisodesPage`, `GetItemsByIds`, `GetPlayedEpisodesAsync` |
 | S4 native | `GetContinueWatching`, `GetNextUp()`, `GetNextUp(BaseItemDto)`, `GetLatestItems`, `ResetProgress`, `SetResumePosition`, `SetIsFavorite`, `SetPlayed`, `SetUserData`, `SetPlace`, `GetItemCollections`, `GetBoxSets`, `GetUserDataAsync`, `MarkPlayedAsync`, `SetRatingAsync` |
 | S5 native | `GetMediaUrl`, `GetStreamUrl`, `GetTrickplayImage`, `Playing`, `Progress`, `Stop(PlaybackStopInfo)`, `Stop()`, `GetMediaSegments` |

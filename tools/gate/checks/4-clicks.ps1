@@ -232,6 +232,56 @@ function Kc-Twice([int]$Vk, [int]$Gap) {
     $real
 }
 function Kc-Late([int]$Real, [int]$Gap) { $Real -gt $Gap + 150 }
+# --- the kept and keptbig cases' parts --------------------------------------------------------------------------------------------------
+function Kc-Name([string]$Id) { $e = Find-Ui -Id $Id -Type 'Button' -OffscreenToo; if ($e) { try { $e.Current.Name } catch { '' } } else { '' } }
+function Kc-Words { $t = Find-Ui -Id 'SortText' -OffscreenToo; if ($t) { try { $t.Current.Name } catch { '' } } else { '' } }
+function Kc-Pick([string]$ButtonId, [string]$Item) {
+    # the button by a click's way (UI Automation's Invoke, as a click: no dev hook, so the release package runs it too), then the
+    # menu's item (its Invoke: a menu item's click)
+    [void](Invoke-Element (Find-Ui -Id $ButtonId -Type 'Button'))
+    $kcI = Wait-Until { @(G2-MenuItems | Where-Object { try { $_.Current.Name -eq $Item } catch { $false } })[0] } -Seconds 5 -PollMs 150
+    if ($kcI) { [void](Invoke-Element $kcI) } else { G2-CloseFlyouts }
+    Start-Sleep -Milliseconds 900
+    [bool]$kcI
+}
+# what has the keyboard, with its bounds ({type, name, rect: [x, y, w, h]}), or $null
+function Kc-FocusRect { $f = [OffscreenUi]::Focused($script:hwnd, $script:ui.Id); if ($f) { $f | ConvertFrom-Json } else { $null } }
+# whether a rect ([x, y, w, h], screen pixels) is inside the window, below its top bar: a card the user can see
+function Kc-InView($Rect) {
+    if (-not $Rect) { return $false }
+    $kcW = New-Object OffscreenUi+RECT; [void][OffscreenUi]::GetWindowRect($script:hwnd, [ref]$kcW)
+    $kcMid = $Rect[1] + $Rect[3] / 2
+    ($Rect[3] -gt 0) -and ($kcMid -gt $kcW.T + 60) -and ($kcMid -lt $kcW.B) -and ($Rect[0] -ge $kcW.L - 2) -and ($Rect[0] + $Rect[2] -le $kcW.R + 2)
+}
+# the library grid's cards in view, top row first, left to right: their names (a card's list item; the window's top bar left out)
+function Kc-CardsInView {
+    $kcW = New-Object OffscreenUi+RECT; [void][OffscreenUi]::GetWindowRect($script:hwnd, [ref]$kcW)
+    $kcCond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)
+    @(@([OffscreenUi]::Where($script:hwnd, $script:ui.Id, $kcCond)) | ForEach-Object {
+            try {
+                $kcC = $_.Cached; $kcR = $kcC.BoundingRectangle
+                if (-not $kcC.IsOffscreen -and $kcC.Name -and -not $kcR.IsEmpty -and $kcR.Height -gt 40 -and ($kcR.Y + $kcR.Height / 2) -gt $kcW.T + 60 -and ($kcR.Y + $kcR.Height / 2) -lt $kcW.B) {
+                    [pscustomobject]@{ name = $kcC.Name; top = [int]$kcR.Y; left = [int]$kcR.X }
+                }
+            } catch { }
+        } | Sort-Object { [int]($_.top / 20) }, left | ForEach-Object { $_.name })
+}
+# the library's count line while pages come ("Loading... 1,200 of 152,800 movies"), or the A to Z's readout where a theme has no count line
+# 1.12.3 keptbig: the library pages after the first (startindex above 0) the fake answered in the sort since $Since (epoch seconds): the pages
+# still coming, in any theme (Classic's count line says it; Cinematic's page has none)
+function Kc-PagesSince([double]$Since, [string]$SortBy) {
+    $kcLog = Join-Path $Out 'server\requests.jsonl'
+    if (-not (Test-Path -LiteralPath $kcLog)) { return 0 }
+    @(Get-Content -LiteralPath $kcLog -Encoding utf8 | ForEach-Object { try { $_ | ConvertFrom-Json } catch { } } | Where-Object {
+        $_.t -ge $Since -and $_.path -eq '/Items' -and $_.query.parentid -and [int]("0" + ($_.query.startindex | Select-Object -First 1)) -gt 0 -and
+        (($_.query.sortby | Select-Object -First 1) -split ',')[0] -eq $SortBy }).Count
+}
+
+function Kc-CountLine {
+    $kcT = @([OffscreenUi]::Where($script:hwnd, $script:ui.Id, (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text))) |
+        ForEach-Object { try { $_.Current.Name } catch { '' } } | Where-Object { $_ -match '\d[\d,]* (films|movies|titles)\b' -or $_ -match '^Loading' }) | Select-Object -First 1
+    "$kcT"
+}
 
 switch ($kcCase) {
     'resume' {
@@ -607,23 +657,12 @@ switch ($kcCase) {
         # the direction button; its view, by the View menu) and for See all of the server's collections (its direction, Space) is there
         # again after Nixie closes and starts on the same data folder (the remembered sign-in): the buttons say so, Sort's words too
         . (Join-Path $PSScriptRoot 'g4-common.ps1')
-        function Kc-Name([string]$Id) { $e = Find-Ui -Id $Id -Type 'Button' -OffscreenToo; if ($e) { try { $e.Current.Name } catch { '' } } else { '' } }
-        function Kc-Words { $t = Find-Ui -Id 'SortText' -OffscreenToo; if ($t) { try { $t.Current.Name } catch { '' } } else { '' } }
         function Kc-Movies {
             # Movies opened anew (from the top bar), its toolbar there
             Open-Library $fixture.movie.library
             $script:page = "library:$($fixture.movie.library)"
             [void](Wait-Ui -Id 'SortButton' -Type 'Button' -Seconds 30)
             Start-Sleep -Milliseconds 1200
-        }
-        function Kc-Pick([string]$ButtonId, [string]$Item) {
-            # the button by a click's way (UI Automation's Invoke, as a click: no dev hook, so the release package runs it too), then the
-            # menu's item (its Invoke: a menu item's click)
-            [void](Invoke-Element (Find-Ui -Id $ButtonId -Type 'Button'))
-            $kcI = Wait-Until { @(G2-MenuItems | Where-Object { try { $_.Current.Name -eq $Item } catch { $false } })[0] } -Seconds 5 -PollMs 150
-            if ($kcI) { [void](Invoke-Element $kcI) } else { G2-CloseFlyouts }
-            Start-Sleep -Milliseconds 900
-            [bool]$kcI
         }
         function Kc-SeeAll {
             # See all of the server's collections (FAKESERVER_COLLIDE: its row ends in See all), its direction button there
@@ -682,7 +721,73 @@ switch ($kcCase) {
             Shot 'clicks-kept-grid-after'
         }
     }
-    default { Kc-Check 'setup' 'GATE_CLICKS names a case (resume, pad, double, reach or kept)' $false "'$kcCase'" }
+    'keptbig' {
+        # 1.12.3 (the review's Major): a kept sort on a big library opens on a grid that stays put. Date added (newest first) picked once
+        # on the Archive (FAKESERVER_BIG_LIBRARY, real scale: its pages come for about a minute), then the Archive opened anew from Home:
+        # the first card the user sees is the newest title and stays the first while the pages come (none lands above it); the keyboard
+        # the arrival put on it stays on it, in view; Right moves it to a card in view, and Enter opens that card's own page
+        $kcBig = [int]("0$env:FAKESERVER_BIG_LIBRARY" -replace '\D', '')
+        Kc-Check 'setup' 'FAKESERVER_BIG_LIBRARY makes a big Archive (25,000 titles or more)' ($kcBig -ge 25000) "'$env:FAKESERVER_BIG_LIBRARY'"
+        Open-Library 'Archive'
+        [void](Wait-Ui -Id 'SortButton' -Type 'Button' -Seconds 40)
+        Start-Sleep -Milliseconds 1500
+        $kcPicked = Kc-Pick 'SortButton' 'Date added'
+        $kcSort = Kc-Name 'SortButton'
+        Kc-Check 'keptbig' 'the Archive: Date added by Sort and its menu (one pick), newest first, said' ($kcPicked -and $kcSort -eq 'Date added, newest first, Sort') "'$kcSort'"
+        $kcNewest = @((Invoke-Server '/__harness/newest?view=Archive&n=6').names)
+        Open-Nav 'Home'
+        $script:page = 'home'
+        Start-Sleep -Milliseconds 2500
+        $kcOpened = Get-Epoch
+        Open-Library 'Archive'
+        $kcF0 = Wait-Until { $f = Kc-FocusRect; if ($f -and $f.type -eq 'ListItem') { $f } } -Seconds 40 -PollMs 100
+        $kcAt = Ms $kcOpened (Get-Epoch)
+        $kcLoading0 = Kc-CountLine
+        $kcCards0 = @(Kc-CardsInView)
+        $kcSortNow = Wait-Until { $n = Kc-Name 'SortButton'; if ($n) { $n } } -Seconds 10 -PollMs 250
+        Say ("keptbig: the keyboard on {0} after {1} ms; the count '{2}'; Sort '{3}'; in view first: {4}" -f $(if ($kcF0) { "'$($kcF0.name)'" } else { 'nothing' }), $kcAt, $kcLoading0, $kcSortNow, (($kcCards0 | Select-Object -First 4) -join ' | '))
+        Shot 'clicks-keptbig-opened'
+        Kc-Check 'keptbig' 'the Archive opened anew keeps Date added, newest first, said' ($kcSortNow -eq 'Date added, newest first, Sort') "'$kcSortNow'"
+        $kcShown = Get-Epoch
+        Kc-Check 'keptbig' 'the first card in view is the newest title in the Archive (as the server orders it)' `
+            ($kcCards0.Count -gt 0 -and $kcNewest.Count -gt 0 -and $kcCards0[0].StartsWith($kcNewest[0])) ("first in view '{0}'; the newest '{1}'" -f ($kcCards0 | Select-Object -First 1), ($kcNewest | Select-Object -First 1))
+        # while the pages come: every second for 20 s (or until every title is in), the keyboard's card and the first card in view
+        $kcMoved = @(); $kcLeft = @(); $kcSamples = 0
+        for ($kcI = 0; $kcI -lt 20; $kcI++) {
+            Start-Sleep -Milliseconds 1000
+            $kcSamples++
+            $kcF = Kc-FocusRect
+            $kcFirst = @(Kc-CardsInView) | Select-Object -First 1
+            if (-not $kcF -or -not $kcF0 -or $kcF.name -ne $kcF0.name -or -not (Kc-InView $kcF.rect)) {
+                $kcLeft += ("{0} s: {1}" -f ($kcI + 1), $(if ($kcF) { "'$($kcF.name)' at [$($kcF.rect -join ',')], in view $(Kc-InView $kcF.rect)" } else { 'nothing' }))
+            }
+            if ($kcCards0.Count -and $kcFirst -ne $kcCards0[0]) { $kcMoved += ("{0} s: '{1}'" -f ($kcI + 1), $kcFirst) }
+            if ($kcLoading0 -and (Kc-CountLine) -notmatch 'Loading') { break }
+        }
+        # the case is real: pages in the sort (the server's Date added, newest first) still came after the grid showed; Classic's count line says so too
+        $kcLater = Kc-PagesSince $kcShown 'DateCreated'
+        Kc-Check 'keptbig' 'the pages still come when the grid shows (the case is real)' ($kcLater -gt 0 -and ($kcLoading0 -match 'Loading' -or -not $kcLoading0)) "$kcLater pages by Date added came after it showed; the count line then '$kcLoading0'"
+        Shot 'clicks-keptbig-after-pages'
+        Kc-Check 'keptbig' 'while the pages come, the first card in view stays the newest title (no title lands above it)' ($kcCards0.Count -gt 0 -and $kcMoved.Count -eq 0) `
+            ("{0} samples; {1}; the count now '{2}'" -f $kcSamples, $(if ($kcMoved.Count) { 'moved: ' + (($kcMoved | Select-Object -First 4) -join '; ') } else { 'it stayed' }), (Kc-CountLine))
+        Kc-Check 'keptbig' 'while the pages come, the keyboard stays on the card the arrival gave it, in view' ([bool]$kcF0 -and $kcLeft.Count -eq 0) `
+            $(if ($kcLeft.Count) { 'left or out of view: ' + (($kcLeft | Select-Object -First 4) -join '; ') } elseif ($kcF0) { "on '$($kcF0.name)' throughout" } else { 'no card had the keyboard' })
+        # Right, then Enter: on the card the user sees
+        $kcView = @(Kc-CardsInView)
+        Key 0x27   # Right
+        Start-Sleep -Milliseconds 700
+        $kcOn = Kc-FocusRect
+        $kcSeen = [bool]$kcOn -and (Kc-InView $kcOn.rect) -and $kcView.Count -ge 2 -and $kcOn.name -eq $kcView[1]
+        Kc-Check 'keptbig' 'Right moves the keyboard to the next card in view' $kcSeen ("on '{0}' (in view {1}); in view: {2}" -f $kcOn.name, $(if ($kcOn) { Kc-InView $kcOn.rect } else { $false }), (($kcView | Select-Object -First 3) -join ' | '))
+        $kcTitle = @($kcNewest | Where-Object { $kcOn -and $kcOn.name.StartsWith($_) }) | Select-Object -First 1
+        if (-not $kcTitle -and $kcOn) { $kcTitle = ($kcOn.name -split ', ')[0] }
+        Key $kcVk.Enter
+        $kcPage = if ($kcTitle) { Wait-ItemPage $kcTitle 20 } else { $null }
+        Kc-Check 'keptbig' 'Enter opens the page of the card the keyboard is on (in view)' ([bool]$kcPage) "'$kcTitle'"
+        Shot 'clicks-keptbig-enter'
+        if ($kcPage) { Key $kcVk.BackKey; Start-Sleep -Milliseconds 1500 }
+    }
+    default { Kc-Check 'setup' 'GATE_CLICKS names a case (resume, pad, double, reach, kept or keptbig)' $false "'$kcCase'" }
 }
 
 if ($kcSilo) { [void](Test-SiloZeroCompat $kcId) }

@@ -37,6 +37,20 @@ namespace FluentFin.Core.Contracts.Services
 		/// </summary>
 		Task<BaseItemDtoQueryResult?> GetLibraryItems(BaseItemDto library, int startIndex, int limit, bool withTotal = false, CancellationToken cancellationToken = default);
 
+		/// <summary>
+		/// Nixie 1.12.3 (the review's Major: a kept sort on a big library opened on a grid that shuffled for a minute, newer titles landing
+		/// above the first screen): one page of a library's titles in <paramref name="order"/> where the server sorts by its key
+		/// (<see cref="SortsLibraryBy"/>), its ties by title; by sort name otherwise, as the overload without an order.
+		/// </summary>
+		Task<BaseItemDtoQueryResult?> GetLibraryItems(BaseItemDto library, FluentFin.Core.Services.LibraryOrder order, int startIndex, int limit, bool withTotal = false, CancellationToken cancellationToken = default);
+
+		/// <summary>
+		/// Nixie 1.12.3: whether the server sorts a library's pages by <paramref name="sortBy"/> (Jellyfin: every key of the Sort menu but
+		/// Nixie's own; native Silo: the keys its catalog takes and hasn't refused). Otherwise the pages come by title and the library page
+		/// sorts them as they come.
+		/// </summary>
+		bool SortsLibraryBy(ItemSortBy sortBy);
+
 		Task ResetProgress(Guid id);
 
 		/// <summary>

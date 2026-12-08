@@ -172,6 +172,31 @@ class ServerTests(unittest.TestCase):
         self.assertTrue(found["Items"])
         self.assertTrue(all("harbor" in i["Name"].lower() for i in found["Items"]))
 
+    # Nixie 1.12.3: a library's pages in the kept sort: each SortBy key its own SortOrder (repeated keys, as the SDK sends them,
+    # or one list), a single direction for every key as before, Runtime a key; /__harness/newest names the newest as that order
+    def test_each_sort_key_takes_its_own_direction_and_runtime_sorts(self):
+        movies_view = self.get("/UserViews?userId=" + self.srv.user_id)["Items"][0]["Id"]
+        base = "/Items?parentId=%s&includeItemTypes=Movie&recursive=true&fields=SortName&limit=400" % movies_view
+        newest = self.get(base + "&sortBy=DateCreated&sortBy=SortName&sortOrder=Descending&sortOrder=Ascending")["Items"]
+        added = [i["DateCreated"] for i in newest]   # (one width: the text sorts as the date)
+        self.assertEqual(sorted(added, reverse=True), added, "date added newest first")
+        three = [{"Id": "a", "kind": "movie", "Name": "B", "created": datetime.datetime(2020, 1, 1)},
+                 {"Id": "b", "kind": "movie", "Name": "A", "created": datetime.datetime(2020, 1, 1)},
+                 {"Id": "c", "kind": "movie", "Name": "C", "created": datetime.datetime(2021, 1, 1)}]
+        self.assertEqual(["C", "A", "B"], [x["Name"] for x in self.srv.lib.sort(three, ["DateCreated", "SortName"], "Descending,Ascending")],
+                         "newest first, ties by title A to Z")
+        self.assertEqual(["C", "B", "A"], [x["Name"] for x in self.srv.lib.sort(three, ["DateCreated", "SortName"], "Descending")],
+                         "one direction: every key's")
+        self.assertEqual([i["Id"] for i in newest], [i["Id"] for i in self.get(base + "&sortBy=DateCreated,SortName&sortOrder=Descending,Ascending")["Items"]])
+        both = self.get(base + "&sortBy=CommunityRating&sortBy=SortName&sortOrder=Descending")["Items"]
+        pairs = [(i.get("CommunityRating") or 0, i["SortName"]) for i in both]
+        self.assertEqual(sorted(pairs, reverse=True), pairs, "one direction: every key's, as before")
+        runtime = [i["RunTimeTicks"] for i in self.get(base + "&sortBy=Runtime&sortBy=SortName&sortOrder=Ascending")["Items"]]
+        self.assertEqual(sorted(runtime), runtime)
+        names = self.get("/__harness/newest?view=Movies&n=3")["names"]
+        self.assertEqual([i["Name"] for i in newest[:3]], names)
+        self.assertEqual(404, self.request("/__harness/newest?view=Nowhere")[0])
+
     def test_another_users_id_is_refused(self):
         # 1.6.1 (the 1.6 review): the fake accepted any userId; Jellyfin refuses another user's to a user who is not an
         # administrator, and Nixie never sends one: a request that does is a bug to see
