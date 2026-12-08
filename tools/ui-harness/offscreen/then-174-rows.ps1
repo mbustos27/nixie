@@ -46,6 +46,38 @@ $rgSize = ''
 $rgPage = ''
 $rgArrowShots = @{}
 
+# 1.12.3 (the rows review: "posted wheel and tilt fail on the season page", 12-05's runs with the window on the 1920 side monitor):
+# WinUI takes a posted wheel (wheel, tilt, Shift+wheel) only in a window that covers the run's desktop's pointer, which nothing
+# moves from 0,0: probed 2026-12-08 on build3, Home's Up next tilted on the primary monitor with the simulated 2K window and with
+# the real one, and on the left monitor with neither (wp-left-hook, wp-left-real). Keys, Tab, the D-pad, the shoulders, drag and
+# the arrows (the pointer hook's) worked there. Where the window was moved away from the pointer (NIXIE_HARNESS_ON_MONITOR) those
+# three inputs say n/t with the reason instead of failing; the gate never moves the window
+if (-not ('RgPointer' -as [type])) {
+    Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public static class RgPointer {
+  [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
+  [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
+  [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT p);
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+  // null when the window covers the run's desktop's pointer (0,0 when it can't be read); else where each is
+  public static string Away(IntPtr h) {
+    POINT p; RECT r;
+    if (!GetCursorPos(out p)) { p.X = 0; p.Y = 0; }
+    if (!GetWindowRect(h, out r)) return null;
+    return p.X >= r.L && p.X < r.R && p.Y >= r.T && p.Y < r.B ? null
+      : string.Format("the pointer at {0},{1}, the window at {2},{3} to {4},{5}", p.X, p.Y, r.L, r.T, r.R, r.B);
+  }
+}
+"@
+}
+function Rg-WheelAway([string]$Name, [string]$What) {
+    $away = [RgPointer]::Away($script:hwnd)
+    if ($away) { Rg-Record $Name $What 'n/t' "a posted wheel isn't taken by a window away from the run's desktop's pointer ($away; the window was moved to another monitor)" }
+    [bool]$away
+}
+
 if (-not ('RgUi' -as [type])) {
     Add-Type -ReferencedAssemblies UIAutomationClient, UIAutomationTypes, WindowsBase, System.Core @"
 using System;
@@ -435,6 +467,7 @@ function Rg-TestKeys([string]$Name, $Row) {
 }
 
 function Rg-TestTilt([string]$Name) {
+    if (Rg-WheelAway $Name 'tilt') { return }
     Rg-Reset $Name
     $r = Rg-Show $Name; if (-not $r) { Rg-Record $Name 'tilt' 'fail' 'row not found'; return }
     $c = Rg-Center $r
@@ -444,6 +477,7 @@ function Rg-TestTilt([string]$Name) {
 }
 
 function Rg-TestShift([string]$Name) {
+    if (Rg-WheelAway $Name 'shift') { return }
     Rg-Reset $Name
     # from the page's top, where the plain wheel is the page's: only a Shift that reached WinUI moves the row
     [void][OffscreenUi]::ScrollPage($script:hwnd, $script:ui.Id, 0); Start-Sleep -Milliseconds 500
@@ -466,6 +500,7 @@ function Rg-TestShift([string]$Name) {
 
 # the plain wheel: the page's while it can move, the row's once it cannot (Nixie 1.7.4)
 function Rg-TestWheel([string]$Name) {
+    if (Rg-WheelAway $Name 'wheel') { return }
     Rg-Reset $Name
     # from the page's top: the page takes the wheel first, while it can
     [void][OffscreenUi]::ScrollPage($script:hwnd, $script:ui.Id, 0); Start-Sleep -Milliseconds 500
