@@ -149,6 +149,7 @@
                             <DataTemplate x:DataType="vm:NamedQueryResult">
                                 <Grid>
                                     <lc:ShelfRow
+                                        x:Name="NewRow"
                                         dc:DriveInRows.Marquee="True"
                                         dc:DriveInRows.Subtitle="{x:Bind local:DriveInHomePage.NewCount(Items.Count), Mode=OneWay}"
                                         Header="{x:Bind Title}"
@@ -157,7 +158,7 @@
                                         ItemsSource="{x:Bind Items, Mode=OneWay}"
                                         SeeAll="RecentSeeAll"
                                         Tag="{x:Bind Library}"
-                                        Visibility="{x:Bind local:DriveInHomePage.LoadedVisibility(IsLoading), Mode=OneWay}" />
+                                        Visibility="{x:Bind HasCards, Mode=OneWay}" />
                                     <StackPanel Spacing="8" Visibility="{x:Bind IsLoading, Mode=OneWay}">
                                         <dc:MarqueeSign Text="{x:Bind Title}" />
                                         <StackPanel Orientation="Horizontal">
@@ -170,6 +171,11 @@
                                             <ctkl:Shimmer Style="{StaticResource PosterPlaceholder}" />
                                             <ctkl:Shimmer Style="{StaticResource PosterPlaceholder}" />
                                         </StackPanel>
+                                    </StackPanel>
+                                    <!--  1.12.3 (QOL pass 2, item 20): the row failed alone: its sign, what Nixie couldn't do, and Try again  -->
+                                    <StackPanel Spacing="8" Visibility="{x:Bind IsFailed, Mode=OneWay}">
+                                        <dc:MarqueeSign Text="{x:Bind Title}" />
+                                        <lc:RowRetryLine FocusTarget="{Binding ElementName=NewRow}" Row="{x:Bind}" />
                                     </StackPanel>
                                 </Grid>
                             </DataTemplate>

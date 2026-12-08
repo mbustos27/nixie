@@ -14,7 +14,10 @@ public static class MpvNotFoundMessage
 		"mpv isn't installed on this PC, and mpv's player controls need it. Switch to Nixie's controls in " +
 		"Settings > Playback > Player controls, or install mpv: winget install mpv-player.mpv-CI.MSVC";
 
-	/// <summary>Nixie's controls were chosen but cannot be used on this PC, so mpv's were tried: switching back is no help.</summary>
+	/// <summary>
+	/// Nixie's controls were chosen but cannot be used on this PC, so mpv's were tried: switching back is no help. 1.12.3: also
+	/// when mpv's controls were chosen on a PC where Nixie's can't be used (libmpv doesn't load): switching is no help there either.
+	/// </summary>
 	public const string FellBackText =
 		"mpv isn't installed on this PC, and Nixie's own player controls can't be used here either, so nothing can play. " +
 		"Install mpv: winget install mpv-player.mpv-CI.MSVC";

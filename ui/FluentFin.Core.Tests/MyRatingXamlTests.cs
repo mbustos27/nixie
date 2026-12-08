@@ -50,6 +50,10 @@ public sealed class MyRatingXamlTests
 		Assert.Same(toggle.Parent!.Parent, note.Parent);
 		var text = (string?)note.Attribute("Text") ?? "";
 		Assert.Contains("Silo", text, StringComparison.Ordinal);
+		// 1.12.3: Silo's operations say it passes a profile's ratings on to a connected watch service with rating export on
+		// (WatchProviderSettings.export_ratings_enabled), so the note says so
+		Assert.Contains("sends them to a watch service when this profile connected one in Silo", text, StringComparison.Ordinal);
+		Assert.Contains("Ratings of seasons and episodes stay on this PC.", text, StringComparison.Ordinal);
 		Assert.DoesNotContain("Jellyfin", text, StringComparison.Ordinal);
 		Assert.DoesNotContain("your server", text, StringComparison.OrdinalIgnoreCase);
 	}

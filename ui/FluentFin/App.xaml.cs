@@ -565,7 +565,7 @@ public partial class App : Application
 			// 1.7.5 (fx3): the last things done in the window, said with the crash trail's lines (kinds only, no titles)
 			Services.UiTrail.Attach(MainWindow.Content);
 			Services.UiTrail.Log = GetService<ILoggerFactory>().CreateLogger("UiInput"); // devlogs: and each input that acts, in a detailed log
-			GetService<INavigationService>().Navigated += (_, e) => Services.UiTrail.NotePage(e.SourcePageType);
+			GetService<INavigationService>().Navigated += (_, e) => Services.UiTrail.NotePage(e.SourcePageType, e.Parameter); // 1.12.3: and its item's kind
 			// devlogs: each page shown, by its type and its parameter's (never the parameter: an id, a title)
 			var navigationLog = GetService<ILogger<INavigationService>>();
 			GetService<INavigationService>().Navigated += (_, e) =>

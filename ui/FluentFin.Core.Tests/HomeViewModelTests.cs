@@ -195,10 +195,11 @@ public sealed class HomeViewModelTests : IDisposable
 		Assert.True(home.RecentItems[0].IsLoading);
 		Assert.True(home.RecentItems[1].IsLoading);
 
-		// nothing recent, or a failed request: the row goes
+		// nothing recent: the row goes; 1.12.3: a failed request leaves the row, with its line and Try again
 		_latest[HomeVideos.Id!.Value].SetResult([]);
 		_latest[Shows.Id!.Value].SetResult(null);
-		Assert.Equal(["Movies", "Kids"], home.RecentItems.Select(x => x.Library.Name));
+		Assert.Equal(["Movies", "Shows", "Kids"], home.RecentItems.Select(x => x.Library.Name));
+		Assert.True(home.RecentItems[1].IsFailed);
 
 		// Continue Watching shows on its own; an empty Next Up stops loading and has no items (its section goes)
 		_continue.SetResult(new BaseItemDtoQueryResult { Items = [Item("Half watched")] });
@@ -215,8 +216,9 @@ public sealed class HomeViewModelTests : IDisposable
 		_latest[Movies.Id!.Value].SetResult([Item("Movie 1")]);
 		await navigation;
 		Assert.False(home.IsLoading);
-		Assert.Equal(["Movies", "Kids"], home.RecentItems.Select(x => x.Library.Name));
+		Assert.Equal(["Movies", "Shows", "Kids"], home.RecentItems.Select(x => x.Library.Name));
 		Assert.All(home.RecentItems, x => Assert.False(x.IsLoading));
+		Assert.Equal([true, false, true], home.RecentItems.Select(x => x.HasCards));
 		_client.Verify(x => x.GetLatestItems(It.Is<BaseItemDto>(v => v.Id == Music.Id)), Times.Never);
 	}
 
@@ -238,8 +240,116 @@ public sealed class HomeViewModelTests : IDisposable
 		Assert.False(home.IsNextUpLoading);
 		Assert.False(home.HasContinueItems);
 		Assert.False(home.HasNextUpItems);
-		Assert.Empty(home.RecentItems);
+		// 1.12.3: each "New in" row that failed says so, with Try again (the page's own message says the rest)
+		Assert.Equal(["Movies", "Shows", "Kids", "Home videos"], home.RecentItems.Select(x => x.Library.Name));
+		Assert.All(home.RecentItems, x => Assert.True(x.IsFailed && !x.IsLoading && !x.HasCards && x.Items.Count == 0));
 		Assert.False(home.IsLoading);
+	}
+
+	// ---- 1.12.3 (QOL pass 2, item 20): a row that fails alone shows a line with Try again, where it was taken off the page ----
+
+	private async Task<(HomeViewModel Home, NamedQueryResult Shows)> HomeWithShowsFailed()
+	{
+		var home = NewHome();
+		var navigation = home.OnNavigatedTo(null!);
+		_continue.SetResult(new BaseItemDtoQueryResult { Items = [Item("Half watched")] });
+		_nextUp.SetResult(new BaseItemDtoQueryResult { Items = [] });
+		_latest[Movies.Id!.Value].SetResult([Item("Movie 1")]);
+		_latest[Shows.Id!.Value].SetResult(null);
+		_latest[Kids.Id!.Value].SetResult([]);
+		_latest[HomeVideos.Id!.Value].SetResult([]);
+		await navigation;
+		return (home, Assert.Single(home.RecentItems, x => x.Library.Name == "Shows"));
+	}
+
+	[Fact]
+	public async Task ARowThatFailsAlone_ShowsItsLineAndTryAgain_InItsPlace_AndIsNotSaved()
+	{
+		var (home, shows) = await HomeWithShowsFailed();
+
+		Assert.Equal(["Movies", "Shows"], home.RecentItems.Select(x => x.Library.Name)); // in its place, in the server's order
+		Assert.True(shows.IsFailed);
+		Assert.False(shows.IsLoading);
+		Assert.False(shows.HasCards);
+		Assert.Equal("Nixie couldn't load this row just now.", shows.LineText);
+		Assert.Equal("Try again: New in Shows", shows.TryAgainName);
+		Assert.True(shows.TryAgainCommand.CanExecute(null));
+		Assert.Equal(LoadStatus.Loaded, home.State.Status); // the row's own line, not the page's message
+		var saved = await _cache.Get(_client.Object.BaseUrl, _client.Object.UserId);
+		Assert.Equal(["Movies"], saved.Snapshot!.Rows.Select(x => x.Library.Name)); // a failed row isn't saved
+		Assert.DoesNotContain(Shows.Id!.Value, saved.Snapshot.EmptyLibraries);   // nor taken for an empty library
+	}
+
+	[Fact]
+	public async Task TryAgain_KeepsTheLineWhileItAsks_OnceForTwoPresses_ThenShowsTheCards()
+	{
+		var (_, shows) = await HomeWithShowsFailed();
+		var again = _latest[Shows.Id!.Value] = new();
+
+		var first = shows.TryAgainCommand.ExecuteAsync(null);
+		Assert.False(first.IsCompleted);
+		Assert.True(shows.IsRetrying);
+		Assert.True(shows.IsFailed);                       // the line stays (no placeholder: no jump if it fails again)
+		Assert.False(shows.IsLoading);
+		Assert.Equal("Asking again…", shows.LineText);
+		Assert.True(shows.TryAgainCommand.CanExecute(null)); // never disabled: the button keeps the keyboard
+		await shows.TryAgainCommand.ExecuteAsync(null);      // a double click, or a held Enter: nothing more is asked
+		Assert.Equal(2, _latestAsked.Count(x => x == "Shows"));
+
+		again.SetResult([Item("Show 1"), Item("Show 2")]);
+		await first;
+		Assert.False(shows.IsFailed);
+		Assert.False(shows.IsRetrying);
+		Assert.True(shows.HasCards);
+		Assert.Equal(["Show 1", "Show 2"], shows.Items.Select(x => x.Dto.Name));
+	}
+
+	[Fact]
+	public async Task TryAgain_ThatFailsAgain_ShowsTheLineAgain_AndCanBePressedAgain()
+	{
+		var (home, shows) = await HomeWithShowsFailed();
+		_latest[Shows.Id!.Value] = new();
+		var press = shows.TryAgainCommand.ExecuteAsync(null);
+		_latest[Shows.Id!.Value].SetResult(null);
+		await press;
+
+		Assert.True(shows.IsFailed);
+		Assert.False(shows.IsRetrying);
+		Assert.Equal("Nixie couldn't load this row just now.", shows.LineText);
+		Assert.Contains(shows, home.RecentItems);
+
+		_latest[Shows.Id!.Value] = new();
+		press = shows.TryAgainCommand.ExecuteAsync(null);
+		_latest[Shows.Id!.Value].SetResult([]); // nothing new there now: the row goes, as any empty one
+		await press;
+		Assert.DoesNotContain(shows, home.RecentItems);
+		Assert.Equal(3, _latestAsked.Count(x => x == "Shows"));
+	}
+
+	[Fact]
+	public async Task AFailedRow_ComesBackWithThePagesRefresh_AndTryAgainOnARowNoLongerShown_AsksNothing()
+	{
+		var (home, shows) = await HomeWithShowsFailed();
+		_latest[Shows.Id!.Value] = new();
+		_latest[Shows.Id!.Value].SetResult([Item("Show 1")]);
+		_latest[Movies.Id!.Value] = new();
+		_latest[Movies.Id!.Value].SetResult([Item("Movie 1")]);
+		_latest[Kids.Id!.Value] = new();
+		_latest[Kids.Id!.Value].SetResult([]);
+		_latest[HomeVideos.Id!.Value] = new();
+		_latest[HomeVideos.Id!.Value].SetResult([]);
+
+		await home.State.RetryCommand.ExecuteAsync(null); // R, or the page's own Try again
+		Assert.Same(shows, Assert.Single(home.RecentItems, x => x.Library.Name == "Shows")); // the same row, now with its cards
+		Assert.False(shows.IsFailed);
+		Assert.Equal(["Show 1"], shows.Items.Select(x => x.Dto.Name));
+
+		// a row the page dropped since: its Try again (a press that lands late) asks nothing
+		var asked = _latestAsked.Count;
+		shows.IsFailed = true;
+		home.RecentItems.Remove(shows);
+		await shows.TryAgainCommand.ExecuteAsync(null);
+		Assert.Equal(asked, _latestAsked.Count);
 	}
 
 	[Fact]

@@ -136,7 +136,7 @@ public partial class SiloProfilePickerViewModel(SiloSessions sessions, string ke
 			logger?.LogWarning("[silo] Who's watching: the PIN check failed ({Failure} {Status})", ex.Failure, ex.Status);
 			ErrorMessage = ex.Failure switch
 			{
-				SiloFailure.Busy => SiloSignInViewModel.PinLocked(ex.RetryAfter),
+				SiloFailure.Busy => SiloSignInViewModel.PinRefused(ex), // 1.12.3: the lockout (429), or Silo too busy to check (503)
 				SiloFailure.UpgradeRequired => SiloContract.UpdateNixieSignedIn,
 				SiloFailure.Unreachable => "Can't reach Silo right now. Check that this PC can reach it (VPN, firewall), then try again.",
 				_ => "Silo couldn't check the PIN. Try again; if it keeps happening, the app's log has the details.",

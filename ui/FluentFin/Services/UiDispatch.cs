@@ -374,18 +374,42 @@ public static class UiTrail
 		return false;
 	}
 
-	/// <summary>A page shown (its type's name).</summary>
-	public static void NotePage(Type? page)
+	/// <summary>
+	/// A page shown (its type's name) and, 1.12.3, the kind of item it was opened for (<see cref="KindOf"/>: "Season", never its
+	/// name or id), which a crash's note names with it (the rare Season page crash of November had neither).
+	/// </summary>
+	public static void NotePage(Type? page, object? parameter = null)
 	{
-		Note($"page {page?.Name ?? "none"}");
+		var kind = KindOf(parameter);
+		Note($"page {page?.Name ?? "none"}{(kind is null ? "" : " for a " + kind)}");
 		Volatile.Write(ref s_page, page?.Name ?? "none"); // devlogs (the freeze watch)
+		Volatile.Write(ref s_pageKind, kind);
 	}
+
+	/// <summary>
+	/// 1.12.3: what a page was opened for, by kind only: an item's type ("Season", "Series", "Episode"), "an item with no type",
+	/// "an item id", "text" (a search, never what), or the parameter's type name; null for nothing.
+	/// </summary>
+	internal static string? KindOf(object? parameter) => parameter switch
+	{
+		null => null,
+		Jellyfin.Sdk.Generated.Models.BaseItemDto { Type: { } type } => type.ToString(),
+		Jellyfin.Sdk.Generated.Models.BaseItemDto => "item with no type",
+		FluentFin.Core.ViewModels.BaseItemViewModel { Dto: { } dto } => KindOf(dto),
+		Guid => "item id",
+		string => "text",
+		_ => parameter.GetType().Name,
+	};
 
 	// devlogs (2026-12-06, the freeze watch)
 	private static string? s_page;
+	private static string? s_pageKind;
 
 	/// <summary>The page shown (its type's name; any thread), "none yet" before the first.</summary>
 	public static string Page => Volatile.Read(ref s_page) ?? "none yet";
+
+	/// <summary>1.12.3: the page shown and what it was opened for, as a crash's note says it ("SeasonPage, for a Season").</summary>
+	public static string PageNote => Volatile.Read(ref s_pageKind) is { } kind ? $"{Page}, for a {kind}" : Page;
 
 	/// <summary>The newest input (a key that moves around, a press, the wheel, typing) and how long ago; "none yet" (any thread).</summary>
 	public static string LastInput()
@@ -497,6 +521,7 @@ public static class CrashTrail
 			text.Append("\ninner: ").Append(inner.GetType().FullName).Append(" (0x").Append(inner.HResult.ToString("X8", System.Globalization.CultureInfo.InvariantCulture)).Append("): ").Append(inner.Message);
 		}
 
+		text.Append("\npage: ").Append(UiTrail.PageNote); // 1.12.3: the page and the kind of item it was opened for
 		text.Append("\nlast in the window: ").Append(UiTrail.Last());
 		return text.ToString();
 	}
