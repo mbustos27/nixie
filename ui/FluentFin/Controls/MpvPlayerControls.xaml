@@ -390,7 +390,7 @@
                     Click="OnBackClick"
                     Style="{StaticResource PlayerButton}"
                     ToolTipService.ToolTip="Back (Alt+Left)">
-                    <FontIcon FontSize="16" Glyph="&#xE72B;" />
+                    <FontIcon FontSize="18" Glyph="&#xE72B;" />
                 </Button>
                 <StackPanel VerticalAlignment="Center">
                     <TextBlock
@@ -660,7 +660,17 @@
                         Click="OnSkipBackClick"
                         Style="{StaticResource PlayerButton}"
                         ToolTipService.ToolTip="Back 10 seconds (J)">
-                        <FontIcon FontSize="20" Glyph="&#xED3C;" />
+                        <!--
+                            Nixie 1.12.3 (the owner: "make these consistent make it the first one"): Back 10 and Forward 10 in
+                            Previous's line: one 1.5 line (Previous's as drawn), round ends, Previous's ink box in the same 20
+                            box (the font's ED3C had bigger digits under a half arrow; Forward's E72C with an 8 px SemiBold "10"
+                            was bigger still). The outlines are tools\icons\player-seek-icons.ps1's; PlayerSeekIconTests reads them.
+                        -->
+                        <PathIcon
+                            x:Name="SkipBackIcon"
+                            Width="20"
+                            Height="20"
+                            Data="F1M11.75,0.9C11.94,0.91 12.13,1 12.27,1.16 12.54,1.47 12.51,1.94 12.19,2.22L11.57,2.76 12.73,3.06 13.97,3.62 15.09,4.36 16.08,5.28 16.91,6.35 17.57,7.56 18.01,8.89 18.23,10.28 18.21,11.65 17.97,12.99 17.51,14.26 16.86,15.43 16.02,16.5 14.99,17.42 13.81,18.17 12.51,18.71 11.17,19.02 9.82,19.1 8.48,18.96 7.18,18.6 5.94,18.04 4.81,17.26 3.8,16.29 2.96,15.16 2.35,13.93 1.94,12.64 1.76,11.3 1.8,9.95 2.06,8.62 2.54,7.33 3.24,6.12C3.48,5.78 3.95,5.7 4.29,5.93 4.63,6.17 4.71,6.64 4.47,6.98L3.89,7.97 3.5,9.02 3.29,10.11 3.26,11.22 3.41,12.31 3.74,13.37 4.24,14.38 4.92,15.3 5.75,16.1 6.68,16.73 7.69,17.19 8.75,17.48 9.85,17.6 10.96,17.53 12.06,17.28 13.12,16.84 14.09,16.22 14.92,15.47 15.61,14.6 16.15,13.64 16.52,12.6 16.72,11.5 16.73,10.38 16.56,9.25 16.19,8.16 15.66,7.17 14.98,6.29 14.17,5.54 13.25,4.93 12.23,4.48 12.17,4.46 12.19,4.48C12.51,4.76 12.54,5.23 12.27,5.54 11.99,5.86 11.52,5.89 11.21,5.62L9.26,3.92C9.09,3.77 9,3.57 9,3.35 9,3.13 9.09,2.93 9.26,2.78L11.21,1.08C11.36,0.95,11.56,0.89,11.75,0.9z M11.65,8.3L11.51,8.34 11.29,8.51 11.04,8.87 10.81,9.43 10.65,10.11 10.6,10.85 10.65,11.59 10.81,12.27 11.04,12.83 11.29,13.19 11.51,13.36 11.65,13.4 11.65,13.4 11.79,13.36 12.01,13.19 12.26,12.83 12.49,12.27 12.65,11.59 12.7,10.85 12.65,10.11 12.49,9.43 12.26,8.87 12.01,8.51 11.79,8.34 11.65,8.3 11.65,8.3z M7.59,6.81C7.66,6.81 7.73,6.83 7.8,6.86 8.07,6.98 8.25,7.25 8.25,7.55L8.25,14.15C8.25,14.56 7.91,14.9 7.5,14.9 7.09,14.9 6.75,14.56 6.75,14.15L6.75,9.27 6.61,9.4C6.31,9.68 5.83,9.66 5.55,9.36 5.27,9.06 5.29,8.58 5.59,8.3L6.99,7C7.15,6.85,7.37,6.78,7.59,6.81z M11.65,6.8L11.65,6.8 11.65,6.8 11.65,6.8 12.45,6.99 13.1,7.48 13.58,8.15 13.92,8.97 14.13,9.9 14.2,10.85 14.13,11.8 13.92,12.73 13.58,13.55 13.1,14.22 12.45,14.71 11.65,14.9 11.65,14.9 11.65,14.9 11.65,14.9 11.65,14.9 10.85,14.71 10.2,14.22 9.72,13.55 9.38,12.73 9.17,11.8 9.1,10.85 9.17,9.9 9.38,8.97 9.72,8.15 10.2,7.48 10.85,6.99 11.65,6.8 11.65,6.8z" />
                     </Button>
                     <Button
                         x:Name="PlayPauseButton"
@@ -690,18 +700,14 @@
                         ToolTipService.ToolTip="Forward 10 seconds (L)">
                         <!--
                             1.2.0 (button review P8): +10 s, as the back button and L (it was +30 s, matching no plain key).
-                            The icon font has a "10" arrow only for back (ED3C): a clockwise arrow (E72C) with "10" in it.
+                            Nixie 1.12.3: Back 10's arrow mirrored, the same "10" (until then a clockwise arrow, E72C, with an
+                            8 px SemiBold "10" in it).
                         -->
-                        <Grid>
-                            <FontIcon FontSize="20" Glyph="&#xE72C;" />
-                            <TextBlock
-                                Margin="0,1,0,0"
-                                HorizontalAlignment="Center"
-                                VerticalAlignment="Center"
-                                FontSize="8"
-                                FontWeight="SemiBold"
-                                Text="10" />
-                        </Grid>
+                        <PathIcon
+                            x:Name="SkipForwardIcon"
+                            Width="20"
+                            Height="20"
+                            Data="F1M8.25,0.9C8.44,0.89,8.64,0.95,8.79,1.08L10.74,2.78C10.91,2.93 11,3.13 11,3.35 11,3.57 10.91,3.77 10.74,3.92L8.79,5.62C8.48,5.89 8.01,5.86 7.73,5.54 7.46,5.23 7.49,4.76 7.81,4.48L7.83,4.46 7.77,4.48 6.75,4.93 5.83,5.54 5.02,6.29 4.34,7.17 3.81,8.16 3.44,9.25 3.27,10.38 3.28,11.5 3.48,12.6 3.85,13.64 4.39,14.6 5.08,15.47 5.91,16.22 6.88,16.84 7.94,17.28 9.04,17.53 10.15,17.6 11.25,17.48 12.31,17.19 13.32,16.73 14.25,16.1 15.08,15.3 15.76,14.38 16.26,13.37 16.59,12.31 16.74,11.22 16.71,10.11 16.5,9.02 16.11,7.97 15.53,6.98C15.29,6.64 15.37,6.17 15.71,5.93 16.05,5.7 16.52,5.78 16.76,6.12L17.46,7.33 17.94,8.62 18.2,9.95 18.24,11.3 18.06,12.64 17.65,13.93 17.04,15.16 16.2,16.29 15.19,17.26 14.06,18.04 12.82,18.6 11.52,18.96 10.18,19.1 8.83,19.02 7.49,18.71 6.19,18.17 5.01,17.42 3.98,16.5 3.14,15.43 2.49,14.26 2.03,12.99 1.79,11.65 1.77,10.28 1.99,8.89 2.43,7.56 3.09,6.35 3.92,5.28 4.91,4.36 6.03,3.62 7.27,3.06 8.43,2.76 7.81,2.22C7.49,1.94 7.46,1.47 7.73,1.16 7.87,1 8.06,0.91 8.25,0.9z M11.65,8.3L11.51,8.34 11.29,8.51 11.04,8.87 10.81,9.43 10.65,10.11 10.6,10.85 10.65,11.59 10.81,12.27 11.04,12.83 11.29,13.19 11.51,13.36 11.65,13.4 11.65,13.4 11.79,13.36 12.01,13.19 12.26,12.83 12.49,12.27 12.65,11.59 12.7,10.85 12.65,10.11 12.49,9.43 12.26,8.87 12.01,8.51 11.79,8.34 11.65,8.3 11.65,8.3z M7.59,6.81C7.66,6.81 7.73,6.83 7.8,6.86 8.07,6.98 8.25,7.25 8.25,7.55L8.25,14.15C8.25,14.56 7.91,14.9 7.5,14.9 7.09,14.9 6.75,14.56 6.75,14.15L6.75,9.27 6.61,9.4C6.31,9.68 5.83,9.66 5.55,9.36 5.27,9.06 5.29,8.58 5.59,8.3L6.99,7C7.15,6.85,7.37,6.78,7.59,6.81z M11.65,6.8L11.65,6.8 11.65,6.8 11.65,6.8 12.45,6.99 13.1,7.48 13.58,8.15 13.92,8.97 14.13,9.9 14.2,10.85 14.13,11.8 13.92,12.73 13.58,13.55 13.1,14.22 12.45,14.71 11.65,14.9 11.65,14.9 11.65,14.9 11.65,14.9 11.65,14.9 10.85,14.71 10.2,14.22 9.72,13.55 9.38,12.73 9.17,11.8 9.1,10.85 9.17,9.9 9.38,8.97 9.72,8.15 10.2,7.48 10.85,6.99 11.65,6.8 11.65,6.8z" />
                     </Button>
                     <Button
                         x:Name="NextButton"
@@ -856,7 +862,7 @@
                         IsEnabled="False"
                         Style="{StaticResource PlayerButton}"
                         ToolTipService.ToolTip="No chapters">
-                        <FontIcon FontSize="20" Glyph="&#xE8FD;" />
+                        <FontIcon FontSize="18" Glyph="&#xE8FD;" />
                         <Button.Flyout>
                             <MenuFlyout
                                 x:Name="ChaptersMenu"
@@ -878,11 +884,14 @@
                         AutomationProperties.Name="{x:Bind SpeedName(Controls.Speed), Mode=OneWay}"
                         Style="{StaticResource PlayerButton}"
                         ToolTipService.ToolTip="{x:Bind SpeedToolTip(Controls.Speed), Mode=OneWay}">
-                        <!--  1.2.0 (button review P10): the speed itself at every speed ("1×" too), never an icon  -->
+                        <!--
+                            1.2.0 (button review P10): the speed itself at every speed ("1×" too), never an icon. Nixie 1.12.3: in
+                            the icons' line (Normal: SemiBold's was a third heavier than Previous's on the gate's shot)
+                        -->
                         <TextBlock
                             x:Name="SpeedButtonText"
                             FontSize="15"
-                            FontWeight="SemiBold"
+                            FontWeight="Normal"
                             Text="{x:Bind Controls.SpeedText, Mode=OneWay}" />
                         <Button.Flyout>
                             <MenuFlyout
@@ -908,7 +917,7 @@
                         AutomationProperties.Name="{x:Bind Controls.QualityName, Mode=OneWay}"
                         Style="{StaticResource PlayerButton}"
                         ToolTipService.ToolTip="{x:Bind Controls.QualityToolTip, Mode=OneWay}">
-                        <FontIcon FontSize="20" Glyph="&#xE713;" />
+                        <FontIcon FontSize="18" Glyph="&#xE713;" />
                         <Button.Flyout>
                             <Flyout
                                 x:Name="QualityMenu"
@@ -991,7 +1000,7 @@
                         IsEnabled="{x:Bind Controls.HasTrackChoice, Mode=OneWay}"
                         Style="{StaticResource PlayerButton}"
                         ToolTipService.ToolTip="{x:Bind TracksToolTip(Controls.HasTrackChoice), Mode=OneWay}">
-                        <FontIcon FontSize="20" Glyph="&#xE8BD;" />
+                        <FontIcon FontSize="18" Glyph="&#xE8BD;" />
                         <Button.Flyout>
                             <Flyout
                                 x:Name="TracksMenu"
@@ -1154,7 +1163,7 @@
                         Click="OnFullScreenClick"
                         Style="{StaticResource PlayerButton}"
                         ToolTipService.ToolTip="{x:Bind FullScreenToolTip(Controls.IsFullScreen), Mode=OneWay}">
-                        <FontIcon FontSize="18" Glyph="{x:Bind FullScreenGlyph(Controls.IsFullScreen), Mode=OneWay}" />
+                        <FontIcon FontSize="{x:Bind FullScreenIconSize(Controls.IsFullScreen), Mode=OneWay}" Glyph="{x:Bind FullScreenGlyph(Controls.IsFullScreen), Mode=OneWay}" />
                     </Button>
                 </StackPanel>
             </Grid>

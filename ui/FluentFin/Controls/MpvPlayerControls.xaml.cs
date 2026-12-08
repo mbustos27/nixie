@@ -1572,6 +1572,12 @@ public sealed partial class MpvPlayerControls : UserControl
 
 	public string FullScreenGlyph(bool fullScreen) => fullScreen ? "\uE73F" : "\uE740";
 
+	/// <summary>
+	/// Nixie 1.12.3 (every bar icon at Previous's ink size): Full screen's arrows (E740) fill 17.5 of 20, as Previous does; Exit full
+	/// screen's (E73F) reach the em box's edges, so 18.
+	/// </summary>
+	public double FullScreenIconSize(bool fullScreen) => fullScreen ? 18 : 20;
+
 	public string FullScreenName(bool fullScreen) => fullScreen ? "Exit full screen" : "Full screen";
 
 	public string MuteName(bool muted) => muted ? "Unmute" : "Mute";
