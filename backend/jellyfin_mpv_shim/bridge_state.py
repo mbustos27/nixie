@@ -309,6 +309,32 @@ class Tracker:
             return obs.opening
         return obs.video
 
+    def _failed_opening(self, obs, restarting):
+        """1.12.2: ``obs`` shows a start opening whose own error was already
+        reported (the sticky one, for the same item): a new start clears it
+        first (`play`, `play_file`, `stop`, a `connect`), a restart and
+        another item's start are not this one. Under ``_lock``."""
+        if (self.error is None or obs.opening is None or restarting
+                or obs.dev is not None):
+            return False
+        failed = proto.item_id_out(self.error.get("itemId"))
+        return failed is not None and failed == _item_id(obs.opening)
+
+    def _failed_pending(self, obs):
+        """1.12.2 (the review's Minor 2): ``obs`` shows a `play` still waiting
+        for its start (``pending``) whose item has its own error out already:
+        a start that failed before the player took it (the item fetch,
+        PlaybackInfo) reports its error, then lets go of ``pending``. A new
+        `play` clears the error first (`cmd_play`). Under ``_lock``."""
+        if self.error is None or obs.pending is None:
+            return False
+        ids = obs.pending.get("itemIds") or []
+        index = int(obs.pending.get("index") or 0)
+        if not 0 <= index < len(ids):
+            return False
+        failed = proto.item_id_out(self.error.get("itemId"))
+        return failed is not None and failed == proto.item_id_out(ids[index])
+
     def snapshot(self, obs):
         """The ``state`` snapshot (BRIDGE.md section 5) for ``obs``."""
         with self._lock:
@@ -325,8 +351,18 @@ class Tracker:
         dev = obs.dev
         subject = self._subject(obs)
         restarting = (obs.opening is not None and obs.opening is obs.video)
-        if obs.pending is not None:
+        # 1.12.2: a waiting play whose start already failed is not shown
+        # waiting after its error (`_failed_pending`)
+        waiting = obs.pending is not None and not self._failed_pending(obs)
+        if waiting:
             state = "opening"
+        elif obs.pending is not None or self._failed_opening(obs, restarting):
+            # 1.12.2 (the black player page): this start's error is out
+            # (`report_error`); a sample read while it still opened -- the
+            # monitor reads mpv between the sample and these events, and the
+            # start lets go of ``opening`` (or ``pending``) just after its
+            # error -- is not shown after it (BRIDGE.md section 5)
+            state = "error"
         elif ((obs.opening is not None and not restarting)
                 or (restarting and obs.start_in_progress)
                 or (obs.start_in_progress and obs.video is None)
@@ -361,7 +397,7 @@ class Tracker:
             "fullscreen": bool(obs.fullscreen),
             "window": obs.window,
         }
-        if obs.pending is not None:
+        if waiting:
             ids = [proto.item_id_out(i)
                    for i in obs.pending.get("itemIds") or []]
             index = int(obs.pending.get("index") or 0)

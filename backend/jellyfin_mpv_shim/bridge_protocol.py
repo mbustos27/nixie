@@ -45,11 +45,15 @@ INTERNAL = "internal"
 # 1.6 player: the server will not convert the video for this account
 # (set_quality; BRIDGE.md section 2)
 NOT_ALLOWED = "not_allowed"
+# 1.12.3 play: the stream stayed silent after the reopens (an ``error``
+# event only, never fatal; BRIDGE.md section 5 ``reconnecting``)
+STREAM_LOST = "stream_lost"
 
 ERROR_CODES = frozenset({
     NOT_CONNECTED, BAD_ARGS, UNKNOWN_CMD, AUTH_FAILED, SERVER_UNREACHABLE,
     MPV_FAILED, MPV_NOT_FOUND, NO_PLAYBACK, WINDOW_LOCKED, INTERNAL,
     NOT_ALLOWED,  # 1.6 player
+    STREAM_LOST,  # 1.12.3 play
 })
 
 
@@ -481,7 +485,25 @@ def validate_play(args):
         "subtitleStreamIndex": get_int(args, "subtitleStreamIndex",
                                        default=None, minimum=-1,
                                        nullable=True),
+        # 1.12.3 play: the profile's Subtitles mode (BRIDGE.md section 4,
+        # "Kept track choices"): a short name, compared only
+        "subtitleMode": _subtitle_mode(args),
     }
+
+
+#: 1.12.3 play: the longest Subtitles mode name ``play`` takes.
+_MAX_MODE = 32
+
+
+def _subtitle_mode(args):
+    mode = get_str(args, "subtitleMode", required=False, nullable=True)
+    if mode is None:
+        return None
+    mode = mode.strip()
+    if not mode or len(mode) > _MAX_MODE or not mode.isalnum():
+        raise _bad("subtitleMode must be the profile's Subtitles mode (a "
+                   "name of up to %d letters)" % _MAX_MODE)
+    return mode
 
 
 #: fluentfin-mpv player controls: an ``attached`` window's pipe name, without

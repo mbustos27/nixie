@@ -46,7 +46,8 @@ public sealed record BridgePlayRequest(
 	long StartPositionTicks = 0,
 	string? MediaSourceId = null,
 	int? AudioStreamIndex = null,
-	int? SubtitleStreamIndex = null)
+	int? SubtitleStreamIndex = null,
+	string? SubtitleMode = null) // 1.12.3 play: the profile's Subtitles mode, for the backend's kept track choices
 {
 	public string? StartItemId => StartIndex >= 0 && StartIndex < ItemIds.Count ? ItemIds[StartIndex] : null;
 
@@ -163,6 +164,7 @@ public static partial class BridgeCommands
 			["mediaSourceId"] = request.MediaSourceId,
 			["audioStreamIndex"] = request.AudioStreamIndex,
 			["subtitleStreamIndex"] = request.SubtitleStreamIndex,
+			["subtitleMode"] = request.SubtitleMode, // 1.12.3 play
 		});
 	}
 

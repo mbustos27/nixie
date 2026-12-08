@@ -68,7 +68,9 @@ public readonly record struct PlayerKeyDecision(PlayerKeyRoute Route, MpvControl
 /// <item>Escape is the page's accelerator (an open panel first, then full screen; PlayerEscape).</item>
 /// <item>A held key repeats only seeks, volume, speed steps and the subtitle delay (<see cref="Repeats"/>); a held F, Space or
 /// Shift+N does nothing more than its first press.</item>
-/// <item>Nothing is the player's while the focus is in a text input, nor before the video shows (the loading screen's Cancel).</item>
+/// <item>Nothing is the player's while the focus is in a text input, nor before the video shows (the loading screen's Cancel);
+/// there a held Enter or Space presses the Cancel once (1.12.2: the Enter held from the film's Play called the start off),
+/// and Space does nothing on the loading screen (it is play and pause, not Cancel).</item>
 /// </list>
 /// Pure: the matrix of keys, modifiers, focus kinds and states is tested without a window (PlayerKeyRouterTests).
 /// </summary>
@@ -84,9 +86,20 @@ public static class PlayerKeyRouter
 	/// <summary>
 	/// The decision for <paramref name="key"/> (a Win32 virtual-key code) with its modifiers. <paramref name="repeat"/>: the key
 	/// was already down (auto-repeat). <paramref name="videoShown"/>: the video is on screen (not the loading or an error screen).
+	/// <paramref name="loading"/>: that screen is the loading screen (its Cancel), not an error's (its Go back).
 	/// </summary>
-	public static PlayerKeyDecision Route(int key, bool control, bool shift, bool alt, bool repeat, bool videoShown, PlayerFocus focus)
+	public static PlayerKeyDecision Route(int key, bool control, bool shift, bool alt, bool repeat, bool videoShown, PlayerFocus focus, bool loading = false)
 	{
+		if (!videoShown && focus is (PlayerFocus.Button or PlayerFocus.Player)
+			&& ((loading && key == MpvControlsViewModel.Keys.Space) || (repeat && key is (MpvControlsViewModel.Keys.Enter or MpvControlsViewModel.Keys.Space))))
+		{
+			// Nixie 1.12.2: the loading screen (its Cancel has the keyboard) stays until the item plays. The Enter held from the
+			// film's Play went on repeating onto its Cancel and called the start off: a held Enter or Space presses it once. The
+			// review's Minor 4: Space, the player's play and pause, pressed its Cancel and sent a viewer who meant to pause
+			// back: on the loading screen Space does nothing (Enter, Escape and the Back keys still cancel)
+			return PlayerKeyDecision.Swallow;
+		}
+
 		if (!videoShown || focus is PlayerFocus.TextInput or PlayerFocus.Modal || key == MpvControlsViewModel.Keys.Escape)
 		{
 			return PlayerKeyDecision.Element;

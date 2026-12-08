@@ -249,3 +249,28 @@ Two things the load cannot do, both measured on mpv 0.41 (external backend):
   gets its track from `configure_streams`, during the start's hold pause (nothing
   is heard yet), exactly as before 1.2.0. Not worked around: nothing tried
   (`sub-remove`, `sid=no`, `stop` before the load) changed it.
+
+## 9. Kept across restarts (Nixie 1.12.3)
+
+`track_choices.py`; the protocol side is docs/BRIDGE.md section 4, "Kept track
+choices". The memory above lasts only while the backend runs. Nixie keeps two
+more things, per account (server and user), in `track-choices.json` in the
+backend's config directory:
+
+| What | Kept when | Applied |
+|------|-----------|---------|
+| subtitles on/off, profile-wide (with the language and the forced/SDH flags of the track turned on) | any pick through `set_streams` (the UI's menu and C, V, the shim's own menu, the fallback bar's buttons; not uosc's track menu or mpv's own keys, which the shim never hears) | a play with no choice of its show's: off (but a forced track: the source's forced default, else a forced one in the audio's language; none when the track turned off was forced), or on in that language when the title has it; else the Subtitles mode as before |
+| a show's audio and subtitles | the same, on an episode | the show's next first item, re-matched by `track_choices.rank` (as `_rank_stream`); only while `remember_audio_track`/`remember_subtitle_track` are on |
+
+Where it sits in the chain: the bridge's `play` wrapper, on the play's
+**first** item only (`is_initial_play`), runs step 1 itself and then sets the
+kept choice over it, so it precedes the negotiation (section 1) and step 3
+does not re-run the rule. An explicit pick (the details page's) wins and is
+never kept: only what the viewer changes mid-play is. A restart
+(`apply_memory=False`) and the next episode (step 2) are untouched.
+
+A kept subtitle choice is the Subtitles mode's exception: the `play` names
+the profile's mode (`subtitleMode`) and a choice made under another one is
+dropped; Settings sends `forget_subtitle_choices` when the mode or the
+preferred subtitle language changes there
+(the audio per show stays). Tests: `tests/test_track_choices.py`.
