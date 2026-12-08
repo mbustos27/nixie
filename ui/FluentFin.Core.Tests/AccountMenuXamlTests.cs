@@ -136,6 +136,25 @@ public sealed class AccountMenuXamlTests
 		Assert.Contains("bar.ButtonHoverBackgroundColor = colors?.HoverBackground;", code);
 	}
 
+	/// <summary>
+	/// 1.12.3 logs: a desktop app can't subscribe to AccessibilitySettings' high contrast event (0x80070490): GlassMode's
+	/// attempt never raised anything and logged a first-chance COMException at each start. No code of the app subscribes to it.
+	/// </summary>
+	[Fact]
+	public void NoCodeSubscribes_ToAccessibilitySettingsHighContrastEvent()
+	{
+		var app = Path.Combine(RepoRoot, "FluentFin");
+		var subscribing = Directory.EnumerateFiles(app, "*.cs", SearchOption.AllDirectories)
+			.Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase)
+				&& !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase))
+			.Where(f => System.Text.RegularExpressions.Regex.IsMatch(File.ReadAllText(f), @"HighContrastChanged\s*\+="))
+			.Select(f => Path.GetRelativePath(app, f))
+			.ToList();
+
+		Assert.Empty(subscribing);
+		Assert.Contains("private static bool HighContrast", Code("FluentFin/Services/GlassMode.cs"));
+	}
+
 	[Fact]
 	public void TheAccountButton_IsA32PxCircle_AndTheSearchIconA32PxSquare()
 	{
