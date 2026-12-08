@@ -1247,6 +1247,10 @@ class Bridge:
         #: choice holds only under the mode it was made under
         #: (`track_choices`)
         self._subtitle_mode = None
+        #: 1.12.3 play: the reopen of a silent stream queued or running
+        #: (`_stream_silent`): ``(the generation it was queued in, a
+        #: token)``, or None. Busy only while that generation is current.
+        self._stream_reopen = None
         #: 1.11 silo (S6): ``(video, item seconds)`` of a seek Silo must make,
         #: for the restart `_reanchor_soon` is making (the ``play()`` hook)
         self._pending_reanchor = None
@@ -1717,6 +1721,12 @@ class Bridge:
                 with self._state_lock:
                     self._restart_shown = (video, before)
             else:
+                # 1.12.3 play (the review): every start that is not a
+                # restart is a viewing of its own for the stall watch: a
+                # next or previous item and an auto-advance too, whose
+                # reopens count from none (the watch can't tell them by the
+                # item: the player names the outgoing one at file-loaded)
+                playback_stalls.WATCH.new_viewing()
                 # 1.6 player: an item's first start gets the default
                 # quality for home or away (set_quality_defaults).
                 quality.apply_default(video)
@@ -2393,17 +2403,26 @@ class Bridge:
         """The stall watch found the stream silent (`playback_stalls`, on its
         thread: this only queues): the item playing restarts where it is,
         keeping its tracks, as the same viewing (`restart_playback`), with a
-        ``reconnecting`` event for the UI's note. False, and nothing done,
-        when nothing plays to reopen (a start or a stop under way, a Silo
-        session parked while paused)."""
+        ``reconnecting`` event for the UI's note: ``ASKED``. ``BUSY``, and
+        nothing done, while a start is under way (a ``play`` waiting or
+        opening, a restart negotiating) or the last reopen is still queued
+        or running: the watch asks again later and counts none (the review,
+        1.12.3: a reopen whose PlaybackInfo took over 20 s refused the next
+        and left the play frozen; reopens queued back to back gave up before
+        any ran). False, and nothing done, when nothing plays to reopen (a
+        stop, a Silo session parked while paused)."""
         pm = self.runtime.pm
         video = getattr(pm, "_video", None) if pm is not None else None
         if (video is None or self.dev_item is not None
                 or self._parked(pm) is not None):
             return False
         with self._state_lock:
-            if self.opening is not None or self.pending is not None:
-                return False
+            queued = self._stream_reopen
+            if (self.opening is not None or self.pending is not None
+                    or (queued is not None and queued[0] == self._gen)):
+                return playback_stalls.BUSY
+            token = (self._gen, object())
+            self._stream_reopen = token
         log.info("Reopening %s where it is: its stream went silent (%d of "
                  "%d).", getattr(video, "item_id", "an item"), attempt,
                  playback_stalls.MAX_REOPENS)
@@ -2418,9 +2437,18 @@ class Bridge:
             finally:
                 self._local.stream_reopen = None
 
-        self._queue_play("stream_reopen", lambda: self._for_item(
-            pm, video, "the silent stream", reopen))
-        return True
+        def job():
+            try:
+                self._for_item(pm, video, "the silent stream", reopen)
+            finally:
+                with self._state_lock:
+                    if self._stream_reopen is token:
+                        self._stream_reopen = None
+
+        # A job dropped as superseded (a stop, a play, a switch) never runs
+        # its finally: its token is then of an older generation, not busy.
+        self._queue_play("stream_reopen", job)
+        return playback_stalls.ASKED
 
     def _stream_given_up(self):
         """The stream stayed silent after the reopens in a row: said once, in

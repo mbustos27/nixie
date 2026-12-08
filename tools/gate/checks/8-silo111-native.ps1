@@ -17,7 +17,8 @@
 #            1.12.3 play: a silent one is reopened where it is after 10 s of no bytes, "Reconnecting" shows above the video, and
 #            playback moves again by itself before the old connection's bytes come back (a closed one: the reopen or mpv's retry)
 #   stall-seek  (the review, 1.12.2) as stall, silent, with a seek past what mpv holds asked in the silence: the seek not finished
-#            after 15 s (a Warning, waiting on the stream); 1.12.3 play: then reopened at once, moving again by itself; no ordinary
+#            after 15 s (a Warning, waiting on the stream); 1.12.3 play: then reopened 30 s after the seek (its own grace: a seek on a
+#            transcode restarts the server's encoder), moving again by itself; no ordinary
 #            stall beside it
 #   next     a season's first episode, the Next media key starts the second: one stop for the first, a start for the second
 #   tracks   on a transcode, an audio track change and a quality change, each a replan
@@ -477,7 +478,7 @@ function Sx-ReconnectNote {
 function Sx-ReopenChecks([string]$Began, [string]$Reopen, [double]$Flowed, $P, [double]$MinGap = 7) {
     # waiting on a stream with no bytes coming in for 10 s, the backend reopens the play where it is (its tracks kept), and it moves
     # again by itself: before the old connection's bytes came back ($Flowed; 0 when that is not the point). $MinGap: the least time
-    # from the stall's first line to the reopen (a stuck seek is said at 15 s, silent all along: reopened at once)
+    # from the stall's first line to the reopen (a stuck seek is said at 15 s and reopened 30 s after the seek: 15 s later)
     $beganAt = Sx-StallAt $Began
     $reopenAt = if ($Reopen) { Sx-StallAt $Reopen } else { 0 }
     S111-Check $sxCase 'the backend reopens the play by itself after 10 s of no bytes: a Warning, 1 of 3' `
@@ -884,7 +885,7 @@ switch ($sxCase) {
             Start-Sleep -Seconds 2
             $sxSeekAt = [DateTimeOffset]::Now.ToUnixTimeMilliseconds() / 1000.0
             foreach ($i in 1..6) { Send-PlayerKey 0x27 ([char]0); Start-Sleep -Milliseconds 250 }
-            # 1.12.3 play: or the reopen's new play moving (the seek's stream silent all along: reopened once the seek is said)
+            # 1.12.3 play: or the reopen's new play moving (the seek's stream silent all along: reopened 30 s after the seek)
             $script:sxNote = $null
             $sxEnded = Wait-Until {
                 if (-not $script:sxNote) { $script:sxNote = Sx-ReconnectNote }
@@ -903,10 +904,14 @@ switch ($sxCase) {
             S111-Check $sxCase 'the backend says the stuck seek at 15 s: a Warning, waiting on the stream, with the facts' `
                 ($sxBegan -and $sxBegan -match '\[ WARNING\]' -and $sxBegan -match 'a seek has not finished after 15\.\d s, at \d+:\d\d:\d\d: waiting on the stream \(paused-for-cache \w+; buffering [^;]+; cache [^;]+ ahead; underrun \w+; eof \w+; last input rate [^;]+; forward [^;]+; frames [^;]+; sound [^;]+; stream warnings \d+' -and $sxBeganAt -ge $sxSeekAt + 14 -and $sxBeganAt -lt $sxFlowed) `
                 $(if ($sxBegan) { "$($sxBegan.Substring(24)); $([Math]::Round($sxBeganAt - $sxSeekAt, 1)) s after the first Right" } else { 'no [stall] line for the seek' })
-            # 1.12.3 play: silent since the seek, the play is reopened as soon as the stuck seek is said, and moves again by itself
-            # before the old connection's bytes come back (it waited all the silence before)
+            # 1.12.3 play: silent since the seek, the play is reopened 30 s after the seek (the review: at the seek's 15.5 s it killed
+            # a transcode still starting), and moves again by itself before the old connection's bytes come back
             $sxReopen = @(Sx-StallLines 'the stream is silent \(no bytes for ') | Select-Object -First 1
-            Sx-ReopenChecks $sxBegan $sxReopen $sxFlowed $sxP 0
+            Sx-ReopenChecks $sxBegan $sxReopen $sxFlowed $sxP 13
+            $sxReopenAt = if ($sxReopen) { Sx-StallAt $sxReopen } else { 0 }
+            S111-Check $sxCase 'the stuck seek is reopened only 30 s after the seek (its own grace), not when it is said' `
+                ($sxReopenAt -gt 0 -and $sxReopenAt - $sxSeekAt -ge 29) `
+                $(if ($sxReopen) { "$([Math]::Round($sxReopenAt - $sxSeekAt, 1)) s after the first Right" } else { 'no reopen line' })
             $sxEnd = @(Sx-StallLines 'playback moved again, in a new play, ') | Select-Object -First 1
             # the seek is the stall: no ordinary one said beside it, from the first Right to its end
             $sxEndAt = if ($sxEnd) { Sx-StallAt $sxEnd } else { [double]::MaxValue }

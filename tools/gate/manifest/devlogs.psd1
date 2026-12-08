@@ -41,11 +41,11 @@
     # the review (1.12.2, Major): a seek into the silence. mpv keeps seeking on until playback restarts, so no ordinary stall
     @{
         Id = 'stall-seek'; Class = 6; Owner = 'devlogs'
-        What = 'As stall-silent, the stream silent 20 s in for 45 s, and Right x6 (a spot past what mpv holds) asked in the silence: the backend''s log says the seek not finished after 15 s (a Warning, waiting on the stream, with the same facts); 1.12.3: silent all along, the play is reopened at once (1 of 3), the page says "Reconnecting", and playback moves again by itself before the old connection''s bytes come back; no ordinary stall beside it; one stop on leaving'
+        What = 'As stall-silent, the stream silent 20 s in for 45 s, and Right x6 (a spot past what mpv holds) asked in the silence: the backend''s log says the seek not finished after 15 s (a Warning, waiting on the stream, with the same facts); 1.12.3: silent all along, the play is reopened 30 s after the seek, its own grace (1 of 3; the review: at 15.5 s it killed a transcode still starting), the page says "Reconnecting", and playback moves again by itself before the old connection''s bytes come back; no ordinary stall beside it; one stop on leaving'
         Kind = 'then'; Before = 'tools\gate\checks\2-silo111-add.ps1'; Then = 'tools\gate\checks\8-silo111-native.ps1'; Steps = 'wait:1'; SignIn = 'quickconnect'; Settings = @()
         Env = @{ NIXIE_FAKE_PROFILE = 'silo-native'; FAKESERVER_SILO = '{"native_delivery": "original_http", "native_stream_fault": {"kind": "silent", "at_s": 20, "for_s": 45}}'; GATE_SILO111 = 'stall-seek' }
         Themes = @('Classic'); Sizes = 'none'; Minutes = 10
-        Fails173 = 'devlogs before the review (3b301a43): a seek is never a stall, so nothing is said while it waits (the seek checks fail). 1.12.2 (no reopen): the seek waits out the silence: the reopen checks fail'
+        Fails173 = 'devlogs before the review (3b301a43): a seek is never a stall, so nothing is said while it waits (the seek checks fail). 1.12.2 (no reopen): the seek waits out the silence: the reopen checks fail. 220368cd (reopened at the seek''s 15.5 s): the 30 s grace check fails'
     },
     @{
         Id = 'stall-close'; Class = 6; Owner = 'devlogs'

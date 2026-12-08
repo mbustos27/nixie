@@ -25,15 +25,21 @@ both are this module's ``attach`` -- and logs:
   long before the stall, while the file opens or seconds into the play.
 
 Logs only, but for one thing (1.12.3 play, the play row's "Decided 4:56 PM"):
-a stall waiting on the stream with no bytes coming in (raw input 0) for
-``SILENT_S`` is a silent connection, which libmpv's curl never gives up on
-(measured: 300 s on one request) and FFmpeg's http only after 60 s. The watch
-asks for the play to be reopened where it is (``on_silent``, the bridge's: a
-restart keeping the tracks), at most ``MAX_REOPENS`` times in a row (a
-reopen whose play has not moved within ``REOPEN_WAIT_S`` counts as silent
-again), then gives up once (``on_give_up``: a plain message). Playing on for
-``RECOVERED_S`` after a reopen, or another title, starts the count again.
-Never while paused.
+a stall waiting on the stream with no bytes coming in for ``SILENT_S`` is a
+silent connection, which libmpv's curl never gives up on (measured: 300 s on
+one request) and FFmpeg's http only after 60 s. No bytes coming in: mpv's
+input rate 0, or the same as at the last look with the forward cache not
+growing (libmpv's curl keeps its last rate in a silence); a live link whose
+rate moves is never silent, whatever the cache does. A stuck seek waits
+``SEEK_SILENT_S`` from the seek (a transcode starts again at the new spot).
+The watch asks for the play to be reopened where it is (``on_silent``, the
+bridge's: a restart keeping the tracks), at most ``MAX_REOPENS`` times in a
+row (a reopen whose play has not moved within ``REOPEN_WAIT_S`` of its file
+loading counts as silent again; one still opening, or queued, is waited
+for: ``BUSY``), then gives up once (``on_give_up``: a plain message).
+``RECOVERED_S`` of playing after the last reopen (short rebuffers between
+included), or another play (``new_viewing``, the bridge's for every start
+that is not a restart), starts the count again. Never while paused.
 
 Never a title, a path, a URL or an id. Out of ``player`` so its tests need
 no mpv (importing ``player`` builds one); every reading and every decision is
@@ -72,12 +78,26 @@ CACHE_FULL_S = 1.0
 #: (`_silent`, `StallWatch._check_silent`) this long is a silent
 #: connection: the play is reopened.
 SILENT_S = 10.0
-#: A reopen whose play has not moved this long after it was asked failed.
+#: A stuck seek is reopened only this long after the seek began (and
+#: `SILENT_S` silent): a seek on a transcode has the server start its
+#: encoder again at the new spot, and a reopen at the seek's 15 s killed the
+#: encoder it was waiting for (the review, 1.12.3).
+SEEK_SILENT_S = 30.0
+#: A reopen whose play has not moved this long after its file loaded (or,
+#: never loading, after it was asked) failed.
 REOPEN_WAIT_S = 20.0
+#: A reopen the bridge could not ask yet (``BUSY``: a start, or the last
+#: reopen, still under way) is asked again this long later, counting none.
+BUSY_WAIT_S = 5.0
 #: Reopens in a row before the watch gives up.
 MAX_REOPENS = 3
-#: Playing on this long after a reopen ends the run of reopens.
+#: This much playing after the last reopen (short rebuffers between
+#: included) ends the run of reopens.
 RECOVERED_S = 60.0
+#: ``on_silent``'s answers: the reopen was asked; or not yet, a start or the
+#: last reopen still under way (anything false: nothing plays to reopen).
+ASKED = "asked"
+BUSY = "busy"
 
 STREAM = "waiting on the stream"
 PICTURE = "a stuck picture"
@@ -231,19 +251,24 @@ def _forward_bytes(facts):
     return _number(_cache_state(facts).get("fw-bytes"))
 
 
+def _input_rate(facts):
+    """1.12.3 play: mpv's input rate (``raw-input-rate``, bytes a second)."""
+    return _number(_cache_state(facts).get("raw-input-rate"))
+
+
 def _silent(facts):
     """1.12.3 play: no bytes coming in (raw input 0) and the cache not full:
     what a silent connection looks like on one look. Unknown is not silent.
     (libmpv 0.42's curl stream keeps its last rate while nothing arrives:
-    `StallWatch._check_silent` also reads the forward cache not growing.)"""
-    rate = _number(_cache_state(facts).get("raw-input-rate"))
-    return rate == 0 and _dry(facts)
+    `StallWatch._check_silent` also takes a rate unchanged since the last
+    look, with the forward cache not growing.)"""
+    return _input_rate(facts) == 0 and _dry(facts)
 
 
 class _Stall:
     __slots__ = ("began", "pos", "kind", "facts", "retries", "said_still",
                  "nudges", "last_nudge", "ended", "how", "moved_again", "seek",
-                 "silent_since", "reopened", "forward")
+                 "silent_since", "reopened", "forward", "rate")
 
     def __init__(self, began, pos, kind, facts, retries, seek=False):
         self.began = began
@@ -264,8 +289,10 @@ class _Stall:
         self.silent_since = began if (kind == STREAM and _silent(facts)) \
             else None
         self.reopened = False
-        #: the forward cache's bytes at the last look (`_check_silent`)
+        #: the forward cache's bytes and mpv's input rate at the last look
+        #: (`_check_silent`)
         self.forward = _forward_bytes(facts)
+        self.rate = _input_rate(facts)
 
 
 class StallWatch:
@@ -308,14 +335,25 @@ class StallWatch:
         self._after = None
         self._stopped_item = None
         # 1.12.3 play: the reopen after a silent stream. ``on_silent(n)``
-        # asks for the n-th reopen in a row (True: asked) and ``on_give_up()``
-        # says there will be no more; both called on the watch's thread, so
-        # they only queue (the bridge's)
+        # asks for the n-th reopen in a row (``ASKED`` or True: asked;
+        # ``BUSY``: not yet) and ``on_give_up()`` says there will be no
+        # more; both called on the watch's thread, so they only queue (the
+        # bridge's)
         self.on_silent = None
         self.on_give_up = None
         self._reopens = 0           # in a row
-        self._reopen_at = None      # the last one asked, until its play moves
-        self._recovered_from = None  # its play moved: since when
+        # a wait under way, until the play moves: from when, and how long
+        # (a reopen asked: `REOPEN_WAIT_S`, again from its file loading; a
+        # busy answer: `BUSY_WAIT_S`)
+        self._reopen_at = None
+        self._reopen_wait_s = REOPEN_WAIT_S
+        # a reopen asked whose file has not loaded yet (its wait is armed
+        # again when it does, even after the old file moved meanwhile)
+        self._reopen_pending = False
+        # the last answer was busy: its reason, asked again with it
+        self._busy_why = None
+        self._busy_said = False
+        self._played = 0.0          # playing since the last reopen (s)
         self._gave_up = False
 
     # -- what mpv and the player say (any thread: queued only) -------------
@@ -328,7 +366,10 @@ class StallWatch:
 
     def file_loaded(self, item=None):
         """A file loaded (mpv's file-loaded); ``item`` tells a play of the
-        same title again from another (compared only, never logged)."""
+        same title again from another in the nudge's words (compared only,
+        never logged). Only the words: the player hands the item it had
+        before the load (``_video`` is set after it), the outgoing one for a
+        new item, so the run of reopens follows `new_viewing` instead."""
         self._push("loaded", item)
 
     def file_ended(self, reason):
@@ -337,8 +378,10 @@ class StallWatch:
         self._push("ended", reason)
 
     def new_viewing(self):
-        """1.12.3 play: the viewer asked for a play (the bridge's ``play``):
-        the run of reopens starts again, the same title included."""
+        """1.12.3 play: a start that is not a restart (the bridge's play
+        hook: a ``play``, a next or previous item, an auto-advance): the run
+        of reopens starts again, the same title included. A restart (a
+        reopen, a track or quality change) goes on with it."""
         self._push("viewing")
 
     def note_log(self, level, prefix, text):
@@ -473,8 +516,16 @@ class StallWatch:
             self._nudge(at, "a new play of the same title"
                         if value is not None and value == self._stopped_item
                         else "a new play")
-            if value != self._stopped_item:
-                self._reopens_over()    # 1.12.3 play: another title
+            if self._reopen_pending or self._reopen_at is not None:
+                # 1.12.3 play (the review): the reopen's file loaded (or a
+                # restart's, the stream silent): its wait counts from here,
+                # not from the ask -- a PlaybackInfo over 20 s refused the
+                # next one, and a file that never moved then sat "starting"
+                # (no stall while it starts) frozen with no word
+                self._reopen_pending = False
+                self._busy_said, self._busy_why = False, None
+                self._reopen_at = at
+                self._reopen_wait_s = REOPEN_WAIT_S
             self._item = value
         elif what == "ended":
             reason = str(value) if value else "unknown"
@@ -536,7 +587,7 @@ class StallWatch:
             self._was_seeking = False
         if moved:
             self._moved_at = now
-            self._moved_on(now)     # 1.12.3 play
+            self._moved_on(now, passed)     # 1.12.3 play
             if self._starting:
                 self._starting = False
                 if self._after is not None and self._after.moved_again is None:
@@ -600,7 +651,6 @@ class StallWatch:
         stall = _Stall(since, self._pos, kind_of(facts, sound), facts,
                        self._retries, seek)
         self._stall = stall
-        self._recovered_from = None     # 1.12.3 play: not playing on
         if seek:
             self._log.warning(
                 "[stall] a seek has not finished after %.1f s, at %s: %s (%s; %s)",
@@ -685,12 +735,16 @@ class StallWatch:
 
     def _check_silent(self, now):
         """A look during a stall: silent (no bytes coming in, the cache not
-        full) for `SILENT_S` asks for a reopen, once per stall. No bytes
-        coming in: raw input 0, or the forward cache no bigger than at the
-        last look -- libmpv 0.42's curl stream keeps its last rate while
+        full) for `SILENT_S` asks for a reopen, once per stall; a stuck seek
+        also waits `SEEK_SILENT_S` from the seek. No bytes coming in: mpv's
+        input rate 0, or the same as at the last look with the forward cache
+        no bigger -- libmpv 0.42's curl stream keeps its last rate while
         nothing arrives (measured 2026-12-06; the gate's stall-seek, 8 Dec:
-        "last input rate 919 B/s", forward 7 KB, all 25 s of a silence).
-        Never while paused, nor for a stuck picture (the sound moving)."""
+        "last input rate 919 B/s", forward 7 KB, all 25 s of a silence). A
+        rate that moves is a live link (the review, 1.12.3: a slow one
+        bringing a big 4K keyframe grows no forward cache until it is
+        whole), whatever the cache does. Never while paused, nor for a stuck
+        picture (the sound moving)."""
         stall = self._stall
         if stall is None or stall.reopened or self.on_silent is None:
             return
@@ -702,20 +756,28 @@ class StallWatch:
         forward, before = _forward_bytes(facts), stall.forward
         if forward is not None:
             stall.forward = forward
-        compared = forward is not None and before is not None
-        grew = compared and forward > before
-        if grew or not _dry(facts) or not (_silent(facts) or compared):
+        rate, rate_before = _input_rate(facts), stall.rate
+        stall.rate = rate
+        grew = forward is not None and before is not None and forward > before
+        stale = rate is not None and rate == rate_before
+        if grew or not _dry(facts) or not (rate == 0 or stale):
             stall.silent_since = None
             return
         if stall.silent_since is None:
             stall.silent_since = now
-        if now - stall.silent_since >= SILENT_S:
-            stall.reopened = True
-            self._silent_stream("no bytes for %.0f s" % (
-                now - stall.silent_since), now)
+        if now - stall.silent_since < SILENT_S:
+            return
+        if stall.seek and now - stall.began < SEEK_SILENT_S:
+            return
+        stall.reopened = True
+        self._silent_stream("no bytes for %.0f s" % (
+            now - stall.silent_since), now)
 
     def _silent_stream(self, why, now):
-        """Asks for the next reopen in a row, or gives up once."""
+        """Asks for the next reopen in a row, or gives up once. A ``BUSY``
+        answer (a start, or the last reopen, still under way) counts none
+        and asks again `BUSY_WAIT_S` later."""
+        self._reopen_at = None
         if self._reopens >= MAX_REOPENS:
             if not self._gave_up:
                 self._gave_up = True
@@ -725,52 +787,74 @@ class StallWatch:
                 self._call(self.on_give_up)
             return
         attempt = self._reopens + 1
-        self._log.warning(
-            "[stall] the stream is silent (%s): reopening the play where it "
-            "is (%d of %d)", why, attempt, MAX_REOPENS)
-        if self._call(self.on_silent, attempt):
+        answer = self._call(self.on_silent, attempt)
+        if answer == BUSY:
+            (self._log.debug if self._busy_said else self._log.info)(
+                "[stall] the stream is silent (%s), and a start is still "
+                "under way: reopening it is asked again in %.0f s", why,
+                BUSY_WAIT_S)
+            self._busy_said = True
+            self._busy_why = why
+            self._reopen_at, self._reopen_wait_s = now, BUSY_WAIT_S
+            return
+        self._busy_said, self._busy_why = False, None
+        if answer:
+            self._log.warning(
+                "[stall] the stream is silent (%s): reopening the play where "
+                "it is (%d of %d)", why, attempt, MAX_REOPENS)
             self._reopens = attempt
-            self._reopen_at = now
+            self._reopen_pending = True
+            self._reopen_at, self._reopen_wait_s = now, REOPEN_WAIT_S
+            self._played = 0.0
         else:
-            self._log.info("[stall] no reopen: nothing plays to reopen")
+            self._log.info("[stall] the stream is silent (%s), and nothing "
+                           "plays to reopen", why)
 
     def _reopen_wait(self, now):
         """After each look: a reopen whose play has not moved within
-        `REOPEN_WAIT_S` (paused time not counted) is silent again."""
+        `REOPEN_WAIT_S` of its file loading (paused time not counted) is
+        silent again; a busy answer is asked again after `BUSY_WAIT_S`."""
         if self._reopen_at is None:
             return
         if self.paused:
             self._reopen_at = now
             return
-        if now - self._reopen_at >= REOPEN_WAIT_S:
-            self._reopen_at = None
-            self._silent_stream("the reopened play has not moved for %.0f s"
-                                % REOPEN_WAIT_S, now)
+        if now - self._reopen_at >= self._reopen_wait_s:
+            self._silent_stream(
+                self._busy_why if self._busy_why is not None
+                else "the reopened play has not moved for %.0f s"
+                % REOPEN_WAIT_S, now)
 
-    def _moved_on(self, now):
-        """Playback moved: a reopen's play moves; `RECOVERED_S` of it ends
-        the run of reopens."""
+    def _moved_on(self, now, passed):
+        """Playback moved: no wait goes on; `RECOVERED_S` of playing since
+        the last reopen, counted across short stalls, ends the run of
+        reopens (the review, 1.12.3: a 2 s rebuffer started the minute
+        again, and a long play with a few never got its count back)."""
         self._reopen_at = None
+        self._busy_said, self._busy_why = False, None
         if not self._reopens and not self._gave_up:
             return
-        if self._recovered_from is None:
-            self._recovered_from = now
-        elif now - self._recovered_from >= RECOVERED_S:
-            self._log.info("[stall] played on for %.0f s after a reopen: the "
-                           "run of reopens is over", RECOVERED_S)
+        self._played += min(max(passed, 0.0), LATE_S)
+        if self._played >= RECOVERED_S:
+            self._log.info("[stall] played on for %.0f s since the last "
+                           "reopen: the run of reopens is over", RECOVERED_S)
             self._reopens_over()
 
     def _reopens_over(self):
         self._reopens = 0
         self._reopen_at = None
-        self._recovered_from = None
+        self._reopen_wait_s = REOPEN_WAIT_S
+        self._reopen_pending = False
+        self._busy_said, self._busy_why = False, None
+        self._played = 0.0
         self._gave_up = False
 
     def _call(self, hook, *args):
         if hook is None:
             return False
         try:
-            return bool(hook(*args))
+            answer = hook(*args)
+            return answer if answer in (ASKED, BUSY) else bool(answer)
         except Exception:
             self._log.warning("[stall] the reopen hook failed", exc_info=True)
             return False

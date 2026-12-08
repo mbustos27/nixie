@@ -43,12 +43,25 @@ time-pos by up to the time passed times the speed; after a gap of 4 s the
 watched: a read from the watch's thread racing python-mpv's terminate()
 would crash the standalone shim. It only logs, with one exception (1.12.3
 play, BRIDGE.md section 5 `reconnecting`): waiting on the stream with no
-bytes coming in (`raw-input-rate` 0) for 10 s, the watch asks the bridge
+bytes coming in for 10 s -- `raw-input-rate` 0, or the same as at the
+last look with `fw-bytes` not growing (libmpv's curl keeps its last rate
+in a silence); a rate that moves is a live link, never silent (a slow one
+bringing a big 4K keyframe grows no forward cache until it is whole) --
+and for a stuck seek also 30 s from the seek (`SEEK_SILENT_S`: a seek on a
+transcode restarts the server's encoder), the watch asks the bridge
 (`on_silent`, `Bridge._stream_silent`) to reopen the item where it is,
 keeping its tracks (`restart_playback` on the play worker, as a track change
-on a transcode); a reopen that has not moved 20 s later is silent again;
-after 3 in a row it gives up (`on_give_up`: the `stream_lost` error) until
-60 s of playing on, another item or a `play`. The reopen's own failure is
+on a transcode). The bridge answers `ASKED`, `BUSY` (a `play` waiting or
+opening, a restart negotiating, or its last reopen still queued or
+running: the watch asks again 5 s later and counts none) or nothing to
+reopen. A reopen whose file has not moved 20 s after it loaded is silent
+again (the wait is armed again at the reopen's file-loaded even if the old
+file moved meanwhile: no file sits "starting" unwatched). After 3 in a row
+it gives up (`on_give_up`: the `stream_lost` error) until 60 s of playing
+since the last reopen (short rebuffers between included) or another start
+that is no restart (`WATCH.new_viewing` from the play hook: a `play`, a
+next, a previous, an auto-advance; the item the player names at file-loaded
+is the outgoing one for a new item, so the count never follows it). The reopen's own failure is
 `_restart_not_taken`'s, under its own words (`_change_asked` "reconnect").
 Tests: `tests/test_playback_stalls.py` ReopenTest, `tests/test_bridge_reopen.py`. Measured
 (2026-12-06): the in-process

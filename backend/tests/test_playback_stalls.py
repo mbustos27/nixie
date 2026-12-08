@@ -634,7 +634,10 @@ class ReopenTest(unittest.TestCase):
     """1.12.3 play (the play row's "Decided 4:56 PM"): a stall waiting on the
     stream with raw input 0 for SILENT_S asks for a reopen, at most
     MAX_REOPENS in a row, then gives up once; never while paused, nor with
-    bytes coming in or the cache full."""
+    bytes coming in or the cache full. The review (1.12.3): a busy answer
+    is asked again and counts none, a reopen's wait counts from its file
+    loading, the count follows the viewing (not the item), the minute is
+    played time, a moving rate is a live link, a stuck seek waits 30 s."""
 
     def setUp(self):
         self.play = _Play(self)
@@ -762,12 +765,57 @@ class ReopenTest(unittest.TestCase):
         self.assertEqual(self.asked, [])
 
     def test_a_seek_into_a_silence_is_reopened_when_it_is_stuck(self):
+        # the review (1.12.3): its own grace, SEEK_SILENT_S from the seek --
+        # a seek on a transcode has the server start its encoder again, and
+        # the reopen at the seek's 15.5 s killed it
         play = self.play
         play.event("seeking", True)
-        play.run(stalls.SEEK_STUCK_S, picture=False)
+        play.run(stalls.SEEK_STUCK_S + 0.5, picture=False)
+        self.assertEqual(self.asked, [], "said stuck, not reopened")
+        play.run(stalls.SEEK_SILENT_S - stalls.SEEK_STUCK_S - 1.0,
+                 picture=False)
         self.assertEqual(self.asked, [])
-        play.run(0.5, picture=False)
+        said = play.levels(play.run, 0.5, picture=False)
         self.assertEqual(self.asked, [1], "silent since the seek began")
+        self.assertIn(("WARNING", "[stall] the stream is silent (no bytes for "
+                       "30 s): reopening the play where it is (1 of 3)"),
+                      said)
+
+    def test_a_seek_whose_bytes_come_late_waits_its_own_silence(self):
+        play = self.play
+        play.event("seeking", True)
+        play.run(20, picture=False)
+        _forward_grows(play, every=1)       # bytes 20 s after the seek
+        play.run(1, picture=False)
+        play.watch._read = lambda name: play.facts.get(name)
+        play.run(stalls.SILENT_S - 1, picture=False)
+        self.assertEqual(self.asked, [], "past 30 s, but silent only 9 s")
+        play.run(1.5, picture=False)
+        self.assertEqual(self.asked, [1])
+
+    def test_a_live_link_whose_rate_moves_is_no_silence(self):
+        # the review (1.12.3): a slow link bringing a big 4K keyframe: bytes
+        # arrive (the rate changes each second) while the forward cache,
+        # which holds whole packets, does not grow
+        play = _Play(self, STALE)
+        state = dict(play.facts["demuxer-cache-state"])
+
+        def read(name):
+            if name != "demuxer-cache-state":
+                return play.facts.get(name)
+            return dict(state, **{"raw-input-rate":
+                                  30000 + int(play.clock.t) % 5 * 700})
+
+        play.watch._read = read
+        asked = []
+        play.watch.on_silent = lambda n: asked.append(n) or True
+        play.load()
+        play.run(5)
+        play.run(90, picture=False)
+        self.assertEqual(asked, [])
+        play.event("seeking", True)
+        play.run(60, picture=False)
+        self.assertEqual(asked, [], "nor a seek on it")
 
     def test_a_minute_of_playing_on_ends_the_run(self):
         play = self.play
@@ -779,20 +827,152 @@ class ReopenTest(unittest.TestCase):
         self.assertEqual(self.asked, [1, 2, 3, 1])
         self.assertEqual(self.gave_up, [])
 
-    def test_a_new_play_or_another_title_starts_the_count_again(self):
+    def test_a_minute_of_playing_with_short_rebuffers_ends_the_run(self):
+        # the review (1.12.3): any 2 s stall started the minute again, so a
+        # long play with a rebuffer now and then never got its count back
         play = self.play
         for _ in range(3):
             play.run(stalls.SILENT_S, picture=False)
             self.reopened()
+        trickle = dict(DRY, **{"demuxer-cache-state": dict(
+            DRY["demuxer-cache-state"], **{"raw-input-rate": 50000})})
+        for _ in range(3):
+            play.run(25)
+            play.facts = trickle
+            _forward_grows(play)            # bytes arriving: no silence
+            play.run(3, picture=False)
+            play.facts = dict(DRY)
+            play.watch._read = lambda name: play.facts.get(name)
+        play.run(5)
+        play.run(stalls.SILENT_S, picture=False)
+        self.assertEqual(self.asked, [1, 2, 3, 1], "80 s played since")
+        self.assertEqual(self.gave_up, [])
+
+    def test_the_minute_counts_from_the_last_reopen(self):
+        play = self.play
+        play.run(stalls.SILENT_S, picture=False)
+        self.reopened(moving=40)
+        play.run(stalls.SILENT_S, picture=False)
+        self.reopened(moving=40)
+        play.run(stalls.SILENT_S, picture=False)
+        self.assertEqual(self.asked, [1, 2, 3], "40 s since the last")
+
+    def test_a_new_play_or_another_item_starts_the_count_again(self):
+        """As the real player and the bridge do it: the play hook's
+        `new_viewing` for every start that is not a restart, and the item
+        at file-loaded the player's ``_video`` before the load -- None for a
+        play's first, the outgoing one for the next."""
+        play = _Play(self)
+        asked, gave_up = [], []
+        play.watch.on_silent = lambda n: asked.append(n) or True
+        play.watch.on_give_up = lambda: gave_up.append(True)
+        # a `play`: the hook's new viewing, then its file (no _video yet)
         play.watch.new_viewing()
-        play.run(stalls.SILENT_S, picture=False)
-        self.assertEqual(self.asked[-1], 1)
-        self.reopened()
+        play.load(None)
+        play.run(5)
+        for _ in range(3):
+            # each reopen of the first item: the same viewing, now named
+            play.run(stalls.SILENT_S + 0.5, picture=False)
+            play.watch.file_ended("stop")
+            pos = play.pos
+            play.load("ep1")
+            play.pos = play.sound = pos
+            play.run(3)
+        self.assertEqual(asked, [1, 2, 3], "a reopen is no new title")
+        play.run(stalls.SILENT_S + 0.5, picture=False)
+        self.assertEqual(gave_up, [True])
+        play.run(30)
+        # the next episode by itself: its end, the hook's new viewing, its
+        # file with the OUTGOING item's id
         play.watch.file_ended("eof")
-        play.load("item-b")
+        play.watch.new_viewing()
+        play.load("ep1")
+        play.run(20)
+        play.run(stalls.SILENT_S + 0.5, picture=False)
+        self.assertEqual(asked, [1, 2, 3, 1], "the next episode's count")
+        self.assertEqual(gave_up, [True])
+        # a `play` of the same title again
+        play.watch.new_viewing()
+        play.watch.file_ended("stop")
+        play.load("ep1")
         play.run(3)
-        play.run(stalls.SILENT_S, picture=False)
-        self.assertEqual(self.asked[-1], 1)
+        play.run(stalls.SILENT_S + 0.5, picture=False)
+        self.assertEqual(asked, [1, 2, 3, 1, 1])
+
+    def _busy_play(self):
+        """A watch whose hook answers as the bridge does: busy while the
+        last reopen is still queued or opening (``self.queued``)."""
+        play = _Play(self)
+        self.calls, self.asked, self.gave_up = [], [], []
+        self.queued = False
+
+        def on_silent(n):
+            self.calls.append(n)
+            if self.queued:
+                return stalls.BUSY
+            self.asked.append(n)
+            self.queued = True
+            return stalls.ASKED
+
+        play.watch.on_silent = on_silent
+        play.watch.on_give_up = lambda: self.gave_up.append(True)
+        play.load()
+        play.run(5)
+        self.play = play                    # for `reopened`
+        return play
+
+    def test_a_slow_reopen_is_waited_for_then_not_left_frozen(self):
+        # the review (1.12.3, Major): the reopen's PlaybackInfo over 20 s
+        # refused attempt 2 and cleared the wait; the reopened file then
+        # never moved, and no stall begins while a file starts: frozen with
+        # no word, for good
+        play = self._busy_play()
+        play.run(stalls.SILENT_S + 0.5, picture=False)
+        self.assertEqual(self.asked, [1])
+        said = play.levels(play.run, stalls.REOPEN_WAIT_S + 10, picture=False)
+        self.assertEqual(self.asked, [1], "the slow one is waited for")
+        self.assertGreater(len(self.calls), 1, "asked again meanwhile")
+        self.assertEqual(self.gave_up, [])
+        self.assertIn(("INFO", "[stall] the stream is silent (the reopened "
+                       "play has not moved for 20 s), and a start is still "
+                       "under way: reopening it is asked again in 5 s"), said)
+        # the reopen's file loads at last, and never moves
+        self.queued = False
+        play.watch.file_ended("stop")
+        play.load()
+        play.run(stalls.REOPEN_WAIT_S - 0.5, picture=False)
+        self.assertEqual(self.asked, [1], "20 s from its file loading")
+        play.run(0.5, picture=False)
+        self.assertEqual(self.asked, [1, 2])
+        for _ in range(2):
+            self.queued = False
+            play.watch.file_ended("stop")
+            play.load()
+            play.run(stalls.REOPEN_WAIT_S, picture=False)
+        self.assertEqual(self.asked, [1, 2, 3])
+        self.assertEqual(self.gave_up, [True], "said once: stream_lost")
+
+    def test_reopens_queued_back_to_back_never_give_up_before_one_ran(self):
+        # the review (1.12.3, finding 7): the bridge took attempts 2 and 3
+        # while 1 was still queued, and "stream lost" came before any ran
+        play = self._busy_play()
+        play.run(stalls.SILENT_S + 0.5, picture=False)
+        play.run(3 * stalls.REOPEN_WAIT_S + 1, picture=False)
+        self.assertEqual((self.asked, self.gave_up), ([1], []))
+        # it runs: the file ends and loads again, and plays on
+        self.queued = False
+        self.reopened(moving=5)
+        self.assertEqual((self.asked, self.gave_up), ([1], []))
+
+    def test_the_old_file_moving_before_the_reopen_ran_still_waits_on_it(self):
+        play = self._busy_play()
+        play.run(stalls.SILENT_S + 0.5, picture=False)
+        play.run(2)                         # the old connection's bytes back
+        self.queued = False
+        play.watch.file_ended("stop")       # the reopen runs anyway
+        play.load()
+        play.run(stalls.REOPEN_WAIT_S, picture=False)
+        self.assertEqual(self.asked, [1, 2], "its file never moved")
 
     def test_nothing_to_reopen_spends_no_reopen(self):
         play = self.play
