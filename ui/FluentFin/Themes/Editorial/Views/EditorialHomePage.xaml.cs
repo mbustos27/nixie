@@ -685,7 +685,7 @@ public sealed partial class EditorialHomePage : Page
 	private async Task Undo()
 	{
 		var item = ViewModel.Notice?.Card;
-		var keeps = KeepsKeyboard(); // 1.12 (m2): from the notice, or from Up next and the hero (Ctrl+Z, Y)
+		var keeps = KeepsKeyboard(); // 1.12 (m2): from the notice, or from Up next and the hero (Ctrl+Z, X)
 		var undo = ViewModel.UndoRemoval();
 		if (item is not null && keeps)
 		{
@@ -752,6 +752,22 @@ public sealed partial class EditorialHomePage : Page
 
 	/// <summary>Nixie 1.4.0: an Up next line's tooltip, what it opens ("Iron Lighthouses S3 E4 The Lamp Room").</summary>
 	public static string OpenName(BaseItemViewModel item) => ItemLabels.ActionTarget(item.Dto);
+
+	/// <summary>
+	/// Nixie 1.12.2 (F1): what pressing an Up next line does: a Continue watching title's plays from the saved spot, as the item page's Play
+	/// (<see cref="CardPresses"/>); a Next up episode's opens its page.
+	/// </summary>
+	public static System.Windows.Input.ICommand PressCommand(BaseItemViewModel item) =>
+		CardPresses.Of(item.Dto) == CardPress.Play ? App.Commands.PlayDtoCommand : App.Commands.DisplayDtoCommand;
+
+	/// <summary>Nixie 1.12.2 (F1): the line's tooltip, what a press does: "Resume Iron Lighthouses S3 E4 The Lamp Room", or what it opens.</summary>
+	public static string PressName(BaseItemViewModel item) =>
+		CardPresses.Of(item.Dto) == CardPress.Play ? ItemLabels.PlayAction(item.Dto) : OpenName(item);
+
+	/// <summary>Nixie 1.12.2 (F1): what Narrator says a Continue watching line's press does ("Resume Inception"), as a card and a still say
+	/// it (their peers' help text); nothing on an Up next line, which opens its page as every line did.</summary>
+	public static string PressHelp(BaseItemViewModel item) =>
+		CardPresses.Of(item.Dto) == CardPress.Play ? ItemLabels.PlayAction(item.Dto) : "";
 
 	/// <summary>The narrow tiles' one line: what is left, or "Next episode".</summary>
 	public static string ShortDetail(BaseItemViewModel item, bool resume) =>

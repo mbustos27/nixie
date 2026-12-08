@@ -1463,6 +1463,17 @@ class Server:
                 if low == "/__harness/mark":
                     # 1.12.2: this request's own arrival number: every request after it has a larger "n" (drive.ps1's Get-Mark)
                     return self._json(200, {"n": self.arrived})
+                if low == "/__harness/newest":
+                    # Nixie 1.12.3: a library's newest titles by name, as the server orders Date added, newest first (?view=Archive&n=6),
+                    # for the gate's kept-sort check: what the user should see first
+                    view = (self.q.get("view") or [""])[0]
+                    n = library.Library.int_of((self.q.get("n") or ["6"])[0], 6)
+                    vid = next((v for v in outer.lib.views if outer.lib.items[v]["Name"] == view), None)
+                    if vid is None:
+                        return self._json(404, {"error": "no library named %r" % view})
+                    pool = [i for i in outer.lib.descendants(vid) if i["kind"] in ("movie", "series")]
+                    pool = outer.lib.sort(pool, ["DateCreated", "SortName"], "Descending,Ascending")
+                    return self._json(200, {"names": [i["Name"] for i in pool[:max(0, n)]]})
                 if low == "/__harness/summary":
                     outer.write_summary()
                     return self._json(200, outer.summary())
@@ -1540,6 +1551,20 @@ class Server:
                     return self._json(200, {"episodes": [{"id": e["Id"], "name": e["Name"], "season": e["parent_index"],
                                                           "index": e["index"], "runtime": outer.lib.runtime / 1e7}
                                                          for e in eps]})
+                # Nixie 1.12.2 (F1): {"id": item, "seconds": s}: the test user's resume point, as from another device a moment ago
+                # (its last-played date now, so it leads Continue watching; clients hear UserDataChanged); 0 takes it out
+                if low == "/__harness/position" and method == "POST":
+                    body = self._body()
+                    item = outer.lib.get(str(body.get("id") or ""))
+                    if not item or item["kind"] not in ("movie", "episode"):
+                        return self._json(404, {"error": "no such film or episode"})
+                    ticks = max(0, int(float(body.get("seconds") or 0) * 10_000_000))
+                    outer.lib.report(item["Id"], ticks)
+                    name = outer.creds["username"].lower()
+                    uid = next((u for u, v in outer.users.items() if v["name"].lower() == name), None)
+                    outer.push_user_data(uid, [item])
+                    return self._json(200, {"id": item["Id"], "name": item["Name"], "position_ticks": ticks,
+                                            "runtime_seconds": outer.lib.runtime / 1e7})
                 # 1.6 collections: {"refuse": 403|401|500|0}: "Save as playlist" is refused with that status from now on (0: made)
                 if low == "/__harness/playlists" and method == "POST":
                     outer.refuse_playlists = int(self._body().get("refuse") or 0)

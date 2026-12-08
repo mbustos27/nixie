@@ -345,7 +345,7 @@ public sealed partial class CinematicHomePage : Page
 	private async Task Undo()
 	{
 		var item = ViewModel.Notice?.Card; // 1.12 (silo, B8): a hidden show's card too (Up next has both rows' cards)
-		var keeps = KeepsKeyboard(); // 1.12 (m2): from the notice, or from Up next (Ctrl+Z, Y)
+		var keeps = KeepsKeyboard(); // 1.12 (m2): from the notice, or from Up next (Ctrl+Z, X)
 		var undo = ViewModel.UndoRemoval();
 		if (item is not null && keeps)
 		{

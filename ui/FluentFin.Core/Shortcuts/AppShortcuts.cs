@@ -33,6 +33,8 @@ public static class AppShortcuts
 		public const int Left = 0x25, Right = 0x27, Home = 0x24, F1 = 0x70, F5 = 0x74;
 		public const int BrowserBack = 0xA6, BrowserForward = 0xA7;
 		public const int E = 0x45, F = 0x46, R = 0x52;
+		/// <summary>Nixie 1.12.2 (F2): a gamepad's B (Back) and Y (search), VK_GAMEPAD_B and VK_GAMEPAD_Y.</summary>
+		public const int GamepadB = 0xC4, GamepadY = 0xC6;
 		/// <summary>The "/" and "?" key (VK_OEM_2), and the "," key (VK_OEM_COMMA).</summary>
 		public const int Slash = 0xBF, Comma = 0xBC;
 	}
@@ -56,6 +58,26 @@ public static class AppShortcuts
 	/// </summary>
 	public static bool Repeats(AppShortcut shortcut) => shortcut is AppShortcut.Back or AppShortcut.Forward;
 
+	/// <summary>
+	/// Nixie 1.12.2 (F2): <see cref="Repeats(AppShortcut)"/> for the key that gave it: a gamepad's B acts once per press, as WinUI's own
+	/// controls take it (a held B that closed a menu must not then walk back through the pages with its repeats).
+	/// </summary>
+	public static bool Repeats(AppShortcut shortcut, int virtualKey) => Repeats(shortcut) && virtualKey != Keys.GamepadB;
+
+	/// <summary>
+	/// Nixie 1.12.2 (F2): whether a key is a gamepad's B. The window takes it last (WindowShortcuts' bubbling handler), once nothing on
+	/// its way used it: an open menu, flyout or dialog closes on it first, as do Editorial's open details and a notice (its way back).
+	/// </summary>
+	public static bool IsGamepadBack(int virtualKey, bool control, bool shift, bool alt) => virtualKey == Keys.GamepadB && !control && !shift && !alt;
+
+	/// <summary>
+	/// Nixie 1.12.2 (F2): the key a key event is, for the window's map: WinUI hands a gamepad's B to the page as Esc (the event's Key,
+	/// down and up), keeping B only as its OriginalKey, so whatever Esc closes (a flyout, a dialog, Editorial's details, a notice, the
+	/// trailer theatre, the search box's suggestions) closes on B first. The window reads B from the original key; every other key (an
+	/// Esc from the keyboard too, whose original key is Esc) is its Key. The basics gate's clicks-pad: the window never saw B (0xC4).
+	/// </summary>
+	public static int KeyOf(int key, int originalKey) => originalKey == Keys.GamepadB ? Keys.GamepadB : key;
+
 	/// <summary>Nixie 1.4.0: Shift, Ctrl, Alt, the Windows keys and Caps Lock alone (the start of a chord, not a key of its own).</summary>
 	public static bool IsModifierKey(int virtualKey) => virtualKey is 0x10 or 0x11 or 0x12 or (>= 0xA0 and <= 0xA5) or 0x5B or 0x5C or 0x14;
 
@@ -68,13 +90,42 @@ public static class AppShortcuts
 	public static AppShortcut? For(int virtualKey, bool control, bool shift, bool alt, bool inTextInput, bool repeat = false, bool ownsLetters = false)
 	{
 		// Nixie 1.7.5: the Back and Forward keys type nothing, so they step back and forward from a text box too. After a search
-		// the keyboard stays in the search box, and the Back key did nothing there (the back gate's two searches, Back)
-		if ((inTextInput && virtualKey is not (Keys.BrowserBack or Keys.BrowserForward)) || (ownsLetters && !control && !alt && virtualKey is >= 0x41 and <= 0x5A))
+		// the keyboard stays in the search box, and the Back key did nothing there (the back gate's two searches, Back). 1.12.2 (F2):
+		// a gamepad's B types nothing either (the box's own keys stay the box's; Y, search, is no key in a box)
+		if ((inTextInput && virtualKey is not (Keys.BrowserBack or Keys.BrowserForward or Keys.GamepadB)) || (ownsLetters && !control && !alt && virtualKey is >= 0x41 and <= 0x5A))
 		{
 			return null;
 		}
 
-		return Map(virtualKey, control, shift, alt) is { } found && (!repeat || Repeats(found)) ? found : null;
+		return Map(virtualKey, control, shift, alt) is { } found && (!repeat || Repeats(found, virtualKey)) ? found : null;
+	}
+
+	/// <summary>
+	/// Nixie 1.12.2 (F2): what a gamepad's B does once nothing on its way took it (an open menu, flyout or dialog closes on its own B; Editorial's
+	/// open details and a notice's way back take theirs), Microsoft's Back button for gamepads and remotes. In order:
+	/// <list type="number">
+	/// <item>a held B's repeats: nothing (<see cref="Repeats(AppShortcut, int)"/>);</item>
+	/// <item>the player: nothing; it keeps its own keys, and B was never its Back (Back, Alt+Left, Mouse 4 and its Back button leave it);</item>
+	/// <item>the search box's list of suggestions open: it closes, as Esc does (the Back key goes past it, 1.8.1; B is the gamepad's cancel);</item>
+	/// <item>any other menu or dialog open: nothing here (it is the popup's);</item>
+	/// <item>the keyboard in the search box, and the place it came from still on the page (<paramref name="searchCameFromShown"/>): back
+	/// there, as Y (or /, Ctrl+F) left it;</item>
+	/// <item>else Back, as Alt+Left, from a text box too (B types nothing).</item>
+	/// </list>
+	/// </summary>
+	public static GamepadBackStep GamepadBack(ShortcutContext context, bool repeat, bool popupOpen, bool searchListOnly, bool inSearchBox, bool searchCameFromShown)
+	{
+		if (repeat || context == ShortcutContext.Player)
+		{
+			return GamepadBackStep.None;
+		}
+
+		if (popupOpen)
+		{
+			return searchListOnly ? GamepadBackStep.CloseSuggestions : GamepadBackStep.None;
+		}
+
+		return inSearchBox && searchCameFromShown ? GamepadBackStep.LeaveSearch : GamepadBackStep.Back;
 	}
 
 	private static AppShortcut? Map(int virtualKey, bool control, bool shift, bool alt)
@@ -94,6 +145,9 @@ public static class AppShortcuts
 		{
 			Keys.BrowserBack when !control && !shift => AppShortcut.Back,
 			Keys.BrowserForward when !control && !shift => AppShortcut.Forward,
+			// 1.12.2 (F2): a gamepad's B is Back, its Y search (Microsoft's design for Xbox and TV); B goes last (GamepadBack)
+			Keys.GamepadB when !control && !shift => AppShortcut.Back,
+			Keys.GamepadY when !control && !shift => AppShortcut.FocusSearch,
 			Keys.F or Keys.E when control && !shift => AppShortcut.FocusSearch,
 			Keys.Slash when !control && !shift => AppShortcut.FocusSearch,
 			Keys.Slash when shift && !control => AppShortcut.ShowHelp,
@@ -111,6 +165,22 @@ public static class AppShortcuts
 	/// </summary>
 	public static bool ClosesHelp(int virtualKey, bool control, bool shift, bool alt, bool repeat = false) =>
 		For(virtualKey, control, shift, alt, inTextInput: false, repeat) == AppShortcut.ShowHelp;
+}
+
+/// <summary>Nixie 1.12.2 (F2): what a gamepad's B does at the window (<see cref="AppShortcuts.GamepadBack"/>).</summary>
+public enum GamepadBackStep
+{
+	/// <summary>Nothing (a held B's repeats, the player, a menu or dialog that holds the keys).</summary>
+	None,
+
+	/// <summary>The search box's list of suggestions closes; the keyboard stays in the box.</summary>
+	CloseSuggestions,
+
+	/// <summary>The keyboard leaves the search box, back where it came from.</summary>
+	LeaveSearch,
+
+	/// <summary>Back, as Alt+Left.</summary>
+	Back,
 }
 
 /// <summary>The mouse's side buttons (Mouse 4 and Mouse 5).</summary>
@@ -151,22 +221,26 @@ public static class ShortcutCatalog
 		[
 			new("Alt+Left, Back key, Mouse 4", "Back (in the player: leave it)", ShortcutScope.Global,
 				C(Left, Alt: true), C(AppShortcuts.Keys.BrowserBack)),
+			// 1.12.2 (F2): Microsoft's gamepad Back; the player keeps its own keys, where B never was Back
+			new("B on a gamepad", "Back; an open menu or dialog closes first (not in the player)", ShortcutScope.Global, C(AppShortcuts.Keys.GamepadB)),
 			new("Alt+Right, Forward key, Mouse 5", "Forward (never into the player)", ShortcutScope.Global,
 				C(Right, Alt: true), C(AppShortcuts.Keys.BrowserForward)),
 			new("Ctrl+F, Ctrl+E, /", "Search", ShortcutScope.Global,
 				C(AppShortcuts.Keys.F, Control: true), C(AppShortcuts.Keys.E, Control: true), C(AppShortcuts.Keys.Slash)),
+			new("Y on a gamepad", "Search (B goes back where you were)", ShortcutScope.Global, C(AppShortcuts.Keys.GamepadY)), // 1.12.2 (F2)
 			new("Alt+Home", "Go to Home", ShortcutScope.Global, C(AppShortcuts.Keys.Home, Alt: true)),
 			new("Ctrl+,", "Settings", ShortcutScope.Global, C(AppShortcuts.Keys.Comma, Control: true)),
 			new("? (Shift+/), F1", "This list", ShortcutScope.Global, C(AppShortcuts.Keys.Slash, Shift: true), C(AppShortcuts.Keys.F1)),
 			new("R, F5, Ctrl+R", "Refresh the page from the server", ShortcutScope.Global,
 				C(AppShortcuts.Keys.R), C(AppShortcuts.Keys.F5), C(AppShortcuts.Keys.R, Control: true)),
 			// 1.5 (the button review's L3): it was only on the notice's tooltip. 1.12 (the 1.12 bug hunt, BH-112-M2, m9): every notice's
-			// (Home's and the window's), the newest one's, and the gamepad's Y too (UndoNotices; no chord: the window's own key handler)
-			new("Ctrl+Z, Y on a gamepad", "Undo, while a notice offers it (the newest one first)", ShortcutScope.Page),
+			// (Home's and the window's), the newest one's, and the gamepad's Y (X since 1.12.2) too (UndoNotices; no chord: the window's own key handler).
+			// 1.12.2 (F2): the gamepad's X, since Y is search
+			new("Ctrl+Z, X on a gamepad", "Undo, while a notice offers it (the newest one first)", ShortcutScope.Page),
 		]),
 		new("Home page",
 		[
-			new("N", "Go to the Up next row (Enter plays)", ShortcutScope.Page),
+			new("N", "Go to the Up next row (Enter opens the episode)", ShortcutScope.Page), // 1.12.2: it never played (F1 left Up next as it was)
 			new("C", "Go to the Continue watching row (Enter plays)", ShortcutScope.Page),
 		]),
 		// Nixie 1.4.0: R refreshes; while you're typing a title, R is a letter; R titles: the A to Z bar

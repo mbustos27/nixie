@@ -489,7 +489,7 @@ public sealed partial class DriveInHomePage : Page
 	private async Task Undo()
 	{
 		var item = ViewModel.Notice?.Card; // 1.12 (silo, B8): a hidden show's card is on either row
-		var keeps = KeepsKeyboard(); // 1.12 (m2): from the notice, or from the rows and the sign (Ctrl+Z, Y)
+		var keeps = KeepsKeyboard(); // 1.12 (m2): from the notice, or from the rows and the sign (Ctrl+Z, X)
 		var undo = ViewModel.UndoRemoval();
 		if (item is not null && keeps)
 		{

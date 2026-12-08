@@ -92,10 +92,12 @@ public sealed class UndoNoticesTests
 	[InlineData(UndoNotices.Keys.Z, false, false, false, false, false)]     // Z alone is a letter
 	[InlineData(UndoNotices.Keys.Z, true, true, false, false, false)]       // Ctrl+Shift+Z isn't Undo
 	[InlineData(UndoNotices.Keys.Z, true, false, true, false, false)]
-	[InlineData(UndoNotices.Keys.GamepadY, false, false, false, false, true)] // the gamepad's Y
-	[InlineData(UndoNotices.Keys.GamepadY, true, false, false, false, false)]
+	[InlineData(UndoNotices.Keys.GamepadX, false, false, false, false, true)] // the gamepad's X (1.12.2, F2: it was Y, search now)
+	[InlineData(UndoNotices.Keys.GamepadX, true, false, false, false, false)]
+	[InlineData(UndoNotices.Keys.GamepadY, false, false, false, false, false)] // the gamepad's Y: search
+	[InlineData(0x58, false, false, false, false, false)]                   // the letter X
 	[InlineData(0x59, false, false, false, false, false)]                   // the letter Y
-	public void TheUndoKeys_AreCtrlZ_AndTheGamepadsY(int key, bool control, bool shift, bool alt, bool typing, bool undo) =>
+	public void TheUndoKeys_AreCtrlZ_AndTheGamepadsX(int key, bool control, bool shift, bool alt, bool typing, bool undo) =>
 		Assert.Equal(undo, UndoNotices.IsUndoKey(key, control, shift, alt, typing));
 
 	[Fact]

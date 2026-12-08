@@ -161,7 +161,32 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 
 	private SortExpressionComparer<BaseItemViewModel> GetComparer((ItemSortBy, SortOrder) sortDescription)
 	{
+		if (KeyComparer(sortDescription.Item1, sortDescription.Item2) is { } key)
+		{
+			return key; // 1.12.3: a key a server can sort by
+		}
+
 		return sortDescription switch
+		{
+			// 1.12 (silo, B4): the user's stars, the rated titles first either way (lowest first starts with the lowest rated, not the
+			// hundreds not rated), the rest by title
+			// (the ratings read once a sort: a comparison reads no session)
+			(LibraryBrowse.MyRating, var order) when MyRatings?.Now() is { } ratings => order == SortOrder.Descending
+				? SortExpressionComparer<BaseItemViewModel>.Ascending(x => Unrated(ratings, x)).ThenByDescending(x => RatingOf(ratings, x))
+				: SortExpressionComparer<BaseItemViewModel>.Ascending(x => Unrated(ratings, x)).ThenByAscending(x => RatingOf(ratings, x)),
+			(LibraryBrowse.WatchlistOrder, var order) => WatchlistComparer(order), // 1.12 (B6)
+
+			_ => SortExpressionComparer<BaseItemViewModel>.Ascending(LibraryBrowse.SortKey),
+		};
+	}
+
+	/// <summary>
+	/// Nixie 1.12.3: the order of a Sort menu key a server can sort by (every key but Nixie's own), by that key alone (no tie-break); null
+	/// for Nixie's own. The grid's order (with its ties by title), and the check that a server sent a page in it.
+	/// </summary>
+	internal static SortExpressionComparer<BaseItemViewModel>? KeyComparer(ItemSortBy sortBy, SortOrder order)
+	{
+		return (sortBy, order) switch
 		{
 			// Nixie 1.3.1: by the sort name, so "The Matrix" files under M (LibraryBrowse.SortKey)
 			(ItemSortBy.Name, SortOrder.Ascending) => SortExpressionComparer<BaseItemViewModel>.Ascending(LibraryBrowse.SortKey),
@@ -182,15 +207,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 			(ItemSortBy.PremiereDate, SortOrder.Descending) => SortExpressionComparer<BaseItemViewModel>.Descending(x => x.PremiereDate ?? new DateTimeOffset()),
 			(ItemSortBy.Runtime, SortOrder.Descending) => SortExpressionComparer<BaseItemViewModel>.Descending(x => x.RunTimeTicks ?? 0),
 
-			// 1.12 (silo, B4): the user's stars, the rated titles first either way (lowest first starts with the lowest rated, not the
-			// hundreds not rated), the rest by title
-			// (the ratings read once a sort: a comparison reads no session)
-			(LibraryBrowse.MyRating, var order) when MyRatings?.Now() is { } ratings => order == SortOrder.Descending
-				? SortExpressionComparer<BaseItemViewModel>.Ascending(x => Unrated(ratings, x)).ThenByDescending(x => RatingOf(ratings, x))
-				: SortExpressionComparer<BaseItemViewModel>.Ascending(x => Unrated(ratings, x)).ThenByAscending(x => RatingOf(ratings, x)),
-			(LibraryBrowse.WatchlistOrder, var order) => WatchlistComparer(order), // 1.12 (B6)
-
-			_ => SortExpressionComparer<BaseItemViewModel>.Ascending(LibraryBrowse.SortKey),
+			_ => null,
 		};
 	}
 
@@ -444,8 +461,72 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 		{
 			_pendingPlace = null;
 			LateFocus = false; // a jump made before the page took the late place's request is the user's, focused as ever
+			_arrivalWaits = false; // 1.12.3: the user took over: the first card isn't given the keyboard after the read
 		}
 	}
+
+	// ---- Nixie 1.12.3 (the review's Major: a kept sort on a big library opened on a grid that shuffled for a minute) -----------------
+
+	/// <summary>
+	/// The library opened anew in a sort its pages don't come in (Nixie's own keys, a key the server doesn't sort by): its first card
+	/// gets the keyboard once every page is in (<see cref="ArriveAfterRead"/>), not while titles still land above it.
+	/// </summary>
+	private bool _arrivalWaits;
+
+	/// <summary>Whether the arrival's focus waits for every page now (tests).</summary>
+	internal bool ArrivalWaits => _arrivalWaits;
+
+	/// <summary>The order a load asks the pages in: the sort shown, where the server sorts by its key; else by title.</summary>
+	private LibraryOrder AskedOrder() =>
+		!InPlaylistOrder && (SortBy, Order) != (ItemSortBy.Name, SortOrder.Ascending) && JellyfinClient.SortsLibraryBy(SortBy) ? new LibraryOrder(SortBy, Order) : LibraryOrder.ByTitle;
+
+	/// <summary>
+	/// Whether the pages come in the order shown, so a later page's titles go after the first screen's: asked in it, and the first page
+	/// is in it by its key (a server that ignored the sort sends the title order: Silo's Jellyfin layer for Critic rating). By title it
+	/// always is (the server's sort names and the app's differ in small ways, never a whole screen).
+	/// </summary>
+	private bool PagesInOrder(LibraryOrder asked)
+	{
+		if (InPlaylistOrder || asked != new LibraryOrder(SortBy, Order))
+		{
+			return false;
+		}
+
+		if (SortBy == ItemSortBy.Name || KeyComparer(SortBy, Order) is not { } key)
+		{
+			return SortBy == ItemSortBy.Name;
+		}
+
+		for (var i = 1; i < _all.Count; i++)
+		{
+			if (key.Compare(_all[i - 1], _all[i]) > 0)
+			{
+				_logger?.LogInformation("Library {Library}: the server sent the first page out of the order {Order} (title {Index} of {Count}): its pages are sorted here, and the first card takes the keyboard once they're all in",
+					_library?.Name, asked, i, _all.Count);
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	/// <summary>Every page is in (or the read stopped): the first card gets the keyboard the arrival held back, unless the user moved meanwhile.</summary>
+	private void ArriveAfterRead()
+	{
+		if (!_arrivalWaits)
+		{
+			return;
+		}
+
+		_arrivalWaits = false;
+		if (_all.Count > 0 && _shown.Count > 0 && FocusRequest < 0)
+		{
+			ArrivalFocus = true;
+			LateFocus = true; // the keyboard elsewhere (the toolbar, the search box) stays there: the grid only goes to its top
+			ShowIndex(0, fromLoad: true);
+		}
+	}
+	// end 1.12.3
 
 	/// <summary>The title of a place still coming is in: the grid goes as far down as it was, and the card gets the focus.</summary>
 	private void PlaceArrived()
@@ -502,6 +583,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 			IsLoadingMore = false;
 			LoadStopped = true;
 			UpdateBrowse();
+			ArriveAfterRead(); // 1.12.3
 			return;
 		}
 
@@ -522,6 +604,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 		Recount();
 		UpdateBrowse();
 		LoadNixiePresets(); // 1.6 colpage
+		ArriveAfterRead(); // 1.12.3: the first card, now that none lands above it
 	}
 
 	private void FiltersChanged()
@@ -665,6 +748,40 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 		Layout = view.Layout;
 		Art = view.Art;
 	}
+
+	// ---- 1.12.3 (the restart sweep): each library's sort, kept across restarts (LibrarySorts) ----------------------------------
+
+	// a library opened anew opens in the sort its user left it in (before its first page shows: no resort in view); a playlist in
+	// its own order. A kept key Sort doesn't offer now opens by title, and stays kept for when it is offered again
+	private void ReadSort(BaseItemDto dto)
+	{
+		if (dto.Type == BaseItemDto_Type.Playlist || dto.Id is not { } library || LibrarySorts.Read(_localSettings, JellyfinClient.BaseUrl, JellyfinClient.UserId, library) is not { } kept)
+		{
+			return;
+		}
+
+		var sortBy = SortKeys.Contains(kept.SortBy) ? kept.SortBy : ItemSortBy.Name;
+		_puttingBack = true; // (not the user's move)
+		try
+		{
+			Order = sortBy == kept.SortBy ? kept.Order : LibraryBrowse.NaturalOrder(sortBy);
+			SortBy = sortBy;
+		}
+		finally
+		{
+			_puttingBack = false;
+		}
+	}
+
+	// the user's press only (never a load's, Back's or a fallback's): the sort shown now is kept for this library
+	private void KeepSort()
+	{
+		if (!InPlaylistOrder && _library is { Id: { } library, Type: not BaseItemDto_Type.Playlist })
+		{
+			LibrarySorts.Save(_localSettings, JellyfinClient.BaseUrl, JellyfinClient.UserId, library, SortBy, Order);
+		}
+	}
+	// end 1.12.3
 
 	/// <summary>The A-Z jump: the letters the library's titles start with, while it is sorted by name (else none).</summary>
 	[ObservableProperty]
@@ -870,8 +987,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 		_puttingBack = true;
 		try
 		{
-			SortBy = Offered(place.SortBy); // 1.12 (silo, B4): "My rating" only while it's offered
-			Order = SortBy == place.SortBy ? place.Order : LibraryBrowse.NaturalOrder(SortBy);
+			PutBackSort(place);
 			Replace(Filter.Genres, place.Genres);
 			Replace(Filter.Tags, place.Tags);
 			Replace(Filter.Years, place.Years);
@@ -899,6 +1015,22 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 		if (index >= 0)
 		{
 			ShowIndex(index, fromLoad: true);
+		}
+	}
+
+	// the place's sort ("My rating" only while it's offered: 1.12, silo, B4); 1.12.3: before the first page too, so the pages are asked in it
+	private void PutBackSort(LibraryPlace place)
+	{
+		var was = _puttingBack;
+		_puttingBack = true;
+		try
+		{
+			SortBy = Offered(place.SortBy);
+			Order = SortBy == place.SortBy ? place.Order : LibraryBrowse.NaturalOrder(SortBy);
+		}
+		finally
+		{
+			_puttingBack = was;
 		}
 	}
 
@@ -1004,6 +1136,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 
 		Order = LibraryBrowse.NaturalOrder(sortBy);
 		SortBy = sortBy;
+		KeepSort(); // 1.12.3
 	}
 
 	/// <summary>Cinematic's presets: a key and a direction at once (no turn for the key in use).</summary>
@@ -1019,6 +1152,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 	{
 		InPlaylistOrder = false;
 		Order = order;
+		KeepSort(); // 1.12.3 (the direction button, the letter row's directions, the Sort menu's key picked again)
 	}
 
 
@@ -1028,6 +1162,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 		// Nixie 1.4.1: the rest of a big library is not asked for once the page is left
 		_visit++; // Nixie 1.7.5: and a read on that Back started does not start after it
 		_loading?.Cancel();
+		_arrivalWaits = false; // 1.12.3: the page was left: Back puts its place back
 		StopPresets(); // 1.6 colpage (review Major 4): the presets source's Changed let go
 		StopWatchlist(); // 1.12 (B6)
 		return Task.CompletedTask;
@@ -1055,6 +1190,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 	public Task Returned(object parameter, bool stale)
 	{
 		ComingBack = false;
+		_arrivalWaits = false; // 1.12.3
 		_lastJump = null; // a run of the same letter typed on the last visit starts over
 		Listen(PresetSource);
 		ListenToWatchlist(); // 1.12 (B6)
@@ -1174,6 +1310,18 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 		_library = dto;
 		ReadView();
 		_firstShown = 0;
+		_arrivalWaits = false; // 1.12.3
+		// 1.12.3 (the review's Major): the sort before the first page, so the pages are asked in it: Back's or R's (its place), else the
+		// one kept for the library. Back's place is put back whole after the first page (PutBack), as ever
+		var place = (ComingBack || ReloadedInPlace?.Invoke() == true) && dto.Id is { } placed ? LibraryPlaces.Recall(JellyfinClient.UserId, placed) : null;
+		if (place is null || dto.Type == BaseItemDto_Type.Playlist)
+		{
+			ReadSort(dto);
+		}
+		else
+		{
+			PutBackSort(place);
+		}
 
 		try
 		{
@@ -1181,7 +1329,8 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 			// it (one round trip late); they are made from the items themselves. Nixie 1.4.1: a library comes a page at a time
 			// (LibraryPageReader): the first page shows at once, the rest follows (ReadRestAsync); a playlist is one request
 			var playlist = dto.Type == BaseItemDto_Type.Playlist && dto.Id is not null;
-			var reader = playlist ? null : new LibraryPageReader(JellyfinClient, dto) { Log = _logger };
+			var asked = AskedOrder(); // 1.12.3: the pages in the sort shown, where the server sorts by it
+			var reader = playlist ? null : new LibraryPageReader(JellyfinClient, dto) { Log = _logger, Order = asked };
 			_reader = reader; // 1.7.5
 			var first = playlist ? (await JellyfinClient.GetPlaylistItems(dto.Id!.Value))?.Items : await reader!.ReadFirstAsync(cancellationToken);
 			cancellationToken.ThrowIfCancellationRequested();
@@ -1201,12 +1350,13 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 			_byId.Clear();
 			_all.Clear();
 			Add(first);
+			var inOrder = playlist || reader is { IsDone: true } || PagesInOrder(asked); // 1.12.3 (before the sort shows them)
 			Show();
 			// from the first page while the rest loads (their counts follow each page), from every title once all are in
 			Facets = FilterFacet.From(first, Filter);
 
 			var cameBack = false;
-			if ((ComingBack || ReloadedInPlace?.Invoke() == true) && dto.Id is { } library && LibraryPlaces.Recall(JellyfinClient.UserId, library) is { } place)
+			if (place is not null)
 			{
 				ComingBack = false;
 				cameBack = true;
@@ -1245,11 +1395,20 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 				cancellationToken.ThrowIfCancellationRequested();
 			}
 
-			// Nixie 1.4.0 (the UX review's X8, item 4): a library opened anew gives its first poster the focus (Back: the one left)
+			// Nixie 1.4.0 (the UX review's X8, item 4): a library opened anew gives its first poster the focus (Back: the one left).
+			// 1.12.3: at once when the pages come in the order shown; else once they're all in (newer titles would land above it)
 			if (!cameBack && _all.Count > 0 && FocusRequest < 0)
 			{
-				ArrivalFocus = true;
-				ShowIndex(0, fromLoad: true);
+				if (inOrder || reader is not { IsDone: false, HasFailed: false })
+				{
+					ArrivalFocus = true;
+					ShowIndex(0, fromLoad: true);
+				}
+				else
+				{
+					_arrivalWaits = true;
+					_logger?.LogDebug("Library {Library}: sorted by {Sort} here (the pages come {Asked}): the first card takes the keyboard once every page is in", dto.Name, new LibraryOrder(SortBy, Order), asked);
+				}
 			}
 
 			if (onItsWay is not null || reader is { IsDone: false, HasFailed: false })

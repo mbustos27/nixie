@@ -1,4 +1,5 @@
 using System.Globalization;
+using FluentFin.Core.Contracts.Services;
 
 namespace FluentFin.Core.ViewModels;
 
@@ -185,6 +186,24 @@ public static class SortDirections
 
 	/// <summary>The direction kept for the view, or null when the user never flipped it this session.</summary>
 	public static bool? Recall(Guid user, string view) => Shared.Recall(user, view);
+
+	// ---- 1.12.3 (the restart sweep, 2026-12-07): a Collections grid's choices outlive Nixie closing ---------------------------
+
+	/// <summary>
+	/// 1.12.3: the user's flip of a Collections See all grid, its direction (<see cref="ForGrid"/>) or its order (A to Z over For
+	/// you: the view's ":order"), <paramref name="on"/> when reversed or A to Z: kept for the session (<see cref="Remember"/>) and
+	/// on this PC (<see cref="KeptChoices"/>), per server, user and category, so the grid opens the same after a restart. A Collection
+	/// page's direction stays for the session only: a collection opened anew runs as its order does (1.9.1).
+	/// </summary>
+	public static void RememberGrid(ILocalSettingsService? settings, string? serverUrl, Guid user, string view, bool on)
+	{
+		Remember(user, view, on);
+		KeptChoices.Save(settings, serverUrl, user, view, on ? "on" : null);
+	}
+
+	/// <summary>1.12.3: a grid's choice as this session last left it, else as kept on this PC; off (as its order runs) when never flipped.</summary>
+	public static bool RecallGrid(ILocalSettingsService? settings, string? serverUrl, Guid user, string view) =>
+		Recall(user, view) ?? KeptChoices.Read(settings, serverUrl, user, view) == "on";
 }
 
 /// <summary>
@@ -206,6 +225,15 @@ public sealed class SortDirectionKeep(int kept = 64)
 			{
 				_kept.RemoveAt(0);
 			}
+		}
+	}
+
+	/// <summary>1.12.3: the user's directions gone, as a new run of Nixie starts with none (tests: a restart).</summary>
+	internal void Forget(Guid user)
+	{
+		lock (_lock)
+		{
+			_kept.RemoveAll(x => x.User == user);
 		}
 	}
 

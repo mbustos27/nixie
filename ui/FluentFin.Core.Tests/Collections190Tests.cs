@@ -347,6 +347,62 @@ public sealed class Collections190Tests : IDisposable
 		}
 	}
 
+	// 1.12.3 (the restart sweep, 2026-12-07: "Collections' reversed sort lasts only until Nixie closes"): See all's order and
+	// direction are kept per category on this PC, so the grid opens the same after a restart: the categories' A to Z, reversed
+	// (both buttons, each its own choice), and the franchises' grid as it was left (not reversed); back to For you and as its
+	// order runs, kept the same way. A restart: a new settings service over the same file, a new page, this run's keep gone
+	[Fact]
+	public async Task SeeAll_TheOrderAndTheDirection_AreKeptPerCategory_AfterARestart()
+	{
+		var (_, films) = CategoryLibrary();
+		var user = Guid.NewGuid();
+		var root = Path.Combine(_folder, "settings-" + Guid.NewGuid().ToString("N"));
+		Directory.CreateDirectory(root);
+		var categories = new CollectionsPlace(CollectionsSection.MadeByNixie, SmartCollectionKind.MicroGenre, SeeAll: true);
+		var franchises = new CollectionsPlace(CollectionsSection.MadeByNixie, SmartCollectionKind.Franchise, SeeAll: true);
+
+		async Task<CollectionsViewModel> Restarted(CollectionsPlace place)
+		{
+			SortDirections.Shared.Forget(user); // a new run keeps nothing for the session
+			var page = Open(films, new LocalSettingsService(new KnownFolders(root)), user: user);
+			await page.Vm.OnNavigatedTo(place);
+			await page.Vm.Reading;
+			return page.Vm;
+		}
+
+		var first = await Restarted(categories);
+		var titles = first.GridTiles.Select(x => x.Title).ToList();
+		var aToZ = titles.Order(StringComparer.CurrentCultureIgnoreCase).ToList();
+		Assert.Equal(("For you", "Best fit first, switch to best fit last"), (first.GridOrderWords, first.GridDirectionName));
+		first.SwitchGridOrder();
+		first.ReverseGrid();
+		Assert.Equal(("A to Z", "Z to A, switch to A to Z"), (first.GridOrderWords, first.GridDirectionName));
+
+		// after a restart: the categories' grid as left
+		var again = await Restarted(categories);
+		Assert.Equal((true, true), (again.GridAToZ, again.GridReversed));
+		Assert.Equal(("A to Z", "A to Z, switch to For you", "Z to A, switch to A to Z", "Z to A"), (again.GridOrderWords, again.GridOrderName, again.GridDirectionName, again.GridDirectionWords));
+		Assert.Equal(Enumerable.Reverse(aToZ), again.GridTiles.Select(x => x.Title));
+
+		// per category: the franchises' grid was never reversed
+		var other = await Restarted(franchises);
+		Assert.Equal((false, OrderRuns.AToZ), (other.GridReversed, other.GridRuns));
+		other.ReverseGrid();
+		var otherAgain = await Restarted(franchises);
+		Assert.True(otherAgain.GridReversed);
+
+		// back to For you, as its order runs: kept so too (and nothing left kept for the categories)
+		again.SwitchGridOrder();
+		again.ReverseGrid();
+		var third = await Restarted(categories);
+		Assert.Equal((false, false, "For you"), (third.GridAToZ, third.GridReversed, third.GridOrderWords));
+		Assert.Equal(titles, third.GridTiles.Select(x => x.Title));
+		var settings = new LocalSettingsService(new KnownFolders(root));
+		Assert.Null(KeptChoices.Read(settings, "http://server", user, SortDirections.ForGrid(CollectionsSection.MadeByNixie, SmartCollectionKind.MicroGenre)));
+		Assert.Equal("on", KeptChoices.Read(settings, "http://server", user, SortDirections.ForGrid(CollectionsSection.MadeByNixie, SmartCollectionKind.Franchise)));
+		SortDirections.Shared.Forget(user);
+	}
+
 	// the critical review's cut 1: the user watched three more films of the first category, two of the second and one of the
 	// third (lifts about 2.3, 1.9 and 1.4; each keeps its nine unwatched): See all holds the first two (a lift of 1.5 or more)
 	// and the week's explore pick, nothing else
@@ -598,7 +654,7 @@ public sealed class Collections190Tests : IDisposable
 		Assert.True(done());
 	}
 
-	private sealed record OpenPage(CollectionsViewModel Vm, LibraryIndex Index, List<BaseItemDto> Films, MemorySettings Settings);
+	private sealed record OpenPage(CollectionsViewModel Vm, LibraryIndex Index, List<BaseItemDto> Films, ILocalSettingsService Settings);
 
 	private (CollectionsViewModel Vm, LibraryIndex Index) Page(IReadOnlyList<IndexEntry> films)
 	{
@@ -624,12 +680,12 @@ public sealed class Collections190Tests : IDisposable
 
 	// the Collections page on a fake server with these films (its index read through the mocked client); the films' records
 	// can change before the index is read again
-	private OpenPage Open(IReadOnlyList<IndexEntry> films, MemorySettings? settings = null, Func<IndexSnapshot, Task>? making = null)
+	private OpenPage Open(IReadOnlyList<IndexEntry> films, ILocalSettingsService? settings = null, Func<IndexSnapshot, Task>? making = null, Guid? user = null)
 	{
 		settings ??= new MemorySettings();
 		var client = new Mock<IJellyfinClient>();
 		client.SetupGet(x => x.BaseUrl).Returns("http://server");
-		client.SetupGet(x => x.UserId).Returns(Guid.Parse("aaaaaaaa-0000-0000-0000-000000000190"));
+		client.SetupGet(x => x.UserId).Returns(user ?? Guid.Parse("aaaaaaaa-0000-0000-0000-000000000190")); // 1.12.3: a test's own user (the session keep is shared)
 		var movies = new BaseItemDto { Id = Guid.NewGuid(), Name = "Movies", Type = BaseItemDto_Type.CollectionFolder, CollectionType = BaseItemDto_CollectionType.Movies };
 		client.Setup(x => x.GetUserViewsOrNull()).ReturnsAsync([movies]);
 		client.Setup(x => x.GetUserViews()).ReturnsAsync([movies]);

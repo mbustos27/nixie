@@ -26,6 +26,7 @@ public sealed partial class TitleBarControl : UserControl
 	{
 		InitializeComponent();
 		_current = this;
+		SearchBox.GettingFocus += OnSearchGettingFocus; // 1.12.2 (F2): where the keyboard came from, for a gamepad's B
 
 		// 1.11 (silo, S1): Account > Switch profile shows "Who's watching" here (the dialog needs the window)
 		ViewModel.ChooseProfile = picker => Dialogs.SiloProfileDialog.ShowAsync(XamlRoot, picker);
@@ -820,6 +821,70 @@ public sealed partial class TitleBarControl : UserControl
 	}
 
 	private void OnSearchGotFocus(object sender, RoutedEventArgs e) => HookSearchText();
+
+	// ---- Nixie 1.12.2 (F2): a gamepad's B in the search box goes back where the keyboard came from ----------------------------------
+
+	private WeakReference<Control>? _searchCameFrom;
+
+	/// <summary>The keyboard comes into the box from the page or the bar (Y, /, Ctrl+F, Tab, a click): where from. Moves inside the box and from its list don't count.</summary>
+	private void OnSearchGettingFocus(UIElement sender, GettingFocusEventArgs args)
+	{
+		if (args.NewFocusedElement is not DependencyObject next || !IsWithin(next, SearchBox) || (args.OldFocusedElement is DependencyObject old && IsWithin(old, SearchBox)))
+		{
+			return;
+		}
+
+		_searchCameFrom = args.OldFocusedElement is Control from && XamlRoot?.Content is { } content && IsWithin(from, content) ? new WeakReference<Control>(from) : null;
+	}
+
+	private static bool IsWithin(DependencyObject element, DependencyObject ancestor)
+	{
+		for (var node = element; node is not null; node = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(node))
+		{
+			if (ReferenceEquals(node, ancestor))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/// <summary>Whether <paramref name="element"/> (the focused one) is in the bar's search box.</summary>
+	public static bool IsInSearch(DependencyObject? element) => _current is { } bar && element is not null && IsWithin(element, bar.SearchBox);
+
+	/// <summary>The control the keyboard came into the box from, while it is still on the page (not one of a page left since).</summary>
+	private Control? CameFromShown() =>
+		_searchCameFrom is { } weak && weak.TryGetTarget(out var from) && from is { IsLoaded: true, IsEnabled: true, Visibility: Visibility.Visible, XamlRoot: { Content: { } content } }
+			&& ReferenceEquals(from.XamlRoot, XamlRoot) && IsWithin(from, content) && !IsWithin(from, SearchBox) ? from : null;
+
+	/// <summary>Whether the place the keyboard came into the search box from is still on the page.</summary>
+	public static bool SearchCameFromShown() => _current?.CameFromShown() is not null;
+
+	/// <summary>The keyboard back where it came into the search box from (its list closed first); false when it couldn't go there.</summary>
+	public static bool LeaveSearch()
+	{
+		if (_current is not { } bar || bar.CameFromShown() is not { } from)
+		{
+			return false;
+		}
+
+		bar.SearchBox.IsSuggestionListOpen = false;
+		bar._searchCameFrom = null;
+		return from.Focus(FocusState.Keyboard);
+	}
+
+	/// <summary>The search box's list of suggestions closes, the keyboard staying in the box; false when it wasn't open.</summary>
+	public static bool CloseSuggestions()
+	{
+		if (_current is not { SearchBox.IsSuggestionListOpen: true } bar)
+		{
+			return false;
+		}
+
+		bar.SearchBox.IsSuggestionListOpen = false;
+		return true;
+	}
 
 	private static void OnSearchBeforeTextChanging(TextBox sender, TextBoxBeforeTextChangingEventArgs e)
 	{

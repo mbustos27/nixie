@@ -260,14 +260,20 @@ function G4P-ResumeFromHome([string]$Case, [string]$Title, [double]$From) {
     $card = G4P-ContinueCard $Title
     G4-Check $Case "Home's Continue watching shows the episode with how much is watched" ([bool]$card) "$(if ($card) { $card.Current.Name } else { "nothing on Home names '$Title' with a share watched" })"
     if (-not $card) { return }
+    $pressAt = Get-Epoch
     $how = Invoke-Element $card
-    # Editorial opens a card's details in place: Full details opens the page
-    $full = Wait-Until { Find-Ui -Name 'Full details' -Type 'Button' -Contains } -Seconds 2 -PollMs 150
-    if ($full) { [void](Invoke-Element $full) }
+    # Nixie 1.12.2 (F1): a Continue watching card plays on its press, from the saved spot (the playbackinfo it asks); a hero's "Details
+    # of ..." (Editorial) and Drive-in's "More info about ..." still open the details. Editorial opens a card's details in place: Full
+    # details opens the page
+    $next = Wait-Until {
+        if ((Find-Ui -Id 'PlayPauseButton') -or @(Get-Requests $pressAt | Where-Object { $_.route -eq 'playbackinfo' }).Count) { return 'player' }
+        if (Find-Ui -Name 'Full details' -Type 'Button' -Contains) { return 'details' }
+    } -Seconds 4 -PollMs 150
+    if ($next -eq 'details') { [void](Invoke-Element (Find-Ui -Name 'Full details' -Type 'Button' -Contains)) }
     # the episode's own page (its title), so Home's hero's Resume is never the one pressed
-    if (-not (Find-Ui -Id 'PlayPauseButton') -and -not (Wait-ItemPage $Title 15)) { G4-Check $Case 'the card opens the episode' $false "the card ($how) opened no page titled '$Title'"; return }
-    $resume = Wait-Until { @([OffscreenUi]::All($script:hwnd, $script:ui.Id) | Where-Object { try { $_.Cached.ControlType.ProgrammaticName -eq 'ControlType.Button' -and $_.Cached.Name -match '^Resume' -and -not $_.Cached.IsOffscreen } catch { $false } }) | Select-Object -First 1 } -Seconds 12 -PollMs 300
-    if (-not (Find-Ui -Id 'PlayPauseButton')) {
+    if ($next -ne 'player' -and -not (Find-Ui -Id 'PlayPauseButton') -and -not (Wait-ItemPage $Title 15)) { G4-Check $Case 'the card opens the episode' $false "the card ($how) opened no page titled '$Title'"; return }
+    $resume = if ($next -ne 'player') { Wait-Until { @([OffscreenUi]::All($script:hwnd, $script:ui.Id) | Where-Object { try { $_.Cached.ControlType.ProgrammaticName -eq 'ControlType.Button' -and $_.Cached.Name -match '^Resume' -and -not $_.Cached.IsOffscreen } catch { $false } }) | Select-Object -First 1 } -Seconds 12 -PollMs 300 }
+    if ($next -ne 'player' -and -not (Find-Ui -Id 'PlayPauseButton')) {
         if (-not $resume) { G4-Check $Case 'its page offers Resume' $false "the card ($how) opened no page with Resume"; return }
         Say "$(G4-Id): ${Case}: '$($resume.Current.Name)'"
         [void](Invoke-Element $resume)

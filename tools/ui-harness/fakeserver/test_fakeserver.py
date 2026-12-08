@@ -196,6 +196,31 @@ class ServerTests(unittest.TestCase):
         self.assertTrue(found["Items"])
         self.assertTrue(all("harbor" in i["Name"].lower() for i in found["Items"]))
 
+    # Nixie 1.12.3: a library's pages in the kept sort: each SortBy key its own SortOrder (repeated keys, as the SDK sends them,
+    # or one list), a single direction for every key as before, Runtime a key; /__harness/newest names the newest as that order
+    def test_each_sort_key_takes_its_own_direction_and_runtime_sorts(self):
+        movies_view = self.get("/UserViews?userId=" + self.srv.user_id)["Items"][0]["Id"]
+        base = "/Items?parentId=%s&includeItemTypes=Movie&recursive=true&fields=SortName&limit=400" % movies_view
+        newest = self.get(base + "&sortBy=DateCreated&sortBy=SortName&sortOrder=Descending&sortOrder=Ascending")["Items"]
+        added = [i["DateCreated"] for i in newest]   # (one width: the text sorts as the date)
+        self.assertEqual(sorted(added, reverse=True), added, "date added newest first")
+        three = [{"Id": "a", "kind": "movie", "Name": "B", "created": datetime.datetime(2020, 1, 1)},
+                 {"Id": "b", "kind": "movie", "Name": "A", "created": datetime.datetime(2020, 1, 1)},
+                 {"Id": "c", "kind": "movie", "Name": "C", "created": datetime.datetime(2021, 1, 1)}]
+        self.assertEqual(["C", "A", "B"], [x["Name"] for x in self.srv.lib.sort(three, ["DateCreated", "SortName"], "Descending,Ascending")],
+                         "newest first, ties by title A to Z")
+        self.assertEqual(["C", "B", "A"], [x["Name"] for x in self.srv.lib.sort(three, ["DateCreated", "SortName"], "Descending")],
+                         "one direction: every key's")
+        self.assertEqual([i["Id"] for i in newest], [i["Id"] for i in self.get(base + "&sortBy=DateCreated,SortName&sortOrder=Descending,Ascending")["Items"]])
+        both = self.get(base + "&sortBy=CommunityRating&sortBy=SortName&sortOrder=Descending")["Items"]
+        pairs = [(i.get("CommunityRating") or 0, i["SortName"]) for i in both]
+        self.assertEqual(sorted(pairs, reverse=True), pairs, "one direction: every key's, as before")
+        runtime = [i["RunTimeTicks"] for i in self.get(base + "&sortBy=Runtime&sortBy=SortName&sortOrder=Ascending")["Items"]]
+        self.assertEqual(sorted(runtime), runtime)
+        names = self.get("/__harness/newest?view=Movies&n=3")["names"]
+        self.assertEqual([i["Name"] for i in newest[:3]], names)
+        self.assertEqual(404, self.request("/__harness/newest?view=Nowhere")[0])
+
     def test_another_users_id_is_refused(self):
         # 1.6.1 (the 1.6 review): the fake accepted any userId; Jellyfin refuses another user's to a user who is not an
         # administrator, and Nixie never sends one: a request that does is a bug to see
@@ -717,6 +742,23 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(404, self.request("/user_usage_stats/submit_custom_query", "POST", {}, token=self.token)[0])
         unhandled = self.get("/__harness/summary")["unhandled"]
         self.assertFalse([k for k in unhandled if "user_usage_stats" in k or "UserData" in k], unhandled)
+
+    def test_a_resume_point_set_by_the_harness_leads_continue_watching_and_zero_takes_it_out(self):
+        # Nixie 1.12.2 (F1): the gate's saved spot, known to the second, for "a Continue watching card plays from the saved spot"
+        fx = self.get("/__harness/fixture")
+        movie = fx["movie"]["id"]
+        try:
+            status, set_, _ = self.request("/__harness/position", "POST", {"id": movie, "seconds": 42.5})
+            self.assertEqual(200, status)
+            self.assertEqual((movie, 425_000_000), (set_["id"], set_["position_ticks"]))
+            self.assertAlmostEqual(self.srv.lib.runtime / 1e7, set_["runtime_seconds"])
+            first = self.get("/UserItems/Resume?Limit=12")["Items"][0]
+            self.assertEqual((movie, 425_000_000), (first["Id"], first["UserData"]["PlaybackPositionTicks"]))
+            self.assertEqual(404, self.request("/__harness/position", "POST", {"id": fx["series"]["id"], "seconds": 5})[0])
+            self.assertEqual(404, self.request("/__harness/position", "POST", {"id": "nothing", "seconds": 5})[0])
+        finally:
+            self.request("/__harness/position", "POST", {"id": movie, "seconds": 0})
+        self.assertNotIn(movie, [i["Id"] for i in self.get("/UserItems/Resume?Limit=50")["Items"]])
 
     def test_directory_contents_is_a_small_folder_tree(self):
         # the dashboard's folder picker: / > media > one folder per library > A, B, C (empty)

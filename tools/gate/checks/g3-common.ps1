@@ -196,7 +196,8 @@ function G3-OpenInProgress([string]$Series) {
     } -Seconds 20 -PollMs 400
     if (-not $card) { return $null }
     $name = $card.Cached.Name
-    [void](Invoke-Element $card)
+    # (1.12.2, F1: a Continue watching entry plays on a press; its page is its menu's Details: Open-EntryPage)
+    [void](Open-EntryPage $card)
     $full = Wait-Until { Find-Ui -Name 'Full details' -Type 'Button' -Contains } -Seconds 2.5 -PollMs 150
     if ($full) { [void](Invoke-Element $full) }
     $name

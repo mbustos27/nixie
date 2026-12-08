@@ -206,8 +206,8 @@ public sealed class OutsideHarnessLaunchTests
 		// Silo's own order there (LiveSiloCollectionsTests, the same switch); 1.12 (silo, B7): and Silo's seasonal picks there
 		// (LiveSiloSeasonalTests, the same switch); 1.12 (silo, B8): and Home's hide and its Undo there (LiveSiloHideTests, the same switch);
 		// 1.12 (silo, B4): and the profile's ratings there (LiveSiloRatingsTests, the same switch); 1.12 (B6): and the watchlist there
-		// (LiveSiloWatchlistTests)
-		Assert.Equal([typeof(LiveIndexLoad190Tests), typeof(LiveIndexTests), typeof(LiveSiloArtTests), typeof(LiveSiloCatalogTests), typeof(LiveSiloCollectionsTests), typeof(LiveSiloEventsTests), typeof(LiveSiloHideTests), typeof(LiveSiloHomeTests), typeof(LiveSiloIndexTests), typeof(LiveSiloMarkersTests), typeof(LiveSiloNativeTests), typeof(LiveSiloPlaybackTests), typeof(LiveSiloRatingsTests), typeof(LiveSiloRecsTests), typeof(LiveSiloSeasonalTests), typeof(LiveSiloSignInTests), typeof(LiveSiloStreamLinkTests), typeof(LiveSiloWatchlistTests)],
+		// (LiveSiloWatchlistTests); 1.12.3: and where its catalog puts a library's titles in each sort (LiveSiloLibraryOrderTests, the same switch)
+		Assert.Equal([typeof(LiveIndexLoad190Tests), typeof(LiveIndexTests), typeof(LiveSiloArtTests), typeof(LiveSiloCatalogTests), typeof(LiveSiloCollectionsTests), typeof(LiveSiloEventsTests), typeof(LiveSiloHideTests), typeof(LiveSiloHomeTests), typeof(LiveSiloIndexTests), typeof(LiveSiloLibraryOrderTests), typeof(LiveSiloMarkersTests), typeof(LiveSiloNativeTests), typeof(LiveSiloPlaybackTests), typeof(LiveSiloRatingsTests), typeof(LiveSiloRecsTests), typeof(LiveSiloSeasonalTests), typeof(LiveSiloSignInTests), typeof(LiveSiloStreamLinkTests), typeof(LiveSiloWatchlistTests)],
 			assembly.GetTypes().Where(Live("LiveIndex")).OrderBy(t => t.Name, StringComparer.Ordinal).ToList());
 		// 1.10 trailer (B11): and the trailer lookup's live check of TMDb through the app's own requests, in the same category; 1.12.1:
 		// and Silo's unsigned pictures on TMDb's and TVDB's own hosts (LiveSiloOutsideArtTests, NIXIE_LIVE_OUTSIDE_ART)
