@@ -19,6 +19,8 @@
 #            video goes on in the same session, and leaving sends exactly one stop
 #   link     (1.11.1) a short-lived stream link (FAKESERVER_SILO native_st_ttl): before it runs out the player restarts at its spot on a
 #            new plan (refresh_stream, a seek_reanchor replan of the same session), and the play goes on past the first link's end
+#   paused   (1.12.2 hotfix) paused past Silo's paused timeout (FAKESERVER_SILO native_paused_timeout): still paused on its frame
+#            30 s after, no new session, nothing more sent for the ended one; Play opens one new session from the spot and plays
 #   refusal  a film Silo can't play (native_delivery terminal): words, never "Jellyfin", Go back to the film
 #   upgrade  Silo answers 426 client_upgrade_required: Nixie says to update Nixie
 #   burst    Silo's 429s with Retry-After on the catalog: Nixie waits them out (never early) and the library shows
@@ -964,6 +966,52 @@ switch ($sxCase) {
                 "progress after the first link's end $($sxLate.Count); $sxLit% lit; expired links asked $($sxExpired.Count); starts $($sxStarts.Count); stops $($sxStops.Count)"
             Shot 'silo111-link'
             Sx-Leave $sxP.At $sxSid
+        }
+    }
+    'paused' {
+        # 1.12.2 hotfix (docs\BRIDGE.md section 7, "A session Silo ended"; the owner's and a friend's bug, 6 Dec): Silo ends a play
+        # session that stays paused too long (FAKESERVER_SILO native_paused_timeout, 410 playback_session_paused_timeout). The player
+        # stays paused on its frame with no new session and nothing more sent for the ended one; Play opens one new session from the
+        # spot and plays. (1.12.1 restarted it at once and played on, unwatched.) mpv read over its IPC pipe (then-keys-matrix.ps1)
+        $sxTo = [int](Invoke-Server '/__harness/silo').native_paused_timeout
+        $sxP = Sx-PlayFilm
+        if ($sxP -and $sxP.Start) {
+            $env:NIXIE_MATRIX_ONLY = 'helpers'
+            . (Join-Path $PSScriptRoot '..\..\ui-harness\offscreen\then-keys-matrix.ps1')
+            $env:NIXIE_MATRIX_ONLY = $null
+            KM-ConnectPipe
+            $sxSid = $sxP.Start.play_session
+            Start-Sleep -Seconds 6
+            KM-SetPaused $true
+            $sxSpot = KM-Num 'time-pos'
+            S111-Check $sxCase 'K pauses the film' ((KM-Bool 'pause') -and $null -ne $sxSpot) "paused $(KM-Bool 'pause') at $sxSpot s"
+            $sxEnd = Wait-Until { S111-Reports 'NativeEnded' $sxP.At | Where-Object { $_.play_session -eq $sxSid -and $_.why -eq 'paused' } | Select-Object -First 1 } -Seconds ($sxTo + 40) -PollMs 500
+            $sx410 = Wait-Until { @(S111-Requests 'native-playback-progress' $sxP.At | Where-Object { $_.status -eq 410 }) | Select-Object -First 1 } -Seconds 15 -PollMs 300
+            S111-Check $sxCase "Silo ends the paused session after its paused timeout ($sxTo s), and Nixie hears it (a progress answered 410)" ([bool]$sxEnd -and [bool]$sx410) `
+                "ended: $(if ($sxEnd) { $sxEnd.why } else { 'no' }); 410 progress: $([bool]$sx410)"
+            $sxHeard = if ($sx410) { [double]$sx410.t } else { Get-Epoch }
+            Start-Sleep -Seconds 30
+            $sxPos = KM-Num 'time-pos'
+            $sxStarts = @(S111-Reports 'NativeStart' $sxP.At)
+            $sxAfter = @(S111-Requests 'native-playback-progress' ($sxHeard + 1))   # before Play: none at all
+            $sxLit = [OffscreenUi]::RegionLit($script:hwnd, $script:ui.Id, 0.3, 0.3, 0.7, 0.7)
+            S111-Check $sxCase '30 s after Silo ended it: still paused on the same frame, the picture shown, no new session, nothing more sent for the ended one' `
+                ((KM-Bool 'pause') -and $null -ne $sxPos -and [Math]::Abs([double]$sxPos - [double]$sxSpot) -lt 0.5 -and $sxLit -gt 20 -and $sxStarts.Count -eq 1 -and $sxAfter.Count -eq 0 -and @(S111-Reports 'NativeStop' $sxP.At).Count -eq 0) `
+                "paused $(KM-Bool 'pause'); at $sxPos s (paused at $sxSpot s); $sxLit% lit; starts $($sxStarts.Count); progress sent after: $($sxAfter.Count); stops $(@(S111-Reports 'NativeStop' $sxP.At).Count)"
+            Shot 'silo-paused-out'
+            $sxPlayAt = Get-Epoch
+            KM-SetPaused $false
+            $sxNew = Wait-Until { S111-Reports 'NativeStart' $sxPlayAt | Select-Object -First 1 } -Seconds 30 -PollMs 300
+            $sxFrom = if ($sxNew) { [double]$sxNew.position / 1e7 } else { -1 }
+            Start-Sleep -Seconds 8
+            $sxPos2 = KM-Num 'time-pos'
+            $sxNewProg = if ($sxNew) { @(S111-Reports 'NativeProgress' $sxPlayAt | Where-Object { $_.play_session -eq $sxNew.play_session -and -not $_.paused }) } else { @() }
+            S111-Check $sxCase 'Play: one new session from the spot, and it plays (the time moves, progress for the new session)' `
+                ([bool]$sxNew -and [Math]::Abs($sxFrom - [double]$sxSpot) -le 2 -and -not (KM-Bool 'pause') -and $null -ne $sxPos2 -and [double]$sxPos2 -gt [double]$sxSpot + 3 -and $sxNewProg.Count -ge 1 -and @(S111-Reports 'NativeStart' $sxPlayAt).Count -eq 1) `
+                ("new start: {0}, from {1:N1} s (paused at {2} s); paused {3}; now at {4} s; its progress {5}" -f [bool]$sxNew, $sxFrom, $sxSpot, (KM-Bool 'pause'), $sxPos2, $sxNewProg.Count)
+            if ($sxNew) { Sx-Leave $sxPlayAt $sxNew.play_session }
+            $sxOld = @(S111-Reports 'NativeStop' $sxP.At | Where-Object { $_.play_session -eq $sxSid })
+            S111-Check $sxCase 'no stop is sent for the session Silo ended' ($sxOld.Count -eq 0) "$($sxOld.Count) stop(s) of it"
         }
     }
     'refusal' {
