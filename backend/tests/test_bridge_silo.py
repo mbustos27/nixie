@@ -1097,6 +1097,152 @@ class RefreshStreamTest(SiloBridgeCase):
                          "not_connected")
 
 
+class PausedEndTest(SiloBridgeCase):
+    """1.12.2 hotfix (BRIDGE.md section 7, "A session Silo ended"): Silo ends
+    a session that stays paused too long (410 playback_session_paused_timeout,
+    answered not_found). The restart always played on, so a paused show
+    started again by itself, unwatched (the owner's 6 Dec log: 7 times, once
+    for 11 minutes). Now a paused player stays paused with no new session;
+    Play or a seek opens one from the spot; a playing one restarts as
+    before."""
+
+    playing = PositionsTest.playing
+    silo_plan = PositionsTest.silo_plan
+    restarts = PositionsTest.restarts
+
+    def paused_at(self, seconds, paused=True):
+        pm, video = self.playing(0.0, seconds)
+        self.silo_plan(video, 0.0, canSeekAnywhere=True)
+        pm._player.pause = paused
+        return pm, video
+
+    def end(self, pm):
+        """Silo ended s1: a progress answered not_found, handed on as the
+        reporting thread does (`bridge_silo.watch_ended`)."""
+        return self.restarts(
+            pm, lambda: self.bridge._silo_session_ended(tb.A, "s1"))
+
+    def outcomes(self):
+        self.bridge._flush_reported()
+        return [(m["data"]["playSessionId"], m["data"]["outcome"])
+                for m in self.messages() if m.get("event") == "reported"]
+
+    @staticmethod
+    def new_session_on_restart(pm, video):
+        """The UI's answer to the replan: a new start, a new session."""
+        pm.on_negotiate = lambda: video.playback_info.update(
+            PlaySessionId="s2")
+
+    def test_paused_it_stays_paused_with_no_new_session_and_is_sent(self):
+        pm, video = self.paused_at(754.0)
+        self.assertEqual(self.end(pm), [], "no restart")
+        self.assertTrue(pm._player.pause, "still paused on its frame")
+        self.assertFalse(pm.should_send_timeline, "no more progress")
+        self.assertEqual(self.outcomes(), [("s1", "sent")])
+        # a second not_found (a report already on its way) does nothing
+        self.assertEqual(self.end(pm), [])
+        # leaving sends no Stopped to the ended session, and no second word
+        self.assertTrue(self.send("stop")["ok"])
+        pm.run_deferred()
+        self.assertNotIn(("report_stopped", tb.A), pm.journal)
+        self.assertEqual(self.outcomes(), [("s1", "sent")])
+
+    def test_play_opens_a_new_session_at_the_spot_and_plays(self):
+        pm, video = self.paused_at(754.0)
+        self.end(pm)
+        self.new_session_on_restart(pm, video)
+        seen = self.restarts(pm, lambda: self.send("unpause"))
+        self.assertEqual(len(seen), 1)
+        args, kwargs, _operation = seen[0]
+        self.assertEqual(args, (754.0,))            # from the spot
+        self.assertEqual(kwargs.get("no_initial_timeline"), True)
+        self.assertEqual(video.playback_info["PlaySessionId"], "s2")
+        self.assertFalse(pm._player.pause, "it plays")
+        self.assertTrue(pm.should_send_timeline, "the new session reports")
+        # the ended one keeps its one outcome: never "failed" for the restart
+        self.assertEqual(self.outcomes(), [("s1", "sent")])
+        # Play once more does nothing more: nothing is parked now
+        self.assertEqual(self.restarts(pm, lambda: self.send("unpause")), [])
+
+    def test_toggle_pause_plays_it_too(self):
+        pm, video = self.paused_at(754.0)
+        self.end(pm)
+        self.new_session_on_restart(pm, video)
+        seen = self.restarts(pm, lambda: self.send("toggle_pause"))
+        self.assertEqual(len(seen), 1)
+        self.assertFalse(pm._player.pause)
+
+    def test_mpvs_own_unpause_opens_a_new_session_too(self):
+        pm, video = self.paused_at(754.0)
+        self.end(pm)
+        self.new_session_on_restart(pm, video)
+        pm._player.pause = False        # mpv's own key or bar
+        obs = self.bridge._observe()
+        seen = self.restarts(pm, lambda: self.bridge._parked_step(obs))
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(video.playback_info["PlaySessionId"], "s2")
+
+    def test_a_seek_opens_a_new_session_at_its_target_and_stays_paused(self):
+        pm, video = self.paused_at(754.0)
+        self.end(pm)
+        self.new_session_on_restart(pm, video)
+        seen = self.restarts(pm, lambda: self.send(
+            "seek", {"positionTicks": 1800 * 10 ** 7}))
+        self.assertEqual(len(seen), 1)
+        args, _kwargs, operation = seen[0]
+        self.assertEqual(args, (1800.0,))
+        self.assertEqual(operation, "seek_reanchor")
+        self.assertTrue(pm._player.pause, "paused at the target")
+        self.assertNotIn(("seek", 1800.0, True), pm.journal, "not mpv's")
+        self.assertEqual(self.outcomes(), [("s1", "sent")])
+
+    def test_a_relative_seek_does_too(self):
+        pm, video = self.paused_at(754.0)
+        self.end(pm)
+        self.new_session_on_restart(pm, video)
+        seen = self.restarts(pm, lambda: self.send(
+            "seek_relative", {"seconds": -10}))
+        self.assertEqual([s[0] for s in seen], [(744.0,)])
+        self.assertTrue(pm._player.pause)
+
+    def test_a_reopen_that_finds_no_stream_stays_paused_and_tries_again(self):
+        pm, video = self.paused_at(754.0)
+        self.end(pm)
+        pm.next_play = "fail"           # the UI found no stream
+        seen = self.restarts(pm, lambda: self.send("unpause"))
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(video.playback_info["PlaySessionId"], "s1")
+        self.assertTrue(pm._player.pause)
+        self.assertFalse(pm.should_send_timeline)
+        words = self.bridge.tracker._errors[-1]["message"]
+        self.assertIn("could not open again from where it was paused",
+                      words)
+        self.assertTrue(words.endswith("Press Play to try again."), words)
+        self.new_session_on_restart(pm, video)
+        self.assertEqual(len(self.restarts(
+            pm, lambda: self.send("unpause"))), 1)
+        self.assertFalse(pm._player.pause)
+
+    def test_a_stream_link_coming_due_restarts_nothing(self):
+        pm, video = self.paused_at(754.0)
+        self.end(pm)
+        answers = []
+        seen = self.restarts(pm, lambda: answers.append(self.send(
+            "refresh_stream", {"playSessionId": "s1"})))
+        self.assertEqual(seen, [])
+        self.assertEqual(answers[0]["result"], {"restarted": False})
+        self.assertTrue(pm._player.pause)
+
+    def test_playing_it_restarts_and_plays_on_as_before(self):
+        pm, video = self.paused_at(754.0, paused=False)
+        self.new_session_on_restart(pm, video)
+        seen = self.end(pm)
+        self.assertEqual(len(seen), 1)
+        self.assertFalse(pm._player.pause)
+        self.assertEqual(video.playback_info["PlaySessionId"], "s2")
+        self.assertTrue(pm.should_send_timeline)
+
+
 class MediaBranchTest(unittest.TestCase):
     def setUp(self):
         bridge_silo.REFUSED_CALLS.clear()
