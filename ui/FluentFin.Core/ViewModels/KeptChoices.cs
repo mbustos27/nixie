@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using FluentFin.Core.Contracts.Services;
 using FluentFin.Core.Services;
 using Jellyfin.Sdk.Generated.Models;
@@ -17,7 +18,8 @@ public sealed record KeptChoice(string User, string View, string Value, string? 
 /// (<see cref="LibrarySorts"/>) and each Collections See all grid's direction and order (<see cref="SortDirections.ForGrid"/>).
 /// Built so more can join (1.13 keeps each library's filters here): a view is a short name ("library:{id:N}:sort"), its value a
 /// short string its owner reads back. The newest <see cref="MostKept"/> are kept. A setting that can't be read is as if
-/// nothing was kept; a write that fails leaves the choice on the page for this run. Without a settings service (tests) nothing
+/// nothing was kept, and is never saved over (a choice is the page's for the run then); a write that fails leaves the choice on the
+/// page for this run. Without a settings service (tests) nothing
 /// is kept.
 /// </summary>
 /// <remarks>
@@ -46,12 +48,17 @@ public static class KeptChoices
 		var (server, who) = (HomeCache.ServerKey(serverUrl), user.ToString("N"));
 		lock (s_lock)
 		{
-			var all = All(settings);
+			if (Mine(settings) is not { } all)
+			{
+				return null; // can't be read: as if nothing was kept
+			}
+
 			if (all.Exists(x => x.Server is null && x.User == who))
 			{
-				// kept before the server was: this server's from now on, saved with its key
-				all = OnDisk(settings) ?? all;
-				if (Claim(all, server, who))
+				// kept before the server was: this server's from now on, saved with its key (never over a file's value that can't be read)
+				var (disk, unreadable) = OnDisk(settings);
+				all = disk ?? all;
+				if (Claim(all, server, who) && !unreadable)
 				{
 					Write(settings, all);
 				}
@@ -72,14 +79,21 @@ public static class KeptChoices
 		var (server, who) = (HomeCache.ServerKey(serverUrl), user.ToString("N"));
 		lock (s_lock)
 		{
-			var mine = All(settings);
-			if (!mine.Exists(x => x.Server is null && x.User == who) && mine.FindLast(x => x.Server == server && x.User == who && x.View == view)?.Value == value)
+			var mine = Mine(settings);
+			if (mine is not null && !mine.Exists(x => x.Server is null && x.User == who) && mine.FindLast(x => x.Server == server && x.User == who && x.View == view)?.Value == value)
 			{
 				return; // nothing new: no write
 			}
 
-			// as the file holds them now: another window of Nixie (its own process, its own copy of the settings) may have kept one since
-			var all = OnDisk(settings) ?? mine;
+			// as the file holds them now: another window of Nixie (its own process, its own copy of the settings) may have kept one since.
+			// 1.12.3 (the review's Minor: one pick over a value that couldn't be read wiped every kept choice): a value that can't be read,
+			// the file's or this window's, is never saved over; the choice is the page's for this run
+			var (disk, unreadable) = OnDisk(settings);
+			if (unreadable || (disk ?? mine) is not { } all)
+			{
+				return;
+			}
+
 			Claim(all, server, who);
 			all.RemoveAll(x => x.Server == server && x.User == who && x.View == view);
 			if (value is not null)
@@ -132,7 +146,9 @@ public static class KeptChoices
 		}
 	}
 
-	private static List<KeptChoice> All(ILocalSettingsService settings)
+	// the choices as this window holds them; null when they can't be read (a hand-edited value, or one of the wrong kind): as if nothing was
+	// kept, and never saved over
+	private static List<KeptChoice>? Mine(ILocalSettingsService settings)
 	{
 		try
 		{
@@ -140,20 +156,31 @@ public static class KeptChoices
 		}
 		catch (Exception)
 		{
-			return []; // a hand-edited value, or one of the wrong kind: as if nothing was kept
+			return null;
 		}
 	}
 
-	// null when the file can't say (none written yet, unreadable, or a settings service with no file)
-	private static List<KeptChoice>? OnDisk(ILocalSettingsService settings)
+	// the file's: null when it can't say (none written yet, mid-replace, or a settings service with no file); Unreadable when it holds a
+	// value that can't be read
+	private static (List<KeptChoice>? Kept, bool Unreadable) OnDisk(ILocalSettingsService settings)
 	{
+		JsonNode? node;
 		try
 		{
-			return settings.ReadSettingFromDisk(Key) is { } node ? Sound(node.Deserialize<List<KeptChoice>?>()) : null;
+			node = settings.ReadSettingFromDisk(Key);
 		}
 		catch (Exception)
 		{
-			return null;
+			return (null, false);
+		}
+
+		try
+		{
+			return node is null ? (null, false) : (Sound(node.Deserialize<List<KeptChoice>?>()), false);
+		}
+		catch (Exception)
+		{
+			return (null, true);
 		}
 	}
 

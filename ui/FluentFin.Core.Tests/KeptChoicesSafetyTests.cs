@@ -10,7 +10,8 @@ namespace FluentFin.Core.Tests;
 
 /// <summary>
 /// Nixie 1.12.3 (the review's Minors on the kept choices, 2026-12-08): what is kept on this PC is kept per server, since two Silo servers
-/// give the same library and profile ids, and a second window never writes its older copy over another's newer choices. Each run of
+/// give the same library and profile ids; a second window never writes its older copy over another's newer choices; and a value that
+/// can't be read is never saved over. Each run of
 /// Nixie, and each window, is its own <see cref="LocalSettingsService"/> on one real settings file.
 /// </summary>
 public sealed class KeptChoicesSafetyTests : IDisposable
@@ -174,5 +175,43 @@ public sealed class KeptChoicesSafetyTests : IDisposable
 		var next = Start();
 		Assert.Equal("Runtime,ascending", KeptChoices.Read(next, SiloA, User, View));
 		Assert.Null(KeptChoices.Read(next, SiloA, User, "grid"));
+	}
+
+	// ---- A4: a kept value that can't be read (hand-edited, or of the wrong kind) is never saved over: a pick is the page's for the run
+
+	[Theory]
+	[InlineData("5")]
+	[InlineData("{ \"a\": 1 }")]
+	[InlineData("[ { \"User\": 3 }, null, { \"View\": \"x\" } ]")]
+	public async Task AKeptValueThatCantBeRead_IsNeverSavedOver_APickIsThePagesForTheRun(string value)
+	{
+		Directory.CreateDirectory(_root);
+		File.WriteAllText(SettingsFile, $$"""{ "KeptChoices": {{value}}, "Volume": 3 }""");
+		var was = JsonNode.Parse(value)!.ToJsonString();
+
+		var vm = await Open(Start(), SiloA);
+		Assert.Equal((ItemSortBy.Name, SortOrder.Ascending, LoadStatus.Loaded), (vm.SortBy, vm.Order, vm.State.Status));
+		vm.UpdateSortBy(ItemSortBy.DateCreated);
+		Assert.Equal((ItemSortBy.DateCreated, SortOrder.Descending), (vm.SortBy, vm.Order)); // the page's, for this run
+		KeptChoices.Save(Start(), SiloA, User, "grid", "on");
+		Start().SaveSetting("Volume", 4); // any other setting's save writes it back as it was
+
+		Assert.Equal(was, JsonNode.Parse(File.ReadAllText(SettingsFile))!["KeptChoices"]!.ToJsonString());
+		var again = await Open(Start(), SiloA);
+		Assert.Equal((ItemSortBy.Name, SortOrder.Ascending), (again.SortBy, again.Order));
+		Assert.Null(KeptChoices.Read(Start(), SiloA, User, "grid"));
+	}
+
+	// the file's turned unreadable after this window read it (another copy, or a hand edit): this window's save doesn't write over it either
+	[Fact]
+	public void AValueTheFileHolds_ThatCantBeRead_IsNotSavedOver_ByAWindowThatReadItBefore()
+	{
+		var window = Start();
+		KeptChoices.Save(window, SiloA, User, View, "DateCreated,descending");
+		File.WriteAllText(SettingsFile, """{ "KeptChoices": "edited by hand" }""");
+
+		KeptChoices.Save(window, SiloA, User, View, "Runtime,ascending");
+
+		Assert.Equal("\"edited by hand\"", JsonNode.Parse(File.ReadAllText(SettingsFile))!["KeptChoices"]!.ToJsonString());
 	}
 }

@@ -169,13 +169,15 @@ public sealed class LibraryKeptOnRestartTests : IDisposable
 		Assert.Equal(kept, KeptChoices.Read(Start(), null, user, LibrarySorts.ViewOf(Movies.Id!.Value)));
 	}
 
-	// a setting hand-edited, or of the wrong kind: the library opens by title, never fails, and the next pick is kept over it
+	// a setting hand-edited, or of the wrong kind: the library opens by title and never fails. A value that can't be read is never saved
+	// over (1.12.3, the review's Minor: one pick over it wiped every kept choice), so the pick is the page's for the run; one that reads
+	// but names a sort Sort doesn't know is kept over by the next pick, as any
 	[Theory]
-	[InlineData("{ \"KeptChoices\": 5 }")]
-	[InlineData("{ \"KeptChoices\": { \"a\": 1 } }")]
-	[InlineData("{ \"KeptChoices\": [ { \"User\": 3 }, null, { \"View\": \"x\" } ] }")]
-	[InlineData("{ \"KeptChoices\": [ { \"User\": \"USER\", \"View\": \"VIEW\", \"Value\": \"Name,sideways\" } ] }")]
-	public async Task AKeptSettingThatCantBeRead_OpensByTitle_AndTheNextPickIsKept(string json)
+	[InlineData("{ \"KeptChoices\": 5 }", false)]
+	[InlineData("{ \"KeptChoices\": { \"a\": 1 } }", false)]
+	[InlineData("{ \"KeptChoices\": [ { \"User\": 3 }, null, { \"View\": \"x\" } ] }", false)]
+	[InlineData("{ \"KeptChoices\": [ { \"User\": \"USER\", \"View\": \"VIEW\", \"Value\": \"Name,sideways\" } ] }", true)]
+	public async Task AKeptSettingThatCantBeRead_OpensByTitle_AndTheNextPickIsKept_OnlyWhereTheValueReads(string json, bool reads)
 	{
 		var user = Guid.NewGuid();
 		Directory.CreateDirectory(_root);
@@ -185,9 +187,10 @@ public sealed class LibraryKeptOnRestartTests : IDisposable
 		var vm = await Open(Start(), user, Movies);
 		Assert.Equal((ItemSortBy.Name, SortOrder.Ascending, LoadStatus.Loaded), (vm.SortBy, vm.Order, vm.State.Status));
 		vm.UpdateSortBy(ItemSortBy.Runtime);
+		Assert.Equal((ItemSortBy.Runtime, SortOrder.Ascending), (vm.SortBy, vm.Order)); // the page's, for this run
 
 		var again = await Open(Start(), user, Movies);
-		Assert.Equal((ItemSortBy.Runtime, SortOrder.Ascending), (again.SortBy, again.Order));
+		Assert.Equal(reads ? (ItemSortBy.Runtime, SortOrder.Ascending) : (ItemSortBy.Name, SortOrder.Ascending), (again.SortBy, again.Order));
 	}
 
 	// kept since 1.4.0 (LibraryViews); its test kept it in a mock: here over a restart, per library
