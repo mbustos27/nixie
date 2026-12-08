@@ -319,6 +319,44 @@ public sealed class PlayerKeyRouterTests
 		Assert.Equal(PlayerKeyDecision.Swallow, PlayerKeyRouter.Route(key, control, shift, alt, repeat: true, true, PlayerFocus.Player));
 	}
 
+	/// <summary>
+	/// Nixie 1.12.2: with Nixie's controls the loading screen stays over the video until the item plays, its Cancel with the
+	/// keyboard. The Enter held from the film's Play repeats onto that Cancel: the first press is the button's, a held one
+	/// does nothing (it called the start off).
+	/// </summary>
+	[Theory]
+	[InlineData(Enter, false)]
+	[InlineData(Space, false)]
+	[InlineData(Enter, true)]
+	[InlineData(Space, true)]
+	public void OnTheLoadingScreen_AHeldEnterOrSpace_DoesNotPressCancelAgain(int key, bool loading)
+	{
+		Assert.Equal(PlayerKeyDecision.Swallow, PlayerKeyRouter.Route(key, false, false, false, repeat: true, videoShown: false, PlayerFocus.Button, loading));
+		Assert.Equal(PlayerKeyDecision.Swallow, PlayerKeyRouter.Route(key, false, false, false, repeat: true, videoShown: false, PlayerFocus.Player, loading));
+		// under a dialog, and in the title bar (outside the page: a list's kind), the key stays the focused element's
+		Assert.Equal(PlayerKeyDecision.Element, PlayerKeyRouter.Route(key, false, false, false, repeat: true, videoShown: false, PlayerFocus.Modal, loading));
+		Assert.Equal(PlayerKeyDecision.Element, PlayerKeyRouter.Route(key, false, false, false, repeat: true, videoShown: false, PlayerFocus.List, loading));
+		// the other keys on the loading screen are still the focused element's, as before
+		Assert.Equal(PlayerKeyDecision.Element, PlayerKeyRouter.Route(Left, false, false, false, repeat: true, videoShown: false, PlayerFocus.Button, loading));
+	}
+
+	/// <summary>
+	/// Nixie 1.12.2 (the review's Minor 4): the loading screen stays longer (until the item plays), and Space, the player's play
+	/// and pause, pressed its Cancel: a viewer who meant to pause was sent back. There Space does nothing; Enter still presses
+	/// Cancel (Escape and the Back keys cancel too, the page's). On an error's screen (Go back) Space presses it, as any button.
+	/// </summary>
+	[Fact]
+	public void OnTheLoadingScreen_SpaceIsNotCancel_EnterStillIs()
+	{
+		Assert.Equal(PlayerKeyDecision.Swallow, PlayerKeyRouter.Route(Space, false, false, false, repeat: false, videoShown: false, PlayerFocus.Button, loading: true));
+		Assert.Equal(PlayerKeyDecision.Swallow, PlayerKeyRouter.Route(Space, false, true, false, repeat: false, videoShown: false, PlayerFocus.Button, loading: true));
+		Assert.Equal(PlayerKeyDecision.Element, PlayerKeyRouter.Route(Enter, false, false, false, repeat: false, videoShown: false, PlayerFocus.Button, loading: true));
+		Assert.Equal(PlayerKeyDecision.Element, PlayerKeyRouter.Route(Escape, false, false, false, repeat: false, videoShown: false, PlayerFocus.Button, loading: true));
+		Assert.Equal(PlayerKeyDecision.Element, PlayerKeyRouter.Route(Space, false, false, false, repeat: false, videoShown: false, PlayerFocus.Button, loading: false));
+		// once the video shows, Space is play and pause again
+		Assert.Equal(MpvControlsAction.TogglePause, PlayerKeyRouter.Route(Space, false, false, false, repeat: false, videoShown: true, PlayerFocus.Button, loading: false).Action);
+	}
+
 	[Theory]
 	[InlineData(Left, false, false)]
 	[InlineData(Right, true, false)]

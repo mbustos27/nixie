@@ -89,7 +89,7 @@ file is the contract both sides build against. Change it here first, then on bot
 
 Error codes: `not_connected`, `bad_args`, `unknown_cmd`, `auth_failed`,
 `server_unreachable`, `mpv_failed`, `mpv_not_found`, `no_playback`, `window_locked`, `internal`,
-`not_allowed` (1.6 player).
+`not_allowed` (1.6 player), `stream_lost` (1.12.3, an `error` event only: §5 `reconnecting`).
 `mpv_not_found` (added in protocol 1 without a version bump) is `connect`'s answer when the mpv the backend
 would start itself (`embedded`/`standalone`; never `attached`) cannot be found: no `mpv_ext_path` naming a
 file, none on PATH, none in a WinGet install. Any other failure to start mpv stays `mpv_failed`. A UI that does not
@@ -171,7 +171,7 @@ the backend to change it.
 |---|---|---|
 | `ping` | — | result `{}` |
 | `connect` | see below | result `{"mpv": "<mpv version>", "mpvBackend": "libmpv" \| "external"}` |
-| `play` | `itemIds: string[]` (required, ≥1), `startIndex: int=0`, `startPositionTicks: int=0`, `mediaSourceId: string?`, `audioStreamIndex: int?`, `subtitleStreamIndex: int?` | Mirrors the server's remote **Play/PlayNow** command and goes down the same path in the shim (`event_handler.start_playback`), so transcode decisions, remembered tracks, next-episode and progress reporting are the shim's own. Replaces anything playing. |
+| `play` | `itemIds: string[]` (required, ≥1), `startIndex: int=0`, `startPositionTicks: int=0`, `mediaSourceId: string?`, `audioStreamIndex: int?`, `subtitleStreamIndex: int?`, `subtitleMode: string?` | Mirrors the server's remote **Play/PlayNow** command and goes down the same path in the shim (`event_handler.start_playback`), so transcode decisions, remembered tracks, next-episode and progress reporting are the shim's own. Replaces anything playing. <!-- 1.12.3 play --> `subtitleMode` (1.12.3): the profile's Subtitles mode as the UI knows it (Jellyfin's `SubtitleMode` name, e.g. `Default`, `Smart`, `None`; letters and digits, at most 32, else `bad_args`), for the kept track choices below; left out or null: not known. Added in protocol 1 without a version bump. <!-- end 1.12.3 play --> |
 | `pause` / `unpause` / `toggle_pause` | — | |
 | `stop` | — | Stops and reports stop to the server. Answered at once; the stop and its report follow (a hung progress report never delays the answer or a following `connect`). State → `idle`. |
 | `next` / `previous` | — | Within the queue. One at a time (1.2.0): while a `next`, a `previous`, a `play` or the backend's own advance is still opening its item, another `next`/`previous` is `no_playback` (until then the item being left still counted as playing, and a second move went on from it: an extra episode). A `next` from inside the item's end credits (an `Outro` segment starting in its second half) marks the item played, after its Stopped report (Jellyfin marks played only from 90 %, and credits often start earlier). |
@@ -205,6 +205,9 @@ the backend to change it.
 | `server_result` | `callId: int`, `ok: bool`, `result: object\|array\|null` (with `ok: true`) or `error: {"code", "message"?, "status"?, "retryAfterMs"?}` (with `ok: false`) | **1.11 silo.** The UI's answer to a `server_call` (§5, §7). Read beside the command queue like `ping` and `get_state`, never behind another command, and never `not_connected`. Result `{"accepted": bool}`. Added in protocol 1 without a version bump: only a backend whose `hello` lists `"silo"` in `serverKinds` sends `server_call`. |
 | `refresh_stream` | `playSessionId: string` (required) | **1.11.1 silo.** The stream link of the Silo play session `playSessionId` runs out soon: the backend restarts the item playing on it where the viewer is, on a new plan (§7, "A stream link that runs out"). Result `{"restarted": bool}`: `false`, and nothing done, when no Silo item plays on that session. Added in protocol 1 without a version bump. |
 <!-- end 1.11 silo -->
+<!-- 1.12.3 play -->
+| `forget_subtitle_choices` | `serverId: string?`, `userId: string?` (both or neither, as `skip_rules`) | **1.12.3.** The Subtitles mode or the preferred subtitle language was changed in Settings: the kept subtitles choices of the account connected (or, before `connect`, of `serverId` and `userId`) go, the profile-wide one and every show's ("Kept track choices" below); each show's kept audio stays. Result `{"forgotten": bool}` (whether any was kept). Without `connect` and without both ids: `not_connected`; a `userId` that is not a Jellyfin id: `bad_args`. Added in protocol 1 without a version bump: an older backend answers `unknown_cmd`. |
+<!-- end 1.12.3 play -->
 | `get_state` | — | result = the `state` snapshot (§5). |
 | `shutdown` | — | result `{}`, then the process exits 0 (1 when the 8 s deadline in §3 ran out). |
 | `play_file` | `url: string`, `title: string?` | **Dev only**: exists only when the bridge was started with `--dev`, otherwise `unknown_cmd`. Plays a local file or an mpv URL such as `av://lavfi:testsrc=size=1280x720:rate=30` in the same mpv/window with no server and no reporting, and still emits `state`/`position`/`ended`. Works before `connect` (but after the window is known — with `--dev`, `connect` may be sent with only `protocol` and `window`). Used to verify embedding without a Jellyfin server. |
@@ -222,6 +225,36 @@ Command details:
   silently means "subtitles off". The UI sends both when the user picked either.
 - `connect.result.mpv` is mpv's `mpv-version` string verbatim. `Remux` is reported as
   `DirectStream`.
+<!-- 1.12.3 play -->
+- **Kept track choices (1.12.3).** The backend keeps the viewer's own track picks across
+  restarts, per account (server and user), in `track-choices.json` in its `--config-dir`
+  (Nixie's own data; the backend its only writer). A pick is a `set_audio` or `set_subtitle`
+  that took (the UI's menu and its C, V and B keys), or the shim's own menu or the fallback
+  bar's track buttons with `set_controls` `"mpv"` (all `set_streams`); what a start chose by
+  itself is never kept. Not kept: with `"mpv"`, uosc's track menu and mpv's own keys (`J`,
+  `v`, `#`) change mpv's track without the shim knowing (its `state` does not follow them
+  either); with `"ui"` mpv's window gets no keys. Two memories: **the subtitles, profile-wide** (turned off, or turned
+  on with the language, forced and hearing-impaired flags of that track) and, for an episode,
+  **its show's audio and subtitles** (each track by language, display title, position and
+  codec, matched against the next episode's streams as the shim's remembered tracks are; used
+  only while the shim's `remember_audio_track` / `remember_subtitle_track` are on). The
+  first item of a `play` (not its later items, a restart or a retry, which keep what they had)
+  starts with its show's kept audio and subtitles, else with the profile-wide subtitles: off
+  when they were off, on in that language when the item has a subtitle in it (the one whose
+  flags match best, the source's default first among equals), otherwise as before (the
+  server's default from the Subtitles mode). "Off" still starts a forced track, which carries
+  only the lines in another language than the audio's: the source's forced default (the
+  server's default subtitle, or one flagged default, that is forced), else a forced one in the
+  language of the audio that plays; unless the track turned off was itself a forced one, which
+  keeps the forced ones off too, or the `play`'s `subtitleMode` is `None` (the server starts no
+  subtitle at all then, forced included). An explicit pick (`play` with both indices) wins
+  over both. A kept subtitles choice holds only under the Subtitles mode it was made under: one
+  made under another `subtitleMode` than the `play`'s is dropped (both known), and
+  `forget_subtitle_choices` drops them all when Settings changes the mode or the preferred
+  subtitle language. Mute, speed, the
+  delays, the zoom and the stats panel are not kept. On Silo the same, through the same
+  PlaybackInfo indices (§7).
+<!-- end 1.12.3 play -->
 
 `connect` args:
 
@@ -316,6 +349,9 @@ Command details:
 <!-- 1.11 silo -->
 | `server_call` | **1.11 silo:** `{"callId", "op", "args", "timeoutMs"}`: on a server connected as `"silo"`, a request the backend asks the UI to make for it, answered by one `server_result` (§7). Never on a Jellyfin server. |
 <!-- end 1.11 silo -->
+<!-- 1.12.3 play -->
+| `reconnecting` | **1.12.3:** `{"itemId", "attempt", "of"}`: the item's stream went silent and the backend reopens it where it is (the UI shows a short "Reconnecting" note). The backend's stall watch (an mpv it attaches to or starts: the external backend) sees playback stopped waiting on the stream with no bytes coming in for 10 s -- mpv's `demuxer-cache-state.raw-input-rate` 0, or the same as at the watch's last look (about every 0.5 s) with the forward cache (`fw-bytes`) not growing, as libmpv's curl stream keeps its last rate in a silence; a rate that moves is a live link, never silent; and the cache under a second ahead -- in a stall, or in a seek that has not finished after 15 s, which also waits until 30 s after the seek (a seek on a transcode has the server start its encoder again); never while paused, nor with the sound moving. It restarts the item at its position keeping its tracks, as a track change that needs a new stream does: the same viewing (§5 `reported`), a new `playSessionId`. `attempt` counts the reopens in a row, `of` is how many it makes (3). A reopen whose item has not moved 20 s after its file loaded (or after it was asked, if it never loads; paused time not counted) is silent again. While a start is under way (a `play` waiting or opening, a restart negotiating) or the last reopen is still queued or running, the next one waits (asked again every 5 s, counting none), so a slow PlaybackInfo neither spends a reopen nor ends them. After the third, a silent stream is said once more as an `error` `stream_lost`, not fatal, in plain words (`The stream of "…" stopped, and opening it again 3 times didn't bring it back. Check this PC's connection, then play it again.`), and nothing more is reopened; the item is left as it is. The count starts again after 60 s of playing since the last reopen (short rebuffers between them included), another item (a next, a previous or an auto-advance as well), or a `play`. A reopen that gets no stream is the rule for a track or quality change that cannot be applied (`error` naming the item: `"…" could not be opened again after its stream stopped: <cause>. Check this PC's connection, then play it again.`). Never for `play_file`. Added in protocol 1 without a version bump: a UI that does not know it shows nothing, and the item plays again once it is reopened. |
+<!-- end 1.12.3 play -->
 | `fullscreen_request` | `{"fullscreen": bool}` (embedded mode only) |
 | `error` | `{"code", "message", "fatal": bool}`; `fatal` = the backend is about to exit. 1.6.1 (BH-151-m8): `auth_failed`, not fatal, when the server refuses a progress or Stopped report of the item playing (401 or 403: the sign-in ended mid-playback, or the account lost access), once per play session; playback goes on, and the place is not being saved on the server. The UI asks the server itself whether the sign-in ended (a 403 alone ends nothing) and, if it did, says so with Sign in again. 1.7.5: a play session with `auth_failed` whose `reported` is `failed` keeps the place the UI last saw (`position`), and after the next sign-in of the same server and user the UI writes it as the item's user data (by the server's resume rules), not as a playback report |
 
@@ -323,7 +359,15 @@ Command details:
 item that never opened gets no `item` or `ended`: only an `error` event and
 `state: "error"` (also when it was the target of `next`, `previous` or an auto-advance: the
 item before it, already reported stopped, does not stay current), which clears on the next `play`, `play_file`, `stop` or **successful**
-`connect` that includes a server (a window-only or failed `connect` leaves it). A start
+`connect` that includes a server (a window-only or failed `connect` leaves it). Once that
+`error` is sent, no `state` shows that start `opening` again: the next `state` for it is
+`"error"` (1.12.2: a sample read while it still opened could follow its `error` on a busy PC,
+and the UI took it for a new start and dropped its words), also for a start that failed before
+the player took it (its item fetch or PlaybackInfo, while the `play` still waited). A UI that
+sees `state: "error"` for an item it asked for treats it as that start's failure when nothing
+played, and also when it names another item than the one that played: a next episode that
+failed before it opened comes as `ended` (the one that played), `error`, then `state: "error"`
+naming it, with no `opening` for it. A start
 superseded by `stop`, `play` or `connect` reports no `error`, even if its request fails
 later (so an old server's late failure never lands after a switch).
 A track or quality change that cannot be applied (no usable stream for it) gets only an

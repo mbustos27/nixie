@@ -32,6 +32,9 @@ public sealed partial class VideoPlayerPage : Page
 	// fluentfin-mpv: the loading screen's button has the keyboard (GotFocus/LostFocus come after the change that causes them)
 	private bool _leaveButtonFocused;
 
+	// Nixie 1.12.2: the loading screen as last shown (its visibility is told on every change of what it depends on)
+	private bool _startScreenShown = true;
+
 	/// <summary>This page's frame navigated away from it (the only way the page hears it was left).</summary>
 	private bool _navigatedFrom;
 
@@ -93,6 +96,7 @@ public sealed partial class VideoPlayerPage : Page
 		// fluentfin-mpv player controls: when their bars hide, the keyboard comes back to the player from anywhere outside
 		// this page (the title bar), not only from the bars
 		MpvControlsView.KeyboardHome = MpvRoot;
+		MpvControlsView.Covered = ViewModel.IsMpvStartScreenVisible; // 1.12.2 (the review's Minor 3)
 
 		// Seaglass 1.1.3: Escape's auto-repeat, seen wherever the keyboard is in the window (the accelerator is the window's)
 		if (XamlRoot?.Content is UIElement root && !ReferenceEquals(root, _keyRoot))
@@ -164,7 +168,24 @@ public sealed partial class VideoPlayerPage : Page
 					_videoHost.SetVideoVisible(ViewModel.IsMpvVideoVisible);
 				}
 
-				MoveFocusWithTheStartScreen();
+				break;
+			case nameof(VideoPlayerViewModel.IsMpvStartScreenVisible) when ViewModel.IsMpvStartScreenVisible != _startScreenShown:
+				// Nixie 1.12.2: the keyboard moves with the loading screen itself, which (Nixie's controls) stays over the video
+				// until the item plays; only on a change, so a state that changes nothing never takes the keyboard back
+				_startScreenShown = ViewModel.IsMpvStartScreenVisible;
+				// the review's Minor 3: under the loading screen the controls are neither focusable nor in the accessibility tree
+				// (Tab, the D-pad and Narrator reached buttons nobody could see); uncovered before the keyboard goes to them
+				MpvControlsView.Covered = ViewModel.IsMpvStartScreenVisible;
+				if (_videoAttached)
+				{
+					MoveFocusWithTheStartScreen();
+				}
+
+				break;
+			case nameof(VideoPlayerViewModel.HasMpvMessage) when ViewModel.HasMpvMessage && ViewModel.IsMpvStartScreenVisible && IsLoaded && !_navigatedFrom:
+				// the review's Minor 3: the words of a failed start (or any message on this screen) come with the keyboard on Go
+				// back, wherever it was (the screen itself may not have changed: the loading screen became the error's)
+				MpvLeaveButton.Focus(FocusState.Programmatic);
 				break;
 			case nameof(VideoPlayerViewModel.MpvStatusText) when IsLoaded && !string.IsNullOrEmpty(ViewModel.MpvStatusText):
 				// fluentfin-mpv: Narrator hears each step without focus moving (WCAG 4.1.3, docs/research/ux-review.md A4)
@@ -184,7 +205,7 @@ public sealed partial class VideoPlayerPage : Page
 	/// </summary>
 	private void MoveFocusWithTheStartScreen()
 	{
-		if (ViewModel.IsMpvVideoVisible)
+		if (!ViewModel.IsMpvStartScreenVisible)
 		{
 			if (_leaveButtonFocused)
 			{
@@ -573,7 +594,9 @@ public sealed partial class VideoPlayerPage : Page
 		{
 			if (ViewModel.UsesFluentFinControls && !_navigatedFrom)
 			{
-				FluentFin.Controls.MpvPlayerKeys.OnPreviewKeyDown(MpvControlsView, ViewModel.IsMpvVideoVisible, e);
+				// Nixie 1.12.2: the player's keys once its video is shown and the loading screen is not over it (until then the
+				// screen's Cancel has them)
+				FluentFin.Controls.MpvPlayerKeys.OnPreviewKeyDown(MpvControlsView, !ViewModel.IsMpvStartScreenVisible, e, loading: ViewModel.IsMpvStarting);
 			}
 
 			return;

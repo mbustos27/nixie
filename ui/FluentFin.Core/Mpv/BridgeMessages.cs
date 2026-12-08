@@ -71,6 +71,10 @@ public static class Bridge
 		/// <summary>1.11.1: the stream link of a Silo play session runs out soon: the backend restarts the item at its spot on a new plan (docs/BRIDGE.md §7).</summary>
 		public const string RefreshStream = "refresh_stream";
 		// end 1.11.1 silo
+		// 1.12.3 play
+		/// <summary>1.12.3: Settings changed the Subtitles mode: the account's kept subtitles choices go (<see cref="KeptTrackChoices"/>; docs/BRIDGE.md §4).</summary>
+		public const string ForgetSubtitleChoices = "forget_subtitle_choices";
+		// end 1.12.3 play
 	}
 
 	// 1.11 silo
@@ -155,7 +159,12 @@ public static class Bridge
 		// end 1.6 player
 		/// <summary>1.11 (silo, S0): a request the backend asks the UI to make for it on a Silo server, <see cref="BridgeServerCall"/> (docs/BRIDGE.md §7).</summary>
 		public const string ServerCall = "server_call";
+		/// <summary>1.12.3 play: the item's stream went silent and the backend reopens it where it is, <see cref="BridgeReconnecting"/> (docs/BRIDGE.md §5).</summary>
+		public const string Reconnecting = "reconnecting";
 	}
+
+	/// <summary>1.12.3 play: the <c>error</c> event's code when reopening a silent stream 3 times in a row didn't bring it back (not fatal; docs/BRIDGE.md §5 <c>reconnecting</c>).</summary>
+	public const string StreamLost = "stream_lost";
 
 	/// <summary>fluentfin-mpv: what the backend's settings do with a segment type (<see cref="BridgeSegment.Action"/>).</summary>
 	public static class SegmentActions
@@ -329,6 +338,9 @@ public sealed record BridgeEnded(string? ItemId, string? Reason);
 public sealed record BridgeFullscreenRequest(bool Fullscreen);
 
 public sealed record BridgeError(string? Code, string? Message, bool Fatal);
+
+/// <summary>1.12.3 play: the <c>reconnecting</c> event: the reopen <see cref="Attempt"/> of <see cref="Of"/> in a row.</summary>
+public sealed record BridgeReconnecting(string? ItemId, int Attempt, int Of);
 
 public class BridgeException(string message, Exception? inner = null) : Exception(message, inner);
 

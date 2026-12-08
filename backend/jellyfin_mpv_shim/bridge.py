@@ -49,6 +49,8 @@ from . import bridge_skip, skip_rules, skip_snap  # 1.6 skip
 from . import quality  # 1.6 player
 from . import bridge_silo  # 1.11 silo (S6)
 from . import cancelled_start  # 1.12.3 logs
+from . import track_choices  # 1.12.3 play
+from . import playback_stalls  # 1.12.3 play (the reopen after a silence)
 from .bridge_protocol import (BAD_ARGS, INTERNAL, MPV_FAILED, NOT_CONNECTED,
                               NO_PLAYBACK, UNKNOWN_CMD, WINDOW_LOCKED,
                               AUTH_FAILED, SERVER_UNREACHABLE, BridgeError,
@@ -235,7 +237,21 @@ CHANGE_TEXT = {
     None: "The track or quality change for %s could not be applied",
     # 1.12.2 hotfix: Play or a seek of a Silo session that ended while paused
     "reopen": "%s could not open again from where it was paused",
+    # 1.12.3 play: the reopen after a silent stream (`_stream_silent`)
+    "reconnect": "%s could not be opened again after its stream stopped",
 }
+
+#: 1.12.3 play: after a change's words, what the viewer can do now.
+_CHANGE_NEXT = {
+    "reopen": "Press Play to try again.",
+    "reconnect": "Check this PC's connection, then play it again.",
+}
+
+#: 1.12.3 play: the ``error`` (``stream_lost``, not fatal) once the watch
+#: gives up reopening a silent stream (`Bridge._stream_given_up`).
+STREAM_LOST_TEXT = ("The stream of %s stopped, and opening it again %d times "
+                    "didn't bring it back. Check this PC's connection, then "
+                    "play it again.")
 
 
 def item_title(video):
@@ -283,8 +299,7 @@ def change_failed_message(video, change, cause):
     """The ``error`` message of a change that could not be applied."""
     return "%s: %s. %s" % (
         CHANGE_TEXT.get(change, CHANGE_TEXT[None]) % item_title(video), cause,
-        "Press Play to try again." if change == "reopen"
-        else "It goes on playing as before.")
+        _CHANGE_NEXT.get(change, "It goes on playing as before."))
 
 
 class _SessionLedger:
@@ -1228,6 +1243,15 @@ class Bridge:
         #: (`_park`): ``{"video", "session", "reopening"}``, or None. Read
         #: only while that video still plays on that session (`_parked`).
         self._silo_parked = None
+        #: 1.12.3 play: the profile's Subtitles mode, as the last ``play``
+        #: named it (``subtitleMode``; None: not named): a kept subtitles
+        #: choice holds only under the mode it was made under
+        #: (`track_choices`)
+        self._subtitle_mode = None
+        #: 1.12.3 play: the reopen of a silent stream queued or running
+        #: (`_stream_silent`): ``(the generation it was queued in, a
+        #: token)``, or None. Busy only while that generation is current.
+        self._stream_reopen = None
         #: 1.11 silo (S6): ``(video, item seconds)`` of a seek Silo must make,
         #: for the restart `_reanchor_soon` is making (the ``play()`` hook)
         self._pending_reanchor = None
@@ -1698,9 +1722,19 @@ class Bridge:
                 with self._state_lock:
                     self._restart_shown = (video, before)
             else:
+                # 1.12.3 play (the review): every start that is not a
+                # restart is a viewing of its own for the stall watch: a
+                # next or previous item and an auto-advance too, whose
+                # reopens count from none (the watch can't tell them by the
+                # item: the player names the outgoing one at file-loaded)
+                playback_stalls.WATCH.new_viewing()
                 # 1.6 player: an item's first start gets the default
                 # quality for home or away (set_quality_defaults).
                 quality.apply_default(video)
+                if kwargs.get("is_initial_play"):
+                    # 1.12.3 play: a play's first item starts with the
+                    # viewer's kept track choices (`track_choices`)
+                    self._apply_kept(video)
             # 1.11 silo (S6): a restart starts at mpv's time of the plan it
             # leaves (`restart_playback`): the item's position is that plus
             # the plan's timeline offset. Then where this play starts in the
@@ -1956,10 +1990,15 @@ class Bridge:
                     video, getattr(video, "aid", None),
                     getattr(video, "sid", None),
                     getattr(video, "explicit_tracks", None))
+                sid_before = getattr(video, "sid", None)  # 1.12.3 play
                 try:
-                    return original_set_streams(aid, sid)
+                    result = original_set_streams(aid, sid)
                 finally:
                     self._local.tracks_before = outer
+                took = video is not None and pm._video is video
+            if took:
+                self._keep_pick(video, aid, sid, sid_before)  # 1.12.3 play
+            return result
 
         # 1.11 silo (S6): a Silo plan's own stream headers, written to mpv's
         # global http-header-fields just before its loadfile, for that file:
@@ -1995,6 +2034,9 @@ class Bridge:
         pm.on_load_start = self._on_load_start
         pm.on_reopen_failed = self._on_reopen_failed
         window_embed.on_fullscreen_request = self._on_fullscreen_request
+        # 1.12.3 play: the stall watch's reopen after a silent stream
+        playback_stalls.WATCH.on_silent = self._stream_silent
+        playback_stalls.WATCH.on_give_up = self._stream_given_up
 
     def _report_outgoing(self, pm, video):
         """BRIDGE.md section 5, replacing playback: the item a ``play``
@@ -2356,6 +2398,76 @@ class Bridge:
             pm, video, "the ended play session", reopen))
         return True
 
+    # -- 1.12.3 play: the reopen after a silent stream -----------------------
+
+    def _stream_silent(self, attempt):
+        """The stall watch found the stream silent (`playback_stalls`, on its
+        thread: this only queues): the item playing restarts where it is,
+        keeping its tracks, as the same viewing (`restart_playback`), with a
+        ``reconnecting`` event for the UI's note: ``ASKED``. ``BUSY``, and
+        nothing done, while a start is under way (a ``play`` waiting or
+        opening, a restart negotiating) or the last reopen is still queued
+        or running: the watch asks again later and counts none (the review,
+        1.12.3: a reopen whose PlaybackInfo took over 20 s refused the next
+        and left the play frozen; reopens queued back to back gave up before
+        any ran). False, and nothing done, when nothing plays to reopen (a
+        stop, a Silo session parked while paused)."""
+        pm = self.runtime.pm
+        video = getattr(pm, "_video", None) if pm is not None else None
+        if (video is None or self.dev_item is not None
+                or self._parked(pm) is not None):
+            return False
+        with self._state_lock:
+            queued = self._stream_reopen
+            if (self.opening is not None or self.pending is not None
+                    or (queued is not None and queued[0] == self._gen)):
+                return playback_stalls.BUSY
+            token = (self._gen, object())
+            self._stream_reopen = token
+        log.info("Reopening %s where it is: its stream went silent (%d of "
+                 "%d).", getattr(video, "item_id", "an item"), attempt,
+                 playback_stalls.MAX_REOPENS)
+        self.writer.event("reconnecting", {
+            "itemId": proto.item_id_out(getattr(video, "item_id", None)),
+            "attempt": attempt, "of": playback_stalls.MAX_REOPENS})
+
+        def reopen():
+            self._local.stream_reopen = video
+            try:
+                pm.restart_playback()
+            finally:
+                self._local.stream_reopen = None
+
+        def job():
+            try:
+                self._for_item(pm, video, "the silent stream", reopen)
+            finally:
+                with self._state_lock:
+                    if self._stream_reopen is token:
+                        self._stream_reopen = None
+
+        # A job dropped as superseded (a stop, a play, a switch) never runs
+        # its finally: its token is then of an older generation, not busy.
+        self._queue_play("stream_reopen", job)
+        return playback_stalls.ASKED
+
+    def _stream_given_up(self):
+        """The stream stayed silent after the reopens in a row: said once, in
+        plain words (``error`` ``stream_lost``, not fatal); the item is left
+        as it is."""
+        pm = self.runtime.pm
+        video = getattr(pm, "_video", None) if pm is not None else None
+        if video is None or self.dev_item is not None:
+            return
+        log.warning("The stream of %s stayed silent after %d reopens: no "
+                    "more.", getattr(video, "item_id", "an item"),
+                    playback_stalls.MAX_REOPENS)
+        self.writer.event("error", {
+            "code": proto.STREAM_LOST,
+            "message": STREAM_LOST_TEXT % (item_title(video),
+                                           playback_stalls.MAX_REOPENS),
+            "fatal": False})
+
     def _parked_step(self, obs):
         """mpv's own unpause (its keys, its bar) of a parked item: Play, as
         ``unpause`` is. On the monitor thread: only queues."""
@@ -2587,6 +2699,8 @@ class Bridge:
         negotiated with (`_quality`)."""
         if getattr(self._local, "silo_reopen", None) is video:
             return "reopen"     # 1.12.2 hotfix (`_reopen_parked`)
+        if getattr(self._local, "stream_reopen", None) is video:
+            return "reconnect"  # 1.12.3 play (`_stream_silent`)
         changes = []
         tracks = getattr(self._local, "tracks_before", None)
         if tracks is not None and tracks[0] is video:
@@ -2871,6 +2985,9 @@ class Bridge:
         with self._state_lock:
             self.pending = {"itemIds": request["itemIds"],
                             "index": request["startIndex"]}
+            self._subtitle_mode = request["subtitleMode"]   # 1.12.3 play
+        # 1.12.3 play: a viewing of its own: the reopens count from none
+        playback_stalls.WATCH.new_viewing()
         pending = self.pending
 
         def run():
@@ -3406,6 +3523,58 @@ class Bridge:
             lambda: pm.set_streams(None, index)))
         return {}
 
+    # -- 1.12.3 play: the viewer's track choices, kept across restarts -------
+
+    def _apply_kept(self, video):
+        """A play's first item: the kept choices of its show, else the
+        profile-wide subtitles (`track_choices.apply_kept`). Never raises:
+        a start goes on with the tracks it would have had."""
+        with self._state_lock:
+            mode = self._subtitle_mode
+        try:
+            applied = track_choices.apply_kept(
+                video, skip_rules.current_account(), mode)
+        except Exception:
+            log.warning("Could not apply the kept track choices",
+                        exc_info=True)
+            return
+        if applied:
+            log.info("Kept track choices applied: %s", ", ".join(applied))
+
+    def _keep_pick(self, video, aid, sid, sid_before=None):
+        """The viewer's pick took (``set_streams``): kept for the account and
+        the show (`track_choices.keep_pick`; ``sid_before``, the subtitle it
+        changed from). Never raises."""
+        with self._state_lock:
+            mode = self._subtitle_mode
+        try:
+            kept = track_choices.keep_pick(
+                video, aid, sid, skip_rules.current_account(), mode,
+                sid_before=sid_before)
+        except Exception:
+            log.warning("Could not keep the track choice", exc_info=True)
+            return
+        if kept:
+            log.info("Track choice kept: %s", ", ".join(kept))
+
+    def cmd_forget_subtitle_choices(self, args):
+        """Settings changed the Subtitles mode: the account's kept subtitles
+        go (`TrackChoices.forget_subtitles`). The account connected, or
+        before ``connect`` the ``serverId`` and ``userId`` given."""
+        given = proto.validate_skip_rules_account(args)
+        if given is not None:
+            account = skip_rules.account_key(given["serverId"],
+                                             given["userId"])
+        elif not self.connected or skip_rules.current_account() is None:
+            raise BridgeError(NOT_CONNECTED, "send connect first, or name "
+                                             "the serverId and userId")
+        else:
+            account = skip_rules.current_account()
+        forgotten = track_choices.store().forget_subtitles(account)
+        log.info("Kept subtitles choices forgotten: %s",
+                 "yes" if forgotten else "none were kept")
+        return {"forgotten": forgotten}
+
     @staticmethod
     def _for_item(pm, video, what, action):
         """1.6.1 (the 1.6 review's queue, bridge.py:2982): ``action`` on the
@@ -3775,6 +3944,8 @@ class Bridge:
             self, args),
         # 1.11.1 silo
         "refresh_stream": cmd_refresh_stream,
+        # 1.12.3 play
+        "forget_subtitle_choices": cmd_forget_subtitle_choices,
         # 1.6 player
         "set_quality": cmd_set_quality,
         "set_quality_defaults": cmd_set_quality_defaults,
