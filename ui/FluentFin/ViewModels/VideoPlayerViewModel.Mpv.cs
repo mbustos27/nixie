@@ -128,6 +128,26 @@ public partial class VideoPlayerViewModel
 	/// <summary>Counts notices shown and dismissed: a notice hides itself only if it is still the one it showed.</summary>
 	private int _mpvNotices;
 
+	// 1.12.3 play: the backend reopens a stream that went silent (docs/BRIDGE.md §5 `reconnecting`): a short note each time,
+	// and after the third the backend's stream_lost words, kept until closed, replaced or playback moves on by itself
+	/// <summary>1.12.3 play: the note for the first reopen in a row.</summary>
+	internal const string ReconnectingText = "The stream stopped. Reconnecting…";
+
+	/// <summary>1.12.3 play: the stream_lost words when the backend sends none.</summary>
+	internal const string StreamLostText = "The stream stopped, and opening it again didn't bring it back. Check this PC's connection, then play it again.";
+
+	/// <summary>1.12.3 play: playback moves on: this many position events in a row (about 2 s of playing at the backend's 0.45 s), each a little later than the one before.</summary>
+	private const int MovedOnSteps = 4;
+
+	/// <summary>1.12.3 play: a step longer than this is a seek, not playback moving.</summary>
+	private static readonly long MaxPlayStepTicks = TimeSpan.FromSeconds(5).Ticks;
+
+	private string? _mpvReconnectNote;
+	private string? _mpvStreamLostWords;
+	private long? _mpvLastPositionTicks;
+	private int _mpvPlaySteps;
+	// end 1.12.3 play
+
 	/// <summary>
 	/// fluentfin-mpv player controls: FluentFin draws the controls over an mpv inside FluentFin (Settings, Player controls:
 	/// FluentFin, and libmpv is there), decided when the page opens. Otherwise mpv's own controls in its own window.
@@ -517,6 +537,25 @@ public partial class VideoPlayerViewModel
 					_mpvLastEndReason = ended.Reason;
 					break;
 
+				// 1.12.3 play: the reopen of a silent stream
+				case Bridge.Events.Position when e.DataAs<BridgePosition>() is { } position:
+					OnMpvPosition(position.PositionTicks);
+					break;
+
+				case Bridge.Events.Reconnecting when e.DataAs<BridgeReconnecting>() is { } reconnecting:
+					OnMpvReconnecting(reconnecting);
+					break;
+
+				case Bridge.Events.Error when e.DataAs<BridgeError>() is { Code: Bridge.StreamLost, Fatal: false } lost && _mpvReachedPlay:
+					// the video stays where it stopped: the words stay until closed, replaced or playback moves on by itself
+					_mpvLastError = BridgeRedaction.Redact(lost.Message);
+					_mpvReconnectNote = null;
+					_mpvPlaySteps = 0;
+					ShowMpvMessage(string.IsNullOrWhiteSpace(_mpvLastError) ? StreamLostText : _mpvLastError, isError: true);
+					_mpvStreamLostWords = MpvMessage;
+					break;
+				// end 1.12.3 play
+
 				case Bridge.Events.Error when e.DataAs<BridgeError>() is { } error:
 					_mpvLastError = BridgeRedaction.Redact(error.Message);
 					if (error.Fatal || !_mpvReachedPlay)
@@ -561,6 +600,63 @@ public partial class VideoPlayerViewModel
 		catch (System.Text.Json.JsonException ex)
 		{
 			logger.LogWarning("Unreadable {Event} event from the mpv backend: {Message}", e.Name, ex.Message);
+		}
+	}
+
+	/// <summary>
+	/// 1.12.3 play: the backend reopens this page's item, its stream silent (docs/BRIDGE.md §5 <c>reconnecting</c>): a short note
+	/// (<see cref="MpvNoticeDuration"/>, or less once playback moves on). Not before anything played: the loading screen says it.
+	/// </summary>
+	private void OnMpvReconnecting(BridgeReconnecting reconnecting)
+	{
+		if (!_mpvReachedPlay || !IsThisPagesItem(reconnecting.ItemId))
+		{
+			return;
+		}
+
+		logger.LogInformation("Player page (generation {Generation}): the backend reopens the item, its stream silent ({Attempt} of {Of})", _mpvGeneration, reconnecting.Attempt, reconnecting.Of);
+		_mpvPlaySteps = 0;
+		var note = ReconnectingNote(reconnecting);
+		ShowMpvNotice(note);
+		_mpvReconnectNote = note;
+	}
+
+	/// <summary>1.12.3 play: "Reconnecting" in the words of the attempt.</summary>
+	internal static string ReconnectingNote(BridgeReconnecting reconnecting) =>
+		reconnecting.Attempt > 1 && reconnecting.Of >= reconnecting.Attempt
+			? $"The stream stopped again. Reconnecting ({reconnecting.Attempt} of {reconnecting.Of})…"
+			: ReconnectingText;
+
+	/// <summary>
+	/// 1.12.3 play: playback moved on by itself (<see cref="MovedOnSteps"/> position events in a row, each a little later; a seek
+	/// starts the count again): the reconnect note and the stream_lost words are over.
+	/// </summary>
+	private void OnMpvPosition(long ticks)
+	{
+		var step = _mpvLastPositionTicks is { } last ? ticks - last : 0;
+		_mpvLastPositionTicks = ticks;
+		_mpvPlaySteps = step > 0 && step <= MaxPlayStepTicks ? _mpvPlaySteps + 1 : 0;
+		if (_mpvPlaySteps < MovedOnSteps)
+		{
+			return;
+		}
+
+		if (_mpvReconnectNote is { } note)
+		{
+			_mpvReconnectNote = null;
+			if (MpvNotice == note)
+			{
+				DismissMpvNotice();
+			}
+		}
+
+		if (_mpvStreamLostWords is { } lost)
+		{
+			_mpvStreamLostWords = null;
+			if (MpvMessage == lost)
+			{
+				DismissMpvMessage();
+			}
 		}
 	}
 

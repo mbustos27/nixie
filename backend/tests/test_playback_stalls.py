@@ -57,6 +57,29 @@ class _Clock:
         return self.t
 
 
+#: 1.12.3 play: libmpv 0.42's curl stream in a silence: the last rate kept,
+#: nothing more arriving (the gate's stall-seek, 8 Dec).
+STALE = dict(DRY, **{"demuxer-cache-state": {
+    "underrun": True, "eof": False, "raw-input-rate": 919, "fw-bytes": 7000}})
+
+
+def _forward_grows(play, step=4096, every=1):
+    """1.12.3 play: bytes arriving: the forward cache a little bigger every
+    ``every`` reads of mpv's cache state."""
+    state = dict(play.facts["demuxer-cache-state"])
+    reads = [0]
+
+    def read(name):
+        if name != "demuxer-cache-state":
+            return play.facts.get(name)
+        reads[0] += 1
+        if reads[0] % every == 0:
+            state["fw-bytes"] = state.get("fw-bytes", 0) + step
+        return dict(state)
+
+    play.watch._read = read
+
+
 class _Play:
     """A play the watch follows: time-pos and the sound, a step every
     ``POLL_S`` of the fake clock."""
@@ -605,6 +628,188 @@ class ReadAndAttachTest(unittest.TestCase):
 
         said = play.lines(lambda: (play.watch.attach(Ipc()), play.watch.step(read=False)))
         self.assertTrue(said[0].startswith("[stall] over after 3.0 s: mpv was replaced"), said)
+
+
+class ReopenTest(unittest.TestCase):
+    """1.12.3 play (the play row's "Decided 4:56 PM"): a stall waiting on the
+    stream with raw input 0 for SILENT_S asks for a reopen, at most
+    MAX_REOPENS in a row, then gives up once; never while paused, nor with
+    bytes coming in or the cache full."""
+
+    def setUp(self):
+        self.play = _Play(self)
+        self.asked = []
+        self.gave_up = []
+        self.answer = True
+        self.play.watch.on_silent = lambda n: self.asked.append(n) or self.answer
+        self.play.watch.on_give_up = lambda: self.gave_up.append(True)
+        self.play.load()
+        self.play.run(5)
+
+    def reopened(self, moving=3.0):
+        """The bridge's restart, as the watch sees it: the file ends, the
+        same title loads again and plays ``moving`` s."""
+        self.play.watch.file_ended("stop")
+        pos = self.play.pos
+        self.play.load()
+        self.play.pos = self.play.sound = pos
+        self.play.run(moving)
+
+    def test_a_silent_stall_asks_for_a_reopen_after_ten_seconds(self):
+        play = self.play
+        play.run(stalls.SILENT_S - 0.5, picture=False)
+        self.assertEqual(self.asked, [])
+        said = play.levels(play.run, 0.5, picture=False)
+        self.assertEqual(self.asked, [1])
+        self.assertIn(("WARNING", "[stall] the stream is silent (no bytes for "
+                       "10 s): reopening the play where it is (1 of 3)"), said)
+        play.run(stalls.REOPEN_WAIT_S - 1, picture=False)
+        self.assertEqual(self.asked, [1], "once per stall")
+
+    def test_three_in_a_row_then_it_gives_up_once(self):
+        play = self.play
+        for n in (1, 2, 3):
+            play.run(stalls.SILENT_S, picture=False)
+            self.assertEqual(self.asked, list(range(1, n + 1)))
+            self.reopened()
+        said = play.levels(play.run, stalls.SILENT_S, picture=False)
+        self.assertEqual(self.asked, [1, 2, 3], "no fourth")
+        self.assertEqual(self.gave_up, [True])
+        self.assertIn(("WARNING", "[stall] the stream is still silent (no "
+                       "bytes for 10 s) after 3 reopens in a row: no more "
+                       "reopens"), said)
+        self.reopened(moving=5)
+        play.run(stalls.SILENT_S + 5, picture=False)
+        self.assertEqual((self.asked, self.gave_up), ([1, 2, 3], [True]),
+                         "said once")
+
+    def test_a_reopen_that_never_moves_is_silent_again(self):
+        play = self.play
+        play.run(stalls.SILENT_S, picture=False)
+        play.watch.file_ended("stop")
+        play.load()
+        play.run(stalls.REOPEN_WAIT_S - 0.5, picture=False)
+        self.assertEqual(self.asked, [1])
+        play.run(0.5, picture=False)
+        self.assertEqual(self.asked, [1, 2])
+
+    def test_paused_it_is_never_reopened(self):
+        play = self.play
+        play.run(3, picture=False)
+        play.event("pause", True)
+        play.run(60, picture=False)
+        self.assertEqual(self.asked, [])
+        # Play: the silence counts from there
+        play.event("pause", False)
+        play.run(stalls.SILENT_S - 1, picture=False)
+        self.assertEqual(self.asked, [])
+        play.run(1.5, picture=False)
+        self.assertEqual(self.asked, [1])
+
+    def test_the_reopens_wait_does_not_count_paused_time(self):
+        play = self.play
+        play.run(stalls.SILENT_S, picture=False)
+        play.watch.file_ended("stop")
+        play.load()
+        play.event("pause", True)
+        play.run(stalls.REOPEN_WAIT_S * 3, picture=False)
+        self.assertEqual(self.asked, [1])
+
+    def test_bytes_coming_in_or_a_full_cache_is_no_silence(self):
+        trickle = dict(DRY, **{"demuxer-cache-state": dict(
+            DRY["demuxer-cache-state"], **{"raw-input-rate": 4096})})
+        for facts, grows in ((FULL, False), (trickle, True)):
+            with self.subTest(facts=facts["demuxer-cache-state"]):
+                play = _Play(self, facts)
+                if grows:
+                    _forward_grows(play)
+                asked = []
+                play.watch.on_silent = lambda n: asked.append(n) or True
+                play.load()
+                play.run(5)
+                play.run(60, picture=False)
+                self.assertEqual(asked, [])
+
+    def test_a_stale_input_rate_with_nothing_arriving_is_silent(self):
+        # libmpv 0.42's curl keeps its last rate while nothing arrives (the
+        # gate's stall-seek, 8 Dec: "last input rate 919 B/s", forward 7 KB,
+        # all 25 s): the forward cache not growing says it
+        play = _Play(self, STALE)
+        asked = []
+        play.watch.on_silent = lambda n: asked.append(n) or True
+        play.load()
+        play.run(5)
+        # the stall is said at 2 s; its first look after that compares
+        play.run(stalls.STALL_S + stalls.SILENT_S, picture=False)
+        self.assertEqual(asked, [])
+        said = play.levels(play.run, 1.0, picture=False)
+        self.assertEqual(asked, [1])
+        self.assertIn(("WARNING", "[stall] the stream is silent (no bytes for "
+                       "10 s): reopening the play where it is (1 of 3)"), said)
+
+    def test_a_stale_rate_with_bytes_trickling_in_is_no_silence(self):
+        play = _Play(self, STALE)
+        _forward_grows(play, every=4)     # a packet every 2 s
+        asked = []
+        play.watch.on_silent = lambda n: asked.append(n) or True
+        play.load()
+        play.run(5)
+        play.run(60, picture=False)
+        self.assertEqual(asked, [])
+
+    def test_a_stuck_picture_is_never_reopened(self):
+        self.play.run(60, picture=False, sound=True)
+        self.assertEqual(self.asked, [])
+
+    def test_a_seek_into_a_silence_is_reopened_when_it_is_stuck(self):
+        play = self.play
+        play.event("seeking", True)
+        play.run(stalls.SEEK_STUCK_S, picture=False)
+        self.assertEqual(self.asked, [])
+        play.run(0.5, picture=False)
+        self.assertEqual(self.asked, [1], "silent since the seek began")
+
+    def test_a_minute_of_playing_on_ends_the_run(self):
+        play = self.play
+        for _ in range(3):
+            play.run(stalls.SILENT_S, picture=False)
+            self.reopened()
+        play.run(stalls.RECOVERED_S)
+        play.run(stalls.SILENT_S, picture=False)
+        self.assertEqual(self.asked, [1, 2, 3, 1])
+        self.assertEqual(self.gave_up, [])
+
+    def test_a_new_play_or_another_title_starts_the_count_again(self):
+        play = self.play
+        for _ in range(3):
+            play.run(stalls.SILENT_S, picture=False)
+            self.reopened()
+        play.watch.new_viewing()
+        play.run(stalls.SILENT_S, picture=False)
+        self.assertEqual(self.asked[-1], 1)
+        self.reopened()
+        play.watch.file_ended("eof")
+        play.load("item-b")
+        play.run(3)
+        play.run(stalls.SILENT_S, picture=False)
+        self.assertEqual(self.asked[-1], 1)
+
+    def test_nothing_to_reopen_spends_no_reopen(self):
+        play = self.play
+        self.answer = False
+        play.run(stalls.SILENT_S, picture=False)
+        self.assertEqual(self.asked, [1])
+        self.answer = True
+        self.reopened()
+        play.run(stalls.SILENT_S, picture=False)
+        self.assertEqual(self.asked, [1, 1])
+
+    def test_without_a_hook_it_only_logs(self):
+        play = _Play(self)
+        play.load()
+        play.run(5)
+        said = play.lines(play.run, 60, picture=False)
+        self.assertFalse([line for line in said if "reopen" in line], said)
 
 
 class WiringTest(unittest.TestCase):

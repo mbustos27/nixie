@@ -32,24 +32,24 @@
     # devlogs (the stall watch; the owner: "playback stops"): Silo's stream breaks mid-file (the fake's native_stream_fault)
     @{
         Id = 'stall-silent'; Class = 6; Owner = 'devlogs'
-        What = 'A film Silo plays as it is (original_http) whose stream goes silent 12 s in with its connection open, for 35 s: the backend''s log says the stall, a Warning (waiting on the stream) after the break, once more at 15 s, and its end (Information, how long) once bytes flow again; one stop on leaving; no Jellyfin-layer request'
+        What = 'A film Silo plays as it is (original_http) whose stream goes silent 12 s in with its connection open, for 35 s: the backend''s log says the stall, a Warning (waiting on the stream) after the break; 1.12.3: after 10 s of no bytes it reopens the play where it is (a Warning, 1 of 3), the page says "Reconnecting" above the video, and playback moves again by itself before the old connection''s bytes come back, Silo hearing the film go on past the spot; no stream-lost words; one stop on leaving; no Jellyfin-layer request'
         Kind = 'then'; Before = 'tools\gate\checks\2-silo111-add.ps1'; Then = 'tools\gate\checks\8-silo111-native.ps1'; Steps = 'wait:1'; SignIn = 'quickconnect'; Settings = @()
         Env = @{ NIXIE_FAKE_PROFILE = 'silo-native'; FAKESERVER_SILO = '{"native_delivery": "original_http", "native_stream_fault": {"kind": "silent", "at_s": 12, "for_s": 35}}'; GATE_SILO111 = 'stall' }
         Themes = @('Classic'); Sizes = 'none'; Minutes = 10
-        Fails173 = 'main before the stall watch: no [stall] line (nothing watched playback): the stall checks fail'
+        Fails173 = 'main before the stall watch: no [stall] line (nothing watched playback): the stall checks fail. 1.12.2 (no reopen): the stall waits out the 35 s silence: the reopen, Reconnecting and moved-by-itself checks fail'
     },
     # the review (1.12.2, Major): a seek into the silence. mpv keeps seeking on until playback restarts, so no ordinary stall
     @{
         Id = 'stall-seek'; Class = 6; Owner = 'devlogs'
-        What = 'As stall-silent, the stream silent 20 s in for 45 s, and Right x6 (a spot past what mpv holds) asked in the silence: the backend''s log says the seek not finished after 15 s (a Warning, waiting on the stream, with the same facts) and its end (Information, how long) when playback restarts once bytes flow again; no ordinary stall beside it; one stop on leaving'
+        What = 'As stall-silent, the stream silent 20 s in for 45 s, and Right x6 (a spot past what mpv holds) asked in the silence: the backend''s log says the seek not finished after 15 s (a Warning, waiting on the stream, with the same facts); 1.12.3: silent all along, the play is reopened at once (1 of 3), the page says "Reconnecting", and playback moves again by itself before the old connection''s bytes come back; no ordinary stall beside it; one stop on leaving'
         Kind = 'then'; Before = 'tools\gate\checks\2-silo111-add.ps1'; Then = 'tools\gate\checks\8-silo111-native.ps1'; Steps = 'wait:1'; SignIn = 'quickconnect'; Settings = @()
         Env = @{ NIXIE_FAKE_PROFILE = 'silo-native'; FAKESERVER_SILO = '{"native_delivery": "original_http", "native_stream_fault": {"kind": "silent", "at_s": 20, "for_s": 45}}'; GATE_SILO111 = 'stall-seek' }
         Themes = @('Classic'); Sizes = 'none'; Minutes = 10
-        Fails173 = 'devlogs before the review (3b301a43): a seek is never a stall, so nothing is said while it waits (the seek checks fail)'
+        Fails173 = 'devlogs before the review (3b301a43): a seek is never a stall, so nothing is said while it waits (the seek checks fail). 1.12.2 (no reopen): the seek waits out the silence: the reopen checks fail'
     },
     @{
         Id = 'stall-close'; Class = 6; Owner = 'devlogs'
-        What = 'As stall-silent, the stream closed 12 s in and Silo slow to answer again for 25 s: mpv''s retry line at Warning with its count and byte offset, the stall (waiting on the stream) naming it among the play''s stream warnings, and its end once bytes flow again'
+        What = 'As stall-silent, the stream closed 12 s in and Silo slow to answer again for 25 s: mpv''s retry line at Warning with its count and byte offset, the stall (waiting on the stream) naming it among the play''s stream warnings, and its end once bytes flow again (1.12.3: by mpv''s own retry, or by the reopen after 10 s of no bytes, its new play moving once Silo answers)'
         Kind = 'then'; Before = 'tools\gate\checks\2-silo111-add.ps1'; Then = 'tools\gate\checks\8-silo111-native.ps1'; Steps = 'wait:1'; SignIn = 'quickconnect'; Settings = @()
         Env = @{ NIXIE_FAKE_PROFILE = 'silo-native'; FAKESERVER_SILO = '{"native_delivery": "original_http", "native_stream_fault": {"kind": "close", "at_s": 12, "for_s": 25}}'; GATE_SILO111 = 'stall' }
         Themes = @('Classic'); Sizes = 'none'; Minutes = 10

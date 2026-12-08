@@ -41,7 +41,16 @@ look that came late (a sleep, a slow answer) or a fast speed may move
 time-pos by up to the time passed times the speed; after a gap of 4 s the
 2 s start again. Only the external backend (jsonipc) is
 watched: a read from the watch's thread racing python-mpv's terminate()
-would crash the standalone shim. Logs only: it changes nothing. Measured
+would crash the standalone shim. It only logs, with one exception (1.12.3
+play, BRIDGE.md section 5 `reconnecting`): waiting on the stream with no
+bytes coming in (`raw-input-rate` 0) for 10 s, the watch asks the bridge
+(`on_silent`, `Bridge._stream_silent`) to reopen the item where it is,
+keeping its tracks (`restart_playback` on the play worker, as a track change
+on a transcode); a reopen that has not moved 20 s later is silent again;
+after 3 in a row it gives up (`on_give_up`: the `stream_lost` error) until
+60 s of playing on, another item or a `play`. The reopen's own failure is
+`_restart_not_taken`'s, under its own words (`_change_asked` "reconnect").
+Tests: `tests/test_playback_stalls.py` ReopenTest, `tests/test_bridge_reopen.py`. Measured
 (2026-12-06): the in-process
 libmpv 0.42's curl stream never times out a connection that goes silent
 (not with `network-timeout` either), while the CI mpv's FFmpeg http

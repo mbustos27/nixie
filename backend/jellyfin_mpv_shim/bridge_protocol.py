@@ -45,11 +45,15 @@ INTERNAL = "internal"
 # 1.6 player: the server will not convert the video for this account
 # (set_quality; BRIDGE.md section 2)
 NOT_ALLOWED = "not_allowed"
+# 1.12.3 play: the stream stayed silent after the reopens (an ``error``
+# event only, never fatal; BRIDGE.md section 5 ``reconnecting``)
+STREAM_LOST = "stream_lost"
 
 ERROR_CODES = frozenset({
     NOT_CONNECTED, BAD_ARGS, UNKNOWN_CMD, AUTH_FAILED, SERVER_UNREACHABLE,
     MPV_FAILED, MPV_NOT_FOUND, NO_PLAYBACK, WINDOW_LOCKED, INTERNAL,
     NOT_ALLOWED,  # 1.6 player
+    STREAM_LOST,  # 1.12.3 play
 })
 
 

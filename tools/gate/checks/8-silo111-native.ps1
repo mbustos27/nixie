@@ -13,9 +13,12 @@
 #   stall    (devlogs, the stall watch; the owner: "playback stops") the film plays and Silo's stream breaks mid-file
 #            (FAKESERVER_SILO native_stream_fault: silent with its connection open, or closed and slow to answer again): the
 #            backend's log says the stall, a Warning of its kind (waiting on the stream) after the break, said again at 15 s when
-#            it lasts that long, and its end, with how long it lasted, once bytes flow again; a closed one's retry by its byte offset
+#            it lasts that long, and its end, with how long it lasted, once bytes flow again; a closed one's retry by its byte offset.
+#            1.12.3 play: a silent one is reopened where it is after 10 s of no bytes, "Reconnecting" shows above the video, and
+#            playback moves again by itself before the old connection's bytes come back (a closed one: the reopen or mpv's retry)
 #   stall-seek  (the review, 1.12.2) as stall, silent, with a seek past what mpv holds asked in the silence: the seek not finished
-#            after 15 s (a Warning, waiting on the stream) and its end when playback restarts; no ordinary stall beside it
+#            after 15 s (a Warning, waiting on the stream); 1.12.3 play: then reopened at once, moving again by itself; no ordinary
+#            stall beside it
 #   next     a season's first episode, the Next media key starts the second: one stop for the first, a start for the second
 #   tracks   on a transcode, an audio track change and a quality change, each a replan
 #   refresh  a short-lived access token (FAKESERVER_SILO native_token_ttl) expires mid-play: refreshed, progress goes on, one stop
@@ -462,6 +465,42 @@ function Sx-Leave([double]$Since, [string]$Session) {
     $script:page = 'movie'
 }
 
+# 1.12.3 play: the reopen after a silent stream (docs\BRIDGE.md section 5 reconnecting), for the stall and stall-seek cases. Their
+# Sx-StallLines and Sx-StallAt are defined by the case before these run.
+function Sx-ReconnectNote {
+    # the player page's "Reconnecting" note (the notice bar above the video), in view: its words and when it was read
+    $e = Find-Ui -Name 'Reconnecting' -Contains
+    if (-not $e) { return $null }
+    try { if ($e.Current.IsOffscreen) { return $null }; @{ Name = [string]$e.Current.Name; At = Get-Epoch } } catch { $null }
+}
+
+function Sx-ReopenChecks([string]$Began, [string]$Reopen, [double]$Flowed, $P, [double]$MinGap = 7) {
+    # waiting on a stream with no bytes coming in for 10 s, the backend reopens the play where it is (its tracks kept), and it moves
+    # again by itself: before the old connection's bytes came back ($Flowed; 0 when that is not the point). $MinGap: the least time
+    # from the stall's first line to the reopen (a stuck seek is said at 15 s, silent all along: reopened at once)
+    $beganAt = Sx-StallAt $Began
+    $reopenAt = if ($Reopen) { Sx-StallAt $Reopen } else { 0 }
+    S111-Check $sxCase 'the backend reopens the play by itself after 10 s of no bytes: a Warning, 1 of 3' `
+        ($Reopen -and $Reopen -match '\[ WARNING\]' -and $Reopen -match 'reopening the play where it is \(1 of 3\)' -and $beganAt -gt 0 -and $reopenAt - $beganAt -ge $MinGap -and ($Flowed -le 0 -or $reopenAt -lt $Flowed)) `
+        $(if ($Reopen) { "$($Reopen.Substring(24)); $([Math]::Round($reopenAt - $beganAt, 1)) s after the stall was said" } else { 'no reopen line' })
+    $moved = @(Sx-StallLines 'playback moved again, in a new play, ' | Where-Object { (Sx-StallAt $_) -ge $reopenAt }) | Select-Object -First 1
+    $movedAt = if ($moved) { Sx-StallAt $moved } else { 0 }
+    S111-Check $sxCase 'and playback moves again by itself in the reopened play (Information), nothing pressed' `
+        ($moved -and $moved -match '\[    INFO\]' -and $reopenAt -gt 0 -and $movedAt -ge $reopenAt -and ($Flowed -le 0 -or $movedAt -lt $Flowed)) `
+        $(if ($moved) { "$($moved.Substring(24))$(if ($Flowed -gt 0) { "; $([Math]::Round($Flowed - $movedAt, 1)) s before the old connection's bytes came back" })" } else { 'no new play moved' })
+    # what the user sees: the note, then the film going on past where it stopped (Silo's progress), and no "stopped" words
+    S111-Check $sxCase 'the player page says "Reconnecting" above the video meanwhile' ([bool]$script:sxNote -and $script:sxNote.Name -match 'The stream stopped\. Reconnecting') `
+        $(if ($script:sxNote) { "'$($script:sxNote.Name)', read $([Math]::Round($script:sxNote.At - $reopenAt, 1)) s after the reopen line" } else { 'no note seen' })
+    $stoppedAt = if ($Began -match '(playback stopped at|, at) (\d+):(\d\d):(\d\d)') { [int]$Matches[2] * 3600 + [int]$Matches[3] * 60 + [int]$Matches[4] } else { -1 }
+    $past = Wait-Until { S111-Reports 'NativeProgress' $P.At | Where-Object { [double]$_.position / 1e7 -ge $stoppedAt + 3 -and [double]$_.t -ge $reopenAt } | Select-Object -First 1 } -Seconds 25 -PollMs 500
+    S111-Check $sxCase 'Silo hears the film going on past the spot it stopped at' ([bool]$past -and $stoppedAt -ge 0 -and $reopenAt -gt 0) `
+        $(if ($past) { "progress at $([Math]::Round([double]$past.position / 1e7, 1)) s; it stopped at $stoppedAt s" } else { "no progress past $stoppedAt s" })
+    $lost = @(Sx-StallLines 'the stream is still silent .* no more reopens')
+    $words = @(S111-Texts | Where-Object { $_ -match "didn't bring it back|could not be opened again" })
+    S111-Check $sxCase 'no give-up, and no stream-lost words on the page' ($lost.Count -eq 0 -and $words.Count -eq 0) "$($lost.Count) give-up line(s); $($words -join ' | ')"
+}
+# end 1.12.3 play
+
 function Sx-Cards {
     # (S9) the media cards in view (Classic's BaseItemDtoCard), by name: their rectangles on the screen; at most 6
     $sxRoot = [System.Windows.Automation.AutomationElement]::FromHandle($script:hwnd)
@@ -769,7 +808,14 @@ switch ($sxCase) {
             function Sx-StallAt([string]$Line) {
                 try { ([DateTimeOffset][datetime]::ParseExact($Line.Substring(0, 23), 'yyyy-MM-dd HH:mm:ss,fff', [Globalization.CultureInfo]::InvariantCulture)).ToUnixTimeMilliseconds() / 1000.0 } catch { 0 }
             }
-            $sxEnded = Wait-Until { $l = Sx-StallLines 'playback moved again after '; if ($l.Count) { $l } } -Seconds ([int]$sxFault.for_s + 75) -PollMs 500
+            # 1.12.3 play: or the reopen's new play moving (BRIDGE.md section 5 reconnecting); meanwhile the player page's
+            # "Reconnecting" note, read as it shows (it goes once playback moves on)
+            $script:sxNote = $null
+            $sxEnded = Wait-Until {
+                if (-not $script:sxNote) { $script:sxNote = Sx-ReconnectNote }
+                $l = Sx-StallLines 'playback moved again( after |, in a new play, )'; if ($l.Count) { $l } } -Seconds ([int]$sxFault.for_s + 75) -PollMs 300
+            # the fake logs a response when it ends: a silent one only when its silence is over, long after a reopen
+            [void](Wait-Until { if (@(Get-Requests $sxP.At | Where-Object { $_.route -eq 'native-stream' -and $_.report.fault }).Count) { $true } } -Seconds ([int]$sxFault.for_s + 20) -PollMs 500)
             $sxStream = @(Get-Requests $sxP.At | Where-Object { $_.route -eq 'native-stream' -and $_.report.range_from -ne $null })
             $sxBroke = @($sxStream | Where-Object { $_.report.fault }) | Select-Object -First 1
             # when the bytes stopped, and when they flowed again: silent, the fake's own times; closed, the close and the held
@@ -780,6 +826,9 @@ switch ($sxCase) {
                 $sxStopped = [double]$sxBroke.t
                 $sxHeld = @($sxStream | Where-Object { $_.report.fault_wait_ms }) | Select-Object -First 1
                 if ($sxHeld) { $sxFlowed = [double]$sxHeld.t - [double]$sxHeld.ms / 1000.0 + [double]$sxHeld.report.fault_wait_ms / 1000.0 }
+                # 1.12.3 play (the gate's run, 8 Dec): the held request is logged only when it ends, and mpv can keep it open to
+                # the leave: then the window's end, when the fake answers any request held in it
+                elseif ($sxStopped -gt 0) { $sxFlowed = $sxStopped + [double]$sxFault.for_s }
             }
             S111-Check $sxCase "Silo's stream broke mid-file ($($sxFault.kind), at $($sxFault.at_s) s of the film, for $($sxFault.for_s) s)" ($sxBroke -and $sxBroke.report.fault -eq $sxFault.kind -and $sxFlowed -gt $sxStopped) `
                 $(if ($sxBroke) { "fault $($sxBroke.report.fault) at byte $($sxBroke.report.fault_at); the bytes flowed again $([Math]::Round($sxFlowed - $sxStopped, 1)) s after" } else { "no faulty response in $($sxStream.Count) stream request(s)" })
@@ -787,11 +836,21 @@ switch ($sxCase) {
             S111-Check $sxCase 'the backend says the stall when it begins: a Warning, waiting on the stream, after the break' `
                 ($sxBegan -and $sxBegan -match '\[ WARNING\]' -and $sxBegan -match ': waiting on the stream \(paused-for-cache \w+; buffering [^;]+; cache [^;]+ ahead; underrun \w+; eof \w+; last input rate [^;]+; forward [^;]+; frames [^;]+; sound [^;]+; stream warnings \d+' -and (Sx-StallAt $sxBegan) -ge $sxStopped) `
                 $(if ($sxBegan) { $sxBegan.Substring(24) } else { 'no [stall] line' })
-            $sxEnd = @($sxEnded) | Select-Object -First 1
-            $sxLasted = if ($sxEnd -match 'moved again after ([\d.]+) s') { [double]$Matches[1] } else { 0 }
-            S111-Check $sxCase 'and its end once bytes flow again: Information, how long it lasted, waiting on the stream' `
-                ($sxEnd -and $sxEnd -match '\[    INFO\]' -and $sxEnd -match 'moved again after [\d.]+ s \(waiting on the stream; ' -and $sxFlowed -gt 0 -and (Sx-StallAt $sxEnd) -ge $sxFlowed -and $sxLasted -ge 2) `
-                $(if ($sxEnd) { "$($sxEnd.Substring(24)); the bytes flowed again $([Math]::Round((Sx-StallAt $sxEnd) - $sxFlowed, 1)) s before it" } else { 'no end line' })
+            # 1.12.3 play: a silent stream is reopened by itself (10 s of no bytes); a closed one Silo is slow to answer again may
+            # be, or may come back first (mpv's own retry): either way playback moves again with nothing pressed
+            $sxReopen = @(Sx-StallLines 'the stream is silent \(no bytes for ') | Select-Object -First 1
+            if ($sxFault.kind -eq 'silent' -or $sxReopen) {
+                $sxEnd = @(Sx-StallLines 'over after [\d.]+ s: ') | Select-Object -First 1
+                Sx-ReopenChecks $sxBegan $sxReopen $(if ($sxFault.kind -eq 'silent') { $sxFlowed } else { 0 }) $sxP
+                $sxLasted = 0
+            }
+            else {
+                $sxEnd = @($sxEnded) | Select-Object -First 1
+                $sxLasted = if ($sxEnd -match 'moved again after ([\d.]+) s') { [double]$Matches[1] } else { 0 }
+                S111-Check $sxCase 'and its end once bytes flow again: Information, how long it lasted, waiting on the stream' `
+                    ($sxEnd -and $sxEnd -match '\[    INFO\]' -and $sxEnd -match 'moved again after [\d.]+ s \(waiting on the stream; ' -and $sxFlowed -gt 0 -and (Sx-StallAt $sxEnd) -ge $sxFlowed -and $sxLasted -ge 2) `
+                    $(if ($sxEnd) { "$($sxEnd.Substring(24)); the bytes flowed again $([Math]::Round((Sx-StallAt $sxEnd) - $sxFlowed, 1)) s before it" } else { 'no end line' })
+            }
             $sxStill = @(Sx-StallLines 'still stopped after 15 s: ')   # @(): one line comes back a string
             if ($sxLasted -ge 16) {
                 S111-Check $sxCase 'a stall of more than 15 s is said once more at 15 s, a Warning' ($sxStill.Count -eq 1 -and $sxStill[0] -match '\[ WARNING\]' -and $sxStill[0] -match 'still stopped after 15 s: waiting on the stream') "$($sxStill.Count) line(s)"
@@ -825,7 +884,12 @@ switch ($sxCase) {
             Start-Sleep -Seconds 2
             $sxSeekAt = [DateTimeOffset]::Now.ToUnixTimeMilliseconds() / 1000.0
             foreach ($i in 1..6) { Send-PlayerKey 0x27 ([char]0); Start-Sleep -Milliseconds 250 }
-            $sxEnded = Wait-Until { $l = Sx-StallLines 'the seek finished after '; if ($l.Count) { $l } } -Seconds ([int]$sxFault.for_s + 60) -PollMs 500
+            # 1.12.3 play: or the reopen's new play moving (the seek's stream silent all along: reopened once the seek is said)
+            $script:sxNote = $null
+            $sxEnded = Wait-Until {
+                if (-not $script:sxNote) { $script:sxNote = Sx-ReconnectNote }
+                $l = Sx-StallLines '(the seek finished after |playback moved again, in a new play, )'; if ($l.Count) { $l } } -Seconds ([int]$sxFault.for_s + 60) -PollMs 300
+            [void](Wait-Until { if (@(Get-Requests $sxP.At | Where-Object { $_.route -eq 'native-stream' -and $_.report.fault }).Count) { $true } } -Seconds ([int]$sxFault.for_s + 20) -PollMs 500)
             $sxSeeks = @(Get-Content -LiteralPath $sxLog -Encoding utf8 -ErrorAction SilentlyContinue | Where-Object { $_ -match '\] bridge: <- seek(_relative)? \(id \d+\)' -and (Sx-StallAt $_) -ge $sxSeekAt - 1 })
             S111-Check $sxCase 'the Right key asked seeks while the stream was silent' ($sxSeeks.Count -ge 1) "$($sxSeeks.Count) seek command(s)"
             $sxBroke = @(Get-Requests $sxP.At | Where-Object { $_.route -eq 'native-stream' -and $_.report.fault }) | Select-Object -First 1
@@ -839,11 +903,11 @@ switch ($sxCase) {
             S111-Check $sxCase 'the backend says the stuck seek at 15 s: a Warning, waiting on the stream, with the facts' `
                 ($sxBegan -and $sxBegan -match '\[ WARNING\]' -and $sxBegan -match 'a seek has not finished after 15\.\d s, at \d+:\d\d:\d\d: waiting on the stream \(paused-for-cache \w+; buffering [^;]+; cache [^;]+ ahead; underrun \w+; eof \w+; last input rate [^;]+; forward [^;]+; frames [^;]+; sound [^;]+; stream warnings \d+' -and $sxBeganAt -ge $sxSeekAt + 14 -and $sxBeganAt -lt $sxFlowed) `
                 $(if ($sxBegan) { "$($sxBegan.Substring(24)); $([Math]::Round($sxBeganAt - $sxSeekAt, 1)) s after the first Right" } else { 'no [stall] line for the seek' })
-            $sxEnd = @($sxEnded) | Select-Object -First 1
-            $sxLasted = if ($sxEnd -match 'the seek finished after ([\d.]+) s') { [double]$Matches[1] } else { 0 }
-            S111-Check $sxCase 'and its end when playback restarts, once bytes flow again: Information, how long it took' `
-                ($sxEnd -and $sxEnd -match '\[    INFO\]' -and $sxEnd -match 'the seek finished after [\d.]+ s \(waiting on the stream; ' -and $sxLasted -ge 15 -and (Sx-StallAt $sxEnd) -ge $sxFlowed - 0.5) `
-                $(if ($sxEnd) { "$($sxEnd.Substring(24)); the bytes flowed again $([Math]::Round((Sx-StallAt $sxEnd) - $sxFlowed, 1)) s before it" } else { 'no end line' })
+            # 1.12.3 play: silent since the seek, the play is reopened as soon as the stuck seek is said, and moves again by itself
+            # before the old connection's bytes come back (it waited all the silence before)
+            $sxReopen = @(Sx-StallLines 'the stream is silent \(no bytes for ') | Select-Object -First 1
+            Sx-ReopenChecks $sxBegan $sxReopen $sxFlowed $sxP 0
+            $sxEnd = @(Sx-StallLines 'playback moved again, in a new play, ') | Select-Object -First 1
             # the seek is the stall: no ordinary one said beside it, from the first Right to its end
             $sxEndAt = if ($sxEnd) { Sx-StallAt $sxEnd } else { [double]::MaxValue }
             $sxOther = @(Sx-StallLines '(playback stopped at|still stopped after) ' | Where-Object { (Sx-StallAt $_) -ge $sxSeekAt -and (Sx-StallAt $_) -le $sxEndAt })

@@ -89,7 +89,7 @@ file is the contract both sides build against. Change it here first, then on bot
 
 Error codes: `not_connected`, `bad_args`, `unknown_cmd`, `auth_failed`,
 `server_unreachable`, `mpv_failed`, `mpv_not_found`, `no_playback`, `window_locked`, `internal`,
-`not_allowed` (1.6 player).
+`not_allowed` (1.6 player), `stream_lost` (1.12.3, an `error` event only: §5 `reconnecting`).
 `mpv_not_found` (added in protocol 1 without a version bump) is `connect`'s answer when the mpv the backend
 would start itself (`embedded`/`standalone`; never `attached`) cannot be found: no `mpv_ext_path` naming a
 file, none on PATH, none in a WinGet install. Any other failure to start mpv stays `mpv_failed`. A UI that does not
@@ -323,6 +323,9 @@ Command details:
 <!-- 1.11 silo -->
 | `server_call` | **1.11 silo:** `{"callId", "op", "args", "timeoutMs"}`: on a server connected as `"silo"`, a request the backend asks the UI to make for it, answered by one `server_result` (§7). Never on a Jellyfin server. |
 <!-- end 1.11 silo -->
+<!-- 1.12.3 play -->
+| `reconnecting` | **1.12.3:** `{"itemId", "attempt", "of"}`: the item's stream went silent and the backend reopens it where it is (the UI shows a short "Reconnecting" note). The backend's stall watch (an mpv it attaches to or starts: the external backend) sees playback stopped waiting on the stream with no bytes coming in (mpv's `demuxer-cache-state.raw-input-rate` 0, the cache under a second ahead) for 10 s (a stall, or a seek that has not finished after 15 s; never while paused, nor with the sound moving), and restarts the item at its position keeping its tracks, as a track change that needs a new stream does: the same viewing (§5 `reported`), a new `playSessionId`. `attempt` counts the reopens in a row, `of` is how many it makes (3). A reopen whose item has not moved 20 s after it (paused time not counted) is silent again. After the third, a silent stream is said once more as an `error` `stream_lost`, not fatal, in plain words (`The stream of "…" stopped, and opening it again 3 times didn't bring it back. Check this PC's connection, then play it again.`), and nothing more is reopened; the item is left as it is. The count starts again after 60 s of playing on, another item, or a `play`. A reopen that gets no stream is the rule for a track or quality change that cannot be applied (`error` naming the item: `"…" could not be opened again after its stream stopped: <cause>. Check this PC's connection, then play it again.`). Never for `play_file`. Added in protocol 1 without a version bump: a UI that does not know it shows nothing, and the item plays again once it is reopened. |
+<!-- end 1.12.3 play -->
 | `fullscreen_request` | `{"fullscreen": bool}` (embedded mode only) |
 | `error` | `{"code", "message", "fatal": bool}`; `fatal` = the backend is about to exit. 1.6.1 (BH-151-m8): `auth_failed`, not fatal, when the server refuses a progress or Stopped report of the item playing (401 or 403: the sign-in ended mid-playback, or the account lost access), once per play session; playback goes on, and the place is not being saved on the server. The UI asks the server itself whether the sign-in ended (a 403 alone ends nothing) and, if it did, says so with Sign in again. 1.7.5: a play session with `auth_failed` whose `reported` is `failed` keeps the place the UI last saw (`position`), and after the next sign-in of the same server and user the UI writes it as the item's user data (by the server's resume rules), not as a playback report |
 
