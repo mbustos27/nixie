@@ -208,7 +208,7 @@ internal sealed unsafe class MpvInProcessCore : IDisposable
 							continue;
 						}
 
-						_logger.Log(Core.NixieLogLevel.OfMpv(level, _detailed), "mpv [{Prefix}] {Level}: {Text}", Libmpv.Utf8(m->Prefix), level, BridgeRedaction.RedactMpv(Libmpv.Utf8(m->Text)?.TrimEnd() ?? "")); // devlogs: a URL's query, a header's value never
+						LogMpvLine(_logger, Core.Mpv.CancelledStartEchoes.Shared, level, Libmpv.Utf8(m->Prefix), Libmpv.Utf8(m->Text), _detailed);
 						continue;
 
 					case Libmpv.EventIdPropertyChange:
@@ -239,6 +239,23 @@ internal sealed unsafe class MpvInProcessCore : IDisposable
 	/// display's HDR and rate come from <see cref="MpvCompositionVideo.ApplyDisplay"/>).
 	/// </summary>
 	internal static bool IsExpected(string? text) => text?.Contains("Failed to query swap chain's output information", StringComparison.Ordinal) == true;
+
+	/// <summary>
+	/// One of mpv's log lines, redacted (a URL's query, a header's value never: devlogs), at the log's level for mpv's. 1.12.3
+	/// logs: a demuxer's warning or error on the stream a cancelled start's stop cut is Information, saying so
+	/// (<see cref="Core.Mpv.CancelledStartEchoes"/>); any other keeps its level.
+	/// </summary>
+	internal static void LogMpvLine(ILogger logger, Core.Mpv.CancelledStartEchoes echoes, string? level, string? prefix, string? text, bool detailed)
+	{
+		var line = BridgeRedaction.RedactMpv(text?.TrimEnd() ?? "");
+		if (echoes.NoteFor(level, prefix) is { } note)
+		{
+			logger.LogInformation("mpv [{Prefix}] {Level}: {Text} ({Note})", prefix, level, line, note);
+			return;
+		}
+
+		logger.Log(Core.NixieLogLevel.OfMpv(level, detailed), "mpv [{Prefix}] {Level}: {Text}", prefix, level, line);
+	}
 
 	/// <summary>
 	/// Ends the core: the event thread stops, then <c>mpv_terminate_destroy</c> runs on a thread of its own and is waited

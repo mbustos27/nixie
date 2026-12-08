@@ -39,6 +39,7 @@ from .log_utils import level_mapping
 from .mpv_events import observe as observe_property
 from .mpv_events import wait_property
 from . import playback_stalls  # FluentFin MPV (devlogs): stalls in the log
+from . import cancelled_start  # FluentFin MPV (1.12.3 logs)
 from .player_audio import AudioMixin
 from .player_reporting import ReportingMixin
 from . import player_window
@@ -523,6 +524,13 @@ def mpv_log_handler(level: str, prefix: str, text: str):
         _recent_mpv_errors.append(message.strip())
     if level in ("fatal", "error", "warn") and is_stream_failure(prefix, text):
         _stream_failed.set()
+    # FluentFin MPV (1.12.3 logs): the demuxer's words on the stream a
+    # cancelled start's stop cut, at info and named (cancelled_start.py)
+    note = cancelled_start.ECHOES.note(level, prefix)
+    if note is not None:
+        mpv_log.info("%s (%s; mpv's level: %s)", message, note, level)
+        return
+    # end 1.12.3 logs
     if level in mpv_log_levels:
         mpv_log_levels[level](message)
     else:

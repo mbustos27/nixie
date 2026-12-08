@@ -47,6 +47,16 @@ libmpv 0.42's curl stream never times out a connection that goes silent
 (not with `network-timeout` either), while the CI mpv's FFmpeg http
 reconnects after its 60 s `network-timeout`.
 
+A `stop` that cancels a start (Back while it opens: a `play` queued or a
+start in progress) cuts the stream mpv is opening, and its demuxer says so
+("corrupted STTS atom", "avformat_open_input() failed"). For 10 s after it,
+until the next `play` or `play_file`, those lines (warn and up from
+`ffmpeg*`, `lavf`, `mkv`, `demux*`, `stream*`, `file`, `cache`, `curl`) are
+logged at info as the cancelled start's side effect (`cancelled_start.py`,
+1.12.3); they still count for `last_mpv_error` and the stream-failure check.
+A load that fails with no stop, and mpv's player lines, keep their level.
+The UI does the same with the in-process mpv's lines.
+
 Code: `jellyfin_mpv_shim/bridge.py` (process, threads, commands),
 `bridge_protocol.py` (framing, validation, redaction, translations -- no shim
 imports), `bridge_state.py` (observations -> events), `bridge_http.py`
@@ -93,6 +103,16 @@ answer will not encode (`internal`), and the monitor sends each event on
 its own. A lone UTF-16 surrogate -- the server's JSON can carry one in a
 badly decoded name -- is replaced with U+FFFD by `encode_message`; an
 escaped one would be refused by System.Text.Json on the UI side.
+
+<!-- 1.12.3 logs -->
+**Windows ending the session** (BRIDGE.md section 3): `main` asks Windows,
+before it reads its input, to end this process after the other apps
+(`ask_windows_to_end_last`, `SetProcessShutdownParameters(0x100)`), and the
+UI asks to go first. So at a shutdown, a restart or a sign-out the UI's
+`shutdown` reaches a backend that is still there, and its final Stopped
+report goes as at any close. A backend Windows ends anyway exits with
+`0x40010004`; the UI then sends the open session's Stopped itself.
+<!-- end 1.12.3 logs -->
 
 **Shutdown** (`Bridge.stop`, after stdin EOF, `shutdown` or a signal)
 runs under **one deadline**, `SHUTDOWN_BUDGET` (8 s) from the request

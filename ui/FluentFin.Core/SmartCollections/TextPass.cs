@@ -231,7 +231,8 @@ public sealed class TextPass : IDisposable
 			{
 				_signedOut = null;
 				_refused = null; // a new sign-in: the server may take the pass again (review item 7)
-				_stopped = null;
+				// 1.12.3 logs: a pass that stopped still waits RetryAfter (it's per user: another user's isn't held by it). On 4 Dec a
+				// sign-in during the day's read let its titles start a second pass at once, 41 more requests, each four times slower
 				if (_runningKey is { } running && running != key)
 				{
 					_cancel.Cancel(); // the one before's requests would go to the new server (what came is kept for them)

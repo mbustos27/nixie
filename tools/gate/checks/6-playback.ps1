@@ -7,7 +7,8 @@
 #   run-gate.ps1 ... -Checks playback-basics      (manifest\g4.psd1)
 #   run-offscreen.ps1 ... -Script wait:1 -NoA11y -Then tools\gate\checks\6-playback.ps1
 # Dot-sourced by drive.ps1 after the sign-in (FluentFin's controls, the default). G4_PARTS picks parts: playpause, seek,
-# tracks, episodes, stop, restart, upnext. Every name here starts with g4p or G4P- (g4-common.ps1: g4 / G4-).
+# tracks, episodes, stop, restart, upnext, and sessionend (1.12.3, manifest\logs1123.psd1; not in playback-basics' run: it
+# needs G4_PARTS naming it). Every name here starts with g4p or G4P- (g4-common.ps1: g4 / G4-).
 
 $script:g4DefaultId = 'playback-basics'
 . (Join-Path $PSScriptRoot 'g4-common.ps1')
@@ -332,5 +333,58 @@ G4-Part 'upnext' {
     $counting = Find-Ui -Id 'CancelNextButton'
     G4-Check 'Up next, Keep watching' 'the countdown stops: the same episode plays on' ($pill -and $keep -and $still -like "*$($g4pE1.name)" -and -not $counting) "shown '$still', Keep watching still offered $([bool]$counting)"
 }
+
+# 1.12.3 logs: Windows ending the session (a shutdown, a restart, a sign-out) during a paused episode. Windows asks
+# (WM_QUERYENDSESSION), tells (WM_ENDSESSION) and ends the process once that returns; Nixie holds it, at most 4 s, until the stop
+# and its place went out. The harness is Windows here: both messages to Nixie's window, then each process of the copy still
+# running ended as Windows ends them (exit code 0x40010004), Nixie first (it asks Windows to go first). One Stopped, from the
+# backend, at the paused spot; started again, Home, still signed in, and Resume goes on from there. manifest\logs1123.psd1.
+if (-not ('G4SessionEnd' -as [type])) {
+    Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class G4SessionEnd {
+  [DllImport("user32.dll", SetLastError = true)] public static extern IntPtr SendMessageTimeoutW(IntPtr h, uint m, IntPtr w, IntPtr l, uint flags, uint ms, out IntPtr result);
+  [DllImport("kernel32.dll")] public static extern bool TerminateProcess(IntPtr h, uint code);
+}
+'@
+}
+# only when G4_PARTS names it: playback-basics (all parts) stays as it was
+if (@("$env:G4_PARTS" -split ',' | ForEach-Object { $_.Trim() }) -contains 'sessionend') { G4-Part 'sessionend' {
+    $case = 'Windows ending the session'
+    KM-SetPaused $false; Start-Sleep -Seconds 3; KM-SetPaused $true
+    $p = G4P-Pos
+    $old = $script:ui
+    $tree = @(Get-Descendants $old.Id)
+    $at = Get-Epoch
+    $logoff = [IntPtr][long]0x80000000   # ENDSESSION_LOGOFF
+    $answer = [IntPtr]::Zero
+    $asked = [G4SessionEnd]::SendMessageTimeoutW($script:hwnd, 0x11, [IntPtr]::Zero, $logoff, 0x2, 5000, [ref]$answer)   # SMTO_ABORTIFHUNG
+    $mayEnd = $asked -ne [IntPtr]::Zero -and $answer -ne [IntPtr]::Zero
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    $endResult = [IntPtr]::Zero
+    $told = [G4SessionEnd]::SendMessageTimeoutW($script:hwnd, 0x16, [IntPtr]1, $logoff, 0x2, 10000, [ref]$endResult)
+    $heldMs = $watch.ElapsedMilliseconds
+    [KeysMatrix]::Close()
+    $ended = @()
+    foreach ($id in @(@([int]$old.Id) + @($tree | ForEach-Object { [int]$_.ProcessId }))) {
+        $proc = Get-TrackedProcess $id
+        if ($proc -and [G4SessionEnd]::TerminateProcess($proc.Handle, [uint32]0x40010004)) { $ended += "$($proc.ProcessName)#$id" }
+    }
+    Say "$(G4-Id): WM_ENDSESSION answered after $heldMs ms; ended as Windows ends them: $(if ($ended) { $ended -join ', ' } else { 'nothing left' })"
+    G4-Check $case 'Nixie lets the session end when Windows asks' $mayEnd "answer $answer"
+    G4-Check $case 'Nixie holds the end only within Windows'' time (under 5 s)' ($told -ne [IntPtr]::Zero -and $heldMs -lt 5000) "$heldMs ms"
+    [void](Wait-Until { if (@(G4P-Reports $at 'report-stopped').Count -ge 1) { $true } } -Seconds 3 -PollMs 200)
+    Start-Sleep -Seconds 1
+    $stops = @(G4P-Reports $at 'report-stopped')
+    G4-Check $case 'one Stopped, from the backend, at the paused spot, before Windows ended the copy' ($stops.Count -eq 1 -and $stops[0].Origin -eq 'backend' -and [math]::Abs($stops[0].Pos - $p) -le 3) "$($stops.Count) Stopped: $(($stops | ForEach-Object { "$($_.Origin) at $([math]::Round([double]$_.Pos, 1)) s" }) -join ', '); paused at $([math]::Round([double]$p, 1)) s"
+    $script:navPane = $null
+    $script:hwnd = [IntPtr]::Zero
+    Start-App 'g4_session_end_window_ms'
+    $page = G4-WaitPage
+    if ($page -eq 'home') { $script:navPane = G4-Shell; $script:page = 'home' }
+    G4-Check $case 'started again: Home, still signed in' ($page -eq 'home') "page: $page"
+    if ($page -eq 'home') { G4P-ResumeFromHome 'after Windows ended the session' $g4pE1.name $p }
+} }
 
 [KeysMatrix]::Close()

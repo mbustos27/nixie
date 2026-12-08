@@ -13,6 +13,38 @@ namespace FluentFin.Core.Mpv;
 /// Nixie 1.8.1 (BH-175-m4): this window's device slot is freed as the close begins, or, while a play's reports are owed, after them
 /// (a window starting meanwhile waits for it, a few seconds at most: <see cref="InstallDeviceId.Closing"/>).
 /// </summary>
+/// <summary>
+/// 1.12.3 logs (docs/BRIDGE.md §3, "Windows ending the session"): the close's stop, run once whoever asks first, the window's
+/// close or Windows ending the session; a second asker waits for the same run, so no stop is asked for twice. It runs on the
+/// thread pool, never on the asker's thread: the session's end holds the UI thread while it waits for it.
+/// </summary>
+public sealed class CloseReports(Func<Task> reports)
+{
+	private readonly Lock _lock = new();
+	private Task? _run;
+
+	/// <summary>Whether the stop has been asked for (by either).</summary>
+	public bool Started
+	{
+		get
+		{
+			lock (_lock)
+			{
+				return _run is not null;
+			}
+		}
+	}
+
+	/// <summary>The one run: started by the first call, the same task for every later one.</summary>
+	public Task RunAsync()
+	{
+		lock (_lock)
+		{
+			return _run ??= Task.Run(reports);
+		}
+	}
+}
+
 public static class CloseSequence
 {
 	public static readonly TimeSpan UpstreamStopTimeout = TimeSpan.FromSeconds(5);

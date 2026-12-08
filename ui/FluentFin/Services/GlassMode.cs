@@ -31,8 +31,10 @@ public static class GlassMode
 		// whole app down.
 		try { _ui.AdvancedEffectsEnabledChanged += (_, _) => Changed?.Invoke(null, EventArgs.Empty); }
 		catch (Exception) { }
-		try { _accessibility.HighContrastChanged += (_, _) => Changed?.Invoke(null, EventArgs.Empty); }
-		catch (Exception) { }
+		// 1.12.3 logs: no AccessibilitySettings.HighContrastChanged. A desktop app can't subscribe to it (0x80070490 on every
+		// desktop, as TitleBarControl found): it never raised Changed, and each start logged its caught COMException as a
+		// first-chance error. High contrast is read at each call, as before; the title bar follows a switch through its
+		// window's ThemeSettings.
 	}
 
 	private static bool HighContrast

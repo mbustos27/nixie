@@ -14,7 +14,14 @@ public sealed class MediaPlayerAvailability(Func<MediaPlayerType, bool> isAvaila
 	public const MediaPlayerType Fallback = MediaPlayerType.Mpv;
 
 	/// <summary>For the running app: its own folder, looked at once.</summary>
-	public static MediaPlayerAvailability ForThisApp { get; } = InFolder(AppContext.BaseDirectory, File.Exists, Directory.EnumerateFiles);
+	public static MediaPlayerAvailability ForThisApp { get; } = InFolder(AppContext.BaseDirectory, File.Exists, FilesIn);
+
+	// 1.12.3 logs: the release has no FFMpeg folder, and enumerating it threw a (caught) DirectoryNotFoundException at
+	// each start's first sign-in, logged as a first-chance error. A folder that isn't there isn't enumerated.
+	/// <summary>The files of a folder matching a pattern; none, with nothing thrown, when the folder isn't there.</summary>
+	public static IEnumerable<string> FilesIn(string folder, string pattern) =>
+		Directory.Exists(folder) ? Directory.EnumerateFiles(folder, pattern) : [];
+	// end 1.12.3 logs
 
 	public static MediaPlayerAvailability InFolder(string appDirectory, Func<string, bool> fileExists, Func<string, string, IEnumerable<string>> filesMatching)
 	{

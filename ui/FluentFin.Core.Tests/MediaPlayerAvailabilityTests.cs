@@ -84,6 +84,71 @@ public sealed class MediaPlayerAvailabilityTests : IDisposable
 		Assert.Equal(MediaPlayerType.Mpv, players.OrFallback(MediaPlayerType.Flyleaf));
 	}
 
+	/// <summary>
+	/// 1.12.3 logs: the release ships no FFMpeg folder, and each start logged a first-chance DirectoryNotFoundException for
+	/// it. The running app's look finds no Flyleaf there without anything thrown, and still finds it where the folder is.
+	/// </summary>
+	[Fact]
+	public void TheRunningAppsLook_ThrowsNothing_ForAMissingFFMpegFolder()
+	{
+		var app = Path.Combine(_root, "app");
+		Directory.CreateDirectory(app);
+		var thread = Environment.CurrentManagedThreadId;
+		var thrown = new List<Exception>();
+		void OnThrown(object? _, System.Runtime.ExceptionServices.FirstChanceExceptionEventArgs e)
+		{
+			if (Environment.CurrentManagedThreadId == thread && e.Exception.Message.Contains(_root, StringComparison.OrdinalIgnoreCase))
+			{
+				lock (thrown)
+				{
+					thrown.Add(e.Exception);
+				}
+			}
+		}
+
+		AppDomain.CurrentDomain.FirstChanceException += OnThrown;
+		MediaPlayerAvailability release;
+		try
+		{
+			release = MediaPlayerAvailability.InFolder(app, File.Exists, MediaPlayerAvailability.FilesIn);
+		}
+		finally
+		{
+			AppDomain.CurrentDomain.FirstChanceException -= OnThrown;
+		}
+
+		Assert.Empty(thrown);
+		Assert.False(release.IsAvailable(MediaPlayerType.Flyleaf));
+		Assert.Equal(MediaPlayerType.Mpv, release.OrFallback(MediaPlayerType.Flyleaf));
+
+		Directory.CreateDirectory(Path.Combine(app, "FFMpeg"));
+		File.WriteAllBytes(Path.Combine(app, "FFMpeg", "avcodec-63.dll"), []);
+		Assert.True(MediaPlayerAvailability.InFolder(app, File.Exists, MediaPlayerAvailability.FilesIn).IsAvailable(MediaPlayerType.Flyleaf));
+		Assert.Empty(MediaPlayerAvailability.FilesIn(Path.Combine(app, "missing"), "*.dll"));
+	}
+
+	/// <summary>1.12.3 logs: the running app looks with <see cref="MediaPlayerAvailability.FilesIn"/>.</summary>
+	[Fact]
+	public void TheRunningApp_LooksWithTheCheckedFolderLook()
+	{
+		var code = File.ReadAllText(Path.Combine(RepoUi(), "FluentFin.Core", "Settings", "MediaPlayerAvailability.cs"));
+
+		Assert.Contains("InFolder(AppContext.BaseDirectory, File.Exists, FilesIn)", code);
+	}
+
+	private static string RepoUi()
+	{
+		for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+		{
+			if (File.Exists(Path.Combine(dir.FullName, "FluentFin.Core", "FluentFin.Core.csproj")))
+			{
+				return dir.FullName;
+			}
+		}
+
+		throw new InvalidOperationException("ui folder not found");
+	}
+
 	public void Dispose()
 	{
 		try

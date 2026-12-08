@@ -535,6 +535,8 @@ public partial class App : Application
 			FluentFin.Controls.UndoToast.Listen();
 
 			MainWindow.AppWindow.Closing += AppWindow_Closing;
+			// 1.12.3 logs: Windows ending the session (a shutdown, a restart, a sign-out) mid-play: the stop and its place first, once
+			Services.SessionEndWatch.Start(MainWindow, () => CloseReportsOnce.RunAsync(), GetService<ILogger<App>>());
 			Services.BackgroundPauseWatch.Start(MainWindow, GetService<ILogger<App>>()); // 1.9 (stream text, rule 5): standby, display off, minimised
 
 			// a hung mpv window would freeze our input too (the queues of the two processes are attached)
@@ -626,15 +628,8 @@ public partial class App : Application
 
 		try
 		{
-			// fluentfin-mpv (startup-perf): no pre-warm of the mpv backend from now on; one in flight gives way to the close
-			GetService<MpvPrewarm>().Cancel($"{Core.AppIdentity.Name} is closing");
-
-			// fluentfin-mpv: upstream's stop report (bounded: a hung server must not keep a hidden FluentFin alive) and, side by
-			// side, the mpv backend's shutdown and any crash report FluentFin is sending for it. Before the window goes, so the
-			// backend's mpv window is gone before ours is destroyed.
-			// 1.11 (silo, S10): and a native Silo sign-in's plays still open after the backend's stop, stopped (bounded) before the app goes
-			var silo = GetService<Core.Services.SiloClient>();
-			await CloseSequence.RunAsync(GetService<IJellyfinClient>(), GetService<MpvPlaybackService>(), log, stopSiloPlays: () => silo.StopPlaysAsync());
+			// 1.12.3 logs: once, with Windows ending the session if that asked first (SessionEndWatch)
+			await CloseReportsOnce.RunAsync();
 			log.LogInformation("[close] the reports and the backend: done after {Ms} ms", s_closing.ElapsedMilliseconds);
 			// fluentfin-mpv player controls: the in-process mpv after the backend that used it (bounded)
 			GetService<MpvCompositionVideo>().Dispose();
@@ -672,6 +667,27 @@ public partial class App : Application
 			log.LogInformation("[close] the window: closed after {Ms} ms", s_closing.ElapsedMilliseconds);
 		}
 	}
+
+	/// <summary>
+	/// The close's stop: what plays stopped and reported, once (docs/BRIDGE.md §3, "Windows ending the session"), whoever asks first:
+	/// the window's close or Windows ending the session (<see cref="Services.SessionEndWatch"/>). On the thread pool (the session's end
+	/// holds the UI thread while it waits).
+	/// </summary>
+	private static CloseReports CloseReportsOnce => s_closeReports ??= new CloseReports(async () =>
+	{
+		var log = GetService<ILogger<App>>();
+		// fluentfin-mpv (startup-perf): no pre-warm of the mpv backend from now on; one in flight gives way to the close
+		GetService<MpvPrewarm>().Cancel($"{Core.AppIdentity.Name} is closing");
+
+		// fluentfin-mpv: upstream's stop report (bounded: a hung server must not keep a hidden FluentFin alive) and, side by
+		// side, the mpv backend's shutdown and any crash report FluentFin is sending for it. Before the window goes, so the
+		// backend's mpv window is gone before ours is destroyed.
+		// 1.11 (silo, S10): and a native Silo sign-in's plays still open after the backend's stop, stopped (bounded) before the app goes
+		var silo = GetService<Core.Services.SiloClient>();
+		await CloseSequence.RunAsync(GetService<IJellyfinClient>(), GetService<MpvPlaybackService>(), log, stopSiloPlays: () => silo.StopPlaysAsync());
+	});
+
+	private static CloseReports? s_closeReports; // UI thread only (the close and the session's end both run there)
 
 	/// <summary>
 	/// 1.7.5 (g4): the window's close, watched (<see cref="Services.CloseWatch"/>): the page it closes on, the window's Closed

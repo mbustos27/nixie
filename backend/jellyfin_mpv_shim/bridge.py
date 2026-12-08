@@ -48,6 +48,7 @@ from . import intro_sources
 from . import bridge_skip, skip_rules, skip_snap  # 1.6 skip
 from . import quality  # 1.6 player
 from . import bridge_silo  # 1.11 silo (S6)
+from . import cancelled_start  # 1.12.3 logs
 from .bridge_protocol import (BAD_ARGS, INTERNAL, MPV_FAILED, NOT_CONNECTED,
                               NO_PLAYBACK, UNKNOWN_CMD, WINDOW_LOCKED,
                               AUTH_FAILED, SERVER_UNREACHABLE, BridgeError,
@@ -2854,6 +2855,7 @@ class Bridge:
         self._require_server()
         request = proto.validate_play(args)
         self.tracker.clear_error()
+        cancelled_start.ECHOES.starting()   # 1.12.3 logs: its lines are its own
         dev = self._supersede()
         if dev is not None:
             self.tracker.mark_ended(dev, "replaced")
@@ -2961,6 +2963,7 @@ class Bridge:
         if pm is None:
             raise BridgeError(NOT_CONNECTED, "send connect with a window "
                               "first")
+        cancelled_start.ECHOES.starting()   # 1.12.3 logs
         url = proto.get_str(args, "url")
         title = proto.get_str(args, "title", required=False, nullable=True)
         self.tracker.clear_error()
@@ -2999,6 +3002,16 @@ class Bridge:
     def cmd_stop(self, args):
         self._require_player()
         self.tracker.clear_error()
+        # 1.12.3 logs: a stop that cancels a start (Back while it opens) cuts
+        # the stream mpv is opening; the demuxer's words on it that follow are
+        # logged as that (cancelled_start.py). Asked before the stop cancels it.
+        pm = self.runtime.pm
+        if pm is not None and self._starting(pm):
+            cancelled_start.ECHOES.cancelled()
+            log.info("The stop cancels a start: mpv's demuxer errors in the "
+                     "next %d s are logged as its side effect.",
+                     cancelled_start.ECHO_S)
+        # end 1.12.3 logs
         self._stop_playback(blocking=False)
         return {}
 
@@ -4211,6 +4224,36 @@ def _install_signal_handlers(bridge):
             pass
 
 
+#: 1.12.3 logs (docs/BRIDGE.md section 3, "Windows ending the session"):
+#: the backend's place in Windows' shutdown order, the lowest an app may
+#: ask for (0x100-0x1FF is the apps' "end last" range). The UI asks for
+#: 0x3FF, so Windows ends it first, and the backend and its mpv are still
+#: there while the UI's close sends the stop and its place.
+SHUTDOWN_LEVEL = 0x100
+
+
+def ask_windows_to_end_last(platform=None, kernel32=None):
+    """1.12.3 logs: on Windows, ask to be ended after the other apps when
+    the session ends (``SetProcessShutdownParameters``). Returns whether
+    Windows took it; never raises (a Windows that refuses changes nothing
+    else)."""
+    if (platform or sys.platform) != "win32":
+        return False
+    try:
+        if kernel32 is None:
+            import ctypes
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        if kernel32.SetProcessShutdownParameters(SHUTDOWN_LEVEL, 0):
+            log.debug("Windows ends this backend after the other apps "
+                      "(shutdown level 0x%X)", SHUTDOWN_LEVEL)
+            return True
+        log.info("Windows did not take the backend's shutdown order")
+    except Exception as error:  # noqa: BLE001 -- never a reason not to start
+        log.info("Windows did not take the backend's shutdown order (%s)",
+                 type(error).__name__)
+    return False
+
+
 def main(argv=None):
     protocol_out = proto.isolate_stdout()
     options = parse_args(argv)
@@ -4231,6 +4274,7 @@ def main(argv=None):
     if not runtime.load_ok:
         log.error("conf.json in %s is not valid JSON and was ignored.",
                   config_dir)
+    ask_windows_to_end_last()  # 1.12.3 logs: the UI's stop goes first
     log.info("Bridge %s (protocol %d) starting; config %s%s%s",
              proto.BRIDGE_VERSION, proto.PROTOCOL_VERSION, config_dir,
              " [dev]" if options.dev else "",
