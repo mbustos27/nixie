@@ -1,8 +1,9 @@
 # Nixie 1.12.3 (the buttons stream), the basics gate, class 6: the Skip pill's X. The owner (2026-12-06): "skip intro button needs an x
 # to get rid of it". In the job's theme, on an episode of the fake server (its intro runs 0:10 to 0:40), paused in the intro:
-#   mouse     a click on the X hides the pill and its X; nothing is skipped (the time stays, no skip_segment reaches the backend) and the
-#             play state stays; a seek back within the intro, and one out of it and back in, keep it hidden; S still skips; the next
-#             episode's intro shows its pill again. The X is drawn beside the pill: right of it, not over it, in the window.
+#   mouse     a click on the X (in its margin, outside its circle: its target is 44 square) hides the pill and its X; nothing is
+#             skipped (the time stays, no skip_segment reaches the backend) and the play state stays; a seek back within the intro,
+#             and one out of it and back in, keep it hidden; S still skips; the next episode's intro shows its pill again. The X is
+#             drawn beside the pill: right of it, not over it, in the window.
 #   keyboard  Tab reaches the pill, then its X (named "Hide Skip intro"); Enter on the X hides it, the keyboard back on the player (K
 #             still pauses and plays); Esc with the keyboard on the pill hides it and nothing else (the window stays as it was); in full
 #             screen, Esc on the X hides it and full screen stays, the next Esc leaves full screen; Esc with the keyboard on the player
@@ -11,7 +12,11 @@
 #             arrows); Right reaches the X and A hides the pill; Down from the X gives the keyboard back to the player, the pill
 #             staying; B with the pill focused hides it and the player stays (B is the player's Esc: it never leaves); a second B
 #             changes nothing.
-# Each case starts on the next episode, so its intro has its own pill. G4_PARTS picks parts: mouse, keyboard, pad.
+#   prompts   one rule for every prompt (the review's Minor 1): near the end, the Next prompt counting down with Keep watching beside
+#             it, one D-pad Up from the player puts the keyboard on Next and changes nothing else (not the volume); Left reaches
+#             Keep watching and stops there; Down gives the keyboard back, the prompts staying; A on Keep watching stops the
+#             countdown (the same episode); Up again reaches Next, and A on it plays the next episode.
+# Each case starts on the next episode, so its intro has its own pill. G4_PARTS picks parts: mouse, keyboard, pad, prompts.
 #   run-gate.ps1 ... -Checks skip-hide      (manifest\buttons1123.psd1)
 #   run-offscreen.ps1 ... -Script season,play -NoA11y -Then tools\gate\checks\6-skip-hide.ps1
 # Dot-sourced by drive.ps1 after the play step (FluentFin's controls; paused, the bars up). Names start with sh / SH-.
@@ -81,8 +86,8 @@ function SH-PadTo([string]$Id, [int]$Max = 14) {
     for ($i = 0; $i -lt $Max; $i++) {
         $f = KM-FocusName
         if ($f -eq $Id) { return @{ Ok = $true; Path = $seen } }
-        # the pill's row is above the bottom bar's controls, at its right: Up from the player reaches it (PlayerKeyRouter.SkipPad),
-        # Right its X, Left comes back
+        # the prompts' row is above the bottom bar's controls, at its right: Up from the player reaches it (PlayerKeyRouter.PromptPad),
+        # Right the X, Left comes back
         $dir = if ($f -eq 'SkipSegmentButton' -and $Id -eq 'SkipHideButton') { 'Right' } elseif ($f -eq 'SkipHideButton') { 'Left' } else { 'Up' }
         [void](SH-Vk $shPad[$dir]); Start-Sleep -Milliseconds 300
         $seen += "$dir>$(KM-FocusName)"
@@ -112,10 +117,16 @@ G4-Part 'mouse' {
     $beside = $xr.Left -ge $pr.Right - 0.5 -and ($xr.Top + $xr.Height / 2) -gt $pr.Top -and ($xr.Top + $xr.Height / 2) -lt $pr.Bottom -and $xr.Right -le $w.R -and $xr.Bottom -le $w.B -and $xr.Width -ge 24
     G4-Check 'mouse' "the X is drawn beside the pill: right of it, centred on it, not over it, in the window" $beside ("pill {0:N0},{1:N0} {2:N0}x{3:N0}; X {4:N0},{5:N0} {6:N0}x{7:N0}; window to {8},{9}" -f $pr.X, $pr.Y, $pr.Width, $pr.Height, $xr.X, $xr.Y, $xr.Width, $xr.Height, $w.R, $w.B)
     G4-Check 'mouse' "Narrator hears the X as 'Hide Skip intro'" ($x.Current.Name -eq 'Hide Skip intro') "'$($x.Current.Name)', help '$($x.Current.HelpText)'"
+    # the review's Minor 3: the X's target is the Large 44 (its 32 circle 6 in from each side, the margin transparent and the X's)
+    $scale = (G4-Dpi) / 96.0
+    $wDip = [math]::Round($xr.Width / $scale, 1); $hDip = [math]::Round($xr.Height / $scale, 1)
+    G4-Check 'mouse' "the X's target is 44 square (DESIGN.md's Large size on a media surface)" ([math]::Abs($wDip - 44) -le 1 -and [math]::Abs($hDip - 44) -le 1) "$wDip x $hDip DIP at $(G4-Dpi) dpi"
     Shot "skip-hide-$shTheme-pill"
     $b = SH-State
-    [void](KM-Click -Id 'SkipHideButton')
-    [void](SH-Hidden 'mouse' 'a click on the X' $b)
+    # a click in the target's top right corner, 3 DIP in: outside the 32 circle, inside the 44 square
+    $corner = @([int]($xr.Right - 3 * $scale), [int]($xr.Top + 3 * $scale))
+    [void](KM-Click -At $corner)
+    [void](SH-Hidden 'mouse' "a click in the X's margin, outside its circle" $b)
     Shot "skip-hide-$shTheme-hidden"
 
     # a seek back within the intro (to 0:15 again, from 0:20), then out of it (0:45) and back in (0:35): hidden all the while
@@ -193,7 +204,7 @@ G4-Part 'keyboard' {
 }
 
 # one D-pad press with the keyboard on the player: WinUI hands the player the D-pad as the arrows (seek, volume), so while the
-# pill shows Up puts the keyboard on it (PlayerKeyRouter.SkipPad), and nothing else happens (no seek, no play or pause)
+# pill shows Up puts the keyboard on it (PlayerKeyRouter.PromptPad), and nothing else happens (no seek, no play or pause)
 function SH-PadFromPlayer([string]$Case) {
     KM-HomeKeyboard
     $f0 = KM-FocusName; $b = SH-State
@@ -244,4 +255,52 @@ G4-Part 'pad' {
         Say "$(G4-Id) [pad]: B with the keyboard on the player in full screen: full screen after it $((Get-WindowState $script:hwnd).FullScreen), the player $(SH-InPlayer)"
         KM-SetWindowed
     }
+}
+
+# the review's Minor 1: one rule for every prompt, with the Next prompt and Keep watching (or Watch credits) near the end (the fake
+# server marks the last 40 s as credits; the countdown follows the position, so it waits while paused)
+function SH-Shown([string]$Id) { $p = Find-Ui -Id $Id; if ($p -and -not $p.Current.IsOffscreen) { $p } }
+function SH-Row { "Keep watching $([bool](SH-Shown 'CancelNextButton')), Next $([bool](SH-Shown 'NextPill'))" }
+G4-Part 'prompts' {
+    KM-SetWindowed
+    KM-HomeKeyboard
+    KM-SetPaused $true
+    # 90 %, then 5 s steps, paused, until the Next prompt counts down with Keep watching beside it
+    [void](KM-Press '9'); Start-Sleep -Milliseconds 700
+    for ($i = 0; $i -lt 14 -and -not ((SH-Shown 'NextPill') -and (SH-Shown 'CancelNextButton')); $i++) { [void](KM-Press 'Right'); Start-Sleep -Milliseconds 400 }
+    $shown = Wait-Until { if ((SH-Shown 'NextPill') -and (SH-Shown 'CancelNextButton')) { $true } } -Seconds 4 -PollMs 150
+    $next = SH-Shown 'NextPill'
+    G4-Check 'prompts' 'near the end the Next prompt counts down with Keep watching beside it' ([bool]$shown) "at $(SH-Pos) s of $(KM-Num 'duration'); $(SH-Row); Next '$(if ($next) { $next.Current.Name })'"
+    if (-not $shown) { Shot "skip-hide-$shTheme-no-next"; throw 'no Next prompt' }
+
+    KM-HomeKeyboard
+    $f0 = KM-FocusName; $b = SH-State; $v0 = KM-Num 'volume'
+    [void](SH-Vk $shPad.Up); Start-Sleep -Milliseconds 400
+    $f1 = KM-FocusName; $a = SH-State; $v1 = KM-Num 'volume'
+    G4-Check 'prompts' 'one D-pad Up from the player puts the keyboard on Next (the prompt nearest the right edge), and changes nothing else (not the volume)' ($f1 -eq 'NextPill' -and $v1 -eq $v0 -and [math]::Abs($a.Pos - $b.Pos) -lt 1 -and $a.Paused -eq $b.Paused) "from $f0 to $f1; volume $v0 -> $v1; before $(SH-Desc $b); after $(SH-Desc $a)"
+    Shot "skip-hide-$shTheme-pad-next"
+    [void](SH-Vk $shPad.Left); Start-Sleep -Milliseconds 350; $l1 = KM-FocusName
+    [void](SH-Vk $shPad.Left); Start-Sleep -Milliseconds 350; $l2 = KM-FocusName
+    G4-Check 'prompts' 'Left reaches Keep watching, and a second Left stays there' ($l1 -eq 'CancelNextButton' -and $l2 -eq 'CancelNextButton') "Left > $l1, Left > $l2"
+    $b = SH-State
+    [void](SH-Vk $shPad.Down); Start-Sleep -Milliseconds 400
+    $f = KM-FocusName; $a = SH-State
+    G4-Check 'prompts' 'Down gives the keyboard back to the player, the prompts staying, nothing else changed' ($f -notin 'CancelNextButton', 'NextPill' -and (SH-Shown 'NextPill') -and (SH-Shown 'CancelNextButton') -and [math]::Abs($a.Pos - $b.Pos) -lt 1 -and $a.Paused -eq $b.Paused) "focus $f; $(SH-Row); before $(SH-Desc $b); after $(SH-Desc $a)"
+
+    # A on Keep watching: the countdown stops, the same episode stays, the Next prompt stays without it
+    [void](SH-Vk $shPad.Up); Start-Sleep -Milliseconds 350
+    [void](SH-Vk $shPad.Left); Start-Sleep -Milliseconds 350
+    $on = KM-FocusName; $b = SH-State
+    [void](SH-Vk $shPad.A)
+    $stopped = Wait-Until { if (-not (SH-Shown 'CancelNextButton')) { $true } } -Seconds 3 -PollMs 100
+    Start-Sleep -Milliseconds 500
+    $a = SH-State
+    G4-Check 'prompts' 'A on Keep watching stops the countdown: the same episode, the play state kept, the Next prompt staying' ($on -eq 'CancelNextButton' -and [bool]$stopped -and $a.Episode -eq $b.Episode -and $a.Paused -eq $b.Paused -and (SH-Shown 'NextPill')) "on $on; $(SH-Row); focus after $(KM-FocusName); before $(SH-Desc $b); after $(SH-Desc $a)"
+
+    # the keyboard back on the player (Keep watching went with it): Up reaches Next, the one prompt left, and A plays the next episode
+    [void](SH-Vk $shPad.Up); Start-Sleep -Milliseconds 400
+    $on = KM-FocusName; $b = SH-State
+    [void](SH-Vk $shPad.A)
+    $moved = Wait-Until { $e = SH-Episode; if ($e -and $e -ne $b.Episode) { $e } } -Seconds 20 -PollMs 250
+    G4-Check 'prompts' 'Up from the player reaches Next again, and A on it plays the next episode' ($on -eq 'NextPill' -and [bool]$moved) "on $on; '$($b.Episode)' -> '$moved'"
 }

@@ -357,12 +357,17 @@ public sealed class MpvControlsSkipTests
 		Assert.True(_vm.IsSkipVisible);
 	}
 
+	/// <summary>
+	/// Out of the hidden intro before the stop (no offer, nothing skipped): only what was hidden is left for the stop to drop
+	/// (the review's Minor 4: with the offer still up, the stop dropped it for the offer's sake and hid the gap).
+	/// </summary>
 	[Fact]
 	public void A_hidden_pill_is_forgotten_when_playback_stops()
 	{
 		PlayingEpisode(positionSeconds: 5);
 		Segments(current: 0);
 		Assert.True(_vm.HideSkip());
+		Segments(current: null);
 
 		_vm.OnState(new BridgeState { State = Bridge.States.Idle });
 		PlayingEpisode(positionSeconds: 5);

@@ -48,42 +48,48 @@ public enum PlayerKeyRoute
 	Swallow,
 }
 
-/// <summary>Nixie 1.12.3: where the keyboard is, as a gamepad's moves to and from the Skip pill see it (<see cref="PlayerKeyRouter.SkipPad"/>).</summary>
-public enum SkipPadPlace
+/// <summary>
+/// Nixie 1.12.3: one stop of the player's prompts, the row at the bottom right, left to right as they show
+/// (<see cref="PlayerKeyRouter.PromptRow"/>, <see cref="PlayerKeyRouter.PromptPad"/>).
+/// </summary>
+public enum PromptStop
 {
-	/// <summary>Anywhere else: a button of the bars, the seek bar, a list or menu, a text box.</summary>
-	Elsewhere,
+	/// <summary>Keep watching (Watch credits in marked credits): the Next prompt's countdown called off.</summary>
+	KeepWatching,
 
-	/// <summary>The player itself (<see cref="PlayerFocus.Player"/>).</summary>
-	Player,
+	/// <summary>The Next prompt ("Next episode in 8").</summary>
+	Next,
 
 	/// <summary>The Skip pill.</summary>
-	Pill,
+	Skip,
 
-	/// <summary>The pill's X.</summary>
-	X,
+	/// <summary>The Skip pill's X.</summary>
+	SkipX,
 }
 
-/// <summary>Nixie 1.12.3: what a gamepad's D-pad press does around the Skip pill (<see cref="PlayerKeyRouter.SkipPad"/>).</summary>
-public enum SkipPadMove
+/// <summary>Nixie 1.12.3: what a gamepad's press does around the prompts (<see cref="PlayerKeyRouter.PromptPad"/>).</summary>
+public enum PromptPadAction
 {
-	/// <summary>Not the pill's: the press is what it was (the router's arrow).</summary>
+	/// <summary>Not the prompts': the press is what it was (the router's arrow, or Space).</summary>
 	None,
 
-	/// <summary>The keyboard onto the pill.</summary>
-	ToPill,
-
-	/// <summary>The keyboard onto the pill's X.</summary>
-	ToX,
+	/// <summary>The keyboard onto the stop <see cref="PromptPadMove.Stop"/>, with its focus ring.</summary>
+	Focus,
 
 	/// <summary>The keyboard back on the player.</summary>
 	ToPlayer,
 
-	/// <summary>Handled, and nothing moves (no seek or volume from under the pill).</summary>
+	/// <summary>Handled, and nothing moves (no seek or volume from under a prompt).</summary>
 	Stay,
 
-	/// <summary>A gamepad's A on the pill or its X: that one is pressed (the pill skips, the X hides), not play and pause.</summary>
+	/// <summary>The stop <see cref="PromptPadMove.Stop"/> pressed, as a click.</summary>
 	Press,
+}
+
+/// <summary>Nixie 1.12.3: a gamepad press's move around the prompts; <see cref="Stop"/> indexes the row (-1: none).</summary>
+public readonly record struct PromptPadMove(PromptPadAction Action, int Stop = -1)
+{
+	public static PromptPadMove None { get; } = new(PromptPadAction.None);
 }
 
 /// <summary>The router's answer for one key: where it goes and, for the player, what it does.</summary>
@@ -171,33 +177,98 @@ public static class PlayerKeyRouter
 
 	private const int GamepadA = 0xC3, GamepadDPadUp = 0xCB, GamepadDPadDown = 0xCC, GamepadDPadLeft = 0xCD, GamepadDPadRight = 0xCE;
 
+	/// <summary><see cref="PromptPad"/>'s place for the keyboard on the player itself (<see cref="PlayerFocus.Player"/>).</summary>
+	public const int PromptPadPlayer = -1;
+
+	/// <summary><see cref="PromptPad"/>'s place for the keyboard anywhere else: a button of the bars, the seek bar, a menu, a text box.</summary>
+	public const int PromptPadElsewhere = -2;
+
 	/// <summary>
-	/// Nixie 1.12.3 (the Skip pill's X with a gamepad): WinUI hands the player a D-pad press as an arrow (its original key the
-	/// D-pad's), so in the player the D-pad seeks and changes the volume, and never moved the keyboard: the pill was out of a
-	/// gamepad's reach. While the pill shows: Up from the player puts the keyboard on the pill (it sits above the bar); there
-	/// Right reaches its X and Left comes back; Down from either goes back to the player; the other presses on them do nothing
-	/// (no seek from under the pill). A, which WinUI hands the player as Space (play and pause), presses the pill (skips) or the X
-	/// (hides); B hides from either (the page's B). Everywhere else, and with no pill, the D-pad and A are what they were.
-	/// <paramref name="originalKey"/>: the event's original key, so the keyboard's own arrows and Space never take these moves.
+	/// Nixie 1.12.3: the prompts' row as it shows, left to right as drawn (MpvPlayerControls' PillRow): Keep watching (or Watch
+	/// credits) while the Next prompt counts down, the Next prompt, the Skip pill and its X.
 	/// </summary>
-	public static SkipPadMove SkipPad(int originalKey, SkipPadPlace place, bool skipShown)
+	public static IReadOnlyList<PromptStop> PromptRow(bool keepWatching, bool next, bool skip)
 	{
-		if (skipShown && originalKey == GamepadA && place is SkipPadPlace.Pill or SkipPadPlace.X)
+		var row = new List<PromptStop>(4);
+		if (keepWatching)
 		{
-			return SkipPadMove.Press;
+			row.Add(PromptStop.KeepWatching);
 		}
 
-		if (!skipShown || originalKey is not (GamepadDPadUp or GamepadDPadDown or GamepadDPadLeft or GamepadDPadRight))
+		if (next)
 		{
-			return SkipPadMove.None;
+			row.Add(PromptStop.Next);
 		}
 
-		return place switch
+		if (skip)
 		{
-			SkipPadPlace.Player => originalKey == GamepadDPadUp ? SkipPadMove.ToPill : SkipPadMove.None,
-			SkipPadPlace.Pill => originalKey switch { GamepadDPadRight => SkipPadMove.ToX, GamepadDPadDown => SkipPadMove.ToPlayer, _ => SkipPadMove.Stay },
-			SkipPadPlace.X => originalKey switch { GamepadDPadLeft => SkipPadMove.ToPill, GamepadDPadDown => SkipPadMove.ToPlayer, _ => SkipPadMove.Stay },
-			_ => SkipPadMove.None,
+			row.Add(PromptStop.Skip);
+			row.Add(PromptStop.SkipX);
+		}
+
+		return row;
+	}
+
+	/// <summary>The stop the D-pad's Up from the player lands on: the prompt nearest the row's right edge, never an X.</summary>
+	public static int PromptLanding(IReadOnlyList<PromptStop> row)
+	{
+		for (var i = row.Count - 1; i >= 0; i--)
+		{
+			if (row[i] != PromptStop.SkipX)
+			{
+				return i;
+			}
+		}
+
+		return -1;
+	}
+
+	/// <summary>
+	/// Nixie 1.12.3 (a gamepad and the prompts): WinUI hands the player a D-pad press as an arrow (its original key the D-pad's),
+	/// so in the player the D-pad seeks and changes the volume, and never moved the keyboard: the Skip pill, its X, the Next prompt
+	/// and Keep watching were out of a gamepad's reach. One rule for every prompt (the review's Minor 1: in 1.12.3's first cut only
+	/// the Skip pill's): while any shows, Up from the player puts the keyboard on the row (<see cref="PromptLanding"/>: the
+	/// prompt nearest its right edge); there Left and Right move along the row, stopping at its ends; Down goes back to the
+	/// player; Up does nothing (no volume from under a prompt). A, which WinUI hands the player as Space (play and pause), presses
+	/// the prompt the keyboard is on. The trade (docs/SHORTCUTS.md): while a prompt shows, the D-pad's Up is not the volume; the
+	/// keyboard's Up arrow still is, and a prompt goes by itself. Everywhere else, and with no prompt, the D-pad and A are what
+	/// they were. <paramref name="originalKey"/>: the event's original key, so the keyboard's own arrows and Space never take these
+	/// moves. <paramref name="at"/>: the stop the keyboard is on (an index into <paramref name="row"/>), else
+	/// <see cref="PromptPadPlayer"/> or <see cref="PromptPadElsewhere"/>. <paramref name="repeat"/>: the key was already down; a
+	/// held A presses once (its repeats would send Next again before the next item came, and play the one after it).
+	/// </summary>
+	public static PromptPadMove PromptPad(int originalKey, int at, IReadOnlyList<PromptStop> row, bool repeat = false)
+	{
+		if (row.Count == 0 || at < PromptPadPlayer || at >= row.Count)
+		{
+			return PromptPadMove.None;
+		}
+
+		if (originalKey == GamepadA)
+		{
+			return at < 0 ? PromptPadMove.None
+				: repeat ? new PromptPadMove(PromptPadAction.Stay)
+				: new PromptPadMove(PromptPadAction.Press, at);
+		}
+
+		if (originalKey is not (GamepadDPadUp or GamepadDPadDown or GamepadDPadLeft or GamepadDPadRight))
+		{
+			return PromptPadMove.None;
+		}
+
+		if (at == PromptPadPlayer)
+		{
+			return originalKey == GamepadDPadUp && PromptLanding(row) is >= 0 and var landing
+				? new PromptPadMove(PromptPadAction.Focus, landing)
+				: PromptPadMove.None;
+		}
+
+		return originalKey switch
+		{
+			GamepadDPadLeft when at > 0 => new PromptPadMove(PromptPadAction.Focus, at - 1),
+			GamepadDPadRight when at < row.Count - 1 => new PromptPadMove(PromptPadAction.Focus, at + 1),
+			GamepadDPadDown => new PromptPadMove(PromptPadAction.ToPlayer),
+			_ => new PromptPadMove(PromptPadAction.Stay),
 		};
 	}
 

@@ -1316,37 +1316,79 @@ public sealed partial class MpvPlayerControls : UserControl
 		XamlRoot is not null && FocusManager.GetFocusedElement(XamlRoot) is DependencyObject focused && IsWithin(focused, SkipGroup) && HideSkip();
 
 	/// <summary>
-	/// Nixie 1.12.3: a gamepad's D-pad press (<paramref name="originalKey"/>) to and from the Skip pill while it shows (MpvPlayerKeys,
-	/// PlayerKeyRouter.SkipPad): Up from the player onto the pill, with its focus ring; Right to its X, Left back; Down to the
-	/// player; A on the pill skips, on the X hides. True when the press was the pill's (handled); false when it is what it was
-	/// (the router's arrow, or Space).
+	/// Nixie 1.12.3: a gamepad's press (<paramref name="originalKey"/>) around the prompts while any shows (MpvPlayerKeys,
+	/// PlayerKeyRouter.PromptPad, one rule for all of them): Up from the player onto the prompt nearest the row's right edge, with
+	/// its focus ring; Left and Right along the row (Keep watching, Next, Skip, its X); Down to the player; A presses the one the
+	/// keyboard is on, as a click (once: a held A's repeats do nothing). True when the press was the prompts' (handled); false
+	/// when it is what it was (the router's arrow, or Space).
 	/// </summary>
-	public bool MoveSkipByPad(int originalKey, PlayerFocus focus)
+	public bool MovePromptByPad(int originalKey, PlayerFocus focus, bool repeat)
 	{
-		var focused = XamlRoot is null ? null : FocusManager.GetFocusedElement(XamlRoot) as DependencyObject;
-		var place = focused is not null && IsWithin(focused, SkipHideButton) ? SkipPadPlace.X
-			: focused is not null && IsWithin(focused, SkipSegmentButton) ? SkipPadPlace.Pill
-			: focus == PlayerFocus.Player ? SkipPadPlace.Player
-			: SkipPadPlace.Elsewhere;
-		switch (PlayerKeyRouter.SkipPad(originalKey, place, Controls?.IsSkipVisible == true))
+		if (Controls is not { } controls)
 		{
-			case SkipPadMove.ToPill:
-				return SkipSegmentButton.Focus(FocusState.Keyboard);
-			case SkipPadMove.ToX:
-				return SkipHideButton.Focus(FocusState.Keyboard);
-			case SkipPadMove.ToPlayer:
+			return false;
+		}
+
+		var row = PlayerKeyRouter.PromptRow(controls.IsCountingDown, controls.IsNextPromptVisible, controls.IsSkipVisible);
+		var focused = XamlRoot is null ? null : FocusManager.GetFocusedElement(XamlRoot) as DependencyObject;
+		var at = PlayerKeyRouter.PromptPadElsewhere;
+		for (var i = 0; i < row.Count && focused is not null; i++)
+		{
+			if (IsWithin(focused, PromptButton(row[i])))
+			{
+				at = i;
+				break;
+			}
+		}
+
+		if (at < 0 && focus == PlayerFocus.Player)
+		{
+			at = PlayerKeyRouter.PromptPadPlayer;
+		}
+
+		var move = PlayerKeyRouter.PromptPad(originalKey, at, row, repeat);
+		switch (move.Action)
+		{
+			case PromptPadAction.Focus:
+				return PromptButton(row[move.Stop]).Focus(FocusState.Keyboard);
+			case PromptPadAction.ToPlayer:
 				Focus(FocusState.Programmatic);
 				return true;
-			case SkipPadMove.Stay:
+			case PromptPadAction.Stay:
 				return true;
-			case SkipPadMove.Press when place == SkipPadPlace.X:
-				HideSkip();
-				return true;
-			case SkipPadMove.Press:
-				_ = Controls?.SkipSegment();
+			case PromptPadAction.Press:
+				PressPrompt(row[move.Stop]);
 				return true;
 			default:
 				return false;
+		}
+	}
+
+	private Button PromptButton(PromptStop stop) => stop switch
+	{
+		PromptStop.KeepWatching => CancelNextButton,
+		PromptStop.Next => NextPill,
+		PromptStop.Skip => SkipSegmentButton,
+		_ => SkipHideButton,
+	};
+
+	// a gamepad's A on a prompt: what its click does
+	private void PressPrompt(PromptStop stop)
+	{
+		switch (stop)
+		{
+			case PromptStop.KeepWatching:
+				_ = Controls?.CancelNextCountdown();
+				break;
+			case PromptStop.Next:
+				_ = Controls?.Next();
+				break;
+			case PromptStop.Skip:
+				_ = Controls?.SkipSegment();
+				break;
+			default:
+				HideSkip();
+				break;
 		}
 	}
 

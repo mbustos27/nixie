@@ -22,7 +22,7 @@
         Id       = 'skip-hide'
         Class    = 6
         Owner    = 'buttons'
-        What     = 'the Skip pill''s X: a click, Enter on it, Esc or a gamepad''s B on the pill, or A on the X (the D-pad''s Up from the player puts the keyboard on the pill, Right on the X, Down back) hide the pill for the rest of its segment and skip nothing (the time, the play state, full screen and the player stay; no skip_segment); a seek back, and out and back in, keep it hidden; S still skips; the next episode''s intro shows its pill; Tab reaches the pill then the X ("Hide Skip intro"); Esc with the keyboard on the player leaves the pill'
+        What     = 'the Skip pill''s X: a click (in its 44 target, outside its 32 circle), Enter on it, Esc or a gamepad''s B on the pill, or A on the X (the D-pad''s Up from the player puts the keyboard on the pill, Right on the X, Down back) hide the pill for the rest of its segment and skip nothing (the time, the play state, full screen and the player stay; no skip_segment); a seek back, and out and back in, keep it hidden; S still skips; the next episode''s intro shows its pill; Tab reaches the pill then the X ("Hide Skip intro"); Esc with the keyboard on the player leaves the pill. Every prompt by the same rule: near the end the D-pad''s Up reaches Next (not the volume), Left Keep watching, Down back, A on Keep watching stops the countdown and on Next plays the next episode'
         Kind     = 'then'
         Then     = 'tools\gate\checks\6-skip-hide.ps1'
         Steps    = 'season,play'
@@ -31,7 +31,7 @@
         Themes   = 'all'
         Sizes    = 'none'
         Dev      = $true   # the pointer hook's click on the X
-        Minutes  = 14
+        Minutes  = 16
         Fails173 = '1.12.2 (b51e5944): the pill has no X (SkipHideButton not found: no pill shows with its X), and Esc or B on the pill leaves full screen or only shows the bars, the pill staying'
     }
 ) }

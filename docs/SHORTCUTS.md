@@ -60,11 +60,11 @@ Microsoft's design for Xbox and TV apps: A presses, B goes back, Y searches, Men
 | Button | Does |
 |---|---|
 | A | Presses what has the keyboard (a card: its page, or Continue watching's: plays) |
-| B | Back, after whatever is open closes on it (see the global keys). WinUI hands B to the page as Esc, so whatever Esc closes closes on B first: over a trailer the theatre (1.4.0), on a notice the way back to where the keyboard came from (1.12). The player keeps its own keys: B is its Esc there, as before 1.12.2 (leave full screen, or cancel a start still loading; never stops the video; on the Skip pill or its X it hides the pill, 1.12.3), never Back (Back, Alt+Left, Mouse 4 and its Back button leave it) |
+| B | Back, after whatever is open closes on it (see the global keys). WinUI hands B to the page as Esc, so whatever Esc closes closes on B first: over a trailer the theatre (1.4.0), on a notice the way back to where the keyboard came from (1.12). The player keeps its own keys, and B is never its Back (Back, Alt+Left, Mouse 4 and its Back button leave it). There B closes an open menu or flyout (their own Esc) and, with the keyboard on the Skip pill or its X, hides the pill (1.12.3); nothing else yet: the page's Esc never answers B, so B does not leave full screen (Esc, F, F11 and Alt+Enter do; the gate's skip-hide records it, 1.12.3). It never stops the video |
 | Y | Search (the keyboard into the search box) |
 | X | Undo, while a notice offers it (it was Y in 1.12 and 1.12.1) |
 | Menu | The focused item's menu |
-| D-pad, shoulders | Move; a row's page sideways (1.7.4). In the player the D-pad is the arrows (seek, volume); while the Skip pill shows (1.12.3), Up from the player puts the keyboard on the pill (A skips), Right on its X (A hides the pill), Left back, Down back to the player; B hides the pill from either |
+| D-pad, shoulders | Move; a row's page sideways (1.7.4). In the player the D-pad is the arrows (seek, volume). While a prompt shows (1.12.3: Keep watching or Watch credits, Next, the Skip pill and its X, in their row at the bottom right), Up from the player puts the keyboard on the prompt nearest the row's right edge (Skip, else Next), Left and Right move along the row, Down goes back to the player, and A presses the prompt the keyboard is on, once however long it is held (Keep watching stops the countdown, Next plays it, Skip skips, the X hides the pill); B hides the Skip pill from it or its X. The trade: while a prompt shows, the D-pad's Up is not the volume (the keyboard's Up arrow and the wheel still are, and the prompt goes by itself) |
 
 What moved in 1.12.2: a notice's Undo from Y to X, so Y is search. Before, B was only what WinUI makes of it, Esc: it closed
 what Esc closes (a menu, flyout or dialog, the trailer's theatre, a notice (its way back), Editorial's open details on Home and in
@@ -123,7 +123,7 @@ The Diary and other plugin sections are in the account menu (Enter or Space on t
 | Shift+N, Shift+P, media keys | Next / previous item (also the bar's Previous and Next buttons) |
 | [, ] | Speed a step down / up: 0.5×, 0.75×, normal, 1.25×, 1.5×, 1.75×, 2× (the bar's speed button shows any speed but normal) |
 | Backspace | Normal speed |
-| Up, Down, mouse wheel | Volume (by Settings' volume step) |
+| Up, Down, mouse wheel | Volume (by Settings' volume step). A gamepad's D-pad Up goes to the prompts instead while one shows (1.12.3, see "Gamepad") |
 | M | Mute |
 | C | Subtitles off, or back on to the last track |
 | V | Next subtitle track (off, each track, off ...) |
@@ -136,7 +136,9 @@ The Diary and other plugin sections are in the account menu (Enter or Space on t
 The mouse: a click on the video pauses or plays at once (1.2.0; 1.1.3 waited the double-click time), a double click is full
 screen and puts the play state back to what it was before its first click, the wheel is volume, Mouse 4 / 5 are back /
 forward. Every button of the player names its key in its tooltip. The Skip pill's X (1.12.3) hides the pill for the rest of
-its part and skips nothing; a seek back into the part keeps it hidden. With another app in front (1.12.2), moving the mouse over
+its part and skips nothing; a seek back into the part keeps it hidden. Its tooltip names no key: pointing gives it no focus,
+so an Esc then is the player's (full screen); Esc hides the pill with the keyboard on it. Its target is 44 square around
+its 32 circle, so a click just outside the circle still hides the pill. With another app in front (1.12.2), moving the mouse over
 the player shows its controls (taking no focus), and one click on a control does what it says and brings Nixie to the front;
 a click on the video pauses or plays then too. A drag from the other app across the player (a file, a text selection)
 leaves the controls hidden.

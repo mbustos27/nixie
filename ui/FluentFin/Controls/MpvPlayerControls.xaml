@@ -13,7 +13,9 @@
     xmlns:core="using:FluentFin.Core.Mpv"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:media="using:CommunityToolkit.WinUI.Media"
     xmlns:themes="using:FluentFin.Themes"
+    xmlns:ui="using:CommunityToolkit.WinUI"
     x:Name="Self"
     RequestedTheme="Dark"
     mc:Ignorable="d">
@@ -146,15 +148,121 @@
         </Style>
         <!--
             Nixie 1.12.3: the Skip pill's X, a 32 glass circle (the compact size) on the prompts' dense fill, so its X reads over
-            any picture as the pill's words do; the transport's template (hover, press and the focus glow)
+            any picture as the pill's words do; the transport's template (hover, press and the focus glow). The review's Minor 3:
+            the player is a media surface, so its target is the Large 44 (docs/design/DESIGN.md, Buttons): the button is 44 square
+            and its template draws the circle 6 in from each side, the margin transparent and still the X's (a click there hides
+            the pill); WinUI's focus rings sit 3 outside the circle (FocusVisualMargin 6 in, then -3).
         -->
+        <ControlTemplate x:Key="PlayerPromptCloseTemplate" TargetType="Button">
+            <Grid Background="Transparent">
+                <Grid
+                    x:Name="FocusGlow"
+                    Margin="6"
+                    x:DeferLoadStrategy="Lazy"
+                    IsHitTestVisible="False"
+                    Visibility="Collapsed">
+                    <Border CornerRadius="{TemplateBinding CornerRadius}">
+                        <ui:Effects.Shadow>
+                            <media:AttachedCardShadow
+                                BlurRadius="6"
+                                CornerRadius="16"
+                                Opacity="{ThemeResource GlassShadowOpacity}"
+                                Color="{ThemeResource NixieAccentColor}" />
+                        </ui:Effects.Shadow>
+                    </Border>
+                    <Border CornerRadius="{TemplateBinding CornerRadius}">
+                        <ui:Effects.Shadow>
+                            <media:AttachedCardShadow
+                                BlurRadius="12"
+                                CornerRadius="16"
+                                Opacity="{ThemeResource GlassShadowOpacity}"
+                                Color="{ThemeResource NixieAccentColor}" />
+                        </ui:Effects.Shadow>
+                    </Border>
+                    <Border CornerRadius="{TemplateBinding CornerRadius}">
+                        <ui:Effects.Shadow>
+                            <media:AttachedCardShadow
+                                BlurRadius="24"
+                                CornerRadius="16"
+                                Opacity="{ThemeResource GlassShadowOpacity}"
+                                Color="{ThemeResource GlassNeonGlowColor}" />
+                        </ui:Effects.Shadow>
+                    </Border>
+                </Grid>
+                <Grid
+                    x:Name="RootGrid"
+                    Margin="6"
+                    CornerRadius="{TemplateBinding CornerRadius}">
+                    <Border
+                        x:Name="Backplate"
+                        Background="{TemplateBinding Background}"
+                        BorderBrush="{TemplateBinding BorderBrush}"
+                        BorderThickness="{TemplateBinding BorderThickness}"
+                        CornerRadius="{TemplateBinding CornerRadius}" />
+                    <Border
+                        x:Name="Overlay"
+                        Background="Transparent"
+                        CornerRadius="{TemplateBinding CornerRadius}">
+                        <Border.BackgroundTransition>
+                            <BrushTransition Duration="0:0:0.12" />
+                        </Border.BackgroundTransition>
+                    </Border>
+                    <ContentPresenter
+                        x:Name="ContentPresenter"
+                        Padding="{TemplateBinding Padding}"
+                        HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                        VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                        AutomationProperties.AccessibilityView="Raw"
+                        Content="{TemplateBinding Content}"
+                        ContentTemplate="{TemplateBinding ContentTemplate}"
+                        ContentTransitions="{TemplateBinding ContentTransitions}"
+                        Foreground="{TemplateBinding Foreground}" />
+                </Grid>
+                <VisualStateManager.VisualStateGroups>
+                    <VisualStateGroup x:Name="CommonStates">
+                        <VisualState x:Name="Normal" />
+                        <VisualState x:Name="PointerOver">
+                            <VisualState.Setters>
+                                <Setter Target="Overlay.Background" Value="{ThemeResource NixieHoverOverlayBrush}" />
+                                <Setter Target="Backplate.BorderBrush" Value="{ThemeResource NixieHoverBorderBrush}" />
+                            </VisualState.Setters>
+                        </VisualState>
+                        <VisualState x:Name="Pressed">
+                            <VisualState.Setters>
+                                <Setter Target="Overlay.Background" Value="{ThemeResource NixiePressedOverlayBrush}" />
+                                <Setter Target="Backplate.BorderBrush" Value="{ThemeResource NixieHoverBorderBrush}" />
+                                <Setter Target="ContentPresenter.Opacity" Value="0.8" />
+                            </VisualState.Setters>
+                        </VisualState>
+                        <VisualState x:Name="Disabled">
+                            <VisualState.Setters>
+                                <Setter Target="Backplate.Background" Value="{ThemeResource NixieDisabledFillBrush}" />
+                                <Setter Target="Backplate.BorderBrush" Value="{ThemeResource NixieDisabledBorderBrush}" />
+                                <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource NixieDisabledForegroundBrush}" />
+                            </VisualState.Setters>
+                        </VisualState>
+                    </VisualStateGroup>
+                    <VisualStateGroup x:Name="FocusStates">
+                        <VisualState x:Name="Focused">
+                            <VisualState.Setters>
+                                <Setter Target="FocusGlow.Visibility" Value="Visible" />
+                            </VisualState.Setters>
+                        </VisualState>
+                        <VisualState x:Name="Unfocused" />
+                        <VisualState x:Name="PointerFocused" />
+                    </VisualStateGroup>
+                </VisualStateManager.VisualStateGroups>
+            </Grid>
+        </ControlTemplate>
         <Style x:Key="PlayerPromptCloseStyle" BasedOn="{StaticResource NixiePlayerButtonStyle}" TargetType="Button">
-            <Setter Property="Width" Value="{StaticResource NixieCompactButtonHeight}" />
-            <Setter Property="Height" Value="{StaticResource NixieCompactButtonHeight}" />
+            <Setter Property="Width" Value="{StaticResource NixieButtonHeight}" />
+            <Setter Property="Height" Value="{StaticResource NixieButtonHeight}" />
+            <Setter Property="FocusVisualMargin" Value="3" />
             <Setter Property="VerticalAlignment" Value="Center" />
             <Setter Property="Background" Value="{ThemeResource PlayerPromptFill}" />
             <Setter Property="Foreground" Value="{ThemeResource PlayerGlassForeground}" />
             <Setter Property="BorderBrush" Value="{ThemeResource GlassStrokeBrush}" />
+            <Setter Property="Template" Value="{StaticResource PlayerPromptCloseTemplate}" />
         </Style>
         <!--  the one primary action: play/pause, in the accent, at 60 (the hero exception)  -->
         <Style x:Key="PlayerPlayButton" BasedOn="{StaticResource NixiePlayerPlayButtonStyle}" TargetType="Button" />
@@ -359,11 +467,13 @@
                 right, on the prompts' dense fill. The X hides the pill for the rest of its segment and skips nothing
                 (MpvControlsViewModel.HideSkip); Esc or a gamepad's B with the keyboard on the pill or its X does the same
                 (HideSkipFromKeyboard, the page's Esc). Tab reaches the pill, then the X. S still skips while the segment plays.
+                Spacing 2: the X's 6 transparent margin (its 44 target) makes the 8 seen between the pill and its circle. The X's
+                tooltip names no key (the review's Minor 2): pointing gives it no focus, so an Esc then is the player's (full screen).
             -->
             <StackPanel
                 x:Name="SkipGroup"
                 Orientation="Horizontal"
-                Spacing="8"
+                Spacing="2"
                 Visibility="{x:Bind VisibleIf(Controls.IsSkipVisible), Mode=OneWay}">
                 <Button
                     x:Name="SkipSegmentButton"
@@ -392,7 +502,7 @@
                     AutomationProperties.Name="{x:Bind HideSkipName(Controls.SkipText), Mode=OneWay}"
                     Click="OnSkipHideClick"
                     Style="{StaticResource PlayerPromptCloseStyle}"
-                    ToolTipService.ToolTip="Hide without skipping (Esc)">
+                    ToolTipService.ToolTip="Hide without skipping">
                     <FontIcon FontSize="12" Glyph="&#xE711;" />
                 </Button>
             </StackPanel>

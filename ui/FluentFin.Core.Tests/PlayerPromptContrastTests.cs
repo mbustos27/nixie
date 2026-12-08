@@ -156,6 +156,26 @@ public sealed class PlayerPromptContrastTests
 		Assert.Equal("{ThemeResource PlayerGlassForeground}", Setter("Foreground"));
 		Assert.Equal("Center", Setter("VerticalAlignment"));
 		Assert.Equal(Setter("Width"), Setter("Height"));
+
+		// the review's Minor 3: on a media surface the target is the Large 44 (docs/design/DESIGN.md), the circle 32: the template
+		// draws it (and its focus glow) 6 in from each side, on a transparent ground that still takes the pointer; WinUI's rings
+		// 3 outside the circle
+		Assert.Equal("{StaticResource NixieButtonHeight}", Setter("Width"));
+		Assert.Equal("3", Setter("FocusVisualMargin"));
+		Assert.Equal("{StaticResource PlayerPromptCloseTemplate}", Setter("Template"));
+		var template = doc.Descendants(Presentation + "ControlTemplate").Single(e => (string?)e.Attribute(Xaml + "Key") == "PlayerPromptCloseTemplate");
+		var ground = template.Elements(Presentation + "Grid").Single();
+		Assert.Equal("Transparent", (string?)ground.Attribute("Background"));
+		foreach (var part in new[] { "RootGrid", "FocusGlow" })
+		{
+			var drawn = ground.Elements().Single(e => (string?)e.Attribute(Xaml + "Name") == part);
+			Assert.Equal("6", (string?)drawn.Attribute("Margin"));
+		}
+
+		// the review's Minor 2: its tooltip names no key (pointing gives it no focus, so an Esc then is the player's)
+		Assert.Equal("Hide without skipping", (string?)x.Attribute(XName.Get("ToolTipService.ToolTip")));
+		// the 8 seen between the pill and the circle: the group's 2 and the X's 6
+		Assert.Equal("2", (string?)group.Attribute("Spacing"));
 	}
 
 	[Fact]
