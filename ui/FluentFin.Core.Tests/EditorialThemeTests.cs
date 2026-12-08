@@ -865,3 +865,33 @@ public sealed class EditorialUpNextTests
 		Assert.Equal(["R0", "N0", "N1"], narrow.Take(3).Select(l => l.Title));
 	}
 }
+
+/// <summary>Nixie 1.12.3 (rows, step 5): Editorial's hero tile shows its buttons whatever the title's length.</summary>
+public sealed class EditorialHeroFitTests
+{
+	// the words' heights at each step, measured as the tile measures them (1920: a 330 px tile, 2560 the same)
+	[Theory]
+	[InlineData(330, new double[] { 312, 290, 268, 268 }, 0)] // a title on one line: all of it
+	[InlineData(330, new double[] { 372, 350, 318, 258 }, 2)] // a title on two lines: the overview gives way, the title stays whole
+	[InlineData(300, new double[] { 326, 304, 282, 234 }, 2)] // a narrow window's 300 px tile
+	[InlineData(330, new double[] { 400, 380, 352, 292 }, 3)] // still too tall: the title on one line too
+	[InlineData(330, new double[] { 420, 400, 380, 360 }, 3)] // nothing fits: the fewest lines, never more
+	[InlineData(330, new double[] { 330.4, 300, 280, 260 }, 0)] // within half a pixel: fits
+	public void TheHerosWords_GiveWay_UntilTheyFitTheTile(double room, double[] heights, int expected)
+	{
+		var asked = new List<int>();
+		var step = EditorialHome.HeroFit(at => { asked.Add(at); return heights[at]; }, room);
+		Assert.Equal(expected, step);
+		Assert.Equal(Enumerable.Range(0, Math.Min(expected + 1, EditorialHome.HeroFitSteps - 1)), asked); // in order, none past the one that fits
+	}
+
+	[Fact]
+	public void EachStep_HasFewerLines_TheTitleLast()
+	{
+		Assert.Equal((2, 2), EditorialHome.HeroFitLines(0));
+		Assert.Equal((2, 1), EditorialHome.HeroFitLines(1));
+		Assert.Equal((2, 0), EditorialHome.HeroFitLines(2));
+		Assert.Equal((1, 0), EditorialHome.HeroFitLines(3));
+		Assert.Equal((1, 0), EditorialHome.HeroFitLines(EditorialHome.HeroFitSteps + 2));
+	}
+}

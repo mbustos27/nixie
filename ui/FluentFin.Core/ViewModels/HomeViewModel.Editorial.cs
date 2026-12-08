@@ -96,6 +96,37 @@ public static class EditorialHome
 		return nextUp.Count > 0 ? nextUp[0] : null;
 	}
 
+	/// <summary>The hero's words in fewer lines, a step at a time (<see cref="HeroFit"/>).</summary>
+	public const int HeroFitSteps = 4;
+
+	/// <summary>
+	/// Nixie 1.12.3 (rows, step 5): the hero tile is one height, and a title on two lines over an overview on two pushed Resume,
+	/// Details and the heart below its edge, where nothing drew them and Up from the genres went past them. The first step whose
+	/// words fit <paramref name="room"/> (<paramref name="heightAt"/>: their height at a step), else the last
+	/// (<see cref="HeroFitLines"/>).
+	/// </summary>
+	public static int HeroFit(Func<int, double> heightAt, double room)
+	{
+		for (var step = 0; step < HeroFitSteps - 1; step++)
+		{
+			if (heightAt(step) <= room + 0.5)
+			{
+				return step;
+			}
+		}
+
+		return HeroFitSteps - 1;
+	}
+
+	/// <summary>A step's lines: the overview on two, then on one, then none; then the title on one line too.</summary>
+	public static (int Title, int Overview) HeroFitLines(int step) => step switch
+	{
+		<= 0 => (2, 2),
+		1 => (2, 1),
+		2 => (2, 0),
+		_ => (1, 0),
+	};
+
 	/// <summary>
 	/// "Up next": what is in progress, then the next episodes (Continue Watching, then Next Up, as the server orders them),
 	/// without the hero's item, numbered from 01. All of them (the page shows the first <see cref="UpNextLines"/>).

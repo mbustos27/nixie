@@ -669,7 +669,9 @@ function Rg-FocusShown($F) {
     [bool]($F -and $F.rect -and $F.rect[2] -gt 0 -and $F.rect[3] -gt 0 -and $F.rect[1] -ge $v.Y - 1 -and $F.rect[1] + $F.rect[3] -le $v.B + 1)
 }
 function Rg-TestHero {
-    if ($rgTheme -notin 'Classic', 'Cinematic') { return }
+    # 1.12.3 (the rows review's Minor): Up held in every theme: the keyboard ends on what tops the page (Classic's and Cinematic's
+    # hero, Drive-in's screen, Editorial's hero tile), drawn whole (a button cut by its tile's edge failed: rows step 5), the page
+    # at its top; then from the right side of the rows, to what is beside the hero (Drive-in's sign, Editorial's Up next) and back
     $rows = @($script:rgAllRows)
     if ($rows.Count -lt 2) { Rg-Record '(hero)' 'up held' 'n/t' "Home has $($rows.Count) rows"; return }
     $last = $rows[-1]; $top = $rows[0]
@@ -680,7 +682,7 @@ function Rg-TestHero {
     Start-Sleep -Milliseconds 1200
     $f = Rg-Focus
     $inRow = $f -and @(Rg-Lists | Where-Object { $_.Name -in $rows -and @($_.Items | Where-Object { $_.Name -eq $f.name }).Count }).Count
-    $shown = Rg-FocusShown $f
+    $shown = (Rg-FocusShown $f) -and $f.rect[3] -ge 24
     $pageV = [RgUi]::PageV($script:hwnd, $script:ui.Id)
     $atTop = $pageV -ge 0 -and $pageV -le 0.5
     Shot (Safe-Name "$rgTag-$rgSize-hero-up")
@@ -694,6 +696,28 @@ function Rg-TestHero {
         # back up onto the hero for the D-pad's turn
         Key 0x26; Start-Sleep -Milliseconds 1000
     }
+    # the right side: Right along the last row to a card past three quarters of the window, then Up held and Down back
+    [void](Rg-Show $last)
+    if (-not (Rg-FocusFirst $last)) { Rg-Record '(hero)' 'up held right' 'fail' "no card of '$last' takes the keyboard"; return }
+    $w = Rg-Window
+    for ($i = 0; $i -lt 40; $i++) { $f = Rg-Focus; if ($f -and $f.rect -and $f.rect[0] -ge $w.Left + $w.Width * 0.75) { break }; Key 0x27; Start-Sleep -Milliseconds 150 }
+    $from = $f
+    Rg-Keys (@(1..$ups) | ForEach-Object { 0x26 }) 40
+    Start-Sleep -Milliseconds 1200
+    $f = Rg-Focus
+    $inRow = $f -and @(Rg-Lists | Where-Object { $_.Name -in $rows -and @($_.Items | Where-Object { $_.Name -eq $f.name }).Count }).Count
+    $shown = (Rg-FocusShown $f) -and $f.rect[3] -ge 24
+    Shot (Safe-Name "$rgTag-$rgSize-hero-up-right")
+    Rg-Record '(hero)' 'up held right' $(if ($shown -and -not $inRow) { 'pass' } else { 'fail' }) "Up x$ups at 40 ms from '$($from.name)' at $(if ($from -and $from.rect) { $from.rect -join ',' } else { 'no rectangle' }): focus '$($f.name)' at $(if ($f -and $f.rect) { $f.rect -join ',' } else { 'no rectangle' }), on screen $shown, in a row $([bool]$inRow)"
+    # Down back to the top row (through a list beside the hero first: Drive-in's sign, Editorial's Up next)
+    $downs = 0; $onTop = $false
+    while ($downs -lt 10 -and -not $onTop) {
+        Key 0x28; Start-Sleep -Milliseconds 700; $downs++
+        $f = Rg-Focus; $t = Rg-Row $top
+        $onTop = [bool]($f -and $t -and @($t.Items | Where-Object { $_.Name -eq $f.name }).Count)
+    }
+    $shown = Rg-FocusShown $f
+    Rg-Record '(hero)' 'down right' $(if ($onTop -and $shown) { 'pass' } else { 'fail' }) "Down x$downs from beside the hero: focus '$($f.name)' at $(if ($f -and $f.rect) { $f.rect -join ',' } else { 'no rectangle' }), on '$top' $onTop, on screen $shown"
 }
 
 # one row with every input

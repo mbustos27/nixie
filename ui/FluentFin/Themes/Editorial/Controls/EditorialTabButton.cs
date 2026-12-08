@@ -194,6 +194,14 @@ public sealed partial class EditorialTabList : ContentControl
 		}
 
 		var horizontal = Orientation == Orientation.Horizontal;
+		// Nixie 1.12.3 (rows, step 5): Up and Down leave a strip across for what is above and below it on the page, as the D-pad
+		// does; the keys only scrolled the page (Up held from Editorial's Home rows stopped on the genres, under the hero)
+		if (horizontal && e.Key is VirtualKey.Up or VirtualKey.Down)
+		{
+			e.Handled = FluentFin.Controls.CardGrid.MoveFocusOut(tabs[at], e.Key == VirtualKey.Up ? FocusNavigationDirection.Up : FocusNavigationDirection.Down, exclude: this);
+			return;
+		}
+
 		if (KeyTarget(e.Key, at, [.. tabs.Select(t => t.IsEnabled)], horizontal) is not { } next)
 		{
 			return;

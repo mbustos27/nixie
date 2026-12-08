@@ -151,17 +151,50 @@ public sealed class Rows1122Tests
 	public void TheHero_ShowsWhole_WhenTheKeyboardReachesIt(double top, double within, double height, double viewport, double scrollable, double? expected) =>
 		Assert.Equal(expected, HeroKeys.OffsetToShow(top, within, height, viewport, scrollable));
 
-	// both heroes (Classic's HomeHero, Cinematic's) carry the keys: shown whole, and Down to the row below
+	// every Home hero carries the keys (Classic's HomeHero, Cinematic's; 1.12.3, rows step 5: Drive-in's screen and sign,
+	// Editorial's tile): shown whole, and Down to the row below (from the sign's last line: its lines go Down to each other
+	// first; from Editorial's tile to the genres, which are not a row)
 	[Theory]
-	[InlineData("Controls/HomeHero.xaml.cs")]
-	[InlineData("Themes/Cinematic/Controls/CinematicHero.xaml.cs")]
-	public void EachHomeHero_HasTheHeroKeys(string path)
+	[InlineData("Controls/HomeHero.xaml.cs", "HeroKeys.Attach(this);")]
+	[InlineData("Themes/Cinematic/Controls/CinematicHero.xaml.cs", "HeroKeys.Attach(this);")]
+	[InlineData("Themes/DriveIn/Views/DriveInHomePage.xaml.cs", "HeroKeys.Attach(Screen);")]
+	[InlineData("Themes/DriveIn/Views/DriveInHomePage.xaml.cs", "HeroKeys.Attach(Sign, HeroDown.WithinFirst);")]
+	[InlineData("Themes/Editorial/Views/EditorialHomePage.xaml.cs", "HeroKeys.Attach(HeroTile, HeroDown.Nearest);")]
+	public void EachHomeHero_HasTheHeroKeys(string path, string attach)
 	{
 		var source = File.ReadAllText(Path.Combine(FlyleafEngineTests.RepoRoot, "FluentFin", path.Replace('/', Path.DirectorySeparatorChar)));
-		Assert.Contains("HeroKeys.Attach(this);", source, StringComparison.Ordinal);
+		Assert.Contains(attach, source, StringComparison.Ordinal);
 		var keys = File.ReadAllText(Path.Combine(FlyleafEngineTests.RepoRoot, "FluentFin", "Controls", "HeroKeys.cs"));
-		Assert.Contains("VirtualKey.Down or VirtualKey.GamepadDPadDown", keys, StringComparison.Ordinal);
-		Assert.Contains("ShelfRow.FocusRowBelow(from)", keys, StringComparison.Ordinal);
+		Assert.Contains("VirtualKey.Down or VirtualKey.GamepadDPadDown && e.OriginalSource is FrameworkElement from && Below(hero, from, down)", keys, StringComparison.Ordinal);
+		Assert.Contains("HeroDown.WithinFirst when FocusManager.TryMoveFocus(FocusNavigationDirection.Down, new FindNextElementOptions { SearchRoot = hero }) => true,", keys, StringComparison.Ordinal);
+		Assert.Contains("HeroDown.Nearest => CardGrid.MoveFocusOut(from, FocusNavigationDirection.Down, exclude: hero),", keys, StringComparison.Ordinal);
+		Assert.Contains("_ => ShelfRow.FocusRowBelow(from),", keys, StringComparison.Ordinal);
 		Assert.Contains("disableAnimation: true", keys, StringComparison.Ordinal);
+	}
+
+	// Editorial's tab strips (Home's genres, the Library's, the seasons): Up and Down leave a strip across for the page above and
+	// below it, as the D-pad does (they only scrolled the page: Up held from Home's rows stopped on the genres)
+	[Fact]
+	public void EditorialsTabStrips_TakeUpAndDown_OffTheStrip()
+	{
+		var source = File.ReadAllText(Path.Combine(FlyleafEngineTests.RepoRoot, "FluentFin", "Themes", "Editorial", "Controls", "EditorialTabButton.cs"));
+		Assert.Contains("if (horizontal && e.Key is VirtualKey.Up or VirtualKey.Down)", source, StringComparison.Ordinal);
+		Assert.Contains("CardGrid.MoveFocusOut(tabs[at], e.Key == VirtualKey.Up ? FocusNavigationDirection.Up : FocusNavigationDirection.Down, exclude: this)", source, StringComparison.Ordinal);
+		// the keys along the strip are still the strip's (a vertical strip's Up and Down step between its tabs)
+		Assert.Equal(0, FluentFin.Themes.Editorial.Controls.EditorialTabList.KeyTarget(Windows.System.VirtualKey.Up, 1, [true, true, true], horizontal: false));
+		Assert.Null(FluentFin.Themes.Editorial.Controls.EditorialTabList.KeyTarget(Windows.System.VirtualKey.Up, 1, [true, true, true], horizontal: true));
+	}
+
+	// Editorial's hero tile fits its words whenever they or its size change (EditorialHome.HeroFit, tested in Core)
+	[Fact]
+	public void EditorialsHero_FitsItsWords_SoItsButtonsShow()
+	{
+		var source = File.ReadAllText(Path.Combine(FlyleafEngineTests.RepoRoot, "FluentFin", "Themes", "Editorial", "Views", "EditorialHomePage.xaml.cs"));
+		Assert.Contains("HeroTile.SizeChanged += (_, _) => FitHeroWords();", source, StringComparison.Ordinal);
+		var show = source[source.IndexOf("private void ShowHero()", StringComparison.Ordinal)..];
+		show = show[..show.IndexOf("\n\t}", StringComparison.Ordinal)];
+		Assert.True(show.IndexOf("FitHeroWords();", StringComparison.Ordinal) > show.IndexOf("HeroOverview.Visibility =", StringComparison.Ordinal), "ShowHero fits the words after it fills them");
+		Assert.Contains("EditorialHome.HeroFit(", source, StringComparison.Ordinal);
+		Assert.Contains("HeroWords.Measure(", source, StringComparison.Ordinal);
 	}
 }
