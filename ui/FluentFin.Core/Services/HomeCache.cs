@@ -356,6 +356,13 @@ public sealed class HomeCache : IDisposable
 	/// <summary>Nixie 1.6: the file name this cache uses for a server and user (hashed: nothing readable about either).</summary>
 	public static string FileKey(string serverUrl, Guid userId) => Key(serverUrl, userId);
 
+	/// <summary>
+	/// Nixie 1.12.3 (the review's Minor: kept choices leaked between two Silo servers, whose library "1" and profile ids give the same
+	/// ids on each): a server's key for what is kept on this PC per server (<see cref="ViewModels.KeptChoices"/>), hashed as the files' are,
+	/// and the same address as theirs (<see cref="FilesUnder"/>). No address (tests): one key for all.
+	/// </summary>
+	public static string ServerKey(string? serverUrl) => Hash($"server|{(string.IsNullOrWhiteSpace(serverUrl) ? "" : FilesAddressOf(serverUrl))}");
+
 	/// <summary>Nixie 1.6: the saved login a server and user signed in with this run (hashed), for files that go with it.</summary>
 	public string? LoginKey(string serverUrl, Guid userId)
 	{

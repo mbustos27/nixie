@@ -120,7 +120,7 @@ public sealed class LibraryKeptOnRestartTests : IDisposable
 		var third = await Open(Start(), user, Movies);
 		Assert.Equal((ItemSortBy.Name, SortOrder.Ascending, false), (third.SortBy, third.Order, third.IsRecentSort));
 		third.TogglePreset(LibraryPreset.Unwatched); // a filter: no sort kept for it (no write)
-		Assert.Equal("Name,ascending", KeptChoices.Read(Start(), user, LibrarySorts.ViewOf(Movies.Id!.Value)));
+		Assert.Equal("Name,ascending", KeptChoices.Read(Start(), null, user, LibrarySorts.ViewOf(Movies.Id!.Value)));
 	}
 
 	[Fact]
@@ -151,7 +151,7 @@ public sealed class LibraryKeptOnRestartTests : IDisposable
 		var again = await Open(Start(), user, playlist);
 		Assert.True(again.InPlaylistOrder);
 		Assert.Equal(["Alpha", "Bravo", "Charlie", "Delta", "Echo"], Names(again));
-		Assert.Null(KeptChoices.Read(Start(), user, LibrarySorts.ViewOf(playlist.Id!.Value)));
+		Assert.Null(KeptChoices.Read(Start(), null, user, LibrarySorts.ViewOf(playlist.Id!.Value)));
 	}
 
 	// "My rating" kept from a native Silo sign-in, the watchlist's order from one: where Sort doesn't offer them, the library opens
@@ -162,11 +162,11 @@ public sealed class LibraryKeptOnRestartTests : IDisposable
 	public async Task AKeptSortThatSortDoesntOfferNow_OpensByTitle_AndStaysKept(string kept)
 	{
 		var user = Guid.NewGuid();
-		KeptChoices.Save(Start(), user, LibrarySorts.ViewOf(Movies.Id!.Value), kept);
+		KeptChoices.Save(Start(), null, user, LibrarySorts.ViewOf(Movies.Id!.Value), kept);
 
 		var vm = await Open(Start(), user, Movies);
 		Assert.Equal((ItemSortBy.Name, SortOrder.Ascending), (vm.SortBy, vm.Order));
-		Assert.Equal(kept, KeptChoices.Read(Start(), user, LibrarySorts.ViewOf(Movies.Id!.Value)));
+		Assert.Equal(kept, KeptChoices.Read(Start(), null, user, LibrarySorts.ViewOf(Movies.Id!.Value)));
 	}
 
 	// a setting hand-edited, or of the wrong kind: the library opens by title, never fails, and the next pick is kept over it
@@ -241,23 +241,23 @@ public sealed class LibraryKeptOnRestartTests : IDisposable
 
 		for (var i = 0; i < KeptChoices.MostKept + 5; i++)
 		{
-			KeptChoices.Save(settings.Object, user, $"view{i}", "on");
+			KeptChoices.Save(settings.Object, null, user, $"view{i}", "on");
 		}
 
 		Assert.Equal(KeptChoices.MostKept, store.Count);
-		Assert.Null(KeptChoices.Read(settings.Object, user, "view4"));
-		Assert.Equal("on", KeptChoices.Read(settings.Object, user, "view5"));
-		Assert.Equal("on", KeptChoices.Read(settings.Object, user, $"view{KeptChoices.MostKept + 4}"));
-		Assert.Null(KeptChoices.Read(settings.Object, Guid.NewGuid(), "view5")); // per user
+		Assert.Null(KeptChoices.Read(settings.Object, null, user, "view4"));
+		Assert.Equal("on", KeptChoices.Read(settings.Object, null, user, "view5"));
+		Assert.Equal("on", KeptChoices.Read(settings.Object, null, user, $"view{KeptChoices.MostKept + 4}"));
+		Assert.Null(KeptChoices.Read(settings.Object, null, Guid.NewGuid(), "view5")); // per user
 
 		var before = writes;
-		KeptChoices.Save(settings.Object, user, "view5", "on"); // the same again: no write
-		KeptChoices.Save(settings.Object, user, "never", null);
+		KeptChoices.Save(settings.Object, null, user, "view5", "on"); // the same again: no write
+		KeptChoices.Save(settings.Object, null, user, "never", null);
 		Assert.Equal(before, writes);
-		KeptChoices.Save(settings.Object, user, "view5", null); // forgotten
-		Assert.Null(KeptChoices.Read(settings.Object, user, "view5"));
-		KeptChoices.Save(settings.Object, Guid.Empty, "view6", "on"); // nobody's: not kept
+		KeptChoices.Save(settings.Object, null, user, "view5", null); // forgotten
+		Assert.Null(KeptChoices.Read(settings.Object, null, user, "view5"));
+		KeptChoices.Save(settings.Object, null, Guid.Empty, "view6", "on"); // nobody's: not kept
 		Assert.Equal(before + 1, writes);
-		Assert.Null(KeptChoices.Read(null, user, "view5"));
+		Assert.Null(KeptChoices.Read(null, null, user, "view5"));
 	}
 }

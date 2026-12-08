@@ -192,18 +192,18 @@ public static class SortDirections
 	/// <summary>
 	/// 1.12.3: the user's flip of a Collections See all grid, its direction (<see cref="ForGrid"/>) or its order (A to Z over For
 	/// you: the view's ":order"), <paramref name="on"/> when reversed or A to Z: kept for the session (<see cref="Remember"/>) and
-	/// on this PC (<see cref="KeptChoices"/>), per user and category, so the grid opens the same after a restart. A Collection
+	/// on this PC (<see cref="KeptChoices"/>), per server, user and category, so the grid opens the same after a restart. A Collection
 	/// page's direction stays for the session only: a collection opened anew runs as its order does (1.9.1).
 	/// </summary>
-	public static void RememberGrid(ILocalSettingsService? settings, Guid user, string view, bool on)
+	public static void RememberGrid(ILocalSettingsService? settings, string? serverUrl, Guid user, string view, bool on)
 	{
 		Remember(user, view, on);
-		KeptChoices.Save(settings, user, view, on ? "on" : null);
+		KeptChoices.Save(settings, serverUrl, user, view, on ? "on" : null);
 	}
 
 	/// <summary>1.12.3: a grid's choice as this session last left it, else as kept on this PC; off (as its order runs) when never flipped.</summary>
-	public static bool RecallGrid(ILocalSettingsService? settings, Guid user, string view) =>
-		Recall(user, view) ?? KeptChoices.Read(settings, user, view) == "on";
+	public static bool RecallGrid(ILocalSettingsService? settings, string? serverUrl, Guid user, string view) =>
+		Recall(user, view) ?? KeptChoices.Read(settings, serverUrl, user, view) == "on";
 }
 
 /// <summary>

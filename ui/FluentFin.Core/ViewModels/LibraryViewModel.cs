@@ -755,7 +755,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 	// its own order. A kept key Sort doesn't offer now opens by title, and stays kept for when it is offered again
 	private void ReadSort(BaseItemDto dto)
 	{
-		if (dto.Type == BaseItemDto_Type.Playlist || dto.Id is not { } library || LibrarySorts.Read(_localSettings, JellyfinClient.UserId, library) is not { } kept)
+		if (dto.Type == BaseItemDto_Type.Playlist || dto.Id is not { } library || LibrarySorts.Read(_localSettings, JellyfinClient.BaseUrl, JellyfinClient.UserId, library) is not { } kept)
 		{
 			return;
 		}
@@ -778,7 +778,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 	{
 		if (!InPlaylistOrder && _library is { Id: { } library, Type: not BaseItemDto_Type.Playlist })
 		{
-			LibrarySorts.Save(_localSettings, JellyfinClient.UserId, library, SortBy, Order);
+			LibrarySorts.Save(_localSettings, JellyfinClient.BaseUrl, JellyfinClient.UserId, library, SortBy, Order);
 		}
 	}
 	// end 1.12.3

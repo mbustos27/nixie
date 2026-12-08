@@ -121,7 +121,7 @@ public sealed class LibrarySortedPagesTests : IDisposable
 	{
 		var user = Guid.NewGuid();
 		var settings = Settings();
-		LibrarySorts.Save(settings, user, Movies.Id!.Value, ItemSortBy.DateCreated, SortOrder.Descending); // Recently added, pressed once
+		LibrarySorts.Save(settings, null, user, Movies.Id!.Value, ItemSortBy.DateCreated, SortOrder.Descending); // Recently added, pressed once
 		var server = Jellyfin(user);
 
 		var vm = await Open(server, settings);
@@ -158,7 +158,7 @@ public sealed class LibrarySortedPagesTests : IDisposable
 		// a native Silo sign-in sorts no library by play count: the pages come by title and are sorted here
 		var user = Guid.NewGuid();
 		var settings = Settings();
-		LibrarySorts.Save(settings, user, Movies.Id!.Value, ItemSortBy.PlayCount, SortOrder.Descending);
+		LibrarySorts.Save(settings, null, user, Movies.Id!.Value, ItemSortBy.PlayCount, SortOrder.Descending);
 		var server = new Server(user, key => key is ItemSortBy.Name or ItemSortBy.DateCreated, _ => ByTitle);
 
 		var vm = await Open(server, settings);
@@ -180,7 +180,7 @@ public sealed class LibrarySortedPagesTests : IDisposable
 		// Silo's Jellyfin layer leaves Critic rating out and answers by title: the first page isn't in the order asked
 		var user = Guid.NewGuid();
 		var settings = Settings();
-		LibrarySorts.Save(settings, user, Movies.Id!.Value, ItemSortBy.DateCreated, SortOrder.Descending);
+		LibrarySorts.Save(settings, null, user, Movies.Id!.Value, ItemSortBy.DateCreated, SortOrder.Descending);
 		var server = new Server(user, JellyfinClient.JellyfinSorts, _ => ByTitle);
 
 		var vm = await Open(server, settings);
@@ -198,7 +198,7 @@ public sealed class LibrarySortedPagesTests : IDisposable
 	{
 		var user = Guid.NewGuid();
 		var settings = Settings();
-		LibrarySorts.Save(settings, user, Movies.Id!.Value, ItemSortBy.PlayCount, SortOrder.Descending);
+		LibrarySorts.Save(settings, null, user, Movies.Id!.Value, ItemSortBy.PlayCount, SortOrder.Descending);
 		var server = new Server(user, key => key == ItemSortBy.Name, _ => ByTitle);
 
 		var vm = await Open(server, settings);
@@ -215,7 +215,7 @@ public sealed class LibrarySortedPagesTests : IDisposable
 	{
 		var user = Guid.NewGuid();
 		var settings = Settings();
-		LibrarySorts.Save(settings, user, Movies.Id!.Value, ItemSortBy.PlayCount, SortOrder.Descending);
+		LibrarySorts.Save(settings, null, user, Movies.Id!.Value, ItemSortBy.PlayCount, SortOrder.Descending);
 		var server = new Server(user, key => key == ItemSortBy.Name, _ => ByTitle);
 
 		var vm = await Open(server, settings);

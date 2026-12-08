@@ -1,67 +1,90 @@
 using System.Text.Json;
 using FluentFin.Core.Contracts.Services;
+using FluentFin.Core.Services;
 using Jellyfin.Sdk.Generated.Models;
 
 namespace FluentFin.Core.ViewModels;
 
-/// <summary>Nixie 1.12.3: one kept choice: whose (the user's id), where (the view) and what.</summary>
-public sealed record KeptChoice(string User, string View, string Value);
+/// <summary>
+/// Nixie 1.12.3: one kept choice: whose (the user's id), where (the view) and what, on which server (<see cref="HomeCache.ServerKey"/>:
+/// a choice saved before the server was kept has none, until its user's first read or save claims it for the server signed in then).
+/// </summary>
+public sealed record KeptChoice(string User, string View, string Value, string? Server = null);
 
 /// <summary>
 /// Nixie 1.12.3 (the restart sweep, 2026-12-07: choices Nixie forgot when it closed): the choices a user makes on a page that
-/// outlive Nixie closing, kept on this PC per user and view in one setting (<see cref="Key"/>). Today each library's sort
+/// outlive Nixie closing, kept on this PC per server, user and view in one setting (<see cref="Key"/>). Today each library's sort
 /// (<see cref="LibrarySorts"/>) and each Collections See all grid's direction and order (<see cref="SortDirections.ForGrid"/>).
 /// Built so more can join (1.13 keeps each library's filters here): a view is a short name ("library:{id:N}:sort"), its value a
 /// short string its owner reads back. The newest <see cref="MostKept"/> are kept. A setting that can't be read is as if
 /// nothing was kept; a write that fails leaves the choice on the page for this run. Without a settings service (tests) nothing
 /// is kept.
 /// </summary>
+/// <remarks>
+/// The server is part of the key (the review's Minor, 1.12.3): a native Silo library "1" has the same id on every Silo server
+/// (<see cref="SiloIds"/>' numeric ids) and a profile's user id is made from its account and profile ids, so two Silo servers could
+/// open each other's libraries in the other's sort. Choices kept before the key (no server) are read by the first server their user
+/// reads or saves one on, and saved with its key then: once.
+/// </remarks>
 public static class KeptChoices
 {
 	public const string Key = "KeptChoices";
 
-	/// <summary>How many choices are kept, the newest (a user, a view, a value each).</summary>
+	/// <summary>How many choices are kept, the newest (a server, a user, a view and a value each).</summary>
 	public const int MostKept = 500;
 
 	private static readonly Lock s_lock = new();
 
-	/// <summary>The value kept for the user's view, or null when none is.</summary>
-	public static string? Read(ILocalSettingsService? settings, Guid user, string view)
+	/// <summary>The value kept for the user's view on the server at <paramref name="serverUrl"/>, or null when none is.</summary>
+	public static string? Read(ILocalSettingsService? settings, string? serverUrl, Guid user, string view)
 	{
 		if (settings is null || user == Guid.Empty)
 		{
 			return null;
 		}
 
-		var who = user.ToString("N");
+		var (server, who) = (HomeCache.ServerKey(serverUrl), user.ToString("N"));
 		lock (s_lock)
 		{
-			return All(settings).FindLast(x => x.User == who && x.View == view)?.Value;
+			var all = All(settings);
+			if (all.Exists(x => x.Server is null && x.User == who))
+			{
+				// kept before the server was: this server's from now on, saved with its key
+				all = OnDisk(settings) ?? all;
+				if (Claim(all, server, who))
+				{
+					Write(settings, all);
+				}
+			}
+
+			return all.FindLast(x => x.Server == server && x.User == who && x.View == view)?.Value;
 		}
 	}
 
-	/// <summary>Keeps <paramref name="value"/> for the user's view, as the newest; null forgets the view's (its default again).</summary>
-	public static void Save(ILocalSettingsService? settings, Guid user, string view, string? value)
+	/// <summary>Keeps <paramref name="value"/> for the user's view on the server at <paramref name="serverUrl"/>, as the newest; null forgets the view's (its default again).</summary>
+	public static void Save(ILocalSettingsService? settings, string? serverUrl, Guid user, string view, string? value)
 	{
 		if (settings is null || user == Guid.Empty)
 		{
 			return;
 		}
 
-		var who = user.ToString("N");
+		var (server, who) = (HomeCache.ServerKey(serverUrl), user.ToString("N"));
 		lock (s_lock)
 		{
-			if (All(settings).FindLast(x => x.User == who && x.View == view)?.Value == value)
+			var mine = All(settings);
+			if (!mine.Exists(x => x.Server is null && x.User == who) && mine.FindLast(x => x.Server == server && x.User == who && x.View == view)?.Value == value)
 			{
 				return; // nothing new: no write
 			}
 
 			// as the file holds them now: another window of Nixie (its own process, its own copy of the settings) may have kept one since
-			var all = OnDisk(settings) ?? All(settings);
-			all.RemoveAll(x => x.User == who && x.View == view);
+			var all = OnDisk(settings) ?? mine;
+			Claim(all, server, who);
+			all.RemoveAll(x => x.Server == server && x.User == who && x.View == view);
 			if (value is not null)
 			{
-				all.Add(new KeptChoice(who, view, value));
+				all.Add(new KeptChoice(who, view, value, server));
 			}
 
 			if (all.Count > MostKept)
@@ -69,14 +92,43 @@ public static class KeptChoices
 				all.RemoveRange(0, all.Count - MostKept);
 			}
 
-			try
+			Write(settings, all);
+		}
+	}
+
+	// the user's choices kept before the server was (none): the server's now, each where it was in the list (its age); one the server has
+	// kept since (with its key) is the newer and stays. True when any was
+	private static bool Claim(List<KeptChoice> all, string server, string who)
+	{
+		var claimed = false;
+		for (var i = all.Count - 1; i >= 0; i--)
+		{
+			if (all[i] is { Server: null } old && old.User == who)
 			{
-				settings.SaveSetting(Key, all);
+				claimed = true;
+				if (all.Exists(x => x.Server == server && x.User == who && x.View == old.View))
+				{
+					all.RemoveAt(i);
+				}
+				else
+				{
+					all[i] = old with { Server = server };
+				}
 			}
-			catch (Exception)
-			{
-				// a choice that can't be kept is still the page's for this run
-			}
+		}
+
+		return claimed;
+	}
+
+	private static void Write(ILocalSettingsService settings, List<KeptChoice> all)
+	{
+		try
+		{
+			settings.SaveSetting(Key, all);
+		}
+		catch (Exception)
+		{
+			// a choice that can't be kept is still the page's for this run
 		}
 	}
 
@@ -156,9 +208,9 @@ public static class LibrarySorts
 		_ => sortBy.ToString(),
 	};
 
-	public static (ItemSortBy SortBy, SortOrder Order)? Read(ILocalSettingsService? settings, Guid user, Guid library) =>
-		Decode(KeptChoices.Read(settings, user, ViewOf(library)));
+	public static (ItemSortBy SortBy, SortOrder Order)? Read(ILocalSettingsService? settings, string? serverUrl, Guid user, Guid library) =>
+		Decode(KeptChoices.Read(settings, serverUrl, user, ViewOf(library)));
 
-	public static void Save(ILocalSettingsService? settings, Guid user, Guid library, ItemSortBy sortBy, SortOrder order) =>
-		KeptChoices.Save(settings, user, ViewOf(library), Encode(sortBy, order));
+	public static void Save(ILocalSettingsService? settings, string? serverUrl, Guid user, Guid library, ItemSortBy sortBy, SortOrder order) =>
+		KeptChoices.Save(settings, serverUrl, user, ViewOf(library), Encode(sortBy, order));
 }

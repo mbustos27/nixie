@@ -398,8 +398,8 @@ public sealed class Collections190Tests : IDisposable
 		Assert.Equal((false, false, "For you"), (third.GridAToZ, third.GridReversed, third.GridOrderWords));
 		Assert.Equal(titles, third.GridTiles.Select(x => x.Title));
 		var settings = new LocalSettingsService(new KnownFolders(root));
-		Assert.Null(KeptChoices.Read(settings, user, SortDirections.ForGrid(CollectionsSection.MadeByNixie, SmartCollectionKind.MicroGenre)));
-		Assert.Equal("on", KeptChoices.Read(settings, user, SortDirections.ForGrid(CollectionsSection.MadeByNixie, SmartCollectionKind.Franchise)));
+		Assert.Null(KeptChoices.Read(settings, "http://server", user, SortDirections.ForGrid(CollectionsSection.MadeByNixie, SmartCollectionKind.MicroGenre)));
+		Assert.Equal("on", KeptChoices.Read(settings, "http://server", user, SortDirections.ForGrid(CollectionsSection.MadeByNixie, SmartCollectionKind.Franchise)));
 		SortDirections.Shared.Forget(user);
 	}
 
