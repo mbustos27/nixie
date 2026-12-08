@@ -380,6 +380,11 @@ matches).
 - **Not live-checked:** the temporary-password case on Silo (its admin API needs the primary profile's header), and
   Save as playlist live (the QA library is too small).
 - **Audit items 10 and 11:** Silo quirks switched off by detection, and the favourites fallback.
+- **Checked in 1.12.3: "many film categories stay empty" on Silo** (the release notes' known issue). On the local Silo QA
+  server (`LiveSiloCategoriesTests`, opt-in): the Jellyfin-compatible layer sends keywords for 0 of 7 films; Silo's own
+  catalog, as the index reads it since 1.11, for 6 of 7, and the index lays them over its titles. The cause is gone on a
+  native sign-in. Not shown there: categories themselves (each needs 8 unwatched films; the QA library has 7) and
+  critics' scores (the QA server has none on either side). A real-size check needs a big Silo library.
 
 ## Nixie 1.9: Collections 2
 Released 2026-11-27 at 6:16 PM (`93de2611`, tag `v1.9.0`). Six streams for the categories, each reviewed when done and
@@ -1503,7 +1508,12 @@ from the offline run on the owner's library (`docs\reports\Made by Nixie on the 
 - **A rare crash opening a Season page** (seen twice: a dev-harness Debug run on 2026-11-15 and one release
   verification run on 2026-11-16; reruns of the same scenario pass). FluentFin ends with a WinUI stowed exception
   (COMException 0x80004005, 0xc000027b in Microsoft.UI.Xaml.dll via combase.dll) even though
-  `App_UnhandledException` marks it handled. No dump was kept; under investigation for 1.0.1.
+  `App_UnhandledException` marks it handled. No dump was kept; under investigation for 1.0.1. **1.12.3:** a crash's
+  note now names the page and the kind of item it was opened for ("page: SeasonPage, for a Season"; never its name or
+  id: `UiDispatch.NotePage`), so the next one says where it was. One repro try, on 2026-12-08 off-screen: the 190,000-title
+  fake (`FAKESERVER_BIG_LIBRARY=152800`, `FAKESERVER_BIG_SHOWS=37700`), a series' Season 1 opened 7 times in each theme
+  with Back between, while the index was still reading the big library: no crash in any of the four themes (28 opens). Not
+  reproduced; it stays here.
 - **The admin Playback Reporting charts page** uses SkiaSharp's native view, which needs the Microsoft
   Visual C++ runtime (MSVCP140, VCRUNTIME140, VCRUNTIME140_1). The release zip doesn't ship it, so that page
   needs the VC++ Redistributable on PCs without it (found from the DLL imports, not seen failing).

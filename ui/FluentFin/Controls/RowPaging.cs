@@ -148,6 +148,26 @@ internal static class RowPaging
 	}
 
 	/// <summary>
+	/// Nixie 1.12.3: Up or Down from a stop at <paramref name="from"/> (its top, window coordinates): the nearest of the page's other stops
+	/// (Home's rows and the Try again of a row that failed alone, by their tops) beyond it that way, more than a pixel away; -1 for none.
+	/// </summary>
+	public static int NextVertical(IReadOnlyList<double> tops, double from, bool down)
+	{
+		var best = -1;
+		for (var i = 0; i < tops.Count; i++)
+		{
+			var top = tops[i];
+			var beyond = down ? top > from + 1 : top < from - 1;
+			if (beyond && (best < 0 || (down ? top < tops[best] : top > tops[best])))
+			{
+				best = i;
+			}
+		}
+
+		return best;
+	}
+
+	/// <summary>
 	/// How far the page must move to show an element fully with <paramref name="margin"/> to spare at both edges of the viewport
 	/// (WCAG 2.4.11: a focused card is not hidden by the title bar or the edge); 0 when it is already clear. Taller than the
 	/// viewport: its top.

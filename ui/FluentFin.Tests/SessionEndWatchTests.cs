@@ -118,7 +118,7 @@ public sealed class SessionEndWatchTests
 			{
 				order.Add("stop done");
 			}
-		}, log, TimeSpan.FromSeconds(3), closeApp: () =>
+		}, log, TimeSpan.FromSeconds(10), closeApp: () => // (a loaded test host held a 200 ms delay past 3 s: 2026-12-08's full run)
 		{
 			lock (order)
 			{
@@ -180,7 +180,7 @@ public sealed class SessionEndWatchTests
 		{
 			await Task.Delay(200);
 			stopDone = true;
-		}, null, TimeSpan.FromSeconds(3), closeApp: () =>
+		}, null, TimeSpan.FromSeconds(10), closeApp: () => // (a loaded test host held a 200 ms delay past 3 s: 2026-12-08's full run)
 		{
 			closedAfterStop = stopDone;
 			closeThread = Environment.CurrentManagedThreadId;

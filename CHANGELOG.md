@@ -365,7 +365,9 @@ address. Plus fixes: the player says why when nothing can play, instead of a bla
 **Known issues:**
 
 - **On Silo,** many film categories stay empty. Silo's Jellyfin-compatible address sends few keywords and critics'
-  ratings; 1.10 reads Silo's own catalog for them.
+  ratings; 1.10 reads Silo's own catalog for them. *(Checked for 1.12.3: since 1.11, signed in at Silo's own address,
+  Nixie reads each film's keywords from Silo's catalog, 6 of 7 films on a test server against none before. Critics'
+  scores weren't checked: the test server has none.)*
 - **Silo doesn't narrow "what changed since"**, so R reads a little more there (16 requests on a small server); this is
   bounded.
 - **Closing Nixie during the first full read of a new server** means the next start reads it all again.

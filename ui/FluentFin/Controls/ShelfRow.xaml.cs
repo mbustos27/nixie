@@ -666,9 +666,13 @@ public sealed partial class ShelfRow : UserControl
 		var centerX = from.TransformToVisual(root).TransformPoint(new Point(from.ActualWidth / 2, 0)).X;
 		for (var attempt = 0; attempt < 4; attempt++)
 		{
-			if (NeighbourOf(down, root) is { } row)
+			// 1.12.3 (QOL pass 2, item 20): a Home row that failed alone is a stop on the way, its Try again (its cards are gone)
+			switch (NextStop(down, TopOf(this, root), root, PageScroller, this))
 			{
-				return row.FocusNearest(centerX, root);
+				case ({ } row, _):
+					return row.FocusNearest(centerX, root);
+				case (_, { } line):
+					return line.FocusButton();
 			}
 
 			// the next row of the page may not be drawn yet (the page draws what is near the view): bring it near and look again
@@ -694,39 +698,26 @@ public sealed partial class ShelfRow : UserControl
 		return CardGrid.MoveFocusOut(from, FocusNavigationDirection.Up, exclude: this);
 	}
 
-	private ShelfRow? NeighbourOf(bool down, UIElement root)
+	/// <summary>
+	/// Up or Down from <paramref name="from"/> (a top, window coordinates) on <paramref name="page"/>: the nearest row shown that way
+	/// (<paramref name="except"/> aside), or, nearer, the Try again of a Home row that failed alone (1.12.3, QOL pass 2, item 20: the
+	/// keys' and the gamepad's way to it; it was the neighbouring row's only, and the line between was passed over).
+	/// </summary>
+	internal static (ShelfRow? Row, RowRetryLine? Line) NextStop(bool down, double from, UIElement root, ScrollViewer? page, ShelfRow? except)
 	{
-		var page = PageScroller;
-		var mine = TopOf(this, root);
-		ShelfRow? best = null;
-		var bestTop = down ? double.MaxValue : double.MinValue;
-		foreach (var row in s_rows)
-		{
-			if (ReferenceEquals(row, this) || !row.IsShown || !ReferenceEquals(row.PageScroller, page))
-			{
-				continue;
-			}
-
-			var top = TopOf(row, root);
-			if (down && top > mine + 1 && top < bestTop)
-			{
-				best = row;
-				bestTop = top;
-			}
-			else if (!down && top < mine - 1 && top > bestTop)
-			{
-				best = row;
-				bestTop = top;
-			}
-		}
-
-		return best;
+		var rows = s_rows.Where(r => !ReferenceEquals(r, except) && r.IsShown && ReferenceEquals(r.PageScroller, page)).ToList();
+		var lines = RowRetryLine.ShownOn(page).ToList();
+		var tops = new List<double>(rows.Count + lines.Count);
+		tops.AddRange(rows.Select(r => TopOf(r, root)));
+		tops.AddRange(lines.Select(l => TopOf(l, root)));
+		var pick = RowPaging.NextVertical(tops, from, down);
+		return pick < 0 ? (null, null) : pick < rows.Count ? (rows[pick], null) : (null, lines[pick - rows.Count]);
 	}
 
-	private static double TopOf(UIElement element, UIElement root) => element.TransformToVisual(root).TransformPoint(new Point(0, 0)).Y;
+	internal static double TopOf(UIElement element, UIElement root) => element.TransformToVisual(root).TransformPoint(new Point(0, 0)).Y;
 
 	/// <summary>Focuses the card whose centre is nearest to <paramref name="centerX"/> (window coordinates) among the ones drawn.</summary>
-	private bool FocusNearest(double centerX, UIElement root)
+	internal bool FocusNearest(double centerX, UIElement root)
 	{
 		var centers = new List<double>();
 		var indexes = new List<int>();
