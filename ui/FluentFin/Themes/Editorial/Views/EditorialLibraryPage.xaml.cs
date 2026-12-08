@@ -210,7 +210,9 @@ public sealed partial class EditorialLibraryPage : Page, IEditorialDetailsHost
 		// Nixie 1.4.0 (plan item 13): the theme's page grid: its gutter (40 at 1100 to 56 at 1920) and the title at its y (56)
 		var margin = PageGrid.GutterAt(width);
 		// 1.6 colpage (review Major 4): the presets take at most half the chips' row (up to 12 Nixie collections scroll in it), the genres the rest
-		PresetStrip.MaxWidth = Math.Max(320, Math.Floor((width - (2 * margin)) * 0.5));
+		// Nixie 1.12.3 (the window hunt's W-m2): in a narrow window (LibraryBrowse.CompactToolbar) the presets leave More filters its room
+		var tiny = LibraryBrowse.CompactToolbar(width);
+		PresetStrip.MaxWidth = Math.Max(tiny ? 120 : 320, Math.Floor((width - (2 * margin)) * 0.5));
 		var pageTop = XamlRoot?.Content is UIElement root ? TransformToVisual(root).TransformPoint(default).Y : FluentFin.Controls.TopBar.Height;
 		Head.Padding = new Thickness(margin, _compact ? 6 : Core.Theming.PageGridMetrics.TitleTop(PageGrid.Tokens().TitleY, pageTop), margin, 0);
 		GridScroller.Padding = new Thickness(margin, 0, margin, 0);
@@ -222,7 +224,12 @@ public sealed partial class EditorialLibraryPage : Page, IEditorialDetailsHost
 		Arc.Width = narrow ? 190 : 250;
 		Arc.Visibility = _compact ? Visibility.Collapsed : Visibility.Visible;
 		SummaryText.Margin = new Thickness(0, 0, 0, _compact ? 6 : 26);
-		SortFilterBar.Margin = new Thickness(0, 0, 0, _compact ? 2 : 22);
+		// Nixie 1.12.3 (W-m2): under the title in a narrow window, where beside it View was cut off at 500 px
+		Grid.SetRow(SortFilterBar, tiny ? 1 : 0);
+		Grid.SetColumn(SortFilterBar, tiny ? 0 : 2);
+		Grid.SetColumnSpan(SortFilterBar, tiny ? 3 : 1);
+		SortFilterBar.HorizontalAlignment = tiny ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
+		SortFilterBar.Margin = tiny ? new Thickness(0, 8, 0, _compact ? 2 : 12) : new Thickness(0, 0, 0, _compact ? 2 : 22);
 		// Nixie 1.4.0 (item 15: the placeholders where the posters land): while loading the genre row keeps its height, empty
 		ChipRow.Visibility = _compact || (!ViewModel.IsLoading && ViewModel.EditorialTotal == 0) ? Visibility.Collapsed : Visibility.Visible;
 		ChipRow.MinHeight = ViewModel.IsLoading ? (double)Application.Current.Resources["NixieCompactButtonHeight"] : 0;

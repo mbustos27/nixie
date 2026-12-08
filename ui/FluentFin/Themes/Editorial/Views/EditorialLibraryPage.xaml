@@ -189,6 +189,11 @@
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
+                <!--  Nixie 1.12.3 (the window hunt's W-m2): the toolbar goes under the title in a narrow window (Layout)  -->
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
                 <StackPanel VerticalAlignment="Bottom">
                     <TextBlock
                         x:Name="TitleText"

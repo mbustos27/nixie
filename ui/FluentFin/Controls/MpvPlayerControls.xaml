@@ -657,7 +657,13 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <Grid ColumnSpacing="16">
+            <!--
+                Nixie 1.12.3 (the window hunt's W-M2): the bar folds as the window narrows (PlayerBarFold, Fold in the code): the right
+                group's buttons go into More (...) one by one, then Previous and Next, then a theme's wide sides narrow (SeekRow and
+                ButtonRow keep the seek bar at least 120 wide); FoldMask says what is folded, and each foldable button's Visibility
+                reads it.
+            -->
+            <Grid x:Name="SeekRow" ColumnSpacing="16">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
@@ -702,7 +708,10 @@
                 </Grid>
             </Grid>
 
-            <Grid Grid.Row="1" Margin="0,8,0,0">
+            <Grid
+                x:Name="ButtonRow"
+                Grid.Row="1"
+                Margin="0,8,0,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
@@ -710,6 +719,7 @@
                 </Grid.ColumnDefinitions>
 
                 <StackPanel
+                    x:Name="LeftGroup"
                     HorizontalAlignment="Left"
                     VerticalAlignment="Center"
                     Orientation="Horizontal"
@@ -772,13 +782,14 @@
                         Click="OnStatsClick"
                         Style="{StaticResource PlayerButton}"
                         ToolTipService.ToolTip="Playback stats (I)"
-                        Visibility="{x:Bind VisibleIf(Controls.ShowStatsButton), Mode=OneWay}">
+                        Visibility="{x:Bind ShownUnfolded(Controls.ShowStatsButton, FoldMask, 128), Mode=OneWay}">
                         <FontIcon FontSize="20" Glyph="&#xE9D9;" />
                     </Button>
                     <!--  end 1.6 player  -->
                 </StackPanel>
 
                 <StackPanel
+                    x:Name="CentreGroup"
                     Grid.Column="1"
                     VerticalAlignment="Center"
                     Orientation="Horizontal"
@@ -793,7 +804,7 @@
                         IsEnabled="{x:Bind Controls.CanPrevious, Mode=OneWay}"
                         Style="{StaticResource PlayerButton}"
                         ToolTipService.ToolTip="{x:Bind KeyHint(Controls.PreviousName, 'Shift+P', Controls.CanPrevious), Mode=OneWay}"
-                        Visibility="{x:Bind VisibleIf(Controls.ShowsNext), Mode=OneWay}">
+                        Visibility="{x:Bind ShownUnfolded(Controls.ShowsNext, FoldMask, 32), Mode=OneWay}">
                         <FontIcon FontSize="20" Glyph="&#xE892;" />
                     </Button>
                     <Button
@@ -803,7 +814,8 @@
                         AutomationProperties.Name="Back 10 seconds"
                         Click="OnSkipBackClick"
                         Style="{StaticResource PlayerButton}"
-                        ToolTipService.ToolTip="Back 10 seconds (J)">
+                        ToolTipService.ToolTip="Back 10 seconds (J)"
+                        Visibility="{x:Bind Unfolded(FoldMask, 256), Mode=OneWay}">
                         <!--
                             Nixie 1.12.3 (the owner: "make these consistent make it the first one"): Back 10 and Forward 10 in
                             Previous's line: one 1.5 line (Previous's as drawn), round ends, Previous's ink box in the same 20
@@ -841,7 +853,8 @@
                         AutomationProperties.Name="Forward 10 seconds"
                         Click="OnSkipForwardClick"
                         Style="{StaticResource PlayerButton}"
-                        ToolTipService.ToolTip="Forward 10 seconds (L)">
+                        ToolTipService.ToolTip="Forward 10 seconds (L)"
+                        Visibility="{x:Bind Unfolded(FoldMask, 512), Mode=OneWay}">
                         <!--
                             1.2.0 (button review P8): +10 s, as the back button and L (it was +30 s, matching no plain key).
                             Nixie 1.12.3: Back 10's arrow mirrored, the same "10" (until then a clockwise arrow, E72C, with an
@@ -862,12 +875,13 @@
                         IsEnabled="{x:Bind Controls.CanNext, Mode=OneWay}"
                         Style="{StaticResource PlayerButton}"
                         ToolTipService.ToolTip="{x:Bind KeyHint(Controls.NextToolTip, 'Shift+N', Controls.CanNext), Mode=OneWay}"
-                        Visibility="{x:Bind VisibleIf(Controls.ShowsNext), Mode=OneWay}">
+                        Visibility="{x:Bind ShownUnfolded(Controls.ShowsNext, FoldMask, 64), Mode=OneWay}">
                         <FontIcon FontSize="20" Glyph="&#xE893;" />
                     </Button>
                 </StackPanel>
 
                 <StackPanel
+                    x:Name="RightGroup"
                     Grid.Column="2"
                     HorizontalAlignment="Right"
                     VerticalAlignment="Center"
@@ -886,7 +900,8 @@
                         Click="OnSkipPartsClick"
                         IsEnabled="{x:Bind Controls.CanMarkSkipPart, Mode=OneWay}"
                         Style="{StaticResource PlayerButton}"
-                        ToolTipService.ToolTip="Skip a part every episode (Shift+S)">
+                        ToolTipService.ToolTip="Skip a part every episode (Shift+S)"
+                        Visibility="{x:Bind Unfolded(FoldMask, 1), Mode=OneWay}">
                         <FontIcon FontSize="18" Glyph="&#xE8C6;" />
                         <FlyoutBase.AttachedFlyout>
                             <Flyout
@@ -1005,7 +1020,8 @@
                         AutomationProperties.Name="Chapters, none"
                         IsEnabled="False"
                         Style="{StaticResource PlayerButton}"
-                        ToolTipService.ToolTip="No chapters">
+                        ToolTipService.ToolTip="No chapters"
+                        Visibility="{x:Bind Unfolded(FoldMask, 2), Mode=OneWay}">
                         <FontIcon FontSize="18" Glyph="&#xE8FD;" />
                         <Button.Flyout>
                             <MenuFlyout
@@ -1027,7 +1043,8 @@
                         AutomationProperties.AcceleratorKey="]"
                         AutomationProperties.Name="{x:Bind SpeedName(Controls.Speed), Mode=OneWay}"
                         Style="{StaticResource PlayerButton}"
-                        ToolTipService.ToolTip="{x:Bind SpeedToolTip(Controls.Speed), Mode=OneWay}">
+                        ToolTipService.ToolTip="{x:Bind SpeedToolTip(Controls.Speed), Mode=OneWay}"
+                        Visibility="{x:Bind Unfolded(FoldMask, 4), Mode=OneWay}">
                         <!--
                             1.2.0 (button review P10): the speed itself at every speed ("1×" too), never an icon. Nixie 1.12.3: in
                             the icons' line (Normal: SemiBold's was a third heavier than Previous's on the gate's shot)
@@ -1060,7 +1077,8 @@
                         AutomationProperties.HelpText="Auto, Original, or a lower bitrate for this video"
                         AutomationProperties.Name="{x:Bind Controls.QualityName, Mode=OneWay}"
                         Style="{StaticResource PlayerButton}"
-                        ToolTipService.ToolTip="{x:Bind Controls.QualityToolTip, Mode=OneWay}">
+                        ToolTipService.ToolTip="{x:Bind Controls.QualityToolTip, Mode=OneWay}"
+                        Visibility="{x:Bind Unfolded(FoldMask, 8), Mode=OneWay}">
                         <FontIcon FontSize="18" Glyph="&#xE713;" />
                         <Button.Flyout>
                             <Flyout
@@ -1143,7 +1161,8 @@
                         Click="OnTracksClick"
                         IsEnabled="{x:Bind Controls.HasTrackChoice, Mode=OneWay}"
                         Style="{StaticResource PlayerButton}"
-                        ToolTipService.ToolTip="{x:Bind TracksToolTip(Controls.HasTrackChoice), Mode=OneWay}">
+                        ToolTipService.ToolTip="{x:Bind TracksToolTip(Controls.HasTrackChoice), Mode=OneWay}"
+                        Visibility="{x:Bind Unfolded(FoldMask, 16), Mode=OneWay}">
                         <FontIcon FontSize="18" Glyph="&#xE8BD;" />
                         <Button.Flyout>
                             <Flyout
@@ -1297,6 +1316,29 @@
                                     </StackPanel>
                                 </Grid>
                             </Flyout>
+                        </Button.Flyout>
+                    </Button>
+                    <!--
+                        Nixie 1.12.3 (the window hunt's W-M2): More (...), there while anything is folded: the folded buttons as its items, in
+                        the bar's order; an item that opened a menu or a sheet opens it here (Chapters, Speed, Quality, Audio and subtitles,
+                        Skip a part every episode). Built as it opens (OnMoreMenuOpening), so it always says what is folded now.
+                    -->
+                    <Button
+                        x:Name="MoreButton"
+                        AllowFocusOnInteraction="False"
+                        AutomationProperties.Name="More"
+                        Style="{StaticResource PlayerButton}"
+                        ToolTipService.ToolTip="More"
+                        Visibility="Collapsed">
+                        <FontIcon FontSize="18" Glyph="&#xE712;" />
+                        <Button.Flyout>
+                            <MenuFlyout
+                                x:Name="MoreMenu"
+                                Closed="OnMenuClosed"
+                                MenuFlyoutPresenterStyle="{StaticResource PlayerMenuPresenter}"
+                                Opened="OnMenuOpened"
+                                Opening="OnMoreMenuOpening"
+                                Placement="TopEdgeAlignedRight" />
                         </Button.Flyout>
                     </Button>
                     <Button

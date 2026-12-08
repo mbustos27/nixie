@@ -493,7 +493,134 @@ public sealed class PlayerKeyRouterTests
 		Assert.True(ask < keys.IndexOf("var decision = Decide(", StringComparison.Ordinal));
 		var controls = File.ReadAllText(Path.Combine(RepoRoot, "FluentFin", "Controls", "MpvPlayerControls.xaml.cs"));
 		Assert.Contains("PlayerKeyRouter.PromptRow(controls.IsCountingDown, controls.IsNextPromptVisible, controls.IsSkipVisible)", controls);
-		Assert.Contains("PlayerKeyRouter.PromptPad(originalKey, at, row, repeat)", controls);
+		// Nixie 1.12.3 (the window stream): the card above it is a second row, by the same rule (PromptsPad)
+		Assert.Contains("PlayerKeyRouter.SuggestionRow(controls.IsSuggestionVisible, controls.IsNeverOffered)", controls);
+		Assert.Contains("PlayerKeyRouter.PromptsPad(originalKey, onCard, at, card, pills, repeat)", controls);
+	}
+
+	/// <summary>
+	/// Nixie 1.12.3 (the buttons stream's finding): a gamepad never reached "Skip this every episode?", the card above the prompts.
+	/// It is a second row by the prompts' rule: Up from the player lands on the prompts as before, or on the card's Yes when only the
+	/// card shows (never on Never for this show); Up from the prompts goes up to the card's Yes; Down from the card comes back to the
+	/// prompts' landing, or to the player with none; Left and Right stay on the row; A presses; a held A presses once.
+	/// </summary>
+	[Fact]
+	public void The_DPad_reaches_skip_this_every_episode_above_the_prompts()
+	{
+		const int DPadUp = 0xCB, DPadDown = 0xCC, DPadLeft = 0xCD, DPadRight = 0xCE, GamepadA = 0xC3, StickUp = 0xD3;
+		const int Player = PlayerKeyRouter.PromptPadPlayer, Elsewhere = PlayerKeyRouter.PromptPadElsewhere;
+		static PromptPadMove To(int stop) => new(PromptPadAction.Focus, stop);
+		var stay = new PromptPadMove(PromptPadAction.Stay);
+
+		Assert.Empty(PlayerKeyRouter.SuggestionRow(shown: false, never: true));
+		Assert.Equal([PromptStop.SuggestionYes, PromptStop.SuggestionNotNow], PlayerKeyRouter.SuggestionRow(shown: true, never: false));
+		Assert.Equal([PromptStop.SuggestionYes, PromptStop.SuggestionNotNow, PromptStop.SuggestionNever], PlayerKeyRouter.SuggestionRow(shown: true, never: true));
+
+		var card = PlayerKeyRouter.SuggestionRow(shown: true, never: true);
+		var none = PlayerKeyRouter.PromptRow(keepWatching: false, next: false, skip: false);
+		var skip = PlayerKeyRouter.PromptRow(keepWatching: false, next: false, skip: true);
+
+		// the card alone (the Skip pill gone after Escape twice): Up and the stick's Up land on Yes, not Never
+		Assert.Equal((true, To(0)), PlayerKeyRouter.PromptsPad(DPadUp, false, Player, card, none));
+		Assert.Equal((true, To(0)), PlayerKeyRouter.PromptsPad(StickUp, false, Player, card, none));
+		// along it and stopping at its ends; Down back to the player; A presses, once when held
+		Assert.Equal((true, To(1)), PlayerKeyRouter.PromptsPad(DPadRight, true, 0, card, none));
+		Assert.Equal((true, To(2)), PlayerKeyRouter.PromptsPad(DPadRight, true, 1, card, none));
+		Assert.Equal((true, stay), PlayerKeyRouter.PromptsPad(DPadRight, true, 2, card, none));
+		Assert.Equal((true, stay), PlayerKeyRouter.PromptsPad(DPadLeft, true, 0, card, none));
+		Assert.Equal((true, new PromptPadMove(PromptPadAction.ToPlayer)), PlayerKeyRouter.PromptsPad(DPadDown, true, 1, card, none));
+		Assert.Equal((true, new PromptPadMove(PromptPadAction.Press, 1)), PlayerKeyRouter.PromptsPad(GamepadA, true, 1, card, none));
+		Assert.Equal((true, stay), PlayerKeyRouter.PromptsPad(GamepadA, true, 1, card, none, repeat: true));
+
+		// both: Up from the player lands on the prompts as before; Up from them goes up to the card; Down from the card comes back
+		Assert.Equal((false, To(0)), PlayerKeyRouter.PromptsPad(DPadUp, false, Player, card, skip));
+		Assert.Equal((true, To(0)), PlayerKeyRouter.PromptsPad(DPadUp, false, 0, card, skip));
+		Assert.Equal((true, To(0)), PlayerKeyRouter.PromptsPad(DPadUp, false, 1, card, skip));
+		Assert.Equal((false, To(0)), PlayerKeyRouter.PromptsPad(DPadDown, true, 2, card, skip));
+		// with no card, Up on the prompts does nothing, as before
+		Assert.Equal((false, stay), PlayerKeyRouter.PromptsPad(DPadUp, false, 0, [], skip));
+
+		// from a bar's button, the seek bar or a list: not the prompts' (the bars' rule has it)
+		foreach (var key in new[] { DPadUp, DPadDown, DPadLeft, DPadRight, GamepadA })
+		{
+			Assert.Equal(PromptPadMove.None, PlayerKeyRouter.PromptsPad(key, false, Elsewhere, card, skip).Move);
+			Assert.Equal(PromptPadMove.None, PlayerKeyRouter.PromptsPad(key, false, Player, [], []).Move);
+		}
+	}
+
+	/// <summary>
+	/// Nixie 1.12.3 (the window hunt's W-M3): a gamepad alone reached nothing on the bars but Play/Pause (WinUI hands the D-pad to the
+	/// page as the arrows, which seek and change the volume). By the press's original key: from the player any direction shows the bars
+	/// and puts the keyboard on Play/Pause; on a button it moves along them; on the seek bar Up and Down move off it and Left and Right
+	/// stay the seek; A on a button is the button's own press. The keyboard's arrows and Space are never these moves.
+	/// </summary>
+	[Fact]
+	public void The_DPad_moves_along_the_bars()
+	{
+		const int DPadUp = 0xCB, DPadDown = 0xCC, DPadLeft = 0xCD, DPadRight = 0xCE, GamepadA = 0xC3, GamepadB = 0xC4;
+		const int StickUp = 0xD3, StickDown = 0xD4, StickRight = 0xD5, StickLeft = 0xD6;
+
+		Assert.Equal(DPadUp, PlayerKeyRouter.PadKey(StickUp));
+		Assert.Equal(DPadDown, PlayerKeyRouter.PadKey(StickDown));
+		Assert.Equal(DPadLeft, PlayerKeyRouter.PadKey(StickLeft));
+		Assert.Equal(DPadRight, PlayerKeyRouter.PadKey(StickRight));
+		Assert.Equal(GamepadA, PlayerKeyRouter.PadKey(GamepadA));
+		Assert.Equal(PadDirection.Left, PlayerKeyRouter.DirectionOf(StickLeft));
+		Assert.Equal(PadDirection.None, PlayerKeyRouter.DirectionOf(Left));
+
+		var pads = new[] { (DPadUp, PadDirection.Up), (DPadDown, PadDirection.Down), (DPadLeft, PadDirection.Left), (DPadRight, PadDirection.Right), (StickRight, PadDirection.Right) };
+		foreach (var (key, direction) in pads)
+		{
+			Assert.Equal(new BarPadMove(BarPadAction.ToBar, direction), PlayerKeyRouter.BarPad(key, PlayerFocus.Player));
+			Assert.Equal(new BarPadMove(BarPadAction.Move, direction), PlayerKeyRouter.BarPad(key, PlayerFocus.Button));
+			Assert.Equal(BarPadMove.None, PlayerKeyRouter.BarPad(key, PlayerFocus.List));
+			Assert.Equal(BarPadMove.None, PlayerKeyRouter.BarPad(key, PlayerFocus.TextInput));
+			Assert.Equal(BarPadMove.None, PlayerKeyRouter.BarPad(key, PlayerFocus.Modal));
+		}
+
+		// the seek bar: Up and Down off it, Left and Right still the seek
+		Assert.Equal(new BarPadMove(BarPadAction.Move, PadDirection.Up), PlayerKeyRouter.BarPad(DPadUp, PlayerFocus.SeekBar));
+		Assert.Equal(new BarPadMove(BarPadAction.Move, PadDirection.Down), PlayerKeyRouter.BarPad(DPadDown, PlayerFocus.SeekBar));
+		Assert.Equal(BarPadMove.None, PlayerKeyRouter.BarPad(DPadLeft, PlayerFocus.SeekBar));
+		Assert.Equal(BarPadMove.None, PlayerKeyRouter.BarPad(DPadRight, PlayerFocus.SeekBar));
+
+		// A on a button presses that button; from the player it stays play and pause (the router's Space)
+		Assert.Equal(new BarPadMove(BarPadAction.ToElement), PlayerKeyRouter.BarPad(GamepadA, PlayerFocus.Button));
+		Assert.Equal(BarPadMove.None, PlayerKeyRouter.BarPad(GamepadA, PlayerFocus.Player));
+		Assert.Equal(BarPadMove.None, PlayerKeyRouter.BarPad(GamepadA, PlayerFocus.SeekBar));
+
+		// the keyboard's own keys, and B (the page's), are never these moves
+		foreach (var key in new[] { Left, Right, Up, Down, Space, Enter, Escape, Tab, GamepadB })
+		{
+			foreach (var focus in Enum.GetValues<PlayerFocus>())
+			{
+				Assert.Equal(BarPadMove.None, PlayerKeyRouter.BarPad(key, focus));
+			}
+		}
+
+		// the page asks the bars after the prompts and before the router
+		var keys = File.ReadAllText(Path.Combine(RepoRoot, "FluentFin", "Controls", "MpvPlayerKeys.cs"));
+		var prompts = keys.IndexOf("view.MovePromptByPad((int)e.OriginalKey", StringComparison.Ordinal);
+		var bars = keys.IndexOf("view.MoveOnBarsByPad((int)e.OriginalKey, focus)", StringComparison.Ordinal);
+		Assert.True(prompts > 0 && bars > prompts);
+		Assert.True(bars < keys.IndexOf("var decision = Decide(", StringComparison.Ordinal));
+	}
+
+	/// <summary>
+	/// Nixie 1.12.3 (the window hunt's W-M3): the gamepad's shoulders seek 10 seconds and its triggers change the volume, so a
+	/// viewer on the bars (where the D-pad moves the keyboard) can still seek and turn it up.
+	/// </summary>
+	[Fact]
+	public void The_shoulders_seek_and_the_triggers_change_the_volume()
+	{
+		Assert.Equal(MpvControlsAction.SeekBackLong, MpvControlsViewModel.ActionFor(0xC8, false, false, false));
+		Assert.Equal(MpvControlsAction.SeekForwardLong, MpvControlsViewModel.ActionFor(0xC7, false, false, false));
+		Assert.Equal(MpvControlsAction.VolumeDown, MpvControlsViewModel.ActionFor(0xC9, false, false, false));
+		Assert.Equal(MpvControlsAction.VolumeUp, MpvControlsViewModel.ActionFor(0xCA, false, false, false));
+		// held, they repeat as the arrows do; from a list they are still the player's (not a list key)
+		Assert.Equal(new PlayerKeyDecision(PlayerKeyRoute.Player, MpvControlsAction.SeekForwardLong),
+			PlayerKeyRouter.Route(0xC7, false, false, false, repeat: true, videoShown: true, PlayerFocus.List));
+		Assert.Equal(PlayerKeyDecision.Element, PlayerKeyRouter.Route(0xCA, false, false, false, false, videoShown: true, PlayerFocus.TextInput));
 	}
 
 	private static string RepoRoot { get; } = FindRepoRoot();

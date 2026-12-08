@@ -87,7 +87,7 @@
                     MaxLines="2"
                     TextTrimming="CharacterEllipsis"
                     TextWrapping="Wrap" />
-                <StackPanel Margin="0,8,0,0" Orientation="Horizontal" Spacing="12">
+                <StackPanel x:Name="Actions" Margin="0,8,0,0" HorizontalAlignment="Left" Orientation="Horizontal" Spacing="12">
                     <Button x:Name="PlayButton" Click="Play_Click" Style="{StaticResource NixiePrimaryButtonStyle}">
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <FontIcon FontSize="14" Glyph="&#xE768;" />

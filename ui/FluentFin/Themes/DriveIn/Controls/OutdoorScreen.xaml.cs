@@ -66,6 +66,14 @@ public sealed partial class OutdoorScreen : UserControl
 			_timer.Stop();
 		};
 		SizeChanged += (_, e) => _decodeWidth = (int)Math.Clamp(Math.Round(e.NewSize.Width * (XamlRoot?.RasterizationScale ?? 1) / 160) * 160, 640, 1920);
+		// Nixie 1.12.3 (the window hunt's W-m2): the pager clear of the buttons
+		if (Words.Parent is FrameworkElement screen)
+		{
+			screen.SizeChanged += (_, _) => FitPager();
+		}
+
+		Actions.SizeChanged += (_, _) => FitPager();
+		SlideControls.SizeChanged += (_, _) => FitPager();
 		ApplySize();
 	}
 
@@ -102,6 +110,31 @@ public sealed partial class OutdoorScreen : UserControl
 		OverviewText.Visibility = wide && OverviewText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 		FavoriteButton.Visibility = wide ? Visibility.Visible : Visibility.Collapsed;
 		SlideControls.Margin = wide ? new Thickness(0, 0, 20, 22) : new Thickness(0, 0, 12, 14);
+		_wordsBottom = Words.Margin.Bottom;
+		FitPager();
+	}
+
+	/// <summary>The words' bottom margin as <see cref="ApplySize"/> sets it.</summary>
+	private double _wordsBottom;
+
+	/// <summary>
+	/// Nixie 1.12.3 (the window hunt's W-m2): at 500 px the pager lay over the time left and More info. When the buttons would reach
+	/// it, the words stand above it (HeroLayout.PagerBelow).
+	/// </summary>
+	private void FitPager()
+	{
+		if (App.IsClosing || _wordsBottom <= 0 || Words.Parent is not FrameworkElement screen)
+		{
+			return;
+		}
+
+		var pager = SlideControls.Visibility == Visibility.Visible ? SlideControls.ActualWidth : 0;
+		var below = HeroLayout.PagerBelow(screen.ActualWidth, Words.Margin.Left, Actions.ActualWidth, pager, SlideControls.Margin.Right);
+		var bottom = HeroLayout.WordsBottom(_wordsBottom, below, SlideControls.Margin.Bottom, SlideControls.ActualHeight);
+		if (Words.Margin.Bottom != bottom)
+		{
+			Words.Margin = new Thickness(Words.Margin.Left, Words.Margin.Top, Words.Margin.Right, bottom);
+		}
 	}
 
 	private void ApplyHighContrast()

@@ -88,7 +88,7 @@
                             <ctk:Case IsDefault="True">
                                 <!--  1.2.0: plain labels (TrackLabels: "English (5.1)"), chosen by place; Media info keeps the codecs  -->
                                 <ComboBox
-                                    MinWidth="360"
+                                    MinWidth="200"
                                     MaxWidth="720"
                                     HorizontalAlignment="Left"
                                     AutomationProperties.Name="Audio"
@@ -107,7 +107,7 @@
                         <ComboBox
                             Grid.Row="2"
                             Grid.Column="1"
-                            MinWidth="360"
+                            MinWidth="200"
                             MaxWidth="720"
                             HorizontalAlignment="Left"
                             AutomationProperties.Name="Subtitle"

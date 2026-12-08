@@ -65,6 +65,47 @@ public enum PromptStop
 
 	/// <summary>The Skip pill's X.</summary>
 	SkipX,
+
+	/// <summary>Nixie 1.12.3 (the window stream): "Skip this every episode?"'s Yes (Save to Silo when it asks that).</summary>
+	SuggestionYes,
+
+	/// <summary>Its Not now.</summary>
+	SuggestionNotNow,
+
+	/// <summary>Its Never for this show (not when it asks about Silo).</summary>
+	SuggestionNever,
+}
+
+/// <summary>Nixie 1.12.3 (the window hunt's W-M3): a gamepad's direction, from its D-pad or its left stick.</summary>
+public enum PadDirection
+{
+	None,
+	Up,
+	Down,
+	Left,
+	Right,
+}
+
+/// <summary>Nixie 1.12.3 (the window hunt's W-M3): what a gamepad's press does on the player's bars (<see cref="PlayerKeyRouter.BarPad"/>).</summary>
+public enum BarPadAction
+{
+	/// <summary>Not the bars': the press goes on to the prompts' rule and then the router.</summary>
+	None,
+
+	/// <summary>The bars show and the keyboard goes onto Play/Pause.</summary>
+	ToBar,
+
+	/// <summary>The keyboard moves to the nearest control of the player in <see cref="BarPadMove.Direction"/> (none there: it stays).</summary>
+	Move,
+
+	/// <summary>The focused control's own: A on a button presses it (WinUI hands A on as Space, which the router would make play and pause).</summary>
+	ToElement,
+}
+
+/// <summary>Nixie 1.12.3: a gamepad's press on the bars.</summary>
+public readonly record struct BarPadMove(BarPadAction Action, PadDirection Direction = PadDirection.None)
+{
+	public static BarPadMove None { get; } = new(BarPadAction.None);
 }
 
 /// <summary>Nixie 1.12.3: what a gamepad's press does around the prompts (<see cref="PlayerKeyRouter.PromptPad"/>).</summary>
@@ -177,6 +218,100 @@ public static class PlayerKeyRouter
 
 	private const int GamepadA = 0xC3, GamepadDPadUp = 0xCB, GamepadDPadDown = 0xCC, GamepadDPadLeft = 0xCD, GamepadDPadRight = 0xCE;
 
+	/// <summary>The left stick's directions (Windows.System.VirtualKey.GamepadLeftThumbstickUp and on).</summary>
+	private const int StickUp = 0xD3, StickDown = 0xD4, StickRight = 0xD5, StickLeft = 0xD6;
+
+	/// <summary>Nixie 1.12.3: a press of the left stick as the D-pad's (WinUI moves the focus with either); any other key as it is.</summary>
+	public static int PadKey(int originalKey) => originalKey switch
+	{
+		StickUp => GamepadDPadUp,
+		StickDown => GamepadDPadDown,
+		StickLeft => GamepadDPadLeft,
+		StickRight => GamepadDPadRight,
+		_ => originalKey,
+	};
+
+	/// <summary>Nixie 1.12.3: the direction of a D-pad or left-stick press (<see cref="PadDirection.None"/> for any other key).</summary>
+	public static PadDirection DirectionOf(int originalKey) => PadKey(originalKey) switch
+	{
+		GamepadDPadUp => PadDirection.Up,
+		GamepadDPadDown => PadDirection.Down,
+		GamepadDPadLeft => PadDirection.Left,
+		GamepadDPadRight => PadDirection.Right,
+		_ => PadDirection.None,
+	};
+
+	/// <summary>
+	/// Nixie 1.12.3 (the window hunt's W-M3): a gamepad on the player's bars, after the prompts' rule (<see cref="PromptsPad"/>). WinUI
+	/// hands a D-pad press to the page as an arrow, so in 1.12.2 the D-pad seeked and changed the volume and never moved the keyboard:
+	/// with a gamepad alone nothing on the bars but Play/Pause could be reached. Now, by the press's original key (the keyboard's own
+	/// arrows stay the router's): from the player, any direction shows the bars and puts the keyboard on Play/Pause; on a button of the
+	/// bars, the D-pad moves to the nearest control that way (Back above, the prompts, the More menu, Full screen...); on the seek bar,
+	/// Up and Down move off it and Left and Right seek, as the arrows do there. A on a button presses that button (WinUI hands A on as
+	/// Space, which the router makes play and pause). In a list, menu or text box the press is theirs. The shoulders seek and the
+	/// triggers change the volume (<see cref="MpvControlsViewModel.ActionFor"/>).
+	/// </summary>
+	public static BarPadMove BarPad(int originalKey, PlayerFocus focus)
+	{
+		if (originalKey == GamepadA)
+		{
+			return focus == PlayerFocus.Button ? new BarPadMove(BarPadAction.ToElement) : BarPadMove.None;
+		}
+
+		var direction = DirectionOf(originalKey);
+		if (direction == PadDirection.None)
+		{
+			return BarPadMove.None;
+		}
+
+		return focus switch
+		{
+			PlayerFocus.Player => new BarPadMove(BarPadAction.ToBar, direction),
+			PlayerFocus.Button => new BarPadMove(BarPadAction.Move, direction),
+			PlayerFocus.SeekBar when direction is PadDirection.Up or PadDirection.Down => new BarPadMove(BarPadAction.Move, direction),
+			_ => BarPadMove.None,
+		};
+	}
+
+	/// <summary>Nixie 1.12.3: "Skip this every episode?"'s buttons as they show (Never only when it is offered).</summary>
+	public static IReadOnlyList<PromptStop> SuggestionRow(bool shown, bool never) =>
+		!shown ? [] : never ? [PromptStop.SuggestionYes, PromptStop.SuggestionNotNow, PromptStop.SuggestionNever] : [PromptStop.SuggestionYes, PromptStop.SuggestionNotNow];
+
+	/// <summary>
+	/// Nixie 1.12.3 (the buttons stream's finding: a gamepad never reached "Skip this every episode?"): the prompts' rule
+	/// (<see cref="PromptPad"/>) over two rows, the card above the prompts' row as drawn. Up from the player lands on the prompts' row as
+	/// before, or on the card's Yes when only the card shows; Up from the prompts' row goes to the card's Yes; Down from the card goes to
+	/// the prompts' row (its landing), or to the player when there is none; Left and Right move along the row the keyboard is on, and A
+	/// presses its button. <paramref name="onCard"/>: <paramref name="at"/> indexes <paramref name="card"/> rather than
+	/// <paramref name="pills"/> (when it is a stop). The result's OnCard says which row its stop indexes.
+	/// </summary>
+	public static (bool OnCard, PromptPadMove Move) PromptsPad(int originalKey, bool onCard, int at, IReadOnlyList<PromptStop> card, IReadOnlyList<PromptStop> pills, bool repeat = false)
+	{
+		var key = PadKey(originalKey);
+		if (at < 0)
+		{
+			if (pills.Count > 0)
+			{
+				return (false, PromptPad(key, at, pills, repeat));
+			}
+
+			var move = PromptPad(key, at, card, repeat);
+			// the card's landing is its Yes, never Never for this show
+			return (true, move.Action == PromptPadAction.Focus ? new PromptPadMove(PromptPadAction.Focus, 0) : move);
+		}
+
+		if (!onCard)
+		{
+			return key == GamepadDPadUp && card.Count > 0
+				? (true, new PromptPadMove(PromptPadAction.Focus, 0))
+				: (false, PromptPad(key, at, pills, repeat));
+		}
+
+		return key == GamepadDPadDown && pills.Count > 0
+			? (false, new PromptPadMove(PromptPadAction.Focus, PromptLanding(pills)))
+			: (true, PromptPad(key, at, card, repeat));
+	}
+
 	/// <summary><see cref="PromptPad"/>'s place for the keyboard on the player itself (<see cref="PlayerFocus.Player"/>).</summary>
 	public const int PromptPadPlayer = -1;
 
@@ -239,6 +374,7 @@ public static class PlayerKeyRouter
 	/// </summary>
 	public static PromptPadMove PromptPad(int originalKey, int at, IReadOnlyList<PromptStop> row, bool repeat = false)
 	{
+		originalKey = PadKey(originalKey); // 1.12.3: the left stick as the D-pad
 		if (row.Count == 0 || at < PromptPadPlayer || at >= row.Count)
 		{
 			return PromptPadMove.None;

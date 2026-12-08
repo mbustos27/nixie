@@ -32,6 +32,7 @@ public sealed partial class MpvPlayerControls : UserControl
 	public MpvPlayerControls()
 	{
 		InitializeComponent();
+		HookFold(); // Nixie 1.12.3 (the window hunt's W-M2): the bar folds as the window narrows
 		Loaded += (_, _) =>
 		{
 			StartTick();
@@ -107,6 +108,7 @@ public sealed partial class MpvPlayerControls : UserControl
 			self.PlaceSkipButton();
 			self.RefreshChapters();
 			self.SettleBarsLater(); // 1.7.4: the new controls' bars, once their fade is over
+			self.QueueFold(); // Nixie 1.12.3
 		}
 
 		self.HookSkipRules(e.OldValue as MpvControlsViewModel, e.NewValue as MpvControlsViewModel); // 1.6 skip
@@ -160,6 +162,12 @@ public sealed partial class MpvPlayerControls : UserControl
 			RefreshChapters();
 		}
 
+		// Nixie 1.12.3 (the window hunt's W-M2): Previous and Next (a queue) and the stats button (Settings) change what the bar holds
+		if (e.PropertyName is nameof(MpvControlsViewModel.ShowsNext) or nameof(MpvControlsViewModel.ShowStatsButton))
+		{
+			QueueFold();
+		}
+
 		if (e.PropertyName == nameof(MpvControlsViewModel.CursorHidden))
 		{
 			UpdateCursor();
@@ -198,7 +206,9 @@ public sealed partial class MpvPlayerControls : UserControl
 		else if (XamlRoot is not null && FocusManager.GetFocusedElement(XamlRoot) is DependencyObject focused
 			&& (e.PropertyName == nameof(MpvControlsViewModel.IsSkipVisible) && Controls is { IsSkipVisible: true } && IsWithin(focused, SkipGroup) // 1.12.3: its X too
 				|| e.PropertyName == nameof(MpvControlsViewModel.IsNextPromptVisible) && Controls is { IsNextPromptVisible: true } && IsWithin(focused, NextPill)
-				|| e.PropertyName == nameof(MpvControlsViewModel.IsCountingDown) && Controls is { IsCountingDown: true } && IsWithin(focused, CancelNextButton)))
+				|| e.PropertyName == nameof(MpvControlsViewModel.IsCountingDown) && Controls is { IsCountingDown: true } && IsWithin(focused, CancelNextButton)
+				// Nixie 1.12.3: "Skip this every episode?", which a gamepad reaches now, answered with the keyboard on it
+				|| e.PropertyName == nameof(MpvControlsViewModel.IsSuggestionVisible) && Controls is { IsSuggestionVisible: true } && IsWithin(focused, SkipSuggestionCard)))
 		{
 			// 1.2.0: the Next pill likewise (pressed: the next item starts, and it is not near its end)
 			// the Skip button is about to go with the focus on it (the keyboard's, or the click's): the player takes it now,
@@ -849,6 +859,7 @@ public sealed partial class MpvPlayerControls : UserControl
 	{
 		ReportBottomBar();
 		PlaceSkipButton();
+		QueueFold(); // Nixie 1.12.3: the times' and a theme's widths as drawn
 	}
 
 	// -- the Skip button's place -----------------------------------------------------------------------------------------
@@ -1329,15 +1340,27 @@ public sealed partial class MpvPlayerControls : UserControl
 			return false;
 		}
 
-		var row = PlayerKeyRouter.PromptRow(controls.IsCountingDown, controls.IsNextPromptVisible, controls.IsSkipVisible);
+		var pills = PlayerKeyRouter.PromptRow(controls.IsCountingDown, controls.IsNextPromptVisible, controls.IsSkipVisible);
+		// Nixie 1.12.3: "Skip this every episode?" above them, a row of its own (PlayerKeyRouter.PromptsPad)
+		var card = PlayerKeyRouter.SuggestionRow(controls.IsSuggestionVisible, controls.IsNeverOffered);
 		var focused = XamlRoot is null ? null : FocusManager.GetFocusedElement(XamlRoot) as DependencyObject;
 		var at = PlayerKeyRouter.PromptPadElsewhere;
-		for (var i = 0; i < row.Count && focused is not null; i++)
+		var onCard = false;
+		for (var i = 0; i < pills.Count && focused is not null; i++)
 		{
-			if (IsWithin(focused, PromptButton(row[i])))
+			if (IsWithin(focused, PromptButton(pills[i])))
 			{
 				at = i;
 				break;
+			}
+		}
+
+		for (var i = 0; at < 0 && i < card.Count && focused is not null; i++)
+		{
+			if (IsWithin(focused, PromptButton(card[i])))
+			{
+				at = i;
+				onCard = true;
 			}
 		}
 
@@ -1346,7 +1369,8 @@ public sealed partial class MpvPlayerControls : UserControl
 			at = PlayerKeyRouter.PromptPadPlayer;
 		}
 
-		var move = PlayerKeyRouter.PromptPad(originalKey, at, row, repeat);
+		var (toCard, move) = PlayerKeyRouter.PromptsPad(originalKey, onCard, at, card, pills, repeat);
+		var row = toCard ? card : pills;
 		switch (move.Action)
 		{
 			case PromptPadAction.Focus:
@@ -1369,6 +1393,9 @@ public sealed partial class MpvPlayerControls : UserControl
 		PromptStop.KeepWatching => CancelNextButton,
 		PromptStop.Next => NextPill,
 		PromptStop.Skip => SkipSegmentButton,
+		PromptStop.SuggestionYes => SkipSuggestionYes,
+		PromptStop.SuggestionNotNow => SkipSuggestionNotNow,
+		PromptStop.SuggestionNever => SkipSuggestionNever,
 		_ => SkipHideButton,
 	};
 
@@ -1385,6 +1412,16 @@ public sealed partial class MpvPlayerControls : UserControl
 				break;
 			case PromptStop.Skip:
 				_ = Controls?.SkipSegment();
+				break;
+			// Nixie 1.12.3: the card's buttons, as their clicks (Save to Silo keeps its 600 ms guard: AnswerSuggestion)
+			case PromptStop.SuggestionYes:
+				_ = Controls?.AnswerSuggestion(SkipRuleWords.Yes);
+				break;
+			case PromptStop.SuggestionNotNow:
+				_ = Controls?.AnswerSuggestion(SkipRuleWords.NotNow);
+				break;
+			case PromptStop.SuggestionNever:
+				_ = Controls?.AnswerSuggestion(SkipRuleWords.Never);
 				break;
 			default:
 				HideSkip();

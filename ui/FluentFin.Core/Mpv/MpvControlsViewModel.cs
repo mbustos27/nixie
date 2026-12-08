@@ -1881,6 +1881,8 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		public const int Back = 0x08, X = 0x58, Z = 0x5A, OpenBracket = 0xDB, CloseBracket = 0xDD;
 		/// <summary>1.6 player: I, the Playback stats (mpv's own stats key).</summary>
 		public const int I = 0x49;
+		/// <summary>Nixie 1.12.3: a gamepad's shoulders and triggers (WinUI hands them on as themselves).</summary>
+		public const int GamepadRightShoulder = 0xC7, GamepadLeftShoulder = 0xC8, GamepadLeftTrigger = 0xC9, GamepadRightTrigger = 0xCA;
 	}
 
 	/// <summary>The key map (pure): which action a key and its modifiers mean, null for none of the player's.</summary>
@@ -1929,6 +1931,12 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 			Keys.Z when !control && !shift => MpvControlsAction.SubtitleEarlier,
 			Keys.X when !control && !shift => MpvControlsAction.SubtitleLater,
 			Keys.I when !control && !shift => MpvControlsAction.TogglePlaybackStats, // 1.6 player
+			// Nixie 1.12.3 (the window hunt's W-M3): the D-pad moves on the bars now (PlayerKeyRouter.BarPad), so a gamepad seeks with
+			// its shoulders (10 s, as J and L) and changes the volume with its triggers
+			Keys.GamepadLeftShoulder when !control && !shift => MpvControlsAction.SeekBackLong,
+			Keys.GamepadRightShoulder when !control && !shift => MpvControlsAction.SeekForwardLong,
+			Keys.GamepadLeftTrigger when !control && !shift => MpvControlsAction.VolumeDown,
+			Keys.GamepadRightTrigger when !control && !shift => MpvControlsAction.VolumeUp,
 			_ => null,
 		};
 	}

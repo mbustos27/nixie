@@ -71,4 +71,55 @@
         Minutes  = 6
         Fails173 = 'none off-screen (the hunt, W-M4, reasoned: both monitors here are 96 dpi): a guard for the click-through areas, which a DPI change now sets again (ScaleWatch; WindowKeptTests fails without it)'
     }
+    @{
+        Id       = 'window-bars'
+        Class    = 6
+        Owner    = 'window'
+        What     = 'the player''s bars, maximised (nothing in More) and at 1280 x 720, 1100 x 700, the left half and the bottom-right quarter (snap rectangles), 800 x 600, 640 x 520, 500 x 500 and 500 x 400: Back, the seek bar, the volume, Play/Pause and Full screen always there; every control inside the window, no two overlapping, each the control hit at its own centre (not clipped, not under another: Cinematic''s tabs never over Back); the seek bar 120 px or more; every action (Skip parts, Chapters, Speed, Quality, Audio and subtitles, Previous and Next, the 10-second buttons) on the bar or in More; More''s Speed opens the speed menu and nothing else happens'
+        Kind     = 'then'
+        Then     = 'tools\gate\checks\8-window.ps1'
+        Steps    = 'season,play'
+        SignIn   = 'quickconnect'
+        Settings = @()
+        Env      = @{ G4_PARTS = 'bars' }
+        Themes   = 'all'
+        Sizes    = 'none'
+        Dev      = $true    # the pointer hook (the bars up, More''s clicks)
+        Minutes  = 7
+        Fails173 = '862d5846 (the hunt, W-M2): no narrow layout: at the half and quarter snaps Skip parts is gone in Drive-in and Cinematic, from 800 px Chapters, Speed and Quality go, at 500 px Drive-in has no seek bar and Cinematic no volume or full screen, its tabs over Back; the revert check: wip/1122-window with the fold (FoldMask) never set'
+    }
+    @{
+        Id       = 'window-gamepad'
+        Class    = 6
+        Owner    = 'window'
+        What     = 'in the player at 960 x 600 with a gamepad alone: from the player the D-pad shows the bars with the keyboard on Play/Pause (no seek); the D-pad walks the bar to Full screen, back to the volume and up to the player''s Back, and down again, never seeking; A on Forward 10 seconds presses it (not play and pause); LB and RB seek 10 s, LT and RT the volume; "Skip this every episode?" is reached by Up and answered by A; B leaves full screen as Esc; B takes the keyboard off the bars, then leaves the player'
+        Kind     = 'then'
+        Then     = 'tools\gate\checks\8-window.ps1'
+        Steps    = 'season,play'
+        SignIn   = 'quickconnect'
+        Settings = @()
+        Env      = @{ G4_PARTS = 'gamepad' }
+        Themes   = 'all'
+        Sizes    = 'none'
+        Dev      = $true    # the pointer hook (the keyboard on the player)
+        Minutes  = 6
+        Fails173 = '862d5846 (the hunt, W-M3): the D-pad seeks and changes the volume, the keyboard never leaves Play/Pause, A plays and pauses, B neither leaves full screen nor the player, "Skip this every episode?" out of reach; the revert check: wip/1122-window with MpvPlayerKeys'' bar step and VideoPlayerPage''s OnGamepadB out'
+    }
+    @{
+        Id       = 'window-pages'
+        Class    = 5
+        Owner    = 'window'
+        What     = 'the film page, Home and a library at 1280 x 720, the left half, the bottom-right quarter and 500 x 500: the film page''s Audio and Subtitle choosers (and Editorial''s Trailer, Watched, Favourite and More) inside the window''s width; Home''s hero pager clear of its buttons; a library''s Sort, its direction, Filter and View all shown, inside and apart'
+        Kind     = 'then'
+        Then     = 'tools\gate\checks\8-window.ps1'
+        Steps    = 'season,play'
+        SignIn   = 'quickconnect'
+        Settings = @()
+        Env      = @{ G4_PARTS = 'pages' }
+        Themes   = 'all'
+        Sizes    = 'none'
+        Dev      = $true    # the player's keys (out of it to the pages)
+        Minutes  = 6
+        Fails173 = '862d5846 (the hunt, W-m2): at 500 x 500 the choosers end past the window''s edge (MinWidth 360), Home''s pager lies over More info (Classic, Drive-in, Cinematic), a library''s Filter is cut and View gone (Classic, Drive-in, Editorial), Editorial''s film page hides Watched, Favourite and More'
+    }
 ) }

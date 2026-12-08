@@ -115,6 +115,16 @@ public static class LibraryBrowse
 	/// <summary>The Filter button's words: "Filter", or "Filter (2)" with two on.</summary>
 	public static string FilterText(int active) => active > 0 ? $"Filter ({active})" : "Filter";
 
+	/// <summary>Below this window width (DIPs) the library toolbar is compact (<see cref="CompactToolbar"/>).</summary>
+	public const double CompactToolbarBelow = 720;
+
+	/// <summary>
+	/// Nixie 1.12.3 (the window hunt's W-m2): in a window under <see cref="CompactToolbarBelow"/> wide, Sort shows its icon alone
+	/// (its name and tooltip still say the order) and Filter gives up its least width, so Sort, its direction, Filter and View all
+	/// fit beside the library's title. At 500 px Filter was cut at the window's edge and View was gone, with no way to them.
+	/// </summary>
+	public static bool CompactToolbar(double windowWidth) => windowWidth > 0 && windowWidth < CompactToolbarBelow;
+
 	/// <summary>
 	/// What Narrator hears for the Filter button: "Filter (2 on)". 1.5 (the button review's L25): it starts with the words the
 	/// button shows ("Filter (2)"), so a speech user can say what they see.

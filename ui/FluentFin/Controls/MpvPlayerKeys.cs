@@ -148,6 +148,20 @@ public static class MpvPlayerKeys
 			return;
 		}
 
+		// Nixie 1.12.3 (the window hunt's W-M3): then the D-pad along the bars, and A on a button presses it (PlayerKeyRouter.BarPad)
+		if (videoShown && focus != PlayerFocus.Modal)
+		{
+			switch (view.MoveOnBarsByPad((int)e.OriginalKey, focus))
+			{
+				case BarPadAction.ToBar or BarPadAction.Move:
+					e.Handled = true;
+					return;
+				case BarPadAction.ToElement:
+					// the focused button's own press (WinUI hands A on as Space, which the router makes play and pause)
+					return;
+			}
+		}
+
 		var decision = Decide(e.Key, e.KeyStatus.WasKeyDown, videoShown, focus, loading);
 		switch (decision.Route)
 		{

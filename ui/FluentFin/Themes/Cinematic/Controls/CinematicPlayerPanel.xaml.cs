@@ -52,8 +52,49 @@ public sealed partial class CinematicPlayerPanel : UserControl
 		{
 			Close(returnFocus: false);
 			Detach();
+			_titles?.ClearValue(MaxWidthProperty); // 1.12.3: another theme's bar keeps its own title
 		};
 		ShowTabs();
+		// Nixie 1.12.3 (the window hunt's W-M2): the tabs never cover the player's Back or its title (FitTabs)
+		SizeChanged += (_, _) => FitTabs();
+		TabsPlate.SizeChanged += (_, _) => FitTabs();
+		EndsText.SizeChanged += (_, _) => FitTabs();
+	}
+
+	private FrameworkElement? _titles;
+
+	/// <summary>
+	/// Nixie 1.12.3 (the window hunt's W-M2): the tabs stay centred at the top while Back, a title and the end time have their room
+	/// beside them (PlayerBarFold.TabsBelow); in a narrower window they go under the title's row. The title ends before them either
+	/// way (its trimming shows it). Until 1.12.3 they covered the title from 958 px, and the Back button itself at 500 px.
+	/// </summary>
+	private void FitTabs()
+	{
+		if (Parent is not Panel bar || ActualWidth <= 0
+			|| bar.Children.OfType<FrameworkElement>().FirstOrDefault(c => c is not CinematicPlayerPanel) is not Panel own
+			|| own.Children.OfType<FrameworkElement>().FirstOrDefault() is not { } back)
+		{
+			return;
+		}
+
+		_titles = own.Children.OfType<FrameworkElement>().Skip(1).FirstOrDefault();
+		var tabs = TabsPlate.ActualWidth;
+		var ends = EndsText.ActualWidth;
+		var below = PlayerBarFold.TabsBelow(ActualWidth, tabs, back.ActualWidth, ends);
+		var top = below ? Math.Max(own.ActualHeight, back.ActualHeight) + 12 : 0;
+		if (Math.Abs(TabsPlate.Margin.Top - top) > 0.5)
+		{
+			TabsPlate.Margin = new Thickness(0, top, 0, 0);
+		}
+
+		if (_titles is not null)
+		{
+			var room = PlayerBarFold.TitleRoom(ActualWidth, tabs, back.ActualWidth, ends, below);
+			if (Math.Abs(_titles.MaxWidth - room) > 0.5)
+			{
+				_titles.MaxWidth = room;
+			}
+		}
 	}
 
 	/// <summary>The panel open now, or null.</summary>
