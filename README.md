@@ -235,7 +235,9 @@ To play video, a source build needs **one** of these:
 
 `.\run-dev.ps1 -SelfTest` plays mpv's test pattern inside the player page, with no server needed.
 
-Settings, logs and the journal go to `%LOCALAPPDATA%\Nixie`. For a separate data folder, start it with
+`run-dev.ps1` keeps the dev build's settings, sign-ins, logs and journal in its own folder, `%LOCALAPPDATA%\Nixie-dev`
+(`-DataDir <folder>` for another, `-SharedData` for the installed copy's), so it never touches an installed Nixie's.
+`Nixie.exe` started any other way uses `%LOCALAPPDATA%\Nixie`, the installed copy's folder, unless it is started with
 `Nixie.exe --data-dir <folder>`.
 
 ## Development
