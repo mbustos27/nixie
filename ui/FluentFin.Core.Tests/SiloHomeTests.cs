@@ -84,7 +84,7 @@ public sealed class SiloHomeTests
 	private static string Sections(bool withContinue = true) => Json(new
 	{
 		sections = (object[])[
-			.. withContinue ? new object[] { new { id = CwSection, section_type = "continue_watching", title = "Continue Watching", items = new[] { Card("movie-tmdb-10378", "movie", "Big Buck Bunny", "in_progress", 6) } } } : [],
+			.. withContinue ? new object[] { new { id = CwSection, section_type = "continue_watching", title = "Continue Watching", title_key = SiloClient.ContinueWatchingKey, items = new[] { Card("movie-tmdb-10378", "movie", "Big Buck Bunny", "in_progress", 6) } } } : [],
 			new { id = "154015615873625197", section_type = "recently_added", title = "Recently Added Movies", items = new[] { Card("movie-tmdb-603", "movie", "The Matrix") } },
 		],
 	});
@@ -106,8 +106,9 @@ public sealed class SiloHomeTests
 	// ---- Continue watching and Next up ----
 
 	[Fact]
-	public async Task TheTwoRows_AreOneSectionsCards_SplitByItemSource_InItsOrder()
+	public async Task ContinueWatching_IsSilosRowAsItIs_InItsOrder_AndNextUpOnlySilosSeparateRow()
 	{
+		// 1.12.3 ("Match Silo"): Silo's default Next Up mode (combined) puts next episodes in its Continue Watching row; Nixie shows the row as it is
 		Home(Section(Bunny, NextE2, ZoneE1));
 		var answering = new TaskCompletionSource();
 		_silo.Hold = answering.Task; // Home asks both before Silo answers
@@ -117,38 +118,50 @@ public sealed class SiloHomeTests
 		_silo.Hold = null;
 		answering.SetResult();
 
-		Assert.Equal(["Big Buck Bunny", "Where Is Everybody?"], Names(await continuing));
-		Assert.Equal(["Episode Two"], Names(await nextUp));
-		// asked together: one read of the section, after the one that found it
+		Assert.Equal(["Big Buck Bunny", "Episode Two", "Where Is Everybody?"], Names(await continuing));
+		Assert.Empty((await nextUp)!.Items!); // no Next Up row listed: none of its own
+		// asked together: one read of the section, after the list that found it
 		Assert.Equal(["GET /api/v2/home/sections?image_size=small&item_limit=1", $"GET /api/v2/home/sections/{CwSection}/items?image_size=medium&backdrop_width=1920&item_limit=100"], _silo.Paths);
 	}
 
 	[Fact]
-	public async Task TheSectionsId_IsKept_AndFoundAgainAfterA404()
+	public async Task TheSections_AreListedAtEveryRead_SoANextUpModeChangedMeanwhileShows_AndASectionGoneIsAnEmptyRow()
 	{
-		Home(Section(Bunny));
-		await _client.GetContinueWatching();
-		_silo.Sent.Clear();
+		Home(Section(Bunny, NextE2));
+		Assert.Equal(["Big Buck Bunny", "Episode Two"], Names(await _client.GetContinueWatching()));
 
-		await _client.GetContinueWatching();
-		Assert.Single(_silo.Sent); // known: read at once
-
-		// the profile's home laid out again: its section answers 404, and is found again
-		var gone = true;
-		var answer = _silo.Answer;
-		_silo.Answer = (m, p, b) =>
+		// the profile's Next Up mode set to separate on Silo's page while Nixie runs: Silo lists its own Next Up row, and its Continue
+		// Watching row has the titles under way only
+		_silo.Answer = (_, path, _) => path switch
 		{
-			if (gone && p.StartsWith($"/api/v2/home/sections/{CwSection}/items", StringComparison.Ordinal))
+			_ when path.StartsWith("/api/v2/home/sections?", StringComparison.Ordinal) => new(200, Json(new
 			{
-				gone = false;
-				return new(404, Problem("not_found"));
-			}
-
-			return answer(m, p, b);
+				sections = new object[]
+				{
+					new { id = CwSection, section_type = "continue_watching", title = "Continue Watching", title_key = SiloClient.ContinueWatchingKey, items = new[] { Bunny } },
+					new { id = "system-next-up", section_type = "next_up", title = "Next Up", title_key = "home.section.nextUp", items = new[] { NextE2 } },
+				},
+			})),
+			_ when path.StartsWith($"/api/v2/home/sections/{CwSection}/items", StringComparison.Ordinal) => new(200, Section(Bunny)),
+			_ when path.StartsWith("/api/v2/home/sections/system-next-up/items", StringComparison.Ordinal) => new(200, Section(NextE2)),
+			_ => new(404, Problem("not_found")),
 		};
 		_silo.Sent.Clear();
-		Assert.Equal(["Big Buck Bunny"], Names(await _client.GetContinueWatching()));
-		Assert.Equal([$"/api/v2/home/sections/{CwSection}/items", "/api/v2/home/sections", $"/api/v2/home/sections/{CwSection}/items"], _silo.Sent.Select(x => x.Path[..x.Path.IndexOf('?')]));
+		var answering = new TaskCompletionSource();
+		_silo.Hold = answering.Task;
+		var continuing = _client.GetContinueWatching();
+		var nextUp = _client.GetNextUp();
+		_silo.Hold = null;
+		answering.SetResult();
+
+		Assert.Equal(["Big Buck Bunny"], Names(await continuing));
+		Assert.Equal(["Episode Two"], Names(await nextUp));
+		Assert.Equal(["/api/v2/home/sections", $"/api/v2/home/sections/{CwSection}/items", "/api/v2/home/sections/system-next-up/items"], _silo.Sent.Select(x => x.Path[..x.Path.IndexOf('?')]));
+
+		// a section listed, then gone at its read (the profile's Home laid out again meanwhile): an empty row this time, not a failure
+		var answer = _silo.Answer;
+		_silo.Answer = (m, p, b) => p.StartsWith($"/api/v2/home/sections/{CwSection}/items", StringComparison.Ordinal) ? new(404, Problem("not_found")) : answer(m, p, b);
+		Assert.Empty((await _client.GetContinueWatching())!.Items!);
 	}
 
 	[Fact]
@@ -182,14 +195,15 @@ public sealed class SiloHomeTests
 	}
 
 	[Fact]
-	public async Task TheRows_KeepJellyfinsSizes()
+	public async Task TheContinueRow_IsSilosLength_AtMostOneReadsCards()
 	{
 		var cards = Enumerable.Range(1, 40).Select(i => Card($"movie-tmdb-{i}", "movie", $"Film {i}", "in_progress", 5))
 			.Concat(Enumerable.Range(1, 40).Select(i => Card($"episode-tvdb-7{i:000}-1-1", "episode", $"Episode {i}", "next_up", series: $"series-tvdb-7{i:000}"))).ToArray();
 		Home(Section(cards));
+		Assert.Equal(80, (await _client.GetContinueWatching())!.Items!.Count); // 1.12.3: as Silo's row is (1.12.2 kept 12 of it)
 
-		Assert.Equal(SiloClient.ContinueMost, (await _client.GetContinueWatching())!.Items!.Count);
-		Assert.Equal(SiloClient.NextUpMost, (await _client.GetNextUp())!.Items!.Count);
+		Home(Section([.. cards, .. Enumerable.Range(41, 40).Select(i => Card($"movie-tmdb-{i}", "movie", $"Film {i}", "in_progress", 5))]));
+		Assert.Equal(SiloClient.SectionCards, (await _client.GetContinueWatching())!.Items!.Count);
 	}
 
 	[Fact]
@@ -257,9 +271,9 @@ public sealed class SiloHomeTests
 	}
 
 	[Fact]
-	public async Task ASectionWithMore_IsPagedOn_SoTitlesUnderWayNeverStarveNextUp()
+	public async Task ASectionWithMore_IsPagedOn_UntilTheRowHoldsSilosRow()
 	{
-		// the review's Minor 5: 20 films under way fill the section's first read; its next_up cards come after
+		// the review's Minor 5: a section with more than its first read (has_more) is paged on; 1.12.3: into the one row, in Silo's order
 		var underWay = Enumerable.Range(1, 20).Select(i => Card($"movie-tmdb-{i}", "movie", $"Film {i}", "in_progress", 5)).ToArray();
 		var first = JsonSerializer.Deserialize<Dictionary<string, object?>>(Section(underWay))!;
 		first["has_more"] = true;
@@ -281,9 +295,10 @@ public sealed class SiloHomeTests
 		answering.SetResult();
 		var nextUp = await asking;
 
-		Assert.Equal(SiloClient.ContinueMost, (await continuing)!.Items!.Count);
-		Assert.Equal(SiloClient.NextUpMost, nextUp!.Items!.Count);
-		Assert.Equal("Episode 1", nextUp.Items[0].Name);
+		var row = (await continuing)!.Items!;
+		Assert.Equal(50, row.Count);
+		Assert.Equal(("Film 1", "Episode 1", "Episode 30"), (row[0].Name, row[20].Name, row[49].Name));
+		Assert.Empty(nextUp!.Items!);
 		var pages = _silo.Paths.Where(x => x.Contains("source=section", StringComparison.Ordinal)).ToList();
 		Assert.Equal(2, pages.Count);
 		Assert.Contains($"/api/v2/catalog?source=section&scope=home&section_id={CwSection}&limit=100&skip_total=true&image_size=medium&backdrop_width=1920&seek=20", pages[0], StringComparison.Ordinal);
@@ -291,16 +306,14 @@ public sealed class SiloHomeTests
 	}
 
 	[Fact]
-	public async Task ASectionWithMore_WhoseRowsAreFull_IsNotPagedOn()
+	public async Task ASectionWithMore_WhoseRowIsFull_IsNotPagedOn()
 	{
-		var cards = Enumerable.Range(1, 12).Select(i => Card($"movie-tmdb-{i}", "movie", $"Film {i}", "in_progress", 5))
-			.Concat(Enumerable.Range(1, 24).Select(i => Card($"episode-tvdb-7{i:000}-1-2", "episode", $"Episode {i}", "next_up", series: $"series-tvdb-7{i:000}"))).ToArray();
+		var cards = Enumerable.Range(1, SiloClient.SectionCards).Select(i => Card($"movie-tmdb-{i}", "movie", $"Film {i}", "in_progress", 5)).ToArray();
 		var first = JsonSerializer.Deserialize<Dictionary<string, object?>>(Section(cards))!;
 		first["has_more"] = true;
 		Home(Json(first));
 
-		await _client.GetContinueWatching();
-
+		Assert.Equal(SiloClient.SectionCards, (await _client.GetContinueWatching())!.Items!.Count);
 		Assert.DoesNotContain(_silo.Paths, x => x.Contains("source=section", StringComparison.Ordinal));
 	}
 

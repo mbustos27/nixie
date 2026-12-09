@@ -37,6 +37,12 @@ public static class ContinueWatchingRules
 	public static void SaveHideAfterDays(ILocalSettingsService settings, int days) =>
 		settings.SaveSetting(HideAfterDays, days <= 0 ? 0 : days);
 
+	/// <summary>
+	/// Nixie 1.12.3: a card under way (it has a resume point), not one of the next episodes Silo's Continue Watching row holds too (its Next Up
+	/// mode "combined"): those have nothing to resume or remove, and are hidden as Next up's.
+	/// </summary>
+	public static bool IsUnderWay(BaseItemDto? dto) => dto?.UserData?.PlaybackPositionTicks is > 0;
+
 	/// <summary>Not played for more than <paramref name="days"/> days (0: nothing is). An item with no last-played date is not.</summary>
 	public static bool IsStale(BaseItemDto dto, DateTimeOffset now, int days) =>
 		days > 0 && dto.UserData?.LastPlayedDate is { } last && now - last > TimeSpan.FromDays(days);

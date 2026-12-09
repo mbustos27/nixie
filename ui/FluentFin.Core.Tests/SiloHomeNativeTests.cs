@@ -88,17 +88,19 @@ public sealed class SiloHomeNativeTests : IDisposable
 		var continuing = (await _client.GetContinueWatching())!.Items!;
 		var nextUp = (await _client.GetNextUp())!.Items!;
 
-		Assert.Equal(["Big Buck Bunny", "Where Is Everybody?"], continuing.Select(x => x.Name));
+		// 1.12.3: Silo's row as it is, in its order (Next Up mode "combined": its next episodes are Continue watching's); no Next up row listed
+		Assert.Equal(["Big Buck Bunny", "Episode Two", "Where Is Everybody?"], continuing.Select(x => x.Name));
+		Assert.Empty(nextUp);
 		var bunny = continuing[0];
 		Assert.Equal(SiloIds.Compat(SiloIdKind.Item, "movie-tmdb-10378"), bunny.Id);
 		Assert.Equal(BaseItemDto_Type.Movie, bunny.Type);
 		Assert.Equal(TimeSpan.FromSeconds(6).Ticks, bunny.UserData!.PlaybackPositionTicks);
 		Assert.Equal(DateTimeOffset.Parse("2026-12-02T07:31:04.000Z", CultureInfo.InvariantCulture), bunny.UserData.LastPlayedDate);
-		var episode = continuing[1];
+		var episode = continuing[2];
 		Assert.Equal(BaseItemDto_Type.Episode, episode.Type);
 		Assert.Equal(SiloIds.Compat(SiloIdKind.Item, "series-tvdb-73587"), episode.SeriesId);
 		Assert.Equal("The Twilight Zone", episode.SeriesName);
-		var next = Assert.Single(nextUp);
+		var next = continuing[1];
 		Assert.Equal("Episode Two", next.Name);
 		Assert.Equal((1, 2), (next.ParentIndexNumber, next.IndexNumber));
 

@@ -22,6 +22,7 @@ public sealed partial class SiloHomeHideTests : IDisposable
 	static SiloHomeHideTests() => ReactiveUI.Builder.RxAppBuilder.CreateReactiveUIBuilder().BuildApp();
 
 	private const string Section = "154015615873494125";
+	private const string NextUpSection = "system-next-up";
 	private const string Heat = "movie-tmdb-949";
 	private const string Zone = "episode-tvdb-73587-1-3";         // The Twilight Zone S1 E3, under way
 	private const string ZoneNext = "episode-tvdb-73587-1-4";     // and its next episode, which Silo lists too (Home shows the show once)
@@ -99,11 +100,14 @@ public sealed partial class SiloHomeHideTests : IDisposable
 	{
 		if (path.StartsWith("/api/v2/home/sections?", StringComparison.Ordinal))
 		{
-			return new(200, JsonSerializer.Serialize(new { sections = new[] { new { id = Section, section_type = "continue_watching", title = "Continue Watching", items = Array.Empty<object>() } } }));
+			// 1.12.3: a profile whose Next Up mode is separate (Silo's own Next Up row); in the combined mode its next episodes are Continue watching's
+			return new(200, JsonSerializer.Serialize(new { sections = new[] { new { id = Section, section_type = "continue_watching", title = "Continue Watching", items = Array.Empty<object>() },
+				new { id = NextUpSection, section_type = "next_up", title = "Next Up", items = Array.Empty<object>() } } }));
 		}
 
-		if (path.StartsWith($"/api/v2/home/sections/{Section}/items", StringComparison.Ordinal))
+		if (path.StartsWith($"/api/v2/home/sections/{Section}/items", StringComparison.Ordinal) || path.StartsWith($"/api/v2/home/sections/{NextUpSection}/items", StringComparison.Ordinal))
 		{
+			var next = path.Contains(NextUpSection, StringComparison.Ordinal);
 			var cards = new[]
 			{
 				Card(Zone, "The Lonely", "in_progress", "series-tvdb-73587", "The Twilight Zone", 1, 3, position: 300, updated: "2026-12-02T07:30:51.000Z"),
@@ -113,7 +117,7 @@ public sealed partial class SiloHomeHideTests : IDisposable
 				Card(Breaking, "Seven Thirty-Seven", "next_up", "series-tvdb-81189", "Breaking Bad", 2, 1),
 			};
 			return new(200, JsonSerializer.Serialize(new { id = Section, section_type = "continue_watching", title = "Continue Watching",
-				items = cards.Where(x => !_dropped.Contains(SeriesOf((string)x["content_id"]!))) }));
+				items = cards.Where(x => (string)x["item_source"]! == (next ? "next_up" : "in_progress") && !_dropped.Contains(SeriesOf((string)x["content_id"]!))) }));
 		}
 
 		if (Dismissal().Match(path) is { Success: true } m)

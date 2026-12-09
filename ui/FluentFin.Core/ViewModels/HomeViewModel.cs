@@ -320,7 +320,12 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		// Seaglass 1.1.4: the row's item records, before their cards are made: a card's menu asks whose row it is in
 		foreach (var dto in visible)
 		{
-			ContinueWatchingRows.Register(dto, this);
+			// 1.12.3: Remove from Continue watching clears a resume point: not offered on a next episode in Silo's row (it has none)
+			if (ContinueWatchingRules.IsUnderWay(dto) || dto.UserData?.Played == true)
+			{
+				ContinueWatchingRows.Register(dto, this);
+			}
+
 			HomeHides.Register(dto, this); // 1.12 (silo, B8)
 		}
 
@@ -642,8 +647,9 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		}
 
 		_continueChanges++; // fluentfin-mpv: an answer asked for before this is older than the section
-		// sg-cw: out with its resume point; a watched mark alone keeps it (an episode watched again on Jellyfin 12 is both)
-		if (userData.PlaybackPositionTicks is null or <= 0)
+		// sg-cw: out with its resume point; a watched mark alone keeps it (an episode watched again on Jellyfin 12 is both). 1.12.3: a next
+		// episode in Silo's row (no resume point to lose) stays on a change that leaves it none (a favourite), and goes once it's watched
+		if ((userData.PlaybackPositionTicks is null or <= 0) && (ContinueWatchingRules.IsUnderWay(item.Dto) || userData.Played == true))
 		{
 			ContinueItems.Remove(item);
 			_continueAnswer = [.. _continueAnswer.Where(x => x.Id != guid)];
