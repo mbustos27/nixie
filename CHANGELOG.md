@@ -31,6 +31,12 @@
   every theme. Moving down Home's rows shows the next row's pictures before you reach it; moving fast through a
   library changes the preview's words at once and fades its picture in when you stop; the library no longer jumps as
   it loads; and making the window narrower or wider keeps the keyboard on the same card.
+- **See all shows more than the row.** Continue watching's See all now lists everything you have in progress, not just
+  the 12 on Home, and Up next's goes past its 24 (Drive-in's sign says "All of Up next (24+)" then). More like this on
+  a film or show goes past its 12 too, with up to 100 titles that share its genres, people and themes, picked from the
+  copy of the library on this PC. The row's own cards come first, at once, and the rest follows below them, so nothing
+  moves while you look. Back from a title returns to the same card, however far down. On Silo, Continue watching and
+  Up next already held everything.
 
 ## 1.12.5
 

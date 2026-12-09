@@ -53,7 +53,7 @@ public sealed partial class EditorialMoviePage : Page
 	}
 
 	private void SimilarSeeAll(object? sender, EventArgs e) =>
-		App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<ItemGridViewModel>(new ItemGridRequest("More Like This", [.. ViewModel.Similar]));
+		App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<ItemGridViewModel>(ViewModel.SimilarSeeAllRequest()); // Nixie 1.13 (F5): past the row's titles, from the library index
 
 	/// <summary>Beside Resume: what is left of the film.</summary>
 	public static string Left(BaseItemDto? dto) => dto?.UserData?.PlaybackPositionTicks is > 0 ? EditorialHome.TimeLeft(dto) : "";

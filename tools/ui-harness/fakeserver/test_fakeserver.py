@@ -243,6 +243,20 @@ class ServerTests(unittest.TestCase):
             latest = self.get("/Items/Latest?limit=16&parentId=" + view["Id"])
             self.assertEqual(16, len(latest), view["Name"])
 
+    def test_home_rows_page_from_start_index(self):
+        # Nixie 1.13 (F5): See all reads past the rows' 12 and 24 in pages; the default fixture holds more than each row
+        for path, row in (("/UserItems/Resume?mediaTypes=Video", 12), ("/Shows/NextUp?enableRewatching=true", 24)):
+            whole = self.get(path + "&limit=1000")
+            self.assertGreater(whole["TotalRecordCount"], row, path)
+            ids = [i["Id"] for i in whole["Items"]]
+            pages = [self.get(path + "&limit=10&startIndex=%d" % start) for start in range(0, len(ids) + 10, 10)]
+            self.assertEqual(ids, [i["Id"] for p in pages for i in p["Items"]], path)
+            self.assertEqual([0, 10], [p["StartIndex"] for p in pages[:2]], path)
+            self.assertEqual([], pages[-1]["Items"], path)
+        rows = self.get("/__harness/fixture")["rows"]   # what the gate's See all check compares the grids with
+        self.assertEqual(self.get("/UserItems/Resume?limit=1000")["TotalRecordCount"], rows["resume"])
+        self.assertEqual(self.get("/Shows/NextUp?limit=1000&enableRewatching=true")["TotalRecordCount"], rows["next_up"])
+
     def test_series_seasons_episodes(self):
         fx = self.get("/__harness/fixture")
         series = fx["series"]["id"]
@@ -1090,8 +1104,10 @@ class RealShapeTests(unittest.TestCase):
             self.assertEqual(item.get("people") or [], (real.items[iid].get("people") or [])[:len(item.get("people") or [])], iid)
         for iid, ud in plain.user.items():
             self.assertEqual(ud, real.user[iid], iid)
-        self.assertEqual({k: v for k, v in plain.showcase().items() if k != "real_shape"},
-                         {k: v for k, v in real.showcase().items() if k != "real_shape"})
+        # (1.13: "rows" counts the Home lists, which the real-shaped series' episode in progress joins)
+        self.assertEqual({k: v for k, v in plain.showcase().items() if k not in ("real_shape", "rows")},
+                         {k: v for k, v in real.showcase().items() if k not in ("real_shape", "rows")})
+        self.assertEqual(plain.showcase()["rows"]["resume"] + 1, real.showcase()["rows"]["resume"])
         # the showcase titles stay first in their libraries; Home's rows other than Continue watching are as they were
         for view in ("Movies", "Shows"):
             vid = library._id("view", view)

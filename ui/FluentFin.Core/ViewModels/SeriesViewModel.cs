@@ -398,6 +398,9 @@ public partial class SeriesViewModel(IJellyfinClient jellyfinClient, SeriesEpiso
 		NextUp = BaseItemViewModel.FromDto(response.Items[0]);
 	}
 
+	/// <summary>Nixie 1.13 (F5): "More like this"'s See all: the row's titles, then more alike from the library index (<see cref="MoreLikeThis"/>).</summary>
+	public ItemGridRequest SimilarSeeAllRequest() => MoreLikeThis.SeeAllRequest(JellyfinClient, Dto, Similar);
+
 	private async Task UpdateSimilar(BaseItemDto dto, Task<BaseItemDtoQueryResult?>? asked = null)
 	{
 		var response = await (asked ?? JellyfinClient.GetSimilarItems(dto));

@@ -37,12 +37,19 @@ public sealed partial class ComingUpSign : UserControl
 	/// </summary>
 	public bool IsNextUpKnown { get => (bool)GetValue(IsNextUpKnownProperty); set => SetValue(IsNextUpKnownProperty, value); }
 
+	// Nixie 1.13 (F5): Next up holds more than the sign's entries (its read stopped at its size): the link says "(24+)"
+	public static readonly DependencyProperty HoldsMoreProperty =
+		DependencyProperty.Register(nameof(HoldsMore), typeof(bool), typeof(ComingUpSign), new PropertyMetadata(false, (d, _) => ((ComingUpSign)d).UpdateLink()));
+
+	/// <summary>Next up holds more than <see cref="Items"/> (Nixie 1.13: what "All of Up next" opens goes past them).</summary>
+	public bool HoldsMore { get => (bool)GetValue(HoldsMoreProperty); set => SetValue(HoldsMoreProperty, value); }
+
 	/// <summary>
 	/// Nixie 1.7.3: the board's link and its empty line for <paramref name="count"/> items of Next Up: "All of Up next (N)" when
 	/// there are any, "Nothing up next" when Next Up is known to be empty, neither while it isn't known.
 	/// </summary>
-	public static (string? Link, string? Empty) BoardText(int count, bool known) =>
-		count > 0 ? (DriveInHome.AllUpNextText(count), null) : (null, known ? NothingUpNext : null);
+	public static (string? Link, string? Empty) BoardText(int count, bool known, bool more = false) =>
+		count > 0 ? (DriveInHome.AllUpNextText(count, more), null) : (null, known ? NothingUpNext : null);
 
 	/// <summary>
 	/// Whether an empty Next Up is known to be empty: it has answered, and Home's load is done with no problem (Loaded with
@@ -130,7 +137,7 @@ public sealed partial class ComingUpSign : UserControl
 
 	private void UpdateLink()
 	{
-		var (link, empty) = BoardText(Items?.Count ?? 0, IsNextUpKnown);
+		var (link, empty) = BoardText(Items?.Count ?? 0, IsNextUpKnown, HoldsMore);
 		AllLink.Content = link ?? "";
 		AllLink.Visibility = link is null ? Visibility.Collapsed : Visibility.Visible;
 		EmptyText.Text = empty ?? "";
