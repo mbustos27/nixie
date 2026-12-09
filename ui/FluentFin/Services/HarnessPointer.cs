@@ -199,7 +199,8 @@ public static class HarnessPointer
 				case Kind.DoubleClick:
 					await Click(hit, at, content, second: false);
 					await Task.Delay(90);
-					await Click(hit, at, content, second: true);
+					// Nixie 1.12.4: each press is hit-tested again, as WinUI does: the first click can bring the bars under the second
+					await Click(VisualTreeHelper.FindElementsInHostCoordinates(at, content).FirstOrDefault() ?? hit, at, content, second: true);
 					break;
 				case Kind.Drag:
 					await Drag(hit, at, new Windows.Foundation.Point(clientTo.X / scale, clientTo.Y / scale), content);
@@ -234,6 +235,7 @@ public static class HarnessPointer
 	{
 		var player = Ancestor<MpvPlayerControls>(hit);
 		var target = PressTarget(hit);
+		player?.HarnessPointerPressed(at); // Nixie 1.12.4: the player's press handler, as a real press reaches it
 		FocusOnPress(target);
 		var seek = player is not null && target is Slider { Name: MpvPlayerKeys.SeekBarName } slider ? slider : null;
 		if (seek is not null)
@@ -263,6 +265,7 @@ public static class HarnessPointer
 		{
 			Windows.Foundation.Point Position(UIElement relative) => content.TransformToVisual(relative).TransformPoint(at);
 			_ = second ? player.DoubleTapVideo(hit, Position) : player.TapVideo(hit, Position);
+			player.HarnessPointerReleased();
 			player.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, player.KeepKeyboardAfterPointer);
 		}
 	}
