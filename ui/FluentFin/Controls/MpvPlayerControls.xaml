@@ -420,10 +420,11 @@
                 MinWidth="212"
                 AllowFocusOnInteraction="False"
                 AutomationProperties.AcceleratorKey="Shift+N"
+                AutomationProperties.HelpText="{x:Bind NextHint(Controls.NextToolTip, Controls.IsCountingDown), Mode=OneWay}"
                 AutomationProperties.Name="{x:Bind Controls.NextPromptName, Mode=OneWay}"
                 Click="OnNextClick"
                 Style="{StaticResource PlayerPromptPrimaryStyle}"
-                ToolTipService.ToolTip="{x:Bind NextHint(Controls.NextToolTip), Mode=OneWay}"
+                ToolTipService.ToolTip="{x:Bind NextHint(Controls.NextToolTip, Controls.IsCountingDown), Mode=OneWay}"
                 Visibility="{x:Bind VisibleIf(Controls.IsNextPromptVisible), Mode=OneWay}">
                 <Grid>
                     <StackPanel

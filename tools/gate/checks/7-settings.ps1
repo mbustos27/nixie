@@ -5,7 +5,7 @@
 # (never GitHub) says what it found: a newer version, then up to date.
 #   run-gate.ps1 ... -Checks settings-restart      (manifest\g4.psd1)
 #   run-offscreen.ps1 ... -Script wait:1 -NoA11y -Then tools\gate\checks\7-settings.ps1
-# The user's server-side choices (Preferred audio and subtitle language, Subtitles, Play the next episode automatically) are
+# The user's server-side choices (Preferred audio and subtitle language, Subtitles, Next episode countdown) are
 # saved on the server; the fake server keeps no user configuration, so with it they are listed and not judged (a QA server
 # judges them). G4_PARTS picks parts: updates, switches, midpage, theme. Dot-sourced by drive.ps1: names start with g4s / G4S- (g4-common.ps1: g4 / G4-).
 
@@ -80,7 +80,7 @@ function G4S-Change($Control) {
     Start-Sleep -Milliseconds 500
 }
 # the server's own settings (saved on the server, not on this PC)
-$g4sServerSide = @('Preferred audio language', 'Preferred subtitle language', 'Subtitles', 'Play the next episode automatically')
+$g4sServerSide = @('Preferred audio language', 'Preferred subtitle language', 'Subtitles', 'Next episode countdown')   # Nixie 1.13 (qol #2): was 'Play the next episode automatically'
 
 G4-SignInRemembered
 

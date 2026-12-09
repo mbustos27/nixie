@@ -10,7 +10,11 @@ using Windows.System;
 namespace FluentFin.Themes.Cinematic.Controls;
 
 /// <summary>One tab of a <see cref="CinematicTabStrip"/>: its words, what Narrator reads, whether it is the one shown, and what it stands for.</summary>
-public sealed record CinematicTab(string Label, string Name, bool IsSelected, object? Payload);
+/// <remarks>
+/// Nixie 1.13 (qol #8, #27): a tab may carry a tooltip (a season's "Season 2: 2 of 8 watched") and its own menu (a season's Mark as
+/// watched), by a right click or the menu key.
+/// </remarks>
+public sealed record CinematicTab(string Label, string Name, bool IsSelected, object? Payload, string? ToolTip = null, Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase? Menu = null);
 
 /// <summary>
 /// Cinematic's text tabs (the seasons on a series page, the library's sections, the player's panel): the button system's Tab
@@ -107,6 +111,7 @@ public sealed partial class CinematicTabStrip : UserControl
 		{
 			var tab = tabs[i];
 			var button = new CinematicTabButton(this, tab) { Content = tab.Label, FontSize = TabFontSize };
+			button.ShowExtras(); // 1.13 (qol #8, #27)
 			if (TabStyle is { } own)
 			{
 				button.Style = own;
@@ -203,7 +208,15 @@ public sealed partial class CinematicTabButton : Button
 	{
 		Tab = tab;
 		Content = tab.Label;
+		ShowExtras();
 		ShowSelection();
+	}
+
+	/// <summary>Nixie 1.13 (qol #8, #27): the tab's tooltip and its own menu, when it has them.</summary>
+	internal void ShowExtras()
+	{
+		ToolTipService.SetToolTip(this, Tab.ToolTip);
+		ContextFlyout = Tab.Menu;
 	}
 
 	protected override void OnApplyTemplate()

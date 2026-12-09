@@ -555,7 +555,7 @@ public sealed class Silo111SignInTests : IDisposable
 		// a Jellyfin sign-in's words as before
 		Assert.Equal("Saved to your account on Den, so other Jellyfin apps use them too. They choose each item's default audio and subtitles in every player.",
 			FluentFin.Views.JellyfinSettings.SettingsPage.ServerPreferencesCaptionFor(ServerSessionKind.Jellyfin, "Den"));
-		Assert.Equal("When an episode ends, the next one starts by itself. Other Jellyfin apps follow this too.",
+		Assert.Equal("At the end of an episode, the next one plays after a 10-second countdown that Keep watching or Esc stops. Off: it waits for you. Other Jellyfin apps follow this too.",
 			FluentFin.Views.JellyfinSettings.SettingsPage.AutoPlayDescriptionFor(ServerSessionKind.Jellyfin));
 	}
 

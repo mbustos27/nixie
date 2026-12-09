@@ -24,7 +24,8 @@ changed in each version is in [CHANGELOG.md](../CHANGELOG.md); every key is in [
     for a month or more).
   - **Libraries:** one scrolling grid with Sort (it says its direction in words), Filter (check boxes with counts),
     a one-click Unwatched switch, a row of the filters on with their crosses, an A–Z jump, type-to-jump and small,
-    medium or large posters or a list (1.4.0: the same in every layout).
+    medium or large posters or a list (1.4.0: the same in every layout). Each library keeps its sort, view and filters
+    on this PC, after a restart too (the filters since 1.13).
   - **Collections and playlists** (1.4.0): a page of their own in every layout, in the collection's or playlist's
     own order, with Play or Resume on the first unwatched, Shuffle and Hide watched; a film's page says which
     collections it is part of. A direction button next to Order (1.8) reverses whichever order is chosen ("Newest
@@ -110,6 +111,10 @@ changed in each version is in [CHANGELOG.md](../CHANGELOG.md); every key is in [
     library left before all its titles came reads on from where it stopped. R still loads it again.
   - Shortcuts everywhere: search (Ctrl+F or /), Settings (Ctrl+,), and the usual player keys (Space/K, J/L, ←/→, M,
     C, V, B, F, 0–9 and more).
+  - Recent searches (1.13): click into the empty search box, or press Down in it, for your last eight searches on this
+    server, with **Clear recent searches** under them. They stay on this PC.
+  - A gamepad (1.12.2, 1.13): A, B, Y and Menu (and X while a notice offers Undo) do what the footer's hints say on
+    every browsing page; the hints show while you use the gamepad and go at the next mouse move or key.
   - Press **?** or **F1** (or Settings → About → Keyboard shortcuts) for the full list, or see
     [docs/SHORTCUTS.md](SHORTCUTS.md).
 - **mpv playback through jellyfin-mpv-shim.** The player is "mpv" (the default). The shim runs headless in a *bridge
@@ -153,7 +158,8 @@ changed in each version is in [CHANGELOG.md](../CHANGELOG.md); every key is in [
   **Install when I close Nixie** does it as you close. A portable copy shows each new version with a link to its
   release page. **Settings → Updates** names every step as it happens, and its **Check for updates** turns the
   checks off.
-- **Settings in titled groups,** Appearance first and About last. Audio and subtitle language are your Jellyfin user
+- **Settings in titled groups,** Appearance first and About last, with **Find a setting** (1.13) at the top: type a
+  word and only the settings that have it show. Audio and subtitle language are your Jellyfin user
   settings; the skip prompt and wheel volume are kept on this PC. **Settings → About** has the version and the
   licence, Keyboard shortcuts, Report a problem and Contribute; **Settings → Integrations** opens Jellyseerr.
 - **Server administration that asks first.** Restart, Shut down and every delete ask by name before they act.

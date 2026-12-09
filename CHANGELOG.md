@@ -27,6 +27,9 @@
   every episode of the show, over a second on a long series. Now the episode starts at once and the rest of the show
   arrives behind it; Next, Previous, Up next and playing the next episode by itself work as before, and a Next pressed
   in the first moment waits for the rest and then plays the next episode. Jellyfin and Silo alike.
+- **Esc or a gamepad's B stops the next episode's countdown.** The episode you're watching keeps playing; the button
+  beside it still plays the next one now (as Shift+N does). The countdown and its switch in Settings now share one name:
+  "Next episode countdown".
 
 **Browsing**
 
@@ -41,6 +44,24 @@
   copy of the library on this PC. The row's own cards come first, at once, and the rest follows below them, so nothing
   moves while you look. Back from a title returns to the same card, however far down. On Silo, Continue watching and
   Up next already held everything.
+- **Mark a whole season watched or unwatched from its season button**: right-click it or press the menu key, in every
+  theme. A library's List view rows have the same menu as its posters.
+- **Each season button says how much of it you've watched** ("2 of 8 watched"): under the button in Classic, and in its
+  tooltip and Narrator's name in every theme. It changes as soon as you mark a season or an episode, and its menu offers
+  what the count says.
+- **A library opens with the filters you left on**, after Nixie restarts too, beside its sort and view. Clear filters or
+  a filter's X takes them off for next time as well. A filter that a Made by Nixie collection turned on isn't kept.
+- **Recent searches.** Click into the empty search box, or press Down in it, for your last eight searches, with "Clear
+  recent searches" under them. They're kept on this PC, for each server and sign-in.
+- **Gamepad hints.** While you use a gamepad, a small footer says what A, B, Y and Menu do on the page (and X, while a
+  notice offers Undo). It goes away when you move the mouse or press a key, and never shows over the player.
+- **A gamepad reaches a library's Sort, Filter and View in a few presses**: Up from the row of sections goes to Sort in
+  Classic, Drive-in and Editorial. In Editorial, Right from its last section goes on to the genres, which a gamepad
+  couldn't reach before.
+
+**Settings**
+
+- **Find a setting.** A box at the top of Settings shows only the settings that have the words you type.
 
 ## 1.12.5
 

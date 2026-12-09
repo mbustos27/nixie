@@ -1289,6 +1289,9 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	/// <summary>The user cancelled this item's countdown: no countdown, and the backend's auto-play is held off until another item.</summary>
 	private bool _countdownCancelled;
 
+	/// <summary>Nixie 1.13 (qol #2): this item's countdown was stopped (Keep watching, Esc or a gamepad's B); false again with another item.</summary>
+	public bool CountdownStopped => _countdownCancelled;
+
 	/// <summary>The cancel sent <c>set_auto_play false</c>: the user's choice goes back when another item starts.</summary>
 	private bool _autoPlayHeldOff;
 

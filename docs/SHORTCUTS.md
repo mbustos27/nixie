@@ -56,11 +56,14 @@ title that can't play shows the player's can't-play words, as Play on its page d
 ## Gamepad (1.12.2)
 
 Microsoft's design for Xbox and TV apps: A presses, B goes back, Y searches, Menu opens the focused item's menu.
+1.13 (qol #21): while a gamepad is in use, a footer at the bottom right of a browsing page says so ("A Select · B Back · Y Search ·
+Menu More options"; B only with a page to go back to, X Undo while a notice offers it); it sits above any notice, goes at the next mouse
+move or keyboard key, and never shows over the player.
 
 | Button | Does |
 |---|---|
 | A | Presses what has the keyboard (a card: its page, or Continue watching's: plays) |
-| B | Back, after whatever is open closes on it (see the global keys). WinUI hands B to the page as Esc, so whatever Esc closes closes on B first: over a trailer the theatre (1.4.0), on a notice the way back to where the keyboard came from (1.12). The player keeps its own keys, and there B (1.12.3, the window hunt's W-M3) steps back one thing per press, the way Esc does, and only then leaves: an open dialog (F1's sheet), menu or flyout closes (their own Esc; under one, B never ends full screen or leaves the player); with the keyboard on the Skip pill or its X, the pill hides; a theme's panel or the Playback stats close, and "Skip this every episode?" is answered Not now; full screen ends, as Esc ends it; with the keyboard on the bars or a prompt, it comes off them onto the player and the bars hide; hidden bars show; and then, with the bars shown and the keyboard on the player, B leaves the player as its Back button does. Only that last press stops the video; a held B acts once |
+| B | Back, after whatever is open closes on it (see the global keys). WinUI hands B to the page as Esc, so whatever Esc closes closes on B first: over a trailer the theatre (1.4.0), on a notice the way back to where the keyboard came from (1.12). The player keeps its own keys, and there B (1.12.3, the window hunt's W-M3) steps back one thing per press, the way Esc does, and only then leaves: an open dialog (F1's sheet), menu or flyout closes (their own Esc; under one, B never ends full screen or leaves the player); with the keyboard on the Skip pill or its X, the pill hides; a theme's panel or the Playback stats close, and "Skip this every episode?" is answered Not now; the countdown to the next episode stops, as Esc stops it (1.13); full screen ends, as Esc ends it; with the keyboard on the bars or a prompt, it comes off them onto the player and the bars hide; hidden bars show; and then, with the bars shown and the keyboard on the player, B leaves the player as its Back button does. Only that last press stops the video; a held B acts once |
 | Y | Search (the keyboard into the search box) |
 | X | Undo, while a notice offers it (it was Y in 1.12 and 1.12.1) |
 | Menu | The focused item's menu |
@@ -82,6 +85,19 @@ a library) and was the player's Esc, and did nothing anywhere else. All of that 
 | Enter on a letter of the A to Z | That letter's row goes to the top, its first title gets the keyboard |
 | Ctrl+Up on a Cinematic still | The stage's Play |
 | Up from Cinematic's A to Z (1.12.2) | The section shown (All, Unwatched...), then Right along the sections and on to the toolbar (Unwatched, Sort, its direction, Filter, View); Left from the toolbar's first button comes back. Down from the stage's Play or More info goes to the sections too, and so does Up from the grid's top row when there is no A to Z. The arrows and a gamepad's D-pad alike: before, the D-pad never reached Sort, Filter or View |
+| Up from a section (1.13) | Classic, Drive-in and Editorial: Sort, then Right along the toolbar to its direction, Filter and View. Editorial: Right from the last section goes on to the genres (Left from the first genre comes back), Right from the last genre to More filters, and Up from a genre is Sort too. The arrows and a gamepad's D-pad alike: before, Sort took about 20 presses in Classic and Drive-in and wasn't reached in Editorial |
+
+## Search box (1.13)
+
+| Key | Does |
+|---|---|
+| Down in the empty box (or a click into it) | Your recent searches, newest first, then Clear recent searches; Enter on one searches it again |
+
+## Settings (1.13)
+
+| Key | Does |
+|---|---|
+| Esc in Find a setting, with words in it | Empties it: every setting shows again (the next Esc is the page's, as before) |
 
 ## Search results (1.5)
 
@@ -132,7 +148,7 @@ The Diary and other plugin sections are in the account menu (Enter or Space on t
 | Z, X | Subtitles 0.1 s earlier / later (the subtitles menu has the same, with a reset) |
 | I | Playback stats (1.6): the panel over the video opens or closes (mpv's own stats key). It works with or without Settings' "Show the Playback stats button"; Esc, the panel's Close and the button close it too |
 | F, F11, Alt+Enter | Full screen (Alt+Enter since 1.2.0, the classic Windows players' key) |
-| Esc | One thing per press, the innermost first (1.6). With the keyboard on the Skip pill or its X (Tab reaches the pill, then the X), it hides the pill for the rest of that part without skipping, as the X does (1.12.3; S still skips it, and the next part's pill shows). Otherwise: an open menu or flyout closes (Audio and subtitles, Quality, volume, speed, chapters, the "Skip a part every episode" sheet); if none is open, the Playback stats panel closes; if that isn't open either, a panel of the theme closes (Cinematic's tabs panel); only when none of these is open does Esc answer "Skip this every episode?" with Not now; after that, it leaves full screen. In a window it only shows the controls: it never stops the video or leaves the player (1.2.0; Back, Alt+Left, the Back key and Mouse 4 leave). On the loading screen it cancels the start, as its Cancel does. |
+| Esc | One thing per press, the innermost first (1.6). With the keyboard on the Skip pill or its X (Tab reaches the pill, then the X), it hides the pill for the rest of that part without skipping, as the X does (1.12.3; S still skips it, and the next part's pill shows). Otherwise: an open menu or flyout closes (Audio and subtitles, Quality, volume, speed, chapters, the "Skip a part every episode" sheet); if none is open, the Playback stats panel closes; if that isn't open either, a panel of the theme closes (Cinematic's tabs panel); only when none of these is open does Esc answer "Skip this every episode?" with Not now; then, while the countdown to the next episode runs ("Next episode in 8"), it stops the countdown, as Keep watching does (1.13; the prompt stays, without the count, and a press still plays the next episode); after that, it leaves full screen. In a window it only shows the controls: it never stops the video or leaves the player (1.2.0; Back, Alt+Left, the Back key and Mouse 4 leave). On the loading screen it cancels the start, as its Cancel does. |
 
 The mouse: a click on the video pauses or plays at once (1.2.0; 1.1.3 waited the double-click time), a double click is full
 screen and puts the play state back to what it was before its first click, the wheel is volume, Mouse 4 / 5 are back /

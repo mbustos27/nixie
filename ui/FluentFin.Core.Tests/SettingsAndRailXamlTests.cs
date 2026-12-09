@@ -222,7 +222,7 @@ public sealed class SettingsAndRailXamlTests
 		Assert.Equal("{x:Bind c:Converters.BooleanToVisibility(HasPlayerChoice)}", (string?)player.Attribute("Visibility"));
 		Assert.Contains("public bool HasPlayerChoice => SettingsViewModel.HasPlayerChoice;", Code("FluentFin/Views/SettingsPage.xaml.cs"));
 
-		var autoplay = Assert.Single(Load(Settings).Descendants(Toolkit + "SettingsCard"), c => (string?)c.Attribute("Header") == "Play the next episode automatically");
+		var autoplay = Assert.Single(Load(Settings).Descendants(Toolkit + "SettingsCard"), c => (string?)c.Attribute("Header") == "Next episode countdown"); // Nixie 1.13 (qol #2): one name with the player's countdown
 		// Seaglass 1.1.4 (interaction audit, item 7): for every player, the mpv player too (it was hidden with mpv: no way to turn
 		// auto-play off with the only shipped player); bound to the user's EnableNextEpisodeAutoPlay, which the player sends on
 		Assert.Null(autoplay.Attribute("Visibility"));

@@ -37,10 +37,10 @@
     }
     @{
         Id = 'clicks-reach'; Class = 4; Owner = 'clicks1122'
-        What = 'In Cinematic (the Cinematic bug hunt''s F8), at 1920 x 1080: from Movies'' grid the D-pad alone reaches a section (All), Sort, Filter and View: Up, then Right along what Up reached (past a dozen Made by Nixie sections, then from the last one to the toolbar; the details count the presses), and Up from the grid''s right-hand cards; after that walk, Up from the A to Z reaches the section shown (All), though the walk left the sections'' one tab stop on the last section it passed; the walk opens nothing. The other themes are not in the row: their walk is counted, not passed (1.12.3: Classic and Drive-in reach Sort in about 20 presses, Right to the strip''s end and Up; Editorial''s Up from there goes to the top bar''s search, and its toolbar and genre chips are not reached)'
+        What = 'In every theme (the Cinematic bug hunt''s F8; Cinematic alone until 1.13''s qol stream gave the others a short way up), at 1920 x 1080: from Movies'' grid the D-pad alone reaches a section (All), Sort, Filter and View: Up, then Right along what Up reached (past a dozen Made by Nixie sections, then from the last one to the toolbar; the details count the presses), and Up from the grid''s right-hand cards; after that walk, Up from the A to Z reaches the section shown (All), though the walk left the sections'' one tab stop on the last section it passed; the walk opens nothing (Editorial: Right along the sections goes on through the genres to More filters, and Up from there reaches the toolbar). 1.12.3 counted the other themes'' walk without passing it: Classic and Drive-in reached Sort in about 20 presses, Editorial''s toolbar and genre chips not at all; qol-reach (manifest\qol113.psd1) passes their short way'
         Kind = 'then'; Then = 'tools\gate\checks\4-clicks.ps1'; Steps = 'wait:1'; SignIn = 'quickconnect'; Settings = @()
         Env = @{ GATE_CLICKS = 'reach' }
-        Themes = @('Cinematic'); Sizes = 'none'; Dev = $false; Minutes = 8
+        Themes = 'all'; Sizes = 'none'; Dev = $false; Minutes = 8
         Fails173 = 'revert-run on 1.12.1 (the release package, Cinematic; 2 of 8 fail): the walk never reaches a section, Sort, Filter or View (Up goes from the grid to the A to Z, the stage''s Play and the top bar''s Home), and Up from the A to Z goes to the stage''s Play; on 1.12.3 before the tab strip''s fix (CinematicTabStrip.FocusSelected), 1 of 9 fails: after the walk along the sections, Up from the A to Z goes to the stage''s Play'
     }
     @{

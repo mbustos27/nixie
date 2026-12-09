@@ -78,26 +78,40 @@
                     </controls:ItemHero.PrimaryActions>
                 </controls:ItemHero>
                 <StackPanel Margin="48,28,48,56" Spacing="32">
-                    <!--  the series' seasons as glass pills; empty (so hidden) for a series of one season  -->
-                    <ItemsRepeater x:Name="SeasonPicker" ItemsSource="{x:Bind ViewModel.SeasonPills, Mode=OneWay}" Visibility="{x:Bind c:ItemRowConverters.Show(ViewModel.SeasonPills.Count), Mode=OneWay}">
-                        <ItemsRepeater.ItemTemplate>
+                    <!--  the series' seasons as glass pills; empty (so hidden) for a series of one season. Nixie 1.13 (the review of the qol
+                          stream, Major 1): an ItemsControl, as the series page's since 1.4.1: each new list of pills (a recount) gets new
+                          buttons. The ItemsRepeater recycled them with their one-time bindings, so a season marked kept its old count  -->
+                    <ItemsControl x:Name="SeasonPicker" AutomationProperties.Name="Seasons" IsTabStop="False" ItemsSource="{x:Bind ViewModel.SeasonPills, Mode=OneWay}" Visibility="{x:Bind c:ItemRowConverters.Show(ViewModel.SeasonPills.Count), Mode=OneWay}">
+                        <ItemsControl.ItemTemplate>
                             <DataTemplate x:DataType="core:SeasonPill">
+                                <!--  Nixie 1.13 (qol #8, #27): the season's own menu (Mark as watched, the whole season), and how much of it is watched  -->
                                 <Button
                                     AutomationProperties.Name="{x:Bind AutomationName}"
                                     Command="{x:Bind root:App.Commands.DisplayDtoCommand}"
                                     CommandParameter="{x:Bind Dto}"
-                                    Style="{StaticResource NixieButtonStyle}">
+                                    ContextFlyout="{x:Bind c:JellyfinFlyoutConverter.SeasonMenu(Dto)}"
+                                    Style="{StaticResource NixieButtonStyle}"
+                                    ToolTipService.ToolTip="{x:Bind ToolTip}">
                                     <StackPanel Spacing="4">
                                         <TextBlock Text="{x:Bind Name}" />
+                                        <TextBlock
+                                            Margin="0,-3,0,0"
+                                            AutomationProperties.AccessibilityView="Raw"
+                                            FontSize="12"
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                            Text="{x:Bind Progress}"
+                                            Visibility="{x:Bind c:ItemRowConverters.Show(HasProgress)}" />
                                         <Border Height="3" CornerRadius="2" Background="{ThemeResource NixieAccentBrush}" Visibility="{x:Bind c:ItemRowConverters.Show(IsCurrent)}" />
                                     </StackPanel>
                                 </Button>
                             </DataTemplate>
-                        </ItemsRepeater.ItemTemplate>
-                        <ItemsRepeater.Layout>
-                            <ctk:WrapLayout HorizontalSpacing="8" VerticalSpacing="8" />
-                        </ItemsRepeater.Layout>
-                    </ItemsRepeater>
+                        </ItemsControl.ItemTemplate>
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <ctk:WrapPanel HorizontalSpacing="8" VerticalSpacing="8" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                    </ItemsControl>
                     <!--
                         Seaglass scrolling: an ItemsControl (EpisodeList), not a virtualizing ItemsRepeater: Tab never reached the
                         episodes after the first. One Tab stop per episode, Up/Down/Home/End between them, a list for Narrator.

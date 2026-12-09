@@ -148,6 +148,11 @@ public sealed partial class MpvPlayerControls : UserControl
 			// Nixie 1.3.1 (the UX review's DI-m2): the control that stops it is named as it is ("Keep watching", "Watch credits"); no control is called Cancel
 			Announce(CountdownAnnouncement(seconds, counting.NextItemTitle, counting.CancelNextText), "NextPrompt");
 		}
+		else if (e.PropertyName is nameof(MpvControlsViewModel.IsCountingDown) && Controls is { IsCountingDown: false, IsNextPromptVisible: true, CountdownStopped: true })
+		{
+			// Nixie 1.13 (qol #2): Keep watching, Esc or B stopped it; the prompt stays, without the count
+			Announce(CountdownStoppedAnnouncement, "NextPrompt");
+		}
 
 		if (e.PropertyName == nameof(MpvControlsViewModel.ControlsVisible))
 		{
@@ -841,8 +846,12 @@ public sealed partial class MpvPlayerControls : UserControl
 	}
 
 	/// <summary>What Narrator hears as the countdown to the next episode starts.</summary>
+	/// <remarks>Nixie 1.13 (qol #2): Esc (and a gamepad's B) stops it too, as its stop button does.</remarks>
 	internal static string CountdownAnnouncement(int seconds, string? nextTitle, string stopButton) =>
-		$"Next episode in {seconds} seconds{(nextTitle is { } title ? $": {title}" : "")}. Shift+N plays it now; {stopButton} keeps this one playing.";
+		$"Next episode in {seconds} seconds{(nextTitle is { } title ? $": {title}" : "")}. Shift+N plays it now; {stopButton} or Esc keeps this one playing.";
+
+	/// <summary>Nixie 1.13 (qol #2): what Narrator hears once the countdown is stopped (Keep watching, Esc or B).</summary>
+	internal const string CountdownStoppedAnnouncement = "Countdown stopped: this episode keeps playing. Shift+N plays the next one.";
 
 	/// <summary>The controls go or change: a double click after this puts nothing back.</summary>
 	private static void DropWaitingClick(MpvControlsViewModel? controls) => controls?.CancelClick();
@@ -1431,6 +1440,22 @@ public sealed partial class MpvPlayerControls : UserControl
 
 	private void OnCancelNextClick(object sender, RoutedEventArgs e) => _ = Controls?.CancelNextCountdown();
 
+	/// <summary>
+	/// Nixie 1.13 (qol #2): Esc or a gamepad's B while the countdown to the next episode runs: what Keep watching does (the page asks
+	/// first, PlayerEscape.For and ForPad). The prompt stays, a plain "Next episode" that a press still plays; Narrator hears that the
+	/// countdown stopped. <paramref name="key"/> names the key for the log.
+	/// </summary>
+	public async Task StopCountdownFromKey(string key)
+	{
+		if (Controls is not { IsCountingDown: true } controls)
+		{
+			return;
+		}
+
+		App.GetService<ILogger<MpvPlayerControls>>().LogInformation("[input] {Key} stops the countdown to the next episode", key);
+		await controls.CancelNextCountdown();
+	}
+
 	private void OnSkipSegmentClick(object sender, RoutedEventArgs e) => _ = Controls?.SkipSegment();
 
 	// Nixie 1.12.3: the Skip pill's X (a click, Enter or a gamepad's A on it)
@@ -1815,7 +1840,8 @@ public sealed partial class MpvPlayerControls : UserControl
 	public Visibility CollapsedIf(bool value) => value ? Visibility.Collapsed : Visibility.Visible;
 
 	/// <summary>The Next pill's tooltip: what plays next, and its key.</summary>
-	public string NextHint(string next) => $"{next} (Shift+N)";
+	/// <remarks>Nixie 1.13 (qol #2): while the countdown runs, the pill is its Play now, and its tooltip says so.</remarks>
+	public string NextHint(string next, bool countingDown) => countingDown ? $"Play now. {next} (Shift+N)" : $"{next} (Shift+N)";
 
 	/// <summary>A button's tooltip with its key, the key only while it does something (button review P9).</summary>
 	public string KeyHint(string text, string key, bool enabled) => enabled ? $"{text} ({key})" : text;

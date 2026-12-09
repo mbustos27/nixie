@@ -12,6 +12,8 @@ public sealed partial class SeasonPage : Page
 		InitializeComponent();
 		// Nixie 1.5: the seasons either side get their stills asked ahead, as the rows ask them (EpisodeRow)
 		FluentFin.Services.StillsAhead.Follow(this, episode => FluentFin.Core.ItemArtwork.ThumbPath(episode, FluentFin.Controls.EpisodeRow.ThumbWidth));
+		// Nixie 1.13 (the review of the qol stream, Major 1): a recount makes the pills anew; the one with the keyboard keeps it
+		FluentFin.Controls.SeasonPillFocus.Keep(this, ViewModel, SeasonPicker);
 	}
 
 	// 1.2.0: Back (or Forward) to this page gives its scroll position and focus back (ItemPagePlace)

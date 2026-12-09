@@ -187,10 +187,35 @@ public sealed partial class EditorialLibraryPage : Page, IEditorialDetailsHost
 				UpdateBar(); // the letter and the readout follow the keyboard
 			}
 		};
+		// Nixie 1.13 (qol, the short way up; ChipRowReach): Up from a preset or a genre is Sort (it went to the top bar's search, and Sort,
+		// Filter and View weren't reached by the D-pad); Right from the last preset goes on to the genres (it went round the presets, so no
+		// genre was reached), Left from the first genre back to the presets
+		PresetStrip.Toolbar = SortFilterBar;
+		PresetStrip.RightPast = () =>
+		{
+			ChipScroller.ChangeView(0, null, null, true);
+			return _chips.FirstOrDefault(c => c.IsEnabled) is { } first && first.Focus(FocusState.Keyboard);
+		};
+		ChipList.AddHandler(PreviewKeyDownEvent, new KeyEventHandler((_, e) =>
+		{
+			if (e.Handled || XamlRoot is not { } root || FocusManager.GetFocusedElement(root) is not EditorialTabButton focused)
+			{
+				return;
+			}
+
+			var direction = FluentFin.Core.Shortcuts.LibraryHeaderReach.Of((int)e.Key, (int)e.OriginalKey);
+			e.Handled = FluentFin.Core.Shortcuts.ChipRowReach.For(direction, _chips.IndexOf(focused), _chips.Count, hasPrevious: PresetStrip.Buttons.Count > 0) switch
+			{
+				FluentFin.Core.Shortcuts.ChipRowTarget.Sort => SortFilterBar.FocusSort(),
+				FluentFin.Core.Shortcuts.ChipRowTarget.PreviousChips => PresetStrip.Buttons[^1].Focus(FocusState.Keyboard),
+				_ => false,
+			};
+		}), true);
 		// Nixie 1.4.0 (the UX review's E-m1, item 4): Right from the last genre goes on to More filters (it stopped there)
 		ChipList.AddHandler(KeyDownEvent, new KeyEventHandler((_, e) =>
 		{
-			if (e.Key == VirtualKey.Right && _chips.Count > 0 && XamlRoot is { } root && ReferenceEquals(FocusManager.GetFocusedElement(root), _chips[^1]))
+			if (FluentFin.Core.Shortcuts.LibraryHeaderReach.Of((int)e.Key, (int)e.OriginalKey) == FluentFin.Core.Shortcuts.LibraryHeaderReach.Direction.Right // 1.13: the D-pad too
+				&& _chips.Count > 0 && XamlRoot is { } root && ReferenceEquals(FocusManager.GetFocusedElement(root), _chips[^1]))
 			{
 				ChipScroller.ChangeView(ChipScroller.ScrollableWidth, null, null, true);
 				e.Handled = MoreFilters.Focus(FocusState.Keyboard);
