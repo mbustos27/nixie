@@ -27,7 +27,10 @@ $g2Sizes = @(G2-Sizes)
 $g2Ell = [string][char]0x2026
 $g2AdminTexts = @("Edit metadata$g2Ell", "Edit images$g2Ell", 'Edit segments', "Identify$g2Ell", "Refresh metadata$g2Ell", "Delete movie$g2Ell", "Delete series$g2Ell", "Delete season$g2Ell")
 $g2ItemTexts = @('Play', 'Mark as watched', 'Mark as unwatched', 'Add to favorites', 'Remove from favorites', 'Reset watch progress',
-    'Remove from Continue Watching', 'Media info', "Edit subtitles$g2Ell", 'Episode details', 'Full details') + $g2AdminTexts
+    'Remove from Continue Watching', 'Media info', "Edit subtitles$g2Ell", 'Episode details', 'Full details',
+    # 1.12.4 (the release gate's menus in Classic and Cinematic): a Continue watching film plays on its press, and its menu has
+    # "Details" in Play's place (c9f2d390, 4-clicks.ps1's check); the first Home card in those two themes is one
+    'Details') + $g2AdminTexts
 $g2CardClasses = @('BaseItemDtoCard', 'CinematicStill', 'Showtime', 'EditorialPoster', 'EditorialStill', 'EpisodeRow')
 $g2Admin = $true
 Say "menus: theme $g2Theme, sizes $($g2Sizes -join ', ')"
