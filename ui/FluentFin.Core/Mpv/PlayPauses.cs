@@ -48,17 +48,66 @@ public static class PlayPauses
 }
 
 /// <summary>
+/// Nixie 1.12.4 (hotfix, after its review): the clock the time between two presses is read on. The pointer's own time
+/// (<c>PointerPoint.Timestamp</c>, microseconds by the docs) is when each press was made, so clicks that waited while the UI
+/// thread was busy keep their real gap. The app's clock (a Stopwatch reading as each press is handled) takes over when the
+/// pointer's time can't be right: 0, going back, or far from the app's gap (milliseconds read as microseconds look a
+/// thousand times shorter, and a shorter gap would make a second click out of a separate one, so the app's wins then).
+/// </summary>
+public static class PressClock
+{
+	public const string Pointer = "the pointer's clock";
+	public const string AppZero = "the app's clock: the pointer's time was 0";
+	public const string AppBackwards = "the app's clock: the pointer's time went back";
+	public const string AppFar = "the app's clock: the pointer's time was far from it";
+
+	/// <summary>A pointer gap under half the app's and this much shorter is not the pointer's real gap (50 ms).</summary>
+	public const long ShorterByMicroseconds = 50_000;
+
+	/// <summary>
+	/// A pointer gap this much longer than the app's is not real either (3 s): longer is how queued clicks look (the first
+	/// waited for a busy UI thread, the second came at once), never by more than the longest stall.
+	/// </summary>
+	public const long LongerByMicroseconds = 3_000_000;
+
+	/// <summary>The gap between two presses in microseconds, and the clock it was read on.</summary>
+	public static (long GapMicroseconds, string Clock) Gap(ulong pointerBefore, ulong pointerNow, long appBefore, long appNow)
+	{
+		var app = Math.Max(0, appNow - appBefore);
+		if (pointerBefore == 0 || pointerNow == 0)
+		{
+			return (app, AppZero);
+		}
+
+		if (pointerNow < pointerBefore)
+		{
+			return (app, AppBackwards);
+		}
+
+		var gap = pointerNow - pointerBefore;
+		if (gap > (ulong)(app + LongerByMicroseconds))
+		{
+			return (app, AppFar);
+		}
+
+		var pointer = (long)gap;
+		return pointer < app / 2 && app - pointer > ShorterByMicroseconds ? (app, AppFar) : (pointer, Pointer);
+	}
+}
+
+/// <summary>
 /// Nixie 1.12.4 (hotfix): the presses of the pointer on the player, by Windows' own rule for a double click: a press within the
 /// double-click time of the one before and inside the double-click rectangle around it is that double click's second press;
-/// the press after a second press starts again. Times are the input's own (the pointer's timestamp, in microseconds), so
-/// clicks that waited while the UI thread was busy are still judged by when they were made. UI thread only.
+/// the press after a second press starts again. The time between them is read on <see cref="PressClock"/>'s choice. UI
+/// thread only.
 /// </summary>
 public sealed class PointerPresses
 {
 	private bool _any;
 	private double _x;
 	private double _y;
-	private ulong _at;
+	private ulong _pointerAt;
+	private long _appAt;
 	private bool _wasSecond;
 
 	/// <summary>The latest press (1, 2, ...; 0 before any).</summary>
@@ -67,23 +116,38 @@ public sealed class PointerPresses
 	/// <summary>The press the latest one is the second press of (a double click); 0 when it is a press of its own.</summary>
 	public long Doubles { get; private set; }
 
+	/// <summary>The time from the press before to the latest one (for the log), and the clock it was read on.</summary>
+	public TimeSpan Gap { get; private set; }
+
+	/// <inheritdoc cref="Gap"/>
+	public string Clock { get; private set; } = PressClock.Pointer;
+
 	/// <summary>
-	/// A press at (<paramref name="x"/>, <paramref name="y"/>) at <paramref name="timestampMicroseconds"/>; the rectangle is
-	/// <paramref name="width"/> by <paramref name="height"/> around the first press, in the same units as the point. Returns its id.
+	/// A press at (<paramref name="x"/>, <paramref name="y"/>): <paramref name="pointerMicroseconds"/> is the pointer's own time,
+	/// <paramref name="appMicroseconds"/> the app's clock as it is handled; the rectangle is <paramref name="width"/> by
+	/// <paramref name="height"/> around the first press, in the same units as the point. Returns its id.
 	/// </summary>
-	public long Press(double x, double y, ulong timestampMicroseconds, TimeSpan doubleClickTime, double width, double height)
+	public long Press(double x, double y, ulong pointerMicroseconds, long appMicroseconds, TimeSpan doubleClickTime, double width, double height)
 	{
-		var second = _any && !_wasSecond
-			&& timestampMicroseconds >= _at
-			&& timestampMicroseconds - _at <= (ulong)Math.Max(0, doubleClickTime.Ticks / 10)
-			&& Math.Abs(x - _x) <= width / 2
-			&& Math.Abs(y - _y) <= height / 2;
+		var second = false;
+		if (_any)
+		{
+			var (gap, clock) = PressClock.Gap(_pointerAt, pointerMicroseconds, _appAt, appMicroseconds);
+			Gap = TimeSpan.FromTicks(gap * 10);
+			Clock = clock;
+			second = !_wasSecond
+				&& gap <= Math.Max(0, doubleClickTime.Ticks / 10)
+				&& Math.Abs(x - _x) <= width / 2
+				&& Math.Abs(y - _y) <= height / 2;
+		}
+
 		Doubles = second ? Id : 0;
 		Id++;
 		_any = true;
 		_x = x;
 		_y = y;
-		_at = timestampMicroseconds;
+		_pointerAt = pointerMicroseconds;
+		_appAt = appMicroseconds;
 		_wasSecond = second;
 		return Id;
 	}

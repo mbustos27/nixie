@@ -245,6 +245,9 @@ public static class HarnessPointer
 		}
 
 		await Task.Delay(40);
+		// Nixie 1.12.4's review: the press ends before the button's click, the order a button that lets go of its capture
+		// first gives (the player's PointerCaptureLost, then Click): its click must still be the pointer's
+		player?.PointerEnded();
 		if (seek is not null)
 		{
 			player!.SeekBarReleased();
@@ -265,7 +268,6 @@ public static class HarnessPointer
 		{
 			Windows.Foundation.Point Position(UIElement relative) => content.TransformToVisual(relative).TransformPoint(at);
 			_ = second ? player.DoubleTapVideo(hit, Position) : player.TapVideo(hit, Position);
-			player.HarnessPointerReleased();
 			player.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, player.KeepKeyboardAfterPointer);
 		}
 	}

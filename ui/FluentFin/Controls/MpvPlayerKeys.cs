@@ -132,7 +132,8 @@ public static class MpvPlayerKeys
 	public static void OnPreviewKeyDown(MpvPlayerControls view, bool videoShown, KeyRoutedEventArgs e)
 	{
 		// Nixie 1.12.4: the log names a gamepad's play or pause (WinUI hands its A on as Space, the original key says so)
-		view.LastKeyWasGamepad = FluentFin.Core.Mpv.PlayPauses.IsGamepadKey((int)e.OriginalKey);
+		// (1.12.4's review: and any key ends the pointer's claim on a click: Enter or A on a focused Play/Pause is a key's)
+		view.KeyPressed(FluentFin.Core.Mpv.PlayPauses.IsGamepadKey((int)e.OriginalKey));
 		if (e.Handled)
 		{
 			return;

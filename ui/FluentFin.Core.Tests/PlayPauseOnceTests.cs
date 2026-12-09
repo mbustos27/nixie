@@ -36,11 +36,24 @@ public sealed class PlayPauseOnceTests
 
 	private List<string> PlayCommands() => [.. _sent.Select(x => x.Command).Where(x => x is Bridge.Commands.TogglePause or Bridge.Commands.Pause or Bridge.Commands.Unpause)];
 
-	/// <summary>A press at (x, y), <paramref name="afterMs"/> after the one before on the input's clock (the UI's clock does not move).</summary>
-	private void Press(double x, double y, int afterMs)
+	private long _app = 7_000_000; // the app's clock as each press is handled (a Stopwatch), in microseconds
+
+	/// <summary>
+	/// A press at (x, y), <paramref name="afterMs"/> after the one before on the pointer's clock (microseconds), handled
+	/// <paramref name="handledAfterMs"/> after the one before on the app's (the same gap unless the UI thread was busy).
+	/// </summary>
+	private void Press(double x, double y, int afterMs, int? handledAfterMs = null)
 	{
 		_input += (ulong)afterMs * 1000;
-		_vm.PointerPressed(x, y, _input, Rect, Rect);
+		_app += (handledAfterMs ?? afterMs) * 1000L;
+		_vm.PointerPressed(x, y, _input, _app, Rect, Rect);
+	}
+
+	/// <summary>A press whose pointer time is <paramref name="pointer"/> as given (a wrong clock), handled <paramref name="handledAfterMs"/> after the one before.</summary>
+	private void PressWithPointerTime(double x, double y, ulong pointer, int handledAfterMs)
+	{
+		_app += handledAfterMs * 1000L;
+		_vm.PointerPressed(x, y, pointer, _app, Rect, Rect);
 	}
 
 	[Fact]
@@ -54,7 +67,7 @@ public sealed class PlayPauseOnceTests
 
 		Assert.Equal(1, Toggles());
 		Assert.True(_vm.IsPaused);
-		Assert.Equal(["pause asked by video click", "the second click of a double click on Play/Pause: no second play or pause"], _log);
+		Assert.Equal(["pause asked by video click", "the second click of a double click on Play/Pause, 150 ms after the first (the pointer's clock): no second play or pause"], _log);
 	}
 
 	[Theory]
@@ -89,13 +102,97 @@ public sealed class PlayPauseOnceTests
 	[Fact]
 	public void Clicks_that_waited_on_a_busy_UI_thread_are_judged_by_when_they_were_made()
 	{
-		// made 600 ms apart, handled together after a stall: the UI's clock moved not at all between them
+		// made 600 ms apart, handled together after a stall: the app's clock moved 5 ms between them
 		Press(1288, 1342, 0);
 		_ = _vm.PlayPauseClicked(PlayPauseSource.Button);
-		Press(1288, 1342, 600);
+		Press(1288, 1342, 600, handledAfterMs: 5);
 		_ = _vm.PlayPauseClicked(PlayPauseSource.Button);
 
 		Assert.Equal(2, Toggles());
+	}
+
+	// -- 1.12.4's review: the pointer's clock is checked against the app's ---------------------------------------------------
+
+	[Theory]
+	[InlineData(0)]     // the pointer's time is 0
+	[InlineData(1)]     // in milliseconds: 700 ms apart looks like 0.7 ms
+	[InlineData(2)]     // going back
+	public void Clicks_700_ms_apart_are_two_whatever_the_pointer_clock_says(int wrong)
+	{
+		// with the pointer's time taken as it came, each of these made every second click on the same spot a double click
+		ulong First() => wrong switch { 0 => 0, 1 => 5_000, _ => 9_000_000 };
+		ulong Second() => wrong switch { 0 => 0, 1 => 5_700, _ => 8_000_000 };
+		PressWithPointerTime(1288, 1342, First(), 0);
+		_ = _vm.PlayPauseClicked(PlayPauseSource.Button);
+		PressWithPointerTime(1288, 1342, Second(), 700);
+		_ = _vm.PlayPauseClicked(PlayPauseSource.Button);
+
+		Assert.Equal(2, Toggles());
+		Assert.Equal(["pause asked by button", "play asked by button"], _log);
+	}
+
+	[Fact]
+	public void A_double_click_on_a_millisecond_pointer_clock_still_pauses_once_and_says_the_clock()
+	{
+		PressWithPointerTime(1288, 1342, 5_000, 0);
+		_ = _vm.PlayPauseClicked(PlayPauseSource.Button);
+		PressWithPointerTime(1288, 1342, 5_148, 148);
+		_ = _vm.PlayPauseClicked(PlayPauseSource.Button);
+
+		Assert.Equal(1, Toggles());
+		Assert.Equal("the second click of a double click on Play/Pause, 148 ms after the first (the app's clock: the pointer's time was far from it): no second play or pause", _log[^1]);
+	}
+
+	[Fact]
+	public void A_double_click_with_no_pointer_time_says_the_clock()
+	{
+		PressWithPointerTime(1288, 1342, 0, 0);
+		_ = _vm.PlayPauseClicked(PlayPauseSource.Button);
+		PressWithPointerTime(1288, 1342, 0, 56);
+		_ = _vm.PlayPauseClicked(PlayPauseSource.Button);
+
+		Assert.Equal(1, Toggles());
+		Assert.Contains("56 ms after the first (the app's clock: the pointer's time was 0)", _log[^1], StringComparison.Ordinal);
+	}
+
+	[Theory]
+	// pointer before, pointer now, app before, app now (microseconds) -> the gap and its clock
+	[InlineData(0UL, 0UL, 0L, 700_000L, 700_000L, PressClock.AppZero)]
+	[InlineData(5_000_000UL, 0UL, 0L, 150_000L, 150_000L, PressClock.AppZero)]
+	[InlineData(9_000_000UL, 8_000_000UL, 0L, 150_000L, 150_000L, PressClock.AppBackwards)]
+	[InlineData(5_000UL, 5_300UL, 0L, 300_000L, 300_000L, PressClock.AppFar)]                    // milliseconds
+	[InlineData(5_000_000UL, 5_300_000UL, 0L, 302_000L, 300_000L, PressClock.Pointer)]           // real microseconds
+	[InlineData(5_000_000UL, 5_600_000UL, 0L, 5_000L, 600_000L, PressClock.Pointer)]             // queued behind a busy UI thread
+	[InlineData(5_000_000UL, 5_040_000UL, 0L, 60_000L, 40_000L, PressClock.Pointer)]             // close enough
+	[InlineData(5_000_000UL, 45_000_000UL, 0L, 300_000L, 300_000L, PressClock.AppFar)]           // 100 ns ticks, longer than any stall
+	public void The_clock_is_the_pointer_s_unless_it_can_t_be_right(ulong pointerBefore, ulong pointerNow, long appBefore, long appNow, long gap, string clock)
+	{
+		Assert.Equal((gap, clock), PressClock.Gap(pointerBefore, pointerNow, appBefore, appNow));
+	}
+
+	[Fact]
+	public void Click_K_and_a_click_again_within_the_double_click_time_count_every_press()
+	{
+		Press(1288, 1342, 0);
+		_ = _vm.PlayPauseClicked(PlayPauseSource.Button);
+		_ = _vm.RunKey(MpvControlsAction.TogglePause);
+		Press(1288, 1342, 200);
+		_ = _vm.PlayPauseClicked(PlayPauseSource.Button);
+
+		Assert.Equal(3, Toggles());
+		Assert.Equal(["pause asked by button", "play asked by key", "pause asked by button"], _log);
+	}
+
+	[Fact]
+	public void A_click_the_gamepad_and_a_click_again_count_every_press()
+	{
+		Press(1200, 600, 0);
+		_ = _vm.VideoClicked();
+		_ = _vm.RunKey(MpvControlsAction.TogglePause, gamepad: true);
+		Press(1200, 600, 200);
+		_ = _vm.PlayPauseClicked(PlayPauseSource.Button);
+
+		Assert.Equal(3, Toggles());
 	}
 
 	[Fact]
@@ -231,8 +328,8 @@ public sealed class PlayPauseOnceTests
 	public void Presses_follow_Windows_rule(double dx, double dy, int afterMs, bool doubles)
 	{
 		var presses = new PointerPresses();
-		var first = presses.Press(100, 100, 1_000_000, TimeSpan.FromMilliseconds(500), Rect, Rect);
-		presses.Press(100 + dx, 100 + dy, 1_000_000 + (ulong)afterMs * 1000, TimeSpan.FromMilliseconds(500), Rect, Rect);
+		var first = presses.Press(100, 100, 1_000_000, 3_000_000, TimeSpan.FromMilliseconds(500), Rect, Rect);
+		presses.Press(100 + dx, 100 + dy, 1_000_000 + (ulong)afterMs * 1000, 3_000_000 + afterMs * 1000L, TimeSpan.FromMilliseconds(500), Rect, Rect);
 
 		Assert.Equal(doubles ? first : 0, presses.Doubles);
 	}

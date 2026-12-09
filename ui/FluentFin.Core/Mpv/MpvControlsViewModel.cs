@@ -551,6 +551,12 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	public Task TogglePause(PlayPauseSource source)
 	{
 		_clicks.Cancel();
+		if (source is PlayPauseSource.Key or PlayPauseSource.Gamepad)
+		{
+			// 1.12.4's review: a key or a gamepad's play or pause between two clicks makes the next click a gesture of its own
+			_playPausePress = 0;
+		}
+
 		return Toggle(source);
 	}
 
@@ -569,11 +575,12 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 
 	/// <summary>
 	/// A press of the pointer anywhere on the player, before its click (the view's handler sees the presses the controls handle
-	/// too). <paramref name="timestampMicroseconds"/> is the pointer's own time; the rectangle is the system's double-click
-	/// one, in the units of the point.
+	/// too). <paramref name="pointerMicroseconds"/> is the pointer's own time, <paramref name="appMicroseconds"/> the app's
+	/// clock as it is handled (<see cref="PressClock"/> picks); the rectangle is the system's double-click one, in the units of
+	/// the point.
 	/// </summary>
-	public void PointerPressed(double x, double y, ulong timestampMicroseconds, double width, double height) =>
-		_presses.Press(x, y, timestampMicroseconds, DoubleClickTime, width, height);
+	public void PointerPressed(double x, double y, ulong pointerMicroseconds, long appMicroseconds, double width, double height) =>
+		_presses.Press(x, y, pointerMicroseconds, appMicroseconds, DoubleClickTime, width, height);
 
 	/// <summary>
 	/// The Play/Pause button's click: <paramref name="source"/> is <see cref="PlayPauseSource.Button"/> for the pointer's (a
@@ -587,7 +594,9 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		if (source == PlayPauseSource.Button && _presses.Doubles is var first && first != 0 && first == _playPausePress)
 		{
 			NotifyActivity();
-			PlayPauseLog?.Invoke("the second click of a double click on Play/Pause: no second play or pause");
+			// 1.12.4's review: the gap and its clock, so a real mouse's log shows what the rule saw
+			PlayPauseLog?.Invoke(string.Create(CultureInfo.InvariantCulture,
+				$"the second click of a double click on Play/Pause, {_presses.Gap.TotalMilliseconds:0} ms after the first ({_presses.Clock}): no second play or pause"));
 			return Task.CompletedTask;
 		}
 

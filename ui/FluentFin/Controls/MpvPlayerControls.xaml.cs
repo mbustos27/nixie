@@ -70,6 +70,7 @@ public sealed partial class MpvPlayerControls : UserControl
 		Root.AddHandler(PointerCaptureLostEvent, new PointerEventHandler(OnRootPointerReleased), handledEventsToo: true);
 		// Nixie 1.12.4 (hotfix): every press, the controls' own too: a double click's second press never plays or pauses again
 		Root.AddHandler(PointerPressedEvent, new PointerEventHandler(OnRootPointerPressed), handledEventsToo: true);
+		Root.AddHandler(PointerCanceledEvent, new PointerEventHandler(OnRootPointerCanceled), handledEventsToo: true);
 
 		// Nixie 1.4.0 (the user's "lost the player controls overlay" on 1.3.1): any move of the pointer over the player shows the
 		// bars, also one a control below it marked handled (in 1.3.1 Root heard only moves nothing had handled)
@@ -433,17 +434,32 @@ public sealed partial class MpvPlayerControls : UserControl
 	/// </summary>
 	private void OnRootPointerReleased(object sender, PointerRoutedEventArgs e)
 	{
-		_pointerPressing = false; // Nixie 1.12.4: after the controls' own release (a button's click), never before
+		PointerEnded(); // Nixie 1.12.4: the release and the capture lost both end the press
 		DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, KeepKeyboardAfterPointer);
 	}
 
 	// -- one gesture, one play or pause (Nixie 1.12.4 hotfix) ------------------------------------------------------------
 
-	/// <summary>A press of the pointer is on the player now: the Play/Pause button's click is the pointer's, not a key's.</summary>
-	private bool _pointerPressing;
+	/// <summary>
+	/// The press of the pointer on the player now (its number; 0: none): the Play/Pause button's click is the pointer's while
+	/// it lasts, not a key's.
+	/// </summary>
+	private long _pointerPress;
+
+	private long _pointerPresses;
 
 	/// <summary>The last key the player heard was a gamepad's (a click it made on Play/Pause says so in the log).</summary>
-	internal bool LastKeyWasGamepad { get; set; }
+	internal bool LastKeyWasGamepad { get; private set; }
+
+	/// <summary>
+	/// 1.12.4's review: any key or gamepad press (the page's key router hears them all first): a click it makes on Play/Pause is
+	/// the key's, never a pointer's double click, whatever press came before.
+	/// </summary>
+	internal void KeyPressed(bool gamepad)
+	{
+		LastKeyWasGamepad = gamepad;
+		_pointerPress = 0;
+	}
 
 	private void OnRootPointerPressed(object sender, PointerRoutedEventArgs e)
 	{
@@ -456,10 +472,15 @@ public sealed partial class MpvPlayerControls : UserControl
 		PressAt(point.Position, point.Timestamp);
 	}
 
-	/// <summary>A press at <paramref name="at"/> (DIPs in the window) at the pointer's <paramref name="timestamp"/> (microseconds).</summary>
+	private void OnRootPointerCanceled(object sender, PointerRoutedEventArgs e) => PointerEnded();
+
+	/// <summary>
+	/// A press at <paramref name="at"/> (DIPs in the window) at the pointer's <paramref name="timestamp"/> (microseconds by the
+	/// docs; <see cref="PressClock"/> checks it against the app's clock).
+	/// </summary>
 	private void PressAt(Windows.Foundation.Point at, ulong timestamp)
 	{
-		_pointerPressing = true;
+		_pointerPress = ++_pointerPresses;
 		if (Controls is not { } controls)
 		{
 			return;
@@ -467,15 +488,35 @@ public sealed partial class MpvPlayerControls : UserControl
 
 		// Windows' double-click rectangle is in pixels: the point goes to pixels too
 		var scale = XamlRoot is { RasterizationScale: > 0 } root ? root.RasterizationScale : 1;
-		controls.PointerPressed(at.X * scale, at.Y * scale, timestamp, GetSystemMetrics(SmCxDoubleClick), GetSystemMetrics(SmCyDoubleClick));
+		controls.PointerPressed(at.X * scale, at.Y * scale, timestamp, AppMicroseconds(), GetSystemMetrics(SmCxDoubleClick), GetSystemMetrics(SmCyDoubleClick));
 	}
 
-	/// <summary>The harness's press (HarnessPointer, dev builds): what <see cref="OnRootPointerPressed"/> does, on the input's clock.</summary>
-	internal void HarnessPointerPressed(Windows.Foundation.Point at) =>
-		PressAt(at, (ulong)(System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency * 1_000_000));
+	/// <summary>
+	/// The press ended (released, its capture lost, cancelled). 1.12.4's review: the press is let go of only after the input's
+	/// own work, so a click raised in the same release still counts as the pointer's whichever comes first (a button can lose its
+	/// capture before it raises Click), and only if no newer press began meanwhile.
+	/// </summary>
+	internal void PointerEnded()
+	{
+		var press = _pointerPress;
+		if (press == 0)
+		{
+			return;
+		}
 
-	/// <summary>The harness's release, after the click's own work.</summary>
-	internal void HarnessPointerReleased() => _pointerPressing = false;
+		DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+		{
+			if (_pointerPress == press)
+			{
+				_pointerPress = 0;
+			}
+		});
+	}
+
+	private static long AppMicroseconds() => (long)(System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency * 1_000_000);
+
+	/// <summary>The harness's press (HarnessPointer, dev builds): what <see cref="OnRootPointerPressed"/> does, a microsecond pointer clock.</summary>
+	internal void HarnessPointerPressed(Windows.Foundation.Point at) => PressAt(at, (ulong)AppMicroseconds());
 
 	private const int SmCxDoubleClick = 36;
 	private const int SmCyDoubleClick = 37;
@@ -1173,7 +1214,7 @@ public sealed partial class MpvPlayerControls : UserControl
 
 	// Nixie 1.12.4: the pointer's click (the second of a double click adds nothing), or the key or gamepad's that clicked it
 	private void OnPlayPauseClick(object sender, RoutedEventArgs e) =>
-		_ = Controls?.PlayPauseClicked(_pointerPressing ? PlayPauseSource.Button : LastKeyWasGamepad ? PlayPauseSource.Gamepad : PlayPauseSource.Key);
+		_ = Controls?.PlayPauseClicked(_pointerPress != 0 ? PlayPauseSource.Button : LastKeyWasGamepad ? PlayPauseSource.Gamepad : PlayPauseSource.Key);
 
 
 	private void OnSkipBackClick(object sender, RoutedEventArgs e) => _ = Controls?.SeekBy(-MpvControlsViewModel.SkipBackSeconds);

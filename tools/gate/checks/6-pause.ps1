@@ -40,7 +40,7 @@ $pzApartMs = [int][PzKeys]::GetDoubleClickTime() + 200
 
 $pzTheme = Get-GateTheme
 $pzBackendLog = Join-Path $DataDir 'Logs\mpv-backend.log'
-$pzVk = @{ Space = 0x20; Enter = 0x0D; A = 0xC3; Tab = 0x09 }
+$pzVk = @{ Space = 0x20; Enter = 0x0D; A = 0xC3; Tab = 0x09; K = 0x4B }
 $pzRows = New-Object System.Collections.ArrayList
 
 function PZ-Wanted([string]$Part) { -not $env:PZ_PARTS -or (@($env:PZ_PARTS -split ',' | ForEach-Object { $_.Trim() }) -contains $Part) }
@@ -167,6 +167,12 @@ G4-Part 'repeats' {
     PZ-Case "two clicks on Play/Pause, $pzApartMs ms apart" { KM-ShowBars; $true } { $w = [Diagnostics.Stopwatch]::StartNew(); KM-Click 'PlayPauseButton'; while ($w.ElapsedMilliseconds -lt $pzApartMs) { Start-Sleep -Milliseconds 10 }; KM-Click 'PlayPauseButton' } -Want 2
     PZ-Case 'Space twice on Play/Pause, 400 ms apart' { PZ-KeyboardOnButton } { PZ-Press 'Space' 60; Start-Sleep -Milliseconds 340; PZ-Press 'Space' 60 } -Want 2
     PZ-Case 'a click on Play/Pause, then Space on it' { PZ-KeyboardOnButton } { KM-Click 'PlayPauseButton'; PZ-Press 'Space' 60 } -Want 2
+    # 1.12.4's review: a click on Play/Pause, K, and a click on the same spot again within the double-click time: three gestures
+    # (the key in between makes the second click one of its own)
+    PZ-Case 'a click on Play/Pause, K, a click again within the double-click time' { KM-ShowBars; $script:pzAt = KM-Centre (Find-Ui -Id 'PlayPauseButton'); [bool]$script:pzAt } {
+        [void][KeysMatrix]::Pointer($script:hwnd, 1, $script:pzAt[0], $script:pzAt[1], 0); Start-Sleep -Milliseconds 110
+        [void](PZ-Press 'K' 30); Start-Sleep -Milliseconds 60
+        [void][KeysMatrix]::Pointer($script:hwnd, 1, $script:pzAt[0], $script:pzAt[1], 0); $true } -Want 3
     # a click on the video, then one on Play/Pause soon after: apart on the screen, two gestures
     PZ-Case 'a click on the video, then one on Play/Pause 300 ms later' { KM-ShowBars; $true } { $p = KM-VideoPoint; [void][KeysMatrix]::Pointer($script:hwnd, 1, $p[0], $p[1], 0); Start-Sleep -Milliseconds 300; [void](KM-Click 'PlayPauseButton') } -Want 2
 }
