@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.12.4
+
+A hotfix: a click to pause or play always pauses or plays.
+
+- **A quick double click on Play/Pause pauses or plays once.** Clicked twice in a row, the player paused and played
+  again at once, so the click seemed to do nothing. The same happened when the first click landed on the picture and
+  the second on Play/Pause, which the first click had just brought up under the pointer. Now a double click there
+  pauses or plays once, as a single click does. Clicks further apart each still pause or play, and Space, Enter, K
+  and a gamepad's A work as before.
+- **Nixie's log says what paused or played the video.** One line for each pause or play says whether it came from a
+  key, the Play/Pause button, a click on the picture, a gamepad or a remote, and which way it went. It never names a
+  title or a server.
+
 ## 1.12.3
 
 A hotfix: Continue watching on Silo now matches Silo's own page.
