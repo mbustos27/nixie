@@ -92,7 +92,7 @@
         Id       = 'window-gamepad'
         Class    = 6
         Owner    = 'window'
-        What     = 'in the player at 960 x 600 with a gamepad alone: from the player the D-pad shows the bars with the keyboard on Play/Pause (no seek); the D-pad walks the bar to Full screen, back to the volume and up to the player''s Back, and down again, never seeking; A on Forward 10 seconds presses it (not play and pause); LB and RB seek 10 s, LT and RT the volume; "Skip this every episode?" is reached by Up and answered by A; B leaves full screen as Esc; B takes the keyboard off the bars, then leaves the player'
+        What     = 'in the player at 960 x 600 with a gamepad alone: from the player the D-pad shows the bars with the keyboard on Play/Pause (no seek); the D-pad walks the bar to Full screen, back to the volume and up to the player''s Back, and down again, never seeking; A on Forward 10 seconds presses it (not play and pause); LB and RB seek 10 s, LT and RT the volume; "Skip this every episode?" is reached by Up and answered by A; at 640 x 520 A on More opens its menu and B closes it only, and with F1''s sheet open (windowed and full screen) B closes the sheet only: never full screen ended or the player left under them; B leaves full screen as Esc; B takes the keyboard off the bars and hides them, the next B shows them, the third leaves the player (the season page back)'
         Kind     = 'then'
         Then     = 'tools\gate\checks\8-window.ps1'
         Steps    = 'season,play'
@@ -102,14 +102,14 @@
         Themes   = 'all'
         Sizes    = 'none'
         Dev      = $true    # the pointer hook (the keyboard on the player)
-        Minutes  = 6
-        Fails173 = '862d5846 (the hunt, W-M3): the D-pad seeks and changes the volume, the keyboard never leaves Play/Pause, A plays and pauses, B neither leaves full screen nor the player, "Skip this every episode?" out of reach; the revert check: wip/1122-window with MpvPlayerKeys'' bar step and VideoPlayerPage''s OnGamepadB out'
+        Minutes  = 7
+        Fails173 = '862d5846 (the hunt, W-M3): the D-pad seeks and changes the volume, the keyboard never leaves Play/Pause, A plays and pauses, B neither leaves full screen nor the player, "Skip this every episode?" out of reach; the revert check: wip/1122-window with MpvPlayerKeys'' bar step and VideoPlayerPage''s OnGamepadB out; dc08052c (the review of wip/1122-window): B under F1''s sheet ends full screen, or leaves the player with the sheet up; the second B off the bars leaves the player'
     }
     @{
         Id       = 'window-pages'
         Class    = 5
         Owner    = 'window'
-        What     = 'the film page, Home and a library at 1280 x 720, the left half, the bottom-right quarter and 500 x 500: the film page''s Audio and Subtitle choosers (and Editorial''s Trailer, Watched, Favourite and More) inside the window''s width; Home''s hero pager clear of its buttons; a library''s Sort, its direction, Filter and View all shown, inside and apart'
+        What     = 'the season page, the film page, Home, a library and Settings at 1280 x 720, the left half, the bottom-right quarter, 500 x 500 and the minimum, 500 x 400 (scrolled top to bottom there): the season page''s Play and season picker; the film page''s Audio and Subtitle choosers (and Editorial''s Trailer, Watched, Favourite and More) inside the window''s width; Home''s hero pager clear of its buttons; a library''s Sort, its direction, Filter and View all shown, inside and apart; every control on Settings inside the window''s width; the title bar''s account button inside on each'
         Kind     = 'then'
         Then     = 'tools\gate\checks\8-window.ps1'
         Steps    = 'season,play'
@@ -119,7 +119,7 @@
         Themes   = 'all'
         Sizes    = 'none'
         Dev      = $true    # the player's keys (out of it to the pages)
-        Minutes  = 6
+        Minutes  = 9
         Fails173 = '862d5846 (the hunt, W-m2): at 500 x 500 the choosers end past the window''s edge (MinWidth 360), Home''s pager lies over More info (Classic, Drive-in, Cinematic), a library''s Filter is cut and View gone (Classic, Drive-in, Editorial), Editorial''s film page hides Watched, Favourite and More'
     }
 ) }

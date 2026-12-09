@@ -674,7 +674,7 @@
                     text itself, drawn behind it in ElapsedGlow and RemainingGlow: nothing per frame). The text stays white on a
                     scrim dense enough for 4.5:1 with the glow at its brightest (TimecodeContrastTests).
                 -->
-                <Grid VerticalAlignment="Center">
+                <Grid x:Name="ElapsedCell" VerticalAlignment="Center">
                     <Canvas x:Name="ElapsedGlow" AutomationProperties.AccessibilityView="Raw" IsHitTestVisible="False" />
                     <TextBlock
                         x:Name="ElapsedText"
@@ -696,7 +696,7 @@
                     StepFrequency="1"
                     Value="{x:Bind Seconds(Controls.PositionTicks), Mode=OneWay}"
                     ValueChanged="OnSeekBarValueChanged" />
-                <Grid Grid.Column="2" VerticalAlignment="Center">
+                <Grid x:Name="RemainingCell" Grid.Column="2" VerticalAlignment="Center">
                     <Canvas x:Name="RemainingGlow" AutomationProperties.AccessibilityView="Raw" IsHitTestVisible="False" />
                     <TextBlock
                         x:Name="RemainingText"

@@ -83,6 +83,13 @@ public static class MpvPlayerKeys
 		return false;
 	}
 
+	/// <summary>
+	/// Nixie 1.12.3 (the review of wip/1122-window): a dialog (F1's sheet, a confirmation), a menu or a flyout is open in the window; a
+	/// tooltip and the undo notice are not (<see cref="Services.ArrivalFocus.CountsAsMenu"/>, as the window's own B reads them). A
+	/// gamepad's B is then the open one's: it closes it, and never ends full screen or leaves the player under it.
+	/// </summary>
+	public static bool HasOpenPopup(XamlRoot root) => Services.ArrivalFocus.OpenPopups(root) > 0;
+
 	private static bool InArrowOwner(DependencyObject element)
 	{
 		for (var node = element; node is not null; node = VisualTreeHelper.GetParent(node))

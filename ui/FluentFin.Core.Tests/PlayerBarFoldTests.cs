@@ -182,7 +182,45 @@ public sealed class PlayerBarFoldTests
 		// the times above: the seek bar and what a theme laid in its cell with it (Drive-in's neon tube) move, the times' cells stay
 		Assert.Contains("PlaceTimes(plan.TimesAbove);", fold);
 		Assert.Contains("foreach (var child in SeekRow.Children.OfType<FrameworkElement>())", fold);
-		Assert.Contains("ReferenceEquals(child, ElapsedText.Parent) || ReferenceEquals(child, RemainingText.Parent)", fold);
+		Assert.Contains("ReferenceEquals(child, ElapsedCell) || ReferenceEquals(child, RemainingCell)", fold);
+	}
+
+	/// <summary>
+	/// The review of wip/1122-window: the fold ran on the player's size and a theme's restyle only, so a part drawn wider with no resize
+	/// (the clock passing 1:00:00 and Drive-in's tubes with it, a label, the volume's readout) left the bar folded for the old widths.
+	/// Each foldable button, the left group and the times' cells fold it again when they change by a character or so.
+	/// </summary>
+	[Fact]
+	public void The_bar_folds_again_when_a_part_draws_wider_with_no_resize()
+	{
+		var fold = File.ReadAllText(Path.Combine(RepoRoot, "FluentFin", "Controls", "MpvPlayerControls.Fold.cs"));
+		var hook = fold[fold.IndexOf("private void HookFold()", StringComparison.Ordinal)..fold.IndexOf("private static readonly BarFold[] FoldParts", StringComparison.Ordinal)];
+		Assert.Contains("foreach (var part in FoldParts)", hook);
+		Assert.Contains("PartButton(part).SizeChanged += OnFoldPartSizeChanged;", hook);
+		Assert.Contains("LeftGroup.SizeChanged += OnFoldPartSizeChanged;", hook);
+		// the times' cells by their names: HookFold runs in the constructor, where an element's Parent is still null (a hook through
+		// ElapsedText.Parent was never made; Drive-in's hero lost its pager fit the same way)
+		Assert.Contains("ElapsedCell.SizeChanged += OnFoldPartSizeChanged;", hook);
+		Assert.Contains("RemainingCell.SizeChanged += OnFoldPartSizeChanged;", hook);
+		Assert.DoesNotContain(".Parent is", hook);
+		var xaml = XDocument.Load(Path.Combine(RepoRoot, "FluentFin", "Controls", "MpvPlayerControls.xaml"));
+		XElement Named(string name) => xaml.Descendants().Single(e => (string?)e.Attribute(XName.Get("Name", "http://schemas.microsoft.com/winfx/2006/xaml")) == name);
+		Assert.Same(Named("ElapsedCell"), Named("ElapsedText").Parent);
+		Assert.Same(Named("RemainingCell"), Named("RemainingText").Parent);
+
+		// every part that folds, and the change it takes: a character's width, not a proportional digit's pixel
+		var parts = fold[fold.IndexOf("FoldParts = [", StringComparison.Ordinal)..];
+		parts = parts[..parts.IndexOf("];", StringComparison.Ordinal)];
+		foreach (var part in Enum.GetValues<BarFold>().Where(p => p != BarFold.None && System.Numerics.BitOperations.IsPow2((int)p)))
+		{
+			Assert.Contains($"BarFold.{part}", parts);
+		}
+
+		var handler = fold[fold.IndexOf("private void OnFoldPartSizeChanged", StringComparison.Ordinal)..];
+		handler = handler[..handler.IndexOf("internal const double FoldWidthStep", StringComparison.Ordinal)];
+		Assert.Contains("Math.Abs(e.NewSize.Width - e.PreviousSize.Width) >= FoldWidthStep", handler);
+		Assert.Contains("QueueFold();", handler);
+		Assert.Contains("internal const double FoldWidthStep = 3;", fold);
 	}
 
 	private static string RepoRoot { get; } = FindRepoRoot();

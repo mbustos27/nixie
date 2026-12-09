@@ -607,10 +607,13 @@ public sealed partial class VideoPlayerPage : Page
 		{
 			e.Handled = true;
 		}
-		else if (e.OriginalKey == VirtualKey.GamepadB && ViewModel.IsMpv && !ViewModel.IsMpvStarting && ViewModel.UsesFluentFinControls && !_navigatedFrom)
+		else if (e.OriginalKey == VirtualKey.GamepadB && ViewModel.IsMpv && !ViewModel.IsMpvStarting && ViewModel.UsesFluentFinControls && !_navigatedFrom
+			&& !(XamlRoot is { } xamlRoot && FluentFin.Controls.MpvPlayerKeys.HasOpenPopup(xamlRoot)))
 		{
 			// Nixie 1.12.3: a gamepad's B (WinUI's Esc with B as its original key). The page's Esc accelerator does not answer B: it
-			// is decided here (OnGamepadB), and the window's own B (Back) never has it in the player
+			// is decided here (OnGamepadB), and the window's own B (Back) never has it in the player. Not while a dialog, menu or
+			// flyout is open over the player (the review of wip/1122-window: with F1's sheet open B ended full screen, or left the
+			// player under it): B is theirs then, and closes the innermost one, as everywhere else
 			e.Handled = true;
 			OnGamepadB();
 		}
@@ -620,7 +623,8 @@ public sealed partial class VideoPlayerPage : Page
 	/// Nixie 1.12.3 (the window hunt's W-M3; until then B only hid the Skip pill, and did not leave full screen): a gamepad's B,
 	/// one step per press. The Skip pill with the keyboard on it hides, as Esc does there; then an open panel closes and "Skip this
 	/// every episode?" is answered Not now (ClosePanels, as Esc); then PlayerEscape.ForPad: full screen is left (as Esc), the
-	/// keyboard comes off the bars, hidden bars show, and only then B leaves the player, as its Back button does.
+	/// keyboard comes off the bars and they hide, hidden bars show, and only then B leaves the player, as its Back button does. A
+	/// dialog, menu or flyout open over the player takes B first (OnRootPreviewKeyDown leaves it to them).
 	/// </summary>
 	private async void OnGamepadB()
 	{
@@ -643,7 +647,10 @@ public sealed partial class VideoPlayerPage : Page
 					await ViewModel.OnFullScreenChanged(false);
 					break;
 				case PlayerEscape.PadAction.LeaveControls:
+					// the bars go with the keyboard (the review of wip/1122-window: left up, the next B left the player and stopped
+					// the video); the next B shows them again before one leaves
 					MpvControlsView.KeyboardToPlayer();
+					ViewModel.MpvControls?.HideControls();
 					break;
 				case PlayerEscape.PadAction.ShowControls:
 					ViewModel.MpvControls?.NotifyActivity();

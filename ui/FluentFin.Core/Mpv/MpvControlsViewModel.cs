@@ -221,6 +221,17 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		ControlsVisible = true;
 	}
 
+	/// <summary>
+	/// Nixie 1.12.3 (the review of wip/1122-window): the bars hide now, as their own time would hide them (a gamepad's B took the
+	/// keyboard off them). Left up, the next B would leave the player and stop the video by surprise; hidden, the next B shows them
+	/// first (<see cref="PlayerEscape.ForPad"/>).
+	/// </summary>
+	public void HideControls()
+	{
+		ControlsVisible = false;
+		CursorHidden = true;
+	}
+
 	/// <summary>A menu of the controls (audio, subtitles, volume) opened or closed: they do not hide while one is open.</summary>
 	public void MenuOpened(bool open)
 	{

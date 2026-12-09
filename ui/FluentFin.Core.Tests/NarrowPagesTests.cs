@@ -86,9 +86,37 @@ public sealed class NarrowPagesTests
 		{
 			var code = File.ReadAllText(Path.Combine(RepoRoot, "FluentFin", hero));
 			Assert.Contains("HeroLayout.PagerBelow(", code);
-			Assert.Contains("HeroLayout.WordsBottom(", code);
 			Assert.Contains("Actions.SizeChanged += (_, _) => FitPager();", code);
+			if (!hero.Contains("DriveIn", StringComparison.Ordinal))
+			{
+				// the words stand above the pager under the buttons
+				Assert.Contains("HeroLayout.WordsBottom(", code);
+			}
 		}
+	}
+
+	/// <summary>
+	/// The review round of wip/1122-window: Drive-in's screen is short (226 high at 500 px) and its words fill it, so raised over the
+	/// pager they had no room and stayed; the pager still lay over More info and the time left (the gate never saw it: its dots are
+	/// "Feature n of m", not "Slide"). There the pager goes to the screen's top right corner, in the kicker's place.
+	/// </summary>
+	[Fact]
+	public void Drive_ins_pager_goes_to_the_top_corner_when_the_buttons_would_reach_it()
+	{
+		var code = File.ReadAllText(Path.Combine(RepoRoot, "FluentFin", "Themes", "DriveIn", "Controls", "OutdoorScreen.xaml.cs"));
+		// the screen by its name: through Words.Parent (still null in the constructor) the hook was never made, and a narrower
+		// window never moved the pager (2b's fit never ran: the app's log showed it)
+		var ctor = code[code.IndexOf("public OutdoorScreen()", StringComparison.Ordinal)..];
+		ctor = ctor[..ctor.IndexOf("ApplySize();", StringComparison.Ordinal)];
+		Assert.Contains("Surface.SizeChanged += (_, _) => FitPager();", ctor);
+		Assert.DoesNotContain(".Parent is", ctor);
+		var fit = code[code.IndexOf("private void FitPager()", StringComparison.Ordinal)..];
+		fit = fit[..fit.IndexOf("private void ApplyHighContrast()", StringComparison.Ordinal)];
+		Assert.Contains("var top = HeroLayout.PagerBelow(Surface.ActualWidth, Words.Margin.Left, Actions.ActualWidth, pager, _pagerMargin.Right);", fit);
+		Assert.Contains("var margin = top ? new Thickness(0, _pagerMargin.Bottom, _pagerMargin.Right, 0) : _pagerMargin;", fit);
+		Assert.Contains("SlideControls.VerticalAlignment = top ? VerticalAlignment.Top : VerticalAlignment.Bottom;", fit);
+		Assert.Contains("Kicker.Visibility = top ? Visibility.Collapsed : Visibility.Visible;", fit);
+		Assert.DoesNotContain("Words.Margin = ", fit);
 	}
 
 	private static string RepoRoot { get; } = FindRepoRoot();

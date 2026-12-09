@@ -48,6 +48,55 @@ public sealed class GamepadInPlayerTests
 		Assert.Contains("GoBack?.Invoke()", onB);
 	}
 
+	/// <summary>
+	/// The review of wip/1122-window (Major): the page took B at the window's root before anything open saw it, so with F1's sheet
+	/// open over the player B ended full screen, or left the player and stopped the video with the sheet still up. A dialog, menu or
+	/// flyout open (not a tooltip, not the undo notice: the window's own B reads them so) has B first.
+	/// </summary>
+	[Fact]
+	public void B_is_an_open_dialogs_or_menus_first()
+	{
+		var page = File.ReadAllText(Path.Combine(RepoRoot, "FluentFin", "Views", "VideoPlayerPage.xaml.cs"));
+		var preview = page[page.IndexOf("private void OnRootPreviewKeyDown", StringComparison.Ordinal)..page.IndexOf("private async void OnGamepadB", StringComparison.Ordinal)];
+		var b = preview.IndexOf("e.OriginalKey == VirtualKey.GamepadB", StringComparison.Ordinal);
+		var call = preview.IndexOf("OnGamepadB();", StringComparison.Ordinal);
+		var standDown = preview.IndexOf("!(XamlRoot is { } xamlRoot && FluentFin.Controls.MpvPlayerKeys.HasOpenPopup(xamlRoot))", StringComparison.Ordinal);
+		Assert.True(b > 0 && standDown > b && standDown < call, $"B {b}, the open popup's rule {standDown}, OnGamepadB {call}: the rule is in the branch's condition");
+
+		var keys = File.ReadAllText(Path.Combine(RepoRoot, "FluentFin", "Controls", "MpvPlayerKeys.cs"));
+		Assert.Contains("public static bool HasOpenPopup(XamlRoot root) => Services.ArrivalFocus.OpenPopups(root) > 0;", keys);
+		var arrival = File.ReadAllText(Path.Combine(RepoRoot, "FluentFin", "Services", "ArrivalFocus.cs"));
+		Assert.Contains("Count(p => CountsAsMenu(p.IsOpen, p.Child, p.Tag))", arrival);
+		Assert.Contains("isOpen && child is not ToolTip && !Equals(tag, Controls.UndoToast.NoticeTag)", arrival);
+	}
+
+	/// <summary>
+	/// The review of wip/1122-window: B took the keyboard off the bars and left them up, so the next B (the bars shown, the keyboard on
+	/// the player) left the player and stopped the video. The bars go with the keyboard, and the next B shows them before one leaves.
+	/// </summary>
+	[Fact]
+	public void B_off_the_bars_hides_them_so_the_next_B_shows_them_rather_than_leaving()
+	{
+		var vm = new MpvControlsViewModel((_, _) => Task.CompletedTask, () => DateTimeOffset.UnixEpoch);
+		vm.NotifyActivity();
+		vm.KeyboardInControls = true;
+		Assert.Equal(PlayerEscape.PadAction.LeaveControls, PlayerEscape.ForPad(false, onControls: true, vm.ControlsVisible));
+
+		vm.HideControls();
+		vm.KeyboardInControls = false;
+		Assert.False(vm.ControlsVisible);
+		Assert.True(vm.CursorHidden);
+		Assert.Equal(PlayerEscape.PadAction.ShowControls, PlayerEscape.ForPad(false, onControls: false, vm.ControlsVisible));
+		vm.NotifyActivity();
+		Assert.Equal(PlayerEscape.PadAction.LeavePlayer, PlayerEscape.ForPad(false, onControls: false, vm.ControlsVisible));
+
+		var page = File.ReadAllText(Path.Combine(RepoRoot, "FluentFin", "Views", "VideoPlayerPage.xaml.cs"));
+		var onB = page[page.IndexOf("private async void OnGamepadB", StringComparison.Ordinal)..page.IndexOf("private async void OnEscape", StringComparison.Ordinal)];
+		var leave = onB[onB.IndexOf("case PlayerEscape.PadAction.LeaveControls:", StringComparison.Ordinal)..onB.IndexOf("case PlayerEscape.PadAction.ShowControls:", StringComparison.Ordinal)];
+		Assert.Contains("MpvControlsView.KeyboardToPlayer();", leave);
+		Assert.Contains("ViewModel.MpvControls?.HideControls();", leave);
+	}
+
 	private static string RepoRoot { get; } = FindRepoRoot();
 
 	private static string FindRepoRoot()

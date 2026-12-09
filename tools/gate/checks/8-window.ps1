@@ -20,8 +20,10 @@
 #   bars        W-M2: the player's bars from maximised down to 500 x 400: the essentials always there, nothing outside, over or
 #               under another control, the seek bar 120 px or more, every action on the bar or in More, and More's items work
 #   gamepad     W-M3: a gamepad alone: the D-pad along the bars and up to Back, A presses, the shoulders seek, the triggers the
-#               volume, "Skip this every episode?" reached and answered, B out of full screen, off the bars, out of the player
-#   pages       W-m2: the film page, Home and a library at 1280 x 720, the half, the quarter and 500 x 500
+#               volume, "Skip this every episode?" reached and answered, B closes More's menu and F1's sheet only (the review of
+#               wip/1122-window), B out of full screen, off the bars (they hide), shows them, then out of the player
+#   pages       W-m2: the season page, the film page, Home, a library and Settings at 1280 x 720, the half, the quarter, 500 x 500
+#               and the minimum, 500 x 400 (scrolled through: the controls below the fold too)
 # Snapping is the rectangle Windows' snap gives (simulated with SetWindowPos), as in the hunt; the PC's monitors are its own.
 
 $script:g4DefaultId = 'window'
@@ -359,7 +361,12 @@ function GW-MoreItems {
     [void](KM-Press 'Esc'); Start-Sleep -Milliseconds 500
     $items
 }
-function GW-InPlayer { [bool]((Find-Ui -Id 'PlayPauseButton' -OffscreenToo) -or (Find-Ui -Id 'SeekBar' -OffscreenToo)) }
+# in the player: its controls' own element (MpvPlayerControls' peer, there with the bars hidden too) or its bars. The review of
+# wip/1122-window: the bars alone turned "left the player" true as soon as they faded (rev-m3 passed with B's way out taken away)
+function GW-InPlayer { [bool]((Find-Ui -Id 'MpvControlsView' -OffscreenToo) -or (Find-Ui -Id 'PlayPauseButton' -OffscreenToo) -or (Find-Ui -Id 'SeekBar' -OffscreenToo)) }
+# out of the player: the page it was opened from is back (the season page's Play: the gate's steps open the episode there) and the
+# player is gone
+function GW-Left { -not (GW-InPlayer) -and [bool](Find-Ui -Id 'PlayButton' -OffscreenToo) }
 function GW-Bars([string]$Case, [int]$X, [int]$Y, [int]$W, [int]$H) {
     $g = GW-Place $X $Y $W $H
     KM-ShowBars; KM-OvMove; Start-Sleep -Milliseconds 900
@@ -529,6 +536,41 @@ G4-Part 'gamepad' {
     }
     else { G4-Check '"Skip this every episode?"' 'two skips bring it up (set up)' $false 'the question never came' }
 
+    # The review of wip/1122-window (Major): B is an open menu's or dialog's first. A on More opens its menu, and B closes it only
+    # (still in the player, no pause, no full screen); at 640 x 520 More shows in every theme
+    [void](GW-Place 150 120 640 520)
+    KM-Ready $false
+    $walk = @()
+    for ($i = 0; $i -lt 12 -and (KM-FocusName) -ne 'MoreButton'; $i++) { [void](GW-Pad $(if ($i -lt 7) { 'Right' } else { 'Left' }) 350); $walk += KM-FocusName }
+    $gwM0 = [pscustomobject]@{ Items = @(GW-MenuItems).Count; Full = (Get-WindowState $script:hwnd).FullScreen; Paused = KM-Bool 'pause' }
+    [void](GW-Pad 'A' 300)
+    $menuUp = [bool](Wait-Until { if (@(GW-MenuItems).Count -gt $gwM0.Items) { $true } } -Seconds 3 -PollMs 150)
+    $upItems = @(GW-MenuItems).Count
+    [void](GW-Pad 'B' 900)
+    $gwM1 = [pscustomobject]@{ Items = @(GW-MenuItems).Count; Full = (Get-WindowState $script:hwnd).FullScreen; Paused = KM-Bool 'pause'; In = GW-InPlayer; Left = GW-Left }
+    G4-Check 'A on More, then B' 'A opens More''s menu, B closes it and nothing else (still in the player, no pause, no full screen)' ($menuUp -and $gwM1.Items -le $gwM0.Items -and $gwM1.In -and -not $gwM1.Left -and $gwM1.Full -eq $gwM0.Full -and $gwM1.Paused -eq $gwM0.Paused) "walk: $($walk -join ' > '); menu items $($gwM0.Items) -> $upItems (A) -> $($gwM1.Items) (B); in the player $($gwM1.In), left $($gwM1.Left); full $($gwM0.Full) -> $($gwM1.Full); paused $($gwM0.Paused) -> $($gwM1.Paused); the keyboard on $(KM-FocusName)"
+    if ($gwM1.Items -gt $gwM0.Items) { [void](KM-Press 'Esc'); Start-Sleep -Milliseconds 400 }
+    if ($gwM1.Left) { G4-Check 'A on More, then B' 'back in the player for the next rows (set up)' $false 'B left the player under the menu'; return }
+    [void](GW-Place 150 120 960 600)
+
+    # and F1's sheet over the player, windowed and full screen: B closes the sheet only (it ended full screen, or left the player and
+    # stopped the video with the sheet still up)
+    foreach ($gwFull in @($false, $true)) {
+        $case = if ($gwFull) { 'full screen' } else { 'windowed' }
+        KM-Ready $false
+        if ($gwFull) { [void](KM-Press 'F'); [void](Wait-WindowState $script:hwnd $true 6); Start-Sleep -Milliseconds 900 }
+        $gwF0 = [pscustomobject]@{ Full = (Get-WindowState $script:hwnd).FullScreen; Paused = KM-Bool 'pause' }
+        [void](KM-Press 'F1')
+        $sheet = [bool](Wait-Until { Find-Ui -Name 'Keyboard shortcuts' } -Seconds 4 -PollMs 150)
+        [void](GW-Pad 'B' 1200)
+        $gone = -not (Find-Ui -Name 'Keyboard shortcuts')
+        $gwF1 = [pscustomobject]@{ Full = (Get-WindowState $script:hwnd).FullScreen; Paused = KM-Bool 'pause'; In = GW-InPlayer; Left = GW-Left }
+        G4-Check "F1's sheet, then B ($case)" 'B closes the sheet only: full screen as it was, still in the player, still playing' ($sheet -and $gone -and $gwF1.Full -eq $gwF0.Full -and $gwF1.In -and -not $gwF1.Left -and $gwF1.Paused -eq $gwF0.Paused) "sheet open $sheet, closed after B $gone; full $($gwF0.Full) -> $($gwF1.Full); in the player $($gwF1.In), left $($gwF1.Left); paused $($gwF0.Paused) -> $($gwF1.Paused)"
+        if (-not $gone) { [void](KM-Press 'Esc'); Start-Sleep -Milliseconds 500 }
+        if ($gwF1.Left) { G4-Check "F1's sheet, then B ($case)" 'back in the player for the next rows (set up)' $false 'B left the player under the sheet'; return }
+        KM-SetWindowed
+    }
+
     # B leaves full screen, as Esc
     KM-Ready $false
     [void](KM-Press 'F'); [void](Wait-WindowState $script:hwnd $true 6); Start-Sleep -Milliseconds 900
@@ -536,17 +578,21 @@ G4-Part 'gamepad' {
     [void](GW-Pad 'B' 300); [void](Wait-WindowState $script:hwnd $false 6); Start-Sleep -Milliseconds 900
     G4-Check 'B in full screen' 'leaves full screen, as Esc; the video plays on in the player' ($fs -and -not (Get-WindowState $script:hwnd).FullScreen -and (GW-InPlayer) -and -not (KM-Bool 'pause')) "full screen first $fs; after B: full $((Get-WindowState $script:hwnd).FullScreen), in the player $(GW-InPlayer), paused $(KM-Bool 'pause')"
 
-    # B on the bars: off them first (the player stays), then out of the player, as its Back button
+    # B on the bars: off them, and they hide with it (the review of wip/1122-window: left up, the next B left the player and stopped
+    # the video); the next B shows them; only the third leaves the player, as its Back button. The bars' own hide comes 3 s after the
+    # last press: the first B's is read well inside that
     KM-ShowBars
     [void](GW-Pad 'Right' 500)
     $onBar = (KM-FocusName) -in $gwBarIds
-    [void](GW-Pad 'B' 700)
+    [void](GW-Pad 'B' 200)
+    $hid = [bool](Wait-Until { if (-not (KM-Bars)) { $true } } -Seconds 1.2 -PollMs 100)
     $f1 = KM-FocusName
-    $off = $f1 -notin $gwBarIds -and (GW-InPlayer)
-    KM-ShowBars; KM-OvMove; Start-Sleep -Milliseconds 300
+    $off = $f1 -notin $gwBarIds -and $hid -and (GW-InPlayer) -and -not (GW-Left)
+    [void](GW-Pad 'B' 700)
+    $shown = (KM-Bars) -and (GW-InPlayer) -and -not (GW-Left) -and -not (KM-Bool 'pause')
     [void](GW-Pad 'B' 300)
-    $left = [bool](Wait-Until { if (-not (GW-InPlayer)) { $true } } -Seconds 10 -PollMs 200)
-    G4-Check 'B on the bars' 'first takes the keyboard off the bars (still in the player), then leaves the player' ($onBar -and $off -and $left) "on the bar $onBar; off it after B $off (the keyboard on $f1); left the player $left (the keyboard then on $(KM-FocusName))"
+    $left = [bool](Wait-Until { if (GW-Left) { $true } } -Seconds 10 -PollMs 200)
+    G4-Check 'B on the bars' 'takes the keyboard off the bars and hides them (still in the player), then shows them, then leaves the player' ($onBar -and $off -and $shown -and $left) "on the bar $onBar; after B: off it and hidden $off (the keyboard on $f1, the bars hid $hid); after the second: shown, still playing $shown; after the third: left the player $left (the season page's Play there; the keyboard then on $(KM-FocusName))"
     Shot "w-$($gwTheme.ToLowerInvariant())-gamepad-left"
 }
 
@@ -554,20 +600,40 @@ G4-Part 'gamepad' {
 # The controls a page must keep inside the window's width and apart (UI Automation gives a clipped control its whole rect, so a cut
 # one reaches past the edge): each by automation id or name; of several with one id, the one highest on the page (a card lower down
 # can carry the same id: BaseItemDtoCard's PlayButton)
+# ('*': every control a viewer can press on the page, below the title bar, each by its automation id or type and name)
 function GW-Watched([string[]]$Keys) {
     $c = [GwWin]::Client($script:hwnd)
     $all = @([OffscreenUi]::All($script:hwnd, $script:ui.Id) | Where-Object {
             try { $_.Cached.ControlType.ProgrammaticName -in $gwTapTypes -and -not $_.Cached.IsOffscreen -and -not $_.Cached.BoundingRectangle.IsEmpty -and $_.Cached.BoundingRectangle.Width -gt 0 -and $_.Cached.BoundingRectangle.Y -ge $c[1] + 40 } catch { $false } })
     $got = [ordered]@{}
+    if ($Keys -contains '*') {
+        foreach ($e in $all) {
+            $k = if ($e.Cached.AutomationId) { $e.Cached.AutomationId } else { "$($e.Cached.ControlType.ProgrammaticName.Replace('ControlType.', '')) '$($e.Cached.Name)'" }
+            $n = $k; $i = 1; while ($got.Contains($n)) { $i++; $n = "$k#$i" }
+            $got[$n] = $e
+        }
+        return $got
+    }
+    # a key with a * is every control whose name is like it ('*slide*', Drive-in's 'Feature * of *'); one control is watched once, under
+    # the first key that finds it (More info by its id and its name)
+    $seen = @{}
     foreach ($k in $Keys) {
-        $m = @($all | Where-Object { $_.Cached.AutomationId -eq $k -or $_.Cached.Name -eq $k -or ($k -like '*slide*' -and $_.Cached.Name -like $k) } | Sort-Object { $_.Cached.BoundingRectangle.Y })
-        if ($k -like '*slide*') { $i = 0; foreach ($e in $m) { $got["$k#$i"] = $e; $i++ } }
-        elseif ($m) { $got[$k] = $m[0] }
+        $wild = $k.Contains('*')
+        $m = @($all | Where-Object { $_.Cached.AutomationId -eq $k -or $_.Cached.Name -eq $k -or ($wild -and $_.Cached.Name -like $k) } | Sort-Object { $_.Cached.BoundingRectangle.Y })
+        if (-not $wild) { $m = @($m | Select-Object -First 1) }
+        $i = 0
+        foreach ($e in $m) {
+            $r = $e.Cached.BoundingRectangle
+            $sig = "$($e.Cached.AutomationId)|$($e.Cached.Name)|$([int]$r.X),$([int]$r.Y),$([int]$r.Width),$([int]$r.Height)"
+            if ($seen.ContainsKey($sig)) { continue }
+            $seen[$sig] = $true
+            if ($wild) { $got["$k#$i"] = $e; $i++ } else { $got[$k] = $e }
+        }
     }
     $got
 }
-function GW-PageCheck([string]$Page, [string]$Case, [string[]]$Keys, [string[]]$Need = @(), [string[]]$Apart = @()) {
-    Start-Sleep -Milliseconds 900
+# one look at the page as it is scrolled now: the watched controls cut by the window's sides, and (not -WidthOnly) over another
+function GW-PageView([string[]]$Keys, [string[]]$Apart, [bool]$WidthOnly) {
     $c = [GwWin]::Client($script:hwnd)
     $w = GW-Watched $Keys
     $cut = @(); $over = @()
@@ -575,29 +641,68 @@ function GW-PageCheck([string]$Page, [string]$Case, [string[]]$Keys, [string[]]$
         $r = $w[$k].Cached.BoundingRectangle
         if ($r.X -lt $c[0] - 1 -or ($r.X + $r.Width) -gt ($c[0] + $c[2] + 1)) { $cut += ("{0} x {1:0} to {2:0}" -f $k, ($r.X - $c[0]), ($r.X + $r.Width - $c[0])) }
     }
-    # none over another: every pair, or (Apart) a control of the first group against one of the second (the pager against the buttons)
+    # none over another: every pair (Apart: but two parts of the pager, its dots side by side)
     $ks = @($w.Keys)
-    for ($i = 0; $i -lt $ks.Count; $i++) {
+    for ($i = 0; -not $WidthOnly -and $i -lt $ks.Count; $i++) {
         for ($j = $i + 1; $j -lt $ks.Count; $j++) {
             $a = $ks[$i]; $b = $ks[$j]
-            if ($Apart) { $sa = $a -like '*slide*'; $sb = $b -like '*slide*'; if ($sa -eq $sb) { continue } }
+            # (Apart) the pager's own parts may touch each other (its dots sit side by side), never anything else
+            if ($Apart -and ($Apart -contains ($a -split '#')[0]) -and ($Apart -contains ($b -split '#')[0])) { continue }
             $ra = $w[$a].Cached.BoundingRectangle; $rb = $w[$b].Cached.BoundingRectangle
             $ix = [Math]::Min($ra.X + $ra.Width, $rb.X + $rb.Width) - [Math]::Max($ra.X, $rb.X)
             $iy = [Math]::Min($ra.Y + $ra.Height, $rb.Y + $rb.Height) - [Math]::Max($ra.Y, $rb.Y)
             if ($ix -gt 2 -and $iy -gt 2) { $over += ("{0} x {1} ({2:0}x{3:0} px)" -f $a, $b, $ix, $iy) }
         }
     }
-    $missing = @($Need | Where-Object { -not $w.Contains($_) })
     $shown = ($w.Keys | ForEach-Object { $r = $w[$_].Cached.BoundingRectangle; "{0}@{1:0},{2:0}" -f $_, ($r.X - $c[0]), ($r.Y - $c[1]) }) -join ' '
-    G4-Check "$Page, $Case" "its controls inside the window's width and none over another$(if ($Need) { "; $($Need -join ', ') shown" })" ($cut.Count -eq 0 -and $over.Count -eq 0 -and $missing.Count -eq 0) "client $($c[2])x$($c[3]); cut: $(if ($cut) { $cut -join '; ' } else { 'none' }); over: $(if ($over) { $over -join '; ' } else { 'none' }); missing: $(if ($missing) { $missing -join ' ' } else { 'none' }); shown: $shown"
+    [pscustomobject]@{ Seen = @($w.Keys | ForEach-Object { ($_ -split '#')[0] }); Cut = $cut; Over = $over; Shown = $shown; Count = $w.Count }
+}
+# A page at one size: its controls inside the window's width, none over another, the ones it needs shown, the title bar's account
+# button inside. -Scan (the minimum, 500 x 400: the page runs below the fold): looked at from the top to the bottom, each control where
+# it scrolls into view
+function GW-PageCheck([string]$Page, [string]$Case, [string[]]$Keys, [string[]]$Need = @(), [string[]]$Apart = @(), [switch]$Scan, [switch]$WidthOnly, [int]$AtLeast = 0) {
+    Start-Sleep -Milliseconds 900
+    $c = [GwWin]::Client($script:hwnd)
+    $views = @()
+    if ($Scan) {
+        foreach ($pct in @(0, 25, 50, 75, 100)) {
+            $at = [OffscreenUi]::ScrollPage($script:hwnd, $script:ui.Id, $pct)
+            Start-Sleep -Milliseconds 450
+            $views += GW-PageView $Keys $Apart ([bool]$WidthOnly)
+            if ($at -lt 0) { break }   # nothing to scroll: one look is all of it
+        }
+    }
+    else { $views += GW-PageView $Keys $Apart ([bool]$WidthOnly) }
+    $cut = @($views | ForEach-Object { $_.Cut } | Select-Object -Unique)
+    $over = @($views | ForEach-Object { $_.Over } | Select-Object -Unique)
+    $seen = @($views | ForEach-Object { $_.Seen } | Select-Object -Unique)
+    $most = ($views | Measure-Object -Property Count -Maximum).Maximum
+    $missing = @($Need | Where-Object { $_ -notin $seen })
+    $acc = GW-RectOf (Find-Ui -Id 'AccountButton')
+    $accIn = $acc -and $acc.X -ge $c[0] - 1 -and ($acc.X + $acc.Width) -le ($c[0] + $c[2] + 1) -and $acc.Y -ge $c[1] - 1
+    $ok = $cut.Count -eq 0 -and $over.Count -eq 0 -and $missing.Count -eq 0 -and $accIn -and $most -ge $AtLeast
+    $what = "its controls inside the window's width$(if (-not $WidthOnly) { ' and none over another' })$(if ($Need) { "; $($Need -join ', ') shown" })$(if ($AtLeast) { "; $AtLeast or more shown" }); the account button inside$(if ($Scan) { '; scrolled top to bottom' })"
+    G4-Check "$Page, $Case" $what $ok "client $($c[2])x$($c[3]); cut: $(if ($cut) { $cut -join '; ' } else { 'none' }); over: $(if ($over) { $over -join '; ' } else { 'none' }); missing: $(if ($missing) { $missing -join ' ' } else { 'none' }); account $(if ($acc) { '{0:0},{1:0} {2:0}x{3:0}' -f ($acc.X - $c[0]), ($acc.Y - $c[1]), $acc.Width, $acc.Height } else { 'not found' }); looks $($views.Count), most controls $most; shown (first look): $($views[0].Shown)"
+    if ($Scan) { [void][OffscreenUi]::ScrollPage($script:hwnd, $script:ui.Id, 0); Start-Sleep -Milliseconds 300 }
     Shot ("w-{0}-{1}-{2}" -f $gwTheme.ToLowerInvariant(), $Page.ToLowerInvariant(), ($Case -replace '[^A-Za-z0-9]+', '-').Trim('-').ToLowerInvariant())
 }
-function GW-PageSizes { $h = GW-Half; $q = GW-Quarter; @(@('1280 x 720', 150, 120, 1280, 720), @('the left half', $h[0], $h[1], $h[2], $h[3]), @('the bottom-right quarter', $q[0], $q[1], $q[2], $q[3]), @('500 x 500', 150, 120, 500, 500)) }
+# the sizes (the review of wip/1122-window: the minimum is 500 x 400 since W-m3, and pages at it too)
+function GW-PageSizes { $h = GW-Half; $q = GW-Quarter; @(@('1280 x 720', 150, 120, 1280, 720), @('the left half', $h[0], $h[1], $h[2], $h[3]), @('the bottom-right quarter', $q[0], $q[1], $q[2], $q[3]), @('500 x 500', 150, 120, 500, 500), @('the minimum, 500 x 400', 150, 120, 500, 400, 'scan')) }
+function GW-PageAt([string]$Page, [string[]]$Keys, [string[]]$Need = @(), [string[]]$Apart = @(), [switch]$WidthOnly, [int]$AtLeast = 0) {
+    foreach ($s in GW-PageSizes) {
+        [void](GW-Place $s[1] $s[2] $s[3] $s[4]); [void][OffscreenUi]::ScrollPage($script:hwnd, $script:ui.Id, 0)
+        GW-PageCheck $Page $s[0] $Keys $Need $Apart -Scan:($s.Count -gt 5) -WidthOnly:$WidthOnly -AtLeast $AtLeast
+    }
+    [void](GW-Place 150 120 1280 720)
+}
 
 G4-Part 'pages' {
     KM-SetWindowed
-    Key 0xA6   # the Back key leaves the player
-    [void](Wait-Until { if (-not (GW-InPlayer)) { $true } } -Seconds 10 -PollMs 200)
+    Key 0xA6   # the Back key leaves the player, to the season page it was opened from
+    $season = [bool](Wait-Until { if (GW-Left) { $true } } -Seconds 10 -PollMs 200)
+    G4-Check 'the season page' 'the Back key leaves the player to it (set up)' $season "the keyboard on $(KM-FocusName)"
+    # the season page (the hunt's list; the review of wip/1122-window put it back): its Play and its season picker
+    GW-PageAt 'season' @('PlayButton', 'SeasonPicker') @('PlayButton')
     # the film page: the Audio and Subtitle choosers (Classic, Drive-in, Cinematic) and the title's actions (Editorial's wrap)
     Open-Library $fixture.movie.library
     Open-Card $fixture.movie.name
@@ -605,20 +710,27 @@ G4-Part 'pages' {
     G4-Check 'the film page' 'opens (set up)' $film $fixture.movie.name
     $filmKeys = @('Audio', 'Subtitle', 'TrailerButton', 'WatchedButton', 'FavoriteButton', 'MoreButton')
     $filmNeed = if ($gwTheme -eq 'Editorial') { @('WatchedButton', 'FavoriteButton', 'MoreButton') } else { @('Audio') }
-    foreach ($s in GW-PageSizes) { [void](GW-Place $s[1] $s[2] $s[3] $s[4]); [void][OffscreenUi]::ScrollPage($script:hwnd, $script:ui.Id, 0); GW-PageCheck 'film' $s[0] $filmKeys $filmNeed }
+    GW-PageAt 'film' $filmKeys $filmNeed
     # Home: the hero's buttons and its pager apart (the pager lay over More info at 500)
-    [void](GW-Place 150 120 1280 720)
+    # (the review round: Drive-in's dots are "Feature n of m", Editorial's hero buttons are its own: the row saw neither, so Drive-in's
+    # pager over More info passed; each theme's hero buttons are needed now, and the pager's pause)
     Open-Nav 'Home'
-    [void](Wait-Until { if (Find-Ui -Name 'More info' -Type 'Button') { $true } } -Seconds 20 -PollMs 200)
-    $homeKeys = @('PlayButton', 'MoreInfoButton', 'More info', 'WatchedButton', 'FavoriteButton', '*slide*')
-    foreach ($s in GW-PageSizes) { [void](GW-Place $s[1] $s[2] $s[3] $s[4]); [void][OffscreenUi]::ScrollPage($script:hwnd, $script:ui.Id, 0); GW-PageCheck 'Home' $s[0] $homeKeys @() -Apart @('*slide*') }
+    [void](Wait-Until { if ((Find-Ui -Id 'MoreInfoButton') -or (Find-Ui -Id 'HeroPlayButton')) { $true } } -Seconds 20 -PollMs 200)
+    $homePager = @('PauseButton', '*slide*', 'Feature * of *')
+    $homeKeys = @('PlayButton', 'MoreInfoButton', 'More info', 'WatchedButton', 'FavoriteButton', 'HeroPlayButton', 'HeroDetailsButton', 'HeroFavoriteButton') + $homePager
+    $homeNeed = if ($gwTheme -eq 'Editorial') { @('HeroPlayButton', 'HeroDetailsButton', 'HeroFavoriteButton') } else { @('PlayButton', 'MoreInfoButton', 'PauseButton') }
+    GW-PageAt 'Home' $homeKeys $homeNeed -Apart $homePager
     # a library: Sort, its direction, Filter and View, all inside and apart
-    [void](GW-Place 150 120 1280 720)
     Open-Library $fixture.movie.library
     [void](Wait-Until { if (Find-Ui -Id 'FilterButton') { $true } } -Seconds 20 -PollMs 200)
     $libKeys = @('SortButton', 'DirectionButton', 'FilterButton', 'ViewButton')
-    foreach ($s in GW-PageSizes) { [void](GW-Place $s[1] $s[2] $s[3] $s[4]); [void][OffscreenUi]::ScrollPage($script:hwnd, $script:ui.Id, 0); GW-PageCheck 'library' $s[0] $libKeys $libKeys }
-    [void](GW-Place 150 120 1280 720)
+    GW-PageAt 'library' $libKeys $libKeys
+    # Settings (the hunt's list, put back): every control on it inside the window's width (its cards hold controls in controls: no
+    # "over another" there)
+    $settings = $false
+    if (G4-Shell) { try { Open-Nav 'Settings'; $settings = [bool](Wait-Until { if ((GW-Watched @('*')).Count -ge 3) { $true } } -Seconds 15 -PollMs 300) } catch { Say "$(G4-Id): Settings: $_" } }
+    G4-Check 'Settings' 'opens (set up)' $settings "the keyboard on $(KM-FocusName)"
+    if ($settings) { GW-PageAt 'Settings' @('*') -WidthOnly -AtLeast 3 }
 }
 
 G4-Part 'edges' {

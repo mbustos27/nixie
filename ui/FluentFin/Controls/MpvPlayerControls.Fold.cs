@@ -52,6 +52,17 @@ public sealed partial class MpvPlayerControls
 
 		_foldHooked = true;
 		Root.SizeChanged += (_, _) => QueueFold();
+		// the review of wip/1122-window: a part's own width changes with no resize too (the clock passing 1:00:00, Drive-in's tubes
+		// with it; a label; the volume's readout): the times' cells, the left group and each foldable button
+		foreach (var part in FoldParts)
+		{
+			PartButton(part).SizeChanged += OnFoldPartSizeChanged;
+		}
+
+		// (by name: an element's Parent is still null in the constructor, so a hook through it is never made)
+		LeftGroup.SizeChanged += OnFoldPartSizeChanged;
+		ElapsedCell.SizeChanged += OnFoldPartSizeChanged;
+		RemainingCell.SizeChanged += OnFoldPartSizeChanged;
 		// a theme switch restyles the bar: its own sides again, then the fold for them
 		BottomBar.RegisterPropertyChangedCallback(StyleProperty, (_, _) =>
 		{
@@ -66,6 +77,24 @@ public sealed partial class MpvPlayerControls
 			QueueFold();
 		});
 	}
+
+	/// <summary>The parts that fold, in the bar's order of measure.</summary>
+	private static readonly BarFold[] FoldParts = [BarFold.SkipParts, BarFold.Chapters, BarFold.Speed, BarFold.Quality, BarFold.Tracks, BarFold.Previous, BarFold.Next, BarFold.Stats, BarFold.SkipBack, BarFold.SkipForward];
+
+	/// <summary>
+	/// A part of the bar drew wider or narrower: the fold again. Not for a pixel or two (a proportional digit as the clock runs: a
+	/// fold each second for nothing); a character more or less is several.
+	/// </summary>
+	private void OnFoldPartSizeChanged(object sender, SizeChangedEventArgs e)
+	{
+		if (Math.Abs(e.NewSize.Width - e.PreviousSize.Width) >= FoldWidthStep)
+		{
+			QueueFold();
+		}
+	}
+
+	/// <summary>The least change in a part's width that folds the bar again (<see cref="OnFoldPartSizeChanged"/>).</summary>
+	internal const double FoldWidthStep = 3;
 
 	/// <summary>Once, after the layout that is coming (a size, the bars showing, a theme): many changes, one fold.</summary>
 	private void QueueFold()
@@ -160,7 +189,7 @@ public sealed partial class MpvPlayerControls
 		// the seek bar and whatever a theme laid in its cell with it (Drive-in's neon tube), never the times' cells
 		foreach (var child in SeekRow.Children.OfType<FrameworkElement>())
 		{
-			if (ReferenceEquals(child, ElapsedText.Parent) || ReferenceEquals(child, RemainingText.Parent))
+			if (ReferenceEquals(child, ElapsedCell) || ReferenceEquals(child, RemainingCell))
 			{
 				continue;
 			}
@@ -236,7 +265,7 @@ public sealed partial class MpvPlayerControls
 			return;
 		}
 
-		foreach (var part in new[] { BarFold.SkipParts, BarFold.Chapters, BarFold.Speed, BarFold.Quality, BarFold.Tracks, BarFold.Previous, BarFold.Next, BarFold.Stats, BarFold.SkipBack, BarFold.SkipForward })
+		foreach (var part in FoldParts)
 		{
 			var button = PartButton(part);
 			if (button.Visibility == Visibility.Visible && button.DesiredSize.Width > 0)
@@ -246,8 +275,8 @@ public sealed partial class MpvPlayerControls
 		}
 
 		// the times' cells (a theme's counters are drawn in them: Drive-in's tubes)
-		var times = (ElapsedText.Parent as FrameworkElement)?.DesiredSize.Width ?? 0;
-		times += (RemainingText.Parent as FrameworkElement)?.DesiredSize.Width ?? 0;
+		var times = ElapsedCell.DesiredSize.Width;
+		times += RemainingCell.DesiredSize.Width;
 		if (times > 0)
 		{
 			_timesWidth = times;
@@ -413,6 +442,6 @@ public sealed partial class MpvPlayerControls
 	public bool KeyboardOnControls =>
 		XamlRoot is not null && FocusManager.GetFocusedElement(XamlRoot) is Control focused && IsWithin(focused, Root);
 
-	/// <summary>Nixie 1.12.3: the keyboard back onto the player (a gamepad's B off the bars); the bars hide in their own time.</summary>
+	/// <summary>Nixie 1.12.3: the keyboard back onto the player (a gamepad's B off the bars; the page hides the bars with it).</summary>
 	public void KeyboardToPlayer() => Focus(FocusState.Programmatic);
 }
