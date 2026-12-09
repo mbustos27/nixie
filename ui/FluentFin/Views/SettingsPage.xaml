@@ -548,12 +548,7 @@
                         </ctk:SettingsExpander.ItemTemplate>
                     </ctk:SettingsExpander>
                     <!--  end 1.6 skip  -->
-                    <ctk:SettingsCard
-                        Description="With Nixie's player controls and Windows Media Player. mpv's own controls always change the volume with the wheel."
-                        Header="Change the volume with the mouse wheel"
-                        HeaderIcon="{ui:FontIcon Glyph=&#xE962;}">
-                        <ToggleSwitch AutomationProperties.Name="Change the volume with the mouse wheel" IsOn="{x:Bind ViewModel.MouseWheelVolume, Mode=TwoWay}" />
-                    </ctk:SettingsCard>
+                    <!--  Nixie 1.13 habits: the wheel's switch moved into "In the player" below (Controls\PlayerHabitsSettingsPanel)  -->
                     <ctk:SettingsCard
                         Description="How much one wheel notch or arrow key changes the volume, in percent. With Nixie's player controls and Windows Media Player."
                         Header="Volume step"
@@ -578,6 +573,8 @@
                     <!--  1.6 player: the default quality at home and away, and the Playback stats button (Controls\PlayerQualitySettingsPanel)  -->
                     <controls:PlayerQualitySettingsPanel x:Name="PlayerQualityGroup" />
                     <!--  end 1.6 player  -->
+                    <!--  Nixie 1.13 habits: "In the player", a switch for each thing the player's controls do by themselves, last in Playback  -->
+                    <controls:PlayerHabitsSettingsPanel x:Name="PlayerHabitsGroup" />
 
                 </StackPanel>
                 <!--  kept by the server for this user, as jellyfin-web's Playback settings: they reach every player  -->

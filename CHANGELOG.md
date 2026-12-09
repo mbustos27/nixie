@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.13
+
+- **The player's habits can be turned off.** Settings > Playback > In the player has a switch for each thing the player
+  does by itself: a double click for full screen, a click on the video to pause or play, the mouse wheel for the volume,
+  the controls hiding while a video plays (after 2, 3, 5 or 10 seconds) and the mouse pointer hiding with them. All are
+  on, as before, until you turn one off. With double click off, a double click counts as one click; with the controls'
+  hiding off, they stay on screen. F, Space, K, the arrows and the buttons work either way.
+
 ## 1.12.5
 
 A fix release: the player in a window, matching player buttons, choices kept across restarts, rows that keep their cards

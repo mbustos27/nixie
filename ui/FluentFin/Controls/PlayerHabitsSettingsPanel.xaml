@@ -1,0 +1,95 @@
+<!--
+    Nixie 1.13 habits (the owner, 2026-12-06: "let's work on making ease of use features toggleable, such as double click to full
+    screen"): Settings > Playback's "In the player" group (Core.Settings.PlayerHabitsSettings). A switch for each thing Nixie's player
+    controls do by themselves, each on by default as before: a double click on the video is full screen, a click plays or pauses,
+    the wheel is the volume (its switch since 1.1, moved here from its own card), the bars hide while playing (after the wait under
+    it) and the mouse pointer hides with them. Kept on this PC; the next player page uses them.
+-->
+<UserControl
+    x:Class="FluentFin.Controls.PlayerHabitsSettingsPanel"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:ctk="using:CommunityToolkit.WinUI.Controls"
+    xmlns:settings="using:FluentFin.Core.Settings"
+    xmlns:ui="using:CommunityToolkit.WinUI">
+    <StackPanel x:Name="HabitsGroup" Spacing="4">
+        <TextBlock
+            x:Name="HabitsHeader"
+            Margin="1,12,0,0"
+            AutomationProperties.HeadingLevel="Level3"
+            Style="{StaticResource BodyTextBlockStyle}"
+            Text="{x:Bind settings:PlayerHabitsSettings.GroupHeader}" />
+        <TextBlock
+            x:Name="HabitsNote"
+            Margin="1,0,0,4"
+            Foreground="{ThemeResource GlassTextSecondaryBrush}"
+            Style="{StaticResource CaptionTextBlockStyle}"
+            Text="{x:Bind settings:PlayerHabitsSettings.GroupNote}"
+            TextWrapping="WrapWholeWords" />
+        <ctk:SettingsCard
+            x:Name="DoubleClickCard"
+            Description="{x:Bind settings:PlayerHabitsSettings.DoubleClickDescription}"
+            Header="{x:Bind settings:PlayerHabitsSettings.DoubleClickHeader}"
+            HeaderIcon="{ui:FontIcon Glyph=&#xE740;}">
+            <ToggleSwitch
+                x:Name="DoubleClickSwitch"
+                AutomationProperties.Name="{x:Bind settings:PlayerHabitsSettings.DoubleClickHeader}"
+                IsOn="{x:Bind Habits.DoubleClickFullScreen, Mode=TwoWay}" />
+        </ctk:SettingsCard>
+        <ctk:SettingsCard
+            x:Name="ClickCard"
+            Description="{x:Bind settings:PlayerHabitsSettings.ClickDescription}"
+            Header="{x:Bind settings:PlayerHabitsSettings.ClickHeader}"
+            HeaderIcon="{ui:FontIcon Glyph=&#xE769;}">
+            <ToggleSwitch
+                x:Name="ClickSwitch"
+                AutomationProperties.Name="{x:Bind settings:PlayerHabitsSettings.ClickHeader}"
+                IsOn="{x:Bind Habits.ClickPauses, Mode=TwoWay}" />
+        </ctk:SettingsCard>
+        <ctk:SettingsCard
+            x:Name="WheelCard"
+            Description="{x:Bind settings:PlayerHabitsSettings.WheelDescription}"
+            Header="{x:Bind settings:PlayerHabitsSettings.WheelHeader}"
+            HeaderIcon="{ui:FontIcon Glyph=&#xE962;}">
+            <ToggleSwitch
+                x:Name="WheelSwitch"
+                AutomationProperties.Name="{x:Bind settings:PlayerHabitsSettings.WheelHeader}"
+                IsOn="{x:Bind Habits.WheelChangesVolume, Mode=TwoWay}" />
+        </ctk:SettingsCard>
+        <!--  the wait is under the switch: a choice of its own, kept whether the switch is on or off (it waits again once it is on)  -->
+        <ctk:SettingsExpander
+            x:Name="HideControlsExpander"
+            Description="{x:Bind settings:PlayerHabitsSettings.HideDescription}"
+            Header="{x:Bind settings:PlayerHabitsSettings.HideHeader}"
+            HeaderIcon="{ui:FontIcon Glyph=&#xED1A;}">
+            <ToggleSwitch
+                x:Name="HideControlsSwitch"
+                AutomationProperties.Name="{x:Bind settings:PlayerHabitsSettings.HideHeader}"
+                IsOn="{x:Bind Habits.HideControls, Mode=TwoWay}" />
+            <ctk:SettingsExpander.Items>
+                <ctk:SettingsCard
+                    x:Name="HideAfterCard"
+                    Description="{x:Bind settings:PlayerHabitsSettings.HideAfterDescription}"
+                    Header="{x:Bind settings:PlayerHabitsSettings.HideAfterHeader}">
+                    <ComboBox
+                        x:Name="HideAfterBox"
+                        MinWidth="160"
+                        AutomationProperties.Name="{x:Bind settings:PlayerHabitsSettings.HideAfterHeader}"
+                        DisplayMemberPath="Name"
+                        ItemsSource="{x:Bind settings:PlayerHabitsSettings.HideAfterChoices}"
+                        SelectedItem="{x:Bind Habits.SelectedHideAfter, Mode=TwoWay}" />
+                </ctk:SettingsCard>
+            </ctk:SettingsExpander.Items>
+        </ctk:SettingsExpander>
+        <ctk:SettingsCard
+            x:Name="HideCursorCard"
+            Description="{x:Bind settings:PlayerHabitsSettings.CursorDescription}"
+            Header="{x:Bind settings:PlayerHabitsSettings.CursorHeader}"
+            HeaderIcon="{ui:FontIcon Glyph=&#xE8B0;}">
+            <ToggleSwitch
+                x:Name="HideCursorSwitch"
+                AutomationProperties.Name="{x:Bind settings:PlayerHabitsSettings.CursorHeader}"
+                IsOn="{x:Bind Habits.HideCursor, Mode=TwoWay}" />
+        </ctk:SettingsCard>
+    </StackPanel>
+</UserControl>

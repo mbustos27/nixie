@@ -80,6 +80,13 @@ public static class HarnessPointer
 		/// A private desktop has no cursor of its own. Logged with the window under it and Nixie's activation ("[harness] cursor ...").
 		/// </summary>
 		Cursor = 11,
+
+		/// <summary>
+		/// Nixie 1.13 habits: the overlay's state logged for the player at the point ("[harness] overlay ..."), and nothing else: no
+		/// move, so the bars and the pointer stay as they are (<see cref="Move"/> shows them first). tools\gate\checks\6-habits.ps1
+		/// reads the pointer the player drew after the bars went. 13, after devlogs' 12.
+		/// </summary>
+		Overlay = 13,
 	}
 
 	/// <summary>devlogs: the name <see cref="Kind.Block"/>'s work runs under (the <c>[freeze]</c> line's "UI work").</summary>
@@ -248,6 +255,9 @@ public static class HarnessPointer
 				case Kind.CutFades when Ancestor<MpvPlayerControls>(hit) is { } player:
 					player.HarnessCutFades();
 					Log().LogInformation("[harness] the bars' fades cut: overlay {State}", player.OverlayState());
+					break;
+				case Kind.Overlay when Ancestor<MpvPlayerControls>(hit) is { } player:
+					Log().LogInformation("[harness] overlay {State}", player.OverlayState()); // Nixie 1.13 habits
 					break;
 				case Kind.HidePlayer when Ancestor<MpvPlayerControls>(hit) is { } player:
 					player.Visibility = Visibility.Collapsed;

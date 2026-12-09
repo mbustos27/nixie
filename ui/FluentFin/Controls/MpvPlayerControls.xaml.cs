@@ -786,7 +786,7 @@ public sealed partial class MpvPlayerControls : UserControl
 			_ => focused.GetType().Name,
 		};
 		var island = XamlRoot?.ContentIsland is { } content ? Microsoft.UI.Input.InputFocusController.GetForIsland(content).HasFocus.ToString() : "?";
-		return $"controls {(Controls is { } c ? $"visible {c.ControlsVisible}, held by {c.HeldBy ?? "nothing"}, cursor hidden {c.CursorHidden}" : "none")}; player {Visibility} {ActualWidth:0}x{ActualHeight:0}; top {Bar(TopBar)}; bottom {Bar(BottomBar)}; focus {focus}; the island has the keyboard {island}";
+		return $"controls {(Controls is { } c ? $"visible {c.ControlsVisible}, held by {c.HeldBy ?? "nothing"}, cursor hidden {c.CursorHidden}" : "none")}; pointer {(_pointerShown ? "arrow" : "none")}; player {Visibility} {ActualWidth:0}x{ActualHeight:0}; top {Bar(TopBar)}; bottom {Bar(BottomBar)}; focus {focus}; the island has the keyboard {island}";
 	}
 
 	[System.Runtime.InteropServices.DllImport("user32.dll")]
@@ -949,6 +949,7 @@ public sealed partial class MpvPlayerControls : UserControl
 			// a disposed cursor shows none (what FluentFin's own player does, MediaPlayerHost)
 			ProtectedCursor ??= InputSystemCursor.Create(InputSystemCursorShape.Arrow);
 			ProtectedCursor.Dispose();
+			_pointerShown = false;
 		}
 		else
 		{
@@ -956,7 +957,17 @@ public sealed partial class MpvPlayerControls : UserControl
 		}
 	}
 
-	private void RestoreCursor() => ProtectedCursor = InputSystemCursor.Create(InputSystemCursorShape.Arrow);
+	private void RestoreCursor()
+	{
+		ProtectedCursor = InputSystemCursor.Create(InputSystemCursorShape.Arrow);
+		_pointerShown = true;
+	}
+
+	/// <summary>
+	/// Nixie 1.13 habits: the pointer the player last gave the video, an arrow or none, for the overlay's log line: what is drawn over
+	/// the video, which a check reads where a private desktop has no cursor of its own to look at.
+	/// </summary>
+	private bool _pointerShown = true;
 
 	// -- the subtitles keep clear of the bottom bar ----------------------------------------------------------------------
 
