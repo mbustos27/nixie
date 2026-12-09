@@ -26,11 +26,35 @@ public sealed partial class NeonUnderline : Grid
 	public static readonly Color TubeCore = Color.FromArgb(255, 0xFF, 0xE3, 0xEA);
 	public static readonly Color Crimson = Color.FromArgb(255, 0xBC, 0x1E, 0x47);
 
-	/// <summary>The strokes for a theme (in high contrast, <paramref name="highlight"/> alone).</summary>
-	public static IReadOnlyList<Layer> Layers(bool light, bool highContrast, Color highlight) =>
-		highContrast ? [new(3, highlight, 1)]
-		: light ? [new(3, Crimson, 1)]
-		: [new(14, HotPink, 0.05), new(10, HotPink, 0.09), new(7, HotPink, 0.16), new(4.5, HotPink, 0.32), new(2.5, TubeCore, 1)];
+	/// <summary>
+	/// The strokes for a theme (in high contrast, <paramref name="highlight"/> alone). 1.13: <paramref name="accent"/> (Settings &gt;
+	/// Appearance &gt; Accent color) lights the tube instead of the hot pink (dark) or the crimson (light), and tints its core;
+	/// null is the theme's own.
+	/// </summary>
+	public static IReadOnlyList<Layer> Layers(bool light, bool highContrast, Color highlight, Core.Theming.AccentPalette? accent = null)
+	{
+		if (highContrast)
+		{
+			return [new(3, highlight, 1)];
+		}
+
+		var glow = accent is { } a ? Color.FromArgb(255, a.Fill.R, a.Fill.G, a.Fill.B) : light ? Crimson : HotPink;
+		if (light)
+		{
+			return [new(3, glow, 1)];
+		}
+
+		var core = accent is { } p ? CoreFor(p) : TubeCore;
+		return [new(14, glow, 0.05), new(10, glow, 0.09), new(7, glow, 0.16), new(4.5, glow, 0.32), new(2.5, core, 1)];
+	}
+
+	/// <summary>1.13: the lit core for an accent: a near-white tinted with the accent's hue, as the theme's own core is with pink.</summary>
+	public static Color CoreFor(Core.Theming.AccentPalette accent)
+	{
+		var (_, _, hue) = Core.Theming.AccentPalette.Lch(accent.Fill);
+		var c = Core.Theming.OkLab.ToRgb(0.94, 0.03, hue);
+		return Color.FromArgb(255, c.R, c.G, c.B);
+	}
 
 	/// <summary>
 	/// The user's highlight colour, as high contrast shows it: from Windows' UI settings. (Looking up SystemColorHighlightColor in
@@ -60,12 +84,20 @@ public sealed partial class NeonUnderline : Grid
 		Loaded += (_, _) =>
 		{
 			ActualThemeChanged += OnThemeChanged;
+			AccentTheme.Changed += OnAccentChanged;
 			Build();
 		};
-		Unloaded += (_, _) => ActualThemeChanged -= OnThemeChanged;
+		Unloaded += (_, _) =>
+		{
+			ActualThemeChanged -= OnThemeChanged;
+			AccentTheme.Changed -= OnAccentChanged;
+		};
 	}
 
 	private void OnThemeChanged(FrameworkElement sender, object args) => Build();
+
+	// 1.13: Accent color changed: the tube is lit in the new color
+	private void OnAccentChanged(object? sender, EventArgs e) => Build();
 
 	private void Build()
 	{
@@ -73,7 +105,8 @@ public sealed partial class NeonUnderline : Grid
 		try { highContrast = GlassMode.IsHighContrast; }
 		catch (Exception) { highContrast = false; }
 
-		var layers = Layers(ActualTheme == ElementTheme.Light, highContrast, SystemHighlight());
+		var light = ActualTheme == ElementTheme.Light;
+		var layers = Layers(light, highContrast, SystemHighlight(), AccentTheme.PaletteFor(light));
 		var fill = new LinearGradientBrush { StartPoint = new Windows.Foundation.Point(0.5, 0), EndPoint = new Windows.Foundation.Point(0.5, 1) };
 		foreach (var (offset, color) in Stops(layers))
 		{

@@ -49,9 +49,16 @@ public sealed partial class SettingsPage : Page
 	public FluentFin.ViewModels.ThemePickerViewModel ThemePicker { get; } =
 		new(App.GetService<FluentFin.Services.ThemeService>(), id => App.GetService<FluentFin.Services.ThemeSwitcher>().SwitchAsync(id));
 
+	/// <summary>Nixie 1.13: Settings &gt; Appearance &gt; Accent color: a pick applies at once and is saved for the theme shown (AccentTheme).</summary>
+	public FluentFin.ViewModels.AccentPickerViewModel AccentPicker { get; } = new();
+
 	public SettingsPage()
 	{
 		InitializeComponent();
+
+		// 1.13: the accent picker follows the accent (a theme switch shows that theme's choice) while the page is shown
+		Loaded += (_, _) => AccentPicker.Attach();
+		Unloaded += (_, _) => AccentPicker.Detach();
 
 		// Nixie 1.3.0: the active theme's options block: an element as it is, anything else drawn by the theme's ThemeOptionsTemplate
 		ShowThemeOptions();

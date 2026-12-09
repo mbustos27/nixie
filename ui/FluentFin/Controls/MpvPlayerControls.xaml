@@ -89,13 +89,13 @@
         <x:Double x:Key="TimecodeGlowOpacity">0.35</x:Double>
         <x:Double x:Key="TimecodeGlowBlur">10</x:Double>
 
-        <!--  the seek bar: thin, rounded, the accent as its fill  -->
+        <!--  the seek bar: thin, rounded, the accent as its fill (1.13: NixieAccentBrush itself, as Play, so Accent color recolors it in place)  -->
         <SolidColorBrush x:Key="SliderTrackFill" Color="#4DFFFFFF" />
         <SolidColorBrush x:Key="SliderTrackFillPointerOver" Color="#66FFFFFF" />
         <SolidColorBrush x:Key="SliderTrackFillPressed" Color="#66FFFFFF" />
-        <SolidColorBrush x:Key="SliderTrackValueFill" Color="{ThemeResource NixieAccentColor}" />
-        <SolidColorBrush x:Key="SliderTrackValueFillPointerOver" Color="{ThemeResource NixieAccentColor}" />
-        <SolidColorBrush x:Key="SliderTrackValueFillPressed" Color="{ThemeResource NixieAccentColor}" />
+        <StaticResource x:Key="SliderTrackValueFill" ResourceKey="NixieAccentBrush" />
+        <StaticResource x:Key="SliderTrackValueFillPointerOver" ResourceKey="NixieAccentBrush" />
+        <StaticResource x:Key="SliderTrackValueFillPressed" ResourceKey="NixieAccentBrush" />
         <SolidColorBrush x:Key="SliderThumbBackground" Color="#FFFFFFFF" />
         <SolidColorBrush x:Key="SliderThumbBackgroundPointerOver" Color="#FFFFFFFF" />
         <SolidColorBrush x:Key="SliderThumbBackgroundPressed" Color="#FFE0E0E0" />
@@ -840,9 +840,9 @@
                                 <StaticResource x:Key="ButtonBackground" ResourceKey="NixieAccentBrush" />
                                 <StaticResource x:Key="ButtonBackgroundPointerOver" ResourceKey="NixieAccentBrush" />
                                 <StaticResource x:Key="ButtonBackgroundPressed" ResourceKey="NixieAccentBrush" />
-                                <StaticResource x:Key="ButtonForeground" ResourceKey="NixieDeepBrush" />
-                                <StaticResource x:Key="ButtonForegroundPointerOver" ResourceKey="NixieDeepBrush" />
-                                <StaticResource x:Key="ButtonForegroundPressed" ResourceKey="NixieDeepBrush" />
+                                <StaticResource x:Key="ButtonForeground" ResourceKey="NixieAccentForegroundBrush" />
+                                <StaticResource x:Key="ButtonForegroundPointerOver" ResourceKey="NixieAccentForegroundBrush" />
+                                <StaticResource x:Key="ButtonForegroundPressed" ResourceKey="NixieAccentForegroundBrush" />
                         </Button.Resources>
                         <FontIcon FontSize="26" Glyph="{x:Bind PlayPauseGlyph(Controls.IsPaused), Mode=OneWay}" />
                     </Button>
