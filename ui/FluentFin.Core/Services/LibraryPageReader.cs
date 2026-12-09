@@ -249,9 +249,25 @@ public sealed class LibraryPageReader(IJellyfinClient client, BaseItemDto librar
 		Requests++;
 		var started = Stopwatch.GetTimestamp();
 		// 1.6 collections: _ask; 1.12.3: a library's pages in the order asked (by title as before: the same request)
-		var answer = await (_ask is { } ask ? ask(start, limit, withTotal, timeout.Token)
-			: Order.IsByTitle ? client.GetLibraryItems(library, start, limit, withTotal, timeout.Token)
-			: client.GetLibraryItems(library, Order, start, limit, withTotal, timeout.Token)).ConfigureAwait(false);
+		// Nixie 1.12.5 (the 35 s freeze after a sort on a 191,000-title server): asked with no context. Asked from the window (the
+		// library page reads its pages there), a client whose awaits keep the caller's context (Silo's) came back to the window with
+		// the answer and read it there: the text, the JSON and the 1,000 cards of every page, a page every half second. Without the
+		// context its awaits come back on the thread pool; a client that answers at once still answers at once
+		Task<BaseItemDtoQueryResult?> asked;
+		var context = SynchronizationContext.Current;
+		SynchronizationContext.SetSynchronizationContext(null);
+		try
+		{
+			asked = _ask is { } ask ? ask(start, limit, withTotal, timeout.Token)
+				: Order.IsByTitle ? client.GetLibraryItems(library, start, limit, withTotal, timeout.Token)
+				: client.GetLibraryItems(library, Order, start, limit, withTotal, timeout.Token);
+		}
+		finally
+		{
+			SynchronizationContext.SetSynchronizationContext(context);
+		}
+
+		var answer = await asked.ConfigureAwait(false);
 		return (answer, Stopwatch.GetElapsedTime(started));
 	}
 }
