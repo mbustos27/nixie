@@ -545,24 +545,84 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	// -- actions --------------------------------------------------------------------------------------------------------
 
 	/// <summary>Play or pause (a key, the button). A click on the video still waiting for its own play/pause does nothing then.</summary>
-	public Task TogglePause()
+	public Task TogglePause() => TogglePause(PlayPauseSource.Key);
+
+	/// <summary>Play or pause, asked for by <paramref name="source"/> (the log's word, Nixie 1.12.4).</summary>
+	public Task TogglePause(PlayPauseSource source)
 	{
 		_clicks.Cancel();
-		return Toggle();
+		if (source is PlayPauseSource.Key or PlayPauseSource.Gamepad)
+		{
+			// 1.12.4's review: a key or a gamepad's play or pause between two clicks makes the next click a gesture of its own
+			_playPausePress = 0;
+		}
+
+		return Toggle(source);
 	}
 
+	// Nixie 1.12.4 (hotfix): one gesture, one play or pause --------------------------------------------------------------
+
+	/// <summary>
+	/// Nixie 1.12.4: a line for the log per play or pause (what asked for it, the state asked for), and per click that did
+	/// not play or pause again ("[player] ..."). Never a title or a server's name.
+	/// </summary>
+	public Action<string>? PlayPauseLog { get; set; }
+
+	private readonly PointerPresses _presses = new();
+
+	/// <summary>The press whose click last played or paused (a click on the video or on Play/Pause); 0: none.</summary>
+	private long _playPausePress;
+
+	/// <summary>
+	/// A press of the pointer anywhere on the player, before its click (the view's handler sees the presses the controls handle
+	/// too). <paramref name="pointerMicroseconds"/> is the pointer's own time, <paramref name="appMicroseconds"/> the app's
+	/// clock as it is handled (<see cref="PressClock"/> picks); the rectangle is the system's double-click one, in the units of
+	/// the point.
+	/// </summary>
+	public void PointerPressed(double x, double y, ulong pointerMicroseconds, long appMicroseconds, double width, double height) =>
+		_presses.Press(x, y, pointerMicroseconds, appMicroseconds, DoubleClickTime, width, height);
+
+	/// <summary>
+	/// The Play/Pause button's click: <paramref name="source"/> is <see cref="PlayPauseSource.Button"/> for the pointer's (a
+	/// mouse, a pen, a touch), else the key or gamepad's that clicked it. Nixie 1.12.4: the second click of a double click whose
+	/// first click already played or paused (on the button, or on the video under it before the bars came) does it no second
+	/// time. In 1.12.3 the two cancelled out: the user's clicks "did nothing" (two toggle_pause back to back, 56 to 344 ms
+	/// apart, no full screen). Clicks further apart, or apart on the screen, each play or pause, as Windows counts them.
+	/// </summary>
+	public Task PlayPauseClicked(PlayPauseSource source)
+	{
+		if (source == PlayPauseSource.Button && _presses.Doubles is var first && first != 0 && first == _playPausePress)
+		{
+			NotifyActivity();
+			// 1.12.4's review: the gap and its clock, so a real mouse's log shows what the rule saw
+			PlayPauseLog?.Invoke(string.Create(CultureInfo.InvariantCulture,
+				$"the second click of a double click on Play/Pause, {_presses.Gap.TotalMilliseconds:0} ms after the first ({_presses.Clock}): no second play or pause"));
+			return Task.CompletedTask;
+		}
+
+		if (source == PlayPauseSource.Button)
+		{
+			_playPausePress = _presses.Id;
+		}
+
+		return TogglePause(source);
+	}
+
+	// end 1.12.4
+
 	/// <summary>Pauses or plays, whatever the state shown (an absolute command: <c>pause</c> or <c>unpause</c>).</summary>
-	private Task SetPaused(bool paused)
+	private Task SetPaused(bool paused, PlayPauseSource source)
 	{
 		NotifyActivity();
 		var now = _now();
 		_reportedPosition = CurrentPosition(now);
 		_reportedAt = now;
 		IsPaused = paused;
+		PlayPauseLog?.Invoke(PlayPauses.Asked(paused, source));
 		return _send(paused ? Bridge.Commands.Pause : Bridge.Commands.Unpause, null);
 	}
 
-	private Task Toggle()
+	private Task Toggle(PlayPauseSource source)
 	{
 		NotifyActivity();
 		// 1.2.0: where it is now, read before the state flips: read after, a play counted the whole pause as played (the
@@ -571,6 +631,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		_reportedPosition = CurrentPosition(now);
 		_reportedAt = now;
 		IsPaused = !IsPaused;
+		PlayPauseLog?.Invoke(PlayPauses.Asked(IsPaused, source));
 		return _send(Bridge.Commands.TogglePause, null);
 	}
 
@@ -769,7 +830,8 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	{
 		NotifyActivity();
 		_clicks.Clicked(_now(), IsPaused);
-		return Toggle();
+		_playPausePress = _presses.Id; // Nixie 1.12.4: a second click on Play/Pause, come under the pointer, adds nothing
+		return Toggle(PlayPauseSource.VideoClick);
 	}
 
 	/// <summary>
@@ -780,7 +842,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	{
 		if (_clicks.DoubleClicked(_now()) is bool pausedBefore)
 		{
-			_ = SetPaused(pausedBefore);
+			_ = SetPaused(pausedBefore, PlayPauseSource.VideoDoubleClick);
 		}
 
 		ToggleFullScreen();
@@ -1747,10 +1809,13 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	}
 
 	/// <summary>Nixie 1.3.1: an action the page's key router chose (<see cref="PlayerKeyRouter"/>): the controls show and it is done.</summary>
-	public Task RunKey(MpvControlsAction action)
+	public Task RunKey(MpvControlsAction action) => RunKey(action, gamepad: false);
+
+	/// <summary>Nixie 1.12.4: the same, from a gamepad's button when <paramref name="gamepad"/> (the log says which).</summary>
+	public Task RunKey(MpvControlsAction action, bool gamepad)
 	{
 		NotifyActivity();
-		return Run(action);
+		return action == MpvControlsAction.TogglePause ? TogglePause(gamepad ? PlayPauseSource.Gamepad : PlayPauseSource.Key) : Run(action);
 	}
 
 	/// <summary>
