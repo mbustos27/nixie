@@ -34,6 +34,7 @@ public sealed partial class EditorialHomePage : Page
 
 	private BaseItemViewModel? _hero;
 	private bool _heroIsResume;
+	private bool _heroInContinue; // 1.12.3: the hero is Continue watching's first card (under way, or a next episode in Silo's row)
 	private IReadOnlyList<EditorialUpNextEntry> _upNext = [];
 	private bool _genresAsked;
 
@@ -209,17 +210,19 @@ public sealed partial class EditorialHomePage : Page
 		}
 
 		var hero = EditorialHome.HeroItem([.. ViewModel.ContinueItems], ViewModel.Hero, [.. ViewModel.NextUpItems]);
-		_heroIsResume = hero is not null && ViewModel.ContinueItems.Contains(hero);
+		// 1.12.3: Silo's Continue Watching row holds next episodes too: the hero resumes only what has a resume point
+		_heroInContinue = hero is not null && ViewModel.ContinueItems.Contains(hero);
+		_heroIsResume = _heroInContinue && ContinueWatchingRules.IsUnderWay(hero!.Dto);
 		if (!ReferenceEquals(hero?.Dto, _hero?.Dto) || hero?.Dto.Id != _hero?.Dto.Id)
 		{
 			_hero = hero;
 			ShowHero();
 		}
 
-		_upNext = EditorialHome.UpNext(ViewModel.ContinueItems, ViewModel.NextUpItems, _heroIsResume ? hero : null, IsNarrow ? 3 : EditorialHome.UpNextLines);
+		_upNext = EditorialHome.UpNext(ViewModel.ContinueItems, ViewModel.NextUpItems, _heroInContinue ? hero : null, IsNarrow ? 3 : EditorialHome.UpNextLines);
 		var shown = _upNext.Take(IsNarrow ? 3 : EditorialHome.UpNextLines).ToList();
 		UpNextRepeater.ItemsSource = shown;
-		UpNextCount.Text = $"Continue watching · {_upNext.Count + (_heroIsResume ? 1 : 0)}";
+		UpNextCount.Text = $"Continue watching · {_upNext.Count + (_heroInContinue ? 1 : 0)}";
 		UpNextPanel.Visibility = shown.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 		UpNextSeeAll.Visibility = _upNext.Count > shown.Count ? Visibility.Visible : Visibility.Collapsed;
 		Layout(ActualWidth);
@@ -239,7 +242,7 @@ public sealed partial class EditorialHomePage : Page
 			return;
 		}
 
-		var nextUp = !_heroIsResume && ViewModel.NextUpItems.Any(x => x.Dto.Id == dto.Id);
+		var nextUp = !_heroIsResume && (_heroInContinue || ViewModel.NextUpItems.Any(x => x.Dto.Id == dto.Id));
 		TonightText.Text = _heroIsResume ? "TONIGHT" : nextUp ? "UP NEXT" : "NEW";
 		HeroKicker.Text = EditorialHome.Kicker(dto, _heroIsResume, nextUp).ToUpperInvariant();
 		HeroTitle.Text = EditorialCards.Title(dto);

@@ -315,12 +315,19 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		_continueAnswer = items;
 		// sg-cw: with what the mpv player just played, until the server's answers have it
 		var withPlays = _plays.Count == 0 ? items : ContinueWatchingRules.WithPlays(items, _plays.Values, RecordOf);
+		var upNext = SilosNextEpisodes; // 1.12.3 (the review's Major): Silo's next episodes stay when marked watched (a show watched again)
 		var visible = ContinueWatchingRules.Visible(withPlays, _time.GetUtcNow(), HideContinueWatchingAfterDays,
-			includeRewatching: localSettings?.ReadSetting(Settings.SettingKeys.LeaveOutRewatching) is not true); // 1.5 fixes
+			includeRewatching: localSettings?.ReadSetting(Settings.SettingKeys.LeaveOutRewatching) is not true, upNext); // 1.5 fixes
 		// Seaglass 1.1.4: the row's item records, before their cards are made: a card's menu asks whose row it is in
 		foreach (var dto in visible)
 		{
-			ContinueWatchingRows.Register(dto, this);
+			// 1.12.3: Remove from Continue watching clears a resume point: not offered on a next episode in Silo's row (it has none), one
+			// marked watched included
+			if (ContinueWatchingRules.IsUnderWay(dto) || (dto.UserData?.Played == true && upNext?.Invoke(dto) != true))
+			{
+				ContinueWatchingRows.Register(dto, this);
+			}
+
 			HomeHides.Register(dto, this); // 1.12 (silo, B8)
 		}
 
@@ -642,8 +649,11 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		}
 
 		_continueChanges++; // fluentfin-mpv: an answer asked for before this is older than the section
-		// sg-cw: out with its resume point; a watched mark alone keeps it (an episode watched again on Jellyfin 12 is both)
-		if (userData.PlaybackPositionTicks is null or <= 0)
+		// sg-cw: out with its resume point; a watched mark alone keeps it (an episode watched again on Jellyfin 12 is both). 1.12.3: a next
+		// episode in Silo's row (no resume point to lose) stays on a change that leaves it none (a favourite), and goes once it's watched; one
+		// already marked watched (a show watched again: the review's Major) stays on a change that leaves it so
+		var watchedBefore = item.Dto.UserData?.Played == true && SilosNextEpisodes?.Invoke(item.Dto) == true;
+		if ((userData.PlaybackPositionTicks is null or <= 0) && (ContinueWatchingRules.IsUnderWay(item.Dto) || (userData.Played == true && !watchedBefore)))
 		{
 			ContinueItems.Remove(item);
 			_continueAnswer = [.. _continueAnswer.Where(x => x.Id != guid)];
@@ -866,6 +876,10 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 	/// </summary>
 	// the sign-in is Silo's own (a native one keeps Home's hides): only there do NotDone's 1.12 words apply
 	private bool SaysSilosWords => HomeDismissals.Of(JellyfinClient) is not null;
+
+	// 1.12.3 (the review's Major): Silo's next episodes in Continue watching, on a native Silo sign-in only (the same test as above); null on
+	// Jellyfin and Silo-compat, whose row is the server's resume list and keeps its watched filter
+	private Func<BaseItemDto, bool>? SilosNextEpisodes => HomeDismissals.Of(JellyfinClient) is not null ? ContinueWatchingRules.SilosNextEpisode : null;
 
 	internal static string NotDone(string what, AnswerTrace trace, bool silo) => trace switch
 	{

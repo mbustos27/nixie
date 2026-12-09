@@ -1181,6 +1181,15 @@ switch ($sxCase) {
         S111-Check $sxCase 'the fake names the showcase show and its first episode' ([bool]$sxFirst) "$sxShow"
         # its first episode watched (as Silo's web app would), so its second is up next; Home asked again (R)
         [void](Invoke-Server '/__harness/silo-native' 'POST' @{ mark = @{ content_id = $sxFirst; played = $true } })
+        # 1.12.3: Continue watching's first card is Editorial's hero, with no Hide (as an under-way hero's): another show's
+        # episode under way (not the first two, which the continue case reads) marked watched after it, so its next episode is first
+        $sxCwSec = @((Sx-WebRead '/api/v2/home/sections?image_size=small').sections | Where-Object { $_.section_type -eq 'continue_watching' })[0]
+        $sxDecoy = if ($sxCwSec) {
+            @((Sx-WebRead "/api/v2/home/sections/$($sxCwSec.id)/items?image_size=small").items | Where-Object { $_.item_source -eq 'in_progress' }) |
+                Select-Object -Skip 2 | Where-Object { $_.type -eq 'episode' -and $_.series_title -and $_.series_title -ne $sxShow } | Select-Object -First 1
+        }
+        S111-Check $sxCase 'a later mark on another show under way (so the showcase show is not the first card)' ([bool]$sxDecoy) "$($sxDecoy.series_title)"
+        if ($sxDecoy) { [void](Invoke-Server '/__harness/silo-native' 'POST' @{ mark = @{ content_id = [string]$sxDecoy.content_id; played = $true } }) }
         [void](Sx-HomeRows)
         Key 0x52
         # Next up, its Undo by the keyboard on the notice; then a Continue watching episode's, its Undo invoked (as a click)

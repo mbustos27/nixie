@@ -29,6 +29,7 @@ public sealed class SiloHomeRemovalTests : IDisposable
 	private readonly ManualClock _clock = new();
 	private readonly HomeCache _cache;
 	private double _position = 3.5; // Silo's resume point of the episode, in seconds (0: none)
+	private bool _played; // 1.12.3: the episode marked watched (a show watched again: its next episode was watched before)
 
 	public SiloHomeRemovalTests()
 	{
@@ -61,7 +62,7 @@ public sealed class SiloHomeRemovalTests : IDisposable
 				["content_id"] = Episode, ["play_content_id"] = Episode, ["type"] = "episode", ["title"] = "Where Is Everybody?", ["series_id"] = "series-tvdb-73587",
 				["series_title"] = "The Twilight Zone", ["season_number"] = 1, ["episode_number"] = 1, ["genres"] = Array.Empty<string>(), ["keywords"] = Array.Empty<string>(),
 				["status"] = "matched", ["item_source"] = _position > 0 ? "in_progress" : "next_up",
-				["user_state"] = new { played = false, is_favorite = false, in_watchlist = false, not_interested = false },
+				["user_state"] = new { played = _played, is_favorite = false, in_watchlist = false, not_interested = false },
 			};
 			if (_position > 0)
 			{
@@ -107,7 +108,7 @@ public sealed class SiloHomeRemovalTests : IDisposable
 	};
 
 	[Fact]
-	public async Task Remove_ClearsTheResumePointOnly_AndTheShowStaysInNextUp()
+	public async Task Remove_ClearsTheResumePointOnly_AndSilosRowKeepsTheShow_AsItsNextEpisode()
 	{
 		var home = await Home();
 		Assert.Equal(["The Twilight Zone"], Names(home.ContinueItems));
@@ -119,12 +120,15 @@ public sealed class SiloHomeRemovalTests : IDisposable
 		Assert.Equal([$"DELETE /api/v2/progress/{Episode}/position"], Writes); // no dismissal: nothing else changes on Silo
 		Assert.Equal("Removed The Twilight Zone S1 E1 from Continue watching", home.Notice!.Message);
 
-		// Home asked again later (its saved page no longer fresh): the show is still Silo's Next up, its episode with no resume point
-		Assert.Equal(["The Twilight Zone"], Names((await _client.GetNextUp())!.Items!.Select(BaseItemViewModel.FromDto)));
+		// Home asked again later (its saved page no longer fresh): 1.12.3, as Silo's own page, its Continue Watching row (Next Up mode
+		// "combined") keeps the show, its episode now with no resume point; Next up is Silo's separate row only
+		var silos = (await _client.GetContinueWatching())!.Items!;
+		Assert.Equal(["The Twilight Zone"], Names(silos.Select(BaseItemViewModel.FromDto)));
+		Assert.Equal(0, silos[0].UserData!.PlaybackPositionTicks ?? 0);
 		_clock.Advance(TimeSpan.FromHours(1));
 		var again = await Home();
-		Assert.Empty(again.ContinueItems);
-		Assert.Equal(["The Twilight Zone"], Names(again.NextUpItems));
+		Assert.Equal(["The Twilight Zone"], Names(again.ContinueItems));
+		Assert.Empty(again.NextUpItems);
 	}
 
 	[Fact]
@@ -200,5 +204,63 @@ public sealed class SiloHomeRemovalTests : IDisposable
 		Assert.True(words.Contains("isn't signed in to", StringComparison.Ordinal) || SignInState.Ended, words);
 		Assert.DoesNotContain("didn't answer", words, StringComparison.Ordinal);
 		Assert.DoesNotContain("Jellyfin", words, StringComparison.OrdinalIgnoreCase);
+	}
+	// ---- 1.12.3 ("Match Silo"): a next episode in Silo's Continue Watching row (Next Up mode "combined") ----
+
+	[Fact]
+	public async Task ANextEpisodeInSilosRow_OffersNoRemove_AndStaysOnAChangeThatLeavesItNoResumePoint_UntilItsWatched()
+	{
+		_position = 0; // the show's next episode: Silo's row holds it with no resume point
+		var home = await Home();
+		var card = Assert.Single(home.ContinueItems);
+		Assert.Equal(0, card.Dto.UserData!.PlaybackPositionTicks ?? 0);
+		Assert.Null(ContinueWatchingRows.RowOf(card.Dto)); // Remove from Continue watching clears a resume point: none to clear, not offered
+
+		_socket.OnNext(Changed(EpisodeId, 0)); // a change that leaves it none (a favourite): it stays
+		await Task.Delay(200);
+		Assert.Equal(["The Twilight Zone"], Names(home.ContinueItems));
+
+		_socket.OnNext(Changed(EpisodeId, 0, played: true)); // watched: out
+		Assert.True(SpinWait.SpinUntil(() => home.ContinueItems.Count == 0, TimeSpan.FromSeconds(5)));
+	}
+
+	[Fact]
+	public async Task AnEpisodeUnderWay_IsStillRemovable_AndLeavesOnAChangeThatClearsItsResumePoint()
+	{
+		var home = await Home(); // 3.5 s in
+		var card = Assert.Single(home.ContinueItems);
+		Assert.NotNull(ContinueWatchingRows.RowOf(card.Dto));
+
+		_socket.OnNext(Changed(EpisodeId, 0)); // its resume point cleared elsewhere: out, as on Jellyfin
+		Assert.True(SpinWait.SpinUntil(() => home.ContinueItems.Count == 0, TimeSpan.FromSeconds(5)));
+	}
+
+	[Fact]
+	public async Task ANextEpisodeMarkedWatched_AShowWatchedAgain_IsShownInSilosRow_WithNoRemove_AndStaysOnAChangeThatLeavesItSo()
+	{
+		// 1.12.3, the review's Major: the next episode of a show watched again was watched before; Silo's row holds it marked watched with no
+		// resume point, and Home's watched filter (the Jellyfin resume list's) took it out
+		_position = 0;
+		_played = true;
+		var home = await Home();
+		var card = Assert.Single(home.ContinueItems);
+		Assert.True(home.HasContinueItems);
+		Assert.True(card.Dto.UserData!.Played);
+		Assert.Null(ContinueWatchingRows.RowOf(card.Dto)); // no resume point to clear: no Remove from Continue watching
+
+		_socket.OnNext(Changed(EpisodeId, 0, played: true)); // a change that leaves it watched (a favourite: Silo's frame reads the state again)
+		await Task.Delay(200);
+		Assert.Equal(["The Twilight Zone"], Names(home.ContinueItems));
+	}
+
+	[Fact]
+	public async Task HidingANextEpisodeInSilosRow_IsHiddenAsNextUps_AsSilosOwnPageDoes()
+	{
+		_position = 0;
+		var home = await Home();
+
+		await home.HideShow(home.ContinueItems[0].Dto);
+
+		Assert.StartsWith($"PUT /api/v2/home/dismissals/next_up/{Episode}", Writes.First(), StringComparison.Ordinal);
 	}
 }

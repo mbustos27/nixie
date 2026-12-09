@@ -33,7 +33,9 @@ public partial class HomeViewModel : IHomeHideRow
 		var id = dto.Id!.Value;
 		var inContinue = ContinueItems.FirstOrDefault(x => x.Id == id);
 		var card = inContinue ?? NextUpItems.FirstOrDefault(x => x.Id == id);
-		var hide = new ShowHide(dto, card, inContinue is not null ? HomeSurface.ContinueWatching : HomeSurface.NextUp, dto.SeriesId!.Value, HomeHides.ShowName(dto),
+		// 1.12.3: a next episode in Silo's Continue Watching row (no resume point) is hidden as Next up's, as Silo's own page does
+		var surface = inContinue is not null && ContinueWatchingRules.IsUnderWay(inContinue.Dto) ? HomeSurface.ContinueWatching : HomeSurface.NextUp;
+		var hide = new ShowHide(dto, card, surface, dto.SeriesId!.Value, HomeHides.ShowName(dto),
 			JellyfinClient.UserId, JellyfinClient.BaseUrl ?? "");
 		TakeOut(hide);
 		Notice = new HomeNotice(HomeHides.HiddenText(hide.Show), null, hide);

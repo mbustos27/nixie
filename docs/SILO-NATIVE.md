@@ -331,10 +331,20 @@ The QA server refused `rating`, `random`, `play_count` and `viewed_at` (422).
 
 `SiloClient.Home.cs`, on S2's catalog session (its reads, budget, mappers and ids) and S1's requests for the writes.
 
-- **Continue watching and Next up** are one read of the profile's `continue_watching` home section, split by `item_source`
-  (12 under way, 24 up next). A section with `has_more` is paged on through `catalog?source=section&scope=home` until
-  both rows are full. A series' Next up is the `play_content_id` of a fresh read of the series. Latest is a library's
-  catalog by `-added_at`.
+- **Continue watching and Next up** (1.12.3, "Match Silo") are one read: `home/sections` listed at every read, then
+  Continue watching is the profile's video `continue_watching` row (its `title_key` is `home.section.continueWatching`;
+  Continue Listening and Continue Reading share the `section_type`; else the first other one whose cards are videos) as
+  Silo sends it, in its order: `in_progress` cards (a title watched again too: played, with its resume point) and, in
+  Silo's default Next Up mode "combined", `next_up` ones. A `next_up` card marked watched (the next episode of a show
+  watched again) stays, as on Silo's page: Home's watched filter is the Jellyfin resume list's, not applied to Silo's
+  next episodes (a card with no resume point on a native sign-in). Next up is Silo's own `next_up` row, listed only in
+  the "separate" mode, less a title Continue watching shows (Home also leaves out its show, and keeps one episode of a
+  show). Cards Nixie doesn't show (an audiobook, a book) are left out. A row holds at most one read's cards (100);
+  `has_more` is paged on through `catalog?source=section&scope=home` while cards left out leave it short. One line at
+  the log's normal level per row says how its row was found, what Home shows of each kind (Settings at their defaults)
+  and what was left out and why (no names, ids or addresses).
+  A next episode in Continue watching has no Remove (it has no resume point), and its hide is `next_up`'s. A series'
+  Next up is the `play_content_id` of a fresh read of the series. Latest is a library's catalog by `-added_at`.
 - **Remove from Continue watching** is `DELETE progress/{id}/position`, as on Jellyfin (the resume point cleared, nothing
   else); its Undo puts the position back with one `sync/progress`. Reset watch progress is the same request.
 - **Home's dismissals** (`home/dismissals/{surface}/{id}`, `IHomeDismissals`): dismissing an episode drops every card of
@@ -349,7 +359,7 @@ The QA server refused `rating`, `random`, `play_count` and `viewed_at` (422).
     back at once and sends the `DELETE`; from the notice, the keyboard goes back with the card (a row's card, DriveIn's
     sign entry, Editorial's Up next line or its hero).
   - The `PUT` names the card and the row it's on: `continue_watching` with the card's `progress_updated_at`, or
-    `next_up` with its `series_id`. The Undo's `DELETE` names the same card and row.
+    `next_up` with its `series_id` (1.12.3: a next episode in Continue watching too, as Silo's own page hides it). The Undo's `DELETE` names the same card and row.
   - A hide the server doesn't take puts the cards back, with a notice that says why: "*server* refused it." (its saved name) for a 4xx,
     "is busy just now. Try again in a minute." for a 429 or 503 (the 1.12 bug hunt's m1), its own problem (its owner
     named) for a 5xx, this PC's words when nothing was sent, "didn't answer." only when it didn't. A Jellyfin server's

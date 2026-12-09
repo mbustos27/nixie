@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.12.3
+
+A hotfix: Continue watching on Silo now matches Silo's own page.
+
+- **Continue watching on a Silo server shows what Silo's own page shows there, in the same order.** Silo puts the
+  next episodes of your shows in its Continue watching row, beside what you're partway through. Nixie moved those
+  episodes to its Next up row instead, so someone with one film started and five shows to carry on saw one card in
+  Continue watching. Now the row holds both, as on Silo. Next up shows on its own only when your Silo profile keeps
+  Next up as a separate row, and a title is never in both rows.
+- **A title you're watching again stays in Continue watching.** Silo keeps a film or episode you watched before marked
+  as watched while you watch it again. Nixie took that mark to mean finished and dropped the title from the row. It
+  now stays, at your place in it, with Resume.
+- **Continue watching is always your films and shows.** Silo's Continue listening and Continue reading rows look the
+  same to an app, and Nixie took the first one it was given, which could be your audiobooks. Nixie now picks the one
+  for films and shows, and leaves out anything in it that it can't play.
+- **Nixie's log says what Continue watching and Next up showed.** One line for each row says whether Silo has the row,
+  how many titles are in progress and how many are next episodes, and how many were left out and why. It never names
+  a title or a server.
+
 ## 1.12.2
 
 A hotfix: a paused show on Silo no longer starts playing by itself.
