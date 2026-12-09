@@ -175,7 +175,7 @@ public sealed partial class CinematicHomePage : Page
 		StillWidth = narrow ? 300 : 384;
 		StillHeight = narrow ? 169 : 216;
 		UpNextRow.Margin = new Thickness(side - still, 0, 0, 0);
-		UpNextRow.ItemTemplate = (DataTemplate)Resources[narrow ? "UpNextSmall" : "UpNextLarge"];
+		UpNextRow.SwapTemplate((DataTemplate)Resources[narrow ? "UpNextSmall" : "UpNextLarge"]); // Nixie 1.13 (cine, F1): the keyboard kept on its card
 		UpNextPlaceholder.Margin = new Thickness(side, 0, 0, 0);
 		StateView.Margin = new Thickness(side, 0, side, 12);
 		RowMargin = new Thickness(side - 12, 0, 0, 0);
@@ -195,6 +195,7 @@ public sealed partial class CinematicHomePage : Page
 		if (sender is ShelfRow row)
 		{
 			CinematicShelf.Fit(row, 12, null);
+			row.KeysBringWhole = true; // Nixie 1.13 (cine, the hunt's Feel #5): the next row drawn before the keyboard comes
 		}
 	}
 

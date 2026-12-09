@@ -471,7 +471,9 @@ public sealed partial class TopTabStrip : UserControl
 	/// Nixie 1.4.0 (item 4): after a menu opened a page, the keyboard goes to the page's first stop rather than back to the
 	/// tab, unless the page has taken it already (its own arrival focus).
 	/// </summary>
-	private void HandFocusToPage()
+	/// <param name="state">How the page's first stop gets the keyboard (Nixie 1.13: Keyboard for Down, so its box shows).</param>
+	/// <param name="recheck">Once more 350 ms after (a menu's own way back to the tab); never for Down, which the user may undo with Up.</param>
+	private void HandFocusToPage(FocusState state = FocusState.Programmatic, bool recheck = true)
 	{
 		var tries = 0;
 		void Try()
@@ -493,9 +495,9 @@ public sealed partial class TopTabStrip : UserControl
 			}
 
 			// Programmatic: the ring shows when the menu was used with the keyboard, not after a click
-			(Microsoft.UI.Xaml.Input.FocusManager.FindFirstFocusableElement(page) as Control)?.Focus(FocusState.Programmatic);
+			(Microsoft.UI.Xaml.Input.FocusManager.FindFirstFocusableElement(page) as Control)?.Focus(state);
 			// once more shortly after: the flyout's own way back (to a tab the new row replaced) can land in the bar after us
-			if (!_rechecked)
+			if (recheck && !_rechecked)
 			{
 				_rechecked = true;
 				var timer = DispatcherQueue.CreateTimer();
@@ -557,6 +559,15 @@ public sealed partial class TopTabStrip : UserControl
 			return;
 		}
 
+		// Nixie 1.13 (cine, the Cinematic hunt's F2): keyboard Down hands the keyboard to the page's first stop, as the D-pad's Down
+		// reaches the page. Straight after sign-in the keyboard is on the Home tab, and Down (or Up) pressed there did nothing.
+		if (TabKeys.LeavesForThePage(e.Key) && !Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down))
+		{
+			e.Handled = true;
+			HandFocusToPage(FocusState.Keyboard, recheck: false);
+			return;
+		}
+
 		var next = TabKeys.Next(e.Key, at, _buttons.Count);
 		if (next is { } index)
 		{
@@ -571,6 +582,9 @@ public sealed partial class TopTabStrip : UserControl
 /// <summary>The tab keys: Left/Right one tab (round), Home/End the ends; null for any other key.</summary>
 public static class TabKeys
 {
+	/// <summary>Nixie 1.13 (cine, F2): keyboard Down from a tab goes to the page (the D-pad's Down moves by itself, XY).</summary>
+	public static bool LeavesForThePage(VirtualKey key) => key == VirtualKey.Down;
+
 	public static int? Next(VirtualKey key, int at, int count) => count == 0 ? null : key switch
 	{
 		VirtualKey.Left => (at - 1 + count) % count,

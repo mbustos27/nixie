@@ -29,6 +29,7 @@ public sealed partial class CinematicItemStage : UserControl
 		CinematicResources.Ensure();
 		InitializeComponent();
 		UndoToast.Listen();
+		StageKeys.Attach(this, down: true); // Nixie 1.13 (cine, the hunt's Feel #1, F2): the arrows on its buttons, as the D-pad's
 		foreach (var toggle in new[] { WatchedButton, FavoriteButton })
 		{
 			toggle.Checked += (_, _) => UpdateActionNames();
