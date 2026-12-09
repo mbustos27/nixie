@@ -13,6 +13,12 @@ public sealed record ItemGridRequest(string Title, IReadOnlyList<BaseItemViewMod
 	/// read when the grid opens, the whole list in its order; null when it couldn't be read (the grid keeps what it has). None: the items are all.
 	/// </summary>
 	public Func<CancellationToken, Task<IReadOnlyList<BaseItemViewModel>?>>? Rest { get; init; }
+
+	/// <summary>
+	/// The 1.13 review (Minor): what the grid still shows each time it opens, Back included (the rest kept for Back too): a title taken off
+	/// since goes (the watchlist's: one taken off its page). None: everything.
+	/// </summary>
+	public Func<BaseItemViewModel, bool>? Shows { get; init; }
 }
 
 /// <summary>
@@ -32,9 +38,10 @@ public partial class ItemGridViewModel(IJellyfinClient jellyfinClient) : Observa
 	{
 		if (parameter is ItemGridRequest request)
 		{
+			_request = request;
 			Title = request.Title;
 			Items.Clear();
-			foreach (var item in request.Items)
+			foreach (var item in request.Items.Where(x => request.Shows?.Invoke(x) != false))
 			{
 				Items.Add(item);
 			}
@@ -45,7 +52,7 @@ public partial class ItemGridViewModel(IJellyfinClient jellyfinClient) : Observa
 				_restCancel = new CancellationTokenSource();
 				// Nixie 1.13 (F5): Back (or Forward) to this grid shows the rest it read at once, so the card left and the place are there
 				// again; it isn't read again
-				RestRead = s_restRead.TryGetValue(request, out var kept) ? Task.FromResult(Add(kept)) : AddRestAsync(request, rest, _restCancel.Token);
+				RestRead = s_restRead.TryGetValue(request, out var kept) ? Task.FromResult(Add(request, kept)) : AddRestAsync(request, rest, _restCancel.Token);
 			}
 		}
 
@@ -99,14 +106,14 @@ public partial class ItemGridViewModel(IJellyfinClient jellyfinClient) : Observa
 		}
 
 		s_restRead.AddOrUpdate(request, all); // 1.13 (F5)
-		Add(all);
+		Add(request, all);
 	}
 
-	private int Add(IReadOnlyList<BaseItemViewModel> all)
+	private int Add(ItemGridRequest request, IReadOnlyList<BaseItemViewModel> all)
 	{
 		var shown = Items.Select(x => x.Id).OfType<Guid>().ToHashSet();
 		var added = 0;
-		foreach (var item in all.Where(x => x.Id is { } id && shown.Add(id)))
+		foreach (var item in all.Where(x => x.Id is { } id && request.Shows?.Invoke(x) != false && shown.Add(id)))
 		{
 			Items.Add(item);
 			added++;
@@ -117,30 +124,32 @@ public partial class ItemGridViewModel(IJellyfinClient jellyfinClient) : Observa
 
 	// ---- Seaglass 1.1.4 (interaction audit, item 5): Back to the grid puts the user where they were ------------------
 
-	private static readonly Lock s_lock = new();
-	private static readonly Dictionary<(Guid User, string Title), (Guid? Item, double Offset)> s_places = [];
+	// The 1.13 review (Minor): the place is kept per grid (its request, the back stack's parameter, which Back gives again), no longer per
+	// title: Back from one film's More like this to another's put the keyboard on the first one's card
+	private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ItemGridRequest, Place> s_places = new();
+
+	private sealed record Place(Guid User, Guid? Item, double Offset);
+
+	private ItemGridRequest? _request;
 
 	/// <summary>The user leaves the grid for an item: the card they were on and how far down the grid was, kept for Back.</summary>
 	public void LeftAt(BaseItemViewModel? item, double offset)
 	{
-		lock (s_lock)
+		if (_request is { } request)
 		{
-			s_places[(JellyfinClient.UserId, Title)] = (item?.Id, offset);
+			s_places.AddOrUpdate(request, new Place(JellyfinClient.UserId, item?.Id, offset));
 		}
 	}
 
 	/// <summary>Back: the card to focus (its index here, or -1 when it is no longer in the grid) and how far down to scroll; null when this grid was never left.</summary>
 	public (int Index, double Offset)? ReturnPlace()
 	{
-		lock (s_lock)
+		if (_request is null || !s_places.TryGetValue(_request, out var place) || place.User != JellyfinClient.UserId)
 		{
-			if (!s_places.TryGetValue((JellyfinClient.UserId, Title), out var place))
-			{
-				return null;
-			}
-
-			var index = place.Item is { } id ? Items.ToList().FindIndex(x => x.Id == id) : -1;
-			return (index, place.Offset);
+			return null;
 		}
+
+		var index = place.Item is { } id ? Items.ToList().FindIndex(x => x.Id == id) : -1;
+		return (index, place.Offset);
 	}
 }

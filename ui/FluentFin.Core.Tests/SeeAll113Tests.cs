@@ -241,6 +241,24 @@ public sealed class SeeAll113Tests : IAsyncLifetime
 		Assert.All(grid.Items, x => Assert.Equal(CardPress.Play, CardPresses.Of(x.Dto))); // past 12 too: a press resumes, as on Home
 	}
 
+	// the 1.13 review's Major: one card removed of 40, the row's answer kept here was 11 long, so See all said "no more" and read nothing
+	[Fact]
+	public async Task AfterACardIsRemovedFromContinueWatching_ItsSeeAll_StillReadsPastTheRow()
+	{
+		var all = Enumerable.Range(0, 40).Select(Resumable).ToList();
+		using var rig = new HomeRig([.. all.Take(12)], []);
+		rig.Client.Setup(x => x.SetResumePosition(It.IsAny<Guid>(), It.IsAny<long>())).ReturnsAsync(true);
+		rig.Client.Setup(x => x.GetContinueWatchingAll(It.IsAny<CancellationToken>())).ReturnsAsync(all.Skip(1).ToList()); // the server, without it
+		var home = await rig.Home();
+
+		await home.RemoveFromContinueWatching(all[0]);
+		Assert.Equal(11, home.ContinueItems.Count);
+		var grid = await Opened(home.ContinueSeeAllRequest(), rig.Client.Object);
+
+		Assert.Equal(Enumerable.Range(2, 39).Select(i => $"Film {i}"), grid.Items.Select(x => x.Dto.Name));
+		Assert.NotNull(home.UpNextSeeAllRequest().Rest); // Cinematic's and Editorial's merged Up next too
+	}
+
 	[Fact]
 	public async Task ContinueWatchingsSeeAll_OfAShortRow_AsksTheServerNothingMore()
 	{
@@ -317,6 +335,63 @@ public sealed class SeeAll113Tests : IAsyncLifetime
 		// what showed stays where it was; the rest after it, Continue watching's first
 		Assert.Equal([.. Enumerable.Range(1, 12).Select(i => $"Film {i}"), .. Enumerable.Range(1, 24).Select(i => $"Episode {i}"),
 			.. Enumerable.Range(13, 3).Select(i => $"Film {i}"), .. Enumerable.Range(25, 2).Select(i => $"Episode {i}")], grid.Items.Select(x => x.Dto.Name));
+	}
+
+	// the 1.13 review (Minor): the row's Next up was made against Continue watching's first 12, so a show in progress past them could show twice
+	[Fact]
+	public async Task MergedUpNext_ShowsAShowOnce_ThoughItsEpisodeInProgressIsPastContinueWatchingsTwelve()
+	{
+		var resumes = Enumerable.Range(0, 14).Select(Resumable).ToList();
+		var show = Guid.Parse($"{4:D8}-0000-0000-0000-{1:D12}");
+		resumes[12].Type = BaseItemDto_Type.Episode;
+		resumes[12].SeriesId = show; // Continue watching's 13th: an episode of the show in progress
+		var episodes = Enumerable.Range(0, 26).Select(i => Episode(i)).ToList();
+		episodes[5] = Episode(5, show); // the row's Next up has the show's next episode
+		using var rig = new HomeRig([.. resumes.Take(12)], [.. episodes.Take(24)]);
+		rig.Client.Setup(x => x.GetContinueWatchingAll(It.IsAny<CancellationToken>())).ReturnsAsync(resumes);
+		rig.Client.Setup(x => x.GetNextUpAll(It.IsAny<CancellationToken>())).ReturnsAsync(episodes);
+		var home = await rig.Home();
+
+		var grid = await Opened(home.UpNextSeeAllRequest(), rig.Client.Object);
+
+		Assert.Single(grid.Items, x => x.Dto.SeriesId == show);
+		Assert.Equal("Episode 6", grid.Items.Single(x => x.Dto.SeriesId == show).Dto.Name); // the card the grid showed at once stays
+		Assert.Contains(grid.Items, x => x.Dto.Name == "Film 14"); // the rest of Continue watching still comes
+	}
+
+	// the 1.13 review (Minor): leaving the grid stops the rest's read: no page asked after it
+	[Fact]
+	public async Task LeavingTheGrid_StopsItsPaging()
+	{
+		var asked = new TaskCompletionSource();
+		using var release = new ManualResetEventSlim();
+		_server.RespondWith("/UserItems/Resume", x =>
+		{
+			if (x.Query["startIndex"] == "100")
+			{
+				asked.TrySetResult();
+				release.Wait(TimeSpan.FromSeconds(10)); // the second page is slow
+			}
+
+			return Paged(x, 350, "Resume");
+		});
+		await SignIn();
+		var client = _client;
+		var request = new ItemGridRequest("Continue watching", [])
+		{
+			Rest = async ct => await client.GetContinueWatchingAll(ct) is { } all ? [.. all.Select(BaseItemViewModel.FromDto)] : null,
+		};
+		var grid = new ItemGridViewModel(client);
+		await grid.OnNavigatedTo(request);
+		await asked.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+		await grid.OnNavigatedFrom(); // Back to Home while the second page is on its way
+		release.Set();
+		await grid.RestRead.WaitAsync(TimeSpan.FromSeconds(10));
+		await Task.Delay(300);
+
+		Assert.Equal(["0", "100"], Asked("/UserItems/Resume").Select(x => x.Query["startIndex"])); // no third page
+		Assert.Empty(grid.Items);
 	}
 
 	[Fact]
