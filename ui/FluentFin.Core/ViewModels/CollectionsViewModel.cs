@@ -148,6 +148,9 @@ public sealed class CollectionsRow(string title, CollectionsSection section, Sma
 
 	public bool HasSource => Source.Length > 0;
 
+	/// <summary>Nixie 1.13 (clear): the Made by Nixie heading's row, where the trending rows are offered (the page's TrendingOfferCard).</summary>
+	public bool OffersTrending { get; set; }
+
 	/// <summary>1.7.1 (review M1): the same row (its tiles' titles), made of a newer index: each tile takes the newer one's contents.</summary>
 	internal void Update(CollectionsRow newer)
 	{
@@ -211,7 +214,7 @@ public sealed class CollectionsRow(string title, CollectionsSection section, Sma
 
 	/// <summary>Whether <paramref name="newer"/> is this row (made again): its tiles may differ (<see cref="Take"/>).</summary>
 	internal bool IsRow(CollectionsRow newer) => Title == newer.Title && Section == newer.Section && Kind == newer.Kind && Heading == newer.Heading && HasSeeAll == newer.HasSeeAll
-		&& Source == newer.Source; // 1.13 (clear): a source turned on or off draws the line again
+		&& Source == newer.Source && OffersTrending == newer.OffersTrending; // 1.13 (clear): a source turned on or off draws the line again
 
 	// a tile is its collection (a Nixie one's id), or the server's set, or its title
 	private static string KeyOf(CollectionTile tile) => tile.Nixie?.Id ?? (tile.Set?.Id is { } id ? $"set:{id:N}" : $"title:{tile.Title}");
@@ -1381,6 +1384,7 @@ public partial class CollectionsViewModel(IJellyfinClient jellyfinClient, Global
 		{
 			first.Source = MadeByNixieSource(lists.FranchiseNames.Count > 0, lists.Lists.Any(l => l.Source == Outside.OutsideSourceId.Wikidata),
 				rows.Any(r => r.Kind is { } k && Outside.TrendingBuilder.PageOrder.Contains(k)));
+			first.OffersTrending = true;
 		}
 
 		if (rows.FirstOrDefault(r => r.Section == CollectionsSection.Saved) is { } savedRow)

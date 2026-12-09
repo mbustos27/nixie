@@ -79,6 +79,13 @@ public sealed partial class DiaryEntryViewModel : ObservableObject
 	public string RatingText => StarRating.Describe(Rating);
 
 	partial void OnRatingChanged(int value) => OnPropertyChanged(nameof(RatingText));
+
+	/// <summary>
+	/// Nixie 1.13 (clear; the gate's clear113-hints): what Narrator reads for the entry (the list's item names itself by its entry's
+	/// text, and said "FluentFin.Core.Journal.DiaryEntryViewModel" before): the show and episode, its title, when, the rating.
+	/// </summary>
+	public override string ToString() =>
+		$"{SeriesName} {EpisodeCode}{(Title.Length > 0 ? ", " + Title : "")}, {DateText}, {RatingText}{(Rewatch ? ", rewatch" : "")}";
 }
 
 /// <summary>A month of the diary (or the entries with no date), newest first.</summary>
@@ -87,6 +94,12 @@ public sealed class DiaryMonthGroup(string title, IEnumerable<DiaryEntryViewMode
 	public string Title { get; } = title;
 
 	public string CountText => Count == 1 ? "1 episode" : $"{Count} episodes";
+
+	/// <summary>
+	/// Nixie 1.13 (clear; the gate's clear113-hints): what Narrator reads for the month's header (the list's header item names itself
+	/// by its group's text, and said "FluentFin.Core.Journal.DiaryMonthGroup" before).
+	/// </summary>
+	public override string ToString() => $"{Title}, {CountText}";
 }
 
 /// <summary>An entry of the year or show filter. "All" has no year and no show.</summary>

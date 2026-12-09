@@ -18,15 +18,6 @@ public sealed partial class CollectionsPage : Page
 {
 	public CollectionsViewModel ViewModel { get; } = App.GetService<CollectionsViewModel>();
 
-	/// <summary>Nixie 1.13 (clear): the trending rows offered where they would show (Core\Outside\TrendingOffer).</summary>
-	public Core.Outside.TrendingOffer TrendingOffer { get; } = new(
-		new Core.Outside.TrendingSourcesSettingsViewModel(App.GetService<Core.Outside.TrendingSources>(), App.GetService<Core.Outside.TmdbToken>(),
-			Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread() is { } queue ? a => queue.TryEnqueue(() => a()) : null),
-		App.GetService<Core.Contracts.Services.ILocalSettingsService>());
-
-	/// <summary>The offer's X: closed for good (a close by the page itself, as IsOpen follows, is not the user's).</summary>
-	private void OnTrendingOfferClose(InfoBar sender, object args) => TrendingOffer.Close();
-
 	private bool _focused;
 
 	// 1.7.3 (BH-171-m4): the reading line has shown on this visit: when it goes, its space stays (ShowReadingLine)
@@ -46,13 +37,11 @@ public sealed partial class CollectionsPage : Page
 		{
 			ViewModel.PropertyChanged -= OnViewModelChanged;
 			ViewModel.PropertyChanged += OnViewModelChanged;
-			TrendingOffer.Trending.Attach(); // 1.13 (clear): the offer follows the sources while the page is shown
 			ShowReadingLine();
 		};
 		Unloaded += (_, _) =>
 		{
 			ViewModel.PropertyChanged -= OnViewModelChanged;
-			TrendingOffer.Trending.Detach();
 		};
 		ShowReadingLine();
 		// 1.9 (the review of the ui stream): the page ignores the wheel (its XAML): a wheel no row took scrolls it here

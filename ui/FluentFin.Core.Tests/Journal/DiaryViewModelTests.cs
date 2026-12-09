@@ -81,10 +81,16 @@ public sealed class DiaryViewModelTests : IDisposable
 
 		Assert.Equal(["November 2026", "October 2026", "December 2025", "Date unknown"], _vm.Groups.Select(x => x.Title));
 		Assert.All(_vm.Groups, g => Assert.Single(g));
+		// 1.13 (clear; the gate's clear113-hints): Narrator reads a month's header by its words, never the class's name (it said
+		// "FluentFin.Core.Journal.DiaryMonthGroup")
+		Assert.Equal(["November 2026, 1 episode", "October 2026, 1 episode", "December 2025, 1 episode", "Date unknown, 1 episode"], _vm.Groups.Select(x => x.ToString()));
 		var view = _vm.Groups[1][0];
 		Assert.Equal(halloween.Id, view.Id);
 		Assert.Equal(("31", "Sat", "S02 E04"), (view.DayText, view.WeekdayText, view.EpisodeCode));
 		Assert.Equal("Saturday, October 31, 2026, 9:00 PM", Plain(view.DateText));
+		// and an entry's, by its show, episode, title, date and rating (it said "FluentFin.Core.Journal.DiaryEntryViewModel")
+		Assert.Equal($"Severance S02 E04, Severance 2x4, {view.DateText}, Not rated", view.ToString());
+		Assert.DoesNotContain("FluentFin.", string.Join("|", _vm.Groups.SelectMany(g => g).Select(e => e.ToString())), StringComparison.Ordinal);
 		Assert.Equal("?", _vm.Groups[3][0].DayText);
 		Assert.True(_vm.HasEntries);
 		Assert.Equal("4 episodes", _vm.SummaryText);

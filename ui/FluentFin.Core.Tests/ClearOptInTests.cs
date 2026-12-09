@@ -242,15 +242,22 @@ public sealed class ClearOptInTests
 	}
 
 	[Fact]
-	public void TheCollectionsPage_ShowsTheOffer_OverTheRowsOnly_AndItsXIsTheUsers()
+	public void TheCollectionsPage_OffersTrending_UnderMadeByNixie_AndItsXIsTheUsers()
 	{
+		// under the Made by Nixie heading, where the rows would show (at the page's top a first row brought into view hid it half under
+		// the title bar: the gate's clear113-hints), made only for that row; the rows are hidden on See all, the offer with them
 		var page = ClearPaths.Text("FluentFin", "Views", "CollectionsPage.xaml");
-		Assert.Contains("IsOpen=\"{x:Bind TrendingOffer.IsShown, Mode=OneWay}\"", page, StringComparison.Ordinal); // a bool, never a function (BindingXamlTests)
-		Assert.Contains("Visibility=\"{x:Bind local:CollectionsPage.ShownUnless(ViewModel.IsSeeAll), Mode=OneWay}\"", page, StringComparison.Ordinal); // never over See all
-		Assert.Contains("CloseButtonClick=\"OnTrendingOfferClose\"", page, StringComparison.Ordinal);   // the X only (not a close by IsOpen)
-		Assert.Contains("Password=\"{x:Bind TrendingOffer.Trending.TokenEntry, Mode=TwoWay}\"", page, StringComparison.Ordinal);
-		var code = ClearPaths.Text("FluentFin", "Views", "CollectionsPage.xaml.cs");
-		Assert.Contains("TrendingOffer.Trending.Detach();", code, StringComparison.Ordinal);   // the page's Unloaded: nothing held after it
+		var source = page.IndexOf("x:Name=\"MadeByNixieSource\"", StringComparison.Ordinal);
+		var card = page.IndexOf("<lc:TrendingOfferCard x:Name=\"TrendingOffer\" x:Load=\"{x:Bind OffersTrending}\" />", StringComparison.Ordinal);
+		Assert.True(source > 0 && card > source && card < page.IndexOf("<lc:ShelfRow", source, StringComparison.Ordinal), "the card sits under the source line, over the row");
+		Assert.DoesNotContain("<InfoBar", page, StringComparison.Ordinal);
+
+		var xaml = ClearPaths.Text("FluentFin", "Controls", "TrendingOfferCard.xaml");
+		Assert.Contains("IsOpen=\"{x:Bind Offer.IsShown, Mode=OneWay}\"", xaml, StringComparison.Ordinal); // a bool, never a function (BindingXamlTests)
+		Assert.Contains("CloseButtonClick=\"OnTrendingOfferClose\"", xaml, StringComparison.Ordinal);   // the X only (not a close by IsOpen)
+		Assert.Contains("Password=\"{x:Bind Offer.Trending.TokenEntry, Mode=TwoWay}\"", xaml, StringComparison.Ordinal);
+		var code = ClearPaths.Text("FluentFin", "Controls", "TrendingOfferCard.xaml.cs");
+		Assert.Contains("Unloaded += (_, _) => Offer.Trending.Detach();", code, StringComparison.Ordinal);   // nothing held once it leaves
 	}
 
 	[Fact]

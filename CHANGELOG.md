@@ -8,8 +8,8 @@
   the same files for everyone and need no key, so Nixie now reads them without a trip to Settings. Home says so once,
   with Turn off; nothing about you or the server is sent. If you had never used them, they turn on once after the
   update; if you had turned one off after using it, it stays off.
-- **Trending rows are offered where they'd show.** The Collections page offers Trakt's and TMDb's trending lists with
-  one button each, after saying what is sent. When this copy of Nixie has no TMDb key, the token field opens right
+- **Trending rows are offered where they'd show.** Under Made by Nixie, the Collections page offers Trakt's and TMDb's
+  trending lists with one button each, after saying what is sent. When this copy of Nixie has no TMDb key, the token field opens right
   there. The X closes the offer for good; Settings keeps both switches.
 - **Online intro times are offered on an episode that has none.** Five minutes into an episode with no intro times
   from the server or its file, the player asks once whether to look them up online, and says what would be sent. Look
@@ -19,7 +19,8 @@
 - **The Skip pills say how long they skip,** as in "Skip intro (0:45)". Narrator still says "Skip intro" and then the
   length in words.
 - **The Journal is called the Journal everywhere.** Its page, its menu entry, its export and its messages said
-  "Diary".
+  "Diary". Narrator now reads each month and each entry by its words (the show, episode, date and rating); it read
+  a program name before.
 - **Menu entries say what they do.** Hover over Remove from Continue watching, Reset watch progress, Not interested or
   Show in suggestions again (or listen with Narrator) to hear the result, such as "Forgets where you stopped, so it
   leaves the row. Undo puts it back."
