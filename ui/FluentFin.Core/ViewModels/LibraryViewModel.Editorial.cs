@@ -61,6 +61,75 @@ public partial class LibraryViewModel
 /// <summary>Editorial: one line of the Library's grid split by letter: a section's heading, a row of posters, or details.</summary>
 public abstract record EditorialLibraryLine;
 
+/// <summary>
+/// Editorial: the lines the Library's grid shows. Nixie 1.12.5 (the owner, 2026-12-08: the window froze about 35 s right after a sort was
+/// picked while a library of 191,000 titles loaded): many lines changed at once are said as one change (a reset), not one each.
+/// </summary>
+public sealed class EditorialLines : System.Collections.ObjectModel.ObservableCollection<EditorialLibraryLine>
+{
+	/// <summary>Up to this many lines changed, a page's are replaced one by one (each line it left stays drawn, with the keyboard on it).</summary>
+	public const int OneByOneUpTo = 24;
+
+	/// <summary>The lines become <paramref name="lines"/>, said once.</summary>
+	public void ResetTo(IReadOnlyList<EditorialLibraryLine> lines)
+	{
+		CheckReentrancy();
+		Items.Clear();
+		foreach (var line in lines)
+		{
+			Items.Add(line);
+		}
+
+		OnPropertyChanged(new System.ComponentModel.PropertyChangedEventArgs(nameof(Count)));
+		OnPropertyChanged(new System.ComponentModel.PropertyChangedEventArgs("Item[]"));
+		OnCollectionChanged(new System.Collections.Specialized.NotifyCollectionChangedEventArgs(System.Collections.Specialized.NotifyCollectionChangedAction.Reset));
+	}
+
+	/// <summary>
+	/// Nixie 1.4.1: a big library's page, while more are coming: a line it left as it was (<paramref name="same"/>) stays, only a line it
+	/// changed is replaced, in its place. Nixie 1.12.5: a page whose titles went all through the grid (a sort the server doesn't read in)
+	/// changes nearly every line: more than <see cref="OneByOneUpTo"/> changed or gone, they are said anew at once (150,000 titles said
+	/// 12,000 changes for each page, and the window froze for seconds at a time while the rest loaded). The lines a page adds after the last
+	/// are added, however many: a page in the library's own order (some 80 new lines) said anew had every line in view drawn again.
+	/// </summary>
+	public void PageTo(IReadOnlyList<EditorialLibraryLine> lines, Func<EditorialLibraryLine, EditorialLibraryLine, bool> same)
+	{
+		var common = Math.Min(Count, lines.Count);
+		var changed = Math.Max(0, Count - lines.Count); // (the lines gone; those added after the last aren't drawn until scrolled to)
+		for (var i = 0; i < common && changed <= OneByOneUpTo; i++)
+		{
+			if (!same(this[i], lines[i]))
+			{
+				changed++;
+			}
+		}
+
+		if (changed > OneByOneUpTo)
+		{
+			ResetTo(lines);
+			return;
+		}
+
+		for (var i = 0; i < common; i++)
+		{
+			if (!same(this[i], lines[i]))
+			{
+				this[i] = lines[i];
+			}
+		}
+
+		for (var i = Count - 1; i >= lines.Count; i--)
+		{
+			RemoveAt(i);
+		}
+
+		for (var i = common; i < lines.Count; i++)
+		{
+			Add(lines[i]);
+		}
+	}
+}
+
 /// <summary>A section's heading: "B", "23 films".</summary>
 /// <param name="FirstIndex">Where its first title is in the library as shown.</param>
 public sealed record EditorialSectionLine(string Letter, string Caption, int FirstIndex) : EditorialLibraryLine

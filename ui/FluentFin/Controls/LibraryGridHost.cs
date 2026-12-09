@@ -29,6 +29,9 @@ internal sealed class LibraryGridHost
 	private (int Index, FocusState State) _returnFocus = (-1, FocusState.Keyboard);
 	private bool _returnLate;
 	private bool _viewQueued;
+	// 1.12.5: an order made behind the window: the first card's keyboard after a new order, and the card the keyboard was on as a fold landed
+	private bool _firstCardAfterSort;
+	private (BaseItemViewModel Item, FocusState State)? _keep;
 
 	public LibraryGridHost(Page page, LibraryViewModel vm, ScrollView scroller, ItemsRepeater repeater, CardGrid grid, LetterBar? letters = null)
 	{
@@ -61,6 +64,19 @@ internal sealed class LibraryGridHost
 				case nameof(LibraryViewModel.FocusRequest) or nameof(LibraryViewModel.IsLoading):
 					FocusRequested();
 					break;
+				case nameof(LibraryViewModel.IsSorting) when !_vm.IsSorting:
+					// 1.12.5: the order lands next (its titles said at once): the card the keyboard is on now is the one a fold keeps it on
+					_keep = FocusedCard();
+					if (_firstCardAfterSort)
+					{
+						_firstCardAfterSort = false;
+						if (!FocusIsElsewhere())
+						{
+							FirstCardLater(); // (unless the user took the keyboard elsewhere while it was made)
+						}
+					}
+
+					break;
 				case nameof(LibraryViewModel.SortBy) or nameof(LibraryViewModel.Order) or nameof(LibraryViewModel.AppliedFilters):
 					// another order or another set of titles starts at its top (the old place would be the middle of anything)
 					if (!_vm.IsLoading)
@@ -73,7 +89,16 @@ internal sealed class LibraryGridHost
 			}
 		});
 		var items = (System.Collections.Specialized.INotifyCollectionChanged)vm.Items;
-		System.Collections.Specialized.NotifyCollectionChangedEventHandler itemsChanged = (_, _) => QueueView();
+		System.Collections.Specialized.NotifyCollectionChangedEventHandler itemsChanged = (_, e) =>
+		{
+			if (e.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Reset && _vm.UpdatingFromPage && _keep is { } keep)
+			{
+				KeepCard(keep); // 1.12.5
+			}
+
+			_keep = null;
+			QueueView();
+		};
 		FluentFin.Services.WhileLoaded.Hold(page, () => items.CollectionChanged += itemsChanged, () => items.CollectionChanged -= itemsChanged);
 		repeater.ElementIndexChanged += (_, _) => QueueView();
 
@@ -102,7 +127,14 @@ internal sealed class LibraryGridHost
 		_jumped = false;
 	}
 
-	public void OnNavigatedFrom() => _vm.LeftAt(_grid.LastItem as BaseItemViewModel, _scroller.VerticalOffset);
+	public void OnNavigatedFrom()
+	{
+		// 1.12.5 (the review of 5894db4b): a first card owed to an order on its way, or a card kept across a fold, isn't owed after leaving
+		// (Back to the page puts its own card back)
+		_firstCardAfterSort = false;
+		_keep = null;
+		_vm.LeftAt(_grid.LastItem as BaseItemViewModel, _scroller.VerticalOffset);
+	}
 
 	private void FocusOnLoad(object sender, RoutedEventArgs e)
 	{
@@ -244,18 +276,62 @@ internal sealed class LibraryGridHost
 
 		if (hadFocus)
 		{
-			Services.UiDispatch.Enqueue(_page.DispatcherQueue, "the library's first card after a new order", () => // 1.12.3: through the guard
-			{
-				if (App.IsClosing || _page.XamlRoot is null)
-				{
-					return;
-				}
-
-				_repeater.UpdateLayout();
-				_grid.FocusIndex(0, FocusState.Keyboard);
-			}, Microsoft.UI.Dispatching.DispatcherQueuePriority.Low);
+			FirstCardLater();
 		}
 	}
+
+	private void FirstCardLater() =>
+		Services.UiDispatch.Enqueue(_page.DispatcherQueue, "the library's first card after a new order", () => // 1.12.3: through the guard
+		{
+			if (App.IsClosing || _page.XamlRoot is null)
+			{
+				return;
+			}
+
+			if (_vm.IsSorting)
+			{
+				_firstCardAfterSort = true; // 1.12.5: once the new order is in the grid (its card 0 is not this one)
+				return;
+			}
+
+			_repeater.UpdateLayout();
+			_grid.FocusIndex(0, FocusState.Keyboard);
+		}, Microsoft.UI.Dispatching.DispatcherQueuePriority.Low);
+
+	/// <summary>Nixie 1.12.5: the card in the grid the keyboard is on, and how it got there; null when it's elsewhere.</summary>
+	private (BaseItemViewModel Item, FocusState State)? FocusedCard()
+	{
+		if (_page.XamlRoot is not { } root || Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(root) is not DependencyObject focused
+			|| _grid.IndexOfElement(focused) is not (>= 0 and var index) || index >= _vm.Items.Count)
+		{
+			return null;
+		}
+
+		var state = focused is UIElement { } element && element.FocusState is not FocusState.Unfocused ? element.FocusState : FocusState.Programmatic;
+		return (_vm.Items[index], state);
+	}
+
+	/// <summary>
+	/// Nixie 1.12.5: later pages folded into the grid at once (a big library loading in an order the server doesn't read in): the card the
+	/// keyboard was on gets it back in its new place (each title went in one by one before, and the card kept it; at once, every card is
+	/// drawn again).
+	/// </summary>
+	private void KeepCard((BaseItemViewModel Item, FocusState State) keep) =>
+		Services.UiDispatch.Enqueue(_page.DispatcherQueue, "the library's card kept across a fold", () =>
+		{
+			// (no FocusIsElsewhere here: the card it was on was taken out with every other, and the keyboard may have fallen to the title bar
+			// with it; the card is the one it was on just before)
+			if (App.IsClosing || _page.XamlRoot is null || _vm.Items.IndexOf(keep.Item) is not (>= 0 and var index))
+			{
+				return;
+			}
+
+			_repeater.UpdateLayout();
+			if (!ReferenceEquals(FocusedCard()?.Item, keep.Item))
+			{
+				_grid.FocusIndex(index, keep.State);
+			}
+		}, Microsoft.UI.Dispatching.DispatcherQueuePriority.Low);
 
 	// ---- the letter in view and the readout ----------------------------------------------------------------------------
 
