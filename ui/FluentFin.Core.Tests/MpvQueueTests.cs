@@ -213,5 +213,133 @@ public sealed class MpvQueueTests
 	{
 		Assert.Null(await MpvQueue.BuildAsync(_client.Object, new BaseItemDto { Id = Guid.NewGuid(), Type = type }, null));
 		_client.VerifyNoOtherCalls();
+		Assert.Null(await MpvQueue.StartAsync(_client.Object, new BaseItemDto { Id = Guid.NewGuid(), Type = type }, null));
+	}
+
+	// -- Nixie 1.13 (start): an episode's play goes out before its series' episodes are read --------------------------------
+
+	private BaseItemDto PageEpisode(int n) => new() { Id = _episodes[n].Id, Type = BaseItemDto_Type.Episode, SeriesId = _seriesId };
+
+	private void ServeItem(int n) => _client.Setup(x => x.GetItem(_episodes[n].Id!.Value)).ReturnsAsync(_episodes[n]);
+
+	[Fact]
+	public async Task AnEpisode_StartsAlone_FromItsOwnResumePoint_BeforeTheEpisodesAreRead()
+	{
+		var episodes = new TaskCompletionSource<BaseItemDtoQueryResult?>();
+		_client.Setup(x => x.GetSeriesEpisodes(_seriesId)).Returns(episodes.Task);
+		ServeItem(3);
+
+		var start = await MpvQueue.StartAsync(_client.Object, PageEpisode(3), new PlaybackSelection(1, 2)).WaitAsync(TimeSpan.FromSeconds(5));
+
+		Assert.Equal([_episodes[3].Id!.Value.ToString("N")], start!.First.ItemIds);
+		Assert.Equal(0, start.First.StartIndex);
+		Assert.Equal(4000L, start.First.StartPositionTicks);
+		Assert.Equal((1, 2), (start.First.AudioStreamIndex, start.First.SubtitleStreamIndex));
+		Assert.True(start.First.QueueFollows);
+		Assert.NotNull(start.Rest);
+		Assert.False(start.Rest.IsCompleted, "the episodes are still being read");
+		_client.Verify(x => x.GetSeriesEpisodes(_seriesId), Times.Once); // asked for at once, beside the item
+
+		episodes.SetResult(new BaseItemDtoQueryResult { Items = _episodes });
+		var rest = await start.Rest;
+		Assert.Equal(Ids(_episodes), rest.ItemIds);
+		Assert.Equal(3, rest.Index);
+		Assert.Null(rest.Problem);
+	}
+
+	[Fact]
+	public async Task AnEpisode_FromTheBeginning_StartsAloneAtZero()
+	{
+		ServeEpisodes();
+		ServeItem(2);
+
+		var start = await MpvQueue.StartAsync(_client.Object, PageEpisode(2), null, fromBeginning: true);
+
+		Assert.Equal(0L, start!.First.StartPositionTicks);
+		Assert.Equal(2, (await start.Rest!).Index);
+	}
+
+	public static TheoryData<string> RestFailures => ["no answer", "a failure", "not in the list", "no episodes"];
+
+	[Theory]
+	[MemberData(nameof(RestFailures))]
+	public async Task EpisodesThatCannotBeHad_LeaveTheEpisodeAlone_AndSaySo(string how)
+	{
+		ServeItem(1);
+		var setup = _client.Setup(x => x.GetSeriesEpisodes(_seriesId));
+		switch (how)
+		{
+			case "no answer": setup.ReturnsAsync((BaseItemDtoQueryResult?)null); break;
+			case "a failure": setup.ThrowsAsync(new HttpRequestException("refused")); break;
+			case "not in the list": setup.ReturnsAsync(new BaseItemDtoQueryResult { Items = [_episodes[0], _episodes[2]] }); break;
+			default: setup.ReturnsAsync(new BaseItemDtoQueryResult { Items = [] }); break;
+		}
+
+		var start = await MpvQueue.StartAsync(_client.Object, PageEpisode(1), null);
+		var rest = await start!.Rest!;
+
+		Assert.True(start.First.QueueFollows, "the play went out all the same");
+		Assert.Equal([_episodes[1].Id!.Value.ToString("N")], rest.ItemIds);
+		Assert.Equal(0, rest.Index);
+		Assert.NotNull(rest.Problem);
+	}
+
+	[Fact]
+	public async Task AnEpisodeThatCannotBeLookedUp_StartsWithTheWholeQueue_AsBefore()
+	{
+		ServeEpisodes();
+		_client.Setup(x => x.GetItem(_episodes[2].Id!.Value)).ReturnsAsync((BaseItemDto?)null);
+
+		var start = await MpvQueue.StartAsync(_client.Object, PageEpisode(2), null);
+
+		Assert.Null(start!.Rest);
+		Assert.False(start.First.QueueFollows);
+		Assert.Equal(Ids(_episodes), start.First.ItemIds);
+		Assert.Equal(2, start.First.StartIndex);
+		Assert.Equal(3000L, start.First.StartPositionTicks);
+		_client.Verify(x => x.GetSeriesEpisodes(_seriesId), Times.Once);
+	}
+
+	[Fact]
+	public async Task AnEpisodeNeitherLookedUpNorListed_IsAFailure()
+	{
+		_client.Setup(x => x.GetSeriesEpisodes(_seriesId)).ReturnsAsync((BaseItemDtoQueryResult?)null);
+		_client.Setup(x => x.GetItem(_episodes[2].Id!.Value)).ReturnsAsync((BaseItemDto?)null);
+
+		var error = await Assert.ThrowsAsync<MpvQueueException>(() => MpvQueue.StartAsync(_client.Object, PageEpisode(2), null));
+
+		Assert.Equal("The episodes could not be loaded from the server.", error.Message);
+	}
+
+	[Theory]
+	[InlineData(BaseItemDto_Type.Season)]
+	[InlineData(BaseItemDto_Type.Series)]
+	public async Task ASeasonOrASeries_StartsAsBefore_TheListSaysWhere(BaseItemDto_Type type)
+	{
+		ServeEpisodes();
+		var item = type == BaseItemDto_Type.Series
+			? new BaseItemDto { Id = _seriesId, Type = type }
+			: new BaseItemDto { Id = Guid.NewGuid(), Type = type, SeriesId = _seriesId };
+
+		var start = await MpvQueue.StartAsync(_client.Object, item, null);
+
+		Assert.Null(start!.Rest);
+		Assert.Equal(await MpvQueue.BuildAsync(_client.Object, item, null) is { } built ? built.ItemIds : null, start.First.ItemIds);
+		Assert.Equal(2, start.First.StartIndex);
+		Assert.False(start.First.QueueFollows);
+	}
+
+	[Fact]
+	public async Task AMovie_StartsAsBefore()
+	{
+		var id = Guid.NewGuid();
+		_client.Setup(x => x.GetItem(id)).ReturnsAsync(new BaseItemDto { Id = id, Type = BaseItemDto_Type.Movie, UserData = new UserItemDataDto { PlaybackPositionTicks = 5 } });
+
+		var start = await MpvQueue.StartAsync(_client.Object, new BaseItemDto { Id = id, Type = BaseItemDto_Type.Movie }, null);
+
+		Assert.Null(start!.Rest);
+		Assert.Equal([id.ToString("N")], start.First.ItemIds);
+		Assert.Equal(5L, start.First.StartPositionTicks);
+		_client.Verify(x => x.GetSeriesEpisodes(It.IsAny<Guid>()), Times.Never);
 	}
 }

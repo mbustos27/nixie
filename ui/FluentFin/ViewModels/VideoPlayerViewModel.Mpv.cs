@@ -230,6 +230,9 @@ public partial class VideoPlayerViewModel
 
 	internal long MpvGeneration => _mpvGeneration;
 
+	/// <summary>Nixie 1.13 (start): the last play's hand-over of the rest of its queue (<c>set_queue</c>), for the tests; never faults.</summary>
+	internal Task RestOfQueueHandedOver { get; private set; } = Task.CompletedTask;
+
 	/// <summary>Takes over OnNavigatedTo when the mpv player is selected (or for the self-test). False = not mpv.</summary>
 	private async Task<bool> OnNavigatedToMpv(object parameter)
 	{
@@ -294,6 +297,7 @@ public partial class VideoPlayerViewModel
 			}
 
 			BridgePlayRequest? request = null;
+			Task<MpvQueueRest>? rest = null; // 1.13 start: the rest of an episode's queue, read beside its play
 			if (parameter is BridgePlayRequest remote)
 			{
 				request = remote;
@@ -305,9 +309,11 @@ public partial class VideoPlayerViewModel
 			else if (parameter is BaseItemDto { Id: not null } or PlaybackRequest { Dto.Id: not null })
 			{
 				OnStep(MpvStartStep.LoadingQueue);
-				request = parameter is PlaybackRequest picked
+				var start = parameter is PlaybackRequest picked
 					? await LoadMpvQueue(generation, picked.Dto, picked.Selection, picked.FromBeginning)
 					: await LoadMpvQueue(generation, (BaseItemDto)parameter, null);
+				request = start?.First;
+				rest = start?.Rest;
 			}
 
 			if (request is null)
@@ -331,6 +337,10 @@ public partial class VideoPlayerViewModel
 			{
 				logger.LogInformation("Sent play to the mpv backend {Ms} ms after the player page opened (generation {Generation})", opened.ElapsedMilliseconds, generation);
 				OnMpvPlayAccepted();
+				if (rest is not null && request.StartItemId is { } first)
+				{
+					RestOfQueueHandedOver = HandOverRestOfQueue(generation, rest, first, opened);
+				}
 			}
 		}
 		catch (Exception ex) when (ex is not OperationCanceledException)
@@ -352,13 +362,58 @@ public partial class VideoPlayerViewModel
 	/// FluentFin's playlist, which asks for each season in turn. Playlist stays empty: the mpv page shows none of it (mpv's
 	/// OSC is the player UI).
 	/// </summary>
-	private async Task<BridgePlayRequest?> LoadMpvQueue(long generation, BaseItemDto item, PlaybackSelection? selection, bool fromBeginning = false)
+	private async Task<MpvQueueStart?> LoadMpvQueue(long generation, BaseItemDto item, PlaybackSelection? selection, bool fromBeginning = false)
 	{
 		var watch = Stopwatch.StartNew();
-		var request = await MpvQueue.BuildAsync(JellyfinClient, item, selection, fromBeginning);
-		logger.LogInformation("Queue for {Type} {ItemId} (generation {Generation}): {Count} item(s) from index {Index}, loaded in {Ms} ms",
-			item.Type, item.Id, generation, request?.ItemIds.Count ?? 0, request?.StartIndex, watch.ElapsedMilliseconds);
-		return request;
+		// Nixie 1.13 (start): an episode goes out alone at once, the rest of its queue after (MpvQueue.StartAsync)
+		var start = await MpvQueue.StartAsync(JellyfinClient, item, selection, fromBeginning);
+		var request = start?.First;
+		logger.LogInformation("Queue for {Type} {ItemId} (generation {Generation}): {Count} item(s) from index {Index}{Rest}, loaded in {Ms} ms",
+			item.Type, item.Id, generation, request?.ItemIds.Count ?? 0, request?.StartIndex,
+			start?.Rest is null ? "" : ", the rest of the queue on its way", watch.ElapsedMilliseconds);
+		return start;
+	}
+
+	/// <summary>
+	/// Nixie 1.13 (start): the rest of an episode's queue, once read, to the player (<c>set_queue</c>, docs/BRIDGE.md §4), whose
+	/// Next, Previous, auto-play and Up next then work as before; a Next pressed before it came waits for it in the backend. The
+	/// items are this page's from then on (a state of the next episode is its playback). Sent also when the rest couldn't be
+	/// read (the episode alone), which ends the backend's wait. Not for a page that was left. Never throws.
+	/// </summary>
+	private async Task HandOverRestOfQueue(long generation, Task<MpvQueueRest> restTask, string first, Stopwatch opened)
+	{
+		try
+		{
+			var rest = await restTask;
+			logger.LogInformation("[perf] play (generation {Generation}): the rest of the queue, {Count} item(s) with the first at index {Index}, read by {Ms} ms after the player page opened{Problem}",
+				generation, rest.ItemIds.Count, rest.Index, opened.ElapsedMilliseconds, rest.Problem is null ? "" : $" ({rest.Problem}: it plays alone)");
+			if (_mpvLeaving || !mpvPlayback.IsCurrent(generation))
+			{
+				return;
+			}
+
+			if (!string.Equals(NormalizeId(rest.ItemIds[rest.Index]), NormalizeId(first), StringComparison.Ordinal))
+			{
+				logger.LogWarning("The rest of the queue (generation {Generation}) is not around the item played; not sent", generation);
+				return;
+			}
+
+			// before the backend has them: a state of the next episode is this page's. A new set, not added to: the event
+			// handlers read it on another thread
+			if (_mpvItems is { } items)
+			{
+				_mpvItems = new HashSet<string>(items.Concat(rest.ItemIds.Select(NormalizeId)), StringComparer.Ordinal);
+			}
+
+			if (!await SendMpvChecked(generation, Bridge.Commands.SetQueue, BridgeCommands.SetQueue(rest.ItemIds, rest.Index)))
+			{
+				logger.LogInformation("The rest of the queue (generation {Generation}) was not taken by the mpv backend", generation);
+			}
+		}
+		catch (Exception ex)
+		{
+			logger.LogWarning("The rest of the queue (generation {Generation}) could not be handed over: {Error}", generation, BridgeRedaction.Redact(ex.Message));
+		}
 	}
 
 	/// <summary>Shown in the video area while the page waits (plain words: docs/research/ux-review.md V10).</summary>

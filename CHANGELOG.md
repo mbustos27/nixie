@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.13
+
+- **An episode starts without waiting for the whole series.** Play on an episode used to wait until Nixie had read
+  every episode of the show, over a second on a long series. Now the episode starts at once and the rest of the show
+  arrives behind it; Next, Previous, Up next and playing the next episode by itself work as before, and a Next pressed
+  in the first moment waits for the rest and then plays the next episode. Jellyfin and Silo alike.
+
 ## 1.12.5
 
 A fix release: the player in a window, matching player buttons, choices kept across restarts, rows that keep their cards
