@@ -1,7 +1,7 @@
 namespace FluentFin.Core.Theming;
 
 /// <summary>
-/// 1.13: the colours one accent swatch (<see cref="AccentChoices"/>) gives a theme, for its dark or its light side: Windows'
+/// 1.13: the colors one accent swatch (<see cref="AccentChoices"/>) gives a theme, for its dark or its light side: Windows'
 /// accent ramp (<see cref="Base"/>, <see cref="Light1"/> to <see cref="Light3"/>, <see cref="Dark1"/> to <see cref="Dark3"/>,
 /// which WinUI's own controls read: dark fills with Light2 under black text and writes accent text in Light3; light fills with
 /// Dark1 under white text and writes in Dark2 and Dark3) and Nixie's roles, laid on the ramp as the theme's own accent is:
@@ -19,8 +19,8 @@ namespace FluentFin.Core.Theming;
 /// Always readable: the swatch is kept as it is where it already passes, and otherwise only its OKLCH lightness moves (hue and
 /// chroma stay, chroma lowered only to stay in sRGB): accent text is lightened (dark side) or darkened (light side) until it has
 /// <see cref="TextContrast"/> on the theme's background, and a fill until it has <see cref="FillContrast"/> (dark side; the
-/// light side's fill is its text colour, so it has 4.5:1). The light side is the hard case for bright swatches: amber on the
-/// pale glass becomes a deep amber (AccentPaletteTests). High contrast never uses any of this: it keeps the system colours.
+/// light side's fill is its text color, so it has 4.5:1). The light side is the hard case for bright swatches: amber on the
+/// pale glass becomes a deep amber (AccentPaletteTests). High contrast never uses any of this: it keeps the system colors.
 /// </summary>
 public sealed class AccentPalette
 {
@@ -92,7 +92,7 @@ public sealed class AccentPalette
 		// the dark side: the fill lightened to 3:1 on the dark glass, the text to 4.5:1, at least a step above the fill
 		var darkFill = Toward(swatch, lighter: true, c => Contrast(c, DarkBackground) >= FillContrast);
 		var darkText = Toward(At(Lch(darkFill).L + Step, c0, h0), lighter: true, c => Contrast(c, DarkBackground) >= TextContrast);
-		// on artwork: the dark side's text colour, on both sides, lightened until it also stands out from its track
+		// on artwork: the dark side's text color, on both sides, lightened until it also stands out from its track
 		var onImage = Toward(darkText, lighter: true, c => Contrast(c, ImageTrack) >= FillContrast);
 		var selection = Toward(swatch, lighter: false, c => Contrast(White, c) >= TextContrast);
 		if (!light)
@@ -118,7 +118,7 @@ public sealed class AccentPalette
 			};
 		}
 
-		// the light side: the fill is the text colour, darkened to 4.5:1 on the pale glass (white on it then passes too)
+		// the light side: the fill is the text color, darkened to 4.5:1 on the pale glass (white on it then passes too)
 		var lightFill = Toward(swatch, lighter: false, c => Contrast(c, LightBackground) >= TextContrast);
 		var d1 = Lch(lightFill).L;
 		return new AccentPalette
@@ -141,20 +141,20 @@ public sealed class AccentPalette
 		};
 	}
 
-	/// <summary>WCAG contrast of a colour on a background of relative luminance <paramref name="background"/>.</summary>
+	/// <summary>WCAG contrast of a color on a background of relative luminance <paramref name="background"/>.</summary>
 	public static double Contrast(Rgb color, double background) => OkLab.Contrast(color.Luminance, background);
 
-	/// <summary>WCAG contrast of two colours.</summary>
+	/// <summary>WCAG contrast of two colors.</summary>
 	public static double Contrast(Rgb a, Rgb b) => OkLab.Contrast(a.Luminance, b.Luminance);
 
 	/// <summary>Black or white, whichever has more contrast on <paramref name="fill"/> (one of them always has 4.58:1 or more).</summary>
 	public static Rgb BlackOrWhite(Rgb fill) => Contrast(Black, fill) >= Contrast(White, fill) ? Black : White;
 
-	/// <summary>A colour's OKLCH lightness, chroma and hue.</summary>
+	/// <summary>A color's OKLCH lightness, chroma and hue.</summary>
 	public static (double L, double C, double H) Lch(Rgb c) =>
 		OkLab.FromLinear(BlurHash.SrgbToLinear(c.R), BlurHash.SrgbToLinear(c.G), BlurHash.SrgbToLinear(c.B));
 
-	// the colour at lightness l (clamped to 0.02..0.98) with the swatch's chroma and hue
+	// the color at lightness l (clamped to 0.02..0.98) with the swatch's chroma and hue
 	private static Rgb At(double l, double c, double h) => OkLab.ToRgb(Math.Clamp(l, 0.02, 0.98), c, h);
 
 	// Light1: between the swatch and the dark side's fill (the swatch itself when the fill is the swatch)

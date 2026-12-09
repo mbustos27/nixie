@@ -1,9 +1,9 @@
 # Nixie 1.13: Settings > Appearance > Accent color, as drawn. Picks a swatch in Settings (UI Automation's Select on the
 # "Accent color" list), then reads what PrintWindow draws (composition included): the top bar's picked tab (its line), the
 # player bar's Play/Pause (its fill), the seek bar's played part and a WinUI control, the focused search box's underline (a
-# gradient), each take the swatch's colour, by hue and then exactly: the part's most common colour is the fill the app's log
+# gradient), each take the swatch's color, by hue and then exactly: the part's most common color is the fill the app's log
 # says it gave the swatch (either side's, within 3 per channel), so Red is told from the theme's own pink. "Theme's own" puts
-# each part back to exactly the colour it had at the start. The swatch picked again survives a restart (the relaunch step),
+# each part back to exactly the color it had at the start. The swatch picked again survives a restart (the relaunch step),
 # and a live Light/Dark switch of the window (the dev build's hook, HarnessPointer kind 11, as Windows' switch does it: the
 # PC's own setting is never changed) shows the other side's fill on a Settings toggle at once, and back. With
 # ACCENT_SWITCH=1, also a layout theme switch: the other theme shows its own choice (Theme's own) and the swatch comes back
@@ -11,8 +11,8 @@
 #   run-offscreen.ps1 ... -Script home -NoA11y -Setting LayoutTheme=Classic -Then offscreen\then-113-accent.ps1
 # accent-gate.ps1 runs it in the four layout themes. Dot-sourced by drive.ps1 after the steps. Every name here starts with Ac.
 # ACCENT_SWATCH (default Teal): the swatch picked; ACCENT_SHOTS: a folder the player shot (swatch on, bar up) is copied to, as
-# <theme>-<swatch>-player.png. Rows: <Out>\accent\accent.json. A colour counts by its hue first (HSV, saturated and not dark:
-# the chosen swatch's against the theme's own pink), then by the part's exact colour (its most common saturated one).
+# <theme>-<swatch>-player.png. Rows: <Out>\accent\accent.json. A color counts by its hue first (HSV, saturated and not dark:
+# the chosen swatch's against the theme's own pink), then by the part's exact color (its most common saturated one).
 
 $acSwatch = if ($env:ACCENT_SWATCH) { $env:ACCENT_SWATCH } else { 'Teal' }
 $acHex = @{ Red = 'E5484D'; Orange = 'F76B15'; Amber = 'FFB224'; Green = '30A46C'; Teal = '12A594'; Blue = '3E63DD'; Violet = '8E4EC6'; Pink = 'D6409F' }[$acSwatch]
@@ -52,7 +52,7 @@ public static class AccentProbe {
     return PostMessage(main, RegisterWindowMessage("NixieHarnessPointer"), (IntPtr)(11L | ((long)high << 16)), IntPtr.Zero);
   }
 
-  // the most common colour of the saturated, not dark pixels (as Count's) in a screen rectangle: "RRGGBB n", "" when none
+  // the most common color of the saturated, not dark pixels (as Count's) in a screen rectangle: "RRGGBB n", "" when none
   public static string Mode(Bitmap bmp, IntPtr main, int x0, int y0, int x1, int y1) {
     RECT r; GetWindowRect(main, out r);
     var seen = new System.Collections.Generic.Dictionary<int, int>();
@@ -104,7 +104,7 @@ $acHue = Ac-HueOf $acHex
 $acOwnHue = ((Ac-HueOf 'F96985') + (Ac-HueOf 'BC1E47')) / 2
 $acTol = 25                      # each pixel to the nearer hue, within this; the exact check after it tells Red from the pink too
 $acExactTol = 3                  # a swatch's part against the fill the log names (per channel)
-$acOwn = @{}                     # each part's exact colour at the start (the theme's own): "Theme's own" must put it back
+$acOwn = @{}                     # each part's exact color at the start (the theme's own): "Theme's own" must put it back
 $acMode = if ($env:NIXIE_THEME -eq 'Light') { 'Light' } else { 'Dark' }
 
 function Ac-Row([string]$Case, [string]$What, [bool]$Ok, [string]$Detail) {
@@ -112,7 +112,7 @@ function Ac-Row([string]$Case, [string]$What, [bool]$Ok, [string]$Detail) {
     Check "accent | $Case | $What" $Ok $Detail
 }
 
-# what a rectangle of the window is drawn in now: { swatch, own, all } pixels (Count) and [3] its most common saturated colour
+# what a rectangle of the window is drawn in now: { swatch, own, all } pixels (Count) and [3] its most common saturated color
 # ("RRGGBB n")
 function Ac-Read($Rect, [string]$Save) {
     $bmp = [AccentProbe]::Grab($script:hwnd)
@@ -143,15 +143,15 @@ function Ac-Near([string]$A, [string]$B, [int]$Tol) {
     $true
 }
 
-# the part's exact colour: a swatch's is the fill the log names for it (either side: a part's side is its bar's or page's),
-# the theme's own the colour the part had at the start (recorded then)
+# the part's exact color: a swatch's is the fill the log names for it (either side: a part's side is its bar's or page's),
+# the theme's own the color the part had at the start (recorded then)
 function Ac-Exact([string]$Case, [string]$Part, [string]$Want, [string]$Mode) {
     $hex, $n = "$Mode".Split(' ')
     if ($Want -eq 'own') {
         if ($Case -eq 'start') { $acOwn[$Part] = $hex; return }
-        if ($Case -like 'switch*') { return } # another theme's own: its own colours
+        if ($Case -like 'switch*') { return } # another theme's own: its own colors
         $was = $acOwn[$Part]
-        Ac-Row $Case "$Part is exactly its colour at the start" ([bool]$was -and $hex -eq $was) "now #$hex ($n px), at the start #$was"
+        Ac-Row $Case "$Part is exactly its color at the start" ([bool]$was -and $hex -eq $was) "now #$hex ($n px), at the start #$was"
         return
     }
     $fills = Ac-Fills
@@ -160,9 +160,9 @@ function Ac-Exact([string]$Case, [string]$Part, [string]$Want, [string]$Mode) {
     Ac-Row $Case "$Part is exactly the $acSwatch fill the app gave it" ([bool]$ok) "#$hex ($n px) = the $side fill; the log: $(if ($fills) { "$($fills.Id) dark #$($fills.Dark), light #$($fills.Light)" } else { 'no Accent line' })"
 }
 
-# a part drawn in the colour wanted ('swatch' or 'own'): at least $Min of its pixels in that hue, at most a fifth as many in the other
+# a part drawn in the color wanted ('swatch' or 'own'): at least $Min of its pixels in that hue, at most a fifth as many in the other
 function Ac-Expect([string]$Case, [string]$Part, $Rect, [string]$Want, [int]$Min) {
-    if (-not $Rect -or $Rect.Width -le 0) { Ac-Row $Case "$Part is drawn in the $(if ($Want -eq 'swatch') { $acSwatch } else { "theme's own" }) colour" $false 'not found on screen'; return }
+    if (-not $Rect -or $Rect.Width -le 0) { Ac-Row $Case "$Part is drawn in the $(if ($Want -eq 'swatch') { $acSwatch } else { "theme's own" }) color" $false 'not found on screen'; return }
     $c = $null
     $ok = $false
     # a redraw can take a frame or two after the pick
@@ -177,7 +177,7 @@ function Ac-Expect([string]$Case, [string]$Part, $Rect, [string]$Want, [int]$Min
     } while (-not $ok -and (Get-Date) -lt $deadline)
     if (-not $ok) { [void](Ac-Read $Rect "$Case-$Part") }
     if ($ok) {
-        # the exact check wants the settled colour: the player's controls slide and fade in, and a read in their last frames
+        # the exact check wants the settled color: the player's controls slide and fade in, and a read in their last frames
         # is a step off (#F86884 for #F96985, a row of the seek bar apart). Read until two reads 300 ms apart agree.
         $until = (Get-Date).AddSeconds(2)
         do {
@@ -188,14 +188,14 @@ function Ac-Expect([string]$Case, [string]$Part, $Rect, [string]$Want, [int]$Min
         } while (-not $steady -and (Get-Date) -lt $until)
     }
     $detail = if ($c) { "$acSwatch-hue px $($c[0]), own-pink px $($c[1]), of $($c[2]) (rect $([int]$Rect.X),$([int]$Rect.Y) $([int]$Rect.Width)x$([int]$Rect.Height)); most #$($c[3])" } else { 'no grab (minimized?)' }
-    Ac-Row $Case "$Part is drawn in the $(if ($Want -eq 'swatch') { $acSwatch } else { "theme's own" }) colour" $ok $detail
+    Ac-Row $Case "$Part is drawn in the $(if ($Want -eq 'swatch') { $acSwatch } else { "theme's own" }) color" $ok $detail
     if ($c) { Ac-Exact $Case $Part $Want $c[3] }
 }
 
 # --- a WinUI control: the search box focused (its underline is WinUI's TextControlElevationBorderFocusedBrush, a gradient) ---
 function Ac-SearchBox([string]$Case, [string]$Want) {
     $edit = Wait-Ui -Name 'Search' -Type 'Edit' -Contains -Seconds 5
-    if (-not $edit) { Ac-Row $Case "the focused search box's underline is drawn in the $(if ($Want -eq 'swatch') { $acSwatch } else { "theme's own" }) colour" $false 'no search box'; return }
+    if (-not $edit) { Ac-Row $Case "the focused search box's underline is drawn in the $(if ($Want -eq 'swatch') { $acSwatch } else { "theme's own" }) color" $false 'no search box'; return }
     [void][OffscreenUi]::SetFocus($edit)
     Start-Sleep -Milliseconds 700
     $r = [OffscreenUi]::RectOf($edit)
@@ -299,7 +299,7 @@ function Ac-HomeTab([string]$Case, [string]$Want) {
         if (-not $rect -or $rect.Width -le 0) { $rect = $null; Start-Sleep -Milliseconds 400 }
     } while (-not $rect -and (Get-Date) -lt $until)
     # the tab's lower half, short of its last 4 px: the line sits 8 px up, and Editorial's sunset rule (decoration, its own
-    # colours) runs along the bar's bottom edge, where the tab ends
+    # colors) runs along the bar's bottom edge, where the tab ends
     if ($rect) { $rect = [System.Windows.Rect]::new($rect.X, $rect.Y + $rect.Height / 2, $rect.Width, $rect.Height / 2 - 4) }
     Ac-Expect $Case 'the top bar''s picked tab (Home)' $rect $Want 12
     if ($Case -in @('pick', 'start')) { Shot "accent-home-$Case" }
@@ -321,7 +321,7 @@ function Ac-Player([string]$Case, [string]$Want, [switch]$Shot) {
     }
     $ppRect = if ($pp) { [OffscreenUi]::RectOf($pp) } else { $null }
     Ac-Expect $Case 'the player bar''s Play/Pause' $ppRect $Want 60
-    # the played part's line only (the middle 5 rows, the first half): the bar is see-through, and the test video's colour bars
+    # the played part's line only (the middle 5 rows, the first half): the bar is see-through, and the test video's color bars
     # behind it have red and magenta
     $seekRect = if ($seek) { $r = [OffscreenUi]::RectOf($seek); [System.Windows.Rect]::new($r.X + 6, $r.Y + $r.Height / 2 - 2, $r.Width * 0.5, 5) } else { $null }
     Ac-Expect $Case 'the seek bar''s played part' $seekRect $Want 150
@@ -348,7 +348,7 @@ Ac-Row 'start' "Settings: the nine choices in order" (($names -join '|') -eq "Th
 Ac-Row 'start' "Settings: Theme's own is the choice on a new install" ((Ac-Selected $list) -eq "Theme's own") "selected '$(Ac-Selected $list)'"
 Ac-SearchBox 'start' 'own'
 Ac-HomeTab 'start' 'own'
-Ac-Player 'start' 'own'   # each part's own colour, recorded for "Theme's own" to be held to
+Ac-Player 'start' 'own'   # each part's own color, recorded for "Theme's own" to be held to
 
 # 1. a swatch: at once, the search box, the tab, Play and the seek bar (and the owner's shot)
 Ac-Pick 'pick' $acSwatch
@@ -371,7 +371,7 @@ $list = Ac-OpenSettings
 Ac-Row 'restart' "Settings: '$acSwatch' still picked after the restart" ((Ac-Selected $list) -eq $acSwatch) "selected '$(Ac-Selected $list)'"
 Ac-Player 'restart' 'swatch'
 
-# 3b. a live Light/Dark switch with the swatch on: the other side's brushes were recoloured too, and back
+# 3b. a live Light/Dark switch with the swatch on: the other side's brushes were recolored too, and back
 $acOther = if ($acMode -eq 'Light') { 'Dark' } else { 'Light' }
 [void](Ac-OpenSettings)
 Ac-ToggleFill 'mode' $acMode

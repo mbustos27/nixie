@@ -100,7 +100,7 @@
                         </StackPanel>
                     </StackPanel>
                     <!--
-                        Nixie 1.13: the accent colour beside the theme: the theme's own or one of eight swatches, applied at once (no reload)
+                        Nixie 1.13: the accent color beside the theme: the theme's own or one of eight swatches, applied at once (no reload)
                         and saved on this PC for the theme shown (AccentTheme); each theme keeps its own. Shown with one theme too.
                     -->
                     <StackPanel

@@ -47,7 +47,7 @@ public sealed class AccentColorTests : IDisposable
 			Assert.True(ramp[i] >= ramp[i - 1] - 0.002, $"{id} {(light ? "light" : "dark")}: step {i} is darker than step {i - 1} ({string.Join(", ", ramp.Select(l => l.ToString("0.000")))})");
 		}
 
-		// the ends are real steps away (Windows' ramp has distinct shades), never all the same colour
+		// the ends are real steps away (Windows' ramp has distinct shades), never all the same color
 		Assert.True(ramp[^1] - ramp[0] > 0.2, $"{id}: the ramp spans {ramp[^1] - ramp[0]:0.000}");
 	}
 
@@ -202,8 +202,8 @@ public sealed class AccentColorTests : IDisposable
 	[Fact]
 	public void The_backgrounds_are_the_themes_worst_cases()
 	{
-		// the dark glass over the brightest backdrop is brighter than the deep page colour; the light glass over the darkest
-		// backdrop is darker than the pale page colour
+		// the dark glass over the brightest backdrop is brighter than the deep page color; the light glass over the darkest
+		// backdrop is darker than the pale page color
 		Assert.InRange(AccentPalette.DarkBackground, new Rgb(0x17, 0x05, 0x08).Luminance, 0.08);
 		Assert.InRange(AccentPalette.LightBackground, 0.6, new Rgb(0xFF, 0xF6, 0xF3).Luminance);
 		// the theme's own accent text passes against the same backgrounds (the rule is the theme's own, not a stricter one)

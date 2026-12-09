@@ -39,7 +39,7 @@ public sealed partial class AccentPickerViewModel : ObservableObject
 	[ObservableProperty]
 	public partial AccentOption? Selected { get; set; }
 
-	/// <summary>The line under the heading, naming the theme whose colour this is.</summary>
+	/// <summary>The line under the heading, naming the theme whose color this is.</summary>
 	[ObservableProperty]
 	public partial string Description { get; set; } = "";
 
@@ -121,7 +121,7 @@ public sealed class AccentOption(AccentChoice choice)
 
 	private Brush? _swatch;
 
-	/// <summary>The swatch's own colour (made when first drawn); null for the theme's own (drawn with NixieThemeOwnAccentBrush).</summary>
+	/// <summary>The swatch's own color (made when first drawn); null for the theme's own (drawn with NixieThemeOwnAccentBrush).</summary>
 	public Brush? Swatch => Choice.Color is { } c ? _swatch ??= new SolidColorBrush(Windows.UI.Color.FromArgb(255, c.R, c.G, c.B)) : null;
 
 	public Visibility SwatchVisibility => Choice.IsThemeOwn ? Visibility.Collapsed : Visibility.Visible;

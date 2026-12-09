@@ -6,7 +6,7 @@
         Windows contrast themes replace them with the system's colours (docs/research/ux-review.md A5/I5).
         FavoriteCheckedBrush is the checked favourite toggle's icon: the toggles alias SystemAccentColor to it.
         1.13: the icon buttons' hover and checked glyphs are SystemControlHighlightAccentBrush (Styles/Accent.xaml's, the ramp's
-        base step as before), never the ramp's colour itself: a colour is no brush the Accent color setting can recolour
+        base step as before), never the ramp's color itself: a color is no brush the Accent color setting can recolor
         (EpisodeRow's "More" stayed pink with a swatch on: the review).
     -->
     <ResourceDictionary.ThemeDictionaries>

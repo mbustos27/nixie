@@ -2,7 +2,7 @@
 <!--
     Nixie 1.13: Settings > Appearance > Accent color: nine round swatches in a row, each with its name under it ("Theme's own"
     first, drawn in the theme's own accent). One Tab stop; the arrows move between them and Space or Enter picks (as the theme
-    picker: the focus alone never changes the colour); a click picks. Narrator: the "Accent color" list, each swatch its name
+    picker: the focus alone never changes the color); a click picks. Narrator: the "Accent color" list, each swatch its name
     and "n of 9", the one in use selected. The pick is AccentPickerViewModel's.
 -->
 <UserControl

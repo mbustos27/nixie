@@ -16,7 +16,7 @@
             <Color x:Key="NixieAccentColor">#F96985</Color>
             <Color x:Key="NixieDeepColor">#170508</Color>
             <SolidColorBrush x:Key="NixieAccentBrush" Color="#F96985" />
-            <!--  1.13: the theme's own accent, never recoloured: the "Theme's own" swatch in Settings > Appearance > Accent color  -->
+            <!--  1.13: the theme's own accent, never recolored: the "Theme's own" swatch in Settings > Appearance > Accent color  -->
             <SolidColorBrush x:Key="NixieThemeOwnAccentBrush" Color="#F96985" />
             <SolidColorBrush x:Key="NixieAccentOnImageBrush" Color="#FF9EB1" />
             <SolidColorBrush x:Key="NixieOnAccentOnImageBrush" Color="#24060F" />

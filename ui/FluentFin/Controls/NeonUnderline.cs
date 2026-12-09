@@ -96,7 +96,7 @@ public sealed partial class NeonUnderline : Grid
 
 	private void OnThemeChanged(FrameworkElement sender, object args) => Build();
 
-	// 1.13: Accent color changed: the tube is lit in the new colour
+	// 1.13: Accent color changed: the tube is lit in the new color
 	private void OnAccentChanged(object? sender, EventArgs e) => Build();
 
 	private void Build()

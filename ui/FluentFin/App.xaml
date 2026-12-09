@@ -7,7 +7,7 @@
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
-                <!--  Nixie 1.13: WinUI's accent brushes as the app's own, recoloured in place by Accent color (AccentTheme); right after WinUI's, so every other dictionary's keys still win  -->
+                <!--  Nixie 1.13: WinUI's accent brushes as the app's own, recolored in place by Accent color (AccentTheme); right after WinUI's, so every other dictionary's keys still win  -->
                 <ResourceDictionary Source="/Styles/Accent.xaml" />
                 <ResourceDictionary Source="/Styles/FontSizes.xaml" />
                 <ResourceDictionary Source="/Styles/Thickness.xaml" />

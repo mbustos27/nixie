@@ -12,9 +12,9 @@ namespace FluentFin.Services;
 /// <summary>
 /// Nixie 1.13: Settings &gt; Appearance &gt; Accent color. Each layout theme keeps its own choice (<see cref="AccentSettings"/>);
 /// the active theme's is applied at once, with no restart and no page reload: every brush that draws the accent changes its
-/// colour IN PLACE, as <see cref="NixieTheme"/> and <see cref="GlassTheme"/> do (writing a theme dictionary's entry at run time
+/// color IN PLACE, as <see cref="NixieTheme"/> and <see cref="GlassTheme"/> do (writing a theme dictionary's entry at run time
 /// makes RequestedTheme="Dark" parts of a light window read the light entry: GlassSolidInPlaceTests), and a drawn brush redraws
-/// by itself. What it recolours:
+/// by itself. What it recolors:
 /// <list type="bullet">
 /// <item>Glass.xaml's accent brushes, dark and light (<see cref="GlassKeys"/>): Play, Primary buttons and their labels, the
 /// seek bar (the player aliases NixieAccentBrush), the picked tab's line, toggles, links, the current letter, the open rim,
@@ -23,15 +23,15 @@ namespace FluentFin.Services;
 /// underline, a gradient's stop), each brush to the ramp step generic.xaml gives it, but selected text's highlight
 /// (<see cref="SelectionKeys"/>), which takes <see cref="AccentPalette.Selection"/>: white text reads on it;</item>
 /// <item>the layout themes' own accent uses (<see cref="LayoutKeys"/>), in the theme's dictionary each time it loads;</item>
-/// <item>colours drawn outside brushes: the glows (<see cref="Controls.AccentGlow"/>), Drive-in's lit seek tube
+/// <item>colors drawn outside brushes: the glows (<see cref="Controls.AccentGlow"/>), Drive-in's lit seek tube
 /// (<see cref="Controls.NeonUnderline"/>) and Cinematic's hero pager (<see cref="ArtFillBrush"/>), through <see cref="Changed"/>.</item>
 /// </list>
 /// Backgrounds, glass, text, pictures (the scenes, the wordmark) and high contrast (its own dictionaries, none of these) stay.
-/// "Theme's own" puts every brush back to the colour it had when it was first changed. UI thread only.
+/// "Theme's own" puts every brush back to the color it had when it was first changed. UI thread only.
 /// </summary>
 public static class AccentTheme
 {
-	/// <summary>What a recoloured brush becomes, from the chosen swatch's palette (<see cref="AccentPalette"/>).</summary>
+	/// <summary>What a recolored brush becomes, from the chosen swatch's palette (<see cref="AccentPalette"/>).</summary>
 	internal enum Role
 	{
 		/// <summary>Left as it is on this side.</summary>
@@ -83,7 +83,7 @@ public static class AccentTheme
 
 	/// <summary>
 	/// The layout themes' own accent uses, by key (dark side's role, light side's role). Their decoration (Editorial's sunset rule
-	/// and arc, Cinematic's horizon, Drive-in's scene) is a picture and stays (AccentXamlTests lists every accent colour left).
+	/// and arc, Cinematic's horizon, Drive-in's scene) is a picture and stays (AccentXamlTests lists every accent color left).
 	/// </summary>
 	internal static readonly (string Key, Role Dark, Role Light)[] LayoutKeys =
 	[
@@ -116,32 +116,32 @@ public static class AccentTheme
 	private static ILogger? _log;
 	private static ResourceDictionary? _glassDark, _glassLight, _accentDark, _accentLight, _buttons;
 
-	// every brush of the app's dictionaries recoloured: its colour before (the theme's own). Held, not weak: a brush looked up
-	// again is the same object only while one is held, and a new one would read back the swatch as its own colour ("Theme's
+	// every brush of the app's dictionaries recolored: its color before (the theme's own). Held, not weak: a brush looked up
+	// again is the same object only while one is held, and a new one would read back the swatch as its own color ("Theme's
 	// own" left the swatch on: 1.13's harness check)
 	private static readonly Dictionary<SolidColorBrush, Color> _original = new(ReferenceEqualityComparer.Instance);
 
 	// the same for the active layout theme's brushes (its dictionary is new at every switch: the last one's are let go)
 	private static Dictionary<SolidColorBrush, Color> _originalLayout = new(ReferenceEqualityComparer.Instance);
 
-	// WinUI's accent brushes and the ramp step each takes (from App.xaml's ramp, matched once by colour)
+	// WinUI's accent brushes and the ramp step each takes (from App.xaml's ramp, matched once by color)
 	private static readonly List<(SolidColorBrush Brush, bool Light, int Step)> _winUi = [];
 
-	// the accent stops of WinUI's gradients (a focused text box's underline), the same way, with their own colours before
+	// the accent stops of WinUI's gradients (a focused text box's underline), the same way, with their own colors before
 	private static readonly List<(GradientStop Stop, bool Light, int Step)> _winUiStops = [];
 	private static readonly Dictionary<GradientStop, Color> _originalStops = new(ReferenceEqualityComparer.Instance);
 
 	private static AccentPalette? _dark, _light;
 
-	/// <summary>The theme's own colours of the glows (NixieAccentColor, GlassNeonGlowColor) on each side, read once.</summary>
+	/// <summary>The theme's own colors of the glows (NixieAccentColor, GlassNeonGlowColor) on each side, read once.</summary>
 	private static Color _ownAccentDark = Color.FromArgb(255, 0xF9, 0x69, 0x85), _ownAccentLight = Color.FromArgb(255, 0xBC, 0x1E, 0x47);
 	private static Color _ownNeonDark = Color.FromArgb(255, 0xFF, 0x7A, 0x50), _ownNeonLight = Color.FromArgb(255, 0xBC, 0x1E, 0x47);
 
 	/// <summary>The choice shown now (the active theme's).</summary>
 	public static AccentChoice Current { get; private set; } = AccentChoices.ThemeOwn;
 
-	/// <summary>True once a swatch has been shown in this run: from then on the glows are set by colour, not left to their ThemeResource.</summary>
-	public static bool HasRecoloured { get; private set; }
+	/// <summary>True once a swatch has been shown in this run: from then on the glows are set by color, not left to their ThemeResource.</summary>
+	public static bool HasRecolored { get; private set; }
 
 	/// <summary>Raised on the UI thread after the accent changed (a choice, or a theme switch to a theme with another choice).</summary>
 	public static event EventHandler? Changed;
@@ -193,7 +193,7 @@ public static class AccentTheme
 	/// <summary>The palette of the side (dark or light) of the choice shown, null for the theme's own.</summary>
 	public static AccentPalette? PaletteFor(bool light) => light ? _light : _dark;
 
-	/// <summary>The colour of a glow on a side: the accent's fill, or the neon (the nixie orange on dark, the accent on light).</summary>
+	/// <summary>The color of a glow on a side: the accent's fill, or the neon (the nixie orange on dark, the accent on light).</summary>
 	public static Color GlowColor(bool neon, bool light)
 	{
 		if (neon && !light)
@@ -232,27 +232,27 @@ public static class AccentTheme
 		}
 	}
 
-	/// <summary>Shows <paramref name="choice"/>: every accent brush recoloured (or put back), then <see cref="Changed"/>.</summary>
+	/// <summary>Shows <paramref name="choice"/>: every accent brush recolored (or put back), then <see cref="Changed"/>.</summary>
 	private static void Show(AccentChoice choice, string why)
 	{
 		var watch = Stopwatch.StartNew();
 		Current = choice;
 		_dark = choice.Color is { } swatch ? AccentPalette.Build(swatch, light: false) : null;
 		_light = choice.Color is { } swatch2 ? AccentPalette.Build(swatch2, light: true) : null;
-		HasRecoloured |= !choice.IsThemeOwn;
+		HasRecolored |= !choice.IsThemeOwn;
 
 		var count = 0;
 		foreach (var (dictionary, light) in new[] { (_glassDark, false), (_glassLight, true) })
 		{
 			foreach (var (key, role) in GlassKeys)
 			{
-				count += Recolour(dictionary, key, role, light);
+				count += Recolor(dictionary, key, role, light);
 			}
 		}
 
 		foreach (var (key, role) in ButtonKeys)
 		{
-			count += Recolour(_buttons, key, role, light: false);
+			count += Recolor(_buttons, key, role, light: false);
 		}
 
 		foreach (var (brush, light, step) in _winUi)
@@ -269,7 +269,7 @@ public static class AccentTheme
 				_originalStops.Add(stop, own);
 			}
 
-			// keeping its own alpha, as a brush does; back to its own colour for the theme's own
+			// keeping its own alpha, as a brush does; back to its own color for the theme's own
 			var next = PaletteFor(light) is { } p && Step(p, step) is var c ? Color.FromArgb(own.A, c.R, c.G, c.B) : own;
 			if (stop.Color != next)
 			{
@@ -279,7 +279,7 @@ public static class AccentTheme
 			count++;
 		}
 
-		count += RecolourLayout();
+		count += RecolorLayout();
 		if (_artFill is { } art)
 		{
 			art.Color = _dark is { } d ? C(d.Fill) : _ownAccentDark;
@@ -291,7 +291,7 @@ public static class AccentTheme
 	}
 
 	// the active layout theme's own accent brushes (its dictionary is new at every switch)
-	private static int RecolourLayout()
+	private static int RecolorLayout()
 	{
 		if (ThemeResources.Current is not { } layout)
 		{
@@ -307,13 +307,13 @@ public static class AccentTheme
 				var role = light ? lightRole : dark;
 				if (role != Role.Keep && dictionary.TryGetValue(key, out var found) && found is SolidColorBrush brush)
 				{
-					// its own colour: as first seen (a brush seen before keeps the one it had then)
+					// its own color: as first seen (a brush seen before keeps the one it had then)
 					if (!kept.ContainsKey(brush))
 					{
 						kept.Add(brush, _originalLayout.TryGetValue(brush, out var own) ? own : brush.Color);
 					}
 
-					Set(brush, ColourFor(role, light), kept);
+					Set(brush, ColorFor(role, light), kept);
 					count++;
 				}
 			}
@@ -343,19 +343,19 @@ public static class AccentTheme
 		}
 	}
 
-	private static int Recolour(ResourceDictionary? dictionary, string key, Role role, bool light)
+	private static int Recolor(ResourceDictionary? dictionary, string key, Role role, bool light)
 	{
 		if (role == Role.Keep || dictionary is null || !dictionary.TryGetValue(key, out var found) || found is not SolidColorBrush brush)
 		{
 			return 0;
 		}
 
-		Set(brush, ColourFor(role, light), _original);
+		Set(brush, ColorFor(role, light), _original);
 		return 1;
 	}
 
 	/// <summary>What <paramref name="role"/> is on a side for the choice shown; null for the theme's own.</summary>
-	internal static Rgb? ColourFor(Role role, bool light)
+	internal static Rgb? ColorFor(Role role, bool light)
 	{
 		if (PaletteFor(light) is not { } p || _dark is not { } dark)
 		{
@@ -389,8 +389,8 @@ public static class AccentTheme
 		_ => throw new ArgumentOutOfRangeException(nameof(step), step, "no step of the ramp"),
 	};
 
-	// a brush to a colour, keeping its own alpha (a wash stays a wash); null: back to the colour it had first (kept in <own>)
-	private static void Set(SolidColorBrush brush, Rgb? colour, Dictionary<SolidColorBrush, Color> own)
+	// a brush to a color, keeping its own alpha (a wash stays a wash); null: back to the color it had first (kept in <own>)
+	private static void Set(SolidColorBrush brush, Rgb? color, Dictionary<SolidColorBrush, Color> own)
 	{
 		if (!own.TryGetValue(brush, out var original))
 		{
@@ -398,14 +398,14 @@ public static class AccentTheme
 			own.Add(brush, original);
 		}
 
-		var next = colour is { } c ? Color.FromArgb(original.A, c.R, c.G, c.B) : original;
+		var next = color is { } c ? Color.FromArgb(original.A, c.R, c.G, c.B) : original;
 		if (brush.Color != next)
 		{
 			brush.Color = next;
 		}
 	}
 
-	// WinUI's accent brushes in Styles/Accent.xaml, each matched by its colour to the step of App.xaml's ramp it was given (a
+	// WinUI's accent brushes in Styles/Accent.xaml, each matched by its color to the step of App.xaml's ramp it was given (a
 	// gradient's stops each on their own; a stop in no step, such as the underline's faint rest, is not the accent and stays)
 	private static void MapWinUi(ResourceDictionary resources)
 	{
@@ -437,7 +437,7 @@ public static class AccentTheme
 
 					if (stops == 0)
 					{
-						_log?.LogWarning("Accent: WinUI's {Key} ({Side}) is a gradient with no stop on a step of the ramp; it keeps its colours", entry.Key, rampSide);
+						_log?.LogWarning("Accent: WinUI's {Key} ({Side}) is a gradient with no stop on a step of the ramp; it keeps its colors", entry.Key, rampSide);
 					}
 
 					continue;
@@ -461,7 +461,7 @@ public static class AccentTheme
 				}
 				else
 				{
-					_log?.LogWarning("Accent: WinUI's {Key} ({Side}) is #{R:X2}{G:X2}{B:X2}, no step of the ramp; it keeps its colour",
+					_log?.LogWarning("Accent: WinUI's {Key} ({Side}) is #{R:X2}{G:X2}{B:X2}, no step of the ramp; it keeps its color",
 						entry.Key, rampSide, own.R, own.G, own.B);
 				}
 			}

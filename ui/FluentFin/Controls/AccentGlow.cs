@@ -7,10 +7,10 @@ namespace FluentFin.Controls;
 /// <summary>
 /// Nixie 1.13: a glow that is the accent (a button's focus glow and resting glow, the picked tab's glow) follows Settings &gt;
 /// Appearance &gt; Accent color. The glows are composition shadows (<c>ui:Effects.Shadow</c>) with a Color, not a brush, so the
-/// in-place brush change (<see cref="AccentTheme"/>) cannot reach them, and a theme dictionary's colour cannot be rewritten at
+/// in-place brush change (<see cref="AccentTheme"/>) cannot reach them, and a theme dictionary's color cannot be rewritten at
 /// run time. Set on the element that carries the shadow: <c>lc:AccentGlow.Role="Accent"</c> for a glow in the accent
 /// (NixieAccentColor), <c>"Neon"</c> for the outer glow (GlassNeonGlowColor: the nixie orange on dark, which stays; the accent
-/// on light). It sets the shadow's colour for the element's own side (a dark island in a light window keeps dark) when the
+/// on light). It sets the shadow's color for the element's own side (a dark island in a light window keeps dark) when the
 /// element loads, whenever the accent changes, and on a theme change. Until a swatch has been shown in this run it changes nothing: the
 /// theme's own glows come from their ThemeResource, as before.
 /// </summary>
@@ -64,7 +64,7 @@ public static class AccentGlow
 
 	private static void OnThemeChanged(FrameworkElement sender, object args) => Apply(sender);
 
-	// the accent changed: every element still alive (loaded or not: one not loaded is coloured now and again when it loads)
+	// the accent changed: every element still alive (loaded or not: one not loaded is colored now and again when it loads)
 	private static void OnAccentChanged(object? sender, EventArgs e)
 	{
 		s_elements.RemoveAll(w => !w.TryGetTarget(out _));
@@ -77,7 +77,7 @@ public static class AccentGlow
 		}
 	}
 
-	/// <summary>The colour <paramref name="role"/> takes on a side, null for an unknown role.</summary>
+	/// <summary>The color <paramref name="role"/> takes on a side, null for an unknown role.</summary>
 	public static Windows.UI.Color? ColorFor(string? role, bool light) => role switch
 	{
 		"Accent" => AccentTheme.GlowColor(neon: false, light),
@@ -85,10 +85,10 @@ public static class AccentGlow
 		_ => null,
 	};
 
-	/// <summary>Sets the element's shadow to its role's colour (when a swatch has been shown in this run).</summary>
+	/// <summary>Sets the element's shadow to its role's color (when a swatch has been shown in this run).</summary>
 	internal static void Apply(FrameworkElement element)
 	{
-		if (!AccentTheme.HasRecoloured || GlassMode.IsHighContrast)
+		if (!AccentTheme.HasRecolored || GlassMode.IsHighContrast)
 		{
 			return;
 		}
@@ -102,7 +102,7 @@ public static class AccentGlow
 		}
 		catch (Exception)
 		{
-			// a shadow torn down with its element: nothing to colour
+			// a shadow torn down with its element: nothing to color
 		}
 	}
 }

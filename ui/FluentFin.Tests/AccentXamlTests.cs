@@ -10,24 +10,24 @@ using FluentFin.ViewModels;
 namespace FluentFin.Tests;
 
 /// <summary>
-/// Nixie 1.13: Settings &gt; Appearance &gt; Accent color, the app's side. Every brush that draws the accent is recoloured in place
+/// Nixie 1.13: Settings &gt; Appearance &gt; Accent color, the app's side. Every brush that draws the accent is recolored in place
 /// (AccentTheme): Glass.xaml's and the layout themes' by key, WinUI's through Styles/Accent.xaml (generated from WinUI's
 /// generic.xaml), the glows through AccentGlow, Drive-in's seek tube through NeonUnderline. These pin each part, so an accent
-/// added later in a colour of its own (a brush the setting never reaches) fails here.
+/// added later in a color of its own (a brush the setting never reaches) fails here.
 /// </summary>
 public sealed class AccentXamlTests
 {
 	private static readonly XNamespace X = "http://schemas.microsoft.com/winfx/2006/xaml";
 
-	// the theme's own accent ramp, as App.xaml and the themes write it: a brush in one of these colours is the accent
+	// the theme's own accent ramp, as App.xaml and the themes write it: a brush in one of these colors is the accent
 	private static readonly HashSet<string> OwnAccentHexes = ["F96985", "BC1E47", "E6385F", "F05A7A", "D0294F", "9E173B", "7A102D", "FF9EB1"];
 
-	// brushes in the theme's own accent colours the setting leaves as they are, and why
+	// brushes in the theme's own accent colors the setting leaves as they are, and why
 	private static readonly Dictionary<string, string> LeftAsTheyAre = new()
 	{
 		["NixieThemeOwnAccentBrush"] = "the \"Theme's own\" swatch itself",
 		["PreviewPink"] = "the theme picker's pictures of the themes",
-		["EditorialHighlightTextBrush"] = "Editorial's warm text (peach on dark, wine on light): a text colour",
+		["EditorialHighlightTextBrush"] = "Editorial's warm text (peach on dark, wine on light): a text color",
 		["EditorialArcBrush"] = "Editorial's sunset arc: decoration",
 		["EditorialSparkBrush"] = "Editorial's spark: decoration",
 	};
@@ -50,7 +50,7 @@ public sealed class AccentXamlTests
 	private static IEnumerable<XElement> ThemeDictionaries(XDocument doc) =>
 		doc.Descendants().Where(e => e.Name.LocalName == "ResourceDictionary.ThemeDictionaries").SelectMany(t => t.Elements());
 
-	// "#F96985" or "#29F96985": the colour without its alpha, upper case
+	// "#F96985" or "#29F96985": the color without its alpha, upper case
 	private static string? Hex6(string? value) =>
 		value is { } v && Regex.Match(v, @"^#(?:[0-9A-Fa-f]{2})?([0-9A-Fa-f]{6})$") is { Success: true } m ? m.Groups[1].Value.ToUpperInvariant() : null;
 
@@ -80,7 +80,7 @@ public sealed class AccentXamlTests
 	[Fact]
 	public void In_high_contrast_Accent_xaml_gives_WinUIs_own_values_for_every_key()
 	{
-		// the system colours, never a colour of the theme's (the HighContrast dictionary is not one AccentTheme changes)
+		// the system colors, never a color of the theme's (the HighContrast dictionary is not one AccentTheme changes)
 		var generic = Regex.Match(GenericXaml(), "<ResourceDictionary x:Key=\"HighContrast\">(.*?)</ResourceDictionary>", RegexOptions.Singleline).Groups[1].Value;
 		var theirs = new Dictionary<string, string>();
 		foreach (Match m in Regex.Matches(generic, @"<([\w:]+) x:Key=""(\w+)""[^>]*?(/>|>.*?</\1>)", RegexOptions.Singleline))
@@ -150,15 +150,15 @@ public sealed class AccentXamlTests
 	public void Every_key_of_Accent_xaml_is_a_brush_of_its_own_never_an_alias(string side)
 	{
 		// an alias (StaticResource) in a theme dictionary resolves against the theme shown when it is first read: the other
-		// side's came out in this side's colours (1.13's log: Light's HyperlinkForegroundPointerOver was the dark pink)
+		// side's came out in this side's colors (1.13's log: Light's HyperlinkForegroundPointerOver was the dark pink)
 		var entries = ThemeDictionary(Xaml("Styles", "Accent.xaml"), side).Elements().ToArray();
 		Assert.True(entries.Length >= 100, $"{entries.Length} keys");
 		Assert.All(entries, e => Assert.Contains(e.Name.LocalName, new[] { "SolidColorBrush", "LinearGradientBrush" }));
 	}
 
 	// WinUI's brushes of one side (generic.xaml's "Default" or "Light") that draw a step of the accent ramp, whatever their kind,
-	// as Accent.xaml must have them: "solid #RRGGBB opacity" or "gradient mapping start end offset #colour; ..." (an accent stop's
-	// colour from App.xaml's ramp, another stop's as generic.xaml gives it); and the ones left (AcrylicBrush), with their kind
+	// as Accent.xaml must have them: "solid #RRGGBB opacity" or "gradient mapping start end offset #color; ..." (an accent stop's
+	// color from App.xaml's ramp, another stop's as generic.xaml gives it); and the ones left (AcrylicBrush), with their kind
 	private static (Dictionary<string, string> Want, List<string> Left) WinUiAccentBrushes(string generic, string genericSide, Dictionary<string, string> ramp)
 	{
 		var dictionary = Regex.Match(generic, $"<ResourceDictionary x:Key=\"{genericSide}\">(.*?)</ResourceDictionary>", RegexOptions.Singleline).Groups[1].Value;
@@ -225,7 +225,7 @@ public sealed class AccentXamlTests
 	public void Accent_xaml_has_every_accent_brush_of_the_WinUI_the_app_builds_with_whatever_its_kind(string side, string genericSide)
 	{
 		// every brush of WinUI's that draws the accent, a gradient as well as a solid brush: a kind left out keeps the theme's own
-		// colour under a swatch (a focused text box's underline is a gradient, and stayed pink with Teal on: the review)
+		// color under a swatch (a focused text box's underline is a gradient, and stayed pink with Teal on: the review)
 		var generic = GenericXaml();
 		var (want, left) = WinUiAccentBrushes(generic, genericSide, Ramp(side));
 		var ours = ThemeDictionary(Xaml("Styles", "Accent.xaml"), side).Elements().ToDictionary(e => Key(e)!);
@@ -277,7 +277,7 @@ public sealed class AccentXamlTests
 	}
 
 	[Fact]
-	public void AccentTheme_recolours_a_gradients_accent_stops_and_gives_selected_text_its_own_step()
+	public void AccentTheme_recolors_a_gradients_accent_stops_and_gives_selected_text_its_own_step()
 	{
 		var source = Code("Services", "AccentTheme.cs");
 		// a gradient's stops, matched to the ramp like a brush
@@ -308,9 +308,9 @@ public sealed class AccentXamlTests
 	}
 
 	[Fact]
-	public void No_part_of_the_app_draws_a_colour_of_the_accent_ramp_itself()
+	public void No_part_of_the_app_draws_a_color_of_the_accent_ramp_itself()
 	{
-		// a colour resource ({ThemeResource SystemAccentColor}) is no brush: nothing can recolour it in place, so a swatch never
+		// a color resource ({ThemeResource SystemAccentColor}) is no brush: nothing can recolor it in place, so a swatch never
 		// reaches it (EpisodeRow's "More" stayed pink on hover: the review). App.xaml defines the ramp; Accent.xaml is generated
 		var found = new List<string>();
 		foreach (var file in AppXamlFiles().Where(f => !f.EndsWith(Path.Combine("Styles", "Accent.xaml"), StringComparison.OrdinalIgnoreCase)))
@@ -378,7 +378,7 @@ public sealed class AccentXamlTests
 	}
 
 	[Fact]
-	public void No_dictionary_of_the_app_redefines_a_key_of_Accent_xaml_with_a_colour_of_its_own()
+	public void No_dictionary_of_the_app_redefines_a_key_of_Accent_xaml_with_a_color_of_its_own()
 	{
 		var accent = Xaml("Styles", "Accent.xaml");
 		var ours = new[] { "Dark", "Light" }.SelectMany(side => ThemeDictionary(accent, side).Elements()).Select(Key).ToHashSet();
@@ -389,8 +389,8 @@ public sealed class AccentXamlTests
 			{
 				// the player's seek bar takes the accent brush itself; its thumb is white on purpose
 				var to = (string?)e.Attribute("ResourceKey");
-				var colour = (string?)e.Attribute("Color");
-				if (to == "NixieAccentBrush" || colour is "#FFFFFFFF" or "#FFE0E0E0")
+				var color = (string?)e.Attribute("Color");
+				if (to == "NixieAccentBrush" || color is "#FFFFFFFF" or "#FFE0E0E0")
 				{
 					continue;
 				}
@@ -407,7 +407,7 @@ public sealed class AccentXamlTests
 	[Theory]
 	[InlineData("Dark")]
 	[InlineData("Light")]
-	public void Every_Glass_xaml_key_the_accent_recolours_is_a_brush_of_both_sides(string side)
+	public void Every_Glass_xaml_key_the_accent_recolors_is_a_brush_of_both_sides(string side)
 	{
 		var dictionary = ThemeDictionary(Xaml("Styles", "Glass.xaml"), side);
 		foreach (var (key, _) in AccentTheme.GlassKeys)
@@ -417,7 +417,7 @@ public sealed class AccentXamlTests
 	}
 
 	[Fact]
-	public void Every_layout_theme_key_the_accent_recolours_is_a_brush_of_a_theme_on_both_sides()
+	public void Every_layout_theme_key_the_accent_recolors_is_a_brush_of_a_theme_on_both_sides()
 	{
 		var root = Path.GetDirectoryName(Path.GetDirectoryName(AppFile("Themes", "Editorial", "Editorial.xaml")))!;
 		var sides = Directory.EnumerateFiles(root, "*.xaml", SearchOption.AllDirectories)
@@ -435,9 +435,9 @@ public sealed class AccentXamlTests
 	}
 
 	[Fact]
-	public void Every_brush_in_the_themes_own_accent_is_recoloured_or_listed_as_left()
+	public void Every_brush_in_the_themes_own_accent_is_recolored_or_listed_as_left()
 	{
-		var recoloured = AccentTheme.GlassKeys.Select(k => k.Key)
+		var recolored = AccentTheme.GlassKeys.Select(k => k.Key)
 			.Concat(AccentTheme.ButtonKeys.Select(k => k.Key))
 			.Concat(AccentTheme.LayoutKeys.Select(k => k.Key))
 			.ToHashSet();
@@ -447,7 +447,7 @@ public sealed class AccentXamlTests
 			foreach (var brush in XDocument.Load(file).Descendants().Where(e => e.Name.LocalName == "SolidColorBrush" && Key(e) is not null))
 			{
 				if (Hex6((string?)brush.Attribute("Color")) is { } rgb && OwnAccentHexes.Contains(rgb)
-					&& !recoloured.Contains(Key(brush)!) && !LeftAsTheyAre.ContainsKey(Key(brush)!))
+					&& !recolored.Contains(Key(brush)!) && !LeftAsTheyAre.ContainsKey(Key(brush)!))
 				{
 					missed.Add($"{Path.GetFileName(file)}: {Key(brush)} #{rgb}");
 				}
@@ -458,9 +458,9 @@ public sealed class AccentXamlTests
 	}
 
 	[Fact]
-	public void No_brush_takes_its_colour_from_the_accent_colour_itself_where_the_setting_cannot_reach_it()
+	public void No_brush_takes_its_color_from_the_accent_color_itself_where_the_setting_cannot_reach_it()
 	{
-		// a SolidColorBrush with Color="{ThemeResource NixieAccentColor}" is a brush of its own, never recoloured: use NixieAccentBrush
+		// a SolidColorBrush with Color="{ThemeResource NixieAccentColor}" is a brush of its own, never recolored: use NixieAccentBrush
 		var found = AppXamlFiles()
 			.SelectMany(f => XDocument.Load(f).Descendants().Select(e => (File: Path.GetFileName(f), E: e)))
 			.Where(x => x.E.Name.LocalName is "SolidColorBrush" or "GradientStop"
@@ -471,15 +471,15 @@ public sealed class AccentXamlTests
 	}
 
 	[Fact]
-	public void Every_glow_in_the_accent_or_the_neon_says_which_so_its_colour_follows()
+	public void Every_glow_in_the_accent_or_the_neon_says_which_so_its_color_follows()
 	{
 		var checkedGlows = 0;
 		foreach (var file in AppXamlFiles())
 		{
 			foreach (var shadow in XDocument.Load(file).Descendants().Where(e => e.Name.LocalName == "Effects.Shadow"))
 			{
-				var colour = shadow.Elements().Select(e => (string?)e.Attribute("Color")).FirstOrDefault() ?? "";
-				var want = colour.Contains("NixieAccentColor") ? "Accent" : colour.Contains("GlassNeonGlowColor") ? "Neon" : null;
+				var color = shadow.Elements().Select(e => (string?)e.Attribute("Color")).FirstOrDefault() ?? "";
+				var want = color.Contains("NixieAccentColor") ? "Accent" : color.Contains("GlassNeonGlowColor") ? "Neon" : null;
 				if (want is null)
 				{
 					continue;
@@ -495,14 +495,14 @@ public sealed class AccentXamlTests
 	}
 
 	[Fact]
-	public void Glass_xaml_draws_the_themes_own_swatch_in_the_accents_own_colour_and_the_system_one_in_high_contrast()
+	public void Glass_xaml_draws_the_themes_own_swatch_in_the_accents_own_color_and_the_system_one_in_high_contrast()
 	{
 		var glass = Xaml("Styles", "Glass.xaml");
 		foreach (var side in new[] { "Dark", "Light" })
 		{
 			var d = ThemeDictionary(glass, side);
-			string? Colour(string key) => (string?)d.Elements().Single(e => Key(e) == key).Attribute("Color");
-			Assert.Equal(Colour("NixieAccentBrush"), Colour("NixieThemeOwnAccentBrush"));
+			string? Color(string key) => (string?)d.Elements().Single(e => Key(e) == key).Attribute("Color");
+			Assert.Equal(Color("NixieAccentBrush"), Color("NixieThemeOwnAccentBrush"));
 		}
 
 		var hc = ThemeDictionary(glass, "HighContrast");
@@ -546,7 +546,7 @@ public sealed class AccentXamlTests
 	}
 
 	[Fact]
-	public void NixieTheme_leaves_the_accent_brushes_to_AccentTheme_so_a_glass_change_keeps_the_chosen_colour()
+	public void NixieTheme_leaves_the_accent_brushes_to_AccentTheme_so_a_glass_change_keeps_the_chosen_color()
 	{
 		Assert.DoesNotMatch(new Regex(@"Solid\(""NixieAccent"), Code("Services", "NixieTheme.cs"));
 	}
@@ -572,7 +572,7 @@ public sealed class AccentXamlTests
 		Assert.Contains(accent.Descendants(), e => e.Name.LocalName == "AccentPicker");
 		var list = Xaml("Controls", "AccentPicker.xaml").Descendants().Single(e => e.Name.LocalName == "GridView");
 		Assert.Equal("Accent color", (string?)list.Attribute("AutomationProperties.Name"));
-		// as the theme picker: the arrows move, Space or Enter picks (a focus alone never changes the colour)
+		// as the theme picker: the arrows move, Space or Enter picks (a focus alone never changes the color)
 		Assert.Equal("False", (string?)list.Attribute("SingleSelectionFollowsFocus"));
 	}
 
@@ -593,7 +593,7 @@ public sealed class AccentXamlTests
 	}
 
 	[Fact]
-	public void Drive_ins_seek_tube_is_the_chosen_accents_fill_on_light_and_the_system_colour_in_high_contrast()
+	public void Drive_ins_seek_tube_is_the_chosen_accents_fill_on_light_and_the_system_color_in_high_contrast()
 	{
 		var amber = AccentPalette.Build(AccentChoices.Find("Amber").Color!.Value, light: true);
 		var light = NeonUnderline.Layers(true, false, default, amber);
@@ -657,7 +657,7 @@ public sealed class AccentXamlTests
 	}
 
 	[Fact]
-	public void Only_the_themes_own_option_is_drawn_from_the_theme_and_the_swatches_from_their_colour()
+	public void Only_the_themes_own_option_is_drawn_from_the_theme_and_the_swatches_from_their_color()
 	{
 		var vm = new AccentPickerViewModel(_ => { }, () => AccentChoices.ThemeOwn, () => "Classic");
 		Assert.Equal(Microsoft.UI.Xaml.Visibility.Visible, vm.Options[0].ThemeOwnVisibility);

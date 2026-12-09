@@ -4,7 +4,7 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace FluentFin.Controls;
 
-/// <summary>Nixie 1.13: the accent colour swatches (AccentPicker.xaml) over an <see cref="AccentPickerViewModel"/>.</summary>
+/// <summary>Nixie 1.13: the accent color swatches (AccentPicker.xaml) over an <see cref="AccentPickerViewModel"/>.</summary>
 public sealed partial class AccentPicker : UserControl
 {
 	public AccentPicker()

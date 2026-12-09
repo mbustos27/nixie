@@ -4,12 +4,12 @@ namespace FluentFin.Core.Tests;
 
 /// <summary>
 /// 1.13: the nine choices of Settings &gt; Appearance &gt; Accent color, pinned. Nixie for TV offers the same nine and the
-/// settings keep the ids, so a rename, a new swatch, a moved one or a changed colour fails here first. The ramp and roles each
+/// settings keep the ids, so a rename, a new swatch, a moved one or a changed color fails here first. The ramp and roles each
 /// swatch gives a theme are AccentColorTests'.
 /// </summary>
 public sealed class AccentChoicesTests
 {
-	// the owner's list (1.13's brief): the theme's own, then these eight in this order, in these colours
+	// the owner's list (1.13's brief): the theme's own, then these eight in this order, in these colors
 	private static readonly (string Id, string Name, byte R, byte G, byte B)[] Swatches =
 	[
 		("Red", "Red", 0xE5, 0x48, 0x4D),
@@ -34,7 +34,7 @@ public sealed class AccentChoicesTests
 	}
 
 	[Fact]
-	public void The_eight_swatches_are_pinned_in_order_with_their_ids_names_and_exact_colours()
+	public void The_eight_swatches_are_pinned_in_order_with_their_ids_names_and_exact_colors()
 	{
 		Assert.Equal(Swatches.Length, AccentChoices.Swatches.Count);
 		for (var i = 0; i < Swatches.Length; i++)
@@ -52,7 +52,7 @@ public sealed class AccentChoicesTests
 	}
 
 	[Fact]
-	public void The_ids_and_the_colours_are_all_different()
+	public void The_ids_and_the_colors_are_all_different()
 	{
 		Assert.Equal(AccentChoices.All.Count, AccentChoices.All.Select(c => c.Id.ToUpperInvariant()).Distinct().Count());
 		Assert.Equal(AccentChoices.Swatches.Count, AccentChoices.Swatches.Select(c => c.Color).Distinct().Count());

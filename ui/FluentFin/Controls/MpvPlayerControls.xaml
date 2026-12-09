@@ -87,7 +87,7 @@
         <x:Double x:Key="TimecodeGlowOpacity">0.35</x:Double>
         <x:Double x:Key="TimecodeGlowBlur">10</x:Double>
 
-        <!--  the seek bar: thin, rounded, the accent as its fill (1.13: NixieAccentBrush itself, as Play, so Accent color recolours it in place)  -->
+        <!--  the seek bar: thin, rounded, the accent as its fill (1.13: NixieAccentBrush itself, as Play, so Accent color recolors it in place)  -->
         <SolidColorBrush x:Key="SliderTrackFill" Color="#4DFFFFFF" />
         <SolidColorBrush x:Key="SliderTrackFillPointerOver" Color="#66FFFFFF" />
         <SolidColorBrush x:Key="SliderTrackFillPressed" Color="#66FFFFFF" />

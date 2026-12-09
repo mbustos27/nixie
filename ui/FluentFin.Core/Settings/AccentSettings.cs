@@ -8,7 +8,7 @@ namespace FluentFin.Core.Settings;
 /// 1.13: Settings &gt; Appearance &gt; Accent color, kept on this PC in the local settings, one choice per layout theme: each
 /// theme remembers its own (<c>AccentDriveIn</c>, <c>AccentCinematic</c>, ...), so switching theme shows that theme's choice.
 /// The value is the choice's id (<see cref="AccentChoices"/>); nothing saved, or an id no choice has, is the theme's own.
-/// Reading never writes (a theme that was never given a colour stays unsaved).
+/// Reading never writes (a theme that was never given a color stays unsaved).
 /// </summary>
 public static class AccentSettings
 {

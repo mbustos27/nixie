@@ -1,7 +1,7 @@
 """Nixie 1.13: writes ui/FluentFin/Styles/Accent.xaml from WinUI's generic.xaml and App.xaml's accent ramp.
 
 Accent.xaml holds WinUI's accent brushes as the app's own, so Settings > Appearance > Accent color (Services/AccentTheme.cs)
-can recolour them in place. Run it after a WinUI update (AccentXamlTests fails with "regenerate it" when generic.xaml has an
+can recolor them in place. Run it after a WinUI update (AccentXamlTests fails with "regenerate it" when generic.xaml has an
 accent brush Accent.xaml lacks):
 
     python tools/accent/gen_accent_xaml.py <generic.xaml> [--check]
@@ -44,29 +44,29 @@ def side(generic, generic_side, app_side):
             om = re.search(r'Opacity="([\d.]+)"', m.group(2))
             bases.append((m.group(1), steps[cm.group(1)], om.group(1) if om else None))
     # the gradients with an accent stop (a focused text box's underline: TextControlElevationBorderFocusedBrush), each stop's
-    # colour written out: the accent's as App.xaml's ramp has it, the others as the same generic.xaml dictionary has them
+    # color written out: the accent's as App.xaml's ramp has it, the others as the same generic.xaml dictionary has them
     gradients = []
     for m in re.finditer(r'<LinearGradientBrush x:Key="(\w+)"[^>]*>.*?</LinearGradientBrush>', body, re.S):
         if 'SystemAccentColor' not in m.group(0):
             continue
 
-        def colour(ref):
+        def color(ref):
             name = ref.group(2)
             if name in steps:
                 return steps[name]
             found = re.search(r'<Color x:Key="%s">(#[0-9A-Fa-f]{6,8})</Color>' % name, body)
             if not found:
-                sys.exit(f'{m.group(1)}: no colour for {name} in generic.xaml\'s {generic_side}')
+                sys.exit(f'{m.group(1)}: no color for {name} in generic.xaml\'s {generic_side}')
             return found.group(1)
 
-        text = re.sub(r'\{(ThemeResource|StaticResource) (\w+)\}', colour, m.group(0))
+        text = re.sub(r'\{(ThemeResource|StaticResource) (\w+)\}', color, m.group(0))
         lines = text.split('\n')
         indent = min(len(l) - len(l.lstrip()) for l in lines[1:] if l.strip())
         lines = [lines[0].strip()] + [l[indent:].rstrip() if l.strip() else '' for l in lines[1:]]
         gradients.append((m.group(1), lines))
-    # every control key that aliases one (at any depth), as a brush of its own with that brush's colour and opacity: no
+    # every control key that aliases one (at any depth), as a brush of its own with that brush's color and opacity: no
     # StaticResource here, as WinUI resolves an alias of a theme dictionary against the theme shown when it is first read (the
-    # other side's aliases came out in this side's colours: 1.13's log)
+    # other side's aliases came out in this side's colors: 1.13's log)
     known = {k: ('solid', c, o) for k, c, o in bases}
     known.update({k: ('gradient', lines, None) for k, lines in gradients})
     aliases = re.findall(r'<StaticResource x:Key="(\w+)" ResourceKey="(\w+)"', body)
@@ -95,10 +95,10 @@ def high_contrast(generic, keys):
         seen.add(k)
         if k not in entries:
             sys.exit(f'generic.xaml has no high contrast value for {k}')
-        # the two WinUI gives the accent ramp's SystemAccentColor: the system's highlight (never a colour of the theme's)
+        # the two WinUI gives the accent ramp's SystemAccentColor: the system's highlight (never a color of the theme's)
         e = entries[k].replace('{ThemeResource SystemAccentColor}', '{ThemeResource SystemColorHighlightColor}')
         # a gradient (the focused underline): high contrast draws a text box's focused border in SystemControlHighlightAccentBrush
-        # (generic.xaml's TextControlBorderBrushFocused there), all of it the user's highlight colour
+        # (generic.xaml's TextControlBorderBrushFocused there), all of it the user's highlight color
         if e.startswith('<LinearGradientBrush'):
             e = f'<StaticResource x:Key="{k}" ResourceKey="SystemControlHighlightAccentBrush" />'
         out.append(e)
@@ -142,18 +142,18 @@ def main():
         '<?xml version="1.0" encoding="utf-8" ?>',
         '<!--',
         "    Nixie 1.13: the accent of WinUI's own controls (toggle switches, links, combo boxes, sliders, check boxes, progress rings,",
-        "    selection), as brushes the app owns, so Settings > Appearance > Accent color can recolour them in place (AccentTheme). WinUI's",
+        "    selection), as brushes the app owns, so Settings > Appearance > Accent color can recolor them in place (AccentTheme). WinUI's",
         f"    generic.xaml (Microsoft.WindowsAppSDK.WinUI {version}) fills each from a SystemAccentColor step through a brush of its own and",
-        "    aliases its control keys to those with StaticResource, which resolves inside generic.xaml: overriding the colours alone",
+        "    aliases its control keys to those with StaticResource, which resolves inside generic.xaml: overriding the colors alone",
         "    reaches no control already drawn, and writing a theme dictionary's entry at run time breaks RequestedTheme=\"Dark\" parts of",
         "    a light window (GlassSolidInPlaceTests). So: every SolidColorBrush of generic.xaml's Dark (\"Default\") and Light dictionaries",
-        "    that takes its colour from a SystemAccentColor step, with that step's colour as App.xaml's ramp has it today (so the theme's",
-        "    own look is unchanged), every gradient with such a stop (a focused text box's underline) with its stops' colours written",
-        "    out, and every control key that aliases one of them, as a brush of its own in the same colour and opacity (no",
+        "    that takes its color from a SystemAccentColor step, with that step's color as App.xaml's ramp has it today (so the theme's",
+        "    own look is unchanged), every gradient with such a stop (a focused text box's underline) with its stops' colors written",
+        "    out, and every control key that aliases one of them, as a brush of its own in the same color and opacity (no",
         "    StaticResource: an alias in a theme dictionary resolves against the theme shown when it is first read, so the other",
-        "    side's came out in this side's colours). Merged in App.xaml right after XamlControlsResources, so the app's own",
+        "    side's came out in this side's colors). Merged in App.xaml right after XamlControlsResources, so the app's own",
         "    dictionaries (merged after it) still win for any key they define.",
-        "    Its HighContrast dictionary is generic.xaml's own for the same keys (system colours; never recoloured; a gradient is",
+        "    Its HighContrast dictionary is generic.xaml's own for the same keys (system colors; never recolored; a gradient is",
         "    the focused border high contrast draws), and it has no Default dictionary.",
         "    Generated by tools/accent/gen_accent_xaml.py from generic.xaml; AccentXamlTests checks it against App.xaml's ramp.",
         '-->',
@@ -171,10 +171,10 @@ def main():
         lines.append(f"            <!--  the brushes (each: the ramp step generic.xaml gives it, in {name})  -->")
         for key, color, opacity in bases:
             lines.append(f'            <SolidColorBrush x:Key="{key}" Color="{color}"' + (f' Opacity="{opacity}"' if opacity else '') + ' />')
-        lines.append("            <!--  the gradients with an accent stop (a focused text box's underline), every stop's colour written out  -->")
+        lines.append("            <!--  the gradients with an accent stop (a focused text box's underline), every stop's color written out  -->")
         for key, body in gradients:
             lines += gradient(key, body)
-        lines.append('            <!--  the control keys that alias them, each a brush of its own in its colour (the comment: the one it aliases)  -->')
+        lines.append('            <!--  the control keys that alias them, each a brush of its own in its color (the comment: the one it aliases)  -->')
         for k, r, kind, value, opacity in chosen:
             if kind == 'gradient':
                 lines += gradient(k, value, r)
@@ -183,8 +183,8 @@ def main():
         lines.append('        </ResourceDictionary>')
     lines += [
         '        <!--',
-        "            high contrast: WinUI's own values (generic.xaml's HighContrast), so the system colours win here too; but for the two",
-        "            WinUI gives the accent ramp's SystemAccentColor, which are the highlight colour here (never a colour of the theme's)",
+        "            high contrast: WinUI's own values (generic.xaml's HighContrast), so the system colors win here too; but for the two",
+        "            WinUI gives the accent ramp's SystemAccentColor, which are the highlight color here (never a color of the theme's)",
         '        -->',
         '        <ResourceDictionary x:Key="HighContrast">',
     ]
