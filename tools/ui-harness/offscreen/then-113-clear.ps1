@@ -1,0 +1,138 @@
+# Nixie 1.13, the clear stream: what a viewer reads, in the current NIXIE_LAYOUT theme, with the once-only hints and offers
+# asked for (a harness run has none: prepare.ps1's HintsDone) and the two keyless lists on (the run line is under the guard
+# below: a dev build sends them to the fake server, OutsideHubFactory; a release package would ask the real hosts, so the gate's
+# entry is Dev and this script stops at once unless the app's log says the fake server takes them).
+# Covers: Home's hints one at a time, each with an X: "Getting around" closed by its X (and only closed: still Home, the next one
+# waits for the next visit); "Franchise names and awards are on" with Turn off (both lookups off in the settings file, still
+# Home); neither comes back. The Collections page: the line under Made by Nixie (where it is made, what Saved means); the trending
+# offer with its two buttons, closed by its X (still Collections, nothing turned on), and away after leaving and coming back.
+# Shots <tag>-<name>-1920.png. Dot-sourced by drive.ps1: every name here starts with c113.
+
+$c113Tag = if ($env:SG_SHOT_TAG) { $env:SG_SHOT_TAG } elseif ($env:NIXIE_LAYOUT) { 'clear-' + $env:NIXIE_LAYOUT.ToLowerInvariant() } else { 'clear-classic' }
+$c113Settings = Join-Path $DataDir 'LocalSettings.json'
+
+function C113-Setting([string]$Name) {
+    try { (Get-Content -LiteralPath $c113Settings -Raw | ConvertFrom-Json).$Name } catch { $null }
+}
+
+# the X of an InfoBar found by its x:Name (never a search for "Close" across the window: the caption button has that name too)
+function C113-CloseOf([string]$BarId) {
+    $bar = Find-Ui -Id $BarId
+    if (-not $bar) { return $null }
+    $cond = New-Object System.Windows.Automation.AndCondition(
+        (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, 'Close')),
+        (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)))
+    $bar.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $cond)
+}
+
+# the page the top bar has lit (its selected entry's name), as then-topbar160.ps1 reads it
+function C113-Lit {
+    $pane = [OffscreenUi]::NavPane($script:hwnd, $script:ui.Id)
+    if (-not $pane) { return '' }
+    $tabs = $pane.FindAll([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::TabItem)))
+    @($tabs | Where-Object { $sp = $null; -not $_.Current.IsOffscreen -and $_.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$sp) -and $sp.Current.IsSelected } | ForEach-Object { $_.Current.Name }) -join ','
+}
+
+# ---- the guard (BH-170-q1): the app's outside requests go to the fake server; else nothing more is done ---------------------
+$c113Log = Get-ChildItem -LiteralPath (Join-Path $DataDir 'Logs') -Filter 'log*.txt' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1
+$c113Fake = $c113Log -and (Select-String -LiteralPath $c113Log.FullName -Pattern '\[outside\] harness run: every outside source goes to "?http://127\.0\.0\.1:' -Quiet)
+Check "clear ($c113Tag): the app sends its outside requests to the fake server" ([bool]$c113Fake) $(if ($c113Log) { $c113Log.Name } else { 'no app log' })
+if (-not $c113Fake) { return }
+# Run, once the guard holds (tools\gate\manifest\clear113.psd1):
+#   $env:FAKESERVER_COLLECTIONS='1'
+#   run-offscreen.ps1 ... -Script home -Setting HintsDone=false -Setting 'QueuedHints=["home-tour","outside-on"]'
+#     -Setting HintsStarted=true -Setting LookUpTmdbExports=true -Setting LookUpWikidata=true -Then offscreen\then-113-clear.ps1
+[OffscreenUi]::Resize($script:hwnd, $script:ui.Id, 1920, 1080)
+Start-Sleep -Milliseconds 800
+
+# ---- Home: the first hint, then its X -------------------------------------------------------------------------------------
+$c113Tour = Wait-Ui -Id 'HintBar' -Seconds 20
+$c113Title = Wait-Ui -Name 'Getting around' -Type 'Text' -Seconds 5
+$c113TourSaid = Wait-Ui -Name 'The top bar has Home' -Contains -Type 'Text' -OffscreenToo -Seconds 5
+Check "clear ($c113Tag): the first Home says Getting around, with the top bar's pages" ($c113Tour -and $c113Title -and $c113TourSaid) "bar $([bool]$c113Tour), title $([bool]$c113Title), message $([bool]$c113TourSaid)"
+$c113X = C113-CloseOf 'HintBar'
+Check "clear ($c113Tag): the hint has an X" ([bool]$c113X) ''
+Shot "$c113Tag-home-tour-1920"
+if ($c113X) {
+    [void](Invoke-Element $c113X)
+    $c113Gone = Wait-Until { if (-not (Find-Ui -Name 'Getting around' -Type 'Text')) { $true } } -Seconds 5 -PollMs 150
+    Check "clear ($c113Tag): its X closes it" ([bool]$c113Gone) ''
+    Start-Sleep -Milliseconds 600
+    Check "clear ($c113Tag): and only closes it (still Home, no other hint pushed in its place)" ((C113-Lit) -eq 'Home') "lit: $(C113-Lit)"
+    Check "clear ($c113Tag): the next hint waits for the next visit" (-not (Find-Ui -Name 'Franchise names and awards are on' -Type 'Text')) ''
+    $c113Seen = Wait-Until { $s = C113-Setting 'SeenHints'; if (@($s) -contains 'home-tour') { $true } } -Seconds 5 -PollMs 250
+    Check "clear ($c113Tag): Getting around is kept as seen" ([bool]$c113Seen) "$(C113-Setting 'SeenHints' | ConvertTo-Json -Compress)"
+}
+
+# ---- Collections: the line under Made by Nixie, and the trending offer under it ---------------------------------------------
+Open-Nav 'Collections'
+$c113Line = Wait-Ui -Id 'MadeByNixieSource' -Type 'Text' -OffscreenToo -Seconds 60
+Check "clear ($c113Tag): under Made by Nixie, a line says where it is made" ($c113Line -and $c113Line.Current.Name -like 'Made on this PC from the server*') $(if ($c113Line) { $c113Line.Current.Name } else { 'no line' })
+Check "clear ($c113Tag): no hint on another page" (-not (Find-Ui -Name 'Franchise names and awards are on' -Type 'Text') -and -not (Find-Ui -Name 'Getting around' -Type 'Text')) ''
+# the offer sits under the heading (below the server's rows, out of view on arrival): Tab from the page's first tile (the arrival's
+# keyboard) reaches its first button and brings it whole into view
+$c113Trakt = Wait-Ui -Name 'Turn on Trakt' -Type 'Button' -OffscreenToo -Seconds 10
+$c113Tmdb = Find-Ui -Name 'Turn on TMDb trending' -Type 'Button' -OffscreenToo
+Check "clear ($c113Tag): Collections offers the trending rows, Trakt and TMDb, one click each" ($c113Trakt -and $c113Tmdb) "Trakt $([bool]$c113Trakt), TMDb $([bool]$c113Tmdb)"
+function C113-Focus { $x = [string][OffscreenUi]::Focused($script:hwnd, $script:ui.Id); if ($x) { $x | ConvertFrom-Json } }
+[void](Wait-Until { $x = C113-Focus; if ($x -and $x.name -like '*, collection*') { $true } } -Seconds 8 -PollMs 200)   # the arrival's tile
+Start-Sleep -Milliseconds 500
+$c113Tabs = 0
+while ($c113Tabs -lt 25 -and (C113-Focus).name -ne 'Turn on Trakt') { Key 0x09; $c113Tabs++; Start-Sleep -Milliseconds 300 }
+Check "clear ($c113Tag): Tab reaches the offer's first button from the page's first tile" ((C113-Focus).name -eq 'Turn on Trakt') "$c113Tabs Tab(s), focus on $((C113-Focus).name)"
+Start-Sleep -Milliseconds 900
+$c113Bar = Find-Ui -Id 'TrendingOfferBar'
+$c113LineNow = Find-Ui -Id 'MadeByNixieSource' -Type 'Text'
+$c113Win = [System.Windows.Automation.AutomationElement]::FromHandle($script:hwnd).Current.BoundingRectangle
+$c113R = if ($c113Bar) { [OffscreenUi]::RectOf($c113Bar) }
+# UI Automation clips a bounding box to what is drawn: a bar cut by the window's edge is short (26 px when it was)
+$c113In = $c113R -and $c113LineNow -and (Find-Ui -Name 'Turn on Trakt' -Type 'Button') -and $c113R.Height -ge 80 -and $c113R.Top -ge [OffscreenUi]::RectOf($c113LineNow).Bottom - 1 -and $c113R.Bottom -le $c113Win.Bottom - 8
+Check "clear ($c113Tag): and brings it whole into view, under the line" ([bool]$c113In) $(if ($c113R) { "bar $c113R, line $(if ($c113LineNow) { [OffscreenUi]::RectOf($c113LineNow) } else { 'not drawn' }), window $c113Win" } else { 'no bar drawn' })Check "clear ($c113Tag): the offer says what is sent" ([bool](Find-Ui -Name 'your account, the server and what you watch are never sent' -Contains -Type 'Text' -OffscreenToo)) ''
+Shot "$c113Tag-collections-offer-1920"
+$c113OX = Wait-Until { C113-CloseOf 'TrendingOfferBar' } -Seconds 3 -PollMs 150
+Check "clear ($c113Tag): the offer has an X" ([bool]$c113OX) ''
+if ($c113OX) {
+    [void](Invoke-Element $c113OX)
+    $c113OGone = Wait-Until { if (-not (Find-Ui -Name 'Turn on Trakt' -Type 'Button' -OffscreenToo) -and -not (Find-Ui -Name 'Turn on TMDb trending' -Type 'Button' -OffscreenToo)) { $true } } -Seconds 5 -PollMs 150
+    Check "clear ($c113Tag): its X closes it" ([bool]$c113OGone) ''
+    Start-Sleep -Milliseconds 800
+    Check "clear ($c113Tag): and turns nothing on, and stays on Collections" ((C113-Setting 'LookUpTrakt') -ne $true -and (C113-Setting 'LookUpTmdbTrending') -ne $true -and (Find-Ui -Id 'MadeByNixieSource' -Type 'Text' -OffscreenToo)) "Trakt $(C113-Setting 'LookUpTrakt'), TMDb trending $(C113-Setting 'LookUpTmdbTrending')"
+    Shot "$c113Tag-collections-closed-1920"
+}
+
+# ---- Home again: the second hint, and Turn off ------------------------------------------------------------------------------
+Open-Nav 'Home'
+# the title and the message (the bar's message is drawn a moment after its title)
+$c113Outside = Wait-Ui -Name 'Franchise names and awards are on' -Type 'Text' -Seconds 20
+$c113Said = Wait-Ui -Name 'Nothing about you or this server is sent' -Contains -Type 'Text' -OffscreenToo -Seconds 5
+Check "clear ($c113Tag): the next Home says franchise names and awards are on, and that nothing about you is sent" ($c113Outside -and $c113Said) "title $([bool]$c113Outside), message $([bool]$c113Said)"
+$c113Off = Find-Ui -Name 'Turn off' -Type 'Button'
+$c113HX = Wait-Until { C113-CloseOf 'HintBar' } -Seconds 3 -PollMs 150
+Check "clear ($c113Tag): with Turn off and an X" ($c113Off -and $c113HX) "Turn off $([bool]$c113Off), X $([bool]$c113HX)"
+Shot "$c113Tag-home-outside-1920"
+if ($c113Off) {
+    [void](Invoke-Element $c113Off)
+    $c113Both = Wait-Until { if ((C113-Setting 'LookUpTmdbExports') -eq $false -and (C113-Setting 'LookUpWikidata') -eq $false) { $true } } -Seconds 8 -PollMs 250
+    Check "clear ($c113Tag): Turn off turns both lookups off" ([bool]$c113Both) "TMDb exports $(C113-Setting 'LookUpTmdbExports'), Wikidata $(C113-Setting 'LookUpWikidata')"
+    Check "clear ($c113Tag): and the hint goes, still on Home" (-not (Find-Ui -Name 'Franchise names and awards are on' -Type 'Text') -and (C113-Lit) -eq 'Home') "lit: $(C113-Lit)"
+}
+
+# ---- neither comes back, nor the offer ------------------------------------------------------------------------------------
+Open-Nav 'Collections'
+[void](Wait-Ui -Id 'MadeByNixieSource' -Type 'Text' -OffscreenToo -Seconds 30)
+Start-Sleep -Milliseconds 800
+Check "clear ($c113Tag): the trending offer stays away after its X" (-not (Find-Ui -Name 'Turn on Trakt' -Type 'Button' -OffscreenToo) -and -not (Find-Ui -Name 'Trending rows' -Type 'Text' -OffscreenToo)) ''
+Open-Nav 'Home'
+Start-Sleep -Milliseconds 1500
+Check "clear ($c113Tag): no hint comes back on Home" (-not (Find-Ui -Name 'Turn off' -Type 'Button') -and -not (Find-Ui -Name 'Getting around' -Type 'Text') -and -not (Find-Ui -Name 'Franchise names and awards are on' -Type 'Text')) ''
+Shot "$c113Tag-home-after-1920"
+
+# ---- the Journal: called so in the account menu and on its page (it said Diary) ---------------------------------------------
+$c113Journal = $true
+try { Open-Nav 'Journal' } catch { $c113Journal = $false; Say "clear: the account menu has no Journal: $($_.Exception.Message)" }
+$c113Head = if ($c113Journal) { Wait-Ui -Name 'Journal' -Type 'Text' -Seconds 15 }
+Check "clear ($c113Tag): the account menu's Journal opens the page headed Journal" ($c113Journal -and [bool]$c113Head) ''
+Start-Sleep -Milliseconds 800
+$c113Diary = Find-Ui -Name 'Diary' -Contains -OffscreenToo
+Check "clear ($c113Tag): no Diary anywhere on it" (-not $c113Diary) $(if ($c113Diary) { "'$($c113Diary.Current.Name)' ($($c113Diary.Current.ControlType.ProgrammaticName), id '$($c113Diary.Current.AutomationId)', $($c113Diary.Current.ClassName))" })
+Shot "$c113Tag-journal-1920"
