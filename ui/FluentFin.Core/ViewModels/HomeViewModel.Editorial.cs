@@ -161,9 +161,10 @@ public static class EditorialHome
 		var resuming = continueItems.ToList();
 		var next = nextUp.ToList();
 		var first = Math.Max(0, lines - Math.Min(NextShown, next.Count));
+		// 1.12.3: Silo's Continue Watching row holds next episodes too: an entry resumes only what has a resume point
 		foreach (var item in resuming.Take(first))
 		{
-			Add(item, resume: true);
+			Add(item, resume: ContinueWatchingRules.IsUnderWay(item.Dto));
 		}
 
 		foreach (var item in next.Take(NextShown))
@@ -173,7 +174,7 @@ public static class EditorialHome
 
 		foreach (var item in resuming.Skip(first))
 		{
-			Add(item, resume: true);
+			Add(item, resume: ContinueWatchingRules.IsUnderWay(item.Dto));
 		}
 
 		foreach (var item in next.Skip(NextShown))

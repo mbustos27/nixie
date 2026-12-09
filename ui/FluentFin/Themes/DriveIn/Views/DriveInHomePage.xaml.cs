@@ -187,7 +187,7 @@ public sealed partial class DriveInHomePage : Page
 		}
 
 		DriveInHome.Sync(ContinueShown, DriveInHome.ContinueRow(ViewModel.ContinueItems, x => x.Id, features));
-		DriveInRows.SetSubtitle(ContinueRow, DriveInHome.InProgressText(ViewModel.ContinueItems.Count));
+		DriveInRows.SetSubtitle(ContinueRow, DriveInHome.InProgressText(ViewModel.ContinueItems.Count(x => ContinueWatchingRules.IsUnderWay(x.Dto)))); // 1.12.3
 		// 1.7.3: the sign's entries and its link's count from one list, the one the link opens (Next Up)
 		Sign.IsNextUpKnown = ComingUpSign.KnowsNextUp(ViewModel.IsNextUpLoading, ViewModel.State.Status, ViewModel.State.HasProblem);
 		Sign.Items = ViewModel.DriveInUpNext();

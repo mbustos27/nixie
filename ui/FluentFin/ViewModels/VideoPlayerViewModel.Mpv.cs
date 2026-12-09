@@ -892,6 +892,16 @@ public partial class VideoPlayerViewModel
 		}
 
 		logger.LogInformation("Remote control: {Command}", command.Name);
+		// Nixie 1.12.4 (hotfix): the play or pause line, as for the player's own (the state a toggle asks is the backend's last, flipped)
+		if (PlayPauses.RemoteAsks(command.Name, mpvPlayback.Backend.LastState is { } last ? last.State == Bridge.States.Paused : null) is { } paused)
+		{
+			logger.LogInformation("[player] {What}", PlayPauses.Asked(paused, PlayPauseSource.Remote));
+		}
+		else if (command.Name == Bridge.Commands.TogglePause)
+		{
+			logger.LogInformation("[player] {What}", "play or pause asked by remote");
+		}
+
 		await SendMpv(generation, command.Name, command.Args);
 	}
 
@@ -1017,6 +1027,8 @@ public partial class VideoPlayerViewModel
 		Query = (command, args) => mpvPlayback.QueryIfCurrentAsync(generation, command, args),
 		AppVersionText = Core.AppVersion.Current,
 		// end 1.6 player
+		// Nixie 1.12.4 (hotfix): a line per play or pause, what asked for it and the state asked for (no titles, no names)
+		PlayPauseLog = text => logger.LogInformation("[player] {What}", text),
 		SetFullScreen = fullScreen =>
 		{
 			SetFullScreen?.Invoke(fullScreen);

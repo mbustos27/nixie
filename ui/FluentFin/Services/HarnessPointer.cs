@@ -235,7 +235,8 @@ public static class HarnessPointer
 				case Kind.DoubleClick:
 					await Click(hit, at, content, second: false);
 					await Task.Delay(90);
-					await Click(hit, at, content, second: true);
+					// Nixie 1.12.4: each press is hit-tested again, as WinUI does: the first click can bring the bars under the second
+					await Click(VisualTreeHelper.FindElementsInHostCoordinates(at, content).FirstOrDefault() ?? hit, at, content, second: true);
 					break;
 				case Kind.Drag:
 					await Drag(hit, at, new Windows.Foundation.Point(clientTo.X / scale, clientTo.Y / scale), content);
@@ -272,6 +273,7 @@ public static class HarnessPointer
 		var target = PressTarget(hit);
 		// 1.12.2 (focusclick): what the press went to, for a check that a click reached its control and not the video under it
 		Log().LogInformation("[harness] the press goes to {Target}", target is null ? $"no control ({Describe(hit)})" : Describe(target));
+		player?.HarnessPointerPressed(at); // Nixie 1.12.4: the player's press handler, as a real press reaches it
 		FocusOnPress(target);
 		var seek = player is not null && target is Slider { Name: MpvPlayerKeys.SeekBarName } slider ? slider : null;
 		if (seek is not null)
@@ -281,6 +283,9 @@ public static class HarnessPointer
 		}
 
 		await Task.Delay(40);
+		// Nixie 1.12.4's review: the press ends before the button's click, the order a button that lets go of its capture
+		// first gives (the player's PointerCaptureLost, then Click): its click must still be the pointer's
+		player?.PointerEnded();
 		if (seek is not null)
 		{
 			player!.SeekBarReleased();

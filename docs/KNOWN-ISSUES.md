@@ -270,6 +270,20 @@ Counting reruns: Classic 88 of 88, Drive-in 39 of 39, Cinematic 35 of 35, Editor
      comes with the bars hidden, where B shows them. Its words are stale and it holds only then. Fix: assert `ForPad`'s
      rule for the bars' state at the press, both states.
 
+## Nixie 1.12.4: one click, one play or pause
+A hotfix built from 1.12.3. A double click whose second press landed on Play/Pause (both presses on it, or the first on the
+picture, which brought the bars up under the pointer) played or paused twice, so a user's clicks seemed to do nothing. The
+second press of a double click no longer plays or pauses again, and every play or pause has its log line ("[player] pause
+asked by ..."), as has every second click it leaves alone (the gap, and the clock it was read on: the pointer's own time,
+or the app's when the pointer's is 0, goes back or is far from it). Off-screen runs drive the clicks through the dev build's
+pointer hook, so WinUI's own press, release and click order is checked by hand with a real mouse.
+
+**1.12.5** adds to the queue:
+- **Minor (review):** touch and pen use the mouse's double-click box (`SM_CXDOUBLECLK` by `SM_CYDOUBLECLK`, 4 by 4 pixels by
+  default), while Windows' double tap allows a bigger box, so two quick taps a few pixels apart on Play/Pause each play or
+  pause (as in 1.12.3) where Windows would call them a double tap (`MpvPlayerControls.PressAt`). Use the touch box for touch
+  and pen presses (`PointerDeviceType`).
+
 ## Nixie 1.12.1: posters on Silo
 Released 2026-12-05 at 3:52 AM (`b826dc5e`, tag `v1.12.1`), out of turn as a Blocker fix. The owner's first real use of
 native Silo on desktop (1.12.0, 2026-12-04 at 11:50 PM) showed almost every card blank. Their Silo hands out TMDb's and

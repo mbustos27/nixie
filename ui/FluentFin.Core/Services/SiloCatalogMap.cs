@@ -909,7 +909,9 @@ public static class SiloCatalogMap
 			var position = Double(e, "position_seconds")
 				?? (rollup is { } p && (Bool(p, "is_in_progress") == true) ? Double(p, "position_seconds") : null);
 			var duration = Double(e, "duration_seconds") ?? (rollup is { } d ? Double(d, "duration_seconds") : null) ?? runtimeSeconds;
-			if (position is > 0 && !played)
+			// 1.12.3: kept when the title is marked watched too: a title watched again (Silo keeps played, and sends the resume point it is
+			// at; a browse card leaves position_seconds out while played) is under way, and stays in Continue watching, as on Jellyfin 12
+			if (position is > 0)
 			{
 				data.PlaybackPositionTicks = TimeSpan.FromSeconds(position.Value).Ticks;
 				if (duration is > 0)
