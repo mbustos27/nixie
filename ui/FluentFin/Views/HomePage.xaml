@@ -75,6 +75,17 @@
                 x:Name="RowsPanel"
                 Margin="{x:Bind local:HomePage.RowsMargin(ViewModel.Hero), Mode=OneWay}"
                 Spacing="20">
+            <!--  Nixie 1.13 (clear): Continue watching and Up next empty: one line in their place on why (HomeViewModel.Watching.cs)  -->
+            <TextBlock
+                x:Name="WatchingNote"
+                MaxWidth="900"
+                Padding="12,0,12,0"
+                HorizontalAlignment="Left"
+                Foreground="{ThemeResource GlassTextSecondaryBrush}"
+                Style="{StaticResource BodyTextBlockStyle}"
+                Text="{x:Bind ViewModel.WatchingNote, Mode=OneWay}"
+                TextWrapping="Wrap"
+                Visibility="{x:Bind ViewModel.HasWatchingNote, Mode=OneWay}" />
             <StackPanel Padding="12,0,0,0" Visibility="{x:Bind local:HomePage.SectionVisibility(ViewModel.IsContinueLoading, ViewModel.HasContinueItems), Mode=OneWay}">
 
                 <!--  the loading state: the title and placeholder cards; the row below takes over (same slots, so nothing moves)  -->

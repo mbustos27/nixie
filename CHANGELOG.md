@@ -38,6 +38,11 @@
 - **A short award collection says why it is short:** "the server has 4 of the 10 titles Wikidata lists".
 - **A first Home says where things are:** the top bar's Home, libraries, Collections, Libraries and search, and the
   account menu's Settings and Journal. Once, with an X.
+- **Empty rows say why.** When there is nothing to continue and nothing up next, Home says so in one line where those
+  rows would be, and what brings them: a film or an episode you stop part-way through, and the next episode of a show
+  you're watching. In every theme.
+- **A sign-in that fails at start says why,** when Nixie knows: the server didn't answer within 10 seconds, it couldn't
+  be reached, it had a problem of its own, or it doesn't let your account in just now.
 
 ## 1.12.5
 

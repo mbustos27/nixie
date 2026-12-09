@@ -98,6 +98,17 @@
                     Margin="96,0,0,0"
                     Spacing="24">
 
+                    <!--  Nixie 1.13 (clear): Continue watching and Up next empty: one line in their place on why (HomeViewModel.Watching.cs)  -->
+                    <TextBlock
+                        x:Name="WatchingNote"
+                        MaxWidth="900"
+                        HorizontalAlignment="Left"
+                        Foreground="{ThemeResource GlassTextSecondaryBrush}"
+                        Style="{StaticResource BodyTextBlockStyle}"
+                        Text="{x:Bind ViewModel.WatchingNote, Mode=OneWay}"
+                        TextWrapping="Wrap"
+                        Visibility="{x:Bind ViewModel.HasWatchingNote, Mode=OneWay}" />
+
                     <!--  Continue watching: the marquee, "5 in progress", the stills with their time left in tubes  -->
                     <StackPanel x:Name="ContinueSection" Visibility="{x:Bind local:DriveInHomePage.SectionVisibility(ViewModel.IsContinueLoading, ViewModel.HasContinueItems), Mode=OneWay}">
                         <StackPanel Visibility="{x:Bind ViewModel.IsContinueLoading, Mode=OneWay}">

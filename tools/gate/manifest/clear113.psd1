@@ -21,5 +21,19 @@
             Minutes  = 8
             Fails173 = 'new in 1.13 (the clear stream): no build before it has the hints, the offer or the line'
         }
+        @{
+            # pass 2's "empty rows that say why": every theme's Home draws the line in its own place (HomeViewModel.Watching.cs)
+            Id       = 'clear113-empty-rows'
+            Class    = 4
+            Owner    = 'clear113'
+            What     = 'with Continue watching and Up next empty on the server (its rules) and R, Home says in one line in their place why they are not there, drawn whole inside the window and read whole by Narrator, with no failure said; the rules off and R again, the line goes'
+            Kind     = 'then'
+            Then     = 'tools\ui-harness\offscreen\then-113-empty.ps1'
+            Steps    = 'home'
+            Themes   = 'all'
+            Sizes    = 'none'
+            Minutes  = 6
+            Fails173 = 'new in 1.13 (the clear stream): no build before it has the line'
+        }
     )
 }

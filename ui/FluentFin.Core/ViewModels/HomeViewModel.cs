@@ -229,6 +229,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 			// and Next up empty would have said "Nothing to watch yet": both are Home not loaded
 			var nothing = ContinueItems.Count == 0 && NextUpItems.Count == 0 && RecentItems.All(x => x.IsFailed) && WatchlistItems.Count == 0; // 1.12 (B6)
 			failed |= nothing && RecentItems.Any(x => x.IsFailed);
+			WatchingAnswered(!failed && !nothing); // 1.13 (clear): the line in place of the two rows when they're empty (HomeViewModel.Watching.cs)
 			return (failed, nothing) switch
 			{
 				(true, true) => LoadMessages.CouldNotLoad("Home"),

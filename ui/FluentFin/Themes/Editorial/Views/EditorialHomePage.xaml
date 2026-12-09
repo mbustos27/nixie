@@ -391,6 +391,18 @@
                     </StackPanel>
                 </Grid>
 
+                <!--  Nixie 1.13 (clear): Up next empty: one line in its place on why (HomeViewModel.Watching.cs)  -->
+                <TextBlock
+                    x:Name="WatchingNote"
+                    MaxWidth="900"
+                    Margin="0,16,0,0"
+                    HorizontalAlignment="Left"
+                    Style="{StaticResource EditorialMetaTextBlockStyle}"
+                    Text="{x:Bind ViewModel.WatchingNote, Mode=OneWay}"
+                    TextTrimming="None"
+                    TextWrapping="Wrap"
+                    Visibility="{x:Bind ViewModel.HasWatchingNote, Mode=OneWay}" />
+
                 <!--  the hero's Details: the same panel as a poster's, under the tile  -->
                 <ec:InlineDetailsRow
                     x:Name="HeroDetails"
