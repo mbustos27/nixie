@@ -2,6 +2,7 @@ using FluentFin.Controls;
 using FluentFin.Core;
 using FluentFin.Core.ViewModels;
 using FluentFin.Services;
+using Microsoft.Extensions.Logging;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -66,6 +67,11 @@ public sealed partial class OutdoorScreen : UserControl
 			_timer.Stop();
 		};
 		SizeChanged += (_, e) => _decodeWidth = (int)Math.Clamp(Math.Round(e.NewSize.Width * (XamlRoot?.RasterizationScale ?? 1) / 160) * 160, 640, 1920);
+		// Nixie 1.12.3 (the window hunt's W-m2): the pager clear of the buttons. The screen by its name (the review round: through
+		// Words.Parent, still null in the constructor, the hook was never made, so a narrower window never moved the pager)
+		Surface.SizeChanged += (_, _) => FitPager();
+		Actions.SizeChanged += (_, _) => FitPager();
+		SlideControls.SizeChanged += (_, _) => FitPager();
 		ApplySize();
 	}
 
@@ -101,7 +107,48 @@ public sealed partial class OutdoorScreen : UserControl
 		Actions.Margin = new Thickness(0, wide ? 22 : 16, 0, 0);
 		OverviewText.Visibility = wide && OverviewText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 		FavoriteButton.Visibility = wide ? Visibility.Visible : Visibility.Collapsed;
-		SlideControls.Margin = wide ? new Thickness(0, 0, 20, 22) : new Thickness(0, 0, 12, 14);
+		_pagerMargin = wide ? new Thickness(0, 0, 20, 22) : new Thickness(0, 0, 12, 14);
+		SlideControls.Margin = _pagerMargin;
+		SlideControls.VerticalAlignment = VerticalAlignment.Bottom;
+		FitPager();
+	}
+
+	/// <summary>The pager's margin at the screen's bottom right corner, as <see cref="ApplySize"/> sets it.</summary>
+	private Thickness _pagerMargin = new(0, 0, 20, 22);
+
+	/// <summary>The pager at the top right corner, as last logged.</summary>
+	private bool _pagerTop;
+
+	/// <summary>
+	/// Nixie 1.12.3 (the window hunt's W-m2): at 500 px the pager lay over the time left and More info. When the buttons would reach
+	/// it (HeroLayout.PagerBelow), it goes to the screen's top right corner, where the kicker was (the kicker hides). Not under the
+	/// buttons, as in the other heroes (the review round of wip/1122-window): the screen is short (226 high at 500 px) and its words
+	/// fill it, so raised over the pager they had no room and stayed where they were, the pager still over More info.
+	/// </summary>
+	private void FitPager()
+	{
+		if (App.IsClosing)
+		{
+			return;
+		}
+
+		var pager = SlideControls.Visibility == Visibility.Visible ? SlideControls.ActualWidth : 0;
+		var top = HeroLayout.PagerBelow(Surface.ActualWidth, Words.Margin.Left, Actions.ActualWidth, pager, _pagerMargin.Right);
+		if (top != _pagerTop)
+		{
+			_pagerTop = top;
+			App.GetService<ILogger<OutdoorScreen>>().LogInformation("[home] Drive-in's pager at the screen's {Corner} corner (the screen {Screen:0} wide, its buttons {Buttons:0}, the pager {Pager:0})",
+				top ? "top right" : "bottom right", Surface.ActualWidth, Actions.ActualWidth, pager);
+		}
+
+		var margin = top ? new Thickness(0, _pagerMargin.Bottom, _pagerMargin.Right, 0) : _pagerMargin;
+		if (SlideControls.Margin != margin)
+		{
+			SlideControls.Margin = margin;
+		}
+
+		SlideControls.VerticalAlignment = top ? VerticalAlignment.Top : VerticalAlignment.Bottom;
+		Kicker.Visibility = top ? Visibility.Collapsed : Visibility.Visible;
 	}
 
 	private void ApplyHighContrast()

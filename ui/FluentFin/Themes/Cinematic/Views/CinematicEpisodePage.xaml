@@ -148,7 +148,7 @@
                             </ctk:Case>
                             <ctk:Case IsDefault="True">
                                 <ComboBox
-                                    MinWidth="360"
+                                    MinWidth="200"
                                     MaxWidth="720"
                                     HorizontalAlignment="Left"
                                     AutomationProperties.Name="Audio"
@@ -166,7 +166,7 @@
                         <ComboBox
                             Grid.Row="2"
                             Grid.Column="1"
-                            MinWidth="360"
+                            MinWidth="200"
                             MaxWidth="720"
                             HorizontalAlignment="Left"
                             AutomationProperties.Name="Subtitle"

@@ -10,6 +10,7 @@
     x:Class="FluentFin.Themes.Editorial.Controls.EditorialItemHeader"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:ctk="using:CommunityToolkit.WinUI.Controls"
     xmlns:lc="using:FluentFin.Controls"
     xmlns:journal="using:FluentFin.Plugins.Journal.Controls"
     xmlns:media="using:CommunityToolkit.WinUI.Media"
@@ -175,11 +176,12 @@
                         Style="{StaticResource NixieLinkButtonStyle}"
                         Visibility="Collapsed" />
                 </StackPanel>
-                <StackPanel
+                <!--  Nixie 1.12.3 (the window hunt's W-m2): a row that wraps; at 500 px a StackPanel hid Watched, Favourite and More  -->
+                <ctk:WrapPanel
                     x:Name="ButtonStrip"
                     Margin="0,18,0,0"
-                    Orientation="Horizontal"
-                    Spacing="10">
+                    HorizontalSpacing="10"
+                    VerticalSpacing="10">
                     <ContentPresenter x:Name="PrimaryPresenter" VerticalAlignment="Center" />
                     <TextBlock
                         x:Name="PlayNoteText"
@@ -229,7 +231,7 @@
                         Visibility="{x:Bind RatingPanel.Visibility, Mode=OneWay}">
                         <journal:JournalRatingPanel x:Name="RatingPanel" VerticalAlignment="Center" />
                     </Border>
-                </StackPanel>
+                </ctk:WrapPanel>
             </StackPanel>
 
             <ContentPresenter

@@ -79,6 +79,10 @@ public sealed partial class CinematicHero : UserControl
 			toggle.Unchecked += (_, _) => UpdateActionNames();
 		}
 
+		// Nixie 1.12.3 (the window hunt's W-m2): the pager clear of the buttons
+		Root.SizeChanged += (_, _) => FitPager();
+		Actions.SizeChanged += (_, _) => FitPager();
+		Pager.SizeChanged += (_, _) => FitPager();
 		RegisterPropertyChangedCallback(ContentBottomProperty, (_, _) => Layout());
 		RegisterPropertyChangedCallback(IsNarrowProperty, (_, _) => { Layout(); BuildThumbs(); ShowCurrent(); });
 		Layout();
@@ -121,6 +125,31 @@ public sealed partial class CinematicHero : UserControl
 		OverviewText.FontSize = narrow ? 16 : 18;
 		OverviewText.LineHeight = narrow ? 24 : 27;
 		Pager.Margin = new Thickness(0, 0, side, ContentBottom + (narrow ? 70 : 18));
+		_wordsBottom = Words.Margin.Bottom;
+		FitPager();
+	}
+
+	/// <summary>The words' bottom margin as <see cref="Layout"/> sets it.</summary>
+	private double _wordsBottom;
+
+	/// <summary>
+	/// Nixie 1.12.3 (the window hunt's W-m2): at 500 px the pager lay over the top of More info, Watched and Favourite. When the
+	/// buttons would reach it, the words stand above it (HeroLayout.PagerBelow).
+	/// </summary>
+	private void FitPager()
+	{
+		if (App.IsClosing || _wordsBottom <= 0)
+		{
+			return;
+		}
+
+		var pager = Pager.Visibility == Visibility.Visible ? Pager.ActualWidth : 0;
+		var below = HeroLayout.PagerBelow(Root.ActualWidth, Words.Margin.Left, Actions.ActualWidth, pager, Pager.Margin.Right);
+		var bottom = HeroLayout.WordsBottom(_wordsBottom, below, Pager.Margin.Bottom, Pager.ActualHeight);
+		if (Words.Margin.Bottom != bottom)
+		{
+			Words.Margin = new Thickness(Words.Margin.Left, Words.Margin.Top, Words.Margin.Right, bottom);
+		}
 	}
 
 	private void OnGlassModeChanged(object? sender, EventArgs e) => DispatcherQueue.TryEnqueue(UpdateTimer);

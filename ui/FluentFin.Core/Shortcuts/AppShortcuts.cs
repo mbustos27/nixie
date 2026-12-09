@@ -221,8 +221,9 @@ public static class ShortcutCatalog
 		[
 			new("Alt+Left, Back key, Mouse 4", "Back (in the player: leave it)", ShortcutScope.Global,
 				C(Left, Alt: true), C(AppShortcuts.Keys.BrowserBack)),
-			// 1.12.2 (F2): Microsoft's gamepad Back; the player keeps its own keys, where B never was Back
-			new("B on a gamepad", "Back; an open menu or dialog closes first (not in the player)", ShortcutScope.Global, C(AppShortcuts.Keys.GamepadB)),
+			// 1.12.2 (F2): Microsoft's gamepad Back; the player keeps its own keys. 1.12.3 (the window hunt's W-M3): there B steps back one
+			// thing per press, as Esc, and then leaves (PlayerEscape.ForPad)
+			new("B on a gamepad", "Back; an open menu or dialog closes first (in the player: one thing per press, as Esc, then out)", ShortcutScope.Global, C(AppShortcuts.Keys.GamepadB)),
 			new("Alt+Right, Forward key, Mouse 5", "Forward (never into the player)", ShortcutScope.Global,
 				C(Right, Alt: true), C(AppShortcuts.Keys.BrowserForward)),
 			new("Ctrl+F, Ctrl+E, /", "Search", ShortcutScope.Global,
@@ -269,6 +270,8 @@ public static class ShortcutCatalog
 			new("[, ]", "Slower or faster (0.5× to 2×)", ShortcutScope.Player,
 				C(MpvControlsViewModel.Keys.OpenBracket), C(MpvControlsViewModel.Keys.CloseBracket)),
 			new("Backspace", "Normal speed", ShortcutScope.Player, C(MpvControlsViewModel.Keys.Back)),
+			// 1.12.3 (the window hunt's W-M3): a gamepad alone reaches every control (no chord: the bars' own move, PlayerKeyRouter.BarPad)
+			new("D-pad, A, shoulders, triggers on a gamepad", "Move along the player's controls and press; LB and RB 10 seconds back or forward; LT and RT volume", ShortcutScope.Player),
 		]),
 		new("Sound, subtitles and the window",
 		[

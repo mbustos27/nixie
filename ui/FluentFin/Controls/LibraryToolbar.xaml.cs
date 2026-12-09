@@ -50,6 +50,42 @@ public sealed partial class LibraryToolbar : UserControl
 	{
 		InitializeComponent();
 		ApplyStyles();
+		// Nixie 1.12.3 (the window hunt's W-m2): compact in a narrow window (LibraryBrowse.CompactToolbar)
+		Loaded += (_, _) =>
+		{
+			if (_root is null && XamlRoot is { } root)
+			{
+				_root = root;
+				root.Changed += OnRootChanged;
+			}
+
+			FitToWindow();
+		};
+		Unloaded += (_, _) =>
+		{
+			if (_root is { } root)
+			{
+				root.Changed -= OnRootChanged;
+				_root = null;
+			}
+		};
+	}
+
+	private XamlRoot? _root;
+
+	private void OnRootChanged(XamlRoot sender, XamlRootChangedEventArgs args) => FitToWindow();
+
+	/// <summary>Sort's words and Filter's least width only where the window has room for them (LibraryBrowse.CompactToolbar).</summary>
+	private void FitToWindow()
+	{
+		if (App.IsClosing)
+		{
+			return;
+		}
+
+		var compact = LibraryBrowse.CompactToolbar(_root?.Size.Width ?? 0);
+		SortText.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+		FilterButton.MinWidth = compact ? 0 : 116;
 	}
 
 	partial void OnViewModelChanged(LibraryViewModel? newValue) => Bindings.Update();

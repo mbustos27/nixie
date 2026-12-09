@@ -47,7 +47,7 @@ and the player's controls; settings; lifecycle).
                                            c190.psd1, s190.psd1, silo.psd1, silo111.psd1, silo112-collections.psd1,
                                            silo112-hide.psd1, silo112-watchlist.psd1, sess1122.psd1, h1122.psd1, devlogs.psd1,
                                            f1122.psd1, logs1123.psd1, clicks1122.psd1, play1123.psd1,
-                                           buttons1123.psd1, small1123.psd1): one file
+                                           buttons1123.psd1, small1123.psd1, window.psd1): one file
                                            per owner, so no two streams write the same file; the runner reads them all
     tools\gate\checks\<class>-<name>.ps1   a check's own script, e.g. 1-signin-methods.ps1
 
