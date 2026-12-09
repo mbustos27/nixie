@@ -15,7 +15,7 @@ public sealed record AccentChoice(string Id, string Name, Rgb? Color)
 /// <summary>
 /// 1.13: the accent colours a user can pick (the owner: "simple, simple. Just change the color ... of the theme"). Nine choices,
 /// in this order: the theme's own, then eight swatches. No custom colour. Nixie for TV offers the same nine, so this list is the
-/// one place they are written (AccentChoicesTests pins it). The ids are what the settings keep; never rename one.
+/// one place they are written (FluentFin.Core.Tests' AccentChoicesTests pins every id, name and colour). The ids are what the settings keep; never rename one.
 /// </summary>
 public static class AccentChoices
 {

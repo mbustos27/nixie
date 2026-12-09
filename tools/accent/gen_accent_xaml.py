@@ -37,15 +37,38 @@ def side(generic, generic_side, app_side):
     body = theme_dictionary(generic, generic_side)
     steps = ramp(app_side)
     bases = []
-    for m in re.finditer(r'<SolidColorBrush x:Key="(\w+)"([^>]*)/>', body):
-        cm = re.search(r'Color="\{ThemeResource (SystemAccentColor\w*)\}"', m.group(2))
+    # (generic.xaml writes the reveal brushes as media:SolidColorBrush: the same brush)
+    for m in re.finditer(r'<(?:media:)?SolidColorBrush x:Key="(\w+)"([^>]*)/>', body):
+        cm =re.search(r'Color="\{ThemeResource (SystemAccentColor\w*)\}"', m.group(2))
         if cm:
             om = re.search(r'Opacity="([\d.]+)"', m.group(2))
             bases.append((m.group(1), steps[cm.group(1)], om.group(1) if om else None))
+    # the gradients with an accent stop (a focused text box's underline: TextControlElevationBorderFocusedBrush), each stop's
+    # colour written out: the accent's as App.xaml's ramp has it, the others as the same generic.xaml dictionary has them
+    gradients = []
+    for m in re.finditer(r'<LinearGradientBrush x:Key="(\w+)"[^>]*>.*?</LinearGradientBrush>', body, re.S):
+        if 'SystemAccentColor' not in m.group(0):
+            continue
+
+        def colour(ref):
+            name = ref.group(2)
+            if name in steps:
+                return steps[name]
+            found = re.search(r'<Color x:Key="%s">(#[0-9A-Fa-f]{6,8})</Color>' % name, body)
+            if not found:
+                sys.exit(f'{m.group(1)}: no colour for {name} in generic.xaml\'s {generic_side}')
+            return found.group(1)
+
+        text = re.sub(r'\{(ThemeResource|StaticResource) (\w+)\}', colour, m.group(0))
+        lines = text.split('\n')
+        indent = min(len(l) - len(l.lstrip()) for l in lines[1:] if l.strip())
+        lines = [lines[0].strip()] + [l[indent:].rstrip() if l.strip() else '' for l in lines[1:]]
+        gradients.append((m.group(1), lines))
     # every control key that aliases one (at any depth), as a brush of its own with that brush's colour and opacity: no
     # StaticResource here, as WinUI resolves an alias of a theme dictionary against the theme shown when it is first read (the
     # other side's aliases came out in this side's colours: 1.13's log)
-    known = {k: (c, o) for k, c, o in bases}
+    known = {k: ('solid', c, o) for k, c, o in bases}
+    known.update({k: ('gradient', lines, None) for k, lines in gradients})
     aliases = re.findall(r'<StaticResource x:Key="(\w+)" ResourceKey="(\w+)"', body)
     chosen = []
     changed = True
@@ -54,16 +77,16 @@ def side(generic, generic_side, app_side):
         for k, r in aliases:
             if r in known and k not in known:
                 known[k] = known[r]
-                chosen.append((k, r, known[r][0], known[r][1]))
+                chosen.append((k, r) + known[r])
                 changed = True
-    return bases, chosen
+    return bases, gradients, chosen
 
 
 def high_contrast(generic, keys):
     body = theme_dictionary(generic, 'HighContrast')
     entries = {}
-    for m in re.finditer(r'<(\w+) x:Key="(\w+)"[^>]*?(/>|>.*?</\1>)', body, re.S):
-        entries.setdefault(m.group(2), re.sub(r'\s+', ' ', m.group(0)))
+    for m in re.finditer(r'<([\w:]+) x:Key="(\w+)"[^>]*?(/>|>.*?</\1>)', body, re.S):
+        entries.setdefault(m.group(2), re.sub(r'\s+', ' ', m.group(0)).replace('<media:', '<'))
     need, seen, out = list(keys), set(), []
     while need:
         k = need.pop(0)
@@ -74,6 +97,10 @@ def high_contrast(generic, keys):
             sys.exit(f'generic.xaml has no high contrast value for {k}')
         # the two WinUI gives the accent ramp's SystemAccentColor: the system's highlight (never a colour of the theme's)
         e = entries[k].replace('{ThemeResource SystemAccentColor}', '{ThemeResource SystemColorHighlightColor}')
+        # a gradient (the focused underline): high contrast draws a text box's focused border in SystemControlHighlightAccentBrush
+        # (generic.xaml's TextControlBorderBrushFocused there), all of it the user's highlight colour
+        if e.startswith('<LinearGradientBrush'):
+            e = f'<StaticResource x:Key="{k}" ResourceKey="SystemControlHighlightAccentBrush" />'
         out.append(e)
         for r in re.findall(r'ResourceKey="(\w+)"', e) + re.findall(r'\{(?:Static|Theme)Resource (\w+)\}', e):
             if not r.startswith('SystemColor'):
@@ -106,8 +133,8 @@ def main():
     version = version.group(1) if version else '?'
     sides = {'Dark': side(generic, 'Default', 'Dark'), 'Light': side(generic, 'Light', 'Light')}
     keys = []
-    for bases, chosen in sides.values():
-        for k in [b[0] for b in bases] + [c[0] for c in chosen]:
+    for bases, gradients, chosen in sides.values():
+        for k in [b[0] for b in bases] + [g[0] for g in gradients] + [c[0] for c in chosen]:
             if k not in keys:
                 keys.append(k)
 
@@ -121,25 +148,38 @@ def main():
         "    reaches no control already drawn, and writing a theme dictionary's entry at run time breaks RequestedTheme=\"Dark\" parts of",
         "    a light window (GlassSolidInPlaceTests). So: every SolidColorBrush of generic.xaml's Dark (\"Default\") and Light dictionaries",
         "    that takes its colour from a SystemAccentColor step, with that step's colour as App.xaml's ramp has it today (so the theme's",
-        "    own look is unchanged), and every control key that aliases one of them, as a brush of its own in the same colour and",
-        "    opacity (no StaticResource: an alias in a theme dictionary resolves against the theme shown when it is first read, so",
-        "    the other side's came out in this side's colours). Merged in App.xaml right after XamlControlsResources, so the app's",
-        "    own dictionaries (merged after it) still win for any key they define.",
-        "    Its HighContrast dictionary is generic.xaml's own for the same keys (system colours; never recoloured), and it has no",
-        "    Default dictionary.",
+        "    own look is unchanged), every gradient with such a stop (a focused text box's underline) with its stops' colours written",
+        "    out, and every control key that aliases one of them, as a brush of its own in the same colour and opacity (no",
+        "    StaticResource: an alias in a theme dictionary resolves against the theme shown when it is first read, so the other",
+        "    side's came out in this side's colours). Merged in App.xaml right after XamlControlsResources, so the app's own",
+        "    dictionaries (merged after it) still win for any key they define.",
+        "    Its HighContrast dictionary is generic.xaml's own for the same keys (system colours; never recoloured; a gradient is",
+        "    the focused border high contrast draws), and it has no Default dictionary.",
         "    Generated by tools/accent/gen_accent_xaml.py from generic.xaml; AccentXamlTests checks it against App.xaml's ramp.",
         '-->',
         '<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">',
         '    <ResourceDictionary.ThemeDictionaries>',
     ]
-    for name, (bases, chosen) in sides.items():
+    def gradient(key, body, alias_of=None):
+        first = re.sub(r'x:Key="\w+"', f'x:Key="{key}"', body[0], count=1)
+        out = ['            ' + first + (f'<!--  {alias_of}  -->' if alias_of else '')]
+        out += [('            ' + l) if l else '' for l in body[1:]]
+        return out
+
+    for name, (bases, gradients, chosen) in sides.items():
         lines.append(f'        <ResourceDictionary x:Key="{name}">')
         lines.append(f"            <!--  the brushes (each: the ramp step generic.xaml gives it, in {name})  -->")
         for key, color, opacity in bases:
             lines.append(f'            <SolidColorBrush x:Key="{key}" Color="{color}"' + (f' Opacity="{opacity}"' if opacity else '') + ' />')
+        lines.append("            <!--  the gradients with an accent stop (a focused text box's underline), every stop's colour written out  -->")
+        for key, body in gradients:
+            lines += gradient(key, body)
         lines.append('            <!--  the control keys that alias them, each a brush of its own in its colour (the comment: the one it aliases)  -->')
-        for k, r, color, opacity in chosen:
-            lines.append(f'            <SolidColorBrush x:Key="{k}" Color="{color}"' + (f' Opacity="{opacity}"' if opacity else '') + f' /><!--  {r}  -->')
+        for k, r, kind, value, opacity in chosen:
+            if kind == 'gradient':
+                lines += gradient(k, value, r)
+            else:
+                lines.append(f'            <SolidColorBrush x:Key="{k}" Color="{value}"' + (f' Opacity="{opacity}"' if opacity else '') + f' /><!--  {r}  -->')
         lines.append('        </ResourceDictionary>')
     lines += [
         '        <!--',

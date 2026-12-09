@@ -67,6 +67,12 @@ public static class HarnessPointer
 		/// fade in on ImageOpened; a Silo picture is filled after it is attached (SetSourceAsync). No point needed.
 		/// </summary>
 		Pictures = 10,
+		/// <summary>
+		/// Nixie 1.13 (the accent review): the window switched to Light (high word 1) or Dark (2) in place, as a Windows switch
+		/// changes the theme the window's content resolves (its root's RequestedTheme and the caption, <see cref="GlassTheme.SetAppTheme"/>),
+		/// so the harness never changes the PC's own setting; logged with the root's ActualTheme. No point needed.
+		/// </summary>
+		WindowTheme = 11,
 	}
 
 	/// <summary>Whether the hook listens: never in a release package, otherwise only with <see cref="Variable"/> exactly 1.</summary>
@@ -149,6 +155,15 @@ public static class HarnessPointer
 			if (kind is Kind.Pictures)
 			{
 				Log().LogInformation("[harness] pictures: {Pictures}", Pictures(content));
+				return;
+			}
+
+			// 1.13: Light or Dark in place, as Windows' own switch (no point)
+			if (kind is Kind.WindowTheme)
+			{
+				var theme = high switch { 1 => ElementTheme.Light, 2 => ElementTheme.Dark, _ => ElementTheme.Default };
+				GlassTheme.SetAppTheme(window, theme);
+				Log().LogInformation("[harness] the window's theme: {Theme} (shown {Actual})", theme, (content as FrameworkElement)?.ActualTheme);
 				return;
 			}
 

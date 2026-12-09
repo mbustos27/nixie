@@ -83,7 +83,7 @@ public sealed class AccentXamlTests
 		// the system colours, never a colour of the theme's (the HighContrast dictionary is not one AccentTheme changes)
 		var generic = Regex.Match(GenericXaml(), "<ResourceDictionary x:Key=\"HighContrast\">(.*?)</ResourceDictionary>", RegexOptions.Singleline).Groups[1].Value;
 		var theirs = new Dictionary<string, string>();
-		foreach (Match m in Regex.Matches(generic, @"<(\w+) x:Key=""(\w+)""[^>]*?/>"))
+		foreach (Match m in Regex.Matches(generic, @"<([\w:]+) x:Key=""(\w+)""[^>]*?(/>|>.*?</\1>)", RegexOptions.Singleline))
 		{
 			theirs.TryAdd(m.Groups[2].Value, Regex.Replace(m.Value, @"\s+", " "));
 		}
@@ -101,6 +101,13 @@ public sealed class AccentXamlTests
 		foreach (var (key, e) in contrast)
 		{
 			Assert.True(theirs.TryGetValue(key, out var own), $"{key} is not one of WinUI's high contrast keys");
+			if (own.StartsWith("<LinearGradientBrush", StringComparison.Ordinal))
+			{
+				// a gradient (the focused underline): the focused border high contrast draws, all of it the user's highlight
+				Assert.Equal(("StaticResource", "SystemControlHighlightAccentBrush"), (e.Name.LocalName, (string?)e.Attribute("ResourceKey")));
+				continue;
+			}
+
 			foreach (var attribute in e.Attributes().Where(a => a.Name.LocalName is "Color" or "ResourceKey" or "Opacity"))
 			{
 				// WinUI's two in the accent ramp (SystemAccentColor) are the system's highlight here
@@ -127,9 +134,14 @@ public sealed class AccentXamlTests
 	public void Every_brush_of_Accent_xaml_is_a_step_of_App_xamls_ramp_so_the_themes_own_look_is_unchanged(string side)
 	{
 		var ramp = Ramp(side).Values.ToHashSet();
-		var brushes = ThemeDictionary(Xaml("Styles", "Accent.xaml"), side).Elements().Where(e => e.Name.LocalName == "SolidColorBrush").ToArray();
+		var entries = ThemeDictionary(Xaml("Styles", "Accent.xaml"), side).Elements().ToArray();
+		var brushes = entries.Where(e => e.Name.LocalName == "SolidColorBrush").ToArray();
 		Assert.True(brushes.Length >= 20, $"{brushes.Length} brushes");
 		Assert.All(brushes, b => Assert.Contains(Hex6((string?)b.Attribute("Color")) ?? "?", ramp));
+		// a gradient: one of its stops at least (the underline's line; its faint rest is WinUI's own stroke)
+		var gradients = entries.Where(e => e.Name.LocalName == "LinearGradientBrush").ToArray();
+		Assert.NotEmpty(gradients);
+		Assert.All(gradients, g => Assert.Contains(g.Descendants().Where(s => s.Name.LocalName == "GradientStop"), s => ramp.Contains(Hex6((string?)s.Attribute("Color")) ?? "?")));
 	}
 
 	[Theory]
@@ -141,33 +153,45 @@ public sealed class AccentXamlTests
 		// side's came out in this side's colours (1.13's log: Light's HyperlinkForegroundPointerOver was the dark pink)
 		var entries = ThemeDictionary(Xaml("Styles", "Accent.xaml"), side).Elements().ToArray();
 		Assert.True(entries.Length >= 100, $"{entries.Length} keys");
-		Assert.All(entries, e => Assert.Equal("SolidColorBrush", e.Name.LocalName));
+		Assert.All(entries, e => Assert.Contains(e.Name.LocalName, new[] { "SolidColorBrush", "LinearGradientBrush" }));
 	}
 
-	[Theory]
-	[InlineData("Dark", "Default")]
-	[InlineData("Light", "Light")]
-	public void Accent_xaml_has_every_accent_brush_of_the_WinUI_the_app_builds_with(string side, string genericSide)
+	// WinUI's brushes of one side (generic.xaml's "Default" or "Light") that draw a step of the accent ramp, whatever their kind,
+	// as Accent.xaml must have them: "solid #RRGGBB opacity" or "gradient mapping start end offset #colour; ..." (an accent stop's
+	// colour from App.xaml's ramp, another stop's as generic.xaml gives it); and the ones left (AcrylicBrush), with their kind
+	private static (Dictionary<string, string> Want, List<string> Left) WinUiAccentBrushes(string generic, string genericSide, Dictionary<string, string> ramp)
 	{
-		var generic = GenericXaml();
 		var dictionary = Regex.Match(generic, $"<ResourceDictionary x:Key=\"{genericSide}\">(.*?)</ResourceDictionary>", RegexOptions.Singleline).Groups[1].Value;
-		var ramp = Ramp(side);
-		var ours = ThemeDictionary(Xaml("Styles", "Accent.xaml"), side).Elements().ToDictionary(e => Key(e)!);
-
-		// WinUI's brushes in a ramp step: (colour, opacity) each
-		var want = new Dictionary<string, (string Colour, string? Opacity)>();
-		foreach (Match m in Regex.Matches(dictionary, @"<SolidColorBrush x:Key=""(\w+)""([^>]*)/>"))
+		var want = new Dictionary<string, string>();
+		var left = new List<string>();
+		foreach (Match m in Regex.Matches(dictionary, @"<([\w:]+) x:Key=""(\w+)""([^>]*?)(/>|>(.*?)</\1>)", RegexOptions.Singleline))
 		{
-			if (Regex.Match(m.Groups[2].Value, @"Color=""\{ThemeResource (SystemAccentColor\w*)\}""") is { Success: true } step)
+			if (!m.Value.Contains("SystemAccentColor", StringComparison.Ordinal))
 			{
-				var opacity = Regex.Match(m.Groups[2].Value, @"Opacity=""([\d.]+)""");
-				want.TryAdd(m.Groups[1].Value, (ramp[step.Groups[1].Value], opacity.Success ? opacity.Groups[1].Value : null));
+				continue;
+			}
+
+			var kind = m.Groups[1].Value.Replace("media:", "", StringComparison.Ordinal);
+			var key = m.Groups[2].Value;
+			switch (kind)
+			{
+				case "SolidColorBrush":
+					var step = Regex.Match(m.Groups[3].Value, @"Color=""\{ThemeResource (SystemAccentColor\w*)\}""");
+					var opacity = Regex.Match(m.Groups[3].Value, @"Opacity=""([\d.]+)""");
+					want.TryAdd(key, $"solid #{ramp[step.Groups[1].Value]} {(opacity.Success ? opacity.Groups[1].Value : "-")}");
+					break;
+				case "LinearGradientBrush":
+					var stops = Regex.Matches(m.Groups[5].Value, @"<GradientStop Offset=""([\d.]+)"" Color=""\{(?:Theme|Static)Resource (\w+)\}""").Select(s =>
+						$"{s.Groups[1].Value} {(ramp.TryGetValue(s.Groups[2].Value, out var hex) ? "#" + hex : Regex.Match(dictionary, $"<Color x:Key=\"{s.Groups[2].Value}\">(#[0-9A-Fa-f]+)</Color>").Groups[1].Value.ToUpperInvariant())}");
+					want.TryAdd(key, $"gradient {Attr(m.Value, "MappingMode")} {Attr(m.Value, "StartPoint")} {Attr(m.Value, "EndPoint")} {string.Join("; ", stops)}");
+					break;
+				default:
+					left.Add($"{kind} {key}");
+					break;
 			}
 		}
 
-		Assert.NotEmpty(want);
-
-		// and every control key that aliases one, at any depth: the same colour and opacity
+		// and every control key that aliases one, at any depth: the same
 		var aliases = Regex.Matches(dictionary, @"<StaticResource x:Key=""(\w+)"" ResourceKey=""(\w+)""").Select(m => (Key: m.Groups[1].Value, To: m.Groups[2].Value)).ToArray();
 		for (var changed = true; changed;)
 		{
@@ -181,14 +205,155 @@ public sealed class AccentXamlTests
 			}
 		}
 
-		foreach (var (key, (colour, opacity)) in want)
+		return (want, left);
+
+		static string Attr(string element, string name) => Regex.Match(element, $"{name}=\"([^\"]*)\"").Groups[1].Value;
+	}
+
+	// an entry of Accent.xaml in the same form
+	private static string Ours(XElement e) => e.Name.LocalName switch
+	{
+		"SolidColorBrush" => $"solid #{Hex6((string?)e.Attribute("Color"))} {(string?)e.Attribute("Opacity") ?? "-"}",
+		"LinearGradientBrush" => $"gradient {(string?)e.Attribute("MappingMode")} {(string?)e.Attribute("StartPoint")} {(string?)e.Attribute("EndPoint")} "
+			+ string.Join("; ", e.Descendants().Where(s => s.Name.LocalName == "GradientStop").Select(s => $"{(string?)s.Attribute("Offset")} {((string?)s.Attribute("Color"))?.ToUpperInvariant()}")),
+		_ => e.Name.LocalName,
+	};
+
+	[Theory]
+	[InlineData("Dark", "Default")]
+	[InlineData("Light", "Light")]
+	public void Accent_xaml_has_every_accent_brush_of_the_WinUI_the_app_builds_with_whatever_its_kind(string side, string genericSide)
+	{
+		// every brush of WinUI's that draws the accent, a gradient as well as a solid brush: a kind left out keeps the theme's own
+		// colour under a swatch (a focused text box's underline is a gradient, and stayed pink with Teal on: the review)
+		var generic = GenericXaml();
+		var (want, left) = WinUiAccentBrushes(generic, genericSide, Ramp(side));
+		var ours = ThemeDictionary(Xaml("Styles", "Accent.xaml"), side).Elements().ToDictionary(e => Key(e)!);
+		Assert.Contains(want, w => w.Value.StartsWith("gradient", StringComparison.Ordinal));
+		foreach (var (key, shape) in want)
 		{
-			Assert.True(ours.TryGetValue(key, out var brush), $"WinUI's {key} is not in Accent.xaml: regenerate it (tools/accent/gen_accent_xaml.py)");
-			Assert.Equal(colour, Hex6((string?)brush.Attribute("Color")));
-			Assert.Equal(opacity, (string?)brush.Attribute("Opacity"));
+			Assert.True(ours.TryGetValue(key, out var brush), $"WinUI's {key} ({shape}) is not in Accent.xaml: regenerate it (tools/accent/gen_accent_xaml.py)");
+			Assert.Equal(shape, Ours(brush));
 		}
 
 		Assert.Equal(want.Count, ours.Count);
+
+		// what is left: acrylic only, and only what nothing draws (no WinUI template or alias, no page of the app names it)
+		var app = string.Join("\n", AppXamlFiles().Select(File.ReadAllText));
+		foreach (var entry in left)
+		{
+			var key = entry.Split(' ')[1];
+			Assert.StartsWith("AcrylicBrush ", entry, StringComparison.Ordinal);
+			var named = Regex.Matches(generic, $@"(Resource {key}\}}|ResourceKey=""{key}"")").Count + Regex.Matches(app, $@"\b{key}\b").Count;
+			Assert.True(named == 0, $"WinUI's {entry} draws the accent and is named {named} times: Accent.xaml needs it too");
+		}
+	}
+
+	[Fact]
+	public void The_coverage_check_finds_a_gradient_left_out()
+	{
+		// the check above against a generic.xaml with one gradient accent brush: an Accent.xaml without it fails
+		const string generic = """
+			<ResourceDictionary x:Key="Default">
+			    <Color x:Key="ControlStrokeColorDefault">#12FFFFFF</Color>
+			    <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="{ThemeResource SystemAccentColorLight2}" />
+			    <LinearGradientBrush x:Key="TextControlElevationBorderFocusedBrush" MappingMode="Absolute" StartPoint="0,0" EndPoint="0,2">
+			        <LinearGradientBrush.GradientStops>
+			            <GradientStop Offset="1.0" Color="{ThemeResource SystemAccentColorLight2}" />
+			            <GradientStop Offset="1.0" Color="{StaticResource ControlStrokeColorDefault}" />
+			        </LinearGradientBrush.GradientStops>
+			    </LinearGradientBrush>
+			    <StaticResource x:Key="TextControlBorderBrushFocused" ResourceKey="TextControlElevationBorderFocusedBrush" />
+			</ResourceDictionary>
+			""";
+		var (want, left) = WinUiAccentBrushes(generic, "Default", Ramp("Dark"));
+		Assert.Empty(left);
+		Assert.Equal(["AccentFillColorDefaultBrush", "TextControlElevationBorderFocusedBrush", "TextControlBorderBrushFocused"], want.Keys.ToArray());
+		Assert.Equal($"gradient Absolute 0,0 0,2 1.0 #{Ramp("Dark")["SystemAccentColorLight2"]}; 1.0 #12FFFFFF", want["TextControlBorderBrushFocused"]);
+		// Accent.xaml's own has both, in that form
+		var ours = ThemeDictionary(Xaml("Styles", "Accent.xaml"), "Dark").Elements().ToDictionary(e => Key(e)!);
+		Assert.Equal(want["TextControlElevationBorderFocusedBrush"], Ours(ours["TextControlElevationBorderFocusedBrush"]));
+		Assert.Equal(want["TextControlBorderBrushFocused"], Ours(ours["TextControlBorderBrushFocused"]));
+	}
+
+	[Fact]
+	public void AccentTheme_recolours_a_gradients_accent_stops_and_gives_selected_text_its_own_step()
+	{
+		var source = Code("Services", "AccentTheme.cs");
+		// a gradient's stops, matched to the ramp like a brush
+		Assert.Contains("entry.Value is GradientBrush gradient", source);
+		Assert.Contains("stop.Color = next;", source);
+		// the selection's brushes take AccentPalette.Selection, which white text reads on
+		Assert.Contains("SelectionKeys.Contains(key)", source);
+		foreach (var swatch in AccentChoices.Swatches)
+		{
+			foreach (var light in new[] { false, true })
+			{
+				var p = AccentPalette.Build(swatch.Color!.Value, light);
+				Assert.Equal(p.Selection, AccentTheme.Step(p, AccentTheme.SelectionStep));
+				Assert.True(AccentPalette.Contrast(AccentPalette.White, AccentTheme.Step(p, AccentTheme.SelectionStep)) >= 4.5, $"{swatch.Id}");
+			}
+		}
+
+		// both are in Accent.xaml on each side, on the ramp's base step (what the step is matched by)
+		var accent = Xaml("Styles", "Accent.xaml");
+		foreach (var side in new[] { "Dark", "Light" })
+		{
+			var entries = ThemeDictionary(accent, side).Elements().ToDictionary(e => Key(e)!);
+			foreach (var key in AccentTheme.SelectionKeys)
+			{
+				Assert.Equal(Ramp(side)["SystemAccentColor"], Hex6((string?)entries[key].Attribute("Color")));
+			}
+		}
+	}
+
+	[Fact]
+	public void No_part_of_the_app_draws_a_colour_of_the_accent_ramp_itself()
+	{
+		// a colour resource ({ThemeResource SystemAccentColor}) is no brush: nothing can recolour it in place, so a swatch never
+		// reaches it (EpisodeRow's "More" stayed pink on hover: the review). App.xaml defines the ramp; Accent.xaml is generated
+		var found = new List<string>();
+		foreach (var file in AppXamlFiles().Where(f => !f.EndsWith(Path.Combine("Styles", "Accent.xaml"), StringComparison.OrdinalIgnoreCase)))
+		{
+			foreach (var e in XDocument.Load(file).Descendants())
+			{
+				foreach (var a in e.Attributes().Where(a => a.Name != X + "Key"))
+				{
+					if (Regex.IsMatch(a.Value, @"^\{(?:Theme|Static)Resource SystemAccentColor\w*\}$") || (a.Name.LocalName == "ResourceKey" && a.Value.StartsWith("SystemAccentColor", StringComparison.Ordinal)))
+					{
+						found.Add($"{Path.GetFileName(file)}: {e.Name.LocalName}.{a.Name.LocalName}={a.Value}");
+					}
+				}
+			}
+		}
+
+		Assert.Empty(found);
+		// nor in code: only AccentTheme names the ramp (to read it)
+		var root = Path.GetDirectoryName(AppFile("App.xaml"))!;
+		var inCode = Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories)
+			.Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase)
+				&& !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase)
+				&& !f.EndsWith("AccentTheme.cs", StringComparison.Ordinal))
+			.Where(f => File.ReadAllText(f).Contains("\"SystemAccentColor", StringComparison.Ordinal))
+			.Select(Path.GetFileName)
+			.ToArray();
+		Assert.Empty(inCode);
+	}
+
+	[Fact]
+	public void A_failure_to_show_the_accent_on_a_theme_switch_is_logged_never_thrown()
+	{
+		// ThemeResources raises Applied inside its Show, before the switch reloads the page shown: a throw from the accent there
+		// skipped that reload and left the old theme's page under the new dictionary (the 1.7.5 crash path)
+		var source = Code("Services", "AccentTheme.cs");
+		var handler = Regex.Match(source, @"private static void OnLayoutApplied\(.*?\n\t\}", RegexOptions.Singleline).Value;
+		Assert.Contains("ShowLogged(", handler);
+		Assert.DoesNotContain(" Show(", handler);
+		var logged = Regex.Match(source, @"private static void ShowLogged\(.*?\n\t\}", RegexOptions.Singleline).Value;
+		Assert.Matches(@"try\s*\{\s*Show\(choice, why\);\s*\}\s*catch \(Exception ex\)\s*\{\s*_log\?\.LogError\(ex,", logged);
+		// and every caller goes through it: the start, the picker and the theme switch
+		Assert.Equal(1, Regex.Matches(source, @"[^\w]Show\(choice, why\)").Count);
+		Assert.Equal(3, Regex.Matches(source, @"ShowLogged\((?!AccentChoice)").Count);
 	}
 
 	// WinUI's generic.xaml of the Microsoft.WindowsAppSDK.WinUI package the app restored (its obj\project.assets.json)

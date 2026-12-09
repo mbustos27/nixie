@@ -4,14 +4,14 @@
 
 - **Pick the colour of your theme's accent.** Settings > Appearance has a new Accent color setting, under the theme:
   the theme's own colour, or red, orange, amber, green, teal, blue, violet or pink. It colours Play and the player's
-  controls, the seek bar, progress bars, the picked tab, toggles, the buttons that stand out, links and the glow
-  around what has the keyboard. Backgrounds, glass, pictures and text keep their colours. The change shows at once,
+  controls, the seek bar, progress bars, the picked tab, toggles, the buttons that stand out, links, the line under
+  the search box while you type and the glow around what has the keyboard. Backgrounds, glass, pictures and text keep their colours. The change shows at once,
   with nothing to restart or reload.
 - **Each theme keeps its own colour.** Drive-in can be teal while Editorial stays pink: switch themes and each one
   comes back in the colour you gave it. "Theme's own" puts a theme back as it was.
 - **Every colour stays easy to read.** Text and icons on the colour are black or white, whichever reads better, and
   text in the colour is made a little lighter or darker where it needs to be, so amber still reads on a light
-  background. With a Windows contrast theme on, Nixie uses Windows' colours, as before.
+  background. Text you select is highlighted in a deeper shade of the colour, so the white text on it stays clear. With a Windows contrast theme on, Nixie uses Windows' colours, as before.
 
 ## 1.12.3
 

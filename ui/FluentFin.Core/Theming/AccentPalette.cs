@@ -12,7 +12,9 @@ namespace FluentFin.Core.Theming;
 /// <see cref="TextContrast"/>;</item>
 /// <item><see cref="Text"/>: accent text and icons on the theme's background (Light3; on the light side <see cref="Fill"/>);</item>
 /// <item><see cref="OnImage"/>: the accent on artwork, on a progress bar's dark track (the dark side's <see cref="Text"/>, on both
-/// sides, as the theme's own light pink is), with <see cref="OnOnImage"/> on it.</item>
+/// sides, as the theme's own light pink is), with <see cref="OnOnImage"/> on it;</item>
+/// <item><see cref="Selection"/>: selected text's highlight, under WinUI's white text (WinUI gives it the ramp's base step,
+/// the swatch itself, which is kept exact where it is only a fill).</item>
 /// </list>
 /// Always readable: the swatch is kept as it is where it already passes, and otherwise only its OKLCH lightness moves (hue and
 /// chroma stay, chroma lowered only to stay in sRGB): accent text is lightened (dark side) or darkened (light side) until it has
@@ -73,6 +75,12 @@ public sealed class AccentPalette
 	public Rgb OnImage { get; private init; }
 	public Rgb OnOnImage { get; private init; }
 
+	/// <summary>
+	/// Selected text's highlight (WinUI's TextControlSelectionHighlightColor), on both sides: the swatch darkened until the white
+	/// text WinUI draws on it has <see cref="TextContrast"/> (white on amber was 1.8:1, on orange 3.0, on teal 3.1: the review).
+	/// </summary>
+	public Rgb Selection { get; private init; }
+
 	/// <summary>The background this side's contrast is checked against (relative luminance).</summary>
 	public double Background => Light ? LightBackground : DarkBackground;
 
@@ -86,6 +94,7 @@ public sealed class AccentPalette
 		var darkText = Toward(At(Lch(darkFill).L + Step, c0, h0), lighter: true, c => Contrast(c, DarkBackground) >= TextContrast);
 		// on artwork: the dark side's text colour, on both sides, lightened until it also stands out from its track
 		var onImage = Toward(darkText, lighter: true, c => Contrast(c, ImageTrack) >= FillContrast);
+		var selection = Toward(swatch, lighter: false, c => Contrast(White, c) >= TextContrast);
 		if (!light)
 		{
 			var fillL = Lch(darkFill).L;
@@ -105,6 +114,7 @@ public sealed class AccentPalette
 				Text = darkText,
 				OnImage = onImage,
 				OnOnImage = BlackOrWhite(onImage),
+				Selection = selection,
 			};
 		}
 
@@ -127,6 +137,7 @@ public sealed class AccentPalette
 			Text = lightFill,
 			OnImage = onImage,
 			OnOnImage = BlackOrWhite(onImage),
+			Selection = selection,
 		};
 	}
 

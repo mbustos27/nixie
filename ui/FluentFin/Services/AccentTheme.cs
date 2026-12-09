@@ -19,8 +19,9 @@ namespace FluentFin.Services;
 /// <item>Glass.xaml's accent brushes, dark and light (<see cref="GlassKeys"/>): Play, Primary buttons and their labels, the
 /// seek bar (the player aliases NixieAccentBrush), the picked tab's line, toggles, links, the current letter, the open rim,
 /// progress on artwork; and Button.xaml's checked favourite;</item>
-/// <item>WinUI's own accent (Styles/Accent.xaml: toggle switches, links, combo boxes, sliders, rings), each brush to the
-/// ramp step generic.xaml gives it;</item>
+/// <item>WinUI's own accent (Styles/Accent.xaml: toggle switches, links, combo boxes, sliders, rings, a focused text box's
+/// underline, a gradient's stop), each brush to the ramp step generic.xaml gives it, but selected text's highlight
+/// (<see cref="SelectionKeys"/>), which takes <see cref="AccentPalette.Selection"/>: white text reads on it;</item>
 /// <item>the layout themes' own accent uses (<see cref="LayoutKeys"/>), in the theme's dictionary each time it loads;</item>
 /// <item>colours drawn outside brushes: the glows (<see cref="Controls.AccentGlow"/>), Drive-in's lit seek tube
 /// (<see cref="Controls.NeonUnderline"/>) and Cinematic's hero pager (<see cref="ArtFillBrush"/>), through <see cref="Changed"/>.</item>
@@ -101,6 +102,15 @@ public static class AccentTheme
 		"SystemAccentColorDark1", "SystemAccentColorDark2", "SystemAccentColorDark3",
 	];
 
+	/// <summary>
+	/// Styles/Accent.xaml's brushes of selected text's highlight, under WinUI's white text: on the ramp's base step (the swatch
+	/// itself, white on amber 1.8:1), so they take <see cref="AccentPalette.Selection"/> instead (<see cref="SelectionStep"/>).
+	/// </summary>
+	internal static readonly string[] SelectionKeys = ["AccentFillColorSelectedTextBackgroundBrush", "TextControlSelectionHighlightColor"];
+
+	/// <summary>The step <see cref="Step"/> gives <see cref="SelectionKeys"/>: after the ramp's seven.</summary>
+	internal const int SelectionStep = 7;
+
 	private static ThemeService? _themes;
 	private static ILocalSettingsService? _settings;
 	private static ILogger? _log;
@@ -116,6 +126,10 @@ public static class AccentTheme
 
 	// WinUI's accent brushes and the ramp step each takes (from App.xaml's ramp, matched once by colour)
 	private static readonly List<(SolidColorBrush Brush, bool Light, int Step)> _winUi = [];
+
+	// the accent stops of WinUI's gradients (a focused text box's underline), the same way, with their own colours before
+	private static readonly List<(GradientStop Stop, bool Light, int Step)> _winUiStops = [];
+	private static readonly Dictionary<GradientStop, Color> _originalStops = new(ReferenceEqualityComparer.Instance);
 
 	private static AccentPalette? _dark, _light;
 
@@ -159,10 +173,10 @@ public static class AccentTheme
 		MapWinUi(resources);
 		_log?.LogInformation("Accent: Glass.xaml's accent {Glass}, Styles/Accent.xaml {WinUi} ({Mapped} of WinUI's brushes on a ramp step), Button.xaml {Buttons}",
 			_glassDark is not null && _glassLight is not null ? "found" : "MISSING", _accentDark is not null && _accentLight is not null ? "found" : "MISSING",
-			_winUi.Count, _buttons is not null ? "found" : "MISSING");
+			_winUi.Count + _winUiStops.Count, _buttons is not null ? "found" : "MISSING");
 		ThemeResources.Applied -= OnLayoutApplied;
 		ThemeResources.Applied += OnLayoutApplied;
-		Show(AccentSettings.Read(settings, ActiveThemeKey), "start");
+		ShowLogged(AccentSettings.Read(settings, ActiveThemeKey), "start");
 	}
 
 	/// <summary>Saves <paramref name="choice"/> for the active theme and shows it at once.</summary>
@@ -173,7 +187,7 @@ public static class AccentTheme
 			AccentSettings.Save(settings, ActiveThemeKey, choice);
 		}
 
-		Show(choice, "chosen");
+		ShowLogged(choice, "chosen");
 	}
 
 	/// <summary>The palette of the side (dark or light) of the choice shown, null for the theme's own.</summary>
@@ -195,11 +209,26 @@ public static class AccentTheme
 		return neon ? _ownNeonLight : light ? _ownAccentLight : _ownAccentDark;
 	}
 
+	// raised inside ThemeResources.Show, before the switch reloads the page shown: a throw here would skip that reload and leave
+	// the old theme's page under the new dictionary (the 1.7.5 crash path), so ShowLogged never lets one out
 	private static void OnLayoutApplied(object? sender, EventArgs e)
 	{
 		if (_settings is { } settings)
 		{
-			Show(AccentSettings.Read(settings, ActiveThemeKey), "theme switch");
+			ShowLogged(AccentSettings.Read(settings, ActiveThemeKey), "theme switch");
+		}
+	}
+
+	/// <summary><see cref="Show"/>, a failure logged and never thrown: the theme switch, the start and the picker go on with what was shown.</summary>
+	private static void ShowLogged(AccentChoice choice, string why)
+	{
+		try
+		{
+			Show(choice, why);
+		}
+		catch (Exception ex)
+		{
+			_log?.LogError(ex, "Accent {Choice} for the {Theme} theme ({Why}) could not be shown in full", choice.Id, ActiveThemeKey, why);
 		}
 	}
 
@@ -229,6 +258,24 @@ public static class AccentTheme
 		foreach (var (brush, light, step) in _winUi)
 		{
 			Set(brush, PaletteFor(light) is { } p ? Step(p, step) : null, _original);
+			count++;
+		}
+
+		foreach (var (stop, light, step) in _winUiStops)
+		{
+			if (!_originalStops.TryGetValue(stop, out var own))
+			{
+				own = stop.Color;
+				_originalStops.Add(stop, own);
+			}
+
+			// keeping its own alpha, as a brush does; back to its own colour for the theme's own
+			var next = PaletteFor(light) is { } p && Step(p, step) is var c ? Color.FromArgb(own.A, c.R, c.G, c.B) : own;
+			if (stop.Color != next)
+			{
+				stop.Color = next;
+			}
+
 			count++;
 		}
 
@@ -328,7 +375,7 @@ public static class AccentTheme
 		};
 	}
 
-	/// <summary>A ramp step of a palette, in <see cref="RampKeys"/> order.</summary>
+	/// <summary>A ramp step of a palette, in <see cref="RampKeys"/> order, then <see cref="SelectionStep"/>.</summary>
 	internal static Rgb Step(AccentPalette p, int step) => step switch
 	{
 		0 => p.Base,
@@ -337,7 +384,9 @@ public static class AccentTheme
 		3 => p.Light3,
 		4 => p.Dark1,
 		5 => p.Dark2,
-		_ => p.Dark3,
+		6 => p.Dark3,
+		SelectionStep => p.Selection,
+		_ => throw new ArgumentOutOfRangeException(nameof(step), step, "no step of the ramp"),
 	};
 
 	// a brush to a colour, keeping its own alpha (a wash stays a wash); null: back to the colour it had first (kept in <own>)
@@ -356,10 +405,12 @@ public static class AccentTheme
 		}
 	}
 
-	// WinUI's accent brushes in Styles/Accent.xaml, each matched by its colour to the step of App.xaml's ramp it was given
+	// WinUI's accent brushes in Styles/Accent.xaml, each matched by its colour to the step of App.xaml's ramp it was given (a
+	// gradient's stops each on their own; a stop in no step, such as the underline's faint rest, is not the accent and stays)
 	private static void MapWinUi(ResourceDictionary resources)
 	{
 		_winUi.Clear();
+		_winUiStops.Clear();
 		foreach (var (dictionary, rampSide, light) in new[] { (_accentDark, "Dark", false), (_accentLight, "Light", true) })
 		{
 			if (dictionary is null || !resources.ThemeDictionaries.TryGetValue(rampSide, out var r) || r is not ResourceDictionary ramp)
@@ -371,6 +422,27 @@ public static class AccentTheme
 			var seen = new HashSet<SolidColorBrush>(ReferenceEqualityComparer.Instance);
 			foreach (var entry in dictionary)
 			{
+				if (entry.Value is GradientBrush gradient)
+				{
+					var stops = 0;
+					foreach (var stop in gradient.GradientStops)
+					{
+						var stopStep = Array.FindIndex(steps, s => s == Color.FromArgb(255, stop.Color.R, stop.Color.G, stop.Color.B));
+						if (stopStep >= 0)
+						{
+							_winUiStops.Add((stop, light, stopStep));
+							stops++;
+						}
+					}
+
+					if (stops == 0)
+					{
+						_log?.LogWarning("Accent: WinUI's {Key} ({Side}) is a gradient with no stop on a step of the ramp; it keeps its colours", entry.Key, rampSide);
+					}
+
+					continue;
+				}
+
 				if (entry.Value is not SolidColorBrush brush || !seen.Add(brush))
 				{
 					continue;
@@ -378,6 +450,11 @@ public static class AccentTheme
 
 				var own = Color.FromArgb(255, brush.Color.R, brush.Color.G, brush.Color.B);
 				var step = Array.FindIndex(steps, s => s == own);
+				if (step == 0 && entry.Key is string key && SelectionKeys.Contains(key))
+				{
+					step = SelectionStep;
+				}
+
 				if (step >= 0)
 				{
 					_winUi.Add((brush, light, step));

@@ -5,8 +5,8 @@ using FluentFin.Core.Theming;
 namespace FluentFin.Core.Tests;
 
 /// <summary>
-/// 1.13: Settings &gt; Appearance &gt; Accent color. The nine choices (TV offers the same, so they are pinned here), the ramp and
-/// roles each swatch gives the dark and the light side, the contrast rules (accent text 4.5:1 on the theme's background, text
+/// 1.13: Settings &gt; Appearance &gt; Accent color. The ramp and roles each swatch gives the dark and the light side (the nine
+/// choices themselves are pinned in AccentChoicesTests), the contrast rules (accent text 4.5:1 on the theme's background, text
 /// on a fill black or white at 4.5:1, a fill 3:1), amber on light (the hard case), and the choice kept per theme on this PC.
 /// </summary>
 public sealed class AccentColorTests : IDisposable
@@ -20,43 +20,6 @@ public sealed class AccentColorTests : IDisposable
 			Directory.Delete(_root, true);
 		}
 	}
-
-	// ---- the list ----
-
-	[Fact]
-	public void The_nine_choices_are_pinned_in_order_with_their_names_and_colours()
-	{
-		var expected = new (string Id, string Name, string? Hex)[]
-		{
-			("ThemeOwn", "Theme's own", null),
-			("Red", "Red", "#E5484D"),
-			("Orange", "Orange", "#F76B15"),
-			("Amber", "Amber", "#FFB224"),
-			("Green", "Green", "#30A46C"),
-			("Teal", "Teal", "#12A594"),
-			("Blue", "Blue", "#3E63DD"),
-			("Violet", "Violet", "#8E4EC6"),
-			("Pink", "Pink", "#D6409F"),
-		};
-
-		Assert.Equal(expected, AccentChoices.All.Select(c => (c.Id, c.Name, c.Color?.Hex)).ToArray());
-		Assert.Same(AccentChoices.ThemeOwn, AccentChoices.All[0]);
-		Assert.True(AccentChoices.ThemeOwn.IsThemeOwn);
-		Assert.Equal(8, AccentChoices.Swatches.Count);
-		Assert.All(AccentChoices.Swatches, s => Assert.False(s.IsThemeOwn));
-	}
-
-	[Theory]
-	[InlineData("Teal", "Teal")]
-	[InlineData("teal", "Teal")]
-	[InlineData(" Amber ", "Amber")]
-	[InlineData("ThemeOwn", "ThemeOwn")]
-	[InlineData(null, "ThemeOwn")]
-	[InlineData("", "ThemeOwn")]
-	[InlineData("Chartreuse", "ThemeOwn")]
-	[InlineData("#FF0000", "ThemeOwn")]
-	public void Find_reads_an_id_in_any_case_and_anything_else_is_the_themes_own(string? id, string expected) =>
-		Assert.Equal(expected, AccentChoices.Find(id).Id);
 
 	// ---- the ramp and the roles ----
 
@@ -132,6 +95,50 @@ public sealed class AccentColorTests : IDisposable
 		Assert.True(light
 			? AccentPalette.Contrast(AccentPalette.White, p.Dark1) >= 4.5
 			: AccentPalette.Contrast(AccentPalette.Black, p.Light2) >= 4.5, $"{id}: WinUI's text on its accent fill");
+	}
+
+	[Theory]
+	[MemberData(nameof(EverySwatchOnEachSide))]
+	public void Selected_text_is_white_on_a_highlight_at_4_5_to_1_and_stays_the_swatchs_hue(string id, bool light)
+	{
+		// WinUI draws selected text white on TextControlSelectionHighlightColor, which it gives the ramp's base step: the swatch
+		// itself (white on amber 1.8:1, orange 3.0, teal 3.1: the review). The selection gets its own step, darkened only as far as needed
+		var swatch = AccentChoices.Find(id).Color!.Value;
+		var p = AccentPalette.Build(swatch, light);
+		Assert.True(AccentPalette.Contrast(AccentPalette.White, p.Selection) >= 4.5, $"{id}: white on {p.Selection.Hex} {AccentPalette.Contrast(AccentPalette.White, p.Selection):0.00}:1");
+		Assert.True(AccentPalette.Lch(p.Selection).L <= AccentPalette.Lch(swatch).L + 1e-9, $"{id}: {p.Selection.Hex} darkened, never lightened");
+		Assert.True(HueDistance(AccentPalette.Lch(p.Selection).H, AccentPalette.Lch(swatch).H) < 8, $"{id}: {p.Selection.Hex} keeps the hue");
+		if (AccentPalette.Contrast(AccentPalette.White, swatch) >= 4.5)
+		{
+			Assert.Equal(swatch, p.Selection);
+		}
+		else
+		{
+			// only as far as needed: a step lighter would not pass
+			var (l, c, h) = AccentPalette.Lch(p.Selection);
+			Assert.True(AccentPalette.Contrast(AccentPalette.White, OkLab.ToRgb(l + 0.01, c, h)) < 4.5, $"{id}: {p.Selection.Hex} darker than needed");
+		}
+
+		// the swatch stays exact where it is only a fill: the ramp's base step is still the swatch
+		Assert.Equal(swatch, p.Base);
+	}
+
+	[Theory]
+	[InlineData("Amber")]
+	[InlineData("Orange")]
+	[InlineData("Teal")]
+	public void The_bright_swatches_that_failed_white_text_get_a_darker_selection(string id)
+	{
+		var swatch = AccentChoices.Find(id).Color!.Value;
+		Assert.True(AccentPalette.Contrast(AccentPalette.White, swatch) < 4.5);
+		Assert.NotEqual(swatch, AccentPalette.Build(swatch, light: false).Selection);
+		Assert.Equal(AccentPalette.Build(swatch, light: false).Selection, AccentPalette.Build(swatch, light: true).Selection);
+	}
+
+	private static double HueDistance(double a, double b)
+	{
+		var d = System.Math.Abs(a - b) % 360;
+		return System.Math.Min(d, 360 - d);
 	}
 
 	[Theory]
