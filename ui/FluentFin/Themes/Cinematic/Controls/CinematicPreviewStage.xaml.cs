@@ -62,14 +62,22 @@ public sealed partial class CinematicPreviewStage : UserControl
 				ApplyWords(words, fade: false);
 			}
 		};
-		Loaded += (_, _) => ItemUserData.Changed += OnUserDataChanged;
+		Loaded += (_, _) =>
+		{
+			ItemUserData.Changed += OnUserDataChanged;
+			if (_pendingArt is not null)
+			{
+				_settle.Start(); // the title the keyboard rested on as the page was left: its picture now
+			}
+		};
 		Unloaded += (_, _) =>
 		{
 			_settle.Stop();
 			_wordsLater.Stop();
+			EndFades();
 			ItemUserData.Changed -= OnUserDataChanged;
 		};
-		StageKeys.Attach(this, down: false); // Nixie 1.13 (cine, the hunt's Feel #1): Left and Right along its buttons (Down is the page's)
+		StageKeys.Attach(this, down: false); // Nixie 1.13 (cine, the hunt's Feel #1): Left and Right along its buttons, Up within it (Down is the page's)
 		FavoriteButton.Checked += (_, _) => UpdateNames();
 		FavoriteButton.Unchecked += (_, _) => UpdateNames();
 		Visibility = Visibility.Collapsed;
@@ -223,7 +231,8 @@ public sealed partial class CinematicPreviewStage : UserControl
 			{
 				if (ReferenceEquals(BackdropTop.Source, bitmap))
 				{
-					_artFade = Fade(BackdropTop, fade, () =>
+					// (a picture that opens after the page was left: in at once, no fade that could never end)
+					_artFade = Fade(BackdropTop, IsLoaded ? fade : TimeSpan.Zero, () =>
 					{
 						_artFade = null;
 						BackdropBottom.Source = bitmap;
@@ -240,6 +249,29 @@ public sealed partial class CinematicPreviewStage : UserControl
 		else
 		{
 			BackdropBottom.Source = null;
+		}
+	}
+
+	/// <summary>
+	/// Nixie 1.13 (cine, the review's Minor): the fades end at once, at their end, as the stage leaves the window. The library page is
+	/// cached: left mid-fade, its picture's fade never completed, so <see cref="_artFade"/> stayed set and the stage's picture never
+	/// changed again (the settle waits for no fade to run).
+	/// </summary>
+	private void EndFades()
+	{
+		if (_artFade is { } art)
+		{
+			_artFade = null;
+			art.Stop();
+			BackdropBottom.Source = BackdropTop.Source;
+			BackdropTop.Opacity = 0;
+		}
+
+		if (_wordsFade is { } words)
+		{
+			_wordsFade = null;
+			words.Stop();
+			Words.Opacity = 1;
 		}
 	}
 
@@ -260,7 +292,7 @@ public sealed partial class CinematicPreviewStage : UserControl
 		{
 			Badges.Children.Add(new Border
 			{
-				Height = 21,
+				MinHeight = 21, // the review's Minor: at least the line's height, taller with Windows' text size (its text grows)
 				Padding = new Thickness(6, 0, 6, 0),
 				CornerRadius = new CornerRadius(4),
 				BorderThickness = new Thickness(1),
