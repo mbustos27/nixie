@@ -4,11 +4,15 @@
 
     . (Join-Path $PSScriptRoot '..\gate-common.ps1')     # from tools\gate\checks\
 
-  Get-GateSizes           GATE_SIZES as a list: 'gate' (or unset) = 1280x720, 1920x1080, max; 'none' = none
-  Set-GateSize <size>     'WxH' (the window's outer size, at the screen's origin) or 'max' (maximised: 2560 x 1392 on a
-                          2560 x 1440 monitor, or on the dev build's simulated one, run-offscreen.ps1 -Monitor, which an
-                          entry asks for with NIXIE_HARNESS_MONITOR: 1.12.3; the real monitor otherwise); the layout settled;
-                          returns @{ Label; W; H; ClientW; ClientH; Dpi; Max; Simulated }
+  Get-GateSizes           GATE_SIZES as a list: 'gate' (or unset) = 1280x720 and max (run-gate.ps1 passes the same);
+                          'none' = none
+  Set-GateSize <size>     'WxH' (the window's outer size, at the screen's origin) or 'max' (maximized on the display the
+                          run gets, which has the PC's virtual display's size: 2560 x 1392 with the 2560 x 1440 monitor on,
+                          1920 x 1032 with it off; or on the dev build's simulated monitor, run-offscreen.ps1 -Monitor, which
+                          an entry asks for with NIXIE_HARNESS_MONITOR: 1.12.3); the layout settled; returns @{ Label; W; H;
+                          ClientW; ClientH; Dpi; Max; Simulated }, which a check names (Format-GateSize)
+
+  A run's window opens maximized, so a check with Sizes = 'none' runs at that 'max' too, not at a fixed 1920 x 1080.
   Invoke-GateLiveResize   the window's size dragged through several sizes in a row without waiting, then back
   Get-GateTheme           the run's theme (GATE_THEME, else NIXIE_LAYOUT)
   Format-GateSize $s      "1280x720 (client 1264x681, 96 dpi)" for a check's detail

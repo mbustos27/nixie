@@ -299,16 +299,17 @@ in four themes, 1.7's own scripts, the shared pages' scripts, and the QA servers
    `dist\Nixie-<version>-sources.zip` (or its numbered parts, each under GitHub's 2 GiB limit) with
    `dist\Nixie-<version>-sources.txt` (SOURCES.txt with the parts and their SHA-256): the source of what the
    zip ships.
-   For the 1.2.x releases also `dist\Seaglass-<version>-win-x64.msi` and its `.sha256` (the same MSI, a hard link the
-   build makes): Seaglass 1.1.x's "Download and install" only takes an asset of that name, so with it Seaglass users
-   update to Nixie from the app. Without it they are told about the release and download it from its page.
+   Every release also has `dist\Seaglass-<version>-win-x64.msi` and its `.sha256` (the same MSI, a hard link the build
+   makes), since 1.2.0 and still now (1.12.4 had it): Seaglass 1.1.x's "Download and install" only takes an asset of
+   that name, so with it Seaglass users update to Nixie from the app. Without it they are told about the release and
+   download it from its page.
 3. The package's README.txt links the source at `https://github.com/mbustos27/nixie/tree/v<version>` (1.7.0 and
    earlier: the old name, which redirects): the tag must exist under that name.
 4. **The updater reads the release** (1.5): the installer and its `.sha256` must be assets of the release itself, named
    `Nixie-<version>-win-x64.msi`; GitHub's API reports each asset's SHA-256 (`digest`), and Nixie 1.5 refuses an installer
    whose `.sha256` disagrees with it. The release body is what "What's new" shows (simple Markdown: headings, bullets,
-   links). Keep publishing the `Seaglass-<version>-win-x64.msi` copy (the build makes it): older updaters only take
-   that name.
+   links). Keep publishing the `Seaglass-<version>-win-x64.msi` copy (step 2; the build makes it): older updaters only
+   take that name.
 5. **Never rename or transfer the repository lightly** (bug hunt BH-140X-m3). Nixie 1.5 and later follow GitHub's
    redirect to the new name (`UpdateSource.Repository`, one constant that `tools\release` names too; a test pins them
    together), but 1.1 to 1.4 only accept `/mbustos27/fluentfin-mpv/`: renamed, they fall back to opening the release

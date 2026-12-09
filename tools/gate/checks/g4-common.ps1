@@ -104,7 +104,7 @@ if (-not (Get-Command Get-GateSizes -ErrorAction SilentlyContinue)) {
     function Get-GateSizes {
         $v = if ($env:GATE_SIZES) { $env:GATE_SIZES } else { 'gate' }
         if ($v -eq 'none') { return @() }
-        if ($v -eq 'gate') { $v = '1280x720,1920x1080,max' }
+        if ($v -eq 'gate') { $v = '1280x720,max' }   # as g1's Get-GateSizes
         @($v -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
     }
 }

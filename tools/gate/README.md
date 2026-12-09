@@ -114,8 +114,11 @@ and the player's controls; settings; lifecycle).
 
 Dot-source it from a `then` script in `tools\gate\checks\`: `. (Join-Path $PSScriptRoot '..\gate-common.ps1')`.
 
-- `Get-GateSizes`: GATE_SIZES as a list (`max` = maximised: 2560 x 1392 on a 2560 x 1440 monitor); `gate` = 1280x720 and
-  max. A page check runs at those two; everything else at one size (`Sizes = 'none'`).
+- `Get-GateSizes`: GATE_SIZES as a list; `gate` = 1280x720 and max. A page check runs at those two; everything else at
+  one size (`Sizes = 'none'`: the window as it opens, maximized).
+- **`max` is the display's size, not a fixed one.** A maximized window fills the display the run gets, which has the
+  PC's virtual display's size: 2560 x 1392 with the 2560 x 1440 monitor on, 1920 x 1032 with it off (the
+  1920 x 1080 one). So the same gate run is a 2560 run or a 1920 run; each check names the size it got.
 - `Set-GateSize <'WxH'|'max'>`: the window restored and sized (or maximised) and the layout settled; returns
   `@{ W; H; ClientW; ClientH; Dpi; Max; Simulated; Label }`, which the check names in its detail.
 - **The simulated 2K monitor (1.12.2; the owner: "just simulate 2k"):** `run-offscreen.ps1 -Monitor 2560x1392` (or

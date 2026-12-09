@@ -30,11 +30,12 @@ public static class G3Win {
 "@
 }
 
-# the sizes the check runs at: GATE_SIZES ('gate' = 1280x720,1920x1080,max), as g1's Get-GateSizes reads it
+# the sizes the check runs at: GATE_SIZES ('gate' = 1280x720,max; max = the display the run gets), as g1's Get-GateSizes
+# reads it
 function G3-Sizes {
     if (Get-Command Get-GateSizes -ErrorAction SilentlyContinue) { return @(Get-GateSizes) }
     $v = if ($env:GATE_SIZES) { $env:GATE_SIZES } else { 'gate' }
-    if ($v -eq 'gate') { $v = '1280x720,1920x1080,max' }
+    if ($v -eq 'gate') { $v = '1280x720,max' }
     if ($v -eq 'none') { return @('') }
     @($v -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 }
