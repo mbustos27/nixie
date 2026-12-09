@@ -103,7 +103,12 @@ G4-Part 'seek' {
     $want = 0.6 * $g4pE1.runtime
     $b = Wait-Until { $x = G4P-Shown; if ($null -ne $x -and [math]::Abs($x - $want) -le 25) { $x } } -Seconds 4 -PollMs 200
     G4-Check 'a click on the seek bar at 60 %' 'the elapsed time shown is near 60 % of the episode' ([bool]$b) "shown $(G4P-Shown) s, want about $([int]$want) s; mpv $([math]::Round([double](G4P-Pos), 1)) s"
-    $s = G4P-Shown; $p = G4P-Pos
+    # 1.12.5 (gate-tool fix): the click's press shows the time it points at at once (the seek bar's preview) and its release,
+    # 40 ms later in the pointer hook, sends the seek, so mpv is given up to 3 s to get there. Read at once, the row raced the
+    # release: Cinematic's read came 6 ms before the seek reached the backend, alone too (2026-12-09)
+    $s = $null; $p = $null
+    [void](Wait-Until { $script:g4pS = G4P-Shown; $script:g4pP = G4P-Pos; if ($null -ne $script:g4pS -and $null -ne $script:g4pP -and [math]::Abs($script:g4pS - $script:g4pP) -le 1.5) { $true } } -Seconds 3 -PollMs 150)
+    $s = $script:g4pS; $p = $script:g4pP
     G4-Check 'after the seeks' 'the elapsed time shown is where the video is' ($null -ne $s -and $null -ne $p -and [math]::Abs($s - $p) -le 1.5) "shown $s s, mpv $([math]::Round([double]$p, 1)) s"
 }
 
