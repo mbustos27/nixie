@@ -1,8 +1,9 @@
 # The basics gate (Nixie 1.13, cine: the Cinematic hunt's Feel #1, #5 and #7, F1, F2 and F7), asserted on what the user sees:
 # where the keyboard is (UI Automation's focus), on screen, after each key or resize, and where the library's cells stand.
 #   topdown   straight after sign-in, keyboard Down on the top bar's tab leaves the bar for the page (every theme: the bar is shared)
+#   topfold   a narrow window (the tabs folded into one sections button): keyboard Down on the button leaves for the page, no menu
 #   hero      Cinematic's hero: keyboard Right from Play reaches another of its buttons, and Left comes back to Play
-#   item      a season page: keyboard Down from the stage's Play leaves Play for what is below (it only scrolled the page)
+#   item      a season page: keyboard Down from the stage's Play leaves Play for what is below (it only scrolled the page), Up back
 #   stage     the library's preview stage: keyboard Right from Play reaches More info
 #   nextrow   Home: Down from Up next to the next row leaves the row after it drawn (its stills), before the keyboard gets there
 #   resize    the keyboard on Up next's 2nd card and on a library card, the window across 1,400 px and back: the same card, on screen
@@ -12,7 +13,7 @@
 
 $cnTheme = Get-GateTheme
 $cnCinematic = $cnTheme -eq 'Cinematic'
-$cnDefault = if ($cnCinematic) { 'topdown,hero,item,stage,nextrow,resize,skeleton' } else { 'topdown' }
+$cnDefault = if ($cnCinematic) { 'topdown,topfold,hero,item,stage,nextrow,resize,skeleton' } else { 'topdown,topfold' }
 $cnParts = @(("$(if ($env:CN_PARTS) { $env:CN_PARTS } else { $cnDefault })" -split ',') | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 $cnA = [System.Windows.Automation.AutomationElement]
 $cnCT = [System.Windows.Automation.ControlType]
@@ -40,6 +41,8 @@ function Cn-Press([string]$Part, [string]$Name, [int]$WaitMs = 700) {
     Cn-Say $Part $Name $f
     $f
 }
+# the menu items drawn now (a menu that opens adds its own; a page can show some of its own all along: Editorial's Details)
+function Cn-MenuItems { @([OffscreenUi]::Where($script:hwnd, $script:ui.Id, (New-Object System.Windows.Automation.PropertyCondition($cnA::ControlTypeProperty, $cnCT::MenuItem))) | Where-Object { try { -not $_.Cached.IsOffscreen } catch { $false } }).Count }
 function Cn-Lists { @([OffscreenUi]::Where($script:hwnd, $script:ui.Id, (New-Object System.Windows.Automation.PropertyCondition($cnA::ControlTypeProperty, $cnCT::List))) | Where-Object { try { $_.Cached.Name } catch { $false } }) }
 function Cn-Items($List) { @($List.FindAll([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.PropertyCondition($cnA::ControlTypeProperty, $cnCT::ListItem)))) }
 function Cn-Drawn($List) { @(Cn-Items $List | Where-Object { try { $r = $_.Current.BoundingRectangle; -not $r.IsEmpty -and $r.Width -gt 0 } catch { $false } }) }
@@ -82,6 +85,47 @@ if ('topdown' -in $cnParts) {
     Shot "cine113-topdown-$cnTheme"
 }
 
+# ---- topfold: a window narrow enough to fold the tabs into the sections button (how narrow depends on the tabs: the first of these
+# widths that folds them); the keyboard on it; Down (the review's Minor: it did nothing) -----------------------------------------
+if ('topfold' -in $cnParts) {
+    Cn-Home
+    $fold = $null
+    foreach ($cnFoldTry in @('1000x700', '860x640', '760x600', '640x560')) {
+        $cnFoldSize = Set-GateSize $cnFoldTry
+        $fold = Wait-Until { Find-Ui -Id 'TopTabsMenu' } -Seconds 3 -PollMs 200
+        if ($fold) { break }
+    }
+    if (-not $fold) {
+        Check "cine113 topfold ($cnTheme): keyboard Down on the folded sections button leaves the bar for the page" $false "no sections button at $(Format-GateSize $cnFoldSize)"
+    } else {
+        $foldName = $fold.Current.Name
+        [void][OffscreenUi]::SetFocus($fold); Start-Sleep -Milliseconds 500
+        $bar = Cn-Focused
+        Cn-Say 'topfold' 'the sections button' $bar
+        $items = Cn-MenuItems
+        $f = Cn-Press 'topfold' 'Down' 900
+        $itemsAfter = Cn-MenuItems
+        $menu = $itemsAfter -gt $items -or $f.Type -in 'MenuItem', 'Menu'
+        $after = Find-Ui -Id 'TopTabsMenu'
+        $left = $bar.Id -eq 'TopTabsMenu' -and $f.Id -ne 'TopTabsMenu' -and $f.Name -notin '(nothing)', '(error)' -and $f.OnScreen -and $f.Rect -and $bar.Rect -and $f.Rect.Top -ge $bar.Rect.Bottom
+        # menus do only what they say: no menu opened, the section the same
+        $only = -not $menu -and $after -and $after.Current.Name -eq $foldName
+        Check "cine113 topfold ($cnTheme): keyboard Down on the folded sections button leaves the bar for the page, on screen, no menu" ($left -and $only) "at $(Format-GateSize $cnFoldSize): from '$($bar.Name)' [$($bar.Id)] to '$($f.Name)' [$($f.Type)] onscreen=$($f.OnScreen) $($f.Rect); a menu open: $([bool]$menu) (menu items $items -> $itemsAfter); the button '$foldName' -> '$(if ($after) { $after.Current.Name })'"
+        Shot "cine113-topfold-$cnTheme"
+        if ($menu) { Key 0x1B; Start-Sleep -Milliseconds 400 }
+        # and the button's own key still opens its menu (Down only leaves): Enter, then Escape
+        $fold = Find-Ui -Id 'TopTabsMenu'
+        if ($fold) { [void][OffscreenUi]::SetFocus($fold); Start-Sleep -Milliseconds 500 }
+        $items = Cn-MenuItems
+        Key 0x0D; Start-Sleep -Milliseconds 900
+        $f = Cn-Focused; $itemsAfter = Cn-MenuItems
+        $opened = $itemsAfter -gt $items -or $f.Type -in 'MenuItem', 'Menu'
+        Check "cine113 topfold enter ($cnTheme): Enter on the folded sections button still opens its menu" $opened "menu items $items -> $itemsAfter; the keyboard on '$($f.Name)' [$($f.Type)]"
+        Key 0x1B; Start-Sleep -Milliseconds 500
+    }
+    $st = Set-GateSize '1920x1080'
+}
+
 # ---- hero: Home's hero, the keyboard on Play; Right, Left --------------------------------------------------------------------------
 if ('hero' -in $cnParts) {
     Cn-Home
@@ -114,6 +158,8 @@ if ('item' -in $cnParts) {
     Shot "cine113-item-down-$cnTheme"
     $u = Cn-Press 'item' 'Up'
     Check "cine113 item ($cnTheme): keyboard Down from a season page's Play leaves it for what is below, on screen" ($at.Id -eq 'PlayButton' -and $d.Name -notin $at.Name, '(nothing)', '(error)' -and $d.OnScreen) "Play '$($at.Name)'; Down -> '$($d.Name)' [$($d.Type)] in '$($d.Row)' onscreen=$($d.OnScreen); then Up -> '$($u.Name)'"
+    # the review's Major (06c2c3ab): Up from there stayed on the season tab, and the keyboard never got back to Play
+    Check "cine113 item up ($cnTheme): keyboard Up from there comes back to the stage's Play, on screen" ($d.Name -ne $at.Name -and $u.Id -eq 'PlayButton' -and $u.OnScreen) "Down -> '$($d.Name)' [$($d.Type)]; Up -> '$($u.Name)' [$($u.Type)/$($u.Id)] onscreen=$($u.OnScreen)"
 }
 
 # ---- stage: the library's preview stage, the keyboard on its Play; Right -----------------------------------------------------------

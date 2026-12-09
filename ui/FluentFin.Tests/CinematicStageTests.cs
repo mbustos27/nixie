@@ -169,12 +169,48 @@ public sealed class CinematicStageTests
 		Assert.Contains("TitleArt.Height = StagePace.TitleRoom(TitleArt.Size, TitleArt.LogoMaxHeight);", layout);
 		Assert.True(layout.IndexOf("TitleArt.LogoMaxHeight =", StringComparison.Ordinal) < layout.IndexOf("TitleArt.Height =", StringComparison.Ordinal));
 		var xaml = File.ReadAllText(Path.Combine(FlyleafEngineTests.RepoRoot, "FluentFin", "Themes", "Cinematic", "Controls", "CinematicPreviewStage.xaml"));
-		Assert.Matches(@"<StackPanel\s+Height=""22""\s+Margin=""0,16,0,0""\s+Orientation=""Horizontal""\s+Spacing=""14"">\s+<TextBlock\s+x:Name=""MetaText""", xaml);
+		// the facts' line: at least 22 with a badge or none, and taller with Windows' text size (the review's Minor: a fixed 22 cut
+		// the facts at 125 % and up), as its badges (a fixed 21 cut theirs)
+		Assert.Matches(@"<StackPanel\s+MinHeight=""22""\s+Margin=""0,16,0,0""\s+Orientation=""Horizontal""\s+Spacing=""14"">\s+<TextBlock\s+x:Name=""MetaText""", xaml);
+		Assert.DoesNotMatch(@"<StackPanel\s+Height=""\d+""\s+Margin=""0,16,0,0""", xaml);
+		var badges = Body(stage, "private void ApplyWords(BaseItemDto dto, bool fade)");
+		Assert.Contains("MinHeight = 21,", badges);
+		Assert.DoesNotMatch(@"(?<!Min)Height = \d+,", badges);
 		var art = File.ReadAllText(Path.Combine(FlyleafEngineTests.RepoRoot, "FluentFin", "Themes", "Cinematic", "Controls", "CinematicTitleArt.cs"));
 		Assert.Contains("_text.MaxLines = Lines;", art);
 		Assert.Contains("lines <= Lines && !tooWide", art);
 		var words = Body(stage, "private void ApplyWords(BaseItemDto dto, bool fade)");
 		Assert.Contains("KickerText.Visibility = !_compact &&", words);
 		Assert.Contains("OverviewText.Visibility = !_compact &&", words);
+	}
+
+	/// <summary>
+	/// Nixie 1.13 (cine, the review's Minor): the library page is cached, so leaving it while the stage's picture faded in left the
+	/// fade unfinished: <c>_artFade</c> stayed set, the settle waits for no fade to run, and the stage's picture never changed again.
+	/// The fades now end, at their end, as the stage leaves the window; a picture that opens after that comes in at once; and the
+	/// title the keyboard rested on as the page was left gets its picture when the page is back.
+	/// </summary>
+	[Fact]
+	public void LeavingTheLibraryMidFade_NeverStopsTheStagesPicture()
+	{
+		var stage = System.Text.RegularExpressions.Regex.Replace(StageSource(), @"//[^\n]*", ""); // the code, not its comments
+		var at = stage.IndexOf("Unloaded += (_, _) =>", StringComparison.Ordinal);
+		Assert.True(at >= 0);
+		var unloaded = stage[at..stage.IndexOf("\n\t\t};\n", at, StringComparison.Ordinal)];
+		Assert.Contains("EndFades();", unloaded);
+
+		var end = Body(stage, "private void EndFades()");
+		// the fade's own end, done here: the field cleared (the settle and the next picture wait on it), the picture left showing
+		Assert.Contains("_artFade = null;", end);
+		Assert.Contains("art.Stop();", end);
+		Assert.Contains("BackdropBottom.Source = BackdropTop.Source;", end);
+		Assert.True(end.IndexOf("_artFade = null;", StringComparison.Ordinal) < end.IndexOf("art.Stop();", StringComparison.Ordinal));
+		Assert.Contains("Words.Opacity = 1;", end);
+
+		var settle = stage.IndexOf("_settle.Tick += (_, _) =>", StringComparison.Ordinal);
+		Assert.Contains("if (_artFade is null)", stage[settle..stage.IndexOf("\n\t\t};\n", settle, StringComparison.Ordinal)]);
+		Assert.Contains("_artFade = Fade(BackdropTop, IsLoaded ? fade : TimeSpan.Zero, () =>", Body(stage, "private void ApplyArt(BaseItemDto? dto, bool animate)"));
+		var loaded = stage.IndexOf("Loaded += (_, _) =>", StringComparison.Ordinal);
+		Assert.Contains("if (_pendingArt is not null)", stage[loaded..stage.IndexOf("\n\t\t};\n", loaded, StringComparison.Ordinal)]);
 	}
 }
