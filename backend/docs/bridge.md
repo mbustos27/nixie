@@ -1041,9 +1041,16 @@ report, the flags lowered and raised in the shim's order. A move from that
 item before the rest came waits for it in `_await_follow`, outside the
 player's lock: the hook's `play_next`/`play_prev` wrappers (the bridge's
 `next`/`previous` and the shim's own bar and keys, `event_handler`) and the
-finished callback when auto play is on. The wait ends when the rest comes,
+finished callback when auto play is on (only for the current epoch: a stale
+end never waits, or it held the shim's action thread until a newer play's
+rest came). The wait ends when the rest comes,
 at `QUEUE_FOLLOW_WAIT` (20 s), or at once on `_supersede` (a stop, play or
 connect), which also drops `_follow`, so a later `set_queue` is refused.
+A move that waited checks `_moved_on` under the player's lock before going
+on: if its item no longer plays (a Next and the item's end both woke on the
+same `set_queue` and the other went first) or its play was let go, it does
+nothing -- going on from there played one item more, the one in between
+getting Playing and Stopped at once.
 `watched_skip` calls `_play_next` itself and does not wait. Until the rest
 is in (or the wait has passed with nothing), `next` says `queueFollows` and
 `user-data/fluentfin/next` is `"1"`; `widen_queue_soon` is not run for the

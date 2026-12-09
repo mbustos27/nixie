@@ -1918,14 +1918,26 @@ class Bridge:
 
         def finished_callback(has_lock, epoch=None):
             # 1.13 start: an end that would play the next item, while the
-            # rest of the queue is still coming, waits for it first
-            if self.runtime.auto_play():
-                self._await_follow(pm, "The end of the item")
+            # rest of the queue is still coming, waits for it first. Only
+            # the end of what plays now: a stale one (an earlier epoch; they
+            # only grow, so a read without the lock can't call a current one
+            # stale) held the shim's action thread until a newer play's
+            # rest came.
+            follow = None
+            if self.runtime.auto_play() and (
+                    epoch is None or epoch == pm._play_epoch):
+                follow = self._await_follow(pm, "The end of the item")
             # Under the player's lock (re-entrant; the original takes it
             # too), as the original reads them: read before it, the epoch
             # could still be the one a start holding the lock was about to
             # bump, and an item that was replaced or stopped ended "eof".
             with pm._lock:
+                if follow is not None and self._moved_on(pm, follow):
+                    # 1.13 start: a Next that woke on the same set_queue
+                    # went first; going on from its item plays one more
+                    log.info("The end of the item: it was left while it "
+                             "waited for the rest of the queue; not taken.")
+                    return None
                 if epoch is None or epoch == pm._play_epoch:
                     video = pm._video
                     if video is not None and self._defer_finish(
@@ -2073,13 +2085,25 @@ class Bridge:
         original_next = pm.play_next
         original_prev = pm.play_prev
 
-        def play_next(*args, **kwargs):
-            self._await_follow(pm, "A next")
-            return original_next(*args, **kwargs)
+        def waiting_move(original, why):
+            def move(*args, **kwargs):
+                follow = self._await_follow(pm, why)
+                if follow is None:
+                    return original(*args, **kwargs)
+                # Under the player's lock, so an end's auto-advance that woke
+                # on the same set_queue and got the lock first is seen: from
+                # its item this move would play one more (Playing and
+                # Stopped at once for the one in between)
+                with pm._lock:
+                    if self._moved_on(pm, follow):
+                        log.info("%s: its item was left while it waited for "
+                                 "the rest of the queue; not taken.", why)
+                        return False
+                    return original(*args, **kwargs)
+            return move
 
-        def play_prev(*args, **kwargs):
-            self._await_follow(pm, "A previous")
-            return original_prev(*args, **kwargs)
+        play_next = waiting_move(original_next, "A next")
+        play_prev = waiting_move(original_prev, "A previous")
 
         pm.play_next = play_next
         pm.play_prev = play_prev
@@ -3180,14 +3204,16 @@ class Bridge:
         """A move from the play's item while the rest of its queue is still
         coming waits for it, at most until `QUEUE_FOLLOW_WAIT` has passed,
         or until a stop, a play or a switch lets go of it (`_supersede`);
-        then puts it in. Never with the player's lock taken here."""
+        then puts it in. Never with the player's lock taken here. The follow
+        when the move was from its item (it may have waited), for the caller
+        to check with `_moved_on` before moving; None when nothing was owed."""
         with self._state_lock:
             follow = self._follow
         if follow is None or follow.done:
-            return
+            return None
         video = follow.video()
         if video is None or pm._video is not video:
-            return
+            return None
         left = follow.deadline - time.monotonic()
         if not follow.event.is_set() and left > 0:
             log.info("%s waits for the rest of the queue (at most %.0f s).",
@@ -3197,6 +3223,17 @@ class Bridge:
             log.info("%s waited %d ms for the rest of the queue.", why,
                      (time.monotonic() - began) * 1000)
         self._apply_follow(follow, final=False)
+        return follow
+
+    def _moved_on(self, pm, follow):
+        """Under the player's lock: whether a move that waited for ``follow``
+        (`_await_follow`) would now go from somewhere else -- its item no
+        longer plays (another move or the item's end woke on the same
+        ``set_queue`` and went first), or its play is no longer the last (a
+        stop, a play or a switch let go of it)."""
+        with self._state_lock:
+            superseded = self._follow is not follow
+        return superseded or pm._video is not follow.video()
 
     def _queue_follows(self, video):
         """Whether ``video`` is the item of a play whose queue is still

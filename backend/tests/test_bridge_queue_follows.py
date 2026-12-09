@@ -61,6 +61,9 @@ class QueueFollowsTest(tb.BridgeCase):
         # (a previous). Patched before the connect installs the hooks, so
         # these are the "originals" the hooks call.
         self.moves = moves = []
+        #: kind ("next", "previous", "end") -> what that move then does to
+        #: the player (`advance_to`): none by default
+        self.on_move = on_move = {}
 
         def mover(kind, flag):
             def move(pm):
@@ -69,6 +72,8 @@ class QueueFollowsTest(tb.BridgeCase):
                 moves.append((kind, parent.ids() if parent else None,
                               getattr(parent, "seq", None),
                               getattr(parent, flag, None)))
+                if kind in on_move:
+                    on_move[kind](pm)
             return move
 
         def finished(pm, has_lock, epoch=None):
@@ -77,6 +82,8 @@ class QueueFollowsTest(tb.BridgeCase):
             moves.append(("end", parent.ids() if parent else None,
                           getattr(parent, "seq", None),
                           getattr(parent, "has_next", None)))
+            if "end" in on_move:
+                on_move["end"](pm)
 
         for name, fn in (("play_next", mover("next", "has_next")),
                          ("play_prev", mover("previous", "has_prev")),
@@ -133,6 +140,31 @@ class QueueFollowsTest(tb.BridgeCase):
         """The play worker on a thread of its own, through what is queued
         now (a move that waits holds it)."""
         return self.in_background(self.run_plays)
+
+    @staticmethod
+    def advance_to(item):
+        """What a move's start does to the player: ``item`` plays, from the
+        same queue, under a new epoch."""
+        def advance(pm):
+            with pm._lock:
+                parent = pm._video.parent
+                pm._video = tb.FakeVideo(item, client=pm._video.client,
+                                         parent=parent)
+                pm._play_epoch += 1
+        return advance
+
+    def held_after_its_wait(self, why, until):
+        """`_await_follow` as it is, but the move named ``why`` then waits
+        for ``until`` (set when the other move has gone): which of two moves
+        woken by the same set_queue gets the player's lock first."""
+        real = self.bridge._await_follow
+
+        def await_follow(pm, reason):
+            follow = real(pm, reason)
+            if reason == why:
+                until.wait(5)
+            return follow
+        return mock.patch.object(self.bridge, "_await_follow", await_follow)
 
     # -- taken and refused --------------------------------------------------
 
@@ -324,6 +356,8 @@ class QueueFollowsTest(tb.BridgeCase):
                 worker.join(5)
                 self.assertFalse(worker.is_alive())
                 self.assertLess(time.monotonic() - began, 3)
+                self.assertEqual(self.moves, [],
+                                 "the next was for the play let go")
                 self.assertEqual(a.parent.ids(), [A], "nothing put in")
                 self.assertFalse(self.set_queue([A, B], 0),
                                  "and none taken after")
@@ -332,15 +366,20 @@ class QueueFollowsTest(tb.BridgeCase):
                 self.assertEqual(a.parent.ids(), [A])
 
     def test_the_end_of_the_item_waits_only_with_auto_play_on(self):
+        # and only the end of what plays now: a stale one (an earlier epoch)
+        # held the shim's action thread until a newer play's rest came
         self.play()
-        for auto in (True, False):
-            with self.subTest(auto_play=auto):
+        now = self.pm._play_epoch
+        for auto, epoch, waits in ((True, now, True), (True, now - 1, False),
+                                   (False, now, False)):
+            with self.subTest(auto_play=auto, epoch=epoch - now):
                 with mock.patch.object(settings, "auto_play", auto), \
-                        mock.patch.object(self.bridge, "_await_follow") as w:
-                    self.pm.finished_callback(False, -1)    # a stale epoch
+                        mock.patch.object(self.bridge, "_await_follow",
+                                          return_value=None) as w:
+                    self.pm.finished_callback(False, epoch)
                 self.assertEqual(w.call_args_list,
                                  [mock.call(self.pm, "The end of the item")]
-                                 if auto else [])
+                                 if waits else [])
 
     def test_an_end_with_auto_play_waits_for_the_rest(self):
         with mock.patch.object(settings, "auto_play", True):
@@ -355,6 +394,56 @@ class QueueFollowsTest(tb.BridgeCase):
             self.assertFalse(worker.is_alive())
             self.assertEqual(self.moves, [("end", [A, B], 0, True)],
                              "in before the end goes on to the next")
+
+    # -- a next and the end, woken by the same rest -------------------------
+
+    def test_an_end_that_went_first_leaves_a_waiting_next_nothing_to_do(self):
+        # the item ends while the rest is coming, and Next was pressed
+        # meanwhile: the end's auto-advance gets the lock first (A to B);
+        # the next, from B, played C, B getting Playing and Stopped at once
+        with mock.patch.object(settings, "auto_play", True):
+            self.play()
+            self.on_move["end"] = self.advance_to(B)
+            ended = threading.Event()
+            epoch = self.pm._play_epoch
+            with self.held_after_its_wait("A next", ended):
+                self.assertTrue(self.send("next")["ok"])
+                nxt = self.plays()
+                end = self.in_background(lambda: (
+                    self.pm.finished_callback(True, epoch), ended.set()))
+                time.sleep(0.3)
+                self.assertTrue(nxt.is_alive() and end.is_alive(),
+                                "both wait")
+                self.assertTrue(self.set_queue([A, B, C], 0))
+                end.join(5)
+                nxt.join(5)
+            self.assertFalse(nxt.is_alive() or end.is_alive())
+            self.assertEqual(self.moves, [("end", [A, B, C], 0, True)],
+                             "B plays, and no next from it")
+            self.assertEqual(self.pm._video.item_id, B)
+
+    def test_a_next_that_went_first_leaves_a_waiting_end_nothing_to_do(self):
+        with mock.patch.object(settings, "auto_play", True):
+            self.play()
+            self.on_move["next"] = self.advance_to(B)
+            moved = threading.Event()
+            epoch = self.pm._play_epoch
+            with self.held_after_its_wait("The end of the item", moved):
+                self.assertTrue(self.send("next")["ok"])
+                end = self.in_background(
+                    lambda: self.pm.finished_callback(True, epoch))
+                nxt = self.in_background(
+                    lambda: (self.run_plays(), moved.set()))
+                time.sleep(0.3)
+                self.assertTrue(nxt.is_alive() and end.is_alive(),
+                                "both wait")
+                self.assertTrue(self.set_queue([A, B, C], 0))
+                nxt.join(5)
+                end.join(5)
+            self.assertFalse(nxt.is_alive() or end.is_alive())
+            self.assertEqual(self.moves, [("next", [A, B, C], 0, True)],
+                             "B plays, and the end of A goes no further")
+            self.assertEqual(self.pm._video.item_id, B)
 
 
 if __name__ == "__main__":
