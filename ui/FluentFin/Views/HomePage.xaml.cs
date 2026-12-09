@@ -365,10 +365,10 @@ public sealed partial class HomePage : Page
 	// Seaglass scrolling: "See all" on a row. Recently Added opens its library; Continue Watching and Next Up, which have no
 	// library of their own, open their items as a grid.
 	private void ContinueSeeAll(object sender, EventArgs e) =>
-		App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<ItemGridViewModel>(new ItemGridRequest("Continue watching", [.. ViewModel.ContinueItems]));
+		App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<ItemGridViewModel>(ViewModel.ContinueSeeAllRequest()); // Nixie 1.13 (F5): past the row's 12
 
 	private void NextUpSeeAll(object sender, EventArgs e) =>
-		App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<ItemGridViewModel>(new ItemGridRequest("Up next", [.. ViewModel.NextUpItems]));
+		App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<ItemGridViewModel>(ViewModel.NextUpSeeAllRequest()); // Nixie 1.13 (F5): past the row's 24
 
 	private void RecentSeeAll(object sender, EventArgs e)
 	{

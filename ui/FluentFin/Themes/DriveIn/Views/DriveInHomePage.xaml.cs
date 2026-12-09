@@ -190,6 +190,7 @@ public sealed partial class DriveInHomePage : Page
 		DriveInRows.SetSubtitle(ContinueRow, DriveInHome.InProgressText(ViewModel.ContinueItems.Count(x => ContinueWatchingRules.IsUnderWay(x.Dto)))); // 1.12.3
 		// 1.7.3: the sign's entries and its link's count from one list, the one the link opens (Next Up)
 		Sign.IsNextUpKnown = ComingUpSign.KnowsNextUp(ViewModel.IsNextUpLoading, ViewModel.State.Status, ViewModel.State.HasProblem);
+		Sign.HoldsMore = ViewModel.NextUpHoldsMore; // Nixie 1.13 (F5): "All of Up next (24+)"
 		Sign.Items = ViewModel.DriveInUpNext();
 		ContinueRow.Visibility = RowVisibility(ViewModel.IsContinueLoading, ContinueShown.Count);
 		TryArrivalFocus();
@@ -402,15 +403,15 @@ public sealed partial class DriveInHomePage : Page
 	}
 
 	private void Sign_AllRequested(object? sender, EventArgs e) =>
-		App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<ItemGridViewModel>(new ItemGridRequest("Up next", [.. ViewModel.DriveInUpNext()]));
+		App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<ItemGridViewModel>(ViewModel.NextUpSeeAllRequest()); // Nixie 1.13 (F5): the sign's list (Next up), past its 24
 
 	private void Sign_NextFeatureRequested(object? sender, EventArgs e) => Screen.ShowNext();
 
 	private void ContinueSeeAll(object sender, EventArgs e) =>
-		App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<ItemGridViewModel>(new ItemGridRequest("Continue watching", [.. ViewModel.ContinueItems]));
+		App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<ItemGridViewModel>(ViewModel.ContinueSeeAllRequest()); // Nixie 1.13 (F5): past the row's 12
 
 	private void NextUpSeeAll(object sender, EventArgs e) =>
-		App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<ItemGridViewModel>(new ItemGridRequest("Up next", [.. ViewModel.NextUpItems]));
+		App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<ItemGridViewModel>(ViewModel.NextUpSeeAllRequest()); // Nixie 1.13 (F5): past the row's 24
 
 	private void RecentSeeAll(object sender, EventArgs e)
 	{

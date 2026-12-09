@@ -49,6 +49,14 @@ public sealed partial class ItemGridPage : Page
 		base.OnNavigatedFrom(e);
 	}
 
+	protected override void OnNavigatingFrom(NavigatingCancelEventArgs e)
+	{
+		// Nixie 1.13 (F5): R makes this grid anew with its request (a new navigation to this page): its rest is read again. Told here, before
+		// the frame's Navigated (where the new view model reads it): this page's OnNavigatedFrom comes after that (the 1.13 gate's R row)
+		ViewModel.Leaving(e.NavigationMode == NavigationMode.New && e.SourcePageType == typeof(ItemGridPage), e.Parameter);
+		base.OnNavigatingFrom(e);
+	}
+
 	private void RestorePlace()
 	{
 		if (!_comingBack)

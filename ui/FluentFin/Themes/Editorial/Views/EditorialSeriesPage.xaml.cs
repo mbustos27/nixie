@@ -94,7 +94,7 @@ public sealed partial class EditorialSeriesPage : Page
 	}
 
 	private void SimilarSeeAll(object? sender, EventArgs e) =>
-		App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<ItemGridViewModel>(new ItemGridRequest("More Like This", [.. ViewModel.Similar]));
+		App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<ItemGridViewModel>(ViewModel.SimilarSeeAllRequest()); // Nixie 1.13 (F5): past the row's titles, from the library index
 
 	public static string SeasonTitle(BaseItemDto? season) =>
 		season is null ? "" : string.IsNullOrWhiteSpace(season.Name) ? $"Season {season.IndexNumber}" : season.Name.Trim();

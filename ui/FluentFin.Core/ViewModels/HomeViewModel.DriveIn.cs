@@ -107,8 +107,11 @@ public static class DriveInHome
 	/// <summary>"5 in progress" beside the Continue watching marquee; empty when nothing is.</summary>
 	public static string InProgressText(int count) => count <= 0 ? "" : $"{count} in progress";
 
-	/// <summary>The sign's link to everything up next: "All of Up next (9)" (the grid it opens is "Up next" too).</summary>
-	public static string AllUpNextText(int count) => $"All of Up next ({count})";
+	/// <summary>
+	/// The sign's link to everything up next: "All of Up next (9)" (the grid it opens is "Up next" too). Nixie 1.13 (F5): "(24+)" when Next
+	/// up's read stopped at its size (<paramref name="more"/>, <see cref="HomeViewModel.NextUpHoldsMore"/>): the grid goes past the sign's 24.
+	/// </summary>
+	public static string AllUpNextText(int count, bool more = false) => more ? $"All of Up next ({count}+)" : $"All of Up next ({count})";
 
 	/// <summary>
 	/// What Narrator reads for one of the sign's entries, the button that opens it: what the entry shows, the series, the code

@@ -554,7 +554,7 @@ public sealed partial class EditorialHomePage : Page
 	// ---- see all -------------------------------------------------------------------------------------------------------
 
 	private void UpNextSeeAll_Click(object sender, RoutedEventArgs e) =>
-		App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<ItemGridViewModel>(new ItemGridRequest("Up next", [.. ViewModel.ContinueItems, .. ViewModel.NextUpItems]));
+		App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<ItemGridViewModel>(ViewModel.UpNextSeeAllRequest()); // Nixie 1.13 (F5): past the rows' 12 and 24 (each title once)
 
 	private void RecentSeeAll(object sender, EventArgs e)
 	{

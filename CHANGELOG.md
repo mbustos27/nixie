@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.13
+
+- **See all shows more than the row.** Continue watching's See all now lists everything you have in progress, not just
+  the 12 on Home, and Up next's goes past its 24 (Drive-in's sign says "All of Up next (24+)" then). More like this on
+  a film or show goes past its 12 too, with up to 100 titles that share its genres, people and themes, picked from the
+  copy of the library on this PC. The row's own cards come first, at once, and the rest follows below them, so nothing
+  moves while you look. Back from a title returns to the same card, however far down. On Silo, Continue watching and
+  Up next already held everything.
+
 ## 1.12.5
 
 A fix release: the player in a window, matching player buttons, choices kept across restarts, rows that keep their cards

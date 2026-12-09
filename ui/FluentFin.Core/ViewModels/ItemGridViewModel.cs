@@ -43,7 +43,9 @@ public partial class ItemGridViewModel(IJellyfinClient jellyfinClient) : Observa
 			{
 				_restCancel?.Cancel();
 				_restCancel = new CancellationTokenSource();
-				RestRead = AddRestAsync(rest, _restCancel.Token);
+				// Nixie 1.13 (F5): Back (or Forward) to this grid shows the rest it read at once, so the card left and the place are there
+				// again; it isn't read again
+				RestRead = s_restRead.TryGetValue(request, out var kept) ? Task.FromResult(Add(kept)) : AddRestAsync(request, rest, _restCancel.Token);
 			}
 		}
 
@@ -63,8 +65,23 @@ public partial class ItemGridViewModel(IJellyfinClient jellyfinClient) : Observa
 	/// <summary>The rest's read (tests wait for it).</summary>
 	public Task RestRead { get; private set; } = Task.CompletedTask;
 
+	// Nixie 1.13 (F5): each request's rest once read, for Back to it (the request is the back stack's parameter, kept while its entry is)
+	private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ItemGridRequest, IReadOnlyList<BaseItemViewModel>> s_restRead = new();
+
+	/// <summary>
+	/// Nixie 1.13 (F5): the grid is being left (its page's OnNavigatingFrom, before the frame shows what comes next). For the same grid made anew with its request (<paramref name="refresh"/>:
+	/// R, which asks the server again) the rest kept for Back is dropped, so it is read again; Back and Forward keep it.
+	/// </summary>
+	public void Leaving(bool refresh, object? parameter)
+	{
+		if (refresh && parameter is ItemGridRequest request)
+		{
+			s_restRead.Remove(request);
+		}
+	}
+
 	// the titles the grid shows stay where they are (the keyboard and the place too); the rest come after them, in the list's order
-	private async Task AddRestAsync(Func<CancellationToken, Task<IReadOnlyList<BaseItemViewModel>?>> rest, CancellationToken cancellationToken)
+	private async Task AddRestAsync(ItemGridRequest request, Func<CancellationToken, Task<IReadOnlyList<BaseItemViewModel>?>> rest, CancellationToken cancellationToken)
 	{
 		IReadOnlyList<BaseItemViewModel>? all;
 		try
@@ -81,11 +98,21 @@ public partial class ItemGridViewModel(IJellyfinClient jellyfinClient) : Observa
 			return;
 		}
 
+		s_restRead.AddOrUpdate(request, all); // 1.13 (F5)
+		Add(all);
+	}
+
+	private int Add(IReadOnlyList<BaseItemViewModel> all)
+	{
 		var shown = Items.Select(x => x.Id).OfType<Guid>().ToHashSet();
+		var added = 0;
 		foreach (var item in all.Where(x => x.Id is { } id && shown.Add(id)))
 		{
 			Items.Add(item);
+			added++;
 		}
+
+		return added;
 	}
 
 	// ---- Seaglass 1.1.4 (interaction audit, item 5): Back to the grid puts the user where they were ------------------
