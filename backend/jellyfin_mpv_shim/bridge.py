@@ -3568,11 +3568,18 @@ class Bridge:
 
     def _silo_audio_sender(self, video):
         """1.13 silo2 (#3): on Silo, what sends a show's kept audio pick to
-        Silo (``set_audio_pref``), once, on a thread of its own; None on
-        Jellyfin. A failure is logged and not retried."""
+        Silo (``set_audio_pref``), once; None on Jellyfin. A failure is logged
+        and not retried. The review's Minor: every pick goes through the one
+        sender (`bridge_silo.LatestSender`), so a show's last pick lands
+        last."""
         client = getattr(video, "client", None)
         if not bridge_silo.is_silo(client):
             return None
+        with self._state_lock:
+            sender = getattr(self, "_silo_audio_writes", None)
+            if sender is None:
+                sender = self._silo_audio_writes = bridge_silo.LatestSender(
+                    "silo-audio-pref")
 
         def send(series, described):
             args = track_choices.to_silo(described)
@@ -3588,8 +3595,7 @@ class Bridge:
                 else:
                     log.info("The show's audio is kept on Silo too.")
 
-            threading.Thread(target=run, name="silo-audio-pref",
-                             daemon=True).start()
+            sender.put(series, run)
 
         return send
 

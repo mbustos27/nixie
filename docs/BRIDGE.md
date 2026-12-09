@@ -265,12 +265,16 @@ Command details:
   - **Reading it.** The first item of a `play` that is an episode, while `remember_audio_track` is on,
     asks `get_audio_pref` for its show (`timeoutMs` 3000) before the kept choices are applied. Its
     answer is matched as a kept audio is: the `trackSignature`'s language (else `audioLanguage`), its
-    title and codec, and `audioTrackIndex` as the position among the item's audio streams. The newer
-    of Silo's (`updatedAt`) and this PC's keep wins; equal, this PC's. No answer, a failure or a
-    timeout: this PC's keep alone, as before. Nothing is asked on a restart, a retry or a later item.
+    title and codec, and `audioTrackIndex` as the position among the item's audio streams. A language
+    matches in any of its forms: "ja", "jpn" and "ja-JP" are one, "pt-BR" and "por" are one (Silo keeps
+    the two-letter form; a stream's tag is mostly three letters). The newer of Silo's (`updatedAt`) and
+    this PC's keep is tried first; equal, this PC's. One that matches none of the item's audio streams
+    gives way to the other. No answer, a failure or a timeout: this PC's keep alone, as before.
+    Nothing is asked on a restart, a retry or a later item.
   - **Writing it.** An audio pick kept for a show (above) is then sent as `set_audio_pref` once, off the
-    command's thread, after this PC's keep. A failure is logged (op and code) and not retried; this
-    PC's keep stays the fallback.
+    command's thread, after this PC's keep, through one sender: one write at a time, and a show's pick
+    made while one is in flight replaces any not sent yet, so the last pick lands last. A failure is
+    logged (op and code) and not retried; this PC's keep stays the fallback.
   <!-- end 1.13 silo2 -->
 <!-- end 1.12.3 play -->
 

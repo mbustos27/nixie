@@ -366,6 +366,42 @@ def _report(data):
     return {k: v for k, v in data.items() if k not in _REPORT_DROPPED}
 
 
+class LatestSender:
+    """1.13 silo2 (the review's Minor): writes sent one at a time on one
+    thread, in turn. A key's newer write replaces one of it not sent yet, so
+    picks made quickly (tracks cycled with B) send at most the one in flight
+    and the last, and the last lands last. Each write is a callable that
+    handles its own failure; one that raises anyway is logged."""
+
+    def __init__(self, name):
+        self._name = name
+        self._lock = threading.Lock()
+        self._pending = collections.OrderedDict()
+        self._running = False
+
+    def put(self, key, write):
+        with self._lock:
+            self._pending.pop(key, None)
+            self._pending[key] = write
+            if self._running:
+                return
+            self._running = True
+        threading.Thread(target=self._run, name=self._name,
+                         daemon=True).start()
+
+    def _run(self):
+        while True:
+            with self._lock:
+                if not self._pending:
+                    self._running = False
+                    return
+                _, write = self._pending.popitem(last=False)
+            try:
+                write()
+            except Exception:
+                log.warning("A write to Silo failed", exc_info=True)
+
+
 class SiloForwarder:
     """``client.jellyfin`` on a Silo server, and that client's
     ``bridge_guard``. The apiclient's method names and signatures, for what

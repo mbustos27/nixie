@@ -208,14 +208,14 @@ public partial class HomeViewModel
 			.ObserveOn(RxSchedulers.MainThreadScheduler)
 			.Subscribe(id =>
 			{
-				foreach (var kind in _siloShelves.Keys.ToList())
+				foreach (var kind in _siloShelves.Keys.ToArray())
 				{
 					_siloShelves[kind] = [.. _siloShelves[kind].Where(x => !(x.Id == id && NotInterestedNow(x)))];
 				}
 
-				foreach (var row in SiloRows.ToList())
+				foreach (var row in SiloRows.ToArray())
 				{
-					foreach (var card in row.Items.Where(x => x.Dto.Id == id && NotInterestedNow(x.Dto)).ToList())
+					foreach (var card in row.Items.ToArray().Where(x => x.Dto.Id == id && NotInterestedNow(x.Dto)).ToList()) // a copy: never "Collection was modified"
 					{
 						row.Items.Remove(card);
 					}

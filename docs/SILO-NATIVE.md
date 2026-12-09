@@ -713,9 +713,10 @@ home/foryou" names each). Native sign-ins only; a Jellyfin sign-in asks none of 
   account menu, lights no top-bar section, and says when it's empty or couldn't be read.
 - **A show's audio** (`SiloClient.AudioPrefs.cs`, BRIDGE.md 4 and 7: `get_audio_pref`, `set_audio_pref`): `GET`/`PUT
   /audio-prefs/{series_id}`, a 404 for none. Silo keeps `audio_language` in its two-letter form ("jpn" comes back "ja") and the
-  `track_signature` as sent, so the backend matches by the signature's language first. Per show, never per library (the qol
-  stream's): the newer of Silo's and this PC's kept choice wins, this PC's when Silo can't be read. Another app's choice
-  saved with only a two-letter language and no signature may not match a stream tagged with three letters.
+  `track_signature` as sent; the backend matches a language in any of its forms ("ja", "jpn", "pt-BR", "por"). Per show,
+  never per library (the qol stream's): the newer of Silo's and this PC's kept choice is tried first, and one that matches
+  none of the episode's tracks gives way to the other; this PC's when Silo can't be read. Picks are sent one at a time,
+  the last last.
 - **Title standings** (`SiloClient.Allowances.cs`): `GET /capabilities/title-allowances` once a sign-in (a household manager's
   only), then `/catalog/items/{id}/title-allowances`: each other profile `within_limits`, `allowed`, `above_limit` or
   `no_library_access`; a 403 stops the asking for the sign-in. `SiloTitleAllowances.Line` words the hidden ones; not yet

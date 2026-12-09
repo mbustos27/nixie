@@ -189,16 +189,26 @@ public sealed class SiloUsedMoreTests : IDisposable
 		public void Row(SiloShelfKind kind, params BaseItemDto[] items) =>
 			Shelves.Setup(x => x.ReadShelfAsync(kind, It.IsAny<CancellationToken>())).ReturnsAsync(items.Length == 0 ? null : new SiloShelf(kind, items));
 
+		// every Home made: navigated from when the test ends, so none is left listening to the app's streams (the review's Major 2:
+		// two listeners left on one Home walked its watchlist row on two threads and crashed the test host)
+		private readonly List<HomeViewModel> _homes = [];
+
 		public async Task<HomeViewModel> Home()
 		{
 			var home = new HomeViewModel(Client.Object, _socket, new GlobalCommands(Mock.Of<INavigationServiceCore>(), Client.Object, Mock.Of<INavigationViewServiceCore>(),
 				Mock.Of<Settings.ISettings>()), Cache, Mock.Of<ILocalSettingsService>(), new ManualClock());
 			await home.OnNavigatedTo(null!);
+			_homes.Add(home);
 			return home;
 		}
 
 		public void Dispose()
 		{
+			foreach (var home in _homes)
+			{
+				home.OnNavigatedFrom().GetAwaiter().GetResult();
+			}
+
 			Cache.Dispose();
 			TestFolder.Delete(Folder);
 		}
@@ -254,6 +264,7 @@ public sealed class SiloUsedMoreTests : IDisposable
 		rig.Layout(null);
 		rig.Clock.Advance(HomeCache.FreshFor * 2);
 		var reads = rig.Shelves.Invocations.Count;
+		await first.OnNavigatedFrom(); // left, then back, as the app does
 		await first.Returned(null!, stale: true);
 		Assert.True(rig.Shelves.Invocations.Count > reads, "nothing was read again: this wouldn't test a failed read");
 		Assert.Equal(["Ronin"], first.SiloRows.Single().Items.Select(x => x.Dto.Name));
@@ -283,6 +294,7 @@ public sealed class SiloUsedMoreTests : IDisposable
 		// shown again on Silo: back at the next read, in the same Home
 		rig.Layout(SiloHomeLayout.None);
 		rig.Clock.Advance(HomeCache.FreshFor * 2);
+		await home.OnNavigatedFrom(); // left, then back, as the app does
 		await home.Returned(null!, stale: true);
 		Assert.True(SpinWait.SpinUntil(() => home.RecentItems.Count == 2 && home.HasWatchlistItems, TimeSpan.FromSeconds(5)), "the rows didn't come back");
 		Assert.Equal(["Movies", "Shows"], home.RecentItems.Select(x => x.Library.Name));
@@ -303,6 +315,31 @@ public sealed class SiloUsedMoreTests : IDisposable
 		Assert.True(SpinWait.SpinUntil(() => home.SiloRows.Count == 1, TimeSpan.FromSeconds(5)), "the card stayed");
 		Assert.Equal(["Ronin"], home.SiloRows.Single().Items.Select(x => x.Dto.Name));
 		Assert.Equal(["Ronin"], home.SiloRowSeeAllRequest(home.SiloRows.Single()).Items.Select(x => x.Dto.Name));
+	}
+
+	[Fact]
+	public async Task Home_AWatchlistChange_WhileItsRowChanges_IsHandled_NotStoppedByTheChange()
+	{
+		using var rig = new HomeRig();
+		var list = rig.Client.As<IWatchlist>();
+		var (a, b, c) = (Movie("movie-tmdb-1", "A"), Movie("movie-tmdb-2", "B"), Movie("movie-tmdb-3", "C"));
+		list.Setup(x => x.ReadNewestAsync(It.IsAny<int>(), It.IsAny<CancellationToken>())).ReturnsAsync(new WatchlistPart([a, b, c], Whole: true));
+		var home = await rig.Home();
+		Assert.True(SpinWait.SpinUntil(() => home.WatchlistItems.Count == 3, TimeSpan.FromSeconds(5)));
+
+		// the row changes while the change is read (a read again landing): A is off the list, C leaves the row meanwhile
+		list.Setup(x => x.OnWatchlist(It.IsAny<Guid>())).Returns((Guid id) =>
+		{
+			if (home.WatchlistItems.Count == 3)
+			{
+				home.WatchlistItems.RemoveAt(2);
+			}
+
+			return id != a.Id;
+		});
+		home.WatchlistChanged([a.Id!.Value]);
+		Assert.Equal(["B"], home.WatchlistItems.Select(x => x.Dto.Name));
+		Assert.True(home.HasWatchlistItems);
 	}
 
 	[Fact]

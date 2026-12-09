@@ -70,6 +70,47 @@ def _language(value):
     return value.lower()
 
 
+# 1.13 silo2 (the review's Major 1): one language, whatever form names it. Silo
+# keeps a language in its two-letter form ("jpn" comes back "ja"), Silo's own
+# app may save a regional one ("pt-BR"), and a stream's tag is mostly ISO 639-2
+# (B or T: "fre" or "fra"). Each three-letter code here maps to its two-letter
+# one; a region or script after "-" or "_" is left out of the key.
+_TWO_LETTER = {
+    "eng": "en", "jpn": "ja", "fre": "fr", "fra": "fr", "ger": "de",
+    "deu": "de", "spa": "es", "ita": "it", "por": "pt", "pob": "pt",
+    "rus": "ru", "chi": "zh", "zho": "zh", "kor": "ko", "dut": "nl",
+    "nld": "nl", "swe": "sv", "nor": "no", "nob": "no", "nno": "no",
+    "nb": "no", "nn": "no", "dan": "da", "fin": "fi", "pol": "pl",
+    "cze": "cs", "ces": "cs", "slo": "sk", "slk": "sk", "hun": "hu",
+    "gre": "el", "ell": "el", "tur": "tr", "ara": "ar", "heb": "he",
+    "iw": "he", "hin": "hi", "tha": "th", "vie": "vi", "ind": "id",
+    "in": "id", "may": "ms", "msa": "ms", "ukr": "uk", "rum": "ro",
+    "ron": "ro", "bul": "bg", "hrv": "hr", "srp": "sr", "slv": "sl",
+    "est": "et", "lav": "lv", "lit": "lt", "ice": "is", "isl": "is",
+    "per": "fa", "fas": "fa", "tam": "ta", "tel": "te", "ben": "bn",
+    "urd": "ur", "tgl": "tl", "fil": "tl", "cat": "ca", "baq": "eu",
+    "eus": "eu", "glg": "gl", "wel": "cy", "cym": "cy", "gle": "ga",
+    "mal": "ml", "kan": "kn", "mar": "mr", "guj": "gu", "pan": "pa",
+    "afr": "af", "swa": "sw", "zul": "zu", "mon": "mn", "kaz": "kk",
+    "uzb": "uz", "geo": "ka", "kat": "ka", "arm": "hy", "hye": "hy",
+    "alb": "sq", "sqi": "sq", "mac": "mk", "mkd": "mk", "bos": "bs",
+    "lat": "la", "tib": "bo", "bod": "bo", "khm": "km", "lao": "lo",
+    "bur": "my", "mya": "my", "nep": "ne", "sin": "si", "amh": "am",
+    "som": "so", "yor": "yo", "ibo": "ig", "hau": "ha", "mao": "mi",
+    "mri": "mi", "yid": "yi", "ji": "yi",
+}
+
+
+def language_key(value):
+    """The language ``value`` names, as one key: "ja", "jpn" and "ja-JP"
+    are all "ja"; "pt-BR", "por" and "pt" are all "pt". None for none."""
+    value = _language(value)
+    if value is None:
+        return None
+    base = value.replace("_", "-").split("-", 1)[0]
+    return _TWO_LETTER.get(base, base) or None
+
+
 def _streams(source, stream_type):
     return [s for s in ((source or {}).get("MediaStreams") or [])
             if isinstance(s, dict) and s.get("Type") == stream_type]
@@ -96,10 +137,14 @@ def rank(kept, source, stream_type):
     """The stream of ``source`` that best matches ``kept`` (a `describe`), as
     `player._rank_stream` matches the previous episode's: +2 language, +2
     display title, +1 position among the streams of its type, +1 codec; a
-    match needs 3. Its Index, or None."""
+    match needs 3. Its Index, or None. 1.13 silo2: the language matches in
+    any of its forms (`language_key`); of two streams that score the same,
+    the one whose tag is the kept one exactly ("pt-br" over "pt-pt") wins."""
     if not isinstance(kept, dict):
         return None
-    best_score, best_index = 0, None
+    best_score, best_exact, best_index = 0, False, None
+    kept_language = kept.get("language")
+    kept_key = language_key(kept_language)
     for rel, stream in enumerate(_streams(source, stream_type)):
         score = 0
         if kept.get("codec") and kept["codec"] == _text(stream.get("Codec")):
@@ -109,11 +154,12 @@ def rank(kept, source, stream_type):
         if kept.get("title") and kept["title"] == _text(
                 stream.get("DisplayTitle")):
             score += 2
-        if kept.get("language") and kept["language"] == _language(
-                stream.get("Language")):
+        if kept_key and kept_key == language_key(stream.get("Language")):
             score += 2
-        if score > best_score and score >= 3:
-            best_score, best_index = score, stream.get("Index")
+        exact = bool(kept_language) and _language(kept_language) ==             _language(stream.get("Language"))
+        if score >= 3 and (score, exact) > (best_score, best_exact):
+            best_score, best_exact = score, exact
+            best_index = stream.get("Index")
     return best_index
 
 
@@ -645,13 +691,22 @@ def apply_kept(video, account, mode=None, store_=None, silo_audio=None):
     subtitles_decided = False
     remember_audio, remember_subtitle = _remembers()
     show = store_.show(account, skip_rules.series_id(item), mode)
-    # 1.13 silo2 (#3): this PC's audio of the show, or Silo's when newer
-    kept_audio = newer_audio((show or {}).get("audio"), silo_audio)
-    audio = (rank(kept_audio, source, "Audio")
-             if remember_audio and kept_audio else None)
+    # 1.13 silo2 (#3): this PC's audio of the show, or Silo's when newer. The
+    # review's Major 1: the newer one that matches none of this episode's
+    # tracks gives way to the other, so a choice Silo's own app saved in a form
+    # nothing here matches never drops this PC's.
+    here_audio = (show or {}).get("audio")
+    newer = newer_audio(here_audio, silo_audio)
+    other = here_audio if newer is silo_audio else silo_audio
+    audio, used = None, None
+    for choice in ((newer, other) if remember_audio else ()):
+        audio = rank(choice, source, "Audio") if choice else None
+        if audio is not None:
+            used = choice
+            break
     if audio is not None:
         video.aid = audio
-        applied.append("show audio" + (" (Silo's)" if kept_audio is silo_audio
+        applied.append("show audio" + (" (Silo's)" if used is silo_audio
                                        else ""))
     if show:
         subtitle = show.get("subtitle") if remember_subtitle else None

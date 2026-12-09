@@ -18,6 +18,7 @@ if __name__ == "__main__":
 
 import json
 import os
+import threading
 import time
 import unittest
 from unittest import mock
@@ -754,6 +755,77 @@ class SiloAudioTest(unittest.TestCase):
                 off, ACCOUNT, None, self.store, silo_audio=silo), [])
             self.assertIsNone(off.aid)
 
+    # the review's Major 1: Silo keeps "ja" for "jpn"; its own app may save "pt-BR"
+
+    def test_a_language_in_any_form_is_one_key(self):
+        key = track_choices.language_key
+        for same in (("ja", "jpn", "JA", "ja-JP", "ja_JP"), ("pt", "por", "pt-BR", "pt-br", "pt_PT", "pob"),
+                     ("fr", "fre", "fra"), ("de", "ger", "deu"), ("zh", "chi", "zho", "zh-Hant")):
+            with self.subTest(same=same):
+                self.assertEqual({key(x) for x in same}, {same[0]})
+        self.assertNotEqual(key("ja"), key("ko"))
+        self.assertEqual(key("tlh"), "tlh")  # one not in the table: itself
+        for nothing in (None, "", "  ", "und", 5):
+            self.assertIsNone(key(nothing))
+
+    def test_silos_two_letter_choice_matches_a_three_letter_track(self):
+        streams = _streams(audio=("eng", "jpn"))
+        source = {"MediaStreams": streams}
+        self.store.keep_audio(ACCOUNT, SERIES, track_choices.describe(
+            source, _index(streams, "Audio", "eng"), "Audio"))
+        # picked again in Silo's own app: its form, no signature of Nixie's
+        silo = track_choices.from_silo({"audioLanguage": "ja",
+                                        "audioTrackIndex": 1,
+                                        "updatedAt": 2_000_000_000})
+        video = TrackVideo(EP1, streams)
+        self.assertEqual(track_choices.apply_kept(
+            video, ACCOUNT, None, self.store, silo_audio=silo),
+            ["show audio (Silo's)"])
+        self.assertEqual(video.aid, _index(streams, "Audio", "jpn"))
+
+    def test_a_regional_choice_matches_its_language(self):
+        streams = _streams(audio=("eng", "por"))
+        silo = track_choices.from_silo({
+            "audioLanguage": "pt", "audioTrackIndex": 1,
+            "trackSignature": {"language": "pt-BR", "title": "Portugues (Brasil)"},
+            "updatedAt": 2_000_000_000})
+        video = TrackVideo(EP1, streams)
+        self.assertEqual(track_choices.apply_kept(
+            video, ACCOUNT, None, self.store, silo_audio=silo),
+            ["show audio (Silo's)"])
+        self.assertEqual(video.aid, _index(streams, "Audio", "por"))
+        # two tracks of the language: the one tagged as kept wins the tie
+        both = [{"Index": 0, "Type": "Video"},
+                {"Index": 1, "Type": "Audio", "Language": "pt-PT", "Codec": "aac"},
+                {"Index": 2, "Type": "Audio", "Language": "pt-BR", "Codec": "aac"}]
+        self.assertEqual(track_choices.rank({"language": "pt-br", "codec": "aac"},
+                                            {"MediaStreams": both}, "Audio"), 2)
+        self.assertEqual(track_choices.rank({"language": "pt-pt", "codec": "aac"},
+                                            {"MediaStreams": both}, "Audio"), 1)
+
+    def test_silos_newer_choice_that_matches_nothing_keeps_this_pcs(self):
+        streams = _streams(audio=("eng", "jpn"))
+        source = {"MediaStreams": streams}
+        # Japanese kept here; Silo's newer choice names a track this episode lacks
+        self.store.keep_audio(ACCOUNT, SERIES, track_choices.describe(
+            source, _index(streams, "Audio", "jpn"), "Audio"))
+        silo = track_choices.from_silo(_pref("ko", index=5, title="Korean",
+                                             codec="eac3"))
+        video = TrackVideo(EP1, streams)
+        self.assertEqual(track_choices.apply_kept(
+            video, ACCOUNT, None, self.store, silo_audio=silo), ["show audio"])
+        self.assertEqual(video.aid, _index(streams, "Audio", "jpn"))
+        # and this PC's newer one that matches nothing gives way to Silo's
+        store = TrackChoices(clock=lambda: 3_000_000_000)
+        store.keep_audio(ACCOUNT, SERIES, {"language": "kor", "title": "KOR",
+                                           "codec": "eac3", "rel": 5})
+        older = track_choices.from_silo(_pref("ja", index=1, at=5))
+        video = TrackVideo(EP1, streams)
+        self.assertEqual(track_choices.apply_kept(
+            video, ACCOUNT, None, store, silo_audio=older),
+            ["show audio (Silo's)"])
+        self.assertEqual(video.aid, _index(streams, "Audio", "jpn"))
+
     def test_a_kept_audio_pick_is_handed_on_and_a_subtitle_isnt(self):
         streams = _streams()
         heard = []
@@ -856,6 +928,34 @@ class SiloAudioBridgeTest(tbs.SiloBridgeCase):
                          ["language"], "jpn", "this PC keeps it too")
         time.sleep(0.05)
         self.assertEqual(ui.ops(), ["set_audio_pref"])
+
+    def test_picks_made_quickly_send_one_at_a_time_and_the_last_lands_last(self):
+        # the review's Minor: tracks cycled with B; Silo's first answer held
+        held, sent = threading.Event(), []
+
+        def answer(args):
+            sent.append(args["audioLanguage"])
+            if len(sent) == 1:
+                held.wait(5)
+            return None
+        video, ui = self.video({"set_audio_pref": answer})
+        streams = video.media_source["MediaStreams"]
+        deadline = time.monotonic() + 5
+        for n, lang in enumerate(("jpn", "eng", "jpn", "eng")):
+            aid = _index(streams, "Audio", lang)
+            video.aid = aid
+            self.bridge._keep_pick(video, aid, None)
+            while n == 0 and not sent and time.monotonic() < deadline:
+                time.sleep(0.01)  # the first is in flight, held by Silo
+        time.sleep(0.1)
+        self.assertEqual(sent, ["jpn"], "one write at a time")
+        held.set()
+        while len(sent) < 2 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        time.sleep(0.1)
+        self.assertEqual(sent, ["jpn", "eng"], "the one in flight, then the last")
+        self.assertEqual(self.store.show(self.account, SERIES)["audio"]
+                         ["language"], "eng")
 
     def test_a_refused_send_keeps_this_pcs(self):
         video, ui = self.video({"set_audio_pref": {"error": {
