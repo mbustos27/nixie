@@ -29,6 +29,7 @@ public sealed partial class CinematicItemStage : UserControl
 		CinematicResources.Ensure();
 		InitializeComponent();
 		UndoToast.Listen();
+		StageKeys.Attach(this, down: true); // Nixie 1.13 (cine, the hunt's Feel #1, F2): Left and Right along its buttons, Down below, as the D-pad
 		foreach (var toggle in new[] { WatchedButton, FavoriteButton })
 		{
 			toggle.Checked += (_, _) => UpdateActionNames();

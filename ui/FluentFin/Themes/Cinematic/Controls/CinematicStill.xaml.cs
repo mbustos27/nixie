@@ -287,10 +287,25 @@ public sealed partial class CinematicStill : UserControl, FluentFin.Controls.IUp
 	private void OnTrackSized(object sender, SizeChangedEventArgs e) =>
 		ProgressFill.Width = Math.Max(0, e.NewSize.Width * CinematicLabels.Progress(Model?.Dto) / 100);
 
-	/// <summary>The zoom (the art only), sheen, Play and (keyboard only) the rim: as the pointer and the focus say (<see cref="Look"/>).</summary>
+	// Nixie 1.13 (cine, the Cinematic hunt's Feel #3): what Show last drew; null before the first time
+	private StillDrawn? _drawn;
+
+	/// <summary>
+	/// The zoom (the art only), sheen, Play and (keyboard only) the rim: as the pointer and the focus say (<see cref="Look"/>).
+	/// Nixie 1.13 (cine, the hunt's Feel #3, H8): only when that changed (<see cref="StillDrawn.Redraws"/>). Every focus move asked every
+	/// still on the page to show itself again: each started a spring and a fade, walked up the tree and told UI Automation its
+	/// structure changed, for a look that was the same.
+	/// </summary>
 	private void Show()
 	{
 		var look = CurrentLook;
+		var drawn = new StillDrawn(look, _focused && !string.IsNullOrEmpty(SynopsisText.Text));
+		if (!StillDrawn.Redraws(_drawn, drawn))
+		{
+			return;
+		}
+
+		_drawn = drawn;
 		FocusZoom.Apply(ArtZoom, look.Zoom);
 		FocusZoom.Fade(Sheen, look.Sheen ? 1f : 0f);
 		if (look.Sheen)
@@ -301,7 +316,7 @@ public sealed partial class CinematicStill : UserControl, FluentFin.Controls.IUp
 		PlayButton.Visibility = look.Play ? Visibility.Visible : Visibility.Collapsed;
 		RimInner.Visibility = RimOuter.Visibility = look.Rim ? Visibility.Visible : Visibility.Collapsed;
 
-		SynopsisText.Visibility = _focused && !string.IsNullOrEmpty(SynopsisText.Text) ? Visibility.Visible : Visibility.Collapsed;
+		SynopsisText.Visibility = drawn.Synopsis ? Visibility.Visible : Visibility.Collapsed;
 		// the zoomed still is drawn over its neighbours: the element its list holds (this, or the container around it)
 		Canvas.SetZIndex(ListChild(), look.Zoom ? 1 : 0);
 		if (FrameworkElementAutomationPeer.FromElement(this) is { } peer)
@@ -466,6 +481,13 @@ public sealed partial class CinematicStill : UserControl, FluentFin.Controls.IUp
 
 /// <summary>Nixie 1.4.0: what a still draws for the pointer and the focus (<see cref="CinematicStill.Look"/>).</summary>
 internal readonly record struct StillLook(bool Zoom, bool Play, bool Sheen, bool Rim);
+
+/// <summary>Nixie 1.13 (cine, the hunt's Feel #3): what a still's Show drew (its look, and the synopsis under it).</summary>
+internal readonly record struct StillDrawn(StillLook Look, bool Synopsis)
+{
+	/// <summary>Whether Show draws again: the first time, and whenever the look or the synopsis changed; never for the same.</summary>
+	public static bool Redraws(StillDrawn? before, StillDrawn now) => before != now;
+}
 
 /// <summary>What a still does when it is invoked.</summary>
 public enum StillKind

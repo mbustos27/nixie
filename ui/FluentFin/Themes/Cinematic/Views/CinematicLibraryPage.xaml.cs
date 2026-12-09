@@ -273,8 +273,33 @@ public sealed partial class CinematicLibraryPage : Page
 		}
 	}
 
-	/// <summary>Stills (large or small by the window), posters at their 2:3, or the list; the placeholders follow the grid's layout.</summary>
+	/// <summary>
+	/// Stills (large or small by the window), posters at their 2:3, or the list; the placeholders follow the grid's layout.
+	/// Nixie 1.13 (cine, the Cinematic hunt's F1): the keyboard stays on its title. A new template or layout makes every card anew,
+	/// and the card that had the keyboard left with it: at 1280 wide nothing had it, and back at full size another title had it,
+	/// off screen.
+	/// </summary>
 	private void ShowGrid(bool narrow, double side)
+	{
+		var focused = XamlRoot is { } root ? Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(root) as DependencyObject : null;
+		var keyboardOn = focused is not null && IsWithin(focused, GridRepeater) ? _grid.IndexOfElement(focused) : -1;
+		var state = focused is Control { FocusState: not FocusState.Unfocused } had ? had.FocusState : FocusState.Programmatic;
+		var (template, layout) = (GridRepeater.ItemTemplate, GridRepeater.Layout);
+		LayGrid(narrow, side);
+		if (keyboardOn >= 0 && (!ReferenceEquals(template, GridRepeater.ItemTemplate) || !ReferenceEquals(layout, GridRepeater.Layout)))
+		{
+			_ = FluentFin.Services.UiDispatch.Enqueue(DispatcherQueue, "Cinematic's library: the keyboard back after a new grid", () =>
+			{
+				if (!App.IsClosing && IsLoaded && keyboardOn < _grid.Count)
+				{
+					GridRepeater.UpdateLayout();
+					_grid.FocusIndex(keyboardOn, state);
+				}
+			});
+		}
+	}
+
+	private void LayGrid(bool narrow, double side)
 	{
 		// six stills a row at 1920 (the slots carry their own 12 px sides)
 		GridRepeater.Margin = new Thickness(side - 12, 0, narrow ? 24 : 36, 32);

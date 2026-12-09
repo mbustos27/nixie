@@ -31,7 +31,7 @@ public sealed partial class CinematicSeriesPage : Page
 			var side = narrow ? 48 : 96;
 			TabsRow.Margin = new Thickness(side - 8, 0, 48, 6);
 			EpisodeShelf.Margin = new Thickness(side - (narrow ? 12 : 16), 0, 0, 0);
-			EpisodeShelf.ItemTemplate = (DataTemplate)Resources[narrow ? "EpisodeSmall" : "EpisodeLarge"];
+			EpisodeShelf.SwapTemplate((DataTemplate)Resources[narrow ? "EpisodeSmall" : "EpisodeLarge"]); // Nixie 1.13 (cine, F1): the keyboard kept on its card
 			_stillWidth = narrow ? CinematicSeriesSupport.SmallStillWidth : CinematicSeriesSupport.LargeStillWidth;
 			CinematicShelf.HideHeader(EpisodeShelf);
 			Body.Margin = new Thickness(side, 24, 48, 56);

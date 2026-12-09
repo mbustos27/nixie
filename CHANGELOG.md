@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.13
+
+- **Cinematic follows the arrow keys and keeps its place.** The arrow keys move between the buttons on Home's big
+  picture, a title's page and a library's preview, as a gamepad does, and Down from the top bar goes into the page in
+  every theme. Moving down Home's rows shows the next row's pictures before you reach it; moving fast through a
+  library changes the preview's words at once and fades its picture in when you stop; the library no longer jumps as
+  it loads; and making the window narrower or wider keeps the keyboard on the same card.
+
 ## 1.12.5
 
 A fix release: the player in a window, matching player buttons, choices kept across restarts, rows that keep their cards
