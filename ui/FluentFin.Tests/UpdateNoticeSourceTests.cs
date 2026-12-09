@@ -159,6 +159,44 @@ public sealed class UpdateNoticeSourceTests
 	}
 
 	/// <summary>
+	/// Nixie 1.12.5: "Restart to update" closes through the window's own clean close, the one the close button runs (the stop
+	/// report, the backend, IsClosing for the teardown). It called Window.Close(), which never raises AppWindow.Closing: a film
+	/// playing lost its Stopped report and the app crashed on its way out (0xC000027B). The gate's update-restart-playing check
+	/// runs it against the fake server; this keeps the two closes one.
+	/// </summary>
+	[Fact]
+	public void RestartToUpdate_ClosesThroughTheWindowsOwnCleanClose()
+	{
+		static string Body(string code, string head)
+		{
+			var at = code.IndexOf(head, StringComparison.Ordinal);
+			Assert.True(at >= 0, head);
+			var body = code[at..];
+			return body[..body.IndexOf("\n\t}\n", StringComparison.Ordinal)];
+		}
+
+		var service = Source("FluentFin", "Services", "UpdateNoticeService.cs").Replace("\r\n", "\n");
+		var restart = Body(service, "private static void CloseForUpdate(");
+		Assert.Contains("App.CloseCleanly();", restart);
+		Assert.DoesNotContain(".Close()", restart);
+
+		var app = Source("FluentFin", "App.xaml.cs").Replace("\r\n", "\n");
+		// the close button (AppWindow.Closing) and Restart to update both run CloseWindowCleanly, once
+		Assert.Contains("CloseWindowCleanly(sender);", Body(app, "private void AppWindow_Closing(AppWindow sender, AppWindowClosingEventArgs args)"));
+		var asked = Body(app, "public static void CloseCleanly()");
+		Assert.Contains("if (Current is App app && !app._isClosing)", asked);
+		Assert.Contains("app.CloseWindowCleanly(MainWindow.AppWindow);", asked);
+		var clean = app[app.IndexOf("private async void CloseWindowCleanly(AppWindow sender)", StringComparison.Ordinal)..];
+		clean = clean[..clean.IndexOf("\n\t}\n", StringComparison.Ordinal)];
+		Assert.Contains("_isClosing = true;", clean);
+		Assert.Contains("IsClosing = true;", clean);
+		// the stop report and the backend (its log line, which the gate check reads; the call itself is not named here, see
+		// DeviceSlotCollectionTests)
+		Assert.Contains("[close] the reports and the backend: done", clean);
+		Assert.Contains("MainWindow.Close();", clean);
+	}
+
+	/// <summary>
 	/// 1.7.5 (the gate's lifecycle run) and 1.8 (its review): a start ends for an install under way only when it is this copy's
 	/// (UpdateHandoff.StartEndsForInstall, whose rule FluentFin.Core.Tests' LauncherUpdateHelperTests check): this program
 	/// folder's helper, or, from an older helper, the MSI-installed copy (IsMsiInstall, not CanSelfUpdate, which a harness run

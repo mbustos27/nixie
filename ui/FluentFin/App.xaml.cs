@@ -565,7 +565,7 @@ public partial class App : Application
 		}
 	}
 
-	private async void AppWindow_Closing(AppWindow sender, AppWindowClosingEventArgs args)
+	private void AppWindow_Closing(AppWindow sender, AppWindowClosingEventArgs args)
 	{
 		if (_isClosing)
 		{
@@ -574,6 +574,25 @@ public partial class App : Application
 
 		// the process exits as soon as the window closes, so finish reporting first and close again afterwards
 		args.Cancel = true;
+		CloseWindowCleanly(sender);
+	}
+
+	/// <summary>
+	/// Nixie 1.12.5: a close the app asks for itself ("Restart to update", UpdateNoticeService.CloseForUpdate) runs the window's
+	/// own clean close, as the close button does. Window.Close() never raises AppWindow.Closing (only a close the system asks
+	/// for does): the restart skipped all of it, so a film playing lost its Stopped report (the server never heard where it
+	/// stopped), and the teardown, not marked as closing, crashed (0xC000027B). On the UI thread; once (a second call does nothing).
+	/// </summary>
+	public static void CloseCleanly()
+	{
+		if (Current is App app && !app._isClosing)
+		{
+			app.CloseWindowCleanly(MainWindow.AppWindow);
+		}
+	}
+
+	private async void CloseWindowCleanly(AppWindow sender)
+	{
 		_isClosing = true;
 		IsClosing = true;
 		s_closing.Start();
