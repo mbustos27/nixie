@@ -72,9 +72,9 @@ compiler server is left running.
 
 `installer\Nixie.wxs` and `installer\NixieUI.wxs` (WiX 5, with `WixToolset.UI.wixext` 5.0.2, a build-time NuGet
 package the build keeps in `dist\.work\wix-ext`; nothing of it is in the installed app) make a per-user MSI with a welcome
-page (Install / Cancel, no licence to accept: it says where the GPL and the source are), the progress page and a finish page
+page (Install / Cancel, no license to accept: it says where the GPL and the source are), the progress page and a finish page
 with "Launch Nixie" ticked; `installer\Nixie.en-us.wxl` has the texts and `installer\make-installer-art.ps1` draws
-the banner and the side picture (System.Drawing: a dusk panel with the icon's nixie tube). Settings > Apps shows the publisher "Nixie"
+the banner and the side picture (System.Drawing: the charcoal panels `tools/icons/make_icons.py` makes, with the tube and its glow, on a white page). Settings > Apps shows the publisher "Nixie"
 (the name of the program: there is no company), the version, the icon, the website (the repository), help (Issues),
 update info (Releases) and a one-line comment. Every shipped .exe has company, product, description and copyright
 (`Nixie.exe` from FluentFin.csproj, the launcher from `build-release.ps1`, the backend from the PyInstaller spec;

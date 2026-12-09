@@ -1428,8 +1428,10 @@ public sealed class UpdaterTests : IDisposable
 		Assert.Contains($"<Property Id=\"ARPURLINFOABOUT\" Value=\"{UpdateSource.RepositoryUrl}\" />", installer);
 		Assert.Contains($"<Property Id=\"ARPHELPLINK\" Value=\"{UpdateSource.RepositoryUrl}/issues\" />", installer);
 		Assert.Contains($"<Property Id=\"ARPURLUPDATEINFO\" Value=\"{UpdateSource.ReleasesPage}\" />", installer);
-		Assert.Contains("the licence and the source are at github.com/" + UpdateSource.Repository + ".",
-			File.ReadAllText(Path.Combine(tools, "installer", "Nixie.en-us.wxl")));
+		// 1.13 brand: the welcome's last line is the address alone (it was cut off after "github.co"), in US English
+		var welcome = File.ReadAllText(Path.Combine(tools, "installer", "Nixie.en-us.wxl"));
+		Assert.Contains("The license and the source:&#xD;&#xA;github.com/" + UpdateSource.Repository + "\" />", welcome);
+		Assert.DoesNotContain("licence", welcome, StringComparison.OrdinalIgnoreCase);
 		Assert.Contains(UpdateSource.RepositoryUrl + "/issues", File.ReadAllText(Path.Combine(tools, "README.txt")));
 		Assert.Contains("(" + UpdateSource.RepositoryUrl + "/tree/v{args.version})", File.ReadAllText(Path.Combine(tools, "sources.py")));
 		Assert.Contains($"[Net.HttpWebRequest]::Create('{UpdateSource.LatestReleaseApi}')", File.ReadAllText(Path.Combine(tools, "live-release-check.ps1")));

@@ -10,9 +10,13 @@
   captured: welcome, progress (if it stays up long enough to catch), finish with "Launch Nixie" ticked and unticked, the
   cancel question and "setup was interrupted". Clicks are BM_CLICK messages posted to the dialog's own buttons (no keyboard or
   mouse input). The test product is uninstalled at the end (by the product code of the MSI it installed).
-  Usage: installer-shots.ps1 -Msi <isolated msi> -Out <folder>
+  Usage: installer-shots.ps1 -Msi <isolated msi> -Out <folder> [-NoInstall]
+  -NoInstall (1.13 brand): installs nothing: the welcome page, then Cancel (the cancel question and "setup was interrupted"),
+  for a check of the welcome's text and the side picture by an agent, which never installs into the account (AGENTS.md).
+  -Property NAME=value (1.13 brand): passed to msiexec, as ROOTDRIVE=C:\ where Windows Installer waits forever at "Computing
+  space requirements" for a drive that doesn't answer (it looks at every drive for ROOTDRIVE's default).
 #>
-param([Parameter(Mandatory)][string]$Msi, [Parameter(Mandatory)][string]$Out)
+param([Parameter(Mandatory)][string]$Msi, [Parameter(Mandatory)][string]$Out, [switch]$NoInstall, [string[]]$Property = @())
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '..\msi-tools.ps1')
 Add-Type -AssemblyName System.Drawing
@@ -108,9 +112,29 @@ function Shoot($page, [string]$file) {
 function Press($page, [string]$text) { [ShotWin]::Click(($page.Buttons | Where-Object { $_.Text -eq $text } | Select-Object -First 1).H) }
 
 $started = $null
+if ($NoInstall) {
+    try {
+        $p = Start-Process msiexec.exe -ArgumentList (@('/i', "`"$Msi`"", '/norestart') + $Property) -PassThru
+        $started = $p
+        $page = Wait-Page $p.Id 'Install'
+        Shoot $page '01-welcome.png'
+        Press $page 'Cancel'
+        $ask = Wait-Page $p.Id 'Yes'
+        Shoot $ask '05-cancel-question.png'
+        Press $ask 'Yes'
+        $page = Wait-Page $p.Id 'Finish'
+        Shoot $page '06-interrupted.png'
+        Press $page 'Finish'
+        [void]$p.WaitForExit(30000)
+        Write-Host "cancelled install exit code $($p.ExitCode) (nothing installed)"
+        $started = $null
+    }
+    finally { if ($started -and -not $started.HasExited) { try { $started.Kill() } catch { } } }   # the process this script started
+    return
+}
 try {
     # --- the install: welcome, progress, finish
-    $p = Start-Process msiexec.exe -ArgumentList @('/i', "`"$Msi`"", '/norestart') -PassThru
+    $p = Start-Process msiexec.exe -ArgumentList (@('/i', "`"$Msi`"", '/norestart') + $Property) -PassThru
     $started = $p
     $page = Wait-Page $p.Id 'Install'
     Shoot $page '01-welcome.png'
@@ -143,7 +167,7 @@ try {
     # --- uninstall the test product (silent), then the cancel path
     $u = Start-Process msiexec.exe -ArgumentList @('/x', $code, '/qn', '/norestart') -Wait -PassThru -WindowStyle Hidden
     Write-Host "uninstall exit code $($u.ExitCode)"
-    $p = Start-Process msiexec.exe -ArgumentList @('/i', "`"$Msi`"", '/norestart') -PassThru
+    $p = Start-Process msiexec.exe -ArgumentList (@('/i', "`"$Msi`"", '/norestart') + $Property) -PassThru
     $started = $p
     $page = Wait-Page $p.Id 'Install'
     Press $page 'Cancel'
