@@ -335,11 +335,14 @@ The QA server refused `rating`, `random`, `play_count` and `viewed_at` (422).
   Continue watching is the profile's video `continue_watching` row (its `title_key` is `home.section.continueWatching`;
   Continue Listening and Continue Reading share the `section_type`; else the first other one whose cards are videos) as
   Silo sends it, in its order: `in_progress` cards (a title watched again too: played, with its resume point) and, in
-  Silo's default Next Up mode "combined", `next_up` ones. Next up is Silo's own `next_up` row, listed only in the
-  "separate" mode, less a title Continue watching shows (Home also leaves out its show). Cards Nixie doesn't show (an
-  audiobook, a book) are left out. A row holds at most one read's cards (100); `has_more` is paged on through
-  `catalog?source=section&scope=home` while cards left out leave it short. One line at the log's normal level per row
-  says how its row was found, what it shows of each kind and what was left out and why (no names, ids or addresses).
+  Silo's default Next Up mode "combined", `next_up` ones. A `next_up` card marked watched (the next episode of a show
+  watched again) stays, as on Silo's page: Home's watched filter is the Jellyfin resume list's, not applied to Silo's
+  next episodes (a card with no resume point on a native sign-in). Next up is Silo's own `next_up` row, listed only in
+  the "separate" mode, less a title Continue watching shows (Home also leaves out its show, and keeps one episode of a
+  show). Cards Nixie doesn't show (an audiobook, a book) are left out. A row holds at most one read's cards (100);
+  `has_more` is paged on through `catalog?source=section&scope=home` while cards left out leave it short. One line at
+  the log's normal level per row says how its row was found, what Home shows of each kind (Settings at their defaults)
+  and what was left out and why (no names, ids or addresses).
   A next episode in Continue watching has no Remove (it has no resume point), and its hide is `next_up`'s. A series'
   Next up is the `play_content_id` of a fresh read of the series. Latest is a library's catalog by `-added_at`.
 - **Remove from Continue watching** is `DELETE progress/{id}/position`, as on Jellyfin (the resume point cleared, nothing

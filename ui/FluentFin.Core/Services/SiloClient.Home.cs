@@ -163,6 +163,11 @@ public sealed partial class SiloClient : IHomeDismissals
 		// the titles the row shows, which the other row leaves out (Home leaves out their shows too: ContinueWatchingRules.NextUpWithout)
 		public HashSet<Guid> Shown { get; } = [];
 
+		// 1.12.3 (the review's Major: the log says what Home shows): the shows the row shows. Home's Next up leaves out a show Continue
+		// watching has and keeps one episode of a show (ContinueWatchingRules.NextUpWithout); those cards are returned all the same (a change
+		// of Continue watching can bring one back) and counted as Home shows them
+		public HashSet<Guid> Shows { get; } = [];
+
 		public int InProgress { get; set; }
 
 		public int UpNext { get; set; }
@@ -179,14 +184,23 @@ public sealed partial class SiloClient : IHomeDismissals
 
 		public int PastMost { get; set; }
 
+		// 1.12.3: cards returned that Home's Next up leaves out: their show is in Continue watching, or an episode of it is listed already
+		public int ShowInOtherRow { get; set; }
+
+		public int ShowListed { get; set; }
+
 		public bool Full => Cards.Count >= SectionCards;
 
-		public int LeftOut => NotVideo + Repeated + NoId + InOtherRow + PastMost;
+		/// <summary>What Home's row shows of the cards returned (Settings at their defaults).</summary>
+		public int ShownOnHome => Cards.Count - ShowInOtherRow - ShowListed;
+
+		public int LeftOut => NotVideo + Repeated + NoId + InOtherRow + PastMost + ShowInOtherRow + ShowListed;
 
 		/// <summary>Why cards were left out, in words with their counts ("" for none).</summary>
 		public string Why => string.Join(", ", new[]
 		{
-			(NotVideo, "not a video"), (InOtherRow, "in Continue watching"), (Repeated, "repeated"), (NoId, "no id"), (PastMost, "past the row's most"),
+			(NotVideo, "not a video"), (InOtherRow, "in Continue watching"), (ShowInOtherRow, "a show in Continue watching"), (Repeated, "repeated"),
+			(ShowListed, "a show listed already"), (NoId, "no id"), (PastMost, "past the row's most"),
 		}.Where(x => x.Item1 > 0).Select(x => $"{x.Item1} {x.Item2}"));
 	}
 
@@ -372,7 +386,7 @@ public sealed partial class SiloClient : IHomeDismissals
 		var continuing = new HomeRow("Continue watching") { Found = found.ContinueFound };
 		var nextUp = new HomeRow("Next up") { Found = found.NextUp is null ? "not listed (Silo shows next episodes in Continue watching, or has none)" : "found" };
 		var continueCards = found.Continue is { } continueId ? await ReadRowAsync(session, continueId, continuing, null) : continuing.Cards;
-		var nextUpCards = found.NextUp is { } nextUpId ? await ReadRowAsync(session, nextUpId, nextUp, continuing.Shown) : nextUp.Cards;
+		var nextUpCards = found.NextUp is { } nextUpId ? await ReadRowAsync(session, nextUpId, nextUp, continuing) : nextUp.Cards;
 		session.Saved();
 		Logged(continuing, continueCards is not null, watch);
 		Logged(nextUp, nextUpCards is not null, watch);
@@ -416,7 +430,7 @@ public sealed partial class SiloClient : IHomeDismissals
 
 	// a row's section: its cards, and more of them (has_more) while cards left out leave the row short; null when it couldn't be read. A section
 	// listed and gone at its read (the profile's Home laid out again meanwhile) is an empty row this time
-	private async Task<List<BaseItemDto>?> ReadRowAsync(ISiloHomeSession session, string sectionId, HomeRow row, HashSet<Guid>? elsewhere)
+	private async Task<List<BaseItemDto>?> ReadRowAsync(ISiloHomeSession session, string sectionId, HomeRow row, HomeRow? elsewhere)
 	{
 		try
 		{
@@ -450,7 +464,7 @@ public sealed partial class SiloClient : IHomeDismissals
 	// (counts only: no names, no ids, no addresses)
 	private void Logged(HomeRow row, bool read, Stopwatch watch) =>
 		_logger.LogInformation("[silo] Home: {Row:l}: Silo's row {Found:l}; {Shown} shown ({InProgress} in progress, {UpNext} up next{Other:l}), {LeftOut} left out{Why:l}{Unread:l}; {Ms} ms",
-			row.Name, row.Found, row.Cards.Count, row.InProgress, row.UpNext, row.OtherKind > 0 ? $", {row.OtherKind} other" : "", row.LeftOut,
+			row.Name, row.Found, row.ShownOnHome, row.InProgress, row.UpNext, row.OtherKind > 0 ? $", {row.OtherKind} other" : "", row.LeftOut,
 			row.LeftOut > 0 ? $" ({row.Why})" : "", read ? "" : "; not read, its saved cards kept", watch.ElapsedMilliseconds);
 
 	// a home read with item_limit; a server that refuses the parameter (an older one: 422) is asked without it from then on
@@ -477,8 +491,9 @@ public sealed partial class SiloClient : IHomeDismissals
 	public const int SectionPagesMost = 5;
 
 	// a page of a section's cards into its row, in Silo's order, each title once. 1.12.3: left out and counted: a card Nixie doesn't show (not a
-	// film or an episode: an audiobook, a book), a title the other row shows (elsewhere) and those past the row's most
-	private static void Add(ISiloHomeSession session, JsonElement page, HomeRow row, HashSet<Guid>? elsewhere)
+	// film or an episode: an audiobook, a book), a title the other row shows (elsewhere: Continue watching's) and those past the row's most.
+	// Next up's cards whose show Home leaves out (NextUpWithout) are kept and counted as left out on Home
+	private static void Add(ISiloHomeSession session, JsonElement page, HomeRow row, HomeRow? elsewhere)
 	{
 		foreach (var card in HomeJson.Items(page))
 		{
@@ -507,7 +522,7 @@ public sealed partial class SiloClient : IHomeDismissals
 				continue;
 			}
 
-			if (elsewhere is not null && dto.Id is { } id && elsewhere.Contains(id))
+			if (elsewhere is not null && dto.Id is { } id && elsewhere.Shown.Contains(id))
 			{
 				row.InOtherRow++;
 				continue;
@@ -517,6 +532,22 @@ public sealed partial class SiloClient : IHomeDismissals
 			if (dto.Id is { } shown)
 			{
 				row.Shown.Add(shown);
+			}
+
+			// 1.12.3: as Home's Next up shows it (ContinueWatchingRules.NextUpWithout): not a show Continue watching has, one episode of a show
+			if (dto.SeriesId is { } series)
+			{
+				if (elsewhere is not null && elsewhere.Shows.Contains(series))
+				{
+					row.ShowInOtherRow++;
+					continue;
+				}
+
+				if (!row.Shows.Add(series) && elsewhere is not null)
+				{
+					row.ShowListed++;
+					continue;
+				}
 			}
 
 			switch (HomeJson.Text(card, "item_source") ?? (card.TryGetProperty("position_seconds", out _) ? "in_progress" : "next_up"))
@@ -536,7 +567,7 @@ public sealed partial class SiloClient : IHomeDismissals
 
 	// the rest of a section that has more than one read gives (has_more): the catalog pages it (source=section, scope=home) from where the read
 	// ended, until the row is full; what came before a page that fails stands
-	private async Task MoreOfSectionAsync(ISiloHomeSession session, string sectionId, HomeRow row, HashSet<Guid>? elsewhere)
+	private async Task MoreOfSectionAsync(ISiloHomeSession session, string sectionId, HomeRow row, HomeRow? elsewhere)
 	{
 		var query = $"/api/v2/catalog?source=section&scope=home&section_id={HomeJson.E(sectionId)}&limit={SectionCards}&skip_total=true&{HomePictures}";
 		string? cursor = null;

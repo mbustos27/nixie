@@ -56,10 +56,23 @@ public static class ContinueWatchingRules
 	/// </summary>
 	/// <param name="includeRewatching">1.5: Settings' "Include shows I'm rewatching"; off, an item marked watched is left out even
 	/// with a resume point (the rewatch case), as before 1.4.1.</param>
-	public static IReadOnlyList<BaseItemDto> Visible(IReadOnlyList<BaseItemDto> answer, DateTimeOffset now, int hideAfterDays, bool includeRewatching = true) =>
-		answer.Any(x => IsWatchedNotInProgress(x, includeRewatching) || IsStale(x, now, hideAfterDays))
-			? [.. answer.Where(x => !IsWatchedNotInProgress(x, includeRewatching) && !IsStale(x, now, hideAfterDays))]
-			: answer;
+	/// <param name="upNext">1.12.3 (the review's Major): the cards that are a next episode, not a title under way (a native Silo sign-in's
+	/// row holds Silo's <c>next_up</c> cards too: <see cref="SilosNextEpisode"/>). The watched mark doesn't take those out: the next episode
+	/// of a show watched again was watched before, and Silo's own page shows it. Settings' rewatching (off) and days still apply.</param>
+	public static IReadOnlyList<BaseItemDto> Visible(IReadOnlyList<BaseItemDto> answer, DateTimeOffset now, int hideAfterDays, bool includeRewatching = true,
+		Func<BaseItemDto, bool>? upNext = null)
+	{
+		bool Hidden(BaseItemDto x) => (upNext?.Invoke(x) == true ? !includeRewatching && x.UserData?.Played == true : IsWatchedNotInProgress(x, includeRewatching))
+			|| IsStale(x, now, hideAfterDays);
+		return answer.Any(Hidden) ? [.. answer.Where(x => !Hidden(x))] : answer;
+	}
+
+	/// <summary>
+	/// 1.12.3 (the review's Major): on a native Silo sign-in, a Continue watching card with no resume point is one of Silo's <c>next_up</c>
+	/// cards (Next Up mode "combined"; its <c>in_progress</c> ones have one), as the hotfix's other seams tell them apart (<see cref="IsUnderWay"/>).
+	/// A Jellyfin or Silo-compat sign-in has none: its row is the server's resume list.
+	/// </summary>
+	public static bool SilosNextEpisode(BaseItemDto dto) => !IsUnderWay(dto);
 
 	/// <summary>
 	/// sg-cw: marked watched and with no resume point (a watched item being watched again has one: Jellyfin 12). 1.5: with

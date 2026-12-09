@@ -108,9 +108,13 @@ public sealed class HotfixCwReproTests : IDisposable
 		return new(404, "{}");
 	};
 
-	// what Home's row shows of an answer (Settings at their defaults: never hide, rewatching included)
-	private static IReadOnlyList<BaseItemDto> Row(BaseItemDtoQueryResult? answer) =>
-		ContinueWatchingRules.Visible(answer?.Items ?? [], DateTimeOffset.Parse("2026-12-08T19:00:00Z"), 0, includeRewatching: true);
+	// what Home's row shows of an answer on a native Silo sign-in (Settings at their defaults: never hide, rewatching included; Silo's next
+	// episodes: HomeViewModel.SilosNextEpisodes)
+	private static IReadOnlyList<BaseItemDto> Row(BaseItemDtoQueryResult? answer, bool includeRewatching = true) =>
+		ContinueWatchingRules.Visible(answer?.Items ?? [], DateTimeOffset.Parse("2026-12-08T19:00:00Z"), 0, includeRewatching, ContinueWatchingRules.SilosNextEpisode);
+
+	// the count a row's line says Home shows
+	private static string ShownIn(string line) => line[(line.IndexOf("; ", StringComparison.Ordinal) + 2)..line.IndexOf(" shown", StringComparison.Ordinal)];
 
 	private static List<string?> Names(IEnumerable<BaseItemDto> items) => [.. items.Select(x => x.Name)];
 
@@ -218,10 +222,61 @@ public sealed class HotfixCwReproTests : IDisposable
 		var row = Row(await continuing);
 		Assert.Equal(["Film", "E3"], Names(row));
 		Assert.Equal(["E4", "E1"], Names((await nextUp)!.Items!)); // the film Continue watching shows: left out here
-		Assert.Contains("2 shown (0 in progress, 2 up next), 1 left out (1 in Continue watching)", Line("Next up"), StringComparison.Ordinal);
-		// and Home's row leaves out the show Continue watching has (E4's): no title in both rows
+		// and Home's row leaves out the show Continue watching has (E4's): no title in both rows. 1.12.3 (the review's Major): the line says
+		// what Home shows, E4 counted as left out
 		Assert.Equal(["E1"], Names(ContinueWatchingRules.NextUpWithout((await nextUp)!.Items!, row)));
+		Assert.Contains("1 shown (0 in progress, 1 up next), 2 left out (1 in Continue watching, 1 a show in Continue watching)", Line("Next up"), StringComparison.Ordinal);
 		Assert.Single(_silo.Paths, x => x.Contains("/home/sections/system-next-up/items", StringComparison.Ordinal));
+	}
+
+	// ---- 1.12.3, the review's Major: a next episode marked watched (a show watched again) ----
+
+	[Fact]
+	public async Task Combined_ANextEpisodeMarkedWatched_StaysInContinueWatching_AndTheLineCountsWhatHomeShows()
+	{
+		// a show watched again: its next episode was watched before, so Silo's next_up card is marked watched with no resume point. a271d1a4's
+		// row took it out as watched (1.12.2 showed it in Up next) while the line counted it shown
+		Home(("cw", Watching(
+			Card("movie-tmdb-603", "movie", "Film", "in_progress", position: 1800),
+			Card("episode-tvdb-1-2-4", "episode", "E4", "next_up", played: true, series: "series-tvdb-1"),
+			Card("episode-tvdb-3-4-1", "episode", "E1", "next_up", series: "series-tvdb-3"))));
+
+		var answer = await _client.GetContinueWatching();
+		var row = Row(answer);
+
+		Assert.Equal(["Film", "E4", "E1"], Names(row));
+		var watching = Line("Continue watching");
+		Assert.Contains("3 shown (1 in progress, 2 up next), 0 left out", watching, StringComparison.Ordinal);
+		Assert.Equal(row.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), ShownIn(watching));
+		// Settings' "Include shows I'm rewatching" turned off still leaves the show watched again out
+		Assert.Equal(["Film", "E1"], Names(Row(answer, includeRewatching: false)));
+		// a Jellyfin (or Silo-compat) resume list keeps its watched filter: watched with no resume point is a mark that raced the answer
+		Assert.Equal(["Film", "E1"], Names(ContinueWatchingRules.Visible(answer!.Items!, DateTimeOffset.Parse("2026-12-08T19:00:00Z"), 0)));
+	}
+
+	[Fact]
+	public async Task Separate_ANextEpisodeMarkedWatched_IsInNextUp_AndTheLineCountsWhatHomeShows()
+	{
+		// Next Up mode separate: Silo's own next_up row, a show watched again among them, and a second episode of a show listed (Home keeps one)
+		Home(
+			("cw", Watching(Card("movie-tmdb-603", "movie", "Film", "in_progress", position: 1800))),
+			("system-next-up", Sec("system-next-up", "next_up", "home.section.nextUp",
+				Card("episode-tvdb-1-2-4", "episode", "E4", "next_up", played: true, series: "series-tvdb-1"),
+				Card("episode-tvdb-3-1-1", "episode", "E1", "next_up", series: "series-tvdb-3"),
+				Card("episode-tvdb-3-1-2", "episode", "E2", "next_up", series: "series-tvdb-3"))));
+
+		var answering = new TaskCompletionSource();
+		_silo.Hold = answering.Task;
+		var continuing = _client.GetContinueWatching();
+		var nextUp = _client.GetNextUp();
+		_silo.Hold = null;
+		answering.SetResult();
+
+		var shown = ContinueWatchingRules.NextUpWithout((await nextUp)!.Items!, Row(await continuing));
+		Assert.Equal(["E4", "E1"], Names(shown));
+		var line = Line("Next up");
+		Assert.Contains("2 shown (0 in progress, 2 up next), 1 left out (1 a show listed already)", line, StringComparison.Ordinal);
+		Assert.Equal(shown.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), ShownIn(line));
 	}
 
 	[Fact]

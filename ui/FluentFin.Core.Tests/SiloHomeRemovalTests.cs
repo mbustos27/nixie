@@ -29,6 +29,7 @@ public sealed class SiloHomeRemovalTests : IDisposable
 	private readonly ManualClock _clock = new();
 	private readonly HomeCache _cache;
 	private double _position = 3.5; // Silo's resume point of the episode, in seconds (0: none)
+	private bool _played; // 1.12.3: the episode marked watched (a show watched again: its next episode was watched before)
 
 	public SiloHomeRemovalTests()
 	{
@@ -61,7 +62,7 @@ public sealed class SiloHomeRemovalTests : IDisposable
 				["content_id"] = Episode, ["play_content_id"] = Episode, ["type"] = "episode", ["title"] = "Where Is Everybody?", ["series_id"] = "series-tvdb-73587",
 				["series_title"] = "The Twilight Zone", ["season_number"] = 1, ["episode_number"] = 1, ["genres"] = Array.Empty<string>(), ["keywords"] = Array.Empty<string>(),
 				["status"] = "matched", ["item_source"] = _position > 0 ? "in_progress" : "next_up",
-				["user_state"] = new { played = false, is_favorite = false, in_watchlist = false, not_interested = false },
+				["user_state"] = new { played = _played, is_favorite = false, in_watchlist = false, not_interested = false },
 			};
 			if (_position > 0)
 			{
@@ -232,6 +233,24 @@ public sealed class SiloHomeRemovalTests : IDisposable
 
 		_socket.OnNext(Changed(EpisodeId, 0)); // its resume point cleared elsewhere: out, as on Jellyfin
 		Assert.True(SpinWait.SpinUntil(() => home.ContinueItems.Count == 0, TimeSpan.FromSeconds(5)));
+	}
+
+	[Fact]
+	public async Task ANextEpisodeMarkedWatched_AShowWatchedAgain_IsShownInSilosRow_WithNoRemove_AndStaysOnAChangeThatLeavesItSo()
+	{
+		// 1.12.3, the review's Major: the next episode of a show watched again was watched before; Silo's row holds it marked watched with no
+		// resume point, and Home's watched filter (the Jellyfin resume list's) took it out
+		_position = 0;
+		_played = true;
+		var home = await Home();
+		var card = Assert.Single(home.ContinueItems);
+		Assert.True(home.HasContinueItems);
+		Assert.True(card.Dto.UserData!.Played);
+		Assert.Null(ContinueWatchingRows.RowOf(card.Dto)); // no resume point to clear: no Remove from Continue watching
+
+		_socket.OnNext(Changed(EpisodeId, 0, played: true)); // a change that leaves it watched (a favourite: Silo's frame reads the state again)
+		await Task.Delay(200);
+		Assert.Equal(["The Twilight Zone"], Names(home.ContinueItems));
 	}
 
 	[Fact]
