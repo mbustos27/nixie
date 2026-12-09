@@ -185,6 +185,18 @@ click counted twice (from 1.12.3).
 
 **Suites:** Core 7,971 passed (25 skipped), UI 2,403 passed (10 skipped), the gate's own tests 58 of 58.
 
+**Integration (2026-12-09, 5:36 to 6:31 AM):** `main` at `de04aee8` (the 1.12.3 and 1.12.4 hotfixes) merged in
+(`7b1426c4`), then `wip/1124-sort` at `272ea347` (`18f4d509`); the version is 1.12.5; touch and pen double taps fixed (the
+1.12.4 section's item). Silo's Continue watching keeps both rules: 1.12.3's one row in Silo's order, and this branch's
+read past a section's own limit (`HoldsMore`), which no release had yet. Suites on the final code: Core 8,085 passed (25
+skipped), UI 2,408 (10 skipped), the gate's own tests 58 of 58. Gate on a Debug build of it (fake server, the 2560
+monitor off, so 1920 x 1032): `player-pause-once` 39 of 39, `player-controls` 263 of 263 and `playback-basics` 58 of 58 in
+all four themes; `silo112-hide` 38 of 38 in all four; `silo-cw-own-limit` 14 of 14 in Classic and Cinematic;
+`silo111-marks` 16 of 16 in Drive-in and Cinematic; `sort-big` 26 of 26 in Classic. `playback-basics` in Cinematic first
+failed 57 of 58, alone too: its "after the seeks" row read mpv's time 6 ms before the seek bar's click sent its seek (a
+gate-tool race, fixed in `d91dd5d3`; then 58 of 58 in all four). 1.12.3's `then-1123-silo-cw.ps1` on the local Silo QA
+server: 15 of 15 in Classic and Editorial (3 cards, as Silo's own row).
+
 **Gate:** a reduced run at the coordinator's call ("speed it up", 7:20 PM), on a Debug build of `e0425e50` against the
 fake server, one job at a time beside the 1.12.3 and 1.12.4 hotfixes' runs: the checks where this release's parts meet
 in all four themes (`window-*`, `skip-hide`, `player-buttons`, `clicks-pad`, `clicks-resume`, `home-row-retry*`,

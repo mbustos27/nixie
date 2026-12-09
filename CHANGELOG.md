@@ -96,7 +96,12 @@ whole, and plain words when something fails. Jellyfin and Silo alike, unless an 
 
 **Verified**
 
-- **The tests:** Core 7,971 and UI 2,403 passed on the merged code, and the basics gate's own 58.
+- **The tests:** Core 8,085 and UI 2,408 passed on the final code, with the 1.12.3 and 1.12.4 hotfixes and the sort
+  fix merged in, and the basics gate's own 58.
+- **After the hotfixes and the sort fix were merged in:** one press is one pause or play, the player's controls and
+  playback in all four themes, Silo's Hide and Continue watching checks, and a sort on a 152,800-title library: 21 of
+  21. One of the gate's own checks was fixed first: it read the video's time before a click on the seek bar had sent
+  its seek. On a test Silo server, Continue watching showed Silo's own row.
 - **Reviewed:** each part had its own review before it was merged, and a bug hunt over the merged code found nothing to
   hold the release. Its five small findings are queued (four are below).
 - **The basics gate, on a test build of the merged code:** every check passed, 193 in all, counting reruns. To save
