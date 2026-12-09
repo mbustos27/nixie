@@ -53,6 +53,9 @@ whole, and plain words when something fails. Jellyfin and Silo alike, unless an 
 - **A library opens in the sort you chose, and Collections keep their order.** A library's sort and direction, and the
   order of each See all on the Collections page, are kept across restarts, per user, on this PC. A big library sorted
   by date added no longer shuffles while it loads.
+- **Picking a sort on a very big library no longer freezes the window.** The new order is made in the background.
+- **Continue watching on a Silo server no longer stops at 20.** When Silo's own setting ends the row at 20 titles,
+  Nixie reads on and shows the rest, as Nixie for TV does.
 - **Cinematic's library fits a 1280 x 720 window.** Its sections no longer sit over Play and More info, and Up from the
   A to Z goes back to the section shown.
 - **The window opens where you left it.** Its size, place, maximized state and monitor are kept. When that monitor is
