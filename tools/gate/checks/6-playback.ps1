@@ -106,10 +106,13 @@ G4-Part 'seek' {
     # 1.12.5 (gate-tool fix): the click's press shows the time it points at at once (the seek bar's preview) and its release,
     # 40 ms later in the pointer hook, sends the seek, so mpv is given up to 3 s to get there. Read at once, the row raced the
     # release: Cinematic's read came 6 ms before the seek reached the backend, alone too (2026-12-09)
+    # (the integration review's Minor) mpv's own position must be at the click's target too: the shown time holds a seek's
+    # target for 2 s only (MpvControlsViewModel's SeekSettle), then goes back to mpv's, so a seek the backend dropped would
+    # match it again with mpv still where it was
     $s = $null; $p = $null
-    [void](Wait-Until { $script:g4pS = G4P-Shown; $script:g4pP = G4P-Pos; if ($null -ne $script:g4pS -and $null -ne $script:g4pP -and [math]::Abs($script:g4pS - $script:g4pP) -le 1.5) { $true } } -Seconds 3 -PollMs 150)
+    [void](Wait-Until { $script:g4pS = G4P-Shown; $script:g4pP = G4P-Pos; if ($null -ne $script:g4pS -and $null -ne $script:g4pP -and [math]::Abs($script:g4pS - $script:g4pP) -le 1.5 -and [math]::Abs($script:g4pP - $want) -le 25) { $true } } -Seconds 3 -PollMs 150)
     $s = $script:g4pS; $p = $script:g4pP
-    G4-Check 'after the seeks' 'the elapsed time shown is where the video is' ($null -ne $s -and $null -ne $p -and [math]::Abs($s - $p) -le 1.5) "shown $s s, mpv $([math]::Round([double]$p, 1)) s"
+    G4-Check 'after the seeks' 'the elapsed time shown is where the video is, at the click''s place' ($null -ne $s -and $null -ne $p -and [math]::Abs($s - $p) -le 1.5 -and [math]::Abs($p - $want) -le 25) "shown $s s, mpv $([math]::Round([double]$p, 1)) s, the click's place about $([int]$want) s"
 }
 
 # the Audio and subtitles menu: a track picked there plays, and the menu marks it when opened again
