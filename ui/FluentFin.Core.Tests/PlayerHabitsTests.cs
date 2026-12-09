@@ -59,6 +59,17 @@ public sealed class PlayerHabitsTests : IDisposable
 		_vm.Tick();
 	}
 
+	private ulong _input = 5_000_000; // the pointer's own clock, in microseconds
+	private long _app = 7_000_000; // the app's clock as each press is handled, in microseconds
+
+	/// <summary>A pointer press at (x, y), <paramref name="afterMs"/> after the one before on both clocks, in Windows' default 4 by 4 rectangle.</summary>
+	private void Press(double x, double y, int afterMs)
+	{
+		_input += (ulong)afterMs * 1000;
+		_app += afterMs * 1000L;
+		_vm.PointerPressed(x, y, _input, _app, 4, 4);
+	}
+
 	private List<string> PlayCommands() => [.. _sent.Select(x => x.Command).Where(x => x is Bridge.Commands.TogglePause or Bridge.Commands.Pause or Bridge.Commands.Unpause)];
 
 	// ---- kept on this PC ---------------------------------------------------------------------------------------------------
@@ -202,6 +213,39 @@ public sealed class PlayerHabitsTests : IDisposable
 
 		Assert.Equal([true], _fullScreen);
 		Assert.Empty(PlayCommands());
+		Assert.False(_vm.IsPaused);
+	}
+
+	[Fact]
+	public void ClickToPauseOff_ADoubleClickWhoseSecondClickLandsOnPlayPause_PlaysOrPausesNothing()
+	{
+		// the review of wip/113-habits (Minor 1): the bars hidden, a double click low in the middle; the first click is the
+		// video's (it only shows the bars), the second lands on Play/Pause, come under the pointer. Before the fix it paused
+		_vm.ClickPauses = false;
+		_vm.DoubleClickTime = TimeSpan.FromMilliseconds(500);
+		Playing();
+		_vm.HideControls();
+
+		Press(800, 1340, 0);
+		_ = _vm.VideoClicked();
+		Press(800, 1340, 150);
+		_ = _vm.PlayPauseClicked(PlayPauseSource.Button);
+
+		Assert.Empty(PlayCommands());
+		Assert.False(_vm.IsPaused);
+		Assert.True(_vm.ControlsVisible);
+		Assert.Contains(_log, l => l.StartsWith("the second click of a double click on Play/Pause", StringComparison.Ordinal));
+
+		// a click on Play/Pause of its own, later, still pauses; and a double click on it pauses once, as since 1.12.4
+		Press(800, 1340, 1200);
+		_ = _vm.PlayPauseClicked(PlayPauseSource.Button);
+		Assert.Equal([Bridge.Commands.TogglePause], PlayCommands());
+		Assert.True(_vm.IsPaused);
+		Press(800, 1340, 1200);
+		_ = _vm.PlayPauseClicked(PlayPauseSource.Button);
+		Press(800, 1340, 150);
+		_ = _vm.PlayPauseClicked(PlayPauseSource.Button);
+		Assert.Equal([Bridge.Commands.TogglePause, Bridge.Commands.TogglePause], PlayCommands());
 		Assert.False(_vm.IsPaused);
 	}
 

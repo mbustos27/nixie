@@ -100,7 +100,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	/// <summary>A click on the video plays or pauses. Off: it only shows the controls.</summary>
 	public bool ClickPauses { get; set; } = true;
 
-	/// <summary>While playing, the bars hide after <see cref="HideDelay"/> without input. Off: they stay up (B and the page can still hide them).</summary>
+	/// <summary>While playing, the bars hide after <see cref="HideDelay"/> without input. Off: they stay up (<see cref="HideControls"/> still hides them: a gamepad's B with the keyboard on them).</summary>
 	public bool AutoHide { get; set; } = true;
 
 	/// <summary>How long the bars wait before they hide (<see cref="HideAfter"/> by default), 1 to 60 s.</summary>
@@ -621,7 +621,10 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 
 	private readonly PointerPresses _presses = new();
 
-	/// <summary>The press whose click last played or paused (a click on the video or on Play/Pause); 0: none.</summary>
+	/// <summary>
+	/// The press whose click last played or paused (a click on the video or on Play/Pause; 1.13: or a click on the video that only
+	/// showed the controls, "Click the video to pause or play" off); 0: none.
+	/// </summary>
 	private long _playPausePress;
 
 	/// <summary>
@@ -896,7 +899,10 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		if (!ClickPauses)
 		{
 			// Nixie 1.13 habits: turned off in Settings, a click on the video only shows the controls (a double click then has nothing
-			// to put back); said in the log, so "a click doesn't pause" is told from a click that never came
+			// to put back); said in the log, so "a click doesn't pause" is told from a click that never came. Its press counts as the
+			// gesture's as 1.12.4's one-gesture rule reads it: a second click landing on Play/Pause (the bars it showed came under the
+			// pointer) is the same double click and adds no play or pause either (the review of wip/113-habits, Minor 1)
+			_playPausePress = _presses.Id;
 			PlayPauseLog?.Invoke("a click on the video: no play or pause (Settings: \"Click the video to pause or play\" is off)");
 			return Task.CompletedTask;
 		}

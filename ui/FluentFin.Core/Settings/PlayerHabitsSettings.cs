@@ -19,7 +19,8 @@ public sealed partial class PlayerHabitsSettings(ISettings settings) : Observabl
 {
 	public const string GroupHeader = "In the player";
 
-	public const string GroupNote = "What Nixie's player controls do with the mouse and by themselves. Each is on unless you turn it off. mpv's own controls answer the mouse their own way.";
+	// the review of wip/113-habits (Minor 2): which player each switch reaches; the wheel's card says Windows Media Player too
+	public const string GroupNote = "What Nixie's player controls do with the mouse and by themselves. Each is on unless you turn it off. Only the wheel's switch reaches Windows Media Player too; mpv's own controls answer the mouse their own way.";
 
 	public const string DoubleClickHeader = "Double-click the video for full screen";
 

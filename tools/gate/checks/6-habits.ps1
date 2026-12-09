@@ -9,7 +9,8 @@
 #   pad       the way out of bars that stay: a D-pad press puts the keyboard on the bars, and B takes it off and hides them; the
 #             pointer still stays; a pointer move shows them again, and they stay again.
 #   click     a click on the video, playing and then paused, sends no play or pause and changes neither; the bars show; the app
-#             says why in its log. A click on Play/Pause still pauses (one play or pause).
+#             says why in its log. A click on Play/Pause still pauses (one play or pause). The bars hidden, a double click whose
+#             second press lands on Play/Pause (come under the pointer with the first) plays or pauses nothing either.
 #   double    a double click on the video, windowed and in full screen, changes neither full screen nor the play state; F still
 #             goes full screen and Esc leaves it.
 #   wheel     the wheel over the video, up and down, leaves mpv's volume as it was; Down and Up still change it.
@@ -128,6 +129,21 @@ G4-Part 'click' {
     Start-Sleep -Milliseconds 800
     $c1 = HB-Sent; $p1 = KM-Bool 'pause'
     G4-Check 'a click on Play/Pause' 'still pauses: one play or pause' ($c1 - $c0 -eq 1 -and $p1 -ne $p0) "sent $($c1 - $c0); mpv paused $p0 -> $p1"
+    KM-SetPaused $false
+    # the review of wip/113-habits (Minor 1): the bars hidden (B, the D-pad on them), a double click where Play/Pause comes back:
+    # its first press is the video's (it only shows the bars), the second lands on Play/Pause, come under the pointer. Before the
+    # fix that second press paused (the one-gesture rule of 1.12.4 knew no first press)
+    HB-Ready
+    $hbAt = if (($hbButton = Find-Ui -Id 'PlayPauseButton')) { KM-Centre $hbButton } else { $null }
+    [void](HB-Vk $hbPad.Right)
+    [void](HB-Vk $hbPad.B)
+    $hbHid = KM-WaitBarsHidden
+    $c0 = HB-Sent; $p0 = KM-Bool 'pause'; $f0 = HB-Full; $since = Get-Epoch
+    if ($hbAt -and $hbHid) { [void][KeysMatrix]::Pointer($script:hwnd, 2, $hbAt[0], $hbAt[1], 0) }
+    Start-Sleep -Milliseconds 1500
+    $c1 = HB-Sent; $p1 = KM-Bool 'pause'; $f1 = HB-Full
+    $second = @(G4-Log $since 'the second click of a double click on Play/Pause').Count
+    G4-Check 'a double click whose second press lands on Play/Pause (the bars hidden)' 'no play or pause, full screen as it was, the bars shown' ([bool]$hbAt -and $hbHid -and $c1 -eq $c0 -and $p1 -eq $p0 -and $f1 -eq $f0 -and (KM-Bars) -and $second -ge 1) "Play/Pause at $($hbAt -join ','); hidden first $hbHid; sent $($c1 - $c0); mpv paused $p0 -> $p1; full $f0 -> $f1; bars $(KM-Bars); its log lines $second"
     KM-SetPaused $false
 }
 

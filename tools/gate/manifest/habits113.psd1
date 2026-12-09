@@ -7,7 +7,7 @@
 @{ Checks = @(
     @{
         Id = 'player-habits-off'; Class = 6; Owner = 'habits113'
-        What = 'every habit off in Settings: a click and a double click on the video change neither the play state nor full screen, the wheel leaves the volume, the bars stay up and drawn while playing (windowed and full screen) and the pointer stays; Play/Pause, F, Esc, Up and Down still work, and B hides the bars'
+        What = 'every habit off in Settings: a click and a double click on the video change neither the play state nor full screen (nor does a double click whose second press lands on Play/Pause, come under it), the wheel leaves the volume, the bars stay up and drawn while playing (windowed and full screen) and the pointer stays; Play/Pause, F, Esc, Up and Down still work, and B hides the bars once the D-pad is on them'
         Kind = 'then'; Then = 'tools\gate\checks\6-habits.ps1'; Steps = 'season,play'
         Settings = @('PlayerDoubleClickFullScreen=false', 'PlayerClickPauses=false', 'MouseWheelVolume=false', 'PlayerHideControls=false', 'PlayerHideCursor=false')
         Themes = @('Classic', 'DriveIn'); Sizes = 'none'; Dev = $true; Minutes = 12
