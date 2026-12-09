@@ -15,7 +15,8 @@
     - else FLUENTFIN_MPV_DATA_DIR when it is set (Nixie reads it itself);
     - else %LOCALAPPDATA%\Nixie-dev.
   -SharedData starts it on the installed copy's folder, %LOCALAPPDATA%\Nixie, as run-dev did before 1.12.5 (and as
-  Nixie.exe does when it is started with no --data-dir): its saved servers and sign-ins, its settings and its logs.
+  Nixie.exe does when it is started with no --data-dir): its saved servers and sign-ins, its settings and its logs. A
+  FLUENTFIN_MPV_DATA_DIR in this shell is left out of Nixie's environment then (the shell keeps it).
 
   -SelfTest starts Nixie.exe --mpv-selftest: no login, the player page opens at once, the mpv backend starts with
   --dev, connects with only the video window and plays av://lavfi:testsrc. It checks the video without a Jellyfin
@@ -59,6 +60,7 @@ $exe = Join-Path $root "ui\FluentFin\bin\x64\$Configuration\net10.0-windows10.0.
 if ($DataDir -and $SharedData) { throw '-DataDir and -SharedData: one or the other' }
 $dataArguments = @()
 if ($SharedData) {
+    # and no FLUENTFIN_MPV_DATA_DIR for Nixie (below)
     $dataFolder = Join-Path $env:LOCALAPPDATA 'Nixie'
     $dataSays = "the installed copy's, $dataFolder (-SharedData)"
 }
@@ -68,10 +70,13 @@ elseif (-not $DataDir -and "$env:FLUENTFIN_MPV_DATA_DIR".Trim()) {
 }
 else {
     $dataFolder = if ($DataDir) { $DataDir } else { Join-Path $env:LOCALAPPDATA 'Nixie-dev' }
-    # a full path (a relative one from this shell's location), with no trailing backslash (quoted, it would escape the
-    # closing quote)
-    $dataFolder = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($dataFolder).TrimEnd('\', '/')
-    $dataArguments = @('--data-dir', ('"' + $dataFolder + '"'))
+    # a full path (a relative one from this shell's location), with no trailing backslash but a drive root's ("D:" alone
+    # is that drive's current folder)
+    $dataFolder = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($dataFolder)
+    if ($dataFolder -ne [IO.Path]::GetPathRoot($dataFolder)) { $dataFolder = $dataFolder.TrimEnd('\', '/') }
+    # quoted, with the backslashes before the closing quote doubled: "D:\\" reaches Nixie as D:\ (a single one would
+    # escape the quote)
+    $dataArguments = @('--data-dir', ('"' + ($dataFolder -replace '(\\+)$', '$1$1') + '"'))
     $dataSays = "$dataFolder$(if (-not $DataDir) { ' (the dev build''s own; -SharedData for the installed copy''s)' })"
 }
 
@@ -79,8 +84,22 @@ $arguments = @()
 if ($SelfTest) { $arguments += '--mpv-selftest' }
 $arguments += $dataArguments
 
+# Nixie gets this shell's environment, but with -SharedData none of its FLUENTFIN_MPV_DATA_DIR: Nixie would use that
+# folder, not the installed copy's. It is taken out only around the start (or -DryRun's report of it) and put back, so
+# the shell keeps it
+$leftOut = if ($SharedData -and "$env:FLUENTFIN_MPV_DATA_DIR".Trim()) { $env:FLUENTFIN_MPV_DATA_DIR }
+function Invoke-WithNixiesEnvironment([scriptblock]$Action) {
+    if ($null -eq $leftOut) { return & $Action }
+    $env:FLUENTFIN_MPV_DATA_DIR = $null
+    try { & $Action } finally { $env:FLUENTFIN_MPV_DATA_DIR = $leftOut }
+}
+if ($null -ne $leftOut) { $dataSays += "; this shell's FLUENTFIN_MPV_DATA_DIR ($($leftOut.Trim())) left out of Nixie's environment" }
+
 if ($DryRun) {
-    Write-Host "Would start: $exe $($arguments -join ' ')"
+    Invoke-WithNixiesEnvironment {
+        Write-Host "Would start: $exe $($arguments -join ' ')"
+        Write-Host "With FLUENTFIN_MPV_DATA_DIR: $(if ($null -ne $env:FLUENTFIN_MPV_DATA_DIR) { $env:FLUENTFIN_MPV_DATA_DIR } else { '(none)' })"
+    }
     Write-Host "Data: $dataSays"
     return
 }
@@ -121,7 +140,9 @@ if ($SelfTest) {
     }
 }
 
-$started = if ($arguments.Count -gt 0) { Start-Process -FilePath $exe -ArgumentList $arguments -PassThru } else { Start-Process -FilePath $exe -PassThru }
+$started = Invoke-WithNixiesEnvironment {
+    if ($arguments.Count -gt 0) { Start-Process -FilePath $exe -ArgumentList $arguments -PassThru } else { Start-Process -FilePath $exe -PassThru }
+}
 Write-Host "Started Nixie (pid $($started.Id))$(if ($SelfTest) { ' in mpv self-test mode' })"
 Write-Host "Data: $dataSays"
 Write-Host "Logs: $(Join-Path $dataFolder 'Logs') (Nixie's log*.txt with the backend's stderr, mpv-backend.log from the backend)"
