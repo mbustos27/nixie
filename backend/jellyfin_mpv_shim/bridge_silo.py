@@ -549,6 +549,23 @@ class SiloForwarder:
         return self._call("favorite", {"itemId": _n(item_id),
                                        "favorite": bool(option)})
 
+    # 1.13 silo2 (#3): a show's audio kept on Silo (BRIDGE.md section 4,
+    # "On Silo, a show's audio follows the profile", and section 7's ops)
+
+    def get_audio_pref(self, series_id, timeout=None):
+        """Silo's kept audio of the show: ``{audioLanguage, audioTrackIndex,
+        trackSignature?, updatedAt?}``, or None when it keeps none."""
+        result = self._call("get_audio_pref", {"seriesId": _n(series_id)},
+                            timeout)
+        return dict(result) if isinstance(result, dict) else None
+
+    def set_audio_pref(self, series_id, pref, timeout=None):
+        """Keeps ``pref`` (`track_choices.to_silo`'s) for the show on Silo."""
+        args = {k: pref[k] for k in ("audioLanguage", "audioTrackIndex",
+                                     "trackSignature") if k in pref}
+        args["seriesId"] = _n(series_id)
+        return self._call("set_audio_pref", args, timeout)
+
     # -- answered here: nothing to ask Silo ---------------------------------
 
     def get_media_segments(self, item_id, include_segment_types=None):

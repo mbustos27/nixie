@@ -79,6 +79,12 @@ public sealed class SiloCatalogContext(SiloIds ids, SiloArtwork artwork)
 	/// <summary>Nixie 1.12 (B6): the profile's watchlist marks, as this sign-in's cards said them (<c>user_state.in_watchlist</c>).</summary>
 	public SiloWatchlistMarks Watchlist { get; } = new();
 
+	/// <summary>
+	/// Nixie 1.13 (silo2, #1): the profile's Not interested marks, as this sign-in's cards said them (<c>user_state.not_interested</c>), so a
+	/// card's menu offers Not interested before the library index and Silo's recommendations are read (a sign-out takes them with the session).
+	/// </summary>
+	public SiloNotInterestedMarks NotInterested { get; } = new();
+
 	/// <summary>The title was read in this library.</summary>
 	public void InLibrary(Guid item, Guid library)
 	{
@@ -276,6 +282,11 @@ public static class SiloCatalogMap
 		if (Object(e, "user_state") is { } listed && Bool(listed, "in_watchlist") is { } onWatchlist)
 		{
 			cx.Watchlist.Seen(id, onWatchlist); // 1.12 (B6): the card's "On your watchlist"
+		}
+
+		if (type is BaseItemDto_Type.Movie or BaseItemDto_Type.Series && Object(e, "user_state") is { } state && Bool(state, "not_interested") is { } notInterested)
+		{
+			cx.NotInterested.Seen(id, notInterested); // 1.13 (silo2, #1): the card's Not interested, before the index knows the title
 		}
 
 		Detail(dto, e, cx);

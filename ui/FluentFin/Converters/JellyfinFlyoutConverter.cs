@@ -110,7 +110,8 @@ public partial class JellyfinFlyoutConverter : IValueConverter
 			hideShow: includePlay && HomeHides.CanHide(dto), // 1.12 (silo, B8): an episode's card on Home's two rows, on Silo only
 			onWatchlist: Core.Services.Watchlists.MenuState(dto), // 1.12 (B6): on a native Silo sign-in only
 			hiddenShow: Core.Services.HiddenShows.App?.Offers(dto) == true, // 1.12 (BH-112-M2): a show this profile hid, on Silo only
-			pressPlays: includePlay && CardPresses.Of(dto) == CardPress.Play); // 1.12.2 (F1): Continue watching's card plays; its page first
+			pressPlays: includePlay && CardPresses.Of(dto) == CardPress.Play, // 1.12.2 (F1): Continue watching's card plays; its page first
+			inHistory: includePlay && Core.ViewModels.WatchHistoryGrid.Of(dto) is not null); // 1.13 (silo2, #14): a card of the watch history page
 
 	// an administrator signed in before the server's plugins were read has no list yet
 	private static bool CanEditSegments() => SessionInfo.CurrentUser?.Policy?.IsAdministrator == true && SessionInfo.Plugins is not null && SessionInfo.CanEditMediaSegments();
@@ -166,6 +167,7 @@ public partial class JellyfinFlyoutConverter : IValueConverter
 		ItemMenuCommand.AddToWatchlist or ItemMenuCommand.RemoveFromWatchlist => new FontIcon { Glyph = WatchlistGlyph }, // 1.12 (B6)
 		ItemMenuCommand.ShowHiddenShow => new FontIcon { Glyph = "" }, // 1.12 (BH-112-M2): Segoe's "View", Hide's opposite
 		ItemMenuCommand.OpenDetails => new FontIcon { Glyph = "" }, // 1.12.2 (F1): Segoe's "Info"
+		ItemMenuCommand.RemoveFromHistory => new FontIcon { Glyph = "" }, // 1.13 (silo2, #14): Segoe's "History"
 		_ => new FontIcon { Glyph = "" },
 	};
 
@@ -187,6 +189,11 @@ public partial class JellyfinFlyoutConverter : IValueConverter
 	// 1.12 (silo, B8): Home hides the card's show from both rows (at once, with an Undo on its notice); not on Home any more, nothing
 	private static readonly AsyncRelayCommand<BaseItemDto> s_hideShow =
 		new(dto => dto is null ? Task.CompletedTask : HomeHides.RowOf(dto)?.HideShow(dto) ?? Task.CompletedTask,
+			AsyncRelayCommandOptions.AllowConcurrentExecutions);
+
+	// 1.13 (silo2, #14): the history page takes the card out once Silo took it (asked first: ItemMenu.RunAsync); not on it any more, nothing
+	private static readonly AsyncRelayCommand<BaseItemDto> s_removeFromHistory =
+		new(dto => dto is null ? Task.CompletedTask : Core.ViewModels.WatchHistoryGrid.Of(dto)?.RemoveAsync(dto) ?? Task.CompletedTask,
 			AsyncRelayCommandOptions.AllowConcurrentExecutions);
 
 	/// <summary>1.12 (B6): the watchlist's glyph (Segoe's "FavoriteList"), in the menu and on the cards' mark.</summary>
@@ -231,6 +238,7 @@ public partial class JellyfinFlyoutConverter : IValueConverter
 			ItemMenuCommand.RemoveFromWatchlist => (s_removeFromWatchlist, dto),
 			ItemMenuCommand.ShowHiddenShow => (s_showHiddenShow, dto), // 1.12 (BH-112-M2)
 			ItemMenuCommand.OpenDetails => (App.Commands.DisplayDtoCommand, dto), // 1.12.2 (F1)
+			ItemMenuCommand.RemoveFromHistory => (s_removeFromHistory, dto), // 1.13 (silo2, #14)
 			_ => (null, null),
 		};
 		var (action, parameter) = target;

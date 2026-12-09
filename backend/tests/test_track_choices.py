@@ -18,6 +18,7 @@ if __name__ == "__main__":
 
 import json
 import os
+import time
 import unittest
 from unittest import mock
 
@@ -665,6 +666,217 @@ class SiloKeptTest(tbs.SiloBridgeCase):
         film = TrackVideo(FILM, _english_film(), series=None)
         self.bridge._apply_kept(film)
         self.assertEqual(film.sid, 21)
+
+
+# -- 1.13 silo2 (#3): a show's audio kept on Silo too ------------------------
+
+
+def _pref(lang="jpn", index=0, title="JPN", codec="aac", at=2_000_000_000):
+    """Silo's kept audio as the UI answers ``get_audio_pref``."""
+    return {"audioLanguage": lang, "audioTrackIndex": index,
+            "trackSignature": {"language": lang, "title": title,
+                               "codec": codec},
+            "updatedAt": at}
+
+
+class SiloAudioTest(unittest.TestCase):
+    """`from_silo`, `to_silo`, `newer_audio` and `apply_kept`'s
+    ``silo_audio``: the newer of this PC's and Silo's wins."""
+
+    def setUp(self):
+        self.store = TrackChoices(clock=lambda: 1_000_000_000)
+
+    def test_from_silo_and_back(self):
+        kept = track_choices.from_silo(_pref())
+        self.assertEqual(kept, {"language": "jpn", "title": "JPN",
+                                "codec": "aac", "rel": 0,
+                                "at": 2_000_000_000})
+        self.assertEqual(track_choices.to_silo(kept),
+                         {"audioLanguage": "jpn", "audioTrackIndex": 0,
+                          "trackSignature": {"language": "jpn",
+                                             "title": "JPN",
+                                             "codec": "aac"}})
+        # no signature: the language Silo keeps; no time: the oldest
+        bare = track_choices.from_silo({"audioLanguage": "ENG",
+                                        "audioTrackIndex": 1})
+        self.assertEqual((bare["language"], bare["rel"], bare["at"]),
+                         ("eng", 1, 0))
+        for nothing in (None, [], {}, {"audioTrackIndex": -1},
+                        {"audioTrackIndex": True}, {"audioTrackIndex": "1"}):
+            with self.subTest(nothing=nothing):
+                self.assertIsNone(track_choices.from_silo(nothing))
+
+    def test_the_newer_wins_and_equal_is_this_pcs(self):
+        here, silo = {"at": 5}, {"at": 6}
+        self.assertIs(track_choices.newer_audio(here, silo), silo)
+        self.assertIs(track_choices.newer_audio(silo, here), silo)
+        self.assertIs(track_choices.newer_audio(here, {"at": 5}), here)
+        self.assertIs(track_choices.newer_audio(None, silo), silo)
+        self.assertIs(track_choices.newer_audio(here, None), here)
+
+    def test_silos_newer_choice_picks_the_audio(self):
+        streams = _streams(audio=("eng", "jpn"))
+        source = {"MediaStreams": streams}
+        # this PC kept English, long ago
+        self.store.keep_audio(ACCOUNT, SERIES, track_choices.describe(
+            source, _index(streams, "Audio", "eng"), "Audio"))
+        video = TrackVideo(EP1, streams)
+        silo = track_choices.from_silo(_pref("jpn", index=1))
+        applied = track_choices.apply_kept(video, ACCOUNT, None, self.store,
+                                           silo_audio=silo)
+        self.assertEqual(applied, ["show audio (Silo's)"])
+        self.assertEqual(video.aid, _index(streams, "Audio", "jpn"))
+
+    def test_this_pcs_newer_choice_wins_over_silos(self):
+        streams = _streams(audio=("eng", "jpn"))
+        source = {"MediaStreams": streams}
+        self.store.keep_audio(ACCOUNT, SERIES, track_choices.describe(
+            source, _index(streams, "Audio", "eng"), "Audio"))
+        video = TrackVideo(EP1, streams)
+        older = track_choices.from_silo(_pref("jpn", index=1, at=5))
+        applied = track_choices.apply_kept(video, ACCOUNT, None, self.store,
+                                           silo_audio=older)
+        self.assertEqual(applied, ["show audio"])
+        self.assertEqual(video.aid, _index(streams, "Audio", "eng"))
+
+    def test_silos_choice_with_none_kept_here_and_the_remember_switch(self):
+        streams = _streams(audio=("eng", "jpn"))
+        silo = track_choices.from_silo(_pref("jpn", index=1))
+        video = TrackVideo(EP1, streams)
+        self.assertEqual(track_choices.apply_kept(
+            video, ACCOUNT, None, self.store, silo_audio=silo),
+            ["show audio (Silo's)"])
+        self.assertEqual(video.aid, _index(streams, "Audio", "jpn"))
+        from jellyfin_mpv_shim.conf import settings
+        with mock.patch.object(settings, "remember_audio_track", False):
+            off = TrackVideo(EP1, streams)
+            self.assertEqual(track_choices.apply_kept(
+                off, ACCOUNT, None, self.store, silo_audio=silo), [])
+            self.assertIsNone(off.aid)
+
+    def test_a_kept_audio_pick_is_handed_on_and_a_subtitle_isnt(self):
+        streams = _streams()
+        heard = []
+        jpn = _index(streams, "Audio", "jpn")
+        video = TrackVideo(EP1, streams, aid=jpn)
+        track_choices.keep_pick(video, jpn, None, ACCOUNT, store_=self.store,
+                                on_audio=lambda *a: heard.append(a))
+        self.assertEqual(heard, [(SERIES, track_choices.describe(
+            {"MediaStreams": streams}, jpn, "Audio"))])
+        eng = _index(streams, "Subtitle", "eng")
+        video.sid = eng
+        track_choices.keep_pick(video, None, eng, ACCOUNT, store_=self.store,
+                                on_audio=lambda *a: heard.append(a))
+        self.assertEqual(len(heard), 1, "a subtitle pick isn't sent")
+        # a film has no show: nothing kept per show, nothing handed on
+        film = TrackVideo(FILM, streams, series=None, aid=jpn)
+        track_choices.keep_pick(film, jpn, None, ACCOUNT, store_=self.store,
+                                on_audio=lambda *a: heard.append(a))
+        self.assertEqual(len(heard), 1)
+        from jellyfin_mpv_shim.conf import settings
+        with mock.patch.object(settings, "remember_audio_track", False):
+            track_choices.keep_pick(video, jpn, None, ACCOUNT,
+                                    store_=self.store,
+                                    on_audio=lambda *a: heard.append(a))
+        self.assertEqual(len(heard), 1, "nothing sent with the switch off")
+
+
+class SiloAudioBridgeTest(tbs.SiloBridgeCase):
+    """The bridge's half: ``get_audio_pref`` before an episode's first start,
+    ``set_audio_pref`` after a kept audio pick, on Silo only."""
+
+    def setUp(self):
+        super().setUp()
+        self.store = TrackChoices(tmpfile(track_choices.CHOICES_FILE),
+                                  clock=lambda: 1_000_000_000)
+        patcher = mock.patch.object(track_choices, "store",
+                                    return_value=self.store)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        saved = skip_rules.current_account()
+        self.addCleanup(skip_rules.set_account, saved)
+        self.assertTrue(self.connect_silo()["ok"])
+        self.account = skip_rules.account_key("S", tbs.USER)
+
+    def video(self, answers, item=EP1, series=SERIES, **kw):
+        client, ui, _ = tbs.forwarder(answers)
+        video = TrackVideo(item, _streams(audio=("eng", "jpn")),
+                           series=series, **kw)
+        video.client = client
+        return video, ui
+
+    def test_an_episodes_first_start_asks_silo_and_its_newer_choice_wins(self):
+        streams = _streams(audio=("eng", "jpn"))
+        self.store.keep_audio(self.account, SERIES, track_choices.describe(
+            {"MediaStreams": streams}, _index(streams, "Audio", "eng"),
+            "Audio"))
+        video, ui = self.video({"get_audio_pref": _pref("jpn", index=1)})
+        self.bridge._apply_kept(video)
+        self.assertEqual(ui.ops(), ["get_audio_pref"])
+        call = ui.calls[0]
+        self.assertEqual(call["args"], {"seriesId": SERIES})
+        self.assertEqual(call["timeoutMs"], 3000)
+        self.assertEqual(video.aid, _index(streams, "Audio", "jpn"))
+
+    def test_none_on_silo_or_a_failure_keeps_this_pcs(self):
+        streams = _streams(audio=("eng", "jpn"))
+        self.store.keep_audio(self.account, SERIES, track_choices.describe(
+            {"MediaStreams": streams}, _index(streams, "Audio", "eng"),
+            "Audio"))
+        for answer in (None, {"error": {"code": "busy", "status": 429}},
+                       {"error": {"code": "unknown_op"}}):
+            with self.subTest(answer=answer):
+                video, ui = self.video({"get_audio_pref": answer})
+                self.bridge._apply_kept(video)
+                self.assertEqual(ui.ops(), ["get_audio_pref"])
+                self.assertEqual(video.aid, _index(streams, "Audio", "eng"))
+
+    def test_a_film_or_an_explicit_pick_asks_nothing(self):
+        for kw in ({"series": None}, {"explicit": True, "aid": 1, "sid": -1}):
+            with self.subTest(kw=kw):
+                video, ui = self.video({"get_audio_pref": _pref()}, **kw)
+                self.bridge._apply_kept(video)
+                self.assertEqual(ui.ops(), [])
+
+    def test_a_kept_audio_pick_is_sent_to_silo_once(self):
+        sent = []
+        video, ui = self.video({"set_audio_pref": lambda a: sent.append(a)})
+        jpn = _index(video.media_source["MediaStreams"], "Audio", "jpn")
+        video.aid = jpn
+        self.bridge._keep_pick(video, jpn, None)
+        deadline = time.monotonic() + 5
+        while not sent and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertEqual(sent, [{"seriesId": SERIES, "audioLanguage": "jpn",
+                                 "audioTrackIndex": 1,
+                                 "trackSignature": {"language": "jpn",
+                                                    "title": "JPN",
+                                                    "codec": "aac"}}])
+        self.assertEqual(self.store.show(self.account, SERIES)["audio"]
+                         ["language"], "jpn", "this PC keeps it too")
+        time.sleep(0.05)
+        self.assertEqual(ui.ops(), ["set_audio_pref"])
+
+    def test_a_refused_send_keeps_this_pcs(self):
+        video, ui = self.video({"set_audio_pref": {"error": {
+            "code": "server_unreachable"}}})
+        jpn = _index(video.media_source["MediaStreams"], "Audio", "jpn")
+        video.aid = jpn
+        with self.assertLogs("bridge", "INFO") as logs:
+            self.bridge._keep_pick(video, jpn, None)
+            deadline = time.monotonic() + 5
+            while not any("did not keep" in x for x in logs.output) \
+                    and time.monotonic() < deadline:
+                time.sleep(0.01)
+        self.assertTrue(any("server_unreachable" in x for x in logs.output))
+        self.assertEqual(self.store.show(self.account, SERIES)["audio"]
+                         ["language"], "jpn")
+
+    def test_jellyfin_asks_and_sends_nothing(self):
+        video = TrackVideo(EP1, _streams())  # no Silo client
+        self.bridge._apply_kept(video)
+        self.assertIsNone(self.bridge._silo_audio_sender(video))
+        self.assertIsNone(self.bridge._silo_audio(video))
 
 
 class PlayArgsTest(unittest.TestCase):

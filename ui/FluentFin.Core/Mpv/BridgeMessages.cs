@@ -105,9 +105,16 @@ public static class Bridge
 		public const string GetAncestors = "get_ancestors";
 		public const string CloseTranscode = "close_transcode";
 
+		/// <summary>1.13 (silo2, #3): a show's audio kept on Silo (docs/BRIDGE.md §4, "Kept track choices", and §7).</summary>
+		public const string GetAudioPref = "get_audio_pref";
+
+		/// <summary>1.13 (silo2, #3): a show's audio pick, kept on Silo.</summary>
+		public const string SetAudioPref = "set_audio_pref";
+
 		/// <summary>Every op of protocol 1's server calls.</summary>
 		public static IReadOnlyList<string> All { get; } =
-			[GetUser, GetItem, GetEpisodes, GetPlayInfo, SessionPlaying, SessionProgress, SessionStop, ItemPlayed, Favorite, GetMediaSegments, GetUserSettings, GetAncestors, CloseTranscode];
+			[GetUser, GetItem, GetEpisodes, GetPlayInfo, SessionPlaying, SessionProgress, SessionStop, ItemPlayed, Favorite, GetMediaSegments, GetUserSettings, GetAncestors, CloseTranscode,
+			GetAudioPref, SetAudioPref];
 	}
 
 	/// <summary>1.11 (silo, S0): the codes of a failed server call (<see cref="BridgeServerError.Code"/>; docs/BRIDGE.md §7).</summary>

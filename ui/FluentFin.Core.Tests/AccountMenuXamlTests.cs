@@ -37,6 +37,7 @@ public sealed class AccountMenuXamlTests
 		Assert.Equal(
 		[
 			("Switch profile", "{x:Bind ViewModel.SwitchProfileCommand}"), // 1.11 (silo, S1): shown on a native Silo sign-in only
+			("Watch history", "{x:Bind ViewModel.OpenWatchHistoryCommand}"), // 1.13 (silo2, #14): the same
 			("Switch user", "{x:Bind ViewModel.SwitchUserCommand}"),
 			("Settings", "{x:Bind ViewModel.GoToSettingsCommand}"),
 			("Sign out", "{x:Bind ViewModel.LogoutCommand}"),

@@ -576,6 +576,10 @@ def handle(outer, h, method, path):
         if _unknown_params(h, {"library_id"} | IMAGE_PARAMS):
             return
         return h._json(200, _box_set(outer, urllib.parse.unquote(m.group(1))))
+    # Nixie 1.13 (silo2): Silo's rows, favorites, the watch history, a show's kept audio, the household's title standings
+    import silonative_more
+    if outer.silo_native and silonative_more.handles(route):
+        return silonative_more.route(outer, h, method, route, uid, sid)
     # Nixie 1.10 (silo, B2): the recommendations and Not interested (similar's cards carry the profile's own state since 1.11)
     if outer.silo_native and (route.startswith("/recommendations/") or route.startswith("/not-interested") or route == "/capabilities/not-interested"):
         if viewer(outer, h, sid) is None:   # profile_scoped
@@ -593,6 +597,8 @@ def handle(outer, h, method, path):
         if profile is None:
             return
         if _unknown_params(h, {"scope", "library_id"} if route == "/profile/sections/settings" else set()):
+            return
+        if route == "/profile/sections/settings" and silonative_more.sections(outer, h, profile):   # 1.13 (silo2): native_sections
             return
         return silonative_seasonal.themes(outer, h) if route == "/sections/seasonal-themes" else silonative_seasonal.settings(outer, h, profile)
 

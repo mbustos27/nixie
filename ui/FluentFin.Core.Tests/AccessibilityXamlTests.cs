@@ -401,7 +401,8 @@ public class AccessibilityXamlTests
 		var home = Load("FluentFin/Views/HomePage.xaml");
 		var rows = home.Descendants().Where(e => e.Name.LocalName == "ShelfRow").ToList();
 
-		Assert.Equal(5, rows.Count); // Continue Watching, Next Up, Recently Added (one template), 1.6: Made by Nixie (one template), 1.12: Your watchlist
+		Assert.Equal(6, rows.Count); // Continue Watching, Next Up, Recently Added (one template), 1.6: Made by Nixie (one template), 1.12: Your watchlist,
+		// 1.13 (silo2): Silo's rows (one template)
 		Assert.All(rows, row => Assert.Equal("True", (string?)row.Attribute("HasSeeAll")));
 		// the page's own scroll viewer is the only one left (no hand-made horizontal ScrollViewer rows)
 		Assert.Single(home.Descendants(Presentation + "ScrollViewer"));

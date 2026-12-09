@@ -133,6 +133,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		ListenToUserDataChanges();
 		ListenToPlays();
 		ListenToWatchlist(); // 1.12 (B6)
+		ListenToNotInterested(); // 1.13 (silo2, #1)
 
 		await State.RunAsync(() => LoadSections());
 		CatchUpWatchlist(); // 1.12 (B6): a change made while Home wasn't shown, over a fresh saved page
@@ -160,6 +161,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		ListenToUserDataChanges();
 		ListenToPlays();
 		ListenToWatchlist(); // 1.12 (B6)
+		ListenToNotInterested(); // 1.13 (silo2, #1)
 		if (stale)
 		{
 			await State.RefreshBehindAsync(newest => LoadSections(behind: true, newest)); // 1.8.1 (BH-175-q2): an older refresh writes nothing
@@ -210,7 +212,8 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 
 				var continueLoaded = UpdateContinueItems(newest);
 				var nextUpLoaded = UpdateNextUpItems(newest);
-				await Task.WhenAll(continueLoaded, nextUpLoaded, UpdateRecentItems(newest), UpdateNixieRows(), UpdateWatchlistRow(newest)); // 1.6 collections: Nixie's rows; 1.12 (B6): the watchlist
+				await Task.WhenAll(continueLoaded, nextUpLoaded, UpdateRecentItems(newest), UpdateNixieRows(), UpdateWatchlistRow(newest), UpdateSiloRows(newest)); // 1.6 collections: Nixie's rows; 1.12 (B6): the watchlist; 1.13 (silo2): Silo's rows
+				await NewInShownAgain(newest); // 1.13 (silo2, #18)
 				failed = !continueLoaded.Result || !nextUpLoaded.Result;
 
 				if (newest?.Invoke() != false && Snapshot() is { } shown && JellyfinClient.BaseUrl == serverUrl && JellyfinClient.UserId == userId)
@@ -227,7 +230,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 			// 1.12.3 (the review of wip/1122-small, Minor 1): a failed row shows its line, not content. Every read failed with the views read (the
 			// client keeps them five minutes) said "Some of Home couldn't be loaded" over a line per row; every row failed with Continue watching
 			// and Next up empty would have said "Nothing to watch yet": both are Home not loaded
-			var nothing = ContinueItems.Count == 0 && NextUpItems.Count == 0 && RecentItems.All(x => x.IsFailed) && WatchlistItems.Count == 0; // 1.12 (B6)
+			var nothing = ContinueItems.Count == 0 && NextUpItems.Count == 0 && RecentItems.All(x => x.IsFailed) && WatchlistItems.Count == 0 && SiloRows.Count == 0; // 1.12 (B6); 1.13 (silo2)
 			failed |= nothing && RecentItems.Any(x => x.IsFailed);
 			return (failed, nothing) switch
 			{
@@ -257,6 +260,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		_emptyLibraries.UnionWith(snapshot.EmptyLibraries);
 		ShowNixieRows(snapshot.NixieRows); // 1.6 collections
 		ShowWatchlist(snapshot.WatchlistItems, whole: snapshot.WatchlistItems.Count < WatchlistRowLength); // 1.12 (B6): the saved row (a Silo sign-in's only); a full one may have more (See all reads them)
+		ShowSiloRows(snapshot.SiloRows, snapshot.SiloHidden); // 1.13 (silo2): Silo's rows and the profile's hidden rows, as saved
 		RefreshHero();
 	}
 
@@ -264,9 +268,13 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 	private HomeSnapshot? Snapshot()
 	{
 		var rows = RecentItems.Where(x => !x.IsLoading && x.Items.Count > 0).Select(x => new HomeSnapshotRow(x.Library, [.. x.Items.Select(i => i.Dto)])).ToList();
-		return _continueAnswer.Count + _nextUpAnswer.Count + rows.Count == 0
+		return _continueAnswer.Count + _nextUpAnswer.Count + rows.Count + SiloRows.Count == 0
 			? null
-			: new HomeSnapshot([.. _continueAnswer], [.. _nextUpAnswer], rows, [.. _emptyLibraries]) { NixieRows = NixieSnapshot(), WatchlistItems = [.. WatchlistItems.Select(x => x.Dto)] }; // 1.6 collections; 1.12 (B6)
+			: new HomeSnapshot([.. _continueAnswer], [.. _nextUpAnswer], rows, [.. _emptyLibraries])
+			{
+				NixieRows = NixieSnapshot(), WatchlistItems = [.. WatchlistItems.Select(x => x.Dto)], // 1.6 collections; 1.12 (B6)
+				SiloRows = SiloSnapshot(), SiloHidden = [.. _siloHidden], // 1.13 (silo2)
+			};
 	}
 
 	// fluentfin-mpv: an answer that matches what the page shows (a cached page that has not changed) keeps its cards,
@@ -483,7 +491,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		// (a library that had nothing recent last time) none until it has; each fills in, or goes, as its request answers
 		// Nixie 1.4.0 (the UX review's X3, CL-M5): no "New in Collections" or "New in Playlists": a box set is made when a film is
 		// imported, so the row repeated "New in Movies" (and fed the hero); HasLatestRow
-		var views = (await JellyfinClient.GetUserViews()).Where(HasLatestRow).ToList();
+		var views = (await JellyfinClient.GetUserViews()).Where(HasLatestRow).Where(x => !NewInHidden(x)).ToList(); // 1.13 (silo2, #18): less the kinds the profile hid on Silo
 		if ((views.Count == 0 && RecentItems.Count > 0) || newest?.Invoke() == false)
 		{
 			return; // the views could not be read: the cached rows stay (1.8.1: or a newer refresh is on its way)

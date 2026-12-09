@@ -133,6 +133,41 @@
                     ItemsSource="{x:Bind ViewModel.WatchlistItems, Mode=OneWay}"
                     Loaded="RecentRow_Loaded"
                     Visibility="{x:Bind ViewModel.HasWatchlistItems, Mode=OneWay}" />
+                <!--  1.13 (silo2, #2/#7): Silo's own rows (a Silo sign-in only), smaller stills, each under a small "From Silo" kicker  -->
+                <ItemsControl
+                    x:Name="SiloRows"
+                    Margin="0,8,0,0"
+                    IsTabStop="False"
+                    ItemsSource="{x:Bind ViewModel.SiloRows}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:SiloHomeRowViewModel">
+                            <StackPanel>
+                                <TextBlock
+                                    Margin="{Binding ElementName=Page, Path=PlaceholderMargin}"
+                                    AutomationProperties.AccessibilityView="Raw"
+                                    CharacterSpacing="80"
+                                    Foreground="{ThemeResource GlassTextSecondaryBrush}"
+                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                    Text="FROM SILO" />
+                                <lc:ShelfRow
+                                    Margin="{Binding ElementName=Page, Path=RowMargin}"
+                                    AutomationProperties.HelpText="{x:Bind Detail}"
+                                    HasSeeAll="True"
+                                    Header="{x:Bind Title}"
+                                    ItemsSource="{x:Bind Items, Mode=OneWay}"
+                                    ItemTemplate="{StaticResource StillSmall}"
+                                    Loaded="RecentRow_Loaded"
+                                    SeeAll="SiloSeeAll"
+                                    Tag="{x:Bind}" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <StackPanel Spacing="28" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                </ItemsControl>
                 <!--  the libraries' newest, as smaller stills; an ItemsControl so Tab reaches every row  -->
                 <ItemsControl
                     x:Name="RecentRows"

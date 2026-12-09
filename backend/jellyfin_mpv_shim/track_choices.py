@@ -28,6 +28,12 @@ changed there (``forget_subtitle_choices``). The audio per show stays.
 Never a title, a path or a server address in the file: ids, languages,
 codecs and the stream's own display title (to tell "English" from "English
 SDH"); never logged.
+
+Nixie 1.13 (silo2, #3): on Silo a show's audio is kept on Silo too, so it
+follows the profile to its other devices (BRIDGE.md section 4, "On Silo, a
+show's audio follows the profile"): `from_silo` and `to_silo` translate,
+`newer_audio` picks the one that wins, `apply_kept` takes Silo's as
+``silo_audio`` and `keep_pick` hands a kept audio pick to ``on_audio``.
 """
 
 import json
@@ -546,13 +552,84 @@ def _remembers():
             bool(getattr(settings, "remember_subtitle_track", True)))
 
 
-def apply_kept(video, account, mode=None, store_=None):
+# -- 1.13 silo2 (#3): a show's audio kept on Silo too -----------------------
+
+#: How long a play's first item waits for Silo's kept audio of its show (s).
+SILO_AUDIO_WAIT = 3.0
+
+
+def remembers_audio():
+    """The shim's ``remember_audio_track``: a show's audio is kept and used
+    only while it is on (here and on Silo alike)."""
+    return _remembers()[0]
+
+
+def _seconds(value):
+    return value if isinstance(value, int) and not isinstance(value, bool) \
+        and value >= 0 else 0
+
+
+def from_silo(pref):
+    """Silo's kept audio of a show (``get_audio_pref``'s answer) as a kept
+    audio, matched by `rank` as this PC's is: the signature's language (else
+    ``audioLanguage``), title and codec, and ``audioTrackIndex`` as the
+    track's position among the audio streams; ``at``, ``updatedAt``. None
+    for none, or for "no track" (-1)."""
+    if not isinstance(pref, dict):
+        return None
+    index = pref.get("audioTrackIndex")
+    if not isinstance(index, int) or isinstance(index, bool) or index < 0:
+        return None
+    signature = pref.get("trackSignature")
+    signature = signature if isinstance(signature, dict) else {}
+    return {
+        "language": _language(signature.get("language"))
+        or _language(pref.get("audioLanguage")),
+        "title": _text(signature.get("title")),
+        "codec": _text(signature.get("codec")),
+        "rel": index,
+        "at": _seconds(pref.get("updatedAt")),
+    }
+
+
+def to_silo(described):
+    """A kept audio (`describe`'s) as ``set_audio_pref``'s args, less the
+    show's id."""
+    described = described or {}
+    signature = {}
+    for key in ("language", "title", "codec"):
+        text = _text(described.get(key))
+        if text is not None:
+            signature[key] = text
+    rel = described.get("rel")
+    return {
+        "audioLanguage": signature.get("language", ""),
+        "audioTrackIndex": rel if isinstance(rel, int)
+        and not isinstance(rel, bool) and rel >= 0 else -1,
+        "trackSignature": signature,
+    }
+
+
+def newer_audio(here, silo):
+    """The show's audio that wins: the newer of this PC's (``here``) and
+    Silo's; equal, this PC's. Either may be None."""
+    if silo is None:
+        return here
+    if here is None:
+        return silo
+    return silo if _seconds(silo.get("at")) > _seconds(here.get("at")) \
+        else here
+
+
+def apply_kept(video, account, mode=None, store_=None, silo_audio=None):
     """A play's first item (``is_initial_play``, not a restart): its tracks
     from the kept choices, before the negotiation -- the show's audio and
     subtitles, else the profile-wide subtitles. Never over an explicit pick
     (the details page's). Returns what was applied, for the log: a list of
     ``"show audio"``, ``"show subtitles"``, ``"subtitles off"``,
-    ``"subtitles on"``."""
+    ``"subtitles on"``. 1.13 silo2 (#3): ``silo_audio``, the show's audio as
+    Silo keeps it (`from_silo`): the newer of it and this PC's is used
+    (``"show audio (Silo's)"`` when it was Silo's)."""
     if video is None or getattr(video, "explicit_tracks", False) or not account:
         return []
     store_ = store_ or store()
@@ -568,12 +645,15 @@ def apply_kept(video, account, mode=None, store_=None):
     subtitles_decided = False
     remember_audio, remember_subtitle = _remembers()
     show = store_.show(account, skip_rules.series_id(item), mode)
+    # 1.13 silo2 (#3): this PC's audio of the show, or Silo's when newer
+    kept_audio = newer_audio((show or {}).get("audio"), silo_audio)
+    audio = (rank(kept_audio, source, "Audio")
+             if remember_audio and kept_audio else None)
+    if audio is not None:
+        video.aid = audio
+        applied.append("show audio" + (" (Silo's)" if kept_audio is silo_audio
+                                       else ""))
     if show:
-        audio = (rank(show.get("audio"), source, "Audio")
-                 if remember_audio else None)
-        if audio is not None:
-            video.aid = audio
-            applied.append("show audio")
         subtitle = show.get("subtitle") if remember_subtitle else None
         if subtitle and subtitle.get("off"):
             applied.append("show subtitles off" + _off(video, source,
@@ -599,11 +679,13 @@ def apply_kept(video, account, mode=None, store_=None):
 
 
 def keep_pick(video, aid, sid, account, mode=None, store_=None,
-              sid_before=None):
+              sid_before=None, on_audio=None):
     """The viewer's pick on ``video`` (``set_streams``' ``aid``/``sid``, each
     None when not changed), once it took: kept for the account and the
     show. ``sid_before``: the subtitle it changed from (a forced one turned
-    off keeps the forced ones off). Returns what was kept, for the log."""
+    off keeps the forced ones off). 1.13 silo2 (#3): ``on_audio(series,
+    described)`` hears an audio pick kept for a show, after it is kept here
+    (the bridge sends it to Silo). Returns what was kept, for the log."""
     if video is None or not account:
         return []
     store_ = store_ or store()
@@ -629,4 +711,6 @@ def keep_pick(video, aid, sid, account, mode=None, store_=None,
         if described is not None:
             store_.keep_audio(account, series, described)
             kept.append("show audio")
+            if on_audio is not None and remembers_audio():
+                on_audio(series, described)  # 1.13 silo2 (#3)
     return kept

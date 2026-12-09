@@ -40,7 +40,7 @@ public partial class HomeViewModel
 	private bool _watchlistWhole = true; // 1.12 review (Minor): the row's read was the whole list (else See all reads the rest)
 	private int _watchlistAsking;
 
-	partial void OnWatchlistItemsChanged(ObservableCollection<BaseItemViewModel> value) => HasWatchlistItems = value.Count > 0;
+	partial void OnWatchlistItemsChanged(ObservableCollection<BaseItemViewModel> value) => HasWatchlistItems = value.Count > 0 && !SiloHides(HomeRowKey.Watchlist); // 1.13 (silo2, #18)
 
 	/// <summary>The row's See all: every title of the list read (up to <see cref="SiloClient.WatchlistMost"/>), newest first, without those taken off since.</summary>
 	public IReadOnlyList<BaseItemViewModel> WatchlistSeeAll()
@@ -80,7 +80,7 @@ public partial class HomeViewModel
 			WatchlistItems = [.. shown.Select(BaseItemViewModel.FromDto)];
 		}
 
-		HasWatchlistItems = WatchlistItems.Count > 0;
+		HasWatchlistItems = WatchlistItems.Count > 0 && !SiloHides(HomeRowKey.Watchlist); // 1.13 (silo2, #18): unless the profile hid it on Silo
 	}
 
 	/// <summary>Reads the row (none on Jellyfin: the saved row, which only a Silo sign-in has, stays as it is); a failed read keeps what shows.</summary>
@@ -138,7 +138,7 @@ public partial class HomeViewModel
 				// off the list now: put on again later, it's read again
 				_watchlistRead.ExceptWith(changed.Where(id => list.OnWatchlist(id) != true));
 
-				HasWatchlistItems = WatchlistItems.Count > 0;
+				HasWatchlistItems = WatchlistItems.Count > 0 && !SiloHides(HomeRowKey.Watchlist); // 1.13 (silo2, #18)
 				if (changed.Any(id => list.OnWatchlist(id) == true && !_watchlistRead.Contains(id)))
 				{
 					_ = AskWatchlistAgain();
