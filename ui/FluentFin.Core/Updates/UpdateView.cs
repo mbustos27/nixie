@@ -12,7 +12,18 @@ public enum UpdateAction
 	OpenReleasePage,
 	ReleaseNotes,
 	WhatsNew,
+
+	/// <summary>The notice's "Skip this version" (Nixie 1.13; was "Dismiss"): this version is not offered again.</summary>
 	Dismiss,
+
+	/// <summary>Nixie 1.13 (clear): the notice goes for a day, then comes back for the same version.</summary>
+	RemindTomorrow,
+
+	/// <summary>Nixie 1.13 (clear): this update, ready, installs quietly as Nixie closes (Settings' switch does it for every update).</summary>
+	InstallOnClose,
+
+	/// <summary>Nixie 1.13 (clear): "Updated to" closed without its notes (it was <see cref="Dismiss"/>, now "Skip this version").</summary>
+	Close,
 }
 
 /// <summary>
@@ -32,8 +43,24 @@ public sealed record UpdateView(string Title, string? Detail, double? Progress, 
 		UpdateAction.OpenReleasePage => "Open the release page",
 		UpdateAction.ReleaseNotes => "Release notes",
 		UpdateAction.WhatsNew => "What's new",
-		UpdateAction.Dismiss => "Dismiss",
+		UpdateAction.Dismiss => SkipThisVersion,
+		UpdateAction.RemindTomorrow => "Remind me tomorrow",
+		UpdateAction.InstallOnClose => "Install when I close",
+		UpdateAction.Close => "Dismiss",
 		_ => "",
+	};
+
+	/// <summary>Nixie 1.13 (clear): the notice's way to stop offering a version, in words that say so (it said "Dismiss").</summary>
+	public const string SkipThisVersion = "Skip this version";
+
+	/// <summary>Nixie 1.13 (clear): each button's tooltip, what it does beyond its name; null when the name says it all.</summary>
+	public static string? Tip(UpdateAction action) => action switch
+	{
+		UpdateAction.Dismiss => "Don't offer this version again. Settings still has it.",
+		UpdateAction.RemindTomorrow => "Hide this until the same time tomorrow",
+		UpdateAction.InstallOnClose => $"Install this update quietly when you close {Name}. Restart to update still installs it now.",
+		UpdateAction.Cancel => "Stop the download; Download carries on from where it stopped",
+		_ => null,
 	};
 
 	private static string Name => AppIdentity.Name;
@@ -56,36 +83,49 @@ public sealed record UpdateView(string Title, string? Detail, double? Progress, 
 	/// The shell's notice: only what is worth interrupting for (a newer version, its download and its install, a failure of
 	/// those, and "Updated to"); null when it should not show. Checks, their failures and "up to date" stay in Settings.
 	/// </summary>
-	public static UpdateView? ForNotice(UpdateStatus status)
+	/// <param name="installsOnClose">
+	/// Nixie 1.13 (clear): the ready update installs as Nixie closes (Settings' switch, or this update's "Install when I close"): the
+	/// notice says so and doesn't offer the button.
+	/// </param>
+	public static UpdateView? ForNotice(UpdateStatus status, bool installsOnClose = false)
 	{
 		if (status.JustUpdated is { } done)
 		{
-			return new($"Updated to {Name} {done.Version}", null, null, false, UpdateAction.WhatsNew, [UpdateAction.Dismiss], false);
+			return new($"Updated to {Name} {done.Version}", null, null, false, UpdateAction.WhatsNew, [UpdateAction.Close], false);
 		}
 
 		return status.Release is null || status.Phase is UpdatePhase.Idle or UpdatePhase.Checking or UpdatePhase.UpToDate or UpdatePhase.CheckFailed
 			? null
-			: Release(status, settings: false);
+			: Release(status, settings: false, installsOnClose);
 	}
+
+	/// <summary>Nixie 1.13 (clear): the ready step's line when it installs as Nixie closes.</summary>
+	public static string InstallsOnCloseDetail => $"It installs when you close {Name}, or now with Restart to update.";
 
 	private static string UpToDate(UpdateStatus status, DateTimeOffset now, TimeZoneInfo zone) =>
 		status.CheckedAt is { } at ? $"You're up to date{UpdateText.Separator}checked {UpdateText.Ago(at, now, zone)}" : "You're up to date";
 
-	private static UpdateView Release(UpdateStatus status, bool settings)
+	private static UpdateView Release(UpdateStatus status, bool settings, bool installsOnClose = false)
 	{
 		var release = status.Release!;
 		var version = $"{Name} {release.Version}";
-		// the notice ends with Dismiss (this version is not offered again); Settings has no notice to dismiss
-		IReadOnlyList<UpdateAction> With(params UpdateAction[] actions) => settings ? actions : [.. actions, UpdateAction.Dismiss];
+		// the notice ends with Dismiss ("Skip this version": not offered again); Settings has no notice to dismiss. Nixie 1.13 (clear):
+		// and before it "Remind me tomorrow" (gone for a day), but on a ready update whose "Install when I close" is still on offer
+		IReadOnlyList<UpdateAction> With(params UpdateAction[] actions) => settings ? actions : [.. actions, UpdateAction.RemindTomorrow, UpdateAction.Dismiss];
 		var installable = status.CanSelfUpdate && release.HasInstaller;
+		var offersInstallOnClose = !settings && installable && !installsOnClose;
 		return status.Phase switch
 		{
 			UpdatePhase.Downloading => new($"Downloading {version}",
 				status.Progress is { } p ? UpdateText.Progress(p) : null,
 				status.Progress?.Fraction ?? 0, status.Progress?.Fraction is null, UpdateAction.None, [UpdateAction.Cancel], false),
 			UpdatePhase.Verifying => new("Checking the download…", null, null, true, UpdateAction.None, [], false),
+			UpdatePhase.Ready when offersInstallOnClose => new($"{version} is ready to install",
+				$"{Name} closes, installs it and opens again where you were.", null, false, UpdateAction.RestartToUpdate,
+				[UpdateAction.InstallOnClose, UpdateAction.ReleaseNotes, UpdateAction.Dismiss], false),
 			UpdatePhase.Ready => new($"{version} is ready to install",
-				$"{Name} closes, installs it and opens again where you were.", null, false, UpdateAction.RestartToUpdate, With(UpdateAction.ReleaseNotes), false),
+				installsOnClose && !settings ? InstallsOnCloseDetail : $"{Name} closes, installs it and opens again where you were.", null, false,
+				UpdateAction.RestartToUpdate, With(UpdateAction.ReleaseNotes), false),
 			UpdatePhase.Installing => new($"Installing {version}…", $"{Name} closes now and opens again when it's done.", null, true, UpdateAction.None, [], false),
 			UpdatePhase.DownloadFailed => new($"Couldn't download {version}", status.Error, null, false, UpdateAction.Retry, With(UpdateAction.OpenReleasePage), true),
 			// review m8: installed with "restart required": nothing to click, the same install is not offered again

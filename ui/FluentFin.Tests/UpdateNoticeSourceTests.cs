@@ -76,7 +76,11 @@ public sealed class UpdateNoticeSourceTests
 	public void TheNotice_IsOneRow_NamesEachStep_AndNeverInstallsByItself()
 	{
 		var notice = Source("FluentFin", "Controls", "UpdateNotice.xaml");
-		Assert.Contains("Content=\"Dismiss\"", notice);
+		// Nixie 1.13 (clear): "Dismiss" says what it does ("Skip this version"), beside "Remind me tomorrow" and a ready update's
+		// "Install when I close"; each button's words and tooltip come from UpdateView (Offer)
+		Assert.Contains("Content=\"Skip this version\"", notice);
+		Assert.Contains("Content=\"Remind me tomorrow\"", notice);
+		Assert.Contains("Content=\"Install when I close\"", notice);
 		Assert.Contains("Content=\"Cancel\"", notice);
 		Assert.Contains("AutomationProperties.Name=\"Download progress\"", notice);
 		Assert.DoesNotContain("<InfoBar", notice);
@@ -88,7 +92,9 @@ public sealed class UpdateNoticeSourceTests
 			&& notice.IndexOf("x:Name=\"UpdateLinkButton\"", StringComparison.Ordinal) < notice.IndexOf("x:Name=\"UpdateDismissButton\"", StringComparison.Ordinal));
 		Assert.Contains("TextTrimming=\"CharacterEllipsis\"", notice);
 		var code = Source("FluentFin", "Controls", "UpdateNotice.xaml.cs");
-		Assert.Contains("UpdateView.ForNotice(status)", code);
+		Assert.Contains("UpdateView.ForNotice(status, _updates.InstallsOnClose(status.Release?.Version))", code);
+		Assert.Contains("Offer(UpdateRemindButton, view, UpdateAction.RemindTomorrow);", code);
+		Assert.Contains("Offer(UpdateInstallOnCloseButton, view, UpdateAction.InstallOnClose);", code);
 		Assert.Contains("RaiseNotificationEvent", code);
 		// installs only from a click: RestartToUpdate from UpdateActions (the buttons), or as Nixie closes with the setting on
 		var service = Source("FluentFin", "Services", "UpdateNoticeService.cs");
@@ -96,7 +102,9 @@ public sealed class UpdateNoticeSourceTests
 		Assert.DoesNotContain("Hand(", loop);
 		Assert.DoesNotContain("RestartToUpdate(", loop);
 		var stop = service[service.IndexOf("public async Task StopAsync", StringComparison.Ordinal)..];
-		Assert.Contains("Settings.InstallOnClose && Center.Status.Phase == UpdatePhase.Ready && !Coordinator.IsDismissed(Center.Status.Release?.Version)", stop);
+		Assert.Contains("InstallsOnClose(Center.Status.Release?.Version) && Center.Status.Phase == UpdatePhase.Ready && !Coordinator.IsDismissed(Center.Status.Release?.Version)", stop);
+		// Nixie 1.13 (clear): Settings' switch, or this update's "Install when I close", and only on a copy that installs its own updates
+		Assert.Contains("public bool InstallsOnClose(string? version) => Settings.InstallOnClose || (CanSelfUpdate && Coordinator.InstallsOnClose(version));", service);
 		Assert.Contains("Hand(reopen: false, quiet: true", stop);
 		var actions = Source("FluentFin", "Services", "UpdateActions.cs");
 		Assert.Contains("updates.RestartToUpdate(CurrentPlace());", actions);

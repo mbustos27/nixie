@@ -82,8 +82,10 @@ public enum UpdateOutcome
 /// Seaglass: what the update check remembers on this PC (one settings value): when it last asked, the release it found, which
 /// one was dismissed; Nixie 1.3.1: until when GitHub asked it to wait (<see cref="RetryAfter"/>).
 /// </summary>
+/// <param name="RemindVersion">Nixie 1.13 (clear): the version whose notice "Remind me tomorrow" hid, until <paramref name="RemindAfter"/>.</param>
+/// <param name="InstallOnCloseVersion">Nixie 1.13 (clear): the version the notice's "Install when I close" was pressed for.</param>
 public sealed record UpdateState(DateTimeOffset? LastCheck = null, ReleaseInfo? Release = null, string? Dismissed = null, DateTimeOffset? LastAttempt = null,
-	DateTimeOffset? RetryAfter = null)
+	DateTimeOffset? RetryAfter = null, string? RemindVersion = null, DateTimeOffset? RemindAfter = null, string? InstallOnCloseVersion = null)
 {
 	public static UpdateState Parse(string? json)
 	{
@@ -306,8 +308,45 @@ public sealed class UpdateCoordinator(Settings.ISettings settings, UpdateChecker
 	/// <summary>Nixie 1.5 (review m2): whether <paramref name="version"/> was dismissed (it is not downloaded or installed by itself).</summary>
 	public bool IsDismissed(string? version) => version is not null && UpdateState.Parse(settings.UpdateState).Dismissed == version;
 
+	/// <summary>Nixie 1.13 (clear): how long "Remind me tomorrow" hides the notice.</summary>
+	public static readonly TimeSpan RemindAfter = TimeSpan.FromHours(24);
+
+	/// <summary>
+	/// Nixie 1.13 (clear): "Remind me tomorrow": the notice goes, and the same version is offered again <see cref="RemindAfter"/> later (the
+	/// minute timer's tick brings it back). Nothing else changes: an installed copy still downloads it, and a newer version shows at once.
+	/// </summary>
+	public void RemindTomorrow()
+	{
+		if (Notice is { } shown)
+		{
+			settings.UpdateState = (UpdateState.Parse(settings.UpdateState) with { RemindVersion = shown.Version, RemindAfter = clock() + RemindAfter }).ToJson();
+			Notice = null;
+		}
+	}
+
+	/// <summary>
+	/// Nixie 1.13 (clear): the notice's "Install when I close" for <paramref name="version"/>: that update installs quietly as Nixie closes,
+	/// as Settings' "Install when I close Nixie" does for every update. One version only: the next one asks again.
+	/// </summary>
+	public void InstallOnClose(string? version)
+	{
+		if (version is null)
+		{
+			return;
+		}
+
+		settings.UpdateState = (UpdateState.Parse(settings.UpdateState) with { InstallOnCloseVersion = version }).ToJson();
+		NoticeChanged?.Invoke(); // the notice says so and drops the button
+	}
+
+	/// <summary>Nixie 1.13 (clear): whether "Install when I close" was pressed for <paramref name="version"/>.</summary>
+	public bool InstallsOnClose(string? version) => version is not null && UpdateState.Parse(settings.UpdateState).InstallOnCloseVersion == version;
+
 	private void Show(UpdateState state) =>
-		Notice = state.Release is { } r && UpdateVersion.IsNewer(r.Version, currentVersion) && r.Version != state.Dismissed ? r.Validated() : null;
+		Notice = state.Release is { } r && UpdateVersion.IsNewer(r.Version, currentVersion) && r.Version != state.Dismissed && !Reminding(state, r.Version) ? r.Validated() : null;
+
+	// 1.13 (clear): "Remind me tomorrow" holds for that version until its time
+	private bool Reminding(UpdateState state, string version) => state.RemindVersion == version && state.RemindAfter is { } after && clock() < after;
 }
 
 /// <summary>Nixie 1.3.1: what Settings' "Check now" says (and Narrator reads), from what the check found.</summary>

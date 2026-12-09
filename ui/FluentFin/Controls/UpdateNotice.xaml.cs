@@ -69,7 +69,7 @@ public sealed partial class UpdateNotice : UserControl
 	{
 		var status = _updates.Center.Status;
 		var open = !_hiddenHere && Shows(status, _updates.Coordinator.Notice);
-		_view = open ? UpdateView.ForNotice(status) : null;
+		_view = open ? UpdateView.ForNotice(status, _updates.InstallsOnClose(status.Release?.Version)) : null;
 		if (_view is { } view)
 		{
 			UpdateTitle.Text = view.Title;
@@ -84,8 +84,13 @@ public sealed partial class UpdateNotice : UserControl
 			UpdateLinkButton.Visibility = link == UpdateAction.None ? Visibility.Collapsed : Visibility.Visible;
 			UpdateLinkButton.Content = UpdateView.Label(link);
 			UpdateLinkButton.Tag = link;
-			UpdateCancelButton.Visibility = view.Others.Contains(UpdateAction.Cancel) ? Visibility.Visible : Visibility.Collapsed;
-			UpdateDismissButton.Visibility = view.Others.Contains(UpdateAction.Dismiss) ? Visibility.Visible : Visibility.Collapsed;
+			Offer(UpdateCancelButton, view, UpdateAction.Cancel);
+			// Nixie 1.13 (clear): Install when I close (a ready update), Remind me tomorrow, and Skip this version, or Dismiss after an update
+			Offer(UpdateInstallOnCloseButton, view, UpdateAction.InstallOnClose);
+			Offer(UpdateRemindButton, view, UpdateAction.RemindTomorrow);
+			var dismiss = view.Others.Contains(UpdateAction.Close) ? UpdateAction.Close : UpdateAction.Dismiss;
+			Offer(UpdateDismissButton, view, dismiss);
+			UpdateDismissButton.Tag = dismiss;
 			UpdateIcon.Glyph = view.IsError ? "" : "";   // a warning for a failure, else the info mark
 			Announce(view.Title);
 		}
@@ -96,6 +101,14 @@ public sealed partial class UpdateNotice : UserControl
 			Visibility = visibility;
 			OpenChanged?.Invoke(this, EventArgs.Empty);
 		}
+	}
+
+	/// <summary>Nixie 1.13 (clear): a button shown when its step offers <paramref name="action"/>, with its words and tooltip from one place.</summary>
+	private static void Offer(Button button, UpdateView view, UpdateAction action)
+	{
+		button.Visibility = view.Others.Contains(action) ? Visibility.Visible : Visibility.Collapsed;
+		button.Content = UpdateView.Label(action);
+		ToolTipService.SetToolTip(button, UpdateView.Tip(action));
 	}
 
 	/// <summary>Narrator hears each step once (the title), never the progress line's ticking numbers.</summary>
@@ -137,5 +150,10 @@ public sealed partial class UpdateNotice : UserControl
 
 	private async void OnCancelClick(object sender, RoutedEventArgs e) => await UpdateActions.RunAsync(UpdateAction.Cancel, XamlRoot);
 
-	private async void OnDismissClick(object sender, RoutedEventArgs e) => await UpdateActions.RunAsync(UpdateAction.Dismiss, XamlRoot);
+	private async void OnDismissClick(object sender, RoutedEventArgs e) =>
+		await UpdateActions.RunAsync(UpdateDismissButton.Tag is UpdateAction action ? action : UpdateAction.Dismiss, XamlRoot);
+
+	private async void OnRemindClick(object sender, RoutedEventArgs e) => await UpdateActions.RunAsync(UpdateAction.RemindTomorrow, XamlRoot);
+
+	private async void OnInstallOnCloseClick(object sender, RoutedEventArgs e) => await UpdateActions.RunAsync(UpdateAction.InstallOnClose, XamlRoot);
 }

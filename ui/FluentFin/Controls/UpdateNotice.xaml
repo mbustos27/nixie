@@ -72,6 +72,15 @@
                     Click="OnPrimaryClick"
                     Style="{StaticResource NixiePrimaryCompactButtonStyle}"
                     Visibility="Collapsed" />
+                <!--  Nixie 1.13 (clear): a ready update installs as Nixie closes, this one only (Settings' switch does every one)  -->
+                <Button
+                    x:Name="UpdateInstallOnCloseButton"
+                    MinHeight="32"
+                    VerticalAlignment="Center"
+                    Click="OnInstallOnCloseClick"
+                    Content="Install when I close"
+                    Style="{StaticResource NixieCompactButtonStyle}"
+                    Visibility="Collapsed" />
                 <!--  the notes in the app, or the release page in the browser: the Link role, 32 high  -->
                 <HyperlinkButton
                     x:Name="UpdateLinkButton"
@@ -86,17 +95,25 @@
                     Click="OnCancelClick"
                     Content="Cancel"
                     Style="{StaticResource NixieSubtleButtonStyle}"
-                    ToolTipService.ToolTip="Stop the download; Download carries on from where it stopped"
                     Visibility="Collapsed" />
-                <!--  Dismiss: that version is not offered here again (Settings still has it)  -->
+                <!--  Nixie 1.13 (clear): Remind me tomorrow: gone for a day, then the same version again  -->
+                <Button
+                    x:Name="UpdateRemindButton"
+                    MinHeight="32"
+                    VerticalAlignment="Center"
+                    Click="OnRemindClick"
+                    Content="Remind me tomorrow"
+                    Style="{StaticResource NixieSubtleButtonStyle}"
+                    Visibility="Collapsed" />
+                <!--  Skip this version (1.13; was Dismiss): that version is not offered here again (Settings still has it). "Dismiss"
+                      after an update: the "Updated to" notice goes without its notes  -->
                 <Button
                     x:Name="UpdateDismissButton"
                     MinHeight="32"
                     VerticalAlignment="Center"
                     Click="OnDismissClick"
-                    Content="Dismiss"
+                    Content="Skip this version"
                     Style="{StaticResource NixieSubtleButtonStyle}"
-                    ToolTipService.ToolTip="Don't offer this version again"
                     Visibility="Collapsed" />
             </StackPanel>
         </Grid>
