@@ -75,6 +75,27 @@ public sealed class ClearOptInTests
 		Assert.Null(OnceHints.Next(store));   // nothing went on: nothing to say
 	}
 
+	[Fact]
+	public void AnOffTheUserChose_Stays_AfterThePurgeDeletedItsOldLists()
+	{
+		// review of 1.13 clear, Major 1: someone turned Wikidata off in 1.7; its lists aged out and the start's purge (which runs
+		// before the default is applied) deleted them, keeping the folder. The off is still theirs.
+		var root = OutsideKit.TempFolder();
+		var fetched = new DateTimeOffset(2026, 3, 1, 12, 0, 0, TimeSpan.Zero);
+		new OutsideCache(root, () => fetched).Write(OutsideSources.Get(OutsideSourceId.Wikidata), "awards", [1, 2, 3]);
+		var later = new OutsideCache(root, () => fetched.AddDays(400));
+		Assert.True(later.Purge() > 0);
+		Assert.Empty(Directory.GetFiles(Path.Combine(root, OutsideSources.Get(OutsideSourceId.Wikidata).Key)));
+
+		var store = new MemoryStore();
+		store.SaveSetting(SettingKeys.LookUpTmdbExports.Name, false);
+		store.SaveSetting(SettingKeys.LookUpWikidata.Name, false);
+		OutsideDefaults.Apply(store, later);
+
+		Assert.Equal("false", store.Values[SettingKeys.LookUpWikidata.Name]!.ToJsonString());
+		Assert.Equal("true", store.Values[SettingKeys.LookUpTmdbExports.Name]!.ToJsonString());   // never used: the new default
+	}
+
 	[Theory]
 	[InlineData(null, false, null)]       // never saved: the new default (on) applies
 	[InlineData("true", false, null)]     // on already
@@ -114,7 +135,10 @@ public sealed class ClearOptInTests
 		var second = OnceHints.Next(store)!;
 		Assert.Equal(OnceHints.OutsideOn, second.Id);
 		Assert.Equal("Turn off", second.Action);
-		Assert.Contains("Nothing about you or this server is sent.", second.Message, StringComparison.Ordinal);
+		Assert.Contains("nothing about you, the server or what you watch.", second.Message, StringComparison.Ordinal);
+		// review of 1.13 clear (Minor 5): what is sent, said plainly, and that the services see this PC's address as any web request does
+		Assert.Contains("A request asks for the same lists everyone gets and names Nixie, its version and its GitHub page", second.Message, StringComparison.Ordinal);
+		Assert.Contains("Like any web request, TMDb and Wikidata see this PC's internet address.", second.Message, StringComparison.Ordinal);
 
 		OnceHints.Seen(store, second.Id);
 		Assert.Null(OnceHints.Next(store));
@@ -176,6 +200,7 @@ public sealed class ClearOptInTests
 		Assert.True(offer.IsShown);
 		Assert.True(offer.CanTurnOnTrakt);
 		Assert.Contains("your account, the server and what you watch are never sent", TrendingOffer.Message, StringComparison.Ordinal);
+		Assert.Contains("Like any web request, Trakt and TMDb see this PC's internet address.", TrendingOffer.Message, StringComparison.Ordinal);
 		Assert.False(rig.Store.ReadSetting(SettingKeys.LookUpTrakt.Name, false));   // nothing on before the click
 
 		offer.TurnOnTraktCommand.Execute(null);
@@ -248,7 +273,7 @@ public sealed class ClearOptInTests
 		// the title bar: the gate's clear113-hints), made only for that row; the rows are hidden on See all, the offer with them
 		var page = ClearPaths.Text("FluentFin", "Views", "CollectionsPage.xaml");
 		var source = page.IndexOf("x:Name=\"MadeByNixieSource\"", StringComparison.Ordinal);
-		var card = page.IndexOf("<lc:TrendingOfferCard x:Name=\"TrendingOffer\" x:Load=\"{x:Bind OffersTrending}\" />", StringComparison.Ordinal);
+		var card = page.IndexOf("<lc:TrendingOfferCard x:Name=\"TrendingOffer\" x:Load=\"{x:Bind OffersTrending, Mode=OneWay}\" />", StringComparison.Ordinal);
 		Assert.True(source > 0 && card > source && card < page.IndexOf("<lc:ShelfRow", source, StringComparison.Ordinal), "the card sits under the source line, over the row");
 		Assert.DoesNotContain("<InfoBar", page, StringComparison.Ordinal);
 

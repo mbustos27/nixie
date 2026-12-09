@@ -158,7 +158,7 @@ public sealed class UpdateCoordinator(Settings.ISettings settings, UpdateChecker
 			return;
 		}
 
-		await SingleAsync(state, now, cancellation).ConfigureAwait(false);
+		await SingleAsync(now, cancellation).ConfigureAwait(false);
 	}
 
 	/// <summary>
@@ -175,7 +175,7 @@ public sealed class UpdateCoordinator(Settings.ISettings settings, UpdateChecker
 
 		var state = UpdateState.Parse(settings.UpdateState);
 		var now = clock();
-		return UpdateGate.ShouldCheckOnReturn(state, now, away) ? await SingleAsync(state, now, cancellation).ConfigureAwait(false) : null;
+		return UpdateGate.ShouldCheckOnReturn(state, now, away) ? await SingleAsync(now, cancellation).ConfigureAwait(false) : null;
 	}
 
 	/// <summary>
@@ -211,7 +211,7 @@ public sealed class UpdateCoordinator(Settings.ISettings settings, UpdateChecker
 			}
 		}
 
-		return await SingleAsync(state, now, cancellation).ConfigureAwait(false);
+		return await SingleAsync(now, cancellation).ConfigureAwait(false);
 	}
 
 	private readonly object _flightLock = new();
@@ -230,7 +230,7 @@ public sealed class UpdateCoordinator(Settings.ISettings settings, UpdateChecker
 	}
 
 	/// <summary>Nixie 1.5: never two checks at once: a timer tick, a return and Check now share the one on its way.</summary>
-	private async Task<UpdateCheckResult> SingleAsync(UpdateState state, DateTimeOffset now, CancellationToken cancellation)
+	private async Task<UpdateCheckResult> SingleAsync(DateTimeOffset now, CancellationToken cancellation)
 	{
 		Task<UpdateCheckResult> flight;
 		lock (_flightLock)
@@ -245,7 +245,7 @@ public sealed class UpdateCoordinator(Settings.ISettings settings, UpdateChecker
 			try
 			{
 				await Task.Yield();
-				var result = await CheckAndRememberAsync(state, now, cancellation).ConfigureAwait(false);
+				var result = await CheckAndRememberAsync(now, cancellation).ConfigureAwait(false);
 				lock (_flightLock)
 				{
 					_lastResult = result;
@@ -264,13 +264,15 @@ public sealed class UpdateCoordinator(Settings.ISettings settings, UpdateChecker
 		}
 	}
 
-	private async Task<UpdateCheckResult> CheckAndRememberAsync(UpdateState state, DateTimeOffset now, CancellationToken cancellation)
+	private async Task<UpdateCheckResult> CheckAndRememberAsync(DateTimeOffset now, CancellationToken cancellation)
 	{
 		// the attempt is recorded first (a crash or a slow answer never makes it ask twice in an hour); only an answer counts
 		// as a check, so being offline at start is tried again at the next one, not a day later
-		state = state with { LastAttempt = now };
-		settings.UpdateState = state.ToJson();
+		// 1.13 (clear; review Minor 3): each save is made on the state saved now, never on the copy read before: a Remind me tomorrow,
+		// an Install when I close or a Skip pressed while the request was on its way stays
+		settings.UpdateState = (UpdateState.Parse(settings.UpdateState) with { LastAttempt = now }).ToJson();
 		var result = await checker.CheckAsync(now, cancellation).ConfigureAwait(false);
+		var state = UpdateState.Parse(settings.UpdateState);
 		switch (result.Status)
 		{
 			case UpdateCheckStatus.Available:

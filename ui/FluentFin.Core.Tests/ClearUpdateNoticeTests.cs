@@ -81,6 +81,50 @@ public sealed class ClearUpdateNoticeTests
 		Assert.Equal("1.13.2", next.Notice!.Version);
 	}
 
+	/// <summary>A request that waits for the test, then fails as offline.</summary>
+	private sealed class Held : HttpMessageHandler
+	{
+		public TaskCompletionSource Sent { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+		public TaskCompletionSource Answer { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+		protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+		{
+			Sent.TrySetResult();
+			await Answer.Task.WaitAsync(cancellationToken);
+			throw new HttpRequestException("offline");
+		}
+	}
+
+	[Fact]
+	public async Task APressDuringACheck_IsKept_WhenTheCheckSavesItsAnswer()
+	{
+		// review of 1.13 clear (Minor 3): the check saved the copy of the state it read before asking, so Remind me tomorrow or
+		// Install when I close pressed while it was on its way was lost when the answer came
+		var now = new DateTimeOffset(2026, 12, 9, 13, 0, 0, TimeSpan.Zero);
+		var current = new UpdateState(now.AddDays(-2), Stored("1.13.1"), LastAttempt: now.AddDays(-2)).ToJson();
+		var settings = new Mock<ISettings>();
+		settings.SetupGet(s => s.CheckForUpdates).Returns(true);
+		settings.SetupGet(s => s.UpdateState).Returns(() => current);
+		settings.SetupSet(s => s.UpdateState = It.IsAny<string>()).Callback<string>(v => current = v);
+		var held = new Held();
+		var coordinator = new UpdateCoordinator(settings.Object, new UpdateChecker(new HttpClient(held), "1.13.0"), () => now, "1.13.0");
+
+		var tick = coordinator.TickAsync();
+		await held.Sent.Task.WaitAsync(TimeSpan.FromSeconds(10));
+		Assert.Equal("1.13.1", coordinator.Notice!.Version);
+		coordinator.InstallOnClose("1.13.1");
+		coordinator.RemindTomorrow();
+
+		held.Answer.SetResult();
+		await tick.WaitAsync(TimeSpan.FromSeconds(10));
+
+		var saved = UpdateState.Parse(current);
+		Assert.Equal(("1.13.1", "1.13.1"), (saved.RemindVersion, saved.InstallOnCloseVersion));
+		Assert.Equal(now, saved.LastAttempt);   // and the check's own fact is saved too
+		Assert.Null(coordinator.Notice);        // the reminder holds: the answer does not bring the notice back
+	}
+
 	[Fact]
 	public async Task RemindMeTomorrow_WithNoNotice_ChangesNothing()
 	{

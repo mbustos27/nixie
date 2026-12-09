@@ -71,7 +71,7 @@ public sealed partial class ClearWordsTests
 	public void MadeByNixie_SaysWhatItIsMadeFrom_AndWhyAPickMovesOn(bool tmdb, bool wikidata, bool trending, string start)
 	{
 		var line = global::FluentFin.Core.ViewModels.CollectionsViewModel.MadeByNixieSource(tmdb, wikidata, trending);
-		Assert.Equal(start + " Picks move on with the week and what you watch; one pinned with Favourite stays in Saved.", line);
+		Assert.Equal(start + " Picks move on with the week and what you watch; one pinned with Favorite stays in Saved.", line);
 		Assert.DoesNotContain("Jellyfin", line, StringComparison.Ordinal); // Silo's page too
 		Assert.DoesNotContain("your server", line, StringComparison.OrdinalIgnoreCase);
 	}
@@ -79,10 +79,10 @@ public sealed partial class ClearWordsTests
 	[Fact]
 	public void TheCollectionsPage_DrawsTheLine_AndSavedSaysWhatItKeeps()
 	{
-		Assert.Equal("Kept on this PC: Nixie collections pinned with Favourite, and filters saved from a library.", global::FluentFin.Core.ViewModels.CollectionsViewModel.SavedSource);
+		Assert.Equal("Kept on this PC: Nixie collections pinned with Favorite, and filters saved from a library.", global::FluentFin.Core.ViewModels.CollectionsViewModel.SavedSource);
 		var page = ClearPaths.Text("FluentFin", "Views", "CollectionsPage.xaml");
-		Assert.Contains("Text=\"{x:Bind Source}\"", page, StringComparison.Ordinal);
-		Assert.Contains("Visibility=\"{x:Bind HasSource}\"", page, StringComparison.Ordinal);
+		Assert.Contains("Text=\"{x:Bind Source, Mode=OneWay}\"", page, StringComparison.Ordinal);
+		Assert.Contains("Visibility=\"{x:Bind HasSource, Mode=OneWay}\"", page, StringComparison.Ordinal);
 	}
 
 	[Fact]

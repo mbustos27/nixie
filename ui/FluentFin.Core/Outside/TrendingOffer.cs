@@ -16,7 +16,8 @@ public sealed partial class TrendingOffer : ObservableObject
 
 	public static string Message { get; } =
 		"Nixie can read Trakt's and TMDb's public trending lists and match them to the server's titles on this PC. A request names Nixie and "
-		+ "its version; your account, the server and what you watch are never sent. Settings has both switches too.";
+		+ "its version; your account, the server and what you watch are never sent. Like any web request, Trakt and TMDb see this PC's internet address. "
+		+ "Settings has both switches too.";
 
 	public static string TraktText { get; } = "Turn on Trakt";
 

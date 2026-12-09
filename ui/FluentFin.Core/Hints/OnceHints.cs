@@ -54,7 +54,8 @@ public static class OnceHints
 		HomeTour => new(HomeTour, "Getting around",
 			"The top bar has Home, up to three libraries you pick, Collections, Libraries and search. Settings and the Journal are in the account menu at the top right."),
 		OutsideOn => new(OutsideOn, "Franchise names and awards are on",
-			$"{AppIdentity.Name} reads TMDb's public franchise list and Wikidata's award lists, and matches them on this PC. Nothing about you or this server is sent.",
+			$"{AppIdentity.Name} downloads TMDb's public franchise list and Wikidata's award lists and matches them on this PC. A request asks for the same lists everyone gets "
+			+ $"and names {AppIdentity.Name}, its version and its GitHub page: nothing about you, the server or what you watch. Like any web request, TMDb and Wikidata see this PC's internet address.",
 			TurnOffText),
 		_ => null,
 	};

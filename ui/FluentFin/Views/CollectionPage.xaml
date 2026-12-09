@@ -207,11 +207,11 @@
                             </ToggleButton>
                             <ToggleButton
                                 x:Name="FavoriteToggle"
-                                AutomationProperties.Name="Favourite"
+                                AutomationProperties.Name="Favorite"
                                 Click="FavoriteToggle_Click"
                                 IsChecked="{x:Bind ViewModel.IsFavorite, Mode=OneWay}"
                                 Style="{StaticResource NixieIconToggleButtonStyle}"
-                                ToolTipService.ToolTip="Favourite">
+                                ToolTipService.ToolTip="Favorite">
                                 <FontIcon Glyph="&#xEB51;" />
                             </ToggleButton>
                             <!--  1.6 collections: "Save as playlist", a Nixie collection only (the user's own playlist on the server); 1.6.1: never one of shows only; 1.12 (silo, B5): on Silo "Save as a Silo collection" (SaveWords)  -->

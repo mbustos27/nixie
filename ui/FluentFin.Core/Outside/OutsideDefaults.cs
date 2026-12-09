@@ -12,7 +12,7 @@ namespace FluentFin.Core.Outside;
 /// until the user says yes (they're offered where they help), as does the online intro lookup (it sends a show's ids).
 /// <para>
 /// An install from before 1.13 has the old default (off) written in its settings: <see cref="ReadSetting"/> stores what it returns.
-/// Once per install, a saved off becomes on unless the source was ever used (its cached lists in <c>Outside\&lt;source&gt;</c>: then
+/// Once per install, a saved off becomes on unless the source was ever used (its cache folder <c>Outside\&lt;source&gt;</c> exists: then
 /// off was the user's own choice, and stays). Whatever is turned on this way, or on a new install, is said once on Home
 /// (<see cref="OnceHints.OutsideOn"/>, with "Turn off").
 /// </para>
@@ -67,13 +67,16 @@ public static class OutsideDefaults
 		settings.SaveSetting(MarkerKey, true);
 	}
 
-	/// <summary>Whether <paramref name="id"/> was ever on here: a list of it is kept in the cache (it fetches only while on).</summary>
+	/// <summary>
+	/// Whether <paramref name="id"/> was ever on here: its folder in the cache (made by its first list, fetched only while on). The
+	/// folder alone, not its files: the cache's purge, which runs at start before this, deletes a list past its age (Wikidata's after
+	/// 60 days) and keeps the folder, so an off chosen in 1.7 would otherwise be turned on again (review of 1.13 clear, Major 1).
+	/// </summary>
 	public static bool EverUsed(OutsideCache cache, OutsideSourceId id)
 	{
 		try
 		{
-			var folder = Path.Combine(cache.Root, OutsideSources.Get(id).Key);
-			return Directory.Exists(folder) && Directory.EnumerateFiles(folder).Any();
+			return Directory.Exists(Path.Combine(cache.Root, OutsideSources.Get(id).Key));
 		}
 		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
 		{

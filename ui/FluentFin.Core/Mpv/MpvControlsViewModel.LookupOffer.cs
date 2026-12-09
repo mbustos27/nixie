@@ -20,7 +20,8 @@ public sealed partial class MpvControlsViewModel
 	public const string LookupDetail = "This episode has no intro times from the server or its file.";
 
 	public const string LookupNote =
-		"From the next episode, Nixie sends the show's public ID, season, episode and length to TheIntroDB (AniSkip for anime). Nothing else. Settings > Playback has it too.";
+		"From the next episode, Nixie sends the show's public ID, season, episode and length to TheIntroDB (for anime: to AniSkip, and the show's ID to "
+		+ "arm.haglund.dev to find its anime ID). Nothing else, but like any web request they see this PC's internet address. Settings > Playback has it too.";
 
 	public const string LookupYesText = "Look up";
 

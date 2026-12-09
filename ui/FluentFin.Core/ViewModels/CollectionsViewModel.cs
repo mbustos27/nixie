@@ -120,7 +120,7 @@ public sealed partial class CollectionTile : ObservableObject
 }
 
 /// <summary>One row of the Collections page: its title, its tiles, and whether it ends in "See all".</summary>
-public sealed class CollectionsRow(string title, CollectionsSection section, SmartCollectionKind? kind, IReadOnlyList<CollectionTile> tiles, bool hasSeeAll)
+public sealed class CollectionsRow(string title, CollectionsSection section, SmartCollectionKind? kind, IReadOnlyList<CollectionTile> tiles, bool hasSeeAll) : ObservableObject
 {
 	public string Title { get; } = title;
 
@@ -142,14 +142,37 @@ public sealed class CollectionsRow(string title, CollectionsSection section, Sma
 
 	/// <summary>
 	/// Nixie 1.13 (clear): one line under the Made by Nixie heading on what it is made from (<see cref="CollectionsViewModel.MadeByNixieSource"/>),
-	/// and under Saved what it keeps (<see cref="CollectionsViewModel.SavedSource"/>); "" on every other row.
+	/// and under Saved what it keeps (<see cref="CollectionsViewModel.SavedSource"/>); "" on every other row. Observable, and taken
+	/// in <see cref="Take"/>: the line changes when the outside lists arrive, and the row stays (review of 1.13 clear, Major 2:
+	/// a row made again for it brought BH-180-M1 back, the keyboard on Back and the scroll and the offer reset).
 	/// </summary>
-	public string Source { get; set; } = "";
+	public string Source
+	{
+		get => _source;
+		set
+		{
+			if (SetProperty(ref _source, value))
+			{
+				OnPropertyChanged(nameof(HasSource));
+			}
+		}
+	}
+
+	private string _source = "";
 
 	public bool HasSource => Source.Length > 0;
 
-	/// <summary>Nixie 1.13 (clear): the Made by Nixie heading's row, where the trending rows are offered (the page's TrendingOfferCard).</summary>
-	public bool OffersTrending { get; set; }
+	/// <summary>
+	/// Nixie 1.13 (clear): the Made by Nixie heading's row, where the trending rows are offered (the page's TrendingOfferCard). Taken in
+	/// <see cref="Take"/> as <see cref="Source"/>; in practice it goes with the heading, which <see cref="IsRow"/> compares.
+	/// </summary>
+	public bool OffersTrending
+	{
+		get => _offersTrending;
+		set => SetProperty(ref _offersTrending, value);
+	}
+
+	private bool _offersTrending;
 
 	/// <summary>1.7.1 (review M1): the same row (its tiles' titles), made of a newer index: each tile takes the newer one's contents.</summary>
 	internal void Update(CollectionsRow newer)
@@ -210,11 +233,14 @@ public sealed class CollectionsRow(string title, CollectionsSection section, Sma
 		{
 			_tiles.RemoveAt(_tiles.Count - 1);
 		}
+
+		// 1.13 (clear; review Major 2): the line under the heading changes in place (the outside lists came, a source went off)
+		Source = newer.Source;
+		OffersTrending = newer.OffersTrending;
 	}
 
 	/// <summary>Whether <paramref name="newer"/> is this row (made again): its tiles may differ (<see cref="Take"/>).</summary>
-	internal bool IsRow(CollectionsRow newer) => Title == newer.Title && Section == newer.Section && Kind == newer.Kind && Heading == newer.Heading && HasSeeAll == newer.HasSeeAll
-		&& Source == newer.Source && OffersTrending == newer.OffersTrending; // 1.13 (clear): a source turned on or off draws the line again
+	internal bool IsRow(CollectionsRow newer) => Title == newer.Title && Section == newer.Section && Kind == newer.Kind && Heading == newer.Heading && HasSeeAll == newer.HasSeeAll;
 
 	// a tile is its collection (a Nixie one's id), or the server's set, or its title
 	private static string KeyOf(CollectionTile tile) => tile.Nixie?.Id ?? (tile.Set?.Id is { } id ? $"set:{id:N}" : $"title:{tile.Title}");
@@ -689,11 +715,11 @@ public partial class CollectionsViewModel(IJellyfinClient jellyfinClient, Global
 			1 => $", with {outside[0]}",
 			_ => $", with {string.Join(", ", outside.Take(outside.Count - 1))} and {outside[^1]}",
 		};
-		return $"Made on this PC from the server's libraries{with}. Picks move on with the week and what you watch; one pinned with Favourite stays in Saved.";
+		return $"Made on this PC from the server's libraries{with}. Picks move on with the week and what you watch; one pinned with Favorite stays in Saved.";
 	}
 
 	/// <summary>Nixie 1.13 (clear): the line under Saved: what it keeps, and where.</summary>
-	public const string SavedSource = "Kept on this PC: Nixie collections pinned with Favourite, and filters saved from a library.";
+	public const string SavedSource = "Kept on this PC: Nixie collections pinned with Favorite, and filters saved from a library.";
 
 	public static string SectionTitle(CollectionsSection section) => section switch
 	{

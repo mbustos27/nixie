@@ -174,6 +174,21 @@ public sealed class OutsideHarnessLaunchTests
 	}
 
 	[Fact]
+	public void No_harness_script_runs_two_Checks_on_one_line()
+	{
+		// review of 1.13 clear (Minor 4): two Checks joined on one line (a here-string's end met the next one) made the second an
+		// argument of the first, so "the offer says what is sent" never ran and nothing said so
+		var folder = Path.Combine(RepoRoot, "tools", "ui-harness", "offscreen");
+		var joined = new System.Text.RegularExpressions.Regex(@"[\)\}'""](?:[A-Za-z0-9]+-)?Check """);
+		var bad = Directory.GetFiles(folder, "*.ps1")
+			.SelectMany(path => File.ReadAllLines(path).Select((line, i) => (path, line, i)))
+			.Where(x => joined.IsMatch(x.line))
+			.Select(x => $"{Path.GetFileName(x.path)}:{x.i + 1}")
+			.ToList();
+		Assert.True(bad.Count == 0, "a Check joined to the end of a statement: " + string.Join(", ", bad));
+	}
+
+	[Fact]
 	public void The_release_build_leaves_out_only_the_opt_in_live_check_and_still_runs_every_other_test()
 	{
 		// 1.7.0's integration: the release build stops on any test not run (Nixie 1.4.0, bug hunt m2), and the live check of

@@ -6,14 +6,16 @@
 
 - **Franchise names and awards are on from the start.** TMDb's public franchise list and Wikidata's award lists are
   the same files for everyone and need no key, so Nixie now reads them without a trip to Settings. Home says so once,
-  with Turn off; nothing about you or the server is sent. If you had never used them, they turn on once after the
-  update; if you had turned one off after using it, it stays off.
+  with Turn off, and says what a request holds: nothing about you, the server or what you watch, and, as with any web
+  request, TMDb and Wikidata see this PC's internet address. If you had never used them, they turn on once after the
+  update; if you had turned one off after using it, it stays off, even once its saved lists have aged out.
 - **Trending rows are offered where they'd show.** Under Made by Nixie, the Collections page offers Trakt's and TMDb's
   trending lists with one button each, after saying what is sent. When this copy of Nixie has no TMDb key, the token field opens right
   there. The X closes the offer for good; Settings keeps both switches.
 - **Online intro times are offered on an episode that has none.** Five minutes into an episode with no intro times
-  from the server or its file, the player asks once whether to look them up online, and says what would be sent. Look
-  up turns it on from the next episode; Not now leaves it off.
+  from the server or its file, the player asks once whether to look them up online, and says what would be sent and
+  to which service (TheIntroDB; for anime, AniSkip and arm.haglund.dev). Look up turns it on from the next episode;
+  Not now leaves it off.
 - **Updates: Remind me tomorrow, Skip this version, Install when I close.** The update notice can wait a day, skip
   the version, or, once the update is downloaded, install it quietly when you close Nixie, without a trip to Settings.
 - **The Skip pills say how long they skip,** as in "Skip intro (0:45)". Narrator still says "Skip intro" and then the
@@ -25,8 +27,8 @@
   Show in suggestions again (or listen with Narrator) to hear the result, such as "Forgets where you stopped, so it
   leaves the row. Undo puts it back."
 - **Made by Nixie says what it is made from.** A line under its heading names the server's libraries and the outside
-  lists that took part, and that picks move on with the week and what you watch, while one pinned with Favourite stays
-  in Saved. Saved says what it keeps.
+  lists that took part, and that picks move on with the week and what you watch, while one pinned with Favorite stays
+  in Saved. Saved says what it keeps. The Collection page's Favorite button is spelled the US way.
 - **Save as playlist says the playlist is yours alone** (on Jellyfin, only you can see it).
 - **Star ratings say where they are kept.** Hover over the stars (or listen with Narrator): on Silo, films and shows
   are kept on Silo and seasons and episodes on this PC; on Jellyfin, on this PC and in the Journal, and sent to the

@@ -146,6 +146,39 @@ public sealed class OutsideCollectionsPageTests : IDisposable
 		Assert.DoesNotContain(vm.Rows, r => r.Kind == SmartCollectionKind.Award);
 	}
 
+	[Fact]
+	public async Task When_the_lists_arrive_the_Made_by_Nixie_row_stays_and_its_line_changes_in_place()
+	{
+		// review of 1.13 clear, Major 2 (BH-180-M1 again): the line under Made by Nixie names Wikidata once its lists come. The
+		// row was made again for it, which sent the keyboard on its tile to Back and reset the scroll and the trending offer
+		foreach (var name in new[] { "The Matrix", "The Matrix Reloaded", "The Matrix Revolutions" })
+		{
+			var film = Film(name, 2000 + name.Length, "77" + name.Length);
+			film.ProviderIds!.AdditionalData["TmdbCollection"] = "2344";
+			_films.Add(film);
+		}
+
+		var vm = Page(out _);
+		await vm.OnNavigatedTo(new CollectionsPlace(CollectionsSection.MadeByNixie));
+		await vm.Reading;
+		var first = vm.Rows.FirstOrDefault(r => r.HasHeading);
+		Assert.NotNull(first);
+		Assert.True(first.OffersTrending);
+		Assert.DoesNotContain("Wikidata", first.Source, StringComparison.Ordinal);
+		var told = new List<string?>();
+		first.PropertyChanged += (_, e) => told.Add(e.PropertyName);
+
+		OutsideListsSnapshot.Shared = Awards();
+		Assert.True(await Eventually(() => vm.Rows.Any(r => r.Kind == SmartCollectionKind.Award)));
+
+		Assert.Same(first, vm.Rows.FirstOrDefault(r => r.HasHeading)); // the same row: the keyboard, the scroll and the offer stay
+		Assert.Contains("Wikidata's awards and genres", first.Source, StringComparison.Ordinal);
+		Assert.True(first.OffersTrending);
+		Assert.Contains(nameof(CollectionsRow.Source), told); // and the page's line follows (x:Bind OneWay)
+		Assert.Contains(nameof(CollectionsRow.HasSource), told);
+		await vm.OnNavigatedFrom();
+	}
+
 	private static async Task<bool> Eventually(Func<bool> condition)
 	{
 		for (var i = 0; i < 100; i++)

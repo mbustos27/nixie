@@ -66,6 +66,9 @@ public sealed class ClearLookupOfferTests
 		Assert.Equal("Look up", _vm.SuggestionYesText);
 		Assert.False(_vm.IsNeverOffered);   // asked once: no "Never for this show"
 		Assert.Contains(MpvControlsViewModel.LookupNote, _vm.SuggestionName, StringComparison.Ordinal);   // Narrator hears what is sent
+		// review of 1.13 clear (Minor 5): every service it asks, by name and host, and the address any web request shows
+		Assert.Contains("(for anime: to AniSkip, and the show's ID to arm.haglund.dev to find its anime ID)", _vm.SuggestionNote, StringComparison.Ordinal);
+		Assert.Contains("like any web request they see this PC's internet address", _vm.SuggestionNote, StringComparison.Ordinal);
 		Assert.Empty(_answers);   // nothing on until the viewer says so
 	}
 

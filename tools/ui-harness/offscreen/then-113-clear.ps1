@@ -87,7 +87,8 @@ $c113Win = [System.Windows.Automation.AutomationElement]::FromHandle($script:hwn
 $c113R = if ($c113Bar) { [OffscreenUi]::RectOf($c113Bar) }
 # UI Automation clips a bounding box to what is drawn: a bar cut by the window's edge is short (26 px when it was)
 $c113In = $c113R -and $c113LineNow -and (Find-Ui -Name 'Turn on Trakt' -Type 'Button') -and $c113R.Height -ge 80 -and $c113R.Top -ge [OffscreenUi]::RectOf($c113LineNow).Bottom - 1 -and $c113R.Bottom -le $c113Win.Bottom - 8
-Check "clear ($c113Tag): and brings it whole into view, under the line" ([bool]$c113In) $(if ($c113R) { "bar $c113R, line $(if ($c113LineNow) { [OffscreenUi]::RectOf($c113LineNow) } else { 'not drawn' }), window $c113Win" } else { 'no bar drawn' })Check "clear ($c113Tag): the offer says what is sent" ([bool](Find-Ui -Name 'your account, the server and what you watch are never sent' -Contains -Type 'Text' -OffscreenToo)) ''
+Check "clear ($c113Tag): and brings it whole into view, under the line" ([bool]$c113In) $(if ($c113R) { "bar $c113R, line $(if ($c113LineNow) { [OffscreenUi]::RectOf($c113LineNow) } else { 'not drawn' }), window $c113Win" } else { 'no bar drawn' })
+Check "clear ($c113Tag): the offer says what is sent" ([bool](Find-Ui -Name 'your account, the server and what you watch are never sent' -Contains -Type 'Text' -OffscreenToo)) ''
 Shot "$c113Tag-collections-offer-1920"
 $c113OX = Wait-Until { C113-CloseOf 'TrendingOfferBar' } -Seconds 3 -PollMs 150
 Check "clear ($c113Tag): the offer has an X" ([bool]$c113OX) ''
@@ -104,7 +105,7 @@ if ($c113OX) {
 Open-Nav 'Home'
 # the title and the message (the bar's message is drawn a moment after its title)
 $c113Outside = Wait-Ui -Name 'Franchise names and awards are on' -Type 'Text' -Seconds 20
-$c113Said = Wait-Ui -Name 'Nothing about you or this server is sent' -Contains -Type 'Text' -OffscreenToo -Seconds 5
+$c113Said = Wait-Ui -Name 'nothing about you, the server or what you watch' -Contains -Type 'Text' -OffscreenToo -Seconds 5
 Check "clear ($c113Tag): the next Home says franchise names and awards are on, and that nothing about you is sent" ($c113Outside -and $c113Said) "title $([bool]$c113Outside), message $([bool]$c113Said)"
 $c113Off = Find-Ui -Name 'Turn off' -Type 'Button'
 $c113HX = Wait-Until { C113-CloseOf 'HintBar' } -Seconds 3 -PollMs 150
