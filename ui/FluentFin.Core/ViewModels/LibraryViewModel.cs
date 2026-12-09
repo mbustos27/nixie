@@ -135,6 +135,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 
 		if (!resort && IsSorting && ReferenceEquals(_sortingBy, comparer))
 		{
+			_landsAsPages = false; // (the review of 5894db4b: a fold on its way lands as the filter's: its count said, the grid from its top)
 			return; // the order on its way is filtered as it lands
 		}
 
@@ -195,6 +196,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 	// the titles of _all the grid's order doesn't hold yet (the last ones): they came while an order was made, or in pages to fold in
 	private int _unfolded;
 	private bool _foldQueued;
+	private bool _landsAsPages; // the order on its way is a fold, and lands as the pages' (no filter changed meanwhile)
 	private long _lastFold;
 	private int _folds; // the folds since the order was shown (FoldWait)
 
@@ -213,6 +215,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 	{
 		var version = ++_sortVersion;
 		_sortingBy = comparer;
+		_landsAsPages = fold;
 		IsSorting = true;
 		var count = _all.Count;
 		var culture = System.Globalization.CultureInfo.CurrentCulture; // a text key compares as it does on this thread
@@ -257,16 +260,14 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 		_orderedBy = comparer;
 		_unfolded = _all.Count - count; // the pages that came meanwhile: folded in next
 		IsSorting = false; // (the pages see it first: a grid that had the keyboard hands it to the first card, as for any new order)
-		UpdatingFromPage = fold; // a fold is the pages' (the place and the keyboard kept, the count not read out)
+		UpdatingFromPage = fold && _landsAsPages; // a fold is the pages' (the place and the keyboard kept, the count not read out)
 		try
 		{
 			ShowOrdered(sorted);
 			FollowRequest(); // a card asked for keeps the request, where the new order put it
-			if (fold)
-			{
-				CountAdded(); // (the titles it folded in, not every title again)
-			}
-
+			// the titles that came since the last count (those it folded in, or a new order's pages that waited for a fold), not every
+			// title again (the review of 5894db4b: a new order's landing counted none, and the counts stayed short until the next page)
+			CountAdded();
 			UpdateBrowse();
 		}
 		finally
@@ -309,7 +310,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 			return; // (a landing folds in what came meanwhile)
 		}
 
-		var wait = IsLoadingMore && !IsLoading && !now ? FoldWait(_folds, _all.Count) - Stopwatch.GetElapsedTime(_lastFold) : TimeSpan.Zero;
+		var wait = now ? TimeSpan.Zero : FoldDue();
 		if (wait <= TimeSpan.Zero)
 		{
 			Behind(_comparer, Stopwatch.GetTimestamp(), fold: true);
@@ -320,14 +321,33 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 		_ = FoldAfterAsync(wait, _sortVersion);
 	}
 
+	/// <summary>How long until the next fold is due (none: due now; every page in, or the first page still on its way).</summary>
+	private TimeSpan FoldDue() =>
+		IsLoadingMore && !IsLoading ? FoldWait(_folds, _all.Count) - Stopwatch.GetElapsedTime(_lastFold) : TimeSpan.Zero;
+
+	/// <summary>The wait before a fold (tests: one that wakes early).</summary>
+	internal Func<TimeSpan, Task> FoldDelay { get; set; } = static wait => Task.Delay(wait);
+
+	// The review of 5894db4b (Blocker): a loop that waits at least a whole millisecond each time, and calls FoldLater only once the wait is
+	// over. A wait of under a millisecond is a Task.Delay(0), done at once: a timer that woke with under 1 ms of the gap left had FoldLater
+	// and this call each other until the gap ran out, and the stack overflowed (Nixie closed; 4 runs of 4 with 0.7 to 0.9 ms left)
 	private async Task FoldAfterAsync(TimeSpan wait, int version)
 	{
-		await Task.Delay(wait); // (back on the window's thread)
-		_foldQueued = false;
-		if (version == _sortVersion)
+		try
 		{
-			FoldLater();
+			do
+			{
+				await FoldDelay(TimeSpan.FromMilliseconds(Math.Max(1, Math.Ceiling(wait.TotalMilliseconds)))); // (back on the window's thread)
+				wait = version == _sortVersion ? FoldDue() : TimeSpan.Zero; // (a timer can wake a little early; pages since add to the gap)
+			}
+			while (wait > TimeSpan.Zero);
 		}
+		finally
+		{
+			_foldQueued = false;
+		}
+
+		FoldLater(); // (nothing while an order is on its way, which folds in what came meanwhile as it lands)
 	}
 
 	/// <summary>Every page in: the grid holds every title once the last fold has landed (the counts and the first card's keyboard then say so).</summary>

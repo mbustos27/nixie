@@ -2,6 +2,7 @@ using System.Collections.Specialized;
 using System.Diagnostics;
 using System.Globalization;
 using FluentFin.Core.Contracts.Services;
+using FluentFin.Core.Services;
 using FluentFin.Core.ViewModels;
 using Jellyfin.Sdk.Generated.Models;
 using Microsoft.Extensions.Logging;
@@ -32,7 +33,7 @@ public sealed class LibrarySortBehindTests
 	/// A library as a server sends it (by title): names in several cases, accents and signs, ties on every key (the same date, rating and
 	/// year for many), titles with none of them, and the same name twice.
 	/// </summary>
-	private static List<BaseItemDto> Titles(int count, int seed = 7)
+	internal static List<BaseItemDto> Titles(int count, int seed = 7)
 	{
 		var random = new Random(seed);
 		var day = new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero);
@@ -518,5 +519,479 @@ public sealed class LibrarySortBehindTests
 		Assert.Equal("E", LibraryBrowse.LetterOf("Élan"));
 		Assert.Equal("O", LibraryBrowse.LetterOf("Øresund"));
 		Assert.Equal(names.Select(n => n[0] is >= 'a' and <= 'z' or >= 'A' and <= 'Z' ? char.ToUpperInvariant(n[0]).ToString() : "#"), letters);
+	}
+
+	// ---- the review of 5894db4b ------------------------------------------------------------------------------------------------------------
+
+	private static void SetPrivate(LibraryViewModel vm, string name, object value)
+	{
+		const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+		if (typeof(LibraryViewModel).GetField(name, Private) is { } field)
+		{
+			field.SetValue(vm, value);
+		}
+		else
+		{
+			typeof(LibraryViewModel).GetProperty(name)!.SetValue(vm, value);
+		}
+	}
+
+	private static T GetPrivate<T>(LibraryViewModel vm, string name) =>
+		(T)typeof(LibraryViewModel).GetField(name, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(vm)!;
+
+	[Theory]
+	[InlineData(900)]
+	[InlineData(700)]
+	[InlineData(300)]
+	[InlineData(50)]
+	public async Task AFoldsTimerThatWakesWithUnderAMillisecondLeft_WaitsAWholeMillisecond_AndNeverCallsItselfAgain(int leftMicroseconds)
+	{
+		// the review's Blocker: a wait of under a millisecond is a Task.Delay(0), done at once; a timer that woke with under 1 ms of the gap
+		// left (7 wakes of 300 on the reviewer's PC) had FoldLater and its wait call each other until the gap ran out, and the stack
+		// overflowed (Nixie closed: 4 runs of 4 with 0.7 to 0.9 ms left). The fold's wait is a loop of whole milliseconds now.
+		// The early wakes are the hook's own, not the clock's (a gap set to end in 50 us ran out before the call read it on a busy
+		// machine): its first EarlyWakes come back at once with leftMicroseconds of the gap left, the next is a real wait
+		const int EarlyWakes = 6;
+		var titles = Titles(6_000);
+		using var ui = new UiThread();
+		var vm = await Loaded(ui, titles);
+		static long Ago(TimeSpan time) => Stopwatch.GetTimestamp() - (long)(time.TotalSeconds * Stopwatch.Frequency);
+		var waits = new List<TimeSpan>();
+		var depths = new List<int>(); // (the stack's depth at each wait asked inside the first call: one loop, one depth)
+		var (inCall, gap) = (false, TimeSpan.Zero);
+		await ui.Invoke(() =>
+		{
+			vm.FoldDelay = wait =>
+			{
+				waits.Add(wait);
+				if (inCall)
+				{
+					depths.Add(new StackTrace().FrameCount);
+				}
+
+				if (waits.Count > 40)
+				{
+					throw new InvalidOperationException("the fold's wait and FoldLater called each other"); // (a test that ends, not a crash)
+				}
+
+				if (waits.Count <= EarlyWakes)
+				{
+					SetPrivate(vm, "_lastFold", Ago(gap - TimeSpan.FromMicroseconds(leftMicroseconds))); // the timer woke with this much left
+					return Task.CompletedTask;
+				}
+
+				return Task.Delay(wait); // the app's own: under a millisecond, done at once
+			};
+			return 0;
+		});
+
+		for (var i = 0; i < 400 && await ui.Invoke(() => GetPrivate<bool>(vm, "_foldQueued")); i++)
+		{
+			await Task.Delay(10); // (a fold's wait from the load, its gap 2 s: over first)
+		}
+
+		var asked = await ui.Invoke(() =>
+		{
+			Assert.False(GetPrivate<bool>(vm, "_foldQueued"));
+			SetPrivate(vm, nameof(LibraryViewModel.IsLoadingMore), true); // (a library still loading: folds wait for their gap)
+			SetPrivate(vm, "_unfolded", 1);
+			SetPrivate(vm, "_folds", 0);
+			gap = vm.FoldWait(0, vm.Items.Count);
+			SetPrivate(vm, "_lastFold", Ago(gap - TimeSpan.FromMilliseconds(300))); // (300 ms of the gap left: the first wait)
+			inCall = true;
+			typeof(LibraryViewModel).GetMethod("FoldLater", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(vm, [false]);
+			inCall = false;
+			return waits.Count;
+		});
+
+		// the first wait, each early wake waited out again, and the real wait: every one asked from the same place, none from inside another
+		Assert.Equal(EarlyWakes + 1, asked);
+		Assert.All(depths, depth => Assert.Equal(depths[0], depth));
+		Assert.All(waits, wait => Assert.True(wait >= TimeSpan.FromMilliseconds(1), $"a wait of {wait.TotalMilliseconds:F3} ms"));
+		// the gap over, the title folds in
+		for (var i = 0; i < 300 && await ui.Invoke(() => vm.IsSorting || GetPrivate<int>(vm, "_unfolded") != 0); i++)
+		{
+			await Task.Delay(10);
+		}
+
+		Assert.Equal((false, 0), await ui.Invoke(() => (vm.IsSorting, GetPrivate<int>(vm, "_unfolded"))));
+		await await ui.Invoke(() => vm.Sorted);
+		Assert.All(waits, wait => Assert.True(wait >= TimeSpan.FromMilliseconds(1), $"a wait of {wait.TotalMilliseconds:F3} ms"));
+		Assert.True(waits.Count <= EarlyWakes + 3, $"{waits.Count} waits");
+		Assert.Equal(titles.Count, await ui.Invoke(() => vm.Items.Count));
+		await ui.Invoke(() =>
+		{
+			SetPrivate(vm, nameof(LibraryViewModel.IsLoadingMore), false);
+			return 0;
+		});
+	}
+
+	[Fact]
+	public async Task ANewOrderPickedWhileLaterPagesWaitForTheirFold_CountsThemForTheFilterMenu_AsItLands()
+	{
+		// the review's Minor 3: the counts moved only when a fold landed; a new order picked meanwhile took those pages in uncounted, and
+		// the Filter menu stayed short (by up to 2,625 in the reviewer's runs) until the next page, or for good when the read stopped
+		var titles = Titles(14_000);
+		var (reachedFirst, goOnFirst) = (new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously), new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+		var (reachedSecond, goOnSecond) = (new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously), new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+		var client = new Mock<IJellyfinClient>();
+		client.Setup(x => x.GetLibraryItems(It.IsAny<BaseItemDto>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+			.Returns<BaseItemDto, int, int, bool, CancellationToken>(async (_, start, limit, withTotal, _) =>
+			{
+				if (start >= 12_000)
+				{
+					reachedSecond.TrySetResult(start);
+					await goOnSecond.Task;
+				}
+				else if (start >= 6_000)
+				{
+					reachedFirst.TrySetResult(start);
+					await goOnFirst.Task;
+				}
+
+				return LibraryPagesMock.Page(titles, start, limit, withTotal);
+			});
+		using var ui = new UiThread();
+		var vm = await ui.Invoke(() => new LibraryViewModel(client.Object) { FoldGap = TimeSpan.FromHours(1), FoldGapMost = TimeSpan.FromHours(1) }); // (no fold while it loads)
+		await ui.Run(() => vm.OnNavigatedTo(Archive));
+		var first = await reachedFirst.Task.WaitAsync(TimeSpan.FromSeconds(60));
+		await ui.Invoke(() =>
+		{
+			vm.UpdateSortBy(ItemSortBy.DateCreated); // (the server reads by title: the later pages go all through it, and wait for a fold)
+			return 0;
+		});
+		await await ui.Invoke(() => vm.Sorted);
+		goOnFirst.SetResult();
+		var second = await reachedSecond.Task.WaitAsync(TimeSpan.FromSeconds(60)); // (every page before it in: the reader asks after each)
+		Assert.Equal(first, await ui.Invoke(() => vm.Items.Count)); // (the pages since wait for their fold)
+
+		await ui.Invoke(() =>
+		{
+			vm.UpdateSortBy(ItemSortBy.PremiereDate); // a new order: every title read so far, those waiting too
+			return 0;
+		});
+		await await ui.Invoke(() => vm.Sorted);
+
+		static int CountOf(LibraryViewModel vm, FilterGroup group, string value) => vm.Facets.Single(f => f.Group == group).Options.Single(o => o.Value == value).Count;
+		var inSoFar = titles.Take(second).ToList();
+		Assert.Equal(second, await ui.Invoke(() => vm.Items.Count));
+		var (drama, pg, unwatched) = await ui.Invoke(() => (CountOf(vm, FilterGroup.Genres, "Drama"), CountOf(vm, FilterGroup.Ratings, "PG"), vm.UnwatchedCount));
+		Assert.Equal((inSoFar.Count(t => t.Genres?.Contains("Drama") == true), inSoFar.Count(t => t.OfficialRating == "PG"), inSoFar.Count(t => t.UserData?.Played != true)),
+			(drama, pg, unwatched));
+
+		goOnSecond.SetResult();
+		await await ui.Invoke(() => vm.RestLoaded);
+	}
+
+	[Fact]
+	public async Task AFilterChangedWhileLaterPagesFoldIn_LandsAsTheFilters_NotAsAPage()
+	{
+		// the review's Minor 4: the fold on its way took the filter in and landed as a page (its count not read out, and the card the
+		// keyboard was on kept over the filter's own first card)
+		var titles = Titles(12_000);
+		var (reached, goOn) = (new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously), new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+		var client = new Mock<IJellyfinClient>();
+		client.Setup(x => x.GetLibraryItems(It.IsAny<BaseItemDto>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+			.Returns<BaseItemDto, int, int, bool, CancellationToken>(async (_, start, limit, withTotal, _) =>
+			{
+				if (start >= 6_000)
+				{
+					reached.TrySetResult(start);
+					await goOn.Task;
+				}
+
+				return LibraryPagesMock.Page(titles, start, limit, withTotal);
+			});
+		using var ui = new UiThread();
+		var vm = await ui.Invoke(() => new LibraryViewModel(client.Object) { FoldGap = TimeSpan.Zero, FoldGapPerTitle = TimeSpan.Zero }); // (a fold a page)
+		await ui.Run(() => vm.OnNavigatedTo(Archive));
+		await reached.Task.WaitAsync(TimeSpan.FromSeconds(60));
+		await ui.Invoke(() =>
+		{
+			vm.UpdateSortBy(ItemSortBy.DateCreated);
+			return 0;
+		});
+		await await ui.Invoke(() => vm.Sorted);
+
+		// the next fold: Unwatched ticked while it is on its way (the user's next turn of the window, before it lands)
+		var (armed, ticked, landedAsPage) = (true, false, (bool?)null);
+		await ui.Invoke(() =>
+		{
+			vm.PropertyChanged += (_, e) =>
+			{
+				if (armed && e.PropertyName == nameof(LibraryViewModel.IsSorting) && vm.IsSorting)
+				{
+					armed = false;
+					SynchronizationContext.Current!.Post(_ =>
+					{
+						ticked = vm.IsSorting; // (the fold still on its way)
+						vm.Filter.Unwatched = true;
+					}, null);
+				}
+			};
+			((INotifyCollectionChanged)vm.Items).CollectionChanged += (_, e) =>
+			{
+				if (ticked && landedAsPage is null && e.Action == NotifyCollectionChangedAction.Reset)
+				{
+					landedAsPage = vm.UpdatingFromPage;
+				}
+			};
+			return 0;
+		});
+		goOn.SetResult();
+		await await ui.Invoke(() => vm.RestLoaded);
+		await await ui.Invoke(() => vm.Sorted);
+
+		Assert.True(ticked, "the filter was ticked while the fold was on its way");
+		Assert.False(landedAsPage, "the fold landed as a page, not as the filter's");
+		Assert.Equal(titles.Count(t => t.UserData?.Played != true), await ui.Invoke(() => vm.Items.Count));
+	}
+}
+
+/// <summary>Nixie 1.12.5, the review of 5894db4b (Major): the watchlist's sort on a big library (it sets <see cref="Watchlists.App"/>).</summary>
+[Collection(WatchlistsSerial.Name)]
+public sealed class LibrarySortBehindWatchlistTests : IDisposable
+{
+	static LibrarySortBehindWatchlistTests() => ReactiveUI.Builder.RxAppBuilder.CreateReactiveUIBuilder().BuildApp();
+
+	public void Dispose() => Watchlists.App = null;
+
+	[Fact]
+	public async Task AddedToWatchlist_OnALibraryOf6000Titles_FollowsTheListsOrderOnceRead_AndATitleAddedSince()
+	{
+		// the sort is made behind the window from 5,000 titles; the list's order read (or a title added to it) moved titles under the same
+		// sort, and the order kept was merged into, not made again: the titles stayed where they were (under 5,000 they moved)
+		var films = Enumerable.Range(0, 6_000).Select(i => new BaseItemDto { Id = Guid.NewGuid(), Name = $"T{i:D4}", Type = BaseItemDto_Type.Movie, UserData = new UserItemDataDto() }).ToArray();
+		var client = new Mock<IJellyfinClient>();
+		client.SetupGet(x => x.UserId).Returns(Guid.NewGuid());
+		client.SetupLibrary([.. films]);
+		var on = new System.Collections.Concurrent.ConcurrentDictionary<Guid, bool>();
+		var order = new System.Collections.Concurrent.ConcurrentDictionary<Guid, long>();
+		var list = client.As<IWatchlist>();
+		list.Setup(x => x.OnWatchlist(It.IsAny<Guid?>())).Returns((Guid? id) => id is { } g && on.TryGetValue(g, out var v) ? v : null);
+		list.Setup(x => x.AddedOrder(It.IsAny<Guid>())).Returns((Guid id) => order.TryGetValue(id, out var v) ? v : null);
+		var read = new TaskCompletionSource<IReadOnlyList<BaseItemDto>?>();
+		list.Setup(x => x.ReadAsync(It.IsAny<CancellationToken>())).Returns(read.Task);
+		Watchlists.App = client.Object;
+		using var ui = new UiThread();
+		var vm = await ui.Invoke(() => new LibraryViewModel(client.Object, null));
+		Assert.Equal(5_000, await ui.Invoke(() => vm.SortBehindFrom)); // (the app's own threshold, under the 6,000 titles)
+		await ui.Run(() => vm.OnNavigatedTo(new BaseItemDto { Id = Guid.NewGuid(), Name = "Movies", CollectionType = BaseItemDto_CollectionType.Movies }));
+		await await ui.Invoke(() => vm.RestLoaded);
+		var (early, late) = (films[5], films[2_000]);
+		on[early.Id!.Value] = on[late.Id!.Value] = true;
+		await ui.Invoke(() =>
+		{
+			vm.UpdateSortBy(LibraryBrowse.WatchlistOrder);
+			return 0;
+		});
+		await await ui.Invoke(() => vm.Sorted);
+		Assert.Equal(["T0005", "T2000"], await ui.Invoke(() => vm.Items.Take(2).Select(x => x.Name).ToList())); // (on it, no place read yet: by title)
+
+		// the list's order read: the later added first (newest first)
+		order[early.Id!.Value] = 5;
+		order[late.Id!.Value] = 9;
+		await ui.Invoke(() =>
+		{
+			read.SetResult([]);
+			return 0;
+		});
+		await await ui.Invoke(() => vm.WatchlistOrderRead);
+		await await ui.Invoke(() => vm.Sorted);
+		Assert.Equal(["T2000", "T0005"], await ui.Invoke(() => vm.Items.Take(2).Select(x => x.Name).ToList()));
+
+		// a title added to it since: first
+		var added = films[4_000];
+		on[added.Id!.Value] = true;
+		order[added.Id!.Value] = 12;
+		await ui.Invoke(() =>
+		{
+			Watchlists.Raise([added.Id!.Value]);
+			return 0;
+		});
+		for (var i = 0; i < 200 && await ui.Invoke(() => vm.Items[0].Name) != "T4000"; i++)
+		{
+			await Task.Delay(20);
+			await await ui.Invoke(() => vm.Sorted);
+		}
+
+		Assert.Equal(["T4000", "T2000", "T0005"], await ui.Invoke(() => vm.Items.Take(3).Select(x => x.Name).ToList()));
+		Assert.Equal(films.Length, await ui.Invoke(() => vm.Items.Count));
+	}
+}
+
+/// <summary>
+/// Nixie 1.12.5, the review of 5894db4b: its fuzz kept. Sorts, filters and Back at random while a big library loads, its later pages folded
+/// in; at each quiet moment the grid is every title the filters let through, in the sort's order, and the Filter menu's counts are those
+/// of a whole count. It found a fold's wait that ended after a new order had begun and folded nothing (the grid stayed some 450 titles short
+/// after Back), and the counts a new order's landing left short.
+/// </summary>
+public sealed class LibrarySortBehindFuzzTests(Xunit.Abstractions.ITestOutputHelper output)
+{
+	static LibrarySortBehindFuzzTests() => ReactiveUI.Builder.RxAppBuilder.CreateReactiveUIBuilder().BuildApp();
+
+	private readonly Xunit.Abstractions.ITestOutputHelper _out = output;
+
+	private static readonly BaseItemDto Archive = new() { Id = Guid.NewGuid(), Name = "Archive", Type = BaseItemDto_Type.CollectionFolder, CollectionType = BaseItemDto_CollectionType.Movies };
+
+	// ---- fuzz: sorts, filters, Back while a big library loads; at quiet points the grid must be _all filtered in _comparer's order, and the
+	// incremental counts must equal a full Recount ----
+
+	private static T Field<T>(LibraryViewModel vm, string name) => (T)typeof(LibraryViewModel).GetField(name, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(vm)!;
+
+	private static string? Check(LibraryViewModel vm, string where)
+	{
+		var all = Field<List<BaseItemViewModel>>(vm, "_all");
+		var comparer = Field<IComparer<BaseItemViewModel>>(vm, "_comparer");
+		var expected = all.Where(vm.Filter.IsVisible).OrderBy(x => x, comparer).Select(x => x.Id).ToList();
+		var shown = vm.Items.Select(x => x.Id).ToList();
+		var problems = new List<string>();
+		if (shown.Count != expected.Count)
+		{
+			problems.Add($"{where}: grid {shown.Count} titles, expected {expected.Count} (all {all.Count}, distinct shown {shown.Distinct().Count()})");
+		}
+		else if (!shown.SequenceEqual(expected))
+		{
+			var at = shown.Zip(expected).TakeWhile(p => p.First == p.Second).Count();
+			problems.Add($"{where}: grid out of order from {at} of {shown.Count}");
+		}
+
+		if (vm.TotalCount != expected.Count)
+		{
+			problems.Add($"{where}: TotalCount {vm.TotalCount} vs {expected.Count}");
+		}
+
+		var before = vm.Facets.SelectMany(f => f.Options.Select(o => ($"{f.Group}/{o.Value}", o.Count))).ToList();
+		var unwatched = vm.UnwatchedCount;
+		typeof(LibraryViewModel).GetMethod("Recount", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(vm, null);
+		var after = vm.Facets.SelectMany(f => f.Options.Select(o => ($"{f.Group}/{o.Value}", o.Count))).ToList();
+		if (!before.SequenceEqual(after) || unwatched != vm.UnwatchedCount)
+		{
+			var diff = before.Zip(after).Where(p => p.First != p.Second).Take(3).Select(p => $"{p.First.Item1} {p.First.Item2}->{p.Second.Item2}");
+			problems.Add($"{where}: counts drifted: unwatched {unwatched}->{vm.UnwatchedCount}; {string.Join("; ", diff)}");
+		}
+
+		return problems.Count == 0 ? null : string.Join(" | ", problems);
+	}
+
+	[Theory]
+	[InlineData(1, false)]
+	[InlineData(2, false)]
+	[InlineData(3, false)]
+	[InlineData(4, true)]
+	[InlineData(5, true)]
+	[InlineData(6, true)]
+	[InlineData(7, false)]
+	[InlineData(8, true)]
+	public async Task SortsFiltersAndBack_AtRandomWhileABigLibraryLoads_LeaveTheGridEveryTitleFilteredInItsOrder_AndTheCountsRight(int seed, bool leaveAndBack)
+	{
+		var titles = LibrarySortBehindTests.Titles(24_000, seed);
+		var gateAt = 14_000;
+		var (reached, goOn) = (new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously), new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+		var client = new Mock<IJellyfinClient>();
+		client.SetupGet(x => x.UserId).Returns(Guid.NewGuid());
+		client.Setup(x => x.GetLibraryItems(It.IsAny<BaseItemDto>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+			.Returns<BaseItemDto, int, int, bool, CancellationToken>(async (_, start, limit, withTotal, ct) =>
+			{
+				if (start > 0)
+				{
+					await Task.Delay(8, ct);
+				}
+
+				if (start >= gateAt)
+				{
+					reached.TrySetResult();
+					await goOn.Task.WaitAsync(ct);
+				}
+
+				return LibraryPagesMock.Page(titles, start, limit, withTotal);
+			});
+		using var ui = new UiThread();
+		var vm = await ui.Invoke(() => new LibraryViewModel(client.Object) { SortBehindFrom = 500, FoldGap = TimeSpan.FromMilliseconds(5), FoldGapMost = TimeSpan.FromMilliseconds(40), FoldGapPerTitle = TimeSpan.Zero });
+		await ui.Run(() => vm.OnNavigatedTo(Archive));
+		var random = new Random(seed * 31);
+		var keys = LibraryBrowse.SortKeysWith(watchlist: false, myRating: false);
+		var problems = new List<string>();
+		var actions = new List<string>();
+
+		async Task Act()
+		{
+			await Task.Delay(random.Next(0, 12));
+			var action = random.Next(leaveAndBack ? 6 : 5);
+			var key = keys[random.Next(keys.Count)];
+			var order = random.Next(2) == 0 ? SortOrder.Ascending : SortOrder.Descending;
+			actions.Add($"{action}:{key}:{order}");
+			if (action == 5)
+			{
+				await ui.Run(async () =>
+				{
+					await vm.OnNavigatedFrom();
+					await Task.Delay(random.Next(0, 30));
+					await vm.Returned(Archive, stale: false);
+				});
+				return;
+			}
+
+			await ui.Invoke(() =>
+			{
+				switch (action)
+				{
+					case 0: vm.SetSort(key, order); break;
+					case 1: vm.Filter.Unwatched = !vm.Filter.Unwatched; break;
+					case 2: vm.UpdateSortBy(key); break;
+					case 3:
+						if (vm.Filter.Genres.Contains("Drama")) { vm.Filter.Genres.Remove("Drama"); } else { vm.Filter.Genres.Add("Drama"); }
+						break;
+					case 4: vm.UpdateSortOrder(order); break;
+				}
+
+				return 0;
+			});
+		}
+
+		async Task Quiet(string where)
+		{
+			for (var i = 0; i < 200; i++)
+			{
+				var quiet = await ui.Invoke(() => !vm.IsSorting && Field<int>(vm, "_unfolded") == 0);
+				if (quiet)
+				{
+					break;
+				}
+
+				await Task.Delay(10);
+			}
+
+			if (await ui.Invoke(() => Check(vm, where)) is { } problem)
+			{
+				problems.Add(problem);
+			}
+		}
+
+		while (!reached.Task.IsCompleted)
+		{
+			await Act();
+		}
+
+		await Quiet("at the gate");
+		for (var i = 0; i < 5; i++)
+		{
+			await Act();
+		}
+
+		await Quiet("at the gate after more");
+		goOn.SetResult();
+		while (await ui.Invoke(() => vm.IsLoadingMore))
+		{
+			await Act();
+		}
+
+		await await ui.Invoke(() => vm.RestLoaded);
+		await Quiet("at the end");
+		var final = await ui.Invoke(() => (vm.Items.Count, vm.IsLoadingMore, Field<List<BaseItemViewModel>>(vm, "_all").Count));
+		_out.WriteLine($"seed {seed}: {actions.Count} actions; final grid {final.Item1}, all {final.Item3} of {titles.Count}; loading {final.Item2}");
+		_out.WriteLine(string.Join(" ", actions));
+		Assert.Equal(titles.Count, final.Item3);
+		Assert.True(problems.Count == 0, string.Join("\n", problems));
 	}
 }

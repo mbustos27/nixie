@@ -13,7 +13,9 @@
 #      of 0.5 to 0.8 s every 3 s or so with no sort, in title order too), not the sort's. Before the fix (e0425e50) the window held 1 to 3
 #      s every 2 s from 30,000 titles, and the pages weren't all in after 300 s;
 #   1b. the keyboard on a card in view while the pages still fold in: after the next fold (the grid's titles said anew at once, every
-#      card drawn again) the keyboard is still on that card;
+#      card drawn again) the keyboard is still on that card. Inside 1's watch, as soon as the new order's first cards show (a user's
+#      sort, then the arrow keys): the folds come every few seconds then, where after the watch a quiet machine can have every page in
+#      (12-09, one job at a time: 19 s after the pick, and no fold left for the step);
 #   1c. every page is in within ST_ALLIN_S (150) s of the pick;
 #   2. once every page is in: Title picked back (the whole library sorted again), timed the same way (ST_WATCH2_S, 10 s);
 #   3. the app log says each sort's time at the normal level, with the count and no title ("[library] sorted by ..."; 1.12.5);
@@ -83,7 +85,18 @@ function St-CardsInView {
 function St-CountLine {
     $t = @([OffscreenUi]::Where($script:hwnd, $script:ui.Id, (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text))) |
         ForEach-Object { try { $_.Current.Name } catch { '' } } | Where-Object { $_ -match '\d[\d,]* (films|movies|titles)\b' -or $_ -match '^Loading' }) | Select-Object -First 1
+    if (-not $t -and $stOpenedAt) { $t = St-LogCount }
     "$t"
+}
+# Cinematic's library page shows no count line: there the app's own log says it, from the Archive's pages read since it opened (its
+# "titles X to Y" page lines, then its "N titles in M requests" line once every page is in), said as such
+$stOpenedAt = $null
+function St-LogCount {
+    $done = @(St-Since 'Library Archive: \d+ titles in \d+ requests' $stOpenedAt) | Select-Object -Last 1
+    if ($done -and $done -match 'Archive: (\d+) titles in (\d+ requests, [\d.]+ s)') { return "$($Matches[1]) titles (the app's log: in $($Matches[2]))" }
+    $page = @(St-Since 'Library Archive: titles \d+ to \d+ in' $stOpenedAt) | Select-Object -Last 1
+    if ($page -and $page -match 'titles (\d+) to (\d+) in') { return "Loading (the app's log: titles $($Matches[1]) to $($Matches[2]) read)" }
+    ''
 }
 # the second card in view (its UI Automation element), for the keyboard
 function St-CardElement {
@@ -106,7 +119,8 @@ function St-Pick([string]$Item) {
 }
 # one sort timed: the frame clock from just before the pick for $Seconds; how long until the first cards in view changed; the [freeze]
 # lines since the pick
-function St-Timed([string]$Case, [string]$Item, [int]$Seconds, [string]$Said) {
+# (-During: run once inside the watch as soon as the first cards in view changed, or after it if they never did)
+function St-Timed([string]$Case, [string]$Item, [int]$Seconds, [string]$Said, [scriptblock]$During = $null) {
     $was = @(St-CardsInView)
     $frames0 = @(St-Lines '\[harness\] frames: \d+ in').Count
     $since = [DateTimeOffset]::Now.AddMilliseconds(-50)
@@ -120,8 +134,10 @@ function St-Timed([string]$Case, [string]$Item, [int]$Seconds, [string]$Said) {
             $now = @(St-CardsInView)
             if ($now.Count -and $was.Count -and $now[0] -ne $was[0]) { $shown = Ms $at (Get-Epoch); $first = $now[0] }
         }
+        if ($During -and $null -ne $shown) { & $During; $During = $null }
         Start-Sleep -Milliseconds 100
     }
+    if ($During) { & $During }
     [void](St-Clock 2)
     $t = St-Frames $frames0
     $freezes = @(St-Since '\[freeze\] the window (?:didn''t answer|hasn''t answered) for' $since)
@@ -146,6 +162,7 @@ St-Check 'setup' "the dev build's frame clock is there (the pointer hook)" ([boo
 $stIndexAt = Get-Epoch
 $stIndex = Wait-Until { @(St-Lines 'Library index: summaries pass (done|stopped)|Summaries: \d+ titles read') | Select-Object -Last 1 } -Seconds $stIndexS -PollMs 2000
 Say ("setup: the library index read first: {0} after {1} s" -f $(if ($stIndex) { $stIndex.Substring([Math]::Min(31, $stIndex.Length)) } else { 'not done' }), [int]((Get-Epoch) - $stIndexAt))
+$stOpenedAt = [DateTimeOffset]::Now.AddSeconds(-1)
 Open-Library 'Archive'
 [void](Wait-Ui -Id 'SortButton' -Type 'Button' -Seconds 40)
 $stLoading = Wait-Until { $c = St-CountLine; if ($c -match 'Loading') { $c } } -Seconds 30 -PollMs 250
@@ -153,32 +170,39 @@ Start-Sleep -Seconds 3
 $stCount0 = St-CountLine
 St-Check 'setup' 'the Archive shows while its pages still come (the case is real)' ($stCount0 -match 'Loading') "'$stCount0'"
 
-# ---- 1. Date added while the pages come ---------------------------------------------------------------------------------------------
-$stAt1 = St-Timed 'loading' 'Date added' $stWatchS 'Date added, newest first, Sort'
-
-# ---- 1b. the keyboard's card kept across a fold ---------------------------------------------------------------------------------------
+# ---- 1b. the keyboard's card kept across a fold (run inside 1's watch, see the top) ------------------------------------------------------
 # (tried again for up to 20 s: a fold's moment can leave UI Automation without the grid's cards; and a focus set while the window is
 # busy lands when it next answers, so it is waited for, not read once)
-$stCardName = ''; $stOn = $null
-$stEnd = (Get-Epoch) + 20
-while ((Get-Epoch) -lt $stEnd) {
-    $stCard = St-CardElement
-    $stCardName = if ($stCard) { try { $stCard.Cached.Name } catch { '' } } else { '' }
-    if ($stCardName) {
-        [void][OffscreenUi]::SetFocus($stCard)
-        $stOn = Wait-Until { $f = St-Focused; if ($f -and $f.name -eq $stCardName) { $f } } -Seconds 5 -PollMs 250
-        if ($stOn) { break }
-        $stOn = St-Focused
-    } else { Start-Sleep -Milliseconds 500 }
+$stKb = @{ CardName = ''; On = $null; OnAt = $null; Folded = $null; After = $null }
+$stKeyboard = {
+    $stCardName = ''; $stOn = $null
+    $stEnd = (Get-Epoch) + 20
+    while ((Get-Epoch) -lt $stEnd) {
+        $stCard = St-CardElement
+        $stCardName = if ($stCard) { try { $stCard.Cached.Name } catch { '' } } else { '' }
+        if ($stCardName) {
+            [void][OffscreenUi]::SetFocus($stCard)
+            $stOn = Wait-Until { $f = St-Focused; if ($f -and $f.name -eq $stCardName) { $f } } -Seconds 5 -PollMs 250
+            if ($stOn) { break }
+            $stOn = St-Focused
+        } else { Start-Sleep -Milliseconds 500 }
+    }
+    # (a fold from the moment the keyboard is on the card: the last one can come while the card is being found)
+    $stOnAt = [DateTimeOffset]::Now
+    $stFolded = Wait-Until { if (@(St-Since '\[library\] later pages folded in' $stOnAt).Count) { $true } } -Seconds 40 -PollMs 300
+    # (waited for up to 5 s: the card is given the keyboard back once the fold's cards are drawn, on a window still busy with its pages)
+    $stAfter = Wait-Until { $f = St-Focused; if ($f -and $f.name -eq $stCardName) { $f } } -Seconds 5 -PollMs 250
+    if (-not $stAfter) { $stAfter = St-Focused }
+    $stKb.CardName = $stCardName; $stKb.On = $stOn; $stKb.OnAt = $stOnAt; $stKb.Folded = $stFolded; $stKb.After = $stAfter
 }
-# (a fold from the moment the keyboard is on the card: the last one can come while the card is being found)
-$stOnAt = [DateTimeOffset]::Now
-$stFolded = Wait-Until { if (@(St-Since '\[library\] later pages folded in' $stOnAt).Count) { $true } } -Seconds 40 -PollMs 300
-# (waited for up to 5 s: the card is given the keyboard back once the fold's cards are drawn, on a window still busy with its pages)
-$stAfter = Wait-Until { $f = St-Focused; if ($f -and $f.name -eq $stCardName) { $f } } -Seconds 5 -PollMs 250
-if (-not $stAfter) { $stAfter = St-Focused }
+
+# ---- 1. Date added while the pages come ---------------------------------------------------------------------------------------------
+$stAt1 = St-Timed 'loading' 'Date added' $stWatchS 'Date added, newest first, Sort' $stKeyboard
+
+$stCardName = $stKb.CardName; $stOn = $stKb.On; $stFolded = $stKb.Folded; $stAfter = $stKb.After
 $stDesc = { param($f) if ($f) { "$($f.type) '$($f.name)'" } else { 'nothing' } }
-Say ("keyboard: on {0} before a fold; a fold {1}; on {2} after it" -f (& $stDesc $stOn), $(if ($stFolded) { 'came' } else { "didn't come in 40 s" }), (& $stDesc $stAfter))
+Say ("keyboard: on {0} before a fold ({3:F1} s after the pick); a fold {1}; on {2} after it" -f (& $stDesc $stOn), $(if ($stFolded) { 'came' } else { "didn't come in 40 s" }), (& $stDesc $stAfter),
+    $(if ($stKb.OnAt -and $stAt1) { ($stKb.OnAt.ToUnixTimeMilliseconds() / 1000.0) - $stAt1 } else { [double]::NaN }))
 St-Check 'keyboard' 'the keyboard put on a card in view while the pages fold in is on it' ([bool]$stCardName -and $stOn -and $stOn.name -eq $stCardName) ("'$stCardName'; on " + (& $stDesc $stOn))
 St-Check 'keyboard' 'after the next fold the keyboard is still on that card' ([bool]$stFolded -and $stAfter -and $stAfter.name -eq $stCardName) ("on " + (& $stDesc $stAfter) + $(if (-not $stFolded) { '; no fold came' } else { '' }))
 

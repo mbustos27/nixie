@@ -72,6 +72,9 @@ public partial class LibraryViewModel
 	// the titles filtered and sorted again where the watchlist decides (each card already drawn stays)
 	private void WatchlistMoved()
 	{
+		// 1.12.5 (the review of 5894db4b, Major): the titles' places changed under the same sort: a big library's order kept (merged into
+		// by later pages) is the old one, and is made again from every title
+		_ordered = null;
 		Show();
 		Recount();
 		UpdateBrowse();

@@ -127,7 +127,14 @@ internal sealed class LibraryGridHost
 		_jumped = false;
 	}
 
-	public void OnNavigatedFrom() => _vm.LeftAt(_grid.LastItem as BaseItemViewModel, _scroller.VerticalOffset);
+	public void OnNavigatedFrom()
+	{
+		// 1.12.5 (the review of 5894db4b): a first card owed to an order on its way, or a card kept across a fold, isn't owed after leaving
+		// (Back to the page puts its own card back)
+		_firstCardAfterSort = false;
+		_keep = null;
+		_vm.LeftAt(_grid.LastItem as BaseItemViewModel, _scroller.VerticalOffset);
+	}
 
 	private void FocusOnLoad(object sender, RoutedEventArgs e)
 	{
