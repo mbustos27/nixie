@@ -279,10 +279,17 @@ or the app's when the pointer's is 0, goes back or is far from it). Off-screen r
 pointer hook, so WinUI's own press, release and click order is checked by hand with a real mouse.
 
 **1.12.5** adds to the queue:
-- **Minor (review):** touch and pen use the mouse's double-click box (`SM_CXDOUBLECLK` by `SM_CYDOUBLECLK`, 4 by 4 pixels by
-  default), while Windows' double tap allows a bigger box, so two quick taps a few pixels apart on Play/Pause each play or
-  pause (as in 1.12.3) where Windows would call them a double tap (`MpvPlayerControls.PressAt`). Use the touch box for touch
-  and pen presses (`PointerDeviceType`).
+- **Minor (review): CLOSED in 1.12.5.** Touch and pen used the mouse's double-click box (`SM_CXDOUBLECLK` by `SM_CYDOUBLECLK`,
+  4 by 4 pixels by default), while Windows' double tap allows a bigger box, so two quick taps a few pixels apart on Play/Pause
+  each played or paused (as in 1.12.3) where Windows would call them a double tap (`MpvPlayerControls.PressAt`). Neither Win32
+  nor WinUI gives a double tap's box (`GetSystemMetrics` has the mouse's only; `UISettings` a double-click time and no box), so
+  a touch or pen press (`PointerDeviceType`) now gets one touch target, the smallest Windows' touch guidance asks for: 40 by 40
+  effective pixels at the window's scale, never smaller than the mouse's (`DoublePressBox`). The mouse keeps the system's
+  rectangle. Tests: `PlayPauseOnceTests` (a double tap 12 and 9 pixels apart pauses once, by touch and pen; a tap on the
+  video then on Play/Pause come under it; the mouse's two clicks 12 pixels apart stay two; taps a touch target or the
+  double-click time apart are two; the box) and `PlayPauseTapTests` (the device read from the press). Revert check: with
+  1.12.4's box for every device, 3 of them fail. Off-screen runs drive a mouse only, so a real finger and pen are a hand
+  check.
 
 ## Nixie 1.12.1: posters on Silo
 Released 2026-12-05 at 3:52 AM (`b826dc5e`, tag `v1.12.1`), out of turn as a Blocker fix. The owner's first real use of

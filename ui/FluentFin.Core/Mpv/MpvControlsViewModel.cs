@@ -600,6 +600,19 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		_presses.Press(x, y, pointerMicroseconds, appMicroseconds, DoubleClickTime, width, height);
 
 	/// <summary>
+	/// Nixie 1.12.5 (1.12.4's review, Minor): a press by <paramref name="device"/>, the point in pixels at the window's
+	/// <paramref name="scale"/>. The mouse keeps the system's double-click rectangle (<paramref name="mouseWidth"/> by
+	/// <paramref name="mouseHeight"/> pixels); a finger or a pen gets a double tap's box (<see cref="DoublePressBox"/>), so two quick
+	/// taps a few pixels apart on Play/Pause play or pause once, as a double click does. In 1.12.4 they used the mouse's 4 by 4 and
+	/// each tap played or paused.
+	/// </summary>
+	public void PointerPressed(double x, double y, ulong pointerMicroseconds, long appMicroseconds, PressDevice device, double mouseWidth, double mouseHeight, double scale)
+	{
+		var (width, height) = DoublePressBox.For(device, mouseWidth, mouseHeight, scale);
+		_presses.Press(x, y, pointerMicroseconds, appMicroseconds, DoubleClickTime, width, height);
+	}
+
+	/// <summary>
 	/// The Play/Pause button's click: <paramref name="source"/> is <see cref="PlayPauseSource.Button"/> for the pointer's (a
 	/// mouse, a pen, a touch), else the key or gamepad's that clicked it. Nixie 1.12.4: the second click of a double click whose
 	/// first click already played or paused (on the button, or on the video under it before the bars came) does it no second

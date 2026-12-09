@@ -20,6 +20,8 @@ whole, and plain words when something fails. Jellyfin and Silo alike, unless an 
 - **One click on Pause works while Nixie is in the background.** The bars now come up whenever the pointer is over
   Nixie's window, so the first click lands on the button you see instead of pausing the video under it. The same goes
   for the seek bar, Next, the volume and full screen.
+- **A double tap on Play/Pause with a finger or a pen pauses or plays once,** as a double click does since 1.12.4.
+  Two quick taps a few pixels apart used to count as two.
 - **The Skip pills have an X.** The intro, recap and credits pills get a small X that hides the pill for the rest of
   that part without skipping anything. Tab and Enter reach it, and so do Esc and the gamepad's B; S still skips.
 - **The player's round buttons match.** Back 10 and Forward 10 are drawn like Previous now, with the same thin line
