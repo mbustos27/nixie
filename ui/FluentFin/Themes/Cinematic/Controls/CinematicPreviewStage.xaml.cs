@@ -69,7 +69,7 @@ public sealed partial class CinematicPreviewStage : UserControl
 			_wordsLater.Stop();
 			ItemUserData.Changed -= OnUserDataChanged;
 		};
-		StageKeys.Attach(this, down: false); // Nixie 1.13 (cine, the hunt's Feel #1): along its buttons, Up to the bar (Down is the page's)
+		StageKeys.Attach(this, down: false); // Nixie 1.13 (cine, the hunt's Feel #1): Left and Right along its buttons (Down is the page's)
 		FavoriteButton.Checked += (_, _) => UpdateNames();
 		FavoriteButton.Unchecked += (_, _) => UpdateNames();
 		Visibility = Visibility.Collapsed;

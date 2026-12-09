@@ -20,7 +20,9 @@ public sealed class CinematicPolishKeysTests
 	{
 		Assert.Equal(FocusNavigationDirection.Left, StageKeys.Direction(VirtualKey.Left, down: false));
 		Assert.Equal(FocusNavigationDirection.Right, StageKeys.Direction(VirtualKey.Right, down: false));
-		Assert.Equal(FocusNavigationDirection.Up, StageKeys.Direction(VirtualKey.Up, down: false));
+		// Up stays: Up held from Home's rows ends on the hero (the gate's rows check), never past it into the top bar's search box
+		Assert.Null(StageKeys.Direction(VirtualKey.Up, down: false));
+		Assert.Null(StageKeys.Direction(VirtualKey.Up, down: true));
 		// the hero's Down is HeroKeys' (the row below), the library stage's the page's (its sections); the item stage's is here
 		Assert.Null(StageKeys.Direction(VirtualKey.Down, down: false));
 		Assert.Equal(FocusNavigationDirection.Down, StageKeys.Direction(VirtualKey.Down, down: true));
