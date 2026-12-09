@@ -59,7 +59,7 @@
     }
     @{
         Id = 'qol-settings'; Class = 7; Owner = 'qol113'
-        What = 'Find a setting (#14): Settings (Ctrl+,) has the box; "countdown" leaves the Next episode countdown and hides Glass; words nothing has say "No settings match"; Esc empties the box and every setting shows again; left with words in it and opened again, the box is empty and every setting shown. The review of the qol stream (Minor 2): "player" found, Windows Media Player picked, the box emptied: the mpv-only cards stay hidden (mpv picked again: back); "countdown" typed while the playback preferences load (held 8 s) finds nothing yet; once in, the countdown shows, "No settings match" goes, the languages stay hidden'
+        What = 'Find a setting (#14): Settings (Ctrl+,) has the box; "countdown" leaves the Next episode countdown and hides Glass; words nothing has say "No settings match"; Esc empties the box and every setting shows again; "accent" finds Accent color and "double-click" In the player''s double-click switch, the rest hidden (the 1.13 integration); left with words in it and opened again, the box is empty and every setting shown. The review of the qol stream (Minor 2): "player" found, Windows Media Player picked, the box emptied: the mpv-only cards stay hidden (mpv picked again: back); "countdown" typed while the playback preferences load (held 8 s) finds nothing yet; once in, the countdown shows, "No settings match" goes, the languages stay hidden'
         Kind = 'then'; Then = 'tools\gate\checks\4-qol113.ps1'; Steps = 'wait:1'; SignIn = 'quickconnect'; Settings = @()
         Env = @{ GATE_QOL = 'settings' }
         Themes = @('Classic'); Sizes = 'none'; Dev = $false; Minutes = 5

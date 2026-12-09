@@ -59,6 +59,25 @@ public sealed class SettingsFindTests
 		Assert.Contains("return 0; // kept hidden by the page", filter, StringComparison.Ordinal);
 	}
 
+	[Fact]
+	public void EverySetting_IsUnderTheGroupsTheFindNarrows()
+	{
+		// the 1.13 integration: what the other 1.13 streams put in Settings (the accent's Accent color, the habits' In the player panel),
+		// qol's renamed countdown and the Silo card all sit under SettingsGroups, the panel Find a setting narrows; nothing outside it
+		var xaml = XDocument.Load(Path.Combine(Find(), "FluentFin", "Views", "SettingsPage.xaml"));
+		XNamespace p = "http://schemas.microsoft.com/winfx/2006/xaml/presentation", x = "http://schemas.microsoft.com/winfx/2006/xaml";
+		var groups = Assert.Single(xaml.Descendants(p + "StackPanel"), s => (string?)s.Attribute(x + "Name") == "SettingsGroups");
+		var settings = xaml.Descendants().Where(e => e.Name.LocalName is "SettingsCard" or "SettingsExpander" || e.Name.LocalName.EndsWith("SettingsPanel", StringComparison.Ordinal)).ToList();
+		Assert.NotEmpty(settings);
+		Assert.Empty(settings.Where(e => !e.Ancestors().Contains(groups)).Select(e => (string?)e.Attribute("Header") ?? (string?)e.Attribute(x + "Name") ?? e.Name.LocalName));
+		foreach (var name in new[] { "AccentSection", "PlayerHabitsGroup", "SiloCard" })
+		{
+			Assert.Single(groups.Descendants(), e => (string?)e.Attribute(x + "Name") == name);
+		}
+
+		Assert.Single(groups.Descendants(), e => (string?)e.Attribute("Header") == "Next episode countdown");
+	}
+
 	private static string Find()
 	{
 		var dir = new DirectoryInfo(AppContext.BaseDirectory);
