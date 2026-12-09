@@ -26,7 +26,8 @@ count was fixed in 1.7.3 (its stream C).
 
 Still queued:
 - From 1.12.5's checks and its pre-release bug hunt (the 1.12.5 section, "Queued for the next fix release"): nine Minors,
-  BH-1123-m1 to m5 and four found by the feature review, and a gap in the fake server.
+  BH-1123-m1 to m5 and four found by the feature review, and a gap in the fake server; and for 1.13, a test for the
+  touch and pen fix's wiring (its item 7).
 - From the 1.7.5 bug hunt (`docs\reports\Bug hunt 2026-11-24 (1.7.5).md`, on `5853c835`; its new Major, BH-175-M1, was
   fixed before the build: the 1.7.5 section):
   - **BH-175-M2: CLOSED by 1.12.5's checks** (its section: collection, film, Back, 25 rounds by keys in Classic, 0.5 MB
@@ -197,6 +198,16 @@ failed 57 of 58, alone too: its "after the seeks" row read mpv's time 6 ms befor
 gate-tool race, fixed in `d91dd5d3`; then 58 of 58 in all four). 1.12.3's `then-1123-silo-cw.ps1` on the local Silo QA
 server: 15 of 15 in Classic and Editorial (3 cards, as Silo's own row).
 
+**Integration, round 2 (2026-12-09, 6:33 to 6:52 AM):** `wip/1125-small` at `475732af` merged in (`2160f2a9`): Restart to
+update closes through `App.CloseCleanly()`, which now keeps the window's place and starts this branch's one close
+(1.12.3's `AppCloseOnce`, shared with the close button and Restart Manager's close), so the three are one close, run once;
+run-dev's own data folder. Suites: Core 8,093 passed (25 skipped), UI 2,419, the gate's own tests 58 of 58. Gate on a
+Debug build of the merge (1920 x 1032): `update-restart-playing` 17 of 17 in Classic and Editorial; `player-pause-once`
+39 of 39 and `playback-basics` 58 of 58 in Classic and Cinematic. The integration review's Minor on `d91dd5d3`: the shown
+time holds a seek's target for 2 s only, so a seek the backend dropped would have passed "after the seeks"; the row now
+also wants mpv's own position within 25 s of the click's place (`4a7dfd13`). Revert check: a scratch copy with a wrong
+place failed that row alone, 57 of 58 (shown 359 s, mpv 359.9 s, the place about 60 s).
+
 **Gate:** a reduced run at the coordinator's call ("speed it up", 7:20 PM), on a Debug build of `e0425e50` against the
 fake server, one job at a time beside the 1.12.3 and 1.12.4 hotfixes' runs: the checks where this release's parts meet
 in all four themes (`window-*`, `skip-hide`, `player-buttons`, `clicks-pad`, `clicks-resume`, `home-row-retry*`,
@@ -281,6 +292,11 @@ Counting reruns: Classic 88 of 88, Drive-in 39 of 39, Cinematic 35 of 35, Editor
      player, as the hunt's probe saw. The row passed in all four themes in 1.12.5's gate (59 of 59 each): its second B
      comes with the bars hidden, where B shows them. Its words are stale and it holds only then. Fix: assert `ForPad`'s
      rule for the bars' state at the press, both states.
+7. **For 1.13 (the integration review's Minor):** the touch and pen fix's wiring has no test. `MpvPlayerControls`
+   reads the press's device (`PressDeviceOf(point.PointerDeviceType)`, `MpvPlayerControls.xaml.cs:654`) and the window's
+   scale (`XamlRoot.RasterizationScale`, `:682`) and hands both to the view model; `PlayPauseTapTests` builds the box by
+   hand from them, so a press that lost its device or its scale on the way would still pass. Fix: move the device and
+   scale step (the point to pixels, the device, the scale, 1 when it is 0) into one static function and test that.
 
 ## Nixie 1.12.4: one click, one play or pause
 A hotfix built from 1.12.3. A double click whose second press landed on Play/Pause (both presses on it, or the first on the

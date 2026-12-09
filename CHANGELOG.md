@@ -35,6 +35,8 @@ whole, and plain words when something fails. Jellyfin and Silo alike, unless an 
   open over the player, B closes it first.
 - **Your place is saved when Windows shuts down or an installer closes Nixie mid-play.** The stop and its spot reach
   the server before Nixie closes, so Resume starts there next time. Windows used to end the player first.
+- **Restart to update during a film keeps your place.** The server hears where the film stopped, so Resume starts
+  there after the update. The restart used to close Nixie without telling the server.
 
 **Browsing**
 
@@ -92,16 +94,22 @@ whole, and plain words when something fails. Jellyfin and Silo alike, unless an 
   start for a folder the installer doesn't ship; Silo's live-update reconnects, every 5 minutes, are counted once an
   hour; a canceled start's errors are noted as such; the Journal's filters open without an error.
 - **A crash's note names the page** it happened on and the kind of item, never its title.
+- **For developers, run-dev keeps its own data folder** (%LOCALAPPDATA%\Nixie-dev), so a development build no longer
+  uses the installed Nixie's sign-ins, settings and logs. -SharedData uses the installed copy's folder, as before.
 - **A new logo:** the orange nixie tube, on the app, the installer and the shortcuts.
 
 **Verified**
 
-- **The tests:** Core 8,085 and UI 2,408 passed on the final code, with the 1.12.3 and 1.12.4 hotfixes and the sort
-  fix merged in, and the basics gate's own 58.
+- **The tests:** Core 8,093 and UI 2,419 passed on the final code, with the 1.12.3 and 1.12.4 hotfixes, the sort fix
+  and the Restart to update fix merged in, and the basics gate's own 58.
 - **After the hotfixes and the sort fix were merged in:** one press is one pause or play, the player's controls and
   playback in all four themes, Silo's Hide and Continue watching checks, and a sort on a 152,800-title library: 21 of
   21. One of the gate's own checks was fixed first: it read the video's time before a click on the seek bar had sent
   its seek. On a test Silo server, Continue watching showed Silo's own row.
+- **After the Restart to update fix was merged in:** Restart to update during a film, in Classic and Editorial: Nixie
+  closed cleanly, the server got the film's Stopped report at its place, and the film's page offered Resume there. One
+  press is one pause or play, and playback, in Classic and Cinematic. The seek bar check now also wants the video
+  itself at the click's place, not only the time shown; with a wrong place it fails, as it should.
 - **Reviewed:** each part had its own review before it was merged, and a bug hunt over the merged code found nothing to
   hold the release. Its five small findings are queued (four are below).
 - **The basics gate, on a test build of the merged code:** every check passed, 193 in all, counting reruns. To save
