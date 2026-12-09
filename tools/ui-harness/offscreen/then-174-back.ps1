@@ -200,9 +200,10 @@ function Bk-Record([string]$Page, [hashtable]$Row) {
     else { Check ("back174 ({0}): {1}" -f $bkTag, $Page) ([bool]$Row.ok) $Row.detail }
     [IO.File]::WriteAllText((Join-Path $bkDir 'back174.json'), (ConvertTo-Json -InputObject @($bkRows.ToArray()) -Depth 4), [Text.UTF8Encoding]::new($false))
 }
-# the app's own requests (not images) since a time: their count and the first few paths
+# the app's own requests (not images) since a time: their count and the first few paths (1.12.2: not its outside requests, which
+# Get-Origin calls 'outside', nor a Silo picture, on Silo or another host)
 function Bk-Asked([double]$Since) {
-    $r = @(Get-Requests $Since | Where-Object { (Get-Origin $_) -eq 'ui' -and $_.path -notmatch '/Images/' -and $_.path -notmatch '^/(Sessions|socket)' })
+    $r = @(Get-Requests $Since | Where-Object { (Get-Origin $_) -eq 'ui' -and $_.path -notmatch '/Images/' -and $_.path -notmatch '^/(Sessions|socket)' -and $_.route -notin @('native-artwork', 'outside-art') })
     [pscustomobject]@{ Count = $r.Count; Paths = @($r | ForEach-Object { ($_.path -replace '[0-9a-fA-F]{32}|[0-9a-fA-F-]{36}', '<id>') } | Select-Object -Unique -First 4) }
 }
 
@@ -697,7 +698,7 @@ Bk-Case 'searchlist' {
 # the log's lines that say a sign-out let the kept pages go: "a sign-out" (HomeCache.Forgetting), or, since 1.7.5's Switch user fix
 # (bea16c2f), "the shell went" (NavigationService.Release, which the sign-out reaches first, so Forgetting finds none kept);
 # never Back's own reach ("Back's reach") or a theme switch
-function Bk-SignOutLetGo([string[]]$Lines) { @($Lines | Where-Object { $_ -match '\[back\] \d+ kept page\(s\) let go: (a sign-out|a sign-in|the shell went)\s*$' }) }
+function Bk-SignOutLetGo([string[]]$Lines) { @($Lines | ForEach-Object { $_ -replace ' \{[\w.-]+ t\d+\}$', '' } | Where-Object { $_ -match '\[back\] \d+ kept page\(s\) let go: (a sign-out|a sign-in|the shell went)\s*$' }) }
 Bk-Case 'signout' {
     Bk-OpenCollection 'Collections' 'Copper and Glass'
     $left = Bk-FocusCard 2

@@ -11,7 +11,7 @@ using Moq;
 namespace FluentFin.Tests;
 
 /// <summary>
-/// Nixie 1.12 (the 1.12 bug hunt, BH-112-M2 and m9): the window's key handler gives Ctrl+Z and the gamepad's Y to the newest notice's
+/// Nixie 1.12 (the 1.12 bug hunt, BH-112-M2 and m9): the window's key handler gives Ctrl+Z and the gamepad's X (Y until 1.12.2) to the newest notice's
 /// Undo (one owner: no Home page keeps a Ctrl+Z of its own, which won over the window's and undid the older notice), and a hidden show's
 /// menu shows it again. What the user sees in each theme (Y, D-pad Down into the notice, the keyboard on the card that came back, two
 /// notices apart) is the basics gate's (silo112-hide). Uses statics (SessionInfo, HiddenShows.App): runs alone.

@@ -138,8 +138,25 @@ public sealed partial class CinematicTabStrip : UserControl
 		}
 	}
 
-	/// <summary>The keyboard to the tab shown (the page's "pick a season" step).</summary>
-	public bool FocusSelected(FocusState state) => (_buttons.FirstOrDefault(b => b.Tab.IsSelected) ?? _buttons.FirstOrDefault()) is { } button && button.Focus(state);
+	/// <summary>
+	/// The keyboard to the tab shown (the page's "pick a season" step). 1.12.3: the strip's one stop moves to it first. The stop roves
+	/// with the arrows (Panel_KeyDown), and a tab that isn't the stop takes no focus, so after a walk along the tabs the way back to
+	/// the section shown (the library's D-pad Up from the A to Z, LibraryHeaderReach) failed and the D-pad went on to the stage.
+	/// </summary>
+	public bool FocusSelected(FocusState state)
+	{
+		if ((_buttons.FirstOrDefault(b => b.Tab.IsSelected) ?? _buttons.FirstOrDefault()) is not { } button)
+		{
+			return false;
+		}
+
+		foreach (var other in _buttons)
+		{
+			other.IsTabStop = ReferenceEquals(other, button);
+		}
+
+		return button.Focus(state);
+	}
 
 	internal void Invoke(CinematicTab tab) => TabInvoked?.Invoke(this, tab);
 

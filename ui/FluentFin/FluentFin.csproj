@@ -20,7 +20,7 @@
 		<LangVersion>preview</LangVersion>
 		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 		<!-- fluentfin-mpv: the release version (shown, and sent to Jellyfin through Core\AppVersion); docs\RELEASE.md -->
-		<Version Condition=" '$(BuildVersion)' == '' ">1.12.4</Version>
+		<Version Condition=" '$(BuildVersion)' == '' ">1.12.5</Version>
 		<Version Condition=" '$(BuildVersion)' != '' ">$(BuildVersion)</Version>
 		<IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
 		<!-- Nixie: what Properties > Details shows for Nixie.exe (the launcher and the backend say the same: tools/release) -->
@@ -134,6 +134,16 @@
 	     looks for a dev checkout's backend above its folder (Core\AppVersion.IsReleasePackage, MpvBackendCommand.Resolve) -->
 	<ItemGroup Condition="'$(FluentFinMpvRelease)' == 'true'">
 		<AssemblyMetadata Include="FluentFinMpvRelease" Value="true" />
+	</ItemGroup>
+
+	<!-- Nixie 1.12.2: the off-screen harness's simulated monitor (Services\HarnessMonitor.cs, NIXIE_HARNESS_WORKAREA) is never in
+	     a release package's build: the file is left out and MainWindow's call compiled out (NIXIE_RELEASE).
+	     tools\release\verify-package.ps1 checks app\Nixie.dll for the variable's name. -->
+	<PropertyGroup Condition="'$(FluentFinMpvRelease)' == 'true'">
+		<DefineConstants>$(DefineConstants);NIXIE_RELEASE</DefineConstants>
+	</PropertyGroup>
+	<ItemGroup Condition="'$(FluentFinMpvRelease)' == 'true'">
+		<Compile Remove="Services\HarnessMonitor.cs" />
 	</ItemGroup>
 
 	<!-- 1.7 trending: the Trakt Client ID, in a release build only. tools\release\build-release.ps1 sets the environment

@@ -18,4 +18,11 @@ public static class PlaybackPreferences
 	/// jellyfin-web honours too. Unknown (no session, an old server) = yes, as before.
 	/// </summary>
 	public static bool PlaysNextItem() => SessionInfo.CurrentUser?.Configuration?.EnableNextEpisodeAutoPlay != false;
+
+	/// <summary>
+	/// 1.12.3 play: the profile's Subtitles mode by its name (Jellyfin's <c>SubtitleMode</c>: "Default", "Smart", ...), sent
+	/// with each mpv <c>play</c> so a kept subtitles choice holds only under the mode it was made under (docs/BRIDGE.md §4,
+	/// "Kept track choices"). Null when not known (no session, an old server).
+	/// </summary>
+	public static string? SubtitleModeName() => SessionInfo.CurrentUser?.Configuration?.SubtitleMode?.ToString();
 }

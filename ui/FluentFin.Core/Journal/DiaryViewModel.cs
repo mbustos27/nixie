@@ -52,14 +52,16 @@ public sealed partial class DiaryViewModel(JournalService journal, JournalSync s
 	[ObservableProperty]
 	public partial IReadOnlyList<DiaryMonthGroup> Groups { get; set; } = [];
 
+	// 1.12.3 logs: a list, never [AllYears] (the compiler's one-item list casts in IList.IndexOf): the Journal's Year and Show boxes look
+	// their item containers up in it as they lay out, and each open raised a caught InvalidCastException
 	[ObservableProperty]
-	public partial IReadOnlyList<DiaryFilterOption> Years { get; set; } = [AllYears];
+	public partial IReadOnlyList<DiaryFilterOption> Years { get; set; } = new List<DiaryFilterOption> { AllYears };
 
 	[ObservableProperty]
 	public partial DiaryFilterOption SelectedYear { get; set; } = AllYears;
 
 	[ObservableProperty]
-	public partial IReadOnlyList<DiaryFilterOption> Shows { get; set; } = [AllShows];
+	public partial IReadOnlyList<DiaryFilterOption> Shows { get; set; } = new List<DiaryFilterOption> { AllShows }; // as Years
 
 	[ObservableProperty]
 	public partial DiaryFilterOption SelectedShow { get; set; } = AllShows;

@@ -221,6 +221,38 @@ public sealed class SiloEventsSocket : IAsyncDisposable
 	/// <summary>Handshakes made (tests).</summary>
 	internal int Handshakes => Volatile.Read(ref _handshakes);
 
+	// 1.12.3 logs: Silo ends every connection at its lifetime (5 minutes on Silo's), and each end and reconnect was two lines,
+	// about 220 a day. A lifetime's end whose reconnect says hello is counted, and the count logged once an hour (and at the
+	// end); one whose reconnect fails is logged at once, with the failure. Only the loop's own flow touches these.
+	/// <summary>How often the count of lifetime ends that reconnected at once is logged.</summary>
+	internal static readonly TimeSpan RenewalsLoggedEvery = TimeSpan.FromHours(1);
+
+	private int _renewals;
+	private DateTimeOffset _renewalsSince;
+
+	private void CountRenewal()
+	{
+		_renewals++;
+		if (Time.GetUtcNow() - _renewalsSince >= RenewalsLoggedEvery)
+		{
+			LogRenewals();
+		}
+	}
+
+	private void LogRenewals()
+	{
+		var now = Time.GetUtcNow();
+		if (_renewals > 0)
+		{
+			_logger.LogInformation("[silo] live updates: Silo renewed the connection {Count} time(s) in the last {Minutes} min (each at its lifetime's end, connected again at once)",
+				_renewals, (int)(now - _renewalsSince).TotalMinutes);
+		}
+
+		_renewals = 0;
+		_renewalsSince = now;
+	}
+	// end 1.12.3 logs
+
 	/// <summary>Dialling, connected or waiting to dial again.</summary>
 	public bool Running => _loop is { IsCompleted: false };
 
@@ -313,6 +345,8 @@ public sealed class SiloEventsSocket : IAsyncDisposable
 			why = SiloEventsEnd.Off;
 		}
 
+		LogRenewals(); // 1.12.3 logs: the count since the last one, at the end
+
 		try
 		{
 			_listener.OnEnded(why);
@@ -358,6 +392,9 @@ public sealed class SiloEventsSocket : IAsyncDisposable
 		TimeSpan? asked = null;
 		DateTimeOffset? lastEnded = null;
 		var connected = false;
+		// 1.12.3 logs: a lifetime's end not logged yet (how it ended): counted once its reconnect says hello, logged with the failure if it doesn't
+		string? renewing = null;
+		_renewalsSince = Time.GetUtcNow();
 		while (true)
 		{
 			ct.ThrowIfCancellationRequested();
@@ -381,6 +418,7 @@ public sealed class SiloEventsSocket : IAsyncDisposable
 			}
 			catch (SiloException ex) when (EndOf(ex) is { } end)
 			{
+				RenewalFailed(ref renewing, $"its new ticket was refused ({ex.Status})");
 				LogEnd(end, "ticket", ex);
 				return end;
 			}
@@ -388,18 +426,62 @@ public sealed class SiloEventsSocket : IAsyncDisposable
 			{
 				tries++;
 				asked = ex.RetryAfter;
+				RenewalFailed(ref renewing, $"its new ticket failed ({ex.Status} {SiloEventFrame.Safe(ex.Code)}); again {Again(tries)}");
 				continue;
 			}
 
-			var ended = await ConnectionAsync(ticket, caps, channels, connected, lastEnded, ct).ConfigureAwait(false);
+			var ended = await ConnectionAsync(ticket, caps, channels, connected, lastEnded, renewal: renewing is not null, ct).ConfigureAwait(false);
 			connected |= ended.Hello;
 			lastEnded = Time.GetUtcNow();
+			if (!ended.Hello)
+			{
+				RenewalFailed(ref renewing, "dialling again failed");
+			}
+
+			renewing = null;
 			// the lifetime's end is the usual one: at once (but not for a "lifetime" of seconds, which would dial in a loop); a connection
 			// that lasted is a good one: the shortest wait; else longer each time
 			tries = ended.Code == LifetimeEnded && ended.Lasted >= ShortestLifetime ? 0 : ended.Lasted >= SteadyFor ? 1 : tries + 1;
-			_logger.LogInformation("[silo] live updates: the socket closed ({How}); again {When}", ended.How,
-				tries == 0 ? "at once" : $"in about {Backoff(tries, 0.5).TotalSeconds.ToString("0", CultureInfo.InvariantCulture)} s");
+			if (tries == 0 && ended.Code == LifetimeEnded && ended.Hello)
+			{
+				if (IsRenewal(ended.Lasted, ticket.MaxConnectionSeconds))
+				{
+					renewing = ended.How; // 1.12.3 logs: said with its reconnect's failure, or counted once it says hello
+					continue;
+				}
+
+				// 1.12.3 (the logs review's Minor 2): a "lifetime's end" well short of the lifetime is no renewal: said at once (a storm of
+				// them showed only in the hour's count), and dialled again at once as before
+				_logger.LogInformation("[silo] live updates: the socket closed ({How}) after {Seconds} s, short of its lifetime; again {When}", ended.How,
+					((int)ended.Lasted.TotalSeconds).ToString(CultureInfo.InvariantCulture), Again(tries));
+				continue;
+			}
+
+			_logger.LogInformation("[silo] live updates: the socket closed ({How}); again {When}", ended.How, Again(tries));
 		}
+	}
+
+	/// <summary>
+	/// 1.12.3 (the logs review's Minor 2): whether a connection Silo ended at its lifetime (<see cref="LifetimeEnded"/>) is one of the hour's
+	/// routine renewals: it lasted <see cref="SteadyFor"/> at least, or most of its ticket's lifetime (<paramref name="maxConnectionSeconds"/>,
+	/// 0: none named). Any shorter one is said at once.
+	/// </summary>
+	internal static bool IsRenewal(TimeSpan lasted, int maxConnectionSeconds) =>
+		lasted >= SteadyFor || (maxConnectionSeconds > 0 && lasted.TotalSeconds >= maxConnectionSeconds * 0.9);
+
+	private static string Again(int tries) =>
+		tries == 0 ? "at once" : $"in about {Backoff(tries, 0.5).TotalSeconds.ToString("0", CultureInfo.InvariantCulture)} s";
+
+	/// <summary>1.12.3 logs: a lifetime's end whose reconnect failed is said at once, with how.</summary>
+	private void RenewalFailed(ref string? renewing, string how)
+	{
+		if (renewing is null)
+		{
+			return;
+		}
+
+		_logger.LogInformation("[silo] live updates: the socket closed ({How}) at its lifetime's end, and {Failed}", renewing, how);
+		renewing = null;
 	}
 
 	private Task WaitAsync(int attempt, TimeSpan? asked, CancellationToken ct)
@@ -423,7 +505,7 @@ public sealed class SiloEventsSocket : IAsyncDisposable
 	private readonly record struct Ended(string How, int? Code, bool Hello, TimeSpan Lasted);
 
 	private async Task<Ended> ConnectionAsync(SiloEventsTicket ticket, SiloEventsCapabilities caps, IReadOnlyList<string> channels, bool again, DateTimeOffset? lastEnded,
-		CancellationToken ct)
+		bool renewal, CancellationToken ct)
 	{
 		WebSocket socket;
 		var opened = Time.GetUtcNow();
@@ -477,7 +559,15 @@ public sealed class SiloEventsSocket : IAsyncDisposable
 							await SubscribeAsync(socket, channels, life.Token).ConfigureAwait(false);
 						}
 
-						_logger.LogInformation("[silo] live updates: connected");
+						if (renewal)
+						{
+							CountRenewal(); // 1.12.3 logs: the lifetime's routine end and its reconnect, in the hour's count
+						}
+						else
+						{
+							_logger.LogInformation("[silo] live updates: connected");
+						}
+
 						_listener.OnConnected(again, lastEnded is { } last ? Time.GetUtcNow() - last : TimeSpan.Zero);
 						break;
 					case "subscribed":

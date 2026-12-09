@@ -196,7 +196,9 @@ app). On Jellyfin none of it runs.
 - **At the close.** The app disposes the keeper after its services stop, and the keeper writes its list then (at most
   2 s), so the pictures noted in the last seconds aren't lost.
 - **No token.** A picture's request carries no token, no Silo header and no cookie: the signature is its own
-  permission. No log line has a URL or a signature.
+  permission. No log line has a URL or a signature. 1.12.2: it says Nixie's own User-Agent, as its outside requests do
+  (`Nixie/<version> (<the repository's address>)`); the gate checks the other host saw no `x-silo-*` or `x-profile-*`
+  header, by prefix.
 - **Unsigned pictures (1.12.1).** A Silo that doesn't proxy its pictures hands them out with no signature: an item's
   as TMDb's or TVDB's own address on their host (`https://image.tmdb.org/t/p/w300/….jpg`), a collection's
   root-relative on its own (`/images/collection-templates/…`). The QA server proxies everything through its signed
@@ -206,7 +208,14 @@ app). On Jellyfin none of it runs.
   - A URL the store handed out with no signature is asked **as it is**, never signed again, and never the cause of a
     read of its item. Refused, it takes only another URL the store has for it now; else the placeholder stays.
   - The saved list notes whether each address was signed (`"p"`: true for a public one). An entry from a list written
-    before 1.12.1 can't say, so it's asked as it is first and signed again only when the server refuses it.
+    before 1.12.1 can't say, so it's asked as it is first and signed again only when the server refuses it. 1.12.2: for
+    such an address any 4xx is a refusal (Silo's answer to a missing signature need not be one of the four), but a 408 or
+    a 429, which say nothing about the address.
+  - 1.12.2: an address with no signature that was refused isn't asked again for `RefusedHold` (30 minutes; a clock set
+    back past the refusal asks once more). A card drawn again in that time takes a newer address the store has, or one
+    not known to be public is signed again; else the placeholder stays, with no request.
+  - 1.12.2: whether an address is public is worked out again each time the load's address changes (a page's read can
+    note a public one while a load runs).
   - A failed request is logged by its host and why (a status, too big, cut off, empty, or the error's kind), the
     first of each and every hundredth at Information, the rest at Debug. Never its path or query.
   - The gate's `silo111-images-outside` runs the fake with `native_art_host` `outside` (its second port as the
@@ -240,7 +249,7 @@ no request.
 | Member | Silo's read |
 |---|---|
 | `GetUserViews`, `GetUserViewsOrNull`, `GetUserLibraries` | `user/libraries`, kept 5 minutes (as on Jellyfin). Films are `movies`, shows are `series`, and a library of another video kind is any video; books, audiobooks, manga and podcasts are left out |
-| `GetLibraryItems` | `catalog?library_id&type&sort=title&image_size=medium` through the pager: 100 a page up to a screen's ask, 200 beyond |
+| `GetLibraryItems` | `catalog?library_id&type&sort=title&image_size=medium` through the pager: 100 a page up to a screen's ask, 200 beyond; 1.12.3: `sort=-title`, `added_at` or `-added_at` for a library shown in that sort |
 | `GetLibraryCounts` | the catalog's `total` (`limit=1`). Silo's lists can't count the unwatched, so that count is none |
 | `GetFilters` | `catalog/filters` (genres and ratings; no years) |
 | `GetItems` | a show: `catalog/series/{id}/seasons`; a season: `catalog/items/{season}/episodes` (a show's id is 404 there); a library: all of it (200 a page, at most 20,000); a collection: `catalog?source=library_collection` or `user_collection`, a box set `catalog/box-sets/{id}` |
@@ -272,6 +281,8 @@ no request.
 A list read by offset (a library's pages, a person's episodes) never leaves a card out: a kind Nixie doesn't open becomes a plain
 video in its place (`SiloCatalogMap.Card`). The library page takes the cards it gets back as Silo's offsets, so a card left out
 would show a title twice.
+
+**Library pages in the sort shown (1.12.3).** A library shown in a sort (kept across restarts since 1.12.3) asks its pages in it where the pages then come in the library's own order: the title either way and the date added (`-title`, `added_at`, `-added_at`; every title has both). Then the first page is the first screen and a later page never lands above it. A title can lack a release date, a runtime or a rating, and where Silo puts one that does (first or last) isn't known to match the library's (first going up, last going down), so those, date played, play count and Nixie's own sorts are asked by title and sorted on the PC; the first card then takes the keyboard once every page is in. A term Silo refuses (422 `invalid_sort_field`) is asked by title for the rest of that sign-in (`SiloClient.SortsLibraryBy`). The opt-in live check `LiveSiloLibraryOrderTests` checks the order on the QA server and records where it puts the titles that lack a value.
 
 **Sorts.** Silo takes one term. Nixie's library sorts on the PC, so only the reads that ask a server order map one (`SiloSorts`): a library by name
 (`title`), a person's titles newest first (`-year`, which `source=person` takes on the QA server).
@@ -687,7 +698,7 @@ backticks. A stream marks the members it made native by naming its row `S2 nativ
 | Owner | Members |
 |---|---|
 | S1 native | `Initialize`, `Logout`, `LeaveSession`, `GetCurrentUser`, `SaveUserConfiguration`, `Authenticate`, `ApproveQuickConnect` |
-| S2 native | `GetItems`, `GetLibraryItems`, `GetSimilarItems`, `GetLocalTrailers`, `Search(string)`, `Search(string, IReadOnlyList, int)`, `SearchPeople`, `GetSearchItems`, `GetPersonItems`, `GetPersonEpisodes`, `GetItem`, `GetAncestors`, `GetSeriesEpisodes`, `GetSeasonEpisodeFiles`, `GetUserViews`, `GetUserViewsOrNull`, `GetLibraryCounts`, `GetUserLibraries`, `GetFilters`, `GetItemAsync` |
+| S2 native | `GetItems`, `GetLibraryItems(BaseItemDto, int, int, bool, CancellationToken)`, `GetLibraryItems(BaseItemDto, LibraryOrder, int, int, bool, CancellationToken)`, `SortsLibraryBy`, `GetSimilarItems`, `GetLocalTrailers`, `Search(string)`, `Search(string, IReadOnlyList, int)`, `SearchPeople`, `GetSearchItems`, `GetPersonItems`, `GetPersonEpisodes`, `GetItem`, `GetAncestors`, `GetSeriesEpisodes`, `GetSeasonEpisodeFiles`, `GetUserViews`, `GetUserViewsOrNull`, `GetLibraryCounts`, `GetUserLibraries`, `GetFilters`, `GetItemAsync` |
 | S3 native | `GetLibraryIndexPage`, `GetLibraryPeoplePage`, `GetLibraryIndexPageSavedSince`, `GetLibraryTitleCount`, `GetPlayedLatelyPage`, `GetFavoritesPage`, `GetPlayedEpisodeCount`, `GetUserDataByIds`, `GetPeopleByIds`, `GetLibraryTextPage`, `GetTextByIds`, `GetIndexCheck`, `GetPlayedEpisodesPage`, `GetItemsByIds`, `GetPlayedEpisodesAsync` |
 | S4 native | `GetContinueWatching`, `GetNextUp()`, `GetNextUp(BaseItemDto)`, `GetLatestItems`, `ResetProgress`, `SetResumePosition`, `SetIsFavorite`, `SetPlayed`, `SetUserData`, `SetPlace`, `GetItemCollections`, `GetBoxSets`, `GetUserDataAsync`, `MarkPlayedAsync`, `SetRatingAsync` |
 | S5 native | `GetMediaUrl`, `GetStreamUrl`, `GetTrickplayImage`, `Playing`, `Progress`, `Stop(PlaybackStopInfo)`, `Stop()`, `GetMediaSegments` |
@@ -775,6 +786,10 @@ runs it and `SiloEventsSocket` (`Services\SiloEventsSocket.cs`) is the connectio
 5. **Switch user** (`SiloSessions.LeaveAsync`) stops it too, as the Jellyfin socket stops then.
 6. **The end:** a refused session (401, and its refresh) ends it. So do a sign-out, another server, user or profile,
    `SignInState.Ended`, and the app closing (`SiloLive.CloseAsync` in its close sequence).
+7. **The Jellyfin websocket (1.12.2):** a native sign-in never reaches `JellyfinClient`, so its socket can't wait for the next
+   `Initialize` to stop. It stops at Sign out (`Logout`, first), and whenever another sign-in takes over while it runs
+   (`HomeCache.SigningIn` of another server or user, or of any kind but Jellyfin). 1.12.0 kept redialling the old Jellyfin
+   server with the ended token after a sign-out and a native sign-in (`JellyfinSocketSwitchTests`, the gate's `sess-switch`).
 
 **Who starts it:** `SiloLive` is a singleton the app makes at start. It follows the sign-in (`Reconcile`) on four signals:
 `HomeCache.SigningIn` (both clients' `Initialize`), `HomeCache.Forgetting`, `SiloSessions.Changed` and

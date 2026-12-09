@@ -47,7 +47,7 @@
         What = 'Home''s rows; Movies (320 titles) paged past its first page: End puts the keyboard on its last title; the letter M jumps to an M title; the filters read Silo''s facets; a search finds the showcase film; every read native (catalog, browse, filters, search); no Jellyfin-layer request'
         Kind = 'then'; Before = 'tools\gate\checks\2-silo111-add.ps1'; Then = 'tools\gate\checks\8-silo111-native.ps1'; Steps = 'wait:1'; SignIn = 'quickconnect'; Settings = @()
         Env = @{ NIXIE_FAKE_PROFILE = 'silo-native'; GATE_SILO111 = 'browse' }
-        Themes = @('Editorial'); Sizes = 'none'; Minutes = 12
+        Themes = @('Editorial', 'Cinematic'); Sizes = 'none'; Minutes = 12   # 1.12.2: Cinematic's library and stage are its own
         Fails173 = 'not revert-run; 1.10 browses through the layer (/Items): no native-browse or native-search read, and the zero-Jellyfin check fails'
     }
     @{
@@ -55,7 +55,7 @@
         What = 'The film page, a cast member''s page, the show and season pages and an episode''s page, each read natively (catalog/items, people, seasons, a season''s episodes); no Jellyfin-layer request'
         Kind = 'then'; Before = 'tools\gate\checks\2-silo111-add.ps1'; Then = 'tools\gate\checks\8-silo111-native.ps1'; Steps = 'wait:1'; SignIn = 'quickconnect'; Settings = @()
         Env = @{ NIXIE_FAKE_PROFILE = 'silo-native'; GATE_SILO111 = 'pages' }
-        Themes = @('Classic'); Sizes = 'none'; Minutes = 12
+        Themes = @('Classic', 'Cinematic'); Sizes = 'none'; Minutes = 12   # 1.12.2: Cinematic's item pages are its own
         Fails173 = 'not revert-run; 1.10 reads pages through the layer'
     }
     @{
@@ -63,7 +63,7 @@
         What = 'The app listens on Silo''s events socket; Watched on the film page is one native mark and the button follows; Favourite is one native write; a film put in progress in Silo''s own web app shows in Home''s Continue watching, and its mark there comes over the socket and Home takes it out (S10: Home follows, as on Jellyfin, where an open item page doesn''t); no Jellyfin-layer request'
         Kind = 'then'; Before = 'tools\gate\checks\2-silo111-add.ps1'; Then = 'tools\gate\checks\8-silo111-native.ps1'; Steps = 'wait:1'; SignIn = 'quickconnect'; Settings = @()
         Env = @{ NIXIE_FAKE_PROFILE = 'silo-native'; GATE_SILO111 = 'marks' }
-        Themes = @('DriveIn'); Sizes = 'none'; Minutes = 10
+        Themes = @('DriveIn', 'Cinematic'); Sizes = 'none'; Minutes = 10   # 1.12.2: Cinematic's item pages are its own
         Fails173 = 'not revert-run; 1.10 marks through the layer (/UserPlayedItems) and has no native socket (B10 is 1.11)'
     }
     @{
@@ -195,7 +195,7 @@
         # 1.12.1: the owner's 1.12.0 Home was every poster blank: their Silo hands its pictures out unsigned on TMDb's and TVDB's own
         # hosts, and the fake signed every one on its own address. Classic (Sx-Cards' cards) and DriveIn (the owner's theme)
         Id = 'silo111-images-outside'; Class = 4; Owner = 'silo111'
-        What = 'Silo hands its pictures out unsigned, an item''s on another host (TMDb''s shape, the fake''s second port) and a collection''s on its own: every card in view on Home and in Movies shows its picture; every picture asked of the other host went with no token, cookie or Silo header and was answered; no Jellyfin-layer request'
+        What = 'Silo hands its pictures out unsigned, an item''s on another host (TMDb''s shape, the fake''s second port) and a collection''s on its own: every card in view on Home and in Movies shows its picture; every picture asked of the other host went with no token, cookie or Silo header (x-silo-* and x-profile-* by prefix, 1.12.2) and was answered, each saying Nixie''s own User-Agent (1.12.2); no Jellyfin-layer request'
         Kind = 'then'; Before = 'tools\gate\checks\2-silo111-add.ps1'; Then = 'tools\gate\checks\8-silo111-native.ps1'; Steps = 'wait:1'; SignIn = 'quickconnect'; Settings = @()
         Env = @{ NIXIE_FAKE_PROFILE = 'silo-native'; FAKESERVER_SILO = '{"native_art_host": "outside"}'; GATE_SILO111 = 'images-outside' }
         Themes = @('Classic', 'DriveIn'); Sizes = 'none'; Minutes = 8

@@ -96,6 +96,9 @@ public sealed partial class EditorialHomePage : Page
 		};
 		HeroDetails.CloseRequested += (_, _) => CloseHeroDetails(returnFocus: true);
 		HeroDetails.UpRequested += (_, _) => HeroDetailsButton.Focus(FocusState.Keyboard);
+		HeroTile.SizeChanged += (_, _) => FitHeroWords(); // (its width wraps the words; a narrow window makes it lower)
+		// Nixie 1.12.3 (rows, step 5): the hero tile is Home's hero (HeroKeys): whole when the keyboard reaches it, Down to the genres
+		HeroKeys.Attach(HeroTile, HeroDown.Nearest);
 		SizeChanged += (_, e) => Layout(e.NewSize.Width);
 		// Nixie 1.4.0 (bug hunt m6): the view model outlives the page ("Choose a look" hands it to the new theme's Home): listen
 		// only while shown. Subscribed in the constructor, the old page kept listening, and its notice timer closed the new
@@ -255,6 +258,7 @@ public sealed partial class EditorialHomePage : Page
 		HeroLeftRun.Text = left;
 		HeroOverview.Text = dto.Overview?.Trim() ?? "";
 		HeroOverview.Visibility = HeroOverview.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+		FitHeroWords();
 		HeroImage.Source = ItemArtworkConverters.Backdrop(dto, 1280);
 		var resume = ItemLabels.ResumePosition(dto) is not null && dto.Type is not (BaseItemDto_Type.Series or BaseItemDto_Type.Season);
 		HeroPlayText.Text = resume ? "Resume" : "Play";
@@ -267,6 +271,38 @@ public sealed partial class EditorialHomePage : Page
 		{
 			HeroDetails.Item = _hero;
 		}
+	}
+
+	/// <summary>
+	/// Nixie 1.12.3 (rows, step 5): the hero's words in as few lines as its tile needs (<see cref="EditorialHome.HeroFit"/>), so
+	/// its buttons always show: a long title on two lines over a two-line overview left them below the tile's edge.
+	/// </summary>
+	private void FitHeroWords()
+	{
+		if (HeroTile.Visibility != Visibility.Visible || HeroTile.ActualWidth <= 0)
+		{
+			return; // (fitted when the tile gets its size)
+		}
+
+		var overview = HeroOverview.Text.Length > 0;
+		var width = HeroTile.ActualWidth;
+		var step = EditorialHome.HeroFit(
+			at =>
+			{
+				FitHeroLines(at, overview);
+				HeroWords.Measure(new Windows.Foundation.Size(width, double.PositiveInfinity));
+				return HeroWords.DesiredSize.Height; // (its margins included)
+			},
+			HeroTile.Height);
+		FitHeroLines(step, overview);
+	}
+
+	private void FitHeroLines(int step, bool overview)
+	{
+		var (title, lines) = EditorialHome.HeroFitLines(step);
+		HeroTitle.MaxLines = title;
+		HeroOverview.MaxLines = Math.Max(1, lines);
+		HeroOverview.Visibility = overview && lines > 0 ? Visibility.Visible : Visibility.Collapsed;
 	}
 
 	private void UpdateHeroFavorite()
@@ -688,7 +724,7 @@ public sealed partial class EditorialHomePage : Page
 	private async Task Undo()
 	{
 		var item = ViewModel.Notice?.Card;
-		var keeps = KeepsKeyboard(); // 1.12 (m2): from the notice, or from Up next and the hero (Ctrl+Z, Y)
+		var keeps = KeepsKeyboard(); // 1.12 (m2): from the notice, or from Up next and the hero (Ctrl+Z, X)
 		var undo = ViewModel.UndoRemoval();
 		if (item is not null && keeps)
 		{
@@ -755,6 +791,22 @@ public sealed partial class EditorialHomePage : Page
 
 	/// <summary>Nixie 1.4.0: an Up next line's tooltip, what it opens ("Iron Lighthouses S3 E4 The Lamp Room").</summary>
 	public static string OpenName(BaseItemViewModel item) => ItemLabels.ActionTarget(item.Dto);
+
+	/// <summary>
+	/// Nixie 1.12.2 (F1): what pressing an Up next line does: a Continue watching title's plays from the saved spot, as the item page's Play
+	/// (<see cref="CardPresses"/>); a Next up episode's opens its page.
+	/// </summary>
+	public static System.Windows.Input.ICommand PressCommand(BaseItemViewModel item) =>
+		CardPresses.Of(item.Dto) == CardPress.Play ? App.Commands.PlayDtoCommand : App.Commands.DisplayDtoCommand;
+
+	/// <summary>Nixie 1.12.2 (F1): the line's tooltip, what a press does: "Resume Iron Lighthouses S3 E4 The Lamp Room", or what it opens.</summary>
+	public static string PressName(BaseItemViewModel item) =>
+		CardPresses.Of(item.Dto) == CardPress.Play ? ItemLabels.PlayAction(item.Dto) : OpenName(item);
+
+	/// <summary>Nixie 1.12.2 (F1): what Narrator says a Continue watching line's press does ("Resume Inception"), as a card and a still say
+	/// it (their peers' help text); nothing on an Up next line, which opens its page as every line did.</summary>
+	public static string PressHelp(BaseItemViewModel item) =>
+		CardPresses.Of(item.Dto) == CardPress.Play ? ItemLabels.PlayAction(item.Dto) : "";
 
 	/// <summary>The narrow tiles' one line: what is left, or "Next episode".</summary>
 	public static string ShortDetail(BaseItemViewModel item, bool resume) =>

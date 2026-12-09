@@ -80,7 +80,7 @@ function G4-Part([string]$Part, [scriptblock]$Body) {
 }
 # the app's last "Unhandled exception" since a time, with the line under it that says what (its log)
 function G4-LastCrash([datetime]$Since) {
-    $lines = @(Get-ChildItem (Join-Path $DataDir 'Logs') -Filter 'log*.txt' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | ForEach-Object { Get-Content -LiteralPath $_.FullName -Encoding utf8 })
+    $lines = @(Get-ChildItem (Join-Path $DataDir 'Logs') -Filter 'log*.txt' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | ForEach-Object { Get-Content -LiteralPath $_.FullName -Encoding utf8 | ForEach-Object { $_ -replace ' \{[\w.-]+ t\d+\}$', '' } })
     for ($i = $lines.Count - 1; $i -ge 0; $i--) {
         if ($lines[$i] -match '\[(ERR|FTL)\] Unhandled exception') {
             $what = @($lines[($i + 1)..([math]::Min($lines.Count - 1, $i + 4))] | Where-Object { $_.Trim() } | Select-Object -First 3) -join ' '
@@ -104,7 +104,7 @@ if (-not (Get-Command Get-GateSizes -ErrorAction SilentlyContinue)) {
     function Get-GateSizes {
         $v = if ($env:GATE_SIZES) { $env:GATE_SIZES } else { 'gate' }
         if ($v -eq 'none') { return @() }
-        if ($v -eq 'gate') { $v = '1280x720,1920x1080,max' }
+        if ($v -eq 'gate') { $v = '1280x720,max' }   # as g1's Get-GateSizes
         @($v -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
     }
 }
@@ -254,7 +254,7 @@ function G4-HomeCard([string]$Title, [double]$Seconds = 20) {
 # the app's log lines since an epoch (its own clock), matching a pattern
 function G4-Log([double]$Since, [string]$Pattern) {
     @(Get-ChildItem (Join-Path $DataDir 'Logs') -Filter 'log*.txt' -ErrorAction SilentlyContinue | ForEach-Object {
-            Get-Content -LiteralPath $_.FullName -Encoding utf8 | Where-Object { $_ -match $Pattern } | ForEach-Object {
+            Get-Content -LiteralPath $_.FullName -Encoding utf8 | ForEach-Object { $_ -replace ' \{[\w.-]+ t\d+\}$', '' } | Where-Object { $_ -match $Pattern } | ForEach-Object {
                 $g4When = [DateTimeOffset]::MinValue
                 if ([DateTimeOffset]::TryParse(($_ -split ' \[')[0], [ref]$g4When) -and $g4When.ToUnixTimeMilliseconds() / 1000.0 -ge $Since) { $_ }
             }

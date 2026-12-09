@@ -7,8 +7,8 @@ namespace FluentFin.Core;
 /// removal or a hide) and the window's (UndoToast: a watchlist change, a season marked, a reset). Before, each had its own Ctrl+Z: Home's
 /// page-level one won over the window's, so with both up Ctrl+Z undid the older hide, and both were drawn in the same spot at the bottom.
 /// <list type="bullet">
-/// <item><b>Keys:</b> the newest notice that has an Undo owns Ctrl+Z and the gamepad's Y (<see cref="IsUndoKey"/>, <see cref="Newest"/>);
-/// the window's key handler asks here, before any page's.</item>
+/// <item><b>Keys:</b> the newest notice that has an Undo owns Ctrl+Z and the gamepad's X (<see cref="IsUndoKey"/>, <see cref="Newest"/>);
+/// the window's key handler asks here, before any page's. 1.12.2 (F2): X, not Y, which is search now (Microsoft's gamepad design).</item>
 /// <item><b>The way in:</b> D-pad Down (or Down) from the bottom row goes onto the newest Undo (<see cref="Enter"/>), and Up, B or Esc from
 /// the notice goes back to where it came from (<see cref="CameFrom"/>).</item>
 /// <item><b>Places:</b> the oldest notice sits at the bottom; each newer one above the ones under it (<see cref="BottomOf"/>), so two are
@@ -30,7 +30,10 @@ public sealed class UndoNotices
 	/// <summary>Win32 virtual-key codes (the values of Windows.System.VirtualKey).</summary>
 	public static class Keys
 	{
-		public const int Z = 0x5A, GamepadY = 0xC6, GamepadB = 0xC4, Escape = 0x1B, Up = 0x26, GamepadDPadUp = 0xCB;
+		public const int Z = 0x5A, GamepadX = 0xC5, GamepadB = 0xC4, Escape = 0x1B, Up = 0x26, GamepadDPadUp = 0xCB;
+
+		/// <summary>The gamepad's Y: search since 1.12.2 (F2), never Undo (it was until then).</summary>
+		public const int GamepadY = 0xC6;
 	}
 
 	/// <summary>One notice on screen.</summary>
@@ -149,7 +152,7 @@ public sealed class UndoNotices
 		}
 	}
 
-	/// <summary>The newest notice with an Undo: Ctrl+Z and Y are its. Null when none has one.</summary>
+	/// <summary>The newest notice with an Undo: Ctrl+Z and X are its. Null when none has one.</summary>
 	public Entry? Newest
 	{
 		get
@@ -185,7 +188,7 @@ public sealed class UndoNotices
 	}
 
 	/// <summary>
-	/// Undo of the newest notice that has one (Ctrl+Z, Y); true when there was one. Its owner closes it (it goes from the stack), so a second
+	/// Undo of the newest notice that has one (Ctrl+Z, X); true when there was one. Its owner closes it (it goes from the stack), so a second
 	/// press is the next one's.
 	/// </summary>
 	public bool UndoNewest()
@@ -226,13 +229,13 @@ public sealed class UndoNotices
 	public void Left() => _cameFrom = null;
 
 	/// <summary>
-	/// Whether a key is Undo: Ctrl+Z (not while typing: it is the text box's own then), or the gamepad's Y (no modifier). The window's key
-	/// handler asks, then gives it to <see cref="Newest"/>.
+	/// Whether a key is Undo: Ctrl+Z (not while typing: it is the text box's own then), or the gamepad's X (no modifier; 1.12.2, F2: it was
+	/// Y, which is search now). The window's key handler asks, then gives it to <see cref="Newest"/>.
 	/// </summary>
 	public static bool IsUndoKey(int virtualKey, bool control, bool shift, bool alt, bool inTextInput) => virtualKey switch
 	{
 		Keys.Z => control && !shift && !alt && !inTextInput,
-		Keys.GamepadY => !control && !shift && !alt && !inTextInput,
+		Keys.GamepadX => !control && !shift && !alt && !inTextInput,
 		_ => false,
 	};
 

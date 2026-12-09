@@ -12,11 +12,25 @@ file is the contract both sides build against. Change it here first, then on bot
 ## 1. Process and framing
 
 - Started by the UI as
-  `<python> -I -m jellyfin_mpv_shim.bridge --config-dir <dir> [--log-file <path>]`
+  `<python> -I -m jellyfin_mpv_shim.bridge --config-dir <dir> [--log-file <path>] [--log-level debug|verbose]`
   (dev, from `backend\.venv`), or in a release as the frozen
   `<app>\backend\fluentfin-mpv-backend.exe` with the same arguments (PyInstaller, one folder: the
   interpreter runs in that process, so the job holds it from its first instruction;
   `tools\release`). **argv and the environment carry no secrets.**
+- <!-- devlogs --> `--log-level` (2026-12-06): passed by a UI whose own log is detailed (a dev build, a data folder of
+  its own, `NIXIE_LOG_LEVEL`, or Settings > About > Detailed logs; README "Detailed logs"), never by an installed run
+  with none of them. `debug` and `verbose`: the backend's log file at DEBUG and mpv's messages from `v`, never mpv's
+  `debug` (FFmpeg's request dumps there carry every header); the file's first DEBUG line names these levels, whether
+  anything plays or not. mpv's own lines lose every URL's query and every header value (`http-header-fields` keeps
+  only its names; the UI's in-process mpv does the same). Either way the apiclient's, `requests`' and `urllib3`'s
+  loggers stay at INFO or above (their debug lines carry request headers, bodies and query strings), and **stderr
+  keeps the level it would have had without the flag**, so the UI's copy of it is unchanged. `info`, or no flag, is
+  today's level (`mpv_log_level` in `conf.json`).
+- `--log-file`: opened afresh at each start, after the earlier ones are kept: `mpv-backend.log` becomes
+  `mpv-backend.log.1`, and so on up to `.5` (the oldest is dropped), in every run, so a restart no longer wipes the
+  run before it. The current file is moved first; when it can't be (another window's backend still writes it),
+  nothing is shifted or dropped and this run appends to it instead. One run's file takes only WARNING and up from
+  45 MB and nothing at all from 50 MB (one line says each), so the backend's logs stay under about 300 MB. <!-- end devlogs -->
 - Config dir: `%LOCALAPPDATA%\Nixie\mpv-backend\` (the UI passes it as `--config-dir`) — the shim's `conf.json`,
   `mpv.conf`, `input.conf`, shader packs live there. It is separate from a standalone
   jellyfin-mpv-shim install so the two never share a lock, credentials or settings.
@@ -75,7 +89,7 @@ file is the contract both sides build against. Change it here first, then on bot
 
 Error codes: `not_connected`, `bad_args`, `unknown_cmd`, `auth_failed`,
 `server_unreachable`, `mpv_failed`, `mpv_not_found`, `no_playback`, `window_locked`, `internal`,
-`not_allowed` (1.6 player).
+`not_allowed` (1.6 player), `stream_lost` (1.12.3, an `error` event only: §5 `reconnecting`).
 `mpv_not_found` (added in protocol 1 without a version bump) is `connect`'s answer when the mpv the backend
 would start itself (`embedded`/`standalone`; never `attached`) cannot be found: no `mpv_ext_path` naming a
 file, none on PATH, none in a WinGet install. Any other failure to start mpv stays `mpv_failed`. A UI that does not
@@ -124,6 +138,26 @@ while a slow PlaybackInfo holds the player lock (by 8.05 s; the backend ends an 
 mpv by its process handle as a last resort). A slow (3 s per request) server still gets
 the normal shutdown with its Stopped report and exit 0.
 
+<!-- 1.12.3 logs -->
+**Windows ending the session (1.12.3).** When Windows shuts down, restarts or signs the user out while something plays
+or is paused, the stop and its place reach the server before the processes go:
+- **Order.** The UI asks Windows to end it before other apps (`SetProcessShutdownParameters(0x3FF)`), and the backend
+  asks to be ended after them (`0x100`, Windows only, at its start). So the backend and its mpv are still there while
+  the UI handles the session's end.
+- **The UI** runs its close's stop (this section's `shutdown`, then §6's report and §7's Silo stops) as soon as its main
+  window gets `WM_ENDSESSION` with the session really ending, and holds that message until it is done, for at most
+  **4 s** in all (Windows shows its "apps still closing" screen after 5 s). `WM_QUERYENDSESSION` only says so in the log:
+  another app may still cancel the shutdown, and a cancelled one must find the video where it was. The close's stop runs
+  once, whether the session's end or the window's close asks first.
+- **An app's end alone** (`ENDSESSION_CLOSEAPP`, sent by Restart Manager when an installer replaces Nixie's files) ends no
+  session, so Windows doesn't end the process: after the same stop, the UI closes itself the window's way (its services,
+  then the window), queued behind the message. Before 1.12.3 it stayed open, black, with its stop spent.
+- **The backend** changes nothing: `shutdown` sends its final Stopped report as always.
+- **Windows' own end of the backend** has exit code `0x40010004`. The UI logs it as Windows ending the session, never as
+  a crash, and it counts as §6's unexpected exit even after the UI's own `shutdown`: a session still open then (no
+  `reported` yet) gets the UI's one Stopped report with the latest position.
+<!-- end 1.12.3 logs -->
+
 A server switch (`connect` to another server while the old one hangs) retires the old
 client first: its requests get at most 2 s more (counted from the switch, or from the
 request's own start if later), no retries, so the old server may lose its Stopped report. Measured: `connect` answers within 2.1 s, and the new server's first
@@ -140,7 +174,7 @@ the backend to change it.
 |---|---|---|
 | `ping` | — | result `{}` |
 | `connect` | see below | result `{"mpv": "<mpv version>", "mpvBackend": "libmpv" \| "external"}` |
-| `play` | `itemIds: string[]` (required, ≥1), `startIndex: int=0`, `startPositionTicks: int=0`, `mediaSourceId: string?`, `audioStreamIndex: int?`, `subtitleStreamIndex: int?` | Mirrors the server's remote **Play/PlayNow** command and goes down the same path in the shim (`event_handler.start_playback`), so transcode decisions, remembered tracks, next-episode and progress reporting are the shim's own. Replaces anything playing. |
+| `play` | `itemIds: string[]` (required, ≥1), `startIndex: int=0`, `startPositionTicks: int=0`, `mediaSourceId: string?`, `audioStreamIndex: int?`, `subtitleStreamIndex: int?`, `subtitleMode: string?` | Mirrors the server's remote **Play/PlayNow** command and goes down the same path in the shim (`event_handler.start_playback`), so transcode decisions, remembered tracks, next-episode and progress reporting are the shim's own. Replaces anything playing. <!-- 1.12.3 play --> `subtitleMode` (1.12.3): the profile's Subtitles mode as the UI knows it (Jellyfin's `SubtitleMode` name, e.g. `Default`, `Smart`, `None`; letters and digits, at most 32, else `bad_args`), for the kept track choices below; left out or null: not known. Added in protocol 1 without a version bump. <!-- end 1.12.3 play --> |
 | `pause` / `unpause` / `toggle_pause` | — | |
 | `stop` | — | Stops and reports stop to the server. Answered at once; the stop and its report follow (a hung progress report never delays the answer or a following `connect`). State → `idle`. |
 | `next` / `previous` | — | Within the queue. One at a time (1.2.0): while a `next`, a `previous`, a `play` or the backend's own advance is still opening its item, another `next`/`previous` is `no_playback` (until then the item being left still counted as playing, and a second move went on from it: an extra episode). A `next` from inside the item's end credits (an `Outro` segment starting in its second half) marks the item played, after its Stopped report (Jellyfin marks played only from 90 %, and credits often start earlier). |
@@ -174,6 +208,9 @@ the backend to change it.
 | `server_result` | `callId: int`, `ok: bool`, `result: object\|array\|null` (with `ok: true`) or `error: {"code", "message"?, "status"?, "retryAfterMs"?}` (with `ok: false`) | **1.11 silo.** The UI's answer to a `server_call` (§5, §7). Read beside the command queue like `ping` and `get_state`, never behind another command, and never `not_connected`. Result `{"accepted": bool}`. Added in protocol 1 without a version bump: only a backend whose `hello` lists `"silo"` in `serverKinds` sends `server_call`. |
 | `refresh_stream` | `playSessionId: string` (required) | **1.11.1 silo.** The stream link of the Silo play session `playSessionId` runs out soon: the backend restarts the item playing on it where the viewer is, on a new plan (§7, "A stream link that runs out"). Result `{"restarted": bool}`: `false`, and nothing done, when no Silo item plays on that session. Added in protocol 1 without a version bump. |
 <!-- end 1.11 silo -->
+<!-- 1.12.3 play -->
+| `forget_subtitle_choices` | `serverId: string?`, `userId: string?` (both or neither, as `skip_rules`) | **1.12.3.** The Subtitles mode or the preferred subtitle language was changed in Settings: the kept subtitles choices of the account connected (or, before `connect`, of `serverId` and `userId`) go, the profile-wide one and every show's ("Kept track choices" below); each show's kept audio stays. Result `{"forgotten": bool}` (whether any was kept). Without `connect` and without both ids: `not_connected`; a `userId` that is not a Jellyfin id: `bad_args`. Added in protocol 1 without a version bump: an older backend answers `unknown_cmd`. |
+<!-- end 1.12.3 play -->
 | `get_state` | — | result = the `state` snapshot (§5). |
 | `shutdown` | — | result `{}`, then the process exits 0 (1 when the 8 s deadline in §3 ran out). |
 | `play_file` | `url: string`, `title: string?` | **Dev only**: exists only when the bridge was started with `--dev`, otherwise `unknown_cmd`. Plays a local file or an mpv URL such as `av://lavfi:testsrc=size=1280x720:rate=30` in the same mpv/window with no server and no reporting, and still emits `state`/`position`/`ended`. Works before `connect` (but after the window is known — with `--dev`, `connect` may be sent with only `protocol` and `window`). Used to verify embedding without a Jellyfin server. |
@@ -191,6 +228,36 @@ Command details:
   silently means "subtitles off". The UI sends both when the user picked either.
 - `connect.result.mpv` is mpv's `mpv-version` string verbatim. `Remux` is reported as
   `DirectStream`.
+<!-- 1.12.3 play -->
+- **Kept track choices (1.12.3).** The backend keeps the viewer's own track picks across
+  restarts, per account (server and user), in `track-choices.json` in its `--config-dir`
+  (Nixie's own data; the backend its only writer). A pick is a `set_audio` or `set_subtitle`
+  that took (the UI's menu and its C, V and B keys), or the shim's own menu or the fallback
+  bar's track buttons with `set_controls` `"mpv"` (all `set_streams`); what a start chose by
+  itself is never kept. Not kept: with `"mpv"`, uosc's track menu and mpv's own keys (`J`,
+  `v`, `#`) change mpv's track without the shim knowing (its `state` does not follow them
+  either); with `"ui"` mpv's window gets no keys. Two memories: **the subtitles, profile-wide** (turned off, or turned
+  on with the language, forced and hearing-impaired flags of that track) and, for an episode,
+  **its show's audio and subtitles** (each track by language, display title, position and
+  codec, matched against the next episode's streams as the shim's remembered tracks are; used
+  only while the shim's `remember_audio_track` / `remember_subtitle_track` are on). The
+  first item of a `play` (not its later items, a restart or a retry, which keep what they had)
+  starts with its show's kept audio and subtitles, else with the profile-wide subtitles: off
+  when they were off, on in that language when the item has a subtitle in it (the one whose
+  flags match best, the source's default first among equals), otherwise as before (the
+  server's default from the Subtitles mode). "Off" still starts a forced track, which carries
+  only the lines in another language than the audio's: the source's forced default (the
+  server's default subtitle, or one flagged default, that is forced), else a forced one in the
+  language of the audio that plays; unless the track turned off was itself a forced one, which
+  keeps the forced ones off too, or the `play`'s `subtitleMode` is `None` (the server starts no
+  subtitle at all then, forced included). An explicit pick (`play` with both indices) wins
+  over both. A kept subtitles choice holds only under the Subtitles mode it was made under: one
+  made under another `subtitleMode` than the `play`'s is dropped (both known), and
+  `forget_subtitle_choices` drops them all when Settings changes the mode or the preferred
+  subtitle language. Mute, speed, the
+  delays, the zoom and the stats panel are not kept. On Silo the same, through the same
+  PlaybackInfo indices (§7).
+<!-- end 1.12.3 play -->
 
 `connect` args:
 
@@ -285,6 +352,9 @@ Command details:
 <!-- 1.11 silo -->
 | `server_call` | **1.11 silo:** `{"callId", "op", "args", "timeoutMs"}`: on a server connected as `"silo"`, a request the backend asks the UI to make for it, answered by one `server_result` (§7). Never on a Jellyfin server. |
 <!-- end 1.11 silo -->
+<!-- 1.12.3 play -->
+| `reconnecting` | **1.12.3:** `{"itemId", "attempt", "of"}`: the item's stream went silent and the backend reopens it where it is (the UI shows a short "Reconnecting" note). The backend's stall watch (an mpv it attaches to or starts: the external backend) sees playback stopped waiting on the stream with no bytes coming in for 10 s -- mpv's `demuxer-cache-state.raw-input-rate` 0, or the same as at the watch's last look (about every 0.5 s) with the forward cache (`fw-bytes`) not growing, as libmpv's curl stream keeps its last rate in a silence; a rate that moves is a live link, never silent; and the cache under a second ahead -- in a stall, or in a seek that has not finished after 15 s, which also waits until 30 s after the seek (a seek on a transcode has the server start its encoder again); never while paused, nor with the sound moving. It restarts the item at its position keeping its tracks, as a track change that needs a new stream does: the same viewing (§5 `reported`), a new `playSessionId`. `attempt` counts the reopens in a row, `of` is how many it makes (3). A reopen whose item has not moved 20 s after its file loaded (or after it was asked, if it never loads; paused time not counted) is silent again. While a start is under way (a `play` waiting or opening, a restart negotiating) or the last reopen is still queued or running, the next one waits (asked again every 5 s, counting none), so a slow PlaybackInfo neither spends a reopen nor ends them. After the third, a silent stream is said once more as an `error` `stream_lost`, not fatal, in plain words (`The stream of "…" stopped, and opening it again 3 times didn't bring it back. Check this PC's connection, then play it again.`), and nothing more is reopened; the item is left as it is. The count starts again after 60 s of playing since the last reopen (short rebuffers between them included), another item (a next, a previous or an auto-advance as well), or a `play`. A reopen that gets no stream is the rule for a track or quality change that cannot be applied (`error` naming the item: `"…" could not be opened again after its stream stopped: <cause>. Check this PC's connection, then play it again.`). Never for `play_file`. Added in protocol 1 without a version bump: a UI that does not know it shows nothing, and the item plays again once it is reopened. |
+<!-- end 1.12.3 play -->
 | `fullscreen_request` | `{"fullscreen": bool}` (embedded mode only) |
 | `error` | `{"code", "message", "fatal": bool}`; `fatal` = the backend is about to exit. 1.6.1 (BH-151-m8): `auth_failed`, not fatal, when the server refuses a progress or Stopped report of the item playing (401 or 403: the sign-in ended mid-playback, or the account lost access), once per play session; playback goes on, and the place is not being saved on the server. The UI asks the server itself whether the sign-in ended (a 403 alone ends nothing) and, if it did, says so with Sign in again. 1.7.5: a play session with `auth_failed` whose `reported` is `failed` keeps the place the UI last saw (`position`), and after the next sign-in of the same server and user the UI writes it as the item's user data (by the server's resume rules), not as a playback report |
 
@@ -292,7 +362,15 @@ Command details:
 item that never opened gets no `item` or `ended`: only an `error` event and
 `state: "error"` (also when it was the target of `next`, `previous` or an auto-advance: the
 item before it, already reported stopped, does not stay current), which clears on the next `play`, `play_file`, `stop` or **successful**
-`connect` that includes a server (a window-only or failed `connect` leaves it). A start
+`connect` that includes a server (a window-only or failed `connect` leaves it). Once that
+`error` is sent, no `state` shows that start `opening` again: the next `state` for it is
+`"error"` (1.12.2: a sample read while it still opened could follow its `error` on a busy PC,
+and the UI took it for a new start and dropped its words), also for a start that failed before
+the player took it (its item fetch or PlaybackInfo, while the `play` still waited). A UI that
+sees `state: "error"` for an item it asked for treats it as that start's failure when nothing
+played, and also when it names another item than the one that played: a next episode that
+failed before it opened comes as `ended` (the one that played), `error`, then `state: "error"`
+naming it, with no `opening` for it. A start
 superseded by `stop`, `play` or `connect` reports no `error`, even if its request fails
 later (so an old server's late failure never lands after a switch).
 A track or quality change that cannot be applied (no usable stream for it) gets only an
@@ -340,7 +418,7 @@ the item has started (a `stop` in between drops them); they are not acknowledged
 | Session websocket, remote-control intake | UI (forwards to backend) |
 | PlaybackInfo, device profile, direct play vs transcode, stream URL | backend |
 | Track defaults and remembered tracks | backend (UI may pass explicit indices) |
-| Progress / start / stop reports to the server | **backend only** — the UI must not also report. One exception: when the backend exits **unexpectedly** (crash or watchdog kill, not `shutdown`/EOF or a kill the UI's own close decided, whatever the exit code) while a play session is still **open**, the UI sends **one** Stopped report itself. A session is open from the first `state` that shows it (`opening`/`playing`/`paused` with a `playSessionId`) until a `reported` event for that `playSessionId` arrives — **not** until `idle` or `ended`, since a deferred `stop` answers and goes `idle` before its report is sent. The UI tracks only the latest session (a newer one replaces it; the backend reports the outgoing one itself). A session stays closed once its `reported` has arrived, even if a later `state` shows it again (a replacement that fails before mpv starts can leave the old item showing after its Stopped was sent), and a `reported` that arrives before any `state` of its session keeps that session from opening. Whether the exit was unexpected is decided by what happened **first**, the process exit or the UI's own shutdown, not by when the UI gets round to handling the exit. The report carries that session's `itemId`, `mediaSourceId`, `playSessionId` and the position from the latest `position` event **for that play session** (not the older `state` snapshot, and not a position of an earlier session of the same item), so the server closes the session and its transcode instead of waiting for its idle timeout. If no `position` event was seen for that session (e.g. it was still `opening`, whose snapshot always says 0, even when the same item played before), the report is sent with **`Failed = true`** and no position, so the server closes the session without overwriting the item's resume point. The report goes only to the server and user the session was played as: if the UI has since switched to another server or user, it is skipped and logged (the backend reports a switched-away session itself, §5). After `shutdown`/EOF, or a kill the UI's own close decided (a backend still starting, or with a `connect` unanswered, after 3 s), the UI never reports, even on exit 1 (the backend's report may still be in flight or its server hung); a session whose Stopped was still pending then gets none, an accepted cost of closing a hung backend. Once the close returns, any Stopped the UI owes has been attempted (it waits, bounded, for the exit it caused before deciding). Accepted cost: a backend that dies between sending its Stopped and emitting `reported` gets a second Stopped from the UI |
+| Progress / start / stop reports to the server | **backend only** — the UI must not also report. One exception: when the backend exits **unexpectedly** (crash or watchdog kill, not `shutdown`/EOF or a kill the UI's own close decided, whatever the exit code) while a play session is still **open**, the UI sends **one** Stopped report itself. A session is open from the first `state` that shows it (`opening`/`playing`/`paused` with a `playSessionId`) until a `reported` event for that `playSessionId` arrives — **not** until `idle` or `ended`, since a deferred `stop` answers and goes `idle` before its report is sent. The UI tracks only the latest session (a newer one replaces it; the backend reports the outgoing one itself). A session stays closed once its `reported` has arrived, even if a later `state` shows it again (a replacement that fails before mpv starts can leave the old item showing after its Stopped was sent), and a `reported` that arrives before any `state` of its session keeps that session from opening. Whether the exit was unexpected is decided by what happened **first**, the process exit or the UI's own shutdown, not by when the UI gets round to handling the exit. The report carries that session's `itemId`, `mediaSourceId`, `playSessionId` and the position from the latest `position` event **for that play session** (not the older `state` snapshot, and not a position of an earlier session of the same item), so the server closes the session and its transcode instead of waiting for its idle timeout. If no `position` event was seen for that session (e.g. it was still `opening`, whose snapshot always says 0, even when the same item played before), the report is sent with **`Failed = true`** and no position, so the server closes the session without overwriting the item's resume point. The report goes only to the server and user the session was played as: if the UI has since switched to another server or user, it is skipped and logged (the backend reports a switched-away session itself, §5). After `shutdown`/EOF, or a kill the UI's own close decided (a backend still starting, or with a `connect` unanswered, after 3 s), the UI never reports (<!-- 1.12.3 logs -->except when Windows ends the backend, exit code `0x40010004`, before the open session's `reported`: §3, "Windows ending the session"<!-- end 1.12.3 logs -->), even on exit 1 (the backend's report may still be in flight or its server hung); a session whose Stopped was still pending then gets none, an accepted cost of closing a hung backend. Once the close returns, any Stopped the UI owes has been attempted (it waits, bounded, for the exit it caused before deciding). Accepted cost: a backend that dies between sending its Stopped and emitting `reported` gets a second Stopped from the UI |
 | Media segments (skip intro/credits), trickplay preview | backend: it fetches the segments and skips the types set to skip automatically, in either controls mode. 1.10 silo (B3): on a Silo server the UI reads Silo's own markers natively and hands them over (`set_markers`); it alone asks to save a skip back to Silo for the season playing, and writes it there itself, only after the viewer says yes, and never over a marker Silo has (one set or cleared by hand included). With `set_controls` `"mpv"` its bar offers the others (a Skip button and an on-screen prompt) and draws the trickplay previews; with `"ui"` it draws neither, and the UI offers the skip from the `segments` event with `skip_segment` (so the two never disagree about which segments to offer) and asks the server for trickplay tiles itself |
 | Player controls, and all input over the video | mpv's bar (`"mpv"`: FluentFin's key map, the wheel as volume ±5 held to 0–100 and never a seek, `backend/docs/bridge.md` §4a; a volume or mute change made there reaches the UI in `state`), or the UI (`"ui"`: mpv's window gets no input, the UI sends commands) |
 | Video surface | backend's mpv inside the UI's child window (embedded), or the UI's own in-process mpv the backend attaches to (attached) |

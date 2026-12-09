@@ -449,7 +449,7 @@ def _pool(outer, h, profile, source, kinds, sort):
         pool = [i for i, _ in sorted(listed.items(), key=lambda x: -x[1]) if i in lib.items and lib.items[i]["kind"] in kinds and keep(i)]
         if not sort:
             return pool
-    else:   # sections: the fake has none
+    else:   # sections: catalog() pages them (_section_all)
         return []
     field = (sort or "title").lstrip("-")
     pool.sort(key=_sort_key(outer, field), reverse=(sort or "").startswith("-"))
@@ -560,7 +560,12 @@ def catalog(outer, h, profile):
             return sn.problem(h, 400, "invalid_cursor")
     if seek is not None:
         offset = seek
-    pool = _pool(outer, h, profile, source, _kinds(kind, q), sort)
+    if source == "section":   # 1.12.3 (has_more): a home section's cards, past its own limit (_section_all)
+        pool = (_section_all(outer, profile, h._one("section_id") or "", widths) if h._one("scope") == "home" else None) or []
+        made = lambda c: c   # noqa: E731
+    else:
+        pool = _pool(outer, h, profile, source, _kinds(kind, q), sort)
+        made = lambda i: card(outer, outer.lib.items[i], profile, "list", widths=widths)   # noqa: E731
     if pool is None:
         return sn.invalid(h, "query.year_min", "invalid", "expected an integer")
     window = make_cursor(outer, qhash, 0)
@@ -569,7 +574,7 @@ def catalog(outer, h, profile):
     page = pool[offset:offset + limit]
     more = offset + limit < len(pool)
     skip = (h._one("skip_total") or "").lower() == "true"
-    body = {"window_cursor": window, "items": [card(outer, outer.lib.items[i], profile, "list", widths=widths) for i in page],
+    body = {"window_cursor": window, "items": [made(x) for x in page],
             "page": {"has_more": True, "next_cursor": make_cursor(outer, qhash, offset + limit)} if more else {"has_more": False},
             "total": 0 if skip else len(pool), "total_exact": not skip}
     return h._json(200, body)
@@ -1074,9 +1079,15 @@ def _recent(outer, profile, kind, w, limit):
     return [card(outer, outer.lib.items[i], profile, "home", widths=w) for i in titles[:limit]], len(titles)
 
 
+SECTION_OWN_LIMIT = 100   # 1.12.3 (has_more): a home section's own item_limit on the QA server (2026-12-08)
+
+
 def section(outer, profile, sid, w, item_limit, with_more):
-    default = 100
-    limit = min(default, item_limit) if item_limit else default
+    # 1.12.3 (has_more), as the QA server answers (2026-12-08): the section's own limit (a setting; Continue watching's is
+    # native_continue_limit) caps its cards and total_count and sends no has_more; the request's item_limit only lowers it, and has_more
+    # says that it did. The fake used to say has_more when its own limit cut the section, which hid Nixie reading on only on has_more
+    own = (sn.mode(outer, "native_continue_limit") if sid == SECTION_CW else None) or SECTION_OWN_LIMIT
+    limit = min(own, item_limit) if item_limit else own
     if sid == SECTION_CW:
         cards = continue_watching(outer, profile, w)
         total = len(cards)
@@ -1090,10 +1101,21 @@ def section(outer, profile, sid, w, item_limit, with_more):
         out, cards, total = silonative_seasonal.section(outer, profile, w, limit)
     else:
         return None
+    total = min(total, own)
     out.update(featured=False, item_limit=limit, total_count=total, is_custom=False, customized=False, items=cards)
     if with_more and item_limit and total > len(cards):
         out["has_more"] = True
     return out
+
+
+def _section_all(outer, profile, sid, w):
+    """1.12.3 (has_more): a home section's cards past its own limit, all of them in its order, as the catalog's source=section pages
+    them on the QA server (Continue watching and the two Recently Added); None for a section the fake doesn't page."""
+    if sid == SECTION_CW:
+        return continue_watching(outer, profile, w)
+    if sid in (SECTION_MOVIES, SECTION_TV):
+        return _recent(outer, profile, "movie" if sid == SECTION_MOVIES else "series", w, None)[0]
+    return None
 
 
 def home(outer, h, profile, sid=None):

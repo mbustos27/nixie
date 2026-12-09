@@ -159,6 +159,7 @@
                     <StackPanel
                         x:Name="Actions"
                         Margin="0,22,0,0"
+                        HorizontalAlignment="Left"
                         Orientation="Horizontal"
                         Spacing="12">
                         <Button

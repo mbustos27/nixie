@@ -48,18 +48,20 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 			.Select(x => (IComparer<BaseItemViewModel>)(x.Item3 ? PlaylistComparer() : GetComparer((x.Item1, x.Item2))).ThenByAscending(LibraryBrowse.SortKey).ThenByAscending(i => i.Id ?? Guid.Empty))
 			.Subscribe(x =>
 			{
-				_comparer = x; // Seaglass 1.1.4: the A-Z jump orders the library the same way
-				UserMoved();
-				Show();
-				UpdateBrowse();
-				UpdatePresets(); // 1.6 colpage: Recently added lights with its sort
+				if (_sortBatch)
+				{
+					_batched = x; // 1.12.5: the key and the direction set together are one new order (OneOrder)
+					return;
+				}
+
+				NewOrder(x);
 			});
 
 		Filter.WhenAnyPropertyChanged()
 			.Subscribe(x =>
 			{
 				UserMoved();
-				Show();
+				Show(resort: false); // 1.12.5: a big library sorted already is only filtered
 				FiltersChanged();
 			});
 	}
@@ -68,13 +70,313 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 	// under a numbered pager: every title is here (Nixie 1.4.1: read from the server a page at a time, LibraryPageReader),
 	// sorted and filtered here, and the grid (an ItemsRepeater) draws only the cards near the view
 
-	/// <summary>The grid's titles again from every title loaded: those the filters let through, in the sort's order.</summary>
-	private void Show()
+	/// <summary>A new sort: the grid in its order (Nixie 1.12.5: a big library's made behind the window), the A to Z and the presets with it.</summary>
+	private void NewOrder(IComparer<BaseItemViewModel> comparer)
 	{
-		_shown.SyncTo(Ordered());
-		// Seaglass scrolling: the cards in the (filtered) library, for Narrator's "n of m"
+		var started = Stopwatch.GetTimestamp(); // 1.12.5: the sort's time, in the log
+		_comparer = comparer; // Seaglass 1.1.4: the A-Z jump orders the library the same way
+		UserMoved();
+		Show(sortStarted: started);
+		UpdateBrowse();
+		UpdatePresets(); // 1.6 colpage: Recently added lights with its sort
+		if (!IsSorting && _all.Count > 0)
+		{
+			LogSorted(_all.Count, Stopwatch.GetElapsedTime(started), Stopwatch.GetElapsedTime(started));
+		}
+	}
+
+	// 1.12.5: the key, the direction and a playlist's own order set together (a pick sets two of them) make one new order, not one each:
+	// a pick sorted a big library twice
+	private bool _sortBatch;
+	private IComparer<BaseItemViewModel>? _batched;
+
+	private void OneOrder(Action set)
+	{
+		if (_sortBatch)
+		{
+			set();
+			return;
+		}
+
+		_sortBatch = true;
+		try
+		{
+			set();
+		}
+		finally
+		{
+			_sortBatch = false;
+		}
+
+		if (_batched is { } comparer)
+		{
+			_batched = null;
+			NewOrder(comparer);
+		}
+	}
+
+	/// <summary>
+	/// The grid's titles again from every title loaded: those the filters let through, in the sort's order. Nixie 1.12.5: a library of
+	/// <see cref="SortBehindFrom"/> titles or more is put in a new order behind the window (<see cref="Behind"/>); with
+	/// <paramref name="resort"/> false (only the filters changed) one in its order already is only filtered.
+	/// </summary>
+	private void Show(bool resort = true, long sortStarted = 0)
+	{
+		if (_comparer is not { } comparer || _all.Count < SortBehindFrom)
+		{
+			StopSorting();
+			_ordered = null;
+			_unfolded = 0;
+			_shown.SyncTo(Ordered());
+			// Seaglass scrolling: the cards in the (filtered) library, for Narrator's "n of m"
+			TotalCount = _shown.Count;
+			return;
+		}
+
+		if (!resort && IsSorting && ReferenceEquals(_sortingBy, comparer))
+		{
+			_landsAsPages = false; // (the review of 5894db4b: a fold on its way lands as the filter's: its count said, the grid from its top)
+			return; // the order on its way is filtered as it lands
+		}
+
+		if (!resort && !IsSorting && _unfolded == 0 && _ordered is { } ordered && ReferenceEquals(_orderedBy, comparer) && ordered.Count == _all.Count)
+		{
+			ShowOrdered(ordered); // a filter: the order kept, filtered here (no sort)
+			return;
+		}
+
+		Behind(comparer, sortStarted == 0 ? Stopwatch.GetTimestamp() : sortStarted, fold: false);
+	}
+
+	// ---- Nixie 1.12.5 (the owner, 2026-12-08: the window froze about 35 s right after a sort was picked on a library page; 191,000 titles in
+	// the library index): a big library put in a new order behind the window, never on it -----------------------------------------------
+
+	/// <summary>
+	/// From this many titles a new order is made behind the window: the grid keeps the order it shows until the new one lands (a fraction of
+	/// a second for 190,000 titles), and nothing waits for it. Under it, at once as ever (a few milliseconds). From it too, the pages that
+	/// come after a sort the server doesn't read in (their titles go all through the grid) are folded into its order behind the window.
+	/// </summary>
+	internal int SortBehindFrom { get; set; } = 5_000;
+
+	/// <summary>
+	/// The time from an order shown to the first fold of later pages into it while the library loads; it doubles at each fold after (at
+	/// most <see cref="FoldGapMost"/>), and <see cref="FoldGapPerTitle"/> more a title (<see cref="FoldWait"/>). Each fold redraws the
+	/// cards in view (Editorial's lines: 0.5 to 2 s in a dev build): a fold every second or two held the window most of the time while a
+	/// big library loaded; a few minutes' load now folds some eight times, the last as the last page comes.
+	/// </summary>
+	internal TimeSpan FoldGap { get; set; } = TimeSpan.FromSeconds(2);
+
+	internal TimeSpan FoldGapMost { get; set; } = TimeSpan.FromSeconds(30);
+
+	internal TimeSpan FoldGapPerTitle { get; set; } = TimeSpan.FromMilliseconds(0.02);
+
+	/// <summary>The time between the order shown (or the last fold) and the next fold, after <paramref name="folds"/> folds into this order.</summary>
+	internal TimeSpan FoldWait(int folds, int titles) =>
+		TimeSpan.FromTicks(Math.Min(FoldGapMost.Ticks, FoldGap.Ticks * (1L << Math.Clamp(folds, 0, 20)))) + (FoldGapPerTitle * titles);
+
+	/// <summary>
+	/// An order is being made behind the window (a new sort, or later pages folded in): pages that come meanwhile go into the library,
+	/// and into the grid when it lands.
+	/// </summary>
+	[ObservableProperty]
+	public partial bool IsSorting { get; private set; }
+
+	/// <summary>The last order made behind the window, once it is shown (tests wait for it); done at once when there is none.</summary>
+	public Task Sorted { get; private set; } = Task.CompletedTask;
+
+	// each order made behind the window is numbered: one that lands after a newer order, a filter shown at once or a new load is dropped
+	private int _sortVersion;
+	private IComparer<BaseItemViewModel>? _sortingBy;
+
+	// a big library: the titles the grid's order holds, in the order of _orderedBy (kept so a filter needs no sort, and later pages are
+	// merged into it): the first _ordered.Count of _all
+	private List<BaseItemViewModel>? _ordered;
+	private IComparer<BaseItemViewModel>? _orderedBy;
+
+	// the titles of _all the grid's order doesn't hold yet (the last ones): they came while an order was made, or in pages to fold in
+	private int _unfolded;
+	private bool _foldQueued;
+	private bool _landsAsPages; // the order on its way is a fold, and lands as the pages' (no filter changed meanwhile)
+	private long _lastFold;
+	private int _folds; // the folds since the order was shown (FoldWait)
+
+	private void StopSorting()
+	{
+		_sortVersion++;
+		_sortingBy = null;
+		IsSorting = false;
+	}
+
+	/// <summary>
+	/// Every title in <paramref name="comparer"/>'s order, made on another thread: the later titles merged into the order kept when it
+	/// is this one, else all of them sorted; shown when it lands. A <paramref name="fold"/> lands as a page does (the place kept).
+	/// </summary>
+	private void Behind(IComparer<BaseItemViewModel> comparer, long started, bool fold)
+	{
+		var version = ++_sortVersion;
+		_sortingBy = comparer;
+		_landsAsPages = fold;
+		IsSorting = true;
+		var count = _all.Count;
+		var culture = System.Globalization.CultureInfo.CurrentCulture; // a text key compares as it does on this thread
+		Func<bool> stale = () => Volatile.Read(ref _sortVersion) != version;
+		Task<List<BaseItemViewModel>?> making;
+		if (_ordered is { } ordered && ReferenceEquals(_orderedBy, comparer) && ordered.Count <= count)
+		{
+			var later = _all.GetRange(ordered.Count, count - ordered.Count);
+			making = Task.Run(() => LibrarySort.Folded(ordered, later, comparer, culture, stale));
+		}
+		else
+		{
+			var titles = _all.ToArray();
+			making = Task.Run(() => LibrarySort.Sorted(titles, comparer, culture, stale));
+		}
+
+		Sorted = LandAsync(making, count, comparer, version, started, fold);
+	}
+
+	private async Task LandAsync(Task<List<BaseItemViewModel>?> making, int count, IComparer<BaseItemViewModel> comparer, int version, long started, bool fold)
+	{
+		List<BaseItemViewModel>? sorted = null;
+		try
+		{
+			sorted = await making; // (back on the window's thread)
+		}
+		catch (Exception ex)
+		{
+			// a title changed under the sort (its keys read twice apart): made here instead
+			_logger?.LogWarning("[library] a sort behind the window failed ({Error}): sorted on it instead", ex.GetType().Name);
+		}
+
+		if (version != _sortVersion)
+		{
+			return; // a newer order, a filter shown at once, or a new load took over
+		}
+
+		var landed = Stopwatch.GetTimestamp();
+		sorted ??= [.. _all.Take(count).Order(comparer)];
+		_sortingBy = null;
+		_ordered = sorted;
+		_orderedBy = comparer;
+		_unfolded = _all.Count - count; // the pages that came meanwhile: folded in next
+		IsSorting = false; // (the pages see it first: a grid that had the keyboard hands it to the first card, as for any new order)
+		UpdatingFromPage = fold && _landsAsPages; // a fold is the pages' (the place and the keyboard kept, the count not read out)
+		try
+		{
+			ShowOrdered(sorted);
+			FollowRequest(); // a card asked for keeps the request, where the new order put it
+			// the titles that came since the last count (those it folded in, or a new order's pages that waited for a fold), not every
+			// title again (the review of 5894db4b: a new order's landing counted none, and the counts stayed short until the next page)
+			CountAdded();
+			UpdateBrowse();
+		}
+		finally
+		{
+			UpdatingFromPage = false;
+		}
+
+		OnPropertyChanged(nameof(CanSaveFilter));
+		PlaceArrived();
+		_lastFold = Stopwatch.GetTimestamp();
+		_folds = fold ? _folds + 1 : 0; // (a new order starts the waits again)
+		if (_unfolded > 0)
+		{
+			FoldLater();
+		}
+		else if (!IsLoadingMore)
+		{
+			ArriveAfterRead(); // every page came while it was made
+		}
+
+		if (fold)
+		{
+			_logger?.LogDebug("[library] later pages folded in: {Count} titles in order, {Ms} ms ({Window} ms of it on the window)",
+				count, (int)Stopwatch.GetElapsedTime(started).TotalMilliseconds, (int)Stopwatch.GetElapsedTime(landed).TotalMilliseconds);
+		}
+		else
+		{
+			LogSorted(count, Stopwatch.GetElapsedTime(started), Stopwatch.GetElapsedTime(landed));
+		}
+	}
+
+	/// <summary>
+	/// The titles not in the grid's order yet folded in behind the window: at once when every page is in (or <paramref name="now"/>), else
+	/// after the gap since the last fold.
+	/// </summary>
+	private void FoldLater(bool now = false)
+	{
+		if (IsSorting || (_foldQueued && !now) || _unfolded == 0 || _comparer is null)
+		{
+			return; // (a landing folds in what came meanwhile)
+		}
+
+		var wait = now ? TimeSpan.Zero : FoldDue();
+		if (wait <= TimeSpan.Zero)
+		{
+			Behind(_comparer, Stopwatch.GetTimestamp(), fold: true);
+			return;
+		}
+
+		_foldQueued = true;
+		_ = FoldAfterAsync(wait, _sortVersion);
+	}
+
+	/// <summary>How long until the next fold is due (none: due now; every page in, or the first page still on its way).</summary>
+	private TimeSpan FoldDue() =>
+		IsLoadingMore && !IsLoading ? FoldWait(_folds, _all.Count) - Stopwatch.GetElapsedTime(_lastFold) : TimeSpan.Zero;
+
+	/// <summary>The wait before a fold (tests: one that wakes early).</summary>
+	internal Func<TimeSpan, Task> FoldDelay { get; set; } = static wait => Task.Delay(wait);
+
+	// The review of 5894db4b (Blocker): a loop that waits at least a whole millisecond each time, and calls FoldLater only once the wait is
+	// over. A wait of under a millisecond is a Task.Delay(0), done at once: a timer that woke with under 1 ms of the gap left had FoldLater
+	// and this call each other until the gap ran out, and the stack overflowed (Nixie closed; 4 runs of 4 with 0.7 to 0.9 ms left)
+	private async Task FoldAfterAsync(TimeSpan wait, int version)
+	{
+		try
+		{
+			do
+			{
+				await FoldDelay(TimeSpan.FromMilliseconds(Math.Max(1, Math.Ceiling(wait.TotalMilliseconds)))); // (back on the window's thread)
+				wait = version == _sortVersion ? FoldDue() : TimeSpan.Zero; // (a timer can wake a little early; pages since add to the gap)
+			}
+			while (wait > TimeSpan.Zero);
+		}
+		finally
+		{
+			_foldQueued = false;
+		}
+
+		FoldLater(); // (nothing while an order is on its way, which folds in what came meanwhile as it lands)
+	}
+
+	/// <summary>Every page in: the grid holds every title once the last fold has landed (the counts and the first card's keyboard then say so).</summary>
+	private async Task FoldedAsync(CancellationTokenSource loading)
+	{
+		while (ReferenceEquals(_loading, loading) && (IsSorting || _unfolded > 0))
+		{
+			FoldLater(now: true); // (a fold waiting for its gap: now)
+			if (!IsSorting)
+			{
+				return;
+			}
+
+			await Sorted;
+		}
+	}
+
+	/// <summary>The grid: the titles of <paramref name="ordered"/> the filters let through, in its order.</summary>
+	private void ShowOrdered(List<BaseItemViewModel> ordered)
+	{
+		_shown.SyncTo([.. ordered.Where(Filter.IsVisible)]);
 		TotalCount = _shown.Count;
 	}
+
+	/// <summary>The sort's time, at the normal level: its order, the count, how long until the grid showed it and its part on the window (no title).</summary>
+	private void LogSorted(int count, TimeSpan took, TimeSpan onWindow) =>
+		_logger?.LogInformation("[library] sorted by {Order}: {Count} titles in {Ms} ms ({Window} ms of it on the window)",
+			InPlaylistOrder ? PlaylistOrderName : LibraryBrowse.SortText(SortBy, Order), count, (int)took.TotalMilliseconds, (int)onWindow.TotalMilliseconds);
+	// end 1.12.5
 
 	/// <summary>Titles read from the server, kept once each by id; returns those new to the library.</summary>
 	private List<BaseItemViewModel> Add(IEnumerable<BaseItemDto> dtos)
@@ -103,19 +405,46 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 	/// </summary>
 	private void AddPage(IReadOnlyList<BaseItemDto> page)
 	{
-		var shown = Add(page).Where(Filter.IsVisible).ToList();
-		if (_comparer is { } comparer)
+		var added = Add(page);
+		if (IsSorting || _unfolded > 0 || Scatters(added))
 		{
-			shown.Sort(comparer);
+			// Nixie 1.12.5: an order on its way, or a page whose titles go all through a big library's grid (a sort the server doesn't
+			// read in): the titles are folded into the grid's order behind the window, a few pages at once (FoldLater). Each one went in
+			// one by one, and every line of the grid was made again: the window froze for whole seconds at a time, page after page
+			_unfolded += added.Count;
+			UpdatingFromPage = true;
+			try
+			{
+				UpdateBrowse(gridSame: true); // the count of titles in
+			}
+			finally
+			{
+				UpdatingFromPage = false;
+			}
+
+			FoldLater();
+			return;
 		}
 
+		if (_comparer is { } comparer)
+		{
+			added.Sort(comparer);
+		}
+
+		// 1.12.5: a big library's titles in order, kept: the page merged in (a filter then needs no sort)
+		if (_ordered is { } ordered && _comparer is { } by && ReferenceEquals(_orderedBy, by))
+		{
+			_ordered = LibrarySort.Merge(ordered, added, by);
+		}
+
+		var shown = added.Where(Filter.IsVisible).ToList();
 		UpdatingFromPage = true;
 		try
 		{
 			_shown.InsertSorted(shown, _comparer);
 			FollowRequest();
 			TotalCount = _shown.Count;
-			Recount();
+			CountAdded(); // 1.12.5: the page's titles, not every title again
 			UpdateBrowse();
 		}
 		finally
@@ -125,6 +454,31 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 
 		PlaceArrived();
 	}
+
+	/// <summary>
+	/// Nixie 1.12.5: a big library's page whose titles would go all through the grid (more than a few before its last card), not after it.
+	/// </summary>
+	private bool Scatters(List<BaseItemViewModel> added)
+	{
+		if (_comparer is not { } comparer || _all.Count < SortBehindFrom || _shown.Count == 0)
+		{
+			return false;
+		}
+
+		var last = _shown[^1];
+		var before = 0;
+		foreach (var item in added)
+		{
+			if (comparer.Compare(item, last) < 0 && ++before > ScatteredFrom)
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	private const int ScatteredFrom = 24;
 
 	/// <summary>
 	/// Nixie 1.4.1: what changes now comes from a page arriving, not from the user (the applied-filter row's live count is
@@ -161,7 +515,32 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 
 	private SortExpressionComparer<BaseItemViewModel> GetComparer((ItemSortBy, SortOrder) sortDescription)
 	{
+		if (KeyComparer(sortDescription.Item1, sortDescription.Item2) is { } key)
+		{
+			return key; // 1.12.3: a key a server can sort by
+		}
+
 		return sortDescription switch
+		{
+			// 1.12 (silo, B4): the user's stars, the rated titles first either way (lowest first starts with the lowest rated, not the
+			// hundreds not rated), the rest by title
+			// (the ratings read once a sort: a comparison reads no session)
+			(LibraryBrowse.MyRating, var order) when MyRatings?.Now() is { } ratings => order == SortOrder.Descending
+				? SortExpressionComparer<BaseItemViewModel>.Ascending(x => Unrated(ratings, x)).ThenByDescending(x => RatingOf(ratings, x))
+				: SortExpressionComparer<BaseItemViewModel>.Ascending(x => Unrated(ratings, x)).ThenByAscending(x => RatingOf(ratings, x)),
+			(LibraryBrowse.WatchlistOrder, var order) => WatchlistComparer(order), // 1.12 (B6)
+
+			_ => SortExpressionComparer<BaseItemViewModel>.Ascending(LibraryBrowse.SortKey),
+		};
+	}
+
+	/// <summary>
+	/// Nixie 1.12.3: the order of a Sort menu key a server can sort by (every key but Nixie's own), by that key alone (no tie-break); null
+	/// for Nixie's own. The grid's order (with its ties by title), and the check that a server sent a page in it.
+	/// </summary>
+	internal static SortExpressionComparer<BaseItemViewModel>? KeyComparer(ItemSortBy sortBy, SortOrder order)
+	{
+		return (sortBy, order) switch
 		{
 			// Nixie 1.3.1: by the sort name, so "The Matrix" files under M (LibraryBrowse.SortKey)
 			(ItemSortBy.Name, SortOrder.Ascending) => SortExpressionComparer<BaseItemViewModel>.Ascending(LibraryBrowse.SortKey),
@@ -182,15 +561,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 			(ItemSortBy.PremiereDate, SortOrder.Descending) => SortExpressionComparer<BaseItemViewModel>.Descending(x => x.PremiereDate ?? new DateTimeOffset()),
 			(ItemSortBy.Runtime, SortOrder.Descending) => SortExpressionComparer<BaseItemViewModel>.Descending(x => x.RunTimeTicks ?? 0),
 
-			// 1.12 (silo, B4): the user's stars, the rated titles first either way (lowest first starts with the lowest rated, not the
-			// hundreds not rated), the rest by title
-			// (the ratings read once a sort: a comparison reads no session)
-			(LibraryBrowse.MyRating, var order) when MyRatings?.Now() is { } ratings => order == SortOrder.Descending
-				? SortExpressionComparer<BaseItemViewModel>.Ascending(x => Unrated(ratings, x)).ThenByDescending(x => RatingOf(ratings, x))
-				: SortExpressionComparer<BaseItemViewModel>.Ascending(x => Unrated(ratings, x)).ThenByAscending(x => RatingOf(ratings, x)),
-			(LibraryBrowse.WatchlistOrder, var order) => WatchlistComparer(order), // 1.12 (B6)
-
-			_ => SortExpressionComparer<BaseItemViewModel>.Ascending(LibraryBrowse.SortKey),
+			_ => null,
 		};
 	}
 
@@ -444,8 +815,72 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 		{
 			_pendingPlace = null;
 			LateFocus = false; // a jump made before the page took the late place's request is the user's, focused as ever
+			_arrivalWaits = false; // 1.12.3: the user took over: the first card isn't given the keyboard after the read
 		}
 	}
+
+	// ---- Nixie 1.12.3 (the review's Major: a kept sort on a big library opened on a grid that shuffled for a minute) -----------------
+
+	/// <summary>
+	/// The library opened anew in a sort its pages don't come in (Nixie's own keys, a key the server doesn't sort by): its first card
+	/// gets the keyboard once every page is in (<see cref="ArriveAfterRead"/>), not while titles still land above it.
+	/// </summary>
+	private bool _arrivalWaits;
+
+	/// <summary>Whether the arrival's focus waits for every page now (tests).</summary>
+	internal bool ArrivalWaits => _arrivalWaits;
+
+	/// <summary>The order a load asks the pages in: the sort shown, where the server sorts by its key; else by title.</summary>
+	private LibraryOrder AskedOrder() =>
+		!InPlaylistOrder && (SortBy, Order) != (ItemSortBy.Name, SortOrder.Ascending) && JellyfinClient.SortsLibraryBy(SortBy) ? new LibraryOrder(SortBy, Order) : LibraryOrder.ByTitle;
+
+	/// <summary>
+	/// Whether the pages come in the order shown, so a later page's titles go after the first screen's: asked in it, and the first page
+	/// is in it by its key (a server that ignored the sort sends the title order: Silo's Jellyfin layer for Critic rating). By title it
+	/// always is (the server's sort names and the app's differ in small ways, never a whole screen).
+	/// </summary>
+	private bool PagesInOrder(LibraryOrder asked)
+	{
+		if (InPlaylistOrder || asked != new LibraryOrder(SortBy, Order))
+		{
+			return false;
+		}
+
+		if (SortBy == ItemSortBy.Name || KeyComparer(SortBy, Order) is not { } key)
+		{
+			return SortBy == ItemSortBy.Name;
+		}
+
+		for (var i = 1; i < _all.Count; i++)
+		{
+			if (key.Compare(_all[i - 1], _all[i]) > 0)
+			{
+				_logger?.LogInformation("Library {Library}: the server sent the first page out of the order {Order} (title {Index} of {Count}): its pages are sorted here, and the first card takes the keyboard once they're all in",
+					_library?.Name, asked, i, _all.Count);
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	/// <summary>Every page is in (or the read stopped): the first card gets the keyboard the arrival held back, unless the user moved meanwhile.</summary>
+	private void ArriveAfterRead()
+	{
+		if (!_arrivalWaits || IsSorting || _unfolded > 0)
+		{
+			return; // (1.12.5: an order on its way, or titles still to fold in: once it lands)
+		}
+
+		_arrivalWaits = false;
+		if (_all.Count > 0 && _shown.Count > 0 && FocusRequest < 0)
+		{
+			ArrivalFocus = true;
+			LateFocus = true; // the keyboard elsewhere (the toolbar, the search box) stays there: the grid only goes to its top
+			ShowIndex(0, fromLoad: true);
+		}
+	}
+	// end 1.12.3
 
 	/// <summary>The title of a place still coming is in: the grid goes as far down as it was, and the card gets the focus.</summary>
 	private void PlaceArrived()
@@ -502,9 +937,12 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 			IsLoadingMore = false;
 			LoadStopped = true;
 			UpdateBrowse();
+			ArriveAfterRead(); // 1.12.3
+			FoldLater(); // 1.12.5: the titles still to fold in, at once
 			return;
 		}
 
+		await FoldedAsync(loading); // 1.12.5
 		if (ReferenceEquals(_loading, loading))
 		{
 			RestRead(reader);
@@ -522,6 +960,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 		Recount();
 		UpdateBrowse();
 		LoadNixiePresets(); // 1.6 colpage
+		ArriveAfterRead(); // 1.12.3: the first card, now that none lands above it
 	}
 
 	private void FiltersChanged()
@@ -551,6 +990,42 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 		}
 
 		UnwatchedCount = items.Count(x => x.UserData?.Played != true && Filter.Matches(x, FilterGroup.Unwatched));
+		(_counted, _countedFacets, _countedFilter, _countedUnder) = (items.Count, Facets, Filter, Filter.Applied()); // 1.12.5
+		TitlesCounted += items.Count;
+	}
+
+	// Nixie 1.12.5 (the 35 s freeze after a sort on a 191,000-title server): the counts cover the first _counted titles of _all,
+	// under these facets and filters
+	private int _counted;
+	private IReadOnlyList<FilterFacet>? _countedFacets;
+	private LibraryFilter? _countedFilter;
+	private IReadOnlyList<AppliedFilter> _countedUnder = [];
+
+	/// <summary>Nixie 1.12.5: how many titles the Filter menu's counts went through, all told (the tests' measure of the window's work).</summary>
+	internal long TitlesCounted { get; private set; }
+
+	/// <summary>
+	/// Nixie 1.12.5: the titles in since the last count added to the counts (a page, a fold), the filters as they were: each page counted
+	/// every title again, 100 to 350 ms on the window at 190,000 titles. Anything else changed since (the filters, the Filter menu's
+	/// lists, titles gone): every title again.
+	/// </summary>
+	private void CountAdded()
+	{
+		if (_counted > _all.Count || !ReferenceEquals(_countedFacets, Facets) || !ReferenceEquals(_countedFilter, Filter) || !Filter.Applied().SequenceEqual(_countedUnder))
+		{
+			Recount();
+			return;
+		}
+
+		var added = _all.GetRange(_counted, _all.Count - _counted);
+		foreach (var facet in Facets)
+		{
+			facet.CountMore(added, Filter);
+		}
+
+		UnwatchedCount += added.Count(x => x.UserData?.Played != true && Filter.Matches(x, FilterGroup.Unwatched));
+		_counted = _all.Count;
+		TitlesCounted += added.Count;
 	}
 
 	// ---- Nixie 1.4.0 (item 13): the A to Z in one shape, the letter in view, where the view is ----------------------------
@@ -666,6 +1141,43 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 		Art = view.Art;
 	}
 
+	// ---- 1.12.3 (the restart sweep): each library's sort, kept across restarts (LibrarySorts) ----------------------------------
+
+	// a library opened anew opens in the sort its user left it in (before its first page shows: no resort in view); a playlist in
+	// its own order. A kept key Sort doesn't offer now opens by title, and stays kept for when it is offered again
+	private void ReadSort(BaseItemDto dto)
+	{
+		if (dto.Type == BaseItemDto_Type.Playlist || dto.Id is not { } library || LibrarySorts.Read(_localSettings, JellyfinClient.BaseUrl, JellyfinClient.UserId, library) is not { } kept)
+		{
+			return;
+		}
+
+		var sortBy = SortKeys.Contains(kept.SortBy) ? kept.SortBy : ItemSortBy.Name;
+		_puttingBack = true; // (not the user's move)
+		try
+		{
+			OneOrder(() =>
+			{
+				Order = sortBy == kept.SortBy ? kept.Order : LibraryBrowse.NaturalOrder(sortBy);
+				SortBy = sortBy;
+			});
+		}
+		finally
+		{
+			_puttingBack = false;
+		}
+	}
+
+	// the user's press only (never a load's, Back's or a fallback's): the sort shown now is kept for this library
+	private void KeepSort()
+	{
+		if (!InPlaylistOrder && _library is { Id: { } library, Type: not BaseItemDto_Type.Playlist })
+		{
+			LibrarySorts.Save(_localSettings, JellyfinClient.BaseUrl, JellyfinClient.UserId, library, SortBy, Order);
+		}
+	}
+	// end 1.12.3
+
 	/// <summary>The A-Z jump: the letters the library's titles start with, while it is sorted by name (else none).</summary>
 	[ObservableProperty]
 	public partial IReadOnlyList<LetterJump> Letters { get; set; } = [];
@@ -712,9 +1224,9 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 		return _comparer is { } comparer ? [.. items.Order(comparer)] : [.. items];
 	}
 
-	private void UpdateBrowse()
+	private void UpdateBrowse(bool gridSame = false)
 	{
-		var all = _all.Count;
+		var all = _all.Count - _unfolded; // 1.12.5: the titles in the grid's order (those still to fold in are said with their fold)
 		var shown = TotalCount;
 		var kind = _library?.CollectionType;
 		// Nixie 1.4.1: while the rest loads, or after it stopped, the counts say how many of the server's count are in
@@ -745,6 +1257,12 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 		// (Nixie 1.4.1: from the grid's own list, which is the library filtered and in the sort's order: no second sort)
 		var byName = SortBy == ItemSortBy.Name && !InPlaylistOrder;
 		LetterRow = all == 0 || shown == 0 ? LetterRowMode.None : byName && shown >= LibraryBrowse.LettersFrom ? LetterRowMode.Letters : LetterRowMode.Directions;
+		if (IsSorting || gridSame)
+		{
+			ShowingFrom(Math.Min(_firstShown, Math.Max(0, _items?.Count - 1 ?? 0)));
+			return; // 1.12.5: the grid is as it was (an order on its way, a page to fold in): its letters come with it
+		}
+
 		var letters = byName && all > 0 ? LibraryBrowse.Letters(_shown.Select(LibraryBrowse.SortKey)) : [];
 		if (!letters.SequenceEqual(Letters))
 		{
@@ -870,8 +1388,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 		_puttingBack = true;
 		try
 		{
-			SortBy = Offered(place.SortBy); // 1.12 (silo, B4): "My rating" only while it's offered
-			Order = SortBy == place.SortBy ? place.Order : LibraryBrowse.NaturalOrder(SortBy);
+			PutBackSort(place);
 			Replace(Filter.Genres, place.Genres);
 			Replace(Filter.Tags, place.Tags);
 			Replace(Filter.Years, place.Years);
@@ -899,6 +1416,25 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 		if (index >= 0)
 		{
 			ShowIndex(index, fromLoad: true);
+		}
+	}
+
+	// the place's sort ("My rating" only while it's offered: 1.12, silo, B4); 1.12.3: before the first page too, so the pages are asked in it
+	private void PutBackSort(LibraryPlace place)
+	{
+		var was = _puttingBack;
+		_puttingBack = true;
+		try
+		{
+			OneOrder(() =>
+			{
+				SortBy = Offered(place.SortBy);
+				Order = SortBy == place.SortBy ? place.Order : LibraryBrowse.NaturalOrder(SortBy);
+			});
+		}
+		finally
+		{
+			_puttingBack = was;
 		}
 	}
 
@@ -991,7 +1527,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 	/// and ratings newest and highest first; Date added opened oldest first); the key in use picked again turns the direction.
 	/// </summary>
 	[RelayCommand]
-	public void UpdateSortBy(ItemSortBy sortBy)
+	public void UpdateSortBy(ItemSortBy sortBy) => OneOrder(() =>
 	{
 		sortBy = Offered(sortBy); // 1.12 (silo, B4)
 		var again = sortBy == SortBy && !InPlaylistOrder;
@@ -1004,22 +1540,24 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 
 		Order = LibraryBrowse.NaturalOrder(sortBy);
 		SortBy = sortBy;
-	}
+		KeepSort(); // 1.12.3
+	});
 
 	/// <summary>Cinematic's presets: a key and a direction at once (no turn for the key in use).</summary>
-	public void SetSort(ItemSortBy sortBy, SortOrder order)
+	public void SetSort(ItemSortBy sortBy, SortOrder order) => OneOrder(() =>
 	{
 		InPlaylistOrder = false;
 		Order = order;
 		SortBy = sortBy;
-	}
+	});
 
 	[RelayCommand]
-	public void UpdateSortOrder(SortOrder order)
+	public void UpdateSortOrder(SortOrder order) => OneOrder(() =>
 	{
 		InPlaylistOrder = false;
 		Order = order;
-	}
+		KeepSort(); // 1.12.3 (the direction button, the letter row's directions, the Sort menu's key picked again)
+	});
 
 
 	public Task OnNavigatedFrom()
@@ -1028,6 +1566,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 		// Nixie 1.4.1: the rest of a big library is not asked for once the page is left
 		_visit++; // Nixie 1.7.5: and a read on that Back started does not start after it
 		_loading?.Cancel();
+		_arrivalWaits = false; // 1.12.3: the page was left: Back puts its place back
 		StopPresets(); // 1.6 colpage (review Major 4): the presets source's Changed let go
 		StopWatchlist(); // 1.12 (B6)
 		return Task.CompletedTask;
@@ -1055,6 +1594,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 	public Task Returned(object parameter, bool stale)
 	{
 		ComingBack = false;
+		_arrivalWaits = false; // 1.12.3
 		_lastJump = null; // a run of the same letter typed on the last visit starts over
 		Listen(PresetSource);
 		ListenToWatchlist(); // 1.12 (B6)
@@ -1174,6 +1714,18 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 		_library = dto;
 		ReadView();
 		_firstShown = 0;
+		_arrivalWaits = false; // 1.12.3
+		// 1.12.3 (the review's Major): the sort before the first page, so the pages are asked in it: Back's or R's (its place), else the
+		// one kept for the library. Back's place is put back whole after the first page (PutBack), as ever
+		var place = (ComingBack || ReloadedInPlace?.Invoke() == true) && dto.Id is { } placed ? LibraryPlaces.Recall(JellyfinClient.UserId, placed) : null;
+		if (place is null || dto.Type == BaseItemDto_Type.Playlist)
+		{
+			ReadSort(dto);
+		}
+		else
+		{
+			PutBackSort(place);
+		}
 
 		try
 		{
@@ -1181,7 +1733,8 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 			// it (one round trip late); they are made from the items themselves. Nixie 1.4.1: a library comes a page at a time
 			// (LibraryPageReader): the first page shows at once, the rest follows (ReadRestAsync); a playlist is one request
 			var playlist = dto.Type == BaseItemDto_Type.Playlist && dto.Id is not null;
-			var reader = playlist ? null : new LibraryPageReader(JellyfinClient, dto) { Log = _logger };
+			var asked = AskedOrder(); // 1.12.3: the pages in the sort shown, where the server sorts by it
+			var reader = playlist ? null : new LibraryPageReader(JellyfinClient, dto) { Log = _logger, Order = asked };
 			_reader = reader; // 1.7.5
 			var first = playlist ? (await JellyfinClient.GetPlaylistItems(dto.Id!.Value))?.Items : await reader!.ReadFirstAsync(cancellationToken);
 			cancellationToken.ThrowIfCancellationRequested();
@@ -1200,13 +1753,18 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 			// a Retry starts from what the server has now
 			_byId.Clear();
 			_all.Clear();
+			StopSorting(); // 1.12.5: an order on its way, or one kept, was the old titles'
+			_ordered = null;
+			_unfolded = 0;
+			_folds = 0;
 			Add(first);
+			var inOrder = playlist || reader is { IsDone: true } || PagesInOrder(asked); // 1.12.3 (before the sort shows them)
 			Show();
 			// from the first page while the rest loads (their counts follow each page), from every title once all are in
 			Facets = FilterFacet.From(first, Filter);
 
 			var cameBack = false;
-			if ((ComingBack || ReloadedInPlace?.Invoke() == true) && dto.Id is { } library && LibraryPlaces.Recall(JellyfinClient.UserId, library) is { } place)
+			if (place is not null)
 			{
 				ComingBack = false;
 				cameBack = true;
@@ -1245,11 +1803,20 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 				cancellationToken.ThrowIfCancellationRequested();
 			}
 
-			// Nixie 1.4.0 (the UX review's X8, item 4): a library opened anew gives its first poster the focus (Back: the one left)
+			// Nixie 1.4.0 (the UX review's X8, item 4): a library opened anew gives its first poster the focus (Back: the one left).
+			// 1.12.3: at once when the pages come in the order shown; else once they're all in (newer titles would land above it)
 			if (!cameBack && _all.Count > 0 && FocusRequest < 0)
 			{
-				ArrivalFocus = true;
-				ShowIndex(0, fromLoad: true);
+				if (inOrder || reader is not { IsDone: false, HasFailed: false })
+				{
+					ArrivalFocus = true;
+					ShowIndex(0, fromLoad: true);
+				}
+				else
+				{
+					_arrivalWaits = true;
+					_logger?.LogDebug("Library {Library}: sorted by {Sort} here (the pages come {Asked}): the first card takes the keyboard once every page is in", dto.Name, new LibraryOrder(SortBy, Order), asked);
+				}
 			}
 
 			if (onItsWay is not null || reader is { IsDone: false, HasFailed: false })
@@ -1342,9 +1909,16 @@ internal sealed class ShownItems : ObservableCollection<BaseItemViewModel>
 	{
 		CheckReentrancy();
 		Items.Clear();
-		foreach (var item in target)
+		if (Items is List<BaseItemViewModel> list)
 		{
-			Items.Add(item);
+			list.AddRange(target); // 1.12.5: at once (190,000 titles one by one took the window 10 to 35 ms)
+		}
+		else
+		{
+			foreach (var item in target)
+			{
+				Items.Add(item);
+			}
 		}
 
 		OnPropertyChanged(new PropertyChangedEventArgs(nameof(Count)));

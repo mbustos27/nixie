@@ -8,7 +8,11 @@
   =24x13 (rows-gate's: 13-episode seasons, 16 long names), FAKESERVER_COLLECTIONS=1 and FAKESERVER_REAL_SHAPE=1 (a season of
   24 episodes with long names, a film with a cast of 48). Pages: rows-gate's and season24 and film. "max" must be at least
   2560 x 1392 (RG_MAX_MIN): with the 2560 x 1440 monitor gone the run fails and says so (1.7.4's integration ran Cinematic
-  and Editorial at 1936 x 1048 and passed). Each row x input x size is one check in <Out>\result.json, named
+  and Editorial at 1936 x 1048 and passed). Nixie 1.12.2: run-offscreen.ps1 asks the dev build for the 2560 monitor's work area
+  (-Monitor, NIXIE_HARNESS_WORKAREA; the owner: "just simulate 2k"; 1.12.3: asked by the rows and rows190 entries' Env,
+  NIXIE_HARNESS_MONITOR, the real monitor being run-offscreen.ps1's default), so "max" has the client area 2560 x 1392 with the monitors on or off (the window 2576 x 1408 maximised
+  on the real 2560 monitor, 2576 x 1400 as the simulated one's maximise, a normal window with no top border); the
+  size it got is in result.json's display.window. Each row x input x size is one check in <Out>\result.json, named
   "rows [<size> <page>]: '<row>' <input>"; exit 0 when every one passed.
 #>
 [CmdletBinding(PositionalBinding = $false)]
@@ -54,12 +58,15 @@ foreach ($r in $rows) {
 if (-not $rows.Count) { $checks["${id}: the rows were checked"] = [ordered]@{ ok = $false; detail = "no rows174.json (rows-gate exit $code$(if ($crash) { ": $crash" }); see $(Join-Path $Out 'rows'))" } }
 # the run's own checks (sign-in, the auth form, a crash at the close) are drive.ps1's: in its result.json
 $run = Join-Path $Out "rows\$Theme\result.json"
+$display = $null
 if (Test-Path $run) {
     $r = Get-Content $run -Raw -Encoding utf8 | ConvertFrom-Json
     foreach ($p in $r.checks.PSObject.Properties) { if ($p.Name -notlike 'rows174 *' -and -not $p.Value.ok) { $checks["${id}: $($p.Name)"] = [ordered]@{ ok = $false; detail = "$($p.Value.detail)" } } }
+    # Nixie 1.12.2: the run's monitors and the size its window opened at (run-gate.ps1 says it beside the job's result)
+    $display = $r.display
 }
 $failed = @($checks.Keys | Where-Object { -not $checks[$_].ok })
-[IO.File]::WriteAllText((Join-Path $Out 'result.json'), ([ordered]@{ checks = $checks; failed = $failed } | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
+[IO.File]::WriteAllText((Join-Path $Out 'result.json'), ([ordered]@{ checks = $checks; failed = $failed; display = $display } | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
 Write-Host ("{0} ({1}): {2}/{3} checks passed" -f $id, $Theme, ($checks.Count - $failed.Count), $checks.Count)
 if ($failed.Count -or $code -ne 0) { exit 1 }
 exit 0

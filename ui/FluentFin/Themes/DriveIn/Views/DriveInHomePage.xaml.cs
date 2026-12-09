@@ -43,6 +43,10 @@ public sealed partial class DriveInHomePage : Page
 		// (NavigationService.KeptWhole)
 		NavigationCacheMode = Microsoft.UI.Xaml.Navigation.NavigationCacheMode.Enabled;
 		TopBar.SetExtendsUnder(this, true);
+		// Nixie 1.12.3 (rows, step 5): the lot's screen is Home's hero, its sign beside it (HeroKeys): Up held from the rows ended
+		// on the screen's Play with the page part way down, and Down from there only scrolled the page
+		HeroKeys.Attach(Screen);
+		HeroKeys.Attach(Sign, HeroDown.WithinFirst);
 		_compact = ReadCompact();
 		_noticeSlot = new HomeNoticeSlot(NoticePanel, UndoButton, NoticeCloseButton, Undo);
 		ShowNotice(ViewModel.Notice);
@@ -489,7 +493,7 @@ public sealed partial class DriveInHomePage : Page
 	private async Task Undo()
 	{
 		var item = ViewModel.Notice?.Card; // 1.12 (silo, B8): a hidden show's card is on either row
-		var keeps = KeepsKeyboard(); // 1.12 (m2): from the notice, or from the rows and the sign (Ctrl+Z, Y)
+		var keeps = KeepsKeyboard(); // 1.12 (m2): from the notice, or from the rows and the sign (Ctrl+Z, X)
 		var undo = ViewModel.UndoRemoval();
 		if (item is not null && keeps)
 		{

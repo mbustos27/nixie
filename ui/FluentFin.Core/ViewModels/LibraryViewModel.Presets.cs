@@ -111,6 +111,7 @@ public partial class LibraryViewModel
 			return;
 		}
 
+		var sortWas = (SortBy, Order, InPlaylistOrder); // 1.12.3
 		switch (preset.Kind)
 		{
 			case LibraryPresetKind.All:
@@ -149,6 +150,11 @@ public partial class LibraryViewModel
 				}
 
 				break;
+		}
+
+		if (sortWas != (SortBy, Order, InPlaylistOrder))
+		{
+			KeepSort(); // 1.12.3: Recently added on or off is a sort the user picked
 		}
 
 		UpdatePresets();

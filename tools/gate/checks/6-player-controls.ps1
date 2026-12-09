@@ -3,7 +3,7 @@
 # seek, a held key, a theme switch and a fade cut short (1.7.4's friend's bug), the bars are drawn whole or not at all, never
 # faint: Play/Pause's accent fill and the title's white as PrintWindow has them (composition included) beside UI Automation;
 # hidden, a click where Play/Pause was reaches the video; shown, they span the player. Windowed at the friend's 1906 x 1016
-# and at each of the gate's sizes (GATE_SIZES: 1280 x 720 to 2560 x 1392), a live resize, maximise and restore, and a move to
+# and at each of the gate's sizes (GATE_SIZES: 1280 x 720 to max, the display's size), a live resize, maximize and restore, and a move to
 # each other monitor: the bars fill the video area and the picture is centred and fills its side (no black band).
 #   run-gate.ps1 ... -Checks player-controls      (manifest\g4.psd1)
 #   run-offscreen.ps1 ... -Script season,play -NoA11y -Then tools\gate\checks\6-player-controls.ps1

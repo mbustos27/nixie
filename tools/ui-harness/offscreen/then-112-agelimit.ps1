@@ -57,7 +57,7 @@ function Al-CheckRow([string]$When, [string[]]$Under, [string[]]$Over) {
 
 $alRefused = $env:AL_LIMITS -eq 'refused'
 $alCase = if ($alRefused) { 'limits not read' } else { 'PG' }
-$alStart = Get-Epoch
+$alStart = Get-Mark   # 1.12.2: counted by the fake's arrival number, not the PC's clock
 Say "age limit: signed in natively as '$($env:SN_PROFILE)', its limits $(if ($alRefused) { 'refused from after the row check' } else { 'read' })"
 
 # ---- 0. the guard (BH-170-q1): the app's outside requests go to the fake server, never to Trakt; else nothing more is done ---
@@ -89,7 +89,7 @@ if ($alRefused) {
 Open-Nav 'Collections'
 $alTile = Wait-Until { Find-Ui -Name 'Trending films, made by Nixie, trending, ' -Contains -OffscreenToo } -Seconds 90 -PollMs 300
 Check "age limit [$alCase]: the Collections page has the Trending films tile (Trakt's list, with titles the library doesn't have)" ([bool]$alTile) $(if ($alTile) { $alTile.Current.Name } else { 'none' })
-$alOpenedAt = Get-Epoch
+$alOpenedAt = Get-Mark
 $alPage = $false
 if ($alTile) {
     Say "trending tile ($(Invoke-Element $alTile))"
@@ -131,7 +131,7 @@ if ($alRefused) {
     $alSpare = (Al-State).watchlist_spare
     if (-not $alSpare) { Check 'age limit [limits not read]: the fake names a spare film rated PG or under' $false 'none' }
     else {
-        $alMarkedAt = Get-Epoch
+        $alMarkedAt = Get-Mark
         $alMarked = Invoke-Server '/__harness/silo-native' 'POST' @{ mark = @{ content_id = [string]$alSpare.content_id; watchlist = $true; profile = 'prof-kids' } }
         Say "put on in Silo's own app: $([string]$alSpare.name) ($([string]$alSpare.rating)); told $($alMarked.done.mark.told) socket(s)"
         $alReread = Wait-Until { @(Get-Requests $alMarkedAt | Where-Object { $_.route -eq 'native-watchlist' }).Count -ge 1 } -Seconds 25 -PollMs 400

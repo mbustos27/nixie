@@ -189,6 +189,29 @@ $seen = @($partsRuns | ForEach-Object { $_.'fixture-parts: the parts it was give
 T 'a part selector set in the caller''s shell is left out of the jobs; -JobEnv gives one' ($seen[0] -eq "parts ''" -and $seen[1] -eq "parts 'bsN'") ($seen -join ' / ')
 T 'Windows'' own variables (SystemRoot, LOCALAPPDATA, USERPROFILE) still reach every job' (@($partsRuns | Where-Object { $_."fixture-parts: Windows' own variables reach it".ok }).Count -eq 2) ''
 
+# 12b. (devlogs, the review's Minor) the app's log level is each check's own: NIXIE_LOG_LEVEL on this PC (the owner's has it
+# for the user, which the blanking above leaves alone; here also in this process) never reaches a job unless its entry's Env
+# or -JobEnv sets it. Without the fix this fails on a PC with it set for the user, as the owner's is
+$levels = Write-Manifest 'levels' "@{ Checks = @( @{ Id = 'fixture-level'; $fixture; Themes = @('Classic') }, @{ Id = 'fixture-level-env'; $fixture; Themes = @('Classic'); Env = @{ NIXIE_LOG_LEVEL = 'verbose' } } ) }"
+$levelSaved = @($env:NIXIE_LOG_LEVEL, $env:SEAGLASS_LOG_LEVEL)
+$env:NIXIE_LOG_LEVEL = 'debug'; $env:SEAGLASS_LOG_LEVEL = 'debug'
+try {
+    $levelRun = Invoke-Gate @('-ManifestDir', $levels, '-Exe', (Join-Path $devDir 'Nixie.exe'), '-Out', (Join-Path $Out 'levels-a'), '-Python', $Python)
+    $null = Invoke-Gate @('-ManifestDir', $levels, '-Exe', (Join-Path $devDir 'Nixie.exe'), '-Out', (Join-Path $Out 'levels-b'), '-Python', $Python, '-Checks', 'fixture-level', '-JobEnv', 'NIXIE_LOG_LEVEL=info')
+}
+finally {
+    foreach ($p in @(@('NIXIE_LOG_LEVEL', $levelSaved[0]), @('SEAGLASS_LOG_LEVEL', $levelSaved[1]))) {
+        if ($null -eq $p[1]) { Remove-Item "Env:$($p[0])" -ErrorAction SilentlyContinue } else { Set-Item "Env:$($p[0])" $p[1] }
+    }
+}
+$levelSeen = @(foreach ($r in @(@('levels-a', 'fixture-level'), @('levels-a', 'fixture-level-env'), @('levels-b', 'fixture-level'))) {
+        $j = Join-Path $Out "$($r[0])\runs\$($r[1])\Classic\result.json"
+        if (Test-Path $j) { (Get-Content $j -Raw | ConvertFrom-Json).checks."$($r[1]): the log level it was given".detail } else { 'no result' }
+    })
+T 'NIXIE_LOG_LEVEL (and SEAGLASS_LOG_LEVEL) set on this PC never reaches a job; an entry''s Env or -JobEnv gives one' (
+    $levelSeen[0] -eq "log level '' ''" -and $levelSeen[1] -eq "log level 'verbose' ''" -and $levelSeen[2] -eq "log level 'info' ''" -and
+    $levelRun.Text -match "the app's log level is each check's own") ($levelSeen -join ' / ')
+
 # 13. (the review's Minor) drive.ps1's Check: a later PASS of a name never replaces its FAIL (the function itself, run here)
 $dAst = [System.Management.Automation.Language.Parser]::ParseFile([IO.Path]::GetFullPath($Drive), [ref]$tokens, [ref]$errors)
 $checkFn = $dAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Check' }, $true) | Select-Object -First 1
@@ -334,6 +357,20 @@ $lkGot = if ($lkFns[1] -and $lkFns[2]) {   # (an older script has no Lk-Logs: it
 T 'leak check: its "[leak]" lines come from every log since Nixie started (the midnight rollover), none from before' (
     $lkGot.Count -eq 2 -and $lkGot[0] -eq 3 -and $lkGot[1] -eq 'CollectionPage 1, HomePage 1') "navigations $($lkGot[0]) (want 3), last line '$($lkGot[1])'"
 
+# devlogs (2026-12-06): a detailed run (every harness run: --data-dir) ends each line of the app's log with " {Class tN}"; the
+# readers that compare a line's end drop it first (sign-out, leak, CK-Log and its users such as the gate's trailer check)
+$dlFn = Get-FunctionText $BackScript 'Bk-SignOutLetGo'
+$dlSo = if ($dlFn) { & { . ([scriptblock]::Create($dlFn)); @(Bk-SignOutLetGo @($soLines | ForEach-Object { "$_ {NavigationService t1}" })) } } else { @() }
+$dlData = Join-Path $Out 'detailed-logs'
+New-Item -ItemType Directory -Force (Join-Path $dlData 'Logs') | Out-Null
+$dlStamp = (Get-Date).AddMinutes(1).ToString('yyyy-MM-dd HH:mm:ss.fff zzz')
+[IO.File]::WriteAllText((Join-Path $dlData 'Logs\log20261206.txt'), ("$dlStamp [DBG] [nav] HomePage (null, New) {App t1}`r`n" +
+    "$dlStamp [INF] [leak] live pages: CollectionPage 1, HomePage 1 {LeakWatch t1}`r`n$dlStamp [INF] [trailer] theatre closed {TrailerTheatre t1}`r`n"))
+$dlLk = & { $DataDir = $dlData; $script:ui = [pscustomobject]@{ StartTime = (Get-Date).AddMinutes(-10) }; foreach ($f in @($lkFns | Where-Object { $_ })) { . ([scriptblock]::Create($f)) }; Lk-LastLine }
+$dlCk = @(& { $DataDir = $dlData; . ([scriptblock]::Create((Get-FunctionText (Join-Path $repo 'tools\ui-harness\offscreen\chord-keys.ps1') 'CK-Log'))); CK-Log 0 '^\[trailer\] ' })
+T 'detailed logs: a line''s " {Class tN}" never reaches a reader (sign-out, leak, CK-Log)' (
+    $dlSo.Count -eq 2 -and $dlSo[0] -like '*the shell went' -and $dlLk -eq 'CollectionPage 1, HomePage 1' -and $dlCk.Count -eq 1 -and $dlCk[0] -eq '[trailer] theatre closed') "sign-out $($dlSo.Count) (want 2), leak '$dlLk', CK-Log '$($dlCk -join ' | ')'"
+
 # 27. (1.8.1, BH-181-M1) drive.ps1's end of run: a line in the app's log of an exception that reached XAML's last handler, or of
 # a failed index read, stamped after the run began, fails the run; one before it doesn't; a gate check that expects one by
 # name (AppLogExpected) passes its own line and no other. The first start's settings race passed 18 of collections' 28 checks
@@ -389,6 +426,74 @@ $m3Then = @(Get-ChildItem (Join-Path $repo 'tools\gate\manifest') -Filter '*.psd
 # 1.9 (the ui stream): and every then-19x-*.ps1; 1.12: and every then-112-*.ps1 (then-114-* is Seaglass 1.1.4's, not 1.14's)
 $m3Missing = @(Get-ChildItem (Join-Path $repo 'tools\ui-harness\offscreen') -Filter 'then-1*.ps1' | Where-Object { $_.Name -match '^then-(1[89]\d|112)-' -and $m3Then -notcontains "tools\ui-harness\offscreen\$($_.Name)" } | ForEach-Object { $_.Name })
 T 'every then-18x, then-19x and then-112 check is in a gate manifest (release or nightly)' ($m3Missing.Count -eq 0) "not in one: $($m3Missing -join ', ')"
+
+# 1.12.2 (KNOWN-ISSUES, 1.12's gate items): request counts by the fake's arrival number, not the PC's clock. 1.12.0's silo112-hide in
+# Editorial counted 2 requests where 1 was wanted: Windows stepped the clock back 1.92 s between the hide's PUT and its Undo, so the PUT's
+# time was after the Undo's start. drive.ps1's Get-Requests counts by "n" after a mark (Get-Mark), and the hide's checks take marks
+$rmLog = Join-Path $Out 'requests-mark\requests.jsonl'
+New-Item -ItemType Directory -Force (Split-Path $rmLog) | Out-Null
+$rmLines = @(
+    '{"t": 1000.0, "n": 1, "method": "GET", "path": "/api/v2/home/sections", "route": "native-home", "status": 200}',
+    '{"t": 1010.0, "n": 2, "method": "PUT", "path": "/api/v2/home/dismissals/next_up/x", "route": "native-dismissal", "status": 204}',
+    '{"t": 1010.5, "n": 3, "method": "GET", "path": "/__harness/mark", "route": null, "status": 200}',
+    '{"t": 1008.6, "n": 4, "method": "DELETE", "path": "/api/v2/home/dismissals/next_up/x", "route": "native-dismissal", "status": 204}')
+[IO.File]::WriteAllText($rmLog, ($rmLines -join "`n") + "`n", [Text.UTF8Encoding]::new($false))
+$rmFns = @('Get-Requests', 'Get-Mark', 'Test-Mark' | ForEach-Object { Get-FunctionText $Drive $_ }) +
+    @('S111-Requests', 'S111-Wait' | ForEach-Object { Get-FunctionText (Join-Path $repo 'tools\gate\checks\silo111-common.ps1') $_ })
+$rmGot = & {
+    $requestLog = $rmLog
+    function Invoke-Server([string]$Path) { if ($Path -eq '/__harness/mark') { [pscustomobject]@{ n = 3 } } }
+    function Get-Epoch { 1008.5 }   # the PC's clock, stepped back 2 s after the hide's PUT (t 1010.0)
+    function Wait-Until([scriptblock]$Block, [int]$Seconds, [int]$PollMs) { & $Block }
+    foreach ($f in $rmFns) { if ($f) { . ([scriptblock]::Create($f)) } }
+    try {
+        $mark = Get-Mark
+        [pscustomobject]@{
+            ByMark = @(S111-Requests 'native-dismissal' $mark); ByClock = @(S111-Requests 'native-dismissal' (Get-Epoch))
+            Waited = S111-Wait 'native-dismissal' $mark 1; All = @(Get-Requests); Mark = $mark; Error = ''
+        }
+    }
+    catch { [pscustomobject]@{ ByMark = @(); ByClock = @(); Waited = $null; All = @(); Mark = $null; Error = "$_" } }
+}
+T 'drive.ps1: after a mark, the hide''s Undo counts 1 request (its DELETE) though the clock stepped back; by the clock it counted 2' (
+    $rmFns.Count -eq 5 -and @($rmFns | Where-Object { -not $_ }).Count -eq 0 -and -not $rmGot.Error -and
+    $rmGot.ByMark.Count -eq 1 -and $rmGot.ByMark[0].method -eq 'DELETE' -and $rmGot.Waited.method -eq 'DELETE' -and
+    $rmGot.ByClock.Count -eq 2 -and $rmGot.All.Count -eq 4 -and $rmGot.Mark.N -eq 3 -and $rmGot.Mark.T -eq 1008.5) `
+    ("by mark {0}, by clock {1}, all {2}; {3}" -f @($rmGot.ByMark).Count, @($rmGot.ByClock).Count, @($rmGot.All).Count, $rmGot.Error)
+# and the silo checks that count requests after an action take marks: the hide, its Undo, the gamepad's and the two notices' (Sx-HideCase,
+# Sx-HidePad, Sx-TwoNotices) and Sx-Undone, whose $Since is no [double] (a mark would not pass)
+$rmNative = Join-Path $repo 'tools\gate\checks\8-silo111-native.ps1'
+$rmClock = @('Sx-HideCase', 'Sx-HidePad', 'Sx-TwoNotices', 'Sx-Undone' | Where-Object {
+    $rmText = Get-FunctionText $rmNative $_
+    -not $rmText -or $rmText -match '\[double\]\$Since' -or ($rmText -match '\$sx(At|UAt|ZAt|YAt) = Get-Epoch') -or ($_ -ne 'Sx-Undone' -and $rmText -notmatch 'Get-Mark') })
+T 'the silo hide''s request counts take marks, not the PC''s clock' ($rmClock.Count -eq 0) "by the clock: $($rmClock -join ', ')"
+
+# 1.12.2 review: the app's outside requests (TMDb, Trakt and the others: "Nixie/<v> (<contact>)", the fake's outside:, tmdb: and
+# trakt: routes in a run) are 'outside', never the app asking its server; with them as 'ui', back's Bk-Asked counted them, so
+# "R still asks the server" could pass on one alone and the Forward cell (0 wanted) fail on one. A Silo picture is the app's
+# ('ui') but no ask of a page's either
+$orLog = Join-Path $Out 'requests-origin\requests.jsonl'
+New-Item -ItemType Directory -Force (Split-Path $orLog) | Out-Null
+$orUa = 'Nixie/1.12.2 (https://example.invalid/nixie)'
+$orLines = @(
+    '{"t": 100.0, "n": 1, "method": "GET", "path": "/Users/u/Items", "route": "items", "status": 200, "ua": "kiota-dotnet/1.0"}',
+    ('{"t": 100.1, "n": 2, "method": "GET", "path": "/3/trending/movie/week", "route": "tmdb:trending movie p1", "status": 200, "ua": "' + $orUa + '"}'),
+    ('{"t": 100.2, "n": 3, "method": "GET", "path": "/movies/trending", "route": "trakt:trending", "status": 200, "ua": "' + $orUa + '"}'),
+    ('{"t": 100.3, "n": 4, "method": "GET", "path": "/api/v1/media", "route": "outside:intro", "status": 200, "ua": "' + $orUa + '"}'),
+    ('{"t": 100.4, "n": 5, "method": "GET", "path": "/api/v2/artwork/fake/items/x/poster/w500", "route": "native-artwork", "status": 200, "ua": "' + $orUa + '"}'),
+    ('{"t": 100.5, "n": 6, "method": "GET", "path": "/t/p/w500/x.jpg", "route": "outside-art", "status": 200, "ua": "' + $orUa + '"}'),
+    '{"t": 100.6, "n": 7, "method": "POST", "path": "/Sessions/Playing/Progress", "route": "report-progress", "status": 204, "ua": "Nixie/1.12.2"}')
+[IO.File]::WriteAllText($orLog, ($orLines -join "`n") + "`n", [Text.UTF8Encoding]::new($false))
+$orFns = @(@('Get-Requests', 'Test-Mark', 'Get-Origin' | ForEach-Object { Get-FunctionText $Drive $_ }) + @(Get-FunctionText $BackScript 'Bk-Asked'))
+$orGot = & {
+    $requestLog = $orLog
+    foreach ($f in $orFns) { if ($f) { . ([scriptblock]::Create($f)) } }
+    try { [pscustomobject]@{ Origins = (@(Get-Requests 0 | ForEach-Object { Get-Origin $_ }) -join ','); Asked = Bk-Asked 0; Error = '' } }
+    catch { [pscustomobject]@{ Origins = ''; Asked = $null; Error = "$_" } }
+}
+T 'drive.ps1: the app''s TMDb, Trakt and other outside requests are ''outside'', its Silo pictures ''ui''; back''s Bk-Asked counts neither' (
+    @($orFns | Where-Object { -not $_ }).Count -eq 0 -and -not $orGot.Error -and $orGot.Origins -eq 'ui,outside,outside,outside,ui,ui,backend' -and
+    $orGot.Asked.Count -eq 1 -and @($orGot.Asked.Paths)[0] -eq '/Users/u/Items') ("origins {0}; Bk-Asked {1}: {2}; {3}" -f $orGot.Origins, $orGot.Asked.Count, (@($orGot.Asked.Paths) -join ' '), $orGot.Error)
 
 Write-Host ("--- test_gate: {0}" -f $(if ($failures) { "$failures failed" } else { 'all passed' }))
 if ($failures) { exit 1 }

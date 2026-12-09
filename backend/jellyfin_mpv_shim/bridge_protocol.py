@@ -45,11 +45,15 @@ INTERNAL = "internal"
 # 1.6 player: the server will not convert the video for this account
 # (set_quality; BRIDGE.md section 2)
 NOT_ALLOWED = "not_allowed"
+# 1.12.3 play: the stream stayed silent after the reopens (an ``error``
+# event only, never fatal; BRIDGE.md section 5 ``reconnecting``)
+STREAM_LOST = "stream_lost"
 
 ERROR_CODES = frozenset({
     NOT_CONNECTED, BAD_ARGS, UNKNOWN_CMD, AUTH_FAILED, SERVER_UNREACHABLE,
     MPV_FAILED, MPV_NOT_FOUND, NO_PLAYBACK, WINDOW_LOCKED, INTERNAL,
     NOT_ALLOWED,  # 1.6 player
+    STREAM_LOST,  # 1.12.3 play
 })
 
 
@@ -481,7 +485,25 @@ def validate_play(args):
         "subtitleStreamIndex": get_int(args, "subtitleStreamIndex",
                                        default=None, minimum=-1,
                                        nullable=True),
+        # 1.12.3 play: the profile's Subtitles mode (BRIDGE.md section 4,
+        # "Kept track choices"): a short name, compared only
+        "subtitleMode": _subtitle_mode(args),
     }
+
+
+#: 1.12.3 play: the longest Subtitles mode name ``play`` takes.
+_MAX_MODE = 32
+
+
+def _subtitle_mode(args):
+    mode = get_str(args, "subtitleMode", required=False, nullable=True)
+    if mode is None:
+        return None
+    mode = mode.strip()
+    if not mode or len(mode) > _MAX_MODE or not mode.isalnum():
+        raise _bad("subtitleMode must be the profile's Subtitles mode (a "
+                   "name of up to %d letters)" % _MAX_MODE)
+    return mode
 
 
 #: fluentfin-mpv player controls: an ``attached`` window's pipe name, without
@@ -736,7 +758,60 @@ _MIN_SECRET = 6
 
 _REDACTED = "REDACTED"
 
+# fluentfin-mpv (devlogs, 2026-12-06; the review's Major): mpv's
+# ``http-header-fields`` as its ``v`` level echoes it (``Set property:
+# http-header-fields=["X-Stream-Key: ..."]``, ``Setting option
+# 'http-header-fields' = '...'``): a Silo plan's stream headers, a server's
+# Authorization. Only the names are kept; nothing of a value is.
+_HEADER_FIELDS = re.compile(
+    r'(?i)(http[-_]header[-_]fields["\']?\s*[:=]\s*)([^\r\n]*)')
+_HEADER_NAME = re.compile(r'^\s*[\[(]?\s*["\']?\s*([A-Za-z][A-Za-z0-9-]*)\s*:')
+
+
+def _header_names_only(match):
+    names = []
+    for part in match.group(2).split(","):
+        found = _HEADER_NAME.match(part)
+        if found:
+            names.append("%s: %s" % (found.group(1), _REDACTED))
+    return "%s[%s]" % (match.group(1), ", ".join(names))
+
+
+#: A URL's whole query, in a line of mpv's own (`RedactingFormatter`): what
+#: mpv opens can be signed in any parameter (``sig=``, ``exp=``, a CDN's).
+_URL_QUERY = re.compile(
+    r'(?i)\b([a-z][a-z0-9+.-]*://[^\s\'"?#<>\]]*)\?[^\s\'"<>\]]*')
+
+#: A header line of FFmpeg's (``ffmpeg: X-Stream-Key: ...``), which mpv's
+#: ``debug`` level (a user's own ``mpv_log_level``) prints per request; also
+#: after the formatter's own ``time [level] mpv:`` start.
+_FFMPEG_HEADER = re.compile(
+    r'(?<![\w/.-])(ffmpeg(?:/[\w-]+)?:\s*([A-Za-z][A-Za-z0-9-]*):\s*)(\S.*)$',
+    re.MULTILINE)
+
+#: devlogs (the stall watch): FFmpeg's network protocols, the name its own
+#: lines start with (``ffmpeg: https: Will reconnect at 52428800 in 0
+#: second(s)``), and what they say of a broken transfer: a retry's byte
+#: offset, a premature end, an HTTP error, a reset. Kept whole (a URL's query
+#: still masked): a stall's cause is in them, and no header reads so.
+_FFMPEG_PROTOCOLS = frozenset(
+    ("http", "https", "tcp", "tls", "hls", "crypto", "httpproxy"))
+_FFMPEG_SAID = re.compile(
+    r"(?:Will reconnect at \d|Failed to reconnect at \d|"
+    r"Stream ends prematurely at \d|HTTP error \d|Opening '|Connection to |"
+    r"IO error|Error in the pull function)")
+
+
+def _ffmpeg_header(match):
+    if (match.group(2).lower() in _FFMPEG_PROTOCOLS
+            and _FFMPEG_SAID.match(match.group(3))):
+        return match.group(0)
+    return match.group(1) + _REDACTED
+# end fluentfin-mpv (devlogs)
+
 _PATTERNS = (
+    # devlogs: mpv's http-header-fields, the names only (before the rest)
+    (_HEADER_FIELDS, _header_names_only),
     # Quoted key/value pairs: JSON ("accessToken": "x"), a dict repr
     # ('X-Emby-Token': 'x'), with escaped quotes inside the value allowed.
     (re.compile(r'(?i)(["\']?(?:access_?token|x-emby-token|'
@@ -809,10 +884,27 @@ def redact(text):
 
 class RedactingFormatter(logging.Formatter):
     """Formats the whole record -- message, arguments, traceback -- and only
-    then redacts, so no field can carry a token past it."""
+    then redacts, so no field can carry a token past it. devlogs: a line of
+    mpv's own (the ``mpv`` logger) also loses every URL's query and FFmpeg's
+    header values, whatever their names."""
 
     def format(self, record):
-        return redact(super().format(record))
+        text = super().format(record)
+        if record.name == "mpv" or record.name.startswith("mpv."):
+            text = redact_mpv(text)
+        return redact(text)
+
+
+def redact_mpv(text):
+    """devlogs: one of mpv's log lines with every URL's query and every
+    header value of FFmpeg's masked (then `redact` as for any line)."""
+    try:
+        text = _URL_QUERY.sub(lambda m: "%s?%s" % (m.group(1), _REDACTED),
+                              str(text))
+        text = _FFMPEG_HEADER.sub(_ffmpeg_header, text)
+        return redact(text)
+    except Exception:
+        return "<unloggable>"
 
 
 # ---------------------------------------------------------------------------

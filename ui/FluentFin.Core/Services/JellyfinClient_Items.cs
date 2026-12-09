@@ -49,16 +49,41 @@ public partial class JellyfinClient
 	/// </summary>
 	internal static readonly ItemFields[] LibraryFields = [ItemFields.DateCreated, ItemFields.Overview, ItemFields.Tags, ItemFields.Genres, ItemFields.SortName];
 
-	public async Task<BaseItemDtoQueryResult?> GetLibraryItems(BaseItemDto library, int startIndex, int limit, bool withTotal = false, CancellationToken cancellationToken = default)
+	public Task<BaseItemDtoQueryResult?> GetLibraryItems(BaseItemDto library, int startIndex, int limit, bool withTotal = false, CancellationToken cancellationToken = default) =>
+		GetLibraryItems(library, LibraryOrder.ByTitle, startIndex, limit, withTotal, cancellationToken);
+
+	// ---- Nixie 1.12.3 (the review's Major): a library's pages in the sort it shows ----------------------------------------------------
+
+	/// <summary>The Sort menu's keys Jellyfin sorts by itself (all but Nixie's own: My rating, the watchlist's order).</summary>
+	public static bool JellyfinSorts(ItemSortBy sortBy) => sortBy is ItemSortBy.Name or ItemSortBy.SortName or ItemSortBy.DateCreated or ItemSortBy.PremiereDate
+		or ItemSortBy.CommunityRating or ItemSortBy.CriticRating or ItemSortBy.DatePlayed or ItemSortBy.PlayCount or ItemSortBy.Runtime;
+
+	public bool SortsLibraryBy(ItemSortBy sortBy) => JellyfinSorts(sortBy);
+
+	/// <summary>
+	/// The request's keys and their directions for <paramref name="order"/>: its key first, then the sort name and the year A to Z (ties
+	/// in one order from page to page, as the library page breaks them: by title); by title for a key Jellyfin doesn't sort by.
+	/// </summary>
+	public static (ItemSortBy[] SortBy, SortOrder[] Order) JellyfinOrder(LibraryOrder order)
+	{
+		if (order.SortBy is ItemSortBy.Name or ItemSortBy.SortName || !JellyfinSorts(order.SortBy))
+		{
+			// the year after the sort name, so titles with one sort name keep one order from page to page
+			return ([ItemSortBy.SortName, ItemSortBy.ProductionYear], [JellyfinSorts(order.SortBy) ? order.Order : SortOrder.Ascending, SortOrder.Ascending]);
+		}
+
+		return ([order.SortBy, ItemSortBy.SortName, ItemSortBy.ProductionYear], [order.Order, SortOrder.Ascending, SortOrder.Ascending]);
+	}
+
+	public async Task<BaseItemDtoQueryResult?> GetLibraryItems(BaseItemDto library, LibraryOrder order, int startIndex, int limit, bool withTotal = false, CancellationToken cancellationToken = default)
 	{
 		try
 		{
 			return await _jellyfinApiClient.Items.GetAsync(x =>
 			{
 				var query = x.QueryParameters;
-				// the year after the sort name, so titles with one sort name keep one order from page to page
-				query.SortBy = [ItemSortBy.SortName, ItemSortBy.ProductionYear];
-				query.SortOrder = [SortOrder.Ascending, SortOrder.Ascending];
+				// 1.12.3: in the order asked (by title: the sort name, then the year, as before)
+				(query.SortBy, query.SortOrder) = JellyfinOrder(order);
 				query.Fields = LibraryFields;
 				query.ImageTypeLimit = 1;
 				query.EnableImageTypes = [ImageType.Primary, ImageType.Backdrop, ImageType.Banner, ImageType.Thumb];

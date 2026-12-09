@@ -37,7 +37,8 @@ public partial class App : Application
 {
 	public IHost Host { get; private set; } = null!;
 
-	private bool _isClosing;
+	// 1.12.3: the one close, the window's or an app's end alone (the review of wip/1122-small, Minor 6: was a flag here)
+	private readonly Services.AppCloseOnce _close = new();
 
 	/// <summary>
 	/// Nixie 1.7.3: the app is closing (its window hidden, then closed): what follows a page or the window going away (the
@@ -101,6 +102,13 @@ public partial class App : Application
 		}
 	}
 
+	/// <summary>devlogs (2026-12-06): a Debug build (run-dev.ps1's): its log is detailed (<see cref="NixieLogLevel.For"/>).</summary>
+#if DEBUG
+	internal const bool IsDebugBuild = true;
+#else
+	internal const bool IsDebugBuild = false;
+#endif
+
 	/// <summary>Nixie: the title of the error box a failed start shows.</summary>
 	internal const string CouldNotStart = Core.AppIdentity.Name + " could not start";
 
@@ -155,10 +163,12 @@ public partial class App : Application
 		.UseContentRoot(AppContext.BaseDirectory)
 		.ConfigureServices((context, services) =>
 		{
-			Log.Logger = new LoggerConfiguration()
-				.Enrich.FromLogContext()
-				.WriteTo.File(new RedactingLogFormatter(), knownFolders.LogFile, Serilog.Events.LogEventLevel.Debug, rollingInterval: RollingInterval.Day) // Nixie 1.2.0: no token in the log
-				.CreateLogger();
+			// devlogs (2026-12-06): this run's level, decided once (NIXIE_LOG_LEVEL in any build, the Detailed logs switch, a dev
+			// build, a data folder of its own), and the log made at it (NixieLogging; Nixie 1.2.0: no token in the log)
+			var logDetail = new LogDetail(Environment.GetEnvironmentVariable, IsDebugBuild, knownFolders.IsCustom,
+				NixieLogLevel.ReadSwitch(Path.Combine(knownFolders.ApplicationData, Core.KnownFolders.SettingsFileName)));
+			services.AddSingleton(logDetail);
+			Log.Logger = NixieLogging.CreateLogger(knownFolders.LogFile, logDetail);
 			if (migrationNote is not null)
 			{
 				Log.Information("{Note}", migrationNote);
@@ -176,7 +186,7 @@ public partial class App : Application
 			services.AddSingleton<IMpvBackendLauncher, WindowsMpvBackendLauncher>();
 			// fluentfin-mpv player controls: or into an mpv inside FluentFin, attached to by the backend (Settings, Player controls)
 			services.AddSingleton(sp => new MpvCompositionVideo(sp.GetRequiredService<ILogger<MpvCompositionVideo>>(),
-				(sp.GetRequiredService<IMpvBackendLauncher>() as WindowsMpvBackendLauncher)?.ConfigDirectory));
+				(sp.GetRequiredService<IMpvBackendLauncher>() as WindowsMpvBackendLauncher)?.ConfigDirectory) { LogDetail = logDetail }); // devlogs: mpv's own level
 			services.AddSingleton<IMpvVideoSurface, MpvVideoSurfaceChoice>();
 			services.AddSingleton<IMpvBackend, MpvBackendHost>();
 			// 1.11 (silo, S6): on a native Silo sign-in the backend's server requests come to the UI (docs/BRIDGE.md §7); its playback is
@@ -429,11 +439,32 @@ public partial class App : Application
 		e.Handled = true;
 	}
 
+	/// <summary>
+	/// devlogs (2026-12-06): the run's header, first in the log (<see cref="Core.RunHeader"/>): the version and build, the log level and
+	/// why, Windows, the display and the themes. Never a path, server or name; never stops the start.
+	/// </summary>
+	private void WriteRunHeader()
+	{
+		var log = GetService<ILogger<App>>();
+		try
+		{
+			log.LogInformation("{Header}", Core.RunHeader.Line(AppVersion.Current, IsDebugBuild, AppVersion.IsReleasePackage, GetService<LogDetail>().Current,
+				GetService<Core.KnownFolders>().IsCustom, Environment.OSVersion.Version, Services.RunFacts.Display(MainWindow),
+				GetService<ThemeService>().Chosen.ToString(), $"{RequestedTheme}, glass {GetService<ISettings>().Glass}"));
+		}
+		catch (Exception ex)
+		{
+			log.LogWarning(ex, "[run] the run's header could not be written");
+		}
+	}
+
 	protected async override void OnLaunched(LaunchActivatedEventArgs args)
 	{
 		try
 		{
 			PerfLog.Startup(GetService<ILogger<App>>(), "launched");
+			WriteRunHeader(); // devlogs (2026-12-06)
+			Core.Services.ServerRequestLog.Log = GetService<ILoggerFactory>().CreateLogger("ServerRequest"); // devlogs: each server request, in a detailed log
 			// 1.8.1 (the review of BH-175-m4): which device the server sees this window as (0: the copy's own), and how long the
 			// claim took (a window started during the copy's last close waits for its slot)
 			var slotLog = GetService<ILogger<App>>();
@@ -505,6 +536,10 @@ public partial class App : Application
 			FluentFin.Controls.UndoToast.Listen();
 
 			MainWindow.AppWindow.Closing += AppWindow_Closing;
+			// 1.12.3 logs: Windows ending the session (a shutdown, a restart, a sign-out) mid-play: the stop and its place first, once
+			// 1.12.3 (the logs review's Minor 1): an installer's Restart Manager (an app's end alone) then gets the app closed, the window's way
+			Services.SessionEndWatch.Start(MainWindow, () => CloseReportsOnce.RunAsync(), GetService<ILogger<App>>(),
+				closeApp: () => MainWindow.DispatcherQueue.TryEnqueue(CloseForSessionEnd));
 			Services.BackgroundPauseWatch.Start(MainWindow, GetService<ILogger<App>>()); // 1.9 (stream text, rule 5): standby, display off, minimised
 
 			// a hung mpv window would freeze our input too (the queues of the two processes are attached)
@@ -530,7 +565,14 @@ public partial class App : Application
 			GlassTheme.Attach((FrameworkElement)MainWindow.Content);
 			// 1.7.5 (fx3): the last things done in the window, said with the crash trail's lines (kinds only, no titles)
 			Services.UiTrail.Attach(MainWindow.Content);
-			GetService<INavigationService>().Navigated += (_, e) => Services.UiTrail.NotePage(e.SourcePageType);
+			Services.UiTrail.Log = GetService<ILoggerFactory>().CreateLogger("UiInput"); // devlogs: and each input that acts, in a detailed log
+			GetService<INavigationService>().Navigated += (_, e) => Services.UiTrail.NotePage(e.SourcePageType, e.Parameter); // 1.12.3: and its item's kind
+			// devlogs: each page shown, by its type and its parameter's (never the parameter: an id, a title)
+			var navigationLog = GetService<ILogger<INavigationService>>();
+			GetService<INavigationService>().Navigated += (_, e) =>
+				navigationLog.LogDebug("[nav] {Page} ({Parameter}, {Mode})", e.SourcePageType?.Name ?? "none", e.Parameter?.GetType().Name ?? "no parameter", e.NavigationMode.ToString());
+			// devlogs (the owner: "freezing randomly"): the UI thread watched in every run; a wait of a second or more is said
+			Services.FreezeWatchHost.Start(MainWindow, GetService<ILoggerFactory>().CreateLogger("FreezeWatch"), GetService<IMpvBackend>());
 			NixieTheme.Attach();
 			TitleTint.Attach();
 
@@ -567,14 +609,63 @@ public partial class App : Application
 
 	private async void AppWindow_Closing(AppWindow sender, AppWindowClosingEventArgs args)
 	{
-		if (_isClosing)
+		if (_close.IsClosing)
 		{
 			return;
 		}
 
+		// Nixie 1.12.3 (the window hunt's W-M1): its size, place, maximised state and monitor kept for the next start, while it shows
+		Services.WindowPlacementKeeper.SaveNow();
+
 		// the process exits as soon as the window closes, so finish reporting first and close again afterwards
 		args.Cancel = true;
-		_isClosing = true;
+		if (_close.Start(() => CloseAsync(sender)) is { } closing)
+		{
+			await closing;
+		}
+	}
+
+	/// <summary>
+	/// 1.12.3 (the logs review's Minor 1): Windows' Restart Manager (an installer replacing Nixie's files) sent <c>WM_ENDSESSION</c> with
+	/// <c>ENDSESSION_CLOSEAPP</c>. The session goes on, so nothing ends the process: Nixie closes as its window's close does (the stop
+	/// that message ran is the same one, done already). Queued behind the message, on the window's thread.
+	/// </summary>
+	private async void CloseForSessionEnd()
+	{
+		if (_close.Start(() => CloseAsync(MainWindow.AppWindow)) is { } closing)
+		{
+			await closing;
+		}
+	}
+
+	/// <summary>
+	/// Nixie 1.12.5: a close the app asks for itself ("Restart to update", UpdateNoticeService.CloseForUpdate) runs the window's
+	/// own clean close, as the close button does. Window.Close() never raises AppWindow.Closing (only a close the system asks
+	/// for does): the restart skipped all of it, so a film playing lost its Stopped report (the server never heard where it
+	/// stopped), and the teardown, not marked as closing, crashed (0xC000027B). On the UI thread; once (a second call does nothing).
+	/// The 1.12.5 merge: the one close of 1.12.3's <see cref="Services.AppCloseOnce"/> (shared with the window's own close and
+	/// Restart Manager's), after the window's place is kept, as AppWindow_Closing does (1.12.3's W-M1).
+	/// </summary>
+	public static void CloseCleanly()
+	{
+		if (Current is App app && !app._close.IsClosing)
+		{
+			Services.WindowPlacementKeeper.SaveNow();
+			app.CloseForApp();
+		}
+	}
+
+	private async void CloseForApp()
+	{
+		if (_close.Start(() => CloseAsync(MainWindow.AppWindow)) is { } closing)
+		{
+			await closing;
+		}
+	}
+
+	// the one close (AppCloseOnce runs it once)
+	private async Task CloseAsync(AppWindow sender)
+	{
 		IsClosing = true;
 		s_closing.Start();
 		var log = GetService<ILogger<App>>();
@@ -589,15 +680,8 @@ public partial class App : Application
 
 		try
 		{
-			// fluentfin-mpv (startup-perf): no pre-warm of the mpv backend from now on; one in flight gives way to the close
-			GetService<MpvPrewarm>().Cancel($"{Core.AppIdentity.Name} is closing");
-
-			// fluentfin-mpv: upstream's stop report (bounded: a hung server must not keep a hidden FluentFin alive) and, side by
-			// side, the mpv backend's shutdown and any crash report FluentFin is sending for it. Before the window goes, so the
-			// backend's mpv window is gone before ours is destroyed.
-			// 1.11 (silo, S10): and a native Silo sign-in's plays still open after the backend's stop, stopped (bounded) before the app goes
-			var silo = GetService<Core.Services.SiloClient>();
-			await CloseSequence.RunAsync(GetService<IJellyfinClient>(), GetService<MpvPlaybackService>(), log, stopSiloPlays: () => silo.StopPlaysAsync());
+			// 1.12.3 logs: once, with Windows ending the session if that asked first (SessionEndWatch)
+			await CloseReportsOnce.RunAsync();
 			log.LogInformation("[close] the reports and the backend: done after {Ms} ms", s_closing.ElapsedMilliseconds);
 			// fluentfin-mpv player controls: the in-process mpv after the backend that used it (bounded)
 			GetService<MpvCompositionVideo>().Dispose();
@@ -635,6 +719,27 @@ public partial class App : Application
 			log.LogInformation("[close] the window: closed after {Ms} ms", s_closing.ElapsedMilliseconds);
 		}
 	}
+
+	/// <summary>
+	/// The close's stop: what plays stopped and reported, once (docs/BRIDGE.md §3, "Windows ending the session"), whoever asks first:
+	/// the window's close or Windows ending the session (<see cref="Services.SessionEndWatch"/>). On the thread pool (the session's end
+	/// holds the UI thread while it waits).
+	/// </summary>
+	private static CloseReports CloseReportsOnce => s_closeReports ??= new CloseReports(async () =>
+	{
+		var log = GetService<ILogger<App>>();
+		// fluentfin-mpv (startup-perf): no pre-warm of the mpv backend from now on; one in flight gives way to the close
+		GetService<MpvPrewarm>().Cancel($"{Core.AppIdentity.Name} is closing");
+
+		// fluentfin-mpv: upstream's stop report (bounded: a hung server must not keep a hidden FluentFin alive) and, side by
+		// side, the mpv backend's shutdown and any crash report FluentFin is sending for it. Before the window goes, so the
+		// backend's mpv window is gone before ours is destroyed.
+		// 1.11 (silo, S10): and a native Silo sign-in's plays still open after the backend's stop, stopped (bounded) before the app goes
+		var silo = GetService<Core.Services.SiloClient>();
+		await CloseSequence.RunAsync(GetService<IJellyfinClient>(), GetService<MpvPlaybackService>(), log, stopSiloPlays: () => silo.StopPlaysAsync());
+	});
+
+	private static CloseReports? s_closeReports; // UI thread only (the close and the session's end both run there)
 
 	/// <summary>
 	/// 1.7.5 (g4): the window's close, watched (<see cref="Services.CloseWatch"/>): the page it closes on, the window's Closed

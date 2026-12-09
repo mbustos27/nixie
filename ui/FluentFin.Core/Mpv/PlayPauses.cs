@@ -95,6 +95,40 @@ public static class PressClock
 	}
 }
 
+/// <summary>Nixie 1.12.5: what pressed on the player (a double tap's box is not a double click's: <see cref="DoublePressBox"/>).</summary>
+public enum PressDevice
+{
+	Mouse,
+	Touch,
+	Pen,
+}
+
+/// <summary>
+/// Nixie 1.12.5 (1.12.4's review, Minor): the box, in pixels, around a first press that a second one must land in to make a double
+/// click or a double tap. The mouse's is the system's double-click rectangle (<c>SM_CXDOUBLECLK</c> by <c>SM_CYDOUBLECLK</c>, 4 by 4
+/// pixels by default). Neither Win32 nor WinUI gives a double tap's: <c>GetSystemMetrics</c> has the mouse's only, and WinUI's
+/// UISettings a double-click time and no box. A finger or a pen comes down a few pixels from where it came down before, so a tap's
+/// box is one touch target, the smallest Windows' touch guidance asks for (40 by 40 effective pixels, about 7.5 mm), at the
+/// window's scale, and never smaller than the mouse's. The double-click time is the same for all.
+/// </summary>
+public static class DoublePressBox
+{
+	/// <summary>The touch target's side in effective pixels (DIPs at 100 %).</summary>
+	public const double TouchTarget = 40;
+
+	/// <summary>The box for <paramref name="device"/>: the mouse's rectangle, or a touch target at <paramref name="scale"/>.</summary>
+	public static (double Width, double Height) For(PressDevice device, double mouseWidth, double mouseHeight, double scale)
+	{
+		if (device == PressDevice.Mouse)
+		{
+			return (mouseWidth, mouseHeight);
+		}
+
+		var target = TouchTarget * (scale > 0 ? scale : 1);
+		return (Math.Max(mouseWidth, target), Math.Max(mouseHeight, target));
+	}
+}
+
 /// <summary>
 /// Nixie 1.12.4 (hotfix): the presses of the pointer on the player, by Windows' own rule for a double click: a press within the
 /// double-click time of the one before and inside the double-click rectangle around it is that double click's second press;

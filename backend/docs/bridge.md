@@ -6,13 +6,78 @@ repository root (`../docs/BRIDGE.md` from `backend/`), protocol 1, and is
 not repeated here; this file is how the shim implements it, and what it
 switches off to do so.
 
-    <venv>\Scripts\python.exe -I -m jellyfin_mpv_shim.bridge --config-dir DIR [--log-file PATH] [--dev]
+    <venv>\Scripts\python.exe -I -m jellyfin_mpv_shim.bridge --config-dir DIR [--log-file PATH] [--log-level debug|verbose] [--dev]
 
 `--config-dir` defaults to `%LOCALAPPDATA%\FluentFinMpv\mpv-backend\`
 (`~/.config/FluentFinMpv/mpv-backend` elsewhere): its own `conf.json`,
 `mpv.conf`, `input.conf`, scripts and shader packs, never shared with a
 standalone shim or an upstream FluentFin install. `--log-file` is written
-fresh each start, in addition to stderr. `--dev` adds `play_file`.
+in addition to stderr; each start moves the last one to `.1` (up to `.5`,
+`keep_earlier_logs`: the current file first, the older ones only if that
+worked), or appends when another backend still has it open, and one run's
+file takes only WARNING and up from 45 MB and nothing from 50 MB
+(`CappedFileHandler`). `--log-level` (a detailed UI log; never read from the
+environment) puts the file at DEBUG and asks mpv for `v`, never `debug`
+(FFmpeg's request headers), through `_apply_log_detail`, never saved to
+`conf.json`; the `mpv` logger's lines lose every URL's query and header
+value (`RedactingFormatter`, `redact_mpv`); stderr keeps
+the user's level, and `QUIET_LOGGERS` keeps the apiclient's headers and
+bodies and urllib3's query strings out. FFmpeg's own lines of a broken
+transfer (`ffmpeg: https: Will reconnect at N ...`, a premature end, an HTTP
+error) keep their byte offset; any other `ffmpeg: Name: value` line loses its
+value. `--dev` adds `play_file`.
+
+Every run watches playback (`playback_stalls`, attached to each mpv the
+player builds, the in-process one over its pipe too): time-pos still for 2 s
+or more while playing (not paused, not seeking, past the start) is a
+`[stall]` Warning naming its kind (waiting on the stream, a stuck picture, a
+decoder or output hang), the cache's facts and the play's stream warnings
+(counted from the last play's end, so a retry while the file opens is in
+it), once more at 15 s, and an Information line when it moves again, with
+what was done in the minute after. A seek not finished after 15 s is a
+stall too (mpv keeps `seeking` on until playback restarts; measured: a seek
+during a silence waited all of it), its end said when playback restarts. A
+look that came late (a sleep, a slow answer) or a fast speed may move
+time-pos by up to the time passed times the speed; after a gap of 4 s the
+2 s start again. Only the external backend (jsonipc) is
+watched: a read from the watch's thread racing python-mpv's terminate()
+would crash the standalone shim. It only logs, with one exception (1.12.3
+play, BRIDGE.md section 5 `reconnecting`): waiting on the stream with no
+bytes coming in for 10 s -- `raw-input-rate` 0, or the same as at the
+last look with `fw-bytes` not growing (libmpv's curl keeps its last rate
+in a silence); a rate that moves is a live link, never silent (a slow one
+bringing a big 4K keyframe grows no forward cache until it is whole) --
+and for a stuck seek also 30 s from the seek (`SEEK_SILENT_S`: a seek on a
+transcode restarts the server's encoder), the watch asks the bridge
+(`on_silent`, `Bridge._stream_silent`) to reopen the item where it is,
+keeping its tracks (`restart_playback` on the play worker, as a track change
+on a transcode). The bridge answers `ASKED`, `BUSY` (a `play` waiting or
+opening, a restart negotiating, or its last reopen still queued or
+running: the watch asks again 5 s later and counts none) or nothing to
+reopen. A reopen whose file has not moved 20 s after it loaded is silent
+again (the wait is armed again at the reopen's file-loaded even if the old
+file moved meanwhile: no file sits "starting" unwatched). After 3 in a row
+it gives up (`on_give_up`: the `stream_lost` error) until 60 s of playing
+since the last reopen (short rebuffers between included) or another start
+that is no restart (`WATCH.new_viewing` from the play hook: a `play`, a
+next, a previous, an auto-advance; the item the player names at file-loaded
+is the outgoing one for a new item, so the count never follows it). The reopen's own failure is
+`_restart_not_taken`'s, under its own words (`_change_asked` "reconnect").
+Tests: `tests/test_playback_stalls.py` ReopenTest, `tests/test_bridge_reopen.py`. Measured
+(2026-12-06): the in-process
+libmpv 0.42's curl stream never times out a connection that goes silent
+(not with `network-timeout` either), while the CI mpv's FFmpeg http
+reconnects after its 60 s `network-timeout`.
+
+A `stop` that cancels a start (Back while it opens: a `play` queued or a
+start in progress) cuts the stream mpv is opening, and its demuxer says so
+("corrupted STTS atom", "avformat_open_input() failed"). For 10 s after it,
+until the next `play` or `play_file`, those lines (warn and up from
+`ffmpeg*`, `lavf`, `mkv`, `demux*`, `stream*`, `file`, `cache`, `curl`) are
+logged at info as the cancelled start's side effect (`cancelled_start.py`,
+1.12.3); they still count for `last_mpv_error` and the stream-failure check.
+A load that fails with no stop, and mpv's player lines, keep their level.
+The UI does the same with the in-process mpv's lines.
 
 Code: `jellyfin_mpv_shim/bridge.py` (process, threads, commands),
 `bridge_protocol.py` (framing, validation, redaction, translations -- no shim
@@ -60,6 +125,16 @@ answer will not encode (`internal`), and the monitor sends each event on
 its own. A lone UTF-16 surrogate -- the server's JSON can carry one in a
 badly decoded name -- is replaced with U+FFFD by `encode_message`; an
 escaped one would be refused by System.Text.Json on the UI side.
+
+<!-- 1.12.3 logs -->
+**Windows ending the session** (BRIDGE.md section 3): `main` asks Windows,
+before it reads its input, to end this process after the other apps
+(`ask_windows_to_end_last`, `SetProcessShutdownParameters(0x100)`), and the
+UI asks to go first. So at a shutdown, a restart or a sign-out the UI's
+`shutdown` reaches a backend that is still there, and its final Stopped
+report goes as at any close. A backend Windows ends anyway exits with
+`0x40010004`; the UI then sends the open session's Stopped itself.
+<!-- end 1.12.3 logs -->
 
 **Shutdown** (`Bridge.stop`, after stdin EOF, `shutdown` or a signal)
 runs under **one deadline**, `SHUTDOWN_BUDGET` (8 s) from the request
@@ -729,6 +804,21 @@ not after: with the item before it gone, a sample in between -- the play
 session's settling pokes the monitor -- read ``idle``, and a UI leaves the
 player page on that.
 
+FluentFin MPV (Nixie 1.12.2, the black player page): so a sample can read
+``opening`` with the error already queued, and the monitor reads its sample
+(`_observe`, mpv's properties too) before it turns it into events, so the
+error can be reported in between. Either way that ``opening`` went out
+after the error, and the UI took it for a new start. `Tracker._snapshot`
+now shows a start whose own sticky error is set (`report_error`, the same
+item, not a restart or another item's start) as ``error``
+(`_failed_opening`): the state after a start's error is ``error`` at once
+(BRIDGE.md section 5). `TrackerTest.test_a_failed_start_shows_no_opening_after_its_error`.
+The same for a start that failed before the player took it: `cmd_play`'s
+job reports the item fetch's or PlaybackInfo's error, then lets go of
+``pending`` in its ``finally``; a waiting play whose current item has the
+sticky error is ``error``, not ``opening`` (`_failed_pending`).
+`TrackerTest.test_a_start_that_failed_before_the_player_shows_no_opening`.
+
 **Done with a play session: ``reported``** (BRIDGE.md sections 5 and 6;
 the UI keeps a session open until it gets one). Where each outcome comes
 from:
@@ -983,6 +1073,16 @@ the Snapper sweeps that folder as the bridge starts, ends its analysers
 (own Popen handles) when playback stops, and `Bridge.stop` and `atexit`
 close it. Nothing is read from the server for it. The four commands are in
 `bridge_skip.py`.
+
+<!-- 1.12.3 play -->
+**Kept track choices** (1.12.3, BRIDGE.md section 4; `track_choices.py`,
+docs/track-selection.md section 9). The `play` wrapper applies them to a
+play's first item (`Bridge._apply_kept`) and the `set_streams` wrapper keeps
+a pick once it took (`Bridge._keep_pick`), both under the account set at
+`connect` and the `play`'s `subtitleMode`; neither raises into the play.
+`forget_subtitle_choices` (Settings' Subtitles mode changed) forgets the
+account's subtitle choices.
+<!-- end 1.12.3 play -->
 
 <!-- 1.6 player -->
 **Quality and Playback stats** (1.6, BRIDGE.md sections 4 and 5;

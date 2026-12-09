@@ -83,9 +83,9 @@ internal interface ISiloHomeSession
 /// puts them there). Next up is Silo's own Next Up row, listed only when the profile keeps it separate; a title Continue watching shows is
 /// left out of it. The video row is the one whose <c>title_key</c> is Continue Watching's (Continue Listening and Continue Reading share its
 /// <c>section_type</c>), else the first other <c>continue_watching</c> row whose card is a video. Cards Nixie doesn't show (an audiobook, a
-/// book) are left out. A row is at most <see cref="SectionCards"/> cards, paged on (<c>catalog?source=section</c>, <c>has_more</c>) when
-/// cards left out leave it short. One line at the log's normal level per row says what was found, shown and left out (no names, no
-/// addresses). Asked together (Home asks both at once), they share the read; a write since starts a new one. A server with no home sections
+/// book) are left out. A row is at most <see cref="SectionCards"/> cards, paged on (<c>catalog?source=section</c>, <c>has_more</c>, or full at
+/// its own <c>item_limit</c>: <see cref="HoldsMore"/>) when cards left out or the section's own limit leave it short. One line at the
+/// log's normal level per row says what was found, shown and left out (no names, no addresses). Asked together (Home asks both at once), they share the read; a write since starts a new one. A server with no home sections
 /// lists Continue watching from <c>progress?status=in_progress</c> (at most <see cref="ContinueMost"/>).</item>
 /// <item><b>A series' Next up</b> is the <c>play_content_id</c> of a fresh read of the series. <b>Latest</b> is a library's catalog by
 /// <c>-added_at</c>.</item>
@@ -428,8 +428,8 @@ public sealed partial class SiloClient : IHomeDismissals
 		}
 	}
 
-	// a row's section: its cards, and more of them (has_more) while cards left out leave the row short; null when it couldn't be read. A section
-	// listed and gone at its read (the profile's Home laid out again meanwhile) is an empty row this time
+	// a row's section: its cards, and more of them (HoldsMore: has_more, or full at its own item_limit) while the row is short; null when it
+	// couldn't be read. A section listed and gone at its read (the profile's Home laid out again meanwhile) is an empty row this time
 	private async Task<List<BaseItemDto>?> ReadRowAsync(ISiloHomeSession session, string sectionId, HomeRow row, HomeRow? elsewhere)
 	{
 		try
@@ -438,7 +438,7 @@ public sealed partial class SiloClient : IHomeDismissals
 			using (var section = await HomeReadAsync(session, $"/api/v2/home/sections/{HomeJson.E(sectionId)}/items?{HomePictures}", SectionCards))
 			{
 				Add(session, section.RootElement, row, elsewhere);
-				more = HomeJson.Flag(section.RootElement, "has_more") == true;
+				more = HoldsMore(section.RootElement); // 1.12.5 (the merge): 1.12.3's own-limit rule in the hotfix's row read
 			}
 
 			if (more && !row.Full)
@@ -489,6 +489,17 @@ public sealed partial class SiloClient : IHomeDismissals
 
 	/// <summary>The most more pages of a section read for its row (the review's Minor 5: <c>has_more</c> followed).</summary>
 	public const int SectionPagesMost = 5;
+
+	/// <summary>
+	/// 1.12.3 (has_more): whether the section may hold more than it sent. <c>has_more</c> says so only when the request's
+	/// <c>item_limit</c> cut it; a section cut at its own limit (a setting on the server or the profile, 20 on some) sends no
+	/// <c>has_more</c> and a <c>total_count</c> no bigger than its cards (the QA server, 2026-12-08), so one that came back full at its
+	/// <c>item_limit</c> is read on too, as Nixie TV 1.2 does. Without it Continue watching stopped at that limit.
+	/// </summary>
+	internal static bool HoldsMore(JsonElement section) =>
+		HomeJson.Flag(section, "has_more") == true
+		|| (section.ValueKind == JsonValueKind.Object && section.TryGetProperty("item_limit", out var own) && own.ValueKind == JsonValueKind.Number
+			&& own.TryGetInt32(out var limit) && limit >= 1 && limit <= HomeJson.Items(section).Count());
 
 	// a page of a section's cards into its row, in Silo's order, each title once. 1.12.3: left out and counted: a card Nixie doesn't show (not a
 	// film or an episode: an audiobook, a book), a title the other row shows (elsewhere: Continue watching's) and those past the row's most.
@@ -565,8 +576,8 @@ public sealed partial class SiloClient : IHomeDismissals
 		}
 	}
 
-	// the rest of a section that has more than one read gives (has_more): the catalog pages it (source=section, scope=home) from where the read
-	// ended, until the row is full; what came before a page that fails stands
+	// the rest of a section that has more than one read gives (HoldsMore: has_more, or full at its own item_limit): the catalog pages it
+	// (source=section, scope=home) from where the read ended, until the row is full; what came before a page that fails stands
 	private async Task MoreOfSectionAsync(ISiloHomeSession session, string sectionId, HomeRow row, HomeRow? elsewhere)
 	{
 		var query = $"/api/v2/catalog?source=section&scope=home&section_id={HomeJson.E(sectionId)}&limit={SectionCards}&skip_total=true&{HomePictures}";

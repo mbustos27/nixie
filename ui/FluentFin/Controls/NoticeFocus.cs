@@ -13,7 +13,7 @@ namespace FluentFin.Controls;
 /// <see cref="UndoNotices"/> (Home's in each theme, and the window's UndoToast). Before, a notice could be reached by Tab or the pointer only:
 /// with a gamepad its Undo was out of reach (14 D-pad presses up or down never got there), and the hide stood.
 /// <list type="bullet">
-/// <item>In: D-pad Down (or Down) from the bottom row (<see cref="ShelfRow"/> asks <see cref="Enter"/>), or Y / Ctrl+Z without going there
+/// <item>In: D-pad Down (or Down) from the bottom row (<see cref="ShelfRow"/> asks <see cref="Enter"/>), or X / Ctrl+Z without going there (1.12.2: X; it was Y, search now)
 /// (the window's key handler).</item>
 /// <item>On it: Left and Right between Undo and Close; A, Enter or Space presses the one the keyboard is on.</item>
 /// <item>Out: Up, B or Esc back to where the keyboard came from (<see cref="Back"/>); Undo and Close send it there too as the notice goes.</item>
@@ -57,7 +57,7 @@ internal static class NoticeFocus
 	/// <summary>
 	/// A key on a notice (<paramref name="buttons"/>: its Undo when shown, then Close): the way back, Left/Right between its buttons, Down stays.
 	/// <paramref name="ownKeys"/>: the notice is in a popup of its own (UndoToast), where a key never reaches the window's handler, so Ctrl+Z
-	/// and Y are handled here, for the newest notice, as the window's handler would.
+	/// and X are handled here, for the newest notice, as the window's handler would.
 	/// </summary>
 	public static void OnKeyDown(KeyRoutedEventArgs e, bool ownKeys, params Control[] buttons)
 	{

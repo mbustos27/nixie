@@ -32,6 +32,7 @@ public sealed partial class MpvPlayerControls : UserControl
 	public MpvPlayerControls()
 	{
 		InitializeComponent();
+		HookFold(); // Nixie 1.12.3 (the window hunt's W-M2): the bar folds as the window narrows
 		Loaded += (_, _) =>
 		{
 			StartTick();
@@ -68,6 +69,7 @@ public sealed partial class MpvPlayerControls : UserControl
 		// Nixie 1.3.1: after any press of the mouse on the player, the keyboard is the player's (KeepKeyboardAfterPointer)
 		Root.AddHandler(PointerReleasedEvent, new PointerEventHandler(OnRootPointerReleased), handledEventsToo: true);
 		Root.AddHandler(PointerCaptureLostEvent, new PointerEventHandler(OnRootPointerReleased), handledEventsToo: true);
+		Root.AddHandler(PointerPressedEvent, new PointerEventHandler(OnRootPointerPressedInBackground), handledEventsToo: true); // 1.12.2 (focusclick)
 		// Nixie 1.12.4 (hotfix): every press, the controls' own too: a double click's second press never plays or pauses again
 		Root.AddHandler(PointerPressedEvent, new PointerEventHandler(OnRootPointerPressed), handledEventsToo: true);
 		Root.AddHandler(PointerCanceledEvent, new PointerEventHandler(OnRootPointerCanceled), handledEventsToo: true);
@@ -109,6 +111,7 @@ public sealed partial class MpvPlayerControls : UserControl
 			self.PlaceSkipButton();
 			self.RefreshChapters();
 			self.SettleBarsLater(); // 1.7.4: the new controls' bars, once their fade is over
+			self.QueueFold(); // Nixie 1.12.3
 		}
 
 		self.HookSkipRules(e.OldValue as MpvControlsViewModel, e.NewValue as MpvControlsViewModel); // 1.6 skip
@@ -162,6 +165,12 @@ public sealed partial class MpvPlayerControls : UserControl
 			RefreshChapters();
 		}
 
+		// Nixie 1.12.3 (the window hunt's W-M2): Previous and Next (a queue) and the stats button (Settings) change what the bar holds
+		if (e.PropertyName is nameof(MpvControlsViewModel.ShowsNext) or nameof(MpvControlsViewModel.ShowStatsButton))
+		{
+			QueueFold();
+		}
+
 		if (e.PropertyName == nameof(MpvControlsViewModel.CursorHidden))
 		{
 			UpdateCursor();
@@ -198,9 +207,11 @@ public sealed partial class MpvPlayerControls : UserControl
 			KeepKeyboardWhenBarsHide();
 		}
 		else if (XamlRoot is not null && FocusManager.GetFocusedElement(XamlRoot) is DependencyObject focused
-			&& (e.PropertyName == nameof(MpvControlsViewModel.IsSkipVisible) && Controls is { IsSkipVisible: true } && IsWithin(focused, SkipSegmentButton)
+			&& (e.PropertyName == nameof(MpvControlsViewModel.IsSkipVisible) && Controls is { IsSkipVisible: true } && IsWithin(focused, SkipGroup) // 1.12.3: its X too
 				|| e.PropertyName == nameof(MpvControlsViewModel.IsNextPromptVisible) && Controls is { IsNextPromptVisible: true } && IsWithin(focused, NextPill)
-				|| e.PropertyName == nameof(MpvControlsViewModel.IsCountingDown) && Controls is { IsCountingDown: true } && IsWithin(focused, CancelNextButton)))
+				|| e.PropertyName == nameof(MpvControlsViewModel.IsCountingDown) && Controls is { IsCountingDown: true } && IsWithin(focused, CancelNextButton)
+				// Nixie 1.12.3: "Skip this every episode?", which a gamepad reaches now, answered with the keyboard on it
+				|| e.PropertyName == nameof(MpvControlsViewModel.IsSuggestionVisible) && Controls is { IsSuggestionVisible: true } && IsWithin(focused, SkipSuggestionCard)))
 		{
 			// 1.2.0: the Next pill likewise (pressed: the next item starts, and it is not near its end)
 			// the Skip button is about to go with the focus on it (the keyboard's, or the click's): the player takes it now,
@@ -215,6 +226,46 @@ public sealed partial class MpvPlayerControls : UserControl
 	/// the bars, or from nowhere.
 	/// </summary>
 	public UIElement? KeyboardHome { get; set; }
+
+	// Nixie 1.12.2 (the review's Minor 3) ------------------------------------------------------------------------------------
+
+	private bool _covered;
+
+	/// <summary>
+	/// Set by the page: its loading screen is drawn over these controls (with Nixie's controls the video is shown under it,
+	/// at its size, until the item plays). Covered, they are disabled, so Tab and the D-pad pass them by, and out of the
+	/// accessibility tree, so Narrator meets none of them; uncovered, as before. The page uncovers them before it gives them
+	/// the keyboard.
+	/// </summary>
+	public bool Covered
+	{
+		get => _covered;
+		set
+		{
+			if (_covered == value)
+			{
+				return;
+			}
+
+			_covered = value;
+			IsEnabled = !value;
+			FrameworkElementAutomationPeer.FromElement(this)?.RaiseStructureChangedEvent(AutomationStructureChangeType.ChildrenInvalidated, null);
+		}
+	}
+
+	protected override AutomationPeer OnCreateAutomationPeer() => new PlayerPeer(this);
+
+	/// <summary>
+	/// The player as UI Automation sees it: its controls, none while the loading screen covers them. Reads its element through
+	/// <c>Owner</c> (a peer holds no element of its own: Mem181Tests).
+	/// </summary>
+	private sealed partial class PlayerPeer(MpvPlayerControls owner) : FrameworkElementAutomationPeer(owner)
+	{
+		protected override IList<AutomationPeer> GetChildrenCore() => Owner is MpvPlayerControls { Covered: true } ? [] : base.GetChildrenCore();
+
+		protected override string GetClassNameCore() => nameof(MpvPlayerControls);
+	}
+	// end 1.12.2
 
 	// -- the keyboard in the bars ----------------------------------------------------------------------------------------
 
@@ -310,8 +361,16 @@ public sealed partial class MpvPlayerControls : UserControl
 	/// Nixie 1.4.0, the user's report on 1.3.1: "we've lost the player controls overlay" ("i opened the player and then hit the
 	/// spacebar and it like locked me in keyboard only mode"): the keys worked, and moving the mouse never brought the bars back
 	/// until the player was opened again. Showing the bars on a move hung on XAML's pointer events reaching the player alone.
-	/// Now the heartbeat also reads the cursor itself: a cursor that moved over the player, with the window in front, shows the
-	/// bars, whichever element (or window) the pointer's input went to. No mode: a move always shows them, a key always works.
+	/// Now the heartbeat also reads the cursor itself: a cursor that moved over the player shows the bars, whichever element (or
+	/// window) the pointer's input went to. No mode: a move always shows them, a key always works.
+	/// <para>
+	/// Nixie 1.12.2 (focusclick; the owner: "pausing from out of focus like clicking into on the pause button"): also with another
+	/// app in front. Until then the cursor counted only while Nixie was the foreground window, so over Nixie in the background
+	/// only XAML's own pointer events could show the bars, and with them hidden the first click on Pause, the seek bar, Next,
+	/// the volume or full screen landed on the video under it (a pause, or nothing the user meant). What keeps another app's
+	/// cursor out now is the window under it: one of Nixie's (<see cref="CursorOverOurWindow"/>), not one covering the player;
+	/// and (the review) with another app in front, a held mouse button: a drag from it across the player wakes nothing.
+	/// </para>
 	/// </summary>
 	private void WakeOnCursorMove()
 	{
@@ -325,7 +384,12 @@ public sealed partial class MpvPlayerControls : UserControl
 
 		var heard = _pointerHeard;
 		_pointerHeard = false;
-		if (CursorWakes(last, at, OverPlayer(at), InFront()))
+		if (!InFront())
+		{
+			_inBackgroundAt = Environment.TickCount64;
+		}
+
+		if (CursorWakesNow(last, at, OverPlayer(at), RealCursorSystem))
 		{
 			if (!heard && !controls.ControlsVisible && !_missedLogged)
 			{
@@ -344,11 +408,128 @@ public sealed partial class MpvPlayerControls : UserControl
 	/// <summary>A move XAML missed was logged for this player.</summary>
 	private bool _missedLogged;
 
-	/// <summary>The bars show: the cursor moved since the last heartbeat, it is over the player, and the window is the one in front.</summary>
-	internal static bool CursorWakes((int X, int Y)? last, (int X, int Y) now, bool overPlayer, bool inFront) =>
-		inFront && overPlayer && last is { } before && before != now;
+	/// <summary>1.12.2 (focusclick): when a heartbeat last saw another app in front (Environment.TickCount64); 0: never.</summary>
+	private long _inBackgroundAt;
 
-	private static (int X, int Y)? CursorPosition() => GetCursorPos(out var p) ? (p.X, p.Y) : null;
+	/// <summary>A press that came with the app in the background was logged for this player.</summary>
+	private bool _backgroundPressLogged;
+
+	/// <summary>
+	/// 1.12.2 (focusclick), the evidence a hand check needs (an off-screen run can't make a real click on a window in the
+	/// background): a press on the player within a heartbeat of another app being in front is the click that brought Nixie to
+	/// the front. Once per player: where XAML put the press and the bars' state then. No line after such a click: XAML heard
+	/// no press. Whether it played or paused, the backend's log says ("&lt;- toggle_pause"). (1.12.5: renamed from
+	/// OnRootPointerPressed in the merge with 1.12.4, whose own press handler has that name.)
+	/// </summary>
+	private void OnRootPointerPressedInBackground(object sender, PointerRoutedEventArgs e)
+	{
+		if (_backgroundPressLogged || _inBackgroundAt == 0 || Environment.TickCount64 - _inBackgroundAt > 400)
+		{
+			return;
+		}
+
+		_backgroundPressLogged = true;
+		var source = e.OriginalSource as DependencyObject;
+		string Named(DependencyObject? node)
+		{
+			for (; node is not null; node = VisualTreeHelper.GetParent(node))
+			{
+				if (node is FrameworkElement { Name.Length: > 0 } named)
+				{
+					return $"{named.GetType().Name} {named.Name}";
+				}
+			}
+
+			return "nothing named";
+		}
+
+		App.GetService<ILogger<MpvPlayerControls>>().LogInformation("[player] a click with another app in front: pressed on {Element} ({Device}), the bars on it {OnBars}; overlay {State}",
+			Named(source), e.Pointer.PointerDeviceType, IsInBars(source) || (source is not null && IsWithin(source, PillRow)), OverlayState());
+	}
+
+	/// <summary>
+	/// The bars show: the cursor moved since the last heartbeat, it is over the player, and the window under it is one of the
+	/// app's (whichever app is in front: 1.12.2).
+	/// </summary>
+	internal static bool CursorWakes((int X, int Y)? last, (int X, int Y) now, bool overPlayer, bool overOurWindow) =>
+		overOurWindow && overPlayer && last is { } before && before != now;
+
+	/// <summary>
+	/// What the heartbeat reads of Windows for the cursor (<see cref="RealCursorSystem"/>; a test's own): the window under a point
+	/// is one of the app's, one of the app's windows is in front, a mouse button is held.
+	/// </summary>
+	internal sealed record CursorSystem(Func<(int X, int Y), bool> OverOurWindow, Func<bool> InFront, Func<bool> ButtonDown);
+
+	/// <summary>The heartbeat's readings: <see cref="CursorOverOurWindow"/>, <see cref="InFront"/>, <see cref="AnyMouseButtonDown"/>.</summary>
+	internal static readonly CursorSystem RealCursorSystem = new(CursorOverOurWindow, InFront, AnyMouseButtonDown);
+
+	/// <summary>
+	/// The heartbeat's whole decision (<see cref="WakeOnCursorMove"/>): <see cref="CursorWakes"/> with the window under the cursor
+	/// (1.12.2: whichever app is in front), and, with another app in front, no mouse button held (the review, 1.12.2: a drag from
+	/// another app across the player, a file from Explorer or a text selection, is not the user coming to Nixie). In front, a
+	/// held button is Nixie's own drag (the seek bar, the volume): it keeps the bars up.
+	/// </summary>
+	internal static bool CursorWakesNow((int X, int Y)? last, (int X, int Y) now, bool overPlayer, CursorSystem system) =>
+		CursorWakes(last, now, overPlayer, system.OverOurWindow(now)) && (system.InFront() || !system.ButtonDown());
+
+	/// <summary>A mouse button (left, right or middle) is held down, whichever window has the mouse.</summary>
+	private static bool AnyMouseButtonDown() =>
+		(GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0 || (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0 || (GetAsyncKeyState(VK_MBUTTON) & 0x8000) != 0;
+
+	private const int VK_LBUTTON = 0x01, VK_RBUTTON = 0x02, VK_MBUTTON = 0x04;
+
+	[System.Runtime.InteropServices.DllImport("user32.dll")]
+	private static extern short GetAsyncKeyState(int key);
+
+	/// <summary>
+	/// 1.12.2 (focusclick): the window under the cursor is one of the app's: its top-level window (a child of another process,
+	/// such as mpv's own window, counts as the window it is in) belongs to this process. Another app's window over the player,
+	/// in front or not, is not ours: its cursor wakes nothing (1.4.0 kept that out by asking for the app in front).
+	/// </summary>
+	private static bool CursorOverOurWindow((int X, int Y) at)
+	{
+		var under = WindowFromPoint(new POINT { X = at.X, Y = at.Y });
+		if (under == 0)
+		{
+			return false;
+		}
+
+		var top = GetAncestor(under, GA_ROOT);
+		return GetWindowThreadProcessId(top != 0 ? top : under, out var process) != 0 && IsOurs(process, (uint)Environment.ProcessId);
+	}
+
+	/// <summary>The harness's log (HarnessPointer's Cursor): the window under a point as <see cref="CursorOverOurWindow"/> judges it.</summary>
+	internal static string DescribeWindowAt((int X, int Y) at)
+	{
+		var under = WindowFromPoint(new POINT { X = at.X, Y = at.Y });
+		var top = under == 0 ? 0 : GetAncestor(under, GA_ROOT);
+		_ = GetWindowThreadProcessId(top != 0 ? top : under, out var process);
+		var name = new System.Text.StringBuilder(128);
+		_ = GetClassNameW(top != 0 ? top : under, name, name.Capacity);
+		return $"{name} {top:X} of process {process} ({(CursorOverOurWindow(at) ? "Nixie's" : "not Nixie's")})";
+	}
+
+	[System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+	private static extern int GetClassNameW(nint hwnd, System.Text.StringBuilder name, int count);
+
+	/// <summary>Whether a window's process (<paramref name="process"/>, 0 when it could not be read) is this one.</summary>
+	internal static bool IsOurs(uint process, uint ours) => process != 0 && process == ours;
+
+	[System.Runtime.InteropServices.DllImport("user32.dll")]
+	private static extern nint WindowFromPoint(POINT point);
+
+	[System.Runtime.InteropServices.DllImport("user32.dll")]
+	private static extern nint GetAncestor(nint hwnd, uint flags);
+
+	private const uint GA_ROOT = 2;
+
+	private static (int X, int Y)? CursorPosition() => HarnessCursorAt ?? (GetCursorPos(out var p) ? (p.X, p.Y) : null);
+
+	/// <summary>
+	/// 1.12.2 (focusclick), dev builds' harness only (HarnessPointer's Cursor): the cursor's place on the screen as the heartbeat
+	/// reads it. A private desktop has no cursor of its own (GetCursorPos reads the one the user moves); null: GetCursorPos.
+	/// </summary>
+	internal static (int X, int Y)? HarnessCursorAt { get; set; }
 
 	private static nint MainWindowHandle()
 	{
@@ -362,7 +543,8 @@ public sealed partial class MpvPlayerControls : UserControl
 		}
 	}
 
-	/// <summary>One of the app's windows is the foreground window (never wake the bars for a cursor moving over another app).</summary>
+	/// <summary>One of the app's windows is the foreground window (1.12.2: the log of a click that brings it to the front, and with
+	/// another app in front a held button wakes nothing: <see cref="CursorWakesNow"/>).</summary>
 	private static bool InFront()
 	{
 		var front = GetForegroundWindow();
@@ -469,16 +651,25 @@ public sealed partial class MpvPlayerControls : UserControl
 			return;
 		}
 
-		PressAt(point.Position, point.Timestamp);
+		PressAt(point.Position, point.Timestamp, PressDeviceOf(point.PointerDeviceType));
 	}
+
+	/// <summary>Nixie 1.12.5: the device a press came from, for its double-tap box (<see cref="DoublePressBox"/>).</summary>
+	internal static PressDevice PressDeviceOf(Microsoft.UI.Input.PointerDeviceType type) => type switch
+	{
+		Microsoft.UI.Input.PointerDeviceType.Touch => PressDevice.Touch,
+		Microsoft.UI.Input.PointerDeviceType.Pen => PressDevice.Pen,
+		_ => PressDevice.Mouse,
+	};
 
 	private void OnRootPointerCanceled(object sender, PointerRoutedEventArgs e) => PointerEnded();
 
 	/// <summary>
 	/// A press at <paramref name="at"/> (DIPs in the window) at the pointer's <paramref name="timestamp"/> (microseconds by the
-	/// docs; <see cref="PressClock"/> checks it against the app's clock).
+	/// docs; <see cref="PressClock"/> checks it against the app's clock), by <paramref name="device"/> (1.12.5: a finger's or a pen's
+	/// double tap has a bigger box than the mouse's double click).
 	/// </summary>
-	private void PressAt(Windows.Foundation.Point at, ulong timestamp)
+	private void PressAt(Windows.Foundation.Point at, ulong timestamp, PressDevice device)
 	{
 		_pointerPress = ++_pointerPresses;
 		if (Controls is not { } controls)
@@ -486,9 +677,9 @@ public sealed partial class MpvPlayerControls : UserControl
 			return;
 		}
 
-		// Windows' double-click rectangle is in pixels: the point goes to pixels too
+		// Windows' double-click rectangle is in pixels: the point goes to pixels too, and a double tap's box is scaled to them
 		var scale = XamlRoot is { RasterizationScale: > 0 } root ? root.RasterizationScale : 1;
-		controls.PointerPressed(at.X * scale, at.Y * scale, timestamp, AppMicroseconds(), GetSystemMetrics(SmCxDoubleClick), GetSystemMetrics(SmCyDoubleClick));
+		controls.PointerPressed(at.X * scale, at.Y * scale, timestamp, AppMicroseconds(), device, GetSystemMetrics(SmCxDoubleClick), GetSystemMetrics(SmCyDoubleClick), scale);
 	}
 
 	/// <summary>
@@ -516,7 +707,7 @@ public sealed partial class MpvPlayerControls : UserControl
 	private static long AppMicroseconds() => (long)(System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency * 1_000_000);
 
 	/// <summary>The harness's press (HarnessPointer, dev builds): what <see cref="OnRootPointerPressed"/> does, a microsecond pointer clock.</summary>
-	internal void HarnessPointerPressed(Windows.Foundation.Point at) => PressAt(at, (ulong)AppMicroseconds());
+	internal void HarnessPointerPressed(Windows.Foundation.Point at) => PressAt(at, (ulong)AppMicroseconds(), PressDevice.Mouse);
 
 	private const int SmCxDoubleClick = 36;
 	private const int SmCyDoubleClick = 37;
@@ -773,6 +964,7 @@ public sealed partial class MpvPlayerControls : UserControl
 	{
 		ReportBottomBar();
 		PlaceSkipButton();
+		QueueFold(); // Nixie 1.12.3: the times' and a theme's widths as drawn
 	}
 
 	// -- the Skip button's place -----------------------------------------------------------------------------------------
@@ -1230,6 +1422,135 @@ public sealed partial class MpvPlayerControls : UserControl
 
 	private void OnSkipSegmentClick(object sender, RoutedEventArgs e) => _ = Controls?.SkipSegment();
 
+	// Nixie 1.12.3: the Skip pill's X (a click, Enter or a gamepad's A on it)
+	private void OnSkipHideClick(object sender, RoutedEventArgs e) => HideSkip();
+
+	/// <summary>
+	/// Nixie 1.12.3: Esc (and a gamepad's B, which WinUI hands the page as Esc) with the keyboard on the Skip pill or its X: the pill
+	/// goes for the rest of its segment, as its X does, rather than full screen or the bars. The page asks before its own Esc
+	/// (VideoPlayerPage.OnEscape). False when the keyboard is elsewhere or no pill shows.
+	/// </summary>
+	public bool HideSkipFromKeyboard() =>
+		XamlRoot is not null && FocusManager.GetFocusedElement(XamlRoot) is DependencyObject focused && IsWithin(focused, SkipGroup) && HideSkip();
+
+	/// <summary>
+	/// Nixie 1.12.3: a gamepad's press (<paramref name="originalKey"/>) around the prompts while any shows (MpvPlayerKeys,
+	/// PlayerKeyRouter.PromptPad, one rule for all of them): Up from the player onto the prompt nearest the row's right edge, with
+	/// its focus ring; Left and Right along the row (Keep watching, Next, Skip, its X); Down to the player; A presses the one the
+	/// keyboard is on, as a click (once: a held A's repeats do nothing). True when the press was the prompts' (handled); false
+	/// when it is what it was (the router's arrow, or Space).
+	/// </summary>
+	public bool MovePromptByPad(int originalKey, PlayerFocus focus, bool repeat)
+	{
+		if (Controls is not { } controls)
+		{
+			return false;
+		}
+
+		var pills = PlayerKeyRouter.PromptRow(controls.IsCountingDown, controls.IsNextPromptVisible, controls.IsSkipVisible);
+		// Nixie 1.12.3: "Skip this every episode?" above them, a row of its own (PlayerKeyRouter.PromptsPad)
+		var card = PlayerKeyRouter.SuggestionRow(controls.IsSuggestionVisible, controls.IsNeverOffered);
+		var focused = XamlRoot is null ? null : FocusManager.GetFocusedElement(XamlRoot) as DependencyObject;
+		var at = PlayerKeyRouter.PromptPadElsewhere;
+		var onCard = false;
+		for (var i = 0; i < pills.Count && focused is not null; i++)
+		{
+			if (IsWithin(focused, PromptButton(pills[i])))
+			{
+				at = i;
+				break;
+			}
+		}
+
+		for (var i = 0; at < 0 && i < card.Count && focused is not null; i++)
+		{
+			if (IsWithin(focused, PromptButton(card[i])))
+			{
+				at = i;
+				onCard = true;
+			}
+		}
+
+		if (at < 0 && focus == PlayerFocus.Player)
+		{
+			at = PlayerKeyRouter.PromptPadPlayer;
+		}
+
+		var (toCard, move) = PlayerKeyRouter.PromptsPad(originalKey, onCard, at, card, pills, repeat);
+		var row = toCard ? card : pills;
+		switch (move.Action)
+		{
+			case PromptPadAction.Focus:
+				return PromptButton(row[move.Stop]).Focus(FocusState.Keyboard);
+			case PromptPadAction.ToPlayer:
+				Focus(FocusState.Programmatic);
+				return true;
+			case PromptPadAction.Stay:
+				return true;
+			case PromptPadAction.Press:
+				PressPrompt(row[move.Stop]);
+				return true;
+			default:
+				return false;
+		}
+	}
+
+	private Button PromptButton(PromptStop stop) => stop switch
+	{
+		PromptStop.KeepWatching => CancelNextButton,
+		PromptStop.Next => NextPill,
+		PromptStop.Skip => SkipSegmentButton,
+		PromptStop.SuggestionYes => SkipSuggestionYes,
+		PromptStop.SuggestionNotNow => SkipSuggestionNotNow,
+		PromptStop.SuggestionNever => SkipSuggestionNever,
+		_ => SkipHideButton,
+	};
+
+	// a gamepad's A on a prompt: what its click does
+	private void PressPrompt(PromptStop stop)
+	{
+		switch (stop)
+		{
+			case PromptStop.KeepWatching:
+				_ = Controls?.CancelNextCountdown();
+				break;
+			case PromptStop.Next:
+				_ = Controls?.Next();
+				break;
+			case PromptStop.Skip:
+				_ = Controls?.SkipSegment();
+				break;
+			// Nixie 1.12.3: the card's buttons, as their clicks (Save to Silo keeps its 600 ms guard: AnswerSuggestion)
+			case PromptStop.SuggestionYes:
+				_ = Controls?.AnswerSuggestion(SkipRuleWords.Yes);
+				break;
+			case PromptStop.SuggestionNotNow:
+				_ = Controls?.AnswerSuggestion(SkipRuleWords.NotNow);
+				break;
+			case PromptStop.SuggestionNever:
+				_ = Controls?.AnswerSuggestion(SkipRuleWords.Never);
+				break;
+			default:
+				HideSkip();
+				break;
+		}
+	}
+
+	private bool HideSkip()
+	{
+		var text = Controls?.SkipText;
+		if (Controls?.HideSkip() != true)
+		{
+			return false;
+		}
+
+		App.GetService<ILogger<MpvPlayerControls>>().LogInformation("[player] the viewer hid \"{Skip}\" for the rest of its part", text);
+		Announce($"{text} hidden. S still skips it.", "SkipHidden");
+		return true;
+	}
+
+	public string HideSkipName(string skipText) => MpvControlsViewModel.HideSkipNameFor(skipText);
+
 	private void OnFullScreenClick(object sender, RoutedEventArgs e) => Controls?.ToggleFullScreen();
 
 	private void OnMuteClick(object sender, RoutedEventArgs e) => _ = Controls?.ToggleMute();
@@ -1537,6 +1858,12 @@ public sealed partial class MpvPlayerControls : UserControl
 	public string MuteToolTip(bool muted) => $"{MuteName(muted)} (M)";
 
 	public string FullScreenGlyph(bool fullScreen) => fullScreen ? "\uE73F" : "\uE740";
+
+	/// <summary>
+	/// Nixie 1.12.3 (every bar icon at Previous's ink size): Full screen's arrows (E740) fill 17.5 of 20, as Previous does; Exit full
+	/// screen's (E73F) reach the em box's edges, so 18.
+	/// </summary>
+	public double FullScreenIconSize(bool fullScreen) => fullScreen ? 18 : 20;
 
 	public string FullScreenName(bool fullScreen) => fullScreen ? "Exit full screen" : "Full screen";
 

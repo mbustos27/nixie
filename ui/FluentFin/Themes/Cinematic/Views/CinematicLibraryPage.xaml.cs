@@ -1,5 +1,6 @@
 ﻿using FluentFin.Controls;
 using FluentFin.Core;
+using FluentFin.Core.Shortcuts;
 using FluentFin.Core.ViewModels;
 using FluentFin.Themes.Cinematic.Controls;
 using Jellyfin.Sdk.Generated.Models;
@@ -121,6 +122,64 @@ public sealed partial class CinematicLibraryPage : Page
 		SizeChanged += (_, _) => Layout();
 		Stage.WordsSizeChanged += (_, _) => Layout();
 		ShowTabs();
+		// Nixie 1.12.2 (the Cinematic bug hunt's F8): the D-pad (and the arrows) reach the header line: the sections, Sort, Filter, View
+		LibraryRoot.AddHandler(KeyDownEvent, new Microsoft.UI.Xaml.Input.KeyEventHandler(LibraryRoot_KeyDown), false);
+		SectionTabs.AddHandler(PreviewKeyDownEvent, new Microsoft.UI.Xaml.Input.KeyEventHandler(HeaderLine_PreviewKeyDown), false);
+		SortFilterBar.AddHandler(PreviewKeyDownEvent, new Microsoft.UI.Xaml.Input.KeyEventHandler(HeaderLine_PreviewKeyDown), false);
+	}
+
+	// ---- the header line by the D-pad (1.12.2, the Cinematic bug hunt's F8; LibraryHeaderReach) ---------------------------
+
+	/// <summary>An arrow nothing on its way took: Up from the A to Z, the filters on or the grid's top row (no A to Z), Down from the stage.</summary>
+	private void LibraryRoot_KeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+	{
+		if (e.Handled || e.OriginalSource is not DependencyObject source)
+		{
+			return;
+		}
+
+		var place = IsWithin(source, LetterRow) ? HeaderPlace.Letters
+			: IsWithin(source, AppliedFilters) ? HeaderPlace.AppliedFilters
+			: IsWithin(source, GridList) ? HeaderPlace.Grid
+			: IsWithin(source, Stage) ? HeaderPlace.Stage
+			: HeaderPlace.Elsewhere;
+		e.Handled = Reach(place, e);
+	}
+
+	/// <summary>Right from the last section (the strip would go round to the first), Left from the toolbar's first button.</summary>
+	private void HeaderLine_PreviewKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+	{
+		if (e.Handled || e.OriginalSource is not DependencyObject source)
+		{
+			return;
+		}
+
+		var place = SectionTabs.Buttons.Count > 0 && IsWithin(source, SectionTabs.Buttons[^1]) ? HeaderPlace.LastSection
+			: Microsoft.UI.Xaml.Input.FocusManager.FindFirstFocusableElement(SortFilterBar) is DependencyObject first && IsWithin(source, first) ? HeaderPlace.ToolbarFirst
+			: HeaderPlace.Elsewhere;
+		e.Handled = Reach(place, e);
+	}
+
+	private bool Reach(HeaderPlace place, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+	{
+		if (place == HeaderPlace.Elsewhere || AnyModifier())
+		{
+			return false;
+		}
+
+		var lettersShown = Microsoft.UI.Xaml.Input.FocusManager.FindFirstFocusableElement(LetterRow) is not null;
+		return LibraryHeaderReach.For(place, LibraryHeaderReach.Of((int)e.Key, (int)e.OriginalKey), lettersShown) switch
+		{
+			LibraryHeaderTarget.Sections => HeaderLine.Visibility == Visibility.Visible && SectionTabs.FocusSelected(FocusState.Keyboard),
+			LibraryHeaderTarget.Toolbar => Microsoft.UI.Xaml.Input.FocusManager.FindFirstFocusableElement(SortFilterBar) is Control first && first.Focus(FocusState.Keyboard),
+			_ => false,
+		};
+
+		static bool AnyModifier()
+		{
+			bool Down(Windows.System.VirtualKey k) => Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(k).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+			return Down(Windows.System.VirtualKey.Control) || Down(Windows.System.VirtualKey.Shift) || Down(Windows.System.VirtualKey.Menu);
+		}
 	}
 
 	public static string LineFor(BaseItemDto? dto)
@@ -153,10 +212,19 @@ public sealed partial class CinematicLibraryPage : Page
 	/// <summary>
 	/// Nixie 1.4.0 (the UX review's C-M1, item 12): the stage takes a third of the window at most (it took 61 %: 12 stills on
 	/// screen), its words under the library's name, the header line on the night ground under them; three rows of stills at
-	/// 1080. Scrolled, it is a 96 px band (the name only). The grid shows stills, posters or the list (View).
+	/// 1080. Scrolled, it is a 96 px band (the name only). The grid shows stills, posters or the list (View). 1.12.2 (F5): the
+	/// stage is its words' room (<see cref="StageRowHeight"/>), never cut to a third on a short window.
 	/// </summary>
 	/// <summary>The stage's words' height when last shown, wide and narrow (a typical title's until then).</summary>
 	private static readonly double[] s_words = [180, 168];
+
+	/// <summary>
+	/// The stage's row: from the page's top to the header line, its words under the library's name (<paramref name="top"/>) and 12 px
+	/// more; scrolled, the 96 px band. Nixie 1.12.2 (the Cinematic hunt's F5): never shorter than its words. 1.4.0 capped it at a third
+	/// of the page (a third at 1080 is more than the words need): a page under about 930 px (1280 x 720, a 1080p laptop at 150 %) cut
+	/// the row short, and the presets and the A to Z sat over the lower half of Play and More info, a click on Play landing on "All".
+	/// </summary>
+	internal static double StageRowHeight(bool band, double top, double words) => band ? 96 : Math.Max(96, Math.Round(top + words + 12));
 
 	private void Layout()
 	{
@@ -188,10 +256,10 @@ public sealed partial class CinematicLibraryPage : Page
 			words = s_words[narrow ? 1 : 0];
 		}
 
-		var stageRow = _band ? 96 : Math.Min(Math.Round(height * 0.34), top + words + 12);
-		StageRow.Height = new GridLength(Math.Max(96, stageRow));
+		var stageRow = StageRowHeight(_band, top, words); // 1.12.2 (F5)
+		StageRow.Height = new GridLength(stageRow);
 		// the art ends where the header line starts: the sections and the toolbar sit on the night ground, never on art (C-M2)
-		Stage.ArtHeight = Math.Max(96, stageRow) + 8;
+		Stage.ArtHeight = stageRow + 8;
 		TitleText.FontSize = _band ? 26 : narrow ? 34 : 40;
 		TopLine.Margin = new Thickness(side, _band ? 54 : titleY, side, 0);
 		if (_narrow != narrow || Math.Abs(_side - side) >= 1)

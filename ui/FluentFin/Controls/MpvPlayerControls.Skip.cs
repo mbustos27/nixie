@@ -90,6 +90,11 @@ public sealed partial class MpvPlayerControls
 			{
 				FlyoutBase.ShowAttachedFlyout(SkipPartsButton);
 			}
+			else if (Controls is { ControlsVisible: true } && MoreButton.IsLoaded && MoreButton.Visibility == Visibility.Visible)
+			{
+				// Nixie 1.12.3 (the window hunt's W-M2): folded into More (a narrow window), the sheet opens on More
+				SkipSheetFlyout.ShowAt(AnchorFor(SkipPartsButton));
+			}
 		});
 	}
 

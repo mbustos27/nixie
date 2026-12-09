@@ -115,6 +115,16 @@ public static class LibraryBrowse
 	/// <summary>The Filter button's words: "Filter", or "Filter (2)" with two on.</summary>
 	public static string FilterText(int active) => active > 0 ? $"Filter ({active})" : "Filter";
 
+	/// <summary>Below this window width (DIPs) the library toolbar is compact (<see cref="CompactToolbar"/>).</summary>
+	public const double CompactToolbarBelow = 720;
+
+	/// <summary>
+	/// Nixie 1.12.3 (the window hunt's W-m2): in a window under <see cref="CompactToolbarBelow"/> wide, Sort shows its icon alone
+	/// (its name and tooltip still say the order) and Filter gives up its least width, so Sort, its direction, Filter and View all
+	/// fit beside the library's title. At 500 px Filter was cut at the window's edge and View was gone, with no way to them.
+	/// </summary>
+	public static bool CompactToolbar(double windowWidth) => windowWidth > 0 && windowWidth < CompactToolbarBelow;
+
 	/// <summary>
 	/// What Narrator hears for the Filter button: "Filter (2 on)". 1.5 (the button review's L25): it starts with the words the
 	/// button shows ("Filter (2)"), so a speech user can say what they see.
@@ -284,6 +294,15 @@ public static class LibraryBrowse
 			return "#";
 		}
 
+		// Nixie 1.12.5 (the 35 s freeze after a sort on a 191,000-title server): a title that starts with an ASCII character, almost
+		// every one, without normalizing it (a string made for each title each time the A to Z or the letter tags were made); the
+		// same answer as the full way below (an ASCII character is its own decomposition)
+		var first = name.AsSpan().TrimStart()[0];
+		if (first < 0x80)
+		{
+			return first is >= 'a' and <= 'z' ? AsciiLetters[first - 'a'] : first is >= 'A' and <= 'Z' ? AsciiLetters[first - 'A'] : "#";
+		}
+
 		foreach (var rune in name.Trim().Normalize(NormalizationForm.FormD).EnumerateRunes())
 		{
 			var category = Rune.GetUnicodeCategory(rune);
@@ -319,6 +338,9 @@ public static class LibraryBrowse
 
 		return "#";
 	}
+
+	// Nixie 1.12.5: A to Z, one string each
+	private static readonly string[] AsciiLetters = [.. Enumerable.Range('A', 26).Select(c => ((char)c).ToString())];
 
 	// Latin letters with no decomposition to a base letter
 	private static readonly Dictionary<int, string> LatinFolds = new()
@@ -485,7 +507,16 @@ public sealed class FilterFacet
 	}
 
 	/// <summary>Each value's count again: the titles that have it among those the other filters on let through.</summary>
-	public void Recount(IEnumerable<BaseItemViewModel> items, LibraryFilter filter)
+	public void Recount(IEnumerable<BaseItemViewModel> items, LibraryFilter filter) => Count(items, filter, adding: false);
+
+	/// <summary>
+	/// Nixie 1.12.5: <paramref name="added"/>, titles not counted yet, added to each value's count (the filters as they were at the
+	/// last <see cref="Recount"/>). A big library's page or fold counted only its own titles: every title again, each time, took the
+	/// window 100 to 350 ms at 190,000 titles.
+	/// </summary>
+	public void CountMore(IEnumerable<BaseItemViewModel> added, LibraryFilter filter) => Count(added, filter, adding: true);
+
+	private void Count(IEnumerable<BaseItemViewModel> items, LibraryFilter filter, bool adding)
 	{
 		var counts = new Dictionary<string, int>(StringComparer.Ordinal);
 		foreach (var item in items)
@@ -495,26 +526,57 @@ public sealed class FilterFacet
 				continue;
 			}
 
-			foreach (var value in ValuesOf(item, Group))
+			// each value of the title's once (a genre listed twice is one). Nixie 1.12.5: with nothing made for each title (a year's text,
+			// a Distinct): 190,000 titles counted while a big library loaded took the window 100 ms and made a million objects
+			switch (Group)
 			{
-				counts[value] = counts.GetValueOrDefault(value) + 1;
+				case FilterGroup.Genres:
+					CountEach(counts, item.Genres);
+					break;
+				case FilterGroup.Tags:
+					CountEach(counts, item.Tags);
+					break;
+				case FilterGroup.Ratings when !string.IsNullOrWhiteSpace(item.OfficialRating):
+					Count(counts, item.OfficialRating);
+					break;
+				case FilterGroup.Years when item.ProductionYear is > 0 and var year:
+					Count(counts, YearText(year));
+					break;
 			}
 		}
 
 		foreach (var option in Options)
 		{
-			option.Count = counts.GetValueOrDefault(option.Value);
+			option.Count = (adding ? option.Count : 0) + counts.GetValueOrDefault(option.Value);
 		}
 	}
 
-	private static IEnumerable<string> ValuesOf(BaseItemViewModel item, FilterGroup group) => group switch
+	private static void Count(Dictionary<string, int> counts, string value) =>
+		System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(counts, value, out _)++;
+
+	// each value once, as Distinct would
+	private static void CountEach(Dictionary<string, int> counts, List<string>? values)
 	{
-		FilterGroup.Genres => (item.Genres ?? []).Distinct(),
-		FilterGroup.Tags => (item.Tags ?? []).Distinct(),
-		FilterGroup.Ratings => string.IsNullOrWhiteSpace(item.OfficialRating) ? [] : [item.OfficialRating],
-		FilterGroup.Years => item.ProductionYear is > 0 and var year ? [year.ToString(CultureInfo.InvariantCulture)] : [],
-		_ => [],
-	};
+		if (values is null)
+		{
+			return;
+		}
+
+		for (var i = 0; i < values.Count; i++)
+		{
+			if (values.IndexOf(values[i], 0, i) < 0)
+			{
+				Count(counts, values[i]);
+			}
+		}
+	}
+
+	// a year as the Filter menu writes it, made once
+	private static readonly string?[] s_years = new string?[4000];
+
+	private static string YearText(int year) => year < s_years.Length
+		? s_years[year] ??= year.ToString(CultureInfo.InvariantCulture)
+		: year.ToString(CultureInfo.InvariantCulture);
 }
 
 /// <summary>

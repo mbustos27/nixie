@@ -148,6 +148,10 @@ public sealed partial class SiloClient
 
 		_views = null;
 		_searchCaps = null;
+		lock (_refusedSorts)
+		{
+			_refusedSorts.Clear(); // 1.12.3: another sign-in (maybe another server) is asked each sort again
+		}
 	}
 
 	// ---- the views ----
@@ -282,22 +286,65 @@ public sealed partial class SiloClient
 
 	// ---- browse ----
 
-	public async Task<BaseItemDtoQueryResult?> GetLibraryItems(BaseItemDto library, int startIndex, int limit, bool withTotal = false, CancellationToken cancellationToken = default)
+	public Task<BaseItemDtoQueryResult?> GetLibraryItems(BaseItemDto library, int startIndex, int limit, bool withTotal = false, CancellationToken cancellationToken = default) =>
+		GetLibraryItems(library, LibraryOrder.ByTitle, startIndex, limit, withTotal, cancellationToken);
+
+	// ---- Nixie 1.12.3 (the review's Major): a library's pages in the sort it shows, where Silo's catalog sorts by it ----------------
+
+	// the sort fields this server refused (422 invalid_sort_field), for this sign-in: their pages come by title from then on
+	private readonly HashSet<string> _refusedSorts = new(StringComparer.Ordinal);
+
+	/// <summary>
+	/// The Sort menu's keys whose pages Silo's catalog sends in the library's own order, unless it refused the term on this sign-in: the
+	/// title and the date added (<c>title</c>, <c>added_at</c>), which every title has. Silo also sorts by <c>release_date</c>,
+	/// <c>runtime</c> and the ratings, but a title can lack those, and where Silo puts one that does isn't known to match the library (first
+	/// going up, last going down: a title without one from a later page would land above the first screen); the library sorts those itself,
+	/// as it does date played and play count (no term: the history list is its own) and Nixie's own keys. The opt-in live check
+	/// (LiveSiloLibraryOrderTests) says where the QA server puts them.
+	/// </summary>
+	public bool SortsLibraryBy(ItemSortBy sortBy)
+	{
+		if (sortBy is not (ItemSortBy.Name or ItemSortBy.SortName or ItemSortBy.DateCreated) || SiloSorts.Term(sortBy, descending: false) is not { } field)
+		{
+			return false;
+		}
+
+		lock (_refusedSorts)
+		{
+			return !_refusedSorts.Contains(field);
+		}
+	}
+
+	// the catalog's sort term for the order: by title for a key Silo doesn't sort by, or one it refused
+	private string SortTerm(LibraryOrder order) =>
+		SortsLibraryBy(order.SortBy) && SiloSorts.Term(order.SortBy, order.Descending) is { } term ? term : ByName;
+
+	public async Task<BaseItemDtoQueryResult?> GetLibraryItems(BaseItemDto library, LibraryOrder order, int startIndex, int limit, bool withTotal = false, CancellationToken cancellationToken = default)
 	{
 		if (library?.Id is not { } id || Native(id, SiloIdKind.Library) is not { } native || _catalog is not { } session)
 		{
 			return null;
 		}
 
+		var sort = SortTerm(order);
 		try
 		{
-			var query = $"/api/v2/catalog?library_id={E(native)}&type={TypeOf(library)}&sort={ByName}&image_size=medium";
-			var pager = Pager(query, limit <= SiloPager.ScreenPage ? SiloPager.ScreenPage : SiloPager.BulkPage, fresh: startIndex <= 0);
-			var watch = Stopwatch.StartNew();
-			var range = await pager.ReadAsync(Math.Max(0, startIndex), Math.Max(1, limit), withTotal, x => SiloCatalogMap.Card(x, session.Map, id), cancellationToken);
-			_logger.LogDebug("[silo] library page {Start}+{Limit}: {Count} titles in {Ms} ms", startIndex, limit, range.Items.Count, watch.ElapsedMilliseconds);
-			SaveIds();
-			return new BaseItemDtoQueryResult { Items = [.. range.Items], TotalRecordCount = range.Total ?? (range.End ? startIndex + range.Items.Count : null), StartIndex = startIndex };
+			try
+			{
+				return await LibraryPage(session, library, id, native, sort, startIndex, limit, withTotal, cancellationToken);
+			}
+			catch (SiloException ex) when (ex.Status is 400 or 422 && ex.Code is "invalid_sort_field" or "unknown_parameter" && sort != ByName && startIndex <= 0)
+			{
+				// a server that doesn't take this sort (another Silo version): by title from now on for this sign-in (the library page sorts
+				// the pages as they come, and waits for them all before its first card takes the keyboard: it sees the first page isn't in its order)
+				lock (_refusedSorts)
+				{
+					_refusedSorts.Add(sort.TrimStart('-'));
+				}
+
+				_logger.LogInformation("[silo] the catalog refused the sort {Sort} ({Code}): a library's pages by title, sorted here", sort.TrimStart('-'), ex.Code);
+				return await LibraryPage(session, library, id, native, ByName, startIndex, limit, withTotal, cancellationToken);
+			}
 		}
 		catch (Exception) when (cancellationToken.IsCancellationRequested)
 		{
@@ -308,6 +355,17 @@ public sealed partial class SiloClient
 			Failed("a library page", ex);
 			return null;
 		}
+	}
+
+	private async Task<BaseItemDtoQueryResult> LibraryPage(CatalogSession session, BaseItemDto library, Guid id, string native, string sort, int startIndex, int limit, bool withTotal, CancellationToken cancellationToken)
+	{
+		var query = $"/api/v2/catalog?library_id={E(native)}&type={TypeOf(library)}&sort={E(sort)}&image_size=medium";
+		var pager = Pager(query, limit <= SiloPager.ScreenPage ? SiloPager.ScreenPage : SiloPager.BulkPage, fresh: startIndex <= 0);
+		var watch = Stopwatch.StartNew();
+		var range = await pager.ReadAsync(Math.Max(0, startIndex), Math.Max(1, limit), withTotal, x => SiloCatalogMap.Card(x, session.Map, id), cancellationToken);
+		_logger.LogDebug("[silo] library page {Start}+{Limit} ({Sort}): {Count} titles in {Ms} ms", startIndex, limit, sort, range.Items.Count, watch.ElapsedMilliseconds);
+		SaveIds();
+		return new BaseItemDtoQueryResult { Items = [.. range.Items], TotalRecordCount = range.Total ?? (range.End ? startIndex + range.Items.Count : null), StartIndex = startIndex };
 	}
 
 	public async Task<BaseItemDtoQueryResult?> GetItems(BaseItemDto parent, bool recursive = false)

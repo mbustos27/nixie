@@ -1,6 +1,7 @@
 <#
-  Draws the installer's two pictures in Nixie's dusk style with System.Drawing (no stock art), using the icon's nixie tube
-  (tools\icon\make-icon.ps1), and writes 24-bit BMPs, which is what Windows Installer shows:
+  Draws the installer's two pictures in Nixie's dusk style with System.Drawing (no stock art), using the app's icon
+  (ui\FluentFin\Assets\Nixie-256.png, made by tools\icons\make_icons.py), and writes 24-bit BMPs, which is what
+  Windows Installer shows:
     <Out>\Banner.bmp  493x58   the strip across the top of the middle pages (black text goes over its left side, so that
                                side stays light)
     <Out>\Dialog.bmp  493x312  the welcome and finish pages: a dusk panel on the left 164 px (deep maroon at the top to
@@ -11,9 +12,8 @@ param([Parameter(Mandatory)][string]$Out)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 New-Item -ItemType Directory -Force $Out | Out-Null
-$iconTemp = Join-Path $Out 'icon'
-& (Join-Path $PSScriptRoot '..\..\icon\make-icon.ps1') -Out $iconTemp | Out-Null
-$tube = [System.Drawing.Image]::FromFile((Join-Path $iconTemp 'Nixie-256.png'))
+# 1.12.2: the 2026-12-06 logo (the nixie tube on its dark plate), committed with the app's assets
+$tube = [System.Drawing.Image]::FromFile((Resolve-Path (Join-Path $PSScriptRoot '..\..\..\ui\FluentFin\Assets\Nixie-256.png')).Path)
 function C([int]$a, [int]$r, [int]$g, [int]$b) { [System.Drawing.Color]::FromArgb($a, $r, $g, $b) }
 function New-Canvas([int]$w, [int]$h) {
     $bmp = New-Object System.Drawing.Bitmap $w, $h, ([System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
@@ -70,9 +70,11 @@ $g.Clear($Page)
 $strip = New-Object System.Drawing.Rectangle 0, 0, 493, 58
 $gr2 = New-Object System.Drawing.Drawing2D.LinearGradientBrush $strip, $Page, (C 255 0xF9 0xD9 0xD2), 0.0
 $g.FillRectangle($gr2, $strip)
-# the tube, centred on the strip's height (no sun here: at this size it read as a blob behind the tile)
-$g.DrawImage($tube, 429, 5, 48, 48)
+# the tube, centred on the strip's height (no sun here: at this size it read as a blob behind the tile); 1.12.2: the
+# 48 px icon itself, sharpened for its size, rather than the 256 px one scaled down
+$tube48 = [System.Drawing.Image]::FromFile((Resolve-Path (Join-Path $PSScriptRoot '..\..\..\ui\FluentFin\Assets\Nixie-48.png')).Path)
+$g.DrawImage($tube48, 429, 5, 48, 48)
 $g.DrawLine((New-Object System.Drawing.Pen $Hairline, 1), 0, 57, 493, 57)
 $g.Dispose(); $bmp.Save((Join-Path $Out 'Banner.bmp'), [System.Drawing.Imaging.ImageFormat]::Bmp); $bmp.Dispose()
-$tube.Dispose()
+$tube.Dispose(); $tube48.Dispose()
 Write-Host "wrote $Out\Banner.bmp and $Out\Dialog.bmp"

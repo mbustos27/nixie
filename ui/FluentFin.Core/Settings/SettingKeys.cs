@@ -95,6 +95,13 @@ public static class SettingKeys
 	public static Key<bool> HomeLetterKeysOff { get; } = new Key<bool>("HomeLetterKeysOff", false);
 	// END 1.5 fixes
 
+	/// <summary>
+	/// devlogs (2026-12-06): Settings &gt; About, "Detailed logs": a fuller log on this PC (Debug lines, where each came from, the
+	/// player's own at DEBUG). Off by default; <c>NIXIE_LOG_LEVEL</c> overrides it (<see cref="NixieLogLevel.For"/>). Read at the
+	/// start before the settings service exists (<see cref="NixieLogLevel.ReadSwitch"/>).
+	/// </summary>
+	public static Key<bool> DetailedLogs { get; } = new Key<bool>("DetailedLogs", false);
+
 	// 1.6 player
 	/// <summary>
 	/// 1.6: Settings &gt; Playback, the default quality when the server is at home (1.5's local-or-remote rule, the backend's):

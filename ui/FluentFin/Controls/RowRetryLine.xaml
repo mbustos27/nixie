@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+    Nixie 1.12.3 (QOL pass 2, item 20): a Home row that failed alone, with nothing saved to show: what Nixie couldn't do and
+    Try again, under the row's title, in every theme (each puts its own title above). Try again is the neutral compact pill
+    LoadStateView's partial warning uses (the accent is for Play only). Never disabled while it asks (it keeps the keyboard).
+-->
+<UserControl
+    x:Class="FluentFin.Controls.RowRetryLine"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    IsTabStop="False"
+    mc:Ignorable="d">
+
+    <StackPanel
+        Height="40"
+        Orientation="Horizontal"
+        Spacing="12">
+        <TextBlock
+            x:Name="LineTextBlock"
+            VerticalAlignment="Center"
+            Foreground="{ThemeResource GlassTextSecondaryBrush}"
+            Style="{ThemeResource BodyTextBlockStyle}"
+            Text="{x:Bind Row.LineText, Mode=OneWay, FallbackValue=''}"
+            TextWrapping="NoWrap" />
+        <Button
+            x:Name="TryAgainButton"
+            VerticalAlignment="Center"
+            AutomationProperties.Name="{x:Bind Row.TryAgainName, Mode=OneWay, FallbackValue='Try again'}"
+            Command="{x:Bind Row.TryAgainCommand, Mode=OneWay}"
+            Content="Try again"
+            Style="{StaticResource NixieCompactButtonStyle}" />
+    </StackPanel>
+</UserControl>

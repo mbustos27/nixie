@@ -42,7 +42,7 @@
     <Page.KeyboardAccelerators>
         <KeyboardAccelerator Key="N" Invoked="NextUpInvoked" />
         <KeyboardAccelerator Key="C" Invoked="ContinueInvoked" />
-        <!--  Nixie 1.12 (the 1.12 bug hunt, m9): Ctrl+Z (and the gamepad's Y) is the window's, for the newest notice (UndoNotices)  -->
+        <!--  Nixie 1.12 (the 1.12 bug hunt, m9): Ctrl+Z (and the gamepad's X; 1.12.2: Y is search) is the window's, for the newest notice (UndoNotices)  -->
     </Page.KeyboardAccelerators>
 
     <!--
@@ -181,13 +181,14 @@
                     <DataTemplate x:DataType="vm:NamedQueryResult">
                         <Grid>
                             <lc:ShelfRow
+                                x:Name="NewRow"
                                 Margin="{StaticResource SmallLeftRightMargin}"
                                 Header="{x:Bind Title}"
                                 HasSeeAll="True"
                                 ItemsSource="{x:Bind Items, Mode=OneWay}"
                                 SeeAll="RecentSeeAll"
                                 Tag="{x:Bind Library}"
-                                Visibility="{x:Bind local:HomePage.LoadedVisibility(IsLoading), Mode=OneWay}">
+                                Visibility="{x:Bind HasCards, Mode=OneWay}">
                                 <lc:ShelfRow.ItemTemplate>
                                     <DataTemplate x:DataType="vm:BaseItemViewModel">
                                         <lc:BaseItemDtoCard
@@ -221,6 +222,17 @@
                                     <ctkl:Shimmer Style="{StaticResource PosterCardPlaceholder}" />
                                     <ctkl:Shimmer Style="{StaticResource PosterCardPlaceholder}" />
                                 </StackPanel>
+                            </StackPanel>
+
+                            <!--  1.12.3 (QOL pass 2, item 20): the row failed alone: its title, what Nixie couldn't do, and Try again  -->
+                            <StackPanel
+                                Margin="{StaticResource SmallLeftRightMargin}"
+                                Spacing="16"
+                                Visibility="{x:Bind IsFailed, Mode=OneWay}">
+                                <Grid Height="40">
+                                    <TextBlock Style="{StaticResource GlassSectionTitleTextBlockStyle}" Text="{x:Bind Title}" />
+                                </Grid>
+                                <lc:RowRetryLine FocusTarget="{Binding ElementName=NewRow}" Row="{x:Bind}" />
                             </StackPanel>
                         </Grid>
                     </DataTemplate>
@@ -335,7 +347,7 @@
                 Click="UndoButton_Click"
                 Content="Undo"
                 Style="{StaticResource NixieCompactButtonStyle}"
-                ToolTipService.ToolTip="Undo (Ctrl+Z, or Y on a gamepad)"
+                ToolTipService.ToolTip="Undo (Ctrl+Z, or X on a gamepad)"
                 Visibility="Collapsed" />
             <Button
                 x:Name="NoticeCloseButton"

@@ -41,7 +41,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Version = '1.12.2',
+    [string]$Version = '1.12.5',
     [string]$SourceUrl,
     [switch]$Reuse,
     [switch]$SkipTests,  # only to try the packaging itself; a release runs them
@@ -631,8 +631,8 @@ $msiHash = (Get-FileHash -Algorithm SHA256 $msi).Hash.ToLowerInvariant()
 Write-Host ("{0}`n  {1:N1} MB, SHA-256 {2}; the same {3} files as the zip" -f $msi, ((Get-Item $msi).Length / 1MB), $msiHash, @(Get-ChildItem $package -Recurse -File).Count)
 # Nixie (1.2.0): the same MSI under the name Seaglass 1.1.x's "Download and install" looks for in a release
 # (Seaglass-<version>-win-x64.msi and its .sha256, which must name that file): a hard link, so it takes no space here.
-# Attached to the 1.2.x releases, it lets Seaglass update itself to Nixie (the MSI's upgrade code is the same, so it
-# replaces Seaglass). docs\RELEASE.md, section 5.
+# Attached to every release since 1.2.0, it lets Seaglass update itself to Nixie (the MSI's upgrade code is the same, so
+# it replaces Seaglass). docs\RELEASE.md, section 5.
 $oldNameMsi = Join-Path $dist "Seaglass-$Version-win-x64.msi"
 foreach ($f in $oldNameMsi, "$oldNameMsi.sha256") { if (Test-Path $f) { Remove-Item -Force $f } }
 New-Item -ItemType HardLink -Path $oldNameMsi -Target $msi | Out-Null

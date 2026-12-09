@@ -44,6 +44,30 @@ public sealed class DiaryViewModelTests : IDisposable
 
 	private static DateTimeOffset Utc(int year, int month, int day, int hour) => new(year, month, day, hour, 0, 0, TimeSpan.Zero);
 
+	// 1.12.3 logs: the Journal's Year and Show boxes look their item containers (ComboBoxItem) up in their lists as they lay out; the
+	// compiler's one-item list ([AllYears]) casts there, and each open raised a caught InvalidCastException
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task TheYearAndShowLists_TakeAnyObjectInALookUp(bool loaded)
+	{
+		if (loaded)
+		{
+			await _vm.OnNavigatedTo(null!); // an empty Journal: the lists stay as they were made
+		}
+
+		var container = new object(); // what a ComboBox looks up: its ComboBoxItem
+		foreach (var list in new[] { (System.Collections.IList)_vm.Years, (System.Collections.IList)_vm.Shows })
+		{
+			Assert.Equal(-1, list.IndexOf(container));
+			Assert.False(list.Contains(container));
+			Assert.Equal(0, list.IndexOf(list[0]));
+		}
+
+		Assert.Equal([DiaryViewModel.AllYears], _vm.Years);
+		Assert.Equal([DiaryViewModel.AllShows], _vm.Shows);
+	}
+
 	[Fact]
 	public async Task Entries_AreGroupedByLocalMonth_NewestFirst_UndatedLast()
 	{

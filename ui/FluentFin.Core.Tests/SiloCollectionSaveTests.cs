@@ -165,7 +165,7 @@ public sealed class SiloCollectionSaveTests : IDisposable
 
 		Assert.Equal((3, 0, 0), (saved.Added, saved.NotFound, saved.NotSent));
 		Assert.Equal(2, _silo.Paths.Count(x => x.EndsWith("/series-tvdb-73587", StringComparison.Ordinal)));
-		Assert.Contains(TimeSpan.FromSeconds(1), _silo.Waits);
+		Assert.Contains(TimeSpan.FromSeconds(1) + SiloBudget.Slack, _silo.Waits); // 1.12.2: and the slack
 		Assert.EndsWith("""{"position":1}""", _silo.Sent[^1].Body); // at its own place, after the rest
 	}
 

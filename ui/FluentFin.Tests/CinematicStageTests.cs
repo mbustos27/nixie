@@ -88,4 +88,21 @@ public sealed class CinematicStageTests
 		Assert.DoesNotContain("MarkLetter(", page);
 		Assert.Contains("new LibraryGridHost(this, ViewModel, GridScroller, GridRepeater, _grid, Letters)", page);
 	}
+
+	[Theory]
+	[InlineData(false, 180)]
+	[InlineData(true, 168)]
+	public void TheStage_IsNeverShorterThanItsWords_On_A1280x720Window(bool narrow, double words)
+	{
+		// Nixie 1.12.2 (the Cinematic hunt's F5): at 1280 x 720 (a 1080p laptop at 150 %) 1.4.0's third of the page made the stage's row
+		// about 226 px for words that need 316: the presets and the A to Z sat over the lower half of Play and More info
+		var top = 72 + (narrow ? 44 : 52); // the title's y (PageGrid) and the name's room, as Layout has them
+		Assert.Equal(top + words + 12, CinematicLibraryPage.StageRowHeight(band: false, top, words));
+		Assert.Equal(96, CinematicLibraryPage.StageRowHeight(band: true, top, words)); // scrolled: the band
+		Assert.Equal(top + 12, CinematicLibraryPage.StageRowHeight(band: false, top, 0)); // a library with no titles: no words
+
+		var page = File.ReadAllText(Path.Combine(FlyleafEngineTests.RepoRoot, "FluentFin", "Themes", "Cinematic", "Views", "CinematicLibraryPage.xaml.cs"));
+		Assert.Contains("var stageRow = StageRowHeight(_band, top, words);", page);
+		Assert.DoesNotContain("height * 0.34", page);
+	}
 }

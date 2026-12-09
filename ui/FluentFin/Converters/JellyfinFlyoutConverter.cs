@@ -109,7 +109,8 @@ public partial class JellyfinFlyoutConverter : IValueConverter
 			includeToggles: includeToggles, notInterested: Core.SmartCollections.SiloNotInterested.App?.StateOf(dto.Id, dto.Type), // 1.10 (silo, B2): on Silo only
 			hideShow: includePlay && HomeHides.CanHide(dto), // 1.12 (silo, B8): an episode's card on Home's two rows, on Silo only
 			onWatchlist: Core.Services.Watchlists.MenuState(dto), // 1.12 (B6): on a native Silo sign-in only
-			hiddenShow: Core.Services.HiddenShows.App?.Offers(dto) == true); // 1.12 (BH-112-M2): a show this profile hid, on Silo only
+			hiddenShow: Core.Services.HiddenShows.App?.Offers(dto) == true, // 1.12 (BH-112-M2): a show this profile hid, on Silo only
+			pressPlays: includePlay && CardPresses.Of(dto) == CardPress.Play); // 1.12.2 (F1): Continue watching's card plays; its page first
 
 	// an administrator signed in before the server's plugins were read has no list yet
 	private static bool CanEditSegments() => SessionInfo.CurrentUser?.Policy?.IsAdministrator == true && SessionInfo.Plugins is not null && SessionInfo.CanEditMediaSegments();
@@ -164,6 +165,7 @@ public partial class JellyfinFlyoutConverter : IValueConverter
 		ItemMenuCommand.HideShow => new FontIcon { Glyph = "" }, // 1.12 (silo, B8): Segoe's "Hide"
 		ItemMenuCommand.AddToWatchlist or ItemMenuCommand.RemoveFromWatchlist => new FontIcon { Glyph = WatchlistGlyph }, // 1.12 (B6)
 		ItemMenuCommand.ShowHiddenShow => new FontIcon { Glyph = "" }, // 1.12 (BH-112-M2): Segoe's "View", Hide's opposite
+		ItemMenuCommand.OpenDetails => new FontIcon { Glyph = "" }, // 1.12.2 (F1): Segoe's "Info"
 		_ => new FontIcon { Glyph = "" },
 	};
 
@@ -228,6 +230,7 @@ public partial class JellyfinFlyoutConverter : IValueConverter
 			ItemMenuCommand.AddToWatchlist => (s_addToWatchlist, dto), // 1.12 (B6)
 			ItemMenuCommand.RemoveFromWatchlist => (s_removeFromWatchlist, dto),
 			ItemMenuCommand.ShowHiddenShow => (s_showHiddenShow, dto), // 1.12 (BH-112-M2)
+			ItemMenuCommand.OpenDetails => (App.Commands.DisplayDtoCommand, dto), // 1.12.2 (F1)
 			_ => (null, null),
 		};
 		var (action, parameter) = target;

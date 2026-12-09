@@ -235,8 +235,51 @@ To play video, a source build needs **one** of these:
 
 `.\run-dev.ps1 -SelfTest` plays mpv's test pattern inside the player page, with no server needed.
 
-Settings, logs and the journal go to `%LOCALAPPDATA%\Nixie`. For a separate data folder, start it with
+`run-dev.ps1` keeps the dev build's settings, sign-ins, logs and journal in its own folder, `%LOCALAPPDATA%\Nixie-dev`
+(`-DataDir <folder>` for another, `-SharedData` for the installed copy's), so it never touches an installed Nixie's.
+`Nixie.exe` started any other way uses `%LOCALAPPDATA%\Nixie`, the installed copy's folder, unless it is started with
 `Nixie.exe --data-dir <folder>`.
+
+### Detailed logs
+
+A detailed log adds Debug lines: each server request by its path, status, time and size (never its query, headers or
+body), each page shown, each key or click that acts, mpv's `v` messages (with no link's query and no header's value),
+and the backend at DEBUG. Each line also ends with the class that wrote it and its thread (` {JellyfinClient t7}`).
+Every run, detailed or not, starts its log with a `[run]` line: the version, the log level and why, the Windows build,
+the display and the themes.
+
+Every run also says two kinds of stop, at Warning:
+
+- `[freeze]` (the app's log): the window didn't answer for a second or more. The line gives how long, the .NET GC's pause
+  and collections over it, the memory, the CPU, and the page, the last key or click, the video's state and the work the
+  window was doing. One still going at 5 s is said then too. A sleep or standby is never one, and with a debugger attached
+  (a break) it is a Debug line. A detailed log adds the shorter hitches (250 ms to 1 s) at Debug.
+- `[stall]` (`mpv-backend.log`): playback stopped moving for 2 s or more while it should play. The line gives its kind:
+  waiting on the stream, a stuck picture (the sound going on) or a decoder or output hang (the cache full). It also gives
+  the cache's state, the frames and the stream's warnings in that play (mpv reads ahead, so a broken connection is often
+  logged well before the stop). One still going at 15 s is said then too. Its end (at Information) says how long it
+  lasted, and what was done in the minute after it (pause, seek, stop, play again) and whether playback moved again. A
+  seek that hasn't finished after 15 s is one too (mpv waits on a silent connection for ever), with its end when it lands.
+
+Neither names a title or anything the server named.
+
+It is on in a dev build (`run-dev.ps1`, Debug), with `--data-dir` or `FLUENTFIN_MPV_DATA_DIR`, with **Settings → About →
+Detailed logs**, or with the user environment variable `NIXIE_LOG_LEVEL`:
+
+- `debug`: the detailed log, in any build, release included;
+- `verbose`: that and Verbose lines;
+- `info`: the usual log, even in a dev build.
+
+While `NIXIE_LOG_LEVEL` is set, the switch shows its choice and can't change it.
+
+The files are in `%LOCALAPPDATA%\Nixie\Logs`, or `<data folder>\Logs`:
+
+- `log<date>.txt`: the app's. A new file each day and at 50 MB, whenever detailed logs are turned on; 34 are kept.
+- `mpv-backend.log`: the backend's. The last five runs are kept as `.1` to `.5`, each at most 50 MB.
+
+In use, the two grow by about 5 MB an hour, so a day of a few hours' use costs 10 to 20 MB. All of it stays under
+about 2 GB, and nothing is sent anywhere. No line holds a token or a password, but a log names
+the server you use and what you watched: never share one with a server's name or address in it.
 
 ## Development
 

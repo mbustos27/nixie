@@ -59,6 +59,12 @@ public sealed class LibraryPageReader(IJellyfinClient client, BaseItemDto librar
 	/// <summary>Where each page, each try again and the end go (the app's log: a page's time is what a big server costs).</summary>
 	public ILogger? Log { get; init; }
 
+	/// <summary>
+	/// Nixie 1.12.3 (the review's Major: a kept sort on a big library opened on a grid that shuffled for a minute): the order the pages are
+	/// asked in, the one the library shows where the server sorts by it (<see cref="IJellyfinClient.SortsLibraryBy"/>); by title otherwise.
+	/// </summary>
+	public LibraryOrder Order { get; init; } = LibraryOrder.ByTitle;
+
 	private readonly Stopwatch _reading = new();
 	private Guid? _lastFirst;
 
@@ -242,7 +248,41 @@ public sealed class LibraryPageReader(IJellyfinClient client, BaseItemDto librar
 		timeout.CancelAfter(PageTimeout);
 		Requests++;
 		var started = Stopwatch.GetTimestamp();
-		var answer = await (_ask is { } ask ? ask(start, limit, withTotal, timeout.Token) : client.GetLibraryItems(library, start, limit, withTotal, timeout.Token)).ConfigureAwait(false); // 1.6 collections: _ask
+		// 1.6 collections: _ask; 1.12.3: a library's pages in the order asked (by title as before: the same request)
+		// Nixie 1.12.5 (the 35 s freeze after a sort on a 191,000-title server): asked with no context. Asked from the window (the
+		// library page reads its pages there), a client whose awaits keep the caller's context (Silo's) came back to the window with
+		// the answer and read it there: the text, the JSON and the 1,000 cards of every page, a page every half second. Without the
+		// context its awaits come back on the thread pool; a client that answers at once still answers at once
+		Task<BaseItemDtoQueryResult?> asked;
+		var context = SynchronizationContext.Current;
+		SynchronizationContext.SetSynchronizationContext(null);
+		try
+		{
+			asked = _ask is { } ask ? ask(start, limit, withTotal, timeout.Token)
+				: Order.IsByTitle ? client.GetLibraryItems(library, start, limit, withTotal, timeout.Token)
+				: client.GetLibraryItems(library, Order, start, limit, withTotal, timeout.Token);
+		}
+		finally
+		{
+			SynchronizationContext.SetSynchronizationContext(context);
+		}
+
+		var answer = await asked.ConfigureAwait(false);
 		return (answer, Stopwatch.GetElapsedTime(started));
 	}
+}
+
+/// <summary>
+/// Nixie 1.12.3: the order a library's pages are asked in: a key of the Sort menu and its direction. By title (A to Z) is what every
+/// server was always asked; another key only where the server sorts by it (<see cref="IJellyfinClient.SortsLibraryBy"/>).
+/// </summary>
+public readonly record struct LibraryOrder(ItemSortBy SortBy, SortOrder Order)
+{
+	public static LibraryOrder ByTitle { get; } = new(ItemSortBy.Name, SortOrder.Ascending);
+
+	public bool IsByTitle => SortBy is ItemSortBy.Name or ItemSortBy.SortName && Order == SortOrder.Ascending;
+
+	public bool Descending => Order == SortOrder.Descending;
+
+	public override string ToString() => $"{SortBy} {(Descending ? "descending" : "ascending")}";
 }

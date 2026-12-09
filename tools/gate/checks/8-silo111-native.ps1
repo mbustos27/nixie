@@ -10,6 +10,16 @@
 #            events socket and Home follows it (Continue watching; S10: Home, as on Jellyfin, not the open film page)
 #   play     Play (the delivery FAKESERVER_SILO's native_delivery names): the video shows, sequenced progress, a seek, the Back
 #            key leaves with one stop at the spot
+#   stall    (devlogs, the stall watch; the owner: "playback stops") the film plays and Silo's stream breaks mid-file
+#            (FAKESERVER_SILO native_stream_fault: silent with its connection open, or closed and slow to answer again): the
+#            backend's log says the stall, a Warning of its kind (waiting on the stream) after the break, said again at 15 s when
+#            it lasts that long, and its end, with how long it lasted, once bytes flow again; a closed one's retry by its byte offset.
+#            1.12.3 play: a silent one is reopened where it is after 10 s of no bytes, "Reconnecting" shows above the video, and
+#            playback moves again by itself before the old connection's bytes come back (a closed one: the reopen or mpv's retry)
+#   stall-seek  (the review, 1.12.2) as stall, silent, with a seek past what mpv holds asked in the silence: the seek not finished
+#            after 15 s (a Warning, waiting on the stream); 1.12.3 play: then reopened 30 s after the seek (its own grace: a seek on a
+#            transcode restarts the server's encoder), moving again by itself; no ordinary
+#            stall beside it
 #   next     a season's first episode, the Next media key starts the second: one stop for the first, a start for the second
 #   tracks   on a transcode, an audio track change and a quality change, each a replan
 #   refresh  a short-lived access token (FAKESERVER_SILO native_token_ttl) expires mid-play: refreshed, progress goes on, one stop
@@ -42,6 +52,8 @@
 #            answered
 #   images-heroes (S9, the review) Home's hero and a film page's hero show their backdrops, opaque: the heroes fade in on ImageOpened,
 #            and a Silo picture is filled after it is attached (SetSourceAsync); read through the dev build's hook (HarnessPointer kind 10)
+#   cw-own   (1.12.3, has_more) Continue watching's section cut at its own limit (FAKESERVER_SILO native_continue_limit 20, no has_more):
+#            Home reads on past it (catalog?source=section from 20) and shows a show's next episode from past the section's first 20
 # Every case ends with Test-SiloZeroCompat (silo111-common.ps1). A case whose control the app doesn't have yet fails, naming it:
 # a check never passes by being skipped.
 #   NIXIE_FAKE_PROFILE=silo-native GATE_SILO111=<case>; run-offscreen.ps1 ... -Script wait:1 -NoA11y
@@ -182,7 +194,7 @@ function Sx-HideCase([string]$Show, [string]$Surface, [bool]$KeyUndo, [string]$T
     Shot "silo112-hide-$Tag-menu"
     if (-not $sxItem) { Key 0x1B; return }
 
-    $sxAt = Get-Epoch
+    $sxAt = Get-Mark
     [void](Invoke-Element $sxItem)
     $sxGone = Wait-Until { if (-not (Sx-HomeEntry $Show)) { $true } } -Seconds 10 -PollMs 200
     $sxWords = "$Show is hidden from Continue watching and Next up until you watch it again. If a watch service is connected, Silo may tell it you dropped the show."
@@ -204,7 +216,7 @@ function Sx-HideCase([string]$Show, [string]$Surface, [bool]$KeyUndo, [string]$T
     Shot "silo112-hide-$Tag-hidden"
 
     $sxUndo = Wait-Ui -Name 'Undo' -Type 'Button' -Seconds 5
-    $sxUAt = Get-Epoch
+    $sxUAt = Get-Mark
     if ($sxUndo -and $KeyUndo) {
         [void][OffscreenUi]::SetFocus($sxUndo)
         Start-Sleep -Milliseconds 300
@@ -239,7 +251,7 @@ function Sx-Hide([string]$Show, [string]$Tag) {
     [bool](Wait-Until { if (-not (Sx-HomeEntry $Show)) { $true } } -Seconds 10 -PollMs 200)
 }
 
-function Sx-Undone([string]$Show, [double]$Since) {
+function Sx-Undone([string]$Show, $Since) {   # $Since: a mark (Get-Mark), 1.12.2
     # (1.12) after an Undo of the hide: the show's entry back on Home, and the dismissal requests since (one DELETE, 204, is right)
     $sxBack = [bool](Wait-Until { Sx-HomeEntry $Show } -Seconds 10 -PollMs 200)
     [void](S111-Wait 'native-dismissal' $Since 5)
@@ -261,27 +273,27 @@ function Sx-DownToNotice([int]$Most = 30) {
 }
 
 function Sx-HidePad([string]$Show, [string]$Tag) {
-    # (1.12, the 1.12 bug hunt's BH-112-M2 and m2) the show hidden, then the gamepad only, in the job's theme. Y with the keyboard where the
-    # hide left it (a neighbour's entry): the show back, one DELETE, the keyboard on the show's entry. Hidden again: D-pad Down reaches the
+    # (1.12, the 1.12 bug hunt's BH-112-M2 and m2) the show hidden, then the gamepad only, in the job's theme. X (Y until 1.12.2, which made
+    # Y search) with the keyboard where the hide left it (a neighbour's entry): the show back, one DELETE, the keyboard on the show's entry. Hidden again: D-pad Down reaches the
     # notice's Undo from the bottom row, D-pad Up goes back to the row, Down again and A: back, one DELETE, the keyboard on its entry
     if (-not (Sx-Hide $Show $Tag)) { S111-Check $sxCase "$Tag`: hidden by its menu" $false "$Show"; return }
     Start-Sleep -Milliseconds 900
     $sxFrom = Sx-Focused
-    $sxAt = Get-Epoch
-    Key 0xC6                                                             # the gamepad's Y
+    $sxAt = Get-Mark
+    Key 0xC5                                                             # the gamepad's X (1.12.2: Y is search)
     $sxGot = Sx-Undone $Show $sxAt
     Start-Sleep -Milliseconds 600
     $sxF = Sx-Focused
-    S111-Check $sxCase "$Tag`: the gamepad's Y, with the keyboard where the hide left it: the show is back, one dismissal DELETE (204), the keyboard on the show's entry" `
-        ($sxGot.Ok -and (Sx-IsEpisodeOf $sxF.Name $Show)) ("Y on '{0}' [{1}]; {2}; then the keyboard on '{3}' [{4}]" -f $sxFrom.Name, $sxFrom.Class, $sxGot.Said, $sxF.Name, $sxF.Class)
-    Shot "silo112-hide-$Tag-y"
+    S111-Check $sxCase "$Tag`: the gamepad's X, with the keyboard where the hide left it: the show is back, one dismissal DELETE (204), the keyboard on the show's entry" `
+        ($sxGot.Ok -and (Sx-IsEpisodeOf $sxF.Name $Show)) ("X on '{0}' [{1}]; {2}; then the keyboard on '{3}' [{4}]" -f $sxFrom.Name, $sxFrom.Class, $sxGot.Said, $sxF.Name, $sxF.Class)
+    Shot "silo112-hide-$Tag-x"
 
     if (-not (Sx-Hide $Show $Tag)) { S111-Check $sxCase "$Tag`: hidden again by its menu" $false "$Show"; return }
     $sxT0 = Get-Date
     $sxPresses = Sx-DownToNotice
     $sxSecs = [math]::Round(((Get-Date) - $sxT0).TotalSeconds, 1)
     S111-Check $sxCase "$Tag`: D-pad Down, a press at a time, reaches the notice's Undo (from the bottom row)" ($sxPresses -gt 0) ("{0} press(es) in {1} s; the keyboard on '{2}'" -f $sxPresses, $sxSecs, (Sx-Focused).Name)
-    if ($sxPresses -le 0) { Key 0xC6; [void](Sx-Undone $Show (Get-Epoch)); return }
+    if ($sxPresses -le 0) { Key 0xC5; [void](Sx-Undone $Show (Get-Mark)); return }
     Shot "silo112-hide-$Tag-down"
     Key 0xCB                                                             # D-pad Up: back where it came from
     Start-Sleep -Milliseconds 500
@@ -292,7 +304,7 @@ function Sx-HidePad([string]$Show, [string]$Tag) {
     Start-Sleep -Milliseconds 400
     $sxOn = (Sx-Focused).Name
     S111-Check $sxCase "$Tag`: D-pad Down from the bottom row goes straight to the notice's Undo" ($sxOn -eq 'Undo') "on '$sxOn'"
-    $sxAt = Get-Epoch
+    $sxAt = Get-Mark
     Key 0xC3                                                             # A on it
     $sxGot = Sx-Undone $Show $sxAt
     Start-Sleep -Milliseconds 600
@@ -302,13 +314,44 @@ function Sx-HidePad([string]$Show, [string]$Tag) {
     Shot "silo112-hide-$Tag-a"
 }
 
-function Sx-WatchlistCard([string]$Film) {
-    # (1.12) the film's card in Home's "Your watchlist" row (not its card in another row), in view or not
+function Sx-WatchlistCards {
+    # (1.12.2, rows) the cards in Home's "Your watchlist" row, in view or not; none when the row isn't there
     $sxRow = Find-Ui -Name 'Your watchlist' -Type 'List' -OffscreenToo
     if (-not $sxRow) { $sxRow = Find-Ui -Name 'Your watchlist' -OffscreenToo }
-    if (-not $sxRow) { return $null }
+    if (-not $sxRow) { return @() }
     $sxCond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)
-    @($sxRow.FindAll([System.Windows.Automation.TreeScope]::Descendants, $sxCond) | Where-Object { try { $_.Current.Name -like "$Film,*" } catch { $false } }) | Select-Object -First 1
+    @($sxRow.FindAll([System.Windows.Automation.TreeScope]::Descendants, $sxCond))
+}
+
+function Sx-WatchlistCard([string]$Film) {
+    # (1.12) the film's card in Home's "Your watchlist" row (not its card in another row), in view or not
+    @(Sx-WatchlistCards | Where-Object { try { $_.Current.Name -like "$Film,*" } catch { $false } }) | Select-Object -First 1
+}
+
+function Sx-RowLists {
+    # (1.12.2, rows) Home's rows as UI Automation lists that hold cards (their name the row's), top to bottom
+    $sxListCond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::List)
+    $sxItemCond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)
+    @([OffscreenUi]::Where($script:hwnd, $script:ui.Id, $sxListCond) | ForEach-Object {
+        try { $c = $_.Cached; if ($c.Name -and -not $c.BoundingRectangle.IsEmpty -and $_.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $sxItemCond)) { [pscustomobject]@{ Name = [string]$c.Name; Top = $c.BoundingRectangle.Top } } } catch {}
+    } | Sort-Object Top)
+}
+
+function Sx-FocusedCardRow {
+    # (1.12.2, rows) the keyboard's element and, when it is a card (a list item), the name of the row (list) it is in
+    $sxCond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::HasKeyboardFocusProperty, $true)
+    $sxEl = @([OffscreenUi]::Where($script:hwnd, $script:ui.Id, $sxCond) | Where-Object { try { $_.Cached.ControlType -ne [System.Windows.Automation.ControlType]::Window } catch { $false } })[0]
+    if (-not $sxEl) { return [pscustomobject]@{ Name = ''; Type = ''; Row = '' } }
+    $sxType = $sxEl.Cached.ControlType.ProgrammaticName -replace '^ControlType\.', ''
+    $sxRowName = ''
+    if ($sxType -eq 'ListItem') {
+        $p = $sxEl
+        for ($i = 0; $i -lt 4 -and $p; $i++) {
+            $p = [System.Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($p)
+            if ($p -and $p.Current.ControlType -eq [System.Windows.Automation.ControlType]::List) { $sxRowName = [string]$p.Current.Name; break }
+        }
+    }
+    [pscustomobject]@{ Name = [string]$sxEl.Cached.Name; Type = $sxType; Row = $sxRowName }
 }
 
 function Sx-TwoNotices([string]$Show, [string]$Film) {
@@ -331,8 +374,14 @@ function Sx-TwoNotices([string]$Show, [string]$Film) {
     Key 0x5D
     $sxRemove = Wait-Ui -Name 'Remove from watchlist' -Type 'MenuItem' -Seconds 5
     S111-Check $sxCase "m9: the row's card offers ""Remove from watchlist""" ([bool]$sxRemove) "on '$(try { $sxCard.Current.Name } catch { '' })'"
-    if (-not $sxRemove) { Key 0x1B; Key 0xC6; return }
-    $sxAt = Get-Epoch
+    if (-not $sxRemove) { Key 0x1B; Key 0xC5; return }
+    # (1.12.2, rows, 1.12's Minor) the row's last title: the rows above it now (the one below may not be drawn yet: the row that takes
+    # its place is the first one after these once it's gone, else the last of them)
+    $sxRows = @(Sx-RowLists)
+    $sxWlAt = [array]::IndexOf(@($sxRows | ForEach-Object { $_.Name }), 'Your watchlist')
+    $sxAbove = if ($sxWlAt -gt 0) { @($sxRows[0..($sxWlAt - 1)] | ForEach-Object { $_.Name }) } else { @() }
+    $sxLast = @(Sx-WatchlistCards).Count -eq 1
+    $sxAt = Get-Mark
     [void](Invoke-Element $sxRemove)
     $sxHomeWords = "$Show is hidden from Continue watching and Next up until you watch it again. If a watch service is connected, Silo may tell it you dropped the show."
     $sxWlText = Wait-Ui -Name "Removed $Film from your watchlist." -Type 'Text' -Seconds 6
@@ -348,13 +397,24 @@ function Sx-TwoNotices([string]$Show, [string]$Film) {
         ("watchlist notice {0}; Home's {1}; {2} Undo button(s): {3}" -f $(if ($sxWlText) { $sxR[0] } else { 'missing' }), $(if ($sxHomeText) { $sxR[1] } else { 'missing' }), $sxU.Count, (@($sxU | ForEach-Object { "$_" }) -join ' / '))
     Shot 'silo112-hide-m9-two'
 
+    # (1.12.2, rows, 1.12's Minor) the row's last title gone: the row goes, and the keyboard is on a card of the row that took its
+    # place, not on that row's See all (where WinUI's own fallback left it before)
+    $sxGone = [bool](Wait-Until { if (-not (Find-Ui -Name 'Your watchlist' -Type 'List' -OffscreenToo)) { $true } } -Seconds 6 -PollMs 200)
+    Start-Sleep -Milliseconds 800
+    $sxK = Sx-FocusedCardRow
+    $sxAfter = @(Sx-RowLists | ForEach-Object { $_.Name } | Where-Object { $_ -ne 'Your watchlist' })
+    $sxNextRow = @($sxAfter | Where-Object { $sxAbove -notcontains $_ })[0]
+    if (-not $sxNextRow -and $sxAbove.Count) { $sxNextRow = $sxAbove[-1] }
+    S111-Check $sxCase "m9: the film the watchlist row's only title, taken off: the row goes, the keyboard on a card of the row that took its place, not its See all" `
+        ($sxLast -and $sxGone -and $sxNextRow -and $sxK.Type -eq 'ListItem' -and $sxK.Row -eq $sxNextRow) ("only title {0}; row gone {1}; the keyboard on '{2}' [{3}] in '{4}' (the row in its place: '{7}'); rows before: {5}; after: {6}" -f $sxLast, $sxGone, $sxK.Name, $sxK.Type, $sxK.Row, (@($sxRows | ForEach-Object { $_.Name }) -join ' / '), ($sxAfter -join ' / '), $sxNextRow)
+
     # Ctrl+Z, as the keyboard sends it, with the keyboard on Home's entries (where the removal left it; a card when it was left nowhere)
     $sxF = Sx-Focused
     if (-not $sxF.Name) {
         $sxAnyCard = @([OffscreenUi]::Where($script:hwnd, $script:ui.Id, (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem))))[0]
         if ($sxAnyCard) { [void][OffscreenUi]::SetFocus($sxAnyCard); Start-Sleep -Milliseconds 300 }
     }
-    $sxZAt = Get-Epoch
+    $sxZAt = Get-Mark
     CK-Key 'Ctrl+Z'
     [void](S111-Wait 'native-watchlist-put' $sxZAt 6)
     Start-Sleep -Milliseconds 600
@@ -364,11 +424,11 @@ function Sx-TwoNotices([string]$Show, [string]$Film) {
     $sxHeld = [math]::Round(((Get-Date) - $sxHidAt).TotalSeconds, 1)
     S111-Check $sxCase "m9: Ctrl+Z undoes the newer notice's (the film back on the watchlist: one PUT), not the hide (no dismissal request, the show still hidden)" `
         ($sxPuts.Count -eq 1 -and $sxDis.Count -eq 0 -and $sxStill) ("keyboard on '{0}' [{1}]; {2} watchlist PUT(s), {3} dismissal request(s); show still hidden {4}; {5} s after the hide" -f $sxF.Name, $sxF.Class, $sxPuts.Count, $sxDis.Count, $sxStill, $sxHeld)
-    $sxYAt = Get-Epoch
-    Key 0xC6                                                             # then the gamepad's Y: the older one's
+    $sxYAt = Get-Mark
+    Key 0xC5                                                             # then the gamepad's X (1.12.2; Y until then): the older one's
     $sxGot = Sx-Undone $Show $sxYAt
     $sxWl = @(S111-Requests 'native-watchlist-*' $sxYAt)
-    S111-Check $sxCase "m9: then Y undoes the hide's (the show back, one dismissal DELETE), nothing more on the watchlist" ($sxGot.Ok -and $sxWl.Count -eq 0) ("{0}; {1} watchlist request(s)" -f $sxGot.Said, $sxWl.Count)
+    S111-Check $sxCase "m9: then X undoes the hide's (the show back, one dismissal DELETE), nothing more on the watchlist" ($sxGot.Ok -and $sxWl.Count -eq 0) ("{0}; {1} watchlist request(s)" -f $sxGot.Said, $sxWl.Count)
     Shot 'silo112-hide-m9-undone'
     [void](Invoke-Server '/__harness/silo-native' 'POST' @{ mark = @{ content_id = $sxCid; watchlist = $false } })
 }
@@ -456,6 +516,42 @@ function Sx-Leave([double]$Since, [string]$Session) {
     $script:page = 'movie'
 }
 
+# 1.12.3 play: the reopen after a silent stream (docs\BRIDGE.md section 5 reconnecting), for the stall and stall-seek cases. Their
+# Sx-StallLines and Sx-StallAt are defined by the case before these run.
+function Sx-ReconnectNote {
+    # the player page's "Reconnecting" note (the notice bar above the video), in view: its words and when it was read
+    $e = Find-Ui -Name 'Reconnecting' -Contains
+    if (-not $e) { return $null }
+    try { if ($e.Current.IsOffscreen) { return $null }; @{ Name = [string]$e.Current.Name; At = Get-Epoch } } catch { $null }
+}
+
+function Sx-ReopenChecks([string]$Began, [string]$Reopen, [double]$Flowed, $P, [double]$MinGap = 7) {
+    # waiting on a stream with no bytes coming in for 10 s, the backend reopens the play where it is (its tracks kept), and it moves
+    # again by itself: before the old connection's bytes came back ($Flowed; 0 when that is not the point). $MinGap: the least time
+    # from the stall's first line to the reopen (a stuck seek is said at 15 s and reopened 30 s after the seek: 15 s later)
+    $beganAt = Sx-StallAt $Began
+    $reopenAt = if ($Reopen) { Sx-StallAt $Reopen } else { 0 }
+    S111-Check $sxCase 'the backend reopens the play by itself after 10 s of no bytes: a Warning, 1 of 3' `
+        ($Reopen -and $Reopen -match '\[ WARNING\]' -and $Reopen -match 'reopening the play where it is \(1 of 3\)' -and $beganAt -gt 0 -and $reopenAt - $beganAt -ge $MinGap -and ($Flowed -le 0 -or $reopenAt -lt $Flowed)) `
+        $(if ($Reopen) { "$($Reopen.Substring(24)); $([Math]::Round($reopenAt - $beganAt, 1)) s after the stall was said" } else { 'no reopen line' })
+    $moved = @(Sx-StallLines 'playback moved again, in a new play, ' | Where-Object { (Sx-StallAt $_) -ge $reopenAt }) | Select-Object -First 1
+    $movedAt = if ($moved) { Sx-StallAt $moved } else { 0 }
+    S111-Check $sxCase 'and playback moves again by itself in the reopened play (Information), nothing pressed' `
+        ($moved -and $moved -match '\[    INFO\]' -and $reopenAt -gt 0 -and $movedAt -ge $reopenAt -and ($Flowed -le 0 -or $movedAt -lt $Flowed)) `
+        $(if ($moved) { "$($moved.Substring(24))$(if ($Flowed -gt 0) { "; $([Math]::Round($Flowed - $movedAt, 1)) s before the old connection's bytes came back" })" } else { 'no new play moved' })
+    # what the user sees: the note, then the film going on past where it stopped (Silo's progress), and no "stopped" words
+    S111-Check $sxCase 'the player page says "Reconnecting" above the video meanwhile' ([bool]$script:sxNote -and $script:sxNote.Name -match 'The stream stopped\. Reconnecting') `
+        $(if ($script:sxNote) { "'$($script:sxNote.Name)', read $([Math]::Round($script:sxNote.At - $reopenAt, 1)) s after the reopen line" } else { 'no note seen' })
+    $stoppedAt = if ($Began -match '(playback stopped at|, at) (\d+):(\d\d):(\d\d)') { [int]$Matches[2] * 3600 + [int]$Matches[3] * 60 + [int]$Matches[4] } else { -1 }
+    $past = Wait-Until { S111-Reports 'NativeProgress' $P.At | Where-Object { [double]$_.position / 1e7 -ge $stoppedAt + 3 -and [double]$_.t -ge $reopenAt } | Select-Object -First 1 } -Seconds 25 -PollMs 500
+    S111-Check $sxCase 'Silo hears the film going on past the spot it stopped at' ([bool]$past -and $stoppedAt -ge 0 -and $reopenAt -gt 0) `
+        $(if ($past) { "progress at $([Math]::Round([double]$past.position / 1e7, 1)) s; it stopped at $stoppedAt s" } else { "no progress past $stoppedAt s" })
+    $lost = @(Sx-StallLines 'the stream is still silent .* no more reopens')
+    $words = @(S111-Texts | Where-Object { $_ -match "didn't bring it back|could not be opened again" })
+    S111-Check $sxCase 'no give-up, and no stream-lost words on the page' ($lost.Count -eq 0 -and $words.Count -eq 0) "$($lost.Count) give-up line(s); $($words -join ' | ')"
+}
+# end 1.12.3 play
+
 function Sx-Cards {
     # (S9) the media cards in view (Classic's BaseItemDtoCard), by name: their rectangles on the screen; at most 6
     $sxRoot = [System.Windows.Automation.AutomationElement]::FromHandle($script:hwnd)
@@ -513,7 +609,7 @@ public static class SxPointer {
 
 function Sx-PictureLines([string]$sxLogs) {
     foreach ($sxF in @(Get-ChildItem $sxLogs -Filter 'log*.txt' -ErrorAction SilentlyContinue | Sort-Object Name)) {
-        Get-Content -LiteralPath $sxF.FullName -Encoding utf8 | Where-Object { $_.Contains('[harness] pictures: ') }
+        Get-Content -LiteralPath $sxF.FullName -Encoding utf8 | ForEach-Object { $_ -replace ' \{[\w.-]+ t\d+\}$', '' } | Where-Object { $_.Contains('[harness] pictures: ') }
     }
 }
 
@@ -551,7 +647,7 @@ switch ($sxCase) {
         Shot 'silo111-add-home'
         Start-Sleep -Seconds 3
         Step-Close 'restart'
-        $sxAgain = Get-Epoch
+        $sxAgain = Get-Mark
         $script:navPane = $null
         Start-App 'restart_window_ms'
         $sxShell = Wait-Until { $sxP = [OffscreenUi]::NavPane($script:hwnd, $script:ui.Id); if ($sxP -and ([OffscreenUi]::NavItem($sxP, 'Home') -or (Find-Ui -Id 'TopTabsMenu'))) { $sxP } } -Seconds 90 -PollMs 200
@@ -564,7 +660,7 @@ switch ($sxCase) {
     }
     'pin' {
         S111-Check $sxCase "Home shows the primary profile's rows" ([bool](Sx-HomeRows))
-        $sxAt = Get-Epoch
+        $sxAt = Get-Mark
         $sxSwitch = Wait-Until { foreach ($sxN in @('Switch profile', 'Profiles', 'Change profile')) { $sxB = Find-Ui -Name $sxN -Contains; if ($sxB) { return $sxB } } } -Seconds 5 -PollMs 200
         if (-not $sxSwitch) {
             $sxAcct = Find-Ui -Name 'Account, ' -Type 'Button' -Contains
@@ -593,7 +689,7 @@ switch ($sxCase) {
     }
     'browse' {
         S111-Check $sxCase "Home shows its rows (Silo's home sections)" ([bool](Sx-HomeRows))
-        $sxAt = Get-Epoch
+        $sxAt = Get-Mark
         Open-Library $fixture.movie.library
         # (S10) its first screen's titles (the showcase film sorts under Q in 320 titles, off the first screen)
         $sxFirst = Wait-Until { Sx-AnyCard } -Seconds 30 -PollMs 250
@@ -615,7 +711,7 @@ switch ($sxCase) {
             Shot 'silo111-browse-end'
             Key 0x24   # Home
             Start-Sleep -Seconds 2
-            $sxJumpAt = Get-Epoch
+            $sxJumpAt = Get-Mark
             Key 0x4D   # M: the letter jump
             Start-Sleep -Seconds 3
             $sxFocused = [OffscreenUi]::Focused($script:hwnd, $script:ui.Id)
@@ -627,7 +723,7 @@ switch ($sxCase) {
         $sxBox = Wait-Ui -Name 'Search' -Type 'Edit' -Contains -Seconds 10
         $sxWord = ($fixture.movie.name -split ' ' | Where-Object { $_.Length -ge 4 } | Select-Object -First 1)
         if ($sxBox -and $sxWord) {
-            $sxSAt = Get-Epoch
+            $sxSAt = Get-Mark
             [void][OffscreenUi]::SetFocus($sxBox)
             try { ($sxBox.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)).SetValue($sxWord) } catch { }
             Start-Sleep -Milliseconds 600
@@ -640,11 +736,11 @@ switch ($sxCase) {
         else { S111-Check $sxCase 'the search box' $false 'not found' }
     }
     'pages' {
-        $sxAt = Get-Epoch
+        $sxAt = Get-Mark
         Sx-StepMovie
         $sxFilm = S111-Requests 'native-item' $sxAt
         S111-Check $sxCase 'the film page was read natively (GET /catalog/items/{id})' ($sxFilm.Count -ge 1) "$($sxFilm.Count) read(s)"
-        $sxCastAt = Get-Epoch
+        $sxCastAt = Get-Mark
         $sxPerson = $null
         # (S10) the cast row's cards (CastCard, named "<name>, <role>" for Narrator; S8 looked for " as ", which no card says)
         $sxCastCard = @([OffscreenUi]::Where($script:hwnd, $script:ui.Id, (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ClassNameProperty, 'CastCard')))) | Select-Object -First 1
@@ -665,7 +761,7 @@ switch ($sxCase) {
             }
         }
         S111-Check $sxCase 'a cast member''s page (from search) lists their titles, read natively (catalog?source=person)' ([bool]$sxPerson) $(if ($sxCastName) { $sxCastName } else { 'no cast card on the film page' })
-        $sxSAt = Get-Epoch
+        $sxSAt = Get-Mark
         Sx-StepSeries
         Step-Season $false
         $sxShow = S111-Requests 'native-item' $sxSAt
@@ -673,7 +769,7 @@ switch ($sxCase) {
         $sxEps = S111-Requests 'native-item-episodes' $sxSAt
         S111-Check $sxCase 'the show and season pages were read natively (the show, its seasons, a season''s episodes)' ($sxShow.Count -ge 1 -and $sxSeasons.Count -ge 1 -and $sxEps.Count -ge 1) `
             "items $($sxShow.Count), seasons $($sxSeasons.Count), episodes $($sxEps.Count)"
-        $sxEpAt = Get-Epoch
+        $sxEpAt = Get-Mark
         $sxRow = Find-EpisodeRow
         $sxDetails = Find-Ui -Name "$($fixture.episode.name) details" -Contains
         if ($sxDetails) { [void](Invoke-Element $sxDetails) }
@@ -689,7 +785,7 @@ switch ($sxCase) {
     }
     'marks' {
         Sx-StepMovie
-        $sxAt = Get-Epoch
+        $sxAt = Get-Mark
         $sxSockets = @((S111-Native).sockets | Where-Object { $_.channels -contains 'user_state' })
         S111-Check $sxCase 'the app listens on Silo''s events socket (user_state)' ($sxSockets.Count -ge 1) "$($sxSockets.Count) socket(s)"
         $sxOff = Wait-Ui -Name "Mark $($fixture.movie.name) as watched" -Type 'Button' -Seconds 10
@@ -701,7 +797,7 @@ switch ($sxCase) {
                 "$($sxWrites.Count) write(s)"
         }
         else { S111-Check $sxCase 'the film page''s Watched button' $false 'not found' }
-        $sxFAt = Get-Epoch
+        $sxFAt = Get-Mark
         $sxFav = Wait-Ui -Name 'to favorites' -Type 'Button' -Contains -Seconds 5
         if ($sxFav) {
             try { ([System.Windows.Automation.TogglePattern]$sxFav.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)).Toggle() } catch { [void](Invoke-Element $sxFav) }
@@ -722,7 +818,7 @@ switch ($sxCase) {
         $sxCard = Sx-ContinueCard $fixture.movie.name 30
         S111-Check $sxCase 'Home''s Continue watching shows the film the web app put in progress' ([bool]$sxCard) $(if ($sxCard) { $sxCard.Current.Name } else { 'no card names it with a share watched' })
         if ($sxCard) {
-            $sxMarkAt = Get-Epoch
+            $sxMarkAt = Get-Mark
             $sxTold = (Invoke-Server '/__harness/silo-native' 'POST' @{ mark = @{ content_id = $sxCid; played = $true } }).done.mark
             $sxGone = Wait-Until { if (-not (Sx-ContinueCard $fixture.movie.name 1)) { $true } } -Seconds 20 -PollMs 500
             $sxRead = @(Get-Requests $sxMarkAt | Where-Object { $_.route -like 'native-item*' -and $_.path -match [regex]::Escape($sxCid) })
@@ -749,6 +845,128 @@ switch ($sxCase) {
             $sxRising = ($sxSeqs.Count -ge 2) -and -not @(1..($sxSeqs.Count - 1) | Where-Object { $sxSeqs[$_] -le $sxSeqs[$_ - 1] }).Count
             $sxRefused = @(Get-Requests $sxP.At | Where-Object { $_.route -like 'native-playback-*' -and $_.status -ge 400 })
             S111-Check $sxCase 'progress every few seconds with a rising sequence, none refused' ($sxRising -and $sxRefused.Count -eq 0) "sequences $($sxSeqs -join ','); refused: $(($sxRefused | ForEach-Object { "$($_.route) $($_.status) $($_.report.problem)" }) -join '; ')"
+            Sx-Leave $sxP.At $sxP.Start.play_session
+        }
+    }
+    'stall' {
+        # devlogs (2026-12-06, the stall watch): the break, from the fake's log (report.fault), and the backend's [stall] lines
+        $sxFault = (Invoke-Server '/__harness/silo').native_stream_fault
+        $sxP = Sx-PlayFilm
+        if ($sxP -and $sxP.Start) {
+            $sxLog = Join-Path $DataDir 'Logs\mpv-backend.log'
+            function Sx-StallLines([string]$Pattern) { @(Get-Content -LiteralPath $sxLog -Encoding utf8 -ErrorAction SilentlyContinue | Where-Object { $_ -match "\] stall: \[stall\] $Pattern" }) }
+            # the backend's lines are local time with milliseconds after a comma
+            function Sx-StallAt([string]$Line) {
+                try { ([DateTimeOffset][datetime]::ParseExact($Line.Substring(0, 23), 'yyyy-MM-dd HH:mm:ss,fff', [Globalization.CultureInfo]::InvariantCulture)).ToUnixTimeMilliseconds() / 1000.0 } catch { 0 }
+            }
+            # 1.12.3 play: or the reopen's new play moving (BRIDGE.md section 5 reconnecting); meanwhile the player page's
+            # "Reconnecting" note, read as it shows (it goes once playback moves on)
+            $script:sxNote = $null
+            $sxEnded = Wait-Until {
+                if (-not $script:sxNote) { $script:sxNote = Sx-ReconnectNote }
+                $l = Sx-StallLines 'playback moved again( after |, in a new play, )'; if ($l.Count) { $l } } -Seconds ([int]$sxFault.for_s + 75) -PollMs 300
+            # the fake logs a response when it ends: a silent one only when its silence is over, long after a reopen
+            [void](Wait-Until { if (@(Get-Requests $sxP.At | Where-Object { $_.route -eq 'native-stream' -and $_.report.fault }).Count) { $true } } -Seconds ([int]$sxFault.for_s + 20) -PollMs 500)
+            $sxStream = @(Get-Requests $sxP.At | Where-Object { $_.route -eq 'native-stream' -and $_.report.range_from -ne $null })
+            $sxBroke = @($sxStream | Where-Object { $_.report.fault }) | Select-Object -First 1
+            # when the bytes stopped, and when they flowed again: silent, the fake's own times; closed, the close and the held
+            # request's answer (its end less its sending)
+            $sxStopped = 0; $sxFlowed = 0
+            if ($sxBroke -and $sxBroke.report.fault -eq 'silent') { $sxStopped = [double]$sxBroke.report.silent_from; $sxFlowed = [double]$sxBroke.report.silent_until }
+            if ($sxBroke -and $sxBroke.report.fault -eq 'close') {
+                $sxStopped = [double]$sxBroke.t
+                $sxHeld = @($sxStream | Where-Object { $_.report.fault_wait_ms }) | Select-Object -First 1
+                if ($sxHeld) { $sxFlowed = [double]$sxHeld.t - [double]$sxHeld.ms / 1000.0 + [double]$sxHeld.report.fault_wait_ms / 1000.0 }
+                # 1.12.3 play (the gate's run, 8 Dec): the held request is logged only when it ends, and mpv can keep it open to
+                # the leave: then the window's end, when the fake answers any request held in it
+                elseif ($sxStopped -gt 0) { $sxFlowed = $sxStopped + [double]$sxFault.for_s }
+            }
+            S111-Check $sxCase "Silo's stream broke mid-file ($($sxFault.kind), at $($sxFault.at_s) s of the film, for $($sxFault.for_s) s)" ($sxBroke -and $sxBroke.report.fault -eq $sxFault.kind -and $sxFlowed -gt $sxStopped) `
+                $(if ($sxBroke) { "fault $($sxBroke.report.fault) at byte $($sxBroke.report.fault_at); the bytes flowed again $([Math]::Round($sxFlowed - $sxStopped, 1)) s after" } else { "no faulty response in $($sxStream.Count) stream request(s)" })
+            $sxBegan = @(Sx-StallLines 'playback stopped at ') | Select-Object -First 1
+            S111-Check $sxCase 'the backend says the stall when it begins: a Warning, waiting on the stream, after the break' `
+                ($sxBegan -and $sxBegan -match '\[ WARNING\]' -and $sxBegan -match ': waiting on the stream \(paused-for-cache \w+; buffering [^;]+; cache [^;]+ ahead; underrun \w+; eof \w+; last input rate [^;]+; forward [^;]+; frames [^;]+; sound [^;]+; stream warnings \d+' -and (Sx-StallAt $sxBegan) -ge $sxStopped) `
+                $(if ($sxBegan) { $sxBegan.Substring(24) } else { 'no [stall] line' })
+            # 1.12.3 play: a silent stream is reopened by itself (10 s of no bytes); a closed one Silo is slow to answer again may
+            # be, or may come back first (mpv's own retry): either way playback moves again with nothing pressed
+            $sxReopen = @(Sx-StallLines 'the stream is silent \(no bytes for ') | Select-Object -First 1
+            if ($sxFault.kind -eq 'silent' -or $sxReopen) {
+                $sxEnd = @(Sx-StallLines 'over after [\d.]+ s: ') | Select-Object -First 1
+                Sx-ReopenChecks $sxBegan $sxReopen $(if ($sxFault.kind -eq 'silent') { $sxFlowed } else { 0 }) $sxP
+                $sxLasted = 0
+            }
+            else {
+                $sxEnd = @($sxEnded) | Select-Object -First 1
+                $sxLasted = if ($sxEnd -match 'moved again after ([\d.]+) s') { [double]$Matches[1] } else { 0 }
+                S111-Check $sxCase 'and its end once bytes flow again: Information, how long it lasted, waiting on the stream' `
+                    ($sxEnd -and $sxEnd -match '\[    INFO\]' -and $sxEnd -match 'moved again after [\d.]+ s \(waiting on the stream; ' -and $sxFlowed -gt 0 -and (Sx-StallAt $sxEnd) -ge $sxFlowed -and $sxLasted -ge 2) `
+                    $(if ($sxEnd) { "$($sxEnd.Substring(24)); the bytes flowed again $([Math]::Round((Sx-StallAt $sxEnd) - $sxFlowed, 1)) s before it" } else { 'no end line' })
+            }
+            $sxStill = @(Sx-StallLines 'still stopped after 15 s: ')   # @(): one line comes back a string
+            if ($sxLasted -ge 16) {
+                S111-Check $sxCase 'a stall of more than 15 s is said once more at 15 s, a Warning' ($sxStill.Count -eq 1 -and $sxStill[0] -match '\[ WARNING\]' -and $sxStill[0] -match 'still stopped after 15 s: waiting on the stream') "$($sxStill.Count) line(s)"
+            }
+            if ($sxFault.kind -eq 'close') {
+                # mpv reads ahead: the close and its retry come long before the stall (the gate's first run: 12 s), so the lines
+                # count the play's warnings, the stall's own among them
+                $sxRetry = @(Get-Content -LiteralPath $sxLog -Encoding utf8 -ErrorAction SilentlyContinue | Where-Object { $_ -match '\[ WARNING\] mpv: (curl|stream|ffmpeg)[\w/]*: .*(retrying \(#\d+\) from \d+|Will reconnect at \d+)' }) | Select-Object -First 1
+                S111-Check $sxCase "mpv's retry of the closed stream reaches the log at Warning, with its count and byte offset" ([bool]$sxRetry) `
+                    $(if ($sxRetry) { $sxRetry.Substring(24) } else { 'no retry line from curl, stream or ffmpeg' })
+                S111-Check $sxCase "and the stall's lines name it: the play's stream warnings, the last one's byte offset" `
+                    ($sxBegan -match 'stream warnings [1-9]\d* in this play, the last \S+.* from byte \d+\)$' -and $sxEnd -match 'stream warnings [1-9]\d* in this play, \d+ in the stall, the last \S+.* from byte \d+\)$') `
+                    $(if ($sxEnd -match '(stream warnings [^)]*)') { $Matches[1] } else { 'none' })
+            }
+            Sx-Leave $sxP.At $sxP.Start.play_session
+        }
+    }
+    'stall-seek' {
+        # the review (1.12.2, Major): a seek into Silo's silent connection. libmpv's curl waits on it for ever and mpv keeps
+        # `seeking` on until playback restarts (measured: the whole silence; paused-for-cache off), so no ordinary stall is
+        # said: the watch says the seek not finished after 15 s (a Warning, waiting on the stream) and its end when it lands
+        $sxFault = (Invoke-Server '/__harness/silo').native_stream_fault
+        $sxP = Sx-PlayFilm
+        if ($sxP -and $sxP.Start) {
+            $sxLog = Join-Path $DataDir 'Logs\mpv-backend.log'
+            function Sx-StallLines([string]$Pattern) { @(Get-Content -LiteralPath $sxLog -Encoding utf8 -ErrorAction SilentlyContinue | Where-Object { $_ -match "\] stall: \[stall\] $Pattern" }) }
+            function Sx-StallAt([string]$Line) {
+                try { ([DateTimeOffset][datetime]::ParseExact($Line.Substring(0, 23), 'yyyy-MM-dd HH:mm:ss,fff', [Globalization.CultureInfo]::InvariantCulture)).ToUnixTimeMilliseconds() / 1000.0 } catch { 0 }
+            }
+            # mpv holds the film up to the silence (at_s); Right x6 (5 s each) asks a spot past it, so the seek must read the stream
+            Start-Sleep -Seconds 2
+            $sxSeekAt = [DateTimeOffset]::Now.ToUnixTimeMilliseconds() / 1000.0
+            foreach ($i in 1..6) { Send-PlayerKey 0x27 ([char]0); Start-Sleep -Milliseconds 250 }
+            # 1.12.3 play: or the reopen's new play moving (the seek's stream silent all along: reopened 30 s after the seek)
+            $script:sxNote = $null
+            $sxEnded = Wait-Until {
+                if (-not $script:sxNote) { $script:sxNote = Sx-ReconnectNote }
+                $l = Sx-StallLines '(the seek finished after |playback moved again, in a new play, )'; if ($l.Count) { $l } } -Seconds ([int]$sxFault.for_s + 60) -PollMs 300
+            [void](Wait-Until { if (@(Get-Requests $sxP.At | Where-Object { $_.route -eq 'native-stream' -and $_.report.fault }).Count) { $true } } -Seconds ([int]$sxFault.for_s + 20) -PollMs 500)
+            $sxSeeks = @(Get-Content -LiteralPath $sxLog -Encoding utf8 -ErrorAction SilentlyContinue | Where-Object { $_ -match '\] bridge: <- seek(_relative)? \(id \d+\)' -and (Sx-StallAt $_) -ge $sxSeekAt - 1 })
+            S111-Check $sxCase 'the Right key asked seeks while the stream was silent' ($sxSeeks.Count -ge 1) "$($sxSeeks.Count) seek command(s)"
+            $sxBroke = @(Get-Requests $sxP.At | Where-Object { $_.route -eq 'native-stream' -and $_.report.fault }) | Select-Object -First 1
+            $sxStopped = 0; $sxFlowed = 0
+            if ($sxBroke -and $sxBroke.report.fault -eq 'silent') { $sxStopped = [double]$sxBroke.report.silent_from; $sxFlowed = [double]$sxBroke.report.silent_until }
+            S111-Check $sxCase "Silo's stream went silent mid-file (at $($sxFault.at_s) s of the film, for $($sxFault.for_s) s) and the seek came in the silence" `
+                ($sxFlowed -gt $sxStopped -and $sxStopped -le $sxSeekAt -and $sxSeekAt + 15 -lt $sxFlowed) `
+                $(if ($sxBroke) { "fault $($sxBroke.report.fault) at byte $($sxBroke.report.fault_at); the seek $([Math]::Round($sxSeekAt - $sxStopped, 1)) s into it; the bytes flowed again $([Math]::Round($sxFlowed - $sxStopped, 1)) s after it began" } else { 'no faulty response' })
+            $sxBegan = @(Sx-StallLines 'a seek has not finished after ') | Select-Object -First 1
+            $sxBeganAt = Sx-StallAt $sxBegan
+            S111-Check $sxCase 'the backend says the stuck seek at 15 s: a Warning, waiting on the stream, with the facts' `
+                ($sxBegan -and $sxBegan -match '\[ WARNING\]' -and $sxBegan -match 'a seek has not finished after 15\.\d s, at \d+:\d\d:\d\d: waiting on the stream \(paused-for-cache \w+; buffering [^;]+; cache [^;]+ ahead; underrun \w+; eof \w+; last input rate [^;]+; forward [^;]+; frames [^;]+; sound [^;]+; stream warnings \d+' -and $sxBeganAt -ge $sxSeekAt + 14 -and $sxBeganAt -lt $sxFlowed) `
+                $(if ($sxBegan) { "$($sxBegan.Substring(24)); $([Math]::Round($sxBeganAt - $sxSeekAt, 1)) s after the first Right" } else { 'no [stall] line for the seek' })
+            # 1.12.3 play: silent since the seek, the play is reopened 30 s after the seek (the review: at the seek's 15.5 s it killed
+            # a transcode still starting), and moves again by itself before the old connection's bytes come back
+            $sxReopen = @(Sx-StallLines 'the stream is silent \(no bytes for ') | Select-Object -First 1
+            Sx-ReopenChecks $sxBegan $sxReopen $sxFlowed $sxP 13
+            $sxReopenAt = if ($sxReopen) { Sx-StallAt $sxReopen } else { 0 }
+            S111-Check $sxCase 'the stuck seek is reopened only 30 s after the seek (its own grace), not when it is said' `
+                ($sxReopenAt -gt 0 -and $sxReopenAt - $sxSeekAt -ge 29) `
+                $(if ($sxReopen) { "$([Math]::Round($sxReopenAt - $sxSeekAt, 1)) s after the first Right" } else { 'no reopen line' })
+            $sxEnd = @(Sx-StallLines 'playback moved again, in a new play, ') | Select-Object -First 1
+            # the seek is the stall: no ordinary one said beside it, from the first Right to its end
+            $sxEndAt = if ($sxEnd) { Sx-StallAt $sxEnd } else { [double]::MaxValue }
+            $sxOther = @(Sx-StallLines '(playback stopped at|still stopped after) ' | Where-Object { (Sx-StallAt $_) -ge $sxSeekAt -and (Sx-StallAt $_) -le $sxEndAt })
+            S111-Check $sxCase 'no ordinary stall said for the seek (its lines only)' ($sxOther.Count -eq 0) "$($sxOther.Count) other [stall] line(s)"
             Sx-Leave $sxP.At $sxP.Start.play_session
         }
     }
@@ -1038,7 +1256,7 @@ switch ($sxCase) {
     }
     'burst' {
         [void](S111-Modes @{ native_burst = @{ count = 2; retry_after = 3; match = '^/catalog' } })
-        $sxAt = Get-Epoch
+        $sxAt = Get-Mark
         Open-Library $fixture.movie.library
         $sxCard = Wait-Until { Sx-AnyCard } -Seconds 40 -PollMs 300   # (S10) the first screen's titles (the showcase film sorts under Q)
         $sxB = (S111-Native).burst
@@ -1051,7 +1269,7 @@ switch ($sxCase) {
         $sxTtl = [int](Invoke-Server '/__harness/silo').native_art_ttl
         S111-Check $sxCase 'Home shows its rows' ([bool](Sx-HomeRows))
         Start-Sleep -Seconds ($sxTtl + [Math]::Ceiling($sxTtl / 8) + 2)   # every URL Home was given has expired
-        $sxAt = Get-Epoch
+        $sxAt = Get-Mark
         Open-Library $fixture.movie.library
         Start-Sleep -Seconds 3
         Open-Nav 'Home'
@@ -1081,7 +1299,7 @@ switch ($sxCase) {
         # (a fast server's fresh read would repaint them within a second and hide a saved page with no pictures)
         [void](Invoke-Server '/__harness/latency' 'POST' @{ default = 0; rules = @(, @('^/api/v2/(home|catalog)', 20000)) })
         Step-Close 'restart'
-        $sxAgain = Get-Epoch
+        $sxAgain = Get-Mark
         $script:navPane = $null
         Start-App 'restart_window_ms'
         $sxShell = Wait-Until { $sxP = [OffscreenUi]::NavPane($script:hwnd, $script:ui.Id); if ($sxP -and ([OffscreenUi]::NavItem($sxP, 'Home') -or (Find-Ui -Id 'TopTabsMenu'))) { $sxP } } -Seconds 90 -PollMs 200
@@ -1137,6 +1355,10 @@ switch ($sxCase) {
         S111-Check $sxCase 'the pictures were asked of the other host as Silo gave them: no token, cookie or Silo header, every one answered' `
             ($sxOut.Count -ge 6 -and $sxCarried.Count -eq 0 -and $sxBad.Count -eq 0) `
             ("{0} request(s) to {1}; with a credential header: {2} ({3}); not answered 200: {4}" -f $sxOut.Count, $sxHosts, $sxCarried.Count, $sxNames, $sxBad.Count)
+        # 1.12.2 (the 1.12.1 review's nit): each says Nixie's own User-Agent (1.12.1 sent none)
+        $sxAgents = (@($sxOut | ForEach-Object { "$($_.ua)" }) | Sort-Object -Unique) -join '; '
+        S111-Check $sxCase 'each picture request to the other host said Nixie''s own User-Agent' `
+            ($sxOut.Count -ge 1 -and @($sxOut | Where-Object { "$($_.ua)" -notmatch '^Nixie/\S+ \(' }).Count -eq 0) "User-Agent(s): $(if ($sxAgents) { $sxAgents } else { 'none' })"
     }
     'images-heroes' {
         S111-Check $sxCase 'Home shows its rows' ([bool](Sx-HomeRows))
@@ -1192,16 +1414,20 @@ switch ($sxCase) {
         if ($sxDecoy) { [void](Invoke-Server '/__harness/silo-native' 'POST' @{ mark = @{ content_id = [string]$sxDecoy.content_id; played = $true } }) }
         [void](Sx-HomeRows)
         Key 0x52
+        # 1.12.2: SX_HIDE_PARTS picks parts (default all: nextup,continue,pad,two), for a rerun of one
+        $sxParts = @(if ($env:SX_HIDE_PARTS) { $env:SX_HIDE_PARTS -split ',' | ForEach-Object { $_.Trim() } } else { 'nextup', 'continue', 'pad', 'two' })
         # Next up, its Undo by the keyboard on the notice; then a Continue watching episode's, its Undo invoked (as a click)
-        Sx-HideCase $sxShow 'next_up' $true 'nextup'
-        $sxUnder = Sx-UnderWay
-        S111-Check $sxCase 'the fake has a show under way past the first in Continue watching' ([bool]$sxUnder) "$sxUnder"
-        if ($sxUnder) { Sx-HideCase $sxUnder 'continue_watching' $false 'continue' }
+        if ($sxParts -contains 'nextup') { Sx-HideCase $sxShow 'next_up' $true 'nextup' }
+        if ($sxParts -contains 'continue') {
+            $sxUnder = Sx-UnderWay
+            S111-Check $sxCase 'the fake has a show under way past the first in Continue watching' ([bool]$sxUnder) "$sxUnder"
+            if ($sxUnder) { Sx-HideCase $sxUnder 'continue_watching' $false 'continue' }
+        }
         # 1.12 (the 1.12 bug hunt, BH-112-M2, m2, m9): the gamepad only (Y; D-pad Down into the notice, Up back, Down and A), and two
         # notices (Home's hide, then a film taken off the watchlist from Home's row): apart, Ctrl+Z the newer's, Y the older's
         if (-not (Get-Command CK-Key -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot '..\..\ui-harness\offscreen\chord-keys.ps1') }
-        Sx-HidePad $sxShow 'pad'
-        Sx-TwoNotices $sxShow $fixture.movie.name
+        if ($sxParts -contains 'pad') { Sx-HidePad $sxShow 'pad' }
+        if ($sxParts -contains 'two') { Sx-TwoNotices $sxShow $fixture.movie.name }
         if ($sxFirst) { [void](Invoke-Server '/__harness/silo-native' 'POST' @{ mark = @{ content_id = $sxFirst; played = $false } }) }
     }
     'collections-order' {
@@ -1228,6 +1454,30 @@ switch ($sxCase) {
         $sxRead = @(S111-Requests 'native-collections-server' $sxStart | Where-Object { [int]$_.status -eq 200 })
         S111-Check $sxCase "the app read Silo's collections/server, answered" ($sxRead.Count -ge 1) "$($sxRead.Count) read(s) answered 200"
         Shot 'silo112-collections-order'
+    }
+    'cw-own' {
+        # 1.12.3 (has_more): Continue watching's section set to its own limit (FAKESERVER_SILO native_continue_limit 20): Silo sends its
+        # first 20 cards with item_limit 20, total_count 20 and no has_more (the QA server, 2026-12-08). Home reads on past them
+        # (catalog?source=section from 20), so a show whose next episode is past the section's first 20 is on Home. 1.11 to 1.12.2 read on
+        # only on has_more: Continue watching and Next up together stopped at those 20
+        $sxSections = Sx-WebRead '/api/v2/home/sections?image_size=small'
+        $sxCwId = @(@($sxSections.sections) | Where-Object { $_.section_type -eq 'continue_watching' } | ForEach-Object { [string]$_.id })[0]
+        $sxOwn = if ($sxCwId) { Sx-WebRead "/api/v2/home/sections/$sxCwId/items?image_size=small&item_limit=100" }
+        S111-Check $sxCase 'the fake answers Continue watching cut at its own limit as Silo does: 20 cards, item_limit 20, total_count 20, no has_more' `
+            ($sxOwn -and @($sxOwn.items).Count -eq 20 -and [int]$sxOwn.item_limit -eq 20 -and [int]$sxOwn.total_count -eq 20 -and -not $sxOwn.has_more) `
+            $(if ($sxOwn) { "$(@($sxOwn.items).Count) cards, item_limit $($sxOwn.item_limit), total_count $($sxOwn.total_count), has_more $(if ($sxOwn.has_more) { 'sent' } else { 'not sent' })" } else { 'no section' })
+        $sxAll = if ($sxCwId) { @((Sx-WebRead "/api/v2/catalog?source=section&scope=home&section_id=$sxCwId&limit=100&image_size=small").items) } else { @() }
+        $sxPast = @($sxAll | Select-Object -Skip 20 | Where-Object { $_.item_source -eq 'next_up' -and $_.series_title } | ForEach-Object { [string]$_.series_title }) | Select-Object -First 1
+        S111-Check $sxCase 'the fake has a show whose next episode is past the section''s first 20' ([bool]$sxPast) "$(@($sxAll).Count) cards in the section; $sxPast"
+        [void](Sx-HomeRows)
+        if ($sxPast) {
+            $sxAt = Sx-FindEntry $sxPast
+            S111-Check $sxCase 'Home shows the next episode of a show past the section''s own limit (read on with no has_more)' ([bool]$sxAt) `
+                $(if ($sxAt) { [string]$sxAt.Cached.Name } else { "$sxPast is not on Home" })
+        }
+        $sxMore = @(S111-Requests 'native-catalog-section' $sxStart | Where-Object { [int]$_.status -eq 200 -and @($_.query.seek)[0] -eq '20' })
+        S111-Check $sxCase 'the app read the section on from where its 20 ended (catalog?source=section&seek=20), answered' ($sxMore.Count -ge 1) "$($sxMore.Count) read(s)"
+        Shot 'silo1122-cw-own'
     }
     default { S111-Check $sxCase 'GATE_SILO111 names a case' $false "'$sxCase'" }
 }

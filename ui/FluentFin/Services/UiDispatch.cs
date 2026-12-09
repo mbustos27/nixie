@@ -84,6 +84,9 @@ public static class UiDispatch
 	/// <summary>Runs <paramref name="action"/> now; an exception is logged with its stack, and the app goes on.</summary>
 	public static void Run(string what, Action action)
 	{
+		// devlogs (the freeze watch): what runs, and what ran last, by name (field writes; read by the watch's thread)
+		var outer = Volatile.Read(ref s_running);
+		Volatile.Write(ref s_running, what);
 		try
 		{
 			action();
@@ -92,7 +95,36 @@ public static class UiDispatch
 		{
 			Failed(what, ex);
 		}
+		finally
+		{
+			Volatile.Write(ref s_running, outer);
+			Volatile.Write(ref s_ranLastAt, Environment.TickCount64);
+			Volatile.Write(ref s_ranLast, what);
+		}
 	}
+
+	// devlogs (2026-12-06, the freeze watch)
+	private static string? s_running;
+	private static string? s_ranLast;
+	private static long s_ranLastAt;
+
+	/// <summary>
+	/// The UI thread's named work for the <c>[freeze]</c> line (any thread): what runs through <see cref="Run"/> now ("running
+	/// the Collection page's arrival focus"), else the last it ran and how long ago. Names are the code's own, never a title.
+	/// </summary>
+	public static string Work()
+	{
+		if (Volatile.Read(ref s_running) is { } running)
+		{
+			return $"running {running}";
+		}
+
+		var last = Volatile.Read(ref s_ranLast);
+		return last is null
+			? "none named yet"
+			: string.Create(System.Globalization.CultureInfo.InvariantCulture, $"last ran {last} {(Environment.TickCount64 - Volatile.Read(ref s_ranLastAt)) / 1000.0:0.0} s ago");
+	}
+	// end devlogs
 
 	/// <summary>How many queued callbacks failed this session (the harness reads the log lines; tests read this).</summary>
 	public static int Failures { get; private set; }
@@ -284,9 +316,21 @@ public static class UiTrail
 			if (KeyName(e.Key, InTextEntry(e.OriginalSource as Microsoft.UI.Xaml.DependencyObject)) is { } key)
 			{
 				Note(key);
+				// devlogs: a key that moves around, said once per press (not its auto-repeat); typing never (a count says a length)
+				if (key != Typing && !e.KeyStatus.WasKeyDown)
+				{
+					Said(key);
+				}
 			}
 		}), true);
-		root.AddHandler(Microsoft.UI.Xaml.UIElement.PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, e) => Note($"press on {Describe(e.OriginalSource)}")), true);
+		root.AddHandler(Microsoft.UI.Xaml.UIElement.PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, e) =>
+		{
+			Note($"press on {Describe(e.OriginalSource)}");
+			if (Log?.IsEnabled(LogLevel.Debug) == true)
+			{
+				Said($"press on {Target(e.OriginalSource)}"); // devlogs
+			}
+		}), true);
 		// the wheel by name only: the trail asks nothing more of the input stack (no GetCurrentPoint) on the busiest event
 		root.AddHandler(Microsoft.UI.Xaml.UIElement.PointerWheelChangedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => Note("wheel")), true);
 		Microsoft.UI.Xaml.Input.FocusManager.GotFocus += (_, e) => Note($"focus on {Describe(e.NewFocusedElement)}");
@@ -330,8 +374,62 @@ public static class UiTrail
 		return false;
 	}
 
-	/// <summary>A page shown (its type's name).</summary>
-	public static void NotePage(Type? page) => Note($"page {page?.Name ?? "none"}");
+	/// <summary>
+	/// A page shown (its type's name) and, 1.12.3, the kind of item it was opened for (<see cref="KindOf"/>: "Season", never its
+	/// name or id), which a crash's note names with it (the rare Season page crash of November had neither).
+	/// </summary>
+	public static void NotePage(Type? page, object? parameter = null)
+	{
+		var kind = KindOf(parameter);
+		Note($"page {page?.Name ?? "none"}{(kind is null ? "" : " for a " + kind)}");
+		Volatile.Write(ref s_page, page?.Name ?? "none"); // devlogs (the freeze watch)
+		Volatile.Write(ref s_pageKind, kind);
+	}
+
+	/// <summary>
+	/// 1.12.3: what a page was opened for, by kind only: an item's type ("Season", "Series", "Episode"), "an item with no type",
+	/// "an item id", "text" (a search, never what), or the parameter's type name; null for nothing.
+	/// </summary>
+	internal static string? KindOf(object? parameter) => parameter switch
+	{
+		null => null,
+		Jellyfin.Sdk.Generated.Models.BaseItemDto { Type: { } type } => type.ToString(),
+		Jellyfin.Sdk.Generated.Models.BaseItemDto => "item with no type",
+		FluentFin.Core.ViewModels.BaseItemViewModel { Dto: { } dto } => KindOf(dto),
+		Guid => "item id",
+		string => "text",
+		_ => parameter.GetType().Name,
+	};
+
+	// devlogs (2026-12-06, the freeze watch)
+	private static string? s_page;
+	private static string? s_pageKind;
+
+	/// <summary>The page shown (its type's name; any thread), "none yet" before the first.</summary>
+	public static string Page => Volatile.Read(ref s_page) ?? "none yet";
+
+	/// <summary>1.12.3: the page shown and what it was opened for, as a crash's note says it ("SeasonPage, for a Season").</summary>
+	public static string PageNote => Volatile.Read(ref s_pageKind) is { } kind ? $"{Page}, for a {kind}" : Page;
+
+	/// <summary>The newest input (a key that moves around, a press, the wheel, typing) and how long ago; "none yet" (any thread).</summary>
+	public static string LastInput()
+	{
+		lock (s_lock)
+		{
+			for (var i = s_last.Count - 1; i >= 0; i--)
+			{
+				var (at, what, times) = s_last[i];
+				if (what.StartsWith("pressed ", StringComparison.Ordinal) || what.StartsWith("press on ", StringComparison.Ordinal) || what is "wheel" or Typing)
+				{
+					return string.Create(System.Globalization.CultureInfo.InvariantCulture,
+						$"{what}{(times > 1 ? $" x{times}" : "")} {(Environment.TickCount64 - at) / 1000.0:0.0} s ago");
+				}
+			}
+
+			return "none yet";
+		}
+	}
+	// end devlogs
 
 	/// <summary>An element as the trail says it: its type, and its x:Name when it has one (never its text).</summary>
 	internal static string Describe(object? element) => element switch
@@ -340,6 +438,51 @@ public static class UiTrail
 		Microsoft.UI.Xaml.FrameworkElement { Name.Length: > 0 } named => $"{named.GetType().Name} {named.Name}",
 		_ => element.GetType().Name,
 	};
+
+	// devlogs (2026-12-06)
+	/// <summary>
+	/// Where each input that acts is said, at Debug (<c>[input] pressed Enter</c>, <c>[input] press on Border in Button PlayButton</c>):
+	/// the keys the trail names, once per press, and a press's target, by kind and x:Name as the trail says them. Never typing, a
+	/// character, the wheel, the focus's moves or a key's auto-repeat. Null until the app sets it.
+	/// </summary>
+	public static ILogger? Log { get; set; }
+
+	private static void Said(string what)
+	{
+		try
+		{
+			if (Log is { } log && log.IsEnabled(LogLevel.Debug))
+			{
+				log.LogDebug("[input] {What}", what);
+			}
+		}
+		catch (Exception)
+		{
+			// never let the log stop an input
+		}
+	}
+
+	/// <summary>A press's target: the element, and the nearest named element around it when it has no name of its own (kinds and x:Names only).</summary>
+	internal static string Target(object? element)
+	{
+		var said = Describe(element);
+		if (element is Microsoft.UI.Xaml.FrameworkElement { Name.Length: > 0 } || element is not Microsoft.UI.Xaml.DependencyObject node)
+		{
+			return said;
+		}
+
+		var parent = node;
+		for (var i = 0; i < 12 && (parent = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(parent)) is not null; i++)
+		{
+			if (parent is Microsoft.UI.Xaml.FrameworkElement { Name.Length: > 0 } named)
+			{
+				return $"{said} in {Describe(named)}";
+			}
+		}
+
+		return said;
+	}
+	// end devlogs
 }
 
 /// <summary>
@@ -378,6 +521,7 @@ public static class CrashTrail
 			text.Append("\ninner: ").Append(inner.GetType().FullName).Append(" (0x").Append(inner.HResult.ToString("X8", System.Globalization.CultureInfo.InvariantCulture)).Append("): ").Append(inner.Message);
 		}
 
+		text.Append("\npage: ").Append(UiTrail.PageNote); // 1.12.3: the page and the kind of item it was opened for
 		text.Append("\nlast in the window: ").Append(UiTrail.Last());
 		return text.ToString();
 	}

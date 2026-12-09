@@ -43,7 +43,7 @@ public sealed record SubtitleModeChoice(UserConfiguration_SubtitleMode Mode, str
 }
 
 public partial class SettingsViewModel(ISettings settings, IMpvBackend mpvBackend, IJellyfinClient jellyfinClient, Services.HomeCache homeCache, KnownFolders? knownFolders = null, MpvPlaybackService? mpvPlayback = null, ITitleBarViewModel? titleBar = null, IJellyfinAuthenticationService? sessions = null,
-	Services.SiloSessions? silo = null) : ObservableObject, INavigationAware // 1.10 (silo, B0): the kept native Silo session (null: tests)
+	Services.SiloSessions? silo = null, LogDetail? logDetail = null) : ObservableObject, INavigationAware // 1.10 (silo, B0): the kept native Silo session (null: tests); devlogs: this run's log level (null: tests)
 {
 	private IDisposable? _statusSubscription;
 
@@ -352,6 +352,55 @@ public partial class SettingsViewModel(ISettings settings, IMpvBackend mpvBacken
 		}
 	}
 	// END 1.5 fixes
+
+	// devlogs (2026-12-06): Settings > About, "Detailed logs"
+	/// <summary>The switch's words (the owner's, 2026-12-06).</summary>
+	public const string DetailedLogsText = "Keeps a fuller log on this PC to help track down problems. Nothing is sent anywhere.";
+
+	/// <summary>
+	/// Kept on this PC (<see cref="SettingKeys.DetailedLogs"/>). Shown on when saved on, or when <c>NIXIE_LOG_LEVEL</c> asks for detail;
+	/// the variable decides then, and the switch can't change it (<see cref="DetailedLogsChangeable"/>). The app's log follows at once;
+	/// an idle player starts again with it (as a new backend command does), a playing one at its next start.
+	/// </summary>
+	public bool DetailedLogs
+	{
+		get => logDetail?.Current.SetByEnvironment == true ? logDetail.Current.Detailed : settings.DetailedLogs;
+		set
+		{
+			if (!DetailedLogsChangeable || settings.DetailedLogs == value)
+			{
+				return;
+			}
+
+			settings.DetailedLogs = value;
+			var before = logDetail?.Current;
+			logDetail?.SwitchTo(value);
+			if (logDetail is not null && logDetail.Current.Level != before?.Level)
+			{
+				BackendRestarted = RestartIdleBackendAsync();
+			}
+
+			OnPropertyChanged();
+		}
+	}
+
+	/// <summary>False when <c>NIXIE_LOG_LEVEL</c> decides this run's level.</summary>
+	public bool DetailedLogsChangeable => logDetail?.Current.SetByEnvironment != true;
+
+	/// <summary>What the switch adds for a copy that keeps the fuller log whatever it says (a dev build, a test copy).</summary>
+	public const string DetailedAnywayText = "This copy of Nixie keeps the fuller log either way.";
+
+	/// <summary>
+	/// The switch's description: its words, and why it can't change things when it can't. A copy detailed anyway is a dev build or a
+	/// test copy (a data folder of its own): words that fit both (the review's Nit, devlogs).
+	/// </summary>
+	public string DetailedLogsDescription => logDetail switch
+	{
+		{ Current.SetByEnvironment: true } => $"{DetailedLogsText} Set on this PC by {NixieLogLevel.Variable}.",
+		{ DetailedAnyway: true } => $"{DetailedLogsText} {DetailedAnywayText}",
+		_ => DetailedLogsText,
+	};
+	// end devlogs
 
 	/// <summary>Kept on this PC: see <see cref="SettingKeys.ShowSkipPrompt"/>.</summary>
 	public bool ShowSkipPrompt
@@ -790,6 +839,9 @@ public partial class SettingsViewModel(ISettings settings, IMpvBackend mpvBacken
 				return;
 			}
 
+			// 1.12.3 play: the Subtitles mode and the preferred subtitle language as the server had them, to tell a change of either
+			var modeBefore = configuration.SubtitleMode ?? UserConfiguration_SubtitleMode.Default;
+			var subtitleLanguageBefore = configuration.SubtitleLanguagePreference ?? "";
 			configuration.AudioLanguagePreference = AudioLanguage?.Code ?? "";
 			configuration.SubtitleLanguagePreference = SubtitleLanguage?.Code ?? "";
 			configuration.SubtitleMode = SubtitleMode?.Mode ?? UserConfiguration_SubtitleMode.Default;
@@ -801,6 +853,15 @@ public partial class SettingsViewModel(ISettings settings, IMpvBackend mpvBacken
 				if (SessionInfo.CurrentUser is { } user && user.Id == userId)
 				{
 					user.Configuration = configuration;
+				}
+
+				// 1.12.3 play (the review): a new preferred subtitle language is a change of what Settings says too
+				var subtitlesChanged = configuration.SubtitleMode != modeBefore
+					|| !string.Equals(configuration.SubtitleLanguagePreference ?? "", subtitleLanguageBefore, StringComparison.OrdinalIgnoreCase);
+				if (subtitlesChanged && MpvIdentity.FromSession(settings) is { } identity && identity.UserId == userId.ToString("N"))
+				{
+					// 1.12.3 play: Settings still means what it says: the subtitles kept on or off in the player go
+					_ = KeptTrackChoices.ForgetSubtitlesAsync(mpvBackend, identity.ServerId, identity.UserId);
 				}
 			}
 			else

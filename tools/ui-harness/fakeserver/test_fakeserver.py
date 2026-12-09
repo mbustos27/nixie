@@ -16,6 +16,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 import urllib.error
 import urllib.request
 import zlib
@@ -98,6 +99,29 @@ class ServerTests(unittest.TestCase):
         assert status == 200, status
         return data
 
+    # 1.12.2 (KNOWN-ISSUES, 1.12's gate items): 1.12.0's silo112-hide counted 2 requests where 1 was wanted when Windows stepped the PC's
+    # clock back 1.92 s between the hide and its Undo: a check counted "since" by the clock. Every request has its arrival number, and a
+    # mark (GET /__harness/mark) is one: what came after it has a larger "n", whatever the clock did
+    def test_requests_are_numbered_as_they_arrive_and_a_mark_counts_what_came_after_it_whatever_the_clock_did(self):
+        def logged():
+            with open(os.path.join(self.srv.out, "requests.jsonl"), encoding="utf-8") as f:
+                return [json.loads(line) for line in f]
+
+        self.assertEqual(200, self.request("/System/Info/Public")[0])
+        status, mark, _ = self.request("/__harness/mark")
+        self.assertEqual(200, status)
+        real = time.time
+        with mock.patch("time.time", lambda: real() - 3600):   # the PC's clock set back an hour after the mark
+            self.assertEqual(200, self.request("/System/Info/Public?after=1")[0])
+        entries = logged()
+        numbers = [e["n"] for e in entries]
+        self.assertEqual(len(numbers), len(set(numbers)))
+        own = next(e for e in entries if e["path"] == "/__harness/mark" and e["n"] == mark["n"])
+        after = [e for e in entries if e["n"] > mark["n"]]
+        self.assertEqual(["/System/Info/Public"], [e["path"] for e in after])
+        self.assertLess(after[0]["t"], own["t"])   # by the clock, it came first: never counted that way
+        self.assertGreater(self.request("/__harness/mark")[1]["n"], after[0]["n"])
+
     # 1.5.1 fixes (BH-150-M2): devices, as Jellyfin keeps them
     def test_a_sign_in_ends_the_same_users_older_session_on_the_same_device_only(self):
         first = self.login(CREDS["username"], CREDS["password"], device="copy-a")["AccessToken"]
@@ -171,6 +195,31 @@ class ServerTests(unittest.TestCase):
         found = self.get("/Items?searchTerm=harbor&recursive=true&includeItemTypes=Movie,Series,Person&limit=100")
         self.assertTrue(found["Items"])
         self.assertTrue(all("harbor" in i["Name"].lower() for i in found["Items"]))
+
+    # Nixie 1.12.3: a library's pages in the kept sort: each SortBy key its own SortOrder (repeated keys, as the SDK sends them,
+    # or one list), a single direction for every key as before, Runtime a key; /__harness/newest names the newest as that order
+    def test_each_sort_key_takes_its_own_direction_and_runtime_sorts(self):
+        movies_view = self.get("/UserViews?userId=" + self.srv.user_id)["Items"][0]["Id"]
+        base = "/Items?parentId=%s&includeItemTypes=Movie&recursive=true&fields=SortName&limit=400" % movies_view
+        newest = self.get(base + "&sortBy=DateCreated&sortBy=SortName&sortOrder=Descending&sortOrder=Ascending")["Items"]
+        added = [i["DateCreated"] for i in newest]   # (one width: the text sorts as the date)
+        self.assertEqual(sorted(added, reverse=True), added, "date added newest first")
+        three = [{"Id": "a", "kind": "movie", "Name": "B", "created": datetime.datetime(2020, 1, 1)},
+                 {"Id": "b", "kind": "movie", "Name": "A", "created": datetime.datetime(2020, 1, 1)},
+                 {"Id": "c", "kind": "movie", "Name": "C", "created": datetime.datetime(2021, 1, 1)}]
+        self.assertEqual(["C", "A", "B"], [x["Name"] for x in self.srv.lib.sort(three, ["DateCreated", "SortName"], "Descending,Ascending")],
+                         "newest first, ties by title A to Z")
+        self.assertEqual(["C", "B", "A"], [x["Name"] for x in self.srv.lib.sort(three, ["DateCreated", "SortName"], "Descending")],
+                         "one direction: every key's")
+        self.assertEqual([i["Id"] for i in newest], [i["Id"] for i in self.get(base + "&sortBy=DateCreated,SortName&sortOrder=Descending,Ascending")["Items"]])
+        both = self.get(base + "&sortBy=CommunityRating&sortBy=SortName&sortOrder=Descending")["Items"]
+        pairs = [(i.get("CommunityRating") or 0, i["SortName"]) for i in both]
+        self.assertEqual(sorted(pairs, reverse=True), pairs, "one direction: every key's, as before")
+        runtime = [i["RunTimeTicks"] for i in self.get(base + "&sortBy=Runtime&sortBy=SortName&sortOrder=Ascending")["Items"]]
+        self.assertEqual(sorted(runtime), runtime)
+        names = self.get("/__harness/newest?view=Movies&n=3")["names"]
+        self.assertEqual([i["Name"] for i in newest[:3]], names)
+        self.assertEqual(404, self.request("/__harness/newest?view=Nowhere")[0])
 
     def test_another_users_id_is_refused(self):
         # 1.6.1 (the 1.6 review): the fake accepted any userId; Jellyfin refuses another user's to a user who is not an
@@ -694,6 +743,23 @@ class ServerTests(unittest.TestCase):
         unhandled = self.get("/__harness/summary")["unhandled"]
         self.assertFalse([k for k in unhandled if "user_usage_stats" in k or "UserData" in k], unhandled)
 
+    def test_a_resume_point_set_by_the_harness_leads_continue_watching_and_zero_takes_it_out(self):
+        # Nixie 1.12.2 (F1): the gate's saved spot, known to the second, for "a Continue watching card plays from the saved spot"
+        fx = self.get("/__harness/fixture")
+        movie = fx["movie"]["id"]
+        try:
+            status, set_, _ = self.request("/__harness/position", "POST", {"id": movie, "seconds": 42.5})
+            self.assertEqual(200, status)
+            self.assertEqual((movie, 425_000_000), (set_["id"], set_["position_ticks"]))
+            self.assertAlmostEqual(self.srv.lib.runtime / 1e7, set_["runtime_seconds"])
+            first = self.get("/UserItems/Resume?Limit=12")["Items"][0]
+            self.assertEqual((movie, 425_000_000), (first["Id"], first["UserData"]["PlaybackPositionTicks"]))
+            self.assertEqual(404, self.request("/__harness/position", "POST", {"id": fx["series"]["id"], "seconds": 5})[0])
+            self.assertEqual(404, self.request("/__harness/position", "POST", {"id": "nothing", "seconds": 5})[0])
+        finally:
+            self.request("/__harness/position", "POST", {"id": movie, "seconds": 0})
+        self.assertNotIn(movie, [i["Id"] for i in self.get("/UserItems/Resume?Limit=50")["Items"]])
+
     def test_directory_contents_is_a_small_folder_tree(self):
         # the dashboard's folder picker: / > media > one folder per library > A, B, C (empty)
         self.assertEqual(["media"], [e["Name"] for e in self.get("/Environment/DirectoryContents?path=/&includeDirectories=true")])
@@ -798,6 +864,58 @@ class ServerTests(unittest.TestCase):
             line = sock.makefile("rb").readline()
             sock.close()
             self.assertIn(want, line, query or "no token")
+
+    def _open_socket(self, token):
+        sock = socket.create_connection(("127.0.0.1", self.srv.port), timeout=10)
+        key = base64.b64encode(os.urandom(16)).decode()
+        sock.sendall(("GET /socket?ApiKey=%s&deviceId=t1 HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\n"
+                      "Connection: Upgrade\r\nSec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n\r\n"
+                      % (token, key)).encode())
+        reader = sock.makefile("rb")
+        status = reader.readline()
+        while reader.readline() not in (b"\r\n", b""):
+            pass
+        return sock, reader, status
+
+    def test_sign_out_closes_the_sessions_socket_and_a_dial_again_is_refused(self):
+        # Nixie 1.12.2 (sess): as Jellyfin, a session's end closes its socket; the app's socket then dials again with the ended
+        # token, refused (403), which is what the owner's 1.12.0 log showed after a sign-out
+        token = self.login(CREDS["username"], CREDS["password"], device="socket-end")["AccessToken"]
+        other, other_reader, _ = self._open_socket(self.token)
+        sock, reader, status = self._open_socket(token)
+        def frame():
+            head = reader.read(2)
+            if len(head) < 2:
+                return None, b""
+            n = head[1] & 0x7F
+            if n == 126:
+                n = struct.unpack(">H", reader.read(2))[0]
+            return head[0] & 0x0F, reader.read(n)
+
+        try:
+            self.assertIn(b" 101 ", status)
+            self.assertEqual(1, frame()[0], "ForceKeepAlive, a text frame")
+            open_before = self.get("/__harness/summary")["jellyfin_sockets"]
+            self.assertGreaterEqual(open_before, 2)
+
+            self.assertEqual(204, self.request("/Sessions/Logout", "POST", token=token)[0])
+
+            # the close frame (1000), then the end of the connection
+            opcode, body = frame()
+            self.assertEqual(8, opcode, "the ended session's socket stayed open")
+            self.assertEqual(1000, struct.unpack(">H", body[:2])[0])
+            self.assertEqual((None, b""), frame())
+            deadline = time.time() + 5
+            while self.get("/__harness/summary")["jellyfin_sockets"] != open_before - 1 and time.time() < deadline:
+                time.sleep(0.05)
+            self.assertEqual(open_before - 1, self.get("/__harness/summary")["jellyfin_sockets"], "another session's socket stays")
+
+            again, _, refused = self._open_socket(token)
+            again.close()
+            self.assertIn(b" 403 ", refused)
+        finally:
+            sock.close()
+            other.close()
 
     def test_strict_by_default_says_12_and_logs_the_form(self):
         # 1.5 qacheck (BH-140X-m4): the version a v12 server reports, and each request's auth form in the log

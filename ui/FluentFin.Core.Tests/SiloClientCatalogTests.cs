@@ -122,6 +122,69 @@ public sealed class SiloClientCatalogTests : IDisposable
 		Assert.All(page.Items, x => Assert.Equal(Movies, x.ParentId));
 	}
 
+	// Nixie 1.12.3 (the review's Major): a library's pages in the sort it shows, where Silo's catalog sorts by it (one term)
+	[Theory]
+	[InlineData(ItemSortBy.DateCreated, SortOrder.Descending, "sort=-added_at")]
+	[InlineData(ItemSortBy.DateCreated, SortOrder.Ascending, "sort=added_at")]
+	[InlineData(ItemSortBy.Name, SortOrder.Descending, "sort=-title")]
+	// a title can lack these, and where Silo puts it isn't known to be the library's: by title, sorted on the PC
+	[InlineData(ItemSortBy.PremiereDate, SortOrder.Ascending, "sort=title")]
+	[InlineData(ItemSortBy.Runtime, SortOrder.Ascending, "sort=title")]
+	[InlineData(ItemSortBy.CommunityRating, SortOrder.Descending, "sort=title")]
+	[InlineData(ItemSortBy.CriticRating, SortOrder.Descending, "sort=title")]
+	[InlineData(ItemSortBy.PlayCount, SortOrder.Descending, "sort=title")]
+	[InlineData(ItemSortBy.DatePlayed, SortOrder.Descending, "sort=title")]
+	public async Task ALibraryPageInASort_IsAskedInSilosTerm_OrByTitleWhereSiloHasNone(ItemSortBy key, SortOrder order, string term)
+	{
+		_fake.List = FakeSiloCatalog.Films(30);
+		var library = (await _client.GetUserViews())[0];
+		Assert.NotNull(await _client.GetLibraryItems(library, new LibraryOrder(key, order), 0, 100, withTotal: true));
+		var asked = _fake.Asked.Last(x => x.StartsWith("/api/v2/catalog?", StringComparison.Ordinal));
+		Assert.Contains(term + "&", asked, StringComparison.Ordinal);
+		Assert.Equal(term != "sort=title", _client.SortsLibraryBy(key));
+	}
+
+	[Fact]
+	public void NixiesOwnSorts_AreNeverSilos()
+	{
+		Assert.False(_client.SortsLibraryBy(ViewModels.LibraryBrowse.MyRating));
+		Assert.False(_client.SortsLibraryBy(ViewModels.LibraryBrowse.WatchlistOrder));
+		Assert.False(_client.SortsLibraryBy(ItemSortBy.DatePlayed));
+		Assert.False(_client.SortsLibraryBy(ItemSortBy.PlayCount));
+		Assert.True(_client.SortsLibraryBy(ItemSortBy.DateCreated));
+		Assert.True(_client.SortsLibraryBy(ItemSortBy.Name));
+	}
+
+	[Fact]
+	public async Task ASortSiloRefuses_FallsBackToTheTitle_ForThatSignIn_AndIsSaidNotSorted()
+	{
+		_fake.Route("/api/v2/catalog", (_, query) => query["sort"] == "-added_at"
+			? throw new SiloException(SiloFailure.Other, 422, code: "invalid_sort_field")
+			: SiloFixtures.Fixture("catalog-movies-p1"));
+		var library = (await _client.GetUserViews())[0];
+		Assert.True(_client.SortsLibraryBy(ItemSortBy.DateCreated));
+		var page = await _client.GetLibraryItems(library, new LibraryOrder(ItemSortBy.DateCreated, SortOrder.Descending), 0, 100, withTotal: true);
+		Assert.NotNull(page);
+		Assert.NotEmpty(page.Items!);
+		var catalog = _fake.Asked.Where(x => x.StartsWith("/api/v2/catalog?", StringComparison.Ordinal)).ToList();
+		var refused = catalog.FindIndex(x => x.Contains("sort=-added_at&", StringComparison.Ordinal));
+		Assert.Single(catalog, x => x.Contains("sort=-added_at&", StringComparison.Ordinal)); // asked once
+		Assert.True(refused >= 0 && refused < catalog.Count - 1);
+		Assert.All(catalog[(refused + 1)..], x => Assert.Contains("sort=title&", x, StringComparison.Ordinal)); // then by title, in the same read
+		Assert.False(_client.SortsLibraryBy(ItemSortBy.DateCreated)); // the library page sorts its pages then
+		Assert.True(_client.SortsLibraryBy(ItemSortBy.Name)); // the others are still asked
+		Assert.Contains(_log.Entries, x => x.Message.Contains("refused the sort added_at", StringComparison.Ordinal));
+
+		// the next page of that read, and the next read, by title: no refusal asked twice
+		await _client.GetLibraryItems(library, new LibraryOrder(ItemSortBy.DateCreated, SortOrder.Descending), 0, 100, withTotal: true);
+		Assert.Contains("sort=title&", _fake.Asked.Last(x => x.StartsWith("/api/v2/catalog?", StringComparison.Ordinal)), StringComparison.Ordinal);
+
+		// another sign-in asks again
+		_client.EndCatalog();
+		_client.BeginCatalog(_fake.Read, _budget, new SiloIds(_folder, "qa-server"), usePictures: false);
+		Assert.True(_client.SortsLibraryBy(ItemSortBy.DateCreated));
+	}
+
 	[Fact]
 	public async Task AFilmsPage_IsItsDetailAtTheLargeSize_InTheLibraryItWasReadIn()
 	{
@@ -261,7 +324,7 @@ public sealed class SiloClientCatalogTests : IDisposable
 		_budget.HoldFor(TimeSpan.FromSeconds(3)); // as SiloApi holds the account's reads on a 429
 		Assert.NotNull(await _client.GetItem(Amelie));
 		Assert.Equal(2, AskedFor("/api/v2/catalog/items/movie-tmdb-194"));
-		Assert.InRange(Assert.Single(_waited).TotalSeconds, 2.5, 3.0);
+		Assert.InRange(Assert.Single(_waited).TotalSeconds, 2.5, 3.0 + SiloBudget.Slack.TotalSeconds); // 1.12.2: and the slack
 
 		// the review's Major 2: the account held for two minutes (a 429's Retry-After): the read fails at once, with no request and no wait
 		_budget.HoldFor(TimeSpan.FromMinutes(2));

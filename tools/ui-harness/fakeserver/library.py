@@ -1464,7 +1464,8 @@ class Library:
             # 1.5 search: by score, then sort name (12.4 ignores sortBy when searching); at most three times the limit
             pool = self.search.rank(pool, raw_term, self.sort_name, limit)
         elif not (all(i["kind"] == "view" for i in pool) and not many("sortby")):   # views keep their order
-            pool = self.sort(pool, sort_keys, (one("sortorder") or "Ascending").split(",")[0])
+            # Nixie 1.12.3: each key its own direction, as Jellyfin pairs SortBy with SortOrder (one direction: every key's)
+            pool = self.sort(pool, sort_keys, ",".join(many("sortorder")) or "Ascending")
         total = len(pool)
         page = pool[start:start + limit if limit is not None else None]
         # 1.5 search (review m5): SortName and OriginalTitle only when asked for (fields=), as Jellyfin answers: a client
@@ -1520,36 +1521,44 @@ class Library:
             return default
 
     def sort(self, pool, keys, order):
+        """The pool in the keys' order. order: "Ascending", "Descending", or one per key ("Descending,Ascending"), as Jellyfin
+        pairs them (Nixie 1.12.3: the library's pages in the kept sort, its ties by title): a key without its own direction takes
+        the first one."""
         keys = [k.lower() for k in keys] or ["sortname"]
+        orders = [o.strip().lower() for o in (order or "Ascending").split(",") if o.strip()] or ["ascending"]
 
-        def key(i):
+        def value(i, k):
             ud = self.user.get(i["Id"]) or {}
-            out = []
-            for k in keys:
-                if k in ("sortname", "name"):
-                    out.append(self.sort_name(i))
-                elif k == "datecreated":
-                    out.append(i["created"].timestamp())
-                elif k == "premieredate":
-                    out.append(i.get("premiere", i["created"]).timestamp())
-                elif k == "productionyear":
-                    out.append(i.get("year") or 0)
-                elif k == "communityrating":
-                    out.append(i.get("community") or 0)
-                elif k == "criticrating":
-                    out.append(i.get("critic") or 0)
-                elif k == "dateplayed" or k == "datelastcontentadded":
-                    out.append((ud.get("last_played") or datetime.datetime(1970, 1, 1)).timestamp())
-                elif k == "playcount":
-                    out.append(ud.get("play_count", 0))
-                elif k in ("indexnumber", "parentindexnumber"):
-                    out.append((i.get("parent_index") or 0, i.get("index") or 0))
-                elif k == "random":
-                    out.append(random.random())
-                else:
-                    out.append(0)
-            return out
-        return sorted(pool, key=key, reverse=order.lower().startswith("desc"))
+            if k in ("sortname", "name"):
+                return self.sort_name(i)
+            if k == "datecreated":
+                return i["created"].timestamp()
+            if k == "premieredate":
+                return i.get("premiere", i["created"]).timestamp()
+            if k == "productionyear":
+                return i.get("year") or 0
+            if k == "communityrating":
+                return i.get("community") or 0
+            if k == "criticrating":
+                return i.get("critic") or 0
+            if k == "runtime":   # Nixie 1.12.3
+                return self.runtime_of(i) if i["kind"] in ("movie", "series", "episode", "video", "musicvideo", "audio") else 0
+            if k == "dateplayed" or k == "datelastcontentadded":
+                return (ud.get("last_played") or datetime.datetime(1970, 1, 1)).timestamp()
+            if k == "playcount":
+                return ud.get("play_count", 0)
+            if k in ("indexnumber", "parentindexnumber"):
+                return (i.get("parent_index") or 0, i.get("index") or 0)
+            if k == "random":
+                return random.random()
+            return 0
+
+        # a stable sort per key, the last key first: each key's own direction, the earlier keys deciding
+        out = list(pool)
+        for n in range(len(keys) - 1, -1, -1):
+            descending = (orders[n] if n < len(orders) else orders[0]).startswith("desc")
+            out.sort(key=lambda i, k=keys[n]: value(i, k), reverse=descending)
+        return out
 
     def resume(self, limit=12, media_video=True, parent=None):
         pool = [i for i in self.items.values() if i["kind"] in ("movie", "episode")

@@ -317,6 +317,82 @@ public sealed class SiloHomeTests
 		Assert.DoesNotContain(_silo.Paths, x => x.Contains("source=section", StringComparison.Ordinal));
 	}
 
+	/// <summary>
+	/// 1.12.3 (has_more): the section and its catalog pages as the QA server answers them (2026-12-08). The section's own item_limit (a
+	/// setting) caps its cards and total_count and sends no has_more; the request's item_limit only lowers it, and has_more says it did;
+	/// the catalog's source=section pages go past the own limit.
+	/// </summary>
+	private void QaSection(Dictionary<string, object?>[] all, int own) => _silo.Answer = (_, path, _) =>
+	{
+		if (path.StartsWith("/api/v2/home/sections?", StringComparison.Ordinal))
+		{
+			return new(200, Sections());
+		}
+
+		if (path.StartsWith($"/api/v2/home/sections/{CwSection}/items", StringComparison.Ordinal))
+		{
+			var most = Math.Min(own, Query(path, "item_limit") ?? own);
+			var shown = all.Take(most).ToArray();
+			var total = Math.Min(all.Length, own);
+			var body = JsonSerializer.Deserialize<Dictionary<string, object?>>(Section(shown))!;
+			body["item_limit"] = most;
+			body["total_count"] = total;
+			if (total > shown.Length)
+			{
+				body["has_more"] = true;
+			}
+
+			return new(200, Json(body));
+		}
+
+		if (path.StartsWith($"/api/v2/catalog?source=section&scope=home&section_id={CwSection}&", StringComparison.Ordinal))
+		{
+			var start = Query(path, "seek") ?? Query(path, "cursor") ?? 0;
+			var limit = Query(path, "limit") ?? 50;
+			var more = start + limit < all.Length;
+			return new(200, Json(new
+			{
+				window_cursor = "w", total = 0, total_exact = false, items = all.Skip(start).Take(limit).ToArray(),
+				page = more ? (object)new { has_more = true, next_cursor = (start + limit).ToString(CultureInfo.InvariantCulture) } : new { has_more = false },
+			}));
+		}
+
+		return new(404, Problem("not_found"));
+	};
+
+	private static int? Query(string path, string name) =>
+		System.Text.RegularExpressions.Regex.Match(path, $"[?&]{name}=(\\d+)") is { Success: true } m ? int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) : null;
+
+	[Fact]
+	public async Task ASectionCutAtItsOwnLimit_IsReadOn_SoTheRowHoldsSilosWholeRow()
+	{
+		// 1.12.3 (has_more): the owner's Silo sets Continue watching's own limit at 20, so its read sends 20 cards, item_limit 20,
+		// total_count 20 and no has_more. Read on only on has_more, Home showed those 20 and stopped (Google TV's 34 to 20). 1.12.5 (the
+		// merge with the 1.12.3 hotfix's "Match Silo"): the one row reads on past the own limit, all 64 in Silo's order, and no Next up
+		// (Silo lists no Next Up row of its own)
+		var started = Enumerable.Range(1, 34).Select(i => i % 2 == 0
+			? Card($"movie-tmdb-{i}", "movie", $"Film {i}", "in_progress", 5)
+			: Card($"episode-tvdb-6{i:000}-1-1", "episode", $"Started {i}", "in_progress", 5, $"series-tvdb-6{i:000}"));
+		var nextEpisodes = Enumerable.Range(1, 30).Select(i => Card($"episode-tvdb-7{i:000}-1-2", "episode", $"Next {i}", "next_up", series: $"series-tvdb-7{i:000}"));
+		QaSection([.. started, .. nextEpisodes], own: 20);
+
+		var answering = new TaskCompletionSource();
+		_silo.Hold = answering.Task; // Home asks both rows before Silo answers: one read
+		var continuing = _client.GetContinueWatching();
+		var asking = _client.GetNextUp();
+		_silo.Hold = null;
+		answering.SetResult();
+		var nextUp = await asking;
+
+		var row = Names(await continuing);
+		Assert.Equal(64, row.Count);
+		Assert.Equal(("Started 1", "Film 20", "Film 34", "Next 1", "Next 30"), (row[0], row[19], row[33], row[34], row[63]));
+		Assert.Empty(Names(nextUp));
+		// the section once (item_limit=100, answered 20), then the catalog from where its 20 ended: one page holds the rest
+		Assert.Single(_silo.Paths, x => x.Contains($"/home/sections/{CwSection}/items", StringComparison.Ordinal) && x.EndsWith("&item_limit=100", StringComparison.Ordinal));
+		Assert.EndsWith("&seek=20", Assert.Single(_silo.Paths, x => x.Contains("source=section", StringComparison.Ordinal)), StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public async Task OnceTheHoursReadsAreSpent_WhatAPageCanDoWithout_IsntAsked_ButTheRowsAre()
 	{
@@ -618,7 +694,7 @@ public sealed class SiloHomeTests
 		};
 
 		Assert.Equal(["Big Buck Bunny"], Names(await _client.GetContinueWatching()));
-		Assert.Contains(TimeSpan.FromSeconds(3), _silo.Waits);
+		Assert.Contains(TimeSpan.FromSeconds(3) + SiloBudget.Slack, _silo.Waits); // 1.12.2: and the slack
 		Assert.Equal(_silo.Sent.Count, _silo.Budget.ThisHour); // every request counted
 	}
 

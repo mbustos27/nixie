@@ -56,7 +56,9 @@ param(
     [int]$CloseSeconds = 20,
     # sg-qa (1.5): a local QA Jellyfin server's URL (run-offscreen.ps1 -QaServer): tools\qa-servers\qaproxy.py stands in
     # for the fake server (the same request log and /__harness/ endpoints) in front of it
-    [string]$QaUpstream
+    [string]$QaUpstream,
+    # Nixie 1.12.2: the simulated monitor's work area run-offscreen.ps1 asked a dev build for (NIXIE_HARNESS_WORKAREA), or 'real'
+    [string]$Monitor = 'real'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -128,7 +130,7 @@ $AppLogExpected = @{}
 function Get-AppLogFailures([string]$Logs, [double]$Since, [string[]]$Says) {
     $found = @()
     foreach ($f in @(Get-ChildItem $Logs -Filter 'log*.txt' -ErrorAction SilentlyContinue | Sort-Object Name)) {
-        $lines = @(Get-Content -LiteralPath $f.FullName -Encoding utf8)
+        $lines = @(Get-Content -LiteralPath $f.FullName -Encoding utf8 | ForEach-Object { $_ -replace ' \{[\w.-]+ t\d+\}$', '' })
         for ($i = 0; $i -lt $lines.Count; $i++) {
             if ($lines[$i] -notmatch '^(\S+ \S+ [+-]\d\d:\d\d) \[\w+\] (.*)$') { continue }
             $stamp = $Matches[1]; $text = $Matches[2]
@@ -165,7 +167,29 @@ function Test-AppLogFailures([string]$Logs, [double]$Since, [string]$GateId) {
 # monitor went away (or a monitor dropped off since it was last seen shown), the run says so in drive.log and in
 # result.json's display.events, restores the window and goes on; the checks keep whatever they found. A minimize nothing
 # like that explains is left alone: Shot's refusal fails the run.
-$script:display = [ordered]@{ monitors = @([OffscreenUi]::Monitors()); window_monitor = $null; events = New-Object System.Collections.ArrayList }
+$script:display = [ordered]@{ monitors = @([OffscreenUi]::Monitors()); window_monitor = $null; window = $null; events = New-Object System.Collections.ArrayList }
+# Nixie 1.12.2 (the simulated 2K monitor): the window's size as the run got it, maximised, and whether that is the work area -Monitor
+# asked a dev build for (NIXIE_HARNESS_WORKAREA; a release package keeps the real monitor's): the first start's in result.json
+# (display.window), each start's in drive.log
+function Get-WindowSizeNote {
+    $asked = if ($Monitor -and $Monitor -ne 'real') { $Monitor } else { $null }
+    # maximised (the app maximises at start), or made the simulated monitor's maximise by the dev build (a normal window whose
+    # client area is the work area asked: Windows keeps a maximised window inside a smaller monitor)
+    [void](Wait-Until { $w = [OffscreenUi]::WindowGeometry($script:hwnd); if ($w[4] -or ($asked -and "$($w[2])x$($w[3])" -eq $asked)) { $true } } -Seconds 3 -PollMs 100)
+    # maximised at another size: the hook's turn (it acts on the UI thread's next pass), a second at most (a release package never does)
+    if ($asked) { [void](Wait-Until { $w = [OffscreenUi]::WindowGeometry($script:hwnd); if ("$($w[2])x$($w[3])" -eq $asked) { $true } } -Seconds 1 -PollMs 100) }
+    $g = [OffscreenUi]::WindowGeometry($script:hwnd)
+    $got = "$($g[2])x$($g[3])"
+    $simulated = [bool]$asked -and -not $g[4] -and $got -eq $asked
+    [ordered]@{ outer = "$($g[0])x$($g[1])"; client = $got; maximised = [bool]$g[4]; simulated = $simulated; dpi = $g[5]; monitor = [OffscreenUi]::MonitorOf($script:hwnd)
+        asked = $(if ($asked) { $asked } else { 'real' }); as_asked = $(if ($asked) { $got -eq $asked -and ([bool]$g[4] -or $simulated) } else { $null }) }
+}
+function Format-WindowSizeNote($Note) {
+    "{0} (client {1}{2}, {3} dpi) on {4}; {5}" -f $Note.outer, $Note.client, $(if ($Note.simulated) { ', a normal window as the simulated monitor''s maximise' } elseif ($Note.maximised) { ', maximised' } else { '' }), $Note.dpi, $Note.monitor,
+        $(if ($Note.asked -eq 'real') { 'the real monitor (no simulated one asked)' }
+          elseif ($Note.as_asked) { "the simulated $($Note.asked) work area asked: got it" }
+          else { "the simulated $($Note.asked) work area asked: NOT got (a release package, or a build without the hook, keeps the real monitor's)" })
+}
 $script:shownSeen = $null     # when the window was last seen shown (epoch s), and its monitor then
 $script:shownMonitor = $null
 # the Kernel-PnP removals of monitors since a time (epoch s): "HH:mm:ss.fff DISPLAY\..."; none when the log has none or is unreadable
@@ -230,19 +254,33 @@ function Capture-Page([string]$Name, [switch]$TabWalk) {
 
 # --- requests the fake server logged (its clock is this machine's) ------------------------------------------------
 $requestLog = Join-Path $Out 'server\requests.jsonl'
-function Get-Requests([double]$Since = 0) {
+# The requests since $Since: an epoch (Get-Epoch: by the PC's clock, each request's "t"), or a mark (Get-Mark: by the fake's arrival
+# number, each request's "n"). 1.12.2: a check that counts the requests after an action takes a mark. Windows may step the PC's clock
+# back (1.12.0's silo112-hide counted 2 requests where 1 was wanted when it went back 1.92 s between the hide and its Undo)
+function Get-Requests($Since = 0) {
     if (-not (Test-Path $requestLog)) { return @() }
-    @(Get-Content -LiteralPath $requestLog -Encoding utf8 | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.t -ge $Since })
+    $all = @(Get-Content -LiteralPath $requestLog -Encoding utf8 | ForEach-Object { $_ | ConvertFrom-Json })
+    if (Test-Mark $Since) { return @($all | Where-Object { $null -ne $_.n -and [long]$_.n -gt $Since.N }) }
+    @($all | Where-Object { $_.t -ge [double]$Since })
 }
+# 1.12.2: a mark in the fake's request log: its own arrival number (GET /__harness/mark), so every request that arrives after it is
+# counted by Get-Requests whatever the PC's clock does; T is the PC's time then, for a check's words only
+function Get-Mark {
+    [pscustomobject]@{ PSTypeName = 'Nixie.RequestMark'; N = [long](Invoke-Server '/__harness/mark').n; T = Get-Epoch }
+}
+function Test-Mark($Value) { $null -ne $Value -and $Value.PSObject.TypeNames -contains 'Nixie.RequestMark' }
 # when a request finished (its start + its duration), epoch seconds
 function Get-Done($Request) { $Request.t + $Request.ms / 1000.0 }
 # Who sent a request, by its User-Agent (FluentFin and its backend both say Client="Nixie", and FluentFin's
 # signed-in SDK requests carry no Client at all): 'ui' = FluentFin (the Jellyfin SDK's kiota-dotnet, WinUI's image
 # loader), 'backend' = the mpv backend (python, "<client name>/<version>"), 'mpv' = mpv's own HTTP (the stream),
-# 'harness' = this script.
+# 'harness' = this script, 'outside' = the app's requests to an outside service (TMDb, Trakt and the others: the fake's
+# outside:, tmdb: and trakt: routes in a run), never counted as the app asking its server.
 function Get-Origin($Request) {
     $ua = [string]$Request.ua
     if ($ua -like 'kiota-dotnet/*' -or $ua -match 'Trident/|MSIE ') { return 'ui' }
+    # 1.12.2: the app's own outside requests and its Silo pictures say "Nixie/<version> (<contact>)"; the backend's say no contact
+    if ($ua -match '^Nixie/\S+ \(') { if ("$($Request.route)" -match '^(outside|tmdb|trakt):') { return 'outside' }; return 'ui' }
     if ($ua -match '^(Nixie|Seaglass|FluentFin|Jellyfin-MPV-Shim)/') { return 'backend' }
     if ($ua -match '^(Lavf|libmpv|mpv)') { return 'mpv' }
     if ($ua -match 'WindowsPowerShell') { return 'harness' }
@@ -328,10 +366,24 @@ function Find-MediaCard([string]$Title) {
 # opens a media card: the card is one UIA button named after its item (a11y-items) that opens the item on Invoke; an
 # older build's card (an image that opens on a pointer tap) gets a posted click on its image, above its title. Editorial's
 # poster opens its details in place: their "Full details" opens the page.
+# Nixie 1.12.2 (F1): a Continue watching entry plays on a press (its help text says so: "Resume <title>", "Play <title>"); its page is
+# its menu's first entry, "Details" ("Episode details" for an episode), as a user opens it. Any other card or button is invoked as
+# before. Returns how it was opened.
+function Open-EntryPage($Element) {
+    $help = try { [string]$Element.Current.HelpText } catch { '' }
+    if ($help -notmatch '^(Resume|Play) ') { return Invoke-Element $Element }
+    if (-not (Get-Command G2-PopupItem -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot '..\..\gate\checks\g2-common.ps1') }
+    [void][OffscreenUi]::SetFocus($Element)
+    Start-Sleep -Milliseconds 400
+    Key 0x5D
+    $item = Wait-Until { foreach ($n in @('Episode details', 'Details')) { $i = G2-PopupItem $n; if (-not $i) { $i = Find-Ui -Name $n -Type 'MenuItem' }; if ($i) { return $i } } } -Seconds 6 -PollMs 200
+    if (-not $item) { Key 0x1B; Start-Sleep -Milliseconds 300; return "$(Invoke-Element $Element) (its menu had no Details: '$help')" }
+    "its menu's $($item.Current.Name): $(Invoke-Element $item)"
+}
 function Open-Card([string]$Title, [double]$Seconds = 30) {
     $card = Wait-Until { Find-MediaCard $Title } -Seconds $Seconds -PollMs 200
     if ($card) {
-        Say "card '$Title' ($(Invoke-Element $card))"
+        Say "card '$Title' ($(Open-EntryPage $card))"
         $full = Wait-Until { Find-Ui -Name 'Full details' -Type 'Button' -Contains } -Seconds 2 -PollMs 150
         if ($full) { Say "card '$Title': its details in place, then Full details ($(Invoke-Element $full))" }
         return
@@ -793,6 +845,23 @@ function Start-App([string]$Timing) {
     $script:shownSeen = Get-Epoch; $script:shownMonitor = [OffscreenUi]::MonitorOf($script:hwnd)
     if (-not $script:display.window_monitor) { $script:display.window_monitor = $script:shownMonitor }
     Say "window after $($timings[$Timing]) ms, on $($script:shownMonitor) (monitors: $($script:display.monitors -join '; '))"
+    # Nixie 1.12.2 (the rows review): NIXIE_HARNESS_ON_MONITOR=smallest maximises the window on the PC's smallest monitor (a
+    # 1920 x 1080 one beside the 2560): a dev build's simulated monitor is then bigger than the display, the window past the
+    # display's edge, as when the 2560 monitor is off. Only this run's window moves; the display's settings are never touched.
+    if ($env:NIXIE_HARNESS_ON_MONITOR -eq 'smallest') {
+        $small = [OffscreenUi]::SmallestWorkArea()
+        if ($small) {
+            [OffscreenUi]::MaximizeAt($script:hwnd, $script:ui.Id, $small[0] + 40, $small[1] + 40)
+            [void](Wait-Until { if ([OffscreenUi]::MonitorOf($script:hwnd) -ne $script:shownMonitor) { $true } } -Seconds 3 -PollMs 100)
+            $script:shownSeen = Get-Epoch; $script:shownMonitor = [OffscreenUi]::MonitorOf($script:hwnd)
+            $script:display.window_monitor = $script:shownMonitor
+            Say "window moved to the smallest monitor (NIXIE_HARNESS_ON_MONITOR=smallest; its work area $($small[2])x$($small[3]) at $($small[0]),$($small[1])), maximised there: on $($script:shownMonitor)"
+        } else { Say "NIXIE_HARNESS_ON_MONITOR=smallest: the PC has one monitor; the window stays on it" }
+    }
+    # Nixie 1.12.2: the size it opened at (maximised), and whether that is the simulated monitor's
+    $sizeNote = Get-WindowSizeNote
+    if (-not $script:display.window) { $script:display.window = $sizeNote }
+    Say "window size: $(Format-WindowSizeNote $sizeNote)"
 }
 
 # a user saved with the run's one saved server, as "Remember me" saves one, so that the next start signs itself in
@@ -983,7 +1052,7 @@ finally {
     # FluentFin's own errors during this run ([ERR]/[FTL] lines of its log stamped after the run began): reported, not a check
     $appErrors = @()
     foreach ($f in @(Get-ChildItem (Join-Path $DataDir 'Logs') -Filter 'log*.txt' -ErrorAction SilentlyContinue)) {
-        $lines = @(Get-Content -LiteralPath $f.FullName -Encoding utf8)
+        $lines = @(Get-Content -LiteralPath $f.FullName -Encoding utf8 | ForEach-Object { $_ -replace ' \{[\w.-]+ t\d+\}$', '' })
         for ($i = 0; $i -lt $lines.Count; $i++) {
             if ($lines[$i] -match '^(\S+ \S+ [+-]\d\d:\d\d) \[(ERR|FTL)\] (.*)$') {
                 $when = [DateTimeOffset]::MinValue

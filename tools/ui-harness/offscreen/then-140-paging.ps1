@@ -60,7 +60,7 @@ function PgReadout {
 function PgCards { @([OffscreenUi]::Where($script:hwnd, $script:ui.Id, (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem))) | Where-Object { try { -not $_.Current.IsOffscreen -and $_.Current.BoundingRectangle.Top -gt 140 -and $_.Current.Name } catch { $false } }) }
 function PgErrors([double]$Since) {
     @(Get-ChildItem (Join-Path $DataDir 'Logs') -Filter 'log*.txt' -ErrorAction SilentlyContinue | ForEach-Object {
-        Get-Content -LiteralPath $_.FullName -Encoding utf8 | Where-Object { $_ -match '\[ERR\]|LayoutCycle' } | ForEach-Object {
+        Get-Content -LiteralPath $_.FullName -Encoding utf8 | ForEach-Object { $_ -replace ' \{[\w.-]+ t\d+\}$', '' } | Where-Object { $_ -match '\[ERR\]|LayoutCycle' } | ForEach-Object {
             $w = [DateTimeOffset]::MinValue
             if ([DateTimeOffset]::TryParse(($_ -split ' \[[A-Z]{3}\] ')[0], [ref]$w) -and $w.ToUnixTimeMilliseconds() / 1000.0 -ge $Since) { $_ }
         }

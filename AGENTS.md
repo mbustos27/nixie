@@ -111,21 +111,23 @@ tools\ui-harness\e2e\run.ps1 -Out <scratch> -Python $py
 |---|---|---|
 | Installed (MSI, per user) | `%LOCALAPPDATA%\Programs\Nixie` | `%LOCALAPPDATA%\Nixie` |
 | Portable zip | where it was unzipped | `%LOCALAPPDATA%\Nixie` |
-| Dev build | `ui\FluentFin\bin\x64\Debug\net10.0-windows10.0.19041.0\Nixie.exe` | **also `%LOCALAPPDATA%\Nixie`**, unless given `--data-dir` |
+| Dev build, from `run-dev.ps1` | `ui\FluentFin\bin\x64\Debug\net10.0-windows10.0.19041.0\Nixie.exe` | `%LOCALAPPDATA%\Nixie-dev`, its own (`-DataDir`, `FLUENTFIN_MPV_DATA_DIR`; `-SharedData` for the installed copy's) |
+| Dev build, started any other way | the same | **`%LOCALAPPDATA%\Nixie`, the installed copy's**, unless given `--data-dir` or `FLUENTFIN_MPV_DATA_DIR` |
 | Harness run | `-Exe`, or what `-Build` made | `-DataDir` (the harness refuses the real folders) |
 
 The data folder holds `LocalSettings.json` (saved servers and sign-ins), `Logs\`, the Journal and `mpv-backend\` (the
 backend's `conf.json` and `mpv.conf`). The old names `Seaglass` and `FluentFinMpv` are copied once to `Nixie` and
-left as they were.
+left as they were (never into a folder given with `--data-dir`).
 
-A dev build shares the installed copy's data folder by default. Give it its own with `Nixie.exe --data-dir <folder>`
-or `FLUENTFIN_MPV_DATA_DIR`:
+`run-dev.ps1` gives the dev build its own data folder, so it never reads or changes an installed Nixie's. `Nixie.exe`
+itself picks its folder the same way whatever build it is: started by hand, from Visual Studio or by another script, a
+dev build uses the installed copy's folder unless given `Nixie.exe --data-dir <folder>` or `FLUENTFIN_MPV_DATA_DIR`:
 
 ```powershell
-$env:FLUENTFIN_MPV_DATA_DIR = '<scratch>\nixie-data'
-.\run-dev.ps1              # build (Debug) and launch
-.\run-dev.ps1 -SelfTest    # play mpv's test pattern in the player page, with no server
-.\run-dev.ps1 -NoBuild
+.\run-dev.ps1                          # build (Debug) and launch, on %LOCALAPPDATA%\Nixie-dev
+.\run-dev.ps1 -SelfTest                # play mpv's test pattern in the player page, with no server
+.\run-dev.ps1 -NoBuild -DataDir <scratch>\nixie-data
+.\run-dev.ps1 -DryRun                  # say what it would start, and on which data folder; nothing else
 ```
 
 `run-dev.ps1` opens a window on the desktop and first closes any running copy of this checkout's dev build. Agents use

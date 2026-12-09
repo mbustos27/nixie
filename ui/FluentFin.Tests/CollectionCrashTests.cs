@@ -94,4 +94,22 @@ public sealed class CollectionCrashTests
 		Assert.Contains("UiDispatch.Enqueue(_page.DispatcherQueue,", requested);
 		Assert.DoesNotContain(".TryEnqueue(", requested);
 	}
+
+	/// <summary>
+	/// Nixie 1.12.3 (the close crash, 0xc000027b, found by the kept-sort gate row at 152,800 films): every pass the library grid queues goes
+	/// through the guard and does nothing once Nixie is closing. A page that came as the window closed queued the letter-in-view pass,
+	/// which read a card's ActualHeight in the teardown (E_UNEXPECTED out of the dispatcher's callback) and ended the app.
+	/// </summary>
+	[Fact]
+	public void TheLibraryGridsQueuedPasses_AreGuarded_AndStopWhenClosing()
+	{
+		var host = Source("Controls", "LibraryGridHost.cs");
+		Assert.DoesNotContain(".TryEnqueue(", host);
+		var view = host[host.IndexOf("private void QueueView()", StringComparison.Ordinal)..];
+		view = view[..view.IndexOf("private int ShownIndex()", StringComparison.Ordinal)];
+		Assert.Contains("Services.UiDispatch.Enqueue(_page.DispatcherQueue, \"the library's letter in view\"", view);
+		Assert.Contains("!App.IsClosing && _page.XamlRoot is not null", view);
+		var top = host[host.IndexOf("private void ToTop()", StringComparison.Ordinal)..];
+		Assert.Contains("if (App.IsClosing || _page.XamlRoot is null)", top[..top.IndexOf("_grid.FocusIndex(0", StringComparison.Ordinal)]);
+	}
 }

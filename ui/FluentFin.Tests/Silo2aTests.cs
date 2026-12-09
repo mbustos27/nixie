@@ -39,6 +39,7 @@ public sealed class Silo2aTests
 		public bool PasswordLoginAvailable;
 		public bool PinValid = true;
 		public bool PinLocked; // 1.11 (S1): five wrong PINs: 429 with Retry-After
+		public bool PinBusy;   // 1.12.3: too busy to check a PIN: 503 with Retry-After
 		public int UpgradeStatus; // 1.11 (S1): 410 or 426 client_upgrade_required on every route
 		public string SystemInfo = """{"server_version":"1.0.0","api_major":2,"contract_digest":"x","links":{}}""";
 		public int ApproveStatus = 200;
@@ -81,6 +82,7 @@ public sealed class Silo2aTests
 				"/api/v2/auth/device/poll" => Json(HttpStatusCode.OK, Polls.Count > 0 ? Polls.Dequeue() : """{"status":"pending","poll_after":1}"""),
 				"/api/v2/profiles" => Json(HttpStatusCode.OK, ProfilesRaw ?? ProfilesJson),
 				"/api/v2/profiles/p2/verify-pin" when PinLocked => Throttle((HttpStatusCode)429, "240"),
+				"/api/v2/profiles/p2/verify-pin" when PinBusy => Throttle(HttpStatusCode.ServiceUnavailable, "20"),
 				"/api/v2/profiles/p2/verify-pin" => Json(HttpStatusCode.OK, PinValid ? """{"valid":true,"profile_token":"pt","expires_at":null}""" : """{"valid":false,"expires_at":null}"""),
 				"/api/v2/compat/connect-info" when ConnectInfoRaw is not null => Json(HttpStatusCode.OK, ConnectInfoRaw),
 				"/api/v2/compat/connect-info" => Json(HttpStatusCode.OK, $$$"""{"jellyfin":{"enabled":{{{JellyfinEnabled.ToString().ToLowerInvariant()}}},"pending_restart":false,"public_url":"{{{PublicUrl}}}","server_name":"Silo"},"account":{"password_login_available":{{{PasswordLoginAvailable.ToString().ToLowerInvariant()}}},"directory_login_available":false}}"""),
@@ -431,6 +433,44 @@ public sealed class Silo2aTests
 		run.Vm.SelectedProfile = run.Vm.Profiles[0];
 		await run.Vm.ContinueCommand.ExecuteAsync(null).WaitAsync(TimeSpan.FromSeconds(5));
 		Assert.Equal("p1", Assert.Single(run.SignedIn).Session.ProfileId);
+	}
+
+	/// <summary>
+	/// 1.12.3 (QOL pass 2, item 4), the sign-in page's way to a PIN profile (Who's watching is the other): no PIN typed says to
+	/// type it and sends nothing (it said "That PIN isn't right"); Silo too busy to check (503) is not a lockout; a wrong PIN
+	/// names the lockout that comes next; the profile stays chosen each time, and the right PIN then signs in.
+	/// </summary>
+	[Fact]
+	public async Task APinProfile_NoPinTyped_ABusySilo_AndAWrongPin_EachSayWhyAndWhatToTry()
+	{
+		var run = new Run();
+		run.Server.ProfilesJson = TwoProfiles;
+		await run.PasswordSignIn();
+		run.Vm.SelectedProfile = run.Vm.Profiles[1];
+
+		run.Vm.Pin = "";
+		await run.Vm.ContinueCommand.ExecuteAsync(null);
+		Assert.Equal("Enter this profile's PIN.", run.Vm.ErrorMessage);
+		Assert.DoesNotContain(run.Server.Requests, x => x.Path == "/api/v2/profiles/p2/verify-pin");
+		Assert.True(run.Vm.ChoosingProfile);
+
+		run.Server.PinBusy = true;
+		run.Vm.Pin = "1234";
+		await run.Vm.ContinueCommand.ExecuteAsync(null);
+		Assert.Equal("Silo was too busy to check the PIN just now. Try again in about 20 seconds.", run.Vm.ErrorMessage);
+		Assert.True(run.Vm.ChoosingProfile);
+		Assert.Single(run.Server.Requests, x => x.Path == "/api/v2/profiles/p2/verify-pin"); // never retried by itself
+
+		run.Server.PinBusy = false;
+		run.Server.PinValid = false;
+		run.Vm.Pin = "0000";
+		await run.Vm.ContinueCommand.ExecuteAsync(null);
+		Assert.Equal("That PIN isn't right. Check it and try again, or pick another profile. Five wrong PINs within five minutes lock this profile for five minutes.", run.Vm.ErrorMessage);
+
+		run.Server.PinValid = true;
+		run.Vm.Pin = "1234";
+		await run.Vm.ContinueCommand.ExecuteAsync(null);
+		Assert.Equal("p2", Assert.Single(run.SignedIn).Session.ProfileId);
 	}
 
 	// 1.9.1 leftovers (a live finding): "qa-admin#second" typed as the name was refused as a wrong password; the # form is split

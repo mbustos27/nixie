@@ -140,11 +140,13 @@ public class LocalSettingsService : ILocalSettingsService
 	private void SaveLocked(string key, JsonNode? node)
 	{
 		_settings[key] = node;
-		// Nixie 1.11.1: under the windows' shared lock, the file's newer Silo token pairs are kept (KeepNewerSiloPairs) before it is written
+		// Nixie 1.11.1: under the windows' shared lock, the file's newer Silo token pairs are kept (KeepNewerSiloPairs) before it is written;
+		// 1.12.3: and the file's kept choices (KeepFilesKeptChoices)
 		var held = TakeFileLock();
 		try
 		{
 			KeepNewerSiloPairs();
+			KeepFilesKeptChoices(key);
 			// write then rename, so a crash mid-write can't leave a truncated settings file
 			var tempFile = $"{_file}.{Guid.NewGuid():N}.tmp";
 			try
@@ -219,6 +221,22 @@ public class LocalSettingsService : ILocalSettingsService
 		catch (Exception ex) when (ex is JsonException or InvalidOperationException or NotSupportedException or System.Security.Cryptography.CryptographicException)
 		{
 			// written as it is
+		}
+	}
+
+	/// <summary>
+	/// Nixie 1.12.3 (the review's Minor: a second window wrote its older kept choices over another window's newer ones): any write but the
+	/// kept choices' own keeps them as the file holds them. A window keeps a choice by reading the file's and writing it at once
+	/// (<see cref="ViewModels.KeptChoices.Save"/>), so the file's are never older than this window's copy, which may predate a choice
+	/// another window kept, changed or forgot. With _gate and the file's lock held. When the file can't say (none yet, or mid-replace),
+	/// this window's are written.
+	/// </summary>
+	private void KeepFilesKeptChoices(string key)
+	{
+		var kept = ViewModels.KeptChoices.Key;
+		if (key != kept && ReadFromDisk(kept) is { } onDisk)
+		{
+			_settings[kept] = onDisk;
 		}
 	}
 

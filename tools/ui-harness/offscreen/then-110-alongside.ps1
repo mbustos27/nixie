@@ -10,7 +10,7 @@ $saOwn = $script:serverUrl -replace '127\.0\.0\.1', 'localhost'
 $saStart = Get-Epoch
 function Sa-Lines([string]$Pattern) {
     @(Get-ChildItem (Join-Path $DataDir 'Logs') -Filter 'log*.txt' -ErrorAction SilentlyContinue | ForEach-Object {
-            Get-Content $_.FullName -ErrorAction SilentlyContinue | Where-Object { $_ -match $Pattern }
+            Get-Content $_.FullName -ErrorAction SilentlyContinue | ForEach-Object { $_ -replace ' \{[\w.-]+ t\d+\}$', '' } | Where-Object { $_ -match $Pattern }
         })
 }
 

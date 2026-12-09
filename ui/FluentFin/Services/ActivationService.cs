@@ -15,7 +15,6 @@ public class ActivationService : IActivationService
 	private readonly IEnumerable<IActivationHandler> _activationHandlers;
 	private readonly ILogger<ActivationService> _logger;
 	private readonly Action _showWindow;
-	private readonly Guid _placementGuid = Guid.Parse("245b5fc3-a858-4106-8dc9-27de8e60e279");
 	private static UIElement? s_shell = null;
 
 	public ActivationService(ActivationHandler<LaunchActivatedEventArgs> defaultHandler, IEnumerable<IActivationHandler> activationHandlers, ILogger<ActivationService> logger)
@@ -23,7 +22,7 @@ public class ActivationService : IActivationService
 	{
 	}
 
-	/// <summary>Tests: <paramref name="showWindow"/> stands for preparing, maximizing and activating the main window.</summary>
+	/// <summary>Tests: <paramref name="showWindow"/> stands for preparing, placing and activating the main window.</summary>
 	internal ActivationService(ActivationHandler<LaunchActivatedEventArgs> defaultHandler, IEnumerable<IActivationHandler> activationHandlers, ILogger<ActivationService> logger, Action showWindow)
 	{
 		_defaultHandler = defaultHandler;
@@ -60,10 +59,11 @@ public class ActivationService : IActivationService
 			App.MainWindow.Content = s_shell ?? new Frame();
 		}
 
-		// Activate the MainWindow.
-		App.MainWindow.Maximize();
-		//App.MainWindow.AppWindow.EnablePlacementPersistence(_placementGuid, true, App.MainWindow.AppWindow.Id, Microsoft.UI.Windowing.PlacementPersistenceBehaviorFlags.OpenOverLastOpenedWindow | Microsoft.UI.Windowing.PlacementPersistenceBehaviorFlags.AllowLaunchIntoMaximized);
+		// Nixie 1.12.3 (the window hunt's W-M1): the window as it was closed (its size, place, maximised state and monitor), not
+		// maximised on the main monitor at every start; the first start still is (WindowPlacementKeeper)
+		WindowPlacementKeeper.Open(App.MainWindow, App.GetService<Core.Contracts.Services.ILocalSettingsService>(), App.GetService<ILogger<MainWindow>>());
 		App.MainWindow.Activate();
+		WindowPlacementKeeper.Follow();
 	}
 
 	private async Task HandleActivationAsync(object activationArgs)

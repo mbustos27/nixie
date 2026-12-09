@@ -42,14 +42,27 @@ public sealed partial class EditorialLibraryPage : Page, IEditorialDetailsHost
 	public static IReadOnlyList<int> Slots(int count) => [.. Enumerable.Range(0, count)];
 
 	// the lines the grid shows; opening or closing details inserts or removes their one line, so the rows stay (and the focus)
-	private readonly System.Collections.ObjectModel.ObservableCollection<EditorialLibraryLine> _lines = [];
+	private readonly EditorialLines _lines = [];
 	private int _columns;
 	// Nixie 1.4.0 (the release's layout cycle): the posters' width, read by each row as it is drawn (EditorialGridMetrics)
 	private readonly EditorialGridMetrics _metrics = new();
 	private int _viewTicket;
 	private bool _followPending;
 	private Guid? _opened;
-	private int _lastIndex;
+	private int _lastIndexValue;
+	private BaseItemViewModel? _lastItem;
+
+	// the poster the keyboard was last on, by its place (1.12.5: and its title, for a fold that moves it)
+	private int LastIndex
+	{
+		get => _lastIndexValue;
+		set
+		{
+			_lastIndexValue = value;
+			_lastItem = value >= 0 && value < ViewModel.Items.Count ? ViewModel.Items[value] : null;
+		}
+	}
+
 	private bool _rebuildQueued;
 	private FocusState _jumpFocus = FocusState.Keyboard;
 	private bool _jumped;
@@ -74,9 +87,14 @@ public sealed partial class EditorialLibraryPage : Page, IEditorialDetailsHost
 		{
 			// Nixie 1.4.1: a big library's later pages insert titles before the poster the keyboard was on: its place follows
 			// (Back and R come back to the poster, not to whatever moved into its place)
-			if (e.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Add && e.NewStartingIndex >= 0 && e.NewStartingIndex <= _lastIndex)
+			if (e.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Add && e.NewStartingIndex >= 0 && e.NewStartingIndex <= LastIndex)
 			{
-				_lastIndex += e.NewItems?.Count ?? 1;
+				LastIndex += e.NewItems?.Count ?? 1;
+			}
+			else if (e.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Reset && ViewModel.UpdatingFromPage
+				&& _lastItem is { } last && ViewModel.Items.IndexOf(last) is >= 0 and var moved)
+			{
+				LastIndex = moved; // 1.12.5: later pages folded in at once: the poster's place follows it too
 			}
 
 			// a page's titles: only the lines from the first one they changed are made again (Rebuild)
@@ -113,6 +131,9 @@ public sealed partial class EditorialLibraryPage : Page, IEditorialDetailsHost
 				case nameof(LibraryViewModel.IsLoadingMore) when !ViewModel.IsLoadingMore:
 					// Nixie 1.4.1: every page in: the lines once more, whole (each poster's "n of m" counts every title)
 					QueueRebuild();
+					break;
+				case nameof(LibraryViewModel.IsSorting) when !ViewModel.IsSorting && _rebuildWaits:
+					QueueRebuild(); // 1.12.5: the new order landed: the lines, and the top a sort goes to
 					break;
 			}
 		});
@@ -162,7 +183,7 @@ public sealed partial class EditorialLibraryPage : Page, IEditorialDetailsHost
 		{
 			if (e.OriginalSource is EditorialPoster { Item: { } item } && IndexOf(item) is >= 0 and var index)
 			{
-				_lastIndex = index;
+				LastIndex = index;
 				UpdateBar(); // the letter and the readout follow the keyboard
 			}
 		};
@@ -210,7 +231,9 @@ public sealed partial class EditorialLibraryPage : Page, IEditorialDetailsHost
 		// Nixie 1.4.0 (plan item 13): the theme's page grid: its gutter (40 at 1100 to 56 at 1920) and the title at its y (56)
 		var margin = PageGrid.GutterAt(width);
 		// 1.6 colpage (review Major 4): the presets take at most half the chips' row (up to 12 Nixie collections scroll in it), the genres the rest
-		PresetStrip.MaxWidth = Math.Max(320, Math.Floor((width - (2 * margin)) * 0.5));
+		// Nixie 1.12.3 (the window hunt's W-m2): in a narrow window (LibraryBrowse.CompactToolbar) the presets leave More filters its room
+		var tiny = LibraryBrowse.CompactToolbar(width);
+		PresetStrip.MaxWidth = Math.Max(tiny ? 120 : 320, Math.Floor((width - (2 * margin)) * 0.5));
 		var pageTop = XamlRoot?.Content is UIElement root ? TransformToVisual(root).TransformPoint(default).Y : FluentFin.Controls.TopBar.Height;
 		Head.Padding = new Thickness(margin, _compact ? 6 : Core.Theming.PageGridMetrics.TitleTop(PageGrid.Tokens().TitleY, pageTop), margin, 0);
 		GridScroller.Padding = new Thickness(margin, 0, margin, 0);
@@ -222,7 +245,12 @@ public sealed partial class EditorialLibraryPage : Page, IEditorialDetailsHost
 		Arc.Width = narrow ? 190 : 250;
 		Arc.Visibility = _compact ? Visibility.Collapsed : Visibility.Visible;
 		SummaryText.Margin = new Thickness(0, 0, 0, _compact ? 6 : 26);
-		SortFilterBar.Margin = new Thickness(0, 0, 0, _compact ? 2 : 22);
+		// Nixie 1.12.3 (W-m2): under the title in a narrow window, where beside it View was cut off at 500 px
+		Grid.SetRow(SortFilterBar, tiny ? 1 : 0);
+		Grid.SetColumn(SortFilterBar, tiny ? 0 : 2);
+		Grid.SetColumnSpan(SortFilterBar, tiny ? 3 : 1);
+		SortFilterBar.HorizontalAlignment = tiny ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
+		SortFilterBar.Margin = tiny ? new Thickness(0, 8, 0, _compact ? 2 : 12) : new Thickness(0, 0, 0, _compact ? 2 : 22);
 		// Nixie 1.4.0 (item 15: the placeholders where the posters land): while loading the genre row keeps its height, empty
 		ChipRow.Visibility = _compact || (!ViewModel.IsLoading && ViewModel.EditorialTotal == 0) ? Visibility.Collapsed : Visibility.Visible;
 		ChipRow.MinHeight = ViewModel.IsLoading ? (double)Application.Current.Resources["NixieCompactButtonHeight"] : 0;
@@ -365,8 +393,12 @@ public sealed partial class EditorialLibraryPage : Page, IEditorialDetailsHost
 		}
 
 		_rebuildQueued = true;
-		DispatcherQueue.TryEnqueue(Rebuild);
+		// 1.12.5: through the guard, named (a stall's [freeze] line says it was the lines)
+		_rebuildQueued = FluentFin.Services.UiDispatch.Enqueue(DispatcherQueue, "the library's lines", Rebuild);
 	}
+
+	// 1.12.5: a rebuild asked while an order is made behind the window waits for it (the lines would be the old order's, made for nothing)
+	private bool _rebuildWaits;
 
 	/// <summary>The lines again (the titles, the width, the sort or the open details changed): rows flowing across letters.</summary>
 	private void Rebuild()
@@ -375,6 +407,12 @@ public sealed partial class EditorialLibraryPage : Page, IEditorialDetailsHost
 		if (_columns == 0)
 		{
 			return;
+		}
+
+		_rebuildWaits = ViewModel.IsSorting;
+		if (_rebuildWaits)
+		{
+			return; // (the top a sort asked, _toTop, kept for it)
 		}
 
 		// the poster the keyboard is on keeps it across the rebuild (a window resized, another sort): the rows are made anew,
@@ -388,33 +426,15 @@ public sealed partial class EditorialLibraryPage : Page, IEditorialDetailsHost
 			// keyboard's poster or the open details keep the keyboard); only a line it changed is replaced, in its place. Each
 			// line was made anew on every page, and the keyboard fell to the title bar every couple of seconds while the
 			// library loaded. (The last page's rebuild is whole: each poster's "n of m" counts every title.)
-			var common = Math.Min(_lines.Count, lines.Count);
-			for (var i = 0; i < common; i++)
-			{
-				if (!SameLine(_lines[i], lines[i]))
-				{
-					_lines[i] = lines[i];
-				}
-			}
-
-			for (var i = _lines.Count - 1; i >= lines.Count; i--)
-			{
-				_lines.RemoveAt(i);
-			}
-
-			for (var i = common; i < lines.Count; i++)
-			{
-				_lines.Add(lines[i]);
-			}
+			// (Nixie 1.12.5: a page that changed nearly every line, a sort the server doesn't read in, says them anew at once; the
+			// keyboard's poster is kept below)
+			_lines.PageTo(lines, SameLine);
 		}
 		else if (!(_lines.Count == lines.Count && _lines.Zip(lines).All(x => SameDrawn(x.First, x.Second))))
 		{
 			// (Nixie 1.7.5: the same lines stay as they are: the page kept whole for Back is loaded again with its lines drawn)
-			_lines.Clear();
-			foreach (var line in lines)
-			{
-				_lines.Add(line);
-			}
+			// (1.12.5: said once, not once a line and once more)
+			_lines.ResetTo(lines);
 		}
 
 		_pageArrived = false;
@@ -478,7 +498,7 @@ public sealed partial class EditorialLibraryPage : Page, IEditorialDetailsHost
 		{
 			details.Tag = this;
 			details.CloseRequested += (sender, _) => WhenInView(OpenedIndex(), sender as FrameworkElement, () => CloseDetails(returnFocus: true));
-			details.UpRequested += (_, _) => FocusIndex(_lastIndex, FocusState.Keyboard);
+			details.UpRequested += (_, _) => FocusIndex(LastIndex, FocusState.Keyboard);
 		}
 	}
 
@@ -516,7 +536,7 @@ public sealed partial class EditorialLibraryPage : Page, IEditorialDetailsHost
 		var index = IndexOf(item);
 		if (index >= 0)
 		{
-			_lastIndex = index;
+			LastIndex = index;
 		}
 
 		var byKeyboard = poster.FocusState is FocusState.Keyboard;
@@ -530,7 +550,7 @@ public sealed partial class EditorialLibraryPage : Page, IEditorialDetailsHost
 		var index = IndexOf(item);
 		if (index >= 0)
 		{
-			_lastIndex = index;
+			LastIndex = index;
 		}
 
 		if (IsOpen(item))
@@ -791,7 +811,7 @@ public sealed partial class EditorialLibraryPage : Page, IEditorialDetailsHost
 		if (returnFocus)
 		{
 			Lines.UpdateLayout();
-			FocusIndex(_lastIndex, FocusState.Keyboard);
+			FocusIndex(LastIndex, FocusState.Keyboard);
 		}
 	}
 
@@ -837,7 +857,7 @@ public sealed partial class EditorialLibraryPage : Page, IEditorialDetailsHost
 			return false;
 		}
 
-		_lastIndex = index;
+		LastIndex = index;
 		var focused = poster.Focus(state);
 		DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
 		{
@@ -1042,7 +1062,7 @@ public sealed partial class EditorialLibraryPage : Page, IEditorialDetailsHost
 		if (key == "Down" && _opened is not null && Find(index) is { } at && at.Line + 1 < _lines.Count && _lines[at.Line + 1] is EditorialDetailsLine
 			&& Lines.TryGetElement(at.Line + 1) is InlineDetailsRow details)
 		{
-			_lastIndex = index;
+			LastIndex = index;
 			details.FocusPlay();
 			return;
 		}
@@ -1095,7 +1115,7 @@ public sealed partial class EditorialLibraryPage : Page, IEditorialDetailsHost
 			return;
 		}
 
-		var index = Math.Clamp(_lastIndex, 0, ViewModel.Items.Count - 1);
+		var index = Math.Clamp(LastIndex, 0, ViewModel.Items.Count - 1);
 		if (Find(index) is { } at && Lines.TryGetElement(at.Line) is FrameworkElement row && PosterOf(row, index) is { } poster
 			&& !ReferenceEquals(poster, args.NewFocusedElement))
 		{
@@ -1269,7 +1289,7 @@ public sealed partial class EditorialLibraryPage : Page, IEditorialDetailsHost
 
 	protected override void OnNavigatedFrom(NavigationEventArgs e)
 	{
-		var item = _lastIndex >= 0 && _lastIndex < ViewModel.Items.Count ? ViewModel.Items[_lastIndex] : null;
+		var item = LastIndex >= 0 && LastIndex < ViewModel.Items.Count ? ViewModel.Items[LastIndex] : null;
 		ViewModel.LeftAt(item, GridScroller.VerticalOffset);
 		base.OnNavigatedFrom(e);
 	}

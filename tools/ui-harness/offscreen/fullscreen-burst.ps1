@@ -74,7 +74,7 @@ function Hidden-Ms {
     $lines = @(Select-String -LiteralPath (App-Log).FullName -Pattern 'shows again after' -SimpleMatch)
     $new = @($lines | Select-Object -Skip $script:hideLines); $script:hideLines = $lines.Count
     if (-not $new) { return 'not (no hide logged)' }
-    ($new | ForEach-Object { if ($_.Line -match 'shows again after (\d+) ms(.*)$') { "$($Matches[1]) ms$($Matches[2])" } }) -join '; '
+    ($new | ForEach-Object { if ($_.Line -match 'shows again after (\d+) ms(.*?)(?: \{[\w.-]+ t\d+\})?$') { "$($Matches[1]) ms$($Matches[2])" } }) -join '; '
 }
 
 function Run-Burst([string]$Name, [string]$How, [bool]$WantFull) {

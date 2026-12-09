@@ -205,6 +205,13 @@ public static class ContinueWatchingRows
 	/// <summary>The row the card of <paramref name="dto"/> is in, while that row is on screen; else null.</summary>
 	public static IContinueWatchingRow? RowOf(BaseItemDto? dto) =>
 		dto is not null && s_rows.TryGetValue(dto, out var weak) && weak.TryGetTarget(out var row) && row.IsShown ? row : null;
+
+	/// <summary>
+	/// Nixie 1.12.2 (F1): whether <paramref name="dto"/> is one of Continue watching's item records (Home registered it), on Home or
+	/// in its See all grid: its card resumes on a press (<see cref="CardPresses"/>). Unlike <see cref="RowOf"/>, Home needn't be on
+	/// screen. The same title's card anywhere else (a library, "New in", Up next) has a record of its own, never registered.
+	/// </summary>
+	public static bool Holds(BaseItemDto? dto) => dto is not null && s_rows.TryGetValue(dto, out _);
 }
 
 /// <summary>

@@ -433,8 +433,21 @@ public sealed partial class SiloApi(HttpClient http, string baseAddress, SiloBud
 				await waiting.WaitAsync(ct); // 1.10 (B0): a pause either side was asked for holds this one too
 			}
 
-			using var response = await http.SendAsync(request, ct);
+			var started = ServerRequestLog.Start(); // devlogs: each request, in a detailed log (0: none)
+			HttpResponseMessage sent;
+			try
+			{
+				sent = await http.SendAsync(request, ct);
+			}
+			catch (Exception ex)
+			{
+				ServerRequestLog.Failed(started, method, path, ex);
+				throw;
+			}
+
+			using var response = sent;
 			var status = (int)response.StatusCode;
+			ServerRequestLog.Answered(started, method, path, status, response.Content.Headers.ContentLength);
 			Budget?.Count();
 			if (status is 429 or 503)
 			{

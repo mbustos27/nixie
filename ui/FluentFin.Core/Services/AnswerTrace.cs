@@ -120,7 +120,8 @@ public sealed class AnswerTrace
 
 	/// <summary>
 	/// Nixie 1.12: the server answered that it is busy (a 429, or a 503) and every request got an answer: a Silo action's words say so ("is busy
-	/// just now"), never "check this PC's connection". Read on Silo's paths only; Jellyfin's words don't look at it.
+	/// just now"), never "check this PC's connection". 1.12.2: read on Jellyfin's paths too (<see cref="ItemUserData.RefusedText"/>, the
+	/// same words on both servers).
 	/// </summary>
 	public bool Busy => Volatile.Read(ref _busy) > 0 && !SawNoAnswer;
 	// end 1.12 bug hunt
@@ -135,17 +136,21 @@ public sealed class AnswerWatch : DelegatingHandler
 	protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
 	{
 		var trace = AnswerTrace.Current;
+		var started = ServerRequestLog.Start(); // devlogs: each request, in a detailed log (0: none)
 		HttpResponseMessage response;
 		try
 		{
 			response = await base.SendAsync(request, cancellationToken);
 		}
-		catch (Exception) when (trace is not null)
+		catch (Exception ex)
 		{
+			ServerRequestLog.Failed(started, request.Method, request.RequestUri?.ToString(), ex);
 			// no answer, or none in time (a page that stops its own load shows no words, so its cancellation counts too)
-			trace.NoAnswer();
+			trace?.NoAnswer();
 			throw;
 		}
+
+		ServerRequestLog.Answered(started, request.Method, request.RequestUri?.ToString(), (int)response.StatusCode, response.Content?.Headers.ContentLength);
 
 		RetryAfterHeader.Note(response); // 1.9.1 (silo): the wait a 429 or 503 asks for, which Kiota's retries consume
 		await PlaybackRefusal.Look(request, response); // 1.9.1 (silo): a PlaybackInfo the server refuses with its reason named

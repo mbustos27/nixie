@@ -31,4 +31,20 @@ public static class HeroLayout
 	/// top (the bar its artwork runs under).
 	/// </summary>
 	public static double Fit(double height, double words, double top) => Math.Max(height, Math.Ceiling(words + top));
+
+	/// <summary>The least gap kept between a hero's buttons and its pager beside them, or above it.</summary>
+	public const double PagerGap = 16;
+
+	/// <summary>
+	/// Nixie 1.12.3 (the window hunt's W-m2): whether Home's hero pager (pause, previous, the dots, next; at the hero's lower right)
+	/// goes on a line of its own, under the words, because the words' buttons (from <paramref name="actionsLeft"/>,
+	/// <paramref name="actionsWidth"/> wide) would reach it. At 500 px the pager was drawn over More info in Classic, Drive-in and
+	/// Cinematic, and a click on More info's left half landed on the pager.
+	/// </summary>
+	public static bool PagerBelow(double heroWidth, double actionsLeft, double actionsWidth, double pagerWidth, double pagerRight) =>
+		pagerWidth > 0 && actionsLeft + actionsWidth + PagerGap > heroWidth - pagerRight - pagerWidth;
+
+	/// <summary>The words' bottom margin: theirs, or (the pager below) clear of the pager standing <paramref name="pagerBottom"/> above the hero's bottom.</summary>
+	public static double WordsBottom(double wordsBottom, bool pagerBelow, double pagerBottom, double pagerHeight) =>
+		pagerBelow ? Math.Max(wordsBottom, pagerBottom + pagerHeight + (PagerGap / 2)) : wordsBottom;
 }

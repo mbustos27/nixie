@@ -83,6 +83,13 @@ public static class MpvPlayerKeys
 		return false;
 	}
 
+	/// <summary>
+	/// Nixie 1.12.3 (the review of wip/1122-window): a dialog (F1's sheet, a confirmation), a menu or a flyout is open in the window; a
+	/// tooltip and the undo notice are not (<see cref="Services.ArrivalFocus.CountsAsMenu"/>, as the window's own B reads them). A
+	/// gamepad's B is then the open one's: it closes it, and never ends full screen or leaves the player under it.
+	/// </summary>
+	public static bool HasOpenPopup(XamlRoot root) => Services.ArrivalFocus.OpenPopups(root) > 0;
+
 	private static bool InArrowOwner(DependencyObject element)
 	{
 		for (var node = element; node is not null; node = VisualTreeHelper.GetParent(node))
@@ -118,18 +125,18 @@ public static class MpvPlayerKeys
 		wasKeyDown && key is VirtualKey.F or VirtualKey.F11 or VirtualKey.Escape;
 
 	/// <summary>The router's decision for a key event, with the modifiers read from the keyboard's state now.</summary>
-	public static PlayerKeyDecision Decide(VirtualKey key, bool wasKeyDown, bool videoShown, PlayerFocus focus)
+	public static PlayerKeyDecision Decide(VirtualKey key, bool wasKeyDown, bool videoShown, PlayerFocus focus, bool loading = false)
 	{
 		var state = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread;
 		bool Down(VirtualKey k) => state(k).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
-		return PlayerKeyRouter.Route((int)key, Down(VirtualKey.Control), Down(VirtualKey.Shift), Down(VirtualKey.Menu), wasKeyDown, videoShown, focus);
+		return PlayerKeyRouter.Route((int)key, Down(VirtualKey.Control), Down(VirtualKey.Shift), Down(VirtualKey.Menu), wasKeyDown, videoShown, focus, loading);
 	}
 
 	/// <summary>
 	/// The page's key handler with FluentFin's controls (on the window's root, before any focused element): the router decides,
 	/// <paramref name="view"/> does the player's action, and the key is handled; otherwise it goes on to the focused element.
 	/// </summary>
-	public static void OnPreviewKeyDown(MpvPlayerControls view, bool videoShown, KeyRoutedEventArgs e)
+	public static void OnPreviewKeyDown(MpvPlayerControls view, bool videoShown, KeyRoutedEventArgs e, bool loading = false)
 	{
 		// Nixie 1.12.4: the log names a gamepad's play or pause (WinUI hands its A on as Space, the original key says so)
 		// (1.12.4's review: and any key ends the pointer's claim on a click: Enter or A on a focused Play/Pause is a key's)
@@ -144,7 +151,28 @@ public static class MpvPlayerKeys
 		// Nixie 1.4.0 (the bug hunt's m1): with a dialog open over the player (F1's sheet, a confirmation) every key is the
 		// dialog's; Escape and F1 close the sheet as before (its own keys, then the window's)
 		var focus = root is not null && HasOpenDialog(root) ? PlayerFocus.Modal : FocusOf(focused, root?.Content);
-		var decision = Decide(e.Key, e.KeyStatus.WasKeyDown, videoShown, focus);
+		// Nixie 1.12.3: a gamepad's D-pad and A around the prompts while any shows (PlayerKeyRouter.PromptPad), by the original key
+		if (videoShown && focus != PlayerFocus.Modal && view.MovePromptByPad((int)e.OriginalKey, focus, e.KeyStatus.WasKeyDown))
+		{
+			e.Handled = true;
+			return;
+		}
+
+		// Nixie 1.12.3 (the window hunt's W-M3): then the D-pad along the bars, and A on a button presses it (PlayerKeyRouter.BarPad)
+		if (videoShown && focus != PlayerFocus.Modal)
+		{
+			switch (view.MoveOnBarsByPad((int)e.OriginalKey, focus))
+			{
+				case BarPadAction.ToBar or BarPadAction.Move:
+					e.Handled = true;
+					return;
+				case BarPadAction.ToElement:
+					// the focused button's own press (WinUI hands A on as Space, which the router makes play and pause)
+					return;
+			}
+		}
+
+		var decision = Decide(e.Key, e.KeyStatus.WasKeyDown, videoShown, focus, loading);
 		switch (decision.Route)
 		{
 			case PlayerKeyRoute.Player when decision.Action is { } action:

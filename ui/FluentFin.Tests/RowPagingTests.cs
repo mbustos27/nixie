@@ -85,6 +85,20 @@ public sealed class RowPagingTests
 		Assert.Equal(-1, RowPaging.NearestByCenter([], 100));
 	}
 
+	// Nixie 1.12.3 (QOL pass 2, item 20): Up and Down stop at a Home row that failed alone. Stops by their tops, in no order: New in
+	// Movies 100, New in Shows 420, Documentaries' Try again 790 (its cards are gone), New in Anime 900; the rows first, then the lines,
+	// as ShelfRow.NextStop lists them
+	[Theory]
+	[InlineData(420, true, 3)]    // Down from New in Shows: the Try again below it, not New in Anime past it
+	[InlineData(900, false, 3)]   // Up from New in Anime: the Try again above it
+	[InlineData(790, true, 2)]    // Down from Try again: New in Anime
+	[InlineData(790, false, 1)]   // Up from Try again: New in Shows
+	[InlineData(100, false, -1)]  // Up from the first row: nothing (the hero's, as before)
+	[InlineData(900, true, -1)]   // Down from the last: nothing
+	[InlineData(420.5, true, 3)]  // a stop within a pixel is the one it starts from
+	public void UpAndDown_StopAtTheLineOfARowThatFailedAlone(double from, bool down, int expected) =>
+		Assert.Equal(expected, RowPaging.NextVertical([100, 420, 900, 790], from, down));
+
 	[Theory]
 	[InlineData(true, false, 0, 5, true, true)]    // Tab into the row: its remembered card
 	[InlineData(false, false, 0, 5, true, false)]  // UI Automation's SetFocus (Narrator), the app naming a card: that card
@@ -166,7 +180,7 @@ public sealed class RowPagingTests
 		var row = File.ReadAllText(AppVersionTests.FindUp(Path.Combine("ui", "FluentFin", "Controls", "ShelfRow.xaml.cs")));
 		var changed = row[row.IndexOf("private void Source_CollectionChanged", StringComparison.Ordinal)..];
 		changed = changed[..changed.IndexOf("\n\t}", StringComparison.Ordinal)];
-		Assert.Contains("var decision = _memory.Changed(e, CurrentItems(), inRow || inMenu);", changed, StringComparison.Ordinal);
+		Assert.Contains("var decision = _memory.Changed(e, CurrentItems(), inRow || inMenu || lastWithKeyboard);", changed, StringComparison.Ordinal); // 1.12.2: and the row's last card gone with the keyboard
 		Assert.Contains("KeyboardBack(decision, back, state);", changed, StringComparison.Ordinal);
 		Assert.Contains("HandOn(decision, state);", changed, StringComparison.Ordinal);
 		Assert.Contains("Refocus(root, decision, decision.Index, \"a moved card's focus\");", changed, StringComparison.Ordinal);

@@ -25,9 +25,13 @@ it). ShelfRow's keyboard jump has its cause (a UI Automation scroll only) and mo
 count was fixed in 1.7.3 (its stream C).
 
 Still queued:
+- From 1.12.5's checks and its pre-release bug hunt (the 1.12.5 section, "Queued for the next fix release"): nine Minors,
+  BH-1123-m1 to m5 and four found by the feature review, and a gap in the fake server; and for 1.13, a test for the
+  touch and pen fix's wiring (its item 7).
 - From the 1.7.5 bug hunt (`docs\reports\Bug hunt 2026-11-24 (1.7.5).md`, on `5853c835`; its new Major, BH-175-M1, was
   fixed before the build: the 1.7.5 section):
-  - **BH-175-M2 (Major, older: 1.7.3 the same)**: a film page opened from a collection costs 6 to 15 MB of private
+  - **BH-175-M2: CLOSED by 1.12.5's checks** (its section: collection, film, Back, 25 rounds by keys in Classic, 0.5 MB
+    a round). It was a Major (older: 1.7.3 the same): a film page opened from a collection costs 6 to 15 MB of private
     bytes that never come back, though no page stays alive. Collection, film, Back, 25 rounds in Classic: about 12.4 MB
     a round on 1.7.5's candidate (334 to 643 MB), about 15 MB on 1.7.3, and 6 to 8 MB a round once BH-175-M1 was
     fixed. The cause isn't found: native memory, or managed memory no page holds (decoded pictures, the backdrop's
@@ -174,6 +178,126 @@ runs post keys and cannot move the real cursor or hear sound).
     its reason and count, and its badges; the button as "Newest first, switch to oldest first", and the new words after
     a press (off-screen runs read the UI Automation names, not what Narrator says): not run, for the owner.
 
+## Nixie 1.12.5: the fix release's checks
+Checked 2026-12-08 and 09 on `wip/rel-1.12.2` at `e0425e50` (the merged streams: logs, clicks, rows, play, buttons, small,
+window), a Debug build, against the fake server, before the release build. The release was numbered 1.12.3, then
+1.12.4: 1.12.3 is the hotfix for Silo's empty Continue watching (from `v1.12.2`), 1.12.4 the hotfix for a pause or play
+click counted twice (from 1.12.3).
+
+**Suites:** Core 7,971 passed (25 skipped), UI 2,403 passed (10 skipped), the gate's own tests 58 of 58.
+
+**Integration (2026-12-09, 5:36 to 6:31 AM):** `main` at `de04aee8` (the 1.12.3 and 1.12.4 hotfixes) merged in
+(`7b1426c4`), then `wip/1124-sort` at `272ea347` (`18f4d509`); the version is 1.12.5; touch and pen double taps fixed (the
+1.12.4 section's item). Silo's Continue watching keeps both rules: 1.12.3's one row in Silo's order, and this branch's
+read past a section's own limit (`HoldsMore`), which no release had yet. Suites on the final code: Core 8,085 passed (25
+skipped), UI 2,408 (10 skipped), the gate's own tests 58 of 58. Gate on a Debug build of it (fake server, the 2560
+monitor off, so 1920 x 1032): `player-pause-once` 39 of 39, `player-controls` 263 of 263 and `playback-basics` 58 of 58 in
+all four themes; `silo112-hide` 38 of 38 in all four; `silo-cw-own-limit` 14 of 14 in Classic and Cinematic;
+`silo111-marks` 16 of 16 in Drive-in and Cinematic; `sort-big` 26 of 26 in Classic. `playback-basics` in Cinematic first
+failed 57 of 58, alone too: its "after the seeks" row read mpv's time 6 ms before the seek bar's click sent its seek (a
+gate-tool race, fixed in `d91dd5d3`; then 58 of 58 in all four). 1.12.3's `then-1123-silo-cw.ps1` on the local Silo QA
+server: 15 of 15 in Classic and Editorial (3 cards, as Silo's own row).
+
+**Integration, round 2 (2026-12-09, 6:33 to 6:52 AM):** `wip/1125-small` at `475732af` merged in (`2160f2a9`): Restart to
+update closes through `App.CloseCleanly()`, which now keeps the window's place and starts this branch's one close
+(1.12.3's `AppCloseOnce`, shared with the close button and Restart Manager's close), so the three are one close, run once;
+run-dev's own data folder. Suites: Core 8,093 passed (25 skipped), UI 2,419, the gate's own tests 58 of 58. Gate on a
+Debug build of the merge (1920 x 1032): `update-restart-playing` 17 of 17 in Classic and Editorial; `player-pause-once`
+39 of 39 and `playback-basics` 58 of 58 in Classic and Cinematic. The integration review's Minor on `d91dd5d3`: the shown
+time holds a seek's target for 2 s only, so a seek the backend dropped would have passed "after the seeks"; the row now
+also wants mpv's own position within 25 s of the click's place (`4a7dfd13`). Revert check: a scratch copy with a wrong
+place failed that row alone, 57 of 58 (shown 359 s, mpv 359.9 s, the place about 60 s).
+
+**Gate:** a reduced run at the coordinator's call ("speed it up", 7:20 PM), on a Debug build of `e0425e50` against the
+fake server, one job at a time beside the 1.12.3 and 1.12.4 hotfixes' runs: the checks where this release's parts meet
+in all four themes (`window-*`, `skip-hide`, `player-buttons`, `clicks-pad`, `clicks-resume`, `home-row-retry*`,
+`menus`, `back`, `kept-subtitles`, `stall-*`), every other release check once (Classic, or its first theme), and
+`rows`, `rows190`, `player-controls` and `settings-restart` kept from the full run started earlier on `e0425e50`.
+Counting reruns: Classic 88 of 88, Drive-in 39 of 39, Cinematic 35 of 35, Editorial 31 of 31. Before the reruns:
+- `back` in all four themes, beside the hotfixes' runs: Back in 1.3 to 2.1 s against 1.2 (Drive-in 5 rows, Editorial 4,
+  Classic 2, Cinematic 1). Alone on the PC, 4:35 to 5:33 AM, each 38 of 38; the slowest Back 1,161 ms (Drive-in's
+  series at 1280 x 720), then Editorial 834, Cinematic 721 and Classic 578. Classic and Cinematic ran at 1920 x 1032
+  (the 2560 monitor was off by then); Drive-in and Editorial at 2560 x 1392.
+- `kept-subtitles` in Cinematic, 18 of 22: a gate-tool gap. It read only the shared Audio and subtitles menu, and
+  Cinematic's bar opens the theme's own panel; mpv's subtitle track was right each time. Fixed in `1e3da101` (22 of 22).
+  The repository runs it in Classic only.
+- `clicks-pad` in Cinematic: its player row still expected 1.12.2's B ("never leaves"); fixed in `a871be6a` (17 of 17).
+  `menus` in Classic and Cinematic: a Continue watching film's menu has "Details"; fixed in `47ea944d`.
+- Passed on a rerun: `clicks-resume` in Classic (the fake sent nothing for the stream once; Minor 1's words), `silo-cap`
+  in Editorial (End's keyboard move waited past its 30 s).
+- 12 Silo checks of one chunk (`silo111-*`, `silo112-*`) never started the first time (a typo in the run's list); they
+  ran after it, 12 of 12.
+
+**Feature review (plan step 4b), one line a check:**
+- **PASS: a start the server refuses, on Jellyfin, in all four themes.** The words show 0.9 to 1.7 s after the press (the
+  fake answers PlaybackInfo with 500), Go back has the keyboard, and Back and the Nixie button leave. The words are raw
+  (Minor 1 below).
+- **PASS: a start the server refuses, on native Silo, in all four themes.** 0.9 to 1.1 s: "This video can't play on this
+  PC, and the server can't convert it into one that can." No "Jellyfin" anywhere on the page.
+- **PASS: one Home row failing alone, in all four themes.** Drive-in and Cinematic 12 of 12 (a scratch check: the row's
+  words and Try again, which brings it back); the gate's `home-row-retry` family, 11 of 11 jobs, covers all four themes
+  by mouse, keys, gamepad, arrows and Undo.
+- **PASS: BH-175-M2 closed.** Collection, film, Back, 25 rounds by keys in Classic: 395.1 MB at round 5, 405.1 MB at round
+  25, so 0.5 MB a round (1.7.5's candidate: 12.4). Its line in the fix queue is closed.
+- **PASS: Drive-in Home and series Back, the Editorial library at max, and Cinematic's Undo.** Alone on the PC (no
+  other harness run, 4:35 to 4:59 AM): `back` in Drive-in 38 of 38 (series Back 1,161 ms at 1280 x 720 and 1,003 at max,
+  against 1,200; Home 277 and 366) and in Editorial 38 of 38 (the library at max 545 ms). Beside the hotfixes' runs
+  they missed (series 1,778 ms, the library at max 1,648), so those misses are load. Cinematic's Undo: `silo112-hide`
+  37 of 37 at 2576 x 1408, with another run on the PC: the show comes back into its place in Up next with the keyboard
+  on it, no empty space. 1.12.1's Major B8 is closed (its line below).
+- **PASS: autoplay.** Esc during the countdown shows the bars and never leaves; the prompt keeps counting and the next
+  episode plays, as it says. A gamepad's B with the bars hidden shows them, the same; with the bars shown it leaves to the
+  season page and no next episode starts (B as Back, one step a press). The switch turned off was not checked end to
+  end: the fake answers the save (`POST /Users/Configuration`) with 404, so the server's setting stayed on and the next
+  episode played as it says (item 5 below). By the code the page then shows its "Your change didn't reach" bar; the
+  run's shot shows only the page's top. The app's part, the setting sent before each play (`set_auto_play`), has its
+  unit test, and the code is unchanged since 1.12.2 but for the subtitle lines.
+- **PASS: speed, subtitle delay and Quality.** After the next episode: the speed kept (1.5), the delay back to 0 and
+  Quality back to Auto, each as `docs\BRIDGE.md` says. After a restart: speed 1, delay 0, Quality Auto, and Resume from the
+  place left (12 s). At normal speed the speed button is named "Playback speed" alone, by design.
+- **FAIL (Minor 2): stars.** Films on Silo, and seasons and episodes on Jellyfin, show "Your rating" stars ("Not rated"),
+  and none says where the rating is kept. A film on Jellyfin has no stars at all. Only the Diary's Journal settings say
+  "Send my star ratings to Jellyfin" (off). Silo's season and episode were not reached (the scratch check's way to them).
+- **PASS, with Minors 3 and 4: the shared pages.** Search, a person, Collections, Settings and the Diary, beside Home, a
+  library and a film, in all four themes at 1280 x 720 and 900 x 600: each opens, drawn, with nothing past the right edge.
+  Shots for the owner: `F:\Dev\scratch-rel1123-4b\runs\shared\<theme>\shots`.
+- **PASS: Hide from Next up on Silo, then Undo and "show again", in all four themes** (25 of 25 each, a scratch check
+  around the gate's `silo112-hide` part): the show leaves Home with one dismissal, Undo brings it back with one DELETE and
+  the keyboard with it, and once the notice is gone the show's page's More options offers "Show in Continue watching and
+  Next up again", which brings it back to Home with one DELETE.
+
+**Queued for the next fix release** (Minors; none holds the release):
+1. A start the server refuses on Jellyfin shows the backend's raw words, "ServerUnreachable: the server answered
+   PlaybackInfo with HTTP 500" (`describe_exception`'s text as it is; the same since 1.0.0). A stream that sends nothing
+   shows mpv's own "loading failed" (seen once in the gate's `clicks-resume` in Classic, under load; its rerun passed).
+   Rule 11 wants what Nixie couldn't do and what the user can do on this PC, as Silo's words already say.
+2. The stars don't say where a rating is kept (Nixie's Diary, or the server), and a film on Jellyfin has none.
+3. At 900 x 600 the person page's first row of cards is cut at its top, under the heading, in every theme.
+4. At 900 x 600 the Diary's sync note is cut at its left ("…n other apps are approximate…"), in every theme.
+5. Harness: the fake Jellyfin has no `POST /Users/Configuration` (the form 10.9 and later take), so no check can save a
+   Playback setting on Jellyfin (autoplay off, the audio and subtitle languages, the Subtitles mode). Fix: the fake keeps
+   the user's configuration; then a check turns autoplay off and plays an episode to its end.
+6. From the pre-release bug hunt on `e0425e50` (its report is outside the repository):
+   - **BH-1123-m1:** reopening Home within 5 minutes drops a row that failed on its own, its Try again too; no request is
+     made (`HomeViewModel.cs:264-270` and `:195-225`). Check: a revisit in `home-row-retry`.
+   - **BH-1123-m2:** a gamepad's B does nothing on the player's loading screen, and Esc nothing on its error screen
+     (`VideoPlayerPage.xaml.cs:610` and `:698`). Fix: both run `LeaveMpvCommand` there; a row for each screen and key.
+   - **BH-1123-m3:** with two windows open, a move in one writes the whole settings copy it holds, wiping a setting the
+     other just saved, such as a sign-in (`LocalSettingsService.cs:154`; 1.12.5 writes on every move,
+     `WindowPlacementKeeper.cs:274`). Check: a two-service unit test.
+   - **BH-1123-m4:** Down from Home's hero skips a failed row's Try again (`ShelfRow.xaml.cs:880` steps between rows only,
+     unlike `NextStop`). Reasoned.
+   - **BH-1123-m5 (harness):** skip-hide's 'pad (B)' row (`6-skip-hide.ps1:246`) asserts that a second B never leaves the
+     player, but by the window stream's rule (`PlayerEscape.ForPad`) B leaves once the bars are up with the keyboard on the
+     player, as the hunt's probe saw. The row passed in all four themes in 1.12.5's gate (59 of 59 each): its second B
+     comes with the bars hidden, where B shows them. Its words are stale and it holds only then. Fix: assert `ForPad`'s
+     rule for the bars' state at the press, both states.
+7. **For 1.13 (the integration review's Minor):** the touch and pen fix's wiring has no test. `MpvPlayerControls`
+   reads the press's device (`PressDeviceOf(point.PointerDeviceType)`, `MpvPlayerControls.xaml.cs:654`) and the window's
+   scale (`XamlRoot.RasterizationScale`, `:682`) and hands both to the view model; `PlayPauseTapTests` builds the box by
+   hand from them, so a press that lost its device or its scale on the way would still pass. Fix: move the device and
+   scale step (the point to pixels, the device, the scale, 1 when it is 0) into one static function and test that.
+
 ## Nixie 1.12.4: one click, one play or pause
 A hotfix built from 1.12.3. A double click whose second press landed on Play/Pause (both presses on it, or the first on the
 picture, which brought the bars up under the pointer) played or paused twice, so a user's clicks seemed to do nothing. The
@@ -183,10 +307,17 @@ or the app's when the pointer's is 0, goes back or is far from it). Off-screen r
 pointer hook, so WinUI's own press, release and click order is checked by hand with a real mouse.
 
 **1.12.5** adds to the queue:
-- **Minor (review):** touch and pen use the mouse's double-click box (`SM_CXDOUBLECLK` by `SM_CYDOUBLECLK`, 4 by 4 pixels by
-  default), while Windows' double tap allows a bigger box, so two quick taps a few pixels apart on Play/Pause each play or
-  pause (as in 1.12.3) where Windows would call them a double tap (`MpvPlayerControls.PressAt`). Use the touch box for touch
-  and pen presses (`PointerDeviceType`).
+- **Minor (review): CLOSED in 1.12.5.** Touch and pen used the mouse's double-click box (`SM_CXDOUBLECLK` by `SM_CYDOUBLECLK`,
+  4 by 4 pixels by default), while Windows' double tap allows a bigger box, so two quick taps a few pixels apart on Play/Pause
+  each played or paused (as in 1.12.3) where Windows would call them a double tap (`MpvPlayerControls.PressAt`). Neither Win32
+  nor WinUI gives a double tap's box (`GetSystemMetrics` has the mouse's only; `UISettings` a double-click time and no box), so
+  a touch or pen press (`PointerDeviceType`) now gets one touch target, the smallest Windows' touch guidance asks for: 40 by 40
+  effective pixels at the window's scale, never smaller than the mouse's (`DoublePressBox`). The mouse keeps the system's
+  rectangle. Tests: `PlayPauseOnceTests` (a double tap 12 and 9 pixels apart pauses once, by touch and pen; a tap on the
+  video then on Play/Pause come under it; the mouse's two clicks 12 pixels apart stay two; taps a touch target or the
+  double-click time apart are two; the box) and `PlayPauseTapTests` (the device read from the press). Revert check: with
+  1.12.4's box for every device, 3 of them fail. Off-screen runs drive a mouse only, so a real finger and pen are a hand
+  check.
 
 ## Nixie 1.12.1: posters on Silo
 Released 2026-12-05 at 3:52 AM (`b826dc5e`, tag `v1.12.1`), out of turn as a Blocker fix. The owner's first real use of
@@ -215,7 +346,8 @@ The review found nothing to hold the release. Its Sandbox upgrade test from 1.12
 4:06 AM, all 3 legs; the reopened 1.12.1 logged "Updated").
 
 **1.12.2** adds to the queue below:
-- **Major (1.12.0, B8):** the empty space in Up next after the gamepad's Undo in Cinematic on a very wide window, above.
+- **Major (1.12.0, B8): CLOSED by 1.12.5's checks** (its section: `silo112-hide` in Cinematic 37 of 37 at 2576 x 1408).
+  It was the empty space in Up next after the gamepad's Undo in Cinematic on a very wide window, above.
 - **From the review (Minors):** a Silo-hosted picture saved by 1.12.0 is signed again only on 401, 403, 404 or 410; any
   other refusal leaves it blank until the page reads it again (count any 4xx when it isn't known whether it was public).
   The gate's list of sign-in headers misses `x-silo-device-id` and `x-silo-device-name` (check `x-silo-*` and
@@ -289,8 +421,10 @@ Its Sandbox upgrade test from 1.11.2 passed right after publishing (8:51 to 9:05
 **Left (later):**
 - **No list of hidden shows on the server:** Silo's API has no read for home dismissals, so Nixie keeps each profile's hides
   on this PC. A show hidden from another app or PC can't be shown again from Nixie until an episode is played.
-- **Not checked:** whether Silo passes each rating on to a watch service. (The bug hunt's other open items, the age-limit
-  path and Editorial's hide by gamepad, are gate checks now.)
+- **Checked in 1.12.3:** Silo passes a profile's ratings of films and shows on to a watch service, unchanged (1 to 10),
+  when the profile connected one in Silo with its ratings sent (Silo's `WatchProviderSettings.export_ratings_enabled`;
+  read from Silo's operations, not tried against a watch service). The Diary's note on a Silo sign-in now says so. (The
+  bug hunt's other open items, the age-limit path and Editorial's hide by gamepad, are gate checks now.)
 
 ## Nixie 1.11: Silo, fully native
 Released 2026-12-03 at 11:40 PM (`3fedc315`, tag `v1.11.0`). On a Silo server, Nixie uses only Silo's own API (`/api/v2`),
@@ -392,6 +526,11 @@ matches).
 - **Not live-checked:** the temporary-password case on Silo (its admin API needs the primary profile's header), and
   Save as playlist live (the QA library is too small).
 - **Audit items 10 and 11:** Silo quirks switched off by detection, and the favourites fallback.
+- **Checked in 1.12.3: "many film categories stay empty" on Silo** (the release notes' known issue). On the local Silo QA
+  server (`LiveSiloCategoriesTests`, opt-in): the Jellyfin-compatible layer sends keywords for 0 of 7 films; Silo's own
+  catalog, as the index reads it since 1.11, for 6 of 7, and the index lays them over its titles. The cause is gone on a
+  native sign-in. Not shown there: categories themselves (each needs 8 unwatched films; the QA library has 7) and
+  critics' scores (the QA server has none on either side). A real-size check needs a big Silo library.
 
 ## Nixie 1.9: Collections 2
 Released 2026-11-27 at 6:16 PM (`93de2611`, tag `v1.9.0`). Six streams for the categories, each reviewed when done and
@@ -1515,7 +1654,12 @@ from the offline run on the owner's library (`docs\reports\Made by Nixie on the 
 - **A rare crash opening a Season page** (seen twice: a dev-harness Debug run on 2026-11-15 and one release
   verification run on 2026-11-16; reruns of the same scenario pass). FluentFin ends with a WinUI stowed exception
   (COMException 0x80004005, 0xc000027b in Microsoft.UI.Xaml.dll via combase.dll) even though
-  `App_UnhandledException` marks it handled. No dump was kept; under investigation for 1.0.1.
+  `App_UnhandledException` marks it handled. No dump was kept; under investigation for 1.0.1. **1.12.3:** a crash's
+  note now names the page and the kind of item it was opened for ("page: SeasonPage, for a Season"; never its name or
+  id: `UiDispatch.NotePage`), so the next one says where it was. One repro try, on 2026-12-08 off-screen: the 190,000-title
+  fake (`FAKESERVER_BIG_LIBRARY=152800`, `FAKESERVER_BIG_SHOWS=37700`), a series' Season 1 opened 7 times in each theme
+  with Back between, while the index was still reading the big library: no crash in any of the four themes (28 opens). Not
+  reproduced; it stays here.
 - **The admin Playback Reporting charts page** uses SkiaSharp's native view, which needs the Microsoft
   Visual C++ runtime (MSVCP140, VCRUNTIME140, VCRUNTIME140_1). The release zip doesn't ship it, so that page
   needs the VC++ Redistributable on PCs without it (found from the DLL imports, not seen failing).
@@ -1524,7 +1668,9 @@ from the offline run on the owner's library (`docs\reports\Made by Nixie on the 
   Their exact source is upstream FFmpeg at that commit; a SOURCES row or `export-ignore` is due in 1.0.1.
 - **With libmpv unavailable and mpv not installed**, the page still says "Switch to FluentFin's controls",
   which is already the setting; a separate message is due in 1.0.1
-  (`ui\FluentFin.Core\Mpv\MpvNotFoundMessage.cs`).
+  (`ui\FluentFin.Core\Mpv\MpvNotFoundMessage.cs`). **Fixed:** 1.2.0 says only "Install mpv" after the fallback (Nixie's
+  controls chosen, libmpv not loading), and 1.12.3 says the same when mpv's controls are the setting on such a PC
+  (`VideoPlayerViewModel.Mpv.cs`, `NixieControlsCantHelp`; tests in `VideoPlayerViewModelMpvTests.MpvNotFound.cs`).
 - **"Player controls: FluentFin"** (the default; mpv's are the other choice; docs\research\player-controls.md). Built
   and measured off-screen only (`tools\ui-harness\composition-spike`, `tools\ui-harness\fluentfin-controls`).
   Not seen on the real desktop: the real mouse (hover, wheel event, clicks, hidden pointer), Tab order
@@ -1954,7 +2100,8 @@ from the offline run on the owner's library (`docs\reports\Made by Nixie on the 
 - **mpv's controls need mpv.exe on PATH** (or a WinGet install): the package has no mpv.exe. Without one the
   backend's `connect` answers `mpv_not_found` (BRIDGE.md section 2) and the player page says to switch to
   FluentFin's controls or install mpv, with the winget line (`Core\Mpv\MpvNotFoundMessage`). When FluentFin fell back
-  to mpv's controls because libmpv would not load, the first of those does not help on that PC.
+  to mpv's controls because libmpv would not load, the first of those does not help on that PC. (Since 1.2.0 the page
+  then says only to install mpv; since 1.12.3 also when mpv's controls are the setting and libmpv would not load.)
 - **Only the MPV and Windows Media Player players**: the release leaves out libvlc and Flyleaf's FFmpeg, and FluentFin
   offers only the players whose libraries are there (`Core\Settings\MediaPlayerAvailability`); a saved VLC or Flyleaf
   choice plays with MPV and stays saved. Their managed assemblies (LibVLCSharp, FlyleafLib) still ship: the XAML

@@ -38,7 +38,7 @@ if ($tkQuick) {
     # what the log says (the app writes each line as it happens)
     $tkLines = [System.Collections.Generic.List[string]]::new()
     foreach ($tkFile in @(Get-ChildItem (Join-Path $DataDir 'Logs') -Filter 'log*.txt' -ErrorAction SilentlyContinue)) {
-        foreach ($l in @(Get-Content -LiteralPath $tkFile.FullName -Encoding utf8)) { $tkLines.Add($l) }
+        foreach ($l in @(Get-Content -LiteralPath $tkFile.FullName -Encoding utf8 | ForEach-Object { $_ -replace ' \{[\w.-]+ t\d+\}$', '' })) { $tkLines.Add($l) }
     }
     $tkTrails = @($tkLines | Where-Object { $_ -match 'last in the window: ' })
     $tkTyped = @($tkLines | Where-Object { $_ -cmatch 'key [A-Z0-9]|pressed (Number|NumberPad|[A-Z]\b)' })

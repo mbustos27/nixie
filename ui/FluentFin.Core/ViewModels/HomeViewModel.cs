@@ -7,8 +7,10 @@ using CommunityToolkit.Mvvm.Input;
 using FluentFin.Contracts.ViewModels;
 using FluentFin.Core.Contracts.Services;
 using FluentFin.Core.Services;
+using FluentFin.Core.SmartCollections;
 using Jellyfin.Sdk.Generated.Models;
 using Jellyfin.Sdk.WebSockets;
+using Microsoft.Extensions.Logging;
 using ReactiveUI;
 
 namespace FluentFin.Core.ViewModels;
@@ -172,8 +174,8 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 	/// some sections failed (docs/research/ux-review.md H6). The first load shows the last home page at once (HomeCache)
 	/// and then, unless it is still fresh, the server's answers replace whatever changed, section by section. A Retry
 	/// always asks the server: what it retries is what the last answers left out, whatever the cache's age. The client
-	/// answers a failed request with null; a failed "Recently added" row only drops its placeholder (or keeps its cached
-	/// cards), so the rows count as content, not as failures.
+	/// answers a failed request with null; a failed "Recently added" row keeps its cached cards, or (1.12.3) shows its own line
+	/// with Try again in place of its placeholder, so the rows count as content, not as the page's failures.
 	/// </summary>
 	/// <param name="behind">Nixie 1.7.4: behind a kept Home Back showed: what it shows stays (no saved page shown over it, no
 	/// placeholders), and the sections are asked again when the saved page is not fresh, as on a first load.</param>
@@ -222,7 +224,11 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 				await RefreshNixieIfNewDay(); // 1.8 (P1-1): a page saved under five minutes ago, before midnight: the new day's rows behind
 			}
 
-			var nothing = ContinueItems.Count == 0 && NextUpItems.Count == 0 && RecentItems.Count == 0 && WatchlistItems.Count == 0; // 1.12 (B6)
+			// 1.12.3 (the review of wip/1122-small, Minor 1): a failed row shows its line, not content. Every read failed with the views read (the
+			// client keeps them five minutes) said "Some of Home couldn't be loaded" over a line per row; every row failed with Continue watching
+			// and Next up empty would have said "Nothing to watch yet": both are Home not loaded
+			var nothing = ContinueItems.Count == 0 && NextUpItems.Count == 0 && RecentItems.All(x => x.IsFailed) && WatchlistItems.Count == 0; // 1.12 (B6)
+			failed |= nothing && RecentItems.Any(x => x.IsFailed);
 			return (failed, nothing) switch
 			{
 				(true, true) => LoadMessages.CouldNotLoad("Home"),
@@ -519,7 +525,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		{
 			var items = await JellyfinClient.GetLatestItems(row.Library);
 
-			if (items is null && !row.IsLoading)
+			if (items is null && !row.IsLoading && !row.IsFailed)
 			{
 				return; // failed: a cached row stays
 			}
@@ -529,9 +535,21 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 				return; // asked for before a watch-state change the row shows: older than the row (1.8.1: or than a newer refresh)
 			}
 
-			if (items is null or { Count: 0 })
+			if (items is null)
 			{
-				if (items is not null && row.Library.Id is { } id)
+				// 1.12.3 (QOL pass 2, item 20): the row failed alone, with nothing saved to show: a line with Try again in its place
+				// (it was taken off the page, only logged)
+				row.Retry ??= RetryRecentRow;
+				row.IsFailed = true;
+				// its place and its library's kind, never its name (rule 10: the review of wip/1122-small, Minor 4)
+				SmartCollectionCatalog.Log?.LogInformation("Home: \"New in\" row {Place} ({Kind}) couldn't be read: its line with Try again shows", PlaceOf(row), KindOf(row));
+				return;
+			}
+
+			row.IsFailed = false;
+			if (items is { Count: 0 })
+			{
+				if (row.Library.Id is { } id)
 				{
 					_emptyLibraries.Add(id);
 				}
@@ -550,6 +568,46 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 			RefreshHero();
 		}
 	}
+
+	/// <summary>
+	/// 1.12.3 (QOL pass 2, item 20): a "New in" row that failed alone, asked again by its Try again: its line says so while it asks,
+	/// then its cards show, or its line again. Once at a time; a row the page no longer shows (a refresh, a sign-out) is not asked
+	/// for. An answer is saved with the page (the review of wip/1122-small, Minor 2: Home opened again within five minutes showed the
+	/// saved page, made before the row was read, without it), while the sign-in it was asked as is still the one in place.
+	/// </summary>
+	private async Task RetryRecentRow(NamedQueryResult row)
+	{
+		if (row.IsRetrying || !row.IsFailed || !RecentItems.Contains(row))
+		{
+			return;
+		}
+
+		var server = JellyfinClient.BaseUrl ?? "";
+		var user = JellyfinClient.UserId;
+		var place = PlaceOf(row);
+		var watch = System.Diagnostics.Stopwatch.StartNew();
+		row.IsRetrying = true;
+		try
+		{
+			await UpdateRecentRow(row);
+		}
+		finally
+		{
+			row.IsRetrying = false;
+		}
+
+		SmartCollectionCatalog.Log?.LogInformation("Home: \"New in\" row {Place} ({Kind}) asked again in {Ms} ms: {Outcome}", place, KindOf(row), watch.ElapsedMilliseconds,
+			row.IsFailed ? "still couldn't be read" : RecentItems.Contains(row) ? $"{row.Items.Count} card(s)" : "nothing new there now");
+		if (!row.IsFailed)
+		{
+			await SaveShownAs(server, user);
+		}
+	}
+
+	// a "New in" row in the logs: its place among them, and its library's kind (rule 10: never the library's name)
+	private string PlaceOf(NamedQueryResult row) => $"{RecentItems.IndexOf(row) + 1} of {RecentItems.Count}";
+
+	private static string KindOf(NamedQueryResult row) => row.Library.CollectionType?.ToString() ?? "mixed";
 
 	private void ProcessRecentItemChanged(UserItemDataDto userData, Guid guid)
 	{
@@ -955,7 +1013,49 @@ public partial class NamedQueryResult(BaseItemDto library) : ObservableObject
 	public partial ObservableCollection<BaseItemViewModel> Items { get; set; } = [];
 
 	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(HasCards))]
 	public partial bool IsLoading { get; set; } = true;
+
+	/// <summary>
+	/// 1.12.3 (QOL pass 2, item 20): the row's read failed with nothing saved to show: the page shows <see cref="LineText"/> and
+	/// Try again (<see cref="TryAgainCommand"/>) in its place, under its title.
+	/// </summary>
+	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(HasCards))]
+	public partial bool IsFailed { get; set; }
+
+	/// <summary>
+	/// 1.12.3: Try again is asking. The line stays where it is (no placeholder: a second failure would make the page jump twice)
+	/// and so does its button, which keeps the keyboard; a press meanwhile does nothing.
+	/// </summary>
+	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(LineText))]
+	public partial bool IsRetrying { get; set; }
+
+	/// <summary>The row's cards show: read, and not failed.</summary>
+	public bool HasCards => !IsLoading && !IsFailed;
+
+	/// <summary>1.12.3: what Nixie couldn't do, and what the user can do here (rule 11).</summary>
+	public const string FailedText = "Nixie couldn't load this row just now.";
+
+	/// <summary>1.12.3: the line while Try again asks.</summary>
+	public const string RetryingText = "Asking again…";
+
+	/// <summary>The failed line's words: <see cref="FailedText"/>, or <see cref="RetryingText"/> while Try again asks.</summary>
+	public string LineText => IsRetrying ? RetryingText : FailedText;
+
+	/// <summary>1.12.3: Try again's Narrator name, with the row's title (several rows can fail at once).</summary>
+	public string TryAgainName => $"Try again: {Title}";
+
+	/// <summary>Set by Home when the row fails: asks for it again.</summary>
+	internal Func<NamedQueryResult, Task>? Retry { get; set; }
+
+	/// <summary>
+	/// 1.12.3: the line's Try again (mouse, keyboard and gamepad alike). Never disabled while it asks (a disabled button drops the
+	/// keyboard): a second press then does nothing (<see cref="HomeViewModel"/>'s retry checks <see cref="IsRetrying"/>).
+	/// </summary>
+	[RelayCommand(AllowConcurrentExecutions = true)]
+	private Task TryAgain() => Retry?.Invoke(this) ?? Task.CompletedTask;
 
 	/// <summary>Watch-state changes Home applied to this row's cards (an answer asked for before the latest is dropped).</summary>
 	internal int Changes { get; set; }

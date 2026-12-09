@@ -133,6 +133,37 @@ public sealed class Ui175Tests
 
 	// ---- the crash trail: what led to it (1.7.3's Drive-in library crash: a stowed E_UNEXPECTED, nothing in the log) -------
 
+	/// <summary>
+	/// 1.12.3 (the feature review): the rare crash opening a Season page (twice in November) left no page and no item kind in its
+	/// note. A crash's note now names the page shown and the kind of item it was opened for, never the item's name or id.
+	/// </summary>
+	[Fact]
+	public void ACrashsNote_NamesThePage_AndTheKindOfItemItWasOpenedFor_NeverItsName()
+	{
+		lock (UiTrailLock)
+		{
+			UiTrail.Clear();
+			var season = new Jellyfin.Sdk.Generated.Models.BaseItemDto { Type = Jellyfin.Sdk.Generated.Models.BaseItemDto_Type.Season, Name = "Season of Secrets", Id = Guid.NewGuid() };
+			UiTrail.NotePage(typeof(Ui175Tests), season);
+
+			Assert.StartsWith("page Ui175Tests for a Season ", UiTrail.Last(), StringComparison.Ordinal);
+			Assert.Equal("Ui175Tests, for a Season", UiTrail.PageNote);
+			var note = CrashTrail.Describe("XAML's unhandled exception", new System.Runtime.InteropServices.COMException("stowed", unchecked((int)0x80004005)), null);
+			Assert.Contains("\npage: Ui175Tests, for a Season\n", note, StringComparison.Ordinal);
+			Assert.DoesNotContain("Secrets", note, StringComparison.Ordinal);
+			Assert.DoesNotContain(season.Id.ToString()!, note, StringComparison.OrdinalIgnoreCase);
+
+			// the other kinds a page is opened with, by kind only; no parameter: the page alone
+			Assert.Equal("Series", UiTrail.KindOf(new FluentFin.Core.ViewModels.BaseItemViewModel { Dto = new() { Type = Jellyfin.Sdk.Generated.Models.BaseItemDto_Type.Series, Name = "x" } }));
+			Assert.Equal("item with no type", UiTrail.KindOf(new Jellyfin.Sdk.Generated.Models.BaseItemDto { Name = "x" }));
+			Assert.Equal("item id", UiTrail.KindOf(Guid.NewGuid()));
+			Assert.Equal("text", UiTrail.KindOf("what was searched"));
+			UiTrail.NotePage(typeof(Ui175Tests));
+			Assert.Equal("Ui175Tests", UiTrail.PageNote);
+			Assert.StartsWith("page Ui175Tests ", UiTrail.Last(), StringComparison.Ordinal);
+		}
+	}
+
 	private static string Code(params string[] parts) => File.ReadAllText(AppVersionTests.FindUp(Path.Combine(["ui", "FluentFin", .. parts]))).Replace("\r\n", "\n", StringComparison.Ordinal);
 
 	[Fact]
@@ -253,7 +284,16 @@ public sealed class Ui175Tests
 		describe = describe[..describe.IndexOf("};", StringComparison.Ordinal)];
 		Assert.DoesNotContain("Text", describe);
 		Assert.DoesNotContain("AutomationProperties", describe);
-		Assert.Contains("public static void NotePage(Type? page) => Note($\"page {page?.Name ?? \"none\"}\");", code);
+		// a page is its type's name, in the trail and (devlogs, the freeze watch) as the page a [freeze] line names
+		var notePage = code[code.IndexOf("public static void NotePage(Type? page, object? parameter = null)", StringComparison.Ordinal)..];
+		notePage = notePage[..notePage.IndexOf("\t}", StringComparison.Ordinal)];
+		Assert.Contains("Note($\"page {page?.Name ?? \"none\"}{(kind is null ? \"\" : \" for a \" + kind)}\");", notePage);
+		Assert.Contains("Volatile.Write(ref s_page, page?.Name ?? \"none\");", notePage);
+		// 1.12.3: what the page was opened for, by kind only (KindOf: never the parameter's text, a title or an id)
+		var kindOf = code[code.IndexOf("internal static string? KindOf(object? parameter)", StringComparison.Ordinal)..];
+		kindOf = kindOf[..kindOf.IndexOf("};", StringComparison.Ordinal)];
+		Assert.DoesNotContain("ToString()", kindOf.Replace("type.ToString()", "", StringComparison.Ordinal));
+		Assert.DoesNotContain(".Name", kindOf.Replace("GetType().Name", "", StringComparison.Ordinal));
 	}
 
 	[Fact]
@@ -300,7 +340,7 @@ public sealed class Ui175Tests
 		Assert.Contains("Services.CrashTrail.Log(\"the process's unhandled exception\", e.ExceptionObject as Exception);", app);
 		Assert.Contains("Services.CrashTrail.ListenForUnhandledErrors(GetService<ILogger<App>>());", app);
 		Assert.Contains("Services.UiTrail.Attach(MainWindow.Content);", app);
-		Assert.Contains(".Navigated += (_, e) => Services.UiTrail.NotePage(e.SourcePageType);", app);
+		Assert.Contains(".Navigated += (_, e) => Services.UiTrail.NotePage(e.SourcePageType, e.Parameter);", app);
 
 		var dispatch = Code("Services", "UiDispatch.cs");
 		// the first-chance lines carry the trail too

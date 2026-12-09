@@ -7,7 +7,8 @@
 #   run-gate.ps1 ... -Checks playback-basics      (manifest\g4.psd1)
 #   run-offscreen.ps1 ... -Script wait:1 -NoA11y -Then tools\gate\checks\6-playback.ps1
 # Dot-sourced by drive.ps1 after the sign-in (FluentFin's controls, the default). G4_PARTS picks parts: playpause, seek,
-# tracks, episodes, stop, restart, upnext. Every name here starts with g4p or G4P- (g4-common.ps1: g4 / G4-).
+# tracks, episodes, stop, restart, upnext, and sessionend (1.12.3, manifest\logs1123.psd1) and closeapp (1.12.3,
+# manifest\small1123.psd1); those two are not in playback-basics' run: they need G4_PARTS naming them. Every name here starts with g4p or G4P- (g4-common.ps1: g4 / G4-).
 
 $script:g4DefaultId = 'playback-basics'
 . (Join-Path $PSScriptRoot 'g4-common.ps1')
@@ -102,8 +103,16 @@ G4-Part 'seek' {
     $want = 0.6 * $g4pE1.runtime
     $b = Wait-Until { $x = G4P-Shown; if ($null -ne $x -and [math]::Abs($x - $want) -le 25) { $x } } -Seconds 4 -PollMs 200
     G4-Check 'a click on the seek bar at 60 %' 'the elapsed time shown is near 60 % of the episode' ([bool]$b) "shown $(G4P-Shown) s, want about $([int]$want) s; mpv $([math]::Round([double](G4P-Pos), 1)) s"
-    $s = G4P-Shown; $p = G4P-Pos
-    G4-Check 'after the seeks' 'the elapsed time shown is where the video is' ($null -ne $s -and $null -ne $p -and [math]::Abs($s - $p) -le 1.5) "shown $s s, mpv $([math]::Round([double]$p, 1)) s"
+    # 1.12.5 (gate-tool fix): the click's press shows the time it points at at once (the seek bar's preview) and its release,
+    # 40 ms later in the pointer hook, sends the seek, so mpv is given up to 3 s to get there. Read at once, the row raced the
+    # release: Cinematic's read came 6 ms before the seek reached the backend, alone too (2026-12-09)
+    # (the integration review's Minor) mpv's own position must be at the click's target too: the shown time holds a seek's
+    # target for 2 s only (MpvControlsViewModel's SeekSettle), then goes back to mpv's, so a seek the backend dropped would
+    # match it again with mpv still where it was
+    $s = $null; $p = $null
+    [void](Wait-Until { $script:g4pS = G4P-Shown; $script:g4pP = G4P-Pos; if ($null -ne $script:g4pS -and $null -ne $script:g4pP -and [math]::Abs($script:g4pS - $script:g4pP) -le 1.5 -and [math]::Abs($script:g4pP - $want) -le 25) { $true } } -Seconds 3 -PollMs 150)
+    $s = $script:g4pS; $p = $script:g4pP
+    G4-Check 'after the seeks' 'the elapsed time shown is where the video is, at the click''s place' ($null -ne $s -and $null -ne $p -and [math]::Abs($s - $p) -le 1.5 -and [math]::Abs($p - $want) -le 25) "shown $s s, mpv $([math]::Round([double]$p, 1)) s, the click's place about $([int]$want) s"
 }
 
 # the Audio and subtitles menu: a track picked there plays, and the menu marks it when opened again
@@ -259,14 +268,20 @@ function G4P-ResumeFromHome([string]$Case, [string]$Title, [double]$From) {
     $card = G4P-ContinueCard $Title
     G4-Check $Case "Home's Continue watching shows the episode with how much is watched" ([bool]$card) "$(if ($card) { $card.Current.Name } else { "nothing on Home names '$Title' with a share watched" })"
     if (-not $card) { return }
+    $pressAt = Get-Epoch
     $how = Invoke-Element $card
-    # Editorial opens a card's details in place: Full details opens the page
-    $full = Wait-Until { Find-Ui -Name 'Full details' -Type 'Button' -Contains } -Seconds 2 -PollMs 150
-    if ($full) { [void](Invoke-Element $full) }
+    # Nixie 1.12.2 (F1): a Continue watching card plays on its press, from the saved spot (the playbackinfo it asks); a hero's "Details
+    # of ..." (Editorial) and Drive-in's "More info about ..." still open the details. Editorial opens a card's details in place: Full
+    # details opens the page
+    $next = Wait-Until {
+        if ((Find-Ui -Id 'PlayPauseButton') -or @(Get-Requests $pressAt | Where-Object { $_.route -eq 'playbackinfo' }).Count) { return 'player' }
+        if (Find-Ui -Name 'Full details' -Type 'Button' -Contains) { return 'details' }
+    } -Seconds 4 -PollMs 150
+    if ($next -eq 'details') { [void](Invoke-Element (Find-Ui -Name 'Full details' -Type 'Button' -Contains)) }
     # the episode's own page (its title), so Home's hero's Resume is never the one pressed
-    if (-not (Find-Ui -Id 'PlayPauseButton') -and -not (Wait-ItemPage $Title 15)) { G4-Check $Case 'the card opens the episode' $false "the card ($how) opened no page titled '$Title'"; return }
-    $resume = Wait-Until { @([OffscreenUi]::All($script:hwnd, $script:ui.Id) | Where-Object { try { $_.Cached.ControlType.ProgrammaticName -eq 'ControlType.Button' -and $_.Cached.Name -match '^Resume' -and -not $_.Cached.IsOffscreen } catch { $false } }) | Select-Object -First 1 } -Seconds 12 -PollMs 300
-    if (-not (Find-Ui -Id 'PlayPauseButton')) {
+    if ($next -ne 'player' -and -not (Find-Ui -Id 'PlayPauseButton') -and -not (Wait-ItemPage $Title 15)) { G4-Check $Case 'the card opens the episode' $false "the card ($how) opened no page titled '$Title'"; return }
+    $resume = if ($next -ne 'player') { Wait-Until { @([OffscreenUi]::All($script:hwnd, $script:ui.Id) | Where-Object { try { $_.Cached.ControlType.ProgrammaticName -eq 'ControlType.Button' -and $_.Cached.Name -match '^Resume' -and -not $_.Cached.IsOffscreen } catch { $false } }) | Select-Object -First 1 } -Seconds 12 -PollMs 300 }
+    if ($next -ne 'player' -and -not (Find-Ui -Id 'PlayPauseButton')) {
         if (-not $resume) { G4-Check $Case 'its page offers Resume' $false "the card ($how) opened no page with Resume"; return }
         Say "$(G4-Id): ${Case}: '$($resume.Current.Name)'"
         [void](Invoke-Element $resume)
@@ -332,5 +347,109 @@ G4-Part 'upnext' {
     $counting = Find-Ui -Id 'CancelNextButton'
     G4-Check 'Up next, Keep watching' 'the countdown stops: the same episode plays on' ($pill -and $keep -and $still -like "*$($g4pE1.name)" -and -not $counting) "shown '$still', Keep watching still offered $([bool]$counting)"
 }
+
+# 1.12.3 logs: Windows ending the session (a shutdown, a restart, a sign-out) during a paused episode. Windows asks
+# (WM_QUERYENDSESSION), tells (WM_ENDSESSION) and ends the process once that returns; Nixie holds it, at most 4 s, until the stop
+# and its place went out. The harness is Windows here: both messages to Nixie's window, then each process of the copy still
+# running ended as Windows ends them (exit code 0x40010004), Nixie first (it asks Windows to go first). One Stopped, from the
+# backend, at the paused spot; started again, Home, still signed in, and Resume goes on from there. manifest\logs1123.psd1.
+if (-not ('G4SessionEnd' -as [type])) {
+    Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class G4SessionEnd {
+  [DllImport("user32.dll", SetLastError = true)] public static extern IntPtr SendMessageTimeoutW(IntPtr h, uint m, IntPtr w, IntPtr l, uint flags, uint ms, out IntPtr result);
+  [DllImport("kernel32.dll")] public static extern bool TerminateProcess(IntPtr h, uint code);
+}
+'@
+}
+# only when G4_PARTS names it: playback-basics (all parts) stays as it was
+if (@("$env:G4_PARTS" -split ',' | ForEach-Object { $_.Trim() }) -contains 'sessionend') { G4-Part 'sessionend' {
+    $case = 'Windows ending the session'
+    KM-SetPaused $false; Start-Sleep -Seconds 3; KM-SetPaused $true
+    $p = G4P-Pos
+    $old = $script:ui
+    $tree = @(Get-Descendants $old.Id)
+    $at = Get-Epoch
+    $logoff = [IntPtr][long]0x80000000   # ENDSESSION_LOGOFF
+    $answer = [IntPtr]::Zero
+    $asked = [G4SessionEnd]::SendMessageTimeoutW($script:hwnd, 0x11, [IntPtr]::Zero, $logoff, 0x2, 5000, [ref]$answer)   # SMTO_ABORTIFHUNG
+    $mayEnd = $asked -ne [IntPtr]::Zero -and $answer -ne [IntPtr]::Zero
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    $endResult = [IntPtr]::Zero
+    $told = [G4SessionEnd]::SendMessageTimeoutW($script:hwnd, 0x16, [IntPtr]1, $logoff, 0x2, 10000, [ref]$endResult)
+    $heldMs = $watch.ElapsedMilliseconds
+    [KeysMatrix]::Close()
+    $ended = @()
+    foreach ($id in @(@([int]$old.Id) + @($tree | ForEach-Object { [int]$_.ProcessId }))) {
+        $proc = Get-TrackedProcess $id
+        if ($proc -and [G4SessionEnd]::TerminateProcess($proc.Handle, [uint32]0x40010004)) { $ended += "$($proc.ProcessName)#$id" }
+    }
+    Say "$(G4-Id): WM_ENDSESSION answered after $heldMs ms; ended as Windows ends them: $(if ($ended) { $ended -join ', ' } else { 'nothing left' })"
+    G4-Check $case 'Nixie lets the session end when Windows asks' $mayEnd "answer $answer"
+    G4-Check $case 'Nixie holds the end only within Windows'' time (under 5 s)' ($told -ne [IntPtr]::Zero -and $heldMs -lt 5000) "$heldMs ms"
+    [void](Wait-Until { if (@(G4P-Reports $at 'report-stopped').Count -ge 1) { $true } } -Seconds 3 -PollMs 200)
+    Start-Sleep -Seconds 1
+    $stops = @(G4P-Reports $at 'report-stopped')
+    G4-Check $case 'one Stopped, from the backend, at the paused spot, before Windows ended the copy' ($stops.Count -eq 1 -and $stops[0].Origin -eq 'backend' -and [math]::Abs($stops[0].Pos - $p) -le 3) "$($stops.Count) Stopped: $(($stops | ForEach-Object { "$($_.Origin) at $([math]::Round([double]$_.Pos, 1)) s" }) -join ', '); paused at $([math]::Round([double]$p, 1)) s"
+    $script:navPane = $null
+    $script:hwnd = [IntPtr]::Zero
+    Start-App 'g4_session_end_window_ms'
+    $page = G4-WaitPage
+    if ($page -eq 'home') { $script:navPane = G4-Shell; $script:page = 'home' }
+    G4-Check $case 'started again: Home, still signed in' ($page -eq 'home') "page: $page"
+    if ($page -eq 'home') { G4P-ResumeFromHome 'after Windows ended the session' $g4pE1.name $p }
+} }
+
+# 1.12.3 small: an installer closing Nixie during a paused episode. Restart Manager asks and tells the window with
+# ENDSESSION_CLOSEAPP: no session ends, so Windows ends nothing, and Restart Manager waits for the app to close itself before
+# it ends what's left. 1.12.2 ran the stop but stayed open, black, until then. The harness is Restart Manager: both messages,
+# then up to 15 s for Nixie to close by itself, then each process of the copy still running ended. One Stopped, from the
+# backend, at the paused spot; started again, Home, still signed in, and Resume goes on from there. manifest\small1123.psd1.
+if (@("$env:G4_PARTS" -split ',' | ForEach-Object { $_.Trim() }) -contains 'closeapp') { G4-Part 'closeapp' {
+    $case = 'an installer closing Nixie'
+    KM-SetPaused $false; Start-Sleep -Seconds 3; KM-SetPaused $true
+    $p = G4P-Pos
+    $old = $script:ui
+    $tree = @(Get-Descendants $old.Id)
+    $at = Get-Epoch
+    $closeApp = [IntPtr][long]0x1   # ENDSESSION_CLOSEAPP
+    $answer = [IntPtr]::Zero
+    $asked = [G4SessionEnd]::SendMessageTimeoutW($script:hwnd, 0x11, [IntPtr]::Zero, $closeApp, 0x2, 5000, [ref]$answer)   # SMTO_ABORTIFHUNG
+    $mayEnd = $asked -ne [IntPtr]::Zero -and $answer -ne [IntPtr]::Zero
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    $endResult = [IntPtr]::Zero
+    $told = [G4SessionEnd]::SendMessageTimeoutW($script:hwnd, 0x16, [IntPtr]1, $closeApp, 0x2, 10000, [ref]$endResult)
+    $heldMs = $watch.ElapsedMilliseconds
+    [KeysMatrix]::Close()
+    # Restart Manager's wait: the app closes itself, its processes with it
+    $closed = Wait-Until { if (-not (Get-TrackedProcess ([int]$old.Id))) { $true } } -Seconds 15 -PollMs 200
+    $closedMs = $watch.ElapsedMilliseconds
+    $code = if ($closed) { try { '0x{0:X8}' -f $old.ExitCode } catch { '?' } } else { 'still running' }
+    if ($closed) { [void](Wait-Until { if (-not @($tree | Where-Object { Get-TrackedProcess ([int]$_.ProcessId) })) { $true } } -Seconds 5 -PollMs 200) }
+    $left = @($tree | Where-Object { Get-TrackedProcess ([int]$_.ProcessId) })
+    # then ends what's left, as Restart Manager does
+    $ended = @()
+    foreach ($id in @(@([int]$old.Id) + @($tree | ForEach-Object { [int]$_.ProcessId }))) {
+        $proc = Get-TrackedProcess $id
+        if ($proc -and [G4SessionEnd]::TerminateProcess($proc.Handle, [uint32]1)) { $ended += "$($proc.ProcessName)#$id" }
+    }
+    Say "$(G4-Id): WM_ENDSESSION (CLOSEAPP) answered after $heldMs ms; Nixie gone after $closedMs ms (exit $code); ended after the wait: $(if ($ended) { $ended -join ', ' } else { 'nothing left' })"
+    G4-Check $case 'Nixie lets the installer close it when asked' $mayEnd "answer $answer"
+    G4-Check $case 'Nixie answers the close within Windows'' time (under 5 s)' ($told -ne [IntPtr]::Zero -and $heldMs -lt 5000) "$heldMs ms"
+    G4-Check $case 'Nixie closes by itself, within Restart Manager''s wait (15 s)' ([bool]$closed) "exit $code after $closedMs ms"
+    G4-Check $case 'none of the copy''s processes is left once Nixie closed' ($closed -and $left.Count -eq 0) "$(if ($left) { ($left | ForEach-Object { "$($_.Name)#$($_.ProcessId)" }) -join ', ' } else { 'none' })"
+    [void](Wait-Until { if (@(G4P-Reports $at 'report-stopped').Count -ge 1) { $true } } -Seconds 3 -PollMs 200)
+    Start-Sleep -Seconds 1
+    $stops = @(G4P-Reports $at 'report-stopped')
+    G4-Check $case 'one Stopped, from the backend, at the paused spot' ($stops.Count -eq 1 -and $stops[0].Origin -eq 'backend' -and [math]::Abs($stops[0].Pos - $p) -le 3) "$($stops.Count) Stopped: $(($stops | ForEach-Object { "$($_.Origin) at $([math]::Round([double]$_.Pos, 1)) s" }) -join ', '); paused at $([math]::Round([double]$p, 1)) s"
+    $script:navPane = $null
+    $script:hwnd = [IntPtr]::Zero
+    Start-App 'g4_close_app_window_ms'
+    $page = G4-WaitPage
+    if ($page -eq 'home') { $script:navPane = G4-Shell; $script:page = 'home' }
+    G4-Check $case 'started again: Home, still signed in' ($page -eq 'home') "page: $page"
+    if ($page -eq 'home') { G4P-ResumeFromHome 'after an installer closed Nixie' $g4pE1.name $p }
+} }
 
 [KeysMatrix]::Close()

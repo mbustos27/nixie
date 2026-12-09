@@ -14,7 +14,7 @@
 # Durations and counts only. Dot-sourced by drive.ps1: every name here starts with sn / Sn. ASCII only.
 function Sn-Lines([string]$Pattern) {
     @(Get-ChildItem (Join-Path $DataDir 'Logs') -Filter 'log*.txt' -ErrorAction SilentlyContinue | ForEach-Object {
-            Get-Content $_.FullName -ErrorAction SilentlyContinue | Where-Object { $_ -match $Pattern }
+            Get-Content $_.FullName -ErrorAction SilentlyContinue | ForEach-Object { $_ -replace ' \{[\w.-]+ t\d+\}$', '' } | Where-Object { $_ -match $Pattern }
         })
 }
 function Sn-At([string]$Line) {

@@ -32,6 +32,9 @@ public sealed partial class VideoPlayerPage : Page
 	// fluentfin-mpv: the loading screen's button has the keyboard (GotFocus/LostFocus come after the change that causes them)
 	private bool _leaveButtonFocused;
 
+	// Nixie 1.12.2: the loading screen as last shown (its visibility is told on every change of what it depends on)
+	private bool _startScreenShown = true;
+
 	/// <summary>This page's frame navigated away from it (the only way the page hears it was left).</summary>
 	private bool _navigatedFrom;
 
@@ -93,6 +96,7 @@ public sealed partial class VideoPlayerPage : Page
 		// fluentfin-mpv player controls: when their bars hide, the keyboard comes back to the player from anywhere outside
 		// this page (the title bar), not only from the bars
 		MpvControlsView.KeyboardHome = MpvRoot;
+		MpvControlsView.Covered = ViewModel.IsMpvStartScreenVisible; // 1.12.2 (the review's Minor 3)
 
 		// Seaglass 1.1.3: Escape's auto-repeat, seen wherever the keyboard is in the window (the accelerator is the window's)
 		if (XamlRoot?.Content is UIElement root && !ReferenceEquals(root, _keyRoot))
@@ -164,7 +168,24 @@ public sealed partial class VideoPlayerPage : Page
 					_videoHost.SetVideoVisible(ViewModel.IsMpvVideoVisible);
 				}
 
-				MoveFocusWithTheStartScreen();
+				break;
+			case nameof(VideoPlayerViewModel.IsMpvStartScreenVisible) when ViewModel.IsMpvStartScreenVisible != _startScreenShown:
+				// Nixie 1.12.2: the keyboard moves with the loading screen itself, which (Nixie's controls) stays over the video
+				// until the item plays; only on a change, so a state that changes nothing never takes the keyboard back
+				_startScreenShown = ViewModel.IsMpvStartScreenVisible;
+				// the review's Minor 3: under the loading screen the controls are neither focusable nor in the accessibility tree
+				// (Tab, the D-pad and Narrator reached buttons nobody could see); uncovered before the keyboard goes to them
+				MpvControlsView.Covered = ViewModel.IsMpvStartScreenVisible;
+				if (_videoAttached)
+				{
+					MoveFocusWithTheStartScreen();
+				}
+
+				break;
+			case nameof(VideoPlayerViewModel.HasMpvMessage) when ViewModel.HasMpvMessage && ViewModel.IsMpvStartScreenVisible && IsLoaded && !_navigatedFrom:
+				// the review's Minor 3: the words of a failed start (or any message on this screen) come with the keyboard on Go
+				// back, wherever it was (the screen itself may not have changed: the loading screen became the error's)
+				MpvLeaveButton.Focus(FocusState.Programmatic);
 				break;
 			case nameof(VideoPlayerViewModel.MpvStatusText) when IsLoaded && !string.IsNullOrEmpty(ViewModel.MpvStatusText):
 				// fluentfin-mpv: Narrator hears each step without focus moving (WCAG 4.1.3, docs/research/ux-review.md A4)
@@ -184,7 +205,7 @@ public sealed partial class VideoPlayerPage : Page
 	/// </summary>
 	private void MoveFocusWithTheStartScreen()
 	{
-		if (ViewModel.IsMpvVideoVisible)
+		if (!ViewModel.IsMpvStartScreenVisible)
 		{
 			if (_leaveButtonFocused)
 			{
@@ -573,7 +594,9 @@ public sealed partial class VideoPlayerPage : Page
 		{
 			if (ViewModel.UsesFluentFinControls && !_navigatedFrom)
 			{
-				FluentFin.Controls.MpvPlayerKeys.OnPreviewKeyDown(MpvControlsView, ViewModel.IsMpvVideoVisible, e);
+				// Nixie 1.12.2: the player's keys once its video is shown and the loading screen is not over it (until then the
+				// screen's Cancel has them)
+				FluentFin.Controls.MpvPlayerKeys.OnPreviewKeyDown(MpvControlsView, !ViewModel.IsMpvStartScreenVisible, e, loading: ViewModel.IsMpvStarting);
 			}
 
 			return;
@@ -583,6 +606,64 @@ public sealed partial class VideoPlayerPage : Page
 		if (_escapeRepeat && ViewModel.IsMpv)
 		{
 			e.Handled = true;
+		}
+		else if (e.OriginalKey == VirtualKey.GamepadB && ViewModel.IsMpv && !ViewModel.IsMpvStarting && ViewModel.UsesFluentFinControls && !_navigatedFrom
+			&& !(XamlRoot is { } xamlRoot && FluentFin.Controls.MpvPlayerKeys.HasOpenPopup(xamlRoot)))
+		{
+			// Nixie 1.12.3: a gamepad's B (WinUI's Esc with B as its original key). The page's Esc accelerator does not answer B: it
+			// is decided here (OnGamepadB), and the window's own B (Back) never has it in the player. Not while a dialog, menu or
+			// flyout is open over the player (the review of wip/1122-window: with F1's sheet open B ended full screen, or left the
+			// player under it): B is theirs then, and closes the innermost one, as everywhere else
+			e.Handled = true;
+			OnGamepadB();
+		}
+	}
+
+	/// <summary>
+	/// Nixie 1.12.3 (the window hunt's W-M3; until then B only hid the Skip pill, and did not leave full screen): a gamepad's B,
+	/// one step per press. The Skip pill with the keyboard on it hides, as Esc does there; then an open panel closes and "Skip this
+	/// every episode?" is answered Not now (ClosePanels, as Esc); then PlayerEscape.ForPad: full screen is left (as Esc), the
+	/// keyboard comes off the bars and they hide, hidden bars show, and only then B leaves the player, as its Back button does. A
+	/// dialog, menu or flyout open over the player takes B first (OnRootPreviewKeyDown leaves it to them).
+	/// </summary>
+	private async void OnGamepadB()
+	{
+		try
+		{
+			if (MpvControlsView.HideSkipFromKeyboard())
+			{
+				return;
+			}
+
+			if (ViewModel.MpvControls?.ClosePanels() == true)
+			{
+				return;
+			}
+
+			switch (PlayerEscape.ForPad(_mpvFullScreen, MpvControlsView.KeyboardOnControls, ViewModel.MpvControls?.ControlsVisible == true))
+			{
+				case PlayerEscape.PadAction.LeaveFullScreen:
+					SetMpvFullScreen(false);
+					await ViewModel.OnFullScreenChanged(false);
+					break;
+				case PlayerEscape.PadAction.LeaveControls:
+					// the bars go with the keyboard (the review of wip/1122-window: left up, the next B left the player and stopped
+					// the video); the next B shows them again before one leaves
+					MpvControlsView.KeyboardToPlayer();
+					ViewModel.MpvControls?.HideControls();
+					break;
+				case PlayerEscape.PadAction.ShowControls:
+					ViewModel.MpvControls?.NotifyActivity();
+					break;
+				default:
+					App.GetService<ILogger<VideoPlayerPage>>().LogInformation("[input] the gamepad's B leaves the player (the bars shown, the keyboard on the player)");
+					ViewModel.MpvControls?.GoBack?.Invoke();
+					break;
+			}
+		}
+		catch (Exception ex)
+		{
+			App.GetService<ILogger<VideoPlayerPage>>().LogWarning(ex, "The gamepad's B failed in the player");
 		}
 	}
 
@@ -597,6 +678,13 @@ public sealed partial class VideoPlayerPage : Page
 		if (_escapeRepeat)
 		{
 			// a held Escape: the first press did its job
+			return;
+		}
+
+		// Nixie 1.12.3: with the keyboard on the Skip pill or its X, Esc (and a gamepad's B) hides the pill, as its X does: the
+		// innermost thing, the one the keyboard is on
+		if (!ViewModel.IsMpvStarting && ViewModel.UsesFluentFinControls && MpvControlsView.HideSkipFromKeyboard())
+		{
 			return;
 		}
 

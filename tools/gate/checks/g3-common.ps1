@@ -30,11 +30,12 @@ public static class G3Win {
 "@
 }
 
-# the sizes the check runs at: GATE_SIZES ('gate' = 1280x720,1920x1080,max), as g1's Get-GateSizes reads it
+# the sizes the check runs at: GATE_SIZES ('gate' = 1280x720,max; max = the display the run gets), as g1's Get-GateSizes
+# reads it
 function G3-Sizes {
     if (Get-Command Get-GateSizes -ErrorAction SilentlyContinue) { return @(Get-GateSizes) }
     $v = if ($env:GATE_SIZES) { $env:GATE_SIZES } else { 'gate' }
-    if ($v -eq 'gate') { $v = '1280x720,1920x1080,max' }
+    if ($v -eq 'gate') { $v = '1280x720,max' }
     if ($v -eq 'none') { return @('') }
     @($v -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 }
@@ -196,7 +197,8 @@ function G3-OpenInProgress([string]$Series) {
     } -Seconds 20 -PollMs 400
     if (-not $card) { return $null }
     $name = $card.Cached.Name
-    [void](Invoke-Element $card)
+    # (1.12.2, F1: a Continue watching entry plays on a press; its page is its menu's Details: Open-EntryPage)
+    [void](Open-EntryPage $card)
     $full = Wait-Until { Find-Ui -Name 'Full details' -Type 'Button' -Contains } -Seconds 2.5 -PollMs 150
     if ($full) { [void](Invoke-Element $full) }
     $name

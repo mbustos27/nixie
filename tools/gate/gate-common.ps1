@@ -4,9 +4,15 @@
 
     . (Join-Path $PSScriptRoot '..\gate-common.ps1')     # from tools\gate\checks\
 
-  Get-GateSizes           GATE_SIZES as a list: 'gate' (or unset) = 1280x720, 1920x1080, max; 'none' = none
-  Set-GateSize <size>     'WxH' (the window's outer size, at the screen's origin) or 'max' (maximised: 2560 x 1392 on a
-                          2560 x 1440 monitor); the layout settled; returns @{ Label; W; H; ClientW; ClientH; Dpi; Max }
+  Get-GateSizes           GATE_SIZES as a list: 'gate' (or unset) = 1280x720 and max (run-gate.ps1 passes the same);
+                          'none' = none
+  Set-GateSize <size>     'WxH' (the window's outer size, at the screen's origin) or 'max' (maximized on the display the
+                          run gets, which has the PC's virtual display's size: 2560 x 1392 with the 2560 x 1440 monitor on,
+                          1920 x 1032 with it off; or on the dev build's simulated monitor, run-offscreen.ps1 -Monitor, which
+                          an entry asks for with NIXIE_HARNESS_MONITOR: 1.12.3); the layout settled; returns @{ Label; W; H;
+                          ClientW; ClientH; Dpi; Max; Simulated }, which a check names (Format-GateSize)
+
+  A run's window opens maximized, so a check with Sizes = 'none' runs at that 'max' too, not at a fixed 1920 x 1080.
   Invoke-GateLiveResize   the window's size dragged through several sizes in a row without waiting, then back
   Get-GateTheme           the run's theme (GATE_THEME, else NIXIE_LAYOUT)
   Format-GateSize $s      "1280x720 (client 1264x681, 96 dpi)" for a check's detail
@@ -61,17 +67,21 @@ function Get-GateTheme { if ($env:GATE_THEME) { $env:GATE_THEME } elseif ($env:N
 
 function Get-GateWindowState {
     $c = [GateWindow]::Client($script:hwnd); $o = [GateWindow]::Outer($script:hwnd)
-    @{ W = $o[2]; H = $o[3]; ClientW = $c[0]; ClientH = $c[1]; Dpi = [int][GateWindow]::Dpi($script:hwnd); Max = [GateWindow]::Maximized($script:hwnd) }
+    $zoomed = [GateWindow]::Maximized($script:hwnd)
+    # Nixie 1.12.2: the dev build's simulated monitor (run-offscreen.ps1 -Monitor, NIXIE_HARNESS_WORKAREA) makes a maximise that
+    # Windows kept inside a smaller monitor a normal window whose client area is the work area: maximised as far as the gate goes
+    $simulated = -not $zoomed -and "$env:NIXIE_HARNESS_WORKAREA" -eq "$($c[0])x$($c[1])"
+    @{ W = $o[2]; H = $o[3]; ClientW = $c[0]; ClientH = $c[1]; Dpi = [int][GateWindow]::Dpi($script:hwnd); Max = ($zoomed -or $simulated); Simulated = $simulated }
 }
 
 function Format-GateSize($State) {
-    "{0} (client {1}x{2}, {3} dpi{4})" -f $State.Label, $State.ClientW, $State.ClientH, $State.Dpi, $(if ($State.Max) { ', maximised' })
+    "{0} (client {1}x{2}, {3} dpi{4})" -f $State.Label, $State.ClientW, $State.ClientH, $State.Dpi, $(if ($State.Simulated) { ', maximised on the simulated monitor' } elseif ($State.Max) { ', maximised' })
 }
 
 # the window at a gate size, the layout given time to settle; what it got
 function Set-GateSize([string]$Size, [int]$SettleMs = 1200) {
     if ($Size -eq 'max') {
-        if (-not [GateWindow]::Maximized($script:hwnd)) { [GateWindow]::Maximize($script:hwnd, $script:ui.Id) }
+        if (-not (Get-GateWindowState).Max) { [GateWindow]::Maximize($script:hwnd, $script:ui.Id) }
     }
     elseif ($Size -match '^(\d+)x(\d+)$') {
         $w = [int]$Matches[1]; $h = [int]$Matches[2]

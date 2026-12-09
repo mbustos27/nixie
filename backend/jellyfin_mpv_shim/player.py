@@ -38,6 +38,8 @@ from . import mpv_guard
 from .log_utils import level_mapping
 from .mpv_events import observe as observe_property
 from .mpv_events import wait_property
+from . import playback_stalls  # FluentFin MPV (devlogs): stalls in the log
+from . import cancelled_start  # FluentFin MPV (1.12.3 logs)
 from .player_audio import AudioMixin
 from .player_reporting import ReportingMixin
 from . import player_window
@@ -507,6 +509,8 @@ def _is_mpv_noise(prefix: str, text: str) -> bool:
 
 
 def mpv_log_handler(level: str, prefix: str, text: str):
+    # FluentFin MPV (devlogs): the stream's warnings, counted for a stall
+    playback_stalls.WATCH.note_log(level, prefix, text)
     # Never above info: a real gpu-next failure has to survive the filter, and
     # _recent_mpv_errors below is the only place a failed load can say *why*.
     if (
@@ -520,6 +524,13 @@ def mpv_log_handler(level: str, prefix: str, text: str):
         _recent_mpv_errors.append(message.strip())
     if level in ("fatal", "error", "warn") and is_stream_failure(prefix, text):
         _stream_failed.set()
+    # FluentFin MPV (1.12.3 logs): the demuxer's words on the stream a
+    # cancelled start's stop cut, at info and named (cancelled_start.py)
+    note = cancelled_start.ECHOES.note(level, prefix)
+    if note is not None:
+        mpv_log.info("%s (%s; mpv's level: %s)", message, note, level)
+        return
+    # end 1.12.3 logs
     if level in mpv_log_levels:
         mpv_log_levels[level](message)
     else:
@@ -1821,6 +1832,9 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         p.event_callback("shutdown")(
             functools.partial(self._on_shutdown_event, handle=p))
         p.event_callback("client-message")(self._on_client_message)
+        # FluentFin MPV (devlogs): playback stalls in the log (logs only;
+        # the watch reads on its own thread, see playback_stalls)
+        playback_stalls.WATCH.attach(p)
 
     # -- key handlers ------------------------------------------------------
 
@@ -2171,6 +2185,8 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         self.push_playstate()
 
     def _on_file_loaded(self, _event):
+        # FluentFin MPV (devlogs): the stall watch's start of a play
+        playback_stalls.WATCH.file_loaded(getattr(self._video, "item_id", None))
         # Mirrors _on_end_file's generation guard: a file-loaded from
         # the OUTGOING file (keep_open holds it until the replacement
         # lands) must not be taken as the incoming one having loaded.
@@ -2191,6 +2207,8 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         self.put_task(self.apply_audio_filters)
 
     def _on_end_file(self, event):
+        # FluentFin MPV (devlogs): the stall watch's end of a play
+        playback_stalls.WATCH.file_ended(end_file_info(event)[0])
         # Only interesting while a load is in flight: this is purely a
         # shortcut out of the duration wait. Normal end-of-playback stays
         # with the eof-reached / playback-abort observers, which own the

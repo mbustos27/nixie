@@ -71,6 +71,12 @@ public sealed class ServerClient : IJellyfinClient, IJournalServer
 	public Task<BaseItemDtoQueryResult?> GetLibraryItems(BaseItemDto library, int startIndex, int limit, bool withTotal = false, CancellationToken cancellationToken = default) =>
 		_active.GetLibraryItems(library, startIndex, limit, withTotal, cancellationToken);
 
+	// 1.12.3
+	public Task<BaseItemDtoQueryResult?> GetLibraryItems(BaseItemDto library, LibraryOrder order, int startIndex, int limit, bool withTotal = false, CancellationToken cancellationToken = default) =>
+		_active.GetLibraryItems(library, order, startIndex, limit, withTotal, cancellationToken);
+
+	public bool SortsLibraryBy(ItemSortBy sortBy) => _active.SortsLibraryBy(sortBy);
+
 	public Task ResetProgress(Guid id) => _active.ResetProgress(id);
 
 	public Task<bool> SetResumePosition(Guid id, long positionTicks) => _active.SetResumePosition(id, positionTicks);

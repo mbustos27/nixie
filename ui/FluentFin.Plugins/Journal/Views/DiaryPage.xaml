@@ -72,12 +72,14 @@
                                         Text="Not checked with the server yet: it may not keep them. Watched state goes to Jellyfin either way."
                                         TextWrapping="Wrap" />
                                 </StackPanel>
-                                <!--  1.12 (silo, B4): a native Silo sign-in keeps the ratings of films and shows itself  -->
+                                <!--  1.12 (silo, B4): a native Silo sign-in keeps the ratings of films and shows itself. 1.12.3:
+                                      and Silo sends them on to a watch service the profile connected, when that connection's
+                                      export_ratings_enabled is on (Silo's WatchProviderSettings)  -->
                                 <TextBlock
                                     x:Name="RatingsOnServerNote"
                                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                     Style="{ThemeResource CaptionTextBlockStyle}"
-                                    Text="Your star ratings of films and shows are kept on Silo. Ratings of seasons and episodes stay on this PC."
+                                    Text="Your star ratings of films and shows are kept on Silo, which also sends them to a watch service when this profile connected one in Silo with its ratings turned on. Ratings of seasons and episodes stay on this PC."
                                     TextWrapping="Wrap"
                                     Visibility="{x:Bind ViewModel.RatingsOnServer, Mode=OneWay}" />
                             </StackPanel>

@@ -34,6 +34,7 @@ public sealed partial class HomeHero : UserControl
 	public HomeHero()
 	{
 		InitializeComponent();
+		HeroKeys.Attach(this); // Nixie 1.12.2 (rows, F4): the keyboard on the hero shows it whole; Down to the rows
 		Visibility = Visibility.Collapsed;
 		_timer.Tick += (_, _) =>
 		{
@@ -73,6 +74,33 @@ public sealed partial class HomeHero : UserControl
 				AmbientBackdrop.Set(null);
 			}
 		};
+		// Nixie 1.12.3 (the window hunt's W-m2): the pager on a line of its own when the buttons would reach it
+		Root.SizeChanged += (_, _) => FitPager();
+		Actions.SizeChanged += (_, _) => FitPager();
+		SlideControls.SizeChanged += (_, _) => FitPager();
+	}
+
+	/// <summary>The words' own bottom margin (HomeHero.xaml).</summary>
+	private const double WordsBottom = 36;
+
+	/// <summary>
+	/// Nixie 1.12.3 (the window hunt's W-m2): at 500 px the pager (pause, previous, the dots, next) lay over More info, and a click on
+	/// its left half landed on the pager. When Play and More info would reach it, the words stand above it (HeroLayout.PagerBelow).
+	/// </summary>
+	private void FitPager()
+	{
+		if (App.IsClosing)
+		{
+			return;
+		}
+
+		var pager = SlideControls.Visibility == Visibility.Visible ? SlideControls.ActualWidth : 0;
+		var below = HeroLayout.PagerBelow(Root.ActualWidth, Words.Margin.Left, Actions.ActualWidth, pager, SlideControls.Margin.Right);
+		var bottom = HeroLayout.WordsBottom(WordsBottom, below, SlideControls.Margin.Bottom, SlideControls.ActualHeight);
+		if (Words.Margin.Bottom != bottom)
+		{
+			Words.Margin = new Thickness(Words.Margin.Left, Words.Margin.Top, Words.Margin.Right, bottom);
+		}
 	}
 
 	partial void OnSlidesChanged(IReadOnlyList<HeroSlide>? newValue)

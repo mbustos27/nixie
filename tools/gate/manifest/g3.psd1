@@ -7,14 +7,17 @@
         Id       = 'rows'
         Class    = 4
         Owner    = 'g3'
-        What     = 'every horizontal row reaches its last item, in view, by keys, Tab, D-pad, shoulder, tilt, Shift+wheel, wheel, drag and the hover arrows; cast names apart'
+        What     = 'every horizontal row reaches its last item, in view, by keys, Tab, D-pad, shoulder, tilt, Shift+wheel, wheel, drag and the hover arrows; cast names apart; no card left cut at a Home row''s left edge by the D-pad or the arrows; Up held from Home''s last row ends on the hero, shown, and Down comes back (maximised, and at 1920 x 1080 with the quick set)'
         Kind     = 'script'
         Script   = 'tools\gate\checks\4-rows.ps1'
-        Args     = @{ Sizes = 'max' }
+        # Nixie 1.12.2 (rows, the Cinematic hunt's F9): at 1920 x 1080 too, where Cinematic's rows cut a card soonest
+        Args     = @{ Sizes = 'max,1920x1080' }
+        # 1.12.3: "max" is the 2560 monitor's, simulated where the PC lacks it (run-offscreen.ps1 -Monitor; real by default since)
+        Env      = @{ NIXIE_HARNESS_MONITOR = '2560x1392' }
         Themes   = 'all'
         Sizes    = 'none'
         Dev      = $true
-        Minutes  = 45
+        Minutes  = 70
         Fails173 = '1.7.3 (Cinematic, max, season and cast): 13 of 24 fail: the 13-episode row shows E1-E6, wheel, drag and arrows do nothing, the Seasons strip fails every input, cast names wider than their photo and touching; and a maximised window under 2560 x 1392 fails (RG_MAX_MIN)'
     }
     @{
@@ -32,6 +35,23 @@
         Fails173 = '1.7.3: no hover arrows and rows the wheel and drag did not move (the 1.7.4 rows stream''s grid before its fix)'
         # 1.7.5 (the coordinator's 2 h budget): an extra size of rows, which every release build runs at max in every theme
         Tier     = 'nightly'
+    }
+    @{
+        Id       = 'library-fit'
+        Class    = 4
+        Owner    = 'g3'
+        What     = 'Cinematic''s library at laptop sizes (1280 x 720 is a 1080p laptop at 150 %): the stage''s Play, More info and heart, the presets All and Unwatched and the A to Z''s A each on screen, inside the window, none overlapping (1.12.2, the Cinematic hunt''s F5)'
+        Kind     = 'then'
+        Then     = 'tools\gate\checks\4-library-fit.ps1'
+        Steps    = 'wait:1'
+        SignIn   = 'quickconnect'
+        Settings = @()
+        Env      = @{}
+        Themes   = @('Cinematic')   # the preview stage is Cinematic's own
+        Sizes    = '1280x720,1366x768,1536x864'
+        Dev      = $false
+        Minutes  = 8
+        Fails173 = '1.12.0 and 1.12.1 (Cinematic, 1280 x 720): the stage cut to a third of the page, All and Unwatched over the lower half of Play and More info (the hunt''s shot 03-tour-1280x720-library.png); fails on this branch''s build before the fix'
     }
     @{
         Id       = 'topbar'

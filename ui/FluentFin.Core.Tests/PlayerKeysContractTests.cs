@@ -21,6 +21,7 @@ public sealed class PlayerKeysContractTests
 		"Root", "VideoPanel", "TopBar", "BottomBar", "PillRow", "BackButton", "SeekBar", "ElapsedText", "RemainingText", "VolumeButton",
 		"PreviousButton", "SkipBackButton", "PlayPauseButton", "SkipForwardButton", "NextButton", "SpeedButton", "TracksButton",
 		"FullScreenButton", "VolumeFlyout", "TracksMenu", "SpeedMenu", "MuteButton", "VolumeSlider",
+		"SkipGroup", "SkipSegmentButton", "SkipHideButton", // 1.12.3: the pill's X (Esc on the pill: the page asks SkipGroup; the gate's skip-hide)
 	];
 
 	/// <summary>The controls of the bars and the pills: none takes the focus from a click (the keyboard stays on the player).</summary>
@@ -28,6 +29,7 @@ public sealed class PlayerKeysContractTests
 	[
 		"BackButton", "SeekBar", "VolumeButton", "PreviousButton", "SkipBackButton", "PlayPauseButton", "SkipForwardButton", "NextButton",
 		"SpeedButton", "TracksButton", "FullScreenButton", "CancelNextButton", "NextPill", "SkipSegmentButton", "ChaptersButton",
+		"SkipHideButton",
 	];
 
 	/// <summary>What a theme's PlayerTopBarStyle and PlayerBottomBarStyle may set: looks and layout, and the themes' own dressing.</summary>
@@ -95,6 +97,34 @@ public sealed class PlayerKeysContractTests
 				Assert.True(property is not null && AllowedSetters.Contains(property), $"{theme}'s {style.Attribute(X + "Key")!.Value} sets {property}");
 			}
 		}
+	}
+
+	/// <summary>
+	/// Nixie 1.12.3: Esc (and a gamepad's B, which WinUI hands the page as Esc) with the keyboard on the Skip pill or its X hides
+	/// the pill, as the X does, before anything else Esc does (a theme's panel, full screen, the bars); a held Esc's repeats still
+	/// do nothing. Only with the keyboard there: on the player, Esc is what it was.
+	/// </summary>
+	[Fact]
+	public void EscOnTheSkipPill_HidesIt_BeforeAnythingElseEscDoes()
+	{
+		var page = File.ReadAllText(Path.Combine(RepoRoot, "FluentFin", "Views", "VideoPlayerPage.xaml.cs"));
+		var onEscape = page[page.IndexOf("private async void OnEscape", StringComparison.Ordinal)..];
+		var hide = onEscape.IndexOf("MpvControlsView.HideSkipFromKeyboard()", StringComparison.Ordinal);
+		Assert.True(hide > onEscape.IndexOf("if (_escapeRepeat)", StringComparison.Ordinal), "after the held key's repeats");
+		Assert.True(hide < onEscape.IndexOf("ClosePanels()", StringComparison.Ordinal), "before a theme's panel");
+		Assert.True(hide < onEscape.IndexOf("PlayerEscape.For(", StringComparison.Ordinal), "before full screen and the bars");
+
+		// a gamepad's B (WinUI's Esc, B its original key) never reaches the page's Esc accelerator: its preview decides it, after
+		// a held key's repeats
+		var preview = page[page.IndexOf("private void OnRootPreviewKeyDown", StringComparison.Ordinal)..page.IndexOf("private async void OnEscape", StringComparison.Ordinal)];
+		var b = preview.IndexOf("e.OriginalKey == VirtualKey.GamepadB", StringComparison.Ordinal);
+		Assert.True(b > preview.IndexOf("_escapeRepeat = ", StringComparison.Ordinal));
+		Assert.Contains("MpvControlsView.HideSkipFromKeyboard()", preview[b..]);
+
+		var controls = File.ReadAllText(Path.Combine(RepoRoot, "FluentFin", "Controls", "MpvPlayerControls.xaml.cs"));
+		Assert.Contains("FocusManager.GetFocusedElement(XamlRoot) is DependencyObject focused && IsWithin(focused, SkipGroup) && HideSkip()", controls);
+		// the pill going with the keyboard on its X: the player takes the keyboard (not the title bar)
+		Assert.Contains("Controls is { IsSkipVisible: true } && IsWithin(focused, SkipGroup)", controls);
 	}
 
 	[Fact]

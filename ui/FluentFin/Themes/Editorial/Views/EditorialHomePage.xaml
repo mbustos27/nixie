@@ -81,15 +81,17 @@
             </Setter>
         </Style>
 
+        <!--  Nixie 1.12.2 (F1): a Continue watching line plays on a press (a click, Enter, A), from the saved spot; its page is first in its menu. Up next's lines open the page  -->
         <DataTemplate x:Key="WideUpNextTemplate" x:DataType="vm:EditorialUpNextEntry">
             <Button
                 Height="62"
+                AutomationProperties.HelpText="{x:Bind local:EditorialHomePage.PressHelp(Item)}"
                 AutomationProperties.Name="{x:Bind Name}"
-                Command="{x:Bind root:App.Commands.DisplayDtoCommand}"
+                Command="{x:Bind local:EditorialHomePage.PressCommand(Item)}"
                 CommandParameter="{x:Bind Item.Dto}"
                 ContextFlyout="{x:Bind Item.Dto, Converter={StaticResource FlyoutConverter}}"
                 Style="{StaticResource UpNextLineStyle}"
-                ToolTipService.ToolTip="{x:Bind local:EditorialHomePage.OpenName(Item)}"
+                ToolTipService.ToolTip="{x:Bind local:EditorialHomePage.PressName(Item)}"
                 >
                 <Grid ColumnSpacing="16">
                     <Grid.ColumnDefinitions>
@@ -151,12 +153,13 @@
             <Button
                 Height="62"
                 Padding="8,0"
+                AutomationProperties.HelpText="{x:Bind local:EditorialHomePage.PressHelp(Item)}"
                 AutomationProperties.Name="{x:Bind Name}"
-                Command="{x:Bind root:App.Commands.DisplayDtoCommand}"
+                Command="{x:Bind local:EditorialHomePage.PressCommand(Item)}"
                 CommandParameter="{x:Bind Item.Dto}"
                 ContextFlyout="{x:Bind Item.Dto, Converter={StaticResource FlyoutConverter}}"
                 Style="{StaticResource UpNextLineStyle}"
-                ToolTipService.ToolTip="{x:Bind local:EditorialHomePage.OpenName(Item)}"
+                ToolTipService.ToolTip="{x:Bind local:EditorialHomePage.PressName(Item)}"
                 >
                 <Grid ColumnSpacing="10">
                     <Grid.ColumnDefinitions>
@@ -211,7 +214,7 @@
     <Page.KeyboardAccelerators>
         <KeyboardAccelerator Key="N" Invoked="NextUpInvoked" />
         <KeyboardAccelerator Key="C" Invoked="ContinueInvoked" />
-        <!--  Nixie 1.12 (the 1.12 bug hunt, m9): Ctrl+Z (and the gamepad's Y) is the window's, for the newest notice (UndoNotices)  -->
+        <!--  Nixie 1.12 (the 1.12 bug hunt, m9): Ctrl+Z (and the gamepad's X; 1.12.2: Y is search) is the window's, for the newest notice (UndoNotices)  -->
     </Page.KeyboardAccelerators>
 
     <Grid>
@@ -461,6 +464,7 @@
                         <DataTemplate x:DataType="vm:NamedQueryResult">
                             <Grid Margin="0,22,0,0">
                                 <ec:EditorialShelf
+                                    x:Name="NewRow"
                                     Caption="{x:Bind local:EditorialHomePage.RecentCaption(Items), Mode=OneWay}"
                                     HasSeeAll="True"
                                     IsNarrow="{Binding ElementName=Page, Path=IsNarrow}"
@@ -468,7 +472,7 @@
                                     SeeAll="RecentSeeAll"
                                     Tag="{x:Bind Library}"
                                     Title="{x:Bind Title}"
-                                    Visibility="{x:Bind local:EditorialHomePage.Hidden(IsLoading), Mode=OneWay}" />
+                                    Visibility="{x:Bind HasCards, Mode=OneWay}" />
                                 <StackPanel Spacing="12" Visibility="{x:Bind IsLoading, Mode=OneWay}">
                                     <TextBlock Style="{StaticResource EditorialShelfTitleTextBlockStyle}" Text="{x:Bind Title}" />
                                     <StackPanel Orientation="Horizontal">
@@ -481,6 +485,11 @@
                                         <ctkl:Shimmer Style="{StaticResource PosterPlaceholder}" />
                                         <ctkl:Shimmer Style="{StaticResource PosterPlaceholder}" />
                                     </StackPanel>
+                                </StackPanel>
+                                <!--  1.12.3 (QOL pass 2, item 20): the row failed alone: its title, what Nixie couldn't do, and Try again  -->
+                                <StackPanel Spacing="12" Visibility="{x:Bind IsFailed, Mode=OneWay}">
+                                    <TextBlock Style="{StaticResource EditorialShelfTitleTextBlockStyle}" Text="{x:Bind Title}" />
+                                    <lc:RowRetryLine FocusTarget="{Binding ElementName=NewRow}" Row="{x:Bind}" />
                                 </StackPanel>
                             </Grid>
                         </DataTemplate>
@@ -557,7 +566,7 @@
                     Click="UndoButton_Click"
                     Content="Undo"
                     Style="{StaticResource NixieCompactButtonStyle}"
-                    ToolTipService.ToolTip="Undo (Ctrl+Z, or Y on a gamepad)"
+                    ToolTipService.ToolTip="Undo (Ctrl+Z, or X on a gamepad)"
                     Visibility="Collapsed" />
                 <Button
                     x:Name="NoticeCloseButton"

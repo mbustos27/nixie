@@ -259,6 +259,15 @@ $blanked = @($read | Where-Object {
         $null -eq [Environment]::GetEnvironmentVariable($n, 'Machine') -and $null -eq [Environment]::GetEnvironmentVariable($n, 'User')
     } | Sort-Object)
 if ($blanked.Count) { Write-Host "gate: set in this shell, left out of every job (an entry's Env or -JobEnv gives one): $($blanked -join ', ')" }
+# devlogs (2026-12-06, the review's Minor): the app's log level is each check's own. NIXIE_LOG_LEVEL (and the former
+# SEAGLASS_LOG_LEVEL) is left out of every job whatever set it, the user's own variables included (the owner's PC has it for
+# the user, and the devlogs check then skipped its switch steps); an entry's Env or -JobEnv gives one on purpose
+$levelVars = @(@('NIXIE_LOG_LEVEL', 'SEAGLASS_LOG_LEVEL') | Where-Object { Test-Path -LiteralPath "Env:$_" })
+if ($levelVars.Count) {
+    Write-Host "gate: the app's log level is each check's own: $($levelVars -join ', ') left out of every job (an entry's Env or -JobEnv gives one)"
+    $blanked = @(@($blanked) + $levelVars | Sort-Object -Unique)
+}
+# end devlogs
 
 # --- the jobs --------------------------------------------------------------------------------------------------------------
 New-Item -ItemType Directory -Force $Out, (Join-Path $Out 'runs'), (Join-Path $Out 'data'), (Join-Path $Out 'jobs') | Out-Null
@@ -387,7 +396,14 @@ function Read-GateJob($Job) {
     # the run's own time, without its wait for a slot: drive.ps1's start (result.json's started, epoch s) to its result
     $ran = $null
     if ($r -and $r.started) { try { $ran = [int]((Get-Item -LiteralPath $resultFile).LastWriteTimeUtc - [DateTimeOffset]::FromUnixTimeMilliseconds([long]([double]$r.started * 1000)).UtcDateTime).TotalSeconds } catch { $ran = $null } }
-    [pscustomobject]@{ ok = [bool]$ok; reason = $reason; passed = $all.Count - $failed.Count; checks = $all.Count; exit = $code; env_events = $envEvents; ran = $ran }
+    # Nixie 1.12.2 (the simulated 2K monitor): the size the run's window opened at (drive.ps1's display.window; a script check copies
+    # its run's), said beside the result: "2576x1400 (client 2560x1392, simulated)", "1936x1048 (client 1920x1032, real monitor)"
+    $window = $null
+    if ($r -and $r.display -and $r.display.window) {
+        $w = $r.display.window
+        $window = "{0} (client {1}, {2})" -f $w.outer, $w.client, $(if ("$($w.asked)" -eq 'real') { 'real monitor' } elseif ($w.as_asked) { "simulated $($w.asked)" } else { "simulated $($w.asked) NOT got" })
+    }
+    [pscustomobject]@{ ok = [bool]$ok; reason = $reason; passed = $all.Count - $failed.Count; checks = $all.Count; exit = $code; env_events = $envEvents; ran = $ran; window = $window }
 }
 
 $running = New-Object System.Collections.Generic.List[object]
@@ -419,8 +435,8 @@ while ($queue.Count -or $running.Count) {
             continue
         }
         $done.Add($j)
-        Write-Host ("{0} {1} [{2}] ({3}/{4}, {5}{6} s){7}" -f $(if ($j.Result.ok) { 'PASS' } else { 'FAIL' }), $j.Entry.Id, $j.Theme, $j.Result.passed, $j.Result.checks,
-            $(if ($null -ne $j.Result.ran) { "ran $($j.Result.ran) s of " } else { '' }), $j.Seconds, $(if (-not $j.Result.ok) { ": $($j.Result.reason)" }))
+        Write-Host ("{0} {1} [{2}] ({3}/{4}, {5}{6} s{7}){8}" -f $(if ($j.Result.ok) { 'PASS' } else { 'FAIL' }), $j.Entry.Id, $j.Theme, $j.Result.passed, $j.Result.checks,
+            $(if ($null -ne $j.Result.ran) { "ran $($j.Result.ran) s of " } else { '' }), $j.Seconds, $(if ($j.Result.window) { "; window $($j.Result.window)" }), $(if (-not $j.Result.ok) { ": $($j.Result.reason)" }))
     }
 }
 
@@ -428,7 +444,8 @@ while ($queue.Count -or $running.Count) {
 $minutes = [Math]::Round(((Get-Date) - $started).TotalMinutes, 1)
 $jobs = @($done | ForEach-Object {
         [ordered]@{ id = $_.Entry.Id; class = $_.Entry.Class; owner = $_.Entry.Owner; theme = $_.Theme; dev = $_.Entry.Dev; exe = $_.Exe; ok = $_.Result.ok; reason = $_.Result.reason
-            passed = $_.Result.passed; checks = $_.Result.checks; seconds = $_.Seconds; ran_seconds = $_.Result.ran; exit = $_.Result.exit; attempts = $_.Attempt; out = $_.Out }
+            passed = $_.Result.passed; checks = $_.Result.checks; seconds = $_.Seconds; ran_seconds = $_.Result.ran; exit = $_.Result.exit; attempts = $_.Attempt; out = $_.Out
+            window = $(if ($_.Result.PSObject.Properties['window']) { $_.Result.window } else { $null }) }
     })
 # the runs' own time (no slot wait): what the gate takes on a quiet machine with -Parallel slots, about
 $ranTotal = (@($jobs | ForEach-Object { if ($_.ran_seconds) { $_.ran_seconds } else { 0 } }) | Measure-Object -Sum).Sum

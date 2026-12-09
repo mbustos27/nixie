@@ -29,6 +29,44 @@ public sealed class LibraryPageReaderTests
 	}
 
 	[Fact]
+	public async Task APageAskedFromTheWindow_IsReadOffIt_EvenByAClientWhoseAwaitsKeepTheWindow()
+	{
+		// Nixie 1.12.5: Silo's client keeps the caller's context in its awaits: asked from the window (the library page reads there),
+		// it came back to the window with each answer and read it there (the text, the JSON, 1,000 cards), a page every half second
+		var titles = Titles(1500);
+		using var ui = new UiThread();
+		var window = await ui.Invoke(() => Environment.CurrentManagedThreadId);
+		var readOn = new System.Collections.Concurrent.ConcurrentBag<int>();
+		var client = new Mock<IJellyfinClient>();
+		client.Setup(x => x.GetLibraryItems(It.IsAny<BaseItemDto>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+			.Returns<BaseItemDto, int, int, bool, CancellationToken>(async (_, start, limit, total, _) =>
+			{
+				await Task.Delay(5); // (the request: no ConfigureAwait(false), as Silo's client)
+				readOn.Add(Environment.CurrentManagedThreadId); // (the answer read)
+				return new BaseItemDtoQueryResult { Items = [.. titles.Skip(start).Take(limit)], TotalRecordCount = total ? titles.Count : null };
+			});
+		var reader = new LibraryPageReader(client.Object, Library);
+
+		var pages = 0;
+		var landedOn = new List<int>();
+		await ui.Run(async () =>
+		{
+			Assert.NotNull(await reader.ReadFirstAsync());
+			landedOn.Add(Environment.CurrentManagedThreadId); // (the page's own continuation: the window's, as the library page's)
+			while (await reader.ReadNextAsync() is not null)
+			{
+				pages++;
+				landedOn.Add(Environment.CurrentManagedThreadId);
+			}
+		});
+
+		Assert.True(pages >= 1 && reader.IsDone, $"{pages} pages after the first");
+		Assert.Equal(pages + 1, readOn.Count);
+		Assert.DoesNotContain(window, readOn); // no answer read on the window
+		Assert.All(landedOn, x => Assert.Equal(window, x)); // and every page still lands there
+	}
+
+	[Fact]
 	public async Task AServerThatLeavesOutTheStartIndex_IsNotReadForEver()
 	{
 		var first = Titles(1000);

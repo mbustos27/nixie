@@ -260,8 +260,10 @@ public sealed class UpdateNoticeService : IHostedService, IDisposable
 	}
 
 	/// <summary>
-	/// Once the installer is handed over: tell the user (the bar), then close the window, which runs the app's own clean close (the
+	/// Once the installer is handed over: tell the user (the bar), then close the window through the app's own clean close (the
 	/// stop report, the backend and its mpv window, the settings flushed) so the installer finds no file locked.
+	/// Nixie 1.12.5: App.CloseCleanly, not Window.Close(), which skipped that close (no AppWindow.Closing for it): a film
+	/// playing lost its Stopped report, and the app crashed on its way out.
 	/// </summary>
 	private static void CloseForUpdate(Action? beforeClose)
 	{
@@ -269,7 +271,7 @@ public sealed class UpdateNoticeService : IHostedService, IDisposable
 		window.DispatcherQueue.TryEnqueue(() =>
 		{
 			beforeClose?.Invoke();
-			window.Close();
+			App.CloseCleanly();
 		});
 	}
 

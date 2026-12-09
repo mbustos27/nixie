@@ -53,6 +53,8 @@ subtitle tracks, media segments, trickplay, progress reports). Standard library 
   ("Encode"), so picking it renegotiates the stream (a track change that can fail, with a PlaybackInfo rule).
 - Request log: <out>/requests.jsonl, one line per request (time, method, path, query with keys/tokens redacted,
   status, bytes, total ms, injected delay, client); <out>/summary.json on shutdown and on GET /__harness/summary.
+  1.12.2: each line's "n" is the request's arrival number, in order on both listeners; GET /__harness/mark answers its own
+  {"n"}, so a gate check counts what came after it by "n", never by the PC's clock (drive.ps1's Get-Mark).
   Unknown endpoints answer 404 and are listed there as unhandled.
 - Control (127.0.0.1 only, no auth): GET /__harness/fixture (the showcase items the UI harness navigates to),
   GET /__harness/trailer/<id> (Nixie 1.3.1: a still page standing in for YouTube's trailer embed),
@@ -236,9 +238,20 @@ SILO_DEFAULTS = {
     # starts with N titles rated PG or under and N above (silonative_watchlist.seed; GET /__harness/silo-native's watchlist_seeded)
     "native_profiles_refuse": 0,
     "native_watchlist_seed": 0,
+    # 1.12 (B6, the watchlist: silonative_watchlist.py), settable from a gate run since 1.12.2 (they were read, never declared, so only the
+    # fake's own tests could set them): requests on (titles kept, an add doesn't request) | watchlist (an add requests it too) | off
+    # (requests disabled: every /watchlist/titles operation 409 capability_disabled, as the QA server) | blocked (the profile may not
+    # request: 403); the state of a request a watchlist add made (pending | approved | processing); the next N watchlist writes answered 503
+    "native_requests": "on",
+    "native_request_state": "pending",
+    "native_watchlist_refuse": 0,
     # 1.10.0 (silo-native): each library's box_sets_enabled (listUserLibraries): some (every movie library but Documentaries, so a run
     # sees a library with box sets on and one with them off) | on | off
     "native_box_sets": "some",
+    # 1.12.3 (has_more): the Continue watching section's own item_limit (a setting on the server or the profile; None: the QA server's
+    # 100). As the QA server answers (2026-12-08), it caps the section's cards and total_count with no has_more; has_more is sent only
+    # when the request's item_limit cut the section, and the catalog's source=section pages go past it (silonative_items.section)
+    "native_continue_limit": None,
     # 1.10 (silo, B2): the recommendations (silonative.py): on | off (404, as a Silo with its engine off) | empty (every list empty),
     # and Not interested's capability: available | disabled
     "native_recs": "on",
@@ -275,6 +288,9 @@ SILO_DEFAULTS = {
     "native_st_ttl": 86400,
     "native_replan_terminal": "",   # 1.11.2: a reason refuses every replan (adaptation_unavailable); "" off
     "native_replan_media_fails": False,   # 1.11.2: a replan is taken, but its new stream answers 500 (the player can't load it)
+    # devlogs (stall watch): the original file breaks at at_s seconds of its length for for_s seconds: {"kind": "silent", ...} stops
+    # sending bytes but keeps the connection; {"kind": "close", ...} closes it, and a new request waits out the rest (silonative_play)
+    "native_stream_fault": None,
     # media: the life of a signed artwork URL, how an expired one is refused (404 as the QA server; 403), seek-bar previews
     "native_art_ttl": 86400,
     "native_art_refusal": 404,
@@ -287,7 +303,37 @@ SILO_DEFAULTS = {
     "native_events": "available",
     "native_ws_lifetime": 300,
 }
+# 1.12.2: the settings with a fixed set of values, checked where they are set (POST /__harness/silo, FAKESERVER_SILO)
+SILO_CHOICES = {
+    "native_requests": ("on", "watchlist", "off", "blocked"),
+    "native_request_state": ("pending", "approved", "processing"),
+}
+
+
+def silo_choice_error(body):
+    """1.12.2: why the silo settings in body can't be taken (a value not among its choices; a count that isn't one), or None."""
+    for key, choices in SILO_CHOICES.items():
+        if key in body and body[key] not in choices:
+            return "%s is %s" % (key, " | ".join(choices))
+    refuse = body.get("native_watchlist_refuse", 0)
+    if isinstance(refuse, bool) or not isinstance(refuse, int) or refuse < 0:
+        return "native_watchlist_refuse is a count (0 or more)"
+    own = body.get("native_continue_limit")
+    if own is not None and (isinstance(own, bool) or not isinstance(own, int) or own < 1):
+        return "native_continue_limit is null or a count (1 or more)"
+    return None
+
+
 NATIVE_DELIVERIES = ("original_http", "server_remux_progressive", "server_remux_hls", "server_transcode_hls", "terminal")
+
+
+def stream_fault_ok(fault):
+    """devlogs (stall watch): native_stream_fault is None or {"kind": "silent" | "close", "at_s": s >= 0, "for_s": s >= 0}."""
+    if fault is None:
+        return True
+    if not isinstance(fault, dict) or set(fault) - {"kind", "at_s", "for_s"} or fault.get("kind") not in ("silent", "close"):
+        return False
+    return all(isinstance(fault.get(k, 0), (int, float)) and fault.get(k, 0) >= 0 for k in ("at_s", "for_s"))
 SILO_REFUSED = ("/playlists", "/devices", "/syncplay/")
 SILO_ROUTES = {"users-me": "/users/me", "favorite": "/userfavoriteitems", "search-hints": "/search/hints",
                "plugins": "/plugins"}
@@ -385,8 +431,12 @@ class Server:
             unknown = [k for k in start if k not in SILO_DEFAULTS]
             if unknown:
                 raise ValueError("FAKESERVER_SILO: unknown setting %s" % unknown)
+            if silo_choice_error(start):   # 1.12.2
+                raise ValueError("FAKESERVER_SILO: " + silo_choice_error(start))
             if start.get("native_art_host", "signed") not in ("signed", "outside"):   # 1.12.1
                 raise ValueError("FAKESERVER_SILO: native_art_host is signed | outside")
+            if not stream_fault_ok(start.get("native_stream_fault")):   # devlogs (stall watch)
+                raise ValueError("FAKESERVER_SILO: native_stream_fault is null or {kind: silent | close, at_s, for_s}")
             self.silo.update(start)
         self.silo_fails = collections.Counter()   # wrong passwords per name (the silo lock)
         self.native_tokens, self.native_devices = {}, {}   # 1.9.1 (silo 2a): the native sessions and device codes (never logged)
@@ -425,6 +475,7 @@ class Server:
         self.trailer_mode = "play"
         self.trailer_slow = 0
         self.seq = 0
+        self.arrivals = 0           # 1.12.2: every request's arrival number, in order (entries' "n"; GET /__harness/mark)
         self.counts = collections.Counter()
         self.unhandled = collections.Counter()
         self.sessions = []          # PlaySessionIds issued
@@ -464,6 +515,13 @@ class Server:
                 return ms
         return self.latency
 
+    def arrive(self):
+        """1.12.2: the next arrival number (a request's "n" in requests.jsonl, given when it arrives, on either listener). A gate check
+        counts the requests after a mark (GET /__harness/mark) by it, never by the PC's clock, which Windows may step back."""
+        with self.lock:
+            self.arrivals += 1
+            return self.arrivals
+
     def record(self, entry):
         with self.lock:
             self.seq += 1
@@ -479,6 +537,8 @@ class Server:
             out = {"url": self.url, "uptime_s": round(time.time() - self.started, 1), "requests": self.seq,
                    "by_route": dict(self.counts.most_common()), "unhandled": dict(self.unhandled.most_common()),
                    "play_sessions": list(self.sessions), "reports": list(self.reports),
+                   # Nixie 1.12.2 (sess): the session sockets open now (/socket, 101), none the server closed
+                   "jellyfin_sockets": sum(1 for ws in self.sockets if not ws.closed),
                    "latency": {"default_ms": self.latency, "rules": [[r.pattern, ms] for r, ms in self.rules],
                                "jitter_ms": self.jitter}}
         if self.silo_native:   # Nixie 1.11 (S8): what the zero-Jellyfin check reads
@@ -770,6 +830,7 @@ class Server:
 
             def _dispatch(self, method):
                 t0 = time.perf_counter()
+                self.arrived = outer.arrive()   # 1.12.2
                 parsed = urllib.parse.urlsplit(self.path)
                 path = urllib.parse.unquote(parsed.path)
                 raw_query = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
@@ -817,7 +878,7 @@ class Server:
                         self._json(500, {"error": type(ex).__name__})
                     print("fakeserver: %s %s failed: %r" % (method, path, ex), file=sys.stderr)
                 finally:
-                    entry = {"t": round(time.time(), 4), "method": method, "path": path, "query": self._redacted(),
+                    entry = {"t": round(time.time(), 4), "n": self.arrived, "method": method, "path": path, "query": self._redacted(),
                              "status": self.status, "bytes": self.sent, "ms": round((time.perf_counter() - t0) * 1000, 1),
                              "delay_ms": round(delay, 1), "client": self.client, "ua": self.headers.get("User-Agent") or "",
                              "auth": self.uid is not None, "route": self.route, "auth_form": self.auth_form}
@@ -1346,6 +1407,11 @@ class Server:
                     with outer.lock:
                         outer.tokens.pop(token, None)
                         outer.token_device.pop(token, None)
+                        ended = [ws for ws in outer.sockets if token and ws.token == token]
+                    # Nixie 1.12.2 (sess): as Jellyfin, the ended session's socket closes (its WebSocketController goes with the
+                    # session), so a client that keeps it dials again, and is refused (403): the owner's 1.12.0 log showed those dials
+                    for ws in ended:
+                        ws.close()
                     return self._send(204)
                 if low == "/sessions":
                     self.route = "sessions"
@@ -1401,6 +1467,20 @@ class Server:
                     if "mode" in body:
                         outer.lib.search = library.search_mod.Search(str(body["mode"]))
                     return self._json(200, {"mode": outer.lib.search.mode})
+                if low == "/__harness/mark":
+                    # 1.12.2: this request's own arrival number: every request after it has a larger "n" (drive.ps1's Get-Mark)
+                    return self._json(200, {"n": self.arrived})
+                if low == "/__harness/newest":
+                    # Nixie 1.12.3: a library's newest titles by name, as the server orders Date added, newest first (?view=Archive&n=6),
+                    # for the gate's kept-sort check: what the user should see first
+                    view = (self.q.get("view") or [""])[0]
+                    n = library.Library.int_of((self.q.get("n") or ["6"])[0], 6)
+                    vid = next((v for v in outer.lib.views if outer.lib.items[v]["Name"] == view), None)
+                    if vid is None:
+                        return self._json(404, {"error": "no library named %r" % view})
+                    pool = [i for i in outer.lib.descendants(vid) if i["kind"] in ("movie", "series")]
+                    pool = outer.lib.sort(pool, ["DateCreated", "SortName"], "Descending,Ascending")
+                    return self._json(200, {"names": [i["Name"] for i in pool[:max(0, n)]]})
                 if low == "/__harness/summary":
                     outer.write_summary()
                     return self._json(200, outer.summary())
@@ -1478,6 +1558,20 @@ class Server:
                     return self._json(200, {"episodes": [{"id": e["Id"], "name": e["Name"], "season": e["parent_index"],
                                                           "index": e["index"], "runtime": outer.lib.runtime / 1e7}
                                                          for e in eps]})
+                # Nixie 1.12.2 (F1): {"id": item, "seconds": s}: the test user's resume point, as from another device a moment ago
+                # (its last-played date now, so it leads Continue watching; clients hear UserDataChanged); 0 takes it out
+                if low == "/__harness/position" and method == "POST":
+                    body = self._body()
+                    item = outer.lib.get(str(body.get("id") or ""))
+                    if not item or item["kind"] not in ("movie", "episode"):
+                        return self._json(404, {"error": "no such film or episode"})
+                    ticks = max(0, int(float(body.get("seconds") or 0) * 10_000_000))
+                    outer.lib.report(item["Id"], ticks)
+                    name = outer.creds["username"].lower()
+                    uid = next((u for u, v in outer.users.items() if v["name"].lower() == name), None)
+                    outer.push_user_data(uid, [item])
+                    return self._json(200, {"id": item["Id"], "name": item["Name"], "position_ticks": ticks,
+                                            "runtime_seconds": outer.lib.runtime / 1e7})
                 # 1.6 collections: {"refuse": 403|401|500|0}: "Save as playlist" is refused with that status from now on (0: made)
                 if low == "/__harness/playlists" and method == "POST":
                     outer.refuse_playlists = int(self._body().get("refuse") or 0)
@@ -1492,10 +1586,14 @@ class Server:
                         bad = [k for k in body if k not in SILO_DEFAULTS]
                         if bad:
                             return self._json(400, {"error": "unknown setting", "settings": sorted(SILO_DEFAULTS), "got": bad})
+                        if silo_choice_error(body):   # 1.12.2
+                            return self._json(400, {"error": silo_choice_error(body)})
                         if body.get("native_delivery", "original_http") not in NATIVE_DELIVERIES:   # 1.11 (S8)
                             return self._json(400, {"error": "native_delivery is " + " | ".join(NATIVE_DELIVERIES)})
                         if body.get("native_art_host", "signed") not in ("signed", "outside"):   # 1.12.1
                             return self._json(400, {"error": "native_art_host is signed | outside"})
+                        if not stream_fault_ok(body.get("native_stream_fault")):   # devlogs (stall watch)
+                            return self._json(400, {"error": "native_stream_fault is null or {kind: silent | close, at_s, for_s}"})
                         if body.get("delta", "ignore") not in ("honour", "ignore", "refuse") or \
                                 body.get("playback", "ok") not in ("ok", "unavailable", "unavailable200", "nocompat"):
                             return self._json(400, {"error": "delta is honour|ignore|refuse; playback is ok|unavailable|unavailable200|nocompat"})
@@ -1821,7 +1919,7 @@ class Server:
                 self.send_header("Sec-WebSocket-Accept", accept)
                 self.end_headers()
                 self.wfile.flush()
-                ws = WebSocket(self.connection, self.rfile, self.uid)
+                ws = WebSocket(self.connection, self.rfile, self.uid, self._token_value())
                 outer.sockets.append(ws)
                 try:
                     ws.send_json({"MessageType": "ForceKeepAlive", "MessageId": uuid.uuid4().hex, "Data": 60})
@@ -1852,9 +1950,20 @@ class Server:
 class WebSocket:
     """The server side of one RFC 6455 connection (text frames, ping/pong, close)."""
 
-    def __init__(self, conn, rfile, user_id):
+    def __init__(self, conn, rfile, user_id, token=None):
         self.conn, self.rfile, self.user_id = conn, rfile, user_id
+        self.token = token   # Nixie 1.12.2 (sess): the session it belongs to (a sign-out closes it); never logged
+        self.closed = False  # closed by the server (its reader may wait for the client's answer a while)
         self.lock = threading.Lock()
+
+    def close(self):
+        """Nixie 1.12.2 (sess): the server ends the connection (1000, normal closure), as Jellyfin does when its session ends."""
+        self.closed = True
+        self.send_frame(8, struct.pack(">H", 1000))
+        try:
+            self.conn.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
 
     def _exact(self, n):
         data = b""

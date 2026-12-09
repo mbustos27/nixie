@@ -12,9 +12,13 @@
     xmlns:windowex="using:WinUIEx"
     Title="Nixie"
     MinWidth="500"
-    MinHeight="500"
-    PersistenceId="MainWindow"
+    MinHeight="400"
     mc:Ignorable="d">
+    <!--
+        Nixie 1.12.3 (the window hunt's W-m3): at least 400 view pixels tall, not 500: 500 is 625 pixels at 125 %, taller than a
+        quarter of a 1080p screen (516), so a quarter snap overlapped the window below. No PersistenceId: WinUIEx keeps nothing in
+        an unpackaged app; WindowPlacementKeeper keeps the window's place (W-M1).
+    -->
     <Window.SystemBackdrop>
         <MicaBackdrop Kind="BaseAlt" />
     </Window.SystemBackdrop>

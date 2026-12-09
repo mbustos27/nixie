@@ -148,7 +148,7 @@ public sealed class PageRefreshTests
 	{
 		var keys = Source("Services", "WindowShortcuts.cs").Replace("\r\n", "\n");
 		Assert.Contains("Run(root, found, e.KeyStatus.WasKeyDown, (int)e.Key)", keys); // 1.6.1: and the key ("/" arms SlashSwallow)
-		Assert.Contains("if (repeat && !AppShortcuts.Repeats(shortcut))\n\t\t\t{\n\t\t\t\treturn true;", keys);
+		Assert.Contains("if (repeat && !AppShortcuts.Repeats(shortcut, key))\n\t\t\t{\n\t\t\t\treturn true;", keys); // 1.12.2: and the key (a held gamepad B acts once)
 		Assert.Contains("ownsLetters: TextInput.OwnsLetters(e.OriginalSource)", keys);
 
 		Assert.True(PageRefresh.Coalesces(running: true, samePage: true, userMoved: null));

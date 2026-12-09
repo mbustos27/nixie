@@ -103,6 +103,9 @@ public sealed partial class TrailerTheater : Grid
 			Resize();
 			KeepCaptionOff();
 		};
+		// Nixie 1.12.3 (the window hunt's W-M4): the whole window's click-through area is in physical pixels; a move to a monitor
+		// with other scaling keeps the size in view pixels (no SizeChanged), so it is set again then too
+		Helpers.ScaleWatch.Attach(this, KeepCaptionOff);
 		Loaded += (_, _) => Current = this;
 		Unloaded += (_, _) =>
 		{

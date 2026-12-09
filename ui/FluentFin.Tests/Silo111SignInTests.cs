@@ -66,6 +66,17 @@ public sealed class Silo111SignInTests : IDisposable
 		public HttpStatusCode RefreshStatus = HttpStatusCode.OK;
 		public int Refreshes;
 		public bool PinLocked;
+		public bool PinBusy; // 1.12.3: Silo too busy to check a PIN (503 with Retry-After)
+
+		private static HttpResponseMessage Busy()
+		{
+			var response = new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+			{
+				Content = new StringContent("""{"type":"https://siloserver.org/docs/api/v2/problems/unavailable","status":503}""", Encoding.UTF8, "application/problem+json"),
+			};
+			response.Headers.TryAddWithoutValidation("Retry-After", "20");
+			return response;
+		}
 
 		private static HttpResponseMessage Locked()
 		{
@@ -131,6 +142,7 @@ public sealed class Silo111SignInTests : IDisposable
 				"/api/v2/account/me" => Json(HttpStatusCode.OK, """{"id":"acct-1","username":"qa"}"""),
 				"/api/v2/profiles" => Json(HttpStatusCode.OK, """{"items":[{"id":"p-main","name":"Main","has_pin":false,"is_primary":true},{"id":"p-kid","name":"Kid","has_pin":true,"is_primary":false}]}"""),
 				"/api/v2/profiles/p-kid/verify-pin" when PinLocked => Locked(),
+				"/api/v2/profiles/p-kid/verify-pin" when PinBusy => Busy(),
 				"/api/v2/profiles/p-kid/verify-pin" => Json(HttpStatusCode.OK, body.Contains("\"1234\"", StringComparison.Ordinal) ? """{"valid":true,"profile_token":"pin-proof","expires_at":null}""" : """{"valid":false,"expires_at":null}"""),
 				_ => Json(HttpStatusCode.OK, "{}"),
 			};
@@ -884,11 +896,43 @@ public sealed class Silo111SignInTests : IDisposable
 		Assert.Null(Assert.Single(_silo.Requests, x => x.Path == "/api/v2/profiles").Profile); // the account's route, no profile headers
 	}
 
+	/// <summary>
+	/// 1.12.3 (QOL pass 2, item 4): Who's watching says why a PIN didn't open the profile, and what to try: a wrong one names the
+	/// lockout that comes next; Silo too busy to check (503) is not a lockout (it said "locked" for both); then the right PIN.
+	/// </summary>
+	[Fact]
+	public async Task WhosWatching_ABusySilo_IsNotALockout_AndAWrongPinSaysWhatComesNext()
+	{
+		var (run, _) = await SignedInNatively();
+		var picker = new SiloProfilePickerViewModel(run.Silo, HomeCache.FileKey(Native, Main), "p-main");
+		Assert.True(await picker.LoadAsync());
+		picker.Selected = picker.Profiles[1];
+
+		picker.Pin = "0000";
+		Assert.Null(await picker.ConfirmAsync());
+		Assert.Equal("That PIN isn't right. Check it and try again, or pick another profile. Five wrong PINs within five minutes lock this profile for five minutes.", picker.ErrorMessage);
+
+		_silo.PinBusy = true;
+		picker.Pin = "1234";
+		Assert.Null(await picker.ConfirmAsync());
+		Assert.Equal("Silo was too busy to check the PIN just now. Try again in about 20 seconds.", picker.ErrorMessage);
+		Assert.DoesNotContain("locked", picker.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+		Assert.Equal("", picker.Pin);
+		Assert.Equal(2, _silo.Count("/api/v2/profiles/p-kid/verify-pin")); // once a press, never again by itself
+
+		_silo.PinBusy = false;
+		picker.Pin = "1234";
+		var pick = await picker.ConfirmAsync();
+		Assert.Equal("p-kid", pick!.Profile.Id);
+		Assert.False(picker.HasError);
+	}
+
 	[Fact]
 	public void WhosWatching_WordsAreSilos_NeverJellyfinsNorAdminAdvice()
 	{
 		foreach (var words in new[] { SiloProfilePickerViewModel.NoneListed, SiloProfilePickerViewModel.EnterPin, Dialogs.SiloProfileDialog.Title,
-			SiloSignInViewModel.PinLocked(TimeSpan.FromSeconds(30)), SiloSignInViewModel.PinLocked(null) })
+			SiloSignInViewModel.PinLocked(TimeSpan.FromSeconds(30)), SiloSignInViewModel.PinLocked(null), SiloSignInViewModel.WrongPin,
+			SiloSignInViewModel.PinCheckBusy(TimeSpan.FromSeconds(20)), SiloSignInViewModel.PinCheckBusy(TimeSpan.FromMinutes(2)), SiloSignInViewModel.PinCheckBusy(null) })
 		{
 			Assert.DoesNotContain("jellyfin", words, StringComparison.OrdinalIgnoreCase);
 			Assert.DoesNotContain("your server", words, StringComparison.OrdinalIgnoreCase);
@@ -897,6 +941,10 @@ public sealed class Silo111SignInTests : IDisposable
 
 		Assert.Equal("Who's watching?", Dialogs.SiloProfileDialog.Title);
 		Assert.Equal("Too many wrong PINs. This profile is locked for about 1 minute; try again then, or pick another profile.", SiloSignInViewModel.PinLocked(TimeSpan.FromSeconds(30)));
+		Assert.Equal("Silo was too busy to check the PIN just now. Try again in about 2 minutes.", SiloSignInViewModel.PinCheckBusy(TimeSpan.FromMinutes(2)));
+		Assert.Equal("Silo was too busy to check the PIN just now. Wait a moment, then try again.", SiloSignInViewModel.PinCheckBusy(null));
+		Assert.Equal(SiloSignInViewModel.PinLocked(TimeSpan.FromMinutes(5)), SiloSignInViewModel.PinRefused(new SiloException(SiloFailure.Busy, 429, TimeSpan.FromMinutes(5))));
+		Assert.Equal(SiloSignInViewModel.PinCheckBusy(TimeSpan.FromSeconds(20)), SiloSignInViewModel.PinRefused(new SiloException(SiloFailure.Busy, 503, TimeSpan.FromSeconds(20))));
 	}
 }
 

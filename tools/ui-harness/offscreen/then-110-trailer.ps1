@@ -14,7 +14,7 @@ if (-not (Get-Command CK-Key -ErrorAction SilentlyContinue)) { . (Join-Path $PSS
 
 function TK-Log([double]$Since) {
     @(Get-ChildItem (Join-Path $DataDir 'Logs') -Filter 'log*.txt' -ErrorAction SilentlyContinue | ForEach-Object {
-        Get-Content -LiteralPath $_.FullName -Encoding utf8 | Where-Object { $_ -match '^(\S+ \S+ [+-]\d\d:\d\d) \[(INF|WRN)\] \[trailer\] (.*)$' } | ForEach-Object {
+        Get-Content -LiteralPath $_.FullName -Encoding utf8 | ForEach-Object { $_ -replace ' \{[\w.-]+ t\d+\}$', '' } | Where-Object { $_ -match '^(\S+ \S+ [+-]\d\d:\d\d) \[(INF|WRN)\] \[trailer\] (.*)$' } | ForEach-Object {
             $tkWhen = [DateTimeOffset]::MinValue
             if ([DateTimeOffset]::TryParse(($_ -split ' \[(INF|WRN)\] ')[0], [ref]$tkWhen) -and $tkWhen.ToUnixTimeMilliseconds() / 1000.0 -ge $Since) { ($_ -split '\[trailer\] ', 2)[1] }
         }

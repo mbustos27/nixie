@@ -128,7 +128,7 @@ function CK-Click($Element, [switch]$Double) {
 # FluentFin's own log lines since $Since (epoch seconds) whose message matches $Pattern
 function CK-Log([double]$Since, [string]$Pattern) {
     @(Get-ChildItem (Join-Path $DataDir 'Logs') -Filter 'log*.txt' -ErrorAction SilentlyContinue | ForEach-Object {
-        Get-Content -LiteralPath $_.FullName -Encoding utf8 | Where-Object { $_ -match '^(\S+ \S+ [+-]\d\d:\d\d) \[\w+\] (.*)$' } | ForEach-Object {
+        Get-Content -LiteralPath $_.FullName -Encoding utf8 | ForEach-Object { $_ -replace ' \{[\w.-]+ t\d+\}$', '' } | Where-Object { $_ -match '^(\S+ \S+ [+-]\d\d:\d\d) \[\w+\] (.*)$' } | ForEach-Object {
             $ckWhen = [DateTimeOffset]::MinValue
             $ckHead = ($_ -split ' \[\w+\] ', 2)
             if ([DateTimeOffset]::TryParse($ckHead[0], [ref]$ckWhen) -and $ckWhen.ToUnixTimeMilliseconds() / 1000.0 -ge $Since -and $ckHead[1] -match $Pattern) { $ckHead[1] }

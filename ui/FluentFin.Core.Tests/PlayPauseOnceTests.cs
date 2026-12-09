@@ -333,4 +333,81 @@ public sealed class PlayPauseOnceTests
 
 		Assert.Equal(doubles ? first : 0, presses.Doubles);
 	}
+
+	// -- 1.12.5 (1.12.4's review, Minor): a finger's or a pen's double tap has a touch target's box, not the mouse's 4 by 4 --------
+
+	/// <summary>A press by <paramref name="device"/> at the window's <paramref name="scale"/>, the system's mouse rectangle 4 by 4.</summary>
+	private void PressBy(PressDevice device, double x, double y, int afterMs, double scale = 1.5)
+	{
+		_input += (ulong)afterMs * 1000;
+		_app += afterMs * 1000L;
+		_vm.PointerPressed(x, y, _input, _app, device, Rect, Rect, scale);
+	}
+
+	[Theory]
+	[InlineData(PressDevice.Touch)]
+	[InlineData(PressDevice.Pen)]
+	public void A_double_tap_a_few_pixels_apart_on_Play_Pause_pauses_once_by_touch_and_pen(PressDevice device)
+	{
+		// a finger comes down 12 and 9 pixels from its first tap (at 150 %): in 1.12.4's 4 by 4 box each tap played or paused
+		PressBy(device, 1288, 1342, 0);
+		_ = _vm.PlayPauseClicked(PlayPauseSource.Button);
+		PressBy(device, 1300, 1351, 180);
+		_ = _vm.PlayPauseClicked(PlayPauseSource.Button);
+
+		Assert.Equal(1, Toggles());
+		Assert.True(_vm.IsPaused);
+		Assert.Equal(["pause asked by button", "the second click of a double click on Play/Pause, 180 ms after the first (the pointer's clock): no second play or pause"], _log);
+	}
+
+	[Fact]
+	public void A_double_tap_on_the_video_then_Play_Pause_come_under_it_pauses_once_by_touch()
+	{
+		// the bars hidden: the first tap is the video's (it pauses, the bars come), the second lands on Play/Pause 20 pixels off
+		PressBy(PressDevice.Touch, 800, 1340, 0);
+		_ = _vm.VideoClicked();
+		PressBy(PressDevice.Touch, 820, 1334, 150);
+		_ = _vm.PlayPauseClicked(PlayPauseSource.Button);
+
+		Assert.Equal(1, Toggles());
+		Assert.True(_vm.IsPaused);
+	}
+
+	[Fact]
+	public void Mouse_clicks_a_few_pixels_apart_are_still_two_clicks()
+	{
+		// the mouse keeps the system's rectangle: 12 pixels off is another click, as Windows counts it
+		PressBy(PressDevice.Mouse, 1288, 1342, 0);
+		_ = _vm.PlayPauseClicked(PlayPauseSource.Button);
+		PressBy(PressDevice.Mouse, 1300, 1351, 180);
+		_ = _vm.PlayPauseClicked(PlayPauseSource.Button);
+
+		Assert.Equal(2, Toggles());
+		Assert.False(_vm.IsPaused);
+	}
+
+	[Theory]
+	[InlineData(PressDevice.Touch, 1500)]  // a touch target's box at 150 %: 60 pixels, so 31 off is outside
+	[InlineData(PressDevice.Pen, 1500)]
+	[InlineData(PressDevice.Touch, 700)]   // further apart in time than the double-click time
+	public void Taps_further_apart_than_a_touch_target_or_the_double_click_time_are_two(PressDevice device, int spread)
+	{
+		var (dx, afterMs) = spread == 1500 ? (31, 180) : (5, spread);
+		PressBy(device, 1288, 1342, 0);
+		_ = _vm.PlayPauseClicked(PlayPauseSource.Button);
+		PressBy(device, 1288 + dx, 1342, afterMs);
+		_ = _vm.PlayPauseClicked(PlayPauseSource.Button);
+
+		Assert.Equal(2, Toggles());
+	}
+
+	[Theory]
+	[InlineData(PressDevice.Mouse, 4, 1.5, 4)]
+	[InlineData(PressDevice.Touch, 4, 1.0, 40)]
+	[InlineData(PressDevice.Touch, 4, 1.5, 60)]
+	[InlineData(PressDevice.Pen, 4, 2.0, 80)]
+	[InlineData(PressDevice.Touch, 100, 1.0, 100)] // never smaller than the mouse's
+	[InlineData(PressDevice.Pen, 4, 0, 40)]        // no scale read: 100 %
+	public void The_double_press_box(PressDevice device, double mouse, double scale, double side) =>
+		Assert.Equal((side, side), DoublePressBox.For(device, mouse, mouse, scale));
 }

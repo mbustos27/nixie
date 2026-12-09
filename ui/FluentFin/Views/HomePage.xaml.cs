@@ -273,7 +273,7 @@ public sealed partial class HomePage : Page
 
 	/// <summary>
 	/// Undo: the card goes back (at once, before the server answers), and the keyboard goes with it when it was on the notice,
-	/// which goes: it would be left nowhere. 1.12 (the 1.12 bug hunt, m2): also when it was on the rows (Ctrl+Z or Y from the card
+	/// which goes: it would be left nowhere. 1.12 (the 1.12 bug hunt, m2): also when it was on the rows (Ctrl+Z or X from the card
 	/// that took its place), not left on that neighbour.
 	/// </summary>
 	private async Task Undo()

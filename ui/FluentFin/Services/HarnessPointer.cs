@@ -62,12 +62,28 @@ public static class HarnessPointer
 		/// </summary>
 		Frames = 9,
 		/// <summary>
+		/// devlogs (2026-12-06, the freeze watch): the UI thread kept busy for the high word's milliseconds, as named work
+		/// (<see cref="BlockWork"/>, through <see cref="UiDispatch.Run"/>), so the watch's <c>[freeze]</c> line can be checked
+		/// (tools\ui-harness\offscreen\then-freeze.ps1). No point needed. 12, not 11 (1.12.2 focusclick's Cursor); written here,
+		/// out of number order, so the two additions merge without a conflict.
+		/// </summary>
+		Block = 12,
+		/// <summary>
 		/// Nixie 1.11 (silo, S9; the review): the window's named pictures logged ("[harness] pictures: ..."): each Image's control and name,
 		/// its effective opacity (its own times its ancestors'), whether it and they are shown, and its bitmap's decoded size. The heroes
 		/// fade in on ImageOpened; a Silo picture is filled after it is attached (SetSourceAsync). No point needed.
 		/// </summary>
 		Pictures = 10,
+		/// <summary>
+		/// 1.12.2 (focusclick): the system cursor at the point, as the player's heartbeat reads it (GetCursorPos), with no pointer
+		/// event (XAML heard nothing, as for a window in the background); a high word of 1 gives the cursor back to GetCursorPos.
+		/// A private desktop has no cursor of its own. Logged with the window under it and Nixie's activation ("[harness] cursor ...").
+		/// </summary>
+		Cursor = 11,
 	}
+
+	/// <summary>devlogs: the name <see cref="Kind.Block"/>'s work runs under (the <c>[freeze]</c> line's "UI work").</summary>
+	public const string BlockWork = "the harness's block";
 
 	/// <summary>Whether the hook listens: never in a release package, otherwise only with <see cref="Variable"/> exactly 1.</summary>
 	public static bool Listens(string? value, bool releasePackage) => !releasePackage && value == "1";
@@ -110,12 +126,24 @@ public static class HarnessPointer
 			var kind = (Kind)(w & 0xFFFF);
 			var toX = (short)((w >> 16) & 0xFFFF);
 			var point = new POINT { X = (short)(l & 0xFFFF), Y = (short)((l >> 16) & 0xFFFF) };
+			if (kind == Kind.Cursor)
+			{
+				// 1.12.2 (focusclick): on the screen, as GetCursorPos has it; the player's heartbeat reads it at its next beat
+				MpvPlayerControls.HarnessCursorAt = toX == 1 ? null : (point.X, point.Y);
+				Log().LogInformation("[harness] cursor at {X},{Y} on the screen{Back}, over {Window}, Nixie {Front}", point.X, point.Y, toX == 1 ? " (given back to GetCursorPos)" : "",
+					MpvPlayerControls.DescribeWindowAt((point.X, point.Y)), KeyboardFocus.AppIsActive() ? "active" : "in the background");
+				return;
+			}
+
 			var toPoint = new POINT { X = toX, Y = point.Y };
 			ScreenToClient(hwnd, ref point);
 			ScreenToClient(hwnd, ref toPoint);
 			window.DispatcherQueue.TryEnqueue(() => Run(window, kind, point, toPoint, toX));
 		};
-		Log().LogInformation("[harness] the pointer hook listens ({Variable}=1, a dev build)", Variable);
+		// devlogs: the message's number, so a check can post it with a type the harness already has (then-freeze.ps1 compiles none:
+		// Defender's machine learning took its own Add-Type DLL for a trojan, 2026-12-06)
+		Log().LogInformation("[harness] the pointer hook listens ({Variable}=1, a dev build; message {MessageId})", Variable,
+			string.Create(System.Globalization.CultureInfo.InvariantCulture, $"0x{message:X4}"));
 	}
 
 	private static ILogger Log() => App.GetService<ILogger<MainWindow>>();
@@ -142,6 +170,14 @@ public static class HarnessPointer
 					HarnessFrames.Log(Log(), HarnessFrames.Stop());
 				}
 
+				return;
+			}
+
+			// devlogs (the freeze watch): the UI thread busy for the high word's ms, on purpose (no point)
+			if (kind is Kind.Block)
+			{
+				Log().LogInformation("[harness] the UI thread kept busy for {Ms} ms", high);
+				UiDispatch.Run(BlockWork, () => Thread.Sleep(Math.Clamp(high, 0, 30_000)));
 				return;
 			}
 
@@ -235,6 +271,8 @@ public static class HarnessPointer
 	{
 		var player = Ancestor<MpvPlayerControls>(hit);
 		var target = PressTarget(hit);
+		// 1.12.2 (focusclick): what the press went to, for a check that a click reached its control and not the video under it
+		Log().LogInformation("[harness] the press goes to {Target}", target is null ? $"no control ({Describe(hit)})" : Describe(target));
 		player?.HarnessPointerPressed(at); // Nixie 1.12.4: the player's press handler, as a real press reaches it
 		FocusOnPress(target);
 		var seek = player is not null && target is Slider { Name: MpvPlayerKeys.SeekBarName } slider ? slider : null;
