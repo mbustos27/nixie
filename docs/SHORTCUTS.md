@@ -31,7 +31,7 @@ letter accelerators on Home had no explicit text-input rule.
 | Ctrl+, | Settings |
 | ? (Shift+/), F1 | The shortcut sheet; pressed while it is open, they close it (1.3.1), as Esc does, and the keyboard goes back where it was |
 | Ctrl+Z, X on a gamepad | Undo, while a notice offers it (1.12; the gamepad's was Y until 1.12.2): Home's after a removal or a hide, or the window's (a watchlist change, a season marked, a reset). With two up, the newest one first; a held key undoes one. Not while typing (Ctrl+Z is the text box's), in a menu or dialog, or in the player. D-pad Down (or Down) from the bottom row goes onto the notice's Undo; on it, Left and Right move between Undo and Close, and Up, B or Esc go back where the keyboard came from |
-| R, F5, Ctrl+R | Refresh the page from the server (1.3.1): Home, a library, a See all grid, an item, series or season page, search results, the Diary. The page loads again in place (the item the keyboard was on and each row's first item kept) and Narrator says "Refreshed". Not while typing, in a dialog or menu, in the player or over a trailer; nothing on pages without server data (Settings). 1.4.0: once per press (a held R or F5 refreshes once); a second R while the page is still loading joins the first; the keyboard goes back to the button it was on (Trailer stays Trailer) unless you moved first; on a closed list box (Audio, Subtitles) R is the box's letter, and F5 and Ctrl+R refresh; in a grid, within a second of another letter typed on it, R is a letter of the title, and on the A to Z R is the letter (see Library grids) |
+| R, F5, Ctrl+R | Refresh the page from the server (1.3.1): Home, a library, a See all grid, an item, series or season page, search results, the Journal. The page loads again in place (the item the keyboard was on and each row's first item kept) and Narrator says "Refreshed". Not while typing, in a dialog or menu, in the player or over a trailer; nothing on pages without server data (Settings). 1.4.0: once per press (a held R or F5 refreshes once); a second R while the page is still loading joins the first; the keyboard goes back to the button it was on (Trailer stays Trailer) unless you moved first; on a closed list box (Audio, Subtitles) R is the box's letter, and F5 and Ctrl+R refresh; in a grid, within a second of another letter typed on it, R is a letter of the title, and on the A to Z R is the letter (see Library grids) |
 
 A held key acts once, but Back and Forward step on while held (1.4.0).
 
@@ -105,7 +105,7 @@ a library) and was the player's Esc, and did nothing anywhere else. All of that 
 | Esc | Closes the menu; the keyboard goes back to Libraries ▾ |
 | Shift+F10, the Menu key on a tile of the Libraries page | The tile's menu: "Add Movies to the top bar" or "Remove Movies from the top bar" |
 
-The Diary and other plugin sections are in the account menu (Enter or Space on the account button, then Tab to them).
+The Journal and other plugin sections are in the account menu (Enter or Space on the account button, then Tab to them).
 
 ## Player keys (only while the video is shown)
 

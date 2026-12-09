@@ -217,6 +217,7 @@
                             <!--  1.6 collections: "Save as playlist", a Nixie collection only (the user's own playlist on the server); 1.6.1: never one of shows only; 1.12 (silo, B5): on Silo "Save as a Silo collection" (SaveWords)  -->
                             <Button
                                 x:Name="SaveAsPlaylistButton"
+                                AutomationProperties.HelpText="{x:Bind ViewModel.SaveTip, Mode=OneWay}"
                                 AutomationProperties.Name="{x:Bind ViewModel.SaveWords, Mode=OneWay}"
                                 Command="{x:Bind ViewModel.SaveAsPlaylistCommand}"
                                 Style="{StaticResource NixieButtonStyle}"

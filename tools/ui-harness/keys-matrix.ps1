@@ -5,7 +5,7 @@
 .DESCRIPTION
   For each theme (NIXIE_LAYOUT Classic, DriveIn, Cinematic, Editorial) runs run-offscreen.ps1 -Script home -Then
   offscreen\then-keys-matrix.ps1 against the fake server: the browsing pages' keys (Home, Library, Movie, Series, Season,
-  Episode, Search results, Diary), then the player's: every documented key playing and paused, the bars shown and hidden,
+  Episode, Search results, Journal), then the player's: every documented key playing and paused, the bars shown and hidden,
   in full screen, with the keyboard on each control, with each panel open, after each kind of click (the user's report of
   2026-11-18), double clicks, the Back key, and a theme switch mid-session. Each run's rows are in
   <Out>\<theme>\keys-matrix\keys-matrix.json; the table, one column per theme, goes to -Table (default

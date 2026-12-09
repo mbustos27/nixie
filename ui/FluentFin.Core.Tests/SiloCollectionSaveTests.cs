@@ -886,7 +886,7 @@ public sealed class SiloCollectionSavePageTests : IDisposable
 		Assert.False(vm.SavesToSilo);
 		Assert.Equal("Save as playlist", vm.SaveWords);
 		Assert.Equal("Open the playlist", vm.OpenSavedName);
-		Assert.Equal("Save as a playlist of your own on the server", vm.SaveTip);
+		Assert.Equal("Save as a playlist of your own on the server. Only you can see it.", vm.SaveTip); // 1.13 (clear)
 		Assert.True(vm.OffersSaveAsPlaylist);
 	}
 }

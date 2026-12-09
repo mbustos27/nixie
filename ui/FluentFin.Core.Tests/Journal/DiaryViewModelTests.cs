@@ -156,7 +156,7 @@ public sealed class DiaryViewModelTests : IDisposable
 		await _vm.OnNavigatedTo(null!);
 
 		Assert.True(_vm.IsEmpty);
-		Assert.StartsWith("Nothing in your diary yet.", _vm.EmptyText);
+		Assert.StartsWith("Nothing in your Journal yet.", _vm.EmptyText);
 		Assert.Equal("Not synced with Jellyfin yet.", _vm.StatusText);
 	}
 
@@ -232,7 +232,7 @@ public sealed class DiaryViewModelTests : IDisposable
 		_dialogs.ExportPath = csv;
 		await _vm.ExportCsvCommand.ExecuteAsync(null);
 
-		Assert.Equal(("diary-2026-11-14", ".json"), _dialogs.Picked[0]);
+		Assert.Equal(("journal-2026-11-14", ".json"), _dialogs.Picked[0]);
 		Assert.Equal(".csv", _dialogs.Picked[1].Extension);
 		var jsonBytes = File.ReadAllBytes(json);
 		Assert.Equal((byte)'{', jsonBytes[0]);
@@ -348,7 +348,7 @@ public sealed class DiaryViewModelTests : IDisposable
 		await _vm.OnNavigatedTo(null!);
 
 		Assert.True(_vm.HasError);
-		Assert.Equal("Sign in to see your diary.", _vm.ErrorText);
+		Assert.Equal("Sign in to see your Journal.", _vm.ErrorText);
 		Assert.True(_vm.IsEmpty);
 	}
 
@@ -424,6 +424,11 @@ public sealed class JournalRatingViewModelTests : IDisposable
 		await _vm.LoadAsync(episode);
 		Assert.True(_vm.IsAvailable);
 		Assert.Equal(6, _vm.Value);
+		Assert.Equal("Kept on this PC, in the Journal.", _vm.KeptWhere); // 1.13 (clear): where it is kept, on a Jellyfin server
+		_journal.Store.SaveSettings(new JournalSettings { MirrorRatingToJellyfin = true });
+		await _vm.LoadAsync(episode);
+		Assert.Equal("Kept on this PC, in the Journal, and sent to the server.", _vm.KeptWhere);
+		_journal.Store.SaveSettings(new JournalSettings());
 		// showing it saved nothing
 		Assert.Empty(_journal.Server.Calls);
 

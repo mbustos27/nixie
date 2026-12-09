@@ -15,6 +15,7 @@
     xmlns:lc="using:FluentFin.Controls"
     xmlns:local="using:FluentFin.Views"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:outside="using:FluentFin.Core.Outside"
     xmlns:sc="using:FluentFin.Core.SmartCollections"
     xmlns:vm="using:FluentFin.Core.ViewModels"
     x:Name="Page"
@@ -208,6 +209,65 @@
                 </StackPanel>
             </Grid>
 
+            <!--
+                Nixie 1.13 (clear): the trending rows offered here, where they would show, while neither Trakt nor TMDb trending is on
+                (Core\Outside\TrendingOffer): a click per source is the yes, after the card says what is sent; TMDb with no key in this
+                copy opens the token field here. The X closes it for good.
+            -->
+            <InfoBar
+                x:Name="TrendingOfferBar"
+                AutomationProperties.Name="Trending rows"
+                CornerRadius="{StaticResource GlassCardCornerRadius}"
+                IsClosable="True"
+                IsOpen="{x:Bind TrendingOffer.IsShown, Mode=OneWay}"
+                Visibility="{x:Bind local:CollectionsPage.ShownUnless(ViewModel.IsSeeAll), Mode=OneWay}"
+                Message="{x:Bind outside:TrendingOffer.Message}"
+                Severity="Informational"
+                Title="{x:Bind outside:TrendingOffer.Title}"
+                CloseButtonClick="OnTrendingOfferClose">
+                <StackPanel Margin="0,0,0,12" Spacing="8">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button
+                            x:Name="TrendingOfferTraktButton"
+                            Command="{x:Bind TrendingOffer.TurnOnTraktCommand}"
+                            Content="{x:Bind outside:TrendingOffer.TraktText}"
+                            Style="{StaticResource NixieButtonStyle}"
+                            Visibility="{x:Bind TrendingOffer.CanTurnOnTrakt, Mode=OneWay}" />
+                        <Button
+                            x:Name="TrendingOfferTmdbButton"
+                            Command="{x:Bind TrendingOffer.TurnOnTmdbCommand}"
+                            Content="{x:Bind outside:TrendingOffer.TmdbText}"
+                            Style="{StaticResource NixieButtonStyle}" />
+                    </StackPanel>
+                    <StackPanel x:Name="TrendingOfferToken" Spacing="6" Visibility="{x:Bind TrendingOffer.ShowsToken, Mode=OneWay}">
+                        <TextBlock
+                            Foreground="{ThemeResource GlassTextSecondaryBrush}"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Text="{x:Bind TrendingOffer.Trending.TokenDescription, Mode=OneWay}"
+                            TextWrapping="Wrap" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <PasswordBox
+                                x:Name="TrendingOfferTokenBox"
+                                Width="240"
+                                AutomationProperties.Name="TMDb API Read Access Token"
+                                Password="{x:Bind TrendingOffer.Trending.TokenEntry, Mode=TwoWay}"
+                                PlaceholderText="Paste your token" />
+                            <Button
+                                x:Name="TrendingOfferSaveButton"
+                                Command="{x:Bind TrendingOffer.SaveTokenAndTurnOnCommand}"
+                                Content="{x:Bind outside:TrendingOffer.SaveText}"
+                                Style="{StaticResource NixieButtonStyle}" />
+                        </StackPanel>
+                        <TextBlock
+                            AutomationProperties.LiveSetting="Polite"
+                            Foreground="{ThemeResource GlassTextSecondaryBrush}"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Text="{x:Bind TrendingOffer.Trending.TokenMessage, Mode=OneWay}"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+                </StackPanel>
+            </InfoBar>
+
             <!--  the rows; an ItemsControl, not a virtualizing repeater, so Tab reaches every row  -->
             <ItemsControl
                 x:Name="RowsView"
@@ -245,6 +305,15 @@
                                     Foreground="{ThemeResource GlassTextSecondaryBrush}"
                                     Text="{x:Bind local:CollectionsPage.Kicker(Heading)}" />
                             </StackPanel>
+                            <!--  Nixie 1.13 (clear): one line on what Made by Nixie is made from (CollectionsRow.Source)  -->
+                            <TextBlock
+                                x:Name="MadeByNixieSource"
+                                Margin="0,-4,0,0"
+                                Foreground="{ThemeResource GlassTextSecondaryBrush}"
+                                Style="{StaticResource CaptionTextBlockStyle}"
+                                Text="{x:Bind Source}"
+                                TextWrapping="Wrap"
+                                Visibility="{x:Bind HasSource}" />
                             <lc:ShelfRow
                                 HasSeeAll="{x:Bind HasSeeAll}"
                                 Header="{x:Bind Title}"

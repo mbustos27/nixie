@@ -403,13 +403,15 @@ public sealed class OutsideLayerTests
 	[Fact]
 	public void Every_source_is_off_by_default_and_nothing_is_sent_for_one_that_is_off()
 	{
-		Assert.False(SettingKeys.LookUpTmdbExports.Default.Value);
-		Assert.False(SettingKeys.LookUpWikidata.Default.Value);
+		// Nixie 1.13 (clear): TMDb's public exports and Wikidata are on by default (no key, the same lists for everyone); Trakt and
+		// TMDb trending stay off until the user says yes
+		Assert.True(SettingKeys.LookUpTmdbExports.Default.Value);
+		Assert.True(SettingKeys.LookUpWikidata.Default.Value);
 		Assert.False(SettingKeys.LookUpTrakt.Default.Value);
 		Assert.False(SettingKeys.LookUpTmdbTrending.Default.Value);
 		var hub = new OutsideHub(new HttpClient(new FuncHandler(_ => throw new InvalidOperationException("sent"))), OutsideRouting.Real, "1.7.0",
 			new OutsideCache(TempFolder()), new MemoryStore());
-		Assert.All(Enum.GetValues<OutsideSourceId>(), id => Assert.False(hub.IsOn(id)));
+		Assert.Equal([OutsideSourceId.TmdbExports, OutsideSourceId.Wikidata], Enum.GetValues<OutsideSourceId>().Where(hub.IsOn));
 		Assert.Equal(["LookUpTmdbExports", "LookUpWikidata", "LookUpTrakt", "LookUpTmdbTrending"], Enum.GetValues<OutsideSourceId>().Select(id => OutsideSettingKeys.For(id).Name));
 	}
 
@@ -417,6 +419,8 @@ public sealed class OutsideLayerTests
 	public void A_switch_saves_its_setting_and_says_so()
 	{
 		var store = new MemoryStore();
+		store.SaveSetting(SettingKeys.LookUpWikidata.Name, false);   // 1.13: on by default; this test turns it on from off
+		store.SaveSetting(SettingKeys.LookUpTmdbExports.Name, false);
 		var hub = new OutsideHub(new HttpClient(new FuncHandler(_ => Answer(HttpStatusCode.OK))), OutsideRouting.Real, "1.7.0", new OutsideCache(TempFolder()), store);
 		var changed = new List<OutsideSourceId>();
 		hub.SwitchChanged += changed.Add;

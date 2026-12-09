@@ -36,7 +36,7 @@ public sealed class OutsideSwitchOffTests
 	{
 		var clock = new TestClock(Noon); // after 08:00 UTC: today's export files are up
 		HttpMessageHandler fake = id == OutsideSourceId.Wikidata ? new StrictWikidata(clock.Func) : new StrictTmdbExports(clock.Func);
-		var store = new MemoryStore();
+		var store = OffStore(); // 1.13 (clear): the other keyless source is on by default; only this one is on here
 		OutsideHub? hub = null;
 		var turnedOff = 0;
 		var tap = new Tap(fake, _ =>
@@ -74,7 +74,7 @@ public sealed class OutsideSwitchOffTests
 		// the contrast: the same round with the switch left on asks for every list and keeps them
 		var clock = new TestClock(Noon);
 		HttpMessageHandler fake = id == OutsideSourceId.Wikidata ? new StrictWikidata(clock.Func) : new StrictTmdbExports(clock.Func);
-		var store = new MemoryStore();
+		var store = OffStore(); // 1.13 (clear): the other keyless source is on by default; only this one is on here
 		var tap = new Tap(fake, _ => { });
 		var hub = new OutsideHub(new HttpClient(tap), OutsideRouting.Real, "1.7.0", new OutsideCache(TempFolder(), clock.Func), store, clock.Func);
 		var lists = new OutsideLists(hub, store, clock.Func);

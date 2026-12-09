@@ -200,7 +200,8 @@ public sealed class TmdbExportsTests
 	{
 		var clock = new TestClock(Ready);
 		var fake = new StrictTmdbExports(clock.Func);
-		var hub = new OutsideHub(new HttpClient(fake), OutsideRouting.Real, "1.7.0", new OutsideCache(TempFolder(), clock.Func), new MemoryStore(), clock.Func);
+		// 1.13 (clear): "off" is the user's now (on by default): a saved off asks nothing
+		var hub = new OutsideHub(new HttpClient(fake), OutsideRouting.Real, "1.7.0", new OutsideCache(TempFolder(), clock.Func), OffStore(), clock.Func);
 		var lists = new OutsideLists(hub, null, clock.Func);
 
 		var snapshot = await lists.RefreshAsync();
@@ -214,7 +215,7 @@ public sealed class TmdbExportsTests
 	{
 		var clock = new TestClock(Ready);
 		var fake = new StrictTmdbExports(clock.Func);
-		var store = new MemoryStore();
+		var store = OffStore(); // 1.13 (clear): Wikidata on by default would ask too
 		var hub = new OutsideHub(new HttpClient(fake), OutsideRouting.Real, "1.7.0", new OutsideCache(TempFolder(), clock.Func), store, clock.Func);
 		var lists = new OutsideLists(hub, store, clock.Func);
 		var changes = 0;

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using FluentFin.Core;
 using FluentFin.Core.Contracts.Services;
@@ -55,7 +55,7 @@ public sealed class JournalPlugin : IPlugin
 		navigationViewService.AddNavigationItem(new CustomNavigationViewItem
 		{
 			Key = typeof(DiaryViewModel).FullName!,
-			Name = "Diary",
+			Name = "Journal", // Nixie 1.13 (clear): one word for it everywhere (it said Diary before)
 			Glyph = "",
 		});
 

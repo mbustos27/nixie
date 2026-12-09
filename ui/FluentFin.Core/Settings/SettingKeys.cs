@@ -117,13 +117,17 @@ public static class SettingKeys
 	public static Key<bool> ShowPlaybackStatsButton { get; } = new Key<bool>("ShowPlaybackStatsButton", false);
 	// end 1.6 player
 
-	// 1.7 keyless: Settings > Look up lists online (Core\Outside). One switch per outside source, every one off until the user
-	// turns it on: Nixie fetches public lists and matches them on this PC; nothing about the server, account or library is sent.
-	/// <summary>1.7: franchise and keyword names from TMDb's daily export files (files.tmdb.org). No key. Off by default.</summary>
-	public static Key<bool> LookUpTmdbExports { get; } = new Key<bool>("LookUpTmdbExports", false);
+	// 1.7 keyless: Settings > Look up lists online (Core\Outside). One switch per outside source (1.13: the two keyless ones on by
+	// default, the others off until the user turns them on): Nixie fetches public lists and matches them on this PC; nothing about
+	// the server, account or library is sent.
+	/// <summary>
+	/// 1.7: franchise and keyword names from TMDb's daily export files. No key. Nixie 1.13 (clear): on by default
+	/// (a public file, the same for everyone; an older install's saved off is turned on once, <see cref="Outside.OutsideDefaults"/>).
+	/// </summary>
+	public static Key<bool> LookUpTmdbExports { get; } = new Key<bool>("LookUpTmdbExports", true);
 
-	/// <summary>1.7: awards and finer genres from Wikidata's query service. No key. Off by default.</summary>
-	public static Key<bool> LookUpWikidata { get; } = new Key<bool>("LookUpWikidata", false);
+	/// <summary>1.7: awards and finer genres from Wikidata's query service. No key. Nixie 1.13 (clear): on by default, as TMDb's exports.</summary>
+	public static Key<bool> LookUpWikidata { get; } = new Key<bool>("LookUpWikidata", true);
 
 	/// <summary>1.7: trending, popular, anticipated and box office lists from Trakt (stream T's source). Off by default.</summary>
 	public static Key<bool> LookUpTrakt { get; } = new Key<bool>("LookUpTrakt", false);

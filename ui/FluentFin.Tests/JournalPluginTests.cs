@@ -128,7 +128,7 @@ public sealed class JournalPluginTests : IDisposable
 		new JournalPlugin().AddNavigationViewItem(settings);
 
 		var item = Assert.Single(main.Items);
-		Assert.Equal(("Diary", typeof(DiaryViewModel).FullName, "", false), (item.Name, item.Key, item.Glyph, item.Persistent));
+		Assert.Equal(("Journal", typeof(DiaryViewModel).FullName, "", false), (item.Name, item.Key, item.Glyph, item.Persistent));
 		Assert.Empty(settings.Items);
 	}
 

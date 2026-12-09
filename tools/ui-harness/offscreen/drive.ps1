@@ -28,7 +28,7 @@
                 of the video sampled over 2 s: nothing may move there (the test video is still there), so no ring or
                 indicator is drawn over it (the 1.0 test build's ring: the startup panel's, stuck after an automatic
                 sign-in, over the video of FluentFin's own mpv)
-    nav:<Name>  invoke the navigation item <Name> (e.g. nav:Settings, nav:Diary) and capture the page as nav-<name>
+    nav:<Name>  invoke the navigation item <Name> (e.g. nav:Settings, nav:Journal) and capture the page as nav-<name>
     shot:<label>  capture the current page as <label>
     wait:<seconds>
   'all' = login,home,library,movie,series,season,play,fullscreen,windowed,leave,close (relaunch and steady are extra).
@@ -408,8 +408,8 @@ function Open-NavMenuItem([string]$Name) {
     $mi
 }
 function Open-Nav([string]$Name) {
-    # 1.6 topbar: the plugins' sections (Diary, Playback reports) are in the Account menu with Settings (the review's T4)
-    if ($Name -in @('Settings', 'Diary', 'Playback reports')) {
+    # 1.6 topbar: the plugins' sections (Journal, Playback reports) are in the Account menu with Settings (the review's T4)
+    if ($Name -in @('Settings', 'Journal', 'Playback reports')) {
         $acct = Wait-Until { Find-Ui -Name 'Account, ' -Type 'Button' -Contains } -Seconds 15 -PollMs 150
         if (-not $acct) { throw "no Account button ($Name is in the Account menu)" }
         [void](Invoke-Element $acct)

@@ -87,6 +87,12 @@ public sealed partial class JournalRatingPanel : UserControl
 			case nameof(JournalRatingViewModel.IsAvailable):
 				Visibility = _viewModel!.IsAvailable ? Visibility.Visible : Visibility.Collapsed;
 				break;
+			case nameof(JournalRatingViewModel.KeptWhere):
+				// Nixie 1.13 (clear): where the rating is kept, on hover over the pill and after the stars' name for Narrator
+				var kept = _viewModel!.KeptWhere;
+				ToolTipService.SetToolTip(this, kept.Length > 0 ? kept : null);
+				Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(_stars, kept);
+				break;
 		}
 	}
 }

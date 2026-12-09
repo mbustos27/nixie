@@ -6,7 +6,7 @@
 #    Libraries menu with its stars by mouse and keyboard first (a star keeps the menu open, a fourth is refused and said,
 #    Esc gives the keyboard back to Libraries, a choice puts it in the page and names Libraries after it); Collections
 #    with neither server view (1.6 integration: the Collections page, lit); the Libraries page's stars (a click stars, never
-#    opens the tile; the tile's menu by Shift+F10; R keeps them); the Diary in the account menu, lighting the account.
+#    opens the tile; the tile's menu by Shift+F10; R keeps them); the Journal (1.13: it said Diary) in the account menu, lighting the account.
 #  - hub (FAKESERVER_HUB_VIEWS=1, FAKESERVER_COLLECTIONS=1): three "[HUB] …" hubs first in the server's order: the default
 #    favourites are Movies and Shows by kind, never the hubs; Collections opens the Collections page, lit; the menu has
 #    no Collections or Playlists; a library opened twice is the third favourite after a restart (the opens, kept per server
@@ -145,7 +145,7 @@ TbSize 1920 1080
 [void](Wait-Until { if ((TbTabItems).Count -ge 3 -and (TbLibs)) { $true } } -Seconds 20 -PollMs 200)
 TbSettle 2000
 Say "mode $tbMode; views: $((TbViews) -join ', '); bar: $(TbNames)"
-Check 'launch: the Diary is not a tab (the account menu has it)' (-not ((TbRow) -contains 'Diary')) (TbNames)
+Check 'launch: the Journal is not a tab (the account menu has it)' (-not ((TbRow) -contains 'Journal')) (TbNames)
 
 if ($tbMode -eq 'hub') {
     # ---- the hubs: the default favourites by kind
@@ -322,17 +322,17 @@ if ($tbTile) {
 Key 0x52; TbSettle 2500
 Check 'Libraries page: R keeps the stars' ((TbOn 'Movies') -and (TbOn 'Classics') -and -not (TbOn 'Concerts')) (@(TbStars | Where-Object { $_.Current.Name -like 'Remove *' } | ForEach-Object { $_.Current.Name }) -join '; ')
 
-# ---- the Diary: in the account menu; it lights the account, no tab
+# ---- the Journal: in the account menu; it lights the account, no tab
 $tbAcct = TbAccount
 if ($tbAcct) { [void](Invoke-Element $tbAcct) }
-$tbDiary = Wait-Ui -Name 'Diary' -Type 'Button' -Seconds 8
-Check 'account menu: the Diary is in it' ([bool]$tbDiary) ''
+$tbDiary = Wait-Ui -Name 'Journal' -Type 'Button' -Seconds 8
+Check 'account menu: the Journal is in it' ([bool]$tbDiary) ''
 Shot "$tbTag-account-menu-1920"
 Key 0x1B; TbSettle 800
-Open-Nav 'Diary'
-$tbLit = Wait-Until { if ((TbAccount).Current.ItemStatus -eq 'Diary is open') { $true } } -Seconds 15 -PollMs 200
+Open-Nav 'Journal'
+$tbLit = Wait-Until { if ((TbAccount).Current.ItemStatus -eq 'Journal is open') { $true } } -Seconds 15 -PollMs 200
 TbSettle 1200
-Check 'Diary: opened from the account menu, the account lit ("Diary is open"), no tab' ([bool]$tbLit -and -not (TbMarked)) "account: '$((TbAccount).Current.ItemStatus)'; marked: '$(TbMarked)'"
+Check 'Journal: opened from the account menu, the account lit ("Journal is open"), no tab' ([bool]$tbLit -and -not (TbMarked)) "account: '$((TbAccount).Current.ItemStatus)'; marked: '$(TbMarked)'"
 Shot "$tbTag-diary-1920"
 Open-Nav 'Home'
 TbSettle 1000

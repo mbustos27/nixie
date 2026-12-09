@@ -57,6 +57,23 @@
                             Content="Settings" />
                     </InfoBar.ActionButton>
                 </InfoBar>
+                <!--
+                    Nixie 1.13 (clear): a line said once, on Home only (Core\Hints\OnceHints): what the top bar holds on a new install's
+                    first Home, and that TMDb's and Wikidata's public lists are on (with Turn off). The X (or the button) and it never
+                    comes back. Not over the player, as the notices above.
+                -->
+                <InfoBar
+                    x:Name="HintBar"
+                    AutomationProperties.LiveSetting="Polite"
+                    CornerRadius="{StaticResource GlassCardCornerRadius}"
+                    IsClosable="True"
+                    IsOpen="False"
+                    Severity="Informational"
+                    Closed="OnHintBarClosed">
+                    <InfoBar.ActionButton>
+                        <Button x:Name="HintActionButton" Click="OnHintActionClick" />
+                    </InfoBar.ActionButton>
+                </InfoBar>
             </StackPanel>
         </Grid>
         <!--  end 1.5 updater  -->

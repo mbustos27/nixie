@@ -241,7 +241,7 @@ public sealed class CollectionsSettingsViewModel
 				}
 			}))];
 		// fix round (BH-173-m2): the presets strip's own kinds, with the switches 1.7.2 had for them (the same setting)
-		LibraryFilters = [.. NixiePresets.StripOnlyKinds.Select(kind => new CollectionSwitch(SmartCollectionKinds.Plural(kind), "",
+		LibraryFilters = [.. NixiePresets.StripOnlyKinds.Select(kind => new CollectionSwitch(SmartCollectionKinds.Plural(kind), LibraryFilterText(kind),
 			() => !CollectionSettings.KindsOff(settings).Contains(kind),
 			on => CollectionSettings.Set(settings, CollectionSettingKeys.KindsOff, kind, on)))];
 	}
@@ -256,6 +256,25 @@ public sealed class CollectionsSettingsViewModel
 		SmartCollectionKind.Spotlight => "A director, actor or studio each week. Off with More from, Nixie doesn't read the titles' people.",
 		// 1.9 (Collections 2): what the categories are, and that they are matched on this PC (nothing is sent anywhere)
 		SmartCollectionKind.MicroGenre => CategoriesText,
+		// Nixie 1.13 (clear): one sentence under every switch (these said only their names)
+		SmartCollectionKind.Franchise => "Films of the same series that the server has no collection for, in release order: three or more, or two once you started one.",
+		SmartCollectionKind.Keyword => "Five or more titles that share a subject, such as heists: the server's keywords, with Wikidata's genres when that is on.",
+		SmartCollectionKind.HighlyRated => HighlyRatedText,
+		SmartCollectionKind.UnfinishedSeries => UnfinishedSeriesText,
+		SmartCollectionKind.Seasonal => Builders.SeasonalBuilder.SeasonsText,
+		SmartCollectionKind.ShortFilms => "Films that run under 90 minutes.",
+		_ => "",
+	};
+
+	/// <summary>Nixie 1.13 (clear): Unfinished series' words, on Home's switch and the kind's.</summary>
+	public const string UnfinishedSeriesText = "Shows you watched three or more episodes of, then none for a month.";
+
+	/// <summary>Nixie 1.13 (clear): what each library filter switch turns off (they said only their names).</summary>
+	public static string LibraryFilterText(SmartCollectionKind kind) => kind switch
+	{
+		SmartCollectionKind.Decade => "A filter for each decade the library's titles came out in.",
+		SmartCollectionKind.GenreMix => "Filters for two genres together, such as comedy and drama.",
+		SmartCollectionKind.Country => "A filter for each country the library's titles come from.",
 		_ => "",
 	};
 

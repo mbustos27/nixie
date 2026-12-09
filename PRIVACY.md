@@ -23,9 +23,12 @@ in Nixie's data folder (`%LOCALAPPDATA%\Nixie`), and on the Jellyfin server you 
   TMDb key in the request's `Authorization` header (your own token only if this copy of Nixie has no key or TMDb refused
   it). Nothing is sent when a page shows the Trailer button. Nixie keeps TMDb's answer in memory for up to a day and
   forgets it when it closes. The trailer it finds plays from YouTube, as above.
-- **Look up intros online** (off until you turn it on): TheIntroDB, AniSkip and arm.haglund.dev get the show's public id,
-  the season, the episode and its length. Nothing else.
-- **Look up lists online** (each source off until you turn it on): see below.
+- **Look up intros online** (off until you turn it on, in Settings or on the player's one-time offer on an episode with
+  no intro times): TheIntroDB, AniSkip and arm.haglund.dev get the show's public id, the season, the episode and its
+  length. Nothing else.
+- **Look up lists online** (1.13: TMDb's export files and Wikidata on by default, with no key and the same files for
+  everyone, and Home says so once with Turn off; Trakt and TMDb trending off until you turn them on, in Settings or on
+  the Collections page's offer): see below.
 - **Jellyseerr**, only if you set up your own Jellyseerr server in **Settings → Integrations**, and only when you open its
   page there. Nixie then talks to that address only: it signs in there with your Jellyfin user name and password (saved
   on this PC, encrypted for your Windows account), reads and approves or declines the requests on it, and reads the
@@ -44,7 +47,7 @@ downloads each **whole public list**, the same list everyone gets, and matches i
 its GitHub page, the key the source needs (below), and your IP address.
 
 **What is never sent:** a title, an id or a name from your library, how many titles you have, anything you watched, the
-server's address, or your account. Which lists Nixie asks for, and when, depends only on the switches you turned on,
+server's address, or your account. Which lists Nixie asks for, and when, depends only on the switches that are on,
 never on what is in your library.
 
 | Source | What Nixie reads | Key sent | Nixie's own copy (public lists, not your data) |

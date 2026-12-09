@@ -22,6 +22,19 @@ public sealed partial class JournalRatingViewModel(JournalService journal, ILogg
 	[ObservableProperty]
 	public partial bool IsAvailable { get; set; }
 
+	/// <summary>Nixie 1.13 (clear): where this rating is kept (<see cref="KeptWhereFor"/>): the stars' tooltip and Narrator's help text.</summary>
+	[ObservableProperty]
+	public partial string KeptWhere { get; private set; } = "";
+
+	/// <summary>
+	/// Nixie 1.13 (clear; the 1.12 review's "the stars don't say where a rating is kept"): on Silo, a film's or a show's rating is Silo's and
+	/// a season's or an episode's stays on this PC; on Jellyfin every rating is the Journal's on this PC, sent to the server too only with
+	/// "Send my star ratings to Jellyfin" on. Each server's own name only (Silo's words never say Jellyfin).
+	/// </summary>
+	public static string KeptWhereFor(RatedItemKind kind, bool onSilo, bool sentToJellyfin) => onSilo
+		? ServerRatingsOf.Keeps(kind) ? "Kept on Silo." : "Kept on this PC: Silo keeps ratings of films and shows only."
+		: sentToJellyfin ? "Kept on this PC, in the Journal, and sent to the server." : "Kept on this PC, in the Journal.";
+
 	public RatedItem? Item => _item;
 
 	/// <summary>The save the latest change started (the control does not wait for it; the tests do).</summary>
@@ -46,11 +59,13 @@ public sealed partial class JournalRatingViewModel(JournalService journal, ILogg
 		var load = ++_loads;
 		var item = journal.CurrentProfile is null ? null : From(dto, films: journal.ServerRatings is not null); // 1.12 (silo, B4)
 		var value = 0;
+		var kept = "";
 		if (item is not null)
 		{
 			try
 			{
-				value = await Task.Run(() => journal.GetRating(item.Id));
+				(value, kept) = await Task.Run(() => (journal.GetRating(item.Id),
+					KeptWhereFor(item.Kind, journal.OnSilo, journal.Store.GetSettings().MirrorRatingToJellyfin))); // 1.13 (clear)
 			}
 			catch (JournalUnavailableException ex)
 			{
@@ -68,6 +83,7 @@ public sealed partial class JournalRatingViewModel(JournalService journal, ILogg
 		_loading = true;
 		Value = value;
 		_loading = false;
+		KeptWhere = item is null ? "" : kept;
 		IsAvailable = item is not null;
 	}
 

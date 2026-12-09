@@ -16,8 +16,8 @@ changed in each version is in [CHANGELOG.md](../CHANGELOG.md); every key is in [
   Appearance → Glass: **Automatic** (follows Windows' transparency, animation and high-contrast settings), **Full**,
   **Reduced** (no motion) or **Solid** (no translucency). One set of buttons (six kinds, two sizes) everywhere. The
   design and the research behind it: [docs/design/DESIGN.md](design/DESIGN.md).
-- **A top bar, no side rail.** Home, your libraries, Diary and the libraries you add are tabs in the window's one
-  bar, with search and the Account menu (where Settings is). A narrow window folds the tabs into one menu.
+- **A top bar, no side rail.** Home, your libraries and the libraries you add are tabs in the window's one
+  bar, with search and the Account menu (where Settings and the Journal are). A narrow window folds the tabs into one menu.
 - **Home, item pages and the player, redesigned.**
   - **Home:** a hero of up to five items new to you that never autoplays trailers, poster rows whose cards lift on
     hover, and a Continue watching row you can clean up (remove an item with Undo, or hide what you have not played
@@ -93,7 +93,8 @@ changed in each version is in [CHANGELOG.md](../CHANGELOG.md); every key is in [
   - **Big servers:** Nixie reads the whole library of a server at most once a day; other starts, and R, read only what
     changed (13 requests where it made about 200 on a server of 190,000 titles).
   - **Scrolling:** the Collections page moves a full step per wheel notch at any speed, and Page Down works.
-- **Discover** (1.7): **Settings → Look up lists online**, each source off until you turn it on. Award winners and
+- **Discover** (1.7): **Settings → Look up lists online**. 1.13: TMDb's names and Wikidata on from the start (said once
+  on Home, with Turn off); Trakt and TMDb trending off until you turn them on, there or on the Collections page. Award winners and
   finer genres from Wikidata, franchise names from TMDb, and what's trending on Trakt and TMDb, each matched to your
   libraries on this PC: an Awards row and Trending, Popular, Most anticipated and Box office rows on the Collections
   page, and "Trending on this server" on Home (1.8; it was "Trending in your library"). Each source has a "What is

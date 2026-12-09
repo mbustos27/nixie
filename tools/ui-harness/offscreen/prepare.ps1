@@ -77,6 +77,13 @@ function Initialize-HarnessSettings([string]$DataDir, [string]$BackendCommand, [
     # drive.ps1's NIXIE_UPDATE_API; a release package would ask GitHub, so verify-package never says it)
     $settings | Add-Member -NotePropertyName CheckForUpdates -NotePropertyValue $false -Force
     $settings | Add-Member -NotePropertyName CheckForUpdatesDefaultOn -NotePropertyValue $true -Force
+    # Nixie 1.13 (clear): TMDb's exports and Wikidata are on by default; a test run reads no outside list unless it says
+    # -Setting LookUpTmdbExports=true (a dev build then asks the fake server; a release package would ask the real hosts), and
+    # the once-only hints on Home (OnceHints) stay away so they move no page a run measures, unless it says -Setting HintsDone=false
+    $settings | Add-Member -NotePropertyName LookUpTmdbExports -NotePropertyValue $false -Force
+    $settings | Add-Member -NotePropertyName LookUpWikidata -NotePropertyValue $false -Force
+    $settings | Add-Member -NotePropertyName OutsideLookupsDefaultOn -NotePropertyValue $true -Force
+    $settings | Add-Member -NotePropertyName HintsDone -NotePropertyValue $true -Force
     foreach ($name in $parsedSettings.Keys) { $settings | Add-Member -NotePropertyName $name -NotePropertyValue $parsedSettings[$name] -Force }
     [IO.File]::WriteAllText($file, ($settings | ConvertTo-Json -Depth 20), [Text.UTF8Encoding]::new($false))
     $chosen = if ($settings.PSObject.Properties['MpvPlayerControls'] -and "$($settings.MpvPlayerControls)" -in @('Mpv', '0')) { 'Mpv' } else { 'FluentFin' }
