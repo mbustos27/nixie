@@ -142,9 +142,9 @@ public static class NixieTheme
 		Solid("GlassPanelStrongSolidBrush", C(p.ContainerHigh));
 		Solid("GlassOverlaySolidBrush", C(p.ContainerHigh));
 		Solid("GlassOverlayBrush", OverlayColor(p));
-		Solid("NixieAccentBrush", C(p.Accent));
-		Solid("NixieAccentFillBrush", C(p.AccentFill));
-		Solid("NixieAccentForegroundBrush", C(p.OnAccent));
+		// 1.13: the accent brushes are AccentTheme's (Settings > Appearance > Accent color): rewriting them here at a Glass change
+		// put the theme's own colour back over a chosen swatch. Glass.xaml has the palette's accent (NixiePalette.AccentDark,
+		// AccentLight) as their colours.
 		Solid("NixieDeepBrush", C(p.Background));
 		Solid("GlassTextPrimaryBrush", C(p.OnSurface));
 		Solid("GlassTextSecondaryBrush", C(p.Muted));

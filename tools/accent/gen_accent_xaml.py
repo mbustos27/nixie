@@ -1,0 +1,160 @@
+"""Nixie 1.13: writes ui/FluentFin/Styles/Accent.xaml from WinUI's generic.xaml and App.xaml's accent ramp.
+
+Accent.xaml holds WinUI's accent brushes as the app's own, so Settings > Appearance > Accent color (Services/AccentTheme.cs)
+can recolour them in place. Run it after a WinUI update (AccentXamlTests fails with "regenerate it" when generic.xaml has an
+accent brush Accent.xaml lacks):
+
+    python tools/accent/gen_accent_xaml.py <generic.xaml> [--check]
+
+<generic.xaml>: %USERPROFILE%/.nuget/packages/microsoft.windowsappsdk.winui/<version>/lib/native/Microsoft.UI/Themes/generic.xaml
+(the version the app restores: ui/FluentFin/obj/project.assets.json). --check compares instead of writing (exit 1 if they
+differ). Reads only those two files and writes only Accent.xaml.
+"""
+import re
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+APP_XAML = REPO / 'ui' / 'FluentFin' / 'App.xaml'
+OUT = REPO / 'ui' / 'FluentFin' / 'Styles' / 'Accent.xaml'
+RAMP_KEYS = ['SystemAccentColor', 'SystemAccentColorLight1', 'SystemAccentColorLight2', 'SystemAccentColorLight3',
+             'SystemAccentColorDark1', 'SystemAccentColorDark2', 'SystemAccentColorDark3']
+
+
+def theme_dictionary(text, name):
+    m = re.search(r'<ResourceDictionary x:Key="%s">(.*?)</ResourceDictionary>' % name, text, re.S)
+    if not m:
+        sys.exit(f'no "{name}" theme dictionary')
+    return m.group(1)
+
+
+def ramp(side):
+    body = theme_dictionary(APP_XAML.read_text(encoding='utf-8-sig'), side)
+    return {k: re.search(r'<Color x:Key="%s">(#[0-9A-Fa-f]{6})</Color>' % k, body).group(1) for k in RAMP_KEYS}
+
+
+def side(generic, generic_side, app_side):
+    body = theme_dictionary(generic, generic_side)
+    steps = ramp(app_side)
+    bases = []
+    for m in re.finditer(r'<SolidColorBrush x:Key="(\w+)"([^>]*)/>', body):
+        cm = re.search(r'Color="\{ThemeResource (SystemAccentColor\w*)\}"', m.group(2))
+        if cm:
+            om = re.search(r'Opacity="([\d.]+)"', m.group(2))
+            bases.append((m.group(1), steps[cm.group(1)], om.group(1) if om else None))
+    known = {k for k, _, _ in bases}
+    aliases = re.findall(r'<StaticResource x:Key="(\w+)" ResourceKey="(\w+)"', body)
+    chosen = []
+    changed = True
+    while changed:
+        changed = False
+        for k, r in aliases:
+            if r in known and k not in known:
+                known.add(k)
+                chosen.append((k, r))
+                changed = True
+    return bases, chosen
+
+
+def high_contrast(generic, keys):
+    body = theme_dictionary(generic, 'HighContrast')
+    entries = {}
+    for m in re.finditer(r'<(\w+) x:Key="(\w+)"[^>]*?(/>|>.*?</\1>)', body, re.S):
+        entries.setdefault(m.group(2), re.sub(r'\s+', ' ', m.group(0)))
+    need, seen, out = list(keys), set(), []
+    while need:
+        k = need.pop(0)
+        if k in seen:
+            continue
+        seen.add(k)
+        if k not in entries:
+            sys.exit(f'generic.xaml has no high contrast value for {k}')
+        # the two WinUI gives the accent ramp's SystemAccentColor: the system's highlight (never a colour of the theme's)
+        e = entries[k].replace('{ThemeResource SystemAccentColor}', '{ThemeResource SystemColorHighlightColor}')
+        out.append(e)
+        for r in re.findall(r'ResourceKey="(\w+)"', e) + re.findall(r'\{(?:Static|Theme)Resource (\w+)\}', e):
+            if not r.startswith('SystemColor'):
+                need.append(r)
+    brushes = [e for e in out if not e.startswith('<StaticResource')]
+    if any(not e.startswith('<SolidColorBrush') for e in brushes):
+        sys.exit('a high contrast value that is not a SolidColorBrush or an alias')
+    done = {re.search(r'x:Key="(\w+)"', e).group(1) for e in brushes}
+    pending = [e for e in out if e.startswith('<StaticResource')]
+    ordered = []
+    while pending:
+        ready = [e for e in pending if re.search(r'ResourceKey="(\w+)"', e).group(1) in done
+                 or re.search(r'ResourceKey="(\w+)"', e).group(1).startswith('SystemColor')]
+        if not ready:
+            sys.exit('high contrast aliases that name each other')
+        for e in ready:
+            ordered.append(e)
+            pending.remove(e)
+            done.add(re.search(r'x:Key="(\w+)"', e).group(1))
+    return brushes + ordered
+
+
+def main():
+    args = [a for a in sys.argv[1:] if not a.startswith('--')]
+    if len(args) != 1:
+        sys.exit(__doc__)
+    generic_path = Path(args[0])
+    generic = generic_path.read_text(encoding='utf-8')
+    version = re.search(r'microsoft\.windowsappsdk\.winui[\\/]+([\d.]+)', str(generic_path), re.I)
+    version = version.group(1) if version else '?'
+    sides = {'Dark': side(generic, 'Default', 'Dark'), 'Light': side(generic, 'Light', 'Light')}
+    keys = []
+    for bases, chosen in sides.values():
+        for k in [b[0] for b in bases] + [c[0] for c in chosen]:
+            if k not in keys:
+                keys.append(k)
+
+    lines = [
+        '<?xml version="1.0" encoding="utf-8" ?>',
+        '<!--',
+        "    Nixie 1.13: the accent of WinUI's own controls (toggle switches, links, combo boxes, sliders, check boxes, progress rings,",
+        "    selection), as brushes the app owns, so Settings > Appearance > Accent color can recolour them in place (AccentTheme). WinUI's",
+        f"    generic.xaml (Microsoft.WindowsAppSDK.WinUI {version}) fills each from a SystemAccentColor step through a brush of its own and",
+        "    aliases its control keys to those with StaticResource, which resolves inside generic.xaml: overriding the colours alone",
+        "    reaches no control already drawn, and writing a theme dictionary's entry at run time breaks RequestedTheme=\"Dark\" parts of",
+        "    a light window (GlassSolidInPlaceTests). So: every SolidColorBrush of generic.xaml's Dark (\"Default\") and Light dictionaries",
+        "    that takes its colour from a SystemAccentColor step, with that step's colour as App.xaml's ramp has it today (so the theme's",
+        "    own look is unchanged), and every control key that aliases one of them, aliased to ours. Merged in App.xaml right after",
+        "    XamlControlsResources, so the app's own dictionaries (merged after it) still win for any key they define.",
+        "    Its HighContrast dictionary is generic.xaml's own for the same keys (system colours; never recoloured), and it has no",
+        "    Default dictionary.",
+        "    Generated by tools/accent/gen_accent_xaml.py from generic.xaml; AccentXamlTests checks it against App.xaml's ramp.",
+        '-->',
+        '<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">',
+        '    <ResourceDictionary.ThemeDictionaries>',
+    ]
+    for name, (bases, chosen) in sides.items():
+        lines.append(f'        <ResourceDictionary x:Key="{name}">')
+        lines.append(f"            <!--  the brushes (each: the ramp step generic.xaml gives it, in {name})  -->")
+        for key, color, opacity in bases:
+            lines.append(f'            <SolidColorBrush x:Key="{key}" Color="{color}"' + (f' Opacity="{opacity}"' if opacity else '') + ' />')
+        lines.append('            <!--  the control keys that alias them  -->')
+        for k, r in chosen:
+            lines.append(f'            <StaticResource x:Key="{k}" ResourceKey="{r}" />')
+        lines.append('        </ResourceDictionary>')
+    lines += [
+        '        <!--',
+        "            high contrast: WinUI's own values (generic.xaml's HighContrast), so the system colours win here too; but for the two",
+        "            WinUI gives the accent ramp's SystemAccentColor, which are the highlight colour here (never a colour of the theme's)",
+        '        -->',
+        '        <ResourceDictionary x:Key="HighContrast">',
+    ]
+    lines += ['            ' + e for e in high_contrast(generic, keys)]
+    lines += ['        </ResourceDictionary>', '    </ResourceDictionary.ThemeDictionaries>', '</ResourceDictionary>']
+    text = '\r\n'.join(lines) + '\r\n'
+
+    if '--check' in sys.argv:
+        current = OUT.read_bytes().decode('utf-8-sig').replace('\r\n', '\n')
+        same = current == text.replace('\r\n', '\n')
+        print('Accent.xaml is up to date' if same else 'Accent.xaml differs: run without --check to regenerate it')
+        sys.exit(0 if same else 1)
+    OUT.write_bytes(text.encode('utf-8'))
+    print(f'wrote {OUT} ({len(keys)} keys, WinUI {version})')
+
+
+if __name__ == '__main__':
+    main()

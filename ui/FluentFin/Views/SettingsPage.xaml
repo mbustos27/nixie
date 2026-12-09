@@ -99,6 +99,27 @@
                             <ContentPresenter x:Name="ThemeOptions" Content="{x:Bind ThemePicker.OptionsBlock, Mode=OneWay}" />
                         </StackPanel>
                     </StackPanel>
+                    <!--
+                        Nixie 1.13: the accent colour beside the theme: the theme's own or one of eight swatches, applied at once (no reload)
+                        and saved on this PC for the theme shown (AccentTheme); each theme keeps its own. Shown with one theme too.
+                    -->
+                    <StackPanel
+                        x:Name="AccentSection"
+                        Margin="0,0,0,8"
+                        Spacing="6">
+                        <TextBlock
+                            Margin="1,0,0,0"
+                            AutomationProperties.HeadingLevel="Level3"
+                            Style="{StaticResource BodyTextBlockStyle}"
+                            Text="Accent color" />
+                        <TextBlock
+                            Margin="1,0,0,4"
+                            Foreground="{ThemeResource GlassTextSecondaryBrush}"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Text="{x:Bind AccentPicker.Description, Mode=OneWay}"
+                            TextWrapping="WrapWholeWords" />
+                        <controls:AccentPicker x:Name="AccentSwatches" ViewModel="{x:Bind AccentPicker}" />
+                    </StackPanel>
                     <ctk:SettingsCard
                         Description="{x:Bind ViewModel.SelectedGlass.Description, Mode=OneWay}"
                         Header="Glass"

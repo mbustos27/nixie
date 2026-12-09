@@ -532,6 +532,8 @@ public partial class App : Application
 			Services.UiTrail.Attach(MainWindow.Content);
 			GetService<INavigationService>().Navigated += (_, e) => Services.UiTrail.NotePage(e.SourcePageType);
 			NixieTheme.Attach();
+			// 1.13: Settings > Appearance > Accent color, the active layout theme's choice, before the first page; follows theme switches
+			AccentTheme.Attach(GetService<ThemeService>(), GetService<ILocalSettingsService>(), GetService<ILogger<App>>());
 			TitleTint.Attach();
 
 			// fluentfin-mpv (startup-perf, O5): no Flyleaf engine here; it starts with the first Flyleaf player (FlyleafEngine)
