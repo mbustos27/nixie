@@ -11,8 +11,8 @@
 #   pad     (F2) a gamepad's B and Y, on Movies: B closes a card's menu and the Account menu first, the page staying; Y puts the keyboard
 #           in the search box, B takes it back to the card it came from; typed into, the box's suggestions close on the first B and
 #           the keyboard goes back on the second; a search run, B goes back to Movies; B on a film's page goes back (right after it
-#           opened, the keyboard where the page put it); a held B goes back once; in the player B never leaves (its keys are its own:
-#           WinUI hands B to the page as Esc, the player's Esc);
+#           opened, the keyboard where the page put it); a held B goes back once; in the player B steps back one thing or, with the
+#           bars up and the keyboard on the player, leaves as its Back button (1.12.5: PlayerEscape.ForPad);
 #           Editorial: B closes a poster's details in place first.
 #   double  (the Cinematic bug hunt's F6) a quick double press (Enter or A, 60 or 200 ms apart) on Movies' card of the film opens its page,
 #           which stays, the keyboard on its Play, nothing played, one Back back to the card (not Editorial: its poster opens details in
@@ -468,7 +468,8 @@ switch ($kcCase) {
         $kcLib = Kc-OnLibrary
         Kc-Check 'a held B' 'a held B goes back once: Movies, not Home' ([bool]$kcPage -and $kcLib -and -not (Kc-OnHome)) ("page {0}; then {1}" -f [bool]$kcPage, $(if ($kcLib) { 'Movies' } elseif (Kc-OnHome) { 'Home (more than one Back)' } else { 'elsewhere' }))
 
-        # the player keeps its keys: B is its Esc there (WinUI hands B to the page as Esc), never Back
+        # the player: B steps back one thing at a time, then leaves as the player's Back button (1.12.5: the window stream's rule,
+        # PlayerEscape.ForPad, which replaced 1.12.2's "B is the player's Esc, never Back"; window-gamepad checks each step)
         $kcPage = Kc-FilmPage
         $kcPlay = Wait-Ui -Name 'Play' -Type 'Button' -Contains -Seconds 10
         if ($kcPlay) {
@@ -485,11 +486,25 @@ switch ($kcCase) {
             Start-Sleep -Milliseconds 2400
             $kcStops = @(Kc-Reports $kcBAt $kcStopKinds)
             if (-not $kcStill) { $kcStill = Kc-InPlayer }
-            Kc-Check 'the player' 'B in the player never leaves it (B is its Esc, as before): it plays on' ([bool]$kcGot -and $kcStill -and $kcStops.Count -eq 0) "started $([bool]$kcGot); still the player $kcStill; $($kcStops.Count) stop(s)"
+            # 1.12.5 (the release gate: Cinematic left the player here, Play having put the keyboard on the player, not the bars):
+            # with the keyboard on the bars B takes it off them (the player stays and plays on, no stop); with the bars up and the
+            # keyboard on the player B leaves to the film's page, one Stopped. Where Play leaves the keyboard is a theme's own, so
+            # either is right; a stop while staying, a second stop, or leaving to anywhere but the film's page is not
+            $kcOnFilm = $false
+            if (-not $kcStill) {
+                $kcOnFilm = [bool](Wait-Until { Kc-OnFilmPage } -Seconds 10 -PollMs 300)
+                [void](Wait-Until { @(Kc-Reports $kcBAt $kcStopKinds).Count } -Seconds 15 -PollMs 500)
+                Start-Sleep -Milliseconds 1500
+                $kcStops = @(Kc-Reports $kcBAt $kcStopKinds)
+            }
+            $kcB = if ($kcStill) { $kcStops.Count -eq 0 } else { $kcOnFilm -and $kcStops.Count -eq 1 }
+            Kc-Check 'the player' 'B in the player steps back or leaves as its Back button (PlayerEscape.ForPad): still in it, playing, no stop; or on the film''s page with one Stopped' ([bool]$kcGot -and $kcB) "started $([bool]$kcGot); still the player $kcStill; on the film's page $kcOnFilm; $($kcStops.Count) stop(s)"
             Shot 'clicks-pad-player'
-            Key $kcVk.BackKey
-            [void](Wait-Until { Kc-OnFilmPage } -Seconds 20 -PollMs 300)
-            [void](Wait-Until { @(Kc-Reports $kcBAt $kcStopKinds).Count } -Seconds 15 -PollMs 500)
+            if ($kcStill) {
+                Key $kcVk.BackKey
+                [void](Wait-Until { Kc-OnFilmPage } -Seconds 20 -PollMs 300)
+                [void](Wait-Until { @(Kc-Reports $kcBAt $kcStopKinds).Count } -Seconds 15 -PollMs 500)
+            }
         }
         else { Kc-Check 'the player' 'the film''s page has Play' $false '' }
     }
