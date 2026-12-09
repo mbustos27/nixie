@@ -1003,7 +1003,7 @@ public partial class VideoPlayerViewModel
 	/// fluentfin-mpv player controls: the controls for this page's playback. They send through the page's generation (a
 	/// newer page's backend is never driven by an old page's controls); full screen, Escape and back are the page's.
 	/// </summary>
-	private MpvControlsViewModel CreateMpvControls(long generation) => new((command, args) => SendMpv(generation, command, args))
+	private MpvControlsViewModel CreateMpvControls(long generation) => ApplyHabits(new((command, args) => SendMpv(generation, command, args))
 	{
 		// Settings > Playback: the same wheel, step and Skip button as FluentFin's own players
 		WheelChangesVolume = settings.MouseWheelVolume,
@@ -1041,7 +1041,35 @@ public partial class VideoPlayerViewModel
 				logger.LogInformation("Back from the player controls: nothing to go back to");
 			}
 		},
-	};
+	});
+
+	/// <summary>
+	/// Nixie 1.13 habits: Settings &gt; Playback's "In the player" switches on the new controls (each on when nothing is kept), and
+	/// the ones turned off said once in the log, so a report of "a click doesn't pause" or "the bars never hide" shows the switch.
+	/// </summary>
+	private MpvControlsViewModel ApplyHabits(MpvControlsViewModel controls)
+	{
+		var habits = settings.PlayerHabits ?? Core.Settings.PlayerHabits.Default;
+		controls.DoubleClickFullScreen = habits.DoubleClickFullScreen;
+		controls.ClickPauses = habits.ClickPauses;
+		controls.AutoHide = habits.HideControls;
+		controls.HideDelay = habits.HideAfter;
+		controls.HideCursorWithControls = habits.HideCursor;
+		var off = new[]
+		{
+			habits.DoubleClickFullScreen ? null : "double-click for full screen",
+			habits.ClickPauses ? null : "click to pause",
+			settings.MouseWheelVolume ? null : "the wheel for the volume",
+			habits.HideControls ? null : "the bars hiding by themselves",
+			habits.HideCursor ? null : "the pointer hiding with the bars",
+		}.OfType<string>().ToList();
+		if (off.Count > 0 || habits.HideControlsAfterSeconds != Core.Settings.PlayerHabits.DefaultHideSeconds)
+		{
+			logger.LogInformation("[player] habits: {Off}; the bars wait {Seconds} s", off.Count > 0 ? "off: " + string.Join(", ", off) : "all on", habits.HideControlsAfterSeconds);
+		}
+
+		return controls;
+	}
 
 	// ---- 1.10 silo (B3): Silo's own markers ----
 

@@ -126,6 +126,13 @@ changed in each version is in [CHANGELOG.md](../CHANGELOG.md); every key is in [
   full screen, and auto-hide. This mode needs libmpv: the release includes it, and a source build needs it in
   `vendor\libmpv` (see `vendor/libmpv/VENDORED.md`). When libmpv cannot load, Nixie falls back to mpv's controls and
   says so.
+  - **Settings → Playback → In the player** (1.13) has a switch for each thing these controls do by themselves, all on
+    by default: a double click on the video for full screen (off, it counts as one click), a click on the video to
+    pause or play (off, it only shows the controls), the mouse wheel for the volume (the one switch that also reaches
+    Windows Media Player), the controls hiding while playing (after 2, 3, 5 or 10 seconds; off, they stay on screen: the
+    gamepad's B hides them only once the D-pad has moved onto them, and otherwise does what it always does, leaving full
+    screen and then the player) and the mouse pointer hiding with them. F, Space, K, the arrows and the buttons work
+    either way.
 - **A TV journal.** A Serializd-style diary of what you watched, kept locally in SQLite, one journal per server and
   user.
   - Episodes are logged automatically when they're watched to the end, and synced from Jellyfin's played state (with

@@ -16,6 +16,14 @@
   background. Text you select is highlighted in a deeper shade of the color, so the white text on it stays clear. With
   a Windows contrast theme on, Nixie uses Windows' colors, as before.
 
+**Playing**
+
+- **The player's habits can be turned off.** Settings > Playback > In the player has a switch for each thing the player
+  does by itself: a double click for full screen, a click on the video to pause or play, the mouse wheel for the volume,
+  the controls hiding while a video plays (after 2, 3, 5 or 10 seconds) and the mouse pointer hiding with them. All are
+  on, as before, until you turn one off. With double click off, a double click counts as one click; with the controls'
+  hiding off, they stay on screen. F, Space, K, the arrows and the buttons work either way.
+
 **Browsing**
 
 - **Cinematic follows the arrow keys and keeps its place.** The arrow keys move between the buttons on Home's big
