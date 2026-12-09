@@ -260,6 +260,25 @@ Command details:
   subtitle language. Mute, speed, the
   delays, the zoom and the stats panel are not kept. On Silo the same, through the same
   PlaybackInfo indices (§7).
+  <!-- 1.13 silo2 -->
+  **On Silo, a show's audio follows the profile (1.13).** With `connect.server.kind` `"silo"`, a show's
+  kept audio is also kept on Silo, per show and per profile, so it follows the profile to its other
+  devices (Silo's `audio-prefs`; §7's `get_audio_pref` and `set_audio_pref`). Per show only: the
+  subtitles, and any library-wide language, stay on this PC.
+  - **Reading it.** The first item of a `play` that is an episode, while `remember_audio_track` is on,
+    asks `get_audio_pref` for its show (`timeoutMs` 3000) before the kept choices are applied. Its
+    answer is matched as a kept audio is: the `trackSignature`'s language (else `audioLanguage`), its
+    title and codec, and `audioTrackIndex` as the position among the item's audio streams. A language
+    matches in any of its forms: "ja", "jpn" and "ja-JP" are one, "pt-BR" and "por" are one (Silo keeps
+    the two-letter form; a stream's tag is mostly three letters). The newer of Silo's (`updatedAt`) and
+    this PC's keep is tried first; equal, this PC's. One that matches none of the item's audio streams
+    gives way to the other. No answer, a failure or a timeout: this PC's keep alone, as before.
+    Nothing is asked on a restart, a retry or a later item.
+  - **Writing it.** An audio pick kept for a show (above) is then sent as `set_audio_pref` once, off the
+    command's thread, after this PC's keep, through one sender: one write at a time, and a show's pick
+    made while one is in flight replaces any not sent yet, so the last pick lands last. A failure is
+    logged (op and code) and not retried; this PC's keep stays the fallback.
+  <!-- end 1.13 silo2 -->
 <!-- end 1.12.3 play -->
 
 `connect` args:
@@ -630,6 +649,19 @@ its skip rules are the same on both kinds.
 | `get_user_settings` | `{}` | `DisplayPreferencesDto` | from this PC |
 | `get_ancestors` | `{"itemId"}` | `BaseItemDto[]` | from the item's library |
 | `close_transcode` | `{"playSessionId"}` | `null` | answered at once: the stop ends it |
+| `get_audio_pref` | `{"seriesId"}` | `{"audioLanguage", "audioTrackIndex", "trackSignature"?, "updatedAt"?}`, or `null` when Silo keeps none for the show | `audio-prefs/{series_id}` GET (a 404 is `null`); 1.13 |
+| `set_audio_pref` | `{"seriesId", "audioLanguage", "audioTrackIndex", "trackSignature"?}` | `null` | `audio-prefs/{series_id}` PUT; 1.13 |
+
+<!-- 1.13 silo2 -->
+**The show's audio (1.13; §4, "Kept track choices"):** `audioLanguage` is a string, `""` for none (the
+track's language as the item's streams name it). `audioTrackIndex` is the track's position among the
+item's audio streams (0-based), or -1 for none. `trackSignature` is `{"language"?, "title"?, "codec"?,
+"default"?}`: the track's language and display title as the item's streams have them, its codec, and
+whether it was the default; strings of at most 200 characters and a bool, nothing else. `updatedAt` is
+the time Silo kept it, in whole seconds since 1970 (UTC), or `null` when Silo doesn't say. A UI
+answers `unknown_op` when it has no native session for them; a backend that gets any failure keeps
+using this PC's keep.
+<!-- end 1.13 silo2 -->
 
 **`get_play_info`'s answer** has one `MediaSources` entry, and its `PlaySessionId` is Silo's `session_id`. Its
 `TranscodingUrl` is the plan's stream URL, absolute and as Silo gave it, with its own signed reference (`st`). The

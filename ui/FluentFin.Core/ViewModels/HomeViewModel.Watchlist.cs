@@ -40,7 +40,7 @@ public partial class HomeViewModel
 	private bool _watchlistWhole = true; // 1.12 review (Minor): the row's read was the whole list (else See all reads the rest)
 	private int _watchlistAsking;
 
-	partial void OnWatchlistItemsChanged(ObservableCollection<BaseItemViewModel> value) => HasWatchlistItems = value.Count > 0;
+	partial void OnWatchlistItemsChanged(ObservableCollection<BaseItemViewModel> value) => HasWatchlistItems = value.Count > 0 && !SiloHides(HomeRowKey.Watchlist); // 1.13 (silo2, #18)
 
 	/// <summary>The row's See all: every title of the list read (up to <see cref="SiloClient.WatchlistMost"/>), newest first, without those taken off since.</summary>
 	public IReadOnlyList<BaseItemViewModel> WatchlistSeeAll()
@@ -82,7 +82,7 @@ public partial class HomeViewModel
 			WatchlistItems = [.. shown.Select(BaseItemViewModel.FromDto)];
 		}
 
-		HasWatchlistItems = WatchlistItems.Count > 0;
+		HasWatchlistItems = WatchlistItems.Count > 0 && !SiloHides(HomeRowKey.Watchlist); // 1.13 (silo2, #18): unless the profile hid it on Silo
 	}
 
 	/// <summary>Reads the row (none on Jellyfin: the saved row, which only a Silo sign-in has, stays as it is); a failed read keeps what shows.</summary>
@@ -125,28 +125,35 @@ public partial class HomeViewModel
 	{
 		Watchlists.Changed
 			.ObserveOn(RxSchedulers.MainThreadScheduler)
-			.Subscribe(changed =>
-			{
-				if (Watchlists.Of(JellyfinClient) is not { } list)
-				{
-					return;
-				}
-
-				foreach (var card in WatchlistItems.Where(x => x.Dto.Id is { } id && changed.Contains(id) && list.OnWatchlist(id) != true).ToList())
-				{
-					WatchlistItems.Remove(card);
-				}
-
-				// off the list now: put on again later, it's read again
-				_watchlistRead.ExceptWith(changed.Where(id => list.OnWatchlist(id) != true));
-
-				HasWatchlistItems = WatchlistItems.Count > 0;
-				if (changed.Any(id => list.OnWatchlist(id) == true && !_watchlistRead.Contains(id)))
-				{
-					_ = AskWatchlistAgain();
-				}
-			})
+			.Subscribe(WatchlistChanged)
 			.DisposeWith(_disposable);
+	}
+
+	/// <summary>
+	/// The marks of <paramref name="changed"/> changed: a title off the watchlist leaves the row; one onto it reads the row again.
+	/// 1.13 (the silo2 review's Major 2): the row is walked as a copy, so a change to it meanwhile (a read again landing) never
+	/// stops the walk with "Collection was modified".
+	/// </summary>
+	internal void WatchlistChanged(IReadOnlyCollection<Guid> changed)
+	{
+		if (Watchlists.Of(JellyfinClient) is not { } list)
+		{
+			return;
+		}
+
+		foreach (var card in WatchlistItems.ToArray().Where(x => x.Dto.Id is { } id && changed.Contains(id) && list.OnWatchlist(id) != true).ToList())
+		{
+			WatchlistItems.Remove(card);
+		}
+
+		// off the list now: put on again later, it's read again
+		_watchlistRead.ExceptWith(changed.Where(id => list.OnWatchlist(id) != true));
+
+		HasWatchlistItems = WatchlistItems.Count > 0 && !SiloHides(HomeRowKey.Watchlist); // 1.13 (silo2, #18)
+		if (changed.Any(id => list.OnWatchlist(id) == true && !_watchlistRead.Contains(id)))
+		{
+			_ = AskWatchlistAgain();
+		}
 	}
 
 	// one read again at a time (a burst of adds is one read)

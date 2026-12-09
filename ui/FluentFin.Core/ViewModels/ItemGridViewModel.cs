@@ -19,6 +19,24 @@ public sealed record ItemGridRequest(string Title, IReadOnlyList<BaseItemViewMod
 	/// since goes (the watchlist's: one taken off its page). None: everything.
 	/// </summary>
 	public Func<BaseItemViewModel, bool>? Shows { get; init; }
+
+	/// <summary>1.13 (silo2, #14): the grid that shows the request, each time one does (Back makes it again): a page's own actions on its cards.</summary>
+	public Action<ItemGridViewModel>? Opened { get; init; }
+
+	/// <summary>1.13 (silo2, #14): the line while <see cref="Rest"/> reads a grid that opens empty; none: no line.</summary>
+	public string? LoadingText { get; init; }
+
+	/// <summary>1.13 (silo2, #14): the line when the grid has nothing (none: no line).</summary>
+	public string? EmptyText { get; init; }
+
+	/// <summary>1.13 (silo2, #14): the line when <see cref="Rest"/> couldn't be read and the grid has nothing (none: <see cref="EmptyText"/>).</summary>
+	public string? FailedText { get; init; }
+
+	/// <summary>
+	/// 1.13 (silo2, #14): a page of its own, opened from the account menu (the watch history), not a row's See all: the top bar lights
+	/// nothing over it (<see cref="TopTabs.MarkFor"/>), as no section holds it.
+	/// </summary>
+	public bool OwnPage { get; init; }
 }
 
 /// <summary>
@@ -32,6 +50,24 @@ public partial class ItemGridViewModel(IJellyfinClient jellyfinClient) : Observa
 	[ObservableProperty]
 	public partial string Title { get; set; } = "";
 
+	/// <summary>1.13 (silo2, #14): the line under the title of a grid with no cards (reading, nothing, or not read); null: none.</summary>
+	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(HasNote))]
+	public partial string? Note { get; set; }
+
+	public bool HasNote => !string.IsNullOrEmpty(Note);
+
+	private ItemGridRequest? _request;
+	private bool _restFailed;
+
+	/// <summary>1.13 (silo2, #14): a card left the grid (a removal): the line says when none is left.</summary>
+	public void ItemsChanged() => Note = NoteNow(reading: false);
+
+	private string? NoteNow(bool reading) => Items.Count > 0 || _request is not { } request ? null
+		: reading ? request.LoadingText
+		: _restFailed ? request.FailedText ?? request.EmptyText
+		: request.EmptyText;
+
 	public ObservableCollection<BaseItemViewModel> Items { get; } = [];
 
 	public Task OnNavigatedTo(object parameter)
@@ -40,12 +76,15 @@ public partial class ItemGridViewModel(IJellyfinClient jellyfinClient) : Observa
 		{
 			_request = request;
 			Title = request.Title;
+			_restFailed = false;
 			Items.Clear();
 			foreach (var item in request.Items.Where(x => request.Shows?.Invoke(x) != false))
 			{
 				Items.Add(item);
 			}
 
+			request.Opened?.Invoke(this); // 1.13 (silo2, #14)
+			Note = NoteNow(reading: request.Rest is not null);
 			if (request.Rest is { } rest)
 			{
 				_restCancel?.Cancel();
@@ -100,8 +139,15 @@ public partial class ItemGridViewModel(IJellyfinClient jellyfinClient) : Observa
 			return;
 		}
 
-		if (all is null || cancellationToken.IsCancellationRequested)
+		if (cancellationToken.IsCancellationRequested)
 		{
+			return;
+		}
+
+		if (all is null)
+		{
+			_restFailed = true;
+			Note = NoteNow(reading: false); // 1.13 (silo2, #14): a grid with nothing says why
 			return;
 		}
 
@@ -119,6 +165,7 @@ public partial class ItemGridViewModel(IJellyfinClient jellyfinClient) : Observa
 			added++;
 		}
 
+		Note = NoteNow(reading: false); // 1.13 (silo2, #14); the rest kept for Back (F5) too
 		return added;
 	}
 
@@ -129,8 +176,6 @@ public partial class ItemGridViewModel(IJellyfinClient jellyfinClient) : Observa
 	private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ItemGridRequest, Place> s_places = new();
 
 	private sealed record Place(Guid User, Guid? Item, double Offset);
-
-	private ItemGridRequest? _request;
 
 	/// <summary>The user leaves the grid for an item: the card they were on and how far down the grid was, kept for Back.</summary>
 	public void LeftAt(BaseItemViewModel? item, double offset)

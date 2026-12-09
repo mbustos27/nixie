@@ -63,6 +63,23 @@
 
 - **Find a setting.** A box at the top of Settings shows only the settings that have the words you type.
 
+**On Silo**
+
+- **Silo's Watch tonight, Popular and Recently added are rows on Home,** marked "From Silo", with See all. Where your
+  profile has a favorites row on Silo, Home shows "Your favorites" too.
+- **Home follows your profile's layout on Silo.** Rows you hid in Silo's own app stay hidden in Nixie (the watchlist,
+  and "New in" a library of that kind), and Silo's rows come in the order you set there. Show them again in Silo and
+  they come back.
+- **Not interested is offered as soon as a title's card is shown,** from Silo's own mark, and a title you mark leaves
+  Silo's rows at once. It also leaves Made by Nixie and Because you watched, as before.
+- **Watch history.** The account menu has Watch history: what you watched on Silo, on any device, newest first. Each
+  card's menu can remove it from your history; Nixie asks first, since Silo can't undo it.
+- **A show's audio follows your profile on Silo.** With "Remember audio track" on, the audio you pick for a show is
+  kept on Silo too, per show, so it starts in that language on your other devices, and theirs reaches you here. The
+  newer choice wins; this PC's copy still works when Silo can't be reached.
+- **A title Silo won't open for this profile says why.** On a profile with age or rating limits, a title it can't see
+  says it may be above the profile's limits, instead of only that it couldn't load.
+
 ## 1.12.5
 
 A fix release: the player in a window, matching player buttons, choices kept across restarts, rows that keep their cards

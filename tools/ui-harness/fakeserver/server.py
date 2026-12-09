@@ -262,6 +262,15 @@ SILO_DEFAULTS = {
     # 1.12 (silo, B4): the profile's ratings (/api/v2/ratings, silonative.py): on | down (503 on every ratings route, as a Silo that
     # can't answer)
     "native_ratings": "on",
+    # 1.13 (silo2, silonative_more.py): Watch tonight, Popular and Recently added: on | off (404) | empty | down (503); the profile's Home
+    # layout: "" (the server's, silonative_seasonal) or a comma list of section_type[:media_scope][!] (! hidden), in order; the watch
+    # history: on | down (503 on the read) | refuse (403 on the remove); a show's kept audio: on | down; the household's title standings:
+    # available | disabled
+    "native_shelves": "on",
+    "native_sections": "",
+    "native_history": "on",
+    "native_audio_prefs": "on",
+    "native_allowances": "available",
     # 1.10 (silo, B3): Silo's markers on the silo-native profile (silonative.py): episodes | intro | none (the QA server's, no detection),
     # and who may write them: the account's role (user | admin: an admin may on the primary profile) and its permissions (marker_edit)
     "native_markers": "episodes",
