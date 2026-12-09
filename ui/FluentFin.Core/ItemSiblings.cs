@@ -2,27 +2,76 @@ using Jellyfin.Sdk.Generated.Models;
 
 namespace FluentFin.Core;
 
-/// <summary>One season in the season page's picker: <see cref="IsCurrent"/> is the season being shown.</summary>
-public sealed record SeasonPill(BaseItemDto Dto, bool IsCurrent)
+/// <summary>
+/// One season in the season page's picker: <see cref="IsCurrent"/> is the season being shown. Nixie 1.13 (qol #27): with how much of it
+/// is watched (<see cref="Watched"/> of <see cref="Total"/>, 0 of 0 while the series' episodes are not in), shown on the pill.
+/// </summary>
+public sealed record SeasonPill(BaseItemDto Dto, bool IsCurrent, int Watched = 0, int Total = 0)
 {
 	public string Name => string.IsNullOrWhiteSpace(Dto.Name) ? $"Season {Dto.IndexNumber}" : Dto.Name;
 
-	/// <summary>What Narrator reads: the season, and that it is the one on screen.</summary>
-	public string AutomationName => IsCurrent ? $"{Name}, current season" : Name;
+	/// <summary>Nixie 1.13 (qol #27): "2 of 8 watched"; "" while the count isn't known.</summary>
+	public string Progress => Total > 0 ? $"{Watched} of {Total} watched" : "";
+
+	/// <summary>Nixie 1.13 (qol #27): "2 of 8", for a pill with little room (Drive-in's tubes); "" while not known.</summary>
+	public string ShortProgress => Total > 0 ? $"{Watched} of {Total}" : "";
+
+	public bool HasProgress => Total > 0;
+
+	/// <summary>How much is watched, 0 to 1.</summary>
+	public double Fraction => Total > 0 ? Math.Clamp((double)Watched / Total, 0, 1) : 0;
+
+	/// <summary>What Narrator reads: the season, that it is the one on screen, and how much of it is watched (1.13).</summary>
+	public string AutomationName => (IsCurrent ? $"{Name}, current season" : Name) + (Total > 0 ? $", {Progress}" : "");
+
+	/// <summary>Nixie 1.13 (qol #27): the pill's tooltip: "Season 2: 2 of 8 watched".</summary>
+	public string ToolTip => Total > 0 ? $"{Name}: {Progress}" : Name;
 }
 
 /// <summary>Seaglass: the other seasons of a series and the episode after this one, for the season and episode pages.</summary>
 public static class ItemSiblings
 {
-	/// <summary>The series' seasons in order as pills; empty when there is only one (nothing to pick).</summary>
-	public static List<SeasonPill> SeasonPills(IEnumerable<BaseItemDto>? seasons, Guid current)
+	/// <summary>
+	/// The series' seasons in order as pills; empty when there is only one (nothing to pick). Nixie 1.13 (qol #27): each with how
+	/// many of its episodes are watched, from the series' <paramref name="episodes"/> the page already keeps (Play's label reads
+	/// them; nothing more is asked of the server), else from the season's own counts when the server sent them.
+	/// </summary>
+	public static List<SeasonPill> SeasonPills(IEnumerable<BaseItemDto>? seasons, Guid current, IReadOnlyList<BaseItemDto>? episodes = null)
 	{
 		var ordered = (seasons ?? []).Where(s => s.Type == BaseItemDto_Type.Season)
 			.OrderBy(s => s.IndexNumber ?? int.MaxValue)
 			.ThenBy(s => s.Name, StringComparer.OrdinalIgnoreCase)
 			.ToList();
-		return ordered.Count < 2 ? [] : [.. ordered.Select(s => new SeasonPill(s, s.Id == current))];
+		if (ordered.Count < 2)
+		{
+			return [];
+		}
+
+		var bySeason = (episodes ?? []).Where(e => e.SeasonId is not null).GroupBy(e => e.SeasonId!.Value).ToDictionary(g => g.Key, g => g.ToList());
+		return [.. ordered.Select(s =>
+		{
+			var (watched, total) = Counts(s, bySeason);
+			return new SeasonPill(s, s.Id == current, watched, total);
+		})];
 	}
+
+	/// <summary>Nixie 1.13 (qol #27): how many of a season's episodes are watched, of how many; (0, 0) when not known.</summary>
+	public static (int Watched, int Total) Counts(BaseItemDto season, IReadOnlyDictionary<Guid, List<BaseItemDto>> episodesBySeason)
+	{
+		if (season.Id is { } id && episodesBySeason.TryGetValue(id, out var own) && own.Count > 0)
+		{
+			return (own.Count(e => e.UserData?.Played == true), own.Count);
+		}
+
+		return season.ChildCount is > 0 and var total && season.UserData?.UnplayedItemCount is { } unplayed
+			? (Math.Clamp(total - unplayed, 0, total), total)
+			: (0, 0);
+	}
+
+	/// <summary>Nixie 1.13 (qol #27): whether two lists of pills show the same (a list made again only to say the same is not shown again).</summary>
+	public static bool SameShown(IReadOnlyList<SeasonPill> shown, IReadOnlyList<SeasonPill> fresh) =>
+		shown.Count == fresh.Count && shown.Zip(fresh).All(x => x.First.Dto.Id == x.Second.Dto.Id && x.First.IsCurrent == x.Second.IsCurrent
+			&& x.First.Watched == x.Second.Watched && x.First.Total == x.Second.Total && x.First.Name == x.Second.Name);
 
 	/// <summary>
 	/// Nixie 1.4.1: the seasons either side of <paramref name="current"/> in the pills' order (the one before, the one after),

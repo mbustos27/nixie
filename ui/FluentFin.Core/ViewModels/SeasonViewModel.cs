@@ -225,7 +225,31 @@ public partial class SeasonViewModel(IJellyfinClient jellyfinClient, SeriesEpiso
 			return; // Nixie 1.5: the page's season could not be loaded meanwhile (it shows only the message)
 		}
 
-		SeasonPills = ItemSiblings.SeasonPills(response?.Items, id);
+		_pillSeasons = response?.Items;
+		SeasonPills = ItemSiblings.SeasonPills(_pillSeasons, id, _counted); // 1.13 (qol #27): with their counts
+	}
+
+	// ---- Nixie 1.13 (qol #27): "2 of 8 watched" on each season's pill, from the series' episodes Play's label reads --------------------
+
+	/// <summary>The series' seasons the pills were made from; null until in.</summary>
+	private IReadOnlyList<BaseItemDto>? _pillSeasons;
+
+	/// <summary>The series' episodes the pills count from; null until in.</summary>
+	private IReadOnlyList<BaseItemDto>? _counted;
+
+	/// <summary>The episodes came (or changed): the pills say how much of each season is watched; made again only when that differs.</summary>
+	private void CountSeasons(IReadOnlyList<BaseItemDto>? episodes)
+	{
+		if (episodes is null)
+		{
+			return;
+		}
+
+		_counted = episodes;
+		if (Dto?.Id is { } id && _pillSeasons is not null && ItemSiblings.SeasonPills(_pillSeasons, id, episodes) is { } fresh && !ItemSiblings.SameShown(SeasonPills, fresh))
+		{
+			SeasonPills = fresh;
+		}
 	}
 
 
@@ -247,6 +271,7 @@ public partial class SeasonViewModel(IJellyfinClient jellyfinClient, SeriesEpiso
 		if (_play.Is(ticket) && Dto?.Id == seasonId)
 		{
 			PlayTarget = ItemPlay.For(Dto, episodes);
+			CountSeasons(episodes);
 		}
 	}
 

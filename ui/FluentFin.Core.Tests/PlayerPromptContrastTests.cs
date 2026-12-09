@@ -187,7 +187,7 @@ public sealed class PlayerPromptContrastTests
 		Assert.Equal("{x:Bind Controls.NextPromptName, Mode=OneWay}", (string?)pill.Attribute(XName.Get("AutomationProperties.Name")));
 		// the title is in the name and the tooltip, not a second line (the 69 px card); a leading skip-next icon
 		Assert.DoesNotContain(pill.Descendants(), e => ((string?)e.Attribute("Text"))?.Contains("NextItemTitle", StringComparison.Ordinal) == true);
-		Assert.Equal("{x:Bind NextHint(Controls.NextToolTip), Mode=OneWay}", (string?)pill.Attribute(XName.Get("ToolTipService.ToolTip")));
+		Assert.Equal("{x:Bind NextHint(Controls.NextToolTip, Controls.IsCountingDown), Mode=OneWay}", (string?)pill.Attribute(XName.Get("ToolTipService.ToolTip")));
 		var parts = pill.Descendants().Where(e => e.Name == Presentation + "FontIcon" || (string?)e.Attribute(Xaml + "Name") == "NextPillText").ToList();
 		Assert.Equal(Presentation + "FontIcon", parts[0].Name);
 		Assert.Equal("E893", ((int)((string)parts[0].Attribute("Glyph")!)[0]).ToString("X4", CultureInfo.InvariantCulture));

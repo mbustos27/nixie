@@ -49,7 +49,8 @@ public sealed partial class CinematicSeasonPage : Page
 	private void ShowTabs()
 	{
 		var pills = ViewModel.SeasonPills ?? [];
-		SeasonTabs.SetTabs([.. pills.Select(p => new CinematicTab(p.Name, p.AutomationName, p.IsCurrent, p.Dto))]);
+		// Nixie 1.13 (qol #8, #27): each season's tab says how much of it is watched, and has its own menu (Mark as watched)
+		SeasonTabs.SetTabs([.. pills.Select(p => new CinematicTab(p.Name, p.AutomationName, p.IsCurrent, p.Dto, p.ToolTip, FluentFin.Converters.JellyfinFlyoutConverter.SeasonMenu(p.Dto)))]);
 		SeasonTabs.Visibility = pills.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 	}
 

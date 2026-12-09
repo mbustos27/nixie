@@ -100,6 +100,21 @@ public partial class JellyfinFlyoutConverter : IValueConverter
 		more.Visibility = menu is null ? Visibility.Collapsed : Visibility.Visible;
 	}
 
+	/// <summary>
+	/// Nixie 1.13 (qol #8): a season pill's (tube's, tab's, line's) own menu, by a right click, the menu key, Shift+F10 or a gamepad's
+	/// Menu: Mark as watched or unwatched for the whole season (with its Undo, ItemUserData), and the favorite. No Play: the pill
+	/// shows the season. Null when there is nothing in it.
+	/// </summary>
+	public static FlyoutBase? SeasonMenu(BaseItemDto? dto) =>
+		dto is null ? null : new JellyfinFlyoutConverter { IncludePlay = false, IncludeToggles = true }.Convert(dto, typeof(object), null!, "") as FlyoutBase;
+
+	/// <summary>
+	/// Nixie 1.13 (qol #8): a card's menu (Play, Mark as watched, the favorite, ...) for a control that isn't a card (a library's list
+	/// row), so every title has the same menu wherever it shows.
+	/// </summary>
+	public static FlyoutBase? CardMenu(BaseItemDto? dto) =>
+		dto is null ? null : new JellyfinFlyoutConverter { IncludePlay = true, IncludeToggles = true }.Convert(dto, typeof(object), null!, "") as FlyoutBase;
+
 	/// <summary>Whether an item page's More options has anything in it (no Play, no toggles) for the user signed in.</summary>
 	public static bool PageMenuHasItems(BaseItemDto? dto) => dto is not null && Groups(dto, includePlay: false, includeToggles: false).Count > 0;
 
