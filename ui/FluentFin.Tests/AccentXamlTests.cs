@@ -135,13 +135,13 @@ public sealed class AccentXamlTests
 	[Theory]
 	[InlineData("Dark")]
 	[InlineData("Light")]
-	public void Every_alias_of_Accent_xaml_resolves_to_a_brush_of_its_own_side(string side)
+	public void Every_key_of_Accent_xaml_is_a_brush_of_its_own_never_an_alias(string side)
 	{
+		// an alias (StaticResource) in a theme dictionary resolves against the theme shown when it is first read: the other
+		// side's came out in this side's colours (1.13's log: Light's HyperlinkForegroundPointerOver was the dark pink)
 		var entries = ThemeDictionary(Xaml("Styles", "Accent.xaml"), side).Elements().ToArray();
-		var keys = entries.Select(e => Key(e) ?? "").ToHashSet();
-		var aliases = entries.Where(e => e.Name.LocalName == "StaticResource").ToArray();
-		Assert.True(aliases.Length >= 60, $"{aliases.Length} aliases");
-		Assert.All(aliases, a => Assert.Contains((string?)a.Attribute("ResourceKey") ?? "?", keys));
+		Assert.True(entries.Length >= 100, $"{entries.Length} keys");
+		Assert.All(entries, e => Assert.Equal("SolidColorBrush", e.Name.LocalName));
 	}
 
 	[Theory]
@@ -154,37 +154,41 @@ public sealed class AccentXamlTests
 		var ramp = Ramp(side);
 		var ours = ThemeDictionary(Xaml("Styles", "Accent.xaml"), side).Elements().ToDictionary(e => Key(e)!);
 
-		var bases = new HashSet<string>();
+		// WinUI's brushes in a ramp step: (colour, opacity) each
+		var want = new Dictionary<string, (string Colour, string? Opacity)>();
 		foreach (Match m in Regex.Matches(dictionary, @"<SolidColorBrush x:Key=""(\w+)""([^>]*)/>"))
 		{
-			if (Regex.Match(m.Groups[2].Value, @"Color=""\{ThemeResource (SystemAccentColor\w*)\}""") is not { Success: true } step)
+			if (Regex.Match(m.Groups[2].Value, @"Color=""\{ThemeResource (SystemAccentColor\w*)\}""") is { Success: true } step)
 			{
-				continue;
+				var opacity = Regex.Match(m.Groups[2].Value, @"Opacity=""([\d.]+)""");
+				want.TryAdd(m.Groups[1].Value, (ramp[step.Groups[1].Value], opacity.Success ? opacity.Groups[1].Value : null));
 			}
-
-			var key = m.Groups[1].Value;
-			bases.Add(key);
-			Assert.True(ours.TryGetValue(key, out var brush), $"WinUI's {key} ({step.Groups[1].Value}) is not in Accent.xaml: regenerate it");
-			Assert.Equal(ramp[step.Groups[1].Value], Hex6((string?)brush.Attribute("Color")));
-			var opacity = Regex.Match(m.Groups[2].Value, @"Opacity=""([\d.]+)""");
-			Assert.Equal(opacity.Success ? opacity.Groups[1].Value : null, (string?)brush.Attribute("Opacity"));
 		}
 
-		Assert.NotEmpty(bases);
+		Assert.NotEmpty(want);
+
+		// and every control key that aliases one, at any depth: the same colour and opacity
 		var aliases = Regex.Matches(dictionary, @"<StaticResource x:Key=""(\w+)"" ResourceKey=""(\w+)""").Select(m => (Key: m.Groups[1].Value, To: m.Groups[2].Value)).ToArray();
-		var reached = new HashSet<string>(bases);
 		for (var changed = true; changed;)
 		{
 			changed = false;
 			foreach (var (key, to) in aliases)
 			{
-				if (reached.Contains(to) && reached.Add(key))
+				if (want.TryGetValue(to, out var target) && want.TryAdd(key, target))
 				{
 					changed = true;
-					Assert.True(ours.ContainsKey(key), $"WinUI's {key} (an alias of {to}) is not in Accent.xaml: regenerate it");
 				}
 			}
 		}
+
+		foreach (var (key, (colour, opacity)) in want)
+		{
+			Assert.True(ours.TryGetValue(key, out var brush), $"WinUI's {key} is not in Accent.xaml: regenerate it (tools/accent/gen_accent_xaml.py)");
+			Assert.Equal(colour, Hex6((string?)brush.Attribute("Color")));
+			Assert.Equal(opacity, (string?)brush.Attribute("Opacity"));
+		}
+
+		Assert.Equal(want.Count, ours.Count);
 	}
 
 	// WinUI's generic.xaml of the Microsoft.WindowsAppSDK.WinUI package the app restored (its obj\project.assets.json)

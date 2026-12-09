@@ -384,7 +384,8 @@ public static class AccentTheme
 				}
 				else
 				{
-					_log?.LogWarning("Accent: WinUI's {Key} has no step of the ramp; it keeps its colour", entry.Key);
+					_log?.LogWarning("Accent: WinUI's {Key} ({Side}) is #{R:X2}{G:X2}{B:X2}, no step of the ramp; it keeps its colour",
+						entry.Key, rampSide, own.R, own.G, own.B);
 				}
 			}
 		}
