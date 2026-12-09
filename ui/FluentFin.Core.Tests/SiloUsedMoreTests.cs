@@ -526,6 +526,33 @@ public sealed class SiloUsedMoreTests : IDisposable
 	}
 
 	[Fact]
+	public async Task History_ARemovedCard_StaysGone_OnBackToTheGrid()
+	{
+		// the 1.13 integration: seeall's F5 keeps a grid's rest for Back, so the history read before the removal came back with it
+		var history = new Mock<ISiloHistory>();
+		var (heat, show) = (Movie("movie-tmdb-949", "Heat"), Movie("series-tvdb-2", "Show", BaseItemDto_Type.Series));
+		history.Setup(x => x.ReadHistoryAsync(null, It.IsAny<CancellationToken>())).ReturnsAsync(new SiloHistoryPage(
+			[new SiloHistoryEntry(heat, DateTimeOffset.UnixEpoch, true, heat.Id), new SiloHistoryEntry(show, DateTimeOffset.UnixEpoch, true, null)], null));
+		history.Setup(x => x.RemoveFromHistoryAsync(heat, false, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+		var request = WatchHistoryGrid.Request(history.Object);
+		var grid = new ItemGridViewModel(Mock.Of<IJellyfinClient>());
+		await grid.OnNavigatedTo(request);
+		await grid.RestRead;
+		Assert.True(await WatchHistoryGrid.Of(heat)!.RemoveAsync(heat));
+
+		grid.LeftAt(grid.Items[0], 0); // to Show's page
+		await grid.OnNavigatedFrom();
+		var back = new ItemGridViewModel(Mock.Of<IJellyfinClient>());
+		await back.OnNavigatedTo(request); // Back: the same request, from the back stack
+		await back.RestRead;
+
+		Assert.Equal(["Show"], back.Items.Select(x => x.Dto.Name));
+		Assert.Null(back.Note);
+		history.Verify(x => x.ReadHistoryAsync(null, It.IsAny<CancellationToken>()), Times.Once); // the history kept, not read again
+		Assert.NotNull(WatchHistoryGrid.Of(show)); // the card left still offers its removal
+	}
+
+	[Fact]
 	public void History_IsAPageOfItsOwn_TheTopBarLightsNoSectionOverIt()
 	{
 		var tabs = TopTabs.Build([], []);

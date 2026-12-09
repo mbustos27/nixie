@@ -20,6 +20,9 @@ public sealed class WatchHistoryGrid
 	private readonly ISiloHistory _history;
 	private ItemGridViewModel? _grid;
 
+	// the 1.13 integration (silo2 with seeall's F5): the titles removed, which Back to the grid leaves out of the history it kept
+	private readonly HashSet<Guid> _removed = [];
+
 	private WatchHistoryGrid(ISiloHistory history) => _history = history;
 
 	/// <summary>The history grid a card is on; null for any other card (its menu offers no removal).</summary>
@@ -32,6 +35,8 @@ public sealed class WatchHistoryGrid
 		return new ItemGridRequest(SiloHistory.Title, [])
 		{
 			Rest = grid.ReadAsync,
+			// the 1.13 integration: Back to the grid shows the history read before (seeall's F5), less what was removed since
+			Shows = card => card.Dto.Id is not { } id || !grid._removed.Contains(id),
 			Opened = vm => grid._grid = vm,
 			EmptyText = SiloHistory.EmptyText,
 			FailedText = SiloHistory.FailedText,
@@ -91,6 +96,11 @@ public sealed class WatchHistoryGrid
 		}
 
 		s_cards.Remove(dto);
+		if (dto.Id is { } removed)
+		{
+			_removed.Add(removed);
+		}
+
 		if (_grid is { } grid)
 		{
 			foreach (var card in grid.Items.Where(x => x.Dto.Id == dto.Id).ToList())
