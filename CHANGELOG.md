@@ -23,6 +23,10 @@
   the controls hiding while a video plays (after 2, 3, 5 or 10 seconds) and the mouse pointer hiding with them. All are
   on, as before, until you turn one off. With double click off, a double click counts as one click; with the controls'
   hiding off, they stay on screen. F, Space, K, the arrows and the buttons work either way.
+- **An episode starts without waiting for the whole series.** Play on an episode used to wait until Nixie had read
+  every episode of the show, over a second on a long series. Now the episode starts at once and the rest of the show
+  arrives behind it; Next, Previous, Up next and playing the next episode by itself work as before, and a Next pressed
+  in the first moment waits for the rest and then plays the next episode. Jellyfin and Silo alike.
 
 **Browsing**
 

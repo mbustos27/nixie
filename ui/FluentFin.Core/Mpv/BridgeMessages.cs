@@ -14,6 +14,8 @@ public static class Bridge
 		public const string Ping = "ping";
 		public const string Connect = "connect";
 		public const string Play = "play";
+		/// <summary>1.13 start: the rest of the queue of a play that said <c>queueFollows</c> (docs/BRIDGE.md §4).</summary>
+		public const string SetQueue = "set_queue";
 		public const string Pause = "pause";
 		public const string Unpause = "unpause";
 		public const string TogglePause = "toggle_pause";
@@ -325,7 +327,9 @@ public sealed record BridgeSegments(string? ItemId, IReadOnlyList<BridgeSegment>
 /// fluentfin-mpv: the <c>next</c> event (docs/BRIDGE.md §5): the items <c>next</c> and <c>previous</c> would play now (null at
 /// an end of the queue), and whether the backend plays <see cref="NextItemId"/> by itself when this item ends.
 /// </summary>
-public sealed record BridgeNext(string? ItemId, string? NextItemId = null, string? PreviousItemId = null, bool AutoPlay = false);
+/// <param name="QueueFollows">1.13 start: the rest of the item's queue is still coming (<c>play</c>'s <c>queueFollows</c>): Next
+/// and Previous may be offered, and a press waits for it in the backend (docs/BRIDGE.md §5).</param>
+public sealed record BridgeNext(string? ItemId, string? NextItemId = null, string? PreviousItemId = null, bool AutoPlay = false, bool QueueFollows = false);
 
 /// <summary>fluentfin-mpv: the result of <c>skip_segment</c>: false when nothing was on offer (and nothing was done).</summary>
 public sealed record BridgeSkipResult(bool Skipped);

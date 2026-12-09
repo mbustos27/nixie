@@ -491,6 +491,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		_nextKnown = false;
 		_nextItemId = null;
 		_nextHasPrevious = false;
+		_nextFollows = false; // 1.13 start
 		_creditsStarts = [];
 		NextItemTitle = null;
 		_backendPosition = 0;
@@ -1132,6 +1133,13 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	private const string NextEpisode = "Next episode";
 
 	private bool _nextKnown;
+
+	/// <summary>
+	/// Nixie 1.13 (start): the <c>next</c> event's <c>queueFollows</c>: the rest of the queue is still coming, so Next is on
+	/// but no next item is known yet; the pill and its countdown wait for one (an episode resumed in its last seconds must not
+	/// count down to a next that may not be there).
+	/// </summary>
+	private bool _nextFollows;
 	private string? _nextItemId;
 	private bool _isEpisode;
 	private int _queueCount;
@@ -1173,17 +1181,22 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 
 		_nextKnown = true;
 		_nextAutoPlay = next.AutoPlay;
-		CanNext = next.NextItemId is not null;
-		_nextHasPrevious = next.PreviousItemId is not null;
+		// Nixie 1.13 (start): while the rest of the queue is still coming, Next and Previous stay on: a press waits for it in
+		// the backend (docs/BRIDGE.md §5), and the event comes again, with the neighbours, once it is in
+		_nextFollows = next.QueueFollows;
+		CanNext = next.NextItemId is not null || next.QueueFollows;
+		_nextHasPrevious = next.PreviousItemId is not null || next.QueueFollows;
 		CanPrevious = _queueHasPrevious || _nextHasPrevious;
-		if (next.NextItemId == _nextItemId && NextToolTip != NextEpisode)
+		UpdateNextPrompt(); // the pill waits for a next item that is known
+		// the same next item, named already (1.13: none at all still sets its words, which queueFollows changes)
+		if (next.NextItemId is not null && next.NextItemId == _nextItemId && NextToolTip != NextEpisode)
 		{
 			return;
 		}
 
 		_nextItemId = next.NextItemId;
 		NextItemTitle = null;
-		NextToolTip = next.NextItemId is null ? "No next episode" : NextEpisode;
+		NextToolTip = next.NextItemId is null && !next.QueueFollows ? "No next episode" : NextEpisode;
 		if (next.NextItemId is { } id)
 		{
 			_ = NameNext(id);
@@ -1449,7 +1462,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 
 	private void UpdateNextPrompt()
 	{
-		IsNextPromptVisible = ShowsNext && CanNext && PositionTicks >= NextPromptAt(DurationTicks, _creditsStarts);
+		IsNextPromptVisible = ShowsNext && CanNext && !_nextFollows && PositionTicks >= NextPromptAt(DurationTicks, _creditsStarts);
 		UpdateCountdown();
 	}
 
