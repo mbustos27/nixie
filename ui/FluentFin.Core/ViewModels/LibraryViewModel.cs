@@ -65,6 +65,16 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 				FiltersChanged();
 				KeepFilters(); // Nixie 1.13 (qol #16)
 			});
+
+		// 1.13 (the review of the qol stream, Minor 4): Unwatched changed by anything but a Nixie collection's preset (its chip, the
+		// Filter menu, Clear) is the user's again
+		Filter.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName == nameof(LibraryFilter.Unwatched) && !_collectionSetsUnwatched)
+			{
+				_unwatchedByCollection = false;
+			}
+		};
 	}
 
 	// Seaglass 1.1.4 (layout audit, item 6): one continuously scrolling grid, as every streaming app has, not pages of 100
@@ -1199,7 +1209,9 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 		}
 	}
 
-	// the user's change only (never a load's, Back's or R's): the filters on now are kept for this library; none on forgets them
+	// the user's change only (never a load's, Back's or R's): the filters on now are kept for this library; none on forgets them.
+	// 1.13 (the review of the qol stream, Minor 4): not an Unwatched a Nixie collection turned on (the collection isn't kept, and the
+	// library opened on Unwatched without it after a restart)
 	private void KeepFilters()
 	{
 		if (_puttingBack || InPlaylistOrder || _library is not { Id: { } library, Type: not BaseItemDto_Type.Playlist })
@@ -1207,8 +1219,15 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 			return;
 		}
 
-		LibraryFilterKeep.Save(_localSettings, JellyfinClient.BaseUrl, JellyfinClient.UserId, library, LibraryFilterKeep.Of(Filter));
+		var kept = LibraryFilterKeep.Of(Filter);
+		LibraryFilterKeep.Save(_localSettings, JellyfinClient.BaseUrl, JellyfinClient.UserId, library, _unwatchedByCollection ? kept with { Unwatched = false } : kept);
 	}
+
+	/// <summary>1.13 (the review, Minor 4): Unwatched is on because a Nixie collection's preset turned it on (not the user).</summary>
+	private bool _unwatchedByCollection;
+
+	/// <summary>A Nixie collection's preset is turning Unwatched on.</summary>
+	private bool _collectionSetsUnwatched;
 
 	// the user's press only (never a load's, Back's or a fallback's): the sort shown now is kept for this library
 	private void KeepSort()

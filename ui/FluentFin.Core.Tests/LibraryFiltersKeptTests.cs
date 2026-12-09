@@ -113,6 +113,42 @@ public sealed class LibraryFiltersKeptTests : IDisposable
 		Assert.Null(KeptChoices.Read(Start(), null, user, LibraryFilterKeep.ViewOf(Movies.Id!.Value))); // nothing on: nothing kept
 	}
 
+	// the review of the qol stream (Minor 4): a Nixie collection that turns Unwatched on (its rule) had it kept, and after a restart the
+	// library opened on Unwatched without the collection. Not kept now; the user's own Unwatched still is, the collection on or not
+	[Fact]
+	public async Task AnUnwatchedANixieCollectionTurnedOn_IsNotKept_TheUsersOwnIs()
+	{
+		var user = Guid.NewGuid();
+		var vm = await Open(Start(), user, Movies);
+		var made = LibraryPreset.ForCollection("nixie:test:comedies", "Comedies", new HashSet<Guid> { Films[0].Id!.Value, Films[2].Id!.Value });
+		var collection = made with { Filter = made.Filter with { Unwatched = true } };
+
+		vm.TogglePreset(collection);
+		Assert.True(vm.Filter.Unwatched);
+		Assert.Equal(["Charlie"], Names(vm));
+		vm.Filter.Genres.Add("Comedy"); // the user's own filter, the collection still on: kept, without the collection's Unwatched
+		var again = await Open(Start(), user, Movies);
+		Assert.Equal((false, null), (again.Filter.Unwatched, again.Filter.Preset));
+		Assert.Equal(["Comedy"], again.Filter.Genres);
+		Assert.Equal(["Alpha", "Charlie"], Names(again));
+
+		vm.TogglePreset(collection); // the collection off (its Unwatched stays lit, as before): still not the user's
+		vm.Filter.Genres.Clear();
+		Assert.Null(KeptChoices.Read(Start(), null, user, LibraryFilterKeep.ViewOf(Movies.Id!.Value)));
+
+		vm.Filter.Unwatched = false; // the user's: off and on again in the Filter menu
+		vm.Filter.Unwatched = true;
+		var third = await Open(Start(), user, Movies);
+		Assert.True(third.Filter.Unwatched);
+
+		// the user's Unwatched on first: a collection that would turn it on changes nothing kept
+		third.TogglePreset(collection);
+		third.Filter.Years.Add("2004");
+		var fourth = await Open(Start(), user, Movies);
+		Assert.True(fourth.Filter.Unwatched);
+		Assert.Equal(["2004"], fourth.Filter.Years);
+	}
+
 	[Fact]
 	public async Task EachLibrary_AndEachUser_KeepsItsOwnFilters()
 	{

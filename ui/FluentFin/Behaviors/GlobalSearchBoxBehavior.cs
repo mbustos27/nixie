@@ -50,6 +50,13 @@ public partial class GlobalSearchBoxBehavior : Behavior<AutoSuggestBox>
 						return;
 					}
 
+					// 1.13 (the review, Minor 3): the drop of words emptied from the box leaves the recent searches it shows open
+					if (update.IsDropped && _showingRecent)
+					{
+						return;
+					}
+
+					_showingRecent = false;
 					AssociatedObject.ItemsSource = update.Suggestions;
 					if (update.IsDropped)
 					{
@@ -93,6 +100,7 @@ public partial class GlobalSearchBoxBehavior : Behavior<AutoSuggestBox>
 				RecentSearches.Clear(_settings, _jellyfinClient.BaseUrl, _jellyfinClient.UserId);
 				sender.IsSuggestionListOpen = false;
 				sender.ItemsSource = null;
+				_showingRecent = false;
 				sender.Text = string.Empty;
 				break;
 			case SearchAction.ShowResults results:
@@ -115,6 +123,7 @@ public partial class GlobalSearchBoxBehavior : Behavior<AutoSuggestBox>
 		_drop.OnNext(System.Reactive.Unit.Default);
 		AssociatedObject.IsSuggestionListOpen = false;
 		AssociatedObject.ItemsSource = null;
+		_showingRecent = false; // 1.13 (the review, Minor 3)
 	}
 
 	private void OnSearchReset(object? sender, EventArgs e) => AssociatedObject.DispatcherQueue.TryEnqueue(Drop);
@@ -126,13 +135,12 @@ public partial class GlobalSearchBoxBehavior : Behavior<AutoSuggestBox>
 			return;
 		}
 
-		if (string.IsNullOrEmpty(sender.Text))
+		// Nixie 1.13 (the review of the qol stream, Minor 3): emptied or cut below a search, the words asked are gone: an answer still due
+		// for them never fills the list (the recent searches may be in it by then; SuggestionGate.Gone), and the pipeline forgets them
+		// (typing them again searches again)
+		if (_gate.Gone(sender.Text))
 		{
-			return;
-		}
-
-		if (sender.Text is { Length: < 3 })
-		{
+			_drop.OnNext(System.Reactive.Unit.Default);
 			return;
 		}
 
@@ -147,6 +155,9 @@ public partial class GlobalSearchBoxBehavior : Behavior<AutoSuggestBox>
 
 	/// <summary>The words last typed (a title opened from their suggestions keeps them as a recent search).</summary>
 	private string? _typed;
+
+	/// <summary>Whether the list holds the recent searches (not a search's answer).</summary>
+	private bool _showingRecent;
 
 	/// <summary>Down's handler, kept to take it off again.</summary>
 	private Microsoft.UI.Xaml.Input.KeyEventHandler? _keyDown;
@@ -180,6 +191,7 @@ public partial class GlobalSearchBoxBehavior : Behavior<AutoSuggestBox>
 		}
 
 		AssociatedObject.ItemsSource = rows;
+		_showingRecent = true;
 		AssociatedObject.IsSuggestionListOpen = true;
 		return true;
 	}

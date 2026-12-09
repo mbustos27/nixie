@@ -51,7 +51,7 @@ public static class ItemSiblings
 		return [.. ordered.Select(s =>
 		{
 			var (watched, total) = Counts(s, bySeason);
-			return new SeasonPill(s, s.Id == current, watched, total);
+			return new SeasonPill(AsCounted(s, watched, total), s.Id == current, watched, total);
 		})];
 	}
 
@@ -68,10 +68,31 @@ public static class ItemSiblings
 			: (0, 0);
 	}
 
+	/// <summary>
+	/// Nixie 1.13 (the review of the qol stream, Minor 5): the season's record as its count says, so its menu never says otherwise: all
+	/// its episodes watched is watched (the menu offers Mark as unwatched), any left is not (Mark as watched). The season list is the
+	/// server's answer, kept as it came, and is never changed here: a copy, only when it says otherwise; the season itself when the
+	/// count isn't known or agrees.
+	/// </summary>
+	public static BaseItemDto AsCounted(BaseItemDto season, int watched, int total)
+	{
+		if (total <= 0 || (season.UserData?.Played == true) == (watched >= total))
+		{
+			return season;
+		}
+
+		var copy = ItemCopies.Of(season);
+		copy.UserData = ItemCopies.Of(season.UserData) ?? new UserItemDataDto { ItemId = season.Id };
+		copy.UserData.Played = watched >= total;
+		copy.UserData.UnplayedItemCount = Math.Max(0, total - watched);
+		return copy;
+	}
+
 	/// <summary>Nixie 1.13 (qol #27): whether two lists of pills show the same (a list made again only to say the same is not shown again).</summary>
 	public static bool SameShown(IReadOnlyList<SeasonPill> shown, IReadOnlyList<SeasonPill> fresh) =>
 		shown.Count == fresh.Count && shown.Zip(fresh).All(x => x.First.Dto.Id == x.Second.Dto.Id && x.First.IsCurrent == x.Second.IsCurrent
-			&& x.First.Watched == x.Second.Watched && x.First.Total == x.Second.Total && x.First.Name == x.Second.Name);
+			&& x.First.Watched == x.Second.Watched && x.First.Total == x.Second.Total && x.First.Name == x.Second.Name
+			&& x.First.Dto.UserData?.Played == x.Second.Dto.UserData?.Played); // 1.13 (Minor 5): its menu's words too
 
 	/// <summary>
 	/// Nixie 1.4.1: the seasons either side of <paramref name="current"/> in the pills' order (the one before, the one after),

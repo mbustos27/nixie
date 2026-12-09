@@ -20,14 +20,26 @@ public sealed partial class SettingsPage : Page
 
 	private readonly Controls.SettingsFindFilter _find;
 
-	private void FindBox_TextChanged(object sender, TextChangedEventArgs e)
+	private void FindBox_TextChanged(object sender, TextChangedEventArgs e) => ShowFound(announce: true);
+
+	// the page showed or hid a setting itself (Windows Media Player picked, the playback preferences loaded): the words narrow it again,
+	// and the count and "No settings match" follow (the review of the qol stream, Minor 2); Narrator isn't told again
+	private void Find_PageChanged(object? sender, EventArgs e)
+	{
+		if (SettingsFind.Words(FindBox.Text).Count > 0)
+		{
+			ShowFound(announce: false);
+		}
+	}
+
+	private void ShowFound(bool announce)
 	{
 		var query = FindBox.Text;
 		var count = _find.Apply(query);
 		var nothing = count == 0 && SettingsFind.Words(query).Count > 0;
 		FindNothing.Text = nothing ? SettingsFind.NothingFound(query) : "";
 		FindNothing.Visibility = nothing ? Visibility.Visible : Visibility.Collapsed;
-		if (SettingsFind.Words(query).Count > 0 && Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.FromElement(FindBox) is { } peer)
+		if (announce && SettingsFind.Words(query).Count > 0 && Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.FromElement(FindBox) is { } peer)
 		{
 			// Narrator hears how many settings are left as the list narrows
 			peer.RaiseNotificationEvent(Microsoft.UI.Xaml.Automation.Peers.AutomationNotificationKind.ActionCompleted,
@@ -83,6 +95,7 @@ public sealed partial class SettingsPage : Page
 		InitializeComponent();
 		// Nixie 1.13 (qol #14): Find a setting, over the groups as the page shows them now (and as a later stream adds them)
 		_find = new Controls.SettingsFindFilter(SettingsGroups);
+		_find.PageChanged += Find_PageChanged;
 		// leaving the page: every setting shows again next time (a word left in the box would hide most of them, unseen)
 		Unloaded += (_, _) => FindBox.Text = "";
 

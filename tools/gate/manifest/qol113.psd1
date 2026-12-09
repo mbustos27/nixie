@@ -11,10 +11,10 @@
     }
     @{
         Id = 'qol-menus'; Class = 4; Owner = 'qol113'
-        What = 'In every theme, the big series (seasons of 13): a season not shown says "0 of 13 watched" (Editorial: Not started) in its Narrator name; its own menu (the menu key) has Mark as watched and no Play; Mark as watched marks that season on the server, its name says all of it is watched, and nothing else happens (the page and the season shown stay, no other title marked, the menu closed); Mark as unwatched takes it back. Movies in List view (Classic, Drive-in, Cinematic): the film''s row has the card''s menu, its Mark as watched marks the film alone and the row says so, Movies staying in List view'
+        What = 'In every theme, the big series (seasons of 13): a season not shown says "0 of 13 watched" (Editorial: Not started) in its Narrator name; its own menu (the menu key) has Mark as watched and no Play; Mark as watched marks that season on the server, its name says all of it is watched, and nothing else happens (the page and the season shown stay, no other title marked, the menu closed); Mark as unwatched takes it back. On Season 1''s own page (not on Silo), Season 2 marked from its button''s menu: its button says so at once, keeps the keyboard (on the series page too), and its menu then offers Mark as unwatched, which takes it back (the review of the qol stream, Major 1 and Minor 5). Movies in List view (Classic, Drive-in, Cinematic): the film''s row has the card''s menu, its Mark as watched marks the film alone and the row says so, Movies staying in List view'
         Kind = 'then'; Then = 'tools\gate\checks\4-qol113.ps1'; Steps = 'wait:1'; SignIn = 'quickconnect'; Settings = @()
         Env = @{ GATE_QOL = 'menus'; FAKESERVER_BIG_SERIES = '3x13' }
-        Themes = 'all'; Sizes = 'none'; Dev = $false; Minutes = 8
+        Themes = 'all'; Sizes = 'none'; Dev = $false; Minutes = 9
         Fails173 = 'new in 1.13 (the qol stream): the base build (de8acc54), Classic, 2026-12-09: 9/16, a season''s button had no menu and no count, and a list row had no menu'
     }
     @{
@@ -43,7 +43,7 @@
     }
     @{
         Id = 'qol-search'; Class = 4; Owner = 'qol113'
-        What = 'Recent searches (#11): a search run, then Back: the search box given the keyboard opens no list by itself; Down in the empty box lists "Recent search: sunny" then "Clear recent searches"; Down and Enter on the search opens its results again; Up and Enter on Clear empties them (the list shuts, the box stays empty with the keyboard, Home stays), and Down then opens nothing'
+        What = 'Recent searches (#11): a search run, then Back: the search box given the keyboard opens no list by itself; Down in the empty box lists "Recent search: sunny" then "Clear recent searches"; Down and Enter on the search opens its results again; "sunn" typed and emptied before its answer came (held 3 s): Down lists the recent searches and the late answer never replaces them (the review of the qol stream, Minor 3); Up and Enter on Clear empties them (the list shuts, the box stays empty with the keyboard, Home stays), and Down then opens nothing'
         Kind = 'then'; Then = 'tools\gate\checks\4-qol113.ps1'; Steps = 'wait:1'; SignIn = 'quickconnect'; Settings = @()
         Env = @{ GATE_QOL = 'search'; FAKESERVER_SEARCH = 'sunny' }
         Themes = @('Classic', 'Editorial'); Sizes = 'none'; Dev = $false; Minutes = 5
@@ -59,10 +59,10 @@
     }
     @{
         Id = 'qol-settings'; Class = 7; Owner = 'qol113'
-        What = 'Find a setting (#14): Settings (Ctrl+,) has the box; "countdown" leaves the Next episode countdown and hides Glass; words nothing has say "No settings match"; Esc empties the box and every setting shows again; left with words in it and opened again, the box is empty and every setting shown'
+        What = 'Find a setting (#14): Settings (Ctrl+,) has the box; "countdown" leaves the Next episode countdown and hides Glass; words nothing has say "No settings match"; Esc empties the box and every setting shows again; left with words in it and opened again, the box is empty and every setting shown. The review of the qol stream (Minor 2): "player" found, Windows Media Player picked, the box emptied: the mpv-only cards stay hidden (mpv picked again: back); "countdown" typed while the playback preferences load (held 8 s) finds nothing yet; once in, the countdown shows, "No settings match" goes, the languages stay hidden'
         Kind = 'then'; Then = 'tools\gate\checks\4-qol113.ps1'; Steps = 'wait:1'; SignIn = 'quickconnect'; Settings = @()
         Env = @{ GATE_QOL = 'settings' }
-        Themes = @('Classic'); Sizes = 'none'; Dev = $false; Minutes = 4
+        Themes = @('Classic'); Sizes = 'none'; Dev = $false; Minutes = 5
         Fails173 = 'new in 1.13 (the qol stream): the base build (de8acc54), Classic, 2026-12-09: 6/7, Settings has no Find a setting'
     }
     @{

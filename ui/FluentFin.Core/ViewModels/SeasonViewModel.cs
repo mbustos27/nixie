@@ -96,7 +96,10 @@ public partial class SeasonViewModel(IJellyfinClient jellyfinClient, SeriesEpiso
 			}
 			var season = e.ItemId == id;
 			var series = Dto.SeriesId is { } seriesId && e.ItemId == seriesId;
-			if (!season && !series && Episodes?.Any(x => x.Id == e.ItemId) != true)
+			var own = season || series || Episodes?.Any(x => x.Id == e.ItemId) == true;
+			// Nixie 1.13 (the review of the qol stream, Major 1): another season (its pill's menu) or one of its episodes: its pill's count
+			// and Play follow from the kept episodes, as the series page's do; the season shown and its list stay as they are
+			if (!own && !OtherSeason(e.ItemId))
 			{
 				return;
 			}
@@ -104,10 +107,13 @@ public partial class SeasonViewModel(IJellyfinClient jellyfinClient, SeriesEpiso
 			_seriesEpisodes.Apply(e);
 			await Task.Yield();
 			var play = UpdatePlayTarget(id, reset: false);
-			await UpdateSeason(id);
-			if (season || series)
+			if (own)
 			{
-				await UpdateEpisodes(Dto);
+				await UpdateSeason(id);
+				if (season || series)
+				{
+					await UpdateEpisodes(Dto);
+				}
 			}
 
 			await play;
@@ -236,6 +242,10 @@ public partial class SeasonViewModel(IJellyfinClient jellyfinClient, SeriesEpiso
 
 	/// <summary>The series' episodes the pills count from; null until in.</summary>
 	private IReadOnlyList<BaseItemDto>? _counted;
+
+	/// <summary>Whether <paramref name="itemId"/> is another of the series' seasons (a pill) or an episode the pills count.</summary>
+	private bool OtherSeason(Guid itemId) =>
+		SeasonPills.Any(p => p.Dto.Id == itemId) || _pillSeasons?.Any(s => s.Id == itemId) == true || _counted?.Any(x => x.Id == itemId) == true;
 
 	/// <summary>The episodes came (or changed): the pills say how much of each season is watched; made again only when that differs.</summary>
 	private void CountSeasons(IReadOnlyList<BaseItemDto>? episodes)

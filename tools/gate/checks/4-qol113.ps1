@@ -140,6 +140,9 @@ switch ($qgCase) {
         $qgPlayed = @(Qg-Played $qgMark)
         Qg-Check 'season' 'Mark as watched marks the whole season, and its button says so' ([bool]$qgAfter -and @($qgPlayed | Where-Object { Qg-Is $_ $qgS2.id }).Count -ge 1) `
             ("'{0}'; {1} mark(s): {2}" -f (Qg-Name (Qg-Season $qgS2.name)), $qgPlayed.Count, (($qgPlayed | ForEach-Object { "$($_.method) $($_.path)" }) -join ', '))
+        # the review of the qol stream: the recount makes the buttons anew; the keyboard stays on the season marked (SeasonPillFocus)
+        $qgKept = Wait-Until { if (G2-HasFocus (Qg-Season $qgS2.name)) { $true } } -Seconds 3 -PollMs 200
+        Qg-Check 'season' "and $($qgS2.name)'s button keeps the keyboard" ([bool]$qgKept) "focus: $(G2-Focused)"
         # nothing else: the page stays, the season shown stays, no other mark, the menu closed
         Start-Sleep -Milliseconds 800
         $qgOther = @($qgPlayed | Where-Object { -not (Qg-Is $_ $qgS2.id) })
@@ -160,6 +163,38 @@ switch ($qgCase) {
             Qg-Check 'season' 'Silo: no "Jellyfin" on the page' (-not (Find-Ui -Name 'Jellyfin' -Contains)) ''
             [void](Test-SiloZeroCompat $qgId)
             break
+        }
+
+        # the review of the qol stream (Major 1, Minor 5): on Season 1's own page, Season 2 marked from its button's menu: its count says
+        # so at once (it waited for the page to load again), and its menu then offers Mark as unwatched, the way back
+        $qgS1 = @($qgBig.seasons | Sort-Object index)[0]
+        $qgLink = Wait-Until { Find-Ui -Name "$($qgS1.name) details" -Type 'Hyperlink' -OffscreenToo } -Seconds 4 -PollMs 200
+        if (-not $qgLink) {
+            $qgTab = Qg-Season $qgS1.name
+            if ($qgTab) { [void](Invoke-Element $qgTab) }
+            $qgLink = Wait-Until { Find-Ui -Name "$($qgS1.name) details" -Type 'Hyperlink' -OffscreenToo } -Seconds 10 -PollMs 200
+        }
+        if ($qgLink) { [void](Invoke-Element $qgLink) }
+        $qgOnS1 = Wait-Until { if ([OffscreenUi]::FindButtonLike($script:hwnd, $script:ui.Id, "Mark $($qgS1.name) of $($qgBig.name) as ", '')) { $true } } -Seconds 20 -PollMs 250
+        Qg-Check 'season page' "$($qgS1.name)'s own page opens" ([bool]$qgOnS1) "its details link $([bool]$qgLink)"
+        if ($qgOnS1) {
+            [void](Wait-Until { $n = Qg-Name (Qg-Season $qgS2.name); if ($n -match $qgNone) { $n } } -Seconds 15 -PollMs 250)
+            $qgNames = Qg-SeasonMenu $qgS2.name
+            $qgItem = Qg-MenuItem 'Mark as watched'
+            if ($qgItem) { Say "season page: Mark as watched ($(Invoke-Element $qgItem))" }
+            $qgAfter = Wait-Until { $n = Qg-Name (Qg-Season $qgS2.name); if ($n -match $qgAll) { $n } } -Seconds 10 -PollMs 250
+            Shot "qol-menus-seasonpage-$qgTheme"
+            Qg-Check 'season page' "on $($qgS1.name)'s page, $($qgS2.name) marked from its menu: its button says so at once" ([bool]$qgAfter) `
+                ("menu: {0}; '{1}'" -f ($qgNames -join ' | '), (Qg-Name (Qg-Season $qgS2.name)))
+            $qgKept = Wait-Until { if (G2-HasFocus (Qg-Season $qgS2.name)) { $true } } -Seconds 3 -PollMs 200
+            Qg-Check 'season page' "and $($qgS2.name)'s button keeps the keyboard" ([bool]$qgKept) "focus: $(G2-Focused)"
+            Start-Sleep -Milliseconds 600
+            $qgNames = Qg-SeasonMenu $qgS2.name
+            $qgItem = Qg-MenuItem 'Mark as unwatched'
+            Qg-Check 'season page' 'and its menu then offers Mark as unwatched, not Mark as watched' ($qgNames -contains 'Mark as unwatched' -and $qgNames -notcontains 'Mark as watched') ($qgNames -join ' | ')
+            if ($qgItem) { Say "season page: Mark as unwatched ($(Invoke-Element $qgItem))" } else { Key $qgVk.Esc }
+            $qgBack = Wait-Until { $n = Qg-Name (Qg-Season $qgS2.name); if ($n -match $qgNone) { $n } } -Seconds 10 -PollMs 250
+            Qg-Check 'season page' 'Mark as unwatched takes it back there too' ([bool]$qgBack) "'$(Qg-Name (Qg-Season $qgS2.name))'"
         }
 
         # a library's list rows (LibraryListRow: Classic, Drive-in, Cinematic; Editorial's list is its own posters, menus since 1.3)
@@ -306,6 +341,23 @@ switch ($qgCase) {
         Key $qgVk.BackKey
         [void](Wait-Until { Qg-OffResults } -Seconds 15 -PollMs 200)
         Start-Sleep -Milliseconds 800
+        # the review of the qol stream (Minor 3): "sunn" typed and emptied (Ctrl+A, Delete) before its answer came (the fake holds it
+        # 3 s), Down in the empty box: the recent searches, and the late answer never replaces them
+        [void](Invoke-Server '/__harness/latency' 'POST' @{ rules = @(, @('\?.*=sunn(&|$)', 3000)) })
+        SrType 'sunn'
+        Start-Sleep -Milliseconds 400   # past the pause: asked, its answer held
+        CK-Key 'Ctrl+A'; Start-Sleep -Milliseconds 200; Key 0x2E; Start-Sleep -Milliseconds 400
+        if (SrText) { $kw = [OffscreenUi]::KeyWindow($script:hwnd, $script:ui.Id); [void][OffscreenUi]::PostMessage($kw, 0x0102, [IntPtr]8, [IntPtr]1); Start-Sleep -Milliseconds 400 }
+        Key 0x28; Start-Sleep -Milliseconds 700   # Down
+        $qgEarly = @(Qg-RowNames)
+        Start-Sleep -Milliseconds 3500   # its answer has come
+        $qgLate = @(Qg-RowNames)
+        $qgLateText = SrText
+        [void](Invoke-Server '/__harness/latency' 'POST' @{ rules = @() })
+        SrShot "qol-search-late-$qgTheme"
+        Qg-Check 'search' 'words emptied from the box before their answer came: Down lists the recent searches, and the late answer never replaces them' `
+            ($qgLateText -eq '' -and $qgEarly.Count -eq 2 -and $qgEarly[0] -eq 'Recent search: sunny' -and ($qgLate -join '|') -eq ($qgEarly -join '|')) ("box '{0}'; at Down: {1}; 3.5 s on: {2}" -f $qgLateText, ($qgEarly -join ' | '), ($qgLate -join ' | '))
+        Key $qgVk.Esc; Start-Sleep -Milliseconds 600
         [void][OffscreenUi]::SetFocus((SrBox)); Start-Sleep -Milliseconds 500
         Key 0x28; Start-Sleep -Milliseconds 900
         Key 0x26; Start-Sleep -Milliseconds 400   # Up from the text: the list's last row, Clear
@@ -351,6 +403,60 @@ switch ($qgCase) {
         Start-Sleep -Milliseconds 800
         # the countdown sits far down the page (scrolled out, so IsOffscreen): there at all is shown (a hidden one leaves the tree)
         Qg-Check 'settings' 'left with words in it and opened again: the box is empty, every setting shown' ((Qg-FindText) -eq '' -and (Qg-Shown 'Glass' 'ComboBox') -and [bool](Find-Ui -Name 'Next episode countdown' -OffscreenToo)) "box '$(Qg-FindText)'"
+
+        # the review of the qol stream (Minor 2): the find never fights what the page shows or hides itself. "player" typed (the mpv-only
+        # "Learn skips from my seeks" hidden by the find), Windows Media Player picked, the box emptied: the mpv-only cards stay hidden
+        function Qg-There([string]$Name) { [bool](Find-Ui -Name $Name -OffscreenToo) }
+        function Qg-PickPlayer([string]$Player) {
+            $box = Find-Ui -Name 'Player' -Type 'ComboBox' -OffscreenToo
+            if (-not $box) { return $false }
+            try { ($box.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)).Expand() } catch { }
+            $item = Wait-Until { Find-Ui -Name $Player -Type 'ListItem' } -Seconds 5 -PollMs 200
+            if ($item) { try { ($item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)).Select() } catch { [void](Invoke-Element $item) } }
+            Start-Sleep -Milliseconds 400
+            try { ($box.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)).Collapse() } catch { }
+            Start-Sleep -Milliseconds 600
+            $picked = try { @(($box.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern)).Current.GetSelection() | ForEach-Object { $_.Current.Name }) } catch { @() }
+            return ($picked -contains $Player)
+        }
+        $qgLearn = 'Learn skips from my seeks'
+        $qgMpvBefore = Qg-There $qgLearn
+        Qg-TypeInto (Qg-Find) 'player'
+        $qgLearnFound = Qg-There $qgLearn
+        $qgWmp = Qg-PickPlayer 'Windows Media Player'
+        [void][OffscreenUi]::SetFocus((Qg-Find)); Start-Sleep -Milliseconds 400
+        Key $qgVk.Esc; Start-Sleep -Milliseconds 900
+        $qgLearnAfter = Qg-There $qgLearn
+        $qgGlassAfter = Qg-Shown 'Glass' 'ComboBox'
+        Shot "qol-settings-wmp-$qgTheme"
+        Qg-Check 'settings' '"player" found, Windows Media Player picked, the box emptied: the mpv-only cards stay hidden, the rest shows' `
+            ($qgMpvBefore -and -not $qgLearnFound -and $qgWmp -and (Qg-FindText) -eq '' -and -not $qgLearnAfter -and $qgGlassAfter) `
+            ("'$qgLearn' with mpv $qgMpvBefore, found by 'player' $qgLearnFound, Windows Media Player picked $qgWmp, after Esc $qgLearnAfter; Glass $qgGlassAfter; box '$(Qg-FindText)'")
+        $qgMpv = Qg-PickPlayer 'mpv'
+        Qg-Check 'settings' 'mpv picked again: its cards are back' ($qgMpv -and (Qg-There $qgLearn)) "mpv picked $qgMpv; '$qgLearn' $(Qg-There $qgLearn)"
+
+        # and a panel the page shows late (the playback preferences, once loaded: the fake holds the languages 8 s) is narrowed as it
+        # comes: "countdown" typed while it loads finds nothing yet, then the countdown once it's in; "No settings match" goes, the
+        # languages stay hidden
+        Key $qgVk.BackKey; Start-Sleep -Milliseconds 1500
+        [void](Invoke-Server '/__harness/latency' 'POST' @{ rules = @(, @('^/Localization/Cultures', 8000)) })
+        CK-Key 'Ctrl+,'
+        $qgBox = Wait-Until { Qg-Find } -Seconds 15 -PollMs 200
+        $qgLateAt = Get-Date
+        if ($qgBox) { Qg-TypeInto $qgBox 'countdown' }
+        $qgEarlyNone = [bool](Find-Ui -Name 'No settings match' -Type 'Text' -Contains)
+        $qgEarlyCount = Qg-There 'Next episode countdown'
+        $qgIn = Wait-Until { if (Qg-There 'Next episode countdown') { $true } } -Seconds 15 -PollMs 200
+        Start-Sleep -Milliseconds 800
+        $qgLateMs = [int]((Get-Date) - $qgLateAt).TotalMilliseconds
+        [void](Invoke-Server '/__harness/latency' 'POST' @{ rules = @() })
+        $qgLangs = Qg-There 'Preferred audio language'
+        $qgNoneAfter = [bool](Find-Ui -Name 'No settings match' -Type 'Text' -Contains)
+        Shot "qol-settings-late-$qgTheme"
+        Qg-Check 'settings' '"countdown" typed while the playback preferences load: once in, the countdown shows, "No settings match" goes, the languages stay hidden' `
+            (-not $qgEarlyCount -and $qgEarlyNone -and [bool]$qgIn -and -not $qgLangs -and -not $qgNoneAfter -and -not (Qg-Shown 'Glass' 'ComboBox')) `
+            ("while loading: countdown $qgEarlyCount, No settings match $qgEarlyNone; after {0} ms: countdown {1}, Preferred audio language {2}, No settings match {3}" -f $qgLateMs, [bool]$qgIn, $qgLangs, $qgNoneAfter)
+        Key $qgVk.Esc; Start-Sleep -Milliseconds 600
     }
     'hints' {
         function Qg-Hints { $e = Find-Ui -Id 'PadHints'; if ($e -and (G2-OnScreen $e)) { $e.Current.Name } else { $null } }

@@ -41,6 +41,35 @@ public sealed class SeasonPillCountsTests
 		Assert.Equal(1d, pills[0].Fraction);
 	}
 
+	// the review of the qol stream (Minor 5): "8 of 8 watched" with Mark as watched in its menu: the menu (ItemMenu: the record's
+	// Played) says what the count says, on every theme's pill and Editorial's line; the server's season record is left as it came
+	[Fact]
+	public void APillsMenu_SaysWhatItsCountSays_TheSeasonListUntouched()
+	{
+		var one = Season(1);
+		one.UserData = new UserItemDataDto { Played = false, UnplayedItemCount = 8 }; // the season list from before its episodes were marked
+		var two = Season(2);
+		two.UserData = new UserItemDataDto { Played = true, UnplayedItemCount = 0 }; // and from before one was unmarked
+		var three = Season(3);
+		three.UserData = new UserItemDataDto { Played = false };
+		List<BaseItemDto> episodes = [.. Episodes(one, 8, 8), .. Episodes(two, 8, 7), .. Episodes(three, 8, 3)];
+
+		var pills = ItemSiblings.SeasonPills([one, two, three], three.Id!.Value, episodes);
+		var lines = ViewModels.EditorialSeries.Lines([one, two, three], episodes, three.Id, DateTimeOffset.UtcNow);
+
+		foreach (var dtos in new[] { pills.Select(p => p.Dto).ToList(), lines.Select(l => l.Season).ToList() })
+		{
+			Assert.Equal([true, false, false], dtos.Select(d => d.UserData?.Played == true));
+			Assert.Equal([0, 1], dtos.Take(2).Select(d => d.UserData!.UnplayedItemCount));
+			Assert.Equal([one.Id, two.Id, three.Id], dtos.Select(d => d.Id));
+			Assert.Equal(["Season 1", "Season 2", "Season 3"], dtos.Select(d => d.Name));
+			Assert.Same(three, dtos[2]); // it agreed: the record itself
+		}
+
+		Assert.Equal([false, true], new[] { one, two }.Select(s => s.UserData!.Played == true)); // the server's records as they came
+		Assert.Equal("8 of 8 watched", pills[0].Progress);
+	}
+
 	[Fact]
 	public void WithoutTheEpisodes_TheSeasonsOwnCounts_ElseNothingIsSaid()
 	{
@@ -132,6 +161,29 @@ public sealed class SeasonPillCountsTests
 		Assert.DoesNotContain("Play", texts);
 		season.UserData.Played = true;
 		Assert.Contains("Mark as unwatched", ItemMenu.For(season, null, false, false).SelectMany(g => g).Select(e => e.Text));
+	}
+
+	// the review of the qol stream (Major 1): a recount makes the pills anew. Classic's season page had an ItemsRepeater, which recycled
+	// its buttons with their one-time bindings: a season marked kept its old count on screen ("0 of 13 watched" under "Marked 13
+	// episodes", the gate's qol-menus). An ItemsControl, as the series page's since 1.4.1, and the pill with the keyboard keeps it
+	[Theory]
+	[InlineData("Views/SeasonPage.xaml", "SeasonPicker")]
+	[InlineData("Views/SeriesPage.xaml", "SeasonPicker")]
+	[InlineData("Themes/DriveIn/Views/DriveInSeasonPage.xaml", "SeasonTubes")]
+	[InlineData("Themes/DriveIn/Views/DriveInSeriesPage.xaml", "SeasonTubes")]
+	public void EachPillList_MakesNewButtonsForARecount_AndThePillWithTheKeyboardKeepsIt(string page, string name)
+	{
+		var doc = XDocument.Load(Path.Combine(RepoRoot, "FluentFin", page));
+		var picker = doc.Descendants().Single(e => (string?)e.Attribute(XName.Get("Name", "http://schemas.microsoft.com/winfx/2006/xaml")) == name);
+		Assert.Equal("ItemsControl", picker.Name.LocalName);
+		Assert.Equal("{x:Bind ViewModel.SeasonPills, Mode=OneWay}", (string?)picker.Attribute("ItemsSource"));
+		Assert.DoesNotContain(doc.Descendants(Presentation + "ItemsRepeater"), r => ((string?)r.Attribute("ItemsSource"))?.Contains("SeasonPills", StringComparison.Ordinal) == true);
+		var code = File.ReadAllText(Path.Combine(RepoRoot, "FluentFin", page + ".cs"));
+		Assert.Contains($"FluentFin.Controls.SeasonPillFocus.Keep(this, ViewModel, {name});", code, StringComparison.Ordinal);
+		// the season that had the keyboard gets it back (the one marked), else the season shown
+		var focus = File.ReadAllText(Path.Combine(RepoRoot, "FluentFin", "Controls", "SeasonPillFocus.cs"));
+		Assert.Contains("var index = season is { } id ? pills.FindIndex(p => p.Dto.Id == id) : -1;", focus, StringComparison.Ordinal);
+		Assert.Contains("(focused.DataContext as SeasonPill)?.Dto.Id", focus, StringComparison.Ordinal);
 	}
 
 	private static readonly XNamespace Presentation = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";

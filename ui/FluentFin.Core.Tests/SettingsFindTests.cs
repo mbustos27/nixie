@@ -52,9 +52,10 @@ public sealed class SettingsFindTests
 		var code = File.ReadAllText(Path.Combine(root, "FluentFin", "Views", "SettingsPage.xaml.cs"));
 		Assert.Contains("_find = new Controls.SettingsFindFilter(SettingsGroups);", code, StringComparison.Ordinal);
 		Assert.Contains("Unloaded += (_, _) => FindBox.Text = \"\";", code, StringComparison.Ordinal);
-		// only what the filter hid is shown again (a card a switch keeps hidden stays hidden)
+		// only what the filter hid is shown again (a card a switch keeps hidden stays hidden); since the review of the qol stream (Minor 2)
+		// by a hold over the page's own value (FluentFin.Tests SettingsFindHoldTests)
 		var filter = File.ReadAllText(Path.Combine(root, "FluentFin", "Controls", "SettingsFindFilter.cs"));
-		Assert.Contains("_hidden.Add(element);", filter, StringComparison.Ordinal);
+		Assert.Contains("if (_hidden.Add(element))", filter, StringComparison.Ordinal);
 		Assert.Contains("return 0; // kept hidden by the page", filter, StringComparison.Ordinal);
 	}
 

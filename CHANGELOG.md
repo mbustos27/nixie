@@ -10,9 +10,10 @@
 - **Mark a whole season watched or unwatched from its season button**: right-click it or press the menu key, in every
   theme. A library's List view rows have the same menu as its posters.
 - **Each season button says how much of it you've watched** ("2 of 8 watched"): under the button in Classic, and in its
-  tooltip and Narrator's name in every theme.
+  tooltip and Narrator's name in every theme. It changes as soon as you mark a season or an episode, and its menu offers
+  what the count says.
 - **A library opens with the filters you left on**, after Nixie restarts too, beside its sort and view. Clear filters or
-  a filter's X takes them off for next time as well.
+  a filter's X takes them off for next time as well. A filter that a Made by Nixie collection turned on isn't kept.
 - **Recent searches.** Click into the empty search box, or press Down in it, for your last eight searches, with "Clear
   recent searches" under them. They're kept on this PC, for each server and sign-in.
 - **Find a setting.** A box at the top of Settings shows only the settings that have the words you type.
