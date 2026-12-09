@@ -161,7 +161,8 @@
                     x:DeferLoadStrategy="Lazy"
                     IsHitTestVisible="False"
                     Visibility="Collapsed">
-                    <Border CornerRadius="{TemplateBinding CornerRadius}">
+                    <!--  Nixie 1.13 (the integration): the glows' roles, so the X's focus glow follows the accent color (AccentGlow)  -->
+                    <Border controls:AccentGlow.Role="Accent" CornerRadius="{TemplateBinding CornerRadius}">
                         <ui:Effects.Shadow>
                             <media:AttachedCardShadow
                                 BlurRadius="6"
@@ -170,7 +171,7 @@
                                 Color="{ThemeResource NixieAccentColor}" />
                         </ui:Effects.Shadow>
                     </Border>
-                    <Border CornerRadius="{TemplateBinding CornerRadius}">
+                    <Border controls:AccentGlow.Role="Accent" CornerRadius="{TemplateBinding CornerRadius}">
                         <ui:Effects.Shadow>
                             <media:AttachedCardShadow
                                 BlurRadius="12"
@@ -179,7 +180,7 @@
                                 Color="{ThemeResource NixieAccentColor}" />
                         </ui:Effects.Shadow>
                     </Border>
-                    <Border CornerRadius="{TemplateBinding CornerRadius}">
+                    <Border controls:AccentGlow.Role="Neon" CornerRadius="{TemplateBinding CornerRadius}">
                         <ui:Effects.Shadow>
                             <media:AttachedCardShadow
                                 BlurRadius="24"
