@@ -31,6 +31,19 @@ function G4K-Bar([string]$Id) {
     if (-not $e) { KM-OvMove; $e = Wait-Until { Find-Ui -Id $Id } -Seconds 3 -PollMs 100 }
     $e
 }
+# Cinematic's own audio and subtitles panel (the bar's button opens it there instead of the shared menu:
+# MpvPlayerControls.UseThemeTracksPanel): its subtitle options are buttons named "Subtitles: <track>", the one in use
+# "Subtitles: <track>, in use" (CinematicPlayerPanel.Option). The track's name, 'nothing marked', or $null with no such option
+function G4K-PanelMark {
+    $button = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
+    $names = @(foreach ($e in [System.Windows.Automation.AutomationElement]::FromHandle($script:hwnd).FindAll([System.Windows.Automation.TreeScope]::Descendants, $button)) {
+            $n = [string]$e.Current.Name
+            if ($n.StartsWith('Subtitles: ')) { $n }
+        })
+    if (-not $names.Count) { return $null }
+    foreach ($n in $names) { if ($n -match '^Subtitles: (.+), in use$') { return $Matches[1] } }
+    'nothing marked'
+}
 # the subtitle the Audio and subtitles menu marks ('Off', 'English - SUBRIP', ...), the menu closed again by Esc
 function G4K-MenuMark {
     $b = G4K-Bar 'TracksButton'
@@ -45,6 +58,8 @@ function G4K-MenuMark {
             if ($r.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$p) -and $p.Current.IsSelected) { $mark = [string]$r.Current.Name; break }
         }
     }
+    # 1.12.5 (the release gate ran this in all four themes): in Cinematic the button opens the theme's panel, not the menu
+    elseif ($panel = G4K-PanelMark) { $mark = $panel }
     else { $mark = 'no Subtitles list in the menu' }
     [void](KM-Press 'Esc')
     [void](Wait-Until { if (-not (Find-Ui -Id 'SubtitleTracks')) { $true } } -Seconds 3 -PollMs 150)
