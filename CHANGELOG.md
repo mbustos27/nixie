@@ -1,5 +1,131 @@
 # Changelog
 
+## 1.12.5
+
+A fix release: the player in a window, matching player buttons, choices kept across restarts, rows that keep their cards
+whole, and plain words when something fails. Jellyfin and Silo alike, unless an item says otherwise.
+
+**Playing**
+
+- **Subtitles on or off, and a show's audio and subtitle tracks, are kept between restarts.** Turn subtitles off once
+  and the next film starts with them off; turn them on in a language and the next title that has it starts with it. A
+  show remembers the tracks you picked for it. Forced subtitles, the ones that translate a film's foreign-language
+  lines, still show with subtitles off. Kept per server and user, on this PC.
+- **A stream that goes silent reopens by itself.** When a video stops because nothing has come in for 10 seconds,
+  Nixie opens it again at the same spot with the same tracks, and the page says "The stream stopped. Reconnecting…"
+  until it moves. After three tries in a row it stops and says to check this PC's connection, then play it again.
+- **A title that can't play always says why.** On a busy PC the player page could turn black with no words, and so
+  could the next episode when it failed to start. The loading screen now stays until the video plays or the reason
+  shows, with Go back. Holding Enter from a film's Play no longer presses the loading screen's Cancel.
+- **One click on Pause works while Nixie is in the background.** The bars now come up whenever the pointer is over
+  Nixie's window, so the first click lands on the button you see instead of pausing the video under it. The same goes
+  for the seek bar, Next, the volume and full screen.
+- **The Skip pills have an X.** The intro, recap and credits pills get a small X that hides the pill for the rest of
+  that part without skipping anything. Tab and Enter reach it, and so do Esc and the gamepad's B; S still skips.
+- **The player's round buttons match.** Back 10 and Forward 10 are drawn like Previous now, with the same thin line
+  and size, and every other button on the bar has the same weight, in all four themes.
+- **The player bar fits a narrow window.** As the window narrows, buttons move into a More (…) menu in a fixed order,
+  and the times go above the seek bar when it gets short. Play/Pause, the seek bar, the volume, Skip, full screen and
+  Back always stay.
+- **A gamepad works the player's bars.** Any direction on the D-pad shows them with Play/Pause chosen; the D-pad moves
+  along them and A presses. LB and RB go back or forward 10 seconds, LT and RT set the volume. B steps back one thing
+  at a time (the Skip pill, an open panel, full screen, the bars) and then leaves the player. With a menu or a sheet
+  open over the player, B closes it first.
+- **Your place is saved when Windows shuts down or an installer closes Nixie mid-play.** The stop and its spot reach
+  the server before Nixie closes, so Resume starts there next time. Windows used to end the player first.
+
+**Browsing**
+
+- **Continue watching plays on a press.** A click, Enter, Space or the gamepad's A on a Continue watching card plays it
+  from where you stopped; Details in its menu opens the page. Up next still opens the page.
+- **The gamepad's B is Back everywhere, and Y opens search.** B first closes whatever is open: a menu, a dialog, the
+  search list. A notice's Undo moved from Y to X.
+- **A quick second press no longer lands on the next page.** Pressing Enter, Space or A twice used to press whatever
+  the new page had chosen as it arrived, such as its Play.
+- **Rows move by whole cards.** The D-pad and the arrows over a row no longer leave a card cut at the row's left edge,
+  on the way along or back.
+- **Up from Home's rows reaches the top in every theme.** Holding Up ends on the big picture at the top, shown whole,
+  and Down goes back to the nearest card. Editorial's shows its buttons.
+- **A show you bring back with Undo takes its place in Up next.** In Cinematic on a very wide window, the gamepad's Undo
+  left an empty space where its card should be.
+- **A Home row that fails on its own says so, with Try again.** It used to disappear. The keyboard and the gamepad reach
+  Try again, and the row fills in once the server answers.
+- **A library opens in the sort you chose, and Collections keep their order.** A library's sort and direction, and the
+  order of each See all on the Collections page, are kept across restarts, per user, on this PC. A big library sorted
+  by date added no longer shuffles while it loads.
+- **Cinematic's library fits a 1280 x 720 window.** Its sections no longer sit over Play and More info, and Up from the
+  A to Z goes back to the section shown.
+- **The window opens where you left it.** Its size, place, maximized state and monitor are kept. When that monitor is
+  gone or the spot is off screen, it opens on the main monitor. Back from full screen, the window returns to the exact
+  spot. After a move to a monitor at another scale, the title bar's search, account and tabs take clicks again. The
+  window can be shorter (400), so a quarter of the screen fits at 125 %.
+- **Pages fit a narrow window.** Audio and subtitle choices on film and episode pages, Home's picture switcher, the
+  library's toolbar and Editorial's title buttons make room down to 500 wide.
+
+**Words**
+
+- **A Watched or Favorite the server didn't take says it refused it or is busy just now.** It asked you to check this
+  PC's connection even when the server had answered.
+- **PIN words say what happens next.** A wrong PIN says when the profile locks; a Silo too busy to check no longer says
+  it is locked; a PIN left empty is asked for, not called wrong.
+- **With mpv missing,** the player page only says to install mpv, not to switch controls you already use.
+- **"Learn skips from my seeks" says how it learns,** and the Journal's note on Silo says where Silo passes your ratings
+  on.
+
+**Behind the scenes**
+
+- **Signing out of Jellyfin and into Silo stops the old Jellyfin connection.** Nixie kept calling the old server with
+  the ended sign-in, 14 times in 4 minutes in one log.
+- **Editorial's genre strip stops reading** when you sign in to another server or user, so nothing it read is kept
+  under the wrong account.
+- **Silo's pictures:** more refused picture addresses are fetched again with a fresh permission, a refused public one
+  isn't asked again for half an hour, and picture requests name Nixie.
+- **Detailed logs:** Settings, About, Detailed logs turns on more detail for the app, the player and the server
+  connection, for when something needs explaining. Every log now notes when the window stops answering for a second
+  or more, and when playback stalls.
+- **Quieter logs:** one library read sums up its titles once (it could run twice, 41 extra requests); no errors at each
+  start for a folder the installer doesn't ship; Silo's live-update reconnects, every 5 minutes, are counted once an
+  hour; a canceled start's errors are noted as such; the Journal's filters open without an error.
+- **A crash's note names the page** it happened on and the kind of item, never its title.
+- **A new logo:** the orange nixie tube, on the app, the installer and the shortcuts.
+
+**Verified**
+
+- **The tests:** Core 7,971 and UI 2,403 passed on the merged code, and the basics gate's own 58.
+- **Reviewed:** each part had its own review before it was merged, and a bug hunt over the merged code found nothing to
+  hold the release. Its five small findings are queued (four are below).
+- **The basics gate, on a test build of the merged code:** every check passed, 193 in all, counting reruns. To save
+  time, the checks where this release's parts meet ran in all four themes and the rest once. While another build's
+  checks shared the PC, Back took up to 2.1 seconds in all four themes, against 1.2; alone on the PC it passed in all
+  four, the slowest at 1.16 seconds. Three of the gate's own checks were fixed: two still expected the gamepad's old B
+  or a Continue watching menu without Details, and one missed Cinematic's own subtitles panel. Two more passed when
+  rerun.
+- **The features, checked again on the merged code:**
+  - a video the server won't start says why within 2 seconds, in every theme, on Jellyfin and Silo, and Back leaves;
+  - a Home row that fails on its own says so with Try again, in all four themes;
+  - memory no longer grows on a film opened from a collection and left with Back (0.5 MB a trip over 25 trips, from
+    about 12 before);
+  - Esc during the next episode's countdown shows the bars and the countdown goes on, as it says; the gamepad's B steps
+    back one thing, and with the bars up it leaves with no next episode;
+  - the playback speed carries on to the next episode, while the subtitle delay and Quality go back to normal; after a
+    restart all three start normal and Resume starts from the place left;
+  - Hide from Next up on Silo, Undo, and "Show in Continue watching and Next up again" from the show's page, in all
+    four themes; in Cinematic on a very wide window, the show comes back into its place in Up next;
+  - Search, a person's page, Collections, Settings and the Diary at 1280 x 720 and 900 x 600 in all four themes.
+
+**Known issues:** as in 1.12.1, but for the black player page and the empty space after Undo, both fixed above, and:
+- **A video a Jellyfin server won't start shows the server's own words,** such as "ServerUnreachable: the server answered
+  PlaybackInfo with HTTP 500", or mpv's "loading failed". It has always done this; plainer words are planned. Silo's say
+  it in plain words.
+- **The stars don't say where your rating is kept,** and films on Jellyfin have none.
+- **In a 900 x 600 window,** a person's page cuts its first row at the top, and the Diary's sync note is cut at its left.
+- **Opening Home again within 5 minutes** leaves out a row that failed on its own, Try again included, until Home reads
+  again.
+- **On the player's loading screen the gamepad's B does nothing, and on its error screen Esc does nothing.** Go back
+  works on both.
+- **With two Nixie windows open,** moving one can undo a setting just saved in the other, such as a sign-in.
+- **Down from Home's big picture skips a failed row's Try again.**
+
 ## 1.12.2
 
 A hotfix: a paused show on Silo no longer starts playing by itself.
