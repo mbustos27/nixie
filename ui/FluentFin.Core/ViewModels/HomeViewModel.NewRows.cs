@@ -1,6 +1,7 @@
 using FluentFin.Core.Contracts.Services;
 using FluentFin.Core.Services;
 using FluentFin.Core.Settings;
+using FluentFin.Core.SmartCollections;
 using Jellyfin.Sdk.Generated.Models;
 
 namespace FluentFin.Core.ViewModels;
@@ -99,16 +100,20 @@ public static class HomeNewRows
 	}
 
 	/// <summary>
-	/// The libraries' newest as one row: each library's own order kept, and between them the newest first by the date each was added
-	/// (a show by its newest episode's, when the server says it); a library whose titles say no date is taken in turn with the
-	/// others. Each title once (a film in two libraries is one card).
+	/// The libraries' newest as one row, newest first by the date each was added (a show by its newest episode's, when the server says
+	/// it: <see cref="AddedOf"/>), each library's own order kept between titles of the same date; a library whose titles say no date is
+	/// taken in turn with the others, in its own order. Each title once (a film in two libraries, or its 4K copy, is one card:
+	/// <see cref="TitleKeys"/>), the newest of its copies.
 	/// </summary>
 	public static List<BaseItemDto> Merge(IReadOnlyList<IReadOnlyList<BaseItemDto>> lists, int most = int.MaxValue)
 	{
-		var heads = new int[lists.Count];
-		var seen = new HashSet<Guid>();
-		var merged = new List<BaseItemDto>();
 		var dated = lists.All(l => l.All(x => AddedOf(x) is not null));
+		// 1.14 (the review's Major 1): sorted by it, not taken as the server ordered them (Latest orders a show by its newest episode
+		// whatever it sends)
+		lists = dated ? [.. lists.Select(l => (IReadOnlyList<BaseItemDto>)[.. l.OrderByDescending(AddedOf)])] : lists;
+		var heads = new int[lists.Count];
+		var seen = new HashSet<string>(StringComparer.Ordinal); // 1.14 (the review of D1, Minor 3): the titles', not the files' (TitleKeys)
+		var merged = new List<BaseItemDto>();
 		var turn = 0;
 		while (merged.Count < most)
 		{
@@ -144,17 +149,48 @@ public static class HomeNewRows
 			}
 
 			var item = lists[pick][heads[pick]++];
-			if (item.Id is not { } id || seen.Add(id))
+			var keys = TitleKeys(item);
+			if (!keys.Any(seen.Contains))
 			{
 				merged.Add(item);
+				seen.UnionWith(keys);
 			}
 		}
 
 		return merged;
 	}
 
-	// when a title was added: a show's newest episode's when the server says it, else its own
-	private static DateTimeOffset? AddedOf(BaseItemDto item) => item.Type == BaseItemDto_Type.Series && item.DateLastMediaAdded is { } last ? last : item.DateCreated;
+	/// <summary>When a title was added: a show's newest episode's when the server says it (DateLastMediaAdded, asked for), else its own.</summary>
+	internal static DateTimeOffset? AddedOf(BaseItemDto item) => item.Type == BaseItemDto_Type.Series && item.DateLastMediaAdded is { } last ? last : item.DateCreated;
+
+	/// <summary>
+	/// 1.14 (the review of D1, Minor 3): what a title is known by, so its copies are one card (a film in Movies and in 4K Movies has an id
+	/// in each): its id, and as the index tells copies apart (<see cref="CanonicalTitles"/>) its TMDb, IMDb and TheTVDB ids (films and
+	/// shows apart; a placeholder id is none), or, for a title with none of them, its name and year. A title that shares any of these
+	/// with one taken already is a copy of it.
+	/// </summary>
+	internal static List<string> TitleKeys(BaseItemDto item)
+	{
+		var kind = item.Type?.ToString() ?? "";
+		List<string> keys = item.Id is { } id ? ["id:" + id.ToString("N")] : [];
+		var ids = 0;
+		foreach (var (provider, clean) in new (string, Func<string?, string?>)[] { ("Tmdb", CanonicalTitles.Number), ("Imdb", CanonicalTitles.ImdbId), ("Tvdb", CanonicalTitles.Number) })
+		{
+			if (clean(IndexEntry.ProviderId(item, provider)) is { } value)
+			{
+				keys.Add($"{kind}:{provider}:{value}");
+				ids++;
+			}
+		}
+
+		var name = item.Name is null ? "" : new string([.. item.Name.ToLowerInvariant().Where(char.IsLetterOrDigit)]);
+		if (ids == 0 && name.Length > 0 && item.ProductionYear is { } year)
+		{
+			keys.Add($"{kind}:name:{name}:{year}");
+		}
+
+		return keys;
+	}
 }
 
 public partial class HomeViewModel
@@ -246,7 +282,7 @@ public partial class HomeViewModel
 			return [.. saved.Where(x => HomeNewRows.KindOf(x.Library) is null)];
 		}
 
-		var rows = new List<HomeSnapshotRow>();
+		var rows = new List<HomeSnapshotRow?>();
 		var merged = new Dictionary<HomeNewKind, (int At, List<IReadOnlyList<BaseItemDto>> Lists)>();
 		foreach (var row in saved)
 		{
@@ -265,12 +301,15 @@ public partial class HomeViewModel
 			rows.Add(row);
 		}
 
+		// 1.14 (the review of D1, Minor 4): the merged rows saved as well, found before any place is emptied (a page with library rows of
+		// both kinds and a merged row of one read the place emptied for it, and the saved page's paint failed)
+		var savedMerged = rows.Select(x => HomeNewRows.KindOf(x?.Library)).OfType<HomeNewKind>().ToHashSet();
 		foreach (var (kind, group) in merged)
 		{
 			// a merged row saved as well (a page saved by 1.13 has no per-library row of its kind): that one is kept
-			if (rows.Any(x => HomeNewRows.KindOf(x.Library) == kind))
+			if (savedMerged.Contains(kind))
 			{
-				rows[group.At] = null!;
+				rows[group.At] = null;
 				continue;
 			}
 
@@ -278,6 +317,30 @@ public partial class HomeViewModel
 				[.. HomeNewRows.Merge(group.Lists)]); // every saved card: the row shows the first MergedLength, See all them all
 		}
 
-		return [.. rows.Where(x => x is not null)];
+		return [.. rows.OfType<HomeSnapshotRow>()];
+	}
+
+	/// <summary>
+	/// 1.14 (D1 with silo2; the review of D1, Minor 5): <paramref name="rows"/> in the profile's order on Silo (<see cref="SiloHomeLayout.Order"/>):
+	/// the rows with a key take the places those rows have, each by its key's place in the profile (the same place: as given); a row with no
+	/// key (a mixed library's) keeps its own. As given with no layout (Jellyfin).
+	/// </summary>
+	internal static IReadOnlyList<T> InSiloOrder<T>(SiloHomeLayout layout, IReadOnlyList<T> rows, Func<T, HomeRowKey?> keyOf)
+	{
+		if (layout.Sections.Count == 0)
+		{
+			return rows;
+		}
+
+		var order = layout.Order(rows.Select(keyOf).OfType<HomeRowKey>().Distinct()).ToList();
+		var keyed = rows.Select((row, at) => (Row: row, At: at, Key: keyOf(row))).Where(x => x.Key is not null).ToList();
+		var sorted = keyed.OrderBy(x => order.IndexOf(x.Key!.Value) is var place && place >= 0 ? place : int.MaxValue).ThenBy(x => x.At).ToList();
+		var placed = rows.ToList();
+		for (var i = 0; i < keyed.Count; i++)
+		{
+			placed[keyed[i].At] = sorted[i].Row;
+		}
+
+		return placed;
 	}
 }

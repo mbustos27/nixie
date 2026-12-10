@@ -21,7 +21,19 @@ public sealed record HomeSnapshot(IReadOnlyList<BaseItemDto> ContinueItems, IRea
 
 	/// <summary>Nixie 1.12 (B6): Home's "Your watchlist" row (a Silo sign-in's only; a saved page from before 1.12 has none).</summary>
 	public IReadOnlyList<BaseItemDto> WatchlistItems { get; init; } = [];
+
+	/// <summary>Nixie 1.13 (silo2, #2/#7): Silo's rows on Home, in their order, each with its whole read (a Silo sign-in's only).</summary>
+	public IReadOnlyList<HomeSnapshotSiloRow> SiloRows { get; init; } = [];
+
+	/// <summary>Nixie 1.13 (silo2, #18): Home's rows the profile hid on Silo (a Silo sign-in's only).</summary>
+	public IReadOnlyList<HomeRowKey> SiloHidden { get; init; } = [];
+
+	/// <summary>Nixie 1.14 (D1 with silo2): the profile's Home layout on Silo as last read (a Silo sign-in's only): the saved page is placed by it at once.</summary>
+	public IReadOnlyList<SiloSectionSetting> SiloSections { get; init; } = [];
 }
+
+/// <summary>Nixie 1.13 (silo2, #2/#7): one of Silo's rows on Home: its kind and its read's cards.</summary>
+public sealed record HomeSnapshotSiloRow(SiloShelfKind Kind, IReadOnlyList<BaseItemDto> Items);
 
 /// <summary>Nixie 1.6: a Made by Nixie row on Home: its collection and the cards it showed.</summary>
 public sealed record HomeSnapshotNixieRow(SmartCollections.SmartCollection Collection, IReadOnlyList<BaseItemDto> Items);
@@ -439,6 +451,10 @@ public sealed class HomeCache : IDisposable
 				["Items"] = Kiota(row.Items),
 			})]),
 			["Watchlist"] = Kiota(snapshot.WatchlistItems), // 1.12 (B6)
+			// 1.13 (silo2): Silo's rows, by their kind's name, and the rows the profile hid on Silo
+			["Silo"] = new JsonArray([.. snapshot.SiloRows.Select(row => new JsonObject { ["Kind"] = row.Kind.ToString(), ["Items"] = Kiota(row.Items) })]),
+			["SiloHidden"] = new JsonArray([.. snapshot.SiloHidden.Select(key => JsonValue.Create(key.ToString()))]),
+			["SiloSections"] = JsonSerializer.SerializeToNode(snapshot.SiloSections), // 1.14 (D1 with silo2)
 		};
 
 		var temporary = path + ".tmp";
@@ -470,6 +486,18 @@ public sealed class HomeCache : IDisposable
 					? [.. nixie.EnumerateArray().Select(row => new HomeSnapshotNixieRow(row.GetProperty("Collection").Deserialize<SmartCollections.SmartCollection>()!, Items(row.GetProperty("Items"))))]
 					: [],
 				WatchlistItems = root.TryGetProperty("Watchlist", out var watchlist) ? Items(watchlist) : [], // 1.12 (B6): none before 1.12
+				// 1.13 (silo2): none before 1.13; a kind this Nixie doesn't know (a later one's) is left out
+				SiloRows = root.TryGetProperty("Silo", out var silo)
+					? [.. silo.EnumerateArray().Where(row => Enum.TryParse<SiloShelfKind>(row.GetProperty("Kind").GetString(), out _))
+						.Select(row => new HomeSnapshotSiloRow(Enum.Parse<SiloShelfKind>(row.GetProperty("Kind").GetString()!), Items(row.GetProperty("Items"))))]
+					: [],
+				SiloHidden = root.TryGetProperty("SiloHidden", out var hidden)
+					? [.. hidden.EnumerateArray().Select(x => Enum.TryParse<HomeRowKey>(x.GetString(), out var key) ? key : (HomeRowKey?)null).OfType<HomeRowKey>()]
+					: [],
+				// 1.14 (D1 with silo2): none before 1.14
+				SiloSections = root.TryGetProperty("SiloSections", out var sections) && sections.ValueKind == JsonValueKind.Array
+					? sections.Deserialize<List<SiloSectionSetting>>() ?? []
+					: [],
 			};
 		}
 		catch (Exception ex)

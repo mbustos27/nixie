@@ -22,6 +22,7 @@ public sealed class HomeKeptBuild113Tests : IDisposable
 	private readonly System.Reactive.Subjects.Subject<Jellyfin.Sdk.WebSockets.IOutboundWebSocketMessage> _messages = new();
 	private readonly Mock<IJellyfinClient> _client = new();
 	private readonly List<BaseItemDto> _films = [];
+	private readonly HashSet<Guid> _watchedOnServer = []; // 1.14 (Major 2): the server's records of these say watched (new records, as a read gives)
 	private readonly MemoryStore _settings = new();
 	private readonly ManualClock _clock = new();
 
@@ -43,7 +44,7 @@ public sealed class HomeKeptBuild113Tests : IDisposable
 		_client.Setup(x => x.GetLibraryIndexPage(It.IsAny<BaseItemDto>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
 			.ReturnsAsync((BaseItemDto _, int start, int limit, bool _, CancellationToken _) => new BaseItemDtoQueryResult { Items = [.. _films.Skip(start).Take(limit)], TotalRecordCount = _films.Count });
 		_client.Setup(x => x.GetItemsByIds(It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<CancellationToken>()))
-			.ReturnsAsync((IReadOnlyList<Guid> ids, CancellationToken _) => [.. ids.Select(id => _films.First(f => f.Id == id))]);
+			.ReturnsAsync((IReadOnlyList<Guid> ids, CancellationToken _) => [.. ids.Select(id => Record(_films.First(f => f.Id == id)))]);
 		_client.Setup(x => x.GetBoxSets(It.IsAny<CancellationToken>())).ReturnsAsync(new BaseItemDtoQueryResult { Items = [] });
 		_client.Setup(x => x.GetContinueWatching()).ReturnsAsync(new BaseItemDtoQueryResult { Items = [] });
 		_client.Setup(x => x.GetNextUp()).ReturnsAsync(new BaseItemDtoQueryResult { Items = [] });
@@ -68,7 +69,25 @@ public sealed class HomeKeptBuild113Tests : IDisposable
 		Tags = tags,
 		Genres = genres,
 		ImageTags = new BaseItemDto_ImageTags { AdditionalData = new Dictionary<string, object> { ["Primary"] = "p" + name.Length } },
+		BackdropImageTags = ["bd-" + name], // a hero slide each (1.14, Major 2)
 		UserData = new UserItemDataDto { Played = false },
+	};
+
+	// the server's record of a film now: a new record (never the object a card already holds), watched when _watchedOnServer says so
+	private BaseItemDto Record(BaseItemDto film) => !_watchedOnServer.Contains(film.Id!.Value) ? film : new()
+	{
+		Id = film.Id,
+		Name = film.Name,
+		Type = film.Type,
+		ProductionYear = film.ProductionYear,
+		CommunityRating = film.CommunityRating,
+		CriticRating = film.CriticRating,
+		RunTimeTicks = film.RunTimeTicks,
+		Tags = film.Tags,
+		Genres = film.Genres,
+		ImageTags = film.ImageTags,
+		BackdropImageTags = film.BackdropImageTags,
+		UserData = new UserItemDataDto { Played = true, PlayCount = 1, PlaybackPositionTicks = 0, LastPlayedDate = ManualClock.Start },
 	};
 
 	private HomeViewModel Home(HomeCache cache) =>
@@ -162,5 +181,35 @@ public sealed class HomeKeptBuild113Tests : IDisposable
 		Assert.Equal([personal[0]], next.LeadNixieRows.Select(x => x.Title));
 		Assert.DoesNotContain(next.LaterNixieRows, x => x.Title == personal[0]);
 		Assert.Equal(next.NixieRows.Count, next.LeadNixieRows.Count + next.LaterNixieRows.Count);
+	}
+
+	[Fact]
+	public async Task AHeroPickWatchedToTheEnd_LeavesTheHero_AndItsCardSaysWatched_OnTheNextVisit_WithTheBuildKept()
+	{
+		// 1.14 (the review of D1, Major 2): the cards' records are read again on each visit; a row whose titles stayed kept its cards as they
+		// were when a watch state differed, so a pick watched to the end stayed unwatched there and stayed the hero's pick
+		_films[0].UserData = new UserItemDataDto { Played = true, LastPlayedDate = ManualClock.Start.AddDays(-2) };
+		using var cache = new HomeCache(Path.Combine(_folder, "HomeCache"), _messages, new CoreListLogger<HomeCache>(), _clock);
+		using var index = new LibraryIndex(_client.Object, cache, Path.Combine(_folder, "LibraryIndex"), _messages, new CoreListLogger<LibraryIndex>(), _clock) { PeopleWanted = () => false };
+		SmartCollectionServices.Index = index;
+		Assert.NotNull(await index.GetAsync());
+		await index.Settled;
+		HomeViewModel.ForgetNixieDayForTests();
+		HomeViewModel.ForgetKeptNixieBuild();
+
+		await Visit(cache); // the build made
+		var (before, _) = await Visit(cache); // the lead row from the saved page, and its pick in the hero
+		var pick = Assert.Single(before.Hero, x => x.IsPick);
+		var builds = Builds;
+
+		// watched to the end, elsewhere (no message reached this Home): the server's record says so
+		_watchedOnServer.Add(pick.Dto.Id!.Value);
+		var (after, _) = await Visit(cache);
+
+		Assert.Equal(builds, Builds); // the build kept: only the cards' records were read again
+		var card = after.NixieRows.SelectMany(x => x.Items).First(x => x.Id == pick.Dto.Id);
+		Assert.True(card.Dto.UserData?.Played, "the card still says unwatched");
+		Assert.DoesNotContain(after.Hero, x => x.Dto.Id == pick.Dto.Id);
+		Assert.Single(after.Hero, x => x.IsPick); // the row's next new title is the pick
 	}
 }

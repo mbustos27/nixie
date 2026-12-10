@@ -3533,13 +3533,71 @@ class Bridge:
             mode = self._subtitle_mode
         try:
             applied = track_choices.apply_kept(
-                video, skip_rules.current_account(), mode)
+                video, skip_rules.current_account(), mode,
+                silo_audio=self._silo_audio(video))  # 1.13 silo2 (#3)
         except Exception:
             log.warning("Could not apply the kept track choices",
                         exc_info=True)
             return
         if applied:
             log.info("Kept track choices applied: %s", ", ".join(applied))
+
+    def _silo_audio(self, video):
+        """1.13 silo2 (#3): on Silo, the show's audio as Silo keeps it, for an
+        episode's first start (`track_choices.from_silo`); None on Jellyfin,
+        for a film, with an explicit pick or ``remember_audio_track`` off,
+        and when the call fails or times out (this PC's keep alone). Never
+        raises."""
+        client = getattr(video, "client", None)
+        if not bridge_silo.is_silo(client) or getattr(
+                video, "explicit_tracks", False) \
+                or not skip_rules.current_account():
+            return None
+        try:
+            series = skip_rules.series_id(getattr(video, "item", None) or {})
+            if not series or not track_choices.remembers_audio():
+                return None
+            pref = client.jellyfin.get_audio_pref(
+                series, timeout=track_choices.SILO_AUDIO_WAIT)
+        except Exception as error:
+            log.info("Silo's kept audio of the show was not read (%s): this "
+                     "PC's keep alone.", getattr(error, "bridge_call_code",
+                                                 None) or type(error).__name__)
+            return None
+        return track_choices.from_silo(pref)
+
+    def _silo_audio_sender(self, video):
+        """1.13 silo2 (#3): on Silo, what sends a show's kept audio pick to
+        Silo (``set_audio_pref``), once; None on Jellyfin. A failure is logged
+        and not retried. The review's Minor: every pick goes through the one
+        sender (`bridge_silo.LatestSender`), so a show's last pick lands
+        last."""
+        client = getattr(video, "client", None)
+        if not bridge_silo.is_silo(client):
+            return None
+        with self._state_lock:
+            sender = getattr(self, "_silo_audio_writes", None)
+            if sender is None:
+                sender = self._silo_audio_writes = bridge_silo.LatestSender(
+                    "silo-audio-pref")
+
+        def send(series, described):
+            args = track_choices.to_silo(described)
+
+            def run():
+                try:
+                    client.jellyfin.set_audio_pref(series, args)
+                except Exception as error:
+                    log.info("Silo did not keep the show's audio (%s): this "
+                             "PC's keep stays.", getattr(
+                                 error, "bridge_call_code", None)
+                             or type(error).__name__)
+                else:
+                    log.info("The show's audio is kept on Silo too.")
+
+            sender.put(series, run)
+
+        return send
 
     def _keep_pick(self, video, aid, sid, sid_before=None):
         """The viewer's pick took (``set_streams``): kept for the account and
@@ -3550,7 +3608,8 @@ class Bridge:
         try:
             kept = track_choices.keep_pick(
                 video, aid, sid, skip_rules.current_account(), mode,
-                sid_before=sid_before)
+                sid_before=sid_before,
+                on_audio=self._silo_audio_sender(video))  # 1.13 silo2 (#3)
         except Exception:
             log.warning("Could not keep the track choice", exc_info=True)
             return

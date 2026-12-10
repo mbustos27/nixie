@@ -243,6 +243,17 @@ class ServerTests(unittest.TestCase):
             latest = self.get("/Items/Latest?limit=16&parentId=" + view["Id"])
             self.assertEqual(16, len(latest), view["Name"])
             self.assertTrue(all("DateCreated" in x for x in latest), view["Name"])  # Nixie 1.13 (D1): New films/New shows merge by it
+            # Nixie 1.14 (the review's Major 1): a show's newest episode's date added only when asked, as Jellyfin
+            self.assertFalse(any("DateLastMediaAdded" in x for x in latest), view["Name"])
+            self.assertFalse(any("ProviderIds" in x for x in latest), view["Name"])
+            asked = self.get("/Items/Latest?limit=16&fields=Overview,DateCreated,DateLastMediaAdded,ProviderIds&parentId=" + view["Id"])
+            self.assertTrue(all(x.get("ProviderIds", {}).get("Tmdb") for x in asked), view["Name"])  # 1.14 (Minor 3): a 4K copy is one card
+            shows = [x for x in asked if x["Type"] == "Series"]
+            self.assertTrue(all("DateLastMediaAdded" in x and x["DateLastMediaAdded"] >= x["DateCreated"] for x in shows), view["Name"])
+            self.assertFalse(any("DateLastMediaAdded" in x for x in asked if x["Type"] != "Series"), view["Name"])
+            if shows:
+                newest = [x["DateLastMediaAdded"] for x in shows]
+                self.assertEqual(sorted(newest, reverse=True), newest, view["Name"])  # the server's order: a show by its newest episode
         # Nixie 1.13 (D1): the fixture says each view's kind (the harness's Home rows: "New films", "New shows", "New in <other>")
         fx = self.get("/__harness/fixture")
         views = {v["Name"]: v.get("CollectionType") for v in self.get("/UserViews")["Items"]}

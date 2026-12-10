@@ -21,12 +21,16 @@ changed in each version is in [CHANGELOG.md](../CHANGELOG.md); every key is in [
 - **Home, item pages and the player, redesigned.**
   - **Home:** a hero of up to five items new to you that never autoplays trailers, poster rows whose cards lift on
     hover, and a Continue watching row you can clean up (remove an item with Undo, or hide what you have not played
-    for a month or more). 1.13: one "New films" and one "New shows" row, the newest of every film or show library
-    together, newest first (See all lists all of them; a library of another kind keeps its own "New in" row, and
-    Settings > Appearance > "A New in row for each library" brings one per library back). The best Made by Nixie row made
+    for a month or more). 1.14: one "New films" and one "New shows" row, the newest of every film or show library
+    together, newest first, a show by its newest episode and a title in two libraries once (See all lists all of
+    them; a library of another kind keeps its own "New in" row, and Settings > Appearance > "A New in row for each
+    library" brings one per library back). The best Made by Nixie row made
     from what you watched comes right after Continue watching and Up next (one made while Home is open moves there on
     the next visit, so no row jumps), and its first title you haven't seen is the hero's first slide (Drive-in: after
     the title under way; Editorial: when its hero isn't resuming one), saying why ("Made by Nixie · More like Heat").
+    On Silo the profile's layout there wins: the New rows come in its order, the row from what you watched leads only
+    where the profile puts Because you watched above the rows under it, and Silo's rows take places of Home's Nixie rows
+    (the row from what you watched keeps its own).
   - **Libraries:** one scrolling grid with Sort (it says its direction in words), Filter (check boxes with counts),
     a one-click Unwatched switch, a row of the filters on with their crosses, an A–Z jump, type-to-jump and small,
     medium or large posters or a list (1.4.0: the same in every layout).

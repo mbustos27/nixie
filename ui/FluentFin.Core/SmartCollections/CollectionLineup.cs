@@ -268,7 +268,8 @@ public sealed class Lineup
 	/// <see cref="CollectionLineup.LiftShown"/> or more (<see cref="LiftedCategories"/>): "for you", never the week's explore pick nor a
 	/// filler. It takes a place of Home's budget, as any other row of the lineup; a taste cluster still never does.
 	/// <param name="shown">Whether Settings lets a collection on Home (its kind on, its row on).</param>
-	public IReadOnlyList<SmartCollection> ForHome(int rows, Func<SmartCollection, bool>? shown = null)
+	/// <param name="taken">1.14 (D1 with silo2): the places of the budget other rows take (Silo's rows on a Silo profile, <see cref="HomeMostWith"/>).</param>
+	public IReadOnlyList<SmartCollection> ForHome(int rows, Func<SmartCollection, bool>? shown = null, int taken = 0)
 	{
 		rows = Math.Clamp(rows, 0, CollectionLineup.HomeMost);
 		var open = Picks.Where(x => x.Slot is not (LineupSlot.Unfinished or LineupSlot.Cluster) && (x.Slot != LineupSlot.Category || LiftedCategories.Contains(x.Collection.Id)) // 1.13 (D1)
@@ -286,8 +287,14 @@ public sealed class Lineup
 		}
 
 		home.AddRange(open.Where(x => !home.Contains(x)));
-		return [.. home.Take(rows).Select(x => x.Collection)];
+		return [.. home.Take(HomeMostWith(rows, taken, home.Count > 0 && CollectionLineup.IsPersonal(home[0].Slot))).Select(x => x.Collection)];
 	}
+
+	/// <summary>
+	/// 1.14 (D1 with silo2): how many of the lineup's rows Home shows of <paramref name="rows"/> when other rows take <paramref name="taken"/>
+	/// places of the budget (Silo's rows on a Silo profile): the personal row keeps its place (it leads Home), the others give theirs up.
+	/// </summary>
+	public static int HomeMostWith(int rows, int taken, bool personal) => Math.Max(Math.Min(rows, personal ? 1 : 0), rows - Math.Max(taken, 0));
 }
 
 /// <summary>

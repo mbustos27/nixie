@@ -121,9 +121,9 @@ public partial class HomeViewModel
 	/// (<see cref="Lineup.ForHome"/>), then "Unfinished series" (Home's own row, not one of them).
 	/// </summary>
 	public static IReadOnlyList<SmartCollection> PickNixieRows(Lineup lineup, IReadOnlyList<SmartCollection> all, IReadOnlySet<NixieHomeRow> rowsOff,
-		IReadOnlySet<SmartCollectionKind> kindsOff, int rows)
+		IReadOnlySet<SmartCollectionKind> kindsOff, int rows, int taken = 0)
 	{
-		var picked = lineup.ForHome(rows, x => NixieRowShown(x, rowsOff, kindsOff)).ToList();
+		var picked = lineup.ForHome(rows, x => NixieRowShown(x, rowsOff, kindsOff), taken).ToList(); // 1.14 (D1 with silo2): Silo's rows take places
 		if (all.FirstOrDefault(x => x.Kind == SmartCollectionKind.UnfinishedSeries) is { } unfinished && NixieRowShown(unfinished, rowsOff, kindsOff))
 		{
 			picked.Add(unfinished);
@@ -142,8 +142,11 @@ public partial class HomeViewModel
 		var kindsOff = CollectionSettings.KindsOff(localSettings);
 		// 1.8 (P1-1, rule 7): and no more of the lineup's rows than Home shows now (a page saved by 1.7 had up to five: they
 		// went at once when the lineup's came in, and every row under them moved up)
-		var lineupRows = CollectionLineup.HomeRows(localSettings);
-		foreach (var row in rows.Where(r => NixieRowShown(r.Collection, rowsOff, kindsOff)))
+		// 1.14 (D1 with silo2): less the places Silo's saved rows take (Show paints them first); the personal row keeps its own
+		var shownRows = rows.Where(r => NixieRowShown(r.Collection, rowsOff, kindsOff)).ToList();
+		var personal = shownRows.FirstOrDefault(r => r.Collection.Kind != SmartCollectionKind.UnfinishedSeries) is { } first && LeadsHome(first.Collection);
+		var lineupRows = Lineup.HomeMostWith(CollectionLineup.HomeRows(localSettings), SiloRows.Count, personal);
+		foreach (var row in shownRows)
 		{
 			if (row.Collection.Kind != SmartCollectionKind.UnfinishedSeries && lineupRows-- <= 0)
 			{
@@ -184,7 +187,14 @@ public partial class HomeViewModel
 	private void PlaceNixieRows(bool painting = false)
 	{
 		var lead = LeadNixieRows.FirstOrDefault(x => NixieRows.Contains(x) && LeadsHome(x.Collection)) ?? NixieRows.FirstOrDefault(x => LeadsHome(x.Collection));
-		if (lead is not null && LeadNixieRows.Count == 0 && !MayLead(painting, _shown, RecentItems.Count > 0 || WatchlistItems.Count > 0 || LaterNixieRows.Count > 0)) // the rows shown until now
+		// 1.14 (the review of D1, Minor 5): on Silo the profile's order wins (LeadsOnSilo); a lead row shown stays until Home is laid out
+		// again (rule 7: taken out, every row under it moved up)
+		if (lead is not null && (LeadNixieRows.Count == 0 || painting || !_shown) && !LeadsOnSilo(SiloLayout, RowsUnderLead()))
+		{
+			lead = null;
+		}
+
+		if (lead is not null && LeadNixieRows.Count == 0 && !MayLead(painting, _shown, RowsShownUnderLead)) // the rows shown until now
 		{
 			lead = null;
 		}
@@ -199,6 +209,38 @@ public partial class HomeViewModel
 	/// laid out), or with no row under the lead's place to push down.
 	/// </summary>
 	internal static bool MayLead(bool painting, bool shown, bool rowsBelow) => painting || !shown || !rowsBelow;
+
+	/// <summary>
+	/// 1.13 (D1, rule 7): whether Home shows rows under the lead's place now (a lead row put in would push them down). 1.14 (the review of
+	/// D1, Minor 5): Silo's rows too (they sit after the watchlist in every theme).
+	/// </summary>
+	internal bool RowsShownUnderLead => RecentItems.Count > 0 || WatchlistItems.Count > 0 || SiloRows.Count > 0 || LaterNixieRows.Count > 0;
+
+	/// <summary>
+	/// 1.14 (D1 with silo2; the review of D1, Minor 5): on Silo the profile's order wins over D1's: the lead row (Because you watched is its
+	/// place among the profile's sections) leads only when the profile places none of <paramref name="below"/> (the rows drawn under the
+	/// lead's place) before it, and not when the profile hid it; otherwise it stays with the other Made by Nixie rows. A section the
+	/// profile doesn't list keeps D1's place (first). Always on Jellyfin (no layout).
+	/// </summary>
+	internal static bool LeadsOnSilo(SiloHomeLayout layout, IEnumerable<HomeRowKey> below)
+	{
+		if (layout.Sections.Count == 0)
+		{
+			return true;
+		}
+
+		var order = layout.Order([HomeRowKey.BecauseYouWatched, .. below.Where(x => x != HomeRowKey.BecauseYouWatched).Distinct()]);
+		return order.Count > 0 && order[0] == HomeRowKey.BecauseYouWatched;
+	}
+
+	// the rows drawn under the lead's place in every theme, as the profile's sections know them: the watchlist, Silo's rows, the New rows
+	private List<HomeRowKey> RowsUnderLead()
+	{
+		List<HomeRowKey> keys = HasWatchlistItems ? [HomeRowKey.Watchlist] : [];
+		keys.AddRange(SiloRows.Select(x => SiloShelves.KeyOf(x.Kind)));
+		keys.AddRange(RecentItems.Select(x => NewInKey(x.Library)).OfType<HomeRowKey>());
+		return keys;
+	}
 
 	// the list made to hold `wanted`, in its order, with as few changes as can be (no row out and back in)
 	private static void Sync(ObservableCollection<NixieHomeRowViewModel> list, IReadOnlyList<NixieHomeRowViewModel> wanted)
@@ -365,7 +407,7 @@ public partial class HomeViewModel
 		IndexSnapshot? last = null;
 		for (var fill = 0; fill < FirstPagesFills && _shown && !whole.IsCompleted; fill++)
 		{
-			if (NixieRows.Count(x => x.Collection.Kind != SmartCollectionKind.UnfinishedSeries) >= CollectionLineup.HomeRows(localSettings))
+			if (NixieRows.Count(x => x.Collection.Kind != SmartCollectionKind.UnfinishedSeries) >= Lineup.HomeMostWith(CollectionLineup.HomeRows(localSettings), SiloRows.Count, personal: true)) // 1.14: at most
 			{
 				return;
 			}
@@ -669,7 +711,7 @@ public partial class HomeViewModel
 	private async Task<int> ShowNixieLineup(IndexSnapshot snapshot, LineupBuild made, IReadOnlySet<NixieHomeRow> rowsOff, IReadOnlySet<SmartCollectionKind> kindsOff,
 		(string? Url, Guid User) session)
 	{
-		var picked = PickNixieRows(made.Home, made.All, rowsOff, kindsOff, CollectionLineup.HomeRows(localSettings));
+		var picked = PickNixieRows(made.Home, made.All, rowsOff, kindsOff, CollectionLineup.HomeRows(localSettings), taken: SiloRows.Count); // 1.14 (D1 with silo2): Silo's rows join Home's budget
 		// 1.8: every row's cards asked at once (they were asked one row after another)
 		var answers = await Task.WhenAll(picked.Select(async collection =>
 		{
@@ -693,7 +735,12 @@ public partial class HomeViewModel
 		{
 			if (i < NixieRows.Count && NixieRowKey(NixieRows[i]) == NixieRowKey(rows[i]))
 			{
-				KeepCards(NixieRows[i].Items, [.. rows[i].Items.Select(x => x.Dto)]);
+				// 1.14 (the review of D1, Major 2): the same titles with a watch state changed since (the server's records, read just now)
+				// take it, in place: kept as they were, a title watched to the end stayed unwatched here and stayed the hero's pick
+				if (!KeepCards(NixieRows[i].Items, [.. rows[i].Items.Select(x => x.Dto)]))
+				{
+					NixieRows[i].Take(rows[i].Collection, [.. rows[i].Items.Select(x => x.Dto)]);
+				}
 			}
 			else if (i < NixieRows.Count)
 			{

@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.14
+
+- **Home puts what's for you first.** One "New films" row and one "New shows" row hold the newest of all your film and
+  show libraries, newest first, in place of a "New in" row for each library (See all lists every one; Settings > Appearance
+  has "A New in row for each library" if you prefer those). The Made by Nixie row made from what you watched comes
+  right after Continue watching and Up next, and its first title you haven't seen gets a slide in the big picture at the
+  top, saying why: "Made by Nixie · More like Heat". A category of what you watch can be one of Home's Nixie rows too. Home
+  also opens faster on later visits: its Nixie rows are made once and kept until your library or the day changes,
+  instead of being made again, and swapped, every time. On Silo, your profile's layout there still decides: the new
+  rows come in its order, the row from what you watched comes first only where your profile puts Because you watched
+  above the rows under it, and Silo's own rows take places of Home's Nixie rows.
+
 ## 1.13
 
 - **Cinematic follows the arrow keys and keeps its place.** The arrow keys move between the buttons on Home's big
@@ -7,13 +19,23 @@
   every theme. Moving down Home's rows shows the next row's pictures before you reach it; moving fast through a
   library changes the preview's words at once and fades its picture in when you stop; the library no longer jumps as
   it loads; and making the window narrower or wider keeps the keyboard on the same card.
-- **Home puts what's for you first.** One "New films" row and one "New shows" row hold the newest of all your film and
-  show libraries, newest first, in place of a "New in" row for each library (See all lists every one; Settings > Appearance
-  has "A New in row for each library" if you prefer those). The Made by Nixie row made from what you watched comes
-  right after Continue watching and Up next, and its first title you haven't seen gets a slide in the big picture at the
-  top, saying why: "Made by Nixie · More like Heat". A category of what you watch can be one of Home's Nixie rows too. Home
-  also opens faster on later visits: its Nixie rows are made once and kept until your library or the day changes,
-  instead of being made again, and swapped, every time.
+
+**On Silo**
+
+- **Silo's Watch tonight, Popular and Recently added are rows on Home,** marked "From Silo", with See all. Where your
+  profile has a favorites row on Silo, Home shows "Your favorites" too.
+- **Home follows your profile's layout on Silo.** Rows you hid in Silo's own app stay hidden in Nixie (the watchlist,
+  and "New in" a library of that kind), and Silo's rows come in the order you set there. Show them again in Silo and
+  they come back.
+- **Not interested is offered as soon as a title's card is shown,** from Silo's own mark, and a title you mark leaves
+  Silo's rows at once. It also leaves Made by Nixie and Because you watched, as before.
+- **Watch history.** The account menu has Watch history: what you watched on Silo, on any device, newest first. Each
+  card's menu can remove it from your history; Nixie asks first, since Silo can't undo it.
+- **A show's audio follows your profile on Silo.** With "Remember audio track" on, the audio you pick for a show is
+  kept on Silo too, per show, so it starts in that language on your other devices, and theirs reaches you here. The
+  newer choice wins; this PC's copy still works when Silo can't be reached.
+- **A title Silo won't open for this profile says why.** On a profile with age or rating limits, a title it can't see
+  says it may be above the profile's limits, instead of only that it couldn't load.
 
 ## 1.12.5
 

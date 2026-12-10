@@ -26,6 +26,7 @@ public sealed class HomeRequestTests : IAsyncLifetime
 	private static readonly Guid Music = Guid.Parse("10000000-0000-0000-0000-000000000002");
 	private static readonly Guid Shows = Guid.Parse("10000000-0000-0000-0000-000000000003");
 	private static readonly Guid Kids = Guid.Parse("10000000-0000-0000-0000-000000000004");
+	private static readonly Guid Anime = Guid.Parse("10000000-0000-0000-0000-000000000005");
 
 	private readonly ConcurrentFakeJellyfin _server = new();
 	private readonly ManualClock _clock = new();
@@ -129,6 +130,41 @@ public sealed class HomeRequestTests : IAsyncLifetime
 		await ui.Run(() => home2.OnNavigatedTo(null!));
 		Assert.Equal(["New films", "New shows"], await ui.Invoke(() => home2.RecentItems.Select(x => x.Title).ToList()));
 		Assert.Equal(asked, _server.ApiRequests.Count);
+	}
+
+	[Fact]
+	public async Task NewShows_AShowWithTodaysEpisodes_ComesFirst_ByTheDateJellyfinSendsOnlyWhenAsked()
+	{
+		// 1.14 (the review of D1, Major 1): Jellyfin's Latest gives a show with new episodes as its series, added long ago; the date of its
+		// newest episode (DateLastMediaAdded) comes only when the request's fields ask for it. Unasked, the show went behind all of Anime's 16
+		_server.Respond("/UserViews", 200, $$"""
+			{"Items":[
+			  {"Id":"{{Shows:N}}","Name":"Shows","Type":"CollectionFolder","CollectionType":"tvshows"},
+			  {"Id":"{{Anime:N}}","Name":"Anime","Type":"CollectionFolder","CollectionType":"tvshows"}
+			],"TotalRecordCount":2}
+			""");
+		static string Date(DateTimeOffset at) => at.UtcDateTime.ToString("O", System.Globalization.CultureInfo.InvariantCulture);
+		static string Series(FakeRequest request, string name, DateTimeOffset added, DateTimeOffset newestEpisode)
+		{
+			var asked = (request.Query["fields"] ?? request.Query["Fields"] ?? "").Split(',').Contains("DateLastMediaAdded", StringComparer.OrdinalIgnoreCase);
+			var last = asked ? $",\"DateLastMediaAdded\":\"{Date(newestEpisode)}\"" : "";
+			return $"{{\"Id\":\"{Guid.NewGuid():N}\",\"Name\":\"{name}\",\"Type\":\"Series\",\"DateCreated\":\"{Date(added)}\"{last}}}";
+		}
+
+		var now = ManualClock.Start;
+		_server.RespondLatestWith(Shows, request => $"[{Series(request, "Old show, new today", now.AddDays(-400), now.AddHours(-1))}]");
+		_server.RespondLatestWith(Anime, request => $"[{string.Join(",", Enumerable.Range(1, 16).Select(i => Series(request, $"Anime {i}", now.AddDays(-i), now.AddDays(-i))))}]");
+		await SignIn();
+
+		using var ui = new UiThread();
+		using var cache = new HomeCache(_folder, new System.Reactive.Subjects.Subject<IOutboundWebSocketMessage>(), new CoreListLogger<HomeCache>(), _clock);
+		var home = await ui.Invoke(() => NewHome(cache));
+		await ui.Run(() => home.OnNavigatedTo(null!));
+
+		var shows = await ui.Invoke(() => home.RecentItems.Single(x => x.Title == "New shows").Items.Select(x => x.Dto.Name!).ToList());
+		Assert.Equal(17, shows.Count);
+		Assert.Equal("Old show, new today", shows[0]);
+		Assert.Equal("Anime 1", shows[1]);
 	}
 
 	[Fact]
@@ -429,6 +465,7 @@ internal sealed class ConcurrentFakeJellyfin : IDisposable
 	private readonly HttpListener _listener = new();
 	private readonly ConcurrentDictionary<string, (int Status, string Body)> _responses = new(StringComparer.OrdinalIgnoreCase);
 	private readonly ConcurrentDictionary<Guid, string> _latest = new();
+	private readonly ConcurrentDictionary<Guid, Func<FakeRequest, string>> _latestWith = new();
 	private readonly ConcurrentDictionary<string, Func<FakeRequest, (int Status, string Body)>> _computed = new(StringComparer.OrdinalIgnoreCase);
 	private readonly ConcurrentQueue<FakeRequest> _requests = new();
 	private volatile HoldGate? _gate;
@@ -444,6 +481,9 @@ internal sealed class ConcurrentFakeJellyfin : IDisposable
 	public void RespondWith(string path, Func<FakeRequest, (int Status, string Body)> answer) => _computed[path] = answer;
 
 	public void RespondLatest(Guid library, string body) => _latest[library] = body;
+
+	/// <summary>A library's Latest made from the request (its fields: what Jellyfin sends only when asked).</summary>
+	public void RespondLatestWith(Guid library, Func<FakeRequest, string> answer) => _latestWith[library] = answer;
 
 	public HoldGate Hold(int together, Func<FakeRequest, bool> which, TimeSpan timeout) => _gate = new HoldGate(together, which, timeout);
 
@@ -489,7 +529,7 @@ internal sealed class ConcurrentFakeJellyfin : IDisposable
 		}
 
 		var (status, body) = request.Path.Equals("/Items/Latest", StringComparison.OrdinalIgnoreCase) && Guid.TryParse(request.Query["parentId"], out var library)
-			? (_latest.TryGetValue(library, out var latest) ? (200, latest) : (200, "[]"))
+			? (_latestWith.TryGetValue(library, out var made) ? (200, made(request)) : _latest.TryGetValue(library, out var latest) ? (200, latest) : (200, "[]"))
 			: _computed.TryGetValue(request.Path, out var answer) ? answer(request)
 			: _responses.TryGetValue(request.Path, out var response) ? response : (404, "");
 		try

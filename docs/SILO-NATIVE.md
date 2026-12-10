@@ -687,6 +687,42 @@ Journal's ratings): highest first, lowest first when turned, the titles not rate
 a kept "My rating" of a sign-in that no longer offers it opens by title (the Library) or in the collection's own order. In
 the Library it is kept under `ItemSortBy.IsFavoriteOrLiked`, a key no sort here uses and no server is asked to sort by.
 
+## More of Silo's own (1.13, silo2)
+
+Data first, with the smallest hook in today's pages (the home and foryou streams build on the data: HANDOFF's "For
+home/foryou" names each). Native sign-ins only; a Jellyfin sign-in asks none of it (`tools\gate\manifest\silo2113.psd1`'s
+`silo2113-jellyfin`). What the QA server answered (2026-12-09):
+
+- **Rows** (`SiloShelves.cs`, `SiloClient.Shelves.cs`, `ISiloShelves`): `GET /recommendations/watch-tonight` (limit 1 to 20;
+  `is_cold`), `/recommendations/popular` and `/recommendations/recently-added` (1 to 50), and `/favorites` (the profile's).
+  One page each, each title once (films, shows and episodes; a season's card left out), a card Silo marks `not_interested`
+  left out. A 404 or a failure is null: Home keeps what it shows. Home (`HomeViewModel.SiloShelves.cs`) shows them after the
+  watchlist, 20 cards a row with See all holding the page, saved with the page (`HomeSnapshot.SiloRows`), in all four themes.
+- **The profile's layout** (`SiloHomeLayout`): `GET /profile/sections/settings?scope=home`, optional (403 or 404: none). A row
+  is hidden only when every section of its kind is; placed rows sort by `position`, a row with no section follows the row
+  before it in Nixie's order. Today it hides the watchlist and "New in" by media scope, orders Silo's own rows, and shows
+  "Your favorites" only where the profile has a `favorites` section. A row shown again on Silo comes back at the next read.
+- **Not interested** (`SiloClient.NotInterested.cs`): `GET /capabilities/not-interested` once a sign-in; a card's
+  `user_state.not_interested` is kept by content id (`SiloNotInterestedMarks`, the catalog map's), so the menu offers it from
+  the card with no index; `PUT`/`DELETE /not-interested/{id}` (films and shows); the socket's `user_state.changed` with
+  `not_interested` lays it over at once. `SiloClient.NotInterestedChanged` drops the title from Silo's rows. The index's mark
+  still wins where the index has the title (Made by Nixie, Because you watched).
+- **Watch history** (`SiloClient.History.cs`, `WatchHistoryGrid.cs`): `GET /history` (cursor pages, newest first; each card's
+  `watch`: the item watched, when); at most 5 pages of 100 in the grid. `POST /history/remove` `{targets: [{content_id,
+  scope: "item"}]}` is `non_retryable` and can't be undone on Silo: sent once, after a confirm. The page opens from the
+  account menu, lights no top-bar section, and says when it's empty or couldn't be read.
+- **A show's audio** (`SiloClient.AudioPrefs.cs`, BRIDGE.md 4 and 7: `get_audio_pref`, `set_audio_pref`): `GET`/`PUT
+  /audio-prefs/{series_id}`, a 404 for none. Silo keeps `audio_language` in its two-letter form ("jpn" comes back "ja") and the
+  `track_signature` as sent; the backend matches a language in any of its forms ("ja", "jpn", "pt-BR", "por"). Per show,
+  never per library (the qol stream's): the newer of Silo's and this PC's kept choice is tried first, and one that matches
+  none of the episode's tracks gives way to the other; this PC's when Silo can't be read. Picks are sent one at a time,
+  the last last.
+- **Title standings** (`SiloClient.Allowances.cs`): `GET /capabilities/title-allowances` once a sign-in (a household manager's
+  only), then `/catalog/items/{id}/title-allowances`: each other profile `within_limits`, `allowed`, `above_limit` or
+  `no_library_access`; a 403 stops the asking for the sign-in. `SiloTitleAllowances.Line` words the hidden ones; not yet
+  placed on the title pages. A limited profile's title page that Silo answers 404 says it may be above the profile's limits
+  (`LoadMessages.CouldNotLoadTitle`), not only that Silo lost it.
+
 ## Who owns each member
 
 `SiloClient`'s members by owner. "stub" means stubbed for good: it never throws and is never made native. "local" means

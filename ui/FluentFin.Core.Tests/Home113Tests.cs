@@ -238,6 +238,50 @@ public sealed class Home113Tests : IDisposable
 		Assert.Equal([_homeVideos], HomeViewModel.NewRowsOf(saved113, eachLibrary: true).Select(x => x.Library));
 	}
 
+	[Fact]
+	public void ASavedPageWithLibraryRowsOfBothKinds_AndAMergedRowOfOne_ShowsEachKindOnce()
+	{
+		// 1.14 (the review of D1, Minor 4): the merged row of films saved as well emptied the films' place, and New shows then read the
+		// emptied place: the saved page's paint failed
+		IReadOnlyList<HomeSnapshotRow> saved =
+		[
+			new(_movies, [Film("M1", 1)]),
+			new(_shows, [Show("S1", 2)]),
+			new(HomeNewRows.Films, [Film("F1", 1)]),
+			new(_homeVideos, [Film("Birthday", 1)]),
+		];
+
+		var rows = HomeViewModel.NewRowsOf(saved, eachLibrary: false);
+
+		Assert.Equal([HomeNewRows.Shows, HomeNewRows.Films, _homeVideos], rows.Select(x => x.Library));
+		Assert.Equal(["S1"], rows[0].Items.Select(x => x.Name));
+		Assert.Equal(["F1"], rows[1].Items.Select(x => x.Name)); // the merged row saved is the one kept
+	}
+
+	[Fact]
+	public void TheMergedRow_ACopyInAnotherLibrary_IsOneCard_ByTheTitlesIds_OrByNameAndYearWhenItHasNone()
+	{
+		// 1.14 (the review of D1, Minor 3): a 4K copy has an id of its own: by the id alone it showed twice
+		static BaseItemDto Of(BaseItemDto film, int year, params (string Provider, string Id)[] ids)
+		{
+			film.ProductionYear = year;
+			film.ProviderIds = ids.Length == 0 ? null : new BaseItemDto_ProviderIds { AdditionalData = ids.ToDictionary(x => x.Provider, x => (object)x.Id) };
+			return film;
+		}
+
+		List<BaseItemDto> movies = [Of(Film("Heat", 1), 1995, ("Tmdb", "949")), Of(Film("Ronin", 2), 1998, ("Imdb", "tt0122690")), Of(Film("Alien", 3), 1979),
+			Of(Film("Solaris", 4), 1972, ("Tmdb", "593"))];
+		List<BaseItemDto> uhd = [Of(Film("Heat (4K)", 1.5), 1995, ("Tmdb", "949"), ("Imdb", "tt0113277")), Of(Film("Ronin 4K", 2.5), 1998, ("Tmdb", "8195"), ("Imdb", "tt0122690")),
+			Of(Film("Alien!", 3.5), 1979), Of(Film("Solaris", 4.5), 2002, ("Tmdb", "2103"))];
+
+		// the newest copy each; Solaris of 2002 is another film (its own TMDb id)
+		Assert.Equal(["Heat", "Ronin", "Alien", "Solaris", "Solaris"], HomeNewRows.Merge([movies, uhd]).Select(x => x.Name));
+		Assert.Equal([1972, 2002], HomeNewRows.Merge([movies, uhd]).Where(x => x.Name == "Solaris").Select(x => x.ProductionYear));
+		// as the index counts titles: a namesake with no ids beside a title with them stays its own; a placeholder id is none
+		Assert.Equal(2, HomeNewRows.Merge([[Of(Film("Heat", 1), 1995, ("Tmdb", "949"))], [Of(Film("Heat", 2), 1995)]]).Count);
+		Assert.Single(HomeNewRows.Merge([[Of(Film("Heat", 1), 1995, ("Tmdb", "0"))], [Of(Film("Heat", 2), 1995)]]));
+	}
+
 	// ---- See all ---------------------------------------------------------------------------------------------------------------
 
 	[Fact]

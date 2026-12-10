@@ -415,6 +415,15 @@ public sealed partial class DriveInHomePage : Page
 	private void RecentSeeAll(object sender, EventArgs e) => FluentFin.Views.HomePage.OpenRecentSeeAll(ViewModel, sender); // 1.13 (D1): New films and New shows too
 
 	// 1.12 (Silo extras, B6): the watchlist row's See all: every title of it read, as a grid
+	// 1.13 (silo2, #2/#7): a Silo row's See all: every card of Silo's list, as a grid
+	private void SiloSeeAll(object sender, EventArgs e)
+	{
+		if (sender is Microsoft.UI.Xaml.FrameworkElement { Tag: Core.ViewModels.SiloHomeRowViewModel row })
+		{
+			App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<ItemGridViewModel>(ViewModel.SiloRowSeeAllRequest(row));
+		}
+	}
+
 	private void WatchlistSeeAll(object sender, EventArgs e) =>
 		App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<ItemGridViewModel>(ViewModel.WatchlistSeeAllRequest()); // 1.12 review (Minor): the rest read when it opens
 
