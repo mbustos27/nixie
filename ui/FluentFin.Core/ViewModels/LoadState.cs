@@ -297,6 +297,13 @@ public static class LoadMessages
 	/// 1.7.3 (rule 11): the server answered with an error of its own (5xx): the fault is on its side, so its owner is named,
 	/// and what the user can do here comes first.
 	/// </summary>
+	/// <summary>
+	/// Nixie 1.13 (clear, qol pass 2 #3: "Can't reach the server" over what is saved): Home's banner when no read of Continue watching or Up
+	/// next got an answer, over the page saved on this PC (rule 11: what Nixie couldn't do, what the user can do here, the saved copy kept).
+	/// </summary>
+	public static LoadOutcome ShowingSaved() =>
+		LoadOutcome.Partly($"Can't reach {ServerName()}", "Home shows what was saved on this PC. Check this PC's connection, then select Try again.");
+
 	public static string ServerHadAProblem()
 	{
 		var name = ServerName();

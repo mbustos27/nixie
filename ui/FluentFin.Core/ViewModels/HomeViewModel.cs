@@ -198,6 +198,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 			}
 
 			var failed = false;
+			var unreachable = false; // 1.13 (clear): no answer at all, over the saved page
 			if (retry || !cached.IsFresh)
 			{
 				// a Retry shows an empty section's placeholders again while it asks for it again; a saved page's empty
@@ -212,6 +213,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 				var nextUpLoaded = UpdateNextUpItems(newest);
 				await Task.WhenAll(continueLoaded, nextUpLoaded, UpdateRecentItems(newest), UpdateNixieRows(), UpdateWatchlistRow(newest)); // 1.6 collections: Nixie's rows; 1.12 (B6): the watchlist
 				failed = !continueLoaded.Result || !nextUpLoaded.Result;
+				unreachable = !continueLoaded.Result && !nextUpLoaded.Result && AnswerTrace.Current is { SawNoAnswer: true, Withheld: null };
 
 				if (newest?.Invoke() != false && Snapshot() is { } shown && JellyfinClient.BaseUrl == serverUrl && JellyfinClient.UserId == userId)
 				{
@@ -233,6 +235,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 			return (failed, nothing) switch
 			{
 				(true, true) => LoadMessages.CouldNotLoad("Home"),
+				(true, false) when unreachable => LoadMessages.ShowingSaved(), // 1.13 (clear): "Can't reach the server" over what is saved
 				(true, false) => LoadOutcome.Partly("Some of Home couldn't be loaded", LoadMessages.CheckServer()),
 				(false, true) => LoadOutcome.Empty("Nothing to watch yet",
 					$"Movies and shows on {LoadMessages.ServerName()} appear here once its libraries have some. Libraries shows what is there now."),

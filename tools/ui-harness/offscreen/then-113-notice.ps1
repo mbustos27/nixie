@@ -13,12 +13,28 @@ function N113-Posts([double]$Since) { @(Get-Requests $Since | Where-Object { $_.
 function N113-Hide { Find-Ui -Name "Don't show these again" -Type 'Button' }
 
 # C: the keyboard on Continue watching's first title; the menu key: its menu; Remove: it goes. The title's name, or $null.
+# Editorial's C puts the keyboard on its hero's Resume (no menu there): its Up next column's lines are tried then, in order.
 function N113-Remove {
     Key 0x43; Start-Sleep -Milliseconds 800   # C
     $n113At = N113-Focus
     Key 0x5D                                  # the menu key (Shift+F10 cannot be posted: WinUI reads the real Shift)
-    $n113Entry = Wait-Ui -Name 'Remove from Continue watching' -Type 'MenuItem' -Seconds 4
-    if (-not $n113Entry) { Key 0x1B; return $null }
+    $n113Entry = Wait-Ui -Name 'Remove from Continue watching' -Type 'MenuItem' -Seconds 3
+    if (-not $n113Entry) {
+        Key 0x1B; Start-Sleep -Milliseconds 400
+        $n113List = Find-Ui -Id 'UpNextList'
+        if ($n113List) {
+            $n113Focusable = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::IsKeyboardFocusableProperty, $true)
+            foreach ($n113Line in @($n113List.FindAll([System.Windows.Automation.TreeScope]::Descendants, $n113Focusable)) | Select-Object -First 6) {
+                [void][OffscreenUi]::SetFocus($n113Line); Start-Sleep -Milliseconds 400
+                $n113At = N113-Focus
+                Key 0x5D
+                $n113Entry = Wait-Ui -Name 'Remove from Continue watching' -Type 'MenuItem' -Seconds 2
+                if ($n113Entry) { break }
+                Key 0x1B; Start-Sleep -Milliseconds 300
+            }
+        }
+    }
+    if (-not $n113Entry) { return $null }
     [void](Invoke-Element $n113Entry)
     if ($n113At) { $n113At.Name } else { '(unnamed)' }
 }

@@ -47,6 +47,9 @@
   after a change to a title (marked watched, progress reset, a watchlist), each have it beside Undo and the X. The thing
   is still done; only the notice goes. A notice that something couldn't be done always shows. Settings > Appearance >
   Notices says which are off, and "Show them again" brings them back.
+- **"Can't reach the server" over what was saved.** When Home gets no answer at all (no connection, or a Wi-Fi sign-in
+  page in the way), it shows the copy saved on this PC under a banner that says so, with Try again. It said "Some of
+  Home couldn't be loaded".
 
 ## 1.12.5
 

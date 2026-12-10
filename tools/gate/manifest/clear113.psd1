@@ -49,5 +49,19 @@
             Minutes  = 6
             Fails173 = 'new in 1.13 (the clear stream): no build before it has the button'
         }
+        @{
+            # pass 2's "an offline banner over cached content": every theme's Home draws the banner (LoadStateView)
+            Id       = 'clear113-offline'
+            Class    = 4
+            Owner    = 'clear113'
+            What     = 'with no answer for Continue watching and Up next (the server''s rules: 511, the connection) and R, Home shows its saved page under a banner that says the server can''t be reached and that Home shows what was saved on this PC, with Try again drawn inside the window and no other failure said; the rules off and Try again, the banner goes'
+            Kind     = 'then'
+            Then     = 'tools\ui-harness\offscreen\then-113-offline.ps1'
+            Steps    = 'home'
+            Themes   = 'all'
+            Sizes    = 'none'
+            Minutes  = 6
+            Fails173 = 'new in 1.13 (the clear stream): no build before it has the banner'
+        }
     )
 }
