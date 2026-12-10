@@ -165,6 +165,7 @@ public sealed partial class LibraryForYouView : UserControl
 		Placeholders.Visibility = !hasRows && vm.ForYouState is ForYouState.Making or ForYouState.Idle ? Visibility.Visible : Visibility.Collapsed;
 		Scroller.Visibility = hasRows ? Visibility.Visible : Visibility.Collapsed;
 		Message.Visibility = !hasRows && vm.HasForYouText ? Visibility.Visible : Visibility.Collapsed;
+		TryAgainButton.Visibility = vm.CanRetryForYou ? Visibility.Visible : Visibility.Collapsed; // 1.14 (the review's Minor 5)
 		if (MessageText.Text != vm.ForYouText)
 		{
 			MessageText.Text = vm.ForYouText;
@@ -254,6 +255,13 @@ public sealed partial class LibraryForYouView : UserControl
 
 	private void ShowAllButton_Click(object sender, RoutedEventArgs e) => _watched?.ShowForYou(false);
 
+	// 1.14 (the review's Minor 5): the read of the library for these rows again (the placeholders, then the rows or the reason)
+	private void TryAgainButton_Click(object sender, RoutedEventArgs e)
+	{
+		ArrivalFocus.UserActed();
+		_watched?.RetryForYou();
+	}
+
 	// ---- the keyboard: on arrival, and back where it was --------------------------------------------------------------------
 
 	private Page? PageOf()
@@ -313,12 +321,14 @@ public sealed partial class LibraryForYouView : UserControl
 
 	/// <summary>
 	/// Keyboard Down from the library's strip (For you lit on it) goes into For you's rows, to the card nearest below: the strip keeps
-	/// the arrows along it to itself, and nothing else took Down (the D-pad moves by itself, XY). With no rows yet, to the line's Show
-	/// every title. Up from the first row comes back (the shared row's way up, to what is above it).
+	/// the arrows along it to itself, and nothing else took Down. 1.14 (the review): a gamepad's D-pad and left stick Down the same (XY
+	/// focus picked whatever was nearest, theme by theme). With no rows yet, to the line's first button (Try again, else Show every
+	/// title). Up from the first row comes back (the shared row's way up, to what is above it).
 	/// </summary>
 	private void Page_KeyDown(object sender, KeyRoutedEventArgs e)
 	{
-		if (e.Handled || e.Key != VirtualKey.Down || _watched is not { IsForYou: true } || Visibility != Visibility.Visible
+		if (e.Handled || e.Key is not (VirtualKey.Down or VirtualKey.GamepadDPadDown or VirtualKey.GamepadLeftThumbstickDown)
+			|| _watched is not { IsForYou: true } || Visibility != Visibility.Visible
 			|| e.OriginalSource is not FrameworkElement from || !FromStrip(from) || XamlRoot?.Content is not UIElement root)
 		{
 			return;
@@ -331,7 +341,7 @@ public sealed partial class LibraryForYouView : UserControl
 		}
 		else if (Message.Visibility == Visibility.Visible)
 		{
-			e.Handled = ShowAllButton.Focus(FocusState.Keyboard);
+			e.Handled = (TryAgainButton.Visibility == Visibility.Visible ? TryAgainButton : ShowAllButton).Focus(FocusState.Keyboard);
 		}
 	}
 

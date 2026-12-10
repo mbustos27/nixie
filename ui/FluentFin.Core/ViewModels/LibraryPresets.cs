@@ -112,7 +112,8 @@ public sealed record LibrarySavedFilter(
 	IReadOnlyList<string> Tags,
 	string? PresetId,
 	ItemSortBy SortBy,
-	SortOrder Order);
+	SortOrder Order,
+	string? Genre = null); // Nixie 1.14 (the review of foryou's Minor 3): a genre page's genre, which every title has (SavedFilter.Genre)
 
 /// <summary>
 /// 1.6 colpage: where "Save as collection" saves. A stub until the collections stream's <c>SmartCollectionStore.SaveFilter(name,

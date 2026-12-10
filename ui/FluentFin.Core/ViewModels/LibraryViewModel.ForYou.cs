@@ -30,8 +30,63 @@ public partial class LibraryViewModel
 	private Guid? PlaceKey => _genre?.PlaceKey ?? _library?.Id;
 
 	// the genre page keeps only its genre's titles (every count, the Filter menu's lists and the presets are then the genre's)
+	// 1.14 (the review's Minor 4): never one marked Not interested (the index's marks; For you's rows leave them out too)
 	private bool InScope(BaseItemDto dto) =>
-		_genre is not { } genre || dto.Genres?.Any(x => string.Equals(x?.Trim(), genre.Genre, StringComparison.OrdinalIgnoreCase)) == true;
+		_genre is not { } genre || dto.Genres?.Any(x => string.Equals(x?.Trim(), genre.Genre, StringComparison.OrdinalIgnoreCase)) == true
+			&& !(dto.Id is { } id && _genreLeftOut.Contains(id));
+
+	// the titles marked Not interested, kept off a genre page (the index's; none without one)
+	private IReadOnlySet<Guid> _genreLeftOut = new HashSet<Guid>();
+
+	/// <summary>
+	/// 1.14 (the review's Major 1): a genre page's titles, from the library index on this PC (in memory, else saved), never the server's
+	/// pages: they were read whole and the genre's kept here (about 190 requests on 190,000 titles; an old genre showed placeholders for
+	/// minutes). The library's titles of its kind with the genre, but those marked Not interested, as cards made off the window's thread.
+	/// Null when the index doesn't hold the library yet: the page then reads the server's pages and keeps the genre's, as 1.13 did.
+	/// </summary>
+	private async Task<IReadOnlyList<BaseItemViewModel>?> GenreTitlesAsync(BaseItemDto library, CancellationToken cancellationToken)
+	{
+		_genreLeftOut = new HashSet<Guid>();
+		if (_genre is not { } genre || library.Id is not { } id || Index is not { } index)
+		{
+			return null;
+		}
+
+		var watch = Stopwatch.StartNew();
+		var snapshot = index.Current;
+		if (snapshot is null)
+		{
+			try
+			{
+				snapshot = await index.SavedAsync();
+			}
+			catch (Exception ex) when (ex is not OutOfMemoryException)
+			{
+				_logger?.LogWarning("[library] a genre page: the saved index couldn't be read ({Error}); the server's pages instead", ex.GetType().Name);
+			}
+		}
+
+		if (snapshot is null || !Mine(snapshot))
+		{
+			_logger?.LogInformation("[library] {Genre} in {Library}: no library index on this PC yet; the server's pages instead", genre.Genre, CollectionNames.DisplayView(library));
+			return null;
+		}
+
+		var kind = LibraryModes.KindOf(library);
+		var (titles, leftOut) = await Task.Run(() => (ForYouBuild.GenreTitles(snapshot, id, kind, genre.Genre), NotInterestedTitles.LeftOut(snapshot)), cancellationToken);
+		_genreLeftOut = leftOut;
+		if (titles is null)
+		{
+			_logger?.LogInformation("[library] {Genre} in {Library}: the library index hasn't this library yet; the server's pages instead", genre.Genre, CollectionNames.DisplayView(library));
+			return null;
+		}
+
+		// the cards made behind the window too (19,000 of a genre at real scale)
+		var cards = await Task.Run(() => titles.Select(x => BaseItemViewModel.FromDto(ForYouBuild.GridDto(x))).ToList(), cancellationToken);
+		_logger?.LogInformation("[library] {Genre} in {Library}: {Count} titles from the library index on this PC in {Ms} ms", genre.Genre, CollectionNames.DisplayView(library),
+			cards.Count, watch.ElapsedMilliseconds);
+		return cards;
+	}
 
 	// a genre page opened anew: its genre's unwatched titles, the newest first (as the user left it on Back and R: its place)
 	private void GenreDefaults()
@@ -74,17 +129,34 @@ public partial class LibraryViewModel
 	[CommunityToolkit.Mvvm.ComponentModel.NotifyPropertyChangedFor(nameof(ForYouText))]
 	[CommunityToolkit.Mvvm.ComponentModel.NotifyPropertyChangedFor(nameof(HasForYouText))]
 	[CommunityToolkit.Mvvm.ComponentModel.NotifyPropertyChangedFor(nameof(IsForYouMaking))]
+	[CommunityToolkit.Mvvm.ComponentModel.NotifyPropertyChangedFor(nameof(CanRetryForYou))]
 	public partial ForYouState ForYouState { get; private set; }
 
-	/// <summary>For you's line while it has no rows: reading the library for the first time, or nothing to show.</summary>
+	/// <summary>For you's line while it has no rows: reading the library for the first time, its read failed (and why), or nothing to show.</summary>
 	public string ForYouText => ForYouState switch
 	{
 		ForYouState.Reading => ForYouWords.ReadingText,
+		ForYouState.Failed => _forYouFailure,
 		ForYouState.Empty => ForYouWords.EmptyText,
 		_ => "",
 	};
 
 	public bool HasForYouText => ForYouText.Length > 0;
+
+	/// <summary>1.14 (the review's Minor 5): the read of the library for these rows failed: the line says why, with Try again.</summary>
+	public bool CanRetryForYou => ForYouState == ForYouState.Failed;
+
+	// why the read failed, in the cause's words (LoadMessages: this PC's connection, the server's own problem, Nixie's)
+	private string _forYouFailure = "";
+
+	/// <summary>1.14 (the review's Minor 5): Try again, after the read of the library for these rows failed.</summary>
+	public void RetryForYou()
+	{
+		if (IsForYou && ForYouState == ForYouState.Failed)
+		{
+			ForYouLoaded = LoadForYouAsync();
+		}
+	}
 
 	/// <summary>The rows are being made: their placeholders show.</summary>
 	public bool IsForYouMaking => ForYouState == ForYouState.Making;
@@ -176,18 +248,23 @@ public partial class LibraryViewModel
 	}
 
 	/// <summary>
-	/// The genres Save as collection keeps: the filters', and a genre page's genre (the page is the genre, not a filter: "Unwatched" saved
-	/// from Thriller's page is Unwatched Thriller, never every unwatched title of the library).
+	/// The genres Save as collection keeps: the filters'; on a genre page with none picked, its genre (the page is the genre, not a filter:
+	/// "Unwatched" saved from Thriller's page is Unwatched Thriller, never every unwatched title of the library). 1.14 (the review's Minor 3):
+	/// with genres picked on a genre page, those alone: the page's genre is saved apart (<see cref="GenreToSave"/>), which every title has
+	/// too, as the page showed (Comedy's page with Drama picked is Comedy and Drama; saved as Comedy or Drama it took either).
 	/// </summary>
-	internal IReadOnlyList<string> GenresToSave() => _genre is { } genre && !Filter.Genres.Contains(genre.Genre) ? [.. Filter.Genres, genre.Genre] : [.. Filter.Genres];
+	internal IReadOnlyList<string> GenresToSave() => _genre is { } genre && Filter.Genres.Count == 0 ? [genre.Genre] : [.. Filter.Genres];
 
-	/// <summary>Save as collection's suggested name: the filters', a genre page's genre with them ("Unwatched Thriller").</summary>
+	/// <summary>1.14 (the review's Minor 3): the genre page's genre, which every title of the saved collection has (null on a library's page).</summary>
+	internal string? GenreToSave => _genre?.Genre;
+
+	/// <summary>Save as collection's suggested name: the filters', a genre page's genre first ("Unwatched Thriller", "Comedy, Drama").</summary>
 	public string SuggestedSaveName
 	{
 		get
 		{
 			var filter = new LibraryFilter { Unwatched = Filter.Unwatched, Favorites = Filter.Favorites, Preset = Filter.Preset };
-			foreach (var genre in GenresToSave())
+			foreach (var genre in (GenreToSave is { } page ? new[] { page } : []).Concat(Filter.Genres).Distinct(StringComparer.OrdinalIgnoreCase))
 			{
 				filter.Genres.Add(genre);
 			}
@@ -279,19 +356,19 @@ public partial class LibraryViewModel
 		{
 			// no index yet: a first read (the rows come with it, Changed); All shows every title meanwhile
 			ForYouState = ForYouRows.Count > 0 ? ForYouState.Shown : ForYouState.Reading;
-			_ = ReadIndexAsync(index);
+			_ = ReadIndexAsync(index, token);
 			return;
 		}
 
 		var kind = LibraryModes.KindOf(dto);
-		var quick = await Task.Run(() => ForYouBuild.Quick(snapshot, library, kind), CancellationToken.None);
+		var quick = await ForYouBuild.QuickAsync(snapshot, library, kind); // 1.14 (the review's Minor 6): made once an index, off the window's thread
 		if (token.IsCancellationRequested)
 		{
 			return;
 		}
 
 		_forYouFrom = snapshot;
-		var made = BuildQuickRows(snapshot, quick, kind, dto);
+		var made = BuildQuickRows(quick, kind, dto);
 		ForYouSources.Said(_logger, $"first, from {from}", watch, made);
 		if (made == 0)
 		{
@@ -302,8 +379,10 @@ public partial class LibraryViewModel
 		ForYouState = ForYouState.Shown;
 
 		// Nixie's rows, after the first ones
+		// 1.14 (the review's Minor 7): a franchise the server already has as a collection (its box set) shows once, as the box set (as the
+		// Collections page, Home and the Libraries page do)
 		var picks = await ForYouBuild.PicksAsync(snapshot, library, kind, ForYouNow(), CollectionSettings.KindsOff(SmartCollectionServices.Settings ?? _localSettings),
-			weeks: SmartCollectionServices.Store, log: _logger);
+			boxed: BoxedFranchisesAsync, weeks: SmartCollectionServices.Store, log: _logger);
 		if (token.IsCancellationRequested)
 		{
 			return;
@@ -315,7 +394,7 @@ public partial class LibraryViewModel
 			return;
 		}
 
-		BuildPickRows(snapshot, picks, silo, kind);
+		BuildPickRows(picks, silo);
 		ForYouSources.Said(_logger, $"in all, from {from}", watch, ForYouRows.Count);
 	}
 
@@ -325,22 +404,65 @@ public partial class LibraryViewModel
 	private bool Mine(IndexSnapshot snapshot) =>
 		snapshot.Key is not { } key || key == HomeCache.FileKey(JellyfinClient.BaseUrl ?? "", JellyfinClient.UserId);
 
-	private async Task ReadIndexAsync(IForYouIndex index)
+	// the first read of the index for these rows (Changed brings them). 1.14 (the review's Minor 5): a read that failed says why, with Try
+	// again (it said it was reading for good); one that came in without a Changed for it (an index already had) makes the rows itself
+	private async Task ReadIndexAsync(IForYouIndex index, CancellationToken token)
 	{
+		IndexSnapshot? read = null;
+		string? failure = null;
 		try
 		{
-			await index.GetAsync(CancellationToken.None); // (Changed brings the rows; a failure leaves the line)
+			read = await index.GetAsync(CancellationToken.None);
+			if (read is null)
+			{
+				failure = LoadMessages.CheckServer();
+			}
 		}
 		catch (Exception ex) when (ex is not OutOfMemoryException)
 		{
 			_logger?.LogWarning("[library] For you: the library index couldn't be read ({Error})", ex.GetType().Name);
+			failure = LoadMessages.Failed("these rows", ex).Message;
+		}
+
+		if (token.IsCancellationRequested || ForYouState != ForYouState.Reading)
+		{
+			return; // left, another view, or the rows came (Changed)
+		}
+
+		if (failure is not null)
+		{
+			_logger?.LogWarning("[library] For you: the library index wasn't read; the page says why, with Try again");
+			_forYouFailure = ForYouWords.Failed(failure);
+			ForYouState = ForYouState.Failed;
+		}
+		else if (read is not null && Mine(read))
+		{
+			ForYouLoaded = LoadForYouAsync(read);
+		}
+	}
+
+	// the TMDb ids of the server's collections (box sets): a franchise one of them is shows once, as it. None when they can't be read (the
+	// franchises all show, as before)
+	private async Task<IReadOnlySet<string>?> BoxedFranchisesAsync()
+	{
+		try
+		{
+			using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+			return (await JellyfinClient.GetBoxSets(limit.Token))?.Items?.Select(x => IndexEntry.ProviderId(x, "Tmdb")).OfType<string>().ToHashSet() ?? [];
+		}
+		catch (Exception ex) when (ex is not OutOfMemoryException)
+		{
+			_logger?.LogDebug("[library] For you: the server's collections didn't answer ({Error}); every franchise shows", ex.GetType().Name);
+			return null;
 		}
 	}
 
 	// Silo's own Because you watched for the title played last, on a native Silo sign-in (the silo2 stream's hook); null: Nixie's own
 	private async Task<(string Title, IReadOnlyList<BaseItemDto> Items)?> SiloBecauseAsync(IndexSnapshot snapshot, Guid library, IndexKind kind, CancellationToken token)
 	{
-		if (ForYouSources.SiloBecauseWatched is not { } ask || ForYouSources.LastPlayed(snapshot, library, kind) is not { } watched)
+		// 1.14 (the review's Minor 6): the title played last found off the window's thread (a pass over the index)
+		if (ForYouSources.SiloBecauseWatched is not { } ask
+			|| await Task.Run(() => ForYouSources.LastPlayed(snapshot, library, kind), CancellationToken.None) is not { } watched)
 		{
 			return null;
 		}
@@ -350,7 +472,7 @@ public partial class LibraryViewModel
 			using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
 			limit.CancelAfter(TimeSpan.FromSeconds(8));
 			var found = await ask(JellyfinClient, watched.ToDto(), limit.Token);
-			var leftOut = NotInterestedTitles.LeftOut(snapshot);
+			var leftOut = await Task.Run(() => NotInterestedTitles.LeftOut(snapshot), CancellationToken.None);
 			var items = found?.Where(x => x.Id is { } id && id != watched.Id && !leftOut.Contains(id)).Take(ForYouBuild.RowMost).ToList();
 			return items is { Count: > 0 } ? ($"Because you watched {watched.Name}", items) : null;
 		}
@@ -368,7 +490,7 @@ public partial class LibraryViewModel
 	private BaseItemViewModel CardOf(BaseItemDto dto) =>
 		dto.Id is { } id && _byId.TryGetValue(id, out var loaded) ? loaded : BaseItemViewModel.FromDto(dto);
 
-	private int BuildQuickRows(IndexSnapshot snapshot, ForYouShelves quick, IndexKind kind, BaseItemDto library)
+	private int BuildQuickRows(ForYouShelves quick, IndexKind kind, BaseItemDto library)
 	{
 		var rows = new List<ForYouRow>();
 		if (quick.Genres.Count > 0)
@@ -383,7 +505,7 @@ public partial class LibraryViewModel
 		{
 			var fresh = Row("new", ForYouRowKind.New, ForYouWords.NewTitle(CollectionNames.DisplayView(library)));
 			Fill(fresh.Items, [.. quick.New.Select(CardOf)]);
-			fresh.HasSeeAll = ForYouBuild.TitlesOf(snapshot, library.Id!.Value, kind).Count > quick.New.Count;
+			fresh.HasSeeAll = quick.Titles > quick.New.Count; // 1.14 (the review's Minor 6): counted with the rows, off the window's thread
 			rows.Add(fresh);
 		}
 
@@ -393,19 +515,11 @@ public partial class LibraryViewModel
 		return rows.Count;
 	}
 
-	private void BuildPickRows(IndexSnapshot snapshot, ForYouPicks picks, (string Title, IReadOnlyList<BaseItemDto> Items)? silo, IndexKind kind)
+	private void BuildPickRows(ForYouPicks picks, (string Title, IReadOnlyList<BaseItemDto> Items)? silo)
 	{
-		var byId = new Dictionary<Guid, IndexEntry>();
-		foreach (var entry in snapshot.Entries)
-		{
-			if (entry is not null)
-			{
-				byId.TryAdd(entry.Id, entry);
-			}
-		}
-
+		// 1.14 (the review's Minor 6): the rows' entries came with them (made off the window's thread); this was a pass over the whole index
 		List<BaseItemViewModel> Cards(SmartCollection collection) =>
-			[.. collection.ItemIds.Select(id => byId.GetValueOrDefault(id)).OfType<IndexEntry>().Take(ForYouBuild.RowMost).Select(CardOf)];
+			[.. collection.ItemIds.Select(picks.EntryOf).OfType<IndexEntry>().Take(ForYouBuild.RowMost).Select(CardOf)];
 
 		var rows = ForYouRows.Where(x => x.Kind is ForYouRowKind.Genres or ForYouRowKind.New).ToList();
 		if (silo is { } fromSilo)
@@ -445,7 +559,7 @@ public partial class LibraryViewModel
 		{
 			var franchises = Row("franchises", ForYouRowKind.Franchises, ForYouWords.FranchisesTitle);
 			Fill(franchises.Tiles, [.. picks.Franchises.Select(f => new ForYouTile(f.Title, f.CountText, ForYouWords.FranchiseName(f),
-				f.Cover.FirstOrDefault() is { } cover ? CardOf(cover).Dto : byId.GetValueOrDefault(f.ItemIds[0])?.ToDto(), Collection: f))]);
+				f.Cover.FirstOrDefault() is { } cover ? CardOf(cover).Dto : picks.EntryOf(f.ItemIds[0])?.ToDto(), Collection: f))]);
 			rows.Add(franchises);
 		}
 
@@ -575,7 +689,7 @@ public partial class LibraryViewModel
 	{
 		_forYouAsk?.Cancel();
 		StopListening();
-		if (ForYouState is ForYouState.Making or ForYouState.Reading && ForYouRows.Count == 0)
+		if (ForYouState is ForYouState.Making or ForYouState.Reading or ForYouState.Failed && ForYouRows.Count == 0)
 		{
 			ForYouState = ForYouState.Idle;
 		}

@@ -137,12 +137,25 @@
                 Style="{StaticResource BodyTextBlockStyle}"
                 TextAlignment="Center"
                 TextWrapping="Wrap" />
-            <Button
-                x:Name="ShowAllButton"
+            <!--  1.14 (the review's Minor 5): a read that failed has Try again beside Show every title  -->
+            <StackPanel
                 HorizontalAlignment="Center"
-                AutomationProperties.AutomationId="ForYouShowAll"
-                Click="ShowAllButton_Click"
-                Content="Show every title" />
+                Orientation="Horizontal"
+                Spacing="12">
+                <Button
+                    x:Name="TryAgainButton"
+                    AutomationProperties.AutomationId="ForYouTryAgain"
+                    Click="TryAgainButton_Click"
+                    Content="Try again"
+                    Style="{StaticResource NixieButtonStyle}"
+                    Visibility="Collapsed" />
+                <Button
+                    x:Name="ShowAllButton"
+                    AutomationProperties.AutomationId="ForYouShowAll"
+                    Click="ShowAllButton_Click"
+                    Content="Show every title"
+                    Style="{StaticResource NixieButtonStyle}" />
+            </StackPanel>
         </StackPanel>
     </Grid>
 </UserControl>

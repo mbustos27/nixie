@@ -1,3 +1,5 @@
+using System.Collections;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using FluentFin.Core.Contracts.Services;
 using FluentFin.Core.Services;
@@ -135,7 +137,8 @@ public sealed class LibraryForYouTests : IDisposable
 		Assert.DoesNotContain(quick.New, x => x.Id == marked);
 		Assert.NotEqual(marked, quick.Genres[0].Cover?.Id);
 		Assert.Equal("Comedy Old", quick.Genres[0].Cover?.Name);
-		Assert.Equal(4, quick.Genres[0].Count); // the genre's count is still the library's (the grid shows every title)
+		// 1.14 (the review's Minor 4): the genre's page leaves it out, so its tile doesn't count it (it said 4 films, 3 unwatched)
+		Assert.Equal("Comedy, 3 films, 2 unwatched", ForYouWords.GenreName(quick.Genres[0], IndexKind.Movie));
 	}
 
 	[Fact]
@@ -233,14 +236,25 @@ public sealed class LibraryForYouTests : IDisposable
 
 		public int Reads { get; private set; }
 
+		/// <summary>1.14: a read from the server that fails so (null: it answers <see cref="Saved"/>).</summary>
+		public Exception? Fails { get; set; }
+
+		/// <summary>1.14: the read waits for this (null: at once).</summary>
+		public Task? Wait { get; set; }
+
 		public IndexSnapshot? Current => null;
 
-		public Task<IndexSnapshot?> SavedAsync() => Task.FromResult(Saved);
+		public Task<IndexSnapshot?> SavedAsync() => Task.FromResult(Wait is null && Fails is null ? Saved : null);
 
-		public Task<IndexSnapshot?> GetAsync(CancellationToken cancellationToken = default)
+		public async Task<IndexSnapshot?> GetAsync(CancellationToken cancellationToken = default)
 		{
 			Reads++;
-			return Task.FromResult(Saved);
+			if (Wait is { } wait)
+			{
+				await wait;
+			}
+
+			return Fails is { } fails ? throw fails : Saved;
 		}
 
 		public event EventHandler<IndexSnapshot>? Changed;
@@ -476,7 +490,8 @@ public sealed class LibraryForYouTests : IDisposable
 	[Fact]
 	public async Task WithNoIndexYet_TheLineSaysSo_AndTheRowsComeWithTheRead()
 	{
-		var index = new FakeIndex(null);
+		var reading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously); // a first read takes a while
+		var index = new FakeIndex(null) { Wait = reading.Task };
 		var vm = (await Open(Start(), Guid.NewGuid(), Movies, index)).Vm;
 		await Click(vm, "foryou");
 
@@ -496,6 +511,12 @@ public sealed class LibraryForYouTests : IDisposable
 		await vm.ForYouLoaded;
 		Assert.Equal("Genres", vm.ForYouRows[0].Title);
 		Assert.False(vm.HasForYouText);
+
+		reading.SetResult(); // the read's own end, after its Changed: the rows stay
+		await Task.Delay(50);
+		await vm.ForYouLoaded;
+		Assert.Equal(ForYouState.Shown, vm.ForYouState);
+		Assert.Equal("Genres", vm.ForYouRows[0].Title);
 	}
 
 	[Fact]
@@ -603,9 +624,10 @@ public sealed class LibraryForYouTests : IDisposable
 	public async Task TheGenrePage_OfARareGenre_ReadsPastAFirstPageWithNoneOfIt_AndSaysNothingIsThereOnlyWhenSo()
 	{
 		// the library's first page (100 titles) holds no Western: the page reads on, never "Nothing in Western here" while there are some
+		// 1.14: the server's pages are read only while there is no library index on this PC (a genre page is the index's otherwise)
 		var titles = Enumerable.Range(0, 150).Select(i => Film($"Drama {i}", ["Drama"], i)).ToList();
 		titles.AddRange([Film("Western One", ["Western"], 200), Film("Western Two", ["Western"], 201)]);
-		var index = new FakeIndex(Index(titles));
+		var index = new FakeIndex(null);
 		var vm = (await Open(Start(), Guid.NewGuid(), new LibraryGenre(Movies, "Western"), index, Cards(titles), laterPagesWait: true)).Vm;
 
 		Assert.Equal(LoadStatus.Loaded, vm.State.Status);
@@ -631,12 +653,48 @@ public sealed class LibraryForYouTests : IDisposable
 		Assert.True(await vm.SaveFilterAs(vm.SuggestedSaveName));
 		var filter = Assert.Single(saved.Filters);
 		Assert.Equal(["Comedy"], filter.Genres);
+		Assert.Equal("Comedy", filter.Genre);
 		Assert.True(filter.Unwatched);
+		// what the saved collection shows is what the page showed
+		Assert.Equal(vm.Items.Select(x => x.Name).Order(), NixieCollection.Keeps(NixieLibraryPresetSource.ToSaved(filter), Cards(Small())).Select(x => x.Name).Order());
 
 		// the library's own page: its filters alone, as ever
 		var library = (await Open(Start(), Guid.NewGuid(), Movies, new FakeIndex(Index(Small())))).Vm;
 		library.Filter.Unwatched = true;
 		Assert.Equal("Unwatched", library.SuggestedSaveName);
+	}
+
+	// 1.14 (the review's Minor 3): Comedy's page with Drama picked shows Comedy and Drama; the collection saved from it took either (Comedy or
+	// Drama), so it held the Dramas that aren't comedies. Now the page and the collection agree
+	[Fact]
+	public async Task AGenrePickedOnAGenresPage_IsThatGenreAndThePages_InThePageAndInTheCollectionSavedFromIt()
+	{
+		var titles = Small();
+		titles.AddRange([Film("Comedy Drama", ["Comedy", "Drama"], 2), Film("Comedy Drama Seen", ["Comedy", "Drama"], 3, played: true)]);
+		var vm = (await Open(Start(), Guid.NewGuid(), new LibraryGenre(Movies, "Comedy"), new FakeIndex(Index(titles)), Cards(titles))).Vm;
+		var saved = new KeepSaved();
+		vm.SavedFilters = saved;
+		vm.Filter.Genres.Add("Drama");
+
+		Assert.Equal(["Comedy Drama"], vm.Items.Select(x => x.Name)); // the page: Comedy and Drama, unwatched
+		Assert.Equal("Unwatched Comedy, Drama", vm.SuggestedSaveName);
+		Assert.True(await vm.SaveFilterAs(vm.SuggestedSaveName));
+		var filter = Assert.Single(saved.Filters);
+		Assert.Equal(["Drama"], filter.Genres);
+		Assert.Equal("Comedy", filter.Genre);
+
+		var collection = NixieLibraryPresetSource.ToSaved(filter);
+		Assert.Equal(["Comedy Drama"], NixieCollection.Keeps(collection, Cards(titles)).Select(x => x.Name)); // never Drama A, B or C
+		Assert.Equal("Comedy · Drama · Unwatched", collection.Describe());
+
+		// a library's own page saves as ever (no genre of its own)
+		var library = (await Open(Start(), Guid.NewGuid(), Movies, new FakeIndex(Index(titles)), Cards(titles))).Vm;
+		library.SavedFilters = saved;
+		library.Filter.Genres.Add("Drama");
+		Assert.True(await library.SaveFilterAs("Drama"));
+		Assert.Null(saved.Filters[^1].Genre);
+		Assert.Equal(Cards(titles).Where(x => x.Genres!.Contains("Drama")).Select(x => x.Name).Order(),
+			NixieCollection.Keeps(NixieLibraryPresetSource.ToSaved(saved.Filters[^1]), Cards(titles)).Select(x => x.Name).Order()); // every Drama
 	}
 
 	private sealed class KeepSaved : ISavedFilters
@@ -648,6 +706,263 @@ public sealed class LibraryForYouTests : IDisposable
 			Filters.Add(filter);
 			return Task.FromResult(true);
 		}
+	}
+
+	// ---- 1.14: the review of foryou ------------------------------------------------------------------------------------------------
+
+	// the review's Major 1: a genre page read every page of the library from the server and kept the genre's (about 190 requests on
+	// 190,000 titles; an old genre showed placeholders for minutes). It is made from the library index on this PC: every title at once
+	[Fact]
+	public async Task TheGenrePage_IsMadeFromTheLibraryIndexOnThisPC_EveryTitleAtOnce_NoServerPageRead()
+	{
+		var titles = Enumerable.Range(0, 400).Select(i => Film($"Drama {i:D3}", ["Drama"], i, year: 1950 + i % 70)).ToList();
+		titles.AddRange(Enumerable.Range(0, 250).Select(i => Film($"Western {i:D3}", [i % 2 == 0 ? "Western" : "western "], 500 + i, year: 1940 + i % 30)));
+		var opened = await Open(Start(), Guid.NewGuid(), new LibraryGenre(Movies, "Western"), new FakeIndex(Index(titles)), Cards(titles));
+		var vm = opened.Vm;
+
+		opened.Client.Verify(x => x.GetLibraryItems(It.IsAny<BaseItemDto>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+		Assert.Equal(LoadStatus.Loaded, vm.State.Status);
+		Assert.False(vm.IsLoadingMore);
+		Assert.Equal(250, vm.Items.Count); // every Western (any case), unwatched, the newest first
+		Assert.Equal("Western 000", vm.Items[0].Name);
+		Assert.Equal("Western 249", vm.Items[^1].Name);
+		Assert.Equal("All titles, 250", Entry(vm, "all").Name);
+
+		// the grid's other sorts and the Filter menu read what the index keeps
+		Assert.All(vm.Items, x => Assert.NotNull(x.Dto.DateCreated));
+		Assert.Contains(vm.Facets.Single(f => f.Group == FilterGroup.Years).Options, o => o.Value == "1940");
+		vm.Filter.Years.Add("1940");
+		Assert.Equal(9, vm.Items.Count); // 1940, 1970, ... every 30th of the 250
+	}
+
+	// with no index of the library on this PC yet, the page reads the server's pages (as 1.13 did) and says so in the log
+	[Fact]
+	public async Task TheGenrePage_WithNoIndexYet_ReadsTheServersPages()
+	{
+		var titles = Small();
+		var opened = await Open(Start(), Guid.NewGuid(), new LibraryGenre(Movies, "Comedy"), new FakeIndex(null), Cards(titles));
+		opened.Client.VerifyLibraryLoads(Times.Once());
+		Assert.Equal(["Comedy No Poster", "Comedy New", "Comedy Old"], opened.Vm.Items.Select(x => x.Name));
+
+		var away = await Open(Start(), Guid.NewGuid(), new LibraryGenre(Movies, "Comedy"), new FakeIndex(Index([Film("Away", ["Comedy"], 1, library: OtherMoviesId)])), Cards(titles));
+		away.Client.VerifyLibraryLoads(Times.Once()); // an index without this library
+		Assert.Equal(3, away.Vm.Items.Count);
+	}
+
+	// the review's Minor 4: the genre page showed titles marked Not interested (For you's rows leave them out)
+	[Fact]
+	public async Task TheGenrePage_LeavesOutTitlesMarkedNotInterested_AndItsTileCountsWhatItShows()
+	{
+		var titles = Small();
+		var marked = titles.Single(x => x.Name == "Comedy New").Id;
+		var index = new FakeIndex(Index(titles, [marked]));
+		var library = (await Open(Start(), Guid.NewGuid(), Movies, index, Cards(titles))).Vm;
+		await Click(library, "foryou");
+		var tile = library.ForYouRows.Single(x => x.Kind == ForYouRowKind.Genres).Tiles.Single(t => t.Genre == "Comedy");
+		Assert.Equal("Comedy, 3 films, 2 unwatched", tile.AutomationName);
+
+		var page = (await Open(Start(), Guid.NewGuid(), new LibraryGenre(Movies, "Comedy"), index, Cards(titles))).Vm;
+		Assert.Equal(["Comedy No Poster", "Comedy Old"], page.Items.Select(x => x.Name));
+		await Click(page, "all");
+		Assert.Equal(3, page.Items.Count); // the tile's 3
+		Assert.DoesNotContain(page.Items, x => x.Id == marked);
+	}
+
+	// the review's Major 2 (with qol's kept filters): a filter picked on a genre page was kept as its library's (2020 on Comedy's page
+	// saved Unwatched and 2020 as Movies' filters, so Movies opened on them)
+	[Fact]
+	public async Task AFilterPickedOnAGenrePage_IsNeverKeptAsItsLibrarysFilters()
+	{
+		var user = Guid.NewGuid();
+		var settings = Start();
+		var index = new FakeIndex(Index(Small()));
+		var genre = (await Open(settings, user, new LibraryGenre(Movies, "Comedy"), index)).Vm;
+		genre.Filter.Years.Add("2020");
+		genre.Filter.Favorites = true;
+		genre.ClearFilters();
+		genre.Filter.Years.Add("2010");
+
+		var library = (await Open(settings, user, Movies, index)).Vm;
+		Assert.Empty(library.Filter.Years);
+		Assert.False(library.Filter.Unwatched);
+		Assert.False(library.Filter.Favorites);
+		Assert.Equal(0, library.FilterCount);
+		Assert.Null(KeptChoices.Read(settings, null, user, LibraryFilterKeep.ViewOf(MoviesId)));
+
+		// the library's own filters, kept, are untouched by a genre page
+		library.Filter.Genres.Add("Drama");
+		var again = (await Open(settings, user, new LibraryGenre(Movies, "Comedy"), index)).Vm;
+		again.Filter.Unwatched = false;
+		again.Filter.Years.Add("2010");
+		var back = (await Open(settings, user, Movies, index)).Vm;
+		Assert.Equal(["Drama"], back.Filter.Genres);
+		Assert.Empty(back.Filter.Years);
+		Assert.False(back.Filter.Unwatched);
+	}
+
+	// the review's Minor 5: a first read of the library that failed left "Nixie is reading this library" up for good
+	[Fact]
+	public async Task AReadOfTheLibraryThatFails_SaysWhy_WithTryAgain_AndTryAgainMakesTheRows()
+	{
+		var index = new FakeIndex(null) { Fails = new HttpRequestException("no route") };
+		var vm = (await Open(Start(), Guid.NewGuid(), Movies, index)).Vm;
+		await Click(vm, "foryou");
+
+		await Eventually(() => vm.ForYouState == ForYouState.Failed);
+		Assert.StartsWith("Couldn't read this library for these rows. ", vm.ForYouText);
+		Assert.Contains("Check this PC's connection, then select Try again.", vm.ForYouText);
+		Assert.True(vm.HasForYouText);
+		Assert.True(vm.CanRetryForYou);
+		Assert.Empty(vm.ForYouRows);
+
+		// Try again: the rows, the reason gone
+		index.Fails = null;
+		index.Saved = Index(Small());
+		vm.RetryForYou();
+		await vm.ForYouLoaded;
+		await Eventually(() => vm.ForYouState == ForYouState.Shown);
+		await vm.ForYouLoaded;
+		Assert.Equal("Genres", vm.ForYouRows[0].Title);
+		Assert.False(vm.CanRetryForYou);
+		Assert.False(vm.HasForYouText);
+
+		// a read that answered nothing says so too; the grid (All) and leaving end it
+		var none = (await Open(Start(), Guid.NewGuid(), Movies, new FakeIndex(null))).Vm;
+		await Click(none, "foryou");
+		await Eventually(() => none.ForYouState == ForYouState.Failed);
+		Assert.StartsWith("Couldn't read this library for these rows. ", none.ForYouText);
+		await Click(none, "all");
+		Assert.Equal(ForYouState.Idle, none.ForYouState);
+		Assert.False(none.CanRetryForYou);
+	}
+
+	// the review's Minor 6: each visit made the rows with passes over the whole index on the window's thread (190,000 titles)
+	[Fact]
+	public async Task ForYousRows_AndAGenrePage_PassOverTheIndexOffTheWindowsThread()
+	{
+		var titles = Small();
+		titles.AddRange([Film("Saga 1", ["Action"], 9, collection: "9301"), Film("Saga 2", ["Action"], 9, collection: "9301"), Film("Saga 3", ["Action"], 9, collection: "9301")]);
+		var entries = new WatchedEntries(titles);
+		var snapshot = new IndexSnapshot([], entries, new Dictionary<Guid, SeriesPlays>(), HasPeople: true, Now);
+		var settings = Start();
+		var user = Guid.NewGuid();
+		using var ui = new OneThread();
+
+		var rows = await await ui.Run(async () =>
+		{
+			var vm = (await Open(settings, user, Movies, new FakeIndex(snapshot), Cards(titles))).Vm;
+			await Click(vm, "foryou");
+			await vm.ForYouLoaded;
+			return vm.ForYouRows.Select(x => x.Title).ToList();
+		});
+		var page = await await ui.Run(async () =>
+			(await Open(settings, user, new LibraryGenre(Movies, "Comedy"), new FakeIndex(snapshot), Cards(titles))).Vm.Items.Select(x => x.Name).ToList());
+
+		Assert.Contains("Genres", rows);
+		Assert.Contains("Franchises", rows);
+		Assert.Equal(["Comedy No Poster", "Comedy New", "Comedy Old"], page);
+		Assert.NotEmpty(entries.Threads);
+		Assert.DoesNotContain(ui.Thread.ManagedThreadId, entries.Threads);
+
+		// made once an index: the next visit's first rows are the same, at once
+		Assert.Same(ForYouBuild.QuickAsync(snapshot, MoviesId, IndexKind.Movie), ForYouBuild.QuickAsync(snapshot, MoviesId, IndexKind.Movie));
+	}
+
+	// an index's titles that say which thread passes over them
+	private sealed class WatchedEntries(IReadOnlyList<IndexEntry> inner) : IReadOnlyList<IndexEntry>
+	{
+		public ConcurrentBag<int> Threads { get; } = [];
+
+		public IndexEntry this[int index]
+		{
+			get
+			{
+				Threads.Add(Environment.CurrentManagedThreadId);
+				return inner[index];
+			}
+		}
+
+		public int Count => inner.Count;
+
+		public IEnumerator<IndexEntry> GetEnumerator()
+		{
+			Threads.Add(Environment.CurrentManagedThreadId);
+			return inner.GetEnumerator();
+		}
+
+		IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+	}
+
+	// one thread and its queue, as the window's DispatcherQueue context is: whatever is posted to it runs on that thread
+	private sealed class OneThread : SynchronizationContext, IDisposable
+	{
+		private readonly BlockingCollection<(SendOrPostCallback Callback, object? State)> _queue = [];
+
+		public OneThread()
+		{
+			Thread = new Thread(() =>
+			{
+				SetSynchronizationContext(this);
+				foreach (var (callback, state) in _queue.GetConsumingEnumerable())
+				{
+					callback(state);
+				}
+			}) { IsBackground = true };
+			Thread.Start();
+		}
+
+		public Thread Thread { get; }
+
+		public override void Post(SendOrPostCallback d, object? state) => _queue.Add((d, state));
+
+		public override void Send(SendOrPostCallback d, object? state) => throw new NotSupportedException();
+
+		public Task<T> Run<T>(Func<T> work)
+		{
+			var done = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+			Post(_ =>
+			{
+				try
+				{
+					done.SetResult(work());
+				}
+				catch (Exception ex)
+				{
+					done.SetException(ex);
+				}
+			}, null);
+			return done.Task;
+		}
+
+		public void Dispose() => _queue.CompleteAdding();
+	}
+
+	// the review's Minor 7: a franchise the server already has as a collection (its box set) showed in Franchises too
+	[Fact]
+	public async Task AFranchiseTheServerHasAsACollection_ShowsOnceAsIt_NotInFranchises()
+	{
+		List<IndexEntry> Titles()
+		{
+			var titles = Small();
+			titles.AddRange([Film("Saga 1", ["Action"], 9, collection: "9401", year: 2001), Film("Saga 2", ["Action"], 9, collection: "9401", year: 2003),
+				Film("Saga 3", ["Action"], 9, collection: "9401", year: 2005)]);
+			titles.AddRange([Film("Other 1", ["Action"], 9, collection: "9402", year: 2001), Film("Other 2", ["Action"], 9, collection: "9402", year: 2003),
+				Film("Other 3", ["Action"], 9, collection: "9402", year: 2005)]);
+			return titles;
+		}
+
+		async Task<List<string?>> Franchises(BaseItemDto[] boxSets)
+		{
+			var titles = Titles();
+			var opened = await Open(Start(), Guid.NewGuid(), Movies, new FakeIndex(Index(titles)), Cards(titles));
+			opened.Client.Setup(x => x.GetBoxSets(It.IsAny<CancellationToken>())).ReturnsAsync(new BaseItemDtoQueryResult { Items = [.. boxSets] });
+			await Click(opened.Vm, "foryou");
+			return [.. opened.Vm.ForYouRows.Where(x => x.Kind == ForYouRowKind.Franchises).SelectMany(x => x.Tiles).Select(t => t.Collection?.TmdbCollection).Order()];
+		}
+
+		Assert.Equal(["9401", "9402"], await Franchises([]));
+		var boxed = new BaseItemDto { Id = Guid.NewGuid(), Name = "Saga Collection", Type = BaseItemDto_Type.BoxSet, ProviderIds = new BaseItemDto_ProviderIds { AdditionalData = new Dictionary<string, object> { ["Tmdb"] = "9401" } } };
+		Assert.Equal(["9402"], await Franchises([boxed]));
 	}
 
 	[Fact]

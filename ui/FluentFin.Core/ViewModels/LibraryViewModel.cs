@@ -415,6 +415,22 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 		return added;
 	}
 
+	// Nixie 1.14 (the review of foryou's Major 1): titles whose cards were made behind the window (a genre page's, from the library index)
+	private void AddMade(IReadOnlyList<BaseItemViewModel> made)
+	{
+		foreach (var item in made)
+		{
+			var key = item.Dto.Id ?? Guid.Empty;
+			if (_byId.ContainsKey(key) || !InScope(item.Dto))
+			{
+				continue;
+			}
+
+			_byId[key] = item;
+			_all.Add(item);
+		}
+	}
+
 	/// <summary>
 	/// Nixie 1.4.1: a page after the first: its titles go into the grid where the sort puts them, one by one (each card
 	/// already drawn stays, and so does the keyboard on it); the Filter menu's counts, the counts and the A to Z follow.
@@ -1219,7 +1235,8 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 	// library opened on Unwatched without it after a restart)
 	private void KeepFilters()
 	{
-		if (_puttingBack || InPlaylistOrder || _library is not { Id: { } library, Type: not BaseItemDto_Type.Playlist })
+		// Nixie 1.14 (the review of foryou's Major 2): never a genre page's (its filters are its own place's: KeepSort's rule)
+		if (_puttingBack || InPlaylistOrder || IsGenreView || _library is not { Id: { } library, Type: not BaseItemDto_Type.Playlist })
 		{
 			return;
 		}
@@ -1827,9 +1844,13 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 			// (LibraryPageReader): the first page shows at once, the rest follows (ReadRestAsync); a playlist is one request
 			var playlist = dto.Type == BaseItemDto_Type.Playlist && dto.Id is not null;
 			var asked = AskedOrder(); // 1.12.3: the pages in the sort shown, where the server sorts by it
-			var reader = playlist ? null : new LibraryPageReader(JellyfinClient, dto) { Log = _logger, Order = asked };
+			// Nixie 1.14 (the review of foryou's Major 1): a genre page's titles are the library index's on this PC, at once and every one; the
+			// server's pages (read whole, the genre's kept) only while the index hasn't the library
+			var fromIndex = !playlist && IsGenreView ? await GenreTitlesAsync(dto, cancellationToken) : null;
+			cancellationToken.ThrowIfCancellationRequested();
+			var reader = playlist || fromIndex is not null ? null : new LibraryPageReader(JellyfinClient, dto) { Log = _logger, Order = asked };
 			_reader = reader; // 1.7.5
-			var first = playlist ? (await JellyfinClient.GetPlaylistItems(dto.Id!.Value))?.Items : await reader!.ReadFirstAsync(cancellationToken);
+			var first = playlist ? (await JellyfinClient.GetPlaylistItems(dto.Id!.Value))?.Items : fromIndex?.Select(x => x.Dto).ToList() ?? await reader!.ReadFirstAsync(cancellationToken);
 			cancellationToken.ThrowIfCancellationRequested();
 
 			if (first is null)
@@ -1850,7 +1871,14 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 			_ordered = null;
 			_unfolded = 0;
 			_folds = 0;
-			Add(first);
+			if (fromIndex is not null)
+			{
+				AddMade(fromIndex); // Nixie 1.14: their cards made behind the window
+			}
+			else
+			{
+				Add(first);
+			}
 			// Nixie 1.13 (D2): a genre page whose first page holds none of its genre's titles (the library's newest 100: a rare genre's
 			// are further on) reads on until one comes, or every page is in: "Nothing in Western here" only when it is so
 			while (_genre is not null && _all.Count == 0 && reader is { IsDone: false, HasFailed: false } && await reader.ReadNextAsync(cancellationToken) is { } more)

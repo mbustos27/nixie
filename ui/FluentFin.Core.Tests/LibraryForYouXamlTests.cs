@@ -79,10 +79,30 @@ public sealed class LibraryForYouXamlTests
 	{
 		// the strip keeps its arrows to itself (XY within it): under For you, Down from it (the presets' or Cinematic's sections) is the
 		// rows' (the gate's foryou keys part: Drive-in's Down stayed on For you before it)
+		// 1.14 (the review: the keyboard and the gamepad in every theme): a gamepad's D-pad and left stick Down too
 		var code = File.ReadAllText(Path.Combine(HomeAndLibraryXamlTests.RepoRoot, "FluentFin/Controls/LibraryForYouView.xaml.cs"));
 		Assert.Contains("page.AddHandler(KeyDownEvent, _pageKeyDown, false)", code);
-		Assert.Contains("e.Key != VirtualKey.Down || _watched is not { IsForYou: true }", code);
+		Assert.Contains("e.Key is not (VirtualKey.Down or VirtualKey.GamepadDPadDown or VirtualKey.GamepadLeftThumbstickDown)", code);
 		Assert.Contains("node is LibraryPresetStrip or Themes.Cinematic.Controls.CinematicTabStrip", code);
 		Assert.Contains("e.Handled = first.FocusNearest(centerX, root)", code);
+	}
+
+	[Fact]
+	public void ARowsReadThatFailed_HasTryAgain_BesideShowEveryTitle_AndDownFromTheStripReachesIt()
+	{
+		// 1.14 (the review's Minor 5): the line says why the read failed, with Try again (the neutral button, never the accent: Play's)
+		var doc = Load("FluentFin/Controls/LibraryForYouView.xaml");
+		var tryAgain = Named(doc, "TryAgainButton");
+		Assert.Equal("Try again", (string?)tryAgain.Attribute("Content"));
+		Assert.Equal("ForYouTryAgain", (string?)tryAgain.Attributes().Single(a => a.Name.LocalName == "AutomationProperties.AutomationId"));
+		Assert.Equal("{StaticResource NixieButtonStyle}", (string?)tryAgain.Attribute("Style"));
+		Assert.Equal("Collapsed", (string?)tryAgain.Attribute("Visibility"));
+		Assert.Same(Named(doc, "ShowAllButton").Parent, tryAgain.Parent); // side by side, in the line under the words
+		Assert.True(Named(doc, "Message").Descendants().Contains(tryAgain));
+
+		var code = File.ReadAllText(Path.Combine(HomeAndLibraryXamlTests.RepoRoot, "FluentFin/Controls/LibraryForYouView.xaml.cs"));
+		Assert.Contains("TryAgainButton.Visibility = vm.CanRetryForYou ? Visibility.Visible : Visibility.Collapsed;", code);
+		Assert.Contains("_watched?.RetryForYou();", code);
+		Assert.Contains("(TryAgainButton.Visibility == Visibility.Visible ? TryAgainButton : ShowAllButton).Focus(FocusState.Keyboard)", code);
 	}
 }

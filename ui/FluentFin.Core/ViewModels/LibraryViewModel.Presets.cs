@@ -346,8 +346,9 @@ public partial class LibraryViewModel
 
 		// 1.12 (B6): nor the watchlist's sort, a key of Nixie's own that's never sent (a saved filter is read with the server's sorts)
 		// Nixie 1.13 (D2): a genre page's genre kept with the filters (GenresToSave)
+		// 1.14 (the review of foryou's Minor 3): and the page's genre apart, which every title has (as the page shows them)
 		var filter = new LibrarySavedFilter(id, library.Name ?? "", Filter.Unwatched, Filter.Favorites, [.. GenresToSave()], [.. Filter.Years],
-			[.. Filter.OfficialRatings], [.. Filter.Tags], Filter.Preset?.Id, SortBy == LibraryBrowse.WatchlistOrder ? ItemSortBy.DateCreated : SortBy, Order);
+			[.. Filter.OfficialRatings], [.. Filter.Tags], Filter.Preset?.Id, SortBy == LibraryBrowse.WatchlistOrder ? ItemSortBy.DateCreated : SortBy, Order, GenreToSave);
 		var saving = SaveFilterAsync(saved, name!.Trim(), filter);
 		_savingFilter = saving;
 		return await saving;

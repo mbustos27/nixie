@@ -5,18 +5,21 @@
 #   rows      For you clicked (UI Automation's Invoke: a click's way, so a release package runs it too): the Genres tiles and New in Movies drawn, on screen, not overlapping; no grid, no A to Z,
 #             no Sort; For you alone lit; Nixie's rows (Because you watched, the categories, Franchises) named as they come
 #   keys      the keyboard on For you's entry: Down reaches For you's first row, on screen; Right moves along it; Up comes back
-#             above the rows
+#             above the rows; Enter on a Genres tile: its page, the keyboard on its first title, Right the next; the Back key: the
+#             rows again, the keyboard on that tile (1.14)
+#   pad       the same with a gamepad: D-pad Down, Right and Up; A on a tile; B back (1.14)
 #   genre     a genre tile invoked: the genre's own page (its name the title, its titles in the grid, the top bar's Movies lit);
 #             Back: For you's rows again, For you lit
 #   refresh   R: For you's rows again, For you lit
 #   kept      Home and back to Movies: For you's rows (kept for the library); Shows opens at All (its own choice), and offers For you
 #   back      Enter on For you (the keyboard's way out): the grid as it was, All lit, the A to Z back; For you's rows gone
+#   big       (its own entry, foryou-big) a genre tile at real scale: its page from the library index on this PC (1.14)
 # Dot-sourced by drive.ps1 (Kind then). FY_PARTS chooses the parts (default: all of them, in that order; each after 'rows' needs it).
 . (Join-Path $PSScriptRoot '..\gate-common.ps1')
 
 $fyId = if ($env:GATE_ID) { $env:GATE_ID } else { 'foryou' }
 $fyTheme = Get-GateTheme
-$fyParts = @(("$(if ($env:FY_PARTS) { $env:FY_PARTS } else { 'strip,rows,keys,genre,refresh,kept,back' })" -split ',') | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+$fyParts = @(("$(if ($env:FY_PARTS) { $env:FY_PARTS } else { 'strip,rows,keys,pad,genre,refresh,kept,back' })" -split ',') | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 $fyA = [System.Windows.Automation.AutomationElement]
 $fyCT = [System.Windows.Automation.ControlType]
 
@@ -87,6 +90,40 @@ function Fy-OpenMovies {
     Open-Nav 'Movies'; $script:page = 'library:Movies'
     [void](Wait-Until { if (Fy-ForYou) { $true } } -Seconds 30 -PollMs 300)
 }
+# a genre page's title on screen: the genre's name (Editorial sets it in capitals)
+function Fy-WaitTitle([string]$Genre, [double]$Seconds = 20) {
+    Wait-Until {
+        @([OffscreenUi]::Where($script:hwnd, $script:ui.Id, (New-Object System.Windows.Automation.PropertyCondition($fyA::ControlTypeProperty, $fyCT::Text))) |
+            Where-Object { try { $_.Cached.Name -ieq $Genre } catch { $false } } | Where-Object { Fy-Rect $_ }) | Select-Object -First 1
+    } -Seconds $Seconds -PollMs 300
+}
+# 1.14 (the review): from For you's strip entry (the keyboard on it), Down into the Genres tiles, then Press on that tile: the genre's page,
+# the keyboard on its first title, on screen; Right the next title; Back: For you's rows again, the keyboard back on the tile it left
+function Fy-GenrePage([string]$Part, [hashtable]$Vk, [string]$Way) {
+    $fy = Fy-ForYou
+    [void][OffscreenUi]::SetFocus($fy); Start-Sleep -Milliseconds 500
+    Key $Vk.Down; Start-Sleep -Milliseconds 800
+    $tile = Fy-Focused
+    $genre = ($tile.Name -split ',')[0]
+    Key $Vk.Press
+    $title = Fy-WaitTitle $genre
+    $card = Wait-Until { $f = Fy-Focused; if ($f.Rect -and $f.Row -and $f.Row -ne 'Genres' -and $f.Name -notlike 'For you*') { $f } } -Seconds 20 -PollMs 300
+    if (-not $card) { $card = Fy-Focused }
+    Key $Vk.Right; Start-Sleep -Milliseconds 800
+    $next = Fy-Focused
+    Shot "foryou-$Part-genre"
+    Fy-Say $Part "on the '$($tile.Name)' tile ($($tile.Row)); pressed: title $(Fy-RectText (Fy-Rect $title)); the keyboard on '$($card.Name)' in '$($card.Row)' $(Fy-RectText $card.Rect); Right -> '$($next.Name)' $(Fy-RectText $next.Rect)"
+    Check "$fyId [$fyTheme]: $Way on a Genres tile opens its page, the keyboard on its first title on screen, and Right moves to the next" `
+        ($tile.Row -eq 'Genres' -and $genre -and $title -and $card.Rect -and $card.Row -and $card.Row -ne 'Genres' -and $next.Rect -and $next.Name -ne $card.Name -and $next.Row -eq $card.Row) `
+        ("tile '$($tile.Name)' in '$($tile.Row)'; title $(Fy-RectText (Fy-Rect $title)); first '$($card.Name)' in '$($card.Row)' ($(Fy-RectText $card.Rect)); Right '$($next.Name)' in '$($next.Row)' ($(Fy-RectText $next.Rect))")
+    Key $Vk.Back
+    $again = [bool](Fy-WaitRows 'Movies' 20)
+    $back = Wait-Until { $f = Fy-Focused; if ($f.Row -eq 'Genres' -and $f.Rect) { $f } } -Seconds 5 -PollMs 300
+    if (-not $back) { $back = Fy-Focused }
+    Shot "foryou-$Part-genre-back"
+    Check "$fyId [$fyTheme]: $Way's Back from the genre's page: For you's rows again, For you lit, the keyboard back on the tile it left, on screen" `
+        ($again -and (Fy-IsOn (Fy-ForYou)) -and $back.Row -eq 'Genres' -and $back.Name -eq $tile.Name -and $back.Rect) ("rows=$again, For you lit=$(Fy-IsOn (Fy-ForYou)); the keyboard on '$($back.Name)' in '$($back.Row)' ($(Fy-RectText $back.Rect))")
+}
 
 $st = Set-GateSize '1920x1080'
 Fy-Say 'start' "window $(Format-GateSize $st); parts $($fyParts -join ',')"
@@ -151,6 +188,28 @@ if ('keys' -in $fyParts -and $fyRowsUp) {
     Check "$fyId [$fyTheme]: the keyboard on For you: Down reaches For you's first row on screen, Right the next tile in it, and Up comes back above the rows" `
         ($on.Name -like 'For you*' -and $down.Row -eq 'Genres' -and $down.Rect -and $right.Row -eq 'Genres' -and $right.Rect -and $right.Name -ne $down.Name -and $above) `
         ("on '$($on.Name)'; Down: '$($down.Name)' in '$($down.Row)' ($(Fy-RectText $down.Rect)); Right: '$($right.Name)' in '$($right.Row)' ($(Fy-RectText $right.Rect)); Up: '$($up.Name)' ($(Fy-RectText $up.Rect))")
+    # 1.14 (the review): Enter on a Genres tile: its page with the keyboard on its first title, Right the next; the Back key: the rows
+    Fy-GenrePage 'keys' @{ Down = 0x28; Right = 0x27; Press = 0x0D; Back = 0xA6 } 'the keyboard'
+}
+
+# ---- pad: a gamepad's D-pad from the strip into the rows, A on a tile, the genre page, B back (1.14, the review) -----------------
+if ('pad' -in $fyParts -and $fyRowsUp) {
+    $fy = Fy-ForYou
+    [void][OffscreenUi]::SetFocus($fy); Start-Sleep -Milliseconds 500
+    $on = Fy-Focused
+    Key 0xCC; Start-Sleep -Milliseconds 800
+    $down = Fy-Focused
+    Key 0xCE; Start-Sleep -Milliseconds 800
+    $right = Fy-Focused
+    Key 0xCB; Start-Sleep -Milliseconds 800
+    $up = Fy-Focused
+    $top = Fy-Rect (Fy-Row 'Genres')
+    $above = $up.Rect -and $top -and $up.Rect.Bottom -le $top.Top + 2 -and $up.Row -ne 'Genres'
+    Fy-Say 'pad' "on '$($on.Name)'; D-pad Down -> '$($down.Name)' in '$($down.Row)' $(Fy-RectText $down.Rect); Right -> '$($right.Name)' in '$($right.Row)'; Up -> '$($up.Name)' $(Fy-RectText $up.Rect)"
+    Check "$fyId [$fyTheme]: a gamepad on For you: D-pad Down reaches For you's first row on screen, Right the next tile in it, and Up comes back above the rows" `
+        ($on.Name -like 'For you*' -and $down.Row -eq 'Genres' -and $down.Rect -and $right.Row -eq 'Genres' -and $right.Rect -and $right.Name -ne $down.Name -and $above) `
+        ("on '$($on.Name)'; Down: '$($down.Name)' in '$($down.Row)' ($(Fy-RectText $down.Rect)); Right: '$($right.Name)' in '$($right.Row)'; Up: '$($up.Name)' ($(Fy-RectText $up.Rect))")
+    Fy-GenrePage 'pad' @{ Down = 0xCC; Right = 0xCE; Press = 0xC3; Back = 0xC4 } 'a gamepad'
 }
 
 # ---- genre: a tile's page, and Back --------------------------------------------------------------------------------------------
@@ -159,10 +218,7 @@ if ('genre' -in $fyParts -and $fyRowsUp) {
     $genre = if ($tile) { ($tile.Current.Name -split ',')[0] } else { '' }
     if ($tile) { Fy-Say 'genre' "the '$genre' tile ($(Invoke-Element $tile))" }
     # the page's title: the genre's name (Editorial sets it in capitals)
-    $title = Wait-Until {
-        @([OffscreenUi]::Where($script:hwnd, $script:ui.Id, (New-Object System.Windows.Automation.PropertyCondition($fyA::ControlTypeProperty, $fyCT::Text))) |
-            Where-Object { try { $_.Cached.Name -ieq $genre } catch { $false } } | Where-Object { Fy-Rect $_ }) | Select-Object -First 1
-    } -Seconds 20 -PollMs 300
+    $title = Fy-WaitTitle $genre
     $cards = Wait-Until { $c = @(Fy-Rows | Where-Object { $_.Current.Name -notin 'Genres' } | ForEach-Object { Fy-Cards $_ }); if ($c.Count -ge 1) { $c } } -Seconds 30 -PollMs 400
     Start-Sleep -Seconds 1
     $movies = @(Find-Ui -Name 'Movies' -Type 'TabItem') | Select-Object -First 1
@@ -217,4 +273,58 @@ if ('back' -in $fyParts -and $fyRowsUp) {
     Shot 'foryou-back-to-all'
     Check "$fyId [$fyTheme]: Enter on For you: the grid with its A to Z and Sort, All lit, For you's rows gone" `
         (@($grid).Count -ge 2 -and (Fy-IsOn (Fy-All)) -and -not (Fy-IsOn (Fy-ForYou)) -and $rowsGone) ("grid shown: $(@($grid) -join ', '); All lit=$(Fy-IsOn (Fy-All)), For you lit=$(Fy-IsOn (Fy-ForYou)), rows gone=$rowsGone")
+}
+
+# ---- big: a genre tile at real scale (1.14, the review's Major 1) ----------------------------------------------------------------
+# the Archive (FAKESERVER_BIG_LIBRARY=152800 films; FAKESERVER_BIG_SHOWS=37700 more titles in the index): For you's rows, then a genre
+# tile. Its page is made from the library index on this PC: its first titles drawn within FY_BIG_FIRST_MS (5000) ms of the tile's
+# Invoke (UI Automation's Invoke takes about 2.5 s to come back here even on an idle window: the time after it is said too), every
+# title of the genre in within FY_BIG_ALL_S (10) s, and no page of the Archive read from the server for it. Before the fix (the merged
+# a21d4de1 + qol, 12-09): first titles after 3.1 s (every genre of the fake's Archive is on its first page), every title after 156.6 s,
+# 156 pages of the Archive read; after it: 3.3 s, 2.9 s (363 ms in the app), none. The index is read first (at most 600 s).
+if ('big' -in $fyParts) {
+    $fyLogs = Join-Path $DataDir 'Logs'
+    function Fy-Lines([string]$Pattern) {
+        @(Get-ChildItem $fyLogs -Filter 'log*.txt' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | ForEach-Object {
+                Get-Content -LiteralPath $_.FullName -Encoding utf8 -ErrorAction SilentlyContinue | ForEach-Object { $_ -replace ' \{[\w.-]+ t\d+\}$', '' } | Where-Object { $_ -match $Pattern }
+            })
+    }
+    function Fy-At([string]$Line) {
+        try { [DateTimeOffset]::ParseExact($Line.Substring(0, 30), 'yyyy-MM-dd HH:mm:ss.fff zzz', [Globalization.CultureInfo]::InvariantCulture) } catch { [DateTimeOffset]::MinValue }
+    }
+    function Fy-Since([string]$Pattern, [DateTimeOffset]$Since) { @(Fy-Lines $Pattern | Where-Object { (Fy-At $_) -ge $Since }) }
+    function Fy-GridCards { @(Fy-Rows | Where-Object { $_.Current.Name -notin 'Genres' } | ForEach-Object { Fy-Cards $_ }) }
+    $fyFirstMs = if ($env:FY_BIG_FIRST_MS) { [int]$env:FY_BIG_FIRST_MS } else { 5000 }
+    $fyAllS = if ($env:FY_BIG_ALL_S) { [int]$env:FY_BIG_ALL_S } else { 10 }
+    $fyBig = [int]("0$env:FAKESERVER_BIG_LIBRARY" -replace '\D', '')
+    Check "$fyId [$fyTheme] big: the fake's Archive is at real scale (100,000 films or more)" ($fyBig -ge 100000) "'$env:FAKESERVER_BIG_LIBRARY'"
+    $at = Get-Epoch
+    $index = Wait-Until { @(Fy-Lines 'Library index: summaries pass (done|stopped)|Summaries: \d+ titles read') | Select-Object -Last 1 } -Seconds 600 -PollMs 2000
+    Fy-Say 'big' "the library index read first: $(if ($index) { 'done' } else { 'not done' }) after $([int]((Get-Epoch) - $at)) s"
+    $opened = [DateTimeOffset]::Now.AddSeconds(-2)
+    Open-Library 'Archive'
+    [void](Wait-Until { if (Fy-ForYou) { $true } } -Seconds 60 -PollMs 300)
+    # the Archive's own pages all in first (its grid, behind For you), so a page read after the tile is the genre page's
+    $own = Wait-Until { @(Fy-Since 'Library Archive: \d+ titles in \d+ requests' $opened) | Select-Object -Last 1 } -Seconds 300 -PollMs 1000
+    Fy-Say 'big' "the Archive's own pages: $(if ($own) { $own.Substring([Math]::Min(31, $own.Length)) } else { 'not all in after 300 s' })"
+    if (-not (Fy-IsOn (Fy-ForYou))) { Fy-Say 'big' "For you ($(Invoke-Element (Fy-ForYou)))" }
+    [void](Wait-Until { if ((Fy-Tiles).Count -ge 1) { $true } } -Seconds 120 -PollMs 500)
+    $tile = @(Fy-Tiles) | Where-Object { $_.Current.Name -like 'Western,*' } | Select-Object -First 1
+    if (-not $tile) { $tile = @(Fy-Tiles) | Select-Object -First 1 }
+    $name = if ($tile) { $tile.Current.Name } else { '' }
+    $genre = ($name -split ',')[0]
+    $since = [DateTimeOffset]::Now.AddMilliseconds(-50)
+    $t0 = Get-Epoch
+    if ($tile) { Fy-Say 'big' "the '$name' tile ($(Invoke-Element $tile))" }
+    $invoked = Get-Epoch
+    $first = Wait-Until { if ((Fy-GridCards).Count -ge 1) { Get-Epoch } } -Seconds 300 -PollMs 150
+    $firstMs = Ms $t0 $first
+    $done = Wait-Until { @(Fy-Since 'Library Archive: \d+ titles in \d+ requests|\[library\] .+ in Archive: [\d,]+ titles? from the library index' $since) | Select-Object -First 1 } -Seconds 600 -PollMs 500
+    $allMs = if ($done) { [int]((Fy-At $done).ToUnixTimeMilliseconds() - $t0 * 1000) } else { $null }
+    $pages = @(Fy-Since 'Library Archive: titles \d+ to \d+ in' $since).Count
+    Shot 'foryou-big-genre'
+    Fy-Say 'big' "'$genre': first titles drawn after $firstMs ms ($(Ms $invoked $first) ms after the Invoke came back); every title in after $allMs ms ($(if ($done) { $done.Substring([Math]::Min(31, $done.Length)) } else { 'not all in after 600 s' })); $pages page(s) of the Archive read from the server since the tile"
+    Check "$fyId [$fyTheme] big: a genre tile on the 152,800-film Archive draws the genre's first titles within $fyFirstMs ms" ($null -ne $firstMs -and $firstMs -le $fyFirstMs) "'$genre' after $firstMs ms"
+    Check "$fyId [$fyTheme] big: every title of the genre in within $fyAllS s, from the library index on this PC (no page of the Archive read from the server for it)" `
+        ($null -ne $allMs -and $allMs -le $fyAllS * 1000 -and $pages -eq 0) ("after $allMs ms; $pages page(s) read: $(if ($done) { $done.Substring([Math]::Min(31, $done.Length)) })")
 }

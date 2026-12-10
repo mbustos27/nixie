@@ -81,21 +81,33 @@ public sealed record LibraryGenre(BaseItemDto Library, string Genre, bool Unwatc
 }
 
 /// <summary>Nixie 1.13 (D2): one genre of a library, as its tile shows it.</summary>
-/// <param name="Count">The library's titles of the genre (each title once, as the Filter menu counts them).</param>
+/// <param name="Count">
+/// The library's titles of the genre (each title once, as the Filter menu counts them). 1.14 (the review's Minor 4): but those marked Not
+/// interested, which its page leaves out too (the tile says what the page shows).
+/// </param>
 /// <param name="Unwatched">Of those, the ones not watched.</param>
 /// <param name="Cover">The tile's picture: the newest unwatched title of the genre with a poster (else the newest with one); null for none.</param>
 public sealed record ForYouGenre(string Name, int Count, int Unwatched, IndexEntry? Cover);
 
 /// <summary>Nixie 1.13 (D2): the rows made from the index at once (a pass over the library's titles): its genres and its newest titles.</summary>
-public sealed record ForYouShelves(IReadOnlyList<ForYouGenre> Genres, IReadOnlyList<IndexEntry> New)
+/// <param name="Titles">1.14 (the review's Minor 6): the library's titles of its kind (New's See all shows when there are more than New).</param>
+public sealed record ForYouShelves(IReadOnlyList<ForYouGenre> Genres, IReadOnlyList<IndexEntry> New, int Titles = 0)
 {
 	public static ForYouShelves None { get; } = new([], []);
 }
 
 /// <summary>Nixie 1.13 (D2): the rows made by Nixie's builders from the library's titles, after the first ones.</summary>
-public sealed record ForYouPicks(IReadOnlyList<SmartCollection> BecauseYouWatched, IReadOnlyList<SmartCollection> Categories, IReadOnlyList<SmartCollection> Franchises)
+/// <param name="Entries">
+/// 1.14 (the review's Minor 6): the index's entries of the titles these rows hold, by id, made with them off the window's thread (the
+/// window made them from the whole index each visit).
+/// </param>
+public sealed record ForYouPicks(IReadOnlyList<SmartCollection> BecauseYouWatched, IReadOnlyList<SmartCollection> Categories, IReadOnlyList<SmartCollection> Franchises,
+	IReadOnlyDictionary<Guid, IndexEntry>? Entries = null)
 {
 	public static ForYouPicks None { get; } = new([], [], []);
+
+	/// <summary>The index's entry of a title of these rows; null for one it hasn't.</summary>
+	public IndexEntry? EntryOf(Guid id) => Entries?.GetValueOrDefault(id);
 }
 
 /// <summary>
@@ -140,6 +152,11 @@ public static class ForYouBuild
 		var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 		foreach (var title in titles)
 		{
+			if (leftOut.Contains(title.Id))
+			{
+				continue; // 1.14 (the review's Minor 4): its genre's page leaves it out, so its tile doesn't count it
+			}
+
 			foreach (var raw in title.Genres.Distinct(StringComparer.OrdinalIgnoreCase))
 			{
 				if (string.IsNullOrWhiteSpace(raw))
@@ -156,7 +173,7 @@ public static class ForYouBuild
 					unwatched++;
 				}
 
-				if (title.PrimaryTag is not null && !leftOut.Contains(title.Id))
+				if (title.PrimaryTag is not null)
 				{
 					if (!title.Played && Newer(title, cover))
 					{
@@ -180,7 +197,69 @@ public static class ForYouBuild
 		var fresh = titles.Where(x => !leftOut.Contains(x.Id))
 			.OrderByDescending(x => x.Added ?? DateTimeOffset.MinValue).ThenBy(x => x.OrderName, StringComparer.CurrentCultureIgnoreCase).ThenBy(x => x.Id)
 			.Where(x => seenTitles.Add((x.Name.Trim().ToUpperInvariant(), x.Year))).Take(NewMost).ToList();
-		return new ForYouShelves(tiles, fresh);
+		return new ForYouShelves(tiles, fresh, titles.Count);
+	}
+
+	private static readonly ConditionalWeakTable<IndexSnapshot, Dictionary<string, Task<ForYouShelves>>> s_quick = new();
+
+	/// <summary>
+	/// 1.14 (the review's Minor 6): <see cref="Quick"/> off the calling thread, made once an index, library and kind (the next visit, Back, R
+	/// or another theme gets the same at once).
+	/// </summary>
+	public static Task<ForYouShelves> QuickAsync(IndexSnapshot index, Guid library, IndexKind kind)
+	{
+		var key = string.Create(CultureInfo.InvariantCulture, $"{library:N}|{kind}");
+		var cache = s_quick.GetValue(index, _ => []);
+		lock (cache)
+		{
+			if (cache.TryGetValue(key, out var made) && !made.IsFaulted && !made.IsCanceled)
+			{
+				return made;
+			}
+
+			var task = Task.Run(() => Quick(index, library, kind));
+			cache[key] = task;
+			return task;
+		}
+	}
+
+	/// <summary>
+	/// 1.14 (the review's Major 1): a genre page's titles, from the library index on this PC: the library's titles of its kind with the genre
+	/// (any case), but those marked Not interested (the review's Minor 4). Null when the index doesn't hold the library yet, or is a first
+	/// read still on its way (the page then reads the server's pages).
+	/// </summary>
+	public static List<IndexEntry>? GenreTitles(IndexSnapshot index, Guid library, IndexKind kind, string genre)
+	{
+		if (index.Reading is not null || !index.Libraries.Any(x => x.Id == library) && !index.Entries.Any(x => x is not null && x.InLibrary(library)))
+		{
+			return null;
+		}
+
+		var leftOut = NotInterestedTitles.LeftOut(index);
+		var wanted = genre.Trim();
+		return [.. index.Entries.Where(x => x is not null && x.Kind == kind && x.InLibrary(library) && !leftOut.Contains(x.Id)
+			&& x.Genres.Any(g => string.Equals(g?.Trim(), wanted, StringComparison.OrdinalIgnoreCase)))];
+	}
+
+	/// <summary>
+	/// 1.14 (the review's Major 1): a genre page's card record for a title of the index: <see cref="IndexEntry.ToDto"/> and what the grid's
+	/// sorts and filters read (when it was added and released, the critics' rating, the plays, the countries and the tags the index keeps).
+	/// </summary>
+	public static BaseItemDto GridDto(IndexEntry entry)
+	{
+		var dto = entry.ToDto();
+		dto.DateCreated = entry.Added;
+		dto.PremiereDate = DateTimeOffset.TryParseExact(entry.PremiereDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var premiere) ? premiere : null;
+		dto.CriticRating = entry.Critic;
+		dto.Tags = [.. entry.Tags];
+		dto.ProductionLocations = [.. entry.Countries];
+		if (dto.UserData is { } data)
+		{
+			data.PlayCount = entry.PlayCount;
+			data.LastPlayedDate = entry.LastPlayed;
+		}
+
+		return dto;
 	}
 
 	private static bool Newer(IndexEntry title, IndexEntry? than) =>
@@ -254,7 +333,19 @@ public static class ForYouBuild
 
 		var ordered = franchises.OrderBy(x => rank.TryGetValue(x.Id, out var r) ? r : int.MaxValue).ThenBy(x => x.Title, StringComparer.CurrentCultureIgnoreCase)
 			.Take(FranchisesMost).ToList();
-		return new ForYouPicks(because, picked, ordered);
+
+		// 1.14 (the review's Minor 6): the entries the rows show, by id, here (off the window's thread)
+		var shown = because.Concat(picked).SelectMany(x => x.ItemIds).Concat(ordered.SelectMany(x => x.ItemIds.Take(1).Concat(x.Cover.Select(c => c.Id)))).ToHashSet();
+		var entries = new Dictionary<Guid, IndexEntry>();
+		foreach (var title in titles)
+		{
+			if (shown.Contains(title.Id))
+			{
+				entries.TryAdd(title.Id, title);
+			}
+		}
+
+		return new ForYouPicks(because, picked, ordered, entries);
 	}
 
 	// a category of the library's kind: its own word, else most of its titles
@@ -414,6 +505,9 @@ public enum ForYouState
 
 	/// <summary>Nothing to show: the index has none of this library's titles, or it couldn't be read.</summary>
 	Empty,
+
+	/// <summary>1.14 (the review's Minor 5): the first read of the library for these rows failed: the line says why, with Try again.</summary>
+	Failed,
 }
 
 /// <summary>Nixie 1.13 (D2): For you's words (facts, never coaching; "the server", never "your server").</summary>
@@ -426,6 +520,9 @@ public static class ForYouWords
 	public const string ReadingText = "Nixie is reading this library to make these rows. All shows every title meanwhile.";
 
 	public const string EmptyText = "Nixie has nothing to show here yet: it makes these rows from what it has read of this library. All shows every title.";
+
+	/// <summary>1.14 (the review's Minor 5): the first read of the library for these rows failed: "Couldn't read this library for these rows. " and why.</summary>
+	public static string Failed(string reason) => $"Couldn't read this library for these rows. {reason}";
 
 	/// <summary>"New in Movies".</summary>
 	public static string NewTitle(string library) => $"New in {library}";
