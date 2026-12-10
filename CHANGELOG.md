@@ -19,6 +19,12 @@
   taskbar button and the installer keep the tube's own orange.
 - **Cinematic's progress bars take your color.** The bars on Cinematic's cards stayed pink whatever accent color you
   picked; now they match the rest.
+- **Each theme has palettes.** Settings > Appearance > Palette gives each theme four looks for its backgrounds,
+  panels, glass and borders: Classic has Plum (as before), Charcoal, OLED black and Slate; Drive-in has Sunset (as
+  before), Dusk, Diner and Midnight; Cinematic has Velvet (as before), Noir, Sepia and Steel; Editorial has Rose (as
+  before), Paper, Ink and Graphite. A palette changes the whole app at once, with a light version of its own for
+  the light theme, and every text keeps the contrast it had. Each theme keeps its own palette, and your accent color works with every one. Posters,
+  pictures and the player stay as they are. Find a setting finds it as "palette".
 
 **Updates**
 
