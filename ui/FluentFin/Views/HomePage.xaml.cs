@@ -34,28 +34,8 @@ public sealed partial class HomePage : Page
 
 		_noticeTimer = DispatcherQueue.CreateTimer();
 		_noticeTimer.IsRepeating = false;
-		_noticeTimer.Tick += (_, _) =>
-		{
-			if (App.IsClosing)
-			{
-				return; // 1.7.3 fix round (the close crash's class): nothing in the window's teardown
-			}
-
-			if (ViewModel.Notice is not { } notice)
-			{
-				return;
-			}
-
-			var held = _noticePointer || _noticeFocus;
-			if (NoticeTiming.Closes(NoticeShownFor, held))
-			{
-				ViewModel.DismissNotice(notice);
-			}
-			else
-			{
-				StartNoticeTimer(held, afterHold: false);
-			}
-		};
+		// 1.14.1 (BH-1141-M2): the tick holds the page weakly (UiDispatch.WeakTick): a handler holding it kept every Home page alive
+		_noticeTimer.Tick += FluentFin.Services.UiDispatch.WeakTick(this, "Home's notice timer", static (page, _) => page.OnNoticeTick());
 		// Nixie 1.4.0 (bug hunt m6): the view model outlives the page ("Choose a look" hands it to the new theme's Home): listen
 		// only while shown. Subscribed in the constructor, the old page kept listening, and its notice timer closed the new
 		// page's "Removed from Continue Watching · Undo" under the user's pointer.
@@ -76,6 +56,25 @@ public sealed partial class HomePage : Page
 			ResumeNotice();
 			RestorePlace();
 		};
+	}
+
+	// the notice's time is up, unless it's held (the pointer or the keyboard on it)
+	private void OnNoticeTick()
+	{
+		if (ViewModel.Notice is not { } notice)
+		{
+			return;
+		}
+
+		var held = _noticePointer || _noticeFocus;
+		if (NoticeTiming.Closes(NoticeShownFor, held))
+		{
+			ViewModel.DismissNotice(notice);
+		}
+		else
+		{
+			StartNoticeTimer(held, afterHold: false);
+		}
 	}
 
 	private void OnViewModelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -154,40 +153,39 @@ public sealed partial class HomePage : Page
 		_restoreTimer?.Stop();
 		var timer = _restoreTimer = DispatcherQueue.CreateTimer();
 		timer.Interval = TimeSpan.FromMilliseconds(50);
-		timer.Tick += (t, _) =>
-		{
-			if (App.IsClosing)
-			{
-				return; // 1.7.3 fix round (the close crash's class): nothing in the window's teardown
-			}
-
-			var waited = System.Diagnostics.Stopwatch.GetElapsedTime(started);
-			if (XamlRoot is null)
-			{
-				t.Stop();
-				return;
-			}
-
-			if (HomePlace.Waits(PageScroller.ScrollableHeight, place.Offset, ViewModel.IsLoading, waited)) // Nixie 1.7.4: laid out too
-			{
-				return; // the rows are not all there yet
-			}
-
-			t.Stop();
-			FluentFin.Services.NavigationService.PlaceStep(this, PageScroller.ScrollableHeight >= place.Offset - 1 ? "rows tall enough" : "rows short"); // 1.7.5
-			PageScroller.ChangeView(null, Math.Min(place.Offset, PageScroller.ScrollableHeight), null, disableAnimation: true);
-			PageScroller.UpdateLayout();
-			// Nixie 1.4.0 (review of wip/140-fix2): Back's card takes the keyboard by the app's one arrival rule (not once the user
-			// moved while Home came back, nor out of a text box they went to)
-			if (place.Row is { } header && place.ItemId is { } id && FluentFin.Services.ArrivalFocus.WhyNot(this) is null)
-			{
-				FluentFin.Controls.ShelfRow.Shown.FirstOrDefault(r => r.Header == header && IsMine(r))?
-					.FocusItem(x => x is BaseItemViewModel vm && vm.Id == id, Microsoft.UI.Xaml.FocusState.Programmatic);
-			}
-
-			FluentFin.Services.NavigationService.PlacePutBack(this, "place"); // Nixie 1.7.5 (rule 10): Back's place, its time
-		};
+		// 1.14.1 (BH-1141-M2): the tick holds the page weakly (UiDispatch.WeakTick), as the notice timer's
+		timer.Tick += FluentFin.Services.UiDispatch.WeakTick(this, (place, started), "Home's place for Back", static (page, s, t) => page.RestoreTick(t, s.place, s.started));
 		timer.Start();
+	}
+
+	// Back's place: put back once the rows are there (RestorePlace)
+	private void RestoreTick(Microsoft.UI.Dispatching.DispatcherQueueTimer t, HomePlace place, long started)
+	{
+		var waited = System.Diagnostics.Stopwatch.GetElapsedTime(started);
+		if (XamlRoot is null)
+		{
+			t.Stop();
+			return;
+		}
+
+		if (HomePlace.Waits(PageScroller.ScrollableHeight, place.Offset, ViewModel.IsLoading, waited)) // Nixie 1.7.4: laid out too
+		{
+			return; // the rows are not all there yet
+		}
+
+		t.Stop();
+		FluentFin.Services.NavigationService.PlaceStep(this, PageScroller.ScrollableHeight >= place.Offset - 1 ? "rows tall enough" : "rows short"); // 1.7.5
+		PageScroller.ChangeView(null, Math.Min(place.Offset, PageScroller.ScrollableHeight), null, disableAnimation: true);
+		PageScroller.UpdateLayout();
+		// Nixie 1.4.0 (review of wip/140-fix2): Back's card takes the keyboard by the app's one arrival rule (not once the user
+		// moved while Home came back, nor out of a text box they went to)
+		if (place.Row is { } header && place.ItemId is { } id && FluentFin.Services.ArrivalFocus.WhyNot(this) is null)
+		{
+			FluentFin.Controls.ShelfRow.Shown.FirstOrDefault(r => r.Header == header && IsMine(r))?
+				.FocusItem(x => x is BaseItemViewModel vm && vm.Id == id, Microsoft.UI.Xaml.FocusState.Programmatic);
+		}
+
+		FluentFin.Services.NavigationService.PlacePutBack(this, "place"); // Nixie 1.7.5 (rule 10): Back's place, its time
 	}
 
 	/// <summary>1.1.4: the rows' inset under an edge-to-edge hero: 24 a side, and 36 on top while there is no hero (as before).</summary>

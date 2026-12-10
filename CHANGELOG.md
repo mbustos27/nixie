@@ -2,7 +2,8 @@
 
 ## 1.14.1
 
-Fixes for 1.14.0.
+Fixes for 1.14.0: a library stuck "Loading…", Back while the server is away, Undo with notices off, See all, genre
+pages and memory.
 
 - **A big library no longer stays "Loading…" after you come back to it.** If you opened a film or show from a big
   library at the moment its last titles arrived, going back could leave the library saying "Loading… 24,000 of 24,000"
@@ -22,6 +23,7 @@ Fixes for 1.14.0.
   row's titles at once and then lists every new film (or show) of your libraries, newest first, up to 1,000.
 - **Genre pages show how far in you are.** A film you had stopped part-way through showed no progress bar and no
   "45% watched" on a genre page from For you, though the library showed both. Now its card shows them too.
+- **Nixie's memory no longer grows each time you go back to Home or Settings.**
 
 ## 1.14.0
 
