@@ -425,7 +425,7 @@ public sealed class AccentXamlTests
 		{
 			// 1.14.2: a key mapped into the accent's hue may be a gradient (Editorial's sunset rule), its stops each mapped; high
 			// contrast's is the system's color, whatever its kind
-			bool Kind(XElement e, AccentTheme.Role role) => e.Name.LocalName == "SolidColorBrush" || (role == AccentTheme.Role.Hue && e.Name.LocalName is "LinearGradientBrush" or "RadialGradientBrush");
+			bool Kind(XElement e, AccentTheme.Role role) => e.Name.LocalName == "SolidColorBrush" || (role is AccentTheme.Role.Hue or AccentTheme.Role.PaletteHue && e.Name.LocalName is "LinearGradientBrush" or "RadialGradientBrush");
 			Assert.Contains(sides, d => Key(d) == "Light" && d.Elements().Any(e => Key(e) == key && Kind(e, light)));
 			Assert.Contains(sides, d => Key(d) == "HighContrast" && d.Elements().Any(e => Key(e) == key && e.Name.LocalName == "SolidColorBrush"));
 			Assert.Contains(sides, d => Key(d) is "Dark" or "Default" && d.Elements().Any(e => Key(e) == key && Kind(e, dark)));
@@ -476,6 +476,18 @@ public sealed class AccentXamlTests
 	private static readonly Dictionary<string, string> HueLeft = new()
 	{
 		["CinematicPlayerPanelBrush"] = "the player bar's near-black panel: a ground, and the player stays as it is",
+		// the review's Minor 2: a palette's key is no excuse (the default palette leaves it as it is): each is a ground or an ink,
+		// tinted by the palette, never the accent's
+		["CinematicArtGroundBrush"] = "the ground behind art before it loads: a palette's ground",
+		["DriveInTileBrush"] = "the boards' dark tiles: a palette's ground",
+		["DriveInSkyBarBrush"] = "the sky over the lot: a palette's ground",
+		["DriveInScreenFrameBrush"] = "the outdoor screen's painted steel: a palette's ground",
+		["DriveInHeaderTextBrush"] = "the light side's ink (deep maroon text on the pale ground): a palette's text, not the accent",
+		["DriveInPageTextBrush"] = "the light side's ink: a palette's text",
+		["DriveInPageTextSecondaryBrush"] = "the light side's muted ink: a palette's text",
+		["EditorialPanelBrush"] = "the opaque panel: a palette's ground",
+		["EditorialPanelArtFadeBrush"] = "the panel's ground fading over art: a palette's ground",
+		["EditorialFocusOuterBrush"] = "the light side's keyboard ring, the app's two tones (deep ink around white, as Glass.xaml's focus visuals): a palette's ink",
 	};
 
 	// every keyed brush of a theme's Dark, Default and Light dictionaries (its Themes\<theme> files): key, side, its colors
@@ -515,9 +527,9 @@ public sealed class AccentXamlTests
 	{
 		// the owner (1.14.x, Editorial, Nixie): "the pink top bar is still there": the sunset rule, the kickers, numbers and the
 		// highlight stayed rose under an orange accent. Every brush in the theme's accent hue is mapped by AccentTheme (a role on
-		// that side), or is the theme's ground tone (a palette's), or is listed with a reason
+		// that side), or is listed with a reason. (The review's Minor 2: a palette's key is not enough: the default palette leaves
+		// it in the theme's own colors, so Editorial Light's wine chips and rows stayed)
 		var accent = AccentTheme.LayoutKeys.ToDictionary(k => k.Key, k => (k.Dark, k.Light));
-		var palette = PaletteTheme.LayoutKeys[theme].ToHashSet();
 		var missed = new List<string>();
 		var found = 0;
 		foreach (var (file, key, light, colors) in ThemeBrushes(theme))
@@ -529,13 +541,19 @@ public sealed class AccentXamlTests
 
 			found++;
 			var followed = accent.TryGetValue(key, out var roles) && (light ? roles.Light : roles.Dark) != AccentTheme.Role.Keep;
-			if (!followed && !palette.Contains(key) && !HueLeft.ContainsKey(key))
+			if (!followed && !HueLeft.ContainsKey(key))
 			{
 				missed.Add($"{file}: {key} ({(light ? "Light" : "Dark")}) {string.Join(" ", colors.Select(c => "#" + c))}");
 			}
 		}
 
 		Assert.True(found >= (theme == "Classic" ? 0 : 5), $"{found} brushes in {theme}'s accent hue: the scan reads nothing");
+		// and every listed one is still there, in the hue, and followed by nothing (a stale entry hides nothing)
+		var themeKeys = ThemeBrushes(theme).Select(b => b.Key).ToHashSet();
+		foreach (var key in HueLeft.Keys.Where(themeKeys.Contains))
+		{
+			Assert.DoesNotContain(AccentTheme.LayoutKeys, k => k.Key == key);
+		}
 		Assert.True(missed.Count == 0, $"{theme}: brushes in the theme's own accent hue that keep it under another accent: " + string.Join("; ", missed));
 	}
 
@@ -676,12 +694,82 @@ public sealed class AccentXamlTests
 			{
 				Assert.Contains("AccentTheme.InAccentHue(", source);
 				Assert.Contains("AccentTheme.Changed +=", source);
+				// the review's Minor 3: drawn again when it loads too (a choice made while its page was away, in Settings)
+				if (name != "AmbientBackdropView.xaml.cs")
+				{
+					Assert.Matches(new Regex(@"Loaded \+= \(_, _\) =>\s*\{\s*Services\.AccentTheme\.Changed -= OnAccentChanged;\s*Services\.AccentTheme\.Changed \+= OnAccentChanged;\s*(Rebuild|UpdateGlow)\(\);"), source);
+				}
 			}
 		}
 
 		Assert.True(missed.Count == 0, "colors in code in a theme's accent hue no accent reaches: " + string.Join("; ", missed));
 		// and the list names no file that has none any more
 		Assert.True(CodeColors.Keys.All(seen.Contains), "listed with no color in a theme's hue: " + string.Join(", ", CodeColors.Keys.Where(k => !seen.Contains(k))));
+	}
+
+	// --- 1.14.2, the review's Major: a palette's tint and the accent's hue, both ---------------------------------------------------
+
+	/// <summary>The brushes a palette tints and the accent follows (Role.PaletteHue), on both sides.</summary>
+	private static readonly string[] PaletteHueKeys =
+	[
+		"DriveInBoardRimBrush", "DriveInBoardHairlineBrush", "DriveInBoardRuleBrush", "DriveInPresetLitTileBrush",
+		"EditorialChipFillBrush", "EditorialChipStrokeBrush", "EditorialRowHoverBrush", "EditorialRowPressedBrush", "EditorialPanelStrokeBrush",
+	];
+
+	[Fact]
+	public void Drive_ins_rims_and_lines_and_Editorials_light_chips_and_rows_take_the_palettes_tint_and_the_accents_hue()
+	{
+		// the review: moved off the palette's list, Drive-in's rim, hairline and rule went back to pink under any other palette with
+		// "Theme's own" (1.14.1 tinted them). Both now: the palette's tone first, then the accent's hue at that luminance
+		foreach (var key in PaletteHueKeys)
+		{
+			var (_, dark, light) = Assert.Single(AccentTheme.LayoutKeys, k => k.Key == key);
+			Assert.Equal((AccentTheme.Role.PaletteHue, AccentTheme.Role.PaletteHue), (dark, light));
+		}
+
+		var nixie = AccentChoices.Nixie.Color!.Value;
+		var (_, _, nixieHue) = AccentPalette.Lch(nixie);
+		var checkedColors = 0;
+		foreach (var theme in new[] { "DriveIn", "Editorial" })
+		{
+			var set = ThemePalettes.For(theme);
+			foreach (var (_, key, side, colors) in ThemeBrushes(theme).Where(b => PaletteHueKeys.Contains(b.Key)))
+			{
+				foreach (var own in colors.Select(Parse))
+				{
+					var (_, chroma, _) = AccentPalette.Lch(own);
+					foreach (var palette in set.All)
+					{
+						var tinted = palette.Map(own, side);
+						// Theme's own accent: exactly the palette's tint (the default palette: the theme's own color)
+						Assert.Equal(palette.IsThemeOwn ? own : tinted, AccentTheme.HueColor(AccentTheme.Role.PaletteHue, own, side, null, palette));
+						// a swatch: the swatch's hue, at the palette's luminance
+						var mapped = AccentTheme.HueColor(AccentTheme.Role.PaletteHue, own, side, nixie, palette)!.Value;
+						Assert.True(AccentPalette.Contrast(tinted, mapped) <= 1.02, $"{key} {own.Hex} in {palette.Id}: {tinted.Hex} -> {mapped.Hex}");
+						var (l, c, h) = AccentPalette.Lch(mapped);
+						if (c >= HueChroma)
+						{
+							Assert.True(AccentHue.Distance(h, nixieHue) <= (l < 0.3 ? 12 : 4), $"{key} {own.Hex} in {palette.Id}: {mapped.Hex} hue {h:0}");
+						}
+
+						checkedColors++;
+					}
+
+					// a non-default palette tints the color itself (the 1.14.1 look the review's Major lost)
+					if (chroma >= HueChroma)
+					{
+						Assert.Contains(set.All.Where(p => !p.IsThemeOwn), p => AccentTheme.HueColor(AccentTheme.Role.PaletteHue, own, side, null, p) != own);
+					}
+				}
+			}
+		}
+
+		Assert.True(checkedColors >= 40, $"{checkedColors} colors");
+		// a Hue color under the theme's own accent is its own color (null), whatever the palette
+		Assert.Null(AccentTheme.HueColor(AccentTheme.Role.Hue, new Rgb(0xF7, 0xAA, 0x9C), false, null, ThemePalettes.Editorial.All[1]));
+		// and a palette change paints them again: PaletteTheme.Show calls AccentTheme.PaletteRepaint after its own brushes
+		var show = Regex.Match(Code("Services", "PaletteTheme.cs"), @"private static void Show\(ThemePalette palette, string why\).*?\n\t\}", RegexOptions.Singleline).Value;
+		Assert.Matches(new Regex(@"count \+= RecolorLayout\(\);.*AccentTheme\.PaletteRepaint\(\);.*NixieTheme\.Repaint\(\);", RegexOptions.Singleline), show);
 	}
 
 	[Fact]
@@ -700,7 +788,8 @@ public sealed class AccentXamlTests
 		Assert.Equal(new Rgb(0x80, 0x80, 0x80), AccentHue.Map(new Rgb(0x80, 0x80, 0x80), AccentChoices.Nixie.Color!.Value));
 		// the code maps only for a swatch (null, the theme's own, puts every brush back to the color it had first)
 		var source = Code("Services", "AccentTheme.cs");
-		Assert.Contains("_dark is { } d ? AccentHue.Map(new Rgb(own.R, own.G, own.B), d.Swatch) : null", source);
+		Assert.Contains("HueColor(role, new Rgb(own.R, own.G, own.B), light, _dark?.Swatch, PaletteTheme.Current)", source);
+		Assert.Contains("return swatch is { } s ? AccentHue.Map(tinted, s) : role == Role.PaletteHue ? tinted : null;", source);
 		Assert.Contains("next is { } c ? Color.FromArgb(own.A, c.R, c.G, c.B) : own", source);
 	}
 

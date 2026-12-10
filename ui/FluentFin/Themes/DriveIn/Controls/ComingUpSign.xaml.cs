@@ -91,6 +91,7 @@ public sealed partial class ComingUpSign : UserControl
 		{
 			Services.AccentTheme.Changed -= OnAccentChanged;
 			Services.AccentTheme.Changed += OnAccentChanged;
+			UpdateGlow(); // the review: a choice made while this page was away (Settings) shows when it comes back
 		};
 	}
 

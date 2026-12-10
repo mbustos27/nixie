@@ -67,6 +67,14 @@ public static class AccentTheme
 		/// a theme's accent-hue decoration, text and numbers keep their lightness, steps and contrast in the chosen accent's tones.
 		/// </summary>
 		Hue,
+
+		/// <summary>
+		/// 1.14.2 (the review's Major): a brush a palette tints too (Drive-in's rims and lines, Editorial's light chips and rows): its
+		/// own color in the palette shown first (<see cref="PaletteTheme.Map(Color, bool)"/>, as 1.14.1 tinted it), then, for a swatch,
+		/// in the swatch's hue at that luminance. The palette's own lists leave it (PaletteTheme.LayoutKept); a palette change
+		/// recolors it here (<see cref="PaletteRepaint"/>).
+		/// </summary>
+		PaletteHue,
 	}
 
 	/// <summary>Glass.xaml's accent brushes (in both its Dark and Light dictionaries), with what each becomes.</summary>
@@ -114,14 +122,21 @@ public static class AccentTheme
 		("EditorialLitTextBrush", Role.Hue, Role.Hue),
 		("EditorialArcBrush", Role.Hue, Role.Hue),
 		("EditorialSparkBrush", Role.Hue, Role.Hue),
+		// the review: the light side's wine chips, rows and panel edge (a palette's tint first, then the accent's hue)
+		("EditorialChipFillBrush", Role.PaletteHue, Role.PaletteHue),
+		("EditorialChipStrokeBrush", Role.PaletteHue, Role.PaletteHue),
+		("EditorialRowHoverBrush", Role.PaletteHue, Role.PaletteHue),
+		("EditorialRowPressedBrush", Role.PaletteHue, Role.PaletteHue),
+		("EditorialPanelStrokeBrush", Role.PaletteHue, Role.PaletteHue),
 		// 1.14.2: Drive-in's kickers, the NOW SHOWING neon, the boards' rims (the player bar's too), hairlines and rules, the lit
 		// preset's bulb, the screen's spill. Its sky and hills (DriveInScene) are the scene's ground: a palette's, as Classic's sky
 		("DriveInKickerBrush", Role.Hue, Role.Hue),
 		("DriveInNeonCoralBrush", Role.Hue, Role.Hue),
 		("DriveInNeonTextBrush", Role.Hue, Role.Hue),
-		("DriveInBoardRimBrush", Role.Hue, Role.Hue),
-		("DriveInBoardHairlineBrush", Role.Hue, Role.Hue),
-		("DriveInBoardRuleBrush", Role.Hue, Role.Hue),
+		("DriveInBoardRimBrush", Role.PaletteHue, Role.PaletteHue),
+		("DriveInBoardHairlineBrush", Role.PaletteHue, Role.PaletteHue),
+		("DriveInBoardRuleBrush", Role.PaletteHue, Role.PaletteHue),
+		("DriveInPresetLitTileBrush", Role.PaletteHue, Role.PaletteHue),
 		("DriveInPresetLitBulbBrush", Role.Hue, Role.Hue),
 		("DriveInScreenSpillBrush", Role.Hue, Role.Hue),
 		// 1.14.2: Cinematic's kickers, numbers and the horizon line on Home
@@ -426,10 +441,38 @@ public static class AccentTheme
 	// what a layout color of <role> is for the choice shown, its own alpha kept; its own color for the theme's own
 	private static Color LayoutColor(Role role, bool light, Color own)
 	{
-		Rgb? next = role == Role.Hue
-			? (_dark is { } d ? AccentHue.Map(new Rgb(own.R, own.G, own.B), d.Swatch) : null)
+		Rgb? next = role is Role.Hue or Role.PaletteHue
+			? HueColor(role, new Rgb(own.R, own.G, own.B), light, _dark?.Swatch, PaletteTheme.Current)
 			: ColorFor(role, light);
 		return next is { } c ? Color.FromArgb(own.A, c.R, c.G, c.B) : own;
+	}
+
+	/// <summary>
+	/// 1.14.2: a <see cref="Role.Hue"/> or <see cref="Role.PaletteHue"/> color: <paramref name="own"/> (the theme's own) in
+	/// <paramref name="palette"/> first for PaletteHue, then in <paramref name="swatch"/>'s hue at that luminance; null (the
+	/// brush's own color) for a Hue color under the theme's own accent.
+	/// </summary>
+	internal static Rgb? HueColor(Role role, Rgb own, bool light, Rgb? swatch, ThemePalette palette)
+	{
+		var tinted = role == Role.PaletteHue && !palette.IsThemeOwn ? palette.Map(own, light) : own;
+		return swatch is { } s ? AccentHue.Map(tinted, s) : role == Role.PaletteHue ? tinted : null;
+	}
+
+	/// <summary>
+	/// 1.14.2 (the review's Major): the palette shown changed (PaletteTheme.Show, after its own brushes): the
+	/// <see cref="Role.PaletteHue"/> brushes take it, the accent's hue built on it. UI thread; never throws.
+	/// </summary>
+	internal static void PaletteRepaint()
+	{
+		try
+		{
+			var count = RecolorLayout();
+			_log?.LogDebug("Accent {Choice}: the palette's tint again, {Count} layout brushes", Current.Id, count);
+		}
+		catch (Exception ex)
+		{
+			_log?.LogError(ex, "Accent: the layout brushes could not take the palette shown");
+		}
 	}
 
 	// 1.13 brand (found when Nixie became the default): the active layout theme's dictionary, and the copy of Cinematic's

@@ -81,7 +81,7 @@ public static class PaletteTheme
 			"DriveInScreenFrameBrush", "DriveInScreenFrameEdgeBrush", "DriveInScreenEdgeBrush", "DriveInScreenTextBrush",
 			"DriveInScreenTextSecondaryBrush", "DriveInSignFaceBrush", "DriveInBoardBrush",
 			"DriveInBoardTextBrush", "DriveInBoardTextSecondaryBrush",
-			"DriveInEntryForegroundBrush", "DriveInPresetLitTileBrush",
+			"DriveInEntryForegroundBrush",
 		],
 		["Cinematic"] =
 		[
@@ -93,9 +93,8 @@ public static class PaletteTheme
 		["Editorial"] =
 		[
 			"EditorialGroundBrush", "EditorialTopBarTintBrush", "EditorialItemScrimBrush", "EditorialItemFadeBrush",
-			"EditorialStageFadeBrush", "EditorialPanelBrush", "EditorialPanelStrokeBrush", "EditorialFocusOuterBrush",
+			"EditorialStageFadeBrush", "EditorialPanelBrush", "EditorialFocusOuterBrush",
 			"EditorialFocusInnerBrush", "EditorialHeroScrimBrush", "EditorialHeroBottomScrimBrush", "EditorialPanelArtFadeBrush",
-			"EditorialChipFillBrush", "EditorialChipStrokeBrush", "EditorialRowHoverBrush", "EditorialRowPressedBrush",
 			"EditorialChipFadeBrush",
 		],
 		["Classic"] = [],
@@ -109,7 +108,8 @@ public static class PaletteTheme
 			"DriveInFocusGlowBrush", "DriveInKickerBrush", "DriveInNeonCoralBrush", "DriveInNeonCoreBrush", "DriveInNeonTextBrush",
 			"DriveInPresetLitTextBrush", "DriveInPresetLitBulbBrush",
 			// 1.14.2: the accent's (rules and lines follow the accent color)
-			"DriveInBoardRimBrush", "DriveInBoardHairlineBrush", "DriveInBoardRuleBrush", "DriveInScreenSpillBrush",
+			// (a palette tints these through AccentTheme's PaletteHue: its tone first, then the accent's hue)
+			"DriveInBoardRimBrush", "DriveInBoardHairlineBrush", "DriveInBoardRuleBrush", "DriveInScreenSpillBrush", "DriveInPresetLitTileBrush",
 		],
 		["Cinematic"] =
 		[
@@ -123,6 +123,8 @@ public static class PaletteTheme
 			"EditorialNumberBrush", "EditorialKickerBrush", "EditorialHighlightTextBrush", "EditorialLitTextBrush",
 			"EditorialChipSelectedFillBrush", "EditorialChipSelectedTextBrush", "EditorialRowSelectedBrush", "EditorialSunsetRuleBrush",
 			"EditorialArcBrush", "EditorialSparkBrush", "EditorialStillNumberBrush",
+			// 1.14.2: a palette tints these through AccentTheme's PaletteHue (its tone first, then the accent's hue)
+			"EditorialChipFillBrush", "EditorialChipStrokeBrush", "EditorialRowHoverBrush", "EditorialRowPressedBrush", "EditorialPanelStrokeBrush",
 			// Colors, not brushes: nothing may draw with them (PaletteXamlTests)
 			"EditorialGroundColor", "EditorialPanelColor", "EditorialPanelClearColor",
 		],
@@ -258,6 +260,9 @@ public static class PaletteTheme
 		}
 
 		count += RecolorLayout();
+		// 1.14.2 (the review's Major): the brushes a palette tints and the accent follows (AccentTheme.Role.PaletteHue): the
+		// palette's tint first, then the accent's hue on it
+		AccentTheme.PaletteRepaint();
 		NixieTheme.Repaint();
 		// the accent is built against the palette's backgrounds (the theme's own palette's are the ones it always had): again
 		// only when they changed
