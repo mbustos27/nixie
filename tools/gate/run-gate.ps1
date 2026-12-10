@@ -251,7 +251,7 @@ foreach ($s in $sources) {
 }
 # only the harness's own kind of name (a part, a shape, a switch of a script or of the app): never Windows' (SystemRoot,
 # LOCALAPPDATA... which no registry scope lists either), the harness's settings, or one set for the machine or the user
-$selector = '^(GATE|SS|SI|HUD|G\d|RG|UP|SG|TB|IB|CX|CH|CN|QA|FAKESERVER|NIXIE|FLUENTFIN|SEAGLASS)_'
+$selector = '^(GATE|SS|SI|HUD|G\d|RG|UP|SG|TB|IB|CX|CH|CN|QA|LF|FAKESERVER|NIXIE|FLUENTFIN|SEAGLASS)_'
 $harnessOwn = '^(NIXIE_HARNESS_|FLUENTFIN_MPV_TEST_PYTHON$)'
 $blanked = @($read | Where-Object {
         $n = $_

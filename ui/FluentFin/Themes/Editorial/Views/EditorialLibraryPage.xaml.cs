@@ -99,7 +99,7 @@ public sealed partial class EditorialLibraryPage : Page, IEditorialDetailsHost
 
 			// a page's titles: only the lines from the first one they changed are made again (Rebuild)
 			_pageArrived |= ViewModel.UpdatingFromPage;
-			QueueRebuild();
+			QueueRebuild(page: ViewModel.UpdatingFromPage);
 		};
 		// Nixie 1.7.4: only while the page is shown (Back hands a kept view model to a new page: WhileLoaded)
 		var items = (System.Collections.Specialized.INotifyCollectionChanged)ViewModel.Items;
@@ -419,16 +419,53 @@ public sealed partial class EditorialLibraryPage : Page, IEditorialDetailsHost
 	// Nixie 1.4.0: the letters tag the first title of each (sorted by title; a playlist in its own order has none)
 	private bool ByLetter => ViewModel.SortBy == ItemSortBy.Name && !ViewModel.InPlaylistOrder;
 
-	private void QueueRebuild()
+	/// <summary>
+	/// Nixie 1.14.3: while a big library loads, a page's lines at most this often (the pages that come meanwhile go in together); any
+	/// other change (a sort, the width, the last page) at once.
+	/// </summary>
+	public const int PageRebuildMs = 300;
+
+	// 1.14.3: the rebuild on its way is a page's, held until PageRebuildMs after the last one; its ticket (a newer one drops it)
+	private bool _rebuildLater;
+	private int _rebuildTicket;
+	private long _rebuiltAt;
+
+	private void QueueRebuild(bool page = false)
 	{
-		if (_rebuildQueued)
+		if (_rebuildQueued && (page || !_rebuildLater))
 		{
+			return; // (one on its way; a page's held one gives way to anything else)
+		}
+
+		var wait = page && ViewModel.IsLoadingMore ? PageRebuildMs - (Environment.TickCount64 - _rebuiltAt) : 0;
+		var ticket = ++_rebuildTicket;
+		_rebuildQueued = true;
+		_rebuildLater = wait > 0;
+		if (_rebuildLater)
+		{
+			_ = RebuildLaterAsync(ticket, wait);
 			return;
 		}
 
-		_rebuildQueued = true;
 		// 1.12.5: through the guard, named (a stall's [freeze] line says it was the lines)
-		_rebuildQueued = FluentFin.Services.UiDispatch.Enqueue(DispatcherQueue, "the library's lines", Rebuild);
+		_rebuildQueued = FluentFin.Services.UiDispatch.Enqueue(DispatcherQueue, "the library's lines", () => RebuildFor(ticket));
+	}
+
+	private async Task RebuildLaterAsync(int ticket, long wait)
+	{
+		await Task.Delay(TimeSpan.FromMilliseconds(wait)).ConfigureAwait(false);
+		if (!FluentFin.Services.UiDispatch.Enqueue(DispatcherQueue, "the library's lines", () => RebuildFor(ticket)))
+		{
+			DispatcherQueue?.TryEnqueue(() => { if (ticket == _rebuildTicket) { _rebuildQueued = _rebuildLater = false; } });
+		}
+	}
+
+	private void RebuildFor(int ticket)
+	{
+		if (ticket == _rebuildTicket)
+		{
+			Rebuild();
+		}
 	}
 
 	// 1.12.5: a rebuild asked while an order is made behind the window waits for it (the lines would be the old order's, made for nothing)
@@ -437,7 +474,7 @@ public sealed partial class EditorialLibraryPage : Page, IEditorialDetailsHost
 	/// <summary>The lines again (the titles, the width, the sort or the open details changed): rows flowing across letters.</summary>
 	private void Rebuild()
 	{
-		_rebuildQueued = false;
+		_rebuildQueued = _rebuildLater = false;
 		if (_columns == 0)
 		{
 			return;
@@ -449,29 +486,61 @@ public sealed partial class EditorialLibraryPage : Page, IEditorialDetailsHost
 			return; // (the top a sort asked, _toTop, kept for it)
 		}
 
+		var started = System.Diagnostics.Stopwatch.GetTimestamp();
 		// the poster the keyboard is on keeps it across the rebuild (a window resized, another sort): the rows are made anew,
 		// and the focus fell to the title bar
 		var keep = XamlRoot is { } root && FocusManager.GetFocusedElement(root) is EditorialPoster { Item: { } kept } poster && IsInside(poster, Lines)
 			? (Item: kept, State: poster.FocusState) : default;
-		var lines = EditorialLibrary.Flow(ViewModel.Items, _columns, ByLetter, _opened, _metrics);
-		if (_pageArrived && ViewModel.IsLoadingMore && !_toTop && Lines.ItemsSource is not null)
+		var items = ViewModel.Items;
+		var flow = (Columns: _columns, ByLetter, _metrics.ListForm);
+		var paged = _pageArrived && ViewModel.IsLoadingMore && !_toTop && Lines.ItemsSource is not null;
+		// Nixie 1.14.3: the last page, Back to the page kept whole, a page after a few rows (the lines' first rows as they were): the lines
+		// from the first row that changed, as for a page. The last page's whole rebuild made every line again for the posters' "of m" and
+		// said them anew (the rows in view drawn again: the window held half a second)
+		var continued = !paged && flow == _flowed && Lines.ItemsSource is not null && EditorialLibrary.Continue(_lines, items, _columns).Index > 0;
+		var from = 0;
+		var made = 0;
+		_metrics.Total = items.Count;
+		if (paged || continued)
 		{
 			// Nixie 1.4.1: a big library's page, while more are coming: a line it left as it was stays (drawn, and the
 			// keyboard's poster or the open details keep the keyboard); only a line it changed is replaced, in its place. Each
 			// line was made anew on every page, and the keyboard fell to the title bar every couple of seconds while the
-			// library loaded. (The last page's rebuild is whole: each poster's "n of m" counts every title.)
+			// library loaded.
 			// (Nixie 1.12.5: a page that changed nearly every line, a sort the server doesn't read in, says them anew at once; the
 			// keyboard's poster is kept below)
-			_lines.PageTo(lines, SameLine);
+			// Nixie 1.14.3 (the owner, 2026-12-10: 10,500 shows held the window up to 1.2 s a page): the lines are made only from the
+			// first row the page changed (its titles after the last: the last row and the page's own); the rows before it are not
+			// made again nor compared. Each page made a line for every title in and compared every line, and the work grew with each.
+			(from, made, var anew) = EditorialLibrary.Page(_lines, items, _columns, flow.ByLetter, _opened, _metrics, continues: flow == _flowed);
+			if (continued && !anew)
+			{
+				// every page in: each poster drawn says "of m" for every title (the rows drawn from now on read it from the grid's metrics)
+				CountDrawn(items.Count);
+			}
 		}
-		else if (!(_lines.Count == lines.Count && _lines.Zip(lines).All(x => SameDrawn(x.First, x.Second))))
+		else
 		{
-			// (Nixie 1.7.5: the same lines stay as they are: the page kept whole for Back is loaded again with its lines drawn)
-			// (1.12.5: said once, not once a line and once more)
-			_lines.ResetTo(lines);
+			var lines = EditorialLibrary.Flow(items, _columns, flow.ByLetter, _opened, _metrics);
+			made = lines.Count;
+			if (!EditorialLibrary.SameLines(_lines, lines))
+			{
+				// (Nixie 1.7.5: the same lines stay as they are: the page kept whole for Back is loaded again with its lines drawn)
+				// (1.12.5: said once, not once a line and once more)
+				_lines.ResetTo(lines);
+			}
+			else
+			{
+				CountDrawn(items.Count); // (1.14.3: the lines as they were; the posters drawn count every title)
+			}
 		}
 
+		_flowed = flow;
 		_pageArrived = false;
+		_rebuiltAt = Environment.TickCount64;
+		// rule 10 (detailed logging): the lines' time, a count only
+		App.GetService<ILogger<EditorialLibraryPage>>().LogDebug("[perf] library lines: {Titles} titles, {Made} lines made from title {From} ({Kind}), {Ms:0.0} ms",
+			items.Count, made, from, paged ? "a page" : continued ? "continued" : "whole", System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
 
 		if (keep.Item is not null && XamlRoot is { } still && FocusManager.GetFocusedElement(still) is EditorialPoster { Item: var now } && ReferenceEquals(now, keep.Item))
 		{
@@ -509,19 +578,23 @@ public sealed partial class EditorialLibraryPage : Page, IEditorialDetailsHost
 		UpdateBar();
 	}
 
-	/// <summary>Nixie 1.7.5: the same line, drawn the same ("n of m" too): a rebuild leaves it as it is.</summary>
-	private static bool SameDrawn(EditorialLibraryLine a, EditorialLibraryLine b) =>
-		SameLine(a, b) && (a, b) switch { (EditorialRowLine x, EditorialRowLine y) => x.Total == y.Total, _ => true };
-
-	/// <summary>Nixie 1.4.1: the same line, as a page's rebuild sees it: the same posters in the same place (their "n of m" aside: it is redone once every page is in).</summary>
-	private static bool SameLine(EditorialLibraryLine a, EditorialLibraryLine b) => (a, b) switch
+	/// <summary>
+	/// Nixie 1.14.3: the posters drawn say "of <paramref name="total"/>" (Narrator's "n of m"). Nixie 1.7.5 compared each line's own count
+	/// and made every line again when the last page changed it.
+	/// </summary>
+	private void CountDrawn(int total)
 	{
-		(EditorialRowLine x, EditorialRowLine y) => x.FirstIndex == y.FirstIndex && x.Letter == y.Letter
-			&& x.Items.Count == y.Items.Count && x.Items.Zip(y.Items).All(p => ReferenceEquals(p.First, p.Second))
-			&& (x.Tags ?? []).SequenceEqual(y.Tags ?? []),
-		(EditorialDetailsLine x, EditorialDetailsLine y) => ReferenceEquals(x.Item, y.Item),
-		_ => a == b,
-	};
+		foreach (var poster in Posters(Lines))
+		{
+			if (AutomationProperties.GetSizeOfSet(poster) != total)
+			{
+				AutomationProperties.SetSizeOfSet(poster, total);
+			}
+		}
+	}
+
+	// Nixie 1.14.3: how the lines were last made (a page continues them only when it is so still: the columns, the letters, the form)
+	private (int Columns, bool ByLetter, bool ListForm) _flowed;
 
 	/// <summary>The rebuild queued comes from a page arriving (only its changed lines are made again).</summary>
 	private bool _pageArrived;

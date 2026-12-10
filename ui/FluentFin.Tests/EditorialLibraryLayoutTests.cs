@@ -30,7 +30,30 @@ public sealed class EditorialLibraryLayoutTests
 		Assert.DoesNotContain(row.Descendants().SelectMany(e => e.Attributes()), a => a.Value.Contains("ElementName", StringComparison.Ordinal));
 		// and the page keeps the posters drawn already at the grid's width (the rows drawn later read it from their cells)
 		var code = File.ReadAllText(App("Themes", "Editorial", "Views", "EditorialLibraryPage.xaml.cs"));
-		Assert.Contains("EditorialLibrary.Flow(ViewModel.Items, _columns, ByLetter, _opened, _metrics)", code);
+		// (1.14.3: a page's lines and the whole flow alike)
+		Assert.Contains("EditorialLibrary.Flow(items, _columns, flow.ByLetter, _opened, _metrics)", code);
+		Assert.Contains("EditorialLibrary.Page(_lines, items, _columns, flow.ByLetter, _opened, _metrics, continues: flow == _flowed)", code);
+	}
+
+	[Fact]
+	public void APagesRebuild_MakesOnlyItsOwnLines_AndTheLastPageKeepsTheRowsDrawn()
+	{
+		// Nixie 1.14.3 (the owner, 2026-12-10: 10,500 shows held the window up to 1.2 s a page while they loaded): a page's rebuild goes
+		// through EditorialLibrary.Page (the lines from the first row it changed; EditorialLibraryFlow1143Tests), at most once every
+		// PageRebuildMs while the library loads, and the last page's whole rebuild leaves lines that are the same drawn, their "of m" set
+		// on the posters drawn (it made every line again for it, and the rows in view were drawn anew)
+		var code = File.ReadAllText(App("Themes", "Editorial", "Views", "EditorialLibraryPage.xaml.cs"));
+		var rebuild = code[code.IndexOf("private void Rebuild()", StringComparison.Ordinal)..];
+		rebuild = rebuild[..rebuild.IndexOf("_flowed = flow;", StringComparison.Ordinal)];
+		Assert.DoesNotContain("PageTo(", rebuild);
+		Assert.Contains("if (!EditorialLibrary.SameLines(_lines, lines))", rebuild);
+		Assert.Contains("CountDrawn(items.Count);", rebuild);
+		// (the last page, and Back to the page kept whole: continued from the first row that changed, not every line made again)
+		Assert.Contains("EditorialLibrary.Continue(_lines, items, _columns).Index > 0", rebuild);
+		Assert.Contains("_metrics.Total = items.Count;", rebuild);
+		Assert.DoesNotContain("SameDrawn", code);
+		Assert.Contains("QueueRebuild(page: ViewModel.UpdatingFromPage);", code);
+		Assert.InRange(FluentFin.Themes.Editorial.Views.EditorialLibraryPage.PageRebuildMs, 250, 500);
 	}
 
 	[Fact]
