@@ -378,19 +378,46 @@ function Pa-Accents {
         })
 }
 function Pa-AccentSays($A) { if ($A) { "$($A.Choice) for $($A.Theme) ($($A.Why)), fills $($A.Dark) / $($A.Light)" } else { 'no Accent line' } }
-# Settings built anew in the theme shown: a switch leaves a shared page that is showing as it was (NavigationService.PlanReload:
-# no theme view, no reload), the old theme's heading and ground on it until it is left, so the case leaves it and comes back
+# Settings opened anew (left for Home and opened again): what the page shown through a switch must look like
 function Pa-FreshSettings {
     Open-Nav 'Home'; $script:page = 'home'
     [void](Wait-Until { if (-not (Find-Ui -Name 'Palette' -Type 'List' -OffscreenToo)) { $true } } -Seconds 10 -PollMs 200)
     Start-Sleep -Milliseconds 800
     Pa-OpenSettings
 }
-function Pa-SettingsGround {
-    [void](Pa-FreshSettings)
+# Settings as it is, never left (the list read where it is, its chips scrolled into view)
+function Pa-HereSettings {
+    $list = Pa-Picker
+    $first = Pa-Options $list | Select-Object -First 1
+    $sp = $null; if ($first -and $first.TryGetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern, [ref]$sp)) { try { $sp.ScrollIntoView() } catch {} }
+    Start-Sleep -Milliseconds 800
+    $list
+}
+function Pa-GroundNow {
     $p = Pa-Grab; $g = $null
-    if ($p) { try { $r = Pa-PageRect $p; $g = ([PaletteProbe]::Mode($p, $r[0], $r[1], $r[2], $r[3]))[0] } finally { Pa-Release $p } }
+    if ($p) { try { $r = Pa-PageRect $p; $m = [PaletteProbe]::Mode($p, $r[0], $r[1], $r[2], $r[3]); $g = @{ Rgb = $m[0]; Count = $m[1] } } finally { Pa-Release $p } }
     $g
+}
+# 1.14 (the stale shared page): Settings, never left since the switch, against Settings opened anew: the new page's ground on
+# half its pixels or more here too (a page left in the outgoing theme's dress has none of it). Ends on the page opened anew.
+function Pa-InPlace([string]$Case, [string]$What, [string]$Shot) {
+    [void](Pa-HereSettings)
+    $here = Pa-Grab
+    Pa-Shot $Shot 'settings-in-place'
+    [void](Pa-FreshSettings)
+    $fresh = Pa-GroundNow
+    $near = 0; $hereMode = $null
+    if ($here) {
+        try {
+            $r = Pa-PageRect $here
+            if ($fresh) { $near = [PaletteProbe]::Near($here, $r[0], $r[1], $r[2], $r[3], $fresh.Rgb, 2) }
+            $hereMode = ([PaletteProbe]::Mode($here, $r[0], $r[1], $r[2], $r[3]))[0]
+        }
+        finally { Pa-Release $here }
+    }
+    $ok = [bool]$fresh -and $fresh.Count -gt 0 -and $near -ge [int]($fresh.Count * 0.5)
+    Pa-Row $Case "Settings, never left through the switch, is drawn as Settings opened anew ($What)" $ok ("in place #{0}, the new ground on {1} px of it; opened anew #{2} on {3} px" -f $(if ($null -ne $hereMode) { Pa-Hex $hereMode }), $near, $(if ($fresh) { Pa-Hex $fresh.Rgb }), $(if ($fresh) { $fresh.Count }))
+    $fresh
 }
 
 # --- the small case: a theme switch with a palette on (PALETTE_CASE=switch) ----------------------------------------------------
@@ -408,22 +435,26 @@ if ($env:PALETTE_CASE -eq 'switch') {
     $paOtherTheme = if ($paTheme -eq 'Editorial') { 'Classic' } else { 'Editorial' }
     $paOtherSet = $paSets[$paOtherTheme]
     $paStarted = "$((Pa-Setting).LayoutTheme)"
-    if ($paStarted -ne $paTheme) { Say "palette: the install started on $paStarted; $paTheme chosen in Settings"; Pa-SwitchTheme $paTheme }
+    if ($paStarted -ne $paTheme) {
+        Say "palette: the install started on $paStarted; $paTheme chosen in Settings"
+        Pa-SwitchTheme $paTheme
+        [void](Pa-InPlace 'switch' "$paStarted to $paTheme" 'own')
+    }
     $l = Pa-LogLine
     Pa-Row 'switch' "the $paTheme theme is shown with its own palette" ("$((Pa-Setting).LayoutTheme)" -eq $paTheme -and $l -and $l.Theme -eq $paTheme -and $l.Id -eq $paOwnId) $(if ($l) { "$($l.Id) for $($l.Theme) ($($l.Why))" } else { 'no Palette line' })
 
-    # a palette on: picked (on Settings built in this theme), its accent built against it
-    [void](Pa-FreshSettings)
+    # a palette on: picked, its accent built against it
     Pa-Pick 'switch' $paMine[0] $paMine[1]
     $paAccentMine = @(Pa-Accents | Where-Object { $_.Theme -eq $paTheme }) | Select-Object -Last 1
     Pa-Row 'switch' "the accent built against '$($paMine[1])' when it was picked" ($paAccentMine -and $paAccentMine.Why -eq "palette $($paMine[0])") (Pa-AccentSays $paAccentMine)
-    $paDrawn = Pa-SettingsGround
+    [void](Pa-HereSettings)
+    $paDrawn = Pa-GroundNow
     Pa-Shot $paMine[0] 'settings-before-switch'
 
     # another theme: its own palettes, its own picked, its accent built against its own palette
     $paMark = @(Pa-Accents).Count
     Pa-SwitchTheme $paOtherTheme
-    $list = Pa-FreshSettings
+    $list = Pa-HereSettings
     $otherWant = @($paOtherSet | ForEach-Object { $_[1] })
     $names = @(Pa-Options $list | ForEach-Object { $_.Current.Name })
     Pa-Row 'switch' "Settings: $paOtherTheme lists its own palettes with its own picked" (($names -join '|') -eq ($otherWant -join '|') -and (Pa-Selected $list) -eq $otherWant[0]) "$($names -join ', '); selected '$(Pa-Selected $list)'"
@@ -432,12 +463,12 @@ if ($env:PALETTE_CASE -eq 'switch') {
     $paSince = @(Pa-Accents | Select-Object -Skip $paMark)
     $paLast = $paSince | Select-Object -Last 1
     Pa-Row 'switch' "the accent built again for $paOtherTheme against its own palette" ($paLast -and $paLast.Theme -eq $paOtherTheme -and $paLast.Why -eq "palette $($paOtherSet[0][0])") ("{0} line(s) since the switch, the last: {1}" -f $paSince.Count, (Pa-AccentSays $paLast))
-    Pa-Shot $paOtherSet[0][0] 'settings-switched'
+    [void](Pa-InPlace 'switch' "$paTheme in '$($paMine[1])' to $paOtherTheme" $paOtherSet[0][0])
 
     # back: the pick again, drawn as before, the accent built against it again
     $paMark = @(Pa-Accents).Count
     Pa-SwitchTheme $paTheme
-    $list = Pa-FreshSettings
+    $list = Pa-HereSettings
     Pa-Row 'switch-back' "Settings: back in $paTheme, '$($paMine[1])' still picked" ((Pa-Selected $list) -eq $paMine[1]) "selected '$(Pa-Selected $list)'"
     $s = Pa-Setting
     Pa-Row 'switch-back' "each theme keeps its own pick" ("$($s."Palette$paTheme")" -eq $paMine[0] -and "$($s."Palette$paOtherTheme")" -in @('', $paOtherSet[0][0])) "Palette$paTheme = '$($s."Palette$paTheme")', Palette$paOtherTheme = '$($s."Palette$paOtherTheme")'"
@@ -446,9 +477,8 @@ if ($env:PALETTE_CASE -eq 'switch') {
     $paSince = @(Pa-Accents | Select-Object -Skip $paMark)
     $paLast = $paSince | Select-Object -Last 1
     Pa-Row 'switch-back' "the accent built again against '$($paMine[1])', its fills as before the switch" ($paLast -and $paLast.Theme -eq $paTheme -and $paLast.Why -eq "palette $($paMine[0])" -and $paAccentMine -and $paLast.Dark -eq $paAccentMine.Dark -and $paLast.Light -eq $paAccentMine.Light) ("{0} line(s) since the switch, the last: {1}; before: {2}" -f $paSince.Count, (Pa-AccentSays $paLast), (Pa-AccentSays $paAccentMine))
-    $paAfter = Pa-SettingsGround
-    Pa-Row 'switch-back' "Settings: drawn in '$($paMine[1])' as before the switch" ($null -ne $paDrawn -and $paDrawn -eq $paAfter) "before #$(if ($null -ne $paDrawn) { Pa-Hex $paDrawn }), after #$(if ($null -ne $paAfter) { Pa-Hex $paAfter })"
-    Pa-Shot $paMine[0] 'settings-switched-back'
+    $paAfter = Pa-InPlace 'switch-back' "$paOtherTheme to $paTheme in '$($paMine[1])'" $paMine[0]
+    Pa-Row 'switch-back' "Settings: drawn in '$($paMine[1])' as before the switch" ($paDrawn -and $paAfter -and $paDrawn.Rgb -eq $paAfter.Rgb) "before #$(if ($paDrawn) { Pa-Hex $paDrawn.Rgb }), after #$(if ($paAfter) { Pa-Hex $paAfter.Rgb })"
 
     # the theme's own again (the next run on this data starts as a new install would)
     Pa-Pick 'end' $paOwnId $paSet[0][1]
