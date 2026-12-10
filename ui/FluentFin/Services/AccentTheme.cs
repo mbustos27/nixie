@@ -59,6 +59,12 @@ public static class AccentTheme
 
 		/// <summary>A step deeper than the light side's text (Dark2): text on a pale accent wash.</summary>
 		DeepText,
+
+		/// <summary>
+		/// 1.14.2: the brush's own color (each stop of a gradient) in the swatch's hue, at its own luminance (<see cref="AccentHue"/>):
+		/// a theme's accent-hue decoration, text and numbers keep their lightness, steps and contrast in the chosen accent's tones.
+		/// </summary>
+		Hue,
 	}
 
 	/// <summary>Glass.xaml's accent brushes (in both its Dark and Light dictionaries), with what each becomes.</summary>
@@ -84,8 +90,10 @@ public static class AccentTheme
 	internal static readonly (string Key, Role Role)[] ButtonKeys = [("FavoriteCheckedBrush", Role.OnImage)];
 
 	/// <summary>
-	/// The layout themes' own accent uses, by key (dark side's role, light side's role). Their decoration (Editorial's sunset rule
-	/// and arc, Cinematic's horizon, Drive-in's scene) is a picture and stays (AccentXamlTests lists every accent color left).
+	/// The layout themes' own accent uses, by key (dark side's role, light side's role). 1.14.2 (the owner: "the pink top bar is
+	/// still there"): every color a theme draws in its own accent's hue follows a chosen accent too, its decoration included
+	/// (Editorial's sunset rule, kickers, numbers, highlight and arc), through <see cref="Role.Hue"/>; a solid brush or a gradient.
+	/// AccentXamlTests' hue check lists every accent-hue color left and why.
 	/// </summary>
 	internal static readonly (string Key, Role Dark, Role Light)[] LayoutKeys =
 	[
@@ -94,7 +102,16 @@ public static class AccentTheme
 		("DriveInPresetLitTextBrush", Role.OnImage, Role.OnImage),
 		("EditorialChipSelectedFillBrush", Role.Fill, Role.Fill),
 		("EditorialRowSelectedBrush", Role.Fill, Role.Fill),
-		("EditorialChipSelectedTextBrush", Role.Keep, Role.DeepText),
+		("EditorialChipSelectedTextBrush", Role.Hue, Role.DeepText),
+		// 1.14.2: Editorial's sunset rule (under the top bar, the player's, sign-in's), kickers, numbers, highlight, lit genre, arc
+		("EditorialSunsetRuleBrush", Role.Hue, Role.Hue),
+		("EditorialKickerBrush", Role.Hue, Role.Hue),
+		("EditorialNumberBrush", Role.Hue, Role.Hue),
+		("EditorialStillNumberBrush", Role.Hue, Role.Hue),
+		("EditorialHighlightTextBrush", Role.Hue, Role.Hue),
+		("EditorialLitTextBrush", Role.Hue, Role.Hue),
+		("EditorialArcBrush", Role.Hue, Role.Hue),
+		("EditorialSparkBrush", Role.Hue, Role.Hue),
 	];
 
 	/// <summary>The WinUI ramp's steps, as App.xaml names them.</summary>
@@ -123,8 +140,8 @@ public static class AccentTheme
 	// own" left the swatch on: 1.13's harness check)
 	private static readonly Dictionary<SolidColorBrush, Color> _original = new(ReferenceEqualityComparer.Instance);
 
-	// the same for the active layout theme's brushes (its dictionary is new at every switch: the last one's are let go)
-	private static Dictionary<SolidColorBrush, Color> _originalLayout = new(ReferenceEqualityComparer.Instance);
+	// the same for the active layout theme's brushes and gradient stops (its dictionary is new at every switch: the last one's are let go)
+	private static Dictionary<object, Color> _originalLayout = new(ReferenceEqualityComparer.Instance);
 
 	// WinUI's accent brushes and the ramp step each takes (from App.xaml's ramp, matched once by color)
 	private static readonly List<(SolidColorBrush Brush, bool Light, int Step)> _winUi = [];
@@ -315,25 +332,44 @@ public static class AccentTheme
 		Changed?.Invoke(null, EventArgs.Empty);
 	}
 
-	// the active layout theme's own accent brushes (its dictionary is new at every switch)
+	// the active layout theme's own accent brushes (its dictionary is new at every switch): a solid brush, or each stop of a gradient
 	private static int RecolorLayout()
 	{
 		var count = 0;
-		var kept = new Dictionary<SolidColorBrush, Color>(ReferenceEqualityComparer.Instance);
+		var kept = new Dictionary<object, Color>(ReferenceEqualityComparer.Instance);
 		foreach (var (dictionary, light) in LayoutSides())
 		{
 			foreach (var (key, dark, lightRole) in LayoutKeys)
 			{
 				var role = light ? lightRole : dark;
-				if (role != Role.Keep && dictionary.TryGetValue(key, out var found) && found is SolidColorBrush brush)
+				if (role == Role.Keep || !dictionary.TryGetValue(key, out var found))
 				{
-					// its own color: as first seen (a brush seen before keeps the one it had then)
-					if (!kept.ContainsKey(brush))
+					continue;
+				}
+
+				if (found is SolidColorBrush brush)
+				{
+					var own = OwnLayout(brush, brush.Color, kept);
+					var next = LayoutColor(role, light, own);
+					if (brush.Color != next)
 					{
-						kept.Add(brush, _originalLayout.TryGetValue(brush, out var own) ? own : brush.Color);
+						brush.Color = next;
 					}
 
-					Set(brush, ColorFor(role, light), kept);
+					count++;
+				}
+				else if (found is GradientBrush gradient)
+				{
+					foreach (var stop in gradient.GradientStops)
+					{
+						var own = OwnLayout(stop, stop.Color, kept);
+						var next = LayoutColor(role, light, own);
+						if (stop.Color != next)
+						{
+							stop.Color = next;
+						}
+					}
+
 					count++;
 				}
 			}
@@ -341,6 +377,27 @@ public static class AccentTheme
 
 		_originalLayout = kept;
 		return count;
+	}
+
+	// a layout brush's (or stop's) own color: as first seen (one seen before keeps the one it had then), held in <kept>
+	private static Color OwnLayout(object target, Color now, Dictionary<object, Color> kept)
+	{
+		if (!kept.TryGetValue(target, out var own))
+		{
+			own = _originalLayout.TryGetValue(target, out var before) ? before : now;
+			kept.Add(target, own);
+		}
+
+		return own;
+	}
+
+	// what a layout color of <role> is for the choice shown, its own alpha kept; its own color for the theme's own
+	private static Color LayoutColor(Role role, bool light, Color own)
+	{
+		Rgb? next = role == Role.Hue
+			? (_dark is { } d ? AccentHue.Map(new Rgb(own.R, own.G, own.B), d.Swatch) : null)
+			: ColorFor(role, light);
+		return next is { } c ? Color.FromArgb(own.A, c.R, c.G, c.B) : own;
 	}
 
 	// 1.13 brand (found when Nixie became the default): the active layout theme's dictionary, and the copy of Cinematic's

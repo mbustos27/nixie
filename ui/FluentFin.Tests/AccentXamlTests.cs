@@ -27,9 +27,6 @@ public sealed class AccentXamlTests
 	{
 		["NixieThemeOwnAccentBrush"] = "the \"Theme's own\" swatch itself",
 		["PreviewPink"] = "the theme picker's pictures of the themes",
-		["EditorialHighlightTextBrush"] = "Editorial's warm text (peach on dark, wine on light): a text color",
-		["EditorialArcBrush"] = "Editorial's sunset arc: decoration",
-		["EditorialSparkBrush"] = "Editorial's spark: decoration",
 	};
 
 	private static string AppFile(params string[] parts) => AppVersionTests.FindUp(Path.Combine(["ui", "FluentFin", .. parts]));
@@ -424,14 +421,14 @@ public sealed class AccentXamlTests
 		var sides = Directory.EnumerateFiles(root, "*.xaml", SearchOption.AllDirectories)
 			.SelectMany(f => ThemeDictionaries(XDocument.Load(f)))
 			.ToArray();
-		foreach (var (key, _, _) in AccentTheme.LayoutKeys)
+		foreach (var (key, dark, light) in AccentTheme.LayoutKeys)
 		{
-			foreach (var side in new[] { "Light", "HighContrast" })
-			{
-				Assert.Contains(sides, d => Key(d) == side && d.Elements().Any(e => Key(e) == key && e.Name.LocalName == "SolidColorBrush"));
-			}
-
-			Assert.Contains(sides, d => Key(d) is "Dark" or "Default" && d.Elements().Any(e => Key(e) == key && e.Name.LocalName == "SolidColorBrush"));
+			// 1.14.2: a key mapped into the accent's hue may be a gradient (Editorial's sunset rule), its stops each mapped; high
+			// contrast's is the system's color, whatever its kind
+			bool Kind(XElement e, AccentTheme.Role role) => e.Name.LocalName == "SolidColorBrush" || (role == AccentTheme.Role.Hue && e.Name.LocalName == "LinearGradientBrush");
+			Assert.Contains(sides, d => Key(d) == "Light" && d.Elements().Any(e => Key(e) == key && Kind(e, light)));
+			Assert.Contains(sides, d => Key(d) == "HighContrast" && d.Elements().Any(e => Key(e) == key && e.Name.LocalName == "SolidColorBrush"));
+			Assert.Contains(sides, d => Key(d) is "Dark" or "Default" && d.Elements().Any(e => Key(e) == key && Kind(e, dark)));
 		}
 	}
 
@@ -456,6 +453,131 @@ public sealed class AccentXamlTests
 		}
 
 		Assert.Empty(missed);
+	}
+
+	// --- 1.14.2: no theme accent hue left under another accent ---------------------------------------------------------------
+
+	/// <summary>Each theme's own accent hue family (OKLCH hue center and half width, degrees): Editorial's rose to peach.</summary>
+	internal static readonly Dictionary<string, (double Center, double Half)> ThemeAccentHues = new()
+	{
+		["Editorial"] = (20, 32),
+	};
+
+	/// <summary>Below this OKLCH chroma a color reads as a neutral, whatever its hue.</summary>
+	internal const double HueChroma = 0.03;
+
+	// theme brushes in the theme's own accent hue that keep it under another accent, and why
+	private static readonly Dictionary<string, string> HueLeft = new()
+	{
+	};
+
+	// every keyed brush of a theme's Dark, Default and Light dictionaries (its Themes\<theme> files): key, side, its colors
+	private static IEnumerable<(string File, string Key, bool Light, string[] Colors)> ThemeBrushes(string theme)
+	{
+		var root = Path.GetDirectoryName(AppFile("Themes", theme, theme == "DriveIn" ? "DriveIn.xaml" : theme + ".xaml"))!;
+		foreach (var file in Directory.EnumerateFiles(root, "*.xaml", SearchOption.AllDirectories))
+		{
+			foreach (var dictionary in ThemeDictionaries(XDocument.Load(file)).Where(d => Key(d) is "Dark" or "Default" or "Light"))
+			{
+				foreach (var e in dictionary.Elements().Where(e => Key(e) is not null && e.Name.LocalName is "SolidColorBrush" or "LinearGradientBrush" or "RadialGradientBrush"))
+				{
+					var colors = e.Name.LocalName == "SolidColorBrush"
+						? [Hex6((string?)e.Attribute("Color"))]
+						: e.Descendants().Where(s => s.Name.LocalName == "GradientStop").Select(s => Hex6((string?)s.Attribute("Color"))).ToArray();
+					yield return (Path.GetFileName(file), Key(e)!, Key(dictionary) == "Light", colors.OfType<string>().ToArray());
+				}
+			}
+		}
+	}
+
+	private static Rgb Parse(string hex6) => new(Convert.ToByte(hex6[..2], 16), Convert.ToByte(hex6[2..4], 16), Convert.ToByte(hex6[4..], 16));
+
+	internal static bool InThemeHue(string theme, Rgb color)
+	{
+		var (_, c, h) = AccentPalette.Lch(color);
+		var (center, half) = ThemeAccentHues[theme];
+		return c >= HueChroma && AccentHue.Distance(h, center) <= half;
+	}
+
+	[Theory]
+	[InlineData("Editorial")]
+	public void Every_theme_brush_in_the_themes_own_accent_hue_follows_a_chosen_accent_or_is_listed_with_why(string theme)
+	{
+		// the owner (1.14.x, Editorial, Nixie): "the pink top bar is still there": the sunset rule, the kickers, numbers and the
+		// highlight stayed rose under an orange accent. Every brush in the theme's accent hue is mapped by AccentTheme (a role on
+		// that side), or is the theme's ground tone (a palette's), or is listed with a reason
+		var accent = AccentTheme.LayoutKeys.ToDictionary(k => k.Key, k => (k.Dark, k.Light));
+		var palette = PaletteTheme.LayoutKeys[theme].ToHashSet();
+		var missed = new List<string>();
+		var found = 0;
+		foreach (var (file, key, light, colors) in ThemeBrushes(theme))
+		{
+			if (!colors.Any(c => InThemeHue(theme, Parse(c))))
+			{
+				continue;
+			}
+
+			found++;
+			var followed = accent.TryGetValue(key, out var roles) && (light ? roles.Light : roles.Dark) != AccentTheme.Role.Keep;
+			if (!followed && !palette.Contains(key) && !HueLeft.ContainsKey(key))
+			{
+				missed.Add($"{file}: {key} ({(light ? "Light" : "Dark")}) {string.Join(" ", colors.Select(c => "#" + c))}");
+			}
+		}
+
+		Assert.True(found >= 5, $"{found} brushes in {theme}'s accent hue: the scan reads nothing");
+		Assert.True(missed.Count == 0, $"{theme}: brushes in the theme's own accent hue that keep it under another accent: " + string.Join("; ", missed));
+	}
+
+	[Theory]
+	[InlineData("Editorial")]
+	public void A_brush_mapped_into_the_accents_hue_takes_its_hue_and_keeps_its_luminance_so_text_keeps_its_contrast(string theme)
+	{
+		var hueKeys = AccentTheme.LayoutKeys.Where(k => k.Dark == AccentTheme.Role.Hue || k.Light == AccentTheme.Role.Hue).ToDictionary(k => k.Key, k => (k.Dark, k.Light));
+		var checkedColors = 0;
+		foreach (var swatch in new[] { AccentChoices.Nixie, AccentChoices.Find("Green"), AccentChoices.Find("Blue") })
+		{
+			var (_, _, want) = AccentPalette.Lch(swatch.Color!.Value);
+			foreach (var (_, key, light, colors) in ThemeBrushes(theme))
+			{
+				if (!hueKeys.TryGetValue(key, out var roles) || (light ? roles.Light : roles.Dark) != AccentTheme.Role.Hue)
+				{
+					continue;
+				}
+
+				foreach (var own in colors.Select(Parse))
+				{
+					var mapped = AccentHue.Map(own, swatch.Color!.Value);
+					// the same luminance (so the same contrast on anything: within 2 %)
+					Assert.True(AccentPalette.Contrast(own, mapped) <= 1.02, $"{key} {own.Hex} -> {mapped.Hex} under {swatch.Id}: luminance moved");
+					var (l, c, h) = AccentPalette.Lch(mapped);
+					if (c >= HueChroma)
+					{
+						// 8 bits a channel: a near-black's hue rounds by several degrees
+						Assert.True(AccentHue.Distance(h, want) <= (l < 0.3 ? 12 : 4), $"{key} {own.Hex} -> {mapped.Hex} under {swatch.Id}: hue {h:0}, the accent's {want:0}");
+						if (swatch != AccentChoices.Find("Red") && AccentHue.Distance(want, ThemeAccentHues[theme].Center) > ThemeAccentHues[theme].Half + 4)
+						{
+							Assert.False(InThemeHue(theme, mapped), $"{key} {own.Hex} -> {mapped.Hex} under {swatch.Id}: still in {theme}'s own hue");
+						}
+					}
+
+					checkedColors++;
+				}
+			}
+		}
+
+		Assert.True(checkedColors >= 30, $"{checkedColors} colors");
+	}
+
+	[Fact]
+	public void A_neutral_keeps_its_color_and_the_themes_own_needs_no_mapping()
+	{
+		Assert.Equal(new Rgb(0xFF, 0xFF, 0xFF), AccentHue.Map(new Rgb(0xFF, 0xFF, 0xFF), AccentChoices.Nixie.Color!.Value));
+		Assert.Equal(new Rgb(0x80, 0x80, 0x80), AccentHue.Map(new Rgb(0x80, 0x80, 0x80), AccentChoices.Nixie.Color!.Value));
+		// the code maps only for a swatch (null, the theme's own, puts every brush back to the color it had first)
+		var source = Code("Services", "AccentTheme.cs");
+		Assert.Contains("_dark is { } d ? AccentHue.Map(new Rgb(own.R, own.G, own.B), d.Swatch) : null", source);
+		Assert.Contains("next is { } c ? Color.FromArgb(own.A, c.R, c.G, c.B) : own", source);
 	}
 
 	[Fact]
