@@ -148,14 +148,17 @@ public sealed class UndoNotices
 		}
 	}
 
-	/// <summary>The notices on screen, oldest first.</summary>
+	/// <summary>
+	/// The notices drawn on screen, oldest first (the gamepad hints sit above them). 1.14.1 (the review of BH-1141-m1): one not drawn
+	/// (<see cref="Entry.Drawn"/>) isn't listed, or the hints sat a notice's height higher over nothing; its Undo is still <see cref="Newest"/>'s.
+	/// </summary>
 	public IReadOnlyList<Entry> Shown
 	{
 		get
 		{
 			lock (_lock)
 			{
-				return [.. _shown];
+				return [.. _shown.Where(x => x.Drawn)];
 			}
 		}
 	}

@@ -1,3 +1,5 @@
+using FluentFin.Core.Shortcuts;
+
 namespace FluentFin.Core.Tests;
 
 /// <summary>
@@ -149,6 +151,29 @@ public sealed class UndoNoticesTests
 		Assert.Equal(["removal"], undone);
 		Assert.True(stack.UndoNewest());
 		Assert.Equal(["removal", "watchlist"], undone);
+	}
+
+	/// <summary>
+	/// Nixie 1.14.1 (the review of BH-1141-m1): the gamepad's hint bar sits above the notices drawn (the shell reads <see cref="UndoNotices.Shown"/>);
+	/// Home's notice with its kind off isn't drawn, so the bar stays where it was, not a notice's height higher over nothing for its 10 s. Its X
+	/// (Undo) still shows: the key is the silent notice's.
+	/// </summary>
+	[Fact]
+	public void ANoticeNotDrawn_LeavesTheGamepadHints_WhereTheyWere()
+	{
+		var stack = new UndoNotices();
+		object home = new(), window = new();
+		stack.Show(home, new Notice("removed (its kind off)"), () => Task.CompletedTask, () => true, drawn: false);
+		stack.Measured(home, 72);
+
+		Assert.Empty(stack.Shown);
+		Assert.Equal(PadHints.OwnBottom, PadHints.Bottom(stack.Shown.Select(x => x.Height))); // no notice under the hints
+		Assert.Contains(PadHints.For(canGoBack: true, undo: stack.Newest is not null), x => x is { Button: "X", Words: "Undo" });
+
+		stack.Show(window, new Notice("watchlist"), () => Task.CompletedTask, () => true);
+		stack.Measured(window, 72);
+		Assert.Equal([window], stack.Shown.Select(x => x.Owner));
+		Assert.Equal(UndoNotices.Base + 72 + UndoNotices.Gap, PadHints.Bottom(stack.Shown.Select(x => x.Height))); // above the drawn one only
 	}
 
 	[Theory]
