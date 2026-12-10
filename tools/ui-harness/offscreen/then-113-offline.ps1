@@ -41,3 +41,52 @@ $o113Retry = Find-Ui -Name 'Try again' -Type 'Button'
 if ($o113Retry) { [void](Invoke-Element $o113Retry) }
 $o113Gone = Wait-Until { if (-not (O113-Banner)) { $true } } -Seconds 20 -PollMs 200
 Check "offline ($o113Tag): the server answering again, Try again: the banner goes" ([bool]$o113Gone) ''
+
+# Nixie 1.14.1 (BH-1141-M1): Back to a kept Home refreshes it behind, and the bar follows that refresh as it follows R. A resume
+# point moved as from another device while a film is open (the fake's /__harness/position: the app hears UserDataChanged) makes the
+# kept Home stale, so Back refreshes it. Offline, Back says the server can't be reached in a first load's words (1.7.4 to 1.14.0:
+# no banner). Recovered (the banner R put up, the server answering again), Back takes the bar away (it stayed, empty, with only
+# Try again).
+$o113Film = $fixture.movie
+$o113Seconds = 600
+function O113-ToFilm {
+    $script:o113Seconds += 60
+    [void](Invoke-Server '/__harness/position' 'POST' @{ id = $o113Film.id; seconds = $script:o113Seconds })
+    Start-Sleep -Seconds 2
+    Open-Card $o113Film.name
+    [bool](Wait-ItemPage $o113Film.name 15)
+}
+function O113-StaleBack {
+    $script:o113Seconds += 60
+    [void](Invoke-Server '/__harness/position' 'POST' @{ id = $o113Film.id; seconds = $script:o113Seconds })   # Home kept stale
+    Start-Sleep -Seconds 1
+    $script:o113Mark = Get-Mark
+    Key 0xA6   # the Back key
+    [bool](Wait-Until { Find-Ui -Name 'See all New films' -OffscreenToo } -Seconds 15 -PollMs 200)
+}
+function O113-Asked { @(Get-Requests $script:o113Mark | Where-Object { (Get-Origin $_) -eq 'ui' -and $_.path -match '/UserItems/Resume$|/Shows/NextUp$' }).Count }
+
+try {
+    $o113Film1 = O113-ToFilm
+    O113-Rules @(@('/UserItems/Resume', 'status:511'), @('/Shows/NextUp', 'status:511'))
+    $o113Home1 = O113-StaleBack
+    $o113BackBanner = Wait-Until { O113-Banner } -Seconds 20 -PollMs 200
+    $o113BackSaid = Find-Ui -Name $o113Said -OffscreenToo
+    Check "offline ($o113Tag): Back to Home with no answer (refreshed behind): the banner says the server can't be reached, in a first load's words" ($o113Film1 -and $o113Home1 -and [bool]$o113BackBanner -and [bool]$o113BackSaid) `
+        "film page $o113Film1; Home again $o113Home1; banner $(if ($o113BackBanner) { $o113BackBanner.Current.Name } else { 'none' }); words $([bool]$o113BackSaid); Continue watching and Up next asked behind $(O113-Asked)"
+    Shot "$o113Tag-home-offline-back-1920"
+
+    # the way back: the banner R puts up, the server answering again, a film and Back
+    Key 0x52
+    [void](Wait-Until { O113-Banner } -Seconds 20 -PollMs 200)
+    O113-Rules @()
+    $o113Film2 = O113-ToFilm
+    $o113Home2 = O113-StaleBack
+    $o113Closed = Wait-Until { if (-not (O113-Banner) -and -not (Find-Ui -Name 'Try again' -Type 'Button')) { $true } } -Seconds 20 -PollMs 200
+    Check "offline ($o113Tag): the server answering again, Back to Home takes the bar away (no empty bar with only Try again)" ($o113Film2 -and $o113Home2 -and [bool]$o113Closed -and (Find-Ui -Type 'ListItem' -OffscreenToo)) `
+        "film page $o113Film2; Home again $o113Home2; Try again $([bool](Find-Ui -Name 'Try again' -Type 'Button')); banner $([bool](O113-Banner)); asked behind $(O113-Asked)"
+    Shot "$o113Tag-home-recovered-back-1920"
+}
+finally {
+    O113-Rules @()
+}

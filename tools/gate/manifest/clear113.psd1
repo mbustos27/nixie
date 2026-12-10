@@ -54,7 +54,7 @@
             Id       = 'clear113-offline'
             Class    = 4
             Owner    = 'clear113'
-            What     = 'with no answer for Continue watching and Up next (the server''s rules: 511, the connection) and R, Home shows its saved page under a banner that says the server can''t be reached and that Home shows what was saved on this PC, with Try again drawn inside the window and no other failure said; the rules off and Try again, the banner goes'
+            What     = 'with no answer for Continue watching and Up next (the server''s rules: 511, the connection) and R, Home shows its saved page under a banner that says the server can''t be reached and that Home shows what was saved on this PC, with Try again drawn inside the window and no other failure said; the rules off and Try again, the banner goes; 1.14.1 (BH-1141-M1): Back to a stale kept Home with no answer says the same in the same words, and Back once the server answers again (after R''s banner) takes the bar away, no empty bar with only Try again left'
             Kind     = 'then'
             Then     = 'tools\ui-harness\offscreen\then-113-offline.ps1'
             Steps    = 'home'
