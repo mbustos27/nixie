@@ -274,6 +274,9 @@ SILO_DEFAULTS = {
     "native_sections": "",
     "native_history": "on",
     "native_audio_prefs": "on",
+    # Nixie 1.14: how many of the test media's audio tracks a film's or an episode's file lists in the catalog (0: all; 1: one, as an
+    # episode with one language, which no Silo kept audio of its show can change)
+    "native_audio_listed": 0,
     "native_allowances": "available",
     # 1.10 (silo, B3): Silo's markers on the silo-native profile (silonative.py): episodes | intro | none (the QA server's, no detection),
     # and who may write them: the account's role (user | admin: an admin may on the primary profile) and its permissions (marker_edit)

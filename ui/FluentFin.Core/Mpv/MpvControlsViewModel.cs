@@ -504,6 +504,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 			_nextAutoPlay = AutoPlay;
 			_countdownCancelled = false;
 			_advanceSent = false;
+			_heldMove = 0; // Nixie 1.14: a press held for the rest of the last item's queue (RestComes) was that item's
 			if (_autoPlayHeldOff)
 			{
 				// the countdown cancelled for the last item held the backend's auto-play off; this item has the user's choice
@@ -761,6 +762,19 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 			return Task.CompletedTask;
 		}
 
+		if (NextUnloaded)
+		{
+			// Nixie 1.14: the series' episodes couldn't be read: the press says so, and nothing is sent (the backend has no next)
+			ShowToast(CouldntLoadNext, NoticeFor);
+			return Task.CompletedTask;
+		}
+
+		if (RestComing)
+		{
+			Hold(+1); // Nixie 1.14: sent once the rest of the queue is in (ResolveHeld)
+			return Task.CompletedTask;
+		}
+
 		// 1.2.0 (review): this item moves on now; the countdown must not send its own next before the new item's
 		// `item` event (the backend still has this item until then, and would move on a second time)
 		_advanceSent = true;
@@ -772,6 +786,12 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		NotifyActivity();
 		if (!CanPrevious)
 		{
+			return Task.CompletedTask;
+		}
+
+		if (RestComing)
+		{
+			Hold(-1); // Nixie 1.14: as Next
 			return Task.CompletedTask;
 		}
 
@@ -1188,6 +1208,110 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 
 	private const string NextEpisode = "Next episode";
 
+	/// <summary>Nixie 1.14: the Next button's words when the series' episodes couldn't be read (<see cref="NextCouldntLoad"/>).</summary>
+	public const string CouldntLoadNext = "Couldn't load the next episode";
+
+	/// <summary>Nixie 1.14: how long a press of Next says <see cref="CouldntLoadNext"/> where the speed shows.</summary>
+	public static readonly TimeSpan NoticeFor = TimeSpan.FromSeconds(3);
+
+	// Nixie 1.14: the item whose series' episodes couldn't be read (asked twice), as the page said (NextCouldntLoad)
+	private string? _nextUnloadedFor;
+
+	/// <summary>Nixie 1.14: Next is on only to say the series' episodes couldn't be read: no next item, no pill, no countdown.</summary>
+	private bool NextUnloaded => _nextUnloadedFor is not null && _nextItemId is null && !_nextFollows
+		&& string.Equals(NormalizeId(_nextUnloadedFor), NormalizeId(ItemId), StringComparison.Ordinal);
+
+	/// <summary>
+	/// Nixie 1.14 (1.13's known issue: an episode started at once whose series' episodes couldn't be read played with no Next, and
+	/// they were never read again): the page asked for them twice and couldn't read them, for <paramref name="itemId"/>. Its Next stays
+	/// on and says why: named "Couldn't load the next episode", and a press says it where the speed shows. Called before the page hands
+	/// the episode alone to the backend; its <c>next</c> event (no next item, nothing coming) then shows it.
+	/// </summary>
+	public void NextCouldntLoad(string itemId)
+	{
+		_nextUnloadedFor = itemId;
+		if (NextUnloaded)
+		{
+			CanNext = true;
+			NextToolTip = CouldntLoadNext;
+			UpdateNextPrompt();
+		}
+	}
+
+	/// <summary>Nixie 1.14: what a press of Next says while it waits for the series' episodes (<see cref="RestComes"/>).</summary>
+	public const string LoadingNext = "Loading the next episode…";
+
+	/// <summary>Nixie 1.14: as <see cref="LoadingNext"/>, for Previous.</summary>
+	public const string LoadingPrevious = "Loading the previous episode…";
+
+	// Nixie 1.14: the item whose rest of the queue the page is still reading (RestComes), and a press held for it: +1 Next, -1 Previous
+	private string? _restComingFor;
+	private int _heldMove;
+	private BridgeNext? _lastNext;
+
+	/// <summary>
+	/// Nixie 1.14: the rest of this item's queue is still coming: the backend says so (<c>queueFollows</c>) for at most 20 s, the page
+	/// for as long as it reads the series' episodes (<see cref="RestComes"/>), which on a long show can be longer.
+	/// </summary>
+	private bool RestComing => _nextFollows
+		|| (_restComingFor is not null && string.Equals(NormalizeId(_restComingFor), NormalizeId(ItemId), StringComparison.Ordinal));
+
+	/// <summary>
+	/// Nixie 1.14 (1.13's known issue: a Next pressed early on a long show waited 20 s in the backend, holding its audio and subtitle
+	/// switches behind it, then did nothing): the page reads the rest of <paramref name="itemId"/>'s queue. Until it is in (the
+	/// <c>next</c> event names a neighbour) or the page says it won't be (<see cref="RestEnded"/>), Next and Previous stay on, and a
+	/// press is held here, saying <see cref="LoadingNext"/>, and sent once the rest is in, or says why it can't be.
+	/// </summary>
+	public void RestComes(string itemId) => _restComingFor = itemId;
+
+	/// <summary>
+	/// Nixie 1.14: the page's read of <paramref name="itemId"/>'s queue ended. <paramref name="queued"/>: the backend took more than the
+	/// item, and its <c>next</c> event naming the neighbours ends the wait; otherwise it ends now: a held press goes or says why.
+	/// </summary>
+	public void RestEnded(string itemId, bool queued)
+	{
+		if (queued || _restComingFor is null || !string.Equals(NormalizeId(_restComingFor), NormalizeId(itemId), StringComparison.Ordinal))
+		{
+			return;
+		}
+
+		_restComingFor = null;
+		if (_lastNext is { } last && IsThisItem(last.ItemId))
+		{
+			OnNext(last); // Next and Previous as the backend's last word has them, now nothing else is coming
+		}
+		else
+		{
+			ResolveHeld();
+		}
+	}
+
+	private void Hold(int move)
+	{
+		_heldMove = move;
+		ShowToast(move > 0 ? LoadingNext : LoadingPrevious, NoticeFor);
+	}
+
+	/// <summary>Nixie 1.14: a press held while the rest of the queue came (<see cref="RestComes"/>), sent once it is in, or said why not.</summary>
+	private void ResolveHeld()
+	{
+		if (_heldMove == 0 || RestComing)
+		{
+			return;
+		}
+
+		var move = _heldMove;
+		_heldMove = 0;
+		if (move > 0 ? _nextItemId is not null : CanPrevious)
+		{
+			_advanceSent = true;
+			_ = _send(move > 0 ? Bridge.Commands.Next : Bridge.Commands.Previous, null);
+			return;
+		}
+
+		ShowToast(move < 0 ? "No previous episode" : NextUnloaded ? CouldntLoadNext : "No next episode", NoticeFor);
+	}
+
 	private bool _nextKnown;
 
 	/// <summary>
@@ -1240,19 +1364,31 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		// Nixie 1.13 (start): while the rest of the queue is still coming, Next and Previous stay on: a press waits for it in
 		// the backend (docs/BRIDGE.md §5), and the event comes again, with the neighbours, once it is in
 		_nextFollows = next.QueueFollows;
-		CanNext = next.NextItemId is not null || next.QueueFollows;
-		_nextHasPrevious = next.PreviousItemId is not null || next.QueueFollows;
+		_lastNext = next;
+		if (!next.QueueFollows && (next.NextItemId ?? next.PreviousItemId) is not null)
+		{
+			_restComingFor = null; // Nixie 1.14: the rest is in
+		}
+
+		_nextItemId = next.NextItemId is null ? null : _nextItemId; // 1.14: NextUnloaded reads it below
+		var unloaded = next.NextItemId is null && NextUnloaded;
+		// Nixie 1.14: on also while the page still reads the rest after the backend's wait for it ended (RestComes)
+		var coming = RestComing;
+		CanNext = next.NextItemId is not null || coming || unloaded;
+		_nextHasPrevious = next.PreviousItemId is not null || coming;
 		CanPrevious = _queueHasPrevious || _nextHasPrevious;
 		UpdateNextPrompt(); // the pill waits for a next item that is known
+		var named = next.NextItemId is not null && next.NextItemId == _nextItemId && NextToolTip != NextEpisode;
+		_nextItemId = next.NextItemId;
+		ResolveHeld(); // Nixie 1.14: a press held for the rest goes now it is in
 		// the same next item, named already (1.13: none at all still sets its words, which queueFollows changes)
-		if (next.NextItemId is not null && next.NextItemId == _nextItemId && NextToolTip != NextEpisode)
+		if (named)
 		{
 			return;
 		}
 
-		_nextItemId = next.NextItemId;
 		NextItemTitle = null;
-		NextToolTip = next.NextItemId is null && !next.QueueFollows ? "No next episode" : NextEpisode;
+		NextToolTip = unloaded ? CouldntLoadNext : next.NextItemId is null && !coming ? "No next episode" : NextEpisode;
 		if (next.NextItemId is { } id)
 		{
 			_ = NameNext(id);
@@ -1521,7 +1657,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 
 	private void UpdateNextPrompt()
 	{
-		IsNextPromptVisible = ShowsNext && CanNext && !_nextFollows && PositionTicks >= NextPromptAt(DurationTicks, _creditsStarts);
+		IsNextPromptVisible = ShowsNext && CanNext && !RestComing && !NextUnloaded && PositionTicks >= NextPromptAt(DurationTicks, _creditsStarts);
 		UpdateCountdown();
 	}
 
@@ -1623,10 +1759,10 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	partial void OnToastVisibleChanged(bool value) => OnPropertyChanged(nameof(AnythingVisible));
 
 	/// <summary>Shows <paramref name="text"/> for <see cref="ToastFor"/> in the volume indicator's place (it goes).</summary>
-	private void ShowToast(string text)
+	private void ShowToast(string text, TimeSpan? @for = null)
 	{
 		ToastText = text;
-		_toastUntil = _now() + ToastFor;
+		_toastUntil = _now() + (@for ?? ToastFor);
 		VolumeIndicatorVisible = false;
 		ToastVisible = true;
 	}

@@ -230,6 +230,105 @@ public sealed class SiloClientCatalogTests : IDisposable
 		Assert.DoesNotContain(_fake.Asked, x => x.StartsWith("/api/v2/catalog/items/series-tvdb-73587/episodes", StringComparison.Ordinal)); // 404 on Silo
 	}
 
+	[Theory]
+	[InlineData(-1)]
+	[InlineData(4)]
+	public async Task ALongShowsEpisodes_AreReadAFewSeasonsAtOnce_InPlayOrder_AndASeasonThatFailsFailsTheRead_AskingNoMore(int failing)
+	{
+		// Nixie 1.14 (1.13's known issue, BH-113 m2): one season after another, a long show's list outlasted the player's 20 s wait for it
+		const int Seasons = 8;
+		var season = JsonNode.Parse(SiloFixtures.Text("series-seasons"))!["items"]![1]!;
+		var episode = JsonNode.Parse(SiloFixtures.Text("season-episodes"))!["items"]![0]!;
+		JsonNode Of(JsonNode model, Action<JsonObject> set)
+		{
+			var copy = model.DeepClone().AsObject();
+			set(copy);
+			return copy;
+		}
+
+		var seasons = new JsonObject { ["items"] = new JsonArray([.. Enumerable.Range(0, Seasons).Select(n => Of(season, x =>
+		{
+			x["content_id"] = $"season-tvdb-73587-{n}";
+			x["season_number"] = n;
+			x["title"] = $"Season {n}";
+		}))]) };
+		_fake.Route("/api/v2/catalog/series/series-tvdb-73587/seasons", (_, _) => JsonDocument.Parse(seasons.ToJsonString()))
+			.Route("/api/v2/catalog/items/season-*", (path, _) =>
+			{
+				var n = int.Parse(path.Split('/')[5]["season-tvdb-73587-".Length..], System.Globalization.CultureInfo.InvariantCulture);
+				if (n == failing)
+				{
+					throw new SiloException(SiloFailure.Other, 500, code: "internal");
+				}
+
+				return JsonDocument.Parse(new JsonObject { ["items"] = new JsonArray([.. Enumerable.Range(1, 2).Select(e => Of(episode, x =>
+				{
+					x["content_id"] = $"episode-tvdb-73587-{n}-{e}";
+					x["season_number"] = n;
+					x["episode_number"] = e;
+				}))]) }.ToJsonString());
+			});
+		var inFlight = 0;
+		var most = 0;
+		async Task<JsonDocument> Slow(string path, CancellationToken cancellationToken)
+		{
+			if (!path.Contains("/episodes", StringComparison.Ordinal))
+			{
+				return await _fake.Read(path, cancellationToken);
+			}
+
+			var now = Interlocked.Increment(ref inFlight);
+			InterlockedMax(ref most, now);
+			try
+			{
+				await Task.Delay(40, cancellationToken);
+				return await _fake.Read(path, cancellationToken);
+			}
+			finally
+			{
+				Interlocked.Decrement(ref inFlight);
+			}
+		}
+
+		var folder = _folder + "-slow";
+		var client = new SiloClient(_log);
+		client.BeginCatalog(Slow, _budget, new SiloIds(folder, "qa-server"), usePictures: false);
+		try
+		{
+			var all = await client.GetSeriesEpisodes(Zone);
+
+			Assert.Equal(SiloClient.SeasonsAtOnce, most); // a few at once, never more
+			var asked = _fake.Asked.Where(x => x.Contains("/episodes", StringComparison.Ordinal)).ToList();
+			if (failing < 0)
+			{
+				Assert.Equal(Enumerable.Range(0, Seasons).SelectMany(n => new[] { $"S{n}E1", $"S{n}E2" }), all!.Items!.Select(x => $"S{x.ParentIndexNumber}E{x.IndexNumber}"));
+				Assert.Equal(Seasons, asked.Count);
+			}
+			else
+			{
+				Assert.Null(all); // as one season after another did (the player then asks again, MpvQueue)
+				Assert.Equal(6, asked.Count); // the failing season's three, and the three before: no more asked after it
+				Assert.DoesNotContain(asked, x => x.Contains("season-tvdb-73587-6/", StringComparison.Ordinal) || x.Contains("season-tvdb-73587-7/", StringComparison.Ordinal));
+			}
+		}
+		finally
+		{
+			client.EndCatalog();
+			TestFolder.Delete(folder);
+		}
+
+		static void InterlockedMax(ref int target, int value)
+		{
+			for (var seen = Volatile.Read(ref target); value > seen; seen = Volatile.Read(ref target))
+			{
+				if (Interlocked.CompareExchange(ref target, value, seen) == seen)
+				{
+					return;
+				}
+			}
+		}
+	}
+
 	[Fact]
 	public async Task ASeasonsEpisodeFiles_AreEachEpisodesPage_ForB3sSkips()
 	{
@@ -496,7 +595,30 @@ public sealed class SiloClientCatalogTests : IDisposable
 		Assert.Empty(empty.Items!);
 		Assert.Equal(2, _fake.Asked.Skip(before).Count(x => x.StartsWith("/api/v2/catalog?", StringComparison.Ordinal)));
 
+		// Nixie 1.14 (the review of 1.13.1): the other read failing in any way after an empty answer: that answer stands, not "Couldn't load"
+		foreach (var (failure, n) in new Exception[]
+		{
+			new SiloException(SiloFailure.Other, 500, code: "internal"),
+			new SiloException(SiloFailure.Other, 503, code: "service_unavailable"),
+			new SiloException(SiloFailure.Other, 0, code: "timeout"),
+			new JsonException("a page that doesn't parse"),
+		}.Select((x, n) => (x, n)))
+		{
+			var failing = _client.CatalogMap.Ids.Remember(SiloIdKind.Collection, $"01JOTHERFAILS00000000000{n:D2}");
+			before = _fake.Asked.Count;
+			_fake.Route("/api/v2/catalog", (_, query) => query["source"] == "user_collection" ? throw failure : SiloFixtures.Fixture("catalog-empty"));
+			var stands = await _client.GetItems(new BaseItemDto { Id = failing, Type = BaseItemDto_Type.BoxSet, Name = "Other fails" });
+			Assert.True(stands is { Items.Count: 0 }, $"{failure.GetType().Name} {(failure as SiloException)?.Status}: {(stands is null ? "a failure" : $"{stands.Items?.Count} titles")}");
+			Assert.Equal(2, _fake.Asked.Skip(before).Count(x => x.StartsWith("/api/v2/catalog?", StringComparison.Ordinal)));
+		}
+
+		// the first read failing (nothing came back yet) is still a failure: no empty answer to keep
+		var broken = _client.CatalogMap.Ids.Remember(SiloIdKind.Collection, "01JFIRSTFAILS0000000000000");
+		_fake.Route("/api/v2/catalog", (_, _) => throw new SiloException(SiloFailure.Other, 500, code: "internal"));
+		Assert.Null(await _client.GetItems(new BaseItemDto { Id = broken, Type = BaseItemDto_Type.BoxSet, Name = "Broken" }));
+
 		// a known source is asked once, empty or not
+		_fake.Route("/api/v2/catalog", (_, query) => SiloFixtures.Fixture("catalog-empty"));
 		using var card = JsonDocument.Parse("""{"id":"01JEMPTYSERVERLIST00000000","title":"Empty","source":"library","library_id":"1","item_count":0,"poster_url":""}""");
 		before = _fake.Asked.Count;
 		Assert.Empty((await _client.GetItems(SiloCatalogMap.Collection(card.RootElement, _client.CatalogMap)!))!.Items!);

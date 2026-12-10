@@ -185,6 +185,25 @@ class AudioPrefTests(Native):
         self.modes(native_audio_prefs="down")
         self.problem(self.get(self.path, self.tok), 503, "service_unavailable")
 
+    def test_the_language_is_a_code_or_nothing_as_silos_pattern_says(self):
+        # Nixie 1.14 (BH-113 m4): Silo answers 422 to a language that is a word or a list
+        for bad in ("English", "eng,jpn", "jap/eng", "e", 5):
+            body = {"audio_language": bad, "audio_track_index": 0}
+            problem = self.problem(self.call(self.path, "PUT", body, token=self.tok, headers=MAIN), 422, "validation_failed")
+            self.assertEqual("body.audio_language", problem["errors"][0]["location"], bad)
+        for good, kept in (("eng", "en"), (" pt-BR ", "pt-BR"), ("es-419", "es-419"), ("x-silo-original", "x-silo-original"), ("", "")):
+            self.assertEqual(204, self.call(self.path, "PUT", {"audio_language": good, "audio_track_index": 0}, token=self.tok, headers=MAIN)[0], good)
+            self.assertEqual(kept, self.get(self.path, self.tok)[1]["audio_language"], good)
+
+    def test_a_file_can_list_one_audio_track(self):
+        # Nixie 1.14: the gate's quick start with nothing to choose (FAKESERVER_SILO native_audio_listed)
+        show = next(v for v in self.srv.lib.items.values() if v.get("showcase") == "movie")
+        cid = silonative_items.cid_of(self.srv, show)
+        for listed, languages in ((0, ["en", "ja"]), (1, ["en"])):
+            self.modes(native_audio_listed=listed)
+            status, d, _ = self.get("/api/v2/catalog/items/" + cid, self.tok)
+            self.assertEqual((200, languages), (status, [a["language"] for a in d["versions"][0]["audio_tracks"]]))
+
 
 class AllowanceTests(Native):
     """The household's title standings: a manager's (the primary profile's) only; each other profile within its limits or above them."""

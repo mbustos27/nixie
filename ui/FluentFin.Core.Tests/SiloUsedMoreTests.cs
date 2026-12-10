@@ -421,6 +421,27 @@ public sealed class SiloUsedMoreTests : IDisposable
 	}
 
 	[Fact]
+	public async Task Home_ATitleMarkedNotInterestedOnASilosRowsSeeAll_DoesntComeBackOnBack()
+	{
+		// 1.13's known issue (BH-113): the grid made again from its request (Back) showed the title marked Not interested on it
+		using var rig = new HomeRig();
+		var (heat, ronin) = (Movie("movie-tmdb-949", "Heat"), Movie("movie-tmdb-8195", "Ronin"));
+		rig.Row(SiloShelfKind.Popular, heat, ronin);
+		var home = await rig.Home();
+		var request = home.SiloRowSeeAllRequest(home.SiloRows.Single()); // the back stack keeps the request the grid opened with
+		var grid = new ItemGridViewModel(rig.Client.Object);
+		await grid.OnNavigatedTo(request);
+		Assert.Equal(["Heat", "Ronin"], grid.Items.Select(x => x.Dto.Name));
+
+		rig.Marked.Add(heat.Id!.Value); // Heat marked Not interested on the grid's card, then its page opened
+		await grid.OnNavigatedFrom();
+		var back = new ItemGridViewModel(rig.Client.Object); // Back: the page made again, with the same request
+		await back.OnNavigatedTo(request);
+
+		Assert.Equal(["Ronin"], back.Items.Select(x => x.Dto.Name));
+	}
+
+	[Fact]
 	public async Task Home_AWatchlistChange_WhileItsRowChanges_IsHandled_NotStoppedByTheChange()
 	{
 		using var rig = new HomeRig();
@@ -730,6 +751,47 @@ public sealed class SiloUsedMoreTests : IDisposable
 		Assert.Equal((true, (SiloAudioPref?)null), await _client.GetAudioPrefAsync(other));
 		Answers(new() { ["GET /api/v2/audio-prefs/series-tvdb-4"] = new(500, "{}") });
 		Assert.False((await _client.GetAudioPrefAsync(ItemId("series-tvdb-4"))).Read);
+	}
+
+	[Fact]
+	public async Task AudioPref_APlaysEarlyRead_IsTheOneTheBackendsAskJoins()
+	{
+		// Nixie 1.14 (1.13's known issue: every Silo episode start waited for it): MpvQueue begins the read as the play goes out, and
+		// get_audio_pref, asked once the episode is read, joins it: one read, begun earlier. A call that timed out leaves it to finish
+		var show = ItemId("series-tvdb-2");
+		Answers(new() { ["GET /api/v2/audio-prefs/series-tvdb-2"] = new(200, """{"audio_language":"ja","audio_track_index":1}""") });
+		var hold = new TaskCompletionSource();
+		_silo.Hold = hold.Task;
+		var early = _client.GetAudioPrefAsync(show);
+		using var gaveUp = new CancellationTokenSource();
+		var timedOut = _client.GetAudioPrefAsync(show, gaveUp.Token);
+		var backendsAsk = _client.GetAudioPrefAsync(show);
+		gaveUp.Cancel();
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => timedOut.WaitAsync(TimeSpan.FromSeconds(5))); // a TimeoutException: the ask waited on
+
+		hold.SetResult();
+		Assert.Equal("ja", (await early.WaitAsync(TimeSpan.FromSeconds(5))).Pref!.Language);
+		Assert.Equal("ja", (await backendsAsk.WaitAsync(TimeSpan.FromSeconds(5))).Pref!.Language);
+		Assert.Single(_silo.Paths, x => x.StartsWith("GET /api/v2/audio-prefs/", StringComparison.Ordinal));
+		_silo.Hold = null;
+		Assert.Equal("ja", (await _client.GetAudioPrefAsync(show)).Pref!.Language); // kept: still one read
+		Assert.Single(_silo.Paths, x => x.StartsWith("GET /api/v2/audio-prefs/", StringComparison.Ordinal));
+	}
+
+	[Fact]
+	public async Task AudioPref_ALanguageSiloWouldRefuse_IsWrittenAsNone_AndTheSignatureKeepsIt()
+	{
+		// Nixie 1.14 (1.13's known issue, BH-113 m4): Silo's audio_language takes an ISO 639 code or a BCP 47 tag only (422 otherwise)
+		var show = ItemId("series-tvdb-2");
+		Answers(new() { ["PUT /api/v2/audio-prefs/series-tvdb-2"] = new(204) });
+		foreach (var (language, sent) in new[] { ("eng,jpn", ""), ("English", ""), ("jap/eng", ""), ("pt-BR", "pt-BR"), ("jpn", "jpn"), (" ja ", "ja"), ("", "") })
+		{
+			var before = _silo.Sent.Count;
+			Assert.True(await _client.SetAudioPrefAsync(show, new SiloAudioPref(language, 1, new SiloAudioTrack(language, "Japanese", "aac"))));
+			using var body = JsonDocument.Parse(_silo.Sent.Skip(before).Single(x => x.Method == "PUT").Body!);
+			Assert.Equal(sent, body.RootElement.GetProperty("audio_language").GetString());
+			Assert.Equal(language, body.RootElement.GetProperty("track_signature").GetProperty("language").GetString()); // as sent
+		}
 	}
 
 	private static (BridgeServerDispatcher Dispatcher, Mock<ISiloAudioPrefs> Prefs) AudioDispatcher()

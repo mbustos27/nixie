@@ -108,6 +108,33 @@ the server can't be reached. Jellyfin and Silo alike, unless an item says otherw
   what you watched comes first only where your profile puts Because you watched above the rows under it, and Silo's
   own rows take places of Home's Nixie rows.
 
+**Fixes**
+
+- **Not interested stays gone in See all.** A title you mark Not interested on a Silo row's See all, or on More like
+  this's See all, no longer comes back when you go Back to the grid. More like this's See all on Silo also leaves out
+  what you marked Not interested on Silo itself, and fills its place with other titles.
+- **Silo episodes start sooner.** An episode on Silo no longer waits up to 3 seconds for Silo to say which audio you
+  keep for the show before it starts. Nixie asks as soon as you press Play, waits only for what's left of those
+  3 seconds, and doesn't ask at all when the episode has one audio track.
+- **Next comes back when the episode list loads late.** If the show's episode list can't be read when an episode
+  starts, Nixie tries again a moment later while it plays, and Next and Up next work once it comes. If it still can't,
+  Next says "Couldn't load the next episode" instead of being greyed out with no reason.
+- **Next pressed right after an episode starts plays the next episode, even on a long show.** While Nixie is still
+  reading the show's episodes, pressing Next or Previous says "Loading the next episode…" and moves on as soon as
+  they're in, however long that takes. Before, on a show with many seasons, the press could wait 20 seconds and then
+  do nothing, and an audio or subtitle change made meanwhile waited behind it. On Silo, a show's seasons are now read
+  a few at a time, so the list comes sooner.
+- **A kept filter the library no longer has can be taken off.** When a genre, tag, year or rating you left on in a
+  library isn't in it anymore, the Filter menu still lists it, ticked, with a count of 0, so you can untick it alone
+  instead of clearing all your filters.
+- **An audio pick on Silo is kept even when the file names its language oddly.** When an episode's audio track was
+  tagged with a word ("English") or a list ("eng,jpn") instead of a language code, Silo refused the pick and the next
+  episode, or your other devices, didn't get it. Nixie now sends the language's code, or no language with the track's
+  own name and order, which Silo accepts.
+- **An empty Silo collection says it's empty, even when Silo stumbles.** A collection opened from a saved link is asked
+  of Silo twice when the first answer is empty. If that second answer failed, the page said "Couldn't load" instead of
+  showing the collection as empty. Now the empty answer stands.
+
 ## 1.13.1
 
 A hotfix: collections on a Silo server open with their titles again.

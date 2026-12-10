@@ -38,7 +38,9 @@ function UP-ScrollUpdates {
         $p = $null
         try { if ($last.TryGetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern, [ref]$p)) { $p.ScrollIntoView() } } catch {}
     }
-    if (-not (Find-Ui -Name 'Check now' -Type 'Button')) { [void][OffscreenUi]::ScrollPage($script:hwnd, $script:ui.Id, 100) }
+    # Nixie 1.14 (1.13's harness issue): Settings is given up to 3 s to settle before Check now is looked for; looked for at once,
+    # a page still laying out had no Check now yet, and the page was scrolled past the group (the 1.13 release's probe: 15/15)
+    if (-not (Wait-Ui -Name 'Check now' -Type 'Button' -Seconds 3)) { [void][OffscreenUi]::ScrollPage($script:hwnd, $script:ui.Id, 100) }
     Start-Sleep -Milliseconds 500
 }
 

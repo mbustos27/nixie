@@ -46,6 +46,12 @@ public sealed partial class SiloClient
 	/// <summary>The most episodes whose versions a season's skip reads (<see cref="GetSeasonEpisodeFiles"/>).</summary>
 	public const int SeasonFilesMost = 100;
 
+	/// <summary>
+	/// Nixie 1.14 (1.13's known issue: a long show's episodes, one season after another, outlasted the player's wait for them): how many
+	/// seasons a series' episodes are read at once (<see cref="GetSeriesEpisodes"/>), kept in play order.
+	/// </summary>
+	public const int SeasonsAtOnce = 3;
+
 	// the sort terms the reads ask, from SiloSorts (one term: Silo sorts by one): a library by name, as Jellyfin's SortName; a person's titles
 	// newest first, as Jellyfin's ProductionYear descending
 	private static readonly string ByName = SiloSorts.Term(ItemSortBy.SortName, descending: false)!;
@@ -484,9 +490,16 @@ public sealed partial class SiloClient
 
 				// 1.13.1: empty, with the source not known: the other source once (a Silo that answers another source's id empty, not 404)
 			}
-			catch (SiloException ex) when (ex.Status == 404 && (kind != sources[^1] || found is not null))
+			catch (Exception ex) when (ex is SiloException or JsonException
+				&& (found is not null || ex is SiloException { Status: 404 } && kind != sources[^1]))
 			{
-				// not a collection of this source: the next (the last one's 404 after an empty answer: that answer stands)
+				// not a collection of this source: the next. Nixie 1.14 (the review of 1.13.1): once a read came back empty, that answer
+				// stands whatever the other read throws (a 500, a timeout, a page that doesn't parse), never "Couldn't load"
+				if (found is not null && ex is not SiloException { Status: 404 })
+				{
+					_logger.LogInformation("[silo] a collection's other source didn't answer ({Status} {Code}); its empty answer stands",
+						(ex as SiloException)?.Status, (ex as SiloException)?.Code ?? ex.GetType().Name);
+				}
 			}
 		}
 
@@ -732,19 +745,25 @@ public sealed partial class SiloClient
 				return null;
 			}
 
+			// Nixie 1.14: a few seasons at once (SeasonsAtOnce), taken in order: a season that didn't come ends the list there
 			var all = new List<BaseItemDto>();
-			foreach (var season in seasons)
+			for (var at = 0; at < seasons.Count && all.Count < JellyfinClient.EpisodesMost; at += SeasonsAtOnce)
 			{
-				var episodes = await SeasonEpisodes(session, season.Id!.Value, seriesId, season.SeriesName);
-				if (episodes is null)
+				var batch = await Task.WhenAll(seasons.Skip(at).Take(SeasonsAtOnce).Select(season => SeasonEpisodes(session, season.Id!.Value, seriesId, season.SeriesName)));
+				var missing = Array.FindIndex(batch, x => x is null);
+				foreach (var episodes in missing < 0 ? batch : batch[..missing])
 				{
-					_logger.LogWarning("[silo] the episodes of a season didn't come; the {Count} read stand", all.Count);
-					break;
+					if (all.Count >= JellyfinClient.EpisodesMost)
+					{
+						break;
+					}
+
+					all.AddRange(episodes!);
 				}
 
-				all.AddRange(episodes);
-				if (all.Count >= JellyfinClient.EpisodesMost)
+				if (missing >= 0 && all.Count < JellyfinClient.EpisodesMost)
 				{
+					_logger.LogWarning("[silo] the episodes of a season didn't come; the {Count} read stand", all.Count);
 					break;
 				}
 			}

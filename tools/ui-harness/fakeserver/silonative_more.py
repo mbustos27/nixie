@@ -201,6 +201,10 @@ def _history(outer, h, method, route_, profile):
 TWO_LETTER = {"jpn": "ja", "eng": "en", "fre": "fr", "fra": "fr", "ger": "de", "deu": "de", "spa": "es", "ita": "it", "kor": "ko",
               "chi": "zh", "zho": "zh", "por": "pt", "rus": "ru"}
 
+# Silo's AudioPreferenceUpdate.audio_language (its OpenAPI): an ISO 639 code or a BCP 47 tag, blanks around it, or nothing
+_AUDIO_LANGUAGE = re.compile(r"\s*(?:[A-Za-z]{2,3}(?:[-_][0-9A-Za-z]{1,8})*|[XxIi](?:[-_][0-9A-Za-z]{1,8})+)?\s*")
+
+
 def _audio(outer, h, method, series_cid, profile):
     h.route = "native-audio-prefs"
     if sn._unknown_params(h, set()):
@@ -229,7 +233,11 @@ def _audio(outer, h, method, series_cid, profile):
     if signature is not None and (not isinstance(signature, dict)
                                   or set(signature) - {"language", "title", "embedded_title", "codec", "channels", "layout", "default"}):
         return sn.invalid(h, "body.track_signature", "invalid", "Not a track signature")
-    language = str(body.get("audio_language") or "")
+    language = body.get("audio_language")
+    if language is not None and (not isinstance(language, str) or not _AUDIO_LANGUAGE.fullmatch(language)):
+        # Silo's own pattern (Nixie 1.14, BH-113 m4: Silo answers 422 to "English" or "eng,jpn")
+        return sn.invalid(h, "body.audio_language", "pattern", "audio_language is not a language code")
+    language = (language or "").strip()
     language = TWO_LETTER.get(language.lower(), language)   # Silo keeps the two-letter form; the signature as sent (QA, 2026-12-09)
     pref = {"profile_id": profile or sn.PRIMARY, "series_id": series_cid, "audio_language": language,
             "audio_track_index": index, "updated_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")}

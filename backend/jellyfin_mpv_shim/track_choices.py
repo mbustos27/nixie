@@ -39,6 +39,7 @@ show's audio follows the profile"): `from_silo` and `to_silo` translate,
 import json
 import logging
 import os
+import re
 import threading
 import time
 
@@ -99,6 +100,48 @@ _TWO_LETTER = {
     "som": "so", "yor": "yo", "ibo": "ig", "hau": "ha", "mao": "mi",
     "mri": "mi", "yid": "yi", "ji": "yi",
 }
+
+
+#: 1.14 (1.13's known issue: Silo answered 422 to an audio language of
+#: "English" or "eng,jpn"): Silo's ``AudioPreferenceUpdate.audio_language``
+#: pattern (its OpenAPI): an ISO 639 code or a BCP 47 tag, or nothing.
+_SILO_LANGUAGE = re.compile(
+    r"(?:[A-Za-z]{2,3}(?:[-_][0-9A-Za-z]{1,8})*|[XxIi](?:[-_][0-9A-Za-z]{1,8})+)?")
+
+#: 1.14: a language's English name, as a stream's tag sometimes has it
+#: ("English", "Japanese"), to its two-letter code.
+_LANGUAGE_NAMES = {
+    "english": "en", "japanese": "ja", "french": "fr", "german": "de",
+    "spanish": "es", "castilian": "es", "italian": "it", "portuguese": "pt",
+    "russian": "ru", "chinese": "zh", "mandarin": "zh", "korean": "ko",
+    "dutch": "nl", "flemish": "nl", "swedish": "sv", "norwegian": "no",
+    "danish": "da", "finnish": "fi", "polish": "pl", "czech": "cs",
+    "slovak": "sk", "hungarian": "hu", "greek": "el", "turkish": "tr",
+    "arabic": "ar", "hebrew": "he", "hindi": "hi", "thai": "th",
+    "vietnamese": "vi", "indonesian": "id", "malay": "ms",
+    "ukrainian": "uk", "romanian": "ro", "bulgarian": "bg",
+    "croatian": "hr", "serbian": "sr", "slovenian": "sl", "estonian": "et",
+    "latvian": "lv", "lithuanian": "lt", "icelandic": "is", "persian": "fa",
+    "farsi": "fa", "tamil": "ta", "telugu": "te", "bengali": "bn",
+    "urdu": "ur", "tagalog": "tl", "filipino": "tl", "catalan": "ca",
+    "basque": "eu", "galician": "gl", "welsh": "cy", "irish": "ga",
+    "malayalam": "ml", "kannada": "kn", "marathi": "mr", "gujarati": "gu",
+    "punjabi": "pa", "afrikaans": "af", "swahili": "sw", "latin": "la",
+}
+
+
+def silo_language(tag):
+    """1.14: ``tag`` as Silo's ``audio_language`` takes it: the tag itself
+    when it is a language code ("eng", "pt-BR"), a language's English name as
+    its two-letter code ("English" is "en"), else "" (a list such as
+    "eng,jpn", a word nothing maps, "und"): no language, the tag kept in the
+    signature, which `rank` matches."""
+    text = _text(tag)
+    if text is None or text.lower() == "und":
+        return ""
+    if _SILO_LANGUAGE.fullmatch(text):
+        return text
+    return _LANGUAGE_NAMES.get(text.split("(", 1)[0].strip().lower(), "")
 
 
 def language_key(value):
@@ -600,8 +643,24 @@ def _remembers():
 
 # -- 1.13 silo2 (#3): a show's audio kept on Silo too -----------------------
 
-#: How long a play's first item waits for Silo's kept audio of its show (s).
+#: How long a play's first item waits for Silo's kept audio of its show (s),
+#: counted from the ``play``'s arrival (1.14).
 SILO_AUDIO_WAIT = 3.0
+
+#: 1.14: the least a play waits for it, however late its start: the UI's
+#: answer of a read it began with the play is a round trip.
+SILO_AUDIO_LEAST = 0.25
+
+
+def audio_count(source):
+    """1.14: how many audio streams a media source lists; None when it lists
+    no streams at all (not known before the negotiation)."""
+    streams = (source or {}).get("MediaStreams") if isinstance(
+        source, dict) else None
+    if not isinstance(streams, list) or not streams:
+        return None
+    return sum(1 for s in streams
+               if isinstance(s, dict) and s.get("Type") == "Audio")
 
 
 def remembers_audio():
@@ -649,7 +708,8 @@ def to_silo(described):
             signature[key] = text
     rel = described.get("rel")
     return {
-        "audioLanguage": signature.get("language", ""),
+        # 1.14: a language Silo takes, or none (the tag stays in the signature)
+        "audioLanguage": silo_language(signature.get("language")),
         "audioTrackIndex": rel if isinstance(rel, int)
         and not isinstance(rel, bool) and rel >= 0 else -1,
         "trackSignature": signature,

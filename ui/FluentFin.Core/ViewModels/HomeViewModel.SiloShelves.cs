@@ -97,7 +97,10 @@ public partial class HomeViewModel
 
 	/// <summary>The row's See all: every card of Silo's list (its one page), as a grid.</summary>
 	public ItemGridRequest SiloRowSeeAllRequest(SiloHomeRowViewModel row) =>
-		new(row.Title, [.. (_siloShelves.TryGetValue(row.Kind, out var all) ? all : row.Items.Select(x => x.Dto)).Select(BaseItemViewModel.FromDto)]);
+		new(row.Title, [.. (_siloShelves.TryGetValue(row.Kind, out var all) ? all : row.Items.Select(x => x.Dto)).Select(BaseItemViewModel.FromDto)])
+		{
+			Shows = x => !SiloShelves.MarkedNotInterested(JellyfinClient, x.Dto), // 1.14: one marked Not interested on the grid stays gone on Back
+		};
 
 	private void ShowSiloRows(IReadOnlyList<HomeSnapshotSiloRow> rows, IReadOnlyList<HomeRowKey> hidden, IReadOnlyList<SiloSectionSetting>? sections = null)
 	{
