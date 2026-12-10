@@ -1,11 +1,12 @@
 <!--
     Nixie's installer texts: ours for the welcome page, and WiX's own strings (all marked overridable) reworded
-    for the progress and finish pages. Short and friendly; no licence step (the GPL needs no acceptance).
+    for the progress and finish pages. Short and friendly; no license step (the GPL needs no acceptance). 1.13: the
+    welcome text shortened so its last line, the address, fits the page (it was cut off after "github.co").
 -->
 <WixLocalization Culture="en-US" xmlns="http://wixtoolset.org/schemas/v4/wxl">
     <String Id="NixieWelcomeTitle" Value="Nixie Setup" />
     <String Id="NixieWelcomeHeading" Value="Welcome to Nixie" />
-    <String Id="NixieWelcomeText" Value="Nixie plays your Jellyfin library with the mpv player. It was called Seaglass, and it replaces Seaglass if you have it; your sign-ins and settings come along.&#xD;&#xA;&#xD;&#xA;It installs for you only, with no administrator prompt, in your own Programs folder. Your settings and data stay in their own folder, and uninstalling keeps them.&#xD;&#xA;&#xD;&#xA;Nixie is free software under the GNU General Public License. There is nothing to accept; the licence and the source are at github.com/mbustos27/nixie." />
+    <String Id="NixieWelcomeText" Value="Nixie plays Jellyfin and Silo libraries with the mpv player. Formerly Seaglass, it replaces Seaglass if you have it, keeping your sign-ins and settings.&#xD;&#xA;&#xD;&#xA;It installs for you only, in your own Programs folder, with no administrator prompt. Uninstalling keeps your settings.&#xD;&#xA;&#xD;&#xA;Nixie is free software under the GNU GPL, with nothing to accept. The license and the source:&#xD;&#xA;github.com/mbustos27/nixie" />
     <String Id="NixieInstallButton" Value="&amp;Install" />
     <String Id="ExitDialogTitle" Value="{\WixUI_Font_Bigger}Nixie is ready" />
     <String Id="ExitDialogDescription" Value="Click Finish to close this window." />

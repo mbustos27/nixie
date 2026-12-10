@@ -11,6 +11,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:lc="using:FluentFin.Controls"
     xmlns:media="using:CommunityToolkit.WinUI.Media"
+    xmlns:services="using:FluentFin.Services"
     xmlns:ui="using:CommunityToolkit.WinUI"
     IsTabStop="True"
     UseSystemFocusVisuals="False">
@@ -111,6 +112,7 @@
             <!--  the play glyph on focus and hover: a dark rounded square with a light edge (decorative: the still itself plays)  -->
             <Border
                 x:Name="PlayGlyph"
+                services:PaletteTheme.FollowsDark="True"
                 RequestedTheme="Dark"
                 Width="56"
                 Height="56"

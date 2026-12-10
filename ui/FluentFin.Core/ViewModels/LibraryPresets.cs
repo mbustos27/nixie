@@ -20,6 +20,9 @@ public enum LibraryPresetKind
 
 	/// <summary>A Nixie collection in this library (the collections stream's): its own titles.</summary>
 	Collection,
+
+	/// <summary>Nixie 1.13 (D2): For you's rows instead of the grid (a Movies or Shows library; a second click: the grid as it was).</summary>
+	ForYou,
 }
 
 /// <summary>A Nixie collection's titles in this library, as a filter: its id, the words its applied-filter chip shows, its titles.</summary>
@@ -54,8 +57,16 @@ public sealed record LibraryPreset(string Id, string Label, string Name, Library
 
 	public static LibraryPreset RecentlyAdded { get; } = new("recent", "Recently added", "Recently added, newest first", LibraryPresetKind.RecentlyAdded, new() { RecentlyAdded = true });
 
+	/// <summary>Nixie 1.13 (D2): For you, beside All in a Movies or Shows library (<see cref="LibraryModes.Offers"/>).</summary>
+	public static LibraryPreset ForYou { get; } = new("foryou", "For you", "For you, rows of this library", LibraryPresetKind.ForYou, new());
+
 	/// <summary>The four every library has, in the strip's order.</summary>
 	public static IReadOnlyList<LibraryPreset> Builtin { get; } = [All, Unwatched, Favorites, RecentlyAdded];
+
+	/// <summary>Nixie 1.13 (D2): the strip's entries: For you right after All where the library offers it, then the rest.</summary>
+	public static IReadOnlyList<LibraryPreset> WithForYou(IReadOnlyList<LibraryPreset> presets, bool offered) =>
+		!offered || presets.Any(p => p.Kind == LibraryPresetKind.ForYou) ? presets
+		: [.. presets.Take(1), ForYou, .. presets.Skip(1)];
 
 	/// <summary>A Nixie collection as a preset ("Heist", "The 1990s"): its titles in this library.</summary>
 	public static LibraryPreset ForCollection(string id, string label, IReadOnlySet<Guid> items, string? name = null) =>
@@ -101,7 +112,8 @@ public sealed record LibrarySavedFilter(
 	IReadOnlyList<string> Tags,
 	string? PresetId,
 	ItemSortBy SortBy,
-	SortOrder Order);
+	SortOrder Order,
+	string? Genre = null); // Nixie 1.14 (the review of foryou's Minor 3): a genre page's genre, which every title has (SavedFilter.Genre)
 
 /// <summary>
 /// 1.6 colpage: where "Save as collection" saves. A stub until the collections stream's <c>SmartCollectionStore.SaveFilter(name,
@@ -119,6 +131,7 @@ public static class LibraryPresets
 	/// <summary>Whether <paramref name="preset"/> is lit for this filter and sort.</summary>
 	public static bool IsOn(LibraryPreset preset, LibraryFilter filter, bool recentSort) => preset.Kind switch
 	{
+		LibraryPresetKind.ForYou => false, // (lit by the view: IsOn's other form)
 		LibraryPresetKind.All => LibraryBrowse.ActiveFilters(filter) == 0 && filter.Preset is null && !recentSort,
 		LibraryPresetKind.Unwatched => filter.Unwatched,
 		LibraryPresetKind.Favorites => filter.Favorites,
@@ -126,6 +139,10 @@ public static class LibraryPresets
 		LibraryPresetKind.Collection => filter.Preset is { } on && on.Id == preset.Filter.Items?.Id,
 		_ => false,
 	};
+
+	/// <summary>Nixie 1.13 (D2): lit in this view: under For you, For you alone (the grid's entries describe the grid, not shown).</summary>
+	public static bool IsOn(LibraryPreset preset, LibraryFilter filter, bool recentSort, bool forYou) =>
+		forYou ? preset.Kind == LibraryPresetKind.ForYou : IsOn(preset, filter, recentSort);
 
 	/// <summary>What Narrator hears: "All titles, 320", "Unwatched, 223 titles", the preset's own name otherwise.</summary>
 	public static string NameOf(LibraryPreset preset, int total, int unwatched) => preset.Kind switch

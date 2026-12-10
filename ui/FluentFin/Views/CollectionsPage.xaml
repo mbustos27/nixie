@@ -245,6 +245,17 @@
                                     Foreground="{ThemeResource GlassTextSecondaryBrush}"
                                     Text="{x:Bind local:CollectionsPage.Kicker(Heading)}" />
                             </StackPanel>
+                            <!--  Nixie 1.13 (clear): one line on what Made by Nixie is made from (CollectionsRow.Source)  -->
+                            <TextBlock
+                                x:Name="MadeByNixieSource"
+                                Margin="0,-4,0,0"
+                                Foreground="{ThemeResource GlassTextSecondaryBrush}"
+                                Style="{StaticResource CaptionTextBlockStyle}"
+                                Text="{x:Bind Source, Mode=OneWay}"
+                                TextWrapping="Wrap"
+                                Visibility="{x:Bind HasSource, Mode=OneWay}" />
+                            <!--  Nixie 1.13 (clear): the trending rows offered under Made by Nixie, where they would show (TrendingOfferCard)  -->
+                            <lc:TrendingOfferCard x:Name="TrendingOffer" x:Load="{x:Bind OffersTrending, Mode=OneWay}" />
                             <lc:ShelfRow
                                 HasSeeAll="{x:Bind HasSeeAll}"
                                 Header="{x:Bind Title}"

@@ -49,7 +49,7 @@ public sealed partial class EditorialHomePage : Page
 	public EditorialHomePage()
 	{
 		InitializeComponent();
-		_noticeSlot = new HomeNoticeSlot(NoticePanel, UndoButton, NoticeCloseButton, Undo);
+		_noticeSlot = new HomeNoticeSlot(NoticePanel, UndoButton, NoticeCloseButton, Undo, HideNoticesButton, () => ViewModel.HideRemovedNotices()); // 1.13 (clear): its kind off
 		// Nixie 1.7.5: kept whole by the frame for Back (its rows, its scroll, the card left from, at once); a new visit makes it anew
 		// (NavigationService.KeptWhole)
 		NavigationCacheMode = Microsoft.UI.Xaml.Navigation.NavigationCacheMode.Enabled;
@@ -99,6 +99,10 @@ public sealed partial class EditorialHomePage : Page
 		HeroTile.SizeChanged += (_, _) => FitHeroWords(); // (its width wraps the words; a narrow window makes it lower)
 		// Nixie 1.12.3 (rows, step 5): the hero tile is Home's hero (HeroKeys): whole when the keyboard reaches it, Down to the genres
 		HeroKeys.Attach(HeroTile, HeroDown.Nearest);
+		// Nixie 1.14 (integration): Up next beside it too, as Drive-in's sign: whole when the keyboard reaches it (Up from the lead
+		// row, 1.13 D1, can land on its lines, which WinUI's animated scroll, cut short by the next key, left off screen), and Down
+		// goes line by line, then from the last to the nearest card of the row below
+		HeroKeys.Attach(UpNextPanel, HeroDown.WithinFirst);
 		SizeChanged += (_, e) => Layout(e.NewSize.Width);
 		// Nixie 1.4.0 (bug hunt m6): the view model outlives the page ("Choose a look" hands it to the new theme's Home): listen
 		// only while shown. Subscribed in the constructor, the old page kept listening, and its notice timer closed the new
@@ -246,8 +250,11 @@ public sealed partial class EditorialHomePage : Page
 		}
 
 		var nextUp = !_heroIsResume && (_heroInContinue || ViewModel.NextUpItems.Any(x => x.Dto.Id == dto.Id));
-		TonightText.Text = _heroIsResume ? "TONIGHT" : nextUp ? "UP NEXT" : "NEW";
-		HeroKicker.Text = EditorialHome.Kicker(dto, _heroIsResume, nextUp).ToUpperInvariant();
+		// 1.13 (D1): Home's top pick (the hero tile when nothing is to resume) says why: "FOR YOU", "MADE BY NIXIE · MORE LIKE HEAT"
+		var pick = _heroInContinue ? null : ViewModel.Hero.FirstOrDefault(x => x.IsPick && x.Dto.Id == dto.Id);
+		TonightText.Text = _heroIsResume ? "TONIGHT" : nextUp ? "UP NEXT" : pick is not null ? "FOR YOU" : "NEW";
+		HeroKicker.Text = (pick is not null ? HeroSlides.PickLine(pick.Reason!) : EditorialHome.Kicker(dto, _heroIsResume, nextUp)).ToUpperInvariant();
+		Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(HeroKicker, pick is not null ? HeroSlides.PickLine(pick.Reason!) : "");
 		HeroTitle.Text = EditorialCards.Title(dto);
 		HeroMetaRun.Text = dto.Type == BaseItemDto_Type.Episode
 			? string.Join(" · ", new[] { ItemLabels.EpisodeTitle(dto), EditorialHome.HeroMeta(new BaseItemDto { OfficialRating = dto.OfficialRating, RunTimeTicks = dto.RunTimeTicks }) }.Where(x => x.Length > 0))
@@ -556,13 +563,7 @@ public sealed partial class EditorialHomePage : Page
 	private void UpNextSeeAll_Click(object sender, RoutedEventArgs e) =>
 		App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<ItemGridViewModel>(ViewModel.UpNextSeeAllRequest()); // Nixie 1.13 (F5): past the rows' 12 and 24 (each title once)
 
-	private void RecentSeeAll(object sender, EventArgs e)
-	{
-		if (sender is EditorialShelf { Tag: { } library })
-		{
-			App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<LibraryViewModel>(library);
-		}
-	}
+	private void RecentSeeAll(object sender, EventArgs e) => FluentFin.Views.HomePage.OpenRecentSeeAll(ViewModel, sender); // 1.13 (D1): New films and New shows too
 
 	// 1.12 (Silo extras, B6): the watchlist row's See all: every title of it read, as a grid
 	// 1.13 (silo2, #2/#7): a Silo row's See all: every card of Silo's list, as a grid

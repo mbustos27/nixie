@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+    Nixie 1.13 (clear): the trending rows offered where they would show, under the Collections page's Made by Nixie heading, while
+    neither Trakt nor TMDb trending is on (Core\Outside\TrendingOffer): a click per source is the yes, after the card says what is
+    sent; TMDb with no key in this copy opens the token field here. The X closes it for good.
+-->
+<UserControl
+    x:Class="FluentFin.Controls.TrendingOfferCard"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:outside="using:FluentFin.Core.Outside">
+
+    <InfoBar
+        x:Name="TrendingOfferBar"
+        AutomationProperties.Name="Trending rows"
+        CloseButtonClick="OnTrendingOfferClose"
+        CornerRadius="{StaticResource GlassCardCornerRadius}"
+        IsClosable="True"
+        IsOpen="{x:Bind Offer.IsShown, Mode=OneWay}"
+        Message="{x:Bind outside:TrendingOffer.Message}"
+        Severity="Informational"
+        Title="{x:Bind outside:TrendingOffer.Title}">
+        <StackPanel Margin="0,0,0,12" Spacing="8">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button
+                    x:Name="TrendingOfferTraktButton"
+                    Command="{x:Bind Offer.TurnOnTraktCommand}"
+                    Content="{x:Bind outside:TrendingOffer.TraktText}"
+                    Style="{StaticResource NixieButtonStyle}"
+                    Visibility="{x:Bind Offer.CanTurnOnTrakt, Mode=OneWay}" />
+                <Button
+                    x:Name="TrendingOfferTmdbButton"
+                    Command="{x:Bind Offer.TurnOnTmdbCommand}"
+                    Content="{x:Bind outside:TrendingOffer.TmdbText}"
+                    Style="{StaticResource NixieButtonStyle}" />
+            </StackPanel>
+            <StackPanel x:Name="TrendingOfferToken" Spacing="6" Visibility="{x:Bind Offer.ShowsToken, Mode=OneWay}">
+                <TextBlock
+                    Foreground="{ThemeResource GlassTextSecondaryBrush}"
+                    Style="{StaticResource CaptionTextBlockStyle}"
+                    Text="{x:Bind Offer.Trending.TokenDescription, Mode=OneWay}"
+                    TextWrapping="Wrap" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <PasswordBox
+                        x:Name="TrendingOfferTokenBox"
+                        Width="240"
+                        AutomationProperties.Name="TMDb API Read Access Token"
+                        Password="{x:Bind Offer.Trending.TokenEntry, Mode=TwoWay}"
+                        PlaceholderText="Paste your token" />
+                    <Button
+                        x:Name="TrendingOfferSaveButton"
+                        Command="{x:Bind Offer.SaveTokenAndTurnOnCommand}"
+                        Content="{x:Bind outside:TrendingOffer.SaveText}"
+                        Style="{StaticResource NixieButtonStyle}" />
+                </StackPanel>
+                <TextBlock
+                    AutomationProperties.LiveSetting="Polite"
+                    Foreground="{ThemeResource GlassTextSecondaryBrush}"
+                    Style="{StaticResource CaptionTextBlockStyle}"
+                    Text="{x:Bind Offer.Trending.TokenMessage, Mode=OneWay}"
+                    TextWrapping="Wrap" />
+            </StackPanel>
+        </StackPanel>
+    </InfoBar>
+</UserControl>

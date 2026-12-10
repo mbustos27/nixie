@@ -171,7 +171,7 @@
             Id       = 'updates-start-check'
             Class    = 7
             Owner    = 'g4'
-            What     = 'with Check for updates on, the start check asks the fake feed (never GitHub) with a User-Agent, the notice names the newer version with its action and Dismiss, and Settings'' Check now says the same'
+            What     = 'with Check for updates on, the start check asks the fake feed (never GitHub) with a User-Agent, the notice names the newer version with its action, Remind me tomorrow and Skip this version (1.13), Settings'' Check now says the same, and Remind me tomorrow takes the notice away'
             Kind     = 'then'
             Then     = 'tools\ui-harness\offscreen\then-update.ps1'
             Steps    = 'home'

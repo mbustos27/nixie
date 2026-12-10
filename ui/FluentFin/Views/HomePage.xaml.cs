@@ -29,7 +29,7 @@ public sealed partial class HomePage : Page
 		// Nixie 1.7.5: kept whole by the frame for Back (its rows, its scroll, the card left from, at once); a new visit makes it anew
 		// (NavigationService.KeptWhole)
 		NavigationCacheMode = Microsoft.UI.Xaml.Navigation.NavigationCacheMode.Enabled;
-		_noticeSlot = new FluentFin.Controls.HomeNoticeSlot(NoticePanel, UndoButton, NoticeCloseButton, Undo);
+		_noticeSlot = new FluentFin.Controls.HomeNoticeSlot(NoticePanel, UndoButton, NoticeCloseButton, Undo, HideNoticesButton, () => ViewModel.HideRemovedNotices()); // 1.13 (clear): its kind off
 		ShowNotice(ViewModel.Notice);
 
 		_noticeTimer = DispatcherQueue.CreateTimer();
@@ -370,11 +370,35 @@ public sealed partial class HomePage : Page
 	private void NextUpSeeAll(object sender, EventArgs e) =>
 		App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<ItemGridViewModel>(ViewModel.NextUpSeeAllRequest()); // Nixie 1.13 (F5): past the row's 24
 
-	private void RecentSeeAll(object sender, EventArgs e)
+	private void RecentSeeAll(object sender, EventArgs e) => OpenRecentSeeAll(ViewModel, sender);
+
+	/// <summary>
+	/// A "New" row's See all, in every theme (its row's Tag is the record it's kept under): a library's row opens its page; 1.13 (D1) "New
+	/// films" and "New shows" open their one library's page, or every card they read as a grid when they're of several.
+	/// </summary>
+	internal static async void OpenRecentSeeAll(HomeViewModel viewModel, object sender)
 	{
-		if (sender is FluentFin.Controls.ShelfRow { Tag: { } library })
+		if (sender is not Microsoft.UI.Xaml.FrameworkElement { Tag: Jellyfin.Sdk.Generated.Models.BaseItemDto key })
 		{
-			App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<LibraryViewModel>(library);
+			return;
+		}
+
+		try
+		{
+			var navigation = App.GetService<FluentFin.Contracts.Services.INavigationService>();
+			switch (await viewModel.RecentSeeAllTarget(key))
+			{
+				case ItemGridRequest grid:
+					navigation.NavigateTo<ItemGridViewModel>(grid);
+					break;
+				case Jellyfin.Sdk.Generated.Models.BaseItemDto library:
+					navigation.NavigateTo<LibraryViewModel>(library);
+					break;
+			}
+		}
+		catch (Exception)
+		{
+			// the views couldn't be read: nothing opens (the row stays as it is)
 		}
 	}
 

@@ -1030,6 +1030,9 @@ class Library:
                 "documentary": {"id": found["documentary"]["Id"], "name": found["documentary"]["Name"],
                                 "library": self.items[found["documentary"]["view"]]["Name"]} if "documentary" in found else None,
                 "views": [self.items[v]["Name"] for v in self.views],
+                # Nixie 1.13 (D1): each view's kind (Home's "New films" and "New shows" are of the film and show libraries;
+                # another kind keeps its own "New in" row)
+                "view_kinds": {self.items[v]["Name"]: self.items[v]["collection"] for v in self.views},
                 # UXCAP: the collections (FAKESERVER_COLLECTIONS) and the big library (FAKESERVER_BIG_LIBRARY), when on
                 "collections": [{"id": b, "name": self.items[b]["Name"], "count": len(self.children[b]),
                                  "first": self.items[self.children[b][0]]["Name"]}
@@ -1605,19 +1608,26 @@ class Library:
         rows.sort(key=lambda r: r[0], reverse=True)
         return {"Items": [self.dto(e) for _, e in rows[start:start + limit]], "TotalRecordCount": len(rows), "StartIndex": start}
 
-    def latest(self, parent, limit=16):
+    def latest(self, parent, limit=16, fields=()):
+        # Nixie 1.14 (the review of D1, Major 1): as Jellyfin, a show with new episodes comes as its series, ordered by its newest
+        # episode's date added, and says that date (DateLastMediaAdded) only when the request's fields ask for it
         view = self.get(parent)
         if not view or view["kind"] != "view":
             return []
         kids = [self.items[c] for c in self.children[view["Id"]]]
-        if view["collection"] == "tvshows":
-            def newest(s):
-                eps = self.episodes_of(s["Id"])
-                return max((e["created"] for e in eps), default=s["created"])
-            kids.sort(key=newest, reverse=True)
-        else:
-            kids.sort(key=lambda i: i["created"], reverse=True)
-        return [self.dto(i) for i in kids[:limit]]
+
+        def newest(s):
+            eps = self.episodes_of(s["Id"]) if s["kind"] == "series" else []
+            return max((e["created"] for e in eps), default=s["created"])
+        kids.sort(key=newest, reverse=True)
+        asked = {f.lower() for f in fields}
+        out = []
+        for i in kids[:limit]:
+            d = smartdata.with_fields(self, self.dto(i), i, asked)   # 1.14 (Minor 3): ProviderIds only when asked
+            if i["kind"] == "series" and "datelastmediaadded" in asked:
+                d["DateLastMediaAdded"] = iso(newest(i))
+            out.append(d)
+        return out
 
     def similar(self, item_id, limit=12):
         item = self.get(item_id)

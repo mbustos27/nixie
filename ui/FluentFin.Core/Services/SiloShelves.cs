@@ -227,6 +227,15 @@ public static class SiloShelves
 		_ => null,
 	};
 
+	/// <summary>
+	/// Nixie 1.14 (1.13's known issue): whether a film or show is marked Not interested now: the card's own mark on a native sign-in (Silo's), or
+	/// the title menu's (the library index's, every copy). A See all grid leaves it out each time it opens, so a title marked there doesn't come
+	/// back on Back. Never on a Jellyfin server.
+	/// </summary>
+	public static bool MarkedNotInterested(IJellyfinClient? client, BaseItemDto? item) =>
+		item?.Id is { } id && item.Type is BaseItemDto_Type.Movie or BaseItemDto_Type.Series
+		&& (Of(client)?.MarkedNotInterested(id) == true || SmartCollections.SiloNotInterested.App?.StateOf(id, item.Type) == true);
+
 	/// <summary>The rows Home shows of Silo's, in Home's own order (the profile's layout may hide or reorder them).</summary>
 	public static IReadOnlyList<SiloShelfKind> HomeKinds { get; } = [SiloShelfKind.WatchTonight, SiloShelfKind.Favorites, SiloShelfKind.Popular, SiloShelfKind.RecentlyAdded];
 

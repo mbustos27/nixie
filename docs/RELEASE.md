@@ -72,9 +72,9 @@ compiler server is left running.
 
 `installer\Nixie.wxs` and `installer\NixieUI.wxs` (WiX 5, with `WixToolset.UI.wixext` 5.0.2, a build-time NuGet
 package the build keeps in `dist\.work\wix-ext`; nothing of it is in the installed app) make a per-user MSI with a welcome
-page (Install / Cancel, no licence to accept: it says where the GPL and the source are), the progress page and a finish page
+page (Install / Cancel, no license to accept: it says where the GPL and the source are), the progress page and a finish page
 with "Launch Nixie" ticked; `installer\Nixie.en-us.wxl` has the texts and `installer\make-installer-art.ps1` draws
-the banner and the side picture (System.Drawing: a dusk panel with the icon's nixie tube). Settings > Apps shows the publisher "Nixie"
+the banner and the side picture (System.Drawing: the charcoal panels `tools/icons/make_icons.py` makes, with the tube and its glow, on a white page). Settings > Apps shows the publisher "Nixie"
 (the name of the program: there is no company), the version, the icon, the website (the repository), help (Issues),
 update info (Releases) and a one-line comment. Every shipped .exe has company, product, description and copyright
 (`Nixie.exe` from FluentFin.csproj, the launcher from `build-release.ps1`, the backend from the PyInstaller spec;
@@ -184,7 +184,8 @@ checks the dry runs and the refusals.
   starting.
 - **Leg 2, the new flow:** this release's Restart to update, driven by `Nixie.exe --install-update <msi>` (no clicks),
   to the test build: Nixie closes, the launcher's helper installs quietly (`msiexec /passive`, logged to
-  `Updates\install.log`) and opens Nixie again, without the switch. A release package takes the switch only with the
+  `Updates\install.log`; since 1.14 the try before is kept first as `Updates\install-previous.log`, so a failed first
+  try is still readable after a retry) and opens Nixie again, without the switch. A release package takes the switch only with the
   test's marker: `NIXIE_UPGRADE_TEST` naming the `.nixie-upgrade-test` file the host script writes beside the test build
   (BH-150-m6); without it the switch is refused and logged.
 - **Leg 3, the previous release's own Restart to update (from 1.5.1):** the test build uninstalled (`msiexec /x`), the

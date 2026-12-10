@@ -82,16 +82,23 @@ public sealed class AccentPalette
 	public Rgb Selection { get; private init; }
 
 	/// <summary>The background this side's contrast is checked against (relative luminance).</summary>
-	public double Background => Light ? LightBackground : DarkBackground;
+	public double Background { get; private init; }
 
 	/// <summary>The palette of <paramref name="swatch"/> for the light or the dark side.</summary>
-	public static AccentPalette Build(Rgb swatch, bool light)
+	public static AccentPalette Build(Rgb swatch, bool light) => Build(swatch, light, DarkBackground, LightBackground);
+
+	/// <summary>
+	/// 1.14: the palette of <paramref name="swatch"/> checked against the backgrounds a theme's palette gives
+	/// (<see cref="ThemePalette.AccentBackground"/>; for the theme's own palette exactly <see cref="DarkBackground"/> and
+	/// <see cref="LightBackground"/>, so this is <see cref="Build(Rgb, bool)"/>).
+	/// </summary>
+	public static AccentPalette Build(Rgb swatch, bool light, double darkBackground, double lightBackground)
 	{
 		var (l0, c0, h0) = Lch(swatch);
 
 		// the dark side: the fill lightened to 3:1 on the dark glass, the text to 4.5:1, at least a step above the fill
-		var darkFill = Toward(swatch, lighter: true, c => Contrast(c, DarkBackground) >= FillContrast);
-		var darkText = Toward(At(Lch(darkFill).L + Step, c0, h0), lighter: true, c => Contrast(c, DarkBackground) >= TextContrast);
+		var darkFill = Toward(swatch, lighter: true, c => Contrast(c, darkBackground) >= FillContrast);
+		var darkText = Toward(At(Lch(darkFill).L + Step, c0, h0), lighter: true, c => Contrast(c, darkBackground) >= TextContrast);
 		// on artwork: the dark side's text color, on both sides, lightened until it also stands out from its track
 		var onImage = Toward(darkText, lighter: true, c => Contrast(c, ImageTrack) >= FillContrast);
 		var selection = Toward(swatch, lighter: false, c => Contrast(White, c) >= TextContrast);
@@ -102,6 +109,7 @@ public sealed class AccentPalette
 			{
 				Swatch = swatch,
 				Light = false,
+				Background = darkBackground,
 				Base = swatch,
 				Light1 = Between(swatch, darkFill, l0, fillL, c0, h0),
 				Light2 = darkFill,
@@ -119,12 +127,13 @@ public sealed class AccentPalette
 		}
 
 		// the light side: the fill is the text color, darkened to 4.5:1 on the pale glass (white on it then passes too)
-		var lightFill = Toward(swatch, lighter: false, c => Contrast(c, LightBackground) >= TextContrast);
+		var lightFill = Toward(swatch, lighter: false, c => Contrast(c, lightBackground) >= TextContrast);
 		var d1 = Lch(lightFill).L;
 		return new AccentPalette
 		{
 			Swatch = swatch,
 			Light = true,
+			Background = lightBackground,
 			Base = swatch,
 			Light1 = At(l0 + Step, c0, h0),
 			Light2 = At(l0 + 2 * Step, c0, h0),

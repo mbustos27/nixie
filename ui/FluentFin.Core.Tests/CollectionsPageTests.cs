@@ -119,6 +119,11 @@ public sealed class CollectionsPageTests : IDisposable
 		// a playlist keeps its name: people name those themselves
 		Assert.Equal("[HUB] Mine", vm.Rows[1].Tiles[0].Title);
 		Assert.Equal("Made by Nixie", vm.Rows[2].Heading);
+		// 1.13 (clear): the heading's row says what Made by Nixie is made from (no outside list here); the other rows say nothing
+		Assert.Equal(("Made on this PC from the server's libraries. Picks move on with the week and what you watch; one pinned with Favorite stays in Saved.", true),
+			(vm.Rows[2].Source, vm.Rows[2].HasSource));
+		Assert.All(vm.Rows.Where(r => r != vm.Rows[2]), r => Assert.False(r.HasSource || r.OffersTrending));
+		Assert.True(vm.Rows[2].OffersTrending); // and its trending offer, under the heading (TrendingOfferCard)
 		var matrix = Assert.Single(vm.Rows[3].Tiles);
 		Assert.True(matrix.IsNixie);
 		Assert.Equal("The Matrix, made by Nixie, franchise, 3 films", matrix.AutomationName);

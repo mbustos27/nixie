@@ -55,6 +55,17 @@ public sealed partial class CinematicLibraryPage : Page
 				case nameof(LibraryViewModel.Presets): // 1.6 colpage
 					ShowTabs();
 					break;
+				case nameof(LibraryViewModel.IsForYou): // Nixie 1.13 (D2): the stage shows For you's title, open; no A to Z row
+					LetterRow.MinHeight = ViewModel.IsForYou ? 0 : 32;
+					// the grid folds it (scrolled); under For you the grid isn't shown, and back at All its place folds it again
+					if ((!ViewModel.IsForYou && GridScroller.VerticalOffset > 40) != _band)
+					{
+						_band = !_band;
+						Layout();
+					}
+
+					QueueStage();
+					break;
 				case nameof(LibraryViewModel.Density) or nameof(LibraryViewModel.Layout) or nameof(LibraryViewModel.Art):
 					_narrow = null;
 					Layout();
@@ -122,6 +133,9 @@ public sealed partial class CinematicLibraryPage : Page
 		SizeChanged += (_, _) => Layout();
 		Stage.WordsSizeChanged += (_, _) => Layout();
 		ShowTabs();
+		// Nixie 1.13 (D2): under For you the stage shows the title the keyboard (or the pointer) is on in its rows, else the first
+		ForYou.CurrentChanged += (_, _) => QueueStage();
+		LetterRow.MinHeight = ViewModel.IsForYou ? 0 : 32;
 		// Nixie 1.12.2 (the Cinematic bug hunt's F8): the D-pad (and the arrows) reach the header line: the sections, Sort, Filter, View
 		LibraryRoot.AddHandler(KeyDownEvent, new Microsoft.UI.Xaml.Input.KeyEventHandler(LibraryRoot_KeyDown), false);
 		SectionTabs.AddHandler(PreviewKeyDownEvent, new Microsoft.UI.Xaml.Input.KeyEventHandler(HeaderLine_PreviewKeyDown), false);
@@ -269,6 +283,7 @@ public sealed partial class CinematicLibraryPage : Page
 			HeaderLine.Margin = new Thickness(side, 0, side, 10);
 			AppliedFilters.Margin = new Thickness(side, 0, side, 10);
 			LetterRow.Margin = new Thickness(side, 0, side, 6);
+			ForYou.ContentPadding = new Thickness(side, 0, side, 32); // Nixie 1.13 (D2)
 			ShowGrid(narrow, side);
 		}
 	}
@@ -393,6 +408,21 @@ public sealed partial class CinematicLibraryPage : Page
 
 	private void RefreshStage()
 	{
+		if (ViewModel.IsForYou)
+		{
+			// Nixie 1.13 (D2): For you's title (its rows don't wait for the grid's titles)
+			if (ForYou.Current is { } current)
+			{
+				Stage.Show(current);
+			}
+			else
+			{
+				Stage.ShowNothing();
+			}
+
+			return;
+		}
+
 		if (ViewModel.IsLoading)
 		{
 			return;

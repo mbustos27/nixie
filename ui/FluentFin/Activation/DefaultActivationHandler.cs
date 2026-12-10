@@ -80,7 +80,8 @@ public class DefaultActivationHandler : ActivationHandler<LaunchActivatedEventAr
 				// 174-sessions: no sign-in, and the server list says so (it ended at "Startup failed")
 				_logger.LogError(ex, "The sign-in at start failed");
 				result = false;
-				problem = $"Couldn't sign in to {(string.IsNullOrEmpty(name) ? "the server" : name)}. Try again; if it keeps happening, the app's log has the details.";
+				// 1.13 (clear): the cause when it is known (no answer in time, no connection, the server's own error, its no)
+				problem = Core.ViewModels.LoadMessages.StartSignInFailed(ex, bound.IsCancellationRequested, name, SignInTimeout);
 			}
 			finally
 			{

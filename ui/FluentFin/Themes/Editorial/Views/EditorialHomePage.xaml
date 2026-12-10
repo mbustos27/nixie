@@ -391,11 +391,47 @@
                     </StackPanel>
                 </Grid>
 
+                <!--  Nixie 1.13 (clear): Up next empty: one line in its place on why (HomeViewModel.Watching.cs)  -->
+                <TextBlock
+                    x:Name="WatchingNote"
+                    MaxWidth="900"
+                    Margin="0,16,0,0"
+                    HorizontalAlignment="Left"
+                    Style="{StaticResource EditorialMetaTextBlockStyle}"
+                    Text="{x:Bind ViewModel.WatchingNote, Mode=OneWay}"
+                    TextTrimming="None"
+                    TextWrapping="Wrap"
+                    Visibility="{x:Bind ViewModel.HasWatchingNote, Mode=OneWay}" />
+
                 <!--  the hero's Details: the same panel as a poster's, under the tile  -->
                 <ec:InlineDetailsRow
                     x:Name="HeroDetails"
                     Margin="0,16,0,0"
                     Visibility="Collapsed" />
+
+                <!--  1.13 (D1): the lead shelf, the first Made by Nixie row when it's made from what you watched, right after the hero and Up next  -->
+                <ItemsControl x:Name="LeadNixieShelves" IsTabStop="False" ItemsSource="{x:Bind ViewModel.LeadNixieRows}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:NixieHomeRowViewModel">
+                            <!--  1.8 (P1-4): the caption beside the title: "Made by Nixie", the reason line and the award badges  -->
+                            <Grid Margin="0,22,0,0">
+                                <ec:EditorialShelf
+                                    Caption="{x:Bind sc:NixieTileWords.RowSubtitle(Kicker, Collection), Mode=OneWay}"
+                                    HasSeeAll="True"
+                                    IsNarrow="{Binding ElementName=Page, Path=IsNarrow}"
+                                    ItemsSource="{x:Bind Items, Mode=OneWay}"
+                                    SeeAll="NixieSeeAll"
+                                    Tag="{x:Bind}"
+                                    Title="{x:Bind Title, Mode=OneWay}" />
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <StackPanel />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                </ItemsControl>
 
                 <!--  the genre strip: big type; the lit genre picks the shelf below  -->
                 <Grid
@@ -526,7 +562,7 @@
                 </ItemsControl>
 
                 <!--  1.6 collections: the Made by Nixie rows, after "New in ...", "Made by Nixie" as their caption  -->
-                <ItemsControl x:Name="NixieShelves" IsTabStop="False" ItemsSource="{x:Bind ViewModel.NixieRows}">
+                <ItemsControl x:Name="NixieShelves" IsTabStop="False" ItemsSource="{x:Bind ViewModel.LaterNixieRows}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="vm:NixieHomeRowViewModel">
                             <!--  1.8 (P1-4): the caption beside the title: "Made by Nixie", the reason line and the award badges  -->
@@ -575,6 +611,7 @@
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <TextBlock
                     x:Name="NoticeText"
@@ -592,9 +629,17 @@
                     Style="{StaticResource NixieCompactButtonStyle}"
                     ToolTipService.ToolTip="Undo (Ctrl+Z, or X on a gamepad)"
                     Visibility="Collapsed" />
+                <!--  1.13 (clear): its kind turned off (NoticeKinds); shown with Undo, from code (HomeNoticeSlot)  -->
+                <Button
+                    x:Name="HideNoticesButton"
+                    Grid.Column="2"
+                    VerticalAlignment="Center"
+                    Content="Don't show these again"
+                    Style="{StaticResource NixieCompactButtonStyle}"
+                    Visibility="Collapsed" />
                 <Button
                     x:Name="NoticeCloseButton"
-                    Grid.Column="2"
+                    Grid.Column="3"
                     VerticalAlignment="Center"
                     AutomationProperties.Name="Close the notice"
                     Click="NoticeCloseButton_Click"

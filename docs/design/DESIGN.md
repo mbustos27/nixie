@@ -234,3 +234,31 @@ list with each feature's status is the glass stream's `shots\glass-features.md`.
   its licence) from 36 px up (64 by default: Monoton's lines render unevenly at 56), letter-spaced, with two restrained masked
   glows (one faint crimson glow at noon) and one flicker on the first showing in Full; the plain display
   font in the tube's colour when small (the title bar). Body text stays Segoe UI Variable; no display font on server data.
+
+## 1.14: palettes (Settings > Appearance > Palette)
+
+- **Data, not XAML.** Each theme's four palettes are `ThemePalettes` (`ui\FluentFin.Core\Theming\ThemePalettes.cs`): an id, a
+  name, a sentence and a `PaletteTone` (null for the theme's own, which is the default and changes nothing). Adding or tuning
+  one is a line there; `ThemePalettesTests` pins them and checks the rules below for every palette.
+- **A tone keeps every contrast.** `PaletteTone.Map` moves a color to the tone's hue, scales and caps its chroma, and solves
+  for the same relative luminance, so every text/ground pair keeps its ratio. Whites, blacks and grays (OKLCH chroma under
+  0.004, at any alpha) stay. The only changes in luminance are small lifts at the ends: `DarkLift` for the deepest grounds
+  (OLED black and Noir go to pure black; Charcoal, Slate and Steel come up a little) and `LightLift` for the palest (Paper).
+  `PaleHue` and `PaleChroma` give the light theme's pale grounds a hue of their own where the palette's hue is the light
+  theme's already (Diner's cream, Charcoal's linen, Sepia's and Paper's cream), so every light version can be told apart;
+  `Map` is per side for that.
+  The accent is built against the palette's backgrounds (`ThemePalette.AccentBackground`, through
+  `AccentPalette.Build(swatch, light, dark, light)`), so its text still reaches 4.5:1.
+- **In place, never rewritten.** `PaletteTheme` (`ui\FluentFin\Services`) recolors the brushes it lists, in place, from the
+  colors they had first: Glass.xaml's grounds, panels, glass, borders and scrims (`NixieTheme` writes its own through
+  `PaletteTheme.Map`, the title bar and the lit edge included), ItemPage.xaml's hero scrim, and the active layout theme's own
+  (`LayoutKeys`; Cinematic's Cards.xaml in the app's resources too). Colors drawn in code (Drive-in's lot, its sign-in screen
+  and its title page's scrims, Cinematic's sign-in, the window's dusk scene: its sky, hills and vignette, which are Classic's
+  Settings, sign-in and empty states) read `PaletteTheme.Map` and draw again on `PaletteTheme.Changed`. Over a title's
+  picture only the dim follows the palette, so there the page takes the picture's hue through it. A `Color` resource can't be
+  recolored in place: draw with a keyed brush instead (Cinematic's `CinematicNightFromLeftBrush`, Editorial's
+  `EditorialChipFadeBrush`). `PaletteXamlTests` fails on a new key with a color in neither `LayoutKeys` nor `LayoutKept`.
+- **What stays:** the accent (AccentTheme's keys), decoration (neon, kickers, numbers, the sunset rule, Drive-in's sky, the
+  dusk scene's sun, rings and stars), posters and
+  pictures, the player's own bars, and high contrast (its dictionaries are never touched).
+- **Each theme keeps its own pick** (`Palette<theme>` in the settings file, `PaletteSettings`); no pick is the theme's own.

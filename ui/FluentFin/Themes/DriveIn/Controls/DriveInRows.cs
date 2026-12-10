@@ -223,6 +223,8 @@ public static class DriveInRows
 				};
 				// Narrator hears the card by its own name; the chip is what the eye reads
 				AutomationProperties.SetAccessibilityView(dress.Chip, AccessibilityView.Raw);
+				// 1.14: its plate in the palette shown, as the theme's other plates on pictures (DriveInSignFaceBrush)
+				Services.PaletteTheme.Follow(dress.Chip, (dress.Chip.Background, false));
 				// 1.4.0: under the card's action strip (the overlay's first child), so the strip covers it while it shows
 				canvas.Children.Insert(0, dress.Chip);
 			}

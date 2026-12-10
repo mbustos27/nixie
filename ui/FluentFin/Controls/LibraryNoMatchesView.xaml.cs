@@ -40,7 +40,7 @@ public sealed partial class LibraryNoMatchesView : UserControl
 
 	private void ViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)
 	{
-		if (e.PropertyName is nameof(LibraryViewModel.NoMatches) or nameof(LibraryViewModel.NoMatchesText))
+		if (e.PropertyName is nameof(LibraryViewModel.NoMatches) or nameof(LibraryViewModel.NoMatchesText) or nameof(LibraryViewModel.IsForYou))
 		{
 			Show(announce: true);
 		}
@@ -48,7 +48,7 @@ public sealed partial class LibraryNoMatchesView : UserControl
 
 	private void Show(bool announce)
 	{
-		var show = ViewModel?.NoMatches == true;
+		var show = ViewModel is { NoMatches: true, IsForYou: false }; // 1.13 (D2): not under For you (the grid isn't shown)
 		Visibility = show ? Visibility.Visible : Visibility.Collapsed;
 		if (!show || !announce || ViewModel is not { } vm)
 		{

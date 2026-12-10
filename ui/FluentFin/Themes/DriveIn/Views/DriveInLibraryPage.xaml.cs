@@ -59,7 +59,10 @@ public sealed partial class DriveInLibraryPage : Page
 		// Dark and Light; high contrast keeps the system's)
 		if (!new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast)
 		{
-			Letters.ReadoutPlate = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(0xFF, 0x2A, 0x08, 0x14));
+			var plate = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(0xFF, 0x2A, 0x08, 0x14));
+			Letters.ReadoutPlate = plate;
+			// 1.14: the tile's color in the palette shown (as DriveInTileBrush, which PaletteTheme recolors)
+			FluentFin.Services.PaletteTheme.Follow(this, (plate, false));
 			Letters.ReadoutBrush = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(0xFF, 0xFF, 0xF4, 0xEE));
 		}
 		// Nixie 1.7.4: only while the page is shown (Back hands a kept view model to a new page: WhileLoaded)
@@ -69,8 +72,13 @@ public sealed partial class DriveInLibraryPage : Page
 			{
 				ShowView();
 			}
+			else if (e.PropertyName == nameof(LibraryViewModel.IsForYou))
+			{
+				ShowForYou();
+			}
 		});
 		ShowView();
+		ShowForYou();
 
 		// Nixie 1.7.4: only while the page is shown (Back hands a kept view model to a new page: WhileLoaded)
 		FluentFin.Services.WhileLoaded.Listen(this, ViewModel.State, (_, e) =>
@@ -100,6 +108,7 @@ public sealed partial class DriveInLibraryPage : Page
 			GridScroller.Padding = new Thickness(_margin - 8, 24, _margin - 8, 24);
 			SkeletonRepeater.Margin = new Thickness(_margin - 8, 24, _margin - 8, 0);
 			AppliedFilters.Margin = new Thickness(_margin, 16, _margin, 0);
+			ForYou.ContentPadding = new Thickness(_margin, 24, _margin, 24); // Nixie 1.13 (D2)
 		};
 
 		// a jump past the first line folds the sky first, so the letter's row lands at the top of the grid as it will be
@@ -133,6 +142,20 @@ public sealed partial class DriveInLibraryPage : Page
 		var status = ViewModel.State.Status;
 		PresetStrip.Visibility = _band || status != LoadStatus.Loaded ? Visibility.Collapsed : Visibility.Visible;
 		HeaderContent.RowDefinitions[1].MinHeight = !_band && status is LoadStatus.Idle or LoadStatus.Loading ? _presetRoom : 0;
+	}
+
+	/// <summary>
+	/// Nixie 1.13 (D2): under For you the sky stays open (the strip with For you on it: the grid that folds it isn't shown) and the A to Z's
+	/// row goes (no grid to jump in).
+	/// </summary>
+	private void ShowForYou()
+	{
+		LetterRow.Visibility = ViewModel.IsForYou ? Visibility.Collapsed : Visibility.Visible;
+		// back at All the grid's place folds it again
+		if ((!ViewModel.IsForYou && GridScroller.VerticalOffset > 40) != _band)
+		{
+			Fold(!_band);
+		}
 	}
 
 	/// <summary>1.6.1: the strip's height (the board's 42 px tiles and the strip's 4 under them), as it last showed.</summary>

@@ -59,7 +59,7 @@ public sealed class UndoNoticeKeysTests : IDisposable
 		var doc = XDocument.Load(path);
 		Assert.DoesNotContain(doc.Descendants().Where(e => e.Name.LocalName == "KeyboardAccelerator"), e => (string?)e.Attribute("Key") == "Z");
 		var code = File.ReadAllText(path + ".cs");
-		Assert.Contains("HomeNoticeSlot(NoticePanel, UndoButton, NoticeCloseButton, Undo)", code, StringComparison.Ordinal);
+		Assert.Contains("HomeNoticeSlot(NoticePanel, UndoButton, NoticeCloseButton, Undo, HideNoticesButton, ", code, StringComparison.Ordinal); // 1.13 (clear): its kind's button too
 		Assert.Contains("_noticeSlot.Show(notice);", code, StringComparison.Ordinal);
 		Assert.Contains("_noticeSlot.Detach();", code, StringComparison.Ordinal);
 	}

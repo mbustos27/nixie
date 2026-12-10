@@ -86,6 +86,14 @@ $r = Initialize-HarnessSettings $fresh 'cmd'
 Check 'a new folder gets the mpv player and FluentFin''s controls (the default)' ((Get-Content (Join-Path $fresh 'LocalSettings.json') -Raw | ConvertFrom-Json).MediaPlayerType -eq 'Mpv' -and $r.PlayerControls -eq 'FluentFin')
 Check 'without libmpv next to the exe, FluentFin falls back to mpv''s controls' ((Initialize-HarnessSettings (New-Case 'nolibmpv') 'cmd' -LibmpvThere $false).PlayerControls -eq 'Mpv')
 Check 'mpv''s controls when the setting says so' ((Initialize-HarnessSettings (New-Case 'mpvchosen') 'cmd' @('MpvPlayerControls=Mpv')).PlayerControls -eq 'Mpv')
+# Nixie 1.13 (clear): TMDb's exports and Wikidata are on by default in the app; a run reads no outside list and shows no once-only
+# hint or offer unless it says so
+$s = Get-Content (Join-Path $fresh 'LocalSettings.json') -Raw | ConvertFrom-Json
+Check 'a run reads no outside list and has no hints: both lookups off, the default''s switch marked done, HintsDone' (
+    $s.LookUpTmdbExports -eq $false -and $s.LookUpWikidata -eq $false -and $s.OutsideLookupsDefaultOn -eq $true -and $s.HintsDone -eq $true) ($s | ConvertTo-Json -Compress)
+$asked = Initialize-HarnessSettings (New-Case 'hints') 'cmd' @('HintsDone=false', 'QueuedHints=["outside-on"]', 'LookUpWikidata=true')
+$s = Get-Content (Join-Path $Out 'hints\LocalSettings.json') -Raw | ConvertFrom-Json
+Check 'a run that asks gets them (-Setting wins)' ($s.HintsDone -eq $false -and @($s.QueuedHints)[0] -eq 'outside-on' -and $s.LookUpWikidata -eq $true -and $s.LookUpTmdbExports -eq $false) ($s | ConvertTo-Json -Compress)
 
 # --- Initialize-HarnessMpvConf -----------------------------------------------------------------------------------------
 $case = New-Case 'mpvconf'

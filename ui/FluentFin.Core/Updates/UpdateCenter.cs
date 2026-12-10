@@ -549,7 +549,7 @@ public sealed class UpdateCenter
 			foreach (var file in Directory.EnumerateFiles(_downloader.Folder))
 			{
 				var fileName = Path.GetFileName(file);
-				var ours = fileName is UpdateHandoff.PendingFile or UpdateHandoff.ResultFile or UpdateHandoff.LogFile or UpdateHandoff.HelperName or UpdateHandoff.ReopenRequestFile;
+				var ours = fileName is UpdateHandoff.PendingFile or UpdateHandoff.ResultFile or UpdateHandoff.LogFile or UpdateHandoff.PreviousLogFile or UpdateHandoff.HelperName or UpdateHandoff.ReopenRequestFile;
 				var current = keep is not null && fileName.StartsWith(keep, StringComparison.OrdinalIgnoreCase);
 				if (!ours && !current && (fileName.EndsWith(".msi", StringComparison.OrdinalIgnoreCase) || fileName.EndsWith(UpdateDownloader.PartSuffix, StringComparison.OrdinalIgnoreCase)
 					|| fileName.EndsWith(UpdateDownloader.HashSuffix, StringComparison.OrdinalIgnoreCase) || fileName.EndsWith(".msi.state", StringComparison.OrdinalIgnoreCase)))

@@ -58,7 +58,8 @@ public partial class VideoPlayerViewModel
 	/// <summary>1.10 silo (B3): Silo's own markers for this page's items, on a Silo server with a kept native session; null otherwise.</summary>
 	private SiloMarkerFeed? _siloFeed;
 
-	/// <summary>1.10 silo (B3; the review's Minor 6): a save to Silo in flight stops when this page is left.</summary>
+	/// <summary>1.10 silo (B3; the review's Minor 6): a save to Silo in flight stops when this page is left. Nixie 1.14: so does the
+	/// queue's second ask for a series' episodes (MpvQueue.StartAsync).</summary>
 	private CancellationTokenSource _siloSaves = new();
 
 	/// <summary>The page shows the mpv video area instead of FluentFin's own player.</summary>
@@ -366,7 +367,8 @@ public partial class VideoPlayerViewModel
 	{
 		var watch = Stopwatch.StartNew();
 		// Nixie 1.13 (start): an episode goes out alone at once, the rest of its queue after (MpvQueue.StartAsync)
-		var start = await MpvQueue.StartAsync(JellyfinClient, item, selection, fromBeginning);
+		// Nixie 1.14 (the review's Minor 3): the page's leave token (cancelled as it is left) stops the list's second ask
+		var start = await MpvQueue.StartAsync(JellyfinClient, item, selection, fromBeginning, left: _siloSaves.Token);
 		var request = start?.First;
 		logger.LogInformation("Queue for {Type} {ItemId} (generation {Generation}): {Count} item(s) from index {Index}{Rest}, loaded in {Ms} ms",
 			item.Type, item.Id, generation, request?.ItemIds.Count ?? 0, request?.StartIndex,
@@ -378,10 +380,15 @@ public partial class VideoPlayerViewModel
 	/// Nixie 1.13 (start): the rest of an episode's queue, once read, to the player (<c>set_queue</c>, docs/BRIDGE.md §4), whose
 	/// Next, Previous, auto-play and Up next then work as before; a Next pressed before it came waits for it in the backend. The
 	/// items are this page's from then on (a state of the next episode is its playback). Sent also when the rest couldn't be
-	/// read (the episode alone), which ends the backend's wait. Not for a page that was left. Never throws.
+	/// read (the episode alone), which ends the backend's wait. Not for a page that was left. Never throws. Nixie 1.14: the controls
+	/// hold a Next or Previous pressed before it is in, and send it then (<see cref="MpvControlsViewModel.RestComes"/>), so the backend's
+	/// play worker never waits for it, however long a long show's episodes take.
 	/// </summary>
 	private async Task HandOverRestOfQueue(long generation, Task<MpvQueueRest> restTask, string first, Stopwatch opened)
 	{
+		var controls = MpvControls;
+		controls?.RestComes(first);
+		var queued = false;
 		try
 		{
 			var rest = await restTask;
@@ -405,14 +412,27 @@ public partial class VideoPlayerViewModel
 				_mpvItems = new HashSet<string>(items.Concat(rest.ItemIds.Select(NormalizeId)), StringComparer.Ordinal);
 			}
 
+			if (rest.Unloaded)
+			{
+				MpvControls?.NextCouldntLoad(first); // Nixie 1.14: Next says the episodes couldn't be read (asked twice)
+			}
+
 			if (!await SendMpvChecked(generation, Bridge.Commands.SetQueue, BridgeCommands.SetQueue(rest.ItemIds, rest.Index)))
 			{
 				logger.LogInformation("The rest of the queue (generation {Generation}) was not taken by the mpv backend", generation);
+			}
+			else
+			{
+				queued = rest.ItemIds.Count > 1; // the backend's next event with the neighbours ends the controls' wait
 			}
 		}
 		catch (Exception ex)
 		{
 			logger.LogWarning("The rest of the queue (generation {Generation}) could not be handed over: {Error}", generation, BridgeRedaction.Redact(ex.Message));
+		}
+		finally
+		{
+			controls?.RestEnded(first, queued); // Nixie 1.14: a press held for it goes, or says why
 		}
 	}
 
@@ -1075,6 +1095,17 @@ public partial class VideoPlayerViewModel
 		// 1.10 silo (B3): after a Yes, the offer to save the skip to Silo too, where this profile may
 		SiloOfferFor = OfferSiloSkip,
 		SaveToSilo = SaveSiloSkip,
+		// Nixie 1.13 (clear): the online intro lookup offered once, on an episode with no intro times (MpvControlsViewModel.LookupOffer)
+		LookupOfferWanted = () => !settings.LookUpIntrosOnline
+			&& Core.Hints.OnceHints.MayOffer(App.GetService<Core.Contracts.Services.ILocalSettingsService>(), Core.Hints.OnceHints.IntroLookupOffer),
+		LookupOfferAnswered = yes =>
+		{
+			Core.Hints.OnceHints.Seen(App.GetService<Core.Contracts.Services.ILocalSettingsService>(), Core.Hints.OnceHints.IntroLookupOffer);
+			if (yes)
+			{
+				settings.LookUpIntrosOnline = true;
+			}
+		},
 		TrickplaySheetAt = (itemId, width, sheet) => Guid.TryParse(itemId, out var id) ? JellyfinClient.GetTrickplayImage(new BaseItemDto { Id = id }, sheet, width) : null,
 		IsFullScreen = IsFullScreen?.Invoke() ?? false,
 		// 1.6 player: the Playback stats (Settings' button; get_stats answered through this page's generation)

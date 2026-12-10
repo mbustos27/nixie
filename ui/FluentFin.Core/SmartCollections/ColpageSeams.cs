@@ -26,7 +26,10 @@ public sealed class NixieLibraryPresetSource(NixieLibraryPresets presets) : ILib
 	}
 
 	public Task<bool> SaveFilter(string name, LibrarySavedFilter filter) =>
-		presets.SaveFilter(name, new SavedFilter(filter.LibraryId, CollectionNames.DisplayLibrary(filter.LibraryName), filter.Unwatched, filter.Favorites,
-			filter.Genres, filter.Tags, filter.Ratings, filter.Years, filter.PresetId,
-			filter.PresetId is { } id ? presets.LabelOf(id) : null));
+		presets.SaveFilter(name, ToSaved(filter, filter.PresetId is { } id ? presets.LabelOf(id) : null));
+
+	/// <summary>The saved filter kept for the page's <paramref name="filter"/> (<paramref name="presetLabel"/>: its Nixie preset's name).</summary>
+	internal static SavedFilter ToSaved(LibrarySavedFilter filter, string? presetLabel = null) =>
+		new(filter.LibraryId, CollectionNames.DisplayLibrary(filter.LibraryName), filter.Unwatched, filter.Favorites,
+			filter.Genres, filter.Tags, filter.Ratings, filter.Years, filter.PresetId, presetLabel, Genre: filter.Genre); // 1.14 (foryou's Minor 3): a genre page's genre
 }

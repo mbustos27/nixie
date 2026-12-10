@@ -16,12 +16,27 @@ changed in each version is in [CHANGELOG.md](../CHANGELOG.md); every key is in [
   Appearance → Glass: **Automatic** (follows Windows' transparency, animation and high-contrast settings), **Full**,
   **Reduced** (no motion) or **Solid** (no translucency). One set of buttons (six kinds, two sizes) everywhere. The
   design and the research behind it: [docs/design/DESIGN.md](design/DESIGN.md).
-- **A top bar, no side rail.** Home, your libraries, Diary and the libraries you add are tabs in the window's one
-  bar, with search and the Account menu (where Settings is). A narrow window folds the tabs into one menu.
+- **Palettes for each theme** (1.14), in Settings → Appearance → Palette: four looks for a theme's backgrounds,
+  panels, glass and borders, its own first. Classic: Plum, Charcoal, OLED black, Slate. Drive-in: Sunset, Dusk,
+  Diner, Midnight. Cinematic: Velvet, Noir, Sepia, Steel. Editorial: Rose, Paper, Ink, Graphite. Each has a light
+  side too, every text keeps its contrast, each theme keeps its own pick, and the accent color works with all of
+  them. Posters, pictures and the player stay as they are.
+- **A top bar, no side rail.** Home, your libraries and the libraries you add are tabs in the window's one
+  bar, with search and the Account menu (where Settings and the Journal are). A narrow window folds the tabs into one menu.
 - **Home, item pages and the player, redesigned.**
   - **Home:** a hero of up to five items new to you that never autoplays trailers, poster rows whose cards lift on
     hover, and a Continue watching row you can clean up (remove an item with Undo, or hide what you have not played
-    for a month or more).
+    for a month or more). 1.14: one "New films" and one "New shows" row, the newest of every film or show library
+    together, newest first, a show by its newest episode and a title in two libraries once (See all lists all of
+    them; a library of another kind keeps its own "New in" row, and Settings > Appearance > "A New in row for each
+    library" brings one per library back). The best Made by Nixie row made
+    from what you watched comes right after Continue watching and Up next (one made while Home is open moves there on
+    the next visit, so no row jumps), and its first title you haven't seen is the hero's first slide (Drive-in: after
+    the title under way; Editorial: when its hero isn't resuming one), saying why ("Made by Nixie · More like Heat").
+    On Silo the profile's layout there wins: Silo's own Recently added row, where it is on Home, stands for New films
+    and New shows (they show when it isn't there), the New rows come in its order, the row from what you watched leads only
+    where the profile puts Because you watched above the rows under it, and Silo's rows take places of Home's Nixie rows
+    (the row from what you watched keeps its own).
   - **Libraries:** one scrolling grid with Sort (it says its direction in words), Filter (check boxes with counts),
     a one-click Unwatched switch, a row of the filters on with their crosses, an A–Z jump, type-to-jump and small,
     medium or large posters or a list (1.4.0: the same in every layout). Each library keeps its sort, view and filters
@@ -56,8 +71,10 @@ changed in each version is in [CHANGELOG.md](../CHANGELOG.md); every key is in [
   like any other, and **Save as playlist** copies one to the server as a private playlist when you press it.
   - **This week** (1.8): ten collections or fewer, first under Made by Nixie, picked so that no two are near copies,
     none is too small or too broad and no kind takes more than two. The same all day; some turn each day, themes each
-    week. Home shows two of them after New in (three with Settings > Collections > Made by Nixie on Home > "A third row
-    of picks"; "This week's picks" turns them off there), then Unfinished series.
+    week. Home shows two of them (three with Settings > Collections > Made by Nixie on Home > "A third row of picks";
+    "This week's picks" turns them off there), then Unfinished series: since 1.13 the one made from what you watched
+    first, after Up next, the others after New films and New shows. A category joins them when what you watched
+    points at it (1.13).
   - **Picks tied to what you finished** (1.8): a film, show or anime you finished (a show at 90 % of its episodes) or
     made a favourite brings "Next in <franchise>" (from the next film), "More like <title>" (titles that share its rarer
     traits, not just a genre) and "More from <person>" (its director or one of its three leads, with five or more
@@ -94,7 +111,8 @@ changed in each version is in [CHANGELOG.md](../CHANGELOG.md); every key is in [
   - **Big servers:** Nixie reads the whole library of a server at most once a day; other starts, and R, read only what
     changed (13 requests where it made about 200 on a server of 190,000 titles).
   - **Scrolling:** the Collections page moves a full step per wheel notch at any speed, and Page Down works.
-- **Discover** (1.7): **Settings → Look up lists online**, each source off until you turn it on. Award winners and
+- **Discover** (1.7): **Settings → Look up lists online**. 1.13: TMDb's names and Wikidata on from the start (said once
+  on Home, with Turn off); Trakt and TMDb trending off until you turn them on, there or on the Collections page. Award winners and
   finer genres from Wikidata, franchise names from TMDb, and what's trending on Trakt and TMDb, each matched to your
   libraries on this PC: an Awards row and Trending, Popular, Most anticipated and Box office rows on the Collections
   page, and "Trending on this server" on Home (1.8; it was "Trending in your library"). Each source has a "What is

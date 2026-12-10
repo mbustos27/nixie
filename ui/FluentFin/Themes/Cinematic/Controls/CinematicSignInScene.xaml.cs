@@ -27,6 +27,6 @@ public sealed partial class CinematicSignInScene : UserControl
 
 		Root.Background = plain && Application.Current.Resources.TryGetValue("SystemColorWindowColor", out var color) && color is Windows.UI.Color window
 			? new SolidColorBrush(window)
-			: new SolidColorBrush(Windows.UI.Color.FromArgb(0xFF, 0x1A, 0x07, 0x10));
+			: new SolidColorBrush(PaletteTheme.Map(Windows.UI.Color.FromArgb(0xFF, 0x1A, 0x07, 0x10), light: false)); // 1.14: the night (in both themes) in the palette shown
 	}
 }

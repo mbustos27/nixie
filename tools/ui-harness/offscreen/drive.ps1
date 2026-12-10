@@ -28,7 +28,7 @@
                 of the video sampled over 2 s: nothing may move there (the test video is still there), so no ring or
                 indicator is drawn over it (the 1.0 test build's ring: the startup panel's, stuck after an automatic
                 sign-in, over the video of FluentFin's own mpv)
-    nav:<Name>  invoke the navigation item <Name> (e.g. nav:Settings, nav:Diary) and capture the page as nav-<name>
+    nav:<Name>  invoke the navigation item <Name> (e.g. nav:Settings, nav:Journal) and capture the page as nav-<name>
     shot:<label>  capture the current page as <label>
     wait:<seconds>
   'all' = login,home,library,movie,series,season,play,fullscreen,windowed,leave,close (relaunch and steady are extra).
@@ -408,8 +408,8 @@ function Open-NavMenuItem([string]$Name) {
     $mi
 }
 function Open-Nav([string]$Name) {
-    # 1.6 topbar: the plugins' sections (Diary, Playback reports) are in the Account menu with Settings (the review's T4)
-    if ($Name -in @('Settings', 'Diary', 'Playback reports')) {
+    # 1.6 topbar: the plugins' sections (Journal, Playback reports) are in the Account menu with Settings (the review's T4)
+    if ($Name -in @('Settings', 'Journal', 'Playback reports')) {
         $acct = Wait-Until { Find-Ui -Name 'Account, ' -Type 'Button' -Contains } -Seconds 15 -PollMs 150
         if (-not $acct) { throw "no Account button ($Name is in the Account menu)" }
         [void](Invoke-Element $acct)
@@ -579,6 +579,22 @@ function Step-SignIn([bool]$Capture, [switch]$OnSignInPage) {
     $script:page = 'home'
 }
 
+# Nixie 1.13 (D1): Home's "New" rows for these libraries (the fixture's names, in its order): one "New films" for the film
+# libraries and one "New shows" for the show libraries, where the first of each is; a library of another kind keeps "New in
+# <library>". With Settings' "A New in row for each library" seeded on (-Setting HomeNewInEachLibrary=true), a row each, as before.
+function Get-HomeNewRows([string[]]$Views) {
+    $each = $false
+    try { $each = (Get-Content -LiteralPath (Join-Path $DataDir 'LocalSettings.json') -Raw -Encoding utf8 | ConvertFrom-Json).HomeNewInEachLibrary -eq $true } catch { }
+    $kinds = $fixture.view_kinds
+    $rows = [System.Collections.Generic.List[string]]::new()
+    foreach ($v in $Views) {
+        $kind = if ($kinds -and -not $each) { $kinds.$v } else { $null }
+        $title = switch ($kind) { 'movies' { 'New films' } 'tvshows' { 'New shows' } default { "New in $v" } }
+        if (-not $rows.Contains($title)) { $rows.Add($title) }
+    }
+    , $rows.ToArray()
+}
+
 function Step-Home {
     if ($script:page -ne 'home') { Open-Nav 'Home'; $script:page = 'home' }
     $since = $script:signedInAt
@@ -587,7 +603,7 @@ function Step-Home {
     # Nixie 1.3.0: a row counts under any of its names in the layout themes (Drive-in's sign says "Coming up", Cinematic's
     # and Editorial's list "Up next", which Editorial also gives Continue Watching's items)
     $groups = @(, @('Continue Watching', 'Continue watching', 'Up next', 'UP NEXT')) + @(, @('Next Up', 'Coming up', 'Coming Up', 'COMING UP', 'Up next', 'UP NEXT')) +
-        @($views | ForEach-Object { , @("New in $_") })   # Seaglass 1.1.4: the rows are "New in <library>"
+        @(Get-HomeNewRows $views | ForEach-Object { , @($_) })   # Seaglass 1.1.4: the rows are "New in <library>"; 1.13: "New films", "New shows"
     $headers = @($groups | ForEach-Object { $_[0] })
     $names = [string[]]@($groups | ForEach-Object { $_ } | Select-Object -Unique)
     # progressive home: the headers show at once with placeholder cards (Shimmer) that turn into cards

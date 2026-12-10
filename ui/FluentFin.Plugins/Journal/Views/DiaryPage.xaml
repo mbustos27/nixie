@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8" ?>
+﻿<?xml version="1.0" encoding="utf-8" ?>
 <!--  fluentfin-mpv: the TV journal's Diary (docs/JOURNAL.md)  -->
 <Page
     x:Class="FluentFin.Plugins.Journal.Views.DiaryPage"
@@ -29,7 +29,7 @@
         <!--  Title, whose journal, and the page's commands  -->
         <Grid>
             <StackPanel>
-                <TextBlock Style="{ThemeResource TitleTextBlockStyle}" Text="Diary" />
+                <TextBlock Style="{ThemeResource TitleTextBlockStyle}" Text="Journal" />
                 <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind ViewModel.Heading, Mode=OneWay}" />
             </StackPanel>
             <StackPanel
@@ -53,7 +53,7 @@
                     </StackPanel>
                     <DropDownButton.Flyout>
                         <MenuFlyout Placement="BottomEdgeAlignedRight">
-                            <MenuFlyoutItem Command="{x:Bind ViewModel.ExportCsvCommand}" Text="Diary as CSV…" />
+                            <MenuFlyoutItem Command="{x:Bind ViewModel.ExportCsvCommand}" Text="Journal as CSV…" />
                             <MenuFlyoutItem Command="{x:Bind ViewModel.ExportJsonCommand}" Text="Everything as JSON…" />
                         </MenuFlyout>
                     </DropDownButton.Flyout>
@@ -63,7 +63,16 @@
                     <Button.Flyout>
                         <Flyout Placement="BottomEdgeAlignedRight">
                             <StackPanel Width="340" Spacing="16">
-                                <ToggleSwitch Header="Log episodes when they finish playing" IsOn="{x:Bind ViewModel.AutoLog, Mode=TwoWay}" />
+                                <!--  Nixie 1.13 (clear): one sentence under each switch  -->
+                                <StackPanel Spacing="4">
+                                    <ToggleSwitch Header="Log episodes when they finish playing" IsOn="{x:Bind ViewModel.AutoLog, Mode=TwoWay}" />
+                                    <TextBlock
+                                        x:Name="AutoLogNote"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Style="{ThemeResource CaptionTextBlockStyle}"
+                                        Text="An episode you finish in Nixie's player becomes a Journal entry. Sync brings in what the server has as played either way."
+                                        TextWrapping="Wrap" />
+                                </StackPanel>
                                 <StackPanel Spacing="4" Visibility="{x:Bind ViewModel.OffersMirrorRating, Mode=OneWay}">
                                     <ToggleSwitch Header="Send my star ratings to Jellyfin" IsOn="{x:Bind ViewModel.MirrorRating, Mode=TwoWay}" />
                                     <TextBlock

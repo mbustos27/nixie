@@ -21,6 +21,7 @@
         Kind = 'then'; Then = 'tools\gate\checks\4-home-row-retry.ps1'; Steps = 'wait:1'
         Env = @{ GATE_RETRY_FIRST = 'mouse'; GATE_RETRY_KEYS = 'arrows' }
         RunArgs = @{ LatencyRule = '/Items/Latest\?.*parentid=4443d2c9=status:500' }
+        Settings = @('HomeNewInEachLibrary=true') # 1.13 (D1): a library's own row (New films and New shows merge each kind's)
         Themes = @('Classic', 'Editorial'); Sizes = 'none'; Dev = $true; Minutes = 5
         Fails173 = 'new in 1.12.3 (the small stream): with HomeViewModel''s failed-row path reverted to 1.12.2''s (the row taken off the page) it failed on 2026-12-08 (no title, line or Try again drawn); before the hand-on fix the keyboard went to the next row''s See all (Classic, Editorial), and in Editorial to the row''s own See all before RowRetryLine looked inside the shelf; with all of it, 12/12 in each theme'
     }
@@ -30,6 +31,7 @@
         Kind = 'then'; Then = 'tools\gate\checks\4-home-row-retry.ps1'; Steps = 'wait:1'
         Env = @{ GATE_RETRY_FIRST = 'keyboard'; GATE_RETRY_KEYS = 'gamepad' }
         RunArgs = @{ LatencyRule = '/Items/Latest\?.*parentid=4443d2c9=status:500' }
+        Settings = @('HomeNewInEachLibrary=true') # 1.13 (D1): a library's own row (New films and New shows merge each kind's)
         Themes = @('Classic', 'DriveIn', 'Cinematic'); Sizes = 'none'; Dev = $true; Minutes = 5
         Fails173 = 'new in 1.12.3 (the small stream): as home-row-retry; with ShelfRow.NextStop''s lines left out it failed on 2026-12-08 (Drive-in: D-pad down went past the line to the row below); with it, 12/12 in each theme; after the review of wip/1122-small, Classic too and A held: 13/13 in each'
     }
@@ -42,6 +44,7 @@
         Kind = 'then'; Then = 'tools\gate\checks\4-home-row-retry.ps1'; Steps = 'wait:1'
         Env = @{ GATE_RETRY_FIRST = 'mouse'; GATE_RETRY_KEYS = 'gamepad' }
         RunArgs = @{ LatencyRule = '/Items/Latest\?.*parentid=4443d2c9=status:500' }
+        Settings = @('HomeNewInEachLibrary=true') # 1.13 (D1): a library's own row (New films and New shows merge each kind's)
         Themes = @('Classic', 'Editorial'); Sizes = 'none'; Dev = $true; Minutes = 5
         Fails173 = 'new in 1.12.3 (the review of wip/1122-small, Minor 6): as home-row-retry''s keyboard second press, by the gamepad; 12/12 in each theme on 2026-12-08'
     }
@@ -51,6 +54,7 @@
         Kind = 'then'; Then = 'tools\gate\checks\4-home-row-retry.ps1'; Steps = 'wait:1'
         Env = @{ GATE_RETRY_FIRST = 'keyboard'; GATE_RETRY_KEYS = 'arrows' }
         RunArgs = @{ LatencyRule = '/Items/Latest\?.*parentid=4443d2c9=status:500' }
+        Settings = @('HomeNewInEachLibrary=true') # 1.13 (D1): a library's own row (New films and New shows merge each kind's)
         Themes = @('DriveIn', 'Cinematic'); Sizes = 'none'; Dev = $true; Minutes = 5
         Fails173 = 'new in 1.12.3 (the review of wip/1122-small, Minors 5 and 6): 13/13 in each theme on 2026-12-08; the held Enter sent one request on the build before RowRetryKeys too (WinUI''s Button presses once per key-down), so it guards, it never failed'
     }
@@ -61,6 +65,7 @@
         Env = @{ GATE_RETRY_MODE = 'undo'; GATE_RETRY_KEYS = 'gamepad'; GATE_RETRY_LIBRARY = 'Anime'; GATE_RETRY_LIBRARY_ID = '6a3880d4' }
         # and the library index's reads answered empty, so no Made by Nixie row is drawn below Anime's line
         RunArgs = @{ LatencyRule = @('/Items/Latest\?.*parentid=6a3880d4=status:500', '^/Items\?.*sortby=SortName=empty') }
+        Settings = @('HomeNewInEachLibrary=true') # 1.13 (D1): a library's own row (New films and New shows merge each kind's)
         # the themes whose Continue watching is its own row (Cinematic's and Editorial's are an Up next shelf)
         Themes = @('Classic', 'DriveIn'); Sizes = 'none'; Dev = $true; Minutes = 5
         Fails173 = 'new in 1.12.3 (the review of wip/1122-small, Minor 3): on the build before RowRetryLine took ShelfRow.MoveVertical it failed on 2026-12-08 (Classic: D-pad down stayed on Try again, the notice shown 5 s); with it, 12/12 in Classic and Drive-in'

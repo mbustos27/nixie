@@ -351,9 +351,10 @@ public sealed class AccentXamlTests
 		Assert.DoesNotContain(" Show(", handler);
 		var logged = Regex.Match(source, @"private static void ShowLogged\(.*?\n\t\}", RegexOptions.Singleline).Value;
 		Assert.Matches(@"try\s*\{\s*Show\(choice, why\);\s*\}\s*catch \(Exception ex\)\s*\{\s*_log\?\.LogError\(ex,", logged);
-		// and every caller goes through it: the start, the picker and the theme switch
+		// and every caller goes through it: the start, the picker, the theme switch and (1.14) a palette change
 		Assert.Equal(1, Regex.Matches(source, @"[^\w]Show\(choice, why\)").Count);
-		Assert.Equal(3, Regex.Matches(source, @"ShowLogged\((?!AccentChoice)").Count);
+		Assert.Equal(4, Regex.Matches(source, @"ShowLogged\((?!AccentChoice)").Count);
+		Assert.Contains("ShowLogged(Current, \"palette \" + palette.Id);", source, StringComparison.Ordinal);
 	}
 
 	// WinUI's generic.xaml of the Microsoft.WindowsAppSDK.WinUI package the app restored (its obj\project.assets.json)
@@ -624,7 +625,8 @@ public sealed class AccentXamlTests
 	{
 		var current = AccentChoices.Find("Violet");
 		var vm = new AccentPickerViewModel(_ => { }, () => current, () => "Editorial");
-		Assert.Equal(["Theme's own", "Red", "Orange", "Amber", "Green", "Teal", "Blue", "Violet", "Pink"], vm.Options.Select(o => o.Name));
+		// 1.13 brand: Nixie, the default, first; it replaced Orange
+		Assert.Equal(["Nixie (default)", "Theme's own", "Red", "Amber", "Green", "Teal", "Blue", "Violet", "Pink"], vm.Options.Select(o => o.Name));
 		Assert.Equal(vm.Options.Select(o => o.Name), vm.Options.Select(o => o.ToString()));
 		Assert.Equal("Violet", vm.Selected?.Name);
 		Assert.Contains("Editorial's", vm.Description);
@@ -652,7 +654,7 @@ public sealed class AccentXamlTests
 
 		// picking what is shown already chooses nothing; Theme's own is a choice like the others
 		vm.Selected = vm.Options.Single(o => o.Name == "Amber");
-		vm.Selected = vm.Options[0];
+		vm.Selected = vm.Options.Single(o => o.Name == "Theme's own");
 		Assert.Equal(["Teal", AccentChoices.ThemeOwnId], picks);
 	}
 
@@ -660,9 +662,11 @@ public sealed class AccentXamlTests
 	public void Only_the_themes_own_option_is_drawn_from_the_theme_and_the_swatches_from_their_color()
 	{
 		var vm = new AccentPickerViewModel(_ => { }, () => AccentChoices.ThemeOwn, () => "Classic");
-		Assert.Equal(Microsoft.UI.Xaml.Visibility.Visible, vm.Options[0].ThemeOwnVisibility);
-		Assert.Equal(Microsoft.UI.Xaml.Visibility.Collapsed, vm.Options[0].SwatchVisibility);
-		Assert.All(vm.Options.Skip(1), o =>
+		var own = vm.Options.Single(o => o.Name == "Theme's own");
+		Assert.Same(own, vm.Options[1]); // 1.13 brand: second, after Nixie (the default)
+		Assert.Equal(Microsoft.UI.Xaml.Visibility.Visible, own.ThemeOwnVisibility);
+		Assert.Equal(Microsoft.UI.Xaml.Visibility.Collapsed, own.SwatchVisibility);
+		Assert.All(vm.Options.Where(o => o != own), o =>
 		{
 			Assert.Equal(Microsoft.UI.Xaml.Visibility.Collapsed, o.ThemeOwnVisibility);
 			Assert.Equal(Microsoft.UI.Xaml.Visibility.Visible, o.SwatchVisibility);

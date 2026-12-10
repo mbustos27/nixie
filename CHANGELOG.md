@@ -1,5 +1,150 @@
 # Changelog
 
+## 1.14.0
+
+Nixie's own color and a palette for each theme, a Home that leads with you, For you in Movies and Shows, and words
+that say what things do: the tube's warm glow as the accent, four looks for each theme, New films and New shows, genre
+pages, notices you can quiet, and the saved Home when the server can't be reached. Jellyfin and Silo alike, unless an
+item says otherwise.
+
+**Appearance**
+
+- **Nixie's color is now the glow of its tube.** Play, the seek bar, toggles and the rest of the accent are the warm
+  orange of the nixie tube in Nixie's logo, in every theme, a deeper shade of it on a light background. To bring back
+  the old pink, pick Theme's own (or Pink) under Settings > Appearance > Accent color.
+- **Nixie comes first in the accent colors.** The choices are now Nixie (the default), the theme's own color, red,
+  amber, green, teal, blue, violet and pink. Nixie takes orange's place: if you picked orange, you now have Nixie. Any
+  other color you picked stays.
+- **The logo is on warm charcoal.** The tube now sits on a warm charcoal plate instead of navy, on the taskbar, the
+  Start menu and the installer. The installer is plainer too: a charcoal panel with the tube's glow on a white page,
+  and its welcome is shorter, so the address of the source isn't cut off.
+- **The tube follows your color.** Pick another accent color and the tube glows in it in Nixie's window icon (in
+  Alt+Tab, and on the taskbar button when Nixie isn't pinned), in About and in the lit NIXIE, at once and after a
+  restart. With Theme's own, the window icon and the rest glow in the theme's own color. The Start menu, a pinned
+  taskbar button and the installer keep the tube's own orange.
+- **Cinematic's progress bars take your color.** The bars on Cinematic's cards stayed pink whatever accent color you
+  picked; now they match the rest.
+- **Each theme has palettes.** Settings > Appearance > Palette gives each theme four looks for its backgrounds,
+  panels, glass and borders: Classic has Plum (as before), Charcoal, OLED black and Slate; Drive-in has Sunset (as
+  before), Dusk, Diner and Midnight; Cinematic has Velvet (as before), Noir, Sepia and Steel; Editorial has Rose (as
+  before), Paper, Ink and Graphite. A palette changes the whole app at once, with a light version of its own for the
+  light theme, and every text keeps the contrast it had. Each theme keeps its own palette, and your accent color works
+  with every one. Posters, pictures and the player stay as they are. Find a setting finds it as "palette".
+- **Settings takes the new theme at once.** Picking a theme in Settings left Settings itself in the old theme's
+  background and title until you went to another page (so a palette picked right after changed nothing there). Now
+  it changes in place, and the page stays where you scrolled it.
+
+**Home**
+
+- **Home puts what's for you first.** One "New films" row and one "New shows" row hold the newest of all your film and
+  show libraries, newest first, in place of a "New in" row for each library (See all lists every one; Settings >
+  Appearance has "A New in row for each library" if you prefer those). The Made by Nixie row made from what you
+  watched comes right after Continue watching and Up next, and its first title you haven't seen gets a slide in the
+  big picture at the top, saying why: "Made by Nixie · More like Heat". A category of what you watch can be one of
+  Home's Nixie rows too. Home also opens faster on later visits: its Nixie rows are made once and kept until your
+  library or the day changes, instead of being made again, and swapped, every time.
+- **A first Home says where things are:** the top bar's Home, libraries, Collections, Libraries and search, and the
+  account menu's Settings and Journal. Once, with an X.
+- **Empty rows say why.** When there is nothing to continue and nothing up next, Home says so in one line where those
+  rows would be, and what brings them: a film or an episode you stop part-way through, and the next episode of a show
+  you're watching. In every theme.
+- **"Can't reach the server" over what was saved.** When Home gets no answer at all (no connection, or a Wi-Fi sign-in
+  page in the way), it shows the copy saved on this PC under a banner that says so, with Try again. It said "Some of
+  Home couldn't be loaded".
+- **A sign-in that fails at start says why,** when Nixie knows: the server didn't answer within 10 seconds, it couldn't
+  be reached, it had a problem of its own, or it doesn't let your account in just now.
+
+**Browsing**
+
+- **For you, beside All in Movies and Shows.** Pick For you on a library's row of choices and the grid makes way for
+  rows made from that library: its genres as tiles, what's new in it, Because you watched, a few of Nixie's categories
+  and its franchises. A genre tile opens that genre's titles, unwatched and newest first, all at once from what Nixie
+  has read of the library (none marked Not interested), even in a library of 190,000 titles. Each library remembers
+  which view you left it on, Back and R keep it, and clicking For you again brings back All with your filters as they
+  were. A franchise the server already has as a collection isn't shown twice; a filter picked on a genre's page stays
+  that page's, and Save as collection there keeps the genre with it. If Nixie can't read the library for these rows,
+  they say why, with Try again. The keyboard's Down and a gamepad's D-pad go from the row of choices into the rows.
+- **Trending rows are offered where they'd show.** Under Made by Nixie, the Collections page offers Trakt's and TMDb's
+  trending lists with one button each, after saying what is sent. When this copy of Nixie has no TMDb key, the token
+  field opens right there. The X closes the offer for good; Settings keeps both switches.
+- **Made by Nixie says what it is made from.** A line under its heading names the server's libraries and the outside
+  lists that took part, and that picks move on with the week and what you watch, while one pinned with Favorite stays
+  in Saved. Saved says what it keeps. The Collection page's Favorite button is spelled the US way.
+- **A short award collection says why it is short:** "the server has 4 of the 10 titles Wikidata lists".
+- **Menu entries say what they do.** Hover over Remove from Continue watching, Reset watch progress, Not interested or
+  Show in suggestions again (or listen with Narrator) to hear the result, such as "Forgets where you stopped, so it
+  leaves the row. Undo puts it back."
+- **Save as playlist says the playlist is yours alone** (on Jellyfin, only you can see it).
+- **Star ratings say where they are kept.** Hover over the stars (or listen with Narrator): on Silo, films and shows
+  are kept on Silo and seasons and episodes on this PC; on Jellyfin, on this PC and in the Journal, and sent to the
+  server only with "Send my star ratings to Jellyfin" on.
+- **The Journal is called the Journal everywhere.** Its page, its menu entry, its export and its messages said
+  "Diary". Narrator now reads each month and each entry by its words (the show, episode, date and rating); it read
+  a program name before.
+
+**Playing**
+
+- **The Skip pills say how long they skip,** as in "Skip intro (0:45)". Narrator still says "Skip intro" and then the
+  length in words.
+- **Online intro times are offered on an episode that has none.** Five minutes into an episode with no intro times
+  from the server or its file, the player asks once whether to look them up online, and says what would be sent and
+  to which service (TheIntroDB; for anime, AniSkip and arm.haglund.dev). Look up turns it on from the next episode;
+  Not now leaves it off.
+
+**Settings**
+
+- **Franchise names and awards are on from the start.** TMDb's public franchise list and Wikidata's award lists are
+  the same files for everyone and need no key, so Nixie now reads them without a trip to Settings. Home says so once,
+  with Turn off, and says what a request holds: nothing about you, the server or what you watch, and, as with any web
+  request, TMDb and Wikidata see this PC's internet address. If you had never used them, they turn on once after the
+  update; if you had turned one off after using it, it stays off, even once its saved lists have aged out.
+- **"Don't show these again" on notices.** The notice after a title leaves Continue watching or Up next, and the one
+  after a change to a title (marked watched, progress reset, a watchlist), each have it beside Undo and the X. The thing
+  is still done; only the notice goes. A notice that something couldn't be done always shows. Settings > Appearance >
+  Notices says which are off, and "Show them again" brings them back.
+- **Every switch in Settings > Collections says what it does,** the kinds of collection and the library filters among
+  them, and so does the Journal's switch for finished episodes.
+
+**Updates**
+
+- **Updates start sooner:** no System Restore point first.
+- **Updates: Remind me tomorrow, Skip this version, Install when I close.** The update notice can wait a day, skip
+  the version, or, once the update is downloaded, install it quietly when you close Nixie, without a trip to Settings.
+
+**On Silo**
+
+- **On Silo, your profile's layout there still decides Home.** Where Silo's own Recently added row is on Home, it
+  stands for New films and New shows (they show when it isn't there), the new rows come in its order, the row from
+  what you watched comes first only where your profile puts Because you watched above the rows under it, and Silo's
+  own rows take places of Home's Nixie rows.
+
+**Fixes**
+
+- **Not interested stays gone in See all.** A title you mark Not interested on a Silo row's See all, or on More like
+  this's See all, no longer comes back when you go Back to the grid. More like this's See all on Silo also leaves out
+  what you marked Not interested on Silo itself, and fills its place with other titles.
+- **Silo episodes start sooner.** An episode on Silo no longer waits up to 3 seconds for Silo to say which audio you
+  keep for the show before it starts. Nixie asks as soon as you press Play, waits only for what's left of those
+  3 seconds, and doesn't ask at all when the episode has one audio track.
+- **Next comes back when the episode list loads late.** If the show's episode list can't be read when an episode
+  starts, Nixie tries again a moment later while it plays, and Next and Up next work once it comes. If it still can't,
+  Next says "Couldn't load the next episode" instead of being greyed out with no reason.
+- **Next pressed right after an episode starts plays the next episode, even on a long show.** While Nixie is still
+  reading the show's episodes, pressing Next or Previous says "Loading the next episode…" and moves on as soon as
+  they're in, however long that takes. Before, on a show with many seasons, the press could wait 20 seconds and then
+  do nothing, and an audio or subtitle change made meanwhile waited behind it. On Silo, a show's seasons are now read
+  a few at a time, so the list comes sooner.
+- **A kept filter the library no longer has can be taken off.** When a genre, tag, year or rating you left on in a
+  library isn't in it anymore, the Filter menu still lists it, ticked, with a count of 0, so you can untick it alone
+  instead of clearing all your filters.
+- **An audio pick on Silo is kept even when the file names its language oddly.** When an episode's audio track was
+  tagged with a word ("English") or a list ("eng,jpn") instead of a language code, Silo refused the pick and the next
+  episode, or your other devices, didn't get it. Nixie now sends the language's code, or no language with the track's
+  own name and order, which Silo accepts.
+- **An empty Silo collection says it's empty, even when Silo stumbles.** A collection opened from a saved link is asked
+  of Silo twice when the first answer is empty. If that second answer failed, the page said "Couldn't load" instead of
+  showing the collection as empty. Now the empty answer stands.
+
 ## 1.13.1
 
 A hotfix: collections on a Silo server open with their titles again.

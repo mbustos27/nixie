@@ -5,8 +5,8 @@ namespace FluentFin.Core.Tests;
 
 /// <summary>
 /// Nixie 1.13 (start): an episode starts before its series' episodes are read; the <c>next</c> event says
-/// <c>queueFollows</c> until they are in (docs/BRIDGE.md §5). Next and Previous are on meanwhile (a press waits for the rest
-/// in the backend), named as the button always is; the pill and its countdown wait for a next item that is known; once the
+/// <c>queueFollows</c> until they are in (docs/BRIDGE.md §5). Next and Previous are on meanwhile (1.14: a press waits for the rest
+/// here, saying so, and goes once it is in), named as the button always is; the pill and its countdown wait for a next item that is known; once the
 /// rest is in, the controls are as they always were, and an episode that turned out to be alone has neither.
 /// </summary>
 public sealed class PlayerQueueFollowsTests
@@ -72,7 +72,7 @@ public sealed class PlayerQueueFollowsTests
 	}
 
 	[Fact]
-	public void WhileTheRestComes_NextAndPreviousAreOn_AndAPressGoesToTheBackend()
+	public void WhileTheRestComes_NextAndPreviousAreOn_AndAPressWaitsForIt_SayingSo_ThenGoesOnce()
 	{
 		StartedAlone();
 		Assert.False(_vm.CanNext, "the queue alone says nothing after it");
@@ -85,19 +85,162 @@ public sealed class PlayerQueueFollowsTests
 		Assert.Equal("Next episode", _vm.NextToolTip);
 		Assert.Equal("Next episode", _vm.NextButtonName);
 		Assert.Equal("Previous episode", _vm.PreviousName);
+		// Nixie 1.14 (1.13's known issue, BH-113 m2): held here, not in the backend's play worker (its audio switches waited behind it)
 		_vm.Next();
-		Assert.Equal([Bridge.Commands.Next], _sent);
+		_vm.Next(); // pressed again while it waits: still one
+		Assert.Empty(_sent);
+		Assert.True(_vm.ToastVisible);
+		Assert.Equal("Loading the next episode…", _vm.ToastText);
+		_vm.SetAudio(2);
+		Assert.Equal([Bridge.Commands.SetAudio], _sent); // an audio switch meanwhile goes at once
+
+		RestCame();
+
+		Assert.Equal([Bridge.Commands.SetAudio, Bridge.Commands.Next], _sent);
+		RestCame(); // the event again: nothing more
+		Assert.Equal([Bridge.Commands.SetAudio, Bridge.Commands.Next], _sent);
 	}
 
 	[Fact]
-	public void APreviousPressedFirst_GoesToTheBackendToo()
+	public void APreviousPressedFirst_WaitsAndGoesToo()
 	{
 		StartedAlone();
 		Next($$"""{"itemId": "{{Item}}", "autoPlay": false, "queueFollows": true}""");
 
 		_vm.Previous();
+		Assert.Empty(_sent);
+		Assert.Equal("Loading the previous episode…", _vm.ToastText);
+		RestCame();
 
 		Assert.Equal([Bridge.Commands.Previous], _sent);
+	}
+
+	[Fact]
+	public void ALongShowsRest_ThatOutlastsTheBackendsWait_KeepsNextOn_AndAPressGoesWhenItComes()
+	{
+		// Nixie 1.14 (BH-113 m2): the backend's wait for the rest ends at 20 s (its next event drops queueFollows); the page still
+		// reads a long show's seasons. 1.13: Next turned "No next episode", and a press made before did nothing, 20 s later
+		StartedAlone();
+		_vm.RestComes(Item);
+		Next($$"""{"itemId": "{{Item}}", "autoPlay": true, "queueFollows": true}""");
+		_vm.Next();
+
+		Next($$"""{"itemId": "{{Item}}", "autoPlay": true}"""); // the backend's wait ended, the rest still read
+
+		Assert.True(_vm.CanNext);
+		Assert.True(_vm.CanPrevious);
+		Assert.Equal("Next episode", _vm.NextToolTip);
+		Assert.Empty(_sent);
+		_now += TimeSpan.FromSeconds(30);
+		_vm.Tick();
+		Assert.False(_vm.IsNextPromptVisible, "no pill for a next not known yet");
+		Assert.Null(_vm.NextCountdown);
+
+		RestCame(); // the page's set_queue went in: the backend names the neighbours
+		_vm.RestEnded(Item, queued: true);
+
+		Assert.Equal([Bridge.Commands.Next], _sent);
+	}
+
+	[Fact]
+	public void ALongShowsRest_ThatTurnsOutAlone_EndsAHeldPress_SayingWhy()
+	{
+		StartedAlone();
+		_vm.RestComes(Item);
+		Next($$"""{"itemId": "{{Item}}", "autoPlay": true, "queueFollows": true}""");
+		Next($$"""{"itemId": "{{Item}}", "autoPlay": true}"""); // the backend's wait ended
+		_vm.Next();
+
+		_vm.RestEnded(Item, queued: false); // the episode alone (the series lists it as its last, say)
+
+		Assert.Empty(_sent);
+		Assert.False(_vm.CanNext);
+		Assert.Equal("No next episode", _vm.NextToolTip);
+		Assert.True(_vm.ToastVisible);
+		Assert.Equal("No next episode", _vm.ToastText);
+	}
+
+	[Fact]
+	public void ARestThatCouldntBeRead_EndsAHeldPress_SayingWhy()
+	{
+		StartedAlone();
+		_vm.RestComes(Item);
+		Next($$"""{"itemId": "{{Item}}", "autoPlay": true, "queueFollows": true}""");
+		_vm.Next();
+
+		_vm.NextCouldntLoad(Item); // asked twice; then the episode alone goes to the backend
+		_vm.RestEnded(Item, queued: false);
+		Assert.Empty(_sent);
+		Assert.Equal("Loading the next episode…", _vm.ToastText); // the backend still waits for it
+		Next($$"""{"itemId": "{{Item}}", "autoPlay": true}""");
+
+		Assert.Empty(_sent);
+		Assert.True(_vm.CanNext);
+		Assert.Equal(MpvControlsViewModel.CouldntLoadNext, _vm.ToastText);
+		Assert.Equal(MpvControlsViewModel.CouldntLoadNext, _vm.NextToolTip);
+	}
+
+	[Fact]
+	public void AHeldPress_EndsWithItsItem()
+	{
+		// Nixie 1.14 (the review's Minor 1): the item ended while the press waited; the late rest must not send it
+		StartedAlone();
+		_vm.RestComes(Item);
+		Next($$"""{"itemId": "{{Item}}", "autoPlay": false, "queueFollows": true}""");
+		_vm.Next();
+
+		_vm.OnEvent(new BridgeEvent(Bridge.Events.Ended, JsonNode.Parse($$"""{"itemId": "{{Item}}", "reason": "eof"}""")));
+		RestCame();
+
+		Assert.Empty(_sent);
+	}
+
+	[Fact]
+	public void AHeldPress_EndsWithAnyItemEvent_TheSameItemAgainToo()
+	{
+		StartedAlone();
+		_vm.RestComes(Item);
+		Next($$"""{"itemId": "{{Item}}", "autoPlay": false, "queueFollows": true}""");
+		_vm.Next();
+
+		StartedAlone(); // the item announced again (a restart for a track change)
+		RestCame();
+
+		Assert.Empty(_sent);
+	}
+
+	[Fact]
+	public void AHeldPress_AtTheItemsEnd_IsLeftToTheBackendsOwnAdvance()
+	{
+		// Nixie 1.14 (the review's Minor 1): at its end, with auto-play, the backend plays the next by itself as the rest comes; the
+		// held Next reached it after that and skipped an episode
+		StartedAlone(positionSeconds: 1319.5);
+		_vm.RestComes(Item);
+		Next($$"""{"itemId": "{{Item}}", "autoPlay": true, "queueFollows": true}""");
+		_vm.Next();
+
+		RestCame(); // its next event says autoPlay
+
+		Assert.Empty(_sent);
+	}
+
+	[Fact]
+	public void AHeldPress_IsItsItemsOwn()
+	{
+		StartedAlone();
+		_vm.RestComes(Item);
+		Next($$"""{"itemId": "{{Item}}", "autoPlay": false, "queueFollows": true}""");
+		_vm.Next();
+
+		// another item plays (a play from elsewhere): its own queue, its next named at once
+		_vm.OnEvent(new BridgeEvent(Bridge.Events.Item, JsonNode.Parse($$"""
+			{"itemId": "{{Earlier}}", "name": "Other", "type": "Episode", "seriesName": "Spike Show", "seasonNumber": 1, "episodeNumber": 0, "runTimeTicks": {{Ticks(1320)}}}
+			""")));
+		Next($$"""{"itemId": "{{Earlier}}", "nextItemId": "{{Item}}", "autoPlay": false}""");
+		_vm.RestEnded(Item, queued: true);
+
+		Assert.Empty(_sent);
+		Assert.True(_vm.CanNext);
 	}
 
 	[Fact]
@@ -149,5 +292,52 @@ public sealed class PlayerQueueFollowsTests
 
 		Assert.True(_vm.IsNextPromptVisible, "the next is known: the pill as always");
 		Assert.Empty(_sent);
+	}
+
+	[Fact]
+	public void EpisodesThatCouldntBeRead_LeaveNextOn_SayingSo_AndAPressSaysItAgain()
+	{
+		// Nixie 1.14 (1.13's known issue: the episode played with no Next and no word why): the page read the series' episodes twice
+		// and couldn't, so it hands the episode alone over, having told the controls first
+		StartedAlone(positionSeconds: 1310); // in its last seconds: no pill, no countdown to a next that isn't there
+		Next($$"""{"itemId": "{{Item}}", "autoPlay": true, "queueFollows": true}""");
+
+		_vm.NextCouldntLoad(Item);
+		Assert.Equal("Next episode", _vm.NextToolTip); // still coming, as far as the backend says
+		Next($$"""{"itemId": "{{Item}}", "autoPlay": true}""");
+
+		Assert.True(_vm.CanNext);
+		Assert.True(_vm.ShowsNext);
+		Assert.Equal(MpvControlsViewModel.CouldntLoadNext, _vm.NextToolTip);
+		Assert.False(_vm.CanPrevious);
+		for (var i = 0; i < 3; i++)
+		{
+			_now += TimeSpan.FromSeconds(0.5);
+			_vm.Tick();
+			Assert.False(_vm.IsNextPromptVisible, $"step {i}");
+			Assert.Null(_vm.NextCountdown);
+		}
+
+		_vm.Next();
+		Assert.Empty(_sent); // the backend has no next
+		Assert.True(_vm.ToastVisible);
+		Assert.Equal("Couldn't load the next episode", _vm.ToastText);
+		_now += TimeSpan.FromSeconds(2);
+		_vm.Tick();
+		Assert.True(_vm.ToastVisible, "gone before it could be read");
+		_now += TimeSpan.FromSeconds(1.5);
+		_vm.Tick();
+		Assert.False(_vm.ToastVisible);
+	}
+
+	[Fact]
+	public void EpisodesThatCouldntBeRead_SaySoOnlyForTheirOwnItem()
+	{
+		StartedAlone();
+		_vm.NextCouldntLoad(NextItem); // another item's (a play since)
+		Next($$"""{"itemId": "{{Item}}", "autoPlay": false}""");
+
+		Assert.False(_vm.CanNext);
+		Assert.Equal("No next episode", _vm.NextToolTip);
 	}
 }

@@ -377,6 +377,10 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 			case Bridge.Events.Next when e.DataAs<BridgeNext>() is { } next:
 				OnNext(next);
 				break;
+			// Nixie 1.14 (the review's Minor 1): a press held for the rest of an item's queue ends with the item
+			case Bridge.Events.Ended:
+				_heldMove = 0;
+				break;
 			// 1.6 skip
 			case Bridge.Events.SkipSuggestion when e.DataAs<BridgeSkipSuggestion>() is { } suggestion:
 				OnSkipSuggestion(suggestion);
@@ -446,6 +450,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		}
 
 		NoteJump(position.PositionTicks); // 1.6 skip
+		MaybeOfferLookup(position.PositionTicks); // 1.13 (clear)
 		_reportedPosition = position.PositionTicks;
 		_backendPosition = position.PositionTicks;
 		_reportedAt = now;
@@ -484,6 +489,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		if (another)
 		{
 			ResetSkipRulesForItem(previousItemId);
+			ResetLookupOffer(); // 1.13 (clear)
 		}
 
 		OnPropertyChanged(nameof(PreviousName));
@@ -492,6 +498,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		_nextItemId = null;
 		_nextHasPrevious = false;
 		_nextFollows = false; // 1.13 start
+		_heldMove = 0; // Nixie 1.14 (the review's Minor 1): a press held for the rest of the queue (RestComes) was the item before's
 		_creditsStarts = [];
 		NextItemTitle = null;
 		_backendPosition = 0;
@@ -759,6 +766,19 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 			return Task.CompletedTask;
 		}
 
+		if (NextUnloaded)
+		{
+			// Nixie 1.14: the series' episodes couldn't be read: the press says so, and nothing is sent (the backend has no next)
+			ShowToast(CouldntLoadNext, NoticeFor);
+			return Task.CompletedTask;
+		}
+
+		if (RestComing)
+		{
+			Hold(+1); // Nixie 1.14: sent once the rest of the queue is in (ResolveHeld)
+			return Task.CompletedTask;
+		}
+
 		// 1.2.0 (review): this item moves on now; the countdown must not send its own next before the new item's
 		// `item` event (the backend still has this item until then, and would move on a second time)
 		_advanceSent = true;
@@ -770,6 +790,12 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		NotifyActivity();
 		if (!CanPrevious)
 		{
+			return Task.CompletedTask;
+		}
+
+		if (RestComing)
+		{
+			Hold(-1); // Nixie 1.14: as Next
 			return Task.CompletedTask;
 		}
 
@@ -989,6 +1015,17 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	[ObservableProperty]
 	public partial string SkipText { get; set; } = SkipTextFor("Intro");
 
+	/// <summary>
+	/// Nixie 1.13 (clear): the pill's words with how long the part is: "Skip intro (0:45)". The Narrator name stays <see cref="SkipText"/>,
+	/// with the length in <see cref="SkipLengthName"/> ("45 seconds") as its help text. Just <see cref="SkipText"/> when the length isn't known.
+	/// </summary>
+	[ObservableProperty]
+	public partial string SkipPillText { get; set; } = SkipTextFor("Intro");
+
+	/// <summary>Nixie 1.13 (clear): the offered part's length for Narrator ("45 seconds", "1 minute 30 seconds"); "" when not known.</summary>
+	[ObservableProperty]
+	public partial string SkipLengthName { get; set; } = "";
+
 	/// <summary>Where the offered skip came from, as a quiet tooltip line ("from chapters"); null for the server's own.</summary>
 	[ObservableProperty]
 	public partial string? SkipSourceNote { get; set; }
@@ -1006,6 +1043,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 			return;
 		}
 
+		NoteSkips(segments); // 1.13 (clear): an item with skip times gets no lookup offer
 		var offered = segments.Offered;
 		if (offered is null || offered != _skipped)
 		{
@@ -1106,6 +1144,10 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		{
 			SkipText = offered.IsExtra ? SkipExtraText : SkipTextFor(offered.Type); // 1.6 skip: IsExtra
 			SkipSourceNote = offered.SourceNote;
+			// 1.13 (clear): how long the part is, to its end within the video
+			var length = SkipLength(offered.StartTicks, Clamp(offered.EndTicks));
+			SkipPillText = SkipPillTextFor(SkipText, length);
+			SkipLengthName = length is { } known ? LengthName(known) : "";
 		}
 
 		IsSkipVisible = ShowSkipPrompt && _offered is { } shown && shown != _skipped && !_hiddenSkips.Contains(HiddenKey(shown))
@@ -1114,6 +1156,44 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 
 	/// <summary>1.6 skip: a show's skip rule over a part that is not the intro or the credits.</summary>
 	public const string SkipExtraText = "Skip extra";
+
+	/// <summary>
+	/// Nixie 1.13 (clear): a part's length from its start to its end (already within the video), whole seconds; null when there is
+	/// none to say (an end at or before the start, under a second, or longer than 3 hours: not a real part).
+	/// </summary>
+	public static TimeSpan? SkipLength(long startTicks, long endTicks)
+	{
+		var seconds = (endTicks - Math.Max(0, startTicks)) / TimeSpan.TicksPerSecond;
+		return seconds is >= 1 and <= 3 * 3600 ? TimeSpan.FromSeconds(seconds) : null;
+	}
+
+	/// <summary>Nixie 1.13 (clear): "Skip intro (0:45)", "Skip credits (1:02:05)"; the words alone with no length.</summary>
+	public static string SkipPillTextFor(string skipText, TimeSpan? length) => length is { } known
+		? $"{skipText} ({(known.TotalHours >= 1 ? known.ToString(@"h\:mm\:ss", System.Globalization.CultureInfo.InvariantCulture) : known.ToString(@"m\:ss", System.Globalization.CultureInfo.InvariantCulture))})"
+		: skipText;
+
+	/// <summary>Nixie 1.13 (clear): a length as Narrator should say it: "45 seconds", "1 minute 30 seconds", "1 hour 2 minutes".</summary>
+	public static string LengthName(TimeSpan length)
+	{
+		static string Part(int n, string unit) => n == 1 ? $"1 {unit}" : $"{n} {unit}s";
+		var parts = new List<string>(3);
+		if (length.Hours + (length.Days * 24) is > 0 and var hours)
+		{
+			parts.Add(Part(hours, "hour"));
+		}
+
+		if (length.Minutes > 0)
+		{
+			parts.Add(Part(length.Minutes, "minute"));
+		}
+
+		if (length.Seconds > 0 && parts.Count < 2)
+		{
+			parts.Add(Part(length.Seconds, "second"));
+		}
+
+		return string.Join(' ', parts);
+	}
 
 	/// <summary>The Skip button's words for a Jellyfin segment type, in FluentFin's sentence case ("Skip credits" for an outro).</summary>
 	public static string SkipTextFor(string? type) => type switch
@@ -1131,6 +1211,117 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	// -- Next episode (the backend's next event) ------------------------------------------------------------------------
 
 	private const string NextEpisode = "Next episode";
+
+	/// <summary>Nixie 1.14: the Next button's words when the series' episodes couldn't be read (<see cref="NextCouldntLoad"/>).</summary>
+	public const string CouldntLoadNext = "Couldn't load the next episode";
+
+	/// <summary>Nixie 1.14: how long a press of Next says <see cref="CouldntLoadNext"/> where the speed shows.</summary>
+	public static readonly TimeSpan NoticeFor = TimeSpan.FromSeconds(3);
+
+	// Nixie 1.14: the item whose series' episodes couldn't be read (asked twice), as the page said (NextCouldntLoad)
+	private string? _nextUnloadedFor;
+
+	/// <summary>Nixie 1.14: Next is on only to say the series' episodes couldn't be read: no next item, no pill, no countdown.</summary>
+	private bool NextUnloaded => _nextUnloadedFor is not null && _nextItemId is null && !_nextFollows
+		&& string.Equals(NormalizeId(_nextUnloadedFor), NormalizeId(ItemId), StringComparison.Ordinal);
+
+	/// <summary>
+	/// Nixie 1.14 (1.13's known issue: an episode started at once whose series' episodes couldn't be read played with no Next, and
+	/// they were never read again): the page asked for them twice and couldn't read them, for <paramref name="itemId"/>. Its Next stays
+	/// on and says why: named "Couldn't load the next episode", and a press says it where the speed shows. Called before the page hands
+	/// the episode alone to the backend; its <c>next</c> event (no next item, nothing coming) then shows it.
+	/// </summary>
+	public void NextCouldntLoad(string itemId)
+	{
+		_nextUnloadedFor = itemId;
+		if (NextUnloaded)
+		{
+			CanNext = true;
+			NextToolTip = CouldntLoadNext;
+			UpdateNextPrompt();
+		}
+	}
+
+	/// <summary>Nixie 1.14: what a press of Next says while it waits for the series' episodes (<see cref="RestComes"/>).</summary>
+	public const string LoadingNext = "Loading the next episode…";
+
+	/// <summary>Nixie 1.14: as <see cref="LoadingNext"/>, for Previous.</summary>
+	public const string LoadingPrevious = "Loading the previous episode…";
+
+	// Nixie 1.14: the item whose rest of the queue the page is still reading (RestComes), and a press held for it: +1 Next, -1 Previous
+	private string? _restComingFor;
+	private int _heldMove;
+	private BridgeNext? _lastNext;
+
+	/// <summary>
+	/// Nixie 1.14: the rest of this item's queue is still coming: the backend says so (<c>queueFollows</c>) for at most 20 s, the page
+	/// for as long as it reads the series' episodes (<see cref="RestComes"/>), which on a long show can be longer.
+	/// </summary>
+	private bool RestComing => _nextFollows
+		|| (_restComingFor is not null && string.Equals(NormalizeId(_restComingFor), NormalizeId(ItemId), StringComparison.Ordinal));
+
+	/// <summary>
+	/// Nixie 1.14 (1.13's known issue: a Next pressed early on a long show waited 20 s in the backend, holding its audio and subtitle
+	/// switches behind it, then did nothing): the page reads the rest of <paramref name="itemId"/>'s queue. Until it is in (the
+	/// <c>next</c> event names a neighbour) or the page says it won't be (<see cref="RestEnded"/>), Next and Previous stay on, and a
+	/// press is held here, saying <see cref="LoadingNext"/>, and sent once the rest is in, or says why it can't be.
+	/// </summary>
+	public void RestComes(string itemId) => _restComingFor = itemId;
+
+	/// <summary>
+	/// Nixie 1.14: the page's read of <paramref name="itemId"/>'s queue ended. <paramref name="queued"/>: the backend took more than the
+	/// item, and its <c>next</c> event naming the neighbours ends the wait; otherwise it ends now: a held press goes or says why.
+	/// </summary>
+	public void RestEnded(string itemId, bool queued)
+	{
+		if (queued || _restComingFor is null || !string.Equals(NormalizeId(_restComingFor), NormalizeId(itemId), StringComparison.Ordinal))
+		{
+			return;
+		}
+
+		_restComingFor = null;
+		if (_lastNext is { } last && IsThisItem(last.ItemId))
+		{
+			OnNext(last); // Next and Previous as the backend's last word has them, now nothing else is coming
+		}
+		else
+		{
+			ResolveHeld();
+		}
+	}
+
+	private void Hold(int move)
+	{
+		_heldMove = move;
+		ShowToast(move > 0 ? LoadingNext : LoadingPrevious, NoticeFor);
+	}
+
+	/// <summary>Nixie 1.14: a press held while the rest of the queue came (<see cref="RestComes"/>), sent once it is in, or said why not.</summary>
+	private void ResolveHeld()
+	{
+		if (_heldMove == 0 || RestComing)
+		{
+			return;
+		}
+
+		var move = _heldMove;
+		_heldMove = 0;
+		if (_nextAutoPlay && DurationTicks > 0 && DurationTicks - PositionTicks <= BackendAdvanceMargin.Ticks)
+		{
+			// Nixie 1.14 (the review's Minor 1): the item is at its end and the backend plays the next by itself, from the same rest:
+			// a Next sent now would reach it after that, and skip an episode
+			return;
+		}
+
+		if (move > 0 ? _nextItemId is not null : CanPrevious)
+		{
+			_advanceSent = true;
+			_ = _send(move > 0 ? Bridge.Commands.Next : Bridge.Commands.Previous, null);
+			return;
+		}
+
+		ShowToast(move < 0 ? "No previous episode" : NextUnloaded ? CouldntLoadNext : "No next episode", NoticeFor);
+	}
 
 	private bool _nextKnown;
 
@@ -1184,19 +1375,31 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		// Nixie 1.13 (start): while the rest of the queue is still coming, Next and Previous stay on: a press waits for it in
 		// the backend (docs/BRIDGE.md §5), and the event comes again, with the neighbours, once it is in
 		_nextFollows = next.QueueFollows;
-		CanNext = next.NextItemId is not null || next.QueueFollows;
-		_nextHasPrevious = next.PreviousItemId is not null || next.QueueFollows;
+		_lastNext = next;
+		if (!next.QueueFollows && (next.NextItemId ?? next.PreviousItemId) is not null)
+		{
+			_restComingFor = null; // Nixie 1.14: the rest is in
+		}
+
+		_nextItemId = next.NextItemId is null ? null : _nextItemId; // 1.14: NextUnloaded reads it below
+		var unloaded = next.NextItemId is null && NextUnloaded;
+		// Nixie 1.14: on also while the page still reads the rest after the backend's wait for it ended (RestComes)
+		var coming = RestComing;
+		CanNext = next.NextItemId is not null || coming || unloaded;
+		_nextHasPrevious = next.PreviousItemId is not null || coming;
 		CanPrevious = _queueHasPrevious || _nextHasPrevious;
 		UpdateNextPrompt(); // the pill waits for a next item that is known
+		var named = next.NextItemId is not null && next.NextItemId == _nextItemId && NextToolTip != NextEpisode;
+		_nextItemId = next.NextItemId;
+		ResolveHeld(); // Nixie 1.14: a press held for the rest goes now it is in
 		// the same next item, named already (1.13: none at all still sets its words, which queueFollows changes)
-		if (next.NextItemId is not null && next.NextItemId == _nextItemId && NextToolTip != NextEpisode)
+		if (named)
 		{
 			return;
 		}
 
-		_nextItemId = next.NextItemId;
 		NextItemTitle = null;
-		NextToolTip = next.NextItemId is null && !next.QueueFollows ? "No next episode" : NextEpisode;
+		NextToolTip = unloaded ? CouldntLoadNext : next.NextItemId is null && !coming ? "No next episode" : NextEpisode;
 		if (next.NextItemId is { } id)
 		{
 			_ = NameNext(id);
@@ -1465,7 +1668,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 
 	private void UpdateNextPrompt()
 	{
-		IsNextPromptVisible = ShowsNext && CanNext && !_nextFollows && PositionTicks >= NextPromptAt(DurationTicks, _creditsStarts);
+		IsNextPromptVisible = ShowsNext && CanNext && !RestComing && !NextUnloaded && PositionTicks >= NextPromptAt(DurationTicks, _creditsStarts);
 		UpdateCountdown();
 	}
 
@@ -1567,10 +1770,10 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	partial void OnToastVisibleChanged(bool value) => OnPropertyChanged(nameof(AnythingVisible));
 
 	/// <summary>Shows <paramref name="text"/> for <see cref="ToastFor"/> in the volume indicator's place (it goes).</summary>
-	private void ShowToast(string text)
+	private void ShowToast(string text, TimeSpan? @for = null)
 	{
 		ToastText = text;
-		_toastUntil = _now() + ToastFor;
+		_toastUntil = _now() + (@for ?? ToastFor);
 		VolumeIndicatorVisible = false;
 		ToastVisible = true;
 	}

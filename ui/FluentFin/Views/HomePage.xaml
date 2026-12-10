@@ -75,6 +75,17 @@
                 x:Name="RowsPanel"
                 Margin="{x:Bind local:HomePage.RowsMargin(ViewModel.Hero), Mode=OneWay}"
                 Spacing="20">
+            <!--  Nixie 1.13 (clear): Continue watching and Up next empty: one line in their place on why (HomeViewModel.Watching.cs)  -->
+            <TextBlock
+                x:Name="WatchingNote"
+                MaxWidth="900"
+                Padding="12,0,12,0"
+                HorizontalAlignment="Left"
+                Foreground="{ThemeResource GlassTextSecondaryBrush}"
+                Style="{StaticResource BodyTextBlockStyle}"
+                Text="{x:Bind ViewModel.WatchingNote, Mode=OneWay}"
+                TextWrapping="Wrap"
+                Visibility="{x:Bind ViewModel.HasWatchingNote, Mode=OneWay}" />
             <StackPanel Padding="12,0,0,0" Visibility="{x:Bind local:HomePage.SectionVisibility(ViewModel.IsContinueLoading, ViewModel.HasContinueItems), Mode=OneWay}">
 
                 <!--  the loading state: the title and placeholder cards; the row below takes over (same slots, so nothing moves)  -->
@@ -152,6 +163,60 @@
                     </lc:ShelfRow.ItemTemplate>
                 </lc:ShelfRow>
             </StackPanel>
+
+            <!--  1.13 (D1): the lead row, the first Made by Nixie row when it's made from what you watched, right after the resume rows  -->
+            <ItemsControl x:Name="LeadNixieRows" IsTabStop="False" ItemsSource="{x:Bind ViewModel.LeadNixieRows}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:NixieHomeRowViewModel">
+                        <StackPanel Spacing="0">
+                            <!--  1.8 (P1-4): the kicker, then the row's reason line and award badges, cut short at the window's edge  -->
+                            <Grid Margin="{StaticResource SmallLeftRightMargin}" ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock
+                                    CharacterSpacing="80"
+                                    Foreground="{ThemeResource GlassTextSecondaryBrush}"
+                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                    Text="MADE BY NIXIE" />
+                                <TextBlock
+                                    x:Name="NixieRowReason"
+                                    Grid.Column="1"
+                                    Foreground="{ThemeResource GlassTextSecondaryBrush}"
+                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                    Text="{x:Bind sc:NixieTileWords.RowLine(Collection), Mode=OneWay}"
+                                    TextTrimming="CharacterEllipsis"
+                                    TextWrapping="NoWrap" />
+                            </Grid>
+                            <lc:ShelfRow
+                                Margin="{StaticResource SmallLeftRightMargin}"
+                                HasSeeAll="True"
+                                Header="{x:Bind Title, Mode=OneWay}"
+                                ItemsSource="{x:Bind Items, Mode=OneWay}"
+                                SeeAll="NixieSeeAll"
+                                Tag="{x:Bind}">
+                                <lc:ShelfRow.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:BaseItemViewModel">
+                                        <lc:BaseItemDtoCard
+                                            Width="225"
+                                            Height="385"
+                                            BlurHashImageSource="{x:Bind c:BaseItemDtoConverters.GetBlurHash(Dto, jm:ImageType.Primary, 302)}"
+                                            ImageSource="{x:Bind c:BaseItemDtoConverters.GetImage(Dto, jm:ImageType.Primary, 302)}"
+                                            JellyfinClient="{Binding ElementName=Page, Path=ViewModel.JellyfinClient}"
+                                            Model="{x:Bind}" />
+                                    </DataTemplate>
+                                </lc:ShelfRow.ItemTemplate>
+                            </lc:ShelfRow>
+                        </StackPanel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <StackPanel Spacing="20" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+            </ItemsControl>
 
             <!--  1.12 (B6): Silo's watchlist (a Silo sign-in only), newest first, after Up next; no See all (the row is the list)  -->
             <lc:ShelfRow
@@ -287,7 +352,7 @@
             </ItemsControl>
 
             <!--  1.6 collections: the Made by Nixie rows, after "New in ...", each under a small "Made by Nixie" kicker  -->
-            <ItemsControl x:Name="NixieRows" Margin="0,20,0,0" IsTabStop="False" ItemsSource="{x:Bind ViewModel.NixieRows}">
+            <ItemsControl x:Name="NixieRows" Margin="0,20,0,0" IsTabStop="False" ItemsSource="{x:Bind ViewModel.LaterNixieRows}">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="vm:NixieHomeRowViewModel">
                         <StackPanel Spacing="0">
@@ -374,6 +439,7 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <TextBlock
                 x:Name="NoticeText"
@@ -391,9 +457,17 @@
                 Style="{StaticResource NixieCompactButtonStyle}"
                 ToolTipService.ToolTip="Undo (Ctrl+Z, or X on a gamepad)"
                 Visibility="Collapsed" />
+            <!--  1.13 (clear): its kind turned off (NoticeKinds); shown with Undo, from code (HomeNoticeSlot)  -->
+            <Button
+                x:Name="HideNoticesButton"
+                Grid.Column="2"
+                VerticalAlignment="Center"
+                Content="Don't show these again"
+                Style="{StaticResource NixieCompactButtonStyle}"
+                Visibility="Collapsed" />
             <Button
                 x:Name="NoticeCloseButton"
-                Grid.Column="2"
+                Grid.Column="3"
                 VerticalAlignment="Center"
                 AutomationProperties.Name="Close the notice"
                 Click="NoticeCloseButton_Click"

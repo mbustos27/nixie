@@ -29,7 +29,7 @@ and it is private to this PC. There is no TMDB yet; everything uses Jellyfin met
   - `IJournalServer` and `IJournalSession`: the seams.
 - `ui/FluentFin.Core/Services/JellyfinClient_Journal.cs`: FluentFin's own client implements `IJournalServer` (a new partial file).
 - `ui/FluentFin.Plugins/Journal/` holds the UI, as an `IPlugin`:
-  - `JournalPlugin` registers the services and the page, adds the "Diary" pane entry, and starts things after sign-in.
+  - `JournalPlugin` registers the services and the page, adds the "Journal" entry (it said "Diary" before 1.13), and starts things after sign-in.
   - `Views/DiaryPage.xaml`.
   - `Controls/HalfStarRating`, `Controls/JournalRatingPanel`.
   - App wiring is tested in `ui/FluentFin.Tests/JournalPluginTests.cs`.
@@ -214,7 +214,7 @@ With the dev-harness (`--data-dir` + `tools/ui-harness/fakeserver`), off-screen,
 4. Episode and series pages: "Your rating" sits after the runtime / community rating, readable on the dark backdrop, and
    hover previews half stars.
 5. Export writes both files, and the CSV opens in a spreadsheet with accents intact.
-6. Play an episode to the end with the mpv player against the fake server: an entry appears while the Diary is open.
+6. Play an episode to the end with the mpv player against the fake server: an entry appears while the Journal is open.
 
 ## Shared files touched (for the merge)
 

@@ -39,7 +39,10 @@ public sealed partial class CollectionsPage : Page
 			ViewModel.PropertyChanged += OnViewModelChanged;
 			ShowReadingLine();
 		};
-		Unloaded += (_, _) => ViewModel.PropertyChanged -= OnViewModelChanged;
+		Unloaded += (_, _) =>
+		{
+			ViewModel.PropertyChanged -= OnViewModelChanged;
+		};
 		ShowReadingLine();
 		// 1.9 (the review of the ui stream): the page ignores the wheel (its XAML): a wheel no row took scrolls it here
 		PageScroller.AddHandler(PointerWheelChangedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler(PageScroller_PointerWheelChanged), false);

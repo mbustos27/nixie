@@ -63,6 +63,9 @@ public sealed partial class SettingsPage : Page
 	/// <summary>1.2.0 merge (the library stream's setting, kept on this PC): Home leaves out Continue Watching items not played for a while.</summary>
 	public ContinueWatchingSettingViewModel ContinueWatching { get; } = new(App.GetService<Core.Contracts.Services.ILocalSettingsService>());
 
+	/// <summary>1.13 (clear): Settings &gt; Appearance &gt; Notices: the kinds turned off from a notice, and "Show them again".</summary>
+	public Core.Hints.NoticeSettingsViewModel Notices { get; } = new(App.GetService<Core.Contracts.Services.ILocalSettingsService>());
+
 	/// <summary>1.6 collections: Settings &gt; Collections (tidy names, Home's Made by Nixie rows, each kind), on this PC.</summary>
 	public Core.SmartCollections.CollectionsSettingsViewModel CollectionsSettings { get; } =
 		new(App.GetService<Core.Contracts.Services.ILocalSettingsService>(), App.GetService<Core.Services.HomeCache>());
@@ -93,6 +96,9 @@ public sealed partial class SettingsPage : Page
 	/// <summary>Nixie 1.13: Settings &gt; Appearance &gt; Accent color: a pick applies at once and is saved for the theme shown (AccentTheme).</summary>
 	public FluentFin.ViewModels.AccentPickerViewModel AccentPicker { get; } = new();
 
+	/// <summary>Nixie 1.14: Settings &gt; Appearance &gt; Palette: a pick applies at once and is saved for the theme shown (PaletteTheme).</summary>
+	public FluentFin.ViewModels.PalettePickerViewModel PalettePicker { get; } = new();
+
 	public SettingsPage()
 	{
 		InitializeComponent();
@@ -105,6 +111,17 @@ public sealed partial class SettingsPage : Page
 		// 1.13: the accent picker follows the accent (a theme switch shows that theme's choice) while the page is shown
 		Loaded += (_, _) => AccentPicker.Attach();
 		Unloaded += (_, _) => AccentPicker.Detach();
+		// 1.14: the palette picker the same way (a theme switch lists that theme's palettes)
+		Loaded += (_, _) => PalettePicker.Attach();
+		Unloaded += (_, _) => PalettePicker.Detach();
+		// 1.13 brand: About's logo, the tube in the accent shown, live
+		Loaded += (_, _) =>
+		{
+			FluentFin.Services.AppTube.Changed -= OnTubeChanged;
+			FluentFin.Services.AppTube.Changed += OnTubeChanged;
+			ShowAboutTube();
+		};
+		Unloaded += (_, _) => FluentFin.Services.AppTube.Changed -= OnTubeChanged;
 
 		// Nixie 1.3.0: the active theme's options block: an element as it is, anything else drawn by the theme's ThemeOptionsTemplate
 		ShowThemeOptions();
@@ -180,6 +197,18 @@ public sealed partial class SettingsPage : Page
 		if (e.PropertyName == nameof(FluentFin.ViewModels.ThemePickerViewModel.OptionsBlock))
 		{
 			ShowThemeOptions();
+		}
+	}
+
+	// 1.13 brand: About's logo (its card's header icon, 20 epx), the drawn size that covers it at the window's scale
+	private void OnTubeChanged(object? sender, EventArgs e) => ShowAboutTube();
+
+	private void ShowAboutTube()
+	{
+		var size = FluentFin.Services.AppTube.SizeFor(20, XamlRoot?.RasterizationScale ?? 1);
+		if (FluentFin.Services.AppTube.Picture(size) is { } picture)
+		{
+			AboutTube.Source = picture;
 		}
 	}
 

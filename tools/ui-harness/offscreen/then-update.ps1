@@ -38,7 +38,9 @@ function UP-ScrollUpdates {
         $p = $null
         try { if ($last.TryGetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern, [ref]$p)) { $p.ScrollIntoView() } } catch {}
     }
-    if (-not (Find-Ui -Name 'Check now' -Type 'Button')) { [void][OffscreenUi]::ScrollPage($script:hwnd, $script:ui.Id, 100) }
+    # Nixie 1.14 (1.13's harness issue): Settings is given up to 3 s to settle before Check now is looked for; looked for at once,
+    # a page still laying out had no Check now yet, and the page was scrolled past the group (the 1.13 release's probe: 15/15)
+    if (-not (Wait-Ui -Name 'Check now' -Type 'Button' -Seconds 3)) { [void][OffscreenUi]::ScrollPage($script:hwnd, $script:ui.Id, 100) }
     Start-Sleep -Milliseconds 500
 }
 
@@ -117,7 +119,9 @@ if ($env:UP_FLOW -ne 'full') {
     Check "update: the notice names Nixie $upVersion after the start check" ([bool]$upBar) "$upBar"
     $upAction = if ($upInstalled) { @('Download', 'Cancel', 'Restart to update') } else { @('Open the release page') }
     Check "update: the notice offers its step's action ($($upAction -join ' or '))" ([bool](Wait-Until { foreach ($a in $upAction) { if (Find-Ui -Name $a -Type 'Button') { return $a } } } -Seconds 10))
-    Check 'update: the notice offers Dismiss' ([bool](Find-Ui -Name 'Dismiss' -Type 'Button'))
+    # Nixie 1.13 (clear): "Dismiss" says what it does, and the notice can wait a day
+    Check 'update: the notice offers Skip this version (was Dismiss)' ([bool](Find-Ui -Name 'Skip this version' -Type 'Button'))
+    Check 'update: the notice offers Remind me tomorrow' ([bool](Find-Ui -Name 'Remind me tomorrow' -Type 'Button'))
     UP-Shot 'home'
     $upCheck = UP-Settings
     Check 'update: Settings > Updates has Check now' ([bool]$upCheck)
@@ -130,6 +134,14 @@ if ($env:UP_FLOW -ne 'full') {
         Check 'update: Check now says what it found' ([bool]$upSaid) "$upSaid; $($upAsked.Count) new request(s)"
         UP-Shot 'settings-check-now'
     }
+    # Nixie 1.13 (clear): Remind me tomorrow takes the notice away (and only the notice: the page stays where it is)
+    UP-Home
+    if (UP-Click 'Remind me tomorrow') {
+        $upGone = Wait-Until { if (-not (Find-Ui -Name 'Remind me tomorrow' -Type 'Button') -and -not (Find-Ui -Name 'Update notice')) { $true } } -Seconds 8 -PollMs 200
+        Check 'update: Remind me tomorrow takes the notice away' ([bool]$upGone)
+        UP-Shot 'reminded'
+    }
+    else { Check 'update: Remind me tomorrow is there to press' $false }
     return
 }
 

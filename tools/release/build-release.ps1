@@ -41,7 +41,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Version = '1.13.1',
+    [string]$Version = '1.14.0',
     [string]$SourceUrl,
     [switch]$Reuse,
     [switch]$SkipTests,  # only to try the packaging itself; a release runs them
@@ -620,6 +620,10 @@ function Get-Hashes([string]$dir) {
 $msiDiff = @(Compare-Object @(Get-Hashes $package) @(Get-Hashes $fromMsi))
 if ($msiDiff) { throw "the MSI's files are not the package's: $(($msiDiff | Select-Object -First 5 | ForEach-Object { $_.SideIndicator + ' ' + $_.InputObject }) -join '; ')" }
 Remove-Item -Recurse -Force $msiCheck
+# 1.14: no System Restore point first (installer\Nixie.wxs; the owner's update to 1.12.5 waited 2.5 minutes on one)
+. (Join-Path $PSScriptRoot 'msi-tools.ps1')
+$fastInstall = Get-MsiProperty $msi 'MSIFASTINSTALL'
+if ("$fastInstall" -ne '1') { throw "the MSI's MSIFASTINSTALL is '$fastInstall', not 1: Windows would make a System Restore point before every install" }
 # the MSI's own tables name no folder of this machine (its files passed the path gate as the package)
 $msiBytes = [IO.File]::ReadAllBytes($msi)
 foreach ($enc in [Text.Encoding]::ASCII, [Text.Encoding]::Unicode) {

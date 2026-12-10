@@ -2,12 +2,17 @@
 
     backend\\.venv\\Scripts\\python.exe -I tools\\icons\\make_icons.py
         [--tv-res <nixie-tv>\\app\\src\\nixie\\res] [--sheet <file.png>] [--previews <folder>] [--social <folder>]
+        [--out <folder>] [--installer <folder>]
 
-Writes, into this checkout:
+Writes, into this checkout (with --out elsewhere, a preview: the icons, the small SVGs and the installer's panels all go
+under --out, and nothing committed is touched; --installer names the panels' folder outright):
   ui/FluentFin/Assets/Nixie-<size>.png   16 20 24 32 40 48 64 128 256
   ui/FluentFin/Assets/Nixie.ico          16 20 24 32 40 48 64 256 (PNG entries)
   ui/FluentFin/Assets/Square44x44Logo*.png and StoreLogo*.png   the package manifest's logos (names and sizes unchanged)
   tools/icons/small-<size>.svg           the 16, 20, 24 and 32 px designs as SVG: the same shapes this script draws
+  tools/release/installer/panel-dialog.png  164 x 312   the installer's side panel (make-installer-art.ps1 lays it on
+                                                       the welcome and finish pages)
+  tools/release/installer/panel-banner.png  80 x 58     the tube's block at the right of the installer's banner
 With --tv-res (the TV repository's app/src/nixie/res): the launcher icon's foreground (mipmap-*dpi/
 ic_launcher_foreground.png), its background (drawable/ic_launcher_background.xml, a vector) and the banner
 (drawable-xhdpi/nixie_banner.png). --sheet writes the contact sheet; --previews the owner's previews; --social the two
@@ -22,6 +27,14 @@ tube on a black stand, on a dark navy radial background. The review's fixes (bri
      tube as one-pixel lines (the dome) and one or two rows (the stand);
   5. 40, 48, 64, 128 and 256 px (and the manifest's in-between sizes) from the cropped master, sharpened for their size.
 Every drawn shape is drawn 8x larger and box-filtered down, so an edge on a pixel boundary stays sharp.
+
+1.13 brand (the owner's "3 plus 4", 2026-12-09): the plate is warm charcoal, the app's dark surface family, #221B17 at the
+icon's top to #17110E at its foot (PLATE_TOP, PLATE_BOTTOM), no longer the master's navy. The master keeps its glow: its
+navy background is taken out row by row and the plate put in, the glow added back on top in linear light (warm_master),
+and the black stand is kept as drawn. The N's glow (ORANGE) is Nixie's default accent, and the app recolors the tube to the
+accent a user picks (ui/FluentFin.Core/Theming/TubeTint.cs: hue and chroma moved where a pixel has color, the plate left
+alone), so the plate holds almost no color of its own: its OKLCH chroma stays under TubeTint's threshold, TINT_FROM (main
+checks it). The installer's side panel and banner block are drawn here too, from the same master (installer_panels).
 """
 import argparse
 import io
@@ -49,17 +62,25 @@ MID_Y = (TUBE_TOP + TUBE_BOTTOM) / 2
 # the icon's crop: the tube fills 80% of the icon's height
 SPAN = (TUBE_BOTTOM - TUBE_TOP) / 0.80
 CROP = (CX - SPAN / 2, MID_Y - SPAN / 2, CX + SPAN / 2, MID_Y + SPAN / 2)
-# the master's background, top to bottom (its left edge, away from the glow): the plate around anything wider than it
+# the master's own background, top to bottom (its left edge, away from the glow): what warm_master takes out
 NAVY = [(0.0, (18, 21, 29)), (0.10, (15, 19, 27)), (0.25, (13, 16, 24)), (0.45, (11, 13, 17)), (0.65, (9, 11, 15)),
         (0.80, (5, 7, 11)), (0.90, (2, 4, 6)), (1.0, (1, 2, 3))]
+# 1.13 brand: the plate, warm charcoal, from the icon's top edge to its foot (held beyond them), by the master's rows (0..1)
+PLATE_TOP = (0x22, 0x1B, 0x17)
+PLATE_BOTTOM = (0x17, 0x11, 0x0E)
+PLATE = [(0.0, PLATE_TOP), (CROP[1] / 2000, PLATE_TOP), (CROP[3] / 2000, PLATE_BOTTOM), (1.0, PLATE_BOTTOM)]
 
 RIM_RGB = (255, 236, 214)        # the brighter glass edge: a warm white, always partly transparent
-LIP_RGB = (150, 170, 205)        # the plate's lit inner edge (it separates the plate from a dark taskbar)
+LIP_RGB = (176, 160, 146)        # the plate's lit inner edge (it separates the plate from a dark taskbar); 1.13: warm grey
 ORANGE = (255, 128, 28)          # the N's tube, from the master
 CORE = (255, 228, 160)           # the N's bright core
 GLOW = (255, 112, 20)
 
 SS = 8  # supersampling for drawn shapes
+
+# 1.13 brand: TubeTint.cs leaves a pixel whose OKLCH chroma is under this alone (the plate); keep the two in step
+TINT_FROM = 0.014
+INSTALLER = os.path.join(REPO, "tools", "release", "installer")
 
 ICON_SIZES = [16, 20, 24, 32, 40, 48, 64, 128, 256]
 ICO_SIZES = [16, 20, 24, 32, 40, 48, 64, 256]
@@ -129,13 +150,54 @@ def interp_rgb(stops, t):
     return tuple(round(interp([(s, c[i]) for s, c in stops], t)) for i in range(3))
 
 
-def navy(size, top=0.0, bottom=1.0):
-    """The master's background as a plate: rows from top to bottom of the master's height (0..1)."""
+def plate_field(size, top=0.0, bottom=1.0):
+    """The plate (PLATE): rows from top to bottom of the master's height (0..1)."""
     w, h = size
     col = Image.new("RGB", (1, h))
     for y in range(h):
-        col.putpixel((0, y), interp_rgb(NAVY, top + (bottom - top) * (y + 0.5) / h))
+        col.putpixel((0, y), interp_rgb(PLATE, top + (bottom - top) * (y + 0.5) / h))
     return col.resize((w, h), Image.NEAREST).convert("RGBA")
+
+
+def _lin(v):
+    v /= 255.0
+    return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+
+
+def _enc(x):
+    x = min(1.0, max(0.0, x))
+    v = 12.92 * x if x <= 0.0031308 else 1.055 * x ** (1 / 2.4) - 0.055
+    return round(v * 255)
+
+
+def warm_master(master):
+    """1.13 brand: the master on the warm plate. Each row's navy (the mean of the master's two edges, away from the glow,
+    smoothed over 49 rows) is taken out and that row's plate put in, in linear light; what the master has beyond its navy
+    (the glow, the glass's light, the N) is added back on top, so the glow keeps its shape and strength. The stand is black
+    and opaque, not lit background: it stays as the master drew it."""
+    master = master.convert("RGB")
+    w, h = master.size
+    lin = [_lin(v) for v in range(256)]
+    px = master.load()
+    edges = list(range(0, 80)) + list(range(w - 80, w))
+    raw = []
+    for y in range(h):
+        raw.append([sum(lin[px[x, y][i]] for x in edges) / len(edges) for i in range(3)])
+    k = 24
+    out = Image.new("RGB", (w, h))
+    for y in range(h):
+        lo, hi = max(0, y - k), min(h, y + k + 1)
+        bg = [sum(raw[j][i] for j in range(lo, hi)) / (hi - lo) for i in range(3)]
+        plate = [lin[c] for c in interp_rgb(PLATE, (y + 0.5) / h)]
+        luts = []
+        for i in range(3):
+            luts += [_enc(plate[i] + max(0.0, lin[v] - bg[i])) for v in range(256)]
+        out.paste(master.crop((0, y, w, y + 1)).point(luts), (0, y))
+    stand = Image.new("L", (w, h), 0)
+    d = ImageDraw.Draw(stand)
+    for x0, y0, x1, y1, r in STAND:
+        d.rounded_rectangle((x0, y0, x1, y1), radius=r, fill=255)
+    return Image.composite(master, out, stand.filter(ImageFilter.GaussianBlur(2))).convert("RGBA")
 
 
 def rounded_mask(size, inset, radius, ss=SS):
@@ -152,20 +214,21 @@ def png_bytes(img):
     return buf.getvalue()
 
 
-# --- framing: the master on a navy field as large as a framing needs (a banner is wider than the master) ----------------
+# --- framing: the master on a plate field as large as a framing needs (a banner is wider than the master) ---------------
 _MASTER = None
 
 
 def master_image():
+    """The master on the warm plate (warm_master), made once."""
     global _MASTER
     if _MASTER is None:
-        _MASTER = Image.open(MASTER).convert("RGBA")
+        _MASTER = warm_master(Image.open(MASTER))
     return _MASTER
 
 
 def frame(size, cx, cy, span_y):
     """The master resized so that span_y master pixels fill the height, centred on (cx, cy) master pixels; beyond the
-    master's edges, its own navy continues (its edge is that navy, and a feather hides the seam)."""
+    master's edges, its own plate continues (its edge is that plate, and a feather hides the seam)."""
     w, h = size
     k = h / span_y
     bx0, by0 = cx - (w / 2) / k, cy - (h / 2) / k
@@ -176,7 +239,7 @@ def frame(size, cx, cy, span_y):
         return master.resize(size, Image.LANCZOS, box=(bx0, by0, bx1, by1))
     fx0, fy0 = math.floor(min(0, bx0)) - 2, math.floor(min(0, by0)) - 2
     fx1, fy1 = math.ceil(max(mw, bx1)) + 2, math.ceil(max(mh, by1)) + 2
-    field = navy((fx1 - fx0, fy1 - fy0), top=fy0 / mh, bottom=fy1 / mh)
+    field = plate_field((fx1 - fx0, fy1 - fy0), top=fy0 / mh, bottom=fy1 / mh)
     feather = Image.new("L", (mw, mh), 0)
     d = ImageDraw.Draw(feather)
     steps = 120
@@ -308,11 +371,12 @@ SMALL = {
     16: dict(r=3, glass=(2, 14, 1, 13), n=(4, 12, 4, 12, 2), halo=0,
              stand=[(13, 1, 15, "lit"), (14, 2, 14, "body")]),
 }
+# 1.13 brand: the plate and the stand warm (the plate PLATE_TOP to PLATE_BOTTOM, the stand warm greys), the rest as 1.12.2
 SMALL_COLORS = {
-    "plate_top": (17, 21, 30), "plate_bottom": (6, 7, 11),
+    "plate_top": PLATE_TOP, "plate_bottom": PLATE_BOTTOM,
     "plate_glow": (GLOW, 0.16), "inside": ((18, 12, 9), 0.92), "halo": (GLOW, 0.26),
     "rim": ((214, 200, 186), 0.88), "rim_right": 0.62,
-    "lit": ((222, 168, 116), 0.95), "body": ((66, 72, 86), 1.0), "foot": ((44, 49, 60), 1.0),
+    "lit": ((222, 168, 116), 0.95), "body": ((78, 70, 64), 1.0), "foot": ((54, 48, 44), 1.0),
     "n": ORANGE, "core": CORE, "n2": (255, 176, 76), "n2_glow": (GLOW, 0.0),
 }
 
@@ -460,6 +524,73 @@ def icon(size):
     return draw_small(size) if size in SMALL else large_icon(size)
 
 
+# --- 1.13 brand: the installer's pictures (make-installer-art.ps1 lays them on a plain white page) ------------------------
+def oklch(rgb):
+    """OKLCH lightness, chroma and hue (radians) of an sRGB color, as ui/FluentFin.Core/Theming/OkLab.cs computes it."""
+    r, g, b = (_lin(c) for c in rgb)
+    l_ = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b) ** (1 / 3)
+    m_ = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b) ** (1 / 3)
+    s_ = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b) ** (1 / 3)
+    L = 0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_
+    a = 1.9779984951 * l_ - 2.4285922050 * m_ + 0.4505937099 * s_
+    bb = 0.0259040371 * l_ + 0.7827717662 * m_ - 0.8086757660 * s_
+    return L, math.hypot(a, bb), math.atan2(bb, a)
+
+
+def tube_on_plate(size, tube_h, tube_top, sharpen=(0.6, 50), rim=(1.3, 0.6)):
+    """The master on its plate, the tube tube_h px tall with its dome's top at tube_top, centred across; returns the image
+    and the row of the stand's foot (where the horizon goes)."""
+    w, h = size
+    k = tube_h / (TUBE_BOTTOM - TUBE_TOP)
+    cy = MID_Y + (h / 2 - (tube_top + tube_h / 2)) / k
+
+    def to_px(x, y):
+        return w / 2 + (x - CX) * k, h / 2 + (y - cy) * k
+
+    img = frame(size, CX, cy, h / k)
+    img = img.filter(ImageFilter.UnsharpMask(radius=sharpen[0], percent=sharpen[1], threshold=1))
+    # the amber glow behind the tube, a little stronger than the master's own at this size (outside the glass only)
+    gx, gy = to_px(CX, 1000.0)
+    glow = radial(size, gx, gy, 0.62 * tube_h, 0.70 * tube_h, [(0, 0.30), (0.5, 0.14), (1, 0)])
+    glow = ImageChops.multiply(glow, ImageChops.invert(silhouette_mask(size, to_px)))
+    img = over(img, GLOW, glow)
+    img = over(img, RIM_RGB, rim_mask(size, to_px, rim[0], rim[1]))
+    return img, to_px(0, TUBE_BOTTOM)[1]
+
+
+def horizon(img, y, x0=0, x1=None):
+    """One thin amber horizon line (1 px, the N's orange), with a faint glow a pixel or two above and below it."""
+    w, h = img.size
+    x1 = w if x1 is None else x1
+    n = SS
+    line = Image.new("L", (w * n, h * n), 0)
+    ImageDraw.Draw(line).rectangle((x0 * n, round((y - 0.5) * n), x1 * n - 1, round((y + 0.5) * n) - 1), fill=255)
+    line = line.reduce(n)
+    glow = line.filter(ImageFilter.GaussianBlur(2.2))
+    img = over(img, GLOW, glow, 0.55)
+    return over(img, ORANGE, line, 0.95)
+
+
+def installer_panels():
+    """The installer's side panel (164 x 312: the welcome and finish pages' left side) and the banner's block (80 x 58,
+    at the right of the strip over the middle pages): the tube on its warm charcoal plate in its own amber glow, standing
+    on one thin amber horizon line. No sunset."""
+    dialog, foot = tube_on_plate((164, 312), 150, 46)
+    dialog = horizon(dialog, foot + 1)
+    banner, bfoot = tube_on_plate((80, 58), 44, 5, sharpen=(0.5, 45), rim=(1.0, 0.7))
+    banner = horizon(banner, min(57, bfoot + 1))
+    return dialog.convert("RGB"), banner.convert("RGB")
+
+
+def check_plate():
+    """The plate holds almost no color: TubeTint leaves it as it is (its chroma under TINT_FROM)."""
+    for name, rgb in (("PLATE_TOP", PLATE_TOP), ("PLATE_BOTTOM", PLATE_BOTTOM)):
+        chroma = oklch(rgb)[1]
+        if chroma >= TINT_FROM:
+            raise SystemExit(f"{name} {rgb} has OKLCH chroma {chroma:.4f}, at or over TINT_FROM {TINT_FROM}: the app's "
+                             "accent would tint the plate")
+
+
 def ico_bytes(pngs):
     head = struct.pack("<HHH", 0, 1, len(pngs))
     offset = 6 + 16 * len(pngs)
@@ -472,7 +603,18 @@ def ico_bytes(pngs):
 
 
 # --- main ----------------------------------------------------------------------------------------------------------------
-def write_desktop(out):
+def destinations(out, installer=None):
+    """Where a run writes: (the desktop icons, the small SVGs, the installer's panels). A run into this checkout's Assets
+    (the default) writes the small SVGs and the panels into the checkout too; a preview run (--out elsewhere) keeps all of
+    it under --out, so it never overwrites a committed file (the review of wip/113-brand). --installer names the panels'
+    folder outright."""
+    into_checkout = os.path.normcase(os.path.abspath(out)) == os.path.normcase(os.path.abspath(ASSETS))
+    small = HERE if into_checkout else out
+    panels = installer or (INSTALLER if into_checkout else out)
+    return out, small, panels
+
+
+def write_desktop(out, small_folder=HERE):
     os.makedirs(out, exist_ok=True)
     made = {}
     for size in ICON_SIZES:
@@ -486,9 +628,18 @@ def write_desktop(out):
         with open(os.path.join(out, name), "wb") as f:
             f.write(png_bytes(img))
     for size in SMALL:
-        with open(os.path.join(HERE, f"small-{size}.svg"), "w", encoding="utf-8", newline="\n") as f:
+        with open(os.path.join(small_folder, f"small-{size}.svg"), "w", encoding="utf-8", newline="\n") as f:
             f.write(small_svg(size))
     return made
+
+
+def write_installer(folder=INSTALLER):
+    os.makedirs(folder, exist_ok=True)
+    dialog, banner = installer_panels()
+    with open(os.path.join(folder, "panel-dialog.png"), "wb") as f:
+        f.write(png_bytes(dialog))
+    with open(os.path.join(folder, "panel-banner.png"), "wb") as f:
+        f.write(png_bytes(banner))
 
 
 def main():
@@ -498,9 +649,15 @@ def main():
     ap.add_argument("--sheet", help="write the contact sheet here")
     ap.add_argument("--previews", help="write the owner's previews into this folder")
     ap.add_argument("--social", help="write the two social previews into this folder")
+    ap.add_argument("--installer", help="where the installer's two panels go (default: tools/release/installer, or --out "
+                                        "when --out is elsewhere)")
     args = ap.parse_args()
-    made = write_desktop(args.out)
-    print(f"wrote the desktop icons into {args.out}")
+    check_plate()
+    out, small, panels = destinations(args.out, args.installer)
+    made = write_desktop(out, small)
+    print(f"wrote the desktop icons into {out} and the small SVGs into {small}")
+    write_installer(panels)
+    print(f"wrote the installer's panels into {panels}")
     import sys
     sys.path.insert(0, HERE)  # make_tv.py and make_sheets.py sit beside this script (python -I leaves it off the path)
     tv = None

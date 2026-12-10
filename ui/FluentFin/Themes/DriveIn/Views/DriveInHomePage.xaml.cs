@@ -48,7 +48,7 @@ public sealed partial class DriveInHomePage : Page
 		HeroKeys.Attach(Screen);
 		HeroKeys.Attach(Sign, HeroDown.WithinFirst);
 		_compact = ReadCompact();
-		_noticeSlot = new HomeNoticeSlot(NoticePanel, UndoButton, NoticeCloseButton, Undo);
+		_noticeSlot = new HomeNoticeSlot(NoticePanel, UndoButton, NoticeCloseButton, Undo, HideNoticesButton, () => ViewModel.HideRemovedNotices()); // 1.13 (clear): its kind off
 		ShowNotice(ViewModel.Notice);
 
 		_noticeTimer = DispatcherQueue.CreateTimer();
@@ -413,13 +413,7 @@ public sealed partial class DriveInHomePage : Page
 	private void NextUpSeeAll(object sender, EventArgs e) =>
 		App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<ItemGridViewModel>(ViewModel.NextUpSeeAllRequest()); // Nixie 1.13 (F5): past the row's 24
 
-	private void RecentSeeAll(object sender, EventArgs e)
-	{
-		if (sender is ShelfRow { Tag: { } library })
-		{
-			App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<LibraryViewModel>(library);
-		}
-	}
+	private void RecentSeeAll(object sender, EventArgs e) => FluentFin.Views.HomePage.OpenRecentSeeAll(ViewModel, sender); // 1.13 (D1): New films and New shows too
 
 	// 1.12 (Silo extras, B6): the watchlist row's See all: every title of it read, as a grid
 	// 1.13 (silo2, #2/#7): a Silo row's See all: every card of Silo's list, as a grid

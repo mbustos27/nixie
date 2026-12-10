@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
 <!-- Nixie's 24 px icon, drawn on the pixel grid by tools/icons/make_icons.py (SMALL[24]). -->
 <defs>
-<linearGradient id="plate" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#11151E"/><stop offset="1" stop-color="#06070B"/></linearGradient>
+<linearGradient id="plate" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#221B17"/><stop offset="1" stop-color="#17110E"/></linearGradient>
 <radialGradient id="g1"><stop offset="0" stop-color="#FF7014" stop-opacity="0.16"/><stop offset="0.45" stop-color="#FF7014" stop-opacity="0.096"/><stop offset="1" stop-color="#FF7014" stop-opacity="0"/></radialGradient>
 <radialGradient id="g2"><stop offset="0" stop-color="#FF7014" stop-opacity="0.26"/><stop offset="0.45" stop-color="#FF7014" stop-opacity="0.156"/><stop offset="1" stop-color="#FF7014" stop-opacity="0"/></radialGradient>
 <linearGradient id="rim" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#D6C8BA" stop-opacity="0.88"/><stop offset="1" stop-color="#D6C8BA" stop-opacity="0.62"/></linearGradient>
@@ -12,8 +12,8 @@
 <circle cx="12.0" cy="12.0" r="6" fill="url(#g2)"/>
 <path d="M5.5,18 V9.0 A6.5,6.5 0 0 1 18.5,9.0 V18" fill="none" stroke="url(#rim)" stroke-width="1"/>
 <rect x="4" y="18" width="16" height="1" fill="#DEA874" fill-opacity="0.95"/>
-<rect x="4" y="19" width="16" height="1" fill="#424856" fill-opacity="1.0"/>
-<rect x="6" y="20" width="12" height="1" fill="#2C313C" fill-opacity="1.0"/>
+<rect x="4" y="19" width="16" height="1" fill="#4E4640" fill-opacity="1.0"/>
+<rect x="6" y="20" width="12" height="1" fill="#36302C" fill-opacity="1.0"/>
 <path d="M7,7 L10,7 L10,17 L7,17 Z M14,7 L17,7 L17,17 L14,17 Z M7,7 L10.662,7 L17,17 L13.338,17 Z" fill="#FF801C" fill-opacity="1.0"/>
 <path d="M8,8 L9,8 L9,16 L8,16 Z M15,8 L16,8 L16,16 L15,16 Z M8,8 L9.329,8 L16,16 L14.671,16 Z" fill="#FFE4A0" fill-opacity="0.95"/>
 </svg>

@@ -271,8 +271,14 @@ public sealed record SavedFilter(
 	IReadOnlyList<string>? Years = null,
 	string? PresetId = null,
 	string? PresetLabel = null,
-	int Revision = 0)
+	int Revision = 0,
+	string? Genre = null)
 {
+	// Nixie 1.14 (the review of foryou's Minor 3): Genre, the genre page it was saved from (a Genres tile's, "Comedy"): every title has it,
+	// and the Genres filter's values (any of them) besides, as that page showed: Comedy's page with Drama picked is Comedy and Drama.
+	// Saved from a library's own page: null. An older Nixie reads the file without it: its Genres alone (the page's genre is in them when
+	// no other genre was picked)
+
 	/// <summary>
 	/// 1.7.3 fix round (BH-173-M2): <see cref="Revision"/> of a filter saved now (the store sets it). 0, a filter saved before
 	/// 1.7.3: its "Highly rated" or "Short films" preset keeps 1.7.2's meaning (<see cref="SavedFilterPresets"/>).
@@ -307,7 +313,18 @@ public sealed record SavedFilter(
 			parts.Add(PresetLabel);
 		}
 
-		foreach (var list in new[] { Genres, Tags, OfficialRatings, Years })
+		// 1.14: a genre page's genre first, then the genres picked on it ("Comedy · Drama": both); the genre picked again is the page's alone
+		var genres = Genres;
+		if (!string.IsNullOrWhiteSpace(Genre))
+		{
+			parts.Add(Genre.Trim());
+			if (genres?.Any(x => string.Equals(x?.Trim(), Genre.Trim(), StringComparison.OrdinalIgnoreCase)) == true)
+			{
+				genres = null;
+			}
+		}
+
+		foreach (var list in new[] { genres, Tags, OfficialRatings, Years })
 		{
 			if (list is { Count: > 0 })
 			{

@@ -176,6 +176,9 @@ public partial class GlobalCommands(INavigationServiceCore navigationService,
 	/// <summary>Nixie 1.6: a collection Nixie made, on the shared Collection page.</summary>
 	public void OpenSmartCollection(SmartCollections.SmartCollection collection) =>
 		navigationService.NavigateTo(typeof(CollectionViewModel).FullName!, new NixieCollection(collection));
+
+	/// <summary>Nixie 1.13 (D2): a For you Genres tile: the genre across its library, in the library's grid (unwatched, newest first).</summary>
+	public void OpenLibraryGenre(LibraryGenre genre) => navigationService.NavigateTo(typeof(LibraryViewModel).FullName!, genre);
 	// end 1.6 collections
 
 	[RelayCommand]

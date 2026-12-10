@@ -117,6 +117,8 @@ if ($npMovie) {
             if (-not $rows) { $rows = Find-Ui -Name 'Up next' -Contains -OffscreenToo }
             if (-not $rows) { $rows = Find-Ui -Name 'Coming up' -Contains -OffscreenToo }
             if (-not $rows) { $rows = Find-Ui -Name 'New in ' -Contains -OffscreenToo }
+            if (-not $rows) { $rows = Find-Ui -Name 'New films' -Contains -OffscreenToo } # 1.13 (D1)
+            if (-not $rows) { $rows = Find-Ui -Name 'New shows' -Contains -OffscreenToo }
             if ($npPane -and $rows -and -not [OffscreenUi]::FindButton($script:hwnd, $script:ui.Id, 'Go back') -and -not [OffscreenUi]::FindButton($script:hwnd, $script:ui.Id, 'Cancel')) { $rows.Current.Name }
         } -Seconds 15 -PollMs 200
         Check "191 $npTheme | noplay: the title bar's Nixie button leads Home from the player page" ([bool]$npHome) $(if ($npHome) { "Home, its row '$npHome'" } else { "still: $(Np-Look)" })

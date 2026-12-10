@@ -91,7 +91,8 @@ public sealed class ThemePolish160Tests
 		var shade = rects.FindIndex(r => (string?)r.Attribute("Fill") == "{ThemeResource CinematicHeroTopScrimBrush}");
 		Assert.True(shade >= 0, "no shade under the caption buttons");
 		Assert.Equal("Top", (string?)rects[shade].Attribute("VerticalAlignment"));
-		var night = rects.FindIndex(r => r.ToString().Contains("EndPoint=\"1,0\"", StringComparison.Ordinal));
+		// 1.14: a keyed brush (Cards.xaml), so a palette recolors it in place
+		var night = rects.FindIndex(r => (string?)r.Attribute("Fill") == "{ThemeResource CinematicNightFromLeftBrush}");
 		Assert.True(night > shade, "the night from the left must be drawn over the shade (no seam at the art's edge)");
 	}
 

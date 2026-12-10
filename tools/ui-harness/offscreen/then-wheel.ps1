@@ -24,7 +24,7 @@ function Row-Named([string]$Name) {
         if ($row) { return $row }
     }
 }
-$names = 'Continue watching', 'Up next', 'New in Movies'
+$names = 'Continue watching', 'Up next', 'New films' # 1.13 (D1): Movies and Documentaries in one row
 foreach ($rowName in $names) {
     $r = Row-Named $rowName
     if (-not $r) { Check "wheel: row $rowName found" $false; continue }

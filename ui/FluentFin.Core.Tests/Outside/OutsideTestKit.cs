@@ -60,6 +60,18 @@ internal static class OutsideKit
 	public static OutsideSource Source(HttpMessageHandler handler, TestClock clock, OutsideSourceInfo? info = null, OutsideRouting? routing = null) =>
 		new(info ?? OutsideSources.Wikidata, new HttpClient(handler), routing ?? OutsideRouting.Real, "1.7.0", clock.Func);
 
+	/// <summary>
+	/// Nixie 1.13 (clear): a store with every source off, as before 1.13 (TMDb's exports and Wikidata are on by default now), for a test
+	/// that turns on only the source it is about.
+	/// </summary>
+	public static MemoryStore OffStore()
+	{
+		var store = new MemoryStore();
+		store.SaveSetting(Core.Settings.SettingKeys.LookUpTmdbExports.Name, false);
+		store.SaveSetting(Core.Settings.SettingKeys.LookUpWikidata.Name, false);
+		return store;
+	}
+
 	public static string TempFolder()
 	{
 		var folder = Path.Combine(Path.GetTempPath(), "nixie-outside-tests", Guid.NewGuid().ToString("N"));

@@ -164,7 +164,10 @@ public partial class JellyfinClient
 				query.UserId = UserId;
 				query.Limit = 16;
 				// Seaglass: the hero also features the latest items: their overview and logo
-				query.Fields = [ItemFields.Overview];
+				// 1.13 (D1): when each was added (New films and New shows merge by it); 1.14 (the review's Major 1): a show's newest episode's too,
+				// which Jellyfin sends only when asked (a show with new episodes is its series here, added long ago)
+				// and (the review's Minor 3) the title's ids, so a copy in another library (a 4K one) is one card with it
+				query.Fields = [ItemFields.Overview, ItemFields.DateCreated, ItemFields.DateLastMediaAdded, ItemFields.ProviderIds];
 				query.ImageTypeLimit = 1;
 				query.EnableImageTypes = [ImageType.Primary, ImageType.Backdrop, ImageType.Thumb, ImageType.Logo];
 				query.ParentId = library.Id;

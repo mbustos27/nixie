@@ -29,7 +29,7 @@ public sealed class AwardBuilder : ISmartCollectionBuilder
 					// 1.8 (P1-4): the reason line names who gives the award and counts the titles here; the page keeps the
 					// list's own line ("…, from Wikidata, by year"); no badge of the award it is
 					made.Add(Make.Of(context, $"award:{award.Id}", Kind, award.Title, ReasonLine.Of(AwardFacts.BodyOf(award), ReasonCount.Of(titles)),
-						hasOwnOrder: true, titles, why: award.Why, award: AwardFacts.AwardOf(award)));
+						hasOwnOrder: true, titles, why: WhyOf(award, titles.Count), award: AwardFacts.AwardOf(award)));
 				}
 			}
 		}
@@ -37,4 +37,11 @@ public sealed class AwardBuilder : ISmartCollectionBuilder
 		context.Gates.Count(Kind, awards.Count, made.Count, made.Count); // 1.7.3 (P0-1)
 		return made;
 	}
+
+	/// <summary>
+	/// Nixie 1.13 (clear; the feature review: "the row shows what it has with no note why it is short"): the page's line, and when the
+	/// server has under half the titles Wikidata lists, how many of them, so a short award says why it is short.
+	/// </summary>
+	public static string WhyOf(OutsideList award, int here) =>
+		here * 2 < award.Items.Count ? $"{award.Why}; the server has {here} of the {award.Items.Count} titles Wikidata lists" : award.Why;
 }

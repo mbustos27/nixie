@@ -274,6 +274,9 @@ SILO_DEFAULTS = {
     "native_sections": "",
     "native_history": "on",
     "native_audio_prefs": "on",
+    # Nixie 1.14: how many of the test media's audio tracks a film's or an episode's file lists in the catalog (0: all; 1: one, as an
+    # episode with one language, which no Silo kept audio of its show can change)
+    "native_audio_listed": 0,
     "native_allowances": "available",
     # 1.10 (silo, B3): Silo's markers on the silo-native profile (silonative.py): episodes | intro | none (the QA server's, no detection),
     # and who may write them: the account's role (user | admin: an admin may on the primary profile) and its permissions (marker_edit)
@@ -1220,7 +1223,8 @@ class Server:
                                                       start=int(self._one("startindex", "0"))))   # 1.13 (F5): See all's pages
                 if low == "/items/latest" or match(r"/users/" + ID + r"/items/latest"):
                     self.route = "latest"
-                    return self._json(200, lib.latest(self._one("parentid"), int(self._one("limit", "16"))))
+                    fields = {f.strip().lower() for v in self.q.get("fields", []) for f in v.split(",")}
+                    return self._json(200, lib.latest(self._one("parentid"), int(self._one("limit", "16")), fields))
                 if low in ("/items/filters", "/items/filters2"):
                     self.route = "filters"
                     f = lib.filters(self._one("parentid"))

@@ -113,6 +113,18 @@ public sealed record NixieCollection(SmartCollection Collection) : ICollectionSo
 			return null;
 		}
 
+		// a Nixie preset was on too ("Heists" in Movies): its titles only, as the collection is now
+		var preset = saved.PresetId is { } id ? await PresetItems(id, saved.LibraryId, saved.Revision) : null;
+		return Keeps(saved, all, preset);
+	}
+
+	/// <summary>
+	/// The titles of <paramref name="all"/> a saved filter keeps, the way the library page filters (values of one kind any, kinds all), in
+	/// <paramref name="preset"/>'s titles when it was saved with one. 1.14 (the review of foryou's Minor 3): saved on a genre page, every
+	/// title has that genre too (<see cref="SavedFilter.Genre"/>), as the page showed them.
+	/// </summary>
+	internal static List<BaseItemDto> Keeps(SavedFilter saved, IEnumerable<BaseItemDto> all, IReadOnlySet<Guid>? preset = null)
+	{
 		var filter = new LibraryFilter { Unwatched = saved.Unwatched, Favorites = saved.Favorites };
 		foreach (var (list, into) in new[] { (saved.Genres, filter.Genres), (saved.Tags, filter.Tags), (saved.OfficialRatings, filter.OfficialRatings), (saved.Years, filter.Years) })
 		{
@@ -122,9 +134,9 @@ public sealed record NixieCollection(SmartCollection Collection) : ICollectionSo
 			}
 		}
 
-		// a Nixie preset was on too ("Heists" in Movies): its titles only, as the collection is now
-		var preset = saved.PresetId is { } id ? await PresetItems(id, saved.LibraryId, saved.Revision) : null;
-		return [.. all.Where(x => filter.IsVisible(BaseItemViewModel.FromDto(x)) && (preset is null || x.Id is { } item && preset.Contains(item)))];
+		var genre = saved.Genre?.Trim();
+		return [.. all.Where(x => filter.IsVisible(BaseItemViewModel.FromDto(x)) && (preset is null || x.Id is { } item && preset.Contains(item))
+			&& (string.IsNullOrEmpty(genre) || x.Genres?.Any(g => string.Equals(g?.Trim(), genre, StringComparison.OrdinalIgnoreCase)) == true))];
 	}
 
 	// the titles of the Nixie collection a saved filter's preset was ("nixie:franchise:2344"), from the library index; an empty

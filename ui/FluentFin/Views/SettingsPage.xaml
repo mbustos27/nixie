@@ -125,6 +125,28 @@
                         </StackPanel>
                     </StackPanel>
                     <!--
+                        Nixie 1.14: the theme's palette, under the theme: its own (the default) or one of three others, applied at once
+                        (no reload) and saved on this PC for the theme shown (PaletteTheme); each theme keeps its own. Shown with one
+                        theme too.
+                    -->
+                    <StackPanel
+                        x:Name="PaletteSection"
+                        Margin="0,0,0,8"
+                        Spacing="6">
+                        <TextBlock
+                            Margin="1,0,0,0"
+                            AutomationProperties.HeadingLevel="Level3"
+                            Style="{StaticResource BodyTextBlockStyle}"
+                            Text="Palette" />
+                        <TextBlock
+                            Margin="1,0,0,4"
+                            Foreground="{ThemeResource GlassTextSecondaryBrush}"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Text="{x:Bind PalettePicker.Description, Mode=OneWay}"
+                            TextWrapping="WrapWholeWords" />
+                        <controls:PalettePicker x:Name="PaletteChips" ViewModel="{x:Bind PalettePicker}" />
+                    </StackPanel>
+                    <!--
                         Nixie 1.13: the accent color beside the theme: the theme's own or one of eight swatches, applied at once (no reload)
                         and saved on this PC for the theme shown (AccentTheme); each theme keeps its own. Shown with one theme too.
                     -->
@@ -176,6 +198,28 @@
                         <ToggleSwitch AutomationProperties.Name="Include shows I'm rewatching" IsOn="{x:Bind ViewModel.IncludeRewatching, Mode=TwoWay}" />
                     </ctk:SettingsCard>
                     <!--  END 1.5 fixes  -->
+                    <!--  1.13 (D1): Home's New films and New shows, or a New in row for each library (off by default), on this PC only  -->
+                    <ctk:SettingsCard
+                        x:Name="NewInEachLibraryCard"
+                        Description="{x:Bind vm:SettingsViewModel.NewInEachLibraryText}"
+                        Header="A New in row for each library"
+                        HeaderIcon="{ui:FontIcon Glyph=&#xE8F1;}">
+                        <ToggleSwitch AutomationProperties.Name="A New in row for each library" IsOn="{x:Bind ViewModel.NewInEachLibrary, Mode=TwoWay}" />
+                    </ctk:SettingsCard>
+                    <!--
+                        1.13 (clear): the notice kinds turned off with "Don't show these again" (NoticeKinds), and the way back. The button
+                        stays enabled (with none off it does nothing): a button disabled under the keyboard leaves it nowhere
+                    -->
+                    <ctk:SettingsCard
+                        x:Name="NoticesCard"
+                        Description="{x:Bind Notices.Text, Mode=OneWay}"
+                        Header="{x:Bind Notices.Header}"
+                        HeaderIcon="{ui:FontIcon Glyph=&#xEA8F;}">
+                        <Button
+                            x:Name="ShowNoticesAgainButton"
+                            Command="{x:Bind Notices.ShowAgainCommand}"
+                            Content="{x:Bind Notices.ShowAgainText}" />
+                    </ctk:SettingsCard>
 
                 </StackPanel>
                 <!--  1.6 collections: Settings > Collections, on this PC: tidy names, Home's Made by Nixie rows, each kind  -->
@@ -193,7 +237,7 @@
                     </ctk:SettingsCard>
                     <ctk:SettingsExpander
                         x:Name="NixieHomeRowsExpander"
-                        Description="Rows of collections Nixie makes from your libraries, after New in. Only on this PC."
+                        Description="Rows of collections Nixie makes from your libraries. One made from what you watched comes right after Up next. Only on this PC."
                         Header="Made by Nixie on Home"
                         HeaderIcon="{ui:FontIcon Glyph=&#xE80F;}"
                         ItemsSource="{x:Bind CollectionsSettings.HomeRows}">
@@ -229,7 +273,7 @@
                         ItemsSource="{x:Bind CollectionsSettings.LibraryFilters}">
                         <ctk:SettingsExpander.ItemTemplate>
                             <DataTemplate x:DataType="sc:CollectionSwitch">
-                                <ctk:SettingsCard Header="{x:Bind Name}">
+                                <ctk:SettingsCard Description="{x:Bind Description}" Header="{x:Bind Name}">
                                     <ToggleSwitch AutomationProperties.Name="{x:Bind Name}" IsOn="{x:Bind IsOn, Mode=TwoWay}" />
                                 </ctk:SettingsCard>
                             </DataTemplate>
@@ -253,7 +297,7 @@
                         Margin="1,0,0,4"
                         Foreground="{ThemeResource GlassTextSecondaryBrush}"
                         Style="{StaticResource CaptionTextBlockStyle}"
-                        Text="Public lists Nixie fetches and matches to your libraries on this PC. Nothing about the server you use, your account or your libraries is sent. Each one is off until you turn it on."
+                        Text="Public lists Nixie fetches and matches to your libraries on this PC. Nothing about the server you use, your account or your libraries is sent. The two that need no key are on by default; the trending ones are off until you turn them on."
                         TextWrapping="WrapWholeWords" />
                     <ctk:SettingsExpander
                         x:Name="TmdbExportsExpander"
@@ -888,11 +932,14 @@
                         AutomationProperties.HeadingLevel="Level2"
                         Style="{StaticResource BodyStrongTextBlockStyle}"
                         Text="About" />
+                    <!--  1.13 brand: the card's icon is Nixie's logo, the tube glowing in the accent shown (set in code: AppTube)  -->
                     <ctk:SettingsCard
                         x:Name="AboutVersionCard"
                         Description="A Jellyfin client for Windows. Free software under the GNU General Public License, version 3 (GPL-3.0)."
-                        Header="{x:Bind vm:SettingsViewModel.AboutTitle}"
-                        HeaderIcon="{ui:FontIcon Glyph=&#xE946;}">
+                        Header="{x:Bind vm:SettingsViewModel.AboutTitle}">
+                        <ctk:SettingsCard.HeaderIcon>
+                            <ImageIcon x:Name="AboutTube" AutomationProperties.AccessibilityView="Raw" />
+                        </ctk:SettingsCard.HeaderIcon>
                         <HyperlinkButton
                             AutomationProperties.Name="License: GPL-3.0"
                             Content="License"

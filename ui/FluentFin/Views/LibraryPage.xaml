@@ -28,6 +28,15 @@
             x:Key="LibrarySortFilterButtonStyle"
             BasedOn="{StaticResource NixieToolbarButtonStyle}"
             TargetType="Button" />
+        <!--  Nixie 1.13 (D2): For you's rows' poster card (Home's: the card is the row's keyboard stop and the element Narrator reads)  -->
+        <DataTemplate x:Key="ForYouCard" x:DataType="vm:BaseItemViewModel">
+            <lc:BaseItemDtoCard
+                Width="225"
+                Height="385"
+                BlurHashImageSource="{x:Bind c:BaseItemDtoConverters.GetBlurHash(Dto, jm:ImageType.Primary, 302)}"
+                ImageSource="{x:Bind c:BaseItemDtoConverters.GetImage(Dto, jm:ImageType.Primary, 302)}"
+                Model="{x:Bind}" />
+        </DataTemplate>
         <!--  the grid's card: the card inside is the keyboard stop and the element Narrator reads; the container is neither (ux-review A1)  -->
         <DataTemplate x:Key="CardTemplate" x:DataType="vm:BaseItemViewModel">
             <ItemContainer
@@ -153,7 +162,7 @@
                 Height="32"
                 HorizontalAlignment="Left"
                 CornerRadius="{StaticResource GlassChipCornerRadius}"
-                Visibility="{x:Bind ViewModel.IsLoading, Mode=OneWay}" />
+                Visibility="{x:Bind lc:LibraryForYouView.SkeletonVisibility(ViewModel.IsLoading, ViewModel.IsForYou), Mode=OneWay}" />
         </Grid>
 
         <!--
@@ -162,7 +171,10 @@
             back in lands on the last-focused card; a focused card is scrolled clear of the edges; the wheel anywhere on the
             page scrolls the grid. Nixie 1.4.0: letters typed on a card go to the first title they start.
         -->
-        <ScrollView x:Name="GridScroller" Grid.Row="4">
+        <ScrollView
+            x:Name="GridScroller"
+            Grid.Row="4"
+            Visibility="{x:Bind lc:LibraryForYouView.GridVisibility(ViewModel.IsForYou), Mode=OneWay}">
             <lc:RowList
                 x:Name="GridList"
                 HorizontalContentAlignment="Stretch"
@@ -199,12 +211,18 @@
             IsHitTestVisible="False"
             ItemTemplate="{StaticResource SkeletonCardTemplate}"
             ItemsSource="{x:Bind c:Converters.GetDummyItemSource(24)}"
-            Visibility="{x:Bind ViewModel.IsLoading, Mode=OneWay}">
+            Visibility="{x:Bind lc:LibraryForYouView.SkeletonVisibility(ViewModel.IsLoading, ViewModel.IsForYou), Mode=OneWay}">
             <ItemsRepeater.Layout>
                 <UniformGridLayout x:Name="SkeletonLayout" Orientation="Horizontal" />
             </ItemsRepeater.Layout>
         </ItemsRepeater>
 
+        <!--  Nixie 1.13 (D2): For you's rows, in the grid's place (the strip's For you)  -->
+        <lc:LibraryForYouView
+            x:Name="ForYou"
+            Grid.Row="4"
+            CardTemplate="{StaticResource ForYouCard}"
+            ViewModel="{x:Bind ViewModel}" />
         <!--  fluentfin-mpv: the library failed to load or is empty (docs/research/ux-review.md §3.11)  -->
         <lc:LoadStateView
             Grid.Row="4"

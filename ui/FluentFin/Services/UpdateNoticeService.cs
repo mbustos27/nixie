@@ -72,6 +72,12 @@ public sealed class UpdateNoticeService : IHostedService, IDisposable
 	/// <summary>Nixie 1.5: Settings > Install when I close Nixie.</summary>
 	public UpdateSettings Settings { get; }
 
+	/// <summary>
+	/// Nixie 1.13 (clear): whether <paramref name="version"/>, once ready, installs as Nixie closes: Settings' switch (every update), or the
+	/// notice's "Install when I close" for this one. Only on a copy that installs its own updates.
+	/// </summary>
+	public bool InstallsOnClose(string? version) => Settings.InstallOnClose || (CanSelfUpdate && Coordinator.InstallsOnClose(version));
+
 	/// <summary>Nixie 1.5: an installed copy (it downloads and installs) rather than a portable one (the release page).</summary>
 	public bool CanSelfUpdate { get; }
 
@@ -481,8 +487,9 @@ public sealed class UpdateNoticeService : IHostedService, IDisposable
 	public async Task StopAsync(CancellationToken cancellationToken)
 	{
 		App.MainWindow.Activated -= OnWindowActivated;
-		// Nixie 1.5: "Install when I close Nixie" (off by default): a checked installer is handed over quietly, nothing reopens
-		if (!_handedOver && Settings.InstallOnClose && Center.Status.Phase == UpdatePhase.Ready && !Coordinator.IsDismissed(Center.Status.Release?.Version))
+		// Nixie 1.5: "Install when I close Nixie" (off by default): a checked installer is handed over quietly, nothing reopens. Nixie 1.13
+		// (clear): or this update's "Install when I close" on the notice
+		if (!_handedOver && InstallsOnClose(Center.Status.Release?.Version) && Center.Status.Phase == UpdatePhase.Ready && !Coordinator.IsDismissed(Center.Status.Release?.Version))
 		{
 			if (Hand(reopen: false, quiet: true, resume: null, out _) is { } failure)
 			{

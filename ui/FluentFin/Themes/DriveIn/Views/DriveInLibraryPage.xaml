@@ -43,6 +43,16 @@
                     Model="{x:Bind}" />
             </ItemContainer>
         </DataTemplate>
+        <!--  Nixie 1.13 (D2): For you's rows' poster (Drive-in Home's: the card is the row's keyboard stop)  -->
+        <DataTemplate x:Key="ForYouCard" x:DataType="vm:BaseItemViewModel">
+            <lc:BaseItemDtoCard
+                Width="225"
+                Height="397"
+                dc:DriveInRows.Nixie="True"
+                BlurHashImageSource="{x:Bind c:BaseItemDtoConverters.GetBlurHash(Dto, jm:ImageType.Primary, 302)}"
+                ImageSource="{x:Bind c:BaseItemDtoConverters.GetImage(Dto, jm:ImageType.Primary, 302)}"
+                Model="{x:Bind}" />
+        </DataTemplate>
         <DataTemplate x:Key="RowTemplate" x:DataType="vm:BaseItemViewModel">
             <ItemContainer
                 AutomationProperties.AccessibilityView="Raw"
@@ -251,7 +261,7 @@
                         Height="42"
                         HorizontalAlignment="Stretch"
                         CornerRadius="8"
-                        Visibility="{x:Bind ViewModel.IsLoading, Mode=OneWay}" />
+                        Visibility="{x:Bind lc:LibraryForYouView.SkeletonVisibility(ViewModel.IsLoading, ViewModel.IsForYou), Mode=OneWay}" />
                 </Grid>
             </Grid>
         </Grid>
@@ -264,7 +274,11 @@
             ViewModel="{x:Bind ViewModel}" />
 
         <!--  the posters on the plain ground: the shared grid's model (CardGrid); letters typed on a poster go to its title  -->
-        <ScrollView x:Name="GridScroller" Grid.Row="2" Padding="88,24,88,24">
+        <ScrollView
+            x:Name="GridScroller"
+            Grid.Row="2"
+            Padding="88,24,88,24"
+            Visibility="{x:Bind lc:LibraryForYouView.GridVisibility(ViewModel.IsForYou), Mode=OneWay}">
             <lc:RowList
                 x:Name="GridList"
                 HorizontalContentAlignment="Stretch"
@@ -299,12 +313,19 @@
             IsHitTestVisible="False"
             ItemTemplate="{StaticResource SkeletonCardTemplate}"
             ItemsSource="{x:Bind c:Converters.GetDummyItemSource(24)}"
-            Visibility="{x:Bind ViewModel.IsLoading, Mode=OneWay}">
+            Visibility="{x:Bind lc:LibraryForYouView.SkeletonVisibility(ViewModel.IsLoading, ViewModel.IsForYou), Mode=OneWay}">
             <ItemsRepeater.Layout>
                 <UniformGridLayout x:Name="SkeletonLayout" Orientation="Horizontal" />
             </ItemsRepeater.Layout>
         </ItemsRepeater>
 
+        <!--  Nixie 1.13 (D2): For you's rows, on the plain ground in the grid's place (the strip's For you)  -->
+        <lc:LibraryForYouView
+            x:Name="ForYou"
+            Grid.Row="2"
+            CardTemplate="{StaticResource ForYouCard}"
+            ContentPadding="96,24,96,24"
+            ViewModel="{x:Bind ViewModel}" />
         <!--  Nixie 1.4.0 (item 2): a filter that leaves nothing says so (the tubes read 0)  -->
         <lc:LibraryNoMatchesView Grid.Row="2" ViewModel="{x:Bind ViewModel}" />
 

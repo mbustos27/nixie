@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+    Nixie 1.14: Settings > Appearance > Palette: the active theme's palettes as chips in a row, each a small rounded square (not a
+    pill) of the palette's page ground with one of its surfaces set in it, in the side the app is drawn in, and its name under it.
+    One Tab stop; the arrows move between them and Space or Enter picks (as the accent and theme pickers: the focus alone never
+    changes anything); a click picks. Narrator: the "Palette" list, each chip its name and "n of 4", the one in use selected; its
+    tooltip says what it looks like. The pick is PalettePickerViewModel's.
+-->
+<UserControl
+    x:Class="FluentFin.Controls.PalettePicker"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:vm="using:FluentFin.ViewModels">
+
+    <GridView
+        x:Name="Options"
+        AutomationProperties.Name="Palette"
+        IsItemClickEnabled="False"
+        ItemsSource="{x:Bind ViewModel.Options, Mode=OneWay}"
+        SelectedItem="{x:Bind ViewModel.Selected, Mode=TwoWay}"
+        SelectionMode="Single"
+        SingleSelectionFollowsFocus="False">
+        <GridView.ItemContainerStyle>
+            <Style TargetType="GridViewItem">
+                <Setter Property="Margin" Value="0,0,8,8" />
+                <Setter Property="Padding" Value="0" />
+                <Setter Property="CornerRadius" Value="8" />
+                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                <Setter Property="VerticalContentAlignment" Value="Stretch" />
+            </Style>
+        </GridView.ItemContainerStyle>
+        <GridView.ItemTemplate>
+            <DataTemplate x:DataType="vm:PaletteOption">
+                <StackPanel
+                    Width="96"
+                    Padding="4,10,4,8"
+                    Spacing="6"
+                    ToolTipService.ToolTip="{x:Bind Description}">
+                    <Border
+                        Width="56"
+                        Height="40"
+                        HorizontalAlignment="Center"
+                        Background="{x:Bind Ground, Mode=OneWay}"
+                        BorderBrush="{ThemeResource GlassStrokeBrush}"
+                        BorderThickness="1"
+                        CornerRadius="8">
+                        <Border
+                            Margin="18,12,6,6"
+                            Background="{x:Bind Surface, Mode=OneWay}"
+                            BorderBrush="{ThemeResource GlassStrokeBrush}"
+                            BorderThickness="1"
+                            CornerRadius="4" />
+                    </Border>
+                    <TextBlock
+                        HorizontalAlignment="Center"
+                        Foreground="{ThemeResource GlassTextPrimaryBrush}"
+                        Style="{ThemeResource CaptionTextBlockStyle}"
+                        Text="{x:Bind Name}"
+                        TextAlignment="Center"
+                        TextWrapping="WrapWholeWords" />
+                </StackPanel>
+            </DataTemplate>
+        </GridView.ItemTemplate>
+    </GridView>
+</UserControl>

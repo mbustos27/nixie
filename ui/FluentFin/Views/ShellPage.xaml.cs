@@ -5,6 +5,7 @@ using FluentFin.Core.ViewModels;
 using FluentFin.Services;
 using FluentFin.ViewModels;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 
 namespace FluentFin.Views;
@@ -363,6 +364,8 @@ public sealed partial class ShellPage : Page
 		UpdateBar.Margin = UpdateBarTop(UpdateBarOpen, _titleBar.IsVisible, extendsUnder) is { } barTop ? new Thickness(16, barTop, 16, 0) : new Thickness(0);
 		// 1.11 (silo, S1): the "update Nixie" bar sits as the update notice does (below it when both show)
 		SiloUpgradeBar.Margin = UpdateBarTop(SiloUpgradeBar.IsOpen, _titleBar.IsVisible && !UpdateBarOpen, extendsUnder) is { } siloTop ? new Thickness(16, siloTop, 16, 0) : new Thickness(0);
+		// 1.13 (clear): the once-only hint below both
+		HintBar.Margin = UpdateBarTop(HintBar.IsOpen, _titleBar.IsVisible && !UpdateBarOpen && !SiloUpgradeBar.IsOpen, extendsUnder) is { } hintTop ? new Thickness(16, hintTop, 16, 0) : new Thickness(0);
 		_titleBar.IsContentUnderBar = _titleBar.IsVisible && extendsUnder;
 	}
 
@@ -425,6 +428,60 @@ public sealed partial class ShellPage : Page
 		// review: with the page's place in the history, so Back gives a page back the tab it had
 		_top.OnPageShown(KeyOf(e.SourcePageType), e.Parameter, NavigationFrame.BackStackDepth,
 			returning: e.NavigationMode is Microsoft.UI.Xaml.Navigation.NavigationMode.Back or Microsoft.UI.Xaml.Navigation.NavigationMode.Forward);
+		ShowHint(KeyOf(e.SourcePageType) == Core.ViewModels.TopTabs.HomeKey);
+		UpdateInsets();
+	}
+
+	// ---- 1.13 (clear): the once-only hint on Home (Core\Hints\OnceHints)
+
+	private readonly Core.Contracts.Services.ILocalSettingsService _hintSettings = App.GetService<Core.Contracts.Services.ILocalSettingsService>();
+	private Core.Hints.OnceHint? _hint;
+
+	/// <summary>On Home, the next hint not seen yet; anywhere else none (it comes back on Home until it is closed).</summary>
+	private void ShowHint(bool onHome)
+	{
+		_hint = onHome ? Core.Hints.OnceHints.Next(_hintSettings) : null;
+		if (_hint is { } hint)
+		{
+			HintBar.Title = hint.Title;
+			HintBar.Message = hint.Message;
+			AutomationProperties.SetName(HintBar, hint.Title);
+			HintActionButton.Content = hint.Action;
+			HintActionButton.Visibility = hint.Action is null ? Visibility.Collapsed : Visibility.Visible;
+		}
+
+		_hintClosing = true; // a close from here is the page's, not the user's
+		HintBar.IsOpen = _hint is not null;
+		_hintClosing = false;
+	}
+
+	private bool _hintClosing;
+
+	private void OnHintBarClosed(InfoBar sender, InfoBarClosedEventArgs args)
+	{
+		if (!_hintClosing && _hint is { } hint && args.Reason == InfoBarCloseReason.CloseButton)
+		{
+			Core.Hints.OnceHints.Seen(_hintSettings, hint.Id);
+			_hint = null;
+		}
+
+		UpdateInsets();
+	}
+
+	private void OnHintActionClick(object sender, RoutedEventArgs e)
+	{
+		if (_hint is not { } hint)
+		{
+			return;
+		}
+
+		if (hint.Id == Core.Hints.OnceHints.OutsideOn)
+		{
+			Core.Outside.OutsideDefaults.TurnOff(App.GetService<Core.Outside.OutsideHub>());
+		}
+
+		Core.Hints.OnceHints.Seen(_hintSettings, hint.Id);
+		ShowHint(onHome: true); // the next one, if any
 		UpdateInsets();
 	}
 

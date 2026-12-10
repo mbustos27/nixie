@@ -281,15 +281,15 @@ public sealed class SiloUsedMoreTests : IDisposable
 		var list = rig.Client.As<IWatchlist>();
 		list.Setup(x => x.ReadNewestAsync(It.IsAny<int>(), It.IsAny<CancellationToken>())).ReturnsAsync(new WatchlistPart([Movie("movie-tmdb-6", "Listed")], Whole: true));
 		rig.Layout(LayoutOf(Section("watchlist", 0, hidden: true), Section("recently_added", 1, hidden: true, scope: "series"), Section("recently_added", 2, scope: "movie")));
-		rig.Row(SiloShelfKind.RecentlyAdded, Movie("movie-tmdb-7", "Added"));
+		// 1.14: no Recently added list of Silo's (an older Silo): with one, it stands for New films and New shows (the next tests)
 
 		var home = await rig.Home();
 		Assert.True(SpinWait.SpinUntil(() => home.RecentItems.Count == 1 && home.RecentItems[0].Items.Count == 1, TimeSpan.FromSeconds(5)));
-		Assert.Equal(["Movies"], home.RecentItems.Select(x => x.Library.Name)); // New in Shows hidden on Silo
+		Assert.Equal(["New films"], home.RecentItems.Select(x => x.Library.Name)); // New shows hidden on Silo (1.14: D1's rows, a kind each)
 		Assert.Single(home.WatchlistItems);
 		Assert.False(home.HasWatchlistItems, "the watchlist row shows though the profile hid it");
 		Assert.True(home.SiloHides(HomeRowKey.Watchlist));
-		Assert.Equal([SiloShelfKind.RecentlyAdded], home.SiloRows.Select(x => x.Kind)); // the movie section still shows
+		Assert.Empty(home.SiloRows);
 
 		// shown again on Silo: back at the next read, in the same Home
 		rig.Layout(SiloHomeLayout.None);
@@ -297,7 +297,110 @@ public sealed class SiloUsedMoreTests : IDisposable
 		await home.OnNavigatedFrom(); // left, then back, as the app does
 		await home.Returned(null!, stale: true);
 		Assert.True(SpinWait.SpinUntil(() => home.RecentItems.Count == 2 && home.HasWatchlistItems, TimeSpan.FromSeconds(5)), "the rows didn't come back");
-		Assert.Equal(["Movies", "Shows"], home.RecentItems.Select(x => x.Library.Name));
+		Assert.Equal(["New films", "New shows"], home.RecentItems.Select(x => x.Library.Name));
+	}
+
+	// ---- 1.14 (D1 with silo2; the review of D1, Minor 5): on Silo the profile's order wins, and Silo's rows join Home's budget ----
+
+	[Fact]
+	public void D1OnSilo_TheLeadRowLeads_OnlyWhereTheProfilePlacesNoRowUnderItBeforeIt_AndNotWhereItHidIt()
+	{
+		Assert.True(HomeViewModel.LeadsOnSilo(SiloHomeLayout.None, [HomeRowKey.Watchlist, HomeRowKey.NewMovies])); // Jellyfin: D1's place
+		var after = LayoutOf(Section("recently_added", 0, scope: "movie"), Section("because_you_watched", 1));
+		Assert.False(HomeViewModel.LeadsOnSilo(after, [HomeRowKey.Watchlist, HomeRowKey.NewMovies, HomeRowKey.NewShows]));
+		Assert.True(HomeViewModel.LeadsOnSilo(after, [HomeRowKey.Watchlist])); // no section for the watchlist: it follows the row before it
+		Assert.True(HomeViewModel.LeadsOnSilo(LayoutOf(Section("because_you_watched", 0), Section("trending_on_server", 1)), [HomeRowKey.Popular, HomeRowKey.NewMovies]));
+		Assert.False(HomeViewModel.LeadsOnSilo(LayoutOf(Section("trending_on_server", 0), Section("because_you_watched", 1)), [HomeRowKey.Popular]));
+		Assert.False(HomeViewModel.LeadsOnSilo(LayoutOf(Section("because_you_watched", 0, hidden: true), Section("trending_on_server", 1)), [HomeRowKey.Popular]));
+		Assert.True(HomeViewModel.LeadsOnSilo(LayoutOf(Section("trending_on_server", 0)), [HomeRowKey.Popular])); // none of it: D1's place, first
+	}
+
+	[Fact]
+	public void D1OnSilo_SilosRowsTakePlacesOfHomesBudget_ThePersonalRowKeepsItsOwn()
+	{
+		static LineupPick Pick(LineupSlot slot, string id, SmartCollectionKind kind = SmartCollectionKind.Keyword) =>
+			new(new SmartCollection(id, kind, id, "", false, [Guid.NewGuid()]), slot, 0.5);
+		var counts = new Dictionary<LineupSlot, LineupSlotCount>();
+		var lineup = new Lineup([Pick(LineupSlot.MoreLike, "like:1"), Pick(LineupSlot.Trending, "trending:week", SmartCollectionKind.Trending), Pick(LineupSlot.Theme, "keyword:a")], counts, DateTimeOffset.UnixEpoch);
+		Assert.Equal(["like:1", "trending:week"], lineup.ForHome(2).Select(x => x.Id)); // Jellyfin: the budget is the lineup's
+		Assert.Equal(["like:1"], lineup.ForHome(2, taken: 1).Select(x => x.Id));
+		Assert.Equal(["like:1"], lineup.ForHome(2, taken: 4).Select(x => x.Id)); // the personal row keeps its place
+		Assert.Equal(["like:1", "trending:week"], lineup.ForHome(3, taken: 1).Select(x => x.Id));
+		Assert.Empty(lineup.ForHome(0, taken: 2)); // Settings' none is none
+
+		var guest = new Lineup([Pick(LineupSlot.Trending, "trending:week", SmartCollectionKind.Trending), Pick(LineupSlot.Theme, "keyword:a")], counts, DateTimeOffset.UnixEpoch);
+		Assert.Empty(guest.ForHome(2, taken: 2)); // nothing watched yet: Silo's rows take every place
+		Assert.Equal(["trending:week"], guest.ForHome(2, taken: 1).Select(x => x.Id));
+		Assert.Equal(["trending:week"], HomeViewModel.PickNixieRows(guest, [], new HashSet<NixieHomeRow>(), new HashSet<SmartCollectionKind>(), 2, taken: 1).Select(x => x.Id));
+	}
+
+	[Fact]
+	public async Task D1OnSilo_TheNewRowsComeInTheProfilesOrder_SilosRowsAreRowsUnderTheLead_AndTheLayoutIsSavedWithThePage()
+	{
+		using var rig = new HomeRig();
+		var (movies, shows) = (new BaseItemDto { Id = Guid.NewGuid(), Name = "Movies", CollectionType = BaseItemDto_CollectionType.Movies },
+			new BaseItemDto { Id = Guid.NewGuid(), Name = "Shows", CollectionType = BaseItemDto_CollectionType.Tvshows });
+		rig.Client.Setup(x => x.GetUserViews()).ReturnsAsync([movies, shows]);
+		rig.Client.Setup(x => x.GetLatestItems(It.IsAny<BaseItemDto>())).ReturnsAsync([Movie("movie-tmdb-5", "New")]);
+		rig.Layout(LayoutOf(Section("recently_added", 0, scope: "series"), Section("recently_added", 1, scope: "movie"), Section("because_you_watched", 2)));
+		rig.Row(SiloShelfKind.WatchTonight, Movie("movie-tmdb-8195", "Ronin"));
+
+		var home = await rig.Home();
+		Assert.True(SpinWait.SpinUntil(() => home.RecentItems.Count == 2 && home.RecentItems.All(x => x.Items.Count == 1), TimeSpan.FromSeconds(5)));
+		Assert.Equal(["New shows", "New films"], home.RecentItems.Select(x => x.Library.Name)); // the profile's order (D1's own: films first)
+		Assert.True(SpinWait.SpinUntil(() => rig.Cache.Get("https://silo.example", rig.Client.Object.UserId).Result is { Snapshot.SiloSections.Count: 3 }, TimeSpan.FromSeconds(5)),
+			"the page wasn't saved with the profile's layout");
+
+		// the next run: the saved page is placed by the saved layout at once, before (and without) a read of it
+		using (var nextRun = new HomeCache(rig.Folder, new Subject<IOutboundWebSocketMessage>(), new CoreListLogger<HomeCache>(), new ManualClock()))
+		{
+			var saved = (await nextRun.Get("https://silo.example", rig.Client.Object.UserId)).Snapshot!;
+			Assert.Equal(["recently_added", "recently_added", "because_you_watched"], saved.SiloSections.Select(x => x.Type));
+			Assert.Equal(["series", "movie", null], saved.SiloSections.Select(x => x.MediaScope));
+		}
+
+		rig.Layout(null); // Silo doesn't answer
+		var next = await rig.Home();
+		Assert.Equal(3, next.SiloLayout.Sections.Count);
+		Assert.False(HomeViewModel.LeadsOnSilo(next.SiloLayout, [HomeRowKey.WatchTonight, HomeRowKey.NewMovies, HomeRowKey.NewShows]));
+
+		// Silo's rows alone are rows under the lead's place (a lead row put in while Home shows them would push them down)
+		using var bare = new HomeRig();
+		bare.Row(SiloShelfKind.WatchTonight, Movie("movie-tmdb-8195", "Ronin"));
+		var silo = await bare.Home();
+		Assert.Single(silo.SiloRows);
+		Assert.Empty(silo.RecentItems);
+		Assert.True(silo.RowsShownUnderLead, "Silo's rows weren't counted under the lead's place");
+	}
+
+	[Fact]
+	public async Task D1OnSilo_SilosRecentlyAddedRowOnHome_StandsForNewFilmsAndNewShows_AndWithoutItTheyShow()
+	{
+		// 1.14 (the coordinator's decision): the profile's sections win: Silo's Recently added is its recently_added sections, so New films
+		// and New shows (the same sections) don't show beside it as duplicates; an older Silo with no such list shows them as on Jellyfin
+		using var rig = new HomeRig();
+		var (movies, shows) = (new BaseItemDto { Id = Guid.NewGuid(), Name = "Movies", CollectionType = BaseItemDto_CollectionType.Movies },
+			new BaseItemDto { Id = Guid.NewGuid(), Name = "Shows", CollectionType = BaseItemDto_CollectionType.Tvshows });
+		rig.Client.Setup(x => x.GetUserViews()).ReturnsAsync([movies, shows]);
+		rig.Client.Setup(x => x.GetLatestItems(It.IsAny<BaseItemDto>())).ReturnsAsync([Movie("movie-tmdb-5", "New")]);
+		rig.Row(SiloShelfKind.RecentlyAdded, Movie("movie-tmdb-7", "Added"));
+
+		var home = await rig.Home();
+		Assert.True(SpinWait.SpinUntil(() => rig.Cache.Get("https://silo.example", rig.Client.Object.UserId).Result is { Snapshot.SiloRows.Count: 1 }, TimeSpan.FromSeconds(5)),
+			"the page wasn't saved");
+		rig.Client.Verify(x => x.GetUserViews(), Times.AtLeastOnce()); // the New rows were made, and left out
+		Assert.Equal([SiloShelfKind.RecentlyAdded], home.SiloRows.Select(x => x.Kind));
+		Assert.Empty(home.RecentItems);
+		Assert.Empty(rig.Cache.Get("https://silo.example", rig.Client.Object.UserId).Result!.Snapshot!.Rows);
+
+		// Silo's list empty since (or an older Silo): New films and New shows come back, in the same Home
+		rig.Shelves.Setup(x => x.ReadShelfAsync(SiloShelfKind.RecentlyAdded, It.IsAny<CancellationToken>())).ReturnsAsync(new SiloShelf(SiloShelfKind.RecentlyAdded, []));
+		rig.Clock.Advance(HomeCache.FreshFor * 2);
+		await home.OnNavigatedFrom(); // left, then back, as the app does
+		await home.Returned(null!, stale: true);
+		Assert.True(SpinWait.SpinUntil(() => home.RecentItems.Count == 2 && home.RecentItems.All(x => x.Items.Count == 1), TimeSpan.FromSeconds(5)), "the New rows didn't come back");
+		Assert.Empty(home.SiloRows);
+		Assert.Equal(["New films", "New shows"], home.RecentItems.Select(x => x.Library.Name));
 	}
 
 	[Fact]
@@ -315,6 +418,27 @@ public sealed class SiloUsedMoreTests : IDisposable
 		Assert.True(SpinWait.SpinUntil(() => home.SiloRows.Count == 1, TimeSpan.FromSeconds(5)), "the card stayed");
 		Assert.Equal(["Ronin"], home.SiloRows.Single().Items.Select(x => x.Dto.Name));
 		Assert.Equal(["Ronin"], home.SiloRowSeeAllRequest(home.SiloRows.Single()).Items.Select(x => x.Dto.Name));
+	}
+
+	[Fact]
+	public async Task Home_ATitleMarkedNotInterestedOnASilosRowsSeeAll_DoesntComeBackOnBack()
+	{
+		// 1.13's known issue (BH-113): the grid made again from its request (Back) showed the title marked Not interested on it
+		using var rig = new HomeRig();
+		var (heat, ronin) = (Movie("movie-tmdb-949", "Heat"), Movie("movie-tmdb-8195", "Ronin"));
+		rig.Row(SiloShelfKind.Popular, heat, ronin);
+		var home = await rig.Home();
+		var request = home.SiloRowSeeAllRequest(home.SiloRows.Single()); // the back stack keeps the request the grid opened with
+		var grid = new ItemGridViewModel(rig.Client.Object);
+		await grid.OnNavigatedTo(request);
+		Assert.Equal(["Heat", "Ronin"], grid.Items.Select(x => x.Dto.Name));
+
+		rig.Marked.Add(heat.Id!.Value); // Heat marked Not interested on the grid's card, then its page opened
+		await grid.OnNavigatedFrom();
+		var back = new ItemGridViewModel(rig.Client.Object); // Back: the page made again, with the same request
+		await back.OnNavigatedTo(request);
+
+		Assert.Equal(["Ronin"], back.Items.Select(x => x.Dto.Name));
 	}
 
 	[Fact]
@@ -627,6 +751,47 @@ public sealed class SiloUsedMoreTests : IDisposable
 		Assert.Equal((true, (SiloAudioPref?)null), await _client.GetAudioPrefAsync(other));
 		Answers(new() { ["GET /api/v2/audio-prefs/series-tvdb-4"] = new(500, "{}") });
 		Assert.False((await _client.GetAudioPrefAsync(ItemId("series-tvdb-4"))).Read);
+	}
+
+	[Fact]
+	public async Task AudioPref_APlaysEarlyRead_IsTheOneTheBackendsAskJoins()
+	{
+		// Nixie 1.14 (1.13's known issue: every Silo episode start waited for it): MpvQueue begins the read as the play goes out, and
+		// get_audio_pref, asked once the episode is read, joins it: one read, begun earlier. A call that timed out leaves it to finish
+		var show = ItemId("series-tvdb-2");
+		Answers(new() { ["GET /api/v2/audio-prefs/series-tvdb-2"] = new(200, """{"audio_language":"ja","audio_track_index":1}""") });
+		var hold = new TaskCompletionSource();
+		_silo.Hold = hold.Task;
+		var early = _client.GetAudioPrefAsync(show);
+		using var gaveUp = new CancellationTokenSource();
+		var timedOut = _client.GetAudioPrefAsync(show, gaveUp.Token);
+		var backendsAsk = _client.GetAudioPrefAsync(show);
+		gaveUp.Cancel();
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => timedOut.WaitAsync(TimeSpan.FromSeconds(5))); // a TimeoutException: the ask waited on
+
+		hold.SetResult();
+		Assert.Equal("ja", (await early.WaitAsync(TimeSpan.FromSeconds(5))).Pref!.Language);
+		Assert.Equal("ja", (await backendsAsk.WaitAsync(TimeSpan.FromSeconds(5))).Pref!.Language);
+		Assert.Single(_silo.Paths, x => x.StartsWith("GET /api/v2/audio-prefs/", StringComparison.Ordinal));
+		_silo.Hold = null;
+		Assert.Equal("ja", (await _client.GetAudioPrefAsync(show)).Pref!.Language); // kept: still one read
+		Assert.Single(_silo.Paths, x => x.StartsWith("GET /api/v2/audio-prefs/", StringComparison.Ordinal));
+	}
+
+	[Fact]
+	public async Task AudioPref_ALanguageSiloWouldRefuse_IsWrittenAsNone_AndTheSignatureKeepsIt()
+	{
+		// Nixie 1.14 (1.13's known issue, BH-113 m4): Silo's audio_language takes an ISO 639 code or a BCP 47 tag only (422 otherwise)
+		var show = ItemId("series-tvdb-2");
+		Answers(new() { ["PUT /api/v2/audio-prefs/series-tvdb-2"] = new(204) });
+		foreach (var (language, sent) in new[] { ("eng,jpn", ""), ("English", ""), ("jap/eng", ""), ("pt-BR", "pt-BR"), ("jpn", "jpn"), (" ja ", "ja"), ("", "") })
+		{
+			var before = _silo.Sent.Count;
+			Assert.True(await _client.SetAudioPrefAsync(show, new SiloAudioPref(language, 1, new SiloAudioTrack(language, "Japanese", "aac"))));
+			using var body = JsonDocument.Parse(_silo.Sent.Skip(before).Single(x => x.Method == "PUT").Body!);
+			Assert.Equal(sent, body.RootElement.GetProperty("audio_language").GetString());
+			Assert.Equal(language, body.RootElement.GetProperty("track_signature").GetProperty("language").GetString()); // as sent
+		}
 	}
 
 	private static (BridgeServerDispatcher Dispatcher, Mock<ISiloAudioPrefs> Prefs) AudioDispatcher()

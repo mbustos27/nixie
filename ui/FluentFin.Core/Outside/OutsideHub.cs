@@ -54,7 +54,10 @@ public sealed class OutsideHub
 
 	public IEnumerable<OutsideSource> Sources => _sources.Values;
 
-	/// <summary>Whether the user turned <paramref name="id"/> on in Settings &gt; Look up lists online (all off by default).</summary>
+	/// <summary>
+	/// Whether <paramref name="id"/> is on in Settings &gt; Look up lists online. Nixie 1.13 (clear): TMDb's exports and Wikidata are on by
+	/// default (<see cref="OutsideDefaults"/>); Trakt and TMDb trending stay off until the user turns them on.
+	/// </summary>
 	public bool IsOn(OutsideSourceId id) => _settings is not null && _settings.ReadSetting(OutsideSettingKeys.For(id));
 
 	/// <summary>Turns a source on or off (Settings), then raises <see cref="SwitchChanged"/>.</summary>

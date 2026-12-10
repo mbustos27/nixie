@@ -62,7 +62,7 @@ public sealed class OutsideSettingsXamlTests
 			Assert.Contains("Not sent: the server you use, your account, libraries or anything you watch.", s.WhatIsSent, StringComparison.Ordinal);
 			Assert.Equal(s.Name + " status", s.StatusName);
 			Assert.Equal(Uri.UriSchemeHttps, s.Link.Uri.Scheme);
-			Assert.EndsWith("Off by default.", s.Description, StringComparison.Ordinal);
+			Assert.EndsWith("On by default.", s.Description, StringComparison.Ordinal);   // Nixie 1.13 (clear)
 		});
 	}
 

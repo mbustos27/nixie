@@ -179,6 +179,30 @@ public sealed class LibraryFiltersKeptTests : IDisposable
 	}
 
 	[Fact]
+	public async Task AKeptGenreTheLibraryNoLongerHas_IsListedTicked_AndCanBeTakenOffAlone()
+	{
+		// Nixie 1.14 (1.13's known issue, BH-113 m6): "Western" kept beside "Comedy", the library's westerns gone since. The Filter
+		// menu listed only the genres the titles have, so Western stayed on, unseen, and Clear filters (dropping Comedy too) was the way out
+		var user = Guid.NewGuid();
+		LibraryFilterKeep.Save(Start(), null, user, Movies.Id!.Value, new LibraryFilterKeep.Kept(false, false, false, ["Comedy", "Western"], [], [], []));
+
+		var vm = await Open(Start(), user, Movies);
+		var genres = vm.Facets.Single(x => x.Group == FilterGroup.Genres);
+		var western = genres.Options.Single(x => x.Value == "Western");
+		Assert.True(western.IsChecked);
+		Assert.True(western.IsAvailable, "listed but can't be taken off");
+		Assert.Equal((0, "Western, 0 titles"), (western.Count, western.Name));
+		Assert.Equal(["Comedy", "Drama", "Horror", "Western"], genres.Options.Select(x => x.Value)); // in its place, A to Z
+		Assert.Equal(2, genres.Options.Count(x => x.IsChecked));
+
+		western.IsChecked = false;
+		Assert.Equal(["Alpha", "Charlie"], Names(vm)); // Comedy stays
+		var again = await Open(Start(), user, Movies); // a restart: Comedy kept alone
+		Assert.Equal(["Comedy"], again.Filter.Genres);
+		Assert.DoesNotContain(again.Facets.Single(x => x.Group == FilterGroup.Genres).Options, x => x.Value == "Western");
+	}
+
+	[Fact]
 	public async Task OpeningWithKeptFilters_ChangesNothingKept_AndBackOrR_UseTheirOwnPlace()
 	{
 		var user = Guid.NewGuid();
