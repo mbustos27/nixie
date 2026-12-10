@@ -156,6 +156,7 @@ public sealed partial class EditorialLibraryPage : Page, IEditorialDetailsHost
 		// after R, a user who moved first keeps the keyboard where they put it (the refresh's own restore yields the same way)
 		ViewModel.FocusYields = () => App.GetService<Contracts.Services.INavigationService>() is NavigationService { LastNavigationWasRefresh: true } && PageRefresh.UserMovedSinceRefresh;
 		Lines.ElementPrepared += Lines_ElementPrepared;
+		Lines.ElementClearing += (_, _) => FluentFin.Services.DrawCounters.RowsCleared++; // 1.14.4 (rule 10)
 		GridScroller.ViewChanged += (_, e) =>
 		{
 			if (!e.IsIntermediate)
@@ -541,6 +542,7 @@ public sealed partial class EditorialLibraryPage : Page, IEditorialDetailsHost
 		// rule 10 (detailed logging): the lines' time, a count only
 		App.GetService<ILogger<EditorialLibraryPage>>().LogDebug("[perf] library lines: {Titles} titles, {Made} lines made from title {From} ({Kind}), {Ms:0.0} ms",
 			items.Count, made, from, paged ? "a page" : continued ? "continued" : "whole", System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+		LogDrawn();
 
 		if (keep.Item is not null && XamlRoot is { } still && FocusManager.GetFocusedElement(still) is EditorialPoster { Item: var now } && ReferenceEquals(now, keep.Item))
 		{
@@ -578,6 +580,34 @@ public sealed partial class EditorialLibraryPage : Page, IEditorialDetailsHost
 		UpdateBar();
 	}
 
+	// Nixie 1.14.4 (rule 10, detailed logging): what the window drew since the lines before (DrawCounters), and how long after these lines
+	// the grid's next layout came, with what it prepared: a hold after a page names its cost
+	private (int Prepared, int Cleared, int Made, int Applied, int Asked, int Filled, long Bytes) _drawnAt = FluentFin.Services.DrawCounters.Now();
+
+	private void LogDrawn()
+	{
+		var log = App.GetService<ILogger<EditorialLibraryPage>>();
+		if (!log.IsEnabled(LogLevel.Debug))
+		{
+			return;
+		}
+
+		var (was, now) = (_drawnAt, FluentFin.Services.DrawCounters.Now());
+		_drawnAt = now;
+		log.LogDebug("[perf] library drawn since the lines before: rows prepared {Prepared}, cleared {Cleared}; posters made {Made}, given a title {Applied}; pictures asked {Asked}, filled {Filled} ({KB} KB)",
+			now.Prepared - was.Prepared, now.Cleared - was.Cleared, now.Made - was.Made, now.Applied - was.Applied, now.Asked - was.Asked, now.Filled - was.Filled, (now.Bytes - was.Bytes) / 1024);
+		var at = System.Diagnostics.Stopwatch.GetTimestamp();
+		void LaidOut(object? sender, object e)
+		{
+			Lines.LayoutUpdated -= LaidOut;
+			var then = FluentFin.Services.DrawCounters.Now();
+			log.LogDebug("[perf] library laid out {Ms:0.0} ms after the lines: rows prepared {Prepared}, posters made {Made}, given a title {Applied}, pictures asked {Asked}",
+				System.Diagnostics.Stopwatch.GetElapsedTime(at).TotalMilliseconds, then.Prepared - now.Prepared, then.Made - now.Made, then.Applied - now.Applied, then.Asked - now.Asked);
+		}
+
+		Lines.LayoutUpdated += LaidOut;
+	}
+
 	/// <summary>
 	/// Nixie 1.14.3: the posters drawn say "of <paramref name="total"/>" (Narrator's "n of m"). Nixie 1.7.5 compared each line's own count
 	/// and made every line again when the last page changed it.
@@ -601,6 +631,7 @@ public sealed partial class EditorialLibraryPage : Page, IEditorialDetailsHost
 
 	private void Lines_ElementPrepared(ItemsRepeater sender, ItemsRepeaterElementPreparedEventArgs args)
 	{
+		FluentFin.Services.DrawCounters.RowsPrepared++; // 1.14.4 (rule 10)
 		if (args.Element is InlineDetailsRow details && details.Tag is null)
 		{
 			details.Tag = this;

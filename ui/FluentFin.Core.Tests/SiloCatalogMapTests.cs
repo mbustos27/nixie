@@ -1,5 +1,6 @@
 using System.Text.Json;
 using FluentFin.Core.Services;
+using FluentFin.Core.ViewModels;
 using Jellyfin.Sdk.Generated.Models;
 
 namespace FluentFin.Core.Tests;
@@ -338,6 +339,58 @@ public sealed class SiloCatalogMapTests : IDisposable
 		Assert.Equal($"{name} - AAC - Stereo - Default", streams.Single(x => x.Type == MediaStream_Type.Audio).DisplayTitle);
 		Assert.Equal($"{name} - SUBRIP", streams.Single(x => x.Type == MediaStream_Type.Subtitle).DisplayTitle);
 		Assert.Equal(name, streams.Single(x => x.Type == MediaStream_Type.Audio).LocalizedLanguage);
+	}
+
+	/// <summary>
+	/// Nixie 1.14.4: a title's leading punctuation and signs aren't sorted by, as Silo's own order passes over them (its Postgres collation,
+	/// glibc's en_US.UTF-8 on the QA server: '#1 Happy | 24 | (500) Days | Allo | ...And Justice | Andor | ¡Ay! | Ayer | ... | .hack | ... |
+	/// Tabloid | 'Til Death | Wednesday | "Weird Al" | Zoo'); a title that begins with a digit stays among the numbers, and one of signs
+	/// alone keeps them.
+	/// </summary>
+	[Theory]
+	[InlineData("'Til Death", "Til Death")]
+	[InlineData("\"Weird Al\" Yankovic", "Weird Al\" Yankovic")]
+	[InlineData("(500) Days of Summer", "500) Days of Summer")]
+	[InlineData(".hack//SIGN", "hack//SIGN")]
+	[InlineData("¡Ay, Caramba!", "Ay, Caramba!")]
+	[InlineData("...And Justice for All", "And Justice for All")]
+	[InlineData("#1 Happy Family", "1 Happy Family")]
+	[InlineData("  'The Office'  ", "The Office'")]
+	[InlineData("The 'Burbs", "Burbs")]
+	[InlineData("24", "24")]
+	[InlineData("?!", "?!")]
+	[InlineData("Élite", "Élite")]
+	public void SortNames_PassOverLeadingPunctuation_AsSilosOrderDoes(string title, string sortName) =>
+		Assert.Equal(sortName, SiloCatalogMap.SortNameOf(title));
+
+	/// <summary>
+	/// Nixie 1.14.4 (the review of fcb0914a): a card's own sort_title passes over its leading punctuation too (the title's rule), and is
+	/// otherwise Silo's as sent (its article moved to the end, "Matrix, The"); a card without one takes the title's sort name.
+	/// </summary>
+	[Theory]
+	[InlineData("'Til Death", "'Til Death", "Til Death")]
+	[InlineData("\"Weird Al\" Yankovic", "\"Weird Al\" Yankovic", "Weird Al\" Yankovic")]
+	[InlineData("...And Justice for All", " ...And Justice for All ", "And Justice for All")]
+	[InlineData("The Matrix", "Matrix, The", "Matrix, The")]
+	[InlineData("?!", "?!", "?!")]
+	[InlineData("'Til Death", "", "Til Death")]
+	public void ACardsSortTitle_PassesOverLeadingPunctuation_AsTheTitlesSortNameDoes(string title, string sortTitle, string sortName)
+	{
+		using var card = JsonDocument.Parse(JsonSerializer.Serialize(new { content_id = "series-1144", type = "series", title, sort_title = sortTitle }));
+		Assert.Equal(sortName, SiloCatalogMap.Item(card.RootElement, _cx)!.SortName);
+	}
+
+	/// <summary>Nixie 1.14.4: the punctuation-led titles sort among their letters', and each is filed under its letter (the A to Z, the tags).</summary>
+	[Fact]
+	public void PunctuationLedTitles_SortAmongTheirLetter_AsSilosPagesComeIn()
+	{
+		// Silo's order (the QA server's Postgres, ORDER BY over these titles), the numbers first and the punctuation passed over
+		string[] silo = ["#1 Happy", "24", "(500) Days", "Allo", "...And Justice", "Andor", "¡Ay!", "Ayer", ".hack", "Ice", "Tabloid", "'Til Death", "Wednesday", "\"Weird Al\"", "Zoo"];
+		var items = silo.Select(t => new BaseItemViewModel { Name = t, SortName = SiloCatalogMap.SortNameOf(t) }).ToList();
+		var sorted = items.OrderBy(LibraryBrowse.SortKey, StringComparer.CurrentCulture).Select(x => x.Name).ToArray();
+		Assert.Equal(silo, sorted);
+		Assert.Equal("T", LibraryBrowse.LetterOf(LibraryBrowse.SortKey(items.Single(x => x.Name == "'Til Death"))));
+		Assert.Equal("#", LibraryBrowse.LetterOf(LibraryBrowse.SortKey(items.Single(x => x.Name == "(500) Days"))));
 	}
 
 	[Fact]
