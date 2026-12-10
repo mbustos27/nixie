@@ -746,6 +746,10 @@ def harness(outer, body):
                         listed.pop(item["Id"], None)
                 told += silonative_events.user_state(outer, profile, cid, "watchlist", in_watchlist=bool(mark["watchlist"]))
             done["mark"] = {"content_id": cid, "told": told}
+    # 1.13.1 (native_curated_elsewhere): each curated collection, the library it is listed in and its titles' names (read before st.lock:
+    # curated_elsewhere takes the catalog's own lock)
+    curated = [{"id": cid, "name": col["name"], "library_id": vid, "titles": [outer.lib.items[i]["Name"] for i in col["items"]]}
+               for vid, cols in silonative_items.curated_elsewhere(outer).items() for cid, col in cols.items()]
     now = time.time()
     with st.lock:
         plays = []
@@ -766,6 +770,7 @@ def harness(outer, body):
                "watchlist_seeded": list(getattr(st, "watchlist_seeded", None) or []),   # 1.12 (B6, age limits)
                "watchlist_spare": getattr(st, "watchlist_spare", None),
                "profiles_refused": st.profiles_refused,
+               "curated_elsewhere": curated,   # 1.13.1 (native_curated_elsewhere)
                "pin_locked": sorted(k for k, v in st.pin_fails.items() if v[2] > now),
                "compat": {"layer": st.compat_counts["layer"], "probe": st.compat_counts["probe"]}}
     return out
