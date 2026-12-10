@@ -3,7 +3,7 @@
 ## The logo (from 1.12.2)
 
 The owner's art of 2026-12-06: an orange two-line neon N in a glass nixie tube on a black stand, on a dark navy plate.
-From 1.13 the plate is warm charcoal (`#221B17` at the top to `#17110E` at the foot): `make_icons.py` swaps the
+From 1.14 the plate is warm charcoal (`#221B17` at the top to `#17110E` at the foot): `make_icons.py` swaps the
 master's navy for it in linear light, keeping the tube's glow, and the tube's own orange, `#FF801C`, is Nixie's
 default accent color.
 The master is `tools/icons/nixie-master.webp` (2000 × 2000), and `tools/icons/make_icons.py` makes every size from it
@@ -19,7 +19,7 @@ The master is `tools/icons/nixie-master.webp` (2000 × 2000), and `tools/icons/m
 - **The installer's pictures** (`--installer`, on by default) are `tools/release/installer/panel-dialog.png` (164 × 312:
   the charcoal plate with the tube, an amber glow behind it and one thin amber horizon line) and `panel-banner.png`
   (80 × 58); `make-installer-art.ps1` puts them on a plain white page, the size WiX wants.
-- **The tube inside the app follows the accent color** (1.13): the window's icon, its taskbar button while Nixie runs
+- **The tube inside the app follows the accent color** (1.14): the window's icon, its taskbar button while Nixie runs
   and About's logo are these files recolored at run time (`ui/FluentFin.Core/Theming/TubeTint.cs`: only pixels with
   more color than the plate, OKLCH chroma 0.014 and up, change, so the plate must stay below it; the script checks).
   The exe's icon, the Start menu, a pinned taskbar button while Nixie is closed and the installer keep `#FF801C`.
@@ -62,7 +62,7 @@ All of it is drawn by hand from the app's own shapes and colours, with no stock 
   `#F9C9BF` `#F5A8A5` `#F7AA9C` `#F38C7D` `#EC6A79`.
 - **Sun, top to bottom:** dusk `#F5A8A5` to `#F96985`; noon `#FFF4EE` to `#EC6A79`.
 - **Hills, far to near:** dusk `#C73153` `#BC1E47` `#500723`; noon `#F0849A` `#BC1E47` `#500723`.
-- **Accent:** Nixie (the default, from 1.13): the tube's glow `#FF801C` on dark, `#A54D00` on light. The themes' own
+- **Accent:** Nixie (the default, from 1.14): the tube's glow `#FF801C` on dark, `#A54D00` on light. The themes' own
   ("Theme's own"): dusk `#F96985`; noon `#BC1E47`.
 - **The logo's plate:** warm charcoal `#221B17` to `#17110E` (navy until 1.12.5).
 
