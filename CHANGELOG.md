@@ -7,7 +7,8 @@ Fixes for 1.14.0.
 - **A big library no longer stays "Loading…" after you come back to it.** If you opened a film or show from a big
   library at the moment its last titles arrived, going back could leave the library saying "Loading… 24,000 of 24,000"
   until you opened it anew, with the Filter menu listing only the first hundred titles' genres, years and ratings. Now
-  it finishes when you come back: the count and every list are whole.
+  it finishes when you come back: the count and every list are whole. And a big library left just as it finished
+  loading comes back at once, where it used to load all over again.
 
 ## 1.14.0
 
