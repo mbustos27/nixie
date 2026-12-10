@@ -415,7 +415,8 @@ public sealed record LetterJump(string Letter, int Index)
 /// </summary>
 public sealed record LibraryPlace(ItemSortBy SortBy, SortOrder Order, IReadOnlyList<string> Genres, IReadOnlyList<string> Tags,
 	IReadOnlyList<string> Years, IReadOnlyList<string> OfficialRatings, Guid? ItemId, double Offset = 0, bool Unwatched = false, bool Favorites = false,
-	bool Watchlist = false); // 1.12 (B6): the watchlist filter
+	bool Watchlist = false, // 1.12 (B6): the watchlist filter
+	bool ForYou = false); // Nixie 1.13 (D2): For you's rows were shown (Back and R show them again)
 
 public static class LibraryPlaces
 {

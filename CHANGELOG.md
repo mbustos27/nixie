@@ -7,6 +7,10 @@
   every theme. Moving down Home's rows shows the next row's pictures before you reach it; moving fast through a
   library changes the preview's words at once and fades its picture in when you stop; the library no longer jumps as
   it loads; and making the window narrower or wider keeps the keyboard on the same card.
+- **For you, beside All in Movies and Shows.** Pick For you on a library's row of choices and the grid makes way for
+  rows made from that library: its genres as tiles, what's new in it, Because you watched, a few of Nixie's categories
+  and its franchises. A genre tile opens that genre's titles, unwatched and newest first. Each library remembers which
+  view you left it on, Back and R keep it, and clicking For you again brings back All with your filters as they were.
 
 ## 1.12.5
 

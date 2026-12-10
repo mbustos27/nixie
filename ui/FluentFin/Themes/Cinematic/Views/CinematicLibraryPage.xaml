@@ -55,6 +55,15 @@
                     Model="{x:Bind}" />
             </ItemContainer>
         </DataTemplate>
+        <!--  Nixie 1.13 (D2): For you's rows' poster (the index has the posters; a still waits for the grid's records)  -->
+        <DataTemplate x:Key="ForYouCard" x:DataType="vm:BaseItemViewModel">
+            <lc:BaseItemDtoCard
+                Width="200"
+                Height="352"
+                BlurHashImageSource="{x:Bind c:BaseItemDtoConverters.GetBlurHash(Dto, jm:ImageType.Primary, 302)}"
+                ImageSource="{x:Bind c:BaseItemDtoConverters.GetImage(Dto, jm:ImageType.Primary, 302)}"
+                Model="{x:Bind}" />
+        </DataTemplate>
         <!--  the list's row (View > List)  -->
         <DataTemplate x:Key="ListRow" x:DataType="vm:BaseItemViewModel">
             <ItemContainer
@@ -158,7 +167,7 @@
                 Height="32"
                 HorizontalAlignment="Left"
                 CornerRadius="8"
-                Visibility="{x:Bind ViewModel.IsLoading, Mode=OneWay}" />
+                Visibility="{x:Bind lc:LibraryForYouView.SkeletonVisibility(ViewModel.IsLoading, ViewModel.IsForYou), Mode=OneWay}" />
         </Grid>
 
         <!--  the grid on the page's ground (the light theme's too), the stage's dusk fading into it  -->
@@ -167,7 +176,10 @@
             AutomationProperties.AccessibilityView="Raw"
             Background="{ThemeResource CinematicNightBrush}"
             IsHitTestVisible="False" />
-        <ScrollView x:Name="GridScroller" Grid.Row="4">
+        <ScrollView
+            x:Name="GridScroller"
+            Grid.Row="4"
+            Visibility="{x:Bind lc:LibraryForYouView.GridVisibility(ViewModel.IsForYou), Mode=OneWay}">
             <lc:RowList
                 x:Name="GridList"
                 HorizontalContentAlignment="Stretch"
@@ -202,7 +214,7 @@
             AutomationProperties.AccessibilityView="Raw"
             IsHitTestVisible="False"
             ItemsSource="{x:Bind local:CinematicLibraryPage.Slots(18)}"
-            Visibility="{x:Bind ViewModel.IsLoading, Mode=OneWay}">
+            Visibility="{x:Bind lc:LibraryForYouView.SkeletonVisibility(ViewModel.IsLoading, ViewModel.IsForYou), Mode=OneWay}">
             <ItemsRepeater.ItemTemplate>
                 <DataTemplate x:DataType="x:Int32">
                     <StackPanel Margin="12,8,12,8" Spacing="8">
@@ -224,6 +236,13 @@
             </ItemsRepeater.Layout>
         </ItemsRepeater>
 
+        <!--  Nixie 1.13 (D2): For you's rows on the night ground, in the grid's place (the sections' For you); the stage shows their title  -->
+        <lc:LibraryForYouView
+            x:Name="ForYou"
+            Grid.Row="4"
+            CardTemplate="{StaticResource ForYouCard}"
+            ContentPadding="96,0,96,32"
+            ViewModel="{x:Bind ViewModel}" />
         <lc:LoadStateView
             Grid.Row="4"
             State="{x:Bind ViewModel.State}"

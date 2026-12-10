@@ -39,10 +39,12 @@
             Option="{StaticResource FilterOptionTemplate}" />
     </UserControl.Resources>
 
+    <!--  Nixie 1.13 (D2): nothing to sort or filter under For you (its rows are not the grid)  -->
     <StackPanel
         x:Name="Bar"
         Orientation="Horizontal"
-        Spacing="8">
+        Spacing="8"
+        Visibility="{x:Bind local:LibraryForYouView.GridVisibility(ViewModel.IsForYou), Mode=OneWay, FallbackValue=Visible}">
         <!--  1.6 colpage (LB2): the switches only where a page has no presets strip (ShowSwitches); every theme has the strip now  -->
         <ToggleButton
             x:Name="UnwatchedToggle"

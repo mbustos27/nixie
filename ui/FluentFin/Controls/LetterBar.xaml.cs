@@ -124,7 +124,7 @@ public sealed partial class LetterBar : UserControl
 	{
 		switch (e.PropertyName)
 		{
-			case nameof(LibraryViewModel.LetterRow) or nameof(LibraryViewModel.SortBy) or nameof(LibraryViewModel.Order) or nameof(LibraryViewModel.InPlaylistOrder):
+			case nameof(LibraryViewModel.LetterRow) or nameof(LibraryViewModel.SortBy) or nameof(LibraryViewModel.Order) or nameof(LibraryViewModel.InPlaylistOrder) or nameof(LibraryViewModel.IsForYou):
 				ShowMode();
 				break;
 			case nameof(LibraryViewModel.LetterTiles):
@@ -151,7 +151,7 @@ public sealed partial class LetterBar : UserControl
 	/// <summary>Letters, the directions, or (nothing to show) no row; the row's height kept for both.</summary>
 	private void ShowMode()
 	{
-		var mode = ViewModel?.LetterRow ?? LetterRowMode.None;
+		var mode = ViewModel is { IsForYou: true } ? LetterRowMode.None : ViewModel?.LetterRow ?? LetterRowMode.None; // 1.13 (D2): no A to Z under For you
 		Visibility = mode == LetterRowMode.None ? Visibility.Collapsed : Visibility.Visible;
 		RowGrid.MinHeight = Math.Max(TileHeight, 32);
 		LetterList.Visibility = mode == LetterRowMode.Letters ? Visibility.Visible : Visibility.Collapsed;

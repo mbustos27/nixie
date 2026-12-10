@@ -390,6 +390,11 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 				continue; // a page brought a title again (the library changed between pages; a playlist lists one twice)
 			}
 
+			if (!InScope(dto))
+			{
+				continue; // Nixie 1.13 (D2): a genre page keeps its genre's titles only
+			}
+
 			var item = BaseItemViewModel.FromDto(dto);
 			_byId[key] = item;
 			_all.Add(item);
@@ -1171,7 +1176,8 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 	// the user's press only (never a load's, Back's or a fallback's): the sort shown now is kept for this library
 	private void KeepSort()
 	{
-		if (!InPlaylistOrder && _library is { Id: { } library, Type: not BaseItemDto_Type.Playlist })
+		// Nixie 1.13 (D2): a genre page's sort is its own (the library's kept sort is never a genre page's)
+		if (!InPlaylistOrder && !IsGenreView && _library is { Id: { } library, Type: not BaseItemDto_Type.Playlist })
 		{
 			LibrarySorts.Save(_localSettings, JellyfinClient.BaseUrl, JellyfinClient.UserId, library, SortBy, Order);
 		}
@@ -1373,13 +1379,13 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 	/// </summary>
 	public void LeftAt(BaseItemViewModel? item, double offset = 0)
 	{
-		if (_library?.Id is not { } library)
+		if (PlaceKey is not { } library) // Nixie 1.13 (D2): a genre page's own place
 		{
 			return;
 		}
 
 		LibraryPlaces.Remember(JellyfinClient.UserId, library, new LibraryPlace(SortBy, Order, [.. Filter.Genres], [.. Filter.Tags], [.. Filter.Years],
-			[.. Filter.OfficialRatings], item?.Id, offset, Filter.Unwatched, Filter.Favorites, Filter.Watchlist)); // 1.12 (B6)
+			[.. Filter.OfficialRatings], item?.Id, offset, Filter.Unwatched, Filter.Favorites, Filter.Watchlist, IsForYou)); // 1.12 (B6); 1.13 (D2)
 	}
 
 	/// <summary>Back in the library: its sort and filters as they were, the grid as far down, and the card that was left gets the focus.</summary>
@@ -1401,6 +1407,11 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 		finally
 		{
 			_puttingBack = false;
+		}
+
+		if (IsForYou)
+		{
+			return; // Nixie 1.13 (D2): For you was shown: the grid behind it keeps its sort and filters, not a card to go to
 		}
 
 		var item = place.ItemId is { } id ? _byId.GetValueOrDefault(id) : null;
@@ -1568,6 +1579,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 		_loading?.Cancel();
 		_arrivalWaits = false; // 1.12.3: the page was left: Back puts its place back
 		StopPresets(); // 1.6 colpage (review Major 4): the presets source's Changed let go
+		StopForYou(); // Nixie 1.13 (D2): no build on its way, the index's news not heard (the rows stay for Back)
 		StopWatchlist(); // 1.12 (B6)
 		return Task.CompletedTask;
 	}
@@ -1598,9 +1610,14 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 		_lastJump = null; // a run of the same letter typed on the last visit starts over
 		Listen(PresetSource);
 		ListenToWatchlist(); // 1.12 (B6)
-		if (_library?.Id is { } library && LibraryPlaces.Recall(JellyfinClient.UserId, library) is { } place)
+		if (PlaceKey is { } library && LibraryPlaces.Recall(JellyfinClient.UserId, library) is { } place) // 1.13 (D2): a genre page's own
 		{
 			PutBack(place);
+		}
+
+		if (IsForYou)
+		{
+			ForYouLoaded = LoadForYouAsync(); // Nixie 1.13 (D2): the rows as they were, made again in place if the index is newer
 		}
 
 		RatingsBack(); // 1.12 (silo, B4)
@@ -1671,7 +1688,14 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 
 		if (parameter is BaseItemDto libraryDto)
 		{
+			_genre = null;
 			await State.RunAsync(() => Initialize(libraryDto));
+		}
+		else if (parameter is LibraryGenre genre)
+		{
+			// Nixie 1.13 (D2): a Genres tile's page: the genre across its library, in the library's grid
+			_genre = genre;
+			await State.RunAsync(() => Initialize(genre.Library));
 		}
 		else if(parameter is Guid id)
 		{
@@ -1710,15 +1734,20 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 		_serverTotal = null;
 		_pendingPlace = null;
 		RestLoaded = Task.CompletedTask;
-		Title = CollectionNames.DisplayView(dto); // 1.6 collections: a tidy library (or box set) name
+		Title = _genre?.Genre ?? CollectionNames.DisplayView(dto); // 1.6 collections: a tidy library (or box set) name; 1.13 (D2): a genre page's genre
 		_library = dto;
 		ReadView();
 		_firstShown = 0;
 		_arrivalWaits = false; // 1.12.3
 		// 1.12.3 (the review's Major): the sort before the first page, so the pages are asked in it: Back's or R's (its place), else the
 		// one kept for the library. Back's place is put back whole after the first page (PutBack), as ever
-		var place = (ComingBack || ReloadedInPlace?.Invoke() == true) && dto.Id is { } placed ? LibraryPlaces.Recall(JellyfinClient.UserId, placed) : null;
-		if (place is null || dto.Type == BaseItemDto_Type.Playlist)
+		// Nixie 1.13 (D2): a genre page's place is its own (PlaceKey); opened anew, its genre's unwatched titles, the newest first
+		var place = (ComingBack || ReloadedInPlace?.Invoke() == true) && PlaceKey is { } placed ? LibraryPlaces.Recall(JellyfinClient.UserId, placed) : null;
+		if (place is null && IsGenreView)
+		{
+			GenreDefaults();
+		}
+		else if (place is null || dto.Type == BaseItemDto_Type.Playlist)
 		{
 			ReadSort(dto);
 		}
@@ -1726,6 +1755,8 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 		{
 			PutBackSort(place);
 		}
+
+		SetMode(ModeOnOpen(dto, place)); // Nixie 1.13 (D2): For you or the grid, as kept (Back and R: as left); its rows don't wait for the titles
 
 		try
 		{
@@ -1747,7 +1778,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 			// Nixie 1.3.1: a playlist in its own order: each item's place, then the order (before the items, so they come sorted)
 			_playlistPlaces = playlist ? first.Select((x, i) => (x.Id, i)).Where(x => x.Id is not null).GroupBy(x => x.Id!.Value).ToDictionary(g => g.Key, g => g.First().i) : [];
 			InPlaylistOrder = playlist;
-			_serverTotal = reader?.Total;
+			_serverTotal = IsGenreView ? null : reader?.Total; // 1.13 (D2): a genre page counts its genre's titles, not the library's
 			IsLoadingMore = reader is { IsDone: false };
 
 			// a Retry starts from what the server has now
@@ -1758,10 +1789,19 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 			_unfolded = 0;
 			_folds = 0;
 			Add(first);
+			// Nixie 1.13 (D2): a genre page whose first page holds none of its genre's titles (the library's newest 100: a rare genre's
+			// are further on) reads on until one comes, or every page is in: "Nothing in Western here" only when it is so
+			while (_genre is not null && _all.Count == 0 && reader is { IsDone: false, HasFailed: false } && await reader.ReadNextAsync(cancellationToken) is { } more)
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+				Add(more);
+			}
+
+			IsLoadingMore = reader is { IsDone: false };
 			var inOrder = playlist || reader is { IsDone: true } || PagesInOrder(asked); // 1.12.3 (before the sort shows them)
 			Show();
 			// from the first page while the rest loads (their counts follow each page), from every title once all are in
-			Facets = FilterFacet.From(first, Filter);
+			Facets = FilterFacet.From(IsGenreView ? [.. _all.Select(x => x.Dto)] : first, Filter); // 1.13 (D2): a genre page's own titles'
 
 			var cameBack = false;
 			if (place is not null)
@@ -1805,7 +1845,8 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 
 			// Nixie 1.4.0 (the UX review's X8, item 4): a library opened anew gives its first poster the focus (Back: the one left).
 			// 1.12.3: at once when the pages come in the order shown; else once they're all in (newer titles would land above it)
-			if (!cameBack && _all.Count > 0 && FocusRequest < 0)
+			// Nixie 1.13 (D2): not under For you (its rows take the keyboard: the page's For you view)
+			if (!cameBack && _all.Count > 0 && FocusRequest < 0 && !IsForYou)
 			{
 				if (inOrder || reader is not { IsDone: false, HasFailed: false })
 				{
@@ -1836,6 +1877,16 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 			if (_all.Count == 0 && playlist)
 			{
 				return LoadOutcome.Empty("This playlist is empty", $"Items added to it on {LoadMessages.ServerName()} appear here.");
+			}
+
+			if (_all.Count == 0 && _genre is { } genre)
+			{
+				if (reader is { HasFailed: true })
+				{
+					return LoadMessages.CouldNotLoad("this library"); // its pages stopped before any of the genre's came
+				}
+
+				return LoadOutcome.Empty($"Nothing in {genre.Genre} here", $"{CollectionNames.DisplayView(dto)} has no titles in {genre.Genre} now.");
 			}
 
 			if (_all.Count == 0)

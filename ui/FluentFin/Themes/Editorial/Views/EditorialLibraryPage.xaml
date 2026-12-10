@@ -16,6 +16,7 @@
     x:Class="FluentFin.Themes.Editorial.Views.EditorialLibraryPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:c="using:FluentFin.Converters"
     xmlns:ctkl="using:CommunityToolkit.Labs.WinUI"
     xmlns:ec="using:FluentFin.Themes.Editorial.Controls"
     xmlns:jm="using:Jellyfin.Sdk.Generated.Models"
@@ -27,6 +28,15 @@
     Background="{ThemeResource EditorialGroundBrush}">
 
     <Page.Resources>
+        <!--  Nixie 1.13 (D2): For you's rows' poster (the card is the row's keyboard stop and the element Narrator reads)  -->
+        <DataTemplate x:Key="ForYouCard" x:DataType="vm:BaseItemViewModel">
+            <lc:BaseItemDtoCard
+                Width="200"
+                Height="352"
+                BlurHashImageSource="{x:Bind c:BaseItemDtoConverters.GetBlurHash(Dto, jm:ImageType.Primary, 302)}"
+                ImageSource="{x:Bind c:BaseItemDtoConverters.GetImage(Dto, jm:ImageType.Primary, 302)}"
+                Model="{x:Bind}" />
+        </DataTemplate>
         <DataTemplate x:Key="SectionTemplate" x:DataType="vm:EditorialSectionLine">
             <StackPanel
                 Height="64"
@@ -329,14 +339,15 @@
                 Height="32"
                 HorizontalAlignment="Left"
                 CornerRadius="8"
-                Visibility="{x:Bind ViewModel.IsLoading, Mode=OneWay}" />
+                Visibility="{x:Bind lc:LibraryForYouView.SkeletonVisibility(ViewModel.IsLoading, ViewModel.IsForYou), Mode=OneWay}" />
         </Grid>
 
         <Grid Grid.Row="3">
             <ScrollViewer
                 x:Name="GridScroller"
                 Padding="56,0,56,0"
-                VerticalScrollBarVisibility="Auto">
+                VerticalScrollBarVisibility="Auto"
+                Visibility="{x:Bind lc:LibraryForYouView.GridVisibility(ViewModel.IsForYou), Mode=OneWay}">
                 <lc:RowList
                     x:Name="GridList"
                     HorizontalContentAlignment="Stretch"
@@ -353,6 +364,12 @@
                 </lc:RowList>
             </ScrollViewer>
 
+            <!--  Nixie 1.13 (D2): For you's rows, in the grid's place (the chips' For you)  -->
+            <lc:LibraryForYouView
+                x:Name="ForYou"
+                CardTemplate="{StaticResource ForYouCard}"
+                ContentPadding="56,8,56,40"
+                ViewModel="{x:Bind ViewModel}" />
             <!--  the library failed to load or is empty  -->
             <lc:LoadStateView State="{x:Bind ViewModel.State}" VerticalContentAlignment="Center" />
 
@@ -366,7 +383,7 @@
                 AutomationProperties.AccessibilityView="Raw"
                 IsHitTestVisible="False"
                 ItemsSource="{x:Bind local:EditorialLibraryPage.Slots(24)}"
-                Visibility="{x:Bind ViewModel.IsLoading, Mode=OneWay}">
+                Visibility="{x:Bind lc:LibraryForYouView.SkeletonVisibility(ViewModel.IsLoading, ViewModel.IsForYou), Mode=OneWay}">
                 <ItemsRepeater.ItemTemplate>
                     <DataTemplate x:DataType="x:Int32">
                         <!--  1.6 colpage: the cells' letter line (22) over each placeholder, as over each poster  -->

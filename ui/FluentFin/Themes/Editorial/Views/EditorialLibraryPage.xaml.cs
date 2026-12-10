@@ -128,6 +128,12 @@ public sealed partial class EditorialLibraryPage : Page, IEditorialDetailsHost
 					_toTop = !ViewModel.IsLoading;
 					Fit(_gridWidth);
 					break;
+				case nameof(LibraryViewModel.IsForYou): // Nixie 1.13 (D2): the genre chips and More filters are the grid's
+					// the head opens (the scrolled grid folds it, and its presets with it: For you's way back); back at All its place folds it again
+					_compact = !ViewModel.IsForYou && GridScroller.VerticalOffset > 40;
+					Layout(ActualWidth);
+					ShowChipCue();
+					break;
 				case nameof(LibraryViewModel.IsLoadingMore) when !ViewModel.IsLoadingMore:
 					// Nixie 1.4.1: every page in: the lines once more, whole (each poster's "n of m" counts every title)
 					QueueRebuild();
@@ -237,6 +243,7 @@ public sealed partial class EditorialLibraryPage : Page, IEditorialDetailsHost
 		var pageTop = XamlRoot?.Content is UIElement root ? TransformToVisual(root).TransformPoint(default).Y : FluentFin.Controls.TopBar.Height;
 		Head.Padding = new Thickness(margin, _compact ? 6 : Core.Theming.PageGridMetrics.TitleTop(PageGrid.Tokens().TitleY, pageTop), margin, 0);
 		GridScroller.Padding = new Thickness(margin, 0, margin, 0);
+		ForYou.ContentPadding = new Thickness(margin, 8, margin, 40); // Nixie 1.13 (D2)
 		Skeleton.Margin = new Thickness(margin, 8, margin, 0);
 		AppliedFilters.Margin = new Thickness(margin, _compact ? 6 : 12, margin, 0);
 		LetterRow.Margin = new Thickness(margin, _compact ? 6 : 12, margin, 8);
@@ -254,7 +261,9 @@ public sealed partial class EditorialLibraryPage : Page, IEditorialDetailsHost
 		// Nixie 1.4.0 (item 15: the placeholders where the posters land): while loading the genre row keeps its height, empty
 		ChipRow.Visibility = _compact || (!ViewModel.IsLoading && ViewModel.EditorialTotal == 0) ? Visibility.Collapsed : Visibility.Visible;
 		ChipRow.MinHeight = ViewModel.IsLoading ? (double)Application.Current.Resources["NixieCompactButtonHeight"] : 0;
-		MoreFilters.Visibility = ViewModel.IsLoading ? Visibility.Collapsed : Visibility.Visible;
+		MoreFilters.Visibility = ViewModel.IsLoading || ViewModel.IsForYou ? Visibility.Collapsed : Visibility.Visible;
+		// Nixie 1.13 (D2): under For you the presets alone (For you on among them): the genres and More filters are the grid's
+		PresetRule.Visibility = ChipScroller.Visibility = ViewModel.IsForYou ? Visibility.Collapsed : Visibility.Visible;
 	}
 
 	public static string Upper(string? title) => (title ?? "").Trim().ToUpper(System.Globalization.CultureInfo.CurrentCulture);
@@ -321,7 +330,7 @@ public sealed partial class EditorialLibraryPage : Page, IEditorialDetailsHost
 	private void ShowChipCue()
 	{
 		// (the chevron's room after the last chip is not more to see)
-		var more = ChipScroller.ScrollableWidth - ChipList.Margin.Right > 1;
+		var more = ChipScroller.ScrollableWidth - ChipList.Margin.Right > 1 && !ViewModel.IsForYou; // 1.13 (D2): no genre chips under For you
 		var atEnd = ChipScroller.HorizontalOffset >= ChipScroller.ScrollableWidth - 1;
 		ChipFade.Visibility = more && !atEnd ? Visibility.Visible : Visibility.Collapsed;
 		ChipMore.Visibility = more ? Visibility.Visible : Visibility.Collapsed;

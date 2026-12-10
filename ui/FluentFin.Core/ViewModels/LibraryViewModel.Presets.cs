@@ -111,6 +111,23 @@ public partial class LibraryViewModel
 			return;
 		}
 
+		// Nixie 1.13 (D2): For you on, or off again (the grid as it was); any other entry under For you shows the grid with that entry
+		// on (one already on just shows: never a second click's off)
+		if (preset.Kind == LibraryPresetKind.ForYou)
+		{
+			ShowForYou(!IsForYou);
+			return;
+		}
+
+		if (IsForYou)
+		{
+			ShowForYou(false);
+			if (LibraryPresets.IsOn(preset, Filter, IsRecentSort))
+			{
+				return;
+			}
+		}
+
 		var sortWas = (SortBy, Order, InPlaylistOrder); // 1.12.3
 		switch (preset.Kind)
 		{
@@ -186,7 +203,9 @@ public partial class LibraryViewModel
 	private void UpdatePresets()
 	{
 		var recent = IsRecentSort;
-		var states = _presets.Select(p => new LibraryPresetState(p, LibraryPresets.IsOn(p, Filter, recent), LibraryPresets.NameOf(p, _all.Count, UnwatchedCount))).ToList();
+		var forYou = IsForYou; // Nixie 1.13 (D2)
+		var states = LibraryPreset.WithForYou(_presets, OffersForYou)
+			.Select(p => new LibraryPresetState(p, LibraryPresets.IsOn(p, Filter, recent, forYou), LibraryPresets.NameOf(p, _all.Count, UnwatchedCount))).ToList();
 		if (!states.SequenceEqual(Presets))
 		{
 			Presets = states;
@@ -316,7 +335,8 @@ public partial class LibraryViewModel
 		}
 
 		// 1.12 (B6): nor the watchlist's sort, a key of Nixie's own that's never sent (a saved filter is read with the server's sorts)
-		var filter = new LibrarySavedFilter(id, library.Name ?? "", Filter.Unwatched, Filter.Favorites, [.. Filter.Genres], [.. Filter.Years],
+		// Nixie 1.13 (D2): a genre page's genre kept with the filters (GenresToSave)
+		var filter = new LibrarySavedFilter(id, library.Name ?? "", Filter.Unwatched, Filter.Favorites, [.. GenresToSave()], [.. Filter.Years],
 			[.. Filter.OfficialRatings], [.. Filter.Tags], Filter.Preset?.Id, SortBy == LibraryBrowse.WatchlistOrder ? ItemSortBy.DateCreated : SortBy, Order);
 		var saving = SaveFilterAsync(saved, name!.Trim(), filter);
 		_savingFilter = saving;

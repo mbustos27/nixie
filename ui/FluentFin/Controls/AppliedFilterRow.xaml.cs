@@ -42,7 +42,7 @@ public sealed partial class AppliedFilterRow : UserControl
 	{
 		switch (e.PropertyName)
 		{
-			case nameof(LibraryViewModel.HasAppliedFilters) or nameof(LibraryViewModel.AppliedFilters) or nameof(LibraryViewModel.CanSaveFilter):
+			case nameof(LibraryViewModel.HasAppliedFilters) or nameof(LibraryViewModel.AppliedFilters) or nameof(LibraryViewModel.CanSaveFilter) or nameof(LibraryViewModel.IsForYou):
 				Show();
 				break;
 			case nameof(LibraryViewModel.ShowingText):
@@ -59,7 +59,7 @@ public sealed partial class AppliedFilterRow : UserControl
 
 	private void Show()
 	{
-		Visibility = ViewModel?.HasAppliedFilters == true ? Visibility.Visible : Visibility.Collapsed;
+		Visibility = ViewModel is { HasAppliedFilters: true, IsForYou: false } ? Visibility.Visible : Visibility.Collapsed; // 1.13 (D2): not under For you
 		SaveButton.Visibility = ViewModel?.CanSaveFilter == true ? Visibility.Visible : Visibility.Collapsed;
 	}
 
@@ -71,7 +71,7 @@ public sealed partial class AppliedFilterRow : UserControl
 	{
 		// 1.6.1 (colpage queue): a save still on its way (the flyout closed meanwhile) keeps Save off: it never saves twice
 		_saving = ViewModel?.IsSavingFilter == true;
-		SaveName.Text = ViewModel is { } vm ? LibraryPresets.SuggestedName(vm.Filter) : "";
+		SaveName.Text = ViewModel is { } vm ? vm.SuggestedSaveName : ""; // 1.13 (D2): a genre page's genre in it
 		SaveName.SelectAll();
 		SaveMessage.Text = _saving ? "Saving the last one…" : ViewModel?.SaveFilterWords ?? "These filters, kept on this PC as a collection."; // the 1.12 review (Major): what Save keeps
 		SaveConfirm.IsEnabled = !_saving && LibraryPresets.IsValidName(SaveName.Text);
