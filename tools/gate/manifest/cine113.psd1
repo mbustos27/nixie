@@ -6,7 +6,7 @@
         Id       = 'cine-keys'
         Class    = 4
         Owner    = 'cine113'
-        What     = 'straight after sign-in, keyboard Down on the top bar''s tab reaches the page, on screen (every theme); Cinematic: keyboard Right from the hero''s Play reaches its next button and Left comes back; Down from a season page''s Play leaves it; Right from the library stage''s Play reaches More info; Down along Home''s rows leaves the row after the keyboard''s drawn; the keyboard''s card kept, on screen, through resizes across 1,400 px on Home and in a library; two libraries opened in a row with their answers held put their placeholders where the cells land (1920 x 1080 and 1280 x 720)'
+        What     = 'straight after sign-in, keyboard Down on the top bar''s tab reaches the page, on screen, and in a window narrow enough to fold the tabs, Down on the sections button too, no menu (every theme); Cinematic: keyboard Right from the hero''s Play reaches its next button and Left comes back; Down from a season page''s Play leaves it and Up comes back to Play; Right from the library stage''s Play reaches More info; Down along Home''s rows leaves the row after the keyboard''s drawn; the keyboard''s card kept, on screen, through resizes across 1,400 px on Home and in a library; two libraries opened in a row with their answers held put their placeholders where the cells land (1920 x 1080 and 1280 x 720)'
         Kind     = 'then'
         Then     = 'tools\gate\checks\4-cine113.ps1'
         Steps    = 'wait:1'

@@ -250,9 +250,9 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 
 	private void Show(HomeSnapshot snapshot)
 	{
-		SetContinueItems(snapshot.ContinueItems);
+		TakeContinueAnswer(snapshot.ContinueItems); // Nixie 1.13 (F5): an answer (its size says whether See all reads more)
 		IsContinueLoading = false;
-		SetNextUpItems(snapshot.NextUpItems);
+		TakeNextUpAnswer(snapshot.NextUpItems);
 		IsNextUpLoading = false;
 		foreach (var row in NewRowsOf(snapshot.Rows, NewInEachLibrary)) // 1.13 (D1): a 1.12 page's rows merged at once
 		{
@@ -339,6 +339,23 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 	private void SetContinueItems(IReadOnlyList<BaseItemDto> items)
 	{
 		_continueAnswer = items;
+		var visible = ContinueShownOf(items); // Nixie 1.13 (F5): shared with its See all's rest
+
+		if (!KeepCards(ContinueItems, visible))
+		{
+			ContinueItems = [.. visible.Select(BaseItemViewModel.FromDto)];
+		}
+		HasContinueItems = ContinueItems.Count > 0;
+		ShowNextUp();
+		RefreshHero();
+	}
+
+	/// <summary>
+	/// What Continue watching shows of a resume list (the row's answer, or its See all's whole list: Nixie 1.13, F5), its records registered
+	/// for their cards' menus and presses.
+	/// </summary>
+	private IReadOnlyList<BaseItemDto> ContinueShownOf(IReadOnlyList<BaseItemDto> items)
+	{
 		// sg-cw: with what the mpv player just played, until the server's answers have it
 		var withPlays = _plays.Count == 0 ? items : ContinueWatchingRules.WithPlays(items, _plays.Values, RecordOf);
 		var upNext = SilosNextEpisodes; // 1.12.3 (the review's Major): Silo's next episodes stay when marked watched (a show watched again)
@@ -357,13 +374,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 			HomeHides.Register(dto, this); // 1.12 (silo, B8)
 		}
 
-		if (!KeepCards(ContinueItems, visible))
-		{
-			ContinueItems = [.. visible.Select(BaseItemViewModel.FromDto)];
-		}
-		HasContinueItems = ContinueItems.Count > 0;
-		ShowNextUp();
-		RefreshHero();
+		return visible;
 	}
 
 	private void SetNextUpItems(IReadOnlyList<BaseItemDto> items)
@@ -462,7 +473,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 
 			if (changes == _continueChanges && newest?.Invoke() != false) // 1.8.1 (BH-175-q2)
 			{
-				SetContinueItems(response.Items ?? []);
+				TakeContinueAnswer(response.Items ?? []); // Nixie 1.13 (F5)
 			}
 			return true;
 		}
@@ -484,7 +495,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 
 			if (changes == _nextUpChanges && newest?.Invoke() != false) // 1.8.1 (BH-175-q2)
 			{
-				SetNextUpItems(response.Items ?? []);
+				TakeNextUpAnswer(response.Items ?? []); // Nixie 1.13 (F5)
 			}
 			return true;
 		}

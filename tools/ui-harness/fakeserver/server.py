@@ -1212,7 +1212,8 @@ class Server:
                                              "LibraryOptions": {}, "RefreshStatus": "Idle"} for v in lib.views])
                 if low == "/useritems/resume" or match(r"/users/" + ID + r"/items/resume"):
                     self.route = "resume"
-                    return self._json(200, lib.resume(int(self._one("limit", "12")), parent=self._one("parentid")))
+                    return self._json(200, lib.resume(int(self._one("limit", "12")), parent=self._one("parentid"),
+                                                      start=int(self._one("startindex", "0"))))   # 1.13 (F5): See all's pages
                 if low == "/items/latest" or match(r"/users/" + ID + r"/items/latest"):
                     self.route = "latest"
                     fields = {f.strip().lower() for v in self.q.get("fields", []) for f in v.split(",")}
@@ -1249,7 +1250,8 @@ class Server:
                 if low == "/shows/nextup":
                     self.route = "nextup"
                     return self._json(200, lib.next_up(int(self._one("limit", "24")), self._one("seriesid"),
-                                                       rewatching=str(self._one("enablerewatching", "")).lower() == "true"))
+                                                       rewatching=str(self._one("enablerewatching", "")).lower() == "true",
+                                                       start=int(self._one("startindex", "0"))))   # 1.13 (F5): See all's pages
                 mm = match(r"/shows/" + ID + r"/seasons")
                 if mm:
                     self.route = "seasons"

@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.14
+## 1.14.0
 
 - **Home puts what's for you first.** One "New films" row and one "New shows" row hold the newest of all your film and
   show libraries, newest first, in place of a "New in" row for each library (See all lists every one; Settings > Appearance
@@ -13,13 +13,72 @@
   rows come in its order, the row from what you watched comes first only where your profile puts Because you watched
   above the rows under it, and Silo's own rows take places of Home's Nixie rows.
 
-## 1.13
+## 1.13.0
+
+Colors, fewer clicks and faster starts: an accent color for each theme, switches for what the player does by itself,
+episodes that start at once, See all past the row, shortcuts all over, and more of Silo's own features on Silo. Jellyfin
+and Silo alike, unless an item says otherwise.
+
+**Appearance**
+
+- **Pick the color of your theme's accent.** Settings > Appearance has a new Accent color setting, under the theme:
+  the theme's own color, or red, orange, amber, green, teal, blue, violet or pink. It colors Play and the player's
+  controls, the seek bar, progress bars, the picked tab, toggles, the buttons that stand out, links, the line under
+  the search box while you type and the glow around what has the keyboard. Backgrounds, glass, pictures and text keep
+  their colors. The change shows at once, with nothing to restart or reload.
+- **Each theme keeps its own color.** Drive-in can be teal while Editorial stays pink: switch themes and each one
+  comes back in the color you gave it. "Theme's own" puts a theme back as it was.
+- **Every color stays easy to read.** Text and icons on the color are black or white, whichever reads better, and
+  text in the color is made a little lighter or darker where it needs to be, so amber still reads on a light
+  background. Text you select is highlighted in a deeper shade of the color, so the white text on it stays clear. With
+  a Windows contrast theme on, Nixie uses Windows' colors, as before.
+
+**Playing**
+
+- **The player's habits can be turned off.** Settings > Playback > In the player has a switch for each thing the player
+  does by itself: a double click for full screen, a click on the video to pause or play, the mouse wheel for the volume,
+  the controls hiding while a video plays (after 2, 3, 5 or 10 seconds) and the mouse pointer hiding with them. All are
+  on, as before, until you turn one off. With double click off, a double click counts as one click; with the controls'
+  hiding off, they stay on screen. F, Space, K, the arrows and the buttons work either way.
+- **An episode starts without waiting for the whole series.** Play on an episode used to wait until Nixie had read
+  every episode of the show, over a second on a long series. Now the episode starts at once and the rest of the show
+  arrives behind it; Next, Previous, Up next and playing the next episode by itself work as before, and a Next pressed
+  in the first moment waits for the rest and then plays the next episode. Jellyfin and Silo alike.
+- **Esc or a gamepad's B stops the next episode's countdown.** The episode you're watching keeps playing; the button
+  beside it still plays the next one now (as Shift+N does). The countdown and its switch in Settings now share one name:
+  "Next episode countdown".
+
+**Browsing**
 
 - **Cinematic follows the arrow keys and keeps its place.** The arrow keys move between the buttons on Home's big
   picture, a title's page and a library's preview, as a gamepad does, and Down from the top bar goes into the page in
   every theme. Moving down Home's rows shows the next row's pictures before you reach it; moving fast through a
   library changes the preview's words at once and fades its picture in when you stop; the library no longer jumps as
   it loads; and making the window narrower or wider keeps the keyboard on the same card.
+- **See all shows more than the row.** Continue watching's See all now lists everything you have in progress, not just
+  the 12 on Home, and Up next's goes past its 24 (Drive-in's sign says "All of Up next (24+)" then). More like this on
+  a film or show goes past its 12 too, with up to 100 titles that share its genres, people and themes, picked from the
+  copy of the library on this PC. The row's own cards come first, at once, and the rest follows below them, so nothing
+  moves while you look. Back from a title returns to the same card, however far down. On Silo, Continue watching and
+  Up next already held everything.
+- **Mark a whole season watched or unwatched from its season button**: right-click it or press the menu key, in every
+  theme. A library's List view rows have the same menu as its posters.
+- **Each season button says how much of it you've watched** ("2 of 8 watched"): under the button in Classic, and in its
+  tooltip and Narrator's name in every theme. It changes as soon as you mark a season or an episode, and its menu offers
+  what the count says.
+- **A library opens with the filters you left on**, after Nixie restarts too, beside its sort and view. Clear filters or
+  a filter's X takes them off for next time as well. A filter that a Made by Nixie collection turned on isn't kept.
+- **Recent searches.** Click into the empty search box, or press Down in it, for your last eight searches, with "Clear
+  recent searches" under them. They're kept on this PC, for each server and sign-in.
+- **Gamepad hints.** While you use a gamepad, a small footer says what A, B, Y and Menu do on the page (and X, while a
+  notice offers Undo). It goes away when you move the mouse or press a key, and never shows over the player.
+- **A gamepad reaches a library's Sort, Filter and View in a few presses**: Up from the row of sections goes to Sort in
+  Classic, Drive-in and Editorial. In Editorial, Right from its last section goes on to the genres, which a gamepad
+  couldn't reach before.
+
+**Settings**
+
+- **Find a setting.** A box at the top of Settings shows only the settings that have the words you type.
 
 **On Silo**
 
@@ -32,9 +91,9 @@
   Silo's rows at once. It also leaves Made by Nixie and Because you watched, as before.
 - **Watch history.** The account menu has Watch history: what you watched on Silo, on any device, newest first. Each
   card's menu can remove it from your history; Nixie asks first, since Silo can't undo it.
-- **A show's audio follows your profile on Silo.** With "Remember audio track" on, the audio you pick for a show is
-  kept on Silo too, per show, so it starts in that language on your other devices, and theirs reaches you here. The
-  newer choice wins; this PC's copy still works when Silo can't be reached.
+- **A show's audio follows your profile on Silo.** The audio you pick for a show is kept on Silo too, per show, so it
+  starts in that language on your other devices, and theirs reaches you here. The newer choice wins; this PC's copy
+  still works when Silo can't be reached.
 - **A title Silo won't open for this profile says why.** On a profile with age or rating limits, a title it can't see
   says it may be above the profile's limits, instead of only that it couldn't load.
 

@@ -326,6 +326,9 @@ public sealed class Ui173Tests
 		// not known yet (on its way, or Home had a problem): nothing said
 		Assert.Equal(((string?)null, (string?)null), ComingUpSign.BoardText(0, known: false));
 		Assert.Equal("Nothing up next", ComingUpSign.NothingUpNext);
+		// Nixie 1.13 (F5): Next up's read stopped at its 24, so the grid the link opens goes past them: "(24+)"
+		Assert.Equal(("All of Up next (24+)", (string?)null), ComingUpSign.BoardText(24, known: true, more: true));
+		Assert.Equal(((string?)null, ComingUpSign.NothingUpNext), ComingUpSign.BoardText(0, known: true, more: true));
 	}
 
 	[Fact]

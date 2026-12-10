@@ -9,6 +9,7 @@
     x:Class="FluentFin.Themes.Editorial.Controls.EditorialStill"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:lc="using:FluentFin.Controls"
     xmlns:media="using:CommunityToolkit.WinUI.Media"
     xmlns:ui="using:CommunityToolkit.WinUI"
     IsTabStop="True"
@@ -24,7 +25,7 @@
             x:Name="FocusGlow"
             IsHitTestVisible="False"
             Visibility="Collapsed">
-            <Border CornerRadius="8">
+            <Border lc:AccentGlow.Role="Accent" CornerRadius="8">
                 <ui:Effects.Shadow>
                     <media:AttachedCardShadow
                         BlurRadius="12"
@@ -33,7 +34,7 @@
                         Color="{ThemeResource NixieAccentColor}" />
                 </ui:Effects.Shadow>
             </Border>
-            <Border CornerRadius="8">
+            <Border lc:AccentGlow.Role="Neon" CornerRadius="8">
                 <ui:Effects.Shadow>
                     <media:AttachedCardShadow
                         BlurRadius="36"

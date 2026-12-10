@@ -14,10 +14,18 @@ public sealed partial class SearchSuggestionTemplateSelector : DataTemplateSelec
 	/// <summary>Seaglass 1.1.4: the "See all n results" row (SearchSeeAll).</summary>
 	public DataTemplate? SeeAllTemplate { get; set; }
 
+	/// <summary>Nixie 1.13 (qol #11): a recent search (SearchRecent).</summary>
+	public DataTemplate? RecentTemplate { get; set; }
+
+	/// <summary>Nixie 1.13 (qol #11): "Clear recent searches" (SearchClearRecent).</summary>
+	public DataTemplate? ClearRecentTemplate { get; set; }
+
 	protected override DataTemplate? SelectTemplateCore(object item) => item switch
 	{
 		SearchMessage => MessageTemplate,
 		SearchSeeAll => SeeAllTemplate,
+		SearchRecent => RecentTemplate,
+		SearchClearRecent => ClearRecentTemplate,
 		_ => ItemTemplate,
 	};
 

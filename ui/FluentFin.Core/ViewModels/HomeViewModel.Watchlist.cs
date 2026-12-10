@@ -67,6 +67,8 @@ public partial class HomeViewModel
 
 				return [.. all.Where(x => list.OnWatchlist(x.Id) != false).Select(BaseItemViewModel.FromDto)];
 			},
+			// Nixie 1.13 review (Minor): each time the grid opens (Back too, whose rest is the one kept), a title taken off since stays off
+			Shows = x => Watchlists.Of(client)?.OnWatchlist(x.Id) != false,
 		};
 	}
 

@@ -32,6 +32,9 @@ public sealed partial class LibraryPage : Page
 	public LibraryPage()
 	{
 		InitializeComponent();
+		// Nixie 1.13 (qol, the short way up; ChipRowReach): Up from any preset is Sort (the D-pad went Right along a dozen presets to the
+		// strip's end, round to its first, Left and Up: about 20 presses)
+		PresetStrip.Toolbar = SortFilterBar;
 		// Nixie 1.7.5: kept whole by the frame for Back to this very page (its grid as it was, at once); a new visit makes it anew
 		// (NavigationService.KeptWhole)
 		NavigationCacheMode = Microsoft.UI.Xaml.Navigation.NavigationCacheMode.Enabled;

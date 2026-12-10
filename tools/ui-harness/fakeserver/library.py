@@ -1045,7 +1045,10 @@ class Library:
                 # season speed: the big series (FAKESERVER_BIG_SERIES), None when off
                 "big_series": self.big_series_fixture(),
                 # Nixie 1.7.5 (the basics gate): the real-shaped titles (FAKESERVER_REAL_SHAPE), None when off
-                "real_shape": self.real_shape_fixture()}
+                "real_shape": self.real_shape_fixture(),
+                # Nixie 1.13 (F5, See all): how long the Home rows' whole lists are (their rows read 12 and 24 of them)
+                "rows": {"resume": self.resume(10 ** 6)["TotalRecordCount"],
+                         "next_up": self.next_up(10 ** 6, rewatching=True)["TotalRecordCount"]}}
 
     def episodes_of(self, series_id, season_id=None):
         out = []
@@ -1563,16 +1566,18 @@ class Library:
             out.sort(key=lambda i, k=keys[n]: value(i, k), reverse=descending)
         return out
 
-    def resume(self, limit=12, media_video=True, parent=None):
+    # Nixie 1.13 (F5, See all): start, as Jellyfin's StartIndex (See all reads past the row's 12 in pages from it)
+    def resume(self, limit=12, media_video=True, parent=None, start=0):
         pool = [i for i in self.items.values() if i["kind"] in ("movie", "episode")
                 and (self.user.get(i["Id"]) or {}).get("position")]
         if parent:
             allowed = {d["Id"] for d in self.descendants(norm_id(parent))}
             pool = [i for i in pool if i["Id"] in allowed]
         pool.sort(key=lambda i: self.user[i["Id"]].get("last_played") or datetime.datetime(1970, 1, 1), reverse=True)
-        return {"Items": [self.dto(i) for i in pool[:limit]], "TotalRecordCount": len(pool), "StartIndex": 0}
+        return {"Items": [self.dto(i) for i in pool[start:start + limit]], "TotalRecordCount": len(pool), "StartIndex": start}
 
-    def next_up(self, limit=24, series_id=None, rewatching=False):
+    # Nixie 1.13 (F5, See all): start, as Jellyfin's StartIndex (See all reads past the row's 24 in pages from it)
+    def next_up(self, limit=24, series_id=None, rewatching=False, start=0):
         rows = []
         never = datetime.datetime(1970, 1, 1)
         for s in self.items.values():
@@ -1601,7 +1606,7 @@ class Library:
                 continue   # resumable: in Continue Watching instead (EnableResumable=false)
             rows.append((ud[last].get("last_played") or never, nxt))
         rows.sort(key=lambda r: r[0], reverse=True)
-        return {"Items": [self.dto(e) for _, e in rows[:limit]], "TotalRecordCount": len(rows), "StartIndex": 0}
+        return {"Items": [self.dto(e) for _, e in rows[start:start + limit]], "TotalRecordCount": len(rows), "StartIndex": start}
 
     def latest(self, parent, limit=16, fields=()):
         # Nixie 1.14 (the review of D1, Major 1): as Jellyfin, a show with new episodes comes as its series, ordered by its newest

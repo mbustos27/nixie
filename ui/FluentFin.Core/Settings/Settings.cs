@@ -38,6 +38,9 @@ public interface ISettings
 	/// <summary>fluentfin-mpv: see <see cref="SettingKeys.VolumeStep"/> (1 to 20).</summary>
 	int VolumeStep { get; set; }
 
+	/// <summary>Nixie 1.13 habits: what Nixie's player controls do by themselves (the record of the same name), each on by default.</summary>
+	PlayerHabits PlayerHabits { get; set; }
+
 	/// <summary>fluentfin-mpv: see <see cref="SettingKeys.SubtitleSize"/> (50 to 200, steps of 10).</summary>
 	int SubtitleSize { get; set; }
 
@@ -218,6 +221,13 @@ public partial class Settings(ILocalSettingsService localSettingsService, MediaP
 	{
 		get => Math.Clamp(localSettingsService.ReadSetting(SettingKeys.VolumeStep), 1, 20);
 		set => localSettingsService.SaveSetting(SettingKeys.VolumeStep, Math.Clamp(value, 1, 20));
+	}
+
+	// Nixie 1.13 habits
+	public PlayerHabits PlayerHabits
+	{
+		get => PlayerHabits.Read(localSettingsService);
+		set => PlayerHabits.Save(localSettingsService, value ?? PlayerHabits.Default);
 	}
 
 	public int SubtitleSize

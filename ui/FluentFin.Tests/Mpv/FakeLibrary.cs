@@ -32,6 +32,12 @@ internal sealed class FakeLibrary
 		client.Setup(x => x.GetSeriesEpisodes(It.IsAny<Guid>())).Returns<Guid>(async id =>
 		{
 			await Answer("GetSeriesEpisodes " + Name(id));
+			await EpisodesGate; // 1.13 start: the series' list slower than the item
+			if (EpisodesLatency > TimeSpan.Zero)
+			{
+				await Task.Delay(EpisodesLatency);
+			}
+
 			if (FailEpisodes)
 			{
 				return null;
@@ -48,6 +54,12 @@ internal sealed class FakeLibrary
 	public Task Gate { get; set; } = Task.CompletedTask;
 
 	public bool FailEpisodes { get; set; }
+
+	/// <summary>Nixie 1.13 (start): the series' episodes wait for this too, after <see cref="Gate"/>, then <see cref="EpisodesLatency"/>.</summary>
+	public Task EpisodesGate { get; set; } = Task.CompletedTask;
+
+	/// <summary>Nixie 1.13 (start): the series' episodes take this long more than the other requests (Silo reads a season at a time).</summary>
+	public TimeSpan EpisodesLatency { get; set; }
 
 	public bool FailItems { get; set; }
 

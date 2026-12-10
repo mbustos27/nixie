@@ -16,6 +16,8 @@
             <Color x:Key="NixieAccentColor">#F96985</Color>
             <Color x:Key="NixieDeepColor">#170508</Color>
             <SolidColorBrush x:Key="NixieAccentBrush" Color="#F96985" />
+            <!--  1.13: the theme's own accent, never recolored: the "Theme's own" swatch in Settings > Appearance > Accent color  -->
+            <SolidColorBrush x:Key="NixieThemeOwnAccentBrush" Color="#F96985" />
             <SolidColorBrush x:Key="NixieAccentOnImageBrush" Color="#FF9EB1" />
             <SolidColorBrush x:Key="NixieOnAccentOnImageBrush" Color="#24060F" />
             <SolidColorBrush x:Key="NixieDeepBrush" Color="#170508" />
@@ -164,6 +166,7 @@
             <Color x:Key="NixieAccentColor">#BC1E47</Color>
             <Color x:Key="NixieDeepColor">#FFF6F3</Color>
             <SolidColorBrush x:Key="NixieAccentBrush" Color="#BC1E47" />
+            <SolidColorBrush x:Key="NixieThemeOwnAccentBrush" Color="#BC1E47" />
             <!--
                 the accent ON ARTWORK (a progress bar on a poster's dark track, a watched badge): the light pink in both themes.
                 The light theme's crimson has 1.2:1 on the track over a bright poster (Black65O over white); this keeps 3.6:1.
@@ -301,6 +304,7 @@
             <StaticResource x:Key="NixieAccentColor" ResourceKey="SystemColorHighlightColor" />
             <StaticResource x:Key="NixieDeepColor" ResourceKey="SystemColorWindowColor" />
             <SolidColorBrush x:Key="NixieAccentBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+            <SolidColorBrush x:Key="NixieThemeOwnAccentBrush" Color="{ThemeResource SystemColorHighlightColor}" />
             <SolidColorBrush x:Key="NixieAccentOnImageBrush" Color="{ThemeResource SystemColorHighlightColor}" />
             <SolidColorBrush x:Key="NixieOnAccentOnImageBrush" Color="{ThemeResource SystemColorHighlightTextColor}" />
             <SolidColorBrush x:Key="NixieDeepBrush" Color="{ThemeResource SystemColorWindowColor}" />
@@ -562,7 +566,7 @@
         <Grid>
             <!--  the Large primary at rest: the same glow at half strength (none disabled, none in high contrast)  -->
             <Grid x:Name="RestGlow" IsHitTestVisible="False">
-                <Border CornerRadius="{TemplateBinding CornerRadius}">
+                <Border controls:AccentGlow.Role="Accent" CornerRadius="{TemplateBinding CornerRadius}">
                     <ui:Effects.Shadow>
                         <media:AttachedCardShadow
                             BlurRadius="8"
@@ -571,7 +575,7 @@
                             Color="{ThemeResource NixieAccentColor}" />
                     </ui:Effects.Shadow>
                 </Border>
-                <Border CornerRadius="{TemplateBinding CornerRadius}">
+                <Border controls:AccentGlow.Role="Neon" CornerRadius="{TemplateBinding CornerRadius}">
                     <ui:Effects.Shadow>
                         <media:AttachedCardShadow
                             BlurRadius="20"
@@ -592,7 +596,7 @@
                 x:DeferLoadStrategy="Lazy"
                 IsHitTestVisible="False"
                 Visibility="Collapsed">
-                <Border CornerRadius="{TemplateBinding CornerRadius}">
+                <Border controls:AccentGlow.Role="Accent" CornerRadius="{TemplateBinding CornerRadius}">
                     <ui:Effects.Shadow>
                         <media:AttachedCardShadow
                             BlurRadius="6"
@@ -601,7 +605,7 @@
                             Color="{ThemeResource NixieAccentColor}" />
                     </ui:Effects.Shadow>
                 </Border>
-                <Border CornerRadius="{TemplateBinding CornerRadius}">
+                <Border controls:AccentGlow.Role="Accent" CornerRadius="{TemplateBinding CornerRadius}">
                     <ui:Effects.Shadow>
                         <media:AttachedCardShadow
                             BlurRadius="12"
@@ -610,7 +614,7 @@
                             Color="{ThemeResource NixieAccentColor}" />
                     </ui:Effects.Shadow>
                 </Border>
-                <Border CornerRadius="{TemplateBinding CornerRadius}">
+                <Border controls:AccentGlow.Role="Neon" CornerRadius="{TemplateBinding CornerRadius}">
                     <ui:Effects.Shadow>
                         <media:AttachedCardShadow
                             BlurRadius="24"
@@ -698,7 +702,7 @@
                 x:DeferLoadStrategy="Lazy"
                 IsHitTestVisible="False"
                 Visibility="Collapsed">
-                <Border CornerRadius="{TemplateBinding CornerRadius}">
+                <Border controls:AccentGlow.Role="Accent" CornerRadius="{TemplateBinding CornerRadius}">
                     <ui:Effects.Shadow>
                         <media:AttachedCardShadow
                             BlurRadius="6"
@@ -707,7 +711,7 @@
                             Color="{ThemeResource NixieAccentColor}" />
                     </ui:Effects.Shadow>
                 </Border>
-                <Border CornerRadius="{TemplateBinding CornerRadius}">
+                <Border controls:AccentGlow.Role="Accent" CornerRadius="{TemplateBinding CornerRadius}">
                     <ui:Effects.Shadow>
                         <media:AttachedCardShadow
                             BlurRadius="12"
@@ -716,7 +720,7 @@
                             Color="{ThemeResource NixieAccentColor}" />
                     </ui:Effects.Shadow>
                 </Border>
-                <Border CornerRadius="{TemplateBinding CornerRadius}">
+                <Border controls:AccentGlow.Role="Neon" CornerRadius="{TemplateBinding CornerRadius}">
                     <ui:Effects.Shadow>
                         <media:AttachedCardShadow
                             BlurRadius="24"
@@ -803,7 +807,7 @@
                 x:DeferLoadStrategy="Lazy"
                 IsHitTestVisible="False"
                 Visibility="Collapsed">
-                <Border CornerRadius="{TemplateBinding CornerRadius}">
+                <Border controls:AccentGlow.Role="Accent" CornerRadius="{TemplateBinding CornerRadius}">
                     <ui:Effects.Shadow>
                         <media:AttachedCardShadow
                             BlurRadius="6"
@@ -812,7 +816,7 @@
                             Color="{ThemeResource NixieAccentColor}" />
                     </ui:Effects.Shadow>
                 </Border>
-                <Border CornerRadius="{TemplateBinding CornerRadius}">
+                <Border controls:AccentGlow.Role="Accent" CornerRadius="{TemplateBinding CornerRadius}">
                     <ui:Effects.Shadow>
                         <media:AttachedCardShadow
                             BlurRadius="12"
@@ -821,7 +825,7 @@
                             Color="{ThemeResource NixieAccentColor}" />
                     </ui:Effects.Shadow>
                 </Border>
-                <Border CornerRadius="{TemplateBinding CornerRadius}">
+                <Border controls:AccentGlow.Role="Neon" CornerRadius="{TemplateBinding CornerRadius}">
                     <ui:Effects.Shadow>
                         <media:AttachedCardShadow
                             BlurRadius="24"
@@ -907,7 +911,7 @@
                 x:DeferLoadStrategy="Lazy"
                 IsHitTestVisible="False"
                 Visibility="Collapsed">
-                <Border CornerRadius="{TemplateBinding CornerRadius}">
+                <Border controls:AccentGlow.Role="Accent" CornerRadius="{TemplateBinding CornerRadius}">
                     <ui:Effects.Shadow>
                         <media:AttachedCardShadow
                             BlurRadius="6"
@@ -916,7 +920,7 @@
                             Color="{ThemeResource NixieAccentColor}" />
                     </ui:Effects.Shadow>
                 </Border>
-                <Border CornerRadius="{TemplateBinding CornerRadius}">
+                <Border controls:AccentGlow.Role="Accent" CornerRadius="{TemplateBinding CornerRadius}">
                     <ui:Effects.Shadow>
                         <media:AttachedCardShadow
                             BlurRadius="12"
@@ -925,7 +929,7 @@
                             Color="{ThemeResource NixieAccentColor}" />
                     </ui:Effects.Shadow>
                 </Border>
-                <Border CornerRadius="{TemplateBinding CornerRadius}">
+                <Border controls:AccentGlow.Role="Neon" CornerRadius="{TemplateBinding CornerRadius}">
                     <ui:Effects.Shadow>
                         <media:AttachedCardShadow
                             BlurRadius="24"
@@ -1011,7 +1015,7 @@
                 x:DeferLoadStrategy="Lazy"
                 IsHitTestVisible="False"
                 Visibility="Collapsed">
-                <Border CornerRadius="{TemplateBinding CornerRadius}">
+                <Border controls:AccentGlow.Role="Accent" CornerRadius="{TemplateBinding CornerRadius}">
                     <ui:Effects.Shadow>
                         <media:AttachedCardShadow
                             BlurRadius="6"
@@ -1020,7 +1024,7 @@
                             Color="{ThemeResource NixieAccentColor}" />
                     </ui:Effects.Shadow>
                 </Border>
-                <Border CornerRadius="{TemplateBinding CornerRadius}">
+                <Border controls:AccentGlow.Role="Accent" CornerRadius="{TemplateBinding CornerRadius}">
                     <ui:Effects.Shadow>
                         <media:AttachedCardShadow
                             BlurRadius="12"
@@ -1029,7 +1033,7 @@
                             Color="{ThemeResource NixieAccentColor}" />
                     </ui:Effects.Shadow>
                 </Border>
-                <Border CornerRadius="{TemplateBinding CornerRadius}">
+                <Border controls:AccentGlow.Role="Neon" CornerRadius="{TemplateBinding CornerRadius}">
                     <ui:Effects.Shadow>
                         <media:AttachedCardShadow
                             BlurRadius="24"
@@ -1288,7 +1292,7 @@
                     VerticalAlignment="Bottom"
                     IsHitTestVisible="False"
                     Opacity="0">
-                    <Border CornerRadius="1.5">
+                    <Border controls:AccentGlow.Role="Accent" CornerRadius="1.5">
                         <ui:Effects.Shadow>
                             <media:AttachedCardShadow
                                 BlurRadius="10"
@@ -1375,7 +1379,7 @@
                 x:DeferLoadStrategy="Lazy"
                 IsHitTestVisible="False"
                 Visibility="Collapsed">
-                <Border CornerRadius="{TemplateBinding CornerRadius}">
+                <Border controls:AccentGlow.Role="Accent" CornerRadius="{TemplateBinding CornerRadius}">
                     <ui:Effects.Shadow>
                         <media:AttachedCardShadow
                             BlurRadius="6"
@@ -1384,7 +1388,7 @@
                             Color="{ThemeResource NixieAccentColor}" />
                     </ui:Effects.Shadow>
                 </Border>
-                <Border CornerRadius="{TemplateBinding CornerRadius}">
+                <Border controls:AccentGlow.Role="Accent" CornerRadius="{TemplateBinding CornerRadius}">
                     <ui:Effects.Shadow>
                         <media:AttachedCardShadow
                             BlurRadius="12"
@@ -1393,7 +1397,7 @@
                             Color="{ThemeResource NixieAccentColor}" />
                     </ui:Effects.Shadow>
                 </Border>
-                <Border CornerRadius="{TemplateBinding CornerRadius}">
+                <Border controls:AccentGlow.Role="Neon" CornerRadius="{TemplateBinding CornerRadius}">
                     <ui:Effects.Shadow>
                         <media:AttachedCardShadow
                             BlurRadius="24"
