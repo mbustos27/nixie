@@ -184,7 +184,8 @@ checks the dry runs and the refusals.
   starting.
 - **Leg 2, the new flow:** this release's Restart to update, driven by `Nixie.exe --install-update <msi>` (no clicks),
   to the test build: Nixie closes, the launcher's helper installs quietly (`msiexec /passive`, logged to
-  `Updates\install.log`) and opens Nixie again, without the switch. A release package takes the switch only with the
+  `Updates\install.log`; since 1.14 the try before is kept first as `Updates\install-previous.log`, so a failed first
+  try is still readable after a retry) and opens Nixie again, without the switch. A release package takes the switch only with the
   test's marker: `NIXIE_UPGRADE_TEST` naming the `.nixie-upgrade-test` file the host script writes beside the test build
   (BH-150-m6); without it the switch is refused and logged.
 - **Leg 3, the previous release's own Restart to update (from 1.5.1):** the test build uninstalled (`msiexec /x`), the

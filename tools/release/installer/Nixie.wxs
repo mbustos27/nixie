@@ -41,6 +41,10 @@
         <Property Id="ARPCOMMENTS" Value="A Jellyfin client for Windows with the mpv player (formerly Seaglass)" />
         <Property Id="ARPNOMODIFY" Value="1" />
         <Property Id="ARPNOREPAIR" Value="1" />
+        <!--  1.14: no System Restore point first (MSIFASTINSTALL 1). A per-user install gains nothing from one, and the
+              owner's Restart to update to 1.12.5 sat on "Preparing to install" for 2.5 minutes while Windows made it
+              (SRSetRestorePoint in the log). Read back from the built MSI by build-release.ps1 and verify-package.ps1.  -->
+        <Property Id="MSIFASTINSTALL" Value="1" />
 
         <StandardDirectory Id="LocalAppDataFolder">
             <Directory Id="ProgramsDir" Name="Programs">

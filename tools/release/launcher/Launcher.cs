@@ -86,7 +86,8 @@ static class Launcher
 // Nixie 1.5, "Restart to update": the install helper. Started by Nixie (from its copy in Nixie's data folder, so the installer
 // never finds this file in use) just before it closes. It waits for that Nixie to end (its process id AND its start time, so
 // a reused id is never waited on, and never touched), runs Windows Installer on the downloaded installer, quietly and per user
-// (no administrator: msiexec /i <msi> /passive /norestart /l*v <log>, or /qn when it installs as Nixie closes), writes
+// (no administrator: msiexec /i <msi> /passive /norestart /l*v <log>, or /qn when it installs as Nixie closes; 1.14: the last
+// try's log kept first as install-previous.log), writes
 // msiexec's exit code to the result file, and opens Nixie again with its own arguments: with --reopen, or when a Nixie started
 // meanwhile asked for it (reopen.request beside the result file; that Nixie ended at once). It ends nothing but itself.
 // Exit status: msiexec's, or 2 (bad arguments), 4 (Nixie did not close in time: nothing installed), 5 (another helper runs).
@@ -253,6 +254,7 @@ static class UpdateHelper
 
     static int Install(string msiexec, string msi, string log, bool quiet, string result)
     {
+        KeepPreviousLog(log);
         string arguments = "/i " + Quote(msi) + (quiet ? " /qn" : " /passive") + " /norestart /l*v " + Quote(log);
         int code;
         try
@@ -272,6 +274,31 @@ static class UpdateHelper
 
         Write(result, "exit=" + code.ToString(CultureInfo.InvariantCulture), "finished=" + DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture));
         return code;
+    }
+
+    // 1.14: the last try's log is kept before msiexec writes a new one (/l*v starts it afresh): install.log becomes
+    // install-previous.log, replacing an older copy. The owner's update to 1.12.5 failed (1603) at its first try and worked at
+    // the second, whose log had overwritten the first's. A log that can't be kept is overwritten as before: never a reason
+    // not to install.
+    static void KeepPreviousLog(string log)
+    {
+        try
+        {
+            if (!File.Exists(log)) return;
+            string previous = PreviousLog(log);
+            if (File.Exists(previous)) File.Delete(previous);
+            File.Move(log, previous);
+        }
+        catch (Exception)
+        {
+        }
+    }
+
+    // install.log -> install-previous.log, beside it (UpdateHandoff.PreviousLogFile names the same file)
+    public static string PreviousLog(string log)
+    {
+        string full = Path.GetFullPath(log);
+        return Path.Combine(Path.GetDirectoryName(full), Path.GetFileNameWithoutExtension(full) + "-previous" + Path.GetExtension(full));
     }
 
     static void Write(string path, string first, string second)

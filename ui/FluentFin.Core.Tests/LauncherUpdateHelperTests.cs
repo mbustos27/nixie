@@ -215,6 +215,7 @@ public sealed class LauncherUpdateHelperTests : IDisposable
 		var ran = Record(Path.ChangeExtension(msiexec, ".txt"));
 		Assert.True(long.Parse(ran[0]) >= nixie.ExitTime.ToUniversalTime().Ticks, "msiexec ran before Nixie ended");
 		Assert.Equal(["/i", Path.Combine(updates, "Nixie-1.5.1-win-x64.msi"), "/passive", "/norestart", "/l*v", Path.Combine(updates, "install.log")], ran[2..]);
+		Assert.False(File.Exists(Path.Combine(updates, UpdateHandoff.PreviousLogFile)), "a first install has no earlier log to keep");
 		Assert.Equal(0, UpdateHandoff.ReadResult(updates));
 		Assert.True(SpinWait.SpinUntil(() => File.Exists(Path.ChangeExtension(app, ".txt")), 10_000), "Nixie was not opened again");
 		Assert.Equal(arguments, Record(Path.ChangeExtension(app, ".txt"))[2..]);   // the same arguments, quoting and all
@@ -243,6 +244,28 @@ public sealed class LauncherUpdateHelperTests : IDisposable
 		Assert.True(asked.WaitForExit(30_000));
 		Assert.True(SpinWait.SpinUntil(() => File.Exists(Path.ChangeExtension(app, ".txt")), 10_000), "the request was not honoured");
 		Assert.False(File.Exists(Path.Combine(updates, UpdateHandoff.ReopenRequestFile)));
+	}
+
+	/// <summary>
+	/// 1.14, the owner's update to 1.12.5: the first try ended in 1603, the second worked, and the second's log (msiexec's /l*v
+	/// starts it afresh) had overwritten the first's. The helper keeps the last try's log as install-previous.log first.
+	/// </summary>
+	[Fact]
+	public void ARetry_KeepsTheLastTrysLog_AsInstallPrevious_ReplacingAnOlderOne()
+	{
+		var (msiexec, app) = StandIns();
+		var updates = Path.Combine(_dir, "Updates folder");
+		File.WriteAllText(Path.Combine(updates, UpdateHandoff.PreviousLogFile), "an older try");
+		File.WriteAllText(Path.Combine(updates, UpdateHandoff.LogFile), "the first try: 1603");
+
+		var helper = Start(Helper(msiexec, app, Sleeper(app, 200), reopen: false, quiet: true, []));
+		Assert.True(helper.WaitForExit(30_000), "the helper did not finish");
+
+		Assert.Equal(0, helper.ExitCode);
+		Assert.Equal("the first try: 1603", File.ReadAllText(Path.Combine(updates, UpdateHandoff.PreviousLogFile)));
+		Assert.False(File.Exists(Path.Combine(updates, UpdateHandoff.LogFile)), "the first try's log was left where msiexec writes the new one");
+		// msiexec still logs to install.log
+		Assert.Equal(Path.Combine(updates, UpdateHandoff.LogFile), Record(Path.ChangeExtension(msiexec, ".txt"))[^1]);
 	}
 
 	[Fact]

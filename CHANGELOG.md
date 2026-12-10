@@ -20,6 +20,10 @@
 - **Cinematic's progress bars take your color.** The bars on Cinematic's cards stayed pink whatever accent color you
   picked; now they match the rest.
 
+**Updates**
+
+- **Updates start sooner:** no System Restore point first.
+
 ## 1.13
 
 **Appearance**
