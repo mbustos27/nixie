@@ -644,8 +644,12 @@ class Library:
                                "view": vid, "created": start}
             self.views.append(vid)
             self.children[vid] = []
+            import os
+            real = bool(os.environ.get("FAKESERVER_REAL_TITLES"))   # Nixie 1.14.4: real-world title shapes (real_title)
             for i in range(n):
                 name = "%s %s %d" % (rng.choice(ADJECTIVES), rng.choice(NOUNS), i + 1)
+                if real:
+                    name = self.real_title(name)
                 self._names.add(name)
                 self._series(vid, "Shows Archive", name, start + datetime.timedelta(seconds=rng.uniform(0, span)),
                              rng.randint(1960, 2026), None, seasons=1, episodes=1)
@@ -656,6 +660,36 @@ class Library:
         finally:
             self.rng = saved
     # end 1.9 (stream text)
+
+    # Nixie 1.14.4 (the owner's library of 12,500 shows held the window after every page in 1.14.3; the fake's titles were all "Adjective
+    # Noun N", in the same order on the server and in the app): FAKESERVER_REAL_TITLES=1 gives the big shows library real-world title shapes,
+    # by a hash of the name (no random draw: the rest of the fixture is unchanged): about 1 in 150 begins with punctuation ('Til, "Weird",
+    # (500), ...And, #1, .hack, ¡Ay!), about 1 in 20 has it inside (a hyphen, a colon, an apostrophe), about 1 in 40 begins with a digit, a
+    # lower-case letter or an accent. Silo's catalog then sorts by title as a database's collation does (silonative_items.title_key: case,
+    # accents, spaces and punctuation ignored at first), not as the app does: a title that begins with punctuation is among its letter's on the
+    # server and among the numbers and signs, the grid's first rows, in the app.
+    REAL_LEADS = ["'", '"', "(", "...", "#", ".", "¡", "¿", "*", "[", "&"]
+    REAL_INNER = ["-", ": ", "'s ", "! ", ", ", "/"]
+
+    @classmethod
+    def real_title(cls, name):
+        """A real-world shape of a generated show's name (FAKESERVER_REAL_TITLES), by a hash of it; most names as they are."""
+        h = int(hashlib.sha1(("real:" + name).encode()).hexdigest(), 16)
+        k = h % 600
+        words = name.split(" ")
+        if k < 4:   # punctuation first
+            lead = cls.REAL_LEADS[(h >> 12) % len(cls.REAL_LEADS)]
+            close = {"(": ")", "[": "]", '"': '"', "¡": "!", "¿": "?"}.get(lead, "")
+            return "%s%s%s %s" % (lead, words[0], close, " ".join(words[1:]))
+        if k < 34:   # punctuation inside
+            return "%s%s%s" % (words[0], cls.REAL_INNER[(h >> 12) % len(cls.REAL_INNER)], " ".join(words[1:]))
+        if k < 39:
+            return "%d %s" % (2 + (h >> 12) % 98, name)
+        if k < 44:
+            return words[0][0].lower() + name[1:]
+        if k < 49:
+            return {"A": "Á", "E": "É", "O": "Ö", "U": "Ü", "I": "Í"}.get(name[0], "É") + name[1:]
+        return name
 
     # UXCAP (the library and collections review's captures): a big movies library ("Archive") of n titles, for density and scrolling
     def _big_library(self, n):

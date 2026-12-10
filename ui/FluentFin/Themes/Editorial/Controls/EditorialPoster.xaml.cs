@@ -123,6 +123,7 @@ public sealed partial class EditorialPoster : UserControl, FluentFin.Controls.IC
 	public EditorialPoster()
 	{
 		InitializeComponent();
+		FluentFin.Services.DrawCounters.PostersMade++; // 1.14.4 (rule 10)
 		Loaded += (_, _) =>
 		{
 			FluentFin.Controls.CardCaption.Pull(this); // 1.6 colpage (LB1): a place its entry gives
@@ -130,6 +131,7 @@ public sealed partial class EditorialPoster : UserControl, FluentFin.Controls.IC
 			CardFocus.Changed += OnCardFocusChanged;
 			_keyboardElsewhere = CardFocus.IsElsewhere(this);
 			IsOpen = Item is { } item && FindHost() is { } host && host.IsOpen(item);
+			ApplyImage(); // 1.14.4: its picture once it is in the window, at the width it is drawn
 		};
 		Unloaded += (_, _) =>
 		{
@@ -202,8 +204,14 @@ public sealed partial class EditorialPoster : UserControl, FluentFin.Controls.IC
 		ApplyImage();
 	}
 
+	// Nixie 1.14.4: a poster's picture is asked once it is in the window (Loaded), at the width it is drawn. A row's poster was given its
+	// title before its width (the template's order), so each asked for two pictures, one at the default width and one at its own: two
+	// decoded for each poster drawn (the owner's 12,500 shows: 320 pictures for the 160 posters of each page's rows made anew)
+	private bool PictureNow => IsLoaded;
+
 	private void Apply()
 	{
+		FluentFin.Services.DrawCounters.PostersApplied++; // 1.14.4 (rule 10)
 		var dto = Item?.Dto;
 		ApplyTitle();
 		MetaText.Text = ListForm ? FluentFin.Core.ViewModels.EditorialListForm.Facts(dto) : EditorialCards.PosterMeta(dto);
@@ -221,6 +229,11 @@ public sealed partial class EditorialPoster : UserControl, FluentFin.Controls.IC
 
 	private void ApplyImage()
 	{
+		if (!PictureNow)
+		{
+			return;
+		}
+
 		var dto = Item?.Dto;
 		// decoded at the size it is drawn (at 150 % display scale), once per item and size
 		var height = (int)Math.Round(ArtHeight * 1.5);

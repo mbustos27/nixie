@@ -118,6 +118,37 @@ def _sort_title(item):
     return library.Library.sort_name(item)
 
 
+def sort_title_of(item):
+    """Nixie 1.14.4 (the review of fcb0914a): FAKESERVER_SORT_TITLES=1: about half the films and shows (by a hash of the name) carry
+    Silo's own sort_title on their cards, as the QA server's do: a leading article moved to the end ("Matrix, The"), else the title as it
+    is, its punctuation kept ("'Til Death"). None for the rest, and for every title without the option."""
+    import os
+    if not os.environ.get("FAKESERVER_SORT_TITLES") or item["kind"] not in ("movie", "series"):
+        return None
+    name = item["Name"]
+    if int(hashlib.sha1(("sort_title:" + name).encode()).hexdigest(), 16) % 2:
+        return None
+    for article in ("The ", "A ", "An "):
+        if name.startswith(article) and len(name) > len(article):
+            return "%s, %s" % (name[len(article):], article.strip())
+    return name
+
+
+def title_key(item):
+    """Nixie 1.14.4: the catalog's order by title. With FAKESERVER_REAL_TITLES, a database collation's (Postgres on glibc's en_US): the
+    title without its leading article (or the sort_title the card carries), its case and accents, spaces and punctuation ignored at first
+    (then the whole name breaks ties); else the layer's sort name, as before."""
+    import os
+    if not os.environ.get("FAKESERVER_REAL_TITLES"):
+        return _sort_title(item)
+    name = sort_title_of(item) or item["Name"]
+    for article in ("The ", "A ", "An "):
+        if name.startswith(article) and item["kind"] in ("movie", "series"):
+            name = name[len(article):]
+            break
+    return ("".join(c for c in _norm(name) if c.isalnum()), name.lower())
+
+
 # ---------------------------------------------------------------------------------------------------- user data
 
 def store(outer, profile):
@@ -265,6 +296,9 @@ def card(outer, item, profile=None, surface="list", h=None, widths=None, resume=
     kind = item["kind"]
     iid = item["Id"]
     out = {"content_id": cid_of(outer, item) or sn._content_id(outer, item), "type": kind, "title": item["Name"]}
+    sort_title = sort_title_of(item)   # Nixie 1.14.4 (FAKESERVER_SORT_TITLES)
+    if sort_title:
+        out["sort_title"] = sort_title
     if kind in ("movie", "series"):
         out.update(sn._facts(outer, item))
         out.update(year=item.get("year"), genres=list(item.get("genres") or []), studios=list(item.get("studios") or []),
@@ -325,7 +359,7 @@ def _sort_key(outer, field):
     lib = outer.lib
     cids = ids(outer)["cid"]
     if field == "title":
-        return lambda i: (_sort_title(lib.items[i]), cids.get(i, ""))
+        return lambda i: (title_key(lib.items[i]), cids.get(i, ""))
     if field == "added_at":
         return lambda i: (lib.items[i]["created"], cids.get(i, ""))
     if field == "year":

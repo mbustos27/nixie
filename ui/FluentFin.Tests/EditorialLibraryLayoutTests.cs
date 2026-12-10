@@ -99,4 +99,21 @@ public sealed class EditorialLibraryLayoutTests
 		// the row keeps room for it after its last chip
 		Assert.Equal("0,0,40,0", (string?)Named(page, "ChipList").Attribute("Margin"));
 	}
+
+	/// <summary>
+	/// Nixie 1.14.4: a poster asks for its picture once it is in the window, at the width it is drawn. A row's poster is given its title
+	/// before its width (the template's order), and asked for two pictures, one at the default width and one at its own (the gate's
+	/// libflow-real counts them: 320 pictures for 160 posters a page in 1.14.3).
+	/// </summary>
+	[Fact]
+	public void APoster_AsksForItsPictureOnce_WhenItIsInTheWindow()
+	{
+		var code = File.ReadAllText(App("Themes", "Editorial", "Controls", "EditorialPoster.xaml.cs"));
+		Assert.Contains("private bool PictureNow => IsLoaded;", code);
+		var apply = code[code.IndexOf("private void ApplyImage()", StringComparison.Ordinal)..];
+		Assert.Matches(@"^private void ApplyImage\(\)\s*\{\s*if \(!PictureNow\)\s*\{\s*return;", apply);
+		// and once it is in, it asks (the Loaded handler)
+		var loaded = code[code.IndexOf("Loaded += (_, _) =>", StringComparison.Ordinal)..code.IndexOf("Unloaded += (_, _) =>", StringComparison.Ordinal)];
+		Assert.Contains("ApplyImage();", loaded);
+	}
 }
