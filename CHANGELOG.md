@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.14.3
+
+A big library stays smooth while it loads.
+
+- **A big library stays smooth while it loads.** In Editorial, each new batch of titles froze the window for up to a
+  second and memory climbed to 3 GB on a library of 10,000 shows, and clicks on Sort or Filter seemed to do nothing
+  until it finished. Now each batch only adds its own rows: the window keeps answering while the rest of the library
+  comes in, and memory climbs more slowly. When the last titles arrive, the rows you're looking at stay as they are
+  rather than being drawn again.
+
 ## 1.14.2
 
 A fix for 1.14.1: parts of each theme stayed pink whatever accent you picked. Now they take your color.
