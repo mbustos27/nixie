@@ -38,9 +38,24 @@ public sealed partial class SignInLot : Grid
 		Children.Add(_screen);
 		Children.Add(_front);
 		SizeChanged += (_, e) => Apply(e.NewSize.Width, e.NewSize.Height);
-		Loaded += (_, _) => Apply(ActualWidth, ActualHeight);
+		Loaded += (_, _) =>
+		{
+			// 1.14.3 (the review): the screen's face follows the palette and the accent, live, as the scene around it does
+			Services.PaletteTheme.Changed -= OnColorsChanged;
+			Services.PaletteTheme.Changed += OnColorsChanged;
+			Services.AccentTheme.Changed -= OnColorsChanged;
+			Services.AccentTheme.Changed += OnColorsChanged;
+			Apply(ActualWidth, ActualHeight);
+		};
+		Unloaded += (_, _) =>
+		{
+			Services.PaletteTheme.Changed -= OnColorsChanged;
+			Services.AccentTheme.Changed -= OnColorsChanged;
+		};
 		ActualThemeChanged += (_, _) => Apply(ActualWidth, ActualHeight);
 	}
+
+	private void OnColorsChanged(object? sender, EventArgs e) => DispatcherQueue.TryEnqueue(() => Apply(ActualWidth, ActualHeight));
 
 	private void Apply(double width, double height)
 	{
@@ -61,7 +76,8 @@ public sealed partial class SignInLot : Grid
 		_screen.Background = (Brush)Application.Current.Resources["DriveInScreenFrameBrush"];
 		_screen.BorderBrush = (Brush)Application.Current.Resources["DriveInScreenFrameEdgeBrush"];
 		((Border)_screen.Child).BorderBrush = (Brush)Application.Current.Resources["DriveInScreenEdgeBrush"];
-		// the screen's face, where the form sits: dark in both themes, in the palette shown (1.14)
-		((Border)_screen.Child).Background = new SolidColorBrush(Services.PaletteTheme.Map(DriveInScene.C("#F0170509"), light: false));
+		// the screen's face, where the form sits: dark in both themes, in the palette shown (1.14) and the accent's hue (1.14.3, the
+		// review: as its frame, DriveInScreenFrameBrush)
+		((Border)_screen.Child).Background = new SolidColorBrush(DriveInScene.H(Services.PaletteTheme.Map(DriveInScene.C("#F0170509"), light: false)));
 	}
 }

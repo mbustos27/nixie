@@ -481,7 +481,6 @@ public sealed class AccentXamlTests
 		// tinted by the palette, never the accent's
 		["CinematicArtGroundBrush"] = "the ground behind art before it loads: a palette's ground",
 		["DriveInTileBrush"] = "the boards' dark tiles: a palette's ground",
-		["DriveInScreenFrameBrush"] = "the outdoor screen's painted steel: a palette's ground",
 		["DriveInHeaderTextBrush"] = "the light side's ink (deep maroon text on the pale ground): a palette's text, not the accent",
 		["DriveInPageTextBrush"] = "the light side's ink: a palette's text",
 		["DriveInPageTextSecondaryBrush"] = "the light side's muted ink: a palette's text",
@@ -720,7 +719,7 @@ public sealed class AccentXamlTests
 	[
 		"DriveInBoardRimBrush", "DriveInBoardHairlineBrush", "DriveInBoardRuleBrush", "DriveInPresetLitTileBrush",
 		"EditorialChipFillBrush", "EditorialChipStrokeBrush", "EditorialRowHoverBrush", "EditorialRowPressedBrush", "EditorialPanelStrokeBrush",
-		"DriveInGroundBrush", "DriveInSkyBarBrush",
+		"DriveInGroundBrush", "DriveInSkyBarBrush", "DriveInScreenFrameBrush",
 	];
 
 	[Fact]
@@ -808,26 +807,23 @@ public sealed class AccentXamlTests
 			Assert.Contains(follows, scene);
 		}
 
-		// and nothing else in Drive-in's hue is drawn as it is: every line naming such a color maps it (the sky's bands map where
-		// they are drawn, "Color = H(color)")
-		var loose = new List<string>();
-		foreach (var line in scene.Split('\n').Select(l => l.Trim()))
-		{
-			if (line.StartsWith("(", StringComparison.Ordinal) || line.Contains("H(", StringComparison.Ordinal))
-			{
-				continue;
-			}
+		// and nothing else in Drive-in's hue is drawn as it is: each such color literal sits inside an H(...) (the review: each
+		// literal, not the line, so a half-wrapped "light ? H(C(a)) : C(b)" fails); the sky's bands (their table's rows) map where
+		// they are drawn, "Color = H(color)"
+		var lot = Code("Themes", "DriveIn", "Controls", "SignInLot.cs");
+		var loose = UnwrappedColors(scene).Concat(UnwrappedColors(lot))
+			.Where(c => !Regex.IsMatch(c.Line, @"^\((0|0\.\d+), C\(""#"))
+			.Where(c => InThemeHue("DriveIn", Parse(c.Hex[^6..])))
+			.Select(c => $"#{c.Hex} in {c.Line}").ToList();
+		Assert.True(loose.Count == 0, "drawn as it is whatever the accent: " + string.Join(" | ", loose));
+		Assert.Empty(UnwrappedColors("var a = H(light ? C(\"#EA5771\") : C(\"#BC1E47\"));"));
+		Assert.Single(UnwrappedColors("var a = light ? H(C(\"#EA5771\")) : C(\"#BC1E47\");"));
 
-			foreach (Match m in Regex.Matches(line, "C\\(\"#([0-9A-Fa-f]{6})\"\\)"))
-			{
-				if (InThemeHue("DriveIn", Parse(m.Groups[1].Value)))
-				{
-					loose.Add(line);
-				}
-			}
-		}
-
-		Assert.True(loose.Count == 0, "drawn in Drive-in's pink whatever the accent: " + string.Join(" | ", loose));
+		// the sign-in lot's screen face (a near-black, under the hue's chroma: named here) follows as its frame does, and draws again
+		// on a palette or accent change
+		Assert.Contains("new SolidColorBrush(DriveInScene.H(Services.PaletteTheme.Map(DriveInScene.C(", lot);
+		Assert.Contains("Services.AccentTheme.Changed += OnColorsChanged;", lot);
+		Assert.Contains("Services.AccentTheme.Changed -= OnColorsChanged;", lot);
 
 		// the sun's lightness is kept, so its disc stays the brightest thing in the dusk sky under every accent
 		foreach (var swatch in AccentChoices.All.Where(c => c.Color is not null))
@@ -839,8 +835,9 @@ public sealed class AccentXamlTests
 			}
 		}
 
-		// the page's ground (and the shared pages' alias of it) and the sky behind the top bar: the palette's tint, then the accent's
-		foreach (var key in new[] { "DriveInGroundBrush", "DriveInSkyBarBrush" })
+		// the page's ground (and the shared pages' alias of it), the sky behind the top bar and the outdoor screen's frame (the
+		// review: it stayed maroon while its legs followed): the palette's tint, then the accent's
+		foreach (var key in new[] { "DriveInGroundBrush", "DriveInSkyBarBrush", "DriveInScreenFrameBrush" })
 		{
 			Assert.Contains(AccentTheme.LayoutKeys, k => k.Key == key && k.Dark == AccentTheme.Role.PaletteHue && k.Light == AccentTheme.Role.PaletteHue);
 		}
@@ -866,6 +863,42 @@ public sealed class AccentXamlTests
 				}
 			}
 		}
+	}
+
+	/// <summary>
+	/// Each C("#RRGGBB") or C("#AARRGGBB") literal in <paramref name="source"/> not inside an H(...) call: { its hex, its line }. An
+	/// H( opens a mapped span to its matching parenthesis; any other parenthesis is only counted.
+	/// </summary>
+	internal static List<(string Hex, string Line)> UnwrappedColors(string source)
+	{
+		var found = new List<(string, string)>();
+		foreach (var raw in source.Split('\n'))
+		{
+			var line = raw.Trim();
+			var open = new Stack<bool>();
+			for (var i = 0; i < line.Length; i++)
+			{
+				if (line[i] == '(')
+				{
+					var isH = i > 0 && line[i - 1] == 'H' && (i < 2 || !(char.IsLetterOrDigit(line[i - 2]) || line[i - 2] == '_'));
+					open.Push(isH);
+				}
+				else if (line[i] == ')' && open.Count > 0)
+				{
+					open.Pop();
+				}
+				else if (line[i] == '#' && i >= 3 && line[(i - 3)..i] == "C(\"")
+				{
+					var hex = new string(line[(i + 1)..].TakeWhile(Uri.IsHexDigit).ToArray());
+					if ((hex.Length is 6 or 8) && !open.Contains(true))
+					{
+						found.Add((hex, line));
+					}
+				}
+			}
+		}
+
+		return found;
 	}
 
 	[Fact]
