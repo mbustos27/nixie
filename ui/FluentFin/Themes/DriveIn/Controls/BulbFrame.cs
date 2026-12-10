@@ -82,7 +82,16 @@ public sealed partial class BulbFrame : Grid
 				_chase.Stop();
 			}
 		};
-		Unloaded += (_, _) => _chase.Stop();
+		Unloaded += (_, _) =>
+		{
+			_chase.Stop();
+			Services.AccentTheme.Changed -= OnAccentChanged;
+		};
+		Loaded += (_, _) =>
+		{
+			Services.AccentTheme.Changed -= OnAccentChanged;
+			Services.AccentTheme.Changed += OnAccentChanged;
+		};
 	}
 
 	/// <summary>One burst of the chase (the odd bulbs blink against the even ones), only while motion is allowed.</summary>
@@ -109,6 +118,9 @@ public sealed partial class BulbFrame : Grid
 		var step = (to - from) / count;
 		return [.. Enumerable.Range(0, count + 1).Select(i => from + i * step)];
 	}
+
+	// 1.14.2: the halo follows Settings > Appearance > Accent color, live
+	private void OnAccentChanged(object? sender, EventArgs e) => Rebuild();
 
 	private void Rebuild()
 	{
@@ -146,8 +158,10 @@ public sealed partial class BulbFrame : Grid
 			}
 
 			var group = new Grid { Opacity = opacity, IsHitTestVisible = false };
-			group.Children.Add(Dots(set, Radius * 2.2, Warm, 0.2));
-			group.Children.Add(Dots(set, Radius * 1.5, Warm, 0.6));
+			// 1.14.2: the warm halo is the theme's pink: it follows the accent color
+			var warm = Services.AccentTheme.InAccentHue(Warm);
+			group.Children.Add(Dots(set, Radius * 2.2, warm, 0.2));
+			group.Children.Add(Dots(set, Radius * 1.5, warm, 0.6));
 			group.Children.Add(Dots(set, Radius, Core, 1));
 			Children.Add(group);
 			if (phase == 1)

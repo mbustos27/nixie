@@ -29,7 +29,8 @@ namespace FluentFin.Services;
 /// <see cref="FollowResources"/> or <c>PaletteTheme.FollowsDark="True"</c> (PaletteXamlTests scans every file for one that does
 /// neither and is not listed as kept).</item>
 /// </list>
-/// The accent (AccentTheme's), the decoration (neon, kickers, numbers, the sunset rule), pictures and the player's own bars stay
+/// The accent (AccentTheme's, which since 1.14.2 includes the theme's accent-hue decoration: neon, kickers, numbers, rules, the
+/// sunset rule), pictures and the player's own bars stay
 /// (<see cref="GlassKept"/>, <see cref="LayoutKept"/>; FluentFin.Tests' PaletteXamlTests checks every key with a color is in one
 /// list or the other). Every color keeps its luminance (PaletteTone), so the accent is still built against the palette's
 /// backgrounds (<see cref="ThemePalette.AccentBackground"/>, through <see cref="AccentTheme"/>). High contrast has its own
@@ -78,8 +79,8 @@ public static class PaletteTheme
 			"DriveInGroundBrush", "DriveInConsoleBrush", "DriveInHeaderTextBrush", "DriveInTileBrush", "DriveInTileRestBrush",
 			"DriveInFocusRingBrush", "DriveInSkyBarBrush", "DriveInPageTextBrush", "DriveInPageTextSecondaryBrush",
 			"DriveInScreenFrameBrush", "DriveInScreenFrameEdgeBrush", "DriveInScreenEdgeBrush", "DriveInScreenTextBrush",
-			"DriveInScreenTextSecondaryBrush", "DriveInSignFaceBrush", "DriveInBoardBrush", "DriveInBoardRimBrush",
-			"DriveInBoardHairlineBrush", "DriveInBoardTextBrush", "DriveInBoardTextSecondaryBrush", "DriveInBoardRuleBrush",
+			"DriveInScreenTextSecondaryBrush", "DriveInSignFaceBrush", "DriveInBoardBrush",
+			"DriveInBoardTextBrush", "DriveInBoardTextSecondaryBrush",
 			"DriveInEntryForegroundBrush", "DriveInPresetLitTileBrush",
 		],
 		["Cinematic"] =
@@ -107,6 +108,8 @@ public static class PaletteTheme
 		[
 			"DriveInFocusGlowBrush", "DriveInKickerBrush", "DriveInNeonCoralBrush", "DriveInNeonCoreBrush", "DriveInNeonTextBrush",
 			"DriveInPresetLitTextBrush", "DriveInPresetLitBulbBrush",
+			// 1.14.2: the accent's (rules and lines follow the accent color)
+			"DriveInBoardRimBrush", "DriveInBoardHairlineBrush", "DriveInBoardRuleBrush", "DriveInScreenSpillBrush",
 		],
 		["Cinematic"] =
 		[

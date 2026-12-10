@@ -482,8 +482,10 @@ public sealed partial class PaletteXamlTests(ITestOutputHelper output)
 		foreach (var ground in new[]
 		{
 			"Color = G(color), Offset = i == 0", "Color = G(color), Offset = i == bands.Count - 1", "Color = G(top)", "Color = G(bottom)",
-			"FarHill.Fill = new SolidColorBrush(G(", "MesaHill.Fill = new SolidColorBrush(G(", "NearHill.Fill = new SolidColorBrush(G(",
-			"Saguaro.Fill = new SolidColorBrush(G(", "Color = G(DuskScene.Night, 0)", "Color = G(DuskScene.Night, DuskScene.VignetteAlpha(light))",
+			// 1.14.2: the hills in the palette, then in the accent's hue (AccentTheme.InAccentHue keeps the palette's luminance)
+			"AccentTheme.InAccentHue(G(DuskScene.Hill(hill, light)))", "FarHill.Fill = new SolidColorBrush(Hill(DuskHill.Far))",
+			"MesaHill.Fill = new SolidColorBrush(Hill(DuskHill.Mesa))", "NearHill.Fill = new SolidColorBrush(Hill(DuskHill.Near))",
+			"Saguaro.Fill = new SolidColorBrush(Hill(DuskHill.Near))", "Color = G(DuskScene.Night, 0)", "Color = G(DuskScene.Night, DuskScene.VignetteAlpha(light))",
 		})
 		{
 			Assert.Contains(ground, view, StringComparison.Ordinal);

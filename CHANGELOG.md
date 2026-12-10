@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.14.2
+
+Your accent color everywhere.
+
+- **Your accent color now reaches every part of each theme.** With Nixie's orange or any other accent picked, parts of
+  each theme stayed in the theme's own pink. Now they follow your color:
+  - Editorial: the rule under the top bar (and in the trailer theatre and on sign-in), "TONIGHT" and the other small
+    headings, the 01/02/03 numbers, the big numbers on episode stills, "min left", and the arc;
+  - Drive-in: the NOW SHOWING neon sign and its glow, the marquee bulbs, the small headings, the boards' rims and
+    lines, and the projector's glow around the screen;
+  - Cinematic: the line where the artwork meets the shelf on Home, the small headings and the numbers;
+  - Classic: the hills along the bottom of pages with no artwork.
+
+  Each keeps its own lightness, so text is as easy to read as before. Pick "Theme's own" to get the theme's pink back
+  exactly. The theme previews in Settings still show each theme's own colors, and Drive-in's sky and hills stay with
+  its palette.
+
 ## 1.14.1
 
 Fixes for 1.14.0: a library stuck "Loading…", Back while the server is away, Undo with notices off, See all, genre

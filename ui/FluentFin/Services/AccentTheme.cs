@@ -22,7 +22,9 @@ namespace FluentFin.Services;
 /// <item>WinUI's own accent (Styles/Accent.xaml: toggle switches, links, combo boxes, sliders, rings, a focused text box's
 /// underline, a gradient's stop), each brush to the ramp step generic.xaml gives it, but selected text's highlight
 /// (<see cref="SelectionKeys"/>), which takes <see cref="AccentPalette.Selection"/>: white text reads on it;</item>
-/// <item>the layout themes' own accent uses (<see cref="LayoutKeys"/>), in the theme's dictionary each time it loads;</item>
+/// <item>the layout themes' own accent uses (<see cref="LayoutKeys"/>), in the theme's dictionary each time it loads; since 1.14.2
+/// every color a theme draws in its own accent's hue (rules, kickers, numbers, highlights, neon), mapped into the swatch's hue at
+/// its own luminance (<see cref="Role.Hue"/>), and colors drawn in code in that hue (<see cref="InAccentHue"/>);</item>
 /// <item>colors drawn outside brushes: the glows (<see cref="Controls.AccentGlow"/>), Drive-in's lit seek tube
 /// (<see cref="Controls.NeonUnderline"/>) and Cinematic's hero pager (<see cref="ArtFillBrush"/>), through <see cref="Changed"/>.</item>
 /// </list>
@@ -112,6 +114,20 @@ public static class AccentTheme
 		("EditorialLitTextBrush", Role.Hue, Role.Hue),
 		("EditorialArcBrush", Role.Hue, Role.Hue),
 		("EditorialSparkBrush", Role.Hue, Role.Hue),
+		// 1.14.2: Drive-in's kickers, the NOW SHOWING neon, the boards' rims (the player bar's too), hairlines and rules, the lit
+		// preset's bulb, the screen's spill. Its sky and hills (DriveInScene) are the scene's ground: a palette's, as Classic's sky
+		("DriveInKickerBrush", Role.Hue, Role.Hue),
+		("DriveInNeonCoralBrush", Role.Hue, Role.Hue),
+		("DriveInNeonTextBrush", Role.Hue, Role.Hue),
+		("DriveInBoardRimBrush", Role.Hue, Role.Hue),
+		("DriveInBoardHairlineBrush", Role.Hue, Role.Hue),
+		("DriveInBoardRuleBrush", Role.Hue, Role.Hue),
+		("DriveInPresetLitBulbBrush", Role.Hue, Role.Hue),
+		("DriveInScreenSpillBrush", Role.Hue, Role.Hue),
+		// 1.14.2: Cinematic's kickers, numbers and the horizon line on Home
+		("CinematicKickerBrush", Role.Hue, Role.Hue),
+		("CinematicNumberBrush", Role.Hue, Role.Hue),
+		("CinematicHorizonBrush", Role.Hue, Role.Hue),
 	];
 
 	/// <summary>The WinUI ramp's steps, as App.xaml names them.</summary>
@@ -218,6 +234,22 @@ public static class AccentTheme
 	/// Nixie's own color is the logo's glow exactly (TubeTint.Source), so the shipped icon is used as it is.
 	/// </summary>
 	public static Rgb TubeGlow => TubeTint.GlowFor(_dark, new Rgb(_ownAccentDark.R, _ownAccentDark.G, _ownAccentDark.B));
+
+	/// <summary>
+	/// 1.14.2: a color a control draws in code in the theme's own accent hue (Drive-in's marquee bulbs and NOW SHOWING glow,
+	/// Classic's dusk hills) in the choice shown: in the swatch's hue at its own luminance (<see cref="AccentHue"/>), its alpha kept;
+	/// as it is for the theme's own. The control draws again on <see cref="Changed"/>.
+	/// </summary>
+	public static Color InAccentHue(Color own)
+	{
+		if (_dark is not { } d)
+		{
+			return own;
+		}
+
+		var c = AccentHue.Map(new Rgb(own.R, own.G, own.B), d.Swatch);
+		return Color.FromArgb(own.A, c.R, c.G, c.B);
+	}
 
 	/// <summary>The color of a glow on a side: the accent's fill, or the neon (the nixie orange on dark, the accent on light).</summary>
 	public static Color GlowColor(bool neon, bool light)

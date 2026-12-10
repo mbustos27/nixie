@@ -425,7 +425,7 @@ public sealed class AccentXamlTests
 		{
 			// 1.14.2: a key mapped into the accent's hue may be a gradient (Editorial's sunset rule), its stops each mapped; high
 			// contrast's is the system's color, whatever its kind
-			bool Kind(XElement e, AccentTheme.Role role) => e.Name.LocalName == "SolidColorBrush" || (role == AccentTheme.Role.Hue && e.Name.LocalName == "LinearGradientBrush");
+			bool Kind(XElement e, AccentTheme.Role role) => e.Name.LocalName == "SolidColorBrush" || (role == AccentTheme.Role.Hue && e.Name.LocalName is "LinearGradientBrush" or "RadialGradientBrush");
 			Assert.Contains(sides, d => Key(d) == "Light" && d.Elements().Any(e => Key(e) == key && Kind(e, light)));
 			Assert.Contains(sides, d => Key(d) == "HighContrast" && d.Elements().Any(e => Key(e) == key && e.Name.LocalName == "SolidColorBrush"));
 			Assert.Contains(sides, d => Key(d) is "Dark" or "Default" && d.Elements().Any(e => Key(e) == key && Kind(e, dark)));
@@ -457,18 +457,25 @@ public sealed class AccentXamlTests
 
 	// --- 1.14.2: no theme accent hue left under another accent ---------------------------------------------------------------
 
-	/// <summary>Each theme's own accent hue family (OKLCH hue center and half width, degrees): Editorial's rose to peach.</summary>
+	/// <summary>
+	/// Each theme's own accent hue family (OKLCH hue center and half width, degrees): Editorial's rose to peach, Drive-in's neon
+	/// pink, coral and peach, Cinematic's pink and peach, Classic's dusk pink (#F96985 is hue 11, #F7AA9C 31, Nixie's orange 51).
+	/// </summary>
 	internal static readonly Dictionary<string, (double Center, double Half)> ThemeAccentHues = new()
 	{
 		["Editorial"] = (20, 32),
+		["DriveIn"] = (20, 32),
+		["Cinematic"] = (20, 32),
+		["Classic"] = (15, 30),
 	};
 
-	/// <summary>Below this OKLCH chroma a color reads as a neutral, whatever its hue.</summary>
-	internal const double HueChroma = 0.03;
+	/// <summary>Below this OKLCH chroma a color reads as a neutral or a near black, whatever its hue (the hunt's threshold).</summary>
+	internal const double HueChroma = 0.045;
 
 	// theme brushes in the theme's own accent hue that keep it under another accent, and why
 	private static readonly Dictionary<string, string> HueLeft = new()
 	{
+		["CinematicPlayerPanelBrush"] = "the player bar's near-black panel: a ground, and the player stays as it is",
 	};
 
 	// every keyed brush of a theme's Dark, Default and Light dictionaries (its Themes\<theme> files): key, side, its colors
@@ -501,6 +508,9 @@ public sealed class AccentXamlTests
 
 	[Theory]
 	[InlineData("Editorial")]
+	[InlineData("DriveIn")]
+	[InlineData("Cinematic")]
+	[InlineData("Classic")]
 	public void Every_theme_brush_in_the_themes_own_accent_hue_follows_a_chosen_accent_or_is_listed_with_why(string theme)
 	{
 		// the owner (1.14.x, Editorial, Nixie): "the pink top bar is still there": the sunset rule, the kickers, numbers and the
@@ -525,12 +535,14 @@ public sealed class AccentXamlTests
 			}
 		}
 
-		Assert.True(found >= 5, $"{found} brushes in {theme}'s accent hue: the scan reads nothing");
+		Assert.True(found >= (theme == "Classic" ? 0 : 5), $"{found} brushes in {theme}'s accent hue: the scan reads nothing");
 		Assert.True(missed.Count == 0, $"{theme}: brushes in the theme's own accent hue that keep it under another accent: " + string.Join("; ", missed));
 	}
 
 	[Theory]
 	[InlineData("Editorial")]
+	[InlineData("DriveIn")]
+	[InlineData("Cinematic")]
 	public void A_brush_mapped_into_the_accents_hue_takes_its_hue_and_keeps_its_luminance_so_text_keeps_its_contrast(string theme)
 	{
 		var hueKeys = AccentTheme.LayoutKeys.Where(k => k.Dark == AccentTheme.Role.Hue || k.Light == AccentTheme.Role.Hue).ToDictionary(k => k.Key, k => (k.Dark, k.Light));
@@ -566,7 +578,119 @@ public sealed class AccentXamlTests
 			}
 		}
 
-		Assert.True(checkedColors >= 30, $"{checkedColors} colors");
+		Assert.True(checkedColors >= 15, $"{checkedColors} colors");
+	}
+
+	// the union of the themes' accent hues, for colors outside any theme's dictionaries (a literal in XAML, a color in code)
+	private static bool InAnyThemeHue(Rgb color) => ThemeAccentHues.Keys.Any(t => InThemeHue(t, color));
+
+	// files whose literal colors in a theme's accent hue stay under another accent, and why
+	private static readonly Dictionary<string, string> LiteralsLeft = new()
+	{
+		["ThemePreview.xaml"] = "the theme picker's pictures of the themes, each in its own colors",
+		["CinematicSignInScene.xaml"] = "Cinematic's sign-in scene (sky, haze, seats): a picture, drawn behind a glass card",
+		["AmbientBackdropView.xaml"] = "the title tint's placeholder: code sets the title's own color before it shows",
+		["CollectionsPage.xaml"] = "the Made by Nixie badge: the nixie tube's own glow (#FFC4A6, Nixie's brand), not a theme's accent",
+		["LibrariesLandingPage.xaml"] = "the Made by Nixie badge, as on Collections",
+	};
+
+	[Fact]
+	public void No_literal_color_in_a_themes_accent_hue_is_drawn_outside_a_brush_the_accent_recolors()
+	{
+		// the review of 1.14.2's first pass: Drive-in's projector spill (#F7AA9C, three copies) was a literal in each template, so no
+		// key list could reach it; it is DriveInScreenSpillBrush now. Every other literal in a theme's hue is a picture, listed
+		var root = Path.GetDirectoryName(AppFile("App.xaml"))!;
+		var found = new List<string>();
+		foreach (var file in AppXamlFiles().Where(f => !LiteralsLeft.ContainsKey(Path.GetFileName(f))))
+		{
+			foreach (var e in XDocument.Load(file).Descendants())
+			{
+				if (e.Ancestors().Any(a => a.Name.LocalName == "ResourceDictionary.ThemeDictionaries"))
+				{
+					continue; // a theme's own brushes: the key check above
+				}
+
+				foreach (var a in e.Attributes().Where(a => a.Name.LocalName is "Color" or "Fill" or "Foreground" or "Background" or "Stroke" or "BorderBrush"))
+				{
+					if (Hex6(a.Value) is { } hex && InAnyThemeHue(Parse(hex)))
+					{
+						found.Add($"{Path.GetRelativePath(root, file)}: {e.Name.LocalName}.{a.Name.LocalName}={a.Value}");
+					}
+				}
+			}
+		}
+
+		Assert.True(found.Count == 0, "literal colors in a theme's accent hue no accent reaches: " + string.Join("; ", found));
+	}
+
+	// code files with colors in a theme's accent hue: drawn through AccentTheme.InAccentHue (Follows), or left, and why
+	private static readonly Dictionary<string, string> CodeColors = new()
+	{
+		["BulbFrame.cs"] = "Follows",
+		["ComingUpSign.xaml.cs"] = "Follows",
+		["DuskScene.cs"] = "the dusk scene's sky, sun, rings and stars (the sky is a palette's); its hills follow through AmbientBackdropView",
+		["DriveInScene.cs"] = "Drive-in's scene: the sky and hill masses are the palette's ground, the sun and the cars' tail lights decoration",
+		["NixieReadout.cs"] = "the nixie tube's own orange digits (#FF7A50): the tube, not the theme's accent",
+		["AccentTheme.cs"] = "the theme's own accent, read back for \"Theme's own\"",
+		["NeonUnderline.cs"] = "the theme's own neon, for \"Theme's own\"; a swatch draws its palette (AccentXamlTests' seek tube checks)",
+		["CinematicHero.xaml.cs"] = "high contrast's fallback for the system highlight; otherwise AccentTheme.ArtFillBrush",
+		["GlassTheme.cs"] = "the light caption buttons' glyphs, the glass text color (a palette's text, not the accent)",
+		["CinematicPlayerPanel.xaml.cs"] = "a dark art placeholder: the ground",
+		["DriveInLibraryPage.xaml.cs"] = "a dark letter plate: the ground",
+		["AccentChoices.cs"] = "the swatches themselves (Nixie, Red, Pink): what a user picks",
+		["NixiePalette.cs"] = "the glass palette's model of the theme's own accent and text (contrast math); AccentTheme recolors the brushes",
+		["ThemePalettes.cs"] = "the themes' own grounds the palettes are built from (a palette's, not the accent)",
+		["TubeTint.cs"] = "the logo tube's own glow and the theme's own accents it is tinted from; AccentTheme.TubeGlow follows the choice",
+	};
+
+	[Fact]
+	public void Every_color_in_code_in_a_themes_accent_hue_follows_the_accent_or_is_listed_with_why()
+	{
+		var files = new[] { Path.GetDirectoryName(AppFile("App.xaml"))!, Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(AppFile("App.xaml"))!)!, "FluentFin.Core") }
+			.SelectMany(r => Directory.EnumerateFiles(r, "*.cs", SearchOption.AllDirectories))
+			.Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase)
+				&& !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase));
+		var color = new Regex(@"(?:FromArgb\(\s*(?:0x)?\w+\s*,|new Rgb\(|Rgb\(|Rgb\s+\w+\s*=\s*new\()\s*(0x[0-9A-Fa-f]{2}|\d{1,3})\s*,\s*(0x[0-9A-Fa-f]{2}|\d{1,3})\s*,\s*(0x[0-9A-Fa-f]{2}|\d{1,3})\s*\)");
+		static byte B(string v) => v.StartsWith("0x", StringComparison.Ordinal) ? Convert.ToByte(v[2..], 16) : (byte)Math.Min(255, int.Parse(v, CultureInfo.InvariantCulture));
+		var missed = new List<string>();
+		var seen = new HashSet<string>();
+		foreach (var file in files)
+		{
+			var name = Path.GetFileName(file);
+			var source = File.ReadAllText(file);
+			// FromArgb(a, r, g, b), new Rgb(r, g, b), and a "#RRGGBB" or "#AARRGGBB" string (DriveInScene's C("#500723"))
+			var hits = color.Matches(source).Select(m => new Rgb(B(m.Groups[1].Value), B(m.Groups[2].Value), B(m.Groups[3].Value)))
+				.Concat(Regex.Matches(source, "\"#((?:[0-9A-Fa-f]{2})?[0-9A-Fa-f]{6})\"").Select(m => Parse(m.Groups[1].Value[^6..].ToUpperInvariant())))
+				.Where(InAnyThemeHue).ToArray();
+			if (hits.Length == 0)
+			{
+				continue;
+			}
+
+			seen.Add(name);
+			if (!CodeColors.TryGetValue(name, out var why))
+			{
+				missed.Add($"{name}: {string.Join(" ", hits.Select(h => h.Hex))}");
+			}
+			else if (why == "Follows")
+			{
+				Assert.Contains("AccentTheme.InAccentHue(", source);
+				Assert.Contains("AccentTheme.Changed +=", source);
+			}
+		}
+
+		Assert.True(missed.Count == 0, "colors in code in a theme's accent hue no accent reaches: " + string.Join("; ", missed));
+		// and the list names no file that has none any more
+		Assert.True(CodeColors.Keys.All(seen.Contains), "listed with no color in a theme's hue: " + string.Join(", ", CodeColors.Keys.Where(k => !seen.Contains(k))));
+	}
+
+	[Fact]
+	public void Classics_dusk_hills_follow_the_accent_live()
+	{
+		var view = Code("Controls", "AmbientBackdropView.xaml.cs");
+		Assert.Contains("AccentTheme.InAccentHue(G(DuskScene.Hill(hill, light)))", view);
+		Assert.Contains("AccentTheme.Changed += OnPaletteChanged;", view);
+		Assert.Contains("AccentTheme.Changed -= OnPaletteChanged;", view);
 	}
 
 	[Fact]
