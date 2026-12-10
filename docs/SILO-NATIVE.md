@@ -252,7 +252,7 @@ no request.
 | `GetLibraryItems` | `catalog?library_id&type&sort=title&image_size=medium` through the pager: 100 a page up to a screen's ask, 200 beyond; 1.12.3: `sort=-title`, `added_at` or `-added_at` for a library shown in that sort |
 | `GetLibraryCounts` | the catalog's `total` (`limit=1`). Silo's lists can't count the unwatched, so that count is none |
 | `GetFilters` | `catalog/filters` (genres and ratings; no years) |
-| `GetItems` | a show: `catalog/series/{id}/seasons`; a season: `catalog/items/{season}/episodes` (a show's id is 404 there); a library: all of it (200 a page, at most 20,000); a collection: `catalog?source=library_collection` or `user_collection`, a box set `catalog/box-sets/{id}` |
+| `GetItems` | a show: `catalog/series/{id}/seasons`; a season: `catalog/items/{season}/episodes` (a show's id is 404 there); a library: all of it (200 a page, at most 20,000); a collection: `catalog?source=library_collection` or `user_collection`, never with `library_id` (1.13.1: it filters the titles to that library, and a server collection draws from other libraries), a box set `catalog/box-sets/{id}` |
 | `GetItem`, `GetItemAsync` | `catalog/items/{id}?image_size=large` (with `library_id` when known), `catalog/people/{id}`; a library from the views; a collection as read before, else `catalog/box-sets/{id}`, `collections/{id}` or its library's `library/{id}/collections` |
 | `GetAncestors` | an episode's season and show, then the library it was read in, else the one library of its kind, else the one whose catalog finds it by title (a few `q=` reads) |
 | `GetSeriesEpisodes` | the seasons, then each season's episodes (specials first, as Jellyfin's Shows/Episodes) |

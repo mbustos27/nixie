@@ -282,7 +282,8 @@ def _art_bytes(outer, path):
     space, key, what, width = m.group(1), m.group(2), m.group(3), int(m.group(4))
     if space == "collections":
         import silonative_items
-        col = silonative_items.collections_data(outer).get(key)
+        col = silonative_items.collections_data(outer).get(key) or next(
+            (c[key] for c in silonative_items.curated_elsewhere(outer).values() if key in c), None)   # 1.13.1
         name = col["name"] if col else "Box Set"
         return imagegen.render("col:" + key, name, "Collection", width, int(width * 1.5)), "image/png"
     item = lib.items.get(key)

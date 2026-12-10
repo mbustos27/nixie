@@ -311,7 +311,7 @@ public partial class CollectionViewModel(IJellyfinClient jellyfinClient, GlobalC
 		Update(keepCards: true);
 		if (_serverOrder.Count == 0)
 		{
-			var (title, message) = CollectionBrowse.EmptyText(Kind, LoadMessages.ServerName());
+			var (title, message) = CollectionBrowse.EmptyText(Kind, LoadMessages.ServerName(), Collection);
 			return LoadOutcome.Empty(title, message);
 		}
 
@@ -381,7 +381,7 @@ public partial class CollectionViewModel(IJellyfinClient jellyfinClient, GlobalC
 
 		if (_serverOrder.Count == 0)
 		{
-			var (title, message) = CollectionBrowse.EmptyText(Kind, LoadMessages.ServerName());
+			var (title, message) = CollectionBrowse.EmptyText(Kind, LoadMessages.ServerName(), Collection);
 			return LoadOutcome.Empty(title, message);
 		}
 

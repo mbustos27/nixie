@@ -235,7 +235,19 @@ public sealed class CollectionPageTests
 		var (empty, _, _) = Page(set, []);
 		await empty.OnNavigatedTo(set);
 		Assert.Equal(LoadStatus.Empty, empty.State.Status);
-		Assert.Equal("No films in this collection you can see", empty.State.Title);
+		// 1.13.1 (the owner's Silo: "No films" on a streaming service's list of films and shows): the words fit what the set says it
+		// holds, "titles" when it says nothing (a server's or a profile's collection) or holds both
+		Assert.Equal("No titles in this collection you can see", empty.State.Title);
+		Assert.StartsWith("Titles added to it on ", empty.State.Message, StringComparison.Ordinal);
+
+		foreach (var (movies, series, noun) in new (int?, int?, string)[] { (3, null, "films"), (3, 0, "films"), (null, 2, "shows"), (3, 2, "titles"), (0, 0, "titles") })
+		{
+			var counted = new BaseItemDto { Id = Guid.NewGuid(), Type = BaseItemDto_Type.BoxSet, Name = "Counted", MovieCount = movies, SeriesCount = series };
+			var (page, _, _) = Page(counted, []);
+			await page.OnNavigatedTo(counted);
+			Assert.Equal(($"No {noun} in this collection you can see", LoadStatus.Empty), (page.State.Title, page.State.Status));
+			Assert.StartsWith(char.ToUpperInvariant(noun[0]) + noun[1..] + " added to it on ", page.State.Message, StringComparison.Ordinal);
+		}
 
 		var (failed, _, _) = Page(set, null);
 		await failed.OnNavigatedTo(set);
