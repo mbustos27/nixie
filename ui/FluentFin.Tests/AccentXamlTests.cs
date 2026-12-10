@@ -647,7 +647,7 @@ public sealed class AccentXamlTests
 		["BulbFrame.cs"] = "Follows",
 		["ComingUpSign.xaml.cs"] = "Follows",
 		["DuskScene.cs"] = "the dusk scene's sky, sun, rings and stars (the sky is a palette's); its hills follow through AmbientBackdropView",
-		// 1.14.3 (the owner: "Drive-in's background should change too"): its sky, hills, lot and horizon follow; the sun and stars stay
+		// 1.14.3 (the owner: "Drive-in's background should change too", no pink left in it): the whole scene follows, sun and stars too
 		["DriveInScene.cs"] = "Follows",
 		["NixieReadout.cs"] = "the nixie tube's own orange digits (#FF7A50): the tube, not the theme's accent",
 		["AccentTheme.cs"] = "the theme's own accent, read back for \"Theme's own\"",
@@ -782,10 +782,11 @@ public sealed class AccentXamlTests
 	// --- 1.14.3: Drive-in's background --------------------------------------------------------------------------------------------
 
 	[Fact]
-	public void Drive_ins_sky_hills_lot_and_horizon_follow_the_accent_and_its_sun_and_stars_stay()
+	public void Drive_ins_whole_scene_follows_the_accent_its_sun_and_stars_too_at_their_own_lightness()
 	{
-		// the owner (1.14.2): "Drive-in's background should change too": the dusk sky, the hills, the lot (its ground, the screen's
-		// legs, the sign's poles, the cars) and the horizon's glow, in the accent's hue at the lightness the palette gives them
+		// the owner (1.14.2): "Drive-in's background should change too", and no pink left in it: the dusk sky, the sun (its halo,
+		// rings and disc), the stars and sparkles, the hills, the lot (its ground, the screen's legs, the sign's poles, the cars) and
+		// the horizon's glow, in the accent's hue at the lightness the palette gives them (the sun stays the brightest in the sky)
 		var scene = Code("Themes", "DriveIn", "Controls", "DriveInScene.cs");
 		foreach (var follows in new[]
 		{
@@ -798,19 +799,44 @@ public sealed class AccentXamlTests
 			"new SolidColorBrush(H(A(C(\"#F7AA9C\"), light ? 0.25 : 0.08)))",
 			"var steel = H(", "var body = H(", "var glass = H(", "new SolidColorBrush(H(C(\"#FF8A8F\")))",
 			"AccentTheme.Changed += OnModeChanged;", "AccentTheme.Changed -= OnModeChanged;",
+			// the sun, its halo and rings, the stars and the sparkles (the coordinator's change: pink, so they follow too)
+			"Color = H(A(C(\"#F7AA9C\"), light ? 0.35 : 0.45))", "var ring = H(light ? C(\"#BC1E47\") : C(\"#F5A8A5\"));",
+			"Color = H(C(\"#F5A8A5\")) });", "Color = H(light ? C(\"#EC6A79\") : C(\"#F96985\")) });",
+			"Sparkle(fx, fy, size, H(light ? C(\"#E6385F\") : C(\"#F5A8A5\")));", "Fill = new SolidColorBrush(H(A(C(\"#FFE9E4\"), 0.55)))",
 		})
 		{
 			Assert.Contains(follows, scene);
 		}
 
-		// the sun (its halo, rings and disc), the stars and the sparkles stay as they are
-		foreach (var stays in new[]
+		// and nothing else in Drive-in's hue is drawn as it is: every line naming such a color maps it (the sky's bands map where
+		// they are drawn, "Color = H(color)")
+		var loose = new List<string>();
+		foreach (var line in scene.Split('\n').Select(l => l.Trim()))
 		{
-			"Color = A(C(\"#F7AA9C\"), light ? 0.35 : 0.45)", "var ring = light ? C(\"#BC1E47\") : C(\"#F5A8A5\");",
-			"Color = C(\"#F5A8A5\") });", "Sparkle(fx, fy, size, light ? C(\"#E6385F\") : C(\"#F5A8A5\"));", "Fill = new SolidColorBrush(A(C(\"#FFE9E4\"), 0.55))",
-		})
+			if (line.StartsWith("(", StringComparison.Ordinal) || line.Contains("H(", StringComparison.Ordinal))
+			{
+				continue;
+			}
+
+			foreach (Match m in Regex.Matches(line, "C\\(\"#([0-9A-Fa-f]{6})\"\\)"))
+			{
+				if (InThemeHue("DriveIn", Parse(m.Groups[1].Value)))
+				{
+					loose.Add(line);
+				}
+			}
+		}
+
+		Assert.True(loose.Count == 0, "drawn in Drive-in's pink whatever the accent: " + string.Join(" | ", loose));
+
+		// the sun's lightness is kept, so its disc stays the brightest thing in the dusk sky under every accent
+		foreach (var swatch in AccentChoices.All.Where(c => c.Color is not null))
 		{
-			Assert.Contains(stays, scene);
+			var sun = AccentHue.Map(new Rgb(0xFF, 0xF4, 0xEE), swatch.Color!.Value);
+			foreach (var (_, band) in DriveInScene.DuskBands)
+			{
+				Assert.True(sun.Luminance > AccentHue.Map(new Rgb(band.R, band.G, band.B), swatch.Color!.Value).Luminance, $"{swatch.Id}: the sun under the sky");
+			}
 		}
 
 		// the page's ground (and the shared pages' alias of it) and the sky behind the top bar: the palette's tint, then the accent's

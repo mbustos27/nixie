@@ -12,10 +12,11 @@
 #     narrower window: an accent-colored shape seen through glass over the plum ground blends to hue 33-38 (the second run's
 #     Classic Settings: its hills, now orange, under a card read #713022, rust to the eye); the 1.14.1 pinks it must catch are
 #     hue 5 to 15 (the hills #671F34 and #5B1028, the horizon #813F49, the rule's bands). Not the player's (the video).
-#   - 1.14.3 (the owner: "Drive-in's background should change too"): Drive-in's Home, its sky, hills and lot, where the sun, the
-#     stars and the sparkles keep their own colors: of the page's lit colored pixels (lightness 0.35+, chroma 0.06+; 400,000 of
-#     them under 1.14.2, the scene's), at most 10% in hue 330-28 (1.14.2: 96%) and at least half within 15 degrees of the accent's
-#     hue (Nixie's #FF801C, 52); the title page and Settings hold the 60 pixels as the other themes do.
+#   - 1.14.3 (the owner: "Drive-in's background should change too", no pink left in it): Drive-in's Home, its sky, sun, stars,
+#     hills and lot: of the page's lit colored pixels (lightness 0.35+, chroma 0.06+; 400,000 of them under 1.14.2, the scene's),
+#     at most 1% in hue 330-28 (1.14.2: 96%; the sun and sparkles alone, before they followed: 6.8%; the board's tube digits'
+#     glow is the rest) and at least half within 15 degrees of the accent's hue (Nixie's #FF801C, 52); the title page and
+#     Settings hold the 60 pixels as the other themes do.
 # Run with FAKESERVER_ART=black (every poster and backdrop black: pictures never count), NIXIE_THEME=Dark, NIXIE_LAYOUT=<theme>:
 #   run-offscreen.ps1 ... -Script home -NoA11y -Then offscreen\then-1142-nopink.ps1
 # The basics gate runs it in the four themes (tools\gate\manifest\nopink1142.psd1). Rows: <Out>\nopink\nopink.json.
@@ -239,13 +240,13 @@ function Np-Page([string]$Page, [switch]$Whole, [switch]$SkipPreviews, [switch]$
         $w = [NoPinkProbe]::Count($p, 0, 0, $p.W, $p.H, [int[]]$skip, $true)
         Np-Row $Page "the page holds no theme pink outside pictures (rules, lines, arcs, hills)" ($w[0] -le 60) ("{0} px of hue 330-28 (60 at most){1}{2}" -f $w[0], $(if ($w[0]) { " first at $($w[1]),$($w[2]) #$(Np-Hex $p.Px[$w[2] * $p.W + $w[1]])" }), $(if ($SkipPreviews) { "; the pickers' pictures left out ($($skip.Count / 4) lists)" }))
     }
-    # 4. 1.14.3: Drive-in's scene (the sky, the hills, the lot) in the accent's hue; its sun, stars and sparkles keep their own
+    # 4. 1.14.3: Drive-in's scene (the sky, the sun, the stars, the hills, the lot) in the accent's hue
     if ($Scene) {
         $s = [NoPinkProbe]::Share($p, $null, 52, 15)
         $lit, $deep, $near = $s[0], $s[1], $s[2]
         $pinkShare = if ($lit) { $deep / $lit } else { 1 }
         $hueShare = if ($lit) { $near / $lit } else { 0 }
-        Np-Row $Page "Drive-in's sky, hills and lot take the accent's hue (the sun, the stars and the sparkles keep theirs)" ($lit -ge 100000 -and $pinkShare -le 0.10 -and $hueShare -ge 0.5) ("{0} lit colored px (100,000 at least: the scene is drawn); {1:P1} in hue 330-28 (10% at most), {2:P1} within 15 degrees of Nixie's hue 52 (half at least)" -f $lit, $pinkShare, $hueShare)
+        Np-Row $Page "Drive-in's sky, sun, stars, hills and lot take the accent's hue" ($lit -ge 100000 -and $pinkShare -le 0.01 -and $hueShare -ge 0.5) ("{0} lit colored px (100,000 at least: the scene is drawn); {1:P2} in hue 330-28 (1% at most), {2:P1} within 15 degrees of Nixie's hue 52 (half at least)" -f $lit, $pinkShare, $hueShare)
     }
 }
 

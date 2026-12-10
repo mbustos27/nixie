@@ -67,7 +67,7 @@ public sealed partial class DriveInScene : Canvas
 			return;
 		}
 
-		// 1.14: and the palette (the ground); 1.14.3: and the accent (the sky, the hills, the lot)
+		// 1.14: and the palette (the ground); 1.14.3: and the accent (the whole scene)
 		try { GlassMode.Changed += OnModeChanged; PaletteTheme.Changed += OnModeChanged; AccentTheme.Changed += OnModeChanged; _subscribed = true; }
 		catch (Exception) { }
 	}
@@ -137,9 +137,10 @@ public sealed partial class DriveInScene : Canvas
 	public static Color Ground(bool light) => H(PaletteTheme.Map(light ? C("#FBEFEA") : C("#1A0710"), light)); // 1.14: in the palette shown, as DriveInGroundBrush
 
 	/// <summary>
-	/// 1.14.3 (the owner: "Drive-in's background should change too"): a color of the scene's background (the sky, the hills, the
-	/// lot and what stands on it, the horizon's glow) in the accent's hue at the lightness it has (the palette's, where the palette
-	/// tints it): as it is for "Theme's own". The sun, its halo and rings, the stars and the sparkles stay.
+	/// 1.14.3 (the owner: "Drive-in's background should change too", and no pink left in it): a color of the scene (the sky, the
+	/// sun, its halo and rings, the stars and sparkles, the hills, the lot and what stands on it, the horizon's glow) in the accent's
+	/// hue at the lightness it has (the palette's, where the palette tints it), so the sun stays the brightest thing in the sky; as
+	/// it is for "Theme's own".
 	/// </summary>
 	internal static Color H(Color color) => AccentTheme.InAccentHue(color);
 
@@ -194,32 +195,32 @@ public sealed partial class DriveInScene : Canvas
 				(big ? bright : stars).Children.Add(new EllipseGeometry { Center = new Point(x, y), RadiusX = big ? 1.4 : 0.9, RadiusY = big ? 1.4 : 0.9 });
 			}
 
-			Add(new Path { Data = stars, Fill = new SolidColorBrush(A(C("#FFE9E4"), 0.55)) });
-			Add(new Path { Data = bright, Fill = new SolidColorBrush(A(C("#FFE9E4"), 0.85)) });
+			Add(new Path { Data = stars, Fill = new SolidColorBrush(H(A(C("#FFE9E4"), 0.55))) });
+			Add(new Path { Data = bright, Fill = new SolidColorBrush(H(A(C("#FFE9E4"), 0.85))) });
 		}
 
 		foreach (var (fx, fy, size) in Sparkles(l))
 		{
-			Sparkle(fx, fy, size, light ? C("#E6385F") : C("#F5A8A5"));
+			Sparkle(fx, fy, size, H(light ? C("#E6385F") : C("#F5A8A5")));
 		}
 
 		// the sun: its halo, three rings, and the striped disc (its slices are gaps the sky shows through)
 		var sun = l.Sun;
 		var r = l.SunRadius;
 		var halo = new RadialGradientBrush();
-		halo.GradientStops.Add(new GradientStop { Offset = 0, Color = A(C("#F7AA9C"), light ? 0.35 : 0.45) });
-		halo.GradientStops.Add(new GradientStop { Offset = 1, Color = A(C("#F7AA9C"), 0) });
+		halo.GradientStops.Add(new GradientStop { Offset = 0, Color = H(A(C("#F7AA9C"), light ? 0.35 : 0.45)) });
+		halo.GradientStops.Add(new GradientStop { Offset = 1, Color = H(A(C("#F7AA9C"), 0)) });
 		Add(new Ellipse { Width = r * 4.4, Height = r * 4.4, Fill = halo }, sun.X - r * 2.2, sun.Y - r * 2.2);
-		var ring = light ? C("#BC1E47") : C("#F5A8A5");
+		var ring = H(light ? C("#BC1E47") : C("#F5A8A5"));
 		foreach (var (k, opacity) in new[] { (1.25, 0.35), (1.5, 0.22), (1.8, 0.12) })
 		{
 			Add(new Ellipse { Width = r * k * 2, Height = r * k * 2, Stroke = new SolidColorBrush(ring), StrokeThickness = 1.5, Opacity = opacity }, sun.X - r * k, sun.Y - r * k);
 		}
 
 		var disc = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
-		disc.GradientStops.Add(new GradientStop { Offset = 0, Color = C("#FFF4EE") });
-		disc.GradientStops.Add(new GradientStop { Offset = 0.45, Color = C("#F5A8A5") });
-		disc.GradientStops.Add(new GradientStop { Offset = 1, Color = light ? C("#EC6A79") : C("#F96985") });
+		disc.GradientStops.Add(new GradientStop { Offset = 0, Color = H(C("#FFF4EE")) });
+		disc.GradientStops.Add(new GradientStop { Offset = 0.45, Color = H(C("#F5A8A5")) });
+		disc.GradientStops.Add(new GradientStop { Offset = 1, Color = H(light ? C("#EC6A79") : C("#F96985")) });
 		Add(new Path { Data = SlicedSun(sun, r), Fill = disc });
 
 		// faint scanlines over the dark upper sky (dusk only; Solid drops them)
