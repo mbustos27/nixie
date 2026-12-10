@@ -85,6 +85,16 @@ public partial class HomeViewModel
 	// a "New in" row the profile hid on Silo (its kind's Recently Added rows, all hidden)
 	private bool NewInHidden(BaseItemDto library) => NewInKey(library) is { } key && SiloHides(key);
 
+	/// <summary>
+	/// 1.14 (D1 with silo2; the coordinator's decision): Silo's own Recently added row is on Home. The profile's sections win: it is the
+	/// profile's recently_added sections, so D1's New films and New shows (the same sections) don't show beside it as duplicates. Without
+	/// it (an older Silo that has no such list, or an empty one) they show as on Jellyfin. A library row of Settings' switch still shows.
+	/// </summary>
+	internal bool SilosRecentlyAddedShown => SiloRows.Any(x => x.Kind == SiloShelfKind.RecentlyAdded);
+
+	// a New films or New shows row that Silo's Recently added row on Home stands for
+	private bool NewRowForSilo(BaseItemDto library) => HomeNewRows.KindOf(library) is not null && SilosRecentlyAddedShown;
+
 	/// <summary>The row's See all: every card of Silo's list (its one page), as a grid.</summary>
 	public ItemGridRequest SiloRowSeeAllRequest(SiloHomeRowViewModel row) =>
 		new(row.Title, [.. (_siloShelves.TryGetValue(row.Kind, out var all) ? all : row.Items.Select(x => x.Dto)).Select(BaseItemViewModel.FromDto)]);
@@ -147,7 +157,7 @@ public partial class HomeViewModel
 			HasWatchlistItems = false;
 		}
 
-		foreach (var row in RecentItems.Where(x => NewInHidden(x.Library)).ToList())
+		foreach (var row in RecentItems.Where(x => NewInHidden(x.Library) || NewRowForSilo(x.Library)).ToList()) // 1.14: Silo's Recently added stands for New films and New shows
 		{
 			RecentItems.Remove(row);
 		}
@@ -193,6 +203,7 @@ public partial class HomeViewModel
 
 		SiloLayout = layout;
 		var before = _siloHidden;
+		var siloRecentBefore = SilosRecentlyAddedShown; // 1.14 (D1 with silo2)
 		_siloHidden = Enum.GetValues<HomeRowKey>().Where(layout.Hides).ToHashSet();
 		// shown again on Silo since: the watchlist at once, and the "New in" rows read again (their views were left out of this read)
 		if (before.Contains(HomeRowKey.Watchlist) && !_siloHidden.Contains(HomeRowKey.Watchlist))
@@ -212,6 +223,8 @@ public partial class HomeViewModel
 		}
 
 		PlaceSiloRows(kinds);
+		// 1.14 (D1 with silo2): Silo's Recently added row gone since: New films and New shows are read again once this load's reads are in
+		_newInShownAgain |= siloRecentBefore && !SilosRecentlyAddedShown;
 		ApplySiloHides();
 		OrderNewRows(); // 1.14 (D1 with silo2)
 		SmartCollections.SmartCollectionCatalog.Log?.LogInformation("Home: Silo's rows read in {Ms} ms: {Rows} shown, {Hidden} of Home's hidden by the profile's layout",

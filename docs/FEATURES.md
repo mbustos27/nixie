@@ -28,7 +28,8 @@ changed in each version is in [CHANGELOG.md](../CHANGELOG.md); every key is in [
     from what you watched comes right after Continue watching and Up next (one made while Home is open moves there on
     the next visit, so no row jumps), and its first title you haven't seen is the hero's first slide (Drive-in: after
     the title under way; Editorial: when its hero isn't resuming one), saying why ("Made by Nixie · More like Heat").
-    On Silo the profile's layout there wins: the New rows come in its order, the row from what you watched leads only
+    On Silo the profile's layout there wins: Silo's own Recently added row, where it is on Home, stands for New films
+    and New shows (they show when it isn't there), the New rows come in its order, the row from what you watched leads only
     where the profile puts Because you watched above the rows under it, and Silo's rows take places of Home's Nixie rows
     (the row from what you watched keeps its own).
   - **Libraries:** one scrolling grid with Sort (it says its direction in words), Filter (check boxes with counts),

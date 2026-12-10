@@ -511,7 +511,8 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		}
 
 		// 1.13 (D1): "New films" and "New shows" (or, with Settings' switch, a row for each library), with the libraries of each
-		var specs = InSiloOrder(SiloLayout, HomeNewRows.Of(views, NewInEachLibrary), x => NewInKey(x.Key)); // 1.14 (D1 with silo2): in the profile's order on Silo
+		// 1.14 (D1 with silo2): in the profile's order on Silo, and none that Silo's own Recently added row on Home stands for
+		var specs = InSiloOrder(SiloLayout, HomeNewRows.Of(views, NewInEachLibrary).Where(x => !NewRowForSilo(x.Key)).ToList(), x => NewInKey(x.Key));
 		var rows = specs.Select(spec => RecentItems.FirstOrDefault(x => x.Library.Id == spec.Key.Id && x.Library.Name == spec.Key.Name)
 			?? (spec.Key.Id is { } id && _emptyLibraries.Contains(id) ? null : new NamedQueryResult(spec.Key))).ToList();
 		foreach (var (spec, row) in specs.Zip(rows))

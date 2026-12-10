@@ -281,7 +281,7 @@ public sealed class SiloUsedMoreTests : IDisposable
 		var list = rig.Client.As<IWatchlist>();
 		list.Setup(x => x.ReadNewestAsync(It.IsAny<int>(), It.IsAny<CancellationToken>())).ReturnsAsync(new WatchlistPart([Movie("movie-tmdb-6", "Listed")], Whole: true));
 		rig.Layout(LayoutOf(Section("watchlist", 0, hidden: true), Section("recently_added", 1, hidden: true, scope: "series"), Section("recently_added", 2, scope: "movie")));
-		rig.Row(SiloShelfKind.RecentlyAdded, Movie("movie-tmdb-7", "Added"));
+		// 1.14: no Recently added list of Silo's (an older Silo): with one, it stands for New films and New shows (the next tests)
 
 		var home = await rig.Home();
 		Assert.True(SpinWait.SpinUntil(() => home.RecentItems.Count == 1 && home.RecentItems[0].Items.Count == 1, TimeSpan.FromSeconds(5)));
@@ -289,7 +289,7 @@ public sealed class SiloUsedMoreTests : IDisposable
 		Assert.Single(home.WatchlistItems);
 		Assert.False(home.HasWatchlistItems, "the watchlist row shows though the profile hid it");
 		Assert.True(home.SiloHides(HomeRowKey.Watchlist));
-		Assert.Equal([SiloShelfKind.RecentlyAdded], home.SiloRows.Select(x => x.Kind)); // the movie section still shows
+		Assert.Empty(home.SiloRows);
 
 		// shown again on Silo: back at the next read, in the same Home
 		rig.Layout(SiloHomeLayout.None);
@@ -371,6 +371,36 @@ public sealed class SiloUsedMoreTests : IDisposable
 		Assert.Single(silo.SiloRows);
 		Assert.Empty(silo.RecentItems);
 		Assert.True(silo.RowsShownUnderLead, "Silo's rows weren't counted under the lead's place");
+	}
+
+	[Fact]
+	public async Task D1OnSilo_SilosRecentlyAddedRowOnHome_StandsForNewFilmsAndNewShows_AndWithoutItTheyShow()
+	{
+		// 1.14 (the coordinator's decision): the profile's sections win: Silo's Recently added is its recently_added sections, so New films
+		// and New shows (the same sections) don't show beside it as duplicates; an older Silo with no such list shows them as on Jellyfin
+		using var rig = new HomeRig();
+		var (movies, shows) = (new BaseItemDto { Id = Guid.NewGuid(), Name = "Movies", CollectionType = BaseItemDto_CollectionType.Movies },
+			new BaseItemDto { Id = Guid.NewGuid(), Name = "Shows", CollectionType = BaseItemDto_CollectionType.Tvshows });
+		rig.Client.Setup(x => x.GetUserViews()).ReturnsAsync([movies, shows]);
+		rig.Client.Setup(x => x.GetLatestItems(It.IsAny<BaseItemDto>())).ReturnsAsync([Movie("movie-tmdb-5", "New")]);
+		rig.Row(SiloShelfKind.RecentlyAdded, Movie("movie-tmdb-7", "Added"));
+
+		var home = await rig.Home();
+		Assert.True(SpinWait.SpinUntil(() => rig.Cache.Get("https://silo.example", rig.Client.Object.UserId).Result is { Snapshot.SiloRows.Count: 1 }, TimeSpan.FromSeconds(5)),
+			"the page wasn't saved");
+		rig.Client.Verify(x => x.GetUserViews(), Times.AtLeastOnce()); // the New rows were made, and left out
+		Assert.Equal([SiloShelfKind.RecentlyAdded], home.SiloRows.Select(x => x.Kind));
+		Assert.Empty(home.RecentItems);
+		Assert.Empty(rig.Cache.Get("https://silo.example", rig.Client.Object.UserId).Result!.Snapshot!.Rows);
+
+		// Silo's list empty since (or an older Silo): New films and New shows come back, in the same Home
+		rig.Shelves.Setup(x => x.ReadShelfAsync(SiloShelfKind.RecentlyAdded, It.IsAny<CancellationToken>())).ReturnsAsync(new SiloShelf(SiloShelfKind.RecentlyAdded, []));
+		rig.Clock.Advance(HomeCache.FreshFor * 2);
+		await home.OnNavigatedFrom(); // left, then back, as the app does
+		await home.Returned(null!, stale: true);
+		Assert.True(SpinWait.SpinUntil(() => home.RecentItems.Count == 2 && home.RecentItems.All(x => x.Items.Count == 1), TimeSpan.FromSeconds(5)), "the New rows didn't come back");
+		Assert.Empty(home.SiloRows);
+		Assert.Equal(["New films", "New shows"], home.RecentItems.Select(x => x.Library.Name));
 	}
 
 	[Fact]
