@@ -13,6 +13,10 @@ Fixes for 1.14.0.
   no "Can't reach" notice, and Back once it answered again could leave an empty warning bar with only Try again. Now a
   page you go back to shows the same notice a fresh visit would, and takes it away once everything has loaded. This
   goes for Home, film, show, season, episode, collection, person and search pages.
+- **Ctrl+Z still works with Home's notices turned off.** After "Don't show these again", taking a title out of Continue
+  watching (or hiding a show on Silo) could not be undone: Ctrl+Z and the gamepad's X did nothing, and the place you
+  had reached was gone. Now nothing is shown, but for the same 10 seconds Ctrl+Z or X puts the title back where it
+  was, with your place.
 
 ## 1.14.0
 

@@ -5,7 +5,8 @@ namespace FluentFin.Core.ViewModels;
 /// <summary>
 /// Nixie 1.13 (clear, "an X and 'don't show again' on every notice kind"): Home's notice after a title left Continue watching or Up
 /// next can be turned off from the notice (<see cref="NoticeKinds.HomeRemoved"/>). Off, the title still leaves and nothing is said;
-/// a removal or hide that failed is still said (<see cref="SayFailed"/>).
+/// a removal or hide that failed is still said (<see cref="SayFailed"/>). 1.14.1 (BH-1141-m1): off, its Undo still works (Ctrl+Z, the
+/// gamepad's X) for the notice's usual time (<see cref="HomeNotice.Silent"/>).
 /// </summary>
 public partial class HomeViewModel
 {
@@ -18,7 +19,7 @@ public partial class HomeViewModel
 	/// </summary>
 	public void HideRemovedNotices()
 	{
-		if (localSettings is null || Notice is not { CanUndo: true })
+		if (localSettings is null || Notice is not { CanUndo: true, Silent: false })
 		{
 			return;
 		}

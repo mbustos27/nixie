@@ -206,8 +206,7 @@ public sealed partial class HomePage : Page
 	public const double StateGap = 12;
 	// END 1.5 huntfix
 
-	public static Microsoft.UI.Xaml.Visibility NoticeVisibility(HomeNotice? notice) =>
-		notice is null ? Microsoft.UI.Xaml.Visibility.Collapsed : Microsoft.UI.Xaml.Visibility.Visible;
+	public static Microsoft.UI.Xaml.Visibility NoticeVisibility(HomeNotice? notice) => FluentFin.Controls.HomeNoticeSlot.VisibilityOf(notice); // 1.14.1 (m1)
 
 	public static Microsoft.UI.Xaml.Visibility UndoVisibility(HomeNotice? notice) =>
 		notice?.CanUndo == true ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
@@ -244,7 +243,7 @@ public sealed partial class HomePage : Page
 	/// <summary>The notice as the view model has it: shown with its words and its Undo, or gone (null).</summary>
 	private void ShowNotice(HomeNotice? notice)
 	{
-		NoticeText.Text = notice?.Message ?? "";
+		NoticeText.Text = FluentFin.Controls.HomeNoticeSlot.TextOf(notice); // 1.14.1 (BH-1141-m1): a silent one is neither drawn nor said
 		UndoButton.Visibility = UndoVisibility(notice);
 		NoticePanel.Visibility = NoticeVisibility(notice);
 		_noticeSlot.Show(notice); // 1.12

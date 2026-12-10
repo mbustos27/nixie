@@ -317,9 +317,9 @@ public sealed partial class CinematicHomePage : Page
 
 	private void ShowNotice(HomeNotice? notice)
 	{
-		NoticeText.Text = notice?.Message ?? "";
+		NoticeText.Text = HomeNoticeSlot.TextOf(notice); // 1.14.1 (BH-1141-m1): a silent one is neither drawn nor said
 		UndoButton.Visibility = notice?.CanUndo == true ? Visibility.Visible : Visibility.Collapsed;
-		NoticePanel.Visibility = notice is null ? Visibility.Collapsed : Visibility.Visible;
+		NoticePanel.Visibility = HomeNoticeSlot.VisibilityOf(notice);
 		_noticeSlot.Show(notice); // 1.12
 	}
 

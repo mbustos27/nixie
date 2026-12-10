@@ -40,7 +40,7 @@
             Id       = 'clear113-notice-kind'
             Class    = 4
             Owner    = 'clear113'
-            What     = 'a title removed from Continue watching: its notice has Undo, Don''t show these again and its X, whole and apart; the button turns that kind off and does only that (the notice says so and where it comes back, no Undo, still Home, nothing sent); the next removal is done with no notice; Settings > Appearance says what is off and Show them again brings it back on Home'
+            What     = 'a title removed from Continue watching: its notice has Undo, Don''t show these again and its X, whole and apart; the button turns that kind off and does only that (the notice says so and where it comes back, no Undo, still Home, nothing sent); the next removal is done with no notice, and Ctrl+Z still undoes it (1.14.1, BH-1141-m1: the title and its resume point back); Settings > Appearance says what is off and Show them again brings it back on Home'
             Kind     = 'then'
             Then     = 'tools\ui-harness\offscreen\then-113-notice.ps1'
             Steps    = 'home'

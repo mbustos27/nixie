@@ -229,6 +229,12 @@ public sealed partial class HomeNotice(string message, ContinueRemoval? removal,
 
 	public bool CanUndo => Removal is not null || Hide is not null;
 
+	/// <summary>
+	/// Nixie 1.14.1 (BH-1141-m1): its kind is off ("Don't show these again"): nothing is drawn or said, but its Undo (Ctrl+Z, the gamepad's
+	/// X) still works for the notice's usual time. Until then the removal was kept nowhere, and its resume point was gone for good.
+	/// </summary>
+	public bool Silent { get; init; }
+
 	/// <summary>The card the keyboard goes back to after an Undo from the notice (the one taken out, or the one whose show was hidden).</summary>
 	public BaseItemViewModel? Card => Removal?.Item ?? Hide?.Card;
 }

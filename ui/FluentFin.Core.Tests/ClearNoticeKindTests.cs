@@ -91,13 +91,55 @@ public sealed class ClearNoticeKindTests : IDisposable
 		await home.RemoveFromContinueWatching(a);
 		Assert.Equal(["Brazil"], Names(home.ContinueItems));
 		Assert.Equal([(a.Id!.Value, 0L)], _resumeSet);
-		Assert.Null(home.Notice);
+		Assert.True(home.Notice is { Silent: true }); // 1.14.1 (BH-1141-m1): not drawn or said (the pages), its Undo kept for Ctrl+Z
 
 		_serverTakesIt = false; // rule 11: what Nixie couldn't do is always said
 		await home.RemoveFromContinueWatching(b);
 		Assert.Equal(["Brazil"], Names(home.ContinueItems)); // put back
 		Assert.StartsWith("Couldn't remove Brazil", home.Notice!.Message);
 		Assert.False(home.Notice.CanUndo);
+	}
+
+	/// <summary>
+	/// Nixie 1.14.1 (BH-1141-m1): with the kind off, a removal still has its Undo (Ctrl+Z, the gamepad's X: the page's silent notice) for
+	/// the notice's usual time, which puts the card and its resume point back. Until then the removal was kept nowhere: Ctrl+Z did nothing and
+	/// the resume point was gone for good.
+	/// </summary>
+	[Fact]
+	public async Task RemovalWithNoticesOff_CtrlZ_PutsTheCardAndResumePointBack()
+	{
+		var a = Film("Arrival"); var b = Film("Brazil");
+		NoticeKinds.Hide(_settings, NoticeKinds.HomeRemoved);
+		var home = await Home(a, b);
+
+		await home.RemoveFromContinueWatching(a);
+		Assert.True(home.Notice is { Silent: true, CanUndo: true }, "the removal is kept for its Undo");
+		home.HideRemovedNotices(); // no button on a silent notice: and the view model's guard does nothing
+		Assert.True(home.Notice is { Silent: true, CanUndo: true });
+
+		await home.UndoRemoval(); // Ctrl+Z (the window's key handler gives it to the silent notice's Undo)
+
+		Assert.Equal(["Arrival", "Brazil"], Names(home.ContinueItems));
+		Assert.Equal([(a.Id!.Value, 0L), (a.Id!.Value, 5_000L)], _resumeSet); // the resume point back on the server
+		Assert.Null(home.Notice);
+		await home.UndoRemoval(); // a held key: nothing more
+		Assert.Equal(2, _resumeSet.Count);
+	}
+
+	/// <summary>Nixie 1.14.1 (BH-1141-m1): its time up (the page's timer, as for a notice drawn), the silent Undo goes and the removal stays.</summary>
+	[Fact]
+	public async Task RemovalWithNoticesOff_ItsTimeUp_TheRemovalStays()
+	{
+		var a = Film("Arrival"); var b = Film("Brazil");
+		NoticeKinds.Hide(_settings, NoticeKinds.HomeRemoved);
+		var home = await Home(a, b);
+		await home.RemoveFromContinueWatching(a);
+
+		home.DismissNotice(home.Notice!);
+		await home.UndoRemoval();
+
+		Assert.Equal(["Brazil"], Names(home.ContinueItems));
+		Assert.Equal([(a.Id!.Value, 0L)], _resumeSet);
 	}
 
 	[Fact]
@@ -180,6 +222,33 @@ public sealed class ClearNoticeKindTests : IDisposable
 
 		var code = ClearPaths.Text([.. path[..^1], path[^1] + ".cs"]);
 		Assert.Contains("HideNoticesButton, () => ViewModel.HideRemovedNotices())", code);
+	}
+
+	/// <summary>
+	/// Nixie 1.14.1 (BH-1141-m1): every theme's Home draws and says no silent notice (its kind off): its words (a live region) are empty and
+	/// its panel collapsed; the slot puts it in the window's stack not drawn, so Ctrl+Z and X still undo it.
+	/// </summary>
+	[Theory]
+	[MemberData(nameof(HomePages))]
+	public void EveryThemesHome_DrawsAndSaysNoSilentNotice(params string[] path)
+	{
+		var code = ClearPaths.Text([.. path[..^1], path[^1] + ".cs"]);
+		Assert.Contains("NoticeText.Text = ", code);
+		Assert.Contains("HomeNoticeSlot.TextOf(notice);", code);
+		Assert.DoesNotContain("NoticeText.Text = notice?.Message", code);
+		Assert.True(code.Contains("NoticePanel.Visibility = HomeNoticeSlot.VisibilityOf(notice);", StringComparison.Ordinal)
+			|| code.Contains("NoticePanel.Visibility = NoticeVisibility(notice);", StringComparison.Ordinal), string.Join('/', path));
+	}
+
+	[Fact]
+	public void TheSlot_PutsASilentNotice_InTheStackNotDrawn()
+	{
+		var slot = ClearPaths.Text("FluentFin", "Controls", "HomeNoticeSlot.cs");
+		Assert.Contains("drawn: !notice.Silent);", slot);
+		Assert.Contains("public static Visibility VisibilityOf(HomeNotice? notice) => notice is null or { Silent: true } ? Visibility.Collapsed : Visibility.Visible;", slot);
+		Assert.Contains("public static string TextOf(HomeNotice? notice) => notice is null or { Silent: true } ? \"\" : notice.Message;", slot);
+		Assert.Contains("public static Microsoft.UI.Xaml.Visibility NoticeVisibility(HomeNotice? notice) => FluentFin.Controls.HomeNoticeSlot.VisibilityOf(notice);",
+			ClearPaths.Text("FluentFin", "Views", "HomePage.xaml.cs"));
 	}
 
 	[Fact]
