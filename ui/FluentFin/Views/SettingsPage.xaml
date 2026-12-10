@@ -130,6 +130,20 @@
                         <ToggleSwitch AutomationProperties.Name="Include shows I'm rewatching" IsOn="{x:Bind ViewModel.IncludeRewatching, Mode=TwoWay}" />
                     </ctk:SettingsCard>
                     <!--  END 1.5 fixes  -->
+                    <!--
+                        1.13 (clear): the notice kinds turned off with "Don't show these again" (NoticeKinds), and the way back. The button
+                        stays enabled (with none off it does nothing): a button disabled under the keyboard leaves it nowhere
+                    -->
+                    <ctk:SettingsCard
+                        x:Name="NoticesCard"
+                        Description="{x:Bind Notices.Text, Mode=OneWay}"
+                        Header="{x:Bind Notices.Header}"
+                        HeaderIcon="{ui:FontIcon Glyph=&#xEA8F;}">
+                        <Button
+                            x:Name="ShowNoticesAgainButton"
+                            Command="{x:Bind Notices.ShowAgainCommand}"
+                            Content="{x:Bind Notices.ShowAgainText}" />
+                    </ctk:SettingsCard>
 
                 </StackPanel>
                 <!--  1.6 collections: Settings > Collections, on this PC: tidy names, Home's Made by Nixie rows, each kind  -->

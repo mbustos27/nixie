@@ -35,5 +35,19 @@
             Minutes  = 6
             Fails173 = 'new in 1.13 (the clear stream): no build before it has the line'
         }
+        @{
+            # pass 2's "an X and don't show again on every notice kind": every theme's Home draws the notice (HomeNoticeSlot)
+            Id       = 'clear113-notice-kind'
+            Class    = 4
+            Owner    = 'clear113'
+            What     = 'a title removed from Continue watching: its notice has Undo, Don''t show these again and its X, whole and apart; the button turns that kind off and does only that (the notice says so and where it comes back, no Undo, still Home, nothing sent); the next removal is done with no notice; Settings > Appearance says what is off and Show them again brings it back on Home'
+            Kind     = 'then'
+            Then     = 'tools\ui-harness\offscreen\then-113-notice.ps1'
+            Steps    = 'home'
+            Themes   = 'all'
+            Sizes    = 'none'
+            Minutes  = 6
+            Fails173 = 'new in 1.13 (the clear stream): no build before it has the button'
+        }
     )
 }

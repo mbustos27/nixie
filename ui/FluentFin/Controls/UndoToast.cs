@@ -62,6 +62,12 @@ internal static class UndoToast
 
 	private static void Show(string message, UndoOffer? offer)
 	{
+		// 1.13 (clear): a change's notice, with its Undo, can be off (NoticeKinds); a failure (no Undo) is always said
+		if (offer is not null && Core.Hints.NoticeKinds.IsHidden(Settings, Core.Hints.NoticeKinds.Changes))
+		{
+			return;
+		}
+
 		Close();
 		if (App.MainWindow.Content is not FrameworkElement root || root.XamlRoot is null)
 		{
@@ -79,6 +85,17 @@ internal static class UndoToast
 			AutomationProperties.SetAcceleratorKey(undo, "Control+Z");
 			undo.Click += (_, _) => Undo(offer);
 			panel.Children.Add(undo);
+		}
+
+		// 1.13 (clear): "Don't show these again" for the kind, on a change's notice (one with Undo): the notice then says where they come back
+		Button? hide = null;
+		if (offer is not null)
+		{
+			hide = new Button { Content = Core.Hints.NoticeKinds.HideText, MinHeight = 32, VerticalAlignment = VerticalAlignment.Center };
+			ToolTipService.SetToolTip(hide, Core.Hints.NoticeKinds.HideHelp(Core.Hints.NoticeKinds.Changes));
+			AutomationProperties.SetHelpText(hide, Core.Hints.NoticeKinds.HideHelp(Core.Hints.NoticeKinds.Changes));
+			hide.Click += (_, _) => HideKind();
+			panel.Children.Add(hide);
 		}
 
 		var close = new Button
@@ -128,7 +145,7 @@ internal static class UndoToast
 			Place();
 		};
 		// 1.12 (BH-112-M2): Left/Right between its buttons, Up, B or Esc back where the keyboard came from, Ctrl+Z and Y the newest notice's
-		card.KeyDown += (_, e) => NoticeFocus.OnKeyDown(e, ownKeys: true, [.. new Control?[] { undo, close }.OfType<Control>()]);
+		card.KeyDown += (_, e) => NoticeFocus.OnKeyDown(e, ownKeys: true, [.. new Control?[] { undo, hide, close }.OfType<Control>()]);
 		popup.IsOpen = true;
 		s_popup = popup;
 		s_place = Place;
@@ -164,6 +181,18 @@ internal static class UndoToast
 			}
 		};
 		s_timer.Start();
+	}
+
+	private static Core.Contracts.Services.ILocalSettingsService Settings => App.GetService<Core.Contracts.Services.ILocalSettingsService>();
+
+	/// <summary>
+	/// 1.13 (clear): "Don't show these again": the kind goes off and a notice with no Undo says so and where they come back (the change
+	/// stays, as after Close); the keyboard goes back where it came from, as after Close (Narrator hears the new notice).
+	/// </summary>
+	private static void HideKind()
+	{
+		Core.Hints.NoticeKinds.Hide(Settings, Core.Hints.NoticeKinds.Changes);
+		Show(Core.Hints.NoticeKinds.HiddenSaid(Core.Hints.NoticeKinds.Changes), null);
 	}
 
 	private static async void Undo(UndoOffer offer)

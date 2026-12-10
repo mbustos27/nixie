@@ -38,7 +38,7 @@ public partial class HomeViewModel : IHomeHideRow
 		var hide = new ShowHide(dto, card, surface, dto.SeriesId!.Value, HomeHides.ShowName(dto),
 			JellyfinClient.UserId, JellyfinClient.BaseUrl ?? "");
 		TakeOut(hide);
-		Notice = new HomeNotice(HomeHides.HiddenText(hide.Show), null, hide);
+		Notice = SaysRemovals ? new HomeNotice(HomeHides.HiddenText(hide.Show), null, hide) : null; // 1.13 (clear): its kind can be off (NoticeKinds)
 
 		var trace = AnswerTrace.Begin(); // a request never sent gets its own words (NotDone)
 		hide.Done = dismissals.DismissAsync(dto, hide.Surface);

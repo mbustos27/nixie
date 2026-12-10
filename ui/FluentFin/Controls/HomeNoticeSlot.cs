@@ -1,6 +1,8 @@
 using FluentFin.Core;
+using FluentFin.Core.Hints;
 using FluentFin.Core.ViewModels;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 
@@ -18,6 +20,7 @@ internal sealed class HomeNoticeSlot
 	private readonly FrameworkElement _panel;
 	private readonly Button _undo;
 	private readonly Func<Task> _undoAction;
+	private readonly Button _hide;
 	private bool _attached;
 	private HomeNotice? _notice;
 
@@ -25,17 +28,31 @@ internal sealed class HomeNoticeSlot
 	/// <param name="undo">Its Undo button.</param>
 	/// <param name="close">Its Close button.</param>
 	/// <param name="undoAction">The page's Undo (the keyboard goes back with the card, as from the button).</param>
-	public HomeNoticeSlot(FrameworkElement panel, Button undo, Button close, Func<Task> undoAction)
+	/// <param name="hide">1.13 (clear): its "Don't show these again" (shown with Undo), and <paramref name="hideKind"/>, the page's.</param>
+	public HomeNoticeSlot(FrameworkElement panel, Button undo, Button close, Func<Task> undoAction, Button hide, Action hideKind)
 	{
 		_panel = panel;
 		_undo = undo;
 		_undoAction = undoAction;
+		_hide = hide;
+		AutomationProperties.SetHelpText(hide, NoticeKinds.HideHelp(NoticeKinds.HomeRemoved));
+		ToolTipService.SetToolTip(hide, NoticeKinds.HideHelp(NoticeKinds.HomeRemoved));
+		hide.Click += (_, _) =>
+		{
+			// the kind goes off and the notice says so in its place (no Undo, so no button): the keyboard back where it came from, as after Close
+			var hadFocus = HasFocus;
+			hideKind();
+			if (hadFocus)
+			{
+				_panel.DispatcherQueue.TryEnqueue(() => NoticeFocus.Back());
+			}
+		};
 		panel.SizeChanged += (_, _) =>
 		{
 			UndoNotices.Shared.Measured(this, panel.ActualHeight);
 			Place();
 		};
-		panel.KeyDown += (_, e) => NoticeFocus.OnKeyDown(e, ownKeys: false, undo, close);
+		panel.KeyDown += (_, e) => NoticeFocus.OnKeyDown(e, ownKeys: false, undo, hide, close);
 	}
 
 	/// <summary>The page is shown: its notice joins the stack (if one shows), and follows the others' places.</summary>
@@ -69,6 +86,7 @@ internal sealed class HomeNoticeSlot
 	{
 		var hadFocus = notice is null && HasFocus;
 		_notice = notice;
+		_hide.Visibility = notice?.CanUndo == true ? Visibility.Visible : Visibility.Collapsed; // 1.13 (clear): a failure is always said
 		if (!_attached)
 		{
 			return;

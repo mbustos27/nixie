@@ -43,6 +43,10 @@
   you're watching. In every theme.
 - **A sign-in that fails at start says why,** when Nixie knows: the server didn't answer within 10 seconds, it couldn't
   be reached, it had a problem of its own, or it doesn't let your account in just now.
+- **"Don't show these again" on notices.** The notice after a title leaves Continue watching or Up next, and the one
+  after a change to a title (marked watched, progress reset, a watchlist), each have it beside Undo and the X. The thing
+  is still done; only the notice goes. A notice that something couldn't be done always shows. Settings > Appearance >
+  Notices says which are off, and "Show them again" brings them back.
 
 ## 1.12.5
 

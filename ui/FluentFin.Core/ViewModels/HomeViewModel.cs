@@ -854,7 +854,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		ContinueItems.Remove(item);
 		_continueAnswer = [.. _continueAnswer.Where(x => x.Id != id)];
 		ShowNextUp();
-		Notice = new HomeNotice(RemovedText(item.Dto), removal);
+		Notice = SaysRemovals ? new HomeNotice(RemovedText(item.Dto), removal) : null; // 1.13 (clear): its kind can be off (NoticeKinds)
 
 		var trace = AnswerTrace.Begin(); // 1.11 (silo, S4): a request never sent gets its own words (NotDone)
 		removal.Done = JellyfinClient.SetResumePosition(id, 0);

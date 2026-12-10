@@ -248,6 +248,7 @@
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <TextBlock
                     x:Name="NoticeText"
@@ -265,9 +266,17 @@
                     Style="{StaticResource NixieCompactButtonStyle}"
                     ToolTipService.ToolTip="Undo (Ctrl+Z, or X on a gamepad)"
                     Visibility="Collapsed" />
+                <!--  1.13 (clear): its kind turned off (NoticeKinds); shown with Undo, from code (HomeNoticeSlot)  -->
+                <Button
+                    x:Name="HideNoticesButton"
+                    Grid.Column="2"
+                    VerticalAlignment="Center"
+                    Content="Don't show these again"
+                    Style="{StaticResource NixieCompactButtonStyle}"
+                    Visibility="Collapsed" />
                 <Button
                     x:Name="NoticeCloseButton"
-                    Grid.Column="2"
+                    Grid.Column="3"
                     VerticalAlignment="Center"
                     AutomationProperties.Name="Close the notice"
                     Click="NoticeCloseButton_Click"

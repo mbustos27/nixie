@@ -48,7 +48,7 @@ public sealed partial class DriveInHomePage : Page
 		HeroKeys.Attach(Screen);
 		HeroKeys.Attach(Sign, HeroDown.WithinFirst);
 		_compact = ReadCompact();
-		_noticeSlot = new HomeNoticeSlot(NoticePanel, UndoButton, NoticeCloseButton, Undo);
+		_noticeSlot = new HomeNoticeSlot(NoticePanel, UndoButton, NoticeCloseButton, Undo, HideNoticesButton, () => ViewModel.HideRemovedNotices()); // 1.13 (clear): its kind off
 		ShowNotice(ViewModel.Notice);
 
 		_noticeTimer = DispatcherQueue.CreateTimer();
