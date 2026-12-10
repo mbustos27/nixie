@@ -770,6 +770,21 @@ public class NavigationService : INavigationService
 	}
 
 	/// <summary>The page the active theme shows for <paramref name="page"/>'s view model (the shared page when it has none), null for a page the service does not know.</summary>
+	/// <summary>
+	/// 1.14 (the stale shared page): the page shown when a switch to the active theme leaves it as it is (<see cref="PlanReload"/>:
+	/// no theme view or the same page; never the player, which restyles itself), else null. SharedPageDress dresses it again.
+	/// </summary>
+	internal Page? PageKeptThroughSwitch()
+	{
+		if (_frame?.Content is not Page page)
+		{
+			return null;
+		}
+
+		var current = page.GetType();
+		return PlanReload(_pageService.SharedPageType(current), current, ThemedPageFor(current)) is ThemeReload.None or ThemeReload.SamePage ? page : null;
+	}
+
 	private Type? ThemedPageFor(Type page)
 	{
 		try

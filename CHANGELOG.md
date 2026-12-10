@@ -30,6 +30,9 @@ item says otherwise.
   before), Paper, Ink and Graphite. A palette changes the whole app at once, with a light version of its own for the
   light theme, and every text keeps the contrast it had. Each theme keeps its own palette, and your accent color works
   with every one. Posters, pictures and the player stay as they are. Find a setting finds it as "palette".
+- **Settings takes the new theme at once.** Picking a theme in Settings left Settings itself in the old theme's
+  background and title until you went to another page (so a palette picked right after changed nothing there). Now
+  it changes in place, and the page stays where you scrolled it.
 
 **Home**
 

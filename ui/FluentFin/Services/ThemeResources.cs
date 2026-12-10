@@ -32,6 +32,9 @@ public static class ThemeResources
 
 		_service = service;
 		service.ActiveChanged += OnActiveChanged;
+		// 1.14: the shared page shown through a switch takes the new theme's dress in place
+		Applied -= SharedPageDress.OnApplied;
+		Applied += SharedPageDress.OnApplied;
 		Show(service.Active);
 	}
 
@@ -76,6 +79,7 @@ public static class ThemeResources
 		}
 
 		var outgoing = Current;
+		Outgoing = outgoing;
 		slot.MergedDictionaries.Clear();
 		Current = null;
 		KeepBehind(outgoing);
@@ -98,6 +102,12 @@ public static class ThemeResources
 
 	/// <summary>1.7.5 (g4): the dictionary of the theme switched away from, at the bottom of the app's resources.</summary>
 	private static ResourceDictionary? s_behind;
+
+	/// <summary>1.14: the dictionary of the theme the last switch left (null at start): what a shared page shown through it still wears.</summary>
+	public static ResourceDictionary? Outgoing { get; private set; }
+
+	/// <summary>1.14: whether <paramref name="dictionary"/> is the one kept behind the new theme's (never a source of the new dress).</summary>
+	internal static bool IsBehind(ResourceDictionary dictionary) => ReferenceEquals(dictionary, s_behind);
 
 	/// <summary>
 	/// 1.7.5 (g4): the outgoing theme's dictionary is kept first of the app's merged dictionaries, below every other (XAML looks
