@@ -96,6 +96,9 @@ public sealed partial class SettingsPage : Page
 	/// <summary>Nixie 1.13: Settings &gt; Appearance &gt; Accent color: a pick applies at once and is saved for the theme shown (AccentTheme).</summary>
 	public FluentFin.ViewModels.AccentPickerViewModel AccentPicker { get; } = new();
 
+	/// <summary>Nixie 1.14: Settings &gt; Appearance &gt; Palette: a pick applies at once and is saved for the theme shown (PaletteTheme).</summary>
+	public FluentFin.ViewModels.PalettePickerViewModel PalettePicker { get; } = new();
+
 	public SettingsPage()
 	{
 		InitializeComponent();
@@ -108,6 +111,9 @@ public sealed partial class SettingsPage : Page
 		// 1.13: the accent picker follows the accent (a theme switch shows that theme's choice) while the page is shown
 		Loaded += (_, _) => AccentPicker.Attach();
 		Unloaded += (_, _) => AccentPicker.Detach();
+		// 1.14: the palette picker the same way (a theme switch lists that theme's palettes)
+		Loaded += (_, _) => PalettePicker.Attach();
+		Unloaded += (_, _) => PalettePicker.Detach();
 		// 1.13 brand: About's logo, the tube in the accent shown, live
 		Loaded += (_, _) =>
 		{

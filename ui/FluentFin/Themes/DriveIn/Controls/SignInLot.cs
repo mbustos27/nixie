@@ -32,7 +32,6 @@ public sealed partial class SignInLot : Grid
 			{
 				CornerRadius = new CornerRadius(4),
 				BorderThickness = new Thickness(2),
-				Background = new SolidColorBrush(DriveInScene.C("#F0170509")),
 			},
 		};
 		Children.Add(_back);
@@ -62,5 +61,7 @@ public sealed partial class SignInLot : Grid
 		_screen.Background = (Brush)Application.Current.Resources["DriveInScreenFrameBrush"];
 		_screen.BorderBrush = (Brush)Application.Current.Resources["DriveInScreenFrameEdgeBrush"];
 		((Border)_screen.Child).BorderBrush = (Brush)Application.Current.Resources["DriveInScreenEdgeBrush"];
+		// the screen's face, where the form sits: dark in both themes, in the palette shown (1.14)
+		((Border)_screen.Child).Background = new SolidColorBrush(Services.PaletteTheme.Map(DriveInScene.C("#F0170509"), light: false));
 	}
 }

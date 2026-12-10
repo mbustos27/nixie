@@ -80,7 +80,9 @@ public sealed partial class ItemStage : Grid
 			AmbientBackdrop.Set(null);
 			ApplyScrims();
 			ApplyWidth(ActualWidth);
+			PaletteTheme.Changed += OnPaletteChanged; // 1.14: the scrims fade into the palette's ground
 		};
+		Unloaded += (_, _) => PaletteTheme.Changed -= OnPaletteChanged;
 		ActualThemeChanged += (_, _) => ApplyScrims();
 		SizeChanged += (_, e) => ApplyWidth(e.NewSize.Width);
 		_board.SizeChanged += (_, _) => _art.Height = _board.ActualHeight + _board.Margin.Top + _board.Margin.Bottom;
@@ -153,6 +155,8 @@ public sealed partial class ItemStage : Grid
 		ApplyWidth(ActualWidth);
 	}
 
+	private void OnPaletteChanged(object? sender, EventArgs e) => ApplyScrims();
+
 	/// <summary>The scrims fade the art into the page's ground (its colour in the theme), so the board's edge and the page meet.</summary>
 	private void ApplyScrims()
 	{
@@ -169,7 +173,7 @@ public sealed partial class ItemStage : Grid
 		bottom.GradientStops.Add(new GradientStop { Offset = 1, Color = A(1) });
 		_bottomScrim.Background = bottom;
 		_credits.Foreground = BulbFrame.HighContrast() ? (Brush)Application.Current.Resources["DriveInPageTextBrush"] : new SolidColorBrush(Color.FromArgb(255, 0xF8, 0xEF, 0xF0));
-		_creditsPlate.Background = BulbFrame.HighContrast() ? null : new SolidColorBrush(Color.FromArgb(0xD9, 0x10, 0x04, 0x09));
+		_creditsPlate.Background = BulbFrame.HighContrast() ? null : new SolidColorBrush(PaletteTheme.Map(Color.FromArgb(0xD9, 0x10, 0x04, 0x09), light: false)); // a dark plate in both themes
 		_art.Visibility = BulbFrame.HighContrast() ? Visibility.Collapsed : Visibility.Visible;
 	}
 }

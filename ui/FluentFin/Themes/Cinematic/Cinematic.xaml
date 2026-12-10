@@ -296,22 +296,9 @@
                 VerticalAlignment="Top"
                 Fill="{ThemeResource CinematicHeroTopScrimBrush}" />
             <!--  the night from the left (the words' side; 2 over its edge, so no hairline of the picture shows at it) and from the foot  -->
-            <Rectangle Margin="-2,0,0,0">
-                <Rectangle.Fill>
-                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                        <GradientStop Offset="0" Color="{ThemeResource CinematicNightColor}" />
-                        <GradientStop Offset="0.42" Color="{ThemeResource CinematicNightClearColor}" />
-                    </LinearGradientBrush>
-                </Rectangle.Fill>
-            </Rectangle>
-            <Rectangle>
-                <Rectangle.Fill>
-                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                        <GradientStop Offset="0.5" Color="{ThemeResource CinematicNightClearColor}" />
-                        <GradientStop Offset="1" Color="{ThemeResource CinematicNightColor}" />
-                    </LinearGradientBrush>
-                </Rectangle.Fill>
-            </Rectangle>
+            <!--  1.14: keyed brushes (Cards.xaml), so a palette recolors them in place (PaletteTheme)  -->
+            <Rectangle Margin="-2,0,0,0" Fill="{ThemeResource CinematicNightFromLeftBrush}" />
+            <Rectangle Fill="{ThemeResource CinematicNightFromFootBrush}" />
         </Grid>
     </DataTemplate>
     <!--  /1.6 colpage  -->

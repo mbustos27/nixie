@@ -351,9 +351,10 @@ public sealed class AccentXamlTests
 		Assert.DoesNotContain(" Show(", handler);
 		var logged = Regex.Match(source, @"private static void ShowLogged\(.*?\n\t\}", RegexOptions.Singleline).Value;
 		Assert.Matches(@"try\s*\{\s*Show\(choice, why\);\s*\}\s*catch \(Exception ex\)\s*\{\s*_log\?\.LogError\(ex,", logged);
-		// and every caller goes through it: the start, the picker and the theme switch
+		// and every caller goes through it: the start, the picker, the theme switch and (1.14) a palette change
 		Assert.Equal(1, Regex.Matches(source, @"[^\w]Show\(choice, why\)").Count);
-		Assert.Equal(3, Regex.Matches(source, @"ShowLogged\((?!AccentChoice)").Count);
+		Assert.Equal(4, Regex.Matches(source, @"ShowLogged\((?!AccentChoice)").Count);
+		Assert.Contains("ShowLogged(Current, \"palette \" + palette.Id);", source, StringComparison.Ordinal);
 	}
 
 	// WinUI's generic.xaml of the Microsoft.WindowsAppSDK.WinUI package the app restored (its obj\project.assets.json)

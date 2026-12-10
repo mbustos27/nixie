@@ -580,6 +580,8 @@ public partial class App : Application
 			NixieTheme.Attach();
 			// 1.13: Settings > Appearance > Accent color, the active layout theme's choice, before the first page; follows theme switches
 			AccentTheme.Attach(GetService<ThemeService>(), GetService<ILocalSettingsService>(), GetService<ILogger<App>>());
+			// 1.14: Settings > Appearance > Palette, the active layout theme's pick, before the first page; follows theme switches
+			PaletteTheme.Attach(GetService<ThemeService>(), GetService<ILocalSettingsService>(), GetService<ILogger<App>>());
 			// 1.13 brand: the window's icon (and the taskbar button while Nixie runs) glows in the accent, from the saved copy at a start
 			Services.AppTube.Attach(MainWindow, GetService<Core.KnownFolders>(), GetService<ILogger<App>>());
 			TitleTint.Attach();

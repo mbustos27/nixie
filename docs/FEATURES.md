@@ -16,6 +16,11 @@ changed in each version is in [CHANGELOG.md](../CHANGELOG.md); every key is in [
   Appearance → Glass: **Automatic** (follows Windows' transparency, animation and high-contrast settings), **Full**,
   **Reduced** (no motion) or **Solid** (no translucency). One set of buttons (six kinds, two sizes) everywhere. The
   design and the research behind it: [docs/design/DESIGN.md](design/DESIGN.md).
+- **Palettes for each theme** (1.14), in Settings → Appearance → Palette: four looks for a theme's backgrounds,
+  panels, glass and borders, its own first. Classic: Plum, Charcoal, OLED black, Slate. Drive-in: Sunset, Dusk,
+  Diner, Midnight. Cinematic: Velvet, Noir, Sepia, Steel. Editorial: Rose, Paper, Ink, Graphite. Each has a light
+  side too, every text keeps its contrast, each theme keeps its own pick, and the accent color works with all of
+  them. Posters, pictures and the player stay as they are.
 - **A top bar, no side rail.** Home, your libraries and the libraries you add are tabs in the window's one
   bar, with search and the Account menu (where Settings and the Journal are). A narrow window folds the tabs into one menu.
 - **Home, item pages and the player, redesigned.**

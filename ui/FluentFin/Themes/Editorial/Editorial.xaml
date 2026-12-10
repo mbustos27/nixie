@@ -26,6 +26,11 @@
             <!--  1.4.0 shared: the ground of the shared pages (a collection, Libraries, Search, Settings)  -->
             <StaticResource x:Key="PageGroundBrush" ResourceKey="EditorialGroundBrush" />
             <Color x:Key="EditorialGroundColor">#160610</Color>
+            <!--  1.14: a library's genre chips fading into the ground at their right end, as a brush a palette recolors in place  -->
+            <LinearGradientBrush x:Key="EditorialChipFadeBrush" StartPoint="0,0" EndPoint="1,0">
+                <GradientStop Offset="0" Color="Transparent" />
+                <GradientStop Offset="1" Color="#160610" />
+            </LinearGradientBrush>
             <!--  the top bar's night tint over the shared glass: the concept's denser bar  -->
             <SolidColorBrush x:Key="EditorialTopBarTintBrush" Color="#8C160610" />
             <!--  an item page's backdrop: held back from the left (the words sit on 82 % to 95 % night) and faded into the ground  -->
@@ -124,6 +129,10 @@
             <!--  1.4.0 shared: the ground of the shared pages (a collection, Libraries, Search, Settings)  -->
             <StaticResource x:Key="PageGroundBrush" ResourceKey="EditorialGroundBrush" />
             <Color x:Key="EditorialGroundColor">#FFF6F3</Color>
+            <LinearGradientBrush x:Key="EditorialChipFadeBrush" StartPoint="0,0" EndPoint="1,0">
+                <GradientStop Offset="0" Color="Transparent" />
+                <GradientStop Offset="1" Color="#FFF6F3" />
+            </LinearGradientBrush>
             <SolidColorBrush x:Key="EditorialTopBarTintBrush" Color="#8CFFF6F3" />
             <LinearGradientBrush x:Key="EditorialItemScrimBrush" StartPoint="0,0" EndPoint="1,0">
                 <GradientStop Offset="0" Color="#F5FFF6F3" />
@@ -206,6 +215,8 @@
             <!--  1.4.0 shared: the ground of the shared pages (a collection, Libraries, Search, Settings)  -->
             <SolidColorBrush x:Key="PageGroundBrush" Color="{ThemeResource SystemColorWindowColor}" />
             <StaticResource x:Key="EditorialGroundColor" ResourceKey="SystemColorWindowColor" />
+            <!--  1.14: no fade in high contrast (no gradients here); the chip cut at the edge says there are more  -->
+            <SolidColorBrush x:Key="EditorialChipFadeBrush" Color="Transparent" />
             <SolidColorBrush x:Key="EditorialTopBarTintBrush" Color="Transparent" />
             <SolidColorBrush x:Key="EditorialItemScrimBrush" Color="{ThemeResource SystemColorWindowColor}" />
             <SolidColorBrush x:Key="EditorialItemFadeBrush" Color="Transparent" />

@@ -19,6 +19,15 @@
             <SolidColorBrush x:Key="CinematicNightBrush" Color="#1A0710" />
             <Color x:Key="CinematicNightColor">#1A0710</Color>
             <Color x:Key="CinematicNightClearColor">#001A0710</Color>
+            <!--  1.14: the collection stage's night from the left and from the foot, as brushes a palette recolors in place  -->
+            <LinearGradientBrush x:Key="CinematicNightFromLeftBrush" StartPoint="0,0" EndPoint="1,0">
+                <GradientStop Offset="0" Color="#1A0710" />
+                <GradientStop Offset="0.42" Color="#001A0710" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="CinematicNightFromFootBrush" StartPoint="0,0" EndPoint="0,1">
+                <GradientStop Offset="0.5" Color="#001A0710" />
+                <GradientStop Offset="1" Color="#1A0710" />
+            </LinearGradientBrush>
             <SolidColorBrush x:Key="CinematicArtGroundBrush" Color="#2A0F19" />
             <!--  under the title art on a still: clear at the band's top, 78 % black at the art's foot (white text: 4.5:1 over a white still)  -->
             <LinearGradientBrush x:Key="CinematicArtShadeBrush" StartPoint="0,0" EndPoint="0,1">
@@ -138,6 +147,14 @@
             <SolidColorBrush x:Key="CinematicNightBrush" Color="#FFF6F3" />
             <Color x:Key="CinematicNightColor">#FFF6F3</Color>
             <Color x:Key="CinematicNightClearColor">#00FFF6F3</Color>
+            <LinearGradientBrush x:Key="CinematicNightFromLeftBrush" StartPoint="0,0" EndPoint="1,0">
+                <GradientStop Offset="0" Color="#FFF6F3" />
+                <GradientStop Offset="0.42" Color="#00FFF6F3" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="CinematicNightFromFootBrush" StartPoint="0,0" EndPoint="0,1">
+                <GradientStop Offset="0.5" Color="#00FFF6F3" />
+                <GradientStop Offset="1" Color="#FFF6F3" />
+            </LinearGradientBrush>
             <SolidColorBrush x:Key="CinematicArtGroundBrush" Color="#3A1A22" />
             <LinearGradientBrush x:Key="CinematicArtShadeBrush" StartPoint="0,0" EndPoint="0,1">
                 <GradientStop Offset="0" Color="#00000000" />
@@ -250,6 +267,9 @@
             <SolidColorBrush x:Key="CinematicNightBrush" Color="{ThemeResource SystemColorWindowColor}" />
             <StaticResource x:Key="CinematicNightColor" ResourceKey="SystemColorWindowColor" />
             <StaticResource x:Key="CinematicNightClearColor" ResourceKey="SystemColorWindowColor" />
+            <!--  1.14: as the two colors were here (both the window's)  -->
+            <SolidColorBrush x:Key="CinematicNightFromLeftBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="CinematicNightFromFootBrush" Color="{ThemeResource SystemColorWindowColor}" />
             <SolidColorBrush x:Key="CinematicArtGroundBrush" Color="{ThemeResource SystemColorWindowColor}" />
             <SolidColorBrush x:Key="CinematicArtShadeBrush" Color="{ThemeResource SystemColorWindowColor}" />
             <SolidColorBrush x:Key="CinematicOnArtTextBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
