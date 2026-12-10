@@ -118,6 +118,21 @@ def _sort_title(item):
     return library.Library.sort_name(item)
 
 
+def title_key(item):
+    """Nixie 1.14.4: the catalog's order by title. With FAKESERVER_REAL_TITLES, a database collation's (Postgres on glibc's en_US): the
+    title without its leading article, its case and accents, spaces and punctuation ignored at first (then the whole name breaks ties);
+    else the layer's sort name, as before."""
+    import os
+    if not os.environ.get("FAKESERVER_REAL_TITLES"):
+        return _sort_title(item)
+    name = item["Name"]
+    for article in ("The ", "A ", "An "):
+        if name.startswith(article) and item["kind"] in ("movie", "series"):
+            name = name[len(article):]
+            break
+    return ("".join(c for c in _norm(name) if c.isalnum()), name.lower())
+
+
 # ---------------------------------------------------------------------------------------------------- user data
 
 def store(outer, profile):
@@ -325,7 +340,7 @@ def _sort_key(outer, field):
     lib = outer.lib
     cids = ids(outer)["cid"]
     if field == "title":
-        return lambda i: (_sort_title(lib.items[i]), cids.get(i, ""))
+        return lambda i: (title_key(lib.items[i]), cids.get(i, ""))
     if field == "added_at":
         return lambda i: (lib.items[i]["created"], cids.get(i, ""))
     if field == "year":

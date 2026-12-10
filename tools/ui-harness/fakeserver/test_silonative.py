@@ -2080,5 +2080,35 @@ class RatingsTests(Native):
         self.assertIn("native-ratings", {e.get("route") for e in log})
 
 
+class RealTitlesTests(unittest.TestCase):
+    """Nixie 1.14.4: FAKESERVER_REAL_TITLES gives the big shows library real-world title shapes, and the catalog then orders titles as
+    Silo's database does (glibc's en_US: punctuation, spaces and case passed over at first), not as the layer's sort names do."""
+
+    def item(self, name, kind="series"):
+        return {"Name": name, "kind": kind}
+
+    def test_without_it_the_order_is_the_layers_as_before(self):
+        import silonative_items
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("FAKESERVER_REAL_TITLES", None)
+            self.assertEqual(silonative_items._sort_title(self.item("'Til Death")), silonative_items.title_key(self.item("'Til Death")))
+
+    def test_with_it_punctuation_is_passed_over_as_silos_database_does(self):
+        import silonative_items
+        names = ["Wednesday", "'Til Death", "\"Weird Al\" Yankovic", "Tabloid", "...And Justice", "Andor", "The Office", ".hack", "Ice"]
+        with mock.patch.dict(os.environ, {"FAKESERVER_REAL_TITLES": "1"}):
+            order = sorted(names, key=lambda n: silonative_items.title_key(self.item(n)))
+        self.assertEqual(["...And Justice", "Andor", ".hack", "Ice", "The Office", "Tabloid", "'Til Death", "Wednesday", "\"Weird Al\" Yankovic"], order)
+
+    def test_real_titles_are_stable_and_a_few_begin_with_punctuation(self):
+        import library
+        names = ["%s %s %d" % ("Silent", "River", i) for i in range(3000)]
+        shaped = [library.Library.real_title(n) for n in names]
+        self.assertEqual(shaped, [library.Library.real_title(n) for n in names])   # by a hash: no random draw
+        lead = [s for s in shaped if not s[0].isalnum()]
+        self.assertTrue(5 <= len(lead) <= 60, len(lead))
+        self.assertGreater(sum(1 for s, n in zip(shaped, names) if s == n), 2500)   # most names as they are
+
+
 if __name__ == "__main__":
     unittest.main()

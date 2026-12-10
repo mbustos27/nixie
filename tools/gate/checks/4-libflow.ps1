@@ -16,7 +16,12 @@
 # (NIXIE_LAYOUT the theme.) Dot-sourced by drive.ps1: every name here starts with lf / Lf. ASCII only.
 $lfId = if ($env:GATE_ID) { $env:GATE_ID } else { 'libflow' }
 $lfTheme = if (Get-Command Get-GateTheme -ErrorAction SilentlyContinue) { Get-GateTheme } elseif ($env:NIXIE_LAYOUT) { $env:NIXIE_LAYOUT } else { 'Classic' }
-$lfBig = if ($env:FAKESERVER_BIG_LIBRARY) { [int]$env:FAKESERVER_BIG_LIBRARY } else { 0 }
+# Nixie 1.14.4: LF_LIBRARY the library opened (the Archive of FAKESERVER_BIG_LIBRARY films, else e.g. 'Shows Archive' of FAKESERVER_BIG_SHOWS
+# shows on the silo-native profile: Silo's own catalog, its titles real-sized with their pictures); LF_TITLES its size when not the Archive
+$lfLibrary = if ($env:LF_LIBRARY) { $env:LF_LIBRARY } else { 'Archive' }
+$lfBig = if ($env:LF_TITLES) { [int]$env:LF_TITLES } elseif ($lfLibrary -eq 'Shows Archive' -and $env:FAKESERVER_BIG_SHOWS) { [int]$env:FAKESERVER_BIG_SHOWS } elseif ($env:FAKESERVER_BIG_LIBRARY) { [int]$env:FAKESERVER_BIG_LIBRARY } else { 0 }
+$lfDoneLine = 'Library ' + [regex]::Escape($lfLibrary) + ': (\d+) titles in (\d+) requests'
+$lfTag = ($lfLibrary -replace '[^A-Za-z0-9]', '').ToLowerInvariant()
 $lfMaxMs = if ($env:LF_MAX_MS) { [double]$env:LF_MAX_MS } else { 200 }
 $lfMbPerK = if ($null -ne $env:LF_MB_PER_K -and $env:LF_MB_PER_K -ne '') { [double]$env:LF_MB_PER_K } else { 0 }
 $lfEvery = if ($env:LF_EVERY_MS) { [int]$env:LF_EVERY_MS } else { 15 }
@@ -102,20 +107,20 @@ function Lf-LogLines([double]$Since) {
     })
 }
 
-if ($lfBig -lt 1000) { Check "$lfId [$lfTheme]: FAKESERVER_BIG_LIBRARY is set (at least 1,000)" $false "it is '$($env:FAKESERVER_BIG_LIBRARY)'"; return }
+if ($lfBig -lt 1000) { Check "$lfId [$lfTheme]: the library's size is set (FAKESERVER_BIG_LIBRARY, FAKESERVER_BIG_SHOWS or LF_TITLES; at least 1,000)" $false "it is '$lfBig'"; return }
 Start-Sleep -Seconds 3   # (Home's own work settles)
 [GC]::Collect()
 $lfStart = Get-Epoch
 [LfProbe]::Start($script:hwnd, [int]$script:ui.Id, $lfEvery)
 try {
-    Open-Library 'Archive'
+    Open-Library $lfLibrary
     # the reader's own line once the last page is in (read from the log file: nothing asked of the window)
-    $lfDone = Wait-Until { Lf-LogLines $lfStart | Where-Object { $_ -match 'Library Archive: (\d+) titles in (\d+) requests' } | Select-Object -Last 1 } -Seconds $lfSeconds -PollMs 500
+    $lfDone = Wait-Until { Lf-LogLines $lfStart | Where-Object { $_ -match $lfDoneLine } | Select-Object -Last 1 } -Seconds $lfSeconds -PollMs 500
     Start-Sleep -Seconds 3
 }
 finally { [LfProbe]::Stop() }
 $lfTook = [Math]::Round((Get-Epoch) - $lfStart, 1)
-$lfTitles = if ("$lfDone" -match 'Library Archive: (\d+) titles in (\d+) requests') { [int]$Matches[1] } else { 0 }
+$lfTitles = if ("$lfDone" -match $lfDoneLine) { [int]$Matches[1] } else { 0 }
 $lfRequests = if ($lfTitles) { [int]$Matches[2] } else { 0 }
 $lfFreezes = @(Lf-LogLines $lfStart | Where-Object { $_ -match '\[freeze\] (a hitch|the window didn.t answer)' })
 # the first screen: up to LF_SETTLE_MS after the first card was made (the app's own line); the load: every hold that began after it
@@ -146,13 +151,13 @@ $lfSummary = [ordered]@{
     ws_mb_per_1000 = $lfPerK; ws_peak_mb_per_1000 = $lfPeakPerK
     freeze_lines = @($lfFreezes | ForEach-Object { if ($_.Length -gt 400) { $_.Substring(0, 400) } else { $_ } })
 }
-[IO.File]::WriteAllText((Join-Path $Out "libflow-$($lfTheme.ToLowerInvariant())-$lfBig.json"), (ConvertTo-Json -InputObject $lfSummary -Depth 4), [Text.UTF8Encoding]::new($false))
-[IO.File]::WriteAllLines((Join-Path $Out "libflow-$($lfTheme.ToLowerInvariant())-$lfBig-memory.csv"), [string[]]@('seconds;working_set_mb;private_mb') + [string[]][LfProbe]::Memory)
+[IO.File]::WriteAllText((Join-Path $Out "libflow-$lfTag-$($lfTheme.ToLowerInvariant())-$lfBig.json"), (ConvertTo-Json -InputObject $lfSummary -Depth 4), [Text.UTF8Encoding]::new($false))
+[IO.File]::WriteAllLines((Join-Path $Out "libflow-$lfTag-$($lfTheme.ToLowerInvariant())-$lfBig-memory.csv"), [string[]]@('seconds;working_set_mb;private_mb') + [string[]][LfProbe]::Memory)
 $lfDetail = "{0:N0} titles in {1} requests, {2} s; while it loaded the window held {15} ms at most ({16} holds over 100 ms; [freeze] lines {17}); the first screen {18} ms; in all {3} ms at most (mean {4} ms over {5} looks; {6} over 100 ms, {7} over 200 ms; top: {8}); working set {9} to {10} MB (peak {11}): {12} MB per 1,000 titles (peak {13}); [freeze] lines in all {14}" -f `
     $lfTitles, $lfRequests, $lfTook, $lfSummary.max_hold_ms, $lfMean, $lfSummary.samples, $lfSummary.over_100, $lfSummary.over_200, (($lfHolds | Select-Object -First 8) -join ','), $lfWsStart, $lfWsEnd, $lfWsPeak, $lfPerK, $lfPeakPerK, $lfFreezes.Count, `
     $lfLoadMax, @($lfLoadHolds).Count, $lfLoadFreezes.Count, $lfFirstMax
 Say "$lfId [$lfTheme]: $lfDetail"
-Check "$lfId [$lfTheme]: every page of the Archive came in ($('{0:N0}' -f $lfBig) titles)" ($lfTitles -ge $lfBig) "$lfDone"
+Check "$lfId [$lfTheme]: every page of the $lfLibrary came in ($('{0:N0}' -f $lfBig) titles)" ($lfTitles -ge $lfBig) "$lfDone"
 Check "$lfId [$lfTheme]: while a library of $('{0:N0}' -f $lfBig) loads, the window never holds over $lfMaxMs ms" ($lfTitles -ge $lfBig -and [bool]$lfFirstLine -and $lfLoadMax -le $lfMaxMs -and $lfLoadFreezes.Count -eq 0) $lfDetail
 Check "$lfId [$lfTheme]: its first screen holds the window at most $lfFirstMs ms" ([bool]$lfFirstLine -and $lfFirstMax -le $lfFirstMs -and -not @($lfFreezes | Where-Object { $_ -match 'didn.t answer' }).Count) $lfDetail
 # 1.4.1/1.7.5's promises, kept: right after the last page the poster with the keyboard (the first, given it as the library opened)
@@ -169,4 +174,27 @@ $lfKey = Wait-Until {
 Check "$lfId [$lfTheme]: after the last page the poster with the keyboard says its place of every title" ([bool]$lfKey -and $lfKey.Pos -eq 1) $(if ($lfKey) { "'$($lfKey.Name)': $($lfKey.Pos) of $($lfKey.Size)" } else { "no poster with the keyboard says of $lfTitles" })
 if ($lfMbPerK -gt 0) {
     Check "$lfId [$lfTheme]: the working set grows at most $lfMbPerK MB per 1,000 titles while it loads" ($null -ne $lfPerK -and $lfPerK -le $lfMbPerK -and $lfPeakPerK -le 2 * $lfMbPerK) $lfDetail
+}
+# Nixie 1.14.4 (LF_DRAWN=1, Editorial): what the window drew, from the app's own "[perf] library drawn" lines (each says what came since the
+# lines before: rows prepared, posters made, posters given a title, pictures asked). In 1.14.3 every page of a Silo library whose titles
+# begin with punctuation ('Til Death: among the T titles in Silo's order, among the numbers and signs in Nixie's) re-flowed the grid from its
+# first title and made the rows in view anew (10 rows, 160 posters, 320 pictures a page), and each poster asked for two pictures.
+#   - after the first screen no page made a row anew (the lines whose time since the lines before lies wholly in the load);
+#   - each poster given a title asked for one picture at most (all the lines).
+if ($env:LF_DRAWN -eq '1') {
+    $lfDrawn = @(Lf-LogLines $lfStart | ForEach-Object {
+            if ($_ -match '\[perf\] library drawn since the lines before: rows prepared (\d+), cleared (\d+); posters made (\d+), given a title (\d+); pictures asked (\d+)') {
+                [pscustomobject]@{ At = (Lf-At $_); Prepared = [int]$Matches[1]; Made = [int]$Matches[3]; Applied = [int]$Matches[4]; Asked = [int]$Matches[5] }
+            }
+        } | Sort-Object At)
+    $lfLaterRows = 0; $lfLaterPosters = 0; $lfLaterLines = 0
+    for ($i = 1; $i -lt $lfDrawn.Count; $i++) {
+        if ($lfDrawn[$i - 1].At -ge $lfLoadFrom) { $lfLaterLines++; $lfLaterRows += $lfDrawn[$i].Prepared; $lfLaterPosters += $lfDrawn[$i].Made }
+    }
+    $lfApplied = [int](@($lfDrawn | ForEach-Object { $_.Applied }) + 0 | Measure-Object -Sum).Sum
+    $lfAsked = [int](@($lfDrawn | ForEach-Object { $_.Asked }) + 0 | Measure-Object -Sum).Sum
+    $lfDrawnDetail = "{0} [perf] library drawn lines; in the load ({1} of them): rows prepared {2}, posters made {3}; in all: posters given a title {4}, pictures asked {5}" -f $lfDrawn.Count, $lfLaterLines, $lfLaterRows, $lfLaterPosters, $lfApplied, $lfAsked
+    Say "$lfId [$lfTheme]: $lfDrawnDetail"
+    Check "$lfId [$lfTheme]: after the first screen no page made the rows in view anew" ($lfLaterLines -gt 0 -and $lfLaterRows -eq 0) $lfDrawnDetail
+    Check "$lfId [$lfTheme]: each poster given a title asked for one picture at most" ($lfApplied -gt 0 -and $lfAsked -le $lfApplied) $lfDrawnDetail
 }

@@ -62,6 +62,7 @@ internal static class SiloPictures
 			bitmap.DecodePixelWidth = decodeWidth;
 		}
 
+		Interlocked.Increment(ref DrawCounters.PicturesAsked); // 1.14.4 (rule 10)
 		var made = new Made(uri);
 		s_sources.AddOrUpdate(bitmap, made);
 		_ = Fill(bitmap, made, keeper);
@@ -129,6 +130,8 @@ internal static class SiloPictures
 				using var stream = new MemoryStream(bytes, writable: false).AsRandomAccessStream();
 				await bitmap.SetSourceAsync(stream);
 				made.State = Filling.Shown;
+				Interlocked.Increment(ref DrawCounters.PicturesFilled); // 1.14.4 (rule 10)
+				Interlocked.Add(ref DrawCounters.PictureBytes, bytes.Length);
 			}
 			catch (Exception)
 			{

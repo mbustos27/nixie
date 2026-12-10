@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.14.4
+
+A big Silo library no longer stutters while it loads in Editorial.
+
+- **No more pause after each batch of titles.** On a Silo server with thousands of shows, Editorial still stopped for
+  about half a second each time another 1,000 titles came in. Titles that begin with punctuation, like 'Til Death or
+  "Weird Al" Yankovic, were placed at the very top of the grid, so every batch redrew the rows you were looking at. They
+  now sit under their first letter, where Silo itself puts them, and each batch only adds rows at the end. Memory also
+  climbs about half as fast while the library loads.
+- **Posters load their picture once.** Each poster in Editorial loaded its picture twice when it first appeared. Now it
+  loads it once, at the size it's shown.
+
 ## 1.14.3
 
 A big library stays smooth while it loads, and Drive-in's whole scene takes your accent color.

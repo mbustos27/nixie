@@ -1046,7 +1046,14 @@ public static class SiloCatalogMap
 		_ => (true, null),
 	};
 
-	/// <summary>The sort name Silo files a title under when it names none: the title without a leading "The", "A" or "An".</summary>
+	/// <summary>
+	/// The sort name Silo files a title under when it names none: the title without a leading "The", "A" or "An". Nixie 1.14.4: and without
+	/// the punctuation and signs it begins with ('Til Death, "Weird Al", (500) Days, .hack, ¡Ay!, ...And, #1): Silo sorts its titles in
+	/// its database's collation (Postgres on glibc's en_US.UTF-8, the QA server's, 2026-12-10), which passes over punctuation, so '"Weird Al"'
+	/// comes among the W titles. Nixie filed them first, among the numbers and signs: every page of a big library had some, each went in at
+	/// the grid's start, and the rows in view were made anew after every page (an owner's 12,500 shows held the window 278 to 565 ms a page).
+	/// A title of signs alone keeps them.
+	/// </summary>
 	public static string SortNameOf(string title)
 	{
 		var t = title.Trim();
@@ -1054,11 +1061,20 @@ public static class SiloCatalogMap
 		{
 			if (t.Length > article.Length && t.StartsWith(article, StringComparison.OrdinalIgnoreCase))
 			{
-				return t[article.Length..].TrimStart();
+				t = t[article.Length..].TrimStart();
+				break;
 			}
 		}
 
-		return t;
+		// 1.14.4: then the punctuation (Silo moves a leading article only, "Matrix, The": 'The Office' stays among the T titles, The 'Burbs
+		// goes among the B)
+		var lead = 0;
+		while (lead < t.Length && !char.IsLetterOrDigit(t, lead))
+		{
+			lead++;
+		}
+
+		return lead > 0 && lead < t.Length ? t[lead..] : t;
 	}
 
 	private static IEnumerable<string> Studios(JsonElement e, BaseItemDto_Type type)
