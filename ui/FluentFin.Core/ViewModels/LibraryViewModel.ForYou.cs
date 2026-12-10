@@ -73,6 +73,7 @@ public partial class LibraryViewModel
 		}
 
 		var kind = LibraryModes.KindOf(library);
+		var resuming = ResumePointsAsync(cancellationToken); // 1.14.1 (BH-1141-m3): read beside the index's titles
 		var (titles, leftOut) = await Task.Run(() => (ForYouBuild.GenreTitles(snapshot, id, kind, genre.Genre), NotInterestedTitles.LeftOut(snapshot)), cancellationToken);
 		_genreLeftOut = leftOut;
 		if (titles is null)
@@ -81,11 +82,35 @@ public partial class LibraryViewModel
 			return null;
 		}
 
+		// 1.14.1 (BH-1141-m3): the titles under way show how far in they are; the page waits at most GenreResumeWait more for them (a server slow
+		// to answer leaves the bars off, never the page)
+		var resume = await Task.WhenAny(resuming, Task.Delay(GenreResumeWait, cancellationToken)) == resuming ? await resuming : null;
+
 		// the cards made behind the window too (19,000 of a genre at real scale)
-		var cards = await Task.Run(() => titles.Select(x => BaseItemViewModel.FromDto(ForYouBuild.GridDto(x))).ToList(), cancellationToken);
+		var cards = await Task.Run(() => titles.Select(x => BaseItemViewModel.FromDto(ForYouBuild.GridDto(x, resume))).ToList(), cancellationToken);
 		_logger?.LogInformation("[library] {Genre} in {Library}: {Count} titles from the library index on this PC in {Ms} ms", genre.Genre, CollectionNames.DisplayView(library),
 			cards.Count, watch.ElapsedMilliseconds);
 		return cards;
+	}
+
+	/// <summary>1.14.1 (BH-1141-m3): how much longer than its titles a genre page waits for the resume list (then its cards show no bars).</summary>
+	internal TimeSpan GenreResumeWait { get; set; } = TimeSpan.FromSeconds(1.5);
+
+	/// <summary>
+	/// 1.14.1 (BH-1141-m3): the user's titles under way, by id (the server's resume list: Continue watching's See all read, one page for most;
+	/// a server whose rows are read whole, Silo, its Continue watching row), for a genre page's cards. Null when it couldn't be read.
+	/// </summary>
+	private async Task<IReadOnlyDictionary<Guid, UserItemDataDto>?> ResumePointsAsync(CancellationToken cancellationToken)
+	{
+		try
+		{
+			var items = await JellyfinClient.GetContinueWatchingAll(cancellationToken) ?? (await JellyfinClient.GetContinueWatching())?.Items;
+			return items?.Where(x => x?.Id is not null && x.UserData is not null).GroupBy(x => x.Id!.Value).ToDictionary(g => g.Key, g => g.First().UserData!);
+		}
+		catch (Exception ex) when (ex is not OutOfMemoryException)
+		{
+			return null; // the bars are left off
+		}
 	}
 
 	// a genre page opened anew: its genre's unwatched titles, the newest first (as the user left it on Back and R: its place)

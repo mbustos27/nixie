@@ -284,11 +284,16 @@ public sealed class LibraryForYouTests : IDisposable
 	private sealed record Opened(LibraryViewModel Vm, Mock<IJellyfinClient> Client, FakeIndex Index);
 
 	private static async Task<Opened> Open(ILocalSettingsService settings, Guid user, object parameter, FakeIndex index, IReadOnlyList<BaseItemDto>? items = null, bool reloaded = false,
-		bool laterPagesWait = false)
+		bool laterPagesWait = false, IReadOnlyList<BaseItemDto>? resume = null, TimeSpan? resumeWait = null)
 	{
 		var client = new Mock<IJellyfinClient>();
 		client.SetupGet(x => x.UserId).Returns(user);
 		client.SetupLibrary(items ?? Cards(Small()));
+		if (resume is not null)
+		{
+			client.Setup(x => x.GetContinueWatchingAll(It.IsAny<CancellationToken>())).ReturnsAsync(resume); // 1.14.1 (BH-1141-m3)
+		}
+
 		if (laterPagesWait)
 		{
 			// as a server answers: the pages after the first come later (a mock's answer at once reads every page before the first shows)
@@ -304,6 +309,7 @@ public sealed class LibraryForYouTests : IDisposable
 				});
 		}
 		var vm = new LibraryViewModel(client.Object, settings) { ReloadedInPlace = () => reloaded };
+		vm.GenreResumeWait = resumeWait ?? vm.GenreResumeWait;
 		vm.ForYouIndexSource = index;
 		vm.ForYouTime = new FixedTime(Now);
 		await vm.OnNavigatedTo(parameter);
@@ -733,6 +739,50 @@ public sealed class LibraryForYouTests : IDisposable
 		Assert.Contains(vm.Facets.Single(f => f.Group == FilterGroup.Years).Options, o => o.Value == "1940");
 		vm.Filter.Years.Add("1940");
 		Assert.Equal(9, vm.Items.Count); // 1940, 1970, ... every 30th of the 250
+	}
+
+	/// <summary>
+	/// Nixie 1.14.1 (BH-1141-m3): a genre page's cards are made from the index, which keeps no position: a half-watched film had no bar and no
+	/// "n% watched" though the library's grid showed both. The server's resume list, read beside the index's titles, gives them.
+	/// </summary>
+	[Fact]
+	public async Task TheGenrePage_ATitleUnderWay_ShowsHowFarInItIs_AsTheLibrarysGridDoes()
+	{
+		var titles = Small();
+		var underWay = titles.Single(x => x.Name == "Comedy New");
+		var resume = new BaseItemDto
+		{
+			Id = underWay.Id, Name = underWay.Name, Type = BaseItemDto_Type.Movie,
+			UserData = new UserItemDataDto { PlaybackPositionTicks = 30_000_000_000, PlayedPercentage = 45, LastPlayedDate = Now.AddHours(-2) },
+		};
+		var episode = new BaseItemDto { Id = Guid.NewGuid(), Type = BaseItemDto_Type.Episode, UserData = new UserItemDataDto { PlayedPercentage = 10 } };
+
+		var vm = (await Open(Start(), Guid.NewGuid(), new LibraryGenre(Movies, "Comedy"), new FakeIndex(Index(titles)), Cards(titles), resume: [resume, episode])).Vm;
+
+		var card = vm.Items.Single(x => x.Id == underWay.Id);
+		Assert.Equal(45, card.Dto.UserData!.PlayedPercentage);
+		Assert.Equal(30_000_000_000, card.Dto.UserData.PlaybackPositionTicks);
+		Assert.Contains("45% watched", ItemLabels.CardName(card)); // what Narrator reads, as the bar shows
+		Assert.All(vm.Items.Where(x => x.Id != underWay.Id), x => Assert.Null(x.Dto.UserData!.PlayedPercentage));
+	}
+
+	/// <summary>Nixie 1.14.1 (BH-1141-m3): a resume list slower than the page's wait leaves the bars off, never the page.</summary>
+	[Fact]
+	public async Task TheGenrePage_AResumeListThatDoesntCome_LeavesTheBarsOff_NotThePage()
+	{
+		var titles = Small();
+		var never = new TaskCompletionSource<IReadOnlyList<BaseItemDto>?>();
+		var client = new Mock<IJellyfinClient>();
+		client.SetupGet(x => x.UserId).Returns(Guid.NewGuid());
+		client.SetupLibrary(Cards(titles));
+		client.Setup(x => x.GetContinueWatchingAll(It.IsAny<CancellationToken>())).Returns(never.Task);
+		var vm = new LibraryViewModel(client.Object, Start()) { ForYouIndexSource = new FakeIndex(Index(titles)), ForYouTime = new FixedTime(Now), GenreResumeWait = TimeSpan.FromMilliseconds(50) };
+
+		await vm.OnNavigatedTo(new LibraryGenre(Movies, "Comedy")).WaitAsync(TimeSpan.FromSeconds(10));
+
+		Assert.Equal(LoadStatus.Loaded, vm.State.Status);
+		Assert.Equal(["Comedy No Poster", "Comedy New", "Comedy Old"], vm.Items.Select(x => x.Name));
+		Assert.All(vm.Items, x => Assert.Null(x.Dto.UserData!.PlayedPercentage));
 	}
 
 	// with no index of the library on this PC yet, the page reads the server's pages (as 1.13 did) and says so in the log

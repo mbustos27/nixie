@@ -20,6 +20,8 @@ Fixes for 1.14.0.
 - **New films' and New shows' See all lists them all.** With two or more film libraries, See all showed at most 16 new
   films from each; with one, it opened the library in whatever order you had left it. Now See all opens with the
   row's titles at once and then lists every new film (or show) of your libraries, newest first, up to 1,000.
+- **Genre pages show how far in you are.** A film you had stopped part-way through showed no progress bar and no
+  "45% watched" on a genre page from For you, though the library showed both. Now its card shows them too.
 
 ## 1.14.0
 

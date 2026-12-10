@@ -244,8 +244,10 @@ public static class ForYouBuild
 	/// <summary>
 	/// 1.14 (the review's Major 1): a genre page's card record for a title of the index: <see cref="IndexEntry.ToDto"/> and what the grid's
 	/// sorts and filters read (when it was added and released, the critics' rating, the plays, the countries and the tags the index keeps).
+	/// 1.14.1 (BH-1141-m3): a title under way (<paramref name="resume"/>, the server's resume list by id) shows how far in it is (its bar, its
+	/// "n% watched"), as the library's grid does: the index keeps no position.
 	/// </summary>
-	public static BaseItemDto GridDto(IndexEntry entry)
+	public static BaseItemDto GridDto(IndexEntry entry, IReadOnlyDictionary<Guid, UserItemDataDto>? resume = null)
 	{
 		var dto = entry.ToDto();
 		dto.DateCreated = entry.Added;
@@ -257,6 +259,12 @@ public static class ForYouBuild
 		{
 			data.PlayCount = entry.PlayCount;
 			data.LastPlayedDate = entry.LastPlayed;
+			if (resume is not null && resume.TryGetValue(entry.Id, out var underWay))
+			{
+				data.PlaybackPositionTicks = underWay.PlaybackPositionTicks;
+				data.PlayedPercentage = underWay.PlayedPercentage;
+				data.LastPlayedDate = underWay.LastPlayedDate ?? data.LastPlayedDate;
+			}
 		}
 
 		return dto;
