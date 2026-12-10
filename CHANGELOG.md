@@ -2,8 +2,12 @@
 
 ## 1.13.1
 
-- **Silo:** a server collection whose titles live in other libraries (a streaming service's list of films and shows) no
-  longer opens empty, and an empty collection says "titles" unless it holds only films or only shows.
+A hotfix: collections on a Silo server open with their titles again.
+
+- **A Silo collection whose titles are in other libraries opens with them.** Silo lists a collection under one library,
+  but its titles can come from others: a streaming service's list of films and shows, for example. Nixie asked Silo
+  only for the titles in the library the collection was listed under, so many collections opened empty. Now every
+  collection shows all its titles. An empty collection now says "titles" unless it holds only films or only shows.
 
 ## 1.13.0
 
