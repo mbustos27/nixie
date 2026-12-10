@@ -650,6 +650,31 @@ public sealed class SiloUsedMoreTests : IDisposable
 		Assert.False((await _client.GetAudioPrefAsync(ItemId("series-tvdb-4"))).Read);
 	}
 
+	[Fact]
+	public async Task AudioPref_APlaysEarlyRead_IsTheOneTheBackendsAskJoins()
+	{
+		// Nixie 1.14 (1.13's known issue: every Silo episode start waited for it): MpvQueue begins the read as the play goes out, and
+		// get_audio_pref, asked once the episode is read, joins it: one read, begun earlier. A call that timed out leaves it to finish
+		var show = ItemId("series-tvdb-2");
+		Answers(new() { ["GET /api/v2/audio-prefs/series-tvdb-2"] = new(200, """{"audio_language":"ja","audio_track_index":1}""") });
+		var hold = new TaskCompletionSource();
+		_silo.Hold = hold.Task;
+		var early = _client.GetAudioPrefAsync(show);
+		using var gaveUp = new CancellationTokenSource();
+		var timedOut = _client.GetAudioPrefAsync(show, gaveUp.Token);
+		var backendsAsk = _client.GetAudioPrefAsync(show);
+		gaveUp.Cancel();
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => timedOut.WaitAsync(TimeSpan.FromSeconds(5))); // a TimeoutException: the ask waited on
+
+		hold.SetResult();
+		Assert.Equal("ja", (await early.WaitAsync(TimeSpan.FromSeconds(5))).Pref!.Language);
+		Assert.Equal("ja", (await backendsAsk.WaitAsync(TimeSpan.FromSeconds(5))).Pref!.Language);
+		Assert.Single(_silo.Paths, x => x.StartsWith("GET /api/v2/audio-prefs/", StringComparison.Ordinal));
+		_silo.Hold = null;
+		Assert.Equal("ja", (await _client.GetAudioPrefAsync(show)).Pref!.Language); // kept: still one read
+		Assert.Single(_silo.Paths, x => x.StartsWith("GET /api/v2/audio-prefs/", StringComparison.Ordinal));
+	}
+
 	private static (BridgeServerDispatcher Dispatcher, Mock<ISiloAudioPrefs> Prefs) AudioDispatcher()
 	{
 		var client = new Mock<IJellyfinClient>();

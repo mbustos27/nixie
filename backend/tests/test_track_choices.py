@@ -903,6 +903,56 @@ class SiloAudioBridgeTest(tbs.SiloBridgeCase):
                 self.assertEqual(ui.ops(), ["get_audio_pref"])
                 self.assertEqual(video.aid, _index(streams, "Audio", "eng"))
 
+    def test_one_audio_track_asks_nothing_but_unknown_streams_do(self):
+        # 1.14 (1.13's known issue: every Silo episode start waited for it):
+        # one audio track or none leaves nothing to choose
+        for audio, asked in ((("eng",), []), ((), []),
+                             (None, ["get_audio_pref"])):
+            with self.subTest(audio=audio):
+                client, ui, _ = tbs.forwarder({"get_audio_pref": None})
+                video = TrackVideo(EP1, [] if audio is None
+                                   else _streams(audio=audio))
+                video.client = client
+                self.bridge._apply_kept(video)
+                self.assertEqual(ui.ops(), asked)
+
+    def test_the_wait_is_whats_left_since_the_play_arrived(self):
+        # 1.14: the UI began reading it when it sent the play; a start
+        # that came late waits only what is left of the 3 s, at least the
+        # least (a round trip for the UI's answer)
+        for ago, least, most in ((2.4, 0.4, 1.2), (60.0, 0.2, 0.9)):
+            with self.subTest(ago=ago):
+                video, ui = self.video({})  # Silo never answers
+                self.bridge._local.play_arrived = time.monotonic() - ago
+                try:
+                    began = time.monotonic()
+                    self.bridge._apply_kept(video)
+                    waited = time.monotonic() - began
+                finally:
+                    self.bridge._local.play_arrived = None
+                self.assertEqual(ui.ops(), ["get_audio_pref"])
+                self.assertGreater(waited, least)
+                self.assertLess(waited, most, "waited the whole 3 s")
+
+    def test_a_plays_start_counts_the_wait_from_the_plays_arrival(self):
+        # 1.14: the play worker's start knows when its play arrived, and
+        # forgets it after (a later next or restart asks nothing anyway)
+        seen, original = [], self.runtime.start_playback
+
+        def start_playback(client, user_id, request):
+            seen.append(getattr(self.bridge._local, "play_arrived", None))
+            return original(client, user_id, request)
+        self.runtime.start_playback = start_playback
+        before = time.monotonic()
+        self.assertTrue(self.send("play", {"itemIds": [EP1]})["ok"])
+        sent = time.monotonic()
+        time.sleep(0.1)  # the start runs later than the play arrived
+        self.run_plays()
+        self.assertEqual(len(seen), 1)
+        self.assertIsNotNone(seen[0])
+        self.assertTrue(before <= seen[0] <= sent, (before, seen[0], sent))
+        self.assertIsNone(getattr(self.bridge._local, "play_arrived", None))
+
     def test_a_film_or_an_explicit_pick_asks_nothing(self):
         for kw in ({"series": None}, {"explicit": True, "aid": 1, "sid": -1}):
             with self.subTest(kw=kw):

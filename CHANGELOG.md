@@ -16,6 +16,9 @@
 - **Not interested stays gone in See all.** A title you mark Not interested on a Silo row's See all, or on More like
   this's See all, no longer comes back when you go Back to the grid. More like this's See all on Silo also leaves out
   what you marked Not interested on Silo itself, and fills its place with other titles.
+- **Silo episodes start sooner.** An episode on Silo no longer waits up to 3 seconds for Silo to say which audio you
+  keep for the show before it starts. Nixie asks as soon as you press Play, waits only for what's left of those
+  3 seconds, and doesn't ask at all when the episode has one audio track.
 
 ## 1.13.0
 

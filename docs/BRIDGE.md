@@ -266,7 +266,12 @@ Command details:
   devices (Silo's `audio-prefs`; §7's `get_audio_pref` and `set_audio_pref`). Per show only: the
   subtitles, and any library-wide language, stay on this PC.
   - **Reading it.** The first item of a `play` that is an episode, while `remember_audio_track` is on,
-    asks `get_audio_pref` for its show (`timeoutMs` 3000) before the kept choices are applied. Its
+    asks `get_audio_pref` for its show before the kept choices are applied, and waits for what is left
+    of 3 s since the `play` arrived, at least 0.25 s (1.14; before, 3 s from the ask). Nothing is asked
+    when the item's media source lists one audio stream or none (nothing to choose); a source that
+    lists no streams at all is asked for. The UI begins reading the show's audio as it sends the
+    `play` (an episode, a season or a show, without both track indices) and answers the ask from that
+    read, or from what it kept, so the start mostly waits for none of it (1.14). Its
     answer is matched as a kept audio is: the `trackSignature`'s language (else `audioLanguage`), its
     title and codec, and `audioTrackIndex` as the position among the item's audio streams. A language
     matches in any of its forms: "ja", "jpn" and "ja-JP" are one, "pt-BR" and "por" are one (Silo keeps

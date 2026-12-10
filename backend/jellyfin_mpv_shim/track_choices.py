@@ -600,8 +600,24 @@ def _remembers():
 
 # -- 1.13 silo2 (#3): a show's audio kept on Silo too -----------------------
 
-#: How long a play's first item waits for Silo's kept audio of its show (s).
+#: How long a play's first item waits for Silo's kept audio of its show (s),
+#: counted from the ``play``'s arrival (1.14).
 SILO_AUDIO_WAIT = 3.0
+
+#: 1.14: the least a play waits for it, however late its start: the UI's
+#: answer of a read it began with the play is a round trip.
+SILO_AUDIO_LEAST = 0.25
+
+
+def audio_count(source):
+    """1.14: how many audio streams a media source lists; None when it lists
+    no streams at all (not known before the negotiation)."""
+    streams = (source or {}).get("MediaStreams") if isinstance(
+        source, dict) else None
+    if not isinstance(streams, list) or not streams:
+        return None
+    return sum(1 for s in streams
+               if isinstance(s, dict) and s.get("Type") == "Audio")
 
 
 def remembers_audio():

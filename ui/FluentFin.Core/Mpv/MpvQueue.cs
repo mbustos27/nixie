@@ -1,4 +1,5 @@
 using FluentFin.Core.Contracts.Services;
+using FluentFin.Core.Services;
 using Jellyfin.Sdk.Generated.Models;
 
 namespace FluentFin.Core.Mpv;
@@ -29,6 +30,7 @@ public static class MpvQueue
 	/// <exception cref="MpvQueueException">A request failed.</exception>
 	public static async Task<MpvQueueStart?> StartAsync(IJellyfinClient client, BaseItemDto item, PlaybackSelection? selection, bool fromBeginning = false)
 	{
+		ReadShowsAudioSoon(client, item, selection); // Nixie 1.14
 		if (item is { Id: { } id, Type: BaseItemDto_Type.Episode, SeriesId: { } series })
 		{
 			// the list is asked for first, so its request runs beside the item's
@@ -52,6 +54,40 @@ public static class MpvQueue
 		}
 
 		return await BuildAsync(client, item, selection, fromBeginning) is { } request ? new MpvQueueStart(request, null) : null;
+	}
+
+	/// <summary>
+	/// Nixie 1.14 (1.13's known issue: every Silo episode start waited for it): on a native Silo sign-in, a show's play begins reading
+	/// the show's audio as Silo keeps it now, as the play goes out. The backend asks for it (<c>get_audio_pref</c>, docs/BRIDGE.md §4)
+	/// only once the episode is read, and joins this read then, so its start waits for what's left of it, if anything. Nothing on
+	/// Jellyfin, for a film, or with the page's own pick of both tracks (the backend asks nothing then). Never throws.
+	/// </summary>
+	private static void ReadShowsAudioSoon(IJellyfinClient client, BaseItemDto item, PlaybackSelection? selection)
+	{
+		var show = item.Type switch
+		{
+			BaseItemDto_Type.Series => item.Id,
+			BaseItemDto_Type.Episode or BaseItemDto_Type.Season => item.SeriesId,
+			_ => null,
+		};
+		if (show is not { } series || selection is { AudioStreamIndex: not null, SubtitleStreamIndex: not null } || SiloAudioPrefs.Of(client) is not { } prefs)
+		{
+			return;
+		}
+
+		_ = Observed(prefs, series);
+
+		static async Task Observed(ISiloAudioPrefs prefs, Guid series)
+		{
+			try
+			{
+				await prefs.GetAudioPrefAsync(series);
+			}
+			catch (Exception)
+			{
+				// the backend's own ask says what went wrong, and keeps to this PC's choice
+			}
+		}
 	}
 
 	/// <summary>Nixie 1.13 (start): the series' episodes with an id, in play order; null when they couldn't be read. Never throws.</summary>

@@ -46,40 +46,64 @@ public sealed partial class SiloClient : ISiloAudioPrefs
 	private readonly Lock _audioLock = new();
 	private readonly Dictionary<(string Key, Guid Series), (long At, SiloAudioPref? Pref)> _audioPrefs = [];
 
-	public async Task<(bool Read, SiloAudioPref? Pref)> GetAudioPrefAsync(Guid seriesId, CancellationToken cancellationToken = default)
+	// Nixie 1.14 (1.13's known issue: every Silo episode start waited for it): a show's read in flight. A play starts it as it goes out
+	// (MpvQueue.StartAsync), and the backend's get_audio_pref, asked once the episode is read, joins it: one read, begun earlier
+	private readonly Dictionary<(string Key, Guid Series), Task<(bool Read, SiloAudioPref? Pref)>> _audioReads = [];
+
+	public Task<(bool Read, SiloAudioPref? Pref)> GetAudioPrefAsync(Guid seriesId, CancellationToken cancellationToken = default)
 	{
 		if (HomeSession is not { } session || session.NativeId(seriesId, SiloIdKind.Item) is not { } contentId)
 		{
-			return (false, null);
+			return Task.FromResult((false, (SiloAudioPref?)null));
 		}
 
 		var key = (HomeKey, seriesId);
 		var now = Environment.TickCount64;
+		Task<(bool Read, SiloAudioPref? Pref)>? read;
 		lock (_audioLock)
 		{
 			if (_audioPrefs.TryGetValue(key, out var kept) && now - kept.At < (long)AudioPrefKept.TotalMilliseconds)
 			{
-				return (true, kept.Pref);
+				return Task.FromResult((true, kept.Pref));
+			}
+
+			if (!_audioReads.TryGetValue(key, out read))
+			{
+				read = _audioReads[key] = ReadAudioPrefAsync(session, key, contentId, now);
 			}
 		}
 
+		// a caller that stops waiting (the backend's call timed out) leaves the read to finish and be kept, for the next ask
+		return read.WaitAsync(cancellationToken);
+	}
+
+	private async Task<(bool Read, SiloAudioPref? Pref)> ReadAudioPrefAsync(ISiloHomeSession session, (string, Guid) key, string contentId, long now)
+	{
+		await Task.Yield(); // begun under the lock: its work runs once that is let go
 		try
 		{
 			// optional: a play's start doesn't wait out a pause for it (the backend then keeps to this PC's choice)
-			using var doc = await AskAsync(session, HttpMethod.Get, $"/api/v2/audio-prefs/{HomeJson.E(contentId)}", null, repeatable: true, cancellationToken, optional: true);
+			using var doc = await AskAsync(session, HttpMethod.Get, $"/api/v2/audio-prefs/{HomeJson.E(contentId)}", null, repeatable: true, CancellationToken.None, optional: true);
 			var pref = PrefOf(doc.RootElement);
 			Keep(key, now, pref);
 			return (true, pref);
 		}
-		catch (SiloException ex) when (ex.Status == 404 && !cancellationToken.IsCancellationRequested)
+		catch (SiloException ex) when (ex.Status == 404)
 		{
 			Keep(key, now, null); // none kept for the show
 			return (true, null);
 		}
-		catch (Exception ex) when (ex is SiloException or JsonException && !cancellationToken.IsCancellationRequested)
+		catch (Exception ex) when (ex is SiloException or JsonException)
 		{
 			HomeFailed("a show's audio choice", ex);
 			return (false, null);
+		}
+		finally
+		{
+			lock (_audioLock)
+			{
+				_audioReads.Remove(key);
+			}
 		}
 	}
 

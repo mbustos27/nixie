@@ -1,5 +1,6 @@
 using FluentFin.Core.Contracts.Services;
 using FluentFin.Core.Mpv;
+using FluentFin.Core.Services;
 using Jellyfin.Sdk.Generated.Models;
 using Moq;
 
@@ -259,7 +260,30 @@ public sealed class MpvQueueTests
 		Assert.Equal(2, (await start.Rest!).Index);
 	}
 
-	public static TheoryData<string> RestFailures => ["no answer", "a failure", "not in the list", "no episodes"];
+	[Theory]
+	[InlineData(null, null, true)]
+	[InlineData(1, null, true)] // one index: not the page's own pick of both tracks
+	[InlineData(1, 2, false)] // both: the backend asks nothing
+	public async Task OnSilo_AShowsPlay_BeginsReadingItsAudio_AsItGoesOut(int? audio, int? subtitle, bool read)
+	{
+		// Nixie 1.14 (1.13's known issue: every Silo episode start waited for it): the backend's get_audio_pref, asked once the
+		// episode is read, joins this read, begun before the episode is even looked up
+		var asked = new List<Guid>();
+		_client.As<ISiloAudioPrefs>().Setup(x => x.GetAudioPrefAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+			.Callback((Guid series, CancellationToken _) => asked.Add(series)).ReturnsAsync((true, (SiloAudioPref?)null));
+		var item = new TaskCompletionSource<BaseItemDto?>();
+		_client.Setup(x => x.GetItem(_episodes[1].Id!.Value)).Returns(item.Task);
+		ServeEpisodes();
+
+		var start = MpvQueue.StartAsync(_client.Object, PageEpisode(1), audio is null && subtitle is null ? null : new PlaybackSelection(audio, subtitle));
+
+		Assert.Equal(read ? [_seriesId] : [], asked); // the episode still being looked up
+		item.SetResult(_episodes[1]);
+		Assert.NotNull(await start.WaitAsync(TimeSpan.FromSeconds(5)));
+		Assert.Equal(read ? 1 : 0, asked.Count); // once
+	}
+
+	public static TheoryData<string> RestFailures =>["no answer", "a failure", "not in the list", "no episodes"];
 
 	[Theory]
 	[MemberData(nameof(RestFailures))]

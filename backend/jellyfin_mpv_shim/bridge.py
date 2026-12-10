@@ -3078,6 +3078,7 @@ class Bridge:
         # 1.12.3 play: a viewing of its own: the reopens count from none
         playback_stalls.WATCH.new_viewing()
         pending = self.pending
+        arrived = time.monotonic()  # 1.14: Silo's kept audio waits from here
 
         def run():
             item_id = request["itemIds"][request["startIndex"]]
@@ -3085,6 +3086,7 @@ class Bridge:
             # also records there which video this play started, for the
             # transport queued behind it (`_transport`).
             self._local.replacing = pending
+            self._local.play_arrived = arrived  # 1.14 (`_silo_audio`)
             began = time.monotonic()
             try:
                 started = self.runtime.start_playback(client, user_id,
@@ -3112,6 +3114,7 @@ class Bridge:
                 # or no video at all, would hand it to whatever this thread
                 # starts next -- a next would report its item twice.
                 self._local.replacing = None
+                self._local.play_arrived = None
                 with self._state_lock:
                     if self.pending is pending:
                         self.pending = None
@@ -3770,7 +3773,15 @@ class Bridge:
         episode's first start (`track_choices.from_silo`); None on Jellyfin,
         for a film, with an explicit pick or ``remember_audio_track`` off,
         and when the call fails or times out (this PC's keep alone). Never
-        raises."""
+        raises.
+
+        1.14 (1.13's known issue: every Silo episode start waited for it
+        before mpv loaded): nothing is asked when the item lists one audio
+        stream or none (there is nothing to choose), and the wait is what is
+        left of `track_choices.SILO_AUDIO_WAIT` since the ``play`` arrived
+        (the UI starts reading the show's audio when it sends the play, so
+        the answer is mostly in by now), at least
+        `track_choices.SILO_AUDIO_LEAST`."""
         client = getattr(video, "client", None)
         if not bridge_silo.is_silo(client) or getattr(
                 video, "explicit_tracks", False) \
@@ -3780,8 +3791,24 @@ class Bridge:
             series = skip_rules.series_id(getattr(video, "item", None) or {})
             if not series or not track_choices.remembers_audio():
                 return None
-            pref = client.jellyfin.get_audio_pref(
-                series, timeout=track_choices.SILO_AUDIO_WAIT)
+            finder = getattr(video, "source_for_track_rules", None)
+            audio = track_choices.audio_count(
+                finder() if finder is not None else None)
+            if audio is not None and audio <= 1:
+                log.info("Silo's kept audio of the show not asked: the item "
+                         "has %d audio track(s).", audio)
+                return None
+            arrived = getattr(self._local, "play_arrived", None)
+            began = time.monotonic()
+            wait = track_choices.SILO_AUDIO_WAIT if arrived is None else max(
+                track_choices.SILO_AUDIO_LEAST,
+                track_choices.SILO_AUDIO_WAIT - (began - arrived))
+            try:
+                pref = client.jellyfin.get_audio_pref(series, timeout=wait)
+            finally:
+                log.info("Silo's kept audio of the show: waited %d ms (at "
+                         "most %d).", (time.monotonic() - began) * 1000,
+                         wait * 1000)  # rule 10: durations only
         except Exception as error:
             log.info("Silo's kept audio of the show was not read (%s): this "
                      "PC's keep alone.", getattr(error, "bridge_call_code",
