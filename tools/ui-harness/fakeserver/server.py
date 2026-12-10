@@ -262,6 +262,15 @@ SILO_DEFAULTS = {
     # 1.12 (silo, B4): the profile's ratings (/api/v2/ratings, silonative.py): on | down (503 on every ratings route, as a Silo that
     # can't answer)
     "native_ratings": "on",
+    # 1.13 (silo2, silonative_more.py): Watch tonight, Popular and Recently added: on | off (404) | empty | down (503); the profile's Home
+    # layout: "" (the server's, silonative_seasonal) or a comma list of section_type[:media_scope][!] (! hidden), in order; the watch
+    # history: on | down (503 on the read) | refuse (403 on the remove); a show's kept audio: on | down; the household's title standings:
+    # available | disabled
+    "native_shelves": "on",
+    "native_sections": "",
+    "native_history": "on",
+    "native_audio_prefs": "on",
+    "native_allowances": "available",
     # 1.10 (silo, B3): Silo's markers on the silo-native profile (silonative.py): episodes | intro | none (the QA server's, no detection),
     # and who may write them: the account's role (user | admin: an admin may on the primary profile) and its permissions (marker_edit)
     "native_markers": "episodes",
@@ -1203,7 +1212,8 @@ class Server:
                                              "LibraryOptions": {}, "RefreshStatus": "Idle"} for v in lib.views])
                 if low == "/useritems/resume" or match(r"/users/" + ID + r"/items/resume"):
                     self.route = "resume"
-                    return self._json(200, lib.resume(int(self._one("limit", "12")), parent=self._one("parentid")))
+                    return self._json(200, lib.resume(int(self._one("limit", "12")), parent=self._one("parentid"),
+                                                      start=int(self._one("startindex", "0"))))   # 1.13 (F5): See all's pages
                 if low == "/items/latest" or match(r"/users/" + ID + r"/items/latest"):
                     self.route = "latest"
                     return self._json(200, lib.latest(self._one("parentid"), int(self._one("limit", "16"))))
@@ -1239,7 +1249,8 @@ class Server:
                 if low == "/shows/nextup":
                     self.route = "nextup"
                     return self._json(200, lib.next_up(int(self._one("limit", "24")), self._one("seriesid"),
-                                                       rewatching=str(self._one("enablerewatching", "")).lower() == "true"))
+                                                       rewatching=str(self._one("enablerewatching", "")).lower() == "true",
+                                                       start=int(self._one("startindex", "0"))))   # 1.13 (F5): See all's pages
                 mm = match(r"/shows/" + ID + r"/seasons")
                 if mm:
                     self.route = "seasons"

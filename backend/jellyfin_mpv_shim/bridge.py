@@ -99,6 +99,38 @@ IPC_FLOOR = 0.25
 #: long as an IPC reply is waited for (120 s on the external backend).
 REPORTED_WAIT = 1.0
 
+#: 1.13 start: how long the rest of a ``play`` with ``queueFollows`` is
+#: waited for (BRIDGE.md section 4, ``set_queue``): by a move made before it
+#: comes, and by the ``next`` event's ``queueFollows``. The UI sends one when
+#: its read of the episode list ends, whether it came or not.
+QUEUE_FOLLOW_WAIT = 20.0
+
+
+class _QueueFollow:
+    """1.13 start: the rest of one ``play``'s queue, still coming from the UI
+    (``queueFollows``; BRIDGE.md section 4, ``set_queue``). ``owed`` is that
+    play's ``pending`` dict: the ``play()`` hook writes its video there
+    (``owed["video"]``), the one item this queue may be put around."""
+
+    def __init__(self, item_id, owed, now=None):
+        self.item_id = item_id
+        self.owed = owed
+        self.deadline = (time.monotonic() if now is None else now) + \
+            QUEUE_FOLLOW_WAIT
+        #: Set when the rest came, or when nothing waits for it any more
+        #: (superseded): a move waiting for it goes on.
+        self.event = threading.Event()
+        #: ``(item ids, index)`` from ``set_queue``; None before.
+        self.queue = None
+        #: Put into the queue, or never to be (its start failed).
+        self.done = False
+
+    def video(self):
+        return self.owed.get("video")
+
+    def expired(self, now=None):
+        return (time.monotonic() if now is None else now) >= self.deadline
+
 
 def default_config_dir():
     """``%LOCALAPPDATA%\\Nixie\\mpv-backend`` (the app's data folder, which FluentFin
@@ -1164,6 +1196,10 @@ class Bridge:
         #: fluentfin-mpv (1.2.0): the generation of a ``next``/``previous``
         #: still being carried out (`_move`), None when none is.
         self._moving = None
+        #: 1.13 start: the rest of the latest ``play``'s queue, while the UI
+        #: is still reading it (``queueFollows``; `_QueueFollow`), else None.
+        #: A stop, a play or a switch lets go of it (`_supersede`).
+        self._follow = None
         #: The video a play() hook has passed its last supersede check for
         #: and handed to the player, until the player returns. Between the
         #: two the player has not yet flagged the start, so a cancel would
@@ -1622,6 +1658,11 @@ class Bridge:
             committed = self._committed
             dev = self.dev_item
             self.dev_item = None
+            follow, self._follow = self._follow, None   # 1.13 start
+        if follow is not None:
+            # 1.13 start: a move waiting for its rest goes on (and is then
+            # superseded too); a set_queue for it is not taken
+            follow.event.set()
         # 1.6 player: a stats read in progress is for what played
         self._end_stats(NO_PLAYBACK, "playback changed")
         pm = self.runtime.pm
@@ -1876,11 +1917,27 @@ class Bridge:
                 self.poke()
 
         def finished_callback(has_lock, epoch=None):
+            # 1.13 start: an end that would play the next item, while the
+            # rest of the queue is still coming, waits for it first. Only
+            # the end of what plays now: a stale one (an earlier epoch; they
+            # only grow, so a read without the lock can't call a current one
+            # stale) held the shim's action thread until a newer play's
+            # rest came.
+            follow = None
+            if self.runtime.auto_play() and (
+                    epoch is None or epoch == pm._play_epoch):
+                follow = self._await_follow(pm, "The end of the item")
             # Under the player's lock (re-entrant; the original takes it
             # too), as the original reads them: read before it, the epoch
             # could still be the one a start holding the lock was about to
             # bump, and an item that was replaced or stopped ended "eof".
             with pm._lock:
+                if follow is not None and self._moved_on(pm, follow):
+                    # 1.13 start: a Next that woke on the same set_queue
+                    # went first; going on from its item plays one more
+                    log.info("The end of the item: it was left while it "
+                             "waited for the rest of the queue; not taken.")
+                    return None
                 if epoch is None or epoch == pm._play_epoch:
                     video = pm._video
                     if video is not None and self._defer_finish(
@@ -2022,6 +2079,34 @@ class Bridge:
                                 "headers.")
             return original_load(url, options)
 
+        # 1.13 start: a next or previous from the play's item while the rest
+        # of its queue is still coming waits for it (the bridge's command,
+        # and the shim's own bar and keys, which call these too)
+        original_next = pm.play_next
+        original_prev = pm.play_prev
+
+        def waiting_move(original, why):
+            def move(*args, **kwargs):
+                follow = self._await_follow(pm, why)
+                if follow is None:
+                    return original(*args, **kwargs)
+                # Under the player's lock, so an end's auto-advance that woke
+                # on the same set_queue and got the lock first is seen: from
+                # its item this move would play one more (Playing and
+                # Stopped at once for the one in between)
+                with pm._lock:
+                    if self._moved_on(pm, follow):
+                        log.info("%s: its item was left while it waited for "
+                                 "the rest of the queue; not taken.", why)
+                        return False
+                    return original(*args, **kwargs)
+            return move
+
+        play_next = waiting_move(original_next, "A next")
+        play_prev = waiting_move(original_prev, "A previous")
+
+        pm.play_next = play_next
+        pm.play_prev = play_prev
         pm.play = play
         pm.finished_callback = finished_callback
         pm.send_timeline_stopped = send_timeline_stopped
@@ -2986,6 +3071,10 @@ class Bridge:
             self.pending = {"itemIds": request["itemIds"],
                             "index": request["startIndex"]}
             self._subtitle_mode = request["subtitleMode"]   # 1.12.3 play
+            if request["queueFollows"]:
+                # 1.13 start: the UI sends the rest of the queue later
+                self._follow = _QueueFollow(
+                    request["itemIds"][request["startIndex"]], self.pending)
         # 1.12.3 play: a viewing of its own: the reopens count from none
         playback_stalls.WATCH.new_viewing()
         pending = self.pending
@@ -3033,6 +3122,140 @@ class Bridge:
         self._queue_play("play", run)
         self._claim_surface_soon()
         return {}
+
+    # -- 1.13 start: the rest of a play's queue (BRIDGE.md section 4) -------
+
+    def cmd_set_queue(self, args):
+        """The rest of the latest ``play``'s queue, which said
+        ``queueFollows``: taken now (a move waiting for it goes on), put into
+        the queue on the play worker, behind that play's start, so its item
+        exists by then (`_apply_follow`). ``{"accepted": false}``, and
+        nothing changed, when no play waits for it."""
+        self._require_server()
+        request = proto.validate_set_queue(args)
+        ids, index = request["itemIds"], request["index"]
+        with self._state_lock:
+            follow = self._follow
+            why = None
+            if follow is None:
+                why = "no play waits for one"
+            elif follow.queue is not None:
+                why = "its play's queue came already"
+            elif ids[index] != follow.item_id:
+                why = "the item at its index is not the play's"
+            else:
+                follow.queue = (ids, index)
+        if why is not None:
+            log.info("set_queue not taken (%d item(s)): %s.", len(ids), why)
+            return {"accepted": False}
+        follow.event.set()
+        log.info("set_queue: the rest of the queue, %d item(s), the play's "
+                 "item at %d.", len(ids), index)
+        self._queue_play("set_queue", lambda: self._apply_follow(follow,
+                                                                 final=True))
+        self.poke()
+        return {"accepted": True}
+
+    def _apply_follow(self, follow, final):
+        """The rest of the queue (``follow.queue``) put around the play's
+        item, if it is the item playing: the entries before and after it
+        are new, its own stays (no restart). ``final`` (the play worker's
+        turn, after the play's start): a queue that can't go in now never
+        will. True when it went in."""
+        pm = self.runtime.pm
+        if pm is None:
+            return False
+        with pm._lock:
+            with self._state_lock:
+                if follow.done or follow.queue is None:
+                    return False
+                if self._follow is not follow:
+                    follow.done = True          # superseded
+                    return False
+                ids, index = follow.queue
+                video = follow.video()
+                playing = video is not None and pm._video is video
+                if not playing:
+                    if final:
+                        follow.done = True
+                        log.info("The rest of the queue is not put in: its "
+                                 "item did not start.")
+                    return False
+                follow.done = True
+            from .utils import get_seq
+
+            media = video.parent
+            current = media.queue[media.seq]
+            if proto.normalize_item_id(current.get("Id")) != ids[index]:
+                log.info("The rest of the queue is not put in: the queue "
+                         "has moved on from its item.")
+                return False
+            entries = [current if n == index else
+                       {"PlaylistItemId": "playlistItem%d" % get_seq(),
+                        "Id": item}
+                       for n, item in enumerate(ids)]
+            media.replace_queue(entries, index)
+        log.info("The rest of the queue is in: %d item(s), the item playing "
+                 "at %d.", len(ids), index)
+        self.poke()
+        return True
+
+    def _await_follow(self, pm, why):
+        """A move from the play's item while the rest of its queue is still
+        coming waits for it, at most until `QUEUE_FOLLOW_WAIT` has passed,
+        or until a stop, a play or a switch lets go of it (`_supersede`);
+        then puts it in. Never with the player's lock taken here. The follow
+        when the move was from its item (it may have waited), for the caller
+        to check with `_moved_on` before moving; None when nothing was owed."""
+        with self._state_lock:
+            follow = self._follow
+        if follow is None or follow.done:
+            return None
+        video = follow.video()
+        if video is None or pm._video is not video:
+            return None
+        left = follow.deadline - time.monotonic()
+        if not follow.event.is_set() and left > 0:
+            log.info("%s waits for the rest of the queue (at most %.0f s).",
+                     why, left)
+            began = time.monotonic()
+            follow.event.wait(left)
+            log.info("%s waited %d ms for the rest of the queue.", why,
+                     (time.monotonic() - began) * 1000)
+        self._apply_follow(follow, final=False)
+        return follow
+
+    def _moved_on(self, pm, follow):
+        """Under the player's lock: whether a move that waited for ``follow``
+        (`_await_follow`) would now go from somewhere else -- its item no
+        longer plays (another move or the item's end woke on the same
+        ``set_queue`` and went first), or its play is no longer the last (a
+        stop, a play or a switch let go of it)."""
+        with self._state_lock:
+            superseded = self._follow is not follow
+        return superseded or pm._video is not follow.video()
+
+    def _queue_follows(self, video):
+        """Whether ``video`` is the item of a play whose queue is still
+        coming (the ``next`` event's ``queueFollows``): until it is in, or,
+        while it has not come, until `QUEUE_FOLLOW_WAIT` has passed (one that
+        comes later is still taken)."""
+        with self._state_lock:
+            follow = self._follow
+        return (follow is not None and video is not None and not follow.done
+                and follow.video() is video
+                and (follow.queue is not None or not follow.expired()))
+
+    def _queue_is_the_uis(self, video):
+        """Whether ``video`` is the item of a play whose queue the UI sends
+        (``queueFollows``), in or still coming: the backend puts no earlier
+        episodes in for it (`widen_queue_soon`)."""
+        with self._state_lock:
+            follow = self._follow
+        return follow is not None and video is not None and \
+            follow.video() is video
+
+    # -- end 1.13 start ----------------------------------------------------
 
     def _claim_surface_soon(self):
         """The first ``play``/``play_file`` of a pre-warmed backend (BRIDGE.md
@@ -3533,13 +3756,71 @@ class Bridge:
             mode = self._subtitle_mode
         try:
             applied = track_choices.apply_kept(
-                video, skip_rules.current_account(), mode)
+                video, skip_rules.current_account(), mode,
+                silo_audio=self._silo_audio(video))  # 1.13 silo2 (#3)
         except Exception:
             log.warning("Could not apply the kept track choices",
                         exc_info=True)
             return
         if applied:
             log.info("Kept track choices applied: %s", ", ".join(applied))
+
+    def _silo_audio(self, video):
+        """1.13 silo2 (#3): on Silo, the show's audio as Silo keeps it, for an
+        episode's first start (`track_choices.from_silo`); None on Jellyfin,
+        for a film, with an explicit pick or ``remember_audio_track`` off,
+        and when the call fails or times out (this PC's keep alone). Never
+        raises."""
+        client = getattr(video, "client", None)
+        if not bridge_silo.is_silo(client) or getattr(
+                video, "explicit_tracks", False) \
+                or not skip_rules.current_account():
+            return None
+        try:
+            series = skip_rules.series_id(getattr(video, "item", None) or {})
+            if not series or not track_choices.remembers_audio():
+                return None
+            pref = client.jellyfin.get_audio_pref(
+                series, timeout=track_choices.SILO_AUDIO_WAIT)
+        except Exception as error:
+            log.info("Silo's kept audio of the show was not read (%s): this "
+                     "PC's keep alone.", getattr(error, "bridge_call_code",
+                                                 None) or type(error).__name__)
+            return None
+        return track_choices.from_silo(pref)
+
+    def _silo_audio_sender(self, video):
+        """1.13 silo2 (#3): on Silo, what sends a show's kept audio pick to
+        Silo (``set_audio_pref``), once; None on Jellyfin. A failure is logged
+        and not retried. The review's Minor: every pick goes through the one
+        sender (`bridge_silo.LatestSender`), so a show's last pick lands
+        last."""
+        client = getattr(video, "client", None)
+        if not bridge_silo.is_silo(client):
+            return None
+        with self._state_lock:
+            sender = getattr(self, "_silo_audio_writes", None)
+            if sender is None:
+                sender = self._silo_audio_writes = bridge_silo.LatestSender(
+                    "silo-audio-pref")
+
+        def send(series, described):
+            args = track_choices.to_silo(described)
+
+            def run():
+                try:
+                    client.jellyfin.set_audio_pref(series, args)
+                except Exception as error:
+                    log.info("Silo did not keep the show's audio (%s): this "
+                             "PC's keep stays.", getattr(
+                                 error, "bridge_call_code", None)
+                             or type(error).__name__)
+                else:
+                    log.info("The show's audio is kept on Silo too.")
+
+            sender.put(series, run)
+
+        return send
 
     def _keep_pick(self, video, aid, sid, sid_before=None):
         """The viewer's pick took (``set_streams``): kept for the account and
@@ -3550,7 +3831,8 @@ class Bridge:
         try:
             kept = track_choices.keep_pick(
                 video, aid, sid, skip_rules.current_account(), mode,
-                sid_before=sid_before)
+                sid_before=sid_before,
+                on_audio=self._silo_audio_sender(video))  # 1.13 silo2 (#3)
         except Exception:
             log.warning("Could not keep the track choice", exc_info=True)
             return
@@ -3908,6 +4190,7 @@ class Bridge:
     HANDLERS = {
         "connect": cmd_connect,
         "play": cmd_play,
+        "set_queue": cmd_set_queue,     # 1.13 start
         "play_file": cmd_play_file,
         "pause": cmd_pause,
         "unpause": cmd_unpause,
@@ -4022,7 +4305,8 @@ class Bridge:
                 log.exception("monitor tick failed")
                 events = []
             if obs is not None and obs.video is not None and any(
-                    name == "item" for name, _data in events):
+                    name == "item" for name, _data in events) and \
+                    not self._queue_is_the_uis(obs.video):   # 1.13 start
                 # fluentfin-mpv (1.2.0): an episode started from Next Up has
                 # nothing behind it in its queue; the earlier ones go in now,
                 # so the UI's Previous is enabled (the next ``next`` event
@@ -4063,7 +4347,10 @@ class Bridge:
                 text = self.runtime.segment_label(  # 1.6 skip: by source
                     offer["type"], offer.get("source"))
             following = self.tracker.following()
-            has_next = ("1" if following and following.get("nextItemId")
+            # 1.13 start: also while the rest of the queue is still coming (a
+            # press waits for it, `_await_follow`)
+            has_next = ("1" if following and (following.get("nextItemId")
+                                              or following.get("queueFollows"))
                         else "")
             player = pm._player
             pushed = self._offer_pushed
@@ -4094,6 +4381,7 @@ class Bridge:
             # fluentfin-mpv: the ``segments`` and ``next`` events.
             obs.segments = self.runtime.segments_of(obs.video)
             obs.auto_play = self.runtime.auto_play()
+            obs.queue_follows = self._queue_follows(obs.video)  # 1.13 start
         # fluentfin-mpv player controls: attached is the UI's window too
         embedded = from_window in ("embedded", "attached")
         if embedded:

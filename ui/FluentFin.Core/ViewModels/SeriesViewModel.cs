@@ -157,6 +157,11 @@ public partial class SeriesViewModel(IJellyfinClient jellyfinClient, SeriesEpiso
 		ItemUserData.Changed -= OnUserDataChanged;
 		ItemUserData.Changed += OnUserDataChanged;
 		_left = false;
+		if (Dto?.Id != id)
+		{
+			_counted = null; // 1.13 (qol #27): another series' episodes count nothing here
+		}
+
 		await State.RunAsync(async () =>
 		{
 			// Nixie 1.4.1: the seasons, the series' episodes (Play's label) and More like this need only the series' id: asked
@@ -249,6 +254,30 @@ public partial class SeriesViewModel(IJellyfinClient jellyfinClient, SeriesEpiso
 		{
 			PlayTarget = ItemPlay.For(Dto, episodes);
 			_startSeasonId = episodes is { Count: > 0 } ? episodes[ItemPlay.StartIndex(episodes)].SeasonId : null;
+			CountSeasons(episodes);
+		}
+	}
+
+	// ---- Nixie 1.13 (qol #27): "2 of 8 watched" on each season's pill, from the episodes Play's label reads ----------------------------
+
+	/// <summary>The series' episodes the pills count from (the kept list: a watched change patches it in place); null until in.</summary>
+	private IReadOnlyList<BaseItemDto>? _counted;
+
+	/// <summary>The pills of the seasons with the season shown lit, counted from the kept episodes.</summary>
+	private List<SeasonPill> PillsFor(Guid shown) => ItemSiblings.SeasonPills(Seasons?.Select(x => x.Dto), shown, _counted);
+
+	/// <summary>The episodes came (or changed): the pills say how much of each season is watched; made again only when that differs.</summary>
+	private void CountSeasons(IReadOnlyList<BaseItemDto>? episodes)
+	{
+		if (episodes is null)
+		{
+			return;
+		}
+
+		_counted = episodes;
+		if (SelectedSeason?.Id is { } shown && PillsFor(shown) is { } fresh && !ItemSiblings.SameShown(SeasonPills, fresh))
+		{
+			SeasonPills = fresh;
 		}
 	}
 
@@ -354,7 +383,7 @@ public partial class SeriesViewModel(IJellyfinClient jellyfinClient, SeriesEpiso
 		}
 
 		SelectedSeason = season;
-		SeasonPills = ItemSiblings.SeasonPills(Seasons?.Select(x => x.Dto), id);
+		SeasonPills = PillsFor(id); // 1.13 (qol #27): with their counts
 		IsLoadingEpisodes = true;
 		// Nixie 1.4.1: kept per season (SeriesEpisodes.GetList): a season seen or asked ahead shows at once; a page's refresh
 		// after a change asks again (fresh). The seasons either side are asked now, so the next click shows at once too.
@@ -398,6 +427,9 @@ public partial class SeriesViewModel(IJellyfinClient jellyfinClient, SeriesEpiso
 		NextUp = BaseItemViewModel.FromDto(response.Items[0]);
 	}
 
+	/// <summary>Nixie 1.13 (F5): "More like this"'s See all: the row's titles, then more alike from the library index (<see cref="MoreLikeThis"/>).</summary>
+	public ItemGridRequest SimilarSeeAllRequest() => MoreLikeThis.SeeAllRequest(JellyfinClient, Dto, Similar);
+
 	private async Task UpdateSimilar(BaseItemDto dto, Task<BaseItemDtoQueryResult?>? asked = null)
 	{
 		var response = await (asked ?? JellyfinClient.GetSimilarItems(dto));
@@ -422,7 +454,7 @@ public partial class SeriesViewModel(IJellyfinClient jellyfinClient, SeriesEpiso
 		Seasons = [.. response.Items.Select(BaseItemViewModel.FromDto)];
 		if (SelectedSeason?.Id is { } shown)
 		{
-			SeasonPills = ItemSiblings.SeasonPills(Seasons.Select(x => x.Dto), shown);
+			SeasonPills = PillsFor(shown); // 1.13 (qol #27): with their counts
 		}
 	}
 }

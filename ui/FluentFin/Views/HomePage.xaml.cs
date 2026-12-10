@@ -365,10 +365,10 @@ public sealed partial class HomePage : Page
 	// Seaglass scrolling: "See all" on a row. Recently Added opens its library; Continue Watching and Next Up, which have no
 	// library of their own, open their items as a grid.
 	private void ContinueSeeAll(object sender, EventArgs e) =>
-		App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<ItemGridViewModel>(new ItemGridRequest("Continue watching", [.. ViewModel.ContinueItems]));
+		App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<ItemGridViewModel>(ViewModel.ContinueSeeAllRequest()); // Nixie 1.13 (F5): past the row's 12
 
 	private void NextUpSeeAll(object sender, EventArgs e) =>
-		App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<ItemGridViewModel>(new ItemGridRequest("Up next", [.. ViewModel.NextUpItems]));
+		App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<ItemGridViewModel>(ViewModel.NextUpSeeAllRequest()); // Nixie 1.13 (F5): past the row's 24
 
 	private void RecentSeeAll(object sender, EventArgs e)
 	{
@@ -379,6 +379,15 @@ public sealed partial class HomePage : Page
 	}
 
 	// 1.12 (Silo extras, B6): the watchlist row's See all: every title of it read, as a grid
+	// 1.13 (silo2, #2/#7): a Silo row's See all: every card of Silo's list, as a grid
+	private void SiloSeeAll(object sender, EventArgs e)
+	{
+		if (sender is Microsoft.UI.Xaml.FrameworkElement { Tag: Core.ViewModels.SiloHomeRowViewModel row })
+		{
+			App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<ItemGridViewModel>(ViewModel.SiloRowSeeAllRequest(row));
+		}
+	}
+
 	private void WatchlistSeeAll(object sender, EventArgs e) =>
 		App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<ItemGridViewModel>(ViewModel.WatchlistSeeAllRequest()); // 1.12 review (Minor): the rest read when it opens
 

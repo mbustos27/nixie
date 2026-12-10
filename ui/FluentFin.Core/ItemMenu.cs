@@ -52,6 +52,12 @@ public enum ItemMenuCommand
 	/// "Details", or "Episode details". It takes Play's place there: Play is the press itself.
 	/// </summary>
 	OpenDetails,
+
+	/// <summary>
+	/// Nixie 1.13 (silo2, #14): a card of the watch history page (Account &gt; Watch history, a native Silo sign-in's): Silo hides its watches from
+	/// the history, asked first (<see cref="Services.SiloHistory.RemovePrompt"/>), as nothing puts them back.
+	/// </summary>
+	RemoveFromHistory,
 }
 
 /// <summary>
@@ -102,8 +108,9 @@ public static class ItemMenu
 	/// Nixie 1.12.2 (F1): the card plays on a press (Continue watching's, <see cref="CardPresses.Of(BaseItemDto?)"/>): with
 	/// <paramref name="includePlay"/>, its page comes first ("Details", "Episode details") in Play's place, one step away.
 	/// </param>
+	/// <param name="inHistory">Nixie 1.13 (silo2, #14): the card is on the watch history page: "Remove from watch history".</param>
 	public static IReadOnlyList<IReadOnlyList<ItemMenuEntry>> For(BaseItemDto dto, UserDto? user, bool includePlay, bool canEditSegments, bool inContinueWatching = false, bool includeToggles = true,
-		bool? notInterested = null, bool hideShow = false, bool? onWatchlist = null, bool hiddenShow = false, bool pressPlays = false)
+		bool? notInterested = null, bool hideShow = false, bool? onWatchlist = null, bool hiddenShow = false, bool pressPlays = false, bool inHistory = false)
 	{
 		if (dto.Type is not { } type)
 		{
@@ -170,6 +177,12 @@ public static class ItemMenu
 			yours.Add(new(ItemMenuCommand.ShowHiddenShow, Services.HiddenShows.ShowAgainText));
 		}
 
+		// 1.13 (silo2, #14): the watch history page's own, last of the card's
+		if (inHistory && dto.Id is not null)
+		{
+			yours.Add(new(ItemMenuCommand.RemoveFromHistory, Services.SiloHistory.RemoveText));
+		}
+
 		List<ItemMenuEntry> metadata = [];
 		if (video)
 		{
@@ -219,6 +232,12 @@ public static class ItemMenu
 	public static async Task<bool> RunAsync(ItemMenuEntry entry, BaseItemDto dto, Func<ConfirmPrompt, Task<bool>> confirm, Func<ItemMenuCommand, BaseItemDto, Task> run)
 	{
 		if (entry.Command == ItemMenuCommand.Delete && !await confirm(DeletePrompt(dto)))
+		{
+			return false;
+		}
+
+		// 1.13 (silo2, #14): a removal Silo can't put back is asked first too
+		if (entry.Command == ItemMenuCommand.RemoveFromHistory && !await confirm(Services.SiloHistory.RemovePrompt(dto)))
 		{
 			return false;
 		}

@@ -51,16 +51,41 @@
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
-            <Grid Margin="0,0,0,4">
+            <Grid Margin="0,0,0,4" ColumnSpacing="16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
                 <TextBlock
                     HorizontalAlignment="Left"
                     AutomationProperties.HeadingLevel="Level1"
                     AutomationProperties.Name="Settings"
                     Style="{StaticResource PageHeaderStyle}"
                     Text="{x:Bind controls:PageGrid.Title('Settings')}" />
+                <!--  Nixie 1.13 (qol #14): find a setting by its words (SettingsFindFilter); Esc empties the box, and every setting shows again  -->
+                <TextBox
+                    x:Name="FindBox"
+                    Grid.Column="1"
+                    Width="260"
+                    VerticalAlignment="Bottom"
+                    AutomationProperties.Name="Find a setting"
+                    KeyDown="FindBox_KeyDown"
+                    PlaceholderText="Find a setting"
+                    TextChanged="FindBox_TextChanged" />
             </Grid>
 
-            <StackPanel Grid.Row="1" Spacing="2">
+            <!--  Nixie 1.13 (qol #14): nothing matches what's typed in Find a setting  -->
+            <TextBlock
+                x:Name="FindNothing"
+                Grid.Row="1"
+                Margin="1,28,0,0"
+                AutomationProperties.LiveSetting="Polite"
+                Foreground="{ThemeResource GlassTextSecondaryBrush}"
+                Style="{StaticResource BodyTextBlockStyle}"
+                TextWrapping="WrapWholeWords"
+                Visibility="Collapsed" />
+
+            <StackPanel x:Name="SettingsGroups" Grid.Row="1" Spacing="2">
                 <!--  Seaglass: Settings > Appearance; the choice is saved on this PC and applies at once  -->
                 <StackPanel Spacing="4">
                     <TextBlock
@@ -569,12 +594,7 @@
                         </ctk:SettingsExpander.ItemTemplate>
                     </ctk:SettingsExpander>
                     <!--  end 1.6 skip  -->
-                    <ctk:SettingsCard
-                        Description="With Nixie's player controls and Windows Media Player. mpv's own controls always change the volume with the wheel."
-                        Header="Change the volume with the mouse wheel"
-                        HeaderIcon="{ui:FontIcon Glyph=&#xE962;}">
-                        <ToggleSwitch AutomationProperties.Name="Change the volume with the mouse wheel" IsOn="{x:Bind ViewModel.MouseWheelVolume, Mode=TwoWay}" />
-                    </ctk:SettingsCard>
+                    <!--  Nixie 1.13 habits: the wheel's switch moved into "In the player" below (Controls\PlayerHabitsSettingsPanel)  -->
                     <ctk:SettingsCard
                         Description="How much one wheel notch or arrow key changes the volume, in percent. With Nixie's player controls and Windows Media Player."
                         Header="Volume step"
@@ -599,6 +619,8 @@
                     <!--  1.6 player: the default quality at home and away, and the Playback stats button (Controls\PlayerQualitySettingsPanel)  -->
                     <controls:PlayerQualitySettingsPanel x:Name="PlayerQualityGroup" />
                     <!--  end 1.6 player  -->
+                    <!--  Nixie 1.13 habits: "In the player", a switch for each thing the player's controls do by themselves, last in Playback  -->
+                    <controls:PlayerHabitsSettingsPanel x:Name="PlayerHabitsGroup" />
 
                 </StackPanel>
                 <!--  kept by the server for this user, as jellyfin-web's Playback settings: they reach every player  -->
@@ -661,9 +683,10 @@
                         <ctk:SettingsCard
                             x:Name="AutoPlayCard"
                             Description="{x:Bind AutoPlayDescription()}"
-                            Header="Play the next episode automatically"
+                            Header="Next episode countdown"
                             HeaderIcon="{ui:FontIcon Glyph=&#xE893;}">
-                            <ToggleSwitch AutomationProperties.Name="Play the next episode automatically" IsOn="{x:Bind ViewModel.AutoPlayNextEpisode, Mode=TwoWay}" />
+                            <!--  Nixie 1.13 (qol #2, the feature review of 2026-12-07): one name with the player's "Next episode in 8" (it was "Play the next episode automatically")  -->
+                            <ToggleSwitch AutomationProperties.Name="Next episode countdown" IsOn="{x:Bind ViewModel.AutoPlayNextEpisode, Mode=TwoWay}" />
                         </ctk:SettingsCard>
                     </StackPanel>
 

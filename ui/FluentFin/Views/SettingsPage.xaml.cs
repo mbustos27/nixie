@@ -16,6 +16,47 @@ public sealed partial class SettingsPage : Page
 {
 	public SettingsViewModel ViewModel { get; } = App.GetService<SettingsViewModel>();
 
+	// ---- Nixie 1.13 (qol #14): Find a setting ----------------------------------------------------------------------------------
+
+	private readonly Controls.SettingsFindFilter _find;
+
+	private void FindBox_TextChanged(object sender, TextChangedEventArgs e) => ShowFound(announce: true);
+
+	// the page showed or hid a setting itself (Windows Media Player picked, the playback preferences loaded): the words narrow it again,
+	// and the count and "No settings match" follow (the review of the qol stream, Minor 2); Narrator isn't told again
+	private void Find_PageChanged(object? sender, EventArgs e)
+	{
+		if (SettingsFind.Words(FindBox.Text).Count > 0)
+		{
+			ShowFound(announce: false);
+		}
+	}
+
+	private void ShowFound(bool announce)
+	{
+		var query = FindBox.Text;
+		var count = _find.Apply(query);
+		var nothing = count == 0 && SettingsFind.Words(query).Count > 0;
+		FindNothing.Text = nothing ? SettingsFind.NothingFound(query) : "";
+		FindNothing.Visibility = nothing ? Visibility.Visible : Visibility.Collapsed;
+		if (announce && SettingsFind.Words(query).Count > 0 && Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.FromElement(FindBox) is { } peer)
+		{
+			// Narrator hears how many settings are left as the list narrows
+			peer.RaiseNotificationEvent(Microsoft.UI.Xaml.Automation.Peers.AutomationNotificationKind.ActionCompleted,
+				Microsoft.UI.Xaml.Automation.Peers.AutomationNotificationProcessing.ImportantMostRecent, SettingsFind.Found(count, query), "SettingsFind");
+		}
+	}
+
+	// Esc (and a gamepad's B) in the box with words in it: the box empties and every setting shows (the next Esc or B leaves as before)
+	private void FindBox_KeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+	{
+		if (e.Key is VirtualKey.Escape or VirtualKey.GamepadB && FindBox.Text.Length > 0)
+		{
+			FindBox.Text = "";
+			e.Handled = true;
+		}
+	}
+
 	// 1.10 (silo): one of the Silo card's buttons was pressed: the keyboard goes to the one that takes its place
 	private bool _siloButtonPressed;
 
@@ -55,6 +96,11 @@ public sealed partial class SettingsPage : Page
 	public SettingsPage()
 	{
 		InitializeComponent();
+		// Nixie 1.13 (qol #14): Find a setting, over the groups as the page shows them now (and as a later stream adds them)
+		_find = new Controls.SettingsFindFilter(SettingsGroups);
+		_find.PageChanged += Find_PageChanged;
+		// leaving the page: every setting shows again next time (a word left in the box would hide most of them, unseen)
+		Unloaded += (_, _) => FindBox.Text = "";
 
 		// 1.13: the accent picker follows the accent (a theme switch shows that theme's choice) while the page is shown
 		Loaded += (_, _) => AccentPicker.Attach();
@@ -178,9 +224,13 @@ public sealed partial class SettingsPage : Page
 	/// </summary>
 	public string AutoPlayDescription() => AutoPlayDescriptionFor(SessionInfo.Kind);
 
+	// Nixie 1.13 (qol #2): the switch is named as the player names its countdown ("Next episode in 8"), and says what Off does
 	internal static string AutoPlayDescriptionFor(ServerSessionKind kind) => kind == ServerSessionKind.Silo
-		? "When an episode ends, the next one starts by itself."
-		: "When an episode ends, the next one starts by itself. Other Jellyfin apps follow this too.";
+		? AutoPlayDescriptionWords
+		: AutoPlayDescriptionWords + " Other Jellyfin apps follow this too.";
+
+	/// <summary>Nixie 1.13 (qol #2): what the countdown switch does, on every server.</summary>
+	internal const string AutoPlayDescriptionWords = "At the end of an episode, the next one plays after a 10-second countdown that Keep watching or Esc stops. Off: it waits for you.";
 
 	/// <summary>Seaglass 1.1.3: the Player list only when this copy can run more than one player.</summary>
 	public bool HasPlayerChoice => SettingsViewModel.HasPlayerChoice;

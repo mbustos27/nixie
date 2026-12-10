@@ -38,6 +38,27 @@ public sealed record SearchSeeAll(string Query, int Count)
 	public override string ToString() => $"See all {Count} results for “{Query}”";
 }
 
+/// <summary>
+/// Nixie 1.13 (qol #11): a recent search, in the empty box's list (a click into the box, or Down): choosing it searches again (the results
+/// page). The box shows the query while the arrows are on it; Narrator reads "Recent search: sunny".
+/// </summary>
+public sealed record SearchRecent(string Query)
+{
+	public string Name => Query;
+
+	public override string ToString() => $"Recent search: {Query}";
+}
+
+/// <summary>Nixie 1.13 (qol #11): the recent searches' last row: forgets them all. The box stays empty while the arrows are on it.</summary>
+public sealed record SearchClearRecent
+{
+	public const string Title = "Clear recent searches";
+
+	public string Name => "";
+
+	public override string ToString() => Title;
+}
+
 /// <summary>The suggestions for one query.</summary>
 public sealed record SearchUpdate(string Query, IReadOnlyList<object> Suggestions)
 {
@@ -59,6 +80,9 @@ public abstract record SearchAction
 
 	/// <summary>Searches again at once (a failed search's row).</summary>
 	public sealed record Retry(string Query) : SearchAction;
+
+	/// <summary>Nixie 1.13 (qol #11): the recent searches forgotten; the list closes, the keyboard stays in the box.</summary>
+	public sealed record ClearRecent : SearchAction;
 
 	/// <summary>The results page for the query, grouped by type.</summary>
 	public sealed record ShowResults(string Query) : SearchAction;
@@ -138,6 +162,8 @@ public static class SearchSuggestions
 		BaseItemDto item => new SearchAction.Open(item),
 		SearchMessage { CanRetry: true } failed => new SearchAction.Retry(failed.Query),
 		SearchSeeAll all => new SearchAction.ShowResults(all.Query),
+		SearchRecent recent => new SearchAction.ShowResults(recent.Query), // 1.13 (qol #11)
+		SearchClearRecent => new SearchAction.ClearRecent(),
 		null when !string.IsNullOrWhiteSpace(text) => new SearchAction.ShowResults(text.Trim()),
 		_ => new SearchAction.Nothing(),
 	};

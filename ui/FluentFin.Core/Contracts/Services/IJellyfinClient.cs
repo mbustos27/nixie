@@ -23,6 +23,18 @@ namespace FluentFin.Core.Contracts.Services
 
 		Task<BaseItemDtoQueryResult?> GetNextUp(BaseItemDto dto);
 
+		// Nixie 1.13 (F5, See all)
+		/// <summary>
+		/// Nixie 1.13 (F5): Continue watching past the row's first <see cref="JellyfinClient.ContinueWatchingRead"/>, for its See all: every
+		/// item from the start, in the row's order, read in pages (at most <see cref="JellyfinClient.SeeAllMost"/>). Null when it couldn't be
+		/// read, or when the server's row is whole already (Silo lists its rows whole: nothing is asked).
+		/// </summary>
+		Task<IReadOnlyList<BaseItemDto>?> GetContinueWatchingAll(CancellationToken cancellationToken = default);
+
+		/// <summary>Nixie 1.13 (F5): Next up past the row's first <see cref="JellyfinClient.NextUpRead"/>, as <see cref="GetContinueWatchingAll"/>.</summary>
+		Task<IReadOnlyList<BaseItemDto>?> GetNextUpAll(CancellationToken cancellationToken = default);
+		// end 1.13 (F5)
+
 		/// <summary>
 		/// Every child of <paramref name="parent"/> in one request: for the small ones (a season's episodes, a series' seasons,
 		/// a box set). A library is read a page at a time (<see cref="GetLibraryItems"/>, <see cref="FluentFin.Core.Services.LibraryPageReader"/>).

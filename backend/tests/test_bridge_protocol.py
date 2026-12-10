@@ -255,7 +255,8 @@ class ValidationTest(_BadArgs, unittest.TestCase):
             "itemIds": [A, B], "startIndex": 0, "startPositionTicks": 0,
             "mediaSourceId": None, "audioStreamIndex": None,
             "subtitleStreamIndex": None,
-            "subtitleMode": None})  # 1.12.3 play
+            "subtitleMode": None,   # 1.12.3 play
+            "queueFollows": False})     # 1.13 start
 
     def test_play_accepts_the_full_shape(self):
         got = proto.validate_play({
@@ -276,9 +277,40 @@ class ValidationTest(_BadArgs, unittest.TestCase):
                      {"itemIds": [A], "startPositionTicks": -1},
                      {"itemIds": [A], "audioStreamIndex": -1},
                      {"itemIds": [A], "subtitleStreamIndex": -2},
-                     {"itemIds": [A], "mediaSourceId": 3}):
+                     {"itemIds": [A], "mediaSourceId": 3},
+                     {"itemIds": [A], "queueFollows": 1},       # 1.13 start
+                     {"itemIds": [A], "queueFollows": "true"}):
             with self.subTest(args=args):
                 self.bad(proto.validate_play, args)
+
+    def test_play_queue_follows(self):
+        # 1.13 start: the rest of the queue comes later, with set_queue
+        for given, taken in ((True, True), (False, False), (None, False)):
+            with self.subTest(given=given):
+                self.assertIs(proto.validate_play({
+                    "itemIds": [A], "queueFollows": given})["queueFollows"],
+                    taken)
+
+    def test_set_queue(self):
+        # 1.13 start (BRIDGE.md section 4): ids in N format, whatever the
+        # case and dashes; the play's item at the index
+        dashed = "AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA"
+        self.assertEqual(proto.validate_set_queue(
+            {"itemIds": [B, dashed], "index": 1, "somethingNew": 1}),
+            {"itemIds": [B, A], "index": 1})
+        self.assertEqual(proto.validate_set_queue(
+            {"itemIds": [A], "index": 0}), {"itemIds": [A], "index": 0})
+        for args in ({}, {"index": 0}, {"itemIds": [A]},
+                     {"itemIds": [], "index": 0}, {"itemIds": A, "index": 0},
+                     {"itemIds": [A, "a"], "index": 0},
+                     {"itemIds": [A, None], "index": 0},
+                     {"itemIds": [A], "index": 1},
+                     {"itemIds": [A], "index": -1},
+                     {"itemIds": [A], "index": True},
+                     {"itemIds": [A], "index": "0"},
+                     {"itemIds": [A], "index": None}):
+            with self.subTest(args=args):
+                self.bad(proto.validate_set_queue, args)
 
     def test_scalars(self):
         self.assertEqual(proto.get_int({"v": 5}, "v", minimum=0, maximum=100),
@@ -783,6 +815,13 @@ class SegmentsAndNextTest(unittest.TestCase):
             with self.subTest(queue=queue):
                 self.assertEqual(proto.next_payload(ids[0], queue, True),
                                  {"itemId": ids[0], "autoPlay": False})
+        # 1.13 start: the rest of the queue still coming says so, with
+        # what is known already
+        self.assertEqual(proto.next_payload(
+            ids[0], {"itemIds": ids[:1], "index": 0}, True, True),
+            {"itemId": ids[0], "autoPlay": False, "queueFollows": True})
+        self.assertNotIn("queueFollows", proto.next_payload(
+            ids[0], {"itemIds": ids[:1], "index": 0}, True, False))
 
 
 if __name__ == "__main__":

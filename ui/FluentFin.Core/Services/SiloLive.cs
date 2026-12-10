@@ -82,6 +82,7 @@ public sealed class SiloLive : IDisposable
 
 		_client = client;
 		WatchlistHeard = client.WatchlistHeard; // 1.12 (B6): the marks of the sign-in's watchlist
+		NotInterestedHeard = client.NotInterestedHeard; // 1.13 (silo2, #1): the cards' Not interested marks
 		// 1.11 (S10): the plays of whichever native session is current (one SiloPlays per session: SiloClient.BeginPlayback)
 		_unsubscribe.Add(Watch(client).Dispose);
 		TargetNow = () => client.LiveTarget(sessions);
@@ -121,6 +122,9 @@ public sealed class SiloLive : IDisposable
 
 	/// <summary>1.12 (B6): a title's watchlist mark, as a frame or a read said (the app's: <see cref="SiloClient.WatchlistHeard"/>; tests count them).</summary>
 	internal Action<Guid, bool> WatchlistHeard { get; set; } = (_, _) => { };
+
+	/// <summary>1.13 (silo2, #1): a title's Not interested mark, as a frame said (the app's: <see cref="SiloClient.NotInterestedHeard"/>; tests count them).</summary>
+	internal Action<Guid, bool> NotInterestedHeard { get; set; } = (_, _) => { };
 
 	/// <summary>Library-level changes: the views are read again (S2's <see cref="SiloClient.ForgetViews"/>; tests count them).</summary>
 	internal Action? OnLibrariesChanged { get; set; }
@@ -279,6 +283,15 @@ public sealed class SiloLive : IDisposable
 		if (ReferenceEquals(Volatile.Read(ref _current), from))
 		{
 			WatchlistHeard(itemId, on);
+		}
+	}
+
+	// 1.13 (silo2, #1): only from the sign-in listened for now
+	private void NotInterestedFrom(Connection from, Guid itemId, bool marked)
+	{
+		if (ReferenceEquals(Volatile.Read(ref _current), from))
+		{
+			NotInterestedHeard(itemId, marked);
 		}
 	}
 
@@ -521,6 +534,12 @@ public sealed class SiloLive : IDisposable
 
 					break;
 				case "home_dismissal" or "not_interested":
+					// 1.13 (silo2, #1): a mark made in Silo's own apps: the card's mark follows when the frame carries it
+					if (SiloEventFrame.Text(data, "change") == "not_interested" && SiloEventFrame.Flag(data, "not_interested") is { } marked)
+					{
+						live.NotInterestedFrom(this, Ids.GuidOf(contentId), marked);
+					}
+
 					Reload("user_state"); // Home's rows, read again as they're shown (Silo keeps the item's own state as it was)
 					break;
 				case "in_watchlist" or "watchlist":

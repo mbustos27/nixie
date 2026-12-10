@@ -285,6 +285,34 @@ public sealed class ItemPageRefreshTests
 		Assert.Equal(downloads, EpisodeDownloads());
 	}
 
+	// Nixie 1.13 (the review of the qol stream, Major 1): on Season 1's page, Season 2 marked watched from its pill's menu: its pill's
+	// count and Play follow at once (they waited for the page to load again), and the season shown keeps its list
+	[Fact]
+	public async Task OnASeasonsPage_AnotherSeasonMarked_ItsPillsCountAndPlayFollow()
+	{
+		foreach (var episode in _episodes[_seasons[0].Id!.Value])
+		{
+			episode.UserData!.Played = true;
+		}
+
+		var vm = await OpenSeason(_seasons[0]);
+		await WaitUntil(() => vm.PlayTarget.Label == "Play S2 E1" && vm.SeasonPills.Count == 3 && vm.SeasonPills[1].Progress == "0 of 4 watched", "the page");
+		var list = vm.Episodes;
+
+		await Commands().SetWatched(_seasons[1], true);
+
+		await WaitUntil(() => vm.SeasonPills[1].Progress == "4 of 4 watched", "Season 2's pill: " + vm.SeasonPills[1].Progress);
+		await WaitUntil(() => vm.PlayTarget.Label == "Play S3 E1", "Play: " + vm.PlayTarget.Label);
+		Assert.True(vm.SeasonPills[1].Dto.UserData?.Played); // its menu: Mark as unwatched
+		Assert.Same(list, vm.Episodes); // Season 1's list as it was
+		Assert.Equal([true, false, false], vm.SeasonPills.Select(p => p.IsCurrent));
+
+		// and an episode of another season, marked elsewhere (its own page, Home)
+		await Commands().SetWatched(_episodes[_seasons[2].Id!.Value][0], true);
+		await WaitUntil(() => vm.SeasonPills[2].Progress == "1 of 4 watched", "Season 3's pill: " + vm.SeasonPills[2].Progress);
+		await WaitUntil(() => vm.PlayTarget.Label == "Play S3 E2", "Play: " + vm.PlayTarget.Label);
+	}
+
 	[Fact]
 	public async Task ASeasonToggled_MarksAllItsKeptEpisodes()
 	{

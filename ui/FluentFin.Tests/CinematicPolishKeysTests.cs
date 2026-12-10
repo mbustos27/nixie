@@ -20,9 +20,9 @@ public sealed class CinematicPolishKeysTests
 	{
 		Assert.Equal(FocusNavigationDirection.Left, StageKeys.Direction(VirtualKey.Left, down: false));
 		Assert.Equal(FocusNavigationDirection.Right, StageKeys.Direction(VirtualKey.Right, down: false));
-		// Up stays: Up held from Home's rows ends on the hero (the gate's rows check), never past it into the top bar's search box
-		Assert.Null(StageKeys.Direction(VirtualKey.Up, down: false));
-		Assert.Null(StageKeys.Direction(VirtualKey.Up, down: true));
+		// Up on every stage (the review's Major: Down from an item page's Play to its season tab, and Up never came back to Play)
+		Assert.Equal(FocusNavigationDirection.Up, StageKeys.Direction(VirtualKey.Up, down: false));
+		Assert.Equal(FocusNavigationDirection.Up, StageKeys.Direction(VirtualKey.Up, down: true));
 		// the hero's Down is HeroKeys' (the row below), the library stage's the page's (its sections); the item stage's is here
 		Assert.Null(StageKeys.Direction(VirtualKey.Down, down: false));
 		Assert.Equal(FocusNavigationDirection.Down, StageKeys.Direction(VirtualKey.Down, down: true));
@@ -32,10 +32,12 @@ public sealed class CinematicPolishKeysTests
 			Assert.Null(StageKeys.Direction(key, down: true));
 		}
 
-		// along the stage stays on it (the hero's buttons and pager); up and down search the window (the top bar, the rows)
+		// along the stage stays on it (the hero's buttons and pager), and so does Up: the stage's top stays the page's, so Up held
+		// from Home's rows ends on the hero (1.12.3, the gate's rows check), never past it into the top bar's search box; Down
+		// searches the window (the rows, the episodes below)
 		Assert.True(StageKeys.AlongTheStage(FocusNavigationDirection.Left));
 		Assert.True(StageKeys.AlongTheStage(FocusNavigationDirection.Right));
-		Assert.False(StageKeys.AlongTheStage(FocusNavigationDirection.Up));
+		Assert.True(StageKeys.AlongTheStage(FocusNavigationDirection.Up));
 		Assert.False(StageKeys.AlongTheStage(FocusNavigationDirection.Down));
 	}
 
@@ -125,9 +127,27 @@ public sealed class CinematicPolishKeysTests
 		var strip = Source("Controls", "TopTabStrip.xaml.cs");
 		var keys = strip[strip.IndexOf("private void OnTabsKeyDown(", StringComparison.Ordinal)..];
 		keys = keys[..keys.IndexOf("\n\t}\n", StringComparison.Ordinal)];
-		Assert.Contains("HandFocusToPage(FocusState.Keyboard, recheck: false);", keys);
-		Assert.True(keys.IndexOf("LeavesForThePage", StringComparison.Ordinal) < keys.IndexOf("TabKeys.Next", StringComparison.Ordinal));
+		Assert.True(keys.IndexOf("if (LeaveForThePage(e))", StringComparison.Ordinal) is >= 0 and var leave && leave < keys.IndexOf("TabKeys.Next", StringComparison.Ordinal));
+		var leaves = strip[strip.IndexOf("private bool LeaveForThePage(KeyRoutedEventArgs e)", StringComparison.Ordinal)..];
+		leaves = leaves[..leaves.IndexOf("\n\t}\n", StringComparison.Ordinal)];
+		Assert.Contains("TabKeys.LeavesForThePage(e.Key)", leaves);
+		Assert.Contains("HandFocusToPage(FocusState.Keyboard, recheck: false);", leaves);
 		Assert.Contains("?.Focus(state);", strip);
 		Assert.Contains("if (recheck && !_rechecked)", strip);
+	}
+
+	/// <summary>
+	/// Nixie 1.13 (cine, the review's Minor): a narrow window folds the bar's tabs into one sections button, and keyboard Down there
+	/// did nothing, while Down from the tabs went to the page. The button leaves for the page the same way.
+	/// </summary>
+	[Fact]
+	public void DownFromTheFoldedSectionsButton_GoesToThePageToo()
+	{
+		var strip = System.Text.RegularExpressions.Regex.Replace(Source("Controls", "TopTabStrip.xaml.cs"), @"//[^\n]*", ""); // the code, not its comments
+		Assert.Contains("CompactButton.KeyDown += OnCompactKeyDown;", strip);
+		Assert.Contains("private void OnCompactKeyDown(object sender, KeyRoutedEventArgs e) => LeaveForThePage(e);", strip);
+		// the button's own keys are its menu's (Enter, Space): only Down leaves
+		Assert.False(TabKeys.LeavesForThePage(VirtualKey.Enter));
+		Assert.False(TabKeys.LeavesForThePage(VirtualKey.Space));
 	}
 }

@@ -131,7 +131,8 @@ public static class EditorialSeries
 					progress = $"New · {progress}";
 				}
 
-				return new EditorialSeasonLine(season, number, name, meta, progress, total == 0 ? 0 : (double)watched / total, season.Id == current);
+				// 1.13 (the review of the qol stream, Minor 5): the line's menu says what its count says
+				return new EditorialSeasonLine(ItemSiblings.AsCounted(season, watched, total), number, name, meta, progress, total == 0 ? 0 : (double)watched / total, season.Id == current);
 			})];
 	}
 

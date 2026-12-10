@@ -37,6 +37,15 @@ public sealed partial class LibraryPresetStrip : UserControl
 	/// <summary>The preset buttons, for a page that moves the keyboard to them (Up from the grid's first row).</summary>
 	public IReadOnlyList<ToggleButton> Buttons => _buttons;
 
+	/// <summary>
+	/// Nixie 1.13 (qol, the short way up; ChipRowReach): the page's toolbar: Up from any preset goes to its Sort. Null: Up is WinUI's
+	/// (Cinematic, whose header line has its own way: LibraryHeaderReach).
+	/// </summary>
+	public LibraryToolbar? Toolbar { get; set; }
+
+	/// <summary>Nixie 1.13 (qol): what Right from the last preset goes on to (Editorial's genres); null: round to the first, as before.</summary>
+	public Func<bool>? RightPast { get; set; }
+
 	partial void OnViewModelChanged(LibraryViewModel? newValue)
 	{
 		if (IsLoaded)
@@ -108,6 +117,19 @@ public sealed partial class LibraryPresetStrip : UserControl
 	private void Strip_KeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
 	{
 		var at = _buttons.FindIndex(b => b.FocusState != FocusState.Unfocused);
+		// Nixie 1.13 (qol): Up to the toolbar's Sort; Right past the last preset on to the next chips (ChipRowReach)
+		if (at >= 0 && !e.Handled && Toolbar is not null)
+		{
+			var direction = Core.Shortcuts.LibraryHeaderReach.Of((int)e.Key, (int)e.OriginalKey);
+			switch (Core.Shortcuts.ChipRowReach.For(direction, at, _buttons.Count, hasNext: RightPast is not null))
+			{
+				case Core.Shortcuts.ChipRowTarget.Sort when Toolbar.FocusSort():
+				case Core.Shortcuts.ChipRowTarget.NextChips when RightPast?.Invoke() == true:
+					e.Handled = true;
+					return;
+			}
+		}
+
 		if (at < 0 || TabKeys.Next(e.Key, at, _buttons.Count) is not { } next)
 		{
 			return;

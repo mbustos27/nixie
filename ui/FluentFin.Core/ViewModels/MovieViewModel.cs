@@ -209,6 +209,9 @@ public partial class MovieViewModel(IJellyfinClient jellyfinClient, GlobalComman
 
 	private async Task UpdatePartOf(Guid id) => PartOf = await (JellyfinClient.GetItemCollections(id) ?? Task.FromResult<IReadOnlyList<BaseItemDto>>([])) ?? [];
 
+	/// <summary>Nixie 1.13 (F5): "More like this"'s See all: the row's titles, then more alike from the library index (<see cref="MoreLikeThis"/>).</summary>
+	public ItemGridRequest SimilarSeeAllRequest() => MoreLikeThis.SeeAllRequest(JellyfinClient, Dto, Similar);
+
 	private async Task UpdateSimilar(BaseItemDto dto)
 	{
 		var response = await JellyfinClient.GetSimilarItems(dto);

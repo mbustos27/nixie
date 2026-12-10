@@ -66,7 +66,7 @@ public sealed class LibraryKeptOnRestartTests : IDisposable
 	private static List<string> Names(LibraryViewModel vm) => [.. vm.Items.Select(x => x.Name)];
 
 	[Fact]
-	public async Task TheSortPickedInTheSortMenu_OpensTheLibraryTheSame_AfterARestart_WithItsFiltersClear()
+	public async Task TheSortPickedInTheSortMenu_OpensTheLibraryTheSame_AfterARestart_WithItsFiltersToo()
 	{
 		var user = Guid.NewGuid();
 		var vm = await Open(Start(), user, Movies);
@@ -76,8 +76,8 @@ public sealed class LibraryKeptOnRestartTests : IDisposable
 
 		var again = await Open(Start(), user, Movies);
 		Assert.Equal((ItemSortBy.DateCreated, SortOrder.Descending, "Date added · newest first", "Date added, newest first, Sort"), (again.SortBy, again.Order, again.SortText, again.SortButtonName));
-		Assert.Equal(["Delta", "Bravo", "Charlie", "Echo", "Alpha"], Names(again));
-		Assert.False(again.Filter.Unwatched); // filters start clear (1.13 keeps them)
+		Assert.Equal(["Delta", "Bravo", "Charlie", "Echo"], Names(again)); // Alpha is watched
+		Assert.True(again.Filter.Unwatched); // Nixie 1.13 (qol #16): the filters are kept too (LibraryFiltersKeptTests); they started clear until then
 		Assert.Equal((0, true), (again.FocusRequest, again.ArrivalFocus)); // the first card, as any library opened anew
 		Assert.True(again.IsRecentSort); // so the strip's Recently added is lit, as it is for this sort
 		Assert.Equal(LetterRowMode.Directions, again.LetterRow);

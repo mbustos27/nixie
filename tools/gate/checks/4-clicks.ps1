@@ -17,7 +17,7 @@
 #   double  (the Cinematic bug hunt's F6) a quick double press (Enter or A, 60 or 200 ms apart) on Movies' card of the film opens its page,
 #           which stays, the keyboard on its Play, nothing played, one Back back to the card (not Editorial: its poster opens details in
 #           place); on the film's Continue watching entry it plays the film once, the player staying.
-#   reach   (the Cinematic bug hunt's F8; its row runs Cinematic) from Movies' grid at 1920 x 1080, the D-pad alone reaches a section, Sort,
+#   reach   (the Cinematic bug hunt's F8; its row runs every theme since 1.13's qol stream) from Movies' grid at 1920 x 1080, the D-pad alone reaches a section, Sort,
 #           Filter and View: Up, then Right along what it reached (a dozen Made by Nixie sections first; where a strip goes round to its
 #           first, Left to its last and Up) and along the toolbar; Up from the grid's right-hand cards; after that walk, Up from the A to Z
 #           reaches the section shown (All). The details count the presses (in any theme).
@@ -620,14 +620,20 @@ switch ($kcCase) {
         for ($kcI = 1; $kcI -le 6; $kcI++) { Key $kcPad.Up; Start-Sleep -Milliseconds 400; $kcN++; $kcF = Kc-Note 'up' $kcN; if ($kcGot.section) { break } }
         $kcFirst = $kcF.name
         $kcRound = $false
+        $kcPrev = $null
         for ($kcI = 1; $kcI -le 60 -and $kcGot.section; $kcI++) {
             Key $kcPad.Right; Start-Sleep -Milliseconds 300; $kcN++; $kcF = Kc-Note 'right' $kcN
             if ($kcGot.View) { break }
             if ($kcF.name -eq $kcFirst) { $kcRound = $true; break }
+            if ($null -ne $kcPrev -and $kcF.name -eq $kcPrev) { break }   # 1.13 (qol): the row's end (Editorial's More filters, after its genres)
+            $kcPrev = $kcF.name
         }
         if ($kcRound) {
             Key $kcPad.Left; Start-Sleep -Milliseconds 300; $kcN++; [void](Kc-Note 'left' $kcN)
             Key $kcPad.Up; Start-Sleep -Milliseconds 400; $kcN++; [void](Kc-Note 'up' $kcN)
+        }
+        elseif ($kcGot.section -and -not $kcGot.View -and (Kc-FocusInfo).id -notin @('SortButton', 'DirectionButton', 'FilterButton', 'ViewButton')) {
+            Key $kcPad.Up; Start-Sleep -Milliseconds 400; $kcN++; [void](Kc-Note 'up' $kcN)   # 1.13 (qol): Up from the row's end
         }
         # along the toolbar: Right to its end, then Left to its start (a press that leaves it is taken back)
         $kcBar = @('SortButton', 'DirectionButton', 'FilterButton', 'ViewButton')

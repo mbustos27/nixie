@@ -23,9 +23,30 @@ public sealed partial class LibraryListRow : UserControl
 	{
 		InitializeComponent();
 		KeyDown += Row_KeyDown;
+		// Nixie 1.13 (qol #8): the row follows its title's watched state, whichever surface changed it (its own menu too)
+		Loaded += (_, _) => ItemUserData.Changed += OnUserDataChanged;
+		Unloaded += (_, _) => ItemUserData.Changed -= OnUserDataChanged;
 	}
 
-	partial void OnModelChanged(BaseItemViewModel? newValue) => Bindings.Update();
+	partial void OnModelChanged(BaseItemViewModel? newValue)
+	{
+		// Nixie 1.13 (qol #8): a card's menu (Play, Mark as watched, the favorite...), as the grid's cards have: a right click, the menu
+		// key, Shift+F10 or a gamepad's Menu on the row. Made again from the item as it is each time it opens (JellyfinFlyoutConverter)
+		ContextFlyout = Converters.JellyfinFlyoutConverter.CardMenu(newValue?.Dto);
+		Bindings.Update();
+	}
+
+	private void OnUserDataChanged(object? sender, ItemUserDataChangedEventArgs e)
+	{
+		if (Model is not { Dto.Id: { } id } model || id != e.ItemId)
+		{
+			return;
+		}
+
+		model.Dto.UserData = e.UserData;
+		model.UserData = UserItemDataViewModel.FromDto(e.UserData);
+		Bindings.Update();
+	}
 
 	/// <summary>"2019 · 1 h 52 min · Movie", "2008–2013 · Series".</summary>
 	public static string Facts(BaseItemDto? dto)

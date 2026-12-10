@@ -6,21 +6,25 @@ namespace FluentFin.Core.Services;
 
 public partial class JellyfinClient
 {
+	// Nixie 1.13 (F5, See all)
+	/// <summary>How many items Home's Continue watching row reads (<see cref="GetContinueWatching"/>): its See all reads past them.</summary>
+	public const int ContinueWatchingRead = 12;
+
+	/// <summary>How many items Home's Next up row reads (<see cref="GetNextUp()"/>): its See all reads past them.</summary>
+	public const int NextUpRead = 24;
+
+	/// <summary>The items a See all asks for a page (<see cref="GetContinueWatchingAll"/>, <see cref="GetNextUpAll"/>).</summary>
+	public const int SeeAllPage = 100;
+
+	/// <summary>The most items a See all reads (pages of <see cref="SeeAllPage"/>): a list past it shows its first ones.</summary>
+	public const int SeeAllMost = 1000;
+	// end 1.13 (F5)
+
 	public async Task<BaseItemDtoQueryResult?> GetContinueWatching()
 	{
 		try
 		{
-			return await _jellyfinApiClient.UserItems.Resume.GetAsync(x =>
-			{
-				var query = x.QueryParameters;
-				query.Limit = 12;
-				// Seaglass: the hero shows the overview and the logo of what it features
-				query.Fields = [ItemFields.Overview];
-				query.ImageTypeLimit = 1;
-				query.EnableImageTypes = [ImageType.Primary, ImageType.Backdrop, ImageType.Thumb, ImageType.Logo];
-				query.EnableTotalRecordCount = false;
-				query.MediaTypes = [MediaType.Video];
-			});
+			return await ResumePage(null, ContinueWatchingRead, CancellationToken.None); // Nixie 1.13 (F5): the row's query, shared with See all
 		}
 		catch (Exception ex)
 		{
@@ -28,6 +32,21 @@ public partial class JellyfinClient
 			return null;
 		}
 	}
+
+	// Nixie 1.13 (F5): Home's Continue watching query, from start (null: none sent, the row's own request as before) for limit
+	private Task<BaseItemDtoQueryResult?> ResumePage(int? start, int limit, CancellationToken cancellationToken) =>
+		_jellyfinApiClient.UserItems.Resume.GetAsync(x =>
+		{
+			var query = x.QueryParameters;
+			query.StartIndex = start;
+			query.Limit = limit;
+			// Seaglass: the hero shows the overview and the logo of what it features
+			query.Fields = [ItemFields.Overview];
+			query.ImageTypeLimit = 1;
+			query.EnableImageTypes = [ImageType.Primary, ImageType.Backdrop, ImageType.Thumb, ImageType.Logo];
+			query.EnableTotalRecordCount = false;
+			query.MediaTypes = [MediaType.Video];
+		}, cancellationToken);
 
 	internal const int NextUpDays = 365;
 
@@ -41,25 +60,7 @@ public partial class JellyfinClient
 	{
 		try
 		{
-			return await _jellyfinApiClient.Shows.NextUp.GetAsync(x =>
-			{
-				var query = x.QueryParameters;
-				query.Limit = 24;
-				query.Fields = [ItemFields.DateCreated, ItemFields.Path, ItemFields.MediaSourceCount];
-				query.UserId = UserId;
-				query.ImageTypeLimit = 1;
-				query.EnableImageTypes = [ImageType.Primary, ImageType.Backdrop, ImageType.Banner, ImageType.Thumb];
-				query.EnableTotalRecordCount = false;
-				// fluentfin-mpv: the oldest last-watched date of the shows to list, as Jellyfin web sends it (now minus its
-				// maxDaysForNextUp, 365 by default); "now" left out every show watched before now, so Next Up stayed empty
-				query.NextUpDateCutoff = Time.GetUtcNow().AddDays(-NextUpDays);
-				query.EnableResumable = false;
-				// sg-cw: a show you watch again comes back: with rewatching the server also offers the episode after the one
-				// last played even when it is watched (QA servers 10.11.11 and 12.4.0: a fully watched show whose first
-				// episode was played again was in no row without it). Jellyfin web keeps its own "rewatching in Next Up"
-				// switch in the browser (userSettings.set(..., enableOnServer: false)), so there is no server setting to follow.
-				query.EnableRewatching = NextUpRewatching;
-			});
+			return await NextUpPage(null, NextUpRead, CancellationToken.None); // Nixie 1.13 (F5): the row's query, shared with See all
 		}
 		catch (Exception ex)
 		{
@@ -67,6 +68,88 @@ public partial class JellyfinClient
 			return null;
 		}
 	}
+
+	// Nixie 1.13 (F5): Home's Next up query, from start (null: none sent, the row's own request as before) for limit
+	private Task<BaseItemDtoQueryResult?> NextUpPage(int? start, int limit, CancellationToken cancellationToken) =>
+		_jellyfinApiClient.Shows.NextUp.GetAsync(x =>
+		{
+			var query = x.QueryParameters;
+			query.StartIndex = start;
+			query.Limit = limit;
+			query.Fields = [ItemFields.DateCreated, ItemFields.Path, ItemFields.MediaSourceCount];
+			query.UserId = UserId;
+			query.ImageTypeLimit = 1;
+			query.EnableImageTypes = [ImageType.Primary, ImageType.Backdrop, ImageType.Banner, ImageType.Thumb];
+			query.EnableTotalRecordCount = false;
+			// fluentfin-mpv: the oldest last-watched date of the shows to list, as Jellyfin web sends it (now minus its
+			// maxDaysForNextUp, 365 by default); "now" left out every show watched before now, so Next Up stayed empty
+			query.NextUpDateCutoff = Time.GetUtcNow().AddDays(-NextUpDays);
+			query.EnableResumable = false;
+			// sg-cw: a show you watch again comes back: with rewatching the server also offers the episode after the one
+			// last played even when it is watched (QA servers 10.11.11 and 12.4.0: a fully watched show whose first
+			// episode was played again was in no row without it). Jellyfin web keeps its own "rewatching in Next Up"
+			// switch in the browser (userSettings.set(..., enableOnServer: false)), so there is no server setting to follow.
+			query.EnableRewatching = NextUpRewatching;
+		}, cancellationToken);
+
+	// Nixie 1.13 (F5, See all)
+	public Task<IReadOnlyList<BaseItemDto>?> GetContinueWatchingAll(CancellationToken cancellationToken = default) =>
+		ReadAllPages("Continue watching", ResumePage, cancellationToken);
+
+	public Task<IReadOnlyList<BaseItemDto>?> GetNextUpAll(CancellationToken cancellationToken = default) =>
+		ReadAllPages("Next up", NextUpPage, cancellationToken);
+
+	/// <summary>
+	/// A row's whole list for its See all: pages of <see cref="SeeAllPage"/> from the start until a short page (or one with nothing new),
+	/// at most <see cref="SeeAllMost"/> items in as many pages as that takes, each item once. A page that fails ends the read with what came before it (null when that's
+	/// nothing). Its duration and counts in the log (no names).
+	/// </summary>
+	private async Task<IReadOnlyList<BaseItemDto>?> ReadAllPages(string row, Func<int?, int, CancellationToken, Task<BaseItemDtoQueryResult?>> page, CancellationToken cancellationToken)
+	{
+		var watch = System.Diagnostics.Stopwatch.StartNew();
+		var all = new List<BaseItemDto>();
+		var seen = new HashSet<Guid>();
+		var pages = 0;
+		var failed = false;
+		try
+		{
+			while (all.Count < SeeAllMost && pages < SeeAllMost / SeeAllPage)
+			{
+				var answer = await page(pages * SeeAllPage, SeeAllPage, cancellationToken);
+				pages++;
+				var items = answer?.Items ?? [];
+				var added = 0;
+				foreach (var item in items)
+				{
+					if (item?.Id is { } id && seen.Add(id) && all.Count < SeeAllMost)
+					{
+						all.Add(item);
+						added++;
+					}
+				}
+
+				// a short page is the list's end; a page of nothing new is a server that doesn't page (its StartIndex not honored): what
+				// came is all there is, rather than asking for the same page again and again
+				if (items.Count < SeeAllPage || added == 0)
+				{
+					break;
+				}
+			}
+		}
+		catch (Exception) when (cancellationToken.IsCancellationRequested)
+		{
+			throw new OperationCanceledException(cancellationToken);
+		}
+		catch (Exception ex)
+		{
+			failed = true;
+			logger.LogWarning("See all of {Row}: page {Page} couldn't be read ({Error}); {Count} items read before it", row, pages + 1, ex.GetType().Name, all.Count);
+		}
+
+		logger.LogInformation("See all of {Row}: {Count} items in {Pages} pages, {Ms} ms", row, all.Count, pages, watch.ElapsedMilliseconds);
+		return failed && all.Count == 0 ? null : all;
+	}
+	// end 1.13 (F5)
 
 	// fluentfin-mpv: Home used to read the views and then each library's Latest one after another (one round trip per
 	// library before anything showed); it now asks for every row at once (GetLatestItems) and reads the views from here,
