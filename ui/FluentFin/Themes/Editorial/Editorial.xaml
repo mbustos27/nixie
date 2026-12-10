@@ -215,8 +215,11 @@
             <!--  1.4.0 shared: the ground of the shared pages (a collection, Libraries, Search, Settings)  -->
             <SolidColorBrush x:Key="PageGroundBrush" Color="{ThemeResource SystemColorWindowColor}" />
             <StaticResource x:Key="EditorialGroundColor" ResourceKey="SystemColorWindowColor" />
-            <!--  1.14: no fade in high contrast (no gradients here); the chip cut at the edge says there are more  -->
-            <SolidColorBrush x:Key="EditorialChipFadeBrush" Color="Transparent" />
+            <!--  the chips fade into the window's own color under the "More genres" chevron, as 1.13 drew it (the one gradient here)  -->
+            <LinearGradientBrush x:Key="EditorialChipFadeBrush" StartPoint="0,0" EndPoint="1,0">
+                <GradientStop Offset="0" Color="Transparent" />
+                <GradientStop Offset="1" Color="{ThemeResource SystemColorWindowColor}" />
+            </LinearGradientBrush>
             <SolidColorBrush x:Key="EditorialTopBarTintBrush" Color="Transparent" />
             <SolidColorBrush x:Key="EditorialItemScrimBrush" Color="{ThemeResource SystemColorWindowColor}" />
             <SolidColorBrush x:Key="EditorialItemFadeBrush" Color="Transparent" />
