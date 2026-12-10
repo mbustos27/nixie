@@ -437,6 +437,20 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 	/// </summary>
 	private void AddPage(IReadOnlyList<BaseItemDto> page)
 	{
+		var started = Stopwatch.GetTimestamp();
+		try
+		{
+			AddPageNow(page);
+		}
+		finally
+		{
+			// Nixie 1.14.3 (rule 10, detailed logging): a page's time on the window, a count only
+			_logger?.LogDebug("[perf] library page: {Count} titles in ({Total} in all), {Ms:0.0} ms on the window", page.Count, _all.Count, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+		}
+	}
+
+	private void AddPageNow(IReadOnlyList<BaseItemDto> page)
+	{
 		var added = Add(page);
 		if (IsSorting || _unfolded > 0 || Scatters(added))
 		{
@@ -984,15 +998,21 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 	/// <summary>The reader stopped: every title is in (or a page failed every try): the counts say so, and the Filter menu lists every value.</summary>
 	private void RestRead(LibraryPageReader reader)
 	{
+		var started = Stopwatch.GetTimestamp();
 		IsLoadingMore = false;
+		var grid = Stopwatch.GetElapsedTime(started);
 		LoadStopped = reader.HasFailed;
 		_pendingPlace = null; // its title is not in the library any more: the user stays where they are
 		Facets = FilterFacet.From([.. _all.Select(x => x.Dto)], Filter);
 		// the filters did not change (FiltersChanged would say they did, and the grid would go to its top)
 		Recount();
+		var lists = Stopwatch.GetElapsedTime(started) - grid;
 		UpdateBrowse();
 		LoadNixiePresets(); // 1.6 colpage
 		ArriveAfterRead(); // 1.12.3: the first card, now that none lands above it
+		// Nixie 1.14.3 (rule 10, detailed logging): what every page in costs the window, a count only
+		_logger?.LogDebug("[perf] library: every page in, {Count} titles: {Ms} ms on the window ({Lists} ms the Filter menu's lists and counts)",
+			_all.Count, (int)Stopwatch.GetElapsedTime(started).TotalMilliseconds, (int)lists.TotalMilliseconds);
 	}
 
 	private void FiltersChanged()

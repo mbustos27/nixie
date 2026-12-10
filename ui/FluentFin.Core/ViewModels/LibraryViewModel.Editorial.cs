@@ -92,13 +92,23 @@ public sealed class EditorialLines : System.Collections.ObjectModel.ObservableCo
 	/// 12,000 changes for each page, and the window froze for seconds at a time while the rest loaded). The lines a page adds after the last
 	/// are added, however many: a page in the library's own order (some 80 new lines) said anew had every line in view drawn again.
 	/// </summary>
-	public void PageTo(IReadOnlyList<EditorialLibraryLine> lines, Func<EditorialLibraryLine, EditorialLibraryLine, bool> same)
+	public void PageTo(IReadOnlyList<EditorialLibraryLine> lines, Func<EditorialLibraryLine, EditorialLibraryLine, bool> same) => _ = ReplaceFrom(0, lines, same);
+
+	/// <summary>
+	/// Nixie 1.14.3 (the owner, 2026-12-10: a library of 10,500 shows froze the window up to 1.2 s a page while it loaded): the lines
+	/// from <paramref name="from"/> on become <paramref name="tail"/>, as <see cref="PageTo"/> does for every line; the lines before it
+	/// are neither read nor said. A page made every line again and compared each with the last: work that grew with every title in.
+	/// </summary>
+	/// <returns>Whether the lines were said anew (a reset: more than <see cref="OneByOneUpTo"/> changed or gone).</returns>
+	public bool ReplaceFrom(int from, IReadOnlyList<EditorialLibraryLine> tail, Func<EditorialLibraryLine, EditorialLibraryLine, bool> same)
 	{
-		var common = Math.Min(Count, lines.Count);
-		var changed = Math.Max(0, Count - lines.Count); // (the lines gone; those added after the last aren't drawn until scrolled to)
+		from = Math.Clamp(from, 0, Count);
+		var had = Count - from;
+		var common = Math.Min(had, tail.Count);
+		var changed = Math.Max(0, had - tail.Count); // (the lines gone; those added after the last aren't drawn until scrolled to)
 		for (var i = 0; i < common && changed <= OneByOneUpTo; i++)
 		{
-			if (!same(this[i], lines[i]))
+			if (!same(this[from + i], tail[i]))
 			{
 				changed++;
 			}
@@ -106,27 +116,36 @@ public sealed class EditorialLines : System.Collections.ObjectModel.ObservableCo
 
 		if (changed > OneByOneUpTo)
 		{
+			var lines = new List<EditorialLibraryLine>(from + tail.Count);
+			for (var i = 0; i < from; i++)
+			{
+				lines.Add(Items[i]);
+			}
+
+			lines.AddRange(tail);
 			ResetTo(lines);
-			return;
+			return true;
 		}
 
 		for (var i = 0; i < common; i++)
 		{
-			if (!same(this[i], lines[i]))
+			if (!same(this[from + i], tail[i]))
 			{
-				this[i] = lines[i];
+				this[from + i] = tail[i];
 			}
 		}
 
-		for (var i = Count - 1; i >= lines.Count; i--)
+		for (var i = Count - 1; i >= from + tail.Count; i--)
 		{
 			RemoveAt(i);
 		}
 
-		for (var i = common; i < lines.Count; i++)
+		for (var i = common; i < tail.Count; i++)
 		{
-			Add(lines[i]);
+			Add(tail[i]);
 		}
+
+		return false;
 	}
 }
 
@@ -148,7 +167,7 @@ public sealed record EditorialRowLine(IReadOnlyList<BaseItemViewModel> Items, in
 	/// The row's posters with their place in the library as shown (Narrator's "n of m"), their letter tags, and the posters'
 	/// width now (read each time the row is drawn).
 	/// </summary>
-	public IReadOnlyList<EditorialCell> Cells => [.. Items.Select((item, i) => new EditorialCell(item, FirstIndex + i + 1, Total)
+	public IReadOnlyList<EditorialCell> Cells => [.. Items.Select((item, i) => new EditorialCell(item, FirstIndex + i + 1, Metrics is { Total: > 0 } shown ? shown.Total : Total)
 	{
 		Tag = Tags is { } tags && i < tags.Count ? tags[i] : null,
 		PosterWidth = Metrics?.PosterWidth ?? EditorialLibrary.PosterWidth,
@@ -183,6 +202,12 @@ public sealed class EditorialGridMetrics
 
 	/// <summary>1.6 colpage: the list view (one title a line) rather than the grid.</summary>
 	public bool ListForm { get; set; }
+
+	/// <summary>
+	/// Nixie 1.14.3: the titles the grid shows now, each poster's "of m" as its row is drawn (0: the row's own count). The last page made
+	/// every line again only for its "n of m", and the window held for half a second drawing the rows in view anew.
+	/// </summary>
+	public int Total { get; set; }
 }
 
 /// <summary>The opened poster's details, under its row.</summary>
@@ -254,37 +279,163 @@ public static class EditorialLibrary
 	/// <paramref name="tagLetters"/> (sorted by title); <paramref name="opened"/>'s details follow its row. The rows read their
 	/// posters' width from <paramref name="metrics"/> as they are drawn.
 	/// </summary>
-	public static IReadOnlyList<EditorialLibraryLine> Flow(IReadOnlyList<BaseItemViewModel> items, int columns, bool tagLetters, Guid? opened, EditorialGridMetrics? metrics = null)
+	public static IReadOnlyList<EditorialLibraryLine> Flow(IReadOnlyList<BaseItemViewModel> items, int columns, bool tagLetters, Guid? opened, EditorialGridMetrics? metrics = null) =>
+		FlowFrom(items, 0, columns, tagLetters, opened, metrics);
+
+	/// <summary>
+	/// Nixie 1.14.3: the lines of <see cref="Flow"/> from title <paramref name="start"/> on (the first title of a row: a multiple of
+	/// <paramref name="columns"/>), its letter tagged against the title before it, as the whole flow would have them. Each row's
+	/// titles and tags are an array of its own size (the lists grew three times a row, two lists a row).
+	/// </summary>
+	public static IReadOnlyList<EditorialLibraryLine> FlowFrom(IReadOnlyList<BaseItemViewModel> items, int start, int columns, bool tagLetters, Guid? opened, EditorialGridMetrics? metrics = null)
 	{
-		var lines = new List<EditorialLibraryLine>();
 		columns = Math.Max(1, columns);
-		string? previous = null;
-		for (var i = 0; i < items.Count; i += columns)
+		start = Math.Clamp(start, 0, items.Count);
+		var lines = new List<EditorialLibraryLine>(((items.Count - start + columns - 1) / columns) + (opened is null ? 0 : 1));
+		string? previous = tagLetters && start > 0 ? LibraryBrowse.LetterOf(LibraryBrowse.SortKey(items[start - 1])) : null;
+		for (var i = start; i < items.Count; i += columns)
 		{
-			var row = new List<BaseItemViewModel>();
-			var tags = new List<string?>();
-			for (var j = i; j < Math.Min(items.Count, i + columns); j++)
+			var count = Math.Min(items.Count, i + columns) - i;
+			var row = new BaseItemViewModel[count];
+			var tags = tagLetters ? new string?[count] : null; // (untagged: none, as a row's Cells read it)
+			string? first = null;
+			BaseItemViewModel? opens = null;
+			for (var j = 0; j < count; j++)
 			{
-				row.Add(items[j]);
-				string? tag = null;
+				var item = items[i + j];
+				row[j] = item;
 				if (tagLetters)
 				{
-					var letter = LibraryBrowse.LetterOf(LibraryBrowse.SortKey(items[j]));
-					tag = letter != previous ? letter : null;
+					var letter = LibraryBrowse.LetterOf(LibraryBrowse.SortKey(item));
+					first ??= letter;
+					tags![j] = letter != previous ? letter : null;
 					previous = letter;
 				}
 
-				tags.Add(tag);
+				if (opened is { } id && opens is null && item.Id == id)
+				{
+					opens = item;
+				}
 			}
 
-			lines.Add(new EditorialRowLine(row, i, tagLetters ? LibraryBrowse.LetterOf(LibraryBrowse.SortKey(row[0])) : "", items.Count, tags) { Metrics = metrics });
-			if (opened is { } id && row.FirstOrDefault(x => x.Id == id) is { } item)
+			lines.Add(new EditorialRowLine(row, i, first ?? "", items.Count, tags) { Metrics = metrics });
+			if (opens is not null)
 			{
-				lines.Add(new EditorialDetailsLine(item));
+				lines.Add(new EditorialDetailsLine(opens));
 			}
 		}
 
 		return lines;
+	}
+
+	/// <summary>
+	/// Nixie 1.14.3: where <paramref name="lines"/> (made by <see cref="Flow"/> for the titles as they were, <paramref name="columns"/> a
+	/// row) part from <paramref name="items"/> now: the line of the first row that would be made differently (not full, not beginning
+	/// where the rows before it end, or a title in it changed or moved) and the title it begins with; the lines' end and the titles
+	/// they hold when every row is as it would be. Lines kept before it are kept whole: the rows after are <see cref="FlowFrom"/> that
+	/// title, and a page that only adds titles after the last re-flows the last row and its own. References only: nothing is made.
+	/// </summary>
+	public static (int Line, int Index) Continue(IReadOnlyList<EditorialLibraryLine> lines, IReadOnlyList<BaseItemViewModel> items, int columns)
+	{
+		columns = Math.Max(1, columns);
+		var index = 0;
+		for (var i = 0; i < lines.Count; i++)
+		{
+			if (lines[i] is not EditorialRowLine row)
+			{
+				continue; // (details stay with the row before them)
+			}
+
+			if (row.FirstIndex != index || row.Items.Count != columns || index + columns > items.Count)
+			{
+				return (i, index);
+			}
+
+			for (var j = 0; j < columns; j++)
+			{
+				if (!ReferenceEquals(row.Items[j], items[index + j]))
+				{
+					return (i, index);
+				}
+			}
+
+			index += columns;
+		}
+
+		return (lines.Count, index);
+	}
+
+	/// <summary>
+	/// Nixie 1.14.3: a big library's page, while more are coming: <paramref name="lines"/> follow <paramref name="items"/> from the first row
+	/// the page changed (<see cref="Continue"/>; its titles after the last: the last row and the page's own), the lines before it neither
+	/// made again nor compared (<see cref="EditorialLines.ReplaceFrom"/>). <paramref name="continues"/> false (the columns, the letters or the
+	/// form changed since the lines were made): from the first. Returns the title the lines were made from, how many were made, and
+	/// whether they were said anew (<see cref="EditorialLines.ReplaceFrom"/>).
+	/// </summary>
+	public static (int From, int Made, bool Anew) Page(EditorialLines lines, IReadOnlyList<BaseItemViewModel> items, int columns, bool tagLetters, Guid? opened,
+		EditorialGridMetrics? metrics, bool continues = true)
+	{
+		var (line, start) = continues ? Continue(lines, items, columns) : (0, 0);
+		var tail = FlowFrom(items, start, columns, tagLetters, opened, metrics);
+		var anew = lines.ReplaceFrom(line, tail, SameLine);
+		return (start, tail.Count, anew);
+	}
+
+	/// <summary>
+	/// Nixie 1.4.1: the same line, as a page's rebuild sees it: the same posters in the same place, the same letters (their "n of m"
+	/// aside: the grid's metrics carry it). Nixie 1.14.3: read in place (each comparison made enumerators and pairs); no tag is none.
+	/// </summary>
+	public static bool SameLine(EditorialLibraryLine a, EditorialLibraryLine b) => (a, b) switch
+	{
+		(EditorialRowLine x, EditorialRowLine y) => x.FirstIndex == y.FirstIndex && x.Letter == y.Letter && SameCells(x, y),
+		(EditorialDetailsLine x, EditorialDetailsLine y) => ReferenceEquals(x.Item, y.Item),
+		_ => a == b,
+	};
+
+	/// <summary>Nixie 1.14.3: lines as they are, line for line (<see cref="SameLine"/>): a rebuild that finds them so leaves them drawn.</summary>
+	public static bool SameLines(IReadOnlyList<EditorialLibraryLine> a, IReadOnlyList<EditorialLibraryLine> b)
+	{
+		if (a.Count != b.Count)
+		{
+			return false;
+		}
+
+		for (var i = 0; i < a.Count; i++)
+		{
+			if (!SameLine(a[i], b[i]))
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	private static bool SameCells(EditorialRowLine x, EditorialRowLine y)
+	{
+		if (x.Items.Count != y.Items.Count)
+		{
+			return false;
+		}
+
+		for (var i = 0; i < x.Items.Count; i++)
+		{
+			if (!ReferenceEquals(x.Items[i], y.Items[i]))
+			{
+				return false;
+			}
+		}
+
+		var tags = Math.Max(x.Tags?.Count ?? 0, y.Tags?.Count ?? 0);
+		for (var i = 0; i < tags; i++)
+		{
+			if (!string.Equals(x.Tags is { } xt && i < xt.Count ? xt[i] : null, y.Tags is { } yt && i < yt.Count ? yt[i] : null, StringComparison.Ordinal))
+			{
+				return false;
+			}
+		}
+
+		return true;
 	}
 
 	/// <summary>"23 films", "1 show", "4 titles".</summary>

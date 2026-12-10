@@ -81,8 +81,13 @@ public sealed partial class ItemStage : Grid
 			ApplyScrims();
 			ApplyWidth(ActualWidth);
 			PaletteTheme.Changed += OnPaletteChanged; // 1.14: the scrims fade into the palette's ground
+			AccentTheme.Changed += OnPaletteChanged; // 1.14.3: the ground follows the accent too (DriveInScene.Ground)
 		};
-		Unloaded += (_, _) => PaletteTheme.Changed -= OnPaletteChanged;
+		Unloaded += (_, _) =>
+		{
+			PaletteTheme.Changed -= OnPaletteChanged;
+			AccentTheme.Changed -= OnPaletteChanged;
+		};
 		ActualThemeChanged += (_, _) => ApplyScrims();
 		SizeChanged += (_, e) => ApplyWidth(e.NewSize.Width);
 		_board.SizeChanged += (_, _) => _art.Height = _board.ActualHeight + _board.Margin.Top + _board.Margin.Bottom;
