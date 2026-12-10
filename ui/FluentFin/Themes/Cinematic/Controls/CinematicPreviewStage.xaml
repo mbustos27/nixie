@@ -60,9 +60,12 @@
                 LogoDecodeWidth="720"
                 LogoMaxHeight="128"
                 Size="88" />
-            <!--  Nixie 1.13 (cine, F7): one height with a quality badge or none (the badge is 21, the line of text 21.3)  -->
+            <!--
+                Nixie 1.13 (cine, F7): one height with a quality badge or none (the badge is 21, the line of text 21.3); at least
+                that, so it still grows with Windows' text size (the review's Minor: a fixed 22 cut the facts at 125 % and up)
+            -->
             <StackPanel
-                Height="22"
+                MinHeight="22"
                 Margin="0,16,0,0"
                 Orientation="Horizontal"
                 Spacing="14">

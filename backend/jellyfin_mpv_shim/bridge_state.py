@@ -74,7 +74,7 @@ class Observation:
                  volume=None, muted=None, fullscreen=False, mpv_aid=None,
                  mpv_sid=None, external_subtitles=None, dev_idle=None,
                  held=False, restart_session=None, segments=None,
-                 auto_play=False, now=None):
+                 auto_play=False, now=None, queue_follows=False):
         self.connected = connected
         #: "embedded" | "attached" | "standalone" | None (no window yet).
         self.window = window
@@ -111,6 +111,9 @@ class Observation:
         #: the backend plays the next queue item by itself at the end.
         self.segments = segments
         self.auto_play = auto_play
+        #: 1.13 start: the rest of ``video``'s queue is still coming (a
+        #: ``play`` with ``queueFollows``, its ``set_queue`` not in yet).
+        self.queue_follows = queue_follows
         self.now = time.monotonic() if now is None else now
 
 
@@ -482,7 +485,8 @@ class Tracker:
             events.append(("segments", payload))
             self._last_segments = payload
             self._offer = segments[current] if current is not None else None
-        following = proto.next_payload(item_id, _queue(video), obs.auto_play)
+        following = proto.next_payload(item_id, _queue(video), obs.auto_play,
+                                       obs.queue_follows)   # 1.13 start
         if following != self._last_next:
             events.append(("next", following))
             self._last_next = following

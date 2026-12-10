@@ -985,6 +985,37 @@ public sealed class SiloWatchlistTests : IDisposable
 		rig.List.Verify(x => x.ReadAsync(It.IsAny<CancellationToken>()), Times.Once);
 	}
 
+	// the 1.13 review (Minor): Back to See all shows the rest kept for it (1.13, F5) at once; a title taken off on its page meanwhile stays off
+	[Fact]
+	public async Task SeeAll_BackAfterATitleWasTakenOffOnItsPage_LeavesItOut()
+	{
+		using var rig = new HomeRig(silo: true);
+		var many = Enumerable.Range(1, 250).Select(i => Movie($"movie-tmdb-{i}", $"Film {i}")).ToList();
+		foreach (var x in many)
+		{
+			rig.On[x.Id!.Value] = true;
+		}
+
+		rig.List.Setup(x => x.ReadNewestAsync(It.IsAny<int>(), It.IsAny<CancellationToken>())).ReturnsAsync(new WatchlistPart([.. many.Take(100)], Whole: false));
+		rig.List.Setup(x => x.ReadAsync(It.IsAny<CancellationToken>())).ReturnsAsync(many);
+		var home = await rig.Home();
+		var request = home.WatchlistSeeAllRequest();
+		var grid = new ItemGridViewModel(rig.Client.Object);
+		await grid.OnNavigatedTo(request);
+		await grid.RestRead;
+		Assert.Equal(250, grid.Items.Count);
+
+		rig.On[many[239].Id!.Value] = false; // Film 240 opened from the grid and taken off on its page
+		rig.On[many[5].Id!.Value] = false; // and Film 6, one the grid showed at once
+		var back = new ItemGridViewModel(rig.Client.Object);
+		await back.OnNavigatedTo(request); // Back: the same request
+		await back.RestRead;
+
+		Assert.Equal(248, back.Items.Count);
+		Assert.DoesNotContain(back.Items, x => x.Dto.Name is "Film 240" or "Film 6");
+		rig.List.Verify(x => x.ReadAsync(It.IsAny<CancellationToken>()), Times.Once); // the rest kept, not read again
+	}
+
 	[Fact]
 	public async Task HomesRow_IsInTheSavedPage_SoItPaintsBeforeTheRead()
 	{

@@ -357,7 +357,7 @@
             <Setter.Value>
                 <ControlTemplate TargetType="ec:EditorialTabButton">
                     <Grid Padding="{TemplateBinding Padding}" Background="Transparent">
-                        <Border
+                        <Border lc:AccentGlow.Role="Accent"
                             x:Name="Glow"
                             Height="3"
                             Margin="0,0,0,-6"

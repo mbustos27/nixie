@@ -239,6 +239,12 @@ public static class TopTabs
 			return destination;
 		}
 
+		// 1.13 (silo2, #14): the watch history (the account menu's) is no section's: Home stays unlit over it, as over Settings' own
+		if (parameter is ItemGridRequest { OwnPage: true })
+		{
+			return null;
+		}
+
 		// Nixie 1.7.4 (the rows stream, from the friend's screenshot: "Home" lit over a season page): Home is no section an
 		// item belongs to, so an item page drilled into from it lights nothing; TopNavigation lights the item's library once
 		// that is known, when the bar has a tab for it (LibraryTab), holding Home until then (no blank step between)

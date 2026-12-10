@@ -121,7 +121,7 @@ public sealed partial class VideoPlayerViewModelMpvTests
 		_navigation.Setup(x => x.GoBack()).Callback(() => vm.OnNavigatedFrom()).Returns(true);
 
 		var navigating = vm.OnNavigatedTo(FakeLibrary.PageCopy(show.Episodes[2]));
-		await BridgeClientTests.WaitUntil(() => library.Requests.Length == 1);
+		await BridgeClientTests.WaitUntil(() => library.Requests.Length == 2); // 1.13 start: the item and the list
 		await vm.LeaveMpvCommand.ExecuteAsync(null);
 		answer.SetResult();
 		await navigating.WaitAsync(TimeSpan.FromSeconds(5));

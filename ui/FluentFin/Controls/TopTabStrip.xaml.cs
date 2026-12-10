@@ -30,6 +30,7 @@ public sealed partial class TopTabStrip : UserControl
 		TabsPanel.GettingFocus += OnTabsGettingFocus;
 		TabsPanel.GotFocus += OnTabsGotFocus;
 		TabsPanel.KeyDown += OnTabsKeyDown;
+		CompactButton.KeyDown += OnCompactKeyDown;
 		Loaded += (_, _) => Attach(_navigation ?? App.GetService<TopNavigation>());
 		Unloaded += (_, _) => Detach();
 	}
@@ -561,10 +562,8 @@ public sealed partial class TopTabStrip : UserControl
 
 		// Nixie 1.13 (cine, the Cinematic hunt's F2): keyboard Down hands the keyboard to the page's first stop, as the D-pad's Down
 		// reaches the page. Straight after sign-in the keyboard is on the Home tab, and Down (or Up) pressed there did nothing.
-		if (TabKeys.LeavesForThePage(e.Key) && !Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down))
+		if (LeaveForThePage(e))
 		{
-			e.Handled = true;
-			HandFocusToPage(FocusState.Keyboard, recheck: false);
 			return;
 		}
 
@@ -574,6 +573,25 @@ public sealed partial class TopTabStrip : UserControl
 			_buttons[index].Focus(FocusState.Keyboard);
 			e.Handled = true;
 		}
+	}
+
+	/// <summary>
+	/// Nixie 1.13 (cine, the review's Minor): a narrow window folds the tabs into one menu button, and keyboard Down there did nothing
+	/// (the tabs' Down went to the page). It goes to the page from the button too; Enter and Space still open its menu.
+	/// </summary>
+	private void OnCompactKeyDown(object sender, KeyRoutedEventArgs e) => LeaveForThePage(e);
+
+	/// <summary>Keyboard Down (no Ctrl) from the bar's tabs or its sections button: the keyboard to the page's first stop.</summary>
+	private bool LeaveForThePage(KeyRoutedEventArgs e)
+	{
+		if (e.Handled || !TabKeys.LeavesForThePage(e.Key) || Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down))
+		{
+			return false;
+		}
+
+		e.Handled = true;
+		HandFocusToPage(FocusState.Keyboard, recheck: false);
+		return true;
 	}
 
 	protected override AutomationPeer OnCreateAutomationPeer() => new TopTabStripAutomationPeer(this);

@@ -66,6 +66,11 @@ public sealed class ServerClient : IJellyfinClient, IJournalServer
 
 	public Task<BaseItemDtoQueryResult?> GetNextUp(BaseItemDto dto) => _active.GetNextUp(dto);
 
+	// Nixie 1.13 (F5)
+	public Task<IReadOnlyList<BaseItemDto>?> GetContinueWatchingAll(CancellationToken cancellationToken = default) => _active.GetContinueWatchingAll(cancellationToken);
+
+	public Task<IReadOnlyList<BaseItemDto>?> GetNextUpAll(CancellationToken cancellationToken = default) => _active.GetNextUpAll(cancellationToken);
+
 	public Task<BaseItemDtoQueryResult?> GetItems(BaseItemDto parent, bool recursive = false) => _active.GetItems(parent, recursive);
 
 	public Task<BaseItemDtoQueryResult?> GetLibraryItems(BaseItemDto library, int startIndex, int limit, bool withTotal = false, CancellationToken cancellationToken = default) =>

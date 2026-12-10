@@ -288,6 +288,12 @@ public static class LoadMessages
 			return CouldNotLoad(what);
 		}
 
+		// 1.13 (silo2, #13): a Silo profile with limits: Silo hides what is above them, so the title may be there all the same
+		if (Services.SiloTitleAllowances.LimitedNow())
+		{
+			return LoadOutcome.Failed($"Couldn't load {what}", Services.SiloTitleAllowances.LockedText);
+		}
+
 		var name = ServerName();
 		return LoadOutcome.Failed($"Couldn't load {what}",
 			$"{(name == "the server" ? "The server" : name)} doesn't have it any more. {AppIdentity.Name}'s collections drop it when they're next read in full, within a day; go back to pick another.");

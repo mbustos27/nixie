@@ -425,7 +425,7 @@ public sealed partial class CinematicHomePage : Page
 	// ---- See all ---------------------------------------------------------------------------------------------------------
 
 	private void UpNextSeeAll(object sender, EventArgs e) =>
-		App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<ItemGridViewModel>(new ItemGridRequest("Up next", [.. ViewModel.UpNext.Items]));
+		App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<ItemGridViewModel>(ViewModel.UpNextSeeAllRequest()); // Nixie 1.13 (F5): past the rows' 12 and 24
 
 	private void RecentSeeAll(object sender, EventArgs e)
 	{
@@ -436,6 +436,15 @@ public sealed partial class CinematicHomePage : Page
 	}
 
 	// 1.12 (Silo extras, B6): the watchlist row's See all: every title of it read, as a grid
+	// 1.13 (silo2, #2/#7): a Silo row's See all: every card of Silo's list, as a grid
+	private void SiloSeeAll(object sender, EventArgs e)
+	{
+		if (sender is Microsoft.UI.Xaml.FrameworkElement { Tag: Core.ViewModels.SiloHomeRowViewModel row })
+		{
+			App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<ItemGridViewModel>(ViewModel.SiloRowSeeAllRequest(row));
+		}
+	}
+
 	private void WatchlistSeeAll(object sender, EventArgs e) =>
 		App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<ItemGridViewModel>(ViewModel.WatchlistSeeAllRequest()); // 1.12 review (Minor): the rest read when it opens
 

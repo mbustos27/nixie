@@ -457,6 +457,16 @@
                                     Content="Switch profile"
                                     Icon="{ui:FontIcon Glyph=&#xE716;}"
                                     Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.IsProfileSwitchShown), Mode=OneWay}" />
+                                <!--  1.13 (silo2, #14): the profile's watch history on Silo (a native Silo sign-in only), with Remove on each card  -->
+                                <lc:MenuFlyoutButton
+                                    x:Name="WatchHistoryItem"
+                                    HorizontalAlignment="Stretch"
+                                    AutomationProperties.Name="Watch history"
+                                    Click="CloseAccountFlyout"
+                                    Command="{x:Bind ViewModel.OpenWatchHistoryCommand}"
+                                    Content="Watch history"
+                                    Icon="{ui:FontIcon Glyph=&#xE81C;}"
+                                    Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.IsWatchHistoryShown), Mode=OneWay}" />
                                 <lc:MenuFlyoutButton
                                     x:Name="SwitchUserItem"
                                     HorizontalAlignment="Stretch"

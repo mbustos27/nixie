@@ -47,7 +47,8 @@ public sealed record BridgePlayRequest(
 	string? MediaSourceId = null,
 	int? AudioStreamIndex = null,
 	int? SubtitleStreamIndex = null,
-	string? SubtitleMode = null) // 1.12.3 play: the profile's Subtitles mode, for the backend's kept track choices
+	string? SubtitleMode = null, // 1.12.3 play: the profile's Subtitles mode, for the backend's kept track choices
+	bool QueueFollows = false) // 1.13 start: the rest of the queue comes later, with set_queue (docs/BRIDGE.md §4)
 {
 	public string? StartItemId => StartIndex >= 0 && StartIndex < ItemIds.Count ? ItemIds[StartIndex] : null;
 
@@ -165,7 +166,26 @@ public static partial class BridgeCommands
 			["audioStreamIndex"] = request.AudioStreamIndex,
 			["subtitleStreamIndex"] = request.SubtitleStreamIndex,
 			["subtitleMode"] = request.SubtitleMode, // 1.12.3 play
+			["queueFollows"] = request.QueueFollows ? true : null, // 1.13 start: sent only when true
 		});
+	}
+
+	/// <summary>
+	/// 1.13 start: <c>set_queue</c> args (docs/BRIDGE.md §4): the whole queue of a play that said <c>queueFollows</c>, with the
+	/// play's item at <paramref name="index"/>.
+	/// </summary>
+	public static JsonObject SetQueue(IReadOnlyList<string> itemIds, int index)
+	{
+		if (itemIds.Count == 0 || index < 0 || index >= itemIds.Count)
+		{
+			throw new ArgumentException("set_queue needs the play's item in its list", nameof(index));
+		}
+
+		return new JsonObject
+		{
+			["itemIds"] = new JsonArray([.. itemIds.Select(id => (JsonNode)JsonValue.Create(id))]),
+			["index"] = index,
+		};
 	}
 
 	public static JsonObject PlayFile(string url, string? title) => WithoutNulls(new JsonObject

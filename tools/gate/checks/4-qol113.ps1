@@ -18,7 +18,8 @@
 #           "Clear recent searches" last; Down and Enter on the search opens its results again; Up and Enter on Clear empties them (the list
 #           shuts, the keyboard stays in the box, the page stays), and Down then opens nothing.
 #   settings (#14) Settings (Ctrl+,): "countdown" typed in Find a setting leaves the Next episode countdown and hides Glass; words nothing has
-#           say "No settings match"; Esc empties the box and every setting shows again; leaving and coming back finds it empty.
+#           say "No settings match"; Esc empties the box and every setting shows again; "accent" and "double-click" find the other 1.13
+#           streams' Accent color and In the player (the 1.13 integration); leaving and coming back finds it empty.
 #   hints   (#21) on Home, a gamepad's D-pad shows the footer's hints (A Select, Y Search, Menu More options), drawn on screen; a keyboard key
 #           hides them; the gamepad again shows them. Classic: in a 1280 x 800 window, with Home's notice up (Continue watching's first card
 #           removed), they add X Undo and are drawn above the notice, clear of its Undo; X undoes it and they drop the X. On a film's page
@@ -396,6 +397,18 @@ switch ($qgCase) {
         Qg-Check 'settings' 'words nothing has say so: No settings match' ([bool]$qgNone -and -not (Qg-Shown 'Next episode countdown' '')) "$(if ($qgNone) { $qgNone.Current.Name })"
         Key $qgVk.Esc; Start-Sleep -Milliseconds 900
         Qg-Check 'settings' 'Esc empties the box and every setting shows again' ((Qg-FindText) -eq '' -and (Qg-Shown 'Glass' 'ComboBox') -and -not (Find-Ui -Name 'No settings match' -Type 'Text' -Contains) -and [bool](Qg-Find)) "box '$(Qg-FindText)'; $(G2-Focused)"
+
+        # the 1.13 integration: Find a setting reaches what the other 1.13 streams put in Settings: the accent's Accent color (Appearance)
+        # and the habits' In the player (far down Playback: there at all is shown, as a hidden one leaves the tree); the rest goes
+        foreach ($qgPair in @(@('accent', 'Accent color'), @('double-click', 'Double-click the video for full screen'))) {
+            Qg-TypeInto (Qg-Find) $qgPair[0]
+            $qgFound = [bool](Find-Ui -Name $qgPair[1] -OffscreenToo)
+            $qgRest = [bool](Find-Ui -Name 'Next episode countdown' -OffscreenToo) -or (Qg-Shown 'Glass' 'ComboBox')
+            Shot "qol-settings-$($qgPair[0])-$qgTheme"
+            Qg-Check 'settings' ('"{0}" finds {1} and hides the rest (the 1.13 integration)' -f $qgPair[0], $qgPair[1]) ($qgFound -and -not $qgRest) "found $qgFound; the countdown or Glass still there $qgRest"
+            [void][OffscreenUi]::SetFocus((Qg-Find)); Start-Sleep -Milliseconds 300
+            Key $qgVk.Esc; Start-Sleep -Milliseconds 900
+        }
         Qg-TypeInto (Qg-Find) 'glass'
         Key $qgVk.BackKey; Start-Sleep -Milliseconds 1500
         CK-Key 'Ctrl+,'

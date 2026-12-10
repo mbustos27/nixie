@@ -101,6 +101,47 @@ public sealed partial class VideoPlayerViewModelMpvTests
 		Assert.Equal(12, vm.MpvControls.Step);
 	}
 
+	/// <summary>
+	/// Nixie 1.13 habits: Settings &gt; Playback's "In the player" switches reach the controls of the next player page, and the ones
+	/// turned off are said once in the log (a report of "a click doesn't pause" shows the switch).
+	/// </summary>
+	[Fact]
+	public async Task FluentFinControls_TakeThePlayersHabitsFromPlaybackSettings_AndSayTheOnesOff()
+	{
+		var movie = Movie();
+		_client.Setup(x => x.GetItem(movie.Id!.Value)).ReturnsAsync(movie);
+		_settings.SetupGet(x => x.PlayerHabits).Returns(new PlayerHabits { DoubleClickFullScreen = false, ClickPauses = false, HideControls = false, HideControlsAfterSeconds = 10, HideCursor = false });
+		_settings.SetupGet(x => x.MouseWheelVolume).Returns(false);
+		var vm = CreateViewModelWithControls(use: true);
+
+		await vm.OnNavigatedTo(movie);
+
+		var controls = vm.MpvControls!;
+		Assert.False(controls.DoubleClickFullScreen);
+		Assert.False(controls.ClickPauses);
+		Assert.False(controls.AutoHide);
+		Assert.Equal(TimeSpan.FromSeconds(10), controls.HideDelay);
+		Assert.False(controls.HideCursorWithControls);
+		Assert.Contains("[player] habits: off: double-click for full screen, click to pause, the wheel for the volume, the bars hiding by themselves, the pointer hiding with the bars; the bars wait 10 s", _pageLog.Messages);
+	}
+
+	/// <summary>Nixie 1.13 habits: a settings file from before 1.13 (nothing kept for them) leaves every habit on, and says nothing.</summary>
+	[Fact]
+	public async Task FluentFinControls_WithNoHabitsKept_KeepEveryHabitOn()
+	{
+		var movie = Movie();
+		_client.Setup(x => x.GetItem(movie.Id!.Value)).ReturnsAsync(movie);
+		_settings.SetupGet(x => x.MouseWheelVolume).Returns(true);
+		var vm = CreateViewModelWithControls(use: true);
+
+		await vm.OnNavigatedTo(movie);
+
+		var controls = vm.MpvControls!;
+		Assert.True(controls.DoubleClickFullScreen && controls.ClickPauses && controls.AutoHide && controls.HideCursorWithControls);
+		Assert.Equal(MpvControlsViewModel.HideAfter, controls.HideDelay);
+		Assert.DoesNotContain(_pageLog.Messages, m => m.StartsWith("[player] habits", StringComparison.Ordinal));
+	}
+
 	[Fact]
 	public async Task FluentFinControls_StartWithTheRememberedSubtitleSize_AndRememberTheNewOne()
 	{

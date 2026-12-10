@@ -251,6 +251,12 @@ public sealed partial class SiloClient : IHomeDismissals
 	public async Task<BaseItemDtoQueryResult?> GetNextUp() =>
 		HomeSession is { } session && await ContinueCardsAsync(session) is { NextUp: { } cards } ? HomeResult(cards) : null;
 
+	// Nixie 1.13 (F5): See all past the row: Silo's rows are read whole already (each section to SectionCards, its more pages followed), so
+	// nothing more is asked; the grid shows the row
+	public Task<IReadOnlyList<BaseItemDto>?> GetContinueWatchingAll(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<BaseItemDto>?>(null);
+
+	public Task<IReadOnlyList<BaseItemDto>?> GetNextUpAll(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<BaseItemDto>?>(null);
+
 	/// <summary>A series' page: its next episode (the series' <c>play_content_id</c>); none for a show watched to the end. Not a series: Home's.</summary>
 	public async Task<BaseItemDtoQueryResult?> GetNextUp(BaseItemDto dto)
 	{

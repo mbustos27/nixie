@@ -8,7 +8,7 @@ The map below is what the app does (`ui/FluentFin.Core/Shortcuts/AppShortcuts.cs
 
 | Where | Keys |
 |---|---|
-| Player (FluentFin controls) | Space, K; Left/Right 5 s, Ctrl+Left/Right 10 s, J/L 10 s; Up/Down volume; M; F; S; Shift+S (1.6); Shift+N/Shift+P; media keys; Esc (leave full screen, then leave); mouse wheel volume; click pauses, double click is full screen |
+| Player (FluentFin controls) | Space, K; Left/Right 5 s, Ctrl+Left/Right 10 s, J/L 10 s; Up/Down volume; M; F; S; Shift+S (1.6); Shift+N/Shift+P; media keys; Esc (leave full screen, then leave); mouse wheel volume; click pauses, double click is full screen (each can be turned off in Settings, 1.13) |
 | Shell | Alt+Left and the Back key: back (ShellPage accelerators; no forward at all) |
 | Title bar | Ctrl+F: search |
 | Home page | N next up, C continue (hidden accelerators) |
@@ -200,6 +200,12 @@ restyle and re-lay out the controls and never change a key (`PlayerKeysContractT
   the focus in the title bar no player key worked until the controls hid. While paused the controls never hide, so it stayed.
 
 ## Click and double click (1.3.1)
+
+Each habit here has a switch in Settings > Playback > In the player (1.13), on by default. With "Click the video to pause or
+play" off, a click on the video only shows the controls. With "Double-click the video for full screen" off, a double click
+counts as one click: its first click plays or pauses (when clicks do), the second adds nothing, and full screen stays as it is.
+With "Change the volume with the mouse wheel" off, the wheel does nothing over the player. The keys and buttons below work
+either way.
 
 A click on the video plays or pauses at once. A double click on the video toggles full screen and leaves the play state as it
 was before it: the second click undoes the first one's pause or play (the picture holds for the moment between the two clicks,
