@@ -299,13 +299,41 @@ public sealed class MpvQueueTests
 			default: setup.ReturnsAsync(new BaseItemDtoQueryResult { Items = [] }); break;
 		}
 
-		var start = await MpvQueue.StartAsync(_client.Object, PageEpisode(1), null);
+		var start = await MpvQueue.StartAsync(_client.Object, PageEpisode(1), null, retryPause: TimeSpan.FromMilliseconds(10));
 		var rest = await start!.Rest!;
 
 		Assert.True(start.First.QueueFollows, "the play went out all the same");
 		Assert.Equal([_episodes[1].Id!.Value.ToString("N")], rest.ItemIds);
 		Assert.Equal(0, rest.Index);
 		Assert.NotNull(rest.Problem);
+		// Nixie 1.14: a read that failed is asked again once; still failing, Next says so. An answer that holds no such episode isn't
+		var failed = how is "no answer" or "a failure";
+		Assert.Equal(failed, rest.Unloaded);
+		_client.Verify(x => x.GetSeriesEpisodes(_seriesId), Times.Exactly(failed ? 2 : 1));
+	}
+
+	[Theory]
+	[InlineData("no answer")]
+	[InlineData("a failure")]
+	public async Task EpisodesThatFailOnce_AreAskedAgain_InTheBackground_AndTheRestComes(string how)
+	{
+		// Nixie 1.14 (1.13's known issue: one failed read left the episode with no Next, and the list was never read again)
+		ServeItem(1);
+		var asks = 0;
+		_client.Setup(x => x.GetSeriesEpisodes(_seriesId)).Returns(() => ++asks == 1
+			? how == "no answer" ? Task.FromResult<BaseItemDtoQueryResult?>(null) : Task.FromException<BaseItemDtoQueryResult?>(new HttpRequestException("refused"))
+			: Task.FromResult<BaseItemDtoQueryResult?>(new BaseItemDtoQueryResult { Items = _episodes }));
+
+		var start = await MpvQueue.StartAsync(_client.Object, PageEpisode(1), null, retryPause: TimeSpan.FromMilliseconds(200));
+		Assert.True(start!.First.QueueFollows, "the episode went out at once");
+		Assert.False(start.Rest!.IsCompleted, "the second ask waits its pause, the episode playing meanwhile");
+		var rest = await start.Rest.WaitAsync(TimeSpan.FromSeconds(5));
+
+		Assert.Equal(2, asks);
+		Assert.Equal(Ids(_episodes), rest.ItemIds);
+		Assert.Equal(1, rest.Index);
+		Assert.Null(rest.Problem);
+		Assert.False(rest.Unloaded);
 	}
 
 	[Fact]

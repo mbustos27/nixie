@@ -150,4 +150,51 @@ public sealed class PlayerQueueFollowsTests
 		Assert.True(_vm.IsNextPromptVisible, "the next is known: the pill as always");
 		Assert.Empty(_sent);
 	}
+
+	[Fact]
+	public void EpisodesThatCouldntBeRead_LeaveNextOn_SayingSo_AndAPressSaysItAgain()
+	{
+		// Nixie 1.14 (1.13's known issue: the episode played with no Next and no word why): the page read the series' episodes twice
+		// and couldn't, so it hands the episode alone over, having told the controls first
+		StartedAlone(positionSeconds: 1310); // in its last seconds: no pill, no countdown to a next that isn't there
+		Next($$"""{"itemId": "{{Item}}", "autoPlay": true, "queueFollows": true}""");
+
+		_vm.NextCouldntLoad(Item);
+		Assert.Equal("Next episode", _vm.NextToolTip); // still coming, as far as the backend says
+		Next($$"""{"itemId": "{{Item}}", "autoPlay": true}""");
+
+		Assert.True(_vm.CanNext);
+		Assert.True(_vm.ShowsNext);
+		Assert.Equal(MpvControlsViewModel.CouldntLoadNext, _vm.NextToolTip);
+		Assert.False(_vm.CanPrevious);
+		for (var i = 0; i < 3; i++)
+		{
+			_now += TimeSpan.FromSeconds(0.5);
+			_vm.Tick();
+			Assert.False(_vm.IsNextPromptVisible, $"step {i}");
+			Assert.Null(_vm.NextCountdown);
+		}
+
+		_vm.Next();
+		Assert.Empty(_sent); // the backend has no next
+		Assert.True(_vm.ToastVisible);
+		Assert.Equal("Couldn't load the next episode", _vm.ToastText);
+		_now += TimeSpan.FromSeconds(2);
+		_vm.Tick();
+		Assert.True(_vm.ToastVisible, "gone before it could be read");
+		_now += TimeSpan.FromSeconds(1.5);
+		_vm.Tick();
+		Assert.False(_vm.ToastVisible);
+	}
+
+	[Fact]
+	public void EpisodesThatCouldntBeRead_SaySoOnlyForTheirOwnItem()
+	{
+		StartedAlone();
+		_vm.NextCouldntLoad(NextItem); // another item's (a play since)
+		Next($$"""{"itemId": "{{Item}}", "autoPlay": false}""");
+
+		Assert.False(_vm.CanNext);
+		Assert.Equal("No next episode", _vm.NextToolTip);
+	}
 }

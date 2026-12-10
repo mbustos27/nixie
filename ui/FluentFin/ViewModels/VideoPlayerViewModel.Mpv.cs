@@ -405,6 +405,11 @@ public partial class VideoPlayerViewModel
 				_mpvItems = new HashSet<string>(items.Concat(rest.ItemIds.Select(NormalizeId)), StringComparer.Ordinal);
 			}
 
+			if (rest.Unloaded)
+			{
+				MpvControls?.NextCouldntLoad(first); // Nixie 1.14: Next says the episodes couldn't be read (asked twice)
+			}
+
 			if (!await SendMpvChecked(generation, Bridge.Commands.SetQueue, BridgeCommands.SetQueue(rest.ItemIds, rest.Index)))
 			{
 				logger.LogInformation("The rest of the queue (generation {Generation}) was not taken by the mpv backend", generation);

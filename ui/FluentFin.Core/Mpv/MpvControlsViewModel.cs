@@ -759,6 +759,13 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 			return Task.CompletedTask;
 		}
 
+		if (NextUnloaded)
+		{
+			// Nixie 1.14: the series' episodes couldn't be read: the press says so, and nothing is sent (the backend has no next)
+			ShowToast(CouldntLoadNext, NoticeFor);
+			return Task.CompletedTask;
+		}
+
 		// 1.2.0 (review): this item moves on now; the countdown must not send its own next before the new item's
 		// `item` event (the backend still has this item until then, and would move on a second time)
 		_advanceSent = true;
@@ -1132,6 +1139,36 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 
 	private const string NextEpisode = "Next episode";
 
+	/// <summary>Nixie 1.14: the Next button's words when the series' episodes couldn't be read (<see cref="NextCouldntLoad"/>).</summary>
+	public const string CouldntLoadNext = "Couldn't load the next episode";
+
+	/// <summary>Nixie 1.14: how long a press of Next says <see cref="CouldntLoadNext"/> where the speed shows.</summary>
+	public static readonly TimeSpan NoticeFor = TimeSpan.FromSeconds(3);
+
+	// Nixie 1.14: the item whose series' episodes couldn't be read (asked twice), as the page said (NextCouldntLoad)
+	private string? _nextUnloadedFor;
+
+	/// <summary>Nixie 1.14: Next is on only to say the series' episodes couldn't be read: no next item, no pill, no countdown.</summary>
+	private bool NextUnloaded => _nextUnloadedFor is not null && _nextItemId is null && !_nextFollows
+		&& string.Equals(NormalizeId(_nextUnloadedFor), NormalizeId(ItemId), StringComparison.Ordinal);
+
+	/// <summary>
+	/// Nixie 1.14 (1.13's known issue: an episode started at once whose series' episodes couldn't be read played with no Next, and
+	/// they were never read again): the page asked for them twice and couldn't read them, for <paramref name="itemId"/>. Its Next stays
+	/// on and says why: named "Couldn't load the next episode", and a press says it where the speed shows. Called before the page hands
+	/// the episode alone to the backend; its <c>next</c> event (no next item, nothing coming) then shows it.
+	/// </summary>
+	public void NextCouldntLoad(string itemId)
+	{
+		_nextUnloadedFor = itemId;
+		if (NextUnloaded)
+		{
+			CanNext = true;
+			NextToolTip = CouldntLoadNext;
+			UpdateNextPrompt();
+		}
+	}
+
 	private bool _nextKnown;
 
 	/// <summary>
@@ -1184,7 +1221,9 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		// Nixie 1.13 (start): while the rest of the queue is still coming, Next and Previous stay on: a press waits for it in
 		// the backend (docs/BRIDGE.md §5), and the event comes again, with the neighbours, once it is in
 		_nextFollows = next.QueueFollows;
-		CanNext = next.NextItemId is not null || next.QueueFollows;
+		_nextItemId = next.NextItemId is null ? null : _nextItemId; // 1.14: NextUnloaded reads it below
+		var unloaded = next.NextItemId is null && NextUnloaded;
+		CanNext = next.NextItemId is not null || next.QueueFollows || unloaded;
 		_nextHasPrevious = next.PreviousItemId is not null || next.QueueFollows;
 		CanPrevious = _queueHasPrevious || _nextHasPrevious;
 		UpdateNextPrompt(); // the pill waits for a next item that is known
@@ -1196,7 +1235,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 
 		_nextItemId = next.NextItemId;
 		NextItemTitle = null;
-		NextToolTip = next.NextItemId is null && !next.QueueFollows ? "No next episode" : NextEpisode;
+		NextToolTip = unloaded ? CouldntLoadNext : next.NextItemId is null && !next.QueueFollows ? "No next episode" : NextEpisode;
 		if (next.NextItemId is { } id)
 		{
 			_ = NameNext(id);
@@ -1465,7 +1504,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 
 	private void UpdateNextPrompt()
 	{
-		IsNextPromptVisible = ShowsNext && CanNext && !_nextFollows && PositionTicks >= NextPromptAt(DurationTicks, _creditsStarts);
+		IsNextPromptVisible = ShowsNext && CanNext && !_nextFollows && !NextUnloaded && PositionTicks >= NextPromptAt(DurationTicks, _creditsStarts);
 		UpdateCountdown();
 	}
 
@@ -1567,10 +1606,10 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	partial void OnToastVisibleChanged(bool value) => OnPropertyChanged(nameof(AnythingVisible));
 
 	/// <summary>Shows <paramref name="text"/> for <see cref="ToastFor"/> in the volume indicator's place (it goes).</summary>
-	private void ShowToast(string text)
+	private void ShowToast(string text, TimeSpan? @for = null)
 	{
 		ToastText = text;
-		_toastUntil = _now() + ToastFor;
+		_toastUntil = _now() + (@for ?? ToastFor);
 		VolumeIndicatorVisible = false;
 		ToastVisible = true;
 	}

@@ -19,6 +19,9 @@
 - **Silo episodes start sooner.** An episode on Silo no longer waits up to 3 seconds for Silo to say which audio you
   keep for the show before it starts. Nixie asks as soon as you press Play, waits only for what's left of those
   3 seconds, and doesn't ask at all when the episode has one audio track.
+- **Next comes back when the episode list loads late.** If the show's episode list can't be read when an episode
+  starts, Nixie tries again a moment later while it plays, and Next and Up next work once it comes. If it still can't,
+  Next says "Couldn't load the next episode" instead of being greyed out with no reason.
 
 ## 1.13.0
 

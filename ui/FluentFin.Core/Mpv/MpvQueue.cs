@@ -28,7 +28,10 @@ public static class MpvQueue
 	/// Null = nothing to play.
 	/// </summary>
 	/// <exception cref="MpvQueueException">A request failed.</exception>
-	public static async Task<MpvQueueStart?> StartAsync(IJellyfinClient client, BaseItemDto item, PlaybackSelection? selection, bool fromBeginning = false)
+	/// <param name="retryPause">Nixie 1.14: the pause before the series' episodes are asked again, once, when their first read failed
+	/// (default <see cref="RetryPause"/>; tests shorten it).</param>
+	public static async Task<MpvQueueStart?> StartAsync(IJellyfinClient client, BaseItemDto item, PlaybackSelection? selection, bool fromBeginning = false,
+		TimeSpan? retryPause = null)
 	{
 		ReadShowsAudioSoon(client, item, selection); // Nixie 1.14
 		if (item is { Id: { } id, Type: BaseItemDto_Type.Episode, SeriesId: { } series })
@@ -38,7 +41,7 @@ public static class MpvQueue
 			if (await client.GetItem(id) is { } fetched)
 			{
 				var first = BridgePlayRequest.FromPlaylist([id], 0, fromBeginning ? 0 : fetched.UserData?.PlaybackPositionTicks ?? 0, selection) with { QueueFollows = true };
-				return new MpvQueueStart(first, RestAsync(episodes, id));
+				return new MpvQueueStart(first, RestAsync(client, series, episodes, id, retryPause ?? RetryPause));
 			}
 
 			// the item alone didn't come: the whole queue from the list on its way, as before 1.13 (its resume point is the list's)
@@ -103,16 +106,28 @@ public static class MpvQueue
 		}
 	}
 
+	/// <summary>Nixie 1.14: the pause before the series' episodes are asked again, once, when their first read failed.</summary>
+	public static readonly TimeSpan RetryPause = TimeSpan.FromSeconds(2);
+
 	/// <summary>
 	/// Nixie 1.13 (start): the series' episodes around <paramref name="id"/> for <c>set_queue</c>; the episode alone (index 0) when
-	/// they can't be read or don't hold it, which ends the backend's wait. Never throws.
+	/// they can't be read or don't hold it, which ends the backend's wait. Nixie 1.14 (1.13's known issue: one failed read left the
+	/// episode with no Next for good): a read that failed is asked again once, after <paramref name="retryPause"/>, while the episode
+	/// plays; failed again, the rest says so (<see cref="MpvQueueRest.Unloaded"/>: Next says it couldn't load). Never throws.
 	/// </summary>
-	private static async Task<MpvQueueRest> RestAsync(Task<List<BaseItemDto>?> episodes, Guid id)
+	private static async Task<MpvQueueRest> RestAsync(IJellyfinClient client, Guid series, Task<List<BaseItemDto>?> episodes, Guid id, TimeSpan retryPause)
 	{
 		var alone = new MpvQueueRest([BridgePlayRequest.ToBridgeId(id)], 0, null);
-		if (await episodes is not { } list)
+		var list = await episodes;
+		if (list is null)
 		{
-			return alone with { Problem = "the episodes could not be loaded from the server" };
+			await Task.Delay(retryPause);
+			list = await EpisodesAsync(client, series);
+		}
+
+		if (list is null)
+		{
+			return alone with { Problem = "the episodes could not be loaded from the server, asked twice", Unloaded = true };
 		}
 
 		var index = list.FindIndex(x => x.Id == id);
@@ -206,4 +221,5 @@ public sealed record MpvQueueStart(BridgePlayRequest First, Task<MpvQueueRest>? 
 /// Nixie 1.13 (start): a play's whole queue, with its item at <see cref="Index"/>; the item alone when the rest couldn't be had,
 /// <see cref="Problem"/> saying why (for the log: no titles).
 /// </summary>
-public sealed record MpvQueueRest(IReadOnlyList<string> ItemIds, int Index, string? Problem);
+/// <param name="Unloaded">Nixie 1.14: the series' episodes couldn't be read (asked twice): Next says it couldn't load them.</param>
+public sealed record MpvQueueRest(IReadOnlyList<string> ItemIds, int Index, string? Problem, bool Unloaded = false);
