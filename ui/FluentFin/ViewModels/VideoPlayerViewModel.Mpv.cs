@@ -58,7 +58,8 @@ public partial class VideoPlayerViewModel
 	/// <summary>1.10 silo (B3): Silo's own markers for this page's items, on a Silo server with a kept native session; null otherwise.</summary>
 	private SiloMarkerFeed? _siloFeed;
 
-	/// <summary>1.10 silo (B3; the review's Minor 6): a save to Silo in flight stops when this page is left.</summary>
+	/// <summary>1.10 silo (B3; the review's Minor 6): a save to Silo in flight stops when this page is left. Nixie 1.14: so does the
+	/// queue's second ask for a series' episodes (MpvQueue.StartAsync).</summary>
 	private CancellationTokenSource _siloSaves = new();
 
 	/// <summary>The page shows the mpv video area instead of FluentFin's own player.</summary>
@@ -366,7 +367,8 @@ public partial class VideoPlayerViewModel
 	{
 		var watch = Stopwatch.StartNew();
 		// Nixie 1.13 (start): an episode goes out alone at once, the rest of its queue after (MpvQueue.StartAsync)
-		var start = await MpvQueue.StartAsync(JellyfinClient, item, selection, fromBeginning);
+		// Nixie 1.14 (the review's Minor 3): the page's leave token (cancelled as it is left) stops the list's second ask
+		var start = await MpvQueue.StartAsync(JellyfinClient, item, selection, fromBeginning, left: _siloSaves.Token);
 		var request = start?.First;
 		logger.LogInformation("Queue for {Type} {ItemId} (generation {Generation}): {Count} item(s) from index {Index}{Rest}, loaded in {Ms} ms",
 			item.Type, item.Id, generation, request?.ItemIds.Count ?? 0, request?.StartIndex,

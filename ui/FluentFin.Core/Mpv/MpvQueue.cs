@@ -30,8 +30,9 @@ public static class MpvQueue
 	/// <exception cref="MpvQueueException">A request failed.</exception>
 	/// <param name="retryPause">Nixie 1.14: the pause before the series' episodes are asked again, once, when their first read failed
 	/// (default <see cref="RetryPause"/>; tests shorten it).</param>
+	/// <param name="left">Nixie 1.14 (the review's Minor 3): the player was left; the second ask isn't made then.</param>
 	public static async Task<MpvQueueStart?> StartAsync(IJellyfinClient client, BaseItemDto item, PlaybackSelection? selection, bool fromBeginning = false,
-		TimeSpan? retryPause = null)
+		TimeSpan? retryPause = null, CancellationToken left = default)
 	{
 		ReadShowsAudioSoon(client, item, selection); // Nixie 1.14
 		if (item is { Id: { } id, Type: BaseItemDto_Type.Episode, SeriesId: { } series })
@@ -41,7 +42,7 @@ public static class MpvQueue
 			if (await client.GetItem(id) is { } fetched)
 			{
 				var first = BridgePlayRequest.FromPlaylist([id], 0, fromBeginning ? 0 : fetched.UserData?.PlaybackPositionTicks ?? 0, selection) with { QueueFollows = true };
-				return new MpvQueueStart(first, RestAsync(client, series, episodes, id, retryPause ?? RetryPause));
+				return new MpvQueueStart(first, RestAsync(client, series, episodes, id, retryPause ?? RetryPause, left));
 			}
 
 			// the item alone didn't come: the whole queue from the list on its way, as before 1.13 (its resume point is the list's)
@@ -115,14 +116,23 @@ public static class MpvQueue
 	/// episode with no Next for good): a read that failed is asked again once, after <paramref name="retryPause"/>, while the episode
 	/// plays; failed again, the rest says so (<see cref="MpvQueueRest.Unloaded"/>: Next says it couldn't load). Never throws.
 	/// </summary>
-	private static async Task<MpvQueueRest> RestAsync(IJellyfinClient client, Guid series, Task<List<BaseItemDto>?> episodes, Guid id, TimeSpan retryPause)
+	private static async Task<MpvQueueRest> RestAsync(IJellyfinClient client, Guid series, Task<List<BaseItemDto>?> episodes, Guid id, TimeSpan retryPause,
+		CancellationToken left)
 	{
 		var alone = new MpvQueueRest([BridgePlayRequest.ToBridgeId(id)], 0, null);
 		var list = await episodes;
 		if (list is null)
 		{
-			await Task.Delay(retryPause);
-			list = await EpisodesAsync(client, series);
+			// Nixie 1.14 (the review's Minor 3): not asked again for a player that was left meanwhile
+			try
+			{
+				await Task.Delay(retryPause, left);
+				list = await EpisodesAsync(client, series);
+			}
+			catch (OperationCanceledException) when (left.IsCancellationRequested)
+			{
+				return alone with { Problem = "the player was left before the episodes were asked again" };
+			}
 		}
 
 		if (list is null)

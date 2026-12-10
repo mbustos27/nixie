@@ -377,6 +377,10 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 			case Bridge.Events.Next when e.DataAs<BridgeNext>() is { } next:
 				OnNext(next);
 				break;
+			// Nixie 1.14 (the review's Minor 1): a press held for the rest of an item's queue ends with the item
+			case Bridge.Events.Ended:
+				_heldMove = 0;
+				break;
 			// 1.6 skip
 			case Bridge.Events.SkipSuggestion when e.DataAs<BridgeSkipSuggestion>() is { } suggestion:
 				OnSkipSuggestion(suggestion);
@@ -494,6 +498,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		_nextItemId = null;
 		_nextHasPrevious = false;
 		_nextFollows = false; // 1.13 start
+		_heldMove = 0; // Nixie 1.14 (the review's Minor 1): a press held for the rest of the queue (RestComes) was the item before's
 		_creditsStarts = [];
 		NextItemTitle = null;
 		_backendPosition = 0;
@@ -504,7 +509,6 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 			_nextAutoPlay = AutoPlay;
 			_countdownCancelled = false;
 			_advanceSent = false;
-			_heldMove = 0; // Nixie 1.14: a press held for the rest of the last item's queue (RestComes) was that item's
 			if (_autoPlayHeldOff)
 			{
 				// the countdown cancelled for the last item held the backend's auto-play off; this item has the user's choice
@@ -1302,6 +1306,13 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 
 		var move = _heldMove;
 		_heldMove = 0;
+		if (_nextAutoPlay && DurationTicks > 0 && DurationTicks - PositionTicks <= BackendAdvanceMargin.Ticks)
+		{
+			// Nixie 1.14 (the review's Minor 1): the item is at its end and the backend plays the next by itself, from the same rest:
+			// a Next sent now would reach it after that, and skip an episode
+			return;
+		}
+
 		if (move > 0 ? _nextItemId is not null : CanPrevious)
 		{
 			_advanceSent = true;
