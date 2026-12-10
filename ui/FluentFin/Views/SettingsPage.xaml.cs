@@ -132,9 +132,6 @@ public sealed partial class SettingsPage : Page
 			ThemePicker.Detach();
 		};
 
-		// Seaglass: a Glass pick takes effect at once (it is saved by the view model)
-		ViewModel.PropertyChanged += OnViewModelPropertyChanged;
-		Unloaded += (_, _) => ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
 		// 1.7 keyless: the status lines follow the sources only while the page is shown
 		Loaded += (_, _) => OutsideSources.Attach();
 		Unloaded += (_, _) => OutsideSources.Detach();
@@ -144,44 +141,81 @@ public sealed partial class SettingsPage : Page
 		Unloaded += (_, _) => TrendingSources.Detach();
 		// end 1.7 trending
 
-		// Seaglass 1.1.3: removing a saved server or sign-in asks first, naming it; Cancel is the default button
-		ViewModel.Confirm = prompt => ConfirmDialog.AskAsync(XamlRoot, prompt);
-		// 1.10 (silo, the review's nit): signing in or out of Silo hides the button the keyboard was on: it goes to the one in its place
-		ViewModel.PropertyChanged += (_, e) =>
+		// 1.14.1 (BH-1141-M2): what the view model calls back on the page (a Glass pick, removing asks first, Silo's sign-in and the
+		// keyboard after it) is handed to it only while the page is shown. XAML holds the view model by a plain COM reference (a
+		// collection can't see through it), so a view model holding the page kept every Settings page left alive: 21 to 50 MB a visit.
+		HookViewModel();
+		Loaded += (_, _) => HookViewModel();
+		// (an Unloaded that comes after the page was shown again, as WinUI can send them, leaves the page hooked)
+		Unloaded += (_, _) =>
 		{
-			if (e.PropertyName != nameof(SettingsViewModel.SiloSignedIn))
+			if (!IsLoaded)
 			{
-				return;
-			}
-
-			if (_siloButtonPressed)
-			{
-				_siloButtonPressed = false;
-				DispatcherQueue.TryEnqueue(() => (ViewModel.SiloSignedIn ? SiloSignOutButton : SiloSignInButton).Focus(FocusState.Keyboard));
+				UnhookViewModel();
 			}
 		};
 		// pressed (by any input): the Click comes before the command runs, so the keyboard follows only a press of these buttons
 		SiloSignInButton.Click += (_, _) => _siloButtonPressed = true;
 		SiloSignOutButton.Click += (_, _) => _siloButtonPressed = true;
+	}
+
+	// 1.14.1 (BH-1141-M2): the page's hooks in the view model, set while it is shown (again on each show: setting twice is the same)
+	private void HookViewModel()
+	{
+		// Seaglass: a Glass pick takes effect at once (it is saved by the view model)
+		ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
+		ViewModel.PropertyChanged += OnViewModelPropertyChanged;
+		// Seaglass 1.1.3: removing a saved server or sign-in asks first, naming it; Cancel is the default button
+		ViewModel.Confirm = ConfirmAsync;
+		// 1.10 (silo, the review's nit): signing in or out of Silo hides the button the keyboard was on: it goes to the one in its place
+		ViewModel.PropertyChanged -= OnSiloSignedInChanged;
+		ViewModel.PropertyChanged += OnSiloSignedInChanged;
 		// 1.10 (silo, B0): Sign in to Silo too: the native sign-in, kept beside the Jellyfin one in use
-		ViewModel.OpenSiloSignIn = async () =>
+		ViewModel.OpenSiloSignIn = OpenSiloSignInAsync;
+	}
+
+	// the page left: the view model holds nothing of it (Confirm and OpenSiloSignIn unset do nothing: SettingsViewModel.Asked, SignInToSilo)
+	private void UnhookViewModel()
+	{
+		ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
+		ViewModel.PropertyChanged -= OnSiloSignedInChanged;
+		ViewModel.Confirm = null;
+		ViewModel.OpenSiloSignIn = null;
+	}
+
+	private Task<bool> ConfirmAsync(ConfirmPrompt prompt) => ConfirmDialog.AskAsync(XamlRoot, prompt);
+
+	private void OnSiloSignedInChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+	{
+		if (e.PropertyName != nameof(SettingsViewModel.SiloSignedIn))
 		{
-			var client = App.GetService<Core.Contracts.Services.IJellyfinClient>();
-			var silo = App.GetService<Core.Services.SiloSessions>();
-			var signIn = App.GetService<Core.Contracts.Services.IJellyfinAuthenticationService>().CurrentSignIn;
-			var server = App.GetService<Core.ViewModels.ITitleBarViewModel>().CurrentServer;
-			// kept with exactly this sign-in's saved entry, and only when that sign-in was kept (the review's Major 1, Minor 3); at a Silo
-			// whose Jellyfin address is this server's, or the one this server was added from (Minor 9); as the Jellyfin user's own account
-			// and profile (B2's review: the server's name for the user, "name#profile" or the account's)
-			var jellyfinUser = Core.SessionInfo.CurrentUser?.Name is { Length: > 0 } serverName ? serverName : signIn?.Name;
-			await SiloSignInDialog.ShowAsync(XamlRoot, ViewModel.SiloAddress, jellyfinUser,
-				kept => silo.KeepAsync(client.BaseUrl, client.UserId, kept, signIn?.Name, signIn?.Kept == true, server),
-				(address, info) => Core.Services.SiloSessions.IsSameServer(client.BaseUrl, server, address, info),
-				silo.Budget(Core.Services.HomeCache.FileKey(client.BaseUrl, client.UserId)),
-				App.GetService<Microsoft.Extensions.Logging.ILogger<FluentFin.ViewModels.SiloSignInViewModel>>());
-			ViewModel.ShowSilo();
-			_siloButtonPressed = false; // cancelled: nothing changed, the dialog gave the keyboard back
-		};
+			return;
+		}
+
+		if (_siloButtonPressed)
+		{
+			_siloButtonPressed = false;
+			DispatcherQueue.TryEnqueue(() => (ViewModel.SiloSignedIn ? SiloSignOutButton : SiloSignInButton).Focus(FocusState.Keyboard));
+		}
+	}
+
+	private async Task OpenSiloSignInAsync()
+	{
+		var client = App.GetService<Core.Contracts.Services.IJellyfinClient>();
+		var silo = App.GetService<Core.Services.SiloSessions>();
+		var signIn = App.GetService<Core.Contracts.Services.IJellyfinAuthenticationService>().CurrentSignIn;
+		var server = App.GetService<Core.ViewModels.ITitleBarViewModel>().CurrentServer;
+		// kept with exactly this sign-in's saved entry, and only when that sign-in was kept (the review's Major 1, Minor 3); at a Silo
+		// whose Jellyfin address is this server's, or the one this server was added from (Minor 9); as the Jellyfin user's own account
+		// and profile (B2's review: the server's name for the user, "name#profile" or the account's)
+		var jellyfinUser = Core.SessionInfo.CurrentUser?.Name is { Length: > 0 } serverName ? serverName : signIn?.Name;
+		await SiloSignInDialog.ShowAsync(XamlRoot, ViewModel.SiloAddress, jellyfinUser,
+			kept => silo.KeepAsync(client.BaseUrl, client.UserId, kept, signIn?.Name, signIn?.Kept == true, server),
+			(address, info) => Core.Services.SiloSessions.IsSameServer(client.BaseUrl, server, address, info),
+			silo.Budget(Core.Services.HomeCache.FileKey(client.BaseUrl, client.UserId)),
+			App.GetService<Microsoft.Extensions.Logging.ILogger<FluentFin.ViewModels.SiloSignInViewModel>>());
+		ViewModel.ShowSilo();
+		_siloButtonPressed = false; // cancelled: nothing changed, the dialog gave the keyboard back
 	}
 
 	private void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)

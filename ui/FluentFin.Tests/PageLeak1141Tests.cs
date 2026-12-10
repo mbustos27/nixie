@@ -1,0 +1,102 @@
+using System.Runtime.CompilerServices;
+using FluentFin.Services;
+using Microsoft.UI.Dispatching;
+using Windows.Foundation;
+
+namespace FluentFin.Tests;
+
+/// <summary>
+/// 1.14.1 (BH-1141-M2: each top-bar visit to Home left the old Home page alive, 21-50 MB a round). A
+/// <see cref="DispatcherQueueTimer"/> isn't a XAML object: it holds its Tick handler by a plain COM reference, which the GC counts
+/// as a root. A handler that holds its page made page, timer, handler, page a cycle no collection broke, Stop or not; every Home
+/// page made one in its constructor (its notice timer). <see cref="UiDispatch.WeakTick{T}(T, string, Action{T, DispatcherQueueTimer})"/>
+/// holds the owner weakly. Settings the same way: XAML holds its view model, and the view model held the page (Confirm, the Silo
+/// sign-in, a PropertyChanged handler), so the page hands them over only while it is shown. The gate's page-leak row
+/// (tools\gate\checks\4-page-leak.ps1: the app's live pages after a full collection) covers the pages themselves.
+/// </summary>
+public sealed class PageLeak1141Tests
+{
+	private sealed class Owner
+	{
+		public int Ticks { get; set; }
+	}
+
+	// what a DispatcherQueueTimer does with its Tick handler: holds it, strongly, for as long as the timer lives
+	private static readonly List<object> s_timerHeld = [];
+
+	// an owner (a page) whose timer's Tick is subscribed as the Home pages did (a lambda holding the page) or through WeakTick
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static WeakReference MakeOwner(bool weak)
+	{
+		var owner = new Owner();
+		TypedEventHandler<DispatcherQueueTimer, object> handler = weak
+			? UiDispatch.WeakTick(owner, "a test's timer", static (o, _) => o.Ticks++)
+			: (_, _) => owner.Ticks++;
+		s_timerHeld.Add(handler);
+		return new WeakReference(owner);
+	}
+
+	private static void Collect()
+	{
+		for (var i = 0; i < 3; i++)
+		{
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+		}
+	}
+
+	[Fact]
+	public void ATimersOwner_IsCollected_WhenItsTickHoldsItWeakly_AndKept_WhenItsTickHoldsIt()
+	{
+		var weak = MakeOwner(weak: true);
+		var held = MakeOwner(weak: false);
+		Collect();
+		Assert.False(weak.IsAlive, "the owner of a timer whose Tick is WeakTick's was collected while the timer held the handler");
+		// what WeakTick is for: a handler holding its owner keeps it as long as the timer holds the handler
+		Assert.True(held.IsAlive, "a timer's Tick holding its owner keeps it (the 1.14.0 leak)");
+		GC.KeepAlive(s_timerHeld);
+	}
+
+	[Fact]
+	public void TheSettingsPage_HandsTheViewModelItsHooks_OnlyWhileItIsShown()
+	{
+		var page = Source("Views", "SettingsPage.xaml.cs");
+		var ctor = page[page.IndexOf("public SettingsPage()", StringComparison.Ordinal)..page.IndexOf("private void HookViewModel()", StringComparison.Ordinal)];
+		// nothing of the page handed to the view model for good (XAML holds the view model, so a view model holding the page kept it)
+		Assert.DoesNotContain("ViewModel.Confirm = ", ctor);
+		Assert.DoesNotContain("ViewModel.OpenSiloSignIn = ", ctor);
+		Assert.DoesNotContain("ViewModel.PropertyChanged += ", ctor);
+		Assert.Contains("Loaded += (_, _) => HookViewModel();", ctor);
+		Assert.Contains("UnhookViewModel();", ctor[ctor.IndexOf("Unloaded += (_, _) =>\n\t\t{\n\t\t\tif (!IsLoaded)", StringComparison.Ordinal)..]);
+
+		var hook = page[page.IndexOf("private void HookViewModel()", StringComparison.Ordinal)..page.IndexOf("private void UnhookViewModel()", StringComparison.Ordinal)];
+		var unhook = page[page.IndexOf("private void UnhookViewModel()", StringComparison.Ordinal)..];
+		unhook = unhook[..unhook.IndexOf("\n\t}", StringComparison.Ordinal)];
+		Assert.Contains("ViewModel.Confirm = null;", unhook);
+		Assert.Contains("ViewModel.OpenSiloSignIn = null;", unhook);
+		// every handler the hook adds, the unhook takes
+		var added = System.Text.RegularExpressions.Regex.Matches(hook, @"ViewModel\.PropertyChanged \+= (\w+);");
+		Assert.Equal(2, added.Count);
+		foreach (System.Text.RegularExpressions.Match m in added)
+		{
+			Assert.Contains($"ViewModel.PropertyChanged -= {m.Groups[1].Value};", unhook);
+		}
+	}
+
+	private static string Source(params string[] parts) => File.ReadAllText(Path.Combine([FlyleafEngineTests.RepoRoot, "FluentFin", .. parts])).Replace("\r\n", "\n");
+
+	[Theory]
+	[InlineData("Views", "HomePage.xaml.cs")]
+	[InlineData("Themes", "DriveIn", "Views", "DriveInHomePage.xaml.cs")]
+	[InlineData("Themes", "Editorial", "Views", "EditorialHomePage.xaml.cs")]
+	[InlineData("Themes", "Cinematic", "Views", "CinematicHomePage.xaml.cs")]
+	public void EveryHomePage_ItsTimers_HoldThePageWeakly(params string[] path)
+	{
+		var page = Source(path);
+		// the notice timer (made in the constructor, so on every visit) and Back's place timer
+		Assert.Contains("_noticeTimer.Tick += FluentFin.Services.UiDispatch.WeakTick(this, ", page.Replace("_noticeTimer.Tick += UiDispatch.WeakTick(this, ", "_noticeTimer.Tick += FluentFin.Services.UiDispatch.WeakTick(this, "));
+		Assert.Contains("timer.Tick += FluentFin.Services.UiDispatch.WeakTick(this, (place, started), ", page);
+		// no Tick handler of the page's own is a lambda (which would hold the page again)
+		Assert.DoesNotContain(".Tick += (", page);
+	}
+}
