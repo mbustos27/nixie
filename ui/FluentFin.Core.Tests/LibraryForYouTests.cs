@@ -766,6 +766,27 @@ public sealed class LibraryForYouTests : IDisposable
 		Assert.All(vm.Items.Where(x => x.Id != underWay.Id), x => Assert.Null(x.Dto.UserData!.PlayedPercentage));
 	}
 
+	/// <summary>
+	/// Nixie 1.14.1 (the review of BH-1141-m3: does a bar follow a play when the user comes Back?): a genre page is kept for Back as the
+	/// library's grid is, and Back keeps its cards (nothing read again, the index's cards not made anew over them), so the play's new place
+	/// the navigation service gives a kept page on Back (RecentPlays published it after the stop) lands on the cards shown.
+	/// </summary>
+	[Fact]
+	public async Task TheGenrePage_IsKeptForBack_WithItsCards_AsTheLibrarysGridIs()
+	{
+		var titles = Small();
+		var opened = await Open(Start(), Guid.NewGuid(), new LibraryGenre(Movies, "Comedy"), new FakeIndex(Index(titles)), Cards(titles), resume: []);
+		var vm = opened.Vm;
+		Assert.True(vm.CanKeep);
+		var cards = vm.Items.ToList();
+		opened.Client.Invocations.Clear();
+
+		await ((FluentFin.Contracts.ViewModels.IKeptOnBack)vm).Returned(new LibraryGenre(Movies, "Comedy"), stale: true);
+
+		Assert.Equal(cards, vm.Items); // the same cards, which hear the play's new place
+		Assert.DoesNotContain(opened.Client.Invocations, x => x.Method.Name is nameof(IJellyfinClient.GetContinueWatchingAll) or nameof(IJellyfinClient.GetLibraryItems));
+	}
+
 	/// <summary>Nixie 1.14.1 (BH-1141-m3): a resume list slower than the page's wait leaves the bars off, never the page.</summary>
 	[Fact]
 	public async Task TheGenrePage_AResumeListThatDoesntCome_LeavesTheBarsOff_NotThePage()
