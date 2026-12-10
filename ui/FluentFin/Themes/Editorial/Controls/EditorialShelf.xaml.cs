@@ -41,6 +41,10 @@ public sealed partial class EditorialShelf : UserControl, IEditorialDetailsHost
 		UpdateTemplate();
 		Row.Loaded += (_, _) => AdoptRow();
 		Row.AddHandler(PreviewKeyDownEvent, new KeyEventHandler(Row_PreviewKeyDown), true);
+		// Nixie 1.14 (integration): Up from this shelf's cards never lands on its own header (ShelfRow.OwnHeaderAbove), and See all
+		// has the rows' Up and Down (it had neither: WinUI's own arrows find nothing on a page, so Down scrolled it away)
+		Row.OwnHeaderAbove = this;
+		SeeAllButton.KeyDown += SeeAllButton_KeyDown;
 		Details.CloseRequested += (_, _) => CloseDetails(returnFocus: true);
 		Details.UpRequested += (_, _) => FocusOpenPoster();
 		Unloaded += (_, _) =>
@@ -126,6 +130,30 @@ public sealed partial class EditorialShelf : UserControl, IEditorialDetailsHost
 	}
 
 	private void SeeAllButton_Click(object sender, RoutedEventArgs e) => SeeAll?.Invoke(this, EventArgs.Empty);
+
+	/// <summary>
+	/// Nixie 1.14 (integration): Down from See all goes into this shelf's row, to the card nearest below it; Up goes to what is above
+	/// the shelf (the hero, Up next, or the row above), as Up from the row's cards does. The keyboard never stays on a See all the
+	/// page scrolled away.
+	/// </summary>
+	private void SeeAllButton_KeyDown(object sender, KeyRoutedEventArgs e)
+	{
+		if (e.Handled || XamlRoot?.Content is not UIElement root)
+		{
+			return;
+		}
+
+		switch (e.Key)
+		{
+			case VirtualKey.Down or VirtualKey.GamepadDPadDown:
+				var centerX = SeeAllButton.TransformToVisual(root).TransformPoint(new Windows.Foundation.Point(SeeAllButton.ActualWidth / 2, 0)).X;
+				e.Handled = Row.FocusNearest(centerX, root);
+				break;
+			case VirtualKey.Up or VirtualKey.GamepadDPadUp:
+				e.Handled = ShelfRow.MoveVertical(down: false, SeeAllButton, Row, EdgeScroller.PageScroller(this), except: Row);
+				break;
+		}
+	}
 
 	// ---- details in place ----------------------------------------------------------------------------------------------
 

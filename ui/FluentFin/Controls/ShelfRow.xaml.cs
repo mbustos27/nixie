@@ -250,6 +250,13 @@ public sealed partial class ShelfRow : UserControl
 	}
 
 	/// <summary>
+	/// Nixie 1.14 (integration): the shelf around this row when it draws its own header (title, See all) above it with the row's
+	/// header hidden (Editorial's EditorialShelf). Up from the top row of a page leaves its whole box out, as it leaves out the
+	/// row's own header: on Editorial's Home the lead row (1.13 D1) is the first row, and Up from its cards went to its See all.
+	/// </summary>
+	internal FrameworkElement? OwnHeaderAbove { get; set; }
+
+	/// <summary>
 	/// Seaglass 1.1.4: the card the user was on leaves the row (Remove from Continue Watching, from its menu): once the menu is
 	/// closed (it gives the focus back to the card it came from, which is gone), the focus goes to the card that took its place
 	/// (or the new last one), not out of the window. A row left empty leaves it to the page.
@@ -895,7 +902,8 @@ public sealed partial class ShelfRow : UserControl
 
 		// no row above: up to the hero, never to the row's own header (See all and the arrows are above its cards; the keys
 		// leave them alone)
-		return CardGrid.MoveFocusOut(from, FocusNavigationDirection.Up, exclude: origin);
+		// Nixie 1.14 (integration): a row inside a shelf that draws its own header above it (Editorial's) leaves that header alone too
+		return CardGrid.MoveFocusOut(from, FocusNavigationDirection.Up, exclude: (origin as ShelfRow)?.OwnHeaderAbove ?? origin);
 	}
 
 	/// <summary>
