@@ -155,6 +155,18 @@ Say "$lfId [$lfTheme]: $lfDetail"
 Check "$lfId [$lfTheme]: every page of the Archive came in ($('{0:N0}' -f $lfBig) titles)" ($lfTitles -ge $lfBig) "$lfDone"
 Check "$lfId [$lfTheme]: while a library of $('{0:N0}' -f $lfBig) loads, the window never holds over $lfMaxMs ms" ($lfTitles -ge $lfBig -and [bool]$lfFirstLine -and $lfLoadMax -le $lfMaxMs -and $lfLoadFreezes.Count -eq 0) $lfDetail
 Check "$lfId [$lfTheme]: its first screen holds the window at most $lfFirstMs ms" ([bool]$lfFirstLine -and $lfFirstMax -le $lfFirstMs -and -not @($lfFreezes | Where-Object { $_ -match 'didn.t answer' }).Count) $lfDetail
+# 1.4.1/1.7.5's promises, kept: right after the last page the poster with the keyboard (the first, given it as the library opened)
+# still has it and says "n of <every title>" as Narrator reads it (the last page no longer makes the lines again for it)
+$lfIds = [System.Windows.Automation.AutomationElementIdentifiers]
+$lfKey = Wait-Until {
+    $cond = New-Object System.Windows.Automation.PropertyCondition($lfIds::HasKeyboardFocusProperty, $true)
+    $el = @([OffscreenUi]::Where($script:hwnd, $script:ui.Id, $cond)) | Where-Object { $_.Cached.ControlType -eq [System.Windows.Automation.ControlType]::ListItem } | Select-Object -First 1
+    if ($el) {
+        $size = [int]$el.GetCurrentPropertyValue($lfIds::SizeOfSetProperty)
+        if ($size -eq $lfTitles) { [pscustomobject]@{ Name = $el.Cached.Name; Pos = [int]$el.GetCurrentPropertyValue($lfIds::PositionInSetProperty); Size = $size } }
+    }
+} -Seconds 10 -PollMs 500
+Check "$lfId [$lfTheme]: after the last page the poster with the keyboard says its place of every title" ([bool]$lfKey -and $lfKey.Pos -eq 1) $(if ($lfKey) { "'$($lfKey.Name)': $($lfKey.Pos) of $($lfKey.Size)" } else { "no poster with the keyboard says of $lfTitles" })
 if ($lfMbPerK -gt 0) {
     Check "$lfId [$lfTheme]: the working set grows at most $lfMbPerK MB per 1,000 titles while it loads" ($null -ne $lfPerK -and $lfPerK -le $lfMbPerK -and $lfPeakPerK -le 2 * $lfMbPerK) $lfDetail
 }
