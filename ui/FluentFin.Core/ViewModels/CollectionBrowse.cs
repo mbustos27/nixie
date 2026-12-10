@@ -356,11 +356,27 @@ public static class CollectionBrowse
 	};
 
 	/// <summary>The words of an empty page, and of one whose items are all hidden by Hide watched.</summary>
-	public static (string Title, string Message) EmptyText(string kind, string server) => kind switch
+	public static (string Title, string Message) EmptyText(string kind, string server, BaseItemDto? collection = null)
 	{
-		"Playlist" => ("This playlist is empty", $"Items added to it on {server} appear here."),
-		"Album" => ("This album is empty", $"What is added to it on {server} appears here."),
-		_ => ("No films in this collection you can see", $"Films added to it on {server} appear here."),
+		var noun = SetNoun(collection);
+		return kind switch
+		{
+			"Playlist" => ("This playlist is empty", $"Items added to it on {server} appear here."),
+			"Album" => ("This album is empty", $"What is added to it on {server} appears here."),
+			_ => ($"No {noun} in this collection you can see", $"{char.ToUpperInvariant(noun[0])}{noun[1..]} added to it on {server} appear here."),
+		};
+	}
+
+	/// <summary>
+	/// 1.13.1 (the owner's Silo, 2026-12-09: "No films" on a streaming service's list of films and shows): what a collection holds, from
+	/// what the set itself says: "films" when it counts only films (a TMDb box set), "shows" when only shows, else "titles" (mixed, or not
+	/// said: a server's or a profile's collection).
+	/// </summary>
+	public static string SetNoun(BaseItemDto? collection) => collection switch
+	{
+		{ MovieCount: > 0, SeriesCount: null or 0 } => "films",
+		{ SeriesCount: > 0, MovieCount: null or 0 } => "shows",
+		_ => "titles",
 	};
 
 	/// <summary>"All 6 films are watched", for Hide watched with nothing left to show.</summary>

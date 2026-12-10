@@ -248,6 +248,10 @@ SILO_DEFAULTS = {
     # 1.10.0 (silo-native): each library's box_sets_enabled (listUserLibraries): some (every movie library but Documentaries, so a run
     # sees a library with box sets on and one with them off) | on | off
     "native_box_sets": "some",
+    # 1.13.1: curated server collections shown in one library that draw their titles from others (Silo #3711; the owner's Silo,
+    # 2026-12-09, a streaming service's list that opened empty): "Streaming Picks" and "Weeknight Series" in the first library with
+    # box sets on (silonative_items.curated_elsewhere). Asked with library_id, a collection lists only that library's titles, as Silo
+    "native_curated_elsewhere": False,
     # 1.12.3 (has_more): the Continue watching section's own item_limit (a setting on the server or the profile; None: the QA server's
     # 100). As the QA server answers (2026-12-08), it caps the section's cards and total_count with no has_more; has_more is sent only
     # when the request's item_limit cut the section, and the catalog's source=section pages go past it (silonative_items.section)

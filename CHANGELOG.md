@@ -35,6 +35,15 @@
   episode, or your other devices, didn't get it. Nixie now sends the language's code, or no language with the track's
   own name and order, which Silo accepts.
 
+## 1.13.1
+
+A hotfix: collections on a Silo server open with their titles again.
+
+- **A Silo collection whose titles are in other libraries opens with them.** Silo lists a collection under one library,
+  but its titles can come from others: a streaming service's list of films and shows, for example. Nixie asked Silo
+  only for the titles in the library the collection was listed under, so many collections opened empty. Now every
+  collection shows all its titles. An empty collection now says "titles" unless it holds only films or only shows.
+
 ## 1.13.0
 
 Colors, fewer clicks and faster starts: an accent color for each theme, switches for what the player does by itself,

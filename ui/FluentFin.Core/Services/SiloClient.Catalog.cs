@@ -469,22 +469,34 @@ public sealed partial class SiloClient
 			return boxSet is null ? null : [.. Items(boxSet.RootElement).Select(x => SiloCatalogMap.Item(x, session.Map)).OfType<BaseItemDto>()];
 		}
 
+		// 1.13.1 (the owner's Silo, 2026-12-09: every library collection opened empty, a 200 of 316 bytes): never the library it's listed
+		// in. On a catalog read of a collection, library_id is a filter on its titles, and a server collection shows in one library but
+		// draws its titles from its rules' libraries (Silo #3711; catalog-api.md "Server smart collection libraries"): a streaming
+		// service's list on Movies holds the shows of Shows, or none of the library's own. Without it the read is the collection's whole,
+		// on every Silo (before #3711 its rules kept to its own libraries), so no read with it can list more: none is tried
 		var sources = source == "user" ? (string[])["user_collection"] : source == "library" ? ["library_collection"] : ["library_collection", "user_collection"];
+		List<BaseItemDto>? found = null;
 		foreach (var kind in sources)
 		{
 			try
 			{
-				var query = $"/api/v2/catalog?source={kind}&collection_id={E(native)}&image_size=medium" + (library is null ? "" : "&library_id=" + E(library));
+				var query = $"/api/v2/catalog?source={kind}&collection_id={E(native)}&image_size=medium";
 				var range = await Pager(query, SiloPager.BulkPage, fresh: true).ReadAsync(0, ChildrenMost, withTotal: false, x => SiloCatalogMap.Item(x, session.Map), CancellationToken.None);
-				return [.. range.Items];
+				found = [.. range.Items];
+				if (found.Count > 0)
+				{
+					return found;
+				}
+
+				// 1.13.1: empty, with the source not known: the other source once (a Silo that answers another source's id empty, not 404)
 			}
-			catch (SiloException ex) when (ex.Status == 404 && kind != sources[^1])
+			catch (SiloException ex) when (ex.Status == 404 && (kind != sources[^1] || found is not null))
 			{
-				// not a collection of this source: the next
+				// not a collection of this source: the next (the last one's 404 after an empty answer: that answer stands)
 			}
 		}
 
-		return null;
+		return found;
 	}
 
 	// ---- details ----
@@ -1024,6 +1036,7 @@ public sealed partial class SiloClient
 			Name = SiloCatalogMap.Text(e, "title") ?? SiloCatalogMap.Text(e, "name") ?? "",
 			Overview = SiloCatalogMap.Text(e, "overview"),
 			ChildCount = SiloCatalogMap.Int(e, "movie_count"),
+			MovieCount = SiloCatalogMap.Int(e, "movie_count"), // 1.13.1: a box set holds films (an empty page says "films", CollectionBrowse.SetNoun)
 			ProductionYear = SiloCatalogMap.Int(e, "first_year"),
 			IsFolder = true,
 		};

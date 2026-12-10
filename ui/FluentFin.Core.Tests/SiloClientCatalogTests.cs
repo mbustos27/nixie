@@ -1,3 +1,4 @@
+using System.Collections.Specialized;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentFin.Core.Services;
@@ -540,6 +541,67 @@ public sealed class SiloClientCatalogTests : IDisposable
 		Assert.Null(await _client.GetItem(_client.CatalogMap.Ids.Remember(SiloIdKind.Collection, "01UNKNOWN")));
 	}
 
+	// 1.13.1: a collection's members as Silo pages them; with library_id, only the members in that library (Silo's overlay filter)
+	private static JsonDocument Members(NameValueCollection query, params (string Id, string Type, string Title, string Library)[] members) =>
+		JsonDocument.Parse(new JsonObject
+		{
+			["items"] = new JsonArray([.. members.Where(x => query["library_id"] is null || query["library_id"] == x.Library)
+				.Select(x => (JsonNode)new JsonObject { ["content_id"] = x.Id, ["type"] = x.Type, ["title"] = x.Title })]),
+			["page"] = new JsonObject { ["has_more"] = false },
+			["total"] = members.Count(x => query["library_id"] is null || query["library_id"] == x.Library),
+			["total_exact"] = true,
+		}.ToJsonString());
+
+	[Fact]
+	public async Task ALibraryCollection_ListsItsTitlesFromEveryLibrary_NotOnlyTheLibraryItIsListedIn()
+	{
+		// the owner's Silo, 2026-12-09 (1.13.0): "Apple TV+", listed in library 8 (collections/server), draws its film and its show from
+		// Movies and Shows (Silo #3711); asked with library_id=8 it answered 200 empty every time ("No films in this collection you can see")
+		using var card = JsonDocument.Parse("""{"id":"01JAPPLETVPLUS00000000000A","title":"Apple TV+","source":"library","library_id":"8","item_count":2,"poster_url":""}""");
+		var set = SiloCatalogMap.Collection(card.RootElement, _client.CatalogMap!)!;
+		_fake.Route("/api/v2/catalog", (_, query) => query["source"] == "library_collection" && query["collection_id"] == "01JAPPLETVPLUS00000000000A"
+			? Members(query, ("movie-tmdb-194", "movie", "Amélie", "1"), ("series-tvdb-73587", "series", "The Twilight Zone", "2"))
+			: SiloFixtures.Fixture("catalog-empty"));
+
+		var items = await _client.GetItems(set);
+
+		Assert.Equal(["Amélie", "The Twilight Zone"], items!.Items!.Select(x => x.Name));
+		var asked = Assert.Single(_fake.Asked, x => x.StartsWith("/api/v2/catalog?", StringComparison.Ordinal)); // one read: nothing tried twice
+		Assert.Contains("source=library_collection", asked, StringComparison.Ordinal);
+		Assert.DoesNotContain("library_id", asked, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public async Task ACollectionOfNoKnownSource_ThatOneSourceAnswersEmpty_IsAskedOfTheOtherOnce()
+	{
+		// a collection opened from a saved link (its source not known): a Silo that answers another source's id 200 empty, not 404
+		var mine = _client.CatalogMap!.Ids.Remember(SiloIdKind.Collection, "01JWEEKENDPICKS0000000000B");
+		var set = new BaseItemDto { Id = mine, Type = BaseItemDto_Type.BoxSet, Name = "Weekend picks" };
+		_fake.Route("/api/v2/catalog", (_, query) => query["source"] == "user_collection"
+			? Members(query, ("movie-tmdb-194", "movie", "Amélie", "1"))
+			: SiloFixtures.Fixture("catalog-empty"));
+		Assert.Equal(["Amélie"], (await _client.GetItems(set))!.Items!.Select(x => x.Name));
+		Assert.Equal(["library_collection", "user_collection"], _fake.Asked.Where(x => x.StartsWith("/api/v2/catalog?", StringComparison.Ordinal))
+			.Select(x => System.Web.HttpUtility.ParseQueryString(x[(x.IndexOf('?') + 1)..])["source"]));
+
+		// both empty, or the other a 404 after an empty one: empty (the page's "No titles"), never a failure, and never a third read
+		var none = _client.CatalogMap.Ids.Remember(SiloIdKind.Collection, "01JNOTHINGHERE000000000000");
+		var before = _fake.Asked.Count;
+		_fake.Route("/api/v2/catalog", (_, query) => query["source"] == "user_collection"
+			? throw new SiloException(SiloFailure.Other, 404, code: "not_found")
+			: SiloFixtures.Fixture("catalog-empty"));
+		var empty = await _client.GetItems(new BaseItemDto { Id = none, Type = BaseItemDto_Type.BoxSet, Name = "Nothing" });
+		Assert.NotNull(empty);
+		Assert.Empty(empty.Items!);
+		Assert.Equal(2, _fake.Asked.Skip(before).Count(x => x.StartsWith("/api/v2/catalog?", StringComparison.Ordinal)));
+
+		// a known source is asked once, empty or not
+		using var card = JsonDocument.Parse("""{"id":"01JEMPTYSERVERLIST00000000","title":"Empty","source":"library","library_id":"1","item_count":0,"poster_url":""}""");
+		before = _fake.Asked.Count;
+		Assert.Empty((await _client.GetItems(SiloCatalogMap.Collection(card.RootElement, _client.CatalogMap)!))!.Items!);
+		Assert.Single(_fake.Asked.Skip(before), x => x.StartsWith("/api/v2/catalog?", StringComparison.Ordinal));
+	}
+
 	[Fact]
 	public async Task NoSession_IsADebugLine_NotAWarning()
 	{
@@ -560,6 +622,7 @@ public sealed class SiloClientCatalogTests : IDisposable
 		var opened = await _client.GetItem(set.Id!.Value);
 		Assert.Equal("The Matrix Collection", opened!.Name);
 		Assert.Equal(("boxset", "1"), _client.CatalogMap!.CollectionOf(set.Id.Value));
+		Assert.Equal("films", FluentFin.Core.ViewModels.CollectionBrowse.SetNoun(opened)); // 1.13.1: a box set's empty page says "films"
 	}
 
 	[Fact]
