@@ -283,6 +283,11 @@ Command details:
     command's thread, after this PC's keep, through one sender: one write at a time, and a show's pick
     made while one is in flight replaces any not sent yet, so the last pick lands last. A failure is
     logged (op and code) and not retried; this PC's keep stays the fallback.
+    **`audioLanguage` is always a language Silo takes (1.14):** the stream's tag when it is a language
+    code (ISO 639 or BCP 47: two or three letters, then subtags after `-` or `_`, as `eng`, `pt-BR`), a
+    language's English name as its two-letter code (`English` is `en`), else `""` (a list such as
+    `eng,jpn`, a word nothing maps, `und`). The tag itself stays in `trackSignature.language`, as sent.
+    The UI sends `""` for any `audioLanguage` that isn't such a code (Silo answers 422 to one).
   <!-- end 1.13 silo2 -->
 <!-- end 1.12.3 play -->
 

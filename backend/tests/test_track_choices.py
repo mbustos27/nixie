@@ -18,6 +18,7 @@ if __name__ == "__main__":
 
 import json
 import os
+import re
 import threading
 import time
 import unittest
@@ -686,6 +687,26 @@ class SiloAudioTest(unittest.TestCase):
 
     def setUp(self):
         self.store = TrackChoices(clock=lambda: 1_000_000_000)
+
+    def test_to_silo_sends_a_language_silos_pattern_takes(self):
+        # 1.14 (1.13's known issue, BH-113 m4): Silo answered 422 to a tag
+        # that names a language as a word or a list, and the pick was lost
+        # there. Silo's AudioPreferenceUpdate.audio_language (its OpenAPI)
+        pattern = re.compile(r"^[\s\v\x85]*(?:[A-Za-z]{2,3}(?:[-_][0-9A-Za-z]"
+                             r"{1,8})*|[XxIi](?:[-_][0-9A-Za-z]{1,8})+)?"
+                             r"[\s\v\x85]*$")
+        for tag, sent in (("eng", "eng"), ("pt-BR", "pt-BR"), ("es-419", "es-419"),
+                          ("English", "en"), ("japanese", "ja"),
+                          ("Portuguese (Brazil)", "pt"), ("eng,jpn", ""),
+                          ("jap/eng", ""), ("Klingon", ""), ("und", ""),
+                          (None, "")):
+            with self.subTest(tag=tag):
+                args = track_choices.to_silo({"language": tag, "rel": 0})
+                self.assertEqual(args["audioLanguage"], sent)
+                self.assertRegex(args["audioLanguage"], pattern)
+                if tag is not None:
+                    self.assertEqual(args["trackSignature"]["language"], tag,
+                                     "the tag itself stays, for `rank`")
 
     def test_from_silo_and_back(self):
         kept = track_choices.from_silo(_pref())

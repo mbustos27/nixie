@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using FluentFin.Core.Contracts.Services;
 using Microsoft.Extensions.Logging;
 
@@ -117,7 +118,7 @@ public sealed partial class SiloClient : ISiloAudioPrefs
 		// Silo's AudioPreferenceUpdate; natural_idempotent, so asked once more after a short pause. Nulls aren't written
 		var body = new
 		{
-			audio_language = pref.Language ?? "",
+			audio_language = SiloAudioLanguage(pref.Language), // 1.14: one Silo takes, or none
 			audio_track_index = Math.Max(-1, pref.TrackIndex),
 			track_signature = pref.Track is { } t
 				? new { language = t.Language, title = t.Title, codec = t.Codec, channels = t.Channels, layout = t.Layout, @default = t.Default }
@@ -132,6 +133,18 @@ public sealed partial class SiloClient : ISiloAudioPrefs
 
 		return taken;
 	}
+
+	/// <summary>
+	/// Nixie 1.14 (1.13's known issue: Silo answered 422 to "English" or "eng,jpn", and the pick was lost there): <paramref name="language"/>
+	/// when Silo's <c>AudioPreferenceUpdate.audio_language</c> takes it (an ISO 639 code or a BCP 47 tag: "eng", "pt-BR"), else "" (no
+	/// language: the track's signature still names it). The backend sends such a code already (docs\BRIDGE.md section 4); this is the guard.
+	/// </summary>
+	internal static string SiloAudioLanguage(string? language) =>
+		language?.Trim() is { Length: > 0 } text && SiloLanguagePattern().IsMatch(text) ? text : "";
+
+	// Silo's own pattern (its OpenAPI), less the blanks around it (trimmed above)
+	[GeneratedRegex("^(?:[A-Za-z]{2,3}(?:[-_][0-9A-Za-z]{1,8})*|[XxIi](?:[-_][0-9A-Za-z]{1,8})+)$", RegexOptions.CultureInvariant)]
+	private static partial Regex SiloLanguagePattern();
 
 	private void Keep((string, Guid) key, long at, SiloAudioPref? pref)
 	{

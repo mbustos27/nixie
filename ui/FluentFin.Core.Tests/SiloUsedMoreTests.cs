@@ -675,6 +675,22 @@ public sealed class SiloUsedMoreTests : IDisposable
 		Assert.Single(_silo.Paths, x => x.StartsWith("GET /api/v2/audio-prefs/", StringComparison.Ordinal));
 	}
 
+	[Fact]
+	public async Task AudioPref_ALanguageSiloWouldRefuse_IsWrittenAsNone_AndTheSignatureKeepsIt()
+	{
+		// Nixie 1.14 (1.13's known issue, BH-113 m4): Silo's audio_language takes an ISO 639 code or a BCP 47 tag only (422 otherwise)
+		var show = ItemId("series-tvdb-2");
+		Answers(new() { ["PUT /api/v2/audio-prefs/series-tvdb-2"] = new(204) });
+		foreach (var (language, sent) in new[] { ("eng,jpn", ""), ("English", ""), ("jap/eng", ""), ("pt-BR", "pt-BR"), ("jpn", "jpn"), (" ja ", "ja"), ("", "") })
+		{
+			var before = _silo.Sent.Count;
+			Assert.True(await _client.SetAudioPrefAsync(show, new SiloAudioPref(language, 1, new SiloAudioTrack(language, "Japanese", "aac"))));
+			using var body = JsonDocument.Parse(_silo.Sent.Skip(before).Single(x => x.Method == "PUT").Body!);
+			Assert.Equal(sent, body.RootElement.GetProperty("audio_language").GetString());
+			Assert.Equal(language, body.RootElement.GetProperty("track_signature").GetProperty("language").GetString()); // as sent
+		}
+	}
+
 	private static (BridgeServerDispatcher Dispatcher, Mock<ISiloAudioPrefs> Prefs) AudioDispatcher()
 	{
 		var client = new Mock<IJellyfinClient>();
