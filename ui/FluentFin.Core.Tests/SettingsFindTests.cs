@@ -70,7 +70,8 @@ public sealed class SettingsFindTests
 		var settings = xaml.Descendants().Where(e => e.Name.LocalName is "SettingsCard" or "SettingsExpander" || e.Name.LocalName.EndsWith("SettingsPanel", StringComparison.Ordinal)).ToList();
 		Assert.NotEmpty(settings);
 		Assert.Empty(settings.Where(e => !e.Ancestors().Contains(groups)).Select(e => (string?)e.Attribute("Header") ?? (string?)e.Attribute(x + "Name") ?? e.Name.LocalName));
-		foreach (var name in new[] { "AccentSection", "PlayerHabitsGroup", "SiloCard" })
+		// 1.14: and the Palette chips (Find a setting finds "Palette")
+		foreach (var name in new[] { "AccentSection", "PlayerHabitsGroup", "SiloCard", "PaletteSection" })
 		{
 			Assert.Single(groups.Descendants(), e => (string?)e.Attribute(x + "Name") == name);
 		}

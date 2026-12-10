@@ -275,14 +275,8 @@
                     HorizontalAlignment="Right"
                     AutomationProperties.AccessibilityView="Raw"
                     IsHitTestVisible="False"
-                    Visibility="Collapsed">
-                    <Border.Background>
-                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                            <GradientStop Offset="0" Color="Transparent" />
-                            <GradientStop Offset="1" Color="{ThemeResource EditorialGroundColor}" />
-                        </LinearGradientBrush>
-                    </Border.Background>
-                </Border>
+                    Background="{ThemeResource EditorialChipFadeBrush}"
+                    Visibility="Collapsed" />
                 <Button
                     x:Name="ChipMore"
                     Grid.Column="2"

@@ -118,6 +118,7 @@ public sealed partial class AmbientBackdropView : UserControl
 		TitleTint.Changed += OnTintChanged;
 		GlassActivity.Changed += OnActivityChanged;
 		ActualThemeChanged += OnThemeChanged;
+		PaletteTheme.Changed += OnPaletteChanged;
 		GlassActivity.Attach(App.MainWindow, App.GetService<Microsoft.Extensions.Logging.ILogger<AmbientBackdropView>>());
 		// the window's setup frame (the server page, sign-in, then the shell): the full scene until the shell is in it
 		_setupFrame = (Parent as Panel)?.Children.OfType<Frame>().FirstOrDefault();
@@ -138,6 +139,7 @@ public sealed partial class AmbientBackdropView : UserControl
 		TitleTint.Changed -= OnTintChanged;
 		GlassActivity.Changed -= OnActivityChanged;
 		ActualThemeChanged -= OnThemeChanged;
+		PaletteTheme.Changed -= OnPaletteChanged;
 		if (_setupFrame is not null)
 		{
 			_setupFrame.Navigated -= OnSetupNavigated;
@@ -181,6 +183,9 @@ public sealed partial class AmbientBackdropView : UserControl
 	});
 
 	private void OnThemeChanged(FrameworkElement sender, object args) => BuildScene();
+
+	// 1.14: the sky, hills and vignette are the page's ground in the palette shown (Classic's Settings, sign-in, empty states)
+	private void OnPaletteChanged(object? sender, EventArgs e) => OnUi(BuildScene);
 
 	// GlassMode.Changed may come from another thread
 	private void OnModeChanged(object? sender, EventArgs e) => OnUi(UpdateMode);
@@ -258,6 +263,8 @@ public sealed partial class AmbientBackdropView : UserControl
 		var light = ActualTheme == ElementTheme.Light;
 		var full = _scene == DuskSceneKind.Full;
 		static Windows.UI.Color C(Rgb c, double alpha = 1) => Windows.UI.Color.FromArgb((byte)Math.Round(alpha * 255), c.R, c.G, c.B);
+		// 1.14: the ground (sky, hills, vignette) in the palette shown; the sun, its rings and the stars are decoration and stay
+		Windows.UI.Color G(Rgb c, double alpha = 1) => PaletteTheme.Map(C(c, alpha), light);
 
 		var sky = new LinearGradientBrush { StartPoint = new Point(0.5, 0), EndPoint = new Point(0.5, 1) };
 		if (full)
@@ -267,22 +274,22 @@ public sealed partial class AmbientBackdropView : UserControl
 			for (var i = 0; i < bands.Count; i++)
 			{
 				var (color, from, to) = bands[i];
-				sky.GradientStops.Add(new GradientStop { Color = C(color), Offset = i == 0 ? from : from + DuskScene.BandEdge });
-				sky.GradientStops.Add(new GradientStop { Color = C(color), Offset = i == bands.Count - 1 ? to : to - DuskScene.BandEdge });
+				sky.GradientStops.Add(new GradientStop { Color = G(color), Offset = i == 0 ? from : from + DuskScene.BandEdge });
+				sky.GradientStops.Add(new GradientStop { Color = G(color), Offset = i == bands.Count - 1 ? to : to - DuskScene.BandEdge });
 			}
 		}
 		else
 		{
 			var (top, bottom) = DuskScene.SoftSky(light);
-			sky.GradientStops.Add(new GradientStop { Color = C(top), Offset = 0 });
-			sky.GradientStops.Add(new GradientStop { Color = C(bottom), Offset = 1 });
+			sky.GradientStops.Add(new GradientStop { Color = G(top), Offset = 0 });
+			sky.GradientStops.Add(new GradientStop { Color = G(bottom), Offset = 1 });
 		}
 
 		Sky.Fill = sky;
-		FarHill.Fill = new SolidColorBrush(C(DuskScene.Hill(DuskHill.Far, light)));
-		MesaHill.Fill = new SolidColorBrush(C(DuskScene.Hill(DuskHill.Mesa, light)));
-		NearHill.Fill = new SolidColorBrush(C(DuskScene.Hill(DuskHill.Near, light)));
-		Saguaro.Fill = new SolidColorBrush(C(DuskScene.Hill(DuskHill.Near, light)));
+		FarHill.Fill = new SolidColorBrush(G(DuskScene.Hill(DuskHill.Far, light)));
+		MesaHill.Fill = new SolidColorBrush(G(DuskScene.Hill(DuskHill.Mesa, light)));
+		NearHill.Fill = new SolidColorBrush(G(DuskScene.Hill(DuskHill.Near, light)));
+		Saguaro.Fill = new SolidColorBrush(G(DuskScene.Hill(DuskHill.Near, light)));
 		Hills.Opacity = full ? 1 : DuskScene.StripOpacity(light);
 		// the strip is a quiet horizon: rolling hills only, no mesa (the art pass: its flat-topped blocks read as slabs behind rows)
 		MesaHill.Visibility = full ? Visibility.Visible : Visibility.Collapsed;
@@ -326,8 +333,8 @@ public sealed partial class AmbientBackdropView : UserControl
 				RadiusY = 0.75,
 				GradientStops =
 				{
-					new GradientStop { Color = C(DuskScene.Night, 0), Offset = 0.55 },
-					new GradientStop { Color = C(DuskScene.Night, DuskScene.VignetteAlpha(light)), Offset = 1 },
+					new GradientStop { Color = G(DuskScene.Night, 0), Offset = 0.55 },
+					new GradientStop { Color = G(DuskScene.Night, DuskScene.VignetteAlpha(light)), Offset = 1 },
 				},
 			};
 		}

@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using FluentFin.Core.Theming;
 using FluentFin.Services;
 using Microsoft.UI.Xaml;
@@ -67,7 +67,7 @@ public sealed partial class DriveInScene : Canvas
 			return;
 		}
 
-		try { GlassMode.Changed += OnModeChanged; _subscribed = true; }
+		try { GlassMode.Changed += OnModeChanged; PaletteTheme.Changed += OnModeChanged; _subscribed = true; } // 1.14: and the palette (the ground)
 		catch (Exception) { }
 	}
 
@@ -78,7 +78,7 @@ public sealed partial class DriveInScene : Canvas
 			return;
 		}
 
-		try { GlassMode.Changed -= OnModeChanged; }
+		try { GlassMode.Changed -= OnModeChanged; PaletteTheme.Changed -= OnModeChanged; }
 		catch (Exception) { }
 		_subscribed = false;
 	}
@@ -133,7 +133,7 @@ public sealed partial class DriveInScene : Canvas
 	];
 
 	/// <summary>The ground under the lot, which the page's rows sit on (DriveInGroundBrush).</summary>
-	public static Color Ground(bool light) => light ? C("#FBEFEA") : C("#1A0710");
+	public static Color Ground(bool light) => PaletteTheme.Map(light ? C("#FBEFEA") : C("#1A0710"), light); // 1.14: in the palette shown, as DriveInGroundBrush
 
 	internal static Color C(string hex) => Color.FromArgb(
 		hex.Length == 9 ? byte.Parse(hex[1..3], NumberStyles.HexNumber) : (byte)255,
@@ -243,7 +243,7 @@ public sealed partial class DriveInScene : Canvas
 		Add(new Path { Data = Geo(near), Fill = new SolidColorBrush(light ? C("#A8324F") : C("#500723")) });
 
 		var ground = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
-		ground.GradientStops.Add(new GradientStop { Offset = 0, Color = light ? C("#7A2A3E") : C("#1A0710") });
+		ground.GradientStops.Add(new GradientStop { Offset = 0, Color = PaletteTheme.Map(light ? C("#7A2A3E") : C("#1A0710"), light) });
 		ground.GradientStops.Add(new GradientStop { Offset = light ? 0.55 : 1, Color = Ground(light) });
 		Add(new Rectangle { Width = w, Height = Math.Max(0, h - g), Fill = ground }, 0, g);
 		Add(new Rectangle { Width = w, Height = 2, Fill = new SolidColorBrush(A(C("#F7AA9C"), light ? 0.25 : 0.08)) }, 0, g - 2);

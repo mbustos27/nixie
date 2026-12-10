@@ -241,13 +241,29 @@ public static class AccentTheme
 		}
 	}
 
+	/// <summary>
+	/// Nixie 1.14: the palette changed (Settings &gt; Appearance &gt; Palette, or a theme switch): the choice shown is built again
+	/// against the palette's backgrounds (<see cref="ThemePalette.AccentBackground"/>; the theme's own palette's are the ones it
+	/// always had). Raised by <see cref="PaletteTheme"/>, never throws.
+	/// </summary>
+	internal static void PaletteChanged(ThemePalette palette)
+	{
+		if (_settings is not null)
+		{
+			ShowLogged(Current, "palette " + palette.Id);
+		}
+	}
+
 	/// <summary>Shows <paramref name="choice"/>: every accent brush recolored (or put back), then <see cref="Changed"/>.</summary>
 	private static void Show(AccentChoice choice, string why)
 	{
 		var watch = Stopwatch.StartNew();
 		Current = choice;
-		_dark = choice.Color is { } swatch ? AccentPalette.Build(swatch, light: false) : null;
-		_light = choice.Color is { } swatch2 ? AccentPalette.Build(swatch2, light: true) : null;
+		// 1.14: checked against the palette's backgrounds (PaletteTheme; the theme's own palette: AccentPalette's own)
+		var palette = PaletteTheme.Current;
+		var (darkBackground, lightBackground) = (palette.AccentBackground(light: false), palette.AccentBackground(light: true));
+		_dark = choice.Color is { } swatch ? AccentPalette.Build(swatch, light: false, darkBackground, lightBackground) : null;
+		_light = choice.Color is { } swatch2 ? AccentPalette.Build(swatch2, light: true, darkBackground, lightBackground) : null;
 		HasRecolored |= !choice.IsThemeOwn;
 
 		var count = 0;

@@ -125,6 +125,28 @@
                         </StackPanel>
                     </StackPanel>
                     <!--
+                        Nixie 1.14: the theme's palette, under the theme: its own (the default) or one of three others, applied at once
+                        (no reload) and saved on this PC for the theme shown (PaletteTheme); each theme keeps its own. Shown with one
+                        theme too.
+                    -->
+                    <StackPanel
+                        x:Name="PaletteSection"
+                        Margin="0,0,0,8"
+                        Spacing="6">
+                        <TextBlock
+                            Margin="1,0,0,0"
+                            AutomationProperties.HeadingLevel="Level3"
+                            Style="{StaticResource BodyTextBlockStyle}"
+                            Text="Palette" />
+                        <TextBlock
+                            Margin="1,0,0,4"
+                            Foreground="{ThemeResource GlassTextSecondaryBrush}"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Text="{x:Bind PalettePicker.Description, Mode=OneWay}"
+                            TextWrapping="WrapWholeWords" />
+                        <controls:PalettePicker x:Name="PaletteChips" ViewModel="{x:Bind PalettePicker}" />
+                    </StackPanel>
+                    <!--
                         Nixie 1.13: the accent color beside the theme: the theme's own or one of eight swatches, applied at once (no reload)
                         and saved on this PC for the theme shown (AccentTheme); each theme keeps its own. Shown with one theme too.
                     -->
