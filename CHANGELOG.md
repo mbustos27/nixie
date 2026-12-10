@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.13.1
+
+- **Silo:** a server collection whose titles live in other libraries (a streaming service's list of films and shows) no
+  longer opens empty, and an empty collection says "titles" unless it holds only films or only shows.
+
 ## 1.13.0
 
 Colors, fewer clicks and faster starts: an accent color for each theme, switches for what the player does by itself,

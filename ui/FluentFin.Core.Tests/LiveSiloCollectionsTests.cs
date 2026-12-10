@@ -221,4 +221,60 @@ public sealed class LiveSiloCollectionsTests
 			TestFolder.Delete(ids);
 		}
 	}
+
+	[LiveSiloFact]
+	public async Task ACuratedCollectionDrawingFromAnotherLibrary_OpensWithItsTitles_OnTheQaServer()
+	{
+		// 1.13.1 (the owner's Silo, 2026-12-09: every library collection opened "No films in this collection you can see"): a server
+		// collection listed in one library draws its titles from its rules' libraries (Silo #3711), and Nixie read it with the library it
+		// is listed in, which Silo applies as a filter on the titles. qa-admin makes one in Movies whose rules draw from Shows; qa-user
+		// opens it from the collections list, through SiloClient's own catalog session, as the Collections tab and the page do
+		var file = Environment.GetEnvironmentVariable("NIXIE_LIVE_SILO_CREDENTIALS") is { Length: > 0 } f ? f : @"F:\Dev\silo-qa\qa-credentials.json";
+		var accounts = JsonNode.Parse(await File.ReadAllTextAsync(file))!;
+		using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+		var budget = SiloBudget.For("live-silo-1131-" + Guid.NewGuid().ToString("N"));
+		var api = new SiloApi(http, Native, budget);
+		var adminApi = new SiloApi(http, Native);
+		var user = await api.LoginAsync((string)accounts["user"]!["username"]!, (string)accounts["user"]!["password"]!);
+		var admin = await adminApi.LoginAsync((string)accounts["admin"]!["username"]!, (string)accounts["admin"]!["password"]!);
+		var profile = (await api.ProfilesAsync(user.AccessToken)).First(x => x.IsPrimary).Id;
+		var adminProfile = (await adminApi.ProfilesAsync(admin.AccessToken)).First(x => x.IsPrimary).Id;
+		var ids = Path.Combine(Path.GetTempPath(), "nixie-live-1131-" + Guid.NewGuid().ToString("N"));
+		var log = new CoreListLogger<SiloClient>();
+		var client = new SiloClient(log);
+		client.BeginCatalog((path, cancellationToken) => api.GetAsync(path, user.AccessToken, profile, null, cancellationToken), budget, new SiloIds(ids, "qa-server"), usePictures: false);
+		var title = "Nixie 1131 live " + Guid.NewGuid().ToString("N")[..8];
+		string? made = null;
+		try
+		{
+			var rules = new { library_ids = new[] { 2 }, media_scope = "video", match = "all", groups = new[] { new { match = "all", rules = new[] { new { field = "year", op = "gte", value = 1900 } } } } };
+			var (status, body, _) = await Raw(http, HttpMethod.Post, "/api/v2/admin/collections", admin.AccessToken, adminProfile, new { title, library_id = "1", collection_type = "smart", query_definition = rules });
+			Assert.Equal(201, status);
+			made = (string)body!["id"]!;
+
+			// Silo's answer that emptied the page: read with the library it is listed in, none of its titles (200, as the owner's)
+			var (narrowedStatus, narrowed, _) = await Raw(http, HttpMethod.Get, $"/api/v2/catalog?source=library_collection&collection_id={made}&library_id=1", user.AccessToken, profile);
+			Assert.Equal((200, 0), (narrowedStatus, narrowed!["items"]!.AsArray().Count));
+
+			var set = Assert.Single((await client.GetBoxSets())!.Items!, x => x.Name == title);
+			Assert.Equal(("library", (string?)"1"), client.CatalogMap!.CollectionOf(set.Id!.Value));
+			var titles = (await client.GetItems(set))!.Items!;
+			Assert.NotEmpty(titles);
+			Assert.All(titles, x => Assert.Equal(BaseItemDto_Type.Series, x.Type)); // Shows' titles: none of them in Movies
+			Assert.Equal(set.ChildCount, titles.Count); // as many as its card says
+			Assert.DoesNotContain(log.Entries, x => x.Level >= Microsoft.Extensions.Logging.LogLevel.Warning);
+		}
+		finally
+		{
+			if (made is not null)
+			{
+				await Delete(http, $"/api/v2/admin/collections/{made}", admin.AccessToken, adminProfile);
+			}
+
+			client.EndCatalog();
+			await api.LogoutAsync(user.AccessToken);
+			await adminApi.LogoutAsync(admin.AccessToken);
+			TestFolder.Delete(ids);
+		}
+	}
 }

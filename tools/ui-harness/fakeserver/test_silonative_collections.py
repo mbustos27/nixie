@@ -126,6 +126,35 @@ class ServerCollectionTests(Native):
         box = silonative_items.sn._box_set(self.srv, member)["box_set"]
         self.assertIn((box["id"], box["title"], box["movie_count"]), [(c["id"], c["title"], c["item_count"]) for c in everyone])
 
+    def test_curated_collections_shown_in_one_library_hold_titles_of_others(self):
+        """1.13.1 (native_curated_elsewhere): the owner's Silo's shape (2026-12-09, a streaming service's list that opened empty): listed
+        in Movies, its titles in Shows too. Read with the library it is listed in, only that library's titles (none for Weeknight
+        Series: the owner's 200 empty), as Silo answers (the QA server, 2026-12-09); read without it, all of them."""
+        listed = str(self.get("/api/v2/collections/server", self.tok)[1])
+        self.assertNotIn("lc-streaming-picks", listed)   # off by default: the other checks' Collections stay as they were
+        self.modes(native_curated_elsewhere=True)
+        libraries = self.get("/api/v2/collections/server", self.tok)[1]["libraries"]
+        cards = {c["id"]: (lib["library_id"], c) for lib in libraries for c in lib["collections"]}
+        shown, picks = cards["lc-streaming-picks"]
+        also, weeknight = cards["lc-weeknight-series"]
+        self.assertEqual(("Movies", shown), (self.srv.lib.items[shown]["Name"], also))
+        self.assertEqual(("Streaming Picks", 6, "Weeknight Series", 4), (picks["title"], picks["item_count"], weeknight["title"], weeknight["item_count"]))
+
+        def read(cid, library=None):
+            status, body, _ = self.get("/api/v2/catalog?source=library_collection&collection_id=%s&image_size=medium%s"
+                                       % (cid, "&library_id=" + library if library else ""), self.tok)
+            self.assertEqual(200, status, body)
+            return sorted(c["type"] for c in body["items"])
+
+        self.assertEqual(["movie"] * 3 + ["series"] * 3, read("lc-streaming-picks"))
+        self.assertEqual(["movie"] * 3, read("lc-streaming-picks", shown))
+        self.assertEqual(["series"] * 4, read("lc-weeknight-series"))
+        self.assertEqual([], read("lc-weeknight-series", shown))
+        # the harness's state names them, for the UI check (then-1131-silo-collections.ps1)
+        state = silonative_items.sn.harness(self.srv, {})["curated_elsewhere"]
+        self.assertEqual([("lc-streaming-picks", "Streaming Picks", shown, 6), ("lc-weeknight-series", "Weeknight Series", shown, 4)],
+                         [(c["id"], c["name"], c["library_id"], len(c["titles"])) for c in state])
+
     def test_box_sets_off_lists_no_library_and_a_query_parameter_is_refused(self):
         self.modes(native_box_sets="off")
         self.assertEqual((200, {"libraries": []}), self.get("/api/v2/collections/server", self.tok)[:2])

@@ -881,10 +881,38 @@ def collections_data(outer):
         return c["collections"]
 
 
+def curated_elsewhere(outer):
+    """1.13.1 (native_curated_elsewhere): the server's curated collections shown in one library (the first with box sets on) that draw
+    their titles from others, as a smart collection's rules may since Silo #3711 (the owner's Silo, 2026-12-09: a streaming service's
+    list opened empty, read with the library_id it is listed in): "Streaming Picks" (3 of that library's films, 3 shows of another) and
+    "Weeknight Series" (4 shows, none of the library's own). {library view: {id: {"name", "items"}}}; {} when the mode is off."""
+    if not sn.mode(outer, "native_curated_elsewhere", False):
+        return {}
+    lib = outer.lib
+    with sn._lock:
+        sn._titles(outer)
+        c = outer.native_cache
+        if "curated_elsewhere" not in c:
+            shown = next((v for v in lib.views if sn._box_sets_on(outer, v)), None)
+            cids = ids(outer)["cid"]
+            films = sorted((i for i in cids if lib.items[i]["kind"] == "movie" and lib.items[i].get("view") == shown),
+                           key=lambda i: sn._n("cur:" + i, 1 << 30))
+            shows = sorted((i for i in cids if lib.items[i]["kind"] == "series" and lib.items[i].get("view") != shown),
+                           key=lambda i: sn._n("cur:" + i, 1 << 30))
+            c["curated_elsewhere"] = {} if shown is None or len(films) < 3 or len(shows) < 7 else {shown: {
+                "lc-streaming-picks": {"name": "Streaming Picks", "items": films[:3] + shows[:3]},
+                "lc-weeknight-series": {"name": "Weeknight Series", "items": shows[3:7]},
+            }}
+        return c["curated_elsewhere"]
+
+
 def _collection_members(outer, cid):
     col = collections_data(outer).get(cid)
     if col:
         return col["items"]
+    for cols in curated_elsewhere(outer).values():
+        if cid in cols:
+            return cols[cid]["items"]
     sets, _, _ = sn._box_sets(outer)
     for key, members in sets.items():
         set_id = key[1] if key[0] == "tmdb" else str(100000 + sn._n("set:" + key[1], 900000))
@@ -942,6 +970,11 @@ def server_collections(outer, h, profile):
         per.setdefault(lib.items[members[0]].get("view"), []).append(
             {"id": set_id, "title": title, "item_count": len(members), "featured": False, "poster_is_collage": False,
              "poster_thumbhash": _thumbhash(set_id), "poster_url": silonative_play.art_url(outer, "collections/%s/poster" % set_id, 500)})
+    for vid, cols in curated_elsewhere(outer).items():   # 1.13.1: shown here, their titles from other libraries too
+        for set_id, col in cols.items():
+            per.setdefault(vid, []).append(
+                {"id": set_id, "title": col["name"], "item_count": len(col["items"]), "featured": False, "poster_is_collage": True,
+                 "poster_thumbhash": _thumbhash(set_id), "poster_url": silonative_play.art_url(outer, "collections/%s/poster" % set_id, 500)})
     libraries = []
     for vid in lib.views:
         if not sn._box_sets_on(outer, vid) or vid not in per:
