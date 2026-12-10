@@ -378,10 +378,15 @@ public partial class VideoPlayerViewModel
 	/// Nixie 1.13 (start): the rest of an episode's queue, once read, to the player (<c>set_queue</c>, docs/BRIDGE.md §4), whose
 	/// Next, Previous, auto-play and Up next then work as before; a Next pressed before it came waits for it in the backend. The
 	/// items are this page's from then on (a state of the next episode is its playback). Sent also when the rest couldn't be
-	/// read (the episode alone), which ends the backend's wait. Not for a page that was left. Never throws.
+	/// read (the episode alone), which ends the backend's wait. Not for a page that was left. Never throws. Nixie 1.14: the controls
+	/// hold a Next or Previous pressed before it is in, and send it then (<see cref="MpvControlsViewModel.RestComes"/>), so the backend's
+	/// play worker never waits for it, however long a long show's episodes take.
 	/// </summary>
 	private async Task HandOverRestOfQueue(long generation, Task<MpvQueueRest> restTask, string first, Stopwatch opened)
 	{
+		var controls = MpvControls;
+		controls?.RestComes(first);
+		var queued = false;
 		try
 		{
 			var rest = await restTask;
@@ -414,10 +419,18 @@ public partial class VideoPlayerViewModel
 			{
 				logger.LogInformation("The rest of the queue (generation {Generation}) was not taken by the mpv backend", generation);
 			}
+			else
+			{
+				queued = rest.ItemIds.Count > 1; // the backend's next event with the neighbours ends the controls' wait
+			}
 		}
 		catch (Exception ex)
 		{
 			logger.LogWarning("The rest of the queue (generation {Generation}) could not be handed over: {Error}", generation, BridgeRedaction.Redact(ex.Message));
+		}
+		finally
+		{
+			controls?.RestEnded(first, queued); // Nixie 1.14: a press held for it goes, or says why
 		}
 	}
 

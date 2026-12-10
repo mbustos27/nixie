@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using FluentFin.Core.Services;
 using Jellyfin.Sdk.Generated.Models;
 
@@ -226,6 +227,105 @@ public sealed class SiloClientCatalogTests : IDisposable
 		var all = await _client.GetSeriesEpisodes(Zone);
 		Assert.Equal(seasons.Items!.Count * 3, all!.Items!.Count); // one read of each season's episodes
 		Assert.DoesNotContain(_fake.Asked, x => x.StartsWith("/api/v2/catalog/items/series-tvdb-73587/episodes", StringComparison.Ordinal)); // 404 on Silo
+	}
+
+	[Theory]
+	[InlineData(-1)]
+	[InlineData(4)]
+	public async Task ALongShowsEpisodes_AreReadAFewSeasonsAtOnce_InPlayOrder_AndASeasonThatFailsFailsTheRead_AskingNoMore(int failing)
+	{
+		// Nixie 1.14 (1.13's known issue, BH-113 m2): one season after another, a long show's list outlasted the player's 20 s wait for it
+		const int Seasons = 8;
+		var season = JsonNode.Parse(SiloFixtures.Text("series-seasons"))!["items"]![1]!;
+		var episode = JsonNode.Parse(SiloFixtures.Text("season-episodes"))!["items"]![0]!;
+		JsonNode Of(JsonNode model, Action<JsonObject> set)
+		{
+			var copy = model.DeepClone().AsObject();
+			set(copy);
+			return copy;
+		}
+
+		var seasons = new JsonObject { ["items"] = new JsonArray([.. Enumerable.Range(0, Seasons).Select(n => Of(season, x =>
+		{
+			x["content_id"] = $"season-tvdb-73587-{n}";
+			x["season_number"] = n;
+			x["title"] = $"Season {n}";
+		}))]) };
+		_fake.Route("/api/v2/catalog/series/series-tvdb-73587/seasons", (_, _) => JsonDocument.Parse(seasons.ToJsonString()))
+			.Route("/api/v2/catalog/items/season-*", (path, _) =>
+			{
+				var n = int.Parse(path.Split('/')[5]["season-tvdb-73587-".Length..], System.Globalization.CultureInfo.InvariantCulture);
+				if (n == failing)
+				{
+					throw new SiloException(SiloFailure.Other, 500, code: "internal");
+				}
+
+				return JsonDocument.Parse(new JsonObject { ["items"] = new JsonArray([.. Enumerable.Range(1, 2).Select(e => Of(episode, x =>
+				{
+					x["content_id"] = $"episode-tvdb-73587-{n}-{e}";
+					x["season_number"] = n;
+					x["episode_number"] = e;
+				}))]) }.ToJsonString());
+			});
+		var inFlight = 0;
+		var most = 0;
+		async Task<JsonDocument> Slow(string path, CancellationToken cancellationToken)
+		{
+			if (!path.Contains("/episodes", StringComparison.Ordinal))
+			{
+				return await _fake.Read(path, cancellationToken);
+			}
+
+			var now = Interlocked.Increment(ref inFlight);
+			InterlockedMax(ref most, now);
+			try
+			{
+				await Task.Delay(40, cancellationToken);
+				return await _fake.Read(path, cancellationToken);
+			}
+			finally
+			{
+				Interlocked.Decrement(ref inFlight);
+			}
+		}
+
+		var folder = _folder + "-slow";
+		var client = new SiloClient(_log);
+		client.BeginCatalog(Slow, _budget, new SiloIds(folder, "qa-server"), usePictures: false);
+		try
+		{
+			var all = await client.GetSeriesEpisodes(Zone);
+
+			Assert.Equal(SiloClient.SeasonsAtOnce, most); // a few at once, never more
+			var asked = _fake.Asked.Where(x => x.Contains("/episodes", StringComparison.Ordinal)).ToList();
+			if (failing < 0)
+			{
+				Assert.Equal(Enumerable.Range(0, Seasons).SelectMany(n => new[] { $"S{n}E1", $"S{n}E2" }), all!.Items!.Select(x => $"S{x.ParentIndexNumber}E{x.IndexNumber}"));
+				Assert.Equal(Seasons, asked.Count);
+			}
+			else
+			{
+				Assert.Null(all); // as one season after another did (the player then asks again, MpvQueue)
+				Assert.Equal(6, asked.Count); // the failing season's three, and the three before: no more asked after it
+				Assert.DoesNotContain(asked, x => x.Contains("season-tvdb-73587-6/", StringComparison.Ordinal) || x.Contains("season-tvdb-73587-7/", StringComparison.Ordinal));
+			}
+		}
+		finally
+		{
+			client.EndCatalog();
+			TestFolder.Delete(folder);
+		}
+
+		static void InterlockedMax(ref int target, int value)
+		{
+			for (var seen = Volatile.Read(ref target); value > seen; seen = Volatile.Read(ref target))
+			{
+				if (Interlocked.CompareExchange(ref target, value, seen) == seen)
+				{
+					return;
+				}
+			}
+		}
 	}
 
 	[Fact]

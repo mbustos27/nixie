@@ -18,4 +18,12 @@
         Themes = @('Classic'); Sizes = 'none'; Dev = $true; Minutes = 8
         Fails173 = 'guards the joined read (passes on 1.13.0 too: one read, Japanese): not a revert check; silo-audio-start-one is'
     }
+    @{
+        Id = 'quick-start-long'; Class = 6; Owner = 'fix114'
+        What = 'quick-start (manifest\start113.psd1) with the series'' episodes read 25 s late, past the backend''s 20 s wait for them (a long show, BH-113 m2): Shift+N pressed early says "Loading the next episode" and plays the next episode once the rest comes; the server hears E1 stopped once and E2 playing, from the backend only'
+        Kind = 'then'; Then = 'tools\gate\checks\6-quick-start.ps1'; Steps = 'wait:1'; SignIn = 'quickconnect'; Settings = @()
+        Env = @{ QUICK_LIST_MS = '25000'; GATE_ID = 'quick-start-long' }
+        Themes = @('Classic'); Sizes = 'none'; Dev = $true; Minutes = 10
+        Fails173 = 'revert-run on 1.13.0 (63344386, Classic, its own backend): the press waits 20 s in the backend and does nothing; E2 never shows'
+    }
 ) }

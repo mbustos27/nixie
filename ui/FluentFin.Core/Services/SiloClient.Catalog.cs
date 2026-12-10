@@ -46,6 +46,12 @@ public sealed partial class SiloClient
 	/// <summary>The most episodes whose versions a season's skip reads (<see cref="GetSeasonEpisodeFiles"/>).</summary>
 	public const int SeasonFilesMost = 100;
 
+	/// <summary>
+	/// Nixie 1.14 (1.13's known issue: a long show's episodes, one season after another, outlasted the player's wait for them): how many
+	/// seasons a series' episodes are read at once (<see cref="GetSeriesEpisodes"/>), kept in play order.
+	/// </summary>
+	public const int SeasonsAtOnce = 3;
+
 	// the sort terms the reads ask, from SiloSorts (one term: Silo sorts by one): a library by name, as Jellyfin's SortName; a person's titles
 	// newest first, as Jellyfin's ProductionYear descending
 	private static readonly string ByName = SiloSorts.Term(ItemSortBy.SortName, descending: false)!;
@@ -720,19 +726,25 @@ public sealed partial class SiloClient
 				return null;
 			}
 
+			// Nixie 1.14: a few seasons at once (SeasonsAtOnce), taken in order: a season that didn't come ends the list there
 			var all = new List<BaseItemDto>();
-			foreach (var season in seasons)
+			for (var at = 0; at < seasons.Count && all.Count < JellyfinClient.EpisodesMost; at += SeasonsAtOnce)
 			{
-				var episodes = await SeasonEpisodes(session, season.Id!.Value, seriesId, season.SeriesName);
-				if (episodes is null)
+				var batch = await Task.WhenAll(seasons.Skip(at).Take(SeasonsAtOnce).Select(season => SeasonEpisodes(session, season.Id!.Value, seriesId, season.SeriesName)));
+				var missing = Array.FindIndex(batch, x => x is null);
+				foreach (var episodes in missing < 0 ? batch : batch[..missing])
 				{
-					_logger.LogWarning("[silo] the episodes of a season didn't come; the {Count} read stand", all.Count);
-					break;
+					if (all.Count >= JellyfinClient.EpisodesMost)
+					{
+						break;
+					}
+
+					all.AddRange(episodes!);
 				}
 
-				all.AddRange(episodes);
-				if (all.Count >= JellyfinClient.EpisodesMost)
+				if (missing >= 0 && all.Count < JellyfinClient.EpisodesMost)
 				{
+					_logger.LogWarning("[silo] the episodes of a season didn't come; the {Count} read stand", all.Count);
 					break;
 				}
 			}

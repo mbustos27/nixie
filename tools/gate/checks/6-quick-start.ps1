@@ -3,8 +3,10 @@
 # series on a real server or a Silo one does (a request a season). The check sets that rule once the season page is open: the
 # series page makes the same read for its own buttons, and a late answer there slows the way in, not the play. What the user sees: the
 # episode plays while that read is still out; the player's Next is on and named "Next episode" meanwhile; Shift+N pressed then
-# plays the next episode once the rest comes (the backend waits for it), the server hearing E1 stopped and E2 playing from the
-# backend only; Shift+P plays E1 again; and the Next button is named after E2 as always.
+# says "Loading the next episode" and plays the next episode once the rest comes (1.14: the app holds the press; 1.13's backend
+# waited for it, at most 20 s), the server hearing E1 stopped and E2 playing from the backend only; Shift+P plays E1 again; and
+# the Next button is named after E2 as always. Nixie 1.14 (BH-113 m2): QUICK_LIST_MS past the backend's 20 s wait (manifest\
+# fix114.psd1's quick-start-long) is a long show's read: 1.13's press waited 20 s and then did nothing.
 #   run-gate.ps1 ... -Checks quick-start      (manifest\start113.psd1)
 #   run-offscreen.ps1 ... -Script wait:1 -NoA11y -Then tools\gate\checks\6-quick-start.ps1
 # Dot-sourced by drive.ps1 after the sign-in (FluentFin's controls). Every name here starts with qs or QS- (g4-common.ps1: g4 / G4-).
@@ -62,6 +64,9 @@ G4-Part 'next-early' {
     G4-Check 'the rest still coming' 'Next is on, named "Next episode"' ($enabled -and $next.Current.Name -eq 'Next episode' -and -not $read) "$(if ($next) { "'$($next.Current.Name)', enabled $($next.Current.IsEnabled)" } else { 'no Next button' }); the series read $(if ($read) { 'answered already: too late to try' } else { 'still out' })"
     $at = Get-Epoch
     [void](KM-Press 'Shift+N')
+    # Nixie 1.14: the press says it is waiting (the toast where the speed shows)
+    $said = Wait-Ui -Name 'Loading the next episode' -Contains -Seconds 3 -PollMs 100
+    G4-Check 'Shift+N before the rest came' 'says "Loading the next episode"' ([bool]$said) "$(if ($said) { $said.Current.Name } else { 'nothing said' })"
     $e2 = Wait-Until { $t = QS-Episode; if ($t -like "*$($qsE2.name)") { $t } } -Seconds ([math]::Ceiling($qsListMs / 1000) + 25) -PollMs 300
     $read = @(Get-Requests $qsAt | Where-Object { QS-IsQueueRead $_ }) | Select-Object -First 1
     G4-Check 'Shift+N before the rest came' 'the next episode plays once the rest comes: its title in the player''s top bar' ([bool]$e2) "shown '$(QS-Episode)', want '... $($qsE2.name)' ($([int](((Get-Epoch) - $at) * 1000)) ms after the press; the series read answered $(if ($read) { "$([int](((QS-Answered $read) - $at) * 1000)) ms after it" } else { 'never' }))"
