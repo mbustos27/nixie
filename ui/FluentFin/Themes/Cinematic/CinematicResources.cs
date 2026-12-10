@@ -26,6 +26,8 @@ public static class CinematicResources
 		if (!app.Resources.MergedDictionaries.Any(d => d.Source == Cards))
 		{
 			app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = Cards });
+			// 1.13 brand: its progress bars in the accent shown (AccentTheme recolors this copy too, from now on)
+			FluentFin.Services.AccentTheme.LayoutMerged();
 		}
 	}
 }

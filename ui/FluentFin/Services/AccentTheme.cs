@@ -26,8 +26,10 @@ namespace FluentFin.Services;
 /// <item>colors drawn outside brushes: the glows (<see cref="Controls.AccentGlow"/>), Drive-in's lit seek tube
 /// (<see cref="Controls.NeonUnderline"/>) and Cinematic's hero pager (<see cref="ArtFillBrush"/>), through <see cref="Changed"/>.</item>
 /// </list>
-/// Backgrounds, glass, text, pictures (the scenes, the wordmark) and high contrast (its own dictionaries, none of these) stay.
+/// Backgrounds, glass, text, pictures (the scenes) and high contrast (its own dictionaries, none of these) stay.
 /// "Theme's own" puts every brush back to the color it had when it was first changed. UI thread only.
+/// 1.13 brand: a theme never given a choice shows the default, Nixie (the logo's tube glow), not its own; and the tube inside
+/// the app follows the choice too (<see cref="TubeGlow"/>: the wordmark, the window's icon and the in-app logo, AppTube).
 /// </summary>
 public static class AccentTheme
 {
@@ -193,6 +195,13 @@ public static class AccentTheme
 	/// <summary>The palette of the side (dark or light) of the choice shown, null for the theme's own.</summary>
 	public static AccentPalette? PaletteFor(bool light) => light ? _light : _dark;
 
+	/// <summary>
+	/// 1.13 brand: what the nixie tube inside the app glows in (the window's icon, the in-app logo; AppTube): the choice's dark
+	/// side fill (the logo's plate is always dark), or for the theme's own, the theme's own dark accent (Classic's dusk pink).
+	/// Nixie's own color is the logo's glow exactly (TubeTint.Source), so the shipped icon is used as it is.
+	/// </summary>
+	public static Rgb TubeGlow => TubeTint.GlowFor(_dark, new Rgb(_ownAccentDark.R, _ownAccentDark.G, _ownAccentDark.B));
+
 	/// <summary>The color of a glow on a side: the accent's fill, or the neon (the nixie orange on dark, the accent on light).</summary>
 	public static Color GlowColor(bool neon, bool light)
 	{
@@ -293,14 +302,9 @@ public static class AccentTheme
 	// the active layout theme's own accent brushes (its dictionary is new at every switch)
 	private static int RecolorLayout()
 	{
-		if (ThemeResources.Current is not { } layout)
-		{
-			return 0;
-		}
-
 		var count = 0;
 		var kept = new Dictionary<SolidColorBrush, Color>(ReferenceEqualityComparer.Instance);
-		foreach (var (dictionary, light) in ThemeSides(layout))
+		foreach (var (dictionary, light) in LayoutSides())
 		{
 			foreach (var (key, dark, lightRole) in LayoutKeys)
 			{
@@ -321,6 +325,51 @@ public static class AccentTheme
 
 		_originalLayout = kept;
 		return count;
+	}
+
+	// 1.13 brand (found when Nixie became the default): the active layout theme's dictionary, and the copy of Cinematic's
+	// Cards.xaml in the app's own resources (CinematicResources: a card's XAML is read before it joins a page, so its progress
+	// bar takes that copy's brush; left out, the bars stayed the theme's own pink under every other choice)
+	private static IEnumerable<(ResourceDictionary, bool Light)> LayoutSides()
+	{
+		if (ThemeResources.Current is { } layout)
+		{
+			foreach (var side in ThemeSides(layout))
+			{
+				yield return side;
+			}
+		}
+
+		if (Application.Current?.Resources is { } resources)
+		{
+			foreach (var merged in resources.MergedDictionaries)
+			{
+				if (merged.Source == Themes.Cinematic.CinematicResources.Cards)
+				{
+					foreach (var side in ThemeSides(merged))
+					{
+						yield return side;
+					}
+				}
+			}
+		}
+	}
+
+	/// <summary>
+	/// 1.13 brand: a layout theme's resources just merged into the app's own (CinematicResources, the first time a card is
+	/// made): their accent brushes take the choice shown. UI thread; a failure is logged, never thrown (a card is being made).
+	/// </summary>
+	internal static void LayoutMerged()
+	{
+		try
+		{
+			var count = RecolorLayout();
+			_log?.LogInformation("Accent {Choice}: a layout theme's resources merged into the app's, {Count} brushes", Current.Id, count);
+		}
+		catch (Exception ex)
+		{
+			_log?.LogError(ex, "Accent: a layout theme's resources merged into the app's could not take the choice shown");
+		}
 	}
 
 	// a dictionary's Dark and Light theme dictionaries ("Default" serves dark), its merged ones' too

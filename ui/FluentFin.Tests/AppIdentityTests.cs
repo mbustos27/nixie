@@ -51,6 +51,19 @@ public sealed class AppIdentityTests
 		Assert.Contains("Title=\"Nixie\"", xaml);
 		Assert.Contains("AppWindow.SetIcon(\"Assets/Nixie.ico\")", code);
 		Assert.True(File.Exists(Path.Combine(Path.GetDirectoryName(App.Location)!, "Assets", "Nixie.ico")), "Assets\\Nixie.ico is copied to the output");
+		// 1.13 brand: then, before the window shows, the icon follows the accent (AppTube), after AccentTheme knows the choice
+		var app = File.ReadAllText(FindUp(Path.Combine("ui", "FluentFin", "App.xaml.cs")));
+		var accent = app.IndexOf("AccentTheme.Attach(", StringComparison.Ordinal);
+		var call = System.Text.RegularExpressions.Regex.Match(app, @"^[ \t]*Services\.AppTube\.Attach\(MainWindow", System.Text.RegularExpressions.RegexOptions.Multiline);
+		var tube = call.Success ? call.Index : -1; // a line of code, not a comment
+		Assert.True(accent > 0 && tube > accent, "AppTube.Attach comes after AccentTheme.Attach");
+		Assert.True(tube < app.IndexOf("ActivateAsync", tube, StringComparison.Ordinal), "and before the window is shown");
+		Assert.Equal("Assets/Nixie.ico", FluentFin.Services.AppTube.DefaultIcon);
+		// and About's logo is made from the tube's drawn sizes, copied beside it (a missing one left About's icon empty)
+		foreach (var size in new[] { 16, 20, 24, 32, 40, 48, 64, 128, 256 })
+		{
+			Assert.True(File.Exists(Path.Combine(Path.GetDirectoryName(App.Location)!, "Assets", $"Nixie-{size}.png")), $"Assets\\Nixie-{size}.png is copied to the output");
+		}
 	}
 
 	[Fact]
@@ -142,6 +155,43 @@ public sealed class AppIdentityTests
 		"e7450b4bac86f4baf7c1e720d184a2fc6fe924b40890b38f38524e00dcdbbb05", // StoreLogo.scale-125.png
 		"f75198fe003b9779aae7773028e857c178befbbf18e6c771a06e022686d666a1", // Nixie-48.png
 	];
+
+	// 1.13 brand: the navy plate (1.12.2 to 1.12.5) became warm charcoal on every asset. Its files as 1.12.5 shipped them.
+	private static readonly HashSet<string> NavyPlate =
+	[
+		"55df96caee3115ccd2a0cb5c50cba229ca51a0913dcac3866e963cf8f29fd9a1", // Nixie-128.png
+		"fd2d29a0cb054ad18565552a1d89c717d1f2117d62cb353bd17fec90f29c13bb", // Nixie-16.png
+		"e9dcad8ec39e1d13007f7082bf838c77cddd3a1cacb01c8b0921c56f9ec9d7f4", // Nixie-20.png
+		"cba60ae532c41534fd6afc1dd67acb2226de1749f4ab2f8cf31900921352878e", // Nixie-24.png and the 24 px Square44x44Logos
+		"4ebe1b58c6ce1ea3af26102ed60483331f1073e2f427a7750d6d408e3c30ebc6", // Nixie-256.png
+		"393b944cac1b6556f0f06d728fdb389f95fedd77aff969d23fb08241ea785b6c", // Nixie-32.png and the 32 px Square44x44Logos
+		"316fc48125b258994897e446f04fe754c3478ac012c6ee3eb6854fc66f4e87af", // Nixie-40.png
+		"2a55098a5fb0d3ad8da1bb93094733c4a20615f116a00fa15c41248cf0327ab7", // Nixie-48.png
+		"98820f321f713dc495a558f258c333f31e5077eb3584c3187acef6a228f91e2f", // Nixie-64.png
+		"782f77119e107100dd928ef91254396b7fec9b33cf8eb99024ab0ff21acc410d", // Nixie.ico
+		"059425433dbff11dc213d1a682100eba7385be9242c14a0e33b0fa1d4cfa02d7", // Square44x44Logo.scale-125.png
+		"33d89a14b56bea318e4d3e7885538268ceec8c69854b8ef04c6324a55c813be9", // Square44x44Logo.scale-150.png
+		"e48113c9dcbfaa6793ade9d7c3fc93c4164b89982ddb7ec64ee70e7644730d0f", // StoreLogo.scale-125.png
+		"1fce93ac028a907c58b2ee1e33c91f04dd2a1a29e914b2d55e5b27a21825b1c8", // StoreLogo.scale-150.png
+	];
+
+	[Fact]
+	public void NoAsset_IsTheNavyPlate_EveryOneIsWarmCharcoal()
+	{
+		var assets = Path.GetDirectoryName(FindUp(Path.Combine("ui", "FluentFin", "Assets", "Nixie.ico")))!;
+		foreach (var file in Directory.GetFiles(assets, "*.png").Concat(Directory.GetFiles(assets, "*.ico")))
+		{
+			Assert.False(NavyPlate.Contains(Sha256(File.ReadAllBytes(file))), $"{Path.GetFileName(file)} is still on the navy plate");
+		}
+
+		foreach (var (size, png) in IcoEntries())
+		{
+			// the plate's middle, a little below the top edge: warm (red over blue), where the navy was blue over red
+			var (w, _, rgba) = FluentFin.Core.Theming.MiniPng.Decode(png);
+			var o = (Math.Max(1, size / 32) * w + w / 2) * 4;
+			Assert.True(rgba[o] >= rgba[o + 2], $"the .ico's {size} px plate is #{rgba[o]:X2}{rgba[o + 1]:X2}{rgba[o + 2]:X2}, not warm");
+		}
+	}
 
 	[Fact]
 	public void NoAsset_IsTheOldBurgundyLogo()

@@ -865,11 +865,14 @@
                         AutomationProperties.HeadingLevel="Level2"
                         Style="{StaticResource BodyStrongTextBlockStyle}"
                         Text="About" />
+                    <!--  1.13 brand: the card's icon is Nixie's logo, the tube glowing in the accent shown (set in code: AppTube)  -->
                     <ctk:SettingsCard
                         x:Name="AboutVersionCard"
                         Description="A Jellyfin client for Windows. Free software under the GNU General Public License, version 3 (GPL-3.0)."
-                        Header="{x:Bind vm:SettingsViewModel.AboutTitle}"
-                        HeaderIcon="{ui:FontIcon Glyph=&#xE946;}">
+                        Header="{x:Bind vm:SettingsViewModel.AboutTitle}">
+                        <ctk:SettingsCard.HeaderIcon>
+                            <ImageIcon x:Name="AboutTube" AutomationProperties.AccessibilityView="Raw" />
+                        </ctk:SettingsCard.HeaderIcon>
                         <HyperlinkButton
                             AutomationProperties.Name="License: GPL-3.0"
                             Content="License"

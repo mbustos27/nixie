@@ -104,6 +104,10 @@
 	  <Content Update="Assets\Nixie.ico">
 	    <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
 	  </Content>
+	  <!-- 1.13 brand: the tube's drawn sizes, recolored at run time for About's logo (Services\AppTube.cs) -->
+	  <Content Update="Assets\Nixie-*.png">
+	    <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+	  </Content>
 	  <Content Update="Assets\rotten.svg">
 	    <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
 	  </Content>

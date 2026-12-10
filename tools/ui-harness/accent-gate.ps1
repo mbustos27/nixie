@@ -6,9 +6,10 @@
   For each theme runs run-offscreen.ps1 -Script home -Then offscreen\then-113-accent.ps1 with -Setting LayoutTheme=<theme> (the
   saved choice, not NIXIE_LAYOUT, so the theme picker works) and NIXIE_THEME=<-Mode>: a swatch picked in Settings colors the top
   bar's picked tab, the player bar's Play/Pause, the seek bar's played part and the focused search box's underline, by hue and
-  exactly (the fill the app's log names); "Theme's own" puts each back to exactly its color at the start; the swatch survives a
-  restart; a live Light/Dark switch of the window (the dev build's hook; the PC's setting untouched) shows the other side's fill
-  on a Settings switch, and back; in Classic (-SwitchIn) also a theme switch shows the other theme's own choice and back. Each run's rows are in
+  exactly (the fill the app's log names); a new install starts in Nixie (1.13 brand), checked the same way; "Theme's own"
+  picked again puts each part back to exactly its color when it was first picked; the window's icon (WM_GETICON) and About's
+  logo glow in the choice, after each pick and after the restart; the swatch survives a restart; a live Light/Dark switch of the window (the dev build's hook; the PC's setting untouched) shows the other side's fill
+  on a Settings switch, and back; in Classic (-SwitchIn) also a theme switch shows the other theme's own choice (Nixie) and back. Each run's rows are in
   <Out>\<theme>\accent\accent.json; the grid goes to <Out>\accent.md; the player shot (swatch on, bar up) of each theme is copied
   to -Shots as <theme>-<swatch>-player.png. A failed check fails the gate (exit 1). Off-screen and silent, through
   run-offscreen.ps1's lock (-QueueMinutes); needs -Exe (a build with libmpv beside it: FluentFin's player controls).

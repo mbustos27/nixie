@@ -59,6 +59,14 @@ public sealed partial class SettingsPage : Page
 		// 1.13: the accent picker follows the accent (a theme switch shows that theme's choice) while the page is shown
 		Loaded += (_, _) => AccentPicker.Attach();
 		Unloaded += (_, _) => AccentPicker.Detach();
+		// 1.13 brand: About's logo, the tube in the accent shown, live
+		Loaded += (_, _) =>
+		{
+			FluentFin.Services.AppTube.Changed -= OnTubeChanged;
+			FluentFin.Services.AppTube.Changed += OnTubeChanged;
+			ShowAboutTube();
+		};
+		Unloaded += (_, _) => FluentFin.Services.AppTube.Changed -= OnTubeChanged;
 
 		// Nixie 1.3.0: the active theme's options block: an element as it is, anything else drawn by the theme's ThemeOptionsTemplate
 		ShowThemeOptions();
@@ -134,6 +142,18 @@ public sealed partial class SettingsPage : Page
 		if (e.PropertyName == nameof(FluentFin.ViewModels.ThemePickerViewModel.OptionsBlock))
 		{
 			ShowThemeOptions();
+		}
+	}
+
+	// 1.13 brand: About's logo (its card's header icon, 20 epx), the drawn size that covers it at the window's scale
+	private void OnTubeChanged(object? sender, EventArgs e) => ShowAboutTube();
+
+	private void ShowAboutTube()
+	{
+		var size = FluentFin.Services.AppTube.SizeFor(20, XamlRoot?.RasterizationScale ?? 1);
+		if (FluentFin.Services.AppTube.Picture(size) is { } picture)
+		{
+			AboutTube.Source = picture;
 		}
 	}
 
