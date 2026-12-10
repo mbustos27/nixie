@@ -9,6 +9,7 @@ Fixes for 1.14.0.
   until you opened it anew, with the Filter menu listing only the first hundred titles' genres, years and ratings. Now
   it finishes when you come back: the count and every list are whole. And a big library left just as it finished
   loading comes back at once, where it used to load all over again.
+- Nixie's memory no longer grows each time you go back to Home or Settings.
 
 ## 1.14.0
 
