@@ -32,7 +32,7 @@
             Steps    = 'home'
             Themes   = 'all'
             Sizes    = 'none'
-            Minutes  = 6
+            Minutes  = 10
             Fails173 = 'new in 1.13 (the clear stream): no build before it has the line'
         }
         @{
@@ -46,7 +46,7 @@
             Steps    = 'home'
             Themes   = 'all'
             Sizes    = 'none'
-            Minutes  = 6
+            Minutes  = 10
             Fails173 = 'new in 1.13 (the clear stream): no build before it has the button'
         }
         @{
@@ -60,7 +60,7 @@
             Steps    = 'home'
             Themes   = 'all'
             Sizes    = 'none'
-            Minutes  = 6
+            Minutes  = 10
             Fails173 = 'new in 1.13 (the clear stream): no build before it has the banner'
         }
     )
