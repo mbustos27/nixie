@@ -99,6 +99,10 @@ public sealed partial class EditorialHomePage : Page
 		HeroTile.SizeChanged += (_, _) => FitHeroWords(); // (its width wraps the words; a narrow window makes it lower)
 		// Nixie 1.12.3 (rows, step 5): the hero tile is Home's hero (HeroKeys): whole when the keyboard reaches it, Down to the genres
 		HeroKeys.Attach(HeroTile, HeroDown.Nearest);
+		// Nixie 1.14 (integration): Up next beside it too, as Drive-in's sign: whole when the keyboard reaches it (Up from the lead
+		// row, 1.13 D1, can land on its lines, which WinUI's animated scroll, cut short by the next key, left off screen), and Down
+		// goes line by line, then from the last to the nearest card of the row below
+		HeroKeys.Attach(UpNextPanel, HeroDown.WithinFirst);
 		SizeChanged += (_, e) => Layout(e.NewSize.Width);
 		// Nixie 1.4.0 (bug hunt m6): the view model outlives the page ("Choose a look" hands it to the new theme's Home): listen
 		// only while shown. Subscribed in the constructor, the old page kept listening, and its notice timer closed the new
