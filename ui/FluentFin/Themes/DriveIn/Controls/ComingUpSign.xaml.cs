@@ -250,6 +250,7 @@ public sealed partial class ComingUpSign : UserControl
 		if (wide)
 		{
 			var thumb = new Grid { Width = 104, Height = 58, CornerRadius = new CornerRadius(6), Background = new SolidColorBrush(Color.FromArgb(255, 0x2A, 0x10, 0x18)) };
+			Services.PaletteTheme.Follow(thumb, (thumb.Background, false)); // 1.14: the placeholder in the palette shown, as the showtimes'
 			thumb.Children.Add(new Image { Source = ItemArtworkConverters.Thumb(dto, 208), Stretch = Stretch.UniformToFill });
 			thumb.Children.Add(new Border { BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), BorderBrush = new SolidColorBrush(Color.FromArgb(38, 255, 255, 255)) });
 			AutomationProperties.SetAccessibilityView(thumb, AccessibilityView.Raw);

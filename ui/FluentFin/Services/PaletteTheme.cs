@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using FluentFin.Core.Contracts.Services;
 using FluentFin.Core.Settings;
 using FluentFin.Core.Theming;
@@ -24,7 +24,10 @@ namespace FluentFin.Services;
 /// <item>the active layout theme's own (<see cref="LayoutKeys"/>), in its dictionary each time it loads, and Cinematic's Cards.xaml
 /// in the app's own resources (CinematicResources);</item>
 /// <item>colors drawn in code (Drive-in's lot and its title page's scrims, Cinematic's sign-in): they read <see cref="Map(Color, bool)"/>
-/// and draw again on <see cref="Changed"/>.</item>
+/// and draw again on <see cref="Changed"/>;</item>
+/// <item>a control's own colors, in its XAML or its code (a plate, a placeholder, a scrim, a field's ground): <see cref="Follow"/>,
+/// <see cref="FollowResources"/> or <c>PaletteTheme.FollowsDark="True"</c> (PaletteXamlTests scans every file for one that does
+/// neither and is not listed as kept).</item>
 /// </list>
 /// The accent (AccentTheme's), the decoration (neon, kickers, numbers, the sunset rule), pictures and the player's own bars stay
 /// (<see cref="GlassKept"/>, <see cref="LayoutKept"/>; FluentFin.Tests' PaletteXamlTests checks every key with a color is in one
@@ -373,31 +376,171 @@ public static class PaletteTheme
 			own[brush] = was;
 		}
 
+		return Paint(brush, was, light, keep: false) ? 1 : 0;
+	}
+
+	// <brush> in the palette shown (<keep>: in <was>, its own colors), from <was>, its colors as Colors gave them first
+	private static bool Paint(Brush brush, Color[] was, bool light, bool keep)
+	{
+		Color At(int i) => keep ? was[i] : Map(was[i], light);
 		switch (brush)
 		{
-			case SolidColorBrush solid:
-				Set(solid, Map(was[0], light));
-				break;
+			case SolidColorBrush solid when was.Length > 0:
+				Set(solid, At(0));
+				return true;
 			case GradientBrush gradient:
 				for (var i = 0; i < gradient.GradientStops.Count && i < was.Length; i++)
 				{
-					var next = Map(was[i], light);
+					var next = At(i);
 					if (gradient.GradientStops[i].Color != next)
 					{
 						gradient.GradientStops[i].Color = next;
 					}
 				}
 
-				break;
-			case AcrylicBrush acrylic:
-				acrylic.TintColor = Map(was[0], light);
-				acrylic.FallbackColor = Map(was[1], light);
-				break;
+				return true;
+			case AcrylicBrush acrylic when was.Length > 1:
+				acrylic.TintColor = At(0);
+				acrylic.FallbackColor = At(1);
+				return true;
 			default:
-				return 0;
+				return false;
+		}
+	}
+
+	/// <summary>
+	/// Nixie 1.14 (the review's Minor 1): brushes a control draws in colors of its own, not a theme's keyed ones (a plate, a placeholder
+	/// behind a picture, a scrim under words, a field's ground), in the palette shown: from the colors each had when given here, at
+	/// once, and again whenever <paramref name="owner"/> loads and on every <see cref="Changed"/> while it is loaded. Each with its
+	/// side (<c>Light</c>: drawn in the light theme; a color dark in both themes is the dark side's). Under high contrast they keep
+	/// their own. Brushes of this owner only (a XAML literal or code makes one per element), never a shared resource: the key lists
+	/// above recolor those. UI thread.
+	/// </summary>
+	public static void Follow(FrameworkElement owner, params (Brush? Brush, bool Light)[] brushes) => FollowCore(owner, loadedNow: false, brushes);
+
+	// <loadedNow>: called from the owner's Loaded (its IsLoaded may not say so yet)
+	private static void FollowCore(FrameworkElement owner, bool loadedNow, (Brush? Brush, bool Light)[] brushes)
+	{
+		var held = brushes.Where(b => b.Brush is not null).Select(b => (Brush: b.Brush!, b.Light, Was: Colors(b.Brush!))).ToArray();
+		if (held.Length == 0)
+		{
+			return;
 		}
 
-		return 1;
+		var subscribed = false;
+		void Apply()
+		{
+			var keep = HighContrastNow();
+			foreach (var (brush, light, was) in held)
+			{
+				Paint(brush, was, light, keep);
+			}
+		}
+
+		void OnChanged(object? sender, EventArgs e) => Apply();
+		void Subscribe()
+		{
+			if (!subscribed)
+			{
+				Changed += OnChanged;
+				subscribed = true;
+			}
+		}
+
+		owner.Loaded += (_, _) =>
+		{
+			Apply();
+			Subscribe();
+		};
+		owner.Unloaded += (_, _) =>
+		{
+			if (subscribed)
+			{
+				Changed -= OnChanged;
+				subscribed = false;
+			}
+		};
+		Apply();
+		if (loadedNow || owner.IsLoaded)
+		{
+			Subscribe();
+		}
+	}
+
+	/// <summary>
+	/// <see cref="Follow"/> for <paramref name="keys"/> of a control's own resources (<paramref name="resources"/>), in each of its
+	/// Dark, Default and Light theme dictionaries with its side (Default: the dark one); its HighContrast dictionary is never touched.
+	/// </summary>
+	public static void FollowResources(FrameworkElement owner, ResourceDictionary resources, params string[] keys)
+	{
+		var brushes = new List<(Brush?, bool)>();
+		foreach (var (side, light) in ThemeSides(resources))
+		{
+			foreach (var key in keys)
+			{
+				if (side.TryGetValue(key, out var found) && found is Brush brush)
+				{
+					brushes.Add((brush, light));
+				}
+			}
+		}
+
+		Follow(owner, [.. brushes]);
+	}
+
+	/// <summary>
+	/// <c>PaletteTheme.FollowsDark="True"</c> in XAML: <see cref="Follow"/> for the element's own Background (a Border's, a Panel's or
+	/// a Control's), a color dark in both themes (a plate or a placeholder, also inside a DataTemplate). Read when it first loads, so
+	/// the attribute's place among the element's others does not matter.
+	/// </summary>
+	public static readonly DependencyProperty FollowsDarkProperty = DependencyProperty.RegisterAttached(
+		"FollowsDark", typeof(bool), typeof(PaletteTheme), new PropertyMetadata(false, OnFollowsDarkChanged));
+
+	public static bool GetFollowsDark(DependencyObject element) => (bool)element.GetValue(FollowsDarkProperty);
+
+	public static void SetFollowsDark(DependencyObject element, bool value) => element.SetValue(FollowsDarkProperty, value);
+
+	private static void OnFollowsDarkChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+	{
+		if (e.NewValue is not true || d is not FrameworkElement element)
+		{
+			return;
+		}
+
+		void First(object sender, RoutedEventArgs args)
+		{
+			element.Loaded -= First;
+			FollowCore(element, loadedNow: true, [(BackgroundOf(element), false)]);
+		}
+
+		if (element.IsLoaded)
+		{
+			Follow(element, (BackgroundOf(element), false));
+		}
+		else
+		{
+			element.Loaded += First;
+		}
+	}
+
+	private static Brush? BackgroundOf(FrameworkElement element) => element switch
+	{
+		Microsoft.UI.Xaml.Controls.Border border => border.Background,
+		Microsoft.UI.Xaml.Controls.Panel panel => panel.Background,
+		Microsoft.UI.Xaml.Controls.Control control => control.Background,
+		_ => null,
+	};
+
+	private static bool HighContrastNow()
+	{
+		try
+		{
+			return GlassMode.IsHighContrast;
+		}
+		catch (Exception)
+		{
+			return false;
+		}
 	}
 
 	// a brush's own colors, in the order Recolor writes them
