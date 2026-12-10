@@ -839,6 +839,11 @@ public sealed class LibrarySortBehindFuzzTests(Xunit.Abstractions.ITestOutputHel
 
 	private static T Field<T>(LibraryViewModel vm, string name) => (T)typeof(LibraryViewModel).GetField(name, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(vm)!;
 
+	// Nixie 1.14.1: the fuzz's bounds (a run on an idle PC reads to the gate in about a second, and the rest in under one)
+	private static readonly TimeSpan ReadAtMost = TimeSpan.FromSeconds(90);
+	private static readonly TimeSpan ActWhileLoadingAtMost = TimeSpan.FromSeconds(10);
+	private static readonly TimeSpan FinishAtMost = TimeSpan.FromSeconds(60);
+
 	private static string? Check(LibraryViewModel vm, string where)
 	{
 		var all = Field<List<BaseItemViewModel>>(vm, "_all");
@@ -893,15 +898,24 @@ public sealed class LibrarySortBehindFuzzTests(Xunit.Abstractions.ITestOutputHel
 		client.Setup(x => x.GetLibraryItems(It.IsAny<BaseItemDto>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
 			.Returns<BaseItemDto, int, int, bool, CancellationToken>(async (_, start, limit, withTotal, ct) =>
 			{
-				if (start > 0)
+				try
 				{
-					await Task.Delay(8, ct);
-				}
+					if (start > 0)
+					{
+						await Task.Delay(8, ct);
+					}
 
-				if (start >= gateAt)
+					if (start >= gateAt)
+					{
+						reached.TrySetResult();
+						await goOn.Task.WaitAsync(ct);
+					}
+				}
+				catch (OperationCanceledException)
 				{
-					reached.TrySetResult();
-					await goOn.Task.WaitAsync(ct);
+					// Nixie 1.14.1: as JellyfinClient answers a cancelled request (left, or the page's own 45 s ran out: the reader tells
+					// which and asks again after a time-out). It threw, and a gate held 45 s on a loaded PC ended the read with nothing said
+					return null;
 				}
 
 				return LibraryPagesMock.Page(titles, start, limit, withTotal);
@@ -968,8 +982,26 @@ public sealed class LibrarySortBehindFuzzTests(Xunit.Abstractions.ITestOutputHel
 			}
 		}
 
+		// Nixie 1.14.1 (the 1.14.0 release build: it looped 27 minutes once, toggling Drama while it waited for the library to finish):
+		// a real race (the library's last page came as it was left, and nothing finished the read: PageKeepTests.ABigLibraryLeftAsItsLast
+		// PageCame_...): 6 of 41 runs with 12 CPU burners, none in 58 with the fix. Every wait is bounded now and fails saying what it
+		// waited for. Acting goes on
+		// while the rest loads for a while at most (under a second on an idle PC): past it, the test's own sort changes (a new order of
+		// 24,000 titles every few milliseconds, each dropping the one before) could in principle keep the folds from landing on a slow
+		// enough PC, which no user does; then it only waits, and a library that doesn't finish by itself is a bug
+		var reader = Field<LibraryPageReader?>(vm, "_reader");
+		Task<string> State() => ui.Invoke(() =>
+			$"loading more {vm.IsLoadingMore}, sorting {vm.IsSorting}, to fold {Field<int>(vm, "_unfolded")}, titles {Field<List<BaseItemViewModel>>(vm, "_all").Count} of {titles.Count}, "
+			+ $"grid {vm.Items.Count}, reader at {reader?.Next} (done {reader?.IsDone}, failed {reader?.HasFailed}), \"{vm.LibraryCountText}\"; {actions.Count} actions, the last: {string.Join(" ", actions.TakeLast(12))}");
+
+		var reading = Stopwatch.StartNew();
 		while (!reached.Task.IsCompleted)
 		{
+			if (reading.Elapsed >= ReadAtMost)
+			{
+				Assert.Fail($"seed {seed}: the read never reached title {gateAt:N0} in {ReadAtMost.TotalSeconds:0} s: {await State()}");
+			}
+
 			await Act();
 		}
 
@@ -981,13 +1013,33 @@ public sealed class LibrarySortBehindFuzzTests(Xunit.Abstractions.ITestOutputHel
 
 		await Quiet("at the gate after more");
 		goOn.SetResult();
-		while (await ui.Invoke(() => vm.IsLoadingMore))
+		var acting = Stopwatch.StartNew();
+		while (await ui.Invoke(() => vm.IsLoadingMore) && acting.Elapsed < ActWhileLoadingAtMost)
 		{
 			await Act();
 		}
 
-		await await ui.Invoke(() => vm.RestLoaded);
+		var actedFor = acting.Elapsed;
+		var waited = Stopwatch.StartNew();
+		while (await ui.Invoke(() => vm.IsLoadingMore))
+		{
+			if (waited.Elapsed >= FinishAtMost)
+			{
+				Assert.Fail($"seed {seed}: the library never finished loading, {FinishAtMost.TotalSeconds:0} s after the last action: {await State()}");
+			}
+
+			await Task.Delay(20);
+		}
+
+		var rest = await ui.Invoke(() => vm.RestLoaded);
+		if (await Task.WhenAny(rest, Task.Delay(FinishAtMost)) != rest)
+		{
+			Assert.Fail($"seed {seed}: the rest's read never ended, {FinishAtMost.TotalSeconds:0} s after the library said it was in: {await State()}");
+		}
+
+		await rest;
 		await Quiet("at the end");
+		_out.WriteLine($"seed {seed}: acted {actedFor.TotalSeconds:0.0} s while the rest loaded{(actedFor >= ActWhileLoadingAtMost ? " (the most: then waited)" : "")}");
 		var final = await ui.Invoke(() => (vm.Items.Count, vm.IsLoadingMore, Field<List<BaseItemViewModel>>(vm, "_all").Count));
 		_out.WriteLine($"seed {seed}: {actions.Count} actions; final grid {final.Item1}, all {final.Item3} of {titles.Count}; loading {final.Item2}");
 		_out.WriteLine(string.Join(" ", actions));

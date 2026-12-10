@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.14.1
+
+Fixes for 1.14.0.
+
+- **A big library no longer stays "Loading…" after you come back to it.** If you opened a film or show from a big
+  library at the moment its last titles arrived, going back could leave the library saying "Loading… 24,000 of 24,000"
+  until you opened it anew, with the Filter menu listing only the first hundred titles' genres, years and ratings. Now
+  it finishes when you come back: the count and every list are whole.
+
 ## 1.14.0
 
 Nixie's own color and a palette for each theme, a Home that leads with you, For you in Movies and Shows, and words

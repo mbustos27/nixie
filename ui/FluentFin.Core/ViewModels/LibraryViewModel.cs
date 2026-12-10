@@ -946,7 +946,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 				{
 					// Nixie 1.7.5 (review Major 1): a page that came as the library was left is its own (the reader has moved past
 					// it, and Back reads on from after it): it goes in, then the reading stops. Only a newer load's (a Retry, R)
-					// replaces this one's pages
+					// replaces this one's pages. 1.14.1: the last page too (the reader is done): Back finishes the read (Returned)
 					if (ReferenceEquals(_loading, loading))
 					{
 						AddPage(page);
@@ -1701,8 +1701,11 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 		RatingsBack(); // 1.12 (silo, B4)
 
 		// Nixie 1.7.5: a big library left before all its titles came reads on from where it stopped (the page it was reading
-		// when left is asked again: the reader moves on only with a page that came), once the read that leaving stopped is over
-		if (IsLoadingMore && _reader is { IsDone: false, HasFailed: false } reader)
+		// when left is asked again: the reader moves on only with a page that came), once the read that leaving stopped is over.
+		// Nixie 1.14.1: a reader that is done counts too: its last page came just as the library was left (it went in, and the read
+		// stopped there, before its end), and the library said "Loading… 24,000 of 24,000" for ever, the Filter menu's lists only the
+		// first page's; it is finished now (the folds, the counts, the lists), as the read's own end does
+		if (IsLoadingMore && _reader is { } reader)
 		{
 			RestLoaded = ReadOnAsync(RestLoaded, reader, ++_visit, _loading);
 		}
@@ -1729,7 +1732,9 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 			// (it ends by itself when stopped: nothing of it is wanted now)
 		}
 
-		if (visit != _visit || !ReferenceEquals(_loading, stoppedLoad) || !IsLoadingMore || reader.IsDone || reader.HasFailed)
+		// (1.14.1: not "the reader is done" here: a read whose last page came as it stopped had not finished; ReadRestAsync with a reader
+		// done or failed asks nothing and finishes it, RestRead)
+		if (visit != _visit || !ReferenceEquals(_loading, stoppedLoad) || !IsLoadingMore)
 		{
 			return;
 		}
