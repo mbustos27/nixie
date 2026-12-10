@@ -1,6 +1,10 @@
 # Changelog
 
-## 1.13
+## 1.13.0
+
+Colors, fewer clicks and faster starts: an accent color for each theme, switches for what the player does by itself,
+episodes that start at once, See all past the row, shortcuts all over, and more of Silo's own features on Silo. Jellyfin
+and Silo alike, unless an item says otherwise.
 
 **Appearance**
 
@@ -74,9 +78,9 @@
   Silo's rows at once. It also leaves Made by Nixie and Because you watched, as before.
 - **Watch history.** The account menu has Watch history: what you watched on Silo, on any device, newest first. Each
   card's menu can remove it from your history; Nixie asks first, since Silo can't undo it.
-- **A show's audio follows your profile on Silo.** With "Remember audio track" on, the audio you pick for a show is
-  kept on Silo too, per show, so it starts in that language on your other devices, and theirs reaches you here. The
-  newer choice wins; this PC's copy still works when Silo can't be reached.
+- **A show's audio follows your profile on Silo.** The audio you pick for a show is kept on Silo too, per show, so it
+  starts in that language on your other devices, and theirs reaches you here. The newer choice wins; this PC's copy
+  still works when Silo can't be reached.
 - **A title Silo won't open for this profile says why.** On a profile with age or rating limits, a title it can't see
   says it may be above the profile's limits, instead of only that it couldn't load.
 
