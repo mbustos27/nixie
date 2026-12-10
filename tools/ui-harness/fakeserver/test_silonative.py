@@ -2100,6 +2100,23 @@ class RealTitlesTests(unittest.TestCase):
             order = sorted(names, key=lambda n: silonative_items.title_key(self.item(n)))
         self.assertEqual(["...And Justice", "Andor", ".hack", "Ice", "The Office", "Tabloid", "'Til Death", "Wednesday", "\"Weird Al\" Yankovic"], order)
 
+    def test_sort_titles_are_silos_shape_on_about_half_and_order_the_catalog(self):
+        import silonative_items
+        names = ["The Office", "'Til Death", "Andor", "\"Weird Al\" Yankovic"] + ["Silent River %d" % i for i in range(400)]
+        with mock.patch.dict(os.environ, {"FAKESERVER_REAL_TITLES": "1"}):
+            os.environ.pop("FAKESERVER_SORT_TITLES", None)
+            self.assertEqual([None] * len(names), [silonative_items.sort_title_of(self.item(n)) for n in names])   # off: none
+        with mock.patch.dict(os.environ, {"FAKESERVER_REAL_TITLES": "1", "FAKESERVER_SORT_TITLES": "1"}):
+            sent = {n: silonative_items.sort_title_of(self.item(n)) for n in names}
+            self.assertIsNone(silonative_items.sort_title_of(self.item("Pilot", kind="episode")))
+            keys = {n: silonative_items.title_key(self.item(n)) for n in names}
+        self.assertTrue(150 <= sum(1 for v in sent.values() if v) <= 250)
+        for n, v in sent.items():
+            self.assertIn(v, (None, n, n[4:] + ", The"))   # Silo's shape: the title, or its article moved to the end
+        # the order is by the sort title when there is one, punctuation and spaces passed over
+        self.assertEqual("tildeath", keys["'Til Death"][0])
+        self.assertTrue(keys["The Office"][0] in ("office", "officethe"))
+
     def test_real_titles_are_stable_and_a_few_begin_with_punctuation(self):
         import library
         names = ["%s %s %d" % ("Silent", "River", i) for i in range(3000)]

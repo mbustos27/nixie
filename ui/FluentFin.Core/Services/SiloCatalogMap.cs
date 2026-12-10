@@ -206,7 +206,7 @@ public static class SiloCatalogMap
 			Id = id,
 			Type = type,
 			Name = title,
-			SortName = Text(e, "sort_title") is { Length: > 0 } sortTitle ? sortTitle : SortNameOf(title),
+			SortName = Text(e, "sort_title") is { Length: > 0 } sortTitle ? SortTitleOf(sortTitle) : SortNameOf(title),
 			OriginalTitle = Text(e, "original_title"),
 			Overview = Text(e, "overview"),
 			ProductionYear = Int(e, "year"),
@@ -1068,6 +1068,17 @@ public static class SiloCatalogMap
 
 		// 1.14.4: then the punctuation (Silo moves a leading article only, "Matrix, The": 'The Office' stays among the T titles, The 'Burbs
 		// goes among the B)
+		return WithoutLeadingSigns(t);
+	}
+
+	/// <summary>
+	/// Nixie 1.14.4 (the review of fcb0914a): the sort title Silo sends with a title ("Matrix, The"), without the punctuation it begins with,
+	/// as Silo's order passes over it: a sort title of "'Til Death" kept it and went among the grid's first titles, as the title did.
+	/// </summary>
+	public static string SortTitleOf(string sortTitle) => WithoutLeadingSigns(sortTitle.Trim());
+
+	private static string WithoutLeadingSigns(string t)
+	{
 		var lead = 0;
 		while (lead < t.Length && !char.IsLetterOrDigit(t, lead))
 		{

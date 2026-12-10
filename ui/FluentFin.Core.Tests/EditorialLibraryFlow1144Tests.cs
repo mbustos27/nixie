@@ -22,9 +22,10 @@ public sealed class EditorialLibraryFlow1144Tests
 
 	private static readonly string[] Leads = ["'", "\"", "(", "...", "#", ".", "¡", "*"];
 
-	// a show's title: one word and a number, no space (glibc and the PC compare those alike); about 1 in 100 begins with punctuation
+	// a show's title: one word and a number, no space (glibc and the PC compare those alike); about 1 in 100 begins with punctuation, of
+	// every word (the review of fcb0914a: 1 in 100 by i * 7919 % 100 kept them all to one word, on pages 6 and 7 only)
 	private static string TitleOf(int i) =>
-		(i * 7919 % 100) == 3 ? $"{Leads[i % Leads.Length]}{Words[i % Words.Length]}{i:D6}" : $"{Words[i % Words.Length]}{i:D6}";
+		i % 101 == 7 ? $"{Leads[i % Leads.Length]}{Words[i % Words.Length]}{i:D6}" : $"{Words[i % Words.Length]}{i:D6}";
 
 	// Silo's order by title: the database's collation, which passes over punctuation (and case) at first
 	private static string SiloKey(string title) => new([.. title.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant)]);
@@ -33,7 +34,8 @@ public sealed class EditorialLibraryFlow1144Tests
 	public void SilosPagesOfPunctuationLedTitles_LandAfterTheTitlesIn_SoAPageMakesOnlyItsOwnLines()
 	{
 		var silo = Enumerable.Range(0, 8_000).Select(TitleOf).OrderBy(SiloKey, StringComparer.Ordinal).ToList();
-		Assert.True(silo.Count(t => !char.IsLetterOrDigit(t[0])) >= 40); // (some on every page)
+		// some on every page Silo sends (so every page proves it lands after the titles in)
+		Assert.All(silo.Chunk(1_000), page => Assert.InRange(page.Count(t => !char.IsLetterOrDigit(t[0])), 3, 30));
 		// the library as the grid holds it: each page's titles where the library's order puts them (LibraryViewModel's comparer)
 		var comparer = Comparer<BaseItemViewModel>.Create((a, b) => string.Compare(LibraryBrowse.SortKey(a), LibraryBrowse.SortKey(b), CultureInfo.CurrentCulture, CompareOptions.None));
 		var items = new List<BaseItemViewModel>();

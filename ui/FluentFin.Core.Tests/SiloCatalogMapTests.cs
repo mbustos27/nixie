@@ -363,6 +363,23 @@ public sealed class SiloCatalogMapTests : IDisposable
 	public void SortNames_PassOverLeadingPunctuation_AsSilosOrderDoes(string title, string sortName) =>
 		Assert.Equal(sortName, SiloCatalogMap.SortNameOf(title));
 
+	/// <summary>
+	/// Nixie 1.14.4 (the review of fcb0914a): a card's own sort_title passes over its leading punctuation too (the title's rule), and is
+	/// otherwise Silo's as sent (its article moved to the end, "Matrix, The"); a card without one takes the title's sort name.
+	/// </summary>
+	[Theory]
+	[InlineData("'Til Death", "'Til Death", "Til Death")]
+	[InlineData("\"Weird Al\" Yankovic", "\"Weird Al\" Yankovic", "Weird Al\" Yankovic")]
+	[InlineData("...And Justice for All", " ...And Justice for All ", "And Justice for All")]
+	[InlineData("The Matrix", "Matrix, The", "Matrix, The")]
+	[InlineData("?!", "?!", "?!")]
+	[InlineData("'Til Death", "", "Til Death")]
+	public void ACardsSortTitle_PassesOverLeadingPunctuation_AsTheTitlesSortNameDoes(string title, string sortTitle, string sortName)
+	{
+		using var card = JsonDocument.Parse(JsonSerializer.Serialize(new { content_id = "series-1144", type = "series", title, sort_title = sortTitle }));
+		Assert.Equal(sortName, SiloCatalogMap.Item(card.RootElement, _cx)!.SortName);
+	}
+
 	/// <summary>Nixie 1.14.4: the punctuation-led titles sort among their letters', and each is filed under its letter (the A to Z, the tags).</summary>
 	[Fact]
 	public void PunctuationLedTitles_SortAmongTheirLetter_AsSilosPagesComeIn()
