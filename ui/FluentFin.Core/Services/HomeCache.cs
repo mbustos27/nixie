@@ -27,6 +27,9 @@ public sealed record HomeSnapshot(IReadOnlyList<BaseItemDto> ContinueItems, IRea
 
 	/// <summary>Nixie 1.13 (silo2, #18): Home's rows the profile hid on Silo (a Silo sign-in's only).</summary>
 	public IReadOnlyList<HomeRowKey> SiloHidden { get; init; } = [];
+
+	/// <summary>Nixie 1.14 (D1 with silo2): the profile's Home layout on Silo as last read (a Silo sign-in's only): the saved page is placed by it at once.</summary>
+	public IReadOnlyList<SiloSectionSetting> SiloSections { get; init; } = [];
 }
 
 /// <summary>Nixie 1.13 (silo2, #2/#7): one of Silo's rows on Home: its kind and its read's cards.</summary>
@@ -451,6 +454,7 @@ public sealed class HomeCache : IDisposable
 			// 1.13 (silo2): Silo's rows, by their kind's name, and the rows the profile hid on Silo
 			["Silo"] = new JsonArray([.. snapshot.SiloRows.Select(row => new JsonObject { ["Kind"] = row.Kind.ToString(), ["Items"] = Kiota(row.Items) })]),
 			["SiloHidden"] = new JsonArray([.. snapshot.SiloHidden.Select(key => JsonValue.Create(key.ToString()))]),
+			["SiloSections"] = JsonSerializer.SerializeToNode(snapshot.SiloSections), // 1.14 (D1 with silo2)
 		};
 
 		var temporary = path + ".tmp";
@@ -489,6 +493,10 @@ public sealed class HomeCache : IDisposable
 					: [],
 				SiloHidden = root.TryGetProperty("SiloHidden", out var hidden)
 					? [.. hidden.EnumerateArray().Select(x => Enum.TryParse<HomeRowKey>(x.GetString(), out var key) ? key : (HomeRowKey?)null).OfType<HomeRowKey>()]
+					: [],
+				// 1.14 (D1 with silo2): none before 1.14
+				SiloSections = root.TryGetProperty("SiloSections", out var sections) && sections.ValueKind == JsonValueKind.Array
+					? sections.Deserialize<List<SiloSectionSetting>>() ?? []
 					: [],
 			};
 		}

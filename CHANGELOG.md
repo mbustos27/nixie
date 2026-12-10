@@ -24,6 +24,19 @@
 
 - **Updates start sooner:** no System Restore point first.
 
+**Home**
+
+- **Home puts what's for you first.** One "New films" row and one "New shows" row hold the newest of all your film and
+  show libraries, newest first, in place of a "New in" row for each library (See all lists every one; Settings > Appearance
+  has "A New in row for each library" if you prefer those). The Made by Nixie row made from what you watched comes
+  right after Continue watching and Up next, and its first title you haven't seen gets a slide in the big picture at the
+  top, saying why: "Made by Nixie · More like Heat". A category of what you watch can be one of Home's Nixie rows too. Home
+  also opens faster on later visits: its Nixie rows are made once and kept until your library or the day changes,
+  instead of being made again, and swapped, every time. On Silo, your profile's layout there still decides: where Silo's
+  own Recently added row is on Home, it stands for New films and New shows (they show when it isn't there), the new
+  rows come in its order, the row from what you watched comes first only where your profile puts Because you watched
+  above the rows under it, and Silo's own rows take places of Home's Nixie rows.
+
 ## 1.13.0
 
 Colors, fewer clicks and faster starts: an accent color for each theme, switches for what the player does by itself,

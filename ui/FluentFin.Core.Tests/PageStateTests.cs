@@ -436,8 +436,9 @@ public sealed class PageStateTests : IDisposable
 		return CreateHome();
 	}
 
+	// 1.13 (D1): a "New in" row for each library (Settings' switch on): these libraries are all of films; Home113Tests has the merged rows' states
 	private HomeViewModel CreateHome(HomeCache? cache = null) =>
-		new(_client.Object, Observable.Never<IOutboundWebSocketMessage>(), Commands(), cache ?? NewHomeCache());
+		new(_client.Object, Observable.Never<IOutboundWebSocketMessage>(), Commands(), cache ?? NewHomeCache(), Home113Tests.EachLibrary());
 
 	private HomeCache NewHomeCache()
 	{

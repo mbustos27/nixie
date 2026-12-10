@@ -23,9 +23,14 @@ public partial class HomeViewModel
 	/// </summary>
 	public async Task EditorialLoadGenres()
 	{
-		var libraries = RecentItems.Select(r => r.Library)
-			.Where(l => l.CollectionType is BaseItemDto_CollectionType.Movies or BaseItemDto_CollectionType.Tvshows)
-			.ToList();
+		// 1.13 (D1): the libraries behind each row ("New films" and "New shows" stand for every film and show library)
+		var libraries = new List<BaseItemDto>();
+		foreach (var row in RecentItems.ToList())
+		{
+			libraries.AddRange(await LibrariesOf(row));
+		}
+
+		libraries = [.. libraries.Where(l => l.CollectionType is BaseItemDto_CollectionType.Movies or BaseItemDto_CollectionType.Tvshows).DistinctBy(l => l.Id)];
 		if (libraries.Count == 0)
 		{
 			return;

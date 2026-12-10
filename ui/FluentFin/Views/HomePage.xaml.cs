@@ -370,11 +370,35 @@ public sealed partial class HomePage : Page
 	private void NextUpSeeAll(object sender, EventArgs e) =>
 		App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<ItemGridViewModel>(ViewModel.NextUpSeeAllRequest()); // Nixie 1.13 (F5): past the row's 24
 
-	private void RecentSeeAll(object sender, EventArgs e)
+	private void RecentSeeAll(object sender, EventArgs e) => OpenRecentSeeAll(ViewModel, sender);
+
+	/// <summary>
+	/// A "New" row's See all, in every theme (its row's Tag is the record it's kept under): a library's row opens its page; 1.13 (D1) "New
+	/// films" and "New shows" open their one library's page, or every card they read as a grid when they're of several.
+	/// </summary>
+	internal static async void OpenRecentSeeAll(HomeViewModel viewModel, object sender)
 	{
-		if (sender is FluentFin.Controls.ShelfRow { Tag: { } library })
+		if (sender is not Microsoft.UI.Xaml.FrameworkElement { Tag: Jellyfin.Sdk.Generated.Models.BaseItemDto key })
 		{
-			App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<LibraryViewModel>(library);
+			return;
+		}
+
+		try
+		{
+			var navigation = App.GetService<FluentFin.Contracts.Services.INavigationService>();
+			switch (await viewModel.RecentSeeAllTarget(key))
+			{
+				case ItemGridRequest grid:
+					navigation.NavigateTo<ItemGridViewModel>(grid);
+					break;
+				case Jellyfin.Sdk.Generated.Models.BaseItemDto library:
+					navigation.NavigateTo<LibraryViewModel>(library);
+					break;
+			}
+		}
+		catch (Exception)
+		{
+			// the views couldn't be read: nothing opens (the row stays as it is)
 		}
 	}
 

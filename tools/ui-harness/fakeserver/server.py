@@ -1216,7 +1216,8 @@ class Server:
                                                       start=int(self._one("startindex", "0"))))   # 1.13 (F5): See all's pages
                 if low == "/items/latest" or match(r"/users/" + ID + r"/items/latest"):
                     self.route = "latest"
-                    return self._json(200, lib.latest(self._one("parentid"), int(self._one("limit", "16"))))
+                    fields = {f.strip().lower() for v in self.q.get("fields", []) for f in v.split(",")}
+                    return self._json(200, lib.latest(self._one("parentid"), int(self._one("limit", "16")), fields))
                 if low in ("/items/filters", "/items/filters2"):
                     self.route = "filters"
                     f = lib.filters(self._one("parentid"))

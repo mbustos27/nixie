@@ -14,7 +14,7 @@
 # Accounts: F:\Dev\silo-qa\qa-credentials.json, read here, never printed, logged or on a command line.
 # Dot-sourced by drive.ps1: every name here starts with qb / Qb. ASCII only.
 $qbOwn = 'http://127.0.0.1:8290'
-$qbRows = @('New in', 'Continue Watching', 'Continue watching', 'Next up', 'Up next')
+$qbRows = @('New in', 'New films', 'New shows', 'Continue Watching', 'Continue watching', 'Next up', 'Up next')
 
 function Qb-Lines([string]$Pattern, [double]$Since) {
     @(Get-ChildItem (Join-Path $DataDir 'Logs') -Filter 'log*.txt' -ErrorAction SilentlyContinue | ForEach-Object {

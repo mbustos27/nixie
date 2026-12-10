@@ -348,7 +348,9 @@ public sealed partial class CinematicHero : UserControl
 		});
 
 		var dto = slide.Dto;
-		KickerText.Text = CinematicLabels.Kicker(dto, slide.IsResume).ToUpper(System.Globalization.CultureInfo.CurrentCulture);
+		// 1.13 (D1): Home's top pick says why ("MADE BY NIXIE · MORE LIKE HEAT")
+		KickerText.Text = (slide.IsPick ? HeroSlides.PickLine(slide.Reason!) : CinematicLabels.Kicker(dto, slide.IsResume)).ToUpper(System.Globalization.CultureInfo.CurrentCulture);
+		AutomationProperties.SetName(KickerText, slide.IsPick ? HeroSlides.PickLine(slide.Reason!) : "");
 		TitleArt.Title = slide.Title;
 		TitleArt.Dto = dto;
 		MetaText.Text = CinematicLabels.MetaFacts(dto);

@@ -249,7 +249,9 @@ public sealed partial class OutdoorScreen : UserControl
 			}
 		});
 
-		Kicker.Text = "FEATURE PRESENTATION";
+		// 1.13 (D1): Home's top pick says why on the screen's kicker ("MADE BY NIXIE · MORE LIKE HEAT")
+		Kicker.Text = slide.IsPick ? HeroSlides.PickLine(slide.Reason!).ToUpper(System.Globalization.CultureInfo.CurrentCulture) : "FEATURE PRESENTATION";
+		AutomationProperties.SetName(Kicker, slide.IsPick ? HeroSlides.PickLine(slide.Reason!) : "");
 		TitleText.Text = MarqueeSign.Upper(slide.Title);
 		AutomationProperties.SetName(TitleText, slide.Title);
 		MetaText.Text = slide.Meta;

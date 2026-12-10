@@ -192,12 +192,12 @@ public sealed class CanonicalTitles
 
 	// 1.7.3 (M1's review): a placeholder id is no id, or it merged different films ("0" on every unmatched file). TMDb's and
 	// TheTVDB's ids are whole numbers above 0; IMDb's are "tt" and digits.
-	private static string? Number(string? id) =>
+	internal static string? Number(string? id) => // 1.14: and HomeNewRows.TitleKeys
 		long.TryParse(Clean(id), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) && n > 0
 			? n.ToString(System.Globalization.CultureInfo.InvariantCulture)
 			: null;
 
-	private static string? ImdbId(string? id) =>
+	internal static string? ImdbId(string? id) => // 1.14: and HomeNewRows.TitleKeys
 		Clean(id) is { Length: > 2 } imdb && imdb.StartsWith("tt", StringComparison.Ordinal) && imdb.AsSpan(2).IndexOfAnyExceptInRange('0', '9') < 0 ? imdb : null;
 
 	// the name, lower case, letters and digits only ("The Thing!" and "the thing" are one); null for none

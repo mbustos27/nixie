@@ -612,8 +612,9 @@ public sealed class CollectionLineupTests(ITestOutputHelper output)
 		var home = File.ReadAllText(Path.Combine(HomeAndLibraryXamlTests.RepoRoot, "FluentFin.Core", "ViewModels", "HomeViewModel.Nixie.cs"));
 		Assert.Contains("PickNixieRows(made.Home,", home, StringComparison.Ordinal);
 		Assert.Contains("bool Shown(SmartCollection x) => NixieRowShown(x, rowsOff, kindsOff);", home, StringComparison.Ordinal);
-		Assert.Contains("CollectionLineup.BuildAsync(snapshot, now, boxed, HomeBuildOff(kindsOff), extra, homeShown: Shown)", home, StringComparison.Ordinal); // 1.9 (wire, review Minor 3): no category
-		Assert.Contains("CollectionLineup.AssembleAsync(snapshot, made.All, [.. extra, .. spotlight], now, shown, fallback: made)", home, StringComparison.Ordinal); // the Spotlight's too
+		// 1.13 (D1): the categories too (they join Home's rows when lifted), the week kept with its clusters
+		Assert.Contains("CollectionLineup.BuildAsync(snapshot, now, await Boxed(), HomeBuildOff(kindsOff), extra, homeShown: Shown, weeks: HomeWeeks)", home, StringComparison.Ordinal);
+		Assert.Contains("CollectionLineup.AssembleAsync(snapshot, made.All, [.. extra, .. spotlight], now, shown, fallback: made, weeks: HomeWeeks)", home, StringComparison.Ordinal); // the Spotlight's too
 	}
 
 	private sealed class Settings17 : Contracts.Services.ILocalSettingsService

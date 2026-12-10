@@ -176,6 +176,14 @@
                         <ToggleSwitch AutomationProperties.Name="Include shows I'm rewatching" IsOn="{x:Bind ViewModel.IncludeRewatching, Mode=TwoWay}" />
                     </ctk:SettingsCard>
                     <!--  END 1.5 fixes  -->
+                    <!--  1.13 (D1): Home's New films and New shows, or a New in row for each library (off by default), on this PC only  -->
+                    <ctk:SettingsCard
+                        x:Name="NewInEachLibraryCard"
+                        Description="{x:Bind vm:SettingsViewModel.NewInEachLibraryText}"
+                        Header="A New in row for each library"
+                        HeaderIcon="{ui:FontIcon Glyph=&#xE8F1;}">
+                        <ToggleSwitch AutomationProperties.Name="A New in row for each library" IsOn="{x:Bind ViewModel.NewInEachLibrary, Mode=TwoWay}" />
+                    </ctk:SettingsCard>
 
                 </StackPanel>
                 <!--  1.6 collections: Settings > Collections, on this PC: tidy names, Home's Made by Nixie rows, each kind  -->
@@ -193,7 +201,7 @@
                     </ctk:SettingsCard>
                     <ctk:SettingsExpander
                         x:Name="NixieHomeRowsExpander"
-                        Description="Rows of collections Nixie makes from your libraries, after New in. Only on this PC."
+                        Description="Rows of collections Nixie makes from your libraries. One made from what you watched comes right after Up next. Only on this PC."
                         Header="Made by Nixie on Home"
                         HeaderIcon="{ui:FontIcon Glyph=&#xE80F;}"
                         ItemsSource="{x:Bind CollectionsSettings.HomeRows}">

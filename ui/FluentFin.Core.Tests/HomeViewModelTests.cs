@@ -60,7 +60,10 @@ public sealed class HomeViewModelTests : IDisposable
 		}
 	}
 
-	private HomeViewModel NewHome(HomeCache? cache = null) => new(_client.Object, _socket, new GlobalCommands(Mock.Of<INavigationServiceCore>(), _client.Object, Mock.Of<INavigationViewServiceCore>(), Mock.Of<Settings.ISettings>()), cache ?? _cache);
+	// 1.13 (D1): these tests are of the "New in" rows of each library (Settings' "A New in row for each library" on); Home113Tests has
+	// "New films" and "New shows", the default
+	private HomeViewModel NewHome(HomeCache? cache = null) => new(_client.Object, _socket, new GlobalCommands(Mock.Of<INavigationServiceCore>(), _client.Object, Mock.Of<INavigationViewServiceCore>(), Mock.Of<Settings.ISettings>()), cache ?? _cache,
+		Home113Tests.EachLibrary());
 
 	private void AnswerEverything()
 	{

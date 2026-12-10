@@ -33,7 +33,12 @@ $gcPressName = if ($gcPad) { 'A' } else { 'Enter' }
 $gcLibrary = if ($env:GATE_RETRY_LIBRARY) { $env:GATE_RETRY_LIBRARY } else { 'Documentaries' }
 $gcLibraryId = if ($env:GATE_RETRY_LIBRARY_ID) { $env:GATE_RETRY_LIBRARY_ID } else { '4443d2c9' }
 if (-not (Get-Command CK-Key -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot '..\..\ui-harness\offscreen\chord-keys.ps1') }
-$gcRow = "New in $gcLibrary"
+# Nixie 1.13 (D1): GATE_RETRY_ROW names a merged row ("New films": every film library's read failing, GATE_RETRY_LIBRARY_ID a
+# pattern of their ids) and GATE_RETRY_READS its reads a press (one a library); by default a library's own row (the manifest's
+# entries seed "A New in row for each library" on)
+$gcRow = if ($env:GATE_RETRY_ROW) { $env:GATE_RETRY_ROW } else { "New in $gcLibrary" }
+$gcPerPress = if ($env:GATE_RETRY_READS) { [int]$env:GATE_RETRY_READS } else { 1 }
+$gcPerPressSaid = if ($gcPerPress -eq 1) { 'one request' } else { "$gcPerPress requests (one a library)" }
 $gcLine = "Nixie couldn't load this row just now."
 $gcButtonName = "Try again: $gcRow"
 
@@ -186,11 +191,11 @@ $gcMark = Get-Mark
 $gcP = Gc-Press $gcFirst $gcButton
 Say "${gcId}: first press by $gcFirst ($($gcP.How)), the server still failing"
 if ($gcFirst -eq 'keyboard') { Check "${gcId}: by $gcKeys, Down from the row above stops at Try again (not the row past it)" $gcP.Reached $gcP.How }
-[void](Wait-Until { if ((Gc-Reads $gcMark).Count -ge 1) { $true } } -Seconds 10 -PollMs 200)
+[void](Wait-Until { if ((Gc-Reads $gcMark).Count -ge $gcPerPress) { $true } } -Seconds 10 -PollMs 200)
 Start-Sleep -Seconds 2
 $gcReads = @(Gc-Reads $gcMark)
 $gcAgain = Wait-Until { $b = Gc-Button; $t = Find-Ui -Name $gcLine -Type 'Text'; if ($b -and $t) { $b } } -Seconds 10 -PollMs 200
-Check "${gcId}: Try again by $gcFirst while the server fails: one request, the line and Try again again, still Home" ($gcReads.Count -eq 1 -and [bool]$gcAgain -and -not (Gc-ItemPage)) `
+Check "${gcId}: Try again by $gcFirst while the server fails: $gcPerPressSaid, the line and Try again again, still Home" ($gcReads.Count -eq $gcPerPress -and [bool]$gcAgain -and -not (Gc-ItemPage)) `
     "$($gcReads.Count) request(s) ($(@($gcReads | ForEach-Object { $_.status }) -join ', ')); the line again: $([bool]$gcAgain); an item page: $([bool](Gc-ItemPage))"
 if (-not $gcAgain) { return }
 if ($gcFirst -eq 'keyboard' -and $gcP.Reached) {
@@ -209,7 +214,7 @@ if ($gcFirst -eq 'keyboard' -and $gcP.Reached) {
         Start-Sleep -Seconds 2
         $gcReads = @(Gc-Reads $gcMark)
         $gcStill = Wait-Until { $b = Gc-Button; $t = Find-Ui -Name $gcLine -Type 'Text'; if ($b -and $t) { $b } } -Seconds 5 -PollMs 200
-        Check "${gcId}: $gcPressName held on Try again (6 auto-repeats) while the server fails: one request, the line and Try again again" ($gcReads.Count -eq 1 -and [bool]$gcStill) `
+        Check "${gcId}: $gcPressName held on Try again (6 auto-repeats) while the server fails: $gcPerPressSaid, the line and Try again again" ($gcReads.Count -eq $gcPerPress -and [bool]$gcStill) `
             "$($gcReads.Count) request(s) ($(@($gcReads | ForEach-Object { $_.status }) -join ', ')); the line again: $([bool]$gcStill)"
     }
 }
@@ -228,8 +233,8 @@ $gcReads = @(Gc-Reads $gcMark)
 $gcTitleR = Gc-Rect (Find-Ui -Name $gcRow -Type 'Text')
 # the row's cards: a card drawn just under its title (where the line was)
 $gcCards = @(Gc-Cards | Where-Object { $gcTitleR -and $_.R.Top -ge $gcTitleR.Top -and $_.R.Top -le $gcTitleR.Bottom + 160 })
-Check "${gcId}: Try again by $gcSecond with the server answering: one request, the line gone, the row's cards under its title, still Home" `
-    ([bool]$gcGone -and $gcReads.Count -eq 1 -and $gcCards.Count -gt 0 -and -not (Gc-ItemPage)) `
+Check "${gcId}: Try again by $gcSecond with the server answering: $gcPerPressSaid, the line gone, the row's cards under its title, still Home" `
+    ([bool]$gcGone -and $gcReads.Count -eq $gcPerPress -and $gcCards.Count -gt 0 -and -not (Gc-ItemPage)) `
     "the line gone: $([bool]$gcGone); $($gcReads.Count) request(s) ($(@($gcReads | ForEach-Object { $_.status }) -join ', ')); $($gcCards.Count) card(s) under '$gcRow' (title $(Gc-Say-Rect $gcTitleR)); an item page: $([bool](Gc-ItemPage))"
 if ($gcSecond -eq 'keyboard') {
     # a card (a list item: Editorial's posters too), never the row's See all, under the title where the line was

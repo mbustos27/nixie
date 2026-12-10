@@ -23,7 +23,7 @@ function Gst-Wait([string]$Pattern, [double]$Since, [int]$Seconds) {
     @($found | Where-Object { $_ })   # 1.11 (S10): none found is an empty list (@($null) would count 1)
 }
 # Silo's home sections as Home names its rows (Continue watching, the libraries' newest)
-$gstRowNames = @('Continue Watching', 'Continue watching', 'Recently Added', 'New in', 'Next up')
+$gstRowNames = @('Continue Watching', 'Continue watching', 'Recently Added', 'New in', 'New films', 'New shows', 'Next up') # 1.13 (D1): New films, New shows
 function Gst-Rows { Wait-Until { foreach ($n in $gstRowNames) { $t = Find-Ui -Name $n -Contains; if ($t) { return $t } } } -Seconds 30 -PollMs 300 }
 $gstStart = if ($script:gsaSignedInAt) { $script:gsaSignedInAt - 120 } else { 0 }
 

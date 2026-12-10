@@ -132,6 +132,29 @@
                         SeeAll="NextUpSeeAll"
                         Visibility="Collapsed" />
 
+                    <!--  1.13 (D1): the lead row, the first Made by Nixie row when it's made from what you watched, right after Up next  -->
+                    <ItemsControl x:Name="LeadNixieRows" IsTabStop="False" ItemsSource="{x:Bind ViewModel.LeadNixieRows}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:NixieHomeRowViewModel">
+                                <!--  1.8 (P1-4): beside the sign, "Made by Nixie", the reason line and the award badges  -->
+                                <lc:ShelfRow
+                                    dc:DriveInRows.Marquee="True"
+                                    dc:DriveInRows.Subtitle="{x:Bind sc:NixieTileWords.RowSubtitle(Kicker, Collection), Mode=OneWay}"
+                                    HasSeeAll="True"
+                                    Header="{x:Bind Title, Mode=OneWay}"
+                                    ItemTemplate="{StaticResource DriveInPoster}"
+                                    ItemsSource="{x:Bind Items, Mode=OneWay}"
+                                    SeeAll="NixieSeeAll"
+                                    Tag="{x:Bind}" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <StackPanel Spacing="24" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                    </ItemsControl>
+
                     <!--  1.12 (B6): Silo's watchlist (a Silo sign-in only), newest first, a marquee row of posters before "New in"  -->
                     <lc:ShelfRow
                         x:Name="WatchlistRow"
@@ -211,7 +234,7 @@
                     </ItemsControl>
 
                     <!--  1.6 collections: the Made by Nixie rows, after "New in ...", on the bulb sign with "Made by Nixie" under it  -->
-                    <ItemsControl x:Name="NixieRows" Margin="0,24,0,0" IsTabStop="False" ItemsSource="{x:Bind ViewModel.NixieRows}">
+                    <ItemsControl x:Name="NixieRows" Margin="0,24,0,0" IsTabStop="False" ItemsSource="{x:Bind ViewModel.LaterNixieRows}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate x:DataType="vm:NixieHomeRowViewModel">
                                 <!--  1.8 (P1-4): beside the sign, "Made by Nixie", the reason line and the award badges  -->

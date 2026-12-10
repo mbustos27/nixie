@@ -153,6 +153,60 @@
                 </lc:ShelfRow>
             </StackPanel>
 
+            <!--  1.13 (D1): the lead row, the first Made by Nixie row when it's made from what you watched, right after the resume rows  -->
+            <ItemsControl x:Name="LeadNixieRows" IsTabStop="False" ItemsSource="{x:Bind ViewModel.LeadNixieRows}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:NixieHomeRowViewModel">
+                        <StackPanel Spacing="0">
+                            <!--  1.8 (P1-4): the kicker, then the row's reason line and award badges, cut short at the window's edge  -->
+                            <Grid Margin="{StaticResource SmallLeftRightMargin}" ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock
+                                    CharacterSpacing="80"
+                                    Foreground="{ThemeResource GlassTextSecondaryBrush}"
+                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                    Text="MADE BY NIXIE" />
+                                <TextBlock
+                                    x:Name="NixieRowReason"
+                                    Grid.Column="1"
+                                    Foreground="{ThemeResource GlassTextSecondaryBrush}"
+                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                    Text="{x:Bind sc:NixieTileWords.RowLine(Collection), Mode=OneWay}"
+                                    TextTrimming="CharacterEllipsis"
+                                    TextWrapping="NoWrap" />
+                            </Grid>
+                            <lc:ShelfRow
+                                Margin="{StaticResource SmallLeftRightMargin}"
+                                HasSeeAll="True"
+                                Header="{x:Bind Title, Mode=OneWay}"
+                                ItemsSource="{x:Bind Items, Mode=OneWay}"
+                                SeeAll="NixieSeeAll"
+                                Tag="{x:Bind}">
+                                <lc:ShelfRow.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:BaseItemViewModel">
+                                        <lc:BaseItemDtoCard
+                                            Width="225"
+                                            Height="385"
+                                            BlurHashImageSource="{x:Bind c:BaseItemDtoConverters.GetBlurHash(Dto, jm:ImageType.Primary, 302)}"
+                                            ImageSource="{x:Bind c:BaseItemDtoConverters.GetImage(Dto, jm:ImageType.Primary, 302)}"
+                                            JellyfinClient="{Binding ElementName=Page, Path=ViewModel.JellyfinClient}"
+                                            Model="{x:Bind}" />
+                                    </DataTemplate>
+                                </lc:ShelfRow.ItemTemplate>
+                            </lc:ShelfRow>
+                        </StackPanel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <StackPanel Spacing="20" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+            </ItemsControl>
+
             <!--  1.12 (B6): Silo's watchlist (a Silo sign-in only), newest first, after Up next; no See all (the row is the list)  -->
             <lc:ShelfRow
                 x:Name="WatchlistRow"
@@ -287,7 +341,7 @@
             </ItemsControl>
 
             <!--  1.6 collections: the Made by Nixie rows, after "New in ...", each under a small "Made by Nixie" kicker  -->
-            <ItemsControl x:Name="NixieRows" Margin="0,20,0,0" IsTabStop="False" ItemsSource="{x:Bind ViewModel.NixieRows}">
+            <ItemsControl x:Name="NixieRows" Margin="0,20,0,0" IsTabStop="False" ItemsSource="{x:Bind ViewModel.LaterNixieRows}">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="vm:NixieHomeRowViewModel">
                         <StackPanel Spacing="0">

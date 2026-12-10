@@ -427,13 +427,7 @@ public sealed partial class CinematicHomePage : Page
 	private void UpNextSeeAll(object sender, EventArgs e) =>
 		App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<ItemGridViewModel>(ViewModel.UpNextSeeAllRequest()); // Nixie 1.13 (F5): past the rows' 12 and 24
 
-	private void RecentSeeAll(object sender, EventArgs e)
-	{
-		if (sender is ShelfRow { Tag: { } library })
-		{
-			App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<LibraryViewModel>(library);
-		}
-	}
+	private void RecentSeeAll(object sender, EventArgs e) => FluentFin.Views.HomePage.OpenRecentSeeAll(ViewModel, sender); // 1.13 (D1): New films and New shows too
 
 	// 1.12 (Silo extras, B6): the watchlist row's See all: every title of it read, as a grid
 	// 1.13 (silo2, #2/#7): a Silo row's See all: every card of Silo's list, as a grid

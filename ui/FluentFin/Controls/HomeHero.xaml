@@ -63,6 +63,26 @@
             HorizontalAlignment="Left"
             VerticalAlignment="Bottom"
             Spacing="12">
+                <!--  1.13 (D1): Home's top pick says why, as the Made by Nixie rows do: the kicker, then the row's title ("More like Heat")  -->
+                <Grid x:Name="PickLine" ColumnSpacing="12" Visibility="Collapsed">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock
+                        AutomationProperties.AccessibilityView="Raw"
+                        CharacterSpacing="80"
+                        Foreground="{ThemeResource GlassTextPrimaryBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        Text="MADE BY NIXIE" />
+                    <TextBlock
+                        x:Name="PickReason"
+                        Grid.Column="1"
+                        Foreground="{ThemeResource GlassTextPrimaryBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        TextTrimming="CharacterEllipsis"
+                        TextWrapping="NoWrap" />
+                </Grid>
                 <Image
                     x:Name="Logo"
                     MaxHeight="120"
