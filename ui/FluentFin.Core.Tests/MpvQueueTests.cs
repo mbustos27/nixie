@@ -337,6 +337,29 @@ public sealed class MpvQueueTests
 	}
 
 	[Fact]
+	public async Task APlayerLeftBeforeTheSecondAsk_IsNotAskedForItAgain()
+	{
+		// Nixie 1.14 (the review's Minor 3): the second ask ran after the player was left
+		ServeItem(1);
+		var asks = 0;
+		_client.Setup(x => x.GetSeriesEpisodes(_seriesId)).Returns(() =>
+		{
+			asks++;
+			return Task.FromResult<BaseItemDtoQueryResult?>(null);
+		});
+		using var left = new CancellationTokenSource();
+
+		var start = await MpvQueue.StartAsync(_client.Object, PageEpisode(1), null, retryPause: TimeSpan.FromSeconds(30), left: left.Token);
+		Assert.False(start!.Rest!.IsCompleted, "the second ask waits its pause");
+		left.Cancel(); // the player closes
+		var rest = await start.Rest.WaitAsync(TimeSpan.FromSeconds(5));
+
+		Assert.Equal(1, asks);
+		Assert.Equal([BridgePlayRequest.ToBridgeId(_episodes[1].Id!.Value)], rest.ItemIds);
+		Assert.False(rest.Unloaded, "nothing to say: no one is watching");
+	}
+
+	[Fact]
 	public async Task AnEpisodeThatCannotBeLookedUp_StartsWithTheWholeQueue_AsBefore()
 	{
 		ServeEpisodes();

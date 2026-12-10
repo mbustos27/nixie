@@ -745,26 +745,37 @@ public sealed partial class SiloClient
 				return null;
 			}
 
-			// Nixie 1.14: a few seasons at once (SeasonsAtOnce), taken in order: a season that didn't come ends the list there
+			// Nixie 1.14: a few seasons at once (SeasonsAtOnce), taken in order. The review's Minor 2: a season that doesn't come is asked
+			// once more, then left out, and the rest are read (the list used to end there, so an episode of a later season had no Next);
+			// none coming fails the read as before (the player asks again, MpvQueue)
 			var all = new List<BaseItemDto>();
+			var missing = 0;
 			for (var at = 0; at < seasons.Count && all.Count < JellyfinClient.EpisodesMost; at += SeasonsAtOnce)
 			{
-				var batch = await Task.WhenAll(seasons.Skip(at).Take(SeasonsAtOnce).Select(season => SeasonEpisodes(session, season.Id!.Value, seriesId, season.SeriesName)));
-				var missing = Array.FindIndex(batch, x => x is null);
-				foreach (var episodes in missing < 0 ? batch : batch[..missing])
+				var batch = await Task.WhenAll(seasons.Skip(at).Take(SeasonsAtOnce).Select(season => SeasonOnceMore(session, season, seriesId)));
+				foreach (var episodes in batch)
 				{
 					if (all.Count >= JellyfinClient.EpisodesMost)
 					{
 						break;
 					}
 
-					all.AddRange(episodes!);
-				}
+					if (episodes is null)
+					{
+						missing++;
+						continue;
+					}
 
-				if (missing >= 0 && all.Count < JellyfinClient.EpisodesMost)
+					all.AddRange(episodes);
+				}
+			}
+
+			if (missing > 0)
+			{
+				_logger.LogWarning("[silo] the episodes of {Missing} of {Seasons} seasons didn't come (asked twice); the {Count} read stand", missing, seasons.Count, all.Count);
+				if (missing == seasons.Count)
 				{
-					_logger.LogWarning("[silo] the episodes of a season didn't come; the {Count} read stand", all.Count);
-					break;
+					return null;
 				}
 			}
 
@@ -775,6 +786,30 @@ public sealed partial class SiloClient
 		{
 			Failed("a series' episodes", ex);
 			return null;
+		}
+	}
+
+	/// <summary>
+	/// Nixie 1.14 (the review's Minor 2): one season's episodes for <see cref="GetSeriesEpisodes"/>, asked once more when the first ask
+	/// fails; null when the second fails too (or Silo's ids don't name the season). A refused sign-in or a busy Silo (which the read
+	/// already waited out) is not asked again: it fails the whole read.
+	/// </summary>
+	private async Task<List<BaseItemDto>?> SeasonOnceMore(CatalogSession session, BaseItemDto season, Guid seriesId)
+	{
+		for (var ask = 1; ; ask++)
+		{
+			try
+			{
+				return await SeasonEpisodes(session, season.Id!.Value, seriesId, season.SeriesName);
+			}
+			catch (Exception ex) when (ex is SiloException { Failure: not (SiloFailure.Refused or SiloFailure.Busy) } or JsonException)
+			{
+				if (ask >= 2)
+				{
+					_logger.LogInformation("[silo] a season's episodes didn't come, asked twice ({Status} {Code}); left out", (ex as SiloException)?.Status, (ex as SiloException)?.Code ?? ex.GetType().Name);
+					return null;
+				}
+			}
 		}
 	}
 

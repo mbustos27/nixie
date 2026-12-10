@@ -231,13 +231,16 @@ public sealed class SiloClientCatalogTests : IDisposable
 	}
 
 	[Theory]
-	[InlineData(-1)]
-	[InlineData(4)]
-	public async Task ALongShowsEpisodes_AreReadAFewSeasonsAtOnce_InPlayOrder_AndASeasonThatFailsFailsTheRead_AskingNoMore(int failing)
+	[InlineData(-1, 0)]
+	[InlineData(4, 1)]
+	[InlineData(4, 2)]
+	[InlineData(-2, 2)]
+	public async Task ALongShowsEpisodes_AreReadAFewSeasonsAtOnce_InPlayOrder_AndASeasonThatFailsTwiceIsLeftOut(int failing, int failures)
 	{
 		// Nixie 1.14 (1.13's known issue, BH-113 m2): one season after another, a long show's list outlasted the player's 20 s wait for it
 		const int Seasons = 8;
-		var season = JsonNode.Parse(SiloFixtures.Text("series-seasons"))!["items"]![1]!;
+		var failed = new int[Seasons];
+		var season =JsonNode.Parse(SiloFixtures.Text("series-seasons"))!["items"]![1]!;
 		var episode = JsonNode.Parse(SiloFixtures.Text("season-episodes"))!["items"]![0]!;
 		JsonNode Of(JsonNode model, Action<JsonObject> set)
 		{
@@ -256,7 +259,8 @@ public sealed class SiloClientCatalogTests : IDisposable
 			.Route("/api/v2/catalog/items/season-*", (path, _) =>
 			{
 				var n = int.Parse(path.Split('/')[5]["season-tvdb-73587-".Length..], System.Globalization.CultureInfo.InvariantCulture);
-				if (n == failing)
+				// failing -2: every season; failures: how many of its asks fail (2: both, so it is left out)
+				if ((n == failing || failing == -2) && Interlocked.Increment(ref failed[n]) <= failures)
 				{
 					throw new SiloException(SiloFailure.Other, 500, code: "internal");
 				}
@@ -299,17 +303,19 @@ public sealed class SiloClientCatalogTests : IDisposable
 
 			Assert.Equal(SiloClient.SeasonsAtOnce, most); // a few at once, never more
 			var asked = _fake.Asked.Where(x => x.Contains("/episodes", StringComparison.Ordinal)).ToList();
-			if (failing < 0)
+			if (failing == -2)
 			{
-				Assert.Equal(Enumerable.Range(0, Seasons).SelectMany(n => new[] { $"S{n}E1", $"S{n}E2" }), all!.Items!.Select(x => $"S{x.ParentIndexNumber}E{x.IndexNumber}"));
-				Assert.Equal(Seasons, asked.Count);
+				Assert.Null(all); // none came: a failure (the player then asks again, MpvQueue)
+				Assert.Equal(2 * Seasons, asked.Count);
+				return;
 			}
-			else
-			{
-				Assert.Null(all); // as one season after another did (the player then asks again, MpvQueue)
-				Assert.Equal(6, asked.Count); // the failing season's three, and the three before: no more asked after it
-				Assert.DoesNotContain(asked, x => x.Contains("season-tvdb-73587-6/", StringComparison.Ordinal) || x.Contains("season-tvdb-73587-7/", StringComparison.Ordinal));
-			}
+
+			// the review's Minor 2: a season that failed once comes on its second ask; one that failed twice is left out, and the later
+			// seasons are read (the list used to end at it: an episode of season 6 had "No next episode")
+			var read = Enumerable.Range(0, Seasons).Where(n => !(n == failing && failures >= 2));
+			Assert.Equal(read.SelectMany(n => new[] { $"S{n}E1", $"S{n}E2" }), all!.Items!.Select(x => $"S{x.ParentIndexNumber}E{x.IndexNumber}"));
+			Assert.Equal(Seasons + (failing >= 0 ? 1 : 0), asked.Count); // a failing season asked once more, no other
+			Assert.Contains(asked, x => x.Contains("season-tvdb-73587-7/", StringComparison.Ordinal));
 		}
 		finally
 		{

@@ -181,6 +181,50 @@ public sealed class PlayerQueueFollowsTests
 	}
 
 	[Fact]
+	public void AHeldPress_EndsWithItsItem()
+	{
+		// Nixie 1.14 (the review's Minor 1): the item ended while the press waited; the late rest must not send it
+		StartedAlone();
+		_vm.RestComes(Item);
+		Next($$"""{"itemId": "{{Item}}", "autoPlay": false, "queueFollows": true}""");
+		_vm.Next();
+
+		_vm.OnEvent(new BridgeEvent(Bridge.Events.Ended, JsonNode.Parse($$"""{"itemId": "{{Item}}", "reason": "eof"}""")));
+		RestCame();
+
+		Assert.Empty(_sent);
+	}
+
+	[Fact]
+	public void AHeldPress_EndsWithAnyItemEvent_TheSameItemAgainToo()
+	{
+		StartedAlone();
+		_vm.RestComes(Item);
+		Next($$"""{"itemId": "{{Item}}", "autoPlay": false, "queueFollows": true}""");
+		_vm.Next();
+
+		StartedAlone(); // the item announced again (a restart for a track change)
+		RestCame();
+
+		Assert.Empty(_sent);
+	}
+
+	[Fact]
+	public void AHeldPress_AtTheItemsEnd_IsLeftToTheBackendsOwnAdvance()
+	{
+		// Nixie 1.14 (the review's Minor 1): at its end, with auto-play, the backend plays the next by itself as the rest comes; the
+		// held Next reached it after that and skipped an episode
+		StartedAlone(positionSeconds: 1319.5);
+		_vm.RestComes(Item);
+		Next($$"""{"itemId": "{{Item}}", "autoPlay": true, "queueFollows": true}""");
+		_vm.Next();
+
+		RestCame(); // its next event says autoPlay
+
+		Assert.Empty(_sent);
+	}
+
+	[Fact]
 	public void AHeldPress_IsItsItemsOwn()
 	{
 		StartedAlone();
