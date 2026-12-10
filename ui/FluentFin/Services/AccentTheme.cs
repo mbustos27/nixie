@@ -137,6 +137,10 @@ public static class AccentTheme
 		("DriveInBoardHairlineBrush", Role.PaletteHue, Role.PaletteHue),
 		("DriveInBoardRuleBrush", Role.PaletteHue, Role.PaletteHue),
 		("DriveInPresetLitTileBrush", Role.PaletteHue, Role.PaletteHue),
+		// 1.14.3 (the owner: "Drive-in's background should change too"): the lot's ground under every page (and the shared pages'
+		// PageGroundBrush, its alias) and the sky behind the top bar, at the palette's lightness
+		("DriveInGroundBrush", Role.PaletteHue, Role.PaletteHue),
+		("DriveInSkyBarBrush", Role.PaletteHue, Role.PaletteHue),
 		("DriveInPresetLitBulbBrush", Role.Hue, Role.Hue),
 		("DriveInScreenSpillBrush", Role.Hue, Role.Hue),
 		// 1.14.2: Cinematic's kickers, numbers and the horizon line on Home

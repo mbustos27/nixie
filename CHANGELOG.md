@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.14.3
+
+- **Drive-in's sky and hills take your accent color too.** With any accent but "Theme's own", the dusk sky, the hills,
+  the lot and its cars, and the glow along the horizon are drawn in your color, on Home and on the sign-in page. Each
+  palette keeps its own lightness, so Dusk, Diner and Midnight still look different and text is as easy to read as
+  before. The sun and the stars keep their colors. Pick "Theme's own" to get the pink dusk back.
+
 ## 1.14.2
 
 Your accent color everywhere.

@@ -5,6 +5,7 @@ using System.Xml.Linq;
 using FluentFin.Controls;
 using FluentFin.Core.Theming;
 using FluentFin.Services;
+using FluentFin.Themes.DriveIn.Controls;
 using FluentFin.ViewModels;
 
 namespace FluentFin.Tests;
@@ -480,7 +481,6 @@ public sealed class AccentXamlTests
 		// tinted by the palette, never the accent's
 		["CinematicArtGroundBrush"] = "the ground behind art before it loads: a palette's ground",
 		["DriveInTileBrush"] = "the boards' dark tiles: a palette's ground",
-		["DriveInSkyBarBrush"] = "the sky over the lot: a palette's ground",
 		["DriveInScreenFrameBrush"] = "the outdoor screen's painted steel: a palette's ground",
 		["DriveInHeaderTextBrush"] = "the light side's ink (deep maroon text on the pale ground): a palette's text, not the accent",
 		["DriveInPageTextBrush"] = "the light side's ink: a palette's text",
@@ -647,7 +647,8 @@ public sealed class AccentXamlTests
 		["BulbFrame.cs"] = "Follows",
 		["ComingUpSign.xaml.cs"] = "Follows",
 		["DuskScene.cs"] = "the dusk scene's sky, sun, rings and stars (the sky is a palette's); its hills follow through AmbientBackdropView",
-		["DriveInScene.cs"] = "Drive-in's scene: the sky and hill masses are the palette's ground, the sun and the cars' tail lights decoration",
+		// 1.14.3 (the owner: "Drive-in's background should change too"): its sky, hills, lot and horizon follow; the sun and stars stay
+		["DriveInScene.cs"] = "Follows",
 		["NixieReadout.cs"] = "the nixie tube's own orange digits (#FF7A50): the tube, not the theme's accent",
 		["AccentTheme.cs"] = "the theme's own accent, read back for \"Theme's own\"",
 		["NeonUnderline.cs"] = "the theme's own neon, for \"Theme's own\"; a swatch draws its palette (AccentXamlTests' seek tube checks)",
@@ -695,7 +696,12 @@ public sealed class AccentXamlTests
 				Assert.Contains("AccentTheme.InAccentHue(", source);
 				Assert.Contains("AccentTheme.Changed +=", source);
 				// the review's Minor 3: drawn again when it loads too (a choice made while its page was away, in Settings)
-				if (name != "AmbientBackdropView.xaml.cs")
+				if (name == "DriveInScene.cs")
+				{
+					// 1.14.3: its Loaded subscribes once (with the palette and the glass) and draws again
+					Assert.Matches(new Regex(@"Loaded \+= \(_, _\) =>\s*\{\s*Subscribe\(\);\s*Rebuild\(\);"), source);
+				}
+				else if (name != "AmbientBackdropView.xaml.cs")
 				{
 					Assert.Matches(new Regex(@"Loaded \+= \(_, _\) =>\s*\{\s*Services\.AccentTheme\.Changed -= OnAccentChanged;\s*Services\.AccentTheme\.Changed \+= OnAccentChanged;\s*(Rebuild|UpdateGlow)\(\);"), source);
 				}
@@ -714,6 +720,7 @@ public sealed class AccentXamlTests
 	[
 		"DriveInBoardRimBrush", "DriveInBoardHairlineBrush", "DriveInBoardRuleBrush", "DriveInPresetLitTileBrush",
 		"EditorialChipFillBrush", "EditorialChipStrokeBrush", "EditorialRowHoverBrush", "EditorialRowPressedBrush", "EditorialPanelStrokeBrush",
+		"DriveInGroundBrush", "DriveInSkyBarBrush",
 	];
 
 	[Fact]
@@ -770,6 +777,69 @@ public sealed class AccentXamlTests
 		// and a palette change paints them again: PaletteTheme.Show calls AccentTheme.PaletteRepaint after its own brushes
 		var show = Regex.Match(Code("Services", "PaletteTheme.cs"), @"private static void Show\(ThemePalette palette, string why\).*?\n\t\}", RegexOptions.Singleline).Value;
 		Assert.Matches(new Regex(@"count \+= RecolorLayout\(\);.*AccentTheme\.PaletteRepaint\(\);.*NixieTheme\.Repaint\(\);", RegexOptions.Singleline), show);
+	}
+
+	// --- 1.14.3: Drive-in's background --------------------------------------------------------------------------------------------
+
+	[Fact]
+	public void Drive_ins_sky_hills_lot_and_horizon_follow_the_accent_and_its_sun_and_stars_stay()
+	{
+		// the owner (1.14.2): "Drive-in's background should change too": the dusk sky, the hills, the lot (its ground, the screen's
+		// legs, the sign's poles, the cars) and the horizon's glow, in the accent's hue at the lightness the palette gives them
+		var scene = Code("Themes", "DriveIn", "Controls", "DriveInScene.cs");
+		foreach (var follows in new[]
+		{
+			"internal static Color H(Color color) => AccentTheme.InAccentHue(color);",
+			"public static Color Ground(bool light) => H(PaletteTheme.Map(",
+			"sky.GradientStops.Add(new GradientStop { Offset = offset, Color = H(color) });",
+			"new SolidColorBrush(H(light ? C(\"#F1919C\") : C(\"#EA5771\")))", "new SolidColorBrush(H(light ? C(\"#D9506E\") : C(\"#BC1E47\")))",
+			"new SolidColorBrush(H(light ? C(\"#A8324F\") : C(\"#500723\")))",
+			"Color = H(PaletteTheme.Map(light ? C(\"#7A2A3E\") : C(\"#1A0710\"), light))",
+			"new SolidColorBrush(H(A(C(\"#F7AA9C\"), light ? 0.25 : 0.08)))",
+			"var steel = H(", "var body = H(", "var glass = H(", "new SolidColorBrush(H(C(\"#FF8A8F\")))",
+			"AccentTheme.Changed += OnModeChanged;", "AccentTheme.Changed -= OnModeChanged;",
+		})
+		{
+			Assert.Contains(follows, scene);
+		}
+
+		// the sun (its halo, rings and disc), the stars and the sparkles stay as they are
+		foreach (var stays in new[]
+		{
+			"Color = A(C(\"#F7AA9C\"), light ? 0.35 : 0.45)", "var ring = light ? C(\"#BC1E47\") : C(\"#F5A8A5\");",
+			"Color = C(\"#F5A8A5\") });", "Sparkle(fx, fy, size, light ? C(\"#E6385F\") : C(\"#F5A8A5\"));", "Fill = new SolidColorBrush(A(C(\"#FFE9E4\"), 0.55))",
+		})
+		{
+			Assert.Contains(stays, scene);
+		}
+
+		// the page's ground (and the shared pages' alias of it) and the sky behind the top bar: the palette's tint, then the accent's
+		foreach (var key in new[] { "DriveInGroundBrush", "DriveInSkyBarBrush" })
+		{
+			Assert.Contains(AccentTheme.LayoutKeys, k => k.Key == key && k.Dark == AccentTheme.Role.PaletteHue && k.Light == AccentTheme.Role.PaletteHue);
+		}
+
+		// a title page's scrims fade into that ground: drawn again on an accent change too
+		var stage = Code("Themes", "DriveIn", "Controls", "ItemStage.cs");
+		Assert.Contains("AccentTheme.Changed += OnPaletteChanged;", stage);
+		Assert.Contains("AccentTheme.Changed -= OnPaletteChanged;", stage);
+
+		// every band of the dusk and noon skies takes each accent's hue and keeps its luminance (so text on it keeps its contrast)
+		foreach (var swatch in AccentChoices.All.Where(c => c.Color is not null))
+		{
+			var want = AccentPalette.Lch(swatch.Color!.Value).H;
+			foreach (var (_, color) in DriveInScene.DuskBands.Concat(DriveInScene.NoonBands))
+			{
+				var own = new Rgb(color.R, color.G, color.B);
+				var mapped = AccentHue.Map(own, swatch.Color!.Value);
+				Assert.True(AccentPalette.Contrast(own, mapped) <= 1.02, $"{own.Hex} -> {mapped.Hex} under {swatch.Id}: luminance moved");
+				var (l, c, h) = AccentPalette.Lch(mapped);
+				if (c >= HueChroma)
+				{
+					Assert.True(AccentHue.Distance(h, want) <= (l < 0.3 ? 12 : 4), $"{own.Hex} -> {mapped.Hex} under {swatch.Id}: hue {h:0}, the accent's {want:0}");
+				}
+			}
+		}
 	}
 
 	[Fact]

@@ -11,8 +11,11 @@
 #     hills): at most 60 pixels of hue 330 to 28 (Settings: the Theme, Accent color and Palette lists' pictures left out). A
 #     narrower window: an accent-colored shape seen through glass over the plum ground blends to hue 33-38 (the second run's
 #     Classic Settings: its hills, now orange, under a card read #713022, rust to the eye); the 1.14.1 pinks it must catch are
-#     hue 5 to 15 (the hills #671F34 and #5B1028, the horizon #813F49, the rule's bands). Not Drive-in's
-#     pages (its sky and hills are the palette's ground, rose under the default palette) nor the player's (the video).
+#     hue 5 to 15 (the hills #671F34 and #5B1028, the horizon #813F49, the rule's bands). Not the player's (the video).
+#   - 1.14.3 (the owner: "Drive-in's background should change too"): Drive-in's Home, its sky, hills and lot, where the sun, the
+#     stars and the sparkles keep their own colors: of the page's lit colored pixels (lightness 0.35+, chroma 0.06+; 400,000 of
+#     them under 1.14.2, the scene's), at most 10% in hue 330-28 (1.14.2: 96%) and at least half within 15 degrees of the accent's
+#     hue (Nixie's #FF801C, 52); the title page and Settings hold the 60 pixels as the other themes do.
 # Run with FAKESERVER_ART=black (every poster and backdrop black: pictures never count), NIXIE_THEME=Dark, NIXIE_LAYOUT=<theme>:
 #   run-offscreen.ps1 ... -Script home -NoA11y -Then offscreen\then-1142-nopink.ps1
 # The basics gate runs it in the four themes (tools\gate\manifest\nopink1142.psd1). Rows: <Out>\nopink\nopink.json.
@@ -103,6 +106,26 @@ public static class NoPinkProbe {
     return c[0] >= 0.35 && c[1] >= 0.06 && (c[2] >= 330 || c[2] <= upTo);
   }
 
+  // 1.14.3: the lit colored pixels (lightness 0.35+, chroma 0.06+) outside <skip>: { lit, in hue 330-28, within <width> degrees
+  // of <hue> }
+  static readonly Dictionary<int, double[]> lchs = new Dictionary<int, double[]>();
+  public static int[] Share(Picture p, int[] skip, double hue, double width) {
+    int lit = 0, deep = 0, near = 0;
+    for (int y = 0; y < p.H; y++) for (int x = 0; x < p.W; x++) {
+      int k = p.Px[y * p.W + x]; double[] c;
+      if (!lchs.TryGetValue(k, out c)) { c = Lch(k); lchs[k] = c; }
+      if (c[0] < 0.35 || c[1] < 0.06) continue;
+      bool skipped = false;
+      for (int s = 0; skip != null && s + 3 < skip.Length; s += 4) if (x >= skip[s] && x < skip[s + 2] && y >= skip[s + 1] && y < skip[s + 3]) { skipped = true; break; }
+      if (skipped) continue;
+      lit++;
+      if (c[2] >= 330 || c[2] <= 28) deep++;
+      double d = Math.Abs(c[2] - hue) % 360; if (d > 180) d = 360 - d;
+      if (d <= width) near++;
+    }
+    return new[] { lit, deep, near };
+  }
+
   static void Clip(Picture p, ref int x0, ref int y0, ref int x1, ref int y1) {
     x0 = Math.Max(0, x0); y0 = Math.Max(0, y0); x1 = Math.Min(p.W, x1); y1 = Math.Min(p.H, y1);
   }
@@ -185,7 +208,7 @@ function Np-TopBarBottom($P) {
     $bottom
 }
 
-function Np-Page([string]$Page, [switch]$Whole, [switch]$SkipPreviews) {
+function Np-Page([string]$Page, [switch]$Whole, [switch]$SkipPreviews, [switch]$Scene) {
     Start-Sleep -Milliseconds 1500
     $map = Join-Path $npDir ("{0}-{1}-map.png" -f (Np-Theme), $Page).ToLowerInvariant()
     $p = [NoPinkProbe]::Grab($script:hwnd, $map)
@@ -216,20 +239,28 @@ function Np-Page([string]$Page, [switch]$Whole, [switch]$SkipPreviews) {
         $w = [NoPinkProbe]::Count($p, 0, 0, $p.W, $p.H, [int[]]$skip, $true)
         Np-Row $Page "the page holds no theme pink outside pictures (rules, lines, arcs, hills)" ($w[0] -le 60) ("{0} px of hue 330-28 (60 at most){1}{2}" -f $w[0], $(if ($w[0]) { " first at $($w[1]),$($w[2]) #$(Np-Hex $p.Px[$w[2] * $p.W + $w[1]])" }), $(if ($SkipPreviews) { "; the pickers' pictures left out ($($skip.Count / 4) lists)" }))
     }
+    # 4. 1.14.3: Drive-in's scene (the sky, the hills, the lot) in the accent's hue; its sun, stars and sparkles keep their own
+    if ($Scene) {
+        $s = [NoPinkProbe]::Share($p, $null, 52, 15)
+        $lit, $deep, $near = $s[0], $s[1], $s[2]
+        $pinkShare = if ($lit) { $deep / $lit } else { 1 }
+        $hueShare = if ($lit) { $near / $lit } else { 0 }
+        Np-Row $Page "Drive-in's sky, hills and lot take the accent's hue (the sun, the stars and the sparkles keep theirs)" ($lit -ge 100000 -and $pinkShare -le 0.10 -and $hueShare -ge 0.5) ("{0} lit colored px (100,000 at least: the scene is drawn); {1:P1} in hue 330-28 (10% at most), {2:P1} within 15 degrees of Nixie's hue 52 (half at least)" -f $lit, $pinkShare, $hueShare)
+    }
 }
 
 # --- the run -----------------------------------------------------------------------------------------------------------------
 $npTheme = Np-Theme
-$npWhole = $npTheme -ne 'DriveIn'
+$npDriveIn = $npTheme -eq 'DriveIn'
 Say "nopink: the $npTheme theme, accent Nixie (a new install's), FAKESERVER_ART '$env:FAKESERVER_ART'"
 if ($env:FAKESERVER_ART -ne 'black') { Np-Row 'setup' 'the art is black (FAKESERVER_ART=black), so pictures never count' $false "FAKESERVER_ART '$env:FAKESERVER_ART'" }
 
 Open-Nav 'Home'; $script:page = 'home'
 Start-Sleep -Milliseconds 2500
-Np-Page 'home' -Whole:$npWhole
+Np-Page 'home' -Whole:(-not $npDriveIn) -Scene:$npDriveIn
 
 Step-Series $false
-Np-Page 'title' -Whole:$npWhole
+Np-Page 'title' -Whole
 
 Step-Play
 Np-Page 'player'
@@ -237,7 +268,7 @@ Step-Leave
 
 Open-Nav 'Settings'; $script:page = 'nav:Settings'
 [void](Wait-Until { Find-Ui -Name 'Accent color' -Type 'List' -OffscreenToo } -Seconds 15 -PollMs 200)
-Np-Page 'settings' -Whole:$npWhole -SkipPreviews
+Np-Page 'settings' -Whole -SkipPreviews
 
 [IO.File]::WriteAllText((Join-Path $npDir 'nopink.json'), (ConvertTo-Json @($npRows) -Depth 4), [Text.UTF8Encoding]::new($false))
 Say ("nopink: {0}/{1} checks passed" -f @($npRows | Where-Object { $_.ok }).Count, $npRows.Count)
