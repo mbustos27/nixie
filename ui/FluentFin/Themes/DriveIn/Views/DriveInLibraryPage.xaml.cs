@@ -59,7 +59,10 @@ public sealed partial class DriveInLibraryPage : Page
 		// Dark and Light; high contrast keeps the system's)
 		if (!new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast)
 		{
-			Letters.ReadoutPlate = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(0xFF, 0x2A, 0x08, 0x14));
+			var plate = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(0xFF, 0x2A, 0x08, 0x14));
+			Letters.ReadoutPlate = plate;
+			// 1.14: the tile's color in the palette shown (as DriveInTileBrush, which PaletteTheme recolors)
+			FluentFin.Services.PaletteTheme.Follow(this, (plate, false));
 			Letters.ReadoutBrush = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(0xFF, 0xFF, 0xF4, 0xEE));
 		}
 		// Nixie 1.7.4: only while the page is shown (Back hands a kept view model to a new page: WhileLoaded)

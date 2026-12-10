@@ -15,6 +15,8 @@
 #   - Find a setting: "palette" keeps the Palette chips and hides the rest; emptied, the rest is back;
 #   - with PALETTE_SWITCH=1, a layout theme switch shows the other theme's palettes and its own pick (its default), and back
 #     the first theme's pick again: each theme keeps its own.
+#   - PALETTE_CASE=switch (the gate's palette114switch, NIXIE_LAYOUT removed): only a theme switch with a palette on, the accent
+#     built again at each switch (the small case below).
 # Rows: <Out>\palette\palette.json; PALETTE_SHOTS: a folder each page's shot is copied to, as <theme>-<palette>-<page>.png.
 #   run-offscreen.ps1 ... -Script home -NoA11y -Then offscreen\then-114-palette.ps1   (NIXIE_LAYOUT=<theme>)
 # The basics gate runs it in the four themes (tools\gate\manifest\palette114.psd1). Dot-sourced by drive.ps1 after the steps.
@@ -352,6 +354,109 @@ function Pa-Visit([string]$Case, [string]$Id, [switch]$Player) {
     if ($Player) { Pa-Player $Case $Id }
 }
 
+# a layout theme switch in Settings (its tile selected); waits until it is saved, then for the new theme's page
+function Pa-SwitchTheme([string]$To) {
+    [void](Pa-OpenSettings)
+    $themes = Wait-Until { Find-Ui -Name 'Theme' -Type 'List' -OffscreenToo } -Seconds 10 -PollMs 200
+    if (-not $themes) { throw "no 'Theme' list in Settings" }
+    $label = @{ DriveIn = 'Drive-in'; Cinematic = 'Cinematic'; Editorial = 'Editorial'; Classic = 'Classic' }[$To]
+    $tile = Pa-Options $themes | Where-Object { $_.Current.Name -like "$label*" } | Select-Object -First 1
+    if (-not $tile) { throw "no theme tile '$label'" }
+    ($tile.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)).Select()
+    [void](Wait-Until { if ("$((Pa-Setting).LayoutTheme)" -eq $To) { $true } } -Seconds 8 -PollMs 200)
+    Start-Sleep -Seconds 3
+}
+
+# the app's "Accent <choice> for the <theme> theme (<why>): ... dark fill <x>, light fill <y>" lines, in order
+$paAccentLine = 'Accent "?(\w+)"? for the "?(\w+)"? theme \(([^)]*)\): \d+ brushes in \d+ ms; dark fill "?([#\w]+)"?, light fill "?([#\w]+)"?'
+function Pa-Accents {
+    @(Get-ChildItem (Join-Path $DataDir 'Logs') -Filter 'log*.txt' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | ForEach-Object {
+            Get-Content -LiteralPath $_.FullName -Encoding utf8 -ErrorAction SilentlyContinue | Where-Object { $_ -match $paAccentLine } | ForEach-Object {
+                [void]($_ -match $paAccentLine)
+                [pscustomobject]@{ Choice = $Matches[1]; Theme = $Matches[2]; Why = $Matches[3]; Dark = $Matches[4]; Light = $Matches[5] }
+            }
+        })
+}
+function Pa-AccentSays($A) { if ($A) { "$($A.Choice) for $($A.Theme) ($($A.Why)), fills $($A.Dark) / $($A.Light)" } else { 'no Accent line' } }
+# Settings built anew in the theme shown: a switch leaves a shared page that is showing as it was (NavigationService.PlanReload:
+# no theme view, no reload), the old theme's heading and ground on it until it is left, so the case leaves it and comes back
+function Pa-FreshSettings {
+    Open-Nav 'Home'; $script:page = 'home'
+    [void](Wait-Until { if (-not (Find-Ui -Name 'Palette' -Type 'List' -OffscreenToo)) { $true } } -Seconds 10 -PollMs 200)
+    Start-Sleep -Milliseconds 800
+    Pa-OpenSettings
+}
+function Pa-SettingsGround {
+    [void](Pa-FreshSettings)
+    $p = Pa-Grab; $g = $null
+    if ($p) { try { $r = Pa-PageRect $p; $g = ([PaletteProbe]::Mode($p, $r[0], $r[1], $r[2], $r[3]))[0] } finally { Pa-Release $p } }
+    $g
+}
+
+# --- the small case: a theme switch with a palette on (PALETTE_CASE=switch) ----------------------------------------------------
+# The gate's palette114switch (Classic and Drive-in; the review's Minor 3: the four-theme row runs under NIXIE_LAYOUT, which
+# shows one theme whatever is chosen, so it never switches). NIXIE_LAYOUT removed, the job's theme (GATE_THEME) is chosen in
+# Settings when the install did not start on it; its second palette picked (Charcoal, Dusk: their accent backgrounds differ
+# from every theme's own, so each switch has the accent built again); another theme: its own palettes, pick and accent; back:
+# the pick again, Settings drawn as before the switch, and the accent built again against the pick, its fills as before.
+if ($env:PALETTE_CASE -eq 'switch') {
+    if ($env:NIXIE_LAYOUT) { throw "palette: the switch case needs NIXIE_LAYOUT removed (it shows one theme, so no switch shows another)" }
+    $paTheme = if ($env:GATE_THEME) { "$env:GATE_THEME" } else { Pa-ThemeKey }
+    $paSet = $paSets[$paTheme]
+    if (-not $paSet) { throw "palette: no palettes listed for the theme '$paTheme'" }
+    $paOwnId = $paSet[0][0]; $paMine = $paSet[1]
+    $paOtherTheme = if ($paTheme -eq 'Editorial') { 'Classic' } else { 'Editorial' }
+    $paOtherSet = $paSets[$paOtherTheme]
+    $paStarted = "$((Pa-Setting).LayoutTheme)"
+    if ($paStarted -ne $paTheme) { Say "palette: the install started on $paStarted; $paTheme chosen in Settings"; Pa-SwitchTheme $paTheme }
+    $l = Pa-LogLine
+    Pa-Row 'switch' "the $paTheme theme is shown with its own palette" ("$((Pa-Setting).LayoutTheme)" -eq $paTheme -and $l -and $l.Theme -eq $paTheme -and $l.Id -eq $paOwnId) $(if ($l) { "$($l.Id) for $($l.Theme) ($($l.Why))" } else { 'no Palette line' })
+
+    # a palette on: picked (on Settings built in this theme), its accent built against it
+    [void](Pa-FreshSettings)
+    Pa-Pick 'switch' $paMine[0] $paMine[1]
+    $paAccentMine = @(Pa-Accents | Where-Object { $_.Theme -eq $paTheme }) | Select-Object -Last 1
+    Pa-Row 'switch' "the accent built against '$($paMine[1])' when it was picked" ($paAccentMine -and $paAccentMine.Why -eq "palette $($paMine[0])") (Pa-AccentSays $paAccentMine)
+    $paDrawn = Pa-SettingsGround
+    Pa-Shot $paMine[0] 'settings-before-switch'
+
+    # another theme: its own palettes, its own picked, its accent built against its own palette
+    $paMark = @(Pa-Accents).Count
+    Pa-SwitchTheme $paOtherTheme
+    $list = Pa-FreshSettings
+    $otherWant = @($paOtherSet | ForEach-Object { $_[1] })
+    $names = @(Pa-Options $list | ForEach-Object { $_.Current.Name })
+    Pa-Row 'switch' "Settings: $paOtherTheme lists its own palettes with its own picked" (($names -join '|') -eq ($otherWant -join '|') -and (Pa-Selected $list) -eq $otherWant[0]) "$($names -join ', '); selected '$(Pa-Selected $list)'"
+    $l = Pa-LogLine
+    Pa-Row 'switch' "$paOtherTheme is shown in its own palette" ($l -and $l.Theme -eq $paOtherTheme -and $l.Id -eq $paOtherSet[0][0]) $(if ($l) { "$($l.Id) for $($l.Theme) ($($l.Why))" } else { 'no Palette line' })
+    $paSince = @(Pa-Accents | Select-Object -Skip $paMark)
+    $paLast = $paSince | Select-Object -Last 1
+    Pa-Row 'switch' "the accent built again for $paOtherTheme against its own palette" ($paLast -and $paLast.Theme -eq $paOtherTheme -and $paLast.Why -eq "palette $($paOtherSet[0][0])") ("{0} line(s) since the switch, the last: {1}" -f $paSince.Count, (Pa-AccentSays $paLast))
+    Pa-Shot $paOtherSet[0][0] 'settings-switched'
+
+    # back: the pick again, drawn as before, the accent built against it again
+    $paMark = @(Pa-Accents).Count
+    Pa-SwitchTheme $paTheme
+    $list = Pa-FreshSettings
+    Pa-Row 'switch-back' "Settings: back in $paTheme, '$($paMine[1])' still picked" ((Pa-Selected $list) -eq $paMine[1]) "selected '$(Pa-Selected $list)'"
+    $s = Pa-Setting
+    Pa-Row 'switch-back' "each theme keeps its own pick" ("$($s."Palette$paTheme")" -eq $paMine[0] -and "$($s."Palette$paOtherTheme")" -in @('', $paOtherSet[0][0])) "Palette$paTheme = '$($s."Palette$paTheme")', Palette$paOtherTheme = '$($s."Palette$paOtherTheme")'"
+    $l = Pa-LogLine
+    Pa-Row 'switch-back' "$paTheme is shown in '$($paMine[1])' again" ($l -and $l.Theme -eq $paTheme -and $l.Id -eq $paMine[0]) $(if ($l) { "$($l.Id) for $($l.Theme) ($($l.Why))" } else { 'no Palette line' })
+    $paSince = @(Pa-Accents | Select-Object -Skip $paMark)
+    $paLast = $paSince | Select-Object -Last 1
+    Pa-Row 'switch-back' "the accent built again against '$($paMine[1])', its fills as before the switch" ($paLast -and $paLast.Theme -eq $paTheme -and $paLast.Why -eq "palette $($paMine[0])" -and $paAccentMine -and $paLast.Dark -eq $paAccentMine.Dark -and $paLast.Light -eq $paAccentMine.Light) ("{0} line(s) since the switch, the last: {1}; before: {2}" -f $paSince.Count, (Pa-AccentSays $paLast), (Pa-AccentSays $paAccentMine))
+    $paAfter = Pa-SettingsGround
+    Pa-Row 'switch-back' "Settings: drawn in '$($paMine[1])' as before the switch" ($null -ne $paDrawn -and $paDrawn -eq $paAfter) "before #$(if ($null -ne $paDrawn) { Pa-Hex $paDrawn }), after #$(if ($null -ne $paAfter) { Pa-Hex $paAfter })"
+    Pa-Shot $paMine[0] 'settings-switched-back'
+
+    # the theme's own again (the next run on this data starts as a new install would)
+    Pa-Pick 'end' $paOwnId $paSet[0][1]
+    [IO.File]::WriteAllText((Join-Path $paDir 'palette.json'), (ConvertTo-Json @($paRows) -Depth 4), [Text.UTF8Encoding]::new($false))
+    Say ("palette (switch): {0}/{1} checks passed" -f @($paRows | Where-Object { $_.ok }).Count, $paRows.Count)
+    return
+}
+
 # --- the run -----------------------------------------------------------------------------------------------------------------
 $paTheme = Pa-ThemeKey
 $paSet = $paSets[$paTheme]
@@ -454,17 +559,6 @@ else { Pa-Row 'find' "Find a setting: 'palette' finds the Palette chips" $false 
 # 7. (PALETTE_SWITCH=1) another layout theme shows its own palettes and pick; back, this theme's pick again
 if ($env:PALETTE_SWITCH -eq '1') {
     $other = if ($paTheme -eq 'Editorial') { 'Classic' } else { 'Editorial' }
-    function Pa-SwitchTheme([string]$To) {
-        [void](Pa-OpenSettings)
-        $themes = Wait-Until { Find-Ui -Name 'Theme' -Type 'List' -OffscreenToo } -Seconds 10 -PollMs 200
-        if (-not $themes) { throw "no 'Theme' list in Settings" }
-        $label = @{ DriveIn = 'Drive-in'; Cinematic = 'Cinematic'; Editorial = 'Editorial'; Classic = 'Classic' }[$To]
-        $tile = Pa-Options $themes | Where-Object { $_.Current.Name -like "$label*" } | Select-Object -First 1
-        if (-not $tile) { throw "no theme tile '$label'" }
-        ($tile.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)).Select()
-        [void](Wait-Until { if ("$((Pa-Setting).LayoutTheme)" -eq $To) { $true } } -Seconds 8 -PollMs 200)
-        Start-Sleep -Seconds 3
-    }
     if ($env:NIXIE_LAYOUT) { Say 'palette: the theme switch needs the saved theme (NIXIE_LAYOUT forces one): skipped' }
     else {
         Pa-SwitchTheme $other

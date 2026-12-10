@@ -13,6 +13,7 @@
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:dc="using:FluentFin.Themes.DriveIn.Controls"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:services="using:FluentFin.Services"
     HorizontalContentAlignment="Stretch"
     IsTabStop="True"
     RequestedTheme="Dark"
@@ -58,6 +59,7 @@
                     Width="168"
                     Height="94"
                     VerticalAlignment="Center"
+                    services:PaletteTheme.FollowsDark="True"
                     Background="#2A1018"
                     CornerRadius="6">
                     <Image
@@ -76,6 +78,7 @@
                         Height="40"
                         HorizontalAlignment="Center"
                         VerticalAlignment="Center"
+                        services:PaletteTheme.FollowsDark="True"
                         AutomationProperties.AccessibilityView="Raw"
                         Background="#99140610"
                         BorderBrush="#59FFFFFF"

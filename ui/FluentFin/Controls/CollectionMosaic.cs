@@ -30,6 +30,8 @@ public sealed partial class CollectionMosaic : UserControl
 		IsTabStop = false;
 		AutomationProperties.SetAccessibilityView(this, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
 		Content = _grid;
+		// 1.14: the seams in the palette shown (still dark on every one)
+		Services.PaletteTheme.Follow(this, (_grid.Background, false));
 	}
 
 	partial void OnItemsChanged(IReadOnlyList<BaseItemDto>? newValue) => Build();

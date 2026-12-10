@@ -17,4 +17,20 @@
         Minutes  = 25
         Fails173 = '1.13.0 has no Palette list in Settings: the first row throws ("no ''Palette'' list in Settings")'
     }
+    @{
+        # the review's Minor 3: the row above runs under NIXIE_LAYOUT (one theme shown whatever is chosen), so it never switches;
+        # this one removes it and switches in Settings with a palette on (then-114-palette.ps1's PALETTE_CASE=switch)
+        Id       = 'palette114switch'
+        Class    = 7
+        Owner    = 'palette114'
+        What     = 'a layout theme switch with a palette on: the theme''s second palette picked (its accent built against it), another theme in Settings lists its own palettes with its own picked and is shown in it, the accent built again against that; back, the pick is still there, Settings drawn as before the switch and the accent built against the pick again with the same fills; each theme keeps its own pick'
+        Kind     = 'then'
+        Then     = 'tools\ui-harness\offscreen\then-114-palette.ps1'
+        Steps    = 'home'
+        Env      = @{ NIXIE_LAYOUT = ''; NIXIE_THEME = 'Dark'; PALETTE_CASE = 'switch' }   # '': removed (run-job.ps1), so a switch shows the theme chosen
+        Themes   = @('Classic', 'DriveIn')
+        Sizes    = 'none'
+        Minutes  = 10
+        Fails173 = '1.13.0 has no Palette list in Settings: the pick throws ("no ''Palette'' list in Settings")'
+    }
 ) }

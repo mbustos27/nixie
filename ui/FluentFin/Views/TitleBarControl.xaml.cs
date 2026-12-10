@@ -26,6 +26,8 @@ public sealed partial class TitleBarControl : UserControl
 	{
 		InitializeComponent();
 		_current = this;
+		// 1.14: the search field's own ground (its Dark and Light plates) in the palette shown
+		PaletteTheme.FollowResources(this, SearchBox.Resources, "TextControlBackground", "TextControlBackgroundPointerOver", "TextControlBackgroundFocused");
 		SearchBox.GettingFocus += OnSearchGettingFocus; // 1.12.2 (F2): where the keyboard came from, for a gamepad's B
 
 		// 1.11 (silo, S1): Account > Switch profile shows "Who's watching" here (the dialog needs the window)

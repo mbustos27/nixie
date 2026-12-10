@@ -13,6 +13,7 @@
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:dc="using:FluentFin.Themes.DriveIn.Controls"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:services="using:FluentFin.Services"
     RequestedTheme="Dark"
     mc:Ignorable="d">
 
@@ -46,8 +47,10 @@
             BorderBrush="{ThemeResource DriveInScreenFrameEdgeBrush}"
             BorderThickness="1"
             CornerRadius="8">
+            <!--  1.14: the screen's face and the scrims under the words follow the palette (PaletteTheme.FollowsDark)  -->
             <Grid
                 x:Name="Surface"
+                services:PaletteTheme.FollowsDark="True"
                 Background="#100308"
                 CornerRadius="4"
                 Tapped="Surface_Tapped">
@@ -61,7 +64,10 @@
                     Opacity="0"
                     Stretch="UniformToFill" />
                 <!--  the scrims under the words: dark at the left and at the bottom (text keeps 4.5:1 over a white frame)  -->
-                <Border AutomationProperties.AccessibilityView="Raw" IsHitTestVisible="False">
+                <Border
+                    services:PaletteTheme.FollowsDark="True"
+                    AutomationProperties.AccessibilityView="Raw"
+                    IsHitTestVisible="False">
                     <Border.Background>
                         <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
                             <GradientStop Offset="0" Color="#E6100409" />
@@ -70,7 +76,10 @@
                         </LinearGradientBrush>
                     </Border.Background>
                 </Border>
-                <Border AutomationProperties.AccessibilityView="Raw" IsHitTestVisible="False">
+                <Border
+                    services:PaletteTheme.FollowsDark="True"
+                    AutomationProperties.AccessibilityView="Raw"
+                    IsHitTestVisible="False">
                     <Border.Background>
                         <LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1">
                             <GradientStop Offset="0.4" Color="#00100409" />

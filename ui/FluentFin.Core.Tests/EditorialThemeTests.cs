@@ -475,8 +475,18 @@ public sealed class EditorialXamlTests
 			var text = element.ToString();
 			Assert.True(element.Name.LocalName == "Double" || text.Contains("SystemColor", StringComparison.Ordinal) || text.Contains("Transparent", StringComparison.Ordinal),
 				$"{key}: high contrast uses the system colours ({text})");
-			Assert.DoesNotContain("Gradient", element.Name.LocalName, StringComparison.Ordinal);
+			if (key != "EditorialChipFadeBrush")
+			{
+				Assert.DoesNotContain("Gradient", element.Name.LocalName, StringComparison.Ordinal);
+			}
 		}
+
+		// 1.14 (the review's Minor 2): the genre chips still fade into the window's own color under the "More genres" chevron in high
+		// contrast, as 1.13's inline fade did (a Transparent brush let them show under it): clear, then SystemColorWindowColor
+		var fade = contrast["EditorialChipFadeBrush"];
+		Assert.Equal("LinearGradientBrush", fade.Name.LocalName);
+		var stops = fade.Elements().Where(e => e.Name.LocalName == "GradientStop").Select(e => (string?)e.Attribute("Color")).ToList();
+		Assert.Equal(["Transparent", "{ThemeResource SystemColorWindowColor}"], stops);
 
 		// no glow in high contrast
 		Assert.Equal("0", contrast["EditorialGlowOpacity"].Value);

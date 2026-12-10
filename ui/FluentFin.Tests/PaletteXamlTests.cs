@@ -157,6 +157,160 @@ public sealed partial class PaletteXamlTests(ITestOutputHelper output)
 		Assert.All(colors, c => Assert.Contains(c, PaletteTheme.LayoutKept.Values.SelectMany(v => v)));
 	}
 
+	// ---- colors of a control's own (the review's Minor 1) ----
+
+	/// <summary>The dictionaries the key lists above classify: their colors are recolored or kept by key.</summary>
+	private static readonly string[] s_classified =
+	[
+		"Styles/Glass.xaml", "Styles/ItemPage.xaml", "Themes/DriveIn/DriveIn.xaml", "Themes/Cinematic/Cinematic.xaml",
+		"Themes/Cinematic/Cards.xaml", "Themes/Editorial/Editorial.xaml", "Themes/Classic/Classic.xaml",
+	];
+
+	/// <summary>Files whose dark colors stay under every palette, and why.</summary>
+	private static readonly Dictionary<string, string> s_keptDark = new()
+	{
+		["Styles/Accent.xaml"] = "the accent's (AccentTheme)",
+		["Controls/ThemePreview.xaml"] = "each theme's own look, as its preview tile",
+		["Controls/MpvPlayerControls.xaml"] = "the player",
+		["Controls/PlaybackStatsPanel.xaml"] = "the player",
+		["Controls/TrailerTheater.cs"] = "a trailer's player",
+		["Themes/Cinematic/Controls/CinematicPlayerPanel.xaml.cs"] = "the player",
+		["Themes/Cinematic/Controls/CinematicSignInScene.xaml"] = "the sign-in scene (its night ground goes through Map in code)",
+		["Themes/DriveIn/Controls/DriveInScene.cs"] = "the lot's scene (its ground goes through Map)",
+		["Themes/DriveIn/Controls/NixieReadout.cs"] = "the Nixie tubes: a lamp's glass and its ink (decoration, as the lit numbers)",
+		["Views/CollectionsPage.xaml"] = "Nixie's mark (the brand's plate)",
+		["Views/LibrariesLandingPage.xaml"] = "Nixie's mark (the brand's plate)",
+		["Services/GlassTheme.cs"] = "the window's caption glyphs (Windows draws them)",
+	};
+
+	// dark (relative luminance under 0.06) and not gray (OKLCH chroma 0.004 or more): a palette would give it its hue
+	private static bool DarkAndColored(string hex)
+	{
+		var rgb = new Rgb(Convert.ToByte(hex[^6..^4], 16), Convert.ToByte(hex[^4..^2], 16), Convert.ToByte(hex[^2..], 16));
+		var (_, chroma, _) = OkLab.FromLinear(BlurHash.SrgbToLinear(rgb.R), BlurHash.SrgbToLinear(rgb.G), BlurHash.SrgbToLinear(rgb.B));
+		return rgb.Luminance < 0.06 && chroma >= 0.004;
+	}
+
+	[GeneratedRegex(@"^#([0-9A-Fa-f]{2})?[0-9A-Fa-f]{6}$")]
+	private static partial Regex HexColor();
+
+	[GeneratedRegex(@"""#(?:[0-9A-Fa-f]{2})?[0-9A-Fa-f]{6}""|FromArgb\(\s*(?:0x)?[0-9A-Fa-f]{1,3},\s*0x([0-9A-Fa-f]{2}),\s*0x([0-9A-Fa-f]{2}),\s*0x([0-9A-Fa-f]{2})\)")]
+	private static partial Regex CodeColor();
+
+	// the element a XAML color is drawn by: the attribute's own element, or, for a brush or a stop in a "X.Background" property
+	// element, X; a keyed brush (a control's own resources) by its key
+	private static (XElement? Owner, string? Key) OwnerOf(XElement element)
+	{
+		for (var at = element; at is not null; at = at.Parent)
+		{
+			if (at.Attribute(X + "Key") is { } key)
+			{
+				return (null, key.Value);
+			}
+
+			var name = at.Name.LocalName;
+			if (name.EndsWith(".Background", StringComparison.Ordinal))
+			{
+				return (at.Parent, null);
+			}
+
+			if (name is not ("GradientStop" or "SolidColorBrush" or "LinearGradientBrush" or "RadialGradientBrush" or "AcrylicBrush")
+				&& !name.EndsWith(".GradientStops", StringComparison.Ordinal))
+			{
+				return (at, null);
+			}
+		}
+
+		return (null, null);
+	}
+
+	[Fact]
+	public void Every_dark_color_of_a_controls_own_follows_the_palette_or_is_kept_with_a_reason()
+	{
+		// the review: Drive-in's A-Z readout plate and its outdoor screen's face stayed maroon under Dusk, Diner and Midnight (a
+		// color in a control's own XAML or code, which the key lists never see)
+		var root = Path.GetDirectoryName(AppFile("FluentFin.csproj"))!;
+		var misses = new List<string>();
+		foreach (var path in Directory.EnumerateFiles(root, "*.*", SearchOption.AllDirectories))
+		{
+			var rel = Path.GetRelativePath(root, path).Replace('\\', '/');
+			if (rel.StartsWith("bin/", StringComparison.Ordinal) || rel.StartsWith("obj/", StringComparison.Ordinal)
+				|| s_classified.Contains(rel) || s_keptDark.ContainsKey(rel))
+			{
+				continue;
+			}
+
+			if (rel.EndsWith(".xaml", StringComparison.Ordinal))
+			{
+				var doc = XDocument.Load(path);
+				foreach (var attribute in doc.Descendants().SelectMany(e => e.Attributes()))
+				{
+					if (!HexColor().IsMatch(attribute.Value) || !DarkAndColored(attribute.Value))
+					{
+						continue;
+					}
+
+					var (owner, key) = OwnerOf(attribute.Parent!);
+					var drawsBackground = attribute.Name.LocalName == "Background" || (owner is not null && owner != attribute.Parent);
+					if (key is not null)
+					{
+						// a control's own keyed brush: its code-behind follows it (FollowResources) by that key
+						var code = File.Exists(path + ".cs") ? File.ReadAllText(path + ".cs") : "";
+						if (!code.Contains("PaletteTheme.FollowResources(", StringComparison.Ordinal) || !code.Contains($"\"{key}\"", StringComparison.Ordinal))
+						{
+							misses.Add($"{rel}: {key} ({attribute.Value}) is not in its code-behind's PaletteTheme.FollowResources");
+						}
+					}
+					else if (!drawsBackground || owner is null)
+					{
+						misses.Add($"{rel}: {attribute.Parent!.Name.LocalName}.{attribute.Name.LocalName}=\"{attribute.Value}\" (only a Background can follow: list the file as kept, or draw it with a theme's brush)");
+					}
+					else if (owner.Attributes().FirstOrDefault(a => a.Name.LocalName == "PaletteTheme.FollowsDark")?.Value != "True")
+					{
+						misses.Add($"{rel}: the {owner.Name.LocalName}{(owner.Attribute(X + "Name") is { } n ? " " + n.Value : "")} drawn in {attribute.Value} has no PaletteTheme.FollowsDark=\"True\"");
+					}
+				}
+			}
+			else if (rel.EndsWith(".cs", StringComparison.Ordinal))
+			{
+				var text = File.ReadAllText(path);
+				var dark = CodeColor().Matches(text)
+					.Select(m => m.Groups[1].Success ? m.Groups[1].Value + m.Groups[2].Value + m.Groups[3].Value : m.Value.Trim('"'))
+					.Where(DarkAndColored).ToList();
+				if (dark.Count > 0 && !text.Contains("PaletteTheme.Follow", StringComparison.Ordinal) && !text.Contains("PaletteTheme.Map(", StringComparison.Ordinal))
+				{
+					misses.Add($"{rel}: {string.Join(", ", dark)} drawn in code with no PaletteTheme.Follow or PaletteTheme.Map");
+				}
+			}
+		}
+
+		foreach (var miss in misses)
+		{
+			output.WriteLine(miss);
+		}
+
+		Assert.Empty(misses);
+		// and the list of kept files stays true: each still has a dark color of its own
+		Assert.All(s_keptDark.Keys, rel => Assert.True(File.Exists(Path.Combine(root, rel)), $"{rel} is listed as kept but is gone"));
+	}
+
+	[Fact]
+	public void The_follow_helpers_keep_high_contrast_and_follow_only_while_loaded()
+	{
+		var code = File.ReadAllText(AppFile("Services", "PaletteTheme.cs"));
+		// under high contrast a followed brush keeps its own colors (Windows' contrast themes win)
+		Assert.Contains("var keep = HighContrastNow();", code, StringComparison.Ordinal);
+		Assert.Contains("Color At(int i) => keep ? was[i] : Map(was[i], light);", code, StringComparison.Ordinal);
+		// a page kept whole by the frame (Drive-in's library) takes a palette chosen while it was away when it loads again
+		Assert.Contains("owner.Loaded += (_, _) =>", code, StringComparison.Ordinal);
+		Assert.Contains("Changed -= OnChanged;", code, StringComparison.Ordinal);
+		// the attached property reads the Background when the element first loads (its attributes in any order)
+		Assert.Contains("element.Loaded += First;", code, StringComparison.Ordinal);
+		// the search field in the top bar follows by its keys
+		var bar = File.ReadAllText(AppFile("Views", "TitleBarControl.xaml.cs"));
+		Assert.Contains("PaletteTheme.FollowResources(this, SearchBox.Resources, \"TextControlBackground\", \"TextControlBackgroundPointerOver\", \"TextControlBackgroundFocused\");", bar, StringComparison.Ordinal);
+	}
+
 	// ---- the contrast table ----
 
 	/// <summary>Text, and what it is drawn on, per theme: "file|key" for each, in the side's dictionary of the file.</summary>
