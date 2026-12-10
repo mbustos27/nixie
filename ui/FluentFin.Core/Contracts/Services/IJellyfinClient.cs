@@ -36,6 +36,14 @@ namespace FluentFin.Core.Contracts.Services
 		// end 1.13 (F5)
 
 		/// <summary>
+		/// Nixie 1.14.1 (BH-1141-m2): a film or show library's titles, newest first, for New films' and New shows' See all (the row reads 16 a
+		/// library): its films by the date each was added, its shows by their newest episode's, as the row has them, watched ones left out as the
+		/// row leaves them; in pages, at most <see cref="JellyfinClient.SeeAllMost"/> (Silo: its catalog by when added, as its row). Null when it
+		/// couldn't be read.
+		/// </summary>
+		Task<IReadOnlyList<BaseItemDto>?> GetNewestAll(BaseItemDto library, CancellationToken cancellationToken = default);
+
+		/// <summary>
 		/// Every child of <paramref name="parent"/> in one request: for the small ones (a season's episodes, a series' seasons,
 		/// a box set). A library is read a page at a time (<see cref="GetLibraryItems"/>, <see cref="FluentFin.Core.Services.LibraryPageReader"/>).
 		/// </summary>

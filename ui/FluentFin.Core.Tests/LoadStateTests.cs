@@ -265,6 +265,55 @@ public sealed class LoadStateTests
 		Assert.False(state.HasMessage);
 	}
 
+	/// <summary>
+	/// Nixie 1.14.1 (BH-1141-M1): a refresh behind (Back showed a kept page) never passes through Loading, so its warning comes and goes
+	/// with Status Loaded both times. The warning bar is bound to HasProblem, which only a Status change said: Back to Home offline showed
+	/// no "Can't reach", and Back once the server answered again left the bar open and empty. Asserted on what the binding hears.
+	/// </summary>
+	[Fact]
+	public async Task ARefreshBehind_OpensTheWarningBar_AndAnAnswerAfterItClosesIt()
+	{
+		var state = new LoadState("Home");
+		await state.RunAsync(() => Task.FromResult(LoadOutcome.Loaded));
+		var said = new List<string?>();
+		state.PropertyChanged += (_, e) => said.Add(e.PropertyName);
+
+		Assert.True(await state.RefreshBehindAsync(() => Task.FromResult(LoadMessages.ShowingSaved())));
+		Assert.Contains(nameof(LoadState.HasProblem), said);
+		Assert.True(state.HasProblem);
+		Assert.StartsWith("Can't reach", state.Title);
+		Assert.DoesNotContain(nameof(LoadState.IsLoading), said); // (never a loading state: the page stays as it is)
+
+		said.Clear();
+		Assert.True(await state.RefreshBehindAsync(() => Task.FromResult(LoadOutcome.Loaded)));
+		Assert.Contains(nameof(LoadState.HasProblem), said);
+		Assert.False(state.HasProblem);
+		Assert.Equal(("", ""), (state.Title, state.Message));
+	}
+
+	/// <summary>
+	/// Nixie 1.14.1 (BH-1141-M1): a refresh behind is traced as a first load is (RunAsync), so its words are the same: the server's own for
+	/// its 5xx, Home's "Can't reach" when nothing answered. It had no trace, and every word fell back to the connection's.
+	/// </summary>
+	[Fact]
+	public async Task ARefreshBehind_IsTracedAsAFirstLoad_SoItsWordsAreTheSame()
+	{
+		var state = new LoadState("Home");
+		await state.RunAsync(() => Task.FromResult(LoadOutcome.Loaded));
+		var outer = Services.AnswerTrace.Current;
+		var traced = false;
+
+		Assert.True(await state.RefreshBehindAsync(() =>
+		{
+			traced = Services.AnswerTrace.Current is { } trace && !ReferenceEquals(trace, outer);
+			Services.AnswerTrace.Current?.Answered(System.Net.HttpStatusCode.BadGateway, "application/json"); // as AnswerWatch notes it
+			return Task.FromResult(LoadOutcome.Partly("Some of Home couldn't be loaded", LoadMessages.CheckServer()));
+		}));
+
+		Assert.True(traced, "the refresh behind ran with no trace of its own");
+		Assert.Equal(LoadMessages.ServerHadAProblem(), state.Message);
+	}
+
 	[Fact]
 	public void RetryBeforeAnyLoad_CannotRun()
 	{

@@ -1,3 +1,5 @@
+using FluentFin.Core.Shortcuts;
+
 namespace FluentFin.Core.Tests;
 
 /// <summary>
@@ -116,6 +118,62 @@ public sealed class UndoNoticesTests
 
 		stack.Left();
 		Assert.Null(stack.CameFrom);
+	}
+
+	/// <summary>
+	/// Nixie 1.14.1 (BH-1141-m1): Home's notice with its kind off is in the stack, not drawn: Ctrl+Z and X are its Undo (it is the newest),
+	/// but it takes no place over the window's notice and D-pad Down goes to the notice that is drawn. Before, nothing was in the stack,
+	/// and Ctrl+Z after a removal with its notice off did nothing.
+	/// </summary>
+	[Fact]
+	public void ANoticeNotDrawn_StillOwnsTheUndoKey_ButTakesNoPlace_AndNoKeyboard()
+	{
+		var stack = new UndoNotices();
+		object home = new(), window = new(), card = new();
+		var undone = new List<string>();
+		var focused = new List<string>();
+		stack.Show(window, new Notice("watchlist"), () => { undone.Add("watchlist"); return Task.CompletedTask; }, () => { focused.Add("window"); return true; });
+		stack.Measured(window, 50);
+		stack.Show(home, new Notice("removed (its kind off)"), () => { undone.Add("removal"); stack.Gone(home); return Task.CompletedTask; },
+			() => { focused.Add("home"); return true; }, drawn: false);
+		stack.Measured(home, 72); // its panel's last height: not drawn, it counts for nothing
+
+		Assert.Same(home, stack.Newest!.Owner);
+		Assert.False(stack.Newest.Drawn);
+		var window2 = new object();
+		stack.Show(window2, new Notice("season marked"), undo: null, focus: null);
+		Assert.Equal(UndoNotices.Base + 50 + UndoNotices.Gap, stack.BottomOf(window2)); // above the window's only, not the silent one too
+
+		Assert.True(stack.Enter(card));
+		Assert.Equal(["window"], focused); // the one drawn: the silent one has no button to go to
+
+		Assert.True(stack.UndoNewest()); // Ctrl+Z: the removal's Undo, the newest
+		Assert.Equal(["removal"], undone);
+		Assert.True(stack.UndoNewest());
+		Assert.Equal(["removal", "watchlist"], undone);
+	}
+
+	/// <summary>
+	/// Nixie 1.14.1 (the review of BH-1141-m1): the gamepad's hint bar sits above the notices drawn (the shell reads <see cref="UndoNotices.Shown"/>);
+	/// Home's notice with its kind off isn't drawn, so the bar stays where it was, not a notice's height higher over nothing for its 10 s. Its X
+	/// (Undo) still shows: the key is the silent notice's.
+	/// </summary>
+	[Fact]
+	public void ANoticeNotDrawn_LeavesTheGamepadHints_WhereTheyWere()
+	{
+		var stack = new UndoNotices();
+		object home = new(), window = new();
+		stack.Show(home, new Notice("removed (its kind off)"), () => Task.CompletedTask, () => true, drawn: false);
+		stack.Measured(home, 72);
+
+		Assert.Empty(stack.Shown);
+		Assert.Equal(PadHints.OwnBottom, PadHints.Bottom(stack.Shown.Select(x => x.Height))); // no notice under the hints
+		Assert.Contains(PadHints.For(canGoBack: true, undo: stack.Newest is not null), x => x is { Button: "X", Words: "Undo" });
+
+		stack.Show(window, new Notice("watchlist"), () => Task.CompletedTask, () => true);
+		stack.Measured(window, 72);
+		Assert.Equal([window], stack.Shown.Select(x => x.Owner));
+		Assert.Equal(UndoNotices.Base + 72 + UndoNotices.Gap, PadHints.Bottom(stack.Shown.Select(x => x.Height))); // above the drawn one only
 	}
 
 	[Theory]

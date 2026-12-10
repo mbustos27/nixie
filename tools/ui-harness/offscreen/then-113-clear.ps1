@@ -107,7 +107,8 @@ Open-Nav 'Home'
 $c113Outside = Wait-Ui -Name 'Franchise names and awards are on' -Type 'Text' -Seconds 20
 $c113Said = Wait-Ui -Name 'nothing about you, the server or what you watch' -Contains -Type 'Text' -OffscreenToo -Seconds 5
 Check "clear ($c113Tag): the next Home says franchise names and awards are on, and that nothing about you is sent" ($c113Outside -and $c113Said) "title $([bool]$c113Outside), message $([bool]$c113Said)"
-$c113Off = Find-Ui -Name 'Turn off' -Type 'Button'
+# (1.14.1: waited for: the bar's buttons are drawn a moment after its message; read once, 56 ms after the title, it was not there yet)
+$c113Off = Wait-Ui -Name 'Turn off' -Type 'Button' -Seconds 3
 $c113HX = Wait-Until { C113-CloseOf 'HintBar' } -Seconds 3 -PollMs 150
 Check "clear ($c113Tag): with Turn off and an X" ($c113Off -and $c113HX) "Turn off $([bool]$c113Off), X $([bool]$c113HX)"
 Shot "$c113Tag-home-outside-1920"

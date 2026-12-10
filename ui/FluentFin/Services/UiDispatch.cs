@@ -47,6 +47,35 @@ public static class UiDispatch
 	};
 
 	/// <summary>
+	/// 1.14.1 (BH-1141-M2): <see cref="Tick"/> for a timer a page or a control keeps: the handler holds <paramref name="owner"/>
+	/// weakly, so a page left is collected. A <see cref="DispatcherQueueTimer"/> isn't a XAML object: it holds its Tick handler by a
+	/// plain COM reference, which the GC counts as a root and can't see through, so page, timer, handler, page was a cycle no
+	/// collection broke, Stop or not. Every Home page stayed alive after its visit (21-50 MB a round from the top bar). The tick
+	/// gets the owner as an argument: make it a static lambda, so it can't capture the owner again. Once the owner is gone, or the
+	/// app is closing, the timer stops.
+	/// </summary>
+	public static Windows.Foundation.TypedEventHandler<DispatcherQueueTimer, object> WeakTick<T>(T owner, string what, Action<T, DispatcherQueueTimer> tick)
+		where T : class =>
+		WeakTick(owner, tick, what, static (target, tick, timer) => tick(target, timer));
+
+	/// <summary><see cref="WeakTick{T}(T, string, Action{T, DispatcherQueueTimer})"/> with what the tick needs besides its owner (never the owner).</summary>
+	public static Windows.Foundation.TypedEventHandler<DispatcherQueueTimer, object> WeakTick<T, TState>(T owner, TState state, string what, Action<T, TState, DispatcherQueueTimer> tick)
+		where T : class
+	{
+		var weak = new WeakReference<T>(owner);
+		return (timer, _) =>
+		{
+			if (App.IsClosing || !weak.TryGetTarget(out var target))
+			{
+				Stop(timer);
+				return;
+			}
+
+			Run(what, () => tick(target, state, timer));
+		};
+	}
+
+	/// <summary>
 	/// Nixie 1.7.5 (fx3; 1.7.3's close crash, for what a frame drives rather than a timer): a handler of
 	/// <c>CompositionTarget.Rendering</c> or of a storyboard's <c>Completed</c> that does nothing once the app is closing and
 	/// never throws (<see cref="Run"/>). A fade of Home's heroes that ends in the window's teardown set XAML there, which

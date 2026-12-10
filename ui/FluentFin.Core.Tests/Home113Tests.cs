@@ -285,7 +285,7 @@ public sealed class Home113Tests : IDisposable
 	// ---- See all ---------------------------------------------------------------------------------------------------------------
 
 	[Fact]
-	public async Task SeeAll_OfAMergedRow_OpensEveryCardItRead_OfOneLibrary_ThatLibrarysPage()
+	public async Task SeeAll_OfAMergedRow_OpensEveryCardItRead_OneLibrarysToo()
 	{
 		_latest[_movies.Id!.Value] = [.. Enumerable.Range(0, 16).Select(i => Film($"Movie {i}", i))];
 		_latest[_kids.Id!.Value] = [.. Enumerable.Range(0, 16).Select(i => Film($"Kid {i}", i + 0.5))];
@@ -299,7 +299,8 @@ public sealed class Home113Tests : IDisposable
 		Assert.Equal("New films", grid.Title);
 		Assert.Equal(32, grid.Items.Count);
 		Assert.Equal("Movie 0", grid.Items[0].Dto.Name);
-		Assert.Same(_shows, await home.RecentSeeAllTarget(HomeNewRows.Shows)); // one show library: its own page
+		// 1.14.1 (BH-1141-m2): one show library too: a grid of its newest (it opened the library's page, in the order kept for it)
+		Assert.True(await home.RecentSeeAllTarget(HomeNewRows.Shows) is ItemGridRequest { Title: "New shows", Rest: not null });
 		Assert.Same(_movies, await home.RecentSeeAllTarget(_movies)); // a library's own row (the switch on): its page, as before
 
 		// a merged row shown from the saved page, before the views were read this visit: its libraries read from the views
@@ -311,7 +312,7 @@ public sealed class Home113Tests : IDisposable
 		Assert.Equal(32, Assert.IsType<ItemGridRequest>(await back.RecentSeeAllTarget(HomeNewRows.Films)).Items.Count);
 		var shows = back.RecentItems.Single(x => x.IsMerged && x.Title == "New shows");
 		shows.Libraries = [];
-		Assert.Same(_shows, await back.RecentSeeAllTarget(HomeNewRows.Shows));
+		Assert.True(await back.RecentSeeAllTarget(HomeNewRows.Shows) is ItemGridRequest { Title: "New shows", Rest: not null }); // its library from the views
 
 		// a row the page no longer shows: nothing to open
 		_latest[_shows.Id!.Value] = [];
@@ -320,6 +321,75 @@ public sealed class Home113Tests : IDisposable
 		var later = NewHome();
 		await later.OnNavigatedTo(null!);
 		Assert.Null(await later.RecentSeeAllTarget(HomeNewRows.Shows));
+	}
+
+	/// <summary>
+	/// Nixie 1.14.1 (BH-1141-m2): New films' See all lists every new film of its libraries, newest first, not the 16 a library the row reads
+	/// (two libraries of 40 new films each gave 32 cards), and New shows' of one library is a grid of its newest too (it opened the library's
+	/// page in the order kept for it). The grid shows the row's cards at once, the rest once read; Home itself asks nothing more.
+	/// </summary>
+	[Fact]
+	public async Task SeeAll_OfAMergedRow_ListsEveryNewTitle_NewestFirst_NotTheRows16ALibrary()
+	{
+		var movies = Enumerable.Range(0, 40).Select(i => Film($"Movie {i}", i)).ToList();
+		var kids = Enumerable.Range(0, 40).Select(i => Film($"Kid {i}", i + 0.5)).ToList();
+		var shows = Enumerable.Range(0, 30).Select(i => Show($"Show {i}", 1000, newestEpisodeHoursAgo: i)).ToList();
+		_latest[_movies.Id!.Value] = [.. movies.Take(16)];
+		_latest[_kids.Id!.Value] = [.. kids.Take(16)];
+		_latest[_shows.Id!.Value] = [.. shows.Take(16)];
+		var all = new Dictionary<Guid, List<BaseItemDto>> { [_movies.Id.Value] = movies, [_kids.Id.Value] = kids, [_shows.Id.Value] = shows };
+		var asked = new List<string>();
+		_client.Setup(x => x.GetNewestAll(It.IsAny<BaseItemDto>(), It.IsAny<CancellationToken>()))
+			.ReturnsAsync((BaseItemDto library, CancellationToken _) =>
+			{
+				lock (asked)
+				{
+					asked.Add(library.Name!);
+				}
+
+				return all[library.Id!.Value];
+			});
+		_client.Setup(x => x.GetUserViews()).ReturnsAsync(() => [_movies, _shows, _kids]);
+		var home = NewHome();
+		await home.OnNavigatedTo(null!);
+		Assert.Empty(asked); // Home asks nothing more for its rows
+
+		var request = Assert.IsType<ItemGridRequest>(await home.RecentSeeAllTarget(HomeNewRows.Films));
+		Assert.Equal(32, request.Items.Count); // at once: every card the row read
+		var grid = new ItemGridViewModel(_client.Object);
+		await grid.OnNavigatedTo(request);
+		await grid.RestRead;
+
+		Assert.Equal(80, grid.Items.Count);
+		Assert.Equal(["Movie 0", "Kid 0", "Movie 1", "Kid 1"], grid.Items.Take(4).Select(x => x.Dto.Name));
+		Assert.Equal(["Movie 39", "Kid 39"], grid.Items.TakeLast(2).Select(x => x.Dto.Name));
+		Assert.Equal(["Kids", "Movies"], asked.Order());
+
+		var showsRequest = Assert.IsType<ItemGridRequest>(await home.RecentSeeAllTarget(HomeNewRows.Shows));
+		var showsRead = await showsRequest.Rest!(CancellationToken.None);
+		Assert.Equal(30, showsRead!.Count);
+		Assert.Equal("Show 0", showsRead[0].Dto.Name); // by its newest episode, as the row
+	}
+
+	/// <summary>Nixie 1.14.1 (BH-1141-m2): a library whose titles couldn't be read leaves them out; none read, the grid keeps the row's cards.</summary>
+	[Fact]
+	public async Task SeeAll_OfAMergedRow_ALibraryNotRead_LeavesItsTitlesOut_NoneRead_TheRowsCards()
+	{
+		var movies = Enumerable.Range(0, 40).Select(i => Film($"Movie {i}", i)).ToList();
+		_latest[_movies.Id!.Value] = [.. movies.Take(16)];
+		_latest[_kids.Id!.Value] = [.. Enumerable.Range(0, 16).Select(i => Film($"Kid {i}", i + 0.5))];
+		_client.Setup(x => x.GetNewestAll(It.IsAny<BaseItemDto>(), It.IsAny<CancellationToken>()))
+			.ReturnsAsync((BaseItemDto library, CancellationToken _) => library.Id == _movies.Id ? movies : null);
+		_client.Setup(x => x.GetUserViews()).ReturnsAsync(() => [_movies, _kids]);
+		var home = NewHome();
+		await home.OnNavigatedTo(null!);
+
+		var read = await Assert.IsType<ItemGridRequest>(await home.RecentSeeAllTarget(HomeNewRows.Films)).Rest!(CancellationToken.None);
+		Assert.Equal(40, read!.Count);
+		Assert.All(read, x => Assert.StartsWith("Movie", x.Dto.Name));
+
+		_client.Setup(x => x.GetNewestAll(It.IsAny<BaseItemDto>(), It.IsAny<CancellationToken>())).ReturnsAsync((IReadOnlyList<BaseItemDto>?)null);
+		Assert.Null(await Assert.IsType<ItemGridRequest>(await home.RecentSeeAllTarget(HomeNewRows.Films)).Rest!(CancellationToken.None));
 	}
 
 	// ---- the lead row and the hero's top pick -----------------------------------------------------------------------------------

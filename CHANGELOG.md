@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.14.1
+
+Fixes for 1.14.0: a library stuck "Loading…", Back while the server is away, Undo with notices off, See all, genre
+pages and memory.
+
+- **A big library no longer stays "Loading…" after you come back to it.** If you opened a film or show from a big
+  library at the moment its last titles arrived, going back could leave the library saying "Loading… 24,000 of 24,000"
+  until you opened it anew, with the Filter menu listing only the first hundred titles' genres, years and ratings. Now
+  it finishes when you come back: the count and every list are whole. And a big library left just as it finished
+  loading comes back at once, where it used to load all over again.
+- **Going back to a page says when the server can't be reached.** Back to Home while the server wasn't answering showed
+  no "Can't reach" notice, and Back once it answered again could leave an empty warning bar with only Try again. Now a
+  page you go back to shows the same notice a fresh visit would, and takes it away once everything has loaded. This
+  goes for Home, film, show, season, episode, collection, person and search pages.
+- **Ctrl+Z still works with Home's notices turned off.** After "Don't show these again", taking a title out of Continue
+  watching (or hiding a show on Silo) could not be undone: Ctrl+Z and the gamepad's X did nothing, and the place you
+  had reached was gone. Now nothing is shown, but for the same 10 seconds Ctrl+Z or X puts the title back where it
+  was, with your place.
+- **New films' and New shows' See all lists them all.** With two or more film libraries, See all showed at most 16 new
+  films from each; with one, it opened the library in whatever order you had left it. Now See all opens with the
+  row's titles at once and then lists every new film (or show) of your libraries, newest first, up to 1,000.
+- **Genre pages show how far in you are.** A film you had stopped part-way through showed no progress bar and no
+  "45% watched" on a genre page from For you, though the library showed both. Now its card shows them too.
+- **Nixie's memory no longer grows each time you go back to Home or Settings.**
+
 ## 1.14.0
 
 Nixie's own color and a palette for each theme, a Home that leads with you, For you in Movies and Shows, and words

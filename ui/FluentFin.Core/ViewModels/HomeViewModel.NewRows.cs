@@ -245,8 +245,10 @@ public partial class HomeViewModel
 	}
 
 	/// <summary>
-	/// 1.13 (D1): what a "New" row's See all opens: a library's own page (a row of one library, or a merged row of one), else every
-	/// card the merged row read, as a grid. Null when the row isn't Home's now.
+	/// 1.13 (D1): what a "New" row's See all opens: a library's own row, its page; a merged row, a grid of every card it read at once.
+	/// 1.14.1 (BH-1141-m2): and then every title of its libraries, newest first (<see cref="NewestOf"/>): the row reads 16 a library, so
+	/// several libraries gave at most 16 each, and a merged row of one library opened its page in the order kept for it. Null when the row
+	/// isn't Home's now.
 	/// </summary>
 	public async Task<object?> RecentSeeAllTarget(BaseItemDto key)
 	{
@@ -261,13 +263,25 @@ public partial class HomeViewModel
 		}
 
 		var libraries = await LibrariesOf(row);
-		if (libraries.Count == 1)
+		var cards = row.AllItems is { Count: > 0 } all ? all.Select(BaseItemViewModel.FromDto) : row.Items;
+		return new ItemGridRequest(row.Title, [.. cards]) { Rest = libraries.Count == 0 ? null : cancellationToken => NewestOf(libraries, cancellationToken) };
+	}
+
+	/// <summary>
+	/// 1.14.1 (BH-1141-m2): a merged row's See all past its cards: each of its libraries' titles newest first, in pages (at most
+	/// <see cref="Services.JellyfinClient.SeeAllMost"/> a library), merged as the row is (<see cref="HomeNewRows.Merge"/>: newest first, each title
+	/// once), at most <see cref="Services.JellyfinClient.SeeAllMost"/>. A library that couldn't be read leaves its titles out; none read: null (the grid
+	/// keeps the row's cards).
+	/// </summary>
+	private async Task<IReadOnlyList<BaseItemViewModel>?> NewestOf(IReadOnlyList<BaseItemDto> libraries, CancellationToken cancellationToken)
+	{
+		var answers = await Task.WhenAll(libraries.Select(x => JellyfinClient.GetNewestAll(x, cancellationToken)));
+		if (answers.All(x => x is null))
 		{
-			return libraries[0];
+			return null;
 		}
 
-		var cards = row.AllItems is { Count: > 0 } all ? all.Select(BaseItemViewModel.FromDto) : row.Items;
-		return new ItemGridRequest(row.Title, [.. cards]);
+		return [.. HomeNewRows.Merge([.. answers.OfType<IReadOnlyList<BaseItemDto>>()], Services.JellyfinClient.SeeAllMost).Select(BaseItemViewModel.FromDto)];
 	}
 
 	/// <summary>

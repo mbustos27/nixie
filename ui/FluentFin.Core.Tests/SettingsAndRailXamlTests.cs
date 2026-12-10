@@ -116,7 +116,9 @@ public sealed class SettingsAndRailXamlTests
 		Assert.Equal("RemoveUser", (string?)user.Attribute("Click"));
 
 		var code = Code("FluentFin/Views/SettingsPage.xaml.cs");
-		Assert.Contains("ViewModel.Confirm = prompt => ConfirmDialog.AskAsync(XamlRoot, prompt);", code);
+		// 1.14.1 (BH-1141-M2): handed to the view model while the page is shown (HookViewModel), taken back when it is left
+		Assert.Contains("ViewModel.Confirm = ConfirmAsync;", code);
+		Assert.Contains("private Task<bool> ConfirmAsync(ConfirmPrompt prompt) => ConfirmDialog.AskAsync(XamlRoot, prompt);", code);
 		Assert.Contains("await ViewModel.RemoveSavedUser(server, user);", code);
 	}
 

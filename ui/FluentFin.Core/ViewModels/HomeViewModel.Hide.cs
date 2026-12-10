@@ -38,7 +38,8 @@ public partial class HomeViewModel : IHomeHideRow
 		var hide = new ShowHide(dto, card, surface, dto.SeriesId!.Value, HomeHides.ShowName(dto),
 			JellyfinClient.UserId, JellyfinClient.BaseUrl ?? "");
 		TakeOut(hide);
-		Notice = SaysRemovals ? new HomeNotice(HomeHides.HiddenText(hide.Show), null, hide) : null; // 1.13 (clear): its kind can be off (NoticeKinds)
+		// 1.13 (clear): its kind can be off (NoticeKinds); 1.14.1 (BH-1141-m1): off, it is silent, its Undo still Ctrl+Z's
+		Notice = new HomeNotice(HomeHides.HiddenText(hide.Show), null, hide) { Silent = !SaysRemovals };
 
 		var trace = AnswerTrace.Begin(); // a request never sent gets its own words (NotDone)
 		hide.Done = dismissals.DismissAsync(dto, hide.Surface);
@@ -123,7 +124,8 @@ public partial class HomeViewModel : IHomeHideRow
 
 	/// <summary>
 	/// The review's Minor 3: a hide or removal that failed says so; when the notice is another one's, still waiting on its Undo (hide A, hide
-	/// B, then A refused), that Undo stays: the failure's words come first, then the other one's own words, with its Undo.
+	/// B, then A refused), that Undo stays: the failure's words come first, then the other one's own words, with its Undo. 1.14.1
+	/// (BH-1141-m1): a silent one's too (its kind off): its Undo is said with the failure, not lost under it.
 	/// </summary>
 	private void SayFailed(string message, object mine)
 	{

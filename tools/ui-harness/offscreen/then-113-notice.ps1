@@ -81,6 +81,15 @@ $n113Done = Wait-Until { if ((N113-Posts $n113T2) -ge 1) { $true } } -Seconds 5
 Start-Sleep -Milliseconds 1500
 Check "notice ($n113Tag): the kind off, the next removal is done and no notice says it" ($n113Second -and $n113Done -and -not (Find-Ui -Name 'from Continue watching' -Type 'Text' -Contains) -and -not (Find-Ui -Name 'Undo' -Type 'Button')) "$n113Second; posted $([bool]$n113Done)"
 
+# ---- 1.14.1 (BH-1141-m1): the kind off, Ctrl+Z still undoes it (the notice's usual 10 s): the title back, its resume point sent back
+# (a second user-data POST), still with nothing drawn. Until then the removal was kept nowhere: Ctrl+Z did nothing, the resume point was lost
+if (-not (Get-Command CK-Key -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot 'chord-keys.ps1') }
+$n113T3 = Get-Epoch
+if ($n113Second) { CK-Key 'Ctrl+Z' }
+$n113Undone = Wait-Until { if ((N113-Posts $n113T3) -ge 1) { $true } } -Seconds 5
+$n113Returned = if ($n113Second) { Wait-Ui -Name $n113Second -Seconds 4 -OffscreenToo }
+Check "notice ($n113Tag): the kind off, Ctrl+Z still undoes the removal: the title back and its resume point sent back, with no notice drawn" ($n113Second -and $n113Undone -and $n113Returned -and -not (Find-Ui -Name 'from Continue watching' -Type 'Text' -Contains) -and -not (Find-Ui -Name 'Undo' -Type 'Button')) "$n113Second; sent back $([bool]$n113Undone); on screen $([bool]$n113Returned); focus $(CK-Focus)"
+
 # ---- Settings > Appearance > Notices: what is off, and the way back ------------------------------------------------------------
 Open-Nav 'Settings'
 $n113Line = Wait-Ui -Name 'Turned off: notices after a title leaves Continue watching or Up next' -Contains -Seconds 10 -OffscreenToo

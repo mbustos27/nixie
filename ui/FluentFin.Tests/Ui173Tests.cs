@@ -103,7 +103,8 @@ public sealed class Ui173Tests
 				sites++;
 				var handler = lines[i][(at + ".Tick += ".Length)..].Trim();
 				string body;
-				if (handler.StartsWith("UiDispatch.Tick(", StringComparison.Ordinal))
+				if (handler.StartsWith("UiDispatch.Tick(", StringComparison.Ordinal)
+					|| handler.StartsWith("UiDispatch.WeakTick(", StringComparison.Ordinal) || handler.StartsWith("FluentFin.Services.UiDispatch.WeakTick(", StringComparison.Ordinal)) // 1.14.1: checks it too
 				{
 					continue;
 				}

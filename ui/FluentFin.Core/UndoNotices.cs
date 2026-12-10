@@ -57,6 +57,12 @@ public sealed class UndoNotices
 		/// <summary>How tall it is drawn (0 until it is measured).</summary>
 		public double Height { get; internal set; }
 
+		/// <summary>
+		/// Nixie 1.14.1 (BH-1141-m1): drawn on screen. One that isn't (Home's notice with its kind off) owns Ctrl+Z and X as the newest,
+		/// but takes no place (<see cref="BottomOf"/>) and no keyboard (<see cref="Enter"/>).
+		/// </summary>
+		public bool Drawn { get; internal set; } = true;
+
 		internal long Order { get; set; }
 	}
 
@@ -73,9 +79,10 @@ public sealed class UndoNotices
 
 	/// <summary>
 	/// <paramref name="owner"/>'s notice is on screen, with <paramref name="undo"/> (null: words only). <paramref name="notice"/> is the
-	/// notice's own object (its words, its offer): a new one is the newest; the same one shown again keeps its place.
+	/// notice's own object (its words, its offer): a new one is the newest; the same one shown again keeps its place. 1.14.1 (BH-1141-m1):
+	/// <paramref name="drawn"/> false: its Undo is the keys' (as the newest) though nothing is drawn (<see cref="Entry.Drawn"/>).
 	/// </summary>
-	public void Show(object owner, object notice, Func<Task>? undo, Func<bool>? focus)
+	public void Show(object owner, object notice, Func<Task>? undo, Func<bool>? focus, bool drawn = true)
 	{
 		lock (_lock)
 		{
@@ -89,7 +96,8 @@ public sealed class UndoNotices
 
 			entry.Order = order;
 			entry.Undo = undo;
-			entry.Focus = focus;
+			entry.Focus = drawn ? focus : null;
+			entry.Drawn = drawn;
 			_shown.Sort((a, b) => a.Order.CompareTo(b.Order));
 		}
 
@@ -140,14 +148,17 @@ public sealed class UndoNotices
 		}
 	}
 
-	/// <summary>The notices on screen, oldest first.</summary>
+	/// <summary>
+	/// The notices drawn on screen, oldest first (the gamepad hints sit above them). 1.14.1 (the review of BH-1141-m1): one not drawn
+	/// (<see cref="Entry.Drawn"/>) isn't listed, or the hints sat a notice's height higher over nothing; its Undo is still <see cref="Newest"/>'s.
+	/// </summary>
 	public IReadOnlyList<Entry> Shown
 	{
 		get
 		{
 			lock (_lock)
 			{
-				return [.. _shown];
+				return [.. _shown.Where(x => x.Drawn)];
 			}
 		}
 	}
@@ -180,7 +191,10 @@ public sealed class UndoNotices
 					return bottom;
 				}
 
-				bottom += entry.Height + Gap;
+				if (entry.Drawn) // 1.14.1 (BH-1141-m1): one not drawn takes no place
+				{
+					bottom += entry.Height + Gap;
+				}
 			}
 
 			return Base;
@@ -208,7 +222,14 @@ public sealed class UndoNotices
 	/// </summary>
 	public bool Enter(object? from)
 	{
-		if (Newest?.Focus is not { } focus)
+		Func<bool>? focus;
+		lock (_lock)
+		{
+			// 1.14.1 (BH-1141-m1): the newest one drawn (one that isn't has no Undo button to go to)
+			focus = _shown.LastOrDefault(x => x.Undo is not null && x.Drawn)?.Focus;
+		}
+
+		if (focus is null)
 		{
 			return false;
 		}

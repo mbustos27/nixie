@@ -53,28 +53,8 @@ public sealed partial class DriveInHomePage : Page
 
 		_noticeTimer = DispatcherQueue.CreateTimer();
 		_noticeTimer.IsRepeating = false;
-		_noticeTimer.Tick += (_, _) =>
-		{
-			if (App.IsClosing)
-			{
-				return; // 1.7.3 fix round (the close crash's class): nothing in the window's teardown
-			}
-
-			if (ViewModel.Notice is not { } notice)
-			{
-				return;
-			}
-
-			var held = _noticePointer || _noticeFocus;
-			if (NoticeTiming.Closes(NoticeShownFor, held))
-			{
-				ViewModel.DismissNotice(notice);
-			}
-			else
-			{
-				StartNoticeTimer(held);
-			}
-		};
+		// 1.14.1 (BH-1141-M2): the tick holds the page weakly (UiDispatch.WeakTick): a handler holding it kept every Home page alive
+		_noticeTimer.Tick += UiDispatch.WeakTick(this, "Drive-in Home's notice timer", static (page, _) => page.OnNoticeTick());
 
 		SizeChanged += (_, e) => ApplyLayout(e.NewSize.Width);
 		Loaded += (_, _) =>
@@ -106,6 +86,25 @@ public sealed partial class DriveInHomePage : Page
 			_noticeSlot.Detach();
 			Unwatch();
 		};
+	}
+
+	// the notice's time is up, unless it's held (the pointer or the keyboard on it)
+	private void OnNoticeTick()
+	{
+		if (ViewModel.Notice is not { } notice)
+		{
+			return;
+		}
+
+		var held = _noticePointer || _noticeFocus;
+		if (NoticeTiming.Closes(NoticeShownFor, held))
+		{
+			ViewModel.DismissNotice(notice);
+		}
+		else
+		{
+			StartNoticeTimer(held);
+		}
 	}
 
 	// ---- the view model's changes ------------------------------------------------------------------------------------------
@@ -331,39 +330,38 @@ public sealed partial class DriveInHomePage : Page
 		_restoreTimer?.Stop();
 		var timer = _restoreTimer = DispatcherQueue.CreateTimer();
 		timer.Interval = TimeSpan.FromMilliseconds(50);
-		timer.Tick += (t, _) =>
-		{
-			if (App.IsClosing)
-			{
-				return; // 1.7.3 fix round (the close crash's class): nothing in the window's teardown
-			}
-
-			if (XamlRoot is null)
-			{
-				t.Stop();
-				return;
-			}
-
-			if (HomePlace.Waits(PageScroller.ScrollableHeight, place.Offset, ViewModel.IsLoading, System.Diagnostics.Stopwatch.GetElapsedTime(started))) // Nixie 1.7.4: laid out too
-			{
-				return;
-			}
-
-			t.Stop();
-			FluentFin.Services.NavigationService.PlaceStep(this, PageScroller.ScrollableHeight >= place.Offset - 1 ? "rows tall enough" : "rows short"); // 1.7.5
-			PageScroller.ChangeView(null, Math.Min(place.Offset, PageScroller.ScrollableHeight), null, disableAnimation: true);
-			PageScroller.UpdateLayout();
-			// Nixie 1.4.0 (review of wip/140-fix2): Back's card takes the keyboard by the app's one arrival rule (not once the user
-			// moved while Home came back, nor out of a text box they went to)
-			if (place.Row is { } header && place.ItemId is { } id && FluentFin.Services.ArrivalFocus.WhyNot(this) is null)
-			{
-				ShelfRow.Shown.FirstOrDefault(r => r.Header == header && IsMine(r))?
-					.FocusItem(x => x is BaseItemViewModel vm && vm.Id == id, FocusState.Programmatic);
-			}
-
-			FluentFin.Services.NavigationService.PlacePutBack(this, "place"); // Nixie 1.7.5 (rule 10): Back's place, its time
-		};
+		// 1.14.1 (BH-1141-M2): the tick holds the page weakly (UiDispatch.WeakTick), as the notice timer's
+		timer.Tick += FluentFin.Services.UiDispatch.WeakTick(this, (place, started), "Drive-in Home's place for Back", static (page, s, t) => page.RestoreTick(t, s.place, s.started));
 		timer.Start();
+	}
+
+	// Back's place: put back once the rows are there (RestorePlace)
+	private void RestoreTick(Microsoft.UI.Dispatching.DispatcherQueueTimer t, HomePlace place, long started)
+	{
+		if (XamlRoot is null)
+		{
+			t.Stop();
+			return;
+		}
+
+		if (HomePlace.Waits(PageScroller.ScrollableHeight, place.Offset, ViewModel.IsLoading, System.Diagnostics.Stopwatch.GetElapsedTime(started))) // Nixie 1.7.4: laid out too
+		{
+			return;
+		}
+
+		t.Stop();
+		FluentFin.Services.NavigationService.PlaceStep(this, PageScroller.ScrollableHeight >= place.Offset - 1 ? "rows tall enough" : "rows short"); // 1.7.5
+		PageScroller.ChangeView(null, Math.Min(place.Offset, PageScroller.ScrollableHeight), null, disableAnimation: true);
+		PageScroller.UpdateLayout();
+		// Nixie 1.4.0 (review of wip/140-fix2): Back's card takes the keyboard by the app's one arrival rule (not once the user
+		// moved while Home came back, nor out of a text box they went to)
+		if (place.Row is { } header && place.ItemId is { } id && FluentFin.Services.ArrivalFocus.WhyNot(this) is null)
+		{
+			ShelfRow.Shown.FirstOrDefault(r => r.Header == header && IsMine(r))?
+				.FocusItem(x => x is BaseItemViewModel vm && vm.Id == id, FocusState.Programmatic);
+		}
+
+		FluentFin.Services.NavigationService.PlacePutBack(this, "place"); // Nixie 1.7.5 (rule 10): Back's place, its time
 	}
 
 	// ---- x:Bind helpers -------------------------------------------------------------------------------------------------
@@ -468,9 +466,9 @@ public sealed partial class DriveInHomePage : Page
 
 	private void ShowNotice(HomeNotice? notice)
 	{
-		NoticeText.Text = notice?.Message ?? "";
+		NoticeText.Text = HomeNoticeSlot.TextOf(notice); // 1.14.1 (BH-1141-m1): a silent one is neither drawn nor said
 		UndoButton.Visibility = notice?.CanUndo == true ? Visibility.Visible : Visibility.Collapsed;
-		NoticePanel.Visibility = notice is null ? Visibility.Collapsed : Visibility.Visible;
+		NoticePanel.Visibility = HomeNoticeSlot.VisibilityOf(notice);
 		_noticeSlot.Show(notice); // 1.12
 	}
 

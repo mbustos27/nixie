@@ -64,7 +64,8 @@ public static class MpvQueue
 	/// Nixie 1.14 (1.13's known issue: every Silo episode start waited for it): on a native Silo sign-in, a show's play begins reading
 	/// the show's audio as Silo keeps it now, as the play goes out. The backend asks for it (<c>get_audio_pref</c>, docs/BRIDGE.md §4)
 	/// only once the episode is read, and joins this read then, so its start waits for what's left of it, if anything. Nothing on
-	/// Jellyfin, for a film, or with the page's own pick of both tracks (the backend asks nothing then). Never throws.
+	/// Jellyfin, for a film, or with the page's own pick of both tracks (the backend asks nothing then); 1.14.1 (BH-1141-n1) nor for an
+	/// episode whose record shows one audio track or none (nor does the backend). Never throws.
 	/// </summary>
 	private static void ReadShowsAudioSoon(IJellyfinClient client, BaseItemDto item, PlaybackSelection? selection)
 	{
@@ -75,6 +76,13 @@ public static class MpvQueue
 			_ => null,
 		};
 		if (show is not { } series || selection is { AudioStreamIndex: not null, SubtitleStreamIndex: not null } || SiloAudioPrefs.Of(client) is not { } prefs)
+		{
+			return;
+		}
+
+		// 1.14.1 (BH-1141-n1): an episode known to have one audio track or none (every version of it): the backend asks nothing then, so
+		// neither does this. Not known (no streams on the page's record, a show or a season): read, as before
+		if (item.Type == BaseItemDto_Type.Episode && AudioTracksMost(item) is <= 1)
 		{
 			return;
 		}
@@ -92,6 +100,27 @@ public static class MpvQueue
 				// the backend's own ask says what went wrong, and keeps to this PC's choice
 			}
 		}
+	}
+
+	/// <summary>
+	/// Nixie 1.14.1 (BH-1141-n1): the most audio tracks any version of <paramref name="item"/> has, by its record's streams (its versions',
+	/// else its own); null when the record doesn't say (no streams, or a version without them).
+	/// </summary>
+	internal static int? AudioTracksMost(BaseItemDto item)
+	{
+		IEnumerable<List<MediaStream>?> versions = item.MediaSources is { Count: > 0 } sources ? sources.Select(x => x?.MediaStreams) : [item.MediaStreams];
+		var most = 0;
+		foreach (var streams in versions)
+		{
+			if (streams is not { Count: > 0 })
+			{
+				return null;
+			}
+
+			most = Math.Max(most, streams.Count(x => x?.Type == MediaStream_Type.Audio));
+		}
+
+		return most;
 	}
 
 	/// <summary>Nixie 1.13 (start): the series' episodes with an id, in play order; null when they couldn't be read. Never throws.</summary>

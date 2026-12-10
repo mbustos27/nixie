@@ -5,7 +5,7 @@
         Id       = 'home113'
         Class    = 4
         Owner    = 'home113'
-        What     = 'Home shows one New films row (Movies and Documentaries) and one New shows row (Shows and Anime), no New in row of a film or show library, each drawn once and apart; the best Made by Nixie row made from what the user watched, when there is one, right under the resume rows and above New films, the hero saying why its first slide is there; New films'' See all by the keyboard (Enter) opens every new film (more than the row''s 20, also on a visit that read nothing again) asking nothing more, and the Back key is Home again'
+        What     = 'Home shows one New films row (Movies and Documentaries) and one New shows row (Shows and Anime), no New in row of a film or show library, each drawn once and apart; the best Made by Nixie row made from what the user watched, when there is one, right under the resume rows and above New films, the hero saying why its first slide is there; New films'' See all by the keyboard (Enter) opens every new film (more than the row''s 20, also on a visit that read nothing again), the row not asked again and the rest read newest first (1.14.1, BH-1141-m2), and the Back key is Home again'
         Kind     = 'then'
         Then     = 'tools\gate\checks\4-home113.ps1'
         Steps    = 'wait:1'
@@ -22,7 +22,7 @@
         Id       = 'home113-pad'
         Class    = 4
         Owner    = 'home113'
-        What     = 'New films'' See all by the gamepad (A) opens every new film, asking nothing more, and B is Home again with New films there, nothing else opened'
+        What     = 'New films'' See all by the gamepad (A) opens every new film, the row not asked again and the rest read newest first (1.14.1, BH-1141-m2), and B is Home again with New films there, nothing else opened'
         Kind     = 'then'
         Then     = 'tools\gate\checks\4-home113.ps1'
         Steps    = 'wait:1'

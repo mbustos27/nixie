@@ -109,11 +109,18 @@ internal sealed class HomeNoticeSlot
 			return;
 		}
 
+		// 1.14.1 (BH-1141-m1): a silent one (its kind off) is not drawn, but its Undo is still Ctrl+Z's and X's
 		UndoNotices.Shared.Show(this, notice, notice.CanUndo ? _undoAction : null,
-			notice.CanUndo ? () => _undo.Visibility == Visibility.Visible && _undo.Focus(FocusState.Keyboard) : null);
+			notice.CanUndo ? () => _undo.Visibility == Visibility.Visible && _undo.Focus(FocusState.Keyboard) : null, drawn: !notice.Silent);
 		UndoNotices.Shared.Measured(this, _panel.ActualHeight);
 		Place();
 	}
+
+	/// <summary>Nixie 1.14.1 (BH-1141-m1): whether a page draws <paramref name="notice"/>: not when there is none, nor a silent one (its kind off).</summary>
+	public static Visibility VisibilityOf(HomeNotice? notice) => notice is null or { Silent: true } ? Visibility.Collapsed : Visibility.Visible;
+
+	/// <summary>Nixie 1.14.1 (BH-1141-m1): the words a page shows (and Narrator reads: the text is a live region); none for a silent one.</summary>
+	public static string TextOf(HomeNotice? notice) => notice is null or { Silent: true } ? "" : notice.Message;
 
 	private void OnChanged() => _panel.DispatcherQueue.TryEnqueue(Place);
 

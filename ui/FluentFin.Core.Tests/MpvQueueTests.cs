@@ -283,6 +283,44 @@ public sealed class MpvQueueTests
 		Assert.Equal(read ? 1 : 0, asked.Count); // once
 	}
 
+	/// <summary>
+	/// Nixie 1.14.1 (BH-1141-n1): the backend asks nothing for an episode with one audio track or none (test_track_choices), so the read
+	/// begun beside the play isn't either, when the page's record shows it; any version with more, or a record that doesn't say: read.
+	/// </summary>
+	[Theory]
+	[InlineData("one track", false)]
+	[InlineData("none", false)]
+	[InlineData("two tracks", true)]
+	[InlineData("versions of one and two", true)]
+	[InlineData("versions of one each", false)]
+	[InlineData("a version that doesn't say", true)]
+	[InlineData("no streams said", true)]
+	public async Task OnSilo_AnEpisodeWithOneAudioTrack_BeginsNoAudioRead(string streams, bool read)
+	{
+		var asked = new List<Guid>();
+		_client.As<ISiloAudioPrefs>().Setup(x => x.GetAudioPrefAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+			.Callback((Guid series, CancellationToken _) => asked.Add(series)).ReturnsAsync((true, (SiloAudioPref?)null));
+		ServeItem(1);
+		ServeEpisodes();
+		static MediaStream Video() => new() { Type = MediaStream_Type.Video, Index = 0 };
+		static MediaStream Audio(int index) => new() { Type = MediaStream_Type.Audio, Index = index };
+		static MediaSourceInfo Version(params MediaStream[] of) => new() { MediaStreams = [.. of] };
+		var episode = PageEpisode(1);
+		switch (streams)
+		{
+			case "one track": episode.MediaStreams = [Video(), Audio(1)]; break;
+			case "none": episode.MediaStreams = [Video()]; break;
+			case "two tracks": episode.MediaStreams = [Video(), Audio(1), Audio(2)]; break;
+			case "versions of one and two": episode.MediaSources = [Version(Video(), Audio(1)), Version(Video(), Audio(1), Audio(2))]; break;
+			case "versions of one each": episode.MediaSources = [Version(Video(), Audio(1)), Version(Video(), Audio(1))]; break;
+			case "a version that doesn't say": episode.MediaSources = [Version(Video(), Audio(1)), new MediaSourceInfo()]; break;
+		}
+
+		Assert.NotNull(await MpvQueue.StartAsync(_client.Object, episode, null).WaitAsync(TimeSpan.FromSeconds(5)));
+
+		Assert.Equal(read ? [_seriesId] : [], asked);
+	}
+
 	public static TheoryData<string> RestFailures =>["no answer", "a failure", "not in the list", "no episodes"];
 
 	[Theory]

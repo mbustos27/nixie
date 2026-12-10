@@ -157,6 +157,42 @@ public sealed class SeeAll113Tests : IAsyncLifetime
 		Assert.Contains(_log.Entries, x => x.Message.Contains("See all of Continue watching: 1000 items in 10 pages"));
 	}
 
+	/// <summary>
+	/// Nixie 1.14.1 (BH-1141-m2): New films' and New shows' See all reads a library's titles newest first in pages (Latest, the row's, has
+	/// none and stops at 16): films by when each was added, shows by their newest episode's, the row's fields, watched ones left out as Latest
+	/// leaves them out (the account's "hide played in latest", on unless turned off).
+	/// </summary>
+	[Fact]
+	public async Task NewFilmsAndShows_SeeAll_ReadsALibrarysNewestInPages_AsTheRowOrdersThem()
+	{
+		_server.RespondWith("/Items", x => Paged(x, 250, "New"));
+		await SignIn();
+		var movies = new BaseItemDto { Id = Guid.NewGuid(), Name = "Movies", CollectionType = BaseItemDto_CollectionType.Movies };
+		var shows = new BaseItemDto { Id = Guid.NewGuid(), Name = "Shows", CollectionType = BaseItemDto_CollectionType.Tvshows };
+
+		var films = await _client.GetNewestAll(movies);
+
+		Assert.Equal(250, films!.Count);
+		var pages = Asked("/Items");
+		Assert.Equal(["0", "100", "200"], pages.Select(x => x.Query["startIndex"]));
+		Assert.All(pages, x =>
+		{
+			Assert.Equal(movies.Id.Value.ToString("N"), Guid.Parse(x.Query["parentId"]!).ToString("N"));
+			Assert.Equal("Movie", x.Query["includeItemTypes"]);
+			Assert.Equal("DateCreated,SortName", x.Query["sortBy"]);
+			Assert.Equal("Descending,Ascending", x.Query["sortOrder"]);
+			Assert.Equal("true", x.Query["recursive"], ignoreCase: true);
+			Assert.Equal("false", x.Query["isPlayed"], ignoreCase: true);
+			Assert.Contains("DateLastMediaAdded", x.Query["fields"]);
+		});
+		Assert.Contains(_log.Entries, x => x.Message.Contains("See all of New films: 250 items in 3 pages"));
+
+		await _client.GetNewestAll(shows);
+		var showPages = Asked("/Items").Skip(3).ToList();
+		Assert.All(showPages, x => Assert.Equal("Series", x.Query["includeItemTypes"]));
+		Assert.All(showPages, x => Assert.Equal("DateLastContentAdded,SortName", x.Query["sortBy"]));
+	}
+
 	// ---- Home's requests: the row at once, then the rest under the row's rules -------------------------------------------------------
 
 	private static readonly DateTimeOffset Played = ManualClock.Start.AddDays(-1);
