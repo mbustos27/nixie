@@ -246,8 +246,11 @@ public sealed partial class EditorialHomePage : Page
 		}
 
 		var nextUp = !_heroIsResume && (_heroInContinue || ViewModel.NextUpItems.Any(x => x.Dto.Id == dto.Id));
-		TonightText.Text = _heroIsResume ? "TONIGHT" : nextUp ? "UP NEXT" : "NEW";
-		HeroKicker.Text = EditorialHome.Kicker(dto, _heroIsResume, nextUp).ToUpperInvariant();
+		// 1.13 (D1): Home's top pick (the hero tile when nothing is to resume) says why: "FOR YOU", "MADE BY NIXIE · MORE LIKE HEAT"
+		var pick = _heroInContinue ? null : ViewModel.Hero.FirstOrDefault(x => x.IsPick && x.Dto.Id == dto.Id);
+		TonightText.Text = _heroIsResume ? "TONIGHT" : nextUp ? "UP NEXT" : pick is not null ? "FOR YOU" : "NEW";
+		HeroKicker.Text = (pick is not null ? HeroSlides.PickLine(pick.Reason!) : EditorialHome.Kicker(dto, _heroIsResume, nextUp)).ToUpperInvariant();
+		Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(HeroKicker, pick is not null ? HeroSlides.PickLine(pick.Reason!) : "");
 		HeroTitle.Text = EditorialCards.Title(dto);
 		HeroMetaRun.Text = dto.Type == BaseItemDto_Type.Episode
 			? string.Join(" · ", new[] { ItemLabels.EpisodeTitle(dto), EditorialHome.HeroMeta(new BaseItemDto { OfficialRating = dto.OfficialRating, RunTimeTicks = dto.RunTimeTicks }) }.Where(x => x.Length > 0))
@@ -556,13 +559,7 @@ public sealed partial class EditorialHomePage : Page
 	private void UpNextSeeAll_Click(object sender, RoutedEventArgs e) =>
 		App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<ItemGridViewModel>(new ItemGridRequest("Up next", [.. ViewModel.ContinueItems, .. ViewModel.NextUpItems]));
 
-	private void RecentSeeAll(object sender, EventArgs e)
-	{
-		if (sender is EditorialShelf { Tag: { } library })
-		{
-			App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<LibraryViewModel>(library);
-		}
-	}
+	private void RecentSeeAll(object sender, EventArgs e) => FluentFin.Views.HomePage.OpenRecentSeeAll(ViewModel, sender); // 1.13 (D1): New films and New shows too
 
 	// 1.12 (Silo extras, B6): the watchlist row's See all: every title of it read, as a grid
 	private void WatchlistSeeAll(object sender, EventArgs e) =>

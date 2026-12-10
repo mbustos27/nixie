@@ -338,6 +338,27 @@ public partial class SettingsViewModel(ISettings settings, IMpvBackend mpvBacken
 		}
 	}
 
+	/// <summary>
+	/// 1.13 (D1): Kept on this PC: the switch over <see cref="SettingKeys.HomeNewInEachLibrary"/>. Off: Home's "New films" and "New shows";
+	/// on: a "New in" row for each library. Home follows it on its next visit (the saved page is marked stale, as above).
+	/// </summary>
+	public bool NewInEachLibrary
+	{
+		get => settings.HomeNewInEachLibrary;
+		set
+		{
+			if (settings.HomeNewInEachLibrary != value)
+			{
+				settings.HomeNewInEachLibrary = value;
+				homeCache?.MarkStale();
+				OnPropertyChanged();
+			}
+		}
+	}
+
+	/// <summary>1.13 (D1): the switch's words (Settings, under Home's other switches).</summary>
+	public const string NewInEachLibraryText = "Home shows one New films and one New shows row. Turn this on for a row of the newest in each library instead. Only on this PC.";
+
 	/// <summary>Kept on this PC: Home's N and C keys (the switch over <see cref="SettingKeys.HomeLetterKeysOff"/>); at once.</summary>
 	public bool HomeLetterKeys
 	{

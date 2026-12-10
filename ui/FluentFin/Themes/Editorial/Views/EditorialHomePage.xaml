@@ -397,6 +397,30 @@
                     Margin="0,16,0,0"
                     Visibility="Collapsed" />
 
+                <!--  1.13 (D1): the lead shelf, the first Made by Nixie row when it's made from what you watched, right after the hero and Up next  -->
+                <ItemsControl x:Name="LeadNixieShelves" IsTabStop="False" ItemsSource="{x:Bind ViewModel.LeadNixieRows}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:NixieHomeRowViewModel">
+                            <!--  1.8 (P1-4): the caption beside the title: "Made by Nixie", the reason line and the award badges  -->
+                            <Grid Margin="0,22,0,0">
+                                <ec:EditorialShelf
+                                    Caption="{x:Bind sc:NixieTileWords.RowSubtitle(Kicker, Collection), Mode=OneWay}"
+                                    HasSeeAll="True"
+                                    IsNarrow="{Binding ElementName=Page, Path=IsNarrow}"
+                                    ItemsSource="{x:Bind Items, Mode=OneWay}"
+                                    SeeAll="NixieSeeAll"
+                                    Tag="{x:Bind}"
+                                    Title="{x:Bind Title, Mode=OneWay}" />
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <StackPanel />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                </ItemsControl>
+
                 <!--  the genre strip: big type; the lit genre picks the shelf below  -->
                 <Grid
                     x:Name="GenreBar"
@@ -502,7 +526,7 @@
                 </ItemsControl>
 
                 <!--  1.6 collections: the Made by Nixie rows, after "New in ...", "Made by Nixie" as their caption  -->
-                <ItemsControl x:Name="NixieShelves" IsTabStop="False" ItemsSource="{x:Bind ViewModel.NixieRows}">
+                <ItemsControl x:Name="NixieShelves" IsTabStop="False" ItemsSource="{x:Bind ViewModel.LaterNixieRows}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="vm:NixieHomeRowViewModel">
                             <!--  1.8 (P1-4): the caption beside the title: "Made by Nixie", the reason line and the award badges  -->

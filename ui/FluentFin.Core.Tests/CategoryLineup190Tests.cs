@@ -620,6 +620,39 @@ public sealed class CategoryLineup190Tests
 		Assert.Equal(2, CategoriesIn(with).Count);
 	}
 
+	// 1.13 (D1, reversing "Home unchanged" above when the user's history points at a category): a category lifted to 1.5 or more by what
+	// the user watched takes a place of Home's rows as any row of the lineup does; the week's explore pick (nothing watched points at
+	// it) never does, and with no history no category is on Home
+	[Fact]
+	public void Home_ShowsACategoryWhatTheUserWatchedLifts_InItsBudget_NeverTheExplorePick()
+	{
+		var shelf = new Shelf();
+		shelf.Library.AddRange(Titles("Show filler", 200, IndexKind.Series));
+		shelf.Add("binge-a", family: "sitcom", kind: IndexKind.Series);
+		for (var i = 0; i < 6; i++)
+		{
+			shelf.Add($"films-{i}", family: $"film-{i}");
+		}
+
+		var plays = new Dictionary<Guid, SeriesPlays> { [shelf.TitlesOf["binge-a"][0].Id] = new(40, Wednesday.AddDays(-1)) };
+		var data = shelf.Data(plays);
+		Assert.True(data.Taste.LiftOf(shelf.TitlesOf["binge-a"].Select(x => x.Id), IndexKind.Series, data.Shows) >= CollectionLineup.LiftShown);
+
+		var lineup = shelf.Assemble(plays: plays);
+
+		Assert.Contains("micro:binge-a", lineup.LiftedCategories);
+		Assert.NotNull(lineup.Explore);
+		Assert.DoesNotContain(lineup.Explore!, lineup.LiftedCategories);
+		var home = Ids(lineup.ForHome(CollectionLineup.HomeMost));
+		Assert.Equal(["micro:binge-a"], home);
+		Assert.DoesNotContain(lineup.Explore!, home);
+		Assert.Empty(lineup.ForHome(CollectionLineup.HomeMost, x => x.Kind != SmartCollectionKind.MicroGenre)); // Categories off: none
+
+		var none = shelf.Assemble();
+		Assert.Empty(none.LiftedCategories);
+		Assert.DoesNotContain(none.ForHome(CollectionLineup.HomeMost), x => x.Kind == SmartCollectionKind.MicroGenre);
+	}
+
 	[Fact]
 	public void ACategory_IsTheSameCollectionInThisWeekInTheRowAndInSeeAll_ItsTitlesInTheBuildersOrder()
 	{

@@ -85,7 +85,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 	private void RefreshHero()
 	{
 		var slides = HeroSlides.Pick(ContinueItems.Select(x => x.Dto), RecentItems.Where(r => !r.IsLoading).Select(r => (IReadOnlyList<BaseItemDto>)[.. r.Items.Select(i => i.Dto)]),
-			NextUpItems.Select(x => x.Dto));
+			NextUpItems.Select(x => x.Dto), TopPick()); // 1.13 (D1): Home's top pick first, with its reason
 		if (!Hero.SequenceEqual(slides, HeroSlideComparer.Instance))
 		{
 			Hero = slides;
@@ -97,7 +97,8 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		public static readonly HeroSlideComparer Instance = new();
 
 		public bool Equals(HeroSlide? a, HeroSlide? b) =>
-			a is not null && b is not null && a.Dto.Id == b.Dto.Id && a.IsResume == b.IsResume && a.BackdropTag == b.BackdropTag && a.LogoTag == b.LogoTag;
+			a is not null && b is not null && a.Dto.Id == b.Dto.Id && a.IsResume == b.IsResume && a.BackdropTag == b.BackdropTag && a.LogoTag == b.LogoTag
+			&& a.Reason == b.Reason; // 1.13 (D1): the top pick's reason
 
 		public int GetHashCode(HeroSlide slide) => HashCode.Combine(slide.Dto.Id, slide.BackdropTag);
 	}
@@ -250,9 +251,11 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		IsContinueLoading = false;
 		SetNextUpItems(snapshot.NextUpItems);
 		IsNextUpLoading = false;
-		foreach (var row in snapshot.Rows)
+		foreach (var row in NewRowsOf(snapshot.Rows, NewInEachLibrary)) // 1.13 (D1): a 1.12 page's rows merged at once
 		{
-			RecentItems.Add(new NamedQueryResult(row.Library) { Items = [.. row.Items.Select(BaseItemViewModel.FromDto)], IsLoading = false });
+			RecentItems.Add(HomeNewRows.KindOf(row.Library) is null
+				? new NamedQueryResult(row.Library) { Items = [.. row.Items.Select(BaseItemViewModel.FromDto)], IsLoading = false }
+				: new NamedQueryResult(row.Library) { Items = [.. row.Items.Take(HomeNewRows.MergedLength).Select(BaseItemViewModel.FromDto)], AllItems = row.Items, IsLoading = false }); // 1.13 (D1): a merged row saved with every card it read (See all)
 		}
 		_emptyLibraries.UnionWith(snapshot.EmptyLibraries);
 		ShowNixieRows(snapshot.NixieRows); // 1.6 collections
@@ -260,10 +263,17 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		RefreshHero();
 	}
 
+	/// <summary>
+	/// 1.13 (D1): the cards a row's saved page keeps: a merged row's every card read (it shows its first <see cref="HomeNewRows.MergedLength"/>,
+	/// and See all opens them all on a visit that doesn't read the row again), else the row's.
+	/// </summary>
+	internal static List<BaseItemDto> SavedCards(NamedQueryResult row) =>
+		row.IsMerged && row.AllItems is { Count: > 0 } all && all.Count >= row.Items.Count ? [.. all] : [.. row.Items.Select(i => i.Dto)];
+
 	/// <summary>What the page shows, or null when it shows nothing (a page that failed to load is not kept).</summary>
 	private HomeSnapshot? Snapshot()
 	{
-		var rows = RecentItems.Where(x => !x.IsLoading && x.Items.Count > 0).Select(x => new HomeSnapshotRow(x.Library, [.. x.Items.Select(i => i.Dto)])).ToList();
+		var rows = RecentItems.Where(x => !x.IsLoading && x.Items.Count > 0).Select(x => new HomeSnapshotRow(x.Library, SavedCards(x))).ToList();
 		return _continueAnswer.Count + _nextUpAnswer.Count + rows.Count == 0
 			? null
 			: new HomeSnapshot([.. _continueAnswer], [.. _nextUpAnswer], rows, [.. _emptyLibraries]) { NixieRows = NixieSnapshot(), WatchlistItems = [.. WatchlistItems.Select(x => x.Dto)] }; // 1.6 collections; 1.12 (B6)
@@ -489,8 +499,18 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 			return; // the views could not be read: the cached rows stay (1.8.1: or a newer refresh is on its way)
 		}
 
-		var rows = views.Select(view => RecentItems.FirstOrDefault(x => x.Library.Id == view.Id && x.Library.Name == view.Name)
-			?? (view.Id is { } id && _emptyLibraries.Contains(id) ? null : new NamedQueryResult(view))).ToList();
+		// 1.13 (D1): "New films" and "New shows" (or, with Settings' switch, a row for each library), with the libraries of each
+		var specs = HomeNewRows.Of(views, NewInEachLibrary);
+		var rows = specs.Select(spec => RecentItems.FirstOrDefault(x => x.Library.Id == spec.Key.Id && x.Library.Name == spec.Key.Name)
+			?? (spec.Key.Id is { } id && _emptyLibraries.Contains(id) ? null : new NamedQueryResult(spec.Key))).ToList();
+		foreach (var (spec, row) in specs.Zip(rows))
+		{
+			if (row is not null)
+			{
+				row.Libraries = spec.Libraries;
+			}
+		}
+
 		var shown = rows.OfType<NamedQueryResult>().ToList();
 		if (!shown.SequenceEqual(RecentItems))
 		{
@@ -501,20 +521,22 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 			}
 		}
 
-		await Task.WhenAll(views.Zip(rows).Select(x => x.Second is { } row ? UpdateRecentRow(row, newest) : UpdateHiddenRow(x.First, views, newest)));
+		await Task.WhenAll(specs.Zip(rows).Select(x => x.Second is { } row ? UpdateRecentRow(row, newest) : UpdateHiddenRow(x.First, specs, newest)));
 	}
 
-	private async Task UpdateHiddenRow(BaseItemDto library, List<BaseItemDto> views, Func<bool>? newest = null)
+	private async Task UpdateHiddenRow(HomeNewRow spec, IReadOnlyList<HomeNewRow> specs, Func<bool>? newest = null)
 	{
-		if (await JellyfinClient.GetLatestItems(library) is not { Count: > 0 } items || newest?.Invoke() == false)
+		var row = new NamedQueryResult(spec.Key) { Libraries = spec.Libraries }; // 1.13 (D1): a row's libraries, one or a kind's
+		if (await LatestOf(row) is not { Count: > 0 } items || newest?.Invoke() == false)
 		{
 			return; // still nothing recent (or the request failed; 1.8.1: or a newer refresh is on its way)
 		}
 
-		_emptyLibraries.Remove(library.Id!.Value);
-		var position = views.IndexOf(library);
-		RecentItems.Insert(RecentItems.Count(x => views.FindIndex(v => v.Id == x.Library.Id) < position),
-			new NamedQueryResult(library) { Items = [.. items.Select(BaseItemViewModel.FromDto)], IsLoading = false });
+		_emptyLibraries.Remove(spec.Key.Id!.Value);
+		var position = specs.ToList().FindIndex(x => x.Key.Id == spec.Key.Id);
+		row.Items = [.. items.Select(BaseItemViewModel.FromDto)];
+		row.IsLoading = false;
+		RecentItems.Insert(RecentItems.Count(x => specs.ToList().FindIndex(v => v.Key.Id == x.Library.Id) < position), row);
 		RefreshHero();
 	}
 
@@ -523,7 +545,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		var changes = row.Changes;
 		try
 		{
-			var items = await JellyfinClient.GetLatestItems(row.Library);
+			var items = await LatestOf(row); // 1.13 (D1): a merged row's libraries together
 
 			if (items is null && !row.IsLoading && !row.IsFailed)
 			{
@@ -1006,8 +1028,22 @@ public partial class NamedQueryResult(BaseItemDto library) : ObservableObject
 {
 	public BaseItemDto Library { get; } = library;
 
-	/// <summary>Seaglass 1.1.4 (UX review, fix 9): the row's title, "New in Movies" (it was "Recently Added In Movies").</summary>
-	public string Title => HomeRowTitles.NewIn(CollectionNames.DisplayLibrary(Library.Name)); // 1.6 collections: a tidy library name
+	/// <summary>Seaglass 1.1.4 (UX review, fix 9): the row's title, "New in Movies" (it was "Recently Added In Movies"). 1.13 (D1): "New films", "New shows".</summary>
+	public string Title => HomeNewRows.KindOf(Library) is { } merged ? HomeNewRows.TitleOf(merged) : HomeRowTitles.NewIn(CollectionNames.DisplayLibrary(Library.Name)); // 1.6 collections: a tidy library name
+
+	// 1.13 (D1)
+	/// <summary>1.13 (D1): "New films" or "New shows": every library of its kind, merged (<see cref="HomeNewRows"/>).</summary>
+	public bool IsMerged => HomeNewRows.KindOf(Library) is not null;
+
+	/// <summary>
+	/// 1.13 (D1): the libraries the row is read from: its own library, or a merged row's (set by Home from the views; none yet for a merged
+	/// row shown from the saved page before the views were read: <see cref="HomeViewModel.LibrariesOf"/>).
+	/// </summary>
+	public IReadOnlyList<BaseItemDto> Libraries { get; set; } = HomeNewRows.KindOf(library) is null ? [library] : [];
+
+	/// <summary>1.13 (D1): every card the row's last read gave (a merged row shows its first <see cref="HomeNewRows.MergedLength"/>; See all, these).</summary>
+	public IReadOnlyList<BaseItemDto>? AllItems { get; set; }
+	// end 1.13 (D1)
 
 	[ObservableProperty]
 	public partial ObservableCollection<BaseItemViewModel> Items { get; set; } = [];

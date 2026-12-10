@@ -239,6 +239,12 @@ public sealed class Lineup
 	// end 1.9
 
 	/// <summary>
+	/// 1.13 (D1): the categories past the gates that what the user watched lifts to <see cref="CollectionLineup.LiftShown"/> or more (ids):
+	/// those Home may show (<see cref="ForHome"/>). Empty with no history (every lift is 1).
+	/// </summary>
+	public IReadOnlySet<string> LiftedCategories { get; init; } = new HashSet<string>(StringComparer.Ordinal);
+
+	/// <summary>
 	/// 1.9 (Phase 3, R1; the critical review's option 5): the Collections page's More like row: one a title played in the last 30
 	/// days (<see cref="Anchors.AnchorData.Lately"/>), the newest first, ids; none whose first posters a category of the row (or a
 	/// newer More like) already opens on. Empty: the row as made.
@@ -258,11 +264,15 @@ public sealed class Lineup
 	/// 1.9 (the review's item 5; the plan: "Home: unchanged"): nor a category: with no personal pick, the Category slot's prior
 	/// (0.70) put one where 1.8.1 had a theme (0.68).
 	/// </summary>
+	/// 1.13 (D1, reversing 1.9's "Home unchanged"): a category is one of them when what the user watched lifts it to
+	/// <see cref="CollectionLineup.LiftShown"/> or more (<see cref="LiftedCategories"/>): "for you", never the week's explore pick nor a
+	/// filler. It takes a place of Home's budget, as any other row of the lineup; a taste cluster still never does.
 	/// <param name="shown">Whether Settings lets a collection on Home (its kind on, its row on).</param>
 	public IReadOnlyList<SmartCollection> ForHome(int rows, Func<SmartCollection, bool>? shown = null)
 	{
 		rows = Math.Clamp(rows, 0, CollectionLineup.HomeMost);
-		var open = Picks.Where(x => x.Slot is not (LineupSlot.Unfinished or LineupSlot.Category or LineupSlot.Cluster) && (shown?.Invoke(x.Collection) ?? true)).ToList(); // 1.10 (silo, B2): nor a cluster
+		var open = Picks.Where(x => x.Slot is not (LineupSlot.Unfinished or LineupSlot.Cluster) && (x.Slot != LineupSlot.Category || LiftedCategories.Contains(x.Collection.Id)) // 1.13 (D1)
+			&& (shown?.Invoke(x.Collection) ?? true)).ToList(); // 1.10 (silo, B2): nor a cluster
 		var home = new List<LineupPick>();
 		if (open.FirstOrDefault(x => CollectionLineup.IsPersonal(x.Slot)) is { } personal)
 		{
@@ -1041,6 +1051,7 @@ public static class CollectionLineup
 			Explore = categories.Explore,
 			CategoryCounts = categories.Counts,
 			CategoryRanking = categories.Ranking, // 1.9: See all's "For you"
+			LiftedCategories = categories.Lifted, // 1.13 (D1): those Home may show
 			CarriedCategories = categories.Carried, // 1.9 (the Phase 3 review's Major)
 			Clusters = [.. clusters.Order.Select(x => x.Collection.Id)], // 1.10 (silo, B2)
 			ClusterCounts = clusters.Counts,
@@ -1195,6 +1206,9 @@ public static class CollectionLineup
 
 		/// <summary>1.9 (the Phase 3 review's Major): the row's categories carried over (<see cref="Lineup.CarriedCategories"/>).</summary>
 		public IReadOnlyList<string> Carried { get; init; } = [];
+
+		/// <summary>1.13 (D1): those lifted to <see cref="LiftShown"/> or more (<see cref="Lineup.LiftedCategories"/>).</summary>
+		public IReadOnlySet<string> Lifted { get; init; } = new HashSet<string>(StringComparer.Ordinal);
 	}
 
 	// a category as the week's choice reads it: its family, how far the user's evidence lifts it, its order and its explore order;
@@ -1435,6 +1449,7 @@ public static class CollectionLineup
 		})
 		{
 			Carried = [.. order.Take(CategoryRow).Where(x => carried.Contains(x.Id)).Select(x => x.Id)],
+			Lifted = lifted.Select(x => x.Id).ToHashSet(StringComparer.Ordinal), // 1.13 (D1)
 			Ranking = lifted.Count == 0 ? [] : [.. lifted.Concat(ranked.Where(x => x.Id == explore && x.Lift < LiftShown))
 				.OrderByDescending(x => Math.Sqrt(Math.Clamp(x.Lift, 1 / LiftMost, LiftMost)) * x.Quality).ThenByDescending(x => x.Lift).ThenBy(x => x.Id, StringComparer.Ordinal).Select(x => x.Id)],
 		};

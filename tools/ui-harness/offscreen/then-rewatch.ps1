@@ -79,7 +79,7 @@ function Rw-Seen([switch]$Scroll) {
     $series = $fixture.series.name
     $out = New-Object System.Collections.ArrayList
     $seen = @{}
-    $rows = @([OffscreenUi]::Where($script:hwnd, $script:ui.Id, $listCond) | Where-Object { $_.Cached.Name -notlike 'New in*' })
+    $rows = @([OffscreenUi]::Where($script:hwnd, $script:ui.Id, $listCond) | Where-Object { $_.Cached.Name -notlike 'New in*' -and $_.Cached.Name -notlike 'New films*' -and $_.Cached.Name -notlike 'New shows*' }) # 1.13 (D1)
     $read = {
         foreach ($l in $rows) {
             try { foreach ($e in $l.FindAll([System.Windows.Automation.TreeScope]::Descendants, $inRow)) { $n = $e.Current.Name; if ($n -and $n.Contains($series) -and -not $seen.ContainsKey($n)) { $seen[$n] = 1; [void]$out.Add([pscustomobject]@{ Name = $n; Where = $l.Cached.Name }) } } } catch {}

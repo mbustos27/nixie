@@ -81,7 +81,7 @@ public partial class JellyfinClient
 				query.UserId = UserId;
 				query.Limit = 16;
 				// Seaglass: the hero also features the latest items: their overview and logo
-				query.Fields = [ItemFields.Overview];
+				query.Fields = [ItemFields.Overview, ItemFields.DateCreated]; // 1.13 (D1): when each was added (New films and New shows merge by it)
 				query.ImageTypeLimit = 1;
 				query.EnableImageTypes = [ImageType.Primary, ImageType.Backdrop, ImageType.Thumb, ImageType.Logo];
 				query.ParentId = library.Id;

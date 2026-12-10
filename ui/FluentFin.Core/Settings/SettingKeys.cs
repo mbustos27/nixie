@@ -96,6 +96,12 @@ public static class SettingKeys
 	// END 1.5 fixes
 
 	/// <summary>
+	/// 1.13 (D1): Settings' "A New in row for each library". Off by default: Home shows one "New films" and one "New shows" row, each
+	/// of every film or show library's newest; on, Home shows a "New in &lt;library&gt;" row for each library as before 1.13. Kept on this PC.
+	/// </summary>
+	public static Key<bool> HomeNewInEachLibrary { get; } = new Key<bool>("HomeNewInEachLibrary", false);
+
+	/// <summary>
 	/// devlogs (2026-12-06): Settings &gt; About, "Detailed logs": a fuller log on this PC (Debug lines, where each came from, the
 	/// player's own at DEBUG). Off by default; <c>NIXIE_LOG_LEVEL</c> overrides it (<see cref="NixieLogLevel.For"/>). Read at the
 	/// start before the settings service exists (<see cref="NixieLogLevel.ReadSwitch"/>).

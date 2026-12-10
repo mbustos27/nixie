@@ -579,6 +579,22 @@ function Step-SignIn([bool]$Capture, [switch]$OnSignInPage) {
     $script:page = 'home'
 }
 
+# Nixie 1.13 (D1): Home's "New" rows for these libraries (the fixture's names, in its order): one "New films" for the film
+# libraries and one "New shows" for the show libraries, where the first of each is; a library of another kind keeps "New in
+# <library>". With Settings' "A New in row for each library" seeded on (-Setting HomeNewInEachLibrary=true), a row each, as before.
+function Get-HomeNewRows([string[]]$Views) {
+    $each = $false
+    try { $each = (Get-Content -LiteralPath (Join-Path $DataDir 'LocalSettings.json') -Raw -Encoding utf8 | ConvertFrom-Json).HomeNewInEachLibrary -eq $true } catch { }
+    $kinds = $fixture.view_kinds
+    $rows = [System.Collections.Generic.List[string]]::new()
+    foreach ($v in $Views) {
+        $kind = if ($kinds -and -not $each) { $kinds.$v } else { $null }
+        $title = switch ($kind) { 'movies' { 'New films' } 'tvshows' { 'New shows' } default { "New in $v" } }
+        if (-not $rows.Contains($title)) { $rows.Add($title) }
+    }
+    , $rows.ToArray()
+}
+
 function Step-Home {
     if ($script:page -ne 'home') { Open-Nav 'Home'; $script:page = 'home' }
     $since = $script:signedInAt
@@ -587,7 +603,7 @@ function Step-Home {
     # Nixie 1.3.0: a row counts under any of its names in the layout themes (Drive-in's sign says "Coming up", Cinematic's
     # and Editorial's list "Up next", which Editorial also gives Continue Watching's items)
     $groups = @(, @('Continue Watching', 'Continue watching', 'Up next', 'UP NEXT')) + @(, @('Next Up', 'Coming up', 'Coming Up', 'COMING UP', 'Up next', 'UP NEXT')) +
-        @($views | ForEach-Object { , @("New in $_") })   # Seaglass 1.1.4: the rows are "New in <library>"
+        @(Get-HomeNewRows $views | ForEach-Object { , @($_) })   # Seaglass 1.1.4: the rows are "New in <library>"; 1.13: "New films", "New shows"
     $headers = @($groups | ForEach-Object { $_[0] })
     $names = [string[]]@($groups | ForEach-Object { $_ } | Select-Object -Unique)
     # progressive home: the headers show at once with placeholder cards (Shimmer) that turn into cards

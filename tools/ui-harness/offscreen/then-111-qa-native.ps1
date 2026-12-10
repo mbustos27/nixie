@@ -47,7 +47,7 @@ function Qn-Pick($Items) {
 }
 
 # 1. Home
-$qnRow = Wait-Until { foreach ($n in @('New in', 'Continue Watching', 'Continue watching', 'Next up', 'Up next')) { $c = Find-Ui -Name $n -Contains; if ($c) { return $c } } } -Seconds 30 -PollMs 300
+$qnRow = Wait-Until { foreach ($n in @('New in', 'New films', 'New shows', 'Continue Watching', 'Continue watching', 'Next up', 'Up next')) { $c = Find-Ui -Name $n -Contains; if ($c) { return $c } } } -Seconds 30 -PollMs 300
 Check 'qa-native: Home shows its rows' ([bool]$qnRow) $(if ($qnRow) { $qnRow.Current.Name } else { 'none' })
 Shot 'qa-native-home'
 
@@ -105,6 +105,6 @@ Check 'qa-native [restart]: Home opens signed in, no page asks' ([bool]$qnShell 
 if ($qnShell) { $script:navPane = $qnShell; $script:page = 'home' }
 $qnKept = Wait-Until { $l = @(Qn-Lines '\[silo\] the native session is the sign-in' $qnAgain); if ($l.Count) { , $l } } -Seconds 60 -PollMs 500
 Check 'qa-native [restart]: the kept native session is in use again' (@($qnKept | Where-Object { $_ }).Count -ge 1)   # @($null) counts 1
-$qnRow2 = Wait-Until { foreach ($n in @('New in', 'Continue Watching', 'Continue watching', 'Next up', 'Up next')) { $c = Find-Ui -Name $n -Contains; if ($c) { return $c } } } -Seconds 30 -PollMs 300
+$qnRow2 = Wait-Until { foreach ($n in @('New in', 'New films', 'New shows', 'Continue Watching', 'Continue watching', 'Next up', 'Up next')) { $c = Find-Ui -Name $n -Contains; if ($c) { return $c } } } -Seconds 30 -PollMs 300
 Check 'qa-native [restart]: Home shows its rows' ([bool]$qnRow2)
 Shot 'qa-native-restart'

@@ -63,7 +63,7 @@
 
 $sxCase = if ($env:GATE_SILO111) { $env:GATE_SILO111 } else { 'add' }
 $sxStart = if ($script:s1aSignedInAt) { $script:s1aSignedInAt } else { Get-Epoch }
-$sxRowNames = @('Continue Watching', 'Continue watching', 'Recently Added', 'New in', 'Next up')
+$sxRowNames = @('Continue Watching', 'Continue watching', 'Recently Added', 'New in', 'New films', 'New shows', 'Next up') # 1.13 (D1): New films, New shows
 
 function Sx-HomeRows {
     # (S10) a row's header; a profile with nothing under way has no Continue watching, and in Cinematic its rows start below the hero,

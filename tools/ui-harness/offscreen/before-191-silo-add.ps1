@@ -57,7 +57,7 @@ function Step-SignIn([bool]$Capture, [switch]$OnSignInPage) {
     $script:page = 'home'
     $script:signedInAt = Get-Epoch
     # 1.11 (S10): a native sign-in's Home names its rows as Jellyfin's does; any of them counts
-    $row = Wait-Until { foreach ($n in @('New in', 'Continue Watching', 'Continue watching', 'Next up', 'Up next')) { $c = Find-Ui -Name $n -Contains; if ($c) { return $c } } } -Seconds 30 -PollMs 300
+    $row = Wait-Until { foreach ($n in @('New in', 'New films', 'New shows', 'Continue Watching', 'Continue watching', 'Next up', 'Up next')) { $c = Find-Ui -Name $n -Contains; if ($c) { return $c } } } -Seconds 30 -PollMs 300
     Check 'silo add: Home loads its rows' ([bool]$row)
     Shot 'silo-add-home'
 }

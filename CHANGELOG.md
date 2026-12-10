@@ -7,6 +7,13 @@
   every theme. Moving down Home's rows shows the next row's pictures before you reach it; moving fast through a
   library changes the preview's words at once and fades its picture in when you stop; the library no longer jumps as
   it loads; and making the window narrower or wider keeps the keyboard on the same card.
+- **Home puts what's for you first.** One "New films" row and one "New shows" row hold the newest of all your film and
+  show libraries, newest first, in place of a "New in" row for each library (See all lists every one; Settings > Appearance
+  has "A New in row for each library" if you prefer those). The Made by Nixie row made from what you watched comes
+  right after Continue watching and Up next, and its first title you haven't seen gets a slide in the big picture at the
+  top, saying why: "Made by Nixie · More like Heat". A category of what you watch can be one of Home's Nixie rows too. Home
+  also opens faster on later visits: its Nixie rows are made once and kept until your library or the day changes,
+  instead of being made again, and swapped, every time.
 
 ## 1.12.5
 

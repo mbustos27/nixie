@@ -38,11 +38,56 @@ public sealed record HeroSlide(
 
 	/// <summary>The blur hash Jellyfin keeps for the slide's backdrop, or null.</summary>
 	public string? BackdropBlurHash => HeroSlides.BlurHashOf(Dto, BackdropTag);
+
+	// 1.13 (D1)
+	/// <summary>
+	/// 1.13 (D1): why this slide is shown, when it's Home's top pick: the first Made by Nixie row's title, which names what the user watched
+	/// ("More like Heat", "Next in Ant-Man"); null for the other slides. Each theme's hero says it where its kicker goes, after "Made by Nixie".
+	/// </summary>
+	public string? Reason { get; init; }
+
+	/// <summary>1.13 (D1): the slide is Home's top pick (<see cref="Reason"/>).</summary>
+	public bool IsPick => !string.IsNullOrEmpty(Reason);
+	// end 1.13 (D1)
 }
+
+/// <summary>1.13 (D1): Home's top pick for the hero: a title of the first Made by Nixie row, and why (<see cref="HeroSlide.Reason"/>).</summary>
+public sealed record HeroPick(BaseItemDto Dto, string Reason);
 
 public static class HeroSlides
 {
 	public const int MaxSlides = 5;
+
+	// 1.13 (D1)
+	/// <summary>
+	/// 1.13 (D1): the top pick of a row's titles: the first that is new to the user (<see cref="IsNew"/>) and has a backdrop to show (a slide
+	/// can be made); null when none has, or there's no reason to give.
+	/// </summary>
+	public static HeroPick? PickOf(IEnumerable<BaseItemDto> titles, string reason) =>
+		string.IsNullOrWhiteSpace(reason) ? null : titles.Where(IsNew).FirstOrDefault(x => Make(x) is not null) is { } dto ? new HeroPick(dto, reason) : null;
+
+	/// <summary>1.13 (D1): the hero's line for a top pick, as every theme's kicker says it: "Made by Nixie · More like Heat".</summary>
+	public static string PickLine(string reason) => $"Made by Nixie{SmartCollections.ReasonLine.Separator}{reason.Trim()}";
+
+	/// <summary>
+	/// 1.13 (D1): the hero's slides with Home's top pick first (<paramref name="top"/>, when it isn't in Continue watching), then
+	/// <see cref="Pick(IEnumerable{BaseItemDto}, IEnumerable{IReadOnlyList{BaseItemDto}}, IEnumerable{BaseItemDto}, int)"/>'s, never the same
+	/// title twice, at most <paramref name="max"/>.
+	/// </summary>
+	public static List<HeroSlide> Pick(IEnumerable<BaseItemDto> continueWatching, IEnumerable<IReadOnlyList<BaseItemDto>> latestRows, IEnumerable<BaseItemDto> nextUp, HeroPick? top,
+		int max = MaxSlides)
+	{
+		var resume = continueWatching.ToList();
+		var rest = Pick(resume, latestRows, nextUp, max);
+		if (top is null || max <= 0 || Make(top.Dto) is not { } slide
+			|| resume.Any(x => (x.Id is { } id && (id == slide.Key || id == top.Dto.Id)) || (x.SeriesId is { } series && series == slide.Key)))
+		{
+			return rest;
+		}
+
+		return [slide with { Reason = top.Reason }, .. rest.Where(x => x.Key != slide.Key).Take(max - 1)];
+	}
+	// end 1.13 (D1)
 
 	/// <summary>
 	/// The hero's slides: up to <paramref name="max"/> items new to the user (Seaglass 1.1.4, the UX review's fix 10: the

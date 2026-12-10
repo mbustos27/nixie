@@ -116,8 +116,10 @@ public sealed class HomeRequestTests : IAsyncLifetime
 		Assert.Equal(5, gate.MaxTogether);
 		Assert.Equal([Movies, Shows, Kids], _server.ApiRequests.Where(x => x.Path == "/Items/Latest").Select(x => Guid.Parse(x.Query["parentId"]!)).Order());
 		Assert.Equal(1, ViewReads);
-		// in the server's order; Kids has nothing recent
-		Assert.Equal(["Movies", "Shows"], await ui.Invoke(() => home.RecentItems.Select(x => x.Library.Name!).ToList()));
+		// in the server's order; Kids has nothing recent. 1.13 (D1): Movies and Kids are "New films", Shows "New shows"
+		Assert.Equal(["New films", "New shows"], await ui.Invoke(() => home.RecentItems.Select(x => x.Title).ToList()));
+		// 1.13 (D1): each title's date added asked for, the merged row's order between its libraries
+		Assert.All(_server.ApiRequests.Where(x => x.Path == "/Items/Latest"), x => Assert.Contains("DateCreated", x.Query["fields"] ?? x.Query["Fields"] ?? "", StringComparison.Ordinal));
 		Assert.Equal(["Movie 1", "Movie 2"], await ui.Invoke(() => home.RecentItems[0].Items.Select(x => x.Dto.Name!).ToList()));
 		Assert.False(await ui.Invoke(() => home.IsLoading));
 
@@ -125,7 +127,7 @@ public sealed class HomeRequestTests : IAsyncLifetime
 		var asked = _server.ApiRequests.Count;
 		var home2 = await ui.Invoke(() => NewHome(cache));
 		await ui.Run(() => home2.OnNavigatedTo(null!));
-		Assert.Equal(["Movies", "Shows"], await ui.Invoke(() => home2.RecentItems.Select(x => x.Library.Name!).ToList()));
+		Assert.Equal(["New films", "New shows"], await ui.Invoke(() => home2.RecentItems.Select(x => x.Title).ToList()));
 		Assert.Equal(asked, _server.ApiRequests.Count);
 	}
 

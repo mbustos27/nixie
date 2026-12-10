@@ -1030,6 +1030,9 @@ class Library:
                 "documentary": {"id": found["documentary"]["Id"], "name": found["documentary"]["Name"],
                                 "library": self.items[found["documentary"]["view"]]["Name"]} if "documentary" in found else None,
                 "views": [self.items[v]["Name"] for v in self.views],
+                # Nixie 1.13 (D1): each view's kind (Home's "New films" and "New shows" are of the film and show libraries;
+                # another kind keeps its own "New in" row)
+                "view_kinds": {self.items[v]["Name"]: self.items[v]["collection"] for v in self.views},
                 # UXCAP: the collections (FAKESERVER_COLLECTIONS) and the big library (FAKESERVER_BIG_LIBRARY), when on
                 "collections": [{"id": b, "name": self.items[b]["Name"], "count": len(self.children[b]),
                                  "first": self.items[self.children[b][0]]["Name"]}

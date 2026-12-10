@@ -224,6 +224,10 @@ public sealed partial class HomeHero : UserControl
 		});
 
 		TitleText.Text = slide.Title;
+		// 1.13 (D1): Home's top pick says why (Narrator hears it as "Made by Nixie · More like Heat")
+		PickLine.Visibility = slide.IsPick ? Visibility.Visible : Visibility.Collapsed;
+		PickReason.Text = slide.Reason ?? "";
+		AutomationProperties.SetName(PickReason, slide.IsPick ? HeroSlides.PickLine(slide.Reason!) : "");
 		MetaText.Text = slide.Meta;
 		MetaText.Visibility = string.IsNullOrEmpty(slide.Meta) ? Visibility.Collapsed : Visibility.Visible;
 		OverviewText.Text = slide.Overview;

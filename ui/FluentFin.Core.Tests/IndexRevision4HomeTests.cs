@@ -195,13 +195,14 @@ public sealed class IndexRevision4HomeTests : IDisposable
 	}
 
 	// the review of wip/190-wire (Minor 3): Home showed no category and built them all (about 40 ms at 31,000 titles); and as its
-	// build is the first, the census line it took never said the categories' counts
+	// build is the first, the census line it took never said the categories' counts. 1.13 (D1): Home shows a category again when
+	// what the user watched lifts it, so its build makes them (still no taste cluster), and its census says their counts
 	[Fact]
-	public async Task HomesBuild_MakesNoCategory_ThePagesBuildStillSaysTheirCensus()
+	public async Task HomesBuild_MakesTheCategoriesButNoTasteCluster_ThePagesBuildStillSaysTheirCensus()
 	{
-		Assert.Contains(SmartCollectionKind.MicroGenre, HomeViewModel.HomeBuildOff(new HashSet<SmartCollectionKind>()));
+		Assert.DoesNotContain(SmartCollectionKind.MicroGenre, HomeViewModel.HomeBuildOff(new HashSet<SmartCollectionKind>()));
 		var off = new HashSet<SmartCollectionKind> { SmartCollectionKind.Keyword };
-		Assert.Equal([SmartCollectionKind.Keyword, SmartCollectionKind.MicroGenre, SmartCollectionKind.TasteCluster], HomeViewModel.HomeBuildOff(off).Order()); // 1.10 (silo, B2): nor the taste clusters
+		Assert.Equal([SmartCollectionKind.Keyword, SmartCollectionKind.TasteCluster], HomeViewModel.HomeBuildOff(off).Order()); // 1.10 (silo, B2): nor the taste clusters
 		// this test's own log (the class is serial with the others that set the static one; one of them leaves it null)
 		var log = new CoreListLogger<IndexRevision4HomeTests>();
 		SmartCollectionCatalog.Log = log;
@@ -221,14 +222,18 @@ public sealed class IndexRevision4HomeTests : IDisposable
 			await home.NixieFill.WaitAsync(TimeSpan.FromSeconds(20));
 
 			Assert.NotEmpty(home.NixieRows);
-			Assert.Contains("MicroGenre off", Assert.Single(Census()), StringComparison.Ordinal); // Home's build: no category made
+			var homes = Assert.Single(Census());
+			Assert.Contains("TasteCluster off", homes, StringComparison.Ordinal); // Home's build: no taste cluster made
+			Assert.DoesNotContain("MicroGenre off", homes, StringComparison.Ordinal); // 1.13 (D1): the categories made
 			await home.OnNavigatedFrom();
-			// the Collections or Libraries page's build of the same index: the categories made, their census said, once
+			// the Collections or Libraries page's build of the same index: its census said once, a line of its own only when it says
+			// other counts than Home's (no taste cluster is made off Silo: the same line, said once)
 			await SmartCollectionCatalog.BuildAllAsync(snapshot, SmartCollectionCatalog.Now(_clock));
 			await SmartCollectionCatalog.BuildAllAsync(snapshot, SmartCollectionCatalog.Now(_clock));
 			var lines = Census();
-			Assert.Equal(2, lines.Length);
-			Assert.Single(lines, x => System.Text.RegularExpressions.Regex.IsMatch(x, @"MicroGenre \d+/\d+/\d+ \[films "));
+			Assert.InRange(lines.Length, 1, 2);
+			Assert.Equal(lines.Length, lines.Distinct(StringComparer.Ordinal).Count());
+			Assert.All(lines, x => Assert.Matches(@"MicroGenre \d+/\d+/\d+ \[films ", x));
 		}
 		finally
 		{

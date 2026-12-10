@@ -58,6 +58,9 @@ public interface ISettings
 	bool HomeLetterKeysOff { get; set; }
 	// END 1.5 fixes
 
+	/// <summary>1.13 (D1): see <see cref="SettingKeys.HomeNewInEachLibrary"/>.</summary>
+	bool HomeNewInEachLibrary { get; set; }
+
 	/// <summary>devlogs: see <see cref="SettingKeys.DetailedLogs"/>.</summary>
 	bool DetailedLogs { get; set; }
 
@@ -139,6 +142,13 @@ public partial class Settings(ILocalSettingsService localSettingsService, MediaP
 		set => localSettingsService.SaveSetting(SettingKeys.HomeLetterKeysOff, value);
 	}
 	// END 1.5 fixes
+
+	// 1.13 (D1)
+	public bool HomeNewInEachLibrary
+	{
+		get => localSettingsService.ReadSetting(SettingKeys.HomeNewInEachLibrary);
+		set => localSettingsService.SaveSetting(SettingKeys.HomeNewInEachLibrary, value);
+	}
 
 	public bool DetailedLogs
 	{
