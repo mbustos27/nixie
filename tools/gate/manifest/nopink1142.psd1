@@ -6,7 +6,7 @@
         Id       = 'accent-nopink'
         Class    = 7
         Owner    = 'nopink1142'
-        What     = 'with the accent Nixie (a new install''s), dark, the theme''s own palette and black art: on Home, the series page, the player and Settings no pixel of the top bar and the rule under it, and no text''s glyphs (kickers, headings, numbers, highlights), is in the themes'' own accent hue (OKLCH 330-35, chroma 0.06+, lightness 0.35+); in Classic, Editorial and Cinematic the whole page holds at most 60 such pixels outside the pickers'' pictures (the horizon line, the arc, the hills)'
+        What     = 'with the accent Nixie (a new install''s), dark, the theme''s own palette and black art: on Home, the series page, the player and Settings no pixel of the top bar and the rule under it, and no text''s glyphs (kickers, headings, numbers, highlights), is in the themes'' own accent hue (OKLCH 330-35, chroma 0.06+, lightness 0.35+); in Classic, Editorial and Cinematic the whole page holds at most 60 pixels of hue 330-28 (a page''s blends of the orange over the plum ground reach 33-38) outside the pickers'' pictures (the horizon line, the arc, the hills)'
         Kind     = 'then'
         Then     = 'tools\ui-harness\offscreen\then-1142-nopink.ps1'
         Steps    = 'home'

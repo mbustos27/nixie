@@ -8,7 +8,10 @@
 #   - every text element (UI Automation's raw view): its glyphs' color (the color farthest in contrast from its ground) is not in
 #     that hue (kickers, headings, numbers, "min left", timecodes);
 #   - the whole page, in Classic, Editorial and Cinematic, on Home, the title page and Settings (the horizon line, the arc, the
-#     hills): at most 60 such pixels (Settings: the Theme, Accent color and Palette lists' pictures left out). Not Drive-in's
+#     hills): at most 60 pixels of hue 330 to 28 (Settings: the Theme, Accent color and Palette lists' pictures left out). A
+#     narrower window: an accent-colored shape seen through glass over the plum ground blends to hue 33-38 (the second run's
+#     Classic Settings: its hills, now orange, under a card read #713022, rust to the eye); the 1.14.1 pinks it must catch are
+#     hue 5 to 15 (the hills #671F34 and #5B1028, the horizon #813F49, the rule's bands). Not Drive-in's
 #     pages (its sky and hills are the palette's ground, rose under the default palette) nor the player's (the video).
 # Run with FAKESERVER_ART=black (every poster and backdrop black: pictures never count), NIXIE_THEME=Dark, NIXIE_LAYOUT=<theme>:
 #   run-offscreen.ps1 ... -Script home -NoA11y -Then offscreen\then-1142-nopink.ps1
@@ -38,7 +41,7 @@ public static class NoPinkProbe {
   [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
   [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
 
-  public sealed class Picture { public int W, H, Left, Top; public int[] Px; public bool[] Pink; }
+  public sealed class Picture { public int W, H, Left, Top; public int[] Px; public bool[] Pink, Deep; }
 
   public static Picture Grab(IntPtr main, string save) {
     RECT r; if (!GetWindowRect(main, out r)) return null;
@@ -50,11 +53,12 @@ public static class NoPinkProbe {
       try { for (int y = 0; y < h; y++) Marshal.Copy(IntPtr.Add(data.Scan0, y * data.Stride), px, y * w, w); }
       finally { bmp.UnlockBits(data); }
       var pink = new bool[px.Length];
-      var memo = new Dictionary<int, bool>();
+      var deep = new bool[px.Length];
+      var memo = new Dictionary<int, int>();
       for (int i = 0; i < px.Length; i++) {
-        int k = px[i] & 0xFFFFFF; px[i] = k; bool v;
-        if (!memo.TryGetValue(k, out v)) { v = IsPink(k); memo[k] = v; }
-        pink[i] = v;
+        int k = px[i] & 0xFFFFFF; px[i] = k; int v;
+        if (!memo.TryGetValue(k, out v)) { v = (IsPink(k, 35) ? 1 : 0) | (IsPink(k, 28) ? 2 : 0); memo[k] = v; }
+        pink[i] = (v & 1) != 0; deep[i] = (v & 2) != 0;
       }
       if (!string.IsNullOrEmpty(save)) {
         // the hue map: magenta where the theme's accent hue is, the picture dimmed elsewhere
@@ -71,7 +75,7 @@ public static class NoPinkProbe {
           map.Save(save, ImageFormat.Png);
         }
       }
-      return new Picture { W = w, H = h, Left = r.L, Top = r.T, Px = px, Pink = pink };
+      return new Picture { W = w, H = h, Left = r.L, Top = r.T, Px = px, Pink = pink, Deep = deep };
     }
   }
 
@@ -91,10 +95,12 @@ public static class NoPinkProbe {
     return new[] { L, Math.Sqrt(A * A + B * B), h };
   }
 
-  // in the themes' own accent hue: hue 330..35, chroma >= 0.06, lightness >= 0.35
-  public static bool IsPink(int rgb) {
+  // in the themes' own accent hue: hue 330..<upTo> (35: a glyph's or the rule's own color; 28: a page's blends), chroma >= 0.06,
+  // lightness >= 0.35
+  public static bool IsPink(int rgb) { return IsPink(rgb, 35); }
+  public static bool IsPink(int rgb, double upTo) {
     var c = Lch(rgb);
-    return c[0] >= 0.35 && c[1] >= 0.06 && (c[2] >= 330 || c[2] <= 35);
+    return c[0] >= 0.35 && c[1] >= 0.06 && (c[2] >= 330 || c[2] <= upTo);
   }
 
   static void Clip(Picture p, ref int x0, ref int y0, ref int x1, ref int y1) {
@@ -102,11 +108,13 @@ public static class NoPinkProbe {
   }
 
   // the pink pixels in a rectangle, those inside any of the <skip> rectangles (x0, y0, x1, y1 each) not counted; { count, x, y } of the first
-  public static int[] Count(Picture p, int x0, int y0, int x1, int y1, int[] skip) {
+  public static int[] Count(Picture p, int x0, int y0, int x1, int y1, int[] skip) { return Count(p, x0, y0, x1, y1, skip, false); }
+  public static int[] Count(Picture p, int x0, int y0, int x1, int y1, int[] skip, bool deep) {
     Clip(p, ref x0, ref y0, ref x1, ref y1);
+    var mask = deep ? p.Deep : p.Pink;
     int n = 0, fx = -1, fy = -1;
     for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) {
-      if (!p.Pink[y * p.W + x]) continue;
+      if (!mask[y * p.W + x]) continue;
       bool skipped = false;
       for (int s = 0; skip != null && s + 3 < skip.Length; s += 4) if (x >= skip[s] && x < skip[s + 2] && y >= skip[s + 1] && y < skip[s + 3]) { skipped = true; break; }
       if (skipped) continue;
@@ -205,8 +213,8 @@ function Np-Page([string]$Page, [switch]$Whole, [switch]$SkipPreviews) {
                 foreach ($r in @(Np-Rects $p ([System.Windows.Automation.ControlType]::List) $name)) { $skip += @($r.X0, $r.Y0, $r.X1, $r.Y1) }
             }
         }
-        $w = [NoPinkProbe]::Count($p, 0, 0, $p.W, $p.H, [int[]]$skip)
-        Np-Row $Page "the page holds no theme pink outside pictures (rules, lines, arcs, hills)" ($w[0] -le 60) ("{0} px (60 at most){1}{2}" -f $w[0], $(if ($w[0]) { " first at $($w[1]),$($w[2]) #$(Np-Hex $p.Px[$w[2] * $p.W + $w[1]])" }), $(if ($SkipPreviews) { "; the pickers' pictures left out ($($skip.Count / 4) lists)" }))
+        $w = [NoPinkProbe]::Count($p, 0, 0, $p.W, $p.H, [int[]]$skip, $true)
+        Np-Row $Page "the page holds no theme pink outside pictures (rules, lines, arcs, hills)" ($w[0] -le 60) ("{0} px of hue 330-28 (60 at most){1}{2}" -f $w[0], $(if ($w[0]) { " first at $($w[1]),$($w[2]) #$(Np-Hex $p.Px[$w[2] * $p.W + $w[1]])" }), $(if ($SkipPreviews) { "; the pickers' pictures left out ($($skip.Count / 4) lists)" }))
     }
 }
 
