@@ -171,6 +171,10 @@ public sealed partial class LoadState : ObservableObject
 		LoadOutcome outcome;
 		try
 		{
+			// Nixie 1.14.1 (BH-1141-M1): the same trace as a first load (RunAsync), so a refresh behind says the same words: Home's "Can't
+			// reach" over its saved copy, the server's own words for its 5xx. With none, Back to Home offline said "Some of Home couldn't
+			// be loaded" at best
+			Services.AnswerTrace.Begin();
 			outcome = await load(Newest);
 		}
 		catch (Exception ex) when (ex is not OperationCanceledException || LoadMessages.IsTimeout(ex))
@@ -222,10 +226,18 @@ public sealed partial class LoadState : ObservableObject
 
 	private void Set(LoadOutcome outcome)
 	{
+		var (status, problem) = (Status, HasProblem);
 		Title = outcome.Title;
 		Message = outcome.Message;
 		SignInNeeded = outcome.SignInNeeded;
 		Status = outcome.Status;
+		// Nixie 1.14.1 (BH-1141-M1): a warning that comes or goes with the status the same (a refresh behind never passes through
+		// Loading: Loaded to Loaded with words, or back) is said too. Only Status said it: the warning bar (bound to HasProblem) kept
+		// its old state, so Back to Home offline showed no "Can't reach", and Back once the server answered again left an empty bar
+		if (Status == status && HasProblem != problem)
+		{
+			OnPropertyChanged(nameof(HasProblem));
+		}
 	}
 }
 

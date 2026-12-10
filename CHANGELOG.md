@@ -9,6 +9,10 @@ Fixes for 1.14.0.
   until you opened it anew, with the Filter menu listing only the first hundred titles' genres, years and ratings. Now
   it finishes when you come back: the count and every list are whole. And a big library left just as it finished
   loading comes back at once, where it used to load all over again.
+- **Going back to a page says when the server can't be reached.** Back to Home while the server wasn't answering showed
+  no "Can't reach" notice, and Back once it answered again could leave an empty warning bar with only Try again. Now a
+  page you go back to shows the same notice a fresh visit would, and takes it away once everything has loaded. This
+  goes for Home, film, show, season, episode, collection, person and search pages.
 
 ## 1.14.0
 
