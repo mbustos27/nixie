@@ -184,6 +184,20 @@
                         HeaderIcon="{ui:FontIcon Glyph=&#xE8F1;}">
                         <ToggleSwitch AutomationProperties.Name="A New in row for each library" IsOn="{x:Bind ViewModel.NewInEachLibrary, Mode=TwoWay}" />
                     </ctk:SettingsCard>
+                    <!--
+                        1.13 (clear): the notice kinds turned off with "Don't show these again" (NoticeKinds), and the way back. The button
+                        stays enabled (with none off it does nothing): a button disabled under the keyboard leaves it nowhere
+                    -->
+                    <ctk:SettingsCard
+                        x:Name="NoticesCard"
+                        Description="{x:Bind Notices.Text, Mode=OneWay}"
+                        Header="{x:Bind Notices.Header}"
+                        HeaderIcon="{ui:FontIcon Glyph=&#xEA8F;}">
+                        <Button
+                            x:Name="ShowNoticesAgainButton"
+                            Command="{x:Bind Notices.ShowAgainCommand}"
+                            Content="{x:Bind Notices.ShowAgainText}" />
+                    </ctk:SettingsCard>
 
                 </StackPanel>
                 <!--  1.6 collections: Settings > Collections, on this PC: tidy names, Home's Made by Nixie rows, each kind  -->
@@ -237,7 +251,7 @@
                         ItemsSource="{x:Bind CollectionsSettings.LibraryFilters}">
                         <ctk:SettingsExpander.ItemTemplate>
                             <DataTemplate x:DataType="sc:CollectionSwitch">
-                                <ctk:SettingsCard Header="{x:Bind Name}">
+                                <ctk:SettingsCard Description="{x:Bind Description}" Header="{x:Bind Name}">
                                     <ToggleSwitch AutomationProperties.Name="{x:Bind Name}" IsOn="{x:Bind IsOn, Mode=TwoWay}" />
                                 </ctk:SettingsCard>
                             </DataTemplate>
@@ -261,7 +275,7 @@
                         Margin="1,0,0,4"
                         Foreground="{ThemeResource GlassTextSecondaryBrush}"
                         Style="{StaticResource CaptionTextBlockStyle}"
-                        Text="Public lists Nixie fetches and matches to your libraries on this PC. Nothing about the server you use, your account or your libraries is sent. Each one is off until you turn it on."
+                        Text="Public lists Nixie fetches and matches to your libraries on this PC. Nothing about the server you use, your account or your libraries is sent. The two that need no key are on by default; the trending ones are off until you turn them on."
                         TextWrapping="WrapWholeWords" />
                     <ctk:SettingsExpander
                         x:Name="TmdbExportsExpander"

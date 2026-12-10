@@ -446,6 +446,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		}
 
 		NoteJump(position.PositionTicks); // 1.6 skip
+		MaybeOfferLookup(position.PositionTicks); // 1.13 (clear)
 		_reportedPosition = position.PositionTicks;
 		_backendPosition = position.PositionTicks;
 		_reportedAt = now;
@@ -484,6 +485,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		if (another)
 		{
 			ResetSkipRulesForItem(previousItemId);
+			ResetLookupOffer(); // 1.13 (clear)
 		}
 
 		OnPropertyChanged(nameof(PreviousName));
@@ -989,6 +991,17 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	[ObservableProperty]
 	public partial string SkipText { get; set; } = SkipTextFor("Intro");
 
+	/// <summary>
+	/// Nixie 1.13 (clear): the pill's words with how long the part is: "Skip intro (0:45)". The Narrator name stays <see cref="SkipText"/>,
+	/// with the length in <see cref="SkipLengthName"/> ("45 seconds") as its help text. Just <see cref="SkipText"/> when the length isn't known.
+	/// </summary>
+	[ObservableProperty]
+	public partial string SkipPillText { get; set; } = SkipTextFor("Intro");
+
+	/// <summary>Nixie 1.13 (clear): the offered part's length for Narrator ("45 seconds", "1 minute 30 seconds"); "" when not known.</summary>
+	[ObservableProperty]
+	public partial string SkipLengthName { get; set; } = "";
+
 	/// <summary>Where the offered skip came from, as a quiet tooltip line ("from chapters"); null for the server's own.</summary>
 	[ObservableProperty]
 	public partial string? SkipSourceNote { get; set; }
@@ -1006,6 +1019,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 			return;
 		}
 
+		NoteSkips(segments); // 1.13 (clear): an item with skip times gets no lookup offer
 		var offered = segments.Offered;
 		if (offered is null || offered != _skipped)
 		{
@@ -1106,6 +1120,10 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		{
 			SkipText = offered.IsExtra ? SkipExtraText : SkipTextFor(offered.Type); // 1.6 skip: IsExtra
 			SkipSourceNote = offered.SourceNote;
+			// 1.13 (clear): how long the part is, to its end within the video
+			var length = SkipLength(offered.StartTicks, Clamp(offered.EndTicks));
+			SkipPillText = SkipPillTextFor(SkipText, length);
+			SkipLengthName = length is { } known ? LengthName(known) : "";
 		}
 
 		IsSkipVisible = ShowSkipPrompt && _offered is { } shown && shown != _skipped && !_hiddenSkips.Contains(HiddenKey(shown))
@@ -1114,6 +1132,44 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 
 	/// <summary>1.6 skip: a show's skip rule over a part that is not the intro or the credits.</summary>
 	public const string SkipExtraText = "Skip extra";
+
+	/// <summary>
+	/// Nixie 1.13 (clear): a part's length from its start to its end (already within the video), whole seconds; null when there is
+	/// none to say (an end at or before the start, under a second, or longer than 3 hours: not a real part).
+	/// </summary>
+	public static TimeSpan? SkipLength(long startTicks, long endTicks)
+	{
+		var seconds = (endTicks - Math.Max(0, startTicks)) / TimeSpan.TicksPerSecond;
+		return seconds is >= 1 and <= 3 * 3600 ? TimeSpan.FromSeconds(seconds) : null;
+	}
+
+	/// <summary>Nixie 1.13 (clear): "Skip intro (0:45)", "Skip credits (1:02:05)"; the words alone with no length.</summary>
+	public static string SkipPillTextFor(string skipText, TimeSpan? length) => length is { } known
+		? $"{skipText} ({(known.TotalHours >= 1 ? known.ToString(@"h\:mm\:ss", System.Globalization.CultureInfo.InvariantCulture) : known.ToString(@"m\:ss", System.Globalization.CultureInfo.InvariantCulture))})"
+		: skipText;
+
+	/// <summary>Nixie 1.13 (clear): a length as Narrator should say it: "45 seconds", "1 minute 30 seconds", "1 hour 2 minutes".</summary>
+	public static string LengthName(TimeSpan length)
+	{
+		static string Part(int n, string unit) => n == 1 ? $"1 {unit}" : $"{n} {unit}s";
+		var parts = new List<string>(3);
+		if (length.Hours + (length.Days * 24) is > 0 and var hours)
+		{
+			parts.Add(Part(hours, "hour"));
+		}
+
+		if (length.Minutes > 0)
+		{
+			parts.Add(Part(length.Minutes, "minute"));
+		}
+
+		if (length.Seconds > 0 && parts.Count < 2)
+		{
+			parts.Add(Part(length.Seconds, "second"));
+		}
+
+		return string.Join(' ', parts);
+	}
 
 	/// <summary>The Skip button's words for a Jellyfin segment type, in FluentFin's sentence case ("Skip credits" for an outro).</summary>
 	public static string SkipTextFor(string? type) => type switch

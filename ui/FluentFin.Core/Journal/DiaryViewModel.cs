@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Text;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -166,7 +166,7 @@ public sealed partial class DiaryViewModel(JournalService journal, JournalSync s
 		{
 			_entries = [];
 			Heading = "";
-			ShowError("Sign in to see your diary.");
+			ShowError("Sign in to see your Journal.");
 			Rebuild();
 			return;
 		}
@@ -325,7 +325,7 @@ public sealed partial class DiaryViewModel(JournalService journal, JournalSync s
 		HasEntries = shown.Count > 0;
 		IsEmpty = !HasEntries;
 		EmptyText = _entries.Count == 0
-			? $"Nothing in your diary yet. Episodes you finish in the MPV player are logged here, and a sync brings in what {ServerName} has as played."
+			? $"Nothing in your Journal yet. Episodes you finish in the MPV player are logged here, and a sync brings in what {ServerName} has as played."
 			: "No episodes match these filters.";
 		SummaryText = shown.Count == 1 ? "1 episode" : $"{shown.Count} episodes";
 	}
@@ -445,7 +445,7 @@ public sealed partial class DiaryViewModel(JournalService journal, JournalSync s
 			return;
 		}
 
-		var name = $"diary-{TimeZoneInfo.ConvertTime(journal.Clock.GetUtcNow(), TimeZone):yyyy-MM-dd}";
+		var name = $"journal-{TimeZoneInfo.ConvertTime(journal.Clock.GetUtcNow(), TimeZone):yyyy-MM-dd}";
 		string? picked;
 		try
 		{

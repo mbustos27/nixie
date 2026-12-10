@@ -120,7 +120,7 @@ public sealed partial class CollectionTile : ObservableObject
 }
 
 /// <summary>One row of the Collections page: its title, its tiles, and whether it ends in "See all".</summary>
-public sealed class CollectionsRow(string title, CollectionsSection section, SmartCollectionKind? kind, IReadOnlyList<CollectionTile> tiles, bool hasSeeAll)
+public sealed class CollectionsRow(string title, CollectionsSection section, SmartCollectionKind? kind, IReadOnlyList<CollectionTile> tiles, bool hasSeeAll) : ObservableObject
 {
 	public string Title { get; } = title;
 
@@ -139,6 +139,40 @@ public sealed class CollectionsRow(string title, CollectionsSection section, Sma
 	public string Heading { get; init; } = "";
 
 	public bool HasHeading => Heading.Length > 0;
+
+	/// <summary>
+	/// Nixie 1.13 (clear): one line under the Made by Nixie heading on what it is made from (<see cref="CollectionsViewModel.MadeByNixieSource"/>),
+	/// and under Saved what it keeps (<see cref="CollectionsViewModel.SavedSource"/>); "" on every other row. Observable, and taken
+	/// in <see cref="Take"/>: the line changes when the outside lists arrive, and the row stays (review of 1.13 clear, Major 2:
+	/// a row made again for it brought BH-180-M1 back, the keyboard on Back and the scroll and the offer reset).
+	/// </summary>
+	public string Source
+	{
+		get => _source;
+		set
+		{
+			if (SetProperty(ref _source, value))
+			{
+				OnPropertyChanged(nameof(HasSource));
+			}
+		}
+	}
+
+	private string _source = "";
+
+	public bool HasSource => Source.Length > 0;
+
+	/// <summary>
+	/// Nixie 1.13 (clear): the Made by Nixie heading's row, where the trending rows are offered (the page's TrendingOfferCard). Taken in
+	/// <see cref="Take"/> as <see cref="Source"/>; in practice it goes with the heading, which <see cref="IsRow"/> compares.
+	/// </summary>
+	public bool OffersTrending
+	{
+		get => _offersTrending;
+		set => SetProperty(ref _offersTrending, value);
+	}
+
+	private bool _offersTrending;
 
 	/// <summary>1.7.1 (review M1): the same row (its tiles' titles), made of a newer index: each tile takes the newer one's contents.</summary>
 	internal void Update(CollectionsRow newer)
@@ -199,6 +233,10 @@ public sealed class CollectionsRow(string title, CollectionsSection section, Sma
 		{
 			_tiles.RemoveAt(_tiles.Count - 1);
 		}
+
+		// 1.13 (clear; review Major 2): the line under the heading changes in place (the outside lists came, a source went off)
+		Source = newer.Source;
+		OffersTrending = newer.OffersTrending;
 	}
 
 	/// <summary>Whether <paramref name="newer"/> is this row (made again): its tiles may differ (<see cref="Take"/>).</summary>
@@ -648,6 +686,40 @@ public partial class CollectionsViewModel(IJellyfinClient jellyfinClient, Global
 	// 1.7.1: what new lists are matched against: the whole index; during a first read, its pages so far. Review (Minor): never
 	// the pages of a first read that stopped, which brought back their reading line with nothing reading
 	private IndexSnapshot? Rematchable() => index.Current ?? index.ReadingSoFar ?? (_latest is { Reading: null } whole ? whole : null);
+
+	/// <summary>
+	/// Nixie 1.13 (clear): the line under the Made by Nixie heading: where its collections come from (the outside lists that took part,
+	/// by what was matched, not by the switches), and why a pick leaves (facts, no advice).
+	/// </summary>
+	public static string MadeByNixieSource(bool tmdbNames, bool wikidata, bool trending)
+	{
+		List<string> outside = [];
+		if (tmdbNames)
+		{
+			outside.Add("TMDb's franchise names");
+		}
+
+		if (wikidata)
+		{
+			outside.Add("Wikidata's awards and genres");
+		}
+
+		if (trending)
+		{
+			outside.Add("trending lists");
+		}
+
+		var with = outside.Count switch
+		{
+			0 => "",
+			1 => $", with {outside[0]}",
+			_ => $", with {string.Join(", ", outside.Take(outside.Count - 1))} and {outside[^1]}",
+		};
+		return $"Made on this PC from the server's libraries{with}. Picks move on with the week and what you watch; one pinned with Favorite stays in Saved.";
+	}
+
+	/// <summary>Nixie 1.13 (clear): the line under Saved: what it keeps, and where.</summary>
+	public const string SavedSource = "Kept on this PC: Nixie collections pinned with Favorite, and filters saved from a library.";
 
 	public static string SectionTitle(CollectionsSection section) => section switch
 	{
@@ -1331,6 +1403,20 @@ public partial class CollectionsViewModel(IJellyfinClient jellyfinClient, Global
 		// end 1.7 trending
 
 		Add(SectionTitle(CollectionsSection.Saved), CollectionsSection.Saved, null, saved);
+
+		// 1.13 (clear): what Made by Nixie is made from, under its heading, and what Saved keeps
+		var lists = Outside.OutsideListsSnapshot.Shared;
+		if (rows.FirstOrDefault(r => r.HasHeading) is { } first)
+		{
+			first.Source = MadeByNixieSource(lists.FranchiseNames.Count > 0, lists.Lists.Any(l => l.Source == Outside.OutsideSourceId.Wikidata),
+				rows.Any(r => r.Kind is { } k && Outside.TrendingBuilder.PageOrder.Contains(k)));
+			first.OffersTrending = true;
+		}
+
+		if (rows.FirstOrDefault(r => r.Section == CollectionsSection.Saved) is { } savedRow)
+		{
+			savedRow.Source = SavedSource;
+		}
 
 		// 1.7.1: row by row: a row that is the same stays (with its tiles, and the keyboard on one of them), a new or changed
 		// one goes in its place. A first read's pages, then its people pass, add rows while the page shows; making them all

@@ -98,6 +98,17 @@
                     Margin="96,0,0,0"
                     Spacing="24">
 
+                    <!--  Nixie 1.13 (clear): Continue watching and Up next empty: one line in their place on why (HomeViewModel.Watching.cs)  -->
+                    <TextBlock
+                        x:Name="WatchingNote"
+                        MaxWidth="900"
+                        HorizontalAlignment="Left"
+                        Foreground="{ThemeResource GlassTextSecondaryBrush}"
+                        Style="{StaticResource BodyTextBlockStyle}"
+                        Text="{x:Bind ViewModel.WatchingNote, Mode=OneWay}"
+                        TextWrapping="Wrap"
+                        Visibility="{x:Bind ViewModel.HasWatchingNote, Mode=OneWay}" />
+
                     <!--  Continue watching: the marquee, "5 in progress", the stills with their time left in tubes  -->
                     <StackPanel x:Name="ContinueSection" Visibility="{x:Bind local:DriveInHomePage.SectionVisibility(ViewModel.IsContinueLoading, ViewModel.HasContinueItems), Mode=OneWay}">
                         <StackPanel Visibility="{x:Bind ViewModel.IsContinueLoading, Mode=OneWay}">
@@ -283,6 +294,7 @@
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <TextBlock
                     x:Name="NoticeText"
@@ -300,9 +312,17 @@
                     Style="{StaticResource NixieCompactButtonStyle}"
                     ToolTipService.ToolTip="Undo (Ctrl+Z, or X on a gamepad)"
                     Visibility="Collapsed" />
+                <!--  1.13 (clear): its kind turned off (NoticeKinds); shown with Undo, from code (HomeNoticeSlot)  -->
+                <Button
+                    x:Name="HideNoticesButton"
+                    Grid.Column="2"
+                    VerticalAlignment="Center"
+                    Content="Don't show these again"
+                    Style="{StaticResource NixieCompactButtonStyle}"
+                    Visibility="Collapsed" />
                 <Button
                     x:Name="NoticeCloseButton"
-                    Grid.Column="2"
+                    Grid.Column="3"
                     VerticalAlignment="Center"
                     AutomationProperties.Name="Close the notice"
                     Click="NoticeCloseButton_Click"

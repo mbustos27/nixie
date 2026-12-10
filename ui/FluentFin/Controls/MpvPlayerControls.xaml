@@ -356,7 +356,7 @@
                         Opacity="0.85"
                         Text="{x:Bind Controls.SuggestionNote, Mode=OneWay}"
                         TextWrapping="Wrap"
-                        Visibility="{x:Bind VisibleIf(Controls.IsSiloOffer), Mode=OneWay}" />
+                        Visibility="{x:Bind VisibleIf(Controls.HasSuggestionNote), Mode=OneWay}" />
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <Button
@@ -481,6 +481,7 @@
                     x:Name="SkipSegmentButton"
                     AllowFocusOnInteraction="False"
                     AutomationProperties.AcceleratorKey="S"
+                    AutomationProperties.HelpText="{x:Bind Controls.SkipLengthName, Mode=OneWay}"
                     AutomationProperties.Name="{x:Bind Controls.SkipText, Mode=OneWay}"
                     Click="OnSkipSegmentClick"
                     Style="{StaticResource PlayerPromptStyle}"
@@ -490,10 +491,11 @@
                             VerticalAlignment="Center"
                             FontSize="16"
                             Glyph="&#xEB9D;" />
+                        <!--  Nixie 1.13 (clear): with the part's length, "Skip intro (0:45)"  -->
                         <TextBlock
                             x:Name="SkipSegmentText"
                             VerticalAlignment="Center"
-                            Text="{x:Bind Controls.SkipText, Mode=OneWay}" />
+                            Text="{x:Bind Controls.SkipPillText, Mode=OneWay}" />
                     </StackPanel>
                 </Button>
                 <Button

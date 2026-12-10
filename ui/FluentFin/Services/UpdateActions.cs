@@ -54,8 +54,15 @@ public static class UpdateActions
 				await ShowNotesAsync(root, $"What's new in {AppIdentity.Name} {done.Version}", done.Notes, done.PageUrl);
 				updates.Center.ForgetJustUpdated();
 				break;
+			case UpdateAction.Close:
 			case UpdateAction.Dismiss when status.JustUpdated is not null:
 				updates.Center.ForgetJustUpdated();
+				break;
+			case UpdateAction.RemindTomorrow:
+				updates.Coordinator.RemindTomorrow(); // Nixie 1.13 (clear)
+				break;
+			case UpdateAction.InstallOnClose when status.Phase == UpdatePhase.Ready && updates.Center.CanSelfUpdate:
+				updates.Coordinator.InstallOnClose(status.Release?.Version); // Nixie 1.13 (clear): this update only
 				break;
 			case UpdateAction.Dismiss:
 				updates.Coordinator.Dismiss();

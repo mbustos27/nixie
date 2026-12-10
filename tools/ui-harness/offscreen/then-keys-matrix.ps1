@@ -695,13 +695,13 @@ if ($script:page -ne 'player') {
         }
         elseif ($kbBox) { [void](KM-Press 'Esc'); Start-Sleep -Milliseconds 400; [void](KM-Press 'Tab'); Start-Sleep -Milliseconds 300 }
     }
-    # -- Diary: Tab into it, the arrows, Back
+    # -- Journal (1.13: it said Diary): Tab into it, the arrows, Back
     try {
-        Open-Nav 'Diary'; Start-Sleep -Seconds 3
+        Open-Nav 'Journal'; Start-Sleep -Seconds 3
         $kbB = KB-Focus; [void](KM-Press 'Tab'); Start-Sleep -Milliseconds 500
-        KM-Row 'browsing' 'Diary' 'Tab (moves the focus)' (-not (KB-Same (KB-Focus) $kbB)) "$(KB-Desc $kbB) -> $(KB-Desc (KB-Focus))"
+        KM-Row 'browsing' 'Journal' 'Tab (moves the focus)' (-not (KB-Same (KB-Focus) $kbB)) "$(KB-Desc $kbB) -> $(KB-Desc (KB-Focus))"
     }
-    catch { KM-Row 'browsing' 'Diary' 'open' $false $_.Exception.Message }
+    catch { KM-Row 'browsing' 'Journal' 'open' $false $_.Exception.Message }
 
     # then the player: the season's first episode
     Step-Season $false

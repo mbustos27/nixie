@@ -303,6 +303,13 @@ public static class LoadMessages
 	/// 1.7.3 (rule 11): the server answered with an error of its own (5xx): the fault is on its side, so its owner is named,
 	/// and what the user can do here comes first.
 	/// </summary>
+	/// <summary>
+	/// Nixie 1.13 (clear, qol pass 2 #3: "Can't reach the server" over what is saved): Home's banner when no read of Continue watching or Up
+	/// next got an answer, over the page saved on this PC (rule 11: what Nixie couldn't do, what the user can do here, the saved copy kept).
+	/// </summary>
+	public static LoadOutcome ShowingSaved() =>
+		LoadOutcome.Partly($"Can't reach {ServerName()}", "Home shows what was saved on this PC. Check this PC's connection, then select Try again.");
+
 	public static string ServerHadAProblem()
 	{
 		var name = ServerName();
@@ -473,4 +480,28 @@ public static class LoadMessages
 	/// </summary>
 	public static string ActionFailed(string what, string otherwise) =>
 		SignInState.Ended ? $"{what}: your sign-in to {ServerName()} ended. Sign in again, then try again." : otherwise;
+
+	/// <summary>
+	/// Nixie 1.13 (clear, pass 2: "errors that name the cause"): what the server list says when the saved sign-in at the app's start
+	/// threw <paramref name="ex"/>, or ran out of its <paramref name="limit"/> (<paramref name="timedOut"/>). It said "Couldn't sign in.
+	/// Try again" whatever happened; now the cause when it is known (rule 11: what this PC can do; the server's owner only for the
+	/// server's own fault).
+	/// </summary>
+	public static string StartSignInFailed(Exception ex, bool timedOut, string? name, TimeSpan limit)
+	{
+		var server = string.IsNullOrWhiteSpace(name) ? "the server" : name;
+		var first = server == "the server" ? "The server" : server;
+		if (timedOut || IsTimeout(ex) || ex is OperationCanceledException)
+		{
+			return $"{first} didn't answer within {limit.TotalSeconds:0} seconds, so {AppIdentity.Name} couldn't sign in. Check this PC's connection, then try again.";
+		}
+
+		return CauseOf(ex) switch
+		{
+			Cause.Server => $"{AppIdentity.Name} couldn't reach {server} to sign in. Check this PC's connection, then try again.",
+			Cause.ServerFault => $"{first} had a problem answering, so {AppIdentity.Name} couldn't sign in. Try again; if it keeps happening, its owner may need to know.",
+			Cause.NotAllowed => $"{first} doesn't let your account in just now. Only the server's owner can change that.",
+			_ => $"Couldn't sign in to {server}. Try again; if it keeps happening, the app's log has the details.",
+		};
+	}
 }

@@ -118,7 +118,8 @@ public sealed class StartupTests
 		Assert.Null(window.Object.StartupStatus);
 		var opened = Assert.Single(setup.Invocations, i => i.Method.Name == "NavigateTo");
 		Assert.Equal("FluentFin.Core.ViewModels.SelectServerViewModel", opened.Arguments[0]);
-		Assert.Equal("Couldn't sign in to the server. Try again; if it keeps happening, the app's log has the details.", Assert.IsType<SetupNotice>(opened.Arguments[1]).Message);
+		// 1.13 (clear, "errors that name the cause"): it said "Couldn't sign in to the server. Try again" whatever happened
+		Assert.Equal("Nixie couldn't reach the server to sign in. Check this PC's connection, then try again.", Assert.IsType<SetupNotice>(opened.Arguments[1]).Message);
 	}
 
 	/// <summary>

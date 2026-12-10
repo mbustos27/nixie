@@ -607,7 +607,8 @@ public sealed class UpdaterTests : IDisposable
 		var view = UpdateView.ForNotice(status)!;
 		Assert.Equal("Nixie 1.5.1 is ready to install", view.Title);
 		Assert.Equal(UpdateAction.RestartToUpdate, view.Primary);
-		Assert.Equal([UpdateAction.ReleaseNotes, UpdateAction.Dismiss], view.Others);
+		// Nixie 1.13 (clear): Install when I close comes first on a ready update; Dismiss is "Skip this version"
+		Assert.Equal([UpdateAction.InstallOnClose, UpdateAction.ReleaseNotes, UpdateAction.Dismiss], view.Others);
 
 		var msiPath = center.BeginInstall();
 		Assert.Equal(Path.Combine(_folder, "Nixie-1.5.1-win-x64.msi"), msiPath);
@@ -753,7 +754,7 @@ public sealed class UpdaterTests : IDisposable
 		Assert.Equal("Couldn't download Nixie 1.5.1", view.Title);
 		Assert.Equal("The checksum file is not a SHA-256 for this installer.", view.Detail);
 		Assert.Equal(UpdateAction.Retry, view.Primary);
-		Assert.Equal([UpdateAction.OpenReleasePage, UpdateAction.Dismiss], view.Others);
+		Assert.Equal([UpdateAction.OpenReleasePage, UpdateAction.RemindTomorrow, UpdateAction.Dismiss], view.Others);
 		Assert.True(view.IsError);
 	}
 

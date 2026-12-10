@@ -25,7 +25,11 @@ public partial class CollectionViewModel
 	public string SaveWords => SavesToSilo ? SaveToSiloWords : "Save as playlist";
 
 	/// <summary>The Save button's tooltip.</summary>
-	public string SaveTip => SavesToSilo ? "Save as a collection of your own in Silo, which Silo's apps show too" : "Save as a playlist of your own on the server";
+	// 1.13 (clear): on Jellyfin, that the playlist is the user's alone (CreatePlaylist sends IsPublic false); also Narrator's help text
+	public string SaveTip => SavesToSilo ? "Save as a collection of your own in Silo, which Silo's apps show too" : PlaylistTip;
+
+	/// <summary>Nixie 1.13 (clear): the Jellyfin Save's tooltip and help text.</summary>
+	public const string PlaylistTip = "Save as a playlist of your own on the server. Only you can see it.";
 
 	/// <summary>The Open link's Narrator name: what it opens.</summary>
 	public string OpenSavedName => SavesToSilo ? "Open the collection" : "Open the playlist";

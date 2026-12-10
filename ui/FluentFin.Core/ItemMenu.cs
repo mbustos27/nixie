@@ -153,16 +153,16 @@ public static class ItemMenu
 		// 1.10 (silo, B2): Silo's Not interested, after the toggles, on a film or show only
 		if (notInterested is { } marked && type is (BaseItemDto_Type.Movie or BaseItemDto_Type.Series) && dto.Id is not null)
 		{
-			yours.Add(marked ? new(ItemMenuCommand.ShowInSuggestions, ShowAgainText) : new(ItemMenuCommand.NotInterested, NotInterestedText));
+			yours.Add(marked ? new(ItemMenuCommand.ShowInSuggestions, ShowAgainText, ShowAgainDetail) : new(ItemMenuCommand.NotInterested, NotInterestedText, NotInterestedDetail));
 		}
 
 		if (inContinueWatching && dto.Id is not null)
 		{
-			yours.Add(new(ItemMenuCommand.RemoveFromContinueWatching, "Remove from Continue watching"));
+			yours.Add(new(ItemMenuCommand.RemoveFromContinueWatching, "Remove from Continue watching", RemoveDetail));
 		}
 		else if (video && dto.UserData?.PlaybackPositionTicks is > 0 && dto.Id is not null)
 		{
-			yours.Add(new(ItemMenuCommand.ResetWatchProgress, "Reset watch progress"));
+			yours.Add(new(ItemMenuCommand.ResetWatchProgress, "Reset watch progress", ResetDetail));
 		}
 
 		// 1.12 (silo, B8): Silo's hide, after Remove (which clears one resume point; this drops the whole show)
@@ -251,6 +251,20 @@ public static class ItemMenu
 
 	/// <summary>1.10 (silo, B2): the entry that clears the mark.</summary>
 	public const string ShowAgainText = "Show in suggestions again";
+
+	// ---- Nixie 1.13 (clear): what an entry does, when its name can't say it all (its tooltip and Narrator's help text; facts, no advice)
+
+	/// <summary>Not interested's result (<see cref="SmartCollections.SiloNotInterested"/>): two places, and what it leaves alone.</summary>
+	public const string NotInterestedDetail = "Leaves it out of Silo's suggestions and Made by Nixie. Search and the libraries still show it.";
+
+	/// <summary>The mark cleared.</summary>
+	public const string ShowAgainDetail = "Lets it back into Silo's suggestions and Made by Nixie.";
+
+	/// <summary>Home's Remove (<c>HomeViewModel.RemoveFromContinueWatching</c>): the resume point is cleared, as the server has no hide; Undo puts it back.</summary>
+	public const string RemoveDetail = "Forgets where you stopped, so it leaves the row. Undo puts it back.";
+
+	/// <summary>Reset watch progress: the resume point cleared.</summary>
+	public const string ResetDetail = "Forgets where you stopped, so it plays from the start.";
 
 	/// <summary>
 	/// 1.12 (silo, B8): Silo's home dismissal of an episode (<c>PUT home/dismissals/{surface}/{id}</c>): every card of its show leaves both

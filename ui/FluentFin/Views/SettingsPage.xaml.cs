@@ -63,6 +63,9 @@ public sealed partial class SettingsPage : Page
 	/// <summary>1.2.0 merge (the library stream's setting, kept on this PC): Home leaves out Continue Watching items not played for a while.</summary>
 	public ContinueWatchingSettingViewModel ContinueWatching { get; } = new(App.GetService<Core.Contracts.Services.ILocalSettingsService>());
 
+	/// <summary>1.13 (clear): Settings &gt; Appearance &gt; Notices: the kinds turned off from a notice, and "Show them again".</summary>
+	public Core.Hints.NoticeSettingsViewModel Notices { get; } = new(App.GetService<Core.Contracts.Services.ILocalSettingsService>());
+
 	/// <summary>1.6 collections: Settings &gt; Collections (tidy names, Home's Made by Nixie rows, each kind), on this PC.</summary>
 	public Core.SmartCollections.CollectionsSettingsViewModel CollectionsSettings { get; } =
 		new(App.GetService<Core.Contracts.Services.ILocalSettingsService>(), App.GetService<Core.Services.HomeCache>());

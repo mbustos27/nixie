@@ -201,6 +201,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 			}
 
 			var failed = false;
+			var unreachable = false; // 1.13 (clear): no answer at all, over the saved page
 			if (retry || !cached.IsFresh)
 			{
 				// a Retry shows an empty section's placeholders again while it asks for it again; a saved page's empty
@@ -216,6 +217,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 				await Task.WhenAll(continueLoaded, nextUpLoaded, UpdateRecentItems(newest), UpdateNixieRows(), UpdateWatchlistRow(newest), UpdateSiloRows(newest)); // 1.6 collections: Nixie's rows; 1.12 (B6): the watchlist; 1.13 (silo2): Silo's rows
 				await NewInShownAgain(newest); // 1.13 (silo2, #18)
 				failed = !continueLoaded.Result || !nextUpLoaded.Result;
+				unreachable = !continueLoaded.Result && !nextUpLoaded.Result && AnswerTrace.Current is { SawNoAnswer: true, Withheld: null };
 
 				if (newest?.Invoke() != false && Snapshot() is { } shown && JellyfinClient.BaseUrl == serverUrl && JellyfinClient.UserId == userId)
 				{
@@ -233,9 +235,11 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 			// and Next up empty would have said "Nothing to watch yet": both are Home not loaded
 			var nothing = ContinueItems.Count == 0 && NextUpItems.Count == 0 && RecentItems.All(x => x.IsFailed) && WatchlistItems.Count == 0 && SiloRows.Count == 0; // 1.12 (B6); 1.13 (silo2)
 			failed |= nothing && RecentItems.Any(x => x.IsFailed);
+			WatchingAnswered(!failed && !nothing); // 1.13 (clear): the line in place of the two rows when they're empty (HomeViewModel.Watching.cs)
 			return (failed, nothing) switch
 			{
 				(true, true) => LoadMessages.CouldNotLoad("Home"),
+				(true, false) when unreachable => LoadMessages.ShowingSaved(), // 1.13 (clear): "Can't reach the server" over what is saved
 				(true, false) => LoadOutcome.Partly("Some of Home couldn't be loaded", LoadMessages.CheckServer()),
 				(false, true) => LoadOutcome.Empty("Nothing to watch yet",
 					$"Movies and shows on {LoadMessages.ServerName()} appear here once its libraries have some. Libraries shows what is there now."),
@@ -917,7 +921,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		ContinueItems.Remove(item);
 		_continueAnswer = [.. _continueAnswer.Where(x => x.Id != id)];
 		ShowNextUp();
-		Notice = new HomeNotice(RemovedText(item.Dto), removal);
+		Notice = SaysRemovals ? new HomeNotice(RemovedText(item.Dto), removal) : null; // 1.13 (clear): its kind can be off (NoticeKinds)
 
 		var trace = AnswerTrace.Begin(); // 1.11 (silo, S4): a request never sent gets its own words (NotDone)
 		removal.Done = JellyfinClient.SetResumePosition(id, 0);

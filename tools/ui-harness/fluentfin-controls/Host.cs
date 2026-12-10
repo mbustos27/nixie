@@ -532,8 +532,10 @@ internal static partial class Host
 		var root = main.Content.XamlRoot;
 		Check(await Until(() => controls.IsSkipVisible && Visible(view, "SkipSegmentButton"), 15),
 			$"the intro plays: the Skip button shows (time-pos {mpv.Number("time-pos"):0.0} s)");
-		Check(Text(view, "SkipSegmentText") == "Skip intro" && Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(skip) == "Skip intro",
-			$"it says Skip intro, and Narrator reads the same ('{Text(view, "SkipSegmentText")}', '{Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(skip)}')");
+		// Nixie 1.13 (clear): the pill says how long the intro is (0:03 to 0:15), and Narrator hears it as words
+		Check(Text(view, "SkipSegmentText") == "Skip intro (0:12)" && Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(skip) == "Skip intro"
+			&& Microsoft.UI.Xaml.Automation.AutomationProperties.GetHelpText(skip) == "12 seconds",
+			$"it says Skip intro (0:12), and Narrator reads Skip intro, 12 seconds ('{Text(view, "SkipSegmentText")}', '{Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(skip)}', '{Microsoft.UI.Xaml.Automation.AutomationProperties.GetHelpText(skip)}')");
 		controls.NotifyActivity();
 		await Picture(main, "skip-intro-bars");
 

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Threading.Tasks;
 using FluentFin.Core;
 using FluentFin.Core.Journal;
@@ -110,7 +110,7 @@ public sealed partial class DiaryPage : Page, IJournalDialogs
 		var dialog = new ContentDialog
 		{
 			XamlRoot = XamlRoot,
-			Title = "Delete this diary entry?",
+			Title = "Delete this Journal entry?",
 			Content = new TextBlock
 			{
 				Text = entry.DeleteText, // 1.12 (silo, B4; the review's 5): "Silo still has it" on a Silo sign-in

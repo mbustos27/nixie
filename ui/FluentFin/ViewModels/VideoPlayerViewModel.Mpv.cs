@@ -1075,6 +1075,17 @@ public partial class VideoPlayerViewModel
 		// 1.10 silo (B3): after a Yes, the offer to save the skip to Silo too, where this profile may
 		SiloOfferFor = OfferSiloSkip,
 		SaveToSilo = SaveSiloSkip,
+		// Nixie 1.13 (clear): the online intro lookup offered once, on an episode with no intro times (MpvControlsViewModel.LookupOffer)
+		LookupOfferWanted = () => !settings.LookUpIntrosOnline
+			&& Core.Hints.OnceHints.MayOffer(App.GetService<Core.Contracts.Services.ILocalSettingsService>(), Core.Hints.OnceHints.IntroLookupOffer),
+		LookupOfferAnswered = yes =>
+		{
+			Core.Hints.OnceHints.Seen(App.GetService<Core.Contracts.Services.ILocalSettingsService>(), Core.Hints.OnceHints.IntroLookupOffer);
+			if (yes)
+			{
+				settings.LookUpIntrosOnline = true;
+			}
+		},
 		TrickplaySheetAt = (itemId, width, sheet) => Guid.TryParse(itemId, out var id) ? JellyfinClient.GetTrickplayImage(new BaseItemDto { Id = id }, sheet, width) : null,
 		IsFullScreen = IsFullScreen?.Invoke() ?? false,
 		// 1.6 player: the Playback stats (Settings' button; get_stats answered through this page's generation)

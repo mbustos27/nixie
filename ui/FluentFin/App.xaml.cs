@@ -554,6 +554,10 @@ public partial class App : Application
 			GlassSetting.Apply(GetService<ISettings>());
 			// 1.6 collections: Settings > Collections > "Tidy collection names" (on by default)
 			Core.SmartCollections.CollectionSettings.Apply(GetService<ILocalSettingsService>());
+			// Nixie 1.13 (clear): TMDb's and Wikidata's public lists on by default (an older install's untouched off too, once), and the
+			// once-only hints on Home (a new install's "Getting around")
+			Core.Outside.OutsideDefaults.Apply(GetService<ILocalSettingsService>(), Core.Outside.OutsideCache.For(GetService<KnownFolders>()));
+			Core.Hints.OnceHints.Start(GetService<ILocalSettingsService>());
 			// Nixie 1.3.0: the layout theme's dictionary in App.xaml's slot, before the first page (the sign-in's backdrop is the theme's)
 			ThemeResources.Attach(GetService<ThemeService>(), GetService<ILogger<App>>());
 			// the harness's light-theme screenshots (NIXIE_THEME=Light|Dark, or SEAGLASS_THEME); unset, the app follows Windows

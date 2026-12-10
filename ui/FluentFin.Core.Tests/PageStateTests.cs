@@ -214,6 +214,64 @@ public sealed class PageStateTests : IDisposable
 		Assert.Equal(["Movies"], vm.RecentItems.Select(x => x.Library.Name));
 	}
 
+	/// <summary>
+	/// Nixie 1.13 (clear, qol pass 2 #3): no read of Continue watching or Up next got an answer (no connection), over the page saved on this
+	/// PC: the banner says the server can't be reached and Home shows what was saved, with Try again; "Some of Home couldn't be loaded"
+	/// only when the server answered some of it, had an error of its own (its own words), or a read wasn't sent.
+	/// </summary>
+	[Theory]
+	[InlineData("none", "Can't reach Home server", "Home shows what was saved on this PC. Check this PC's connection, then select Try again.")]
+	[InlineData("one", "Some of Home couldn't be loaded", null)]
+	[InlineData("5xx", "Some of Home couldn't be loaded", "Home server had a problem answering just now.")]
+	public async Task Home_FromTheCache_WithNoAnswer_SaysItCantReachTheServer_OverWhatWasSaved(string answered, string title, string? message)
+	{
+		using (var lastRun = NewHomeCache())
+		{
+			await lastRun.Save(_client.Object.BaseUrl, _client.Object.UserId, new HomeSnapshot(
+				[.. Items(2).Items!], [], [new HomeSnapshotRow(View("Movies"), [.. Items(3).Items!])], []), 0);
+		}
+
+		BaseItemDtoQueryResult? NoAnswer()
+		{
+			if (answered == "5xx")
+			{
+				Services.AnswerTrace.Current?.Answered(System.Net.HttpStatusCode.BadGateway, "application/json");
+			}
+			else
+			{
+				Services.AnswerTrace.Current?.NoAnswer();
+			}
+
+			return null;
+		}
+
+		_client.Setup(x => x.GetContinueWatching()).ReturnsAsync(NoAnswer);
+		if (answered == "one")
+		{
+			_client.Setup(x => x.GetNextUp()).ReturnsAsync(Items(1));
+		}
+		else
+		{
+			_client.Setup(x => x.GetNextUp()).ReturnsAsync(NoAnswer);
+		}
+
+		RecentRows();
+		var vm = CreateHome();
+
+		await vm.OnNavigatedTo(null!);
+
+		Assert.True(vm.State.IsLoaded);
+		Assert.True(vm.State.HasProblem); // the banner, with Try again, over the page
+		Assert.Equal(title, vm.State.Title);
+		if (message is not null)
+		{
+			Assert.StartsWith(message, vm.State.Message);
+		}
+
+		Assert.Equal(2, vm.ContinueItems.Count); // what was saved stays on the page
+		Assert.Equal(["Movies"], vm.RecentItems.Select(x => x.Library.Name));
+	}
+
 	[Fact]
 	public async Task Home_FreshFromTheCache_HasNothingToSay_AndAsksNothing()
 	{

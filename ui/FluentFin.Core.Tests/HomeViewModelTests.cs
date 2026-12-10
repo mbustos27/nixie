@@ -575,6 +575,65 @@ public sealed class HomeViewModelTests : IDisposable
 			home.RecentItems[0].Items.First(x => x.Id == movie).UserData?.Played == true));
 	}
 
+	// ---- 1.13 (clear, pass 2: "empty rows that say why"): Continue watching and Up next empty, one line in their place ----
+
+	private async Task<HomeViewModel> HomeWith(BaseItemDtoQueryResult? resume, BaseItemDtoQueryResult? nextUp, List<BaseItemDto>? movies)
+	{
+		var home = NewHome();
+		var navigation = home.OnNavigatedTo(null!);
+		Assert.Equal("", home.WatchingNote);   // never while they load
+		_continue.SetResult(resume);
+		_nextUp.SetResult(nextUp);
+		_latest[Movies.Id!.Value].SetResult(movies);
+		_latest[Shows.Id!.Value].SetResult([]);
+		_latest[Kids.Id!.Value].SetResult([]);
+		_latest[HomeVideos.Id!.Value].SetResult([]);
+		await navigation;
+		return home;
+	}
+
+	[Fact]
+	public async Task EmptyContinueAndUpNext_SayWhyInTheirPlace_AndTheLineGoesWhenEitherHasACard()
+	{
+		var home = await HomeWith(new BaseItemDtoQueryResult { Items = [] }, new BaseItemDtoQueryResult { Items = [] }, [Item("Movie 1")]);
+
+		Assert.Equal(LoadStatus.Loaded, home.State.Status);
+		Assert.True(home.HasWatchingNote);
+		Assert.Equal("Nothing to continue or up next. A film or an episode you stop part-way through, and the next episode of a show you're watching, appear here.",
+			home.WatchingNote);
+
+		home.HasContinueItems = true;   // a card came (a play elsewhere, the socket's news)
+		Assert.Equal("", home.WatchingNote);
+		home.HasContinueItems = false;  // and went (Remove from Continue watching)
+		Assert.True(home.HasWatchingNote);
+		home.IsNextUpLoading = true;    // a Retry asks again: the placeholders, not the line
+		Assert.False(home.HasWatchingNote);
+	}
+
+	[Theory]
+	[InlineData("continue failed")]
+	[InlineData("up next failed")]
+	[InlineData("one has a card")]
+	[InlineData("Home is empty")]
+	public async Task TheLine_IsNotSaid_WhenARowFailed_HasCards_OrHomeHasNothing(string when)
+	{
+		BaseItemDtoQueryResult empty = new() { Items = [] };
+		var home = when switch
+		{
+			"continue failed" => await HomeWith(null, empty, [Item("Movie 1")]),
+			"up next failed" => await HomeWith(empty, null, [Item("Movie 1")]),
+			"one has a card" => await HomeWith(empty, new BaseItemDtoQueryResult { Items = [Item("Next episode")] }, [Item("Movie 1")]),
+			_ => await HomeWith(empty, empty, []),
+		};
+
+		Assert.Equal("", home.WatchingNote);
+		Assert.False(home.HasWatchingNote);
+		if (when == "Home is empty")
+		{
+			Assert.Equal(LoadStatus.Empty, home.State.Status);   // "Nothing to watch yet" says it all
+		}
+	}
+
 	// the saved pages here have a Movies row only; the other libraries had nothing recent (no placeholder rows for them)
 	private static readonly Guid[] OtherLibraries = [Shows.Id!.Value, Kids.Id!.Value, HomeVideos.Id!.Value];
 

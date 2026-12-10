@@ -51,7 +51,7 @@ public sealed partial class MpvControlsViewModel
 	public partial string SuggestionDetail { get; set; } = "";
 
 	/// <summary>The toast's name for Narrator: the question and the detail (1.10 silo: and the offer's third line).</summary>
-	public string SuggestionName => IsSiloOffer ? $"{SuggestionQuestionText} {SuggestionDetail}. {SuggestionNote}" : $"{SuggestionQuestionText} {SuggestionDetail}";
+	public string SuggestionName => IsSiloOffer || IsLookupOffer ? $"{SuggestionQuestionText} {SuggestionDetail}. {SuggestionNote}" : $"{SuggestionQuestionText} {SuggestionDetail}"; // 1.13 (clear): the lookup's too
 
 	public const string SuggestionQuestion = "Skip this every episode?";
 
@@ -73,21 +73,21 @@ public sealed partial class MpvControlsViewModel
 	public partial bool IsSiloOffer { get; set; }
 
 	/// <summary>The card's first line: <see cref="SuggestionQuestion"/>, or the offer's question.</summary>
-	public string SuggestionQuestionText => IsSiloOffer && _siloOffer is { } offer ? offer.Question : SuggestionQuestion;
+	public string SuggestionQuestionText => IsLookupOffer ? LookupQuestion : IsSiloOffer && _siloOffer is { } offer ? offer.Question : SuggestionQuestion;
 
 	/// <summary>The card's third line, the offer's only: who the save changes Silo for. Empty otherwise.</summary>
-	public string SuggestionNote => IsSiloOffer ? Services.SiloSkipOffer.ForEveryone : "";
+	public string SuggestionNote => IsLookupOffer ? LookupNote : IsSiloOffer ? Services.SiloSkipOffer.ForEveryone : "";
 
 	/// <summary>The card's first button: Yes, or Save to Silo.</summary>
-	public string SuggestionYesText => IsSiloOffer ? "Save to Silo" : "Yes";
+	public string SuggestionYesText => IsLookupOffer ? LookupYesText : IsSiloOffer ? "Save to Silo" : "Yes";
 
 	/// <summary>The first button's name for Narrator.</summary>
-	public string SuggestionYesName => IsSiloOffer && _siloOffer is { } offer
+	public string SuggestionYesName => IsLookupOffer ? "Look up intro times online, from the next episode" : IsSiloOffer && _siloOffer is { } offer
 		? $"Save to Silo: {offer.Question.TrimEnd('?')}, for everyone on this server"
 		: "Yes, skip it every episode";
 
 	/// <summary>"Never for this show" is the question's only (the offer has Save to Silo and Not now).</summary>
-	public bool IsNeverOffered => !IsSiloOffer;
+	public bool IsNeverOffered => !IsSiloOffer && !IsLookupOffer;
 
 	/// <summary>
 	/// The page's: the offer to save this suggestion's skip to Silo, or null for none (not Silo, a profile that may not write, Silo
@@ -206,6 +206,7 @@ public sealed partial class MpvControlsViewModel
 		// 1.10 silo (B3): an offer still up goes (Silo left as it is): the new question takes the card
 		_siloOffer = null;
 		IsSiloOffer = false;
+		IsLookupOffer = false; // 1.13 (clear): the lookup's question too (asked again in a later player)
 		_suggestion = suggestion;
 		_suggestionUntil = _now() + SuggestionFor;
 		var show = string.IsNullOrWhiteSpace(suggestion.SeriesName) ? "this show" : suggestion.SeriesName.Trim();
@@ -222,6 +223,13 @@ public sealed partial class MpvControlsViewModel
 		if (byUser)
 		{
 			NotifyActivity();
+		}
+
+		// 1.13 (clear): the card asks the lookup's question: its answer
+		if (IsLookupOffer)
+		{
+			AnswerLookupOffer(answer, byUser);
+			return;
 		}
 
 		// 1.10 silo (B3): the card asks the offer: its answer
