@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.14
+
+- **For you, beside All in Movies and Shows.** Pick For you on a library's row of choices and the grid makes way for
+  rows made from that library: its genres as tiles, what's new in it, Because you watched, a few of Nixie's categories
+  and its franchises. A genre tile opens that genre's titles, unwatched and newest first. Each library remembers which
+  view you left it on, Back and R keep it, and clicking For you again brings back All with your filters as they were.
+
 ## 1.13
 
 - **Cinematic follows the arrow keys and keeps its place.** The arrow keys move between the buttons on Home's big
@@ -7,10 +14,27 @@
   every theme. Moving down Home's rows shows the next row's pictures before you reach it; moving fast through a
   library changes the preview's words at once and fades its picture in when you stop; the library no longer jumps as
   it loads; and making the window narrower or wider keeps the keyboard on the same card.
-- **For you, beside All in Movies and Shows.** Pick For you on a library's row of choices and the grid makes way for
-  rows made from that library: its genres as tiles, what's new in it, Because you watched, a few of Nixie's categories
-  and its franchises. A genre tile opens that genre's titles, unwatched and newest first. Each library remembers which
-  view you left it on, Back and R keep it, and clicking For you again brings back All with your filters as they were.
+
+**Fewer clicks**
+
+- **Esc or a gamepad's B stops the next episode's countdown.** The episode you're watching keeps playing; the button
+  beside it still plays the next one now (as Shift+N does). The countdown and its switch in Settings now share one name:
+  "Next episode countdown".
+- **Mark a whole season watched or unwatched from its season button**: right-click it or press the menu key, in every
+  theme. A library's List view rows have the same menu as its posters.
+- **Each season button says how much of it you've watched** ("2 of 8 watched"): under the button in Classic, and in its
+  tooltip and Narrator's name in every theme. It changes as soon as you mark a season or an episode, and its menu offers
+  what the count says.
+- **A library opens with the filters you left on**, after Nixie restarts too, beside its sort and view. Clear filters or
+  a filter's X takes them off for next time as well. A filter that a Made by Nixie collection turned on isn't kept.
+- **Recent searches.** Click into the empty search box, or press Down in it, for your last eight searches, with "Clear
+  recent searches" under them. They're kept on this PC, for each server and sign-in.
+- **Find a setting.** A box at the top of Settings shows only the settings that have the words you type.
+- **Gamepad hints.** While you use a gamepad, a small footer says what A, B, Y and Menu do on the page (and X, while a
+  notice offers Undo). It goes away when you move the mouse or press a key, and never shows over the player.
+- **A gamepad reaches a library's Sort, Filter and View in a few presses**: Up from the row of sections goes to Sort in
+  Classic, Drive-in and Editorial. In Editorial, Right from its last section goes on to the genres, which a gamepad
+  couldn't reach before.
 
 ## 1.12.5
 

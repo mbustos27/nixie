@@ -161,9 +161,19 @@ public partial class LibraryViewModel
 			case LibraryPresetKind.Collection when preset.Filter.Items is { } items:
 				var on = Filter.Preset?.Id == items.Id;
 				Filter.Preset = on ? null : items;
-				if (!on && preset.Filter.Unwatched)
+				if (!on && preset.Filter.Unwatched && !Filter.Unwatched)
 				{
-					Filter.Unwatched = true;
+					// 1.13 (the review of the qol stream, Minor 4): the collection's, never kept for the next run (KeepFilters)
+					_unwatchedByCollection = true;
+					_collectionSetsUnwatched = true;
+					try
+					{
+						Filter.Unwatched = true;
+					}
+					finally
+					{
+						_collectionSetsUnwatched = false;
+					}
 				}
 
 				break;

@@ -150,6 +150,15 @@ public sealed partial class LibraryToolbar : UserControl
 
 	private void DirectionButton_Click(object sender, RoutedEventArgs e) => ViewModel?.ToggleSortOrder();
 
+	/// <summary>
+	/// Nixie 1.13 (qol, the short way up): the keyboard on Sort (the toolbar's first button a library shows), else the first that can take
+	/// it. False when the toolbar isn't shown (an empty or failed library).
+	/// </summary>
+	public bool FocusSort() =>
+		Visibility == Visibility.Visible
+		&& ((SortButton.Visibility == Visibility.Visible && SortButton.Focus(FocusState.Keyboard))
+			|| (Microsoft.UI.Xaml.Input.FocusManager.FindFirstFocusableElement(Bar) is Control first && first.Focus(FocusState.Keyboard)));
+
 	/// <summary>Opens the Filter panel (Editorial's "More filters" at the end of its genre chips), the keyboard in it.</summary>
 	public void OpenFilter() => FilterFlyout.ShowAt(FilterButton);
 

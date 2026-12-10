@@ -640,8 +640,12 @@ public sealed partial class VideoPlayerPage : Page
 				return;
 			}
 
-			switch (PlayerEscape.ForPad(_mpvFullScreen, MpvControlsView.KeyboardOnControls, ViewModel.MpvControls?.ControlsVisible == true))
+			// Nixie 1.13 (qol #2): the countdown to the next episode stops first, as Esc and Keep watching do
+			switch (PlayerEscape.ForPad(_mpvFullScreen, MpvControlsView.KeyboardOnControls, ViewModel.MpvControls?.ControlsVisible == true, CountingDown()))
 			{
+				case PlayerEscape.PadAction.StopCountdown:
+					await MpvControlsView.StopCountdownFromKey("B");
+					break;
 				case PlayerEscape.PadAction.LeaveFullScreen:
 					SetMpvFullScreen(false);
 					await ViewModel.OnFullScreenChanged(false);
@@ -695,8 +699,12 @@ public sealed partial class VideoPlayerPage : Page
 			return;
 		}
 
-		switch (PlayerEscape.For(_mpvFullScreen, ViewModel.IsMpvStarting))
+		switch (PlayerEscape.For(_mpvFullScreen, ViewModel.IsMpvStarting, !ViewModel.IsMpvStarting && CountingDown()))
 		{
+			case PlayerEscape.Action.StopCountdown:
+				// Nixie 1.13 (qol #2): Esc is the countdown's Keep watching; the next Esc does what it did
+				await MpvControlsView.StopCountdownFromKey("Esc");
+				break;
 			case PlayerEscape.Action.CancelStart:
 				// button review P27: on the loading screen Escape is its Cancel again (nothing plays yet)
 				if (ViewModel.LeaveMpvCommand.CanExecute(null))
@@ -716,6 +724,9 @@ public sealed partial class VideoPlayerPage : Page
 				break;
 		}
 	}
+
+	/// <summary>Nixie 1.13 (qol #2): the countdown to the next episode runs on Nixie's own controls (Esc and B stop it first).</summary>
+	private bool CountingDown() => ViewModel.UsesFluentFinControls && ViewModel.MpvControls is { IsCountingDown: true };
 
 	/// <summary>
 	/// Back with the navigation service whose frame this page is on: the shell's, or in the self-test (--mpv-selftest, no

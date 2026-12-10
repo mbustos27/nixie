@@ -23,6 +23,22 @@ internal sealed class SuggestionGate
 		_askedAt.Clear();
 	}
 
+	/// <summary>
+	/// Nixie 1.13 (the review of the qol stream, Minor 3): the box's words as the user left them. None, or fewer than a search's
+	/// (emptied, or cut back): every query asked before is stale (true), so an answer still due ("sunn", deleted before it came) never
+	/// fills the list, where the recent searches may be by then. A search's words: nothing changes (false).
+	/// </summary>
+	public bool Gone(string? text)
+	{
+		if (text is { Length: >= 3 })
+		{
+			return false;
+		}
+
+		Dropped();
+		return true;
+	}
+
 	/// <summary>Whether the update reaches the box: a drop, or an answer to a query asked since the last drop.</summary>
 	public bool Shows(bool dropped, string query) => dropped || (_askedAt.TryGetValue(query, out var at) && at == _drops);
 }

@@ -63,7 +63,18 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 				UserMoved();
 				Show(resort: false); // 1.12.5: a big library sorted already is only filtered
 				FiltersChanged();
+				KeepFilters(); // Nixie 1.13 (qol #16)
 			});
+
+		// 1.13 (the review of the qol stream, Minor 4): Unwatched changed by anything but a Nixie collection's preset (its chip, the
+		// Filter menu, Clear) is the user's again
+		Filter.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName == nameof(LibraryFilter.Unwatched) && !_collectionSetsUnwatched)
+			{
+				_unwatchedByCollection = false;
+			}
+		};
 	}
 
 	// Seaglass 1.1.4 (layout audit, item 6): one continuously scrolling grid, as every streaming app has, not pages of 100
@@ -1173,6 +1184,56 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 		}
 	}
 
+	// ---- Nixie 1.13 (qol #16): each library's filters, kept across restarts with its sort (LibraryFilterKeep) -----------------------------
+
+	// a library opened anew opens with the filters its user left on (not Back or R: their place has its own). Not a playlist's. The
+	// watchlist's only where it's offered (a Silo sign-in); a Nixie collection picked in the strip is the page's, never kept
+	private void ReadFilters(BaseItemDto dto)
+	{
+		if (dto.Type == BaseItemDto_Type.Playlist || dto.Id is not { } library
+			|| LibraryFilterKeep.Read(_localSettings, JellyfinClient.BaseUrl, JellyfinClient.UserId, library) is not { } kept)
+		{
+			return;
+		}
+
+		var was = _puttingBack;
+		_puttingBack = true; // (not the user's move, and not saved again)
+		try
+		{
+			Replace(Filter.Genres, kept.Genres);
+			Replace(Filter.Tags, kept.Tags);
+			Replace(Filter.Years, kept.Years);
+			Replace(Filter.OfficialRatings, kept.OfficialRatings);
+			Filter.Unwatched = kept.Unwatched;
+			Filter.Favorites = kept.Favorites;
+			Filter.Watchlist = kept.Watchlist && HasWatchlist;
+		}
+		finally
+		{
+			_puttingBack = was;
+		}
+	}
+
+	// the user's change only (never a load's, Back's or R's): the filters on now are kept for this library; none on forgets them.
+	// 1.13 (the review of the qol stream, Minor 4): not an Unwatched a Nixie collection turned on (the collection isn't kept, and the
+	// library opened on Unwatched without it after a restart)
+	private void KeepFilters()
+	{
+		if (_puttingBack || InPlaylistOrder || _library is not { Id: { } library, Type: not BaseItemDto_Type.Playlist })
+		{
+			return;
+		}
+
+		var kept = LibraryFilterKeep.Of(Filter);
+		LibraryFilterKeep.Save(_localSettings, JellyfinClient.BaseUrl, JellyfinClient.UserId, library, _unwatchedByCollection ? kept with { Unwatched = false } : kept);
+	}
+
+	/// <summary>1.13 (the review, Minor 4): Unwatched is on because a Nixie collection's preset turned it on (not the user).</summary>
+	private bool _unwatchedByCollection;
+
+	/// <summary>A Nixie collection's preset is turning Unwatched on.</summary>
+	private bool _collectionSetsUnwatched;
+
 	// the user's press only (never a load's, Back's or a fallback's): the sort shown now is kept for this library
 	private void KeepSort()
 	{
@@ -1750,6 +1811,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 		else if (place is null || dto.Type == BaseItemDto_Type.Playlist)
 		{
 			ReadSort(dto);
+			ReadFilters(dto); // Nixie 1.13 (qol #16): its filters too, as its user left them
 		}
 		else
 		{
