@@ -11,6 +11,12 @@
   page's, and Save as collection there keeps the genre with it. If Nixie can't read the library for these rows, they say
   why, with Try again. The keyboard's Down and a gamepad's D-pad go from the row of choices into the rows.
 
+**Fixes**
+
+- **Not interested stays gone in See all.** A title you mark Not interested on a Silo row's See all, or on More like
+  this's See all, no longer comes back when you go Back to the grid. More like this's See all on Silo also leaves out
+  what you marked Not interested on Silo itself, and fills its place with other titles.
+
 ## 1.13.0
 
 Colors, fewer clicks and faster starts: an accent color for each theme, switches for what the player does by itself,

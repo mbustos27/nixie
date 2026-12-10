@@ -318,6 +318,27 @@ public sealed class SiloUsedMoreTests : IDisposable
 	}
 
 	[Fact]
+	public async Task Home_ATitleMarkedNotInterestedOnASilosRowsSeeAll_DoesntComeBackOnBack()
+	{
+		// 1.13's known issue (BH-113): the grid made again from its request (Back) showed the title marked Not interested on it
+		using var rig = new HomeRig();
+		var (heat, ronin) = (Movie("movie-tmdb-949", "Heat"), Movie("movie-tmdb-8195", "Ronin"));
+		rig.Row(SiloShelfKind.Popular, heat, ronin);
+		var home = await rig.Home();
+		var request = home.SiloRowSeeAllRequest(home.SiloRows.Single()); // the back stack keeps the request the grid opened with
+		var grid = new ItemGridViewModel(rig.Client.Object);
+		await grid.OnNavigatedTo(request);
+		Assert.Equal(["Heat", "Ronin"], grid.Items.Select(x => x.Dto.Name));
+
+		rig.Marked.Add(heat.Id!.Value); // Heat marked Not interested on the grid's card, then its page opened
+		await grid.OnNavigatedFrom();
+		var back = new ItemGridViewModel(rig.Client.Object); // Back: the page made again, with the same request
+		await back.OnNavigatedTo(request);
+
+		Assert.Equal(["Ronin"], back.Items.Select(x => x.Dto.Name));
+	}
+
+	[Fact]
 	public async Task Home_AWatchlistChange_WhileItsRowChanges_IsHandled_NotStoppedByTheChange()
 	{
 		using var rig = new HomeRig();

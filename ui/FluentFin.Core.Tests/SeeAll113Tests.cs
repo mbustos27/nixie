@@ -492,6 +492,30 @@ public sealed class SeeAll113Tests : IAsyncLifetime
 	}
 
 	[Fact]
+	public async Task MoreLikeThissSeeAll_OnSilo_LeavesOutSilosOwnNotInterestedMarks_AndOneMarkedOnTheGridDoesntComeBackOnBack()
+	{
+		// 1.13's known issues (BH-113): the index's alike titles left out only the index's marks, not the ones Silo's cards carry; and Back
+		// made the grid again from its request, with the title just marked Not interested on it
+		var (index, anchor, films) = Library(150);
+		var marked = films.Take(5).Select(x => x.Id).ToHashSet(); // the five most alike: Silo's cards say so, the index doesn't know
+		var client = new Mock<IJellyfinClient>();
+		client.As<ISiloShelves>().Setup(x => x.MarkedNotInterested(It.IsAny<Guid>())).Returns((Guid id) => marked.Contains(id));
+		client.Setup(x => x.GetItemsByIds(It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync((IReadOnlyList<BaseItemDto>?)null);
+		var row = films.Skip(5).Take(12).Select(x => BaseItemViewModel.FromDto(x.ToDto())).ToList();
+
+		var request = MoreLikeThis.SeeAllRequest(client.Object, anchor.ToDto(), row, () => Task.FromResult<IndexSnapshot?>(index));
+		var grid = await Opened(request, client.Object);
+		Assert.Equal(MoreLikeThis.Most, grid.Items.Count); // still a hundred: others in their place
+		Assert.DoesNotContain(grid.Items, x => marked.Contains(x.Dto.Id!.Value));
+
+		marked.Add(films[5].Id); // the row's first card, marked on the grid
+		await grid.OnNavigatedFrom();
+		var back = await Opened(request, client.Object); // Back: the page made again, with the same request (its rest kept)
+		Assert.Equal(MoreLikeThis.Most - 1, back.Items.Count);
+		Assert.DoesNotContain(back.Items, x => marked.Contains(x.Dto.Id!.Value));
+	}
+
+	[Fact]
 	public async Task MoreLikeThissSeeAll_TheServerDoesntAnswer_TheIndexsOwnCards()
 	{
 		var (index, anchor, films) = Library(20);

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using FluentFin.Core.Contracts.Services;
+using FluentFin.Core.Services;
 using FluentFin.Core.SmartCollections;
 using FluentFin.Core.SmartCollections.Anchors;
 using FluentFin.Core.SmartCollections.Builders;
@@ -38,6 +39,7 @@ public static class MoreLikeThis
 			Rest = item?.Id is { } id && source is not null && cards.Count < Most
 				? cancellationToken => RestAsync(client, source, id, [.. cards.Select(x => x.Dto?.Id).OfType<Guid>()], cancellationToken)
 				: null,
+			Shows = x => !SiloShelves.MarkedNotInterested(client, x.Dto), // 1.14: one marked Not interested on the grid stays gone on Back
 		};
 	}
 
@@ -51,7 +53,8 @@ public static class MoreLikeThis
 			return null;
 		}
 
-		var alike = await Task.Run(() => Alike(index, id, shown, Most - shown.Count), cancellationToken).ConfigureAwait(true);
+		var silo = SiloShelves.Of(client); // 1.14: Silo's own marks (the cards'), not only the index's
+		var alike = await Task.Run(() => Alike(index, id, shown, Most - shown.Count, silo is null ? null : silo.MarkedNotInterested), cancellationToken).ConfigureAwait(true);
 		var found = watch.ElapsedMilliseconds;
 		if (alike.Count == 0)
 		{
@@ -67,9 +70,10 @@ public static class MoreLikeThis
 	/// <summary>
 	/// The titles of <paramref name="index"/> alike to the one with <paramref name="id"/> (any copy's id), most alike first, at most
 	/// <paramref name="most"/>: neither it nor a copy of it, nor a title <paramref name="shown"/> has (any copy's id), nor one marked Not
-	/// interested. Empty when the index hasn't the title. Whole-index work the first time an index is asked: call it off the UI thread.
+	/// interested (the index's mark, or any copy's in <paramref name="marked"/>: Silo's own, on a native sign-in). Empty when the index hasn't the
+	/// title. Whole-index work the first time an index is asked: call it off the UI thread.
 	/// </summary>
-	public static IReadOnlyList<IndexEntry> Alike(IndexSnapshot index, Guid id, IReadOnlyCollection<Guid> shown, int most)
+	public static IReadOnlyList<IndexEntry> Alike(IndexSnapshot index, Guid id, IReadOnlyCollection<Guid> shown, int most, Func<Guid, bool>? marked = null)
 	{
 		if (most <= 0)
 		{
@@ -92,7 +96,18 @@ public static class MoreLikeThis
 		var notInterested = NotInterestedTitles.Of(index);
 		var context = new BuildContext(index, SmartCollectionCatalog.Now(), new HashSet<string>()) { Collapsed = titles };
 		var similarity = AnchoredSlots.DataOf(context, IndexAnchorSource.For(context)).Similarity; // made once an index, shared with Home's rows
-		return [.. similarity.Like(anchor, x => !left.Contains(x.Id) && !notInterested.Contains(x.Id)).Take(most).Select(x => x.Title)];
+		return [.. similarity.Like(anchor, x => !left.Contains(x.Id) && !notInterested.Contains(x.Id) && !MarkedOnSilo(titles, x.Id, marked)).Take(most).Select(x => x.Title)];
+	}
+
+	// 1.14: a title Silo's card says the profile marked (any of its copies)
+	private static bool MarkedOnSilo(CanonicalTitles titles, Guid id, Func<Guid, bool>? marked)
+	{
+		if (marked is null)
+		{
+			return false;
+		}
+
+		return marked(id) || titles.CopyIds(id).Any(marked);
 	}
 
 	private static ILogger? Log => SmartCollectionCatalog.Log;
