@@ -22,6 +22,9 @@
 - **Next comes back when the episode list loads late.** If the show's episode list can't be read when an episode
   starts, Nixie tries again a moment later while it plays, and Next and Up next work once it comes. If it still can't,
   Next says "Couldn't load the next episode" instead of being greyed out with no reason.
+- **A kept filter the library no longer has can be taken off.** When a genre, tag, year or rating you left on in a
+  library isn't in it anymore, the Filter menu still lists it, ticked, with a count of 0, so you can untick it alone
+  instead of clearing all your filters.
 
 ## 1.13.0
 

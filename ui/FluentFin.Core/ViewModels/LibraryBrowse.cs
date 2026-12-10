@@ -482,15 +482,21 @@ public sealed class FilterFacet
 
 	public IReadOnlyList<FilterOption> Options { get; }
 
-	/// <summary>The lists for a library's titles, those with values only: genres and tags A to Z, years newest first, ratings A to Z.</summary>
+	/// <summary>
+	/// The lists for a library's titles, those with values only: genres and tags A to Z, years newest first, ratings A to Z. Nixie 1.14
+	/// (1.13's known issue: a kept genre the library no longer has filtered invisibly): a value picked that no title has is listed too,
+	/// ticked, with a count of 0, so it can be taken off alone (nothing is dropped for the user: the titles may not all be read yet).
+	/// </summary>
 	public static IReadOnlyList<FilterFacet> From(IReadOnlyList<BaseItemDto> items, LibraryFilter filter)
 	{
 		var facets = new List<FilterFacet>();
 
 		void Add(FilterGroup group, string title, IEnumerable<string> values, ObservableCollection<string> picked, bool newestFirst = false)
 		{
-			var counted = values.Where(v => !string.IsNullOrWhiteSpace(v)).GroupBy(v => v, StringComparer.Ordinal)
-				.Select(g => (Value: g.Key, Count: g.Count()));
+			var had = values.Where(v => !string.IsNullOrWhiteSpace(v)).GroupBy(v => v, StringComparer.Ordinal)
+				.Select(g => (Value: g.Key, Count: g.Count())).ToList();
+			var have = had.Select(x => x.Value).ToHashSet(StringComparer.Ordinal);
+			var counted = had.Concat(picked.Where(p => !string.IsNullOrWhiteSpace(p) && !have.Contains(p)).Distinct(StringComparer.Ordinal).Select(p => (Value: p, Count: 0)));
 			counted = newestFirst ? counted.OrderByDescending(x => x.Value, StringComparer.Ordinal) : counted.OrderBy(x => x.Value, StringComparer.CurrentCultureIgnoreCase);
 			var options = counted.Select(x => new FilterOption(x.Value, x.Count, picked)).ToList();
 			if (options.Count > 0)
