@@ -595,7 +595,30 @@ public sealed class SiloClientCatalogTests : IDisposable
 		Assert.Empty(empty.Items!);
 		Assert.Equal(2, _fake.Asked.Skip(before).Count(x => x.StartsWith("/api/v2/catalog?", StringComparison.Ordinal)));
 
+		// Nixie 1.14 (the review of 1.13.1): the other read failing in any way after an empty answer: that answer stands, not "Couldn't load"
+		foreach (var (failure, n) in new Exception[]
+		{
+			new SiloException(SiloFailure.Other, 500, code: "internal"),
+			new SiloException(SiloFailure.Other, 503, code: "service_unavailable"),
+			new SiloException(SiloFailure.Other, 0, code: "timeout"),
+			new JsonException("a page that doesn't parse"),
+		}.Select((x, n) => (x, n)))
+		{
+			var failing = _client.CatalogMap.Ids.Remember(SiloIdKind.Collection, $"01JOTHERFAILS00000000000{n:D2}");
+			before = _fake.Asked.Count;
+			_fake.Route("/api/v2/catalog", (_, query) => query["source"] == "user_collection" ? throw failure : SiloFixtures.Fixture("catalog-empty"));
+			var stands = await _client.GetItems(new BaseItemDto { Id = failing, Type = BaseItemDto_Type.BoxSet, Name = "Other fails" });
+			Assert.True(stands is { Items.Count: 0 }, $"{failure.GetType().Name} {(failure as SiloException)?.Status}: {(stands is null ? "a failure" : $"{stands.Items?.Count} titles")}");
+			Assert.Equal(2, _fake.Asked.Skip(before).Count(x => x.StartsWith("/api/v2/catalog?", StringComparison.Ordinal)));
+		}
+
+		// the first read failing (nothing came back yet) is still a failure: no empty answer to keep
+		var broken = _client.CatalogMap.Ids.Remember(SiloIdKind.Collection, "01JFIRSTFAILS0000000000000");
+		_fake.Route("/api/v2/catalog", (_, _) => throw new SiloException(SiloFailure.Other, 500, code: "internal"));
+		Assert.Null(await _client.GetItems(new BaseItemDto { Id = broken, Type = BaseItemDto_Type.BoxSet, Name = "Broken" }));
+
 		// a known source is asked once, empty or not
+		_fake.Route("/api/v2/catalog", (_, query) => SiloFixtures.Fixture("catalog-empty"));
 		using var card = JsonDocument.Parse("""{"id":"01JEMPTYSERVERLIST00000000","title":"Empty","source":"library","library_id":"1","item_count":0,"poster_url":""}""");
 		before = _fake.Asked.Count;
 		Assert.Empty((await _client.GetItems(SiloCatalogMap.Collection(card.RootElement, _client.CatalogMap)!))!.Items!);

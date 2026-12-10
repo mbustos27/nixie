@@ -490,9 +490,16 @@ public sealed partial class SiloClient
 
 				// 1.13.1: empty, with the source not known: the other source once (a Silo that answers another source's id empty, not 404)
 			}
-			catch (SiloException ex) when (ex.Status == 404 && (kind != sources[^1] || found is not null))
+			catch (Exception ex) when (ex is SiloException or JsonException
+				&& (found is not null || ex is SiloException { Status: 404 } && kind != sources[^1]))
 			{
-				// not a collection of this source: the next (the last one's 404 after an empty answer: that answer stands)
+				// not a collection of this source: the next. Nixie 1.14 (the review of 1.13.1): once a read came back empty, that answer
+				// stands whatever the other read throws (a 500, a timeout, a page that doesn't parse), never "Couldn't load"
+				if (found is not null && ex is not SiloException { Status: 404 })
+				{
+					_logger.LogInformation("[silo] a collection's other source didn't answer ({Status} {Code}); its empty answer stands",
+						(ex as SiloException)?.Status, (ex as SiloException)?.Code ?? ex.GetType().Name);
+				}
 			}
 		}
 

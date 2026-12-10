@@ -34,6 +34,9 @@
   tagged with a word ("English") or a list ("eng,jpn") instead of a language code, Silo refused the pick and the next
   episode, or your other devices, didn't get it. Nixie now sends the language's code, or no language with the track's
   own name and order, which Silo accepts.
+- **An empty Silo collection says it's empty, even when Silo stumbles.** A collection opened from a saved link is asked
+  of Silo twice when the first answer is empty. If that second answer failed, the page said "Couldn't load" instead of
+  showing the collection as empty. Now the empty answer stands.
 
 ## 1.13.1
 
