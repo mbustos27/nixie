@@ -67,7 +67,8 @@ public sealed partial class DriveInScene : Canvas
 			return;
 		}
 
-		try { GlassMode.Changed += OnModeChanged; PaletteTheme.Changed += OnModeChanged; _subscribed = true; } // 1.14: and the palette (the ground)
+		// 1.14: and the palette (the ground); 1.14.3: and the accent (the whole scene)
+		try { GlassMode.Changed += OnModeChanged; PaletteTheme.Changed += OnModeChanged; AccentTheme.Changed += OnModeChanged; _subscribed = true; }
 		catch (Exception) { }
 	}
 
@@ -78,7 +79,7 @@ public sealed partial class DriveInScene : Canvas
 			return;
 		}
 
-		try { GlassMode.Changed -= OnModeChanged; PaletteTheme.Changed -= OnModeChanged; }
+		try { GlassMode.Changed -= OnModeChanged; PaletteTheme.Changed -= OnModeChanged; AccentTheme.Changed -= OnModeChanged; }
 		catch (Exception) { }
 		_subscribed = false;
 	}
@@ -133,7 +134,15 @@ public sealed partial class DriveInScene : Canvas
 	];
 
 	/// <summary>The ground under the lot, which the page's rows sit on (DriveInGroundBrush).</summary>
-	public static Color Ground(bool light) => PaletteTheme.Map(light ? C("#FBEFEA") : C("#1A0710"), light); // 1.14: in the palette shown, as DriveInGroundBrush
+	public static Color Ground(bool light) => H(PaletteTheme.Map(light ? C("#FBEFEA") : C("#1A0710"), light)); // 1.14: in the palette shown, as DriveInGroundBrush
+
+	/// <summary>
+	/// 1.14.3 (the owner: "Drive-in's background should change too", and no pink left in it): a color of the scene (the sky, the
+	/// sun, its halo and rings, the stars and sparkles, the hills, the lot and what stands on it, the horizon's glow) in the accent's
+	/// hue at the lightness it has (the palette's, where the palette tints it), so the sun stays the brightest thing in the sky; as
+	/// it is for "Theme's own".
+	/// </summary>
+	internal static Color H(Color color) => AccentTheme.InAccentHue(color);
 
 	internal static Color C(string hex) => Color.FromArgb(
 		hex.Length == 9 ? byte.Parse(hex[1..3], NumberStyles.HexNumber) : (byte)255,
@@ -167,7 +176,7 @@ public sealed partial class DriveInScene : Canvas
 		var sky = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
 		foreach (var (offset, color) in SkyStops(light ? NoonBands : DuskBands))
 		{
-			sky.GradientStops.Add(new GradientStop { Offset = offset, Color = color });
+			sky.GradientStops.Add(new GradientStop { Offset = offset, Color = H(color) });
 		}
 
 		Add(new Rectangle { Width = w, Height = g, Fill = sky });
@@ -186,32 +195,32 @@ public sealed partial class DriveInScene : Canvas
 				(big ? bright : stars).Children.Add(new EllipseGeometry { Center = new Point(x, y), RadiusX = big ? 1.4 : 0.9, RadiusY = big ? 1.4 : 0.9 });
 			}
 
-			Add(new Path { Data = stars, Fill = new SolidColorBrush(A(C("#FFE9E4"), 0.55)) });
-			Add(new Path { Data = bright, Fill = new SolidColorBrush(A(C("#FFE9E4"), 0.85)) });
+			Add(new Path { Data = stars, Fill = new SolidColorBrush(H(A(C("#FFE9E4"), 0.55))) });
+			Add(new Path { Data = bright, Fill = new SolidColorBrush(H(A(C("#FFE9E4"), 0.85))) });
 		}
 
 		foreach (var (fx, fy, size) in Sparkles(l))
 		{
-			Sparkle(fx, fy, size, light ? C("#E6385F") : C("#F5A8A5"));
+			Sparkle(fx, fy, size, H(light ? C("#E6385F") : C("#F5A8A5")));
 		}
 
 		// the sun: its halo, three rings, and the striped disc (its slices are gaps the sky shows through)
 		var sun = l.Sun;
 		var r = l.SunRadius;
 		var halo = new RadialGradientBrush();
-		halo.GradientStops.Add(new GradientStop { Offset = 0, Color = A(C("#F7AA9C"), light ? 0.35 : 0.45) });
-		halo.GradientStops.Add(new GradientStop { Offset = 1, Color = A(C("#F7AA9C"), 0) });
+		halo.GradientStops.Add(new GradientStop { Offset = 0, Color = H(A(C("#F7AA9C"), light ? 0.35 : 0.45)) });
+		halo.GradientStops.Add(new GradientStop { Offset = 1, Color = H(A(C("#F7AA9C"), 0)) });
 		Add(new Ellipse { Width = r * 4.4, Height = r * 4.4, Fill = halo }, sun.X - r * 2.2, sun.Y - r * 2.2);
-		var ring = light ? C("#BC1E47") : C("#F5A8A5");
+		var ring = H(light ? C("#BC1E47") : C("#F5A8A5"));
 		foreach (var (k, opacity) in new[] { (1.25, 0.35), (1.5, 0.22), (1.8, 0.12) })
 		{
 			Add(new Ellipse { Width = r * k * 2, Height = r * k * 2, Stroke = new SolidColorBrush(ring), StrokeThickness = 1.5, Opacity = opacity }, sun.X - r * k, sun.Y - r * k);
 		}
 
 		var disc = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
-		disc.GradientStops.Add(new GradientStop { Offset = 0, Color = C("#FFF4EE") });
-		disc.GradientStops.Add(new GradientStop { Offset = 0.45, Color = C("#F5A8A5") });
-		disc.GradientStops.Add(new GradientStop { Offset = 1, Color = light ? C("#EC6A79") : C("#F96985") });
+		disc.GradientStops.Add(new GradientStop { Offset = 0, Color = H(C("#FFF4EE")) });
+		disc.GradientStops.Add(new GradientStop { Offset = 0.45, Color = H(C("#F5A8A5")) });
+		disc.GradientStops.Add(new GradientStop { Offset = 1, Color = H(light ? C("#EC6A79") : C("#F96985")) });
 		Add(new Path { Data = SlicedSun(sun, r), Fill = disc });
 
 		// faint scanlines over the dark upper sky (dusk only; Solid drops them)
@@ -238,18 +247,18 @@ public sealed partial class DriveInScene : Canvas
 		var near = $"M{P(0, 70)} C{P(160, 58)} {P(300, 78)} {P(470, 70)} C{P(640, 62)} {P(820, 76)} {P(1000, 68)} {bottom}";
 		// the far hills are opaque (the art pass: a translucent hill showed the sun's lower edge through it): the rose blended
 		// into the horizon band once, here
-		Add(new Path { Data = Geo(far), Fill = new SolidColorBrush(light ? C("#F1919C") : C("#EA5771")) });
-		Add(new Path { Data = Geo(mesa), Fill = new SolidColorBrush(light ? C("#D9506E") : C("#BC1E47")) });
-		Add(new Path { Data = Geo(near), Fill = new SolidColorBrush(light ? C("#A8324F") : C("#500723")) });
+		Add(new Path { Data = Geo(far), Fill = new SolidColorBrush(H(light ? C("#F1919C") : C("#EA5771"))) });
+		Add(new Path { Data = Geo(mesa), Fill = new SolidColorBrush(H(light ? C("#D9506E") : C("#BC1E47"))) });
+		Add(new Path { Data = Geo(near), Fill = new SolidColorBrush(H(light ? C("#A8324F") : C("#500723"))) });
 
 		var ground = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
-		ground.GradientStops.Add(new GradientStop { Offset = 0, Color = PaletteTheme.Map(light ? C("#7A2A3E") : C("#1A0710"), light) });
+		ground.GradientStops.Add(new GradientStop { Offset = 0, Color = H(PaletteTheme.Map(light ? C("#7A2A3E") : C("#1A0710"), light)) });
 		ground.GradientStops.Add(new GradientStop { Offset = light ? 0.55 : 1, Color = Ground(light) });
 		Add(new Rectangle { Width = w, Height = Math.Max(0, h - g), Fill = ground }, 0, g);
-		Add(new Rectangle { Width = w, Height = 2, Fill = new SolidColorBrush(A(C("#F7AA9C"), light ? 0.25 : 0.08)) }, 0, g - 2);
+		Add(new Rectangle { Width = w, Height = 2, Fill = new SolidColorBrush(H(A(C("#F7AA9C"), light ? 0.25 : 0.08))) }, 0, g - 2);
 
 		// the screen's lattice legs and its crossbar; the sign's two poles
-		var steel = light ? C("#5A2234") : C("#2A0A16");
+		var steel = H(light ? C("#5A2234") : C("#2A0A16"));
 		if (l.HasScreen)
 		{
 			var screen = l.Screen;
@@ -282,7 +291,7 @@ public sealed partial class DriveInScene : Canvas
 		{
 			var pole = new LinearGradientBrush { StartPoint = new Point(0, 0.5), EndPoint = new Point(1, 0.5) };
 			pole.GradientStops.Add(new GradientStop { Offset = 0, Color = steel });
-			pole.GradientStops.Add(new GradientStop { Offset = 0.5, Color = light ? C("#7A3448") : C("#4A1A28") });
+			pole.GradientStops.Add(new GradientStop { Offset = 0.5, Color = H(light ? C("#7A3448") : C("#4A1A28")) });
 			pole.GradientStops.Add(new GradientStop { Offset = 1, Color = steel });
 			var board = l.Board;
 			foreach (var x in new[] { board.X + board.Width * 0.3, board.X + board.Width * 0.7 - 12 })
@@ -382,8 +391,8 @@ public sealed partial class DriveInScene : Canvas
 	{
 		foreach (var row in l.Cars)
 		{
-			var body = row.Near ? (light ? C("#3A1222") : C("#0E0308")) : (light ? C("#5A2234") : C("#22081A"));
-			var glass = row.Near ? A(C("#F7AA9C"), 0.2) : A(C("#F96985"), 0.22);
+			var body = H(row.Near ? (light ? C("#3A1222") : C("#0E0308")) : (light ? C("#5A2234") : C("#22081A")));
+			var glass = H(row.Near ? A(C("#F7AA9C"), 0.2) : A(C("#F96985"), 0.22));
 			foreach (var x in row.Xs)
 			{
 				Car(x, row.Base, row.Scale, body, glass);
@@ -406,14 +415,14 @@ public sealed partial class DriveInScene : Canvas
 		Add(new Rectangle { Width = 15 * k, Height = 10 * k, RadiusX = 2.5 * k, RadiusY = 2.5 * k, Fill = new SolidColorBrush(body) }, x - 21 * k, baseline - 78 * k);
 
 		var shell = $"M{Pt(0, 64)} L{Pt(0, 34)} L{Pt(6, 14)} L{Pt(18, 30)} L{Pt(40, 30)} L{Pt(56, 8)} Q{Pt(62, 2)} {Pt(74, 2)} L{Pt(146, 2)} Q{Pt(158, 2)} {Pt(164, 8)} L{Pt(180, 30)} L{Pt(202, 30)} L{Pt(214, 14)} L{Pt(220, 34)} L{Pt(220, 64)} Z";
-		Add(new Path { Data = Geo(shell), Fill = new SolidColorBrush(body), Stroke = new SolidColorBrush(A(C("#F7AA9C"), 0.34)), StrokeThickness = Math.Max(0.8, 1.2 * k) });
+		Add(new Path { Data = Geo(shell), Fill = new SolidColorBrush(body), Stroke = new SolidColorBrush(H(A(C("#F7AA9C"), 0.34))), StrokeThickness = Math.Max(0.8, 1.2 * k) });
 		Add(new Path { Data = Geo($"M{Pt(66, 9)} L{Pt(154, 9)} L{Pt(168, 28)} L{Pt(52, 28)} Z"), Fill = new SolidColorBrush(glass) });
-		Add(new Rectangle { Width = 216 * k, Height = 6 * k, RadiusX = 3 * k, RadiusY = 3 * k, Fill = new SolidColorBrush(C("#5A2A38")) }, X(2), Y(48));
-		Add(new Rectangle { Width = 36 * k, Height = 9 * k, RadiusX = 1.5 * k, RadiusY = 1.5 * k, Fill = new SolidColorBrush(C("#3A1524")) }, X(92), Y(36));
+		Add(new Rectangle { Width = 216 * k, Height = 6 * k, RadiusX = 3 * k, RadiusY = 3 * k, Fill = new SolidColorBrush(H(C("#5A2A38"))) }, X(2), Y(48));
+		Add(new Rectangle { Width = 36 * k, Height = 9 * k, RadiusX = 1.5 * k, RadiusY = 1.5 * k, Fill = new SolidColorBrush(H(C("#3A1524"))) }, X(92), Y(36));
 		foreach (var fin in new[] { 4.0, 211.0 })
 		{
-			Add(new Ellipse { Width = 20 * k, Height = 24 * k, Fill = new SolidColorBrush(A(C("#EC6A79"), 0.2)) }, X(fin + 3 - 10), Y(23 - 12));
-			Add(new Rectangle { Width = 5 * k, Height = 12 * k, RadiusX = 2 * k, RadiusY = 2 * k, Fill = new SolidColorBrush(C("#FF8A8F")) }, X(fin), Y(17));
+			Add(new Ellipse { Width = 20 * k, Height = 24 * k, Fill = new SolidColorBrush(H(A(C("#EC6A79"), 0.2))) }, X(fin + 3 - 10), Y(23 - 12));
+			Add(new Rectangle { Width = 5 * k, Height = 12 * k, RadiusX = 2 * k, RadiusY = 2 * k, Fill = new SolidColorBrush(H(C("#FF8A8F"))) }, X(fin), Y(17));
 		}
 
 		Add(new Rectangle { Width = 26 * k, Height = 6 * k, Fill = new SolidColorBrush(C("#08020A")) }, X(16), Y(62));

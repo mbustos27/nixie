@@ -2,13 +2,17 @@
 
 ## 1.14.3
 
-A big library stays smooth while it loads.
+A big library stays smooth while it loads, and Drive-in's whole scene takes your accent color.
 
 - **A big library stays smooth while it loads.** In Editorial, each new batch of titles froze the window for up to a
   second and memory climbed to 3 GB on a library of 10,000 shows, and clicks on Sort or Filter seemed to do nothing
   until it finished. Now each batch only adds its own rows: the window keeps answering while the rest of the library
   comes in, and memory climbs more slowly. When the last titles arrive, the rows you're looking at stay as they are
   rather than being drawn again.
+- **Drive-in's sky and hills take your accent color too.** With any accent but "Theme's own", the dusk sky, the sun and
+  stars, the hills, the lot and its cars, the screen's frame and the glow along the horizon are drawn in your color, on
+  Home and on the sign-in page. Each keeps its own lightness, so the sun is still the brightest thing in the sky and text
+  is as easy to read as before. Pick "Theme's own" to get the pink dusk back.
 
 ## 1.14.2
 

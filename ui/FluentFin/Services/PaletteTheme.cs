@@ -76,9 +76,9 @@ public static class PaletteTheme
 	{
 		["DriveIn"] =
 		[
-			"DriveInGroundBrush", "DriveInConsoleBrush", "DriveInHeaderTextBrush", "DriveInTileBrush", "DriveInTileRestBrush",
-			"DriveInFocusRingBrush", "DriveInSkyBarBrush", "DriveInPageTextBrush", "DriveInPageTextSecondaryBrush",
-			"DriveInScreenFrameBrush", "DriveInScreenFrameEdgeBrush", "DriveInScreenEdgeBrush", "DriveInScreenTextBrush",
+			"DriveInConsoleBrush", "DriveInHeaderTextBrush", "DriveInTileBrush", "DriveInTileRestBrush",
+			"DriveInFocusRingBrush", "DriveInPageTextBrush", "DriveInPageTextSecondaryBrush",
+			"DriveInScreenFrameEdgeBrush", "DriveInScreenEdgeBrush", "DriveInScreenTextBrush",
 			"DriveInScreenTextSecondaryBrush", "DriveInSignFaceBrush", "DriveInBoardBrush",
 			"DriveInBoardTextBrush", "DriveInBoardTextSecondaryBrush",
 			"DriveInEntryForegroundBrush",
@@ -110,6 +110,7 @@ public static class PaletteTheme
 			// 1.14.2: the accent's (rules and lines follow the accent color)
 			// (a palette tints these through AccentTheme's PaletteHue: its tone first, then the accent's hue)
 			"DriveInBoardRimBrush", "DriveInBoardHairlineBrush", "DriveInBoardRuleBrush", "DriveInScreenSpillBrush", "DriveInPresetLitTileBrush",
+			"DriveInGroundBrush", "DriveInSkyBarBrush", "DriveInScreenFrameBrush", // 1.14.3
 		],
 		["Cinematic"] =
 		[
