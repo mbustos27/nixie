@@ -93,6 +93,11 @@ internal sealed class CardGrid
 			return; // the grid's own scroller has it
 		}
 
+		if (_scroller.Visibility != Visibility.Visible)
+		{
+			return; // Nixie 1.13 (D2): the grid isn't shown (For you's rows are): a wheel at their end scrolls nothing behind them
+		}
+
 		var properties = e.GetCurrentPoint(_scroller).Properties;
 		if (properties.IsHorizontalMouseWheel || properties.MouseWheelDelta == 0 || _scroller.ScrollableHeight <= 0)
 		{

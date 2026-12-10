@@ -44,11 +44,12 @@ public sealed class LibraryPresetsTests
 	public async Task TheStrip_IsTheSameFourInEveryLibrary_AllLitAtRest()
 	{
 		var vm = await Library([Movie("A"), Movie("B", played: true)]);
-		Assert.Equal(["all", "unwatched", "favorites", "recent"], vm.Presets.Select(p => p.Id));
-		Assert.Equal(["All", "Unwatched", "Favorites", "Recently added"], vm.Presets.Select(p => p.Label));
+		// Nixie 1.13 (D2): and For you beside All, in a Movies or Shows library (LibraryForYouTests)
+		Assert.Equal(["all", "foryou", "unwatched", "favorites", "recent"], vm.Presets.Select(p => p.Id));
+		Assert.Equal(["All", "For you", "Unwatched", "Favorites", "Recently added"], vm.Presets.Select(p => p.Label));
 		Assert.Equal("all", Lit(vm));
 		Assert.Equal("All titles, 2", vm.Presets[0].Name);
-		Assert.Equal("Unwatched, 1 title", vm.Presets[1].Name);
+		Assert.Equal("Unwatched, 1 title", vm.Presets[2].Name);
 	}
 
 	/// <summary>LB2: the Unwatched preset is the filter's twin: lit whenever it is on, whatever else is on (it was lit only alone).</summary>
@@ -195,7 +196,7 @@ public sealed class LibraryPresetsTests
 		var index = new List<LibraryPreset>();
 		var source = new Source(_ => [.. index]) { Gate = new TaskCompletionSource() };
 		var vm = await Library([Movie("Heist One"), Movie("Other")], source);
-		Assert.Equal(4, vm.Presets.Count); // the four, while the source waits for its index
+		Assert.Equal(5, vm.Presets.Count); // the four and For you, while the source waits for its index
 
 		// the answer comes late
 		index.Add(LibraryPreset.ForCollection("nixie:keyword:heist", "Heist", new HashSet<Guid>()));
@@ -209,7 +210,7 @@ public sealed class LibraryPresetsTests
 		Assert.Equal(1, source.Listeners);
 		source.RaiseChanged();
 		await vm.PresetsLoaded;
-		Assert.Equal(["nixie:keyword:heist", "nixie:decade:1990s"], vm.Presets.Skip(4).Select(p => p.Id));
+		Assert.Equal(["nixie:keyword:heist", "nixie:decade:1990s"], vm.Presets.Skip(5).Select(p => p.Id));
 
 		// left: the source is let go, and a later Changed asks nothing
 		await vm.OnNavigatedFrom();
@@ -224,21 +225,21 @@ public sealed class LibraryPresetsTests
 		await left.OnNavigatedFrom();
 		late.Gate.SetResult();
 		await left.PresetsLoaded;
-		Assert.Equal(4, left.Presets.Count);
+		Assert.Equal(5, left.Presets.Count);
 	}
 
 	[Fact]
 	public async Task ASourceThatFails_LeavesTheFourBuiltIn()
 	{
 		var vm = await Library([Movie("A")], new Source(_ => throw new InvalidOperationException("no index")));
-		Assert.Equal(["all", "unwatched", "favorites", "recent"], vm.Presets.Select(p => p.Id));
+		Assert.Equal(["all", "foryou", "unwatched", "favorites", "recent"], vm.Presets.Select(p => p.Id));
 	}
 
 	[Fact]
 	public async Task AnEmptyLibrary_StillHasItsStrip()
 	{
 		var vm = await Library([]);
-		Assert.Equal(4, vm.Presets.Count);
+		Assert.Equal(5, vm.Presets.Count);
 		Assert.Equal("All titles, 0", vm.Presets[0].Name);
 	}
 

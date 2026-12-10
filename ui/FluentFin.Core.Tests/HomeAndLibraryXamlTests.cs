@@ -211,8 +211,9 @@ public sealed class HomeAndLibraryXamlTests
 		// Nixie 1.4.0 (item 13): while loading the header stays (the library's name), the letter row keeps its height, and the
 		// placeholders are laid out by a copy of the grid's own layout
 		Assert.DoesNotContain(library.Descendants(), e => e.Name.LocalName == "Case");
-		Assert.Equal("{x:Bind ViewModel.IsLoading, Mode=OneWay}", (string?)FindByName(library, "LetterPlaceholder").Attribute("Visibility"));
-		Assert.Equal("{x:Bind ViewModel.IsLoading, Mode=OneWay}", (string?)FindByName(library, "SkeletonRepeater").Attribute("Visibility"));
+		// Nixie 1.13 (D2): while loading, and not under For you (its rows have their own placeholders)
+		Assert.Equal("{x:Bind lc:LibraryForYouView.SkeletonVisibility(ViewModel.IsLoading, ViewModel.IsForYou), Mode=OneWay}", (string?)FindByName(library, "LetterPlaceholder").Attribute("Visibility"));
+		Assert.Equal("{x:Bind lc:LibraryForYouView.SkeletonVisibility(ViewModel.IsLoading, ViewModel.IsForYou), Mode=OneWay}", (string?)FindByName(library, "SkeletonRepeater").Attribute("Visibility"));
 		Assert.Equal("Uniform", (string?)FindByName(library, "GridLayout").Attribute("ItemsStretch")); // a poster keeps its 2:3 at 1100
 		Assert.Contains("LibrarySkeleton.Mirror(GridLayout, SkeletonLayout);", File.ReadAllText(Path.Combine(RepoRoot, "FluentFin/Views/LibraryPage.xaml.cs")));
 

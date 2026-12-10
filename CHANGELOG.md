@@ -37,6 +37,17 @@
   rows come in its order, the row from what you watched comes first only where your profile puts Because you watched
   above the rows under it, and Silo's own rows take places of Home's Nixie rows.
 
+**Browsing**
+
+- **For you, beside All in Movies and Shows.** Pick For you on a library's row of choices and the grid makes way for
+  rows made from that library: its genres as tiles, what's new in it, Because you watched, a few of Nixie's categories
+  and its franchises. A genre tile opens that genre's titles, unwatched and newest first, all at once from what Nixie has
+  read of the library (none marked Not interested), even in a library of 190,000 titles. Each library remembers which
+  view you left it on, Back and R keep it, and clicking For you again brings back All with your filters as they were.
+  A franchise the server already has as a collection isn't shown twice; a filter picked on a genre's page stays that
+  page's, and Save as collection there keeps the genre with it. If Nixie can't read the library for these rows, they say
+  why, with Try again. The keyboard's Down and a gamepad's D-pad go from the row of choices into the rows.
+
 ## 1.13.0
 
 Colors, fewer clicks and faster starts: an accent color for each theme, switches for what the player does by itself,

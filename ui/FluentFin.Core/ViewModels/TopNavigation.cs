@@ -208,7 +208,7 @@ public static class TopTabs
 	{
 		if (pageKey == LibraryKey)
 		{
-			var id = parameter switch { BaseItemDto dto => dto.Id, Guid g => g, _ => null };
+			var id = parameter switch { BaseItemDto dto => dto.Id, Guid g => g, LibraryGenre genre => genre.Library.Id, _ => null }; // 1.13 (D2): a genre page lights its library
 			if (id is not null && AllLibraryTabs(tabs).FirstOrDefault(t => t.LibraryId == id) is { } library)
 			{
 				return library.Mark;
