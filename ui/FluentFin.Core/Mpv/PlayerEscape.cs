@@ -22,11 +22,21 @@ public static class PlayerEscape
 		/// Button review P27: Escape is the conventional cancel of a wait.
 		/// </summary>
 		CancelStart,
+
+		/// <summary>
+		/// Nixie 1.13 (qol #2): while the countdown to the next episode runs, its Keep watching: the countdown stops and this item
+		/// plays on (the prompt stays, a plain "Next episode"). Transient UI goes first (Microsoft's keyboard guidance): the next
+		/// Esc leaves full screen or shows the controls, as before.
+		/// </summary>
+		StopCountdown,
 	}
 
-	/// <summary>Escape's action: playback is never stopped by it; a start not yet playing is cancelled.</summary>
-	public static Action For(bool fullScreen, bool starting = false) =>
-		starting ? Action.CancelStart : fullScreen ? Action.LeaveFullScreen : Action.ShowControls;
+	/// <summary>
+	/// Escape's action: playback is never stopped by it; a start not yet playing is cancelled; a countdown to the next episode
+	/// (<paramref name="countingDown"/>, Nixie 1.13) stops before anything else.
+	/// </summary>
+	public static Action For(bool fullScreen, bool starting = false, bool countingDown = false) =>
+		starting ? Action.CancelStart : countingDown ? Action.StopCountdown : fullScreen ? Action.LeaveFullScreen : Action.ShowControls;
 
 	/// <summary>Nixie 1.12.3: a gamepad's B in the player, once nothing open took it (<see cref="ForPad"/>).</summary>
 	public enum PadAction
@@ -42,6 +52,9 @@ public static class PlayerEscape
 
 		/// <summary>Out of the player, as its Back button.</summary>
 		LeavePlayer,
+
+		/// <summary>Nixie 1.13 (qol #2): the countdown to the next episode stops, as Esc and Keep watching do; nothing else.</summary>
+		StopCountdown,
 	}
 
 	/// <summary>
@@ -52,6 +65,11 @@ public static class PlayerEscape
 	/// with the bars shown and the keyboard on the player, B leaves the player, as its Back button does. So B never leaves the player
 	/// from a press that only meant to step back, and a viewer who sees the bars with nothing in hand leaves with one B.
 	/// </summary>
-	public static PadAction ForPad(bool fullScreen, bool onControls, bool controlsShown) =>
-		fullScreen ? PadAction.LeaveFullScreen : onControls ? PadAction.LeaveControls : !controlsShown ? PadAction.ShowControls : PadAction.LeavePlayer;
+	/// <remarks>
+	/// Nixie 1.13 (qol #2): while the countdown to the next episode runs (<paramref name="countingDown"/>), B stops it first, as Esc does:
+	/// until 1.13 B with the bars up left the player there, and the next episode never started.
+	/// </remarks>
+	public static PadAction ForPad(bool fullScreen, bool onControls, bool controlsShown, bool countingDown = false) =>
+		countingDown ? PadAction.StopCountdown
+		: fullScreen ? PadAction.LeaveFullScreen : onControls ? PadAction.LeaveControls : !controlsShown ? PadAction.ShowControls : PadAction.LeavePlayer;
 }

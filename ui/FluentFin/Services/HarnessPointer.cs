@@ -69,6 +69,13 @@ public static class HarnessPointer
 		/// </summary>
 		Block = 12,
 		/// <summary>
+		/// Nixie 1.13 (the accent review): the window switched to Light (high word 1) or Dark (2) in place, as a Windows switch
+		/// changes the theme the window's content resolves (its root's RequestedTheme and the caption, <see cref="GlassTheme.SetAppTheme"/>),
+		/// so the harness never changes the PC's own setting; logged with the root's ActualTheme. No point needed. 14, not 11
+		/// (1.12.2 focusclick's Cursor) or 13 (1.13 habits' Overlay); written here, out of number order, so the additions merge.
+		/// </summary>
+		WindowTheme = 14,
+		/// <summary>
 		/// Nixie 1.11 (silo, S9; the review): the window's named pictures logged ("[harness] pictures: ..."): each Image's control and name,
 		/// its effective opacity (its own times its ancestors'), whether it and they are shown, and its bitmap's decoded size. The heroes
 		/// fade in on ImageOpened; a Silo picture is filled after it is attached (SetSourceAsync). No point needed.
@@ -80,6 +87,13 @@ public static class HarnessPointer
 		/// A private desktop has no cursor of its own. Logged with the window under it and Nixie's activation ("[harness] cursor ...").
 		/// </summary>
 		Cursor = 11,
+
+		/// <summary>
+		/// Nixie 1.13 habits: the overlay's state logged for the player at the point ("[harness] overlay ..."), and nothing else: no
+		/// move, so the bars and the pointer stay as they are (<see cref="Move"/> shows them first). tools\gate\checks\6-habits.ps1
+		/// reads the pointer the player drew after the bars went. 13, after devlogs' 12.
+		/// </summary>
+		Overlay = 13,
 	}
 
 	/// <summary>devlogs: the name <see cref="Kind.Block"/>'s work runs under (the <c>[freeze]</c> line's "UI work").</summary>
@@ -188,6 +202,15 @@ public static class HarnessPointer
 				return;
 			}
 
+			// 1.13: Light or Dark in place, as Windows' own switch (no point)
+			if (kind is Kind.WindowTheme)
+			{
+				var theme = high switch { 1 => ElementTheme.Light, 2 => ElementTheme.Dark, _ => ElementTheme.Default };
+				GlassTheme.SetAppTheme(window, theme);
+				Log().LogInformation("[harness] the window's theme: {Theme} (shown {Actual})", theme, (content as FrameworkElement)?.ActualTheme);
+				return;
+			}
+
 			if (kind is Kind.GlassChanged)
 			{
 				GlassMode.RaiseChanged();
@@ -248,6 +271,9 @@ public static class HarnessPointer
 				case Kind.CutFades when Ancestor<MpvPlayerControls>(hit) is { } player:
 					player.HarnessCutFades();
 					Log().LogInformation("[harness] the bars' fades cut: overlay {State}", player.OverlayState());
+					break;
+				case Kind.Overlay when Ancestor<MpvPlayerControls>(hit) is { } player:
+					Log().LogInformation("[harness] overlay {State}", player.OverlayState()); // Nixie 1.13 habits
 					break;
 				case Kind.HidePlayer when Ancestor<MpvPlayerControls>(hit) is { } player:
 					player.Visibility = Visibility.Collapsed;

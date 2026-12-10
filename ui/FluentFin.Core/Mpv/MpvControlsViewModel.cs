@@ -92,6 +92,39 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	/// <summary>The wheel over the player is volume (Settings > Playback, "Change the volume with the mouse wheel"); off, it does nothing.</summary>
 	public bool WheelChangesVolume { get; set; } = true;
 
+	// Nixie 1.13 habits: Settings > Playback's "In the player" switches (Core.Settings.PlayerHabits), each on by default as before
+
+	/// <summary>A double click on the video is full screen. Off: its second click adds nothing (one gesture, one play or pause at most).</summary>
+	public bool DoubleClickFullScreen { get; set; } = true;
+
+	/// <summary>A click on the video plays or pauses. Off: it only shows the controls.</summary>
+	public bool ClickPauses { get; set; } = true;
+
+	/// <summary>While playing, the bars hide after <see cref="HideDelay"/> without input. Off: they stay up (<see cref="HideControls"/> still hides them: a gamepad's B with the keyboard on them).</summary>
+	public bool AutoHide { get; set; } = true;
+
+	/// <summary>How long the bars wait before they hide (<see cref="HideAfter"/> by default), 1 to 60 s.</summary>
+	public TimeSpan HideDelay
+	{
+		get => field;
+		set => field = value < TimeSpan.FromSeconds(1) ? TimeSpan.FromSeconds(1) : value > TimeSpan.FromSeconds(60) ? TimeSpan.FromSeconds(60) : value;
+	} = HideAfter;
+
+	/// <summary>The mouse pointer hides over the video with the bars. Off: it never hides (and shows again at once when turned off).</summary>
+	public bool HideCursorWithControls
+	{
+		get => field;
+		set
+		{
+			field = value;
+			if (!value)
+			{
+				CursorHidden = false;
+			}
+		}
+	} = true;
+	// end 1.13 habits
+
 	private readonly Func<string, JsonObject?, Task> _send;
 	private readonly Func<DateTimeOffset> _now;
 
@@ -213,7 +246,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		_ = SendInsetIfChanged();
 	}
 
-	/// <summary>Mouse movement or a click over the video or the controls: they show, and stay for <see cref="HideAfter"/>.</summary>
+	/// <summary>Mouse movement or a click over the video or the controls: they show, and stay for <see cref="HideDelay"/>.</summary>
 	public void NotifyActivity()
 	{
 		_lastActivity = _now();
@@ -229,7 +262,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	public void HideControls()
 	{
 		ControlsVisible = false;
-		CursorHidden = true;
+		CursorHidden = HideCursorWithControls; // Nixie 1.13 habits
 	}
 
 	/// <summary>A menu of the controls (audio, subtitles, volume) opened or closed: they do not hide while one is open.</summary>
@@ -261,10 +294,11 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	public void Tick()
 	{
 		var now = _now();
-		if (ControlsVisible && HeldBy is null && now - _lastActivity >= HideAfter)
+		// Nixie 1.13 habits: only when the bars hide by themselves, after the wait Settings gives, the pointer with them if it says so
+		if (AutoHide && ControlsVisible && HeldBy is null && now - _lastActivity >= HideDelay)
 		{
 			ControlsVisible = false;
-			CursorHidden = true;
+			CursorHidden = HideCursorWithControls;
 		}
 
 		if (VolumeIndicatorVisible && now >= _volumeIndicatorUntil)
@@ -459,6 +493,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		_nextKnown = false;
 		_nextItemId = null;
 		_nextHasPrevious = false;
+		_nextFollows = false; // 1.13 start
 		_creditsStarts = [];
 		NextItemTitle = null;
 		_backendPosition = 0;
@@ -589,7 +624,10 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 
 	private readonly PointerPresses _presses = new();
 
-	/// <summary>The press whose click last played or paused (a click on the video or on Play/Pause); 0: none.</summary>
+	/// <summary>
+	/// The press whose click last played or paused (a click on the video or on Play/Pause; 1.13: or a click on the video that only
+	/// showed the controls, "Click the video to pause or play" off); 0: none.
+	/// </summary>
 	private long _playPausePress;
 
 	/// <summary>
@@ -861,6 +899,17 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	public Task VideoClicked()
 	{
 		NotifyActivity();
+		if (!ClickPauses)
+		{
+			// Nixie 1.13 habits: turned off in Settings, a click on the video only shows the controls (a double click then has nothing
+			// to put back); said in the log, so "a click doesn't pause" is told from a click that never came. Its press counts as the
+			// gesture's as 1.12.4's one-gesture rule reads it: a second click landing on Play/Pause (the bars it showed came under the
+			// pointer) is the same double click and adds no play or pause either (the review of wip/113-habits, Minor 1)
+			_playPausePress = _presses.Id;
+			PlayPauseLog?.Invoke("a click on the video: no play or pause (Settings: \"Click the video to pause or play\" is off)");
+			return Task.CompletedTask;
+		}
+
 		_clicks.Clicked(_now(), IsPaused);
 		_playPausePress = _presses.Id; // Nixie 1.12.4: a second click on Play/Pause, come under the pointer, adds nothing
 		return Toggle(PlayPauseSource.VideoClick);
@@ -872,6 +921,16 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	/// </summary>
 	public void VideoDoubleClicked()
 	{
+		if (!DoubleClickFullScreen)
+		{
+			// Nixie 1.13 habits: turned off in Settings, a double click is one click, as 1.12.4 made a double click on Play/Pause: its
+			// first click played or paused (or only showed the controls); the second adds nothing, and full screen stays as it is
+			NotifyActivity();
+			_clicks.Cancel();
+			PlayPauseLog?.Invoke("the second click of a double click on the video: no second play or pause, no full screen (Settings: \"Double-click the video for full screen\" is off)");
+			return;
+		}
+
 		if (_clicks.DoubleClicked(_now()) is bool pausedBefore)
 		{
 			_ = SetPaused(pausedBefore, PlayPauseSource.VideoDoubleClick);
@@ -1130,6 +1189,13 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	private const string NextEpisode = "Next episode";
 
 	private bool _nextKnown;
+
+	/// <summary>
+	/// Nixie 1.13 (start): the <c>next</c> event's <c>queueFollows</c>: the rest of the queue is still coming, so Next is on
+	/// but no next item is known yet; the pill and its countdown wait for one (an episode resumed in its last seconds must not
+	/// count down to a next that may not be there).
+	/// </summary>
+	private bool _nextFollows;
 	private string? _nextItemId;
 	private bool _isEpisode;
 	private int _queueCount;
@@ -1171,17 +1237,22 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 
 		_nextKnown = true;
 		_nextAutoPlay = next.AutoPlay;
-		CanNext = next.NextItemId is not null;
-		_nextHasPrevious = next.PreviousItemId is not null;
+		// Nixie 1.13 (start): while the rest of the queue is still coming, Next and Previous stay on: a press waits for it in
+		// the backend (docs/BRIDGE.md §5), and the event comes again, with the neighbours, once it is in
+		_nextFollows = next.QueueFollows;
+		CanNext = next.NextItemId is not null || next.QueueFollows;
+		_nextHasPrevious = next.PreviousItemId is not null || next.QueueFollows;
 		CanPrevious = _queueHasPrevious || _nextHasPrevious;
-		if (next.NextItemId == _nextItemId && NextToolTip != NextEpisode)
+		UpdateNextPrompt(); // the pill waits for a next item that is known
+		// the same next item, named already (1.13: none at all still sets its words, which queueFollows changes)
+		if (next.NextItemId is not null && next.NextItemId == _nextItemId && NextToolTip != NextEpisode)
 		{
 			return;
 		}
 
 		_nextItemId = next.NextItemId;
 		NextItemTitle = null;
-		NextToolTip = next.NextItemId is null ? "No next episode" : NextEpisode;
+		NextToolTip = next.NextItemId is null && !next.QueueFollows ? "No next episode" : NextEpisode;
 		if (next.NextItemId is { } id)
 		{
 			_ = NameNext(id);
@@ -1273,6 +1344,9 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 
 	/// <summary>The user cancelled this item's countdown: no countdown, and the backend's auto-play is held off until another item.</summary>
 	private bool _countdownCancelled;
+
+	/// <summary>Nixie 1.13 (qol #2): this item's countdown was stopped (Keep watching, Esc or a gamepad's B); false again with another item.</summary>
+	public bool CountdownStopped => _countdownCancelled;
 
 	/// <summary>The cancel sent <c>set_auto_play false</c>: the user's choice goes back when another item starts.</summary>
 	private bool _autoPlayHeldOff;
@@ -1447,7 +1521,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 
 	private void UpdateNextPrompt()
 	{
-		IsNextPromptVisible = ShowsNext && CanNext && PositionTicks >= NextPromptAt(DurationTicks, _creditsStarts);
+		IsNextPromptVisible = ShowsNext && CanNext && !_nextFollows && PositionTicks >= NextPromptAt(DurationTicks, _creditsStarts);
 		UpdateCountdown();
 	}
 

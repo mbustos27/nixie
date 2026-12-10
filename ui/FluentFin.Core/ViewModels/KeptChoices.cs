@@ -241,3 +241,65 @@ public static class LibrarySorts
 	public static void Save(ILocalSettingsService? settings, string? serverUrl, Guid user, Guid library, ItemSortBy sortBy, SortOrder order) =>
 		KeptChoices.Save(settings, serverUrl, user, ViewOf(library), Encode(sortBy, order));
 }
+
+/// <summary>
+/// Nixie 1.13 (qol #16, the QOL pass of 2026-12-07): each library's filters, kept per server, user and library across restarts
+/// (<see cref="KeptChoices"/>), beside its sort (<see cref="LibrarySorts"/>) and its view (<see cref="LibraryViews"/>, since 1.4.0): a
+/// library opened anew opens with the filters its user left on. Kept from the user's change only (the Filter menu, the strip, a chip's
+/// X, Clear filters), never from a load, Back or R. A Nixie collection picked in the strip is the page's alone. No filter on: nothing kept.
+/// </summary>
+public static class LibraryFilterKeep
+{
+	public static string ViewOf(Guid library) => $"library:{library:N}:filters";
+
+	/// <summary>The filters on, as kept: the switches and each list's values.</summary>
+	public sealed record Kept(bool Unwatched, bool Favorites, bool Watchlist, IReadOnlyList<string> Genres, IReadOnlyList<string> Tags,
+		IReadOnlyList<string> Years, IReadOnlyList<string> OfficialRatings)
+	{
+		public bool IsEmpty => !Unwatched && !Favorites && !Watchlist && Genres.Count == 0 && Tags.Count == 0 && Years.Count == 0 && OfficialRatings.Count == 0;
+	}
+
+	public static Kept Of(LibraryFilter filter) =>
+		new(filter.Unwatched, filter.Favorites, filter.Watchlist, [.. filter.Genres], [.. filter.Tags], [.. filter.Years], [.. filter.OfficialRatings]);
+
+	private sealed record Stored(bool? U, bool? F, bool? W, string[]? G, string[]? T, string[]? Y, string[]? R);
+
+	/// <summary>A short JSON value; null when no filter is on (the view is forgotten).</summary>
+	public static string? Encode(Kept? kept) => kept is null || kept.IsEmpty ? null : JsonSerializer.Serialize(new Stored(
+		kept.Unwatched ? true : null, kept.Favorites ? true : null, kept.Watchlist ? true : null,
+		kept.Genres.Count > 0 ? [.. kept.Genres] : null, kept.Tags.Count > 0 ? [.. kept.Tags] : null,
+		kept.Years.Count > 0 ? [.. kept.Years] : null, kept.OfficialRatings.Count > 0 ? [.. kept.OfficialRatings] : null), Options);
+
+	/// <summary>A kept value read back; null for none, or one that can't be read (the library opens with no filter, as before).</summary>
+	public static Kept? Decode(string? text)
+	{
+		if (string.IsNullOrWhiteSpace(text))
+		{
+			return null;
+		}
+
+		try
+		{
+			if (JsonSerializer.Deserialize<Stored>(text, Options) is not { } s)
+			{
+				return null;
+			}
+
+			static IReadOnlyList<string> Clean(string[]? values) => [.. (values ?? []).Where(v => !string.IsNullOrWhiteSpace(v)).Distinct(StringComparer.Ordinal)];
+			var kept = new Kept(s.U == true, s.F == true, s.W == true, Clean(s.G), Clean(s.T), Clean(s.Y), Clean(s.R));
+			return kept.IsEmpty ? null : kept;
+		}
+		catch (JsonException)
+		{
+			return null;
+		}
+	}
+
+	public static Kept? Read(ILocalSettingsService? settings, string? serverUrl, Guid user, Guid library) =>
+		Decode(KeptChoices.Read(settings, serverUrl, user, ViewOf(library)));
+
+	public static void Save(ILocalSettingsService? settings, string? serverUrl, Guid user, Guid library, Kept kept) =>
+		KeptChoices.Save(settings, serverUrl, user, ViewOf(library), Encode(kept));
+
+	private static readonly JsonSerializerOptions Options = new() { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
+}

@@ -366,6 +366,42 @@ def _report(data):
     return {k: v for k, v in data.items() if k not in _REPORT_DROPPED}
 
 
+class LatestSender:
+    """1.13 silo2 (the review's Minor): writes sent one at a time on one
+    thread, in turn. A key's newer write replaces one of it not sent yet, so
+    picks made quickly (tracks cycled with B) send at most the one in flight
+    and the last, and the last lands last. Each write is a callable that
+    handles its own failure; one that raises anyway is logged."""
+
+    def __init__(self, name):
+        self._name = name
+        self._lock = threading.Lock()
+        self._pending = collections.OrderedDict()
+        self._running = False
+
+    def put(self, key, write):
+        with self._lock:
+            self._pending.pop(key, None)
+            self._pending[key] = write
+            if self._running:
+                return
+            self._running = True
+        threading.Thread(target=self._run, name=self._name,
+                         daemon=True).start()
+
+    def _run(self):
+        while True:
+            with self._lock:
+                if not self._pending:
+                    self._running = False
+                    return
+                _, write = self._pending.popitem(last=False)
+            try:
+                write()
+            except Exception:
+                log.warning("A write to Silo failed", exc_info=True)
+
+
 class SiloForwarder:
     """``client.jellyfin`` on a Silo server, and that client's
     ``bridge_guard``. The apiclient's method names and signatures, for what
@@ -548,6 +584,23 @@ class SiloForwarder:
     def favorite(self, item_id, option=True):
         return self._call("favorite", {"itemId": _n(item_id),
                                        "favorite": bool(option)})
+
+    # 1.13 silo2 (#3): a show's audio kept on Silo (BRIDGE.md section 4,
+    # "On Silo, a show's audio follows the profile", and section 7's ops)
+
+    def get_audio_pref(self, series_id, timeout=None):
+        """Silo's kept audio of the show: ``{audioLanguage, audioTrackIndex,
+        trackSignature?, updatedAt?}``, or None when it keeps none."""
+        result = self._call("get_audio_pref", {"seriesId": _n(series_id)},
+                            timeout)
+        return dict(result) if isinstance(result, dict) else None
+
+    def set_audio_pref(self, series_id, pref, timeout=None):
+        """Keeps ``pref`` (`track_choices.to_silo`'s) for the show on Silo."""
+        args = {k: pref[k] for k in ("audioLanguage", "audioTrackIndex",
+                                     "trackSignature") if k in pref}
+        args["seriesId"] = _n(series_id)
+        return self._call("set_audio_pref", args, timeout)
 
     # -- answered here: nothing to ask Silo ---------------------------------
 

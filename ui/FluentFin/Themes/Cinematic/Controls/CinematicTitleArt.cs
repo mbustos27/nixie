@@ -98,6 +98,26 @@ public sealed partial class CinematicTitleArt : Grid
 		set => SetValue(LogoDecodeWidthProperty, value);
 	}
 
+	public static readonly DependencyProperty LinesProperty =
+		DependencyProperty.Register(nameof(Lines), typeof(int), typeof(CinematicTitleArt), new PropertyMetadata(2, (d, _) => ((CinematicTitleArt)d).Refit()));
+
+	/// <summary>
+	/// The most lines the title takes (2). Nixie 1.13 (cine, the Cinematic hunt's F7): the library's stage holds its title to one, so
+	/// its words are one height whatever the title; a long one shrinks first, as it does before a third line, then ends in "...".
+	/// </summary>
+	public int Lines
+	{
+		get => (int)GetValue(LinesProperty);
+		set => SetValue(LinesProperty, value);
+	}
+
+	private void Refit()
+	{
+		_text.MaxLines = Lines;
+		_shown = double.NaN;
+		Fit();
+	}
+
 	public static readonly DependencyProperty UseLogoProperty =
 		DependencyProperty.Register(nameof(UseLogo), typeof(bool), typeof(CinematicTitleArt), new PropertyMetadata(true, (d, _) => ((CinematicTitleArt)d).Apply()));
 
@@ -201,8 +221,8 @@ public sealed partial class CinematicTitleArt : Grid
 			_text.Measure(new Size(width, double.PositiveInfinity));
 			var lines = Math.Round(_text.DesiredSize.Height / (size * 0.98));
 			var tooWide = LongestWordWidth(size) > width + 1;
-			_text.MaxLines = 2;
-			if ((lines <= 2 && !tooWide) || size * 0.94 < full * 0.72)
+			_text.MaxLines = Lines;
+			if ((lines <= Lines && !tooWide) || size * 0.94 < full * 0.72)
 			{
 				break;
 			}

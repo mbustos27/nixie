@@ -31,7 +31,7 @@ public sealed partial class CinematicSeriesPage : Page
 			var side = narrow ? 48 : 96;
 			TabsRow.Margin = new Thickness(side - 8, 0, 48, 6);
 			EpisodeShelf.Margin = new Thickness(side - (narrow ? 12 : 16), 0, 0, 0);
-			EpisodeShelf.ItemTemplate = (DataTemplate)Resources[narrow ? "EpisodeSmall" : "EpisodeLarge"];
+			EpisodeShelf.SwapTemplate((DataTemplate)Resources[narrow ? "EpisodeSmall" : "EpisodeLarge"]); // Nixie 1.13 (cine, F1): the keyboard kept on its card
 			_stillWidth = narrow ? CinematicSeriesSupport.SmallStillWidth : CinematicSeriesSupport.LargeStillWidth;
 			CinematicShelf.HideHeader(EpisodeShelf);
 			Body.Margin = new Thickness(side, 24, 48, 56);
@@ -60,7 +60,8 @@ public sealed partial class CinematicSeriesPage : Page
 	private void ShowTabs()
 	{
 		var pills = ViewModel.SeasonPills ?? [];
-		SeasonTabs.SetTabs([.. pills.Select(p => new CinematicTab(p.Name, p.AutomationName, p.IsCurrent, p.Dto))]);
+		// Nixie 1.13 (qol #8, #27): each season's tab says how much of it is watched, and has its own menu (Mark as watched)
+		SeasonTabs.SetTabs([.. pills.Select(p => new CinematicTab(p.Name, p.AutomationName, p.IsCurrent, p.Dto, p.ToolTip, FluentFin.Converters.JellyfinFlyoutConverter.SeasonMenu(p.Dto)))]);
 		SeasonTabs.Visibility = pills.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 	}
 
@@ -90,5 +91,5 @@ public sealed partial class CinematicSeriesPage : Page
 	}
 
 	private void SimilarSeeAll(object sender, EventArgs e) =>
-		App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<ItemGridViewModel>(new ItemGridRequest("More Like This", [.. ViewModel.Similar]));
+		App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<ItemGridViewModel>(ViewModel.SimilarSeeAllRequest()); // Nixie 1.13 (F5): past the row's titles, from the library index
 }

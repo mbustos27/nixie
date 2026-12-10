@@ -154,6 +154,29 @@
                         ItemsSource="{x:Bind ViewModel.WatchlistItems, Mode=OneWay}"
                         Visibility="{x:Bind ViewModel.HasWatchlistItems, Mode=OneWay}" />
 
+                    <!--  1.13 (silo2, #2/#7): Silo's own rows (a Silo sign-in only), marquee rows of posters, "From Silo" under each sign  -->
+                    <ItemsControl x:Name="SiloRows" IsTabStop="False" ItemsSource="{x:Bind ViewModel.SiloRows}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:SiloHomeRowViewModel">
+                                <lc:ShelfRow
+                                    dc:DriveInRows.Marquee="True"
+                                    dc:DriveInRows.Subtitle="{x:Bind Kicker}"
+                                    AutomationProperties.HelpText="{x:Bind Detail}"
+                                    HasSeeAll="True"
+                                    Header="{x:Bind Title}"
+                                    ItemTemplate="{StaticResource DriveInPoster}"
+                                    ItemsSource="{x:Bind Items, Mode=OneWay}"
+                                    SeeAll="SiloSeeAll"
+                                    Tag="{x:Bind}" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <StackPanel Spacing="24" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                    </ItemsControl>
+
                     <!--  "New in <library>": marquee rows of posters  -->
                     <ItemsControl IsTabStop="False" ItemsSource="{x:Bind ViewModel.RecentItems, Mode=OneWay}">
                         <ItemsControl.ItemTemplate>

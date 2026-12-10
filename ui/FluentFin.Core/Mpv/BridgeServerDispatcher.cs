@@ -196,6 +196,8 @@ public sealed class BridgeServerDispatcher : IDisposable
 			Bridge.ServerOps.GetUserSettings => Task.FromResult<JsonNode?>(new JsonObject { ["CustomPrefs"] = new JsonObject() }), // this PC's
 			Bridge.ServerOps.GetAncestors => AncestorsAsync(args, deadline, cancellationToken),
 			Bridge.ServerOps.CloseTranscode => Task.FromResult<JsonNode?>(null), // the stop ends it
+			Bridge.ServerOps.GetAudioPref => GetAudioPrefAsync(args, cancellationToken), // 1.13 (silo2, #3)
+			Bridge.ServerOps.SetAudioPref => SetAudioPrefAsync(args, cancellationToken),
 			_ => throw Failure(Bridge.ServerErrors.UnknownOp, "no answer for this op"),
 		};
 	}
@@ -238,6 +240,114 @@ public sealed class BridgeServerDispatcher : IDisposable
 		}
 
 		return Kiota(await write(new BaseItemDto { Id = id }, on));
+	}
+
+	// ---- 1.13 (silo2, #3): a show's audio kept on Silo (docs\BRIDGE.md §4 and §7) ----
+
+	/// <summary>The most characters of a string of a show's audio (the signature's language, title, codec; the language).</summary>
+	internal const int AudioTextMost = 200;
+
+	private ISiloAudioPrefs AudioPrefs => SiloAudioPrefs.Of(_client) ?? throw Failure(Bridge.ServerErrors.UnknownOp, "no native session keeps a show's audio");
+
+	private async Task<JsonNode?> GetAudioPrefAsync(JsonObject args, CancellationToken cancellationToken)
+	{
+		var series = IdOf(args, "seriesId");
+		var (read, pref) = await AudioPrefs.GetAudioPrefAsync(series, cancellationToken);
+		if (!read)
+		{
+			throw Failure(Bridge.ServerErrors.ServerUnreachable, "the show's audio couldn't be read");
+		}
+
+		return pref is null ? null : AudioPrefJson(pref);
+	}
+
+	private async Task<JsonNode?> SetAudioPrefAsync(JsonObject args, CancellationToken cancellationToken)
+	{
+		var series = IdOf(args, "seriesId");
+		var pref = AudioPrefOf(args);
+		return await AudioPrefs.SetAudioPrefAsync(series, pref, cancellationToken)
+			? null
+			: throw Failure(Bridge.ServerErrors.ServerUnreachable, "Silo didn't keep the show's audio");
+	}
+
+	/// <summary>The contract's answer for a kept audio: <c>{audioLanguage, audioTrackIndex, trackSignature?, updatedAt?}</c> (updatedAt in Unix seconds).</summary>
+	internal static JsonObject AudioPrefJson(SiloAudioPref pref)
+	{
+		var json = new JsonObject
+		{
+			["audioLanguage"] = pref.Language ?? "",
+			["audioTrackIndex"] = pref.TrackIndex,
+			["updatedAt"] = pref.UpdatedAt is { } at ? at.ToUnixTimeSeconds() : null,
+		};
+		if (pref.Track is { } track)
+		{
+			var signature = new JsonObject();
+			Add(signature, "language", track.Language);
+			Add(signature, "title", track.Title);
+			Add(signature, "codec", track.Codec);
+			if (track.Default is { } isDefault)
+			{
+				signature["default"] = isDefault;
+			}
+
+			json["trackSignature"] = signature;
+		}
+
+		return json;
+
+		static void Add(JsonObject o, string name, string? text)
+		{
+			if (!string.IsNullOrEmpty(text))
+			{
+				o[name] = text.Length > AudioTextMost ? text[..AudioTextMost] : text;
+			}
+		}
+	}
+
+	/// <summary><c>set_audio_pref</c>'s args as a pref; <c>bad_args</c> for what the contract doesn't allow.</summary>
+	internal static SiloAudioPref AudioPrefOf(JsonObject args)
+	{
+		var language = args["audioLanguage"] switch
+		{
+			null => "",
+			JsonValue v when v.TryGetValue<string>(out var text) && text.Length <= AudioTextMost => text,
+			_ => throw Failure(Bridge.ServerErrors.BadArgs, "audioLanguage must be a short string"),
+		};
+		if (args["audioTrackIndex"] is not JsonValue indexValue || !indexValue.TryGetValue<int>(out var index) || index < -1)
+		{
+			throw Failure(Bridge.ServerErrors.BadArgs, "audioTrackIndex must be an integer from -1");
+		}
+
+		SiloAudioTrack? track = null;
+		switch (args["trackSignature"])
+		{
+			case null:
+				break;
+			case JsonObject signature:
+				if (signature.Any(x => x.Key is not ("language" or "title" or "codec" or "default")))
+				{
+					throw Failure(Bridge.ServerErrors.BadArgs, "trackSignature has a key the contract doesn't name");
+				}
+
+				track = new SiloAudioTrack(Text(signature, "language"), Text(signature, "title"), Text(signature, "codec"), Default: signature["default"] switch
+				{
+					null => null,
+					JsonValue d when d.TryGetValue<bool>(out var on) => on,
+					_ => throw Failure(Bridge.ServerErrors.BadArgs, "trackSignature.default must be true or false"),
+				});
+				break;
+			default:
+				throw Failure(Bridge.ServerErrors.BadArgs, "trackSignature must be an object");
+		}
+
+		return new SiloAudioPref(language, index, track);
+
+		static string? Text(JsonObject o, string name) => o[name] switch
+		{
+			null => null,
+			JsonValue v when v.TryGetValue<string>(out var text) && text.Length <= AudioTextMost => text.Length == 0 ? null : text,
+			_ => throw Failure(Bridge.ServerErrors.BadArgs, $"trackSignature.{name} must be a short string"),
+		};
 	}
 
 	// ---- playback: S5's SiloPlays ----

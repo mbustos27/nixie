@@ -58,6 +58,14 @@ public sealed partial class HomeRowNameTests
 			}
 		}
 
+		// Nixie 1.13 (F5): the grids' titles moved to Home's view model (every theme asks it for its See all)
+		var requests = File.ReadAllText(AppVersionTests.FindUp(Path.Combine("ui", "FluentFin.Core", "ViewModels", "HomeViewModel.SeeAll.cs")));
+		foreach (Match m in SeeAllRequestTitle().Matches(requests))
+		{
+			literal.Add($"HomeViewModel.SeeAll.cs: {m.Groups[1].Value}");
+		}
+
+		Assert.Contains(literal, l => l.StartsWith("HomeViewModel.SeeAll.cs: Continue watching", StringComparison.Ordinal));
 		Assert.Contains(literal, l => l.EndsWith(": Continue watching", StringComparison.Ordinal));
 		Assert.Contains(literal, l => l.EndsWith(": Up next", StringComparison.Ordinal));
 		Assert.All(literal, l => Assert.True(SentenceCase(l[(l.IndexOf(": ", StringComparison.Ordinal) + 2)..]), l));
@@ -65,4 +73,8 @@ public sealed partial class HomeRowNameTests
 
 	[GeneratedRegex("new ItemGridRequest\\(\"([^\"]+)\"")]
 	private static partial Regex SeeAllTitle();
+
+	// 1.13 (F5): a target-typed request, new("Up next", ...)
+	[GeneratedRegex("new\\(\"([^\"]+)\"")]
+	private static partial Regex SeeAllRequestTitle();
 }

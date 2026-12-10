@@ -81,5 +81,30 @@
             x:Name="NavigationFrame"
             Grid.Row="1"
             x:FieldModifier="Public" />
+        <!--
+            Nixie 1.13 (qol #21): the gamepad's hints, over the page's bottom right (no room taken: nothing moves when they show), while a
+            gamepad is in use on a browsing page (never over the player): A Select, B Back, Y Search, Menu More options (PadHints). Gone
+            at the next mouse move or keyboard key. One line of text: never focused, never announced (the keys are on the "?" sheet), read
+            only by Narrator's scan, as any text on the page
+        -->
+        <Border
+            x:Name="PadHintBar"
+            Grid.Row="1"
+            Margin="0,0,24,18"
+            Padding="14,6"
+            HorizontalAlignment="Right"
+            VerticalAlignment="Bottom"
+            Background="{ThemeResource GlassPanelStrongBrush}"
+            BorderBrush="{ThemeResource GlassStrokeBrush}"
+            BorderThickness="1"
+            CornerRadius="{StaticResource GlassChipCornerRadius}"
+            IsHitTestVisible="False"
+            Visibility="Collapsed">
+            <TextBlock
+                x:Name="PadHintText"
+                AutomationProperties.AutomationId="PadHints"
+                Foreground="{ThemeResource GlassTextPrimaryBrush}"
+                Style="{StaticResource CaptionTextBlockStyle}" />
+        </Border>
     </Grid>
 </Page>

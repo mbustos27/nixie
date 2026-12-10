@@ -45,7 +45,7 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <!--  the marked tab's glow: the accent, soft, under its line (none in high contrast: the opacity is 0 there)  -->
-                                <Border
+                                <Border local:AccentGlow.Role="Accent"
                                     x:Name="Glow"
                                     Height="3"
                                     MinWidth="16"

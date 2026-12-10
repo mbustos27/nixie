@@ -95,11 +95,17 @@ public sealed partial class VideoPlayerViewModelMpvTests
 		var show = new FakeLibrary(_client).AddSeries(seasons: 1, episodesPerSeason: 3, played: 1);
 		var episodes = show.Episodes;
 
-		await CreateViewModel().OnNavigatedTo(new PlaybackRequest(FakeLibrary.PageCopy(episodes[1]), new PlaybackSelection(2, PlaybackSelection.NoSubtitles)));
+		var vm = CreateViewModel();
+		await vm.OnNavigatedTo(new PlaybackRequest(FakeLibrary.PageCopy(episodes[1]), new PlaybackSelection(2, PlaybackSelection.NoSubtitles)));
+		await vm.RestOfQueueHandedOver;
 
+		// 1.13 start: the episode alone, then the rest of its queue around it
 		var play = _backend.Args("play");
-		Assert.Equal(episodes.Select(x => x.Id!.Value.ToString("N")), play["itemIds"]!.AsArray().Select(x => (string?)x));
-		Assert.Equal(1, (int?)play["startIndex"]);
+		Assert.Equal([episodes[1].Id!.Value.ToString("N")], play["itemIds"]!.AsArray().Select(x => (string?)x));
+		Assert.Equal(0, (int?)play["startIndex"]);
+		var queue = _backend.Args("set_queue");
+		Assert.Equal(episodes.Select(x => x.Id!.Value.ToString("N")), queue["itemIds"]!.AsArray().Select(x => (string?)x));
+		Assert.Equal(1, (int?)queue["index"]);
 		Assert.Equal(2000L, (long?)play["startPositionTicks"]);
 		Assert.Equal(2, (int?)play["audioStreamIndex"]);
 		Assert.Equal(-1, (int?)play["subtitleStreamIndex"]);
@@ -112,11 +118,15 @@ public sealed partial class VideoPlayerViewModelMpvTests
 		var show = new FakeLibrary(_client).AddSeries(seasons: 1, episodesPerSeason: 3, played: 1);
 		var episodes = show.Episodes;
 
-		await CreateViewModel().OnNavigatedTo(new PlaybackRequest(FakeLibrary.PageCopy(episodes[1]), null, FromBeginning: true));
+		var vm = CreateViewModel();
+		await vm.OnNavigatedTo(new PlaybackRequest(FakeLibrary.PageCopy(episodes[1]), null, FromBeginning: true));
+		await vm.RestOfQueueHandedOver;
 
 		var play = _backend.Args("play");
-		Assert.Equal(episodes.Select(x => x.Id!.Value.ToString("N")), play["itemIds"]!.AsArray().Select(x => (string?)x));
-		Assert.Equal(1, (int?)play["startIndex"]);
+		Assert.Equal([episodes[1].Id!.Value.ToString("N")], play["itemIds"]!.AsArray().Select(x => (string?)x));
+		var queue = _backend.Args("set_queue");
+		Assert.Equal(episodes.Select(x => x.Id!.Value.ToString("N")), queue["itemIds"]!.AsArray().Select(x => (string?)x));
+		Assert.Equal(1, (int?)queue["index"]);
 		Assert.Equal(0L, (long?)play["startPositionTicks"]);
 		Assert.Null(play["audioStreamIndex"]);
 		Assert.Null(play["subtitleStreamIndex"]);

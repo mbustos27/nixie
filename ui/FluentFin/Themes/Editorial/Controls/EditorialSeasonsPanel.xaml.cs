@@ -72,6 +72,8 @@ public sealed partial class EditorialSeasonsPanel : UserControl
 		{
 			tabs[i].Content = lines[i];
 			tabs[i].IsSelected = lines[i].IsCurrent;
+			// Nixie 1.13 (qol #8): the season's own menu (Mark as watched for the whole season), by a right click or the menu key
+			tabs[i].ContextFlyout = FluentFin.Converters.JellyfinFlyoutConverter.SeasonMenu(lines[i].Season);
 			AutomationProperties.SetName(tabs[i], lines[i].AutomationName);
 			AutomationProperties.SetPositionInSet(tabs[i], i + 1);
 			AutomationProperties.SetSizeOfSet(tabs[i], lines.Count);

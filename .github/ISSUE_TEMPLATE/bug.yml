@@ -33,10 +33,10 @@ body:
       required: true
 
   - type: dropdown
-    id: colours
+    id: colors
     attributes:
       label: Dark, light or high contrast
-      description: Nixie follows Windows' colour mode (Settings → Personalization → Colors).
+      description: Nixie follows Windows' color mode (Settings → Personalization → Colors).
       options:
         - Dark
         - Light

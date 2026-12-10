@@ -1,0 +1,50 @@
+name: Quick feedback
+description: An idea, something that feels off, or a question, about Nixie on the PC or on TV. A few lines is plenty.
+labels: ["feedback"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking a minute. Claude reads every note and puts the ideas on Nixie's roadmap.
+
+        **Never paste a server address, username or token.** None of it is needed, and this page is public.
+
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What is it?
+      options:
+        - An idea
+        - Something's off
+        - A question
+    validations:
+      required: true
+
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where?
+      options:
+        - Nixie on the PC
+        - Nixie on TV
+        - Both
+    validations:
+      required: true
+
+  - type: textarea
+    id: note
+    attributes:
+      label: Tell us
+      description: If something went wrong, what were you doing, and what did you expect?
+      placeholder: The Home page should open on Continue watching
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Nixie version (if you know it)
+      description: On the PC, Settings › About shows it. On TV, it's in Settings.
+      placeholder: "1.12.5"
+    validations:
+      required: false

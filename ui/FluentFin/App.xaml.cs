@@ -578,6 +578,8 @@ public partial class App : Application
 			// devlogs (the owner: "freezing randomly"): the UI thread watched in every run; a wait of a second or more is said
 			Services.FreezeWatchHost.Start(MainWindow, GetService<ILoggerFactory>().CreateLogger("FreezeWatch"), GetService<IMpvBackend>());
 			NixieTheme.Attach();
+			// 1.13: Settings > Appearance > Accent color, the active layout theme's choice, before the first page; follows theme switches
+			AccentTheme.Attach(GetService<ThemeService>(), GetService<ILocalSettingsService>(), GetService<ILogger<App>>());
 			TitleTint.Attach();
 
 			// fluentfin-mpv (startup-perf, O5): no Flyleaf engine here; it starts with the first Flyleaf player (FlyleafEngine)

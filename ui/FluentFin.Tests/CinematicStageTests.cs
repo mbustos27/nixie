@@ -1,4 +1,5 @@
 using FluentFin.Core.ViewModels;
+using FluentFin.Themes.Cinematic.Controls;
 using FluentFin.Themes.Cinematic.Views;
 using Jellyfin.Sdk.Generated.Models;
 
@@ -104,5 +105,112 @@ public sealed class CinematicStageTests
 		var page = File.ReadAllText(Path.Combine(FlyleafEngineTests.RepoRoot, "FluentFin", "Themes", "Cinematic", "Views", "CinematicLibraryPage.xaml.cs"));
 		Assert.Contains("var stageRow = StageRowHeight(_band, top, words);", page);
 		Assert.DoesNotContain("height * 0.34", page);
+	}
+
+	private static string StageSource() =>
+		File.ReadAllText(Path.Combine(FlyleafEngineTests.RepoRoot, "FluentFin", "Themes", "Cinematic", "Controls", "CinematicPreviewStage.xaml.cs")).Replace("\r\n", "\n");
+
+	private static string Body(string source, string start)
+	{
+		var at = source.IndexOf(start, StringComparison.Ordinal);
+		Assert.True(at >= 0, start);
+		var end = source.IndexOf("\n\t}\n", at, StringComparison.Ordinal);
+		return source[at..end];
+	}
+
+	/// <summary>
+	/// Nixie 1.13 (cine, the Cinematic hunt's Feel #2): every step in a library kept the top of the page moving for about a second
+	/// (a 200 ms wait, then the words' fade and the backdrop's after its load); held keys showed none of the titles passed. Now
+	/// the words follow the keyboard at once (no fade while steps come fast, at most every 90 ms), and only the picture waits for
+	/// the focus to rest, then cross-fades in 300 ms.
+	/// </summary>
+	[Fact]
+	public void TheStagesWords_FollowTheKeyboard_AndOnlyItsPicture_WaitsForRest()
+	{
+		Assert.False(StagePace.Fast(now: 10_000, lastStep: 0)); // the first step
+		Assert.True(StagePace.Fast(now: 10_120, lastStep: 10_000)); // a held key, a quick walk
+		Assert.False(StagePace.Fast(now: 10_400, lastStep: 10_000)); // a step after a rest
+		Assert.Equal(TimeSpan.Zero, StagePace.WordsWait(now: 10_000, wordsAt: 0));
+		Assert.Equal(TimeSpan.Zero, StagePace.WordsWait(now: 10_090, wordsAt: 10_000));
+		Assert.Equal(TimeSpan.FromMilliseconds(57), StagePace.WordsWait(now: 10_033, wordsAt: 10_000)); // the next auto-repeat
+		Assert.Equal(TimeSpan.FromMilliseconds(180), StagePace.WordsFade(motion: true));
+		Assert.Equal(TimeSpan.Zero, StagePace.WordsFade(motion: false));
+		Assert.Equal(TimeSpan.FromMilliseconds(300), StagePace.ArtFade(motion: true));
+		Assert.Equal(TimeSpan.FromMilliseconds(200), CinematicPreviewStage.Settle);
+
+		var stage = StageSource();
+		// a step: the words now (or the next 90 ms), the picture only on the settle timer's tick
+		var show = Body(stage, "public void Show(BaseItemDto? dto)");
+		Assert.Contains("ApplyWords(dto, fade: !fast);", show);
+		Assert.DoesNotContain("ApplyArt(dto, animate: true)", show);
+		Assert.Contains("_settle.Start();", show);
+		var settled = Body(stage, "public CinematicPreviewStage()");
+		Assert.Contains("ApplyArt(_pendingArt, animate: true);", settled);
+		Assert.DoesNotContain("ApplyWords(_pending", settled[..settled.IndexOf("_wordsLater.Tick", StringComparison.Ordinal)]);
+	}
+
+	/// <summary>
+	/// Nixie 1.13 (cine, the hunt's F7): the library's grid jumped 11 to 32 px as it loaded (its placeholders stood at the words'
+	/// height of the last title shown), and with every title the stage showed: a title on one line or two, a logo, a badge or none
+	/// gave the words another height, and a title shown put back the kicker and overview the library's layout takes away. Now the
+	/// title is held to one line in a room as tall as the logo's, the facts' line is one height, and the library's layout keeps the
+	/// kicker and the overview out.
+	/// </summary>
+	[Fact]
+	public void TheStagesWords_AreOneHeight_WhateverTheTitle()
+	{
+		Assert.Equal(76, StagePace.TitleRoom(56, 76)); // wide: the logo's room (one line of the Condensed face is 57)
+		Assert.Equal(64, StagePace.TitleRoom(48, 64)); // narrow (49)
+		Assert.Equal(57, StagePace.TitleRoom(56, 40)); // a smaller logo: the line's room
+
+		var stage = StageSource();
+		var layout = Body(stage, "public void SetLayout(bool narrow, double top)");
+		Assert.Contains("TitleArt.Lines = 1;", layout);
+		Assert.Contains("TitleArt.Height = StagePace.TitleRoom(TitleArt.Size, TitleArt.LogoMaxHeight);", layout);
+		Assert.True(layout.IndexOf("TitleArt.LogoMaxHeight =", StringComparison.Ordinal) < layout.IndexOf("TitleArt.Height =", StringComparison.Ordinal));
+		var xaml = File.ReadAllText(Path.Combine(FlyleafEngineTests.RepoRoot, "FluentFin", "Themes", "Cinematic", "Controls", "CinematicPreviewStage.xaml"));
+		// the facts' line: at least 22 with a badge or none, and taller with Windows' text size (the review's Minor: a fixed 22 cut
+		// the facts at 125 % and up), as its badges (a fixed 21 cut theirs)
+		Assert.Matches(@"<StackPanel\s+MinHeight=""22""\s+Margin=""0,16,0,0""\s+Orientation=""Horizontal""\s+Spacing=""14"">\s+<TextBlock\s+x:Name=""MetaText""", xaml);
+		Assert.DoesNotMatch(@"<StackPanel\s+Height=""\d+""\s+Margin=""0,16,0,0""", xaml);
+		var badges = Body(stage, "private void ApplyWords(BaseItemDto dto, bool fade)");
+		Assert.Contains("MinHeight = 21,", badges);
+		Assert.DoesNotMatch(@"(?<!Min)Height = \d+,", badges);
+		var art = File.ReadAllText(Path.Combine(FlyleafEngineTests.RepoRoot, "FluentFin", "Themes", "Cinematic", "Controls", "CinematicTitleArt.cs"));
+		Assert.Contains("_text.MaxLines = Lines;", art);
+		Assert.Contains("lines <= Lines && !tooWide", art);
+		var words = Body(stage, "private void ApplyWords(BaseItemDto dto, bool fade)");
+		Assert.Contains("KickerText.Visibility = !_compact &&", words);
+		Assert.Contains("OverviewText.Visibility = !_compact &&", words);
+	}
+
+	/// <summary>
+	/// Nixie 1.13 (cine, the review's Minor): the library page is cached, so leaving it while the stage's picture faded in left the
+	/// fade unfinished: <c>_artFade</c> stayed set, the settle waits for no fade to run, and the stage's picture never changed again.
+	/// The fades now end, at their end, as the stage leaves the window; a picture that opens after that comes in at once; and the
+	/// title the keyboard rested on as the page was left gets its picture when the page is back.
+	/// </summary>
+	[Fact]
+	public void LeavingTheLibraryMidFade_NeverStopsTheStagesPicture()
+	{
+		var stage = System.Text.RegularExpressions.Regex.Replace(StageSource(), @"//[^\n]*", ""); // the code, not its comments
+		var at = stage.IndexOf("Unloaded += (_, _) =>", StringComparison.Ordinal);
+		Assert.True(at >= 0);
+		var unloaded = stage[at..stage.IndexOf("\n\t\t};\n", at, StringComparison.Ordinal)];
+		Assert.Contains("EndFades();", unloaded);
+
+		var end = Body(stage, "private void EndFades()");
+		// the fade's own end, done here: the field cleared (the settle and the next picture wait on it), the picture left showing
+		Assert.Contains("_artFade = null;", end);
+		Assert.Contains("art.Stop();", end);
+		Assert.Contains("BackdropBottom.Source = BackdropTop.Source;", end);
+		Assert.True(end.IndexOf("_artFade = null;", StringComparison.Ordinal) < end.IndexOf("art.Stop();", StringComparison.Ordinal));
+		Assert.Contains("Words.Opacity = 1;", end);
+
+		var settle = stage.IndexOf("_settle.Tick += (_, _) =>", StringComparison.Ordinal);
+		Assert.Contains("if (_artFade is null)", stage[settle..stage.IndexOf("\n\t\t};\n", settle, StringComparison.Ordinal)]);
+		Assert.Contains("_artFade = Fade(BackdropTop, IsLoaded ? fade : TimeSpan.Zero, () =>", Body(stage, "private void ApplyArt(BaseItemDto? dto, bool animate)"));
+		var loaded = stage.IndexOf("Loaded += (_, _) =>", StringComparison.Ordinal);
+		Assert.Contains("if (_pendingArt is not null)", stage[loaded..stage.IndexOf("\n\t\t};\n", loaded, StringComparison.Ordinal)]);
 	}
 }

@@ -29,22 +29,30 @@ public sealed partial class VideoPlayerViewModelMpvTests
 
 		var watch = Stopwatch.StartNew();
 		await vm.OnNavigatedTo(new PlaybackRequest(FakeLibrary.PageCopy(episode), new PlaybackSelection(1, 2)));
+		await vm.RestOfQueueHandedOver;
 		var elapsed = watch.Elapsed;
 
-		_output.WriteLine($"navigation to play: {elapsed.TotalMilliseconds:F0} ms with {library.Requests.Length} request(s) of {latency.TotalMilliseconds:F0} ms ({seasons} seasons)");
-		Assert.Equal(["set_fullscreen", "play"], _backend.Commands);
-		Assert.Equal([$"GetSeriesEpisodes {show.Series.Name}"], library.Requests);
-		// one round trip, not one per season (that was seasons + 3 of them). 1.12: the bound sits just under the old path's own floor
-		// (each of its round trips takes at least the latency, however idle the machine), so the old path fails it every time, and a
-		// full run on a busy machine (2 s and more for the one round trip) no longer does; the requests above are counted exactly
-		Assert.True(elapsed < latency * (seasons + 3), $"play was sent {elapsed.TotalMilliseconds:F0} ms after the navigation");
+		_output.WriteLine($"navigation to the whole queue: {elapsed.TotalMilliseconds:F0} ms with {library.Requests.Length} request(s) of {latency.TotalMilliseconds:F0} ms ({seasons} seasons)");
+		// 1.13 start: the episode alone, then the rest of its queue
+		Assert.Equal(["set_fullscreen", "play", "set_queue"], _backend.Commands);
+		Assert.Equal([$"GetSeriesEpisodes {show.Series.Name}", $"GetItem {episode.Name}"], library.Requests);
+		// one round trip for the list, not one per season (that was seasons + 3 of them). 1.12: the bound sits just under the old
+		// path's own floor (each of its round trips takes at least the latency, however idle the machine), so the old path fails it
+		// every time, and a full run on a busy machine (2 s and more for the one round trip) no longer does; the requests above are
+		// counted exactly
+		Assert.True(elapsed < latency * (seasons + 3), $"the queue was sent {elapsed.TotalMilliseconds:F0} ms after the navigation");
 		var play = _backend.Args("play");
-		Assert.Equal(240, play["itemIds"]!.AsArray().Count);
-		Assert.Equal(125, (int?)play["startIndex"]);
+		Assert.Equal([episode.Id!.Value.ToString("N")], play["itemIds"]!.AsArray().Select(x => (string?)x));
+		Assert.Equal(0, (int?)play["startIndex"]);
 		Assert.Equal(126_000L, (long?)play["startPositionTicks"]);
+		Assert.True((bool?)play["queueFollows"]);
+		var queue = _backend.Args("set_queue");
+		Assert.Equal(240, queue["itemIds"]!.AsArray().Count);
+		Assert.Equal(125, (int?)queue["index"]);
 		// what the next real-server log needs to show: how long the queue took, and the play
-		Assert.Contains(_pageLog.Messages, x => x.StartsWith($"Queue for Episode {episode.Id} (generation 1): 240 item(s) from index 125, loaded in ", StringComparison.Ordinal));
+		Assert.Contains(_pageLog.Messages, x => x.StartsWith($"Queue for Episode {episode.Id} (generation 1): 1 item(s) from index 0, the rest of the queue on its way, loaded in ", StringComparison.Ordinal));
 		Assert.Contains(_pageLog.Messages, x => x.StartsWith("Sent play to the mpv backend ", StringComparison.Ordinal) && x.EndsWith(" ms after the player page opened (generation 1)", StringComparison.Ordinal));
+		Assert.Contains(_pageLog.Messages, x => x.StartsWith("[perf] play (generation 1): the rest of the queue, 240 item(s) with the first at index 125, read by ", StringComparison.Ordinal));
 	}
 
 	/// <summary>The cases the old path (FluentFin's playlist) and the new one must agree on.</summary>
@@ -71,16 +79,34 @@ public sealed partial class VideoPlayerViewModelMpvTests
 		library.ClearRequests();
 		var page = FakeLibrary.PageCopy(item);
 
-		await CreateViewModel().OnNavigatedTo(selection is null ? page : new PlaybackRequest(page, selection));
+		var vm = CreateViewModel();
+		await vm.OnNavigatedTo(selection is null ? page : new PlaybackRequest(page, selection));
 
 		var play = _backend.Args("play");
-		Assert.True(JsonNode.DeepEquals(BridgeCommands.Play(expected!), play), $"old: {BridgeCommands.Play(expected!).ToJsonString()}\nnew: {play.ToJsonString()}");
+		if (item.Type == BaseItemDto_Type.Episode)
+		{
+			// 1.13 start: the episode alone first, then the rest of the queue; together, the old path's queue
+			await vm.RestOfQueueHandedOver;
+			var queue = _backend.Args("set_queue");
+			var whole = new BridgePlayRequest([.. queue["itemIds"]!.AsArray().Select(x => (string)x!)], (int)queue["index"]!, (long)play["startPositionTicks"]!,
+				null, (int?)play["audioStreamIndex"], (int?)play["subtitleStreamIndex"]);
+			Assert.True((bool?)play["queueFollows"]);
+			Assert.Equal([(string?)queue["itemIds"]![startIndex]], play["itemIds"]!.AsArray().Select(x => (string?)x));
+			Assert.True(JsonNode.DeepEquals(BridgeCommands.Play(expected!), BridgeCommands.Play(whole)), $"old: {BridgeCommands.Play(expected!).ToJsonString()}\nnew: {play.ToJsonString()} + {queue.ToJsonString()}");
+			Assert.Equal(startIndex, (int?)queue["index"]);
+			Assert.Equal(2, library.Requests.Length); // the item and the list, side by side
+		}
+		else
+		{
+			Assert.True(JsonNode.DeepEquals(BridgeCommands.Play(expected!), play), $"old: {BridgeCommands.Play(expected!).ToJsonString()}\nnew: {play.ToJsonString()}");
+			Assert.Equal(startIndex, (int?)play["startIndex"]);
+			Assert.Single(library.Requests);
+		}
+
 		// and the old path was right: not two agreeing mistakes
-		Assert.Equal(startIndex, (int?)play["startIndex"]);
 		Assert.Equal(startTicks, (long?)play["startPositionTicks"]);
 		Assert.Equal(selection?.AudioStreamIndex, (int?)play["audioStreamIndex"]);
 		Assert.Equal(selection?.SubtitleStreamIndex, (int?)play["subtitleStreamIndex"]);
-		Assert.Single(library.Requests);
 	}
 
 	/// <summary>
@@ -133,7 +159,7 @@ public sealed partial class VideoPlayerViewModelMpvTests
 		var vm = CreateViewModel();
 
 		var navigating = vm.OnNavigatedTo(FakeLibrary.PageCopy(show.Episodes[5]));
-		await BridgeClientTests.WaitUntil(() => library.Requests.Length == 1);
+		await BridgeClientTests.WaitUntil(() => library.Requests.Length == 2); // 1.13 start: the item and the list
 		Assert.Equal("Loading the queue…", vm.MpvStatusText);
 		await vm.OnNavigatedFrom();
 		answer.SetResult();
@@ -237,7 +263,8 @@ public sealed partial class VideoPlayerViewModelMpvTests
 		var show = library.AddSeries(seasons: 2, episodesPerSeason: 2);
 		var vm = CreateViewModel();
 
-		await vm.OnNavigatedTo(FakeLibrary.PageCopy(show.Episodes[1]));
+		// 1.13 start: a season's (a series') Play needs the list to say where; an episode plays alone without it (QueueFollows)
+		await vm.OnNavigatedTo(FakeLibrary.PageCopy(show.Seasons[1]));
 
 		Assert.Equal("Loading the queue failed: The episodes could not be loaded from the server.", vm.MpvMessage);
 		Assert.True(vm.MpvMessageIsError);

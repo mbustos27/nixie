@@ -186,6 +186,48 @@
                 </lc:ShelfRow.ItemTemplate>
             </lc:ShelfRow>
 
+            <!--  1.13 (silo2, #2/#7): Silo's own rows (a Silo sign-in only), in the profile's order, each under a small "From Silo" kicker  -->
+            <ItemsControl x:Name="SiloRows" IsTabStop="False" ItemsSource="{x:Bind ViewModel.SiloRows}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:SiloHomeRowViewModel">
+                        <StackPanel Spacing="0">
+                            <TextBlock
+                                Margin="{StaticResource SmallLeftRightMargin}"
+                                AutomationProperties.AccessibilityView="Raw"
+                                CharacterSpacing="80"
+                                Foreground="{ThemeResource GlassTextSecondaryBrush}"
+                                Style="{StaticResource CaptionTextBlockStyle}"
+                                Text="FROM SILO" />
+                            <lc:ShelfRow
+                                Margin="{StaticResource SmallLeftRightMargin}"
+                                AutomationProperties.HelpText="{x:Bind Detail}"
+                                HasSeeAll="True"
+                                Header="{x:Bind Title}"
+                                ItemsSource="{x:Bind Items, Mode=OneWay}"
+                                SeeAll="SiloSeeAll"
+                                Tag="{x:Bind}">
+                                <lc:ShelfRow.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:BaseItemViewModel">
+                                        <lc:BaseItemDtoCard
+                                            Width="225"
+                                            Height="385"
+                                            BlurHashImageSource="{x:Bind c:BaseItemDtoConverters.GetBlurHash(Dto, jm:ImageType.Primary, 302)}"
+                                            ImageSource="{x:Bind c:BaseItemDtoConverters.GetImage(Dto, jm:ImageType.Primary, 302)}"
+                                            JellyfinClient="{Binding ElementName=Page, Path=ViewModel.JellyfinClient}"
+                                            Model="{x:Bind}" />
+                                    </DataTemplate>
+                                </lc:ShelfRow.ItemTemplate>
+                            </lc:ShelfRow>
+                        </StackPanel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <StackPanel Spacing="20" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+            </ItemsControl>
+
             <!--  Seaglass scrolling: an ItemsControl, not a virtualizing ItemsRepeater: Tab never reached the rows after the first one in a repeater (the audit's gap)  -->
             <ItemsControl IsTabStop="False" ItemsSource="{x:Bind ViewModel.RecentItems, Mode=OneWay}">
                 <ItemsControl.ItemTemplate>

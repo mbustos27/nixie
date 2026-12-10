@@ -466,6 +466,30 @@
                     Title="{x:Bind ViewModel.WatchlistTitle}"
                     Visibility="{x:Bind ViewModel.HasWatchlistItems, Mode=OneWay}" />
 
+                <!--  1.13 (silo2, #2/#7): Silo's own rows (a Silo sign-in only), shelves with "From Silo" as their caption  -->
+                <ItemsControl x:Name="SiloShelves" IsTabStop="False" ItemsSource="{x:Bind ViewModel.SiloRows}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:SiloHomeRowViewModel">
+                            <Grid Margin="0,34,0,0">
+                                <ec:EditorialShelf
+                                    AutomationProperties.HelpText="{x:Bind Detail}"
+                                    Caption="{x:Bind Kicker}"
+                                    HasSeeAll="True"
+                                    IsNarrow="{Binding ElementName=Page, Path=IsNarrow}"
+                                    ItemsSource="{x:Bind Items, Mode=OneWay}"
+                                    SeeAll="SiloSeeAll"
+                                    Tag="{x:Bind}"
+                                    Title="{x:Bind Title}" />
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <StackPanel />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                </ItemsControl>
+
                 <!--  the libraries' "New in ..." shelves, dense; a placeholder row while each loads  -->
                 <ItemsControl
                     x:Name="RecentShelves"
