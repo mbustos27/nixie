@@ -605,7 +605,8 @@ def start(outer, h, uid, sid, profile):
     with outer.lock:
         outer.sessions.append(psid)
         outer.reports.append({"kind": "NativeStart", "item": item["Id"], "content_id": silonative_items.cid_of(outer, item), "delivery": delivery,
-                              "position": int(float(position) * 10_000_000), "play_session": psid, "client": "native", "t": round(now, 3)})
+                              "position": int(float(position) * 10_000_000), "play_session": psid, "client": "native", "t": round(now, 3),
+                              "audio": body.get("audio_track_index")})   # Nixie 1.14: the audio the start asked for (None: Silo's default)
     h.extra = {"item": item["Id"], "play_session": psid, "delivery": delivery}
     return h._json(201, decision)
 

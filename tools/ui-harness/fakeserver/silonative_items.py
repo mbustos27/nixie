@@ -627,6 +627,12 @@ def search_capabilities(outer, h):
 
 # ---------------------------------------------------------------------------------------------------- pages
 
+def _listed_audio(outer, m):
+    """Nixie 1.14: the audio tracks a file lists (SILO_DEFAULTS' native_audio_listed: 0 all, N the first N)."""
+    listed = outer.silo.get("native_audio_listed") or 0
+    return m["audio"][:listed] if isinstance(listed, int) and listed > 0 else m["audio"]
+
+
 def version(outer, item):
     """The FileVersion of a film or episode: the fake's test media (file id: the layer's media-source id, B3's markers' file id)."""
     m = outer.media
@@ -650,7 +656,7 @@ def version(outer, item):
                            "dv_config_present": False, "dv_bl_compat_id_present": False, "dv_enhancement_layer": "none", "hdr10_plus": False}],
          "audio_tracks": [{"title": a["title"], "embedded_title": a["title"], "language": _language(a["language"]), "codec": a["codec"],
                            "layout": "stereo", "channels": a["channels"], "sample_rate": 48000, "bitrate": a["bitrate"] // 1000,
-                           "default": k == 0} for k, a in enumerate(m["audio"])],
+                           "default": k == 0} for k, a in enumerate(_listed_audio(outer, m))],
          "subtitle_tracks": subs,
          "chapters": [{"index": k, "title": n, "start_seconds": round(k * step, 3), "end_seconds": round((k + 1) * step, 3),
                        "source": "embedded"} for k, n in enumerate(names)]}
