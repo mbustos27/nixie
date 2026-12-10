@@ -189,8 +189,13 @@ if ('seeall' -in $hmParts) {
     $n = [OffscreenUi]::CountByClass($script:hwnd, $script:ui.Id, @('BaseItemDtoCard', 'EditorialPoster', 'EditorialStill'))
     $cards = $n['BaseItemDtoCard'] + $n['EditorialPoster'] + $n['EditorialStill']
     $asked = @(Get-Requests $mark | Where-Object { (Get-Origin $_) -eq 'ui' -and $_.path -match '/Items(/Latest)?$' })
-    Check "home113 seeall ($hmTheme): New films' See all by $hmInput opens a page of every new film (more than the row's 20, after a visit that read nothing again too), asking nothing more" `
-        ([bool]$opened -and $cards -gt 20 -and $asked.Count -eq 0) "opened: $([bool]$opened); $cards cards; $($asked.Count) request(s) for items: $(@($asked | ForEach-Object { $_.path }) -join ', ')"
+    # 1.14.1 (BH-1141-m2): and the rest, read once the page is open: its libraries' films by date added, newest first (the row reads 16 a
+    # library); the row's own read (Latest) isn't asked again
+    $again = @($asked | Where-Object { $_.path -match '/Latest$' })
+    $rest = @($asked | Where-Object { $_.path -notmatch '/Latest$' -and (@($_.query.sortBy) -join ',') -match '^DateCreated' -and (@($_.query.sortOrder) -join ',') -match '^Descending' })
+    $other = @($asked | Where-Object { $_.path -notmatch '/Latest$' -and $rest -notcontains $_ })
+    Check "home113 seeall ($hmTheme): New films' See all by $hmInput opens a page of every new film (more than the row's 20, after a visit that read nothing again too), the rest read newest first, the row not asked again" `
+        ([bool]$opened -and $cards -gt 20 -and $again.Count -eq 0 -and $rest.Count -ge 1 -and $other.Count -eq 0) "opened: $([bool]$opened); $cards cards; the row again $($again.Count), the rest $($rest.Count), other $($other.Count): $(@($other | ForEach-Object { $_.path }) -join ', ')"
     Shot "home113-seeall-$hmTheme"
     if ($opened) {
         Key $(if ($hmPad) { $hmVk.B } else { $hmVk.Back })

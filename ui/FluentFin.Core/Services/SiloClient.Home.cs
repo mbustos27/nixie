@@ -257,6 +257,58 @@ public sealed partial class SiloClient : IHomeDismissals
 
 	public Task<IReadOnlyList<BaseItemDto>?> GetNextUpAll(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<BaseItemDto>?>(null);
 
+	/// <summary>
+	/// Nixie 1.14.1 (BH-1141-m2): New films' and New shows' See all past the row's <see cref="LatestMost"/>: the library's catalog by
+	/// <c>-added_at</c>, as the row reads it, in pages of <see cref="SectionCards"/> (its cursor), at most <see cref="JellyfinClient.SeeAllMost"/>;
+	/// it stops when the hour's reads are spent. A page that fails ends it with what came before (null: nothing came).
+	/// </summary>
+	public async Task<IReadOnlyList<BaseItemDto>?> GetNewestAll(BaseItemDto library, CancellationToken cancellationToken = default)
+	{
+		if (HomeSession is not { } session || library?.Id is not { } id || session.NativeId(id, SiloIdKind.Library) is not { } native)
+		{
+			return null;
+		}
+
+		var watch = Stopwatch.StartNew();
+		var query = $"/api/v2/catalog?library_id={HomeJson.E(native)}&sort=-added_at&limit={SectionCards.ToString(CultureInfo.InvariantCulture)}&skip_total=true&{HomePictures}";
+		var items = new List<BaseItemDto>();
+		var seen = new HashSet<Guid>();
+		var pages = 0;
+		string? cursor = null;
+		try
+		{
+			while (pages < JellyfinClient.SeeAllMost / SectionCards && items.Count < JellyfinClient.SeeAllMost && !session.Budget.Spent)
+			{
+				using var page = await AskAsync(session, HttpMethod.Get, cursor is null ? query : query + "&cursor=" + HomeJson.E(cursor), null, repeatable: true, cancellationToken);
+				pages++;
+				foreach (var item in HomeJson.Items(page.RootElement).Select(x => session.Item(x, id)).OfType<BaseItemDto>())
+				{
+					if (item.Id is { } itemId && seen.Add(itemId) && items.Count < JellyfinClient.SeeAllMost)
+					{
+						items.Add(item);
+					}
+				}
+
+				if ((cursor = HomeJson.NextCursor(page.RootElement)) is null)
+				{
+					break;
+				}
+			}
+		}
+		catch (Exception ex) when (ex is SiloException or JsonException)
+		{
+			HomeFailed("a library's newest titles", ex);
+			if (items.Count == 0)
+			{
+				return null;
+			}
+		}
+
+		session.Saved();
+		_logger.LogDebug("[silo] See all of a library's newest: {Count} titles in {Pages} pages, {Ms} ms", items.Count, pages, watch.ElapsedMilliseconds);
+		return items;
+	}
+
 	/// <summary>A series' page: its next episode (the series' <c>play_content_id</c>); none for a show watched to the end. Not a series: Home's.</summary>
 	public async Task<BaseItemDtoQueryResult?> GetNextUp(BaseItemDto dto)
 	{

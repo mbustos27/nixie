@@ -71,6 +71,8 @@ public sealed class ServerClient : IJellyfinClient, IJournalServer
 
 	public Task<IReadOnlyList<BaseItemDto>?> GetNextUpAll(CancellationToken cancellationToken = default) => _active.GetNextUpAll(cancellationToken);
 
+	public Task<IReadOnlyList<BaseItemDto>?> GetNewestAll(BaseItemDto library, CancellationToken cancellationToken = default) => _active.GetNewestAll(library, cancellationToken); // 1.14.1 (BH-1141-m2)
+
 	public Task<BaseItemDtoQueryResult?> GetItems(BaseItemDto parent, bool recursive = false) => _active.GetItems(parent, recursive);
 
 	public Task<BaseItemDtoQueryResult?> GetLibraryItems(BaseItemDto library, int startIndex, int limit, bool withTotal = false, CancellationToken cancellationToken = default) =>

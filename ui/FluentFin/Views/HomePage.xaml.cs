@@ -373,7 +373,8 @@ public sealed partial class HomePage : Page
 
 	/// <summary>
 	/// A "New" row's See all, in every theme (its row's Tag is the record it's kept under): a library's row opens its page; 1.13 (D1) "New
-	/// films" and "New shows" open their one library's page, or every card they read as a grid when they're of several.
+	/// films" and "New shows" open every card they read as a grid, 1.14.1 (BH-1141-m2) then every title of their libraries, newest first
+	/// (one library too: it opened that library's page, in the order kept for it).
 	/// </summary>
 	internal static async void OpenRecentSeeAll(HomeViewModel viewModel, object sender)
 	{

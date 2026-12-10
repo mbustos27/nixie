@@ -99,6 +99,37 @@ public partial class JellyfinClient
 	public Task<IReadOnlyList<BaseItemDto>?> GetNextUpAll(CancellationToken cancellationToken = default) =>
 		ReadAllPages("Next up", NextUpPage, cancellationToken);
 
+	// Nixie 1.14.1 (BH-1141-m2): New films' and New shows' See all, past the 16 a library their row reads (Latest has no pages)
+	public Task<IReadOnlyList<BaseItemDto>?> GetNewestAll(BaseItemDto library, CancellationToken cancellationToken = default) =>
+		ReadAllPages(IsShows(library) ? "New shows" : "New films", (start, limit, token) => NewestPage(library, start, limit, token), cancellationToken);
+
+	private static bool IsShows(BaseItemDto library) => library.CollectionType == BaseItemDto_CollectionType.Tvshows;
+
+	// the row's own (Latest's): films by when each was added, shows by their newest episode's; the row's fields; the watched left out as
+	// Latest leaves them out for this user (the account's "hide played in latest", on unless turned off)
+	private Task<BaseItemDtoQueryResult?> NewestPage(BaseItemDto library, int? start, int limit, CancellationToken cancellationToken) =>
+		_jellyfinApiClient.Items.GetAsync(x =>
+		{
+			var query = x.QueryParameters;
+			var shows = IsShows(library);
+			query.UserId = UserId;
+			query.ParentId = library.Id;
+			query.Recursive = true;
+			query.IncludeItemTypes = [shows ? BaseItemKind.Series : BaseItemKind.Movie];
+			query.SortBy = [shows ? ItemSortBy.DateLastContentAdded : ItemSortBy.DateCreated, ItemSortBy.SortName];
+			query.SortOrder = [SortOrder.Descending, SortOrder.Ascending];
+			query.StartIndex = start;
+			query.Limit = limit;
+			query.Fields = [ItemFields.Overview, ItemFields.DateCreated, ItemFields.DateLastMediaAdded, ItemFields.ProviderIds];
+			query.ImageTypeLimit = 1;
+			query.EnableImageTypes = [ImageType.Primary, ImageType.Backdrop, ImageType.Thumb, ImageType.Logo];
+			query.EnableTotalRecordCount = false;
+			if (SessionInfo.CurrentUser?.Configuration?.HidePlayedInLatest != false)
+			{
+				query.IsPlayed = false;
+			}
+		}, cancellationToken);
+
 	/// <summary>
 	/// A row's whole list for its See all: pages of <see cref="SeeAllPage"/> from the start until a short page (or one with nothing new),
 	/// at most <see cref="SeeAllMost"/> items in as many pages as that takes, each item once. A page that fails ends the read with what came before it (null when that's

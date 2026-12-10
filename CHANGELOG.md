@@ -17,6 +17,9 @@ Fixes for 1.14.0.
   watching (or hiding a show on Silo) could not be undone: Ctrl+Z and the gamepad's X did nothing, and the place you
   had reached was gone. Now nothing is shown, but for the same 10 seconds Ctrl+Z or X puts the title back where it
   was, with your place.
+- **New films' and New shows' See all lists them all.** With two or more film libraries, See all showed at most 16 new
+  films from each; with one, it opened the library in whatever order you had left it. Now See all opens with the
+  row's titles at once and then lists every new film (or show) of your libraries, newest first, up to 1,000.
 
 ## 1.14.0
 

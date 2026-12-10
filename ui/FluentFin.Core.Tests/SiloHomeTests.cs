@@ -479,6 +479,30 @@ public sealed class SiloHomeTests
 		Assert.Equal(["GET /api/v2/catalog?library_id=1&sort=-added_at&limit=16&skip_total=true&image_size=medium&backdrop_width=1920"], _silo.Paths);
 	}
 
+	/// <summary>
+	/// Nixie 1.14.1 (BH-1141-m2): New films' See all past the row's 16: the same catalog by when added, in pages of 100 by its cursor, until
+	/// the last page; a page that fails ends it with what came before.
+	/// </summary>
+	[Fact]
+	public async Task NewestAll_IsTheLibrarysCatalog_ByWhenAdded_PageByPage()
+	{
+		_silo.Answer = (_, path, _) => path.Contains("cursor=c3", StringComparison.Ordinal)
+			? new(500, Problem("internal"))
+			: new(200, Json(new
+			{
+				window_cursor = "w", total = 0, total_exact = false,
+				items = new[] { Card(path.Contains("cursor=c2", StringComparison.Ordinal) ? "movie-tmdb-604" : "movie-tmdb-603", "movie", path.Contains("cursor=c2", StringComparison.Ordinal) ? "The Matrix Reloaded" : "The Matrix") },
+				page = new { has_more = true, next_cursor = path.Contains("cursor=c2", StringComparison.Ordinal) ? "c3" : "c2" },
+			}));
+
+		var newest = await _client.GetNewestAll(Library());
+
+		Assert.Equal(["The Matrix", "The Matrix Reloaded"], newest!.Select(x => x.Name));
+		Assert.Equal(["GET /api/v2/catalog?library_id=1&sort=-added_at&limit=100&skip_total=true&image_size=medium&backdrop_width=1920",
+			"GET /api/v2/catalog?library_id=1&sort=-added_at&limit=100&skip_total=true&image_size=medium&backdrop_width=1920&cursor=c2",
+			"GET /api/v2/catalog?library_id=1&sort=-added_at&limit=100&skip_total=true&image_size=medium&backdrop_width=1920&cursor=c3"], _silo.Paths);
+	}
+
 	private static BaseItemDto Series(string contentId = "series-tvdb-73587") => new() { Id = ItemId(contentId), Name = "The Twilight Zone", Type = BaseItemDto_Type.Series };
 
 	private void SeriesDetail(bool played, int inProgress, string play = "episode-tvdb-73587-1-2") => _silo.Answer = (_, path, _) => path switch
