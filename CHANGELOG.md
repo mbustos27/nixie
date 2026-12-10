@@ -13,9 +13,10 @@
 - **The logo is on warm charcoal.** The tube now sits on a warm charcoal plate instead of navy, on the taskbar, the
   Start menu and the installer. The installer is plainer too: a charcoal panel with the tube's glow on a white page,
   and its welcome is shorter, so the address of the source isn't cut off.
-- **The tube follows your color.** Pick another accent color and the tube in Nixie's window icon, its taskbar button
-  while Nixie runs, About and the lit NIXIE glows in it, at once and after a restart. The Start menu, a pinned
-  taskbar button while Nixie is closed, and the installer keep the tube's own orange.
+- **The tube follows your color.** Pick another accent color and the tube glows in it in Nixie's window icon (in
+  Alt+Tab, and on the taskbar button when Nixie isn't pinned), in About and in the lit NIXIE, at once and after a
+  restart. With Theme's own, the window icon and the rest glow in the theme's own color. The Start menu, a pinned
+  taskbar button and the installer keep the tube's own orange.
 - **Cinematic's progress bars take your color.** The bars on Cinematic's cards stayed pink whatever accent color you
   picked; now they match the rest.
 

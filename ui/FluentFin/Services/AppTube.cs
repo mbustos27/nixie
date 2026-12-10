@@ -18,8 +18,8 @@ namespace FluentFin.Services;
 /// Nixie's own data folder (<c>Icons\</c>, never %TEMP%), so the next start sets it at once from the saved copy;</item>
 /// <item>the in-app logo pictures (<see cref="Picture"/>: About's), made from Assets\Nixie-&lt;size&gt;.png.</item>
 /// </list>
-/// What can't follow keeps Nixie's own color: the exe's and the Start menu's icon, a pinned taskbar button while Nixie isn't
-/// running, and the installer. UI thread, but the making of a new icon.
+/// What can't follow keeps Nixie's own color: the exe's and the Start menu's icon, a pinned taskbar button (it shows its
+/// shortcut's icon) and the installer. UI thread, but the making of a new icon.
 /// </summary>
 public static class AppTube
 {
@@ -32,10 +32,12 @@ public static class AppTube
 	/// <summary>At most this many recolored icons are kept (the nine choices, a theme's own and a few spare).</summary>
 	public const int KeepAtMost = 16;
 
+	/// <summary>A part file this old is one a job left behind (Nixie closed while it wrote): a job takes well under a second.</summary>
+	public static readonly TimeSpan PartStale = TimeSpan.FromMinutes(1);
+
 	private static WindowEx? _window;
 	private static string? _folder;
 	private static ILogger? _log;
-	private static int _wanted; // a counter: a late icon for a color no longer wanted is never set
 
 	/// <summary>The icon the window was last given (the default's relative path or a recolored copy's full path), for logs and tests.</summary>
 	public static string? CurrentIcon { get; private set; }
@@ -82,7 +84,6 @@ public static class AppTube
 		}
 
 		var glow = AccentTheme.TubeGlow;
-		var ticket = ++_wanted;
 		if (glow == TubeTint.Source)
 		{
 			SetIcon(window, DefaultIcon, glow, why, "shipped");
@@ -106,17 +107,24 @@ public static class AppTube
 			{
 				var bytes = TubeTint.RecolorIco(sourceBytes, glow);
 				Directory.CreateDirectory(folder);
-				var part = path + ".part";
-				File.WriteAllBytes(part, bytes);
-				File.Move(part, path, overwrite: true);
-				Prune(folder, path);
+				Save(path, bytes);
+				Prune(folder, path, DateTime.UtcNow, _log);
 				var ms = watch.ElapsedMilliseconds;
 				queue.TryEnqueue(() =>
 				{
-					if (ticket == _wanted)
+					// review fix: set whenever this color is still the one wanted, not only by the newest job (Teal, Blue, Teal
+					// within a moment: the first Teal job may finish last); and guarded, as the window can be closing as Nixie exits
+					try
 					{
-						SetIcon(window, path, glow, why, $"made in {ms} ms");
-						Changed?.Invoke(null, EventArgs.Empty);
+						if (AccentTheme.TubeGlow == glow && !string.Equals(CurrentIcon, path, StringComparison.OrdinalIgnoreCase))
+						{
+							SetIcon(window, path, glow, why, $"made in {ms} ms");
+							Changed?.Invoke(null, EventArgs.Empty);
+						}
+					}
+					catch (Exception ex)
+					{
+						_log?.LogDebug(ex, "[tube] the window's icon in {Glow} could not be set (the window closing?)", glow.Hex);
 					}
 				});
 			}
@@ -135,14 +143,37 @@ public static class AppTube
 		_log?.LogInformation("[tube] the window's icon glows {Glow} ({Why}, {How})", glow.Hex, why, how);
 	}
 
-	// the icons of an older logo or recoloring go, and the oldest beyond KeepAtMost
-	private static void Prune(string folder, string keep)
+	/// <summary>
+	/// Writes a made icon into place: through a part file of its own (review fix: two jobs for one color, Teal, Blue, Teal
+	/// within a moment, shared one ".part" and the second hit a sharing violation), then moved over the name. A move that loses
+	/// to another job's for the same name finds the same bytes there (the name holds the color and the source's fingerprint).
+	/// </summary>
+	internal static void Save(string path, byte[] bytes)
+	{
+		var part = $"{path}.{Guid.NewGuid():N}.part";
+		File.WriteAllBytes(part, bytes);
+		try
+		{
+			File.Move(part, path, overwrite: true);
+		}
+		catch (Exception ex) when ((ex is IOException or UnauthorizedAccessException) && File.Exists(path))
+		{
+			TryDelete(part);
+		}
+	}
+
+	/// <summary>
+	/// The icons of an older logo or recoloring go, and the oldest beyond <see cref="KeepAtMost"/>; so does a part file a job
+	/// left behind (older than <see cref="PartStale"/>; a younger one may be another job's, still being written).
+	/// </summary>
+	internal static void Prune(string folder, string keep, DateTime nowUtc, ILogger? log = null)
 	{
 		try
 		{
 			// "Nixie-RRGGBB", then the source's fingerprint and the version: the part every current icon's name ends with
 			var suffix = Path.GetFileName(keep)["Nixie-RRGGBB".Length..];
-			var files = new DirectoryInfo(folder).GetFiles("Nixie-*.ico").OrderByDescending(f => f.LastWriteTimeUtc).ToList();
+			var directory = new DirectoryInfo(folder);
+			var files = directory.GetFiles("Nixie-*.ico").OrderByDescending(f => f.LastWriteTimeUtc).ToList();
 			var kept = 0;
 			foreach (var file in files)
 			{
@@ -152,12 +183,32 @@ public static class AppTube
 					continue;
 				}
 
-				file.Delete();
+				TryDelete(file.FullName);
+			}
+
+			foreach (var part in directory.GetFiles("Nixie-*.part"))
+			{
+				if (nowUtc - part.LastWriteTimeUtc > PartStale)
+				{
+					TryDelete(part.FullName);
+				}
 			}
 		}
 		catch (Exception ex)
 		{
-			_log?.LogDebug(ex, "[tube] old icons could not be cleared");
+			log?.LogDebug(ex, "[tube] old icons could not be cleared");
+		}
+	}
+
+	// one file that can't go (in use, gone already) doesn't stop the rest
+	private static void TryDelete(string path)
+	{
+		try
+		{
+			File.Delete(path);
+		}
+		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+		{
 		}
 	}
 

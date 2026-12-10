@@ -2,8 +2,10 @@
 
     backend\\.venv\\Scripts\\python.exe -I tools\\icons\\make_icons.py
         [--tv-res <nixie-tv>\\app\\src\\nixie\\res] [--sheet <file.png>] [--previews <folder>] [--social <folder>]
+        [--out <folder>] [--installer <folder>]
 
-Writes, into this checkout:
+Writes, into this checkout (with --out elsewhere, a preview: the icons, the small SVGs and the installer's panels all go
+under --out, and nothing committed is touched; --installer names the panels' folder outright):
   ui/FluentFin/Assets/Nixie-<size>.png   16 20 24 32 40 48 64 128 256
   ui/FluentFin/Assets/Nixie.ico          16 20 24 32 40 48 64 256 (PNG entries)
   ui/FluentFin/Assets/Square44x44Logo*.png and StoreLogo*.png   the package manifest's logos (names and sizes unchanged)
@@ -601,7 +603,18 @@ def ico_bytes(pngs):
 
 
 # --- main ----------------------------------------------------------------------------------------------------------------
-def write_desktop(out):
+def destinations(out, installer=None):
+    """Where a run writes: (the desktop icons, the small SVGs, the installer's panels). A run into this checkout's Assets
+    (the default) writes the small SVGs and the panels into the checkout too; a preview run (--out elsewhere) keeps all of
+    it under --out, so it never overwrites a committed file (the review of wip/113-brand). --installer names the panels'
+    folder outright."""
+    into_checkout = os.path.normcase(os.path.abspath(out)) == os.path.normcase(os.path.abspath(ASSETS))
+    small = HERE if into_checkout else out
+    panels = installer or (INSTALLER if into_checkout else out)
+    return out, small, panels
+
+
+def write_desktop(out, small_folder=HERE):
     os.makedirs(out, exist_ok=True)
     made = {}
     for size in ICON_SIZES:
@@ -615,12 +628,13 @@ def write_desktop(out):
         with open(os.path.join(out, name), "wb") as f:
             f.write(png_bytes(img))
     for size in SMALL:
-        with open(os.path.join(HERE, f"small-{size}.svg"), "w", encoding="utf-8", newline="\n") as f:
+        with open(os.path.join(small_folder, f"small-{size}.svg"), "w", encoding="utf-8", newline="\n") as f:
             f.write(small_svg(size))
     return made
 
 
 def write_installer(folder=INSTALLER):
+    os.makedirs(folder, exist_ok=True)
     dialog, banner = installer_panels()
     with open(os.path.join(folder, "panel-dialog.png"), "wb") as f:
         f.write(png_bytes(dialog))
@@ -635,14 +649,15 @@ def main():
     ap.add_argument("--sheet", help="write the contact sheet here")
     ap.add_argument("--previews", help="write the owner's previews into this folder")
     ap.add_argument("--social", help="write the two social previews into this folder")
-    ap.add_argument("--installer", default=INSTALLER, help="where the installer's two panels go "
-                                                          "(default: tools/release/installer)")
+    ap.add_argument("--installer", help="where the installer's two panels go (default: tools/release/installer, or --out "
+                                        "when --out is elsewhere)")
     args = ap.parse_args()
     check_plate()
-    made = write_desktop(args.out)
-    print(f"wrote the desktop icons into {args.out}")
-    write_installer(args.installer)
-    print(f"wrote the installer's panels into {args.installer}")
+    out, small, panels = destinations(args.out, args.installer)
+    made = write_desktop(out, small)
+    print(f"wrote the desktop icons into {out} and the small SVGs into {small}")
+    write_installer(panels)
+    print(f"wrote the installer's panels into {panels}")
     import sys
     sys.path.insert(0, HERE)  # make_tv.py and make_sheets.py sit beside this script (python -I leaves it off the path)
     tv = None

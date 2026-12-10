@@ -19,10 +19,12 @@ The master is `tools/icons/nixie-master.webp` (2000 × 2000), and `tools/icons/m
 - **The installer's pictures** (`--installer`, on by default) are `tools/release/installer/panel-dialog.png` (164 × 312:
   the charcoal plate with the tube, an amber glow behind it and one thin amber horizon line) and `panel-banner.png`
   (80 × 58); `make-installer-art.ps1` puts them on a plain white page, the size WiX wants.
-- **The tube inside the app follows the accent color** (1.14): the window's icon, its taskbar button while Nixie runs
-  and About's logo are these files recolored at run time (`ui/FluentFin.Core/Theming/TubeTint.cs`: only pixels with
-  more color than the plate, OKLCH chroma 0.014 and up, change, so the plate must stay below it; the script checks).
-  The exe's icon, the Start menu, a pinned taskbar button while Nixie is closed and the installer keep `#FF801C`.
+- **The tube inside the app follows the accent color** (1.14): the window's icon (Alt+Tab, and the taskbar button
+  when Nixie isn't pinned) and About's logo are these files recolored at run time
+  (`ui/FluentFin.Core/Theming/TubeTint.cs`: only pixels with more color than the plate, OKLCH chroma 0.014 and up,
+  change, so the plate must stay below it; the script checks). With Theme's own, they glow in the theme's own dark
+  accent. The exe's icon, the Start menu, a pinned taskbar button (its shortcut keeps the installed icon) and the
+  installer keep `#FF801C`.
 - **Nixie for TV** gets its launcher icon (the tube on transparent over the plate as a vector) and its 320 × 180
   banner (the tube and NIXIE in the N's neon) with `--tv-res <nixie-tv>\app\src\nixie\res`.
 - `--sheet`, `--previews` and `--social` write a contact sheet of every size, the owner's previews, and 1280 × 640
