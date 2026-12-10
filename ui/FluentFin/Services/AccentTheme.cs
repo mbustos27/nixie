@@ -22,7 +22,9 @@ namespace FluentFin.Services;
 /// <item>WinUI's own accent (Styles/Accent.xaml: toggle switches, links, combo boxes, sliders, rings, a focused text box's
 /// underline, a gradient's stop), each brush to the ramp step generic.xaml gives it, but selected text's highlight
 /// (<see cref="SelectionKeys"/>), which takes <see cref="AccentPalette.Selection"/>: white text reads on it;</item>
-/// <item>the layout themes' own accent uses (<see cref="LayoutKeys"/>), in the theme's dictionary each time it loads;</item>
+/// <item>the layout themes' own accent uses (<see cref="LayoutKeys"/>), in the theme's dictionary each time it loads; since 1.14.2
+/// every color a theme draws in its own accent's hue (rules, kickers, numbers, highlights, neon), mapped into the swatch's hue at
+/// its own luminance (<see cref="Role.Hue"/>), and colors drawn in code in that hue (<see cref="InAccentHue"/>);</item>
 /// <item>colors drawn outside brushes: the glows (<see cref="Controls.AccentGlow"/>), Drive-in's lit seek tube
 /// (<see cref="Controls.NeonUnderline"/>) and Cinematic's hero pager (<see cref="ArtFillBrush"/>), through <see cref="Changed"/>.</item>
 /// </list>
@@ -59,6 +61,20 @@ public static class AccentTheme
 
 		/// <summary>A step deeper than the light side's text (Dark2): text on a pale accent wash.</summary>
 		DeepText,
+
+		/// <summary>
+		/// 1.14.2: the brush's own color (each stop of a gradient) in the swatch's hue, at its own luminance (<see cref="AccentHue"/>):
+		/// a theme's accent-hue decoration, text and numbers keep their lightness, steps and contrast in the chosen accent's tones.
+		/// </summary>
+		Hue,
+
+		/// <summary>
+		/// 1.14.2 (the review's Major): a brush a palette tints too (Drive-in's rims and lines, Editorial's light chips and rows): its
+		/// own color in the palette shown first (<see cref="PaletteTheme.Map(Color, bool)"/>, as 1.14.1 tinted it), then, for a swatch,
+		/// in the swatch's hue at that luminance. The palette's own lists leave it (PaletteTheme.LayoutKept); a palette change
+		/// recolors it here (<see cref="PaletteRepaint"/>).
+		/// </summary>
+		PaletteHue,
 	}
 
 	/// <summary>Glass.xaml's accent brushes (in both its Dark and Light dictionaries), with what each becomes.</summary>
@@ -84,8 +100,10 @@ public static class AccentTheme
 	internal static readonly (string Key, Role Role)[] ButtonKeys = [("FavoriteCheckedBrush", Role.OnImage)];
 
 	/// <summary>
-	/// The layout themes' own accent uses, by key (dark side's role, light side's role). Their decoration (Editorial's sunset rule
-	/// and arc, Cinematic's horizon, Drive-in's scene) is a picture and stays (AccentXamlTests lists every accent color left).
+	/// The layout themes' own accent uses, by key (dark side's role, light side's role). 1.14.2 (the owner: "the pink top bar is
+	/// still there"): every color a theme draws in its own accent's hue follows a chosen accent too, its decoration included
+	/// (Editorial's sunset rule, kickers, numbers, highlight and arc), through <see cref="Role.Hue"/>; a solid brush or a gradient.
+	/// AccentXamlTests' hue check lists every accent-hue color left and why.
 	/// </summary>
 	internal static readonly (string Key, Role Dark, Role Light)[] LayoutKeys =
 	[
@@ -94,7 +112,37 @@ public static class AccentTheme
 		("DriveInPresetLitTextBrush", Role.OnImage, Role.OnImage),
 		("EditorialChipSelectedFillBrush", Role.Fill, Role.Fill),
 		("EditorialRowSelectedBrush", Role.Fill, Role.Fill),
-		("EditorialChipSelectedTextBrush", Role.Keep, Role.DeepText),
+		("EditorialChipSelectedTextBrush", Role.Hue, Role.DeepText),
+		// 1.14.2: Editorial's sunset rule (under the top bar, the player's, sign-in's), kickers, numbers, highlight, lit genre, arc
+		("EditorialSunsetRuleBrush", Role.Hue, Role.Hue),
+		("EditorialKickerBrush", Role.Hue, Role.Hue),
+		("EditorialNumberBrush", Role.Hue, Role.Hue),
+		("EditorialStillNumberBrush", Role.Hue, Role.Hue),
+		("EditorialHighlightTextBrush", Role.Hue, Role.Hue),
+		("EditorialLitTextBrush", Role.Hue, Role.Hue),
+		("EditorialArcBrush", Role.Hue, Role.Hue),
+		("EditorialSparkBrush", Role.Hue, Role.Hue),
+		// the review: the light side's wine chips, rows and panel edge (a palette's tint first, then the accent's hue)
+		("EditorialChipFillBrush", Role.PaletteHue, Role.PaletteHue),
+		("EditorialChipStrokeBrush", Role.PaletteHue, Role.PaletteHue),
+		("EditorialRowHoverBrush", Role.PaletteHue, Role.PaletteHue),
+		("EditorialRowPressedBrush", Role.PaletteHue, Role.PaletteHue),
+		("EditorialPanelStrokeBrush", Role.PaletteHue, Role.PaletteHue),
+		// 1.14.2: Drive-in's kickers, the NOW SHOWING neon, the boards' rims (the player bar's too), hairlines and rules, the lit
+		// preset's bulb, the screen's spill. Its sky and hills (DriveInScene) are the scene's ground: a palette's, as Classic's sky
+		("DriveInKickerBrush", Role.Hue, Role.Hue),
+		("DriveInNeonCoralBrush", Role.Hue, Role.Hue),
+		("DriveInNeonTextBrush", Role.Hue, Role.Hue),
+		("DriveInBoardRimBrush", Role.PaletteHue, Role.PaletteHue),
+		("DriveInBoardHairlineBrush", Role.PaletteHue, Role.PaletteHue),
+		("DriveInBoardRuleBrush", Role.PaletteHue, Role.PaletteHue),
+		("DriveInPresetLitTileBrush", Role.PaletteHue, Role.PaletteHue),
+		("DriveInPresetLitBulbBrush", Role.Hue, Role.Hue),
+		("DriveInScreenSpillBrush", Role.Hue, Role.Hue),
+		// 1.14.2: Cinematic's kickers, numbers and the horizon line on Home
+		("CinematicKickerBrush", Role.Hue, Role.Hue),
+		("CinematicNumberBrush", Role.Hue, Role.Hue),
+		("CinematicHorizonBrush", Role.Hue, Role.Hue),
 	];
 
 	/// <summary>The WinUI ramp's steps, as App.xaml names them.</summary>
@@ -123,8 +171,8 @@ public static class AccentTheme
 	// own" left the swatch on: 1.13's harness check)
 	private static readonly Dictionary<SolidColorBrush, Color> _original = new(ReferenceEqualityComparer.Instance);
 
-	// the same for the active layout theme's brushes (its dictionary is new at every switch: the last one's are let go)
-	private static Dictionary<SolidColorBrush, Color> _originalLayout = new(ReferenceEqualityComparer.Instance);
+	// the same for the active layout theme's brushes and gradient stops (its dictionary is new at every switch: the last one's are let go)
+	private static Dictionary<object, Color> _originalLayout = new(ReferenceEqualityComparer.Instance);
 
 	// WinUI's accent brushes and the ramp step each takes (from App.xaml's ramp, matched once by color)
 	private static readonly List<(SolidColorBrush Brush, bool Light, int Step)> _winUi = [];
@@ -201,6 +249,22 @@ public static class AccentTheme
 	/// Nixie's own color is the logo's glow exactly (TubeTint.Source), so the shipped icon is used as it is.
 	/// </summary>
 	public static Rgb TubeGlow => TubeTint.GlowFor(_dark, new Rgb(_ownAccentDark.R, _ownAccentDark.G, _ownAccentDark.B));
+
+	/// <summary>
+	/// 1.14.2: a color a control draws in code in the theme's own accent hue (Drive-in's marquee bulbs and NOW SHOWING glow,
+	/// Classic's dusk hills) in the choice shown: in the swatch's hue at its own luminance (<see cref="AccentHue"/>), its alpha kept;
+	/// as it is for the theme's own. The control draws again on <see cref="Changed"/>.
+	/// </summary>
+	public static Color InAccentHue(Color own)
+	{
+		if (_dark is not { } d)
+		{
+			return own;
+		}
+
+		var c = AccentHue.Map(new Rgb(own.R, own.G, own.B), d.Swatch);
+		return Color.FromArgb(own.A, c.R, c.G, c.B);
+	}
 
 	/// <summary>The color of a glow on a side: the accent's fill, or the neon (the nixie orange on dark, the accent on light).</summary>
 	public static Color GlowColor(bool neon, bool light)
@@ -315,25 +379,44 @@ public static class AccentTheme
 		Changed?.Invoke(null, EventArgs.Empty);
 	}
 
-	// the active layout theme's own accent brushes (its dictionary is new at every switch)
+	// the active layout theme's own accent brushes (its dictionary is new at every switch): a solid brush, or each stop of a gradient
 	private static int RecolorLayout()
 	{
 		var count = 0;
-		var kept = new Dictionary<SolidColorBrush, Color>(ReferenceEqualityComparer.Instance);
+		var kept = new Dictionary<object, Color>(ReferenceEqualityComparer.Instance);
 		foreach (var (dictionary, light) in LayoutSides())
 		{
 			foreach (var (key, dark, lightRole) in LayoutKeys)
 			{
 				var role = light ? lightRole : dark;
-				if (role != Role.Keep && dictionary.TryGetValue(key, out var found) && found is SolidColorBrush brush)
+				if (role == Role.Keep || !dictionary.TryGetValue(key, out var found))
 				{
-					// its own color: as first seen (a brush seen before keeps the one it had then)
-					if (!kept.ContainsKey(brush))
+					continue;
+				}
+
+				if (found is SolidColorBrush brush)
+				{
+					var own = OwnLayout(brush, brush.Color, kept);
+					var next = LayoutColor(role, light, own);
+					if (brush.Color != next)
 					{
-						kept.Add(brush, _originalLayout.TryGetValue(brush, out var own) ? own : brush.Color);
+						brush.Color = next;
 					}
 
-					Set(brush, ColorFor(role, light), kept);
+					count++;
+				}
+				else if (found is GradientBrush gradient)
+				{
+					foreach (var stop in gradient.GradientStops)
+					{
+						var own = OwnLayout(stop, stop.Color, kept);
+						var next = LayoutColor(role, light, own);
+						if (stop.Color != next)
+						{
+							stop.Color = next;
+						}
+					}
+
 					count++;
 				}
 			}
@@ -341,6 +424,55 @@ public static class AccentTheme
 
 		_originalLayout = kept;
 		return count;
+	}
+
+	// a layout brush's (or stop's) own color: as first seen (one seen before keeps the one it had then), held in <kept>
+	private static Color OwnLayout(object target, Color now, Dictionary<object, Color> kept)
+	{
+		if (!kept.TryGetValue(target, out var own))
+		{
+			own = _originalLayout.TryGetValue(target, out var before) ? before : now;
+			kept.Add(target, own);
+		}
+
+		return own;
+	}
+
+	// what a layout color of <role> is for the choice shown, its own alpha kept; its own color for the theme's own
+	private static Color LayoutColor(Role role, bool light, Color own)
+	{
+		Rgb? next = role is Role.Hue or Role.PaletteHue
+			? HueColor(role, new Rgb(own.R, own.G, own.B), light, _dark?.Swatch, PaletteTheme.Current)
+			: ColorFor(role, light);
+		return next is { } c ? Color.FromArgb(own.A, c.R, c.G, c.B) : own;
+	}
+
+	/// <summary>
+	/// 1.14.2: a <see cref="Role.Hue"/> or <see cref="Role.PaletteHue"/> color: <paramref name="own"/> (the theme's own) in
+	/// <paramref name="palette"/> first for PaletteHue, then in <paramref name="swatch"/>'s hue at that luminance; null (the
+	/// brush's own color) for a Hue color under the theme's own accent.
+	/// </summary>
+	internal static Rgb? HueColor(Role role, Rgb own, bool light, Rgb? swatch, ThemePalette palette)
+	{
+		var tinted = role == Role.PaletteHue && !palette.IsThemeOwn ? palette.Map(own, light) : own;
+		return swatch is { } s ? AccentHue.Map(tinted, s) : role == Role.PaletteHue ? tinted : null;
+	}
+
+	/// <summary>
+	/// 1.14.2 (the review's Major): the palette shown changed (PaletteTheme.Show, after its own brushes): the
+	/// <see cref="Role.PaletteHue"/> brushes take it, the accent's hue built on it. UI thread; never throws.
+	/// </summary>
+	internal static void PaletteRepaint()
+	{
+		try
+		{
+			var count = RecolorLayout();
+			_log?.LogDebug("Accent {Choice}: the palette's tint again, {Count} layout brushes", Current.Id, count);
+		}
+		catch (Exception ex)
+		{
+			_log?.LogError(ex, "Accent: the layout brushes could not take the palette shown");
+		}
 	}
 
 	// 1.13 brand (found when Nixie became the default): the active layout theme's dictionary, and the copy of Cinematic's

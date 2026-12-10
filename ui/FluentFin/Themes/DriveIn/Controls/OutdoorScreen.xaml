@@ -31,14 +31,8 @@
             x:Name="Spill"
             Margin="-60"
             AutomationProperties.AccessibilityView="Raw"
-            IsHitTestVisible="False">
-            <Border.Background>
-                <RadialGradientBrush>
-                    <GradientStop Offset="0.55" Color="#2EF7AA9C" />
-                    <GradientStop Offset="1" Color="#00F7AA9C" />
-                </RadialGradientBrush>
-            </Border.Background>
-        </Border>
+            Background="{ThemeResource DriveInScreenSpillBrush}"
+            IsHitTestVisible="False" />
         <!--  the frame: a dark painted steel edge, 7 DIP  -->
         <Border
             x:Name="Frame"

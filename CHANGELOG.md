@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.14.2
+
+A fix for 1.14.1: parts of each theme stayed pink whatever accent you picked. Now they take your color.
+
+- **Editorial:** the line under the top bar (also while a trailer plays and on sign-in), "TONIGHT" and the other small
+  headings, the 01/02/03 numbers, the big numbers on episode pictures, "min left" and the arc.
+- **Drive-in:** the NOW SHOWING sign and its glow, the marquee bulbs, the small headings, the boards' edges and lines, and
+  the glow around the screen.
+- **Cinematic:** the line where the picture meets the rows on Home, the small headings and the numbers.
+- **Classic:** the hills along the bottom of pages with no picture behind them.
+- **Text is as easy to read as before.** Each color keeps its own lightness. Pick "Theme's own" to get each theme's pink
+  back exactly. The theme previews in Settings still show each theme's own colors, and Drive-in's sky and hills keep their
+  palette's colors.
+
 ## 1.14.1
 
 Fixes for 1.14.0: a library stuck "Loading…", Back while the server is away, Undo with notices off, See all, genre

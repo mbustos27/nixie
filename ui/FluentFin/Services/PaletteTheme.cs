@@ -29,7 +29,8 @@ namespace FluentFin.Services;
 /// <see cref="FollowResources"/> or <c>PaletteTheme.FollowsDark="True"</c> (PaletteXamlTests scans every file for one that does
 /// neither and is not listed as kept).</item>
 /// </list>
-/// The accent (AccentTheme's), the decoration (neon, kickers, numbers, the sunset rule), pictures and the player's own bars stay
+/// The accent (AccentTheme's, which since 1.14.2 includes the theme's accent-hue decoration: neon, kickers, numbers, rules, the
+/// sunset rule), pictures and the player's own bars stay
 /// (<see cref="GlassKept"/>, <see cref="LayoutKept"/>; FluentFin.Tests' PaletteXamlTests checks every key with a color is in one
 /// list or the other). Every color keeps its luminance (PaletteTone), so the accent is still built against the palette's
 /// backgrounds (<see cref="ThemePalette.AccentBackground"/>, through <see cref="AccentTheme"/>). High contrast has its own
@@ -78,9 +79,9 @@ public static class PaletteTheme
 			"DriveInGroundBrush", "DriveInConsoleBrush", "DriveInHeaderTextBrush", "DriveInTileBrush", "DriveInTileRestBrush",
 			"DriveInFocusRingBrush", "DriveInSkyBarBrush", "DriveInPageTextBrush", "DriveInPageTextSecondaryBrush",
 			"DriveInScreenFrameBrush", "DriveInScreenFrameEdgeBrush", "DriveInScreenEdgeBrush", "DriveInScreenTextBrush",
-			"DriveInScreenTextSecondaryBrush", "DriveInSignFaceBrush", "DriveInBoardBrush", "DriveInBoardRimBrush",
-			"DriveInBoardHairlineBrush", "DriveInBoardTextBrush", "DriveInBoardTextSecondaryBrush", "DriveInBoardRuleBrush",
-			"DriveInEntryForegroundBrush", "DriveInPresetLitTileBrush",
+			"DriveInScreenTextSecondaryBrush", "DriveInSignFaceBrush", "DriveInBoardBrush",
+			"DriveInBoardTextBrush", "DriveInBoardTextSecondaryBrush",
+			"DriveInEntryForegroundBrush",
 		],
 		["Cinematic"] =
 		[
@@ -92,9 +93,8 @@ public static class PaletteTheme
 		["Editorial"] =
 		[
 			"EditorialGroundBrush", "EditorialTopBarTintBrush", "EditorialItemScrimBrush", "EditorialItemFadeBrush",
-			"EditorialStageFadeBrush", "EditorialPanelBrush", "EditorialPanelStrokeBrush", "EditorialFocusOuterBrush",
+			"EditorialStageFadeBrush", "EditorialPanelBrush", "EditorialFocusOuterBrush",
 			"EditorialFocusInnerBrush", "EditorialHeroScrimBrush", "EditorialHeroBottomScrimBrush", "EditorialPanelArtFadeBrush",
-			"EditorialChipFillBrush", "EditorialChipStrokeBrush", "EditorialRowHoverBrush", "EditorialRowPressedBrush",
 			"EditorialChipFadeBrush",
 		],
 		["Classic"] = [],
@@ -107,6 +107,9 @@ public static class PaletteTheme
 		[
 			"DriveInFocusGlowBrush", "DriveInKickerBrush", "DriveInNeonCoralBrush", "DriveInNeonCoreBrush", "DriveInNeonTextBrush",
 			"DriveInPresetLitTextBrush", "DriveInPresetLitBulbBrush",
+			// 1.14.2: the accent's (rules and lines follow the accent color)
+			// (a palette tints these through AccentTheme's PaletteHue: its tone first, then the accent's hue)
+			"DriveInBoardRimBrush", "DriveInBoardHairlineBrush", "DriveInBoardRuleBrush", "DriveInScreenSpillBrush", "DriveInPresetLitTileBrush",
 		],
 		["Cinematic"] =
 		[
@@ -120,6 +123,8 @@ public static class PaletteTheme
 			"EditorialNumberBrush", "EditorialKickerBrush", "EditorialHighlightTextBrush", "EditorialLitTextBrush",
 			"EditorialChipSelectedFillBrush", "EditorialChipSelectedTextBrush", "EditorialRowSelectedBrush", "EditorialSunsetRuleBrush",
 			"EditorialArcBrush", "EditorialSparkBrush", "EditorialStillNumberBrush",
+			// 1.14.2: a palette tints these through AccentTheme's PaletteHue (its tone first, then the accent's hue)
+			"EditorialChipFillBrush", "EditorialChipStrokeBrush", "EditorialRowHoverBrush", "EditorialRowPressedBrush", "EditorialPanelStrokeBrush",
 			// Colors, not brushes: nothing may draw with them (PaletteXamlTests)
 			"EditorialGroundColor", "EditorialPanelColor", "EditorialPanelClearColor",
 		],
@@ -255,6 +260,9 @@ public static class PaletteTheme
 		}
 
 		count += RecolorLayout();
+		// 1.14.2 (the review's Major): the brushes a palette tints and the accent follows (AccentTheme.Role.PaletteHue): the
+		// palette's tint first, then the accent's hue on it
+		AccentTheme.PaletteRepaint();
 		NixieTheme.Repaint();
 		// the accent is built against the palette's backgrounds (the theme's own palette's are the ones it always had): again
 		// only when they changed

@@ -119,6 +119,7 @@ public sealed partial class AmbientBackdropView : UserControl
 		GlassActivity.Changed += OnActivityChanged;
 		ActualThemeChanged += OnThemeChanged;
 		PaletteTheme.Changed += OnPaletteChanged;
+		AccentTheme.Changed += OnPaletteChanged;
 		GlassActivity.Attach(App.MainWindow, App.GetService<Microsoft.Extensions.Logging.ILogger<AmbientBackdropView>>());
 		// the window's setup frame (the server page, sign-in, then the shell): the full scene until the shell is in it
 		_setupFrame = (Parent as Panel)?.Children.OfType<Frame>().FirstOrDefault();
@@ -140,6 +141,7 @@ public sealed partial class AmbientBackdropView : UserControl
 		GlassActivity.Changed -= OnActivityChanged;
 		ActualThemeChanged -= OnThemeChanged;
 		PaletteTheme.Changed -= OnPaletteChanged;
+		AccentTheme.Changed -= OnPaletteChanged;
 		if (_setupFrame is not null)
 		{
 			_setupFrame.Navigated -= OnSetupNavigated;
@@ -286,10 +288,12 @@ public sealed partial class AmbientBackdropView : UserControl
 		}
 
 		Sky.Fill = sky;
-		FarHill.Fill = new SolidColorBrush(G(DuskScene.Hill(DuskHill.Far, light)));
-		MesaHill.Fill = new SolidColorBrush(G(DuskScene.Hill(DuskHill.Mesa, light)));
-		NearHill.Fill = new SolidColorBrush(G(DuskScene.Hill(DuskHill.Near, light)));
-		Saguaro.Fill = new SolidColorBrush(G(DuskScene.Hill(DuskHill.Near, light)));
+		// 1.14.2: the hills are the theme's crimson and rose: in the accent's hue (at the palette's luminance) under any other choice
+		Windows.UI.Color Hill(DuskHill hill) => AccentTheme.InAccentHue(G(DuskScene.Hill(hill, light)));
+		FarHill.Fill = new SolidColorBrush(Hill(DuskHill.Far));
+		MesaHill.Fill = new SolidColorBrush(Hill(DuskHill.Mesa));
+		NearHill.Fill = new SolidColorBrush(Hill(DuskHill.Near));
+		Saguaro.Fill = new SolidColorBrush(Hill(DuskHill.Near));
 		Hills.Opacity = full ? 1 : DuskScene.StripOpacity(light);
 		// the strip is a quiet horizon: rolling hills only, no mesa (the art pass: its flat-topped blocks read as slabs behind rows)
 		MesaHill.Visibility = full ? Visibility.Visible : Visibility.Collapsed;

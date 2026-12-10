@@ -69,6 +69,11 @@
             <SolidColorBrush x:Key="DriveInPresetLitTileBrush" Color="#2A0814" />
             <SolidColorBrush x:Key="DriveInPresetLitTextBrush" Color="#FF9EB1" />
             <SolidColorBrush x:Key="DriveInPresetLitBulbBrush" Color="#FFD7C4" />
+            <!--  1.14.2: the projector's warm spill on the sky around a screen (Home's, a title's, a collection's), as a brush the accent recolors in place  -->
+            <RadialGradientBrush x:Key="DriveInScreenSpillBrush">
+                <GradientStop Offset="0.55" Color="#2EF7AA9C" />
+                <GradientStop Offset="1" Color="#00F7AA9C" />
+            </RadialGradientBrush>
         </ResourceDictionary>
         <ResourceDictionary x:Key="Light">
             <!--  noon: the ground under the rows is pale, the page's text dark; the lit objects stay dark  -->
@@ -126,6 +131,11 @@
             <SolidColorBrush x:Key="DriveInPresetLitTileBrush" Color="#2A0814" />
             <SolidColorBrush x:Key="DriveInPresetLitTextBrush" Color="#FF9EB1" />
             <SolidColorBrush x:Key="DriveInPresetLitBulbBrush" Color="#FFD7C4" />
+            <!--  1.14.2: the projector's warm spill on the sky around a screen (Home's, a title's, a collection's), as a brush the accent recolors in place  -->
+            <RadialGradientBrush x:Key="DriveInScreenSpillBrush">
+                <GradientStop Offset="0.55" Color="#2EF7AA9C" />
+                <GradientStop Offset="1" Color="#00F7AA9C" />
+            </RadialGradientBrush>
         </ResourceDictionary>
         <ResourceDictionary x:Key="HighContrast">
             <SolidColorBrush x:Key="DriveInGroundBrush" Color="{ThemeResource SystemColorWindowColor}" />
@@ -165,6 +175,7 @@
             <SolidColorBrush x:Key="DriveInPresetLitTileBrush" Color="{ThemeResource SystemColorHighlightColor}" />
             <SolidColorBrush x:Key="DriveInPresetLitTextBrush" Color="{ThemeResource SystemColorHighlightTextColor}" />
             <SolidColorBrush x:Key="DriveInPresetLitBulbBrush" Color="{ThemeResource SystemColorHighlightTextColor}" />
+            <SolidColorBrush x:Key="DriveInScreenSpillBrush" Opacity="0" Color="{ThemeResource SystemColorWindowColor}" />
         </ResourceDictionary>
     </ResourceDictionary.ThemeDictionaries>
 
@@ -504,14 +515,8 @@
                     Grid.Row="2"
                     Margin="-70"
                     AutomationProperties.AccessibilityView="Raw"
-                    IsHitTestVisible="False">
-                    <Border.Background>
-                        <RadialGradientBrush>
-                            <GradientStop Offset="0.55" Color="#2EF7AA9C" />
-                            <GradientStop Offset="1" Color="#00F7AA9C" />
-                        </RadialGradientBrush>
-                    </Border.Background>
-                </Border>
+                    Background="{ThemeResource DriveInScreenSpillBrush}"
+                    IsHitTestVisible="False" />
 
                 <!--  the marquee: a letter board with bulbs all round, NOW SHOWING over the title  -->
                 <Grid
@@ -729,14 +734,7 @@
                 </Canvas>
                 <Grid Margin="0,22,0,64" HorizontalAlignment="Center" VerticalAlignment="Top">
                     <!--  the projector's warm spill on the sky around the screen  -->
-                    <Border Margin="-60">
-                        <Border.Background>
-                            <RadialGradientBrush>
-                                <GradientStop Offset="0.55" Color="#2EF7AA9C" />
-                                <GradientStop Offset="1" Color="#00F7AA9C" />
-                            </RadialGradientBrush>
-                        </Border.Background>
-                    </Border>
+                    <Border Margin="-60" Background="{ThemeResource DriveInScreenSpillBrush}" />
                     <!--  the outdoor screen: painted steel, a lit edge, the set's picture  -->
                     <Border
                         x:Name="Screen"

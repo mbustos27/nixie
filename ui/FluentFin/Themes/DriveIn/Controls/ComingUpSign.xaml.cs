@@ -86,7 +86,13 @@ public sealed partial class ComingUpSign : UserControl
 			}
 		};
 		ArrowText.SizeChanged += (_, _) => UpdateGlow();
-		Unloaded += (_, _) => { _glow?.Dispose(); _glow = null; };
+		Unloaded += (_, _) => { _glow?.Dispose(); _glow = null; Services.AccentTheme.Changed -= OnAccentChanged; };
+		Loaded += (_, _) =>
+		{
+			Services.AccentTheme.Changed -= OnAccentChanged;
+			Services.AccentTheme.Changed += OnAccentChanged;
+			UpdateGlow(); // the review: a choice made while this page was away (Settings) shows when it comes back
+		};
 	}
 
 	/// <summary>The keyboard on the first entry (Home's "N", Next Up).</summary>
@@ -324,6 +330,9 @@ public sealed partial class ComingUpSign : UserControl
 	private void Arrow_Tapped(object sender, TappedRoutedEventArgs e) => NextFeatureRequested?.Invoke(this, EventArgs.Empty);
 
 	/// <summary>The NOW SHOWING letters' one glow: a drop shadow of their own shape in coral (none in high contrast).</summary>
+	// 1.14.2: the neon's glow follows Settings > Appearance > Accent color, live
+	private void OnAccentChanged(object? sender, EventArgs e) => UpdateGlow();
+
 	private void UpdateGlow()
 	{
 		if (BulbFrame.HighContrast() || ArrowText.ActualWidth <= 0)
@@ -342,7 +351,7 @@ public sealed partial class ComingUpSign : UserControl
 		{
 			var shadow = compositor.CreateDropShadow();
 			shadow.Mask = mask;
-			shadow.Color = Color.FromArgb(255, 0xF0, 0x6A, 0x7E);
+			shadow.Color = Services.AccentTheme.InAccentHue(Color.FromArgb(255, 0xF0, 0x6A, 0x7E)); // 1.14.2: the neon follows the accent
 			shadow.BlurRadius = (float)blur;
 			shadow.Opacity = opacity;
 			shadow.Offset = Vector3.Zero;
