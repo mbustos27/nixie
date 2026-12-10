@@ -1667,10 +1667,12 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 	/// <summary>
 	/// Kept for Back once its first page is in. Nixie 1.7.5: a big library left while the rest of its titles still came is kept
 	/// too (its reading stopped when it was left, OnNavigatedFrom) and reads on from where it stopped on Back (Returned); 1.7.4
-	/// loaded it again. One left before its first page loads again on Back.
+	/// loaded it again. One left before its first page loads again on Back. Nixie 1.14.1 (the review's Minor): one whose reader is
+	/// done (or stopped) while its last titles are still folded in is kept too, and Back finishes it (Returned); it read the whole
+	/// library again.
 	/// </summary>
 	public bool CanKeep => State.Status is LoadStatus.Loaded or LoadStatus.Empty && !IsLoading && _library is not null
-		&& (!IsLoadingMore || _reader is { IsDone: false, HasFailed: false });
+		&& (!IsLoadingMore || _reader is not null);
 
 	// Nixie 1.7.5: the reader of the library's pages (none for a playlist): Back reads on with it from where leaving stopped it
 	private LibraryPageReader? _reader;

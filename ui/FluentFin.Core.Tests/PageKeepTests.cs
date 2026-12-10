@@ -468,4 +468,70 @@ public sealed class PageKeepTests
 		Assert.DoesNotContain("Loading", said);
 		Assert.Equal(4, client.Invocations.Count(x => x.Method.Name == nameof(IJellyfinClient.GetLibraryItems))); // the four pages: none asked again
 	}
+
+	/// <summary>
+	/// Nixie 1.14.1 (the review's Minor): a big library whose every title is read while its last ones are still to be folded into the
+	/// sort shown (IsLoadingMore with the reader done) wasn't kept when a film was opened then, and Back read the whole library again.
+	/// It is kept now, and Back finishes it: the folds in, every title in the sort's order, the count and the Filter menu whole.
+	/// </summary>
+	[Fact]
+	public async Task ABigLibraryLeftWhileItsLastTitlesWereStillToFoldIn_IsKept_AndBackFinishesIt()
+	{
+		var library = new BaseItemDto { Id = Guid.NewGuid(), Name = "Movies", Type = BaseItemDto_Type.CollectionFolder, CollectionType = BaseItemDto_CollectionType.Movies };
+		var films = Films(1200); // pages of 100, 200, 400, then 800 asked (the last: 500 titles)
+		var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var client = new Mock<IJellyfinClient>();
+		client.SetupGet(x => x.UserId).Returns(Guid.Parse("aaaaaaaa-0000-0000-0000-000000011412"));
+		var last = 0;
+		client.Setup(x => x.GetLibraryItems(It.IsAny<BaseItemDto>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+			.Returns(async (BaseItemDto _, int start, int limit, bool total, CancellationToken token) =>
+			{
+				if (start > 0 && start + limit >= films.Count && Interlocked.Increment(ref last) == 1)
+				{
+					waiting.TrySetResult();
+					await held.Task.ConfigureAwait(false);
+				}
+
+				return new BaseItemDtoQueryResult { Items = [.. films.Skip(start).Take(limit)], TotalRecordCount = total ? films.Count : null };
+			});
+		using var ui = new UiThread();
+		// a big library (from 500 titles) folds the later pages into its sort behind the window, the first fold an hour on: every
+		// page after the 500th waits for the end's fold
+		var vm = await ui.Invoke(() => new LibraryViewModel(client.Object) { SortBehindFrom = 500, FoldGap = TimeSpan.FromHours(1), FoldGapMost = TimeSpan.FromHours(1) });
+		await ui.Run(() => vm.OnNavigatedTo(library)).WaitAsync(TimeSpan.FromSeconds(20));
+		await ui.Invoke(() =>
+		{
+			vm.SetSort(ItemSortBy.PremiereDate, SortOrder.Descending); // newest first: the pages (by title) land all through it
+			return 0;
+		});
+		await waiting.Task.WaitAsync(TimeSpan.FromSeconds(20));
+		await ui.Invoke(() => vm.Sorted).Unwrap().WaitAsync(TimeSpan.FromSeconds(20));
+		var reader = (LibraryPageReader)typeof(LibraryViewModel).GetField("_reader", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(vm)!;
+
+		// the last page comes: every title is read, the last ones still to fold in; a film is opened then (the navigation reads CanKeep,
+		// then the library is left)
+		var kept = false;
+		await ui.Run(async () =>
+		{
+			held.SetResult();
+			Assert.True(SpinWait.SpinUntil(() => reader.IsDone, TimeSpan.FromSeconds(10)), "the reader never took the last page");
+			Assert.True(vm.IsLoadingMore);
+			kept = vm.CanKeep;
+			await vm.OnNavigatedFrom();
+		}).WaitAsync(TimeSpan.FromSeconds(20));
+		Assert.True(kept, "a library whose last titles were still to fold in was not kept for Back (Back would read it all again)");
+		await ui.Invoke(() => vm.RestLoaded).Unwrap().WaitAsync(TimeSpan.FromSeconds(20));
+
+		// Back: the kept page, finished
+		await ui.Run(() => ((IKeptOnBack)vm).Returned(library, stale: false));
+		await ui.Invoke(() => vm.RestLoaded).Unwrap().WaitAsync(TimeSpan.FromSeconds(20));
+		await ui.Invoke(() => vm.Sorted).Unwrap().WaitAsync(TimeSpan.FromSeconds(20));
+		var (loadingMore, said, names, years) = await ui.Invoke(() =>
+			(vm.IsLoadingMore, vm.LibraryCountText, vm.Items.Select(x => x.Name).ToList(), vm.Facets.Single(f => f.Group == FilterGroup.Years).Options.Count));
+		Assert.False(loadingMore, $"still loading after Back: the count says \"{said}\"");
+		Assert.Equal(Enumerable.Range(1, 1200).Reverse().Select(i => $"Film {i}").ToList(), names); // every title, newest first
+		Assert.Equal(1200, years);
+		Assert.Equal(4, client.Invocations.Count(x => x.Method.Name == nameof(IJellyfinClient.GetLibraryItems))); // nothing read again
+	}
 }
