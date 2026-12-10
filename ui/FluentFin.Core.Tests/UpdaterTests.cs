@@ -1154,7 +1154,7 @@ public sealed class UpdaterTests : IDisposable
 	{
 		Directory.CreateDirectory(_folder);
 		foreach (var name in new[] { "Nixie-1.4.1-win-x64.msi", "Nixie-1.4.1-win-x64.msi.sha256", "Nixie-1.5.0-win-x64.msi.part", "Nixie-1.5.1-win-x64.msi",
-			"Nixie-1.5.1-win-x64.msi.sha256", UpdateHandoff.PendingFile, UpdateHandoff.LogFile, "notes.txt" })
+			"Nixie-1.5.1-win-x64.msi.sha256", UpdateHandoff.PendingFile, UpdateHandoff.LogFile, UpdateHandoff.PreviousLogFile, "notes.txt" })
 		{
 			File.WriteAllText(Path.Combine(_folder, name), "x");
 		}
@@ -1163,7 +1163,7 @@ public sealed class UpdaterTests : IDisposable
 		var coordinator = new UpdateCoordinator(settings.Object, new UpdateChecker(new HttpClient(new Fake(_ => Ok(""))), "1.5.0"), () => DateTimeOffset.UtcNow, "1.5.0");
 		new UpdateCenter(coordinator, new UpdateDownloader(new HttpClient(), _folder), "1.5.0", true, stored: UpdateState.Parse(settings.Object.UpdateState)).Tidy();
 
-		Assert.Equal(["Nixie-1.5.1-win-x64.msi", "Nixie-1.5.1-win-x64.msi.sha256", "install.log", "notes.txt", "pending.json"],
+		Assert.Equal(["Nixie-1.5.1-win-x64.msi", "Nixie-1.5.1-win-x64.msi.sha256", "install-previous.log", "install.log", "notes.txt", "pending.json"],
 			Directory.GetFiles(_folder).Select(Path.GetFileName).Order(StringComparer.Ordinal));
 	}
 
@@ -1428,8 +1428,10 @@ public sealed class UpdaterTests : IDisposable
 		Assert.Contains($"<Property Id=\"ARPURLINFOABOUT\" Value=\"{UpdateSource.RepositoryUrl}\" />", installer);
 		Assert.Contains($"<Property Id=\"ARPHELPLINK\" Value=\"{UpdateSource.RepositoryUrl}/issues\" />", installer);
 		Assert.Contains($"<Property Id=\"ARPURLUPDATEINFO\" Value=\"{UpdateSource.ReleasesPage}\" />", installer);
-		Assert.Contains("the licence and the source are at github.com/" + UpdateSource.Repository + ".",
-			File.ReadAllText(Path.Combine(tools, "installer", "Nixie.en-us.wxl")));
+		// 1.13 brand: the welcome's last line is the address alone (it was cut off after "github.co"), in US English
+		var welcome = File.ReadAllText(Path.Combine(tools, "installer", "Nixie.en-us.wxl"));
+		Assert.Contains("The license and the source:&#xD;&#xA;github.com/" + UpdateSource.Repository + "\" />", welcome);
+		Assert.DoesNotContain("licence", welcome, StringComparison.OrdinalIgnoreCase);
 		Assert.Contains(UpdateSource.RepositoryUrl + "/issues", File.ReadAllText(Path.Combine(tools, "README.txt")));
 		Assert.Contains("(" + UpdateSource.RepositoryUrl + "/tree/v{args.version})", File.ReadAllText(Path.Combine(tools, "sources.py")));
 		Assert.Contains($"[Net.HttpWebRequest]::Create('{UpdateSource.LatestReleaseApi}')", File.ReadAllText(Path.Combine(tools, "live-release-check.ps1")));
@@ -1439,6 +1441,23 @@ public sealed class UpdaterTests : IDisposable
 			Assert.False(text.Contains("github.com/" + UpdateSource.OldRepository, StringComparison.OrdinalIgnoreCase)
 				|| text.Contains("repos/" + UpdateSource.OldRepository, StringComparison.OrdinalIgnoreCase), $"{file} still links to {UpdateSource.OldRepository}");
 		}
+	}
+
+	/// <summary>
+	/// 1.14: the owner's Restart to update to 1.12.5 sat on "Preparing to install" for 2.5 minutes while Windows made a System
+	/// Restore point (SRSetRestorePoint in the log). The installer asks for none (MSIFASTINSTALL 1), and the release tools read
+	/// it back from the built MSI.
+	/// </summary>
+	[Fact]
+	public void TheInstaller_MakesNoSystemRestorePointFirst_AndTheReleaseToolsReadItBack()
+	{
+		var tools = Path.Combine(HomeAndLibraryXamlTests.RepoRoot, "..", "tools", "release");
+		var wxs = System.Xml.Linq.XDocument.Load(Path.Combine(tools, "installer", "Nixie.wxs"));
+		var package = Assert.Single(wxs.Descendants(), e => e.Name.LocalName == "Package");
+		var fast = Assert.Single(package.Elements(), e => e.Name.LocalName == "Property" && (string?)e.Attribute("Id") == "MSIFASTINSTALL");
+		Assert.Equal("1", (string?)fast.Attribute("Value"));
+		Assert.Contains("Get-MsiProperty $msi 'MSIFASTINSTALL'", File.ReadAllText(Path.Combine(tools, "build-release.ps1")));
+		Assert.Contains("Get-MsiProperty $msiBeside 'MSIFASTINSTALL'", File.ReadAllText(Path.Combine(tools, "verify-package.ps1")));
 	}
 
 	[Fact]

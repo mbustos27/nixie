@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.14.0
+
+**Appearance**
+
+- **Nixie's color is now the glow of its tube.** Play, the seek bar, toggles and the rest of the accent are the warm
+  orange of the nixie tube in Nixie's logo, in every theme, a deeper shade of it on a light background. To bring back
+  the old pink, pick Theme's own (or Pink) under Settings > Appearance > Accent color.
+- **Nixie comes first in the accent colors.** The choices are now Nixie (the default), the theme's own color, red,
+  amber, green, teal, blue, violet and pink. Nixie takes orange's place: if you picked orange, you now have Nixie. Any
+  other color you picked stays.
+- **The logo is on warm charcoal.** The tube now sits on a warm charcoal plate instead of navy, on the taskbar, the
+  Start menu and the installer. The installer is plainer too: a charcoal panel with the tube's glow on a white page,
+  and its welcome is shorter, so the address of the source isn't cut off.
+- **The tube follows your color.** Pick another accent color and the tube glows in it in Nixie's window icon (in
+  Alt+Tab, and on the taskbar button when Nixie isn't pinned), in About and in the lit NIXIE, at once and after a
+  restart. With Theme's own, the window icon and the rest glow in the theme's own color. The Start menu, a pinned
+  taskbar button and the installer keep the tube's own orange.
+- **Cinematic's progress bars take your color.** The bars on Cinematic's cards stayed pink whatever accent color you
+  picked; now they match the rest.
+
+**Updates**
+
+- **Updates start sooner:** no System Restore point first.
+
 ## 1.13.0
 
 Colors, fewer clicks and faster starts: an accent color for each theme, switches for what the player does by itself,

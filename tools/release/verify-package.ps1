@@ -96,6 +96,15 @@ if (-not (Test-Path $Zip) -or -not (Test-Path $sumFile)) { throw "need $Zip and 
 $expected = ((Get-Content $sumFile -Raw).Trim() -split '\s+')[0].ToLowerInvariant()
 $actual = (Get-FileHash -Algorithm SHA256 $Zip).Hash.ToLowerInvariant()
 Check 'zip matches its .sha256' ($expected -eq $actual) $actual
+# 1.14: the installer beside the zip makes no System Restore point first (installer\Nixie.wxs: MSIFASTINSTALL 1; the owner's
+# Restart to update to 1.12.5 sat 2.5 minutes on "Preparing to install" while Windows made one)
+$msiBeside = [IO.Path]::ChangeExtension($Zip, '.msi')
+if (Test-Path $msiBeside) {
+    . (Join-Path $PSScriptRoot 'msi-tools.ps1')
+    $fastInstall = Get-MsiProperty $msiBeside 'MSIFASTINSTALL'
+    Check 'the installer makes no System Restore point first (MSIFASTINSTALL = 1)' ("$fastInstall" -eq '1') "$(Split-Path -Leaf $msiBeside): MSIFASTINSTALL = '$fastInstall'"
+}
+else { Write-Host "note: no installer beside the zip ($msiBeside), so its restore-point setting is not read" }
 New-Item -ItemType Directory -Force $Out | Out-Null
 $pkgRoot = Join-Path $Out 'pkg'
 if (Test-Path $pkgRoot) { Remove-Item -Recurse -Force $pkgRoot }

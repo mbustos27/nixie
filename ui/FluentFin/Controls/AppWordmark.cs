@@ -1,4 +1,5 @@
 using System.Numerics;
+using FluentFin.Core.Theming;
 using FluentFin.Services;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Text;
@@ -17,6 +18,8 @@ namespace FluentFin.Controls;
 /// display font in the tube's colour: a glow eats the edges of small letters. Full mode lights it with a short flicker the first
 /// time it is shown (at most three dips, never to dark). Solid: no glow; high contrast: the system text colour, no glow. The text
 /// is real text: Narrator reads it.
+/// Nixie 1.13 brand: the tube glows in the accent shown (AccentTheme; WordmarkColors), live: the theme's own is the look above,
+/// a swatch (Nixie's own, the default, included) lights the core and both glows in its hue.
 /// </summary>
 public sealed partial class AppWordmark : Grid
 {
@@ -25,14 +28,21 @@ public sealed partial class AppWordmark : Grid
 
 	public const string NeonFont = "ms-appx:///Assets/Fonts/Monoton-Regular.ttf#Monoton";
 
-	/// <summary>The tube's light: a warm pale orange on dark, crimson on the light theme's pale glass.</summary>
-	public static Color TubeColor(bool light) => light ? Color.FromArgb(255, 0xBC, 0x1E, 0x47) : Color.FromArgb(255, 0xFF, 0xC4, 0xA6);
+	/// <summary>The tube's light with the theme's own accent: a warm pale orange on dark, crimson on the light theme's pale glass.</summary>
+	public static Color TubeColor(bool light) => TubeColor(light, null);
 
-	/// <summary>The two glows, close in and wide: (colour, blur, opacity), dimmer on the light theme.</summary>
+	/// <summary>1.13 brand: the tube's light in an accent's palette (null: the theme's own).</summary>
+	public static Color TubeColor(bool light, AccentPalette? palette) => C(WordmarkColors.Text(palette, light));
+
+	/// <summary>The two glows, close in and wide, with the theme's own accent: (color, blur, opacity), dimmer on the light theme.</summary>
 	/// <remarks>The art pass: tighter and fainter than first drawn (the wide orange halo read dirty); noon is one faint crimson glow.</remarks>
-	public static (Color Color, float Blur, float Opacity)[] Glows(bool light) => light
-		? [(Color.FromArgb(255, 0xBC, 0x1E, 0x47), 5f, 0.22f)]
-		: [(Color.FromArgb(255, 0xF9, 0x69, 0x85), 5f, 0.8f), (Color.FromArgb(255, 0xFF, 0x7A, 0x50), 16f, 0.42f)];
+	public static (Color Color, float Blur, float Opacity)[] Glows(bool light) => Glows(light, null);
+
+	/// <summary>1.13 brand: the glows in an accent's palette (null: the theme's own).</summary>
+	public static (Color Color, float Blur, float Opacity)[] Glows(bool light, AccentPalette? palette) =>
+		[.. WordmarkColors.Glows(palette, light).Select(g => (C(g.Color), g.Blur, g.Opacity))];
+
+	private static Color C(Rgb c) => Color.FromArgb(255, c.R, c.G, c.B);
 
 	/// <summary>Letter spacing, in thousandths of an em: a sign's air at display size, a little at title-bar size.</summary>
 	public static int Spacing(double size) => size >= NeonFontFrom ? 60 : 30;
@@ -62,6 +72,8 @@ public sealed partial class AppWordmark : Grid
 		{
 			SafeMotion.Subscribe(OnModeChanged);
 			ActualThemeChanged += OnThemeChanged;
+			AccentTheme.Changed -= OnAccentChanged;
+			AccentTheme.Changed += OnAccentChanged; // 1.13 brand
 			Apply();
 			FlickerOnce();
 		};
@@ -69,6 +81,7 @@ public sealed partial class AppWordmark : Grid
 		{
 			SafeMotion.Unsubscribe(OnModeChanged);
 			ActualThemeChanged -= OnThemeChanged;
+			AccentTheme.Changed -= OnAccentChanged;
 		};
 	}
 
@@ -86,6 +99,9 @@ public sealed partial class AppWordmark : Grid
 	}
 
 	private void OnThemeChanged(FrameworkElement sender, object args) => Apply();
+
+	// raised on the UI thread (AccentTheme); a theme switch with another choice comes here too
+	private void OnAccentChanged(object? sender, EventArgs e) => Apply();
 
 	private void OnModeChanged(object? sender, EventArgs e)
 	{
@@ -109,6 +125,7 @@ public sealed partial class AppWordmark : Grid
 	{
 		var (mode, highContrast) = ModeNow();
 		var light = ActualTheme == ElementTheme.Light;
+		var palette = AccentTheme.PaletteFor(light); // 1.13 brand: null for the theme's own
 		_text.Text = Text;
 		_text.FontSize = Size;
 		// 1.2.0 merge: a page's heading (the sign-in and server pages) is this text; the Grid itself has no automation peer
@@ -123,7 +140,7 @@ public sealed partial class AppWordmark : Grid
 		}
 		else
 		{
-			_text.Foreground = new SolidColorBrush(TubeColor(light));
+			_text.Foreground = new SolidColorBrush(TubeColor(light, palette));
 		}
 
 		var glows = Glows(Size, mode, highContrast);
@@ -141,7 +158,7 @@ public sealed partial class AppWordmark : Grid
 		var compositor = ElementCompositionPreview.GetElementVisual(_glowHost).Compositor;
 		_glow = compositor.CreateContainerVisual();
 		var mask = _text.GetAlphaMask();
-		foreach (var (color, blur, opacity) in Glows(light))
+		foreach (var (color, blur, opacity) in Glows(light, palette))
 		{
 			var shadow = compositor.CreateDropShadow();
 			shadow.Color = color;

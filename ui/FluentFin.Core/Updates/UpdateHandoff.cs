@@ -41,6 +41,12 @@ public static class UpdateHandoff
 	/// <summary>msiexec's verbose log of the install.</summary>
 	public const string LogFile = "install.log";
 
+	/// <summary>
+	/// 1.14: the log of the try before (the launcher's helper renames <see cref="LogFile"/> to this before each install, replacing
+	/// an older copy), so a failed first try is still readable after a retry.
+	/// </summary>
+	public const string PreviousLogFile = "install-previous.log";
+
 	/// <summary>Held by the helper while it waits and installs: a Nixie started meanwhile knows an install is under way.</summary>
 	public const string MutexName = @"Local\Nixie-update-install";
 

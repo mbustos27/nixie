@@ -624,7 +624,8 @@ public sealed class AccentXamlTests
 	{
 		var current = AccentChoices.Find("Violet");
 		var vm = new AccentPickerViewModel(_ => { }, () => current, () => "Editorial");
-		Assert.Equal(["Theme's own", "Red", "Orange", "Amber", "Green", "Teal", "Blue", "Violet", "Pink"], vm.Options.Select(o => o.Name));
+		// 1.13 brand: Nixie, the default, first; it replaced Orange
+		Assert.Equal(["Nixie (default)", "Theme's own", "Red", "Amber", "Green", "Teal", "Blue", "Violet", "Pink"], vm.Options.Select(o => o.Name));
 		Assert.Equal(vm.Options.Select(o => o.Name), vm.Options.Select(o => o.ToString()));
 		Assert.Equal("Violet", vm.Selected?.Name);
 		Assert.Contains("Editorial's", vm.Description);
@@ -652,7 +653,7 @@ public sealed class AccentXamlTests
 
 		// picking what is shown already chooses nothing; Theme's own is a choice like the others
 		vm.Selected = vm.Options.Single(o => o.Name == "Amber");
-		vm.Selected = vm.Options[0];
+		vm.Selected = vm.Options.Single(o => o.Name == "Theme's own");
 		Assert.Equal(["Teal", AccentChoices.ThemeOwnId], picks);
 	}
 
@@ -660,9 +661,11 @@ public sealed class AccentXamlTests
 	public void Only_the_themes_own_option_is_drawn_from_the_theme_and_the_swatches_from_their_color()
 	{
 		var vm = new AccentPickerViewModel(_ => { }, () => AccentChoices.ThemeOwn, () => "Classic");
-		Assert.Equal(Microsoft.UI.Xaml.Visibility.Visible, vm.Options[0].ThemeOwnVisibility);
-		Assert.Equal(Microsoft.UI.Xaml.Visibility.Collapsed, vm.Options[0].SwatchVisibility);
-		Assert.All(vm.Options.Skip(1), o =>
+		var own = vm.Options.Single(o => o.Name == "Theme's own");
+		Assert.Same(own, vm.Options[1]); // 1.13 brand: second, after Nixie (the default)
+		Assert.Equal(Microsoft.UI.Xaml.Visibility.Visible, own.ThemeOwnVisibility);
+		Assert.Equal(Microsoft.UI.Xaml.Visibility.Collapsed, own.SwatchVisibility);
+		Assert.All(vm.Options.Where(o => o != own), o =>
 		{
 			Assert.Equal(Microsoft.UI.Xaml.Visibility.Collapsed, o.ThemeOwnVisibility);
 			Assert.Equal(Microsoft.UI.Xaml.Visibility.Visible, o.SwatchVisibility);

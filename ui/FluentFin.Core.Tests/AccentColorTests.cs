@@ -125,7 +125,7 @@ public sealed class AccentColorTests : IDisposable
 
 	[Theory]
 	[InlineData("Amber")]
-	[InlineData("Orange")]
+	[InlineData("Nixie")]
 	[InlineData("Teal")]
 	public void The_bright_swatches_that_failed_white_text_get_a_darker_selection(string id)
 	{
@@ -154,7 +154,7 @@ public sealed class AccentColorTests : IDisposable
 	}
 
 	[Theory]
-	[InlineData("Orange")]
+	[InlineData("Nixie")]
 	[InlineData("Amber")]
 	[InlineData("Green")]
 	[InlineData("Teal")]
@@ -214,18 +214,18 @@ public sealed class AccentColorTests : IDisposable
 	// ---- kept per theme ----
 
 	[Fact]
-	public void Each_theme_keeps_its_own_choice_and_a_theme_never_given_one_is_the_themes_own()
+	public void Each_theme_keeps_its_own_choice_and_a_theme_never_given_one_shows_Nixie()
 	{
 		var settings = new LocalSettingsService(new KnownFolders(_root));
-		Assert.Equal(AccentChoices.ThemeOwn, AccentSettings.Read(settings, "DriveIn"));
+		Assert.Equal(AccentChoices.Nixie, AccentSettings.Read(settings, "DriveIn"));
 
 		AccentSettings.Save(settings, "DriveIn", AccentChoices.Find("Teal"));
 		AccentSettings.Save(settings, "Editorial", AccentChoices.Find("Amber"));
 
 		Assert.Equal("Teal", AccentSettings.Read(settings, "DriveIn").Id);
 		Assert.Equal("Amber", AccentSettings.Read(settings, "Editorial").Id);
-		Assert.Equal(AccentChoices.ThemeOwn, AccentSettings.Read(settings, "Cinematic"));
-		Assert.Equal(AccentChoices.ThemeOwn, AccentSettings.Read(settings, "Classic"));
+		Assert.Equal(AccentChoices.Nixie, AccentSettings.Read(settings, "Cinematic"));
+		Assert.Equal(AccentChoices.Nixie, AccentSettings.Read(settings, "Classic"));
 		// reading a theme with no choice wrote nothing for it
 		Assert.Null(settings.ReadSettingRaw(AccentSettings.KeyFor("Cinematic")));
 	}
@@ -245,12 +245,69 @@ public sealed class AccentColorTests : IDisposable
 	}
 
 	[Fact]
-	public void A_saved_value_that_is_not_a_choice_reads_as_the_themes_own()
+	public void A_saved_value_that_is_not_a_choice_reads_as_the_default_Nixie()
 	{
 		var settings = new LocalSettingsService(new KnownFolders(_root));
 		settings.SaveSetting("AccentDriveIn", 42);
 		settings.SaveSetting("AccentCinematic", "#FF00FF");
-		Assert.Equal(AccentChoices.ThemeOwn, AccentSettings.Read(settings, "DriveIn"));
-		Assert.Equal(AccentChoices.ThemeOwn, AccentSettings.Read(settings, "Cinematic"));
+		Assert.Equal(AccentChoices.Nixie, AccentSettings.Read(settings, "DriveIn"));
+		Assert.Equal(AccentChoices.Nixie, AccentSettings.Read(settings, "Cinematic"));
+	}
+
+	// ---- 1.13 brand: Nixie is the default, and an update keeps every pick made before it ----
+
+	[Fact]
+	public void A_fresh_profile_gets_Nixie_in_every_theme_and_nothing_is_written_for_it()
+	{
+		var settings = new LocalSettingsService(new KnownFolders(_root));
+		foreach (var theme in new[] { "Classic", "DriveIn", "Cinematic", "Editorial" })
+		{
+			Assert.Same(AccentChoices.Nixie, AccentSettings.Read(settings, theme));
+			Assert.Null(settings.ReadSettingRaw(AccentSettings.KeyFor(theme)));
+		}
+
+		Assert.False(File.Exists(Path.Combine(_root, KnownFolders.SettingsFileName)) &&
+			File.ReadAllText(Path.Combine(_root, KnownFolders.SettingsFileName)).Contains("Accent", StringComparison.Ordinal));
+	}
+
+	[Theory]
+	[InlineData("ThemeOwn", "ThemeOwn")]  // the old look, picked on purpose: kept, never turned into the new default
+	[InlineData("Teal", "Teal")]
+	[InlineData("Pink", "Pink")]
+	[InlineData("Nixie", "Nixie")]
+	[InlineData("Orange", "Nixie")]       // the retired swatch: its near twin
+	public void A_pick_saved_before_the_update_is_kept_after_it(string saved, string shown)
+	{
+		// the settings file as a 1.13 build before the brand stream left it, read by a fresh start of this one
+		Directory.CreateDirectory(_root);
+		File.WriteAllText(Path.Combine(_root, KnownFolders.SettingsFileName), $$"""{ "AccentDriveIn": "{{saved}}", "LayoutTheme": "DriveIn" }""");
+		var settings = new LocalSettingsService(new KnownFolders(_root));
+		Assert.Equal(shown, AccentSettings.Read(settings, "DriveIn").Id);
+		// another theme, never given a pick, follows the default
+		Assert.Same(AccentChoices.Nixie, AccentSettings.Read(settings, "Editorial"));
+		// and reading changed nothing on disk (the saved Orange stays "Orange" until the user picks again)
+		Assert.Contains($"\"{saved}\"", File.ReadAllText(Path.Combine(_root, KnownFolders.SettingsFileName)), StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void Nixie_is_the_tube_glow_as_it_is_on_dark_and_a_deeper_shade_of_it_on_light()
+	{
+		var swatch = AccentChoices.Nixie.Color!.Value;
+		var dark = AccentPalette.Build(swatch, light: false);
+		var light = AccentPalette.Build(swatch, light: true);
+
+		// dark: the glow itself, black on it
+		Assert.Equal(swatch, dark.Fill);
+		Assert.Equal(AccentPalette.Black, dark.OnFill);
+		Assert.True(AccentPalette.Contrast(dark.Text, AccentPalette.DarkBackground) >= 4.5, $"dark text {dark.Text.Hex}");
+
+		// light: deeper, the same hue, and both ways of reading it pass: the accent as text, and text on the accent
+		var (l0, _, h0) = AccentPalette.Lch(swatch);
+		var (l1, _, h1) = AccentPalette.Lch(light.Fill);
+		Assert.True(l1 < l0 - 0.1, $"light fill {light.Fill.Hex} is deeper (L {l1:0.000} vs {l0:0.000})");
+		Assert.True(HueDistance(h0, h1) < 6, $"light fill {light.Fill.Hex} keeps the hue ({h1:0.0} vs {h0:0.0})");
+		Assert.True(AccentPalette.Contrast(light.Text, AccentPalette.LightBackground) >= 4.5, $"light text {light.Text.Hex}");
+		Assert.True(AccentPalette.Contrast(light.OnFill, light.Fill) >= 4.5, $"{light.OnFill.Hex} on {light.Fill.Hex}");
+		Assert.Equal(AccentPalette.White, light.OnFill);
 	}
 }
