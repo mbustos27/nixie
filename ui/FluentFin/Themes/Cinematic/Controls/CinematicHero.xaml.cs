@@ -44,6 +44,7 @@ public sealed partial class CinematicHero : UserControl
 		CinematicResources.Ensure();
 		InitializeComponent();
 		HeroKeys.Attach(this); // Nixie 1.12.2 (rows, F4): the keyboard on the hero shows it whole; Down to the rows
+		StageKeys.Attach(this, down: false); // Nixie 1.13 (cine, the hunt's Feel #1, F2): Left and Right along its buttons and pager, Up within it
 		Visibility = Visibility.Collapsed;
 		_timer.Tick += (_, _) =>
 		{
@@ -521,7 +522,8 @@ public sealed partial class CinematicHero : UserControl
 	// the pager sits on the art in every theme: light marks, the accent bar, the neon core's ring (system colours in high contrast)
 	private static Brush OnArt => SystemOr("SystemColorWindowTextColor", Microsoft.UI.Colors.White);
 
-	private static Brush Accent => SystemOr("SystemColorHighlightColor", Windows.UI.Color.FromArgb(0xFF, 0xF9, 0x69, 0x85));
+	// 1.13: the accent on the art follows Settings > Appearance > Accent color (the app's live brush), the system color in high contrast
+	private static Brush Accent => GlassMode.IsHighContrast ? SystemOr("SystemColorHighlightColor", Windows.UI.Color.FromArgb(0xFF, 0xF9, 0x69, 0x85)) : AccentTheme.ArtFillBrush;
 
 	private static Brush Core => SystemOr("SystemColorHighlightColor", Windows.UI.Color.FromArgb(0xFF, 0xFF, 0xF4, 0xEE));
 

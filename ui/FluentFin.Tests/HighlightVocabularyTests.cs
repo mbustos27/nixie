@@ -134,6 +134,84 @@ public sealed class HighlightVocabularyTests
 		}
 	}
 
+	/// <summary>
+	/// Nixie 1.13 (cine, the Cinematic hunt's Feel #3, H8): a move from card to card is one change. WinUI tells the card the keyboard
+	/// leaves first and the one it reaches after; each said Changed, so every card on the page redrew twice per arrow press.
+	/// </summary>
+	[Fact]
+	public void CardFocus_hands_the_keyboard_over_in_one_change()
+	{
+		var (a, b) = (new object(), new object());
+		var changes = 0;
+		var turn = new List<Action>();
+		void Count(object? s, EventArgs e) => changes++;
+		void NextTurn()
+		{
+			var due = turn.ToList();
+			turn.Clear();
+			due.ForEach(a => a());
+		}
+
+		CardFocus.Changed += Count;
+		CardFocus.Later = action => { turn.Add(action); return true; };
+		try
+		{
+			CardFocus.Take(a);
+			changes = 0;
+
+			// A loses the keyboard, then B gets it, in the same turn (an arrow press): one change, and B is the card
+			CardFocus.Release(a);
+			Assert.False(CardFocus.IsElsewhere(a)); // nobody else has it yet: nothing redraws for the moment between
+			CardFocus.Take(b);
+			NextTurn();
+			Assert.Equal(1, changes);
+			Assert.Same(b, CardFocus.Owner);
+
+			// the keyboard leaves the cards (the top bar): one change, on the next turn
+			CardFocus.Release(b);
+			Assert.Equal(1, changes);
+			NextTurn();
+			Assert.Equal(2, changes);
+			Assert.Null(CardFocus.Owner);
+
+			// a card that loses the keyboard and gets it back before the turn (its own menu, closed again) keeps it: no change
+			CardFocus.Take(a);
+			changes = 0;
+			CardFocus.Release(a);
+			CardFocus.Take(a);
+			NextTurn();
+			Assert.Equal(0, changes);
+			Assert.Same(a, CardFocus.Owner);
+		}
+		finally
+		{
+			CardFocus.Later = null;
+			CardFocus.Changed -= Count;
+			CardFocus.Release(a);
+			CardFocus.Release(b);
+		}
+	}
+
+	/// <summary>Nixie 1.13 (cine, the hunt's Feel #3): a still draws again only when its look or its synopsis changed.</summary>
+	[Fact]
+	public void A_still_draws_again_only_for_a_new_look()
+	{
+		var rest = new StillDrawn(CinematicStill.Look(false, false, false, false, enterPlays: false), Synopsis: false);
+		var keyboard = new StillDrawn(CinematicStill.Look(false, true, true, false, enterPlays: false), Synopsis: false);
+
+		Assert.True(StillDrawn.Redraws(null, rest)); // the first time
+		Assert.False(StillDrawn.Redraws(rest, rest)); // another card took the keyboard: this one looks the same
+		Assert.False(StillDrawn.Redraws(rest, new StillDrawn(CinematicStill.Look(false, false, false, true, enterPlays: false), false)));
+		Assert.True(StillDrawn.Redraws(rest, keyboard));
+		Assert.True(StillDrawn.Redraws(keyboard, keyboard with { Synopsis = true }));
+
+		// and Show asks first, before any animation, walk or Narrator event
+		var still = File.ReadAllText(Path.Combine(FlyleafEngineTests.RepoRoot, "FluentFin", "Themes", "Cinematic", "Controls", "CinematicStill.xaml.cs"));
+		var show = still[still.IndexOf("private void Show()", StringComparison.Ordinal)..];
+		Assert.True(show.IndexOf("if (!StillDrawn.Redraws(_drawn, drawn))", StringComparison.Ordinal) is > 0 and var ask
+			&& ask < show.IndexOf("FocusZoom.Apply", StringComparison.Ordinal));
+	}
+
 	/// <summary>DI-m6: the art grows inside the room the card's 0.9 rest scale keeps; the words never scale.</summary>
 	[Fact]
 	public void The_cards_art_grows_inside_its_reserved_room()

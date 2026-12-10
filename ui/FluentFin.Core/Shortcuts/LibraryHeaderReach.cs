@@ -89,3 +89,46 @@ public static class LibraryHeaderReach
 		_ => LibraryHeaderTarget.None,
 	};
 }
+
+/// <summary>Where an arrow on a library's chip row takes the keyboard (<see cref="ChipRowReach"/>).</summary>
+public enum ChipRowTarget
+{
+	/// <summary>Nowhere new: the row's own keys (along it, round at its ends) or WinUI's move.</summary>
+	None,
+
+	/// <summary>The toolbar's Sort (then its direction, Filter and View along it).</summary>
+	Sort,
+
+	/// <summary>The next row of chips along (Editorial's genres after its presets).</summary>
+	NextChips,
+
+	/// <summary>The row of chips before (Editorial's presets, from its first genre).</summary>
+	PreviousChips,
+
+	/// <summary>What ends the row (Editorial's More filters, after its last genre).</summary>
+	RowEnd,
+}
+
+/// <summary>
+/// Nixie 1.13 (qol, left by 1.12.3's clicks stream): a short way up from a library's chips to its toolbar, in the themes whose toolbar sits
+/// above the chips' right end. A gamepad took about 20 presses to Sort in Classic and Drive-in (Right along a dozen Made by Nixie presets to
+/// the strip's end, where it went round, then Left and Up), and Editorial's Sort, Filter and genre chips weren't reached at all (Up from its
+/// presets went to the top bar's search, and Right went round the presets). Now Up from any chip is Sort; in Editorial, Right from the last
+/// preset goes on to the genres, Left from the first genre back, Right from the last genre to More filters. The arrow keys too, so the two
+/// ways agree. Cinematic keeps its own line (<see cref="LibraryHeaderReach"/>).
+/// </summary>
+public static class ChipRowReach
+{
+	/// <summary>Where <paramref name="direction"/> from chip <paramref name="at"/> of <paramref name="count"/> goes; <paramref name="hasNext"/>:
+	/// a row of chips follows this one (Editorial's genres), <paramref name="hasPrevious"/>: one comes before it, <paramref name="hasEnd"/>:
+	/// something ends the row after its last chip.</summary>
+	public static ChipRowTarget For(LibraryHeaderReach.Direction direction, int at, int count, bool hasNext = false, bool hasPrevious = false, bool hasEnd = false) => direction switch
+	{
+		_ when at < 0 || at >= count => ChipRowTarget.None,
+		LibraryHeaderReach.Direction.Up => ChipRowTarget.Sort,
+		LibraryHeaderReach.Direction.Right when at == count - 1 && hasNext => ChipRowTarget.NextChips,
+		LibraryHeaderReach.Direction.Right when at == count - 1 && hasEnd => ChipRowTarget.RowEnd,
+		LibraryHeaderReach.Direction.Left when at == 0 && hasPrevious => ChipRowTarget.PreviousChips,
+		_ => ChipRowTarget.None,
+	};
+}

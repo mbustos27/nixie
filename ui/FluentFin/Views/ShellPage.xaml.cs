@@ -76,6 +76,82 @@ public sealed partial class ShellPage : Page
 		SiloUpgrade.Required += OnSiloUpgradeRequired;
 		Unloaded += (_, _) => SiloUpgrade.Required -= OnSiloUpgradeRequired;
 		Loaded += (_, _) => ShowSiloUpgrade();
+
+		// Nixie 1.13 (qol #21): the gamepad's hints, while a gamepad is in use on a browsing page
+		Loaded += (_, _) => WatchInput(XamlRoot?.Content);
+		Unloaded += (_, _) => WatchInput(null);
+		NavigationFrame.Navigated += (_, _) => ShowPadHints();
+		Chrome.PropertyChanged += OnChromeForPadHints;
+		Unloaded += (_, _) => Chrome.PropertyChanged -= OnChromeForPadHints;
+		Loaded += (_, _) => FluentFin.Core.UndoNotices.Shared.Changed += OnNoticesForPadHints;
+		Unloaded += (_, _) => FluentFin.Core.UndoNotices.Shared.Changed -= OnNoticesForPadHints;
+	}
+
+	// ---- Nixie 1.13 (qol #21): gamepad hints in the footer ---------------------------------------------------------------------------
+
+	private UIElement? _inputRoot;
+	private bool _padInUse;
+	private Windows.Foundation.Point? _pointerAt;
+
+	private void WatchInput(UIElement? root)
+	{
+		if (_inputRoot is not null)
+		{
+			_inputRoot.RemoveHandler(KeyDownEvent, (Microsoft.UI.Xaml.Input.KeyEventHandler)OnAnyKeyDown);
+			_inputRoot.RemoveHandler(PointerMovedEvent, (Microsoft.UI.Xaml.Input.PointerEventHandler)OnAnyPointerMoved);
+		}
+
+		_inputRoot = root;
+		if (root is not null)
+		{
+			root.AddHandler(KeyDownEvent, new Microsoft.UI.Xaml.Input.KeyEventHandler(OnAnyKeyDown), true);
+			root.AddHandler(PointerMovedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler(OnAnyPointerMoved), true);
+		}
+	}
+
+	private void OnAnyKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e) => PadInUse(FluentFin.Core.Shortcuts.PadHints.IsPad((int)e.Key, (int)e.OriginalKey));
+
+	// only a pointer that really moved: XAML replays the last pointer message when a page scrolls or changes under a mouse
+	// that stands still (the gamepad scrolling a row under it), and that must not hide the hints
+	private void OnAnyPointerMoved(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+	{
+		var at = e.GetCurrentPoint(null).Position;
+		var was = _pointerAt;
+		_pointerAt = at;
+		if (_padInUse && was is { } w && FluentFin.Core.Shortcuts.PadHints.PointerMoved(w.X, w.Y, at.X, at.Y))
+		{
+			PadInUse(false);
+		}
+	}
+
+	private void OnChromeForPadHints(object? sender, System.ComponentModel.PropertyChangedEventArgs e) => ShowPadHints();
+
+	// a notice came, went or was measured: the hints go above it, and say X while one offers Undo
+	private void OnNoticesForPadHints() => DispatcherQueue?.TryEnqueue(ShowPadHints);
+
+	private void PadInUse(bool pad)
+	{
+		if (pad == _padInUse && (!pad || PadHintBar.Visibility == Visibility.Visible))
+		{
+			return;
+		}
+
+		_padInUse = pad;
+		ShowPadHints();
+	}
+
+	private void ShowPadHints()
+	{
+		var show = _padInUse && Chrome.IsNavigationVisible;
+		if (show)
+		{
+			var notices = FluentFin.Core.UndoNotices.Shared.Shown;
+			var undo = FluentFin.Core.UndoNotices.Shared.Newest is not null;
+			PadHintText.Text = FluentFin.Core.Shortcuts.PadHints.Line(FluentFin.Core.Shortcuts.PadHints.For(NavigationFrame.CanGoBack, undo));
+			PadHintBar.Margin = new Thickness(0, 0, 24, FluentFin.Core.Shortcuts.PadHints.Bottom(notices.Select(n => n.Height)));
+		}
+
+		PadHintBar.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
 	}
 
 	// ---- 1.11 (silo, S1): "update Nixie"

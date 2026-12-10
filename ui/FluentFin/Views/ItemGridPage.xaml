@@ -34,6 +34,18 @@
             TextTrimming="CharacterEllipsis"
             TextWrapping="NoWrap" />
 
+        <!--  1.13 (silo2, #14): a grid with no cards says why (reading, nothing yet, or not read), in place of a blank  -->
+        <TextBlock
+            x:Name="GridNote"
+            Grid.Row="1"
+            Margin="12,0,0,0"
+            AutomationProperties.LiveSetting="Polite"
+            Foreground="{ThemeResource GlassTextSecondaryBrush}"
+            Style="{StaticResource BodyTextBlockStyle}"
+            Text="{x:Bind ViewModel.Note, Mode=OneWay}"
+            TextWrapping="Wrap"
+            Visibility="{x:Bind ViewModel.HasNote, Mode=OneWay}" />
+
         <!--  the Library's grid model (Controls\CardGrid.cs): one Tab stop, arrows both ways, Home/End, the last card remembered, "n of m"  -->
         <ScrollView x:Name="GridScroller" Grid.Row="1">
             <lc:RowList

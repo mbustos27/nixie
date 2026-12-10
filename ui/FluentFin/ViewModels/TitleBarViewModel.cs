@@ -68,7 +68,21 @@ public partial class TitleBarViewModel : ObservableObject, ITitleBarViewModel
 	[NotifyPropertyChangedFor(nameof(IsSearchShown))]
 	[NotifyPropertyChangedFor(nameof(IsNavigationShown))]
 	[NotifyPropertyChangedFor(nameof(IsProfileSwitchShown))]
+	[NotifyPropertyChangedFor(nameof(IsWatchHistoryShown))]
 	public partial UserDto? User { get; set; }
+
+	/// <summary>Nixie 1.13 (silo2, #14): the Account menu's Watch history: on a native Silo sign-in only (Silo keeps the history).</summary>
+	public bool IsWatchHistoryShown => User is not null && IsNativeSilo;
+
+	/// <summary>Nixie 1.13 (silo2, #14): Account &gt; Watch history: the profile's history on Silo, with Remove on each card.</summary>
+	[RelayCommand]
+	private void OpenWatchHistory()
+	{
+		if (SiloHistory.Of(_jellyfinClient) is { } history)
+		{
+			_navigationService.NavigateTo<ItemGridViewModel>(WatchHistoryGrid.Request(history));
+		}
+	}
 
 	// ---- Nixie 1.11 (silo, S1): a native Silo sign-in's profiles ("Who's watching") and its own sign-in
 

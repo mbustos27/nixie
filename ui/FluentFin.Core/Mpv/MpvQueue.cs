@@ -17,6 +17,74 @@ public sealed class MpvQueueException(string message) : Exception(message);
 /// </summary>
 public static class MpvQueue
 {
+	/// <summary>
+	/// Nixie 1.13 (start): what an item page's Play sends first, and the rest of its queue when that comes later. An episode
+	/// starts at once, looked up alone for its resume point (one small request), while the series' episodes (76 to 1,367 ms on
+	/// the owner's server, one request per season on Silo) are read
+	/// beside it: the play goes out with the episode alone and says <c>queueFollows</c>, and the rest goes to the player when it
+	/// comes (<see cref="MpvQueueStart.Rest"/>, <c>set_queue</c>, docs/BRIDGE.md §4). A film, a video, a trailer, a season and a
+	/// series are as <see cref="BuildAsync"/> builds them (a season's or a series' first episode is the list's to say).
+	/// Null = nothing to play.
+	/// </summary>
+	/// <exception cref="MpvQueueException">A request failed.</exception>
+	public static async Task<MpvQueueStart?> StartAsync(IJellyfinClient client, BaseItemDto item, PlaybackSelection? selection, bool fromBeginning = false)
+	{
+		if (item is { Id: { } id, Type: BaseItemDto_Type.Episode, SeriesId: { } series })
+		{
+			// the list is asked for first, so its request runs beside the item's
+			var episodes = EpisodesAsync(client, series);
+			if (await client.GetItem(id) is { } fetched)
+			{
+				var first = BridgePlayRequest.FromPlaylist([id], 0, fromBeginning ? 0 : fetched.UserData?.PlaybackPositionTicks ?? 0, selection) with { QueueFollows = true };
+				return new MpvQueueStart(first, RestAsync(episodes, id));
+			}
+
+			// the item alone didn't come: the whole queue from the list on its way, as before 1.13 (its resume point is the list's)
+			var list = await episodes ?? throw new MpvQueueException("The episodes could not be loaded from the server.");
+			var start = list.FindIndex(x => x.Id == id);
+			if (start < 0)
+			{
+				throw new MpvQueueException("The item could not be loaded from the server.");
+			}
+
+			var whole = BridgePlayRequest.FromPlaylist(list.Select(x => x.Id!.Value), start, fromBeginning ? 0 : list[start].UserData?.PlaybackPositionTicks ?? 0, selection);
+			return new MpvQueueStart(whole, null);
+		}
+
+		return await BuildAsync(client, item, selection, fromBeginning) is { } request ? new MpvQueueStart(request, null) : null;
+	}
+
+	/// <summary>Nixie 1.13 (start): the series' episodes with an id, in play order; null when they couldn't be read. Never throws.</summary>
+	private static async Task<List<BaseItemDto>?> EpisodesAsync(IJellyfinClient client, Guid series)
+	{
+		try
+		{
+			return (await client.GetSeriesEpisodes(series))?.Items?.Where(x => x.Id.HasValue).ToList();
+		}
+		catch (Exception)
+		{
+			return null; // the client logs its own failures; the rest is then the episode alone
+		}
+	}
+
+	/// <summary>
+	/// Nixie 1.13 (start): the series' episodes around <paramref name="id"/> for <c>set_queue</c>; the episode alone (index 0) when
+	/// they can't be read or don't hold it, which ends the backend's wait. Never throws.
+	/// </summary>
+	private static async Task<MpvQueueRest> RestAsync(Task<List<BaseItemDto>?> episodes, Guid id)
+	{
+		var alone = new MpvQueueRest([BridgePlayRequest.ToBridgeId(id)], 0, null);
+		if (await episodes is not { } list)
+		{
+			return alone with { Problem = "the episodes could not be loaded from the server" };
+		}
+
+		var index = list.FindIndex(x => x.Id == id);
+		return index < 0
+			? alone with { Problem = list.Count == 0 ? "the series has no episodes to play" : "the episode is not among the series' episodes" }
+			: new MpvQueueRest([.. list.Select(x => BridgePlayRequest.ToBridgeId(x.Id!.Value))], index, null);
+	}
+
 	/// <summary>Null = nothing to play (an item of another type, a series without episodes).</summary>
 	/// <param name="fromBeginning">"Play from beginning" on the item page: the first item starts at 0, not at its resume point.</param>
 	/// <exception cref="MpvQueueException">A request failed.</exception>
@@ -91,3 +159,15 @@ public static class MpvQueue
 		return BridgePlayRequest.FromPlaylist([id], 0, item.UserData?.PlaybackPositionTicks ?? 0, selection);
 	}
 }
+
+/// <summary>
+/// Nixie 1.13 (start): an item page's play. <see cref="First"/> goes to the player at once; <see cref="Rest"/>, when there is
+/// one, is the rest of its queue, read beside it, for <c>set_queue</c> (<see cref="First"/> then says <c>queueFollows</c>).
+/// </summary>
+public sealed record MpvQueueStart(BridgePlayRequest First, Task<MpvQueueRest>? Rest);
+
+/// <summary>
+/// Nixie 1.13 (start): a play's whole queue, with its item at <see cref="Index"/>; the item alone when the rest couldn't be had,
+/// <see cref="Problem"/> saying why (for the log: no titles).
+/// </summary>
+public sealed record MpvQueueRest(IReadOnlyList<string> ItemIds, int Index, string? Problem);

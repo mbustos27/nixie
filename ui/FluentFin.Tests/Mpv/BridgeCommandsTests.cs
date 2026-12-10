@@ -113,6 +113,35 @@ public sealed class BridgeCommandsTests
 		Assert.Throws<ArgumentException>(() => BridgeCommands.Play(new BridgePlayRequest([])));
 	}
 
+	[Fact]
+	public void Play_SaysTheRestOfTheQueueFollows_OnlyWhenItDoes()
+	{
+		// Nixie 1.13 (start): docs/BRIDGE.md §4 play.queueFollows, then set_queue
+		var request = BridgePlayRequest.FromPlaylist([Guid.Parse("11111111-1111-1111-1111-111111111111")], 0, 5, null);
+
+		var follows = BridgeCommands.Play(request with { QueueFollows = true });
+		var whole = BridgeCommands.Play(request);
+
+		Assert.True((bool?)follows["queueFollows"]);
+		Assert.False(whole.ContainsKey("queueFollows"), "a play as before 1.13: an older backend sees nothing new");
+		follows.Remove("queueFollows");
+		Assert.True(JsonNode.DeepEquals(whole, follows), "otherwise the same play");
+	}
+
+	[Fact]
+	public void SetQueue_IsTheWholeQueue_WithThePlaysItemAtItsIndex()
+	{
+		var args = BridgeCommands.SetQueue(["11111111111111111111111111111111", "22222222222222222222222222222222"], 1);
+
+		Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""
+			{"itemIds": ["11111111111111111111111111111111", "22222222222222222222222222222222"], "index": 1}
+			"""), args), args.ToJsonString());
+		Assert.Equal("set_queue", Bridge.Commands.SetQueue);
+		Assert.Throws<ArgumentException>(() => BridgeCommands.SetQueue([], 0));
+		Assert.Throws<ArgumentException>(() => BridgeCommands.SetQueue(["11111111111111111111111111111111"], 1));
+		Assert.Throws<ArgumentException>(() => BridgeCommands.SetQueue(["11111111111111111111111111111111"], -1));
+	}
+
 	[Theory]
 	[InlineData(PlaystateRequest_Command.Pause, "pause")]
 	[InlineData(PlaystateRequest_Command.Unpause, "unpause")]

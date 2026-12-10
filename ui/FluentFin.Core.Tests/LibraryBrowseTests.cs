@@ -382,28 +382,45 @@ public sealed class LibraryReviewTests
 /// <summary>Seaglass 1.1.4 (interaction audit, item 5): Back to a row's "See all" grid puts the user where they were.</summary>
 public sealed class ItemGridPlaceTests
 {
-	private static ItemGridViewModel Grid(Guid user, string title, IReadOnlyList<BaseItemViewModel> items)
+	private static ItemGridViewModel Grid(Guid user, ItemGridRequest request)
 	{
 		var client = new Mock<IJellyfinClient>();
 		client.SetupGet(x => x.UserId).Returns(user);
 		var vm = new ItemGridViewModel(client.Object);
-		vm.OnNavigatedTo(new ItemGridRequest(title, items));
+		vm.OnNavigatedTo(request);
 		return vm;
 	}
 
+	// Nixie 1.13 review (Minor): the place is the grid's own (its request, which Back gives again), no longer its title's
 	[Fact]
 	public void BackToTheGrid_FindsTheCardThatWasLeft_AndHowFarDown()
 	{
 		var user = Guid.NewGuid();
 		var items = Enumerable.Range(0, 30).Select(i => BaseItemViewModel.FromDto(new BaseItemDto { Id = Guid.NewGuid(), Name = $"Item {i}" })).ToList();
-		var grid = Grid(user, "Continue Watching", items);
+		var gone = new HashSet<BaseItemViewModel>();
+		var request = new ItemGridRequest("Continue watching", items) { Shows = x => !gone.Contains(x) };
+		var grid = Grid(user, request);
 		Assert.Null(grid.ReturnPlace()); // never left
 
 		grid.LeftAt(items[17], 940);
 
-		Assert.Equal((17, 940.0), Grid(user, "Continue Watching", items).ReturnPlace());
-		Assert.Null(Grid(user, "Next Up", items).ReturnPlace());             // another row's grid
-		Assert.Null(Grid(Guid.NewGuid(), "Continue Watching", items).ReturnPlace()); // another user
-		Assert.Equal((-1, 940.0), Grid(user, "Continue Watching", items.Take(10).ToList()).ReturnPlace()); // the card is gone: just the scroll
+		Assert.Equal((17, 940.0), Grid(user, request).ReturnPlace());
+		Assert.Null(Grid(user, new ItemGridRequest("Up next", items)).ReturnPlace()); // another row's grid
+		Assert.Null(Grid(Guid.NewGuid(), request).ReturnPlace()); // another user
+		gone.Add(items[17]);
+		Assert.Equal((-1, 940.0), Grid(user, request).ReturnPlace()); // the card is gone: just the scroll
+	}
+
+	[Fact]
+	public void BackToOneFilmsMoreLikeThis_FindsItsOwnCard_NotTheOneLeftOnAnothersOfTheSameTitle()
+	{
+		var user = Guid.NewGuid();
+		List<BaseItemViewModel> Cards() => [.. Enumerable.Range(0, 30).Select(i => BaseItemViewModel.FromDto(new BaseItemDto { Id = Guid.NewGuid(), Name = $"Item {i}" }))];
+		var (first, second) = (new ItemGridRequest("More like this", Cards()), new ItemGridRequest("More like this", Cards()));
+		Grid(user, first).LeftAt(first.Items[17], 940); // a card of the first film's grid opened: the second film's page
+		Grid(user, second).LeftAt(second.Items[3], 120); // its More like this, a card opened
+
+		Assert.Equal((3, 120.0), Grid(user, second).ReturnPlace()); // Back
+		Assert.Equal((17, 940.0), Grid(user, first).ReturnPlace()); // Back, Back: the first film's grid, its own card
 	}
 }

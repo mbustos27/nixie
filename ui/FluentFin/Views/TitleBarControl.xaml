@@ -286,6 +286,35 @@
                                 </StackPanel>
                             </DataTemplate>
                         </lc:SearchSuggestionTemplateSelector.SeeAllTemplate>
+                        <!--  Nixie 1.13 (qol #11): the empty box's recent searches (a click into it, or Down), then Clear  -->
+                        <lc:SearchSuggestionTemplateSelector.RecentTemplate>
+                            <DataTemplate x:DataType="cvm:SearchRecent">
+                                <StackPanel
+                                    Padding="3,6"
+                                    Orientation="Horizontal"
+                                    Spacing="8">
+                                    <FontIcon
+                                        AutomationProperties.AccessibilityView="Raw"
+                                        FontSize="14"
+                                        Glyph="&#xE81C;" />
+                                    <TextBlock Text="{x:Bind Query}" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </lc:SearchSuggestionTemplateSelector.RecentTemplate>
+                        <lc:SearchSuggestionTemplateSelector.ClearRecentTemplate>
+                            <DataTemplate x:DataType="cvm:SearchClearRecent">
+                                <StackPanel
+                                    Padding="3,6"
+                                    Orientation="Horizontal"
+                                    Spacing="8">
+                                    <FontIcon
+                                        AutomationProperties.AccessibilityView="Raw"
+                                        FontSize="14"
+                                        Glyph="&#xE74D;" />
+                                    <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Clear recent searches" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </lc:SearchSuggestionTemplateSelector.ClearRecentTemplate>
                     </lc:SearchSuggestionTemplateSelector>
                 </AutoSuggestBox.ItemTemplateSelector>
                 <AutoSuggestBox.ItemsPanel>
@@ -428,6 +457,16 @@
                                     Content="Switch profile"
                                     Icon="{ui:FontIcon Glyph=&#xE716;}"
                                     Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.IsProfileSwitchShown), Mode=OneWay}" />
+                                <!--  1.13 (silo2, #14): the profile's watch history on Silo (a native Silo sign-in only), with Remove on each card  -->
+                                <lc:MenuFlyoutButton
+                                    x:Name="WatchHistoryItem"
+                                    HorizontalAlignment="Stretch"
+                                    AutomationProperties.Name="Watch history"
+                                    Click="CloseAccountFlyout"
+                                    Command="{x:Bind ViewModel.OpenWatchHistoryCommand}"
+                                    Content="Watch history"
+                                    Icon="{ui:FontIcon Glyph=&#xE81C;}"
+                                    Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.IsWatchHistoryShown), Mode=OneWay}" />
                                 <lc:MenuFlyoutButton
                                     x:Name="SwitchUserItem"
                                     HorizontalAlignment="Stretch"

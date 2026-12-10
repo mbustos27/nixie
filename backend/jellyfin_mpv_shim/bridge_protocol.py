@@ -488,7 +488,38 @@ def validate_play(args):
         # 1.12.3 play: the profile's Subtitles mode (BRIDGE.md section 4,
         # "Kept track choices"): a short name, compared only
         "subtitleMode": _subtitle_mode(args),
+        # 1.13 start: the rest of the queue comes later (``set_queue``)
+        "queueFollows": _optional_bool(args, "queueFollows"),
     }
+
+
+def _optional_bool(args, key):
+    """1.13 start: true or false; left out or null is false."""
+    value = args.get(key)
+    if value is None:
+        return False
+    if not isinstance(value, bool):
+        raise _bad("%s must be true or false" % key)
+    return value
+
+
+def validate_set_queue(args):
+    """1.13 start: ``set_queue`` args (BRIDGE.md section 4): the whole
+    queue in N format, and where the play's item is in it."""
+    item_ids = args.get("itemIds", _MISSING)
+    if item_ids is _MISSING:
+        raise _bad("itemIds is required")
+    if not isinstance(item_ids, list) or not item_ids:
+        raise _bad("itemIds must be a non-empty list of item ids")
+    normalized = [normalize_item_id(i) for i in item_ids]
+    if None in normalized:
+        raise _bad("itemIds must be Jellyfin item ids (32 hex digits, "
+                   "with or without dashes)")
+    index = get_int(args, "index", minimum=0)
+    if index >= len(normalized):
+        raise _bad("index %d is outside itemIds (%d)"
+                   % (index, len(normalized)))
+    return {"itemIds": normalized, "index": index}
 
 
 #: 1.12.3 play: the longest Subtitles mode name ``play`` takes.
@@ -1161,10 +1192,11 @@ def segments_payload(item_id, segments, current):
             "current": current}
 
 
-def next_payload(item_id, queue, auto_play):
+def next_payload(item_id, queue, auto_play, queue_follows=False):
     """The ``next`` event from a ``state.queue`` (``{"itemIds", "index"}``):
     the neighbours ``next``/``previous`` would play, and whether the backend
-    plays the next one by itself at the end."""
+    plays the next one by itself at the end. 1.13 start: and
+    ``queueFollows`` while the rest of the queue is still coming."""
     ids = (queue or {}).get("itemIds") or []
     index = (queue or {}).get("index")
     out = {"itemId": item_id_out(item_id)}
@@ -1174,6 +1206,8 @@ def next_payload(item_id, queue, auto_play):
         if index > 0 and ids[index - 1]:
             out["previousItemId"] = ids[index - 1]
     out["autoPlay"] = bool(auto_play) and "nextItemId" in out
+    if queue_follows:
+        out["queueFollows"] = True      # 1.13 start
     return out
 
 

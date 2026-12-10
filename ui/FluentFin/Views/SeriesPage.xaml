@@ -108,13 +108,23 @@
                             <ItemsControl x:Name="SeasonPicker" AutomationProperties.Name="Seasons" IsTabStop="False" ItemsSource="{x:Bind ViewModel.SeasonPills, Mode=OneWay}" Visibility="{x:Bind c:ItemRowConverters.Show(ViewModel.SeasonPills.Count), Mode=OneWay}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="core:SeasonPill">
+                                        <!--  Nixie 1.13 (qol #8, #27): the season's own menu (Mark as watched, the whole season), and how much of it is watched  -->
                                         <Button
                                             AutomationProperties.Name="{x:Bind AutomationName}"
                                             Command="{Binding ElementName=Page, Path=ViewModel.SelectSeasonCommand}"
                                             CommandParameter="{x:Bind Dto}"
-                                            Style="{StaticResource NixieButtonStyle}">
+                                            ContextFlyout="{x:Bind c:JellyfinFlyoutConverter.SeasonMenu(Dto)}"
+                                            Style="{StaticResource NixieButtonStyle}"
+                                            ToolTipService.ToolTip="{x:Bind ToolTip}">
                                             <StackPanel Spacing="4">
                                                 <TextBlock Text="{x:Bind Name}" />
+                                                <TextBlock
+                                                    Margin="0,-3,0,0"
+                                                    AutomationProperties.AccessibilityView="Raw"
+                                                    FontSize="12"
+                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                    Text="{x:Bind Progress}"
+                                                    Visibility="{x:Bind c:ItemRowConverters.Show(HasProgress)}" />
                                                 <Border Height="3" CornerRadius="2" Background="{ThemeResource NixieAccentBrush}" Visibility="{x:Bind c:ItemRowConverters.Show(IsCurrent)}" />
                                             </StackPanel>
                                         </Button>

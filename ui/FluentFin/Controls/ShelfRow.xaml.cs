@@ -35,6 +35,17 @@ public sealed partial class ShelfRow : UserControl
 	[GeneratedDependencyProperty(DefaultValue = false)]
 	public partial bool HasSeeAll { get; set; }
 
+	/// <summary>
+	/// Nixie 1.13 (cine, the Cinematic hunt's Feel #5): Up or Down from another row centres this row in the page's view at once,
+	/// before its card takes the keyboard (Cinematic's Home), as Down from the hero brings a row in (<see cref="FocusRowBelow"/>). A
+	/// row draws its cards only once some of it is in the page's view (one card before: ItemsRepeater's), so a row brought in by the
+	/// smallest scroll, or one already in view at the page's foot, left the next one wholly below the view: each Down drew a row
+	/// anew as it slid in and faded its stills in after (Down settled in 511 ms against Classic's 291). Centred, the row after it
+	/// shows its top, and is drawn before the keyboard comes.
+	/// </summary>
+	[GeneratedDependencyProperty(DefaultValue = false)]
+	public partial bool KeysBringWhole { get; set; }
+
 	public event EventHandler? SeeAll;
 
 	/// <summary>Every row on screen, in no order: how Up and Down find the neighbouring row.</summary>
@@ -86,8 +97,9 @@ public sealed partial class ShelfRow : UserControl
 		return false;
 	}
 
-	// 1.12 (m2): the row into the page's view at once (no animation), centred, when any of it is outside
-	private void BringIntoPageView()
+	// 1.12 (m2): the row into the page's view at once (no animation), centred, when any of it is outside; Nixie 1.13 (cine, the
+	// hunt's Feel #5): or whenever it is off centre (<paramref name="centre"/>, KeysBringWhole), so the row after it always peeks
+	private void BringIntoPageView(bool centre = false)
 	{
 		if (!IsLoaded || PageScroller is not { Content: UIElement content } page)
 		{
@@ -95,7 +107,12 @@ public sealed partial class ShelfRow : UserControl
 		}
 
 		var top = TransformToVisual(page).TransformPoint(new Point(0, 0)).Y;
-		if (top >= 0 && top + ActualHeight <= page.ViewportHeight)
+		if (!centre && top >= 0 && top + ActualHeight <= page.ViewportHeight)
+		{
+			return;
+		}
+
+		if (centre && Math.Abs(top - ((page.ViewportHeight - ActualHeight) / 2)) < 1)
 		{
 			return;
 		}
@@ -716,6 +733,41 @@ public sealed partial class ShelfRow : UserControl
 	/// <summary>Seaglass 1.1.4: the keyboard to the row (Home's N and C): its remembered card, else its first; false when it shows none.</summary>
 	internal bool FocusRow(FocusState state = FocusState.Keyboard) => IsShown && FocusIndex(Math.Clamp(_memory.Index, 0, Count - 1), state);
 
+	/// <summary>
+	/// Nixie 1.13 (cine, the Cinematic hunt's F1): the row's cards in another template (Cinematic's large and small stills, as the
+	/// window crosses 1,400 px), the keyboard kept on its card. A new template makes every card anew: the card that had the keyboard
+	/// left the window with it, so at 1280 wide nothing had the keyboard, and back at full size it was on another card, off screen.
+	/// </summary>
+	internal void SwapTemplate(DataTemplate template)
+	{
+		if (ReferenceEquals(ItemTemplate, template))
+		{
+			return;
+		}
+
+		var focused = XamlRoot is { } root ? FocusManager.GetFocusedElement(root) as DependencyObject : null;
+		var at = focused is not null && IsInside(focused, Repeater) ? IndexOf(focused) : -1;
+		var state = focused is Control { FocusState: not FocusState.Unfocused } control ? control.FocusState : FocusState.Programmatic;
+		ItemTemplate = template;
+		if (at < 0)
+		{
+			return;
+		}
+
+		FocusLog("got another template with the keyboard on card {Index}: the keyboard back on it", at);
+		_ = UiDispatch.Enqueue(DispatcherQueue, "a row's keyboard back after a new template", () =>
+		{
+			if (!App.IsClosing && IsLoaded && XamlRoot is not null && at < Count)
+			{
+				Repeater.UpdateLayout();
+				if (FocusIndex(at, state))
+				{
+					BringIntoPageView();
+				}
+			}
+		});
+	}
+
 	/// <summary>Focuses card <paramref name="index"/> (made if the row has not drawn it yet); the focus scrolls it into view.</summary>
 	internal bool FocusIndex(int index, FocusState state = FocusState.Keyboard)
 	{
@@ -813,6 +865,11 @@ public sealed partial class ShelfRow : UserControl
 			switch (NextStop(down, TopOf(origin, root), root, page, except))
 			{
 				case ({ } row, _):
+					if (row.KeysBringWhole)
+					{
+						row.BringIntoPageView(centre: true); // Nixie 1.13 (cine, the hunt's Feel #5): at once, the next row peeking
+					}
+
 					return row.FocusNearest(centerX, root);
 				case (_, { } line):
 					return line.FocusButton();

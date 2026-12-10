@@ -84,7 +84,7 @@ public sealed class CountdownAnnouncementTests
 	{
 		var said = MpvPlayerControls.CountdownAnnouncement(8, "The Fight", stop);
 
-		Assert.Equal($"Next episode in 8 seconds: The Fight. Shift+N plays it now; {stop} keeps this one playing.", said);
+		Assert.Equal($"Next episode in 8 seconds: The Fight. Shift+N plays it now; {stop} or Esc keeps this one playing.", said);
 		Assert.DoesNotContain("Cancel", said);
 	}
 }

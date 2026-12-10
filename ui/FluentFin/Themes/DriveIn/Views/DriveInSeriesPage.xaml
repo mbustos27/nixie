@@ -117,7 +117,8 @@
                                                             Command="{Binding ElementName=Page, Path=ViewModel.SelectSeasonCommand}"
                                                             CommandParameter="{x:Bind Dto}"
                                                             Style="{StaticResource DriveInSeasonTubeButtonStyle}"
-                                                            ToolTipService.ToolTip="{x:Bind Name}">
+                                                            ContextFlyout="{x:Bind c:JellyfinFlyoutConverter.SeasonMenu(Dto)}"
+                                                            ToolTipService.ToolTip="{x:Bind ToolTip}">
                                                             <dc:SeasonTube Pill="{x:Bind}" />
                                                         </Button>
                                                     </DataTemplate>
