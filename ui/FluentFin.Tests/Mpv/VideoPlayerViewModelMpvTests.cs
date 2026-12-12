@@ -275,6 +275,29 @@ public sealed partial class VideoPlayerViewModelMpvTests
 		Assert.False(vm.IsMpvVideoVisible);
 	}
 
+	// Nixie 1.14.5 (BH-1123-m2): the page's Esc and a gamepad's B take the screen's Go back only while a failed start's screen is up
+	[Fact]
+	public async Task AFailedStartsScreen_IsSaidSo_UntilSomethingPlays()
+	{
+		var movie = Movie();
+		_client.Setup(x => x.GetItem(movie.Id!.Value)).ReturnsAsync(movie);
+		var vm = CreateViewModel();
+		await vm.OnNavigatedTo(movie);
+		Assert.False(vm.IsMpvStartFailed); // (under way: IsMpvStarting has it)
+		await PushState(vm, "opening", movie.Id!.Value);
+		Assert.False(vm.IsMpvStartFailed);
+
+		vm.OnMpvEvent(vm.MpvGeneration, new BridgeEvent("error", new JsonObject { ["code"] = "mpv_failed", ["message"] = "no version can play here", ["fatal"] = false }));
+		Assert.True(vm.IsMpvStartFailed);
+		Assert.False(vm.IsMpvStarting);
+		Assert.True(vm.LeaveMpvCommand.CanExecute(null)); // the Go back Esc and B press
+
+		await PushState(vm, "opening", movie.Id!.Value); // the try again
+		await PushState(vm, "playing", movie.Id!.Value);
+		Assert.False(vm.IsMpvStartFailed);
+		Assert.False(vm.LeaveMpvCommand.CanExecute(null)); // (playing: Esc and B are the player's again)
+	}
+
 	// 1.9.1 leftovers (review m1): a failed start's words are stale once the item plays (a refused first report, a retry)
 	[Fact]
 	public async Task AFailedStartsWords_GoWhenSomethingPlays()

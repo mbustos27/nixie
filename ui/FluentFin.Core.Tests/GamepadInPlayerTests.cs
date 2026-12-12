@@ -25,16 +25,37 @@ public sealed class GamepadInPlayerTests
 		Assert.Equal(action, PlayerEscape.ForPad(fullScreen, onControls, controlsShown));
 
 	/// <summary>
+	/// Nixie 1.14.5 (BH-1123-m2): on the loading screen (a start under way) or a failed start's screen, B is the screen's Cancel or Go
+	/// back before anything else, as Esc is there (<see cref="PlayerEscape.For"/>'s CancelStart). B did nothing on either.
+	/// </summary>
+	[Theory]
+	[InlineData(false, false, false, false)]
+	[InlineData(true, false, false, false)]
+	[InlineData(false, true, true, false)]
+	[InlineData(false, false, true, true)]
+	public void B_on_the_loading_screen_or_its_error_is_its_cancel_or_go_back(bool fullScreen, bool onControls, bool controlsShown, bool countingDown)
+	{
+		Assert.Equal(PlayerEscape.PadAction.CancelStart, PlayerEscape.ForPad(fullScreen, onControls, controlsShown, countingDown, startScreen: true));
+		// (and Esc there: the same button)
+		Assert.Equal(PlayerEscape.Action.CancelStart, PlayerEscape.For(fullScreen, starting: true, countingDown));
+	}
+
+	/// <summary>
 	/// The page's B, in its order: the Skip pill with the keyboard on it hides (the buttons stream's rule, kept), then an open panel,
-	/// menu or "Skip this every episode?" (ClosePanels, as Esc), then <see cref="PlayerEscape.ForPad"/>; a held B's repeats do nothing;
-	/// and B on the loading screen is not this (its Cancel has it).
+	/// menu or "Skip this every episode?" (ClosePanels, as Esc), then <see cref="PlayerEscape.ForPad"/>; a held B's repeats do nothing.
+	/// Nixie 1.14.5 (BH-1123-m2): B on the loading screen, under way or failed, goes through it too (its CancelStart: the screen's
+	/// Cancel or Go back, by the same command as Esc), whichever controls were chosen; until then nothing had B there.
 	/// </summary>
 	[Fact]
 	public void The_page_decides_B_after_the_skip_pill_and_the_panels()
 	{
 		var page = File.ReadAllText(Path.Combine(RepoRoot, "FluentFin", "Views", "VideoPlayerPage.xaml.cs"));
 		var preview = page[page.IndexOf("private void OnRootPreviewKeyDown", StringComparison.Ordinal)..page.IndexOf("private async void OnGamepadB", StringComparison.Ordinal)];
-		var b = preview.IndexOf("e.OriginalKey == VirtualKey.GamepadB && ViewModel.IsMpv && !ViewModel.IsMpvStarting", StringComparison.Ordinal);
+		var b = preview.IndexOf("e.OriginalKey == VirtualKey.GamepadB && ViewModel.IsMpv && !_navigatedFrom", StringComparison.Ordinal);
+		Assert.Contains("&& (StartScreenUp() || (!ViewModel.IsMpvStarting && ViewModel.UsesFluentFinControls))", preview[b..]);
+		Assert.Contains("private bool StartScreenUp() => ViewModel.IsMpvStarting || ViewModel.IsMpvStartFailed;", page);
+		var cancel = page[page.IndexOf("private void CancelStartFromKey(", StringComparison.Ordinal)..];
+		Assert.Contains("ViewModel.LeaveMpvCommand.Execute(null);", cancel[..cancel.IndexOf("\n\t}", StringComparison.Ordinal)]);
 		Assert.True(b > preview.IndexOf("_escapeRepeat = ", StringComparison.Ordinal), "after a held key's repeats");
 		Assert.Contains("OnGamepadB();", preview[b..]);
 
@@ -43,6 +64,7 @@ public sealed class GamepadInPlayerTests
 		var panels = onB.IndexOf("ClosePanels()", StringComparison.Ordinal);
 		var pad = onB.IndexOf("PlayerEscape.ForPad(_mpvFullScreen, MpvControlsView.KeyboardOnControls", StringComparison.Ordinal);
 		Assert.True(hide > 0 && panels > hide && pad > panels, $"hide {hide}, panels {panels}, the pad's rule {pad}");
+		Assert.Contains("CancelStartFromKey(\"B\");", onB[onB.IndexOf("case PlayerEscape.PadAction.CancelStart:", StringComparison.Ordinal)..]);
 		Assert.Contains("SetMpvFullScreen(false)", onB);
 		Assert.Contains("MpvControlsView.KeyboardToPlayer()", onB);
 		Assert.Contains("GoBack?.Invoke()", onB);

@@ -607,7 +607,10 @@ public sealed partial class VideoPlayerPage : Page
 		{
 			e.Handled = true;
 		}
-		else if (e.OriginalKey == VirtualKey.GamepadB && ViewModel.IsMpv && !ViewModel.IsMpvStarting && ViewModel.UsesFluentFinControls && !_navigatedFrom
+		// Nixie 1.14.5 (BH-1123-m2): also on the loading screen (nothing plays yet) or a failed start's screen, whichever controls were
+		// chosen: B is the screen's Cancel or Go back there (PlayerEscape.ForPad's CancelStart), as Esc is; it did nothing on either
+		else if (e.OriginalKey == VirtualKey.GamepadB && ViewModel.IsMpv && !_navigatedFrom
+			&& (StartScreenUp() || (!ViewModel.IsMpvStarting && ViewModel.UsesFluentFinControls))
 			&& !(XamlRoot is { } xamlRoot && FluentFin.Controls.MpvPlayerKeys.HasOpenPopup(xamlRoot)))
 		{
 			// Nixie 1.12.3: a gamepad's B (WinUI's Esc with B as its original key). The page's Esc accelerator does not answer B: it
@@ -630,19 +633,23 @@ public sealed partial class VideoPlayerPage : Page
 	{
 		try
 		{
-			if (MpvControlsView.HideSkipFromKeyboard())
+			var startScreen = StartScreenUp();
+			if (!startScreen && MpvControlsView.HideSkipFromKeyboard())
 			{
 				return;
 			}
 
-			if (ViewModel.MpvControls?.ClosePanels() == true)
+			if (!startScreen && ViewModel.MpvControls?.ClosePanels() == true)
 			{
 				return;
 			}
 
 			// Nixie 1.13 (qol #2): the countdown to the next episode stops first, as Esc and Keep watching do
-			switch (PlayerEscape.ForPad(_mpvFullScreen, MpvControlsView.KeyboardOnControls, ViewModel.MpvControls?.ControlsVisible == true, CountingDown()))
+			switch (PlayerEscape.ForPad(_mpvFullScreen, MpvControlsView.KeyboardOnControls, ViewModel.MpvControls?.ControlsVisible == true, !startScreen && CountingDown(), startScreen))
 			{
+				case PlayerEscape.PadAction.CancelStart:
+					CancelStartFromKey("B");
+					break;
 				case PlayerEscape.PadAction.StopCountdown:
 					await MpvControlsView.StopCountdownFromKey("B");
 					break;
@@ -699,19 +706,17 @@ public sealed partial class VideoPlayerPage : Page
 			return;
 		}
 
-		switch (PlayerEscape.For(_mpvFullScreen, ViewModel.IsMpvStarting, !ViewModel.IsMpvStarting && CountingDown()))
+		// Nixie 1.14.5 (BH-1123-m2): a failed start's screen too, where Esc only woke the controls that weren't there
+		var startScreen = StartScreenUp();
+		switch (PlayerEscape.For(_mpvFullScreen, startScreen, !startScreen && CountingDown()))
 		{
 			case PlayerEscape.Action.StopCountdown:
 				// Nixie 1.13 (qol #2): Esc is the countdown's Keep watching; the next Esc does what it did
 				await MpvControlsView.StopCountdownFromKey("Esc");
 				break;
 			case PlayerEscape.Action.CancelStart:
-				// button review P27: on the loading screen Escape is its Cancel again (nothing plays yet)
-				if (ViewModel.LeaveMpvCommand.CanExecute(null))
-				{
-					ViewModel.LeaveMpvCommand.Execute(null);
-				}
-
+				// button review P27: on the loading screen Escape is its Cancel again (nothing plays yet); 1.14.5: its Go back after a failure
+				CancelStartFromKey("Esc");
 				break;
 			case PlayerEscape.Action.LeaveFullScreen:
 				SetMpvFullScreen(false);
@@ -722,6 +727,22 @@ public sealed partial class VideoPlayerPage : Page
 				// it shows the controls. Back, Alt+Left, the Back key and Mouse 4 leave the player.
 				ViewModel.MpvControls?.NotifyActivity();
 				break;
+		}
+	}
+
+	/// <summary>
+	/// Nixie 1.14.5 (BH-1123-m2): the loading screen is up with its Cancel (a start under way) or its Go back (a start that failed before
+	/// anything played): Esc and a gamepad's B are that button there.
+	/// </summary>
+	private bool StartScreenUp() => ViewModel.IsMpvStarting || ViewModel.IsMpvStartFailed;
+
+	/// <summary>Nixie 1.14.5 (BH-1123-m2): the loading screen's Cancel or Go back, by a key (its log line names it).</summary>
+	private void CancelStartFromKey(string key)
+	{
+		App.GetService<ILogger<VideoPlayerPage>>().LogInformation("[input] {Key} on the loading screen: its {Button}", key, ViewModel.IsMpvStarting ? "Cancel" : "Go back");
+		if (ViewModel.LeaveMpvCommand.CanExecute(null))
+		{
+			ViewModel.LeaveMpvCommand.Execute(null);
 		}
 	}
 

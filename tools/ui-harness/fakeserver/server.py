@@ -222,6 +222,7 @@ SILO_DEFAULTS = {
     "compound": False,        # more than the first SortBy key counts
     "playback": "ok",         # PlaybackInfo: ok | unavailable (400) | unavailable200 | nocompat (200, no sources, ErrorCode)
     "playback_item": "",      # limit the playback mode to this item id ("" = every item)
+    "playback_delay_ms": 0,   # 1.14.5 (BH-1123-m2): PlaybackInfo answers this late (the loading screen stays up to press a key on it)
     "temp_password": [],      # names whose sign-in is 401 with a body (a temporary password)
     "locked": [],             # names whose sign-in is 429 with Retry-After
     "lock_after": 5,          # wrong passwords before a name is locked (0 = never)
@@ -1838,6 +1839,9 @@ class Server:
                         return None
                 silo = outer.silo
                 mode = silo["playback"] if silo and silo.get("playback_item") in ("", item["Id"], None) else "ok"
+                delay = float((silo or {}).get("playback_delay_ms") or 0) / 1000.0
+                if delay > 0:
+                    time.sleep(min(delay, 30.0))   # 1.14.5: at most 30 s (the request's own thread)
                 if mode == "unavailable":   # the status for PlaybackInfo is not stated in the contract (452-455)
                     return self._error(400, None, "Playback is unavailable under this account's stream limit.", "PlaybackUnavailable")
                 if mode in ("unavailable200", "nocompat"):

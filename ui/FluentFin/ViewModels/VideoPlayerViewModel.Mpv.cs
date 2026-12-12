@@ -81,6 +81,12 @@ public partial class VideoPlayerViewModel
 	/// </summary>
 	public bool IsMpvStartScreenVisible => !IsMpvVideoVisible || (IsMpvStarting && UsesFluentFinControls);
 
+	/// <summary>
+	/// Nixie 1.14.5 (BH-1123-m2): the loading screen shows a start that failed before anything played (its words and Go back), where
+	/// Esc and a gamepad's B are its Go back, as they are Cancel while the start is under way (<see cref="IsMpvStarting"/>).
+	/// </summary>
+	public bool IsMpvStartFailed => _mpvStartFailed && IsMpvStartScreenVisible;
+
 	/// <summary>Nixie 1.12.2: this page's item played (a Playing or Paused state came); the loading screen never comes back after.</summary>
 	private bool _mpvPagePlayed;
 
