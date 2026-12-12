@@ -446,6 +446,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 	{
 		var started = _pageParts[0] = Stopwatch.GetTimestamp();
 		Array.Clear(_pageParts, 1, _pageParts.Length - 1);
+		var readBefore = _letterRuns.TitlesRead;
 		try
 		{
 			AddPageNow(page);
@@ -458,9 +459,10 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 			if (took >= SlowPageMs)
 			{
 				// Nixie 1.14.5: a page that held the window, part by part (the cards made; placed in the grid with what the grid's own
-				// listeners did; the Filter menu's counts; the bar: its counts and the A to Z); a part not reached is 0
-				_logger?.LogDebug("[perf] library page held the window {Ms:0} ms: cards made {Made:0.0}, placed {Placed:0.0}, counted {Counted:0.0}, the bar {Bar:0.0} ms",
-					took, PartMs(1), PartMs(2), PartMs(3), PartMs(4));
+				// listeners did; the Filter menu's counts; the bar: its counts and the A to Z); a part not reached is 0. The A to Z's titles
+				// read too (the review): a page's own as a rule, more when a server's page lands mid-grid (the A to Z reads on from there)
+				_logger?.LogDebug("[perf] library page held the window {Ms:0} ms: cards made {Made:0.0}, placed {Placed:0.0}, counted {Counted:0.0}, the bar {Bar:0.0} ms; the A to Z read {Read} titles",
+					took, PartMs(1), PartMs(2), PartMs(3), PartMs(4), _letterRuns.TitlesRead - readBefore);
 			}
 		}
 	}
@@ -468,7 +470,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 	// Nixie 1.14.5: when a page's parts ended (0: its start)
 	private readonly long[] _pageParts = new long[5];
 
-	private const double SlowPageMs = 100;
+	internal double SlowPageMs { get; set; } = 100; // (a test sets 0: every page's line)
 
 	private void PagePart(int part) => _pageParts[part] = Stopwatch.GetTimestamp();
 

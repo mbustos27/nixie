@@ -717,6 +717,13 @@ public sealed class FacetTally
 	/// <summary>How many titles were counted.</summary>
 	public int Titles { get; private set; }
 
+	// Nixie 1.14.5 (the review): titles added to any tally on this thread (in the app the window's), so a test can tell the last page
+	// counted only its own titles and made no lists from every title again (FilterFacet.From over a library's titles makes a tally too)
+	[ThreadStatic]
+	private static long t_added;
+
+	internal static long TitlesAddedOnThisThread => t_added;
+
 	public IReadOnlyDictionary<string, int> Genres => _genres;
 
 	public IReadOnlyDictionary<string, int> Years => _years;
@@ -732,6 +739,7 @@ public sealed class FacetTally
 	private void Add(List<string>? genres, int? year, string? rating, List<string>? tags)
 	{
 		Titles++;
+		t_added++;
 		CountEach(_genres, genres);
 		if (year is > 0 and var y)
 		{

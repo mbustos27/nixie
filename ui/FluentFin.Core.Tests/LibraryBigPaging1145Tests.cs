@@ -111,17 +111,42 @@ public sealed class LibraryBigPaging1145Tests
 		await ui.Run(() => vm.OnNavigatedTo(Archive));
 		var before = await reached.Task.WaitAsync(TimeSpan.FromSeconds(60));
 		await WaitForItems(ui, vm, before);
-		var countedBefore = await ui.Invoke(() => vm.TitlesCounted);
+		var (countedBefore, talliedBefore) = await ui.Invoke(() => (vm.TitlesCounted, FacetTally.TitlesAddedOnThisThread));
 
 		goOn.SetResult();
 		await await ui.Invoke(() => vm.RestLoaded);
-		var (facets, unwatched, counted) = await ui.Invoke(() => (vm.Facets, vm.UnwatchedCount, vm.TitlesCounted));
+		var (facets, unwatched, counted, tallied) = await ui.Invoke(() => (vm.Facets, vm.UnwatchedCount, vm.TitlesCounted, FacetTally.TitlesAddedOnThisThread));
 		Assert.True(counted - countedBefore <= 2 * (titles.Count - before), $"the last page counted {counted - countedBefore:N0} titles for {titles.Count - before:N0} new");
+		// (the review) and the lists were made from the values counted as titles came in: no tally of every title made again
+		Assert.True(tallied - talliedBefore <= titles.Count - before, $"the last page's lists counted {tallied - talliedBefore:N0} titles' values for {titles.Count - before:N0} new");
 
 		// the very lists (values, order, counts) the Filter menu had from every title
 		var filter = new LibraryFilter();
 		Assert.Equal(OldShape(titles, filter), Shape(facets));
 		Assert.Equal(titles.Count(t => t.UserData?.Played != true), unwatched);
+	}
+
+	[Fact]
+	public async Task ASlowPagesLine_SaysTheAToZsTitlesRead_ACountOnly()
+	{
+		// (the review) a page that held the window says how many titles the A to Z read: its own as a rule, more where a server's page
+		// lands mid-grid, which a real server's log then shows
+		var titles = InOrder(5_000);
+		var client = Server(titles, int.MaxValue, new TaskCompletionSource<int>(), new TaskCompletionSource());
+		var log = new CoreListLogger<LibraryViewModel>();
+		using var ui = new UiThread();
+		var vm = await ui.Invoke(() => new LibraryViewModel(client.Object, logger: log) { SortBehindFrom = int.MaxValue, SlowPageMs = 0 });
+		await ui.Run(() => vm.OnNavigatedTo(Archive));
+		await await ui.Invoke(() => vm.RestLoaded);
+
+		var reads = log.Entries.Where(e => e.Message.StartsWith("[perf] library page held the window", StringComparison.Ordinal))
+			.Select(e => System.Text.RegularExpressions.Regex.Match(e.Message, @"^\[perf\] library page held the window \d+ ms: cards made [\d.]+, placed [\d.]+, counted [\d.]+, the bar [\d.]+ ms; the A to Z read (\d+) titles$"))
+			.ToList();
+		Assert.NotEmpty(reads);
+		Assert.All(reads, m => Assert.True(m.Success, "the line ends with the A to Z's titles read"));
+		Assert.All(reads, m => Assert.InRange(int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture), 1, titles.Count));
+		Assert.True(reads.Sum(m => int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)) <= titles.Count, "pages in order: each read its own titles");
+		Assert.DoesNotContain(log.Entries, e => e.Message.StartsWith("[perf] library page held", StringComparison.Ordinal) && titles.Any(t => e.Message.Contains(t.Name!, StringComparison.Ordinal)));
 	}
 
 	[Fact]
