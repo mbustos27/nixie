@@ -951,28 +951,21 @@ public sealed partial class ShelfRow : UserControl
 
 		var page = EdgeScroller.PageScroller(from);
 		var mine = TopOf(from, root);
-		ShelfRow? best = null;
-		var bestTop = double.MaxValue;
-		foreach (var row in s_rows)
+		// Nixie 1.14.5 (BH-1123-m4): a failed row's Try again is a stop too, as between rows (NextStop): Down from the hero passed over it
+		var rows = s_rows.Where(r => r.IsShown && ReferenceEquals(r.XamlRoot, from.XamlRoot) && ReferenceEquals(r.PageScroller, page)).ToList();
+		var lines = RowRetryLine.ShownOn(page).Where(l => ReferenceEquals(l.XamlRoot, from.XamlRoot)).ToList();
+		var (rowAt, lineAt) = RowPaging.FirstBelow([.. rows.Select(r => TopOf(r, root))], [.. lines.Select(l => TopOf(l, root))], mine);
+		if (lineAt >= 0)
 		{
-			if (!row.IsShown || !ReferenceEquals(row.XamlRoot, from.XamlRoot) || !ReferenceEquals(row.PageScroller, page))
-			{
-				continue;
-			}
-
-			var top = TopOf(row, root);
-			if (top > mine + 1 && top < bestTop)
-			{
-				best = row;
-				bestTop = top;
-			}
+			return lines[lineAt].FocusButton();
 		}
 
-		if (best is null)
+		if (rowAt < 0)
 		{
 			return false;
 		}
 
+		var best = rows[rowAt];
 		best.BringIntoPageView();
 		var centerX = from.TransformToVisual(root).TransformPoint(new Point(from.ActualWidth / 2, 0)).X;
 		return best.FocusNearest(centerX, root);

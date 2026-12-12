@@ -15,13 +15,24 @@ public sealed partial class ThemePickerViewModel : ObservableObject
 	private readonly ThemeService _themes;
 	private readonly Func<LayoutThemeId, Task>? _apply;
 	private bool _syncing;
+	// 1.14.5: the theme the picker last showed (Attach catches up with a switch made while it wasn't following)
+	private LayoutThemeId? _shownFor;
 
-	public ThemePickerViewModel(ThemeService themes, Func<LayoutThemeId, Task>? apply, LayoutThemeId? preselect = null)
+	/// <param name="attach">
+	/// Follow the theme from now on (the default). Nixie 1.14.5 (the 1.14.1 leak review's Minor): Settings makes its picker with false
+	/// and follows only while it is shown (<see cref="Attach"/>, <see cref="Detach"/>): the app's ThemeService held the picker of a page
+	/// a fast second click replaced before it was shown (no Unloaded came to detach it), and the picker held that page.
+	/// </param>
+	public ThemePickerViewModel(ThemeService themes, Func<LayoutThemeId, Task>? apply, LayoutThemeId? preselect = null, bool attach = true)
 	{
 		_themes = themes;
 		_apply = apply;
 		Options = [.. themes.Themes.Select(t => new ThemeOption(t.Id, t.DisplayName, ThemeCatalog.Description(t.Id)))];
-		themes.ActiveChanged += OnActiveChanged;
+		if (attach)
+		{
+			themes.ActiveChanged += OnActiveChanged;
+		}
+
 		Refresh(preselect ?? themes.ActiveId);
 	}
 
@@ -78,6 +89,21 @@ public sealed partial class ThemePickerViewModel : ObservableObject
 
 		OptionsBlock = _apply is null ? null : _themes.Active?.CreateOptions();
 		OptionsHeader = _themes.Active is { } theme ? $"{theme.DisplayName} options" : "";
+		_shownFor = active;
+	}
+
+	/// <summary>
+	/// Nixie 1.14.5: follows the theme (again; twice is once), and shows the theme in use now if it changed while the picker wasn't
+	/// following.
+	/// </summary>
+	public void Attach()
+	{
+		_themes.ActiveChanged -= OnActiveChanged;
+		_themes.ActiveChanged += OnActiveChanged;
+		if (_themes.ActiveId != _shownFor)
+		{
+			OnActiveChanged(this, EventArgs.Empty);
+		}
 	}
 
 	/// <summary>Stops following the theme (the page or the step went).</summary>

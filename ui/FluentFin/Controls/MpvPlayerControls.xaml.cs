@@ -656,7 +656,19 @@ public sealed partial class MpvPlayerControls : UserControl
 			return;
 		}
 
-		PressAt(point.Position, point.Timestamp, PressDeviceOf(point.PointerDeviceType));
+		PressAt(point.Position, point.Timestamp, point.PointerDeviceType);
+	}
+
+	/// <summary>
+	/// Nixie 1.14.5 (1.12.5's integration review, its Minor): a press as the view model takes it: the point (DIPs in the window) in
+	/// pixels, as Windows' double-click rectangle is, the device it came from (<see cref="PressDeviceOf"/>) and the window's scale
+	/// for a double tap's box (1 when the window has none yet). One step, so a press can't lose its device or its scale on the way
+	/// (PlayPauseTapTests).
+	/// </summary>
+	internal static (double X, double Y, PressDevice Device, double Scale) PressStep(Windows.Foundation.Point at, double rasterizationScale, Microsoft.UI.Input.PointerDeviceType type)
+	{
+		var scale = rasterizationScale > 0 ? rasterizationScale : 1;
+		return (at.X * scale, at.Y * scale, PressDeviceOf(type), scale);
 	}
 
 	/// <summary>Nixie 1.12.5: the device a press came from, for its double-tap box (<see cref="DoublePressBox"/>).</summary>
@@ -674,7 +686,7 @@ public sealed partial class MpvPlayerControls : UserControl
 	/// docs; <see cref="PressClock"/> checks it against the app's clock), by <paramref name="device"/> (1.12.5: a finger's or a pen's
 	/// double tap has a bigger box than the mouse's double click).
 	/// </summary>
-	private void PressAt(Windows.Foundation.Point at, ulong timestamp, PressDevice device)
+	private void PressAt(Windows.Foundation.Point at, ulong timestamp, Microsoft.UI.Input.PointerDeviceType type)
 	{
 		_pointerPress = ++_pointerPresses;
 		if (Controls is not { } controls)
@@ -683,8 +695,8 @@ public sealed partial class MpvPlayerControls : UserControl
 		}
 
 		// Windows' double-click rectangle is in pixels: the point goes to pixels too, and a double tap's box is scaled to them
-		var scale = XamlRoot is { RasterizationScale: > 0 } root ? root.RasterizationScale : 1;
-		controls.PointerPressed(at.X * scale, at.Y * scale, timestamp, AppMicroseconds(), device, GetSystemMetrics(SmCxDoubleClick), GetSystemMetrics(SmCyDoubleClick), scale);
+		var press = PressStep(at, XamlRoot?.RasterizationScale ?? 0, type);
+		controls.PointerPressed(press.X, press.Y, timestamp, AppMicroseconds(), press.Device, GetSystemMetrics(SmCxDoubleClick), GetSystemMetrics(SmCyDoubleClick), press.Scale);
 	}
 
 	/// <summary>
@@ -712,7 +724,7 @@ public sealed partial class MpvPlayerControls : UserControl
 	private static long AppMicroseconds() => (long)(System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency * 1_000_000);
 
 	/// <summary>The harness's press (HarnessPointer, dev builds): what <see cref="OnRootPointerPressed"/> does, a microsecond pointer clock.</summary>
-	internal void HarnessPointerPressed(Windows.Foundation.Point at) => PressAt(at, (ulong)AppMicroseconds(), PressDevice.Mouse);
+	internal void HarnessPointerPressed(Windows.Foundation.Point at) => PressAt(at, (ulong)AppMicroseconds(), Microsoft.UI.Input.PointerDeviceType.Mouse);
 
 	private const int SmCxDoubleClick = 36;
 	private const int SmCyDoubleClick = 37;

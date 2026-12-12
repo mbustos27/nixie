@@ -78,6 +78,9 @@ public sealed class HomeViewModelTests : IDisposable
 	[Fact]
 	public async Task BackToAFreshHome_ShowsItAtOnce_AndAsksTheServerNothing_UntilItChangesOrAges()
 	{
+		// 1.14.5 (BH-1123-m1): every row read (Shows has nothing new): a page with a row that failed alone is never fresh
+		// (HomeOpenedAgainSoon_AfterARowFailedAlone_...)
+		_latest[Shows.Id!.Value].SetResult([]);
 		AnswerEverything();
 		await NewHome().OnNavigatedTo(null!);
 		_client.Invocations.Clear();
@@ -281,6 +284,64 @@ public sealed class HomeViewModelTests : IDisposable
 		var saved = await _cache.Get(_client.Object.BaseUrl, _client.Object.UserId);
 		Assert.Equal(["Movies"], saved.Snapshot!.Rows.Select(x => x.Library.Name)); // a failed row isn't saved
 		Assert.DoesNotContain(Shows.Id!.Value, saved.Snapshot.EmptyLibraries);   // nor taken for an empty library
+	}
+
+	// Nixie 1.14.5 (BH-1123-m1): Home opened again within five minutes showed the saved page as fresh: the row that had failed on its
+	// own was gone, its Try again with it, and nothing was asked. The review of wip/1145-minors, Minor 5: and not the whole page asked
+	// again on every visit (Silo's shelves with it, to a server that may be answering Busy): that row alone, after its wait
+	[Fact]
+	public async Task HomeOpenedAgainSoon_AfterARowFailedAlone_ShowsItInItsPlace_AndAsksThatRowAlone_AfterAGrowingWait()
+	{
+		await HomeWithShowsFailed();
+		var saved = await _cache.Get(_client.Object.BaseUrl, _client.Object.UserId);
+		Assert.Equal(["Movies"], saved.Snapshot!.Rows.Select(x => x.Library.Name)); // the snapshot keeps the rows that loaded
+		Assert.True(saved.IsFresh);
+		Assert.Equal([("Shows", 1)], saved.FailedRows.Select(x => (x.Library.Name!, x.Index)));
+
+		async Task<HomeViewModel> Visit()
+		{
+			_client.Invocations.Clear();
+			var home = NewHome();
+			await home.OnNavigatedTo(null!);
+			_client.Verify(x => x.GetContinueWatching(), Times.Never); // never the whole page
+			_client.Verify(x => x.GetNextUp(), Times.Never);
+			_client.Verify(x => x.GetLatestItems(It.Is<BaseItemDto>(l => l.Name != "Shows")), Times.Never);
+			return home;
+		}
+
+		int AskedForShows() => _client.Invocations.Count(x => x.Method.Name == nameof(IJellyfinClient.GetLatestItems));
+
+		// at once: its line and Try again in its place, not asked yet (its first wait, 15 s)
+		var soon = await Visit();
+		Assert.Equal(["Movies", "Shows"], soon.RecentItems.Select(x => x.Library.Name));
+		var shows = Assert.Single(soon.RecentItems, x => x.Library.Name == "Shows");
+		Assert.True(shows.IsFailed);
+		Assert.True(shows.TryAgainCommand.CanExecute(null));
+		Assert.Equal(0, AskedForShows());
+
+		// after the wait: asked again, alone; it fails again: its line again, and the next wait is longer (30 s)
+		_clock.Advance(TimeSpan.FromSeconds(16));
+		_latest[Shows.Id!.Value] = new();
+		_latest[Shows.Id!.Value].SetResult(null);
+		var again = await Visit();
+		Assert.Equal(1, AskedForShows());
+		Assert.True(Assert.Single(again.RecentItems, x => x.Library.Name == "Shows").IsFailed);
+		_clock.Advance(TimeSpan.FromSeconds(16));
+		await Visit();
+		Assert.Equal(0, AskedForShows());
+
+		// after that wait: answered: its cards, saved with the page, no failed row left (the next visit asks nothing)
+		_clock.Advance(TimeSpan.FromSeconds(16));
+		_latest[Shows.Id!.Value] = new();
+		_latest[Shows.Id!.Value].SetResult([Item("Show 1")]);
+		var answered = await Visit();
+		Assert.Equal(1, AskedForShows());
+		Assert.Equal(["Show 1"], Assert.Single(answered.RecentItems, x => x.Library.Name == "Shows").Items.Select(x => x.Dto.Name));
+		var now = await _cache.Get(_client.Object.BaseUrl, _client.Object.UserId);
+		Assert.Empty(now.FailedRows);
+		Assert.Contains("Shows", now.Snapshot!.Rows.Select(x => x.Library.Name));
+		await Visit();
+		Assert.Equal(0, AskedForShows());
 	}
 
 	[Fact]

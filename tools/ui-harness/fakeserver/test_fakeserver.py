@@ -232,6 +232,28 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(200, self.request("/UserViews?userId=" + self.srv.user_id, token=self.token)[0])
         self.assertEqual(200, self.request("/Items?recursive=true&limit=1", token=self.token)[0])
 
+    # 1.14.5 (KNOWN-ISSUES 1.12.5 item 5): a Playback setting saved as Jellyfin 10.9 and later take it is kept (it was a 404)
+    def test_a_users_configuration_saved_is_kept_and_read_back(self):
+        status, me, _ = self.request("/Users/Me", token=self.token)
+        self.assertEqual(200, status)
+        self.assertTrue(me["Configuration"]["EnableNextEpisodeAutoPlay"])
+        config = dict(me["Configuration"], EnableNextEpisodeAutoPlay=False, AudioLanguagePreference="jpn")
+        self.assertEqual(204, self.request("/Users/Configuration?userId=" + self.srv.user_id, "POST", config, token=self.token)[0])
+        try:
+            for path in ("/Users/Me", "/Users/" + self.srv.user_id):
+                saved = self.request(path, token=self.token)[1]["Configuration"]
+                self.assertFalse(saved["EnableNextEpisodeAutoPlay"], path)
+                self.assertEqual("jpn", saved["AudioLanguagePreference"], path)
+                self.assertTrue(saved["RememberAudioSelections"], path)   # the rest as it was
+            # the older form, by the id in the path
+            self.assertEqual(204, self.request("/Users/%s/Configuration" % self.srv.user_id, "POST",
+                                               {"SubtitleMode": "Always"}, token=self.token)[0])
+            self.assertEqual("Always", self.request("/Users/Me", token=self.token)[1]["Configuration"]["SubtitleMode"])
+            self.assertEqual(401, self.request("/Users/Configuration?userId=" + self.srv.user_id, "POST", config)[0])
+        finally:
+            with self.srv.lock:
+                self.srv.user_config.clear()   # the class shares one server
+
     def test_home_rows(self):
         resume = self.get("/UserItems/Resume?limit=12&mediaTypes=Video")
         self.assertGreater(len(resume["Items"]), 4)

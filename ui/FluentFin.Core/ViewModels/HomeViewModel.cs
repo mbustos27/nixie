@@ -222,12 +222,16 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 				if (newest?.Invoke() != false && Snapshot() is { } shown && JellyfinClient.BaseUrl == serverUrl && JellyfinClient.UserId == userId)
 				{
 					WatchlistSaved(); // 1.12 (B6)
-					await homeCache.Save(serverUrl, userId, shown, cached.ChangesSeen);
+					await homeCache.Save(serverUrl, userId, shown, cached.ChangesSeen, FailedRows()); // 1.14.5 (BH-1123-m1)
 				}
 			}
 			else
 			{
 				await RefreshNixieIfNewDay(); // 1.8 (P1-1): a page saved under five minutes ago, before midnight: the new day's rows behind
+				if (!behind && cached.FailedRows.Count > 0)
+				{
+					await ShowFailedRowsAgain(cached.FailedRows, serverUrl ?? "", userId); // 1.14.5 (BH-1123-m1; the review's Minor 5)
+				}
 			}
 
 			// 1.12.3 (the review of wip/1122-small, Minor 1): a failed row shows its line, not content. Every read failed with the views read (the
@@ -573,6 +577,18 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		try
 		{
 			var items = await LatestOf(row); // 1.13 (D1): a merged row's libraries together
+			// 1.14.5 (the review of wip/1145-minors, Minor 5): each failure in a row lengthens the wait before a visit asks it again
+			if (row.Library.Id is { } rowId)
+			{
+				if (items is null)
+				{
+					homeCache.RowFailed(JellyfinClient.BaseUrl ?? "", JellyfinClient.UserId, rowId);
+				}
+				else
+				{
+					homeCache.RowAnswered(JellyfinClient.BaseUrl ?? "", JellyfinClient.UserId, rowId);
+				}
+			}
 
 			if (items is null && !row.IsLoading && !row.IsFailed)
 			{
@@ -1060,9 +1076,49 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 			if (JellyfinClient.BaseUrl == serverUrl && JellyfinClient.UserId == userId)
 			{
 				WatchlistSaved(); // 1.12 (B6)
-				await homeCache.Save(serverUrl, userId, shown, cached.ChangesSeen);
+				await homeCache.Save(serverUrl, userId, shown, cached.ChangesSeen, FailedRows()); // 1.14.5 (BH-1123-m1)
 			}
 		}
+	}
+
+	/// <summary>
+	/// Nixie 1.14.5 (BH-1123-m1; the review of wip/1145-minors, Minor 5): the rows showing their own failure line and Try again, with
+	/// their places. A snapshot never keeps such a row, so they are saved beside it: Home opened again within five minutes shows them
+	/// in their places (they were dropped, Try again with them) and asks only them again, not the whole page (Silo's shelves with it,
+	/// on every visit, to a server that may be answering Busy).
+	/// </summary>
+	private List<HomeFailedRow> FailedRows() =>
+		[.. RecentItems.Select((row, index) => (row, index)).Where(x => x.row.IsFailed).Select(x => new HomeFailedRow(x.row.Library, x.index))];
+
+	/// <summary>
+	/// Nixie 1.14.5 (BH-1123-m1; the review's Minor 5): a fresh saved page shown, the rows that had failed on their own go back in their
+	/// places with their line and Try again, and each whose backoff is over (<see cref="HomeCache.MayAskRowAgain"/>: 15 s after a first
+	/// failure, doubling, at most five minutes) is asked again as its Try again asks: its cards, or its line again. Nothing else is asked.
+	/// </summary>
+	private async Task ShowFailedRowsAgain(IReadOnlyList<HomeFailedRow> failedRows, string serverUrl, Guid userId)
+	{
+		var rows = new List<NamedQueryResult>();
+		foreach (var failed in failedRows.OrderBy(x => x.Index))
+		{
+			if (failed.Library.Id is not { } id || RecentItems.Any(x => x.Library.Id == id))
+			{
+				continue;
+			}
+
+			var row = new NamedQueryResult(failed.Library) { IsLoading = false, Retry = RetryRecentRow, IsFailed = true };
+			RecentItems.Insert(Math.Min(failed.Index, RecentItems.Count), row);
+			rows.Add(row);
+		}
+
+		if (rows.Count == 0)
+		{
+			return;
+		}
+
+		RefreshHero();
+		var due = rows.Where(row => homeCache.MayAskRowAgain(serverUrl, userId, row.Library.Id!.Value)).ToList();
+		SmartCollectionCatalog.Log?.LogInformation("Home: {Count} \"New in\" row(s) that couldn't be read shown again from the saved page; {Due} asked again now (the rest after their wait)", rows.Count, due.Count);
+		await Task.WhenAll(due.Select(RetryRecentRow));
 	}
 
 	// Seaglass 1.1.4 (interaction audit, item 4): N and C no longer play the first Next Up or Continue Watching item (a stray

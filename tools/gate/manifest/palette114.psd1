@@ -28,7 +28,11 @@
         Then     = 'tools\ui-harness\offscreen\then-114-palette.ps1'
         Steps    = 'home'
         Env      = @{ NIXIE_LAYOUT = ''; NIXIE_THEME = 'Dark'; PALETTE_CASE = 'switch' }   # '': removed (run-job.ps1), so a switch shows the theme chosen
-        Themes   = @('Classic', 'DriveIn')
+        # Not Cinematic: PaletteTheme builds the accent again only when the palette's accent backgrounds change, and Cinematic's
+        # second palette (Noir) shares Velvet's, so its three accent rows can't hold there (by design). 1.14.5 ran all four
+        # (wip/1145-minors, gate run A, 2026-12-11): Classic, Drive-in and Editorial 23/23; Cinematic 20/23, only those rows,
+        # its Settings rows (drawn as opened anew through each switch) passed
+        Themes   = @('Classic', 'DriveIn', 'Editorial')
         Sizes    = 'none'
         Minutes  = 10
         Fails173 = '1.13.0 has no Palette list in Settings: the pick throws ("no ''Palette'' list in Settings")'

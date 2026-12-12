@@ -89,9 +89,10 @@ public sealed partial class SettingsPage : Page
 	public Core.Outside.TrailerLookupSettingsViewModel TrailerLookup { get; } = new(App.GetService<Core.Outside.TmdbTrailerLookup>());
 	// end 1.10 trailer
 
-	/// <summary>Nixie 1.3.0: Settings &gt; Appearance &gt; Theme: a choice applies at once (ThemeSwitcher) and is saved on this PC.</summary>
+	/// <summary>Nixie 1.3.0: Settings &gt; Appearance &gt; Theme: a choice applies at once (ThemeSwitcher) and is saved on this PC.
+	/// Nixie 1.14.5: it follows the theme only while the page is shown (<see cref="HookViewModel"/>).</summary>
 	public FluentFin.ViewModels.ThemePickerViewModel ThemePicker { get; } =
-		new(App.GetService<FluentFin.Services.ThemeService>(), id => App.GetService<FluentFin.Services.ThemeSwitcher>().SwitchAsync(id));
+		new(App.GetService<FluentFin.Services.ThemeService>(), id => App.GetService<FluentFin.Services.ThemeSwitcher>().SwitchAsync(id), attach: false);
 
 	/// <summary>Nixie 1.13: Settings &gt; Appearance &gt; Accent color: a pick applies at once and is saved for the theme shown (AccentTheme).</summary>
 	public FluentFin.ViewModels.AccentPickerViewModel AccentPicker { get; } = new();
@@ -125,12 +126,7 @@ public sealed partial class SettingsPage : Page
 
 		// Nixie 1.3.0: the active theme's options block: an element as it is, anything else drawn by the theme's ThemeOptionsTemplate
 		ShowThemeOptions();
-		ThemePicker.PropertyChanged += OnThemePickerChanged;
-		Unloaded += (_, _) =>
-		{
-			ThemePicker.PropertyChanged -= OnThemePickerChanged;
-			ThemePicker.Detach();
-		};
+		// (1.14.5: its picker follows the theme only while the page is shown: HookViewModel)
 
 		// 1.7 keyless: the status lines follow the sources only while the page is shown
 		Loaded += (_, _) => OutsideSources.Attach();
@@ -144,7 +140,8 @@ public sealed partial class SettingsPage : Page
 		// 1.14.1 (BH-1141-M2): what the view model calls back on the page (a Glass pick, removing asks first, Silo's sign-in and the
 		// keyboard after it) is handed to it only while the page is shown. XAML holds the view model by a plain COM reference (a
 		// collection can't see through it), so a view model holding the page kept every Settings page left alive: 21 to 50 MB a visit.
-		HookViewModel();
+		// 1.14.5 (the leak review's Minor): from the first Loaded on, not from here: a page a fast second click replaced before it was
+		// shown gets no Unloaded, and so kept its hooks, and the view model or the app's ThemeService the page.
 		Loaded += (_, _) => HookViewModel();
 		// (an Unloaded that comes after the page was shown again, as WinUI can send them, leaves the page hooked)
 		Unloaded += (_, _) =>
@@ -172,15 +169,23 @@ public sealed partial class SettingsPage : Page
 		ViewModel.PropertyChanged += OnSiloSignedInChanged;
 		// 1.10 (silo, B0): Sign in to Silo too: the native sign-in, kept beside the Jellyfin one in use
 		ViewModel.OpenSiloSignIn = OpenSiloSignInAsync;
+		// Nixie 1.3.0 / 1.14.5: the theme picker follows the theme (the app's ThemeService holds it meanwhile) and shows the active
+		// theme's options block (a switch made while the page wasn't shown is caught up on here)
+		ThemePicker.PropertyChanged -= OnThemePickerChanged;
+		ThemePicker.PropertyChanged += OnThemePickerChanged;
+		ThemePicker.Attach();
 	}
 
-	// the page left: the view model holds nothing of it (Confirm and OpenSiloSignIn unset do nothing: SettingsViewModel.Asked, SignInToSilo)
+	// the page left: the view model holds nothing of it (Confirm and OpenSiloSignIn unset do nothing: SettingsViewModel.Asked, SignInToSilo),
+	// and ThemeService nothing of its picker
 	private void UnhookViewModel()
 	{
 		ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
 		ViewModel.PropertyChanged -= OnSiloSignedInChanged;
 		ViewModel.Confirm = null;
 		ViewModel.OpenSiloSignIn = null;
+		ThemePicker.PropertyChanged -= OnThemePickerChanged;
+		ThemePicker.Detach();
 	}
 
 	private Task<bool> ConfirmAsync(ConfirmPrompt prompt) => ConfirmDialog.AskAsync(XamlRoot, prompt);

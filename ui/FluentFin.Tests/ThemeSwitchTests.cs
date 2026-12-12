@@ -244,6 +244,53 @@ public sealed class ThemeSwitchTests
 		picker.Detach();
 	}
 
+	// Nixie 1.14.5 (the 1.14.1 leak review's Minor): a picker made for a page that was never shown, held by nothing else
+	[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+	private static WeakReference UnshownPicker(ThemeService service, bool attach) =>
+		new(new ThemePickerViewModel(service, _ => Task.CompletedTask, attach: attach));
+
+	[Fact]
+	public void SettingsPicker_FollowsTheTheme_OnlyWhileAttached_AndTheServiceLetsGoOfOneNeverShown()
+	{
+		// Nixie 1.14.5: Settings makes its picker with attach: false and follows the theme only while it is shown (Attach on Loaded,
+		// Detach on Unloaded). The picker subscribed in its constructor, so the app's ThemeService held the picker (and the picker its
+		// page) of a Settings page a fast second click replaced before it was shown: no Unloaded came to detach it.
+		var service = Service(LayoutThemeId.DriveIn);
+		var unshown = UnshownPicker(service, attach: false);
+		var following = UnshownPicker(service, attach: true);
+		for (var i = 0; i < 3; i++)
+		{
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+		}
+
+		Assert.False(unshown.IsAlive, "the service kept a picker that was never attached");
+		Assert.True(following.IsAlive, "(the test's own check: an attached picker is held by the service)");
+
+		var picker = new ThemePickerViewModel(service, _ => Task.CompletedTask, attach: false);
+		service.Choose(LayoutThemeId.Editorial);
+		Assert.Equal(LayoutThemeId.DriveIn, picker.Selected!.Id); // not following yet
+
+		// shown: it catches up with the switch made meanwhile, then follows
+		picker.Attach();
+		Assert.Equal(LayoutThemeId.Editorial, picker.Selected!.Id);
+		Assert.True(picker.Options[2].IsActive);
+		Assert.Equal("Fake Editorial options", picker.OptionsHeader);
+		var blocks = 0;
+		picker.PropertyChanged += (_, e) => blocks += e.PropertyName == nameof(ThemePickerViewModel.OptionsBlock) ? 1 : 0;
+		picker.Attach(); // (shown again: twice is once, and nothing changed, so nothing is made again)
+		Assert.Equal(0, blocks);
+		service.Choose(LayoutThemeId.Cinematic);
+		Assert.Equal(LayoutThemeId.Cinematic, picker.Selected!.Id);
+		Assert.Equal(1, blocks);
+
+		// left: it stops following
+		picker.Detach();
+		service.Choose(LayoutThemeId.DriveIn);
+		Assert.Equal(LayoutThemeId.Cinematic, picker.Selected!.Id);
+		Assert.Equal(1, blocks);
+	}
+
 	[Fact]
 	public void ThePicker_IsHidden_WithOneTheme()
 	{
