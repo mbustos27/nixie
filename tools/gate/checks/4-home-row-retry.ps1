@@ -14,8 +14,9 @@
 #   its auto-repeats posted as a held key sends them: one request (the review of wip/1122-small, Minor 5: one a repeat, on a
 #   server that fails at once). A click is the dev build's pointer hook (posted clicks never reach WinUI off-screen:
 #   g2-common.ps1), so the entries are Dev.
-#   2b. (1.14.5, BH-1123-m1) Home opened again (Movies, then Home) while the server still fails: the row asked again, its line
-#      and Try again in its place (the saved page was fresh for five minutes and dropped the row).
+#   2b. (1.14.5, BH-1123-m1) Home opened again (Movies, then Home) while the server still fails: the row's line and Try again in
+#      its place (the saved page was fresh for five minutes and dropped the row), and no Continue watching or Next up read (the
+#      page isn't refreshed whole for one row; the row alone is asked after its wait).
 #   GATE_RETRY_MODE=undo (the review's Minor 3): the failing row is the page's last stop (GATE_RETRY_LIBRARY: Anime, the last
 #   library), a Continue watching card removed by its menu shows Home's notice with Undo, and Down (or the D-pad) from Try again
 #   goes to that Undo, as from a row (BH-112-M2: the gamepad's only way to it); Up from Undo comes back to Try again.
@@ -223,7 +224,8 @@ if ($gcFirst -eq 'keyboard' -and $gcP.Reached) {
 
 # ---- 2b. Nixie 1.14.5 (BH-1123-m1): Home opened again within five minutes, the server still failing ----------------------------
 # The saved page was taken for fresh and never keeps a failed row: the row was gone, its Try again with it, and nothing was asked.
-# Movies, then Home, on the top bar: the row asked again, its line and Try again in its place.
+# Movies, then Home, on the top bar: the row's line and Try again in its place; and (the review of wip/1145-minors, Minor 5) the page
+# not asked again whole for it: no Continue watching or Next up read (that row alone is asked, after its wait: HomeViewModelTests).
 $gcMark = Get-Mark
 try {
     Open-Nav 'Movies'; $script:page = 'library:Movies'
@@ -232,12 +234,13 @@ try {
     $gcNav = ''
 }
 catch { $gcNav = " (the top bar: $($_.Exception.Message))" }
-[void](Wait-Until { if ((Gc-Reads $gcMark).Count -ge $gcPerPress) { $true } } -Seconds 15 -PollMs 200)
 $gcRevisit = Wait-Until { Gc-ScrollToButton } -Seconds 20 -PollMs 500
+Start-Sleep -Seconds 2
 $gcReads = @(Gc-Reads $gcMark)
-Check "${gcId}: Home opened again (Movies, then Home) while the server fails: '$gcRow' asked again, its line and Try again in its place" `
-    ([bool]$gcRevisit -and [bool](Find-Ui -Name $gcLine -Type 'Text') -and $gcReads.Count -ge $gcPerPress -and -not $gcNav) `
-    "$($gcReads.Count) request(s) ($(@($gcReads | ForEach-Object { $_.status }) -join ', ')); Try again: $(Gc-Say-Rect (Gc-Rect $gcRevisit))$gcNav"
+$gcWhole = @(Get-Requests $gcMark | Where-Object { (Get-Origin $_) -eq 'ui' -and $_.path -match '/(UserItems/Resume|Shows/NextUp)$' })
+Check "${gcId}: Home opened again (Movies, then Home) while the server fails: '$gcRow' keeps its line and Try again in its place, and the page isn't asked again whole" `
+    ([bool]$gcRevisit -and [bool](Find-Ui -Name $gcLine -Type 'Text') -and $gcWhole.Count -eq 0 -and -not $gcNav) `
+    "the row asked $($gcReads.Count) time(s) ($(@($gcReads | ForEach-Object { $_.status }) -join ', ')); Continue watching / Next up read $($gcWhole.Count) time(s); Try again: $(Gc-Say-Rect (Gc-Rect $gcRevisit))$gcNav"
 Shot "$gcId-revisit"
 if (-not $gcRevisit) { return }
 

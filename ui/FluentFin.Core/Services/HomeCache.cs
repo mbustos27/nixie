@@ -41,8 +41,19 @@ public sealed record HomeSnapshotNixieRow(SmartCollections.SmartCollection Colle
 
 public sealed record HomeSnapshotRow(BaseItemDto Library, IReadOnlyList<BaseItemDto> Items);
 
+/// <summary>
+/// Nixie 1.14.5 (BH-1123-m1; the review of wip/1145-minors, Minor 5): a "New in" row that failed on its own, and its place among the
+/// page's rows. A snapshot keeps no failed row; the page saved in memory keeps these beside it, so a visit within five minutes shows
+/// the row's line and Try again in its place and asks that row alone again (after its backoff), not the whole page.
+/// </summary>
+public sealed record HomeFailedRow(BaseItemDto Library, int Index);
+
 /// <summary>The snapshot to show at once (none when there is none), whether it is fresh enough to skip a refresh, and the server changes seen when it was read.</summary>
-public sealed record CachedHome(HomeSnapshot? Snapshot, bool IsFresh, int ChangesSeen);
+public sealed record CachedHome(HomeSnapshot? Snapshot, bool IsFresh, int ChangesSeen)
+{
+	/// <summary>Nixie 1.14.5: the rows that had failed on their own when a fresh page was saved (none from disk: that page is refreshed whole).</summary>
+	public IReadOnlyList<HomeFailedRow> FailedRows { get; init; } = [];
+}
 
 /// <summary>
 /// fluentfin-mpv: the last home page, per server address and user, so Home shows at once instead of placeholders.
@@ -80,7 +91,46 @@ public sealed class HomeCache : IDisposable
 	// before that is not saved
 	private readonly Dictionary<string, int> _forgotten = [];
 
-	private sealed record Remembered(string Key, HomeSnapshot Snapshot, long SavedAt, bool Changed);
+	private sealed record Remembered(string Key, HomeSnapshot Snapshot, long SavedAt, bool Changed)
+	{
+		public IReadOnlyList<HomeFailedRow> FailedRows { get; init; } = [];
+	}
+
+	// Nixie 1.14.5 (the review of wip/1145-minors, Minor 5): a row's reads that failed in a row (the page's key and the row's id), and
+	// when the last did: the next is asked only after RowBackoff, so a server answering Busy (Silo's 429 or 503) is not asked on every visit
+	private readonly Dictionary<(string Key, Guid Row), (long At, int Count)> _rowFailures = [];
+
+	/// <summary>Nixie 1.14.5: how long after its <paramref name="failures"/>-th failure in a row a row is asked again by a visit: 15 s, doubling, at most <see cref="FreshFor"/>.</summary>
+	public static TimeSpan RowBackoff(int failures) =>
+		TimeSpan.FromSeconds(Math.Min(FreshFor.TotalSeconds, 15 * Math.Pow(2, Math.Clamp(failures - 1, 0, 16))));
+
+	/// <summary>Nixie 1.14.5: a row's read failed (on a load, a visit's ask or its Try again).</summary>
+	public void RowFailed(string serverUrl, Guid userId, Guid rowId)
+	{
+		var key = (Key(serverUrl, userId), rowId);
+		lock (_lock)
+		{
+			_rowFailures[key] = (_time.GetTimestamp(), _rowFailures.TryGetValue(key, out var was) ? was.Count + 1 : 1);
+		}
+	}
+
+	/// <summary>Nixie 1.14.5: a row's read answered: its backoff is over.</summary>
+	public void RowAnswered(string serverUrl, Guid userId, Guid rowId)
+	{
+		lock (_lock)
+		{
+			_rowFailures.Remove((Key(serverUrl, userId), rowId));
+		}
+	}
+
+	/// <summary>Nixie 1.14.5: whether a visit may ask a row that failed again now (its backoff over); a Try again always asks.</summary>
+	public bool MayAskRowAgain(string serverUrl, Guid userId, Guid rowId)
+	{
+		lock (_lock)
+		{
+			return !_rowFailures.TryGetValue((Key(serverUrl, userId), rowId), out var failed) || _time.GetElapsedTime(failed.At) >= RowBackoff(failed.Count);
+		}
+	}
 
 	public HomeCache(KnownFolders folders, IObservable<IOutboundWebSocketMessage> serverMessages, ILogger<HomeCache> logger)
 		: this(Path.Combine(folders.ApplicationData, "HomeCache"), serverMessages, logger, TimeProvider.System)
@@ -266,7 +316,7 @@ public sealed class HomeCache : IDisposable
 			changes = _changes;
 			if (_memory is { } memory && memory.Key == key)
 			{
-				return new CachedHome(memory.Snapshot, !memory.Changed && _time.GetElapsedTime(memory.SavedAt) < FreshFor, changes);
+				return new CachedHome(memory.Snapshot, !memory.Changed && _time.GetElapsedTime(memory.SavedAt) < FreshFor, changes) { FailedRows = memory.FailedRows };
 			}
 		}
 
@@ -308,11 +358,11 @@ public sealed class HomeCache : IDisposable
 	/// <summary>
 	/// Keeps what the page now shows. <paramref name="changesSeen"/> is from the <see cref="Get"/> that started the refresh:
 	/// a change during the refresh keeps the snapshot stale, and a sign-out (or the removal of the saved login) during it
-	/// drops it. Nixie 1.14.5 (BH-1123-m1): <paramref name="stale"/>, the page shown lacks something it should have (a row that failed
-	/// on its own, which a snapshot doesn't keep): kept, but not fresh, so the next visit asks again rather than dropping the row and
-	/// its Try again for five minutes.
+	/// drops it. Nixie 1.14.5 (BH-1123-m1; the review of wip/1145-minors, Minor 5): <paramref name="failedRows"/>, the rows that failed
+	/// on their own (a snapshot keeps none), kept beside it in memory: a visit while it is fresh shows them in their places and asks
+	/// only them again (<see cref="MayAskRowAgain"/>). The file keeps none: a page read from disk is refreshed whole.
 	/// </summary>
-	public async Task Save(string serverUrl, Guid userId, HomeSnapshot snapshot, int changesSeen, bool stale = false)
+	public async Task Save(string serverUrl, Guid userId, HomeSnapshot snapshot, int changesSeen, IReadOnlyList<HomeFailedRow>? failedRows = null)
 	{
 		var key = Key(serverUrl, userId);
 		string? login;
@@ -323,7 +373,7 @@ public sealed class HomeCache : IDisposable
 				return;
 			}
 
-			_memory = new Remembered(key, snapshot, _time.GetTimestamp(), Changed: stale || _changes != changesSeen);
+			_memory = new Remembered(key, snapshot, _time.GetTimestamp(), Changed: _changes != changesSeen) { FailedRows = failedRows ?? [] };
 			_logins.TryGetValue(key, out login);
 		}
 
