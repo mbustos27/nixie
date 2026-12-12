@@ -23,7 +23,7 @@
         Sizes    = 'none'
         Dev      = $false
         Minutes  = 12
-        Fails173 = 'run on 1.14.4''s f7d498d6 (a Debug build, this PC, 2026-12-11, 4:16 PM, each theme alone): while the 12,500 loaded the window held 234 ms at most in Classic, 262 in Drive-in, 171 in Cinematic (no [freeze] hitch); each hold over 200 ms was the layout right after a fold landed (its reset made every card in view again). With the fix reverted and the counter kept (4:35 PM, Classic and Drive-in alone): 102 cards made after the first screen in each (34 a fold), 324 and 218 ms; this check failed in both. On this branch (4:24 PM, alone): 0 cards made after the first screen, folds 3 to 11 ms on the window; Cinematic 103 ms, Drive-in 186, Classic 236 once (one page''s own 249 ms while the library index read the same library behind it) and no hold over 100 ms rerun alone (4:30 PM). Run beside other big-library checks: rerun alone'
+        Fails173 = 'run on 1.14.4''s f7d498d6 (a Debug build, this PC, 2026-12-11, 4:16 PM, each theme alone): while the 12,500 loaded the window held 234 ms at most in Classic, 262 in Drive-in, 171 in Cinematic (no [freeze] hitch); each hold over 200 ms was the layout right after a fold landed (its reset made every card in view again). With the fix reverted and the counter kept (4:35 PM, Classic and Drive-in alone): 102 cards made after the first screen in each (34 a fold), 324 and 218 ms; this check failed in both. On this branch (4:24 PM, alone): 0 cards made after the first screen, folds 3 to 11 ms on the window; Cinematic 103 ms, Drive-in 186, Classic 236 once (one page''s own 249 ms while the library index read the same library behind it) and no hold over 100 ms rerun alone (4:30 PM); the final build (5:12 PM, alone): no hold over 100 ms in the load in any of the three, first screen 197 to 533 ms, 17 to 20 MB per 1,000 titles. Run beside other big-library checks: rerun alone'
     }
     @{
         # the same on a Jellyfin server (the fake's Archive of 20,000 films, its pages as fast as the fake answers): Silo comes first
@@ -43,6 +43,6 @@
         Tier     = 'nightly'
         Dev      = $false
         Minutes  = 10
-        Fails173 = 'pending'
+        Fails173 = 'a guard, not this fix''s revert check: the fake''s Jellyfin pages come in Nixie''s own order, so nothing folds. On 1.14.4''s f7d498d6 (a Debug build, this PC, 2026-12-11, 5:20 PM, each theme alone) the window held 132 ms at most in Cinematic, 190 in Classic, 189 in Drive-in (no [freeze] hitch), and the cards check could not pass (no [perf] library cards lines before 1.14.5); on this branch (5:15 PM, alone) 130, 112 and 198 ms, 0 cards made after the first screen. The holds left (100 to 200 ms) come while the library index reads the same library behind the window (its people pass); Editorial''s libflow holds 136 to 201 ms the same way'
     }
 ) }

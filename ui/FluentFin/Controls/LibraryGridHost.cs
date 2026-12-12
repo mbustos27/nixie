@@ -100,7 +100,7 @@ internal sealed class LibraryGridHost
 			}
 
 			_keep = null;
-			_cardsAfterChange = true; // 1.14.5: said after the layout that follows
+			SayCardsAfterLayout(); // 1.14.5
 			QueueView();
 		};
 		FluentFin.Services.WhileLoaded.Hold(page, () => items.CollectionChanged += itemsChanged, () => items.CollectionChanged -= itemsChanged);
@@ -110,7 +110,6 @@ internal sealed class LibraryGridHost
 		repeater.ElementPrepared += (_, _) => _cards.Made++;
 		repeater.ElementIndexChanged += (_, _) => _cards.Moved++;
 		repeater.ElementClearing += (_, _) => _cards.Cleared++;
-		repeater.LayoutUpdated += (_, _) => SayCards();
 
 		if (letters is not null)
 		{
@@ -346,16 +345,22 @@ internal sealed class LibraryGridHost
 	// ---- Nixie 1.14.5: the cards drawn, in the log ------------------------------------------------------------------------
 
 	private (int Made, int Moved, int Cleared) _cards, _cardsSaid;
-	private bool _cardsAfterChange;
+	private bool _cardsAfterLayout;
 
-	private void SayCards()
+	// LayoutUpdated is the whole window's (every layout pass anywhere calls it): heard for the one layout after a change of the titles only
+	private void SayCardsAfterLayout()
 	{
-		if (!_cardsAfterChange)
+		if (!_cardsAfterLayout)
 		{
-			return;
+			_cardsAfterLayout = true;
+			_repeater.LayoutUpdated += SayCards;
 		}
+	}
 
-		_cardsAfterChange = false;
+	private void SayCards(object? sender, object e)
+	{
+		_repeater.LayoutUpdated -= SayCards;
+		_cardsAfterLayout = false;
 		var (was, now) = (_cardsSaid, _cards);
 		_cardsSaid = now;
 		Microsoft.Extensions.Logging.LoggerExtensions.LogDebug(App.GetService<Microsoft.Extensions.Logging.ILogger<LibraryGridHost>>(),

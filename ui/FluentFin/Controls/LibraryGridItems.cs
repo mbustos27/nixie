@@ -20,7 +20,8 @@ namespace FluentFin.Controls;
 internal sealed partial class LibraryGridItems : IList, INotifyCollectionChanged, IKeyIndexMapping
 {
 	// a title's key, for as long as the title lives: the same object is the same title in every order (a fold moves the view model's
-	// objects, it never makes them anew), and two titles never share one (a title with no id, or the same id in two libraries)
+	// objects, it never makes them anew), and two titles never share one (a title with no id, or the same id in two libraries). The
+	// view model's list holds each title once (LibraryViewModel.Add keeps a title once by its id), as the repeater's keys must be
 	private static readonly ConditionalWeakTable<BaseItemViewModel, string> Keys = new();
 	private static long _lastKey;
 

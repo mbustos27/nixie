@@ -112,5 +112,11 @@ public sealed class LibraryGridItems1145Tests
 		var host = Source("Controls", "LibraryGridHost.cs");
 		Assert.Contains("repeater.ItemsSource = new LibraryGridItems(vm.Items);", host);
 		Assert.Contains("\"[perf] library cards since the lines before: made {Made}, moved {Moved}, let go {Cleared} ({Titles} titles)\"", host);
+		// the window's every layout is heard only once after a change of the titles (LayoutUpdated is global: a page that stayed on it
+		// would be called on each layout anywhere for as long as it lived)
+		Assert.Single(System.Text.RegularExpressions.Regex.Matches(host, @"LayoutUpdated \+="));
+		Assert.Contains("_repeater.LayoutUpdated += SayCards;", host);
+		var say = host[host.IndexOf("private void SayCards(object? sender, object e)", StringComparison.Ordinal)..];
+		Assert.StartsWith("private void SayCards(object? sender, object e)\n\t{\n\t\t_repeater.LayoutUpdated -= SayCards;", say);
 	}
 }
