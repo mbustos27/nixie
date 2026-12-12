@@ -141,18 +141,20 @@ public sealed class RemoteSenderClientTests : IAsyncLifetime
 		return Task.CompletedTask;
 	}
 
-	private Lazy<Task<int?>> Version() => new(() => _client.ReadServerMajor());
+	private readonly SteppedTime _time = new();
 
-	private async Task<IOutboundWebSocketMessage[]> Forward(Lazy<Task<int?>> version, params IOutboundWebSocketMessage[] messages)
+	private ServerMajorRead Version() => new(_client.ReadServerMajor, _time);
+
+	private async Task<IOutboundWebSocketMessage[]> Forward(ServerMajorRead version, params IOutboundWebSocketMessage[] messages)
 	{
 		foreach (var message in messages)
 		{
 			_client.ForwardServerMessage(message, Me, version);
 		}
 
-		if (version.IsValueCreated)
+		if (version.Last is { } read)
 		{
-			await version.Value;
+			await read;
 			await Task.Delay(100); // the continuation that hands on what waited for the version
 		}
 
@@ -200,6 +202,39 @@ public sealed class RemoteSenderClientTests : IAsyncLifetime
 		Assert.Single(handed);
 	}
 
+	// the review of 0bc126d0, m2: a blip on a 12.x server dropped the account's own messages until the next sign-in
+	[Fact]
+	public async Task AFailedVersionRead_IsAskedAgainAfterAFewMinutes_NotKeptForTheSignIn()
+	{
+		var version = Version();
+		var message = RemoteSenderTests.General(GeneralCommand_Name.DisplayMessage, null);
+		_server.Respond("/System/Info/Public", 500, "");
+		Assert.Empty(await Forward(version, message));
+
+		_server.Respond("/System/Info/Public", 200, """{"Version":"12.4.0","Id":"fake-server"}""");
+		_time.Now += ServerMajorRead.RetryAfter - TimeSpan.FromSeconds(1);
+		Assert.Empty(await Forward(version, message)); // within the few minutes: still below 12, and not asked again
+		Assert.Single(_server.ApiRequests, x => x.Path == "/System/Info/Public");
+
+		_time.Now += TimeSpan.FromSeconds(2);
+		Assert.Equal([message], await Forward(version, message));
+		Assert.Equal(2, _server.ApiRequests.Count(x => x.Path == "/System/Info/Public"));
+
+		_time.Now += ServerMajorRead.RetryAfter * 10; // a version read is kept
+		Assert.Equal([message, message], await Forward(version, message));
+		Assert.Equal(2, _server.ApiRequests.Count(x => x.Path == "/System/Info/Public"));
+	}
+
+	// the review of 0bc126d0, m3: a remote command straight from the socket would skip the sender check
+	[Fact]
+	public void ObservingTheSocket_RefusesRemoteCommands_AndStillGivesTheRest()
+	{
+		Assert.Throws<NotSupportedException>(() => _client.ObserveWebSocket<PlayMessage>());
+		Assert.Throws<NotSupportedException>(() => _client.ObserveWebSocket<PlaystateMessage>());
+		Assert.Throws<NotSupportedException>(() => _client.ObserveWebSocket<GeneralCommandMessage>());
+		Assert.NotNull(_client.ObserveWebSocket<SessionsMessage>()); // the dashboard's sessions list
+	}
+
 	[Fact]
 	public async Task AMessageWaitingForTheVersion_IsDropped_WhenTheSignInEndedMeanwhile()
 	{
@@ -207,7 +242,7 @@ public sealed class RemoteSenderClientTests : IAsyncLifetime
 		var version = Version();
 
 		_client.ForwardServerMessage(RemoteSenderTests.General(GeneralCommand_Name.DisplayMessage, null), Me, version, () => false);
-		await version.Value;
+		await version.Last!;
 		await Task.Delay(100);
 
 		Assert.Empty(_handed);
@@ -222,7 +257,7 @@ public sealed class RemoteSenderClientTests : IAsyncLifetime
 		var handed = await Forward(version, RemoteSenderTests.Playstate(Me), RemoteSenderTests.Play(Me));
 
 		Assert.Equal(2, handed.Length);
-		Assert.False(version.IsValueCreated);
+		Assert.Null(version.Last);
 		Assert.DoesNotContain(_server.ApiRequests, x => x.Path.Contains("/System/Info", StringComparison.OrdinalIgnoreCase));
 	}
 
@@ -239,5 +274,139 @@ public sealed class RemoteSenderClientTests : IAsyncLifetime
 		var sessions = await _client.GetControllableSessions();
 
 		Assert.Equal(["mine"], sessions.Select(x => x.Id));
+	}
+}
+
+internal sealed class SteppedTime : TimeProvider
+{
+	public DateTimeOffset Now { get; set; } = DateTimeOffset.UnixEpoch;
+
+	public override DateTimeOffset GetUtcNow() => Now;
+}
+
+/// <summary>
+/// 1.14.5 (remote, the review of 0bc126d0, m1): the real socket path. The fake server accepts the client's own <c>/socket</c> and
+/// sends Jellyfin's JSON frames down it, so the sender check is proved where the client subscribes to its socket, and the
+/// "sign-in ended" check is the client's own.
+/// </summary>
+[Collection(SessionInfoCollection.Name)]
+public sealed class RemoteSenderSocketTests : IAsyncLifetime
+{
+	private static readonly Guid Me = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000001");
+	private static readonly Guid Other = Guid.Parse("bbbbbbbb-0000-0000-0000-000000000002");
+
+	private readonly FakeJellyfin _server = new();
+	private readonly CoreListLogger<JellyfinClient> _log = new();
+	private readonly ConcurrentQueue<IOutboundWebSocketMessage> _handed = new();
+	private readonly TaskCompletionSource<System.Net.WebSockets.WebSocket> _connected = new(TaskCreationOptions.RunContinuationsAsynchronously);
+	private JellyfinClient _client = null!;
+
+	public async Task InitializeAsync()
+	{
+		_server.AcceptSocket = socket =>
+		{
+			if (_connected.TrySetResult(socket))
+			{
+				_ = Drain(socket);
+			}
+		};
+		_server.Start();
+		var observer = new Mock<IObserver<IOutboundWebSocketMessage>>();
+		observer.Setup(x => x.OnNext(It.IsAny<IOutboundWebSocketMessage>())).Callback<IOutboundWebSocketMessage>(_handed.Enqueue);
+		_client = new JellyfinClient(_log, observer.Object, Mock.Of<IJumpListService>(), Mock.Of<IDeviceProfileFactory>(), Mock.Of<ISettings>(), TestHomeCache.Unused());
+		await _client.Initialize(_server.BaseUrl, new AuthenticationResult
+		{
+			AccessToken = "fake-token-0123456789",
+			ServerId = "fake-server",
+			User = new UserDto { Id = Me, Name = "alice" },
+		});
+	}
+
+	public Task DisposeAsync()
+	{
+		_client.StopWebSocket();
+		_server.Dispose();
+		return Task.CompletedTask;
+	}
+
+	// the client's keep-alives, read and let go
+	private static async Task Drain(System.Net.WebSockets.WebSocket socket)
+	{
+		var buffer = new byte[4096];
+		try
+		{
+			while (socket.State == System.Net.WebSockets.WebSocketState.Open)
+			{
+				await socket.ReceiveAsync(buffer, CancellationToken.None);
+			}
+		}
+		catch (Exception)
+		{
+			// closed
+		}
+	}
+
+	private async Task Send(string type, string data)
+	{
+		var socket = await _connected.Task.WaitAsync(TimeSpan.FromSeconds(15));
+		var frame = $$"""{"MessageType":"{{type}}","MessageId":"{{Guid.NewGuid():N}}","Data":{{data}}}""";
+		await socket.SendAsync(System.Text.Encoding.UTF8.GetBytes(frame), System.Net.WebSockets.WebSocketMessageType.Text, true, CancellationToken.None);
+	}
+
+	private static async Task Until(Func<bool> done)
+	{
+		for (var i = 0; i < 100 && !done(); i++)
+		{
+			await Task.Delay(100);
+		}
+	}
+
+	private List<IOutboundWebSocketMessage> Commands() => [.. _handed.Where(x => RemoteSender.IsRemoteCommand(x, out _, out _))];
+
+	[Fact]
+	public async Task AnotherAccountsCommand_OnTheRealSocket_NeverReachesTheApp_ButThisAccountsDoes()
+	{
+		await Send("Playstate", $$"""{"Command":"Unpause","ControllingUserId":"{{Other:N}}"}""");
+		await Send("Playstate", $$"""{"Command":"Pause","ControllingUserId":"{{Me:N}}"}""");
+		await Until(() => Commands().Count > 0);
+		await Task.Delay(300);
+
+		var command = Assert.IsType<PlaystateMessage>(Assert.Single(Commands()));
+		Assert.Equal(PlaystateRequest_Command.Pause, command.Data!.Command);
+		Assert.Contains(_log.Entries, x => x.Message.Contains("Playstate:Unpause from another account was dropped", StringComparison.Ordinal));
+	}
+
+	[Fact]
+	public async Task AMessageOnTheRealSocket_WaitingForTheVersion_IsDropped_WhenTheSocketStopsMeanwhile()
+	{
+		using var reading = new ManualResetEventSlim();
+		using var release = new ManualResetEventSlim();
+		_server.Respond("/System/Info/Public", _ =>
+		{
+			reading.Set();
+			release.Wait(TimeSpan.FromSeconds(10));
+			return (200, """{"Version":"12.4.0","Id":"fake-server"}""", null);
+		});
+
+		await Send("GeneralCommand", """{"Name":"DisplayMessage","Arguments":{"Header":"h","Text":"t"}}""");
+		Assert.True(reading.Wait(TimeSpan.FromSeconds(10)), "the version read never started");
+		_client.StopWebSocket(); // the sign-in ends while the version is read
+		release.Set();
+		await Until(() => _log.Entries.Any(x => x.Message.Contains("the sign-in it came for has ended", StringComparison.Ordinal)));
+
+		Assert.Empty(Commands());
+		Assert.Contains(_log.Entries, x => x.Message.Contains("GeneralCommand:DisplayMessage was dropped: the sign-in it came for has ended", StringComparison.Ordinal));
+	}
+
+	[Fact]
+	public async Task AMessageOnTheRealSocket_WithTheSocketStillOpen_IsTakenOn12()
+	{
+		_server.Respond("/System/Info/Public", 200, """{"Version":"12.4.0","Id":"fake-server"}""");
+
+		await Send("GeneralCommand", """{"Name":"DisplayMessage","Arguments":{"Header":"h","Text":"t"}}""");
+		await Until(() => Commands().Count > 0);
+
+		var message = Assert.IsType<GeneralCommandMessage>(Assert.Single(Commands()));
+		Assert.Equal(GeneralCommand_Name.DisplayMessage, message.Data!.Name);
 	}
 }

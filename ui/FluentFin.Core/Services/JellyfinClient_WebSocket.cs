@@ -11,6 +11,12 @@ public partial class JellyfinClient
 
 	public IObservable<T> ObserveWebSocket<T>() where T : class, IOutboundWebSocketMessage, new()
 	{
+		// 1.14.5 (remote, the review of 0bc126d0, m3): a remote command straight from the socket would skip the sender check
+		if (RemoteSender.IsRemoteCommandType(typeof(T)))
+		{
+			throw new NotSupportedException($"{typeof(T).Name} is a remote command: take it from the app's server messages, which check who sent it (RemoteSender)");
+		}
+
 		return Observable.Create<T>(observer => _webSocket?.Subscribe<T>(observer.OnNext) ?? Disposable.Empty);
 	}
 
@@ -59,9 +65,9 @@ public partial class JellyfinClient
 	private Action? _stopWhenSignInEnds;
 	private Action<string, Guid>? _stopWhenAnotherSignsIn;
 
-	// 1.14.5 (remote): the server's major version, read once per sign-in and only when a command with no known sender comes
-	// (rare), so the sign-in asks nothing more. Initialize makes a new one.
-	private Lazy<Task<int?>> _serverMajor = new(() => Task.FromResult<int?>(null));
+	// 1.14.5 (remote): the server's major version, read only when a command with no known sender comes (rare), so the sign-in
+	// asks nothing more; a failed read is asked again after a few minutes (ServerMajorRead). Initialize makes a new one.
+	private ServerMajorRead _serverMajor = ServerMajorRead.None;
 	private readonly Lock _forwarding = new();
 
 	/// <summary>
@@ -69,11 +75,10 @@ public partial class JellyfinClient
 	/// account, or one with no known sender on a server below 12 (<see cref="RemoteSender"/>). A dropped one is logged with a
 	/// short hash of its sender, never a name or an id.
 	/// </summary>
-	internal void ForwardServerMessage(IOutboundWebSocketMessage message, Guid me, Lazy<Task<int?>> serverMajor, Func<bool>? stillCurrent = null)
+	internal void ForwardServerMessage(IOutboundWebSocketMessage message, Guid me, ServerMajorRead serverMajor, Func<bool>? stillCurrent = null)
 	{
-		// once read, a version that couldn't be read counts as below 12 (0); before that, Judge asks for it only if it needs it
-		int? major = serverMajor.IsValueCreated && serverMajor.Value.IsCompletedSuccessfully ? serverMajor.Value.Result ?? 0 : null;
-		var verdict = RemoteSender.Judge(message, me, major);
+		// a failed read counts as below 12 (0) for a few minutes; before a read, Judge asks for one only if it needs it
+		var verdict = RemoteSender.Judge(message, me, serverMajor.Known);
 		if (verdict == RemoteSender.Verdict.NeedsServerVersion)
 		{
 			_ = ForwardOnceTheVersionIsKnown(message, me, serverMajor, stillCurrent);
@@ -83,11 +88,11 @@ public partial class JellyfinClient
 		Settle(message, verdict);
 	}
 
-	private async Task ForwardOnceTheVersionIsKnown(IOutboundWebSocketMessage message, Guid me, Lazy<Task<int?>> serverMajor, Func<bool>? stillCurrent)
+	private async Task ForwardOnceTheVersionIsKnown(IOutboundWebSocketMessage message, Guid me, ServerMajorRead serverMajor, Func<bool>? stillCurrent)
 	{
 		try
 		{
-			var major = await serverMajor.Value; // ReadServerMajor never throws; null (not read) counts as below 12
+			var major = await serverMajor.Read(); // never throws; null (not read) counts as below 12
 			if (stillCurrent?.Invoke() == false)
 			{
 				logger.LogInformation("[remote] {Command} was dropped: the sign-in it came for has ended", RemoteSender.Describe(message));
@@ -136,7 +141,7 @@ public partial class JellyfinClient
 		}
 		catch (Exception ex)
 		{
-			logger.LogInformation("[remote] the server's version could not be read ({Error}): commands with no known sender are dropped", ex.GetType().Name);
+			logger.LogInformation("[remote] the server's version could not be read ({Error}): commands with no known sender are dropped, and it is asked again in a few minutes", ex.GetType().Name);
 			return null;
 		}
 	}

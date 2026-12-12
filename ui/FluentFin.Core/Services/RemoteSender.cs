@@ -107,6 +107,13 @@ public static class RemoteSender
 		_ => message.GetType().Name,
 	};
 
+	/// <summary>
+	/// The message types that are remote commands: they reach the app only through the sender check, never through
+	/// <see cref="JellyfinClient.ObserveWebSocket{T}"/> (the review of 0bc126d0, m3).
+	/// </summary>
+	public static bool IsRemoteCommandType(Type type) =>
+		typeof(PlayMessage).IsAssignableFrom(type) || typeof(PlaystateMessage).IsAssignableFrom(type) || typeof(GeneralCommandMessage).IsAssignableFrom(type);
+
 	/// <summary>A short, one-way tag of a sender for a log line (6 hex digits of its SHA-256), so a log never holds an account's id.</summary>
 	public static string ShortHash(string? sent)
 	{
@@ -117,5 +124,98 @@ public static class RemoteSender
 
 		var hash = SHA256.HashData(Encoding.ASCII.GetBytes(id.ToString("N")));
 		return Convert.ToHexStringLower(hash.AsSpan(0, 3));
+	}
+}
+
+/// <summary>
+/// 1.14.5 (remote): one sign-in's read of the server's major version, asked only when a command with no known sender comes. A
+/// version read is kept for the sign-in; a read that failed counts as "below 12" (such commands are dropped) for
+/// <see cref="RetryAfter"/>, and the next such command after that asks again (the review of 0bc126d0, m2: a blip on a 12.x
+/// server dropped the account's own messages until the next sign-in).
+/// </summary>
+internal sealed class ServerMajorRead(Func<Task<int?>> read, TimeProvider time)
+{
+	/// <summary>How long a failed read counts as "below 12" before the next command with no known sender asks again.</summary>
+	public static readonly TimeSpan RetryAfter = TimeSpan.FromMinutes(3);
+
+	/// <summary>A sign-in's stand-in before Initialize: nothing read, and nothing ever asked.</summary>
+	public static ServerMajorRead None { get; } = new(() => Task.FromResult<int?>(null), TimeProvider.System);
+
+	private readonly Lock _gate = new();
+	private Task<int?>? _read;
+	private DateTimeOffset _failedAt = DateTimeOffset.MinValue;
+
+	/// <summary>Tests: the last read started, if any.</summary>
+	internal Task<int?>? Last
+	{
+		get
+		{
+			lock (_gate)
+			{
+				return _read;
+			}
+		}
+	}
+
+	/// <summary>
+	/// The version as known now: the major read, 0 while a failed read is recent (below 12), or null when it must be asked
+	/// (never asked, a read in flight, or the last failure is older than <see cref="RetryAfter"/>).
+	/// </summary>
+	public int? Known
+	{
+		get
+		{
+			lock (_gate)
+			{
+				if (_read is not { IsCompletedSuccessfully: true } done)
+				{
+					return null;
+				}
+
+				return done.Result ?? (time.GetUtcNow() - _failedAt < RetryAfter ? 0 : null);
+			}
+		}
+	}
+
+	/// <summary>The version, read now unless a read is in flight, one succeeded, or one failed within <see cref="RetryAfter"/>.</summary>
+	public Task<int?> Read()
+	{
+		lock (_gate)
+		{
+			if (_read is { IsCompleted: false } || _read is { IsCompletedSuccessfully: true, Result: not null })
+			{
+				return _read;
+			}
+
+			if (_read is not null && time.GetUtcNow() - _failedAt < RetryAfter)
+			{
+				return Task.FromResult<int?>(null);
+			}
+
+			return _read = ReadOnce();
+		}
+	}
+
+	private async Task<int?> ReadOnce()
+	{
+		int? major = null;
+		try
+		{
+			major = await read();
+		}
+		catch (Exception)
+		{
+			// the reader logs its own failures; any other counts as a failed read
+		}
+
+		if (major is null)
+		{
+			lock (_gate)
+			{
+				_failedAt = time.GetUtcNow();
+			}
+		}
+
+		return major;
 	}
 }
