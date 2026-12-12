@@ -441,6 +441,7 @@ class Server:
         self.native_not_interested = {}   # 1.10 (silo, B2): by profile (X-Profile-Id), the content ids marked Not interested, newest first
         self.native_ratings = {}    # 1.12 (silo, B4): by profile (X-Profile-Id), content id -> {"rating", "rated_at", "seq"}
         self.native_markers = {}    # 1.10 (silo, B3): the manual markers written (file id -> kind -> segment)
+        self.user_config = {}       # 1.14.5: a user's saved Configuration keys (POST /Users/Configuration), over the defaults
         self.nstate = silonative.State()   # 1.11 (S8): the native API's sessions, plays, sockets and the zero-Jellyfin counter
         if self.silo and os.environ.get("FAKESERVER_SILO"):
             # a run's starting modes (the same names as POST /__harness/silo): FAKESERVER_SILO='{"playback": "nocompat"}'
@@ -611,7 +612,7 @@ class Server:
                                   "EnableLocalPassword": False, "OrderedViews": [], "LatestItemsExcludes": [],
                                   "MyMediaExcludes": [], "HidePlayedInLatest": True, "RememberAudioSelections": True,
                                   "RememberSubtitleSelections": True, "EnableNextEpisodeAutoPlay": True,
-                                  "CastReceiverId": "F007D354"},
+                                  "CastReceiverId": "F007D354", **self.user_config.get(uid, {})},
                 "Policy": {"IsAdministrator": self.admin and uid == self.user_id, "IsHidden": False,
                            "IsDisabled": False, "EnableAllFolders": True, "EnableMediaPlayback": True,
                            "EnableAudioPlaybackTranscoding": True, "EnableVideoPlaybackTranscoding": True,
@@ -1205,6 +1206,22 @@ class Server:
                 if low == "/users":
                     self.route = "users"
                     return self._json(200, [outer.user_dto(u) for u in outer.users])
+                # Nixie 1.14.5 (KNOWN-ISSUES 1.12.5 item 5): a user's Playback settings saved, as Jellyfin 10.9 and later take them
+                # (POST /Users/Configuration?userId=, the older /Users/{id}/Configuration too): kept, and in the user's dto after;
+                # 404 before, so no check could turn autoplay off on Jellyfin
+                mm = match(r"/users/" + ID + r"/configuration")
+                if (low == "/users/configuration" or mm) and method == "POST":
+                    self.route = "user-configuration"
+                    uid = library.norm_id(mm.group(1)) if mm else library.norm_id(self._one("userid") or self.uid or "")
+                    try:
+                        body = json.loads(self.body_bytes.decode("utf-8") or "{}")
+                    except (ValueError, UnicodeDecodeError):
+                        return self._json(400, None)
+                    if uid not in outer.users or not isinstance(body, dict):
+                        return self._json(404 if uid not in outer.users else 400, None)
+                    with outer.lock:
+                        outer.user_config.setdefault(uid, {}).update(body)
+                    return self._send(204)
                 mm = match(r"/users/" + ID)
                 if mm and method == "GET":
                     self.route = "user"
