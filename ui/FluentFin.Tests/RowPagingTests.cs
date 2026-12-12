@@ -99,6 +99,18 @@ public sealed class RowPagingTests
 	public void UpAndDown_StopAtTheLineOfARowThatFailedAlone(double from, bool down, int expected) =>
 		Assert.Equal(expected, RowPaging.NextVertical([100, 420, 900, 790], from, down));
 
+	// Nixie 1.14.5 (BH-1123-m4): Down from the hero (its top 40) stops at the Try again of a row that failed alone when it is above the
+	// first row drawn (a "New in" row first on a Home with no Continue watching or Next up); it went past it to the row below
+	[Theory]
+	[InlineData(new double[] { 420, 900 }, new double[] { 100 }, 40, -1, 0)]       // the failed row is first: its Try again
+	[InlineData(new double[] { 100, 900 }, new double[] { 420 }, 40, 0, -1)]       // a row above it: that row, as before
+	[InlineData(new double[] { 420 }, new double[] { 100, 700 }, 40, -1, 0)]       // two lines: the nearer
+	[InlineData(new double[] { }, new double[] { 300 }, 40, -1, 0)]                // every row failed: the line
+	[InlineData(new double[] { 420 }, new double[] { }, 40, 0, -1)]                // no line: the row
+	[InlineData(new double[] { 20 }, new double[] { 40.5 }, 40, -1, -1)]           // nothing more than a pixel below: none
+	public void DownFromTheHero_StopsAtTheFirstOfRowsAndTryAgainLines(double[] rows, double[] lines, double from, int row, int line) =>
+		Assert.Equal((row, line), RowPaging.FirstBelow(rows, lines, from));
+
 	[Theory]
 	[InlineData(true, false, 0, 5, true, true)]    // Tab into the row: its remembered card
 	[InlineData(false, false, 0, 5, true, false)]  // UI Automation's SetFocus (Narrator), the app naming a card: that card
