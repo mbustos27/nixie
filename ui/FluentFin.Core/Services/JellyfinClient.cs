@@ -56,6 +56,7 @@ public partial class JellyfinClient(ILogger<JellyfinClient> logger,
 		RetryAfterHeader.Forget(); // 1.9.1 (silo): a busy server's last ask was for the one before
 		_jellyfinApiClient = new Jellyfin.Sdk.JellyfinApiClient(new Jellyfin.Sdk.JellyfinRequestAdapter(new Jellyfin.Sdk.JellyfinAuthenticationProvider(_settings), _settings,
 			WatchedHttpClient(baseUrl, authResult.AccessToken)));
+		_serverMajor = new(ReadServerMajor, TimeProvider.System); // 1.14.5 (remote): this server's version, read only if a command with no known sender comes
 		// 1.5.1 fixes (BH-150-M2): a token the server stops taking makes the pages ask for a new sign-in (SignInWatch). 1.7.5: once the
 		// new sign-in's API client is made (still after its token), so what SignInState.Changed starts asks with it (RecentPlays)
 		SignInState.SignedIn();

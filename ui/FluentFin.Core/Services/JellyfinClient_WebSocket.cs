@@ -11,6 +11,12 @@ public partial class JellyfinClient
 
 	public IObservable<T> ObserveWebSocket<T>() where T : class, IOutboundWebSocketMessage, new()
 	{
+		// 1.14.5 (remote, the review of 0bc126d0, m3): a remote command straight from the socket would skip the sender check
+		if (RemoteSender.IsRemoteCommandType(typeof(T)))
+		{
+			throw new NotSupportedException($"{typeof(T).Name} is a remote command: take it from the app's server messages, which check who sent it (RemoteSender)");
+		}
+
 		return Observable.Create<T>(observer => _webSocket?.Subscribe<T>(observer.OnNext) ?? Disposable.Empty);
 	}
 
@@ -26,7 +32,10 @@ public partial class JellyfinClient
 		_webSocket = socket;
 		socket.ErrorOccurred += (_, e) => logger.LogError(e.Content, "WebSocket error");
 		socket.StateChanged += (_, e) => logger.LogInformation(e.Error, "WebSocket {State}", e.State);
-		socket.SubscribeAll(socketMessageSender.OnNext);
+		// 1.14.5 (remote): a remote command reaches the app only from this account (RemoteSender); the rest passes untouched
+		var me = UserId;
+		var serverMajor = _serverMajor;
+		socket.SubscribeAll(message => ForwardServerMessage(message, me, serverMajor, () => ReferenceEquals(_webSocket, socket)));
 		socket.Subscribe<Jellyfin.Sdk.Generated.Models.UserUpdatedMessage>(OnUserUpdated);
 		socket.Subscribe<Jellyfin.Sdk.Generated.Models.LibraryChangedMessage>(OnLibraryChanged);
 		// 1.6.1 (the 1.5.1 review): the socket dials again with the token it has, and the server refuses it every time once the
@@ -55,6 +64,87 @@ public partial class JellyfinClient
 
 	private Action? _stopWhenSignInEnds;
 	private Action<string, Guid>? _stopWhenAnotherSignsIn;
+
+	// 1.14.5 (remote): the server's major version, read only when a command with no known sender comes (rare), so the sign-in
+	// asks nothing more; a failed read is asked again after a few minutes (ServerMajorRead). Initialize makes a new one.
+	private ServerMajorRead _serverMajor = ServerMajorRead.None;
+	private readonly Lock _forwarding = new();
+
+	/// <summary>
+	/// 1.14.5 (remote): hands a socket message to the app (<c>socketMessageSender</c>) unless it is a remote command from another
+	/// account, or one with no known sender on a server below 12 (<see cref="RemoteSender"/>). A dropped one is logged with a
+	/// short hash of its sender, never a name or an id.
+	/// </summary>
+	internal void ForwardServerMessage(IOutboundWebSocketMessage message, Guid me, ServerMajorRead serverMajor, Func<bool>? stillCurrent = null)
+	{
+		// a failed read counts as below 12 (0) for a few minutes; before a read, Judge asks for one only if it needs it
+		var verdict = RemoteSender.Judge(message, me, serverMajor.Known);
+		if (verdict == RemoteSender.Verdict.NeedsServerVersion)
+		{
+			_ = ForwardOnceTheVersionIsKnown(message, me, serverMajor, stillCurrent);
+			return;
+		}
+
+		Settle(message, verdict);
+	}
+
+	private async Task ForwardOnceTheVersionIsKnown(IOutboundWebSocketMessage message, Guid me, ServerMajorRead serverMajor, Func<bool>? stillCurrent)
+	{
+		try
+		{
+			var major = await serverMajor.Read(); // never throws; null (not read) counts as below 12
+			if (stillCurrent?.Invoke() == false)
+			{
+				logger.LogInformation("[remote] {Command} was dropped: the sign-in it came for has ended", RemoteSender.Describe(message));
+				return;
+			}
+
+			Settle(message, RemoteSender.Judge(message, me, major ?? 0));
+		}
+		catch (Exception ex)
+		{
+			// off the socket's own thread: what the app does with the message must not end up unobserved
+			logger.LogError(ex, "[remote] {Command} could not be handed on", RemoteSender.Describe(message));
+		}
+	}
+
+	private void Settle(IOutboundWebSocketMessage message, RemoteSender.Verdict verdict)
+	{
+		switch (verdict)
+		{
+			case RemoteSender.Verdict.Take:
+				lock (_forwarding) // the socket's thread and a version read's continuation never hand messages on at once
+				{
+					socketMessageSender.OnNext(message);
+				}
+				break;
+			case RemoteSender.Verdict.FromAnotherAccount:
+				RemoteSender.IsRemoteCommand(message, out var sender, out _);
+				logger.LogWarning("[remote] {Command} from another account was dropped (sender {Sender})", RemoteSender.Describe(message), RemoteSender.ShortHash(sender));
+				break;
+			default:
+				logger.LogInformation("[remote] {Command} with no known sender was dropped: this server (below {Major}) doesn't check who sends it",
+					RemoteSender.Describe(message), RemoteSender.ChecksOwnershipFromMajor);
+				break;
+		}
+	}
+
+	/// <summary>1.14.5 (remote): the server's major version from its public info; null when it can't be read (logged, never thrown).</summary>
+	internal async Task<int?> ReadServerMajor()
+	{
+		try
+		{
+			var info = await _jellyfinApiClient.System.Info.Public.GetAsync();
+			var major = RemoteSender.MajorOf(info?.Version);
+			logger.LogInformation("[remote] the server's major version is {Major}", major?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "unknown");
+			return major;
+		}
+		catch (Exception ex)
+		{
+			logger.LogInformation("[remote] the server's version could not be read ({Error}): commands with no known sender are dropped, and it is asked again in a few minutes", ex.GetType().Name);
+			return null;
+		}
+	}
 
 	/// <summary>1.6.1 tests: whether a websocket is open or dialling.</summary>
 	internal bool WebSocketRunning => _webSocket is not null;
