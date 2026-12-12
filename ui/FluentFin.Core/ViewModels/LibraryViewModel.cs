@@ -25,6 +25,11 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 	private readonly ShownItems _shown = [];
 	private readonly ReadOnlyObservableCollection<BaseItemViewModel> _items;
 
+	// Nixie 1.14.5 (190,000 titles): the Filter menu's values counted as each title comes in, and the A to Z kept as the grid's list
+	// changes: neither reads every title again for a page, nor for the last page
+	private readonly FacetTally _tally = new();
+	private readonly LetterRuns _letterRuns = new();
+
 	/// <summary>Nixie 1.4.1: where a big library's pages are logged (each page's time, a try again, the end).</summary>
 	private readonly ILogger<LibraryViewModel>? _logger;
 
@@ -409,6 +414,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 			var item = BaseItemViewModel.FromDto(dto);
 			_byId[key] = item;
 			_all.Add(item);
+			_tally.Add(item); // Nixie 1.14.5
 			added.Add(item);
 		}
 
@@ -428,6 +434,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 
 			_byId[key] = item;
 			_all.Add(item);
+			_tally.Add(item); // Nixie 1.14.5
 		}
 	}
 
@@ -437,7 +444,8 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 	/// </summary>
 	private void AddPage(IReadOnlyList<BaseItemDto> page)
 	{
-		var started = Stopwatch.GetTimestamp();
+		var started = _pageParts[0] = Stopwatch.GetTimestamp();
+		Array.Clear(_pageParts, 1, _pageParts.Length - 1);
 		try
 		{
 			AddPageNow(page);
@@ -445,13 +453,40 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 		finally
 		{
 			// Nixie 1.14.3 (rule 10, detailed logging): a page's time on the window, a count only
-			_logger?.LogDebug("[perf] library page: {Count} titles in ({Total} in all), {Ms:0.0} ms on the window", page.Count, _all.Count, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+			var took = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+			_logger?.LogDebug("[perf] library page: {Count} titles in ({Total} in all), {Ms:0.0} ms on the window", page.Count, _all.Count, took);
+			if (took >= SlowPageMs)
+			{
+				// Nixie 1.14.5: a page that held the window, part by part (the cards made; placed in the grid with what the grid's own
+				// listeners did; the Filter menu's counts; the bar: its counts and the A to Z); a part not reached is 0
+				_logger?.LogDebug("[perf] library page held the window {Ms:0} ms: cards made {Made:0.0}, placed {Placed:0.0}, counted {Counted:0.0}, the bar {Bar:0.0} ms",
+					took, PartMs(1), PartMs(2), PartMs(3), PartMs(4));
+			}
 		}
+	}
+
+	// Nixie 1.14.5: when a page's parts ended (0: its start)
+	private readonly long[] _pageParts = new long[5];
+
+	private const double SlowPageMs = 100;
+
+	private void PagePart(int part) => _pageParts[part] = Stopwatch.GetTimestamp();
+
+	private double PartMs(int part)
+	{
+		var before = part - 1;
+		while (before > 0 && _pageParts[before] == 0)
+		{
+			before--;
+		}
+
+		return _pageParts[part] == 0 ? 0 : Stopwatch.GetElapsedTime(_pageParts[before], _pageParts[part]).TotalMilliseconds;
 	}
 
 	private void AddPageNow(IReadOnlyList<BaseItemDto> page)
 	{
 		var added = Add(page);
+		PagePart(1);
 		if (IsSorting || _unfolded > 0 || Scatters(added))
 		{
 			// Nixie 1.12.5: an order on its way, or a page whose titles go all through a big library's grid (a sort the server doesn't
@@ -490,8 +525,11 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 			_shown.InsertSorted(shown, _comparer);
 			FollowRequest();
 			TotalCount = _shown.Count;
+			PagePart(2);
 			CountAdded(); // 1.12.5: the page's titles, not every title again
+			PagePart(3);
 			UpdateBrowse();
+			PagePart(4);
 		}
 		finally
 		{
@@ -1003,9 +1041,18 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 		var grid = Stopwatch.GetElapsedTime(started);
 		LoadStopped = reader.HasFailed;
 		_pendingPlace = null; // its title is not in the library any more: the user stays where they are
-		Facets = FilterFacet.From([.. _all.Select(x => x.Dto)], Filter);
+		// Nixie 1.14.5: the lists from the values counted as the titles came in (made from every title again, with every title counted
+		// again, they took the window 0.5 to 0.85 s at 190,000 titles); with no filter on, each value's count is the tally's own
+		Facets = FilterFacet.From(_tally, Filter);
 		// the filters did not change (FiltersChanged would say they did, and the grid would go to its top)
-		Recount();
+		if (Filter.Applied().Count == 0)
+		{
+			CountedAsListed();
+		}
+		else
+		{
+			Recount();
+		}
 		var lists = Stopwatch.GetElapsedTime(started) - grid;
 		UpdateBrowse();
 		LoadNixiePresets(); // 1.6 colpage
@@ -1046,6 +1093,25 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 		TitlesCounted += items.Count;
 	}
 
+	/// <summary>
+	/// Nixie 1.14.5: the Filter menu's lists just made from the tally with no filter on: their counts are each value's titles, as a
+	/// <see cref="Recount"/> would make them; only the Unwatched switch's is counted (a field of each title, nothing made).
+	/// </summary>
+	private void CountedAsListed()
+	{
+		var unwatched = 0;
+		foreach (var item in _all)
+		{
+			if (item.UserData?.Played != true)
+			{
+				unwatched++;
+			}
+		}
+
+		UnwatchedCount = unwatched;
+		(_counted, _countedFacets, _countedFilter, _countedUnder) = (_all.Count, Facets, Filter, Filter.Applied());
+	}
+
 	// Nixie 1.12.5 (the 35 s freeze after a sort on a 191,000-title server): the counts cover the first _counted titles of _all,
 	// under these facets and filters
 	private int _counted;
@@ -1055,6 +1121,9 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 
 	/// <summary>Nixie 1.12.5: how many titles the Filter menu's counts went through, all told (the tests' measure of the window's work).</summary>
 	internal long TitlesCounted { get; private set; }
+
+	/// <summary>Nixie 1.14.5: the name the A to Z files a title under (the tests count the titles it reads).</summary>
+	internal Func<BaseItemViewModel, string> LetterName { get; set; } = LibraryBrowse.SortKey;
 
 	/// <summary>
 	/// Nixie 1.12.5: the titles in since the last count added to the counts (a page, a fold), the filters as they were: each page counted
@@ -1367,8 +1436,19 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 			return; // 1.12.5: the grid is as it was (an order on its way, a page to fold in): its letters come with it
 		}
 
-		var letters = byName && all > 0 ? LibraryBrowse.Letters(_shown.Select(LibraryBrowse.SortKey)) : [];
-		if (!letters.SequenceEqual(Letters))
+		// Nixie 1.14.5: the A to Z read from the first title that changed (a page's own titles), not every title each page
+		var changedFrom = _shown.TakeChangedFrom();
+		IReadOnlyList<LetterJump> letters = [];
+		if (byName && all > 0)
+		{
+			letters = _letterRuns.Update(_shown, LetterName, changedFrom);
+		}
+		else
+		{
+			_letterRuns.Clear();
+		}
+
+		if (!ReferenceEquals(letters, Letters) && !letters.SequenceEqual(Letters))
 		{
 			Letters = letters;
 			_lastJump = null;
@@ -1894,6 +1974,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 			// a Retry starts from what the server has now
 			_byId.Clear();
 			_all.Clear();
+			_tally.Clear(); // Nixie 1.14.5
 			StopSorting(); // 1.12.5: an order on its way, or one kept, was the old titles'
 			_ordered = null;
 			_unfolded = 0;
@@ -1918,7 +1999,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 			var inOrder = playlist || reader is { IsDone: true } || PagesInOrder(asked); // 1.12.3 (before the sort shows them)
 			Show();
 			// from the first page while the rest loads (their counts follow each page), from every title once all are in
-			Facets = FilterFacet.From(IsGenreView ? [.. _all.Select(x => x.Dto)] : first, Filter); // 1.13 (D2): a genre page's own titles'
+			Facets = IsGenreView ? FilterFacet.From(_tally, Filter) : FilterFacet.From(first, Filter); // 1.13 (D2): a genre page's own titles' (1.14.5: as counted)
 
 			var cameBack = false;
 			if (place is not null)
@@ -2072,10 +2153,67 @@ internal sealed class ShownItems : ObservableCollection<BaseItemViewModel>
 		}
 	}
 
+	/// <summary>
+	/// Nixie 1.14.5: the first place changed since the last <see cref="TakeChangedFrom"/> (a page's titles after the last: the old count;
+	/// <see cref="int.MaxValue"/>: nothing), and from now on nothing.
+	/// </summary>
+	public int TakeChangedFrom()
+	{
+		var from = _changedFrom;
+		_changedFrom = int.MaxValue;
+		return from;
+	}
+
+	private int _changedFrom;
+
+	private void Changed(int index) => _changedFrom = Math.Min(_changedFrom, index);
+
+	protected override void InsertItem(int index, BaseItemViewModel item)
+	{
+		Changed(index);
+		base.InsertItem(index, item);
+	}
+
+	protected override void RemoveItem(int index)
+	{
+		Changed(index);
+		base.RemoveItem(index);
+	}
+
+	protected override void SetItem(int index, BaseItemViewModel item)
+	{
+		Changed(index);
+		base.SetItem(index, item);
+	}
+
+	protected override void MoveItem(int oldIndex, int newIndex)
+	{
+		Changed(Math.Min(oldIndex, newIndex));
+		base.MoveItem(oldIndex, newIndex);
+	}
+
+	protected override void ClearItems()
+	{
+		Changed(0);
+		base.ClearItems();
+	}
+	// end 1.14.5
+
 	/// <summary>The list becomes <paramref name="target"/>, said once (a reset).</summary>
 	public void ResetTo(IReadOnlyList<BaseItemViewModel> target)
 	{
 		CheckReentrancy();
+		// Nixie 1.14.5: the titles before the first that differs are as they were (a fold of later pages keeps the grid's first ones)
+		var same = 0;
+		for (var most = Math.Min(Items.Count, target.Count); same < most && ReferenceEquals(Items[same], target[same]); same++)
+		{
+		}
+
+		if (same < Math.Max(Items.Count, target.Count))
+		{
+			Changed(same);
+		}
+
 		Items.Clear();
 		if (Items is List<BaseItemViewModel> list)
 		{

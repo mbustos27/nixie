@@ -410,6 +410,108 @@ public sealed record LetterJump(string Letter, int Index)
 }
 
 /// <summary>
+/// Nixie 1.14.5: <see cref="LibraryBrowse.Letters"/> of a list kept as the list changes, read again only from the first place that
+/// changed: a big library's page goes in after the titles in, so only its own titles are read (every title, every page, took the window
+/// up to 50 ms a page at 190,000 titles). The same jumps as <see cref="LibraryBrowse.Letters"/> of the whole list.
+/// </summary>
+public sealed class LetterRuns
+{
+	private readonly Dictionary<string, List<int>> _runs = [];
+	private readonly List<string> _order = [];
+	private IReadOnlyList<LetterJump> _jumps = [];
+	private string? _previous;
+	private int _read;
+
+	/// <summary>How many of the list's titles were read (the tests' measure of the work).</summary>
+	internal long TitlesRead { get; private set; }
+
+	/// <summary>Everything forgotten: the next <see cref="Update{T}"/> reads the whole list.</summary>
+	public void Clear()
+	{
+		_runs.Clear();
+		_order.Clear();
+		_jumps = [];
+		_previous = null;
+		_read = 0;
+	}
+
+	/// <summary>
+	/// The jumps of <paramref name="list"/>, whose titles before <paramref name="changedFrom"/> are those read last time (in their places):
+	/// the rest are read again. The same list as last time when no jump changed.
+	/// </summary>
+	public IReadOnlyList<LetterJump> Update<T>(IReadOnlyList<T> list, Func<T, string?> name, int changedFrom)
+	{
+		var from = Math.Clamp(changedFrom, 0, Math.Min(_read, list.Count));
+		var changed = false;
+		if (from < _read)
+		{
+			changed = Forget(from);
+			_previous = from == 0 ? null : LibraryBrowse.LetterOf(name(list[from - 1]));
+		}
+
+		for (var index = from; index < list.Count; index++)
+		{
+			var letter = LibraryBrowse.LetterOf(name(list[index]));
+			if (!_runs.TryGetValue(letter, out var starts))
+			{
+				_runs[letter] = starts = [];
+				_order.Add(letter);
+			}
+
+			if (letter != _previous)
+			{
+				starts.Add(index);
+				changed = true;
+			}
+
+			_previous = letter;
+		}
+
+		TitlesRead += list.Count - from;
+		_read = list.Count;
+		if (changed)
+		{
+			_jumps = [.. _order.Select(letter => new LetterJump(letter, _runs[letter][0]) { Runs = [.. _runs[letter]] })];
+		}
+
+		return _jumps;
+	}
+
+	// the runs that start at from or after: a letter left with none goes (its first title was after from: one of the last in _order)
+	private bool Forget(int from)
+	{
+		var changed = false;
+		for (var i = _order.Count - 1; i >= 0; i--)
+		{
+			var starts = _runs[_order[i]];
+			var keep = starts.Count;
+			while (keep > 0 && starts[keep - 1] >= from)
+			{
+				keep--;
+			}
+
+			if (keep == starts.Count)
+			{
+				continue;
+			}
+
+			changed = true;
+			if (keep == 0)
+			{
+				_runs.Remove(_order[i]);
+				_order.RemoveAt(i);
+			}
+			else
+			{
+				starts.RemoveRange(keep, starts.Count - keep);
+			}
+		}
+
+		return changed;
+	}
+}
+
+/// <summary>
 /// Seaglass 1.1.4: where the user was in a library when they left it for an item (the sort, the filters, the card), so Back
 /// puts them there again. Kept for the session, per user and library.
 /// </summary>
@@ -489,14 +591,29 @@ public sealed class FilterFacet
 	/// </summary>
 	public static IReadOnlyList<FilterFacet> From(IReadOnlyList<BaseItemDto> items, LibraryFilter filter)
 	{
+		var tally = new FacetTally();
+		foreach (var item in items)
+		{
+			tally.Add(item);
+		}
+
+		return From(tally, filter);
+	}
+
+	/// <summary>
+	/// Nixie 1.14.5: the lists from <paramref name="tally"/>, the values its titles have (counted as they came in): the same lists as
+	/// <see cref="From(IReadOnlyList{BaseItemDto}, LibraryFilter)"/> for those titles, each value's count of every title, made from the
+	/// values alone. Made from every title again once the last page was in, they took the window 0.5 to 0.85 s at 190,000 titles.
+	/// </summary>
+	public static IReadOnlyList<FilterFacet> From(FacetTally tally, LibraryFilter filter)
+	{
 		var facets = new List<FilterFacet>();
 
-		void Add(FilterGroup group, string title, IEnumerable<string> values, ObservableCollection<string> picked, bool newestFirst = false)
+		void Add(FilterGroup group, string title, IReadOnlyDictionary<string, int> had, ObservableCollection<string> picked, bool newestFirst = false)
 		{
-			var had = values.Where(v => !string.IsNullOrWhiteSpace(v)).GroupBy(v => v, StringComparer.Ordinal)
-				.Select(g => (Value: g.Key, Count: g.Count())).ToList();
-			var have = had.Select(x => x.Value).ToHashSet(StringComparer.Ordinal);
-			var counted = had.Concat(picked.Where(p => !string.IsNullOrWhiteSpace(p) && !have.Contains(p)).Distinct(StringComparer.Ordinal).Select(p => (Value: p, Count: 0)));
+			// (the values in the order the titles brought them, as the lists were made before: a tie in the order keeps it)
+			var counted = had.Select(x => (Value: x.Key, Count: x.Value))
+				.Concat(picked.Where(p => !string.IsNullOrWhiteSpace(p) && !had.ContainsKey(p)).Distinct(StringComparer.Ordinal).Select(p => (Value: p, Count: 0)));
 			counted = newestFirst ? counted.OrderByDescending(x => x.Value, StringComparer.Ordinal) : counted.OrderBy(x => x.Value, StringComparer.CurrentCultureIgnoreCase);
 			var options = counted.Select(x => new FilterOption(x.Value, x.Count, picked)).ToList();
 			if (options.Count > 0)
@@ -505,11 +622,10 @@ public sealed class FilterFacet
 			}
 		}
 
-		// each title counts once per value (a title listing a genre twice is still one)
-		Add(FilterGroup.Genres, "Genres", items.SelectMany(x => (x.Genres ?? []).Distinct()), filter.Genres);
-		Add(FilterGroup.Years, "Years", items.Where(x => x.ProductionYear is > 0).Select(x => x.ProductionYear!.Value.ToString(CultureInfo.InvariantCulture)), filter.Years, newestFirst: true);
-		Add(FilterGroup.Ratings, "Ratings", items.Select(x => x.OfficialRating ?? ""), filter.OfficialRatings);
-		Add(FilterGroup.Tags, "Tags", items.SelectMany(x => (x.Tags ?? []).Distinct()), filter.Tags);
+		Add(FilterGroup.Genres, "Genres", tally.Genres, filter.Genres);
+		Add(FilterGroup.Years, "Years", tally.Years, filter.Years, newestFirst: true);
+		Add(FilterGroup.Ratings, "Ratings", tally.Ratings, filter.OfficialRatings);
+		Add(FilterGroup.Tags, "Tags", tally.Tags, filter.Tags);
 		return facets;
 	}
 
@@ -581,9 +697,83 @@ public sealed class FilterFacet
 	// a year as the Filter menu writes it, made once
 	private static readonly string?[] s_years = new string?[4000];
 
-	private static string YearText(int year) => year < s_years.Length
+	internal static string YearText(int year) => year < s_years.Length
 		? s_years[year] ??= year.ToString(CultureInfo.InvariantCulture)
 		: year.ToString(CultureInfo.InvariantCulture);
+}
+
+/// <summary>
+/// Nixie 1.14.5 (190,000 titles: the last page held the window about 1 s): the values a library's titles have for the Filter menu (genres,
+/// years, ratings, tags), each with how many titles have it, counted as each title comes in: the lists are made from it once every page is
+/// in, with no title read again. Each title counts once per value (a genre listed twice is one); blank values are not counted.
+/// </summary>
+public sealed class FacetTally
+{
+	private readonly Dictionary<string, int> _genres = new(StringComparer.Ordinal);
+	private readonly Dictionary<string, int> _years = new(StringComparer.Ordinal);
+	private readonly Dictionary<string, int> _ratings = new(StringComparer.Ordinal);
+	private readonly Dictionary<string, int> _tags = new(StringComparer.Ordinal);
+
+	/// <summary>How many titles were counted.</summary>
+	public int Titles { get; private set; }
+
+	public IReadOnlyDictionary<string, int> Genres => _genres;
+
+	public IReadOnlyDictionary<string, int> Years => _years;
+
+	public IReadOnlyDictionary<string, int> Ratings => _ratings;
+
+	public IReadOnlyDictionary<string, int> Tags => _tags;
+
+	public void Add(BaseItemViewModel item) => Add(item.Genres, item.ProductionYear, item.OfficialRating, item.Tags);
+
+	public void Add(BaseItemDto item) => Add(item.Genres, item.ProductionYear, item.OfficialRating, item.Tags);
+
+	private void Add(List<string>? genres, int? year, string? rating, List<string>? tags)
+	{
+		Titles++;
+		CountEach(_genres, genres);
+		if (year is > 0 and var y)
+		{
+			Count(_years, FilterFacet.YearText(y));
+		}
+
+		if (!string.IsNullOrWhiteSpace(rating))
+		{
+			Count(_ratings, rating);
+		}
+
+		CountEach(_tags, tags);
+	}
+
+	public void Clear()
+	{
+		Titles = 0;
+		_genres.Clear();
+		_years.Clear();
+		_ratings.Clear();
+		_tags.Clear();
+	}
+
+	private static void Count(Dictionary<string, int> counts, string value) =>
+		System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(counts, value, out _)++;
+
+	// each value once, as Distinct would
+	private static void CountEach(Dictionary<string, int> counts, List<string>? values)
+	{
+		if (values is null)
+		{
+			return;
+		}
+
+		for (var i = 0; i < values.Count; i++)
+		{
+			if (!string.IsNullOrWhiteSpace(values[i]) && values.IndexOf(values[i], 0, i) < 0)
+			{
+				Count(counts, values[i]);
+			}
+		}
+	}
 }
 
 /// <summary>
