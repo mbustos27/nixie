@@ -28,7 +28,7 @@
         Then     = 'tools\ui-harness\offscreen\then-114-palette.ps1'
         Steps    = 'home'
         Env      = @{ NIXIE_LAYOUT = ''; NIXIE_THEME = 'Dark'; PALETTE_CASE = 'switch' }   # '': removed (run-job.ps1), so a switch shows the theme chosen
-        Themes   = @('Classic', 'DriveIn')
+        Themes   = 'all'   # 1.14.5: all four (Classic and Drive-in before): Settings shown through a switch in each theme's dress
         Sizes    = 'none'
         Minutes  = 10
         Fails173 = '1.13.0 has no Palette list in Settings: the pick throws ("no ''Palette'' list in Settings")'
