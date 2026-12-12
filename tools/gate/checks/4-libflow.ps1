@@ -198,3 +198,24 @@ if ($env:LF_DRAWN -eq '1') {
     Check "$lfId [$lfTheme]: after the first screen no page made the rows in view anew" ($lfLaterLines -gt 0 -and $lfLaterRows -eq 0) $lfDrawnDetail
     Check "$lfId [$lfTheme]: each poster given a title asked for one picture at most" ($lfApplied -gt 0 -and $lfAsked -le $lfApplied) $lfDrawnDetail
 }
+# Nixie 1.14.5 (LF_CARDS=1: Classic, Drive-in, Cinematic, whose grid is an ItemsRepeater of cards): what the grid drew, from the app's own
+# "[perf] library cards" lines (each says what came since the lines before, after the layout a change of the grid's titles brought: cards
+# made, moved, let go). In 1.14.4 each fold of later pages into the grid's order landed as a reset that made every card in view again, and
+# the window held 150 to 260 ms after it. After the first screen (the lines whose time since the lines before lies wholly in the load) the
+# cards made are at most LF_CARDS_MOST (12: a page's titles that land among the cards drawn are new cards; a whole screen again is not).
+if ($env:LF_CARDS -eq '1') {
+    $lfCardsMost = if ($env:LF_CARDS_MOST) { [int]$env:LF_CARDS_MOST } else { 12 }
+    $lfCards = @(Lf-LogLines $lfStart | ForEach-Object {
+            if ($_ -match '\[perf\] library cards since the lines before: made (\d+), moved (\d+), let go (\d+)') {
+                [pscustomobject]@{ At = (Lf-At $_); Made = [int]$Matches[1]; Moved = [int]$Matches[2]; Cleared = [int]$Matches[3] }
+            }
+        } | Sort-Object At)
+    $lfCardLines = 0; $lfCardsMade = 0; $lfCardsMoved = 0; $lfCardsCleared = 0
+    for ($i = 1; $i -lt $lfCards.Count; $i++) {
+        if ($lfCards[$i - 1].At -ge $lfLoadFrom) { $lfCardLines++; $lfCardsMade += $lfCards[$i].Made; $lfCardsMoved += $lfCards[$i].Moved; $lfCardsCleared += $lfCards[$i].Cleared }
+    }
+    $lfCardsFirst = [int](@($lfCards | Select-Object -First 1 | ForEach-Object { $_.Made }) + 0 | Measure-Object -Sum).Sum
+    $lfCardsDetail = "{0} [perf] library cards lines; in the load ({1} of them): cards made {2}, moved {3}, let go {4}; the first line's made {5}" -f $lfCards.Count, $lfCardLines, $lfCardsMade, $lfCardsMoved, $lfCardsCleared, $lfCardsFirst
+    Say "$lfId [$lfTheme]: $lfCardsDetail"
+    Check "$lfId [$lfTheme]: after the first screen no fold or page made the cards in view anew (at most $lfCardsMost made)" ($lfCardLines -gt 0 -and $lfCardsMade -le $lfCardsMost) $lfCardsDetail
+}
