@@ -49,6 +49,51 @@ public sealed class LocalSettingsServiceTests : IDisposable
 		Assert.Equal(["first", "signed in in B"], a.ReadSetting<string[]>("Servers", [])); // A's copy follows the file once it writes
 	}
 
+	// Nixie 1.14.5 (the review of wip/1145-minors, Minor 1): a save whose write failed (the file held open elsewhere) stays this
+	// window's: the next save of another key wrote the file's older value back over it
+	[Fact]
+	public void ASaveWhoseWriteFailed_IsWrittenWithTheNextSave_NotTakenBackFromTheFile()
+	{
+		var service = new LocalSettingsService(new KnownFolders(_root));
+		service.SaveSetting("Theme", "Classic");
+
+		using (new FileStream(SettingsFile, FileMode.Open, FileAccess.Read, FileShare.None))
+		{
+			Assert.ThrowsAny<Exception>(() => service.SaveSetting("Theme", "Editorial"));
+		}
+
+		Assert.Equal("Editorial", service.ReadSetting("Theme", ""));
+		service.SaveSetting("Volume", 42);
+		Assert.Equal("Editorial", service.ReadSetting("Theme", ""));
+		var next = new LocalSettingsService(new KnownFolders(_root));
+		Assert.Equal("Editorial", next.ReadSetting("Theme", ""));
+		Assert.Equal(42, next.ReadSetting("Volume", 0));
+		Assert.Empty(Directory.GetFiles(_root, "*.tmp"));
+	}
+
+	// Nixie 1.14.5 (the review's Minor 2): a removed setting stays removed: the next save took it back from the file
+	[Fact]
+	public void ARemovedSetting_StaysRemoved_ThroughTheNextSave_AndAfterARestart()
+	{
+		var service = new LocalSettingsService(new KnownFolders(_root));
+		service.SaveSetting("Theme", "Classic");
+		service.SaveSetting("Volume", 10);
+
+		service.RemoveSetting("Theme");
+		service.SaveSetting("Volume", 42);
+
+		Assert.Null(service.ReadSettingRaw("Theme"));
+		Assert.Null(service.ReadSettingFromDisk("Theme"));
+		var next = new LocalSettingsService(new KnownFolders(_root));
+		Assert.Null(next.ReadSettingRaw("Theme"));
+		Assert.Equal(42, next.ReadSetting("Volume", 0));
+
+		// another window's later save of it is taken as usual
+		next.SaveSetting("Theme", "Cinematic");
+		service.SaveSetting("Volume", 43);
+		Assert.Equal("Cinematic", service.ReadSetting("Theme", ""));
+	}
+
 	// Nixie 1.8.1 (BH-181-M1): a first start's two threads read the missing CollectionsKindsOff at once (the index's publish and
 	// Home's fill); both wrote the default into the one JsonObject, which left a property with no name, and every later save
 	// and missing-key read threw for the rest of the run (no Made by Nixie, an empty Collections page, Movies and Shows dead)
