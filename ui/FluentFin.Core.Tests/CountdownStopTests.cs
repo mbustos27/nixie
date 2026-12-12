@@ -135,13 +135,14 @@ public sealed class CountdownStopTests
 		var onEscape = page[page.IndexOf("private async void OnEscape", StringComparison.Ordinal)..page.IndexOf("private bool CountingDown()", StringComparison.Ordinal)];
 		var hide = onEscape.IndexOf("HideSkipFromKeyboard()", StringComparison.Ordinal);
 		var panels = onEscape.IndexOf("ClosePanels()", StringComparison.Ordinal);
-		var ladder = onEscape.IndexOf("PlayerEscape.For(_mpvFullScreen, ViewModel.IsMpvStarting, !ViewModel.IsMpvStarting && CountingDown())", StringComparison.Ordinal);
+		// (1.14.5, BH-1123-m2: the loading screen, under way or failed, is StartScreenUp)
+		var ladder = onEscape.IndexOf("PlayerEscape.For(_mpvFullScreen, startScreen, !startScreen && CountingDown())", StringComparison.Ordinal);
 		Assert.True(hide > 0 && panels > hide && ladder > panels, $"hide {hide}, panels {panels}, the ladder {ladder}");
 		var stop = onEscape[onEscape.IndexOf("case PlayerEscape.Action.StopCountdown:", StringComparison.Ordinal)..onEscape.IndexOf("case PlayerEscape.Action.CancelStart:", StringComparison.Ordinal)];
 		Assert.Contains("await MpvControlsView.StopCountdownFromKey(\"Esc\");", stop);
 
 		var onB = page[page.IndexOf("private async void OnGamepadB", StringComparison.Ordinal)..page.IndexOf("private async void OnEscape", StringComparison.Ordinal)];
-		Assert.Contains("PlayerEscape.ForPad(_mpvFullScreen, MpvControlsView.KeyboardOnControls, ViewModel.MpvControls?.ControlsVisible == true, CountingDown())", onB);
+		Assert.Contains("PlayerEscape.ForPad(_mpvFullScreen, MpvControlsView.KeyboardOnControls, ViewModel.MpvControls?.ControlsVisible == true, !startScreen && CountingDown(), startScreen)", onB);
 		var padStop = onB[onB.IndexOf("case PlayerEscape.PadAction.StopCountdown:", StringComparison.Ordinal)..onB.IndexOf("case PlayerEscape.PadAction.LeaveFullScreen:", StringComparison.Ordinal)];
 		Assert.Contains("await MpvControlsView.StopCountdownFromKey(\"B\");", padStop);
 

@@ -76,6 +76,18 @@ public sealed class RowRetryRulesTests
 		Assert.True(handOn.CardsCame());
 	}
 
+	// Nixie 1.14.5 (BH-1123-m4): Down from the hero takes the lines with the rows (where it stops: RowPagingTests' FirstBelow)
+	[Fact]
+	public void DownFromTheHero_PicksAmongTheRowsAndTheTryAgainLines()
+	{
+		var code = File.ReadAllText(Path.Combine(FlyleafEngineTests.RepoRoot, "FluentFin", "Controls", "ShelfRow.xaml.cs")).Replace("\r\n", "\n");
+		var below = code[code.IndexOf("internal static bool FocusRowBelow(", StringComparison.Ordinal)..];
+		below = below[..below.IndexOf("\n\t}", StringComparison.Ordinal)];
+		Assert.Contains("RowRetryLine.ShownOn(page)", below);
+		Assert.Contains("RowPaging.FirstBelow(", below);
+		Assert.Contains("return lines[lineAt].FocusButton();", below);
+	}
+
 	[Fact]
 	public void AKeyboardPress_ThenAMouseOne_TheMouseOneDecides()
 	{

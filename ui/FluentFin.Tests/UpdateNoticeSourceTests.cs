@@ -196,6 +196,9 @@ public sealed class UpdateNoticeSourceTests
 		Assert.Contains("if (Current is App app && !app._close.IsClosing)", asked);
 		Assert.Contains("Services.WindowPlacementKeeper.SaveNow();", asked);
 		Assert.Contains("app.CloseForApp();", asked);
+		// 1.14.5 (the 1.12.5 close-merge review's Minor): the place is kept before the close starts, not after
+		Assert.True(asked.IndexOf("Services.WindowPlacementKeeper.SaveNow();", StringComparison.Ordinal) < asked.IndexOf("app.CloseForApp();", StringComparison.Ordinal),
+			"CloseCleanly keeps the window's place before it starts the close");
 		Assert.Contains("_close.Start(() => CloseAsync(MainWindow.AppWindow))", Body(app, "private async void CloseForApp()"));
 		var clean = Body(app, "private async Task CloseAsync(AppWindow sender)");
 		Assert.Contains("IsClosing = true;", clean);

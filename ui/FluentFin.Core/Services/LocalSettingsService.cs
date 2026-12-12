@@ -20,6 +20,11 @@ public class LocalSettingsService : ILocalSettingsService
 	// whole, so each write is a read, merge and write under one lock the windows share (SaveLocked)
 	private Mutex? _fileLock;
 
+	// Nixie 1.14.5 (the review of wip/1145-minors, Minors 1 and 2): keys this window's memory has right and the file doesn't yet: a
+	// save whose write failed, and a removal (written with the next save). KeepFilesOthers leaves them as memory has them; cleared
+	// when a write of the whole copy reaches the file. With _gate held.
+	private readonly HashSet<string> _notInFile = new(StringComparer.Ordinal);
+
 	/// <summary>Nixie 1.11.1: the name of the lock every window of the copy takes around a write of this file (tests hold it).</summary>
 	internal string FileLockName { get; }
 
@@ -121,6 +126,7 @@ public class LocalSettingsService : ILocalSettingsService
 		lock (_gate)
 		{
 			_settings.Remove(key);
+			_notInFile.Add(key); // 1.14.5: the next write leaves it out, not back from the file
 		}
 	}
 
@@ -145,6 +151,7 @@ public class LocalSettingsService : ILocalSettingsService
 		var held = TakeFileLock();
 		try
 		{
+			KeepFilesOthers(key); // 1.14.5 (BH-1123-m3)
 			KeepNewerSiloPairs();
 			KeepFilesKeptChoices(key);
 			// write then rename, so a crash mid-write can't leave a truncated settings file
@@ -153,10 +160,12 @@ public class LocalSettingsService : ILocalSettingsService
 			{
 				File.WriteAllText(tempFile, _settings.ToJsonString(_options));
 				File.Move(tempFile, _file, true);
+				_notInFile.Clear(); // 1.14.5: the whole copy is in the file now
 			}
 			catch
 			{
 				TryDelete(tempFile);
+				_notInFile.Add(key); // 1.14.5: memory has it right; the next write must not take the file's older value back
 				throw;
 			}
 		}
@@ -192,6 +201,40 @@ public class LocalSettingsService : ILocalSettingsService
 		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or WaitHandleCannotBeOpenedException or PlatformNotSupportedException)
 		{
 			return false;
+		}
+	}
+
+	/// <summary>
+	/// Nixie 1.14.5 (BH-1123-m3): a write is of its own key; every other key is written as the file holds it. Each window writes the file
+	/// at once on each save (under the windows' lock), so the file's value of a key is its latest from any window; a window's memory may
+	/// predate another window's save (a sign-in, a setting), and a write of anything (a window move writes its place each time) wrote that
+	/// older copy back over it. A key only this window holds is kept. With _gate and the file's lock held; the file unreadable (none yet,
+	/// mid-replace, damaged): this window's are written, as before.
+	/// </summary>
+	private void KeepFilesOthers(string key)
+	{
+		JsonObject? disk;
+		try
+		{
+			disk = File.Exists(_file) ? JsonNode.Parse(File.ReadAllText(_file)) as JsonObject : null;
+		}
+		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
+		{
+			return;
+		}
+
+		if (disk is null)
+		{
+			return;
+		}
+
+		foreach (var (name, value) in disk)
+		{
+			// 1.14.5 (the review's Minors 1 and 2): not a key whose own write failed, nor one removed here since the last write
+			if (name != key && !_notInFile.Contains(name))
+			{
+				_settings[name] = value?.DeepClone();
+			}
 		}
 	}
 
@@ -234,7 +277,7 @@ public class LocalSettingsService : ILocalSettingsService
 	private void KeepFilesKeptChoices(string key)
 	{
 		var kept = ViewModels.KeptChoices.Key;
-		if (key != kept && ReadFromDisk(kept) is { } onDisk)
+		if (key != kept && !_notInFile.Contains(kept) && ReadFromDisk(kept) is { } onDisk)
 		{
 			_settings[kept] = onDisk;
 		}

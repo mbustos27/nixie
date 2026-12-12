@@ -319,15 +319,23 @@ public sealed partial class CinematicLibraryPage : Page
 		// six stills a row at 1920 (the slots carry their own 12 px sides)
 		GridRepeater.Margin = new Thickness(side - 12, 0, narrow ? 24 : 36, 32);
 		Placeholders.Margin = new Thickness(side - 12, 0, narrow ? 24 : 36, 0);
-		DataTemplate template;
+		var template = (DataTemplate)Resources[ViewModel.IsList ? "ListRow" : ViewModel.Art == LibraryArt.Posters ? "PosterCard" : narrow ? "GridSmall" : "GridLarge"];
+		// Nixie 1.14.5: the template before the layout, as Classic and Drive-in do. The grid's titles have a key each (LibraryGridItems):
+		// a new layout parks the cards drawn by their keys, and with the template changed after it, the list took them back (View > List
+		// kept the stills). A reset still waiting for its layout (a fold, a sort, a filter just landed) is laid out first, so no parked
+		// card outlives its template
+		if (!ReferenceEquals(GridRepeater.ItemTemplate, template))
+		{
+			GridRepeater.UpdateLayout();
+			GridRepeater.ItemTemplate = template;
+		}
+
 		if (ViewModel.IsList)
 		{
-			template = (DataTemplate)Resources["ListRow"];
 			GridRepeater.Layout = new StackLayout { Spacing = 4 };
 		}
 		else if (ViewModel.Art == LibraryArt.Posters)
 		{
-			template = (DataTemplate)Resources["PosterCard"];
 			GridLayout.ItemsStretch = UniformGridLayoutItemsStretch.Uniform;
 			GridLayout.MinColumnSpacing = GridLayout.MinRowSpacing = 8;
 			LibraryDensities.Apply(GridLayout, ViewModel.Density, narrow ? 170 : 190, narrow ? 315 : 345);
@@ -335,7 +343,6 @@ public sealed partial class CinematicLibraryPage : Page
 		}
 		else
 		{
-			template = (DataTemplate)Resources[narrow ? "GridSmall" : "GridLarge"];
 			GridLayout.ItemsStretch = UniformGridLayoutItemsStretch.None;
 			GridLayout.MinColumnSpacing = GridLayout.MinRowSpacing = 0;
 			GridLayout.MinItemWidth = narrow ? 256 : 296;
@@ -343,7 +350,6 @@ public sealed partial class CinematicLibraryPage : Page
 			GridRepeater.Layout = GridLayout;
 		}
 
-		GridRepeater.ItemTemplate = template;
 		LibrarySkeleton.Mirror(GridLayout, SkeletonLayout);
 	}
 

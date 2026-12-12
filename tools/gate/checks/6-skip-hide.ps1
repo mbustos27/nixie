@@ -10,13 +10,14 @@
 #             leaves the pill (Esc is the player's there).
 #   pad       one D-pad Up from the player puts the keyboard on the pill and changes nothing else (the D-pad is the player's
 #             arrows); Right reaches the X and A hides the pill; Down from the X gives the keyboard back to the player, the pill
-#             staying; B with the pill focused hides it and the player stays (B is the player's Esc: it never leaves); a second B
-#             changes nothing.
+#             staying; B with the pill focused hides it and the player stays; a second B, playing with the bars hidden and the
+#             keyboard on the player, shows the bars and changes nothing else (1.14.5, BH-1123-m5: PlayerEscape.ForPad's rule; with
+#             the bars up and the keyboard on the player B leaves: the part pad-leave, run last).
 #   prompts   one rule for every prompt (the review's Minor 1): near the end, the Next prompt counting down with Keep watching beside
 #             it, one D-pad Up from the player puts the keyboard on Next and changes nothing else (not the volume); Left reaches
 #             Keep watching and stops there; Down gives the keyboard back, the prompts staying; A on Keep watching stops the
 #             countdown (the same episode); Up again reaches Next, and A on it plays the next episode.
-# Each case starts on the next episode, so its intro has its own pill. G4_PARTS picks parts: mouse, keyboard, pad, prompts.
+# Each case starts on the next episode, so its intro has its own pill. G4_PARTS picks parts: mouse, keyboard, pad, prompts, pad-leave.
 #   run-gate.ps1 ... -Checks skip-hide      (manifest\buttons1123.psd1)
 #   run-offscreen.ps1 ... -Script season,play -NoA11y -Then tools\gate\checks\6-skip-hide.ps1
 # Dot-sourced by drive.ps1 after the play step (FluentFin's controls; paused, the bars up). Names start with sh / SH-.
@@ -239,11 +240,21 @@ G4-Part 'pad' {
             $b = SH-State
             [void](SH-Vk $shPad.B)
             [void](SH-Hidden 'pad (B)' 'B on the pill' $b -KeepFull)
+            # Nixie 1.14.5 (BH-1123-m5): the second B by PlayerEscape.ForPad's rule, in a state made certain first: the keyboard on
+            # the player, playing (paused, the bars stay up), in a window, the bars hidden: B shows them and the player stays as it
+            # was. (With the bars up and the keyboard on the player B leaves the player, as its Back button does:
+            # GamepadInPlayerTests; the row's old words said B never leaves, and it held only while the keyboard was on the bars.)
+            KM-HomeKeyboard
+            KM-SetPaused $false
+            $hid = KM-WaitBarsHidden
+            $f2 = KM-FocusName
             $b2 = SH-State
             [void](SH-Vk $shPad.B)
-            Start-Sleep -Milliseconds 1500
+            $shown = [bool](Wait-Until { if (KM-Bars) { $true } } -Seconds 3 -PollMs 150)
+            Start-Sleep -Milliseconds 500
             $a2 = SH-State
-            G4-Check 'pad (B)' 'a second B leaves the player as it was (B is its Esc: it never leaves)' ((SH-InPlayer) -and $a2.Episode -eq $b2.Episode -and $a2.Full -eq $b2.Full -and $a2.Paused -eq $b2.Paused) "before $(SH-Desc $b2); after $(SH-Desc $a2)"
+            G4-Check 'pad (B)' 'a second B, playing in a window with the bars hidden and the keyboard on the player: the bars show, and the player stays as it was' ($hid -and -not $b2.Full -and $shown -and (SH-InPlayer) -and $a2.Episode -eq $b2.Episode -and $a2.Full -eq $b2.Full -and $a2.Paused -eq $b2.Paused) "the bars hidden first $hid (the keyboard on $f2); shown after B $shown; before $(SH-Desc $b2); after $(SH-Desc $a2)"
+            KM-SetPaused $true
         }
     }
     # for the record, not a check (1.12.2's SHORTCUTS.md calls B the player's Esc): B with the keyboard on the player in full screen
@@ -303,4 +314,18 @@ G4-Part 'prompts' {
     [void](SH-Vk $shPad.A)
     $moved = Wait-Until { $e = SH-Episode; if ($e -and $e -ne $b.Episode) { $e } } -Seconds 20 -PollMs 250
     G4-Check 'prompts' 'Up from the player reaches Next again, and A on it plays the next episode' ($on -eq 'NextPill' -and [bool]$moved) "on $on; '$($b.Episode)' -> '$moved'"
+}
+
+# Nixie 1.14.5 (the review of wip/1145-minors, Minor 6): the other half of ForPad's rule for 'pad (B)': in a window, the bars up
+# (paused: they stay) and the keyboard on the player, B leaves the player, as its Back button does. Last, since it leaves the player.
+G4-Part 'pad-leave' {
+    KM-SetWindowed
+    KM-SetPaused $true
+    KM-HomeKeyboard
+    $f = KM-FocusName; $bars = KM-Bars; $b = SH-State
+    $since = Get-Epoch
+    [void](SH-Vk $shPad.B)
+    $left = [bool](Wait-Until { if (-not (SH-InPlayer)) { $true } } -Seconds 6 -PollMs 200)
+    $said = @(G4-Log ($since - 1) '\[input\] the gamepad''s B leaves the player')
+    G4-Check 'pad (B)' 'B, paused in a window with the bars up and the keyboard on the player: it leaves the player, as its Back button does' ($bars -and -not $b.Full -and $left -and $said.Count -ge 1) "the bars up $bars, the keyboard on $f, $(SH-Desc $b); the player left $left; the app's log: $($said.Count) line(s)"
 }

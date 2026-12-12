@@ -168,6 +168,21 @@ internal static class RowPaging
 	}
 
 	/// <summary>
+	/// Nixie 1.14.5 (BH-1123-m4): Down from what is above a page's rows (Home's hero): the nearest stop below <paramref name="from"/> among
+	/// the rows (<paramref name="rowTops"/>) and the Try again lines of rows that failed alone (<paramref name="lineTops"/>), by
+	/// <see cref="NextVertical"/>'s rule, as Up and Down between rows pick: (a row, -1), (-1, a line) or (-1, -1) for none. Down from the
+	/// hero went to the first row below and passed over a line above it.
+	/// </summary>
+	public static (int Row, int Line) FirstBelow(IReadOnlyList<double> rowTops, IReadOnlyList<double> lineTops, double from)
+	{
+		var tops = new List<double>(rowTops.Count + lineTops.Count);
+		tops.AddRange(rowTops);
+		tops.AddRange(lineTops);
+		var pick = NextVertical(tops, from, down: true);
+		return pick < 0 ? (-1, -1) : pick < rowTops.Count ? (pick, -1) : (-1, pick - rowTops.Count);
+	}
+
+	/// <summary>
 	/// How far the page must move to show an element fully with <paramref name="margin"/> to spare at both edges of the viewport
 	/// (WCAG 2.4.11: a focused card is not hidden by the title bar or the edge); 0 when it is already clear. Taller than the
 	/// viewport: its top.

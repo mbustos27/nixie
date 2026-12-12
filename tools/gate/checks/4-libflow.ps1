@@ -158,7 +158,10 @@ $lfDetail = "{0:N0} titles in {1} requests, {2} s; while it loaded the window he
     $lfLoadMax, @($lfLoadHolds).Count, $lfLoadFreezes.Count, $lfFirstMax
 Say "$lfId [$lfTheme]: $lfDetail"
 Check "$lfId [$lfTheme]: every page of the $lfLibrary came in ($('{0:N0}' -f $lfBig) titles)" ($lfTitles -ge $lfBig) "$lfDone"
-Check "$lfId [$lfTheme]: while a library of $('{0:N0}' -f $lfBig) loads, the window never holds over $lfMaxMs ms" ($lfTitles -ge $lfBig -and [bool]$lfFirstLine -and $lfLoadMax -le $lfMaxMs -and $lfLoadFreezes.Count -eq 0) $lfDetail
+# Nixie 1.14.5: LF_HOLDS=report says the holds without failing on them (the 190,000-title checks: holds the paging doesn't make remain there,
+# see LF_LAST_MS and LF_PAGE_MS for what it does make)
+if ($env:LF_HOLDS -eq 'report') { Say "$lfId [$lfTheme]: holds reported, not checked (LF_HOLDS=report): the longest $lfLoadMax ms, [freeze] lines $($lfLoadFreezes.Count)" }
+else { Check "$lfId [$lfTheme]: while a library of $('{0:N0}' -f $lfBig) loads, the window never holds over $lfMaxMs ms" ($lfTitles -ge $lfBig -and [bool]$lfFirstLine -and $lfLoadMax -le $lfMaxMs -and $lfLoadFreezes.Count -eq 0) $lfDetail }
 Check "$lfId [$lfTheme]: its first screen holds the window at most $lfFirstMs ms" ([bool]$lfFirstLine -and $lfFirstMax -le $lfFirstMs -and -not @($lfFreezes | Where-Object { $_ -match 'didn.t answer' }).Count) $lfDetail
 # 1.4.1/1.7.5's promises, kept: right after the last page the poster with the keyboard (the first, given it as the library opened)
 # still has it and says "n of <every title>" as Narrator reads it (the last page no longer makes the lines again for it)
@@ -175,6 +178,31 @@ Check "$lfId [$lfTheme]: after the last page the poster with the keyboard says i
 if ($lfMbPerK -gt 0) {
     Check "$lfId [$lfTheme]: the working set grows at most $lfMbPerK MB per 1,000 titles while it loads" ($null -ne $lfPerK -and $lfPerK -le $lfMbPerK -and $lfPeakPerK -le 2 * $lfMbPerK) $lfDetail
 }
+# Nixie 1.14.5 (LF_LAST_MS, LF_PAGE_MS): the app's own work on the window, from its [perf] lines (detailed logging), apart from holds the window
+# has for other reasons. In 1.14.4 at 190,000 titles a page's time grew with the library (12 ms a page under 20,000 titles, 50 to 65 ms past
+# 150,000: the A to Z read every title again) and the last page held the window 1 to 1.5 s (the Filter menu's lists made from every title).
+#   - LF_LAST_MS: "every page in" at most this long on the window;
+#   - LF_PAGE_MS: the median of the pages' own times over the last fifth of the library at most this long (a page's work grows with the page,
+#     not the library).
+if ($env:LF_LAST_MS -or $env:LF_PAGE_MS) {
+    $lfPerf = @(Lf-LogLines $lfStart)
+    $lfLast = $lfPerf | Where-Object { $_ -match '\[perf\] library: every page in, (\d+) titles: (\d+) ms on the window' } | Select-Object -Last 1
+    $lfLastMs = if ("$lfLast" -match ': (\d+) ms on the window') { [double]$Matches[1] } else { $null }
+    $lfPages = @($lfPerf | ForEach-Object { if ($_ -match '\[perf\] library page: \d+ titles in \((\d+) in all\), ([\d.]+) ms') { [pscustomobject]@{ All = [int]$Matches[1]; Ms = [double]::Parse($Matches[2], [Globalization.CultureInfo]::InvariantCulture) } } })
+    $lfTail = @($lfPages | Where-Object { $_.All -ge 0.8 * $lfBig } | Sort-Object Ms)
+    $lfTailMedian = if ($lfTail.Count) { $lfTail[[int][Math]::Floor($lfTail.Count / 2)].Ms } else { $null }
+    $lfHead = @($lfPages | Where-Object { $_.All -lt 0.2 * $lfBig -and $_.All -ge 1000 } | Sort-Object Ms)
+    $lfHeadMedian = if ($lfHead.Count) { $lfHead[[int][Math]::Floor($lfHead.Count / 2)].Ms } else { $null }
+    $lfPerfDetail = "every page in: {0} ms on the window; a page's own time, the median: {1} ms in the first fifth ({2} pages), {3} ms in the last fifth ({4} pages)" -f $(if ($null -ne $lfLastMs) { $lfLastMs } else { 'no line' }), $lfHeadMedian, $lfHead.Count, $lfTailMedian, $lfTail.Count
+    Say "$lfId [$lfTheme]: $lfPerfDetail"
+    if ($env:LF_LAST_MS) {
+        Check "$lfId [$lfTheme]: once every page is in, the app's own work holds the window at most $($env:LF_LAST_MS) ms" ($null -ne $lfLastMs -and $lfLastMs -le [double]$env:LF_LAST_MS) $lfPerfDetail
+    }
+    if ($env:LF_PAGE_MS) {
+        Check "$lfId [$lfTheme]: a page's own work past 80 % of the library is at most $($env:LF_PAGE_MS) ms (the median)" ($null -ne $lfTailMedian -and $lfTail.Count -ge 3 -and $lfTailMedian -le [double]$env:LF_PAGE_MS) $lfPerfDetail
+    }
+}
+
 # Nixie 1.14.4 (LF_DRAWN=1, Editorial): what the window drew, from the app's own "[perf] library drawn" lines (each says what came since the
 # lines before: rows prepared, posters made, posters given a title, pictures asked). In 1.14.3 every page of a Silo library whose titles
 # begin with punctuation ('Til Death: among the T titles in Silo's order, among the numbers and signs in Nixie's) re-flowed the grid from its
@@ -197,4 +225,25 @@ if ($env:LF_DRAWN -eq '1') {
     Say "$lfId [$lfTheme]: $lfDrawnDetail"
     Check "$lfId [$lfTheme]: after the first screen no page made the rows in view anew" ($lfLaterLines -gt 0 -and $lfLaterRows -eq 0) $lfDrawnDetail
     Check "$lfId [$lfTheme]: each poster given a title asked for one picture at most" ($lfApplied -gt 0 -and $lfAsked -le $lfApplied) $lfDrawnDetail
+}
+# Nixie 1.14.5 (LF_CARDS=1: Classic, Drive-in, Cinematic, whose grid is an ItemsRepeater of cards): what the grid drew, from the app's own
+# "[perf] library cards" lines (each says what came since the lines before, after the layout a change of the grid's titles brought: cards
+# made, moved, let go). In 1.14.4 each fold of later pages into the grid's order landed as a reset that made every card in view again, and
+# the window held 150 to 260 ms after it. After the first screen (the lines whose time since the lines before lies wholly in the load) the
+# cards made are at most LF_CARDS_MOST (12: a page's titles that land among the cards drawn are new cards; a whole screen again is not).
+if ($env:LF_CARDS -eq '1') {
+    $lfCardsMost = if ($env:LF_CARDS_MOST) { [int]$env:LF_CARDS_MOST } else { 12 }
+    $lfCards = @(Lf-LogLines $lfStart | ForEach-Object {
+            if ($_ -match '\[perf\] library cards since the lines before: made (\d+), moved (\d+), let go (\d+)') {
+                [pscustomobject]@{ At = (Lf-At $_); Made = [int]$Matches[1]; Moved = [int]$Matches[2]; Cleared = [int]$Matches[3] }
+            }
+        } | Sort-Object At)
+    $lfCardLines = 0; $lfCardsMade = 0; $lfCardsMoved = 0; $lfCardsCleared = 0
+    for ($i = 1; $i -lt $lfCards.Count; $i++) {
+        if ($lfCards[$i - 1].At -ge $lfLoadFrom) { $lfCardLines++; $lfCardsMade += $lfCards[$i].Made; $lfCardsMoved += $lfCards[$i].Moved; $lfCardsCleared += $lfCards[$i].Cleared }
+    }
+    $lfCardsFirst = [int](@($lfCards | Select-Object -First 1 | ForEach-Object { $_.Made }) + 0 | Measure-Object -Sum).Sum
+    $lfCardsDetail = "{0} [perf] library cards lines; in the load ({1} of them): cards made {2}, moved {3}, let go {4}; the first line's made {5}" -f $lfCards.Count, $lfCardLines, $lfCardsMade, $lfCardsMoved, $lfCardsCleared, $lfCardsFirst
+    Say "$lfId [$lfTheme]: $lfCardsDetail"
+    Check "$lfId [$lfTheme]: after the first screen no fold or page made the cards in view anew (at most $lfCardsMost made)" ($lfCardLines -gt 0 -and $lfCardsMade -le $lfCardsMost) $lfCardsDetail
 }

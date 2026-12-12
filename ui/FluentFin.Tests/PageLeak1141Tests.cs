@@ -68,12 +68,22 @@ public sealed class PageLeak1141Tests
 		Assert.DoesNotContain("ViewModel.PropertyChanged += ", ctor);
 		Assert.Contains("Loaded += (_, _) => HookViewModel();", ctor);
 		Assert.Contains("UnhookViewModel();", ctor[ctor.IndexOf("Unloaded += (_, _) =>\n\t\t{\n\t\t\tif (!IsLoaded)", StringComparison.Ordinal)..]);
+		// 1.14.5 (the leak review's Minor): hooked from the first Loaded only, never in the constructor: a page a fast second click
+		// replaced before it was shown gets no Unloaded, so it would keep its hooks (and be kept by them)
+		Assert.DoesNotContain("\n\t\tHookViewModel();", ctor);
+		// and its theme picker isn't held by the app's ThemeService until then (ThemeSwitchTests: the picker's own behavior)
+		Assert.DoesNotContain("ThemePicker.PropertyChanged += ", ctor);
+		Assert.DoesNotContain("ThemePicker.Attach()", ctor);
+		Assert.Contains("SwitchAsync(id), attach: false);", page[..page.IndexOf("public SettingsPage()", StringComparison.Ordinal)]);
 
 		var hook = page[page.IndexOf("private void HookViewModel()", StringComparison.Ordinal)..page.IndexOf("private void UnhookViewModel()", StringComparison.Ordinal)];
 		var unhook = page[page.IndexOf("private void UnhookViewModel()", StringComparison.Ordinal)..];
 		unhook = unhook[..unhook.IndexOf("\n\t}", StringComparison.Ordinal)];
 		Assert.Contains("ViewModel.Confirm = null;", unhook);
 		Assert.Contains("ViewModel.OpenSiloSignIn = null;", unhook);
+		Assert.Contains("ThemePicker.Attach();", hook);
+		Assert.Contains("ThemePicker.Detach();", unhook);
+		Assert.Contains("ThemePicker.PropertyChanged -= OnThemePickerChanged;", unhook);
 		// every handler the hook adds, the unhook takes
 		var added = System.Text.RegularExpressions.Regex.Matches(hook, @"ViewModel\.PropertyChanged \+= (\w+);");
 		Assert.Equal(2, added.Count);

@@ -185,7 +185,10 @@ public sealed partial class DriveInLibraryPage : Page
 		var template = (DataTemplate)Resources[list ? "RowTemplate" : "CardTemplate"];
 		if (!ReferenceEquals(GridRepeater.ItemTemplate, template))
 		{
-			GridRepeater.ItemTemplate = template;
+			// Nixie 1.14.5: a reset still waiting for its layout (a fold, a sort, a filter just landed) is laid out first: it parks the
+			// cards drawn by their titles' keys (LibraryGridItems), and a parked card would come back in the list with its old template
+			GridRepeater.UpdateLayout();
+			GridRepeater.ItemTemplate = template; // (before the layout: a new layout parks the cards by key too)
 			GridRepeater.Layout = list ? new StackLayout { Spacing = 4 } : GridLayout;
 		}
 	}

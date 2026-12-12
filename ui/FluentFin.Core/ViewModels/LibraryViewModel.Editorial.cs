@@ -334,6 +334,9 @@ public static class EditorialLibrary
 	/// where the rows before it end, or a title in it changed or moved) and the title it begins with; the lines' end and the titles
 	/// they hold when every row is as it would be. Lines kept before it are kept whole: the rows after are <see cref="FlowFrom"/> that
 	/// title, and a page that only adds titles after the last re-flows the last row and its own. References only: nothing is made.
+	/// Nixie 1.14.5 (the libflow review's Minor): it walks every row before the change, so a call is O(titles in): at 190,000 titles
+	/// some 190,000 reference reads, well under a millisecond, with nothing allocated (EditorialLibraryFlow1145Tests). A page's work
+	/// that grew with the titles was the lines made and compared field by field, which stay O(the page).
 	/// </summary>
 	public static (int Line, int Index) Continue(IReadOnlyList<EditorialLibraryLine> lines, IReadOnlyList<BaseItemViewModel> items, int columns)
 	{
@@ -368,7 +371,7 @@ public static class EditorialLibrary
 	/// <summary>
 	/// Nixie 1.14.3: a big library's page, while more are coming: <paramref name="lines"/> follow <paramref name="items"/> from the first row
 	/// the page changed (<see cref="Continue"/>; its titles after the last: the last row and the page's own), the lines before it neither
-	/// made again nor compared (<see cref="EditorialLines.ReplaceFrom"/>). <paramref name="continues"/> false (the columns, the letters or the
+	/// made again nor compared line by line (<see cref="EditorialLines.ReplaceFrom"/>; Continue reads their titles by reference only). <paramref name="continues"/> false (the columns, the letters or the
 	/// form changed since the lines were made): from the first. Returns the title the lines were made from, how many were made, and
 	/// whether they were said anew (<see cref="EditorialLines.ReplaceFrom"/>).
 	/// </summary>

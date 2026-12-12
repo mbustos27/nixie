@@ -182,8 +182,7 @@
                 TabFocusNavigation="Once">
                 <ItemsRepeater
                     x:Name="GridRepeater"
-                    ItemTemplate="{StaticResource CardTemplate}"
-                    ItemsSource="{x:Bind ViewModel.Items, Mode=OneWay}">
+                    ItemTemplate="{StaticResource CardTemplate}">
                     <ItemsRepeater.Layout>
                         <!--  Nixie 1.4.0 (the UX review's X15): Uniform, so a poster keeps its 2:3 at every width (Fill cropped it at 1100)  -->
                         <UniformGridLayout

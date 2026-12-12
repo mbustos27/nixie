@@ -33,7 +33,8 @@ public static class PlayerEscape
 
 	/// <summary>
 	/// Escape's action: playback is never stopped by it; a start not yet playing is cancelled; a countdown to the next episode
-	/// (<paramref name="countingDown"/>, Nixie 1.13) stops before anything else.
+	/// (<paramref name="countingDown"/>, Nixie 1.13) stops before anything else. Nixie 1.14.5 (BH-1123-m2): <paramref name="starting"/>
+	/// is also a failed start's screen (its Go back), where Esc did nothing.
 	/// </summary>
 	public static Action For(bool fullScreen, bool starting = false, bool countingDown = false) =>
 		starting ? Action.CancelStart : countingDown ? Action.StopCountdown : fullScreen ? Action.LeaveFullScreen : Action.ShowControls;
@@ -55,6 +56,12 @@ public static class PlayerEscape
 
 		/// <summary>Nixie 1.13 (qol #2): the countdown to the next episode stops, as Esc and Keep watching do; nothing else.</summary>
 		StopCountdown,
+
+		/// <summary>
+		/// Nixie 1.14.5 (BH-1123-m2): on the loading screen (nothing plays yet) or its error screen (a start that failed), the screen's
+		/// Cancel or Go back, as Esc there: B did nothing on either.
+		/// </summary>
+		CancelStart,
 	}
 
 	/// <summary>
@@ -69,7 +76,12 @@ public static class PlayerEscape
 	/// Nixie 1.13 (qol #2): while the countdown to the next episode runs (<paramref name="countingDown"/>), B stops it first, as Esc does:
 	/// until 1.13 B with the bars up left the player there, and the next episode never started.
 	/// </remarks>
-	public static PadAction ForPad(bool fullScreen, bool onControls, bool controlsShown, bool countingDown = false) =>
-		countingDown ? PadAction.StopCountdown
+	/// <remarks>
+	/// Nixie 1.14.5 (BH-1123-m2): on the loading screen or a failed start's (<paramref name="startScreen"/>), B is the screen's Cancel or
+	/// Go back, before anything else, as Esc is there (<see cref="For"/>, its <c>starting</c>).
+	/// </remarks>
+	public static PadAction ForPad(bool fullScreen, bool onControls, bool controlsShown, bool countingDown = false, bool startScreen = false) =>
+		startScreen ? PadAction.CancelStart
+		: countingDown ? PadAction.StopCountdown
 		: fullScreen ? PadAction.LeaveFullScreen : onControls ? PadAction.LeaveControls : !controlsShown ? PadAction.ShowControls : PadAction.LeavePlayer;
 }

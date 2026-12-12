@@ -1,5 +1,39 @@
 # Changelog
 
+## 1.14.5
+
+Big libraries load smoothly in every theme, huge ones keep their pace to the end, and Nixie takes remote control only
+from your own account.
+
+- **A big library loads smoothly in Classic, Drive-in and Cinematic too.** 1.14.4 made Editorial smooth; in the other three
+  themes a Silo library of thousands of shows still stopped for up to a quarter of a second a few times while it loaded,
+  because each time Nixie put the newest titles in their places it drew every poster on screen again. Now the posters you
+  see stay as they are, and only the ones that move are moved.
+- **Huge libraries keep their pace to the end.** In a library of 100,000 titles or more, each new batch of 1,000 titles
+  took longer than the one before, because the A to Z bar looked over every title again each time. Past 150,000 titles a
+  batch held the window about five times as long as at the start. Now each batch only looks at its own titles, so the
+  last batches come in as quickly as the first.
+- **No pause when the last titles arrive.** When the last batch of a big library came in, the window stopped for up to
+  a second and a half while the Filter menu's lists were made again from every title. The lists are now counted as the
+  titles come in, so finishing takes under a fifth of a second, even at 190,000 titles.- **Remote control only from your own account.** On Jellyfin servers, Nixie now takes play, pause, seek, volume and track
+  commands only from devices signed in as you (your phone or the Jellyfin web app keep working), and "Play on another
+  device" lists only your own devices. Jellyfin 10.11 and older let any account send commands to any session; on those
+  servers, pop-up messages sent to Nixie from another device are no longer shown. Silo is unchanged.
+- **B and Esc on the player's loading screen.** While a film or episode was starting, a gamepad's B did nothing, and once a
+  start had failed, the player had stopped unexpectedly or an error had stopped playback, neither Esc nor B went back. Both
+  now do what the screen's button says: Cancel while it starts, Go back on the others.
+- **Home keeps a row that couldn't load.** When one "New in" row couldn't be loaded, it shows a line and Try again. Going to
+  another page and back to Home within five minutes dropped that row, Try again with it, until the next refresh. Now the
+  row keeps its place, line and Try again, and Home asks for that row again (only that row, waiting a little longer each
+  time it fails).
+- **Down from the top of Home reaches Try again.** When the first row under Home's big picture couldn't load, Down (or the
+  D-pad) skipped its Try again and went to the row below it.
+- **Two windows keep each other's settings.** With two Nixie windows open, moving one saved its whole copy of the settings,
+  which could undo a setting just changed in the other window. Moving a window or changing a setting now saves only that
+  change. (Server lists and sign-ins are still saved whole by each window.)
+- **Settings lets go of memory.** Opening Settings twice in quick succession could keep a copy of the page in memory for the
+  rest of the session.
+
 ## 1.14.4
 
 A big Silo library no longer stutters while it loads in Editorial.

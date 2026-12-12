@@ -239,6 +239,9 @@ internal sealed class FakeJellyfin : IDisposable
 
 	public void Respond(string path, int status, string body) => _responses[path] = (status, body);
 
+	/// <summary>1.14.5 (remote): when set, <c>/socket</c> upgrades to a websocket, handed here; unset, it answers 404 as before.</summary>
+	public Action<System.Net.WebSockets.WebSocket>? AcceptSocket { get; set; }
+
 	/// <summary>Nixie 1.9.1 (silo): an answer worked out per request (a server that caps its pages, or asks for a wait): status, body, and headers.</summary>
 	public void Respond(string path, Func<FakeRequest, (int Status, string Body, IReadOnlyDictionary<string, string>? Headers)> answer) => _dynamic[path] = answer;
 
@@ -278,6 +281,22 @@ internal sealed class FakeJellyfin : IDisposable
 			}
 
 			var url = context.Request.Url!;
+			// 1.14.5 (remote, the review of 0bc126d0, m1): the session websocket, accepted only when a test asks for it
+			if (AcceptSocket is { } accept && context.Request.IsWebSocketRequest && url.AbsolutePath.Equals("/socket", StringComparison.OrdinalIgnoreCase))
+			{
+				_requests.Enqueue(new FakeRequest(context.Request.HttpMethod, url.AbsolutePath, url.ToString(), System.Web.HttpUtility.ParseQueryString(url.Query)));
+				try
+				{
+					accept((await context.AcceptWebSocketAsync(null)).WebSocket);
+				}
+				catch (Exception)
+				{
+					// the client went away
+				}
+
+				continue;
+			}
+
 			var sent = "";
 			if (context.Request.HasEntityBody)
 			{
