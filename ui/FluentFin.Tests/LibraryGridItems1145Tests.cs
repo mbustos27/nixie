@@ -98,6 +98,28 @@ public sealed class LibraryGridItems1145Tests
 	[MethodImpl(MethodImplOptions.NoInlining)]
 	private static bool Alive(WeakReference<LibraryGridItems> list) => list.TryGetTarget(out _);
 
+	/// <summary>
+	/// The review of 04dcf14c (Major): a new layout parks the cards drawn by their keys, so Cinematic, which set its layout before its
+	/// template, showed View > List with the grid's stills. Each theme swaps the template first, after laying out any reset still waiting
+	/// (a fold, a sort or a filter that landed in the same frame parks the cards too).
+	/// </summary>
+	[Theory]
+	[InlineData("Views/LibraryPage.xaml.cs", "private void ShowView()")]
+	[InlineData("Themes/DriveIn/Views/DriveInLibraryPage.xaml.cs", "private void ShowView()")]
+	[InlineData("Themes/Cinematic/Views/CinematicLibraryPage.xaml.cs", "private void LayGrid(bool narrow, double side)")]
+	public void AViewSwitch_SwapsTheTemplateBeforeTheLayout_AfterAnyResetIsLaidOut(string page, string method)
+	{
+		var code = Source(page.Split('/'));
+		var body = code[code.IndexOf(method, StringComparison.Ordinal)..];
+		body = body[..body.IndexOf("\n\t}\n", StringComparison.Ordinal)];
+		var swap = body.IndexOf("GridRepeater.ItemTemplate = template;", StringComparison.Ordinal);
+		Assert.True(swap > 0);
+		Assert.Single(System.Text.RegularExpressions.Regex.Matches(body, @"GridRepeater\.ItemTemplate ="));
+		Assert.EndsWith("GridRepeater.UpdateLayout();", body[..swap].TrimEnd().Split('\n')
+			.Where(line => !line.TrimStart().StartsWith("//", StringComparison.Ordinal)).Last().Trim());
+		Assert.True(swap < body.IndexOf("GridRepeater.Layout =", StringComparison.Ordinal)); // every Layout set after it
+	}
+
 	[Theory]
 	[InlineData("Views/LibraryPage.xaml")]
 	[InlineData("Themes/DriveIn/Views/DriveInLibraryPage.xaml")]
