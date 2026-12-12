@@ -22,6 +22,33 @@ public sealed class LocalSettingsServiceTests : IDisposable
 		Assert.Empty(Directory.GetFiles(_root, "*.tmp")); // 1.8.1 (BH-181-M1): each write's own temp file is gone too
 	}
 
+	// Nixie 1.14.5 (BH-1123-m3): two windows of one copy, each its own service on the one file. Window B signed in (its servers saved)
+	// after window A read the file; A's window then moved, and A's write of its place wrote its whole older copy: B's sign-in was gone
+	[Fact]
+	public void TwoWindows_AMoveInOne_KeepsWhatTheOtherJustSaved_AndEachKeepsItsOwn()
+	{
+		var setup = new LocalSettingsService(new KnownFolders(_root));
+		setup.SaveSetting("Servers", new[] { "first" });
+		setup.SaveSetting("Theme", "Classic");
+
+		var a = new LocalSettingsService(new KnownFolders(_root));
+		var b = new LocalSettingsService(new KnownFolders(_root));
+		Assert.Equal(["first"], a.ReadSetting<string[]>("Servers", []));
+
+		b.SaveSetting("Servers", new[] { "first", "signed in in B" });
+		a.SaveSetting("WindowPlacement", "A's place");        // A's window moved
+		b.SaveSetting("Theme", "Editorial");
+		a.SaveSetting("WindowPlacement", "A's place again");  // and again, after B's other change
+		b.SaveSetting("Volume", 42);                          // B never saw A's place: it stays
+
+		var next = new LocalSettingsService(new KnownFolders(_root));
+		Assert.Equal(["first", "signed in in B"], next.ReadSetting<string[]>("Servers", []));
+		Assert.Equal("Editorial", next.ReadSetting("Theme", ""));
+		Assert.Equal("A's place again", next.ReadSetting("WindowPlacement", ""));
+		Assert.Equal(42, next.ReadSetting("Volume", 0));
+		Assert.Equal(["first", "signed in in B"], a.ReadSetting<string[]>("Servers", [])); // A's copy follows the file once it writes
+	}
+
 	// Nixie 1.8.1 (BH-181-M1): a first start's two threads read the missing CollectionsKindsOff at once (the index's publish and
 	// Home's fill); both wrote the default into the one JsonObject, which left a property with no name, and every later save
 	// and missing-key read threw for the rest of the run (no Made by Nixie, an empty Collections page, Movies and Shows dead)
