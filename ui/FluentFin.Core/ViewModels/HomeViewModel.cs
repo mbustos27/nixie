@@ -222,7 +222,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 				if (newest?.Invoke() != false && Snapshot() is { } shown && JellyfinClient.BaseUrl == serverUrl && JellyfinClient.UserId == userId)
 				{
 					WatchlistSaved(); // 1.12 (B6)
-					await homeCache.Save(serverUrl, userId, shown, cached.ChangesSeen);
+					await homeCache.Save(serverUrl, userId, shown, cached.ChangesSeen, stale: HasFailedRow()); // 1.14.5 (BH-1123-m1)
 				}
 			}
 			else
@@ -1060,10 +1060,16 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 			if (JellyfinClient.BaseUrl == serverUrl && JellyfinClient.UserId == userId)
 			{
 				WatchlistSaved(); // 1.12 (B6)
-				await homeCache.Save(serverUrl, userId, shown, cached.ChangesSeen);
+				await homeCache.Save(serverUrl, userId, shown, cached.ChangesSeen, stale: HasFailedRow()); // 1.14.5 (BH-1123-m1)
 			}
 		}
 	}
+
+	/// <summary>
+	/// Nixie 1.14.5 (BH-1123-m1): a row shows its own failure line and Try again. A saved page never keeps such a row, so the page is
+	/// saved as not fresh: Home opened again within five minutes asks for the row again instead of dropping it, its Try again with it.
+	/// </summary>
+	private bool HasFailedRow() => RecentItems.Any(x => x.IsFailed);
 
 	// Seaglass 1.1.4 (interaction audit, item 4): N and C no longer play the first Next Up or Continue Watching item (a stray
 	// letter started a film); they take the focus to those rows (HomePage), and Enter plays from there

@@ -78,6 +78,9 @@ public sealed class HomeViewModelTests : IDisposable
 	[Fact]
 	public async Task BackToAFreshHome_ShowsItAtOnce_AndAsksTheServerNothing_UntilItChangesOrAges()
 	{
+		// 1.14.5 (BH-1123-m1): every row read (Shows has nothing new): a page with a row that failed alone is never fresh
+		// (HomeOpenedAgainSoon_AfterARowFailedAlone_...)
+		_latest[Shows.Id!.Value].SetResult([]);
 		AnswerEverything();
 		await NewHome().OnNavigatedTo(null!);
 		_client.Invocations.Clear();
@@ -281,6 +284,39 @@ public sealed class HomeViewModelTests : IDisposable
 		var saved = await _cache.Get(_client.Object.BaseUrl, _client.Object.UserId);
 		Assert.Equal(["Movies"], saved.Snapshot!.Rows.Select(x => x.Library.Name)); // a failed row isn't saved
 		Assert.DoesNotContain(Shows.Id!.Value, saved.Snapshot.EmptyLibraries);   // nor taken for an empty library
+	}
+
+	// Nixie 1.14.5 (BH-1123-m1): Home opened again within five minutes showed the saved page as fresh: the row that had failed on its
+	// own was gone, its Try again with it, and nothing was asked
+	[Fact]
+	public async Task HomeOpenedAgainSoon_AfterARowFailedAlone_AsksForItAgain_ItsLineOrItsCardsInItsPlace()
+	{
+		await HomeWithShowsFailed();
+		var saved = await _cache.Get(_client.Object.BaseUrl, _client.Object.UserId);
+		Assert.Equal(["Movies"], saved.Snapshot!.Rows.Select(x => x.Library.Name)); // kept, for the rows that loaded
+		Assert.False(saved.IsFresh);                                               // but not fresh: the failed row is asked again
+
+		// within five minutes, the row fails again: its line and Try again, in its place
+		_latest[Shows.Id!.Value] = new();
+		_latest[Shows.Id!.Value].SetResult(null);
+		var again = NewHome();
+		await again.OnNavigatedTo(null!);
+		Assert.Equal(2, _latestAsked.Count(x => x == "Shows"));
+		Assert.Equal(["Movies", "Shows"], again.RecentItems.Select(x => x.Library.Name));
+		var shows = Assert.Single(again.RecentItems, x => x.Library.Name == "Shows");
+		Assert.True(shows.IsFailed);
+		Assert.True(shows.TryAgainCommand.CanExecute(null));
+
+		// and again, now answered: its cards, and the page saved fresh (the next visit asks nothing)
+		_latest[Shows.Id!.Value] = new();
+		_latest[Shows.Id!.Value].SetResult([Item("Show 1")]);
+		var third = NewHome();
+		await third.OnNavigatedTo(null!);
+		Assert.Equal(["Show 1"], Assert.Single(third.RecentItems, x => x.Library.Name == "Shows").Items.Select(x => x.Dto.Name));
+		Assert.True((await _cache.Get(_client.Object.BaseUrl, _client.Object.UserId)).IsFresh);
+		_client.Invocations.Clear();
+		await NewHome().OnNavigatedTo(null!);
+		_client.Verify(x => x.GetLatestItems(It.IsAny<BaseItemDto>()), Times.Never);
 	}
 
 	[Fact]

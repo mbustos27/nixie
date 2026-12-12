@@ -308,9 +308,11 @@ public sealed class HomeCache : IDisposable
 	/// <summary>
 	/// Keeps what the page now shows. <paramref name="changesSeen"/> is from the <see cref="Get"/> that started the refresh:
 	/// a change during the refresh keeps the snapshot stale, and a sign-out (or the removal of the saved login) during it
-	/// drops it.
+	/// drops it. Nixie 1.14.5 (BH-1123-m1): <paramref name="stale"/>, the page shown lacks something it should have (a row that failed
+	/// on its own, which a snapshot doesn't keep): kept, but not fresh, so the next visit asks again rather than dropping the row and
+	/// its Try again for five minutes.
 	/// </summary>
-	public async Task Save(string serverUrl, Guid userId, HomeSnapshot snapshot, int changesSeen)
+	public async Task Save(string serverUrl, Guid userId, HomeSnapshot snapshot, int changesSeen, bool stale = false)
 	{
 		var key = Key(serverUrl, userId);
 		string? login;
@@ -321,7 +323,7 @@ public sealed class HomeCache : IDisposable
 				return;
 			}
 
-			_memory = new Remembered(key, snapshot, _time.GetTimestamp(), Changed: _changes != changesSeen);
+			_memory = new Remembered(key, snapshot, _time.GetTimestamp(), Changed: stale || _changes != changesSeen);
 			_logins.TryGetValue(key, out login);
 		}
 
