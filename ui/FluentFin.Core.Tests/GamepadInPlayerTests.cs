@@ -53,7 +53,15 @@ public sealed class GamepadInPlayerTests
 		var preview = page[page.IndexOf("private void OnRootPreviewKeyDown", StringComparison.Ordinal)..page.IndexOf("private async void OnGamepadB", StringComparison.Ordinal)];
 		var b = preview.IndexOf("e.OriginalKey == VirtualKey.GamepadB && ViewModel.IsMpv && !_navigatedFrom", StringComparison.Ordinal);
 		Assert.Contains("&& (StartScreenUp() || (!ViewModel.IsMpvStarting && ViewModel.UsesFluentFinControls))", preview[b..]);
-		Assert.Contains("private bool StartScreenUp() => ViewModel.IsMpvStarting || ViewModel.IsMpvStartFailed;", page);
+		// the review of wip/1145-minors, Minor 4: the screen's own rule (a crash's and a mid-play error's Go back too), and Esc, as B,
+		// leaves the Skip pill and the panels under it alone
+		Assert.Contains("private bool StartScreenUp() => ViewModel.IsMpvStartScreenVisible;", page);
+		var esc = page[page.IndexOf("private async void OnEscape", StringComparison.Ordinal)..];
+		esc = esc[..esc.IndexOf("\n\t}", StringComparison.Ordinal)];
+		var escStart = esc.IndexOf("var startScreen = StartScreenUp();", StringComparison.Ordinal);
+		Assert.True(escStart > 0 && escStart < esc.IndexOf("HideSkipFromKeyboard()", StringComparison.Ordinal), "the screen read first");
+		Assert.Contains("if (!startScreen && ViewModel.UsesFluentFinControls && MpvControlsView.HideSkipFromKeyboard())", esc);
+		Assert.Contains("if (!startScreen && ViewModel.MpvControls?.ClosePanels() == true)", esc);
 		var cancel = page[page.IndexOf("private void CancelStartFromKey(", StringComparison.Ordinal)..];
 		Assert.Contains("ViewModel.LeaveMpvCommand.Execute(null);", cancel[..cancel.IndexOf("\n\t}", StringComparison.Ordinal)]);
 		Assert.True(b > preview.IndexOf("_escapeRepeat = ", StringComparison.Ordinal), "after a held key's repeats");

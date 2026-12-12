@@ -275,27 +275,46 @@ public sealed partial class VideoPlayerViewModelMpvTests
 		Assert.False(vm.IsMpvVideoVisible);
 	}
 
-	// Nixie 1.14.5 (BH-1123-m2): the page's Esc and a gamepad's B take the screen's Go back only while a failed start's screen is up
+	// Nixie 1.14.5 (BH-1123-m2; the review of wip/1145-minors, Minor 4): the page's Esc and a gamepad's B are the screen's button
+	// wherever the screen is up with it (VideoPlayerPage.StartScreenUp is IsMpvStartScreenVisible): a failed start, an error that
+	// stopped playback, the backend's crash; never while something plays
 	[Fact]
-	public async Task AFailedStartsScreen_IsSaidSo_UntilSomethingPlays()
+	public async Task EveryScreenWithItsGoBack_FailedStartErrorMidPlayCrash_IsTheScreenItsKeysPress_UntilSomethingPlays()
 	{
 		var movie = Movie();
 		_client.Setup(x => x.GetItem(movie.Id!.Value)).ReturnsAsync(movie);
 		var vm = CreateViewModel();
 		await vm.OnNavigatedTo(movie);
-		Assert.False(vm.IsMpvStartFailed); // (under way: IsMpvStarting has it)
 		await PushState(vm, "opening", movie.Id!.Value);
-		Assert.False(vm.IsMpvStartFailed);
 
+		// a start that failed
 		vm.OnMpvEvent(vm.MpvGeneration, new BridgeEvent("error", new JsonObject { ["code"] = "mpv_failed", ["message"] = "no version can play here", ["fatal"] = false }));
-		Assert.True(vm.IsMpvStartFailed);
-		Assert.False(vm.IsMpvStarting);
-		Assert.True(vm.LeaveMpvCommand.CanExecute(null)); // the Go back Esc and B press
+		Assert.True(vm.IsMpvStartScreenVisible);
+		Assert.Equal("Go back", vm.MpvLeaveText);
+		Assert.True(vm.LeaveMpvCommand.CanExecute(null));
 
 		await PushState(vm, "opening", movie.Id!.Value); // the try again
 		await PushState(vm, "playing", movie.Id!.Value);
-		Assert.False(vm.IsMpvStartFailed);
+		Assert.False(vm.IsMpvStartScreenVisible);
 		Assert.False(vm.LeaveMpvCommand.CanExecute(null)); // (playing: Esc and B are the player's again)
+
+		// an error that stopped playback mid-play (its error, the item ended by it, the backend idle: "Playback failed" with Go back)
+		vm.OnMpvEvent(vm.MpvGeneration, new BridgeEvent("error", new JsonObject { ["code"] = "mpv_failed", ["message"] = "the stream ended", ["fatal"] = true }));
+		vm.OnMpvEvent(vm.MpvGeneration, new BridgeEvent("ended", new JsonObject { ["itemId"] = movie.Id!.Value.ToString("N"), ["reason"] = "error" }));
+		await PushState(vm, "idle", null);
+		Assert.True(vm.IsMpvStartScreenVisible);
+		Assert.Equal("Go back", vm.MpvLeaveText);
+		Assert.True(vm.LeaveMpvCommand.CanExecute(null));
+
+		await PushState(vm, "opening", movie.Id!.Value); // played again
+		await PushState(vm, "playing", movie.Id!.Value);
+		Assert.False(vm.IsMpvStartScreenVisible);
+
+		// the backend's crash
+		vm.OnMpvStatus(vm.MpvGeneration, new MpvBackendStatus(MpvBackendState.Crashed, LastError: "The player stopped unexpectedly"));
+		Assert.True(vm.IsMpvStartScreenVisible);
+		Assert.Equal("Go back", vm.MpvLeaveText);
+		Assert.True(vm.LeaveMpvCommand.CanExecute(null));
 	}
 
 	// 1.9.1 leftovers (review m1): a failed start's words are stale once the item plays (a refused first report, a retry)

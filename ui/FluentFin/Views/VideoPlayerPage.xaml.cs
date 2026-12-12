@@ -607,8 +607,9 @@ public sealed partial class VideoPlayerPage : Page
 		{
 			e.Handled = true;
 		}
-		// Nixie 1.14.5 (BH-1123-m2): also on the loading screen (nothing plays yet) or a failed start's screen, whichever controls were
-		// chosen: B is the screen's Cancel or Go back there (PlayerEscape.ForPad's CancelStart), as Esc is; it did nothing on either
+		// Nixie 1.14.5 (BH-1123-m2): also on the loading screen (nothing plays yet) or a screen with its Go back (a failed start, a crash,
+		// an error mid-play), whichever controls were chosen: B is the screen's Cancel or Go back there (PlayerEscape.ForPad's
+		// CancelStart), as Esc is; it did nothing on them
 		else if (e.OriginalKey == VirtualKey.GamepadB && ViewModel.IsMpv && !_navigatedFrom
 			&& (StartScreenUp() || (!ViewModel.IsMpvStarting && ViewModel.UsesFluentFinControls))
 			&& !(XamlRoot is { } xamlRoot && FluentFin.Controls.MpvPlayerKeys.HasOpenPopup(xamlRoot)))
@@ -692,22 +693,25 @@ public sealed partial class VideoPlayerPage : Page
 			return;
 		}
 
+		// Nixie 1.14.5 (BH-1123-m2): the loading screen and every screen with its Go back (a failed start, a crash, an error mid-play),
+		// where Esc only woke the controls that weren't there; the review of wip/1145-minors, Minor 4: as B, the pill and the panels
+		// under that screen are not Esc's
+		var startScreen = StartScreenUp();
+
 		// Nixie 1.12.3: with the keyboard on the Skip pill or its X, Esc (and a gamepad's B) hides the pill, as its X does: the
 		// innermost thing, the one the keyboard is on
-		if (!ViewModel.IsMpvStarting && ViewModel.UsesFluentFinControls && MpvControlsView.HideSkipFromKeyboard())
+		if (!startScreen && ViewModel.UsesFluentFinControls && MpvControlsView.HideSkipFromKeyboard())
 		{
 			return;
 		}
 
 		// Nixie 1.3.1: a theme's own panel open over the video (Cinematic's tabs panel, opened by a click that left the keyboard
 		// on the player) closes first, as a menu does, whatever has the focus
-		if (!ViewModel.IsMpvStarting && ViewModel.MpvControls?.ClosePanels() == true)
+		if (!startScreen && ViewModel.MpvControls?.ClosePanels() == true)
 		{
 			return;
 		}
 
-		// Nixie 1.14.5 (BH-1123-m2): a failed start's screen too, where Esc only woke the controls that weren't there
-		var startScreen = StartScreenUp();
 		switch (PlayerEscape.For(_mpvFullScreen, startScreen, !startScreen && CountingDown()))
 		{
 			case PlayerEscape.Action.StopCountdown:
@@ -731,10 +735,11 @@ public sealed partial class VideoPlayerPage : Page
 	}
 
 	/// <summary>
-	/// Nixie 1.14.5 (BH-1123-m2): the loading screen is up with its Cancel (a start under way) or its Go back (a start that failed before
-	/// anything played): Esc and a gamepad's B are that button there.
+	/// Nixie 1.14.5 (BH-1123-m2): the loading screen is up with its Cancel (a start under way) or its Go back (a start that failed, the
+	/// backend's crash, an error that stopped playback; the review of wip/1145-minors, Minor 4: the last two were missed): Esc and a
+	/// gamepad's B are that button there. The screen's own rule, which its button's command follows too.
 	/// </summary>
-	private bool StartScreenUp() => ViewModel.IsMpvStarting || ViewModel.IsMpvStartFailed;
+	private bool StartScreenUp() => ViewModel.IsMpvStartScreenVisible;
 
 	/// <summary>Nixie 1.14.5 (BH-1123-m2): the loading screen's Cancel or Go back, by a key (its log line names it).</summary>
 	private void CancelStartFromKey(string key)
