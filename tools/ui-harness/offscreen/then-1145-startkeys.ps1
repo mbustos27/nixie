@@ -23,6 +23,15 @@ function Sk-Screen {
     ''
 }
 function Sk-OnFilm { [bool](Find-Ui -Name 'Play' -Type 'Button' -Contains) -and -not (Sk-Screen) }
+# back to the film's page by the screen's own button, so the next case starts where it should (the words first: Go back)
+function Sk-Recover {
+    [void](Wait-Until { if ((Sk-Screen) -in @('error', 'stopped')) { $true } } -Seconds 8 -PollMs 200)
+    $b = Find-Ui -Name 'Go back' -Type 'Button'
+    if ($b) { [void](Invoke-Element $b) }
+    [void](Wait-Until { if (Sk-OnFilm) { $true } } -Seconds 6 -PollMs 200)
+}
+# a build with no libmpv beside it plays in mpv's own window, which covers the loading screen: the cases need Nixie's controls
+$skLog = Get-ChildItem (Join-Path $DataDir 'Logs') -Filter 'log*.txt' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
 
 $skCases = @(
     @{ Screen = 'loading'; Key = 'B'; Vk = 0xC4; Button = 'Cancel' },
@@ -38,7 +47,12 @@ foreach ($c in $skCases) {
     [void](Invoke-Element $skPlay)
     $skAt = Get-Epoch
     $skSeen = Wait-Until { if ((Sk-Screen) -eq $c.Screen) { $true } } -Seconds 12 -PollMs 100
-    if (-not $skSeen) { Check $skName $false "the $($c.Screen) screen never showed (the screen: '$(Sk-Screen)')"; continue }
+    if (-not $skSeen) {
+        $skNoLib = $skLog -and (Select-String -LiteralPath $skLog.FullName -Pattern 'libmpv-2.dll was not found' -Quiet -ErrorAction SilentlyContinue)
+        Check $skName $false ("the $($c.Screen) screen never showed (the screen: '$(Sk-Screen)')" + $(if ($skNoLib) { "; the build has no libmpv (mpv's own window covers the loading screen): run-gate -LibmpvDir" } else { '' }))
+        Sk-Recover
+        continue
+    }
     Say ("start keys: the {0} screen {1:0.0} s after Play; {2}" -f $c.Screen, ((Get-Epoch) - $skAt), $c.Key)
     Key $c.Vk
     $skBack = Wait-Until { if (Sk-OnFilm) { $true } } -Seconds 6 -PollMs 150
@@ -48,11 +62,7 @@ foreach ($c in $skCases) {
     Check $skName ([bool]$skBack -and $skNew -like "*$skWant*") ("the film's page {0}; the app's log: '{1}'; the screen now: '{2}'" -f $(if ($skBack) { 'back' } else { 'not back' }), $skNew, (Sk-Screen))
     if (-not $skBack) {
         Capture-Page "startkeys-$($c.Screen)-$($c.Key)"
-        # back to the film's page by the screen's own button, so the next case starts where it should (the words first: Go back)
-        [void](Wait-Until { if ((Sk-Screen) -in @('error', 'stopped')) { $true } } -Seconds 8 -PollMs 200)
-        $skButton = Find-Ui -Name 'Go back' -Type 'Button'
-        if ($skButton) { [void](Invoke-Element $skButton) }
-        [void](Wait-Until { if (Sk-OnFilm) { $true } } -Seconds 6 -PollMs 200)
+        Sk-Recover
     }
     Start-Sleep -Seconds 1
 }
