@@ -59,7 +59,8 @@ foreach ($c in $skCases) {
     $skLines = @(Sk-Said)
     $skNew = if ($skLines.Count -gt $skBefore) { ($skLines[$skBefore..($skLines.Count - 1)]) -join '; ' } else { '' }
     $skWant = "[input] $($c.Key) on the loading screen: its $($c.Button)"
-    Check $skName ([bool]$skBack -and $skNew -like "*$skWant*") ("the film's page {0}; the app's log: '{1}'; the screen now: '{2}'" -f $(if ($skBack) { 'back' } else { 'not back' }), $skNew, (Sk-Screen))
+    # a plain substring: "[input]" in a -like pattern is a character class, and never matched
+    Check $skName ([bool]$skBack -and $skNew.Contains($skWant)) ("the film's page {0}; the app's log: '{1}'; the screen now: '{2}'" -f $(if ($skBack) { 'back' } else { 'not back' }), $skNew, (Sk-Screen))
     if (-not $skBack) {
         Capture-Page "startkeys-$($c.Screen)-$($c.Key)"
         Sk-Recover

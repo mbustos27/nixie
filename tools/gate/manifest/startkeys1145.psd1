@@ -15,6 +15,7 @@
         Themes   = 'all'
         Sizes    = 'none'
         Minutes  = 8
-        Fails173 = 'pending: the revert run on this branch with the fix taken out (B on the loading screen, B and Esc on the error screen)'
+        # needs a build with libmpv beside it (run-gate -LibmpvDir): with mpv's own window the loading screen is covered
+        Fails173 = 'with the fix taken out (wip/1145-minors 67af2273, VideoPlayerPage''s B condition and StartScreenUp back), Classic: B on the loading screen, B and Esc on the error screen each left the player up, the film''s page not back and no [input] line (3 rows fail); Esc on the loading screen went back as before'
     }
 ) }

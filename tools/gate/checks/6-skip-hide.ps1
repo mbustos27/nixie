@@ -10,8 +10,9 @@
 #             leaves the pill (Esc is the player's there).
 #   pad       one D-pad Up from the player puts the keyboard on the pill and changes nothing else (the D-pad is the player's
 #             arrows); Right reaches the X and A hides the pill; Down from the X gives the keyboard back to the player, the pill
-#             staying; B with the pill focused hides it and the player stays; a second B, the bars hidden, shows the bars and changes
-#             nothing else (1.14.5, BH-1123-m5: PlayerEscape.ForPad's rule; with the bars up and the keyboard on the player B leaves).
+#             staying; B with the pill focused hides it and the player stays; a second B, playing with the bars hidden and the
+#             keyboard on the player, shows the bars and changes nothing else (1.14.5, BH-1123-m5: PlayerEscape.ForPad's rule; with
+#             the bars up and the keyboard on the player B leaves).
 #   prompts   one rule for every prompt (the review's Minor 1): near the end, the Next prompt counting down with Keep watching beside
 #             it, one D-pad Up from the player puts the keyboard on Next and changes nothing else (not the volume); Left reaches
 #             Keep watching and stops there; Down gives the keyboard back, the prompts staying; A on Keep watching stops the
@@ -239,16 +240,21 @@ G4-Part 'pad' {
             $b = SH-State
             [void](SH-Vk $shPad.B)
             [void](SH-Hidden 'pad (B)' 'B on the pill' $b -KeepFull)
-            # Nixie 1.14.5 (BH-1123-m5): the second B by PlayerEscape.ForPad's rule for the state at the press: in a window, with the
-            # bars hidden (waited for), B shows them and the player stays as it was. (With the bars up and the keyboard on the player
-            # B leaves the player, as its Back button does: GamepadInPlayerTests; the row's old words said B never leaves.)
+            # Nixie 1.14.5 (BH-1123-m5): the second B by PlayerEscape.ForPad's rule, in a state made certain first: the keyboard on
+            # the player, playing (paused, the bars stay up), in a window, the bars hidden: B shows them and the player stays as it
+            # was. (With the bars up and the keyboard on the player B leaves the player, as its Back button does:
+            # GamepadInPlayerTests; the row's old words said B never leaves, and it held only while the keyboard was on the bars.)
+            KM-HomeKeyboard
+            KM-SetPaused $false
             $hid = KM-WaitBarsHidden
+            $f2 = KM-FocusName
             $b2 = SH-State
             [void](SH-Vk $shPad.B)
             $shown = [bool](Wait-Until { if (KM-Bars) { $true } } -Seconds 3 -PollMs 150)
             Start-Sleep -Milliseconds 500
             $a2 = SH-State
-            G4-Check 'pad (B)' 'a second B, the bars hidden in a window: the bars show, and the player stays as it was' ($hid -and -not $b2.Full -and $shown -and (SH-InPlayer) -and $a2.Episode -eq $b2.Episode -and $a2.Full -eq $b2.Full -and $a2.Paused -eq $b2.Paused) "the bars hidden first $hid; shown after B $shown; before $(SH-Desc $b2); after $(SH-Desc $a2)"
+            G4-Check 'pad (B)' 'a second B, playing in a window with the bars hidden and the keyboard on the player: the bars show, and the player stays as it was' ($hid -and -not $b2.Full -and $shown -and (SH-InPlayer) -and $a2.Episode -eq $b2.Episode -and $a2.Full -eq $b2.Full -and $a2.Paused -eq $b2.Paused) "the bars hidden first $hid (the keyboard on $f2); shown after B $shown; before $(SH-Desc $b2); after $(SH-Desc $a2)"
+            KM-SetPaused $true
         }
     }
     # for the record, not a check (1.12.2's SHORTCUTS.md calls B the player's Esc): B with the keyboard on the player in full screen
