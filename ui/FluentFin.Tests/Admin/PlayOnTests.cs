@@ -14,9 +14,13 @@ public sealed class PlayOnTests : IAsyncLifetime
 {
 	private static readonly Guid MovieId = Guid.Parse("cccccccc-0000-0000-0000-00000000000c");
 
+	// 1.14.5 (remote): the sessions carry their user, as Jellyfin's do; another account's TV and a device with no user (which
+	// 10.11 lists and would take commands for) are never offered
 	private const string SessionsJson = """
-		[{"Id":"own-session","Client":"Nixie","DeviceName":"This PC","UserName":"admin"},
-		 {"Id":"tv-session","Client":"Jellyfin Android TV","DeviceName":"Living room TV","UserName":"admin"}]
+		[{"Id":"own-session","Client":"Nixie","DeviceName":"This PC","UserName":"admin","UserId":"aaaaaaaa-0000-0000-0000-00000000000a"},
+		 {"Id":"tv-session","Client":"Jellyfin Android TV","DeviceName":"Living room TV","UserName":"admin","UserId":"aaaaaaaa-0000-0000-0000-00000000000a"},
+		 {"Id":"their-session","Client":"Jellyfin Android TV","DeviceName":"Their TV","UserName":"someone","UserId":"bbbbbbbb-0000-0000-0000-00000000000b"},
+		 {"Id":"shared-session","Client":"DLNA","DeviceName":"Shared speaker"}]
 		""";
 
 	private readonly AdminFakeServer _server = new();
@@ -79,7 +83,7 @@ public sealed class PlayOnTests : IAsyncLifetime
 	}
 
 	[Fact]
-	public void ThisAppsOwnSession_IsNotOffered_AndEachDeviceIsNamed()
+	public void ThisAppsOwnSession_IsNotOffered_NorAnotherAccountsOrNoOnes_AndEachDeviceIsNamed()
 	{
 		Assert.Equal(["tv-session"], _vm.Sessions.Select(x => x.Id));
 		Assert.False(_vm.IsEmpty);

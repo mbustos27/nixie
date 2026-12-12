@@ -236,6 +236,16 @@ Never take a pre-release (`preview`, `unstable`) without the owner's yes.
   order, the refusals, and the playlist deleted again (only "QA Playlist" is left). Both versions make a playlist with an
   empty name too (the fake does likewise); `GET /Items/{id}` of a deleted playlist answers 400, not 404.
 
+## Remote commands (1.14.5)
+
+- `ui\FluentFin.Core.Tests\LiveRemoteSenderTests.cs` (opt-in: `NIXIE_LIVE_REMOTE=1`, `NIXIE_LIVE_REMOTE_SERVER`,
+  `NIXIE_LIVE_REMOTE_CREDENTIALS` = the credentials file, optional `NIXIE_LIVE_REMOTE_OUT`): the real client signed in as
+  qa-user with its socket open, then commands sent to it through the server by qa-user's second device and by qa-admin.
+  Start the server with `qa.ps1 start -Version 10.11` first and stop it after. On 11 Dec 2026, on 10.11.11, the server
+  delivered all seven commands (no ownership check, GHSA-4vx8-xhc9-qg6x); the app took only qa-user's Pause and SetVolume
+  and dropped qa-admin's Unpause, SetVolume and PlayNow. `/Message` carries no usable sender id on 10.11, so both
+  messages, qa-user's included, were dropped as "no known sender". Every session is signed out at the end.
+
 ## Not covered yet
 
 The outside-services hunt's untested cases still need setting up (the sub-path and the "/" at the end: 1.5's

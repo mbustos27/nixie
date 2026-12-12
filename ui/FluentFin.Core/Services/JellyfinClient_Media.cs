@@ -214,7 +214,17 @@ public partial class JellyfinClient
 	{
 		try
 		{
-			return await _jellyfinApiClient.Sessions.GetAsync(x => x.QueryParameters.ControllableByUserId = UserId) ?? [];
+			// 1.14.5 (remote): only this account's own sessions. Servers up to 10.11 send commands to anyone's session (advisory
+			// GHSA-4vx8-xhc9-qg6x, fixed in 12.0), and list other accounts' sessions and sessions with no user here too.
+			var me = UserId;
+			var sessions = await _jellyfinApiClient.Sessions.GetAsync(x => x.QueryParameters.ControllableByUserId = me) ?? [];
+			var own = sessions.Where(x => me != Guid.Empty && x.UserId == me).ToList();
+			if (own.Count != sessions.Count)
+			{
+				logger.LogInformation("[remote] {Count} session(s) of another account or of no account left out of the devices to play on", sessions.Count - own.Count);
+			}
+
+			return own;
 		}
 		catch (Exception ex)
 		{
