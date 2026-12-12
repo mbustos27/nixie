@@ -5,6 +5,18 @@ The final pre-commit reviews found nothing of medium severity or above left open
 below is low severity, an accepted cost of the contract, or not verified yet. Each entry
 says where it lives so it can be picked up later. Entries marked "fixed" say what is left.
 
+## Nixie 1.14.5: left open
+
+- **Big libraries at 190,000 titles.** While the library loads, the window still holds now and then, up to about 2 s
+  (16 holds over 100 ms in the Silo 190k gate check), at moments the paging doesn't cause. Suspects: memory (16 to 23 MB
+  per 1,000 titles) and the library index reading the same library alongside. A filter change at 190,000 titles holds
+  the window 120 to 380 ms, about 150 ms of it the Filter menu's counts made again over every title. The
+  libflow-silo-190k and libflow-190k checks report these holds rather than fail on them.
+- **Two windows and the server list.** Two windows that both change the server list or sign in each save the whole list;
+  the later one wins (Settings.cs:90/239, JellyfinAuthenticationService.cs:574/600, SiloSessions.cs:855/875,
+  SiloSessions.Native.cs:193).
+- **Pop-up messages on older Jellyfin.** Jellyfin 10.11 and older don't say who sent a pop-up message, so Nixie 1.14.5
+  shows none of them on those servers, even from your own phone.
 ## Fix queue (next fix release)
 For the next fix release now: 1.7.5 took this whole queue but the lines below (its section lists each item with its fix
 and test); its bug hunt's queued items are first below, and what 1.7.5 itself left is in its section's Left. 1.8.0 was
