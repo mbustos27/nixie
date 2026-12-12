@@ -40,6 +40,9 @@ internal sealed class LibraryGridHost
 		_scroller = scroller;
 		_repeater = repeater;
 		_grid = grid;
+		// Nixie 1.14.5: the grid reads the titles with a key each (LibraryGridItems): a fold of later pages, or any reset, keeps the cards
+		// drawn (each page's ItemsSource="{x:Bind ViewModel.Items}" made every card in view again on each one)
+		repeater.ItemsSource = new LibraryGridItems(vm.Items);
 
 		scroller.ScrollCompleted += Scroller_ScrollCompleted;
 		page.Loaded += FocusOnLoad;
@@ -97,10 +100,17 @@ internal sealed class LibraryGridHost
 			}
 
 			_keep = null;
+			_cardsAfterChange = true; // 1.14.5: said after the layout that follows
 			QueueView();
 		};
 		FluentFin.Services.WhileLoaded.Hold(page, () => items.CollectionChanged += itemsChanged, () => items.CollectionChanged -= itemsChanged);
 		repeater.ElementIndexChanged += (_, _) => QueueView();
+		// Nixie 1.14.5 (rule 10, detailed logging): the cards the grid made, moved and let go, said after the layout a change of its
+		// titles brought (a fold that made every card in view again said so; the libflow-real-themes check reads these lines)
+		repeater.ElementPrepared += (_, _) => _cards.Made++;
+		repeater.ElementIndexChanged += (_, _) => _cards.Moved++;
+		repeater.ElementClearing += (_, _) => _cards.Cleared++;
+		repeater.LayoutUpdated += (_, _) => SayCards();
 
 		if (letters is not null)
 		{
@@ -332,6 +342,26 @@ internal sealed class LibraryGridHost
 				_grid.FocusIndex(index, keep.State);
 			}
 		}, Microsoft.UI.Dispatching.DispatcherQueuePriority.Low);
+
+	// ---- Nixie 1.14.5: the cards drawn, in the log ------------------------------------------------------------------------
+
+	private (int Made, int Moved, int Cleared) _cards, _cardsSaid;
+	private bool _cardsAfterChange;
+
+	private void SayCards()
+	{
+		if (!_cardsAfterChange)
+		{
+			return;
+		}
+
+		_cardsAfterChange = false;
+		var (was, now) = (_cardsSaid, _cards);
+		_cardsSaid = now;
+		Microsoft.Extensions.Logging.LoggerExtensions.LogDebug(App.GetService<Microsoft.Extensions.Logging.ILogger<LibraryGridHost>>(),
+			"[perf] library cards since the lines before: made {Made}, moved {Moved}, let go {Cleared} ({Titles} titles)",
+			now.Made - was.Made, now.Moved - was.Moved, now.Cleared - was.Cleared, _vm.Items.Count);
+	}
 
 	// ---- the letter in view and the readout ----------------------------------------------------------------------------
 

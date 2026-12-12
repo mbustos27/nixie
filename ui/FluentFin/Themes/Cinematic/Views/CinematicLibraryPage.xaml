@@ -188,8 +188,7 @@
                 <ItemsRepeater
                     x:Name="GridRepeater"
                     Margin="84,0,84,32"
-                    ItemTemplate="{StaticResource GridLarge}"
-                    ItemsSource="{x:Bind ViewModel.Items, Mode=OneWay}">
+                    ItemTemplate="{StaticResource GridLarge}">
                     <ItemsRepeater.Layout>
                         <!--  a slot is the still with its rim and its room for the zoom: a smaller slot would clip it  -->
                         <UniformGridLayout
