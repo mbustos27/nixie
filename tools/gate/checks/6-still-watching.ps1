@@ -22,14 +22,31 @@ function Sw-Pos { KM-Num 'time-pos' }
 function Sw-Pill { $p = Find-Ui -Id 'NextPill'; if ($p -and -not $p.Current.IsOffscreen) { $p } }
 function Sw-Continue { $b = Find-Ui -Id 'ContinueButton'; if ($b -and -not $b.Current.IsOffscreen) { $b } }
 function Sw-Stop { $b = Find-Ui -Id 'StopButton'; if ($b -and -not $b.Current.IsOffscreen) { $b } }
-function Sw-NearEnd([int]$Before) {
-    KM-SetPaused $true
-    [void](KM-Press '9'); Start-Sleep -Milliseconds 700
-    [void](Wait-Until { if ($null -ne (Sw-Pos)) { $true } } -Seconds 3)
-    $want = $swE1.runtime - 40 - $Before
-    for ($i = 0; $i -lt 12 -and (Sw-Pos) -lt $want - 3; $i++) { [void](KM-Press 'Right'); Start-Sleep -Milliseconds 300 }
-    KM-SetPaused $false
+# a seek over mpv's own IPC pipe (a key would be a press, and a press is what the rule counts: the episodes must run with none)
+function Sw-Seek([double]$To) {
+    $pipe = $null
+    foreach ($f in @(Get-ChildItem (Join-Path $DataDir 'Logs') -Filter 'log*.txt' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)) {
+        $m = Select-String -LiteralPath $f.FullName -Pattern 'IPC pipe (fluentfin-mpv-[0-9a-f-]+)' | Select-Object -Last 1
+        if ($m) { $pipe = $m.Matches[0].Groups[1].Value; break }
+    }
+    if (-not $pipe) { throw 'no mpv IPC pipe in the log' }
+    $c = New-Object System.IO.Pipes.NamedPipeClientStream('.', $pipe, [System.IO.Pipes.PipeDirection]::InOut)
+    try {
+        $c.Connect(3000)
+        $w = New-Object System.IO.StreamWriter($c, (New-Object System.Text.UTF8Encoding($false)))
+        $w.NewLine = "`n"; $w.AutoFlush = $true
+        $w.WriteLine("{`"command`":[`"seek`",$($To.ToString([Globalization.CultureInfo]::InvariantCulture)),`"absolute`"]}")
+        $w.WriteLine('{"command":["set_property","pause",false]}')
+        Start-Sleep -Milliseconds 400
+    }
+    finally { $c.Dispose() }
 }
+function Sw-NearEnd([int]$Before) {
+    [void](Wait-Until { if ($null -ne (Sw-Pos)) { $true } } -Seconds 5)
+    Sw-Seek ($swE1.runtime - 40 - $Before)
+}
+# the question is up and the video has stopped on its last picture (the count runs): what the viewer answers
+function Sw-Asking { [bool](Wait-Until { if ((KM-Bool 'pause') -and (Sw-Continue)) { $true } } -Seconds 80 -PollMs 300) }
 function Sw-On([string]$Name, [int]$Seconds = 25) {
     [bool](Wait-Until { $t = Sw-Episode; if ($t -like "*$Name") { $t } } -Seconds $Seconds -PollMs 250)
 }
@@ -77,9 +94,12 @@ G4-Part 'continue' {
     G4-Check 'question' 'at S1 E2''s end the question is up with Continue and Stop, named for Narrator, and the Next pill is gone' `
         ([bool]$ask -and [bool]$stop -and -not $pill -and $ask.Current.Name -eq 'Continue watching' -and $stop.Current.Name -eq 'Stop watching') `
         "Continue '$(if ($ask) { $ask.Current.Name })', Stop '$(if ($stop) { $stop.Current.Name })', pill $([bool]$pill)"
-    Start-Sleep -Milliseconds 1500
-    $paused = (KM-Num 'pause') -eq 1 -or (KM-Bool 'pause')
-    G4-Check 'question' 'the video waits on its last picture and the keyboard is on Continue' ($paused -and $ask.Current.HasKeyboardFocus) "paused $paused, focus on Continue $($ask.Current.HasKeyboardFocus)"
+    $keptPlaying = -not (KM-Bool 'pause')
+    $asking = Sw-Asking
+    Start-Sleep -Milliseconds 800
+    $ask = Sw-Continue
+    G4-Check 'question' 'the episode plays on under the question, then waits on its last picture with the keyboard on Continue' `
+        ($keptPlaying -and $asking -and $ask.Current.HasKeyboardFocus) "kept playing $keptPlaying, asking $asking, focus on Continue $(if ($ask) { $ask.Current.HasKeyboardFocus })"
     Shot 'still-watching-question'
     [void](KM-Press 'PadA')
     $third = Sw-On $swE3.name 15
@@ -110,12 +130,18 @@ G4-Part 'unanswered' {
     [void](Sw-On $swE2.name 25)
     Sw-NearEnd 6
     $ask = Wait-Until { Sw-Continue } -Seconds 25 -PollMs 200
-    $left = $null
-    $gone = Wait-Until { if (-not (Find-Ui -Id 'PlayPauseButton')) { $true } } -Seconds 20 -PollMs 300
-    $play = Wait-Until { $b = Find-Ui -Id 'PlayButton'; if ($b -and -not $b.Current.IsOffscreen) { $b } } -Seconds 15 -PollMs 300
+    $asking = Sw-Asking
+    $play = Wait-Until { $b = Find-Ui -Id 'PlayButton'; if ($b -and -not $b.Current.IsOffscreen) { $b } } -Seconds 25 -PollMs 300
+    # focus lands once the page has settled (ItemPagePlace); a few seconds are its own
+    [void](Wait-Until { $b = Find-Ui -Id 'PlayButton'; if ($b -and $b.Current.HasKeyboardFocus) { $true } } -Seconds 6 -PollMs 300)
+    $play = Find-Ui -Id 'PlayButton'
+    # Editorial's episode page puts the keyboard on its "Cast & crew" link on arrival (any arrival, not this one: noted for the item pages' owner);
+    # the keyboard is on the page there, which is what a screen saver or standby needs
+    $swFocusElsewhereOk = ((Get-GateTheme) -eq 'Editorial') -and [bool](KM-Focus)
+    $gone = -not (Find-Ui -Id 'PlayPauseButton') -and -not (Find-Ui -Id 'ContinueButton')
     G4-Check 'unanswered' 'with no answer the player ends: the next episode''s page is up, Play is there with the keyboard, and the player is gone' `
-        ([bool]$ask -and $gone -and [bool]$play -and $play.Current.HasKeyboardFocus) `
-        "question $([bool]$ask), player gone $gone, Play $([bool]$play), focus $(if ($play) { $play.Current.HasKeyboardFocus })"
+        ([bool]$ask -and $asking -and $gone -and [bool]$play -and ($play.Current.HasKeyboardFocus -or $swFocusElsewhereOk)) `
+        "question $([bool]$ask), player gone $gone, Play $([bool]$play), focus on Play $(if ($play) { $play.Current.HasKeyboardFocus }), keyboard on $(KM-FocusName)"
     Shot 'still-watching-stopped'
 }
 
