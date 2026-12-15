@@ -26,6 +26,22 @@ install, since 1.5). 1.7.4 was
 the basics release (its section) and took none of it; 1.7.3 took Made by Nixie's four P0s, 1.7.1's queue, the rule 11
 sweep and the rename's code constants (its section).
 
+**1.15 (Seek and sleep), left open after its review and bug hunt** (none held the release; the Majors were fixed):
+
+- Still watching: Continue pressed at the very end can advance twice; gamepad stick drift counts as input and can keep
+  the question from ever coming; right and middle clicks and the mouse's Back button don't count as input; a Next or
+  Previous that never changes the item leaves the count reset flag set; no log line says whether it asked, was answered
+  or timed out.
+- Frame previews: the reader doesn't copy the main player's TLS and network settings; the context record's text form
+  holds the stream address (nothing logs it); a path containing "hls" or "remux" is refused as not direct play; three
+  timeouts turn previews off for the whole play; a slow link can make a pause wait up to 3 seconds while the reader
+  stops; the picture can be up to 10 seconds from the labeled time; the Settings words don't say the reader opens a
+  second connection.
+- Report a problem: the button waits up to 4 seconds for the server with nothing shown, a double click can open two
+  tabs, and Save a log reads on the UI thread.
+- Frame previews on Silo are off until a QA Silo server can measure what a second reader costs.
+- The Journal loads every entry at once (not measured with a large journal).
+
 **Fixed in 1.7.5** (its section): everything 1.7.3 left (BH-171-m5; streams I's, B's, M1's and M2's Minors; the
 integration's four), the 1.7.0 bug hunt's BH-170-q2, q3 and q5, Drive-in's item board under 1400 px, the 1.6.1 bug
 hunt's BH-161-q1 to q4, a window opened while the copy's last one is still closing (`ClaimWindow`), Home's row names,
