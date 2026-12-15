@@ -33,6 +33,27 @@ public class ReportLogTests
 		}
 	}
 
+	[Theory]
+	[InlineData("Connection to nas.tail1234.ts.net failed", "nas.tail1234")]
+	[InlineData("retry old-server.example.org after 3 s", "old-server")]
+	[InlineData("connect to fe80::1c2:3ff:fe4a:5b6c refused", "fe80")]
+	[InlineData("listening on [2001:db8::7]:8096", "2001:db8")]
+	[InlineData("bind ::1 done", "::1")]
+	[InlineData("open \\\\NAS\\media\\film.mkv", "NAS")]
+	[InlineData("ping homeserver.local ok", "homeserver")]
+	public void Scrub_RemovesAddressesNoSavedServerOwns(string line, string leaked)
+	{
+		var clean = Scrub().Scrub(line);
+
+		Assert.DoesNotContain(leaked, clean, StringComparison.OrdinalIgnoreCase);
+	}
+
+	[Theory]
+	[InlineData("2026-12-15 10:04:05.123 -08:00 [INF] Nixie 1.15.0 started")]
+	[InlineData("took 12:30:45 and mpv.exe v0.41.0 System.Net.Http")]
+	[InlineData("GET https://api.github.com/repos/x/y 200")]
+	public void Scrub_LeavesTimesVersionsAndPublicHosts(string line) => Assert.Equal(line, Scrub().Scrub(line));
+
 	[Fact]
 	public void Scrub_KeepsWhatItShould()
 	{

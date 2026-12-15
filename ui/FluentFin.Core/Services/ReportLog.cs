@@ -104,7 +104,12 @@ public sealed partial class ReportLogScrub
 		}
 
 		text = Ipv4().Replace(text, "ip-address");
+		text = Ipv6().Replace(text, "ip-address");
 		text = Email().Replace(text, "email-address");
+		// a host in no URL and in no saved server (a removed server, a Tailscale name, a share): a name ending in a real top-level
+		// domain or a private one, unless it is a public service the app calls itself
+		text = BareHost().Replace(text, m => IsPublicHost(m.Value.ToLowerInvariant()) ? m.Value : "server-address");
+		text = UncHost().Replace(text, @"${pre}server-address");
 		text = UserFolder().Replace(text, m => m.Groups["pre"].Value + "user");
 		if (_namesAnywhere is not null)
 		{
@@ -166,6 +171,17 @@ public sealed partial class ReportLogScrub
 
 	[GeneratedRegex(@"(?<![\d.])(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}(?![\d])(?!\.\d)")]
 	private static partial Regex Ipv4();
+
+	// IPv6 written with "::" (fe80::1, ::1, 2001:db8::7) or in full (8 groups), not a time of day (10:04:05)
+	[GeneratedRegex(@"(?<![\w:.])(?=[0-9a-fA-F:]*\d)(?:(?:[0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}|(?:[0-9a-fA-F]{1,4}:){0,6}[0-9a-fA-F]{0,4}::(?:[0-9a-fA-F]{1,4}:){0,6}[0-9a-fA-F]{0,4})(?![\w:])")]
+	private static partial Regex Ipv6();
+
+	[GeneratedRegex(@"(?<![\w.\\/@%-])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:ts\.net|local|lan|home|internal|localdomain|home\.arpa|com|net|org|io|tv|me|dev|app|xyz|cloud|co|us|uk|de|fr|nl|ca|eu|info|online|site|top|cc|ws|to)(?![\w-]|\.\w)", RegexOptions.IgnoreCase)]
+	private static partial Regex BareHost();
+
+	// \\NAS\share: the host of a UNC path
+	[GeneratedRegex(@"(?<pre>(?<![\\\w])\\\\)[^\\/\s""'<>|:*?]+")]
+	private static partial Regex UncHost();
 
 	[GeneratedRegex(@"[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+")]
 	private static partial Regex Email();
