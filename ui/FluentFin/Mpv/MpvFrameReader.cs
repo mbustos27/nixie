@@ -73,6 +73,25 @@ internal sealed unsafe partial class MpvFrameReader(ILogger logger, Func<FrameSo
 		("screenshot-jpeg-quality", "72"),
 	];
 
+	/// <summary>The main core's playing address (<c>path</c>), null when none or the core is gone. Never logged.</summary>
+	public static string? PathOf(MpvInProcessCore core)
+	{
+		try
+		{
+			if (core.IsShutDown)
+			{
+				return null;
+			}
+
+			var p = mpv_get_property_string(core.Ctx, "path");
+			return p == 0 ? null : TakeString(p);
+		}
+		catch
+		{
+			return null;
+		}
+	}
+
 	/// <summary>Reads the stream facts from the main core (null when it is gone). Never throws.</summary>
 	public static FrameSource? SourceFrom(MpvInProcessCore core)
 	{

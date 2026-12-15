@@ -248,6 +248,7 @@ public sealed partial class VideoPlayerPage : Page
 		}
 
 		_videoAttached = true;
+		WireFrames();
 	}
 
 	private void DetachVideo()
@@ -269,6 +270,7 @@ public sealed partial class VideoPlayerPage : Page
 		}
 
 		_videoAttached = false;
+		UnwireFrames();
 		// Seaglass 1.1.3: nothing of the in-process video is on this page any more (a full-screen switch then waits for no layout)
 		_attachedComposition = false;
 	}

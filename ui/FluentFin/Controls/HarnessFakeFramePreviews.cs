@@ -10,6 +10,15 @@ namespace FluentFin.Controls;
 /// </summary>
 internal sealed class HarnessFakeFramePreviews : IFramePreviews
 {
+	public event Action<long>? FrameReady { add { } remove { } }
+	public string? OffReason => null;
+	public byte[]? Cached(long ticks) => null;
+	public void Hover(long ticks) { }
+	public void Leave() { }
+	public void Release() { }
+	public void Reset() { }
+	public void Dispose() { }
+
 	public async Task<byte[]?> FrameAtAsync(long ticks, CancellationToken cancel)
 	{
 		await Task.Delay(60, cancel);

@@ -58,6 +58,18 @@ public sealed partial class MpvCompositionVideo(ILogger<MpvCompositionVideo> log
 	/// <summary>The size mpv was last told to render at, physical pixels ("1280x720"), empty before.</summary>
 	public string RenderSize => _sizeSent;
 
+	/// <summary>Runs <paramref name="read"/> on the running core (null when there is none): the frame reader reads its headers and path.</summary>
+	internal T? WithCore<T>(Func<MpvInProcessCore, T?> read)
+	{
+		MpvInProcessCore? core;
+		lock (_lock)
+		{
+			core = _core is { IsShutDown: false } c ? c : null;
+		}
+
+		return core is null ? default : read(core);
+	}
+
 	/// <summary>The pipe of the running core, null when there is none (ended with its backend, or not made yet): diagnostics and the harness.</summary>
 	public string? CorePipe
 	{

@@ -12,6 +12,15 @@ public sealed class SeekPreviewTests
 
 	private sealed class FakeFrames : IFramePreviews
 	{
+	public event Action<long>? FrameReady { add { } remove { } }
+	public string? OffReason => null;
+	public byte[]? Cached(long ticks) => null;
+	public void Hover(long ticks) { }
+	public void Leave() { }
+	public void Release() { }
+	public void Reset() { }
+	public void Dispose() { }
+
 		public int Asked;
 		public bool Throw;
 		public TaskCompletionSource<byte[]?> Answer = new();

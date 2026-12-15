@@ -22,7 +22,7 @@ public sealed class LiveReportFactAttribute : FactAttribute
 /// filled link goes to GitHub's sign-in and keeps every field in its return address, so a person who signs in then lands on the filled
 /// form. Seeing the filled fields themselves needs a signed-in browser: that is the by-hand step.
 /// </summary>
-[Trait("Category", "LiveReport")]
+[Trait("Category", "LiveTrending")] // 1.15: the release leaves it out with the other opt-in live checks of outside services
 public sealed class LiveReportFormTests
 {
 	[LiveReportFact]

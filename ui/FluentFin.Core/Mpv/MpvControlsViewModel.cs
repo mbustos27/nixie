@@ -480,6 +480,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		{
 			// 1.12.3: another item (Next, Previous, a queue's): what the viewer hid was the last one's; back to it later, it shows again
 			_hiddenSkips.Clear();
+			ResetFrames(); // 1.15: the last item's frames and any refusal go
 		}
 
 		UpdateSkip();

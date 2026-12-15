@@ -229,7 +229,7 @@ public sealed class OutsideHarnessLaunchTests
 			assembly.GetTypes().Where(Live("LiveIndex")).OrderBy(t => t.Name, StringComparer.Ordinal).ToList());
 		// 1.10 trailer (B11): and the trailer lookup's live check of TMDb through the app's own requests, in the same category; 1.12.1:
 		// and Silo's unsigned pictures on TMDb's and TVDB's own hosts (LiveSiloOutsideArtTests, NIXIE_LIVE_OUTSIDE_ART)
-		Assert.Equal([typeof(LiveSiloOutsideArtTests), typeof(LiveTrailerLookupTests), typeof(LiveTrendingSourcesTests)],
+		Assert.Equal([typeof(LiveReportFormTests), typeof(LiveSiloOutsideArtTests), typeof(LiveTrailerLookupTests), typeof(LiveTrendingSourcesTests)],
 			assembly.GetTypes().Where(Live("LiveTrending")).OrderBy(t => t.Name, StringComparer.Ordinal).ToList());
 
 		// every test the release can't run (an opt-in Skip) sits in one of the three categories left out, so none is "not run"
