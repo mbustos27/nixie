@@ -19,6 +19,16 @@ function Fr-Streams {
     if (-not (Test-Path $f)) { return @() }
     @(Get-Content -LiteralPath $f -Encoding utf8 -ErrorAction SilentlyContinue | Where-Object { $_ -match '"method": "GET", "path": "/Videos/[0-9a-f]+/stream"' })
 }
+# a fast burst: moves posted 25 ms apart, none waited for (the hook's log line is not needed)
+function Fr-Burst([int]$Moves) {
+    $seek = Find-Ui -Id 'SeekBar'
+    $r = [OffscreenUi]::RectOf($seek)
+    for ($i = 1; $i -le $Moves; $i++) {
+        $x = [int]($r.X + $r.Width * (0.05 + 0.9 * $i / $Moves)); $y = [int]($r.Y + $r.Height / 2)
+        [void][OffscreenUi]::PostMessage($script:hwnd, [uint32]$frMessage, [IntPtr][long](15 -bor (1 -shl 16)), [IntPtr][long](($x -band 0xFFFF) -bor (($y -band 0xFFFF) -shl 16)))
+        Start-Sleep -Milliseconds 25
+    }
+}
 function Fr-Do([int]$High, [double]$Fraction) {
     $seek = Find-Ui -Id 'SeekBar'
     if (-not $seek -or -not $frMessage) { return $null }
@@ -47,10 +57,10 @@ if ($frSeek -and $frMessage) {
     [void](Fr-Do 6 0.5)
     $frBase = (Fr-Streams).Count
     $frLast = $null
-    1..20 | ForEach-Object { $frLast = Fr-Do 1 (0.05 + 0.045 * $_) }
-    Start-Sleep -Milliseconds 3000
+    Fr-Burst 20   # about half a second
+    Start-Sleep -Milliseconds 4000
     $frOn = (Fr-Streams).Count - $frBase
-    Check "115 frames | the switch on: a burst of 20 moves makes at most 12 stream reads (not one per move)" ($frOn -le 12) "$frOn reads"
+    Check "115 frames | the switch on: a burst of 20 moves in half a second makes at most 6 stream reads (not one per move)" ($frOn -le 6) "$frOn reads"
     Say "115 frames | burst: $frOn stream reads for 20 moves (the switch off: $frOff for 8)"
     $frPic = Fr-Do 1 0.55
     Start-Sleep -Milliseconds 2500
