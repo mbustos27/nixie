@@ -37,6 +37,8 @@ function Br-Do([int]$High, [double]$Fraction) {
 function Br-Inside($s) { $s -and $s.X -ge 0 -and $s.Y -ge 0 -and ($s.X + $s.W) -le $s.PW -and ($s.Y + $s.H) -le $s.PH }
 
 # the bars up: a move over the video shows them, then the bar is there to point at
+# paused (the bars stay up), then Down and Up (the arrows only show them)
+Key 0x20; Start-Sleep -Milliseconds 600; Key 0x28; Start-Sleep -Milliseconds 250; Key 0x26; Start-Sleep -Milliseconds 500
 $brSeek = Wait-Until { Find-Ui -Id 'SeekBar' } -Seconds 10 -PollMs 200
 Check "115 $brTheme | the seek bar is in the player" ([bool]$brSeek)
 if ($brSeek) {
@@ -45,7 +47,6 @@ if ($brSeek) {
     Check "115 $brTheme | hover: the time shows at once ('m:ss'), in the bar's glass" ($brHover -and $brHover.Shown -and $brHover.Time -match '^\d+:\d\d') ($brHover | ConvertTo-Json -Compress)
     Check "115 $brTheme | hover: the frame's corners are radius 8 (no pill)" ($brHover -and $brHover.Radius -eq 8) "radius $($brHover.Radius)"
     Check "115 $brTheme | hover: the preview sits inside the player" (Br-Inside $brHover) ($brHover | ConvertTo-Json -Compress)
-    $brNoFrame = -not $brHover.Picture
     Shot "115-bar-hover-time-$brTheme"
 
     # 2. the ends of the bar: still inside the player at both
@@ -53,7 +54,7 @@ if ($brSeek) {
     Check "115 $brTheme | hover at the bar's start and end: the preview stays inside the player" ((Br-Inside $brLeft) -and (Br-Inside $brRight)) "left $($brLeft | ConvertTo-Json -Compress) right $($brRight | ConvertTo-Json -Compress)"
 
     # 3. Nixie's frame (the fake reader, the switch on): the time first, the picture after, fading to opacity 1
-    if ($brNoFrame) {
+    if ($true) { # the fake server's item has tiles; Preview 4 takes them away and puts the fake reader in
         [void](Br-Do 4 0.5)
         $brFrame = Br-Do 1 0.55
         Check "115 $brTheme | hover with the frame reader on: the picture arrives and is fully shown" ($brFrame -and $brFrame.Picture -and $brFrame.Opacity -eq 1 -and $brFrame.Time -match '^\d+:\d\d') ($brFrame | ConvertTo-Json -Compress)
@@ -74,8 +75,5 @@ if ($brSeek) {
         $brOff = Br-Do 1 0.60
         Check "115 $brTheme | switch off: the time alone, no picture" ($brOff -and $brOff.Shown -and -not $brOff.Picture) ($brOff | ConvertTo-Json -Compress)
         [void](Br-Do 3 0.60)
-    }
-    else {
-        Say "the item has server tiles: the Nixie-frame cases are in the unit tests (SeekPreviewTests)"
     }
 }

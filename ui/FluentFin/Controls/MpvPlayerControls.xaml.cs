@@ -1372,6 +1372,7 @@ public sealed partial class MpvPlayerControls : UserControl
 		if (Controls is { } controls)
 		{
 			controls.FramePreviews = on ? new HarnessFakeFramePreviews() : null;
+			controls.Trickplay = null; // the item has no server tiles (the fake server's has), so Nixie's frame is what shows
 			controls.MakeFramePreviews = on;
 		}
 	}
