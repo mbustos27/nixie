@@ -1,0 +1,435 @@
+using Microsoft.Extensions.Logging;
+
+namespace FluentFin.Core.Mpv;
+
+/// <summary>
+/// Nixie 1.15: one frame per time bucket, kept in memory for the play up to a byte cap (oldest used goes first). Pure.
+/// Not thread-safe by itself: <see cref="FramePreviews"/> holds its lock around it.
+/// </summary>
+public sealed class FrameCache(long bucketTicks, long capBytes)
+{
+	private readonly Dictionary<long, LinkedListNode<(long Bucket, byte[] Frame)>> _byBucket = [];
+	private readonly LinkedList<(long Bucket, byte[] Frame)> _order = new(); // first = most recently used
+
+	public long BucketTicks { get; } = bucketTicks > 0 ? bucketTicks : throw new ArgumentOutOfRangeException(nameof(bucketTicks));
+
+	public long Bytes { get; private set; }
+
+	public int Count => _byBucket.Count;
+
+	/// <summary>The start (ticks) of the bucket holding <paramref name="ticks"/>; times before 0 are in the first bucket.</summary>
+	public long BucketOf(long ticks) => Math.Max(0, ticks) / BucketTicks * BucketTicks;
+
+	public byte[]? Get(long ticks)
+	{
+		if (!_byBucket.TryGetValue(BucketOf(ticks), out var node))
+		{
+			return null;
+		}
+
+		_order.Remove(node);
+		_order.AddFirst(node);
+		return node.Value.Frame;
+	}
+
+	/// <summary>Keeps the frame for the bucket of <paramref name="ticks"/>. A frame bigger than the whole cap is not kept (false).</summary>
+	public bool Put(long ticks, byte[] frame)
+	{
+		if (frame.Length == 0 || frame.Length > capBytes)
+		{
+			return false;
+		}
+
+		var bucket = BucketOf(ticks);
+		if (_byBucket.Remove(bucket, out var old))
+		{
+			_order.Remove(old);
+			Bytes -= old.Value.Frame.Length;
+		}
+
+		_byBucket[bucket] = _order.AddFirst((bucket, frame));
+		Bytes += frame.Length;
+		while (Bytes > capBytes && _order.Last is { } last)
+		{
+			_order.RemoveLast();
+			_byBucket.Remove(last.Value.Bucket);
+			Bytes -= last.Value.Frame.Length;
+		}
+
+		return true;
+	}
+
+	public void Clear()
+	{
+		_byBucket.Clear();
+		_order.Clear();
+		Bytes = 0;
+	}
+}
+
+/// <summary>Which streams Nixie may read a second time: direct play only, never a transcode or an HLS stream. Pure.</summary>
+public static class FrameStreamRules
+{
+	/// <summary>
+	/// True for a plain file or a static, whole-file http(s) stream (Jellyfin's <c>static=true</c>, Silo's original file).
+	/// False for HLS (<c>.m3u8</c>, <c>/hls</c>), a Jellyfin stream that is not static (a transcode), a progressive remux, or an address that is not one.
+	/// </summary>
+	public static bool IsDirectPlay(string? address)
+	{
+		if (string.IsNullOrWhiteSpace(address))
+		{
+			return false;
+		}
+
+		if (!Uri.TryCreate(address, UriKind.Absolute, out var uri))
+		{
+			return false;
+		}
+
+		if (uri.IsFile)
+		{
+			return true;
+		}
+
+		if (uri.Scheme is not ("http" or "https"))
+		{
+			return false;
+		}
+
+		var path = uri.AbsolutePath;
+		var query = uri.Query;
+		if (path.Contains(".m3u8", StringComparison.OrdinalIgnoreCase) || path.Contains("/hls", StringComparison.OrdinalIgnoreCase)
+			|| path.Contains("remux", StringComparison.OrdinalIgnoreCase) || query.Contains("remux", StringComparison.OrdinalIgnoreCase)
+			|| path.Contains("/transcod", StringComparison.OrdinalIgnoreCase))
+		{
+			return false;
+		}
+
+		// Jellyfin: /Videos/{id}/stream is the whole file only with static=true; without it the server transcodes
+		if (path.Contains("/Videos/", StringComparison.OrdinalIgnoreCase) && path.Contains("/stream", StringComparison.OrdinalIgnoreCase)
+			&& !query.Contains("static=true", StringComparison.OrdinalIgnoreCase))
+		{
+			return false;
+		}
+
+		return true;
+	}
+}
+
+/// <summary>
+/// Nixie 1.15: the manners of Nixie's own seek-bar frames (the plan's section 3.1), in one place and testable without mpv.
+/// One request at a time; none before the pointer has rested <see cref="Rest"/>; none when the item has server previews, the
+/// stream is not direct play, the main stream is busy or the switch is off; a refusal turns it off for the play; the
+/// reader is released when the play pauses, the window is minimized, standby comes, the switch goes off, or it sits idle.
+/// Never logs an address or a title: counts and durations only.
+/// </summary>
+public sealed class FramePreviews : IFramePreviews
+{
+	/// <summary>The pointer must rest this long before a request goes out.</summary>
+	public static readonly TimeSpan Rest = TimeSpan.FromMilliseconds(150);
+
+	/// <summary>The reader is let go this long after the last frame (it opens again on the next hover).</summary>
+	public static readonly TimeSpan IdleRelease = TimeSpan.FromSeconds(10);
+
+	/// <summary>About 10 s per bucket until the plan's P1 says otherwise.</summary>
+	public const long DefaultBucketTicks = 10 * TimeSpan.TicksPerSecond;
+
+	/// <summary>About 25 MB until P1 says otherwise.</summary>
+	public const long DefaultCapBytes = 25L * 1024 * 1024;
+
+	/// <summary>A failure that is not a refusal (a grab that came back broken) this many times in a row turns it off.</summary>
+	public const int MaxFailures = 3;
+
+	private readonly IFrameGrabber _grabber;
+	private readonly Func<FrameContext> _context;
+	private readonly ILogger? _log;
+	private readonly Func<TimeSpan, CancellationToken, Task> _delay;
+	private readonly FrameCache _cache;
+	private readonly object _lock = new();
+	private readonly SemaphoreSlim _gate = new(1, 1); // one request at a time
+	private CancellationTokenSource? _hover;
+	private CancellationTokenSource? _idle;
+	private string? _refused;
+	private int _failures;
+	private bool _disposed;
+	private int _generation; // bumped by Reset, so a frame in flight from the play before is dropped
+	private int _made, _hits, _refusals;
+	private long _bytes;
+
+	public FramePreviews(
+		IFrameGrabber grabber,
+		Func<FrameContext> context,
+		ILogger? log = null,
+		Func<TimeSpan, CancellationToken, Task>? delay = null,
+		long bucketTicks = DefaultBucketTicks,
+		long capBytes = DefaultCapBytes)
+	{
+		_grabber = grabber;
+		_context = context;
+		_log = log;
+		_delay = delay ?? Task.Delay;
+		_cache = new FrameCache(bucketTicks, capBytes);
+	}
+
+	public event Action<long>? FrameReady;
+
+	/// <summary>How many frames this play made (counts only).</summary>
+	public int FramesMade => Volatile.Read(ref _made);
+
+	public string? OffReason
+	{
+		get
+		{
+			lock (_lock)
+			{
+				return _refused ?? WhyNot(_context());
+			}
+		}
+	}
+
+	/// <summary>The reason these frames are not allowed for this context, null when they are. Pure.</summary>
+	public static string? WhyNot(FrameContext context) =>
+		!context.Enabled ? "the switch is off"
+		: context.HasServerPreviews ? "the server has previews"
+		: !FrameStreamRules.IsDirectPlay(context.StreamAddress) ? "not direct play"
+		: context.MainBusy ? "the main stream is busy"
+		: null;
+
+	public byte[]? Cached(long ticks)
+	{
+		lock (_lock)
+		{
+			var frame = _cache.Get(ticks);
+			if (frame is not null)
+			{
+				_hits++;
+			}
+
+			return frame;
+		}
+	}
+
+	public void Hover(long ticks)
+	{
+		CancellationToken token;
+		int generation;
+		lock (_lock)
+		{
+			if (_disposed)
+			{
+				return;
+			}
+
+			_hover?.Cancel();
+			_hover = null;
+			if (_refused is not null || WhyNot(_context()) is not null)
+			{
+				return;
+			}
+
+			if (_cache.Get(ticks) is not null)
+			{
+				_hits++;
+				return;
+			}
+
+			_hover = new CancellationTokenSource();
+			token = _hover.Token;
+			generation = _generation;
+			_idle?.Cancel();
+			_idle = null;
+		}
+
+		_ = RunAsync(ticks, generation, token);
+	}
+
+	public void Leave()
+	{
+		lock (_lock)
+		{
+			_hover?.Cancel();
+			_hover = null;
+		}
+
+		ScheduleIdleRelease();
+	}
+
+	public void Release()
+	{
+		lock (_lock)
+		{
+			_hover?.Cancel();
+			_hover = null;
+			_idle?.Cancel();
+			_idle = null;
+		}
+
+		_grabber.Release();
+	}
+
+	public void Reset()
+	{
+		lock (_lock)
+		{
+			_generation++;
+			_refused = null;
+			_failures = 0;
+			_cache.Clear();
+			LogCounts();
+			_made = _hits = _refusals = 0;
+			_bytes = 0;
+		}
+
+		Release();
+	}
+
+	public void Dispose()
+	{
+		lock (_lock)
+		{
+			if (_disposed)
+			{
+				return;
+			}
+
+			_disposed = true;
+			_cache.Clear();
+		}
+
+		Release();
+	}
+
+	private async Task RunAsync(long ticks, int generation, CancellationToken cancel)
+	{
+		var started = false;
+		try
+		{
+			await _delay(Rest, cancel).ConfigureAwait(false); // the pointer must rest
+			await _gate.WaitAsync(cancel).ConfigureAwait(false);
+			started = true;
+			string? address;
+			lock (_lock)
+			{
+				var context = _context();
+				if (_disposed || _refused is not null || generation != _generation || WhyNot(context) is not null || _cache.Get(ticks) is not null)
+				{
+					return;
+				}
+
+				address = context.StreamAddress;
+			}
+
+			cancel.ThrowIfCancellationRequested();
+			var clock = System.Diagnostics.Stopwatch.StartNew();
+			var frame = await _grabber.GrabAsync(address!, ticks, cancel).ConfigureAwait(false);
+			cancel.ThrowIfCancellationRequested();
+			if (frame is null || frame.Length == 0)
+			{
+				lock (_lock)
+				{
+					if (++_failures >= MaxFailures)
+					{
+						_refused = "no frames could be made";
+					}
+				}
+
+				return;
+			}
+
+			long bucket;
+			lock (_lock)
+			{
+				// the switch turned off, the play ended, or the item changed while it was being made: dropped
+				if (_disposed || generation != _generation || WhyNot(_context()) is not null)
+				{
+					return;
+				}
+
+				_failures = 0;
+				_cache.Put(ticks, frame);
+				bucket = _cache.BucketOf(ticks);
+				_made++;
+				_bytes += frame.Length;
+			}
+
+			_log?.LogDebug("Frame preview made in {Ms} ms, {Bytes} bytes", clock.ElapsedMilliseconds, frame.Length);
+			FrameReady?.Invoke(bucket);
+		}
+		catch (OperationCanceledException)
+		{
+		}
+		catch (FrameRefusedException refused)
+		{
+			lock (_lock)
+			{
+				_refused = refused.Message;
+				_refusals++;
+			}
+
+			_log?.LogInformation("Frame previews are off for this play: the read was refused or limited");
+			_grabber.Release();
+		}
+		catch (Exception ex)
+		{
+			bool off;
+			lock (_lock)
+			{
+				off = ++_failures >= MaxFailures;
+				if (off)
+				{
+					_refused = "no frames could be made";
+				}
+			}
+
+			_log?.LogDebug(ex, "A frame preview failed");
+		}
+		finally
+		{
+			if (started)
+			{
+				_gate.Release();
+				ScheduleIdleRelease();
+			}
+		}
+	}
+
+	private void ScheduleIdleRelease()
+	{
+		CancellationToken token;
+		lock (_lock)
+		{
+			if (_disposed)
+			{
+				return;
+			}
+
+			_idle?.Cancel();
+			_idle = new CancellationTokenSource();
+			token = _idle.Token;
+		}
+
+		_ = Task.Run(async () =>
+		{
+			try
+			{
+				await _delay(IdleRelease, token).ConfigureAwait(false);
+				await _gate.WaitAsync(token).ConfigureAwait(false); // never under a frame in flight
+				try
+				{
+					token.ThrowIfCancellationRequested();
+					_grabber.Release();
+				}
+				finally
+				{
+					_gate.Release();
+				}
+			}
+			catch (OperationCanceledException)
+			{
+			}
+		});
+	}
+
+	private void LogCounts() =>
+		_log?.LogDebug("Frame previews this play: {Made} made, {Hits} cache hits, {Bytes} bytes, {Refusals} refusals", _made, _hits, _bytes, _refusals);
+}
