@@ -1141,6 +1141,7 @@ public partial class VideoPlayerViewModel
 		controls.AutoHide = habits.HideControls;
 		controls.HideDelay = habits.HideAfter;
 		controls.HideCursorWithControls = habits.HideCursor;
+		controls.StillWatchingEnabled = habits.StillWatching; // Nixie 1.15
 		var off = new[]
 		{
 			habits.DoubleClickFullScreen ? null : "double-click for full screen",
@@ -1148,6 +1149,7 @@ public partial class VideoPlayerViewModel
 			settings.MouseWheelVolume ? null : "the wheel for the volume",
 			habits.HideControls ? null : "the bars hiding by themselves",
 			habits.HideCursor ? null : "the pointer hiding with the bars",
+			habits.StillWatching ? null : "Still watching?",
 		}.OfType<string>().ToList();
 		if (off.Count > 0 || habits.HideControlsAfterSeconds != Core.Settings.PlayerHabits.DefaultHideSeconds)
 		{

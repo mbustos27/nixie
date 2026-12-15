@@ -302,7 +302,9 @@ public sealed partial class SettingsPage : Page
 
 	// ---- Seaglass 1.1.3: Settings > About; the cards are buttons, so Enter and Space open the links as a click does
 
-	private async void OnReportProblemClick(object sender, RoutedEventArgs e) => await Launcher.LaunchUriAsync(new Uri(SettingsViewModel.ReportProblemUrl));
+	// Nixie 1.15: the form opens with the version, Windows and Glass filled in (ReportProblemLink)
+	private async void OnReportProblemClick(object sender, RoutedEventArgs e) => await Launcher.LaunchUriAsync(new Uri(
+		Core.ReportProblemLink.Build(SettingsViewModel.ReportProblemUrl, Core.AppVersion.Current, Environment.OSVersion.Version, ViewModel.Glass.ToString())));
 
 	private async void OnContributeClick(object sender, RoutedEventArgs e) => await Launcher.LaunchUriAsync(new Uri(SettingsViewModel.ContributeUrl));
 

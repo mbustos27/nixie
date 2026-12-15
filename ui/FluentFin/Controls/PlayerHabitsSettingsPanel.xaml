@@ -91,5 +91,16 @@
                 AutomationProperties.Name="{x:Bind settings:PlayerHabitsSettings.CursorHeader}"
                 IsOn="{x:Bind Habits.HideCursor, Mode=TwoWay}" />
         </ctk:SettingsCard>
+        <!--  Nixie 1.15: "Still watching?" after 3 episodes or 2.5 hours with no press  -->
+        <ctk:SettingsCard
+            x:Name="StillWatchingCard"
+            Description="{x:Bind settings:PlayerHabitsSettings.StillWatchingDescription}"
+            Header="{x:Bind settings:PlayerHabitsSettings.StillWatchingHeader}"
+            HeaderIcon="{ui:FontIcon Glyph=&#xE708;}">
+            <ToggleSwitch
+                x:Name="StillWatchingSwitch"
+                AutomationProperties.Name="{x:Bind settings:PlayerHabitsSettings.StillWatchingHeader}"
+                IsOn="{x:Bind Habits.StillWatching, Mode=TwoWay}" />
+        </ctk:SettingsCard>
     </StackPanel>
 </UserControl>

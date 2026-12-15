@@ -387,6 +387,54 @@
             </StackPanel>
         </Border>
 
+        <!--
+            Nixie 1.15 (Seek and sleep): "Still watching?" after 3 episodes or 2.5 hours with no press; the video is paused under it.
+            Centered, on the prompts' dense fill, radius 8. Keep watching plays on (Esc does the same), Stop leaves the player.
+        -->
+        <Border
+            x:Name="StillWatchingCard"
+            Canvas.ZIndex="2"
+            Padding="20,16"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center"
+            Background="{ThemeResource PlayerPromptFill}"
+            BorderBrush="{ThemeResource GlassStrokeBrush}"
+            BorderThickness="1"
+            CornerRadius="8"
+            Visibility="{x:Bind VisibleIf(Controls.IsStillWatchingVisible), Mode=OneWay}">
+            <StackPanel Spacing="14">
+                <StackPanel Spacing="2">
+                    <TextBlock
+                        FontSize="20"
+                        FontWeight="SemiBold"
+                        Foreground="{ThemeResource PlayerGlassForeground}"
+                        Text="Still watching?" />
+                    <TextBlock
+                        MaxWidth="360"
+                        Foreground="{ThemeResource PlayerGlassForeground}"
+                        Opacity="0.85"
+                        Text="Nixie paused because nothing was pressed for a while."
+                        TextWrapping="Wrap" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button
+                        x:Name="StillWatchingKeep"
+                        MinWidth="120"
+                        AutomationProperties.AcceleratorKey="Escape"
+                        AutomationProperties.Name="Keep watching"
+                        Click="OnStillWatchingKeep"
+                        Content="Keep watching"
+                        Style="{StaticResource PlayerPromptPrimaryStyle}" />
+                    <Button
+                        x:Name="StillWatchingStop"
+                        AutomationProperties.Name="Stop"
+                        Click="OnStillWatchingStop"
+                        Content="Stop"
+                        Style="{StaticResource PlayerPromptStyle}" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
         <StackPanel
             x:Name="PillRow"
             Canvas.ZIndex="1"

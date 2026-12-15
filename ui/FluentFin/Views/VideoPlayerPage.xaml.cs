@@ -705,6 +705,13 @@ public sealed partial class VideoPlayerPage : Page
 			return;
 		}
 
+		// Nixie 1.15: Esc (and a gamepad's B) is the "Still watching?" card's Keep watching
+		if (!startScreen && ViewModel.MpvControls is { IsStillWatchingVisible: true } still)
+		{
+			await still.KeepWatching();
+			return;
+		}
+
 		// Nixie 1.3.1: a theme's own panel open over the video (Cinematic's tabs panel, opened by a click that left the keyboard
 		// on the player) closes first, as a menu does, whatever has the focus
 		if (!startScreen && ViewModel.MpvControls?.ClosePanels() == true)

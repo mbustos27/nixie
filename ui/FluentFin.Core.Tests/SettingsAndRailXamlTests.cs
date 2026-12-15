@@ -156,7 +156,11 @@ public sealed class SettingsAndRailXamlTests
 		Assert.Equal("True", (string?)card.Attribute("IsClickEnabled"));
 		Assert.Equal(handler, (string?)card.Attribute("Click"));
 		Assert.Null(card.Attribute("Tapped"));
-		Assert.Contains($"private async void {handler}(object sender, RoutedEventArgs e) => await Launcher.LaunchUriAsync(new Uri(SettingsViewModel.{url}));", Code("FluentFin/Views/SettingsPage.xaml.cs"));
+		// 1.15: Report a problem fills in the form (ReportProblemLink); Contribute opens the plain address
+		var code = Code("FluentFin/Views/SettingsPage.xaml.cs");
+		Assert.Contains(url == "ReportProblemUrl"
+			? $"private async void {handler}(object sender, RoutedEventArgs e) => await Launcher.LaunchUriAsync(new Uri(\n\t\tCore.ReportProblemLink.Build(SettingsViewModel.{url}"
+			: $"private async void {handler}(object sender, RoutedEventArgs e) => await Launcher.LaunchUriAsync(new Uri(SettingsViewModel.{url}));", code.Replace("\r\n", "\n"));
 	}
 
 	[Fact]

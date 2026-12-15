@@ -1452,6 +1452,11 @@ public sealed partial class MpvPlayerControls : UserControl
 
 	private void OnCancelNextClick(object sender, RoutedEventArgs e) => _ = Controls?.CancelNextCountdown();
 
+	// Nixie 1.15: "Still watching?"
+	private void OnStillWatchingKeep(object sender, RoutedEventArgs e) => _ = Controls?.KeepWatching();
+
+	private void OnStillWatchingStop(object sender, RoutedEventArgs e) => Controls?.StopWatching();
+
 	/// <summary>
 	/// Nixie 1.13 (qol #2): Esc or a gamepad's B while the countdown to the next episode runs: what Keep watching does (the page asks
 	/// first, PlayerEscape.For and ForPad). The prompt stays, a plain "Next episode" that a press still plays; Narrator hears that the

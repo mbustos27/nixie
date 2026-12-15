@@ -47,6 +47,10 @@ public sealed partial class PlayerHabitsSettings(ISettings settings) : Observabl
 
 	public const string CursorDescription = "Off, the pointer stays over the video when the controls go.";
 
+	public const string StillWatchingHeader = "Ask \"Still watching?\"";
+
+	public const string StillWatchingDescription = "After 3 episodes in a row or 2.5 hours with no key or click, playback pauses and asks. Off, it never asks.";
+
 	/// <summary>"2 seconds" to "10 seconds" (<see cref="PlayerHabits.HideAfterChoices"/>).</summary>
 	public static IReadOnlyList<HideAfterSecondsChoice> HideAfterChoices { get; } =
 		[.. PlayerHabits.HideAfterChoices.Select(s => new HideAfterSecondsChoice(s, string.Create(CultureInfo.InvariantCulture, $"{s} seconds")))];
@@ -101,6 +105,12 @@ public sealed partial class PlayerHabitsSettings(ISettings settings) : Observabl
 	{
 		get => Habits.HideCursor;
 		set => Keep(Habits with { HideCursor = value });
+	}
+
+	public bool StillWatching
+	{
+		get => Habits.StillWatching;
+		set => Keep(Habits with { StillWatching = value });
 	}
 
 	private void Keep(PlayerHabits habits, [System.Runtime.CompilerServices.CallerMemberName] string? property = null)

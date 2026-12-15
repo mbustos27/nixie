@@ -12,6 +12,9 @@ public enum PlayPauseSource
 	VideoClick,
 	VideoDoubleClick,
 	Remote,
+
+	/// <summary>Nixie 1.15: the "Still watching?" card paused it, or Keep watching played it.</summary>
+	StillWatching,
 }
 
 public static class PlayPauses
@@ -25,6 +28,7 @@ public static class PlayPauses
 		PlayPauseSource.VideoClick => "video click",
 		PlayPauseSource.VideoDoubleClick => "video double click",
 		PlayPauseSource.Remote => "remote",
+		PlayPauseSource.StillWatching => "Still watching?",
 		_ => "something else",
 	};
 

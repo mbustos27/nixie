@@ -34,6 +34,9 @@ public sealed record PlayerHabits
 	/// <summary>The mouse pointer hides over the video when the bars hide. Off: it stays.</summary>
 	public bool HideCursor { get; init; } = true;
 
+	/// <summary>Nixie 1.15: after 3 episodes in a row or 2.5 hours with no press, playback pauses and asks "Still watching?" (<see cref="Mpv.StillWatching"/>). Off: never.</summary>
+	public bool StillWatching { get; init; } = true;
+
 	/// <summary>The wait before the bars hide, as the player's clock counts it.</summary>
 	public TimeSpan HideAfter => TimeSpan.FromSeconds(HideControlsAfterSeconds);
 
@@ -58,6 +61,8 @@ public sealed record PlayerHabits
 
 	public static Key<bool> HideCursorKey { get; } = new("PlayerHideCursor", true);
 
+	public static Key<bool> StillWatchingKey { get; } = new("PlayerStillWatching", true);
+
 	/// <summary>What is kept; every habit on where nothing is (a new install, a settings file from before 1.13).</summary>
 	public static PlayerHabits Read(ILocalSettingsService settings) => new()
 	{
@@ -66,6 +71,7 @@ public sealed record PlayerHabits
 		HideControls = settings.ReadSetting(HideControlsKey),
 		HideControlsAfterSeconds = settings.ReadSetting(HideControlsAfterSecondsKey),
 		HideCursor = settings.ReadSetting(HideCursorKey),
+		StillWatching = settings.ReadSetting(StillWatchingKey),
 	};
 
 	/// <summary>Keeps <paramref name="habits"/>, each habit that changed (an unchanged one is not written again).</summary>
@@ -95,6 +101,11 @@ public sealed record PlayerHabits
 		if (kept.HideCursor != habits.HideCursor)
 		{
 			settings.SaveSetting(HideCursorKey.Name, habits.HideCursor);
+		}
+
+		if (kept.StillWatching != habits.StillWatching)
+		{
+			settings.SaveSetting(StillWatchingKey.Name, habits.StillWatching);
 		}
 	}
 }

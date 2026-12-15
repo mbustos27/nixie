@@ -450,6 +450,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		}
 
 		NoteJump(position.PositionTicks); // 1.6 skip
+		StillPosition(); // Nixie 1.15
 		MaybeOfferLookup(position.PositionTicks); // 1.13 (clear)
 		_reportedPosition = position.PositionTicks;
 		_backendPosition = position.PositionTicks;
@@ -484,6 +485,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 
 		UpdateSkip();
 		_isEpisode = item.Type == "Episode";
+		StillItemStarted(another, _isEpisode); // Nixie 1.15
 		// 1.6 skip: the sheet is for episodes; another item's toast and last seek go
 		OnPropertyChanged(nameof(CanMarkSkipPart));
 		if (another)
@@ -610,6 +612,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	public Task TogglePause(PlayPauseSource source)
 	{
 		_clicks.Cancel();
+		StillPress(); // Nixie 1.15
 		if (source is PlayPauseSource.Key or PlayPauseSource.Gamepad)
 		{
 			// 1.12.4's review: a key or a gamepad's play or pause between two clicks makes the next click a gesture of its own
@@ -641,8 +644,11 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	/// clock as it is handled (<see cref="PressClock"/> picks); the rectangle is the system's double-click one, in the units of
 	/// the point.
 	/// </summary>
-	public void PointerPressed(double x, double y, ulong pointerMicroseconds, long appMicroseconds, double width, double height) =>
+	public void PointerPressed(double x, double y, ulong pointerMicroseconds, long appMicroseconds, double width, double height)
+	{
+		StillPress(); // Nixie 1.15
 		_presses.Press(x, y, pointerMicroseconds, appMicroseconds, DoubleClickTime, width, height);
+	}
 
 	/// <summary>
 	/// Nixie 1.12.5 (1.12.4's review, Minor): a press by <paramref name="device"/>, the point in pixels at the window's
@@ -653,6 +659,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	/// </summary>
 	public void PointerPressed(double x, double y, ulong pointerMicroseconds, long appMicroseconds, PressDevice device, double mouseWidth, double mouseHeight, double scale)
 	{
+		StillPress(); // Nixie 1.15
 		var (width, height) = DoublePressBox.For(device, mouseWidth, mouseHeight, scale);
 		_presses.Press(x, y, pointerMicroseconds, appMicroseconds, DoubleClickTime, width, height);
 	}
@@ -713,6 +720,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	public Task SeekBy(int seconds)
 	{
 		NotifyActivity();
+		StillPress(); // Nixie 1.15
 		var target = Math.Max(0, CurrentPosition(_now()) + TimeSpan.FromSeconds(seconds).Ticks);
 		if (DurationTicks > 0)
 		{
@@ -2202,6 +2210,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 
 	public Task Run(MpvControlsAction action)
 	{
+		StillPress(); // Nixie 1.15
 		switch (action)
 		{
 			case MpvControlsAction.TogglePause: return TogglePause();
