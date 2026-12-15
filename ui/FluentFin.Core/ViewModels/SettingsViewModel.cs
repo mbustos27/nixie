@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.Reactive.Concurrency;
 using System.Reactive.Linq;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -1026,8 +1026,8 @@ public partial class SettingsViewModel(ISettings settings, IMpvBackend mpvBacken
 	/// <summary>This project on GitHub: Contribute.</summary>
 	public const string ContributeUrl = Updates.UpdateSource.RepositoryUrl;
 
-	/// <summary>A new issue on this project: Report a problem.</summary>
-	public const string ReportProblemUrl = ContributeUrl + "/issues/new";
+	/// <summary>The bug form with nothing filled in (1.15: <see cref="Services.ReportProblemLink.Build"/> fills it); where a copy that can't read its facts goes.</summary>
+	public const string ReportProblemUrl = ContributeUrl + "/issues/new?template=bug.yml";
 
 	/// <summary>The GNU GPL 3.0, as this project ships it.</summary>
 	public const string LicenseUrl = ContributeUrl + "/blob/main/LICENSE";
