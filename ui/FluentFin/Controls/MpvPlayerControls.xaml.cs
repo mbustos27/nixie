@@ -857,6 +857,11 @@ public sealed partial class MpvPlayerControls : UserControl
 			return false;
 		}
 
+		if (OnStillShield(source))
+		{
+			return true; // Nixie 1.15 (still, M2): the press that answered the question is not a click on the video
+		}
+
 		_ = controls.VideoClicked();
 		return true;
 	}
@@ -867,6 +872,11 @@ public sealed partial class MpvPlayerControls : UserControl
 		if (Controls is not { } controls || IsOnControls(source, position))
 		{
 			return false;
+		}
+
+		if (OnStillShield(source))
+		{
+			return true;
 		}
 
 		controls.VideoDoubleClicked();

@@ -23,6 +23,14 @@ public sealed partial class MpvPlayerControls
 	private void UpdateStillShield() =>
 		StillShield.Visibility = Controls is { IsStillAsking: true } ? Visibility.Visible : Visibility.Collapsed;
 
+	/// <summary>
+	/// The click is the answer's (its press was the last one, or it is on the shield): not a click on the video. The shield is
+	/// already gone when the release's tap comes, so the press's number says it (also the harness's way in).
+	/// </summary>
+	private bool OnStillShield(DependencyObject? source) =>
+		(_answeredPress != 0 && _answeredPress == _pointerPresses)
+		|| (source is not null && StillShield.Visibility == Visibility.Visible && (ReferenceEquals(source, StillShield) || IsWithin(source, StillShield)));
+
 	/// <summary>A tap on the shield is the answer's press: it must not reach the video's own tap (a pause on the next episode).</summary>
 	private void OnStillShieldTapped(object sender, TappedRoutedEventArgs e) => e.Handled = true;
 
@@ -55,9 +63,13 @@ public sealed partial class MpvPlayerControls
 			return true; // its own buttons take it
 		}
 
+		_answeredPress = _pointerPresses; // its tap (which comes after the shield is gone) is not a click on the video
 		_ = controls.ContinueWatching();
 		return true;
 	}
+
+	/// <summary>The number of the press that answered the question (0: none).</summary>
+	private long _answeredPress;
 
 	private bool IsOverStillPrompt(Windows.Foundation.Point at) => VisualTreeHelper.FindElementsInHostCoordinates(at, StillWatching).Any();
 }

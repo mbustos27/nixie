@@ -480,6 +480,10 @@ public sealed class StillWatchingTests
 		var code = Source("FluentFin", "Controls", "MpvPlayerControls.StillWatching.cs");
 		Assert.Contains("e.Handled = true", code);
 		Assert.Contains("IsStillAsking: true } ? Visibility.Visible", code);
+		// the video's own click (and the harness's way into it) leaves a press on the shield alone
+		var view = Source("FluentFin", "Controls", "MpvPlayerControls.xaml.cs");
+		Assert.Equal(2, view.Split("OnStillShield(source)").Length - 1);
+		Assert.Contains("_answeredPress = _pointerPresses", code); // the release's tap comes after the shield is gone
 		// under the prompt: the shield is before the pill row (the prompt's) in the tree, at the same height
 		Assert.True(xaml.IndexOf("x:Name=\"StillShield\"", StringComparison.Ordinal) < xaml.IndexOf("x:Name=\"PillRow\"", StringComparison.Ordinal));
 	}
