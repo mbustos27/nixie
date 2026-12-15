@@ -114,6 +114,8 @@ public sealed partial class MpvPlayerControls : UserControl
 			self.QueueFold(); // Nixie 1.12.3
 		}
 
+		self.StillWatching.Bind(e.NewValue as MpvControlsViewModel); // Nixie 1.15 (still)
+
 		self.HookSkipRules(e.OldValue as MpvControlsViewModel, e.NewValue as MpvControlsViewModel); // 1.6 skip
 	}
 
@@ -137,7 +139,7 @@ public sealed partial class MpvPlayerControls : UserControl
 			// 1.2.0: a key's new speed or subtitle delay
 			Announce(toast.ToastText, "PlayerStatus");
 		}
-		else if (e.PropertyName is nameof(MpvControlsViewModel.IsNextPromptVisible) && Controls is { IsNextPromptVisible: true, IsCountingDown: false } prompt)
+		else if (e.PropertyName is nameof(MpvControlsViewModel.IsNextPromptVisible) && Controls is { IsNextPromptVisible: true, IsCountingDown: false, IsStillPromptVisible: false } prompt)
 		{
 			// the Next prompt came (near the end); it is not focused, Shift+N plays it
 			Announce($"{prompt.NextToolTip}. Shift+N plays it.", "NextPrompt");
@@ -694,6 +696,11 @@ public sealed partial class MpvPlayerControls : UserControl
 			return;
 		}
 
+		if (StillPress(at))
+		{
+			return; // Nixie 1.15 (still): the question's own, or a press that answered it
+		}
+
 		// Windows' double-click rectangle is in pixels: the point goes to pixels too, and a double tap's box is scaled to them
 		var press = PressStep(at, XamlRoot?.RasterizationScale ?? 0, type);
 		controls.PointerPressed(press.X, press.Y, timestamp, AppMicroseconds(), press.Device, GetSystemMetrics(SmCxDoubleClick), GetSystemMetrics(SmCyDoubleClick), press.Scale);
@@ -883,6 +890,7 @@ public sealed partial class MpvPlayerControls : UserControl
 	/// <summary>A wheel notch over the player: volume, and the keyboard stays the player's (also the harness's way in).</summary>
 	internal void Wheel(MpvControlsViewModel controls, int delta)
 	{
+		controls.NoteInput(); // Nixie 1.15 (still)
 		_ = controls.Wheel(delta);
 		DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, KeepKeyboardAfterPointer);
 	}

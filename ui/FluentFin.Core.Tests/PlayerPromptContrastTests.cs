@@ -182,7 +182,8 @@ public sealed class PlayerPromptContrastTests
 	public void The_Next_prompt_shows_near_the_end_not_with_the_bars()
 	{
 		var pill = Controls().Descendants().Single(e => (string?)e.Attribute(Xaml + "Name") == "NextPill");
-		Assert.Equal("{x:Bind VisibleIf(Controls.IsNextPromptVisible), Mode=OneWay}", (string?)pill.Attribute("Visibility"));
+		// Nixie 1.15 (still): not under "Still watching?", which takes its place (ShowsNextPill = IsNextPromptVisible without it)
+		Assert.Equal("{x:Bind VisibleIf(Controls.ShowsNextPill), Mode=OneWay}", (string?)pill.Attribute("Visibility"));
 		// its name says what it does and what plays, without the seconds (a name that changed every second would be read again)
 		Assert.Equal("{x:Bind Controls.NextPromptName, Mode=OneWay}", (string?)pill.Attribute(XName.Get("AutomationProperties.Name")));
 		// the title is in the name and the tooltip, not a second line (the 69 px card); a leading skip-next icon

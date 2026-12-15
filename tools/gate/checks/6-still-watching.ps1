@@ -1,0 +1,122 @@
+# The basics gate (Nixie 1.15, the still stream): "Still watching?". The dev build is given lowered limits (NIXIE_STILL_LIMITS =
+# "2,3600,8": 2 episodes in a row, an hour, an 8 s prompt; a release package never reads it). S1 E1 plays (the first played never
+# asks), S1 E2 starts by itself and, at its end, the question takes the Next pill's place: Continue and Stop, the video held on its
+# last picture, no third episode started. What the user sees is asserted: the prompt's own buttons and names, the pill gone, the
+# answer's effect. Parts, in this order (the last one leaves the player for the next episode's page):
+#   continue   a gamepad's A on Continue plays S1 E3 at once; the count starts again
+#   press      a key during S1 E2 resets the count: its end shows the Next countdown and plays S1 E3, no question
+#   unanswered nobody answers: after the 8 s the player is gone, S1 E3's page is up with Play focused, nothing was started
+#   run-offscreen.ps1 ... -Then tools\gate\checks\6-still-watching.ps1   (manifest\still115.psd1)
+# Dot-sourced by drive.ps1 after the sign-in. Every name here starts with sw / Sw-. ASCII only.
+
+$script:g4DefaultId = 'still-watching'
+. (Join-Path $PSScriptRoot 'g4-common.ps1')
+
+function Sw-Bar([string]$Id) {
+    $e = Find-Ui -Id $Id
+    if (-not $e) { KM-OvMove; $e = Wait-Until { Find-Ui -Id $Id } -Seconds 3 -PollMs 100 }
+    $e
+}
+function Sw-Episode { $e = Sw-Bar 'SubtitleText'; if ($e) { $e.Current.Name } else { '' } }
+function Sw-Pos { KM-Num 'time-pos' }
+function Sw-Pill { $p = Find-Ui -Id 'NextPill'; if ($p -and -not $p.Current.IsOffscreen) { $p } }
+function Sw-Continue { $b = Find-Ui -Id 'ContinueButton'; if ($b -and -not $b.Current.IsOffscreen) { $b } }
+function Sw-Stop { $b = Find-Ui -Id 'StopButton'; if ($b -and -not $b.Current.IsOffscreen) { $b } }
+function Sw-NearEnd([int]$Before) {
+    KM-SetPaused $true
+    [void](KM-Press '9'); Start-Sleep -Milliseconds 700
+    [void](Wait-Until { if ($null -ne (Sw-Pos)) { $true } } -Seconds 3)
+    $want = $swE1.runtime - 40 - $Before
+    for ($i = 0; $i -lt 12 -and (Sw-Pos) -lt $want - 3; $i++) { [void](KM-Press 'Right'); Start-Sleep -Milliseconds 300 }
+    KM-SetPaused $false
+}
+function Sw-On([string]$Name, [int]$Seconds = 25) {
+    [bool](Wait-Until { $t = Sw-Episode; if ($t -like "*$Name") { $t } } -Seconds $Seconds -PollMs 250)
+}
+# S1 E1 playing again from wherever the last part left it (Shift+P walks back; each press is a press, so the count is 1 again)
+function Sw-First {
+    for ($i = 0; $i -lt 3 -and -not ((Sw-Episode) -like "*$($swE1.name)"); $i++) {
+        [void](KM-Press 'Shift+P')
+        [void](Wait-Until { $t = Sw-Episode; if ($t -and $t -ne $script:swLast) { $t } } -Seconds 15 -PollMs 300)
+        Start-Sleep -Seconds 2
+    }
+}
+
+$swSeries = Invoke-Server '/__harness/played' 'POST' @{ series = $fixture.series.id; played = $false }
+$swEps = @($swSeries.episodes | Where-Object { $_.season -eq 1 } | Sort-Object index)
+$swE1 = $swEps[0]; $swE2 = $swEps[1]; $swE3 = $swEps[2]
+Say "$(G4-Id): S1 E1 '$($swE1.name)', E2 '$($swE2.name)', E3 '$($swE3.name)', $([int]$swE1.runtime) s each"
+Step-Season $false
+Step-Play
+$env:NIXIE_MATRIX_ONLY = 'helpers'
+. (Join-Path $g4Repo 'tools\ui-harness\offscreen\then-keys-matrix.ps1')
+$env:NIXIE_MATRIX_ONLY = $null
+$kmKeys['PadA'] = 0xC3
+$kmKeys['PadB'] = 0xC4
+KM-SetWindowed
+KM-HomeKeyboard
+
+# S1 E1 to its end (no press: the first played never asks), S1 E2 started by itself, and S1 E2 near its own end
+function Sw-ToTheQuestion {
+    Sw-First
+    Sw-NearEnd 6
+    $first = Wait-Until { Sw-Pill } -Seconds 20 -PollMs 200
+    $second = Sw-On $swE2.name 25
+    $script:swFirstPill = [bool]$first
+    $script:swSecond = $second
+    if ($second) { Sw-NearEnd 6 }
+}
+
+G4-Part 'continue' {
+    KM-Ready $true
+    Sw-ToTheQuestion
+    G4-Check 'first' 'the first episode played shows the Next countdown, never the question, and S1 E2 starts by itself' ($script:swFirstPill -and $script:swSecond) "pill $($script:swFirstPill), second started $($script:swSecond)"
+    $ask = Wait-Until { Sw-Continue } -Seconds 25 -PollMs 200
+    $stop = Sw-Stop
+    $pill = Sw-Pill
+    G4-Check 'question' 'at S1 E2''s end the question is up with Continue and Stop, named for Narrator, and the Next pill is gone' `
+        ([bool]$ask -and [bool]$stop -and -not $pill -and $ask.Current.Name -eq 'Continue watching' -and $stop.Current.Name -eq 'Stop watching') `
+        "Continue '$(if ($ask) { $ask.Current.Name })', Stop '$(if ($stop) { $stop.Current.Name })', pill $([bool]$pill)"
+    Start-Sleep -Milliseconds 1500
+    $paused = (KM-Num 'pause') -eq 1 -or (KM-Bool 'pause')
+    G4-Check 'question' 'the video waits on its last picture and the keyboard is on Continue' ($paused -and $ask.Current.HasKeyboardFocus) "paused $paused, focus on Continue $($ask.Current.HasKeyboardFocus)"
+    Shot 'still-watching-question'
+    [void](KM-Press 'PadA')
+    $third = Sw-On $swE3.name 15
+    G4-Check 'PadA' 'a gamepad''s A on Continue plays S1 E3 at once, and the question is gone' ($third -and -not (Sw-Continue)) "shown '$(Sw-Episode)'"
+}
+
+G4-Part 'press' {
+    KM-Ready $true
+    Sw-First
+    Sw-NearEnd 6
+    [void](Wait-Until { Sw-Pill } -Seconds 20 -PollMs 200)
+    $second = Sw-On $swE2.name 25
+    Start-Sleep -Seconds 2
+    [void](KM-Press 'Right') # a press during S1 E2: the count starts over
+    Sw-NearEnd 6
+    $pill = Wait-Until { Sw-Pill } -Seconds 20 -PollMs 200
+    Start-Sleep -Milliseconds 600
+    G4-Check 'press' 'after a key during S1 E2 its end shows the Next countdown and no question' ($second -and [bool]$pill -and -not (Sw-Continue)) "second $second, pill $([bool]$pill), question $([bool](Sw-Continue))"
+    $third = Sw-On $swE3.name 25
+    G4-Check 'press' 'and S1 E3 starts by itself' $third "shown '$(Sw-Episode)'"
+}
+
+G4-Part 'unanswered' {
+    KM-Ready $true
+    Sw-First
+    Sw-NearEnd 6
+    [void](Wait-Until { Sw-Pill } -Seconds 20 -PollMs 200)
+    [void](Sw-On $swE2.name 25)
+    Sw-NearEnd 6
+    $ask = Wait-Until { Sw-Continue } -Seconds 25 -PollMs 200
+    $left = $null
+    $gone = Wait-Until { if (-not (Find-Ui -Id 'PlayPauseButton')) { $true } } -Seconds 20 -PollMs 300
+    $play = Wait-Until { $b = Find-Ui -Id 'PlayButton'; if ($b -and -not $b.Current.IsOffscreen) { $b } } -Seconds 15 -PollMs 300
+    G4-Check 'unanswered' 'with no answer the player ends: the next episode''s page is up, Play is there with the keyboard, and the player is gone' `
+        ([bool]$ask -and $gone -and [bool]$play -and $play.Current.HasKeyboardFocus) `
+        "question $([bool]$ask), player gone $gone, Play $([bool]$play), focus $(if ($play) { $play.Current.HasKeyboardFocus })"
+    Shot 'still-watching-stopped'
+}
+
+[KeysMatrix]::Close()

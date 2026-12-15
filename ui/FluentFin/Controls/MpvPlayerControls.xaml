@@ -426,7 +426,7 @@
                 Click="OnNextClick"
                 Style="{StaticResource PlayerPromptPrimaryStyle}"
                 ToolTipService.ToolTip="{x:Bind NextHint(Controls.NextToolTip, Controls.IsCountingDown), Mode=OneWay}"
-                Visibility="{x:Bind VisibleIf(Controls.IsNextPromptVisible), Mode=OneWay}">
+                Visibility="{x:Bind VisibleIf(Controls.ShowsNextPill), Mode=OneWay}">
                 <Grid>
                     <StackPanel
                         HorizontalAlignment="Center"
