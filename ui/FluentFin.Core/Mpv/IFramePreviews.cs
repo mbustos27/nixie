@@ -7,6 +7,9 @@ namespace FluentFin.Core.Mpv;
 /// </summary>
 public interface IFramePreviews : IDisposable
 {
+	/// <summary>The frame at <paramref name="ticks"/> as an encoded image, or null (not made: off, refused, not direct play, replaced by a newer ask, cancelled). Applies the rest first; a newer call replaces this one; cancelling it drops the request if it has not gone out.</summary>
+	Task<byte[]?> FrameAtAsync(long ticks, CancellationToken cancel);
+
 	/// <summary>A frame for the bucket of this time was stored (any thread): the bucket's start, in ticks.</summary>
 	event Action<long>? FrameReady;
 

@@ -73,10 +73,6 @@ internal sealed unsafe partial class MpvFrameReader(ILogger logger, Func<FrameSo
 		("screenshot-jpeg-quality", "72"),
 	];
 
-	/// <summary>The headers mpv's option parser takes for a list: each item as <c>%bytes%item</c>, so commas in a value stay in it.</summary>
-	public static string HeaderListOption(IEnumerable<string> headers) =>
-		string.Join(",", headers.Select(h => "%" + Encoding.UTF8.GetByteCount(h).ToString(CultureInfo.InvariantCulture) + "%" + h));
-
 	/// <summary>Reads the stream facts from the main core (null when it is gone). Never throws.</summary>
 	public static FrameSource? SourceFrom(MpvInProcessCore core)
 	{
@@ -271,7 +267,7 @@ internal sealed unsafe partial class MpvFrameReader(ILogger logger, Func<FrameSo
 
 		if (source.Headers is { } headers)
 		{
-			Libmpv.mpv_set_option_string(ctx, "http-header-fields", HeaderListOption(headers));
+			SetStringList(ctx, "http-header-fields", headers);
 		}
 
 		if (source.UserAgent is { } ua)
@@ -432,6 +428,45 @@ internal sealed unsafe partial class MpvFrameReader(ILogger logger, Func<FrameSo
 					Marshal.FreeCoTaskMem(s);
 				}
 			}
+		}
+	}
+
+	[LibraryImport(Libmpv.Dll, StringMarshalling = StringMarshalling.Utf8)]
+	private static partial int mpv_set_option(nint ctx, string name, int format, void* data);
+
+	/// <summary>
+	/// Sets a list-of-strings option from a node, so a comma inside an item (an Authorization header's own) stays in it.
+	/// What the main core's list gave is what the reader's core gets.
+	/// </summary>
+	private static void SetStringList(nint ctx, string name, IReadOnlyList<string> items)
+	{
+		var strings = new nint[items.Count];
+		var values = (Node*)Marshal.AllocCoTaskMem(Math.Max(1, items.Count) * sizeof(Node));
+		var list = (NodeList*)Marshal.AllocCoTaskMem(sizeof(NodeList));
+		try
+		{
+			for (var i = 0; i < items.Count; i++)
+			{
+				strings[i] = Marshal.StringToCoTaskMemUTF8(items[i]);
+				values[i] = new Node { Ptr = strings[i], Format = NodeString };
+			}
+
+			*list = new NodeList { Num = items.Count, Values = (nint)values, Keys = 0 };
+			var node = new Node { Ptr = (nint)list, Format = NodeArray };
+			mpv_set_option(ctx, name, FormatNode, &node);
+		}
+		finally
+		{
+			foreach (var s in strings)
+			{
+				if (s != 0)
+				{
+					Marshal.FreeCoTaskMem(s);
+				}
+			}
+
+			Marshal.FreeCoTaskMem((nint)values);
+			Marshal.FreeCoTaskMem((nint)list);
 		}
 	}
 }

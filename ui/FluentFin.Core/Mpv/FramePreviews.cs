@@ -152,6 +152,7 @@ public sealed class FramePreviews : IFramePreviews
 	private string? _refused;
 	private int _failures;
 	private bool _disposed;
+	private TaskCompletionSource<byte[]?>? _ask; // the seek bar's newest FrameAtAsync
 	private int _generation; // bumped by Reset, so a frame in flight from the play before is dropped
 	private int _made, _hits, _refusals;
 	private long _bytes;
@@ -209,14 +210,40 @@ public sealed class FramePreviews : IFramePreviews
 		}
 	}
 
-	public void Hover(long ticks)
+	public void Hover(long ticks) => HoverCore(ticks, null);
+
+	public async Task<byte[]?> FrameAtAsync(long ticks, CancellationToken cancel)
+	{
+		var ask = new TaskCompletionSource<byte[]?>(TaskCreationOptions.RunContinuationsAsynchronously);
+		HoverCore(ticks, ask);
+		using var _ = cancel.Register(() =>
+		{
+			lock (_lock)
+			{
+				if (ReferenceEquals(_ask, ask))
+				{
+					_ask = null;
+					_hover?.Cancel(); // the pointer left or moved on before the request went out: it does not go
+					_hover = null;
+				}
+			}
+
+			ask.TrySetResult(null);
+		});
+		return await ask.Task.ConfigureAwait(false);
+	}
+
+	private void HoverCore(long ticks, TaskCompletionSource<byte[]?>? ask)
 	{
 		CancellationToken token;
 		int generation;
 		lock (_lock)
 		{
+			_ask?.TrySetResult(null); // replaced by this one
+			_ask = ask;
 			if (_disposed)
 			{
+				ask?.TrySetResult(null);
 				return;
 			}
 
@@ -224,12 +251,14 @@ public sealed class FramePreviews : IFramePreviews
 			_hover = null;
 			if (_refused is not null || WhyNot(_context()) is not null)
 			{
+				ask?.TrySetResult(null);
 				return;
 			}
 
-			if (_cache.Get(ticks) is not null)
+			if (_cache.Get(ticks) is { } kept)
 			{
 				_hits++;
+				ask?.TrySetResult(kept);
 				return;
 			}
 
@@ -240,7 +269,7 @@ public sealed class FramePreviews : IFramePreviews
 			_idle = null;
 		}
 
-		_ = RunAsync(ticks, generation, token);
+		_ = RunAsync(ticks, generation, token, ask);
 	}
 
 	public void Leave()
@@ -299,9 +328,10 @@ public sealed class FramePreviews : IFramePreviews
 		Release();
 	}
 
-	private async Task RunAsync(long ticks, int generation, CancellationToken cancel)
+	private async Task RunAsync(long ticks, int generation, CancellationToken cancel, TaskCompletionSource<byte[]?>? ask)
 	{
 		var started = false;
+		byte[]? result = null;
 		try
 		{
 			await _delay(Rest, cancel).ConfigureAwait(false); // the pointer must rest
@@ -347,6 +377,7 @@ public sealed class FramePreviews : IFramePreviews
 
 				_failures = 0;
 				_cache.Put(ticks, frame);
+				result = frame;
 				bucket = _cache.BucketOf(ticks);
 				_made++;
 				_bytes += frame.Length;
@@ -385,6 +416,7 @@ public sealed class FramePreviews : IFramePreviews
 		}
 		finally
 		{
+			ask?.TrySetResult(result);
 			if (started)
 			{
 				_gate.Release();

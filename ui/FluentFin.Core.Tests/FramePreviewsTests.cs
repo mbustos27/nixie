@@ -342,46 +342,80 @@ public sealed class FramePreviewsTests
 	}
 
 	[Fact]
-	public async Task Controls_ReleaseTheReaderOnPause_Minimize_AndTheSwitchOff_AndHoverReachesTheFrames()
+	public async Task FrameAtAsync_GivesTheFrame_ReplacesAnOlderAsk_AndACancelledAskSendsNothing()
 	{
 		var (p, g, r, _, _) = Make();
-		var vm = new MpvControlsViewModel((_, _) => Task.CompletedTask) { Frames = p };
-		var on = true;
-		vm.MakeFramePreviewsOn = () => on;
+		var first = p.FrameAtAsync(Sec(100), CancellationToken.None);
+		var second = p.FrameAtAsync(Sec(200), CancellationToken.None); // the pointer moved on
+		Assert.Null(await first);
+		r.PassRests();
+		Assert.NotNull(await second.WaitAsync(TimeSpan.FromSeconds(5)));
+		Assert.Equal([Sec(200)], g.Asked);
+
+		using var left = new CancellationTokenSource();
+		var third = p.FrameAtAsync(Sec(400), left.Token);
+		left.Cancel(); // the pointer left before the rest was over
+		Assert.Null(await third);
+		r.PassRests();
+		await Task.Delay(80);
+		Assert.Equal(1, g.Calls);
+
+		var kept = await p.FrameAtAsync(Sec(205), CancellationToken.None); // same bucket: from the cache, no request
+		Assert.NotNull(kept);
+		Assert.Equal(1, g.Calls);
+	}
+
+	[Fact]
+	public async Task FrameAtAsync_IsNull_WhenOffRefusedOrNotAllowed_WithoutWaitingForTheRest()
+	{
+		var (p, g, r, _, set) = Make(new FrameContext(true, Direct, true, false)); // the server has previews
+		Assert.Null(await p.FrameAtAsync(Sec(100), CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5)));
+		set(new FrameContext(true, Direct, false, false));
+		g.Throws = new FrameRefusedException("403");
+		var ask = p.FrameAtAsync(Sec(100), CancellationToken.None);
+		r.PassRests();
+		Assert.Null(await ask.WaitAsync(TimeSpan.FromSeconds(5)));
+		Assert.Equal("403", p.OffReason);
+		Assert.Null(await p.FrameAtAsync(Sec(300), CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5)));
+		Assert.Equal(1, g.Calls);
+	}
+
+	[Fact]
+	public async Task Controls_ReleaseTheReaderOnPause_Minimize_AndTheSwitchOff_AndTheBarGetsTheFrame()
+	{
+		var (p, g, r, _, _) = Make();
+		var vm = new MpvControlsViewModel((_, _) => Task.CompletedTask) { FramePreviews = p, MakeFramePreviews = true, IsOpening = false };
 		vm.PlayingStreamAddress = () => Direct;
-		vm.IsOpening = false;
 		Assert.True(vm.FrameContextNow().Enabled);
 		Assert.Equal(Direct, vm.FrameContextNow().StreamAddress);
+		Assert.Equal(SeekPreviewKind.NixieFrame, vm.PreviewKindAt(Sec(100)));
 
-		vm.FrameHover(Sec(100));
+		var ask = vm.FrameAtAsync(Sec(100), CancellationToken.None);
 		r.PassRests();
-		await Settle(() => g.Calls == 1);
-		Assert.Equal(Sec(100), g.Asked[0]);
+		Assert.NotNull(await ask.WaitAsync(TimeSpan.FromSeconds(5)));
 
 		var releases = g.Releases;
 		vm.IsPaused = true;
 		Assert.Equal(releases + 1, g.Releases);
 		vm.ReleaseFrames(); // minimize, standby
 		Assert.Equal(releases + 2, g.Releases);
-		vm.FramePreviewSettingChanged(); // still on: nothing
+		vm.MakeFramePreviews = true; // still on: nothing
 		Assert.Equal(releases + 2, g.Releases);
-		on = false;
-		vm.FramePreviewSettingChanged();
+		vm.MakeFramePreviews = false;
 		Assert.Equal(releases + 3, g.Releases);
-		Assert.NotNull(vm.FrameContextNow().StreamAddress);
-		Assert.False(vm.FrameContextNow().Enabled);
+		Assert.Null(await vm.FrameAtAsync(Sec(900), CancellationToken.None)); // the switch off asks nothing
+		Assert.Equal(1, g.Calls);
 	}
 
 	[Fact]
 	public void Controls_WithNoFrameMaker_DoNothing()
 	{
 		var vm = new MpvControlsViewModel((_, _) => Task.CompletedTask);
-		vm.FrameHover(Sec(5));
-		vm.FrameLeave();
 		vm.ReleaseFrames();
 		vm.ResetFrames();
 		vm.IsPaused = true;
-		Assert.Null(vm.CachedFrame(Sec(5)));
+		vm.MakeFramePreviews = false;
 		Assert.False(vm.FrameContextNow().Enabled);
+		Assert.Equal(SeekPreviewKind.TimeOnly, vm.PreviewKindAt(Sec(5)));
 	}
 }
