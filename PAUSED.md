@@ -5,3 +5,10 @@ Done and committed: F1 hidden reader `ui\FluentFin\Mpv\MpvFrameReader.cs` (secon
 Contract: implements the bar's `IFramePreviews.FrameAtAsync`; `MpvControlsViewModel.Previews.cs` here is a superset of the bar branch's file (same enum/FramePreviews/MakeFramePreviews/PreviewKindAt/FrameAtAsync, plus PlayingStreamAddress, FrameContextNow, ReleaseFrames, ResetFrames, pause hook). Expect a trivial merge conflict in that file; take this one.
 
 Left: wiring (not in this stream's files): page creates `new FramePreviews(new MpvFrameReader(logger, () => MpvFrameReader.SourceFrom(core)), controls.FrameContextNow, logger)`, sets controls.FramePreviews, PlayingStreamAddress (main core `path`), calls ReleaseFrames on window minimize and system suspend, ResetFrames when the item changes, disposes both on page unload. Harness row then-115-frames.ps1 needs that wiring. P1 (QA-server count of plays/bandwidth for a real burst) not run; plan says only on local QA servers. Not merged, not pushed.
+
+## 1.15 integration (frames, bar, report merged; still not merged)
+- Merged wip/115-frames, wip/115-bar, wip/115-report. IFramePreviews/Previews.cs took frames' version (FrameAtAsync is in frames' FramePreviews). Bar and test fakes got the full interface.
+- Page wiring: ui\FluentFin\Views\VideoPlayerPage.Frames.cs (reader, FramePreviews, PlayingStreamAddress from the main core's path, release on minimize/suspend, reset on item change in MpvControlsViewModel.OnItem, dispose on detach). MakeFramePreviews default stays off.
+- Report's LiveReportFormTests moved to the LiveTrending category (release build left it counted as "not run").
+- Tests: Core 8939 (3 failed in the full run: 2 passed alone, the Outside launch test fixed); FluentFin.Tests theme/contract/frame filter 275 pass. Harness then-115-bar: Classic and Cinematic all PASS.
+- Gaps: then-115-frames.ps1 was never written by the frames stream (does not exist); the real reader is not exercised by the harness. P1 burst not run: QA servers (8296/8290/8096) are down.
