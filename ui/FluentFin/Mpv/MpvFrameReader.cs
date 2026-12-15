@@ -78,13 +78,8 @@ internal sealed unsafe partial class MpvFrameReader(ILogger logger, Func<FrameSo
 	{
 		try
 		{
-			if (core.IsShutDown)
-			{
-				return null;
-			}
-
-			var p = mpv_get_property_string(core.Ctx, "path");
-			return p == 0 ? null : TakeString(p);
+			// UseCtx: the core cannot be destroyed under the read (a use after free is not a thing a catch can catch)
+			return core.UseCtx(ctx => mpv_get_property_string(ctx, "path") is var p && p != 0 ? TakeString(p) : null, null);
 		}
 		catch
 		{
@@ -97,15 +92,13 @@ internal sealed unsafe partial class MpvFrameReader(ILogger logger, Func<FrameSo
 	{
 		try
 		{
-			if (core.IsShutDown)
+			return core.UseCtx(ctx =>
 			{
-				return null;
-			}
-
-			var headers = ReadStringList(core.Ctx, "http-header-fields");
-			var ua = mpv_get_property_string(core.Ctx, "user-agent") is var p && p != 0 ? TakeString(p) : null;
-			var stalled = mpv_get_property_string(core.Ctx, "paused-for-cache") is var s && s != 0 && TakeString(s) == "yes";
-			return new FrameSource(headers is { Count: > 0 } ? headers : null, string.IsNullOrWhiteSpace(ua) ? null : ua, stalled);
+				var headers = ReadStringList(ctx, "http-header-fields");
+				var ua = mpv_get_property_string(ctx, "user-agent") is var p && p != 0 ? TakeString(p) : null;
+				var stalled = mpv_get_property_string(ctx, "paused-for-cache") is var s && s != 0 && TakeString(s) == "yes";
+				return (FrameSource?)new FrameSource(headers is { Count: > 0 } ? headers : null, string.IsNullOrWhiteSpace(ua) ? null : ua, stalled);
+			}, null);
 		}
 		catch
 		{
