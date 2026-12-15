@@ -17,3 +17,9 @@ Left: wiring (not in this stream's files): page creates `new FramePreviews(new M
 - Merged wip/115-still (conflicts: Settings.cs, SettingsViewModel.cs, both kept). Added tools\ui-harness\offscreen\then-115-frames.ps1 (real reader vs the fake server's requests.jsonl; hook modes 6/7): switch off 8 moves = 0 reads; fast 20-move burst = 3 reads; same spot again = 0.
 - Full Core.Tests 8979 (1 fail: FramePreviews refusal test, a race, fixed) and FluentFin.Tests 2605 pass.
 - Gate: player-hud and player-pause-once Classic PASS, still-watching Cinematic PASS (22/22), then-115-bar Cinematic PASS. playback-basics Classic fails 1 check (Play/Pause clicked again) identically at base 25f2b276: baseline. Gate builds need -LibmpvDir (vendor\libmpv\...) or they show a false "no pipe".
+
+## 1.15 integration, round 3 (review and bug hunt fixes; not merged, not pushed)
+- Review Majors 1-4 and Queue 5: fixed, one commit each, each with a test and a revert check.
+- Bug hunt M1 (Esc/B answer the asking question, after panels and full screen), M2 (a press only answers: shield plus answered-press guard), M3 (keyboard back to the player), M4 (frame previews only on Jellyfin static=true streams; Silo off until a QA server can measure it: add to ROADMAP).
+- Gate: still-watching 4 themes 32/32, still-esc and still-padb 4 themes pass (they fail on the old build); then-115-bar Classic 23/23.
+- Left: review Queue 6-11; bug hunt q1-q10.
