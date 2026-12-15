@@ -437,6 +437,20 @@ public partial class SettingsViewModel(ISettings settings, IMpvBackend mpvBacken
 		}
 	}
 
+	/// <summary>Nixie 1.15 (bar): kept on this PC, see <see cref="SettingKeys.MakeFramePreviews"/>. Read when a play starts and by the open player.</summary>
+	public bool MakeFramePreviews
+	{
+		get => settings.MakeFramePreviews;
+		set
+		{
+			if (settings.MakeFramePreviews != value)
+			{
+				settings.MakeFramePreviews = value;
+				OnPropertyChanged();
+			}
+		}
+	}
+
 	/// <summary>Kept on this PC: see <see cref="SettingKeys.LookUpIntrosOnline"/>. Reaches the backend with the next play.</summary>
 	public bool LookUpIntrosOnline
 	{

@@ -518,9 +518,8 @@
                         x:Name="FramePreviewsCard"
                         Description="Nixie draws a preview while you point at the seek bar."
                         Header="Make previews when the server has none"
-                        HeaderIcon="{ui:FontIcon Glyph=&#xE714;}"
-                        Visibility="Collapsed">
-                        <ToggleSwitch AutomationProperties.Name="Make previews when the server has none" />
+                        HeaderIcon="{ui:FontIcon Glyph=&#xE714;}">
+                        <ToggleSwitch AutomationProperties.Name="Make previews when the server has none" IsOn="{x:Bind ViewModel.MakeFramePreviews, Mode=TwoWay}" />
                     </ctk:SettingsCard>
                     <ctk:SettingsCard
                         x:Name="StillWatchingCard"
