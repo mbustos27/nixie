@@ -908,8 +908,11 @@ public partial class VideoPlayerViewModel
 		}
 		else if (!wentBack)
 		{
+			// no page to go back to, and nowhere to go on: the page stays, but the server must still hear where the film stopped
+			// (the controls' own Stop is replaced by this hook): the same single stop the page's leave sends
 			IsMpvStarting = false;
 			MpvStatusText = "Playback ended";
+			_ = OnNavigatedFromMpv("still watching? ended playback with no page to go back to");
 		}
 	}
 
