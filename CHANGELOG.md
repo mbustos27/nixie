@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.15.0
+
+See where you're seeking, a "Still watching?" question, and easier problem reports.
+
+- **Previews on the seek bar.** Point at or drag the bar to see the time, with a picture when your server has one. On
+  Jellyfin you can also turn on **Make previews when the server has none** (off by default; it reads the video a second
+  time, and only for files that play directly).
+- **Still watching?** After 3 episodes or 2.5 hours with no input, Nixie asks before playing the next one. Turn it off
+  with **Ask if I'm still watching** in Settings.
+- **Report a problem.** The button fills in your Nixie, Windows and server versions, and **Save a log for this report**
+  makes a copy of the log with addresses, names and tokens removed. Nothing is sent for you.
+
 ## 1.14.5
 
 Big libraries load smoothly in every theme, huge ones keep their pace to the end, and Nixie takes remote control only
