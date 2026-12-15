@@ -22,6 +22,15 @@ internal sealed unsafe class MpvInProcessCore : IDisposable
 
 	public nint Ctx { get; }
 
+	private readonly CoreUseGuard _use = new();
+
+	/// <summary>
+	/// Reads from another thread (the frame reader): <paramref name="read"/> gets the handle only while the core is alive and
+	/// cannot be destroyed under it (<see cref="Dispose(TimeSpan)"/> waits for it). <paramref name="fallback"/> when the core is gone.
+	/// </summary>
+	public T UseCtx<T>(Func<nint, T> read, T fallback) =>
+		_use.TryUse(() => IsShutDown || Volatile.Read(ref _disposed) != 0 ? fallback : read(Ctx), fallback);
+
 	/// <summary>The pipe name (no <c>\\.\pipe\</c>) the core answers JSON IPC on: what the backend is told to attach to.</summary>
 	public string Pipe { get; }
 
@@ -277,6 +286,11 @@ internal sealed unsafe class MpvInProcessCore : IDisposable
 		}
 
 		_events.Join(TimeSpan.FromSeconds(2));
+		if (!_use.CloseAndWait(TimeSpan.FromSeconds(2)))
+		{
+			_logger.LogWarning("A read of the in-process mpv core did not end within 2 s; ending the core anyway");
+		}
+
 		var ctx = Ctx;
 		var done = new Thread(() => Libmpv.mpv_terminate_destroy(ctx)) { IsBackground = true, Name = "mpv core end" };
 		done.Start();

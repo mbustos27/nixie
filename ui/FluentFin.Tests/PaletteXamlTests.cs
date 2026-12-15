@@ -173,6 +173,7 @@ public sealed partial class PaletteXamlTests(ITestOutputHelper output)
 		["Controls/ThemePreview.xaml"] = "each theme's own look, as its preview tile",
 		["Controls/MpvPlayerControls.xaml"] = "the player",
 		["Controls/PlaybackStatsPanel.xaml"] = "the player",
+		["Controls/StillWatchingPrompt.xaml"] = "the player (Nixie 1.15: a prompt over the video, on the dense fill as the Next and Skip prompts)",
 		["Controls/TrailerTheater.cs"] = "a trailer's player",
 		["Themes/Cinematic/Controls/CinematicPlayerPanel.xaml.cs"] = "the player",
 		["Themes/Cinematic/Controls/CinematicSignInScene.xaml"] = "the sign-in scene (its night ground goes through Map in code)",

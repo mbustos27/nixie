@@ -318,6 +318,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 			ShowPosition(CurrentPosition(now));
 		}
 
+		TickStill(now); // Nixie 1.15 (still)
 		TickStats(); // 1.6 player: the open Playback stats panel asks about once a second
 	}
 
@@ -380,6 +381,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 			// Nixie 1.14 (the review's Minor 1): a press held for the rest of an item's queue ends with the item
 			case Bridge.Events.Ended:
 				_heldMove = 0;
+				EndStill(); // Nixie 1.15 (still)
 				break;
 			// 1.6 skip
 			case Bridge.Events.SkipSuggestion when e.DataAs<BridgeSkipSuggestion>() is { } suggestion:
@@ -480,10 +482,12 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		{
 			// 1.12.3: another item (Next, Previous, a queue's): what the viewer hid was the last one's; back to it later, it shows again
 			_hiddenSkips.Clear();
+			ResetFrames(); // 1.15: the last item's frames and any refusal go
 		}
 
 		UpdateSkip();
 		_isEpisode = item.Type == "Episode";
+		StillItemStarted(another); // Nixie 1.15 (still): counted; a prompt for the last item goes
 		// 1.6 skip: the sheet is for episodes; another item's toast and last seek go
 		OnPropertyChanged(nameof(CanMarkSkipPart));
 		if (another)
@@ -782,6 +786,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		// 1.2.0 (review): this item moves on now; the countdown must not send its own next before the new item's
 		// `item` event (the backend still has this item until then, and would move on a second time)
 		_advanceSent = true;
+		_userMoved = true; // Nixie 1.15 (still)
 		return _send(Bridge.Commands.Next, null);
 	}
 
@@ -800,6 +805,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		}
 
 		_advanceSent = true;
+		_userMoved = true; // Nixie 1.15 (still)
 		return _send(Bridge.Commands.Previous, null);
 	}
 
@@ -1316,6 +1322,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		if (move > 0 ? _nextItemId is not null : CanPrevious)
 		{
 			_advanceSent = true;
+			_userMoved = true; // Nixie 1.15 (still)
 			_ = _send(move > 0 ? Bridge.Commands.Next : Bridge.Commands.Previous, null);
 			return;
 		}
@@ -1457,6 +1464,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	partial void OnIsNextPromptVisibleChanged(bool value)
 	{
 		OnPropertyChanged(nameof(AnythingVisible));
+		OnPropertyChanged(nameof(ShowsNextPill)); // Nixie 1.15 (still)
 		// 1.2.0: over the credits the Next prompt is the one button: "Skip credits" gives way to it
 		UpdateSkip();
 	}
@@ -1668,7 +1676,10 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 
 	private void UpdateNextPrompt()
 	{
-		IsNextPromptVisible = ShowsNext && CanNext && !RestComing && !NextUnloaded && PositionTicks >= NextPromptAt(DurationTicks, _creditsStarts);
+		var showNext = ShowsNext && CanNext && !RestComing && !NextUnloaded && PositionTicks >= NextPromptAt(DurationTicks, _creditsStarts);
+		MayAskStill(showNext); // Nixie 1.15 (still): the question takes the pill's place, so it is up before the pill is
+		IsNextPromptVisible = showNext;
+		UpdateStill();
 		UpdateCountdown();
 	}
 

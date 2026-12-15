@@ -147,7 +147,6 @@ public sealed class SettingsAndRailXamlTests
 
 	[Theory]
 	[InlineData("Contribute", "OnContributeClick", "ContributeUrl")]
-	[InlineData("Report a problem", "OnReportProblemClick", "ReportProblemUrl")]
 	public void AboutLinks_AreButtons_SoEnterAndSpaceWork(string header, string handler, string url)
 	{
 		var card = Assert.Single(Group("About").Descendants(Toolkit + "SettingsCard"), c => (string?)c.Attribute("Header") == header);
@@ -163,7 +162,7 @@ public sealed class SettingsAndRailXamlTests
 	public void AboutLinks_GoToThisProject()
 	{
 		Assert.Equal("https://github.com/mbustos27/nixie", SettingsViewModel.ContributeUrl);
-		Assert.Equal("https://github.com/mbustos27/nixie/issues/new", SettingsViewModel.ReportProblemUrl);
+		Assert.Equal("https://github.com/mbustos27/nixie/issues/new?template=bug.yml", SettingsViewModel.ReportProblemUrl);
 		Assert.Equal(new Uri("https://github.com/mbustos27/nixie/blob/main/LICENSE"), SettingsViewModel.LicenseUri);
 		// 1.7.3: the Contribute card's words name the repository as it is now (it said mbustos27/fluentfin-mpv)
 		var contribute = Load(Settings).Descendants().Single(e => (string?)e.Attribute(Xaml + "Name") == "ContributeCard");

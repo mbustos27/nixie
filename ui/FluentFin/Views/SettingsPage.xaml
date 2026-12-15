@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8" ?>
+﻿<?xml version="1.0" encoding="utf-8" ?>
 <Page
     x:Class="FluentFin.Views.JellyfinSettings.SettingsPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -513,6 +513,21 @@
                         HeaderIcon="{ui:FontIcon Glyph=&#xE893;}">
                         <ToggleSwitch AutomationProperties.Name="Show Skip intro and Skip credits" IsOn="{x:Bind ViewModel.ShowSkipPrompt, Mode=TwoWay}" />
                     </ctk:SettingsCard>
+                    <!--  Nixie 1.15 setup seams: hidden until the frames and still streams wire them (no binding yet)  -->
+                    <ctk:SettingsCard
+                        x:Name="FramePreviewsCard"
+                        Description="Nixie draws a preview while you point at the seek bar."
+                        Header="Make previews when the server has none"
+                        HeaderIcon="{ui:FontIcon Glyph=&#xE714;}">
+                        <ToggleSwitch AutomationProperties.Name="Make previews when the server has none" IsOn="{x:Bind ViewModel.MakeFramePreviews, Mode=TwoWay}" />
+                    </ctk:SettingsCard>
+                    <ctk:SettingsCard
+                        x:Name="StillWatchingCard"
+                        Description="After 3 episodes in a row, or 2.5 hours without a press, Nixie pauses at the end of an episode and asks."
+                        Header="Ask if I'm still watching"
+                        HeaderIcon="{ui:FontIcon Glyph=&#xE708;}">
+                        <ToggleSwitch AutomationProperties.Name="Ask if I'm still watching" IsOn="{x:Bind ViewModel.AskStillWatching, Mode=TwoWay}" />
+                    </ctk:SettingsCard>
                     <!--  Seaglass 1.1.4 (layout audit, item 17): a one-line description; what is sent and the three sources under the expander, not beside the toggle  -->
                     <ctk:SettingsExpander
                         x:Name="IntrosOnlineExpander"
@@ -981,9 +996,16 @@
                         ActionIcon="{ui:FontIcon Glyph=&#xE8A7;}"
                         ActionIconToolTip="Opens in your browser"
                         Click="OnReportProblemClick"
-                        Description="Opens a new issue on GitHub. Say what you did, what happened, and your Nixie version."
+                        Description="Opens the problem form on GitHub with your Nixie version, theme and Windows filled in. Nixie sends nothing; you send it from your browser."
                         Header="Report a problem"
                         HeaderIcon="{ui:FontIcon Glyph=&#xEBE8;}"
+                        IsClickEnabled="True" />
+                    <ctk:SettingsCard
+                        x:Name="SaveReportLogCard"
+                        Click="OnSaveReportLogClick"
+                        Description="Saves Nixie's recent log without server addresses, names or tokens, and opens its folder so you can drag it into the form."
+                        Header="Save a log for this report"
+                        HeaderIcon="{ui:FontIcon Glyph=&#xE74E;}"
                         IsClickEnabled="True" />
                     <ctk:SettingsCard
                         x:Name="ContributeCard"

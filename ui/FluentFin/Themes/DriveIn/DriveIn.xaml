@@ -302,6 +302,12 @@
         <Setter Property="BorderBrush" Value="{ThemeResource DriveInBoardRimBrush}" />
         <Setter Property="Background" Value="{ThemeResource DriveInConsoleBrush}" />
     </Style>
+    <!--  Nixie 1.15 (bar): the seek bar's preview as a small board of the console: its fill and lit rim, radius 8  -->
+    <Style x:Key="PlayerPreviewStyle" TargetType="Border">
+        <Setter Property="BorderThickness" Value="2" />
+        <Setter Property="BorderBrush" Value="{ThemeResource DriveInBoardRimBrush}" />
+        <Setter Property="Background" Value="{ThemeResource DriveInConsoleBrush}" />
+    </Style>
     <!--  end 1.6 player  -->
 
     <!--  ===== Drive-in's own =================================================================================================  -->

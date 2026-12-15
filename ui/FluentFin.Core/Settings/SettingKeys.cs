@@ -93,6 +93,12 @@ public static class SettingKeys
 	/// keyboard to Up next and Continue watching. Stored the other way round from the switch (on by default).
 	/// </summary>
 	public static Key<bool> HomeLetterKeysOff { get; } = new Key<bool>("HomeLetterKeysOff", false);
+
+	/// <summary>1.15 (setup seam, not wired yet): "Make previews when the server has none". The default is decided by the plan's P1.</summary>
+	public static Key<bool> MakeFramePreviews { get; } = new Key<bool>("MakeFramePreviews", false);
+
+	/// <summary>1.15 (setup seam, not wired yet): "Ask if I'm still watching" (on by default).</summary>
+	public static Key<bool> AskStillWatching { get; } = new Key<bool>("AskStillWatching", true);
 	// END 1.5 fixes
 
 	/// <summary>

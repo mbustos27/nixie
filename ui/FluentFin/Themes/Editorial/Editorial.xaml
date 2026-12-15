@@ -623,6 +623,10 @@
         <Setter Property="Margin" Value="48,96,48,176" />
         <Setter Property="Background" Value="#F2160610" />
     </Style>
+    <!--  Nixie 1.15 (bar): the seek bar's preview on the night of the bars' scrims, a hairline edge, radius 8  -->
+    <Style x:Key="PlayerPreviewStyle" TargetType="Border">
+        <Setter Property="Background" Value="#F2160610" />
+    </Style>
     <!--  end 1.6 player  -->
     <Style x:Key="PlayerBottomBarStyle" TargetType="Grid">
         <Setter Property="Padding" Value="48,80,48,28" />

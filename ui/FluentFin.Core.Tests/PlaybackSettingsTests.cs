@@ -283,6 +283,10 @@ public sealed class PlaybackSettingsTests : IDisposable
 		vm.VolumeStep = 12.4;
 		var reread = new Settings.Settings(new LocalSettingsService(new KnownFolders(_root)));
 		Assert.False(reread.ShowSkipPrompt);
+		Assert.False(reread.MakeFramePreviews); // Nixie 1.15 (bar): off until turned on
+		vm.MakeFramePreviews = true;
+		Assert.True(new Settings.Settings(new LocalSettingsService(new KnownFolders(_root))).MakeFramePreviews);
+		vm.MakeFramePreviews = false;
 		Assert.False(reread.MouseWheelVolume);
 		Assert.Equal(12, reread.VolumeStep);
 

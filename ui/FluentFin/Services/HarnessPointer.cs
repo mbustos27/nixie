@@ -94,6 +94,13 @@ public static class HarnessPointer
 		/// reads the pointer the player drew after the bars went. 13, after devlogs' 12.
 		/// </summary>
 		Overlay = 13,
+
+		/// <summary>
+		/// Nixie 1.15 (bar): the seek bar's preview. The high word: 1 the pointer over the bar at the point, 2 the same with the thumb
+		/// held (a drag), 3 the pointer leaves (a held thumb is let go), 4 the fake frame reader in and the switch on (5: off). Each
+		/// logs "[harness] preview: ..." (the time, the picture, its opacity, the corner radius, the box in the player). 15, after habits' 13.
+		/// </summary>
+		Preview = 15,
 	}
 
 	/// <summary>devlogs: the name <see cref="Kind.Block"/>'s work runs under (the <c>[freeze]</c> line's "UI work").</summary>
@@ -271,6 +278,27 @@ public static class HarnessPointer
 				case Kind.CutFades when Ancestor<MpvPlayerControls>(hit) is { } player:
 					player.HarnessCutFades();
 					Log().LogInformation("[harness] the bars' fades cut: overlay {State}", player.OverlayState());
+					break;
+				case Kind.Preview when Ancestor<MpvPlayerControls>(hit) is { } player:
+					if (high is 4 or 5)
+					{
+						player.HarnessFramesOn(high == 4);
+					}
+					else if (high is 6 or 7)
+					{
+						player.HarnessRealFrames(high == 6); // 1.15 (frames): the page's real reader, the switch on or off
+					}
+					else if (high == 3)
+					{
+						player.HarnessPreviewLeave();
+					}
+					else
+					{
+						player.HarnessPreview(at, content, press: high == 2);
+					}
+
+					await Task.Delay(400); // the frame's fade
+					Log().LogInformation("[harness] preview: {State}", player.PreviewState());
 					break;
 				case Kind.Overlay when Ancestor<MpvPlayerControls>(hit) is { } player:
 					Log().LogInformation("[harness] overlay {State}", player.OverlayState()); // Nixie 1.13 habits

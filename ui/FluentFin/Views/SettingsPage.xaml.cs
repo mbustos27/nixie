@@ -1,11 +1,13 @@
-using CommunityToolkit.WinUI;
+﻿using CommunityToolkit.WinUI;
 using CommunityToolkit.WinUI.Controls;
 using FluentFin.Core;
+using FluentFin.Core.Services;
 using FluentFin.Core.Settings;
 using FluentFin.Core.ViewModels;
 using FluentFin.Dialogs;
 using FluentFin.Plugins.Jellyseer;
 using FluentFin.Contracts.Services;
+using FluentFin.Core.Contracts.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Windows.System;
@@ -302,7 +304,69 @@ public sealed partial class SettingsPage : Page
 
 	// ---- Seaglass 1.1.3: Settings > About; the cards are buttons, so Enter and Space open the links as a click does
 
-	private async void OnReportProblemClick(object sender, RoutedEventArgs e) => await Launcher.LaunchUriAsync(new Uri(SettingsViewModel.ReportProblemUrl));
+	// Nixie 1.15 (report): the bug form with this copy's facts filled in (ReportProblemLink); nothing is sent, the person submits it in the browser
+	private async void OnReportProblemClick(object sender, RoutedEventArgs e)
+	{
+		var url = ReportProblemLink.BlankUrl;
+		try
+		{
+			url = ReportProblemLink.Build(await ReadReportFactsAsync());
+		}
+		catch (Exception ex)
+		{
+			Serilog.Log.Warning(ex, "Report a problem: the facts couldn't be read; the form opens empty");
+		}
+
+		await Launcher.LaunchUriAsync(new Uri(url));
+	}
+
+	private async Task<ReportFacts> ReadReportFactsAsync()
+	{
+		var themes = App.GetService<FluentFin.Services.ThemeService>();
+		var colors = FluentFin.Services.GlassMode.IsHighContrast ? ColorMode.HighContrast : ActualTheme == ElementTheme.Light ? ColorMode.Light : ColorMode.Dark;
+		var silo = SessionInfo.Kind == ServerSessionKind.Silo;
+		string? serverVersion = null;
+		if (!silo && !string.IsNullOrEmpty(SessionInfo.BaseUrl))
+		{
+			// the server's public answer (the number only); 4 s at most, and the field stays empty when it doesn't answer
+			using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+			try
+			{
+				serverVersion = (await FluentFin.Services.JellyfinAuthenticationService.GetPublicInfo(SessionInfo.BaseUrl, cts.Token)).Info?.Version;
+			}
+			catch (Exception)
+			{
+			}
+		}
+
+		return new ReportFacts(AppVersion.Current, themes.ActiveId?.ToString(), colors, ViewModel.Glass, Environment.OSVersion.Version.Build, serverVersion, silo,
+			ReportProblemLink.InstallOf(AppVersion.IsReleasePackage, FluentFin.Services.UpdateNoticeService.IsMsiInstall()));
+	}
+
+	// Nixie 1.15 (report): "Save a log for this report": the recent lines, anonymised, in a file; the folder opens with it selected
+	private void OnSaveReportLogClick(object sender, RoutedEventArgs e)
+	{
+		try
+		{
+			var folders = App.GetService<KnownFolders>();
+			var servers = App.GetService<ILocalSettingsService>().ReadSetting(SettingKeys.Servers);
+			var scrub = new ReportLogScrub(
+				servers.Select(s => ((IEnumerable<string?>)[s.PublicUrl, s.LocalUrl, SessionInfo.BaseUrl], (string?)s.DisplayName)),
+				servers.SelectMany(s => s.Users.Select(u => (string?)u.Username)).Append(Environment.UserName).Append(Environment.MachineName));
+			var path = ReportLog.Save(AppVersion.Current, folders.Logs, Path.Combine(folders.ApplicationData, ReportLog.FolderName), scrub, DateTimeOffset.Now);
+			SaveReportLogCard.Description = $"Saved as {Path.GetFileName(path)}. Its folder is open: drag the file into the form's Log lines box.";
+			// the harness's run (a private desktop) opens no Explorer window: the file is what it checks
+			if (Environment.GetEnvironmentVariable(FluentFin.Services.GlassActivity.AlwaysActiveVariable) != "1" || AppVersion.IsReleasePackage)
+			{
+				System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe") { Arguments = $"/select,\"{path}\"", UseShellExecute = true });
+			}
+		}
+		catch (Exception ex)
+		{
+			Serilog.Log.Warning(ex, "Report a problem: the log couldn't be saved");
+			SaveReportLogCard.Description = "Nixie couldn't save the log. Use Report a problem without it, or restart Nixie and try again.";
+		}
+	}
 
 	private async void OnContributeClick(object sender, RoutedEventArgs e) => await Launcher.LaunchUriAsync(new Uri(SettingsViewModel.ContributeUrl));
 

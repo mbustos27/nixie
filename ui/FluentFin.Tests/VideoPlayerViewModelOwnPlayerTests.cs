@@ -136,6 +136,40 @@ public sealed class VideoPlayerViewModelOwnPlayerTests : IDisposable
 		Assert.True((await _homeCache.Get(HomeUrl, HomeUser)).IsFresh);
 	}
 
+	[Fact]
+	public async Task StillWatchingStopped_WithNoPageToGoBackToAndNoNextEpisode_StillSendsOneStopToTheBackend()
+	{
+		var backend = new Mock<Core.Mpv.IMpvBackend> { DefaultValue = DefaultValue.Mock };
+		backend.SetupGet(x => x.Status).Returns(new Core.Mpv.MpvBackendStatus(Core.Mpv.MpvBackendState.Running));
+		var stops = 0;
+		var stopped = new TaskCompletionSource();
+		backend.Setup(x => x.SendAsync(Core.Mpv.Bridge.Commands.Stop, It.IsAny<System.Text.Json.Nodes.JsonObject?>(), It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+			   .Callback(() => { Interlocked.Increment(ref stops); stopped.TrySetResult(); })
+			   .ReturnsAsync((System.Text.Json.Nodes.JsonNode?)null);
+		var vm = new VideoPlayerViewModel(
+			_client.Object,
+			new TrickplayViewModel(_client.Object),
+			NullLogger<VideoPlayerViewModel>.Instance,
+			Observable.Never<IOutboundWebSocketMessage>(),
+			Mock.Of<INavigationService>(), // GoBack answers false
+			_settings.Object,
+			Mock.Of<ITaskBarProgress>(),
+			new Core.Mpv.MpvPlaybackService(backend.Object, _client.Object, NullLogger<Core.Mpv.MpvPlaybackService>.Instance),
+			_homeCache)
+		{
+			ListenToKeyboard = false,
+			IsMpv = true,
+			GoBack = () => false,
+		};
+
+		vm.OnStillStopped(null);
+
+		await stopped.Task.WaitAsync(TimeSpan.FromSeconds(10));
+		await vm.OnNavigatedFrom(); // the page's own leave later finds it done: still one
+		Assert.Equal(1, Volatile.Read(ref stops));
+		Assert.Equal("Playback ended", vm.MpvStatusText);
+	}
+
 	public void Dispose()
 	{
 		_homeCache.Dispose();

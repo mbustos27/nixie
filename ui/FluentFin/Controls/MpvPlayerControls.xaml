@@ -55,6 +55,17 @@
             on gradient scrims, the buttons are light translucent fills with the glass edge, and the menus are on
             GlassPanelStrongBrush.
         -->
+        <!--
+            Nixie 1.15 (bar): the seek bar's preview (the time, with the picture over it): radius 8 and no pill, on the glass
+            edge; a theme's PlayerPreviewStyle goes over it in place (fill, edge), as PlayerStatsPanelStyle does.
+        -->
+        <Style x:Key="PlayerPreviewBaseStyle" TargetType="Border">
+            <Setter Property="Background" Value="{ThemeResource PlayerHoverTimeFill}" />
+            <Setter Property="BorderBrush" Value="{ThemeResource GlassStrokeBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Padding" Value="4" />
+        </Style>
         <!--  1.2.0: denser under the title's second line (over a white frame it had about 2:1, seen off-screen)  -->
         <LinearGradientBrush x:Key="TopScrim" StartPoint="0,0" EndPoint="0,1">
             <GradientStop Offset="0" Color="#CC000000" />
@@ -387,6 +398,18 @@
             </StackPanel>
         </Border>
 
+        <!--
+            Nixie 1.15 (still, the bug hunt's M2): while "Still watching?" asks, a press anywhere answers Continue and nothing under it
+            hears the press (a click on the video, Play or the seek bar acted on the next episode). Over the bars, under the prompt.
+        -->
+        <Border
+            x:Name="StillShield"
+            Background="Transparent"
+            Canvas.ZIndex="1"
+            DoubleTapped="OnStillShieldDoubleTapped"
+            Tapped="OnStillShieldTapped"
+            Visibility="Collapsed" />
+
         <StackPanel
             x:Name="PillRow"
             Canvas.ZIndex="1"
@@ -426,7 +449,7 @@
                 Click="OnNextClick"
                 Style="{StaticResource PlayerPromptPrimaryStyle}"
                 ToolTipService.ToolTip="{x:Bind NextHint(Controls.NextToolTip, Controls.IsCountingDown), Mode=OneWay}"
-                Visibility="{x:Bind VisibleIf(Controls.IsNextPromptVisible), Mode=OneWay}">
+                Visibility="{x:Bind VisibleIf(Controls.ShowsNextPill), Mode=OneWay}">
                 <Grid>
                     <StackPanel
                         HorizontalAlignment="Center"
@@ -510,6 +533,8 @@
                     <FontIcon FontSize="12" Glyph="&#xE711;" />
                 </Button>
             </StackPanel>
+            <!--  Nixie 1.15 setup seam: the still-watching prompt, in its own file (still stream); collapsed until wired  -->
+            <controls:StillWatchingPrompt x:Name="StillWatching" Visibility="Collapsed" />
         </StackPanel>
 
         <!--
@@ -1377,11 +1402,9 @@
             Padding="4"
             HorizontalAlignment="Left"
             VerticalAlignment="Top"
-            Background="{ThemeResource PlayerHoverTimeFill}"
-            BorderBrush="{ThemeResource GlassStrokeBrush}"
-            BorderThickness="1"
-            CornerRadius="10"
+            themes:ThemeStyle.Key="PlayerPreviewStyle"
             IsHitTestVisible="False"
+            Style="{StaticResource PlayerPreviewBaseStyle}"
             Visibility="Collapsed">
             <StackPanel Spacing="4">
                 <Canvas
