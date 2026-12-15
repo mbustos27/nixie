@@ -61,6 +61,8 @@ public sealed partial class MpvPlayerControls : UserControl
 		// 1.7.4: the player shown (the video came) fades its bars in again: settled after that fade, never during it
 		RegisterPropertyChangedCallback(VisibilityProperty, (_, _) => SettleBarsLater());
 
+		InitStillWatching(); // Nixie 1.15 (still)
+
 		// the slider marks the pointer handled itself: listen anyway, for the start and the end of a drag or a click
 		SeekBar.AddHandler(PointerPressedEvent, new PointerEventHandler(OnSeekBarPointerPressed), handledEventsToo: true);
 		SeekBar.AddHandler(PointerReleasedEvent, new PointerEventHandler(OnSeekBarPointerReleased), handledEventsToo: true);
@@ -123,6 +125,11 @@ public sealed partial class MpvPlayerControls : UserControl
 
 	private void OnControlsPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
 	{
+		if (e.PropertyName is nameof(MpvControlsViewModel.StillSecondsLeft) or nameof(MpvControlsViewModel.IsStillPromptVisible))
+		{
+			UpdateStillShield(); // Nixie 1.15 (still): while it asks, a press answers and goes no further
+		}
+
 		if (e.PropertyName is nameof(MpvControlsViewModel.VolumeFraction))
 		{
 			AnimateVolumeFill();

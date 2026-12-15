@@ -122,6 +122,66 @@ G4-Part 'press' {
     G4-Check 'press' 'and S1 E3 starts by itself' $third "shown '$(Sw-Episode)'"
 }
 
+# 1.15 bug hunt (BH-115 M2, M3): an answer by a press or a key does only that: it plays S1 E3 (not paused, not skipped past), and the
+# keyboard goes back to the player, so the bars hide by themselves (they were held by the keyboard on the Back button)
+function Sw-OnThird([string]$Case, [string]$What) {
+    $third = Sw-On $swE3.name 15
+    Start-Sleep -Seconds 3
+    G4-Check $Case $What ($third -and -not (Sw-Continue) -and -not (KM-Bool 'pause') -and (Sw-Episode) -like "*$($swE3.name)") "shown '$(Sw-Episode)', paused $(KM-Bool 'pause')"
+}
+G4-Part 'click' {
+    KM-Ready $true; Sw-ToTheQuestion
+    [void](Sw-Asking)
+    [void](KM-Click -At (KM-VideoPoint))
+    Sw-OnThird 'click' 'a click on the video while it asks plays S1 E3 and nothing else (it does not start paused)'
+}
+G4-Part 'playclick' {
+    KM-Ready $true; Sw-ToTheQuestion
+    [void](Sw-Asking)
+    [void](KM-Click -Id 'PlayPauseButton')
+    Sw-OnThird 'playclick' 'a click on the Play button while it asks plays S1 E3 and nothing else'
+}
+G4-Part 'seekclick' {
+    KM-Ready $true; Sw-ToTheQuestion
+    [void](Sw-Asking)
+    [void](KM-Click -Id 'SeekBar' -At (KM-Centre (Find-Ui -Id 'SeekBar')))
+    Sw-OnThird 'seekclick' 'a click on the seek bar while it asks plays S1 E3 from its start (no seek, not on to S1 E4)'
+}
+G4-Part 'spacebars' {
+    KM-Ready $true; Sw-ToTheQuestion
+    [void](Sw-Asking)
+    [void](KM-Press 'Space')
+    [void](Sw-On $swE3.name 15)
+    Start-Sleep -Seconds 2
+    $focus = KM-FocusName
+    $hid = KM-WaitBarsHidden
+    KM-OvMove
+    $back = [bool](Wait-Until { if (KM-Bars) { $true } } -Seconds 3 -PollMs 200)
+    G4-Check 'spacebars' 'after Space answered, the keyboard is on the player (not on Back), the bars hide by themselves and a pointer move brings them back' ($hid -and $back -and $focus -ne 'BackButton') "focus $focus, bars hid $hid, back on a move $back"
+}
+G4-Part 'escpill' {
+    KM-Ready $true; Sw-ToTheQuestion
+    $up = [bool](Wait-Until { Sw-Stop } -Seconds 10 -PollMs 100)
+    [void](KM-Press 'Esc')
+    Start-Sleep -Seconds 2
+    G4-Check 'escpill' 'Esc while the question waits (the episode still plays) is not its Stop: the player stays' ($up -and [bool](Find-Ui -Id 'PlayPauseButton') -and -not (Find-Ui -Id 'PlayButton')) "question up $up, player there $([bool](Find-Ui -Id 'PlayPauseButton'))"
+}
+# the two that end it leave the player: each is the run's last (G4_PARTS names it)
+G4-Part 'esc' {
+    KM-Ready $true; Sw-ToTheQuestion
+    [void](Sw-Asking)
+    [void](KM-Press 'Esc')
+    $ep = Wait-Until { $b = Find-Ui -Id 'PlayButton'; if ($b -and -not $b.Current.IsOffscreen) { $b } } -Seconds 4 -PollMs 200
+    G4-Check 'esc' 'Esc while it asks is its Stop, within 4 s (not the question''s own 8 s clock): the player is gone and the next episode''s page is up' ([bool]$ep -and -not (Find-Ui -Id 'ContinueButton')) "play $([bool]$ep)"
+}
+G4-Part 'padb' {
+    KM-Ready $true; Sw-ToTheQuestion
+    [void](Sw-Asking)
+    [void](KM-Press 'PadB')
+    $ep = Wait-Until { $b = Find-Ui -Id 'PlayButton'; if ($b -and -not $b.Current.IsOffscreen) { $b } } -Seconds 4 -PollMs 200
+    G4-Check 'padb' 'a gamepad''s B while it asks is its Stop, within 4 s (not the question''s own 8 s clock): the player is gone and the next episode''s page is up' ([bool]$ep -and -not (Find-Ui -Id 'ContinueButton')) "play $([bool]$ep)"
+}
+
 G4-Part 'unanswered' {
     KM-Ready $true
     Sw-First

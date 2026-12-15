@@ -173,7 +173,8 @@ public sealed class FramePreviewsTests
 	[Theory]
 	[InlineData("http://qa.test:8096/Videos/abc/stream?static=true&ApiKey=x", true)]
 	[InlineData("https://qa.test/Videos/abc/stream.mkv?static=true", true)]
-	[InlineData("http://qa.test/api/play/abc/original?st=tok", true)]
+	[InlineData("http://qa.test/api/play/abc/original?st=tok", false)] // a Silo plan: its stream's 0 is the plan's offset (the bug hunt's M4): off until the QA server says what a hover costs
+	[InlineData("https://silo.test/api/v1/playback/s1/original_http?st=tok", false)]
 	[InlineData(@"file:///C:/media/a.mkv", true)]
 	[InlineData("http://qa.test:8096/Videos/abc/main.m3u8?x=1", false)]
 	[InlineData("http://qa.test:8096/Videos/abc/hls1/main/0.ts", false)]

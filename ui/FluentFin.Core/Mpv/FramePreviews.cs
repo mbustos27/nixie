@@ -105,14 +105,12 @@ public static class FrameStreamRules
 			return false;
 		}
 
-		// Jellyfin: /Videos/{id}/stream is the whole file only with static=true; without it the server transcodes
-		if (path.Contains("/Videos/", StringComparison.OrdinalIgnoreCase) && path.Contains("/stream", StringComparison.OrdinalIgnoreCase)
-			&& !query.Contains("static=true", StringComparison.OrdinalIgnoreCase))
-		{
-			return false;
-		}
-
-		return true;
+		// Jellyfin: /Videos/{id}/stream is the whole file only with static=true; without it the server transcodes. Only that shape is
+		// known to be the whole file in the item's own time. Anything else on the network (a Silo plan: its stream's 0 is the plan's
+		// timeline offset, and it may not seek anywhere) is not read by the reader: the bug hunt's M4, kept off until the Silo QA
+		// server can say what a hover costs (docs/ROADMAP.md).
+		return path.Contains("/Videos/", StringComparison.OrdinalIgnoreCase) && path.Contains("/stream", StringComparison.OrdinalIgnoreCase)
+			&& query.Contains("static=true", StringComparison.OrdinalIgnoreCase);
 	}
 }
 

@@ -648,7 +648,14 @@ public sealed partial class VideoPlayerPage : Page
 			}
 
 			// Nixie 1.13 (qol #2): the countdown to the next episode stops first, as Esc and Keep watching do
-			switch (PlayerEscape.ForPad(_mpvFullScreen, MpvControlsView.KeyboardOnControls, ViewModel.MpvControls?.ControlsVisible == true, !startScreen && CountingDown(), startScreen))
+			var pad = PlayerEscape.ForPad(_mpvFullScreen, MpvControlsView.KeyboardOnControls, ViewModel.MpvControls?.ControlsVisible == true, !startScreen && CountingDown(), startScreen);
+			// Nixie 1.15 (still, the bug hunt's M1): B is the question's Stop once full screen, the countdown and the loading screen are done with
+			if (pad is PlayerEscape.PadAction.LeaveControls or PlayerEscape.PadAction.ShowControls or PlayerEscape.PadAction.LeavePlayer && StopStillFromKey("B"))
+			{
+				return;
+			}
+
+			switch (pad)
 			{
 				case PlayerEscape.PadAction.CancelStart:
 					CancelStartFromKey("B");
@@ -714,7 +721,15 @@ public sealed partial class VideoPlayerPage : Page
 			return;
 		}
 
-		switch (PlayerEscape.For(_mpvFullScreen, startScreen, !startScreen && CountingDown()))
+		var escape = PlayerEscape.For(_mpvFullScreen, startScreen, !startScreen && CountingDown());
+		// Nixie 1.15 (still, the bug hunt's M1): with "Still watching?" asking, Esc is its Stop, once nothing else is open to close
+		// (the skip pill, a panel, the countdown, full screen above went first)
+		if (escape is PlayerEscape.Action.ShowControls && StopStillFromKey("Esc"))
+		{
+			return;
+		}
+
+		switch (escape)
 		{
 			case PlayerEscape.Action.StopCountdown:
 				// Nixie 1.13 (qol #2): Esc is the countdown's Keep watching; the next Esc does what it did
@@ -734,6 +749,19 @@ public sealed partial class VideoPlayerPage : Page
 				ViewModel.MpvControls?.NotifyActivity();
 				break;
 		}
+	}
+
+	/// <summary>Nixie 1.15 (still): the question is asking and this key (Esc, a gamepad's B) is its Stop. False: not asking, the key goes its usual way.</summary>
+	private bool StopStillFromKey(string key)
+	{
+		if (!ViewModel.UsesFluentFinControls || ViewModel.MpvControls is not { IsStillAsking: true } controls)
+		{
+			return false;
+		}
+
+		App.GetService<ILogger<VideoPlayerPage>>().LogInformation("[input] {Key} answers the still-watching question: Stop", key);
+		controls.StopWatching();
+		return true;
 	}
 
 	/// <summary>

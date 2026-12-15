@@ -398,6 +398,18 @@
             </StackPanel>
         </Border>
 
+        <!--
+            Nixie 1.15 (still, the bug hunt's M2): while "Still watching?" asks, a press anywhere answers Continue and nothing under it
+            hears the press (a click on the video, Play or the seek bar acted on the next episode). Over the bars, under the prompt.
+        -->
+        <Border
+            x:Name="StillShield"
+            Background="Transparent"
+            Canvas.ZIndex="1"
+            DoubleTapped="OnStillShieldDoubleTapped"
+            Tapped="OnStillShieldTapped"
+            Visibility="Collapsed" />
+
         <StackPanel
             x:Name="PillRow"
             Canvas.ZIndex="1"

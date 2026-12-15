@@ -430,4 +430,65 @@ public sealed class StillWatchingTests
 		Assert.DoesNotContain("Stop(", branch); // mid-episode a key is the player's: Esc/B close a menu or leave full screen
 		Assert.Contains("return false;", branch);
 	}
+
+	private static string Source(params string[] parts)
+	{
+		var dir = new DirectoryInfo(AppContext.BaseDirectory);
+		while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "ui", "FluentFin", "Controls", "StillWatchingPrompt.xaml.cs")))
+		{
+			dir = dir.Parent;
+		}
+
+		return File.ReadAllText(Path.Combine([dir!.FullName, "ui", .. parts]));
+	}
+
+	[Fact]
+	public void EscAndGamepadB_AreTheQuestionsStop_AfterFullScreenAndMenus_InThePage()
+	{
+		var page = Source("FluentFin", "Views", "VideoPlayerPage.xaml.cs");
+		var esc = page[page.IndexOf("private async void OnEscape", StringComparison.Ordinal)..];
+		esc = esc[..esc.IndexOf("private bool StartScreenUp", StringComparison.Ordinal)];
+		Assert.Contains("StopStillFromKey(\"Esc\")", esc);
+		// after the Skip pill, the panels and (by the action it tests) the countdown, the loading screen and full screen
+		Assert.True(esc.IndexOf("ClosePanels", StringComparison.Ordinal) < esc.IndexOf("StopStillFromKey", StringComparison.Ordinal));
+		Assert.Contains("PlayerEscape.Action.ShowControls && StopStillFromKey", esc);
+		var b = page[page.IndexOf("private async void OnGamepadB", StringComparison.Ordinal)..];
+		b = b[..b.IndexOf("private async void OnEscape", StringComparison.Ordinal)];
+		Assert.Contains("StopStillFromKey(\"B\")", b);
+		Assert.True(b.IndexOf("ClosePanels", StringComparison.Ordinal) < b.IndexOf("StopStillFromKey", StringComparison.Ordinal));
+		Assert.Contains("PadAction.LeaveControls or PlayerEscape.PadAction.ShowControls or PlayerEscape.PadAction.LeavePlayer", b);
+		Assert.DoesNotContain("PadAction.LeaveFullScreen or", b[..b.IndexOf("StopStillFromKey", StringComparison.Ordinal)]);
+	}
+
+	[Fact]
+	public void TheQuestionsNarratorWords_DoNotPromiseAnEscThatItDoesNotKeep()
+	{
+		var prompt = Source("FluentFin", "Controls", "StillWatchingPrompt.xaml.cs");
+		Assert.DoesNotContain("Esc stops", prompt);
+		Assert.Contains("Stop with the button, Esc or B", prompt); // while it asks the page does stop on them (StopStillFromKey)
+	}
+
+	[Fact]
+	public void WhileItAsks_APressLandsOnAShield_AndTheShieldsTapsDoNotReachTheVideo()
+	{
+		var xaml = Source("FluentFin", "Controls", "MpvPlayerControls.xaml");
+		var shield = xaml[xaml.IndexOf("x:Name=\"StillShield\"", StringComparison.Ordinal)..];
+		shield = shield[..shield.IndexOf("/>", StringComparison.Ordinal)];
+		Assert.Contains("Background=\"Transparent\"", shield);
+		Assert.Contains("Tapped=\"OnStillShieldTapped\"", shield);
+		Assert.Contains("DoubleTapped=\"OnStillShieldDoubleTapped\"", shield);
+		var code = Source("FluentFin", "Controls", "MpvPlayerControls.StillWatching.cs");
+		Assert.Contains("e.Handled = true", code);
+		Assert.Contains("IsStillAsking: true } ? Visibility.Visible", code);
+		// under the prompt: the shield is before the pill row (the prompt's) in the tree, at the same height
+		Assert.True(xaml.IndexOf("x:Name=\"StillShield\"", StringComparison.Ordinal) < xaml.IndexOf("x:Name=\"PillRow\"", StringComparison.Ordinal));
+	}
+
+	[Fact]
+	public void WhenThePromptLetsGoOfTheKeyboard_ThePlayerTakesItBack_SoTheBarsAreNotHeld()
+	{
+		var prompt = Source("FluentFin", "Controls", "StillWatchingPrompt.xaml.cs");
+		Assert.Contains("KeyboardReleased?.Invoke()", prompt);
+		Assert.Contains("StillWatching.KeyboardReleased += KeyboardToPlayer", Source("FluentFin", "Controls", "MpvPlayerControls.StillWatching.cs"));
+	}
 }

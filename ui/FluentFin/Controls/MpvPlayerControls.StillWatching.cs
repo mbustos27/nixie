@@ -1,4 +1,5 @@
 using FluentFin.Core.Mpv;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 
@@ -12,6 +13,21 @@ namespace FluentFin.Controls;
 /// </summary>
 public sealed partial class MpvPlayerControls
 {
+	/// <summary>Set up once with the view: the keyboard goes back to the player when the prompt lets it go.</summary>
+	private void InitStillWatching()
+	{
+		StillWatching.KeyboardReleased += KeyboardToPlayer;
+	}
+
+	/// <summary>The shield covers the player while the question asks (so a press answers it and goes no further); not otherwise.</summary>
+	private void UpdateStillShield() =>
+		StillShield.Visibility = Controls is { IsStillAsking: true } ? Visibility.Visible : Visibility.Collapsed;
+
+	/// <summary>A tap on the shield is the answer's press: it must not reach the video's own tap (a pause on the next episode).</summary>
+	private void OnStillShieldTapped(object sender, TappedRoutedEventArgs e) => e.Handled = true;
+
+	private void OnStillShieldDoubleTapped(object sender, DoubleTappedRoutedEventArgs e) => e.Handled = true;
+
 	/// <summary>A key came to the player page: true when the question took it. Otherwise the rule hears it as input.</summary>
 	internal bool StillKey(KeyRoutedEventArgs e)
 	{

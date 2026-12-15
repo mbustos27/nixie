@@ -16,6 +16,9 @@ public sealed partial class StillWatchingPrompt : UserControl
 	private MpvControlsViewModel? _controls;
 	private bool _asking;
 
+	/// <summary>The prompt went away while the keyboard was on it (an answer by key, or its clock): the player takes the keyboard back.</summary>
+	public event Action? KeyboardReleased;
+
 	public StillWatchingPrompt()
 	{
 		InitializeComponent();
@@ -53,7 +56,15 @@ public sealed partial class StillWatchingPrompt : UserControl
 		var controls = _controls;
 		var shown = controls is { IsStillPromptVisible: true };
 		var was = Visibility == Visibility.Visible;
+		// the keyboard is on Continue or Stop (asking puts it there): collapsing would hand it to the first control of the page (Back)
+		// and hold the bars over the next episode (the 1.3.1 shape), so the player takes it back
+		var keyboardHere = was && !shown && XamlRoot is { } root && FocusManager.GetFocusedElement(root) is DependencyObject held && IsWithin(held, this);
 		Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
+		if (keyboardHere)
+		{
+			KeyboardReleased?.Invoke();
+		}
+
 		if (controls is null)
 		{
 			return;
@@ -81,7 +92,7 @@ public sealed partial class StillWatchingPrompt : UserControl
 			if (FrameworkElementAutomationPeer.FromElement(this) is { } peer)
 			{
 				peer.RaiseNotificationEvent(AutomationNotificationKind.ActionCompleted, AutomationNotificationProcessing.ImportantMostRecent,
-					$"Still watching? Continue or Stop. Playback stops by itself in {controls.StillSecondsLeft} seconds.", "NixieStillWatching");
+					$"Still watching? Continue, or Stop with the button, Esc or B. Playback stops by itself in {controls.StillSecondsLeft} seconds.", "NixieStillWatching");
 			}
 		}
 	}
