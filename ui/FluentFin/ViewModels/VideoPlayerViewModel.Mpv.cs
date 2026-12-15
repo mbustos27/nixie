@@ -1086,6 +1086,8 @@ public partial class VideoPlayerViewModel
 		SubtitleSize = settings.SubtitleSize,
 		SubtitleSizeChanged = size => settings.SubtitleSize = size,
 		ShowSkipPrompt = settings.ShowSkipPrompt,
+		// Nixie 1.15 (bar): Settings > Playback, "Make previews when the server has none"
+		MakeFramePreviews = settings.MakeFramePreviews,
 		AutoPlay = PlaysNextItem(),
 		NameItem = NameMpvItem,
 		TrickplayOf = TrickplayOfMpvItem,

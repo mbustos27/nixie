@@ -453,7 +453,7 @@ public sealed class EditorialXamlTests
 			// Nixie 1.4.0: the page grid's contract keys (PageGridXamlTests)
 			or "PageGutterNarrow" or "PageGutterWide" or "PageTitleY" or "PageTitleUppercase"
 			// 1.6 player: the Playback stats panel's look (ThemeContract.OptionalKeys)
-			or "PlayerStatsPanelStyle")
+			or "PlayerStatsPanelStyle" or "PlayerPreviewStyle")
 			// 1.6 colpage: the shared pages' optional dress (Theming.SharedPageKeys)
 			&& !Theming.SharedPageKeys.All.Contains(k)),
 			k => Assert.StartsWith("Editorial", k));

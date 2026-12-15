@@ -10,6 +10,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Media;
 using System.Numerics;
+using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.UI.Composition;
 using FluentFin.Services;
 
@@ -52,6 +53,7 @@ public sealed partial class MpvPlayerControls : UserControl
 			}
 
 			StopTick();
+			CancelFrame(); // Nixie 1.15 (bar)
 			GlassMode.Changed -= OnGlassModeChanged;
 			DropWaitingClick(Controls);
 			WatchWindowForBars(null); // 1.7.4
@@ -1321,22 +1323,156 @@ public sealed partial class MpvPlayerControls : UserControl
 	/// <summary>The time under the pointer, in a small label above the bar.</summary>
 	private void OnSeekBarPointerMoved(object sender, PointerRoutedEventArgs e)
 	{
+		MovePreviewTo(e.GetCurrentPoint(SeekBar).Position.X);
+	}
+
+	/// <summary>The pointer at <paramref name="pointerX"/> over the seek bar (its own coordinates): the time, and the picture if there is one.</summary>
+	private void MovePreviewTo(double pointerX)
+	{
 		if (Controls is not { DurationTicks: > 0 } controls || SeekBar.ActualWidth <= 0)
 		{
 			return;
 		}
 
-		var x = Math.Clamp(e.GetCurrentPoint(SeekBar).Position.X, 0, SeekBar.ActualWidth);
+		_seekBarOver = true;
+		var x = Math.Clamp(pointerX, 0, SeekBar.ActualWidth);
 		var ticks = (long)(controls.DurationTicks * (x / SeekBar.ActualWidth));
 		HoverTimeText.Text = HoverTimeFor(ticks);
 		ShowPreview(controls, ticks);
 		HoverTime.Visibility = Visibility.Visible;
+		_hoverX = x;
+		PlaceHoverTime();
+	}
+
+	/// <summary>
+	/// Nixie 1.15 (bar), the off-screen harness: the pointer over the seek bar at <paramref name="at"/> (the window's content
+	/// coordinates), as its PointerMoved does; <paramref name="press"/> holds the thumb as a drag does (let go by
+	/// <see cref="HarnessPreviewLeave"/>). Nixie's own frames come from a fake reader (<see cref="HarnessFakeFramePreviews"/>).
+	/// </summary>
+	internal void HarnessPreview(Windows.Foundation.Point at, UIElement content, bool press)
+	{
+		if (press && !_seekBarPressed)
+		{
+			SeekBarPressed();
+		}
+
+		MovePreviewTo(content.TransformToVisual(SeekBar).TransformPoint(at).X);
+	}
+
+	/// <summary>The harness's pointer leaves the bar (a held thumb is let go there: no seek is sent).</summary>
+	internal void HarnessPreviewLeave()
+	{
+		_seekBarPressed = false;
+		OnSeekBarPointerExited(SeekBar, null!);
+	}
+
+	/// <summary>The fake frames in, and the switch on (the harness: the item has no server tiles).</summary>
+	internal void HarnessFramesOn(bool on)
+	{
+		if (Controls is { } controls)
+		{
+			controls.FramePreviews = on ? new HarnessFakeFramePreviews() : null;
+			controls.Trickplay = null; // the item has no server tiles (the fake server's has), so Nixie's frame is what shows
+			controls.MakeFramePreviews = on;
+		}
+	}
+
+	/// <summary>What the preview shows now: the words for the harness's rows (time, picture, its opacity, radius, bounds in the player).</summary>
+	internal string PreviewState()
+	{
+		var origin = HoverTime.TransformToVisual(Root).TransformPoint(new Windows.Foundation.Point(0, 0));
+		return string.Create(System.Globalization.CultureInfo.InvariantCulture,
+			$"shown={HoverTime.Visibility == Visibility.Visible} time='{HoverTimeText.Text}' picture={HoverPreview.Visibility == Visibility.Visible} opacity={HoverPreview.Opacity:0.##} radius={HoverTime.CornerRadius.TopLeft} box={origin.X:0},{origin.Y:0},{HoverTime.ActualWidth:0},{HoverTime.ActualHeight:0} player={Root.ActualWidth:0}x{Root.ActualHeight:0} pressed={_seekBarPressed}");
+	}
+
+	private double _hoverX;
+	private bool _seekBarOver;
+
+	/// <summary>Over the pointer: centred on <see cref="_hoverX"/>, above the bar, in the window (the picture may have changed its size).</summary>
+	private void PlaceHoverTime()
+	{
 		HoverTime.UpdateLayout();
 		// 1.2.0: in the player's coordinates (the label grew a thumbnail): centred over the pointer, above the bar, in the window
 		var origin = SeekBar.TransformToVisual(Root).TransformPoint(new Windows.Foundation.Point(0, 0));
 		var width = HoverTime.ActualWidth;
-		var left = Math.Clamp(origin.X + x - width / 2, 8, Math.Max(8, Root.ActualWidth - width - 8));
+		var left = Math.Clamp(origin.X + _hoverX - width / 2, 8, Math.Max(8, Root.ActualWidth - width - 8));
 		HoverTime.Margin = new Thickness(left, Math.Max(0, origin.Y - HoverTime.ActualHeight - 2), 0, 0);
+	}
+
+	// Nixie 1.15 (bar): Nixie's own frame, when the server has no tiles --------------------------------------------------
+
+	private CancellationTokenSource? _frameAsk;
+	private long _frameTicks = -1;
+
+	/// <summary>The frame being asked for is dropped (the pointer moved on or left, the page closed, the switch went off).</summary>
+	private void CancelFrame()
+	{
+		var ask = _frameAsk;
+		_frameAsk = null;
+		_frameTicks = -1;
+		if (ask is not null)
+		{
+			ask.Cancel();
+			ask.Dispose();
+		}
+	}
+
+	/// <summary>
+	/// The time is already on show; the picture follows. A new time drops the old picture (a wrong time's frame is worse than
+	/// none) and the old ask; the same time keeps its ask. The frame fades in over 150 ms (at once without motion).
+	/// </summary>
+	private void AskForFrame(MpvControlsViewModel controls, long ticks)
+	{
+		if (_frameAsk is not null && _frameTicks == ticks)
+		{
+			return;
+		}
+
+		CancelFrame();
+		HoverPreview.Visibility = Visibility.Collapsed;
+		var ask = _frameAsk = new CancellationTokenSource();
+		_frameTicks = ticks;
+		_ = ShowFrameAsync(controls, ticks, ask);
+	}
+
+	private async Task ShowFrameAsync(MpvControlsViewModel controls, long ticks, CancellationTokenSource ask)
+	{
+		try
+		{
+			var bytes = await controls.FrameAtAsync(ticks, ask.Token);
+			if (bytes is not { Length: > 0 } || ask.IsCancellationRequested || !ReferenceEquals(_frameAsk, ask) || HoverTime.Visibility != Visibility.Visible)
+			{
+				return;
+			}
+
+			using var stream = new Windows.Storage.Streams.InMemoryRandomAccessStream();
+			await stream.WriteAsync(bytes.AsBuffer());
+			stream.Seek(0);
+			var image = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage { DecodePixelType = Microsoft.UI.Xaml.Media.Imaging.DecodePixelType.Logical, DecodePixelWidth = (int)PreviewWidth };
+			await image.SetSourceAsync(stream);
+			if (ask.IsCancellationRequested || !ReferenceEquals(_frameAsk, ask) || image.PixelWidth <= 0)
+			{
+				return;
+			}
+
+			var height = Math.Round(PreviewWidth * image.PixelHeight / image.PixelWidth);
+			HoverPreviewImage.Source = image;
+			HoverPreviewImage.Width = PreviewWidth;
+			HoverPreview.Width = PreviewWidth;
+			HoverPreview.Height = height;
+			HoverPreviewClip.Rect = new Windows.Foundation.Rect(0, 0, PreviewWidth, height);
+			HoverPreviewShift.X = 0;
+			HoverPreviewShift.Y = 0;
+			HoverPreview.OpacityTransition = GlassMode.MotionAllowed ? new ScalarTransition { Duration = TimeSpan.FromMilliseconds(150) } : null;
+			HoverPreview.Opacity = 0;
+			HoverPreview.Visibility = Visibility.Visible;
+			PlaceHoverTime();
+			HoverPreview.Opacity = 1;
+		}
+		catch (Exception)
+		{
+			// a frame that cannot be shown is the time alone
+		}
 	}
 
 	/// <summary>1.2.0: a trickplay thumbnail's width over the seek bar, in DIPs (Netflix's and jellyfin-web's are about this size).</summary>
@@ -1354,9 +1490,19 @@ public sealed partial class MpvPlayerControls : UserControl
 	{
 		if (controls.PreviewAt(ticks) is not { } preview)
 		{
+			if (controls.PreviewKindAt(ticks) is SeekPreviewKind.NixieFrame)
+			{
+				AskForFrame(controls, ticks);
+				return;
+			}
+
+			CancelFrame();
 			HoverPreview.Visibility = Visibility.Collapsed;
 			return;
 		}
+
+		CancelFrame();
+		HoverPreview.Opacity = 1;
 
 		var tiles = preview.Tiles;
 		if (!ReferenceEquals(_previewTiles, tiles))
@@ -1390,8 +1536,10 @@ public sealed partial class MpvPlayerControls : UserControl
 
 	private void OnSeekBarPointerExited(object sender, PointerRoutedEventArgs e)
 	{
+		_seekBarOver = false;
 		if (!_seekBarPressed)
 		{
+			CancelFrame();
 			HoverTime.Visibility = Visibility.Collapsed;
 		}
 	}
@@ -1418,6 +1566,13 @@ public sealed partial class MpvPlayerControls : UserControl
 		}
 
 		_seekBarPressed = false;
+		if (!_seekBarOver)
+		{
+			// Nixie 1.15 (bar): a drag let go off the bar: the preview goes with it (it stayed while the thumb was held)
+			CancelFrame();
+			HoverTime.Visibility = Visibility.Collapsed;
+		}
+
 		_ = Controls?.SeekTo(TimeSpan.FromSeconds(SeekBar.Value).Ticks);
 	}
 

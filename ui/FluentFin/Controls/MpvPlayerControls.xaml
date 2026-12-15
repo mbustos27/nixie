@@ -55,6 +55,17 @@
             on gradient scrims, the buttons are light translucent fills with the glass edge, and the menus are on
             GlassPanelStrongBrush.
         -->
+        <!--
+            Nixie 1.15 (bar): the seek bar's preview (the time, with the picture over it): radius 8 and no pill, on the glass
+            edge; a theme's PlayerPreviewStyle goes over it in place (fill, edge), as PlayerStatsPanelStyle does.
+        -->
+        <Style x:Key="PlayerPreviewBaseStyle" TargetType="Border">
+            <Setter Property="Background" Value="{ThemeResource PlayerHoverTimeFill}" />
+            <Setter Property="BorderBrush" Value="{ThemeResource GlassStrokeBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Padding" Value="4" />
+        </Style>
         <!--  1.2.0: denser under the title's second line (over a white frame it had about 2:1, seen off-screen)  -->
         <LinearGradientBrush x:Key="TopScrim" StartPoint="0,0" EndPoint="0,1">
             <GradientStop Offset="0" Color="#CC000000" />
@@ -1379,11 +1390,9 @@
             Padding="4"
             HorizontalAlignment="Left"
             VerticalAlignment="Top"
-            Background="{ThemeResource PlayerHoverTimeFill}"
-            BorderBrush="{ThemeResource GlassStrokeBrush}"
-            BorderThickness="1"
-            CornerRadius="10"
+            themes:ThemeStyle.Key="PlayerPreviewStyle"
             IsHitTestVisible="False"
+            Style="{StaticResource PlayerPreviewBaseStyle}"
             Visibility="Collapsed">
             <StackPanel Spacing="4">
                 <Canvas
