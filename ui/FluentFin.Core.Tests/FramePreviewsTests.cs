@@ -41,11 +41,30 @@ public sealed class FramePreviewsTests
 			}
 		}
 
+		public List<TimeSpan> WaitedSpans()
+		{
+			lock (_all)
+			{
+				return _all.Select(x => x.Span).ToList();
+			}
+		}
+
 		public int Pending(TimeSpan span)
 		{
 			lock (_all)
 			{
 				return _all.Count(x => x.Span == span && !x.Done.Task.IsCompleted);
+			}
+		}
+
+		public void PassSpan(TimeSpan span)
+		{
+			lock (_all)
+			{
+				foreach (var (_, done) in _all.Where(x => x.Span == span))
+				{
+					done.TrySetResult();
+				}
 			}
 		}
 
@@ -109,7 +128,8 @@ public sealed class FramePreviewsTests
 		var context = start ?? new FrameContext(true, Direct, false, false);
 		var g = new FakeGrabber();
 		var r = new Rests();
-		return (new FramePreviews(g, () => context, null, r.Delay), g, r, () => context, c => context = c);
+		long tick = 0; // the clock runs 10 s per look: the 2 s gap between reads never applies unless a test sets its own clock
+		return (new FramePreviews(g, () => context, null, r.Delay, nowMs: () => Interlocked.Add(ref tick, 10_000)), g, r, () => context, c => context = c);
 	}
 
 	private static async Task Settle(Func<bool> done)
@@ -276,6 +296,47 @@ public sealed class FramePreviewsTests
 		r.PassRests();
 		await Settle(() => g.Calls == 2);
 		Assert.Equal(2, g.Calls);
+	}
+
+	[Fact]
+	public async Task ASecondRead_WaitsOutTheGap_SoASlowScrubCannotHitTheServerMoreThanOncePerTwoSeconds()
+	{
+		var g = new FakeGrabber();
+		var r = new Rests();
+		var context = new FrameContext(true, Direct, false, false);
+		long now = 100_000; // the clock stands still: the second hover comes at once
+		using var p = new FramePreviews(g, () => context, null, r.Delay, nowMs: () => Interlocked.Read(ref now));
+		p.Hover(Sec(100));
+		r.PassRests();
+		await Settle(() => g.Calls == 1);
+		await Task.Delay(30);
+		p.Hover(Sec(300));
+		r.PassRests();
+		await Task.Delay(100);
+		Assert.Equal(1, g.Calls); // rested, but not 2 s since the last read began: it waits
+		Assert.Equal(1, r.Pending(FramePreviews.MinGap));
+		Interlocked.Add(ref now, 2000);
+		r.PassSpan(r.WaitedSpans().Single(x => x > TimeSpan.Zero && x <= FramePreviews.MinGap && x != FramePreviews.Rest));
+		await Settle(() => g.Calls == 2);
+		Assert.Equal(2, g.Calls);
+	}
+
+	[Fact]
+	public async Task ReadsThatAreCancelledOverAndOver_TurnPreviewsOffForThePlay()
+	{
+		var (p, g, r, _, _) = Make();
+		g.Hold = new TaskCompletionSource<byte[]?>(); // the server never answers in time: every newer hover drops the read
+		for (var i = 0; i <= FramePreviews.MaxCancelled; i++)
+		{
+			p.Hover(Sec(100 + i * 30));
+			r.PassRests();
+			await Settle(() => g.Calls == i + 1 || p.OffReason is not null);
+		}
+
+		p.Hover(Sec(900));
+		await Settle(() => p.OffReason is not null);
+		Assert.Equal("previews are not keeping up", p.OffReason);
+		Assert.True(g.Calls <= FramePreviews.MaxCancelled + 1);
 	}
 
 	[Fact]

@@ -140,6 +140,15 @@ public sealed class FramePreviews : IFramePreviews
 	/// <summary>A failure that is not a refusal (a grab that came back broken) this many times in a row turns it off.</summary>
 	public const int MaxFailures = 3;
 
+	/// <summary>At least this long between one read starting and the next (a slow scrub of cancelled loads must not open the stream over and over).</summary>
+	public static readonly TimeSpan MinGap = TimeSpan.FromSeconds(2);
+
+	/// <summary>Reads started and cancelled this many times in a row without one frame turn it off for the play ("not keeping up").</summary>
+	public const int MaxCancelled = 5;
+
+	private readonly Func<long> _nowMs;
+	private long _lastStartMs = long.MinValue;
+	private int _cancelledRun;
 	private readonly IFrameGrabber _grabber;
 	private readonly Func<FrameContext> _context;
 	private readonly ILogger? _log;
@@ -163,8 +172,10 @@ public sealed class FramePreviews : IFramePreviews
 		ILogger? log = null,
 		Func<TimeSpan, CancellationToken, Task>? delay = null,
 		long bucketTicks = DefaultBucketTicks,
-		long capBytes = DefaultCapBytes)
+		long capBytes = DefaultCapBytes,
+		Func<long>? nowMs = null)
 	{
+		_nowMs = nowMs ?? (() => Environment.TickCount64);
 		_grabber = grabber;
 		_context = context;
 		_log = log;
@@ -303,6 +314,7 @@ public sealed class FramePreviews : IFramePreviews
 			_generation++;
 			_refused = null;
 			_failures = 0;
+			_cancelledRun = 0;
 			_cache.Clear();
 			LogCounts();
 			_made = _hits = _refusals = 0;
@@ -331,6 +343,7 @@ public sealed class FramePreviews : IFramePreviews
 	private async Task RunAsync(long ticks, int generation, CancellationToken cancel, TaskCompletionSource<byte[]?>? ask)
 	{
 		var started = false;
+		var grabbing = false;
 		byte[]? result = null;
 		try
 		{
@@ -350,8 +363,27 @@ public sealed class FramePreviews : IFramePreviews
 			}
 
 			cancel.ThrowIfCancellationRequested();
+			long waitMs;
+			lock (_lock)
+			{
+				waitMs = _lastStartMs == long.MinValue ? 0 : (long)MinGap.TotalMilliseconds - (_nowMs() - _lastStartMs);
+			}
+
+			if (waitMs > 0)
+			{
+				await _delay(TimeSpan.FromMilliseconds(waitMs), cancel).ConfigureAwait(false); // the server hears from this reader at most once per MinGap
+				cancel.ThrowIfCancellationRequested();
+			}
+
+			lock (_lock)
+			{
+				_lastStartMs = _nowMs();
+			}
+
+			grabbing = true;
 			var clock = System.Diagnostics.Stopwatch.StartNew();
 			var frame = await _grabber.GrabAsync(address!, ticks, cancel).ConfigureAwait(false);
+			grabbing = false;
 			cancel.ThrowIfCancellationRequested();
 			if (frame is null || frame.Length == 0)
 			{
@@ -376,6 +408,7 @@ public sealed class FramePreviews : IFramePreviews
 				}
 
 				_failures = 0;
+				_cancelledRun = 0;
 				_cache.Put(ticks, frame);
 				result = frame;
 				bucket = _cache.BucketOf(ticks);
@@ -388,6 +421,18 @@ public sealed class FramePreviews : IFramePreviews
 		}
 		catch (OperationCanceledException)
 		{
+			if (grabbing)
+			{
+				// the read had gone out and was dropped by a newer hover: not a failure, but a run of them means the server is too
+				// slow for this scrub, and each one opened the stream again
+				lock (_lock)
+				{
+					if (++_cancelledRun >= MaxCancelled && _refused is null)
+					{
+						_refused = "previews are not keeping up";
+					}
+				}
+			}
 		}
 		catch (FrameRefusedException refused)
 		{
