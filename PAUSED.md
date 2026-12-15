@@ -12,3 +12,8 @@ Left: wiring (not in this stream's files): page creates `new FramePreviews(new M
 - Report's LiveReportFormTests moved to the LiveTrending category (release build left it counted as "not run").
 - Tests: Core 8939 (3 failed in the full run: 2 passed alone, the Outside launch test fixed); FluentFin.Tests theme/contract/frame filter 275 pass. Harness then-115-bar: Classic and Cinematic all PASS.
 - Gaps: then-115-frames.ps1 was never written by the frames stream (does not exist); the real reader is not exercised by the harness. P1 burst not run: QA servers (8296/8290/8096) are down.
+
+## 1.15 integration, round 2
+- Merged wip/115-still (conflicts: Settings.cs, SettingsViewModel.cs, both kept). Added tools\ui-harness\offscreen\then-115-frames.ps1 (real reader vs the fake server's requests.jsonl; hook modes 6/7): switch off 8 moves = 0 reads; fast 20-move burst = 3 reads; same spot again = 0.
+- Full Core.Tests 8979 (1 fail: FramePreviews refusal test, a race, fixed) and FluentFin.Tests 2605 pass.
+- Gate: player-hud and player-pause-once Classic PASS, still-watching Cinematic PASS (22/22), then-115-bar Cinematic PASS. playback-basics Classic fails 1 check (Play/Pause clicked again) identically at base 25f2b276: baseline. Gate builds need -LibmpvDir (vendor\libmpv\...) or they show a false "no pipe".
