@@ -146,6 +146,14 @@ public static class MpvPlayerKeys
 			return;
 		}
 
+		// Nixie 1.15 (still): the question's keys (Stop, Continue) come first and the rule hears every other key as input,
+		// before anything below can use it; a dialog over the player has every key (its own, nothing for the rule)
+		if (view.XamlRoot is { } stillRoot && !HasOpenDialog(stillRoot) && videoShown && view.StillKey(e))
+		{
+			e.Handled = true;
+			return;
+		}
+
 		var root = view.XamlRoot;
 		var focused = root is null ? e.OriginalSource : FocusManager.GetFocusedElement(root) ?? e.OriginalSource;
 		// Nixie 1.4.0 (the bug hunt's m1): with a dialog open over the player (F1's sheet, a confirmation) every key is the

@@ -451,6 +451,20 @@ public partial class SettingsViewModel(ISettings settings, IMpvBackend mpvBacken
 		}
 	}
 
+	/// <summary>Kept on this PC: see <see cref="SettingKeys.AskStillWatching"/>. Read when a player page opens.</summary>
+	public bool AskStillWatching
+	{
+		get => settings.AskStillWatching;
+		set
+		{
+			if (settings.AskStillWatching != value)
+			{
+				settings.AskStillWatching = value;
+				OnPropertyChanged();
+			}
+		}
+	}
+
 	/// <summary>Kept on this PC: see <see cref="SettingKeys.LookUpIntrosOnline"/>. Reaches the backend with the next play.</summary>
 	public bool LookUpIntrosOnline
 	{

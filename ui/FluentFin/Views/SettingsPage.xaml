@@ -523,11 +523,10 @@
                     </ctk:SettingsCard>
                     <ctk:SettingsCard
                         x:Name="StillWatchingCard"
-                        Description="After a while without any input, playback pauses and asks."
+                        Description="After 3 episodes in a row, or 2.5 hours without a press, Nixie pauses at the end of an episode and asks."
                         Header="Ask if I'm still watching"
-                        HeaderIcon="{ui:FontIcon Glyph=&#xE708;}"
-                        Visibility="Collapsed">
-                        <ToggleSwitch AutomationProperties.Name="Ask if I'm still watching" />
+                        HeaderIcon="{ui:FontIcon Glyph=&#xE708;}">
+                        <ToggleSwitch AutomationProperties.Name="Ask if I'm still watching" IsOn="{x:Bind ViewModel.AskStillWatching, Mode=TwoWay}" />
                     </ctk:SettingsCard>
                     <!--  Seaglass 1.1.4 (layout audit, item 17): a one-line description; what is sent and the three sources under the expander, not beside the toggle  -->
                     <ctk:SettingsExpander

@@ -874,6 +874,13 @@ public partial class VideoPlayerViewModel
 	{
 		IsMpvVideoVisible = false;
 
+		if (MpvControls is { IsStillPromptVisible: true } asking)
+		{
+			// Nixie 1.15 (still): the episode ended under the question (the pause missed it): the answer is Stop
+			asking.StopWatching();
+			return;
+		}
+
 		if (_mpvLastEndReason == "error")
 		{
 			ShowMpvMessage(string.IsNullOrEmpty(_mpvLastError) ? "Playback failed." : $"Playback failed: {_mpvLastError}", isError: true);
@@ -883,6 +890,25 @@ public partial class VideoPlayerViewModel
 		if (!(GoBack?.Invoke() ?? navigationService.GoBack()))
 		{
 			IsMpvStarting = false; // 1.12.2: an item that ended before it played no longer waits (the loading screen's ring)
+			MpvStatusText = "Playback ended";
+		}
+	}
+
+	/// <summary>
+	/// Nixie 1.15 (still): "Still watching?" was answered Stop (or not answered): playback ends here, nothing more is played, and
+	/// the page goes to the next episode's page (back to the page that played this one first, so the player is not on its way back).
+	/// </summary>
+	internal void OnStillStopped(string? nextItemId)
+	{
+		logger.LogInformation("Player page (generation {Generation}): still watching? ended playback", _mpvGeneration);
+		var wentBack = GoBack?.Invoke() ?? navigationService.GoBack();
+		if (nextItemId is not null && Guid.TryParse(nextItemId, out var id))
+		{
+			FluentFin.Core.Services.NavigationServiceExtensions.NavigateTo<FluentFin.Core.ViewModels.EpisodeViewModel>(navigationService, new BaseItemDto { Id = id, Type = BaseItemDto_Type.Episode });
+		}
+		else if (!wentBack)
+		{
+			IsMpvStarting = false;
 			MpvStatusText = "Playback ended";
 		}
 	}
@@ -1089,6 +1115,8 @@ public partial class VideoPlayerViewModel
 		// Nixie 1.15 (bar): Settings > Playback, "Make previews when the server has none"
 		MakeFramePreviews = settings.MakeFramePreviews,
 		AutoPlay = PlaysNextItem(),
+		AskStillWatching = settings.AskStillWatching, // Nixie 1.15 (still)
+		StillStopped = OnStillStopped,
 		NameItem = NameMpvItem,
 		TrickplayOf = TrickplayOfMpvItem,
 		// 1.6 skip: the mark sheet's default, and answers that know whether the backend took them

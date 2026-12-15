@@ -1,8 +1,99 @@
 <?xml version="1.0" encoding="utf-8" ?>
-<!--  Nixie 1.15 setup seam: the "Are you still watching?" prompt. Empty until the still stream fills it.  -->
+<!--
+    Nixie 1.15 ("Still watching?"): the question that takes the Next pill's place when the rule (StillWatchingRule) says ask. Words:
+    "Still watching?" with Continue (focused) and Stop. While the video waits on its last picture a 3 px line runs down the
+    30 seconds. Dense backing as the other prompts, so the text keeps its contrast over any picture. Built in code-behind from
+    MpvControlsViewModel's StillWatching part (Bind), so the player's own file only hands it the view model.
+-->
 <UserControl
     x:Class="FluentFin.Controls.StillWatchingPrompt"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <Grid />
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    AutomationProperties.AccessibilityView="Content"
+    IsTabStop="False">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Default">
+                    <SolidColorBrush x:Key="StillPromptFill" Color="#EB170508" />
+                    <SolidColorBrush x:Key="StillPromptInk" Color="#FFFFFFFF" />
+                    <SolidColorBrush x:Key="StillPromptTrack" Color="#73FFFFFF" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="HighContrast">
+                    <SolidColorBrush x:Key="StillPromptFill" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="StillPromptInk" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <SolidColorBrush x:Key="StillPromptTrack" Color="{ThemeResource SystemColorWindowTextColor}" />
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+            <Style x:Key="StillStopStyle" BasedOn="{StaticResource NixiePlayerPromptButtonStyle}" TargetType="Button">
+                <Setter Property="Height" Value="44" />
+                <Setter Property="MinWidth" Value="88" />
+                <Setter Property="Padding" Value="18,0" />
+                <Setter Property="Background" Value="{ThemeResource StillPromptFill}" />
+                <Setter Property="Foreground" Value="{ThemeResource StillPromptInk}" />
+            </Style>
+            <Style x:Key="StillContinueStyle" BasedOn="{StaticResource NixiePlayerPromptPrimaryButtonStyle}" TargetType="Button">
+                <Setter Property="Height" Value="44" />
+                <Setter Property="MinWidth" Value="112" />
+                <Setter Property="Padding" Value="18,0" />
+            </Style>
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <Grid
+        x:Name="Panel"
+        Padding="18,12,12,12"
+        Background="{ThemeResource StillPromptFill}"
+        CornerRadius="12"
+        RowSpacing="8">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="3" />
+        </Grid.RowDefinitions>
+        <StackPanel Orientation="Horizontal" Spacing="14">
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock
+                    x:Name="Question"
+                    FontWeight="SemiBold"
+                    Foreground="{ThemeResource StillPromptInk}"
+                    Text="Still watching?" />
+                <TextBlock
+                    x:Name="Left"
+                    FontSize="12"
+                    Foreground="{ThemeResource StillPromptInk}"
+                    Opacity="0.8"
+                    Typography.NumeralAlignment="Tabular" />
+            </StackPanel>
+            <Button
+                x:Name="ContinueButton"
+                AutomationProperties.AcceleratorKey="Enter"
+                AutomationProperties.Name="Continue watching"
+                Click="OnContinue"
+                Content="Continue"
+                Style="{StaticResource StillContinueStyle}" />
+            <Button
+                x:Name="StopButton"
+                AutomationProperties.AcceleratorKey="Escape"
+                AutomationProperties.Name="Stop watching"
+                Click="OnStop"
+                Content="Stop"
+                Style="{StaticResource StillStopStyle}" />
+        </StackPanel>
+        <Grid
+            x:Name="CountBar"
+            Grid.Row="1"
+            AutomationProperties.AccessibilityView="Raw"
+            IsHitTestVisible="False"
+            Visibility="Collapsed">
+            <Border Background="{ThemeResource StillPromptTrack}" CornerRadius="1.5" />
+            <Border
+                x:Name="CountFill"
+                Background="{ThemeResource StillPromptInk}"
+                CornerRadius="1.5"
+                RenderTransformOrigin="0,0.5">
+                <Border.RenderTransform>
+                    <ScaleTransform x:Name="CountScale" ScaleX="0" />
+                </Border.RenderTransform>
+            </Border>
+        </Grid>
+    </Grid>
 </UserControl>

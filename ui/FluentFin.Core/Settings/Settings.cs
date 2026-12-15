@@ -24,6 +24,9 @@ public interface ISettings
 	/// <summary>fluentfin-mpv: see <see cref="SettingKeys.LookUpIntrosOnline"/>.</summary>
 	bool LookUpIntrosOnline { get; set; }
 
+	/// <summary>Nixie 1.15: see <see cref="SettingKeys.AskStillWatching"/>.</summary>
+	bool AskStillWatching { get; set; }
+
 	/// <summary>fluentfin-mpv: see <see cref="SettingKeys.LearnIntros"/>.</summary>
 	bool LearnIntros { get; set; }
 
@@ -192,6 +195,12 @@ public partial class Settings(ILocalSettingsService localSettingsService, MediaP
 	{
 		get => localSettingsService.ReadSetting(SettingKeys.MakeFramePreviews);
 		set => localSettingsService.SaveSetting(SettingKeys.MakeFramePreviews, value);
+	}
+
+	public bool AskStillWatching
+	{
+		get => localSettingsService.ReadSetting(SettingKeys.AskStillWatching);
+		set => localSettingsService.SaveSetting(SettingKeys.AskStillWatching, value);
 	}
 
 	public bool LookUpIntrosOnline
