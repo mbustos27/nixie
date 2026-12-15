@@ -1385,6 +1385,20 @@ public sealed partial class MpvPlayerControls : UserControl
 		}
 	}
 
+	/// <summary>The real reader (wired by the page), the switch on or off; the item's server tiles taken away so Nixie's frame is what shows (the harness).</summary>
+	internal void HarnessRealFrames(bool on)
+	{
+		if (Controls is { } controls)
+		{
+			if (on)
+			{
+				controls.Trickplay = null;
+			}
+
+			controls.MakeFramePreviews = on;
+		}
+	}
+
 	/// <summary>What the preview shows now: the words for the harness's rows (time, picture, its opacity, radius, bounds in the player).</summary>
 	internal string PreviewState()
 	{

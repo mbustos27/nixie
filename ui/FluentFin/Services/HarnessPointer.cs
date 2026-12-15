@@ -284,6 +284,10 @@ public static class HarnessPointer
 					{
 						player.HarnessFramesOn(high == 4);
 					}
+					else if (high is 6 or 7)
+					{
+						player.HarnessRealFrames(high == 6); // 1.15 (frames): the page's real reader, the switch on or off
+					}
 					else if (high == 3)
 					{
 						player.HarnessPreviewLeave();

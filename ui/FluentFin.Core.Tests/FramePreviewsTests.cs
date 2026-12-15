@@ -262,7 +262,7 @@ public sealed class FramePreviewsTests
 		g.Throws = new FrameRefusedException("429");
 		p.Hover(Sec(100));
 		r.PassRests();
-		await Settle(() => p.OffReason == "429");
+		await Settle(() => p.OffReason == "429" && g.Releases >= 1); // the reason is set just before the reader is let go
 		Assert.Equal("429", p.OffReason);
 		Assert.True(g.Releases >= 1);
 		g.Throws = null;
