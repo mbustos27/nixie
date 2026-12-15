@@ -403,4 +403,31 @@ public sealed class StillWatchingTests
 		p.WatchToTheEndOf(3);
 		Assert.False(p.Vm.IsStillPromptVisible);
 	}
+
+	[Theory]
+	[InlineData(27, 27)] // Esc
+	[InlineData(27, 196)] // a gamepad's B (WinUI hands it on as Escape)
+	[InlineData(48, 48)] // 0
+	[InlineData(96, 96)] // numpad 0
+	public void BeforeTheQuestionAsks_NoKeyIsThePromptsStop_AndWhenItAsks_TheseKeysStop(int key, int original)
+	{
+		Assert.Equal(StillWatchingKeys.Answer.None, StillWatchingKeys.ForState(false, key, original, false));
+		Assert.Equal(StillWatchingKeys.Answer.Stop, StillWatchingKeys.ForState(true, key, original, false));
+	}
+
+	[Fact]
+	public void ThePromptsKeyAnswer_TakesNoStopKeyBeforeTheQuestionAsks()
+	{
+		var dir = new DirectoryInfo(AppContext.BaseDirectory);
+		while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "ui", "FluentFin", "Controls", "StillWatchingPrompt.xaml.cs")))
+		{
+			dir = dir.Parent;
+		}
+
+		var source = File.ReadAllText(Path.Combine(dir!.FullName, "ui", "FluentFin", "Controls", "StillWatchingPrompt.xaml.cs"));
+		var branch = source[source.IndexOf("if (!controls.IsStillAsking)", StringComparison.Ordinal)..];
+		branch = branch[..branch.IndexOf("var stopFocused", StringComparison.Ordinal)];
+		Assert.DoesNotContain("Stop(", branch); // mid-episode a key is the player's: Esc/B close a menu or leave full screen
+		Assert.Contains("return false;", branch);
+	}
 }

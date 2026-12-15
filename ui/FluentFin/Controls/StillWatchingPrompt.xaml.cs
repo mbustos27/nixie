@@ -70,7 +70,7 @@ public sealed partial class StillWatchingPrompt : UserControl
 		if (shown && !was && !asking && FrameworkElementAutomationPeer.FromElement(this) is { } coming)
 		{
 			coming.RaiseNotificationEvent(AutomationNotificationKind.ActionCompleted, AutomationNotificationProcessing.ImportantMostRecent,
-				"Still watching? This episode is the last before a question. Esc stops.", "NixieStillWatching");
+				"Still watching? This episode is the last before a question. Tab reaches its Stop button.", "NixieStillWatching");
 		}
 
 		if (shown && asking && !askedBefore)
@@ -84,12 +84,6 @@ public sealed partial class StillWatchingPrompt : UserControl
 					$"Still watching? Continue or Stop. Playback stops by itself in {controls.StillSecondsLeft} seconds.", "NixieStillWatching");
 			}
 		}
-	}
-
-	private static bool Stop(MpvControlsViewModel controls)
-	{
-		controls.StopWatching();
-		return true;
 	}
 
 	private void OnContinue(object sender, RoutedEventArgs e) => _ = _controls?.ContinueWatching();
@@ -125,12 +119,13 @@ public sealed partial class StillWatchingPrompt : UserControl
 
 		if (!controls.IsStillAsking)
 		{
-			// the episode still plays: only Stop (Esc, B, 0) is the prompt's; any other key is the player's, and the rule hears it
-			return StillWatchingKeys.For((int)key, (int)original, false) == StillWatchingKeys.Answer.Stop && Stop(controls);
+			// the episode still plays and no question was asked: no key is the prompt's (Esc and B close a menu, leave full
+			// screen or leave the player as ever; the rule hears the key). Its own Stop button still ends playback.
+			return false;
 		}
 
 		var stopFocused = FocusManager.GetFocusedElement(XamlRoot) is DependencyObject focused && IsWithin(focused, StopButton);
-		switch (StillWatchingKeys.For((int)key, (int)original, stopFocused))
+		switch (StillWatchingKeys.ForState(true, (int)key, (int)original, stopFocused))
 		{
 			case StillWatchingKeys.Answer.Stop:
 				controls.StopWatching();

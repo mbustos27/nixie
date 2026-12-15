@@ -28,6 +28,13 @@ public static class StillWatchingKeys
 	private const int LeftStickUp = 211, LeftStickDown = 212, LeftStickRight = 213, LeftStickLeft = 214;
 	private const int Shift = 16, Control = 17, Menu = 18, LeftShift = 160, RightMenu = 165;
 
+	/// <summary>
+	/// <see cref="For"/> only while the question asks: before that (the prompt is a hint at the credits, mid-episode) no key is the
+	/// prompt's, so Esc and B still close a menu or leave full screen, and nobody ends an episode by a key meant for the player.
+	/// </summary>
+	public static Answer ForState(bool asking, int key, int original, bool stopFocused) =>
+		asking ? For(key, original, stopFocused) : Answer.None;
+
 	/// <summary>The answer for <paramref name="key"/> (WinUI hands a gamepad's B on as Escape and its A as Space; the original key says which).</summary>
 	public static Answer For(int key, int original, bool stopFocused)
 	{
