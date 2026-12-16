@@ -1048,11 +1048,12 @@ public static class CollectionLineup
 
 		// 1.9: the row: This week's categories first (a category the novelty rules passed over stays in the row, after them)
 		var row = picks.Where(x => x.Seen.Slot == LineupSlot.Category).Select(x => x.Seen).Concat(categories.Order).Distinct().Take(CategoryRow).ToList();
-		return new Lineup([.. picks.Select(x => new LineupPick(x.Seen.Collection, x.Seen.Slot, Math.Round(x.Score, 4)))],
+		var covered = ShownSet.Covers([.. picks.Select(x => x.Seen.Collection)], data.Titles.TitleOf); // Nixie 1.16
+		return new Lineup([.. picks.Select((x, i) => new LineupPick(covered[i], x.Seen.Slot, Math.Round(x.Score, 4)))],
 			counts.ToDictionary(x => x.Key, x => new LineupSlotCount(x.Value[0], x.Value[1], x.Value[2], x.Value[3], x.Value[4], x.Value[5], x.Value[6])),
 			now)
 		{
-			Categories = [.. row.Select(x => x.Collection)],
+			Categories = ShownSet.Covers([.. row.Select(x => x.Collection)], data.Titles.TitleOf), // Nixie 1.16: no poster twice in the row
 			MoreLike = MoreLikeRow(kept, [.. row, .. clusters.Order], now), // 1.9 (Phase 3, R1); 1.10 (silo, B2; the review's Minor 6): nor what For fans of opens on
 			WeekOrder = [.. categories.Order.Take(CategoryRow).Select(x => x.Collection.Id)], // the review's item 6: kept as chosen
 			Explore = categories.Explore,

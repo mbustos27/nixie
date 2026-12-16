@@ -1,3 +1,4 @@
+using FluentFin.Core.SmartCollections;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Reactive.Disposables.Fluent;
@@ -131,6 +132,7 @@ public partial class HomeViewModel
 			}
 		}
 
+		var seen = new ShownSet(); // Nixie 1.16: a title is in one of Silo's rows, the first in the profile's order
 		for (var i = 0; i < wanted.Count; i++)
 		{
 			var at = SiloRows.ToList().FindIndex(x => x.Kind == wanted[i]);
@@ -144,7 +146,16 @@ public partial class HomeViewModel
 				SiloRows.Move(at, i);
 			}
 
-			var shown = _siloShelves[wanted[i]].Take(SiloRowLength).ToList();
+			var items = _siloShelves[wanted[i]];
+			var first = seen.Take([.. items.Select(x => x.Id).OfType<Guid>()], SiloRowLength, least: 1).ToHashSet(); // the server's own row: any card left shows it
+			var shown = items.Where(x => x.Id is not { } id || first.Contains(id)).Take(SiloRowLength).ToList();
+			if (shown.Count == 0)
+			{
+				SiloRows.RemoveAt(i);
+				wanted.RemoveAt(i--);
+				continue;
+			}
+
 			if (!KeepCards(row.Items, shown))
 			{
 				row.Items = [.. shown.Select(BaseItemViewModel.FromDto)];
@@ -226,6 +237,7 @@ public partial class HomeViewModel
 		}
 
 		PlaceSiloRows(kinds);
+		LeaveSilosTitles(); // Nixie 1.16
 		// 1.14 (D1 with silo2): Silo's Recently added row gone since: New films and New shows are read again once this load's reads are in
 		_newInShownAgain |= siloRecentBefore && !SilosRecentlyAddedShown;
 		ApplySiloHides();

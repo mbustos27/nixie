@@ -404,11 +404,24 @@ public sealed class SiloUsedMoreTests : IDisposable
 	}
 
 	[Fact]
+	public async Task Home_ATitleInTwoOfSilosRows_IsShownInTheFirstOnly()
+	{
+		using var rig = new HomeRig();
+		var (heat, ronin, tin) = (Movie("movie-tmdb-949", "Heat"), Movie("movie-tmdb-8195", "Ronin"), Movie("movie-tmdb-1", "Tin Cup"));
+		rig.Row(SiloShelfKind.Popular, heat, ronin);
+		rig.Row(SiloShelfKind.WatchTonight, heat, tin);
+		var home = await rig.Home();
+
+		var shown = home.SiloRows.SelectMany(x => x.Items).Select(x => x.Dto.Name).ToList();
+		Assert.Equal(["Heat", "Ronin", "Tin Cup"], shown.Order());
+	}
+
+	[Fact]
 	public async Task Home_ATitleMarkedNotInterested_LeavesSilosRowsAtOnce_AndAnEmptyRowGoes()
 	{
 		using var rig = new HomeRig();
 		var (heat, ronin) = (Movie("movie-tmdb-949", "Heat"), Movie("movie-tmdb-8195", "Ronin"));
-		rig.Row(SiloShelfKind.Popular, heat, ronin);
+		rig.Row(SiloShelfKind.Popular, ronin); // 1.16: a title is in one row, so the two share none
 		rig.Row(SiloShelfKind.WatchTonight, heat);
 		var home = await rig.Home();
 		Assert.Equal(2, home.SiloRows.Count);

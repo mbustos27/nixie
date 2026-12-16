@@ -713,9 +713,12 @@ public partial class HomeViewModel
 	{
 		var picked = PickNixieRows(made.Home, made.All, rowsOff, kindsOff, CollectionLineup.HomeRows(localSettings), taken: SiloRows.Count); // 1.14 (D1 with silo2): Silo's rows join Home's budget
 		// 1.8: every row's cards asked at once (they were asked one row after another)
-		var answers = await Task.WhenAll(picked.Select(async collection =>
+		// Nixie 1.16: a title is in one row of Home: Silo's rows have theirs, then these rows in their order
+		var shown = SiloShown();
+		var cards = picked.Select(x => (Collection: x, First: shown.Take(x.ItemIds, NixieRowLength, x.HasOwnOrder))).Where(x => x.First.Count > 0).ToList();
+		var answers = await Task.WhenAll(cards.Select(async row =>
 		{
-			var first = collection.ItemIds.Take(NixieRowLength).ToList();
+			var (collection, first) = row;
 			// the server's records (fresh watch state); the index's own when it doesn't answer
 			var items = await JellyfinClient.GetItemsByIds(first) ?? Saved(snapshot, first);
 			return items.Count > 0 ? new NixieHomeRowViewModel(collection) { Items = [.. items.Select(BaseItemViewModel.FromDto)] } : null;
@@ -760,6 +763,34 @@ public partial class HomeViewModel
 
 		PlaceNixieRows(); // 1.13 (D1)
 		return rows.Count;
+	}
+
+	// Nixie 1.16: what Silo's rows on Home show
+	private ShownSet SiloShown()
+	{
+		var shown = new ShownSet();
+		shown.Add(SiloRows.SelectMany(x => x.Items).Select(x => x.Dto.Id).OfType<Guid>());
+		return shown;
+	}
+
+	// Nixie 1.16: Silo's rows read after these were made: their titles leave the rows under them (not a franchise's, in its order)
+	private void LeaveSilosTitles()
+	{
+		var silos = SiloRows.SelectMany(x => x.Items).Select(x => x.Dto.Id).OfType<Guid>().ToHashSet();
+		foreach (var row in NixieRows.Where(x => !x.Collection.HasOwnOrder && x.Items.Any(i => i.Dto.Id is { } id && silos.Contains(id))).ToList())
+		{
+			var left = row.Items.Select(x => x.Dto).Where(x => x.Id is not { } id || !silos.Contains(id)).ToList();
+			if (left.Count >= ShownSet.LeastCards)
+			{
+				row.Take(row.Collection, left);
+			}
+			else
+			{
+				NixieRows.Remove(row);
+			}
+		}
+
+		PlaceNixieRows();
 	}
 
 	// 1.8 (P1-1): the local date the Nixie rows shown were made for (null: none made yet this visit)
