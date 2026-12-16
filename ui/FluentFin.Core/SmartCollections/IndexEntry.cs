@@ -223,7 +223,9 @@ public sealed record IndexEntry
 }
 
 /// <summary>A show's played episodes, from the played-episodes pass: how many, and when the last one was played.</summary>
-public sealed record SeriesPlays(int Played, DateTimeOffset LastPlayed);
+public sealed record SeriesPlays(int Played, DateTimeOffset LastPlayed,
+	// Nixie 1.16: the episodes played again (their play counts past the first): what the user goes back to. Saved when any
+	[property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] int Replays = 0);
 
 /// <summary>A library the index read.</summary>
 public sealed record IndexLibrary(Guid Id, string Name, IndexKind Kind);

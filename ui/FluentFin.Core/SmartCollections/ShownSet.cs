@@ -33,9 +33,10 @@ public sealed class ShownSet
 	/// The collections with covers that don't repeat: each cover takes its first four posters no earlier cover has, and keeps its
 	/// own where fewer than four are left.
 	/// </summary>
-	public static List<SmartCollection> Covers(IReadOnlyList<SmartCollection> row, Func<Guid, IndexEntry?> titleOf)
+	/// <param name="taken">Titles the screen shows already (the Collections page's pick and rows): no cover takes them.</param>
+	public static List<SmartCollection> Covers(IReadOnlyList<SmartCollection> row, Func<Guid, IndexEntry?> titleOf, IReadOnlySet<Guid>? taken = null)
 	{
-		var used = new HashSet<Guid>();
+		var used = new HashSet<Guid>(taken ?? (IReadOnlySet<Guid>)new HashSet<Guid>());
 		return [.. row.Select(collection =>
 		{
 			var cover = collection.ItemIds.Select(titleOf).OfType<IndexEntry>().Where(x => x.PrimaryTag is not null && !used.Contains(x.Id)).DistinctBy(x => x.Id).Take(4).ToList();

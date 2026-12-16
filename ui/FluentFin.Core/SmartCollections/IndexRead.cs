@@ -535,7 +535,7 @@ internal sealed class IndexRead(IJellyfinClient client, TimeProvider time, ILogg
 		{
 			if (counted[show] is { } count)
 			{
-				plays[shows[show].Key] = new SeriesPlays(count, shows[show].Value);
+				plays[shows[show].Key] = new SeriesPlays(count, shows[show].Value, plays.GetValueOrDefault(shows[show].Key)?.Replays ?? 0);
 				changed++;
 			}
 		}
@@ -744,7 +744,8 @@ internal sealed class IndexRead(IJellyfinClient client, TimeProvider time, ILogg
 		foreach (var show in episodes.Where(x => x.SeriesId is not null).GroupBy(x => x.SeriesId!.Value))
 		{
 			var last = show.Select(x => x.UserData?.LastPlayedDate).Where(x => x is not null).DefaultIfEmpty(null).Max();
-			plays[show.Key] = new SeriesPlays(show.Count(), last ?? DateTimeOffset.MinValue);
+			plays[show.Key] = new SeriesPlays(show.Count(), last ?? DateTimeOffset.MinValue,
+				show.Sum(x => Math.Max(0, (x.UserData?.PlayCount ?? 0) - 1))); // 1.16: watched again
 		}
 
 		return plays;

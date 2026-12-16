@@ -135,6 +135,7 @@ public sealed partial class CollectionsPage : Page
 	// and how far down the page was
 	private static readonly Dictionary<string, (WeakReference<CollectionTile>? Tile, double Offset)> LeftAt = [];
 	private (WeakReference<CollectionTile>? Tile, double Offset)? _returnTo;
+	private static (string Row, int Index)? _leftCard;
 
 	private static string PlaceKey(object? parameter) => parameter switch
 	{
@@ -156,6 +157,9 @@ public sealed partial class CollectionsPage : Page
 		}
 
 		LeftAt[PlaceKey(ViewModel.Place)] = (tile is null ? null : new WeakReference<CollectionTile>(tile), PageScroller.VerticalOffset);
+		// 1.16: a card of the rows above the collections, left by the keyboard
+		_leftCard = tile is null && ShelfRow.LastUsed is { Tag: string key } shelf && shelf.LastItem is BaseItemViewModel item
+			&& ViewModel.TitleRows.FirstOrDefault(x => x.Key == key) is { } titles ? (key, Math.Max(0, titles.Items.IndexOf(item))) : null;
 		base.OnNavigatingFrom(e);
 	}
 
@@ -175,6 +179,12 @@ public sealed partial class CollectionsPage : Page
 		PageScroller.ScrollTo(0, place.Offset, new ScrollingScrollOptions(ScrollingAnimationMode.Disabled));
 		if (place.Tile?.TryGetTarget(out var tile) != true)
 		{
+			if (_leftCard is { } card && TitleRowsView.Items.OfType<CollectionsTitleRow>().FirstOrDefault(x => x.Key == card.Row) is { } titles
+				&& TitleRowsView.ContainerFromItem(titles) is FrameworkElement holder)
+			{
+				return FindShelf(holder)?.FocusIndex(card.Index, FocusState.Programmatic) == true;
+			}
+
 			return FocusSection(); // (no tile was focused, or the page was made anew: its section's first tile, as on arrival)
 		}
 
@@ -410,6 +420,37 @@ public sealed partial class CollectionsPage : Page
 		ReadingPanel.Visibility = state == ReadingLineState.Gone ? Visibility.Collapsed : Visibility.Visible;
 	}
 
+	// 1.16: Tonight's pick
+	public static BitmapImage? PickArt(BaseItemDto? dto) => BaseItemDtoConverters.GetImage(dto, ImageType.Primary, 264);
+
+	public static BitmapImage? Backdrop(BaseItemDto? dto) => dto?.BackdropImageTags is { Count: > 0 } ? BaseItemDtoConverters.GetImage(dto, ImageType.Backdrop, 700) : null;
+
+	public static Visibility ShownIf(object? value) => value is null or false ? Visibility.Collapsed : Visibility.Visible;
+
+	// 1.16: Down from the pick's buttons goes into the first row of titles (the page's scroll view took it and only scrolled)
+	private void PickButtons_KeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+	{
+		if (e.Key is not (Windows.System.VirtualKey.Down or Windows.System.VirtualKey.GamepadDPadDown or Windows.System.VirtualKey.GamepadLeftThumbstickDown)
+			|| XamlRoot?.Content is not UIElement root || e.OriginalSource is not FrameworkElement from || ViewModel.TitleRows.FirstOrDefault() is not { } first
+			|| TitleRowsView.ContainerFromItem(first) is not FrameworkElement holder || FindShelf(holder) is not { } shelf)
+		{
+			return;
+		}
+
+		var x = from.TransformToVisual(root).TransformPoint(new Windows.Foundation.Point(from.ActualWidth / 2, 0)).X;
+		e.Handled = shelf.FocusNearest(x, root);
+	}
+
+	private void PickPlay_Click(object sender, RoutedEventArgs e) => ViewModel.PlayPick();
+
+	private void PickDetails_Click(object sender, RoutedEventArgs e) => ViewModel.OpenPick();
+
+	private async void PickAnother_Click(object sender, RoutedEventArgs e)
+	{
+		ArrivalFocus.UserActed();
+		await ViewModel.Another();
+	}
+
 	public static BitmapImage? SetArt(BaseItemDto? set) => BaseItemDtoConverters.GetImage(set, ImageType.Primary, 252);
 
 	public static Visibility ShownUnless(bool value) => value ? Visibility.Collapsed : Visibility.Visible;
@@ -423,6 +464,12 @@ public sealed partial class CollectionsPage : Page
 		if (ViewModel.IsSeeAll)
 		{
 			return GridRepeater.TryGetElement(0) is Control first && first.Focus(FocusState.Programmatic);
+		}
+
+		// 1.16: arriving at the whole page, the keyboard is on Tonight's pick
+		if (ViewModel.Place.Section == CollectionsSection.All && ViewModel.Pick is not null)
+		{
+			return PickPlayButton.Focus(FocusState.Programmatic);
 		}
 
 		if (ViewModel.FocusRow is not { } row || RowsView.ContainerFromItem(row) is not FrameworkElement container)
