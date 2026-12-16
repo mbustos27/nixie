@@ -1570,6 +1570,20 @@ public static class CollectionLineup
 		List<IndexEntry>? reordered = TurnsDaily(candidate.Slot) ? Turned(titles, Seed(LineupRefresh.Daily, now))
 			: RanksByQuality(candidate.Slot) ? [.. Best.Of(titles.Where(x => !x.Played), data.Quality), .. titles.Where(x => x.Played)]
 			: null;
+		// Nixie 1.16: old titles don't fill a row, but in a classics row and the ordered ones (awards, a franchise)
+		if (candidate.Slot is not (LineupSlot.Canon or LineupSlot.NextIn or LineupSlot.Unfinished) && !Recency.IsClassicsRow(collection.Title))
+		{
+			var today = DateOnly.FromDateTime(now.Date);
+			var from = reordered ?? titles;
+			bool Old(IndexEntry x) => Recency.IsOld(QualityScore.ReleaseOf(x), today);
+			List<IndexEntry> capped = [.. Recency.CapOld(from.Where(x => !x.Played).ToList(), Old), .. Recency.CapOld(from.Where(x => x.Played).ToList(), Old)];
+			// only a list the cap changed is rewritten: a row's own order stands otherwise
+			if (!capped.SequenceEqual(from.Where(x => !x.Played).Concat(from.Where(x => x.Played))))
+			{
+				reordered = capped;
+			}
+		}
+
 		if (reordered is not null && titles.Count > 1)
 		{
 			titles = reordered;

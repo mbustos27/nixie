@@ -4,7 +4,7 @@ namespace FluentFin.Core.SmartCollections.Builders;
 
 /// <summary>
 /// 1.7 keyless: the awards, from Wikidata's lists (Settings &gt; Look up lists online): each award's winners (or nominees)
-/// the library has, matched on this PC by TMDb and IMDb ids, oldest first (the order means something: position chips).
+/// the library has, matched on this PC by TMDb and IMDb ids, newest first (1.16; the order means something: position chips).
 /// Nothing without Wikidata's lists.
 /// </summary>
 public sealed class AwardBuilder : ISmartCollectionBuilder
@@ -23,7 +23,8 @@ public sealed class AwardBuilder : ISmartCollectionBuilder
 			var matcher = context.Matcher; // 1.7.3 (P0-2b): matched to the titles, copies collapsed
 			foreach (var award in awards)
 			{
-				var titles = matcher.MatchAll(award.Items.Select(x => x.Ref));
+				// Nixie 1.16: newest first (the list is oldest first)
+				var titles = matcher.MatchAll(award.Items.Select(x => x.Ref)).OrderByDescending(x => QualityScore.ReleaseOf(x) ?? DateOnly.MinValue).ToList();
 				if (titles.Count >= Least)
 				{
 					// 1.8 (P1-4): the reason line names who gives the award and counts the titles here; the page keeps the

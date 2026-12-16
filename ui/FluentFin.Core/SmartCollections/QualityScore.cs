@@ -61,11 +61,14 @@ public sealed class QualityScore
 	private readonly bool _plain;
 	private readonly (DateOnly After, DateOnly Until)? _new; // 1.9: the days a new title came out in (after, up to)
 
+	private readonly DateOnly? _today; // Nixie 1.16: recency
+
 	private QualityScore(CanonicalTitles titles, IReadOnlySet<Guid> listed, bool plain, DateTimeOffset? now)
 	{
 		_titles = titles;
 		_listed = listed;
 		_plain = plain;
+		_today = now is { } at ? DateOnly.FromDateTime(at.Date) : null; // Nixie 1.16
 		_new = now is { } day && DateOnly.FromDateTime(day.Date) is var today && today.Year is > 1 and < 9999 ? (today.AddMonths(-NewMonths), today.AddMonths(NewMonths)) : null;
 		// 1.9 (the review's Major 2): each kind's usual gap between the critics' value (read as 0 to 10) and the community's rating,
 		// over its titles that have both: only a title's own departure from it is folded in
@@ -101,7 +104,8 @@ public sealed class QualityScore
 		}
 
 		var k = Confidence(title);
-		return ((k * r) + (M * MeanOf(title.Kind))) / (k + M);
+		var q = ((k * r) + (M * MeanOf(title.Kind))) / (k + M);
+		return _today is { } today ? q * Recency.Weight(ReleaseOf(title), today) : q; // Nixie 1.16
 	}
 
 	// 1.9 (the owner's library, fix 9)
