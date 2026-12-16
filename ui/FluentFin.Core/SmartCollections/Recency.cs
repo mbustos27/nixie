@@ -6,7 +6,7 @@ namespace FluentFin.Core.SmartCollections;
 /// Nixie 1.16: newer titles rank a little higher, and old ones don't fill a row. Pure (dates in, order out), so Nixie for TV
 /// ports it as it is.
 /// <list type="bullet">
-/// <item>Weight: <c>floor + (1 − floor)·2^(−age/8)</c>, age in years: 1 for a title of today, 0.9 at 8 years, never under 0.8.</item>
+/// <item>Weight: <c>floor + (1 − floor)·2^(−age/8)</c>, age in years: 1 for a title of today, 0.9 at 8 years, never under 0.8. It weighs what a title has above its kind's mean.</item>
 /// <item>Cap: of the first n titles of a row, at most ⌈30 %·n⌉ are more than 25 years old, while newer ones are left.</item>
 /// </list>
 /// </summary>
@@ -20,7 +20,7 @@ public static partial class Recency
 
 	public const double OldShare = 0.3;
 
-	/// <summary>What a score is multiplied by; 1 for a title with no date (missing data isn't a decision) or not out yet.</summary>
+	/// <summary>What a score's part above the mean is multiplied by; 1 for a title with no date (missing data isn't a decision) or not out yet.</summary>
 	public static double Weight(DateOnly? released, DateOnly today) =>
 		released is not { } day ? 1
 		: Floor + ((1 - Floor) * Math.Pow(2, -Math.Max(0, today.DayNumber - day.DayNumber) / 365.25 / HalfLifeYears));

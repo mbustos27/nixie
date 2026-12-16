@@ -104,8 +104,30 @@ public sealed class QualityScore
 		}
 
 		var k = Confidence(title);
-		var q = ((k * r) + (M * MeanOf(title.Kind))) / (k + M);
-		return _today is { } today ? q * Recency.Weight(ReleaseOf(title), today) : q; // Nixie 1.16
+		return ((k * r) + (M * MeanOf(title.Kind))) / (k + M);
+	}
+
+	/// <summary>
+	/// Nixie 1.16: what a list is ordered by: <see cref="Of"/>, with what a title has above its kind's mean weighed by its age
+	/// (<see cref="Recency.Weight"/>), so an old title never falls below an average one. A title of
+	/// the last 12 months (<see cref="IsNew"/>) gets no lift from its age (1.9: its rating is from few voters). The gates that ask how good a title is
+	/// (a Spotlight's notability) keep <see cref="Of"/>.
+	/// </summary>
+	public double? Ranking(IndexEntry title)
+	{
+		if (Of(title) is not { } q)
+		{
+			return null;
+		}
+
+		var mean = MeanOf(title.Kind);
+		if (_today is not { } today || q <= mean)
+		{
+			return q;
+		}
+
+		var weight = IsNew(title) ? Recency.Floor : Recency.Weight(ReleaseOf(title), today);
+		return mean + ((q - mean) * weight);
 	}
 
 	// 1.9 (the owner's library, fix 9)

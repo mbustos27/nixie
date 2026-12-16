@@ -351,7 +351,7 @@ internal static class Best
 	}
 
 	public static IEnumerable<IndexEntry> Of(IEnumerable<IndexEntry> titles, QualityScore quality) =>
-		titles.Select(x => (Entry: x, Q: quality.Of(x)))
+		titles.Select(x => (Entry: x, Q: quality.Ranking(x))) // Nixie 1.16: recency
 			.OrderBy(x => x.Q is null)
 			.ThenByDescending(x => x.Q ?? 0)
 			.ThenByDescending(x => x.Entry.Rating ?? 0)
