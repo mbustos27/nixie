@@ -404,6 +404,19 @@ public sealed partial class CollectionsPage : Page
 		{
 			ShowReadingLine();
 		}
+
+		// 1.16: the pick came after the page's arrival focus took the section's first tile (the pick waits for a whole index, a first
+		// read's pages are later than the tiles): while the user has not moved, the keyboard goes to Play, as when it was there first
+		if (e.PropertyName is nameof(CollectionsViewModel.Pick) && ViewModel.Pick is not null && _returnTo is null && _focused && IsLoaded)
+		{
+			UiDispatch.Enqueue(DispatcherQueue, "the Collections page's arrival focus on Tonight's pick", () =>
+			{
+				if (ViewModel.Place.Section == CollectionsSection.All && !ViewModel.IsSeeAll)
+				{
+					ArrivalFocus.TryTake(this, "Tonight's pick", () => PickPlayButton.Focus(FocusState.Programmatic));
+				}
+			});
+		}
 	}
 
 	private void ShowReadingLine()

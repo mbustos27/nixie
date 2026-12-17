@@ -1,0 +1,149 @@
+# The basics gate (Nixie 1.16, Collections' Tonight's pick): the pick's Play, Details and Another, and how fast the page and the pick
+# come, on the fake server's silo-native profile only (never a real server). A -Then script of run-offscreen.ps1, after
+# 2-silo111-add.ps1's sign-in (-Before); the manifest (tools\gate\manifest\tonight116.psd1) runs it with a real-sized library
+# (FAKESERVER_BIG_LIBRARY=25000, about 25,000 titles) so the timings are the design rules' 1 to 3 at scale.
+#   1. Collections opens: Tonight's pick shows (Play, Details, Another), the keyboard on Play, and its rows of unwatched titles;
+#      the pick and its rows come in a stated time, from the index
+#   2. Another (keyboard, Tab to it, Enter): the pick changes, no read of the library (only the one title's own item)
+#   3. Details (keyboard): the pick's item page opens; Back returns to Collections, the pick as it was
+#   4. Play (keyboard): the player page opens and the backend starts native playback of THAT title; Back leaves, to Collections
+#   5. Play (mouse): the same, once more
+# Dot-sourced by drive.ps1: every name here starts with t116 / T116-. ASCII only.
+. (Join-Path $PSScriptRoot 'silo111-common.ps1')
+$t116Id = if ($env:GATE_ID) { $env:GATE_ID } else { 'tonight116' }
+$t116A = [System.Windows.Automation.AutomationElement]
+
+function T116-Check([string]$What, [bool]$Ok, [string]$Detail = '') { Check "${t116Id}: $What" $Ok $Detail }
+function T116-Focus {
+    $cond = New-Object System.Windows.Automation.PropertyCondition($t116A::HasKeyboardFocusProperty, $true)
+    $el = @([OffscreenUi]::Where($script:hwnd, $script:ui.Id, $cond)) | Where-Object { $_.Cached.ControlType -ne [System.Windows.Automation.ControlType]::Window } | Select-Object -First 1
+    if ($el) { $el.Cached.Name } else { '' }
+}
+function T116-Button([string]$Prefix) { [OffscreenUi]::FindButtonLike($script:hwnd, $script:ui.Id, $Prefix, '') }
+function T116-PlayName { $b = T116-Button 'Play '; if ($b) { "$($b.Cached.Name)" } else { '' } }
+function T116-Log([string]$Pattern) {
+    @(Get-ChildItem (Join-Path $DataDir 'Logs') -Filter 'log*.txt' -ErrorAction SilentlyContinue | ForEach-Object {
+            Get-Content -LiteralPath $_.FullName -Encoding utf8 -ErrorAction SilentlyContinue | Where-Object { $_ -match $Pattern }
+        })
+}
+# the ms a log line gives ("... made in 123 ms", "... rows in 123 ms"), the last one
+function T116-Ms([string]$Pattern) { $l = @(T116-Log $Pattern) | Select-Object -Last 1; if ("$l" -match ' in (\d+) ms') { [int]$Matches[1] } else { -1 } }
+# the content ids the native API was asked an item for since the mark
+function T116-ItemsAsked($Mark) { @(S111-Requests 'native-item' $Mark | ForEach-Object { ($_.path -split '/')[-1] }) }
+# the dev build's pointer hook (HarnessPointer.cs; run-offscreen sets NIXIE_HARNESS_POINTER=1): a click at a screen point
+if (-not ('T116Pointer' -as [type])) {
+    Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class T116Pointer {
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern uint RegisterWindowMessage(string name);
+  public static bool Send(IntPtr main, int kind, int x, int y) {
+    return PostMessage(main, RegisterWindowMessage("NixieHarnessPointer"), (IntPtr)kind, (IntPtr)(long)((uint)(x & 0xFFFF) | ((uint)(y & 0xFFFF) << 16)));
+  }
+}
+"@
+}
+# the fake has had no request for $Seconds (the index's background reading at a first start has finished): what is asked after is the key's
+function T116-Quiet([double]$Seconds = 2.5, [double]$Max = 60) {
+    $end = (Get-Date).AddSeconds($Max); $n = -1; $since = Get-Date
+    while ((Get-Date) -lt $end) {
+        $now = (Get-Item -LiteralPath (Join-Path $Out 'server\requests.jsonl')).Length
+        if ($now -ne $n) { $n = $now; $since = Get-Date } elseif (((Get-Date) - $since).TotalSeconds -ge $Seconds) { return $true }
+        Start-Sleep -Milliseconds 300
+    }
+    $false
+}
+function T116-Leave {
+    Key 0xA6
+    $back = Wait-Until { if (T116-Button 'Play ') { $true } } -Seconds 20 -PollMs 200
+    Start-Sleep -Milliseconds 800
+    [bool]$back
+}
+# Play pressed one way or the other: the player page opens and a native start for the pick's title reaches the backend's report
+function T116-PlayCase([string]$How, [string]$PickId, [scriptblock]$Press) {
+    $at = Get-Epoch
+    & $Press
+    $gone = Wait-Until { if (-not (T116-Button 'Play ')) { $true } } -Seconds 30 -PollMs 200
+    $start = Wait-Until { S111-Reports 'NativeStart' $at | Select-Object -First 1 } -Seconds 40 -PollMs 300
+    $lit = Wait-Until { $v = [OffscreenUi]::RegionLit($script:hwnd, $script:ui.Id, 0.3, 0.3, 0.7, 0.7); if ($v -gt 20) { $v } } -Seconds 60 -PollMs 150
+    T116-Check "Play ($How) opens the player page" ([bool]$gone -and [bool]$lit) "pick page gone: $([bool]$gone); video $lit% not black"
+    $same = $start -and $PickId -and ("$($start.content_id)" -eq $PickId)
+    T116-Check "Play ($How) starts native playback of that title (the backend's start names the pick's item)" ([bool]$same) $(if ($start) { "started $($start.content_id), pick $PickId" } else { "no start; pick $PickId" })
+    Shot "tonight116-play-$How"
+    T116-Check "Play ($How): Back leaves the player for Collections, the pick still there" (T116-Leave)
+}
+
+# ---- 1. the page -------------------------------------------------------------------------------------------------------------------
+$t116T0 = Get-Date
+Open-Nav 'Collections'
+$t116Title = Wait-Ui -Id 'TitleText' -Name 'Collections' -OffscreenToo -Seconds 30
+$t116TitleMs = [int]((Get-Date) - $t116T0).TotalMilliseconds
+$t116Name = Wait-Until { $n = T116-PlayName; if ($n -match '^Play \S') { $n } } -Seconds 90 -PollMs 100
+$t116Play = [bool]$t116Name
+$t116PickMs = [int]((Get-Date) - $t116T0).TotalMilliseconds
+[void](Wait-Until { if ((T116-Focus) -eq $t116Name) { $true } } -Seconds 4 -PollMs 100)
+$t116Details = T116-Button 'Details for '
+$t116Another = T116-Button 'Another pick'
+T116-Check "Collections shows Tonight's pick: Play, Details for, Another pick" ([bool]$t116Play -and [bool]$t116Details -and [bool]$t116Another) "Play: '$t116Name'"
+T116-Check 'the keyboard arrives on Play' ((T116-Focus) -eq $t116Name) "focus: '$(T116-Focus)'"
+$t116Rows = @(@("Movies you haven't watched", 'Shows to start', 'Added lately, not watched yet') | Where-Object { Find-Ui -Name $_ -Type 'List' -OffscreenToo })
+T116-Check 'rows of unwatched titles stand above the tiles (at least two of the three)' ($t116Rows.Count -ge 2) ($t116Rows -join '; ')
+Shot 'tonight116-page'
+
+# the speed at scale (design rules 1 to 3): the numbers are in the detail; the bounds are loose (a busy PC), a regression is seconds
+$t116Made = T116-Ms "Collections: Tonight's pick and \d+ rows made in"
+$t116Shown = T116-Ms 'Collections: \d+ rows in \d+ ms'
+T116-Check 'the page title shows within 6 s of the click, the pick within 10 s (a real-sized library)' ($t116TitleMs -lt 6000 -and $t116PickMs -lt 10000) "title $t116TitleMs ms, pick $t116PickMs ms after the click; rows built in $t116Shown ms; library $env:FAKESERVER_BIG_LIBRARY"
+T116-Check 'the pick and its rows are made in under 2 s, off the UI thread, from the saved index' ($t116Made -ge 0 -and $t116Made -lt 2000) "$t116Made ms"
+
+# ---- 2. Another (keyboard) ---------------------------------------------------------------------------------------------------------
+$t116Settled = T116-Quiet
+$t116Mark1 = Get-Mark
+$t116KeyAt = Get-Date
+Key 0x09; Start-Sleep -Milliseconds 250; Key 0x09; Start-Sleep -Milliseconds 250
+$onAnother = (T116-Focus) -eq 'Another pick'
+$t116EnterAt = Get-Date
+$t116EnterEpoch = Get-Epoch
+Key 0x0D
+$t116Changed = Wait-Until { $n = T116-PlayName; if ($n -and $n -ne $t116Name) { $n } } -Seconds 15 -PollMs 50
+$t116AnotherMs = [int]((Get-Date) - $t116EnterAt).TotalMilliseconds
+T116-Check 'Tab, Tab reaches Another pick; Enter changes the pick, within 1.5 s' ($onAnother -and [bool]$t116Changed -and $t116AnotherMs -lt 1500) "'$t116Name' -> '$t116Changed' in $t116AnotherMs ms after Enter"
+Start-Sleep -Milliseconds 1500
+$t116Name = $t116Changed
+$t116Reads = @(Get-Requests $t116Mark1 | Where-Object { $_.t -ge $t116EnterEpoch -and $_.t -le $t116EnterEpoch + 1.0 } | Where-Object { $_.route -like 'native-catalog*' -or $_.route -like 'native-browse*' -or $_.route -like 'native-search*' })
+T116-Check 'Another reads no library: no catalog, browse or search request in the second after the key' ($t116Reads.Count -eq 0) "$($t116Reads.Count) request(s) ($(($t116Reads | ForEach-Object { $_.route }) -join ', ')); items asked: $(T116-ItemsAsked $t116Mark1)"
+T116-Check 'the keyboard stays on Another pick' ((T116-Focus) -eq 'Another pick') "focus: '$(T116-Focus)'"
+$t116Pick = (T116-ItemsAsked $t116Mark1 | Select-Object -Last 1)
+T116-Check 'the new pick''s own item was asked for (its id for the Play checks)' ([bool]$t116Pick) "$t116Pick"
+Shot 'tonight116-another'
+
+# ---- 3. Details (keyboard) ---------------------------------------------------------------------------------------------------------
+Key 0x25; Start-Sleep -Milliseconds 300   # Left: Another to Details
+$t116Plain = $t116Name -replace '^Play ', ''
+$onDetails = (T116-Focus) -eq "Details for $t116Plain"
+Key 0x0D
+$t116Page = Wait-ItemPage $t116Plain 30
+T116-Check 'Left from Another reaches Details; Enter opens the pick''s item page' ($onDetails -and [bool]$t116Page) "on Details: $onDetails"
+Shot 'tonight116-details'
+Key 0xA6
+$t116Back = Wait-Until { if (T116-Button 'Play ') { $true } } -Seconds 20 -PollMs 200
+Start-Sleep -Milliseconds 800
+$t116Now = Wait-Until { $n = T116-PlayName; if ($n -match '^Play \S') { $n } } -Seconds 5 -PollMs 150
+T116-Check 'Back from Details returns to Collections with the same pick' ([bool]$t116Back -and $t116Now -eq $t116Name) "now '$t116Now', was '$t116Name'"
+
+# ---- 4. Play, mouse ----------------------------------------------------------------------------------------------------------------
+T116-PlayCase 'mouse' $t116Pick {
+    $r = [OffscreenUi]::RectOf((T116-Button 'Play '))
+    $x = [int]($r.X + $r.Width / 2); $y = [int]($r.Y + $r.Height / 2)
+    Say "mouse: Play at $x,$y (button $($r.Width) x $($r.Height))"
+    [void][T116Pointer]::Send($script:hwnd, 1, $x, $y)
+}
+
+# ---- 5. Play, keyboard (second: a click first on the page as it was left, then the keys) --------------------------------------------------------------------------------------------------------------
+T116-PlayCase 'keyboard' $t116Pick {
+    [void][OffscreenUi]::SetFocus((T116-Button 'Play ')); Start-Sleep -Milliseconds 400
+    Key 0x0D
+}
+
+Test-SiloZeroCompat -Case 'tonight116'

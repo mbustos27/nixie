@@ -1022,7 +1022,9 @@ public partial class CollectionsViewModel(IJellyfinClient jellyfinClient, Global
 		{
 			try
 			{
+				var pickStarted = _time.GetTimestamp();
 				tonight = await Task.Run(() => Tonight.Make(snapshot, SmartCollectionCatalog.Now(_time)));
+				_log.LogInformation("Collections: Tonight's pick and {Rows} rows made in {Ms} ms", tonight.Rows.Count, (long)_time.GetElapsedTime(pickStarted).TotalMilliseconds);
 				var shown = tonight.Rows.SelectMany(x => x.Titles).Select(x => x.Id).ToHashSet();
 				if (tonight.Picks.Count > 0)
 				{
