@@ -4,7 +4,7 @@ using Jellyfin.Sdk.Generated.Models;
 namespace FluentFin.Core.Services;
 
 /// <summary>
-/// Nixie 1.16: the pictures of cards <see cref="SiloClient.GetItemsByIds"/> left without an address (it reads 12 inline, as a page waits
+/// Nixie 1.15.1: the pictures of cards <see cref="SiloClient.GetItemsByIds"/> left without an address (it reads 12 inline, as a page waits
 /// for them): read behind the row, through the same Home session (its hour's budget, its pauses and back-off), so the row can draw them.
 /// </summary>
 public interface ISiloCardPictures

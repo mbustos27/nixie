@@ -567,7 +567,7 @@ public sealed partial class SiloClient : ISiloCardPictures
 	}
 
 	/// <summary>
-	/// Nixie 1.16 (<see cref="ISiloCardPictures"/>): the cards <see cref="GetItemsByIds"/> left past its <see cref="SiloIndexReads.CardDetailsPerAsk"/>
+	/// Nixie 1.15.1 (<see cref="ISiloCardPictures"/>): the cards <see cref="GetItemsByIds"/> left past its <see cref="SiloIndexReads.CardDetailsPerAsk"/>
 	/// (a poster tag, no address known now), each by its own page, a few at a time through the Home session: its budget, its pauses and its
 	/// hour's cap stop them (the rest stay as they are). The ids whose page was read (their pictures are noted by its mapper).
 	/// </summary>
