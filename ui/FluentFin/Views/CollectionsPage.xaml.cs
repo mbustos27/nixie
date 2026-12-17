@@ -413,7 +413,7 @@ public sealed partial class CollectionsPage : Page
 			{
 				if (ViewModel.Place.Section == CollectionsSection.All && !ViewModel.IsSeeAll)
 				{
-					ArrivalFocus.TryTake(this, "Tonight's pick", () => PickPlayButton.Focus(FocusState.Programmatic));
+					ArrivalFocus.TryTake(this, "Tonight's pick", FocusPick);
 				}
 			});
 		}
@@ -471,6 +471,25 @@ public sealed partial class CollectionsPage : Page
 	/// <summary>A section's kicker in capitals ("MADE BY NIXIE"); Narrator reads it as written, a level-2 heading.</summary>
 	public static string Kicker(string text) => text.ToUpperInvariant();
 
+	/// <summary>
+	/// 1.16: Play takes the keyboard on arrival, and the page stays at its top: focusing a button brings it into view, which
+	/// scrolled the page about 20 px (the "Collections" heading cut under the top bar). Only the arrival's focus does this: the
+	/// user has not moved, so the page is where it opened.
+	/// </summary>
+	private bool FocusPick()
+	{
+		var taken = PickPlayButton.Focus(FocusState.Programmatic);
+		if (taken)
+		{
+			var top = new ScrollingScrollOptions(ScrollingAnimationMode.Disabled);
+			PageScroller.ScrollTo(0, 0, top);
+			// (the bring-into-view lands after the focus: once more when the layout has settled)
+			UiDispatch.Enqueue(DispatcherQueue, "the Collections page back to its top", () => PageScroller.ScrollTo(0, 0, top), Microsoft.UI.Dispatching.DispatcherQueuePriority.Low);
+		}
+
+		return taken;
+	}
+
 	// the section the page was opened at: its row brought into view and its first tile focused (See all: the grid's first)
 	private bool FocusSection()
 	{
@@ -482,7 +501,7 @@ public sealed partial class CollectionsPage : Page
 		// 1.16: arriving at the whole page, the keyboard is on Tonight's pick
 		if (ViewModel.Place.Section == CollectionsSection.All && ViewModel.Pick is not null)
 		{
-			return PickPlayButton.Focus(FocusState.Programmatic);
+			return FocusPick();
 		}
 
 		if (ViewModel.FocusRow is not { } row || RowsView.ContainerFromItem(row) is not FrameworkElement container)
