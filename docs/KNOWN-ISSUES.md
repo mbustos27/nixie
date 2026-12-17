@@ -5,6 +5,12 @@ The final pre-commit reviews found nothing of medium severity or above left open
 below is low severity, an accepted cost of the contract, or not verified yet. Each entry
 says where it lives so it can be picked up later. Entries marked "fixed" say what is left.
 
+## Nixie 1.15.1: Home fixes (wip/home-fix-1.15.1)
+
+- **Watch tonight repeated shows and held the hero's.** Silo sends several episodes of one show; each drew the show's poster. Now one card per show (the first, in Silo's order), and the shows the hero, Up next and Continue watching hold leave the row (kept if one card is left). Tests: SiloUsedMoreTests (2), HomeTitlesTests. Gate: home-repeats-silo.
+- **A Made by Nixie row could be mostly blank tiles.** Titles with no poster filled it. Now titles with a poster lead (a franchise or an award keeps its order); one without follows only to reach 3 cards. Tests: HomeTitlesTests.
+- **Cards past the first 12 of a row could stay blank on Silo.** The ask reads 12 picture addresses inline; the rest are read behind the row (same session budget, pauses and cap) and each card is made again in place. Tests: SiloIndexReadsTests (2). Left: not seen on screen (the fake keeps the addresses across a restart).
+
 ## Nixie 1.14.5: left open
 
 - **Big libraries at 190,000 titles.** While the library loads, the window still holds now and then, up to about 2 s

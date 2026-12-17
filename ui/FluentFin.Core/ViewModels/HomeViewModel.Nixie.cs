@@ -713,9 +713,11 @@ public partial class HomeViewModel
 	{
 		var picked = PickNixieRows(made.Home, made.All, rowsOff, kindsOff, CollectionLineup.HomeRows(localSettings), taken: SiloRows.Count); // 1.14 (D1 with silo2): Silo's rows join Home's budget
 		// 1.8: every row's cards asked at once (they were asked one row after another)
+		// Nixie 1.15.1: a row takes the titles with a poster first (a franchise or an award keeps its order); one without follows only to fill out a row
+		var bare = snapshot.Entries.Where(x => x.PrimaryTag is null).Select(x => x.Id).ToHashSet();
 		var answers = await Task.WhenAll(picked.Select(async collection =>
 		{
-			var first = collection.ItemIds.Take(NixieRowLength).ToList();
+			var first = HomeTitles.Row(collection.ItemIds, NixieRowLength, collection.HasOwnOrder, id => !bare.Contains(id));
 			// the server's records (fresh watch state); the index's own when it doesn't answer
 			var items = await JellyfinClient.GetItemsByIds(first) ?? Saved(snapshot, first);
 			return items.Count > 0 ? new NixieHomeRowViewModel(collection) { Items = [.. items.Select(BaseItemViewModel.FromDto)] } : null;
@@ -764,7 +766,7 @@ public partial class HomeViewModel
 	}
 
 	/// <summary>
-	/// Nixie 1.16: on Silo, the cards of Made by Nixie rows whose picture's address wasn't known (the ask reads 12 a row inline, the page
+	/// Nixie 1.15.1: on Silo, the cards of Made by Nixie rows whose picture's address wasn't known (the ask reads 12 a row inline, the page
 	/// waits for them) have it read behind the rows, through Silo's session (its budget, pauses and back-off); each such card is then made
 	/// again where it stands, so a tile goes from blank to its poster and nothing moves (rule 7). Stops when Home is left or the session
 	/// changes; a failure leaves the tiles as they are. Never throws.
@@ -808,34 +810,6 @@ public partial class HomeViewModel
 	}
 
 	private CancellationTokenSource? _picturesLeft;
-
-	// Nixie 1.16: what Silo's rows on Home show
-	private ShownSet SiloShown()
-	{
-		var shown = new ShownSet();
-		shown.Add(SiloRows.SelectMany(x => x.Items).SelectMany(x => ShownSet.Claims(x.Dto))); // a title and its show: an episode there leaves the show's card here
-		return shown;
-	}
-
-	// Nixie 1.16: Silo's rows read after these were made: their titles leave the rows under them (not a franchise's, in its order)
-	private void LeaveSilosTitles()
-	{
-		var silos = SiloRows.SelectMany(x => x.Items).SelectMany(x => ShownSet.Claims(x.Dto)).ToHashSet();
-		foreach (var row in NixieRows.Where(x => !x.Collection.HasOwnOrder && x.Items.Any(i => i.Dto.Id is { } id && silos.Contains(id))).ToList())
-		{
-			var left = row.Items.Select(x => x.Dto).Where(x => x.Id is not { } id || !silos.Contains(id)).ToList();
-			if (left.Count >= ShownSet.LeastCards)
-			{
-				row.Take(row.Collection, left);
-			}
-			else
-			{
-				NixieRows.Remove(row);
-			}
-		}
-
-		PlaceNixieRows();
-	}
 
 	// 1.8 (P1-1): the local date the Nixie rows shown were made for (null: none made yet this visit)
 	private DateTime? _nixieDate;

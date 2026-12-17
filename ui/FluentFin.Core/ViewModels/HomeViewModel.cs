@@ -90,6 +90,8 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		{
 			Hero = slides;
 		}
+
+		PlaceSiloRowsAgain(); // Nixie 1.15.1: Watch tonight leaves the shows the hero, Up next and Continue watching hold
 	}
 
 	private sealed class HeroSlideComparer : IEqualityComparer<HeroSlide>

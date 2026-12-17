@@ -1,3 +1,4 @@
+using FluentFin.Core.SmartCollections;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Reactive.Disposables.Fluent;
@@ -122,6 +123,8 @@ public partial class HomeViewModel
 	// the rows shown, in this order, each with its read's first cards (a row with none isn't shown); cards kept where nothing changed
 	private void PlaceSiloRows(IReadOnlyList<SiloShelfKind> order)
 	{
+		_siloOrder = order;
+		var top = TitlesOnTop();
 		var wanted = order.Where(x => _siloShelves.TryGetValue(x, out var items) && items.Count > 0).ToList();
 		for (var i = SiloRows.Count - 1; i >= 0; i--)
 		{
@@ -144,11 +147,37 @@ public partial class HomeViewModel
 				SiloRows.Move(at, i);
 			}
 
-			var shown = _siloShelves[wanted[i]].Take(SiloRowLength).ToList();
+			// Nixie 1.15.1: a show is one card (a later episode of it is the same title), and Watch tonight leaves the shows the hero, Up next and
+			// Continue watching already have
+			var shown = _siloShelves[wanted[i]].Where(x => wanted[i] != SiloShelfKind.WatchTonight || HomeTitles.TitleKey(x) is not { } on || !top.Contains(on))
+				.DistinctBy(HomeTitles.TitleKey).Take(SiloRowLength).ToList();
+			if (shown.Count == 0)
+			{
+				SiloRows.RemoveAt(i);
+				wanted.RemoveAt(i--);
+				continue;
+			}
+
 			if (!KeepCards(row.Items, shown))
 			{
 				row.Items = [.. shown.Select(BaseItemViewModel.FromDto)];
 			}
+		}
+	}
+
+	// the order Silo's rows were last placed in (a hero or Up next that changes since places them again)
+	private IReadOnlyList<SiloShelfKind> _siloOrder = [];
+
+	// Nixie 1.15.1: the shows at the top of Home: the hero's, Up next's and Continue watching's
+	private HashSet<Guid> TitlesOnTop() =>
+		[.. Hero.Select(x => x.Dto).Concat(NextUpItems.Select(x => x.Dto)).Concat(ContinueItems.Select(x => x.Dto)).Select(HomeTitles.TitleKey).OfType<Guid>()];
+
+	// Nixie 1.15.1: the hero, Up next or Continue watching changed: Watch tonight leaves (or takes back) the shows they hold
+	private void PlaceSiloRowsAgain()
+	{
+		if (_siloOrder.Count > 0 && _siloShelves.ContainsKey(SiloShelfKind.WatchTonight))
+		{
+			PlaceSiloRows(_siloOrder);
 		}
 	}
 
