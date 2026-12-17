@@ -356,6 +356,48 @@ public sealed class SiloIndexReadsTests
 	}
 
 	[Fact]
+	public async Task CardsPast12_HaveTheirPicturesRead_AfterwardsBehindTheRow_ThroughTheSameSession()
+	{
+		var silo = new FakeSilo().WithFilms(20);
+		var client = await Client(silo);
+		var index = await IndexOf(client, 20);
+		client.BeginCatalog(silo.Get, SiloBudget.ForClient(client), new SiloIds(Path.Combine(Path.GetTempPath(), "nixie-s3-ids-" + Guid.NewGuid().ToString("N")), "test"), usePictures: false);
+		using var art = ServerImages.SiloForTests(client.Artwork!); // a new session: no address known
+		client.IndexLookup = ids => ids.Where(index.ContainsKey).ToDictionary(x => x, x => index[x]);
+		var ids = index.Keys.ToList();
+
+		var cards = await client.GetItemsByIds(ids); // the row's ask: 12 pictures inline
+		Assert.Equal(12, silo.DetailRequests);
+		bool Known(Guid id) => client.Artwork!.Find(id, "Primary", SiloArtwork.TagOf(silo.PosterOf(ids.IndexOf(id))), 0) is not null;
+		Assert.Equal(12, ids.Count(Known));
+
+		var read = await client.ReadPicturesAsync(cards!);
+
+		Assert.Equal(20, silo.DetailRequests); // the other 8, each its own page
+		Assert.Equal(8, read.Count);
+		Assert.Equal(20, ids.Count(Known));
+		Assert.Empty(await client.ReadPicturesAsync(cards!)); // all known: nothing asked
+		Assert.Equal(20, silo.DetailRequests);
+	}
+
+	[Fact]
+	public async Task CardPictures_AreNotAskedOnceHomeIsLeft()
+	{
+		var silo = new FakeSilo().WithFilms(5);
+		var client = await Client(silo);
+		var index = await IndexOf(client, 5);
+		client.BeginCatalog(silo.Get, SiloBudget.ForClient(client), new SiloIds(Path.Combine(Path.GetTempPath(), "nixie-s3-ids-" + Guid.NewGuid().ToString("N")), "test"), usePictures: false);
+		using var art = ServerImages.SiloForTests(client.Artwork!);
+		var cards = index.Values.Select(x => x.ToDto()).ToList();
+		using var left = new CancellationTokenSource();
+		left.Cancel();
+
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.ReadPicturesAsync(cards, left.Token));
+
+		Assert.Equal(0, silo.DetailRequests);
+	}
+
+	[Fact]
 	public async Task Cards_CarryTheMarksOfNow_AFilmJustFinishedIsPlayed_OneUnderWayHasItsPlace()
 	{
 		var silo = new FakeSilo().WithFilms(5);
