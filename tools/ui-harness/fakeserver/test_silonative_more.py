@@ -38,6 +38,20 @@ class ShelfTests(Native):
             self.problem(self.get("/api/v2/recommendations/%s?limit=%d" % (path, most + 1), self.tok), 422, "validation_failed")
             self.problem(self.get("/api/v2/recommendations/%s?Limit=5" % path, self.tok), 422, "validation_failed")
 
+    def test_wt_episodes_sends_several_episodes_of_a_show_and_posterless_drops_the_poster(self):
+        os.environ["FAKESERVER_WT_EPISODES"] = "1"
+        os.environ["FAKESERVER_POSTERLESS"] = "100"
+        try:
+            body = self.get("/api/v2/recommendations/watch-tonight?limit=20", self.tok)[1]
+            eps = [c for c in body["items"] if c["type"] == "episode"]
+            self.assertGreaterEqual(len(eps), 4)
+            self.assertGreater(len(eps), len({c["series_id"] for c in eps}))   # several episodes of one show
+            shows = [c for c in self.get("/api/v2/recommendations/popular?limit=5", self.tok)[1]["items"]]
+            self.assertTrue(all("poster_url" not in c for c in shows))
+        finally:
+            os.environ.pop("FAKESERVER_WT_EPISODES")
+            os.environ.pop("FAKESERVER_POSTERLESS")
+
     def test_recently_added_is_newest_first_and_a_mark_leaves_every_row(self):
         body = self.get("/api/v2/recommendations/recently-added?limit=10", self.tok)[1]
         added = [c["added_at"] for c in body["items"]]
