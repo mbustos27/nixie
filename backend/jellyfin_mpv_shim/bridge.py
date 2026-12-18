@@ -3198,6 +3198,12 @@ class Bridge:
                         "Id": item}
                        for n, item in enumerate(ids)]
             media.replace_queue(entries, index)
+            # Nixie 1.15.1: mpv holds a finished file open only while the
+            # queue has a next item (keep-open, set at the start from
+            # has_next). The start came with the item alone, so keep-open
+            # went out off; without this, that item's end unloads the file,
+            # no eof-reached comes, and nothing moves on to the next episode.
+            pm.upd_player_hide()
         log.info("The rest of the queue is in: %d item(s), the item playing "
                  "at %d.", len(ids), index)
         self.poke()
