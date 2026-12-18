@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.15.1
+
+A fix release: Home reads cleaner, Nixie idles on far less memory, and the next episode follows on.
+
+- **Watch tonight shows each show once.** Silo sends several episodes of a show; Home now draws one card per show and
+  leaves out the shows the top banner, Up next and Continue watching already hold.
+- **Made by Nixie rows lead with posters.** Titles with a picture come first, so a row is no longer mostly blank tiles.
+- **Cards past the first 12 of a row get their pictures on Silo.** The rest are read behind the row, so no tile stays blank.
+- **Nixie idles on much less memory.** With a 25,000-title library, Nixie now idles at about 233 MB instead of 451 MB.
+  It gives back memory the app no longer needs, ends the idle player 90 seconds after a play, and starts the Python
+  backend when you first open an item page. The next Play after the pause still starts in about half a second.
+- **The next episode follows on when one ends.** The rest of a queue turns keep-open on, so an episode's end moves on
+  to the next one.
+
+**Verified:** Core tests 8,983 passed (29 skipped, the opt-in live ones); UI tests 2,624 passed; backend bridge modules
+633 passed; the e2e close and crash harness all PASS. The basics gate runs on the release package.
+
 ## 1.15.0
 
 See where you're seeking, a "Still watching?" question, and easier problem reports.
