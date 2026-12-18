@@ -217,6 +217,7 @@ public sealed class MpvPlaybackService
 		await SendSkipOptionsAsync(generation, skipOptions, cancellationToken);
 		await SendAutoPlayAsync(generation, autoPlay, cancellationToken);
 		await SendQualityDefaultsAsync(generation, cancellationToken); // 1.6 player
+		await SendMemoryBudgetAsync(generation, cancellationToken); // Nixie 1.16 (memory limiter)
 		_logger.LogInformation("Playing {Count} item(s) with mpv from index {Index} ({ItemId}) at {Position}, mediaSource={MediaSource}, audio={Audio}, subtitle={Subtitle}",
 			request.ItemIds.Count, request.StartIndex, request.StartItemId, TimeSpan.FromTicks(request.StartPositionTicks), request.MediaSourceId, request.AudioStreamIndex, request.SubtitleStreamIndex);
 		var timeline = TimelineOf(generation);
@@ -354,6 +355,30 @@ public sealed class MpvPlaybackService
 		catch (BridgeException ex)
 		{
 			_logger.LogWarning("Could not tell the mpv backend whether to play the next item by itself: {Message}", ex.Message);
+		}
+	}
+
+	/// <summary>
+	/// Nixie 1.16 (memory limiter): <c>set_memory_budget</c>'s args (<see cref="MemoryBudget.Command"/>), sent before every play so
+	/// the backend scales mpv's cache to it. Null sends nothing (the backend keeps its own cache sizes).
+	/// </summary>
+	public JsonObject? MemoryBudgetCommand { get; set; }
+
+	private async Task SendMemoryBudgetAsync(long generation, CancellationToken cancellationToken)
+	{
+		if (MemoryBudgetCommand?.DeepClone() is not JsonObject args)
+		{
+			return;
+		}
+
+		try
+		{
+			await SendIfCurrentAsync(generation, Bridge.Commands.SetMemoryBudget, args, cancellationToken: cancellationToken);
+		}
+		catch (BridgeException ex)
+		{
+			// an older backend (unknown_cmd) plays with mpv's own cache sizes
+			_logger.LogWarning("Could not tell the mpv backend the memory budget: {Message}", ex.Message);
 		}
 	}
 

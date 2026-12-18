@@ -3412,6 +3412,7 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
                 log.debug("could not apply the aspect override",
                           exc_info=True)
         self._apply_render_presets()
+        self._apply_memory_cap(video)  # Nixie 1.16 (memory limiter)
         # How long mpv holds a still. BEFORE play(), not after the load
         # succeeds: this is what mpv reports as the file's `duration`, so
         # the duration wait below and the HUD's scrub bar both depend on it
@@ -4049,6 +4050,38 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
                 self._apply_render_preset(key)
             except Exception:
                 log.debug("could not apply the %s setting", key, exc_info=True)
+
+    def _apply_memory_cap(self, video):
+        """Nixie 1.16 (memory limiter): the demuxer cache scaled to the
+        memory budget the UI set (`memory_budget`), per item. The user's own
+        ``network_buffer`` preset and a budget of none leave mpv's values
+        alone; a budget that was set and is now none puts back what mpv had
+        before we wrote (the snapshot is taken at the first write)."""
+        from . import memory_budget
+
+        try:
+            props = {}
+            if getattr(settings, "network_buffer", "default") == "default":
+                bitrate = (getattr(video, "media_source", None) or {}).get("Bitrate")
+                props = memory_budget.cache_props(memory_budget.BUDGET.mb, bitrate)
+            written = getattr(self, "_memory_cap_pristine", None)
+            if props:
+                if written is None:
+                    written = self._memory_cap_pristine = {
+                        prop: getattr(self._player, prop.replace("-", "_"))
+                        for prop in ("demuxer-max-bytes", "demuxer-max-back-bytes")}
+                for prop, value in props.items():
+                    setattr(self._player, prop.replace("-", "_"), value)
+                log.info("[memory] demuxer cache %d MB ahead, %d MB behind",
+                         props["demuxer-max-bytes"] >> 20,
+                         props["demuxer-max-back-bytes"] >> 20)
+            elif written:
+                for prop, value in written.items():
+                    setattr(self._player, prop.replace("-", "_"), value)
+                self._memory_cap_pristine = None
+        except Exception:
+            log.debug("could not apply the memory budget to mpv's cache",
+                      exc_info=True)
 
     def _apply_interpolation(self):
         """Motion interpolation, by its own name. See

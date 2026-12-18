@@ -1,0 +1,25 @@
+<!--
+    Nixie 1.16 (memory limiter): Settings' "Memory limit" card (Core.Settings.MemoryLimitSettings): Auto by default, a soft budget
+    Nixie tidies up to and scales the player's cache to. The line under the header says what the limit is on this PC and what Nixie holds.
+-->
+<UserControl
+    x:Class="FluentFin.Controls.MemoryLimitSettingsPanel"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:ctk="using:CommunityToolkit.WinUI.Controls"
+    xmlns:settings="using:FluentFin.Core.Settings"
+    xmlns:ui="using:CommunityToolkit.WinUI">
+    <ctk:SettingsCard
+        x:Name="MemoryLimitCard"
+        Description="{x:Bind Memory.Detail, Mode=OneWay}"
+        Header="Memory limit"
+        HeaderIcon="{ui:FontIcon Glyph=&#xEEA1;}">
+        <ComboBox
+            x:Name="MemoryLimitBox"
+            MinWidth="180"
+            AutomationProperties.Name="Memory limit"
+            DisplayMemberPath="Name"
+            ItemsSource="{x:Bind Choices}"
+            SelectedItem="{x:Bind Memory.Selected, Mode=TwoWay}" />
+    </ctk:SettingsCard>
+</UserControl>

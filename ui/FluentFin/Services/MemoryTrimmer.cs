@@ -16,6 +16,10 @@ namespace FluentFin.Services;
 /// pages the next click needs stay in RAM.</item>
 /// <item>Never while a player page is open (a pause in a play's frames), and never twice within <see cref="SpacingSeconds"/> s.</item>
 /// </list>
+/// <para>Nixie 1.16 (memory limiter): and the soft budget (<see cref="MemoryBudget"/>, Settings' "Memory limit"). Each tick also reads
+/// the private working set; over the budget (or Windows' own low-memory signal) it trims whatever the idle rules above say, except
+/// while a player page is open. A trim that leaves the process still over the budget doubles the wait for the next one (up to
+/// <see cref="BudgetMaxSeconds"/>), so what cannot be collected (libmpv, the shell) is not collected every half minute.</para>
 /// Costs nothing between runs: one timer tick every <see cref="TickSeconds"/> s that reads a few numbers.
 /// </summary>
 internal static class MemoryTrimmer
@@ -26,6 +30,7 @@ internal static class MemoryTrimmer
 	public const int EveryMinutes = 10;
 	public const int SpacingSeconds = 30;
 	public const int TickSeconds = 15;
+	public const int BudgetMaxSeconds = 600;
 
 	// NIXIE_TRIM_IDLE_SECONDS: the harness's private desktop has no input of its own, but Windows' last-input time is the PC's
 	private static readonly int IdleNeeded = int.TryParse(Environment.GetEnvironmentVariable("NIXIE_TRIM_IDLE_SECONDS"), out var set) && set >= 0 ? set : IdleSeconds;
@@ -35,8 +40,11 @@ internal static class MemoryTrimmer
 	private static bool s_started;
 	private static DateTime s_last = DateTime.MinValue;
 	private static DateTime s_firstAllowed;
+	private static Func<int?> s_budgetMb = () => null;
+	private static int s_budgetSpacing = SpacingSeconds;
+	private static DateTime s_budgetLast = DateTime.MinValue;
 
-	public static void Start(DispatcherQueue queue, PlayerChrome chrome, ILogger? log)
+	public static void Start(DispatcherQueue queue, PlayerChrome chrome, ILogger? log, Func<int?>? budgetMb = null)
 	{
 		if (s_started || Environment.GetEnvironmentVariable("NIXIE_NO_TRIM") == "1") // the switch is for before-and-after measurements
 		{
@@ -44,6 +52,7 @@ internal static class MemoryTrimmer
 		}
 
 		s_started = true;
+		s_budgetMb = budgetMb ?? s_budgetMb;
 		log?.LogInformation("[memory] watching: trims when minimised or idle {Idle} s", IdleNeeded);
 		s_firstAllowed = DateTime.UtcNow.AddSeconds(SettledSeconds);
 		var gate = PauseGate.App;
@@ -70,12 +79,45 @@ internal static class MemoryTrimmer
 		tick.Tick += (_, _) =>
 		{
 			var now = DateTime.UtcNow;
+			if (!App.IsClosing)
+			{
+				TrimForBudget(chrome, log, now);
+			}
+
 			if (!App.IsClosing && now >= s_firstAllowed && now - s_last >= TimeSpan.FromMinutes(EveryMinutes) && IdleFor() >= TimeSpan.FromSeconds(IdleNeeded))
 			{
 				TrimIf(chrome, log, "idle", workingSet: false);
 			}
 		};
 		tick.Start();
+	}
+
+	/// <summary>Nixie 1.16 (memory limiter): the budget's own trim (<see cref="MemoryBudget.Decide"/>), on the tick.</summary>
+	private static void TrimForBudget(PlayerChrome chrome, ILogger? log, DateTime now)
+	{
+		var budget = s_budgetMb();
+		var low = ProcessMemory.SystemLow();
+		if ((budget is null && !low) || now - s_budgetLast < TimeSpan.FromSeconds(s_budgetSpacing))
+		{
+			return;
+		}
+
+		var used = ProcessMemory.PrivateWorkingSetBytes();
+		var action = MemoryBudget.Decide(used, budget, chrome.IsPlayerOpen, low);
+		if (action == TrimAction.None)
+		{
+			s_budgetSpacing = SpacingSeconds;
+			return;
+		}
+
+		s_budgetLast = now;
+		s_last = now;
+		var result = MemoryTrim.Run(workingSet: action == TrimAction.CollectAndEmpty);
+		var after = ProcessMemory.PrivateWorkingSetBytes();
+		var stillOver = budget is { } mb && after > ((long)mb << 20);
+		s_budgetSpacing = MemoryBudget.NextSpacing(s_budgetSpacing, stillOver, SpacingSeconds, BudgetMaxSeconds);
+		log?.LogInformation("[memory] trimmed (budget {Budget} MB, system low {Low}): private {Before} -> {After} MB; {Result}; next in {Next} s",
+			budget, low, used >> 20, after >> 20, result, s_budgetSpacing);
 	}
 
 	private static void TrimIf(PlayerChrome chrome, ILogger? log, string why, bool workingSet)

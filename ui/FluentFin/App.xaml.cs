@@ -544,7 +544,7 @@ public partial class App : Application
 			Services.SessionEndWatch.Start(MainWindow, () => CloseReportsOnce.RunAsync(), GetService<ILogger<App>>(),
 				closeApp: () => MainWindow.DispatcherQueue.TryEnqueue(CloseForSessionEnd));
 			Services.BackgroundPauseWatch.Start(MainWindow, GetService<ILogger<App>>()); // 1.9 (stream text, rule 5): standby, display off, minimised
-			Services.MemoryTrimmer.Start(MainWindow.DispatcherQueue, GetService<PlayerChrome>(), GetService<ILogger<App>>()); // 1.16 (optimization, stage 0): memory back when nobody is there
+			Services.MemoryTrimmer.Start(MainWindow.DispatcherQueue, GetService<PlayerChrome>(), GetService<ILogger<App>>(), () => MemoryBudget.Current(GetService<ISettings>().MemoryLimit)); // 1.16 (optimization, stage 0): memory back when nobody is there
 
 			// a hung mpv window would freeze our input too (the queues of the two processes are attached)
 			GetService<MpvVideoHost>().Unresponsive += reason => GetService<IMpvBackend>().Kill(reason);
