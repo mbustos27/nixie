@@ -38,7 +38,17 @@ public partial class ShellViewModel : ObservableObject, INavigationAware
 		IsBackEnabled = NavigationService.CanGoBack;
 		var selectedItem = NavigationViewService.GetSelectedItem(e.SourcePageType);
 		Selected = selectedItem;
+		// Nixie 1.16 (optimization, memory): the mpv backend starts when the first item page is shown, not at Home
+		if (IsItemPage(e.SourcePageType))
+		{
+			_mpvPrewarm.ItemPageOpened();
+		}
 	}
+
+	/// <summary>The pages that show one title (movie, series, season, episode): Play is one click from them.</summary>
+	internal static bool IsItemPage(Type? page) => page?.Name is { } name && name.EndsWith("Page", StringComparison.Ordinal)
+		&& (name.EndsWith("MoviePage", StringComparison.Ordinal) || name.EndsWith("SeriesPage", StringComparison.Ordinal)
+			|| name.EndsWith("SeasonPage", StringComparison.Ordinal) || name.EndsWith("EpisodePage", StringComparison.Ordinal)); // plain and themed (DriveInMoviePage, ...)
 
 	public Task OnNavigatedTo(object parameter)
 	{
@@ -46,7 +56,8 @@ public partial class ShellViewModel : ObservableObject, INavigationAware
 		PerfLog.Startup(_logger, "shell ready");
 		NavigationService.NavigateTo<HomeViewModel>(parameter);
 		PerfLog.Startup(_logger, "home requested");
-		// fluentfin-mpv (startup-perf): the mpv backend started (and connected, with mpv's controls) in the background, so Play skips that
+		// fluentfin-mpv (startup-perf): the mpv backend is started (and connected, with mpv's controls) in the background once an item page
+		// is shown (Nixie 1.16: ItemPageOpened), so Play skips that; this only arms it
 		_mpvPrewarm.SignedIn();
 		return Task.CompletedTask;
 	}

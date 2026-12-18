@@ -132,6 +132,50 @@ A release costs about 60 to 120 ms against a warm play and is no worse than the 
 
 Home asks for about 88 pictures. Their decoded bitmaps cost 0 to 8 MB, so decode sizes are not worth a fix: `ImageSizes.DecodeWidth` already decodes at the shown size. The rest of Home's 160 to 185 MB is the runtime, WinUI and libmpv's DLLs (stage 3's territory). Nothing changed in the app.
 
+## 3e. Lazy backend (2026-12-18, 1:05 PM; wip/mem-backend-lazy-gc, from wip/optimization-rust)
+
+Release builds of the base (wip/optimization-rust a8124639, "before") and of this change ("after"), off-screen harness, DriveIn, fake Silo
+(`NIXIE_FAKE_PROFILE=silo-native`), trim off (`NIXIE_NO_TRIM=1`), small library, MB private working set.
+
+**Change 1: the Python backend starts when an item page opens.** `MpvPrewarm.SignedIn()` now only arms the pre-warm; the shell
+calls `ItemPageOpened()` for the first movie, series, season or episode page (themed ones too), which starts the backend as before
+(2 s delay, connect with `prewarm`). Home idle carries no backend. A Play with no pre-warm (Play straight from a Home row, or
+after the 90 s idle release, which no longer starts the backend ahead until the next item page) starts and connects it itself.
+
+| Home idle, 60 s after Home | Nixie.exe | Python backend | Total |
+|---|---|---|---|
+| Before, run 1 | 187.4 | 25.6 (+0.6 launcher stub) | 215.0 |
+| Before, run 2 | 184.9 | 25.2 (+0.6) | 211.5 |
+| After, run 1 | 191.2 | none | **191.2** |
+| After, run 2 | 179.6 | none | **179.6** |
+
+Saving: **24 to 32 MB of the total** (about 26 MB being the backend itself); Nixie.exe's own figure moves 5 to 10 MB between
+runs, so only the missing process is solid.
+
+**First Play** (season step, then Play; 3 runs each; ms after Play was pressed): the pre-warm had finished by the time the harness
+pressed Play in all six runs (it takes 350 to 450 ms after the page opens; the harness takes several seconds between), so this is
+the item-page path, not the cold one.
+
+| | Backend running at | Connected at | Playing at |
+|---|---|---|---|
+| Before (3 runs) | 336 / 343 / 349 | 551 / 453 / 460 | 765 / 574 / 579 |
+| After (3 runs) | 326 / 333 / 345 | 433 / 440 / 457 | 555 / 556 / 575 |
+
+No difference beyond run-to-run noise. **The cold Play** (backend never pre-warmed, what a Play from Home now does) is the e2e
+harness's `cold_play`, at the backend level: playing **634 ms** after `PlayAsync` against **164 ms** pre-warmed (WAN profile 758 vs 227):
+**about 470 to 530 ms slower, once**, until the first item page of the session. Not measured through the full UI.
+
+**Tests:** `MpvPrewarmTests` (2 new: `SignedIn_AloneStartsNothing_TheFirstItemPageStartsItOnce`,
+`AnItemPage_BeforeSignIn_OrAfterSignOut_StartsNothing`), `MpvIdleReleaseTests` (updated), `ShellPrewarmTests` (updated, with the page-name rule)
+: 19 pass, with `MemoryStage0Tests` 3 pass, on this branch (cherry-picked from wip/mem-backend-lazy-gc; numbers above were measured on wip/optimization-rust). Revert check: with
+`SignedIn()` also starting the backend, 3 tests fail (`SignedIn_AloneStartsNothing...`, `ShellPrewarmTests...`, `MpvIdleReleaseTests...`). The e2e harness (the real backend, crash and close handling, `tools\ui-harness\e2e`):
+**26 of 26 PASS**, including `cold_play`, `prewarm_*`, `signout_*` and the kill and close scenarios; its driver now calls `ItemPageOpened`
+after `SignedIn` (an older Core without it still works).
+
+**Not verified:** a Play through the full UI with no pre-warm (cold, measured only at the backend level); a real server; the other
+three themes (the change is shared code, the page rule matches the themed page names by suffix and is unit-tested, not driven in
+Cinematic, Editorial and Classic); an installed copy; Silo and Jellyfin Home rows' Play button (no item page): it takes the cold path.
+
 ## 4. The Rust rewrite, scoped (written before the heap dump; read with 3b)
 
 **What the numbers say: rewriting the Python backend in Rust is the smallest memory win (about 20 MB of 230 at idle, about

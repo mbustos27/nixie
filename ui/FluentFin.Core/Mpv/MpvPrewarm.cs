@@ -5,7 +5,7 @@ using Microsoft.Extensions.Logging;
 namespace FluentFin.Core.Mpv;
 
 /// <summary>
-/// fluentfin-mpv (startup-perf): after sign-in, with the mpv player selected, the backend is started and connected in the
+/// fluentfin-mpv (startup-perf): once signed in, when the first item, season or episode page is shown (Nixie 1.16: not at Home), with the mpv player selected, the backend is started and connected in the
 /// background with <c>prewarm</c> (docs/BRIDGE.md §3, §4), so pressing Play skips both (measured on a real server: backend
 /// start ~0.24 s + connect ~0.5 s). With FluentFin's own player controls it is only started: their in-process mpv is made at
 /// the first play, which connects (<see cref="IMpvVideoSurface.CanConnectAhead"/>). Idle, the backend holds no video window of mpv's (no input queues attached to FluentFin's,
@@ -22,6 +22,7 @@ public sealed class MpvPrewarm(IMpvBackend backend, ISettings settings, ILogger<
 	private bool _closed;
 	private bool _watching;
 	private bool _played;
+	private bool _armed;
 	private CancellationTokenSource? _idle;
 
 	/// <summary>
@@ -53,12 +54,36 @@ public sealed class MpvPrewarm(IMpvBackend backend, ISettings settings, ILogger<
 		}
 	}
 
-	/// <summary>FluentFin signed in (its shell is shown): pre-warm the backend as that login, if the mpv player is selected.</summary>
+	/// <summary>
+	/// FluentFin signed in (its shell is shown). Nixie 1.16 (optimization, memory): this only arms the pre-warm. The Python backend
+	/// (about 25 MB at Home) is started when the first item, season or episode page is shown (<see cref="ItemPageOpened"/>), the
+	/// first screen where Play is one click away; Home idle carries no backend. A Play with no pre-warm starts it itself (cold start).
+	/// </summary>
 	public void SignedIn()
 	{
 		Watch();
+		lock (_lock)
+		{
+			_armed = true;
+		}
+	}
+
+	/// <summary>
+	/// An item, season or episode page was shown (the shell reports it): if armed, pre-warm the backend as the signed-in login, if the
+	/// mpv player is selected. Later pages and a backend already started change nothing.
+	/// </summary>
+	public void ItemPageOpened()
+	{
 		try
 		{
+			lock (_lock)
+			{
+				if (!_armed || _closed)
+				{
+					return;
+				}
+			}
+
 			if (settings.MediaPlayer != MediaPlayerType.Mpv)
 			{
 				logger.LogInformation("Not pre-warming the mpv backend: the selected player is {Player}", settings.MediaPlayer);
@@ -73,11 +98,12 @@ public sealed class MpvPrewarm(IMpvBackend backend, ISettings settings, ILogger<
 
 			lock (_lock)
 			{
-				if (_closed)
+				if (_closed || !_armed)
 				{
 					return;
 				}
 
+				_armed = false;
 				_cts?.Cancel();
 				var cts = _cts = new CancellationTokenSource();
 				var previous = _current;
@@ -102,6 +128,7 @@ public sealed class MpvPrewarm(IMpvBackend backend, ISettings settings, ILogger<
 		{
 			_idle?.Cancel();
 			_played = false;
+			_armed = false;
 			_cts?.Cancel();
 			_cts = null;
 			if (!_closed)
@@ -208,7 +235,7 @@ public sealed class MpvPrewarm(IMpvBackend backend, ISettings settings, ILogger<
 
 			logger.LogInformation("[memory] nothing played for {Seconds} s: ending the mpv backend and the mpv inside Nixie; the next Play starts them again", (int)IdleRelease.TotalSeconds);
 			await backend.ShutdownAsync();
-			SignedIn(); // the backend alone again, ahead of the next Play
+			SignedIn(); // armed again: the next item page started ahead the backend for the Play after it
 		}
 		catch (OperationCanceledException)
 		{

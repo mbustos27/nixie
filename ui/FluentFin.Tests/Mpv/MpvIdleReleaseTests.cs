@@ -29,6 +29,7 @@ public sealed class MpvIdleReleaseTests
 		}
 
 		prewarm.SignedIn();
+		prewarm.ItemPageOpened();
 		return prewarm;
 	}
 
@@ -51,10 +52,14 @@ public sealed class MpvIdleReleaseTests
 
 		State("playing");
 		State("idle");
-		await Until(() => _backend.Shutdowns == 1 && _backend.Prewarmed.Count == 2);
+		await Until(() => _backend.Shutdowns == 1);
+		await Task.Delay(300);
 
 		Assert.Equal(1, _backend.Shutdowns);
-		Assert.Equal(2, _backend.Prewarmed.Count); // started ahead again, so the next Play skips the start
+		Assert.Single(_backend.Prewarmed); // not started with Home: the next item page starts it ahead
+		prewarm.ItemPageOpened();
+		await Until(() => _backend.Prewarmed.Count == 2);
+		Assert.Equal(2, _backend.Prewarmed.Count);
 		Assert.Contains(_log.Messages, x => x.Contains("[memory] nothing played", StringComparison.Ordinal));
 	}
 
