@@ -111,6 +111,27 @@ Same harness, Release build, DriveIn, small library, fake Silo server, 100 s aft
   for 88 pictures in both libraries). What would show it: a harness run with the fake server's pictures made 1 pixel, to compare.
   Left for a next pass; no change made.
 
+## 3d. Stage 0c result (2026-12-18, 12:10 PM): the next Play after a release, and what Home's pictures cost
+
+**Next Play after the idle release** (Release build, fake Silo, harness; one sample each, a loaded PC):
+
+| Play | Connected at | Playing at |
+|---|---|---|
+| First play after sign-in (core made fresh) | 418 ms | 600 ms |
+| Warm second and third play (core reused) | 75 to 83 ms | 336 and 399 ms |
+| First play after the 90 s release (core made fresh again) | 389 ms | 459 ms |
+
+A release costs about 60 to 120 ms against a warm play and is no worse than the very first play. The 90 s default stays, with no Settings value.
+
+**The 1-pixel picture test.** `FAKESERVER_TINY_IMAGES=1` makes the fake server answer every picture with a 1 x 1 PNG. Home idle, trim off, 8 s after Home (Nixie.exe private working set, MB; two samples each):
+
+| Theme | Normal pictures | 1 x 1 pictures | Pictures cost |
+|---|---|---|---|
+| Drive-in | 185 / 181 | 184 / 184 | 0 |
+| Cinematic | 160 / 158 | 152 / 153 | about 6 |
+
+Home asks for about 88 pictures. Their decoded bitmaps cost 0 to 8 MB, so decode sizes are not worth a fix: `ImageSizes.DecodeWidth` already decodes at the shown size. The rest of Home's 160 to 185 MB is the runtime, WinUI and libmpv's DLLs (stage 3's territory). Nothing changed in the app.
+
 ## 4. The Rust rewrite, scoped (written before the heap dump; read with 3b)
 
 **What the numbers say: rewriting the Python backend in Rust is the smallest memory win (about 20 MB of 230 at idle, about
