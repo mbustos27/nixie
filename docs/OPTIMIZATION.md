@@ -86,6 +86,31 @@ What stage 0 did (all in this branch, each with a test and a revert check):
 - **Next for memory (stage 0b, no Rust):** measure Home's pictures (decode sizes, how many stay alive off-screen) and libmpv's
   start-up on a signed-in Home; try starting libmpv at the first play instead of at launch.
 
+## 3c. Stage 0b result (2026-12-18, 11:15 AM): after a play, and what each page costs
+
+Same harness, Release build, DriveIn, small library, fake Silo server, 100 s after the last step (Nixie.exe, MB private working set).
+
+| Case | Trim off | Trim on |
+|---|---|---|
+| Home | 178 | about 167 |
+| Home, then one season page | 217 | not measured |
+| A play, then leaving the player (10 s later; the mpv inside Nixie still alive) | 284 | not measured |
+| The same, 90 s later with the idle release (the mpv inside Nixie ended, the backend started ahead again) | 257 | **237** |
+
+- **libmpv is not made at launch.** It is made at the first play (the pre-warm only starts the Python backend, 25 MB). So
+  "start libmpv at first play" was already so; the finding is the other end: it lived until Nixie closed.
+- **The change:** `MpvPrewarm` now ends the backend (and with it the mpv inside Nixie) 90 s after a play ends with nothing playing since
+  and no player page open, then starts the backend ahead again. Saving about **27 MB** after a play (284 to 257), 47 MB with the trim on
+  (against the 284 before). A second play after the release worked (the harness's play checks passed: 15 of 15), the e2e harness
+  (52 scenario lines, no FAIL) and `MpvIdleReleaseTests` (4 tests; with the shutdown removed the first one fails) pass.
+- **Cost:** the next Play after a release makes the mpv core again. The log reads 83 ms from the press to "backend already running";
+  the core's own start was not timed separately (unmeasured).
+- **A page costs about 40 MB** (Home to a season page: 178 to 217). The frame keeps Home whole on purpose (1.7.5, for Back) and drops
+  the others; the 40 MB is the season page's pictures and controls while it is shown. Not changed.
+- **Home's pictures could not be isolated** without a native profiler (the decoded bitmaps are not in the managed heap, and Home asks
+  for 88 pictures in both libraries). What would show it: a harness run with the fake server's pictures made 1 pixel, to compare.
+  Left for a next pass; no change made.
+
 ## 4. The Rust rewrite, scoped (written before the heap dump; read with 3b)
 
 **What the numbers say: rewriting the Python backend in Rust is the smallest memory win (about 20 MB of 230 at idle, about
