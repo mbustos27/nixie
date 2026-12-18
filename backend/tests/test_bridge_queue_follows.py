@@ -190,6 +190,18 @@ class QueueFollowsTest(tb.BridgeCase):
                          "no restart")
         self.assertNotIn(("report_stopped", A), self.runtime.journal)
 
+    def test_the_rest_turns_keep_open_on_so_the_end_of_the_item_is_seen(self):
+        # The 1.15.0 bug: the start (the item alone) sent keep-open off, and
+        # the rest of the queue did not turn it on. mpv then unloaded the
+        # file at its end: no eof-reached, so no next episode.
+        a = self.play()
+        handle = self.pm._player
+        self.assertFalse(handle.keep_open, "the item alone: nothing next")
+        self.assertTrue(self.set_queue([A, B, C], 0))
+        self.run_plays()
+        self.assertTrue(a.parent.has_next)
+        self.assertTrue(handle.keep_open, "a next item now: hold the end")
+
     def test_ids_compare_without_case_or_dashes(self):
         a = self.play(tb.DASHED_N)
         self.assertTrue(self.set_queue([A, tb.DASHED], 1))
