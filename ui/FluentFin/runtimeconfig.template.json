@@ -1,0 +1,6 @@
+﻿{
+  "configProperties": {
+    "System.GC.ConserveMemory": 5,
+    "System.GC.Gen0MaxBudget": 16777216
+  }
+}

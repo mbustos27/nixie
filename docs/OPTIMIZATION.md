@@ -1,6 +1,6 @@
 # Optimization: memory first, and what Rust is for
 
-Measured and written 2026-12-18, 9:40 AM, on wip/optimization-rust (from main a2890f4f). The owner's report: Nixie holds a lot
+Measured and written 2026-12-18, 9:40 AM; stage 0 added 10:35 AM; on wip/optimization-rust (from main a2890f4f). The owner's report: Nixie holds a lot
 of memory at idle. Nothing here is released.
 
 ## 1. How it was measured
@@ -47,7 +47,46 @@ of memory at idle. Nothing here is released.
 5. Handles stay near 3,000 and do not climb; threads fall from about 90 to 60 over two minutes. No leak found in 2 minutes
    (a long soak is not done).
 
-## 4. The Rust rewrite, scoped
+## 3b. Stage 0 result (2026-12-18, 10:35 AM): the cause was the GC heap's committed memory, not the live index
+
+A heap dump (`dotnet-gcdump`) and runtime counters (`dotnet-counters`) corrected section 3's first cause:
+
+- The live managed objects are small: **26 MB** (small library) and **74 MB** (25,000 titles). The saved index's entries are
+  only about 36 MB of that (1.5 KB a title) before interning and 17 MB after.
+- What the runtime kept **committed** was far larger: 64 MB (small) and **227 MB** (25,000 titles), of which the large object
+  heap held 15 and **103 MB**: the load's and save's buffers (the 21 MB saved file as bytes, as text, and copies), left in place
+  until a full compacting collection, plus a gen 0 budget sized from this PC's large cache.
+- So the index is not what costs the memory; **a Rust index would save at most about 50 MB of 450 and is not worth starting.**
+
+What stage 0 did (all in this branch, each with a test and a revert check):
+
+| Change | Where | Effect, 25,000 titles (Nixie.exe, MB) | Effect, small library |
+|---|---|---|---|
+| `System.GC.ConserveMemory=5` and `System.GC.Gen0MaxBudget=16 MB` | `ui/FluentFin/runtimeconfig.template.json` | 451 to 329 (run alone) | 204 to 186 |
+| `MemoryTrim`: one compacting collection with the large object heap compacted, then the working set emptied when in the background | `FluentFin.Core/MemoryTrim.cs`, `Services/MemoryTrimmer.cs` | with the above: 329 to **236** | 186 to **167** |
+| `IndexPool`: titles share "Drama", "PG-13", a director's name and identical genre lists | `SmartCollections/IndexPool.cs`, `IndexEntry.cs` | entries 36 to 17 MB (the heap dump); 451 to 444 on its own | none |
+
+- **When the trim runs:** the window minimised, the display off or standby (4 s later, with the working set emptied); or open
+  with no key or mouse for 60 s, first 45 s after start and then every 10 minutes (the collection only); never while a player
+  page is open; never twice within 30 s. A trim paused the process for 48 to 55 ms in the runs. `NIXIE_NO_TRIM=1` turns it
+  off for a before-and-after measurement; `NIXIE_TRIM_IDLE_SECONDS` sets the idle wait (0 in the harness).
+- **Not done:** mpv's cache cap. The test video's bitrate never fills mpv's default 150 MiB, so a cap can't be measured here, and
+  a smaller one risks stalls on a high-bitrate Silo stream. It needs a real 4K remux on a QA server and an owner's call.
+- **Not done:** `ConcurrentGarbageCollection=false` (a blocking gen 2 pause on the UI thread is a cost; not tried alone) and
+  `TieredPGO=false` (no separate effect measured).
+- **What is left in Nixie.exe:** about 167 MB with a small library, of which the managed heap is about 22 MB and the shell
+  before sign-in is 85 to 99 MB. The other 60 to 70 MB appears after Home is shown. The 88 pictures Home asks for are the likely part
+  (each decoded to its card's width), then libmpv's start-up. Not measured yet: this is stage 0b's first question.
+
+### Stage 1 and 2, decided on this result
+
+- **Stage 1 (the index in Rust): no-go.** The saving is under 50 MB at 25,000 titles and the idle trim already reaches the same.
+- **Stage 2 (the backend in Rust): still about 20 MB** (25 of 230 idle), now about 11% of the idle total instead of 4%. It is
+  worth doing for start-up time and package size (the PyInstaller folder), not for memory first.
+- **Next for memory (stage 0b, no Rust):** measure Home's pictures (decode sizes, how many stay alive off-screen) and libmpv's
+  start-up on a signed-in Home; try starting libmpv at the first play instead of at launch.
+
+## 4. The Rust rewrite, scoped (written before the heap dump; read with 3b)
 
 **What the numbers say: rewriting the Python backend in Rust is the smallest memory win (about 20 MB of 230 at idle, about
 4% with a big library).** The big-memory part is the C# index. Rust earns its keep first there, and it also makes the later
