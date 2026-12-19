@@ -33,5 +33,14 @@ public sealed class ReportFactsWaitTests
 	}
 
 	[Fact]
+	public void SavingTheLog_ReadsAndScrubsOffTheUiThread_OneAtATime_AndTheCardComesBack()
+	{
+		var code = File.ReadAllText(Path.Combine(HomeAndLibraryXamlTests.RepoRoot, "FluentFin/Views/SettingsPage.xaml.cs"));
+		Assert.Contains("await Task.Run(() => ReportLog.Save(", code);
+		Assert.Contains("if (_logSaving)", code);
+		Assert.Contains("SaveReportLogCard.IsEnabled = true;", code);
+	}
+
+	[Fact]
 	public void TheLimitIsUnderTwoSeconds() => Assert.True(ReportFactsWait.Limit < TimeSpan.FromSeconds(2));
 }

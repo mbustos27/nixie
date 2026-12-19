@@ -358,8 +358,18 @@ public sealed partial class SettingsPage : Page
 	}
 
 	// Nixie 1.15 (report): "Save a log for this report": the recent lines, anonymised, in a file; the folder opens with it selected
-	private void OnSaveReportLogClick(object sender, RoutedEventArgs e)
+	// Nixie 1.15.2: the log is read and scrubbed off the UI thread (a day's detailed log is many megabytes), and one save runs at a time
+	private bool _logSaving;
+
+	private async void OnSaveReportLogClick(object sender, RoutedEventArgs e)
 	{
+		if (_logSaving)
+		{
+			return;
+		}
+
+		_logSaving = true;
+		SaveReportLogCard.IsEnabled = false;
 		try
 		{
 			var folders = App.GetService<KnownFolders>();
@@ -367,7 +377,8 @@ public sealed partial class SettingsPage : Page
 			var scrub = new ReportLogScrub(
 				servers.Select(s => ((IEnumerable<string?>)[s.PublicUrl, s.LocalUrl, SessionInfo.BaseUrl], (string?)s.DisplayName)),
 				servers.SelectMany(s => s.Users.Select(u => (string?)u.Username)).Append(Environment.UserName).Append(Environment.MachineName));
-			var path = ReportLog.Save(AppVersion.Current, folders.Logs, Path.Combine(folders.ApplicationData, ReportLog.FolderName), scrub, DateTimeOffset.Now);
+			var version = AppVersion.Current;
+			var path = await Task.Run(() => ReportLog.Save(version, folders.Logs, Path.Combine(folders.ApplicationData, ReportLog.FolderName), scrub, DateTimeOffset.Now));
 			SaveReportLogCard.Description = $"Saved as {Path.GetFileName(path)}. Its folder is open: drag the file into the form's Log lines box.";
 			// the harness's run (a private desktop) opens no Explorer window: the file is what it checks
 			if (Environment.GetEnvironmentVariable(FluentFin.Services.GlassActivity.AlwaysActiveVariable) != "1" || AppVersion.IsReleasePackage)
@@ -379,6 +390,11 @@ public sealed partial class SettingsPage : Page
 		{
 			Serilog.Log.Warning(ex, "Report a problem: the log couldn't be saved");
 			SaveReportLogCard.Description = "Nixie couldn't save the log. Use Report a problem without it, or restart Nixie and try again.";
+		}
+		finally
+		{
+			SaveReportLogCard.IsEnabled = true;
+			_logSaving = false;
 		}
 	}
 
