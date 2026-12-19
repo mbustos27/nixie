@@ -25,4 +25,14 @@ public sealed class CollectionsPageKeysTests
 	[InlineData(VirtualKey.GamepadLeftTrigger)]
 	[InlineData(VirtualKey.Space)]
 	public void AnyOtherKey_IsLeftToTheRowsAndTheTiles(VirtualKey key) => Assert.Null(CollectionsPage.PageKeyPixels(key, 1000));
+
+	// 1.16 (the on-screen check, review m3): Back returns to a title-row card only when the page was left from one; leaving by the
+	// pick's Play or Details (focus outside the rows) used an earlier visit's card, the last shelf used anywhere
+	[Theory]
+	[InlineData(false, true, true)]    // a card of the title rows
+	[InlineData(false, false, false)]  // the pick's buttons, the page's own controls
+	[InlineData(true, false, false)]   // a collection tile
+	[InlineData(true, true, false)]
+	public void BackReturnsToATitleRowCard_OnlyWhenThePageWasLeftFromOne(bool tile, bool inRows, bool expected) =>
+		Assert.Equal(expected, CollectionsPage.LeftFromTitleRow(tile, inRows));
 }
