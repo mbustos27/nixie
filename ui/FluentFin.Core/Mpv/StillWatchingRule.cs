@@ -94,6 +94,9 @@ public sealed class StillWatchingRule(StillWatchingRule.Limits? limits = null)
 		_quietSince = now;
 	}
 
+	/// <summary>How long since the last press (or the first episode played): for the log. Zero when nothing played.</summary>
+	public TimeSpan QuietFor(DateTimeOffset now) => _quietSince is { } since ? now - since : TimeSpan.Zero;
+
 	/// <summary>Whether to ask at this episode's end.</summary>
 	public bool Due(bool enabled, bool isEpisode, DateTimeOffset now) =>
 		enabled && isEpisode && _quietSince is { } since && _episodes > 0 && (_episodes >= _limits.Episodes || now - since >= _limits.Quiet);

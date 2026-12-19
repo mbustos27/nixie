@@ -390,6 +390,25 @@ public sealed class StillWatchingTests
 	}
 
 	[Fact]
+	public async Task The_log_can_tell_asked_from_answered_from_timed_out()
+	{
+		var p = new Player();
+		var log = new List<string>();
+		p.Vm.StillLog = log.Add;
+		p.WatchToTheEndOf(3);
+		p.At(1317.5);
+		Assert.Equal(["asked after 3 episodes, quiet 63 min"], log);
+		p.Wait(12);
+		await p.Vm.ContinueWatching();
+		Assert.Equal("answered Continue after 12 s", log[^1]);
+		p.WatchToTheEndOf(3);
+		p.At(1317.5);
+		p.Wait(31);
+		Assert.Equal("no answer after 30 s", log[^1]);
+		Assert.DoesNotContain(log, l => l.Contains("eeee")); // no ids, titles or addresses
+	}
+
+	[Fact]
 	public void A_Next_that_never_started_anything_does_not_hide_the_episode_that_follows_by_itself()
 	{
 		var p = new Player();
