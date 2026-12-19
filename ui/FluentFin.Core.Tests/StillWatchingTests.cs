@@ -390,6 +390,18 @@ public sealed class StillWatchingTests
 	}
 
 	[Fact]
+	public void A_Next_that_never_started_anything_does_not_hide_the_episode_that_follows_by_itself()
+	{
+		var p = new Player();
+		p.Start(1);
+		p.Start(2);
+		_ = p.Vm.Next(); // refused or failed: no item event follows
+		p.Now += MpvControlsViewModel.UserMoveWindow + TimeSpan.FromSeconds(1);
+		p.Start(3); // the episode after the end of this one, by itself
+		Assert.Equal(3, p.Vm.StillRule.Episodes);
+	}
+
+	[Fact]
 	public void The_item_ending_under_the_question_is_the_answer_Stop_and_a_stop_with_no_page_stops_the_backend()
 	{
 		var p = new Player();

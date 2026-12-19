@@ -24,6 +24,20 @@ public sealed partial class MpvControlsViewModel
 	/// <summary>The viewer pressed Next or Previous on this item (not the player moving on by itself): that episode does not count as "by itself".</summary>
 	private bool _userMoved;
 
+	private DateTimeOffset _userMovedAt;
+
+	/// <summary>
+	/// How long a press of Next or Previous stays "the viewer's own move". A refused or failed Next brings no item event to clear it,
+	/// and the episode that then starts by itself (or from another client) must not be counted as picked.
+	/// </summary>
+	public static readonly TimeSpan UserMoveWindow = TimeSpan.FromSeconds(30);
+
+	private void MarkUserMoved()
+	{
+		_userMoved = true;
+		_userMovedAt = _now();
+	}
+
 	/// <summary>The prompt shows (while the episode plays out, and while it asks).</summary>
 	[ObservableProperty]
 	public partial bool IsStillPromptVisible { get; set; }
@@ -94,7 +108,7 @@ public sealed partial class MpvControlsViewModel
 			return;
 		}
 
-		var byItself = !_userMoved;
+		var byItself = !(_userMoved && _now() - _userMovedAt < UserMoveWindow);
 		_userMoved = false;
 		_askedAt = null;
 		IsStillPromptVisible = false;
