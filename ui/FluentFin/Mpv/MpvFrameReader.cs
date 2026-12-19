@@ -134,7 +134,10 @@ internal sealed unsafe partial class MpvFrameReader(ILogger logger, Func<FrameSo
 	public Task<byte[]?> GrabAsync(string streamAddress, long positionTicks, CancellationToken cancel) =>
 		Task.Run(() => Grab(streamAddress, positionTicks, cancel), cancel);
 
-	public void Release()
+	public void Release() => Release(wait: false);
+
+	/// <summary>Lets the core go. <paramref name="wait"/>: only at the end of the app (Dispose); a pause, an item change or a page leave must not wait on mpv's network teardown (up to 3 s on the UI thread).</summary>
+	private void Release(bool wait)
 	{
 		nint ctx;
 		lock (_state)
@@ -150,7 +153,7 @@ internal sealed unsafe partial class MpvFrameReader(ILogger logger, Func<FrameSo
 			_loaded = null;
 		}
 
-		Destroy(ctx);
+		Destroy(ctx, wait);
 	}
 
 	public void Dispose()
@@ -160,7 +163,7 @@ internal sealed unsafe partial class MpvFrameReader(ILogger logger, Func<FrameSo
 			_disposed = true;
 		}
 
-		Release();
+		Release(wait: true);
 		try
 		{
 			if (Directory.Exists(_dir))
@@ -275,7 +278,7 @@ internal sealed unsafe partial class MpvFrameReader(ILogger logger, Func<FrameSo
 			_one.Release();
 			if (toDestroy != 0)
 			{
-				Destroy(toDestroy);
+				Destroy(toDestroy, wait: false);
 			}
 		}
 	}
@@ -363,11 +366,17 @@ internal sealed unsafe partial class MpvFrameReader(ILogger logger, Func<FrameSo
 		return 0;
 	}
 
-	private static void Destroy(nint ctx)
+	private static void Destroy(nint ctx, bool wait) => EndCore(() => Libmpv.mpv_terminate_destroy(ctx), wait);
+
+	/// <summary>Runs the core's teardown on its own thread; waits (up to 3 s) only when asked.</summary>
+	internal static void EndCore(Action end, bool wait)
 	{
-		var done = new Thread(() => Libmpv.mpv_terminate_destroy(ctx)) { IsBackground = true, Name = "mpv frame reader end" };
+		var done = new Thread(() => end()) { IsBackground = true, Name = "mpv frame reader end" };
 		done.Start();
-		done.Join(TimeSpan.FromSeconds(3));
+		if (wait)
+		{
+			done.Join(TimeSpan.FromSeconds(3));
+		}
 	}
 
 	private static string? TakeString(nint p)

@@ -43,6 +43,16 @@ public sealed class FrameReaderTests
 		Assert.Empty(MpvFrameReader.NetworkOptions(new FrameSource(null, null, false, "garbage", null)));
 	}
 
+	[Fact]
+	public void LettingTheCoreGo_DoesNotWaitOnItsSlowTeardown_UnlessAsked()
+	{
+		using var release = new ManualResetEventSlim();
+		var started = Environment.TickCount64;
+		MpvFrameReader.EndCore(() => release.Wait(TimeSpan.FromSeconds(10)), wait: false); // a read stuck on a slow link
+		Assert.True(Environment.TickCount64 - started < 1000, "Release (pause, item change, page leave: the UI thread) must return at once");
+		release.Set();
+	}
+
 	private sealed class MediaServer : IDisposable
 	{
 		private readonly HttpListener _listener = new();
