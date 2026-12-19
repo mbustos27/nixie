@@ -409,6 +409,15 @@ public sealed class StillWatchingTests
 	}
 
 	[Fact]
+	public void A_right_or_middle_click_or_the_mouses_Back_button_is_input_for_the_rule()
+	{
+		var code = File.ReadAllText(Path.Combine(HomeAndLibraryXamlTests.RepoRoot, "FluentFin/Controls/MpvPlayerControls.xaml.cs"));
+		var start = code.IndexOf("private void OnRootPointerPressed(object sender", StringComparison.Ordinal);
+		var body = code[start..code.IndexOf("PressAt(point.Position", start, StringComparison.Ordinal)];
+		Assert.Matches(@"IsLeftButtonPressed\)\s*\{\s*Controls\?\.NoteInput\(\);", body);
+	}
+
+	[Fact]
 	public void A_Next_that_never_started_anything_does_not_hide_the_episode_that_follows_by_itself()
 	{
 		var p = new Player();
