@@ -171,6 +171,24 @@ public sealed class CollectionLineupTests(ITestOutputHelper output)
 	}
 
 	[Fact]
+	public void ARowInItsOwnOrder_IsNotReorderedByTheOldTitleCap()
+	{
+		// the review of 1.16 (m2): the cap moved old titles later in any row, a franchise or a ranking's own order too
+		var old = Films("Old", 10, year: 1950);
+		var recent = Films("Recent", 10, year: 2015);
+		var all = new List<IndexEntry>([.. old, .. recent]);
+		var own = Of("like:own", SmartCollectionKind.MoreLike, all) with { HasOwnOrder = true };
+		var plain = Of("like:plain", SmartCollectionKind.MoreLike, all);
+
+		var kept = Assemble(all, [new LineupCandidate(own, LineupSlot.MoreLike)]).Picks.Single().Collection.ItemIds;
+		var capped = Assemble(all, [new LineupCandidate(plain, LineupSlot.MoreLike)]).Picks.Single().Collection.ItemIds;
+
+		Assert.Equal(all.Select(x => x.Id), kept);
+		Assert.NotEqual(all.Select(x => x.Id), capped); // the cap still works on a row with no order of its own
+		Assert.Equal(all.Select(x => x.Id).Order(), capped.Order());
+	}
+
+	[Fact]
 	public void AThemesTitles_ComeBestFirst_UnwatchedBeforeWatched()
 	{
 		// the keyword builder gives them A to Z: the row on Home and the tile's mosaic began with whatever sorted first

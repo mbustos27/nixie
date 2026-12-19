@@ -1572,7 +1572,7 @@ public static class CollectionLineup
 			: RanksByQuality(candidate.Slot) ? [.. Best.Of(titles.Where(x => !x.Played), data.Quality), .. titles.Where(x => x.Played)]
 			: null;
 		// Nixie 1.16: old titles don't fill a row, but in a classics row and the ordered ones (awards, a franchise)
-		if (candidate.Slot is not (LineupSlot.Canon or LineupSlot.NextIn or LineupSlot.Unfinished) && !Recency.IsClassicsRow(collection.Title))
+		if (candidate.Slot is not (LineupSlot.Canon or LineupSlot.NextIn or LineupSlot.Unfinished) && !collection.HasOwnOrder && !Recency.IsClassicsRow(collection.Title))
 		{
 			var today = DateOnly.FromDateTime(now.Date);
 			var from = reordered ?? titles;
