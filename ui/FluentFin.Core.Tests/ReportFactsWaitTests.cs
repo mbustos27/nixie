@@ -42,5 +42,14 @@ public sealed class ReportFactsWaitTests
 	}
 
 	[Fact]
+	public void TheCardsSayWhatTheyDo_TheFramesSwitchNamesTheSecondConnection_AndNothingIsSaidAboutHiddenSeams()
+	{
+		var xaml = File.ReadAllText(Path.Combine(HomeAndLibraryXamlTests.RepoRoot, "FluentFin/Views/SettingsPage.xaml"));
+		Assert.Contains("second connection to the server", xaml);
+		Assert.Contains("Nixie sends nothing to GitHub", xaml);
+		Assert.DoesNotContain("hidden until the frames", xaml);
+	}
+
+	[Fact]
 	public void TheLimitIsUnderTwoSeconds() => Assert.True(ReportFactsWait.Limit < TimeSpan.FromSeconds(2));
 }

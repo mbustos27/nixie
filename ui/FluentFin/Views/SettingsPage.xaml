@@ -513,10 +513,10 @@
                         HeaderIcon="{ui:FontIcon Glyph=&#xE893;}">
                         <ToggleSwitch AutomationProperties.Name="Show Skip intro and Skip credits" IsOn="{x:Bind ViewModel.ShowSkipPrompt, Mode=TwoWay}" />
                     </ctk:SettingsCard>
-                    <!--  Nixie 1.15 setup seams: hidden until the frames and still streams wire them (no binding yet)  -->
+                    <!--  Nixie 1.15: the frames and Still watching switches  -->
                     <ctk:SettingsCard
                         x:Name="FramePreviewsCard"
-                        Description="Nixie draws a preview while you point at the seek bar."
+                        Description="Nixie draws a preview while you point at the seek bar. It opens a second connection to the server you are playing from, one picture at a time."
                         Header="Make previews when the server has none"
                         HeaderIcon="{ui:FontIcon Glyph=&#xE714;}">
                         <ToggleSwitch AutomationProperties.Name="Make previews when the server has none" IsOn="{x:Bind ViewModel.MakeFramePreviews, Mode=TwoWay}" />
@@ -996,7 +996,7 @@
                         ActionIcon="{ui:FontIcon Glyph=&#xE8A7;}"
                         ActionIconToolTip="Opens in your browser"
                         Click="OnReportProblemClick"
-                        Description="Opens the problem form on GitHub with your Nixie version, theme and Windows filled in. Nixie sends nothing; you send it from your browser."
+                        Description="Opens the problem form on GitHub with your Nixie version, theme and Windows filled in. Nixie sends nothing to GitHub; you send it from your browser. To fill in the server version it asks the server you are signed in to for its public version number, and opens the form without it if the server is slow."
                         Header="Report a problem"
                         HeaderIcon="{ui:FontIcon Glyph=&#xEBE8;}"
                         IsClickEnabled="True" />
