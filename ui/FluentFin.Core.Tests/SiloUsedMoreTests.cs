@@ -417,6 +417,24 @@ public sealed class SiloUsedMoreTests : IDisposable
 	}
 
 	[Fact]
+	public async Task Home_TheProfilesFavorites_KeepAllTheirs_EvenWhenWatchTonightHasThemToo()
+	{
+		// review M2: five favorites, all in Watch tonight (above it): the Favorites row went, or shrank to one card
+		using var rig = new HomeRig();
+		rig.Layout(LayoutOf(Section("favorites", 5), Section("trending_on_server", 6)));
+		var five = Enumerable.Range(1, 5).Select(i => Movie($"movie-tmdb-{i}", $"F{i}")).ToArray();
+		rig.Row(SiloShelfKind.WatchTonight, five);
+		rig.Row(SiloShelfKind.Favorites, five);
+		rig.Row(SiloShelfKind.Popular, [.. five, Movie("movie-tmdb-99", "Other")]);
+		var home = await rig.Home();
+
+		var favorites = home.SiloRows.Single(x => x.Kind == SiloShelfKind.Favorites);
+		Assert.Equal(["F1", "F2", "F3", "F4", "F5"], favorites.Items.Select(x => x.Dto.Name));
+		Assert.Equal(["F1", "F2", "F3", "F4", "F5"], home.SiloRows.Single(x => x.Kind == SiloShelfKind.WatchTonight).Items.Select(x => x.Dto.Name));
+		Assert.Equal(["Other"], home.SiloRows.Single(x => x.Kind == SiloShelfKind.Popular).Items.Select(x => x.Dto.Name)); // the rows that aren't the profile's own still don't repeat
+	}
+
+	[Fact]
 	public async Task Home_ATitleMarkedNotInterested_LeavesSilosRowsAtOnce_AndAnEmptyRowGoes()
 	{
 		using var rig = new HomeRig();

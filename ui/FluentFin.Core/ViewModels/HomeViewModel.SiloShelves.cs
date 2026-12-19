@@ -147,7 +147,8 @@ public partial class HomeViewModel
 			}
 
 			var items = _siloShelves[wanted[i]];
-			var first = seen.Take([.. items.Select(x => x.Id).OfType<Guid>()], SiloRowLength, least: 1).ToHashSet(); // the server's own row: any card left shows it
+			// the profile's own Favorites keep all theirs, whatever the rows above show (ownOrder: kept whole, and counted for the rows under)
+			var first = seen.Take([.. items.Select(x => x.Id).OfType<Guid>()], SiloRowLength, ownOrder: wanted[i] == SiloShelfKind.Favorites, least: 1).ToHashSet(); // the server's own row: any card left shows it
 			var shown = items.Where(x => x.Id is not { } id || first.Contains(id)).Take(SiloRowLength).ToList();
 			if (shown.Count == 0)
 			{
