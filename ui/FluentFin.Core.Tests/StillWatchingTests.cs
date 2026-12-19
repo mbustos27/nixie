@@ -135,6 +135,18 @@ public sealed class StillWatchingTests
 	public void Each_key_has_one_answer(int key, int original, bool stopFocused, StillWatchingKeys.Answer expected) =>
 		Assert.Equal(expected, StillWatchingKeys.For(key, original, stopFocused));
 
+	[Theory]
+	[InlineData(211, 211, false)] // left stick up (drift)
+	[InlineData(214, 214, false)]
+	[InlineData(215, 215, false)] // right stick
+	[InlineData(218, 218, false)]
+	[InlineData(38, 211, false)] // a stick handed on as an arrow key
+	[InlineData(203, 203, true)] // the D-pad is a press
+	[InlineData(32, 195, true)] // A
+	[InlineData(70, 70, true)]
+	public void A_sticks_axis_keys_are_not_input_for_the_rule_but_buttons_and_keys_are(int key, int original, bool counts) =>
+		Assert.Equal(counts, StillWatchingKeys.CountsAsInput(key, original));
+
 	// ---- the controls ---------------------------------------------------------------------------------------------------------
 
 	private sealed class Player

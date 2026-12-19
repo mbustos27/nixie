@@ -26,6 +26,7 @@ public static class StillWatchingKeys
 	private const int Tab = 9, Enter = 13, Escape = 27, Space = 32, Left = 37, Up = 38, Right = 39, Down = 40, Zero = 48, NumPad0 = 96;
 	private const int GamepadA = 195, GamepadB = 196, DPadUp = 203, DPadDown = 204, DPadLeft = 205, DPadRight = 206;
 	private const int LeftStickUp = 211, LeftStickDown = 212, LeftStickRight = 213, LeftStickLeft = 214;
+	private const int RightStickUp = 215, RightStickDown = 216, RightStickRight = 217, RightStickLeft = 218;
 	private const int Shift = 16, Control = 17, Menu = 18, LeftShift = 160, RightMenu = 165;
 
 	/// <summary>
@@ -34,6 +35,15 @@ public static class StillWatchingKeys
 	/// </summary>
 	public static Answer ForState(bool asking, int key, int original, bool stopFocused) =>
 		asking ? For(key, original, stopFocused) : Answer.None;
+
+	/// <summary>
+	/// Whether a key is somebody there for the rule (<see cref="StillWatchingRule.Input"/>). A stick's axis keys are not: a pad with
+	/// drift sends them all night and would keep the 3-episode and 2.5 h counts at zero. A button press is.
+	/// </summary>
+	public static bool CountsAsInput(int key, int original) =>
+		!(IsStick(key) || IsStick(original));
+
+	private static bool IsStick(int key) => key is >= LeftStickUp and <= RightStickLeft;
 
 	/// <summary>The answer for <paramref name="key"/> (WinUI hands a gamepad's B on as Escape and its A as Space; the original key says which).</summary>
 	public static Answer For(int key, int original, bool stopFocused)
