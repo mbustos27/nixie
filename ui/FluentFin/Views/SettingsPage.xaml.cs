@@ -304,20 +304,38 @@ public sealed partial class SettingsPage : Page
 
 	// ---- Seaglass 1.1.3: Settings > About; the cards are buttons, so Enter and Space open the links as a click does
 
-	// Nixie 1.15 (report): the bug form with this copy's facts filled in (ReportProblemLink); nothing is sent, the person submits it in the browser
+	// Nixie 1.15 (report): the bug form with this copy's facts filled in (ReportProblemLink); nothing is sent, the person submits it in the browser.
+	// Nixie 1.15.2: the card is off while the form is being made (a double click opened two tabs), and the server's version is waited for 1.5 s at most.
+	private bool _reportOpening;
+
 	private async void OnReportProblemClick(object sender, RoutedEventArgs e)
 	{
-		var url = ReportProblemLink.BlankUrl;
-		try
+		if (_reportOpening)
 		{
-			url = ReportProblemLink.Build(await ReadReportFactsAsync());
-		}
-		catch (Exception ex)
-		{
-			Serilog.Log.Warning(ex, "Report a problem: the facts couldn't be read; the form opens empty");
+			return;
 		}
 
-		await Launcher.LaunchUriAsync(new Uri(url));
+		_reportOpening = true;
+		ReportProblemCard.IsEnabled = false;
+		try
+		{
+			var url = ReportProblemLink.BlankUrl;
+			try
+			{
+				url = ReportProblemLink.Build(await ReadReportFactsAsync());
+			}
+			catch (Exception ex)
+			{
+				Serilog.Log.Warning(ex, "Report a problem: the facts couldn't be read; the form opens empty");
+			}
+
+			await Launcher.LaunchUriAsync(new Uri(url));
+		}
+		finally
+		{
+			ReportProblemCard.IsEnabled = true;
+			_reportOpening = false;
+		}
 	}
 
 	private async Task<ReportFacts> ReadReportFactsAsync()
@@ -328,15 +346,11 @@ public sealed partial class SettingsPage : Page
 		string? serverVersion = null;
 		if (!silo && !string.IsNullOrEmpty(SessionInfo.BaseUrl))
 		{
-			// the server's public answer (the number only); 4 s at most, and the field stays empty when it doesn't answer
-			using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(4));
-			try
-			{
-				serverVersion = (await FluentFin.Services.JellyfinAuthenticationService.GetPublicInfo(SessionInfo.BaseUrl, cts.Token)).Info?.Version;
-			}
-			catch (Exception)
-			{
-			}
+			// the server's public answer (the number only); 1.5 s at most, and the field stays empty when it doesn't answer
+			var baseUrl = SessionInfo.BaseUrl;
+			serverVersion = await FluentFin.Core.Services.ReportFactsWait.WithinAsync<string>(
+				async token => (await FluentFin.Services.JellyfinAuthenticationService.GetPublicInfo(baseUrl, token)).Info?.Version,
+				FluentFin.Core.Services.ReportFactsWait.Limit);
 		}
 
 		return new ReportFacts(AppVersion.Current, themes.ActiveId?.ToString(), colors, ViewModel.Glass, Environment.OSVersion.Version.Build, serverVersion, silo,
