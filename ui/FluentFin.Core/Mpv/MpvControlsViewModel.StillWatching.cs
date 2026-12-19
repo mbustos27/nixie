@@ -230,7 +230,9 @@ public sealed partial class MpvControlsViewModel
 		var now = _now();
 		_still.Input(now);
 		_still.Continued(now);
-		WithdrawStill(playOn: false);
+		// asking: Next goes first with the backend's hold still on (the item has 3 s left and must not end by itself, nor be skipped by
+		// a Next that lands late); the hold is released by the next item's own `item` event
+		WithdrawStill(playOn: false, keepHold: asking);
 		if (!asking)
 		{
 			return Task.CompletedTask;
@@ -269,7 +271,7 @@ public sealed partial class MpvControlsViewModel
 	private void EndStill() => StopWatching();
 
 	/// <summary>The prompt goes without asking anything (input, the switch off, another item); <paramref name="playOn"/>: a paused end plays the next one.</summary>
-	private void WithdrawStill(bool playOn)
+	private void WithdrawStill(bool playOn, bool keepHold = false)
 	{
 		if (!IsStillPromptVisible)
 		{
@@ -283,7 +285,8 @@ public sealed partial class MpvControlsViewModel
 		StillProgress = 0;
 		OnPropertyChanged(nameof(ShowsNextPill));
 		// release the hold: the item moves on by itself as the viewer's choice says
-		if (_autoPlayHeldOff && !_countdownCancelled)
+		var advancing = asking && playOn && AutoPlay;
+		if (_autoPlayHeldOff && !_countdownCancelled && !keepHold && !advancing)
 		{
 			_autoPlayHeldOff = false;
 			_nextAutoPlay = AutoPlay;

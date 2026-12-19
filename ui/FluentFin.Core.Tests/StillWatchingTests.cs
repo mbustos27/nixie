@@ -262,8 +262,11 @@ public sealed class StillWatchingTests
 		p.Sent.Clear();
 		await p.Vm.ContinueWatching();
 		Assert.False(p.Vm.IsStillPromptVisible);
-		Assert.Equal(["set_auto_play:true", "unpause", "next"], p.Sent);
+		Assert.Equal(["unpause", "next"], p.Sent); // Next first, with the backend's hold still on: no moment of auto-play beside a late Next
 		Assert.Empty(p.Stopped);
+		p.Sent.Clear();
+		p.Start(4);
+		Assert.Contains("set_auto_play:true", p.Sent); // the hold goes with the new item's own event
 		// the next episode starts by itself and counts as the first of a new run; two more in a row and it asks again at the third
 		p.Start(4);
 		Assert.Equal(1, p.Vm.StillRule.Episodes);
@@ -356,7 +359,10 @@ public sealed class StillWatchingTests
 		p.Sent.Clear();
 		p.Vm.AskStillWatching = false;
 		Assert.False(p.Vm.IsStillPromptVisible, "a switch turned off stops the question in flight too");
-		Assert.Equal(["set_auto_play:true", "unpause", "next"], p.Sent);
+		Assert.Equal(["unpause", "next"], p.Sent);
+		p.Sent.Clear();
+		p.Start(4);
+		Assert.Contains("set_auto_play:true", p.Sent);
 	}
 
 	[Fact]
