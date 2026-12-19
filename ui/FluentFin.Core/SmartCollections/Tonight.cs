@@ -112,8 +112,8 @@ public sealed record Tonight(IReadOnlyList<TonightCandidate> Picks, IReadOnlyLis
 	}
 
 	/// <summary>
-	/// The show the user keeps going back to: the most watched (episodes finished, a replay counting three times), the ones
-	/// played lately first; a film watched twice or more when no show is. Null for no history.
+	/// The show the user keeps going back to: one with a replay in the data (episodes finished, a replay counting three times),
+	/// the ones played lately first; a film watched twice or more when no show is. Null when nothing shows repeat watching.
 	/// </summary>
 	public static IndexEntry? RewatchAnchor(CanonicalTitles titles, IReadOnlyDictionary<Guid, SeriesPlays> plays, DateTimeOffset now)
 	{
@@ -137,8 +137,10 @@ public sealed record Tonight(IReadOnlyList<TonightCandidate> Picks, IReadOnlyLis
 
 			var episodes = mine.Max(x => x.Played);
 			var replays = mine.Max(x => x.Replays);
-			if (episodes < AnchoredSlots.AnchorEpisodes && replays == 0)
+			if (replays == 0)
 			{
+				// "keep going back" needs a rewatch in the data: three episodes seen once is not one (Silo keeps no play
+				// counts, so there the row stays away rather than say something untrue)
 				continue;
 			}
 

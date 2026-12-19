@@ -44,6 +44,40 @@ public class Tonight116Tests
 		Assert.Equal(Tonight.RowsMost, made.Rows.Count);
 	}
 
+	private static IndexSnapshot NoReplays() =>
+		Index() with { SeriesPlays = Index().SeriesPlays.ToDictionary(x => x.Key, x => x.Value with { Replays = 0 }) };
+
+	[Fact]
+	public void Silo_NoPlayCounts_NoReplays_NoKeepGoingBackClaim()
+	{
+		// shows with many episodes watched once: nothing in the data says "again"
+		var made = Tonight.Make(NoReplays(), Now);
+
+		Assert.Null(made.Anchor);
+		Assert.DoesNotContain(made.Rows, x => x.Key == "rewatch" || x.Title.Contains("keep going back"));
+		Assert.NotEmpty(made.Picks);
+		Assert.All(made.Picks, x => Assert.DoesNotContain("keep going back", x.Reason));
+	}
+
+	[Fact]
+	public void AFilmWatchedTwice_StillMakesTheAnchor_WhenNoShowReplayed()
+	{
+		var made = Tonight.Make(NoReplays() with { Entries = [.. NoReplays().Entries.Select(x => x.Id == Id(100) ? x with { Played = true, PlayCount = 2, LastPlayed = Now.AddDays(-1) } : x)] }, Now);
+
+		Assert.Equal(Id(100), made.Anchor!.Id);
+	}
+
+	[Fact]
+	public void EmptyLibrary_AndAllWatched_MakeNothing()
+	{
+		Assert.Empty(Tonight.Make(new IndexSnapshot([], [], new Dictionary<Guid, SeriesPlays>(), false, Now), Now).Picks);
+		var watched = Index(x => x with { Played = true, PlayCount = 1 });
+		var made = Tonight.Make(watched, Now);
+
+		Assert.Empty(made.Picks);
+		Assert.Empty(made.Rows);
+	}
+
 	[Fact]
 	public void OnlyUnwatched_EachTitleOnce()
 	{
