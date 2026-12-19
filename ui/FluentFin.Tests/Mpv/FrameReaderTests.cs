@@ -32,6 +32,17 @@ public sealed class FrameReaderTests
 		Assert.DoesNotContain(MpvFrameReader.Options(), x => x.Value.Contains("://") || x.Name.Contains("ipc", StringComparison.Ordinal));
 	}
 
+	[Fact]
+	public void TheReaderCopiesTheMainCoresTlsSettings_AndNothingElseOfItsNetwork()
+	{
+		var options = MpvFrameReader.NetworkOptions(new FrameSource(["Authorization: Bearer SECRET"], "ua", false, "no", "C:\\certs\\ca.pem"));
+		Assert.Equal([("tls-verify", "no"), ("tls-ca-file", "C:\\certs\\ca.pem")], options);
+		Assert.DoesNotContain(options, o => o.Value.Contains("SECRET"));
+		Assert.Empty(MpvFrameReader.NetworkOptions(new FrameSource(null, null, false)));
+		Assert.Equal([("tls-verify", "yes")], MpvFrameReader.NetworkOptions(new FrameSource(null, null, false, "yes", "")));
+		Assert.Empty(MpvFrameReader.NetworkOptions(new FrameSource(null, null, false, "garbage", null)));
+	}
+
 	private sealed class MediaServer : IDisposable
 	{
 		private readonly HttpListener _listener = new();
