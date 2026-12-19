@@ -220,6 +220,58 @@ public sealed class SiloUsedMoreTests : IDisposable
 		return SiloHomeLayout.Of(doc.RootElement);
 	}
 
+	private static BaseItemDto Episode(string contentId, string seriesContentId, string name = "Ep") =>
+		new() { Id = ItemId(contentId), Name = name, Type = BaseItemDto_Type.Episode, SeriesId = ItemId(seriesContentId) };
+
+	[Fact]
+	public async Task Home_WatchTonight_HasEachShowOnce_AndLeavesTheShowsTheHeroUpNextAndContinueHold()
+	{
+		using var rig = new HomeRig();
+		rig.Client.Setup(x => x.GetNextUp()).ReturnsAsync(new BaseItemDtoQueryResult { Items = [Episode("episode-tvdb-1", "series-tvdb-1", "Up next")] });
+		rig.Client.Setup(x => x.GetContinueWatching()).ReturnsAsync(new BaseItemDtoQueryResult { Items = [Episode("episode-tvdb-9", "series-tvdb-9", "Resumed")] });
+		rig.Row(SiloShelfKind.WatchTonight, Episode("episode-tvdb-11", "series-tvdb-1"), Episode("episode-tvdb-21", "series-tvdb-2"), Episode("episode-tvdb-22", "series-tvdb-2"),
+			Episode("episode-tvdb-91", "series-tvdb-9"), Movie("movie-tmdb-5", "Ronin"), Episode("episode-tvdb-31", "series-tvdb-3"));
+
+		var home = await rig.Home();
+
+		var tonight = home.SiloRows.Single(x => x.Kind == SiloShelfKind.WatchTonight).Items.Select(x => x.Dto);
+		Assert.Equal([ItemId("episode-tvdb-21"), ItemId("movie-tmdb-5"), ItemId("episode-tvdb-31")], tonight.Select(x => x.Id!.Value)); // not the Up next or Continue show; Show 2 once
+	}
+
+	[Fact]
+	public async Task Home_WatchTonight_IsGone_WhenTheHeroAndUpNextHoldEveryShowInIt()
+	{
+		using var rig = new HomeRig();
+		rig.Client.Setup(x => x.GetNextUp()).ReturnsAsync(new BaseItemDtoQueryResult { Items = [Episode("episode-tvdb-1", "series-tvdb-1")] });
+		rig.Row(SiloShelfKind.WatchTonight, Episode("episode-tvdb-11", "series-tvdb-1"), Episode("episode-tvdb-12", "series-tvdb-1"));
+
+		var home = await rig.Home();
+
+		Assert.Empty(home.SiloRows);
+	}
+
+	[Fact]
+	public async Task Cards_AreOnePerShow_TheFirstCardInSilosOrder()
+	{
+		Dictionary<string, object?> episode(string id, string series, string title)
+		{
+			var c = Card(id, title, "episode");
+			c["series_id"] = series;
+			return c;
+		}
+
+		Answers(new()
+		{
+			["GET /api/v2/recommendations/watch-tonight?limit=20&image_size=medium&backdrop_width=1920"] = new(200, Page(null,
+				episode("episode-tvdb-11", "series-tvdb-1", "S1 first"), episode("episode-tvdb-12", "series-tvdb-1", "S1 later"), Card("movie-tmdb-5", "Ronin"),
+				episode("episode-tvdb-21", "series-tvdb-2", "S2 first"), Card("series-tvdb-2", "Show 2", "series"), Card("series-tvdb-1", "Show 1", "series"))),
+		});
+
+		var tonight = await _client.ReadShelfAsync(SiloShelfKind.WatchTonight);
+
+		Assert.Equal(["S1 first", "Ronin", "S2 first"], tonight!.Items.Select(x => x.Name));
+	}
+
 	[Fact]
 	public async Task Home_ShowsSilosRows_InTheProfilesOrder_WithTheirWords_AndSeeAllHasTheWholeList()
 	{
@@ -414,6 +466,36 @@ public sealed class SiloUsedMoreTests : IDisposable
 
 		var shown = home.SiloRows.SelectMany(x => x.Items).Select(x => x.Dto.Name).ToList();
 		Assert.Equal(["Heat", "Ronin", "Tin Cup"], shown.Order());
+	}
+
+	[Fact]
+	public async Task Home_AShowIsOneCard_AndInOneRow_AcrossSilosRowsAndANixieRow()
+	{
+		// 1.15.1 (a show is one card) with 1.16 (a title is in one row of Home): two episodes of one show in Favorites (kept whole, one card),
+		// and the same show's series in a Nixie row (it leaves that row, which takes its next title)
+		using var rig = new HomeRig();
+		rig.Layout(LayoutOf(Section("favorites", 5)));
+		var show = Movie("series-tvdb-7", "The Show", BaseItemDto_Type.Series);
+		rig.Row(SiloShelfKind.Favorites, Episode("episode-tvdb-71", "series-tvdb-7"), Episode("episode-tvdb-72", "series-tvdb-7"), Movie("movie-tmdb-1", "F2"));
+		var others = Enumerable.Range(1, 6).Select(i => Movie($"movie-tmdb-{300 + i}", $"N{i}")).ToList();
+		var all = others.Prepend(show).ToList();
+		rig.Client.Setup(x => x.GetItemsByIds(It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<CancellationToken>()))
+			.ReturnsAsync((IReadOnlyList<Guid> ids, CancellationToken _) => [.. ids.Select(id => all.First(a => a.Id == id))]);
+		var home = await rig.Home();
+
+		Assert.Equal(["Ep", "F2"], home.SiloRows.Single(x => x.Kind == SiloShelfKind.Favorites).Items.Select(x => x.Dto.Name == "F2" ? "F2" : "Ep")); // one card for the show
+		Assert.Equal(2, home.SiloRows.Single(x => x.Kind == SiloShelfKind.Favorites).Items.Count);
+
+		var row = new NixieHomeRowViewModel(new SmartCollection("c", SmartCollectionKind.GenreMix, "Dramas", "why", false, [.. all.Select(x => x.Id!.Value)]))
+		{
+			Items = [.. all.Select(BaseItemViewModel.FromDto)],
+		};
+		home.NixieRows.Clear();
+		home.NixieRows.Add(row);
+		await home.LeaveSilosTitles();
+
+		Assert.DoesNotContain(row.Items, x => x.Dto.Id == show.Id); // the show is Favorites' already
+		Assert.Equal(["N1", "N2", "N3", "N4", "N5", "N6"], row.Items.Select(x => x.Dto.Name));
 	}
 
 	[Fact]

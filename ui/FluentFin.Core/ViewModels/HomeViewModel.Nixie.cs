@@ -714,8 +714,10 @@ public partial class HomeViewModel
 		var picked = PickNixieRows(made.Home, made.All, rowsOff, kindsOff, CollectionLineup.HomeRows(localSettings), taken: SiloRows.Count); // 1.14 (D1 with silo2): Silo's rows join Home's budget
 		// 1.8: every row's cards asked at once (they were asked one row after another)
 		// Nixie 1.16: a title is in one row of Home: Silo's rows have theirs, then these rows in their order
+		// Nixie 1.15.1: a row takes the titles with a poster first (a franchise or an award keeps its order); one without follows only to fill out a row
 		var shown = SiloShown();
-		var cards = picked.Select(x => (Collection: x, First: shown.Take(x.ItemIds, NixieRowLength, x.HasOwnOrder))).Where(x => x.First.Count > 0).ToList();
+		var bare = snapshot.Entries.Where(x => x.PrimaryTag is null).Select(x => x.Id).ToHashSet();
+		var cards = picked.Select(x => (Collection: x, First: shown.Take(x.ItemIds, NixieRowLength, x.HasOwnOrder, hasPoster: id => !bare.Contains(id)))).Where(x => x.First.Count > 0).ToList();
 		var answers = await Task.WhenAll(cards.Select(async row =>
 		{
 			var (collection, first) = row;
@@ -762,6 +764,7 @@ public partial class HomeViewModel
 		}
 
 		PlaceNixieRows(); // 1.13 (D1)
+		_ = ReadNixiePictures(session);
 		return rows.Count;
 	}
 
@@ -769,7 +772,7 @@ public partial class HomeViewModel
 	private ShownSet SiloShown()
 	{
 		var shown = new ShownSet();
-		shown.Add(SiloRows.SelectMany(x => x.Items).Select(x => x.Dto.Id).OfType<Guid>());
+		shown.Add(SiloRows.SelectMany(x => x.Items).Select(x => HomeTitles.TitleKey(x.Dto)).OfType<Guid>()); // a show by its show (1.15.1)
 		return shown;
 	}
 
@@ -780,10 +783,12 @@ public partial class HomeViewModel
 	{
 		var session = Session;
 		var shown = SiloShown();
+		var bare = SmartCollectionServices.Index?.Current is { } now ? now.Entries.Where(x => x.PrimaryTag is null).Select(x => x.Id).ToHashSet() : [];
+		Func<Guid, bool> poster = id => !bare.Contains(id);
 		var plan = new List<(NixieHomeRowViewModel Row, List<Guid> Ids)>();
 		foreach (var row in NixieRows.ToList())
 		{
-			var ids = shown.Take(row.Collection.ItemIds, NixieRowLength, row.Collection.HasOwnOrder);
+			var ids = shown.Take(row.Collection.ItemIds, NixieRowLength, row.Collection.HasOwnOrder, hasPoster: poster);
 			plan.Add((row, ids));
 		}
 
@@ -827,6 +832,52 @@ public partial class HomeViewModel
 
 		PlaceNixieRows();
 	}
+
+	/// <summary>
+	/// Nixie 1.15.1: on Silo, the cards of Made by Nixie rows whose picture's address wasn't known (the ask reads 12 a row inline, the page
+	/// waits for them) have it read behind the rows, through Silo's session (its budget, pauses and back-off); each such card is then made
+	/// again where it stands, so a tile goes from blank to its poster and nothing moves (rule 7). Stops when Home is left or the session
+	/// changes; a failure leaves the tiles as they are. Never throws.
+	/// </summary>
+	private async Task ReadNixiePictures((string? Url, Guid User) session)
+	{
+		try
+		{
+			if (SiloCardPicturesOf.Of(JellyfinClient) is not { } pictures || !_shown)
+			{
+				return;
+			}
+
+			var cards = NixieRows.SelectMany(x => x.Items).Select(x => x.Dto).ToList();
+			var cancel = new CancellationTokenSource();
+			_picturesLeft?.Cancel(); // a newer lineup asks again
+			_picturesLeft = cancel;
+			_disposable.Add(System.Reactive.Disposables.Disposable.Create(cancel.Cancel)); // Home left: nothing more is asked
+			var read = (await pictures.ReadPicturesAsync(cards, cancel.Token)).ToHashSet();
+			if (read.Count == 0 || cancel.IsCancellationRequested || !_shown || Session != session)
+			{
+				return;
+			}
+
+			// the same card made again, in its place: its poster is known now
+			foreach (var row in NixieRows)
+			{
+				for (var i = 0; i < row.Items.Count; i++)
+				{
+					if (row.Items[i].Dto is { Id: { } id } dto && read.Contains(id))
+					{
+						row.Items[i] = BaseItemViewModel.FromDto(dto);
+					}
+				}
+			}
+		}
+		catch (Exception)
+		{
+			// the tiles stay as they are
+		}
+	}
+
+	private CancellationTokenSource? _picturesLeft;
 
 	// 1.8 (P1-1): the local date the Nixie rows shown were made for (null: none made yet this visit)
 	private DateTime? _nixieDate;

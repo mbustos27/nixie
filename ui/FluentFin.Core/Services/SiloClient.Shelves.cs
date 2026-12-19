@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using FluentFin.Core.SmartCollections;
 using Jellyfin.Sdk.Generated.Models;
 using Microsoft.Extensions.Logging;
 
@@ -129,7 +130,9 @@ public sealed partial class SiloClient : ISiloShelves
 				continue;
 			}
 
-			if (session.Item(card, null) is { Id: { } itemId } item && seen.Add(itemId) && item.Type is BaseItemDto_Type.Movie or BaseItemDto_Type.Series or BaseItemDto_Type.Episode)
+			// Nixie 1.15.1: an episode is its show's card (each draws the show's poster): a show once, at its first card, in Silo's order
+			if (session.Item(card, null) is { Id: { } } item && item.Type is BaseItemDto_Type.Movie or BaseItemDto_Type.Series or BaseItemDto_Type.Episode
+				&& HomeTitles.TitleKey(item) is { } title && seen.Add(title))
 			{
 				items.Add(item);
 			}

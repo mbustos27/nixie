@@ -786,7 +786,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		// 1.2.0 (review): this item moves on now; the countdown must not send its own next before the new item's
 		// `item` event (the backend still has this item until then, and would move on a second time)
 		_advanceSent = true;
-		_userMoved = true; // Nixie 1.15 (still)
+		MarkUserMoved(); // Nixie 1.15 (still)
 		return _send(Bridge.Commands.Next, null);
 	}
 
@@ -805,7 +805,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		}
 
 		_advanceSent = true;
-		_userMoved = true; // Nixie 1.15 (still)
+		MarkUserMoved(); // Nixie 1.15 (still)
 		return _send(Bridge.Commands.Previous, null);
 	}
 
@@ -1322,7 +1322,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		if (move > 0 ? _nextItemId is not null : CanPrevious)
 		{
 			_advanceSent = true;
-			_userMoved = true; // Nixie 1.15 (still)
+			MarkUserMoved(); // Nixie 1.15 (still)
 			_ = _send(move > 0 ? Bridge.Commands.Next : Bridge.Commands.Previous, null);
 			return;
 		}

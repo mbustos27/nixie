@@ -620,6 +620,14 @@ class FakePM:
                                        client=video.client)
             self.release_stream(video)
 
+    def upd_player_hide(self):
+        """The real one's: mpv holds a finished file open only when the
+        queue has a next item (keep-open), so the end of it can be seen."""
+        video = self._video
+        parent = getattr(video, "parent", None)
+        if parent is not None:
+            self._player.keep_open = getattr(parent, "has_next", False)
+
     def play(self, video, *args, **kwargs):
         """The real one's order: a few steps, then the cancel flag reset and
         the start flagged; the negotiation; then `_play_media`, which holds
@@ -679,6 +687,7 @@ class FakePM:
                     self._aborted = False
                     self.eof_reached = False
                     self._video = video
+                    self.upd_player_hide()
                     self._play_epoch += 1
                     # With the epoch: an end queued before it is stale.
                     if self._finished_lock.locked():

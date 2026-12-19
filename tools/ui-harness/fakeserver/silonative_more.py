@@ -15,6 +15,7 @@ native-history, native-history-remove, native-audio-prefs, native-allowances) so
 - native_allowances available | disabled.
 """
 import datetime
+import os
 import re
 import threading
 import urllib.parse
@@ -95,6 +96,8 @@ def _row(outer, h, method, route_, profile):
         pool = [i for i in pool if i["Id"] not in played]
     cards = [items.card(outer, i, profile, h=h) for i in pool[:limit]]
     if name == "native-watch-tonight":
+        if os.environ.get("FAKESERVER_WT_EPISODES"):
+            cards = _episode_cards(outer, items, profile, h, pool, limit)
         for c in cards:
             c["watch_tonight_source"] = "recommendation"
         return h._json(200, {"is_cold": not played, "items": cards})
@@ -293,3 +296,16 @@ def sections(outer, h, profile):
                     "config": {"media_scope": scope} if scope else {}})
     h._json(200, {"items": out})
     return True
+
+
+def _episode_cards(outer, items, profile, h, pool, limit):
+    """FAKESERVER_WT_EPISODES=1: Watch tonight as a real Silo sends it when it recommends the next episodes: four episodes of the
+    newest show (the one Home's hero and Up next take), two of the next, then a film or two, and each other show's card."""
+    shows = [i for i in pool if i["kind"] == "series"]
+    cards = []
+    for show, count in zip(shows[:2], (4, 2)):
+        for e in outer.lib.episodes_of(show["Id"])[:count]:
+            cards.append(items.card(outer, e, profile, h=h))
+    cards += [items.card(outer, i, profile, h=h) for i in pool if i["kind"] == "movie"][:2]
+    cards += [items.card(outer, i, profile, h=h) for i in shows[2:5]]
+    return cards[:limit]

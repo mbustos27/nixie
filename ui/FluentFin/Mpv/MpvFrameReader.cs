@@ -10,7 +10,9 @@ namespace FluentFin.Mpv;
 /// <param name="Headers">The request headers the main core sends (the backend's), null when none.</param>
 /// <param name="UserAgent">The main core's user agent, null when default.</param>
 /// <param name="Stalled">The main stream is waiting for its cache: it comes first, no frame now.</param>
-internal readonly record struct FrameSource(IReadOnlyList<string>? Headers, string? UserAgent, bool Stalled);
+/// <param name="TlsVerify">The main core's <c>tls-verify</c> ("yes"/"no"), null when not read: a server with a self-signed certificate opens only if the reader asks the same.</param>
+/// <param name="TlsCaFile">The main core's <c>tls-ca-file</c>, null or empty when none.</param>
+internal readonly record struct FrameSource(IReadOnlyList<string>? Headers, string? UserAgent, bool Stalled, string? TlsVerify = null, string? TlsCaFile = null);
 
 /// <summary>
 /// Nixie 1.15 (stream <c>frames</c>, F1 + F2): the hidden second libmpv core that makes seek-bar frames when the server has
@@ -73,6 +75,27 @@ internal sealed unsafe partial class MpvFrameReader(ILogger logger, Func<FrameSo
 		("screenshot-jpeg-quality", "72"),
 	];
 
+	/// <summary>
+	/// What the reader's core takes from the main core's network settings (never a header or a token): <c>tls-verify</c> and
+	/// <c>tls-ca-file</c>. Without them a server the main core opens with relaxed or custom TLS would fail the reader's open, and
+	/// that reads as a refusal: previews silently off for the play.
+	/// </summary>
+	public static List<(string Name, string Value)> NetworkOptions(FrameSource source)
+	{
+		var list = new List<(string, string)>();
+		if (source.TlsVerify is "yes" or "no")
+		{
+			list.Add(("tls-verify", source.TlsVerify));
+		}
+
+		if (!string.IsNullOrWhiteSpace(source.TlsCaFile))
+		{
+			list.Add(("tls-ca-file", source.TlsCaFile));
+		}
+
+		return list;
+	}
+
 	/// <summary>The main core's playing address (<c>path</c>), null when none or the core is gone. Never logged.</summary>
 	public static string? PathOf(MpvInProcessCore core)
 	{
@@ -97,7 +120,9 @@ internal sealed unsafe partial class MpvFrameReader(ILogger logger, Func<FrameSo
 				var headers = ReadStringList(ctx, "http-header-fields");
 				var ua = mpv_get_property_string(ctx, "user-agent") is var p && p != 0 ? TakeString(p) : null;
 				var stalled = mpv_get_property_string(ctx, "paused-for-cache") is var s && s != 0 && TakeString(s) == "yes";
-				return (FrameSource?)new FrameSource(headers is { Count: > 0 } ? headers : null, string.IsNullOrWhiteSpace(ua) ? null : ua, stalled);
+				var tlsVerify = mpv_get_property_string(ctx, "tls-verify") is var v && v != 0 ? TakeString(v) : null;
+				var tlsCa = mpv_get_property_string(ctx, "tls-ca-file") is var c && c != 0 ? TakeString(c) : null;
+				return (FrameSource?)new FrameSource(headers is { Count: > 0 } ? headers : null, string.IsNullOrWhiteSpace(ua) ? null : ua, stalled, tlsVerify, tlsCa);
 			}, null);
 		}
 		catch
@@ -109,7 +134,10 @@ internal sealed unsafe partial class MpvFrameReader(ILogger logger, Func<FrameSo
 	public Task<byte[]?> GrabAsync(string streamAddress, long positionTicks, CancellationToken cancel) =>
 		Task.Run(() => Grab(streamAddress, positionTicks, cancel), cancel);
 
-	public void Release()
+	public void Release() => Release(wait: false);
+
+	/// <summary>Lets the core go. <paramref name="wait"/>: only at the end of the app (Dispose); a pause, an item change or a page leave must not wait on mpv's network teardown (up to 3 s on the UI thread).</summary>
+	private void Release(bool wait)
 	{
 		nint ctx;
 		lock (_state)
@@ -125,7 +153,7 @@ internal sealed unsafe partial class MpvFrameReader(ILogger logger, Func<FrameSo
 			_loaded = null;
 		}
 
-		Destroy(ctx);
+		Destroy(ctx, wait);
 	}
 
 	public void Dispose()
@@ -135,7 +163,7 @@ internal sealed unsafe partial class MpvFrameReader(ILogger logger, Func<FrameSo
 			_disposed = true;
 		}
 
-		Release();
+		Release(wait: true);
 		try
 		{
 			if (Directory.Exists(_dir))
@@ -250,7 +278,7 @@ internal sealed unsafe partial class MpvFrameReader(ILogger logger, Func<FrameSo
 			_one.Release();
 			if (toDestroy != 0)
 			{
-				Destroy(toDestroy);
+				Destroy(toDestroy, wait: false);
 			}
 		}
 	}
@@ -275,6 +303,11 @@ internal sealed unsafe partial class MpvFrameReader(ILogger logger, Func<FrameSo
 			{
 				logger.LogDebug("Frame reader option {Name} was refused: {Error}", name, Libmpv.Error(rc)); // never the value
 			}
+		}
+
+		foreach (var (name, value) in NetworkOptions(source))
+		{
+			Libmpv.mpv_set_option_string(ctx, name, value);
 		}
 
 		if (source.Headers is { } headers)
@@ -333,11 +366,17 @@ internal sealed unsafe partial class MpvFrameReader(ILogger logger, Func<FrameSo
 		return 0;
 	}
 
-	private static void Destroy(nint ctx)
+	private static void Destroy(nint ctx, bool wait) => EndCore(() => Libmpv.mpv_terminate_destroy(ctx), wait);
+
+	/// <summary>Runs the core's teardown on its own thread; waits (up to 3 s) only when asked.</summary>
+	internal static void EndCore(Action end, bool wait)
 	{
-		var done = new Thread(() => Libmpv.mpv_terminate_destroy(ctx)) { IsBackground = true, Name = "mpv frame reader end" };
+		var done = new Thread(() => end()) { IsBackground = true, Name = "mpv frame reader end" };
 		done.Start();
-		done.Join(TimeSpan.FromSeconds(3));
+		if (wait)
+		{
+			done.Join(TimeSpan.FromSeconds(3));
+		}
 	}
 
 	private static string? TakeString(nint p)

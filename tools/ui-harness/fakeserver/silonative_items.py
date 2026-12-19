@@ -20,6 +20,7 @@ import datetime
 import hashlib
 import hmac
 import json
+import os
 import re
 import time
 import unicodedata
@@ -272,6 +273,15 @@ def sizes(h, surface):
     return out
 
 
+def posterless(item_id):
+    """FAKESERVER_POSTERLESS=<percent>: that share of films and shows (by a hash of the id) has no poster on Silo (its cards send none)."""
+    try:
+        share = int(os.environ.get("FAKESERVER_POSTERLESS") or 0)
+    except ValueError:
+        share = 0
+    return share > 0 and int(hashlib.sha1(("nopic:" + item_id).encode()).hexdigest(), 16) % 100 < share
+
+
 def _thumbhash(seed):
     return sn.b64(hashlib.md5(("th:" + seed).encode()).digest() + b"\x00" * 5)[:28]
 
@@ -316,6 +326,9 @@ def card(outer, item, profile=None, surface="list", h=None, widths=None, resume=
             eps = lib.episodes_of(iid)
             if eps:
                 out["last_air_date"] = _date(max(e.get("premiere") or e["created"] for e in eps))
+        if posterless(iid):
+            out.pop("poster_url", None)
+            out.pop("poster_thumbhash", None)
         out["overlay_summary"] = {"resolution": "720p", "audio": "AAC", "audio_channels": "Stereo", "video_codec": "H.264",
                                   "container": "MKV", "aspect_ratio": "16:9", "multi_audio": True, "multi_sub": True} if kind == "movie" else None
         if out["overlay_summary"] is None:

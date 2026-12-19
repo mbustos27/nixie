@@ -107,7 +107,7 @@ Its message is written to be shown as it is. A UI that does not know the code sh
    (§7); absent means `["jellyfin"]`. <!-- end 1.11 silo -->
 2. UI sends `connect` (§4). Until it succeeds, every other command except `ping`,
    `get_state`, `shutdown` <!-- 1.11 silo -->and `server_result` (1.11: `connect`'s own `get_user` on Silo is answered by one, §7)<!-- end 1.11 silo --> fails with `not_connected`. The UI may start the backend and
-   send it right after sign-in, with `prewarm` (§4), and only `play` when the user does (with an
+   send it ahead of the first Play, with `prewarm` (§4); Nixie 1.16 does so when the first item, season or episode page is shown, not at sign-in (Home idle carries no backend), and a Play with no pre-warm starts it itself, and only `play` when the user does (with an
    `attached` window it starts the backend then and connects at the first play); it
    shuts such a backend down when the user signs out. A backend that dies while idle
    leaves nothing to report (§6) and is started again by the next `play`.

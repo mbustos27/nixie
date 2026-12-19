@@ -12,7 +12,7 @@ namespace FluentFin.Core.Services;
 /// where the Jellyfin one throws it for a 401 or 403, and <see cref="IndexBusyException"/> from a busy page (429, 503). The reads, the
 /// paging and the caps are <see cref="SiloIndexReads"/>'.
 /// </summary>
-public sealed partial class SiloClient
+public sealed partial class SiloClient : ISiloCardPictures
 {
 	// ---- S3's seams: the session and the item mapper are S2's catalog session (BeginCatalog); tests give their own ----
 
@@ -564,6 +564,46 @@ public sealed partial class SiloClient
 		}
 
 		return cards.Count == 0 ? null : [.. distinct.Where(cards.ContainsKey).Select(x => cards[x])];
+	}
+
+	/// <summary>
+	/// Nixie 1.15.1 (<see cref="ISiloCardPictures"/>): the cards <see cref="GetItemsByIds"/> left past its <see cref="SiloIndexReads.CardDetailsPerAsk"/>
+	/// (a poster tag, no address known now), each by its own page, a few at a time through the Home session: its budget, its pauses and its
+	/// hour's cap stop them (the rest stay as they are). The ids whose page was read (their pictures are noted by its mapper).
+	/// </summary>
+	public async Task<IReadOnlyList<Guid>> ReadPicturesAsync(IReadOnlyList<BaseItemDto> cards, CancellationToken cancellationToken = default)
+	{
+		var wanted = cards.Where(x => x.Id is { } id && x.ImageTags?.AdditionalData is { } tags && tags.TryGetValue(nameof(ImageType.Primary), out var tag) && tag is string primary
+			&& ServerImages.Silo.Find(id, nameof(ImageType.Primary), primary, 0) is null).Select(x => x.Id!.Value).Distinct().ToList();
+		if (wanted.Count == 0)
+		{
+			return [];
+		}
+
+		var watch = System.Diagnostics.Stopwatch.StartNew();
+		var read = new Dictionary<Guid, BaseItemDto>();
+		try
+		{
+			for (var at = 0; at < wanted.Count; at += SiloIndexReads.CardDetailsPerAsk)
+			{
+				var outcome = await ByDetail([.. wanted.Skip(at).Take(SiloIndexReads.CardDetailsPerAsk)], SiloIndexReads.CardDetailsPerAsk, read, cancellationToken).ConfigureAwait(false);
+				if (outcome.Values.Any(x => x == SiloIndexReads.DetailOutcome.Capped))
+				{
+					break; // the hour's cap: the rest at a later visit
+				}
+			}
+		}
+		catch (Exception) when (cancellationToken.IsCancellationRequested)
+		{
+			throw new OperationCanceledException(cancellationToken);
+		}
+		catch (Exception ex) when (ex is SiloException or SiloBudgetSpentException or JsonException)
+		{
+			_logger.LogInformation("Card pictures ({Count}): {Error}", wanted.Count, Why(ex)); // rule 10: counts, never a name
+		}
+
+		_logger.LogDebug("[silo] card pictures read in {Ms} ms: {Read} of {Count}", watch.ElapsedMilliseconds, read.Count, wanted.Count);
+		return [.. wanted.Where(read.ContainsKey)];
 	}
 
 	// the user's marks now over cards the index made: a film or episode finished lately is played (when, no place); one under way has its

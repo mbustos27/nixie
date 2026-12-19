@@ -194,7 +194,10 @@ public partial class App : Application
 			services.AddSingleton(sp => new BridgeServerDispatcher(sp.GetRequiredService<IMpvBackend>(), sp.GetRequiredService<IJellyfinClient>(),
 				() => sp.GetRequiredService<Core.Services.SiloClient>().Plays, sp.GetRequiredService<ILogger<BridgeServerDispatcher>>()));
 			services.AddSingleton<MpvPlaybackService>();
-			services.AddSingleton<MpvPrewarm>();
+			services.AddSingleton(sp => new MpvPrewarm(sp.GetRequiredService<IMpvBackend>(), sp.GetRequiredService<ISettings>(), sp.GetRequiredService<ILogger<MpvPrewarm>>())
+			{
+				PlayerOpen = () => sp.GetRequiredService<PlayerChrome>().IsPlayerOpen, // 1.16 (optimization, stage 0b)
+			});
 			// fluentfin-mpv: the nav pane and search hide while a player page is open (docs/research/ux-review.md V9)
 			services.AddSingleton(_ => new PlayerChrome(action => MainWindow.DispatcherQueue.TryEnqueue(() => action())));
 
@@ -541,6 +544,7 @@ public partial class App : Application
 			Services.SessionEndWatch.Start(MainWindow, () => CloseReportsOnce.RunAsync(), GetService<ILogger<App>>(),
 				closeApp: () => MainWindow.DispatcherQueue.TryEnqueue(CloseForSessionEnd));
 			Services.BackgroundPauseWatch.Start(MainWindow, GetService<ILogger<App>>()); // 1.9 (stream text, rule 5): standby, display off, minimised
+			Services.MemoryTrimmer.Start(MainWindow.DispatcherQueue, GetService<PlayerChrome>(), GetService<ILogger<App>>()); // 1.16 (optimization, stage 0): memory back when nobody is there
 
 			// a hung mpv window would freeze our input too (the queues of the two processes are attached)
 			GetService<MpvVideoHost>().Unresponsive += reason => GetService<IMpvBackend>().Kill(reason);

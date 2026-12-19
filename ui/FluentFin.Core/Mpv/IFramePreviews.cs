@@ -37,7 +37,11 @@ public interface IFramePreviews : IDisposable
 /// <param name="StreamAddress">The playing item's own address (never logged), null when none is known.</param>
 /// <param name="HasServerPreviews">The server's own previews exist for this item: Nixie makes none.</param>
 /// <param name="MainBusy">The main stream is opening, stalled or reopening: it comes first.</param>
-public readonly record struct FrameContext(bool Enabled, string? StreamAddress, bool HasServerPreviews, bool MainBusy);
+public readonly record struct FrameContext(bool Enabled, string? StreamAddress, bool HasServerPreviews, bool MainBusy)
+{
+	/// <summary>The address carries the token (<c>ApiKey</c>, <c>st</c>): a stray <c>{Context}</c> in a log line must not print it.</summary>
+	public override string ToString() => $"FrameContext {{ Enabled = {Enabled}, StreamAddress = {(StreamAddress is null ? "none" : "(hidden)")}, HasServerPreviews = {HasServerPreviews}, MainBusy = {MainBusy} }}";
+}
 
 /// <summary>Makes one frame. The real one is a second, hidden libmpv core (<c>FluentFin.Mpv.MpvFrameReader</c>); tests use a fake.</summary>
 public interface IFrameGrabber

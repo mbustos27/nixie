@@ -5,7 +5,7 @@ using Microsoft.Extensions.Logging;
 namespace FluentFin.Core.Mpv;
 
 /// <summary>
-/// fluentfin-mpv (startup-perf): after sign-in, with the mpv player selected, the backend is started and connected in the
+/// fluentfin-mpv (startup-perf): once signed in, when the first item, season or episode page is shown (Nixie 1.16: not at Home), with the mpv player selected, the backend is started and connected in the
 /// background with <c>prewarm</c> (docs/BRIDGE.md §3, §4), so pressing Play skips both (measured on a real server: backend
 /// start ~0.24 s + connect ~0.5 s). With FluentFin's own player controls it is only started: their in-process mpv is made at
 /// the first play, which connects (<see cref="IMpvVideoSurface.CanConnectAhead"/>). Idle, the backend holds no video window of mpv's (no input queues attached to FluentFin's,
@@ -20,6 +20,21 @@ public sealed class MpvPrewarm(IMpvBackend backend, ISettings settings, ILogger<
 	private CancellationTokenSource? _cts;
 	private Task _current = Task.CompletedTask;
 	private bool _closed;
+	private bool _watching;
+	private bool _played;
+	private bool _armed;
+	private CancellationTokenSource? _idle;
+
+	/// <summary>
+	/// Nixie 1.16 (optimization, stage 0b): how long after a play ends, with nothing played since, the backend is shut down and
+	/// started ahead again. With FluentFin's controls the mpv inside Nixie lives as long as the backend (docs/BRIDGE.md, attached
+	/// mode): after one play it kept about 100 MB (its video output, shaders, the decoder's buffers) for as long as Nixie ran. The
+	/// next Play makes them again (about 0.75 s, the pre-warm's own measure). Zero or less: never.
+	/// </summary>
+	public TimeSpan IdleRelease { get; set; } = TimeSpan.FromSeconds(90);
+
+	/// <summary>True while a player page is open (the app sets it): a page showing the end of a play is not left without its mpv.</summary>
+	public Func<bool> PlayerOpen { get; set; } = () => false;
 
 	/// <summary>How long after sign-in it starts: the home page's first requests go first.</summary>
 	public TimeSpan Delay { get; set; } = TimeSpan.FromSeconds(2);
@@ -39,11 +54,36 @@ public sealed class MpvPrewarm(IMpvBackend backend, ISettings settings, ILogger<
 		}
 	}
 
-	/// <summary>FluentFin signed in (its shell is shown): pre-warm the backend as that login, if the mpv player is selected.</summary>
+	/// <summary>
+	/// FluentFin signed in (its shell is shown). Nixie 1.16 (optimization, memory): this only arms the pre-warm. The Python backend
+	/// (about 25 MB at Home) is started when the first item, season or episode page is shown (<see cref="ItemPageOpened"/>), the
+	/// first screen where Play is one click away; Home idle carries no backend. A Play with no pre-warm starts it itself (cold start).
+	/// </summary>
 	public void SignedIn()
+	{
+		Watch();
+		lock (_lock)
+		{
+			_armed = true;
+		}
+	}
+
+	/// <summary>
+	/// An item, season or episode page was shown (the shell reports it): if armed, pre-warm the backend as the signed-in login, if the
+	/// mpv player is selected. Later pages and a backend already started change nothing.
+	/// </summary>
+	public void ItemPageOpened()
 	{
 		try
 		{
+			lock (_lock)
+			{
+				if (!_armed || _closed)
+				{
+					return;
+				}
+			}
+
 			if (settings.MediaPlayer != MediaPlayerType.Mpv)
 			{
 				logger.LogInformation("Not pre-warming the mpv backend: the selected player is {Player}", settings.MediaPlayer);
@@ -58,11 +98,12 @@ public sealed class MpvPrewarm(IMpvBackend backend, ISettings settings, ILogger<
 
 			lock (_lock)
 			{
-				if (_closed)
+				if (_closed || !_armed)
 				{
 					return;
 				}
 
+				_armed = false;
 				_cts?.Cancel();
 				var cts = _cts = new CancellationTokenSource();
 				var previous = _current;
@@ -85,6 +126,9 @@ public sealed class MpvPrewarm(IMpvBackend backend, ISettings settings, ILogger<
 	{
 		lock (_lock)
 		{
+			_idle?.Cancel();
+			_played = false;
+			_armed = false;
 			_cts?.Cancel();
 			_cts = null;
 			if (!_closed)
@@ -101,12 +145,105 @@ public sealed class MpvPrewarm(IMpvBackend backend, ISettings settings, ILogger<
 		lock (_lock)
 		{
 			_closed = true;
+			_idle?.Cancel();
 			if (_cts is { } cts)
 			{
 				logger.LogInformation("Cancelling the mpv backend's pre-warm: {Reason}", reason);
 				cts.Cancel();
 				_cts = null;
 			}
+		}
+	}
+
+	private void Watch()
+	{
+		lock (_lock)
+		{
+			if (_watching)
+			{
+				return;
+			}
+
+			_watching = true;
+		}
+
+		backend.Events.Subscribe(OnBackendEvent);
+	}
+
+	private void OnBackendEvent(BridgeEvent e)
+	{
+		if (e.Name != Bridge.Events.State)
+		{
+			return;
+		}
+
+		string? state = null;
+		try
+		{
+			state = e.Data?["state"]?.GetValue<string>();
+		}
+		catch (Exception)
+		{
+			// a state this build can't read changes nothing
+		}
+
+		var active = state is Bridge.States.Opening or Bridge.States.Playing or Bridge.States.Paused;
+		lock (_lock)
+		{
+			_idle?.Cancel();
+			_idle = null;
+			if (active)
+			{
+				_played = true;
+				return;
+			}
+
+			if (!_played || _closed || IdleRelease <= TimeSpan.Zero)
+			{
+				return;
+			}
+
+			var cts = _idle = new CancellationTokenSource();
+			_ = Task.Run(() => ReleaseAfterAsync(cts.Token));
+		}
+	}
+
+	private async Task ReleaseAfterAsync(CancellationToken cancellationToken)
+	{
+		try
+		{
+			await Task.Delay(IdleRelease, cancellationToken);
+			while (PlayerOpen())
+			{
+				await Task.Delay(TimeSpan.FromSeconds(30), cancellationToken);
+			}
+
+			if (backend.LastState is { IsActive: true })
+			{
+				return;
+			}
+
+			lock (_lock)
+			{
+				if (_closed || cancellationToken.IsCancellationRequested)
+				{
+					return;
+				}
+
+				_played = false;
+			}
+
+			logger.LogInformation("[memory] nothing played for {Seconds} s: ending the mpv backend and the mpv inside Nixie; the next Play starts them again", (int)IdleRelease.TotalSeconds);
+			await backend.ShutdownAsync();
+			SignedIn(); // armed again: the next item page started ahead the backend for the Play after it
+		}
+		catch (OperationCanceledException)
+		{
+			// a play began, or Nixie is closing
+		}
+		catch (Exception ex)
+		{
+			logger.LogWarning(ex, "Ending the idle mpv backend failed");
 		}
 	}
 

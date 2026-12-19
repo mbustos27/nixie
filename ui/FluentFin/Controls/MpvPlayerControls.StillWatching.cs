@@ -44,7 +44,11 @@ public sealed partial class MpvPlayerControls
 			return true;
 		}
 
-		Controls?.NoteInput();
+		if (StillWatchingKeys.CountsAsInput((int)e.Key, (int)e.OriginalKey))
+		{
+			Controls?.NoteInput(); // a drifting stick is not somebody there
+		}
+
 		return false;
 	}
 

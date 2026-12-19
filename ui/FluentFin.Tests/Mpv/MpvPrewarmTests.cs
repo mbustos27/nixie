@@ -31,11 +31,46 @@ public sealed class MpvPrewarmTests
 	private static async Task Done(MpvPrewarm prewarm) => await prewarm.Current.WaitAsync(TimeSpan.FromSeconds(10));
 
 	[Fact]
+	public async Task SignedIn_AloneStartsNothing_TheFirstItemPageStartsItOnce()
+	{
+		var prewarm = Make();
+
+		prewarm.SignedIn();
+		await Done(prewarm);
+		await Task.Delay(100);
+		Assert.Equal(0, _backend.Starts); // Home idle carries no backend
+
+		prewarm.ItemPageOpened();
+		await Done(prewarm);
+		prewarm.ItemPageOpened(); // the next page of a title
+		await Done(prewarm);
+
+		Assert.Equal(1, _backend.Starts);
+		Assert.Equal([Alice], _backend.Prewarmed);
+	}
+
+	[Fact]
+	public async Task AnItemPage_BeforeSignIn_OrAfterSignOut_StartsNothing()
+	{
+		var prewarm = Make();
+
+		prewarm.ItemPageOpened();
+		await Done(prewarm);
+		prewarm.SignedIn();
+		prewarm.SignedOut();
+		prewarm.ItemPageOpened();
+		await Done(prewarm);
+
+		Assert.Equal(0, _backend.Starts);
+	}
+
+	[Fact]
 	public async Task SignedIn_WithTheMpvPlayer_StartsAndConnectsAsTheLogin()
 	{
 		var prewarm = Make();
 
 		prewarm.SignedIn();
+		prewarm.ItemPageOpened();
 		await Done(prewarm);
 
 		Assert.Equal(1, _backend.Starts);
@@ -55,6 +90,7 @@ public sealed class MpvPrewarmTests
 		_settings.SetupGet(x => x.MediaPlayer).Returns(player);
 
 		prewarm.SignedIn();
+		prewarm.ItemPageOpened();
 		await Done(prewarm);
 
 		Assert.Equal(0, _backend.Starts);
@@ -68,6 +104,7 @@ public sealed class MpvPrewarmTests
 		_identity = null;
 
 		prewarm.SignedIn();
+		prewarm.ItemPageOpened();
 		await Done(prewarm);
 
 		Assert.Equal(0, _backend.Starts);
@@ -80,6 +117,7 @@ public sealed class MpvPrewarmTests
 		var prewarm = Make(TimeSpan.FromSeconds(2));
 
 		prewarm.SignedIn();
+		prewarm.ItemPageOpened();
 		await Task.Delay(100);
 		Assert.Equal(0, _backend.Starts);
 
@@ -94,6 +132,7 @@ public sealed class MpvPrewarmTests
 		_backend.LastState = new BridgeState { State = Bridge.States.Playing, ItemId = "x" };
 
 		prewarm.SignedIn();
+		prewarm.ItemPageOpened();
 		await Done(prewarm);
 
 		Assert.Equal(0, _backend.Starts);
@@ -107,6 +146,7 @@ public sealed class MpvPrewarmTests
 		_backend.ConnectGate = connect.Task;
 
 		prewarm.SignedIn();
+		prewarm.ItemPageOpened();
 		await WaitUntil(() => _backend.Starts == 1);
 		prewarm.SignedOut();
 		await Done(prewarm);
@@ -133,12 +173,14 @@ public sealed class MpvPrewarmTests
 	{
 		var prewarm = Make();
 		prewarm.SignedIn();
+		prewarm.ItemPageOpened();
 		await Done(prewarm);
 
 		// Switch user: the shell is left (sign-out), then entered as the other user
 		prewarm.SignedOut();
 		_identity = Bob;
 		prewarm.SignedIn();
+		prewarm.ItemPageOpened();
 		await Done(prewarm);
 
 		Assert.Equal(["prewarm", "shutdown", "prewarm"], _backend.Timeline);
@@ -150,10 +192,12 @@ public sealed class MpvPrewarmTests
 	{
 		var prewarm = Make(TimeSpan.FromSeconds(30));
 		prewarm.SignedIn();
+		prewarm.ItemPageOpened();
 
 		prewarm.Cancel("closing");
 		await Done(prewarm);
 		prewarm.SignedIn();
+		prewarm.ItemPageOpened();
 		prewarm.SignedOut();
 		await Done(prewarm);
 
@@ -168,6 +212,7 @@ public sealed class MpvPrewarmTests
 		_backend.StartFailure = new BridgeException("could not start: http://jf/x?api_key=secret-key-1234", null);
 
 		prewarm.SignedIn();
+		prewarm.ItemPageOpened();
 		await Done(prewarm);
 
 		var line = Assert.Single(_log.Messages, x => x.Contains("Pre-warming the mpv backend failed", StringComparison.Ordinal));

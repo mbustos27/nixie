@@ -398,6 +398,11 @@ public sealed class SignInTitleBarTests
 /// <summary>fluentfin-mpv (startup-perf): the shell is where signing in ends and signing out begins (docs/BRIDGE.md §3).</summary>
 public sealed class ShellPrewarmTests
 {
+	// stand for the pages (matched by name, no XAML needed): a themed item page, a plain one, and Home
+	private sealed class DriveInSeriesPage;
+	private sealed class MoviePage;
+	private sealed class HomePage;
+
 	[Fact]
 	public async Task EnteringTheShell_PrewarmsTheMpvBackend_AndLeavingIt_ShutsItDown()
 	{
@@ -413,10 +418,17 @@ public sealed class ShellPrewarmTests
 		await prewarm.Current.WaitAsync(TimeSpan.FromSeconds(10));
 
 		navigation.Verify(x => x.NavigateTo("FluentFin.Core.ViewModels.HomeViewModel", It.IsAny<object?>(), It.IsAny<bool>()), Times.Once);
+		Assert.Empty(backend.Prewarmed); // Nixie 1.16: Home alone starts no backend
+		prewarm.ItemPageOpened(); // what the shell does for an item page (IsItemPage)
+		await prewarm.Current.WaitAsync(TimeSpan.FromSeconds(10));
 		Assert.Equal([identity], backend.Prewarmed);
+		Assert.True(ShellViewModel.IsItemPage(typeof(DriveInSeriesPage)));
+		Assert.True(ShellViewModel.IsItemPage(typeof(MoviePage)));
+		Assert.False(ShellViewModel.IsItemPage(typeof(HomePage)));
 
 		await shell.OnNavigatedFrom();
 		await prewarm.Current.WaitAsync(TimeSpan.FromSeconds(10));
 		Assert.Equal(1, backend.Shutdowns);
 	}
 }
+

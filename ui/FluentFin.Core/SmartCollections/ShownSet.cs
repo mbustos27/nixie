@@ -17,9 +17,11 @@ public sealed class ShownSet
 	/// A row's first <paramref name="most"/> titles no earlier row has, now shown; empty when too few are left.
 	/// <paramref name="ownOrder"/>: a franchise or an award, whose order means something: kept whole, and counted.
 	/// </summary>
-	public List<Guid> Take(IReadOnlyList<Guid> ids, int most, bool ownOrder = false, int least = LeastCards)
+	/// <param name="hasPoster">Nixie 1.16 with 1.15.1: when given, a row not in its own order takes the titles with a poster first (those without follow only to fill out a row).</param>
+	public List<Guid> Take(IReadOnlyList<Guid> ids, int most, bool ownOrder = false, int least = LeastCards, Func<Guid, bool>? hasPoster = null)
 	{
-		var row = (ownOrder ? ids : ids.Where(x => !_ids.Contains(x))).Distinct().Take(most).ToList();
+		var left = (ownOrder ? ids : ids.Where(x => !_ids.Contains(x))).Distinct().ToList();
+		var row = (ownOrder || hasPoster is null ? left : HomeTitles.WithArtFirst(left, hasPoster)).Take(most).ToList();
 		if (row.Count < Math.Min(least, Math.Min(ids.Count, most)))
 		{
 			return [];

@@ -9,6 +9,17 @@ public class ShownSet116Tests
 	private static List<Guid> Ids(params int[] n) => [.. n.Select(Id)];
 
 	[Fact]
+	public void A_row_takes_titles_with_a_poster_first_after_the_earlier_rows_titles_are_left_out()
+	{
+		var shown = new ShownSet();
+		shown.Add(Ids(1));
+		var bare = Ids(2, 3).ToHashSet();
+		// 1 is taken, 2 and 3 have no poster: 4, 5 first, then the bare ones only to reach three cards (2 here)
+		Assert.Equal(Ids(4, 5, 2), shown.Take(Ids(1, 2, 3, 4, 5), 20, hasPoster: x => !bare.Contains(x)));
+		Assert.Equal(Ids(3, 2, 1), new ShownSet().Take(Ids(3, 2, 1), 20, ownOrder: true, hasPoster: x => !bare.Contains(x))); // its own order stays
+	}
+
+	[Fact]
 	public void A_later_row_shows_its_next_titles_not_an_earlier_rows()
 	{
 		var shown = new ShownSet();

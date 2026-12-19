@@ -155,6 +155,8 @@ static class P
 				type.GetProperty("Identity")!.SetValue(prewarm, new Func<BridgeIdentity?>(() => identity));
 				var t0 = Clock.Elapsed.TotalSeconds;
 				type.GetMethod("SignedIn")!.Invoke(prewarm, null);
+				// Nixie 1.16 (optimization, memory): the shell reports the first item page, which starts the backend (older Cores started at SignedIn)
+				type.GetMethod("ItemPageOpened")?.Invoke(prewarm, null);
 				await (Task)type.GetProperty("Current")!.GetValue(prewarm)!;
 				Out($"PREWARM done after {Clock.Elapsed.TotalSeconds - t0:0.000} s: status={host.Status.State} mpv={host.Status.MpvVersion}");
 				if (host.Status.State != MpvBackendState.Running || host.Status.MpvVersion is null) return "the pre-warm did not connect";

@@ -51,18 +51,18 @@ public sealed record IndexEntry
 		init => LibraryIds = value ?? [];
 	}
 	public int? Year { get; init; }
-	public string? PremiereDate { get; init; }
-	public string? TmdbCollection { get; init; }
+	public string? PremiereDate { get; init => field = IndexPool.Of(value); } // 1.16: shared copy
+	public string? TmdbCollection { get; init => field = IndexPool.Of(value); } // 1.16: shared copy
 
 	// 1.7 keyless: the ids outside lists are matched by, on this PC (plan §3): TMDb's, IMDb's and TheTVDB's
 	public string? Tmdb { get; init; }
 	public string? Imdb { get; init; }
 	public string? Tvdb { get; init; }
 	// end 1.7 keyless
-	public string[] Tags { get; init => field = value ?? []; } = [];
-	public string[] Genres { get; init => field = value ?? []; } = [];
-	public string[] Studios { get; init => field = value ?? []; } = [];
-	public string[] Countries { get; init => field = value ?? []; } = [];
+	public string[] Tags { get; init => field = IndexPool.Of(value); } = []; // 1.16: shared copies
+	public string[] Genres { get; init => field = IndexPool.Of(value); } = []; // 1.16: shared copies
+	public string[] Studios { get; init => field = IndexPool.Of(value); } = []; // 1.16: shared copies
+	public string[] Countries { get; init => field = IndexPool.Of(value); } = []; // 1.16: shared copies
 	public double? Rating { get; init; }
 	// 1.7.3 (P0-4): the critics' rating the server keeps (0-100), and how many tags the title had before the allowlist
 	// (Tags keeps only the builders' own): both feed the confidence of a title's score
@@ -76,7 +76,7 @@ public sealed record IndexEntry
 	/// </summary>
 	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
 	public float? Audience { get; init; }
-	public string? OfficialRating { get; init; }
+	public string? OfficialRating { get; init => field = IndexPool.Of(value); } // 1.16: shared copy
 	public long? RunTimeTicks { get; init; }
 	public bool Played { get; init; }
 
@@ -96,7 +96,7 @@ public sealed record IndexEntry
 	public string? PrimaryTag { get; init; }
 	public string? PrimaryBlurHash { get; init; }
 	public DateTimeOffset? Added { get; init; }
-	public IndexPerson[] People { get; init => field = value ?? []; } = [];
+	public IndexPerson[] People { get; init => field = IndexPool.Of(value); } = []; // 1.16: shared copies
 
 	/// <summary>The title's name for its order in a list: the sort name the server keeps, else the name.</summary>
 	public string OrderName => string.IsNullOrEmpty(SortName) ? Name : SortName;

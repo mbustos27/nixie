@@ -103,6 +103,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import imagegen  # noqa: E402
+
+TINY_PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
 import library  # noqa: E402
 import media as media_mod  # noqa: E402
 import admin  # noqa: E402  (Nixie 1.2.0: the administration endpoints)
@@ -915,6 +917,10 @@ class Server:
 
             # ---------------- responses
             def _send(self, code, body=b"", ctype=None, headers=None):
+                # Nixie 1.16 (optimization): FAKESERVER_TINY_IMAGES=1 answers every picture with a 1 x 1 PNG, to tell what the pictures
+                # cost in memory from what the rest of a page costs (docs/OPTIMIZATION.md 3d)
+                if ctype in ("image/png", "image/jpeg") and os.environ.get("FAKESERVER_TINY_IMAGES") == "1" and code == 200 and body:
+                    body, ctype = TINY_PNG, "image/png"
                 self.status = code
                 self.send_response(code)
                 if ctype:
