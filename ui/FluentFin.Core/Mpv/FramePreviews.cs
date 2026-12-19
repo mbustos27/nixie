@@ -146,6 +146,10 @@ public sealed class FramePreviews : IFramePreviews
 
 	private readonly Func<long> _nowMs;
 	private long _lastStartMs = long.MinValue;
+	private long _lastFailureMs;
+
+	/// <summary>Broken reads further apart than this do not add up to turn previews off for the play (a blip, not a server that can't).</summary>
+	public static readonly TimeSpan FailureMemory = TimeSpan.FromSeconds(60);
 	private int _cancelledRun;
 	private readonly IFrameGrabber _grabber;
 	private readonly Func<FrameContext> _context;
@@ -387,7 +391,7 @@ public sealed class FramePreviews : IFramePreviews
 			{
 				lock (_lock)
 				{
-					if (++_failures >= MaxFailures)
+					if (NoteFailure())
 					{
 						_refused = "no frames could be made";
 					}
@@ -448,7 +452,7 @@ public sealed class FramePreviews : IFramePreviews
 			bool off;
 			lock (_lock)
 			{
-				off = ++_failures >= MaxFailures;
+				off = NoteFailure();
 				if (off)
 				{
 					_refused = "no frames could be made";
@@ -466,6 +470,19 @@ public sealed class FramePreviews : IFramePreviews
 				ScheduleIdleRelease();
 			}
 		}
+	}
+
+	/// <summary>One broken read, counted (under <c>_lock</c>): true when it is the <see cref="MaxFailures"/>th in a row within <see cref="FailureMemory"/> of each other.</summary>
+	private bool NoteFailure()
+	{
+		var now = _nowMs();
+		if (_failures > 0 && now - _lastFailureMs > FailureMemory.TotalMilliseconds)
+		{
+			_failures = 0; // a network blip an hour ago is not "no frames can be made"
+		}
+
+		_lastFailureMs = now;
+		return ++_failures >= MaxFailures;
 	}
 
 	private void ScheduleIdleRelease()
