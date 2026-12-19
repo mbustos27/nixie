@@ -773,16 +773,51 @@ public partial class HomeViewModel
 		return shown;
 	}
 
-	// Nixie 1.16: Silo's rows read after these were made: their titles leave the rows under them (not a franchise's, in its order)
-	private void LeaveSilosTitles()
+	// Nixie 1.16 (the review's M3): Silo's rows read after these were made: the Nixie rows are drawn again from their whole lists
+	// through a shown-set that starts with Silo's titles, as the first build does (a row that lost a title takes the next one, and
+	// one Silo gave a title back takes it back): Home is the same whichever read finished first
+	internal async Task LeaveSilosTitles()
 	{
-		var silos = SiloRows.SelectMany(x => x.Items).Select(x => x.Dto.Id).OfType<Guid>().ToHashSet();
-		foreach (var row in NixieRows.Where(x => !x.Collection.HasOwnOrder && x.Items.Any(i => i.Dto.Id is { } id && silos.Contains(id))).ToList())
+		var session = Session;
+		var shown = SiloShown();
+		var plan = new List<(NixieHomeRowViewModel Row, List<Guid> Ids)>();
+		foreach (var row in NixieRows.ToList())
 		{
-			var left = row.Items.Select(x => x.Dto).Where(x => x.Id is not { } id || !silos.Contains(id)).ToList();
-			if (left.Count >= ShownSet.LeastCards)
+			var ids = shown.Take(row.Collection.ItemIds, NixieRowLength, row.Collection.HasOwnOrder);
+			plan.Add((row, ids));
+		}
+
+		var have = NixieRows.SelectMany(x => x.Items).Select(x => x.Dto).Where(x => x.Id is not null).GroupBy(x => x.Id!.Value).ToDictionary(x => x.Key, x => x.First());
+		var missing = plan.SelectMany(x => x.Ids).Where(x => !have.ContainsKey(x)).Distinct().ToList();
+		if (missing.Count > 0)
+		{
+			var more = (JellyfinClient is null ? null : await JellyfinClient.GetItemsByIds(missing))
+				?? (SmartCollectionServices.Index?.Current is { } snapshot ? Saved(snapshot, missing) : []);
+			foreach (var dto in more.Where(x => x.Id is not null))
 			{
-				row.Take(row.Collection, left);
+				have.TryAdd(dto.Id!.Value, dto);
+			}
+
+			if (Session != session)
+			{
+				return;
+			}
+		}
+
+		foreach (var (row, ids) in plan)
+		{
+			if (ids.Any(x => !have.ContainsKey(x)))
+			{
+				continue; // a title that could not be read now: the row stays as it is (nothing is cut for a read that failed)
+			}
+
+			var cards = ids.Select(x => have[x]).ToList();
+			if (cards.Count >= Math.Min(ShownSet.LeastCards, row.Collection.ItemIds.Count) && cards.Count > 0)
+			{
+				if (!KeepCards(row.Items, cards))
+				{
+					row.Take(row.Collection, cards);
+				}
 			}
 			else
 			{

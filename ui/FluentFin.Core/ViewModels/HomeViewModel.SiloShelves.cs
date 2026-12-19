@@ -238,7 +238,7 @@ public partial class HomeViewModel
 		}
 
 		PlaceSiloRows(kinds);
-		LeaveSilosTitles(); // Nixie 1.16
+		await LeaveSilosTitles(); // Nixie 1.16
 		// 1.14 (D1 with silo2): Silo's Recently added row gone since: New films and New shows are read again once this load's reads are in
 		_newInShownAgain |= siloRecentBefore && !SilosRecentlyAddedShown;
 		ApplySiloHides();
