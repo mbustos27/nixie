@@ -182,12 +182,12 @@ issues live in [mbustos27/nixie-tv](https://github.com/mbustos27/nixie-tv).
 
 ## What's next
 
-- **Silo, your way (1.16):** a Collections page that leads with what you haven't watched, then your Silo profile's own
-  settings, Silo's subtitle tools and a connection-speed check.
-- **Nixie for TV 1.4 and 1.5:** a smoother library grid and Home, "Still watching?" and the rest of the desktop
-  catch-up, then For you on Silo.
-- **Less memory:** a memory limit in Settings and a smaller playback cache (in testing).
-- **Silo, what's new (1.17):** notifications, calendar, shuffle, and On your other devices.
+- **Nixie for TV 1.4:** a smoother library grid and Home on 2 GB boxes, "Still watching?", Silo's own seek previews,
+  and a stream that stops early reopens at the same spot.
+- **Silo, your way (1.16):** a Collections page that leads with what you haven't watched, your Silo profile's own
+  settings, Silo's subtitle tools and a connection-speed check; Nixie for TV 1.5 brings For you on Silo alongside.
+- **Silo, what's new (1.17):** notifications, calendar, shuffle and On your other devices, plus a memory limit in
+  Settings.
 - **Later:** a floating mini player and chapters, social features, a Rust rewrite spike (not scheduled).
 
 For dates, see [What's Next for Nixie](https://claude.ai/artifact/3yHm5yJ1yyETe52qbJQDt5), updated with every release.
