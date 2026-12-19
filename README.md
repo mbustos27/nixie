@@ -182,18 +182,13 @@ issues live in [mbustos27/nixie-tv](https://github.com/mbustos27/nixie-tv).
 
 ## What's next
 
-- **Fixes first:** Continue watching plays on a click, a gamepad's B goes back everywhere and Y opens search, and a
-  film that can't play always says so instead of leaving a black page. Cinematic gets its first fixes: a double press
-  no longer opens a page and bounces back, and the D-pad reaches the library's Sort, Filter and View.
-- **Fewer clicks:** one "New films" and one "New shows" row on Home, your best pick right after Continue watching, and a
-  "For you" view on Movies and Shows, with See all on every row that holds more. Cinematic gets smoother too: keys go
-  where you expect, and posters and the library's preview move less while you browse.
-- **Nixie for TV:** Continue watching and Up next play on OK, episode pages get Go to show, and Back works the same
-  everywhere; then the watchlist, seasonal picks and Hide from Next up for Silo, See all on every row and faster
-  search.
-- **The player** (on hold): a floating picture-in-picture player and chapters.
-- **Social features** (on hold): friends and suggestions through the shared server.
-- **A Rust rewrite spike** (not scheduled).
+- **Silo, your way (1.16):** a Collections page that leads with what you haven't watched, then your Silo profile's own
+  settings, Silo's subtitle tools and a connection-speed check.
+- **Nixie for TV 1.4 and 1.5:** a smoother library grid and Home, "Still watching?" and the rest of the desktop
+  catch-up, then For you on Silo.
+- **Less memory:** a memory limit in Settings and a smaller playback cache (in testing).
+- **Silo, what's new (1.17):** notifications, calendar, shuffle, and On your other devices.
+- **Later:** a floating mini player and chapters, social features, a Rust rewrite spike (not scheduled).
 
 For dates, see [What's Next for Nixie](https://claude.ai/artifact/3yHm5yJ1yyETe52qbJQDt5), updated with every release.
 The full working notes are in [docs/ROADMAP.md](docs/ROADMAP.md).
