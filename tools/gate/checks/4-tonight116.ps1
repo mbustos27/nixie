@@ -10,6 +10,7 @@
 #   5. Play (mouse): the same, once more
 # Dot-sourced by drive.ps1: every name here starts with t116 / T116-. ASCII only.
 . (Join-Path $PSScriptRoot 'silo111-common.ps1')
+. (Join-Path $PSScriptRoot '..\gate-common.ps1')
 $t116Id = if ($env:GATE_ID) { $env:GATE_ID } else { 'tonight116' }
 $t116A = [System.Windows.Automation.AutomationElement]
 
@@ -169,6 +170,92 @@ T116-PlayCase 'mouse' $t116Pick {
 T116-PlayCase 'keyboard' $t116Pick {
     [void][OffscreenUi]::SetFocus((T116-Button 'Play ')); Start-Sleep -Milliseconds 400
     Key 0x0D
+}
+
+# ---- 6. mouse first (on-screen check 1.16): no key has been pressed since the page was entered --------------------------------------------
+function T116-Click($El) { $r = [OffscreenUi]::RectOf($El); $x = [int]($r.X + $r.Width / 2); $y = [int]($r.Y + $r.Height / 2); Say "mouse: click at $x,$y ($($r.Width) x $($r.Height))"; [void][T116Pointer]::Send($script:hwnd, 1, $x, $y) }
+function T116-SayCards([string]$When) {
+    $li = @([OffscreenUi]::Where($script:hwnd, $script:ui.Id, (New-Object System.Windows.Automation.PropertyCondition($t116A::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem))) | Where-Object { -not $_.Cached.IsOffscreen -and $_.Cached.BoundingRectangle.Y -gt 400 -and $_.Cached.BoundingRectangle.Y -lt 900 })
+    $cond = New-Object System.Windows.Automation.PropertyCondition($t116A::HasKeyboardFocusProperty, $true)
+    $fo = @([OffscreenUi]::Where($script:hwnd, $script:ui.Id, $cond)) | Where-Object { $_.Cached.ControlType -ne [System.Windows.Automation.ControlType]::Window } | Select-Object -First 1
+    Say ("cards ${When}: " + (($li | ForEach-Object { $r = $_.Cached.BoundingRectangle; "{0}@{1:N0},{2:N0}" -f $_.Cached.Name, $r.X, $r.Y }) -join ' | ') + $(if ($fo) { $fr = $fo.Cached.BoundingRectangle; "; focus '{0}'@{1:N0},{2:N0}" -f $fo.Cached.Name, $fr.X, $fr.Y } else { '; no focus' }))
+}
+function T116-OnPick { (T116-Focus) -match '^(Play |Details for |Another pick)' }
+function T116-Reenter {
+    Open-Nav 'Home'; Start-Sleep -Milliseconds 800
+    Open-Nav 'Collections'
+    [void](Wait-Until { $n = T116-PlayName; if ($n -match '^Play \S') { $n } } -Seconds 60 -PollMs 150)
+    Start-Sleep -Milliseconds 800
+}
+if ($env:T116_MOUSE -ne '0') {
+    # a row card by mouse; Back by key and by mouse; the card is not what the keyboard returns to unless the mouse opened it
+    foreach ($how in @('key', 'mouse')) {
+        T116-Reenter
+        $name = T116-PlayName
+        $card = Find-Ui -Name $t116Card
+        if (-not $card) { T116-Check "mouse first ($how): the first row's card is there to click" $false "no element named '$t116Card'"; continue }
+        T116-SayCards "before the click ($how)"
+        $clicked = "$($card.Cached.Name)"
+        T116-Click $card
+        $left = Wait-Until { if (-not (T116-Button 'Play ')) { $true } } -Seconds 20 -PollMs 200
+        Start-Sleep -Milliseconds 600
+        if ($how -eq 'key') { Key 0xA6 }
+        else {
+            $bk = Find-Ui -Name 'Back' -Type 'Button'
+            if ($bk) { T116-Click $bk } else { Key 0xA6 }
+        }
+        $back = Wait-Until { if (T116-Button 'Play ') { $true } } -Seconds 20 -PollMs 200
+        Start-Sleep -Milliseconds 800
+        $f = T116-Focus
+        T116-Check "mouse first: a row card opened by a click, Back by $how returns to Collections with the pick as it was" ([bool]$left -and [bool]$back -and (T116-PlayName) -eq $name) "left $([bool]$left), back $([bool]$back), pick '$(T116-PlayName)' was '$name'"
+        T116-SayCards "after Back by $how"
+        # what the user sees: the keyboard is on that card (the click focused it) or on the pick; never lost to the window
+        T116-Check "mouse first: after Back by $how the keyboard is on the card clicked or on the pick, not nowhere" ($f -eq $clicked -or (T116-OnPick)) "focus: '$f', clicked '$clicked'"
+        Key 0x28; Start-Sleep -Milliseconds 300
+        T116-Check "mouse first: a key after Back by $how moves the keyboard (arrows work)" ([bool](T116-Focus)) "focus: '$(T116-Focus)'"
+    }
+    # Details by mouse, Back by key and by mouse
+    foreach ($how in @('key', 'mouse')) {
+        T116-Reenter
+        $name = T116-PlayName
+        $plain = $name -replace '^Play ', ''
+        $det = T116-Button 'Details for '
+        T116-Click $det
+        $pg = Wait-ItemPage $plain 30
+        Start-Sleep -Milliseconds 500
+        if ($how -eq 'key') { Key 0xA6 } else { $bk = Find-Ui -Name 'Back' -Type 'Button'; if ($bk) { T116-Click $bk } else { Key 0xA6 } }
+        $back = Wait-Until { if (T116-Button 'Play ') { $true } } -Seconds 20 -PollMs 200
+        Start-Sleep -Milliseconds 800
+        T116-Check "mouse first: Details by click opens the pick's page; Back by $how returns with the same pick" ([bool]$pg -and [bool]$back -and (T116-PlayName) -eq $name) "page $([bool]$pg), back $([bool]$back), pick '$(T116-PlayName)' was '$name'"
+        $f = T116-Focus
+        T116-Check "mouse first: after Details and Back by $how the keyboard is on the pick (or nowhere yet, never a row card)" ((T116-OnPick) -or -not $f) "focus: '$f'"
+        Key 0x09; Start-Sleep -Milliseconds 300
+        T116-Check "mouse first: Tab after Back by $how lands inside the page" ([bool](T116-Focus)) "focus: '$(T116-Focus)'"
+    }
+}
+
+# ---- 7. 1920 x 1080 at 150 %: the layout is 1280 x 720 view pixels (DPI cannot be set off-screen), the pick's panel whole ----------------
+if ($env:T116_LAYOUT -ne '0') {
+    $t116Size = Set-GateSize '1280x720'
+    T116-Reenter
+    $rects = [ordered]@{}
+    foreach ($n in @('Play ', 'Details for ', 'Another pick')) { $b = T116-Button $n; if ($b) { $rects[$n.Trim()] = [OffscreenUi]::RectOf($b) } }
+    $hd = Find-Ui -Id 'TitleText' -Name 'Collections' -OffscreenToo
+    $hr = if ($hd) { [OffscreenUi]::RectOf($hd) } else { $null }
+    $cl = [GateWindow]::ClientOnScreen($script:hwnd)
+    $bad = @()
+    foreach ($k in $rects.Keys) { $r = $rects[$k]; if ($r.X -lt $cl[0] -or $r.Y -lt $cl[1] -or $r.X + $r.Width -gt $cl[2] -or $r.Y + $r.Height -gt $cl[3]) { $bad += "$k outside the window ($($r.X),$($r.Y) $($r.Width)x$($r.Height))" } }
+    $ks = @($rects.Keys)
+    for ($i = 0; $i -lt $ks.Count; $i++) { for ($j = $i + 1; $j -lt $ks.Count; $j++) {
+        $a = $rects[$ks[$i]]; $b = $rects[$ks[$j]]
+        if ($a.X -lt $b.X + $b.Width -and $b.X -lt $a.X + $a.Width -and $a.Y -lt $b.Y + $b.Height -and $b.Y -lt $a.Y + $a.Height) { $bad += "$($ks[$i]) overlaps $($ks[$j])" } } }
+    T116-Check "at $(Format-GateSize $t116Size) (the layout of 1920 x 1080 at 150 %): Play, Details and Another are whole inside the window and apart" ($rects.Count -eq 3 -and $bad.Count -eq 0) (($bad -join '; ') + " found: $($rects.Keys -join ',')")
+    # the heading is whole and clear of the top bar: its top is at or below the Back button's bottom
+    $bkb = Find-Ui -Name 'Back' -Type 'Button'
+    $barBottom = if ($bkb) { $rb = [OffscreenUi]::RectOf($bkb); $rb.Y + $rb.Height } else { $cl[1] + 48 }
+    T116-Check 'the "Collections" heading is whole and clear of the top bar at 1280 x 720 view pixels' ($hr -and $hr.Y -ge $barBottom -and $hr.Height -ge 20) $(if ($hr) { "heading y $($hr.Y), height $($hr.Height); top bar's bottom $barBottom; client top $($cl[1])" } else { 'no heading' })
+    Shot 'tonight116-1280x720'
+    [void](Set-GateSize 'max')
 }
 
 Test-SiloZeroCompat -Case 'tonight116'

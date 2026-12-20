@@ -330,6 +330,12 @@ function Bk-OpenLibrary([string]$Name) {
 function Bk-OpenCollection([string]$Library, [string]$Title) {
     Bk-OpenLibrary $Library
     Start-Sleep -Milliseconds 1500
+    # 1.16: on the Collections page Tonight's pick and its rows come first, so the collection's tile lies below the fold (at 1280 x 720
+    # and at 2560 x 1392 alike): the page is scrolled down until it is drawn
+    foreach ($pct in @(35, 50, 65, 80, 100)) {
+        if (Wait-Until { Find-MediaCard $Title } -Seconds 3 -PollMs 300) { break }
+        [void][OffscreenUi]::ScrollPage($script:hwnd, $script:ui.Id, $pct); Start-Sleep -Milliseconds 1200
+    }
     Open-Card $Title
     if (-not (Wait-Ui -Id 'OrderButton' -Seconds 20)) { throw "the Collection page of '$Title' did not open" }
     [void](Wait-Until { if ((Bk-Cards).Count) { $true } } -Seconds 15 -PollMs 200)
@@ -481,7 +487,15 @@ Bk-Case 'search' {
 }
 Bk-Case 'collections' {
     Open-Nav 'Collections'
-    $tiles = Wait-Until { $t = @([OffscreenUi]::Where($script:hwnd, $script:ui.Id, (New-Object System.Windows.Automation.PropertyCondition($bkA::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button))) | Where-Object { $_.Cached.Name -like '*, collection, *' }); if ($t.Count -ge 3) { $t } } -Seconds 30 -PollMs 300
+    $findTiles = { $t = @([OffscreenUi]::Where($script:hwnd, $script:ui.Id, (New-Object System.Windows.Automation.PropertyCondition($bkA::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button))) | Where-Object { $_.Cached.Name -like '*, collection, *' }); if ($t.Count -ge 3) { $t } }
+    $tiles = Wait-Until $findTiles -Seconds 30 -PollMs 300
+    # 1.16: Tonight's pick and its rows come first, so the collections' tiles lie below the fold (at 1280 x 720 and at 2560 x 1392
+    # alike): the page is scrolled down until they are drawn
+    foreach ($pct in @(35, 50, 65, 80, 100)) {
+        if ($tiles) { break }
+        [void][OffscreenUi]::ScrollPage($script:hwnd, $script:ui.Id, $pct); Start-Sleep -Milliseconds 1200
+        $tiles = Wait-Until $findTiles -Seconds 4 -PollMs 300
+    }
     if (-not $tiles) { throw 'no collection tiles on the Collections page' }
     Start-Sleep -Milliseconds 1200
     Bk-Take $tiles[2]

@@ -356,6 +356,15 @@ public static class HarnessPointer
 			turn.Toggle();
 		}
 
+		// Nixie 1.16 (the Collections page's mouse-first Back check): a card in a row is no button; a click on it opens it through its
+		// own Invoke, the element nearest above the point that has one (the video's press is the player's, above)
+		else if (target is null && player is null && InvokeAbove(hit) is { } card
+			&& FrameworkElementAutomationPeer.CreatePeerForElement(card)?.GetPattern(PatternInterface.Invoke) is Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider cardInvoke)
+		{
+			// (a press on a row's card does not take the keyboard to it: the keyboard stays where it was, as the row's own press handler leaves it)
+			cardInvoke.Invoke();
+		}
+
 		if (player is not null)
 		{
 			Windows.Foundation.Point Position(UIElement relative) => content.TransformToVisual(relative).TransformPoint(at);
@@ -384,6 +393,24 @@ public static class HarnessPointer
 
 		player.SeekBarReleased();
 		player.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, player.KeepKeyboardAfterPointer);
+	}
+
+	/// <summary>The nearest element above <paramref name="hit"/> whose automation peer has an Invoke (a row's card), else null.</summary>
+	private static FrameworkElement? InvokeAbove(DependencyObject hit)
+	{
+		for (var node = hit; node is not null; node = VisualTreeHelper.GetParent(node))
+		{
+			// (a list item only: a click on a blank part of a page, or on a panel that happens to be invokable, does nothing here)
+			if (node is FrameworkElement element
+				&& FrameworkElementAutomationPeer.CreatePeerForElement(element) is { } peer
+				&& peer.GetAutomationControlType() == Microsoft.UI.Xaml.Automation.Peers.AutomationControlType.ListItem
+				&& peer.GetPattern(PatternInterface.Invoke) is not null)
+			{
+				return element;
+			}
+		}
+
+		return null;
 	}
 
 	/// <summary>The control a press at <paramref name="hit"/> goes to: the nearest button, slider, list item or toggle above it.</summary>
