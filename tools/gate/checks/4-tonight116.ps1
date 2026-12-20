@@ -103,6 +103,22 @@ $t116Shown = T116-Ms 'Collections: \d+ rows in \d+ ms'
 T116-Check 'the page title shows within 6 s of the click, the pick within 20 s (a real-sized library)' ($t116TitleMs -lt 6000 -and $t116PickMs -lt 20000) "title $t116TitleMs ms, pick $t116PickMs ms after the click; rows built in $t116Shown ms; library $env:FAKESERVER_BIG_LIBRARY"
 T116-Check 'the pick and its rows are made in under 2 s, off the UI thread, from the saved index' ($t116Made -ge 0 -and $t116Made -lt 2000) "$t116Made ms"
 
+# ---- 1b. a card of the title rows, and the way back (on-screen check, review m3) ------------------------------------------------------
+# Down from the pick into the first row, Enter opens that title, Back returns the keyboard to that same card; then Up goes to the pick
+# again (the rows' last used card is remembered: a later leave by the pick's Details must not return to it)
+Key 0x28; Start-Sleep -Milliseconds 500
+$t116Card = T116-Focus
+T116-Check 'Down from the pick reaches a card of the first row (not Play, Details or Another)' ($t116Card -and $t116Card -notmatch '^(Play |Details for |Another pick)') "focus: '$t116Card'"
+Key 0x0D
+$t116Left = Wait-Until { if (-not (T116-Button 'Play ')) { $true } } -Seconds 20 -PollMs 200
+Start-Sleep -Milliseconds 500
+Key 0xA6
+$t116BackRow = Wait-Until { if (T116-Button 'Play ') { $true } } -Seconds 20 -PollMs 200
+[void](Wait-Until { if ((T116-Focus) -eq $t116Card) { $true } } -Seconds 4 -PollMs 100)
+T116-Check 'Enter on a row card leaves the page; Back returns the keyboard to that same card' ([bool]$t116Left -and [bool]$t116BackRow -and (T116-Focus) -eq $t116Card) "left: $([bool]$t116Left); back: $([bool]$t116BackRow); focus '$(T116-Focus)', was '$t116Card'"
+[void][OffscreenUi]::SetFocus((T116-Button 'Play ')); Start-Sleep -Milliseconds 400
+T116-Check 'the keyboard goes back to Play' ((T116-Focus) -eq $t116Name) "focus: '$(T116-Focus)'"
+
 # ---- 2. Another (keyboard) ---------------------------------------------------------------------------------------------------------
 $t116Settled = T116-Quiet
 $t116Mark1 = Get-Mark
@@ -137,6 +153,9 @@ $t116Back = Wait-Until { if (T116-Button 'Play ') { $true } } -Seconds 20 -PollM
 Start-Sleep -Milliseconds 800
 $t116Now = Wait-Until { $n = T116-PlayName; if ($n -match '^Play \S') { $n } } -Seconds 5 -PollMs 150
 T116-Check 'Back from Details returns to Collections with the same pick' ([bool]$t116Back -and $t116Now -eq $t116Name) "now '$t116Now', was '$t116Name'"
+# (review m3) the keyboard comes back to the pick, not to the row card used earlier in the visit
+[void](Wait-Until { if ((T116-Focus) -match '^(Play |Details for |Another pick)') { $true } } -Seconds 4 -PollMs 100)
+T116-Check 'Back from Details puts the keyboard on the pick (not on a card of the rows used earlier)' ((T116-Focus) -match '^(Play |Details for |Another pick)') "focus: '$(T116-Focus)'"
 
 # ---- 4. Play, mouse ----------------------------------------------------------------------------------------------------------------
 T116-PlayCase 'mouse' $t116Pick {

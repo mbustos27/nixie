@@ -147,6 +147,7 @@ public sealed partial class CollectionsPage : Page
 	protected override void OnNavigatingFrom(Microsoft.UI.Xaml.Navigation.NavigatingCancelEventArgs e)
 	{
 		CollectionTile? tile = null;
+		var inTitleRows = false;
 		for (var node = XamlRoot is { } root ? Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(root) as DependencyObject : null; node is not null; node = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(node))
 		{
 			if (node is FrameworkElement { Tag: CollectionTile focused })
@@ -154,14 +155,20 @@ public sealed partial class CollectionsPage : Page
 				tile = focused;
 				break;
 			}
+
+			inTitleRows |= ReferenceEquals(node, TitleRowsView);
 		}
 
 		LeftAt[PlaceKey(ViewModel.Place)] = (tile is null ? null : new WeakReference<CollectionTile>(tile), PageScroller.VerticalOffset);
-		// 1.16: a card of the rows above the collections, left by the keyboard
-		_leftCard = tile is null && ShelfRow.LastUsed is { Tag: string key } shelf && shelf.LastItem is BaseItemViewModel item
+		// 1.16: a card of the rows above the collections, left by the keyboard (only when the keyboard was in those rows: ShelfRow.LastUsed
+		// is the last shelf used anywhere, so leaving by the pick's Play or Details sent Back to a card of an earlier visit's row)
+		_leftCard = LeftFromTitleRow(tile is not null, inTitleRows) && ShelfRow.LastUsed is { Tag: string key } shelf && shelf.LastItem is BaseItemViewModel item
 			&& ViewModel.TitleRows.FirstOrDefault(x => x.Key == key) is { } titles ? (key, Math.Max(0, titles.Items.IndexOf(item))) : null;
 		base.OnNavigatingFrom(e);
 	}
+
+	/// <summary>1.16: the page was left from a card of the title rows (not a collection tile, not the pick's buttons).</summary>
+	public static bool LeftFromTitleRow(bool tileFocused, bool focusInTitleRows) => !tileFocused && focusInTitleRows;
 
 	/// <summary>Nixie 1.7.4: Back's place: the page as far down as it was, the tile left from given the keyboard; false when it is not there.</summary>
 	private bool FocusReturned()
