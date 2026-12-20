@@ -46,7 +46,7 @@ public sealed class FrameReaderTests
 	[Fact]
 	public void LettingTheCoreGo_DoesNotWaitOnItsSlowTeardown_UnlessAsked()
 	{
-		using var release = new ManualResetEventSlim();
+		var release = new ManualResetEventSlim(); // not disposed: the stand-in teardown thread may still be entering Wait when the test ends (it crashed the test host)
 		var started = Environment.TickCount64;
 		MpvFrameReader.EndCore(() => release.Wait(TimeSpan.FromSeconds(10)), wait: false); // a read stuck on a slow link
 		Assert.True(Environment.TickCount64 - started < 1000, "Release (pause, item change, page leave: the UI thread) must return at once");
