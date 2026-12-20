@@ -146,7 +146,7 @@ $c119Row = Wait-Ui -Name ' E' -Type 'ListItem' -Contains -OffscreenToo -Seconds 
 Check "social ($c113Tag): the Journal shows rows after a sync" ([bool]$c119Row) 'no ListItem with an episode code appeared in 30 s'
 if ($c119Row) {
     Check "social ($c113Tag): a row says S2 E4, never S02 E04" ($c119Row.Current.Name -match ' S\d{1,2} E\d{1,3}' -and $c119Row.Current.Name -notmatch ' S0\d E\d\d') "'$($c119Row.Current.Name)'"
-    $c119Opt = Find-Ui -Name 'Entry options for' -Type 'Button' -Contains -OffscreenToo
+    $c119Opt = Wait-Ui -Name 'Entry options for' -Type 'Button' -Contains -OffscreenToo -Seconds 10 # Editorial fades the page in: the row's button is realized a moment later
     Check "social ($c113Tag): a row's options button names its row" ([bool]$c119Opt -and $c119Opt.Current.Name -match 'Entry options for .+ S\d') $(if ($c119Opt) { "'$($c119Opt.Current.Name)'" } else { 'no such button' })
 }
 Shot "$c113Tag-journal-1920"
