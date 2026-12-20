@@ -19,14 +19,14 @@ function Mi118-Lines([string]$Pattern) {
             Get-Content -LiteralPath $_.FullName -Encoding utf8 -ErrorAction SilentlyContinue | Where-Object { $_ -match $Pattern }
         })
 }
-function Mi118-Rect { $r = New-Object Mi118.Win+RECT; [void][Mi118.Win]::GetWindowRect($script:hwnd, [ref]$r); [pscustomobject]@{ X = $r.L; Y = $r.T; W = $r.R - $r.L; H = $r.B - $r.T } }
+function Mi118-Rect { $mi_r = New-Object Mi118.Win+RECT; [void][Mi118.Win]::GetWindowRect($script:hwnd, [ref]$mi_r); [pscustomobject]@{ X = $mi_r.L; Y = $mi_r.T; W = $mi_r.R - $mi_r.L; H = $mi_r.B - $mi_r.T } }
 function Mi118-Top { ([Mi118.Win]::GetWindowLong($script:hwnd, -20) -band 0x8) -ne 0 }
 function Mi118-Count([string]$Pattern) { @(Mi118-Lines $Pattern).Count }
 # the mini window is the always-on-top one (the bar itself hides while the video plays)
 function Mi118-InMini { Mi118-Top }
 function Mi118-Wait([scriptblock]$Cond) { [bool](Wait-Until $Cond -Seconds 8 -PollMs 200) }
-function Mi118-Value { $e = Find-Ui -Id 'MiniSeek'; if (-not $e) { return $null }
-    try { ([System.Windows.Automation.RangeValuePattern]$e.GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)).Current.Value } catch { $null } }
+function Mi118-Value { $mi_e = Find-Ui -Id 'MiniSeek'; if (-not $mi_e) { return $null }
+    try { ([System.Windows.Automation.RangeValuePattern]$mi_e.GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)).Current.Value } catch { $null } }
 
 Say "then-118-mini: theme $miTheme"
 if ($env:MINI_SIZE -match '^(\d+)x(\d+)$') {
@@ -38,61 +38,61 @@ $miButton = Wait-Ui -Id 'MiniButton' -Seconds 10
 Check "118 $miTheme | the bar has a 'Mini player' button beside Full screen" ($miButton -and $miButton.Current.Name -eq 'Mini player') $(if ($miButton) { $miButton.Current.Name })
 $miFull = Find-Ui -Id 'FullScreenButton'
 if ($miButton -and $miFull) {
-    $a = [OffscreenUi]::RectOf($miButton); $b = [OffscreenUi]::RectOf($miFull)
-    Check "118 $miTheme | the button is beside Full screen, not on it, inside the window" ($a.Right -le $b.Left + 1 -and $a.Left -ge $miBefore.X) "mini $a full $b"
+    $mi_a = [OffscreenUi]::RectOf($miButton); $mi_b = [OffscreenUi]::RectOf($miFull)
+    Check "118 $miTheme | the button is beside Full screen, not on it, inside the window" ($mi_a.Right -le $mi_b.Left + 1 -and $mi_a.Left -ge $miBefore.X) "mini $mi_a full $mi_b"
 }
 
 # ---- keyboard first: P right after the play step (the keyboard is where the page left it) -------------------------------
 Key 0x50
-$in = Mi118-Wait { Mi118-InMini }
-Check "118 $miTheme | keyboard first: P makes the window the mini player (mini bar there)" $in
-if ($in) {
+$mi_in = Mi118-Wait { Mi118-InMini }
+Check "118 $miTheme | keyboard first: P makes the window the mini player (mini bar there)" $mi_in
+if ($mi_in) {
     Start-Sleep -Milliseconds 900
-    $r = Mi118-Rect
-    Check "118 $miTheme | it is small (under half the screen's width) and always on top" ($r.W -lt ($miBefore.W * 0.6) -and $r.W -ge 320 -and (Mi118-Top)) "rect $($r | ConvertTo-Json -Compress) top $(Mi118-Top)"
-    $miniRect = $r
-    $ratio = $null
-    $seek = Find-Ui -Id 'MiniSeek'; $play = Find-Ui -Id 'MiniPlayPauseButton'; $rest = Find-Ui -Id 'MiniRestoreButton'; $close = Find-Ui -Id 'MiniCloseButton'
-    Check "118 $miTheme | the mini bar has Play/Pause, Seek, Back to full and Close" ($seek -and $play -and $rest -and $close) "seek $([bool]$seek) play $([bool]$play) back $([bool]$rest) close $([bool]$close)"
-    foreach ($e in @($play, $seek, $rest, $close)) {
-        if ($e) { $q = [OffscreenUi]::RectOf($e); Check "118 $miTheme | '$($e.Current.Name)' is inside the mini window" ($q.Left -ge $r.X -and $q.Right -le ($r.X + $r.W) -and $q.Top -ge $r.Y -and $q.Bottom -le ($r.Y + $r.H)) "ctl $q win $($r | ConvertTo-Json -Compress)" }
+    $mi_r = Mi118-Rect
+    Check "118 $miTheme | it is small (under half the screen's width) and always on top" ($mi_r.W -lt ($miBefore.W * 0.6) -and $mi_r.W -ge 320 -and (Mi118-Top)) "rect $($mi_r | ConvertTo-Json -Compress) top $(Mi118-Top)"
+    $mi_miniRect = $mi_r
+    $mi_ratio = $null
+    $mi_seek = Find-Ui -Id 'MiniSeek'; $mi_play = Find-Ui -Id 'MiniPlayPauseButton'; $mi_rest = Find-Ui -Id 'MiniRestoreButton'; $mi_close = Find-Ui -Id 'MiniCloseButton'
+    Check "118 $miTheme | the mini bar has Play/Pause, Seek, Back to full and Close" ($mi_seek -and $mi_play -and $mi_rest -and $mi_close) "seek $([bool]$mi_seek) play $([bool]$mi_play) back $([bool]$mi_rest) close $([bool]$mi_close)"
+    foreach ($mi_e in @($mi_play, $mi_seek, $mi_rest, $mi_close)) {
+        if ($mi_e) { $mi_q = [OffscreenUi]::RectOf($mi_e); Check "118 $miTheme | '$($mi_e.Current.Name)' is inside the mini window" ($mi_q.Left -ge $mi_r.X -and $mi_q.Right -le ($mi_r.X + $mi_r.W) -and $mi_q.Top -ge $mi_r.Y -and $mi_q.Bottom -le ($mi_r.Y + $mi_r.H)) "ctl $mi_q win $($mi_r | ConvertTo-Json -Compress)" }
     }
     Check "118 $miTheme | the full bars are gone (no seek bar, no Back, no Full screen button)" (-not (Find-Ui -Id 'SeekBar') -and -not (Find-Ui -Id 'BackButton') -and -not (Find-Ui -Id 'FullScreenButton'))
     Check "118 $miTheme | the Editorial column and the pills are gone" (-not (Find-Ui -Name 'Go to ' -Contains))
-    Check "118 $miTheme | names: Play, Back to full, Close and go back" ($play.Current.Name -match '^(Play|Pause)$' -and $rest.Current.Name -eq 'Back to full' -and $close.Current.Name -eq 'Close and go back') "$($play.Current.Name) / $($rest.Current.Name) / $($close.Current.Name)"
+    Check "118 $miTheme | names: Play, Back to full, Close and go back" ($mi_play.Current.Name -match '^(Play|Pause)$' -and $mi_rest.Current.Name -eq 'Back to full' -and $mi_close.Current.Name -eq 'Close and go back') "$($mi_play.Current.Name) / $($mi_rest.Current.Name) / $($mi_close.Current.Name)"
     Shot "118-mini-$miTheme"
 
     # plays on, no reload: Space plays, the seek value moves, one Playing and no stop
-    $v1 = Mi118-Value
+    $mi_v1 = Mi118-Value
     Key 0x20; Start-Sleep -Seconds 3; Key 0x20; Start-Sleep -Milliseconds 600
-    $v2 = Mi118-Value
-    Check "118 $miTheme | in the mini player the video plays on (seek $v1 -> $v2), and paused again" ($null -ne $v1 -and $v2 -gt $v1 + 1.5)
+    $mi_v2 = Mi118-Value
+    Check "118 $miTheme | in the mini player the video plays on (seek $mi_v1 -> $mi_v2), and paused again" ($null -ne $mi_v1 -and $mi_v2 -gt $mi_v1 + 1.5)
 
     # the bar's own seek: a click on the slider moves the position
-    $q = [OffscreenUi]::RectOf($seek)
+    $mi_q = [OffscreenUi]::RectOf($mi_seek)
     # ---- keyboard out: Esc ---------------------------------------------------------------------------------------------------
     Key 0x1B
-    $out = Mi118-Wait { -not (Mi118-InMini) }
+    $mi_out = Mi118-Wait { -not (Mi118-InMini) }
     Start-Sleep -Milliseconds 700
-    $back = Mi118-Rect
-    Check "118 $miTheme | Esc puts the window back at the exact rectangle" ($out -and [math]::Abs($back.W - $miBefore.W) -le 1 -and [math]::Abs($back.H - $miBefore.H) -le 1 -and [math]::Abs($back.X - $miBefore.X) -le 1) "before $($miBefore | ConvertTo-Json -Compress) after $($back | ConvertTo-Json -Compress)"
+    $mi_back = Mi118-Rect
+    Check "118 $miTheme | Esc puts the window back at the exact rectangle" ($mi_out -and [math]::Abs($mi_back.W - $miBefore.W) -le 1 -and [math]::Abs($mi_back.H - $miBefore.H) -le 1 -and [math]::Abs($mi_back.X - $miBefore.X) -le 1) "before $($miBefore | ConvertTo-Json -Compress) after $($mi_back | ConvertTo-Json -Compress)"
     Check "118 $miTheme | not on top any more, the full bars are back" (-not (Mi118-Top) -and (Find-Ui -Id 'SeekBar') -and (Find-Ui -Id 'MiniButton'))
 }
 
 # ---- mouse first: the button, then Back to full ---------------------------------------------------------------------------
-$btn = Find-Ui -Id 'MiniButton'
-if ($btn) {
-    [OffscreenUi]::InvokeAsync([OffscreenUi]::InvokePatternOf($btn))
-    $in2 = Mi118-Wait { Mi118-InMini }
-    Check "118 $miTheme | mouse first: the button makes the mini player" $in2
-    if ($in2) {
+$mi_btn = Find-Ui -Id 'MiniButton'
+if ($mi_btn) {
+    [OffscreenUi]::InvokeAsync([OffscreenUi]::InvokePatternOf($mi_btn))
+    $mi_in2 = Mi118-Wait { Mi118-InMini }
+    Check "118 $miTheme | mouse first: the button makes the mini player" $mi_in2
+    if ($mi_in2) {
         Start-Sleep -Milliseconds 900
-        $rest = Find-Ui -Id 'MiniRestoreButton'
-        if ($rest) { [OffscreenUi]::InvokeAsync([OffscreenUi]::InvokePatternOf($rest)) }
-        $out2 = Mi118-Wait { -not (Mi118-InMini) }
+        $mi_rest = Find-Ui -Id 'MiniRestoreButton'
+        if ($mi_rest) { [OffscreenUi]::InvokeAsync([OffscreenUi]::InvokePatternOf($mi_rest)) }
+        $mi_out2 = Mi118-Wait { -not (Mi118-InMini) }
         Start-Sleep -Milliseconds 700
-        $back = Mi118-Rect
-        Check "118 $miTheme | Back to full restores the window ($($back.W)x$($back.H))" ($out2 -and [math]::Abs($back.W - $miBefore.W) -le 1 -and [math]::Abs($back.H - $miBefore.H) -le 1)
+        $mi_back = Mi118-Rect
+        Check "118 $miTheme | Back to full restores the window ($($mi_back.W)x$($mi_back.H))" ($mi_out2 -and [math]::Abs($mi_back.W - $miBefore.W) -le 1 -and [math]::Abs($mi_back.H - $miBefore.H) -le 1)
     }
 }
 
@@ -108,17 +108,17 @@ Start-Sleep -Milliseconds 700
 Key 0x50; [void](Mi118-Wait { Mi118-InMini }); Start-Sleep -Milliseconds 900
 Key 0x46
 Start-Sleep -Milliseconds 2000
-$fs = Mi118-Rect
-Check "118 $miTheme | F in the mini player: the mini player is left and the window is full screen" (-not (Mi118-InMini) -and $fs.W -ge 2000 -and (Find-Ui -Id 'SeekBar')) "rect $($fs | ConvertTo-Json -Compress)"
+$mi_fs = Mi118-Rect
+Check "118 $miTheme | F in the mini player: the mini player is left and the window is full screen" (-not (Mi118-InMini) -and $mi_fs.W -ge 2000 -and (Find-Ui -Id 'SeekBar')) "rect $($mi_fs | ConvertTo-Json -Compress)"
 Key 0x1B; Start-Sleep -Milliseconds 1500
 
 # ---- Close: leaves the player (Back always has a way up), the window put back, one stop -----------------------------------------
 Key 0x50; [void](Mi118-Wait { Mi118-InMini }); Start-Sleep -Milliseconds 900
-$close = Find-Ui -Id 'MiniCloseButton'
-$stopsBefore = Mi118-Count 'Playback stopped|Stopped'
-if ($close) { [OffscreenUi]::InvokeAsync([OffscreenUi]::InvokePatternOf($close)) }
-$left = Mi118-Wait { -not (Find-Ui -Id 'MiniSeek') -and -not (Find-Ui -Id 'MiniButton') }
+$mi_close = Find-Ui -Id 'MiniCloseButton'
+$mi_stopsBefore = Mi118-Count 'Playback stopped|Stopped'
+if ($mi_close) { [OffscreenUi]::InvokeAsync([OffscreenUi]::InvokePatternOf($mi_close)) }
+$mi_left = Mi118-Wait { -not (Find-Ui -Id 'MiniSeek') -and -not (Find-Ui -Id 'MiniButton') }
 Start-Sleep -Milliseconds 1200
-$end = Mi118-Rect
-Check "118 $miTheme | Close leaves the player and the window is back to its size ($($end.W)x$($end.H))" ($left -and [math]::Abs($end.W - $miBefore.W) -le 1 -and [math]::Abs($end.H - $miBefore.H) -le 1 -and -not (Mi118-Top))
+$mi_end = Mi118-Rect
+Check "118 $miTheme | Close leaves the player and the window is back to its size ($($mi_end.W)x$($mi_end.H))" ($mi_left -and [math]::Abs($mi_end.W - $miBefore.W) -le 1 -and [math]::Abs($mi_end.H - $miBefore.H) -le 1 -and -not (Mi118-Top))
 Check "118 $miTheme | the log shows the page leaving put the window back first" ((Mi118-Count '\[mini\] leaving now: the page is left') -ge 1)

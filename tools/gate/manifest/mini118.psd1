@@ -18,4 +18,12 @@
         Themes = @('Editorial', 'DriveIn'); Sizes = 'none'; Dev = $true; Minutes = 12
         Fails173 = 'new in 1.18: the base build has no chapter column or bulbs'
     }
+    @{
+        Id = 'silo-chapters'; Class = 6; Owner = 'mini118'
+        What = 'On a native Silo sign-in (the fake''s silo-native profile), the episode''s chapters from Silo''s version reach the player: the bar''s Chapters button counts them, Editorial''s paused column lists them and a click seeks'
+        Kind = 'then'; Before = 'tools\gate\checks\2-silo111-add.ps1'; Then = 'tools\gate\checks\6-silo-chapters118.ps1'; Steps = 'wait:1'; SignIn = 'quickconnect'; Settings = @()
+        Env = @{ NIXIE_FAKE_PROFILE = 'silo-native' }
+        Themes = @('Editorial', 'DriveIn'); Sizes = 'none'; Dev = $true; Minutes = 8
+        Fails173 = 'new in 1.18: the base build has no chapter column'
+    }
 ) }

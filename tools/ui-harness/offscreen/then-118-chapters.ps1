@@ -32,11 +32,17 @@ if ($chTheme -eq 'Editorial') {
         Check "118 $chTheme | $chN chapters: the column shows some, not all (it scrolls)" ($rows.Count -ge 5 -and $rows.Count -lt $chN) "shown $($rows.Count)"
         Check "118 $chTheme | every shown row is clear of the seek bar and inside the window" (@($rows | Where-Object { $q = [OffscreenUi]::RectOf($_); $q.Bottom -gt $seekTop -or $q.Right -gt $win.Right }).Count -eq 0)
         $lastRow = $allRows[-1]
-        [void][OffscreenUi]::SetFocus($lastRow); Start-Sleep -Milliseconds 600
-        Check "118 $chTheme | the last chapter is reachable by keyboard (focus scrolls it into view)" (-not $lastRow.Current.IsOffscreen) "offscreen $($lastRow.Current.IsOffscreen)"
+        # by keyboard, as a user: Tab through the column from its first chapter to its last (focus scrolls each into view)
+        [void][OffscreenUi]::SetFocus($allRows[0]); Start-Sleep -Milliseconds 300
+        for ($i = 1; $i -lt $chN; $i++) { Key 0x09; Start-Sleep -Milliseconds 80 }
+        Start-Sleep -Milliseconds 500
+        $f = [OffscreenUi]::Focused($script:hwnd, $script:ui.Id)
+        Check "118 $chTheme | Tab from the first chapter reaches the last, scrolled into view" ((-not $lastRow.Current.IsOffscreen) -and $f -match 'Go to ') "offscreen $($lastRow.Current.IsOffscreen) focus $f"
         Shot "118-column24-$chTheme"
-        [OffscreenUi]::InvokeAsync([OffscreenUi]::InvokePatternOf($lastRow)); Start-Sleep -Milliseconds 800
-        Check "118 $chTheme | choosing the last chapter seeks there (elapsed $(Ch118-Elapsed))" ((Ch118-Elapsed) -match '^\d+:\d\d')
+        $before = Ch118-Elapsed
+        [OffscreenUi]::InvokeAsync([OffscreenUi]::InvokePatternOf($lastRow))
+        $moved = Wait-Until { if ((Ch118-Elapsed) -ne $before) { $true } } -Seconds 6 -PollMs 200
+        Check "118 $chTheme | choosing the last chapter seeks there (was $before, now $(Ch118-Elapsed))" ([bool]$moved)
     }
     elseif ($rows.Count -eq 6) {
         Check "118 $chTheme | the chapter playing is named so for Narrator ('..., playing now')" (@($rows | Where-Object { $_.Current.Name -like '*playing now' }).Count -eq 1) (($rows | ForEach-Object { $_.Current.Name }) -join ' | ')
