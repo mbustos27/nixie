@@ -7,7 +7,7 @@ namespace FluentFin.Core.Tests.Punch;
 
 /// <summary>
 /// Nixie 1.20: a change the party raises on a socket's or the timer's thread (a friend joins, a status line moves) must be drawn on the thread that made
-/// the screen's model, even when the screen never set <c>Post</c>: WinUI refuses it on any other thread (0x8001010E) and the app ended.
+/// the screen's model, even when the screen never set <c>Post</c>: WinUI refuses it on any other thread (0x8001010E), which in 1.19.0 ended the party ("the link failed") when a friend joined with the screen open.
 /// </summary>
 public sealed class PunchScreenThreadTests
 {

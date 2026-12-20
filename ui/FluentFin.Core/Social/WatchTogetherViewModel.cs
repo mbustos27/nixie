@@ -38,7 +38,7 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 	/// <summary>
 	/// The thread this screen's model was made on (the screen's). The dialog service gives the screen a NEW model after the screen set <see cref="Post"/> on its own, so
 	/// <see cref="Post"/> can be null here; a change raised from a socket's or the timer's thread must still be drawn on this one (WinUI refuses it on any other:
-	/// 0x8001010E, an unhandled error that ended the app when a friend joined with the screen open).
+	/// 0x8001010E, an unhandled error; and in 1.19.0 the throw went back into the party's own task, which ended the party with "the link failed" the moment a friend joined with this screen open).
 	/// </summary>
 	private readonly SynchronizationContext? _screen = SynchronizationContext.Current;
 

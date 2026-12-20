@@ -19,7 +19,7 @@ public sealed class LiveStunFactAttribute : FactAttribute
 /// Nixie 1.20 (hole punching), live: the default STUN servers (Google and Cloudflare) are asked once, from one real socket, as the Test button does. It
 /// reads and prints nothing but the kind of network (the addresses are never written down). Next to the fakes, so a change on their side is seen.
 /// </summary>
-[Trait("Category", "LiveIndex")] // the release build leaves this category out: it asks the internet
+[Trait("Category", "LiveTrending")] // the release build leaves this category out: it asks the internet
 public sealed class LiveStunTests
 {
 	[LiveStunFact]
