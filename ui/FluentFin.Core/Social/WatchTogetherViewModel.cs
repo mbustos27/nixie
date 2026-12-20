@@ -67,6 +67,33 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 
 	public bool HasInvite => _session.InviteCode is not null;
 
+	/// <summary>1.20: Settings' Direct link is on: "Make a direct invite" is offered.</summary>
+	public bool DirectOn => _session.Punch?.Enabled == true;
+
+	public bool CanStartDirect => CanStart && DirectOn;
+
+	/// <summary>The host's invite is waiting for the friend's answer.</summary>
+	public bool AwaitingAnswer => _session.AwaitingAnswer;
+
+	/// <summary>The friend's answer, to send back to the host.</summary>
+	public string AnswerCode => _session.AnswerCode ?? "";
+
+	public bool HasAnswer => _session.AnswerCode is not null;
+
+	public bool HasWarning => !string.IsNullOrEmpty(_session.Warning);
+
+	public string Warning => _session.Warning ?? "";
+
+	public string InviteNote => _session.IsDirect
+		? "It works once, for 10 minutes. Your friend sends you an answer: paste it below."
+		: "It works once, for 30 minutes.";
+
+	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(CanTakeAnswer))]
+	public partial string AnswerText { get; set; } = "";
+
+	public bool CanTakeAnswer => AwaitingAnswer && !string.IsNullOrWhiteSpace(AnswerText);
+
 	private void OnChanged()
 	{
 		if (Post is { } post)
@@ -88,6 +115,41 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 		OnPropertyChanged(nameof(CanJoin));
 		OnPropertyChanged(nameof(InviteCode));
 		OnPropertyChanged(nameof(HasInvite));
+		OnPropertyChanged(nameof(DirectOn));
+		OnPropertyChanged(nameof(CanStartDirect));
+		OnPropertyChanged(nameof(AwaitingAnswer));
+		OnPropertyChanged(nameof(AnswerCode));
+		OnPropertyChanged(nameof(HasAnswer));
+		OnPropertyChanged(nameof(Warning));
+		OnPropertyChanged(nameof(HasWarning));
+		OnPropertyChanged(nameof(InviteNote));
+		OnPropertyChanged(nameof(CanTakeAnswer));
+	}
+
+	/// <summary>1.20: an invite for a direct link: nothing to type, nothing to forward. The friend sends an answer back, which is pasted next.</summary>
+	[RelayCommand]
+	private async Task CreateDirectInvite()
+	{
+		Notice = "";
+		AnswerText = "";
+		using var me = _store.Identity(FriendsViewModel.DefaultName);
+		var error = await _session.HostPunchAsync(me.Name, me);
+		Notice = error ?? "";
+		Refresh();
+	}
+
+	/// <summary>1.20: the host pastes the friend's answer.</summary>
+	[RelayCommand]
+	private void TakeAnswer()
+	{
+		var error = _session.TakeAnswer(AnswerText);
+		Notice = error ?? "";
+		if (error is null)
+		{
+			AnswerText = "";
+		}
+
+		Refresh();
 	}
 
 	[RelayCommand]
@@ -166,6 +228,7 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 	{
 		_session.Leave(null);
 		Notice = "";
+		AnswerText = "";
 		Refresh();
 	}
 

@@ -40,6 +40,12 @@ public static class SettingKeys
 	/// <summary>Nixie 1.19 (social, Watch together, Beta): ask the router to open the invite's port while a party is hosted. Off unless the person turns it on.</summary>
 	public static Key<bool> OpenRouterPort { get; } = new Key<bool>("OpenRouterPort", false);
 
+	/// <summary>Nixie 1.20 (hole punching): connect to a friend without a forwarded port, by asking a STUN server for this PC's public address. Off unless the person turns it on: a STUN server sees this PC's IP.</summary>
+	public static Key<bool> DirectLink { get; } = new Key<bool>("DirectLink", false);
+
+	/// <summary>1.20: the STUN servers Direct link asks, one per line ("host" or "host:port"). Pre-filled; the person can edit the list.</summary>
+	public static Key<string> StunServers { get; } = new Key<string>("StunServers", FluentFin.Core.Social.Punch.StunServers.Default);
+
 	/// <summary>Remember where the user skips the start of an episode and offer it on the season's later episodes.</summary>
 	public static Key<bool> LearnIntros { get; } = new Key<bool>("LearnIntros", true);
 

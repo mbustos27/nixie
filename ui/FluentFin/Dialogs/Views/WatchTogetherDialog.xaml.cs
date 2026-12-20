@@ -35,4 +35,17 @@ public sealed partial class WatchTogetherDialog : IViewFor<WatchTogetherViewMode
 		Clipboard.SetContent(data);
 		vm.Notice = "";
 	}
+
+	private void OnCopyAnswer(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
+	{
+		if (ViewModel is not { HasAnswer: true } vm)
+		{
+			return;
+		}
+
+		var data = new DataPackage();
+		data.SetText(vm.AnswerCode);
+		Clipboard.SetContent(data);
+		vm.Notice = "";
+	}
 }

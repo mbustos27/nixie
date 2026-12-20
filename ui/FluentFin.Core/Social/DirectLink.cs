@@ -13,19 +13,35 @@ namespace FluentFin.Core.Social;
 /// host's friend code and a signature, so the friend can see WHO made it. No media server is involved, and nothing is sent to anyone but the
 /// friend who is given the code. Text: "NXW1-" and base64url.
 /// </summary>
-public sealed record WatchInvite(string Host, int Port, byte[] Secret, DateTimeOffset ExpiresAt, string HostName, string? SignerCode = null, byte[]? Signature = null)
+public sealed record WatchInvite(string Host, int Port, byte[] Secret, DateTimeOffset ExpiresAt, string HostName, string? SignerCode = null, byte[]? Signature = null, IReadOnlyList<string>? Candidates = null)
 {
 	public const string Prefix = "NXW1-";
-	public const int MaxCode = 700;
+
+	/// <summary>1.20: an invite that carries candidate addresses for a direct (hole-punched) link is longer than one with a single address.</summary>
+	public const int MaxCode = 2000;
+
 	public static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(30);
+
+	/// <summary>1.20: a punch invite runs out sooner: the address in it is only good while the host's NAT keeps the hole open.</summary>
+	public static readonly TimeSpan PunchLifetime = TimeSpan.FromMinutes(10);
 
 	public static WatchInvite Create(string host, int port, string hostName, DateTimeOffset now) =>
 		new(host, port, RandomNumberGenerator.GetBytes(16), now + Lifetime, Friend.CleanName(hostName));
 
+	/// <summary>True for an invite made for a direct link (1.20): it names the host's candidate addresses, and the friend answers with a code of their own.</summary>
+	public bool IsPunch => Candidates is { Count: > 0 };
+
+	/// <summary>1.20 (hole punching): an invite for a direct link, with the host's candidate addresses (the first one is also written as the plain address, so the code stays one an older Nixie can read).</summary>
+	public static WatchInvite CreatePunch(IReadOnlyList<string> candidates, string hostName, DateTimeOffset now)
+	{
+		var first = Punch.CandidateRules.TryParse(candidates[0], true)!;
+		return new WatchInvite(first.Address.ToString(), first.Port, RandomNumberGenerator.GetBytes(16), now + PunchLifetime, Friend.CleanName(hostName), Candidates: candidates);
+	}
+
 	/// <summary>The invite signed with the host's friend key (what the friend checks against the friends they added).</summary>
 	public WatchInvite Signed(SocialIdentity host) => this with { SignerCode = host.Me.ToCode(), Signature = host.Sign(SignedBytes()) };
 
-	private byte[] SignedBytes() => Encoding.UTF8.GetBytes($"nxw1|{Host}|{Port}|{Convert.ToBase64String(Secret)}|{ExpiresAt.ToUnixTimeSeconds()}|{HostName}");
+	private byte[] SignedBytes() => Encoding.UTF8.GetBytes($"nxw1|{Host}|{Port}|{Convert.ToBase64String(Secret)}|{ExpiresAt.ToUnixTimeSeconds()}|{HostName}" + (IsPunch ? "|c=" + string.Join(',', Candidates!) : ""));
 
 	/// <summary>The friend who signed this invite when the signature holds (the key is in the invite; WHO it is, is for <see cref="TrustedBy"/>), else null.</summary>
 	public Friend? Signer()
@@ -46,10 +62,10 @@ public sealed record WatchInvite(string Host, int Port, byte[] Secret, DateTimeO
 	}
 
 	public string ToCode() => Prefix + Base64Url.Encode(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new Wire(Host, Port, Convert.ToBase64String(Secret), ExpiresAt.ToUnixTimeSeconds(), HostName,
-		SignerCode, Signature is null ? null : Convert.ToBase64String(Signature)))));
+		SignerCode, Signature is null ? null : Convert.ToBase64String(Signature), IsPunch ? Candidates!.ToArray() : null))));
 
 	/// <summary>Null for anything that isn't a whole invite with a usable address; an expired one is still read (the caller says "expired").</summary>
-	public static WatchInvite? TryParse(string? code)
+	public static WatchInvite? TryParse(string? code, bool allowLoopback = false)
 	{
 		var text = new string((code ?? "").Where(c => !char.IsWhiteSpace(c)).ToArray());
 		if (!text.StartsWith(Prefix, StringComparison.Ordinal) || text.Length > MaxCode || Base64Url.TryDecode(text[Prefix.Length..]) is not { } bytes)
@@ -59,14 +75,25 @@ public sealed record WatchInvite(string Host, int Port, byte[] Secret, DateTimeO
 
 		try
 		{
-			if (JsonSerializer.Deserialize<Wire>(bytes) is not { } w || !ValidHost(w.H) || w.P is < 1024 or > 65535 || w.E is < 0 or > 253402300799)
+			if (JsonSerializer.Deserialize<Wire>(bytes) is not { } w || !ValidHost(w.H) || w.P < (w.C is null ? 1024 : 1) || w.P > 65535 || w.E is < 0 or > 253402300799)
 			{
 				return null;
 			}
 
 			var secret = Convert.FromBase64String(w.S ?? "");
 			var signature = w.G is { Length: > 0 and <= 100 } g ? Convert.FromBase64String(g) : null;
-			return secret.Length == 16 ? new WatchInvite(w.H!, w.P, secret, DateTimeOffset.FromUnixTimeSeconds(w.E), Friend.CleanName(w.N), w.F is { Length: <= 400 } f ? f : null, signature) : null;
+			List<string>? candidates = null;
+			if (w.C is not null)
+			{
+				// 1.20: a direct-link invite. Every address is read as a stranger's (no loopback, "any", multicast, link-local or port 0; at most 8); none left is no invite
+				candidates = Punch.CandidateRules.Clean(w.C.Take(Punch.CandidateRules.Max * 2), allowLoopback).Select(Punch.CandidateRules.Format).ToList();
+				if (candidates.Count == 0)
+				{
+					return null;
+				}
+			}
+
+			return secret.Length == 16 ? new WatchInvite(w.H!, w.P, secret, DateTimeOffset.FromUnixTimeSeconds(w.E), Friend.CleanName(w.N), w.F is { Length: <= 400 } f ? f : null, signature, candidates) : null;
 		}
 		catch (Exception ex) when (ex is JsonException or FormatException or ArgumentOutOfRangeException)
 		{
@@ -81,7 +108,7 @@ public sealed record WatchInvite(string Host, int Port, byte[] Secret, DateTimeO
 	public bool IsExpired(DateTimeOffset now) => now >= ExpiresAt;
 
 	private sealed record Wire([property: JsonPropertyName("h")] string? H, [property: JsonPropertyName("p")] int P, [property: JsonPropertyName("s")] string? S,
-		[property: JsonPropertyName("e")] long E, [property: JsonPropertyName("n")] string? N, [property: JsonPropertyName("f")] string? F = null, [property: JsonPropertyName("g")] string? G = null);
+		[property: JsonPropertyName("e")] long E, [property: JsonPropertyName("n")] string? N, [property: JsonPropertyName("f")] string? F = null, [property: JsonPropertyName("g")] string? G = null, [property: JsonPropertyName("c")] string[]? C = null);
 }
 
 /// <summary>What one side tells the other: where the player is (position, paused, speed, title id) and the pings that measure the clock. Nothing else.</summary>
@@ -404,7 +431,7 @@ internal sealed class LinkChannel : IDisposable
 }
 
 /// <summary>The host's side: waits for one invited friend on a port, checks the secret once, then sends its state and answers pings. The port closes once the friend is in.</summary>
-public sealed class DirectLinkHost : IDisposable
+public sealed class DirectLinkHost : Punch.IHostLink
 {
 	/// <summary>Strangers being talked to at once; more are shut at the door.</summary>
 	public const int MaxAtOnce = 8;
@@ -433,6 +460,8 @@ public sealed class DirectLinkHost : IDisposable
 	public int Port => ((IPEndPoint)_listener.LocalEndpoint).Port;
 
 	public string? GuestName { get; private set; }
+
+	string? Punch.IHostLink.EndReason => null;
 
 	public event Action<LinkState>? GuestState;
 
@@ -595,13 +624,19 @@ public sealed class DirectLinkHost : IDisposable
 }
 
 /// <summary>The friend's side: connects with the invite, proves it has the secret (and that the host does), then reads the host's state and measures the clock.</summary>
-public sealed class DirectLinkGuest : IDisposable
+public sealed class DirectLinkGuest : Punch.IGuestLink
 {
 	private TcpClient? _client;
 	private LinkChannel? _channel;
 	private readonly CancellationTokenSource _stop = new();
 
 	public string? HostName { get; private set; }
+
+	public bool IsConnected => HostName is not null;
+
+	string? Punch.IGuestLink.EndReason => null;
+
+	event Action? Punch.IGuestLink.Connected { add { } remove { } }
 
 	public event Action<LinkState>? HostState;
 

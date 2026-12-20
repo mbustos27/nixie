@@ -48,6 +48,14 @@
                 MinHeight="40"
                 Command="{x:Bind ViewModel.CreateInviteCommand}"
                 Content="Make an invite" />
+            <!--  Nixie 1.20 (hole punching): only when Settings > Watch together > Direct link is on  -->
+            <Button
+                x:Name="CreateDirectInviteButton"
+                MinHeight="40"
+                AutomationProperties.HelpText="No address or port to type. Your friend sends you an answer."
+                Command="{x:Bind ViewModel.CreateDirectInviteCommand}"
+                Content="Make a direct invite (no port needed)"
+                Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.CanStartDirect), Mode=OneWay}" />
         </StackPanel>
 
         <StackPanel
@@ -75,7 +83,63 @@
             </Grid>
             <TextBlock
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                Text="It works once, for 30 minutes."
+                Text="{x:Bind ViewModel.InviteNote, Mode=OneWay}"
+                TextWrapping="WrapWholeWords" />
+        </StackPanel>
+
+        <!--  1.20: the host pastes the friend's answer to a direct invite  -->
+        <StackPanel
+            x:Name="AnswerInPanel"
+            Spacing="8"
+            Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.AwaitingAnswer), Mode=OneWay}">
+            <TextBlock Style="{ThemeResource BodyStrongTextBlockStyle}" Text="Paste your friend's answer" />
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBox
+                    x:Name="AnswerBox"
+                    AutomationProperties.Name="Paste your friend's answer"
+                    PlaceholderText="Paste an answer"
+                    Text="{x:Bind ViewModel.AnswerText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                <Button
+                    x:Name="ConnectButton"
+                    Grid.Column="1"
+                    MinHeight="40"
+                    Command="{x:Bind ViewModel.TakeAnswerCommand}"
+                    Content="Connect"
+                    IsEnabled="{x:Bind ViewModel.CanTakeAnswer, Mode=OneWay}" />
+            </Grid>
+        </StackPanel>
+
+        <!--  1.20: the friend's answer, to send back to the host  -->
+        <StackPanel
+            x:Name="AnswerOutPanel"
+            Spacing="8"
+            Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.HasAnswer), Mode=OneWay}">
+            <TextBlock Style="{ThemeResource BodyStrongTextBlockStyle}" Text="Send this answer to your friend" />
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBox
+                    x:Name="AnswerOutBox"
+                    AutomationProperties.Name="Your answer for your friend"
+                    IsReadOnly="True"
+                    Text="{x:Bind ViewModel.AnswerCode, Mode=OneWay}" />
+                <Button
+                    x:Name="CopyAnswerButton"
+                    Grid.Column="1"
+                    MinHeight="40"
+                    AutomationProperties.Name="Copy the answer"
+                    Click="OnCopyAnswer"
+                    Content="Copy" />
+            </Grid>
+            <TextBlock
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Text="Keep this window open while your friend pastes it."
                 TextWrapping="WrapWholeWords" />
         </StackPanel>
 
@@ -99,6 +163,14 @@
                     Content="Join" />
             </Grid>
         </StackPanel>
+
+        <TextBlock
+            x:Name="WarningText"
+            AutomationProperties.LiveSetting="Polite"
+            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+            Text="{x:Bind ViewModel.Warning, Mode=OneWay}"
+            TextWrapping="WrapWholeWords"
+            Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.HasWarning), Mode=OneWay}" />
 
         <TextBlock
             x:Name="NoticeText"

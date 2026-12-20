@@ -91,6 +91,12 @@ public sealed partial class SettingsPage : Page
 	public Core.Outside.ExtrasSettingsViewModel Extras { get; } = new(App.GetService<Core.Contracts.Services.ILocalSettingsService>());
 	// end 1.19
 
+	// Nixie 1.20 (hole punching)
+	/// <summary>1.20: Settings &gt; Watch together &gt; Direct link (advanced): off until turned on; the STUN servers; "Test my connection".</summary>
+	public Core.Social.Punch.DirectLinkSettingsViewModel DirectLink { get; } =
+		new(App.GetService<Core.Contracts.Services.ILocalSettingsService>(), App.GetService<Core.Social.Punch.PunchService>(), App.GetService<Core.Social.WatchTogetherSession>());
+	// end 1.20
+
 	// 1.10 trailer (B11)
 	/// <summary>1.10: Settings &gt; Playback, "Look up trailers on TMDb" (on by default; a press only) and its "What is sent" card.</summary>
 	public Core.Outside.TrailerLookupSettingsViewModel TrailerLookup { get; } = new(App.GetService<Core.Outside.TmdbTrailerLookup>());

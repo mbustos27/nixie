@@ -1,4 +1,5 @@
 using System.Net;
+using FluentFin.Core.Social.Punch;
 
 namespace FluentFin.Core.Social;
 
@@ -39,8 +40,9 @@ public sealed class WatchTogetherSession : IDisposable
 	private readonly object _lock = new();
 	private readonly ClockOffset _clock = new();
 	private WatchSync _sync = new();
-	private DirectLinkHost? _host;
-	private DirectLinkGuest? _guest;
+	private IHostLink? _host;
+	private IGuestLink? _guest;
+	private CancellationTokenSource? _gather;
 	private Timer? _ticker;
 	private IWatchPlayer? _player;
 	private LinkState? _lastHost;
@@ -67,6 +69,21 @@ public sealed class WatchTogetherSession : IDisposable
 
 	/// <summary>The invite the host gave out (while hosting).</summary>
 	public string? InviteCode { get; private set; }
+
+	/// <summary>Nixie 1.20 (hole punching): the direct link's settings and steps. Set by the app; null in a plugin or a test host with none.</summary>
+	public PunchService? Punch { get; set; }
+
+	/// <summary>1.20: the friend's answer to a direct-link invite, to send back to the host (guest, while connecting).</summary>
+	public string? AnswerCode { get; private set; }
+
+	/// <summary>1.20: something to tell the person that is not a failure (for example, that only a friend on the same network can connect).</summary>
+	public string? Warning { get; private set; }
+
+	/// <summary>1.20: this party is (or is being made as) a direct link.</summary>
+	public bool IsDirect => _gather is not null || _host is PunchedHostLink || _guest is PunchedGuestLink;
+
+	/// <summary>1.20: a direct-link invite is waiting for the friend's answer (host).</summary>
+	public bool AwaitingAnswer => Role == WatchRole.Host && _host is PunchedHostLink { IsAnswered: false };
 
 	public event Action? Changed;
 
@@ -186,6 +203,11 @@ public sealed class WatchTogetherSession : IDisposable
 			return "That isn't a watch invite. Ask your friend to copy it again.";
 		}
 
+		if (invite.IsPunch)
+		{
+			return await JoinPunchAsync(invite, myName, myFriends, cancel).ConfigureAwait(false);
+		}
+
 		Leave(null);
 		var guest = new DirectLinkGuest();
 		var error = await guest.JoinAsync(invite, myName, _time, cancel, hostOverride).ConfigureAwait(false);
@@ -219,6 +241,173 @@ public sealed class WatchTogetherSession : IDisposable
 		return null;
 	}
 
+	/// <summary>
+	/// Nixie 1.20 (hole punching): starts hosting over a direct link. No address or port to type, nothing forwarded: Nixie asks the STUN servers what
+	/// this PC's public address is and makes an invite that names it. The friend's answer (<see cref="TakeAnswer"/>) starts the connection. Null when the
+	/// invite is ready (<see cref="InviteCode"/>), else why not.
+	/// </summary>
+	public async Task<string?> HostPunchAsync(string myName, SocialIdentity? signer = null)
+	{
+		if (Punch is not { Enabled: true } punch)
+		{
+			return "Turn on Direct link in Settings > Watch together first.";
+		}
+
+		Leave(null);
+		var gather = BeginPunch(WatchRole.Host);
+		var (link, invite, notice, error) = await punch.StartHostAsync(myName, signer, gather.Token).ConfigureAwait(false);
+		if (!ReferenceEquals(_gather, gather))
+		{
+			link?.Dispose();
+			return null; // Leave ended it while Nixie was asking, and said so
+		}
+
+		if (error is not null || link is null || invite is null)
+		{
+			Leave("");
+			return error ?? "Nixie couldn't set up a direct link on this PC. Try again, or use the same server's Watch together.";
+		}
+
+		_host = link;
+		_inviteExpires = invite.ExpiresAt;
+		link.Closed += () =>
+		{
+			if (ReferenceEquals(_host, link))
+			{
+				Leave(link.EndReason ?? "The watch party ended: your friend's connection closed.");
+			}
+		};
+		InviteCode = invite.ToCode();
+		Warning = notice;
+		Say("Send the invite to your friend. Paste their answer here.");
+		_ = Task.Run(async () =>
+		{
+			try
+			{
+				if (await link.AcceptAsync(CancellationToken.None).ConfigureAwait(false))
+				{
+					if (ReferenceEquals(_host, link))
+					{
+						Say($"{(string.IsNullOrEmpty(link.GuestName) ? "A friend" : link.GuestName)} is watching with you.");
+						InviteSpent?.Invoke();
+					}
+				}
+				else if (ReferenceEquals(_host, link))
+				{
+					Leave(link.EndReason ?? PunchText.Failed);
+				}
+			}
+			catch (Exception)
+			{
+				if (ReferenceEquals(_host, link))
+				{
+					Leave("The watch party ended: the link failed.");
+				}
+			}
+		});
+		StartTimer();
+		return null;
+	}
+
+	/// <summary>1.20: the host pastes the friend's answer. Null when the connection has started, else why not.</summary>
+	public string? TakeAnswer(string? code)
+	{
+		if (_host is not PunchedHostLink link)
+		{
+			return "There is no direct invite waiting for an answer.";
+		}
+
+		var error = link.TakeAnswer(code);
+		if (error is null)
+		{
+			Say(PunchText.Connecting);
+		}
+
+		return error;
+	}
+
+	private CancellationTokenSource BeginPunch(WatchRole role)
+	{
+		var gather = new CancellationTokenSource();
+		lock (_lock)
+		{
+			_gather = gather;
+			Role = role;
+			_startedAs = Identity?.Invoke();
+		}
+
+		Say("Looking up this PC's address…");
+		return gather;
+	}
+
+	private async Task<string?> JoinPunchAsync(WatchInvite invite, string myName, IEnumerable<Friend>? myFriends, CancellationToken cancel)
+	{
+		if (Punch is not { Enabled: true } punch)
+		{
+			return PunchText.NeedsDirectLink;
+		}
+
+		if (invite.IsExpired(_time.GetUtcNow()))
+		{
+			return "That invite has expired. Ask for a new one.";
+		}
+
+		Leave(null);
+		var gather = BeginPunch(WatchRole.Guest);
+		using var cancelled = cancel.Register(() => gather.Cancel());
+		var (link, answer, notice, error) = await punch.StartGuestAsync(invite, myName, gather.Token).ConfigureAwait(false);
+		if (!ReferenceEquals(_gather, gather))
+		{
+			link?.Dispose();
+			return null;
+		}
+
+		if (error is not null || link is null || answer is null)
+		{
+			Leave("");
+			return error ?? "Nixie couldn't set up a direct link on this PC. Try again, or use the same server's Watch together.";
+		}
+
+		_hostLabel = invite.TrustedBy(myFriends ?? []) is { } known ? known.Name : null;
+		_guest = link;
+		link.Closed += () =>
+		{
+			if (ReferenceEquals(_guest, link))
+			{
+				Leave(link.EndReason ?? "The watch party ended: the host's connection closed.");
+			}
+		};
+		link.Pinged += _clock.Add;
+		link.HostState += s => _lastHost = s;
+		link.Connected += () =>
+		{
+			if (!ReferenceEquals(_guest, link))
+			{
+				return;
+			}
+
+			AnswerCode = null;
+			_lastPing = _time.GetUtcNow();
+			Say(JoinedLine());
+			_ = link.PingAsync(_time);
+		};
+		AnswerCode = answer;
+		Warning = notice;
+		Say("Send your answer to your friend. Connecting directly…");
+		StartTimer();
+		return null;
+	}
+
+	/// <summary>1.20: Settings' Direct link switch was turned off: a direct link that is still being made (the address lookup, the wait for an answer, the punch) stops. One already connected is left alone.</summary>
+	public void DirectLinkTurnedOff()
+	{
+		var pending = _gather is not null && ((_host is PunchedHostLink { GuestName: null }) || (_guest is { IsConnected: false }) || (_host is null && _guest is null));
+		if (pending)
+		{
+			Leave("The watch party ended: Direct link was turned off.");
+		}
+	}
+
 	private string JoinedLine() => _hostLabel is { Length: > 0 } who
 		? $"Joined {who}'s watch party. Waiting for them to play."
 		: "Joined a watch party from an unknown host. Waiting for them to play.";
@@ -249,6 +438,10 @@ public sealed class WatchTogetherSession : IDisposable
 		lock (_lock)
 		{
 			toRestore = _player;
+			_gather?.Cancel();
+			_gather = null;
+			AnswerCode = null;
+			Warning = null;
 			_ticker?.Dispose();
 			_ticker = null;
 			_host?.Dispose();
@@ -356,7 +549,7 @@ public sealed class WatchTogetherSession : IDisposable
 				_lastSentAt = now;
 			}
 		}
-		else if (Role == WatchRole.Guest && _guest is { } guest)
+		else if (Role == WatchRole.Guest && _guest is { IsConnected: true } guest)
 		{
 			if (now - _lastPing >= (_pings < 5 ? TimeSpan.FromSeconds(2) : TimeSpan.FromSeconds(10)))
 			{

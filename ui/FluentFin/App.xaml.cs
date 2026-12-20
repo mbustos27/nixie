@@ -93,6 +93,7 @@ public partial class App : Application
 		// every way out ends a party: a server or user switch (checked each half second), standby, and closing Nixie (the process takes its socket with it)
 		var party = GetService<Core.Social.WatchTogetherSession>();
 		party.Identity = () => $"{Core.SessionInfo.ServerId}|{Core.SessionInfo.CurrentUser?.Id}";
+		party.Punch = GetService<Core.Social.Punch.PunchService>(); // Nixie 1.20: the direct link's switch and STUN list live in Settings; nothing is contacted while it is off
 		// the optional router port (Settings): closed whenever the party is over, whatever ended it, and at exit; a leftover from a crash is removed now
 		var opening = new Core.Social.PortOpening(new Core.Social.MonoNatOpener(), Path.Combine(GetService<KnownFolders>().ApplicationData, "watch-port.json"), () => GetService<Core.Settings.ISettings>().OpenRouterPort);
 		Core.Social.PortOpening.Current = opening;
@@ -404,6 +405,7 @@ public partial class App : Application
 			services.AddDialog<SessionPickerViewModel, SessionPickerDialog>();
 			services.AddDialog<SyncPlayGroupPickerViewModel, SyncPlayGroupPickerDialog>();
 			services.AddSingleton<Core.Social.WatchTogetherSession>(); // Nixie 1.19 (social): one watch party at a time
+			services.AddSingleton(sp => Core.Social.Punch.PunchService.FromSettings(sp.GetRequiredService<Core.Contracts.Services.ILocalSettingsService>())); // Nixie 1.20 (hole punching)
 			services.AddDialog<Core.Social.WatchTogetherViewModel, WatchTogetherDialog>();
 
 			// Pickers
