@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.16.0 - 2026-12-20
+
+Silo, your way: a Collections page that starts with a pick for tonight, and Home that keeps your own picks whole.
+
+- **The Collections page opens on Tonight's pick.** Play it, open its Details, or ask for Another, with rows of titles you
+  haven't watched below, new each day, above your collections. Back from the pick's Details returns to the pick, and the
+  page stays where you scrolled it while the rows arrive.
+- **Silo, your way.** On Silo the pick and its rows follow what you've actually watched and how lately, a "You keep going
+  back to" row shows only when you really rewatch a show, and your Silo profile's own Favorites row keeps all its cards on
+  Home. Newer titles rank a little higher, and old ones fill at most about 30% of a row.
+- **Home rows redraw from their whole lists.** Leaving Silo no longer leaves the Made by Nixie rows trimmed to what was
+  on screen.
+- **Remove server is instant.** The server leaves the list at once and its kept sorts and filters are forgotten with it.
+- **Smaller fixes.** Report a problem opens within a second and a half, and Save a log for this report no longer
+  freezes the window; a right or middle click counts as input for "Still watching?"; the frame previews' second
+  connection is named in Settings.
+
+Already shipped in 1.15.1 and not repeated here: the one-card-per-show Home fixes, the lower idle memory and the
+next-episode follow-on.
+
+**Checked before release:** Core tests 9,029 passed; UI tests 2,620 passed; the release gate 14 of 14 jobs. Not checked:
+a real display at 150% scaling, and a real Jellyfin server with a library at scale.
+
 ## 1.15.1
 
 A fix release: Home reads cleaner, Nixie idles on far less memory, and the next episode follows on.
