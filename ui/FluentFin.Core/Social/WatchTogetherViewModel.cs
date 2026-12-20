@@ -35,6 +35,13 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 	/// <summary>Set by the screen: runs a change on its thread (the party's events come from a socket's).</summary>
 	public Action<Action>? Post { get; set; }
 
+	/// <summary>
+	/// The thread this screen's model was made on (the screen's). The dialog service gives the screen a NEW model after the screen set <see cref="Post"/> on its own, so
+	/// <see cref="Post"/> can be null here; a change raised from a socket's or the timer's thread must still be drawn on this one (WinUI refuses it on any other:
+	/// 0x8001010E, an unhandled error that ended the app when a friend joined with the screen open).
+	/// </summary>
+	private readonly SynchronizationContext? _screen = SynchronizationContext.Current;
+
 	[ObservableProperty]
 	public partial string Address { get; set; }
 
@@ -99,6 +106,10 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 		if (Post is { } post)
 		{
 			post(Refresh);
+		}
+		else if (_screen is not null && SynchronizationContext.Current != _screen)
+		{
+			_screen.Post(_ => Refresh(), null);
 		}
 		else
 		{

@@ -28,3 +28,84 @@ What a peer can and can't do, and what is not promised:
   not applied (the page still reports Ready and pings).
 - **The friend key:** a friend id is 128 bits (32 hex characters). A damaged `social.json` is kept beside itself (`.damaged-<time>`), never
   silently replaced; when the key can't be read back, Friends says once that the friend code changed.
+
+# Direct link without a forwarded port (1.20, hole punching)
+
+Settings > Other devices > **Direct link (advanced)**, off by default. Turn it on and the invite screen offers **Make a direct invite (no port
+needed)**. No address or port is typed, nothing is forwarded, no VPN and no account: the host sends an invite, the friend sends an answer back, and
+the two PCs open a path through their routers at the same time ("hole punching").
+
+## What is contacted
+
+- **A STUN server sees this PC's IP address and port.** Nixie asks one question ("what address do you see me at?", a 20-byte RFC 8489 Binding
+  Request) from the same UDP socket the link will use, because a router's mapping is per socket. The list is in Settings, pre-filled with
+  `stun.l.google.com:19302` and `stun.cloudflare.com:3478`, at most four, editable, with a Defaults button. Nothing else is sent to them.
+- With the switch **off** nothing is contacted, a direct invite someone sends you is refused with a line that says to turn it on, and turning it off
+  stops a "Test my connection", an address lookup, an invite waiting for an answer and a friend who is still connecting (a link that is already up is
+  left alone). Nothing in the app text sends anyone to a server's dashboard: the failure lines say what to do on this PC.
+- **Test my connection** asks two servers from one socket: the same address and port from both is an easy router (a friend should be able to
+  connect); a different port for each is a hard one (use the same server's Watch together); no answer at all is a network that blocks the traffic;
+  one answer only, a private or shared "public" address (a carrier network or a VPN) and "no server could be looked up" (this PC may be offline) have
+  their own lines. It reports whether a global IPv6 address answered too. It cannot see a carrier-grade NAT that is not on this PC's path: the
+  "hard" result is the usual sign of one.
+
+## The two codes
+
+- **Invite** `NXW1-...` (the 1.19 invite, version 2): up to 8 candidate addresses (the public one a STUN server saw, this PC's own network
+  addresses, a global IPv6 one), the 16-byte one-time secret, 10 minutes (not 30: the address is only good while the router keeps its mapping), and
+  the host's friend signature, which now covers the addresses. The first address is also written as the plain `h`/`p` so an older Nixie reads the code.
+- **Answer** `NXA1-...`: the friend's candidates, a 16-byte nonce and a name, with an HMAC-SHA256 under the invite's secret. One answer is taken per
+  invite. The addresses are read as a stranger's even after the MAC holds.
+- **Every address from outside is filtered** before anything is sent to it: no loopback, "any", multicast, broadcast, link-local, reserved or port 0;
+  at most 8; each once. A probe is a 42-byte datagram, so a code cannot be used to aim traffic at something.
+
+## The path
+
+- Both ends send a probe to every candidate every 100 ms. The host tries for 12 s, up to 3 times, as soon as the answer is in; the friend starts when
+  the answer is made and tries gently (every 250 ms) for up to 150 s, so it is still there when the host has pasted the answer. The path is fixed by
+  the first datagram that opens and proves the friend: an ack of one of OUR probes, or any good frame from them. From then on only that address is
+  spoken to or listened to. A symmetric router on one side with a cone router on the other still works (the cone side learns the real source from the
+  first probe); two symmetric routers do not (no port spraying in 1.20).
+- **IPv6** candidates travel with the IPv4 ones, from the same dual-stack socket. When both sides have a global IPv6 address the link goes direct
+  over it, even behind hard IPv4 routers.
+- A keepalive every 15 s keeps the mapping open; 45 s of silence ends the link; leaving sends a goodbye (twice) so the friend is told at once. While an
+  invite waits the host asks the first STUN server every 15 s and ends the invite ("this PC's network address changed") when the answer moves.
+
+## What protects the link
+
+- **Every datagram is AES-256-GCM** (`ver | type | counter(8) | ciphertext | tag(16)`, header authenticated). The keys are one per direction,
+  derived with HKDF-SHA256 (an HMAC construction) from the invite's secret and the friend's nonce. The GCM nonce is the counter, which only rises on
+  this side, so a nonce is never used twice under a key; the other side keeps a 64-wide sliding window, so a copy is refused and a late datagram is not.
+  The position, pause state, speed and title id are encrypted, not only authenticated. (The 1.19 TCP link still seals its lines with HMAC and does not
+  encrypt them: changing it would change a wire format that shipped.)
+- **No reply to anything that does not open.** A datagram that is too short, too long, from another session or altered is dropped without a word, so
+  there is nothing to reflect. A probe's ack is the same size as the probe, so nothing is amplified. A copy of a good probe sent from another address
+  gets no reply (the counter was seen).
+- **Reading is limited:** 40 datagrams a second from one source (two addresses of one friend on the same network honestly make 20), 400 in all; the
+  table of sources holds 64.
+- **STUN answers** are accepted only from the server that was asked, with the transaction id and the magic cookie of the question, under 548 bytes,
+  with consistent lengths; an answer that names loopback, "any", multicast or link-local is thrown away. At most 10 questions wait per server, repeated
+  with a growing wait (250 ms, doubling, at most 7 sends).
+- **Not promised:** a path attacker can cut the link or see that two addresses talk and how much. The friend is whoever holds the invite and the
+  answer; the host's signature tells the friend WHO made the invite only for a friend they added.
+
+## What you see on Windows
+
+The first time Nixie opens its UDP socket for this, Windows Defender Firewall may ask "Allow Nixie to communicate on these networks?" (Private and
+Public). The probes go out first, which opens the firewall's reply path for the friend's address; the prompt matters when the friend's router answers
+from a different port than the one it was told. Allow on **Private** networks is enough at home; on a public network choose what you are
+comfortable with. **Not verified on a clean Windows 11 install:** the wording and when it appears have not been seen on a fresh PC. If it is refused,
+the direct link may fail with the usual line and the same server's Watch together still works.
+
+## When it fails
+
+Both people see one line: "Could not connect directly. One of your networks blocks direct links. Try again, use the same server's Watch together, or
+join over a VPN." Success is an estimate, not a number we measured: pairs of home routers usually work; two hard routers, a carrier network and a
+VPN's exit address usually do not. No relay is built into 1.20, and no "relay address" setting was added.
+
+## Tests
+
+`ui\FluentFin.Core.Tests\Punch\`: the STUN codec against every hostile answer, the cipher (every byte, replays, reordering, sizes), two peers through
+fake full-cone, port-restricted and symmetric routers (loopback and a made-up internet, `PunchTestKit.cs`), junk, reflection, replay, rate limits,
+the whole flow through `WatchTogetherSession`, the Settings card, "Test my connection" for each result, and an opt-in live check of the two default
+servers (`NIXIE_LIVE_STUN=1`).

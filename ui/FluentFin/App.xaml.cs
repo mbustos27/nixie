@@ -94,6 +94,7 @@ public partial class App : Application
 		var party = GetService<Core.Social.WatchTogetherSession>();
 		party.Identity = () => $"{Core.SessionInfo.ServerId}|{Core.SessionInfo.CurrentUser?.Id}";
 		party.Punch = GetService<Core.Social.Punch.PunchService>(); // Nixie 1.20: the direct link's switch and STUN list live in Settings; nothing is contacted while it is off
+		party.Punch.Log = GetService<ILoggerFactory>().CreateLogger("DirectLink"); // durations only, in a detailed log
 		// the optional router port (Settings): closed whenever the party is over, whatever ended it, and at exit; a leftover from a crash is removed now
 		var opening = new Core.Social.PortOpening(new Core.Social.MonoNatOpener(), Path.Combine(GetService<KnownFolders>().ApplicationData, "watch-port.json"), () => GetService<Core.Settings.ISettings>().OpenRouterPort);
 		Core.Social.PortOpening.Current = opening;

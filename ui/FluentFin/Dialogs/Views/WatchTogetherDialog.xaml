@@ -48,7 +48,7 @@
                 MinHeight="40"
                 Command="{x:Bind ViewModel.CreateInviteCommand}"
                 Content="Make an invite" />
-            <!--  Nixie 1.20 (hole punching): only when Settings > Watch together > Direct link is on  -->
+            <!--  Nixie 1.20 (hole punching): only when Settings > Other devices > Direct link is on  -->
             <Button
                 x:Name="CreateDirectInviteButton"
                 MinHeight="40"

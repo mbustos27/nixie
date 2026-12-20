@@ -1,5 +1,6 @@
 using FluentFin.Core.Contracts.Services;
 using System.Diagnostics;
+using Microsoft.Extensions.Logging;
 using System.Net;
 using System.Net.Sockets;
 
@@ -18,7 +19,7 @@ public sealed record Gathered(List<IPEndPoint> Candidates, IPEndPoint? PublicV4,
 /// </summary>
 public sealed class PunchService(Func<bool> enabled, Func<string> servers)
 {
-	/// <summary>The service on the person's settings (Settings > Watch together > Direct link).</summary>
+	/// <summary>The service on the person's settings (Settings > Other devices > Direct link).</summary>
 	public static PunchService FromSettings(FluentFin.Core.Contracts.Services.ILocalSettingsService settings) =>
 		new(() => settings.ReadSetting(FluentFin.Core.Settings.SettingKeys.DirectLink), () => settings.ReadSetting(FluentFin.Core.Settings.SettingKeys.StunServers));
 
@@ -40,6 +41,9 @@ public sealed class PunchService(Func<bool> enabled, Func<string> servers)
 
 	/// <summary>Tests: what the host's mapping refresh looks like.</summary>
 	internal TimeProvider Time { get; set; } = TimeProvider.System;
+
+	/// <summary>Where durations go (a detailed log): how long the address lookup, the test and the punch took. Never an address.</summary>
+	public Microsoft.Extensions.Logging.ILogger? Log { get; set; }
 
 	/// <summary>How long the last gathering took (for the detailed log).</summary>
 	public TimeSpan LastGatherTook { get; private set; }
@@ -76,6 +80,7 @@ public sealed class PunchService(Func<bool> enabled, Func<string> servers)
 		all.AddRange(Local(socket));
 		var keep = all.Distinct().Take(CandidateRules.Max).ToList();
 		LastGatherTook = clock.Elapsed;
+		Log?.LogDebug("[direct link] address lookup took {Ms} ms: {Servers} STUN answers, {Count} candidates", (long)clock.Elapsed.TotalMilliseconds, asked.Count, keep.Count);
 		return new Gathered(keep, v4.Mapped, v4.Server, null, clock.Elapsed);
 	}
 

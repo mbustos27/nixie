@@ -217,6 +217,29 @@ public sealed class PunchTests
 		Assert.True(pa.Mapped.Port > 0 && pb.Mapped.Port > 0);
 	}
 
+	[Fact]
+	public async Task TwoRealSockets_OnLoopback_PunchAndTalk_AndTellEachOtherGoodbye()
+	{
+		var a = new PunchSocket(new RealUdpPort(IPAddress.Loopback));
+		var b = new PunchSocket(new RealUdpPort(IPAddress.Loopback));
+		var ea = new IPEndPoint(IPAddress.Loopback, a.LocalPort);
+		var eb = new IPEndPoint(IPAddress.Loopback, b.LocalPort);
+		using var host = new Puncher(a, true, Secret, Nonce, [eb], Quick(1, 3000));
+		using var guest = new Puncher(b, false, Secret, Nonce, [ea], Quick(1, 3000));
+		var heard = new TaskCompletionSource<string>();
+		var left = new TaskCompletionSource<string>();
+		guest.Message += m => heard.TrySetResult(Encoding.UTF8.GetString(m));
+		guest.Closed += why => left.TrySetResult(why);
+		var ran = await Task.WhenAll(host.ConnectAsync(CancellationToken.None), guest.ConnectAsync(CancellationToken.None));
+		Assert.All(ran, r => Assert.True(r));
+		Assert.Equal(eb, host.Path);
+		Assert.Equal(ea, guest.Path);
+		Assert.True(host.Send("over real UDP"u8));
+		Assert.Equal("over real UDP", await heard.Task.WaitAsync(TimeSpan.FromSeconds(3)));
+		host.Dispose();
+		Assert.Contains("left", await left.Task.WaitAsync(TimeSpan.FromSeconds(3)));
+	}
+
 	// ---- hostile packets ----
 
 	[Fact]

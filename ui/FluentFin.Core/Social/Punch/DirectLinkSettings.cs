@@ -6,7 +6,7 @@ using FluentFin.Core.Settings;
 namespace FluentFin.Core.Social.Punch;
 
 /// <summary>
-/// Nixie 1.20 (hole punching): Settings > Watch together > Direct link (advanced). One switch, off; one plain line that says a STUN server sees this PC's
+/// Nixie 1.20 (hole punching): Settings > Other devices > Direct link (advanced). One switch, off; one plain line that says a STUN server sees this PC's
 /// IP; the list of STUN servers (pre-filled, editable); "Test my connection". Nothing contacts a STUN server while the switch is off, and turning it off
 /// stops a test and a direct link that is still being made.
 /// </summary>

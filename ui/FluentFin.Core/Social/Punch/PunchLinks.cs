@@ -10,8 +10,8 @@ namespace FluentFin.Core.Social.Punch;
 public static class PunchText
 {
 	public const string Failed = "Could not connect directly. One of your networks blocks direct links. Try again, use the same server's Watch together, or join over a VPN.";
-	public const string NoServers = "Add a STUN server in Settings > Watch together > Direct link, then try again.";
-	public const string NeedsDirectLink = "This invite is for a direct link. Turn on Direct link in Settings > Watch together, then paste it again.";
+	public const string NoServers = "Add a STUN server in Settings > Other devices > Direct link, then try again.";
+	public const string NeedsDirectLink = "This invite is for a direct link. Turn on Direct link in Settings > Other devices, then paste it again.";
 	public const string NotYourAnswer = "That isn't the answer to this invite. Ask your friend to paste the invite again and send you the new answer.";
 	public const string Connecting = "Connecting directly. This takes a few seconds…";
 	public const string MappingChanged = "The watch party ended: this PC's network address changed. Make a new invite.";

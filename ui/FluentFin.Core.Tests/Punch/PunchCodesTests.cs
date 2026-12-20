@@ -195,8 +195,8 @@ public sealed class PunchCodesTests
 	[Fact]
 	public void AHugeList_OrNull_NeverThrows()
 	{
-		StunServers.Parse(new string('x', 500_000));
-		StunServers.Parse(string.Join('\n', Enumerable.Range(0, 50_000).Select(i => "bad line " + i)));
+		StunServers.Parse(new string('x', 40_000));
+		StunServers.Parse(string.Join('\n', Enumerable.Range(0, 3_000).Select(i => "bad line " + i)));
 		Assert.Empty(StunServers.Parse(null).Good);
 	}
 

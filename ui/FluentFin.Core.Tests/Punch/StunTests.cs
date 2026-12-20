@@ -161,7 +161,7 @@ public sealed class StunTests
 	[Fact]
 	public async Task AnAnswerFromSomeoneElse_WithTheRightTransaction_IsIgnored()
 	{
-		var (net, _, socket) = Rig();
+		var (net, _, socket) = Rig(NatMode.FullCone); // open to anyone: the forged answer does reach the socket
 		using var _ = socket;
 		var evil = IPEndPoint.Parse("198.51.100.66:3478");
 		net.Server("198.51.100.1", 3478, (from, data) =>

@@ -1,5 +1,6 @@
 using System.Net;
 using FluentFin.Core.Social.Punch;
+using Microsoft.Extensions.Logging;
 
 namespace FluentFin.Core.Social;
 
@@ -43,6 +44,7 @@ public sealed class WatchTogetherSession : IDisposable
 	private IHostLink? _host;
 	private IGuestLink? _guest;
 	private CancellationTokenSource? _gather;
+	private System.Diagnostics.Stopwatch? _punchClock;
 	private Timer? _ticker;
 	private IWatchPlayer? _player;
 	private LinkState? _lastHost;
@@ -155,7 +157,7 @@ public sealed class WatchTogetherSession : IDisposable
 				if (await host.AcceptAsync(CancellationToken.None).ConfigureAwait(false) && ReferenceEquals(_host, host))
 				{
 					Say($"{(string.IsNullOrEmpty(host.GuestName) ? "A friend" : host.GuestName)} is watching with you.");
-					InviteSpent?.Invoke();
+					RaiseInviteSpent();
 				}
 			}
 			catch (Exception)
@@ -250,7 +252,7 @@ public sealed class WatchTogetherSession : IDisposable
 	{
 		if (Punch is not { Enabled: true } punch)
 		{
-			return "Turn on Direct link in Settings > Watch together first.";
+			return "Turn on Direct link in Settings > Other devices first.";
 		}
 
 		Leave(null);
@@ -289,7 +291,8 @@ public sealed class WatchTogetherSession : IDisposable
 					if (ReferenceEquals(_host, link))
 					{
 						Say($"{(string.IsNullOrEmpty(link.GuestName) ? "A friend" : link.GuestName)} is watching with you.");
-						InviteSpent?.Invoke();
+						LogPunch("connected");
+						RaiseInviteSpent();
 					}
 				}
 				else if (ReferenceEquals(_host, link))
@@ -320,6 +323,7 @@ public sealed class WatchTogetherSession : IDisposable
 		var error = link.TakeAnswer(code);
 		if (error is null)
 		{
+			_punchClock = System.Diagnostics.Stopwatch.StartNew();
 			Say(PunchText.Connecting);
 		}
 
@@ -387,16 +391,21 @@ public sealed class WatchTogetherSession : IDisposable
 			}
 
 			AnswerCode = null;
+			LogPunch("connected");
 			_lastPing = _time.GetUtcNow();
 			Say(JoinedLine());
 			_ = link.PingAsync(_time);
 		};
 		AnswerCode = answer;
 		Warning = notice;
+		_punchClock = System.Diagnostics.Stopwatch.StartNew();
 		Say("Send your answer to your friend. Connecting directly…");
 		StartTimer();
 		return null;
 	}
+
+	/// <summary>1.20: how long the people waited (a detailed log): from the answer being taken, or made, to the path. Never an address.</summary>
+	private void LogPunch(string what) => Punch?.Log?.LogDebug("[direct link] {What} after {Ms} ms", what, (long)(_punchClock?.Elapsed.TotalMilliseconds ?? 0));
 
 	/// <summary>1.20: Settings' Direct link switch was turned off: a direct link that is still being made (the address lookup, the wait for an answer, the punch) stops. One already connected is left alone.</summary>
 	public void DirectLinkTurnedOff()
@@ -462,7 +471,7 @@ public sealed class WatchTogetherSession : IDisposable
 
 		RestoreSpeed(toRestore);
 
-		Changed?.Invoke();
+		RaiseChanged();
 	}
 
 	/// <summary>The friend's speed nudges are the party's, not the user's: when it is over (or the player goes) the speed is what the user had.</summary>
@@ -488,10 +497,35 @@ public sealed class WatchTogetherSession : IDisposable
 		});
 	}
 
+	/// <summary>A screen's or the app's handler that throws is theirs: the party goes on (a handler that touched the screen from a socket's thread ended a direct invite half made).</summary>
+	private void RaiseChanged()
+	{
+		try
+		{
+			Changed?.Invoke();
+		}
+		catch (Exception)
+		{
+			// the listener's fault, not the party's
+		}
+	}
+
+	private void RaiseInviteSpent()
+	{
+		try
+		{
+			InviteSpent?.Invoke();
+		}
+		catch (Exception)
+		{
+			// the listener's fault, not the party's
+		}
+	}
+
 	private void Say(string text)
 	{
 		Status = text;
-		Changed?.Invoke();
+		RaiseChanged();
 	}
 
 	/// <summary>One step: the host sends where it is; the friend's player is brought into step. Called by the timer; public so tests drive it.</summary>
