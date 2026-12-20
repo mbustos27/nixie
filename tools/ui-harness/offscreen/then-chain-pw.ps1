@@ -1,4 +1,4 @@
-# Nixie 1.19 merge check (1.18 mini player + 1.19 Watch together, both on the player page): P, W and Esc together, in the layout theme NIXIE_LAYOUT names.
+﻿# Nixie 1.19 merge check (1.18 mini player + 1.19 Watch together, both on the player page): P, W and Esc together, in the layout theme NIXIE_LAYOUT names.
 #   run-offscreen.ps1 ... -Script season,play -Setting LayoutTheme=<theme> -Then offscreen\then-chain-pw.ps1
 # Dot-sourced by drive.ps1 after the play step (FluentFin's controls; paused, the bars up, the keyboard on the player). Every name here starts with Cw.
 # ASCII only. What is asserted is what the user sees: the window's size and always-on-top flag, the screen's controls inside the window, which
@@ -14,6 +14,8 @@ function Cw-Rect { $cw_r = New-Object Cw.Win+RECT; [void][Cw.Win]::GetWindowRect
 function Cw-Top { ([Cw.Win]::GetWindowLong($script:hwnd, -20) -band 0x8) -ne 0 }
 function Cw-Wait([scriptblock]$Cond) { [bool](Wait-Until $Cond -Seconds 8 -PollMs 200) }
 function Cw-Dialog { [bool](Find-Ui -Name 'Make an invite' -OffscreenToo) -or [bool](Find-Ui -Name 'Leave the watch party' -OffscreenToo) }
+# a control's rectangle is real (not Empty) and inside the window: the screen is drawn where the user can reach it
+function Cw-Inside($name, $win) { $e = Find-Ui -Name $name; if (-not $e) { return $false }; $q = [OffscreenUi]::RectOf($e); ($q.Width -gt 4 -and $q.Height -gt 4 -and $q.Left -ge $win.X -and $q.Right -le ($win.X + $win.W) -and $q.Top -ge $win.Y -and $q.Bottom -le ($win.Y + $win.H)) }
 function Cw-OnPlayer { [bool](Find-Ui -Id 'SeekBar') -or [bool](Find-Ui -Id 'MiniSeek') }
 
 Say "then-chain-pw: theme $cwTheme"
@@ -24,8 +26,7 @@ Key 0x57
 $cw_open = Cw-Wait { Cw-Dialog }
 Check "chain $cwTheme | W in the full window opens the Watch together screen" $cw_open
 if ($cw_open) {
-    $cw_make = Find-Ui -Name 'Make an invite' -OffscreenToo
-    if ($cw_make) { $cw_q = [OffscreenUi]::RectOf($cw_make); Check "chain $cwTheme | its 'Make an invite' button is inside the window" ($cw_q.Left -ge $cwFull.X -and $cw_q.Right -le ($cwFull.X + $cwFull.W) -and $cw_q.Top -ge $cwFull.Y -and $cw_q.Bottom -le ($cwFull.Y + $cwFull.H)) "button $cw_q window $($cwFull | ConvertTo-Json -Compress)" }
+    Check "chain $cwTheme | its Start one and Close buttons are drawn inside the window" ((Cw-Inside 'Start one' $cwFull) -and (Cw-Inside 'Close' $cwFull)) "window $($cwFull | ConvertTo-Json -Compress)"
     # P typed into the open screen must not turn the window into the mini player behind it
     Key 0x50; Start-Sleep -Milliseconds 1200
     Check "chain $cwTheme | P while the screen is open does not make the mini player" (-not (Cw-Top) -and (Cw-Dialog)) "top $(Cw-Top) dialog $(Cw-Dialog)"
@@ -50,11 +51,7 @@ if ($cw_mini) {
     $cwNow = Cw-Rect
     Check "chain $cwTheme | the window is still the small always-on-top one (the screen did not grow or drop it)" ((Cw-Top) -and [math]::Abs($cwNow.W - $cwMiniRect.W) -le 2 -and [math]::Abs($cwNow.H - $cwMiniRect.H) -le 2) "before $($cwMiniRect | ConvertTo-Json -Compress) now $($cwNow | ConvertTo-Json -Compress)"
     if ($cw_open2) {
-        $cw_make = Find-Ui -Name 'Make an invite' -OffscreenToo
-        if ($cw_make) {
-            $cw_q = [OffscreenUi]::RectOf($cw_make)
-            Check "chain $cwTheme | the screen's 'Make an invite' is inside the small window (reachable)" ($cw_q.Left -ge $cwNow.X -and $cw_q.Right -le ($cwNow.X + $cwNow.W) -and $cw_q.Top -ge $cwNow.Y -and $cw_q.Bottom -le ($cwNow.Y + $cwNow.H)) "button $cw_q window $($cwNow | ConvertTo-Json -Compress)"
-        }
+        Check "chain $cwTheme | the screen's Start one and Close are drawn inside the small window (reachable)" ((Cw-Inside 'Start one' $cwNow) -and (Cw-Inside 'Close' $cwNow)) "window $($cwNow | ConvertTo-Json -Compress)"
         Shot "chain-mini-watch-$cwTheme"
         Key 0x1B
         Check "chain $cwTheme | first Esc closes the screen" (Cw-Wait { -not (Cw-Dialog) })
@@ -74,3 +71,4 @@ Key 0x50
 Check "chain $cwTheme | W, Esc, then P: the mini player opens as it does without the screen" (Cw-Wait { Cw-Top })
 Key 0x1B; [void](Cw-Wait { -not (Cw-Top) }); Start-Sleep -Milliseconds 800
 Check "chain $cwTheme | ends on the full window, player page, no screen left" (-not (Cw-Top) -and -not (Cw-Dialog) -and (Cw-OnPlayer))
+
