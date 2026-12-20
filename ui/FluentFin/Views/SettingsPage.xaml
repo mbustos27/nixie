@@ -933,7 +933,7 @@
                         </ctk:SettingsExpander.Items>
                     </ctk:SettingsExpander>
                 </StackPanel>
-                <!--  Nixie 1.16 (memory limiter): the memory limit (Controls\MemoryLimitSettingsPanel)  -->
+                <!--  Nixie 1.17 (memory limiter): the memory limit (Controls\MemoryLimitSettingsPanel)  -->
                 <StackPanel Spacing="4">
                     <TextBlock
                         Margin="1,28,0,6"

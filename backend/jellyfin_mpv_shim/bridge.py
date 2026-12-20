@@ -47,7 +47,7 @@ from . import bridge_state
 from . import intro_sources
 from . import bridge_skip, skip_rules, skip_snap  # 1.6 skip
 from . import quality  # 1.6 player
-from . import memory_budget  # Nixie 1.16 (memory limiter)
+from . import memory_budget  # Nixie 1.17 (memory limiter)
 from . import bridge_silo  # 1.11 silo (S6)
 from . import cancelled_start  # 1.12.3 logs
 from . import track_choices  # 1.12.3 play

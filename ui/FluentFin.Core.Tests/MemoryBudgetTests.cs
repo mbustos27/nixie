@@ -4,7 +4,7 @@ using FluentFin.Core.Settings;
 
 namespace FluentFin.Core.Tests;
 
-/// <summary>Nixie 1.16 (memory limiter): the budget's arithmetic, the decision to trim, and the setting.</summary>
+/// <summary>Nixie 1.17 (memory limiter): the budget's arithmetic, the decision to trim, and the setting.</summary>
 public sealed class MemoryBudgetTests : IDisposable
 {
 	private const long GB = 1L << 30;
@@ -56,10 +56,14 @@ public sealed class MemoryBudgetTests : IDisposable
 	}
 
 	[Fact]
-	public void Decide_ALowSystemTrimsEvenUnderTheBudgetAndWithNoLimit()
+	public void Decide_ALowSystemTrimsEvenUnderTheBudget_ButNoLimitNeverTrims()
 	{
 		Assert.Equal(TrimAction.CollectAndEmpty, MemoryBudget.Decide(100L << 20, 512, playerOpen: false, systemLow: true));
-		Assert.Equal(TrimAction.CollectAndEmpty, MemoryBudget.Decide(100L << 20, null, playerOpen: false, systemLow: true));
+		// No limit: the low-memory signal staying on must not empty the working set every 30 s
+		for (var tick = 0; tick < 5; tick++)
+		{
+			Assert.Equal(TrimAction.None, MemoryBudget.Decide(100L << 20, null, playerOpen: false, systemLow: true));
+		}
 	}
 
 	[Fact]

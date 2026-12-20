@@ -73,7 +73,7 @@ public interface ISettings
 	/// <summary>devlogs: see <see cref="SettingKeys.DetailedLogs"/>.</summary>
 	bool DetailedLogs { get; set; }
 
-	/// <summary>Nixie 1.16 (memory limiter): see <see cref="SettingKeys.MemoryLimit"/>.</summary>
+	/// <summary>Nixie 1.17 (memory limiter): see <see cref="SettingKeys.MemoryLimit"/>.</summary>
 	string MemoryLimit { get; set; }
 
 	/// <summary>Nixie 1.17 (memory limiter): see <see cref="SettingKeys.PlayerCache"/>.</summary>

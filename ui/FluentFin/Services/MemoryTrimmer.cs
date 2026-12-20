@@ -16,7 +16,7 @@ namespace FluentFin.Services;
 /// pages the next click needs stay in RAM.</item>
 /// <item>Never while a player page is open (a pause in a play's frames), and never twice within <see cref="SpacingSeconds"/> s.</item>
 /// </list>
-/// <para>Nixie 1.16 (memory limiter): and the soft budget (<see cref="MemoryBudget"/>, Settings' "Memory limit"). Each tick also reads
+/// <para>Nixie 1.17 (memory limiter): and the soft budget (<see cref="MemoryBudget"/>, Settings' "Memory limit"). Each tick also reads
 /// the private working set; over the budget (or Windows' own low-memory signal) it trims whatever the idle rules above say, except
 /// while a player page is open. A trim that leaves the process still over the budget doubles the wait for the next one (up to
 /// <see cref="BudgetMaxSeconds"/>), so what cannot be collected (libmpv, the shell) is not collected every half minute.</para>
@@ -92,12 +92,12 @@ internal static class MemoryTrimmer
 		tick.Start();
 	}
 
-	/// <summary>Nixie 1.16 (memory limiter): the budget's own trim (<see cref="MemoryBudget.Decide"/>), on the tick.</summary>
+	/// <summary>Nixie 1.17 (memory limiter): the budget's own trim (<see cref="MemoryBudget.Decide"/>), on the tick.</summary>
 	private static void TrimForBudget(PlayerChrome chrome, ILogger? log, DateTime now)
 	{
 		var budget = s_budgetMb();
 		var low = ProcessMemory.SystemLow();
-		if ((budget is null && !low) || now - s_budgetLast < TimeSpan.FromSeconds(s_budgetSpacing))
+		if (budget is null || now - s_budgetLast < TimeSpan.FromSeconds(s_budgetSpacing))
 		{
 			return;
 		}

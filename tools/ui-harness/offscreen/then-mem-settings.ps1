@@ -1,4 +1,4 @@
-# Nixie 1.16 (memory limiter): Settings' "Memory limit" card. Run after the step nav:Settings. Scrolls the card into view, checks
+# Nixie 1.17 (memory limiter): Settings' "Memory limit" card. Run after the step nav:Settings. Scrolls the card into view, checks
 # that it is there with its Narrator name and says what the limit is on this PC, and takes a screenshot.
 #   run-offscreen.ps1 ... -Script home,nav:Settings -Then offscreen\then-mem-settings.ps1
 # Dot-sourced by drive.ps1: every name here starts with ms.

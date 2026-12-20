@@ -115,7 +115,7 @@ public static class SettingKeys
 	public static Key<bool> DetailedLogs { get; } = new Key<bool>("DetailedLogs", false);
 
 	/// <summary>
-	/// Nixie 1.16 (memory limiter): Settings, "Memory limit": <see cref="MemoryBudget.Auto"/>, Low, Balanced, Generous or Off. The soft
+	/// Nixie 1.17 (memory limiter): Settings, "Memory limit": <see cref="MemoryBudget.Auto"/>, Low, Balanced, Generous or Off. The soft
 	/// budget Nixie tidies up to, and the one its player's cache is scaled to (<c>set_memory_budget</c>, docs/BRIDGE.md §4). Kept on this PC.
 	/// </summary>
 	public static Key<string> MemoryLimit { get; } = new Key<string>("MemoryLimit", MemoryBudget.Auto);

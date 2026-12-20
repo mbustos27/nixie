@@ -57,8 +57,8 @@ public static class MemoryBudget
 
 	public static IReadOnlyList<MemoryLimitChoice> CacheChoices { get; } =
 	[
-		new(CacheStandard, "Standard (150 MB)", "About 20 seconds of a 4K video buffered ahead. A tenth of that is kept behind for rewinding."),
-		new(CacheSmall, "Small (75 MB)", "Uses less memory. A high-bitrate video on a slow connection may pause more often (the player always keeps 12 seconds of the video itself)."),
+		new(CacheStandard, "Standard (150 MB)", "Buffers up to 150 MB of the video ahead (about 20 seconds of a 4K video) and keeps about 10 seconds behind for rewinding."),
+		new(CacheSmall, "Small (75 MB)", "Buffers up to 75 MB ahead (about 10 seconds of a 4K video). Uses less memory, but a high-bitrate video on a slow connection may pause more often."),
 	];
 
 	/// <summary>The forward cache ceiling in MB for a saved key (an unknown key reads as Standard).</summary>
@@ -97,8 +97,8 @@ public static class MemoryBudget
 	}
 
 	/// <summary>
-	/// What to do now. A player page open means nothing (a pause in its frames costs more than the memory); the system running
-	/// low on memory trims whatever the budget says, working set too; over the budget only collects. Emptying the working set of
+	/// What to do now. A player page open means nothing (a pause in its frames costs more than the memory); with a budget, the system running
+	/// low on memory trims whatever the budget says, working set too (No limit never trims for size); over the budget only collects. Emptying the working set of
 	/// a process somebody is using costs a page fault on everything touched next (measured: 468 ms to empty 715 MB, and the
 	/// next screens re-fault), so it is left to the minimized or display-off trim and to a PC that is short of memory.
 	/// </summary>
@@ -109,14 +109,14 @@ public static class MemoryBudget
 			return TrimAction.None;
 		}
 
+		if (budgetMb is not { } mb)
+		{
+			return TrimAction.None; // No limit means none: not even the system-low trim (it would repeat every 30 s while Windows says low)
+		}
+
 		if (systemLow)
 		{
 			return TrimAction.CollectAndEmpty;
-		}
-
-		if (budgetMb is not { } mb)
-		{
-			return TrimAction.None;
 		}
 
 		return usedBytes > ((long)mb << 20) ? TrimAction.Collect : TrimAction.None;

@@ -3,7 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 namespace FluentFin.Core.Settings;
 
 /// <summary>
-/// Nixie 1.16 (memory limiter): Settings' "Memory limit" card (Controls\MemoryLimitSettingsPanel). The choice is kept on this PC
+/// Nixie 1.17 (memory limiter): Settings' "Memory limit" card (Controls\MemoryLimitSettingsPanel). The choice is kept on this PC
 /// (<see cref="SettingKeys.MemoryLimit"/>); a change reaches the tidying at once and the player's cache at the next play. The
 /// detail line under the header says what the chosen limit comes to on this PC and what Nixie holds now.
 /// </summary>

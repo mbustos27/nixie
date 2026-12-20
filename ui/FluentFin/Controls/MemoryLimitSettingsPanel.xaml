@@ -1,5 +1,5 @@
 <!--
-    Nixie 1.16 (memory limiter): Settings' "Memory limit" card (Core.Settings.MemoryLimitSettings): Auto by default, a soft budget
+    Nixie 1.17 (memory limiter): Settings' "Memory limit" card (Core.Settings.MemoryLimitSettings): Auto by default, a soft budget
     Nixie tidies up to and scales the player's cache to. The line under the header says what the limit is on this PC and what Nixie holds.
 -->
 <UserControl

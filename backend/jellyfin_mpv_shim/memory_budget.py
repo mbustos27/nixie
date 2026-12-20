@@ -10,11 +10,16 @@ Rules:
 
 * The forward cache is capped at ``cacheMb`` (default 150 MB, ``DEFAULT_CACHE_MB``)
   and a budget lowers it further (a quarter of the budget).
-* The back cache is a tenth of the forward cache, at least 15 MB (it only
-  serves rewinding inside the buffer; 150/15 saves 137 MB at no cost to playback).
-* The forward cache is never under ``MIN_AHEAD_SECONDS`` of the item's own
-  bitrate (from its media source), so a 4K remux on a jittery link keeps its
-  cushion, and never under ``FLOOR``. The ceiling still wins: it is the hard cap.
+* The back cache is a tenth of the forward cache, at least 15 MB and at least
+  ``BACK_SECONDS`` of the item's own bitrate (so a 10 s skip-back stays in the
+  cache), but never over half the ceiling. It only serves rewinding inside the
+  buffer; measured, 150/15 saves 137 MB against mpv's 150/150.
+* The forward cache aims at ``MIN_AHEAD_SECONDS`` of the item's own bitrate at
+  least (from its media source), so a 4K remux on a jittery link keeps its
+  cushion, and is never under ``FLOOR`` (``UNKNOWN_BITRATE_FLOOR`` when the
+  bitrate is unknown, e.g. live TV, whatever the budget). The ceiling is the
+  hard cap and wins: above ceiling / 12 s of bitrate (about 105 Mbps at
+  150 MB) the cache holds fewer than 12 seconds.
 * The user's own choice (``network_buffer`` other than ``default``) is left alone.
 """
 
@@ -30,6 +35,10 @@ FLOOR = 32 * MiB
 BACK_FLOOR = 15 * MiB
 #: The back cache as a share of the forward cache.
 BACK_RATIO = 10
+#: Seconds of the item's own bitrate the back cache holds if the ceiling allows (a 10 s skip-back).
+BACK_SECONDS = 10
+#: The forward floor when the bitrate is unknown (live TV, strm): about 12 s of 43 Mbps.
+UNKNOWN_BITRATE_FLOOR = 64 * MiB
 #: Readahead the cap keeps whatever the budget says, in seconds of the file's own bitrate.
 MIN_AHEAD_SECONDS = 12
 #: The budget range the protocol accepts, in MB, and the ceiling's.
@@ -96,9 +105,15 @@ def validate(args):
 def cache_props(budget_mb, bitrate_bps=None, cache_mb=DEFAULT_CACHE_MB):
     """``{mpv property: bytes}`` for this budget, ceiling and item."""
     ceiling = max(FLOOR, int(cache_mb) * MiB)
+    known = isinstance(bitrate_bps, int) and not isinstance(bitrate_bps, bool) and bitrate_bps > 0
     ahead = ceiling if budget_mb is None else int(budget_mb * MiB / 4)
-    if isinstance(bitrate_bps, int) and not isinstance(bitrate_bps, bool) and bitrate_bps > 0:
+    if known:
         ahead = max(ahead, bitrate_bps // 8 * MIN_AHEAD_SECONDS)
+    else:
+        ahead = max(ahead, UNKNOWN_BITRATE_FLOOR)
     ahead = min(ceiling, max(FLOOR, ahead))
-    back = min(ceiling, max(BACK_FLOOR, ahead // BACK_RATIO))
+    back = max(BACK_FLOOR, ahead // BACK_RATIO)
+    if known:
+        back = max(back, bitrate_bps // 8 * BACK_SECONDS)
+    back = min(ceiling // 2, back)
     return {"demuxer-max-bytes": ahead, "demuxer-max-back-bytes": back}
