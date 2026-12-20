@@ -121,7 +121,7 @@ public static class EditorialPlayer
 			{
 				Width = ChapterBulbs.ColumnWidth,
 				HorizontalAlignment = HorizontalAlignment.Right,
-				VerticalAlignment = VerticalAlignment.Stretch,
+				VerticalAlignment = VerticalAlignment.Top,
 				Margin = new Thickness(0, 112, 48, 176),
 				Padding = new Thickness(20, 16, 12, 16),
 				CornerRadius = new CornerRadius(8),
@@ -217,6 +217,8 @@ public static class EditorialPlayer
 				return;
 			}
 
+			// as tall as its chapters, never into the bars (112 above, 176 below), the list scrolling past that
+			_root.MaxHeight = ChapterBulbs.ColumnMaxHeight(_owner.ActualHeight);
 			var current = ChapterBulbs.CurrentIndex(chapters, c.PositionTicks);
 			var key = string.Join('|', chapters.Select(ch => ch.StartTicks));
 			if (key != _key)

@@ -72,6 +72,14 @@ public sealed class ChapterBulbsTests
 	public void TheColumn_ShowsOnlyPausedWithBarsAndChapters(bool paused, bool bars, int count, double width, bool shows) =>
 		Assert.Equal(shows, ChapterBulbs.ColumnShows(paused, bars, count, width));
 
+	[Theory]
+	[InlineData(1392, 1104)]
+	[InlineData(720, 432)]
+	[InlineData(300, 160)] // a short window: the list scrolls, it never collapses
+	[InlineData(0, 160)]
+	public void TheColumn_StaysClearOfTheBars_AndScrollsPastThat(double player, double expected) =>
+		Assert.Equal(expected, ChapterBulbs.ColumnMaxHeight(player));
+
 	[Fact]
 	public void TheCurrentIndex_IsMinusOneBeforeTheFirst()
 	{

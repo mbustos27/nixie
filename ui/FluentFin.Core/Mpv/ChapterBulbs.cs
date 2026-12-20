@@ -67,6 +67,9 @@ public static class ChapterBulbs
 	/// <summary>The narrowest window that shows the column (it is 320 wide; the video keeps at least 480).</summary>
 	public const double ColumnMinWindow = 800;
 
+	/// <summary>The column's tallest: the player's height less the room the bars need above (112) and below (176); at least 160, the list scrolling past it.</summary>
+	public static double ColumnMaxHeight(double playerHeight) => Math.Max(160, playerHeight - 288);
+
 	/// <summary>The column's width.</summary>
 	public const double ColumnWidth = 320;
 
