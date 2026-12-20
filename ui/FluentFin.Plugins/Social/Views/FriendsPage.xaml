@@ -44,6 +44,7 @@
                     <TextBox
                         x:Name="NameBox"
                         AutomationProperties.Name="Your name for friends"
+                        Header="Your name"
                         MaxLength="32"
                         Text="{x:Bind ViewModel.MyName, Mode=OneWay}" />
                     <Button
