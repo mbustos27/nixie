@@ -21,18 +21,16 @@ their own.
 - **Direct link (advanced, off by default).** In Settings > Other devices, a friend pastes your invite and sends back one
   answer code, and the two PCs connect directly through both routers: no install, account, port forwarding or VPN. Two
   public STUN servers (Google and Cloudflare, editable) see this PC's address; **Test my connection** says in plain words
-  whether a friend should be able to connect. The link is encrypted, and an invite from this version shows "needs Nixie
-  1.20" to a friend on 1.19.
-- **Fixed:** Watch together's screen could end the party the moment a friend joined while it was open (drawn from the
-  wrong thread).
+  whether a friend should be able to connect. The link is encrypted. A direct invite lasts 10 minutes; the invite screen says your
+  friend needs Nixie 1.20, and an older Nixie turns the invite down.
 
-**Checked before release:** Core tests 9,493 passed (30 skipped: the opt-in live ones; two tests that pinned a clock to 12:00 PM today were fixed in the test only); UI tests 2,644 passed (10 skipped); the release package's own checks (installer and
-zip) pass; the basics gate (sign-in, servers, menus, rows, player controls, playback, settings) passes in Classic; the
-direct link's gate check passes in Classic and Editorial; Play, Watch together and Esc together on the player page pass
-in four themes. **Not checked:** a real punch between two real routers (fakes and loopback only; some home networks and
-mobile networks will not connect); real 4K, Dolby Vision or a real network for the memory limit; a real display at 150%
-scaling; a real server with a library at scale; Watch together over a running mpv window in a real session; the router
-port against a real router; Jellyfin SyncPlay with two different users.
+**Checked before release:** Core tests 9,493 passed (30 skipped: the opt-in live ones); UI tests 2,654 passed; the
+installer and zip package checks pass (152 of 152); the basics gate (sign-in, servers, menus, rows, player controls,
+playback, settings) passes in Classic, and the direct link's gate check passes in Classic. **Not checked:** the direct
+link's gate check in the other themes; a real punch between two real routers (fakes and loopback only; some home
+networks and mobile networks will not connect); real 4K, Dolby Vision or a real network for the memory limit; a real
+display at 150% scaling; a real server with a library at scale; Watch together over a running mpv window in a real
+session; the router port against a real router; Jellyfin SyncPlay with two different users.
 
 ## 1.19.0 - 2026-12-20
 
@@ -124,7 +122,7 @@ Silo, your way: a Collections page that starts with a pick for tonight, and Home
 Already shipped in 1.15.1 and not repeated here: the one-card-per-show Home fixes, the lower idle memory and the
 next-episode follow-on.
 
-**Checked before release:** Core tests 9,029 passed; UI tests 2,630 passed; the release gate 14 of 14 jobs. Not checked:
+**Checked before release:** Core tests 9,029 passed; UI tests 2,620 passed; the release gate 14 of 14 jobs. Not checked:
 a real display at 150% scaling, and a real Jellyfin server with a library at scale.
 
 ## 1.15.1

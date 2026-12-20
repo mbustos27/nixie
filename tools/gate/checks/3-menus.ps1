@@ -30,7 +30,9 @@ $g2ItemTexts = @('Play', 'Mark as watched', 'Mark as unwatched', 'Add to favorit
     'Remove from Continue Watching', 'Media info', "Edit subtitles$g2Ell", 'Episode details', 'Full details',
     # 1.12.5 (the release gate's menus in Classic and Cinematic): a Continue watching film plays on its press, and its menu has
     # "Details" in Play's place (c9f2d390, 4-clicks.ps1's check); the first Home card in those two themes is one
-    'Details') + $g2AdminTexts
+    'Details',
+    # 1.19: the title menus' own entries (Friends and Watch together); what they do is checked by the clear113-hints row
+    'Suggest to a friend', 'Watch together (Beta)') + $g2AdminTexts
 $g2CardClasses = @('BaseItemDtoCard', 'CinematicStill', 'Showtime', 'EditorialPoster', 'EditorialStill', 'EpisodeRow')
 $g2Admin = $true
 Say "menus: theme $g2Theme, sizes $($g2Sizes -join ', ')"
