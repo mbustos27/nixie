@@ -50,6 +50,7 @@
                     <Button
                         Grid.Column="1"
                         MinHeight="40"
+                        VerticalAlignment="Bottom"
                         AutomationProperties.Name="Save your name"
                         Click="OnSaveName"
                         Content="Save name" />

@@ -161,6 +161,23 @@ foreach ($c119Name in @('Your friend code', 'Copy your friend code', 'Paste a fr
     Check "social ($c113Tag): Friends has '$c119Name'" ([bool](Find-Ui -Name $c119Name -OffscreenToo)) ''
 }
 Check "social ($c113Tag): Friends says what to do with no friends" ([bool](Find-Ui -Name 'No friends yet' -Contains -OffscreenToo)) ''
+# keyboard first: Tab alone reaches the page's own controls (the copy button, the paste box, Add) with no click; the Back in the top bar
+# is a way up (it returns to the page the user came from, the Journal)
+$c119Seen = @{}
+for ($c119i = 0; $c119i -lt 30 -and $c119Seen.Count -lt 3; $c119i++) {
+    Key 0x09
+    Start-Sleep -Milliseconds 120
+    $c119f = C113-Focus
+    if ($c119f -and $c119f.name -in @('Copy your friend code', 'Paste a friend code or a suggestion', 'Add or read what is in the box')) { $c119Seen[$c119f.name] = $true }
+}
+Check "social ($c113Tag): Tab alone reaches Copy, the paste box and Add on Friends" ($c119Seen.Count -eq 3) "reached: $($c119Seen.Keys -join ', ')"
+$c119Back = Find-Ui -Name 'Back' -Type 'Button'
+$c119BackOk = $false
+if ($c119Back) { try { $c119Back.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); $c119BackOk = [bool](Wait-Ui -Name 'Journal' -Type 'Text' -Seconds 10) } catch { } }
+Check "social ($c113Tag): Back from Friends returns to the page before it" $c119BackOk $(if (-not $c119Back) { 'no Back button' })
+Open-Nav 'Friends'
+[void](Wait-Ui -Name 'Friends' -Type 'Text' -Seconds 15)
+Start-Sleep -Milliseconds 900 # the account menu has closed and the page is drawn before the picture
 Shot "$c113Tag-friends-1920"
 Open-Nav 'Home'
 Start-Sleep -Milliseconds 1500
