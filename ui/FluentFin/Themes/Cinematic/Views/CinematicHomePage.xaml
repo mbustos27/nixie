@@ -191,9 +191,11 @@
                     ItemsSource="{x:Bind ViewModel.WatchlistItems, Mode=OneWay}"
                     Loaded="RecentRow_Loaded"
                     Visibility="{x:Bind ViewModel.HasWatchlistItems, Mode=OneWay}" />
-                <!--  1.19 (social): what friends suggested that this library has; no See all (the Friends page has them all)  -->
+                <!--  1.19 (social): what friends suggested that this library has; See all opens the Friends page  -->
                 <lc:ShelfRow
                     x:Name="SuggestedRow"
+                    HasSeeAll="True"
+                    SeeAll="SuggestedSeeAll"
                     Margin="{x:Bind RowMargin, Mode=OneWay}"
                     Padding="0,8,0,0"
                     Header="Suggested by friends"

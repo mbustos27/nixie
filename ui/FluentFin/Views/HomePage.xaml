@@ -239,9 +239,11 @@
                     </DataTemplate>
                 </lc:ShelfRow.ItemTemplate>
             </lc:ShelfRow>
-            <!--  1.19 (social): what friends suggested that this library has; no See all (the Friends page has them all)  -->
+            <!--  1.19 (social): what friends suggested that this library has; See all opens the Friends page  -->
             <lc:ShelfRow
                 x:Name="SuggestedRow"
+                HasSeeAll="True"
+                SeeAll="SuggestedSeeAll"
                 Margin="{StaticResource SmallLeftRightMargin}"
                 Header="Suggested by friends"
                 ItemsSource="{x:Bind ViewModel.SuggestedItems, Mode=OneWay}"

@@ -176,9 +176,11 @@
                         ItemTemplate="{StaticResource DriveInPoster}"
                         ItemsSource="{x:Bind ViewModel.WatchlistItems, Mode=OneWay}"
                         Visibility="{x:Bind ViewModel.HasWatchlistItems, Mode=OneWay}" />
-                    <!--  1.19 (social): what friends suggested that this library has; no See all (the Friends page has them all)  -->
+                    <!--  1.19 (social): what friends suggested that this library has; See all opens the Friends page  -->
                     <lc:ShelfRow
                         x:Name="SuggestedRow"
+                        HasSeeAll="True"
+                        SeeAll="SuggestedSeeAll"
                         dc:DriveInRows.Marquee="True"
                         Header="Suggested by friends"
                         ItemTemplate="{StaticResource DriveInPoster}"

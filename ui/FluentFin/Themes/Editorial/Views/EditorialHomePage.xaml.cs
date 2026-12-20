@@ -574,6 +574,10 @@ public sealed partial class EditorialHomePage : Page
 		}
 	}
 
+	// 1.19 (social): the Friends page holds every suggestion, with Dismiss and Undo
+	private void SuggestedSeeAll(object sender, EventArgs e) =>
+		App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<Core.Social.FriendsViewModel>();
+
 	private void WatchlistSeeAll(object sender, EventArgs e) =>
 		App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<ItemGridViewModel>(ViewModel.WatchlistSeeAllRequest()); // 1.12 review (Minor): the rest read when it opens
 

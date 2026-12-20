@@ -150,3 +150,18 @@ if ($c119Row) {
     Check "social ($c113Tag): a row's options button names its row" ([bool]$c119Opt -and $c119Opt.Current.Name -match 'Entry options for .+ S\d') $(if ($c119Opt) { "'$($c119Opt.Current.Name)'" } else { 'no such button' })
 }
 Shot "$c113Tag-journal-1920"
+
+# Nixie 1.19 (social): the Friends page opens from the account menu and has its named controls (a friend code to copy, a box to paste
+# into, the add buttons), and says what to do with no friends yet. Home shows no "Suggested by friends" row with an empty inbox.
+$c119Friends = $true
+try { Open-Nav 'Friends' } catch { $c119Friends = $false; Say "social: the account menu has no Friends: $($_.Exception.Message)" }
+$c119Head = if ($c119Friends) { Wait-Ui -Name 'Friends' -Type 'Text' -Seconds 15 }
+Check "social ($c113Tag): the account menu's Friends opens the page" ($c119Friends -and [bool]$c119Head) ''
+foreach ($c119Name in @('Your friend code', 'Copy your friend code', 'Paste a friend code or a suggestion', 'Add or read what is in the box', 'Paste from the clipboard and add')) {
+    Check "social ($c113Tag): Friends has '$c119Name'" ([bool](Find-Ui -Name $c119Name -OffscreenToo)) ''
+}
+Check "social ($c113Tag): Friends says what to do with no friends" ([bool](Find-Ui -Name 'No friends yet' -Contains -OffscreenToo)) ''
+Shot "$c113Tag-friends-1920"
+Open-Nav 'Home'
+Start-Sleep -Milliseconds 1500
+Check "social ($c113Tag): no Suggested by friends row on Home with an empty inbox" (-not (Find-Ui -Name 'Suggested by friends' -Contains)) ''
