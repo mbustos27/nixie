@@ -73,6 +73,9 @@ public static class ChapterBulbs
 	/// <summary>The column's width.</summary>
 	public const double ColumnWidth = 320;
 
+	/// <summary>What the column's rows were built from: the starts and the names (the same starts with other names are other rows).</summary>
+	public static string ColumnKey(IReadOnlyList<PlayerChapter> chapters) => string.Join('|', chapters.Select(c => $"{c.StartTicks}:{c.Name}"));
+
 	/// <summary>The index of the chapter the position is in, or -1 before the first.</summary>
 	public static int CurrentIndex(IReadOnlyList<PlayerChapter> chapters, long positionTicks)
 	{

@@ -89,4 +89,14 @@ public sealed class ChapterBulbsTests
 		Assert.Equal(1, ChapterBulbs.CurrentIndex(chapters, S(9999)));
 		Assert.Equal(-1, ChapterBulbs.CurrentIndex([], S(5)));
 	}
+
+	[Fact]
+	public void ColumnKey_SeesANewName_OnTheSameStart()
+	{
+		var a = PlayerChapters.From([new ChapterInfo { Name = "Opening", StartPositionTicks = 100 }], 0);
+		var b = PlayerChapters.From([new ChapterInfo { Name = "Intro", StartPositionTicks = 100 }], 0);
+
+		Assert.NotEqual(ChapterBulbs.ColumnKey(a), ChapterBulbs.ColumnKey(b));
+		Assert.Equal(ChapterBulbs.ColumnKey(a), ChapterBulbs.ColumnKey(PlayerChapters.From([new ChapterInfo { Name = "Opening", StartPositionTicks = 100 }], 50)));
+	}
 }

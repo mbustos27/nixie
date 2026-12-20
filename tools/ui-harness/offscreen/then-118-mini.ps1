@@ -68,6 +68,13 @@ if ($mi_in) {
     $mi_v2 = Mi118-Value
     Check "118 $miTheme | in the mini player the video plays on (seek $mi_v1 -> $mi_v2), and paused again" ($null -ne $mi_v1 -and $mi_v2 -gt $mi_v1 + 1.5)
 
+    # keyboard first while it plays: the bar is clear, not gone, so Tab from the picture reaches it (review m3)
+    Key 0x20; Start-Sleep -Milliseconds 1200
+    Key 0x09; Start-Sleep -Milliseconds 500
+    $mi_tab = [OffscreenUi]::Focused($script:hwnd, $script:ui.Id)
+    Check "118 $miTheme | Tab while the mini player plays reaches the mini bar (Back to full and Close are reachable)" ($mi_tab -match 'Pause|Play|Mini|Back to full|Close') "focus $mi_tab"
+    if (-not (Find-Ui -Id 'MiniPlayPauseButton') -or (Find-Ui -Id 'MiniPlayPauseButton').Current.Name -eq 'Pause') { Key 0x20; Start-Sleep -Milliseconds 500 }
+
     # the bar's own seek: a click on the slider moves the position
     $mi_q = [OffscreenUi]::RectOf($mi_seek)
     # ---- keyboard out: Esc ---------------------------------------------------------------------------------------------------
@@ -110,6 +117,14 @@ Key 0x46
 Start-Sleep -Milliseconds 2000
 $mi_fs = Mi118-Rect
 Check "118 $miTheme | F in the mini player: the mini player is left and the window is full screen" (-not (Mi118-InMini) -and $mi_fs.W -ge 2000 -and (Find-Ui -Id 'SeekBar')) "rect $($mi_fs | ConvertTo-Json -Compress)"
+Key 0x1B; Start-Sleep -Milliseconds 1500
+
+# ---- F pressed while P waits for full screen to end: the newer ask (full screen) wins (review M2) -------------------------------
+Key 0x46; Start-Sleep -Milliseconds 2500
+Key 0x50; Start-Sleep -Milliseconds 120; Key 0x46
+Start-Sleep -Milliseconds 4000
+$mi_m2 = Mi118-Rect
+Check "118 $miTheme | P then F in full screen: it stays full screen, never the mini player" (-not (Mi118-InMini) -and $mi_m2.W -ge 2000 -and (Find-Ui -Id 'SeekBar')) "rect $($mi_m2 | ConvertTo-Json -Compress)"
 Key 0x1B; Start-Sleep -Milliseconds 1500
 
 # ---- Close: leaves the player (Back always has a way up), the window put back, one stop -----------------------------------------

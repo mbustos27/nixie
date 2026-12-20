@@ -245,4 +245,27 @@ public sealed class MiniPlayerControlsTests
 		Assert.Equal(MpvControlsAction.Previous, MpvControlsViewModel.ActionFor(MpvControlsViewModel.Keys.P, false, true, false));
 		Assert.Null(MpvControlsViewModel.ActionFor(MpvControlsViewModel.Keys.P, true, false, false));
 	}
+
+	[Fact]
+	public void P_RefusedByThePage_AsksAgainOnTheNextP()
+	{
+		var asked = new List<bool>();
+		var vm = Vm(asked, offered: true);
+		vm.SetMini = want => { asked.Add(want); vm.MiniNotTaken(); }; // the page refuses (start screen, full screen came first)
+
+		vm.ToggleMini();
+		vm.ToggleMini();
+
+		Assert.Equal([true, true], asked);
+	}
+
+	[Fact]
+	public async Task ASeekWhilePaused_MovesThePosition_WithoutAReportFromTheBackend()
+	{
+		var vm = new MpvControlsViewModel((_, _) => Task.CompletedTask) { IsPaused = true, DurationTicks = TimeSpan.FromMinutes(10).Ticks };
+
+		await vm.SeekTo(TimeSpan.FromMinutes(5).Ticks);
+
+		Assert.Equal(TimeSpan.FromMinutes(5).Ticks, vm.PositionTicks); // the lit chapter row and the mini slider follow this
+	}
 }

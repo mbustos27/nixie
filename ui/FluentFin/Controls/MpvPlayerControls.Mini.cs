@@ -97,6 +97,13 @@ public sealed partial class MpvPlayerControls
 			QueueFold();
 		}
 
+		// the "Still watching?" prompt (it paused the video) has no room in 480 x 270 and sits in the hidden pill row: the window
+		// goes back to full, where it asks
+		if (name is nameof(MpvControlsViewModel.IsStillPromptVisible) && c.IsMini && c.IsStillPromptVisible)
+		{
+			c.ToggleMini();
+		}
+
 		if (c.IsMini)
 		{
 			// their own bindings run in this same notification: put them out once those are done
@@ -139,7 +146,11 @@ public sealed partial class MpvPlayerControls
 		}
 
 		var show = c.IsMini && (c.IsPaused || _miniPointerOver || _miniFocusWithin);
-		MiniBar.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+		// Visible but clear while playing (a collapsed bar cannot take the keyboard: Tab from the picture reaches Back to full and Close,
+		// and the focus then shows it); not hit-testable while clear, so a click on the picture is still the picture's
+		MiniBar.Visibility = c.IsMini ? Visibility.Visible : Visibility.Collapsed;
+		MiniBar.Opacity = show ? 1 : 0;
+		MiniBar.IsHitTestVisible = show;
 		if (c.IsMini)
 		{
 			KeepMiniHidden();
@@ -147,5 +158,5 @@ public sealed partial class MpvPlayerControls
 	}
 
 	/// <summary>The mini player's face for a harness or a test: what shows now.</summary>
-	internal bool MiniBarShown => MiniBar.Visibility == Visibility.Visible;
+	internal bool MiniBarShown => MiniBar.Visibility == Visibility.Visible && MiniBar.Opacity > 0;
 }

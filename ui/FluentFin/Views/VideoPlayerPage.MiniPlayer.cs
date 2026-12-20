@@ -43,6 +43,7 @@ public sealed partial class VideoPlayerPage
 		if (wanted && !MiniPlayerSwitch.CanOffer(_attachedComposition, ViewModel.IsMpv && ViewModel.MpvControls is not null, !StartScreenUp()))
 		{
 			MiniLog.LogInformation("[mini] not offered here (composition path {Composition}, start screen {Start})", _attachedComposition, StartScreenUp());
+			ViewModel.MpvControls?.MiniNotTaken(); // the next P asks again (not a way out of a mini that is not on)
 			return;
 		}
 
@@ -77,9 +78,11 @@ public sealed partial class VideoPlayerPage
 				}
 			}
 
-			if (_navigatedFrom || App.IsClosing)
+			// the page went, the app is closing, or full screen was asked while this waited (F, the button): that is the newer ask
+			if (_navigatedFrom || App.IsClosing || _mpvFullScreen || _switch.Target)
 			{
 				_miniSwitch.Failed();
+				ViewModel.MpvControls?.MiniNotTaken();
 				return;
 			}
 
@@ -89,6 +92,7 @@ public sealed partial class VideoPlayerPage
 		{
 			MiniLog.LogError(ex, "[mini] could not enter");
 			LeaveMiniNow("failed");
+			ViewModel.MpvControls?.MiniNotTaken();
 		}
 	}
 
@@ -102,6 +106,9 @@ public sealed partial class VideoPlayerPage
 		_miniSavedMinWidth = App.MainWindow.MinWidth;
 		_miniSavedMinHeight = App.MainWindow.MinHeight;
 		var cloaked = Cloak(true);
+
+		// on from the first change: a step that throws is undone by LeaveMini (presenter, minimum size, title bar, the keeper)
+		_miniOn = true;
 
 		// the window's place is not followed while it is the mini player; WinUIEx's minimum size (500 x 400) would clamp it
 		WindowPlacementKeeper.MiniActive = true;
@@ -129,7 +136,6 @@ public sealed partial class VideoPlayerPage
 		var width = MiniPlayerGeometry.StartWidth(work, scale);
 		appWindow.ResizeClient(new SizeInt32(width, MiniPlayerGeometry.HeightFor(width)));
 
-		_miniOn = true;
 		if (ViewModel.MpvControls is { } controls)
 		{
 			controls.IsMini = true;
@@ -273,6 +279,7 @@ public sealed partial class VideoPlayerPage
 		_miniTimer?.Stop();
 		LeaveMini(settleNow: true);
 		_miniSwitch.Reset();
+		Cloak(false); // a leave that was waiting on its timer cloaked the window: nothing is left to uncloak it
 	}
 
 	private void StartMiniTimer(TimeSpan delay, Action action)

@@ -185,6 +185,9 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 
 	private bool _miniWanted;
 
+	/// <summary>The page did not take the last ask (not offered here, the page went, full screen came first): the next P asks afresh.</summary>
+	public void MiniNotTaken() => _miniWanted = IsMini;
+
 	partial void OnIsMiniChanged(bool value) => _miniWanted = value;
 
 	/// <summary>Set by the page: Esc, which leaves full screen, or else the page.</summary>
