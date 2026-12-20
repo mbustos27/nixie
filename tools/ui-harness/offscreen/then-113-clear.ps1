@@ -137,4 +137,102 @@ Check "clear ($c113Tag): the account menu's Journal opens the page headed Journa
 Start-Sleep -Milliseconds 800
 $c113Diary = Find-Ui -Name 'Diary' -Contains -OffscreenToo
 Check "clear ($c113Tag): no Diary anywhere on it" (-not $c113Diary) $(if ($c113Diary) { "'$($c113Diary.Current.Name)' ($($c113Diary.Current.ControlType.ProgrammaticName), id '$($c113Diary.Current.AutomationId)', $($c113Diary.Current.ClassName))" })
+# Nixie 1.19 (social, D4, D5, D2): the fake's played episodes make the Journal's rows once it syncs (the Sync button; the fake keeps a
+# played history). A row writes its episode as the app does ("Show S2 E4", never the export's "S02 E04"), and its options button
+# names its row. Not vacuous: the check fails when no row ever appears.
+$c119Sync = Find-Ui -Name 'Sync with' -Type 'Button' -Contains
+if ($c119Sync) { try { $c119Sync.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() } catch { } }
+$c119Row = Wait-Ui -Name ' E' -Type 'ListItem' -Contains -OffscreenToo -Seconds 30
+Check "social ($c113Tag): the Journal shows rows after a sync" ([bool]$c119Row) 'no ListItem with an episode code appeared in 30 s'
+if ($c119Row) {
+    Check "social ($c113Tag): a row says S2 E4, never S02 E04" ($c119Row.Current.Name -match ' S\d{1,2} E\d{1,3}' -and $c119Row.Current.Name -notmatch ' S0\d E\d\d') "'$($c119Row.Current.Name)'"
+    $c119Opt = Wait-Ui -Name 'Entry options for' -Type 'Button' -Contains -OffscreenToo -Seconds 10 # Editorial fades the page in: the row's button is realized a moment later
+    Check "social ($c113Tag): a row's options button names its row" ([bool]$c119Opt -and $c119Opt.Current.Name -match 'Entry options for .+ S\d') $(if ($c119Opt) { "'$($c119Opt.Current.Name)'" } else { 'no such button' })
+}
 Shot "$c113Tag-journal-1920"
+
+# Nixie 1.19 (social): the Friends page opens from the account menu and has its named controls (a friend code to copy, a box to paste
+# into, the add buttons), and says what to do with no friends yet. Home shows no "Suggested by friends" row with an empty inbox.
+$c119Friends = $true
+try { Open-Nav 'Friends' } catch { $c119Friends = $false; Say "social: the account menu has no Friends: $($_.Exception.Message)" }
+$c119Head = if ($c119Friends) { Wait-Ui -Name 'Friends' -Type 'Text' -Seconds 15 }
+Check "social ($c113Tag): the account menu's Friends opens the page" ($c119Friends -and [bool]$c119Head) ''
+foreach ($c119Name in @('Your friend code', 'Copy your friend code', 'Paste a friend code or a suggestion', 'Add or read what is in the box', 'Paste from the clipboard and add')) {
+    Check "social ($c113Tag): Friends has '$c119Name'" ([bool](Find-Ui -Name $c119Name -OffscreenToo)) ''
+}
+Check "social ($c113Tag): Friends says what to do with no friends" ([bool](Find-Ui -Name 'No friends yet' -Contains -OffscreenToo)) ''
+# keyboard first: Tab alone reaches the page's own controls (the copy button, the paste box, Add) with no click; the Back in the top bar
+# is a way up (it returns to the page the user came from, the Journal)
+$c119Seen = @{}
+for ($c119i = 0; $c119i -lt 30 -and $c119Seen.Count -lt 3; $c119i++) {
+    Key 0x09
+    Start-Sleep -Milliseconds 120
+    $c119f = C113-Focus
+    if ($c119f -and $c119f.name -in @('Copy your friend code', 'Paste a friend code or a suggestion', 'Add or read what is in the box')) { $c119Seen[$c119f.name] = $true }
+}
+Check "social ($c113Tag): Tab alone reaches Copy, the paste box and Add on Friends" ($c119Seen.Count -eq 3) "reached: $($c119Seen.Keys -join ', ')"
+$c119Back = Find-Ui -Name 'Back' -Type 'Button'
+$c119BackOk = $false
+if ($c119Back) { try { $c119Back.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); $c119BackOk = [bool](Wait-Ui -Name 'Journal' -Type 'Text' -Seconds 10) } catch { } }
+Check "social ($c113Tag): Back from Friends returns to the page before it" $c119BackOk $(if (-not $c119Back) { 'no Back button' })
+Open-Nav 'Friends'
+[void](Wait-Ui -Name 'Friends' -Type 'Text' -Seconds 15)
+Start-Sleep -Milliseconds 900 # the account menu has closed and the page is drawn before the picture
+Shot "$c113Tag-friends-1920"
+# Nixie 1.19 (Watch together, Beta): the invite screen opens from Friends, says there is no party, makes an invite (or says why not), Leave ends it,
+# and Esc closes the screen with the page still there (a way out by key; the Close button is the way by mouse)
+$c119Wt = Find-Ui -Name 'Watch together (Beta)' -OffscreenToo
+if ($c119Wt) { try { $c119Wt.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() } catch { } }
+$c119Make = Wait-Ui -Name 'Make an invite' -Type 'Button' -Seconds 10
+Check "social ($c113Tag): Watch together opens its screen from Friends" ([bool]$c119Make) ''
+Check "social ($c113Tag): the screen says there is no party yet" ([bool](Find-Ui -Name 'Not watching with anyone.' -Contains -OffscreenToo)) ''
+if ($c119Make) { try { $c119Make.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() } catch { } }
+Start-Sleep -Milliseconds 800
+$c119Copy = Find-Ui -Name 'Copy the invite' -OffscreenToo
+$c119Said = Find-Ui -Name 'Type the address' -Contains -OffscreenToo
+Check "social ($c113Tag): Make an invite shows an invite to copy, or says why not" ([bool]$c119Copy -or [bool]$c119Said) ''
+Shot "$c113Tag-watch-together"
+$c119Leave = Find-Ui -Name 'Leave the watch party' -OffscreenToo
+if ($c119Copy) {
+    Check "social ($c113Tag): Leave is there while a party runs" ([bool]$c119Leave) ''
+    if ($c119Leave) { try { $c119Leave.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() } catch { } }
+    Start-Sleep -Milliseconds 600
+    Check "social ($c113Tag): Leave ends the party and says so" ([bool](Find-Ui -Name 'You left the watch party.' -Contains -OffscreenToo) -and -not (Find-Ui -Name 'Copy the invite' -OffscreenToo)) ''
+}
+Key 0x1B
+Start-Sleep -Milliseconds 800
+Check "social ($c113Tag): Esc closes the Watch together screen and Friends is still there" (-not (Find-Ui -Name 'Make an invite' -OffscreenToo) -and [bool](Find-Ui -Name 'Your friend code' -OffscreenToo)) ''
+Open-Nav 'Home'
+Start-Sleep -Milliseconds 1500
+Check "social ($c113Tag): no Suggested by friends row on Home with an empty inbox" (-not (Find-Ui -Name 'Suggested by friends' -Contains)) ''
+
+# Nixie 1.19: a real suggestion, by the pointer alone (every press is the button's own, no key): add a friend, add what they sent, dismiss it,
+# undo, and see it on Home as a row of the film this library has. The two codes are made by an opt-in test (SocialHarnessFixture) from
+# the fake library's own films; the run skips this part without NIXIE_SOCIAL_FIXTURE.
+$c119Fx = $env:NIXIE_SOCIAL_FIXTURE
+if ($c119Fx -and (Test-Path -LiteralPath $c119Fx)) {
+    $c119Lines = @(Get-Content -LiteralPath $c119Fx)
+    function C119-Say([string]$Box) { $b = Find-Ui -Name 'Paste a friend code or a suggestion' -OffscreenToo; if ($b) { try { $b.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($Box) } catch { } } }
+    function C119-Press([string]$Name) { $b = Find-Ui -Name $Name -OffscreenToo; if ($b) { try { $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); return $true } catch { } }; $false }
+    Open-Nav 'Friends'
+    [void](Wait-Ui -Name 'Your friend code' -Seconds 15)
+    C119-Say $c119Lines[0]; [void](C119-Press 'Add or read what is in the box'); Start-Sleep -Milliseconds 800
+    Check "social ($c113Tag): a pasted friend code adds the friend" ([bool](Find-Ui -Name 'Remove Robin' -OffscreenToo)) ''
+    C119-Say $c119Lines[1]; [void](C119-Press 'Add or read what is in the box'); Start-Sleep -Milliseconds 800
+    Check "social ($c113Tag): a pasted pack shows its titles to find" ([bool](Find-Ui -Name 'Electric Ravenmoor' -Contains -OffscreenToo)) ''
+    Check "social ($c113Tag): the suggestion has a Dismiss for its sender" ([bool](Find-Ui -Name 'Dismiss the suggestion from Robin' -OffscreenToo)) ''
+    [void](C119-Press 'Dismiss the suggestion from Robin'); Start-Sleep -Milliseconds 700
+    Check "social ($c113Tag): Dismiss takes the suggestion away and offers Undo" (-not (Find-Ui -Name 'Dismiss the suggestion from Robin' -OffscreenToo) -and [bool](Find-Ui -Name 'Undo dismiss' -OffscreenToo)) ''
+    [void](C119-Press 'Undo dismiss'); Start-Sleep -Milliseconds 700
+    Check "social ($c113Tag): Undo brings the suggestion back" ([bool](Find-Ui -Name 'Dismiss the suggestion from Robin' -OffscreenToo)) ''
+    Open-Nav 'Home'
+    $c119Row = Wait-Ui -Name 'Suggested by friends' -Contains -OffscreenToo -Seconds 40
+    Start-Sleep -Milliseconds 1200
+    Check "social ($c113Tag): Home has the Suggested by friends row with a film this library has" ([bool]$c119Row -and [bool](Find-Ui -Name 'Electric Ravenmoor' -Contains -OffscreenToo)) $(if (-not $c119Row) { 'no row' } else { 'no card' })
+    # the row is below the fold: bring its header into view, then look at it (and count its cards: the row's own, not Continue watching's)
+    if ($c119Row) { try { $c119Row.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView() } catch { Key 0x22; Key 0x22 } }
+    Start-Sleep -Milliseconds 600
+    Key 0x22
+    Start-Sleep -Milliseconds 900
+    Shot "$c113Tag-home-suggested-1920"
+}

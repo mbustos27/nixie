@@ -12,6 +12,7 @@
 		<PackageReference Include="DeviceId.Windows" Version="6.11.0" />
 		<PackageReference Include="Flurl.Http" Version="4.0.2" />
 		<PackageReference Include="Humanizer" Version="3.0.10" />
+		<PackageReference Include="Mono.Nat" Version="3.0.4" />
 		<PackageReference Include="Jellyfin.Sdk" Version="2026.10.12" />
 		<PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.14" />
 		<!-- fluentfin-mpv: the TV journal's local store, journal.db (docs/JOURNAL.md) -->

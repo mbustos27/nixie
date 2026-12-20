@@ -352,6 +352,8 @@ public sealed class ServerClient : IJellyfinClient, IJournalServer
 
 	public Task SignalReadyForSyncPlay(ReadyRequestDto request) => _active.SignalReadyForSyncPlay(request);
 
+	public Task SignalPingForSyncPlay(long milliseconds) => _active.SignalPingForSyncPlay(milliseconds);
+
 	public Task SignalPauseForSyncPlay() => _active.SignalPauseForSyncPlay();
 
 	public Task SignalUnpauseForSyncPlay() => _active.SignalUnpauseForSyncPlay();

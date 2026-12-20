@@ -38,7 +38,7 @@ public sealed class JournalSync(JournalService journal, ILogger<JournalSync> log
 	/// <summary>An entry of the item logged within this before a play's date (or after it) is that play.</summary>
 	public static readonly TimeSpan SamePlayWindow = TimeSpan.FromHours(12);
 
-	public const string SwitchedError = "FluentFin was signed in as someone else during the sync";
+	public const string SwitchedError = "Nixie was signed in as someone else, so the sync stopped. Sync again.";
 
 	private readonly SemaphoreSlim _gate = new(1, 1);
 

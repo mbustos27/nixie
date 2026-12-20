@@ -91,6 +91,23 @@ namespace FluentFin.Core.Services
 			}
 		}
 
+		public async Task SignalPingForSyncPlay(long milliseconds)
+		{
+			if (SessionInfo.GroupId is null)
+			{
+				return;
+			}
+
+			try
+			{
+				await _jellyfinApiClient.SyncPlay.Ping.PostAsync(new PingRequestDto { Ping = milliseconds });
+			}
+			catch (Exception ex)
+			{
+				logger.LogWarning("SyncPlay: the ping was not taken by the server: {Message}", ex.Message);
+			}
+		}
+
 		public async Task SignalReadyForSyncPlay(ReadyRequestDto request)
 		{
 			if (SessionInfo.GroupId is null)

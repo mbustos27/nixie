@@ -265,6 +265,8 @@ public sealed partial class SiloClient(ILogger<SiloClient>? logger = null) : IJe
 
 	public Task SignalReadyForSyncPlay(ReadyRequestDto request) => Task.CompletedTask;
 
+	public Task SignalPingForSyncPlay(long milliseconds) => Task.CompletedTask;
+
 	public Task SignalPauseForSyncPlay() => Task.CompletedTask;
 
 	public Task SignalUnpauseForSyncPlay() => Task.CompletedTask;

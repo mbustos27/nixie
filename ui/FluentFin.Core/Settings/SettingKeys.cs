@@ -28,6 +28,18 @@ public static class SettingKeys
 	/// </summary>
 	public static Key<bool> LookUpIntrosOnline { get; } = new Key<bool>("LookUpIntrosOnline", false);
 
+	// Nixie 1.19 (social, extras): three opt-in sites, each off until the person turns it on (Core\Outside\Extras.cs)
+	public static Key<bool> ExtraTvMaze { get; } = new Key<bool>("ExtraTvMaze", false);
+	public static Key<bool> ExtraAniList { get; } = new Key<bool>("ExtraAniList", false);
+	public static Key<bool> ExtraMdbList { get; } = new Key<bool>("ExtraMdbList", false);
+	public static Key<string> MdbListList { get; } = new Key<string>("MdbListList", "");
+
+	/// <summary>The MDBList key, kept encrypted for this Windows user (DPAPI), as the TMDb token is.</summary>
+	public static Key<byte[]?> MdbListKey { get; } = new Key<byte[]?>("MdbListKey", (byte[]?)null);
+
+	/// <summary>Nixie 1.19 (social, Watch together, Beta): ask the router to open the invite's port while a party is hosted. Off unless the person turns it on.</summary>
+	public static Key<bool> OpenRouterPort { get; } = new Key<bool>("OpenRouterPort", false);
+
 	/// <summary>Remember where the user skips the start of an episode and offer it on the season's later episodes.</summary>
 	public static Key<bool> LearnIntros { get; } = new Key<bool>("LearnIntros", true);
 

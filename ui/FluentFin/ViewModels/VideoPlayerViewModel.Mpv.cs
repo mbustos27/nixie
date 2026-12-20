@@ -32,6 +32,7 @@ public partial class VideoPlayerViewModel
 	private long _mpvGeneration;
 	private bool _mpvSawPlayback;
 	private bool _mpvLeaving;
+	private readonly object _leaveLock = new();
 	private string? _mpvLastEndReason;
 	private string? _mpvLastError;
 	private bool _mpvReachedPlay; // Nixie 1.9.1 (leftovers): a Playing or Paused state came: the "opening" state alone is not a playback
@@ -298,9 +299,18 @@ public partial class VideoPlayerViewModel
 					}
 					return true;
 
-				case PlayQueueUpdate:
-					ShowMpvMessage("SyncPlay is not available with the MPV player.", isError: false);
+			}
+
+			// Nixie 1.19 (social, Watch together, Beta): a SyncPlay group's queue plays its item here (VideoPlayerViewModel.Watch.cs)
+			if (parameter is PlayQueueUpdate queued)
+			{
+				if (await SyncPlayItem(queued) is not { Id: not null } queuedItem)
+				{
+					ShowMpvMessage("Nothing to play.", isError: false);
 					return true;
+				}
+
+				parameter = queuedItem;
 			}
 
 			BridgePlayRequest? request = null;
@@ -539,7 +549,7 @@ public partial class VideoPlayerViewModel
 	private static string DescribeMpvParameter(object? parameter) => parameter switch
 	{
 		MpvSelfTestRequest => "the self-test",
-		PlayQueueUpdate => "a SyncPlay queue (not played with mpv)",
+		PlayQueueUpdate => "a SyncPlay group's queue",
 		BridgePlayRequest remote => $"a remote play of {remote.ItemIds.Count} item(s) from index {remote.StartIndex}",
 		QueuePlayRequest queue => $"a page's queue of {queue.Queue.ItemIds.Count} item(s) from index {queue.Queue.StartIndex}, {queue.First.Type} {queue.First.Id:N} first",
 		PlaybackRequest picked => $"{picked.Dto.Type} {picked.Dto.Id:N}{(picked.Selection is null ? "" : " with streams picked on its page")}{(picked.FromBeginning ? " from the beginning" : "")}",
@@ -573,6 +583,7 @@ public partial class VideoPlayerViewModel
 	internal void OnMpvPlayAccepted()
 	{
 		_mpvPlayAccepted = true;
+		StartWatch(); // Nixie 1.19 (social)
 
 		// fluentfin-mpv player controls: from here the controls tell the backend where their bar is (set_controls went
 		// before the play already, so mpv's own controls never showed)
@@ -645,6 +656,7 @@ public partial class VideoPlayerViewModel
 				// 1.12.3 play: the reopen of a silent stream
 				case Bridge.Events.Position when e.DataAs<BridgePosition>() is { } position:
 					OnMpvPosition(position.PositionTicks);
+					_ = SendSyncPlayReadyOnLoad(position.PositionTicks); // Nixie 1.19 (social)
 					break;
 
 				case Bridge.Events.Reconnecting when e.DataAs<BridgeReconnecting>() is { } reconnecting:
@@ -986,6 +998,11 @@ public partial class VideoPlayerViewModel
 
 	internal async Task OnMpvRemoteControl(long generation, IOutboundWebSocketMessage message)
 	{
+		if (!_mpvLeaving && HandleSyncPlayMessage(message))
+		{
+			return; // Nixie 1.19 (social): a group's command, run by the SyncPlay runner, not forwarded as remote control
+		}
+
 		BridgeCommand? command;
 		try
 		{
@@ -1069,25 +1086,36 @@ public partial class VideoPlayerViewModel
 	/// </summary>
 	private async Task<bool> OnNavigatedFromMpv(string reason = "the player page was left by a navigation")
 	{
+		return (await LeaveMpv(reason)).IsMpv;
+	}
+
+	/// <summary>The one leave: (is it mpv, was this call the one that left). Check-and-set under a lock: a SyncPlay Stop (a socket's thread) and a user's Back (the UI's) arriving together stop once.</summary>
+	private async Task<(bool IsMpv, bool First)> LeaveMpv(string reason)
+	{
 		if (!IsMpv)
 		{
-			return false;
+			return (false, false);
 		}
 
-		if (_mpvLeaving)
+		lock (_leaveLock) // Nixie 1.19 (social)
 		{
-			logger.LogInformation("Player page (generation {Generation}): {Reason}, but it was already left; nothing more to stop", _mpvGeneration, reason);
-			return true;
+			if (_mpvLeaving)
+			{
+				logger.LogInformation("Player page (generation {Generation}): {Reason}, but it was already left; nothing more to stop", _mpvGeneration, reason);
+				return (true, false);
+			}
+
+			_mpvLeaving = true;
 		}
 
 		logger.LogInformation("Player page (generation {Generation}): {Reason}", _mpvGeneration, reason);
-		_mpvLeaving = true;
+		StopWatch(); // Nixie 1.19 (social)
 		_mpvDisposables.Dispose();
 		_siloSaves.Cancel(); // 1.10 silo (B3): a save to Silo in flight goes no further
 		IsMpvVideoVisible = false;
 		IsMpvStarting = false;
 		await mpvPlayback.StopAsync(_mpvGeneration, reason);
-		return true;
+		return (true, true);
 	}
 
 	/// <summary>

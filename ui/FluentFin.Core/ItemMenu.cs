@@ -58,6 +58,10 @@ public enum ItemMenuCommand
 	/// the history, asked first (<see cref="Services.SiloHistory.RemovePrompt"/>), as nothing puts them back.
 	/// </summary>
 	RemoveFromHistory,
+
+	/// <summary>Nixie 1.19 (social): copies a one-title suggestion for a friend (<see cref="Social.FriendSuggest"/>); on a film or show.</summary>
+	SuggestToFriend,
+	WatchTogether,
 }
 
 /// <summary>
@@ -110,7 +114,7 @@ public static class ItemMenu
 	/// </param>
 	/// <param name="inHistory">Nixie 1.13 (silo2, #14): the card is on the watch history page: "Remove from watch history".</param>
 	public static IReadOnlyList<IReadOnlyList<ItemMenuEntry>> For(BaseItemDto dto, UserDto? user, bool includePlay, bool canEditSegments, bool inContinueWatching = false, bool includeToggles = true,
-		bool? notInterested = null, bool hideShow = false, bool? onWatchlist = null, bool hiddenShow = false, bool pressPlays = false, bool inHistory = false)
+		bool? notInterested = null, bool hideShow = false, bool? onWatchlist = null, bool hiddenShow = false, bool pressPlays = false, bool inHistory = false, bool friends = false)
 	{
 		if (dto.Type is not { } type)
 		{
@@ -154,6 +158,18 @@ public static class ItemMenu
 		if (notInterested is { } marked && type is (BaseItemDto_Type.Movie or BaseItemDto_Type.Series) && dto.Id is not null)
 		{
 			yours.Add(marked ? new(ItemMenuCommand.ShowInSuggestions, ShowAgainText, ShowAgainDetail) : new(ItemMenuCommand.NotInterested, NotInterestedText, NotInterestedDetail));
+		}
+
+		// 1.19 (social): a film or show with an id every server shares can be suggested to a friend
+		if (friends && type is (BaseItemDto_Type.Movie or BaseItemDto_Type.Series) && Social.FriendSuggest.TitleOf(dto) is not null)
+		{
+			yours.Add(new(ItemMenuCommand.SuggestToFriend, Social.FriendSuggest.MenuText, Social.FriendSuggest.MenuDetail));
+		}
+
+		// 1.19 (social, Watch together, Beta): a film or an episode can be watched in step with a friend
+		if (friends && type is (BaseItemDto_Type.Movie or BaseItemDto_Type.Episode) && dto.Id is not null)
+		{
+			yours.Add(new(ItemMenuCommand.WatchTogether, Social.WatchTogetherViewModel.Title, Social.WatchTogetherViewModel.MenuDetail));
 		}
 
 		if (inContinueWatching && dto.Id is not null)

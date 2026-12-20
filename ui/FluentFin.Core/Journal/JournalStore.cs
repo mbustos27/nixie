@@ -511,6 +511,11 @@ public sealed class JournalStore : IDisposable
 		Execute(connection, "UPDATE entries SET deleted_at = $now, updated_at = $now WHERE id = $id AND profile_id = $profile AND deleted_at IS NULL",
 			("$now", Now()), ("$id", id), ("$profile", ProfileId(connection, profile))) > 0);
 
+	/// <summary>Nixie 1.19 (social): brings a deleted entry back (the Diary's Undo): its tombstone is cleared. False when it is not deleted, or not this profile's.</summary>
+	public bool RestoreEntry(JournalProfile profile, long id) => Run(connection =>
+		Execute(connection, "UPDATE entries SET deleted_at = NULL, updated_at = $now WHERE id = $id AND profile_id = $profile AND deleted_at IS NOT NULL",
+			("$now", Now()), ("$id", id), ("$profile", ProfileId(connection, profile))) > 0);
+
 	/// <summary>The server now has the play an entry was logged locally for.</summary>
 	public void MarkOnServer(JournalProfile profile, long entryId) => Run(connection =>
 	{

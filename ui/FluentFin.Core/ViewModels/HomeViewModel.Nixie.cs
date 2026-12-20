@@ -477,6 +477,8 @@ public partial class HomeViewModel
 			return false; // another server's or user's (the index is its own: BH-171-m6)
 		}
 
+		ShowSuggestedByFriends(snapshot); // 1.19 (social): after the first screen, from the inbox on this PC
+		_ = ShowExtraListsAsync(snapshot); // 1.19 (social, extras): the opt-in sites, off the first screen's path; nothing is asked while every switch is off
 		var build = System.Diagnostics.Stopwatch.StartNew();
 		// 1.13 (D1): the server's box sets only for a build (a build kept from an earlier visit needs none)
 		async Task<HashSet<string>> Boxed() => (await JellyfinClient.GetBoxSets())?.Items?.Select(x => IndexEntry.ProviderId(x, "Tmdb")).OfType<string>().ToHashSet() ?? [];

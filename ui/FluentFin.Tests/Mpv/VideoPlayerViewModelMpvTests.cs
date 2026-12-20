@@ -173,15 +173,78 @@ public sealed partial class VideoPlayerViewModelMpvTests
 	}
 
 	[Fact]
-	public async Task SyncPlayQueue_IsNotPlayed_AndSaysWhy()
+	public async Task SyncPlayQueue_PlaysItsItem_AndSaysReadyOnceItLoaded()
 	{
+		var movie = Movie();
+		_client.Setup(x => x.GetItem(movie.Id!.Value)).ReturnsAsync(movie);
 		var vm = CreateViewModel();
 
-		await vm.OnNavigatedTo(new PlayQueueUpdate { PlayingItemIndex = 0, Playlist = [new SyncPlayQueueItem { ItemId = Guid.NewGuid() }] });
+		await vm.OnNavigatedTo(new PlayQueueUpdate { PlayingItemIndex = 0, Playlist = [new SyncPlayQueueItem { ItemId = movie.Id }] });
 
-		Assert.DoesNotContain("play", _backend.Commands);
-		Assert.Contains("SyncPlay", vm.MpvMessage);
-		_client.Verify(x => x.SignalReadyForSyncPlay(It.IsAny<ReadyRequestDto>()), Times.Never);
+		Assert.Contains("play", _backend.Commands);
+		Assert.DoesNotContain("SyncPlay is not available", vm.MpvMessage ?? "");
+		// the first position says it loaded: Ready goes to the group once, and playback is still reported by the backend only
+		var position = new BridgeEvent(Bridge.Events.Position, new System.Text.Json.Nodes.JsonObject { ["positionTicks"] = 1000L, ["durationTicks"] = 5000L });
+		_backend.EventSubject.OnNext(position);
+		_backend.EventSubject.OnNext(position);
+		await BridgeClientTests.WaitUntil(() => _client.Invocations.Any(i => i.Method.Name == nameof(IJellyfinClient.SignalReadyForSyncPlay)));
+		_client.Verify(x => x.SignalReadyForSyncPlay(It.IsAny<ReadyRequestDto>()), Times.Once);
+		// the group's start waits on the slowest member's ping (10.11.11: a minute for one that never reports): Nixie reports it
+		await BridgeClientTests.WaitUntil(() => _client.Invocations.Any(i => i.Method.Name == nameof(IJellyfinClient.SignalPingForSyncPlay)));
+	}
+
+	[Fact]
+	public async Task ASyncPlayStop_AndAUsersBackArrivingTogether_StopTheBackendOnce_AndGoBackAtMostOnce()
+	{
+		var movie = Movie();
+		_client.Setup(x => x.GetItem(movie.Id!.Value)).ReturnsAsync(movie);
+		var vm = CreateViewModelWithControls(use: true); // the group's commands run through Nixie's controls
+		var backs = 0;
+		vm.GoBack = () => { Interlocked.Increment(ref backs); return true; };
+		await vm.OnNavigatedTo(new PlayQueueUpdate { PlayingItemIndex = 0, Playlist = [new SyncPlayQueueItem { ItemId = movie.Id }] });
+
+		var now = DateTimeOffset.UtcNow;
+		var stop = new SyncPlayCommandMessage { Data = new SendCommand { Command = SendCommand_Command.Stop, When = now, PositionTicks = 0, EmittedAt = now } };
+		var groupStop = Task.Run(() => _webSocket.OnNext(stop));
+		var back = Task.Run(() => vm.OnNavigatedFrom());
+		await Task.WhenAll(groupStop, back);
+		await BridgeClientTests.WaitUntil(() => _backend.Commands.Contains("stop"));
+		await Task.Delay(300); // a second stop, if one were coming, is on its way by now
+
+		Assert.Equal(1, _backend.Commands.Count(c => c == "stop"));
+		Assert.InRange(backs, 0, 1);
+	}
+
+	[Theory]
+	[InlineData(true, 0)] // the user's Back first: the page is already going; the group's Stop must not go Back again
+	[InlineData(false, 1)] // the group's Stop first: it goes Back once, and the user's Back after it finds the page left
+	public async Task ASyncPlayStopAfterOrBeforeTheUsersBack_StopsOnce_AndGoesBackOnlyIfItWasFirst(bool backFirst, int expectedBacks)
+	{
+		var movie = Movie();
+		_client.Setup(x => x.GetItem(movie.Id!.Value)).ReturnsAsync(movie);
+		var vm = CreateViewModelWithControls(use: true); // the group's commands run through Nixie's controls
+		var backs = 0;
+		vm.GoBack = () => { Interlocked.Increment(ref backs); return true; };
+		await vm.OnNavigatedTo(new PlayQueueUpdate { PlayingItemIndex = 0, Playlist = [new SyncPlayQueueItem { ItemId = movie.Id }] });
+		var now = DateTimeOffset.UtcNow;
+		var stop = new SyncPlayCommandMessage { Data = new SendCommand { Command = SendCommand_Command.Stop, When = now, PositionTicks = 0, EmittedAt = now } };
+
+		if (backFirst)
+		{
+			await vm.OnNavigatedFrom();
+			_webSocket.OnNext(stop);
+			await vm.LeaveBecauseTheGroupStopped(); // a Stop already past the runner when the Back began: it finds the page left, and goes nowhere
+		}
+		else
+		{
+			_webSocket.OnNext(stop);
+			await BridgeClientTests.WaitUntil(() => _backend.Commands.Contains("stop"));
+			await vm.OnNavigatedFrom();
+		}
+
+		await Task.Delay(300);
+		Assert.Equal(1, _backend.Commands.Count(c => c == "stop"));
+		Assert.Equal(expectedBacks, backs);
 	}
 
 	[Fact]

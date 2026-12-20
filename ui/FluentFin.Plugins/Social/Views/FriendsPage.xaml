@@ -1,0 +1,197 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Page
+    x:Class="FluentFin.Plugins.Social.Views.FriendsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:social="using:FluentFin.Core.Social">
+
+    <ScrollViewer>
+        <StackPanel Margin="36,24,36,36" Spacing="20" MaxWidth="900" HorizontalAlignment="Left">
+            <StackPanel>
+                <TextBlock Style="{ThemeResource TitleTextBlockStyle}" Text="Friends" />
+                <TextBlock
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Text="Swap titles with friends. Codes go through your own chat or email. Nothing is sent to a server."
+                    TextWrapping="Wrap" />
+            </StackPanel>
+
+            <!--  Nixie 1.19 (Watch together, Beta): the invite screen; a party also starts from a film's menu and the player's  -->
+            <Button
+                x:Name="WatchTogetherButton"
+                MinHeight="40"
+                AutomationProperties.Name="Watch together (Beta)"
+                Click="OnWatchTogether"
+                Content="Watch together (Beta)" />
+
+            <!--  Your code  -->
+            <StackPanel Spacing="8">
+                <TextBlock Style="{ThemeResource SubtitleTextBlockStyle}" Text="Your code" />
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBox
+                        x:Name="CodeBox"
+                        AutomationProperties.Name="Your friend code"
+                        IsReadOnly="True"
+                        Text="{x:Bind ViewModel.MyCode, Mode=OneWay}" />
+                    <Button
+                        x:Name="CopyCodeButton"
+                        Grid.Column="1"
+                        MinHeight="40"
+                        AutomationProperties.Name="Copy your friend code"
+                        Click="OnCopyCode"
+                        Content="Copy" />
+                </Grid>
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="240" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBox
+                        x:Name="NameBox"
+                        AutomationProperties.Name="Your name for friends"
+                        Header="Your name"
+                        MaxLength="32"
+                        Text="{x:Bind ViewModel.MyName, Mode=OneWay}" />
+                    <Button
+                        Grid.Column="1"
+                        MinHeight="40"
+                        VerticalAlignment="Bottom"
+                        AutomationProperties.Name="Save your name"
+                        Click="OnSaveName"
+                        Content="Save name" />
+                </Grid>
+            </StackPanel>
+
+            <!--  Add a friend or read a suggestion  -->
+            <StackPanel Spacing="8">
+                <TextBlock Style="{ThemeResource SubtitleTextBlockStyle}" Text="Add a friend or read a suggestion" />
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBox
+                        x:Name="PasteBox"
+                        AutomationProperties.Name="Paste a friend code or a suggestion"
+                        KeyDown="OnPasteKeyDown"
+                        PlaceholderText="Paste a code here" />
+                    <Button
+                        x:Name="AddButton"
+                        Grid.Column="1"
+                        MinHeight="40"
+                        AutomationProperties.Name="Add or read what is in the box"
+                        Click="OnAdd"
+                        Content="Add" />
+                    <Button
+                        Grid.Column="2"
+                        MinHeight="40"
+                        AutomationProperties.Name="Paste from the clipboard and add"
+                        Click="OnPasteClipboard"
+                        Content="Paste and add" />
+                </Grid>
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                    <TextBlock
+                        x:Name="NoticeText"
+                        VerticalAlignment="Center"
+                        AutomationProperties.LiveSetting="Polite"
+                        Text="{x:Bind ViewModel.Notice, Mode=OneWay}"
+                        TextWrapping="Wrap" />
+                    <Button
+                        x:Name="UndoButton"
+                        MinHeight="40"
+                        AutomationProperties.Name="Undo dismiss"
+                        Command="{x:Bind ViewModel.UndoDismissCommand}"
+                        Content="Undo"
+                        Visibility="{x:Bind ViewModel.HasUndo, Mode=OneWay}" />
+                </StackPanel>
+            </StackPanel>
+
+            <!--  Suggestions  -->
+            <StackPanel Spacing="8">
+                <TextBlock Style="{ThemeResource SubtitleTextBlockStyle}" Text="Suggested by friends" />
+                <TextBlock
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Text="{x:Bind ViewModel.SuggestionsEmpty, Mode=OneWay}"
+                    Visibility="{x:Bind NotHasSuggestions(ViewModel.HasSuggestions), Mode=OneWay}" />
+                <ItemsControl ItemsSource="{x:Bind ViewModel.Suggestions}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="social:SuggestionRow">
+                            <Border
+                                Margin="0,0,0,8"
+                                Padding="12"
+                                Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                CornerRadius="{StaticResource ControlCornerRadius}"
+                                AutomationProperties.Name="{x:Bind FullName}">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Spacing="4">
+                                        <TextBlock Style="{ThemeResource BodyStrongTextBlockStyle}" Text="{x:Bind Heading}" />
+                                        <TextBlock Text="{x:Bind Note}" TextWrapping="Wrap" Visibility="{x:Bind HasNote}" />
+                                        <ItemsControl ItemsSource="{x:Bind Titles}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate x:DataType="social:PackTitle">
+                                                    <HyperlinkButton
+                                                        MinHeight="40"
+                                                        AutomationProperties.Name="{x:Bind Name}"
+                                                        Click="OnFind"
+                                                        Content="{x:Bind Name}"
+                                                        Tag="{x:Bind}"
+                                                        ToolTipService.ToolTip="Find it in your library" />
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                    <Button
+                                        Grid.Column="1"
+                                        MinWidth="40"
+                                        MinHeight="40"
+                                        VerticalAlignment="Top"
+                                        AutomationProperties.Name="{x:Bind DismissName}"
+                                        Click="OnDismiss"
+                                        Content="Dismiss"
+                                        Tag="{x:Bind PackId}" />
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+
+            <!--  Friends  -->
+            <StackPanel Spacing="8">
+                <TextBlock Style="{ThemeResource SubtitleTextBlockStyle}" Text="Your friends" />
+                <TextBlock
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Text="{x:Bind ViewModel.FriendsEmpty}"
+                    Visibility="{x:Bind NotHasSuggestions(ViewModel.HasFriends), Mode=OneWay}" />
+                <ItemsControl ItemsSource="{x:Bind ViewModel.Friends}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="social:FriendRow">
+                            <Grid Margin="0,0,0,4" ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock VerticalAlignment="Center" Text="{x:Bind Name}" />
+                                <Button
+                                    Grid.Column="1"
+                                    MinHeight="40"
+                                    AutomationProperties.Name="{x:Bind RemoveName}"
+                                    Click="OnRemove"
+                                    Content="Remove"
+                                    Tag="{x:Bind Id}" />
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

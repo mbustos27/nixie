@@ -95,6 +95,18 @@ public sealed class JournalService
 		return true;
 	}
 
+	/// <summary>Nixie 1.19 (social): the Diary's Undo after a delete.</summary>
+	public bool RestoreEntry(long id)
+	{
+		if (CurrentProfile is not { } profile || !Store.RestoreEntry(profile, id))
+		{
+			return false;
+		}
+
+		NotifyChanged(profile);
+		return true;
+	}
+
 	/// <summary>The current user's rating of the item: 1-10, 0 when not rated.</summary>
 	public int GetRating(Guid itemId) => CurrentProfile is { } profile ? Store.GetRating(profile, itemId)?.Value ?? 0 : 0;
 

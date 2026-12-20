@@ -93,6 +93,23 @@ public sealed partial class DiaryViewModel(JournalService journal, JournalSync s
 	[ObservableProperty]
 	public partial bool HasError { get; set; }
 
+	// Nixie 1.19 (social): the bar after a delete, "Deleted S2 E4 of Severance. Undo". Gone after Undo, its X, the next delete, leaving the page.
+	private long? _undoId;
+
+	[ObservableProperty]
+	public partial bool HasUndo { get; set; }
+
+	[ObservableProperty]
+	public partial string UndoText { get; set; } = "";
+
+	partial void OnHasUndoChanged(bool value)
+	{
+		if (!value)
+		{
+			_undoId = null;
+		}
+	}
+
 	[ObservableProperty]
 	public partial bool AutoLog { get; set; } = true;
 
@@ -141,6 +158,7 @@ public sealed partial class DiaryViewModel(JournalService journal, JournalSync s
 
 	public Task OnNavigatedFrom()
 	{
+		HasUndo = false;
 		_changes?.Dispose();
 		_changes = null;
 		return Task.CompletedTask;
@@ -409,7 +427,36 @@ public sealed partial class DiaryViewModel(JournalService journal, JournalSync s
 
 		try
 		{
-			await Task.Run(() => journal.DeleteEntry(entry.Id));
+			if (await Task.Run(() => journal.DeleteEntry(entry.Id)))
+			{
+				_undoId = entry.Id;
+				UndoText = $"Deleted {entry.SeriesName} {entry.EpisodeCode}.".Replace("  ", " ");
+				HasUndo = true;
+			}
+		}
+		catch (JournalUnavailableException ex)
+		{
+			ShowError(ex.Message);
+		}
+
+		await LoadAsync();
+	}
+
+	[RelayCommand]
+	private async Task UndoDelete()
+	{
+		if (_undoId is not { } id)
+		{
+			return;
+		}
+
+		HasUndo = false;
+		try
+		{
+			if (!await Task.Run(() => journal.RestoreEntry(id)))
+			{
+				ShowError("That entry couldn't be brought back.");
+			}
 		}
 		catch (JournalUnavailableException ex)
 		{

@@ -84,7 +84,37 @@ public partial class App : Application
 
 	public static GlobalCommands Commands { get; } = GetService<GlobalCommands>();
 
-	public static DialogCommands Dialogs { get; } = GetService<DialogCommands>();
+	public static DialogCommands Dialogs { get; } = WireWatchTogether(GetService<DialogCommands>());
+
+	/// <summary>Nixie 1.19 (social, Watch together, Beta): the Details menu, the Friends page, the player's menu and its W key open the same screen.</summary>
+	private static DialogCommands WireWatchTogether(DialogCommands commands)
+	{
+		Core.Social.WatchTogetherViewModel.ShowScreen = () => commands.WatchTogetherCommand.ExecuteAsync(null);
+		// every way out ends a party: a server or user switch (checked each half second), standby, and closing Nixie (the process takes its socket with it)
+		var party = GetService<Core.Social.WatchTogetherSession>();
+		party.Identity = () => $"{Core.SessionInfo.ServerId}|{Core.SessionInfo.CurrentUser?.Id}";
+		// the optional router port (Settings): closed whenever the party is over, whatever ended it, and at exit; a leftover from a crash is removed now
+		var opening = new Core.Social.PortOpening(new Core.Social.MonoNatOpener(), Path.Combine(GetService<KnownFolders>().ApplicationData, "watch-port.json"), () => GetService<Core.Settings.ISettings>().OpenRouterPort);
+		Core.Social.PortOpening.Current = opening;
+		_ = opening.CleanUpAsync();
+		party.Changed += () =>
+		{
+			if (!party.IsActive)
+			{
+				opening.CloseInBackground();
+			}
+		};
+		party.InviteSpent += opening.CloseInBackground; // the one friend is in: the listener is shut, so the router's door is too
+		AppDomain.CurrentDomain.ProcessExit += (_, _) => opening.Close();
+		Microsoft.Win32.SystemEvents.PowerModeChanged += (_, e) =>
+		{
+			if (e.Mode == Microsoft.Win32.PowerModes.Suspend)
+			{
+				party.Leave("The watch party ended because the PC went to sleep.");
+			}
+		};
+		return commands;
+	}
 
 
 	public App()
@@ -277,6 +307,16 @@ public partial class App : Application
 				sp.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>().CreateLogger("Outside")));
 			services.AddSingleton(sp => new Core.Outside.OutsideLists(sp.GetRequiredService<Core.Outside.OutsideHub>(), sp.GetRequiredService<ILocalSettingsService>(), publish: true));
 			// end 1.7 keyless
+			// Nixie 1.19 (social, extras): TVmaze, AniList and MDBList, each off until its switch is on (Settings > Look up lists online)
+			services.AddSingleton(sp =>
+			{
+				var local = sp.GetRequiredService<ILocalSettingsService>();
+				var extras = new Core.Outside.ExtrasSettingsViewModel(local);
+				var http = Core.Outside.OutsideHub.CreateHttpClient();
+				return new Core.Outside.ExtraSources(() => http,
+					s => s switch { Core.Outside.ExtraSource.TvMaze => extras.TvMaze, Core.Outside.ExtraSource.AniList => extras.AniList, _ => extras.MdbList },
+					extras.ReadKey, () => extras.MdbListList, AppVersion.Current);
+			});
 			// 1.7 trending: Trakt (the Client ID this build carries; the harness's own in a harness run) and TMDb trending (the
 			// user's token, DPAPI), and the collections matched from their lists
 			services.AddSingleton<Core.Outside.TmdbToken>();
@@ -363,6 +403,8 @@ public partial class App : Application
 			services.AddDialog<QuickConnectViewModel, QuickConnectDialog>();
 			services.AddDialog<SessionPickerViewModel, SessionPickerDialog>();
 			services.AddDialog<SyncPlayGroupPickerViewModel, SyncPlayGroupPickerDialog>();
+			services.AddSingleton<Core.Social.WatchTogetherSession>(); // Nixie 1.19 (social): one watch party at a time
+			services.AddDialog<Core.Social.WatchTogetherViewModel, WatchTogetherDialog>();
 
 			// Pickers
 			services.AddTransient<IUserInput<AccessSchedule>, AccessScheduleUserInput>();

@@ -86,10 +86,10 @@ public sealed class DiaryViewModelTests : IDisposable
 		Assert.Equal(["November 2026, 1 episode", "October 2026, 1 episode", "December 2025, 1 episode", "Date unknown, 1 episode"], _vm.Groups.Select(x => x.ToString()));
 		var view = _vm.Groups[1][0];
 		Assert.Equal(halloween.Id, view.Id);
-		Assert.Equal(("31", "Sat", "S02 E04"), (view.DayText, view.WeekdayText, view.EpisodeCode));
+		Assert.Equal(("31", "Sat", "S2 E4"), (view.DayText, view.WeekdayText, view.EpisodeCode));
 		Assert.Equal("Saturday, October 31, 2026, 9:00 PM", Plain(view.DateText));
 		// and an entry's, by its show, episode, title, date and rating (it said "FluentFin.Core.Journal.DiaryEntryViewModel")
-		Assert.Equal($"Severance S02 E04, Severance 2x4, {view.DateText}, Not rated", view.ToString());
+		Assert.Equal($"Severance S2 E4, Severance 2x4, {view.DateText}, Not rated", view.ToString());
 		Assert.DoesNotContain("FluentFin.", string.Join("|", _vm.Groups.SelectMany(g => g).Select(e => e.ToString())), StringComparison.Ordinal);
 		Assert.Equal("?", _vm.Groups[3][0].DayText);
 		Assert.True(_vm.HasEntries);
@@ -176,6 +176,36 @@ public sealed class DiaryViewModelTests : IDisposable
 		Assert.True(view.IsApproximate);
 		Assert.Equal("about Sunday, March 1, 2026", view.DateText);
 		Assert.Equal("Approximate: Jellyfin's last-played date", view.DateNote);
+		Assert.Equal("Approximate date", view.TimeText); // 1.19 (D5): the day block has the day already
+	}
+
+	// Nixie 1.19 (social, D4 and D5): the row writes the episode as the app does, and its line holds the time only
+	[Fact]
+	public async Task Row_UsesTheAppsEpisodeFormat_AndTheTimeOnly()
+	{
+		Add("Severance", 2, 4, Utc(2026, 10, 31, 20));
+		Add("Andor", 0, 3, null);
+		await _vm.OnNavigatedTo(null!);
+
+		var dated = _vm.Groups[0][0];
+		Assert.Equal("S2 E4", dated.EpisodeCode);
+		Assert.Equal("12:00 PM", Plain(dated.TimeText));
+		Assert.DoesNotContain("2026", dated.TimeText);
+		Assert.Contains("2026", dated.DateText); // Narrator and the delete dialog keep the whole date
+		var undated = _vm.Groups[1][0];
+		Assert.Equal("Special E3", undated.EpisodeCode);
+		Assert.Equal("Date unknown", undated.TimeText);
+		Assert.Equal("S2 E4", FluentFin.Core.Journal.JournalText.ScreenCode(2, 4));
+		Assert.Equal("E4", FluentFin.Core.Journal.JournalText.ScreenCode(null, 4));
+		Assert.Equal("", FluentFin.Core.Journal.JournalText.ScreenCode(null, null));
+		Assert.Equal("S02 E04", FluentFin.Core.Journal.JournalText.EpisodeCode(2, 4)); // the export keeps its own
+	}
+
+	[Fact]
+	public void SwitchedError_NamesNixie_AndSaysWhatToDo()
+	{
+		Assert.Equal("Nixie was signed in as someone else, so the sync stopped. Sync again.", JournalSync.SwitchedError);
+		Assert.DoesNotContain("FluentFin", JournalSync.SwitchedError);
 	}
 
 	[Fact]
@@ -222,6 +252,64 @@ public sealed class DiaryViewModelTests : IDisposable
 		await _vm.DeleteCommand.ExecuteAsync(_vm.Groups[0][0]);
 		Assert.True(_vm.IsEmpty);
 		Assert.NotNull(_journal.Store.GetEntry(TempJournal.Alice, entry.Id)!.DeletedAt);
+	}
+
+	// Nixie 1.19 (social): Undo after a delete brings the entry back, once, and only for the last delete
+	[Fact]
+	public async Task Undo_BringsTheDeletedEntryBack_AndGoesAway()
+	{
+		var first = Add("Severance", 2, 5, Utc(2026, 11, 14, 20));
+		var second = Add("Andor", 1, 2, Utc(2026, 11, 13, 20));
+		await _vm.OnNavigatedTo(null!);
+		_dialogs.ConfirmDelete = false;
+		await _vm.DeleteCommand.ExecuteAsync(_vm.Groups[0][0]);
+		Assert.False(_vm.HasUndo); // a cancelled delete offers nothing
+
+		_dialogs.ConfirmDelete = true;
+		await _vm.DeleteCommand.ExecuteAsync(_vm.Groups[0][0]);
+		Assert.True(_vm.HasUndo);
+		Assert.Equal("Deleted Severance S2 E5.", _vm.UndoText);
+		await _vm.DeleteCommand.ExecuteAsync(_vm.Groups[0][0]); // a second delete: Undo is for this one now
+		Assert.Equal("Deleted Andor S1 E2.", _vm.UndoText);
+		Assert.True(_vm.IsEmpty);
+
+		await _vm.UndoDeleteCommand.ExecuteAsync(null);
+		Assert.False(_vm.HasUndo);
+		Assert.Equal(1, _vm.Groups.Sum(g => g.Count));
+		Assert.Null(_journal.Store.GetEntry(TempJournal.Alice, second.Id)!.DeletedAt);
+		Assert.NotNull(_journal.Store.GetEntry(TempJournal.Alice, first.Id)!.DeletedAt);
+		await _vm.UndoDeleteCommand.ExecuteAsync(null); // nothing left to undo: nothing changes
+		Assert.Equal(1, _vm.Groups.Sum(g => g.Count));
+	}
+
+	[Fact]
+	public async Task Undo_IsGoneAfterLeavingThePage()
+	{
+		Add("Severance", 2, 5, Utc(2026, 11, 14, 20));
+		await _vm.OnNavigatedTo(null!);
+		_dialogs.ConfirmDelete = true;
+		await _vm.DeleteCommand.ExecuteAsync(_vm.Groups[0][0]);
+		Assert.True(_vm.HasUndo);
+		await _vm.OnNavigatedFrom();
+		Assert.False(_vm.HasUndo);
+		await _vm.UndoDeleteCommand.ExecuteAsync(null);
+		Assert.True(_vm.IsEmpty);
+	}
+
+	// Nixie 1.19 (social, D2, D3): rows name themselves apart, and read-only stars say what they hold
+	[Fact]
+	public async Task Rows_HaveOwnNames_AndUnratedRowsDrawNoStars()
+	{
+		var rated = Add("Severance", 2, 5, Utc(2026, 11, 14, 20));
+		Add("Andor", 1, 2, Utc(2026, 11, 13, 20));
+		await _vm.OnNavigatedTo(null!);
+		var rows = _vm.Groups.SelectMany(g => g).ToList();
+		Assert.Equal(["Entry options for Severance S2 E5", "Entry options for Andor S1 E2"], rows.Select(r => r.OptionsName));
+		Assert.All(rows, r => { Assert.False(r.HasRating); Assert.Equal("Not rated", r.StarsName); });
+		rows[0].Rating = 7;
+		Assert.True(rows[0].HasRating);
+		Assert.Equal("Rated 3.5 of 5 stars", rows[0].StarsName);
+		_ = rated;
 	}
 
 	[Fact]

@@ -229,6 +229,18 @@ public sealed class JournalStoreTests : IDisposable
 	}
 
 	[Fact]
+	public void RestoreEntry_ClearsTheTombstone_OnlyForTheOwner_Once()
+	{
+		var entry = Store.AddEntry(TempJournal.Alice, Entry())!;
+		Assert.False(Store.RestoreEntry(TempJournal.Alice, entry.Id)); // not deleted
+		Store.DeleteEntry(TempJournal.Alice, entry.Id);
+		Assert.False(Store.RestoreEntry(TempJournal.Bob, entry.Id));
+		Assert.True(Store.RestoreEntry(TempJournal.Alice, entry.Id));
+		Assert.Null(Store.GetEntry(TempJournal.Alice, entry.Id)!.DeletedAt);
+		Assert.False(Store.RestoreEntry(TempJournal.Alice, entry.Id));
+	}
+
+	[Fact]
 	public void Ratings_AreSetChangedAndCleared()
 	{
 		var series = Guid.NewGuid();
