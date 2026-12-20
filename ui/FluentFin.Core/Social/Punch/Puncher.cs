@@ -160,6 +160,11 @@ public sealed record PunchTiming
 
 	public int Attempts { get; init; } = 3;
 
+	/// <summary>After this long in one try the probes slow to <see cref="SlowEvery"/> (zero: never). A friend who waits for the host to paste the answer for minutes sends 1 a second, not 4.</summary>
+	public TimeSpan SlowAfter { get; init; } = TimeSpan.Zero;
+
+	public TimeSpan SlowEvery { get; init; } = TimeSpan.FromSeconds(1);
+
 	/// <summary>The rest between two tries.</summary>
 	public TimeSpan Pause { get; init; } = TimeSpan.FromSeconds(1);
 
@@ -177,8 +182,17 @@ public sealed record PunchTiming
 	/// <summary>The host tries three times for 12 s as soon as the friend's answer is in.</summary>
 	public static PunchTiming Host => new();
 
-	/// <summary>The friend starts before the host has the answer, so it keeps trying, more gently, until the host has had time to paste it.</summary>
-	public static PunchTiming Guest => new() { ProbeEvery = TimeSpan.FromMilliseconds(250), Window = TimeSpan.FromSeconds(150), Attempts = 1 };
+	/// <summary>The friend starts before the host has the answer, so it keeps trying, more gently, until the invite has run out (and the host's own tries after a last-minute paste are over).</summary>
+	public static PunchTiming Guest => GuestFor(WatchInvite.PunchLifetime);
+
+	/// <summary>How long the invite still has to live is how long the friend keeps trying (the host's invite note says the same), plus the host's three tries after a paste at the very end.</summary>
+	public static PunchTiming GuestFor(TimeSpan inviteLeft) => new()
+	{
+		ProbeEvery = TimeSpan.FromMilliseconds(250),
+		SlowAfter = TimeSpan.FromSeconds(30),
+		Window = (inviteLeft < TimeSpan.Zero ? TimeSpan.Zero : inviteLeft) + TimeSpan.FromSeconds(40),
+		Attempts = 1,
+	};
 }
 
 /// <summary>
@@ -251,7 +265,8 @@ public sealed class Puncher : IDisposable
 						SendProbe(to);
 					}
 
-					await Task.WhenAny(_connected.Task, Task.Delay(_timing.ProbeEvery, linked.Token)).ConfigureAwait(false);
+					var every = _timing.SlowAfter > TimeSpan.Zero && clock.Elapsed >= _timing.SlowAfter ? _timing.SlowEvery : _timing.ProbeEvery;
+					await Task.WhenAny(_connected.Task, Task.Delay(every, linked.Token)).ConfigureAwait(false);
 					linked.Token.ThrowIfCancellationRequested();
 				}
 
@@ -317,7 +332,9 @@ public sealed class Puncher : IDisposable
 				_perSource.Clear();
 			}
 
-			if (++_inAll > _timing.InAll)
+			// the friend's own addresses (the path, the candidates in the answer or invite) are not counted against the all-sources budget: a stranger's flood
+			// of junk from rotating ports can't use up what the friend needs; they keep the per-source limit
+			if (!Known(from) && ++_inAll > _timing.InAll)
 			{
 				return false;
 			}
@@ -337,17 +354,29 @@ public sealed class Puncher : IDisposable
 		}
 	}
 
+	private bool Known(IPEndPoint from)
+	{
+		if (Path is { } path && path.Equals(from))
+		{
+			return true;
+		}
+
+		foreach (var r in _remote)
+		{
+			if (r.Equals(from))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
 	private void OnDatagram(IPEndPoint from, byte[] data)
 	{
 		if (Volatile.Read(ref _disposed) == 1 || data.Length < PunchCipher.MinFrame || data.Length > PunchSocket.MaxDatagram)
 		{
 			return;
-		}
-
-		var path = Path;
-		if (path is not null && !from.Equals(path))
-		{
-			return; // once the friend is found, only the friend is listened to
 		}
 
 		if (!Allow(from) || !_cipher.TryOpen(data, out var type, out var payload))
@@ -385,21 +414,30 @@ public sealed class Puncher : IDisposable
 				Lock(from);
 				break;
 			case FrameType.Bye:
-				if (Path?.Equals(from) == true)
+				if (Path is not null)
 				{
-					End("The friend left.");
+					End("The friend left."); // opened with the session key: it is the friend, from whichever address
 				}
 
 				break;
 		}
 	}
 
-	/// <summary>Fixes the path to <paramref name="from"/> if none is fixed yet. True when this call or an earlier one fixed it to the same address.</summary>
+	/// <summary>
+	/// Fixes the path to <paramref name="from"/>, or moves it there when the friend is heard from another address (WireGuard-style roaming: only a frame that
+	/// opened with the session key and passed the replay window gets here, so it is the friend). Two sides that found different paths (one probe lost) meet
+	/// on the later one; a NAT that rebinds mid-party is followed. Always true: the caller has an authenticated frame.
+	/// </summary>
 	private bool Lock(IPEndPoint from)
 	{
 		if (Interlocked.CompareExchange(ref _path, from, null) is { } existing)
 		{
-			return existing.Equals(from);
+			if (!existing.Equals(from))
+			{
+				Interlocked.Exchange(ref _path, from);
+			}
+
+			return true;
 		}
 
 		Volatile.Write(ref _lastHeard, Environment.TickCount64);

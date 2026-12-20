@@ -31,11 +31,17 @@ public sealed record WatchInvite(string Host, int Port, byte[] Secret, DateTimeO
 	/// <summary>True for an invite made for a direct link (1.20): it names the host's candidate addresses, and the friend answers with a code of their own.</summary>
 	public bool IsPunch => Candidates is { Count: > 0 };
 
-	/// <summary>1.20 (hole punching): an invite for a direct link, with the host's candidate addresses (the first one is also written as the plain address, so the code stays one an older Nixie can read).</summary>
+	/// <summary>
+	/// The plain address of a direct invite: nothing is ever dialed there. An older Nixie (1.19) reads a port below 1024 as "isn't a watch invite" at once; with a
+	/// real address it would try a TCP connection to a UDP port and tell the friend to check their VPN. (The host's screen says the friend needs 1.20.)
+	/// </summary>
+	public const int PunchPlainPort = 1;
+
+	/// <summary>1.20 (hole punching): an invite for a direct link, with the host's candidate addresses (the plain address is a placeholder: <see cref="PunchPlainPort"/>).</summary>
 	public static WatchInvite CreatePunch(IReadOnlyList<string> candidates, string hostName, DateTimeOffset now)
 	{
 		var first = Punch.CandidateRules.TryParse(candidates[0], true)!;
-		return new WatchInvite(first.Address.ToString(), first.Port, RandomNumberGenerator.GetBytes(16), now + PunchLifetime, Friend.CleanName(hostName), Candidates: candidates);
+		return new WatchInvite(first.Address.ToString(), PunchPlainPort, RandomNumberGenerator.GetBytes(16), now + PunchLifetime, Friend.CleanName(hostName), Candidates: candidates);
 	}
 
 	/// <summary>The invite signed with the host's friend key (what the friend checks against the friends they added).</summary>

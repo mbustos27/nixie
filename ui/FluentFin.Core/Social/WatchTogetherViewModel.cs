@@ -91,8 +91,10 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 
 	public string Warning => _session.Warning ?? "";
 
+	public const string DirectInviteNote = "It works once, for 10 minutes, and your friend needs Nixie 1.20 or newer. Your friend sends you an answer: paste it below.";
+
 	public string InviteNote => _session.IsDirect
-		? "It works once, for 10 minutes. Your friend sends you an answer: paste it below."
+		? DirectInviteNote
 		: "It works once, for 30 minutes.";
 
 	[ObservableProperty]

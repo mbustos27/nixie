@@ -30,7 +30,7 @@ public sealed class PunchCodesTests
 		Assert.Equal(invite.Candidates, read.Candidates);
 		Assert.True(read.IsPunch);
 		Assert.Equal("203.0.113.10", read.Host); // the first address is also the plain one, so an older Nixie can read the code
-		Assert.Equal(41000, read.Port);
+		Assert.Equal(WatchInvite.PunchPlainPort, read.Port); // a placeholder (an older Nixie refuses it at once), never dialed
 		Assert.True(invite.ToCode().Length <= WatchInvite.MaxCode);
 	}
 

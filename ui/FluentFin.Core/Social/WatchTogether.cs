@@ -39,6 +39,15 @@ public sealed class WatchTogetherSession : IDisposable
 	private readonly TimeProvider _time;
 	private readonly bool _timer;
 	private readonly object _lock = new();
+
+	/// <summary>For tests: the lock that makes "this try is still the current one" and "store the link" one step (<see cref="HostPunchAsync"/>, <see cref="JoinPunchAsync"/>).</summary>
+	internal void WhileHoldingStoreLock(Action body)
+	{
+		lock (_lock)
+		{
+			body();
+		}
+	}
 	private readonly ClockOffset _clock = new();
 	private WatchSync _sync = new();
 	private IHostLink? _host;
@@ -258,7 +267,19 @@ public sealed class WatchTogetherSession : IDisposable
 		Leave(null);
 		var gather = BeginPunch(WatchRole.Host);
 		var (link, invite, notice, error) = await punch.StartHostAsync(myName, signer, gather.Token).ConfigureAwait(false);
-		if (!ReferenceEquals(_gather, gather))
+		// the check that this try is still the current one and the link's being stored are one step: a Leave (or the switch turned off) between the two
+		// would find no link to end, and the link would go on asking STUN every 15 s with nothing able to stop it
+		bool stale;
+		lock (_lock)
+		{
+			stale = !ReferenceEquals(_gather, gather);
+			if (!stale && error is null && link is not null && invite is not null)
+			{
+				_host = link;
+			}
+		}
+
+		if (stale)
 		{
 			link?.Dispose();
 			return null; // Leave ended it while Nixie was asking, and said so
@@ -270,7 +291,6 @@ public sealed class WatchTogetherSession : IDisposable
 			return error ?? "Nixie couldn't set up a direct link on this PC. Try again, or use the same server's Watch together.";
 		}
 
-		_host = link;
 		_inviteExpires = invite.ExpiresAt;
 		link.Closed += () =>
 		{
@@ -360,7 +380,17 @@ public sealed class WatchTogetherSession : IDisposable
 		var gather = BeginPunch(WatchRole.Guest);
 		using var cancelled = cancel.Register(() => gather.Cancel());
 		var (link, answer, notice, error) = await punch.StartGuestAsync(invite, myName, gather.Token).ConfigureAwait(false);
-		if (!ReferenceEquals(_gather, gather))
+		bool stale;
+		lock (_lock)
+		{
+			stale = !ReferenceEquals(_gather, gather);
+			if (!stale && error is null && link is not null && answer is not null)
+			{
+				_guest = link; // checked and stored in one step (see HostPunchAsync)
+			}
+		}
+
+		if (stale)
 		{
 			link?.Dispose();
 			return null;
@@ -373,7 +403,6 @@ public sealed class WatchTogetherSession : IDisposable
 		}
 
 		_hostLabel = invite.TrustedBy(myFriends ?? []) is { } known ? known.Name : null;
-		_guest = link;
 		link.Closed += () =>
 		{
 			if (ReferenceEquals(_guest, link))

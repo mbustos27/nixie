@@ -335,8 +335,9 @@ public sealed class PunchTests
 	}
 
 	[Fact]
-	public async Task OnceFound_OnlyTheFriendIsListenedTo()
+	public async Task OnceFound_AStrangerIsNotListenedTo_AndTheFriendFromAnotherAddressIs()
 	{
+		// (1.20 review M1: this used to say "only that address"; a frame that opens with the session key is the friend wherever it comes from)
 		var net = new FakeInternet();
 		net.Stun("198.51.100.1");
 		var me = await PeerAsync(net.Nat("203.0.113.10", NatMode.FullCone));
@@ -349,12 +350,16 @@ public sealed class PunchTests
 		net.Send(friendEp, me.Mapped, friend.Seal(FrameType.Keep, []));
 		await Task.Delay(100);
 		Assert.Equal(friendEp, puncher.Path);
-		net.Send(otherEp, me.Mapped, friend.Seal(FrameType.Data, "from the other"u8));
-		net.Send(otherEp, me.Mapped, friend.Seal(FrameType.Probe, new byte[16]));
+		net.Send(otherEp, me.Mapped, RandomNumberGenerator.GetBytes(60)); // not made with the key: dropped, never answered
 		net.Send(friendEp, me.Mapped, friend.Seal(FrameType.Data, "from the friend"u8));
 		await Task.Delay(100);
 		Assert.Equal(["from the friend"], heard);
+		Assert.Equal(friendEp, puncher.Path);
 		Assert.Empty(net.SentTo(otherEp.Address));
+		net.Send(otherEp, me.Mapped, friend.Seal(FrameType.Data, "from the other"u8)); // made with the key: the friend, from a new address
+		await Task.Delay(100);
+		Assert.Equal(["from the friend", "from the other"], heard);
+		Assert.Equal(otherEp, puncher.Path);
 	}
 
 	[Fact]

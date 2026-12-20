@@ -10,6 +10,7 @@ namespace FluentFin.Core.Social.Punch;
 public static class PunchText
 {
 	public const string Failed = "Could not connect directly. One of your networks blocks direct links. Try again, use the same server's Watch together, or join over a VPN.";
+	public const string GuestTimedOut = "Could not connect directly. Your friend didn't paste your answer in time, or a network blocks direct links. Paste the invite again to make a new answer, or use the same server's Watch together.";
 	public const string NoServers = "Add a STUN server in Settings > Other devices > Direct link, then try again.";
 	public const string NeedsDirectLink = "This invite is for a direct link. Turn on Direct link in Settings > Other devices, then paste it again.";
 	public const string NotYourAnswer = "That isn't the answer to this invite. Ask your friend to paste the invite again and send you the new answer.";
@@ -364,7 +365,7 @@ public sealed class PunchedGuestLink : IGuestLink
 	{
 		_time = time ?? TimeProvider.System;
 		var remote = CandidateRules.Clean(invite.Candidates, allowLoopback);
-		_puncher = new Puncher(socket, false, invite.Secret, guestNonce, remote, timing ?? PunchTiming.Guest);
+		_puncher = new Puncher(socket, false, invite.Secret, guestNonce, remote, timing ?? PunchTiming.GuestFor(invite.ExpiresAt - _time.GetUtcNow()));
 		_peer = new PunchedPeer(_puncher, _time);
 		_peer.State += s => HostState?.Invoke(s);
 		_peer.Pinged += p => Pinged?.Invoke(p);
@@ -393,7 +394,7 @@ public sealed class PunchedGuestLink : IGuestLink
 			{
 				if (!await _puncher.ConnectAsync(_stop.Token).ConfigureAwait(false) && !_puncher.IsConnected && !_stop.IsCancellationRequested)
 				{
-					End(PunchText.Failed);
+					End(PunchText.GuestTimedOut);
 				}
 			}
 			catch (Exception)

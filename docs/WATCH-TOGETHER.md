@@ -40,11 +40,13 @@ the two PCs open a path through their routers at the same time ("hole punching")
 - **A STUN server sees this PC's IP address and port.** Nixie asks one question ("what address do you see me at?", a 20-byte RFC 8489 Binding
   Request) from the same UDP socket the link will use, because a router's mapping is per socket. The list is in Settings, pre-filled with
   `stun.l.google.com:19302` and `stun.cloudflare.com:3478`, at most four, editable, with a Defaults button. Nothing else is sent to them.
+- **The invite lists this PC's network addresses** (every adapter that is up: home network, a VPN such as Tailscale, WSL/Hyper-V), so the friend's PC can
+  probe them. Whoever holds the invite can read them; send it only to the friend. The settings card says so.
 - With the switch **off** nothing is contacted, a direct invite someone sends you is refused with a line that says to turn it on, and turning it off
   stops a "Test my connection", an address lookup, an invite waiting for an answer and a friend who is still connecting (a link that is already up is
   left alone). Nothing in the app text sends anyone to a server's dashboard: the failure lines say what to do on this PC.
-- **Test my connection** asks two servers from one socket: the same address and port from both is an easy router (a friend should be able to
-  connect); a different port for each is a hard one (use the same server's Watch together); no answer at all is a network that blocks the traffic;
+- **Test my connection** asks two servers from one socket: the same address and port from both is an easy router (an ordinary friend should be able to
+  connect; one on a mobile hotspot or carrier network may not); a different port for each is a hard one (use the same server's Watch together); no answer at all is a network that blocks the traffic;
   one answer only, a private or shared "public" address (a carrier network or a VPN) and "no server could be looked up" (this PC may be offline) have
   their own lines. It reports whether a global IPv6 address answered too. It cannot see a carrier-grade NAT that is not on this PC's path: the
   "hard" result is the usual sign of one.
@@ -53,7 +55,7 @@ the two PCs open a path through their routers at the same time ("hole punching")
 
 - **Invite** `NXW1-...` (the 1.19 invite, version 2): up to 8 candidate addresses (the public one a STUN server saw, this PC's own network
   addresses, a global IPv6 one), the 16-byte one-time secret, 10 minutes (not 30: the address is only good while the router keeps its mapping), and
-  the host's friend signature, which now covers the addresses. The first address is also written as the plain `h`/`p` so an older Nixie reads the code.
+  the host's friend signature, which now covers the addresses. The plain `h`/`p` is a placeholder with port 1: Nixie 1.19 refuses it at once ("That isn't a watch invite") instead of dialing a UDP port over TCP and telling the friend to check a VPN. The host's screen says the friend needs Nixie 1.20 or newer.
 - **Answer** `NXA1-...`: the friend's candidates, a 16-byte nonce and a name, with an HMAC-SHA256 under the invite's secret. One answer is taken per
   invite. The addresses are read as a stranger's even after the MAC holds.
 - **Every address from outside is filtered** before anything is sent to it: no loopback, "any", multicast, broadcast, link-local, reserved or port 0;
@@ -62,10 +64,11 @@ the two PCs open a path through their routers at the same time ("hole punching")
 ## The path
 
 - Both ends send a probe to every candidate every 100 ms. The host tries for 12 s, up to 3 times, as soon as the answer is in; the friend starts when
-  the answer is made and tries gently (every 250 ms) for up to 150 s, so it is still there when the host has pasted the answer. The path is fixed by
-  the first datagram that opens and proves the friend: an ack of one of OUR probes, or any good frame from them. From then on only that address is
-  spoken to or listened to. A symmetric router on one side with a cone router on the other still works (the cone side learns the real source from the
-  first probe); two symmetric routers do not (no port spraying in 1.20).
+  the answer is made and tries gently (every 250 ms, then once a second after 30 s) until the invite has run out (10 minutes, plus the host's own tries), so it is still there when the host has pasted the answer. If it runs out the friend is told so in words ("your friend didn't paste your answer in time, or a network blocks direct links"). The path is fixed by
+  the first datagram that opens and proves the friend: an ack of one of OUR probes, or any good frame from them. From then on that address is spoken to; a good frame from another address moves the path there (as WireGuard does), so two sides that found different
+  paths meet on one, and a router that changes its mapping is followed. A symmetric router against a FULL-cone router works; against a port-restricted
+  cone (most home routers) or another symmetric one it does not (no port spraying in 1.20). The friend's own addresses do not share the all-sources
+  read limit with strangers, so a flood from other ports can't shut the friend out.
 - **IPv6** candidates travel with the IPv4 ones, from the same dual-stack socket. When both sides have a global IPv6 address the link goes direct
   over it, even behind hard IPv4 routers.
 - A keepalive every 15 s keeps the mapping open; 45 s of silence ends the link; leaving sends a goodbye (twice) so the friend is told at once. While an

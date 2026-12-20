@@ -139,7 +139,7 @@
             </Grid>
             <TextBlock
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                Text="Keep this window open while your friend pastes it."
+                Text="Keep this window open while your friend pastes it. Nixie keeps trying for up to 10 minutes."
                 TextWrapping="WrapWholeWords" />
         </StackPanel>
 

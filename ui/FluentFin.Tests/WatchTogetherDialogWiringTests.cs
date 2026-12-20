@@ -26,4 +26,15 @@ public sealed class WatchTogetherDialogWiringTests
 	{
 		Assert.Matches(@"_viewModel\?\.Dispose\(\)", Source);
 	}
+
+	/// <summary>Review m1 (1.20): closing Nixie mid-party must leave the party, so a punched link sends its goodbye and the friend's player is told at once, not after 45 s.</summary>
+	[Fact]
+	public void ClosingTheApp_LeavesTheParty_BeforeTheRouterPortIsClosed()
+	{
+		var app = File.ReadAllText(Path.Combine(FlyleafEngineTests.RepoRoot, "FluentFin", "App.xaml.cs")).Replace("\r\n", "\n");
+		var m = Regex.Match(app, @"ProcessExit \+= \(_, _\) =>\s*\{(?<body>[^}]*opening\.Close\(\);[^}]*)\};", RegexOptions.Singleline);
+		Assert.True(m.Success, "the handler that closes the router port");
+		var body = m.Groups["body"].Value;
+		Assert.True(body.IndexOf("party.Leave(null)", StringComparison.Ordinal) is >= 0 and var leave && leave < body.IndexOf("opening.Close()", StringComparison.Ordinal));
+	}
 }

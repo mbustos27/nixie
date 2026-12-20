@@ -206,7 +206,7 @@ public sealed record NatReport(NatKind Kind, bool IPv6, IPEndPoint? Public, stri
 /// </summary>
 public static class NatCheck
 {
-	public const string EasyText = "A friend should be able to connect to this PC directly.";
+	public const string EasyText = "Your network looks fine for direct links. A friend on an ordinary home network should be able to connect; one on a mobile hotspot or a carrier network may not.";
 	public const string HardText = "Your network may block direct links. Use the same server's Watch together.";
 	public const string HardWithV6Text = "Your network may block direct links over IPv4. A friend who also has IPv6 should still be able to connect; otherwise use the same server's Watch together.";
 	public const string SharedText = "This PC looks like it is behind a carrier network or a VPN, which usually blocks direct links. Turn the VPN off and test again, or use the same server's Watch together.";

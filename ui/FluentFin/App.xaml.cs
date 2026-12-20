@@ -107,7 +107,11 @@ public partial class App : Application
 			}
 		};
 		party.InviteSpent += opening.CloseInBackground; // the one friend is in: the listener is shut, so the router's door is too
-		AppDomain.CurrentDomain.ProcessExit += (_, _) => opening.Close();
+		AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+		{
+			party.Leave(null); // 1.20: a punched link sends its goodbye (twice) so the friend's player is told at once, not after 45 s of silence
+			opening.Close();
+		};
 		Microsoft.Win32.SystemEvents.PowerModeChanged += (_, e) =>
 		{
 			if (e.Mode == Microsoft.Win32.PowerModes.Suspend)

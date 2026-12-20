@@ -289,8 +289,29 @@ public sealed class PunchSessionTests
 		await w.ExchangeAsync();
 		await Until(() => !w.Host.IsActive && !w.Guest.IsActive, w.Host, w.Guest);
 		Assert.Equal(PunchText.Failed, w.Host.Status);
-		Assert.Equal(PunchText.Failed, w.Guest.Status);
+		Assert.Equal(PunchText.GuestTimedOut, w.Guest.Status); // the friend can't tell "not pasted in time" from "blocked": the line says both, and what to do
+		Assert.Contains("paste the invite again", PunchText.GuestTimedOut, StringComparison.OrdinalIgnoreCase);
 		Assert.EndsWith("a VPN.", PunchText.Failed); // says what to do next
+		Assert.Equal(0, w.Net.OpenPorts);
+	}
+
+	[Fact]
+	public async Task TheLinkIsStored_InTheSameStepAsTheCheckThatTheTryIsStillCurrent()
+	{
+		// review m2: a Leave between the check and the store would find no link, and the link would then go on asking STUN every 15 s with nothing able to stop it.
+		// With the store lock held, a finished lookup must wait at the check, not store the link around it.
+		var w = new World();
+		Task<string?>? start = null;
+		w.Host.WhileHoldingStoreLock(() =>
+		{
+			start = w.Host.HostPunchAsync("Sam");
+			start.Wait(600); // the lookup is done well within this, and is waiting for the lock
+			Assert.False(start.IsCompleted, "the check and the store must be inside the lock");
+		});
+
+		Assert.Null(await start!.WaitAsync(TimeSpan.FromSeconds(3)));
+		Assert.NotNull(w.Host.InviteCode);
+		w.Host.Leave(null);
 		Assert.Equal(0, w.Net.OpenPorts);
 	}
 
