@@ -489,6 +489,14 @@
                     ItemsSource="{x:Bind ViewModel.WatchlistItems, Mode=OneWay}"
                     Title="{x:Bind ViewModel.WatchlistTitle}"
                     Visibility="{x:Bind ViewModel.HasWatchlistItems, Mode=OneWay}" />
+                <!--  1.19 (social): what friends suggested that this library has; no See all (the Friends page has them all)  -->
+                <ec:EditorialShelf
+                    x:Name="SuggestedRow"
+                    Margin="0,34,0,0"
+                    IsNarrow="{x:Bind IsNarrow, Mode=OneWay}"
+                    ItemsSource="{x:Bind ViewModel.SuggestedItems, Mode=OneWay}"
+                    Title="Suggested by friends"
+                    Visibility="{x:Bind ViewModel.HasSuggestedItems, Mode=OneWay}" />
 
                 <!--  1.13 (silo2, #2/#7): Silo's own rows (a Silo sign-in only), shelves with "From Silo" as their caption  -->
                 <ItemsControl x:Name="SiloShelves" IsTabStop="False" ItemsSource="{x:Bind ViewModel.SiloRows}">

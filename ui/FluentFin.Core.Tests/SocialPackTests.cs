@@ -1,3 +1,5 @@
+using FluentFin.Core.SmartCollections;
+using FluentFin.Core.ViewModels;
 using FluentFin.Core.Outside;
 using FluentFin.Core.Social;
 using FluentFin.Core.SmartCollections;
@@ -175,5 +177,152 @@ public sealed class SocialPackTests : IDisposable
 		File.WriteAllText(Path.Combine(_dir, "social.json"), "{ not json");
 		Assert.Empty(Store().Friends());
 		Assert.Empty(Store().Inbox());
+	}
+}
+
+// Nixie 1.19 (social): "Suggest to a friend" on a film's or show's menu
+public sealed class FriendSuggestTests : IDisposable
+{
+	private readonly string _dir = Path.Combine(Path.GetTempPath(), "nixie-suggest-" + Guid.NewGuid().ToString("N"));
+	private static readonly DateTimeOffset Now = new(2026, 12, 20, 12, 0, 0, TimeSpan.Zero);
+
+	public void Dispose()
+	{
+		if (Directory.Exists(_dir))
+		{
+			Directory.Delete(_dir, true);
+		}
+	}
+
+	private SocialStore Store() => new(Path.Combine(_dir, "s.json"), b => b, b => b);
+
+	private static Jellyfin.Sdk.Generated.Models.BaseItemDto Dto(Jellyfin.Sdk.Generated.Models.BaseItemDto_Type type, string? tmdb = "603", string name = "The Matrix") => new()
+	{
+		Id = Guid.NewGuid(),
+		Name = name,
+		Type = type,
+		ProductionYear = 1999,
+		ProviderIds = new() { AdditionalData = tmdb is null ? [] : new Dictionary<string, object> { ["Tmdb"] = tmdb, ["Imdb"] = "tt0133093" } },
+	};
+
+	[Fact]
+	public void Make_SignsAOneTitleSuggestion_ThatAFriendReads_ByIds()
+	{
+		var store = Store();
+		var (text, message) = FriendSuggest.Make(Dto(Jellyfin.Sdk.Generated.Models.BaseItemDto_Type.Movie), store, Now);
+		Assert.Equal("Copied a suggestion for The Matrix. Paste it to a friend.", message);
+		var me = store.Identity("Me").Me;
+		var read = SuggestionPack.Decode(text, [me]);
+		Assert.True(read.IsOk);
+		var title = Assert.Single(read.Pack!.Titles);
+		Assert.Equal((PackTitle.Movie, "The Matrix", 1999, "603", "tt0133093"), (title.Kind, title.Name, title.Year, title.Tmdb, title.Imdb));
+		Assert.DoesNotContain("Id", text!.Split('.')[1]); // not a server item id: the body is base64, so check the title carries only provider ids
+	}
+
+	[Fact]
+	public void NoIds_NotAFilmOrShow_OrNoName_CannotBeSuggested()
+	{
+		var store = Store();
+		var (none, message) = FriendSuggest.Make(Dto(Jellyfin.Sdk.Generated.Models.BaseItemDto_Type.Movie, tmdb: null), store, Now);
+		Assert.Null(none);
+		Assert.Equal("This one can't be suggested: it has no shared ids.", message);
+		Assert.Null(FriendSuggest.TitleOf(Dto(Jellyfin.Sdk.Generated.Models.BaseItemDto_Type.Episode)));
+		Assert.Null(FriendSuggest.TitleOf(Dto(Jellyfin.Sdk.Generated.Models.BaseItemDto_Type.Movie, name: "  ")));
+		Assert.Null(FriendSuggest.TitleOf(null));
+		Assert.Equal(PackTitle.Show, FriendSuggest.TitleOf(Dto(Jellyfin.Sdk.Generated.Models.BaseItemDto_Type.Series))!.Kind);
+	}
+
+	[Fact]
+	public void Run_HandsTheTextToTheClipboard_AndAClipboardFailureIsSaid_NotThrown()
+	{
+		var store = Store();
+		string? copied = null;
+		FriendSuggest.Run(Dto(Jellyfin.Sdk.Generated.Models.BaseItemDto_Type.Movie), store, t => copied = t);
+		Assert.StartsWith("NXP1.", copied);
+		copied = null;
+		FriendSuggest.Run(Dto(Jellyfin.Sdk.Generated.Models.BaseItemDto_Type.Movie), store, _ => throw new UnauthorizedAccessException());
+		Assert.Null(copied);
+	}
+
+	[Fact]
+	public void Menu_OffersIt_OnlyOnFilmsAndShows_WhenAsked()
+	{
+		var movie = Dto(Jellyfin.Sdk.Generated.Models.BaseItemDto_Type.Movie);
+		bool Has(Jellyfin.Sdk.Generated.Models.BaseItemDto dto, bool friends) => ItemMenu.For(dto, null, true, false, friends: friends).SelectMany(g => g).Any(e => e.Command == ItemMenuCommand.SuggestToFriend);
+		Assert.True(Has(movie, true));
+		Assert.False(Has(movie, false));
+		Assert.False(Has(Dto(Jellyfin.Sdk.Generated.Models.BaseItemDto_Type.Episode), true));
+		Assert.False(Has(Dto(Jellyfin.Sdk.Generated.Models.BaseItemDto_Type.Movie, tmdb: null), true));
+		var entry = ItemMenu.For(movie, null, true, false, friends: true).SelectMany(g => g).Single(e => e.Command == ItemMenuCommand.SuggestToFriend);
+		Assert.Equal("Suggest to a friend", entry.Text);
+	}
+}
+
+// Nixie 1.19 (social): Home's "Suggested by friends" row is the inbox's titles that this library holds, matched by ids
+public sealed class SuggestedRowTests : IDisposable
+{
+	private readonly string _dir = Path.Combine(Path.GetTempPath(), "nixie-row-" + Guid.NewGuid().ToString("N"));
+	private readonly SocialIdentity _sam = SocialIdentity.Create("Sam");
+	private static readonly DateTimeOffset Now = new(2026, 12, 20, 12, 0, 0, TimeSpan.Zero);
+
+	public void Dispose()
+	{
+		_sam.Dispose();
+		if (Directory.Exists(_dir))
+		{
+			Directory.Delete(_dir, true);
+		}
+	}
+
+	private static IndexEntry Entry(string name, IndexKind kind, string? tmdb = null, string? imdb = null) => new()
+	{
+		Id = Guid.NewGuid(),
+		Name = name,
+		Kind = kind,
+		Tmdb = tmdb,
+		Imdb = imdb,
+	};
+
+	private static IndexSnapshot Library(params IndexEntry[] entries) =>
+		new([], entries, new Dictionary<Guid, SeriesPlays>(), HasPeople: false, new DateTimeOffset(2026, 12, 20, 0, 0, 0, TimeSpan.Zero)) { Key = "k" };
+
+	private SocialStore Store(params PackTitle[] titles)
+	{
+		var store = new SocialStore(Path.Combine(_dir, "s.json"), b => b, b => b);
+		store.AddFriend(_sam.Me.ToCode());
+		store.Receive(SuggestionPack.Create(titles, null, Now).Encode(_sam), Now);
+		return store;
+	}
+
+	[Fact]
+	public void OnlyTitlesTheLibraryHas_AreShown_ByIds_NotNames()
+	{
+		var store = Store(new PackTitle(PackTitle.Show, "Severance", Tmdb: "95396"), new PackTitle(PackTitle.Movie, "Heat", Imdb: "tt0113277"), new PackTitle(PackTitle.Movie, "Not here", Tmdb: "1"));
+		var library = Library(Entry("Severance (renamed on this server)", IndexKind.Series, tmdb: "95396"), Entry("Heat", IndexKind.Movie, imdb: "tt0113277"), Entry("Other", IndexKind.Movie, tmdb: "2"));
+		var cards = HomeViewModel.SuggestedCards(store, library);
+		Assert.Equal(["Severance (renamed on this server)", "Heat"], cards.Select(c => c.Dto.Name).OrderByDescending(x => x.Length));
+		Assert.Equal(2, cards.Count);
+	}
+
+	[Fact]
+	public void DismissedOnes_NoStore_AndAnEmptyInbox_ShowNothing()
+	{
+		var store = Store(new PackTitle(PackTitle.Movie, "Heat", Imdb: "tt0113277"));
+		var library = Library(Entry("Heat", IndexKind.Movie, imdb: "tt0113277"));
+		Assert.Single(HomeViewModel.SuggestedCards(store, library));
+		store.Dismiss(store.Inbox()[0].PackId);
+		Assert.Empty(HomeViewModel.SuggestedCards(store, library));
+		Assert.Empty(HomeViewModel.SuggestedCards(null, library));
+		Assert.Empty(HomeViewModel.SuggestedCards(new SocialStore(Path.Combine(_dir, "none.json"), b => b, b => b), library));
+	}
+
+	[Fact]
+	public void AFilmAndAShowWithTheSameId_AreNotMixedUp_AndTheRowStopsAtTwenty()
+	{
+		var store = Store(new PackTitle(PackTitle.Show, "Show 603", Tmdb: "603"));
+		Assert.Empty(HomeViewModel.SuggestedCards(store, Library(Entry("Film 603", IndexKind.Movie, tmdb: "603"))));
+		var many = Enumerable.Range(1, 30).Select(i => new PackTitle(PackTitle.Movie, "F" + i, Tmdb: i.ToString())).ToArray();
+		var big = Store(many);
+		Assert.Equal(HomeViewModel.SuggestedRowLength, HomeViewModel.SuggestedCards(big, Library([.. many.Select(t => Entry(t.Name, IndexKind.Movie, tmdb: t.Tmdb))])).Count);
 	}
 }

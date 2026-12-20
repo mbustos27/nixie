@@ -1,3 +1,6 @@
+using FluentFin.Contracts.ViewModels;
+using FluentFin.Core.Services;
+using FluentFin.Core.ViewModels;
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -31,6 +34,9 @@ public sealed class SuggestionRow(InboxItem item, string fromName)
 
 	public string Heading => $"From {From}";
 
+	/// <summary>The card's own name for Narrator: the whole reading, not the class.</summary>
+	public string FullName => ToString();
+
 	public string DismissName => $"Dismiss the suggestion from {From}";
 
 	/// <summary>What Narrator reads for the row.</summary>
@@ -41,7 +47,7 @@ public sealed class SuggestionRow(InboxItem item, string fromName)
 /// Nixie 1.19 (social): the Friends page. Everything is kept on this PC; a code or a suggestion goes to a friend the way the user
 /// sends it (a chat, an email). Text for the user is short and plain: what happened, and what to do.
 /// </summary>
-public sealed partial class FriendsViewModel(SocialStore store, TimeProvider? time = null) : ObservableObject
+public sealed partial class FriendsViewModel(SocialStore store, INavigationServiceCore? navigation = null, TimeProvider? time = null) : ObservableObject
 {
 	private readonly TimeProvider _time = time ?? TimeProvider.System;
 	private string? _undoPackId;
@@ -155,6 +161,16 @@ public sealed partial class FriendsViewModel(SocialStore store, TimeProvider? ti
 		var result = store.Receive(trimmed, _time.GetUtcNow());
 		Notice = result.IsOk ? $"Got {result.Pack!.Titles.Count} {(result.Pack.Titles.Count == 1 ? "title" : "titles")} from {result.From!.Name}." : result.Error ?? "That isn't a Nixie code.";
 		Reload();
+	}
+
+	/// <summary>Opens search on the title's name: the title is found in this PC's own server by its name, whatever server the friend uses.</summary>
+	[RelayCommand]
+	private void Find(PackTitle? title)
+	{
+		if (title is not null && navigation is not null)
+		{
+			navigation.NavigateTo<SearchResultsViewModel>(title.Name);
+		}
 	}
 
 	[RelayCommand]

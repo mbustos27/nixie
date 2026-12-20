@@ -11,6 +11,22 @@ public sealed record InboxItem(string PackId, string FromId, DateTimeOffset Rece
 /// </summary>
 public sealed class SocialStore(string path, Func<byte[], byte[]> protect, Func<byte[], byte[]?> unprotect)
 {
+	/// <summary>The app's store: <c>social.json</c> in its data folder, the key protected for this Windows user (DPAPI).</summary>
+	[System.Runtime.Versioning.SupportedOSPlatform("windows")]
+	public static SocialStore ForApp(string folder) => new(Path.Combine(folder, "social.json"),
+		b => System.Security.Cryptography.ProtectedData.Protect(b, null, System.Security.Cryptography.DataProtectionScope.CurrentUser),
+		b =>
+		{
+			try
+			{
+				return System.Security.Cryptography.ProtectedData.Unprotect(b, null, System.Security.Cryptography.DataProtectionScope.CurrentUser);
+			}
+			catch (System.Security.Cryptography.CryptographicException)
+			{
+				return null;
+			}
+		});
+
 	public const int MaxInbox = 200;
 	public const int MaxFriends = 100;
 
