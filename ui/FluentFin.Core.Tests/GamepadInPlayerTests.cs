@@ -70,7 +70,7 @@ public sealed class GamepadInPlayerTests
 		var onB = page[page.IndexOf("private async void OnGamepadB", StringComparison.Ordinal)..page.IndexOf("private async void OnEscape", StringComparison.Ordinal)];
 		var hide = onB.IndexOf("MpvControlsView.HideSkipFromKeyboard()", StringComparison.Ordinal);
 		var panels = onB.IndexOf("ClosePanels()", StringComparison.Ordinal);
-		var pad = onB.IndexOf("PlayerEscape.ForPad(_mpvFullScreen, MpvControlsView.KeyboardOnControls", StringComparison.Ordinal);
+		var pad = onB.IndexOf("PlayerEscape.ForPad(_mpvFullScreen || _miniOn, MpvControlsView.KeyboardOnControls", StringComparison.Ordinal);
 		Assert.True(hide > 0 && panels > hide && pad > panels, $"hide {hide}, panels {panels}, the pad's rule {pad}");
 		Assert.Contains("CancelStartFromKey(\"B\");", onB[onB.IndexOf("case PlayerEscape.PadAction.CancelStart:", StringComparison.Ordinal)..]);
 		Assert.Contains("SetMpvFullScreen(false)", onB);

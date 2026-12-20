@@ -44,6 +44,14 @@ public sealed partial class VideoPlayerPage : Page
 	{
 		InitializeComponent();
 
+		Helpers.ScaleWatch.Attach(this, () =>
+		{
+			if (_miniOn)
+			{
+				SetMiniDragRegion(); // the caption area is kept in physical pixels (1.18)
+			}
+		});
+
 		Loaded += OnLoaded;
 		Unloaded += OnUnloaded;
 		ViewModel.PropertyChanged += OnViewModelPropertyChanged;
@@ -118,8 +126,6 @@ public sealed partial class VideoPlayerPage : Page
 
 	private void OnUnloaded(object sender, RoutedEventArgs e)
 	{
-		LeaveMiniNow("the page was removed"); // Nixie 1.18: a sign-out or a server switch takes the page out without navigating from it
-
 		// 1.7.3 fix round (the close crash): the app is closing (the backend is stopped, the window gone): nothing to give back.
 		// Giving the chrome back showed the top bar again in the window's teardown, and its queued layout read XAML, which
 		// answered E_UNEXPECTED: out of the dispatcher's callback, 0xc000027b
@@ -127,6 +133,8 @@ public sealed partial class VideoPlayerPage : Page
 		{
 			return;
 		}
+
+		LeaveMiniNow("the page was removed"); // Nixie 1.18: a sign-out or a server switch takes the page out without navigating from it
 
 		// the video first: a request that waited for the running switch then goes at once, with nothing to wait for
 		DetachVideo();
