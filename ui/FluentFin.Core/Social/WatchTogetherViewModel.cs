@@ -35,6 +35,13 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 	/// <summary>Set by the screen: runs a change on its thread (the party's events come from a socket's).</summary>
 	public Action<Action>? Post { get; set; }
 
+	/// <summary>
+	/// The thread this screen's model was made on (the screen's). The dialog service gives the screen a NEW model after the screen set <see cref="Post"/> on its own, so
+	/// <see cref="Post"/> can be null here; a change raised from a socket's or the timer's thread must still be drawn on this one (WinUI refuses it on any other:
+	/// 0x8001010E, an unhandled error; and in 1.19.0 the throw went back into the party's own task, which ended the party with "the link failed" the moment a friend joined with this screen open).
+	/// </summary>
+	private readonly SynchronizationContext? _screen = SynchronizationContext.Current;
+
 	[ObservableProperty]
 	public partial string Address { get; set; }
 
@@ -67,11 +74,44 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 
 	public bool HasInvite => _session.InviteCode is not null;
 
+	/// <summary>1.20: Settings' Direct link is on: "Make a direct invite" is offered.</summary>
+	public bool DirectOn => _session.Punch?.Enabled == true;
+
+	public bool CanStartDirect => CanStart && DirectOn;
+
+	/// <summary>The host's invite is waiting for the friend's answer.</summary>
+	public bool AwaitingAnswer => _session.AwaitingAnswer;
+
+	/// <summary>The friend's answer, to send back to the host.</summary>
+	public string AnswerCode => _session.AnswerCode ?? "";
+
+	public bool HasAnswer => _session.AnswerCode is not null;
+
+	public bool HasWarning => !string.IsNullOrEmpty(_session.Warning);
+
+	public string Warning => _session.Warning ?? "";
+
+	public const string DirectInviteNote = "It works once, for 10 minutes, and your friend needs Nixie 1.20 or newer. Your friend sends you an answer: paste it below.";
+
+	public string InviteNote => _session.IsDirect
+		? DirectInviteNote
+		: "It works once, for 30 minutes.";
+
+	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(CanTakeAnswer))]
+	public partial string AnswerText { get; set; } = "";
+
+	public bool CanTakeAnswer => AwaitingAnswer && !string.IsNullOrWhiteSpace(AnswerText);
+
 	private void OnChanged()
 	{
 		if (Post is { } post)
 		{
 			post(Refresh);
+		}
+		else if (_screen is not null && SynchronizationContext.Current != _screen)
+		{
+			_screen.Post(_ => Refresh(), null);
 		}
 		else
 		{
@@ -88,6 +128,41 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 		OnPropertyChanged(nameof(CanJoin));
 		OnPropertyChanged(nameof(InviteCode));
 		OnPropertyChanged(nameof(HasInvite));
+		OnPropertyChanged(nameof(DirectOn));
+		OnPropertyChanged(nameof(CanStartDirect));
+		OnPropertyChanged(nameof(AwaitingAnswer));
+		OnPropertyChanged(nameof(AnswerCode));
+		OnPropertyChanged(nameof(HasAnswer));
+		OnPropertyChanged(nameof(Warning));
+		OnPropertyChanged(nameof(HasWarning));
+		OnPropertyChanged(nameof(InviteNote));
+		OnPropertyChanged(nameof(CanTakeAnswer));
+	}
+
+	/// <summary>1.20: an invite for a direct link: nothing to type, nothing to forward. The friend sends an answer back, which is pasted next.</summary>
+	[RelayCommand]
+	private async Task CreateDirectInvite()
+	{
+		Notice = "";
+		AnswerText = "";
+		using var me = _store.Identity(FriendsViewModel.DefaultName);
+		var error = await _session.HostPunchAsync(me.Name, me);
+		Notice = error ?? "";
+		Refresh();
+	}
+
+	/// <summary>1.20: the host pastes the friend's answer.</summary>
+	[RelayCommand]
+	private void TakeAnswer()
+	{
+		var error = _session.TakeAnswer(AnswerText);
+		Notice = error ?? "";
+		if (error is null)
+		{
+			AnswerText = "";
+		}
+
+		Refresh();
 	}
 
 	[RelayCommand]
@@ -166,6 +241,7 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 	{
 		_session.Leave(null);
 		Notice = "";
+		AnswerText = "";
 		Refresh();
 	}
 
