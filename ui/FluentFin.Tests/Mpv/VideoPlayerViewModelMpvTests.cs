@@ -189,6 +189,8 @@ public sealed partial class VideoPlayerViewModelMpvTests
 		_backend.EventSubject.OnNext(position);
 		await BridgeClientTests.WaitUntil(() => _client.Invocations.Any(i => i.Method.Name == nameof(IJellyfinClient.SignalReadyForSyncPlay)));
 		_client.Verify(x => x.SignalReadyForSyncPlay(It.IsAny<ReadyRequestDto>()), Times.Once);
+		// the group's start waits on the slowest member's ping (10.11.11: a minute for one that never reports): Nixie reports it
+		await BridgeClientTests.WaitUntil(() => _client.Invocations.Any(i => i.Method.Name == nameof(IJellyfinClient.SignalPingForSyncPlay)));
 	}
 
 	[Fact]

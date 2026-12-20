@@ -455,7 +455,7 @@ the item has started (a `stop` in between drops them); they are not acknowledged
 | Player controls, and all input over the video | mpv's bar (`"mpv"`: FluentFin's key map, the wheel as volume ±5 held to 0–100 and never a seek, `backend/docs/bridge.md` §4a; a volume or mute change made there reaches the UI in `state`), or the UI (`"ui"`: mpv's window gets no input, the UI sends commands) |
 | Video surface | backend's mpv inside the UI's child window (embedded), or the UI's own in-process mpv the backend attaches to (attached) |
 | Window, fullscreen, back navigation | UI |
-| SyncPlay | not supported with the mpv player in v1; UI disables it in that mode |
+| SyncPlay | Nixie 1.19 (Beta): the UI runs a group's commands on mpv with the existing `pause`, `unpause`, `seek` and `set_speed` commands and the `position` event; the Ready/Pause/Seek signals are group signals sent by the UI, not playback reports, so the backend stays the only reporter. No new command or event. The backend itself still never makes a SyncPlay request. |
 | End of playback | UI leaves the player page when `state` goes to `idle` after its playback; if the last `ended` reason was `error`, it stays and shows the error |
 
 ### Embedded input and hangs

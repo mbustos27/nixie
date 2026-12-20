@@ -464,6 +464,9 @@ namespace FluentFin.Core.Contracts.Services
 
 		Task SignalReadyForSyncPlay(ReadyRequestDto request);
 
+		/// <summary>Nixie 1.19: tells the group how long this PC takes to answer (ms). Without it the server waits a long default before a group starts.</summary>
+		Task SignalPingForSyncPlay(long milliseconds);
+
 		Task SignalPauseForSyncPlay();
 
 		Task SignalUnpauseForSyncPlay();

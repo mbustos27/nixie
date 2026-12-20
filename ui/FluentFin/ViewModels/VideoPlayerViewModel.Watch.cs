@@ -23,6 +23,29 @@ public partial class VideoPlayerViewModel
 	private string? _watchLine;
 	private string? _watchTitleKey;
 	private string? _watchTitleItem;
+	private CancellationTokenSource? _pingLoop;
+
+	/// <summary>The group's start time is set from the slowest member's ping; a member that never reports one makes it wait a long default (seen on 10.11.11: a minute). Every 5 s while in the group.</summary>
+	private async Task PingTheGroup(CancellationToken cancel)
+	{
+		try
+		{
+			while (!cancel.IsCancellationRequested)
+			{
+				var sw = System.Diagnostics.Stopwatch.StartNew();
+				await JellyfinClient.SyncTime();
+				await JellyfinClient.SignalPingForSyncPlay((long)Math.Max(1, sw.Elapsed.TotalMilliseconds / 2));
+				await Task.Delay(TimeSpan.FromSeconds(5), cancel);
+			}
+		}
+		catch (OperationCanceledException)
+		{
+		}
+		catch (Exception ex)
+		{
+			logger.LogWarning("SyncPlay: the ping loop ended: {Message}", ex.Message);
+		}
+	}
 
 	/// <summary>The direct-link party, or null where the app has none (a test host).</summary>
 	internal static Func<WatchTogetherSession?> WatchSessionOf { get; set; } = () =>
@@ -53,6 +76,12 @@ public partial class VideoPlayerViewModel
 	private void StartWatch()
 	{
 		_syncReadyPending = _syncQueue is not null; // Ready is a group signal: sent with or without Nixie's controls
+		if (_syncQueue is not null && _pingLoop is null)
+		{
+			_pingLoop = new CancellationTokenSource();
+			_ = PingTheGroup(_pingLoop.Token);
+		}
+
 		if (MpvControls is not { } controls)
 		{
 			return;
@@ -114,6 +143,8 @@ public partial class VideoPlayerViewModel
 
 		_watchSession = null;
 		_watchPlayer = null;
+		_pingLoop?.Cancel();
+		_pingLoop = null;
 		_syncRunner?.Dispose();
 		_syncRunner = null;
 		_syncReadyPending = false;
