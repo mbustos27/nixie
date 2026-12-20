@@ -608,6 +608,7 @@
     -->
     <Style x:Key="PlayerTopBarStyle" TargetType="Grid">
         <Setter Property="Padding" Value="48,24,48,64" />
+        <Setter Property="ec:EditorialPlayer.Column" Value="True" />
         <Setter Property="Background">
             <Setter.Value>
                 <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
