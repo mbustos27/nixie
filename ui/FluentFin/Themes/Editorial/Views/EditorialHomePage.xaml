@@ -499,6 +499,15 @@
                     ItemsSource="{x:Bind ViewModel.SuggestedItems, Mode=OneWay}"
                     Title="Suggested by friends"
                     Visibility="{x:Bind ViewModel.HasSuggestedItems, Mode=OneWay}" />
+                <!--  Nixie 1.19 (social, extras): the first opt-in list (TVmaze, AniList, MDBList) with titles this library has  -->
+                <ec:EditorialShelf
+                    x:Name="ExtraRow"
+                    HasSeeAll="False"
+                    Margin="0,34,0,0"
+                    IsNarrow="{x:Bind IsNarrow, Mode=OneWay}"
+                    ItemsSource="{x:Bind ViewModel.ExtraItems, Mode=OneWay}"
+                    Title="{x:Bind ViewModel.ExtraHeader, Mode=OneWay}"
+                    Visibility="{x:Bind ViewModel.HasExtraItems, Mode=OneWay}" />
 
                 <!--  1.13 (silo2, #2/#7): Silo's own rows (a Silo sign-in only), shelves with "From Silo" as their caption  -->
                 <ItemsControl x:Name="SiloShelves" IsTabStop="False" ItemsSource="{x:Bind ViewModel.SiloRows}">

@@ -306,6 +306,16 @@ public partial class App : Application
 				sp.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>().CreateLogger("Outside")));
 			services.AddSingleton(sp => new Core.Outside.OutsideLists(sp.GetRequiredService<Core.Outside.OutsideHub>(), sp.GetRequiredService<ILocalSettingsService>(), publish: true));
 			// end 1.7 keyless
+			// Nixie 1.19 (social, extras): TVmaze, AniList and MDBList, each off until its switch is on (Settings > Look up lists online)
+			services.AddSingleton(sp =>
+			{
+				var local = sp.GetRequiredService<ILocalSettingsService>();
+				var extras = new Core.Outside.ExtrasSettingsViewModel(local);
+				var http = Core.Outside.OutsideHub.CreateHttpClient();
+				return new Core.Outside.ExtraSources(() => http,
+					s => s switch { Core.Outside.ExtraSource.TvMaze => extras.TvMaze, Core.Outside.ExtraSource.AniList => extras.AniList, _ => extras.MdbList },
+					extras.ReadKey, () => extras.MdbListList, AppVersion.Current);
+			});
 			// 1.7 trending: Trakt (the Client ID this build carries; the harness's own in a harness run) and TMDb trending (the
 			// user's token, DPAPI), and the collections matched from their lists
 			services.AddSingleton<Core.Outside.TmdbToken>();

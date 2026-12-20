@@ -260,6 +260,26 @@
                     </DataTemplate>
                 </lc:ShelfRow.ItemTemplate>
             </lc:ShelfRow>
+            <!--  Nixie 1.19 (social, extras): the first opt-in list (TVmaze, AniList, MDBList) with titles this library has  -->
+            <lc:ShelfRow
+                x:Name="ExtraRow"
+                HasSeeAll="False"
+                Margin="{StaticResource SmallLeftRightMargin}"
+                Header="{x:Bind ViewModel.ExtraHeader, Mode=OneWay}"
+                ItemsSource="{x:Bind ViewModel.ExtraItems, Mode=OneWay}"
+                Visibility="{x:Bind ViewModel.HasExtraItems, Mode=OneWay}">
+                <lc:ShelfRow.ItemTemplate>
+                    <DataTemplate x:DataType="vm:BaseItemViewModel">
+                        <lc:BaseItemDtoCard
+                            Width="225"
+                            Height="385"
+                            BlurHashImageSource="{x:Bind c:BaseItemDtoConverters.GetBlurHash(Dto, jm:ImageType.Primary, 302)}"
+                            ImageSource="{x:Bind c:BaseItemDtoConverters.GetImage(Dto, jm:ImageType.Primary, 302)}"
+                            JellyfinClient="{Binding ElementName=Page, Path=ViewModel.JellyfinClient}"
+                            Model="{x:Bind}" />
+                    </DataTemplate>
+                </lc:ShelfRow.ItemTemplate>
+            </lc:ShelfRow>
 
             <!--  1.13 (silo2, #2/#7): Silo's own rows (a Silo sign-in only), in the profile's order, each under a small "From Silo" kicker  -->
             <ItemsControl x:Name="SiloRows" IsTabStop="False" ItemsSource="{x:Bind ViewModel.SiloRows}">

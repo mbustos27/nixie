@@ -86,6 +86,11 @@ public sealed partial class SettingsPage : Page
 			Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread() is { } queue ? a => queue.TryEnqueue(() => a()) : null);
 	// end 1.7 trending
 
+	// Nixie 1.19 (social, extras)
+	/// <summary>1.19: Settings &gt; Look up lists online, the three extras (TVmaze, AniList, MDBList), each off until turned on.</summary>
+	public Core.Outside.ExtrasSettingsViewModel Extras { get; } = new(App.GetService<Core.Contracts.Services.ILocalSettingsService>());
+	// end 1.19
+
 	// 1.10 trailer (B11)
 	/// <summary>1.10: Settings &gt; Playback, "Look up trailers on TMDb" (on by default; a press only) and its "What is sent" card.</summary>
 	public Core.Outside.TrailerLookupSettingsViewModel TrailerLookup { get; } = new(App.GetService<Core.Outside.TmdbTrailerLookup>());

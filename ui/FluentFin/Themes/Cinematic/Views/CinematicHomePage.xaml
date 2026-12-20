@@ -203,6 +203,17 @@
                     ItemsSource="{x:Bind ViewModel.SuggestedItems, Mode=OneWay}"
                     Loaded="RecentRow_Loaded"
                     Visibility="{x:Bind ViewModel.HasSuggestedItems, Mode=OneWay}" />
+                <!--  Nixie 1.19 (social, extras): the first opt-in list (TVmaze, AniList, MDBList) with titles this library has  -->
+                <lc:ShelfRow
+                    x:Name="ExtraRow"
+                    HasSeeAll="False"
+                    Margin="{x:Bind RowMargin, Mode=OneWay}"
+                    Padding="0,8,0,0"
+                    Header="{x:Bind ViewModel.ExtraHeader, Mode=OneWay}"
+                    ItemTemplate="{StaticResource StillSmall}"
+                    ItemsSource="{x:Bind ViewModel.ExtraItems, Mode=OneWay}"
+                    Loaded="RecentRow_Loaded"
+                    Visibility="{x:Bind ViewModel.HasExtraItems, Mode=OneWay}" />
                 <!--  1.13 (silo2, #2/#7): Silo's own rows (a Silo sign-in only), smaller stills, each under a small "From Silo" kicker  -->
                 <ItemsControl
                     x:Name="SiloRows"

@@ -471,6 +471,54 @@
                         </ctk:SettingsExpander>
                     </StackPanel>
                     <!--  end 1.7 trending  -->
+                    <!--  Nixie 1.19 (social, extras): three more sites, each off until turned on; one plain line each says which site, from this PC  -->
+                    <ctk:SettingsCard
+                        x:Name="TvMazeCard"
+                        Description="{x:Bind Extras.TvMazeLine}"
+                        Header="Airing this week (TVmaze)"
+                        HeaderIcon="{ui:FontIcon Glyph=&#xE787;}">
+                        <ToggleSwitch AutomationProperties.Name="Airing this week from TVmaze" IsOn="{x:Bind Extras.TvMaze, Mode=TwoWay}" />
+                    </ctk:SettingsCard>
+                    <ctk:SettingsCard
+                        x:Name="AniListCard"
+                        Description="{x:Bind Extras.AniListLine}"
+                        Header="Trending anime (AniList)"
+                        HeaderIcon="{ui:FontIcon Glyph=&#xE787;}">
+                        <ToggleSwitch AutomationProperties.Name="Trending anime from AniList" IsOn="{x:Bind Extras.AniList, Mode=TwoWay}" />
+                    </ctk:SettingsCard>
+                    <ctk:SettingsExpander
+                        x:Name="MdbListExpander"
+                        Description="{x:Bind Extras.MdbListLine}"
+                        Header="Your MDBList list"
+                        HeaderIcon="{ui:FontIcon Glyph=&#xE787;}">
+                        <ToggleSwitch AutomationProperties.Name="Your list from MDBList" IsOn="{x:Bind Extras.MdbList, Mode=TwoWay}" />
+                        <ctk:SettingsExpander.Items>
+                            <ctk:SettingsCard Header="Your list">
+                                <TextBox
+                                    x:Name="MdbListListBox"
+                                    Width="240"
+                                    AutomationProperties.Name="MDBList list, as user/list-name"
+                                    PlaceholderText="user/list-name"
+                                    Text="{x:Bind Extras.MdbListList, Mode=TwoWay}" />
+                            </ctk:SettingsCard>
+                            <ctk:SettingsCard x:Name="MdbListKeyCard" Description="{x:Bind Extras.KeyMessage, Mode=OneWay}" Header="Your MDBList key">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <PasswordBox
+                                        Width="240"
+                                        AutomationProperties.Name="MDBList key"
+                                        Password="{x:Bind Extras.KeyEntry, Mode=TwoWay}"
+                                        PlaceholderText="Paste your key" />
+                                    <Button AutomationProperties.Name="Save MDBList key" Command="{x:Bind Extras.SaveKeyCommand}" Content="Save" />
+                                    <Button
+                                        AutomationProperties.Name="Remove MDBList key"
+                                        Command="{x:Bind Extras.RemoveKeyCommand}"
+                                        Content="Remove"
+                                        Visibility="{x:Bind c:Converters.BooleanToVisibility(Extras.HasKey), Mode=OneWay}" />
+                                </StackPanel>
+                            </ctk:SettingsCard>
+                        </ctk:SettingsExpander.Items>
+                    </ctk:SettingsExpander>
+                    <!--  end 1.19 extras  -->
                 </StackPanel>
                 <!--  end 1.7 keyless  -->
                 <!--  fluentfin-mpv: Settings > Playback (docs/research/ux-review.md T1)  -->
