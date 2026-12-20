@@ -50,7 +50,18 @@ public static class FriendSuggest
 	/// <summary>Makes the suggestion, hands the text to <paramref name="copy"/>, and says what happened in the window's notice.</summary>
 	public static void Run(BaseItemDto? dto, SocialStore store, Action<string> copy, TimeProvider? time = null)
 	{
-		var (text, message) = Make(dto, store, (time ?? TimeProvider.System).GetUtcNow());
+		string? text;
+		string message;
+		try
+		{
+			(text, message) = Make(dto, store, (time ?? TimeProvider.System).GetUtcNow());
+		}
+		catch (Exception ex) when (ex is System.Security.Cryptography.CryptographicException or IOException or UnauthorizedAccessException)
+		{
+			ItemUserData.Say("Nixie couldn't use this PC's friend key, so nothing was copied. Open Friends to check your code.");
+			return;
+		}
+
 		if (text is not null)
 		{
 			try

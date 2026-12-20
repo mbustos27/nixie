@@ -185,11 +185,14 @@ public partial class VideoPlayerViewModel
 		}
 	}
 
-	private async Task LeaveBecauseTheGroupStopped()
+	internal async Task LeaveBecauseTheGroupStopped()
 	{
 		logger.LogInformation("SyncPlay: the group stopped playback; leaving the player page");
-		await OnNavigatedFromMpv("the SyncPlay group stopped playback");
-		GoBack?.Invoke();
+		var (_, first) = await LeaveMpv("the SyncPlay group stopped playback");
+		if (first)
+		{
+			GoBack?.Invoke(); // when the user's Back (or another way out) got there first, the page is already going: no second Back
+		}
 	}
 
 	/// <summary>A SyncPlay group's command (the group's, on this server): run on mpv. True when it was one (the remote-control path then leaves it alone).</summary>

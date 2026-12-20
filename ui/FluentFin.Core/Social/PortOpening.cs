@@ -18,39 +18,68 @@ public interface IPortOpener
 /// removes that mapping first (<see cref="CleanUpAsync"/>), whatever the setting says now. A party that ends, a switch turned off while
 /// the router was being asked, and closing Nixie all close it.
 /// </summary>
-public sealed class PortOpening(IPortOpener opener, string statePath, Func<bool> enabled)
+public sealed class PortOpening(IPortOpener opener, string statePath, Func<bool> enabled, TimeSpan? renewEvery = null) : IDisposable
 {
 	/// <summary>The app's one (set at start); the settings page closes through it.</summary>
 	public static PortOpening? Current { get; set; }
 
-	private readonly object _lock = new();
-	private int? _open;
+	/// <summary>A router's lease is two hours; the mapping is asked for again before it runs out.</summary>
+	public static readonly TimeSpan RenewEvery = TimeSpan.FromHours(1);
 
-	public int? OpenPort => _open;
+	private readonly object _lock = new();
+
+	/// <summary>One router conversation at a time: an open and a close never overlap, whatever started them.</summary>
+	private readonly SemaphoreSlim _gate = new(1, 1);
+	private Timer? _renew;
+
+	/// <summary>The mappings believed open: port and the number of the open that made it (a close made for an earlier party must not take down the next one's, on the same port).</summary>
+	private readonly Dictionary<int, long> _open = [];
+	private long _opens;
+	private int? _lastPort;
+
+	public int? OpenPort
+	{
+		get
+		{
+			lock (_lock)
+			{
+				return _lastPort is { } p && _open.ContainsKey(p) ? p : _open.Keys.Cast<int?>().FirstOrDefault();
+			}
+		}
+	}
 
 	/// <summary>At start: a mapping left by the last run (a crash) is removed. Never throws.</summary>
 	public async Task CleanUpAsync(CancellationToken cancel = default)
 	{
 		try
 		{
-			if (!File.Exists(statePath))
+			await _gate.WaitAsync(cancel).ConfigureAwait(false);
+			try
 			{
-				return;
-			}
-
-			var left = JsonSerializer.Deserialize<State>(File.ReadAllText(statePath));
-			if (left is { Port: >= 1024 and <= 65535 })
-			{
-				if (!await opener.CloseAsync(left.Port, cancel).ConfigureAwait(false))
+				if (!File.Exists(statePath))
 				{
-					return; // the router did not answer: the note stays for the next start
+					return;
 				}
-			}
 
-			File.Delete(statePath);
+				var left = JsonSerializer.Deserialize<State>(File.ReadAllText(statePath));
+				foreach (var port in (left?.Ports ?? []).Append(left?.Port ?? 0).Where(p => p is >= 1024 and <= 65535).Distinct())
+				{
+					if (!await opener.CloseAsync(port, cancel).ConfigureAwait(false))
+					{
+						return; // the router did not answer: the note stays for the next start
+					}
+				}
+
+				File.Delete(statePath);
+			}
+			finally
+			{
+				_gate.Release();
+			}
 		}
-		catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or OperationCanceledException)
+		catch (Exception)
 		{
+			// the note stays; the next start tries again
 		}
 	}
 
@@ -62,25 +91,65 @@ public sealed class PortOpening(IPortOpener opener, string statePath, Func<bool>
 			return null;
 		}
 
+		bool ok;
+		await _gate.WaitAsync(cancel).ConfigureAwait(false);
 		try
 		{
-			File.WriteAllText(statePath, JsonSerializer.Serialize(new State(port)));
-		}
-		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-		{
-			return false; // no note, no mapping: it could not be removed after a crash
-		}
+			try
+			{
+				List<int> ports;
+				lock (_lock)
+				{
+					ports = [.. _open.Keys.Append(port).Distinct()];
+				}
 
-		var ok = await opener.OpenAsync(port, cancel).ConfigureAwait(false);
-		if (!ok)
-		{
-			TryDeleteNote();
-			return false;
-		}
+				File.WriteAllText(statePath, JsonSerializer.Serialize(new State(port, ports)));
+			}
+			catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+			{
+				return false; // no note, no mapping: it could not be removed after a crash
+			}
 
-		lock (_lock)
+			try
+			{
+				ok = await opener.OpenAsync(port, cancel).ConfigureAwait(false);
+			}
+			catch (Exception)
+			{
+				// the router may have taken it before the fault: the note stays and Close tries to remove it
+				lock (_lock)
+				{
+					_open[port] = ++_opens;
+					_lastPort = port;
+				}
+
+				return false;
+			}
+
+			if (!ok)
+			{
+				lock (_lock)
+				{
+					if (_open.Count == 0)
+					{
+						TryDeleteNote();
+					}
+				}
+
+				return false;
+			}
+
+			lock (_lock)
+			{
+				_open[port] = ++_opens;
+				_lastPort = port;
+				_renew?.Dispose();
+				_renew = new Timer(_ => Renew(), null, renewEvery ?? RenewEvery, renewEvery ?? RenewEvery);
+			}
+		}
+		finally
 		{
-			_open = port;
+			_gate.Release();
 		}
 
 		if (!enabled())
@@ -92,34 +161,144 @@ public sealed class PortOpening(IPortOpener opener, string statePath, Func<bool>
 		return true;
 	}
 
-	/// <summary>Like <see cref="Close"/>, off the caller's thread (a button or a socket must not wait up to 8 s for a router). Closing Nixie uses <see cref="Close"/> itself.</summary>
-	public void CloseInBackground() => _ = Task.Run(Close);
-
-	/// <summary>Removes the mapping (a party ended, Nixie closes, the switch went off). Safe any number of times.</summary>
-	public void Close()
+	private void Renew()
 	{
-		int? port;
-		lock (_lock)
-		{
-			port = _open;
-			_open = null;
-		}
-
-		if (port is not { } p)
-		{
-			return;
-		}
-
 		try
 		{
-			if (opener.CloseAsync(p, new CancellationTokenSource(TimeSpan.FromSeconds(8)).Token).GetAwaiter().GetResult())
+			if (!_gate.Wait(0))
 			{
-				TryDeleteNote();
+				return; // a close or an open is talking to the router
+			}
+
+			try
+			{
+				int[] ports;
+				lock (_lock)
+				{
+					ports = [.. _open.Keys];
+				}
+
+				foreach (var port in ports.Where(_ => enabled()))
+				{
+					opener.OpenAsync(port, new CancellationTokenSource(TimeSpan.FromSeconds(10)).Token).GetAwaiter().GetResult();
+				}
+			}
+			finally
+			{
+				_gate.Release();
 			}
 		}
-		catch (OperationCanceledException)
+		catch (Exception)
 		{
-			// the note stays: the next start removes it
+			// the next hour asks again
+		}
+	}
+
+	/// <summary>
+	/// Like <see cref="Close"/>, off the caller's thread (a button or a socket must not wait up to 8 s for a router), and tried again once if the
+	/// router says no. It closes the mappings that are open NOW: one opened after this call (the next party's) is left alone. Closing Nixie uses <see cref="Close"/> itself.
+	/// </summary>
+	public void CloseInBackground()
+	{
+		KeyValuePair<int, long>[] mine;
+		lock (_lock)
+		{
+			mine = [.. _open];
+		}
+
+		_ = Task.Run(() => CloseCore(2, mine));
+	}
+
+	/// <summary>Removes every mapping (the switch went off, Nixie closes). Safe any number of times; never throws.</summary>
+	public void Close() => CloseCore(1, null);
+
+	private void CloseCore(int attempts, KeyValuePair<int, long>[]? only)
+	{
+		try
+		{
+			if (!_gate.Wait(TimeSpan.FromSeconds(10)))
+			{
+				return; // the router is busy with something else for too long: the note stays, the next start removes it
+			}
+
+			try
+			{
+				KeyValuePair<int, long>[] todo;
+				lock (_lock)
+				{
+					todo = only ?? [.. _open];
+				}
+
+				foreach (var (port, generation) in todo)
+				{
+					CloseOne(port, generation, attempts);
+				}
+
+				lock (_lock)
+				{
+					if (_open.Count == 0)
+					{
+						_renew?.Dispose(); // nothing left to renew
+						_renew = null;
+						TryDeleteNote();
+					}
+					else if (only is null)
+					{
+						_renew?.Dispose(); // a close that could not finish: no more renewing; the note stays and the next start removes it
+						_renew = null;
+					}
+				}
+			}
+			finally
+			{
+				_gate.Release();
+			}
+		}
+		catch (Exception)
+		{
+			// never throws: this runs on a thread pool thread and at exit
+		}
+	}
+
+	private void CloseOne(int port, long generation, int attempts)
+	{
+		for (var i = 0; i < attempts; i++)
+		{
+			lock (_lock)
+			{
+				if (!_open.TryGetValue(port, out var current) || current != generation)
+				{
+					return; // already closed, or opened again since by a later party: not this call's
+				}
+			}
+
+			var gone = false;
+			try
+			{
+				gone = opener.CloseAsync(port, new CancellationTokenSource(TimeSpan.FromSeconds(8)).Token).GetAwaiter().GetResult();
+			}
+			catch (Exception)
+			{
+				// the router, the network or the library failed: counts as "not gone"
+			}
+
+			if (gone)
+			{
+				lock (_lock)
+				{
+					if (_open.TryGetValue(port, out var current) && current == generation)
+					{
+						_open.Remove(port);
+					}
+				}
+
+				return;
+			}
+
+			if (i + 1 < attempts)
+			{
+				Thread.Sleep(TimeSpan.FromSeconds(2));
+			}
 		}
 	}
 
@@ -134,5 +313,14 @@ public sealed class PortOpening(IPortOpener opener, string statePath, Func<bool>
 		}
 	}
 
-	private sealed record State(int Port);
+	public void Dispose()
+	{
+		lock (_lock)
+		{
+			_renew?.Dispose();
+			_renew = null;
+		}
+	}
+
+	private sealed record State(int Port, List<int>? Ports = null);
 }

@@ -52,7 +52,8 @@ public partial class HomeViewModel
 			ExtraItems = [.. cards];
 			HasExtraItems = true;
 		}
-		catch (Exception ex) when (ex is IOException or InvalidOperationException or HttpRequestException or OperationCanceledException)
+		catch (Exception)
+		// the row is an extra: whatever goes wrong with it (a site, a parse, a number too big) leaves it out and leaves Home as it is, and nothing is left unobserved
 		{
 			ExtraItems = [];
 			HasExtraItems = false;

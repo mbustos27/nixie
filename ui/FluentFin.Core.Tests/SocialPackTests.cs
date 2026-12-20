@@ -159,7 +159,7 @@ public sealed class SocialPackTests : IDisposable
 		store.AddFriend(_sam.Me.ToCode());
 		for (var i = 0; i < SocialStore.MaxInbox + 5; i++)
 		{
-			store.Receive(Pack("n" + i).Encode(_sam), Now.AddMinutes(i));
+			store.Receive(SuggestionPack.Create([new PackTitle(PackTitle.Movie, "Film " + i, Tmdb: (1000 + i).ToString())], "n" + i, Now).Encode(_sam), Now.AddMinutes(i));
 		}
 
 		Assert.Equal(SocialStore.MaxInbox, store.Inbox().Count);

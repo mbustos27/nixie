@@ -13,8 +13,8 @@ public sealed record Friend(string Name, byte[] PublicKey)
 	public const string Prefix = "NXF1-";
 	public const int MaxName = 32;
 
-	/// <summary>A short stable id from the key ("a3f9c2d41b07"), what packs and the store use.</summary>
-	public string Id => Convert.ToHexString(SHA256.HashData(PublicKey), 0, 6).ToLowerInvariant();
+	/// <summary>A stable id from the key (128 bits as 32 hex characters), what packs and the store use: it picks which key verifies a pack, so it is not short.</summary>
+	public string Id => Convert.ToHexString(SHA256.HashData(PublicKey), 0, 16).ToLowerInvariant();
 
 	public string ToCode()
 	{
@@ -66,11 +66,47 @@ public sealed record Friend(string Name, byte[] PublicKey)
 		return CleanName(name).Length == 0 || !SocialKeys.IsValidPublicKey(key) ? null : new Friend(CleanName(name), key);
 	}
 
-	/// <summary>A name with no control characters, trimmed and cut to <see cref="MaxName"/>.</summary>
-	public static string CleanName(string? name)
+	/// <summary>A name with no control or invisible formatting characters (bidi overrides, zero-width), trimmed and cut to <see cref="MaxName"/> whole characters.</summary>
+	public static string CleanName(string? name) => Cut(Strip(name), MaxName);
+
+	/// <summary>Text without control characters, format characters (U+202E and the other bidi marks, zero-width joiners and spaces, tags) and line or paragraph separators, trimmed.</summary>
+	public static string Strip(string? text)
 	{
-		var clean = new string((name ?? "").Where(c => !char.IsControl(c)).ToArray()).Trim();
-		return clean.Length > MaxName ? clean[..MaxName].TrimEnd() : clean;
+		var clean = new StringBuilder();
+		foreach (var rune in (text ?? "").EnumerateRunes())
+		{
+			if (!Rune.IsControl(rune) && Rune.GetUnicodeCategory(rune) is not (System.Globalization.UnicodeCategory.Format or System.Globalization.UnicodeCategory.LineSeparator
+				or System.Globalization.UnicodeCategory.ParagraphSeparator or System.Globalization.UnicodeCategory.OtherNotAssigned or System.Globalization.UnicodeCategory.PrivateUse))
+			{
+				clean.Append(rune.ToString());
+			}
+		}
+
+		return clean.ToString().Trim();
+	}
+
+	/// <summary>At most <paramref name="max"/> UTF-16 units, never inside a surrogate pair or a letter with its accents.</summary>
+	public static string Cut(string text, int max)
+	{
+		if (text.Length <= max)
+		{
+			return text;
+		}
+
+		var end = 0;
+		var elements = System.Globalization.StringInfo.GetTextElementEnumerator(text);
+		while (elements.MoveNext())
+		{
+			var next = elements.ElementIndex + ((string)elements.Current).Length;
+			if (next > max)
+			{
+				break;
+			}
+
+			end = next;
+		}
+
+		return text[..end].TrimEnd();
 	}
 }
 

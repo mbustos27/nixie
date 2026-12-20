@@ -241,4 +241,35 @@ public sealed class ExtraRowTests
 		Assert.Equal(shows.Id, Assert.Single(cards).Dto.Id);
 		Assert.Empty((await FluentFin.Core.ViewModels.HomeViewModel.ExtraCardsAsync(null, Library(shows), default)).Cards);
 	}
+
+	[Fact]
+	public void TvMaze_ABigSeasonNumberOrAWrongTyped_Field_DoesNotLoseTheList()
+	{
+		var json = """
+		[{"season":99999999999,"number":4,"airstamp":"2026-12-21T20:00:00+00:00","_embedded":{"show":{"name":"Big","externals":{"imdb":"tt5"}}}},
+		 {"season":1,"number":1,"airstamp":5,"_embedded":{"show":{"name":"Typed","externals":{"imdb":"tt6"}}}},
+		 {"season":1.5,"number":2,"airstamp":"2026-12-22T20:00:00+00:00","_embedded":{"show":{"name":"Frac","externals":{"imdb":"tt7"}}}}]
+		""";
+		var titles = ExtraParsers.TvMaze(json, new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero));
+		Assert.Equal(["Big", "Frac"], titles.Select(t => t.Title).OrderBy(x => x));
+		Assert.All(titles, t => Assert.DoesNotContain("E4", t.Detail)); // no code is made of a number that doesn't fit
+	}
+
+	[Fact]
+	public async Task AnAnswerWithNoLength_IsReadOnlyUpToTheCap_ThenRefusedInWords()
+	{
+		var saved = ExtraSources.MaxBytes;
+		ExtraSources.MaxBytes = 2048;
+		try
+		{
+			var fake = new Fake(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new MemoryStream(new byte[10_000])) });
+			var sources = new ExtraSources(() => new HttpClient(fake), _ => true, () => null, () => null, "1.19.0");
+			Assert.Null(await sources.LoadAsync(ExtraSource.TvMaze));
+			Assert.Contains("too big to read", sources.Problem[ExtraSource.TvMaze]);
+		}
+		finally
+		{
+			ExtraSources.MaxBytes = saved;
+		}
+	}
 }

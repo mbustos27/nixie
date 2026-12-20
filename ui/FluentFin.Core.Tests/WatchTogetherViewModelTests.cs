@@ -2,6 +2,7 @@ using FluentFin.Core.Social;
 
 namespace FluentFin.Core.Tests;
 
+[Collection("PortOpeningStatic")] // a created invite asks PortOpening.Current: not while another test has its own
 public sealed class WatchTogetherViewModelTests
 {
 	private static SocialStore Store() => new(Path.Combine(Path.GetTempPath(), $"wt-{Guid.NewGuid():N}.json"), b => b, b => b);
@@ -39,7 +40,7 @@ public sealed class WatchTogetherViewModelTests
 	[Fact]
 	public async Task APortInUse_IsSaid_AndNothingIsLeftRunning()
 	{
-		using var blocker = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Any, 0);
+		using var blocker = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
 		blocker.Start();
 		var port = ((System.Net.IPEndPoint)blocker.LocalEndpoint).Port;
 		using var session = new WatchTogetherSession(timer: false);

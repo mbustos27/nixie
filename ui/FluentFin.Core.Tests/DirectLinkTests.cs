@@ -4,6 +4,7 @@ using FluentFin.Core.Social;
 namespace FluentFin.Core.Tests;
 
 // Nixie 1.19 (social, Watch together): the invite code, the line protocol and a real host and guest over loopback
+[Collection("DirectLinkStatics")] // the link's time limits are shortened by the hostile tests: not while these run
 public sealed class DirectLinkTests
 {
 	private static readonly DateTimeOffset Now = new(2026, 12, 20, 20, 0, 0, TimeSpan.Zero);
@@ -46,7 +47,7 @@ public sealed class DirectLinkTests
 		Assert.Null(LinkWire.Read(null));
 		Assert.Null(LinkWire.Read("not json"));
 		Assert.Null(LinkWire.Read("{}"));
-		Assert.Null(LinkWire.Read("{\"t\":\"state\",\"pad\":\"" + new string('x', 600) + "\"}"));
+		Assert.Null(LinkWire.Read("{\"t\":\"state\",\"pad\":\"" + new string('x', 5000) + "\"}"));
 		var state = new LinkState(36_000_000_000, true, 1.0, "tmdb:603", 5);
 		var read = LinkWire.Read(LinkWire.State(state))!.Value;
 		Assert.Equal("state", read.Type);

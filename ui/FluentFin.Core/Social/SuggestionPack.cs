@@ -48,9 +48,12 @@ public sealed record SuggestionPack(
 
 	public static string? CleanNote(string? note)
 	{
-		var clean = new string((note ?? "").Where(c => !char.IsControl(c)).ToArray()).Trim();
-		return clean.Length == 0 ? null : clean.Length > MaxNote ? clean[..MaxNote].TrimEnd() : clean;
+		var clean = Friend.Cut(Friend.Strip(note), MaxNote);
+		return clean.Length == 0 ? null : clean;
 	}
+
+	/// <summary>An id as the sites make them: letters and digits, at most 20; anything else is no id.</summary>
+	internal static string? CleanId(string? id) => id is { Length: > 0 and <= 20 } && id.All(char.IsAsciiLetterOrDigit) ? id : null;
 
 	/// <summary>Signs and writes the pack. The sender's friend id is inside the signed body, so a copied pack can't be passed off as another person's.</summary>
 	public string Encode(SocialIdentity from)
@@ -117,8 +120,10 @@ public sealed record SuggestionPack(
 			return PackReadResult.Bad($"That suggestion isn't really from {friend.Name}.");
 		}
 
-		var titles = pack.Titles.Where(t => t is not null && t.HasId && !string.IsNullOrWhiteSpace(t.Name)).Take(MaxTitles)
-			.Select(t => t with { Name = Friend.CleanName(t.Name) }).ToList();
+		// a title is a movie or a show (anything else would match both of a library's tables), with ids that are ids, and a name that can be shown
+		var titles = pack.Titles.Where(t => t is { Kind: PackTitle.Movie or PackTitle.Show } && !string.IsNullOrWhiteSpace(t.Name)).Take(MaxTitles * 2)
+			.Select(t => t with { Name = Friend.CleanName(t.Name), Tmdb = CleanId(t.Tmdb), Imdb = CleanId(t.Imdb), Tvdb = CleanId(t.Tvdb), Year = t.Year is >= 1850 and <= 2200 ? t.Year : null })
+			.Where(t => t.HasId && t.Name.Length > 0).Take(MaxTitles).ToList();
 		return PackReadResult.Good(friend, pack with { Note = CleanNote(pack.Note), Titles = titles });
 	}
 }
@@ -126,6 +131,9 @@ public sealed record SuggestionPack(
 public sealed record PackReadResult(Friend? From, SuggestionPack? Pack, string? Error, string? UnknownFriendId)
 {
 	public bool IsOk => Pack is not null;
+
+	/// <summary>True when the inbox already had this pack (the same pack, or the same titles from the same friend): nothing was added.</summary>
+	public bool Duplicate { get; init; }
 
 	public static PackReadResult Good(Friend from, SuggestionPack pack) => new(from, pack, null, null);
 

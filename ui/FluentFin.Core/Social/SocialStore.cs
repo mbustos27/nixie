@@ -41,9 +41,17 @@ public sealed class SocialStore(string path, Func<byte[], byte[]> protect, Func<
 	private sealed record FriendRow(string Name, string Key);
 
 	private readonly Lock _lock = new();
-	private Data _data = Read(path);
+	private Data? _loaded;
+	private bool _fileWasDamaged;
+	private string? _identityNotice;
 
-	private static Data Read(string path)
+	private Data D => _loaded ??= Read();
+
+	/// <summary>
+	/// A file that can't be read is kept (copied beside itself as <c>.damaged-...</c>) and the store starts empty, instead of quietly
+	/// replacing it: the person's key is in it.
+	/// </summary>
+	private Data Read()
 	{
 		try
 		{
@@ -51,16 +59,51 @@ public sealed class SocialStore(string path, Func<byte[], byte[]> protect, Func<
 		}
 		catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
 		{
+			_fileWasDamaged = true;
+			KeepACopy();
 			return new Data();
+		}
+	}
+
+	private void KeepACopy()
+	{
+		try
+		{
+			File.Copy(path, $"{path}.damaged-{DateTime.UtcNow:yyyyMMddHHmmss}", true);
+		}
+		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+		{
+		}
+	}
+
+	/// <summary>True when the last write to the file failed (a full disk, a locked file): what was just done holds until Nixie closes, then it is gone.</summary>
+	public bool SaveFailed { get; private set; }
+
+	/// <summary>Said once: this PC's friend code is not the one it had (the key couldn't be read back: a damaged file, or Windows no longer opens it). Null otherwise.</summary>
+	public string? TakeIdentityNotice()
+	{
+		lock (_lock)
+		{
+			var notice = _identityNotice;
+			_identityNotice = null;
+			return notice;
 		}
 	}
 
 	private void Save()
 	{
-		Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-		var temp = path + ".tmp";
-		File.WriteAllText(temp, JsonSerializer.Serialize(_data));
-		File.Move(temp, path, true);
+		try
+		{
+			Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+			var temp = path + ".tmp";
+			File.WriteAllText(temp, JsonSerializer.Serialize(D));
+			File.Move(temp, path, true);
+			SaveFailed = false;
+		}
+		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+		{
+			SaveFailed = true;
+		}
 	}
 
 	/// <summary>This PC's person, made on first use with <paramref name="defaultName"/>.</summary>
@@ -68,15 +111,26 @@ public sealed class SocialStore(string path, Func<byte[], byte[]> protect, Func<
 	{
 		lock (_lock)
 		{
-			if (_data.MyKey is { } key && Base64Url.TryDecode(key) is { } raw && unprotect(raw) is { } plain
-				&& SocialIdentity.Load(plain, _data.MyName ?? defaultName) is { } mine)
+			if (D.MyKey is { } key && Base64Url.TryDecode(key) is { } raw && unprotect(raw) is { } plain
+				&& SocialIdentity.Load(plain, D.MyName ?? defaultName) is { } mine)
 			{
 				return mine;
 			}
 
+			// a key that was there but can't be read back is a lost friend code: the old file is kept, and the person is told once
+			if (D.MyKey is not null || _fileWasDamaged)
+			{
+				if (!_fileWasDamaged)
+				{
+					KeepACopy();
+				}
+
+				_identityNotice = "Your friend code changed. Send your friends the new one.";
+			}
+
 			var created = SocialIdentity.Create(defaultName);
-			_data.MyName = created.Name;
-			_data.MyKey = Base64Url.Encode(protect(created.ExportPrivate()));
+			D.MyName = created.Name;
+			D.MyKey = Base64Url.Encode(protect(created.ExportPrivate()));
 			Save();
 			return created;
 		}
@@ -93,7 +147,7 @@ public sealed class SocialStore(string path, Func<byte[], byte[]> protect, Func<
 
 		lock (_lock)
 		{
-			_data.MyName = clean;
+			D.MyName = clean;
 			Save();
 			return true;
 		}
@@ -103,7 +157,7 @@ public sealed class SocialStore(string path, Func<byte[], byte[]> protect, Func<
 	{
 		lock (_lock)
 		{
-			return [.. _data.Friends.Select(f => Friend.TryParse(f.Key)).OfType<Friend>()];
+			return [.. D.Friends.Select(f => Friend.TryParse(f.Key)).OfType<Friend>()];
 		}
 	}
 
@@ -118,13 +172,13 @@ public sealed class SocialStore(string path, Func<byte[], byte[]> protect, Func<
 
 		lock (_lock)
 		{
-			_data.Friends.RemoveAll(f => Friend.TryParse(f.Key)?.Id == friend.Id);
-			if (_data.Friends.Count >= MaxFriends)
+			D.Friends.RemoveAll(f => Friend.TryParse(f.Key)?.Id == friend.Id);
+			if (D.Friends.Count >= MaxFriends)
 			{
 				return false;
 			}
 
-			_data.Friends.Add(new FriendRow(friend.Name, friend.ToCode()));
+			D.Friends.Add(new FriendRow(friend.Name, friend.ToCode()));
 			Save();
 			return true;
 		}
@@ -135,8 +189,8 @@ public sealed class SocialStore(string path, Func<byte[], byte[]> protect, Func<
 	{
 		lock (_lock)
 		{
-			_data.Friends.RemoveAll(f => Friend.TryParse(f.Key)?.Id == friendId);
-			_data.Inbox.RemoveAll(i => i.FromId == friendId);
+			D.Friends.RemoveAll(f => Friend.TryParse(f.Key)?.Id == friendId);
+			D.Inbox.RemoveAll(i => i.FromId == friendId);
 			Save();
 		}
 	}
@@ -152,22 +206,29 @@ public sealed class SocialStore(string path, Func<byte[], byte[]> protect, Func<
 
 		lock (_lock)
 		{
-			if (!_data.Inbox.Any(i => i.PackId == result.Pack!.Id))
+			var content = ContentKey(result.Pack!);
+			if (D.Inbox.Any(i => i.FromId == result.From!.Id && (i.PackId == result.Pack!.Id || ContentKey(i.Pack) == content)))
 			{
-				_data.Inbox.Add(new InboxItem(result.Pack!.Id, result.From!.Id, now, result.Pack));
-				_data.Inbox = [.. _data.Inbox.OrderByDescending(i => i.ReceivedAt).Take(MaxInbox)];
-				Save();
+				return result with { Duplicate = true }; // the same pack again, or the same titles from the same friend: nothing is added
 			}
+
+			D.Inbox.Add(new InboxItem(result.Pack!.Id, result.From!.Id, now, result.Pack));
+			D.Inbox = [.. D.Inbox.OrderByDescending(i => i.ReceivedAt).Take(MaxInbox)];
+			Save();
 		}
 
 		return result;
 	}
 
+	/// <summary>What a pack holds, whatever its id or order: the same titles, so a repeat with a new id is still a repeat.</summary>
+	private static string ContentKey(SuggestionPack pack) =>
+		string.Join('|', pack.Titles.Select(t => $"{t.Kind}:{t.Tmdb}:{t.Imdb}:{t.Tvdb}").Order(StringComparer.Ordinal));
+
 	public IReadOnlyList<InboxItem> Inbox(bool includeDismissed = false)
 	{
 		lock (_lock)
 		{
-			return [.. _data.Inbox.Where(i => includeDismissed || !i.Dismissed).OrderByDescending(i => i.ReceivedAt)];
+			return [.. D.Inbox.Where(i => includeDismissed || !i.Dismissed).OrderByDescending(i => i.ReceivedAt)];
 		}
 	}
 
@@ -175,7 +236,7 @@ public sealed class SocialStore(string path, Func<byte[], byte[]> protect, Func<
 	{
 		lock (_lock)
 		{
-			return _data.Inbox.Count(i => !i.Seen && !i.Dismissed);
+			return D.Inbox.Count(i => !i.Seen && !i.Dismissed);
 		}
 	}
 
@@ -189,7 +250,7 @@ public sealed class SocialStore(string path, Func<byte[], byte[]> protect, Func<
 	{
 		lock (_lock)
 		{
-			_data.Inbox = [.. _data.Inbox.Select(i => where(i) ? change(i) : i)];
+			D.Inbox = [.. D.Inbox.Select(i => where(i) ? change(i) : i)];
 			Save();
 		}
 	}

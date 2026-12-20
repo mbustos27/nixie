@@ -109,7 +109,8 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 
 		try
 		{
-			_session.Host(address!, port, _store.Identity(FriendsViewModel.DefaultName).Name);
+			using var me = _store.Identity(FriendsViewModel.DefaultName);
+			_session.Host(address!, port, me.Name, signer: me); // signed with the friend key: a friend who added this person sees who made the invite
 		}
 		catch (SocketException)
 		{
@@ -154,7 +155,8 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 	private async Task Join()
 	{
 		Notice = "";
-		var error = await _session.JoinAsync(JoinText.Trim(), _store.Identity(FriendsViewModel.DefaultName).Name);
+		using var me = _store.Identity(FriendsViewModel.DefaultName);
+		var error = await _session.JoinAsync(JoinText.Trim(), me.Name, myFriends: _store.Friends());
 		Notice = error ?? "";
 		Refresh();
 	}

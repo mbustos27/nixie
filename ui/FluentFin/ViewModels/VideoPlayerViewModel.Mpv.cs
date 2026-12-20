@@ -32,6 +32,7 @@ public partial class VideoPlayerViewModel
 	private long _mpvGeneration;
 	private bool _mpvSawPlayback;
 	private bool _mpvLeaving;
+	private readonly object _leaveLock = new();
 	private string? _mpvLastEndReason;
 	private string? _mpvLastError;
 	private bool _mpvReachedPlay; // Nixie 1.9.1 (leftovers): a Playing or Paused state came: the "opening" state alone is not a playback
@@ -1077,26 +1078,36 @@ public partial class VideoPlayerViewModel
 	/// </summary>
 	private async Task<bool> OnNavigatedFromMpv(string reason = "the player page was left by a navigation")
 	{
+		return (await LeaveMpv(reason)).IsMpv;
+	}
+
+	/// <summary>The one leave: (is it mpv, was this call the one that left). Check-and-set under a lock: a SyncPlay Stop (a socket's thread) and a user's Back (the UI's) arriving together stop once.</summary>
+	private async Task<(bool IsMpv, bool First)> LeaveMpv(string reason)
+	{
 		if (!IsMpv)
 		{
-			return false;
+			return (false, false);
 		}
 
-		if (_mpvLeaving)
+		lock (_leaveLock) // Nixie 1.19 (social)
 		{
-			logger.LogInformation("Player page (generation {Generation}): {Reason}, but it was already left; nothing more to stop", _mpvGeneration, reason);
-			return true;
+			if (_mpvLeaving)
+			{
+				logger.LogInformation("Player page (generation {Generation}): {Reason}, but it was already left; nothing more to stop", _mpvGeneration, reason);
+				return (true, false);
+			}
+
+			_mpvLeaving = true;
 		}
 
 		logger.LogInformation("Player page (generation {Generation}): {Reason}", _mpvGeneration, reason);
-		_mpvLeaving = true;
 		StopWatch(); // Nixie 1.19 (social)
 		_mpvDisposables.Dispose();
 		_siloSaves.Cancel(); // 1.10 silo (B3): a save to Silo in flight goes no further
 		IsMpvVideoVisible = false;
 		IsMpvStarting = false;
 		await mpvPlayback.StopAsync(_mpvGeneration, reason);
-		return true;
+		return (true, true);
 	}
 
 	/// <summary>

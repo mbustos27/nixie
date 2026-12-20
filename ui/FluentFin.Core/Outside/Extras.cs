@@ -57,7 +57,7 @@ public static class ExtraParsers
 
 			foreach (var e in doc.RootElement.EnumerateArray())
 			{
-				if (!e.TryGetProperty("airstamp", out var stamp) || !DateTimeOffset.TryParse(stamp.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var at)
+				if (!e.TryGetProperty("airstamp", out var stamp) || stamp.ValueKind != JsonValueKind.String || !DateTimeOffset.TryParse(stamp.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var at)
 					|| at < now || at > now.AddDays(days) || !e.TryGetProperty("_embedded", out var emb) || !emb.TryGetProperty("show", out var show))
 				{
 					continue;
@@ -72,12 +72,12 @@ public static class ExtraParsers
 					continue;
 				}
 
-				var code = e.TryGetProperty("season", out var s) && s.ValueKind == JsonValueKind.Number && e.TryGetProperty("number", out var n) && n.ValueKind == JsonValueKind.Number
-					? $"S{s.GetInt32()} E{n.GetInt32()} · " : "";
+				var code = e.TryGetProperty("season", out var s) && s.TryGetInt32(out var season) && season is >= 0 and <= 999 && e.TryGetProperty("number", out var n) && n.TryGetInt32(out var number) && number is >= 0 and <= 9999
+					? $"S{season} E{number} · " : "";
 				result.Add((at, new ExtraTitle(name, new OutsideRef(Imdb: imdb, Tvdb: tvdb, Kind: IndexKind.Series), $"{code}{at.ToLocalTime():ddd h:mm tt}")));
 			}
 		}
-		catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+		catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException or OverflowException)
 		{
 			return [];
 		}
@@ -107,7 +107,7 @@ public static class ExtraParsers
 				}
 			}
 		}
-		catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+		catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException or OverflowException)
 		{
 			return [];
 		}
@@ -142,7 +142,7 @@ public static class ExtraParsers
 				result.Add(new ExtraTitle(title, new OutsideRef(Tmdb: tmdb, Imdb: imdb, Tvdb: show is not null || movie is null ? tvdb : null, Kind: show is not null ? IndexKind.Series : movie is not null ? IndexKind.Movie : null)));
 			}
 		}
-		catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+		catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException or OverflowException)
 		{
 			return [];
 		}
@@ -179,7 +179,7 @@ public static class ExtraParsers
 				}
 			}
 		}
-		catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+		catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException or OverflowException)
 		{
 			return [];
 		}
@@ -217,7 +217,8 @@ public sealed class ExtraSources(Func<HttpClient> http, Func<ExtraSource, bool> 
 	public const string AniListUrl = "https://graphql.anilist.co";
 	public const string AnimeIdsUrl = "https://raw.githubusercontent.com/Kometa-Team/Anime-IDs/master/anime_ids.json";
 	public const string MdbListBase = "https://api.mdblist.com/lists";
-	private const long MaxBytes = 64L * 1024 * 1024;
+	/// <summary>The most of an answer that is read (a test lowers it).</summary>
+	internal static long MaxBytes { get; set; } = 64L * 1024 * 1024;
 
 	private readonly TimeProvider _clock = clock ?? TimeProvider.System;
 	private readonly Dictionary<ExtraSource, ExtraList> _kept = [];
@@ -277,8 +278,9 @@ public sealed class ExtraSources(Func<HttpClient> http, Func<ExtraSource, bool> 
 			Problem[s] = ex.Message;
 			return _kept.GetValueOrDefault(s);
 		}
-		catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException)
+		catch (Exception ex) when (ex is not (ExtraRefused or OperationCanceledException and not TaskCanceledException))
 		{
+			// HttpRequestException, a timeout, a cut stream, an answer that parses to nothing we expected: the site "didn't answer"
 			if (cancel.IsCancellationRequested)
 			{
 				return null;
@@ -338,7 +340,21 @@ public sealed class ExtraSources(Func<HttpClient> http, Func<ExtraSource, bool> 
 			throw new ExtraRefused($"{Name(s)}'s answer was too big to read.");
 		}
 
-		return await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
+		// the cap holds with no Content-Length too (a chunked answer): read at most MaxBytes + 1, and refuse when it goes past
+		await using var body = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
+		using var memory = new MemoryStream();
+		var buffer = new byte[81920];
+		int read;
+		while ((read = await body.ReadAsync(buffer, timeout.Token).ConfigureAwait(false)) > 0)
+		{
+			memory.Write(buffer, 0, read);
+			if (memory.Length > MaxBytes)
+			{
+				throw new ExtraRefused($"{Name(s)}'s answer was too big to read.");
+			}
+		}
+
+		return System.Text.Encoding.UTF8.GetString(memory.GetBuffer(), 0, (int)memory.Length);
 	}
 
 	private sealed class ExtraRefused(string message) : Exception(message);

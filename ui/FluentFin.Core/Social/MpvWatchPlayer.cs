@@ -9,6 +9,8 @@ public sealed class MpvWatchPlayer(MpvControlsViewModel controls, Func<string?> 
 
 	public bool Paused => controls.IsPaused;
 
+	public double Speed => controls.Speed;
+
 	public string? TitleKey => titleKey();
 
 	public Task SeekAsync(TimeSpan position) => controls.SeekTo(position.Ticks);

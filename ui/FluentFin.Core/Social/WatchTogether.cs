@@ -9,6 +9,9 @@ public interface IWatchPlayer
 
 	bool Paused { get; }
 
+	/// <summary>The speed the player plays at when the party touches nothing (the user's own choice): put back when the party ends.</summary>
+	double Speed { get; }
+
 	/// <summary>The title by the ids every server shares ("tmdb:603,imdb:tt0133093"), null when nothing is playing or it has none.</summary>
 	string? TitleKey { get; }
 
@@ -46,6 +49,10 @@ public sealed class WatchTogetherSession : IDisposable
 	private DateTimeOffset _lastPing;
 	private int _pings;
 	private int _applying;
+	private DateTimeOffset _inviteExpires;
+	private bool _nudged;
+	private double _speedBefore = 1.0;
+	private string? _hostLabel;
 
 	public WatchTogetherSession(TimeProvider? time = null, bool timer = true)
 	{
@@ -63,6 +70,9 @@ public sealed class WatchTogetherSession : IDisposable
 
 	public event Action? Changed;
 
+	/// <summary>The one friend is in: the invite is spent and the port is shut. The app closes the router mapping now (a second friend needs a new invite).</summary>
+	public event Action? InviteSpent;
+
 	/// <summary>Who and where Nixie is signed in as (server and user), set by the app. A party ends when it changes: a server or user switch, a sign-out.</summary>
 	public Func<string?>? Identity { get; set; }
 
@@ -76,6 +86,11 @@ public sealed class WatchTogetherSession : IDisposable
 		get => _player;
 		set
 		{
+			if (!ReferenceEquals(_player, value))
+			{
+				RestoreSpeed(_player); // the page that had it goes: its speed goes back to what the user chose
+			}
+
 			_player = value;
 			_lastSent = null;
 			_sync = new WatchSync();
@@ -86,33 +101,84 @@ public sealed class WatchTogetherSession : IDisposable
 		}
 	}
 
-	/// <summary>Starts hosting. Returns the invite to copy. <paramref name="bind"/> is loopback in tests; the app listens on every address so a VPN or a forwarded port reaches it.</summary>
-	public string Host(string address, int port, string myName, IPAddress? bind = null)
+	/// <summary>
+	/// Starts hosting. Returns the invite to copy (signed with <paramref name="signer"/>'s friend key when given). <paramref name="bind"/> is loopback in
+	/// tests; the app listens on the address the host typed when it is one of this PC's own (a LAN, VPN or Tailscale address), and on every address only
+	/// when it is not (a forwarded port's public address, a name).
+	/// </summary>
+	public string Host(string address, int port, string myName, IPAddress? bind = null, SocialIdentity? signer = null)
 	{
 		Leave(null);
 		var invite = WatchInvite.Create(address, port, myName, _time.GetUtcNow());
-		var host = new DirectLinkHost(invite, myName, bind, _time);
+		var host = new DirectLinkHost(invite, myName, bind ?? BindFor(address), _time);
 		host.Start();
 		invite = invite with { Port = host.Port };
+		if (signer is not null)
+		{
+			invite = invite.Signed(signer);
+		}
+
 		_host = host;
-		host.GuestState += _ => { }; // the guest follows; its own state is not used (the host leads)
+		_inviteExpires = invite.ExpiresAt;
+		host.Closed += () =>
+		{
+			if (ReferenceEquals(_host, host))
+			{
+				Leave("The watch party ended: your friend's connection closed.");
+			}
+		};
 		Role = WatchRole.Host;
 		_startedAs = Identity?.Invoke();
 		InviteCode = invite.ToCode();
 		Say("Waiting for a friend to join…");
 		_ = Task.Run(async () =>
 		{
-			if (await host.AcceptAsync(CancellationToken.None).ConfigureAwait(false) && ReferenceEquals(_host, host))
+			try
 			{
-				Say($"{(string.IsNullOrEmpty(host.GuestName) ? "A friend" : host.GuestName)} is watching with you.");
+				if (await host.AcceptAsync(CancellationToken.None).ConfigureAwait(false) && ReferenceEquals(_host, host))
+				{
+					Say($"{(string.IsNullOrEmpty(host.GuestName) ? "A friend" : host.GuestName)} is watching with you.");
+					InviteSpent?.Invoke();
+				}
+			}
+			catch (Exception)
+			{
+				if (ReferenceEquals(_host, host))
+				{
+					Leave("The watch party ended: the link failed.");
+				}
 			}
 		});
 		StartTimer();
 		return InviteCode;
 	}
 
+	/// <summary>The address to listen on: the one typed when it is this PC's own, else every address (null).</summary>
+	internal static IPAddress? BindFor(string address)
+	{
+		if (!IPAddress.TryParse(address, out var ip))
+		{
+			return null;
+		}
+
+		if (IPAddress.IsLoopback(ip))
+		{
+			return ip;
+		}
+
+		try
+		{
+			return System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
+				.SelectMany(n => n.GetIPProperties().UnicastAddresses).Any(a => a.Address.Equals(ip)) ? ip : null;
+		}
+		catch (System.Net.NetworkInformation.NetworkInformationException)
+		{
+			return null;
+		}
+	}
+
 	/// <summary>Joins a party from a pasted invite. Null when joined, else why not.</summary>
-	public async Task<string?> JoinAsync(string? inviteCode, string myName, CancellationToken cancel = default, string? hostOverride = null)
+	public async Task<string?> JoinAsync(string? inviteCode, string myName, CancellationToken cancel = default, string? hostOverride = null, IEnumerable<Friend>? myFriends = null)
 	{
 		var invite = WatchInvite.TryParse(inviteCode);
 		if (invite is null)
@@ -130,6 +196,15 @@ public sealed class WatchTogetherSession : IDisposable
 		}
 
 		_guest = guest;
+		// who made the invite: a friend I added whose key signed it, else nobody I know (the name inside an invite is only what its maker typed)
+		_hostLabel = invite.TrustedBy(myFriends ?? []) is { } known ? known.Name : null;
+		guest.Closed += () =>
+		{
+			if (ReferenceEquals(_guest, guest))
+			{
+				Leave("The watch party ended: the host's connection closed.");
+			}
+		};
 		guest.Pinged += _clock.Add;
 		guest.HostState += s =>
 		{
@@ -137,26 +212,43 @@ public sealed class WatchTogetherSession : IDisposable
 		};
 		Role = WatchRole.Guest;
 		_startedAs = Identity?.Invoke();
-		Say($"Joined {(string.IsNullOrEmpty(guest.HostName) ? "the" : guest.HostName + "'s")} watch party. Waiting for them to play.");
+		Say(JoinedLine());
 		await guest.PingAsync(_time).ConfigureAwait(false);
 		_lastPing = _time.GetUtcNow();
 		StartTimer();
 		return null;
 	}
 
+	private string JoinedLine() => _hostLabel is { Length: > 0 } who
+		? $"Joined {who}'s watch party. Waiting for them to play."
+		: "Joined a watch party from an unknown host. Waiting for them to play.";
+
 	private void StartTimer()
 	{
 		if (_timer)
 		{
-			_ticker = new Timer(_ => Tick(), null, TimeSpan.FromMilliseconds(500), TimeSpan.FromMilliseconds(500));
+			// nothing may escape a timer's thread: an unhandled exception there ends the whole app
+			_ticker = new Timer(_ =>
+			{
+				try
+				{
+					Tick();
+				}
+				catch (Exception)
+				{
+					// Tick ends the party itself; this is the last net
+				}
+			}, null, TimeSpan.FromMilliseconds(500), TimeSpan.FromMilliseconds(500));
 		}
 	}
 
 	/// <summary>Ends the party, whatever the reason (a button, Esc, leaving the page, a server switch, standby). Safe to call any time, any number of times.</summary>
 	public void Leave(string? why)
 	{
+		IWatchPlayer? toRestore = null;
 		lock (_lock)
 		{
+			toRestore = _player;
 			_ticker?.Dispose();
 			_ticker = null;
 			_host?.Dispose();
@@ -175,7 +267,32 @@ public sealed class WatchTogetherSession : IDisposable
 			Status = why ?? "You left the watch party.";
 		}
 
+		RestoreSpeed(toRestore);
+
 		Changed?.Invoke();
+	}
+
+	/// <summary>The friend's speed nudges are the party's, not the user's: when it is over (or the player goes) the speed is what the user had.</summary>
+	private void RestoreSpeed(IWatchPlayer? player)
+	{
+		if (!_nudged || player is null)
+		{
+			return;
+		}
+
+		_nudged = false;
+		var speed = _speedBefore;
+		_ = Task.Run(async () =>
+		{
+			try
+			{
+				await player.SetSpeedAsync(speed).ConfigureAwait(false);
+			}
+			catch (Exception)
+			{
+				// the player is already gone
+			}
+		});
 	}
 
 	private void Say(string text)
@@ -196,9 +313,14 @@ public sealed class WatchTogetherSession : IDisposable
 		{
 			TickAsync().GetAwaiter().GetResult();
 		}
-		catch (Exception ex) when (ex is IOException or System.Net.Sockets.SocketException or ObjectDisposedException or InvalidOperationException)
+		catch (Exception ex) when (ex is IOException or System.Net.Sockets.SocketException or ObjectDisposedException or OperationCanceledException)
 		{
 			Leave("The watch party ended: the connection dropped.");
+		}
+		catch (Exception)
+		{
+			// whatever the other side sent or the player did: this party ends, the app goes on (nothing may escape a timer's thread)
+			Leave("The watch party ended: something went wrong.");
 		}
 		finally
 		{
@@ -216,6 +338,12 @@ public sealed class WatchTogetherSession : IDisposable
 
 		var player = _player;
 		var now = _time.GetUtcNow();
+		if (Role == WatchRole.Host && _host is { GuestName: null } && now >= _inviteExpires)
+		{
+			Leave("The invite ran out. Make a new one.");
+			return;
+		}
+
 		if (Role == WatchRole.Host && _host is { } host && player is not null && host.GuestName is not null)
 		{
 			var state = new LinkState(player.Position.Ticks, player.Paused, 1.0, player.TitleKey, now.UtcTicks);
@@ -243,14 +371,14 @@ public sealed class WatchTogetherSession : IDisposable
 			}
 			else if (_lastHost is null)
 			{
-				Say($"Joined {(string.IsNullOrEmpty(guest.HostName) ? "the" : guest.HostName + "'s")} watch party. Waiting for them to play.");
+				Say(JoinedLine());
 			}
 		}
 	}
 
 	private async Task FollowAsync(LinkState host, IWatchPlayer player, DateTimeOffset now)
 	{
-		var who = _guest?.HostName is { Length: > 0 } n ? n : "The host";
+		var who = _hostLabel is { Length: > 0 } n ? n : "The host";
 		if (!SameTitle(host.TitleId, player.TitleKey))
 		{
 			Say(host.TitleId is null ? $"{who} isn't playing anything yet." : $"{who} is watching something else. Open the same title and press play.");
@@ -282,6 +410,12 @@ public sealed class WatchTogetherSession : IDisposable
 				await player.SeekAsync(action.Position ?? player.Position).ConfigureAwait(false);
 				break;
 			case SyncKind.Nudge:
+				if (!_nudged)
+				{
+					_nudged = true;
+					_speedBefore = player.Speed;
+				}
+
 				await player.SetSpeedAsync(action.Speed).ConfigureAwait(false);
 				break;
 		}

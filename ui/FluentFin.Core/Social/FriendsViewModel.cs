@@ -85,6 +85,10 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 		MyName = me.Name;
 		MyCode = me.Me.ToCode();
 		Reload();
+		if (store.TakeIdentityNotice() is { } changed)
+		{
+			Notice = changed; // said once: the key couldn't be read back, so friends who hold the old code need the new one
+		}
 	}
 
 	private void Reload()
@@ -151,7 +155,7 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 			}
 			else
 			{
-				Notice = $"Added {friend.Name}.";
+				Notice = store.SaveFailed ? $"Added {friend.Name}, but Nixie couldn't save it on this PC. It will be gone when Nixie closes." : $"Added {friend.Name}.";
 			}
 
 			Reload();
@@ -159,7 +163,10 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 		}
 
 		var result = store.Receive(trimmed, _time.GetUtcNow());
-		Notice = result.IsOk ? $"Got {result.Pack!.Titles.Count} {(result.Pack.Titles.Count == 1 ? "title" : "titles")} from {result.From!.Name}." : result.Error ?? "That isn't a Nixie code.";
+		Notice = !result.IsOk ? result.Error ?? "That isn't a Nixie code."
+			: result.Duplicate ? $"Already had these from {result.From!.Name}."
+			: store.SaveFailed ? $"Got {result.Pack!.Titles.Count} from {result.From!.Name}, but Nixie couldn't save it on this PC."
+			: $"Got {result.Pack!.Titles.Count} {(result.Pack.Titles.Count == 1 ? "title" : "titles")} from {result.From!.Name}.";
 		Reload();
 	}
 

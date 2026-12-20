@@ -104,6 +104,7 @@ public partial class App : Application
 				opening.CloseInBackground();
 			}
 		};
+		party.InviteSpent += opening.CloseInBackground; // the one friend is in: the listener is shut, so the router's door is too
 		AppDomain.CurrentDomain.ProcessExit += (_, _) => opening.Close();
 		Microsoft.Win32.SystemEvents.PowerModeChanged += (_, e) =>
 		{

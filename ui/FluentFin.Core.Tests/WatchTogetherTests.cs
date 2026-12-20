@@ -4,6 +4,7 @@ using FluentFin.Core.Social;
 namespace FluentFin.Core.Tests;
 
 // Nixie 1.19 (social, Watch together): a host and a friend, each with a fake player, over a real loopback link
+[Collection("DirectLinkStatics")] // the link's time limits are shortened by the hostile tests: not while these run
 public sealed class WatchTogetherTests
 {
 	private sealed class FakePlayer(string? title = "tmdb:603,imdb:tt0133093") : IWatchPlayer
@@ -162,6 +163,7 @@ public sealed class SyncPlayRunnerTests
 		public List<string> Log { get; } = [];
 		public TimeSpan Position => TimeSpan.Zero;
 		public bool Paused => false;
+		public double Speed => 1;
 		public string? TitleKey => null;
 		public Task SeekAsync(TimeSpan p) { Log.Add($"seek {p.TotalSeconds:0}"); return Task.CompletedTask; }
 		public Task SetPausedAsync(bool p) { Log.Add(p ? "pause" : "play"); return Task.CompletedTask; }

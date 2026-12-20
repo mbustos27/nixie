@@ -3,6 +3,14 @@ namespace FluentFin.Core.Social;
 /// <summary>One ping answer: when we sent it and got the reply (our clock), and what the other side's clock said in between (theirs).</summary>
 public readonly record struct PingSample(TimeSpan Sent, TimeSpan Received, TimeSpan Remote)
 {
+	/// <summary>The longest round trip worth believing; a reply that took longer (or a made-up one) says nothing about the clock.</summary>
+	public static readonly TimeSpan MaxRoundTrip = TimeSpan.FromMinutes(1);
+
+	/// <summary>Every reading is a time the clock can hold (0 to <see cref="DateTime.MaxValue"/>): ticks from a stranger are checked before any sum is made of them.</summary>
+	public bool IsSane => Ok(Sent) && Ok(Received) && Ok(Remote) && Received >= Sent && Received - Sent <= MaxRoundTrip;
+
+	private static bool Ok(TimeSpan t) => t.Ticks is >= 0 and <= LinkWire.MaxClockTicks;
+
 	public TimeSpan RoundTrip => Received - Sent;
 
 	/// <summary>Their clock minus ours, assuming the reply took half the round trip.</summary>
@@ -17,7 +25,7 @@ public sealed class ClockOffset
 
 	public void Add(PingSample sample)
 	{
-		if (sample.RoundTrip < TimeSpan.Zero)
+		if (!sample.IsSane)
 		{
 			return;
 		}
@@ -65,7 +73,12 @@ public sealed class WatchSync
 
 	/// <summary>Where the host is now (their position plus the time since, at their speed), in the host's clock.</summary>
 	public static TimeSpan HostPositionAt(HostState host, TimeSpan hostNow) =>
-		host.Paused ? host.Position : host.Position + (hostNow - host.At) * host.Speed;
+		host.Paused ? host.Position : host.Position + Clamp(hostNow - host.At) * (double.IsFinite(host.Speed) ? Math.Clamp(host.Speed, 0.25, 4) : 1.0);
+
+	/// <summary>A state older (or newer) than ten minutes is not a state to extrapolate from; the clamp also keeps the sum from overflowing on a made-up time.</summary>
+	private static TimeSpan Clamp(TimeSpan elapsed) => elapsed < -Stale ? -Stale : elapsed > Stale ? Stale : elapsed;
+
+	private static readonly TimeSpan Stale = TimeSpan.FromMinutes(10);
 
 	/// <summary>"Play at T": how long to wait on our own clock before starting, never negative.</summary>
 	public static TimeSpan WaitUntilStart(TimeSpan startAtHostClock, ClockOffset clock, TimeSpan localNow) =>
