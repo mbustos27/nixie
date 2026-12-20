@@ -7,7 +7,7 @@ namespace FluentFin.Core.Tests;
 [Collection("DirectLinkStatics")] // the link's time limits are shortened by the hostile tests: not while these run
 public sealed class DirectLinkTests
 {
-	private static readonly DateTimeOffset Now = new(2026, 12, 20, 20, 0, 0, TimeSpan.Zero);
+	private static readonly DateTimeOffset Now = DateTimeOffset.UtcNow; // was a fixed 2026-12-20 20:00 UTC: the tests that join with the real clock failed once real time passed the invite's 30 minutes (12:30 PM PST that day)
 
 	[Fact]
 	public void Invite_RoundTrips_AndCarriesOnlyAddressSecretExpiryAndName()

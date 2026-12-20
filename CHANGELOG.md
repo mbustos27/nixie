@@ -26,7 +26,7 @@ their own.
 - **Fixed:** Watch together's screen could end the party the moment a friend joined while it was open (drawn from the
   wrong thread).
 
-**Checked before release:** Core tests CORE passed; UI tests UIT passed; the release package's own checks (installer and
+**Checked before release:** Core tests 9,493 passed (30 skipped: the opt-in live ones; two tests that pinned a clock to 12:00 PM today were fixed in the test only); UI tests 2,644 passed (10 skipped); the release package's own checks (installer and
 zip) pass; the basics gate (sign-in, servers, menus, rows, player controls, playback, settings) passes in Classic; the
 direct link's gate check passes in Classic and Editorial; Play, Watch together and Esc together on the player page pass
 in four themes. **Not checked:** a real punch between two real routers (fakes and loopback only; some home networks and
