@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.17.0 - 2026-12-20
+
+A memory limit you can set, and a smaller video buffer.
+
+- **Memory limit.** Settings has a new **Memory limit** card. Pick how much memory Nixie may use and it gives back what
+  it no longer needs once it goes over. **No limit** never trims anything.
+- **Video buffer.** A new **Video buffer** card in Settings: **Standard** keeps up to 150 MB of video ahead of you (about
+  20 seconds of a 4K video) and about 10 seconds behind, so a short jump back needs no new download; **Small** keeps up
+  to 75 MB ahead and may pause more often on a slow link. The choice applies to the next video you play.
+- **Live TV and streams without a known bitrate keep a safe minimum buffer**, whatever the limit.
+- **Fixed:** a test could crash the test program on teardown (a stand-in waited on something already released).
+
+**Checked before release:** Core tests 9,046 passed (29 skipped, the opt-in live ones); UI tests 2,621 passed (10
+skipped); backend suite: only the 8 known environmental failures; the Memory limit and Video buffer harness rows pass in
+all four themes. **Not checked:** real 4K, Dolby Vision or a real network (one synthetic 4K file was measured); memory
+of the mpv player itself (the limiter counts Nixie's own process); a PC that decodes in software and cannot reach a
+512 MB limit; 150% display scaling (the harness runs at 100%).
+
 ## 1.15.1
 
 A fix release: Home reads cleaner, Nixie idles on far less memory, and the next episode follows on.
