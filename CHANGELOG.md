@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.18.0 - 2026-12-20
+
+A mini player, and chapters you can see and jump to.
+
+- **Mini player.** Press **P**, or choose **Mini player** beside Full screen, and the video becomes a small window in the
+  bottom-right corner that stays on top of your other apps. Drag it by its top edge; it keeps its 16:9 shape when you
+  resize it. Its bar has play and pause, a seek bar, **Back to full** and **Close and go back**. Esc, the gamepad's B, P,
+  F or **Back to full** bring the big window back exactly as it was. Shift+P is still Previous.
+- **Chapter marks on the seek bar in Drive-in.** Each chapter is a small bulb on the neon tube and lights once you pass it.
+- **A chapter list in Editorial.** While the video is paused, a column lists the chapters: the current one is lit; click
+  one or press Enter to jump there. Space plays and hides the column. With 24 chapters, Tab reaches the last one.
+- **Chapters from Silo** show the same way.
+- **Fixed:** a paused seek now moves the bar at once.
+
+**Checked before release:** Core tests 9,126 passed, UI tests 2,478 passed (both before the 1.17 limiter joined them);
+off-screen harness: the mini player, 35 checks in each of the four themes (keyboard first, mouse first, Esc and F and P in
+the mini window, Close), the chapter column (Editorial) and the chapter bulbs (Drive-in), and Silo chapters on a fake
+Silo server, all pass. **Not checked:** 150% display scaling (unit tests at 1.5 and 2 only); high-contrast chapter bulbs
+on screen; waking from standby; a real display change while the mini player is open; Silo chapters on a real Silo server
+(the test movie there has none); the mini bar is the same in all four themes, not styled per theme; double-click does not
+leave the mini player.
+
 ## 1.17.0 - 2026-12-20
 
 A memory limit you can set, and a smaller video buffer.
