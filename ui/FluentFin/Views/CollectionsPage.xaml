@@ -202,15 +202,23 @@
                 AutomationProperties.LocalizedLandmarkType="Tonight's pick"
                 Background="{ThemeResource GlassInsetFillBrush}"
                 CornerRadius="{StaticResource GlassCardCornerRadius}"
-                Visibility="{x:Bind local:CollectionsPage.ShownIf(ViewModel.Pick), Mode=OneWay}">
+                Visibility="{x:Bind local:CollectionsPage.ShownIf(ViewModel.ShowsPickSpace), Mode=OneWay}">
+                <!--  1.16.1: the first read is still choosing: the panel holds its space (nothing the user sees moves when the pick comes)  -->
+                <TextBlock
+                    Margin="24"
+                    VerticalAlignment="Center"
+                    Foreground="{ThemeResource GlassTextSecondaryBrush}"
+                    Text="Choosing tonight's pick..."
+                    Visibility="{x:Bind local:CollectionsPage.ShownUnless(ViewModel.HasPick), Mode=OneWay}" />
                 <lc:LoadingImage
                     AutomationProperties.AccessibilityView="Raw"
                     Glyph=""
                     Opacity="0.45"
+                    Visibility="{x:Bind local:CollectionsPage.ShownIf(ViewModel.HasPick), Mode=OneWay}"
                     Source="{x:Bind local:CollectionsPage.Backdrop(ViewModel.Pick.Full), Mode=OneWay}"
                     Stretch="UniformToFill" />
                 <!--  the words stay legible over any picture  -->
-                <Rectangle>
+                <Rectangle Visibility="{x:Bind local:CollectionsPage.ShownIf(ViewModel.HasPick), Mode=OneWay}">
                     <Rectangle.Fill>
                         <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
                             <GradientStop Offset="0" Color="#E60E0C12" />
@@ -219,7 +227,11 @@
                         </LinearGradientBrush>
                     </Rectangle.Fill>
                 </Rectangle>
-                <Grid Margin="24" ColumnSpacing="24" RequestedTheme="Dark">
+                <Grid
+                    Margin="24"
+                    ColumnSpacing="24"
+                    RequestedTheme="Dark"
+                    Visibility="{x:Bind local:CollectionsPage.ShownIf(ViewModel.Pick), Mode=OneWay}">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="148" />
                         <ColumnDefinition Width="*" />

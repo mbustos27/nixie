@@ -80,6 +80,19 @@ $t116T0 = Get-Date
 Open-Nav 'Collections'
 $t116Title = Wait-Ui -Id 'TitleText' -Name 'Collections' -OffscreenToo -Seconds 30
 $t116TitleMs = [int]((Get-Date) - $t116T0).TotalMilliseconds
+# ---- 0. the first read (1.16.1: the heading cut): while the first read still chooses the pick, the heading is whole under the top bar;
+# sampled every 150 ms from the title's arrival to the pick's. (The collections' own tiles not moving is checks\4-collections1161.ps1's)
+$t116Bk0 = Find-Ui -Name 'Back' -Type 'Button'
+$t116Bar0 = if ($t116Bk0) { $rb0 = [OffscreenUi]::RectOf($t116Bk0); $rb0.Y + $rb0.Height } else { 0 }
+$t116HeadMin = [double]::MaxValue; $t116Samples = 0; $t116Cut = @()
+$t116End = (Get-Date).AddSeconds(90)
+while ((Get-Date) -lt $t116End) {
+    if (T116-Button 'Play ') { break }
+    $h0 = Find-Ui -Id 'TitleText' -Name 'Collections' -OffscreenToo
+    if ($h0) { $hr0 = [OffscreenUi]::RectOf($h0); $t116Samples++; if ($hr0.Y -lt $t116HeadMin) { $t116HeadMin = $hr0.Y }; if ($hr0.Y -lt $t116Bar0) { $t116Cut += "y $($hr0.Y) under the bar's bottom $t116Bar0" } }
+    Start-Sleep -Milliseconds 150
+}
+T116-Check 'first read: the "Collections" heading is never cut under the top bar while the pick is still being chosen' ($t116Samples -gt 0 -and $t116Cut.Count -eq 0) "$t116Samples samples; top bar's bottom $t116Bar0; lowest heading y $t116HeadMin; $($t116Cut | Select-Object -First 2)"
 $t116Name = Wait-Until { $n = T116-PlayName; if ($n -match '^Play \S') { $n } } -Seconds 90 -PollMs 100
 $t116Play = [bool]$t116Name
 $t116PickMs = [int]((Get-Date) - $t116T0).TotalMilliseconds

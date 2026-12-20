@@ -763,6 +763,7 @@ public partial class CollectionsViewModel(IJellyfinClient jellyfinClient, Global
 		(_saved, _favorites) = mine.Result;
 		IsReadingIndex = current is null;
 		_firstVisit = current is null;
+		PickPending = current is null && !Place.SeeAll && Place.Section == CollectionsSection.All; // 1.16.1
 		ReadingText = ReadingStart;
 		// a newer one that came in meanwhile; or, opened again during a first read, its titles so far
 		var latest = index.Current ?? current ?? index.ReadingSoFar;
@@ -845,6 +846,7 @@ public partial class CollectionsViewModel(IJellyfinClient jellyfinClient, Global
 			}
 
 			IsReadingIndex = false;
+			PickPending = false; // 1.16.1: the read is over (its pick, if any, is shown): no space kept for one
 			if (read is null && _latest is { Reading: not null } && index.Current is null)
 			{
 				// BH-171-m1: it stopped part way: the rows made of its pages so far stay, said to be what they are

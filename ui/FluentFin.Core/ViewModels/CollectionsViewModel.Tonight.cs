@@ -69,6 +69,27 @@ public partial class CollectionsViewModel
 	[ObservableProperty]
 	public partial TonightPickViewModel? Pick { get; private set; }
 
+	/// <summary>
+	/// 1.16.1: a first read of the libraries is running and Tonight's pick is still to come (it waits for the whole index, seconds
+	/// after the server's collections): its panel's space is kept, so the collections the user sees don't move when it arrives.
+	/// </summary>
+	[ObservableProperty]
+	public partial bool PickPending { get; internal set; }
+
+	/// <summary>The pick's panel is in the page: the pick, or its kept space.</summary>
+	public bool ShowsPickSpace => Pick is not null || (PickPending && !Place.SeeAll && Place.Section == CollectionsSection.All);
+
+	/// <summary>There is a pick to show (not only its kept space).</summary>
+	public bool HasPick => Pick is not null;
+
+	partial void OnPickChanged(TonightPickViewModel? value)
+	{
+		OnPropertyChanged(nameof(ShowsPickSpace));
+		OnPropertyChanged(nameof(HasPick));
+	}
+
+	partial void OnPickPendingChanged(bool value) => OnPropertyChanged(nameof(ShowsPickSpace));
+
 	public ObservableCollection<CollectionsTitleRow> TitleRows { get; } = [];
 
 	private Tonight _tonight = Tonight.None;
@@ -132,6 +153,10 @@ public partial class CollectionsViewModel
 		}
 
 		PickLoaded = ShowPick();
+		if (made is not null || Place.SeeAll)
+		{
+			PickPending = false; // after the pick is set: the panel's space is never let go in between
+		}
 	}
 
 	/// <summary>Tests: the pick's full item read (done when none was asked).</summary>

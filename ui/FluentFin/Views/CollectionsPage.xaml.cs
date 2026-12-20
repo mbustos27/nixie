@@ -37,11 +37,14 @@ public sealed partial class CollectionsPage : Page
 		{
 			ViewModel.PropertyChanged -= OnViewModelChanged;
 			ViewModel.PropertyChanged += OnViewModelChanged;
+			ViewModel.TitleRows.CollectionChanged -= OnTitleRowsChanged;
+			ViewModel.TitleRows.CollectionChanged += OnTitleRowsChanged;
 			ShowReadingLine();
 		};
 		Unloaded += (_, _) =>
 		{
 			ViewModel.PropertyChanged -= OnViewModelChanged;
+			ViewModel.TitleRows.CollectionChanged -= OnTitleRowsChanged;
 		};
 		ShowReadingLine();
 		// 1.9 (the review of the ui stream): the page ignores the wheel (its XAML): a wheel no row took scrolls it here
@@ -414,7 +417,7 @@ public sealed partial class CollectionsPage : Page
 
 		// 1.16: the pick came after the page's arrival focus took the section's first tile (the pick waits for a whole index, a first
 		// read's pages are later than the tiles): while the user has not moved, the keyboard goes to Play, as when it was there first
-		if (e.PropertyName is nameof(CollectionsViewModel.Pick) && ViewModel.Pick is not null && _returnTo is null && _focused && IsLoaded)
+		if (e.PropertyName is nameof(CollectionsViewModel.Pick) && ViewModel.Pick is not null && _returnTo is null && _focused && IsLoaded && PageScroller.VerticalOffset <= 0.5)
 		{
 			UiDispatch.Enqueue(DispatcherQueue, "the Collections page's arrival focus on Tonight's pick", () =>
 			{
@@ -423,6 +426,57 @@ public sealed partial class CollectionsPage : Page
 					ArrivalFocus.TryTake(this, "Tonight's pick", FocusPick);
 				}
 			});
+		}
+
+		// 1.16.1: the read ended with no pick (all watched, or it stopped): the first tile takes the keyboard it waited for
+		if (e.PropertyName is nameof(CollectionsViewModel.PickPending) && !ViewModel.PickPending && ViewModel.Pick is null && _returnTo is null && _focused && IsLoaded)
+		{
+			UiDispatch.Enqueue(DispatcherQueue, "the Collections page's arrival focus, no pick", () =>
+			{
+				ArrivalFocus.TryTake(this, "the section's first tile", FocusSection);
+			});
+		}
+	}
+
+	// 1.16.1 (review m4): Tonight's rows come above the collections, seconds after them. A page the user has scrolled keeps what they
+	// look at: the collections' top is noted when the rows come (before their layout) and, for the next two seconds of layout passes,
+	// the page is scrolled by whatever the collections moved
+	private double? _rowsTop;
+	private long _rowsTopUntil;
+
+	private double RowsTopNow() => RowsView.TransformToVisual(PageContent).TransformPoint(new Windows.Foundation.Point(0, 0)).Y;
+
+	private void OnTitleRowsChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+	{
+		if (PageScroller.VerticalOffset <= 0.5 || RowsView.ActualHeight <= 0)
+		{
+			return;
+		}
+
+		if (_rowsTop is null)
+		{
+			LayoutUpdated += KeepRowsWhereTheyWere;
+		}
+
+		_rowsTop = RowsTopNow();
+		_rowsTopUntil = Environment.TickCount64 + 2000;
+	}
+
+	private void KeepRowsWhereTheyWere(object? sender, object e)
+	{
+		if (_rowsTop is not { } before || Environment.TickCount64 > _rowsTopUntil || !IsLoaded)
+		{
+			LayoutUpdated -= KeepRowsWhereTheyWere;
+			_rowsTop = null;
+			return;
+		}
+
+		var now = RowsTopNow();
+		_rowsTop = now;
+		if (Math.Abs(now - before) > 0.5 && PageScroller.VerticalOffset > 0.5)
+		{
+			PageScroller.ScrollTo(PageScroller.HorizontalOffset, PageScroller.VerticalOffset + (now - before), new ScrollingScrollOptions(ScrollingAnimationMode.Disabled));
+			_rowsTop = RowsTopNow();
 		}
 	}
 
@@ -509,6 +563,13 @@ public sealed partial class CollectionsPage : Page
 		if (ViewModel.Place.Section == CollectionsSection.All && ViewModel.Pick is not null)
 		{
 			return FocusPick();
+		}
+
+		// 1.16.1: the first read is still choosing Tonight's pick: no tile takes the keyboard yet (focusing one scrolled the page
+		// about 50 px, the "Collections" heading under the top bar); the pick's arrival takes it, or the end of the read (OnViewModelChanged)
+		if (ViewModel.Place.Section == CollectionsSection.All && ViewModel.PickPending)
+		{
+			return false;
 		}
 
 		if (ViewModel.FocusRow is not { } row || RowsView.ContainerFromItem(row) is not FrameworkElement container)

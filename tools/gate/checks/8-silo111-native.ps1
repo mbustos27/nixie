@@ -1443,9 +1443,13 @@ switch ($sxCase) {
         $sxWant = @($sxServer) + @($sxOwn)
         Open-Nav 'Collections'
         [void](Wait-Ui -Id 'TitleText' -Name 'Collections' -OffscreenToo -Seconds 20)
-        [void][OffscreenUi]::ScrollPage($script:hwnd, $script:ui.Id, 0)
         $sxRow = "The server's collections"
         $sxNeed = [Math]::Min(4, $sxWant.Count)
+        # 1.16: the page opens on Tonight's pick and its rows, so the server's collections lie a screen or more down: scroll to them
+        foreach ($sxPct in 0, 25, 50, 75, 100) {
+            [void][OffscreenUi]::ScrollPage($script:hwnd, $script:ui.Id, $sxPct); Start-Sleep -Milliseconds 700
+            if (@(Sx-RowTileNames $sxRow).Count -ge $sxNeed) { break }
+        }
         $sxShown = @(Wait-Until { $sxT = @(Sx-RowTileNames $sxRow); if ($sxT.Count -ge $sxNeed) { $sxT } } -Seconds 30 -PollMs 300)
         $sxExpect = @($sxWant | Select-Object -First $sxShown.Count)
         S111-Check $sxCase "Collections' row '$sxRow' shows Silo's collections in Silo's own order (the server's in its owner's order, then the profile's)" `

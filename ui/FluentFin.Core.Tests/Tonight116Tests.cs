@@ -139,4 +139,36 @@ public class Tonight116Tests
 		Assert.Equal(made.Picks[1].Title.Id, second);
 		Assert.Equal(made.Picks[2].Title.Id, vm.Pick!.Dto.Id);
 	}
+
+	[Fact]
+	public void TheFirstRead_KeepsThePicksSpace_UntilThePickComes_NeverLetGoInBetween()
+	{
+		var vm = new CollectionsViewModel(new Mock<IJellyfinClient>().Object, null!, null!, null!);
+		var seen = new List<bool>();
+		vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(CollectionsViewModel.ShowsPickSpace)) { seen.Add(vm.ShowsPickSpace); } };
+
+		vm.PickPending = true;
+		Assert.True(vm.ShowsPickSpace);
+		Assert.False(vm.HasPick);
+
+		vm.ShowTonight(Tonight.Make(Index(), Now));
+
+		Assert.True(vm.HasPick);
+		Assert.False(vm.PickPending);
+		Assert.True(vm.ShowsPickSpace);
+		Assert.DoesNotContain(false, seen);
+	}
+
+	[Fact]
+	public void TheFirstRead_WithNoPick_LetsTheSpaceGoWhenItEnds()
+	{
+		var vm = new CollectionsViewModel(new Mock<IJellyfinClient>().Object, null!, null!, null!);
+		vm.PickPending = true;
+
+		vm.ShowTonight(Tonight.None);
+
+		Assert.False(vm.HasPick);
+		Assert.False(vm.PickPending);
+		Assert.False(vm.ShowsPickSpace);
+	}
 }
