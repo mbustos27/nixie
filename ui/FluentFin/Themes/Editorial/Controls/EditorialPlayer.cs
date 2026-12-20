@@ -240,7 +240,7 @@ public static class EditorialPlayer
 					var lit = i == current;
 					var button = (Button)_list.Children[i];
 					((TextBlock)((Grid)button.Content).Children[1]).FontWeight = lit ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
-					button.Background = lit ? new SolidColorBrush(Color.FromArgb(0x40, 0xF7, 0xAA, 0x9C)) : new SolidColorBrush(Color.FromArgb(0, 0, 0, 0));
+					button.Background = lit ? LitRow() : new SolidColorBrush(Color.FromArgb(0, 0, 0, 0));
 					AutomationProperties.SetName(button, chapters[i].SpokenName.Replace(", playing now", "") + (lit ? ", playing now" : ""));
 				}
 			}
@@ -249,6 +249,13 @@ public static class EditorialPlayer
 			{
 				_root.Visibility = Visibility.Visible;
 			}
+		}
+
+		/// <summary>The chapter playing: the kicker's color (it follows the accent) at a quarter strength.</summary>
+		private static SolidColorBrush LitRow()
+		{
+			var kicker = Application.Current.Resources["EditorialKickerBrush"] is SolidColorBrush b ? b.Color : Color.FromArgb(255, 255, 255, 255);
+			return new SolidColorBrush(Color.FromArgb(0x40, kicker.R, kicker.G, kicker.B));
 		}
 
 		private Button Row(PlayerChapter chapter, int index, int count)
