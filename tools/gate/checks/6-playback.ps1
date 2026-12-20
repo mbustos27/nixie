@@ -76,6 +76,9 @@ G4-Part 'playpause' {
     [void](KM-Click 'PlayPauseButton')
     $on = Wait-Until { if (-not (G4P-Paused) -and (G4P-PlayName) -eq 'Pause') { $true } } -Seconds 4 -PollMs 150
     G4-Check 'Play/Pause clicked' 'plays' ([bool]$on) (G4P-Desc)
+    # KM-Click waits 450 ms and the poll returns at once: without this the second click came 450 to 500 ms after the first, the edge of the system's double-click time
+    # (500 ms), and the 1.12.5 guard (one play or pause for a double click) sometimes, by a few ms, took it for a double click's second half
+    Start-Sleep -Milliseconds 400
     [void](KM-Click 'PlayPauseButton')
     $off = Wait-Until { if ((G4P-Paused) -and (G4P-PlayName) -eq 'Play') { $true } } -Seconds 4 -PollMs 150
     G4-Check 'Play/Pause clicked again' 'pauses' ([bool]$off) (G4P-Desc)
