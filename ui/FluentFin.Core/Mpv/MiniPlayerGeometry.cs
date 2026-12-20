@@ -1,13 +1,5 @@
 namespace FluentFin.Core.Mpv;
 
-/// <summary>A rectangle in physical pixels.</summary>
-public readonly record struct PixelRect(int X, int Y, int Width, int Height)
-{
-	public int Right => X + Width;
-
-	public int Bottom => Y + Height;
-}
-
 /// <summary>Which edge or corner of the mini player the user drags (WM_SIZING's wParam).</summary>
 public enum SizingEdge
 {

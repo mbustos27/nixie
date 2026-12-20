@@ -1,3 +1,4 @@
+using FluentFin.Core;
 using FluentFin.Core.Mpv;
 
 namespace FluentFin.Core.Tests;
@@ -20,7 +21,7 @@ public sealed class MiniPlayerTests
 	{
 		var tiny = new PixelRect(0, 0, 500, 300);
 		Assert.Equal(320, MiniPlayerGeometry.StartWidth(tiny, 1.0));
-		Assert.Equal(1280, MiniPlayerGeometry.MaxWidth(Work2K, 1.0));
+		Assert.Equal(1237, MiniPlayerGeometry.MaxWidth(Work2K, 1.0)); // half the height (696) at 16:9 is the tighter limit on a wide monitor
 		Assert.True(MiniPlayerGeometry.MaxWidth(Work1080, 1.0) <= Work1080.Width / 2);
 	}
 
