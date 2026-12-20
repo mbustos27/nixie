@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.19.0 - 2026-12-20
+
+Friends and Watch together (beta).
+
+- **Friends.** A new **Friends** page (from the account menu) holds your friend code, your name and a box that takes a
+  friend's code or a suggestion. A film's or show's menu has **Suggest to a friend**: it copies a signed pack that names
+  the title by its public ids, so it works on any server. Suggestions you get show on Home as **Suggested by friends**
+  (only titles this library holds), and each has Find in library and Dismiss, with Undo. Nothing is sent by Nixie: you
+  paste the code or pack to your friend yourself.
+- **Watch together (beta).** Press **W**, or use the player's More menu, a title's menu or the Friends page. Start one
+  and send an invite, or paste an invite and join. Everyone's video stays in step: pause, play, seek and a small speed
+  nudge. On Jellyfin it can use the server's SyncPlay groups, now also with the mpv player. Leave, switching server or
+  user, standby and closing Nixie end it; Esc and Close leave a running party alone. The invite is signed, works once,
+  runs out after 30 minutes, and the port it opens closes as soon as your friend is in. It is not encrypted; see
+  `docs\WATCH-TOGETHER.md` for what it protects and what it does not. Opening a port on your router is off by default.
+- **Optional extras, off by default:** TVmaze, AniList and MDBList each add a row to Home. Each says in Settings that
+  it contacts that site from this PC.
+- **Journal.** Rows read "S2 E4" like the rest of the app, show only the time, and have **Undo** after a delete. Each
+  row's options button names its row and is at least 40 by 40, and the Series page's rating is easier to hit.
+
+**Checked before release:** Core tests 9,191 passed; UI tests 2,464 passed (both before 1.17 and 1.18 joined them);
+backend: only the 8 known environmental failures; bridge smoke 75 checks, 0 failed; the 25 Friends and Watch together
+harness checks pass in all four themes, and Watch together and the Friends page were looked at on screen in Classic,
+Cinematic, Drive-in and Editorial. **Not checked:** a second person's computer (one friend on the same PC only); the
+router port against a real router; Jellyfin SyncPlay with two different users (with two sessions of one user, only the
+first to be ready got Pause and Unpause: unexplained); Silo's direct link on a real Silo server; the extras on their live
+sites (fakes only); the Watch together window drawn over a running mpv player in a real session; Watch together when
+the player controls are set to mpv's own (commands are not applied there); real copy and paste on the clipboard;
+150% display scaling; Narrator on the new pages.
+
 ## 1.18.0 - 2026-12-20
 
 A mini player, and chapters you can see and jump to.
