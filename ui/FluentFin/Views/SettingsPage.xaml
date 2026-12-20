@@ -933,6 +933,16 @@
                         </ctk:SettingsExpander.Items>
                     </ctk:SettingsExpander>
                 </StackPanel>
+                <!--  Nixie 1.17 (memory limiter): the memory limit (Controls\MemoryLimitSettingsPanel)  -->
+                <StackPanel Spacing="4">
+                    <TextBlock
+                        Margin="1,28,0,6"
+                        AutomationProperties.HeadingLevel="Level2"
+                        Style="{StaticResource BodyStrongTextBlockStyle}"
+                        Text="Memory" />
+                    <controls:MemoryLimitSettingsPanel x:Name="MemoryLimitGroup" />
+                </StackPanel>
+                <!--  end memory limiter  -->
                 <!--  1.5 updater: Settings > Updates (Controls\UpdateSettingsPanel.xaml): the check, every step of an update, Install when I close Nixie  -->
                 <controls:UpdateSettingsPanel x:Name="UpdatesGroup" />
                 <!--  end 1.5 updater  -->

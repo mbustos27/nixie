@@ -3412,6 +3412,7 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
                 log.debug("could not apply the aspect override",
                           exc_info=True)
         self._apply_render_presets()
+        self._apply_memory_cap(video)  # Nixie 1.17 (memory limiter)
         # How long mpv holds a still. BEFORE play(), not after the load
         # succeeds: this is what mpv reports as the file's `duration`, so
         # the duration wait below and the HUD's scrub bar both depend on it
@@ -4049,6 +4050,38 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
                 self._apply_render_preset(key)
             except Exception:
                 log.debug("could not apply the %s setting", key, exc_info=True)
+
+    def _apply_memory_cap(self, video):
+        """Nixie 1.17 (memory limiter): the demuxer cache capped and scaled
+        to the memory budget the UI set (`memory_budget`), per item. A backend
+        the UI has not configured, and the user's own ``network_buffer``
+        preset (Large, Huge: written just before by
+        ``_apply_render_presets``, which also puts mpv's own sizes back when
+        the preset goes), are left alone: nothing is written and nothing is
+        restored here. Each value is read back; a write mpv did not take is
+        logged as a warning (the cap would silently never apply)."""
+        from . import memory_budget
+
+        if not memory_budget.BUDGET.configured:
+            return
+        if getattr(settings, "network_buffer", "default") != "default":
+            return
+        try:
+            bitrate = (getattr(video, "media_source", None) or {}).get("Bitrate")
+            props = memory_budget.cache_props(
+                memory_budget.BUDGET.mb, bitrate, memory_budget.BUDGET.cache_mb)
+            for prop, value in props.items():
+                name = prop.replace("-", "_")
+                setattr(self._player, name, value)
+                if getattr(self._player, name) != value:
+                    log.warning("[memory] mpv did not take %s=%d (reads %r)",
+                                prop, value, getattr(self._player, name))
+            log.info("[memory] demuxer cache %d MB ahead, %d MB behind",
+                     props["demuxer-max-bytes"] >> 20,
+                     props["demuxer-max-back-bytes"] >> 20)
+        except Exception:
+            log.warning("could not apply the memory budget to mpv's cache",
+                        exc_info=True)
 
     def _apply_interpolation(self):
         """Motion interpolation, by its own name. See

@@ -65,6 +65,8 @@ public static class Bridge
 		/// <summary>1.6: the Playback stats, read only while the panel is open (<see cref="BridgeStats"/>; docs/BRIDGE.md §4).</summary>
 		public const string GetStats = "get_stats";
 		// end 1.6 player
+		/// <summary>Nixie 1.17 (memory limiter): the memory budget in MB, or null for none, before every play (docs/BRIDGE.md §4).</summary>
+		public const string SetMemoryBudget = "set_memory_budget";
 		// 1.11 silo
 		/// <summary>1.11 (silo, S0): the answer to a <see cref="Events.ServerCall"/> (<see cref="BridgeCommands.ServerResult"/>; docs/BRIDGE.md §7).</summary>
 		public const string ServerResult = "server_result";

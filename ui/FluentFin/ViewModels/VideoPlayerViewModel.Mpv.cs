@@ -333,6 +333,8 @@ public partial class VideoPlayerViewModel
 			request = request with { SubtitleMode = SubtitleModeName() }; // 1.12.3 play
 			// 1.6 player: Settings' default quality at home and away goes before the play (set_quality_defaults)
 			mpvPlayback.QualityDefaults = Core.Settings.PlayerQualitySettings.DefaultsCommand(settings);
+			// Nixie 1.17 (memory limiter): Settings' memory limit and video buffer, as a budget and a cache ceiling the backend scales mpv's cache to
+			mpvPlayback.MemoryBudgetCommand = Core.MemoryBudget.Command(Core.MemoryBudget.Current(settings.MemoryLimit), Core.MemoryBudget.CacheMb(settings.PlayerCache));
 			// 1.6 skip: SkipOptions() (the skip rules' settings with the intro ones)
 			if (await mpvPlayback.PlayAsync(generation, identity, request, IsFullScreen?.Invoke() ?? false, onStep: OnStep, controls: ControlsCommand(), skipOptions: SkipOptions(), autoPlay: PlaysNextItem()))
 			{

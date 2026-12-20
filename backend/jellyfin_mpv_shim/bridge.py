@@ -47,6 +47,7 @@ from . import bridge_state
 from . import intro_sources
 from . import bridge_skip, skip_rules, skip_snap  # 1.6 skip
 from . import quality  # 1.6 player
+from . import memory_budget  # Nixie 1.17 (memory limiter)
 from . import bridge_silo  # 1.11 silo (S6)
 from . import cancelled_start  # 1.12.3 logs
 from . import track_choices  # 1.12.3 play
@@ -4087,6 +4088,16 @@ class Bridge:
         quality.DEFAULTS.update(defaults["home"], defaults["away"])
         return {}
 
+    def cmd_set_memory_budget(self, args):
+        """Nixie 1.17 (memory limiter): the memory the user lets Nixie use
+        (BRIDGE.md section 4), held for every later item; the demuxer cache
+        is scaled to it when an item starts (`memory_budget.cache_props`)."""
+        try:
+            memory_budget.BUDGET.set(*memory_budget.validate(args))
+        except ValueError as exc:
+            raise BridgeError(BAD_ARGS, str(exc))
+        return {}
+
     def cmd_get_stats(self, args):
         """1.6 player: the Playback stats (BRIDGE.md section 4): read from
         mpv now, and only when asked. Takes no lock: a quality restart may
@@ -4267,6 +4278,7 @@ class Bridge:
         "set_quality_defaults": cmd_set_quality_defaults,
         "get_stats": cmd_get_stats,
         # end 1.6 player
+        "set_memory_budget": cmd_set_memory_budget,
     }
 
     # -- the monitor -------------------------------------------------------

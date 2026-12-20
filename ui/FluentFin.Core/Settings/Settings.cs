@@ -76,6 +76,12 @@ public interface ISettings
 	/// <summary>devlogs: see <see cref="SettingKeys.DetailedLogs"/>.</summary>
 	bool DetailedLogs { get; set; }
 
+	/// <summary>Nixie 1.17 (memory limiter): see <see cref="SettingKeys.MemoryLimit"/>.</summary>
+	string MemoryLimit { get; set; }
+
+	/// <summary>Nixie 1.17 (memory limiter): see <see cref="SettingKeys.PlayerCache"/>.</summary>
+	string PlayerCache { get; set; }
+
 	// 1.6 player
 	/// <summary>1.6: see <see cref="SettingKeys.QualityAtHome"/>.</summary>
 	Mpv.QualityChoice QualityAtHome { get; set; }
@@ -179,6 +185,18 @@ public partial class Settings(ILocalSettingsService localSettingsService, MediaP
 	{
 		get => Mpv.QualityChoice.FromSetting(localSettingsService.ReadSetting(SettingKeys.QualityAway));
 		set => localSettingsService.SaveSetting(SettingKeys.QualityAway, (value ?? Mpv.QualityChoice.Auto).ToSetting());
+	}
+
+	public string MemoryLimit
+	{
+		get => localSettingsService.ReadSetting(SettingKeys.MemoryLimit) ?? MemoryBudget.Auto;
+		set => localSettingsService.SaveSetting(SettingKeys.MemoryLimit, value);
+	}
+
+	public string PlayerCache
+	{
+		get => localSettingsService.ReadSetting(SettingKeys.PlayerCache) ?? MemoryBudget.CacheStandard;
+		set => localSettingsService.SaveSetting(SettingKeys.PlayerCache, value);
 	}
 
 	public bool ShowPlaybackStatsButton
