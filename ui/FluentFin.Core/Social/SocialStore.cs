@@ -66,6 +66,23 @@ public sealed class SocialStore(string path, Func<byte[], byte[]> protect, Func<
 		}
 	}
 
+	/// <summary>Renames this PC's person (the friend code changes with it; the key, and so the id, stays). Empty names are refused.</summary>
+	public bool SetMyName(string? name)
+	{
+		var clean = Friend.CleanName(name);
+		if (clean.Length == 0)
+		{
+			return false;
+		}
+
+		lock (_lock)
+		{
+			_data.MyName = clean;
+			Save();
+			return true;
+		}
+	}
+
 	public IReadOnlyList<Friend> Friends()
 	{
 		lock (_lock)

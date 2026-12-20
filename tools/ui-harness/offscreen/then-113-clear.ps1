@@ -137,8 +137,16 @@ Check "clear ($c113Tag): the account menu's Journal opens the page headed Journa
 Start-Sleep -Milliseconds 800
 $c113Diary = Find-Ui -Name 'Diary' -Contains -OffscreenToo
 Check "clear ($c113Tag): no Diary anywhere on it" (-not $c113Diary) $(if ($c113Diary) { "'$($c113Diary.Current.Name)' ($($c113Diary.Current.ControlType.ProgrammaticName), id '$($c113Diary.Current.AutomationId)', $($c113Diary.Current.ClassName))" })
-# Nixie 1.19 (social, D4 and D5): a row writes its episode as the app does ("S2 E4", never the export's "S02 E04"), and its time line
-# holds no date (the day block beside it has the day). Vacuous with no entries on the page (it says so).
-$c119Padded = Find-Ui -Name ' S0' -Type 'ListItem' -Contains -OffscreenToo
-Check "social ($c113Tag): no zero-padded S02 E04 code on the Journal page" (-not ($c119Padded -and $c119Padded.Current.Name -match ' S0\d E\d\d')) $(if ($c119Padded) { "'$($c119Padded.Current.Name)'" })
+# Nixie 1.19 (social, D4, D5, D2): the fake's played episodes make the Journal's rows once it syncs (the Sync button; the fake keeps a
+# played history). A row writes its episode as the app does ("Show S2 E4", never the export's "S02 E04"), and its options button
+# names its row. Not vacuous: the check fails when no row ever appears.
+$c119Sync = Find-Ui -Name 'Sync with' -Type 'Button' -Contains
+if ($c119Sync) { try { $c119Sync.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() } catch { } }
+$c119Row = Wait-Ui -Name ' E' -Type 'ListItem' -Contains -OffscreenToo -Seconds 30
+Check "social ($c113Tag): the Journal shows rows after a sync" ([bool]$c119Row) 'no ListItem with an episode code appeared in 30 s'
+if ($c119Row) {
+    Check "social ($c113Tag): a row says S2 E4, never S02 E04" ($c119Row.Current.Name -match ' S\d{1,2} E\d{1,3}' -and $c119Row.Current.Name -notmatch ' S0\d E\d\d') "'$($c119Row.Current.Name)'"
+    $c119Opt = Find-Ui -Name 'Entry options for' -Type 'Button' -Contains -OffscreenToo
+    Check "social ($c113Tag): a row's options button names its row" ([bool]$c119Opt -and $c119Opt.Current.Name -match 'Entry options for .+ S\d') $(if ($c119Opt) { "'$($c119Opt.Current.Name)'" } else { 'no such button' })
+}
 Shot "$c113Tag-journal-1920"

@@ -25,5 +25,8 @@ public sealed class TargetSizeTests
 		// HalfStarRating gives each star a cell 1.25 times its size
 		Assert.True(JournalRatingPanel.StarSize * 1.25 >= WcagMinimum, $"a star's cell is {JournalRatingPanel.StarSize * 1.25} px wide");
 		Assert.True(JournalRatingPanel.TargetHeight >= WcagMinimum, $"the stars are {JournalRatingPanel.TargetHeight} px high");
+		// 1.19: 40 px to hit, and the row's layout keeps its old 24 (the overhang is taken back from each side)
+		Assert.Equal(40, JournalRatingPanel.TargetHeight);
+		Assert.Equal(24, JournalRatingPanel.TargetHeight - 2 * JournalRatingPanel.OverhangEachSide);
 	}
 }

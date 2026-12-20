@@ -21,14 +21,17 @@ public sealed partial class JournalRatingPanel : UserControl
 	/// </summary>
 	public const double StarSize = 20;
 
-	/// <summary>1.2.0: the stars' target height (WCAG 2.5.8: at least 24 px; the stars alone were 18 high).</summary>
-	public const double TargetHeight = 24;
+	/// <summary>1.2.0: the stars' target height (WCAG 2.5.8: at least 24 px; the stars alone were 18 high). 1.19: 40, the app's usual target.</summary>
+	public const double TargetHeight = 40;
+
+	/// <summary>1.19: the hit area is taller than the row it sits in: this much is taken back from each side's layout, so the pill keeps its look (<see cref="TargetHeight"/> less this twice is the old 24).</summary>
+	public const double OverhangEachSide = 8;
 
 	public static readonly DependencyProperty ItemProperty =
 		DependencyProperty.Register(nameof(Item), typeof(object), typeof(JournalRatingPanel), new PropertyMetadata(null, (d, _) => ((JournalRatingPanel)d).Load()));
 
 	private readonly JournalRatingViewModel? _viewModel;
-	private readonly HalfStarRating _stars = new() { StarSize = JournalRatingPanel.StarSize, MinHeight = JournalRatingPanel.TargetHeight, VerticalAlignment = VerticalAlignment.Center };
+	private readonly HalfStarRating _stars = new() { StarSize = JournalRatingPanel.StarSize, MinHeight = JournalRatingPanel.TargetHeight, Margin = new Thickness(0, -JournalRatingPanel.OverhangEachSide, 0, -JournalRatingPanel.OverhangEachSide), VerticalAlignment = VerticalAlignment.Center };
 
 	public JournalRatingPanel()
 	{
