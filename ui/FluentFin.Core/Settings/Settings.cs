@@ -24,6 +24,9 @@ public interface ISettings
 	/// <summary>fluentfin-mpv: see <see cref="SettingKeys.LookUpIntrosOnline"/>.</summary>
 	bool LookUpIntrosOnline { get; set; }
 
+	/// <summary>Nixie 1.19: see <see cref="SettingKeys.OpenRouterPort"/>.</summary>
+	bool OpenRouterPort { get; set; }
+
 	/// <summary>Nixie 1.15: see <see cref="SettingKeys.AskStillWatching"/>.</summary>
 	bool AskStillWatching { get; set; }
 
@@ -207,6 +210,12 @@ public partial class Settings(ILocalSettingsService localSettingsService, MediaP
 	{
 		get => localSettingsService.ReadSetting(SettingKeys.LookUpIntrosOnline);
 		set => localSettingsService.SaveSetting(SettingKeys.LookUpIntrosOnline, value);
+	}
+
+	public bool OpenRouterPort
+	{
+		get => localSettingsService.ReadSetting(SettingKeys.OpenRouterPort);
+		set => localSettingsService.SaveSetting(SettingKeys.OpenRouterPort, value);
 	}
 
 	public bool LearnIntros

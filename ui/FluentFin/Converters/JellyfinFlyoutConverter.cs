@@ -185,6 +185,7 @@ public partial class JellyfinFlyoutConverter : IValueConverter
 		ItemMenuCommand.OpenDetails => new FontIcon { Glyph = "" }, // 1.12.2 (F1): Segoe's "Info"
 		ItemMenuCommand.RemoveFromHistory => new FontIcon { Glyph = "" }, // 1.13 (silo2, #14): Segoe's "History"
 		ItemMenuCommand.SuggestToFriend => new FontIcon { Glyph = "\uE72D" }, // 1.19 (social): Segoe's "Share"
+		ItemMenuCommand.WatchTogether => new FontIcon { Glyph = "\uE716" }, // 1.19 (social): Segoe's "Group"
 		_ => new FontIcon { Glyph = "" },
 	};
 
@@ -217,6 +218,10 @@ public partial class JellyfinFlyoutConverter : IValueConverter
 			data.SetText(text);
 			Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
 		}));
+
+	// 1.19 (social, Watch together, Beta): the invite screen (the party takes the title the player has)
+	private static readonly AsyncRelayCommand<BaseItemDto> s_watchTogether =
+		new(_ => Core.Social.WatchTogetherViewModel.ShowScreen?.Invoke() ?? Task.CompletedTask);
 
 	private static readonly AsyncRelayCommand<BaseItemDto> s_removeFromHistory =
 		new(dto => dto is null ? Task.CompletedTask : Core.ViewModels.WatchHistoryGrid.Of(dto)?.RemoveAsync(dto) ?? Task.CompletedTask,
@@ -266,6 +271,7 @@ public partial class JellyfinFlyoutConverter : IValueConverter
 			ItemMenuCommand.OpenDetails => (App.Commands.DisplayDtoCommand, dto), // 1.12.2 (F1)
 			ItemMenuCommand.RemoveFromHistory => (s_removeFromHistory, dto), // 1.13 (silo2, #14)
 			ItemMenuCommand.SuggestToFriend => (s_suggestToFriend, dto), // 1.19 (social)
+			ItemMenuCommand.WatchTogether => (s_watchTogether, dto), // 1.19 (social)
 			_ => (null, null),
 		};
 		var (action, parameter) = target;

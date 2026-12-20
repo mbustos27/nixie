@@ -44,6 +44,8 @@ public enum MpvControlsAction
 	// 1.6 player
 	/// <summary>1.6: I, the Playback stats panel open or closed (mpv's own stats key).</summary>
 	TogglePlaybackStats,
+	/// <summary>Nixie 1.19 (social): W, the Watch together screen.</summary>
+	WatchTogether,
 	// end 1.6 player
 }
 
@@ -321,6 +323,19 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		TickStill(now); // Nixie 1.15 (still)
 		TickStats(); // 1.6 player: the open Playback stats panel asks about once a second
 	}
+
+	// Nixie 1.19 (social, Watch together): what a watch party needs of the player (Social/MpvWatchPlayer)
+	public long PositionNowTicks => CurrentPosition(_now());
+
+	/// <summary>An exact pause or play for the party (a no-op when it is already so).</summary>
+	public Task SetPausedForWatch(bool paused) => paused == IsPaused ? Task.CompletedTask : SetPaused(paused, PlayPauseSource.Remote);
+
+	/// <summary>A nudge's speed: sent as it is (0.5 to 2), the speed menu's steps and its shown value untouched.</summary>
+	public Task SetSpeedForWatch(double speed) => _send(Bridge.Commands.SetSpeed, new System.Text.Json.Nodes.JsonObject { ["speed"] = Math.Round(Math.Clamp(speed, 0.5, 2.0), 3) });
+	// end 1.19
+
+	/// <summary>The watch party's line (who is in, how far apart), in the toast's place for a few seconds.</summary>
+	public void ShowWatchLine(string text) => ShowToast(text, TimeSpan.FromSeconds(4));
 
 	/// <summary>Where playback is now: the last report, moved on by the time since while playing, or a seek not yet reported.</summary>
 	private long CurrentPosition(DateTimeOffset now)
@@ -2242,6 +2257,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 			case >= MpvControlsAction.Percent0 and <= MpvControlsAction.Percent9: return SeekToPercent(PercentOf(action));
 			case MpvControlsAction.MarkSkipPart: OpenSkipSheet(); return Task.CompletedTask; // 1.6 skip
 			case MpvControlsAction.TogglePlaybackStats: ToggleStats(); return Task.CompletedTask; // 1.6 player
+			case MpvControlsAction.WatchTogether: return Social.WatchTogetherViewModel.ShowScreen?.Invoke() ?? Task.CompletedTask; // 1.19 (social)
 			default: return Task.CompletedTask;
 		}
 	}
@@ -2257,7 +2273,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		/// <summary>1.2.0: Backspace, Z, X, and the "[" and "]" keys (VK_OEM_4, VK_OEM_6 on a US layout): mpv's own keys for them.</summary>
 		public const int Back = 0x08, X = 0x58, Z = 0x5A, OpenBracket = 0xDB, CloseBracket = 0xDD;
 		/// <summary>1.6 player: I, the Playback stats (mpv's own stats key).</summary>
-		public const int I = 0x49;
+		public const int I = 0x49, W = 0x57;
 		/// <summary>Nixie 1.12.3: a gamepad's shoulders and triggers (WinUI hands them on as themselves).</summary>
 		public const int GamepadRightShoulder = 0xC7, GamepadLeftShoulder = 0xC8, GamepadLeftTrigger = 0xC9, GamepadRightTrigger = 0xCA;
 	}
@@ -2308,6 +2324,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 			Keys.Z when !control && !shift => MpvControlsAction.SubtitleEarlier,
 			Keys.X when !control && !shift => MpvControlsAction.SubtitleLater,
 			Keys.I when !control && !shift => MpvControlsAction.TogglePlaybackStats, // 1.6 player
+			Keys.W when !control && !shift => MpvControlsAction.WatchTogether, // 1.19 (social)
 			// Nixie 1.12.3 (the window hunt's W-M3): the D-pad moves on the bars now (PlayerKeyRouter.BarPad), so a gamepad seeks with
 			// its shoulders (10 s, as J and L) and changes the volume with its triggers
 			Keys.GamepadLeftShoulder when !control && !shift => MpvControlsAction.SeekBackLong,

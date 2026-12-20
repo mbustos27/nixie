@@ -15,6 +15,14 @@
                     TextWrapping="Wrap" />
             </StackPanel>
 
+            <!--  Nixie 1.19 (Watch together, Beta): the invite screen; a party also starts from a film's menu and the player's  -->
+            <Button
+                x:Name="WatchTogetherButton"
+                MinHeight="40"
+                AutomationProperties.Name="Watch together (Beta)"
+                Click="OnWatchTogether"
+                Content="Watch together (Beta)" />
+
             <!--  Your code  -->
             <StackPanel Spacing="8">
                 <TextBlock Style="{ThemeResource SubtitleTextBlockStyle}" Text="Your code" />

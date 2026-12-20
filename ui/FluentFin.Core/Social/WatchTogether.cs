@@ -1,0 +1,326 @@
+using System.Net;
+
+namespace FluentFin.Core.Social;
+
+/// <summary>What the watch party needs from the player: where it is, whether it is paused, which title, and three things to do.</summary>
+public interface IWatchPlayer
+{
+	TimeSpan Position { get; }
+
+	bool Paused { get; }
+
+	/// <summary>The title by the ids every server shares ("tmdb:603,imdb:tt0133093"), null when nothing is playing or it has none.</summary>
+	string? TitleKey { get; }
+
+	Task SeekAsync(TimeSpan position);
+
+	Task SetPausedAsync(bool paused);
+
+	Task SetSpeedAsync(double speed);
+}
+
+public enum WatchRole { None, Host, Guest }
+
+/// <summary>
+/// Nixie 1.19 (social, Watch together, Beta): one watch party at a time, over the direct link. The host's player leads: its position, pause
+/// state and title go to the friend about once a second (at once on a pause or a jump); the friend's player follows through
+/// <see cref="WatchSync"/>. Only position, pause state, speed and a title id ever leave this PC, and only to the friend who was invited.
+/// Every way out ends it (<see cref="Leave"/>), and the status line says what is happening in plain words.
+/// </summary>
+public sealed class WatchTogetherSession : IDisposable
+{
+	public static readonly TimeSpan SendEvery = TimeSpan.FromSeconds(1);
+
+	private readonly TimeProvider _time;
+	private readonly bool _timer;
+	private readonly object _lock = new();
+	private readonly ClockOffset _clock = new();
+	private WatchSync _sync = new();
+	private DirectLinkHost? _host;
+	private DirectLinkGuest? _guest;
+	private Timer? _ticker;
+	private IWatchPlayer? _player;
+	private LinkState? _lastHost;
+	private LinkState? _lastSent;
+	private DateTimeOffset _lastSentAt;
+	private DateTimeOffset _lastPing;
+	private int _pings;
+	private int _applying;
+
+	public WatchTogetherSession(TimeProvider? time = null, bool timer = true)
+	{
+		_time = time ?? TimeProvider.System;
+		_timer = timer;
+	}
+
+	public WatchRole Role { get; private set; }
+
+	/// <summary>The one line the UI shows: who is in, and how far apart the players are.</summary>
+	public string Status { get; private set; } = "";
+
+	/// <summary>The invite the host gave out (while hosting).</summary>
+	public string? InviteCode { get; private set; }
+
+	public event Action? Changed;
+
+	/// <summary>Who and where Nixie is signed in as (server and user), set by the app. A party ends when it changes: a server or user switch, a sign-out.</summary>
+	public Func<string?>? Identity { get; set; }
+
+	private string? _startedAs;
+
+	public bool IsActive => Role != WatchRole.None;
+
+	/// <summary>The player that is playing now; the page that has it sets it, and clears it when it closes. A party goes on across players.</summary>
+	public IWatchPlayer? Player
+	{
+		get => _player;
+		set
+		{
+			_player = value;
+			_lastSent = null;
+			_sync = new WatchSync();
+			if (IsActive)
+			{
+				Say(value is null ? (Role == WatchRole.Host ? "Waiting for you to play something." : "Waiting for a player.") : Status);
+			}
+		}
+	}
+
+	/// <summary>Starts hosting. Returns the invite to copy. <paramref name="bind"/> is loopback in tests; the app listens on every address so a VPN or a forwarded port reaches it.</summary>
+	public string Host(string address, int port, string myName, IPAddress? bind = null)
+	{
+		Leave(null);
+		var invite = WatchInvite.Create(address, port, myName, _time.GetUtcNow());
+		var host = new DirectLinkHost(invite, myName, bind, _time);
+		host.Start();
+		invite = invite with { Port = host.Port };
+		_host = host;
+		host.GuestState += _ => { }; // the guest follows; its own state is not used (the host leads)
+		Role = WatchRole.Host;
+		_startedAs = Identity?.Invoke();
+		InviteCode = invite.ToCode();
+		Say("Waiting for a friend to join…");
+		_ = Task.Run(async () =>
+		{
+			if (await host.AcceptAsync(CancellationToken.None).ConfigureAwait(false) && ReferenceEquals(_host, host))
+			{
+				Say($"{(string.IsNullOrEmpty(host.GuestName) ? "A friend" : host.GuestName)} is watching with you.");
+			}
+		});
+		StartTimer();
+		return InviteCode;
+	}
+
+	/// <summary>Joins a party from a pasted invite. Null when joined, else why not.</summary>
+	public async Task<string?> JoinAsync(string? inviteCode, string myName, CancellationToken cancel = default, string? hostOverride = null)
+	{
+		var invite = WatchInvite.TryParse(inviteCode);
+		if (invite is null)
+		{
+			return "That isn't a watch invite. Ask your friend to copy it again.";
+		}
+
+		Leave(null);
+		var guest = new DirectLinkGuest();
+		var error = await guest.JoinAsync(invite, myName, _time, cancel, hostOverride).ConfigureAwait(false);
+		if (error is not null)
+		{
+			guest.Dispose();
+			return error;
+		}
+
+		_guest = guest;
+		guest.Pinged += _clock.Add;
+		guest.HostState += s =>
+		{
+			_lastHost = s;
+		};
+		Role = WatchRole.Guest;
+		_startedAs = Identity?.Invoke();
+		Say($"Joined {(string.IsNullOrEmpty(guest.HostName) ? "the" : guest.HostName + "'s")} watch party. Waiting for them to play.");
+		await guest.PingAsync(_time).ConfigureAwait(false);
+		_lastPing = _time.GetUtcNow();
+		StartTimer();
+		return null;
+	}
+
+	private void StartTimer()
+	{
+		if (_timer)
+		{
+			_ticker = new Timer(_ => Tick(), null, TimeSpan.FromMilliseconds(500), TimeSpan.FromMilliseconds(500));
+		}
+	}
+
+	/// <summary>Ends the party, whatever the reason (a button, Esc, leaving the page, a server switch, standby). Safe to call any time, any number of times.</summary>
+	public void Leave(string? why)
+	{
+		lock (_lock)
+		{
+			_ticker?.Dispose();
+			_ticker = null;
+			_host?.Dispose();
+			_guest?.Dispose();
+			_host = null;
+			_guest = null;
+			_lastHost = null;
+			_lastSent = null;
+			InviteCode = null;
+			if (Role == WatchRole.None)
+			{
+				return; // already over: the first reason stands
+			}
+
+			Role = WatchRole.None;
+			Status = why ?? "You left the watch party.";
+		}
+
+		Changed?.Invoke();
+	}
+
+	private void Say(string text)
+	{
+		Status = text;
+		Changed?.Invoke();
+	}
+
+	/// <summary>One step: the host sends where it is; the friend's player is brought into step. Called by the timer; public so tests drive it.</summary>
+	public void Tick()
+	{
+		if (Interlocked.Exchange(ref _applying, 1) == 1)
+		{
+			return;
+		}
+
+		try
+		{
+			TickAsync().GetAwaiter().GetResult();
+		}
+		catch (Exception ex) when (ex is IOException or System.Net.Sockets.SocketException or ObjectDisposedException or InvalidOperationException)
+		{
+			Leave("The watch party ended: the connection dropped.");
+		}
+		finally
+		{
+			Interlocked.Exchange(ref _applying, 0);
+		}
+	}
+
+	private async Task TickAsync()
+	{
+		if (Identity is { } who && Role != WatchRole.None && who() != _startedAs)
+		{
+			Leave("The watch party ended because you switched server or user.");
+			return;
+		}
+
+		var player = _player;
+		var now = _time.GetUtcNow();
+		if (Role == WatchRole.Host && _host is { } host && player is not null && host.GuestName is not null)
+		{
+			var state = new LinkState(player.Position.Ticks, player.Paused, 1.0, player.TitleKey, now.UtcTicks);
+			var expected = _lastSent is { Paused: false } last ? last.PositionTicks + (now - _lastSentAt).Ticks : _lastSent?.PositionTicks;
+			if (_lastSent is null || state.Paused != _lastSent.Paused || state.TitleId != _lastSent.TitleId
+				|| Math.Abs(state.PositionTicks - (expected ?? 0)) > TimeSpan.FromSeconds(1.5).Ticks || now - _lastSentAt >= SendEvery)
+			{
+				await host.SendStateAsync(state).ConfigureAwait(false);
+				_lastSent = state;
+				_lastSentAt = now;
+			}
+		}
+		else if (Role == WatchRole.Guest && _guest is { } guest)
+		{
+			if (now - _lastPing >= (_pings < 5 ? TimeSpan.FromSeconds(2) : TimeSpan.FromSeconds(10)))
+			{
+				_pings++;
+				_lastPing = now;
+				await guest.PingAsync(_time).ConfigureAwait(false);
+			}
+
+			if (_lastHost is { } hostState && player is not null)
+			{
+				await FollowAsync(hostState, player, now).ConfigureAwait(false);
+			}
+			else if (_lastHost is null)
+			{
+				Say($"Joined {(string.IsNullOrEmpty(guest.HostName) ? "the" : guest.HostName + "'s")} watch party. Waiting for them to play.");
+			}
+		}
+	}
+
+	private async Task FollowAsync(LinkState host, IWatchPlayer player, DateTimeOffset now)
+	{
+		var who = _guest?.HostName is { Length: > 0 } n ? n : "The host";
+		if (!SameTitle(host.TitleId, player.TitleKey))
+		{
+			Say(host.TitleId is null ? $"{who} isn't playing anything yet." : $"{who} is watching something else. Open the same title and press play.");
+			return;
+		}
+
+		var hostState = new HostState(TimeSpan.FromTicks(host.PositionTicks), TimeSpan.FromTicks(host.AtTicks), host.Paused, host.Speed);
+		var localNow = TimeSpan.FromTicks(now.UtcTicks);
+		var action = _sync.Next(hostState, _clock, player.Position, player.Paused, localNow);
+		switch (action.Kind)
+		{
+			case SyncKind.Pause:
+				await player.SetPausedAsync(true).ConfigureAwait(false);
+				if (action.Position is { } at)
+				{
+					await player.SeekAsync(at).ConfigureAwait(false);
+				}
+
+				break;
+			case SyncKind.Resume:
+				if (action.Position is { } from)
+				{
+					await player.SeekAsync(from).ConfigureAwait(false);
+				}
+
+				await player.SetPausedAsync(false).ConfigureAwait(false);
+				break;
+			case SyncKind.Seek:
+				await player.SeekAsync(action.Position ?? player.Position).ConfigureAwait(false);
+				break;
+			case SyncKind.Nudge:
+				await player.SetSpeedAsync(action.Speed).ConfigureAwait(false);
+				break;
+		}
+
+		var drift = player.Position - WatchSync.HostPositionAt(hostState, _clock.ToRemote(localNow));
+		Say(DriftText(who, host.Paused, drift));
+	}
+
+	/// <summary>"Sam is paused. In sync." / "Playing with Sam. 0.6 s behind."</summary>
+	public static string DriftText(string who, bool paused, TimeSpan drift)
+	{
+		var seconds = Math.Abs(drift.TotalSeconds);
+		var sync = seconds < 0.3 ? "In sync." : $"{seconds:0.0} s {(drift < TimeSpan.Zero ? "behind" : "ahead")}.";
+		return $"{(paused ? $"{who} paused." : $"Playing with {who}.")} {sync}";
+	}
+
+	/// <summary>Two title keys are the same title when they share an id ("tmdb:603" in both).</summary>
+	public static bool SameTitle(string? a, string? b)
+	{
+		if (string.IsNullOrEmpty(a) || string.IsNullOrEmpty(b))
+		{
+			return false;
+		}
+
+		var left = a.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+		return b.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Any(x => left.Contains(x, StringComparer.OrdinalIgnoreCase));
+	}
+
+	public static string? KeyOf(Jellyfin.Sdk.Generated.Models.BaseItemDto? dto)
+	{
+		if (dto is null)
+		{
+			return null;
+		}
+
+		var ids = new[] { ("tmdb", SmartCollections.IndexEntry.ProviderId(dto, "Tmdb")), ("imdb", SmartCollections.IndexEntry.ProviderId(dto, "Imdb")), ("tvdb", SmartCollections.IndexEntry.ProviderId(dto, "Tvdb")) }
+			.Where(x => x.Item2 is { Length: > 0 and <= 20 } id && id.All(char.IsAsciiLetterOrDigit)).Select(x => $"{x.Item1}:{x.Item2}").ToList();
+		return ids.Count == 0 ? null : string.Join(',', ids);
+	}
+
+	public void Dispose() => Leave(null);
+}

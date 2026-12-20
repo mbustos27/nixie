@@ -374,6 +374,9 @@ public sealed partial class MpvPlayerControls
 		{
 			Add(controls.StatsButtonName, "\uE9D9", true, () => Controls?.ToggleStats(), "I");
 		}
+
+		// Nixie 1.19 (social, Watch together, Beta): in the menu while it is there; the W key opens it with or without
+		Add(Core.Social.WatchTogetherViewModel.Title, "\uE716", true, () => _ = Core.Social.WatchTogetherViewModel.ShowScreen?.Invoke(), "W");
 	}
 
 	/// <summary>Where a button's menu or sheet opens: on the button, or on More while it is folded.</summary>

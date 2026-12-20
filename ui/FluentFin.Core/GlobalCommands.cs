@@ -22,8 +22,8 @@ public partial class GlobalCommands(INavigationServiceCore navigationService,
 	{
 		// fluentfin-mpv (startup-perf): the play timeline in the log counts from here (MpvPlayTimeline)
 		PerfLog.PlayPressed();
-		// SyncPlay is not supported with the mpv player (docs/BRIDGE.md §6): play here even if a group was joined before
-		if (SessionInfo.GroupId is not null && settings.MediaPlayer != MediaPlayerType.Mpv)
+		// Nixie 1.19 (social, Watch together, Beta): SyncPlay works with the mpv player too (docs/BRIDGE.md section 6)
+		if (SessionInfo.GroupId is not null)
 		{
 			var ids = await GetItemIds(dto);
 			var info = await jellyfinClient.GetItem(ids[0]!.Value);

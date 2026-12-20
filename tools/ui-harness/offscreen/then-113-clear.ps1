@@ -179,6 +179,29 @@ Open-Nav 'Friends'
 [void](Wait-Ui -Name 'Friends' -Type 'Text' -Seconds 15)
 Start-Sleep -Milliseconds 900 # the account menu has closed and the page is drawn before the picture
 Shot "$c113Tag-friends-1920"
+# Nixie 1.19 (Watch together, Beta): the invite screen opens from Friends, says there is no party, makes an invite (or says why not), Leave ends it,
+# and Esc closes the screen with the page still there (a way out by key; the Close button is the way by mouse)
+$c119Wt = Find-Ui -Name 'Watch together (Beta)' -OffscreenToo
+if ($c119Wt) { try { $c119Wt.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() } catch { } }
+$c119Make = Wait-Ui -Name 'Make an invite' -Type 'Button' -Seconds 10
+Check "social ($c113Tag): Watch together opens its screen from Friends" ([bool]$c119Make) ''
+Check "social ($c113Tag): the screen says there is no party yet" ([bool](Find-Ui -Name 'Not watching with anyone.' -Contains -OffscreenToo)) ''
+if ($c119Make) { try { $c119Make.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() } catch { } }
+Start-Sleep -Milliseconds 800
+$c119Copy = Find-Ui -Name 'Copy the invite' -OffscreenToo
+$c119Said = Find-Ui -Name 'Type the address' -Contains -OffscreenToo
+Check "social ($c113Tag): Make an invite shows an invite to copy, or says why not" ([bool]$c119Copy -or [bool]$c119Said) ''
+Shot "$c113Tag-watch-together"
+$c119Leave = Find-Ui -Name 'Leave the watch party' -OffscreenToo
+if ($c119Copy) {
+    Check "social ($c113Tag): Leave is there while a party runs" ([bool]$c119Leave) ''
+    if ($c119Leave) { try { $c119Leave.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() } catch { } }
+    Start-Sleep -Milliseconds 600
+    Check "social ($c113Tag): Leave ends the party and says so" ([bool](Find-Ui -Name 'You left the watch party.' -Contains -OffscreenToo) -and -not (Find-Ui -Name 'Copy the invite' -OffscreenToo)) ''
+}
+Key 0x1B
+Start-Sleep -Milliseconds 800
+Check "social ($c113Tag): Esc closes the Watch together screen and Friends is still there" (-not (Find-Ui -Name 'Make an invite' -OffscreenToo) -and [bool](Find-Ui -Name 'Your friend code' -OffscreenToo)) ''
 Open-Nav 'Home'
 Start-Sleep -Milliseconds 1500
 Check "social ($c113Tag): no Suggested by friends row on Home with an empty inbox" (-not (Find-Ui -Name 'Suggested by friends' -Contains)) ''

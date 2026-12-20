@@ -173,15 +173,22 @@ public sealed partial class VideoPlayerViewModelMpvTests
 	}
 
 	[Fact]
-	public async Task SyncPlayQueue_IsNotPlayed_AndSaysWhy()
+	public async Task SyncPlayQueue_PlaysItsItem_AndSaysReadyOnceItLoaded()
 	{
+		var movie = Movie();
+		_client.Setup(x => x.GetItem(movie.Id!.Value)).ReturnsAsync(movie);
 		var vm = CreateViewModel();
 
-		await vm.OnNavigatedTo(new PlayQueueUpdate { PlayingItemIndex = 0, Playlist = [new SyncPlayQueueItem { ItemId = Guid.NewGuid() }] });
+		await vm.OnNavigatedTo(new PlayQueueUpdate { PlayingItemIndex = 0, Playlist = [new SyncPlayQueueItem { ItemId = movie.Id }] });
 
-		Assert.DoesNotContain("play", _backend.Commands);
-		Assert.Contains("SyncPlay", vm.MpvMessage);
-		_client.Verify(x => x.SignalReadyForSyncPlay(It.IsAny<ReadyRequestDto>()), Times.Never);
+		Assert.Contains("play", _backend.Commands);
+		Assert.DoesNotContain("SyncPlay is not available", vm.MpvMessage ?? "");
+		// the first position says it loaded: Ready goes to the group once, and playback is still reported by the backend only
+		var position = new BridgeEvent(Bridge.Events.Position, new System.Text.Json.Nodes.JsonObject { ["positionTicks"] = 1000L, ["durationTicks"] = 5000L });
+		_backend.EventSubject.OnNext(position);
+		_backend.EventSubject.OnNext(position);
+		await BridgeClientTests.WaitUntil(() => _client.Invocations.Any(i => i.Method.Name == nameof(IJellyfinClient.SignalReadyForSyncPlay)));
+		_client.Verify(x => x.SignalReadyForSyncPlay(It.IsAny<ReadyRequestDto>()), Times.Once);
 	}
 
 	[Fact]

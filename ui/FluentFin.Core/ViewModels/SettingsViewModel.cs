@@ -119,11 +119,11 @@ public partial class SettingsViewModel(ISettings settings, IMpvBackend mpvBacken
 	// ---- Seaglass 1.1.4 (UX review, prioritised fix 15): Settings > Other devices, from the old profile flyout
 
 	/// <summary>
-	/// SyncPlay plays in the other players only (the mpv player has no group playback; DialogCommands says so too), and only
+	/// SyncPlay plays in every player (1.19: the mpv player too, Beta), and only
 	/// for an account the server allows it (its policy's SyncPlayAccess). Otherwise its button is disabled and the card says
 	/// why rather than vanishing (layout audit, item 18: choosing it used to do nothing at all).
 	/// </summary>
-	public bool IsSyncPlayAvailable => !IsMpvSelected && SyncPlayAllowed(CurrentUser());
+	public bool IsSyncPlayAvailable => SyncPlayAllowed(CurrentUser()); // 1.19: with the mpv player too
 
 	/// <summary>The signed-in user, whose policy says whether SyncPlay is allowed (tests set it).</summary>
 	internal Func<UserDto?> CurrentUser { get; set; } = () => SessionInfo.CurrentUser;
@@ -132,8 +132,7 @@ public partial class SettingsViewModel(ISettings settings, IMpvBackend mpvBacken
 	public static bool SyncPlayAllowed(UserDto? user) => user?.Policy?.SyncPlayAccess is not UserPolicy_SyncPlayAccess.None;
 
 	public string SyncPlayDescription =>
-		IsMpvSelected ? "Watch in step with other people on this server. Not available with the mpv player: choose another player under Playback to use it."
-		: !SyncPlayAllowed(CurrentUser()) ? "Watch in step with other people on this server. Not available on this server: it doesn't allow SyncPlay for your account."
+		!SyncPlayAllowed(CurrentUser()) ? "Watch in step with other people on this server. Not available on this server: it doesn't allow SyncPlay for your account."
 		// review: a join-only account was offered "New group", which did nothing
 		: CurrentUser()?.Policy?.SyncPlayAccess == UserPolicy_SyncPlayAccess.JoinGroups ? "Watch in step with other people on this server: join a group. Your account can't start one here."
 		: "Watch in step with other people on this server: join a group or start one.";
@@ -475,6 +474,24 @@ public partial class SettingsViewModel(ISettings settings, IMpvBackend mpvBacken
 			{
 				settings.LookUpIntrosOnline = value;
 				OnPropertyChanged();
+			}
+		}
+	}
+
+	/// <summary>Kept on this PC: see <see cref="SettingKeys.OpenRouterPort"/>. Turning it off closes a port that is open now.</summary>
+	public bool OpenRouterPort
+	{
+		get => settings.OpenRouterPort;
+		set
+		{
+			if (settings.OpenRouterPort != value)
+			{
+				settings.OpenRouterPort = value;
+				OnPropertyChanged();
+				if (!value)
+				{
+					Social.PortOpening.Current?.Close(); // a switch turned off stops in-flight work too
+				}
 			}
 		}
 	}

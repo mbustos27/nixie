@@ -31,6 +31,8 @@ public sealed partial class FriendsPage : Page
 		ViewModel.Notice = "Your code is copied. Send it to a friend.";
 	}
 
+	private void OnWatchTogether(object sender, RoutedEventArgs e) => _ = WatchTogetherViewModel.ShowScreen?.Invoke();
+
 	private void OnSaveName(object sender, RoutedEventArgs e) => ViewModel.SaveNameCommand.Execute(NameBox.Text);
 
 	private void OnAdd(object sender, RoutedEventArgs e)

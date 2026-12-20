@@ -9,6 +9,8 @@ namespace FluentFin.Dialogs;
 
 public partial class DialogCommands(IContentDialogService dialogService)
 {
+	private bool _watchOpen;
+
 	[RelayCommand]
 	private async Task IdentifyDialog(BaseItemDto dto)
 	{
@@ -122,15 +124,30 @@ public partial class DialogCommands(IContentDialogService dialogService)
 		await dialogService.ShowDialog(vm, dialog => CloseOnlyOnCloseAndPrimaryButtonClick(dialog, vm));
 	}
 
+	/// <summary>Nixie 1.19 (social, Watch together, Beta): the invite screen. Closing it leaves a party running.</summary>
+	[RelayCommand]
+	private async Task WatchTogether()
+	{
+		if (_watchOpen)
+		{
+			return; // a held W key, or a second click: the screen is up already (two dialogs at once is an error)
+		}
+
+		_watchOpen = true;
+		try
+		{
+			var vm = App.GetService<Core.Social.WatchTogetherViewModel>();
+			await dialogService.ShowDialog(vm, null!);
+		}
+		finally
+		{
+			_watchOpen = false;
+		}
+	}
+
 	[RelayCommand]
 	private async Task SelectSyncPlayGroup()
 	{
-		if (App.GetService<Core.Settings.ISettings>().MediaPlayer == MediaPlayerType.Mpv)
-		{
-			dialogService.Growl("SyncPlay", "SyncPlay is not available with the MPV player. Choose another player in Settings to use it.", TimeSpan.FromSeconds(6));
-			return;
-		}
-
 		var vm = App.GetService<SyncPlayGroupPickerViewModel>();
 		await vm.Initialize();
 		await dialogService.ShowDialog(vm, dialog => CloseOnAllButtonClick(dialog, vm));

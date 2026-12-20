@@ -61,6 +61,7 @@ public enum ItemMenuCommand
 
 	/// <summary>Nixie 1.19 (social): copies a one-title suggestion for a friend (<see cref="Social.FriendSuggest"/>); on a film or show.</summary>
 	SuggestToFriend,
+	WatchTogether,
 }
 
 /// <summary>
@@ -163,6 +164,12 @@ public static class ItemMenu
 		if (friends && type is (BaseItemDto_Type.Movie or BaseItemDto_Type.Series) && Social.FriendSuggest.TitleOf(dto) is not null)
 		{
 			yours.Add(new(ItemMenuCommand.SuggestToFriend, Social.FriendSuggest.MenuText, Social.FriendSuggest.MenuDetail));
+		}
+
+		// 1.19 (social, Watch together, Beta): a film or an episode can be watched in step with a friend
+		if (friends && type is (BaseItemDto_Type.Movie or BaseItemDto_Type.Episode) && dto.Id is not null)
+		{
+			yours.Add(new(ItemMenuCommand.WatchTogether, Social.WatchTogetherViewModel.Title, Social.WatchTogetherViewModel.MenuDetail));
 		}
 
 		if (inContinueWatching && dto.Id is not null)

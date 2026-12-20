@@ -262,7 +262,7 @@ public sealed class AccountMenuXamlTests
 	}
 
 	[Fact]
-	public void SyncPlay_IsDisabledWithTheMpvPlayer_AndSaysWhy()
+	public void SyncPlay_CardIsBoundToWhatTheServerAllows_AndSaysWhy()
 	{
 		var card = Assert.Single(Group("Other devices").Descendants(Toolkit + "SettingsCard"), c => (string?)c.Attribute("Header") == "SyncPlay");
 
@@ -287,7 +287,8 @@ public sealed class AccountMenuXamlTests
 	}
 
 	[Theory]
-	[InlineData(MediaPlayerType.Mpv, false)]
+	// 1.19: SyncPlay works with the mpv player too (Watch together, Beta)
+	[InlineData(MediaPlayerType.Mpv, true)]
 	[InlineData(MediaPlayerType.WindowsMediaPlayer, true)]
 	public void SyncPlay_FollowsThePlayer(MediaPlayerType player, bool available)
 	{
@@ -300,7 +301,7 @@ public sealed class AccountMenuXamlTests
 		vm.MediaPlayerType = player;
 
 		Assert.Equal(available, vm.IsSyncPlayAvailable);
-		Assert.Equal(!available, vm.SyncPlayDescription.Contains("Not available with the mpv player", StringComparison.Ordinal));
+		Assert.DoesNotContain("Not available with the mpv player", vm.SyncPlayDescription, StringComparison.Ordinal);
 		Assert.Contains(nameof(SettingsViewModel.IsSyncPlayAvailable), changed);
 		Assert.Contains(nameof(SettingsViewModel.SyncPlayDescription), changed);
 	}
