@@ -442,41 +442,59 @@ public sealed partial class CollectionsPage : Page
 	// look at: the collections' top is noted when the rows come (before their layout) and, for the next two seconds of layout passes,
 	// the page is scrolled by whatever the collections moved
 	private double? _rowsTop;
+	private double _rowsOffset;
 	private long _rowsTopUntil;
+	private long _rowsStarted;
 
 	private double RowsTopNow() => RowsView.TransformToVisual(PageContent).TransformPoint(new Windows.Foundation.Point(0, 0)).Y;
 
 	private void OnTitleRowsChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
 	{
+		if (_rowsTop is not null)
+		{
+			_rowsTopUntil = Environment.TickCount64 + 2000;
+			return;
+		}
+
 		if (PageScroller.VerticalOffset <= 0.5 || RowsView.ActualHeight <= 0)
 		{
 			return;
 		}
 
-		if (_rowsTop is null)
-		{
-			LayoutUpdated += KeepRowsWhereTheyWere;
-		}
-
 		_rowsTop = RowsTopNow();
+		_rowsOffset = PageScroller.VerticalOffset;
+		_rowsStarted = Environment.TickCount64;
 		_rowsTopUntil = Environment.TickCount64 + 2000;
+		LayoutUpdated += KeepRowsWhereTheyWere;
+		PageScroller.ExtentChanged += KeepRowsAfterExtent;
 	}
 
+	private void KeepRowsAfterExtent(ScrollView sender, object args) => KeepRowsWhereTheyWere(sender, args);
+
+	// (the offset to hold is absolute: asked again after each layout pass and once the extent has grown, a pass that comes before it
+	// is clamped to the extent it had)
 	private void KeepRowsWhereTheyWere(object? sender, object e)
 	{
-		if (_rowsTop is not { } before || Environment.TickCount64 > _rowsTopUntil || !IsLoaded)
+		if (_rowsTop is not { } top || Environment.TickCount64 > _rowsTopUntil || !IsLoaded || ArrivalFocus.UserActedAt > _rowsStarted)
 		{
 			LayoutUpdated -= KeepRowsWhereTheyWere;
+			PageScroller.ExtentChanged -= KeepRowsAfterExtent;
 			_rowsTop = null;
 			return;
 		}
 
-		var now = RowsTopNow();
-		_rowsTop = now;
-		if (Math.Abs(now - before) > 0.5 && PageScroller.VerticalOffset > 0.5)
+		var target = Math.Max(0, _rowsOffset + RowsTopNow() - top);
+		var hold = new ScrollingScrollOptions(ScrollingAnimationMode.Disabled);
+		if (Math.Abs(target - PageScroller.VerticalOffset) > 0.5)
 		{
-			PageScroller.ScrollTo(PageScroller.HorizontalOffset, PageScroller.VerticalOffset + (now - before), new ScrollingScrollOptions(ScrollingAnimationMode.Disabled));
-			_rowsTop = RowsTopNow();
+			PageScroller.ScrollTo(PageScroller.HorizontalOffset, target, hold);
+			UiDispatch.Enqueue(DispatcherQueue, "the Collections page kept where it was", () =>
+			{
+				if (_rowsTop is not null && Math.Abs(target - PageScroller.VerticalOffset) > 0.5)
+				{
+					PageScroller.ScrollTo(PageScroller.HorizontalOffset, target, hold);
+				}
+			}, Microsoft.UI.Dispatching.DispatcherQueuePriority.Low);
 		}
 	}
 
