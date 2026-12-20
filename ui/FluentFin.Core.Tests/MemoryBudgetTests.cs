@@ -88,8 +88,23 @@ public sealed class MemoryBudgetTests : IDisposable
 	[Fact]
 	public void Command_IsTheBridgesArgs()
 	{
-		Assert.Equal("""{"mb":1024}""", MemoryBudget.Command(1024).ToJsonString());
-		Assert.Equal("""{"mb":null}""", MemoryBudget.Command(null).ToJsonString());
+		Assert.Equal("""{"mb":1024,"cacheMb":150}""", MemoryBudget.Command(1024).ToJsonString());
+		Assert.Equal("""{"mb":null,"cacheMb":150}""", MemoryBudget.Command(null).ToJsonString());
+		Assert.Equal("""{"mb":null,"cacheMb":75}""", MemoryBudget.Command(null, MemoryBudget.CacheMb(MemoryBudget.CacheSmall)).ToJsonString());
+	}
+
+	[Fact]
+	public void TheVideoBuffer_IsStandardUntilChosen_SurvivesARestart_AnUnknownKeyReadsAsStandard()
+	{
+		var settings = new Settings.Settings(new LocalSettingsService(new KnownFolders(_root)));
+		var card = new MemoryLimitSettings(settings, physicalBytes: () => 16 * GB, usedBytes: () => 300L << 20);
+		Assert.Equal(MemoryBudget.CacheStandard, card.SelectedCache.Key);
+		Assert.Equal(150, MemoryBudget.CacheMb(settings.PlayerCache));
+		card.SelectedCache = MemoryBudget.CacheChoices.Single(x => x.Key == MemoryBudget.CacheSmall);
+		var reloaded = new Settings.Settings(new LocalSettingsService(new KnownFolders(_root)));
+		Assert.Equal(75, MemoryBudget.CacheMb(reloaded.PlayerCache));
+		Assert.Contains("Applies to the next video", card.CacheDetail);
+		Assert.Equal(150, MemoryBudget.CacheMb("bogus"));
 	}
 
 	[Fact]

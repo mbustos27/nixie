@@ -31,6 +31,23 @@ public sealed partial class VideoPlayerViewModelMpvTests
 	}
 
 	[Fact]
+	public async Task TheMemoryBudgetAndVideoBuffer_GoBeforeThePlay()
+	{
+		var movie = Movie();
+		_client.Setup(x => x.GetItem(movie.Id!.Value)).ReturnsAsync(movie);
+		_settings.SetupGet(x => x.MemoryLimit).Returns(Core.MemoryBudget.Low);
+		_settings.SetupGet(x => x.PlayerCache).Returns(Core.MemoryBudget.CacheSmall);
+		var vm = CreateViewModel();
+
+		await vm.OnNavigatedTo(movie);
+
+		var all = _backend.AllCommands.ToList();
+		Assert.True(all.IndexOf("set_memory_budget") >= 0 && all.IndexOf("set_memory_budget") < all.IndexOf("play"), string.Join(",", all));
+		Assert.Equal(75, (int?)_backend.Args("set_memory_budget")["cacheMb"]);
+		Assert.Equal(512, (int?)_backend.Args("set_memory_budget")["mb"]);
+	}
+
+	[Fact]
 	public async Task NothingSetInSettings_SendsAutoForBoth()
 	{
 		var movie = Movie();

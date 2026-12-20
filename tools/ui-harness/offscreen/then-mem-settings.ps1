@@ -15,3 +15,9 @@ if ($msBox) {
 }
 $msDetail = Find-Ui -Name 'The limit on this PC' -Contains -OffscreenToo
 Check 'memory limit: its line says what the limit is on this PC and what Nixie holds' ([bool]$msDetail) $(if ($msDetail) { $msDetail.Current.Name } else { 'no line found' })
+
+# Nixie 1.17: the Video buffer card beside it, its Narrator name, and that its line says when it applies.
+$msBuf = Find-Ui -Name 'Video buffer' -OffscreenToo
+Check 'video buffer: the card is on Settings with its name' ([bool]$msBuf) 'Video buffer'
+$msBufLine = Find-Ui -Name 'Applies to the next video' -Contains -OffscreenToo
+Check 'video buffer: its line says it applies to the next video' ([bool]$msBufLine) $(if ($msBufLine) { $msBufLine.Current.Name } else { 'no line found' })

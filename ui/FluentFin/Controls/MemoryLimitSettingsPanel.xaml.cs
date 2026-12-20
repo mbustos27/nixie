@@ -15,4 +15,6 @@ public sealed partial class MemoryLimitSettingsPanel : UserControl
 	public MemoryLimitSettings Memory { get; } = new(App.GetService<ISettings>());
 
 	public IReadOnlyList<MemoryLimitChoice> Choices => MemoryBudget.Choices;
+
+	public IReadOnlyList<MemoryLimitChoice> CacheChoices => MemoryBudget.CacheChoices;
 }

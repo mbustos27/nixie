@@ -120,6 +120,9 @@ public static class SettingKeys
 	/// </summary>
 	public static Key<string> MemoryLimit { get; } = new Key<string>("MemoryLimit", MemoryBudget.Auto);
 
+	/// <summary>Nixie 1.17 (memory limiter): Settings, "Video buffer": <see cref="MemoryBudget.CacheStandard"/> (150 MB ahead) or Small (75 MB). Kept on this PC.</summary>
+	public static Key<string> PlayerCache { get; } = new Key<string>("PlayerCache", MemoryBudget.CacheStandard);
+
 	// 1.6 player
 	/// <summary>
 	/// 1.6: Settings &gt; Playback, the default quality when the server is at home (1.5's local-or-remote rule, the backend's):

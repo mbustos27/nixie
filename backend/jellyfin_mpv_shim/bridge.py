@@ -4089,11 +4089,11 @@ class Bridge:
         return {}
 
     def cmd_set_memory_budget(self, args):
-        """Nixie 1.16 (memory limiter): the memory the user lets Nixie use
+        """Nixie 1.17 (memory limiter): the memory the user lets Nixie use
         (BRIDGE.md section 4), held for every later item; the demuxer cache
         is scaled to it when an item starts (`memory_budget.cache_props`)."""
         try:
-            memory_budget.BUDGET.set(memory_budget.validate(args))
+            memory_budget.BUDGET.set(*memory_budget.validate(args))
         except ValueError as exc:
             raise BridgeError(BAD_ARGS, str(exc))
         return {}

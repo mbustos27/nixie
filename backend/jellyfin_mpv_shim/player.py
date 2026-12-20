@@ -4052,18 +4052,21 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
                 log.debug("could not apply the %s setting", key, exc_info=True)
 
     def _apply_memory_cap(self, video):
-        """Nixie 1.16 (memory limiter): the demuxer cache scaled to the
-        memory budget the UI set (`memory_budget`), per item. The user's own
-        ``network_buffer`` preset and a budget of none leave mpv's values
-        alone; a budget that was set and is now none puts back what mpv had
-        before we wrote (the snapshot is taken at the first write)."""
+        """Nixie 1.17 (memory limiter): the demuxer cache capped and scaled
+        to the memory budget the UI set (`memory_budget`), per item. The
+        user's own ``network_buffer`` preset, and a backend the UI has not
+        configured, leave mpv's values alone; a preset chosen after we wrote
+        puts back what mpv had before (the snapshot is taken at the first
+        write)."""
         from . import memory_budget
 
         try:
             props = {}
-            if getattr(settings, "network_buffer", "default") == "default":
+            if (memory_budget.BUDGET.configured
+                    and getattr(settings, "network_buffer", "default") == "default"):
                 bitrate = (getattr(video, "media_source", None) or {}).get("Bitrate")
-                props = memory_budget.cache_props(memory_budget.BUDGET.mb, bitrate)
+                props = memory_budget.cache_props(
+                    memory_budget.BUDGET.mb, bitrate, memory_budget.BUDGET.cache_mb)
             written = getattr(self, "_memory_cap_pristine", None)
             if props:
                 if written is None:

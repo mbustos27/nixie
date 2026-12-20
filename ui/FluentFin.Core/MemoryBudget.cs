@@ -22,7 +22,7 @@ public enum TrimAction
 }
 
 /// <summary>
-/// Nixie 1.16 (memory limiter): a soft budget for what Nixie.exe holds (its private working set, Task Manager's "Memory").
+/// Nixie 1.17 (memory limiter): a soft budget for what Nixie.exe holds (its private working set, Task Manager's "Memory").
 /// Soft on purpose: nothing is ever killed and nothing is refused. Over the budget Nixie collects and trims (<see cref="Decide"/>),
 /// and its player's demuxer cache is scaled to the budget (<c>set_memory_budget</c>, docs/BRIDGE.md §4). The choices are Auto
 /// (an eighth of this PC's memory, from 512 MB to 2 GB), three fixed ones and Off. Pure arithmetic here; the readers
@@ -48,6 +48,21 @@ public static class MemoryBudget
 		new(Generous, "Generous (2 GB)", "Tidies up only when Nixie is well past what it normally needs."),
 		new(Off, "No limit", "Nixie never tidies up because of its size (it still does when idle or minimized)."),
 	];
+
+	// Nixie 1.17: the player's forward cache ceiling (the back cache follows at a tenth, floor 15 MB; backend memory_budget.py)
+	public const string CacheStandard = "standard";
+	public const string CacheSmall = "small";
+	public const int DefaultCacheMb = 150;
+	public const int SmallCacheMb = 75;
+
+	public static IReadOnlyList<MemoryLimitChoice> CacheChoices { get; } =
+	[
+		new(CacheStandard, "Standard (150 MB)", "About 20 seconds of a 4K video buffered ahead. A tenth of that is kept behind for rewinding."),
+		new(CacheSmall, "Small (75 MB)", "Uses less memory. A high-bitrate video on a slow connection may pause more often (the player always keeps 12 seconds of the video itself)."),
+	];
+
+	/// <summary>The forward cache ceiling in MB for a saved key (an unknown key reads as Standard).</summary>
+	public static int CacheMb(string? key) => key == CacheSmall ? SmallCacheMb : DefaultCacheMb;
 
 	public const string Header = "Memory limit";
 
@@ -115,8 +130,9 @@ public static class MemoryBudget
 	public static int NextSpacing(int previousSeconds, bool stillOver, int baseSeconds, int maxSeconds) =>
 		stillOver ? Math.Min(maxSeconds, Math.Max(baseSeconds, previousSeconds * 2)) : baseSeconds;
 
-	/// <summary><c>set_memory_budget</c>'s args: <c>{"mb": n}</c>, or <c>{"mb": null}</c> for no limit.</summary>
-	public static JsonObject Command(int? mb) => new() { ["mb"] = mb is { } n ? JsonValue.Create(n) : null };
+	/// <summary><c>set_memory_budget</c>'s args: <c>{"mb": n|null, "cacheMb": n}</c> (null for no limit).</summary>
+	public static JsonObject Command(int? mb, int cacheMb = DefaultCacheMb) =>
+		new() { ["mb"] = mb is { } n ? JsonValue.Create(n) : null, ["cacheMb"] = cacheMb };
 }
 
 /// <summary>Windows' numbers on this process and this PC (Windows 10 1809 or later for the private working set).</summary>

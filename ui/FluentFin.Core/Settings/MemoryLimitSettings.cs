@@ -38,6 +38,26 @@ public sealed partial class MemoryLimitSettings(ISettings settings, Func<long>? 
 		}
 	}
 
+	public MemoryLimitChoice SelectedCache
+	{
+		get => FindCache(settings.PlayerCache);
+		set
+		{
+			if (value is not null && value.Key != FindCache(settings.PlayerCache).Key)
+			{
+				settings.PlayerCache = value.Key;
+				OnPropertyChanged();
+				OnPropertyChanged(nameof(CacheDetail));
+			}
+		}
+	}
+
+	/// <summary>The chosen video buffer's own words (applies to the next video played).</summary>
+	public string CacheDetail => $"{FindCache(settings.PlayerCache).Description} Applies to the next video you play.";
+
+	private static MemoryLimitChoice FindCache(string? key) =>
+		MemoryBudget.CacheChoices.FirstOrDefault(x => x.Key == key) ?? MemoryBudget.CacheChoices[0];
+
 	private static MemoryLimitChoice Find(string? key) =>
 		MemoryBudget.Choices.FirstOrDefault(x => x.Key == key) ?? MemoryBudget.Choices[0];
 }

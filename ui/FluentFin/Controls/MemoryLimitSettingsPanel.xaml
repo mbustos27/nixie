@@ -9,6 +9,7 @@
     xmlns:ctk="using:CommunityToolkit.WinUI.Controls"
     xmlns:settings="using:FluentFin.Core.Settings"
     xmlns:ui="using:CommunityToolkit.WinUI">
+    <StackPanel Spacing="4">
     <ctk:SettingsCard
         x:Name="MemoryLimitCard"
         Description="{x:Bind Memory.Detail, Mode=OneWay}"
@@ -22,4 +23,18 @@
             ItemsSource="{x:Bind Choices}"
             SelectedItem="{x:Bind Memory.Selected, Mode=TwoWay}" />
     </ctk:SettingsCard>
+    <ctk:SettingsCard
+        x:Name="VideoBufferCard"
+        Description="{x:Bind Memory.CacheDetail, Mode=OneWay}"
+        Header="Video buffer"
+        HeaderIcon="{ui:FontIcon Glyph=&#xE9D9;}">
+        <ComboBox
+            x:Name="VideoBufferBox"
+            MinWidth="180"
+            AutomationProperties.Name="Video buffer"
+            DisplayMemberPath="Name"
+            ItemsSource="{x:Bind CacheChoices}"
+            SelectedItem="{x:Bind Memory.SelectedCache, Mode=TwoWay}" />
+    </ctk:SettingsCard>
+    </StackPanel>
 </UserControl>
