@@ -19,6 +19,8 @@ public enum MpvControlsAction
 	VolumeDown,
 	ToggleMute,
 	ToggleFullScreen,
+	/// <summary>Nixie 1.18: P, the mini player (a small always-on-top window), and back.</summary>
+	ToggleMiniPlayer,
 	Escape,
 	Next,
 	Previous,
@@ -154,6 +156,39 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 
 	/// <summary>Set by the page: full screen to a given state (the window, the title bar, the pane, and the backend told).</summary>
 	public Action<bool>? SetFullScreen { get; set; }
+
+	/// <summary>Nixie 1.18: set by the page: the mini player on or off (the window's presenter; MiniPlayerSwitch decides).</summary>
+	public Action<bool>? SetMini { get; set; }
+
+	/// <summary>Nixie 1.18: the mini player is offered: the composition path with a video shown (the button shows, P works).</summary>
+	[ObservableProperty]
+	public partial bool MiniOffered { get; set; }
+
+	/// <summary>Nixie 1.18: the window is the mini player now: the bars give way to the mini bar.</summary>
+	[ObservableProperty]
+	public partial bool IsMini { get; set; }
+
+	/// <summary>Nixie 1.18: the button and P: in when offered, out when it is on. Nothing when it is not offered.</summary>
+	public void ToggleMini()
+	{
+		NotifyActivity();
+		// the press flips what the last press asked for, not what the window is yet (a change takes a moment: P, P, P ends on)
+		var want = !_miniWanted;
+		if (want && !MiniOffered)
+		{
+			return;
+		}
+
+		_miniWanted = want;
+		SetMini?.Invoke(want);
+	}
+
+	private bool _miniWanted;
+
+	/// <summary>The page did not take the last ask (not offered here, the page went, full screen came first): the next P asks afresh.</summary>
+	public void MiniNotTaken() => _miniWanted = IsMini;
+
+	partial void OnIsMiniChanged(bool value) => _miniWanted = value;
 
 	/// <summary>Set by the page: Esc, which leaves full screen, or else the page.</summary>
 	public Action? Escape { get; set; }
@@ -2224,6 +2259,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 			case MpvControlsAction.VolumeDown: return StepVolume(-1, wakeControls: true);
 			case MpvControlsAction.ToggleMute: return ToggleMute();
 			case MpvControlsAction.ToggleFullScreen: ToggleFullScreen(); return Task.CompletedTask;
+			case MpvControlsAction.ToggleMiniPlayer: ToggleMini(); return Task.CompletedTask;
 			case MpvControlsAction.Escape: Escape?.Invoke(); return Task.CompletedTask;
 			case MpvControlsAction.Next: return Next();
 			case MpvControlsAction.Previous: return Previous();
@@ -2292,6 +2328,8 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 			Keys.M when !control && !shift => MpvControlsAction.ToggleMute,
 			Keys.F when !control && !shift => MpvControlsAction.ToggleFullScreen,
 			Keys.F11 when !control && !shift => MpvControlsAction.ToggleFullScreen,
+			// Nixie 1.18: P, the mini player (Shift+P is Previous)
+			Keys.P when !control && !shift => MpvControlsAction.ToggleMiniPlayer,
 			// the backend's own key for its Skip (docs/BRIDGE.md §4 skip_segment); nothing on offer, nothing is sent
 			Keys.S when !control && !shift => MpvControlsAction.SkipSegment,
 			// 1.6 skip: Shift+S, skip a part in every episode of the show (the mark sheet)

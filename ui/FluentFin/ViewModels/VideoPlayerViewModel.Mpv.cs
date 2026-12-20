@@ -217,6 +217,12 @@ public partial class VideoPlayerViewModel
 	/// <summary>Set by the page: full screen on/off the way the other players do it (presenter, title bar; the pane is PlayerChrome's).</summary>
 	public Action<bool>? SetFullScreen { get; set; }
 
+	/// <summary>Nixie 1.18: set by the page: the mini player on or off (the window's presenter).</summary>
+	public Action<bool>? SetMini { get; set; }
+
+	/// <summary>Nixie 1.18: set by the page: the window is the mini player now (the next episode's controls start in it).</summary>
+	public Func<bool>? IsMiniNow { get; set; }
+
 	/// <summary>Set by the page: whether the window is full screen now (its presenter).</summary>
 	public Func<bool>? IsFullScreen { get; set; }
 
@@ -1144,6 +1150,9 @@ public partial class VideoPlayerViewModel
 		},
 		TrickplaySheetAt = (itemId, width, sheet) => Guid.TryParse(itemId, out var id) ? JellyfinClient.GetTrickplayImage(new BaseItemDto { Id = id }, sheet, width) : null,
 		IsFullScreen = IsFullScreen?.Invoke() ?? false,
+		// Nixie 1.18: the mini player is offered on the composition path only (FluentFin's controls); a next episode's controls start in it
+		MiniOffered = true,
+		IsMini = IsMiniNow?.Invoke() ?? false,
 		// 1.6 player: the Playback stats (Settings' button; get_stats answered through this page's generation)
 		ShowStatsButton = settings.ShowPlaybackStatsButton,
 		Query = (command, args) => mpvPlayback.QueryIfCurrentAsync(generation, command, args),
@@ -1156,6 +1165,7 @@ public partial class VideoPlayerViewModel
 			SetFullScreen?.Invoke(fullScreen);
 			_ = OnFullScreenChanged(fullScreen);
 		},
+		SetMini = mini => SetMini?.Invoke(mini),
 		GoBack = () =>
 		{
 			if (!(GoBack?.Invoke() ?? navigationService.GoBack()))

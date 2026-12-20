@@ -42,6 +42,19 @@ public static class WindowPlacementKeeper
 	private static Microsoft.UI.Dispatching.DispatcherQueueTimer? _saveTimer;
 	private static SavedWindowPlacement? _saved;
 
+	/// <summary>
+	/// Nixie 1.18: the window is the mini player (a small always-on-top Overlapped window): its place is not followed or kept, so a close
+	/// in the mini player keeps the place from before it, and the next start does not open at 480 x 270.
+	/// </summary>
+	public static bool MiniActive { get; set; }
+
+	/// <summary>The mini player is left: the window's place is followed again (once the restored place has settled).</summary>
+	public static void EndMini()
+	{
+		MiniActive = false;
+		QueueTrack();
+	}
+
 	/// <summary>Where the window opens, before it first shows: as it was closed, or (the first start) maximised on the main monitor.</summary>
 	public static void Open(WindowEx window, ILocalSettingsService settings, ILogger log)
 	{
@@ -184,7 +197,7 @@ public static class WindowPlacementKeeper
 	/// <summary>The window as it is now, when it is in a window (not minimised, not full screen, framed): true when it was taken.</summary>
 	private static bool Track()
 	{
-		if (_hwnd == 0 || KindNow() != AppWindowPresenterKind.Overlapped || IsIconic(_hwnd) || !IsWindowVisible(_hwnd)
+		if (MiniActive || _hwnd == 0 || KindNow() != AppWindowPresenterKind.Overlapped || IsIconic(_hwnd) || !IsWindowVisible(_hwnd)
 			|| (GetWindowLongPtr(_hwnd, GWL_STYLE) & WS_THICKFRAME) == 0)
 		{
 			return false;

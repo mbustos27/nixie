@@ -552,7 +552,7 @@
             PointerEntered="OnBarPointerEntered"
             PointerExited="OnBarPointerExited"
             Style="{StaticResource PlayerTopBarBaseStyle}"
-            Visibility="{x:Bind VisibleIf(Controls.ControlsVisible), Mode=OneWay}">
+            Visibility="{x:Bind VisibleFull(Controls.ControlsVisible, Controls.IsMini), Mode=OneWay}">
             <StackPanel Orientation="Horizontal" Spacing="16">
                 <Button
                     x:Name="BackButton"
@@ -680,7 +680,7 @@
             PointerExited="OnBarPointerExited"
             SizeChanged="OnBottomBarSizeChanged"
             Style="{StaticResource PlayerBottomBarBaseStyle}"
-            Visibility="{x:Bind VisibleIf(Controls.ControlsVisible), Mode=OneWay}">
+            Visibility="{x:Bind VisibleFull(Controls.ControlsVisible, Controls.IsMini), Mode=OneWay}">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
@@ -1370,6 +1370,18 @@
                                 Placement="TopEdgeAlignedRight" />
                         </Button.Flyout>
                     </Button>
+                    <!--  Nixie 1.18: the mini player, beside Full screen (composition path only: Controls.MiniOffered)  -->
+                    <Button
+                        x:Name="MiniButton"
+                        AllowFocusOnInteraction="False"
+                        AutomationProperties.AcceleratorKey="P"
+                        AutomationProperties.Name="Mini player"
+                        Click="OnMiniClick"
+                        Style="{StaticResource PlayerButton}"
+                        ToolTipService.ToolTip="Mini player (P)"
+                        Visibility="{x:Bind VisibleIf(Controls.MiniOffered), Mode=OneWay}">
+                        <FontIcon FontSize="18" Glyph="&#xE8A7;" />
+                    </Button>
                     <Button
                         x:Name="FullScreenButton"
                         AllowFocusOnInteraction="False"
@@ -1389,6 +1401,73 @@
             PlayerStatsPanelStyle places it clear of its top bar's controls), over the bars' scrims, so a click on it is always
             its own (never the scrim's, which is the video's)
         -->
+        <!--
+            Nixie 1.18: the mini player's bar, in every theme (the window is 480 x 270 then, so the bars give way): Play/Pause, a seek
+            slider, Back to full and Close (leaves the player). Shown while paused, with the pointer over the window or the keyboard on it.
+        -->
+        <Grid
+            x:Name="MiniBar"
+            Canvas.ZIndex="3"
+            Padding="8,18,8,6"
+            VerticalAlignment="Bottom"
+            ColumnSpacing="6"
+            Visibility="Collapsed">
+            <Grid.Background>
+                <LinearGradientBrush StartPoint="0,1" EndPoint="0,0">
+                    <GradientStop Offset="0" Color="#E6000000" />
+                    <GradientStop Offset="1" Color="#00000000" />
+                </LinearGradientBrush>
+            </Grid.Background>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Button
+                x:Name="MiniPlayPauseButton"
+                AllowFocusOnInteraction="False"
+                AutomationProperties.AcceleratorKey="Space"
+                AutomationProperties.Name="{x:Bind PlayPauseName(Controls.IsPaused), Mode=OneWay}"
+                Click="OnPlayPauseClick"
+                Style="{StaticResource PlayerButton}"
+                ToolTipService.ToolTip="{x:Bind PlayPauseToolTip(Controls.IsPaused), Mode=OneWay}">
+                <FontIcon FontSize="18" Glyph="{x:Bind PlayPauseGlyph(Controls.IsPaused), Mode=OneWay}" />
+            </Button>
+            <Slider
+                x:Name="MiniSeek"
+                Grid.Column="1"
+                VerticalAlignment="Center"
+                AllowFocusOnInteraction="False"
+                AutomationProperties.Name="Seek"
+                IsThumbToolTipEnabled="False"
+                Minimum="0"
+                SmallChange="5"
+                StepFrequency="1"
+                ValueChanged="OnMiniSeekChanged" />
+            <Button
+                x:Name="MiniRestoreButton"
+                Grid.Column="2"
+                AllowFocusOnInteraction="False"
+                AutomationProperties.AcceleratorKey="P"
+                AutomationProperties.Name="Back to full"
+                Click="OnMiniClick"
+                Style="{StaticResource PlayerButton}"
+                ToolTipService.ToolTip="Back to full (P)">
+                <FontIcon FontSize="18" Glyph="&#xE73F;" />
+            </Button>
+            <Button
+                x:Name="MiniCloseButton"
+                Grid.Column="3"
+                AllowFocusOnInteraction="False"
+                AutomationProperties.Name="Close and go back"
+                Click="OnMiniCloseClick"
+                Style="{StaticResource PlayerButton}"
+                ToolTipService.ToolTip="Close">
+                <FontIcon FontSize="18" Glyph="&#xE711;" />
+            </Button>
+        </Grid>
+
         <controls:PlaybackStatsPanel x:Name="StatsPanel" Controls="{x:Bind Controls, Mode=OneWay}" />
         <!--  end 1.6 player  -->
 

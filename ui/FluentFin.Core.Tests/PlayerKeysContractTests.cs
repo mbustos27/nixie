@@ -37,7 +37,7 @@ public sealed class PlayerKeysContractTests
 	[
 		"Padding", "Margin", "Background", "BorderBrush", "BorderThickness", "CornerRadius", "HorizontalAlignment", "VerticalAlignment",
 		"Width", "MaxWidth", "MinWidth", "Height", "MinHeight", "MaxHeight", "Opacity",
-		"dc:DriveInPlayer.Console", "dc:DriveInPlayer.Clock", "cc:CinematicPlayer.TopTabs",
+		"dc:DriveInPlayer.Console", "dc:DriveInPlayer.Clock", "cc:CinematicPlayer.TopTabs", "ec:EditorialPlayer.Column",
 	];
 
 	private static XDocument Load(params string[] parts) => XDocument.Load(Path.Combine([RepoRoot, "FluentFin", .. parts]));

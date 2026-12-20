@@ -82,6 +82,7 @@ public sealed partial class MpvPlayerControls : UserControl
 		// bars, also one a control below it marked handled (in 1.3.1 Root heard only moves nothing had handled)
 		Root.AddHandler(PointerMovedEvent, new PointerEventHandler(OnPointerMoved), handledEventsToo: true);
 		Root.AddHandler(PointerEnteredEvent, new PointerEventHandler(OnPointerMoved), handledEventsToo: true);
+		InitMini(); // Nixie 1.18
 	}
 
 	public MpvControlsViewModel? Controls
@@ -125,6 +126,8 @@ public sealed partial class MpvPlayerControls : UserControl
 
 	private void OnControlsPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
 	{
+		MiniPropertyChanged(e.PropertyName); // Nixie 1.18
+
 		if (e.PropertyName is nameof(MpvControlsViewModel.StillSecondsLeft) or nameof(MpvControlsViewModel.IsStillPromptVisible))
 		{
 			UpdateStillShield(); // Nixie 1.15 (still): while it asks, a press answers and goes no further
@@ -1990,10 +1993,24 @@ public sealed partial class MpvPlayerControls : UserControl
 	private IReadOnlyList<Jellyfin.Sdk.Generated.Models.ChapterInfo> _chapters = [];
 	private string? _chaptersFor;
 
+	/// <summary>Nixie 1.18: the playing item's chapters in order, for a theme's bulbs and column (empty until the item answers, or when it has none).</summary>
+	public IReadOnlyList<PlayerChapter> Chapters { get; private set; } = [];
+
+	/// <summary>Nixie 1.18: the chapters were asked for and answered (a new item, or the answer after a retry).</summary>
+	public event EventHandler? ChaptersChanged;
+
 	/// <summary>The playing item's chapters, asked for once per item (PlayingItem): the button enabled with them, disabled without.</summary>
 	private async void RefreshChapters()
 	{
 		var id = Controls?.ItemId;
+		if (!string.Equals(_chaptersFor, id, StringComparison.OrdinalIgnoreCase) && Chapters.Count > 0)
+		{
+			// Nixie 1.18: another item: the last one's bulbs and column go at once, not when this one answers
+			_chapters = [];
+			Chapters = [];
+			ChaptersChanged?.Invoke(this, EventArgs.Empty);
+		}
+
 		_chaptersFor = id;
 		var item = await PlayingItem.Get(id);
 		if (!string.Equals(Controls?.ItemId, id, StringComparison.OrdinalIgnoreCase))
@@ -2008,6 +2025,8 @@ public sealed partial class MpvPlayerControls : UserControl
 		}
 
 		_chapters = item?.Chapters?.Where(c => c.StartPositionTicks is >= 0).ToList() ?? [];
+		Chapters = PlayerChapters.From(_chapters, 0);
+		ChaptersChanged?.Invoke(this, EventArgs.Empty);
 		ChaptersButton.IsEnabled = _chapters.Count > 0;
 		Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ChaptersButton, PlayerChapters.ButtonName(_chapters.Count));
 		ToolTipService.SetToolTip(ChaptersButton, PlayerChapters.ToolTip(_chapters.Count));

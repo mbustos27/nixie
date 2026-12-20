@@ -58,6 +58,7 @@ public sealed class PlayerKeyRouterTests
 		// Shift+N, Shift+P, media keys
 		R("N", MpvControlsViewModel.Keys.N, MpvControlsAction.Next, shift: true),
 		R("P", MpvControlsViewModel.Keys.P, MpvControlsAction.Previous, shift: true),
+		R("Mini player", MpvControlsViewModel.Keys.P, MpvControlsAction.ToggleMiniPlayer),
 		R("Media next", MpvControlsViewModel.Keys.MediaNext, MpvControlsAction.Next),
 		R("Media previous", MpvControlsViewModel.Keys.MediaPrevious, MpvControlsAction.Previous),
 		R("Media play/pause", MpvControlsViewModel.Keys.MediaPlayPause, MpvControlsAction.TogglePause),

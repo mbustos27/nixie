@@ -8,6 +8,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Shapes;
 using Windows.UI;
 
 namespace FluentFin.Themes.DriveIn.Controls;
@@ -58,6 +59,11 @@ public static class DriveInPlayer
 		public Slider? Seek;
 		public TextBlock? ClockCaption;
 		public bool Console;
+		public Canvas? Bulbs;
+		public MpvPlayerControls? Player;
+		public EventHandler? ChaptersHandler;
+		public string BulbKey = "";
+		public readonly List<Ellipse> BulbShapes = [];
 	}
 
 	private static void Toggle(DependencyObject d, bool on, bool console)
@@ -188,17 +194,38 @@ public static class DriveInPlayer
 
 		// the seek bar lit as a neon tube: the stroke stack of the top bar's tab underline, under the bar's own fill, as long
 		// as the part played (no blur effect, nothing per frame but its width)
-		if (DriveInRows.Find<Slider>(bar, "SeekBar") is { Parent: Grid seekCell } seek && !BulbFrame.HighContrast())
+		if (DriveInRows.Find<Slider>(bar, "SeekBar") is { Parent: Grid seekCell } seek)
 		{
 			dress.Seek = seek;
-			dress.Tube = new NeonUnderline { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left, Width = 0 };
-			Grid.SetColumn(dress.Tube, Grid.GetColumn(seek));
-			Grid.SetRow(dress.Tube, Grid.GetRow(seek));
-			seekCell.Children.Insert(seekCell.Children.IndexOf(seek), dress.Tube);
-			dress.Added.Add((seekCell, dress.Tube));
+			// high contrast: no neon tube (no glow), but the chapter bulbs stay, in the system's colors (the theme's HighContrast brushes)
+			if (!BulbFrame.HighContrast())
+			{
+				dress.Tube = new NeonUnderline { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left, Width = 0 };
+				Grid.SetColumn(dress.Tube, Grid.GetColumn(seek));
+				Grid.SetRow(dress.Tube, Grid.GetRow(seek));
+				seekCell.Children.Insert(seekCell.Children.IndexOf(seek), dress.Tube);
+				dress.Added.Add((seekCell, dress.Tube));
+			}
+
 			void Resized(object sender, SizeChangedEventArgs e) => Update(dress);
 			seek.SizeChanged += Resized;
 			dress.Restore.Add(() => seek.SizeChanged -= Resized);
+
+			// Nixie 1.18: a bulb on the tube at each chapter, lit once the film has passed it. Never hit-testable and unseen by
+			// Narrator (the Chapters button is the way to them); the bar's own parts and logic are untouched
+			dress.Bulbs = new Canvas { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Stretch, Height = BulbSize, IsHitTestVisible = false };
+			AutomationProperties.SetAccessibilityView(dress.Bulbs, AccessibilityView.Raw);
+			Grid.SetColumn(dress.Bulbs, Grid.GetColumn(seek));
+			Grid.SetRow(dress.Bulbs, Grid.GetRow(seek));
+			seekCell.Children.Insert(seekCell.Children.IndexOf(seek) + 1, dress.Bulbs);
+			dress.Added.Add((seekCell, dress.Bulbs));
+			if (Owner(bar) is { } player)
+			{
+				dress.Player = player;
+				dress.ChaptersHandler = (_, _) => bar.DispatcherQueue.TryEnqueue(() => Update(dress));
+				player.ChaptersChanged += dress.ChaptersHandler;
+				dress.Restore.Add(() => player.ChaptersChanged -= dress.ChaptersHandler);
+			}
 		}
 	}
 
@@ -296,6 +323,11 @@ public static class DriveInPlayer
 			tube.Width = duration > TimeSpan.Zero ? Math.Clamp(position / duration, 0, 1) * track : 0;
 		}
 
+		if (dress.Bulbs is { } bulbs && dress.Seek is { } seekBar)
+		{
+			ShowBulbs(dress, bulbs, c, Math.Max(0, seekBar.ActualWidth - 20));
+		}
+
 		if (dress.Volume is { } volume)
 		{
 			Set(volume, c.IsMuted ? "0" : Math.Clamp(c.Volume, 0, 999).ToString(System.Globalization.CultureInfo.InvariantCulture), c.IsMuted ? "Muted" : $"Volume {c.Volume}");
@@ -314,6 +346,42 @@ public static class DriveInPlayer
 			var (digits, half) = DriveInText.Clock(DateTime.Now + TimeSpan.FromTicks((long)(left.Ticks / speed)));
 			Set(clock, digits, $"Ends at {digits} {half}");
 			caption.Text = $"ENDS AT · {half}";
+		}
+	}
+
+	/// <summary>The chapter bulbs' size: small beads on the tube.</summary>
+	private const double BulbSize = 10;
+
+	/// <summary>
+	/// Nixie 1.18: draws the chapter bulbs for the track's width. Rebuilt only when their places change (a new item, a resize);
+	/// as the film plays, only the lit ones are re-colored.
+	/// </summary>
+	private static void ShowBulbs(Dress dress, Canvas canvas, MpvControlsViewModel c, double track)
+	{
+		var chapters = dress.Player?.Chapters ?? [];
+		var layout = ChapterBulbs.Layout(chapters, c.DurationTicks, c.PositionTicks, track);
+		var key = string.Join('|', layout.Select(b => $"{b.Fraction:F5}")) + $"@{track:F0}";
+		if (key != dress.BulbKey)
+		{
+			dress.BulbKey = key;
+			canvas.Children.Clear();
+			dress.BulbShapes.Clear();
+			foreach (var bulb in layout)
+			{
+				var shape = new Ellipse { Width = BulbSize, Height = BulbSize, StrokeThickness = 1.5 };
+				Canvas.SetLeft(shape, 10 + bulb.Fraction * track - BulbSize / 2);
+				ToolTipService.SetToolTip(shape, bulb.Name);
+				canvas.Children.Add(shape);
+				dress.BulbShapes.Add(shape);
+			}
+		}
+
+		for (var i = 0; i < layout.Count && i < dress.BulbShapes.Count; i++)
+		{
+			var shape = dress.BulbShapes[i];
+			var lit = layout[i].Lit;
+			shape.Fill = (Brush)Application.Current.Resources[lit ? "DriveInNeonCoreBrush" : "DriveInConsoleBrush"];
+			shape.Stroke = (Brush)Application.Current.Resources[lit ? "DriveInNeonCoralBrush" : "DriveInTileRestBrush"];
 		}
 	}
 

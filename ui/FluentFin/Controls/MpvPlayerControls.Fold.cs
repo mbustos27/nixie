@@ -136,7 +136,9 @@ public sealed partial class MpvPlayerControls
 			Left = _leftWidth,
 			Stats = Controls?.ShowStatsButton == true ? PartWidth(BarFold.Stats) : 0,
 			Right = [.. PlayerBarFold.RightOrder.Select(PartWidth)],
-			FullScreen = Math.Max(PlayerBarFold.Button, FullScreenButton.DesiredSize.Width),
+			// Nixie 1.18: the mini player's button beside it (0 while it is not offered)
+			FullScreen = Math.Max(PlayerBarFold.Button, FullScreenButton.DesiredSize.Width)
+				+ (MiniButton.Visibility == Visibility.Visible ? Math.Max(PlayerBarFold.Button, MiniButton.DesiredSize.Width) : 0),
 			PlayPause = Math.Max(60, PlayPauseButton.DesiredSize.Width),
 			SkipBack = PartWidth(BarFold.SkipBack),
 			SkipForward = PartWidth(BarFold.SkipForward),
