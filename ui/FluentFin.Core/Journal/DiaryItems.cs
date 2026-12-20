@@ -88,7 +88,20 @@ public sealed partial class DiaryEntryViewModel : ObservableObject
 
 	public string RatingText => StarRating.Describe(Rating);
 
-	partial void OnRatingChanged(int value) => OnPropertyChanged(nameof(RatingText));
+	/// <summary>Nixie 1.19 (social, D2, D3): what Narrator reads for the row's read-only stars ("Rated 3.5 of 5 stars"), and whether they show at all (an unrated row draws no empty stars).</summary>
+	public string StarsName => Rating == 0 ? "Not rated" : "Rated " + RatingText;
+
+	public bool HasRating => Rating > 0;
+
+	/// <summary>Nixie 1.19 (social, D2): the row's "..." button names its row, not "Entry options" 133 times.</summary>
+	public string OptionsName => $"Entry options for {SeriesName} {EpisodeCode}".TrimEnd();
+
+	partial void OnRatingChanged(int value)
+	{
+		OnPropertyChanged(nameof(RatingText));
+		OnPropertyChanged(nameof(StarsName));
+		OnPropertyChanged(nameof(HasRating));
+	}
 
 	/// <summary>
 	/// Nixie 1.13 (clear; the gate's clear113-hints): what Narrator reads for the entry (the list's item names itself by its entry's

@@ -140,12 +140,27 @@
             </StackPanel>
         </Grid>
 
-        <InfoBar
-            Grid.Row="2"
-            IsClosable="False"
-            IsOpen="{x:Bind ViewModel.HasError, Mode=OneWay}"
-            Message="{x:Bind ViewModel.ErrorText, Mode=OneWay}"
-            Severity="Warning" />
+        <StackPanel Grid.Row="2">
+            <InfoBar
+                IsClosable="False"
+                IsOpen="{x:Bind ViewModel.HasError, Mode=OneWay}"
+                Message="{x:Bind ViewModel.ErrorText, Mode=OneWay}"
+                Severity="Warning" />
+            <InfoBar
+                x:Name="UndoBar"
+                IsClosable="True"
+                IsOpen="{x:Bind ViewModel.HasUndo, Mode=TwoWay}"
+                Message="{x:Bind ViewModel.UndoText, Mode=OneWay}"
+                Severity="Informational">
+                <InfoBar.ActionButton>
+                    <Button
+                        x:Name="UndoButton"
+                        AutomationProperties.Name="Undo delete"
+                        Command="{x:Bind ViewModel.UndoDeleteCommand}"
+                        Content="Undo" />
+                </InfoBar.ActionButton>
+            </InfoBar>
+        </StackPanel>
 
         <!--  The diary, a month at a time  -->
         <ListView
@@ -262,7 +277,9 @@
                                 ToolTipService.ToolTip="{x:Bind NotToldText}"
                                 Visibility="{x:Bind NotOnServer}" />
                             <controls:HalfStarRating
+                                AutomationProperties.Name="{x:Bind StarsName, Mode=OneWay}"
                                 IsReadOnly="True"
+                                Visibility="{x:Bind HasRating, Mode=OneWay}"
                                 StarSize="16"
                                 Value="{x:Bind Rating, Mode=OneWay}" />
                         </StackPanel>
@@ -270,7 +287,9 @@
                         <Button
                             Grid.Column="4"
                             VerticalAlignment="Center"
-                            AutomationProperties.Name="Entry options"
+                            MinWidth="40"
+                            MinHeight="40"
+                            AutomationProperties.Name="{x:Bind OptionsName}"
                             Background="Transparent"
                             BorderThickness="0">
                             <FontIcon FontSize="16" Glyph="&#xE712;" />

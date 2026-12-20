@@ -204,7 +204,7 @@ public sealed partial class HalfStarRating : UserControl
 		// element has left (Narrator, any assistive tool), and a peer holding the element held it and its whole tree
 		private HalfStarRating Element => Owner as HalfStarRating ?? throw new Microsoft.UI.Xaml.Automation.ElementNotAvailableException();
 
-		protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.Slider;
+		protected override AutomationControlType GetAutomationControlTypeCore() => Element.IsReadOnly ? AutomationControlType.Text : AutomationControlType.Slider; // 1.19 (D3): a read-only row of stars is text, not a slider
 
 		protected override string GetClassNameCore() => nameof(HalfStarRating);
 

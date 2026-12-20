@@ -254,6 +254,64 @@ public sealed class DiaryViewModelTests : IDisposable
 		Assert.NotNull(_journal.Store.GetEntry(TempJournal.Alice, entry.Id)!.DeletedAt);
 	}
 
+	// Nixie 1.19 (social): Undo after a delete brings the entry back, once, and only for the last delete
+	[Fact]
+	public async Task Undo_BringsTheDeletedEntryBack_AndGoesAway()
+	{
+		var first = Add("Severance", 2, 5, Utc(2026, 11, 14, 20));
+		var second = Add("Andor", 1, 2, Utc(2026, 11, 13, 20));
+		await _vm.OnNavigatedTo(null!);
+		_dialogs.ConfirmDelete = false;
+		await _vm.DeleteCommand.ExecuteAsync(_vm.Groups[0][0]);
+		Assert.False(_vm.HasUndo); // a cancelled delete offers nothing
+
+		_dialogs.ConfirmDelete = true;
+		await _vm.DeleteCommand.ExecuteAsync(_vm.Groups[0][0]);
+		Assert.True(_vm.HasUndo);
+		Assert.Equal("Deleted Severance S2 E5.", _vm.UndoText);
+		await _vm.DeleteCommand.ExecuteAsync(_vm.Groups[0][0]); // a second delete: Undo is for this one now
+		Assert.Equal("Deleted Andor S1 E2.", _vm.UndoText);
+		Assert.True(_vm.IsEmpty);
+
+		await _vm.UndoDeleteCommand.ExecuteAsync(null);
+		Assert.False(_vm.HasUndo);
+		Assert.Equal(1, _vm.Groups.Sum(g => g.Count));
+		Assert.Null(_journal.Store.GetEntry(TempJournal.Alice, second.Id)!.DeletedAt);
+		Assert.NotNull(_journal.Store.GetEntry(TempJournal.Alice, first.Id)!.DeletedAt);
+		await _vm.UndoDeleteCommand.ExecuteAsync(null); // nothing left to undo: nothing changes
+		Assert.Equal(1, _vm.Groups.Sum(g => g.Count));
+	}
+
+	[Fact]
+	public async Task Undo_IsGoneAfterLeavingThePage()
+	{
+		Add("Severance", 2, 5, Utc(2026, 11, 14, 20));
+		await _vm.OnNavigatedTo(null!);
+		_dialogs.ConfirmDelete = true;
+		await _vm.DeleteCommand.ExecuteAsync(_vm.Groups[0][0]);
+		Assert.True(_vm.HasUndo);
+		await _vm.OnNavigatedFrom();
+		Assert.False(_vm.HasUndo);
+		await _vm.UndoDeleteCommand.ExecuteAsync(null);
+		Assert.True(_vm.IsEmpty);
+	}
+
+	// Nixie 1.19 (social, D2, D3): rows name themselves apart, and read-only stars say what they hold
+	[Fact]
+	public async Task Rows_HaveOwnNames_AndUnratedRowsDrawNoStars()
+	{
+		var rated = Add("Severance", 2, 5, Utc(2026, 11, 14, 20));
+		Add("Andor", 1, 2, Utc(2026, 11, 13, 20));
+		await _vm.OnNavigatedTo(null!);
+		var rows = _vm.Groups.SelectMany(g => g).ToList();
+		Assert.Equal(["Entry options for Severance S2 E5", "Entry options for Andor S1 E2"], rows.Select(r => r.OptionsName));
+		Assert.All(rows, r => { Assert.False(r.HasRating); Assert.Equal("Not rated", r.StarsName); });
+		rows[0].Rating = 7;
+		Assert.True(rows[0].HasRating);
+		Assert.Equal("Rated 3.5 of 5 stars", rows[0].StarsName);
+		_ = rated;
+	}
+
 	[Fact]
 	public async Task Exports_AreWrittenWhereTheUserPicked()
 	{
