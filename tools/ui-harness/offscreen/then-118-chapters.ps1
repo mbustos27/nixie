@@ -6,24 +6,39 @@
 $chTheme = if ($env:NIXIE_LAYOUT) { $env:NIXIE_LAYOUT } else { 'Default' }
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 
-function Ch118-Rows {
+$chN = if ($env:FAKE_CHAPTERS -match '^\d+$' -and [int]$env:FAKE_CHAPTERS -gt 6) { [int]$env:FAKE_CHAPTERS } else { 6 }
+function Ch118-Rows([switch]$All) {
     $win = [System.Windows.Automation.AutomationElement]::FromHandle($script:hwnd)
     if (-not $win) { return @() }
     @($win.FindAll([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.PropertyCondition(
         [System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button))) |
-        Where-Object { $_.Current.Name -like 'Go to *' -and -not $_.Current.IsOffscreen })
+        Where-Object { $_.Current.Name -like 'Go to *' -and ($All -or -not $_.Current.IsOffscreen) })
 }
 function Ch118-Elapsed { $e = Find-Ui -Id 'ElapsedText'; if ($e) { $e.Current.Name } else { '' } }
 
 Say "then-118-chapters: theme $chTheme"
 $chButton = Wait-Ui -Id 'ChaptersButton' -Seconds 10
-Check "118 $chTheme | the bar's Chapters button counts the chapters (Chapters, 6)" ($chButton -and $chButton.Current.Name -eq 'Chapters, 6') $(if ($chButton) { $chButton.Current.Name })
+Check "118 $chTheme | the bar's Chapters button counts the chapters (Chapters, $chN)" ($chButton -and $chButton.Current.Name -eq "Chapters, $chN") $(if ($chButton) { $chButton.Current.Name })
 
 if ($chTheme -eq 'Editorial') {
     # paused with the bars up (the play step leaves it so): the column is there
     $rows = @(); [void](Wait-Until { $script:chRows = @(Ch118-Rows); if ($script:chRows.Count -gt 0) { $true } } -Seconds 8 -PollMs 200); $rows = $script:chRows
-    Check "118 $chTheme | paused: the column lists every chapter (6 buttons named 'Go to ...')" ($rows.Count -eq 6) "rows $($rows.Count)"
-    if ($rows.Count -eq 6) {
+    $allRows = @(Ch118-Rows -All)
+    Check "118 $chTheme | paused: the column lists every chapter ($chN buttons named 'Go to ...', in the tree)" ($allRows.Count -eq $chN) "all $($allRows.Count) shown $($rows.Count)"
+    if ($chN -gt 6) {
+        # a real-shape item: the column scrolls, stays clear of the bars, and the last chapter is reachable by keyboard
+        $win = [OffscreenUi]::RectOf([System.Windows.Automation.AutomationElement]::FromHandle($script:hwnd))
+        $seekTop = ([OffscreenUi]::RectOf((Find-Ui -Id 'SeekBar'))).Top
+        Check "118 $chTheme | $chN chapters: the column shows some, not all (it scrolls)" ($rows.Count -ge 5 -and $rows.Count -lt $chN) "shown $($rows.Count)"
+        Check "118 $chTheme | every shown row is clear of the seek bar and inside the window" (@($rows | Where-Object { $q = [OffscreenUi]::RectOf($_); $q.Bottom -gt $seekTop -or $q.Right -gt $win.Right }).Count -eq 0)
+        $lastRow = $allRows[-1]
+        [void][OffscreenUi]::SetFocus($lastRow); Start-Sleep -Milliseconds 600
+        Check "118 $chTheme | the last chapter is reachable by keyboard (focus scrolls it into view)" (-not $lastRow.Current.IsOffscreen) "offscreen $($lastRow.Current.IsOffscreen)"
+        Shot "118-column24-$chTheme"
+        [OffscreenUi]::InvokeAsync([OffscreenUi]::InvokePatternOf($lastRow)); Start-Sleep -Milliseconds 800
+        Check "118 $chTheme | choosing the last chapter seeks there (elapsed $(Ch118-Elapsed))" ((Ch118-Elapsed) -match '^\d+:\d\d')
+    }
+    elseif ($rows.Count -eq 6) {
         Check "118 $chTheme | the chapter playing is named so for Narrator ('..., playing now')" (@($rows | Where-Object { $_.Current.Name -like '*playing now' }).Count -eq 1) (($rows | ForEach-Object { $_.Current.Name }) -join ' | ')
         $player = [OffscreenUi]::RectOf((Find-Ui -Id 'SeekBar'))
         $last = [OffscreenUi]::RectOf($rows[5]); $first = [OffscreenUi]::RectOf($rows[0])

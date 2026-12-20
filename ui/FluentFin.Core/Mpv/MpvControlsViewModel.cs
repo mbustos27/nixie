@@ -172,11 +172,20 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	public void ToggleMini()
 	{
 		NotifyActivity();
-		if (IsMini || MiniOffered)
+		// the press flips what the last press asked for, not what the window is yet (a change takes a moment: P, P, P ends on)
+		var want = !_miniWanted;
+		if (want && !MiniOffered)
 		{
-			SetMini?.Invoke(!IsMini);
+			return;
 		}
+
+		_miniWanted = want;
+		SetMini?.Invoke(want);
 	}
+
+	private bool _miniWanted;
+
+	partial void OnIsMiniChanged(bool value) => _miniWanted = value;
 
 	/// <summary>Set by the page: Esc, which leaves full screen, or else the page.</summary>
 	public Action? Escape { get; set; }

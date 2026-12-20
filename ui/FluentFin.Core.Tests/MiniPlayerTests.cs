@@ -213,6 +213,19 @@ public sealed class MiniPlayerControlsTests
 	}
 
 	[Fact]
+	public void P_PressedThreeTimesBeforeTheWindowChanges_AsksOnOffOn()
+	{
+		var asked = new List<bool>();
+		var vm = Vm(asked, offered: true);
+
+		vm.ToggleMini();
+		vm.ToggleMini();
+		vm.ToggleMini();
+
+		Assert.Equal([true, false, true], asked); // IsMini never changed in between: each press flips the last one's ask
+	}
+
+	[Fact]
 	public void P_WhereItIsNotOffered_DoesNothing_ButAWayOutStillWorksInIt()
 	{
 		var asked = new List<bool>();
