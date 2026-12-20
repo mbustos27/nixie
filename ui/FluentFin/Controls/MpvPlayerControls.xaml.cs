@@ -82,6 +82,7 @@ public sealed partial class MpvPlayerControls : UserControl
 		// bars, also one a control below it marked handled (in 1.3.1 Root heard only moves nothing had handled)
 		Root.AddHandler(PointerMovedEvent, new PointerEventHandler(OnPointerMoved), handledEventsToo: true);
 		Root.AddHandler(PointerEnteredEvent, new PointerEventHandler(OnPointerMoved), handledEventsToo: true);
+		InitMini(); // Nixie 1.18
 	}
 
 	public MpvControlsViewModel? Controls
@@ -125,6 +126,8 @@ public sealed partial class MpvPlayerControls : UserControl
 
 	private void OnControlsPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
 	{
+		MiniPropertyChanged(e.PropertyName); // Nixie 1.18
+
 		if (e.PropertyName is nameof(MpvControlsViewModel.StillSecondsLeft) or nameof(MpvControlsViewModel.IsStillPromptVisible))
 		{
 			UpdateStillShield(); // Nixie 1.15 (still): while it asks, a press answers and goes no further

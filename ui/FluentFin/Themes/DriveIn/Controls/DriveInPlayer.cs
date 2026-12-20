@@ -194,14 +194,19 @@ public static class DriveInPlayer
 
 		// the seek bar lit as a neon tube: the stroke stack of the top bar's tab underline, under the bar's own fill, as long
 		// as the part played (no blur effect, nothing per frame but its width)
-		if (DriveInRows.Find<Slider>(bar, "SeekBar") is { Parent: Grid seekCell } seek && !BulbFrame.HighContrast())
+		if (DriveInRows.Find<Slider>(bar, "SeekBar") is { Parent: Grid seekCell } seek)
 		{
 			dress.Seek = seek;
-			dress.Tube = new NeonUnderline { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left, Width = 0 };
-			Grid.SetColumn(dress.Tube, Grid.GetColumn(seek));
-			Grid.SetRow(dress.Tube, Grid.GetRow(seek));
-			seekCell.Children.Insert(seekCell.Children.IndexOf(seek), dress.Tube);
-			dress.Added.Add((seekCell, dress.Tube));
+			// high contrast: no neon tube (no glow), but the chapter bulbs stay, in the system's colors (the theme's HighContrast brushes)
+			if (!BulbFrame.HighContrast())
+			{
+				dress.Tube = new NeonUnderline { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left, Width = 0 };
+				Grid.SetColumn(dress.Tube, Grid.GetColumn(seek));
+				Grid.SetRow(dress.Tube, Grid.GetRow(seek));
+				seekCell.Children.Insert(seekCell.Children.IndexOf(seek), dress.Tube);
+				dress.Added.Add((seekCell, dress.Tube));
+			}
+
 			void Resized(object sender, SizeChangedEventArgs e) => Update(dress);
 			seek.SizeChanged += Resized;
 			dress.Restore.Add(() => seek.SizeChanged -= Resized);

@@ -162,6 +162,21 @@ public sealed class MiniPlayerTests
 	}
 
 	[Fact]
+	public void AForcedWayOut_ResetsTheSwitch_SoTheNextPWorks()
+	{
+		// the page's forced leave (Esc, full screen, the page left) puts the window back at once: the switch must read "off"
+		var sw = new MiniPlayerSwitch();
+		Assert.True(sw.Request(true));
+		sw.Settled(true);
+		Assert.True(sw.IsOn);
+
+		sw.Reset();
+
+		Assert.False(sw.IsOn);
+		Assert.True(sw.Request(true));
+	}
+
+	[Fact]
 	public void AFailedChange_LeavesTheStateAsItWas_AndNothingWaits()
 	{
 		var sw = new MiniPlayerSwitch();
@@ -172,5 +187,49 @@ public sealed class MiniPlayerTests
 		Assert.False(sw.IsOn);
 		Assert.False(sw.IsBusy);
 		Assert.True(sw.Request(true)); // it can be tried again
+	}
+}
+
+/// <summary>Nixie 1.18: the controls' side of the mini player (P, the button, what is offered).</summary>
+public sealed class MiniPlayerControlsTests
+{
+	private static MpvControlsViewModel Vm(List<bool> asked, bool offered)
+	{
+		var vm = new MpvControlsViewModel((_, _) => Task.CompletedTask) { MiniOffered = offered, SetMini = asked.Add };
+		return vm;
+	}
+
+	[Fact]
+	public void P_AsksForTheMiniPlayer_WhenOffered_AndForTheWayBackWhenOn()
+	{
+		var asked = new List<bool>();
+		var vm = Vm(asked, offered: true);
+
+		Assert.True(vm.HandleKey(MpvControlsViewModel.Keys.P));
+		vm.IsMini = true;
+		Assert.True(vm.HandleKey(MpvControlsViewModel.Keys.P));
+
+		Assert.Equal([true, false], asked);
+	}
+
+	[Fact]
+	public void P_WhereItIsNotOffered_DoesNothing_ButAWayOutStillWorksInIt()
+	{
+		var asked = new List<bool>();
+		var vm = Vm(asked, offered: false);
+
+		vm.ToggleMini();
+		Assert.Empty(asked);
+
+		vm.IsMini = true; // already on (offer lost meanwhile): P still takes it out
+		vm.ToggleMini();
+		Assert.Equal([false], asked);
+	}
+
+	[Fact]
+	public void ShiftP_IsStillPrevious()
+	{
+		Assert.Equal(MpvControlsAction.Previous, MpvControlsViewModel.ActionFor(MpvControlsViewModel.Keys.P, false, true, false));
+		Assert.Null(MpvControlsViewModel.ActionFor(MpvControlsViewModel.Keys.P, true, false, false));
 	}
 }

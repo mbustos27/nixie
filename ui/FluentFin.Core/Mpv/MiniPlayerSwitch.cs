@@ -84,6 +84,17 @@ public sealed class MiniPlayerSwitch
 		return next is { } n && n != _on ? Request(n) : null;
 	}
 
+	/// <summary>
+	/// The window was put back at once (a forced way out: the page left, full screen, the window closing): it is off, nothing is
+	/// under way and nothing waits. Without this, <see cref="IsOn"/> stayed true and the next P did nothing.
+	/// </summary>
+	public void Reset()
+	{
+		_on = false;
+		_busy = false;
+		_pending = null;
+	}
+
 	/// <summary>The change failed (the presenter refused, the window went away): the state is what it was, and nothing waits.</summary>
 	public void Failed()
 	{

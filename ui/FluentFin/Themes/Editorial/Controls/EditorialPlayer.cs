@@ -140,7 +140,7 @@ public static class EditorialPlayer
 			_changed = (_, e) =>
 			{
 				if (e.PropertyName is nameof(Core.Mpv.MpvControlsViewModel.IsPaused) or nameof(Core.Mpv.MpvControlsViewModel.ControlsVisible)
-					or nameof(Core.Mpv.MpvControlsViewModel.PositionTicks))
+					or nameof(Core.Mpv.MpvControlsViewModel.PositionTicks) or nameof(Core.Mpv.MpvControlsViewModel.IsMini))
 				{
 					bar.DispatcherQueue.TryEnqueue(Refresh);
 				}
@@ -211,7 +211,7 @@ public static class EditorialPlayer
 			}
 
 			var chapters = _owner.Chapters;
-			if (!ChapterBulbs.ColumnShows(c.IsPaused, c.ControlsVisible, chapters.Count, _owner.ActualWidth))
+			if (c.IsMini || !ChapterBulbs.ColumnShows(c.IsPaused, c.ControlsVisible, chapters.Count, _owner.ActualWidth))
 			{
 				Hide();
 				return;

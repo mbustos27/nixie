@@ -6,6 +6,7 @@ same test video, so its runtime is that video's. A few items are fixed "showcase
 their names sort first in their library, so they are on the first page.
 """
 
+import os
 import datetime
 import hashlib
 import random
@@ -1362,6 +1363,10 @@ class Library:
 
     def chapters(self, item):
         names = ["Opening", "The Arrival", "Complications", "Turning Point", "Confrontation", "Credits"]
+        # FAKE_CHAPTERS=24 (Nixie 1.18): a real-shape item for the chapter column's scrolling and the bulbs' merging
+        count = int(os.environ.get("FAKE_CHAPTERS", "0") or 0)
+        if count > len(names):
+            names = names[:1] + ["Chapter %d: A Rather Long Chapter Title Number %d" % (k + 1, k + 1) for k in range(1, count - 1)] + ["Credits"]
         step = self.runtime // len(names)
         return [{"StartPositionTicks": k * step, "Name": n, "ImageTag": _tag(item["Id"], "Chapter%d" % k),
                  "ImageDateModified": iso(item["created"])} for k, n in enumerate(names)]

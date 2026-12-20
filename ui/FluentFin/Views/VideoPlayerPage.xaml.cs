@@ -61,6 +61,8 @@ public sealed partial class VideoPlayerPage : Page
 		_chrome.NavigatedTo();
 		ViewModel.ToggleFullScreen = () => MediaPlayerHost.OnPlayerDoubleTapped(MediaPlayerHost, new Microsoft.UI.Xaml.Input.DoubleTappedRoutedEventArgs());
 		ViewModel.SetFullScreen = SetMpvFullScreen;
+		ViewModel.SetMini = SetMiniFromControls; // Nixie 1.18
+		ViewModel.IsMiniNow = IsMiniOn;
 		// the state a running switch is making, also before its presenter change (the cover's frame comes first)
 		ViewModel.IsFullScreen = () => _switch.Target;
 		ViewModel.FocusVideo = FocusVideo;
@@ -70,6 +72,7 @@ public sealed partial class VideoPlayerPage : Page
 	protected override void OnNavigatedFrom(NavigationEventArgs e)
 	{
 		_navigatedFrom = true;
+		LeaveMiniNow("the page is left"); // Nixie 1.18: the window first, whatever the way out (Back, the end of the queue, a new play)
 		_chrome.NavigatedFrom();
 
 		// Seaglass 1.1.3 (PlayerPageLeave): the video first, so a request that waited for a running switch goes at once with
@@ -115,6 +118,8 @@ public sealed partial class VideoPlayerPage : Page
 
 	private void OnUnloaded(object sender, RoutedEventArgs e)
 	{
+		LeaveMiniNow("the page was removed"); // Nixie 1.18: a sign-out or a server switch takes the page out without navigating from it
+
 		// 1.7.3 fix round (the close crash): the app is closing (the backend is stopped, the window gone): nothing to give back.
 		// Giving the chrome back showed the top bar again in the window's teardown, and its queued layout read XAML, which
 		// answered E_UNEXPECTED: out of the dispatcher's callback, 0xc000027b
@@ -283,6 +288,11 @@ public sealed partial class VideoPlayerPage : Page
 	/// </summary>
 	private void SetMpvFullScreen(bool fullScreen)
 	{
+		if (fullScreen && _miniOn)
+		{
+			LeaveMiniNow("full screen asked"); // Nixie 1.18: the mini player gives way to it
+		}
+
 		_mpvFullScreen = fullScreen;
 		if (_switch.Request(fullScreen) == FullScreenSwitch.Outcome.Unchanged)
 		{
@@ -648,7 +658,7 @@ public sealed partial class VideoPlayerPage : Page
 			}
 
 			// Nixie 1.13 (qol #2): the countdown to the next episode stops first, as Esc and Keep watching do
-			var pad = PlayerEscape.ForPad(_mpvFullScreen, MpvControlsView.KeyboardOnControls, ViewModel.MpvControls?.ControlsVisible == true, !startScreen && CountingDown(), startScreen);
+			var pad = PlayerEscape.ForPad(_mpvFullScreen || _miniOn, MpvControlsView.KeyboardOnControls, ViewModel.MpvControls?.ControlsVisible == true, !startScreen && CountingDown(), startScreen);
 			// Nixie 1.15 (still, the bug hunt's M1): B is the question's Stop once full screen, the countdown and the loading screen are done with
 			if (pad is PlayerEscape.PadAction.LeaveControls or PlayerEscape.PadAction.ShowControls or PlayerEscape.PadAction.LeavePlayer && StopStillFromKey("B"))
 			{
@@ -664,6 +674,12 @@ public sealed partial class VideoPlayerPage : Page
 					await MpvControlsView.StopCountdownFromKey("B");
 					break;
 				case PlayerEscape.PadAction.LeaveFullScreen:
+					if (_miniOn)
+					{
+						LeaveMiniNow("B");
+						break;
+					}
+
 					SetMpvFullScreen(false);
 					await ViewModel.OnFullScreenChanged(false);
 					break;
@@ -721,7 +737,7 @@ public sealed partial class VideoPlayerPage : Page
 			return;
 		}
 
-		var escape = PlayerEscape.For(_mpvFullScreen, startScreen, !startScreen && CountingDown());
+		var escape = PlayerEscape.For(_mpvFullScreen || _miniOn, startScreen, !startScreen && CountingDown());
 		// Nixie 1.15 (still, the bug hunt's M1): with "Still watching?" asking, Esc is its Stop, once nothing else is open to close
 		// (the skip pill, a panel, the countdown, full screen above went first)
 		if (escape is PlayerEscape.Action.ShowControls && StopStillFromKey("Esc"))
@@ -740,6 +756,12 @@ public sealed partial class VideoPlayerPage : Page
 				CancelStartFromKey("Esc");
 				break;
 			case PlayerEscape.Action.LeaveFullScreen:
+				if (_miniOn)
+				{
+					LeaveMiniNow("Esc");
+					break;
+				}
+
 				SetMpvFullScreen(false);
 				await ViewModel.OnFullScreenChanged(false);
 				break;
