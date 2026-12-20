@@ -110,6 +110,35 @@ public static class KeptChoices
 		}
 	}
 
+	/// <summary>
+	/// 1.16.1 (hunt BH-1219-m2): a server removed from this PC forgets the sorts and filters kept for it (every address it was saved
+	/// with); re-adding it starts from the defaults, as the Remove prompt says.
+	/// </summary>
+	public static void ForgetServer(ILocalSettingsService? settings, params string?[] serverUrls)
+	{
+		if (settings is null)
+		{
+			return;
+		}
+
+		var keys = serverUrls.Where(x => !string.IsNullOrWhiteSpace(x)).Select(HomeCache.ServerKey).ToHashSet();
+		if (keys.Count == 0)
+		{
+			return;
+		}
+
+		lock (s_lock)
+		{
+			var (disk, unreadable) = OnDisk(settings);
+			if (unreadable || (disk ?? Mine(settings)) is not { } all || all.RemoveAll(x => x.Server is { } key && keys.Contains(key)) == 0)
+			{
+				return;
+			}
+
+			Write(settings, all);
+		}
+	}
+
 	// the user's choices kept before the server was (none): the server's now, each where it was in the list (its age); one the server has
 	// kept since (with its key) is the newer and stays. True when any was
 	private static bool Claim(List<KeptChoice> all, string server, string who)

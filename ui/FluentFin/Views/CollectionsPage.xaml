@@ -158,6 +158,15 @@
                 </Grid>
             </Button>
         </DataTemplate>
+        <!--  1.16: a title of the rows above the collections: the shared card (its Play, Watched and Favourite over its art)  -->
+        <DataTemplate x:Key="TitleCardTemplate" x:DataType="vm:BaseItemViewModel">
+            <lc:BaseItemDtoCard
+                Width="200"
+                Height="354"
+                BlurHashImageSource="{x:Bind c:BaseItemDtoConverters.GetBlurHash(Dto, jm:ImageType.Primary, 300)}"
+                ImageSource="{x:Bind c:BaseItemDtoConverters.GetImage(Dto, jm:ImageType.Primary, 300)}"
+                Model="{x:Bind}" />
+        </DataTemplate>
     </Page.Resources>
 
     <!--
@@ -181,6 +190,152 @@
                 AutomationProperties.Name="{x:Bind ViewModel.Title, Mode=OneWay}"
                 Style="{StaticResource PageHeaderStyle}"
                 Text="{x:Bind lc:PageGrid.Title(ViewModel.Title), Mode=OneWay}" />
+
+            <!--
+                1.16: Tonight's pick: one title not watched, why, Play, and Another. A fixed height, so the item that comes after
+                (its summary and backdrop) moves nothing
+            -->
+            <Grid
+                x:Name="PickPanel"
+                Height="268"
+                AutomationProperties.LandmarkType="Custom"
+                AutomationProperties.LocalizedLandmarkType="Tonight's pick"
+                Background="{ThemeResource GlassInsetFillBrush}"
+                CornerRadius="{StaticResource GlassCardCornerRadius}"
+                Visibility="{x:Bind local:CollectionsPage.ShownIf(ViewModel.ShowsPickSpace), Mode=OneWay}">
+                <!--  1.16.1: the first read is still choosing: the panel holds its space (nothing the user sees moves when the pick comes)  -->
+                <TextBlock
+                    Margin="24"
+                    VerticalAlignment="Center"
+                    Foreground="{ThemeResource GlassTextSecondaryBrush}"
+                    Text="Choosing tonight's pick..."
+                    Visibility="{x:Bind local:CollectionsPage.ShownUnless(ViewModel.HasPick), Mode=OneWay}" />
+                <lc:LoadingImage
+                    AutomationProperties.AccessibilityView="Raw"
+                    Glyph=""
+                    Opacity="0.45"
+                    Visibility="{x:Bind local:CollectionsPage.ShownIf(ViewModel.HasPick), Mode=OneWay}"
+                    Source="{x:Bind local:CollectionsPage.Backdrop(ViewModel.Pick.Full), Mode=OneWay}"
+                    Stretch="UniformToFill" />
+                <!--  the words stay legible over any picture  -->
+                <Rectangle Visibility="{x:Bind local:CollectionsPage.ShownIf(ViewModel.HasPick), Mode=OneWay}">
+                    <Rectangle.Fill>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                            <GradientStop Offset="0" Color="#E60E0C12" />
+                            <GradientStop Offset="0.55" Color="#B30E0C12" />
+                            <GradientStop Offset="1" Color="#330E0C12" />
+                        </LinearGradientBrush>
+                    </Rectangle.Fill>
+                </Rectangle>
+                <Grid
+                    Margin="24"
+                    ColumnSpacing="24"
+                    RequestedTheme="Dark"
+                    Visibility="{x:Bind local:CollectionsPage.ShownIf(ViewModel.Pick), Mode=OneWay}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="148" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid Height="220" CornerRadius="{StaticResource GlassCardCornerRadius}">
+                        <lc:LoadingImage
+                            AutomationProperties.AccessibilityView="Raw"
+                            Glyph="&#xE8B2;"
+                            Source="{x:Bind local:CollectionsPage.PickArt(ViewModel.Pick.Dto), Mode=OneWay}"
+                            Stretch="UniformToFill" />
+                    </Grid>
+                    <StackPanel
+                        Grid.Column="1"
+                        MaxWidth="760"
+                        HorizontalAlignment="Left"
+                        VerticalAlignment="Center"
+                        Spacing="6">
+                        <TextBlock
+                            AutomationProperties.HeadingLevel="Level2"
+                            CharacterSpacing="80"
+                            FontSize="14"
+                            FontWeight="SemiBold"
+                            Foreground="#FFFFC4A6"
+                            Text="TONIGHT'S PICK" />
+                        <TextBlock
+                            AutomationProperties.LiveSetting="Polite"
+                            FontSize="30"
+                            FontWeight="SemiBold"
+                            MaxLines="1"
+                            Text="{x:Bind ViewModel.Pick.Name, Mode=OneWay}"
+                            TextTrimming="CharacterEllipsis" />
+                        <TextBlock
+                            Foreground="{ThemeResource GlassTextSecondaryBrush}"
+                            Text="{x:Bind ViewModel.Pick.Facts, Mode=OneWay}"
+                            TextTrimming="CharacterEllipsis" />
+                        <TextBlock
+                            FontSize="16"
+                            FontWeight="SemiBold"
+                            MaxLines="1"
+                            Text="{x:Bind ViewModel.Pick.Reason, Mode=OneWay}"
+                            TextTrimming="CharacterEllipsis"
+                            TextWrapping="WrapWholeWords" />
+                        <TextBlock
+                            Height="40"
+                            Foreground="{ThemeResource GlassTextSecondaryBrush}"
+                            MaxLines="2"
+                            Text="{x:Bind ViewModel.Pick.Overview, Mode=OneWay}"
+                            TextTrimming="CharacterEllipsis"
+                            TextWrapping="WrapWholeWords" />
+                        <StackPanel
+                            Margin="0,4,0,0"
+                            KeyDown="PickButtons_KeyDown"
+                            Orientation="Horizontal"
+                            Spacing="12"
+                            XYFocusKeyboardNavigation="Enabled">
+                            <Button
+                                x:Name="PickPlayButton"
+                                AutomationProperties.AutomationId="TonightPlay"
+                                AutomationProperties.Name="{x:Bind ViewModel.Pick.PlayName, Mode=OneWay}"
+                                Click="PickPlay_Click"
+                                Style="{StaticResource NixiePrimaryButtonStyle}">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <FontIcon FontSize="14" Glyph="&#xE768;" />
+                                    <TextBlock Text="Play" />
+                                </StackPanel>
+                            </Button>
+                            <Button
+                                AutomationProperties.AutomationId="TonightDetails"
+                                AutomationProperties.Name="{x:Bind ViewModel.Pick.DetailsName, Mode=OneWay}"
+                                Click="PickDetails_Click"
+                                Content="Details"
+                                Style="{StaticResource NixieButtonStyle}" />
+                            <Button
+                                AutomationProperties.AutomationId="TonightAnother"
+                                AutomationProperties.Name="Another pick"
+                                Click="PickAnother_Click"
+                                Content="Another"
+                                Style="{StaticResource NixieButtonStyle}"
+                                Visibility="{x:Bind local:CollectionsPage.ShownIf(ViewModel.Pick.HasAnother), Mode=OneWay}" />
+                        </StackPanel>
+                    </StackPanel>
+                </Grid>
+            </Grid>
+
+            <!--  1.16: rows of titles to play, above the collections  -->
+            <ItemsControl
+                x:Name="TitleRowsView"
+                IsTabStop="False"
+                ItemsSource="{x:Bind ViewModel.TitleRows}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:CollectionsTitleRow">
+                        <lc:ShelfRow
+                            Header="{x:Bind Title}"
+                            ItemTemplate="{StaticResource TitleCardTemplate}"
+                            ItemsSource="{x:Bind Items}"
+                            Tag="{x:Bind Key}" />
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <StackPanel Spacing="20" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+            </ItemsControl>
 
             <!--
                 the first read of the libraries: Made by Nixie is on its way (1.7.1, BH-171-m1: or it stopped part way, said so).

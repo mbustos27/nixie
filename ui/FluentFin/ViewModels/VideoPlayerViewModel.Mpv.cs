@@ -1120,6 +1120,7 @@ public partial class VideoPlayerViewModel
 		AutoPlay = PlaysNextItem(),
 		AskStillWatching = settings.AskStillWatching, // Nixie 1.15 (still)
 		StillStopped = OnStillStopped,
+		StillLog = what => logger.LogInformation("Player page (generation {Generation}): still watching? {What}", generation, what), // counts and seconds only
 		NameItem = NameMpvItem,
 		TrickplayOf = TrickplayOfMpvItem,
 		// 1.6 skip: the mark sheet's default, and answers that know whether the backend took them

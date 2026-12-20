@@ -134,6 +134,7 @@ public partial class HomeViewModel
 			}
 		}
 
+		var seen = new ShownSet(); // Nixie 1.16: a title is in one of Silo's rows, the first in the profile's order
 		for (var i = 0; i < wanted.Count; i++)
 		{
 			var at = SiloRows.ToList().FindIndex(x => x.Kind == wanted[i]);
@@ -148,9 +149,12 @@ public partial class HomeViewModel
 			}
 
 			// Nixie 1.15.1: a show is one card (a later episode of it is the same title), and Watch tonight leaves the shows the hero, Up next and
-			// Continue watching already have
-			var shown = _siloShelves[wanted[i]].Where(x => wanted[i] != SiloShelfKind.WatchTonight || HomeTitles.TitleKey(x) is not { } on || !top.Contains(on))
-				.DistinctBy(HomeTitles.TitleKey).Take(SiloRowLength).ToList();
+			// Continue watching already have. Nixie 1.16: and a title is in one of Silo's rows (by its show)
+			var items = _siloShelves[wanted[i]].Where(x => wanted[i] != SiloShelfKind.WatchTonight || HomeTitles.TitleKey(x) is not { } on || !top.Contains(on)).ToList();
+			// the profile's own Favorites keep all theirs, whatever the rows above show (ownOrder: kept whole, and counted for the rows under)
+			var first = seen.Take([.. items.Select(HomeTitles.TitleKey).OfType<Guid>()], SiloRowLength, ownOrder: wanted[i] == SiloShelfKind.Favorites, least: 1).ToHashSet(); // the server's own row: any card left shows it
+			var done = new HashSet<Guid>();
+			var shown = items.Where(x => HomeTitles.TitleKey(x) is not { } id || (first.Contains(id) && done.Add(id))).Take(SiloRowLength).ToList();
 			if (shown.Count == 0)
 			{
 				SiloRows.RemoveAt(i);
@@ -255,6 +259,7 @@ public partial class HomeViewModel
 		}
 
 		PlaceSiloRows(kinds);
+		await LeaveSilosTitles(); // Nixie 1.16
 		// 1.14 (D1 with silo2): Silo's Recently added row gone since: New films and New shows are read again once this load's reads are in
 		_newInShownAgain |= siloRecentBefore && !SilosRecentlyAddedShown;
 		ApplySiloHides();

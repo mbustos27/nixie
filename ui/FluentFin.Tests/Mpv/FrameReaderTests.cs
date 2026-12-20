@@ -32,6 +32,27 @@ public sealed class FrameReaderTests
 		Assert.DoesNotContain(MpvFrameReader.Options(), x => x.Value.Contains("://") || x.Name.Contains("ipc", StringComparison.Ordinal));
 	}
 
+	[Fact]
+	public void TheReaderCopiesTheMainCoresTlsSettings_AndNothingElseOfItsNetwork()
+	{
+		var options = MpvFrameReader.NetworkOptions(new FrameSource(["Authorization: Bearer SECRET"], "ua", false, "no", "C:\\certs\\ca.pem"));
+		Assert.Equal([("tls-verify", "no"), ("tls-ca-file", "C:\\certs\\ca.pem")], options);
+		Assert.DoesNotContain(options, o => o.Value.Contains("SECRET"));
+		Assert.Empty(MpvFrameReader.NetworkOptions(new FrameSource(null, null, false)));
+		Assert.Equal([("tls-verify", "yes")], MpvFrameReader.NetworkOptions(new FrameSource(null, null, false, "yes", "")));
+		Assert.Empty(MpvFrameReader.NetworkOptions(new FrameSource(null, null, false, "garbage", null)));
+	}
+
+	[Fact]
+	public void LettingTheCoreGo_DoesNotWaitOnItsSlowTeardown_UnlessAsked()
+	{
+		var release = new ManualResetEventSlim(); // not disposed: the stand-in teardown thread may still be entering Wait when the test ends (it crashed the test host)
+		var started = Environment.TickCount64;
+		MpvFrameReader.EndCore(() => release.Wait(TimeSpan.FromSeconds(10)), wait: false); // a read stuck on a slow link
+		Assert.True(Environment.TickCount64 - started < 1000, "Release (pause, item change, page leave: the UI thread) must return at once");
+		release.Set();
+	}
+
 	private sealed class MediaServer : IDisposable
 	{
 		private readonly HttpListener _listener = new();

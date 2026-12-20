@@ -109,12 +109,12 @@ public sealed class SavedLoginRemovalTests : IDisposable
 		var (settings, sessions, servers) = WithSessions();
 		var stillThere = false;
 		sessions.Setup(x => x.EndKeptSessions(_server, It.IsAny<IEnumerable<SavedUser>>()))
-			.Callback(() => stillThere = servers.Contains(_server) && _server.Users.Count == 2).Returns(Task.CompletedTask);
+			.Callback(() => stillThere = !servers.Contains(_server) && _server.Users.Count == 2).Returns(Task.CompletedTask);
 
 		await settings.DeleteServerCommand.ExecuteAsync(_server);
 
 		sessions.Verify(x => x.EndKeptSessions(_server, It.Is<IEnumerable<SavedUser>>(u => u.Select(y => y.Username).SequenceEqual(new[] { "alice", "bob" }))), Times.Once);
-		Assert.True(stillThere, "the kept sessions were ended after the server was forgotten");
+		Assert.True(stillThere, "the server leaves the list at once (1.16.1) and its sign-ins are still known when the kept sessions are ended");
 		Assert.DoesNotContain(_server, servers);
 	}
 

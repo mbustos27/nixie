@@ -7,6 +7,9 @@ namespace FluentFin.Core.Settings;
 public interface ISettings
 {
 	ObservableCollection<SavedServer> Servers { get; }
+
+	/// <summary>1.16.1: a server removed from this PC forgets the sorts and filters kept for it (<see cref="ViewModels.KeptChoices.ForgetServer"/>).</summary>
+	void ForgetKeptChoices(SavedServer server);
 	MediaPlayerType MediaPlayer { get; set; }
 
 	/// <summary>Command that starts the mpv backend, see <see cref="SettingKeys.MpvBackendCommand"/>. Empty = automatic.</summary>
@@ -253,6 +256,8 @@ public partial class Settings(ILocalSettingsService localSettingsService, MediaP
 		get => Mpv.SubtitleSizes.Clamp(localSettingsService.ReadSetting(SettingKeys.SubtitleSize));
 		set => localSettingsService.SaveSetting(SettingKeys.SubtitleSize, Mpv.SubtitleSizes.Clamp(value));
 	}
+
+	public void ForgetKeptChoices(SavedServer server) => ViewModels.KeptChoices.ForgetServer(localSettingsService, server.PublicUrl, server.LocalUrl, server.SiloUrl);
 
 	public void SaveServerDetails() => localSettingsService.SaveSetting(SettingKeys.Servers, Servers);
 

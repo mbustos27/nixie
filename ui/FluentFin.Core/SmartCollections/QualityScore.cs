@@ -61,11 +61,14 @@ public sealed class QualityScore
 	private readonly bool _plain;
 	private readonly (DateOnly After, DateOnly Until)? _new; // 1.9: the days a new title came out in (after, up to)
 
+	private readonly DateOnly? _today; // Nixie 1.16: recency
+
 	private QualityScore(CanonicalTitles titles, IReadOnlySet<Guid> listed, bool plain, DateTimeOffset? now)
 	{
 		_titles = titles;
 		_listed = listed;
 		_plain = plain;
+		_today = now is { } at ? DateOnly.FromDateTime(at.Date) : null; // Nixie 1.16
 		_new = now is { } day && DateOnly.FromDateTime(day.Date) is var today && today.Year is > 1 and < 9999 ? (today.AddMonths(-NewMonths), today.AddMonths(NewMonths)) : null;
 		// 1.9 (the review's Major 2): each kind's usual gap between the critics' value (read as 0 to 10) and the community's rating,
 		// over its titles that have both: only a title's own departure from it is folded in
@@ -102,6 +105,29 @@ public sealed class QualityScore
 
 		var k = Confidence(title);
 		return ((k * r) + (M * MeanOf(title.Kind))) / (k + M);
+	}
+
+	/// <summary>
+	/// Nixie 1.16: what a list is ordered by: <see cref="Of"/>, with what a title has above its kind's mean weighed by its age
+	/// (<see cref="Recency.Weight"/>), so an old title never falls below an average one. A title of
+	/// the last 12 months (<see cref="IsNew"/>) gets no lift from its age (1.9: its rating is from few voters). The gates that ask how good a title is
+	/// (a Spotlight's notability) keep <see cref="Of"/>.
+	/// </summary>
+	public double? Ranking(IndexEntry title)
+	{
+		if (Of(title) is not { } q)
+		{
+			return null;
+		}
+
+		var mean = MeanOf(title.Kind);
+		if (_today is not { } today || q <= mean)
+		{
+			return q;
+		}
+
+		var weight = IsNew(title) ? Recency.Floor : Recency.Weight(ReleaseOf(title), today);
+		return mean + ((q - mean) * weight);
 	}
 
 	// 1.9 (the owner's library, fix 9)

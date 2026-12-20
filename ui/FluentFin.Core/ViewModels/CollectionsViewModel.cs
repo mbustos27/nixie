@@ -655,6 +655,7 @@ public partial class CollectionsViewModel(IJellyfinClient jellyfinClient, Global
 		_opened = System.Diagnostics.Stopwatch.StartNew();
 		_loaded = false;
 		_nixieRowsLogged = false;
+		_tonight = Tonight.None;
 		IsReadStopped = false;
 		IsNixieEmpty = false; // 1.7.3 fix round (BH-173-m1): said again by this visit's rows
 		_firstRows = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -762,6 +763,7 @@ public partial class CollectionsViewModel(IJellyfinClient jellyfinClient, Global
 		(_saved, _favorites) = mine.Result;
 		IsReadingIndex = current is null;
 		_firstVisit = current is null;
+		PickPending = current is null && !Place.SeeAll && Place.Section == CollectionsSection.All; // 1.16.1
 		ReadingText = ReadingStart;
 		// a newer one that came in meanwhile; or, opened again during a first read, its titles so far
 		var latest = index.Current ?? current ?? index.ReadingSoFar;
@@ -844,6 +846,7 @@ public partial class CollectionsViewModel(IJellyfinClient jellyfinClient, Global
 			}
 
 			IsReadingIndex = false;
+			PickPending = false; // 1.16.1: the read is over (its pick, if any, is shown): no space kept for one
 			if (read is null && _latest is { Reading: not null } && index.Current is null)
 			{
 				// BH-171-m1: it stopped part way: the rows made of its pages so far stay, said to be what they are
@@ -942,12 +945,18 @@ public partial class CollectionsViewModel(IJellyfinClient jellyfinClient, Global
 
 		/// <summary>1.9: every category past the lineup's gates by its ranking (<see cref="Lineup.CategoryRanking"/>): See all's For you.</summary>
 		public IReadOnlyList<string> CategoryRanking { get; init; } = [];
+
+		/// <summary>1.16: the pick and the rows of titles to play.</summary>
+		public Tonight Tonight { get; init; } = Tonight.None;
+
+		public Func<Guid, IndexEntry?>? TitleOf { get; init; }
 	}
 
 	// 1.9 (fix 6): the order the Franchises row was last shown in (ShowLocked reads it; made with the collections, off the UI
 	// thread). 1.9 (Collections 2): and the Categories row's categories (the lineup's choice for the week)
 	private IReadOnlyDictionary<string, int> _franchiseRank = new Dictionary<string, int>();
 	private IReadOnlyList<string> _categoryRow = [];
+	private Func<Guid, IndexEntry?>? _titleOf; // 1.16
 
 	// 1.7.1: every collection of this index, the boxed franchises too (Unboxed leaves them out), so it can be made before the
 	// server's sets are in. 1.8 (P1-1): and This week's lineup, made with them off the UI thread, of the same candidates as
@@ -1007,8 +1016,33 @@ public partial class CollectionsViewModel(IJellyfinClient jellyfinClient, Global
 			_log.LogWarning("Collections: the Franchises row couldn't be put in order ({Error}); it shows A to Z", ex.GetType().Name);
 		}
 
+		// 1.16: Tonight's pick and the rows of titles to play, of a whole index only (a first read's pages would choose from a
+		// part of the library); a throw leaves them out
+		var tonight = Tonight.None;
+		Func<Guid, IndexEntry?>? titleOf = null;
+		if (!waitForLater && !Place.SeeAll && snapshot.Reading is null)
+		{
+			try
+			{
+				var pickStarted = _time.GetTimestamp();
+				tonight = await Task.Run(() => Tonight.Make(snapshot, SmartCollectionCatalog.Now(_time)));
+				_log.LogInformation("Collections: Tonight's pick and {Rows} rows made in {Ms} ms", tonight.Rows.Count, (long)_time.GetElapsedTime(pickStarted).TotalMilliseconds);
+				var shown = tonight.Rows.SelectMany(x => x.Titles).Select(x => x.Id).ToHashSet();
+				if (tonight.Picks.Count > 0)
+				{
+					shown.Add(tonight.Picks[0].Title.Id);
+				}
+
+				titleOf = LineupData.Of(snapshot).Titles.TitleOf;
+			}
+			catch (Exception ex) when (ex is not OperationCanceledException)
+			{
+				_log.LogWarning("Collections: Tonight's pick couldn't be made ({Error})", ex.GetType().Name);
+			}
+		}
+
 		// 1.9 (Collections 2): the Categories row is the lineup's week of categories (Lineup.Categories: This week's first)
-		return new Built(all, made.Lineup) { Later = pending, FranchiseRank = rank, CategoryRow = [.. made.Lineup.Categories.Select(x => x.Id)], CategoryRanking = made.Lineup.CategoryRanking };
+		return new Built(all, made.Lineup) { Tonight = tonight, TitleOf = titleOf, Later = pending, FranchiseRank = rank, CategoryRow = [.. made.Lineup.Categories.Select(x => x.Id)], CategoryRanking = made.Lineup.CategoryRanking };
 	}
 
 	// 1.8 (the re-review): the Spotlight made after the page showed: the page again (This week with it; its later build is in, so
@@ -1183,6 +1217,7 @@ public partial class CollectionsViewModel(IJellyfinClient jellyfinClient, Global
 			IReadOnlyDictionary<string, int>? rank = null; // 1.9 (fix 6)
 			IReadOnlyList<string>? categories = null; // 1.9 (Collections 2)
 			IReadOnlyList<string>? ranking = null; // 1.9: See all's For you
+			Tonight? tonight = null; // 1.16
 			if (snapshot is not null)
 			{
 				try
@@ -1194,6 +1229,8 @@ public partial class CollectionsViewModel(IJellyfinClient jellyfinClient, Global
 					rank = both.FranchiseRank;
 					categories = both.CategoryRow;
 					ranking = both.CategoryRanking;
+					tonight = snapshot.Reading is null ? both.Tonight : null;
+					_titleOf = both.TitleOf ?? _titleOf;
 					pinned = await PinnedOnDemand(snapshot, made); // 1.7.3
 				}
 				catch (Exception ex) when (ex is not OperationCanceledException)
@@ -1213,6 +1250,7 @@ public partial class CollectionsViewModel(IJellyfinClient jellyfinClient, Global
 				_franchiseRank = rank ?? _franchiseRank; // 1.9 (fix 6): a show without an index keeps the order it had
 				_categoryRow = categories ?? _categoryRow; // 1.9 (Collections 2)
 				_categoryRanking = ranking ?? _categoryRanking;
+				ShowTonight(tonight); // 1.16
 				ShowLocked(made, pinned, lineup);
 				// 1.7.3 fix round (BH-173-m1): a whole index that made nothing says so (none of a first read's pages, nor a show
 				// without an index: a read that failed)
@@ -1258,6 +1296,14 @@ public partial class CollectionsViewModel(IJellyfinClient jellyfinClient, Global
 		_lineupDate = lineup == Lineup.Empty ? _lineupDate : lineup.Day.Date;
 		var chosen = lineup.Collections.ToDictionary(x => x.Id);
 		made = [.. made.Select(x => chosen.GetValueOrDefault(x.Id) ?? x)];
+		if (_titleOf is { } titleOf && _tonight.Picks.Count > 0)
+		{
+			// 1.16: no poster of the pick or the rows again on a collection's cover
+			var shown = _tonight.Rows.SelectMany(x => x.Titles).Select(x => x.Id).Append(_tonight.Picks[0].Title.Id).ToHashSet();
+			made = ShownSet.Covers(made, titleOf, shown);
+			chosen = made.Where(x => chosen.ContainsKey(x.Id)).DistinctBy(x => x.Id).ToDictionary(x => x.Id);
+		}
+
 		var nixie = made.Select(CollectionTile.Made).ToList();
 		var pinned = made.Where(x => _favorites.Contains(x.Id)).Concat(pinnedOnDemand).Select(CollectionTile.Made);
 		var saved = _saved.Select(CollectionTile.Made).Concat(pinned).ToList();
@@ -1310,7 +1356,7 @@ public partial class CollectionsViewModel(IJellyfinClient jellyfinClient, Global
 		var heading = "Made by Nixie";
 		// 1.8 (P1-1): This week first: the week's lineup (ten at most, best first), Home's rows among them. Never a See all: it
 		// is the whole lineup
-		var week = lineup.Collections.Select(CollectionTile.Made).ToList();
+		var week = lineup.Collections.Select(x => CollectionTile.Made(chosen.GetValueOrDefault(x.Id) ?? x)).ToList();
 		if (week.Count > 0)
 		{
 			Add(ThisWeekTitle, CollectionsSection.MadeByNixie, null, week, heading);

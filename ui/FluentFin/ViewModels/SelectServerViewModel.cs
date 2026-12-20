@@ -603,11 +603,15 @@ public partial class SelectServerViewModel(ISettings settings,
 			return;
 		}
 
-		// 1.7.5 (the bug hunt): first end the sessions kept on the server for its saved sign-ins (Switch user keeps a Quick
-		// Connect one alive); once forgotten here, nothing could end them
+		// 1.16.1 (hunt BH-1219-m1): the server goes from the list at once; the sessions kept on it (Switch user keeps a Quick
+		// Connect one alive) are ended after, each up to 5 s on a slow or offline server, and nothing waits on them
+		var users = server.Users.ToList();
+		Servers.Remove(server);
+		HasServers = Servers.Count > 0;
+		settings.ForgetKeptChoices(server); // 1.16.1 (hunt BH-1219-m2)
 		if (sessions is not null)
 		{
-			await sessions.EndKeptSessions(server, server.Users);
+			await sessions.EndKeptSessions(server, users);
 		}
 
 		if (native is not null)
@@ -615,9 +619,7 @@ public partial class SelectServerViewModel(ISettings settings,
 			await native.ForgetServerAsync(server); // 1.10 (silo, B0): and the kept native Silo sessions (both sessions go with the server)
 		}
 
-		Servers.Remove(server);
-		HasServers = Servers.Count > 0;
-		foreach (var user in server.Users.ToList())
+		foreach (var user in users)
 		{
 			await homeCache.ForgetLogin(server.Id, user.Username);
 		}

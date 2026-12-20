@@ -168,7 +168,8 @@ foreach ($tb4Size in (G3-Sizes)) {
             [void](Invoke-Element $tb4C)
             [void](Tb4-Expect 'a collection from Collections' { (G3-OnTitle $tb4Box) -or (G3-OnItem $tb4Box) } 'Collections')
             G3-Back
-            [void](Tb4-Expect 'Back: Collections' { G3-OnTitle 'Collections' } 'Collections')
+            # 1.16: Back puts the page where it was left (down at the tile), so its heading may be above the window: found offscreen too
+            [void](Tb4-Expect 'Back: Collections' { [bool](Find-Ui -Id 'TitleText' -Name 'Collections' -OffscreenToo) } 'Collections')
         }
         else { G3-Check $tb4Id $tb4Case "Collections shows '$tb4Box'" $false 'no tile' }
     }

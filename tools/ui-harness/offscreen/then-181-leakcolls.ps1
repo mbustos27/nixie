@@ -38,7 +38,14 @@ $lcDone = 0
 $lcMb5 = $null
 try {
     Open-Nav 'Collections'
-    if (-not (Wait-Until { if ((Lc-Tiles).Count -ge 3) { $true } } -Seconds 30 -PollMs 300)) { throw 'no collection tiles on the Collections page' }
+    $lcFound = Wait-Until { if ((Lc-Tiles).Count -ge 3) { $true } } -Seconds 30 -PollMs 300
+    # 1.16: Tonight's pick and its rows come first, so the collections' tiles lie below the fold: the page is scrolled down to them
+    foreach ($pct in @(35, 50, 65, 80, 100)) {
+        if ($lcFound) { break }
+        [void][OffscreenUi]::ScrollPage($script:hwnd, $script:ui.Id, $pct); Start-Sleep -Milliseconds 1200
+        $lcFound = Wait-Until { if ((Lc-Tiles).Count -ge 3) { $true } } -Seconds 4 -PollMs 300
+    }
+    if (-not $lcFound) { throw 'no collection tiles on the Collections page' }
     Start-Sleep -Milliseconds 1200
     for ($i = 1; $i -le $lcRounds; $i++) {
         $tiles = @(Lc-Tiles)

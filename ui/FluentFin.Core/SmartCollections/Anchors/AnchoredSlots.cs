@@ -283,5 +283,5 @@ internal sealed class AnchorData(BuildContext context, IAnchorSource source, Anc
 	public bool Finished(IndexEntry title) => AnchorFinder.Finished(title, context.Titles, context.Index.SeriesPlays);
 
 	/// <summary>A title's score for ordering: its own, else its kind's mean, else 5.</summary>
-	public double ScoreOf(IndexEntry title) => Quality.Of(title) ?? (Quality.MeanOf(title.Kind) is > 0 and var mean ? mean : 5);
+	public double ScoreOf(IndexEntry title) => Quality.Ranking(title) ?? (Quality.MeanOf(title.Kind) is > 0 and var mean ? mean : 5);
 }

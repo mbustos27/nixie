@@ -664,6 +664,7 @@ public sealed partial class MpvPlayerControls : UserControl
 		var point = e.GetCurrentPoint(null);
 		if (point.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse && !point.Properties.IsLeftButtonPressed)
 		{
+			Controls?.NoteInput(); // Nixie 1.15.2 (still): a right or middle click or the mouse's Back button is somebody there, though not a press the video answers
 			return;
 		}
 

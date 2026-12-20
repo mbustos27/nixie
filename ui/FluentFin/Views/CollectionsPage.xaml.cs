@@ -37,11 +37,14 @@ public sealed partial class CollectionsPage : Page
 		{
 			ViewModel.PropertyChanged -= OnViewModelChanged;
 			ViewModel.PropertyChanged += OnViewModelChanged;
+			ViewModel.TitleRows.CollectionChanged -= OnTitleRowsChanged;
+			ViewModel.TitleRows.CollectionChanged += OnTitleRowsChanged;
 			ShowReadingLine();
 		};
 		Unloaded += (_, _) =>
 		{
 			ViewModel.PropertyChanged -= OnViewModelChanged;
+			ViewModel.TitleRows.CollectionChanged -= OnTitleRowsChanged;
 		};
 		ShowReadingLine();
 		// 1.9 (the review of the ui stream): the page ignores the wheel (its XAML): a wheel no row took scrolls it here
@@ -135,6 +138,7 @@ public sealed partial class CollectionsPage : Page
 	// and how far down the page was
 	private static readonly Dictionary<string, (WeakReference<CollectionTile>? Tile, double Offset)> LeftAt = [];
 	private (WeakReference<CollectionTile>? Tile, double Offset)? _returnTo;
+	private static (string Row, int Index)? _leftCard;
 
 	private static string PlaceKey(object? parameter) => parameter switch
 	{
@@ -146,6 +150,7 @@ public sealed partial class CollectionsPage : Page
 	protected override void OnNavigatingFrom(Microsoft.UI.Xaml.Navigation.NavigatingCancelEventArgs e)
 	{
 		CollectionTile? tile = null;
+		var inTitleRows = false;
 		for (var node = XamlRoot is { } root ? Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(root) as DependencyObject : null; node is not null; node = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(node))
 		{
 			if (node is FrameworkElement { Tag: CollectionTile focused })
@@ -153,11 +158,20 @@ public sealed partial class CollectionsPage : Page
 				tile = focused;
 				break;
 			}
+
+			inTitleRows |= ReferenceEquals(node, TitleRowsView);
 		}
 
 		LeftAt[PlaceKey(ViewModel.Place)] = (tile is null ? null : new WeakReference<CollectionTile>(tile), PageScroller.VerticalOffset);
+		// 1.16: a card of the rows above the collections, left by the keyboard (only when the keyboard was in those rows: ShelfRow.LastUsed
+		// is the last shelf used anywhere, so leaving by the pick's Play or Details sent Back to a card of an earlier visit's row)
+		_leftCard = LeftFromTitleRow(tile is not null, inTitleRows) && ShelfRow.LastUsed is { Tag: string key } shelf && shelf.LastItem is BaseItemViewModel item
+			&& ViewModel.TitleRows.FirstOrDefault(x => x.Key == key) is { } titles ? (key, Math.Max(0, titles.Items.IndexOf(item))) : null;
 		base.OnNavigatingFrom(e);
 	}
+
+	/// <summary>1.16: the page was left from a card of the title rows (not a collection tile, not the pick's buttons).</summary>
+	public static bool LeftFromTitleRow(bool tileFocused, bool focusInTitleRows) => !tileFocused && focusInTitleRows;
 
 	/// <summary>Nixie 1.7.4: Back's place: the page as far down as it was, the tile left from given the keyboard; false when it is not there.</summary>
 	private bool FocusReturned()
@@ -175,6 +189,12 @@ public sealed partial class CollectionsPage : Page
 		PageScroller.ScrollTo(0, place.Offset, new ScrollingScrollOptions(ScrollingAnimationMode.Disabled));
 		if (place.Tile?.TryGetTarget(out var tile) != true)
 		{
+			if (_leftCard is { } card && TitleRowsView.Items.OfType<CollectionsTitleRow>().FirstOrDefault(x => x.Key == card.Row) is { } titles
+				&& TitleRowsView.ContainerFromItem(titles) is FrameworkElement holder)
+			{
+				return FindShelf(holder)?.FocusIndex(card.Index, FocusState.Programmatic) == true;
+			}
+
 			return FocusSection(); // (no tile was focused, or the page was made anew: its section's first tile, as on arrival)
 		}
 
@@ -394,6 +414,88 @@ public sealed partial class CollectionsPage : Page
 		{
 			ShowReadingLine();
 		}
+
+		// 1.16: the pick came after the page's arrival focus took the section's first tile (the pick waits for a whole index, a first
+		// read's pages are later than the tiles): while the user has not moved, the keyboard goes to Play, as when it was there first
+		if (e.PropertyName is nameof(CollectionsViewModel.Pick) && ViewModel.Pick is not null && _returnTo is null && _focused && IsLoaded && PageScroller.VerticalOffset <= 0.5)
+		{
+			UiDispatch.Enqueue(DispatcherQueue, "the Collections page's arrival focus on Tonight's pick", () =>
+			{
+				if (ViewModel.Place.Section == CollectionsSection.All && !ViewModel.IsSeeAll)
+				{
+					ArrivalFocus.TryTake(this, "Tonight's pick", FocusPick);
+				}
+			});
+		}
+
+		// 1.16.1: the read ended with no pick (all watched, or it stopped): the first tile takes the keyboard it waited for
+		if (e.PropertyName is nameof(CollectionsViewModel.PickPending) && !ViewModel.PickPending && ViewModel.Pick is null && _returnTo is null && _focused && IsLoaded)
+		{
+			UiDispatch.Enqueue(DispatcherQueue, "the Collections page's arrival focus, no pick", () =>
+			{
+				ArrivalFocus.TryTake(this, "the section's first tile", FocusSection);
+			});
+		}
+	}
+
+	// 1.16.1 (review m4): Tonight's rows come above the collections, seconds after them. A page the user has scrolled keeps what they
+	// look at: the collections' top is noted when the rows come (before their layout) and, for the next two seconds of layout passes,
+	// the page is scrolled by whatever the collections moved
+	private double? _rowsTop;
+	private double _rowsOffset;
+	private long _rowsTopUntil;
+	private long _rowsStarted;
+
+	private double RowsTopNow() => RowsView.TransformToVisual(PageContent).TransformPoint(new Windows.Foundation.Point(0, 0)).Y;
+
+	private void OnTitleRowsChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+	{
+		if (_rowsTop is not null)
+		{
+			_rowsTopUntil = Environment.TickCount64 + 2000;
+			return;
+		}
+
+		if (PageScroller.VerticalOffset <= 0.5 || RowsView.ActualHeight <= 0)
+		{
+			return;
+		}
+
+		_rowsTop = RowsTopNow();
+		_rowsOffset = PageScroller.VerticalOffset;
+		_rowsStarted = Environment.TickCount64;
+		_rowsTopUntil = Environment.TickCount64 + 2000;
+		LayoutUpdated += KeepRowsWhereTheyWere;
+		PageScroller.ExtentChanged += KeepRowsAfterExtent;
+	}
+
+	private void KeepRowsAfterExtent(ScrollView sender, object args) => KeepRowsWhereTheyWere(sender, args);
+
+	// (the offset to hold is absolute: asked again after each layout pass and once the extent has grown, a pass that comes before it
+	// is clamped to the extent it had)
+	private void KeepRowsWhereTheyWere(object? sender, object e)
+	{
+		if (_rowsTop is not { } top || Environment.TickCount64 > _rowsTopUntil || !IsLoaded || ArrivalFocus.UserActedAt > _rowsStarted)
+		{
+			LayoutUpdated -= KeepRowsWhereTheyWere;
+			PageScroller.ExtentChanged -= KeepRowsAfterExtent;
+			_rowsTop = null;
+			return;
+		}
+
+		var target = Math.Max(0, _rowsOffset + RowsTopNow() - top);
+		var hold = new ScrollingScrollOptions(ScrollingAnimationMode.Disabled);
+		if (Math.Abs(target - PageScroller.VerticalOffset) > 0.5)
+		{
+			PageScroller.ScrollTo(PageScroller.HorizontalOffset, target, hold);
+			UiDispatch.Enqueue(DispatcherQueue, "the Collections page kept where it was", () =>
+			{
+				if (_rowsTop is not null && Math.Abs(target - PageScroller.VerticalOffset) > 0.5)
+				{
+					PageScroller.ScrollTo(PageScroller.HorizontalOffset, target, hold);
+				}
+			}, Microsoft.UI.Dispatching.DispatcherQueuePriority.Low);
+		}
 	}
 
 	private void ShowReadingLine()
@@ -410,6 +512,37 @@ public sealed partial class CollectionsPage : Page
 		ReadingPanel.Visibility = state == ReadingLineState.Gone ? Visibility.Collapsed : Visibility.Visible;
 	}
 
+	// 1.16: Tonight's pick
+	public static BitmapImage? PickArt(BaseItemDto? dto) => BaseItemDtoConverters.GetImage(dto, ImageType.Primary, 264);
+
+	public static BitmapImage? Backdrop(BaseItemDto? dto) => dto?.BackdropImageTags is { Count: > 0 } ? BaseItemDtoConverters.GetImage(dto, ImageType.Backdrop, 700) : null;
+
+	public static Visibility ShownIf(object? value) => value is null or false ? Visibility.Collapsed : Visibility.Visible;
+
+	// 1.16: Down from the pick's buttons goes into the first row of titles (the page's scroll view took it and only scrolled)
+	private void PickButtons_KeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+	{
+		if (e.Key is not (Windows.System.VirtualKey.Down or Windows.System.VirtualKey.GamepadDPadDown or Windows.System.VirtualKey.GamepadLeftThumbstickDown)
+			|| XamlRoot?.Content is not UIElement root || e.OriginalSource is not FrameworkElement from || ViewModel.TitleRows.FirstOrDefault() is not { } first
+			|| TitleRowsView.ContainerFromItem(first) is not FrameworkElement holder || FindShelf(holder) is not { } shelf)
+		{
+			return;
+		}
+
+		var x = from.TransformToVisual(root).TransformPoint(new Windows.Foundation.Point(from.ActualWidth / 2, 0)).X;
+		e.Handled = shelf.FocusNearest(x, root);
+	}
+
+	private void PickPlay_Click(object sender, RoutedEventArgs e) => ViewModel.PlayPick();
+
+	private void PickDetails_Click(object sender, RoutedEventArgs e) => ViewModel.OpenPick();
+
+	private async void PickAnother_Click(object sender, RoutedEventArgs e)
+	{
+		ArrivalFocus.UserActed();
+		await ViewModel.Another();
+	}
+
 	public static BitmapImage? SetArt(BaseItemDto? set) => BaseItemDtoConverters.GetImage(set, ImageType.Primary, 252);
 
 	public static Visibility ShownUnless(bool value) => value ? Visibility.Collapsed : Visibility.Visible;
@@ -417,12 +550,44 @@ public sealed partial class CollectionsPage : Page
 	/// <summary>A section's kicker in capitals ("MADE BY NIXIE"); Narrator reads it as written, a level-2 heading.</summary>
 	public static string Kicker(string text) => text.ToUpperInvariant();
 
+	/// <summary>
+	/// 1.16: Play takes the keyboard on arrival, and the page stays at its top: focusing a button brings it into view, which
+	/// scrolled the page about 20 px (the "Collections" heading cut under the top bar). Only the arrival's focus does this: the
+	/// user has not moved, so the page is where it opened.
+	/// </summary>
+	private bool FocusPick()
+	{
+		var taken = PickPlayButton.Focus(FocusState.Programmatic);
+		if (taken)
+		{
+			var top = new ScrollingScrollOptions(ScrollingAnimationMode.Disabled);
+			PageScroller.ScrollTo(0, 0, top);
+			// (the bring-into-view lands after the focus: once more when the layout has settled)
+			UiDispatch.Enqueue(DispatcherQueue, "the Collections page back to its top", () => PageScroller.ScrollTo(0, 0, top), Microsoft.UI.Dispatching.DispatcherQueuePriority.Low);
+		}
+
+		return taken;
+	}
+
 	// the section the page was opened at: its row brought into view and its first tile focused (See all: the grid's first)
 	private bool FocusSection()
 	{
 		if (ViewModel.IsSeeAll)
 		{
 			return GridRepeater.TryGetElement(0) is Control first && first.Focus(FocusState.Programmatic);
+		}
+
+		// 1.16: arriving at the whole page, the keyboard is on Tonight's pick
+		if (ViewModel.Place.Section == CollectionsSection.All && ViewModel.Pick is not null)
+		{
+			return FocusPick();
+		}
+
+		// 1.16.1: the first read is still choosing Tonight's pick: no tile takes the keyboard yet (focusing one scrolled the page
+		// about 50 px, the "Collections" heading under the top bar); the pick's arrival takes it, or the end of the read (OnViewModelChanged)
+		if (ViewModel.Place.Section == CollectionsSection.All && ViewModel.PickPending)
+		{
+			return false;
 		}
 
 		if (ViewModel.FocusRow is not { } row || RowsView.ContainerFromItem(row) is not FrameworkElement container)

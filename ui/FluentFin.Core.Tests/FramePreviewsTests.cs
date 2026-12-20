@@ -357,6 +357,29 @@ public sealed class FramePreviewsTests
 	}
 
 	[Fact]
+	public async Task FailuresFarApart_DoNotAddUpToTurnFramesOffForThePlay()
+	{
+		var g = new FakeGrabber { Frame = [] };
+		var r = new Rests();
+		long tick = 0, extra = 0;
+		using var p = new FramePreviews(g, () => new FrameContext(true, Direct, false, false), null, r.Delay, nowMs: () => Interlocked.Add(ref tick, 10_000) + Interlocked.Read(ref extra));
+		for (var i = 0; i < FramePreviews.MaxFailures; i++)
+		{
+			if (i == FramePreviews.MaxFailures - 1)
+			{
+				Interlocked.Add(ref extra, (long)FramePreviews.FailureMemory.TotalMilliseconds * 2); // a long quiet spell: the earlier blips are over
+			}
+
+			p.Hover(Sec(100 + i * 20));
+			r.PassRests();
+			await Settle(() => g.Calls == i + 1);
+			await Task.Delay(30);
+		}
+
+		Assert.Null(p.OffReason);
+	}
+
+	[Fact]
 	public async Task TheSwitchTurnedOff_WhileAFrameIsBeingMade_DropsIt()
 	{
 		var (p, g, r, _, set) = Make();

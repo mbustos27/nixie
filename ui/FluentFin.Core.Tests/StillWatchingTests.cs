@@ -135,6 +135,18 @@ public sealed class StillWatchingTests
 	public void Each_key_has_one_answer(int key, int original, bool stopFocused, StillWatchingKeys.Answer expected) =>
 		Assert.Equal(expected, StillWatchingKeys.For(key, original, stopFocused));
 
+	[Theory]
+	[InlineData(211, 211, false)] // left stick up (drift)
+	[InlineData(214, 214, false)]
+	[InlineData(215, 215, false)] // right stick
+	[InlineData(218, 218, false)]
+	[InlineData(38, 211, false)] // a stick handed on as an arrow key
+	[InlineData(203, 203, true)] // the D-pad is a press
+	[InlineData(32, 195, true)] // A
+	[InlineData(70, 70, true)]
+	public void A_sticks_axis_keys_are_not_input_for_the_rule_but_buttons_and_keys_are(int key, int original, bool counts) =>
+		Assert.Equal(counts, StillWatchingKeys.CountsAsInput(key, original));
+
 	// ---- the controls ---------------------------------------------------------------------------------------------------------
 
 	private sealed class Player
@@ -262,8 +274,11 @@ public sealed class StillWatchingTests
 		p.Sent.Clear();
 		await p.Vm.ContinueWatching();
 		Assert.False(p.Vm.IsStillPromptVisible);
-		Assert.Equal(["set_auto_play:true", "unpause", "next"], p.Sent);
+		Assert.Equal(["unpause", "next"], p.Sent); // Next first, with the backend's hold still on: no moment of auto-play beside a late Next
 		Assert.Empty(p.Stopped);
+		p.Sent.Clear();
+		p.Start(4);
+		Assert.Contains("set_auto_play:true", p.Sent); // the hold goes with the new item's own event
 		// the next episode starts by itself and counts as the first of a new run; two more in a row and it asks again at the third
 		p.Start(4);
 		Assert.Equal(1, p.Vm.StillRule.Episodes);
@@ -356,7 +371,10 @@ public sealed class StillWatchingTests
 		p.Sent.Clear();
 		p.Vm.AskStillWatching = false;
 		Assert.False(p.Vm.IsStillPromptVisible, "a switch turned off stops the question in flight too");
-		Assert.Equal(["set_auto_play:true", "unpause", "next"], p.Sent);
+		Assert.Equal(["unpause", "next"], p.Sent);
+		p.Sent.Clear();
+		p.Start(4);
+		Assert.Contains("set_auto_play:true", p.Sent);
 	}
 
 	[Fact]
@@ -369,6 +387,46 @@ public sealed class StillWatchingTests
 		p.Vm.NoteInput(); // the key's own press, as the page reports it
 		p.Start(3);
 		Assert.Equal(1, p.Vm.StillRule.Episodes);
+	}
+
+	[Fact]
+	public async Task The_log_can_tell_asked_from_answered_from_timed_out()
+	{
+		var p = new Player();
+		var log = new List<string>();
+		p.Vm.StillLog = log.Add;
+		p.WatchToTheEndOf(3);
+		p.At(1317.5);
+		Assert.Equal(["asked after 3 episodes, quiet 63 min"], log);
+		p.Wait(12);
+		await p.Vm.ContinueWatching();
+		Assert.Equal("answered Continue after 12 s", log[^1]);
+		p.WatchToTheEndOf(3);
+		p.At(1317.5);
+		p.Wait(31);
+		Assert.Equal("no answer after 30 s", log[^1]);
+		Assert.DoesNotContain(log, l => l.Contains("eeee")); // no ids, titles or addresses
+	}
+
+	[Fact]
+	public void A_right_or_middle_click_or_the_mouses_Back_button_is_input_for_the_rule()
+	{
+		var code = File.ReadAllText(Path.Combine(HomeAndLibraryXamlTests.RepoRoot, "FluentFin/Controls/MpvPlayerControls.xaml.cs"));
+		var start = code.IndexOf("private void OnRootPointerPressed(object sender", StringComparison.Ordinal);
+		var body = code[start..code.IndexOf("PressAt(point.Position", start, StringComparison.Ordinal)];
+		Assert.Matches(@"IsLeftButtonPressed\)\s*\{\s*Controls\?\.NoteInput\(\);", body);
+	}
+
+	[Fact]
+	public void A_Next_that_never_started_anything_does_not_hide_the_episode_that_follows_by_itself()
+	{
+		var p = new Player();
+		p.Start(1);
+		p.Start(2);
+		_ = p.Vm.Next(); // refused or failed: no item event follows
+		p.Now += MpvControlsViewModel.UserMoveWindow + TimeSpan.FromSeconds(1);
+		p.Start(3); // the episode after the end of this one, by itself
+		Assert.Equal(3, p.Vm.StillRule.Episodes);
 	}
 
 	[Fact]

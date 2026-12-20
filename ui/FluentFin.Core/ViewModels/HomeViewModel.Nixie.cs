@@ -713,11 +713,14 @@ public partial class HomeViewModel
 	{
 		var picked = PickNixieRows(made.Home, made.All, rowsOff, kindsOff, CollectionLineup.HomeRows(localSettings), taken: SiloRows.Count); // 1.14 (D1 with silo2): Silo's rows join Home's budget
 		// 1.8: every row's cards asked at once (they were asked one row after another)
+		// Nixie 1.16: a title is in one row of Home: Silo's rows have theirs, then these rows in their order
 		// Nixie 1.15.1: a row takes the titles with a poster first (a franchise or an award keeps its order); one without follows only to fill out a row
+		var shown = SiloShown();
 		var bare = snapshot.Entries.Where(x => x.PrimaryTag is null).Select(x => x.Id).ToHashSet();
-		var answers = await Task.WhenAll(picked.Select(async collection =>
+		var cards = picked.Select(x => (Collection: x, First: shown.Take(x.ItemIds, NixieRowLength, x.HasOwnOrder, hasPoster: id => !bare.Contains(id)))).Where(x => x.First.Count > 0).ToList();
+		var answers = await Task.WhenAll(cards.Select(async row =>
 		{
-			var first = HomeTitles.Row(collection.ItemIds, NixieRowLength, collection.HasOwnOrder, id => !bare.Contains(id));
+			var (collection, first) = row;
 			// the server's records (fresh watch state); the index's own when it doesn't answer
 			var items = await JellyfinClient.GetItemsByIds(first) ?? Saved(snapshot, first);
 			return items.Count > 0 ? new NixieHomeRowViewModel(collection) { Items = [.. items.Select(BaseItemViewModel.FromDto)] } : null;
@@ -763,6 +766,71 @@ public partial class HomeViewModel
 		PlaceNixieRows(); // 1.13 (D1)
 		_ = ReadNixiePictures(session);
 		return rows.Count;
+	}
+
+	// Nixie 1.16: what Silo's rows on Home show
+	private ShownSet SiloShown()
+	{
+		var shown = new ShownSet();
+		shown.Add(SiloRows.SelectMany(x => x.Items).Select(x => HomeTitles.TitleKey(x.Dto)).OfType<Guid>()); // a show by its show (1.15.1)
+		return shown;
+	}
+
+	// Nixie 1.16 (the review's M3): Silo's rows read after these were made: the Nixie rows are drawn again from their whole lists
+	// through a shown-set that starts with Silo's titles, as the first build does (a row that lost a title takes the next one, and
+	// one Silo gave a title back takes it back): Home is the same whichever read finished first
+	internal async Task LeaveSilosTitles()
+	{
+		var session = Session;
+		var shown = SiloShown();
+		var bare = SmartCollectionServices.Index?.Current is { } now ? now.Entries.Where(x => x.PrimaryTag is null).Select(x => x.Id).ToHashSet() : [];
+		Func<Guid, bool> poster = id => !bare.Contains(id);
+		var plan = new List<(NixieHomeRowViewModel Row, List<Guid> Ids)>();
+		foreach (var row in NixieRows.ToList())
+		{
+			var ids = shown.Take(row.Collection.ItemIds, NixieRowLength, row.Collection.HasOwnOrder, hasPoster: poster);
+			plan.Add((row, ids));
+		}
+
+		var have = NixieRows.SelectMany(x => x.Items).Select(x => x.Dto).Where(x => x.Id is not null).GroupBy(x => x.Id!.Value).ToDictionary(x => x.Key, x => x.First());
+		var missing = plan.SelectMany(x => x.Ids).Where(x => !have.ContainsKey(x)).Distinct().ToList();
+		if (missing.Count > 0)
+		{
+			var more = (JellyfinClient is null ? null : await JellyfinClient.GetItemsByIds(missing))
+				?? (SmartCollectionServices.Index?.Current is { } snapshot ? Saved(snapshot, missing) : []);
+			foreach (var dto in more.Where(x => x.Id is not null))
+			{
+				have.TryAdd(dto.Id!.Value, dto);
+			}
+
+			if (Session != session)
+			{
+				return;
+			}
+		}
+
+		foreach (var (row, ids) in plan)
+		{
+			if (ids.Any(x => !have.ContainsKey(x)))
+			{
+				continue; // a title that could not be read now: the row stays as it is (nothing is cut for a read that failed)
+			}
+
+			var cards = ids.Select(x => have[x]).ToList();
+			if (cards.Count >= Math.Min(ShownSet.LeastCards, row.Collection.ItemIds.Count) && cards.Count > 0)
+			{
+				if (!KeepCards(row.Items, cards))
+				{
+					row.Take(row.Collection, cards);
+				}
+			}
+			else
+			{
+				NixieRows.Remove(row);
+			}
+		}
+
+		PlaceNixieRows();
 	}
 
 	/// <summary>

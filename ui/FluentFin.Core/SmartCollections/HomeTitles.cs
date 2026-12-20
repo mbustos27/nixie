@@ -3,8 +3,8 @@ using Jellyfin.Sdk.Generated.Models;
 namespace FluentFin.Core.SmartCollections;
 
 /// <summary>
-/// Nixie 1.15.1: what a Home row shows of a list of titles. Pure. (Standalone: 1.16's <c>ShownSet</c>, one set of titles for a whole
-/// screen, is a feature of its own.)
+/// Nixie 1.15.1: what a Home row shows of a list of titles. Pure. (Joined in 1.16 by <c>ShownSet</c>, one set of titles for a whole
+/// screen: it keys on <see cref="TitleKey"/> and takes <see cref="Row"/>'s poster-first order.)
 /// </summary>
 public static class HomeTitles
 {

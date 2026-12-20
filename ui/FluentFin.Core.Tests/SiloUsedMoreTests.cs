@@ -456,11 +456,128 @@ public sealed class SiloUsedMoreTests : IDisposable
 	}
 
 	[Fact]
+	public async Task Home_ATitleInTwoOfSilosRows_IsShownInTheFirstOnly()
+	{
+		using var rig = new HomeRig();
+		var (heat, ronin, tin) = (Movie("movie-tmdb-949", "Heat"), Movie("movie-tmdb-8195", "Ronin"), Movie("movie-tmdb-1", "Tin Cup"));
+		rig.Row(SiloShelfKind.Popular, heat, ronin);
+		rig.Row(SiloShelfKind.WatchTonight, heat, tin);
+		var home = await rig.Home();
+
+		var shown = home.SiloRows.SelectMany(x => x.Items).Select(x => x.Dto.Name).ToList();
+		Assert.Equal(["Heat", "Ronin", "Tin Cup"], shown.Order());
+	}
+
+	[Fact]
+	public async Task Home_AShowIsOneCard_AndInOneRow_AcrossSilosRowsAndANixieRow()
+	{
+		// 1.15.1 (a show is one card) with 1.16 (a title is in one row of Home): two episodes of one show in Favorites (kept whole, one card),
+		// and the same show's series in a Nixie row (it leaves that row, which takes its next title)
+		using var rig = new HomeRig();
+		rig.Layout(LayoutOf(Section("favorites", 5)));
+		var show = Movie("series-tvdb-7", "The Show", BaseItemDto_Type.Series);
+		rig.Row(SiloShelfKind.Favorites, Episode("episode-tvdb-71", "series-tvdb-7"), Episode("episode-tvdb-72", "series-tvdb-7"), Movie("movie-tmdb-1", "F2"));
+		var others = Enumerable.Range(1, 6).Select(i => Movie($"movie-tmdb-{300 + i}", $"N{i}")).ToList();
+		var all = others.Prepend(show).ToList();
+		rig.Client.Setup(x => x.GetItemsByIds(It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<CancellationToken>()))
+			.ReturnsAsync((IReadOnlyList<Guid> ids, CancellationToken _) => [.. ids.Select(id => all.First(a => a.Id == id))]);
+		var home = await rig.Home();
+
+		Assert.Equal(["Ep", "F2"], home.SiloRows.Single(x => x.Kind == SiloShelfKind.Favorites).Items.Select(x => x.Dto.Name == "F2" ? "F2" : "Ep")); // one card for the show
+		Assert.Equal(2, home.SiloRows.Single(x => x.Kind == SiloShelfKind.Favorites).Items.Count);
+
+		var row = new NixieHomeRowViewModel(new SmartCollection("c", SmartCollectionKind.GenreMix, "Dramas", "why", false, [.. all.Select(x => x.Id!.Value)]))
+		{
+			Items = [.. all.Select(BaseItemViewModel.FromDto)],
+		};
+		home.NixieRows.Clear();
+		home.NixieRows.Add(row);
+		await home.LeaveSilosTitles();
+
+		Assert.DoesNotContain(row.Items, x => x.Dto.Id == show.Id); // the show is Favorites' already
+		Assert.Equal(["N1", "N2", "N3", "N4", "N5", "N6"], row.Items.Select(x => x.Dto.Name));
+	}
+
+	[Fact]
+	public async Task Home_TheProfilesFavorites_KeepAllTheirs_EvenWhenWatchTonightHasThemToo()
+	{
+		// review M2: five favorites, all in Watch tonight (above it): the Favorites row went, or shrank to one card
+		using var rig = new HomeRig();
+		rig.Layout(LayoutOf(Section("favorites", 5), Section("trending_on_server", 6)));
+		var five = Enumerable.Range(1, 5).Select(i => Movie($"movie-tmdb-{i}", $"F{i}")).ToArray();
+		rig.Row(SiloShelfKind.WatchTonight, five);
+		rig.Row(SiloShelfKind.Favorites, five);
+		rig.Row(SiloShelfKind.Popular, [.. five, Movie("movie-tmdb-99", "Other")]);
+		var home = await rig.Home();
+
+		var favorites = home.SiloRows.Single(x => x.Kind == SiloShelfKind.Favorites);
+		Assert.Equal(["F1", "F2", "F3", "F4", "F5"], favorites.Items.Select(x => x.Dto.Name));
+		Assert.Equal(["F1", "F2", "F3", "F4", "F5"], home.SiloRows.Single(x => x.Kind == SiloShelfKind.WatchTonight).Items.Select(x => x.Dto.Name));
+		Assert.Equal(["Other"], home.SiloRows.Single(x => x.Kind == SiloShelfKind.Popular).Items.Select(x => x.Dto.Name)); // the rows that aren't the profile's own still don't repeat
+	}
+
+	[Fact]
+	public async Task Home_NixieRowsMadeBeforeSilosRows_AreRefilled_NotShrunk_AndTakeATitleBackWhenSiloLetsGo()
+	{
+		// review M3: the rows read in the other order showed 20 cards; this order trimmed them to 15 and never refilled
+		using var rig = new HomeRig();
+		var silos = Enumerable.Range(1, 5).Select(i => Movie($"movie-tmdb-{i}", $"S{i}")).ToArray();
+		rig.Row(SiloShelfKind.Popular, silos);
+		var all = silos.Concat(Enumerable.Range(1, 25).Select(i => Movie($"movie-tmdb-{100 + i}", $"N{i}"))).ToList();
+		rig.Client.Setup(x => x.GetItemsByIds(It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<CancellationToken>()))
+			.ReturnsAsync((IReadOnlyList<Guid> ids, CancellationToken _) => [.. ids.Select(id => all.First(a => a.Id == id))]);
+		var home = await rig.Home();
+		var collection = new SmartCollection("c", SmartCollectionKind.GenreMix, "Thrillers", "why", false, [.. all.Select(x => x.Id!.Value)]);
+		var row = new NixieHomeRowViewModel(collection) { Items = [.. all.Take(HomeViewModel.NixieRowLength).Select(BaseItemViewModel.FromDto)] }; // made first: Silo's five among its 20
+		home.NixieRows.Clear();
+		home.NixieRows.Add(row);
+
+		await home.LeaveSilosTitles();
+
+		Assert.Single(home.NixieRows);
+		Assert.Equal(HomeViewModel.NixieRowLength, row.Items.Count);
+		Assert.DoesNotContain(row.Items, x => x.Dto.Name!.StartsWith('S'));
+		Assert.Equal("N1", row.Items[0].Dto.Name);
+
+		// Silo's row lets go of S1 (finished since): the Nixie row takes it back, in its place
+		home.SiloRows.Single().Items.RemoveAt(0);
+		await home.LeaveSilosTitles();
+
+		Assert.Equal(HomeViewModel.NixieRowLength, row.Items.Count);
+		Assert.Equal("S1", row.Items[0].Dto.Name);
+	}
+
+	[Fact]
+	public async Task Home_ANixieRowWithTooFewLeft_Goes_AndOneWhoseTitlesCouldNotBeReadStays()
+	{
+		using var rig = new HomeRig();
+		var silos = Enumerable.Range(1, 5).Select(i => Movie($"movie-tmdb-{i}", $"S{i}")).ToArray();
+		rig.Row(SiloShelfKind.Popular, silos);
+		var home = await rig.Home();
+		var theirs = new SmartCollection("c", SmartCollectionKind.GenreMix, "Same five", "why", false, [.. silos.Select(x => x.Id!.Value)]);
+		home.NixieRows.Clear();
+		home.NixieRows.Add(new NixieHomeRowViewModel(theirs) { Items = [.. silos.Select(BaseItemViewModel.FromDto)] });
+
+		await home.LeaveSilosTitles();
+		Assert.Empty(home.NixieRows);
+
+		var more = new SmartCollection("d", SmartCollectionKind.GenreMix, "More", "why", false, [.. silos.Select(x => x.Id!.Value), .. Enumerable.Range(1, 6).Select(i => ItemId($"movie-tmdb-{200 + i}"))]);
+		var kept = new NixieHomeRowViewModel(more) { Items = [.. silos.Take(3).Select(BaseItemViewModel.FromDto)] };
+		home.NixieRows.Add(kept);
+		rig.Client.Setup(x => x.GetItemsByIds(It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync((List<BaseItemDto>?)null); // the server doesn't answer
+
+		await home.LeaveSilosTitles();
+
+		Assert.Single(home.NixieRows);
+		Assert.Equal(3, kept.Items.Count); // nothing is cut for a read that failed
+	}
+
+	[Fact]
 	public async Task Home_ATitleMarkedNotInterested_LeavesSilosRowsAtOnce_AndAnEmptyRowGoes()
 	{
 		using var rig = new HomeRig();
 		var (heat, ronin) = (Movie("movie-tmdb-949", "Heat"), Movie("movie-tmdb-8195", "Ronin"));
-		rig.Row(SiloShelfKind.Popular, heat, ronin);
+		rig.Row(SiloShelfKind.Popular, ronin); // 1.16: a title is in one row, so the two share none
 		rig.Row(SiloShelfKind.WatchTonight, heat);
 		var home = await rig.Home();
 		Assert.Equal(2, home.SiloRows.Count);

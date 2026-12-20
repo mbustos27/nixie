@@ -24,6 +24,20 @@ public sealed partial class MpvControlsViewModel
 	/// <summary>The viewer pressed Next or Previous on this item (not the player moving on by itself): that episode does not count as "by itself".</summary>
 	private bool _userMoved;
 
+	private DateTimeOffset _userMovedAt;
+
+	/// <summary>
+	/// How long a press of Next or Previous stays "the viewer's own move". A refused or failed Next brings no item event to clear it,
+	/// and the episode that then starts by itself (or from another client) must not be counted as picked.
+	/// </summary>
+	public static readonly TimeSpan UserMoveWindow = TimeSpan.FromSeconds(30);
+
+	private void MarkUserMoved()
+	{
+		_userMoved = true;
+		_userMovedAt = _now();
+	}
+
 	/// <summary>The prompt shows (while the episode plays out, and while it asks).</summary>
 	[ObservableProperty]
 	public partial bool IsStillPromptVisible { get; set; }
@@ -73,6 +87,12 @@ public sealed partial class MpvControlsViewModel
 	/// <summary>The next episode's id, for the page that goes to its page when the viewer stops (null: the page goes back).</summary>
 	public Action<string?>? StillStopped { get; set; }
 
+	/// <summary>
+	/// The question's own history for the log, counts and seconds only (never a title or an address): "asked after 3 episodes, quiet 66
+	/// min", "answered Continue after 12 s", "no answer after 30 s". Set by the page.
+	/// </summary>
+	public Action<string>? StillLog { get; set; }
+
 	/// <summary>The rule, for the tests.</summary>
 	public StillWatchingRule StillRule => _still;
 
@@ -94,7 +114,7 @@ public sealed partial class MpvControlsViewModel
 			return;
 		}
 
-		var byItself = !_userMoved;
+		var byItself = !(_userMoved && _now() - _userMovedAt < UserMoveWindow);
 		_userMoved = false;
 		_askedAt = null;
 		IsStillPromptVisible = false;
@@ -186,6 +206,7 @@ public sealed partial class MpvControlsViewModel
 			if (DurationTicks > 0 && DurationTicks - PositionTicks <= StillPauseBeforeEnd.Ticks)
 			{
 				_askedAt = now;
+				StillLog?.Invoke($"asked after {_still.Episodes} episodes, quiet {(int)_still.QuietFor(now).TotalMinutes} min");
 				if (!IsPaused)
 				{
 					_ = _send(Bridge.Commands.Pause, null);
@@ -205,7 +226,7 @@ public sealed partial class MpvControlsViewModel
 		StillProgress = Math.Clamp(spent / StillAnswerTime, 0, 1);
 		if (left <= TimeSpan.Zero)
 		{
-			StopWatching();
+			StopWatching($"no answer after {(int)StillAnswerTime.TotalSeconds} s");
 		}
 	}
 
@@ -230,7 +251,10 @@ public sealed partial class MpvControlsViewModel
 		var now = _now();
 		_still.Input(now);
 		_still.Continued(now);
-		WithdrawStill(playOn: false);
+		StillLog?.Invoke(asking ? $"answered Continue after {(int)(now - _askedAt!.Value).TotalSeconds} s" : "answered Continue before the end");
+		// asking: Next goes first with the backend's hold still on (the item has 3 s left and must not end by itself, nor be skipped by
+		// a Next that lands late); the hold is released by the next item's own `item` event
+		WithdrawStill(playOn: false, keepHold: asking);
 		if (!asking)
 		{
 			return Task.CompletedTask;
@@ -243,12 +267,16 @@ public sealed partial class MpvControlsViewModel
 	}
 
 	/// <summary>Stop, Esc, a gamepad's B, 0 or no answer: playback ends here and nothing more starts.</summary>
-	public void StopWatching()
+	public void StopWatching() => StopWatching("stopped by the viewer");
+
+	private void StopWatching(string how)
 	{
 		if (!IsStillPromptVisible)
 		{
 			return;
 		}
+
+		StillLog?.Invoke(how);
 
 		var next = _nextItemId;
 		_askedAt = null;
@@ -266,10 +294,10 @@ public sealed partial class MpvControlsViewModel
 	}
 
 	/// <summary>The item ended under the question (the pause came too late): that is the answer Stop.</summary>
-	private void EndStill() => StopWatching();
+	private void EndStill() => StopWatching("the item ended under the question");
 
 	/// <summary>The prompt goes without asking anything (input, the switch off, another item); <paramref name="playOn"/>: a paused end plays the next one.</summary>
-	private void WithdrawStill(bool playOn)
+	private void WithdrawStill(bool playOn, bool keepHold = false)
 	{
 		if (!IsStillPromptVisible)
 		{
@@ -283,7 +311,8 @@ public sealed partial class MpvControlsViewModel
 		StillProgress = 0;
 		OnPropertyChanged(nameof(ShowsNextPill));
 		// release the hold: the item moves on by itself as the viewer's choice says
-		if (_autoPlayHeldOff && !_countdownCancelled)
+		var advancing = asking && playOn && AutoPlay;
+		if (_autoPlayHeldOff && !_countdownCancelled && !keepHold && !advancing)
 		{
 			_autoPlayHeldOff = false;
 			_nextAutoPlay = AutoPlay;
