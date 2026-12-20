@@ -1,5 +1,39 @@
 # Changelog
 
+## 1.20.0 - 2026-12-20
+
+One release for four streams: a memory limit, a mini player with chapters, Watch together with friends, and a direct link
+that needs no router setting. The 1.17.0, 1.18.0 and 1.19.0 sections below are history: they were never published on
+their own.
+
+- **Memory limit and Video buffer.** Two new cards in Settings. Pick how much memory Nixie may use and it gives back what
+  it no longer needs once it goes over (**No limit** trims nothing). **Standard** keeps up to 150 MB of video ahead of you,
+  **Small** 75 MB; the choice applies to the next video. Live TV and streams of unknown bitrate keep a safe minimum.
+- **Mini player.** Press **P**, or choose **Mini player** beside Full screen, and the video becomes a small window that
+  stays on top of your other apps. Esc, B, P, F or **Back to full** restore the big window as it was.
+- **Chapters.** Drive-in's seek bar shows chapter bulbs that light as you pass them; Editorial lists the chapters while
+  the video is paused (click or Enter to jump); Silo's chapters show the same way. A paused seek moves the bar at once.
+- **Friends and Watch together (beta).** A Friends page (friend code, suggestions: **Suggest to a friend**, **Suggested by
+  friends** on Home). **W** starts or joins a Watch together party: pause, play and seek stay in step. On Jellyfin it can
+  use SyncPlay, also with mpv. The invite is signed, works once and runs out after 30 minutes; it is not encrypted (see
+  `docs\WATCH-TOGETHER.md`). TVmaze, AniList and MDBList rows are optional and off. The Journal reads "S2 E4", has Undo,
+  and its buttons are bigger.
+- **Direct link (advanced, off by default).** In Settings > Other devices, a friend pastes your invite and sends back one
+  answer code, and the two PCs connect directly through both routers: no install, account, port forwarding or VPN. Two
+  public STUN servers (Google and Cloudflare, editable) see this PC's address; **Test my connection** says in plain words
+  whether a friend should be able to connect. The link is encrypted, and an invite from this version shows "needs Nixie
+  1.20" to a friend on 1.19.
+- **Fixed:** Watch together's screen could end the party the moment a friend joined while it was open (drawn from the
+  wrong thread).
+
+**Checked before release:** Core tests CORE passed; UI tests UIT passed; the release package's own checks (installer and
+zip) pass; the basics gate (sign-in, servers, menus, rows, player controls, playback, settings) passes in Classic; the
+direct link's gate check passes in Classic and Editorial; Play, Watch together and Esc together on the player page pass
+in four themes. **Not checked:** a real punch between two real routers (fakes and loopback only; some home networks and
+mobile networks will not connect); real 4K, Dolby Vision or a real network for the memory limit; a real display at 150%
+scaling; a real server with a library at scale; Watch together over a running mpv window in a real session; the router
+port against a real router; Jellyfin SyncPlay with two different users.
+
 ## 1.19.0 - 2026-12-20
 
 Friends and Watch together (beta).
@@ -69,6 +103,29 @@ skipped); backend suite: only the 8 known environmental failures; the Memory lim
 all four themes. **Not checked:** real 4K, Dolby Vision or a real network (one synthetic 4K file was measured); memory
 of the mpv player itself (the limiter counts Nixie's own process); a PC that decodes in software and cannot reach a
 512 MB limit; 150% display scaling (the harness runs at 100%).
+
+## 1.16.0 - 2026-12-20
+
+Silo, your way: a Collections page that starts with a pick for tonight, and Home that keeps your own picks whole.
+
+- **The Collections page opens on Tonight's pick.** Play it, open its Details, or ask for Another, with rows of titles you
+  haven't watched below, new each day, above your collections. Back from the pick's Details returns to the pick, and the
+  page stays where you scrolled it while the rows arrive.
+- **Silo, your way.** On Silo the pick and its rows follow what you've actually watched and how lately, a "You keep going
+  back to" row shows only when you really rewatch a show, and your Silo profile's own Favorites row keeps all its cards on
+  Home. Newer titles rank a little higher, and old ones fill at most about 30% of a row.
+- **Home rows redraw from their whole lists.** Leaving Silo no longer leaves the Made by Nixie rows trimmed to what was
+  on screen.
+- **Remove server is instant.** The server leaves the list at once and its kept sorts and filters are forgotten with it.
+- **Smaller fixes.** Report a problem opens within a second and a half, and Save a log for this report no longer
+  freezes the window; a right or middle click counts as input for "Still watching?"; the frame previews' second
+  connection is named in Settings.
+
+Already shipped in 1.15.1 and not repeated here: the one-card-per-show Home fixes, the lower idle memory and the
+next-episode follow-on.
+
+**Checked before release:** Core tests 9,029 passed; UI tests 2,630 passed; the release gate 14 of 14 jobs. Not checked:
+a real display at 150% scaling, and a real Jellyfin server with a library at scale.
 
 ## 1.15.1
 
