@@ -55,6 +55,18 @@ public partial class HomeViewModel
 		}
 	}
 
+	/// <summary>
+	/// Home shown again (a visit, or Back to a kept Home) after the Friends page may have added or dismissed a suggestion: the row follows
+	/// the inbox at once, from the index already in memory. Nothing is read from the server.
+	/// </summary>
+	private void RefreshSuggestedFromIndex()
+	{
+		if (SmartCollectionServices.Index?.Current is { } snapshot && (snapshot.Key is not { } key || key == Services.HomeCache.FileKey(Session.Url ?? "", Session.User)))
+		{
+			ShowSuggestedByFriends(snapshot);
+		}
+	}
+
 	internal static IReadOnlyList<BaseItemViewModel> SuggestedCards(SocialStore? store, IndexSnapshot snapshot)
 	{
 		if (store is null)

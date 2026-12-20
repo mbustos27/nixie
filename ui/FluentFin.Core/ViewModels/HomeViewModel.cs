@@ -139,6 +139,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		ListenToNotInterested(); // 1.13 (silo2, #1)
 
 		await State.RunAsync(() => LoadSections());
+		RefreshSuggestedFromIndex(); // 1.19: a suggestion added on Friends since the last visit
 		CatchUpWatchlist(); // 1.12 (B6): a change made while Home wasn't shown, over a fresh saved page
 	}
 
@@ -170,6 +171,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 			await State.RefreshBehindAsync(newest => LoadSections(behind: true, newest)); // 1.8.1 (BH-175-q2): an older refresh writes nothing
 		}
 
+		RefreshSuggestedFromIndex(); // 1.19: a suggestion added or dismissed on Friends while this Home was kept
 		await RefreshNixieIfNewDay(); // 1.8 (P1-1): kept across a day change: the new day's Made by Nixie rows behind
 		CatchUpWatchlist(); // 1.12 (B6): a change made while Home wasn't shown
 	}

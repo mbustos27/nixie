@@ -490,7 +490,7 @@ public partial class SettingsViewModel(ISettings settings, IMpvBackend mpvBacken
 				OnPropertyChanged();
 				if (!value)
 				{
-					Social.PortOpening.Current?.Close(); // a switch turned off stops in-flight work too
+					Social.PortOpening.Current?.CloseInBackground(); // a switch turned off stops in-flight work too
 				}
 			}
 		}

@@ -1239,6 +1239,46 @@ public sealed class HomeLineupTests : IDisposable
 	}
 
 	[Fact]
+	public async Task ASuggestionAddedOnFriends_ShowsOnHomeWhenItComesBack_AndWhenBackReturnsToAKeptHome()
+	{
+		// 1.19: Home built its rows before the friend's pack arrived; coming back to it (a visit, or Back to the kept page) must show
+		// the row at once, from the index in memory (the harness's Home row check caught a Home that only looked at the inbox once)
+		_client.SetupGet(x => x.UserId).Returns(Guid.NewGuid());
+		_films[0].ProviderIds = new Jellyfin.Sdk.Generated.Models.BaseItemDto_ProviderIds { AdditionalData = new Dictionary<string, object> { ["Tmdb"] = "424242" } };
+		var index = await Index();
+		var dir = Path.Combine(_folder, "friends");
+		Directory.CreateDirectory(dir);
+		var store = new Social.SocialStore(Path.Combine(dir, "s.json"), b => b, b => b);
+		var saved = HomeViewModel.SuggestionStore;
+		HomeViewModel.SuggestionStore = () => store;
+		try
+		{
+			var home = Home();
+			await home.OnNavigatedTo(new object());
+			Assert.False(home.HasSuggestedItems);
+			await home.OnNavigatedFrom();
+
+			using var friend = Social.SocialIdentity.Create("Robin");
+			store.AddFriend(friend.Me.ToCode());
+			var when = new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero);
+			store.Receive(Social.SuggestionPack.Create([new Social.PackTitle(Social.PackTitle.Movie, _films[0].Name!, Tmdb: "424242")], null, when).Encode(friend), when);
+
+			await home.Returned(new object(), stale: false); // Back to the kept Home
+			Assert.True(home.HasSuggestedItems);
+			Assert.Equal([_films[0].Name], home.SuggestedItems.Select(x => x.Dto.Name));
+
+			store.Dismiss(store.Inbox()[0].PackId);
+			await home.Returned(new object(), stale: false);
+			Assert.False(home.HasSuggestedItems);
+			Assert.Equal(index.Current, SmartCollectionServices.Index!.Current);
+		}
+		finally
+		{
+			HomeViewModel.SuggestionStore = saved;
+		}
+	}
+
+	[Fact]
 	public async Task SignedOutAndIntoAnotherServer_WhileAFillWaits_NothingOfTheFirstIsShownOrSavedAsTheOthers()
 	{
 		// the re-review's Major (its test): a fill notes its server and user when it starts; a fill that ends after a sign-out and

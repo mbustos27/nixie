@@ -92,6 +92,9 @@ public sealed class PortOpening(IPortOpener opener, string statePath, Func<bool>
 		return true;
 	}
 
+	/// <summary>Like <see cref="Close"/>, off the caller's thread (a button or a socket must not wait up to 8 s for a router). Closing Nixie uses <see cref="Close"/> itself.</summary>
+	public void CloseInBackground() => _ = Task.Run(Close);
+
 	/// <summary>Removes the mapping (a party ended, Nixie closes, the switch went off). Safe any number of times.</summary>
 	public void Close()
 	{

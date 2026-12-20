@@ -246,6 +246,17 @@ Never take a pre-release (`preview`, `unstable`) without the owner's yes.
   and dropped qa-admin's Unpause, SetVolume and PlayNow. `/Message` carries no usable sender id on 10.11, so both
   messages, qa-user's included, were dropped as "no known sender". Every session is signed out at the end.
 
+## SyncPlay (1.19)
+
+- `tools\qa-servers\live-syncplay.ps1` (opt-in): two devices of qa-user in one SyncPlay group on a running QA server, the messages the server sends
+  read through a WebSocket, and what Nixie's `SyncPlayDriver` needs checked (Command, When, PositionTicks, EmittedAt, ISO times with a zone). No
+  password: both devices sign in with Quick Connect and `qaproxy.py` approves the code. Start the server (`qa.ps1 start -Version 10.11`) and the tap
+  (`qaproxy.py --upstream http://127.0.0.1:8196 --out <dir> --ready-file <dir>\ready.json`), then `live-syncplay.ps1 -Version 10.11 -Tap <url from ready.json>`.
+- On 20 Dec 2026, 10.11.11: the queue update, Pause, Unpause and Seek-less flow carry the fields above. **Two sessions of one user:** only the session whose
+  Ready came first got the group's Pause and Unpause (the other got the queue and the state only), and the Unpause's `When` was about a minute after its
+  `EmittedAt` even with a ping reported. Not understood: a second ordinary user is needed to say if this is the server's rule for one user's two devices
+  (the account that would be the second one, qa-admin, has no Quick Connect approval path here). `Seek` did not reach either device in that flow.
+
 ## Not covered yet
 
 The outside-services hunt's untested cases still need setting up (the sub-path and the "/" at the end: 1.5's

@@ -101,7 +101,7 @@ public partial class App : Application
 		{
 			if (!party.IsActive)
 			{
-				opening.Close();
+				opening.CloseInBackground();
 			}
 		};
 		AppDomain.CurrentDomain.ProcessExit += (_, _) => opening.Close();

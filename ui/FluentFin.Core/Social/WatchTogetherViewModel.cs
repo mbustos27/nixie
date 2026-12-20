@@ -138,7 +138,13 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 			false => "The router didn't open the port. Open it on the router yourself, or use a VPN with your friend.",
 			null => "",
 		};
-		if (text.Length > 0 && _session.IsActive)
+		if (!_session.IsActive)
+		{
+			opening.CloseInBackground(); // the party ended while the router was being asked: do not leave the port open
+			return;
+		}
+
+		if (text.Length > 0)
 		{
 			Notice = text;
 		}

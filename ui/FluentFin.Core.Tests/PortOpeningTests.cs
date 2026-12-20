@@ -88,13 +88,15 @@ public sealed class PortOpeningTests : IDisposable
 	}
 }
 
+[Collection("PortOpeningStatic")] // PortOpening.Current is one static: these two never run side by side
 public sealed class PortOpeningSettingTests
 {
 	private sealed class Fake : IPortOpener
 	{
-		public List<string> Calls { get; } = [];
-		public Task<bool> OpenAsync(int port, CancellationToken cancel) { Calls.Add("open"); return Task.FromResult(true); }
-		public Task<bool> CloseAsync(int port, CancellationToken cancel) { Calls.Add("close"); return Task.FromResult(true); }
+		private readonly System.Collections.Concurrent.ConcurrentQueue<string> _calls = new();
+		public IReadOnlyList<string> Calls => [.. _calls];
+		public Task<bool> OpenAsync(int port, CancellationToken cancel) { _calls.Enqueue("open"); return Task.FromResult(true); }
+		public Task<bool> CloseAsync(int port, CancellationToken cancel) { _calls.Enqueue("close"); return Task.FromResult(true); }
 	}
 
 	[Fact]
@@ -113,8 +115,48 @@ public sealed class PortOpeningSettingTests
 			settings.SetupProperty(x => x.OpenRouterPort, true);
 			var vm = new FluentFin.Core.ViewModels.SettingsViewModel(settings.Object, Moq.Mock.Of<FluentFin.Core.Mpv.IMpvBackend>(), Moq.Mock.Of<FluentFin.Core.Contracts.Services.IJellyfinClient>(), null!);
 			vm.OpenRouterPort = false;
+			for (var i = 0; i < 100 && fake.Calls.Count < 2; i++) { await Task.Delay(20); } // closed off the switch's thread
 			Assert.Equal(["open", "close"], fake.Calls);
 			Assert.False(settings.Object.OpenRouterPort);
+		}
+		finally
+		{
+			PortOpening.Current = null;
+			File.Delete(file);
+		}
+	}
+}
+
+[Collection("PortOpeningStatic")]
+public sealed class PortOpeningPartyTests
+{
+	private sealed class Slow : IPortOpener
+	{
+		private readonly System.Collections.Concurrent.ConcurrentQueue<string> _calls = new();
+		public IReadOnlyList<string> Calls => [.. _calls];
+		public TaskCompletionSource Gate { get; } = new();
+		public async Task<bool> OpenAsync(int port, CancellationToken cancel) { _calls.Enqueue("open"); await Gate.Task; return true; }
+		public Task<bool> CloseAsync(int port, CancellationToken cancel) { _calls.Enqueue("close"); return Task.FromResult(true); }
+	}
+
+	[Fact]
+	public async Task APartyThatEndsWhileTheRouterIsBeingAsked_DoesNotLeaveThePortOpen()
+	{
+		var file = Path.Combine(Path.GetTempPath(), $"portmap-{Guid.NewGuid():N}.json");
+		var slow = new Slow();
+		PortOpening.Current = new PortOpening(slow, file, () => true);
+		try
+		{
+			using var session = new WatchTogetherSession(timer: false);
+			using var vm = new WatchTogetherViewModel(session, new SocialStore(Path.Combine(Path.GetTempPath(), $"wt-{Guid.NewGuid():N}.json"), b => b, b => b));
+			session.Host("127.0.0.1", 0, "Sam", System.Net.IPAddress.Loopback);
+			var asking = vm.OpenRouterPortAsync(47820);
+			session.Leave(null);          // the party is over before the router answered
+			slow.Gate.SetResult();
+			await asking;
+			for (var i = 0; i < 100 && !slow.Calls.Contains("close"); i++) { await Task.Delay(20); }
+			Assert.Equal(["open", "close"], slow.Calls);
+			Assert.Null(PortOpening.Current.OpenPort);
 		}
 		finally
 		{

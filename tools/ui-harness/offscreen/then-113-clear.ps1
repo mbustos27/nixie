@@ -205,3 +205,34 @@ Check "social ($c113Tag): Esc closes the Watch together screen and Friends is st
 Open-Nav 'Home'
 Start-Sleep -Milliseconds 1500
 Check "social ($c113Tag): no Suggested by friends row on Home with an empty inbox" (-not (Find-Ui -Name 'Suggested by friends' -Contains)) ''
+
+# Nixie 1.19: a real suggestion, by the pointer alone (every press is the button's own, no key): add a friend, add what they sent, dismiss it,
+# undo, and see it on Home as a row of the film this library has. The two codes are made by an opt-in test (SocialHarnessFixture) from
+# the fake library's own films; the run skips this part without NIXIE_SOCIAL_FIXTURE.
+$c119Fx = $env:NIXIE_SOCIAL_FIXTURE
+if ($c119Fx -and (Test-Path -LiteralPath $c119Fx)) {
+    $c119Lines = @(Get-Content -LiteralPath $c119Fx)
+    function C119-Say([string]$Box) { $b = Find-Ui -Name 'Paste a friend code or a suggestion' -OffscreenToo; if ($b) { try { $b.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($Box) } catch { } } }
+    function C119-Press([string]$Name) { $b = Find-Ui -Name $Name -OffscreenToo; if ($b) { try { $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); return $true } catch { } }; $false }
+    Open-Nav 'Friends'
+    [void](Wait-Ui -Name 'Your friend code' -Seconds 15)
+    C119-Say $c119Lines[0]; [void](C119-Press 'Add or read what is in the box'); Start-Sleep -Milliseconds 800
+    Check "social ($c113Tag): a pasted friend code adds the friend" ([bool](Find-Ui -Name 'Remove Robin' -OffscreenToo)) ''
+    C119-Say $c119Lines[1]; [void](C119-Press 'Add or read what is in the box'); Start-Sleep -Milliseconds 800
+    Check "social ($c113Tag): a pasted pack shows its titles to find" ([bool](Find-Ui -Name 'Electric Ravenmoor' -Contains -OffscreenToo)) ''
+    Check "social ($c113Tag): the suggestion has a Dismiss for its sender" ([bool](Find-Ui -Name 'Dismiss the suggestion from Robin' -OffscreenToo)) ''
+    [void](C119-Press 'Dismiss the suggestion from Robin'); Start-Sleep -Milliseconds 700
+    Check "social ($c113Tag): Dismiss takes the suggestion away and offers Undo" (-not (Find-Ui -Name 'Dismiss the suggestion from Robin' -OffscreenToo) -and [bool](Find-Ui -Name 'Undo dismiss' -OffscreenToo)) ''
+    [void](C119-Press 'Undo dismiss'); Start-Sleep -Milliseconds 700
+    Check "social ($c113Tag): Undo brings the suggestion back" ([bool](Find-Ui -Name 'Dismiss the suggestion from Robin' -OffscreenToo)) ''
+    Open-Nav 'Home'
+    $c119Row = Wait-Ui -Name 'Suggested by friends' -Contains -OffscreenToo -Seconds 40
+    Start-Sleep -Milliseconds 1200
+    Check "social ($c113Tag): Home has the Suggested by friends row with a film this library has" ([bool]$c119Row -and [bool](Find-Ui -Name 'Electric Ravenmoor' -Contains -OffscreenToo)) $(if (-not $c119Row) { 'no row' } else { 'no card' })
+    # the row is below the fold: bring its header into view, then look at it (and count its cards: the row's own, not Continue watching's)
+    if ($c119Row) { try { $c119Row.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView() } catch { Key 0x22; Key 0x22 } }
+    Start-Sleep -Milliseconds 600
+    Key 0x22
+    Start-Sleep -Milliseconds 900
+    Shot "$c113Tag-home-suggested-1920"
+}
