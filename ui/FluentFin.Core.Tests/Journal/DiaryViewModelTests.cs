@@ -86,10 +86,10 @@ public sealed class DiaryViewModelTests : IDisposable
 		Assert.Equal(["November 2026, 1 episode", "October 2026, 1 episode", "December 2025, 1 episode", "Date unknown, 1 episode"], _vm.Groups.Select(x => x.ToString()));
 		var view = _vm.Groups[1][0];
 		Assert.Equal(halloween.Id, view.Id);
-		Assert.Equal(("31", "Sat", "S02 E04"), (view.DayText, view.WeekdayText, view.EpisodeCode));
+		Assert.Equal(("31", "Sat", "S2 E4"), (view.DayText, view.WeekdayText, view.EpisodeCode));
 		Assert.Equal("Saturday, October 31, 2026, 9:00 PM", Plain(view.DateText));
 		// and an entry's, by its show, episode, title, date and rating (it said "FluentFin.Core.Journal.DiaryEntryViewModel")
-		Assert.Equal($"Severance S02 E04, Severance 2x4, {view.DateText}, Not rated", view.ToString());
+		Assert.Equal($"Severance S2 E4, Severance 2x4, {view.DateText}, Not rated", view.ToString());
 		Assert.DoesNotContain("FluentFin.", string.Join("|", _vm.Groups.SelectMany(g => g).Select(e => e.ToString())), StringComparison.Ordinal);
 		Assert.Equal("?", _vm.Groups[3][0].DayText);
 		Assert.True(_vm.HasEntries);
@@ -176,6 +176,36 @@ public sealed class DiaryViewModelTests : IDisposable
 		Assert.True(view.IsApproximate);
 		Assert.Equal("about Sunday, March 1, 2026", view.DateText);
 		Assert.Equal("Approximate: Jellyfin's last-played date", view.DateNote);
+		Assert.Equal("Approximate date", view.TimeText); // 1.19 (D5): the day block has the day already
+	}
+
+	// Nixie 1.19 (social, D4 and D5): the row writes the episode as the app does, and its line holds the time only
+	[Fact]
+	public async Task Row_UsesTheAppsEpisodeFormat_AndTheTimeOnly()
+	{
+		Add("Severance", 2, 4, Utc(2026, 10, 31, 20));
+		Add("Andor", 0, 3, null);
+		await _vm.OnNavigatedTo(null!);
+
+		var dated = _vm.Groups[0][0];
+		Assert.Equal("S2 E4", dated.EpisodeCode);
+		Assert.Equal("12:00 PM", Plain(dated.TimeText));
+		Assert.DoesNotContain("2026", dated.TimeText);
+		Assert.Contains("2026", dated.DateText); // Narrator and the delete dialog keep the whole date
+		var undated = _vm.Groups[1][0];
+		Assert.Equal("Special E3", undated.EpisodeCode);
+		Assert.Equal("Date unknown", undated.TimeText);
+		Assert.Equal("S2 E4", FluentFin.Core.Journal.JournalText.ScreenCode(2, 4));
+		Assert.Equal("E4", FluentFin.Core.Journal.JournalText.ScreenCode(null, 4));
+		Assert.Equal("", FluentFin.Core.Journal.JournalText.ScreenCode(null, null));
+		Assert.Equal("S02 E04", FluentFin.Core.Journal.JournalText.EpisodeCode(2, 4)); // the export keeps its own
+	}
+
+	[Fact]
+	public void SwitchedError_NamesNixie_AndSaysWhatToDo()
+	{
+		Assert.Equal("Nixie was signed in as someone else, so the sync stopped. Sync again.", JournalSync.SwitchedError);
+		Assert.DoesNotContain("FluentFin", JournalSync.SwitchedError);
 	}
 
 	[Fact]

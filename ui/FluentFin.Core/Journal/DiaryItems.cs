@@ -11,6 +11,7 @@ public sealed partial class DiaryEntryViewModel : ObservableObject
 	public DiaryEntryViewModel(DiaryEntry entry, int rating, string? serverUrl, TimeZoneInfo timeZone, CultureInfo culture, string server = "Jellyfin")
 	{
 		Server = server;
+		_culture = culture;
 		Entry = entry;
 		Rating = StarRating.Normalize(rating);
 		ImageUrl = JournalImages.ForEntry(serverUrl, entry, 180);
@@ -30,6 +31,8 @@ public sealed partial class DiaryEntryViewModel : ObservableObject
 		};
 	}
 
+	private readonly CultureInfo _culture;
+
 	/// <summary>"Silo" or "Jellyfin": the server in the line's words.</summary>
 	public string Server { get; }
 
@@ -48,7 +51,14 @@ public sealed partial class DiaryEntryViewModel : ObservableObject
 
 	public string SeriesName => string.IsNullOrWhiteSpace(Entry.SeriesName) ? "Unknown series" : Entry.SeriesName;
 
-	public string EpisodeCode => JournalText.EpisodeCode(Entry.SeasonNumber, Entry.EpisodeNumber);
+	// Nixie 1.19 (social, D4): the app's one on-screen format, "S2 E4" (the export keeps JournalText.EpisodeCode's "S02 E04")
+	public string EpisodeCode => JournalText.ScreenCode(Entry.SeasonNumber, Entry.EpisodeNumber);
+
+	/// <summary>
+	/// Nixie 1.19 (social, D5): the row's time line. The day block beside the row already says the day, so an exact date shows
+	/// its time only ("2:50 PM"); an approximate one says so (the tooltip has the source).
+	/// </summary>
+	public string TimeText => Local is { } local ? (Entry.IsDateApproximate ? "Approximate date" : local.ToString("t", _culture)) : "Date unknown";
 
 	public string Title => Entry.Title ?? "";
 
@@ -126,6 +136,10 @@ public static class JournalText
 
 		return string.Join(' ', parts);
 	}
+
+	/// <summary>Nixie 1.19 (social, D4): "S2 E4" as the rest of the app writes it ("Special E4" for season 0); unknown parts are left out.</summary>
+	public static string ScreenCode(int? season, int? episode) =>
+		season == 0 ? string.Join(' ', new[] { "Special", episode is { } e ? $"E{e}" : "" }.Where(x => x.Length > 0)) : ItemLabels.EpisodeCode(season, episode);
 
 	/// <summary>How a show is told apart in the filter: its series id, or its name when the entry has no id.</summary>
 	public static string ShowKey(DiaryEntry entry) => entry.SeriesId is { } id ? id.ToString("N") : "name:" + (entry.SeriesName ?? "").Trim().ToLowerInvariant();

@@ -231,7 +231,7 @@
                             <TextBlock
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                 Style="{ThemeResource CaptionTextBlockStyle}"
-                                Text="{x:Bind DateText}"
+                                Text="{x:Bind TimeText}"
                                 ToolTipService.ToolTip="{x:Bind DateNote}" />
                             <TextBlock
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"

@@ -137,4 +137,8 @@ Check "clear ($c113Tag): the account menu's Journal opens the page headed Journa
 Start-Sleep -Milliseconds 800
 $c113Diary = Find-Ui -Name 'Diary' -Contains -OffscreenToo
 Check "clear ($c113Tag): no Diary anywhere on it" (-not $c113Diary) $(if ($c113Diary) { "'$($c113Diary.Current.Name)' ($($c113Diary.Current.ControlType.ProgrammaticName), id '$($c113Diary.Current.AutomationId)', $($c113Diary.Current.ClassName))" })
+# Nixie 1.19 (social, D4 and D5): a row writes its episode as the app does ("S2 E4", never the export's "S02 E04"), and its time line
+# holds no date (the day block beside it has the day). Vacuous with no entries on the page (it says so).
+$c119Padded = Find-Ui -Name ' S0' -Type 'ListItem' -Contains -OffscreenToo
+Check "social ($c113Tag): no zero-padded S02 E04 code on the Journal page" (-not ($c119Padded -and $c119Padded.Current.Name -match ' S0\d E\d\d')) $(if ($c119Padded) { "'$($c119Padded.Current.Name)'" })
 Shot "$c113Tag-journal-1920"
