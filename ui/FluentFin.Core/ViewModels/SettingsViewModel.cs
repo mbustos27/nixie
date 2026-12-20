@@ -990,12 +990,16 @@ public partial class SettingsViewModel(ISettings settings, IMpvBackend mpvBacken
 			return;
 		}
 
-		// 1.7.5 (the bug hunt): first end the sessions kept on the server for its saved sign-ins (Switch user keeps a Quick
-		// Connect one alive), but the one in use, which Sign out below ends; once forgotten here, nothing could end them
+		// 1.7.5 (the bug hunt): the sessions kept on the server for its saved sign-ins (Switch user keeps a Quick Connect one alive),
+		// but the one in use, which Sign out below ends; once forgotten here, nothing could end them.
+		// 1.16.1 (hunt BH-1219-m1): the server goes from the list first and they are ended after, each up to 5 s on a slow or offline server
+		var users = server.Users.ToList();
+		var current = inUse ? titleBar?.User?.Name : null;
+		Servers.Remove(server);
+		settings.ForgetKeptChoices(server); // 1.16.1 (hunt BH-1219-m2)
 		if (sessions is not null)
 		{
-			var current = inUse ? titleBar?.User?.Name : null;
-			await sessions.EndKeptSessions(server, server.Users.Where(x => !SavedSignIns.SameUserName(x.Username, current)).ToList());
+			await sessions.EndKeptSessions(server, users.Where(x => !SavedSignIns.SameUserName(x.Username, current)).ToList());
 		}
 
 		if (silo is not null)
@@ -1003,8 +1007,7 @@ public partial class SettingsViewModel(ISettings settings, IMpvBackend mpvBacken
 			await silo.ForgetServerAsync(server); // 1.10 (silo, B0): and every kept native Silo session of it (the one in use too)
 		}
 
-		Servers.Remove(server);
-		foreach (var user in server.Users.ToList())
+		foreach (var user in users)
 		{
 			await homeCache.ForgetLogin(server.Id, user.Username);
 		}
