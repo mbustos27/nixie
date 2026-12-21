@@ -114,8 +114,9 @@ anything arrived. While it is off, Nixie never contacts that server.
   Cloudflare sees.
 - **What the server can see:** which key wrote to which key, when, about how long the message is, and
   when your Nixie is connected. It can't see
-  names, titles or notes. Nixie never sends it the media server's address, your account or what you watch.
-- **How long it stays:** a message is deleted when your Nixie has read it, or after 30 days.
+  names, titles or notes. To stop floods, each inbox counts the day's messages by sender and by network address. It keeps
+  the counts under scrambled marks, not the key or address, and deletes them when the day is over. Nixie never sends it the media server's address, your account or what you watch.
+- **How long it stays:** a message is deleted when your Nixie has read it and saved it, or after 30 days.
 - **What stays on your PC:** your inbox's private key (encrypted for your Windows account) and the names and public keys
   of the people you added, removed, turned down or haven't answered.
 - **Your friend link** holds the name you chose and your public key. Whoever has the link can ask to be added, so send

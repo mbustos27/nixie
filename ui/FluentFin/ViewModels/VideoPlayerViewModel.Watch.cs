@@ -21,8 +21,7 @@ public partial class VideoPlayerViewModel
 	private MpvWatchPlayer? _watchPlayer;
 	private WatchTogetherSession? _watchSession;
 	private string? _watchLine;
-	private string? _watchTitleKey;
-	private string? _watchTitleItem;
+	private WatchTitle? _watchTitle;
 	private CancellationTokenSource? _pingLoop;
 
 	/// <summary>The group's start time is set from the slowest member's ping; a member that never reports one makes it wait a long default (seen on 10.11.11: a minute). Every 5 s while in the group.</summary>
@@ -87,8 +86,10 @@ public partial class VideoPlayerViewModel
 			return;
 		}
 
-		_watchPlayer = new MpvWatchPlayer(controls, () => _watchTitleKey);
-		_ = LoadWatchTitleKey(controls);
+		_watchTitle?.Dispose();
+		var title = _watchTitle = new WatchTitle(controls, id => JellyfinClient.GetItem(id), // 1.20.1: follows the player's item, which comes after this
+			ex => logger.LogWarning("The watch party couldn't read the title's ids: {Message}", ex.Message));
+		_watchPlayer = new MpvWatchPlayer(controls, () => title.Key);
 		if (_syncQueue is not null && _syncRunner is null)
 		{
 			_syncRunner = new SyncPlayRunner(_watchPlayer, JellyfinClient.SyncTime, ready => SendSyncPlayReady(ready.IsPlaying, ready.Position));
@@ -100,22 +101,6 @@ public partial class VideoPlayerViewModel
 			_watchSession = session;
 			session.Player = _watchPlayer;
 			session.Changed += OnWatchChanged;
-		}
-	}
-
-	private async Task LoadWatchTitleKey(MpvControlsViewModel controls)
-	{
-		try
-		{
-			if (controls.ItemId is { } item && Guid.TryParse(item, out var id) && _watchTitleItem != item)
-			{
-				_watchTitleItem = item;
-				_watchTitleKey = WatchTogetherSession.KeyOf(await JellyfinClient.GetItem(id));
-			}
-		}
-		catch (Exception ex) when (ex is not OperationCanceledException)
-		{
-			logger.LogWarning("The watch party couldn't read the title's ids: {Message}", ex.Message);
 		}
 	}
 
@@ -143,6 +128,8 @@ public partial class VideoPlayerViewModel
 
 		_watchSession = null;
 		_watchPlayer = null;
+		_watchTitle?.Dispose();
+		_watchTitle = null;
 		_pingLoop?.Cancel();
 		_pingLoop = null;
 		_syncRunner?.Dispose();

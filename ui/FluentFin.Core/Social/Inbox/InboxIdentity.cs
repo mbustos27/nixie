@@ -21,6 +21,12 @@ public sealed record InboxAddress(string Name, byte[] PublicKey)
 	/// <summary>The friend id 1.19's store uses for the same person: 128 bits of the key's hash, as hex.</summary>
 	public string Id => Convert.ToHexString(SHA256.HashData(PublicKey), 0, 16).ToLowerInvariant();
 
+	/// <summary>
+	/// The key in 16 letters and digits (80 bits of its hash), for two people to compare: a name is whatever its maker typed, this isn't. Without 0, 1, I
+	/// and O, which look alike.
+	/// </summary>
+	public string Fingerprint => KeyFingerprint.Of(PublicKey);
+
 	public string ToCode()
 	{
 		var name = System.Text.Encoding.UTF8.GetBytes(Friend.CleanName(Name));
@@ -98,6 +104,19 @@ public sealed class InboxIdentity
 
 	/// <summary>The X25519 private scalar for the Ed25519 seed: the first half of SHA-512 of the seed (the key's own clamped scalar).</summary>
 	internal byte[] X25519Private() => SHA512.HashData(_seed)[..32];
+}
+
+internal static class KeyFingerprint
+{
+	private const string Letters = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+	/// <summary>"K7QF 2M9D XH4T PB6W". 80 bits, because making another key with the same one must stay out of reach.</summary>
+	public static string Of(byte[] publicKey)
+	{
+		var bits = new BigInteger(SHA256.HashData((byte[])[.. "nixie-fingerprint-v1"u8, .. publicKey]).AsSpan(0, 10), isUnsigned: true, isBigEndian: true);
+		var text = string.Concat(Enumerable.Range(0, 16).Select(i => Letters[(int)(bits >> (75 - 5 * i) & 31)]));
+		return string.Join(' ', text.Chunk(4).Select(group => new string(group)));
+	}
 }
 
 internal static class InboxKeys

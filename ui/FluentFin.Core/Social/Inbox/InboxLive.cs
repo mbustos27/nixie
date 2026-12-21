@@ -153,7 +153,7 @@ public sealed class InboxLive(InboxPoller poller, IInboxSocket socket, Action<In
 		var tries = 0;
 		while (true)
 		{
-			var open = await socket.OpenAsync(poller.Since, ct).ConfigureAwait(false);
+			var open = await socket.OpenAsync(ct).ConfigureAwait(false);
 			TimeSpan wait;
 			if (open.Value is { } connection)
 			{
@@ -163,8 +163,14 @@ public sealed class InboxLive(InboxPoller poller, IInboxSocket socket, Action<In
 					Become(InboxLiveState.Live);
 					while (await connection.ReadAsync(ct).ConfigureAwait(false) is { } row)
 					{
-						poller.Take(row, Deliver);
-						await connection.ReadDoneAsync(row.Id, ct).ConfigureAwait(false);
+						if (poller.Take(row, received) != InboxTaken.NotSaved)
+						{
+							await connection.ReadDoneAsync(row.Id, ct).ConfigureAwait(false);
+						}
+						else
+						{
+							log?.LogWarning("[inbox] a pack couldn't be saved; it waits on the relay");
+						}
 					}
 				}
 
@@ -220,7 +226,7 @@ public sealed class InboxLive(InboxPoller poller, IInboxSocket socket, Action<In
 			if (_readNow || Time.GetUtcNow() >= readAt)
 			{
 				_readNow = false;
-				var read = await poller.ReadAsync(Deliver, ct).ConfigureAwait(false);
+				var read = await poller.ReadAsync(received, ct).ConfigureAwait(false);
 				var pace = State == InboxLiveState.Live ? behind : down;
 				readAt = Time.GetUtcNow() + (read.Failure == InboxFailure.None ? pace.Succeeded() : pace.Failed(read.RetryAfter));
 			}
@@ -263,18 +269,6 @@ public sealed class InboxLive(InboxPoller poller, IInboxSocket socket, Action<In
 		catch (SemaphoreFullException)
 		{
 			// already woken
-		}
-	}
-
-	private void Deliver(InboxArrival item)
-	{
-		try
-		{
-			received(item);
-		}
-		catch (Exception ex)
-		{
-			log?.LogWarning("[inbox] a pack couldn't be taken in ({Error})", ex.GetType().Name);
 		}
 	}
 

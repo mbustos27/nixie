@@ -11,8 +11,9 @@ const tag = (n) => n.toString(16).padStart(32, '0');
 async function setup() {
   const env = { BOX: fakeBoxes() };
   const [sam, alex, eve] = await Promise.all([identity(), identity(), identity()]);
+  let tick = 0; // no two requests are signed in the same millisecond
   const call = async (who, method, path, { body, now = NOW } = {}) => {
-    const r = await friendRoutes(new Request('https://x.example' + path, { method, body, headers: await signed(who, method, path, now, { body }) }), env, now);
+    const r = await friendRoutes(new Request('https://x.example' + path, { method, body, headers: await signed(who, method, path, now + tick++, { body }) }), env, now);
     return { status: r.status, ...(await r.json()) };
   };
   const put = (who, box, n, body, { ttl = 3600, now } = {}) => call(who, 'PUT', `/slot/${box.hash}/${tag(n)}/${ttl}`, { body, now });
@@ -76,10 +77,10 @@ test('a slot is gone from reads once its time is up, and from the table after th
   await letIn(sam, alex);
   await put(alex, sam, 1, 'short', { ttl: 60 });
   await put(alex, sam, 2, 'long', { ttl: 7200 });
-  const later = NOW + 3 * 60000;
+  const later = NOW + 10 * 60000; // past the minutes a copied request is remembered
   assert.deepEqual((await read(sam, 0, later)).slots.map((s) => s.body), ['long']);
   const box = env.BOX.at(sam.hash);
-  assert.equal(box.ctx.alarmAt, NOW + 24 * 3600_000);
+  assert.equal(box.ctx.alarmAt, NOW + 2 * 3600_000); // the remembered requests go first
   await box.alarm(later, box.slots.sweep(later));
   assert.deepEqual(rows(sam, 'SELECT body FROM slot').map((r) => r.body), ['long']);
   assert.equal(box.ctx.alarmAt, later + 24 * 3600_000); // looks again while something is left
@@ -170,4 +171,20 @@ test('a write wakes the owner\'s open sockets with a word, never the value', asy
   env.BOX.at(sam.hash).join(ws, 0, NOW);
   await put(alex, sam, 1, 'secret');
   assert.deepEqual(ws.sent, [{ t: 'hello', waiting: 0 }, { t: 'nudge', what: 'slot' }]);
+});
+
+test('a copy of a signed change is refused: an old grant, value or removal does not come back', async () => {
+  const { env, sam, alex, call, read } = await setup();
+  const make = async (who, method, path, ts, body) => new Request('https://x.example' + path, { method, body, headers: await signed(who, method, path, ts, { body }) });
+  const send = async (r) => (await friendRoutes(r.clone(), env, NOW)).status;
+  const grant = await make(sam, 'PUT', `/grant/${sam.hash}/${alex.hash}`, NOW - 1);
+  const value = await make(alex, 'PUT', `/slot/${sam.hash}/${tag(1)}/3600`, NOW - 1, 'old');
+  const removal = await make(alex, 'DELETE', `/slot/${sam.hash}/${tag(1)}`, NOW - 1);
+  assert.deepEqual([await send(grant), await send(value), await send(removal)], [200, 201, 200]);
+  await call(alex, 'PUT', `/slot/${sam.hash}/${tag(1)}/3600`, { body: 'new' });
+  assert.deepEqual([await send(value), await send(removal)], [401, 401]);
+  assert.deepEqual((await read(sam)).slots.map((s) => s.body), ['new']);
+  await call(sam, 'DELETE', `/grant/${sam.hash}/${alex.hash}`);
+  assert.equal(await send(grant), 401);
+  assert.equal((await call(alex, 'PUT', `/slot/${sam.hash}/${tag(1)}/3600`, { body: 'again' })).status, 403);
 });

@@ -8,7 +8,10 @@ What a peer can and can't do, and what is not promised:
 - **Who made an invite.** The host signs the invite (address, port, secret, expiry, name) with the friend key from the Friends page and puts the
   friend code in it. The guest checks the signature and then looks the key up among the friends it added: a match shows that friend's name as the
   one who made the invite; anything else (unsigned, altered, signed by someone not added) is shown as "an unknown host", and the name typed
-  inside the invite is not shown at all.
+  inside the invite is not shown at all. After 1.20.0, Nixie asks before joining an unknown host ("Join anyway"): joining connects to the address in
+  the invite.
+- **The names shown are checked** (after 1.20.0): the guest's comes with an HMAC of its own, the host's from the invite. A 1.20.0 guest sends no such HMAC and shows as
+  "A friend"; both versions still connect to each other.
 - **Both sides prove the secret.** The guest answers the host's nonce with an HMAC (bound to both nonces); the host answers the guest's with its
   own HMAC. A stand-in on the path that never saw the invite can't do either.
 - **After the hello every line is sealed:** `counter.mac.json`, an HMAC-SHA256 under a key per direction derived from the secret and both nonces,

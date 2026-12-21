@@ -37,7 +37,7 @@ public sealed class FriendRequestsTests
 		store ??= new MemoryInboxStore();
 		var book = FriendRequests.Open(store, name).Requests!;
 		var client = new InboxClient(new HttpClient(_relay, false), new Uri("https://relay.example"), book.Me, () => Now);
-		return new Pc { Store = store, Book = book, Poller = new InboxPoller(client, book.Me, book.Friends, new InboxSchedule(() => 0.5), book.Since, Tick, book.Seen(), book) };
+		return new Pc { Store = store, Book = book, Poller = new InboxPoller(client, book.Me, book.Friends, new InboxSchedule(() => 0.5), Tick, book.Seen(), book) };
 	}
 
 	private static SuggestionPack Pack() => SuggestionPack.Create([new PackTitle(PackTitle.Movie, "Heat", 1995, Tmdb: "949")], null, Now);
@@ -236,7 +236,7 @@ public sealed class FriendRequestsTests
 		Assert.Equal((null, FriendRequests.UnreadableText), FriendRequests.Open(damaged, "Sam"));
 		Assert.Equal(0, damaged.Saves);
 
-		var shortSeed = new MemoryInboxStore { Saved = new InboxSaved([1, 2], "Sam", 0, new Dictionary<string, DateTimeOffset>(), []) };
+		var shortSeed = new MemoryInboxStore { Saved = new InboxSaved([1, 2], "Sam", new Dictionary<string, DateTimeOffset>(), []) };
 		Assert.Null(FriendRequests.Open(shortSeed, "Sam").Requests);
 		Assert.Equal(0, shortSeed.Saves);
 
@@ -262,16 +262,21 @@ public sealed class FriendRequestsTests
 	}
 
 	[Fact]
-	public async Task The_last_id_read_and_the_friends_survive_a_restart()
+	public async Task The_packs_read_and_the_friends_survive_a_restart()
 	{
 		var (sam, bob) = await Friends();
 		var again = Open("Sam", sam.Store);
-		Assert.True(again.Book.Since > 0);
 		Assert.Equal(["Bob"], Names(again.Book.CanSuggestTo()));
 		bob.Poller.Enqueue(again.Book.Me.Me, Pack());
 		await bob.Poll();
+		var text = _relay.Boxes[again.Book.Me.Me.BoxHash].Single().Body;
 		await again.Poll();
 		Assert.Single(again.Kept);
+
+		var third = Open("Sam", sam.Store);
+		_relay.Put(third.Book.Me.Me, text); // brought back after another restart
+		await third.Poll();
+		Assert.Empty(third.Kept);
 	}
 
 	[Fact]

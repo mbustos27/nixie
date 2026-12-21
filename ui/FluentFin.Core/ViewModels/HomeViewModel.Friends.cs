@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using FluentFin.Core.Outside;
 using FluentFin.Core.SmartCollections;
 using FluentFin.Core.Social;
+using Jellyfin.Sdk.Generated.Models;
 
 namespace FluentFin.Core.ViewModels;
 
@@ -47,6 +48,7 @@ public partial class HomeViewModel
 
 			SuggestedItems = [.. cards];
 			HasSuggestedItems = cards.Count > 0;
+			_ = ReadPicturesOf(SuggestedItems); // 1.20.1
 		}
 		catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException)
 		{
@@ -64,7 +66,25 @@ public partial class HomeViewModel
 		if (SmartCollectionServices.Index?.Current is { } snapshot && (snapshot.Key is not { } key || key == Services.HomeCache.FileKey(Session.Url ?? "", Session.User)))
 		{
 			ShowSuggestedByFriends(snapshot);
+			_ = ShowExtraListsAsync(snapshot); // 1.20.1: a list turned on or off in Settings since: its row follows
 		}
+	}
+
+	/// <summary>1.20.1: a watched or favorite change reaches these two rows' cards, as every other row's.</summary>
+	private void ProcessSocialItemChanged(UserItemDataDto userData, Guid guid)
+	{
+		foreach (var card in SuggestedItems.Concat(ExtraItems).Where(x => x.Id == guid).ToList())
+		{
+			ApplyUserData(card, userData);
+		}
+	}
+
+	/// <summary>1.20.1: on Silo, the posters of a row made from the index (<see cref="Services.SiloRowPictures"/>); Home left ends it.</summary>
+	private Task ReadPicturesOf(ObservableCollection<BaseItemViewModel> row)
+	{
+		var cancel = new CancellationTokenSource();
+		_disposable.Add(System.Reactive.Disposables.Disposable.Create(cancel.Cancel));
+		return Services.SiloRowPictures.FillAsync(JellyfinClient, [row], cancel.Token);
 	}
 
 	internal static IReadOnlyList<BaseItemViewModel> SuggestedCards(SocialStore? store, IndexSnapshot snapshot)

@@ -52,6 +52,15 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 	[NotifyPropertyChangedFor(nameof(CanJoin))]
 	public partial string JoinText { get; set; } = "";
 
+	partial void OnJoinTextChanged(string value) => JoinQuestion = ""; // the question was about the invite that was there
+
+	/// <summary>After 1.20.0: asked before joining somebody who isn't an added friend: joining connects this PC to an address of their choice. Empty: nothing is asked.</summary>
+	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(HasJoinQuestion))]
+	public partial string JoinQuestion { get; set; } = "";
+
+	public bool HasJoinQuestion => JoinQuestion.Length > 0 && CanStart;
+
 	/// <summary>A refusal in words (a bad address, a port in use, an invite that isn't one), shown under the buttons.</summary>
 	[ObservableProperty]
 	public partial string Notice { get; set; } = "";
@@ -103,19 +112,21 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 
 	public bool CanTakeAnswer => AwaitingAnswer && !string.IsNullOrWhiteSpace(AnswerText);
 
-	private void OnChanged()
+	private void OnChanged() => OnScreen(Refresh);
+
+	private void OnScreen(Action change)
 	{
 		if (Post is { } post)
 		{
-			post(Refresh);
+			post(change);
 		}
 		else if (_screen is not null && SynchronizationContext.Current != _screen)
 		{
-			_screen.Post(_ => Refresh(), null);
+			_screen.Post(_ => change(), null);
 		}
 		else
 		{
-			Refresh();
+			change();
 		}
 	}
 
@@ -126,6 +137,7 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 		OnPropertyChanged(nameof(IsHost));
 		OnPropertyChanged(nameof(CanStart));
 		OnPropertyChanged(nameof(CanJoin));
+		OnPropertyChanged(nameof(HasJoinQuestion));
 		OnPropertyChanged(nameof(InviteCode));
 		OnPropertyChanged(nameof(HasInvite));
 		OnPropertyChanged(nameof(DirectOn));
@@ -214,15 +226,15 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 			false => "The router didn't open the port. Open it on the router yourself, or use a VPN with your friend.",
 			null => "",
 		};
-		if (!_session.IsActive)
+		if (!_session.IsActive || _session.FriendIsIn)
 		{
-			opening.CloseInBackground(); // the party ended while the router was being asked: do not leave the port open
+			opening.CloseInBackground(); // the party ended, or the one friend came in, while the router was being asked: do not leave the port open
 			return;
 		}
 
 		if (text.Length > 0)
 		{
-			Notice = text;
+			OnScreen(() => Notice = text); // 1.20.1: the router's answer comes on a pool thread
 		}
 	}
 
@@ -230,6 +242,41 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 	private async Task Join()
 	{
 		Notice = "";
+		JoinQuestion = UnknownHost(JoinText) ?? "";
+		if (!HasJoinQuestion)
+		{
+			await JoinNow();
+		}
+	}
+
+	/// <summary>The answer to <see cref="JoinQuestion"/>. A command of its own, so a second press of Join doesn't answer it.</summary>
+	[RelayCommand]
+	private async Task JoinAnyway()
+	{
+		if (HasJoinQuestion)
+		{
+			JoinQuestion = "";
+			await JoinNow();
+		}
+	}
+
+	[RelayCommand]
+	private void CancelJoin() => JoinQuestion = "";
+
+	/// <summary>What to ask before joining this invite; null when an added friend's key signed it, or when it is no invite or has run out (joining says so without connecting).</summary>
+	private string? UnknownHost(string code)
+	{
+		if (WatchInvite.TryParse(code) is not { } invite || invite.IsExpired(DateTimeOffset.UtcNow) || invite.TrustedBy(_store.Friends()) is not null)
+		{
+			return null;
+		}
+
+		// the name typed in the invite isn't shown: anyone can type one (docs/WATCH-TOGETHER.md)
+		return "This invite isn't from a friend you added. Joining connects this PC to the address in it. Join only if you know who sent it.";
+	}
+
+	private async Task JoinNow()
+	{
 		using var me = _store.Identity(FriendsViewModel.DefaultName);
 		var error = await _session.JoinAsync(JoinText.Trim(), me.Name, myFriends: _store.Friends());
 		Notice = error ?? "";
@@ -241,6 +288,7 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 	{
 		_session.Leave(null);
 		Notice = "";
+		JoinQuestion = "";
 		AnswerText = "";
 		Refresh();
 	}

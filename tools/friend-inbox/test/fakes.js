@@ -30,6 +30,7 @@ function withSlots(ctx) {
   const box = new Box(ctx), slots = new Slots(ctx, box);
   return Object.assign(box, {
     slots,
+    slotsOnce: (...a) => slots.once(...a),
     grantSlots: async (w) => slots.grant(w), revokeSlots: async (w) => slots.revoke(w), writeSlot: (s, now) => slots.write(s, now),
     takeBackSlot: async (w, t) => slots.takeBack(w, t), listSlots: async (since, now) => slots.list(since, now), wipe: async () => slots.wipe(),
   });

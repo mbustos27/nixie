@@ -13,13 +13,6 @@ namespace FluentFin.Core.Tests;
 [Collection("DirectLinkStatics")]
 public sealed class WatchRelayTests
 {
-	[Fact]
-	public async Task A_room_opens_over_https_only()
-	{
-		var me = InboxIdentity.Create("Sam");
-		await Assert.ThrowsAsync<RelayRefusedException>(() => RelaySocket.OpenAsync(new Uri("http://relay.example"), RelayRoom.Path(new byte[16], true), me, DateTimeOffset.UtcNow, default));
-	}
-
 	private static readonly byte[] Secret = [.. Enumerable.Range(1, 16).Select(i => (byte)i)];
 	private static readonly RelayTiming Quick = new() { Idle = TimeSpan.FromSeconds(3), Retry = TimeSpan.FromMilliseconds(20), LongestRetry = TimeSpan.FromMilliseconds(100) };
 
@@ -384,9 +377,20 @@ public sealed class WatchRelayTests
 	}
 }
 
+/// <summary>What the room's socket refuses, with no relay running.</summary>
+public sealed class RelaySocketTests
+{
+	[Fact]
+	public async Task A_room_opens_over_https_only()
+	{
+		var me = InboxIdentity.Create("Sam");
+		await Assert.ThrowsAsync<RelayRefusedException>(() => RelaySocket.OpenAsync(new Uri("http://relay.example"), RelayRoom.Path(new byte[16], true), me, DateTimeOffset.UtcNow, default));
+	}
+}
+
 /// <summary>Friend sync and the room against the Worker itself, in Cloudflare's runtime on this PC. Opt-in (<see cref="InboxRelayFactAttribute"/>); loopback only.</summary>
-[Trait("Category", "LiveTrending")] // the release build leaves this category out: it needs a local relay
-public sealed class LocalRelayTests
+[Trait("Category", "LiveTrending")] // 1.20.1: a class the release build leaves out, so it doesn't count as "not run"
+public sealed class LiveRelayTests
 {
 	private static Uri Address => new Uri(Environment.GetEnvironmentVariable(InboxRelayFactAttribute.Variable)!) is { IsLoopback: true } relay ? relay : throw new InvalidOperationException("loopback only");
 

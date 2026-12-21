@@ -19,6 +19,8 @@ public partial class HomeViewModel
 	[ObservableProperty]
 	public partial string ExtraHeader { get; set; } = "";
 
+	private int _extraAsk;
+
 	/// <summary>The extras' reader, or null where the app has none (a test host).</summary>
 	internal static Func<ExtraSources?> ExtraSourcesOf { get; set; } = () =>
 	{
@@ -38,9 +40,22 @@ public partial class HomeViewModel
 	/// </summary>
 	internal async Task ShowExtraListsAsync(IndexSnapshot snapshot, CancellationToken cancel = default)
 	{
+		var ask = ++_extraAsk;
+		var session = Session;
 		try
 		{
-			var (header, cards) = await ExtraCardsAsync(ExtraSourcesOf(), snapshot, cancel); // back on the page's thread: the row's properties change there
+			var sources = ExtraSourcesOf();
+			var (header, cards) = await Task.Run(() => ExtraCardsAsync(sources, snapshot, cancel), cancel); // back on the page's thread: the row's properties change there
+			if (ask != _extraAsk || Session != session)
+			{
+				return; // 1.20.1: a newer ask has it, or another server or user does
+			}
+
+			if (HasExtraItems && header == ExtraHeader && cards.Select(x => x.Dto.Id).SequenceEqual(ExtraItems.Select(x => x.Dto.Id)))
+			{
+				return; // the row as it is: nothing is drawn again
+			}
+
 			if (cards.Count == 0)
 			{
 				ExtraItems = [];
@@ -51,6 +66,7 @@ public partial class HomeViewModel
 			ExtraHeader = header;
 			ExtraItems = [.. cards];
 			HasExtraItems = true;
+			_ = ReadPicturesOf(ExtraItems); // 1.20.1
 		}
 		catch (Exception)
 		// the row is an extra: whatever goes wrong with it (a site, a parse, a number too big) leaves it out and leaves Home as it is, and nothing is left unobserved
@@ -67,7 +83,7 @@ public partial class HomeViewModel
 			return ("", []);
 		}
 
-		var matcher = new OutsideMatcher(snapshot);
+		OutsideMatcher? matcher = null; // the whole library's ids: only once there is a list to match
 		foreach (var source in Enum.GetValues<ExtraSource>())
 		{
 			if (await sources.LoadAsync(source, cancel).ConfigureAwait(false) is not { } list)
@@ -75,6 +91,7 @@ public partial class HomeViewModel
 				continue;
 			}
 
+			matcher ??= new OutsideMatcher(snapshot);
 			var cards = matcher.MatchAll(list.Titles.Select(t => t.Ref)).DistinctBy(e => e.Id).Take(ExtraRowLength).Select(e => BaseItemViewModel.FromDto(e.ToDto())).ToList();
 			if (cards.Count > 0)
 			{

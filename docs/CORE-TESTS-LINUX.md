@@ -9,6 +9,9 @@ dotnet restore ui/FluentFin.Core.Tests --source https://api.nuget.org/v3/index.j
 dotnet test ui/FluentFin.Core.Tests --no-restore
 ```
 
+A full run takes about 5 minutes on 4 cores. Some tests wait on real time, so a busy container can fail one now and then: run that
+test again alone. One that then passes is a flake to fix or report; one that fails again is real.
+
 **Rules for a new test:**
 
 - Build paths with `Path.Combine`, never a literal with `\`. `TestPaths.Native` turns a Windows path in a test's data into this

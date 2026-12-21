@@ -206,6 +206,21 @@ public sealed record IndexEntry
 			Genres = [.. Genres],
 			UserData = new UserItemDataDto { Played = Played, IsFavorite = Favorite, UnplayedItemCount = Unplayed },
 		};
+		// 1.20.1: with its ids, as a server's own card has them ("Suggest to a friend" was missing on these)
+		var ids = new Dictionary<string, object>();
+		foreach (var (key, id) in new[] { ("Tmdb", Tmdb), ("Imdb", Imdb), ("Tvdb", Tvdb) })
+		{
+			if (id is not null)
+			{
+				ids[key] = id;
+			}
+		}
+
+		if (ids.Count > 0)
+		{
+			dto.ProviderIds = new BaseItemDto_ProviderIds { AdditionalData = ids };
+		}
+
 		if (PrimaryTag is not null)
 		{
 			dto.ImageTags = new BaseItemDto_ImageTags { AdditionalData = new Dictionary<string, object> { ["Primary"] = PrimaryTag } };

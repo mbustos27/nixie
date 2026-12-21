@@ -2,9 +2,19 @@
 
 ## Unreleased
 
-Merged to `main` since 1.20.0, newest first. Except for the Watch together fixes just below, these are engines with no
+Merged to `main` since 1.20.0, newest first. Except for the 1.20.1 and Watch together fixes just below, these are engines with no
 screens yet, a server draft and a site: nothing in the app calls them.
 
+- **Watch together asks before joining somebody you haven't added (2026-12-21, 2:14 PM PT).** Joining connects this PC to the
+  address in the invite, so for an invite that no added friend signed Nixie now says so and waits for "Join anyway". Somebody
+  on the network between you can no longer change the names shown. A friend still on 1.20.0 shows as "A friend".
+- **Friend inbox, limits against a flood (2026-12-21, 2:14 PM PT).** One sender can put 40 suggestions a day in one inbox, one
+  network address 60, and a copied request is refused. A suggestion this PC couldn't save waits on the relay instead of
+  being lost. Friend links have a short key fingerprint to compare. [What is still open](docs/SECURITY-REVIEW.md).
+- **Fixes for 1.20.1, from a review of 1.16 to 1.20 (2026-12-21, 2:07 PM PT).** A direct Watch together link now keeps both
+  players in step (it never did), and a friend's or group's commands reach the player safely. Silo posters show in
+  Collections' title rows and in Home's Suggested and extras rows. Suggested titles are no longer cut at 32 characters.
+  Not run on Windows yet; what is still open is at the top of [the roadmap](docs/ROADMAP.md).
 - **Watch together, three security fixes (2026-12-21, 1:53 PM PT).** A made-up direct invite can no longer keep your PC
   sending for longer than an invite lasts (10 minutes). One stranger can no longer hold every place at your port and keep
   your friend out. The router port now closes even when your friend joined before the router had answered. Settings also
@@ -12,8 +22,8 @@ screens yet, a server draft and a site: nothing in the app calls them.
   [What was checked, and what is open](docs/SECURITY-REVIEW.md).
 - **Friend inbox, security fixes (2026-12-21, 1:53 PM PT).** The relay can't see who sent a stored suggestion, bring an old
   one back, or change a request. A friend's full inbox no longer holds up what you send to others.
-- **The site can be put online from GitHub (2026-12-21, 1:49 PM PT).** A workflow tests the site and
-  the relay and deploys the site to Cloudflare, with a dry run first. Nothing is online yet. The relay waits for a fix: anyone
+- **Nixie has a site: [nixie-app.pages.dev](https://nixie-app.pages.dev) (2026-12-21, 1:49 PM PT).** A workflow tests the site and
+  the relay and deploys the site to Cloudflare, with a dry run first. The relay waits for a fix: anyone
   with a person's address could fill their inbox.
 - **Friend inbox, push (idea for 1.21; 2026-12-21, 1:44 PM PT).** The relay sends a suggestion or a watch invite to the
   friend's Nixie as it is written, over a websocket; while that is down Nixie asks every 30 seconds. Packs hold all 50
@@ -22,7 +32,7 @@ screens yet, a server draft and a site: nothing in the app calls them.
   playback settings (audio and subtitle language, subtitle mode, forced subtitles, play the next episode), so they can
   follow it between apps. A choice made on this PC still wins, and the last copy read stands in when Silo can't be
   read. Still missing: Settings and the players using it, and Silo's other settings.
-- **A small site, not online yet (`site/`; 2026-12-21, 1:42 PM PT).** Pages for the download, what's new, the roadmap and
+- **A small site (`site/`; 2026-12-21, 1:42 PM PT).** Pages for the download, what's new, the roadmap and
   friend invites, made for Cloudflare Pages. Nixie can't open its invite links yet.
 - **Subtitle tools, engine (planned for 1.16; 2026-12-21, 1:36 PM PT).** Works out the subtitle delay from two presses or
   from the line you just heard, spots a file made for another frame rate, and ranks subtitle search results. Search is for

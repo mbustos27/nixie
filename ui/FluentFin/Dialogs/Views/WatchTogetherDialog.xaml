@@ -162,6 +162,28 @@
                     Command="{x:Bind ViewModel.JoinCommand}"
                     Content="Join" />
             </Grid>
+            <!-- After 1.20.0: asked before this PC connects to somebody who isn't an added friend -->
+            <StackPanel Spacing="8" Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.HasJoinQuestion), Mode=OneWay}">
+                <TextBlock
+                    x:Name="JoinQuestionText"
+                    AutomationProperties.LiveSetting="Assertive"
+                    Text="{x:Bind ViewModel.JoinQuestion, Mode=OneWay}"
+                    TextWrapping="WrapWholeWords" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button
+                        x:Name="JoinAnywayButton"
+                        MinHeight="40"
+                        AutomationProperties.Name="Join this unknown host anyway"
+                        Command="{x:Bind ViewModel.JoinAnywayCommand}"
+                        Content="Join anyway" />
+                    <Button
+                        x:Name="CancelJoinButton"
+                        MinHeight="40"
+                        AutomationProperties.Name="Don't join this unknown host"
+                        Command="{x:Bind ViewModel.CancelJoinCommand}"
+                        Content="Don't join" />
+                </StackPanel>
+            </StackPanel>
         </StackPanel>
 
         <TextBlock

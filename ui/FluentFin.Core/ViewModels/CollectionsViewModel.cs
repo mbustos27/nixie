@@ -511,6 +511,7 @@ public partial class CollectionsViewModel(IJellyfinClient jellyfinClient, Global
 		TextMatches.SharedChanged -= OnTextChanged; // 1.9 (the text stream's step 1b)
 		_textLeft = TextMatches.Shared; // 1.9 (the review's Minor 2): Back sees summary matches that changed meanwhile
 		UnwatchTrending(); // 1.7 trending
+		_pictures?.Cancel(); // 1.20.1
 		return Task.CompletedTask;
 	}
 

@@ -18,20 +18,22 @@ public sealed class FriendInboxLiveTests
 	private readonly ManualTime _time = new();
 	private readonly Channel<InboxArrival> _got = Channel.CreateUnbounded<InboxArrival>();
 
-	private static SuggestionPack Pack(string film) => SuggestionPack.Create([new PackTitle(PackTitle.Movie, film, 2001, Tmdb: "7")], null, Now);
+	internal static SuggestionPack Pack(string film) => SuggestionPack.Create([new PackTitle(PackTitle.Movie, film, 2001, Tmdb: "7")], null, Now);
 
 	private string Sealed(string film, DateTimeOffset? at = null) => SealedPack.Seal(Pack(film), _alice, _bob.Me, at ?? Now)!;
 
-	private InboxPoller Poller(long since = 0) =>
-		new(new InboxClient(new HttpClient(_relay), new Uri("https://relay.example"), _bob, () => Now), _bob, () => [_alice.Me], new InboxSchedule(() => 0.5), since, () => Now);
+	private InboxPoller Poller() =>
+		new(new InboxClient(new HttpClient(_relay), new Uri("https://relay.example"), _bob, () => Now), _bob, () => [_alice.Me], new InboxSchedule(() => 0.5), () => Now);
 
 	private InboxLive Live(InboxPoller? poller = null) =>
 		new(poller ?? Poller(), _socket, i => _got.Writer.TryWrite(i)) { Time = _time, Jitter = () => 0.5 };
 
-	private async Task<string> NextFilm()
+	private Task<string> NextFilm() => NextFilm(_got);
+
+	internal static async Task<string> NextFilm(Channel<InboxArrival> got)
 	{
 		using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-		return (await _got.Reader.ReadAsync(bound.Token)).Pack!.Titles[0].Name;
+		return (await got.Reader.ReadAsync(bound.Token)).Pack!.Titles[0].Name;
 	}
 
 	internal static async Task Until(Func<bool> what)
@@ -74,7 +76,7 @@ public sealed class FriendInboxLiveTests
 	}
 
 	[Fact]
-	public async Task A_dropped_socket_is_followed_by_a_read_at_once_and_a_new_connection_after_the_last_pack()
+	public async Task A_dropped_socket_is_followed_by_a_read_at_once_and_a_new_connection()
 	{
 		var poller = Poller();
 		await using var live = Live(poller);
@@ -89,7 +91,7 @@ public sealed class FriendInboxLiveTests
 		await Until(() => _time.HasWaitOf(TimeSpan.FromSeconds(1)));
 		_time.Advance(TimeSpan.FromSeconds(1));
 		await _socket.Accept();
-		Assert.Equal(6, _socket.LastSince);
+		Assert.Equal(2, _socket.Opens);
 	}
 
 	[Fact]
@@ -98,12 +100,40 @@ public sealed class FriendInboxLiveTests
 		var poller = Poller();
 		var got = new List<InboxArrival>();
 		_relay.Boxed.Enqueue((9, Sealed("Twice")));
-		Assert.True(poller.Take(new InboxPackRow(9, Sealed("Twice")), got.Add));
-		_relay.IgnoreSince = true; // a listing asked for before the push arrived
+		Assert.Equal(InboxTaken.Kept, poller.Take(new InboxPackRow(9, Sealed("Twice")), got.Add));
 		var step = await poller.ReadAsync(got.Add);
 		Assert.Single(got);
 		Assert.Equal((0, 0), (step.Count, step.Dropped));
 		Assert.Contains(9, _relay.Deleted);
+	}
+
+	[Fact]
+	public async Task A_pushed_pack_that_cannot_be_saved_stays_on_the_relay_and_arrives_with_the_next_read()
+	{
+		var fail = true;
+		await using var live = new InboxLive(Poller(), _socket, i =>
+		{
+			if (fail)
+			{
+				fail = false;
+				throw new IOException("the disk is full");
+			}
+
+			_got.Writer.TryWrite(i);
+		}) { Time = _time, Jitter = () => 0.5 };
+		live.Start();
+		var line = await _socket.Accept();
+		await Until(() => live.State == InboxLiveState.Live && _relay.Lists == 1 && _time.Waiting > 0);
+		var text = Sealed("Held");
+		_relay.Boxed.Enqueue((4, text));
+		line.Push(4, text);
+		line.Push(5, Sealed("Next"));
+		Assert.Equal("Next", await NextFilm());
+		await Until(() => line.Read.Contains(5));
+		Assert.DoesNotContain(4, line.Read);
+		line.Drop(); // the box is read at once
+		Assert.Equal("Held", await NextFilm());
+		await Until(() => _relay.Deleted.Contains(4));
 	}
 
 	[Fact]
@@ -205,15 +235,15 @@ public sealed class FriendInboxLiveTests
 		var poller = Poller();
 		var text = SealedPack.SealWatch(code, _alice, _bob.Me, Now)!;
 		Assert.DoesNotContain(code, text);
-		Assert.True(poller.Take(new InboxPackRow(1, text), got.Add));
+		Assert.Equal(InboxTaken.Kept, poller.Take(new InboxPackRow(1, text), got.Add));
 		Assert.Equal(code, got[0].WatchCode);
 		Assert.Null(got[0].Pack);
 
 		var answer = "NXA1-" + Base64Url.Encode(Encoding.UTF8.GetBytes("{}"));
-		Assert.True(poller.Take(new InboxPackRow(2, SealedPack.SealWatch(answer, _alice, _bob.Me, Now)!), got.Add));
+		Assert.Equal(InboxTaken.Kept, poller.Take(new InboxPackRow(2, SealedPack.SealWatch(answer, _alice, _bob.Me, Now)!), got.Add));
 
 		var old = WatchInvite.Create("203.0.113.7", 45000, "Alice", Now - TimeSpan.FromHours(1)).ToCode();
-		Assert.False(poller.Take(new InboxPackRow(3, SealedPack.SealWatch(old, _alice, _bob.Me, Now)!), got.Add));
+		Assert.Equal(InboxTaken.Dropped, poller.Take(new InboxPackRow(3, SealedPack.SealWatch(old, _alice, _bob.Me, Now)!), got.Add));
 		Assert.Null(SealedPack.SealWatch("https://example.com", _alice, _bob.Me));
 		Assert.Equal(2, got.Count);
 	}
@@ -228,8 +258,6 @@ public sealed class FriendInboxLiveTests
 
 		public int Opens => Volatile.Read(ref _opens);
 
-		public long LastSince { get; private set; }
-
 		public void Refuse(InboxFailure why, TimeSpan? retryAfter = null) => (_refuse, _retryAfter) = (why, retryAfter);
 
 		public async Task<Line> Accept()
@@ -238,9 +266,8 @@ public sealed class FriendInboxLiveTests
 			return await _accepted.Reader.ReadAsync(bound.Token);
 		}
 
-		public Task<InboxCall<IInboxConnection>> OpenAsync(long since, CancellationToken ct)
+		public Task<InboxCall<IInboxConnection>> OpenAsync(CancellationToken ct)
 		{
-			LastSince = since;
 			Interlocked.Increment(ref _opens);
 			if (_refuse != InboxFailure.None)
 			{
@@ -298,8 +325,6 @@ public sealed class FriendInboxLiveTests
 
 		public TimeSpan? RetryAfter { get; set; }
 
-		public bool IgnoreSince { get; set; }
-
 		/// <summary>The path of a box that is full.</summary>
 		public string? Full { get; set; }
 
@@ -314,7 +339,7 @@ public sealed class FriendInboxLiveTests
 			}
 			else if (request.Method == HttpMethod.Get)
 			{
-				var since = IgnoreSince ? 0 : long.Parse(request.RequestUri!.Query.Split("since=")[1]);
+				var since = long.Parse(request.RequestUri!.Query.Split("since=")[1]);
 				var rows = Boxed.Where(b => b.Id > since && !Deleted.Contains(b.Id)).Select(b => $"{{\"id\":{b.Id},\"body\":\"{b.Body}\",\"created\":1}}");
 				answer.Content = new StringContent($"{{\"packs\":[{string.Join(",", rows)}]}}");
 				Interlocked.Increment(ref _lists);
@@ -425,29 +450,20 @@ public sealed class FriendInboxLiveTests
 }
 
 /// <summary>
-/// Nixie 1.21 (friend inbox), live: beside <see cref="FriendInboxLiveTests"/>'s stand-ins, in a class of its own so the release build
-/// leaves out this test alone.
+/// The real socket and client against the real Worker in Cloudflare's runtime on this PC. Opt-in: <c>npm run relay</c> in
+/// tools/friend-inbox, then <c>NIXIE_INBOX_RELAY=http://127.0.0.1:8787</c>. Loopback only.
 /// </summary>
-[Trait("Category", "LiveTrending")] // the release build leaves this category out: it needs a local relay
-public sealed class FriendInboxRelayTests
+[Trait("Category", "LiveTrending")] // 1.20.1: a class the release build leaves out, so it doesn't count as "not run"
+public sealed class LiveInboxRelayTests
 {
 	private readonly InboxIdentity _alice = InboxIdentity.Create("Alice");
 	private readonly InboxIdentity _bob = InboxIdentity.Create("Bob");
 	private readonly Channel<InboxArrival> _got = Channel.CreateUnbounded<InboxArrival>();
 
-	private string Sealed(string film, DateTimeOffset at) =>
-		SealedPack.Seal(SuggestionPack.Create([new PackTitle(PackTitle.Movie, film, 2001, Tmdb: "7")], null, at), _alice, _bob.Me, at)!;
+	private string Sealed(string film, DateTimeOffset at) => SealedPack.Seal(FriendInboxLiveTests.Pack(film), _alice, _bob.Me, at)!;
 
-	private async Task<string> NextFilm()
-	{
-		using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-		return (await _got.Reader.ReadAsync(bound.Token)).Pack!.Titles[0].Name;
-	}
+	private Task<string> NextFilm() => FriendInboxLiveTests.NextFilm(_got);
 
-	/// <summary>
-	/// The real socket and client against the real Worker in Cloudflare's runtime on this PC. Opt-in: <c>npm run relay</c> in
-	/// tools/friend-inbox, then <c>NIXIE_INBOX_RELAY=http://127.0.0.1:8787</c>. Loopback only.
-	/// </summary>
 	[InboxRelayFact]
 	public async Task The_real_socket_gets_a_push_from_the_real_worker()
 	{
@@ -480,7 +496,7 @@ public sealed class FriendInboxRelayTests
 		Assert.Equal(0, left); // read, so gone from the relay
 
 		// a clock ten minutes off is refused as that, not as offline
-		var late = await new InboxSocket(relay, _bob, () => Clock() - TimeSpan.FromMinutes(10)).OpenAsync(0, default);
+		var late = await new InboxSocket(relay, _bob, () => Clock() - TimeSpan.FromMinutes(10)).OpenAsync(default);
 		Assert.Equal(InboxFailure.Refused, late.Failure);
 	}
 }

@@ -25,6 +25,7 @@ export async function roomRoutes(request, env, now) {
   const headers = new Headers(request.headers);
   headers.set('X-Side', m[2]);
   headers.set('X-Who', who.hash); // set here, over anything the client sent
+  headers.set('X-Once', who.request.id);
   return env.ROOMS.get(env.ROOMS.idFromName(m[1])).fetch(new Request(request, { headers }));
 }
 
@@ -39,6 +40,9 @@ export class WatchRoom {
     const owner = await storage.get(side);
     if (owner && owner !== who) return json(409, { error: 'side taken' });
     if ((await storage.get(other(side))) === who) return json(409, { error: 'both sides' });
+    const once = `once:${request.headers.get('X-Once')}`; // a copy of this request must not push out the socket it made
+    if (await storage.get(once)) return json(401, { error: 'used' });
+    await storage.put(once, true);
     if (!owner) await storage.put(side, who);
     if ((await storage.getAlarm()) === null) await storage.setAlarm(Date.now() + ROOM_LIFE_MS);
 

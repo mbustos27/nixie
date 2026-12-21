@@ -544,6 +544,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		{
 			ResetSkipRulesForItem(previousItemId);
 			ResetLookupOffer(); // 1.13 (clear)
+			OnPropertyChanged(nameof(ItemId)); // 1.20.1: another episode of the same show changes no title: its chapters and ids are read on this
 		}
 
 		OnPropertyChanged(nameof(PreviousName));

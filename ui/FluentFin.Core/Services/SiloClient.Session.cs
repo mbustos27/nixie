@@ -127,6 +127,7 @@ public sealed partial class SiloClient
 		SessionInfo.ServerId = authResult.ServerId;
 		SessionInfo.AccessToken = ""; // never a Silo token: the bridge's connect sends none on Silo (docs\BRIDGE.md §7)
 		SessionInfo.SessionId = "";
+		SessionInfo.GroupId = null; // 1.20.1: a Jellyfin SyncPlay group left behind sent every Play to a group Silo doesn't have: nothing played
 		SessionInfo.Plugins = []; // no Jellyfin plugins on Silo
 		SessionInfo.ClientName = AppIdentity.ClientName;
 		SessionInfo.ClientVersion = AppVersion.Current;

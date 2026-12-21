@@ -112,3 +112,18 @@ test('a room needs a signature, a WebSocket and a whole id', async () => {
   assert.equal((await call(sam, 'GET', `/room/${room}/host`)).status, 426);
   assert.equal((await call(sam, 'GET', '/room/abc/host')).status, 404);
 });
+
+test('a copy of a room request is refused, and the socket it made stays', async () => {
+  const sam = await identity(), path = `/room/${newRoom()}/host`;
+  const headers = { ...await signed(sam, 'GET', path, Date.now()), Upgrade: 'websocket' };
+  const open = () => mf.dispatchFetch('https://x.example' + path, { headers });
+  const first = await open();
+  assert.equal(first.status, 101);
+  let closed = false;
+  first.webSocket.addEventListener('close', () => { closed = true; });
+  first.webSocket.accept();
+  assert.equal((await open()).status, 401);
+  await wait(100);
+  assert.equal(closed, false);
+  first.webSocket.close(1000);
+});

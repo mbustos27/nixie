@@ -100,8 +100,11 @@ public static class FriendLink
 	}
 }
 
-/// <summary>Who a link names: an inbox address, or a 1.19 friend code (no inbox yet). The "Add Sam?" step shows <see cref="Name"/>; nothing is added before the user accepts.</summary>
+/// <summary>Who a link names: an inbox address, or a 1.19 friend code (no inbox yet). The "Add Sam?" step shows <see cref="Name"/> and, because anyone can type that name, <see cref="Fingerprint"/>; nothing is added before the user accepts.</summary>
 public sealed record LinkedPerson(InboxAddress? Inbox, Friend? Friend)
 {
 	public string Name => Inbox?.Name ?? Friend!.Name;
+
+	/// <summary>What the friend can read out from their own Nixie to show the link is theirs.</summary>
+	public string Fingerprint => KeyFingerprint.Of(Inbox?.PublicKey ?? Friend!.PublicKey);
 }
