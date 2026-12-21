@@ -63,4 +63,67 @@ public sealed class WatchTogetherViewModelTests
 		Assert.Contains("isn't a watch invite", vm.Notice);
 		Assert.False(vm.IsActive);
 	}
+
+	// ---- the 2026-12-21 security review: joining connects to an address of the invite's maker, so an unknown maker is asked about first
+	private static async Task<(int Port, Func<bool> Reached)> Listening()
+	{
+		var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+		listener.Start();
+		var reached = false;
+		_ = Task.Run(async () =>
+		{
+			using var client = await listener.AcceptTcpClientAsync();
+			reached = true;
+			listener.Stop();
+		});
+		await Task.Yield();
+		return (((System.Net.IPEndPoint)listener.LocalEndpoint).Port, () => reached);
+	}
+
+	[Fact]
+	public async Task AnUnknownHostsInvite_IsAskedAbout_BeforeAnythingConnects()
+	{
+		var (port, reached) = await Listening();
+		using var session = new WatchTogetherSession(timer: false);
+		using var stranger = SocialIdentity.Create("Sam");
+		using var vm = new WatchTogetherViewModel(session, Store()) { JoinText = WatchInvite.Create("127.0.0.1", port, "Sam", DateTimeOffset.UtcNow).Signed(stranger).ToCode() };
+		await vm.JoinCommand.ExecuteAsync(null);
+		await vm.JoinCommand.ExecuteAsync(null); // a double click on Join is not the answer
+		Assert.True(vm.HasJoinQuestion);
+		Assert.Contains("isn't from a friend you added", vm.JoinQuestion);
+		Assert.DoesNotContain("Sam", vm.JoinQuestion); // anyone can type a name
+
+		vm.CancelJoinCommand.Execute(null);
+		Assert.False(vm.HasJoinQuestion);
+		await vm.JoinAnywayCommand.ExecuteAsync(null); // nothing is asked, so there is nothing to answer
+		await Task.Delay(100);
+		Assert.False(reached());
+
+		await vm.JoinCommand.ExecuteAsync(null);
+		vm.JoinText += " "; // another invite: the question goes with the old one
+		Assert.False(vm.HasJoinQuestion);
+		await vm.JoinCommand.ExecuteAsync(null);
+		await vm.JoinAnywayCommand.ExecuteAsync(null);
+		Assert.False(vm.HasJoinQuestion);
+		Assert.True(reached());
+	}
+
+	[Fact]
+	public async Task AnAddedFriendsSignedInvite_JoinsWithoutAQuestion_AndAnExpiredOneIsJustRefused()
+	{
+		var (port, reached) = await Listening();
+		using var session = new WatchTogetherSession(timer: false);
+		using var sam = SocialIdentity.Create("Sam");
+		var store = Store();
+		Assert.True(store.AddFriend(sam.Me.ToCode()));
+		using var vm = new WatchTogetherViewModel(session, store) { JoinText = WatchInvite.Create("127.0.0.1", port, "Sam", DateTimeOffset.UtcNow).Signed(sam).ToCode() };
+		await vm.JoinCommand.ExecuteAsync(null);
+		Assert.False(vm.HasJoinQuestion);
+		Assert.True(reached());
+
+		vm.JoinText = WatchInvite.Create("127.0.0.1", port, "Sam", DateTimeOffset.UtcNow.AddHours(-1)).ToCode();
+		await vm.JoinCommand.ExecuteAsync(null);
+		Assert.False(vm.HasJoinQuestion);
+		Assert.Contains("expired", vm.Notice);
+	}
 }

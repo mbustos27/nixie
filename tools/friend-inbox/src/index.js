@@ -3,7 +3,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { Box } from './box.js';
 import { friendRoutes } from './friends/index.js';
 import { Slots } from './friends/slots.js';
-import { handle, json } from './worker.js';
+import { handle, json, tooMany } from './worker.js';
 
 export { WatchRoom } from './friends/room.js';
 
@@ -14,12 +14,14 @@ export class InboxBox extends DurableObject {
     this.slots = new Slots(ctx, this.box);
   }
 
-  takeWrite(now) { return this.box.takeWrite(now); }
-  put(body, now) { return this.box.put(body, now); }
+  takeWrite(now, request) { return this.box.takeWrite(now, request); }
+  first(now, request) { return this.box.first(now, request); }
+  put(body, now, sender, address) { return this.box.put(body, now, sender, address); }
   list(since, now) { return this.box.list(since, now); }
   nudge(what) { this.box.nudge(what); }
   remove(id) { this.box.remove(id); }
 
+  slotsOnce(who, owners, request, now) { return this.slots.once(who, owners, request, now); }
   grantSlots(writer) { return this.slots.grant(writer); }
   revokeSlots(writer) { this.slots.revoke(writer); }
   writeSlot(slot, now) { return this.slots.write(slot, now); }
@@ -42,7 +44,7 @@ export class InboxBox extends DurableObject {
 export default {
   async fetch(request, env) {
     try {
-      return (await friendRoutes(request, env)) ?? (await handle(request, env));
+      return (await tooMany(request, env)) ?? (await friendRoutes(request, env)) ?? (await handle(request, env));
     } catch {
       return json(503, { error: 'try later' }); // the free plan's day is used up, or a box is restarting; nothing about the request is said or logged
     }

@@ -24,6 +24,12 @@ export class Slots {
     this.sql.exec('CREATE TABLE IF NOT EXISTS slot_rate (writer TEXT NOT NULL, hour INTEGER NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (writer, hour)) WITHOUT ROWID');
   }
 
+  // False for a copy of a signed change that was made already: an old grant or value must not come back. Nothing is kept for a key that wasn't let in.
+  async once(who, owners, request, now) {
+    if (!owners && this.count('SELECT COUNT(*) AS n FROM slot_grant WHERE writer = ?', who) === 0) return true; // it can change nothing
+    return this.box.first(now, request);
+  }
+
   // False when the box has let in as many keys as it may.
   grant(writer) {
     if (this.count('SELECT COUNT(*) AS n FROM slot_grant WHERE writer <> ?', writer) >= MAX_GRANTS) return false;
@@ -63,7 +69,7 @@ export class Slots {
 
   // The owner turned it off. Rows go one by one, not the storage, so ids are never given twice.
   wipe() {
-    for (const table of ['slot_grant', 'slot', 'slot_rate', 'pack']) this.sql.exec(`DELETE FROM ${table}`);
+    for (const table of ['slot_grant', 'slot', 'slot_rate', 'pack', 'origin', 'salt']) this.sql.exec(`DELETE FROM ${table}`);
   }
 
   // Deletes what has run out; when to look again, or Infinity.
@@ -97,6 +103,8 @@ export async function slotRoutes(request, env, now) {
   if (who instanceof Response) return who;
   if (owners && who.hash !== box) return json(403, { error: 'not your box' });
   const slots = env.BOX.get(env.BOX.idFromName(box));
+
+  if (request.method !== 'GET' && !(await slots.slotsOnce(who.hash, owners, who.request, now))) return json(401, { error: 'used' });
 
   switch (call) {
     case 'PUT grant 4':

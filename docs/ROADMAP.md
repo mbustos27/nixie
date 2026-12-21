@@ -1,5 +1,13 @@
 # Nixie roadmap
 
+Updated 2026-12-21, 2:14 PM PT: **Seven more findings of the security review fixed, the last Medium too** ([SECURITY-REVIEW.md](SECURITY-REVIEW.md); cloud tests only, no Windows build or run, nothing deployed).
+
+- **Flood limits on the relay:** in one inbox, 40 packs a day from one sender and 60 from one address; 300 requests a minute from one address. A copied request is refused, friend sync's too. The relay no longer waits for a fix, but nothing uses it yet.
+- **Friend inbox:** a suggestion that couldn't be saved is no longer lost, a bad id can't block later ones, and links have a key fingerprint for the "Add Sam?" dialog.
+- **Watch together** (for the next desktop release): asks before joining somebody who isn't an added friend; the names shown can't be changed on the way.
+- **Open: 4** (1 Low, 3 Info). The Low: several addresses together can still fill an inbox, or use up the free plan's day.
+- **Next, on a Windows PC:** build and look at the new question in the Watch together window.
+
 ## 1.20.1: bugs found in 1.16.0 to 1.20.0
 
 Updated 2026-12-21, 2:07 PM PT: **Reviewed by reading, fixed in Core, not released** (cloud only: nothing here ran on Windows, on Silo or in the gate).

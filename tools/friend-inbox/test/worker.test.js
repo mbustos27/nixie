@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { handle, keyHash, bytesToB64u, MAX_PACK } from '../src/worker.js';
-import { MAX_PER_BOX, MAX_WRITES_PER_HOUR, MAX_AGE_MS, MAX_SOCKETS, CLOSE_REPLACED, CLOSE_BAD_FRAME } from '../src/box.js';
+import { handle, tooMany, addressOf, keyHash, bytesToB64u, MAX_PACK, CLOCK_SKEW_MS } from '../src/worker.js';
+import { MAX_PER_BOX, MAX_PER_SENDER_DAY, MAX_PER_ADDRESS_DAY, MAX_WRITES_PER_HOUR, MAX_AGE_MS, MAX_SOCKETS, CLOSE_REPLACED, CLOSE_BAD_FRAME } from '../src/box.js';
 import { fakeBoxes, fakeSocket } from './fakes.js';
 
 const NOW = 1_800_000_000_000;
@@ -12,12 +12,13 @@ async function identity() {
   const pub = new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey));
   return { kp, pub, b64: bytesToB64u(pub), hash: await keyHash(pub) };
 }
-async function req(id, method, path, { body, ts = NOW, tamper } = {}) {
+async function req(id, method, path, { body, ts = NOW, tamper, ip, upgrade } = {}) {
   const text = ['nixie-inbox-v1', 'x.example', method, path, ts, await keyHash(enc.encode(body ?? ''))].join('\n');
   const sig = new Uint8Array(await crypto.subtle.sign('Ed25519', id.kp.privateKey, enc.encode(text)));
   if (tamper) sig[0] ^= 1;
-  return new Request('https://x.example' + path, { method, body, headers: { 'X-Key': id.b64, 'X-Ts': String(ts), 'X-Sig': bytesToB64u(sig) } });
+  return new Request('https://x.example' + path, { method, body, headers: { 'X-Key': id.b64, 'X-Ts': String(ts), 'X-Sig': bytesToB64u(sig), ...(ip && { 'CF-Connecting-IP': ip }), ...(upgrade && { Upgrade: 'websocket' }) } });
 }
+const DAY = 24 * 3600 * 1000;
 const env = () => ({ BOX: fakeBoxes() });
 
 test('a sealed pack goes in from a sender and comes out for the owner, who can delete it', async () => {
@@ -101,7 +102,9 @@ test('the alarm deletes packs past 30 days and old counts, then sleeps until the
   const later = NOW + 1000 * 3600;
   await handle(await req(a, 'PUT', `/box/${b.hash}`, { body: 'second', ts: later }), e, later);
   const box = e.BOX.at(b.hash);
-  assert.equal(box.ctx.alarmAt, NOW + MAX_AGE_MS); // set by the first pack, not pushed back by the second
+  assert.equal(box.ctx.alarmAt, (Math.floor(NOW / DAY) + 1) * DAY); // the day's marks go first
+  await box.alarm(later + DAY);
+  assert.equal(box.ctx.alarmAt, NOW + MAX_AGE_MS); // then the first pack
   await box.alarm(NOW + MAX_AGE_MS);
   assert.deepEqual(e.BOX.packs(b.hash).map((p) => p.body), ['second']);
   assert.equal(box.ctx.alarmAt, later + MAX_AGE_MS);
@@ -109,7 +112,7 @@ test('the alarm deletes packs past 30 days and old counts, then sleeps until the
   await box.alarm(later + MAX_AGE_MS);
   assert.equal(e.BOX.packs(b.hash).length, 0);
   assert.equal(box.ctx.alarmAt, null); // nothing left: the box never wakes on its own again
-  const id = (await box.put('third', later)).id;
+  const id = (await box.put('third', later, a.hash, null)).id;
   assert.equal(id, 3); // ids go on after a sweep, so a client's "since" can't hide a new pack
 });
 
@@ -199,10 +202,80 @@ test('a big upload is stopped as it arrives, not read whole', async () => {
 
 test('writes sent at the same moment pass neither limit', async () => {
   const e = env(), a = await identity(), b = await identity();
-  const same = await Promise.all(Array.from({ length: MAX_WRITES_PER_HOUR + 15 }, () => req(a, 'PUT', `/box/${b.hash}`, { body: 'x' })));
+  const same = await Promise.all(Array.from({ length: MAX_WRITES_PER_HOUR + 15 }, async () => req(a, 'PUT', `/box/${(await identity()).hash}`, { body: 'x' })));
   const got = await Promise.all(same.map((r) => handle(r, e, NOW)));
   assert.equal(got.filter((r) => r.status === 201).length, MAX_WRITES_PER_HOUR);
   const others = await Promise.all(Array.from({ length: MAX_PER_BOX }, async () => req(await identity(), 'PUT', `/box/${b.hash}`, { body: 'x' })));
   await Promise.all(others.map((r) => handle(r, e, NOW)));
   assert.equal(e.BOX.packs(b.hash).length, MAX_PER_BOX);
+});
+
+test('one sender, whatever it signs, takes at most 40 places a day in one box; others still get in', async () => {
+  const e = env(), a = await identity(), b = await identity();
+  const same = await Promise.all(Array.from({ length: MAX_PER_SENDER_DAY + 10 }, (_, i) => req(a, 'PUT', `/box/${b.hash}`, { body: `x${i}` })));
+  const got = await Promise.all(same.map((r) => handle(r, e, NOW)));
+  assert.equal(got.filter((r) => r.status === 201).length, MAX_PER_SENDER_DAY);
+  const refused = got.find((r) => r.status === 429);
+  assert.equal(refused.headers.get('retry-after'), null); // Nixie then goes on sending to its other friends
+  assert.equal((await handle(await req(a, 'PUT', `/box/${(await identity()).hash}`, { body: 'x' }), e, NOW)).status, 201);
+  assert.equal((await handle(await req(await identity(), 'PUT', `/box/${b.hash}`, { body: 'x' }), e, NOW)).status, 201);
+  const next = NOW + DAY;
+  assert.equal((await handle(await req(a, 'PUT', `/box/${b.hash}`, { body: 'x', ts: next }), e, next)).status, 201);
+});
+
+test('new keys from one address, or one IPv6 network, take at most 60 places a day in one box; another address still gets in', async () => {
+  for (const ip of [() => '203.0.113.7', (i) => `2001:db8:0:7::${(i + 1).toString(16)}`]) {
+    const e = env(), b = await identity();
+    const flood = await Promise.all(Array.from({ length: MAX_PER_ADDRESS_DAY + 10 }, async (_, i) => req(await identity(), 'PUT', `/box/${b.hash}`, { body: 'x', ip: ip(i) })));
+    const got = await Promise.all(flood.map((r) => handle(r, e, NOW)));
+    assert.equal(got.filter((r) => r.status === 201).length, MAX_PER_ADDRESS_DAY);
+    assert.equal((await handle(await req(await identity(), 'PUT', `/box/${b.hash}`, { body: 'x', ip: '198.51.100.9' }), e, NOW)).status, 201);
+  }
+});
+
+test('an address counts whole for IPv4 and by its /64 for IPv6', () => {
+  const of = (ip) => addressOf(new Request('https://x.example/', { headers: ip ? { 'CF-Connecting-IP': ip } : {} }));
+  assert.equal(of(null), null);
+  assert.equal(of('203.0.113.7'), '203.0.113.7');
+  assert.equal(of('2001:db8:0:7:1:2:3:4'), '2001:db8:0:7::/64');
+  assert.equal(of('2001:0DB8::7:1:2:3:4'), '2001:db8:0:7::/64');
+  assert.equal(of('2001:db8::1'), '2001:db8:0:0::/64');
+  assert.equal(of('::1'), '0:0:0:0::/64');
+});
+
+test('the box keeps no key and no address, and forgets the marks it counts by when the day is over', async () => {
+  const e = env(), a = await identity(), b = await identity(), box = e.BOX.at(b.hash);
+  await handle(await req(a, 'PUT', `/box/${b.hash}`, { body: 'x', ip: '203.0.113.7' }), e, NOW);
+  const all = () => ['pack', 'rate', 'salt', 'origin', 'used'].flatMap((t) => box.sql.exec(`SELECT * FROM ${t}`).toArray());
+  const kept = JSON.stringify(all());
+  for (const secret of ['203.0.113.7', a.hash, a.b64, await keyHash(enc.encode('203.0.113.7'))]) assert.ok(!kept.includes(secret));
+  await box.alarm(box.ctx.alarmAt);
+  assert.deepEqual(all().map((r) => Object.keys(r)), [['id', 'body', 'created']]);
+});
+
+test('a copy of a signed write or socket request is refused, also with its headers written another way', async () => {
+  const e = env(), a = await identity(), b = await identity();
+  let opened = 0;
+  const at = e.BOX.get;
+  e.BOX.get = (name) => Object.assign(at(name), { fetch: async () => { opened++; return new Response(null, { status: 200 }); } });
+  const put = await req(a, 'PUT', `/box/${b.hash}`, { body: 'x' }), live = await req(b, 'GET', `/box/${b.hash}/live?since=0`, { upgrade: true });
+  const again = (r, body) => { const h = new Headers(r.headers); h.set('X-Key', h.get('X-Key') + '='); h.set('X-Sig', h.get('X-Sig') + '=='); return new Request(r.url, { method: r.method, body, headers: h }); };
+  const copies = [again(put, 'x'), again(live)];
+  assert.equal((await handle(put, e, NOW)).status, 201);
+  assert.equal((await handle(live, e, NOW)).status, 200);
+  for (const [copy, later] of [[copies[0], CLOCK_SKEW_MS], [copies[1], 1000]]) {
+    const r = await handle(copy, e, NOW + later);
+    assert.deepEqual([r.status, await r.json()], [401, { error: 'used' }]);
+  }
+  assert.equal(opened, 1);
+  assert.equal(e.BOX.packs(b.hash).length, 1);
+});
+
+test('an address over the rate limit is turned away before its body is read', async () => {
+  const keys = [], a = await identity();
+  const e = { BY_ADDRESS: { limit: async ({ key }) => { keys.push(key); return { success: false }; } } };
+  const r = await req(a, 'PUT', `/box/${a.hash}`, { body: 'x', ip: '2001:db8::5' });
+  const refused = await tooMany(r, e);
+  assert.deepEqual([refused.status, refused.headers.get('retry-after'), r.bodyUsed], [429, '60', false]);
+  assert.deepEqual(keys, ['2001:db8:0:0::/64']);
 });

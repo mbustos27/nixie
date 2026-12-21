@@ -4,11 +4,12 @@ A Cloudflare Worker that holds sealed packs addressed to a key hash and pushes t
 frames: [docs/FRIEND-INBOX.md](../../docs/FRIEND-INBOX.md). Nothing here is deployed yet, and no account id or secret belongs in this folder.
 
 - `src/worker.js`: the HTTP side: checks signatures, `PUT`, `GET` and `DELETE` on `/box/<hash>`, and `/box/<hash>/live` for the socket.
-- `src/box.js`: one box: its packs, its owner's sockets, its owner's writes this hour, and the 30-day sweep.
+- `src/box.js`: one box: its packs, its owner's sockets, its owner's writes this hour, today's packs by sender and address, and the sweeps.
+- `src/bytes.js`: base64url and the key hash, for both.
 - `src/friends/`: friend sync (the design's second half): `slots.js`, the latest sealed value per writer, in the same box; `room.js`, the
   `WatchRoom` object that passes a watch party's sealed frames when a direct link can't be made.
 - `src/index.js`: the entry point: the `InboxBox` Durable Object around `box.js`. The only file that needs Cloudflare's runtime.
-- `wrangler.toml`: two bindings (`BOX`, `ROOMS`) and two migrations. There is nothing to fill in.
+- `wrangler.toml`: the boxes (`BOX`), the rooms (`ROOMS`), the limit by address (`BY_ADDRESS`) and two migrations. There is nothing to fill in.
 
 Run the tests (Node 22.19 or later):
 
@@ -21,11 +22,11 @@ Run the tests (Node 22.19 or later):
 
 ## Deploy it (the maintainer, not yet)
 
-**Don't deploy it while the "fill a box" finding in [docs/SECURITY-REVIEW.md](../../docs/SECURITY-REVIEW.md) is open:** anyone with a
-person's address could fill their inbox.
+The finding that held it back (anyone with a person's address could fill their inbox) is fixed; what stays open is in
+[docs/SECURITY-REVIEW.md](../../docs/SECURITY-REVIEW.md). No Nixie uses the relay yet, so nothing is lost by waiting.
 
 [.github/workflows/cloudflare.yml](../../.github/workflows/cloudflare.yml) runs both test suites and a build on every push that touches this
-folder, and never deploys from a push. Once the finding is fixed, after the setup in
+folder, and never deploys from a push. After the setup in
 [site/README.md](../../site/README.md#put-it-online-the-maintainer-once):
 
 1. Add **Account, Workers Scripts, Edit** to the token. Cloudflare is renaming it: if it isn't listed, choose Workers with Admin (Editor
@@ -37,6 +38,6 @@ folder, and never deploys from a push. Once the finding is fixed, after the setu
   Worker. Never edit a migration that was deployed; add a new one (`v2`) under it. A change that deletes a class deletes its boxes.
 - A deploy closes open sockets; Nixie reads the box at once and connects again.
 
-Not verified: Cloudflare's own network (a deploy, the free plan's counters, sockets across a deploy), and the 30-day alarm firing on
-its own (the tests call it). A signed request can be replayed for 5 minutes by whoever holds a copy of it: a listing or a socket gives
-only ciphertext, and a repeated PUT stores the pack again (Nixie drops the copy). Findings: [docs/SECURITY-REVIEW.md](../../docs/SECURITY-REVIEW.md).
+Not verified: Cloudflare's own network (a deploy, the free plan's counters, sockets across a deploy), the alarm firing on
+its own (the tests call it), and how exactly Cloudflare counts `BY_ADDRESS` (each of its locations counts by itself). Findings:
+[docs/SECURITY-REVIEW.md](../../docs/SECURITY-REVIEW.md).

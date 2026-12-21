@@ -33,19 +33,30 @@ Each has a test that fails with its fix taken out.
 The first draft of the relay (on D1) read its limits and then wrote, so 35 of 35 writes sent together passed a limit of 20. The
 Durable Object version counts and writes in one step; a test now holds it to that.
 
+## Fixed later the same day
+
+These were open in the first version of this page. Each fix has a test that fails without it.
+
+| Severity | What was wrong | Now |
+|---|---|---|
+| Medium | Relay: sender keys are free, so whoever had a person's address could fill their 200 places for up to 30 days. | One sender can put 40 packs a day in one box, and one network address (an IPv6 /64) 60, whatever keys it makes. Before that, an address gets 300 requests a minute (`wrangler.toml`) |
+| Low | Relay: a caught request could be sent again unchanged for 5 minutes. | A write or a socket request works once, friend sync's too. A repeated listing or delete changes nothing, and gives only ciphertext |
+| Low | Client: a pack whose save failed was deleted from the relay, and lost. | It stays there and comes with the next read; packs behind it are read too |
+| Low | Client: one huge id from the relay, and no later pack was read. | Nixie keeps no last id. It asks for the whole box; `InboxSeen` drops repeats |
+| Low | Client: a link's name is whatever its maker typed. | `LinkedPerson.Fingerprint`: 16 letters and digits from the key. The "Add Sam?" dialog, not built yet, must show it |
+| Low | Watch together: joining connected to the address in an invite before anyone saw who had signed it. | Nixie asks first unless an added friend's key signed it. Whoever wires the inbox must do the same for a watch code |
+| Info | Watch together (TCP): somebody on the path could change the names shown. | The guest's name has a proof. The host's comes from the invite. A guest on 1.20.0 shows as "A friend" |
+
 ## Open
+
+Nothing here blocks deploying the relay. Friend sync (`src/friends/`, `Social/Sync`, `Social/Relay`) came after this review: only its replays and the
+limit by address were looked at.
 
 | Severity | Where | What | What it would take |
 |---|---|---|---|
-| Medium | `tools/friend-inbox/src/worker.js:85` | Sender keys are free, so the hourly limit stops nobody determined. Whoever has a person's address can fill their 200 places for up to 30 days, or use up the free plan's daily requests. | Before deploying: Cloudflare rate limiting by IP address, or a write token per friend, which only friends hold |
-| Low | `tools/friend-inbox/src/worker.js:47` | A caught request can be sent again unchanged for 5 minutes. A PUT takes another place in the box (the client drops the copy); a socket gets only ciphertext, but can mark packs read and push out the owner's oldest socket. TLS has to be broken first. | Remember signatures for 5 minutes in the box |
-| Low | `ui/FluentFin.Core/Social/Inbox/InboxLive.cs:262` | If saving a pack throws, it is logged and still deleted from the relay, so it is lost. | Keep it on the relay when `received` throws |
-| Low | `ui/FluentFin.Core/Social/Inbox/InboxPoller.cs:240` | One huge id from the relay, and no later pack is read, also after a restart. | Drop `since`: read packs are deleted and `InboxSeen` drops repeats |
-| Low | `ui/FluentFin.Core/Social/Inbox/InboxRequests.cs:104` | A link's name is whatever its maker typed: "Add Sam?" doesn't prove it is Sam. | Show a short key fingerprint in that dialog when it is built |
-| Low | `ui/FluentFin.Core/Social/DirectLink.cs:719`, `ui/FluentFin.Core/Social/Punch/PunchService.cs:164` | Joining connects to, or probes, the address in the invite (this PC and the home network included) before the friend sees who signed it. A watch code from the inbox will do the same if it joins by itself. Nothing is sent on TCP until the other side speaks the protocol. | Show the signer or "Unknown host" and ask first |
-| Info | `ui/FluentFin.Core/Social/DirectLink.cs:158` | The names in the TCP hello and answer aren't covered by the proof, so somebody on the path can change the name shown. | Put the name in the proof (both sides must update) |
-| Info | `ui/FluentFin.Core/Social/Punch/Stun.cs:52` | STUN answers aren't authenticated. Somebody on the path can put a wrong public address in an invite, which then fails. | Inherent in public STUN |
-| Info | `tools/friend-inbox/src/worker.js:87` | The running relay sees which key writes to which and when, and when a person is connected. | Said in the planned privacy line; keep it there |
+| Low | `tools/friend-inbox/src/box.js`, `put` | Four addresses together, or one over four days, can still fill the box of somebody who is away. Many addresses can use up the free plan's 100,000 requests a day; then the relay answers 503 until the next day, and Nixie keeps its queue. | A write permission that only friends hold, or a domain of ours with a Cloudflare rate limiting rule in front |
+| Info | `ui/FluentFin.Core/Social/Punch/Stun.cs` | STUN answers aren't authenticated. Somebody on the path can put a wrong public address in an invite, which then fails. | Inherent in public STUN |
+| Info | `tools/friend-inbox/src/worker.js` | The running relay sees which key writes to which and when, and when a person is connected. A box also keeps, for the day, counts by sender and address under salted marks. Whoever copied the storage that day could test a key or an address they guess. | Said in PRIVACY.md; keep it there |
 | Info | `ui/FluentFin.Core/Social/Inbox/SealedPack.cs` | No forward secrecy: whoever gets a person's inbox key can open old packs they kept. | Accepted for title suggestions |
 
 ## Found sound

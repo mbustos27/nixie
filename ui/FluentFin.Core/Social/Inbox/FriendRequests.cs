@@ -68,7 +68,7 @@ public sealed class FriendRequests
 		}
 
 		var made = InboxIdentity.Create(defaultName);
-		var first = new InboxSaved(made.ExportSeed(), made.Me.Name, 0, new Dictionary<string, DateTimeOffset>(), []);
+		var first = new InboxSaved(made.ExportSeed(), made.Me.Name, new Dictionary<string, DateTimeOffset>(), []);
 		return store.Save(first) ? (new(store, first, made, addFriendCode), null) : (null, NotSavedText);
 	}
 
@@ -89,18 +89,6 @@ public sealed class FriendRequests
 	/// <summary>Raised when a hello is due, so it goes out now (<see cref="InboxLive"/> listens).</summary>
 	public event Action? HelloDue;
 
-	/// <summary>The last pack id read, for the next <see cref="InboxPoller"/>.</summary>
-	public long Since
-	{
-		get
-		{
-			lock (_lock)
-			{
-				return _saved.Since;
-			}
-		}
-	}
-
 	/// <summary>The packs already read, for the next <see cref="InboxPoller"/>.</summary>
 	public InboxSeen Seen()
 	{
@@ -115,9 +103,10 @@ public sealed class FriendRequests
 	{
 		lock (_lock)
 		{
-			if (poller.Since > _saved.Since)
+			var seen = poller.Seen.Entries;
+			if (seen.Keys.Any(id => !_saved.Seen.ContainsKey(id)))
 			{
-				Note(_saved with { Since = poller.Since, Seen = poller.Seen.Entries });
+				Note(_saved with { Seen = seen });
 			}
 		}
 	}

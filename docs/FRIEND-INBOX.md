@@ -20,12 +20,12 @@ One page. Source: the 2026-12-20, 5:40 PM roadmap entry. Nothing here touches a 
 - Nixie shows "Add Sam?". After one accept on each side the friendship is mutual. The existing signature check from WATCH-TOGETHER.md applies.
 
 ## Inbox API (Worker)
-Every request is signed: Ed25519 over `nixie-inbox-v1`, the host, the method, the path with its query, the timestamp and the body's SHA-256 in hex (one per line), in `X-Key`, `X-Ts` and `X-Sig`; 5 minutes of clock skew at most, and no nonce.
+Every request is signed: Ed25519 over `nixie-inbox-v1`, the host, the method, the path with its query, the timestamp and the body's SHA-256 in hex (one per line), in `X-Key`, `X-Ts` and `X-Sig`; 5 minutes of clock skew at most. No nonce: a write or a socket request works once, because the box remembers its hash for those minutes (a copy gets 401).
 - `PUT /box/<recipientKeyHash>`: body is one sealed pack (max 16 KB), a suggestion or a watch code. The pack is encrypted to the recipient's key (X25519 + AES-GCM) and signed by the sender, so only the recipient can read it. Text that isn't in a sealed pack's alphabet is refused.
-- `GET /box/<keyHash>?since=<id>`: the owner lists packs, 50 at a time.
+- `GET /box/<keyHash>?since=<id>`: the owner lists packs, 50 at a time. Nixie starts from 0 every time: what it read is deleted, and `InboxSeen` drops a repeat.
 - `GET /box/<keyHash>/live?since=<id>`: the owner's websocket. The signature is over this path, so one made for a listing opens no socket. Nixie follows no redirect.
 - `DELETE /box/<keyHash>/<id>`: after read. Anything else is deleted after 30 days.
-- Limits: 200 packs and 4 sockets per box (the oldest socket closes with 4001), 120 writes an hour per sender key (429 with Retry-After). The Worker can't tell friends from strangers, so Nixie drops unknown senders on open.
+- Limits: 200 packs and 4 sockets per box (the oldest socket closes with 4001), 120 writes an hour per sender key (429 with Retry-After). In one box, one sender gets 40 packs a day and one network address (an IPv6 /64) 60, by UTC day; past that, 429 with no Retry-After, as for a full box, so Nixie goes on sending to others. An address gets about 300 requests a minute (`[[ratelimits]]` in `wrangler.toml`). The Worker can't tell friends from strangers, so Nixie drops unknown senders on open.
 
 ### The socket
 | From | Frame | When |
@@ -44,13 +44,13 @@ A pack is stored and pushed in one uninterrupted step, so none falls between the
 - The app stops it for sleep, offline and close, and starts it again on wake (design rule 5).
 
 ## Storage
-Each box is its own small SQLite database: `pack(id, body, created)` and `rate(hour, n)`, how many packs that key wrote this hour. No sender, name, title, account or IP is stored. An alarm deletes what is 30 days old, and a box with nothing left never wakes. Worker logs are off.
+Each box is its own small SQLite database: `pack(id, body, created)`; `rate(hour, n)`, how many packs that key wrote this hour; `used(request, until)`, the hashes of its requests from the last minutes; and `origin(day, mark, n)` with `salt(day, value)`, today's packs counted by sender and by address. A mark is a hash with the box's salt of that day; both are deleted when the day is over. No key, name, title, account or IP is stored in clear, and a pack's row doesn't say which mark it came from. An alarm deletes what is 30 days old, and a box with nothing left never wakes. Worker logs are off.
 
 ## Free-plan budget
 Two people use this, so the budget isn't a limit; the arithmetic, from Cloudflare's published prices (not measured):
 - An open socket is one request to open. Pushes and pings are free, and an idle box hibernates, which costs no duration.
 - One PC with the socket down all day polls 2,880 times. Each poll is one Worker request and one box request, against 100,000 a day of each.
-- One pack is about 5 box requests and 4 row writes.
+- One pack is about 5 box requests and a dozen row writes (counted from the code).
 - Past the daily limit the relay answers 503. Nixie keeps its queue and tries again.
 
 ## Privacy line (opt-in, off by default)
@@ -59,7 +59,7 @@ PRIVACY.md has the long form, marked as planned; take the mark off when the feat
 
 ## Secrets and account steps (for the maintainer)
 1. The account exists (2026-12-21). The steps, in order, are in [site/README.md](../site/README.md#put-it-online-the-maintainer-once): a token, two repository secrets, a dry run, then the site.
-2. GitHub Actions creates the Pages project. It deploys the Worker only when asked by hand, and not before the open finding in [SECURITY-REVIEW.md](SECURITY-REVIEW.md) is fixed ([steps](../tools/friend-inbox/README.md)). The Durable Objects come with it: there is no database to create and no id to fill in.
+2. GitHub Actions creates the Pages project. It deploys the Worker only when asked by hand, and nothing needs it before a Nixie uses it ([steps](../tools/friend-inbox/README.md)). The Durable Objects come with it: there is no database to create and no id to fill in.
 3. No API keys go in the repo. The Worker needs no secret: packs are sealed by Nixie. The deploy token lives only in GitHub's repository secrets.
 
 ## Decisions taken (defaults, override any)
@@ -77,17 +77,18 @@ Windows notifications while Nixie is closed, accounts, read receipts, anything o
 - `FriendRequestsTests`: adding a friend, both sides. Still to write, with the screens: the dialog, off by default.
 
 ## Client core (built 2026-12-21, cloud tests only)
-`ui/FluentFin.Core/Social/Inbox/`: `InboxIdentity` and `InboxAddress` (`NXI1-` code, one Ed25519 key; the box is the SHA-256 of it), `SealedPack` (`NXS1.` text: kind, one-use X25519 key, nonce, tag, and the ciphertext holding the sender's key, their signature, the time it was sealed and the Brotli content), `InboxRequests` and `FriendLink` (signing as the Worker checks it; `nixie://friend?code=` and `/f#code`), `InboxClient` (put, list, delete), `InboxSchedule` and `InboxPoller` (the queue out, the box in), `InboxSocket` (the websocket, behind `IInboxSocket`) and `InboxLive` (the two together). `SealedPack` also carries watch codes: an invite, or the answer to a direct one. `InboxSeen` drops a pack that comes again; its entries must be saved with `Since`. Review: [SECURITY-REVIEW.md](SECURITY-REVIEW.md); its open Medium (a stranger can fill a box) comes before any deploy. Still to do: Settings switch, the "Add Sam?" dialog, the installer's link handler, the Home row, the DPAPI store.
+`ui/FluentFin.Core/Social/Inbox/`: `InboxIdentity` and `InboxAddress` (`NXI1-` code, one Ed25519 key; the box is the SHA-256 of it), `SealedPack` (`NXS1.` text: kind, one-use X25519 key, nonce, tag, and the ciphertext holding the sender's key, their signature, the time it was sealed and the Brotli content), `InboxRequests` and `FriendLink` (signing as the Worker checks it; `nixie://friend?code=` and `/f#code`), `InboxClient` (put, list, delete), `InboxSchedule` and `InboxPoller` (the queue out, the box in), `InboxSocket` (the websocket, behind `IInboxSocket`) and `InboxLive` (the two together). `SealedPack` also carries watch codes: an invite, or the answer to a direct one. `InboxSeen` drops a pack that comes again; its entries must be saved. A pack whose save throws stays on the relay and comes again. Review: [SECURITY-REVIEW.md](SECURITY-REVIEW.md). Still to do: Settings switch, the "Add Sam?" dialog, the installer's link handler, the Home row, the DPAPI store.
 
 ## Adding a friend (built 2026-12-21, cloud tests only)
 `FriendRequests` holds who is added; `IInboxStore` keeps the key and that list (an in-memory fake in the tests; the app's DPAPI store is still to do).
 1. Bob opens Sam's link: `Ask` gives "Add Sam?". His yes puts Sam at Waiting, and a `FriendHello` (sealed like a pack, kind 3) goes to Sam's box.
 2. Sam's Nixie lists Bob in `Asking`: "Add Bob?". Sam's yes makes it Mutual there and sends a hello back, which makes it Mutual at Bob's. An answer never asks for another.
 3. Suggestions go to Mutual friends only (`CanSuggestTo`): anyone else's Nixie would drop them unread.
+- The dialog must show the link's `Fingerprint` (anyone can type a name), and Settings this PC's own, so two friends can compare them.
 - A hello is dated by its sealing, and one not newer than the last from that person is ignored, so the relay can't replay an old one.
 - At most 10 people can ask at once (`AskMissed` says someone was dropped; opening their link still adds them). A decline is silent and lasts.
 - A hello goes out at once while `InboxLive` runs. A friend's full box holds back only what is for that friend.
-- Whoever starts the poller passes it `FriendRequests.Since` and `Seen()`, and calls `Keep(poller)` after each arrival and on close.
+- Whoever starts the poller passes it `FriendRequests.Seen()`, and calls `Keep(poller)` after each arrival and on close.
 
 ## Site (built 2026-12-21, not deployed)
 `site/`: download, what's new, roadmap and the `/f` page, which reads `NXI1-` and `NXF1-` codes. Until a release registers `nixie://`, it tells people to copy an `NXF1-` code into Friends; 1.20 can't read an `NXI1-` one. Its name is `nixie-app` (`nixie-app.pages.dev`; not checked that it is free). Steps to deploy: [site/README.md](../site/README.md).
@@ -125,6 +126,7 @@ there is still no database to set up, and each write also nudges the owner's ope
 
 - **Grants:** the inbox lets any key write and Nixie drops strangers on opening. State is written far more often, so here the relay refuses a key
   the owner hasn't let in (403) and a stranger can't fill a box.
+- **A change works once:** a copy of a signed grant, value or removal gets 401, so an old one can't come back. Opening a room's socket too.
 - **Tags are opaque:** HMAC-SHA256 of the kind, the list's id and the recipient, under the writer's private seed, cut to 32 hex characters.
 - **The time limit is in the path,** which the signature covers, as it does the host and the sealed body.
 

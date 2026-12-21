@@ -506,6 +506,39 @@ public sealed class WatchTogetherHostileTests : IDisposable
 		Assert.Null(LinkSession.For(false, new byte[16], hn, gn).Open(host.Seal("{}"))); // another secret
 	}
 
+	/// <summary>The names in the hello and the answer crossed the network in clear, so somebody on the path could change them.</summary>
+	[Theory]
+	[InlineData(null, "Alex")]
+	[InlineData("\"name\":\"Mallory\"", "")] // changed on the way: no name, so "A friend"
+	[InlineData("\"was\":\"Alex\"", "")]
+	public async Task TheGuestsName_IsShownOnlyWhenItsProofHolds(string? changed, string shown)
+	{
+		var (host, invite) = StartHost();
+		using var _ = host;
+		using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+		var accepted = host.AcceptAsync(cancel.Token);
+		using var client = new TcpClient();
+		await client.ConnectAsync(IPAddress.Loopback, host.Port);
+		using var channel = new LinkChannel(client);
+		var hostNonce = LinkWire.Bytes(LinkWire.Read(await channel.ReadRawAsync(cancel.Token))!.Value.Body, "nonce", 16)!;
+		var hello = LinkWire.Hello(invite.Secret, hostNonce, RandomNumberGenerator.GetBytes(16), "Alex");
+		await channel.SendRawAsync(changed is null ? hello : hello.Replace("\"name\":\"Alex\"", changed), cancel.Token);
+		Assert.Equal("ok", LinkWire.Read(await channel.ReadRawAsync(cancel.Token))!.Value.Type); // still let in: the secret is what counts
+		Assert.True(await accepted);
+		Assert.Equal(shown, host.GuestName);
+	}
+
+	[Fact]
+	public async Task TheHostsName_IsTheInvites_NotTheAnswers()
+	{
+		var invite = WatchInvite.Create("127.0.0.1", 40000, "Sam", DateTimeOffset.UtcNow);
+		var (port, done) = await RogueHost(_ => Task.CompletedTask, invite); // it answers as "Mal"
+		using var guest = new DirectLinkGuest();
+		Assert.Null(await guest.JoinAsync(invite with { Port = port }, "Alex", null, default));
+		Assert.Equal("Sam", guest.HostName);
+		await done;
+	}
+
 	[Fact]
 	public async Task AnInjectedLine_OnAnAdmittedLink_IsIgnored_ASealedOneIsTaken()
 	{

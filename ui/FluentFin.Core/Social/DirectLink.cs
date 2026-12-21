@@ -146,8 +146,22 @@ public static class LinkWire
 	/// <summary>What the host sends back to show IT has the secret (a stand-in on the path can't).</summary>
 	public static byte[] HostProof(byte[] secret, byte[] hostNonce, byte[] guestNonce) => Mac(secret, "host", hostNonce, guestNonce);
 
-	public static string Hello(byte[] secret, byte[] hostNonce, byte[] guestNonce, string name) =>
-		Json(new { t = "hello", proof = Convert.ToBase64String(GuestProof(secret, hostNonce, guestNonce)), nonce = Convert.ToBase64String(guestNonce), name = Friend.CleanName(name) });
+	/// <summary>After 1.20.0: covers the guest's name, so nobody on the path can change the one the host is shown. In a field of its own: 1.20's hello has none, and 1.20's host ignores it.</summary>
+	public static byte[] NameProof(byte[] secret, byte[] hostNonce, byte[] guestNonce, string name) =>
+		HMACSHA256.HashData(secret, (byte[])[.. "guest-name"u8, .. hostNonce, .. guestNonce, .. Encoding.UTF8.GetBytes(name)]);
+
+	public static string Hello(byte[] secret, byte[] hostNonce, byte[] guestNonce, string name)
+	{
+		var clean = Friend.CleanName(name);
+		return Json(new
+		{
+			t = "hello",
+			proof = Convert.ToBase64String(GuestProof(secret, hostNonce, guestNonce)),
+			nonce = Convert.ToBase64String(guestNonce),
+			name = clean,
+			named = Convert.ToBase64String(NameProof(secret, hostNonce, guestNonce, clean)),
+		});
+	}
 
 	public static string State(LinkState s) => Json(new { t = "state", pos = s.PositionTicks, paused = s.Paused, speed = s.Speed, title = s.TitleId, at = s.AtTicks });
 
@@ -616,7 +630,9 @@ public sealed class DirectLinkHost : Punch.IHostLink
 			return false;
 		}
 
-		GuestName = Friend.CleanName(LinkWire.Str(h.Body, "name"));
+		var name = LinkWire.Str(h.Body, "name") ?? "";
+		GuestName = LinkWire.Bytes(h.Body, "named", 32) is { } named && CryptographicOperations.FixedTimeEquals(named, LinkWire.NameProof(_invite.Secret, hostNonce, guestNonce, name))
+			? Friend.CleanName(name) : ""; // no proof (Nixie 1.20, or a name changed on the way): "A friend"
 		await channel.SendRawAsync(LinkWire.Ok(_hostName, LinkWire.HostProof(_invite.Secret, hostNonce, guestNonce)), timeout.Token).ConfigureAwait(false);
 		channel.Secure(LinkSession.For(true, _invite.Secret, hostNonce, guestNonce));
 		_channel = channel;
@@ -740,7 +756,7 @@ public sealed class DirectLinkGuest : Punch.IGuestLink
 			}
 
 			channel.Secure(LinkSession.For(false, invite.Secret, hostNonce, guestNonce));
-			HostName = Friend.CleanName(LinkWire.Str(ok.Body, "name"));
+			HostName = invite.HostName; // the invite's, not the answer's: that one isn't covered by the proof
 			_ = Task.Run(() => ReadLoop(channel, clock), CancellationToken.None);
 			return null;
 		}
