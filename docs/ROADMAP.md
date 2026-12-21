@@ -4,7 +4,7 @@ Updated 2026-12-21, 2:37 PM PT: **The friend inbox relay is online** (2:37 PM PT
 
 - **Checked live with throwaway keys:** PUT, GET, DELETE, the websocket (a push arrived 202 ms after the PUT was sent) and four refusals (a copy, a changed body, no signature, another key).
 - **Updates are by hand only.** A push to `main` tests it and never deploys it.
-- **Before a release uses it:** choose the address for good. It holds the account's `workers.dev` name, which can be renamed in Cloudflare; the workflow's log hides it.
+- **The address stays as it is** (the owner, 2:44 PM PT). The workflow's log hides the account's `workers.dev` name.
 - **Not checked:** the free plan's counters, sockets across a deploy, Nixie itself against the live relay.
 
 Updated 2026-12-21, 2:36 PM PT: **The Core tests pass on Linux, so cloud work can be checked** (tests and one internal seam in `TmdbToken`; nothing the app does changes; not run on Windows yet).
