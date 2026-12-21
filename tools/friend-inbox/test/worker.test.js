@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { handle, addressOf, keyHash, bytesToB64u, MAX_PACK, CLOCK_SKEW_MS } from '../src/worker.js';
+import { handle, tooMany, addressOf, keyHash, bytesToB64u, MAX_PACK, CLOCK_SKEW_MS } from '../src/worker.js';
 import { MAX_PER_BOX, MAX_PER_SENDER_DAY, MAX_PER_ADDRESS_DAY, MAX_WRITES_PER_HOUR, MAX_AGE_MS, MAX_SOCKETS, CLOSE_REPLACED, CLOSE_BAD_FRAME } from '../src/box.js';
 import { fakeBoxes, fakeSocket } from './fakes.js';
 
@@ -271,11 +271,11 @@ test('a copy of a signed write or socket request is refused, also with its heade
   assert.equal(e.BOX.packs(b.hash).length, 1);
 });
 
-test('an address over the rate limit is turned away before its body is read or a box is asked', async () => {
+test('an address over the rate limit is turned away before its body is read', async () => {
   const keys = [], a = await identity();
-  const e = { BOX: { idFromName: () => assert.fail('a box was asked') }, BY_ADDRESS: { limit: async ({ key }) => { keys.push(key); return { success: false }; } } };
+  const e = { BY_ADDRESS: { limit: async ({ key }) => { keys.push(key); return { success: false }; } } };
   const r = await req(a, 'PUT', `/box/${a.hash}`, { body: 'x', ip: '2001:db8::5' });
-  const refused = await handle(r, e, NOW);
+  const refused = await tooMany(r, e);
   assert.deepEqual([refused.status, refused.headers.get('retry-after'), r.bodyUsed], [429, '60', false]);
   assert.deepEqual(keys, ['2001:db8:0:0::/64']);
 });

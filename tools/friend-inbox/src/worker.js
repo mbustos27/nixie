@@ -18,7 +18,7 @@ export function json(status, obj, headers = {}) {
 }
 
 // The body's bytes, or null past MAX_PACK: a big upload is dropped as it arrives, never held whole.
-async function readBody(request) {
+export async function readBody(request) {
   if (Number(request.headers.get('content-length') ?? 0) > MAX_PACK) return null;
   if (!request.body) return new Uint8Array(0);
   const reader = request.body.getReader(), all = new Uint8Array(MAX_PACK);
@@ -63,6 +63,14 @@ export function addressOf(request) {
   return all.slice(0, 4).map((group) => parseInt(group, 16).toString(16)).join(':') + '::/64';
 }
 
+// wrangler.toml's [[ratelimits]], for every path (index.js asks first): a refusal, or null. It comes before the body, the signature and any
+// box, so a flood from one address costs as little as it can.
+export async function tooMany(request, env) {
+  const address = addressOf(request);
+  if (!address || !env.BY_ADDRESS || (await env.BY_ADDRESS.limit({ key: address })).success) return null;
+  return json(429, { error: 'slow down' }, { 'retry-after': '60' });
+}
+
 export async function handle(request, env, now = Date.now()) {
   const url = new URL(request.url);
   const m = /^\/box\/([0-9a-f]{64})(?:\/(live|\d{1,15}))?$/.exec(url.pathname);
@@ -77,10 +85,6 @@ export async function handle(request, env, now = Date.now()) {
   if (!put && !list && !live && !remove) return json(405, { error: 'method' });
   if (live && request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return json(426, { error: 'websocket only' }, { upgrade: 'websocket' });
 
-  // wrangler.toml's [[ratelimits]]: before the body, the signature and any box, so a flood from one address costs as little as it can
-  const address = addressOf(request);
-  if (address && env.BY_ADDRESS && !(await env.BY_ADDRESS.limit({ key: address })).success) return json(429, { error: 'slow down' }, { 'retry-after': '60' });
-
   const bytes = put ? await readBody(request) : undefined;
   if (bytes === null) return json(413, { error: 'too large' });
   const who = await authenticate(request, now, bytes);
@@ -93,7 +97,7 @@ export async function handle(request, env, now = Date.now()) {
     const turn = await boxOf(who.hash).takeWrite(now, who.request);
     if (turn.again) return json(401, { error: 'used' });
     if (!turn.ok) return json(429, { error: 'slow down' }, { 'retry-after': String(turn.wait) });
-    const kept = await boxOf(box).put(body, now, who.hash, address);
+    const kept = await boxOf(box).put(body, now, who.hash, addressOf(request));
     // no Retry-After: it tells Nixie that only this box is shut, so what is for other friends still goes out
     return kept.full ? json(429, { error: 'box full' }) : json(201, { id: kept.id });
   }

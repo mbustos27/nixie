@@ -10,9 +10,10 @@ const date = /^compatibility_date = "(.+)"$/m.exec(toml)[1];
 
 export async function start(port = 0) {
   const mf = new Miniflare(convertV4MiniflareOptions({
-    modules: [src('index.js'), src('box.js'), src('worker.js'), src('bytes.js')],
+    modules: [src('index.js'), src('box.js'), src('worker.js'), src('bytes.js'),
+      src('friends/index.js'), src('friends/slots.js'), src('friends/room.js')],
     modulesRoot: '/', compatibilityDate: date, host: '127.0.0.1', port, cf: false,
-    durableObjects: { BOX: { className: 'InboxBox', useSQLite: true } },
+    durableObjects: { BOX: { className: 'InboxBox', useSQLite: true }, ROOMS: { className: 'WatchRoom', useSQLite: true } },
     ratelimits: { BY_ADDRESS: { namespace_id: '2101', simple: { limit: Number(/^ *limit = (\d+)$/m.exec(toml)[1]), period: 60 } } },
   }));
   return { mf, url: await mf.ready };

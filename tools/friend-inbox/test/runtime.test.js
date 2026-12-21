@@ -65,13 +65,6 @@ test('a fifth socket replaces the oldest, and another key gets no socket', async
   assert.equal((await call(a, 'GET', `/box/${b.hash}/live`, undefined, { Upgrade: 'websocket' })).status, 403);
 });
 
-test('the address limit of wrangler.toml is bound: a flood from one address gets 429, another address does not', async () => {
-  const from = (ip) => relay.mf.dispatchFetch(new URL('/box/' + '0'.repeat(64), relay.url), { headers: { 'CF-Connecting-IP': ip } }).then((r) => r.status);
-  const got = await Promise.all(Array.from({ length: 700 }, () => from('203.0.113.7'))); // 700: the minute may turn over in the middle
-  assert.ok(got.includes(401) && got.includes(429), JSON.stringify([...new Set(got)]));
-  assert.equal(await from('198.51.100.9'), 401);
-});
-
 test('a copy of a write is refused by the real runtime', async () => {
   const a = await identity(), b = await identity(), path = `/box/${b.hash}`, ts = String(Date.now());
   const text = ['nixie-inbox-v1', relay.url.host, 'PUT', path, ts, await keyHash(new TextEncoder().encode('x'))].join('\n');
@@ -88,4 +81,14 @@ test('an idle socket still gets a push after its box hibernated', async () => {
   const [, pushed] = await Promise.all([call(a, 'PUT', `/box/${b.hash}`, 'late'), s.next()]);
   assert.equal(pushed.body, 'late');
 });
+});
+
+// on its own: 1,400 requests at once would disturb the tests above
+test('the address limit of wrangler.toml is bound: a flood from one address gets 429, another address does not', async () => {
+  const from = (ip, path = '/box/') => relay.mf.dispatchFetch(new URL(path + '0'.repeat(64), relay.url), { headers: { 'CF-Connecting-IP': ip } }).then(async (r) => { await r.arrayBuffer(); return r.status; });
+  const got = await Promise.all(Array.from({ length: 700 }, () => from('203.0.113.7'))); // 700: the minute may turn over in the middle
+  assert.ok(got.includes(401) && got.includes(429), JSON.stringify([...new Set(got)]));
+  assert.equal(await from('198.51.100.9'), 401);
+  const slots = await Promise.all(Array.from({ length: 700 }, () => from('203.0.113.8', '/slot/'))); // friend sync's paths too
+  assert.ok(slots.includes(429));
 });

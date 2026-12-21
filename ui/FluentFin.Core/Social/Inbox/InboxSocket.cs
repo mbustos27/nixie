@@ -32,7 +32,7 @@ public sealed class InboxSocket(Uri relay, InboxIdentity me, Func<DateTimeOffset
 {
 	private readonly Uri _relay = InboxClient.Checked(relay);
 	internal const int MostFrameBytes = 64 * 1024;
-	private static readonly HttpMessageInvoker Direct = new(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false }); // on its own, ClientWebSocket follows 50 redirects with the signed headers
+	internal static readonly HttpMessageInvoker Direct = new(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false }); // on its own, ClientWebSocket follows 50 redirects with the signed headers
 	private static readonly TimeSpan HelloWithin = TimeSpan.FromSeconds(15);
 
 	public async Task<InboxCall<IInboxConnection>> OpenAsync(CancellationToken ct)

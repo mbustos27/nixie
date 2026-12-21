@@ -2,6 +2,7 @@
 // test/runtime.test.js runs the same Worker in Cloudflare's own runtime.
 import { DatabaseSync } from 'node:sqlite';
 import { Box } from '../src/box.js';
+import { Slots } from '../src/friends/slots.js';
 
 function fakeCtx() {
   const db = new DatabaseSync(':memory:');
@@ -24,9 +25,20 @@ function fakeCtx() {
   return ctx;
 }
 
+// The slot half of index.js's InboxBox, by the same names.
+function withSlots(ctx) {
+  const box = new Box(ctx), slots = new Slots(ctx, box);
+  return Object.assign(box, {
+    slots,
+    slotsOnce: (...a) => slots.once(...a),
+    grantSlots: async (w) => slots.grant(w), revokeSlots: async (w) => slots.revoke(w), writeSlot: (s, now) => slots.write(s, now),
+    takeBackSlot: async (w, t) => slots.takeBack(w, t), listSlots: async (since, now) => slots.list(since, now), wipe: async () => slots.wipe(),
+  });
+}
+
 export function fakeBoxes() {
   const boxes = new Map();
-  const at = (name) => { if (!boxes.has(name)) boxes.set(name, new Box(fakeCtx())); return boxes.get(name); };
+  const at = (name) => { if (!boxes.has(name)) boxes.set(name, withSlots(fakeCtx())); return boxes.get(name); };
   return { at, idFromName: (name) => name, get: at, packs: (name) => at(name).sql.exec('SELECT * FROM pack ORDER BY id').toArray() };
 }
 

@@ -40,7 +40,7 @@ These were open in the first version of this page. Each fix has a test that fail
 | Severity | What was wrong | Now |
 |---|---|---|
 | Medium | Relay: sender keys are free, so whoever had a person's address could fill their 200 places for up to 30 days. | One sender can put 40 packs a day in one box, and one network address (an IPv6 /64) 60, whatever keys it makes. Before that, an address gets 300 requests a minute (`wrangler.toml`) |
-| Low | Relay: a caught request could be sent again unchanged for 5 minutes. | A write or a socket request works once. A repeated listing or delete changes nothing, and gives only ciphertext |
+| Low | Relay: a caught request could be sent again unchanged for 5 minutes. | A write or a socket request works once, friend sync's too. A repeated listing or delete changes nothing, and gives only ciphertext |
 | Low | Client: a pack whose save failed was deleted from the relay, and lost. | It stays there and comes with the next read; packs behind it are read too |
 | Low | Client: one huge id from the relay, and no later pack was read. | Nixie keeps no last id. It asks for the whole box; `InboxSeen` drops repeats |
 | Low | Client: a link's name is whatever its maker typed. | `LinkedPerson.Fingerprint`: 16 letters and digits from the key. The "Add Sam?" dialog, not built yet, must show it |
@@ -49,7 +49,8 @@ These were open in the first version of this page. Each fix has a test that fail
 
 ## Open
 
-Nothing here blocks deploying the relay.
+Nothing here blocks deploying the relay. Friend sync (`src/friends/`, `Social/Sync`, `Social/Relay`) came after this review: only its replays and the
+limit by address were looked at.
 
 | Severity | Where | What | What it would take |
 |---|---|---|---|

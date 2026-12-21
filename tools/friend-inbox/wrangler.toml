@@ -13,7 +13,7 @@ enabled = false
 name = "BOX"
 class_name = "InboxBox"
 
-# At most 300 requests a minute from one network address (an IPv6 /64 counts as one), checked before anything else (worker.js). It is roughly
+# At most 300 requests a minute from one network address (an IPv6 /64 counts as one), checked before anything else (index.js). It is roughly
 # right, not exact: Cloudflare counts in each of its locations by itself. The limits that must hold are counted in the boxes (box.js).
 # namespace_id is any number of ours; Workers of the account that use the same one share the count. The period can only be 10 or 60 s.
 # A refused request still counts toward the free plan's 100,000 Worker requests a day. Only a rate limiting rule on a domain of ours
@@ -29,3 +29,12 @@ namespace_id = "2101"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["InboxBox"]
+
+# Watch together through the relay (src/friends/room.js): one room per party.
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "WatchRoom"
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["WatchRoom"]
