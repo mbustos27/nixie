@@ -1,4 +1,4 @@
-# Friend inbox and link site (1.21: the relay and the client core are built; only the site is online)
+# Friend inbox and link site (1.21: the relay and the client core are built; the site and the relay are online, and no release uses the relay yet)
 
 One page. Source: the 2026-12-20, 5:40 PM roadmap entry. Nothing here touches a Cloudflare account until the maintainer says so.
 

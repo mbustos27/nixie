@@ -37,7 +37,7 @@ The pages find a new release by themselves. By hand: the saved copies in `index.
 Done on 2026-12-21. The steps stay for another account or a new token.
 
 GitHub Actions deploys this site ([.github/workflows/cloudflare.yml](../.github/workflows/cloudflare.yml)). It also tests the friend inbox
-relay, but doesn't deploy it: no Nixie uses it yet ([how, when one does](../tools/friend-inbox/README.md)).
+relay, and deploys it only when asked by hand ([how](../tools/friend-inbox/README.md)).
 
 1. **Open Workers & Pages** in the [Cloudflare dashboard](https://dash.cloudflare.com/?to=/:account/workers-and-pages) and copy the
    **Account ID** shown there.

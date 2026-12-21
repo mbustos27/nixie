@@ -1,7 +1,7 @@
-# Friend inbox relay (1.21 draft, not deployed)
+# Friend inbox relay (1.21 draft; online since 2026-12-21, no Nixie uses it yet)
 
 A Cloudflare Worker that holds sealed packs addressed to a key hash and pushes them to their owner. Design, limits and the socket's
-frames: [docs/FRIEND-INBOX.md](../../docs/FRIEND-INBOX.md). Nothing here is deployed yet, and no account id or secret belongs in this folder.
+frames: [docs/FRIEND-INBOX.md](../../docs/FRIEND-INBOX.md). No account id or secret belongs in this folder.
 
 - `src/worker.js`: the HTTP side: checks signatures, `PUT`, `GET` and `DELETE` on `/box/<hash>`, and `/box/<hash>/live` for the socket.
 - `src/box.js`: one box: its packs, its owner's sockets, its owner's writes this hour, today's packs by sender and address, and the sweeps.
@@ -20,10 +20,10 @@ Run the tests (Node 22.19 or later):
 
 `npm run relay` serves it on `http://127.0.0.1:8787` for the opt-in Core test (`NIXIE_INBOX_RELAY`).
 
-## Deploy it (the maintainer, not yet)
+## Deploy it (the maintainer)
 
 The finding that held it back (anyone with a person's address could fill their inbox) is fixed; what stays open is in
-[docs/SECURITY-REVIEW.md](../../docs/SECURITY-REVIEW.md). No Nixie uses the relay yet, so nothing is lost by waiting.
+[docs/SECURITY-REVIEW.md](../../docs/SECURITY-REVIEW.md). The setup below was done on 2026-12-21; an update is step 3 alone.
 
 [.github/workflows/cloudflare.yml](../../.github/workflows/cloudflare.yml) runs both test suites and a build on every push that touches this
 folder, and never deploys from a push. After the setup in
@@ -40,6 +40,6 @@ folder, and never deploys from a push. After the setup in
   Worker. Never edit a migration that was deployed; add a new one (`v2`) under it. A change that deletes a class deletes its boxes.
 - A deploy closes open sockets; Nixie reads the box at once and connects again.
 
-Not verified: Cloudflare's own network (a deploy, the free plan's counters, sockets across a deploy), the alarm firing on
+Verified live on 2026-12-21: a deploy and `test/smoke.js`. Not verified: the free plan's counters, sockets across a deploy, the alarm firing on
 its own (the tests call it), and how exactly Cloudflare counts `BY_ADDRESS` (each of its locations counts by itself). Findings:
 [docs/SECURITY-REVIEW.md](../../docs/SECURITY-REVIEW.md).
