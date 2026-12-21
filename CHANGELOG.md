@@ -5,6 +5,9 @@
 Merged to `main` since 1.20.0, newest first. These are engines with no screens yet, a server draft and a site: nothing in the
 app calls them, so a build of `main` looks and behaves like 1.20.0.
 
+- **Friend inbox, push (idea for 1.21; 2026-12-21, 1:44 PM PT).** The relay sends a suggestion or a watch invite to the
+  friend's Nixie as it is written, over a websocket; while that is down Nixie asks every 30 seconds. Packs hold all 50
+  titles. The relay holds only sealed text, in one Durable Object per person instead of D1. Not deployed, and no screen uses it.
 - **Silo profile settings, engine (planned for 1.16; 2026-12-21, 1:42 PM PT).** Reads and saves five of a Silo profile's own
   playback settings (audio and subtitle language, subtitle mode, forced subtitles, play the next episode), so they can
   follow it between apps. A choice made on this PC still wins, and the last copy read stands in when Silo can't be
