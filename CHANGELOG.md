@@ -74,7 +74,17 @@ leaves nothing behind.
   minutes), one stranger can no longer hold every place at your port, and the router port closes even when your friend
   joined before the router had answered. [What was checked](docs/SECURITY-REVIEW.md).
 
-@@VERIFIED@@
+**Verified:** built and tested on GitHub's Windows runner, not on the build PC. Core tests 9,775 passed and UI tests 2,655 passed;
+the backend's bridge tests pass; the package checks pass on these files, off-screen against a test server: sign in, relaunch, play, stop,
+close, the launcher and the update switch.
+
+**Not checked:** the basics gate (menus, rows, player controls in the themes), so the mini player and SyncPlay fixes were never
+seen on a screen; the upgrade test over an installed copy; a Defender scan; dark and light in the four themes; a real Silo or
+Jellyfin server; Watch together or SyncPlay between two people.
+
+**Known, not fixed:** the first Esc in the mini player near an episode's end cancels a countdown you can't see; the player doesn't say
+why a party ended; a refusal from TVmaze, AniList or MDBList isn't shown; library, search and Continue watching cards on Jellyfin have
+no **Suggest to a friend**. The full list is in `docs/ROADMAP.md`. Nixie for TV has no matching release yet.
 
 ## 1.20.0 - 2026-12-20
 

@@ -538,6 +538,9 @@ if ($devFiles) { throw "dev-only files in the package: $($devFiles.FullName -joi
 # case-insensitively, as UTF-8 and UTF-16: the user name, the home, the checkout, the folder above it, the temp folder
 Step 'path gate'
 $needles = @($env:USERNAME, $env:USERPROFILE, $repo, (Split-Path $repo), $env:TEMP, [IO.Path]::GetTempPath().TrimEnd('\')) | Where-Object { $_ } | Select-Object -Unique
+# 1.20.1: GitHub's own runners all have the same user, runneradmin, and MSYS2 builds its packages on them: libmpv's Rust DLLs
+# name that user in every release. It says nothing about who built this one, so there only the checkout and temp folders count.
+if ($env:RUNNER_ENVIRONMENT -eq 'github-hosted') { $needles = @($needles | Where-Object { $_ -notin $env:USERNAME, $env:USERPROFILE }) }
 $gateArgs = @('-I', (Join-Path $PSScriptRoot 'path_gate.py'), '--dir', $package, '--archive', (Join-Path $sources "fluentfin-mpv-$Version-source.zip"))
 # the text files of the sources (SOURCES.txt, libmpv's own SOURCES-libmpv.txt and BUILD-MANIFEST.txt)
 foreach ($t in Get-ChildItem $sources -Recurse -File -Include '*.txt', '*.md') { $gateArgs += @('--file', $t.FullName) }
