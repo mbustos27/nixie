@@ -105,6 +105,8 @@ jobs:
           NIXIE_TRAKT_CLIENT_ID: ${{ secrets.NIXIE_TRAKT_CLIENT_ID }}
           PUBLISH: ${{ inputs.publish || false }}
         run: |
+          # the runner's own TEMP is a short 8.3 name (RUNNER~1), which the release tools' tests compare with the long one
+          $env:TEMP = $env:TMP = (New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\tmp").FullName
           $need = @{}
           if ($env:PUBLISH -eq 'true') { $need = @{ RequireProductionTraktId = $true; RequireAppTmdbToken = $true } }
           .\tools\release\build-release.ps1 -LibmpvDir $env:LIBMPV_DIR -LibmpvSources $env:LIBMPV_SOURCES @need
@@ -144,6 +146,7 @@ jobs:
       - name: Check the package
         shell: powershell
         run: |
+          $env:TEMP = $env:TMP = (New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\tmp").FullName
           py -3 -m venv "$env:RUNNER_TEMP\venv"
           $py = "$env:RUNNER_TEMP\venv\Scripts\python.exe"
           & $py -m pip install --quiet -e "backend[all]"
