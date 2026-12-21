@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
+using FluentFin.Core.Services;
 using FluentFin.Core.SmartCollections;
 using Jellyfin.Sdk.Generated.Models;
 using Microsoft.Extensions.Logging;
@@ -152,10 +153,33 @@ public partial class CollectionsViewModel
 			}
 		}
 
+		if (!same || _picturesCut)
+		{
+			PicturesRead = ReadTitlePictures(); // 1.20.1
+		}
+
 		PickLoaded = ShowPick();
 		if (made is not null || Place.SeeAll)
 		{
 			PickPending = false; // after the pick is set: the panel's space is never let go in between
+		}
+	}
+
+	// 1.20.1: on Silo, the rows' posters whose addresses aren't known yet, read behind them; the page left ends it, and Back asks for the rest
+	private CancellationTokenSource? _pictures;
+	private bool _picturesCut;
+
+	/// <summary>Tests: the rows' pictures read (done when none was asked).</summary>
+	internal Task PicturesRead { get; private set; } = Task.CompletedTask;
+
+	private async Task ReadTitlePictures()
+	{
+		_pictures?.Cancel();
+		var cancel = _pictures = new CancellationTokenSource();
+		_picturesCut = false;
+		if (!await SiloRowPictures.FillAsync(JellyfinClient, [.. TitleRows.Select(x => x.Items)], cancel.Token) && ReferenceEquals(_pictures, cancel))
+		{
+			_picturesCut = true;
 		}
 	}
 
@@ -197,6 +221,10 @@ public partial class CollectionsViewModel
 			{
 				pick.Full = full;
 				pick.Overview = full.Overview ?? "";
+				if (SiloCardPicturesOf.Of(JellyfinClient) is not null)
+				{
+					pick.Dto = candidate.Title.ToDto(); // 1.20.1: its poster's address came with the item: drawn now
+				}
 			}
 		}
 		catch (Exception ex)

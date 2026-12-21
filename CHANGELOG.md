@@ -2,9 +2,13 @@
 
 ## Unreleased
 
-Merged to `main` since 1.20.0, newest first. Except for the Watch together fixes just below, these are engines with no
+Merged to `main` since 1.20.0, newest first. Except for the 1.20.1 and Watch together fixes just below, these are engines with no
 screens yet, a server draft and a site: nothing in the app calls them.
 
+- **Fixes for 1.20.1, from a review of 1.16 to 1.20 (2026-12-21, 2:07 PM PT).** A direct Watch together link now keeps both
+  players in step (it never did), and a friend's or group's commands reach the player safely. Silo posters show in
+  Collections' title rows and in Home's Suggested and extras rows. Suggested titles are no longer cut at 32 characters.
+  Not run on Windows yet; what is still open is at the top of [the roadmap](docs/ROADMAP.md).
 - **Watch together, three security fixes (2026-12-21, 1:53 PM PT).** A made-up direct invite can no longer keep your PC
   sending for longer than an invite lasts (10 minutes). One stranger can no longer hold every place at your port and keep
   your friend out. The router port now closes even when your friend joined before the router had answered. Settings also

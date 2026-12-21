@@ -43,6 +43,7 @@ public sealed class SocialStore(string path, Func<byte[], byte[]> protect, Func<
 	private readonly Lock _lock = new();
 	private Data? _loaded;
 	private bool _fileWasDamaged;
+	private bool _fileUnread;
 	private string? _identityNotice;
 
 	private Data D => _loaded ??= Read();
@@ -57,10 +58,17 @@ public sealed class SocialStore(string path, Func<byte[], byte[]> protect, Func<
 		{
 			return File.Exists(path) ? JsonSerializer.Deserialize<Data>(File.ReadAllText(path)) ?? new Data() : new Data();
 		}
-		catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+		catch (JsonException)
 		{
 			_fileWasDamaged = true;
 			KeepACopy();
+			return new Data();
+		}
+		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+		{
+			// 1.20.1: a file something else holds (a backup, a virus scanner) is not a damaged one: it is never written over, so the
+			// person's key and friends are back the next time Nixie starts
+			_fileUnread = true;
 			return new Data();
 		}
 	}
@@ -92,11 +100,18 @@ public sealed class SocialStore(string path, Func<byte[], byte[]> protect, Func<
 
 	private void Save()
 	{
+		var data = D; // read first: whether the file could be read decides whether it may be written
+		if (_fileUnread)
+		{
+			SaveFailed = true;
+			return;
+		}
+
 		try
 		{
 			Directory.CreateDirectory(Path.GetDirectoryName(path)!);
 			var temp = path + ".tmp";
-			File.WriteAllText(temp, JsonSerializer.Serialize(D));
+			File.WriteAllText(temp, JsonSerializer.Serialize(data));
 			File.Move(temp, path, true);
 			SaveFailed = false;
 		}
@@ -126,6 +141,10 @@ public sealed class SocialStore(string path, Func<byte[], byte[]> protect, Func<
 				}
 
 				_identityNotice = "Your friend code changed. Send your friends the new one.";
+			}
+			else if (_fileUnread)
+			{
+				_identityNotice = "Nixie couldn't read your friends on this PC. Restart Nixie to get them and your friend code back.";
 			}
 
 			var created = SocialIdentity.Create(defaultName);
@@ -207,9 +226,15 @@ public sealed class SocialStore(string path, Func<byte[], byte[]> protect, Func<
 		lock (_lock)
 		{
 			var content = ContentKey(result.Pack!);
-			if (D.Inbox.Any(i => i.FromId == result.From!.Id && (i.PackId == result.Pack!.Id || ContentKey(i.Pack) == content)))
+			var had = D.Inbox.FindIndex(i => i.FromId == result.From!.Id && (i.PackId == result.Pack!.Id || ContentKey(i.Pack) == content));
+			if (had >= 0 && !D.Inbox[had].Dismissed)
 			{
 				return result with { Duplicate = true }; // the same pack again, or the same titles from the same friend: nothing is added
+			}
+
+			if (had >= 0)
+			{
+				D.Inbox.RemoveAt(had); // 1.20.1: dismissed before, and pasted again: it is wanted now
 			}
 
 			D.Inbox.Add(new InboxItem(result.Pack!.Id, result.From!.Id, now, result.Pack));

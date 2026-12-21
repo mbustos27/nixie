@@ -228,8 +228,8 @@ public sealed class OutsideHarnessLaunchTests
 		Assert.Equal([typeof(LiveIndexLoad190Tests), typeof(LiveIndexTests), typeof(LiveRemoteSenderTests), typeof(LiveSiloArtTests), typeof(LiveSiloCatalogTests), typeof(LiveSiloCategoriesTests), typeof(LiveSiloCollectionsTests), typeof(LiveSiloEventsTests), typeof(LiveSiloHideTests), typeof(LiveSiloHomeTests), typeof(LiveSiloIndexTests), typeof(LiveSiloLibraryOrderTests), typeof(LiveSiloMarkersTests), typeof(LiveSiloNativeTests), typeof(LiveSiloPlaybackTests), typeof(LiveSiloRatingsTests), typeof(LiveSiloRecsTests), typeof(LiveSiloSeasonalTests), typeof(LiveSiloSignInTests), typeof(LiveSiloStreamLinkTests), typeof(LiveSiloUsedMoreTests), typeof(LiveSiloWatchlistTests)],
 			assembly.GetTypes().Where(Live("LiveIndex")).OrderBy(t => t.Name, StringComparer.Ordinal).ToList());
 		// 1.10 trailer (B11): and the trailer lookup's live check of TMDb through the app's own requests, in the same category; 1.12.1:
-		// and Silo's unsigned pictures on TMDb's and TVDB's own hosts (LiveSiloOutsideArtTests, NIXIE_LIVE_OUTSIDE_ART); 1.20: and the real STUN servers (LiveStunTests, NIXIE_LIVE_STUN)
-		Assert.Equal([typeof(LiveReportFormTests), typeof(LiveSiloOutsideArtTests), typeof(Punch.LiveStunTests), typeof(LiveTrailerLookupTests), typeof(LiveTrendingSourcesTests)],
+		// and Silo's unsigned pictures on TMDb's and TVDB's own hosts (LiveSiloOutsideArtTests, NIXIE_LIVE_OUTSIDE_ART); 1.20: and the real STUN servers (LiveStunTests, NIXIE_LIVE_STUN); 1.20.1: and the friend inbox and friend sync on a local relay (LiveInboxRelayTests, LiveRelayTests)
+		Assert.Equal([typeof(LiveInboxRelayTests), typeof(LiveRelayTests), typeof(LiveReportFormTests), typeof(LiveSiloOutsideArtTests), typeof(Punch.LiveStunTests), typeof(LiveTrailerLookupTests), typeof(LiveTrendingSourcesTests)],
 			assembly.GetTypes().Where(Live("LiveTrending")).OrderBy(t => t.Name, StringComparer.Ordinal).ToList());
 
 		// every test the release can't run (an opt-in Skip) sits in one of the three categories left out, so none is "not run"

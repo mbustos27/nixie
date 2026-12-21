@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
@@ -45,8 +46,7 @@ public static class ExtraParsers
 	/// <summary>TVmaze's <c>/schedule/full</c>: the next episode of each show airing from <paramref name="now"/> for <paramref name="days"/> days, soonest first.</summary>
 	public static IReadOnlyList<ExtraTitle> TvMaze(string? json, DateTimeOffset now, int days = 7)
 	{
-		var result = new List<(DateTimeOffset At, ExtraTitle Title)>();
-		var seen = new HashSet<string>(StringComparer.Ordinal);
+		var result = new Dictionary<string, (DateTimeOffset At, ExtraTitle Title)>(StringComparer.Ordinal);
 		try
 		{
 			using var doc = JsonDocument.Parse(json ?? "");
@@ -67,14 +67,14 @@ public static class ExtraParsers
 				var ext = show.TryGetProperty("externals", out var x) && x.ValueKind == JsonValueKind.Object ? x : default;
 				var imdb = ext.ValueKind == JsonValueKind.Object ? Str(ext, "imdb") : null;
 				var tvdb = ext.ValueKind == JsonValueKind.Object ? Num(ext, "thetvdb") : null;
-				if (string.IsNullOrEmpty(name) || (imdb is null && tvdb is null) || !seen.Add(imdb ?? tvdb!))
+				if (string.IsNullOrEmpty(name) || (imdb is null && tvdb is null) || (result.TryGetValue(imdb ?? tvdb!, out var sooner) && sooner.At <= at))
 				{
 					continue;
 				}
 
 				var code = e.TryGetProperty("season", out var s) && s.TryGetInt32(out var season) && season is >= 0 and <= 999 && e.TryGetProperty("number", out var n) && n.TryGetInt32(out var number) && number is >= 0 and <= 9999
 					? $"S{season} E{number} · " : "";
-				result.Add((at, new ExtraTitle(name, new OutsideRef(Imdb: imdb, Tvdb: tvdb, Kind: IndexKind.Series), $"{code}{at.ToLocalTime():ddd h:mm tt}")));
+				result[imdb ?? tvdb!] = (at, new ExtraTitle(name, new OutsideRef(Imdb: imdb, Tvdb: tvdb, Kind: IndexKind.Series), $"{code}{at.ToLocalTime():ddd h:mm tt}"));
 			}
 		}
 		catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException or OverflowException)
@@ -82,7 +82,8 @@ public static class ExtraParsers
 			return [];
 		}
 
-		return [.. result.OrderBy(r => r.At).Take(MaxTitles).Select(r => r.Title)];
+		// 1.20.1: every show, not the first 30: this is the whole world's week, and the library's own shows are picked out of it after
+		return [.. result.Values.OrderBy(r => r.At).Select(r => r.Title)];
 	}
 
 	/// <summary>The one GraphQL question: trending anime, nothing about the user.</summary>
@@ -221,11 +222,13 @@ public sealed class ExtraSources(Func<HttpClient> http, Func<ExtraSource, bool> 
 	internal static long MaxBytes { get; set; } = 64L * 1024 * 1024;
 
 	private readonly TimeProvider _clock = clock ?? TimeProvider.System;
-	private readonly Dictionary<ExtraSource, ExtraList> _kept = [];
-	private readonly Dictionary<ExtraSource, DateTimeOffset> _failedAt = [];
+	private readonly ConcurrentDictionary<ExtraSource, ExtraList> _kept = [];
+	private readonly ConcurrentDictionary<ExtraSource, DateTimeOffset> _failedAt = [];
+	private readonly Dictionary<ExtraSource, Task<ExtraList?>> _reading = []; // under its own lock
+	private (string? Key, string? List) _mdbAsked;
 
 	/// <summary>The words for each site that could not be read at the last try (null: none).</summary>
-	public Dictionary<ExtraSource, string> Problem { get; } = [];
+	public ConcurrentDictionary<ExtraSource, string> Problem { get; } = [];
 
 	public static readonly TimeSpan Fresh = TimeSpan.FromHours(24);
 	public static readonly TimeSpan RetryAfterFailure = TimeSpan.FromHours(1);
@@ -236,24 +239,61 @@ public sealed class ExtraSources(Func<HttpClient> http, Func<ExtraSource, bool> 
 	/// <summary>Reads <paramref name="s"/> when it is on and its copy is a day old. Null: off, fresh, not set up, or the read failed (<see cref="Problem"/> says why).</summary>
 	public async Task<ExtraList?> LoadAsync(ExtraSource s, CancellationToken cancel = default)
 	{
-		if (!isOn(s))
+		Task<ExtraList?> read;
+		lock (_reading)
 		{
-			_kept.Remove(s);
-			Problem.Remove(s);
+			if (!isOn(s))
+			{
+				Forget(s);
+				return null;
+			}
+
+			if (s == ExtraSource.MdbList && _mdbAsked != (mdbKey(), mdbList()))
+			{
+				_mdbAsked = (mdbKey(), mdbList());
+				Forget(s); // 1.20.1: another list or key: the old one's copy (a day) and refusal (an hour) are not its own
+			}
+
+			var now = _clock.GetUtcNow();
+			if (_kept.TryGetValue(s, out var have) && now - have.ReadAt < Fresh)
+			{
+				return have;
+			}
+
+			if (_failedAt.TryGetValue(s, out var failed) && now - failed < RetryAfterFailure)
+			{
+				return _kept.GetValueOrDefault(s);
+			}
+
+			// 1.20.1: one read of a site at a time, whoever asks (Home asks at each of its fills), and off the caller's thread: TVmaze's week is megabytes to parse
+			if (!_reading.TryGetValue(s, out read!) || read.IsCompleted)
+			{
+				_reading[s] = read = Task.Run(() => ReadAsync(s, now), CancellationToken.None);
+			}
+		}
+
+		try
+		{
+			return await read.WaitAsync(cancel).ConfigureAwait(false);
+		}
+		catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+		{
 			return null;
 		}
+	}
 
-		var now = _clock.GetUtcNow();
-		if (_kept.TryGetValue(s, out var have) && now - have.ReadAt < Fresh)
-		{
-			return have;
-		}
+	private void Forget(ExtraSource s)
+	{
+		_kept.TryRemove(s, out _);
+		_failedAt.TryRemove(s, out _);
+		Problem.TryRemove(s, out _);
+		_reading.Remove(s);
+	}
 
-		if (_failedAt.TryGetValue(s, out var failed) && now - failed < RetryAfterFailure)
-		{
-			return _kept.GetValueOrDefault(s);
-		}
-
+	private async Task<ExtraList?> ReadAsync(ExtraSource s, DateTimeOffset now)
+	{
+		var cancel = CancellationToken.None; // the sites' own time limit ends it (GetAsync); one caller leaving does not end another's read
+		var asked = _mdbAsked;
 		try
 		{
 			var list = s switch
@@ -262,14 +302,14 @@ public sealed class ExtraSources(Func<HttpClient> http, Func<ExtraSource, bool> 
 				ExtraSource.AniList => await ReadAniList(now, cancel),
 				_ => await ReadMdbList(now, cancel),
 			};
-			if (!isOn(s))
+			if (!isOn(s) || (s == ExtraSource.MdbList && asked != _mdbAsked))
 			{
-				return null; // turned off while the site was being asked: nothing is kept
+				return null; // turned off (or another list chosen) while the site was being asked: nothing is kept
 			}
 
 			_kept[s] = list;
-			_failedAt.Remove(s);
-			Problem.Remove(s);
+			_failedAt.TryRemove(s, out _);
+			Problem.TryRemove(s, out _);
 			return list;
 		}
 		catch (ExtraRefused ex)
@@ -278,14 +318,9 @@ public sealed class ExtraSources(Func<HttpClient> http, Func<ExtraSource, bool> 
 			Problem[s] = ex.Message;
 			return _kept.GetValueOrDefault(s);
 		}
-		catch (Exception ex) when (ex is not (ExtraRefused or OperationCanceledException and not TaskCanceledException))
+		catch (Exception)
 		{
 			// HttpRequestException, a timeout, a cut stream, an answer that parses to nothing we expected: the site "didn't answer"
-			if (cancel.IsCancellationRequested)
-			{
-				return null;
-			}
-
 			_failedAt[s] = now;
 			Problem[s] = $"{Name(s)} didn't answer. Nixie keeps what it had and tries again later.";
 			return _kept.GetValueOrDefault(s);
