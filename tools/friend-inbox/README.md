@@ -33,6 +33,7 @@ folder, and never deploys from a push. After the setup in
    can't create a Worker the first time). It needs nothing for D1 or Durable Objects.
 2. Open [Workers & Pages](https://dash.cloudflare.com/?to=/:account/workers-and-pages) and pick a `workers.dev` name if it asks.
 3. Run the workflow with **Also deploy the relay** on, first as a dry run, then with **Dry run** off. Every later update is the same run.
+   It ends with `test/smoke.js`: PUT, GET, DELETE, the socket and four refusals on the live relay, with keys made for that run only.
 
 - There is no database to create: the Durable Object class is made by the `[[migrations]]` part of `wrangler.toml`, which goes up with the
   Worker. Never edit a migration that was deployed; add a new one (`v2`) under it. A change that deletes a class deletes its boxes.
