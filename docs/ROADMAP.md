@@ -1,5 +1,15 @@
 # Nixie roadmap
 
+Updated 2026-12-21, 2:04 PM PT: **Friend sync: the relay's next layer, engine built** (1.21 idea, off by default; nothing deployed, no Cloudflare account, no screens). The owner: go as far as the free plan allows, there are only two users.
+
+- **Your own devices:** what you're watching and where you stopped, across servers (Silo and Jellyfin): "Resume at 43:10 from Laptop". Nothing is written to a server.
+- **Friends, each one by choice:** online or away, or also what they're watching and where they are.
+- **Shared watchlists:** both edit, offline too, and vote; a title everyone voted for is a match.
+- **Watch together goes on when a direct link can't be made:** both sides move to a relayed, end-to-end encrypted socket by themselves.
+- **The relay holds only sealed text,** in the same box as the inbox, and only from keys its owner let in, signed and sealed the way the security review below asks. Turning it off deletes it. It can still tell who writes to whom, and when someone is online.
+- **Tests:** 31 Node (inbox and slots), 10 in Cloudflare's own runtime run locally, 36 new Core tests, and Nixie's client against the real Worker over loopback. Each of seven guards taken out fails its test.
+- **Not built:** every screen and switch, key storage, PRIVACY.md's words, the TV pair. **Not checked:** Windows, Cloudflare's real network, real Silo data.
+
 Updated 2026-12-21, 2:04 PM PT: **Friend inbox: adding a friend by link, engine built** (Core only: no dialog, no Windows UI run, nothing deployed).
 
 - **One yes on each side:** open Sam's link, "Add Sam?", yes; Sam's Nixie asks "Add Bob?", yes, and both are friends. The notes between them are sealed like packs.

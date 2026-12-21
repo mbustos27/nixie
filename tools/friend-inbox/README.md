@@ -5,8 +5,10 @@ frames: [docs/FRIEND-INBOX.md](../../docs/FRIEND-INBOX.md). Nothing here is depl
 
 - `src/worker.js`: the HTTP side: checks signatures, `PUT`, `GET` and `DELETE` on `/box/<hash>`, and `/box/<hash>/live` for the socket.
 - `src/box.js`: one box: its packs, its owner's sockets, its owner's writes this hour, and the 30-day sweep.
+- `src/friends/`: friend sync (the design's second half): `slots.js`, the latest sealed value per writer, in the same box; `room.js`, the
+  `WatchRoom` object that passes a watch party's sealed frames when a direct link can't be made.
 - `src/index.js`: the entry point: the `InboxBox` Durable Object around `box.js`. The only file that needs Cloudflare's runtime.
-- `wrangler.toml`: one binding (`BOX`) and one migration. There is nothing to fill in.
+- `wrangler.toml`: two bindings (`BOX`, `ROOMS`) and two migrations. There is nothing to fill in.
 
 Run the tests (Node 22.19 or later):
 

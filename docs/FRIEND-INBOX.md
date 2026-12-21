@@ -91,3 +91,87 @@ Windows notifications while Nixie is closed, accounts, read receipts, anything o
 
 ## Site (built 2026-12-21, not deployed)
 `site/`: download, what's new, roadmap and the `/f` page, which reads `NXI1-` and `NXF1-` codes. Until a release registers `nixie://`, it tells people to copy an `NXF1-` code into Friends; 1.20 can't read an `NXI1-` one. Its name is `nixie-app` (`nixie-app.pages.dev`; not checked that it is free). Steps to deploy: [site/README.md](../site/README.md).
+
+# Friend sync: the next layer (built 2026-12-21 in Core and the Worker; not deployed, no screens)
+
+The inbox above carries messages. This layer carries **state**: the latest value replaces the one before it. It is sized for the handful of
+people who use Nixie today, so it asks the relay often; "Budget" says where that stops working. Everything is off until turned on, and turned on
+per person.
+
+## What it does
+1. **Your own devices:** what you're watching and where you stopped, across servers (Silo on one PC, Jellyfin on another). Nixie offers "Resume at
+   43:10 from Laptop"; it never writes a position to a server by itself.
+2. **Friends:** the same for a friend you chose to share with, and only the titles and positions, by TMDb, IMDb or TheTVDB id.
+3. **Presence:** online, or watching a title (paused or playing). A friend who only gets presence sees "Online", never the title.
+4. **Shared watchlists:** both people edit one list, offline too, and vote; a title everyone voted for is a match.
+5. **Watch together through the relay:** when the direct link can't be punched, the same party goes on over a relayed, encrypted socket.
+
+## One key per device
+A second PC of yours is another inbox address you add and mark as yours. No secret is copied between devices, a lost PC is removed like a friend,
+and the relay can't tell your own devices from friends.
+
+## Slots (`src/friends/slots.js`)
+A slot is one sealed value in a box, at (writer, tag). Writing it again replaces it. Slots live in the box's own Durable Object, beside its packs, so
+there is still no database to set up, and each write also nudges the owner's open socket (`"what":"slot"`).
+
+| Request | Signed by | Does |
+|---|---|---|
+| `PUT /grant/<box>/<writer>` | the box's owner | lets one key write slots here (at most 16) |
+| `DELETE /grant/<box>/<writer>` | the owner | takes that back and deletes everything that key left here |
+| `PUT /slot/<box>/<tag>/<ttl>` | the writer | stores a sealed value for `ttl` seconds (60 s to 30 days), at most 16 KB, 32 slots and 240 writes an hour per writer |
+| `DELETE /slot/<box>/<tag>` | the writer | takes one back |
+| `GET /slot/<box>?since=<id>` | the owner | what changed after `id` (50 a page), with the relay's clock |
+| `DELETE /me/<box>` | the owner | turning it off: this box's grants, slots and waiting packs. Nixie first takes back what it wrote in other boxes, which it keeps track of |
+
+- **Grants:** the inbox lets any key write and Nixie drops strangers on opening. State is written far more often, so here the relay refuses a key
+  the owner hasn't let in (403) and a stranger can't fill a box.
+- **Tags are opaque:** HMAC-SHA256 of the kind, the list's id and the recipient, under the writer's private seed, cut to 32 hex characters.
+- **The time limit is in the path,** which the signature covers, as it does the host and the sealed body.
+
+## The sealed value (`NXT1.`)
+The inbox pack's envelope (`SealedEnvelope`: the writer's key, signature and signed time are inside the ciphertext) with its own kind byte, HKDF label
+and signed text, so a pack can't be read as state or the other way round. The plain text is padded to 256-byte steps. Inside: the kind
+(`watch`, `presence`, `list`), an id, the writer's clock and the value. **A value not newer than the last one read from that writer is ignored**,
+so a relay that plays back an old one changes nothing. A presence is good for at most 25 minutes after its signed time, so the relay can't keep someone online.
+
+## Shared lists
+Each member publishes their whole copy; copies merge by title, newest edit wins, removals are kept as marks for 180 days so an old copy can't bring a
+title back. An edit is always stamped later than everything it has seen, so a slow clock doesn't lose. Edits stamped over a day ahead are ignored. A vote counts only from
+the person who signed the copy it is in. At most 100 titles. A list from a friend waits as an invitation until it is accepted.
+
+## Watch together fallback (Durable Object, `src/friends/room.js`)
+- **When:** only for a direct (punched) invite that ended in "couldn't connect", and only when both people turned the relay on. Both already hold the
+  invite's 16-byte secret, so nothing new is exchanged.
+- **The room:** `GET /room/<id>/host` or `/guest`, a WebSocket with the usual signed headers. The id is SHA-256 over a label and the secret, so only the two can name it.
+  The first key to take a side keeps it (another gets 409); two sockets, no more.
+- **End to end:** a hello each way (sealed with a key from the secret, carrying a fresh nonce and the name), then a key per direction from the secret
+  and both nonces, AES-GCM with a rising counter. The direct link only signs its lines; here they are encrypted, because a third party carries them.
+- **The relay adds two words of its own:** `peer` (the other side is there) and `gone`. They are not trusted for anything but starting the hello and
+  a 45-second wait for a friend to come back.
+- **Limits:** 4 KB a frame, a burst of 40 and then 10 frames a second, 12 hours a room. Then the object deletes its storage.
+- An unchanged position goes out every 5 seconds instead of every second; a pause, a jump or a new title goes at once.
+
+## Tests
+`npm test` (slots on Node's SQLite), `npm run test:runtime` (slots and rooms in Cloudflare's runtime on this PC), `FriendSyncTests` and `WatchRelayTests` in Core. Two
+more in Core are opt-in (`NIXIE_INBOX_RELAY`, as above): two devices syncing, and two ends meeting in a room, through the real Worker.
+
+## What the relay can see
+Which key let which key in, who wrote to whom, when, how big (in 256-byte steps) and for how long it is kept, and that two keys shared a room and
+when. A short time limit written every two minutes looks like presence, so **the relay can tell when someone is online**. Cloudflare also sees IP
+addresses, as it does for any site. It can't see names, titles, positions, list contents or votes, and it can't forge any of them. It can withhold or delay.
+
+Opt-in line: "Friend sync keeps your other devices and the friends you pick up to date on what you're watching. The relay sees which keys talk, when and from which
+address, never names or titles. Turning it off deletes what it holds." Add it to PRIVACY.md when the feature ships.
+
+## Budget (free plan, checked 2026-12-21)
+Limits: Workers 100,000 requests a day; Durable Objects 100,000 requests and 13,000 GB-s a day, incoming socket messages counted 20 to 1, SQLite-backed objects only
+([pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/)). The numbers below are arithmetic, not a measurement.
+- **Asking:** with the inbox's socket open the relay says when a slot changed. Nixie still runs a step every 90 seconds in front (presence has to be renewed),
+  every 30 without the socket, every 5 minutes behind, none asleep. In front 8 hours a day without the socket, one device makes about 1,150 requests; the
+  limit is near 85 such devices.
+- **Writing:** one per person on a play, pause or stop, and every 2 minutes while online.
+- **A 3-hour film over the relay:** about 3,300 frames, 165 billed requests, and about 1,350 GB-s because the object stays awake: about 9 films a day.
+
+## Not in this layer
+Screens, settings switches, key storage, PRIVACY.md, a chat, read receipts, more than two in a room, a deployment.
+The same Core can feed the TV app only after a Kotlin port; TV gets it with the desktop release that ships the screens.
