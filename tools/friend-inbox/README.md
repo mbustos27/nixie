@@ -19,17 +19,22 @@ Run the tests (Node 22.19 or later):
 
 `npm run relay` serves it on `http://127.0.0.1:8787` for the opt-in Core test (`NIXIE_INBOX_RELAY`).
 
-## Deploy it (the maintainer)
+## Deploy it (the maintainer, not yet)
 
-[.github/workflows/cloudflare.yml](../../.github/workflows/cloudflare.yml) runs both test suites and a build, then `wrangler deploy`. The
-one-time steps (a token, two repository secrets, a dry run, the first run) are in [site/README.md](../../site/README.md#put-it-online-the-maintainer-once).
+**Don't deploy it while the "fill a box" finding in [docs/SECURITY-REVIEW.md](../../docs/SECURITY-REVIEW.md) is open:** anyone with a
+person's address could fill their inbox.
 
-- **Not yet, for the relay:** anyone with a person's address can fill their box ([SECURITY-REVIEW.md](../../docs/SECURITY-REVIEW.md), the open Medium).
-  Until that is settled, pick **site** alone.
-- The first deploy is a run started by hand with **Dry run** off; pick **relay** to leave the site alone. Later pushes to `main` update it.
+[.github/workflows/cloudflare.yml](../../.github/workflows/cloudflare.yml) runs both test suites and a build on every push that touches this
+folder, and never deploys from a push. Once the finding is fixed, after the setup in
+[site/README.md](../../site/README.md#put-it-online-the-maintainer-once):
+
+1. Add **Account, Workers Scripts, Edit** to the token. Cloudflare is renaming it: if it isn't listed, choose Workers with Admin (Editor
+   can't create a Worker the first time). It needs nothing for D1 or Durable Objects.
+2. Open [Workers & Pages](https://dash.cloudflare.com/?to=/:account/workers-and-pages) and pick a `workers.dev` name if it asks.
+3. Run the workflow with **Also deploy the relay** on, first as a dry run, then with **Dry run** off. Every later update is the same run.
+
 - There is no database to create: the Durable Object class is made by the `[[migrations]]` part of `wrangler.toml`, which goes up with the
   Worker. Never edit a migration that was deployed; add a new one (`v2`) under it. A change that deletes a class deletes its boxes.
-- The token needs Workers Scripts: Edit. It needs nothing for D1 or Durable Objects.
 - A deploy closes open sockets; Nixie reads the box at once and connects again.
 
 Not verified: Cloudflare's own network (a deploy, the free plan's counters, sockets across a deploy), and the 30-day alarm firing on

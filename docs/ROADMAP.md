@@ -1,6 +1,6 @@
 # Nixie roadmap
 
-Updated 2026-12-21, 2:10 PM PT: **Friend sync: the relay's next layer, engine built** (1.21 idea, off by default; nothing deployed, no Cloudflare account, no screens). The owner: go as far as the free plan allows, there are only two users.
+Updated 2026-12-21, 2:04 PM PT: **Friend sync: the relay's next layer, engine built** (1.21 idea, off by default; nothing deployed, no Cloudflare account, no screens). The owner: go as far as the free plan allows, there are only two users.
 
 - **Your own devices:** what you're watching and where you stopped, across servers (Silo and Jellyfin): "Resume at 43:10 from Laptop". Nothing is written to a server.
 - **Friends, each one by choice:** online or away, or also what they're watching and where they are.
@@ -9,6 +9,12 @@ Updated 2026-12-21, 2:10 PM PT: **Friend sync: the relay's next layer, engine bu
 - **The relay holds only sealed text,** in the same box as the inbox, and only from keys its owner let in, signed and sealed the way the security review below asks. Turning it off deletes it. It can still tell who writes to whom, and when someone is online.
 - **Tests:** 31 Node (inbox and slots), 10 in Cloudflare's own runtime run locally, 36 new Core tests, and Nixie's client against the real Worker over loopback. Each of four guards taken out fails its test.
 - **Not built:** every screen and switch, key storage, PRIVACY.md's words, the TV pair. **Not checked:** Windows, Cloudflare's real network, real Silo data.
+
+Updated 2026-12-21, 1:56 PM PT: **The deploy workflow puts up the site only.** The relay waits for the open Medium in [SECURITY-REVIEW.md](SECURITY-REVIEW.md) (anyone with a person's address can fill their box).
+
+- **A push to `main` never deploys the relay.** It is still tested. By hand it needs its own box ticked, off by default.
+- **The token needs less:** Cloudflare Pages: Edit only. Workers Scripts comes when the relay does.
+- **Next:** the owner's five steps in `site/README.md`; the rate limit, then the relay.
 
 Updated 2026-12-21, 1:53 PM PT: **Security review of the friend inbox and Direct link** ([SECURITY-REVIEW.md](SECURITY-REVIEW.md); cloud tests only, no Windows run, nothing deployed).
 

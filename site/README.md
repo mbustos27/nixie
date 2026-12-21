@@ -34,31 +34,23 @@ The pages find a new release by themselves. By hand: the saved copies in `index.
 
 ## Put it online (the maintainer, once)
 
-GitHub Actions deploys this site and the friend inbox relay ([.github/workflows/cloudflare.yml](../.github/workflows/cloudflare.yml)).
-There is no database to create and no id to paste into a file.
+GitHub Actions deploys this site ([.github/workflows/cloudflare.yml](../.github/workflows/cloudflare.yml)). It also tests the friend inbox
+relay, but doesn't deploy it: that waits for the open finding in [docs/SECURITY-REVIEW.md](../docs/SECURITY-REVIEW.md).
 
-1. **Open Workers & Pages** in the [Cloudflare dashboard](https://dash.cloudflare.com/?to=/:account/workers-and-pages). If it asks for a
-   `workers.dev` name, pick one: the relay's address is under it. Copy the **Account ID** shown there.
-2. **[Create a token](https://dash.cloudflare.com/profile/api-tokens):** Create Token, Custom token, with these two permissions, on this
-   one account, and nothing else:
-
-   | Scope | Permission | Level |
-   |---|---|---|
-   | Account | Cloudflare Pages | Edit |
-   | Account | Workers Scripts | Edit |
-
-   Cloudflare is renaming the second one. If Workers Scripts isn't listed, choose Workers with Admin: Editor can't create the relay the
-   first time, only update it. The relay's Durable Objects need no permission of their own, and D1 isn't used.
+1. **Open Workers & Pages** in the [Cloudflare dashboard](https://dash.cloudflare.com/?to=/:account/workers-and-pages) and copy the
+   **Account ID** shown there.
+2. **[Create a token](https://dash.cloudflare.com/profile/api-tokens):** Create Token, Custom token, with one permission, on this one
+   account: **Account, Cloudflare Pages, Edit**. Nothing else.
 3. **Add two [repository secrets](https://github.com/mbustos27/nixie/settings/secrets/actions):** `CLOUDFLARE_API_TOKEN` and
    `CLOUDFLARE_ACCOUNT_ID`. Never put either in a file, an issue or a chat.
-4. **Try it:** [Actions, Cloudflare](https://github.com/mbustos27/nixie/actions/workflows/cloudflare.yml), Run workflow, with **Dry run** on.
-   It runs the tests, checks the token and says what a real run would do.
-5. **Go online:** run it again with **Dry run** off. The log ends with each address. If `nixie-app.pages.dev` is taken, Cloudflare adds
-   a few characters to the address.
+4. **Try it:** [Actions, Cloudflare](https://github.com/mbustos27/nixie/actions/workflows/cloudflare.yml), Run workflow, with **Dry run**
+   on. It runs the tests, checks the token and says what a real run would do.
+5. **Put the site online:** run it again with **Dry run** off. Leave **Also deploy the relay** off. The site job's log ends with the
+   address. If `nixie-app.pages.dev` is taken, Cloudflare adds a few characters to it.
 
-After that, a push to `main` that changes `site/`, `tools/friend-inbox/`, `tools/cloudflare/` or the workflow tests and updates both. A push
-never puts something online for the first time, and without the secrets it only runs the tests. To deploy just one, pick it under
-**What to deploy**. To stop, delete the two secrets; what is online stays until it is deleted in Cloudflare.
+After that, a push to `main` that changes `site/`, `tools/friend-inbox/`, `tools/cloudflare/` or the workflow runs the tests and updates the
+site. A push never puts the site online for the first time, never deploys the relay, and without the secrets only runs the tests. To stop,
+delete the two secrets; the site stays online until it is deleted in Cloudflare.
 
 The rules are in [tools/cloudflare/plan.js](../tools/cloudflare/plan.js) (`npm test` there); wrangler's version is pinned next to it. The
 workflow runs `npm test` here, not the browser checks: run those by hand before a change to a page.
