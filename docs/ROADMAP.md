@@ -6,6 +6,14 @@ Updated 2026-12-21, 1:53 PM PT: **Security review of the friend inbox and Direct
 - **Open: 10** (1 Medium, 5 Low, 4 Info). The Medium blocks deploying the relay: anyone with a person's address can fill their box. The default is Cloudflare rate limiting by IP address.
 - **Changed before anyone uses it:** what a relay request signs, and how a pack is laid out. Friend sync and the TV pair must use the new ones.
 
+Updated 2026-12-21, 1:49 PM PT: **The site and the friend inbox relay can be deployed from GitHub** (`.github/workflows/cloudflare.yml`); still nothing is online. The owner has a Cloudflare account now.
+
+- **Runs** by hand (dry run on by default) or on a push to `main` that touches them. The tests come first, every time.
+- **The first deploy is always by hand.** A push only updates what is already online; without the two secrets it only tests.
+- **Token:** Cloudflare Pages: Edit and Workers Scripts: Edit, on one account. No D1, no database, no id to paste.
+- **Tests:** 10 for the deploy rules, 17 site, 14 + 4 relay; actionlint clean. **Not checked:** a real token and Cloudflare's own answers.
+- **Next, the owner:** the five steps in `site/README.md`.
+
 Updated 2026-12-21, 1:44 PM PT: **Friend inbox: suggestions and watch invites arrive at once** (1.21, still off; nothing deployed, no Cloudflare account, no screens). The owner: there are only two users, so go as far as the free plan allows.
 
 - **Push:** the relay keeps each person's box in its own SQLite-backed Durable Object, in place of D1, and sends a pack down the owner's websocket as it stores it. The relay still holds only sealed text, and every request, the socket's too, is signed.

@@ -12,6 +12,8 @@ screens yet, a server draft and a site: nothing in the app calls them.
   [What was checked, and what is open](docs/SECURITY-REVIEW.md).
 - **Friend inbox, security fixes (2026-12-21, 1:53 PM PT).** The relay can't see who sent a stored suggestion, bring an old
   one back, or change a request. A friend's full inbox no longer holds up what you send to others.
+- **The site and the relay can be put online from GitHub (2026-12-21, 1:49 PM PT).** A workflow tests both and deploys
+  them to Cloudflare, with a dry run first. Nothing is online yet: the first deploy is started by hand.
 - **Friend inbox, push (idea for 1.21; 2026-12-21, 1:44 PM PT).** The relay sends a suggestion or a watch invite to the
   friend's Nixie as it is written, over a websocket; while that is down Nixie asks every 30 seconds. Packs hold all 50
   titles. The relay holds only sealed text, in one Durable Object per person instead of D1. Not deployed, and no screen uses it.
