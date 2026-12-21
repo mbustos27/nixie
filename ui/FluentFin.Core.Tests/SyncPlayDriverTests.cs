@@ -23,9 +23,10 @@ public sealed class SyncPlayDriverTests
 	public void Unpause_InTheFuture_WaitsThenPlaysFromTheGroupsPosition()
 	{
 		var plan = Driver().Plan(Cmd(SyncPlayKind.Unpause, 2.5), Server)!;
-		Assert.Equal([PlayerStepKind.SeekTo, PlayerStepKind.Play], plan.Steps.Select(s => s.Kind));
-		Assert.Equal(S(100), plan.Steps[0].Position);
-		Assert.Equal(S(2.5), plan.Steps[1].Delay);
+		// 1.20.1: held first: whoever pressed Play is already playing
+		Assert.Equal([PlayerStepKind.Pause, PlayerStepKind.SeekTo, PlayerStepKind.Play], plan.Steps.Select(s => s.Kind));
+		Assert.Equal(S(100), plan.Steps[1].Position);
+		Assert.Equal(S(2.5), plan.Steps[2].Delay);
 		Assert.Equal(new SyncPlayReady(true, S(100)), plan.Ready);
 	}
 

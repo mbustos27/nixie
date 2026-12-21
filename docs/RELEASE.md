@@ -96,6 +96,22 @@ Check a package locally with Microsoft Defender, which uploads nothing:
 
 Do not upload the files to VirusTotal or any other online scanner without the owner's OK.
 
+## 3b. Build on GitHub instead (from 1.20.1)
+
+`.github\workflows\release.yml` runs the same `build-release.ps1` on a GitHub Windows runner, for when the build PC is off:
+
+- **Before:** the two keys of section 2 as repository secrets (`NIXIE_TMDB_TOKEN`, `NIXIE_TRAKT_CLIENT_ID`), and the merged commit on
+  `main`. Without them a run still builds the package but refuses to publish.
+- **Run it by hand** on `main` with **publish** ticked. It builds, tests, runs `verify-package.ps1 -NoGate`, then creates the tag and
+  the release from `CHANGELOG.md`'s section, as a draft until every file is up. Unticked, it stops after the checks and keeps the
+  files as the run's artifact.
+- **libmpv and its sources** come from an earlier release's own files (`LIBMPV_FROM`), checked against their hashes. A new libmpv
+  is still built as section 2 says.
+- **Left to the build PC:** the basics gate, the upgrade test in Windows Sandbox and the Defender scan. The release notes say when they
+  weren't run.
+
+`.github\workflows\windows.yml` builds the app and runs both UI suites on every push to a `claude/` branch.
+
 ## 4. Verify the zip
 
     .\tools\release\verify-package.ps1 -Zip dist\Nixie-<version>-win-x64.zip -Out <scratch folder outside the repo>

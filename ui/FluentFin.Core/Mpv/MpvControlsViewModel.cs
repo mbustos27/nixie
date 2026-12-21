@@ -365,6 +365,18 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	/// <summary>An exact pause or play for the party (a no-op when it is already so).</summary>
 	public Task SetPausedForWatch(bool paused) => paused == IsPaused ? Task.CompletedTask : SetPaused(paused, PlayPauseSource.Remote);
 
+	/// <summary>A move the party asked for: as <see cref="SeekTo"/>, without <see cref="UserSought"/>.</summary>
+	public Task SeekForWatch(long ticks) => Seek(ticks);
+
+	/// <summary>
+	/// Nixie 1.20.1: the user's own play or pause (true: paused) and move, once the player has them; never the party's (those come in
+	/// through the methods above). A SyncPlay group is told from these (Social/SyncPlaySender).
+	/// </summary>
+	public event Action<bool>? UserPaused;
+
+	/// <inheritdoc cref="UserPaused"/>
+	public event Action<TimeSpan>? UserSought;
+
 	/// <summary>A nudge's speed: sent as it is (0.5 to 2), the speed menu's steps and its shown value untouched.</summary>
 	public Task SetSpeedForWatch(double speed) => _send(Bridge.Commands.SetSpeed, new System.Text.Json.Nodes.JsonObject { ["speed"] = Math.Round(Math.Clamp(speed, 0.5, 2.0), 3) });
 	// end 1.19
@@ -749,7 +761,13 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		_reportedAt = now;
 		IsPaused = paused;
 		PlayPauseLog?.Invoke(PlayPauses.Asked(paused, source));
-		return _send(paused ? Bridge.Commands.Pause : Bridge.Commands.Unpause, null);
+		var sent = _send(paused ? Bridge.Commands.Pause : Bridge.Commands.Unpause, null);
+		if (source != PlayPauseSource.Remote)
+		{
+			UserPaused?.Invoke(paused);
+		}
+
+		return sent;
 	}
 
 	private Task Toggle(PlayPauseSource source)
@@ -762,7 +780,9 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		_reportedAt = now;
 		IsPaused = !IsPaused;
 		PlayPauseLog?.Invoke(PlayPauses.Asked(IsPaused, source));
-		return _send(Bridge.Commands.TogglePause, null);
+		var sent = _send(Bridge.Commands.TogglePause, null);
+		UserPaused?.Invoke(IsPaused);
+		return sent;
 	}
 
 	public Task SeekBy(int seconds)
@@ -776,7 +796,9 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 
 		HoldSeek(target);
 		OfferAgainIfBackIn(target);
-		return _send(Bridge.Commands.SeekRelative, BridgeCommands.SeekRelative(seconds));
+		var sent = _send(Bridge.Commands.SeekRelative, BridgeCommands.SeekRelative(seconds));
+		UserSought?.Invoke(TimeSpan.FromTicks(target));
+		return sent;
 	}
 
 	/// <summary>The seek bar is being dragged: the position follows the thumb, not the backend.</summary>
@@ -795,6 +817,13 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 
 	/// <summary>The thumb was let go (or the bar clicked): one seek, there.</summary>
 	public Task SeekTo(long ticks)
+	{
+		var sent = Seek(ticks);
+		UserSought?.Invoke(TimeSpan.FromTicks(Clamp(ticks)));
+		return sent;
+	}
+
+	private Task Seek(long ticks)
 	{
 		_scrubbing = false;
 		NotifyActivity();
