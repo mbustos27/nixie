@@ -62,6 +62,11 @@ public sealed class InboxLive(InboxPoller poller, IInboxSocket socket, Action<In
 			_stop = new CancellationTokenSource();
 			var ct = _stop.Token;
 			_readNow = true;
+			if (poller.Requests is { } requests)
+			{
+				requests.HelloDue += SendNow; // an "I added you" goes out at once
+			}
+
 			Become(InboxLiveState.Polling);
 			_loops = Task.WhenAll(Task.Run(() => GuardAsync(SocketLoopAsync, ct)), Task.Run(() => GuardAsync(PollLoopAsync, ct)));
 		}
@@ -93,6 +98,11 @@ public sealed class InboxLive(InboxPoller poller, IInboxSocket socket, Action<In
 			}
 
 			_stop = null;
+			if (poller.Requests is { } requests)
+			{
+				requests.HelloDue -= SendNow;
+			}
+
 			Become(InboxLiveState.Stopped);
 		}
 
@@ -111,11 +121,16 @@ public sealed class InboxLive(InboxPoller poller, IInboxSocket socket, Action<In
 	{
 		if (queued)
 		{
-			_sendNow = true;
-			Wake();
+			SendNow();
 		}
 
 		return queued;
+	}
+
+	private void SendNow()
+	{
+		_sendNow = true;
+		Wake();
 	}
 
 	private async Task GuardAsync(Func<CancellationToken, Task> loop, CancellationToken ct)

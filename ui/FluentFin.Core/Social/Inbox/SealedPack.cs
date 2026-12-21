@@ -15,7 +15,8 @@ namespace FluentFin.Core.Social.Inbox;
 /// the time and the content, so nobody can send a copy on to someone else or make it look new. The AES key comes from HKDF of the X25519 secret
 /// (recipient's key converted from their Ed25519 one), salted with both public halves. At most <see cref="MaxText"/> characters, the
 /// relay's 16 KB; <see cref="Seal"/> drops titles from the end until it fits. The first byte says what is inside: 1 a suggestion pack,
-/// 2 a watch code (an invite, or the answer to a direct one), so a friend gets it without copying and pasting.
+/// 2 a watch code (an invite, or the answer to a direct one), so a friend gets it without copying and pasting,
+/// 3 a <see cref="FriendHello"/>.
 /// </summary>
 public static class SealedPack
 {
@@ -26,8 +27,9 @@ public static class SealedPack
 	private const int Head = 1 + 32;
 	private const int Inner = 32 + 64;
 	private static readonly byte[] SignedAs = Encoding.ASCII.GetBytes("nixie-inbox-pack-v1\n"); // never the start of a relay request, signed with the same key
-	private const byte KindPack = 1;
+	internal const byte KindPack = 1;
 	private const byte KindWatch = 2;
+	internal const byte KindHello = 3;
 	private static readonly byte[] Info = Encoding.ASCII.GetBytes("nixie-inbox-v1");
 
 	/// <summary>The sealed text for <paramref name="to"/>, with as many of the pack's titles as fit; null when not even the note fits, or the key is no key.</summary>
@@ -70,7 +72,7 @@ public static class SealedPack
 	internal static string SealAll(SuggestionPack pack, InboxIdentity from, InboxAddress to, byte[]? claimedSender = null, DateTimeOffset? at = null) =>
 		SealBytes(KindPack, JsonSerializer.SerializeToUtf8Bytes(pack, SuggestionPack.Options), from, to, claimedSender, at);
 
-	private static string SealBytes(byte kind, byte[] content, InboxIdentity from, InboxAddress to, byte[]? claimedSender, DateTimeOffset? at)
+	internal static string SealBytes(byte kind, byte[] content, InboxIdentity from, InboxAddress to, byte[]? claimedSender, DateTimeOffset? at)
 	{
 		byte[] plain = [.. new byte[8], .. Brotli(content)];
 		BinaryPrimitives.WriteInt64BigEndian(plain, (at ?? DateTimeOffset.UtcNow).ToUnixTimeMilliseconds());
@@ -103,15 +105,55 @@ public static class SealedPack
 	/// </summary>
 	public static OpenResult Open(string? text, InboxIdentity me, IEnumerable<InboxAddress> knownSenders)
 	{
-		if (string.IsNullOrEmpty(text) || text.Length > MaxText || !text.StartsWith(Prefix, StringComparison.Ordinal))
+		if (Unseal(text, me) is not { Kind: KindPack or KindWatch } sealing)
 		{
 			return OpenResult.Bad;
 		}
 
-		var all = Base64Url.TryDecode(text[Prefix.Length..]);
-		if (all is null || all.Length < Head + 12 + 16 + Inner + 8 || all[0] is not (KindPack or KindWatch))
+		var friend = knownSenders.FirstOrDefault(s => s.PublicKey.AsSpan().SequenceEqual(sealing.Sender));
+		if (friend is null)
+		{
+			return OpenResult.Unknown;
+		}
+
+		try
+		{
+			var (json, stamp) = (sealing.Content, sealing.Stamp);
+			if (sealing.Kind == KindWatch)
+			{
+				var code = json is null ? null : Encoding.ASCII.GetString(json);
+				return IsWatchCode(code) ? new OpenResult(friend, null, false, code) { Stamp = stamp } : OpenResult.Bad;
+			}
+
+			var pack = json is null ? null : JsonSerializer.Deserialize<SuggestionPack>(json, SuggestionPack.Options);
+			if (pack is null || pack.Titles is null || pack.Id is not { Length: > 0 and <= MaxId } || pack.Version > SuggestionPack.CurrentVersion)
+			{
+				return OpenResult.Bad;
+			}
+
+			return new OpenResult(friend, SuggestionPack.Cleaned(pack), false) { Stamp = stamp };
+		}
+		catch (Exception ex) when (ex is JsonException or ArgumentException or InvalidOperationException)
 		{
 			return OpenResult.Bad;
+		}
+	}
+
+	/// <summary>
+	/// Decrypts what was sealed to <paramref name="me"/> and checks that the sender named inside signed it; null otherwise. It doesn't say whether
+	/// that sender is anyone the user knows. Never throws.
+	/// </summary>
+	internal static Unsealed? Unseal(string? text, InboxIdentity me)
+	{
+		if (string.IsNullOrEmpty(text) || text.Length > MaxText || !text.StartsWith(Prefix, StringComparison.Ordinal))
+		{
+			return null;
+		}
+
+		var all = Base64Url.TryDecode(text[Prefix.Length..]);
+		if (all is null || all.Length < Head + 12 + 16 + Inner + 8)
+		{
+			return null;
 		}
 
 		try
@@ -128,38 +170,20 @@ public static class SealedPack
 				gcm.Decrypt(nonce, cipher, tag, plain, aad);
 			}
 
-			var friend = knownSenders.FirstOrDefault(s => s.PublicKey.AsSpan().SequenceEqual(plain.AsSpan(0, 32)));
-			if (friend is null)
-			{
-				return OpenResult.Unknown;
-			}
-
+			var sender = plain[..32];
 			var content = plain[Inner..];
-			if (!InboxKeys.Verify(friend.PublicKey, Signed(all[0], ephPub, me.Me.PublicKey, content), plain[32..Inner]))
+			if (!InboxKeys.Verify(sender, Signed(all[0], ephPub, me.Me.PublicKey, content), plain[32..Inner]))
 			{
-				return OpenResult.Bad;
+				return null;
 			}
 
 			// signed, so the relay can change neither: one name for each sealing, and when it was
-			var stamp = new SealStamp(Convert.ToHexStringLower(SHA256.HashData([.. friend.PublicKey, .. ephPub])), DateTimeOffset.FromUnixTimeMilliseconds(BinaryPrimitives.ReadInt64BigEndian(content)));
-			var json = Unbrotli(content[8..]);
-			if (all[0] == KindWatch)
-			{
-				var code = json is null ? null : Encoding.ASCII.GetString(json);
-				return IsWatchCode(code) ? new OpenResult(friend, null, false, code) { Stamp = stamp } : OpenResult.Bad;
-			}
-
-			var pack = json is null ? null : JsonSerializer.Deserialize<SuggestionPack>(json, SuggestionPack.Options);
-			if (pack is null || pack.Titles is null || pack.Id is not { Length: > 0 and <= MaxId } || pack.Version > SuggestionPack.CurrentVersion)
-			{
-				return OpenResult.Bad;
-			}
-
-			return new OpenResult(friend, SuggestionPack.Cleaned(pack), false) { Stamp = stamp };
+			var stamp = new SealStamp(Convert.ToHexStringLower(SHA256.HashData([.. sender, .. ephPub])), DateTimeOffset.FromUnixTimeMilliseconds(BinaryPrimitives.ReadInt64BigEndian(content)));
+			return new Unsealed(all[0], sender, stamp, Unbrotli(content[8..]));
 		}
-		catch (Exception ex) when (ex is CryptographicException or JsonException or ArgumentException or InvalidDataException or InvalidOperationException)
+		catch (Exception ex) when (ex is CryptographicException or ArgumentException or InvalidDataException or InvalidOperationException)
 		{
-			return OpenResult.Bad;
+			return null;
 		}
 	}
 
@@ -203,6 +227,9 @@ public static class SealedPack
 		return output.ToArray();
 	}
 }
+
+/// <summary>What was inside a sealed text: its kind, the key that signed it, and the content (null when it doesn't unpack).</summary>
+internal sealed record Unsealed(byte Kind, byte[] Sender, SealStamp Stamp, byte[]? Content);
 
 /// <summary>Which sealing a pack is and when it was made, both signed by the sender: how <see cref="InboxSeen"/> knows one that comes again.</summary>
 public sealed record SealStamp(string Id, DateTimeOffset At);

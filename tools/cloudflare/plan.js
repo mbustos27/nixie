@@ -1,5 +1,6 @@
 // Decides what .github/workflows/cloudflare.yml may do with one target: node plan.js <pages|worker> <name>.
-// It only reads from Cloudflare. The rule it keeps: a push updates what is already online, and only a run started by hand puts something online first.
+// It only reads from Cloudflare. The rule it keeps: a push updates the site once it is online, and only a run started by hand puts it there first.
+// The relay goes up only from a run started by hand with its own box ticked, never from a push: docs/SECURITY-REVIEW.md says what is open.
 import { appendFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
@@ -22,8 +23,11 @@ export async function isOnline(kind, name, { token, account, base = "https://api
 	throw new Error(`Cloudflare didn't say whether the ${what} ${name} exists (HTTP ${response.status}, code ${codes.join(", ") || "none"}). Check the token's permissions and the account id.`);
 }
 
-export async function plan(kind, name, { byHand, dryRun, onMain, token, account, ...rest }) {
+export async function plan(kind, name, { byHand, dryRun, relay, onMain, token, account, ...rest }) {
 	const { what } = KINDS[kind];
+	if (kind === "worker" && !(byHand && relay === true)) {
+		return { action: "none", why: `Tests only: the relay is deployed only by hand, with "Also deploy the relay" ticked.` };
+	}
 	const wanted = !byHand || !dryRun;
 	if (wanted && !onMain) {
 		throw new Error("Only main is deployed. Run it on main, or as a dry run.");
@@ -50,6 +54,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
 		const { action, why } = await plan(process.argv[2], process.argv[3], {
 			byHand: env.GITHUB_EVENT_NAME === "workflow_dispatch",
 			dryRun: env.DRY_RUN !== "false",
+			relay: env.RELAY === "true",
 			onMain: env.GITHUB_REF === "refs/heads/main",
 			token: env.CLOUDFLARE_API_TOKEN,
 			account: env.CLOUDFLARE_ACCOUNT_ID,
