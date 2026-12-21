@@ -1,12 +1,18 @@
-# Draft only. Nothing is deployed. database_id is filled in by the maintainer when the D1 database exists.
+# There is nothing to fill in: no database id, no secret, no account id (.github/workflows/cloudflare.yml reads it from the repository's
+# secrets; it never goes in this file).
 name = "nixie-friend-inbox"
-main = "src/worker.js"
+main = "src/index.js"
 compatibility_date = "2026-12-01"
 
-[triggers]
-crons = ["17 3 * * *"]
+# No logs of requests, boxes or keys.
+[observability]
+enabled = false
 
-[[d1_databases]]
-binding = "DB"
-database_name = "nixie-friend-inbox"
-database_id = "REPLACE_WHEN_CREATED"
+# One box per key hash. SQLite-backed: the only kind the free plan has.
+[[durable_objects.bindings]]
+name = "BOX"
+class_name = "InboxBox"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["InboxBox"]

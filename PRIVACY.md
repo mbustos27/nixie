@@ -1,20 +1,20 @@
 # Nixie's privacy policy
 
-*Last updated for Nixie 1.10 (December 2026).*
+*Last updated for Nixie 1.20 (December 2026).*
 
-Nixie is a free, open-source (GPL-3.0) Windows app for watching films and shows from a Jellyfin server. It has no account of its own, no
+Nixie is a free, open-source (GPL-3.0) Windows app for watching films and shows from a Jellyfin or Silo server. It has no account of its own, no
 analytics, no telemetry and no crash reporting. **Nixie collects nothing about you.** What it keeps, it keeps on your PC,
-in Nixie's data folder (`%LOCALAPPDATA%\Nixie`), and on the Jellyfin server you use.
+in Nixie's data folder (`%LOCALAPPDATA%\Nixie`), and on the server you use.
 
 ## What leaves your PC, and where it goes
 
-- **The Jellyfin server you use.** Nixie signs in to the server you choose and plays from it, like any Jellyfin app. The
+- **The Jellyfin or Silo server you use.** Nixie signs in to the server you choose and plays from it. The
   server belongs to whoever runs it; Nixie sends nothing about it anywhere else.
 - **GitHub, for updates** (on by default; **Settings → Updates → Check for updates** turns it off). Nixie asks GitHub for
   the latest Nixie release when it opens, every 4 hours while it stays open, and when you come back to it after an hour or
   more. When there is a newer one, an installed copy downloads its installer and checksum from GitHub (github.com hands the
   download to GitHub's file host, `release-assets.githubusercontent.com`) in the background; a portable copy only opens
-  the release page. Nothing else is sent to GitHub.
+  the release page. Nothing else is sent to GitHub for updates.
 - **YouTube, for trailers**, when you play one.
 - **TMDb, for trailers the server doesn't list** (on by default; **Settings → Playback → Look up trailers on TMDb** turns
   it off). Only when you press Trailer on a film or show that the server gives no trailer for, Nixie asks TMDb
@@ -34,6 +34,32 @@ in Nixie's data folder (`%LOCALAPPDATA%\Nixie`), and on the Jellyfin server you 
   on this PC, encrypted for your Windows account), reads and approves or declines the requests on it, and reads the
   details of a requested film or show. Its posters come through your Jellyseerr's own image proxy, which fetches them
   from TMDb for you; Nixie doesn't ask TMDb for them.
+
+- **TVmaze, AniList and MDBList** (1.19; each off until you turn it on, in **Settings → Look up lists online**), at most
+  once a day while on. None is told which server you use or what is in your library; matching is done on your PC, and the
+  lists are kept in memory only.
+  - **Airing this week (TVmaze)** asks `api.tvmaze.com` for the same schedule everyone gets.
+  - **Trending anime (AniList)** asks `graphql.anilist.co` for trending anime, and `raw.githubusercontent.com` for a public
+    file that matches anime ids.
+  - **Your MDBList list** asks `api.mdblist.com` for the list you name, with your own MDBList key. MDBList takes the key in
+    the request's address, so MDBList can tell the request is yours. Nixie stores the key encrypted for your Windows account
+    and masks it in its logs; **Remove** forgets it.
+- **Friends** (1.19). Nixie sends nothing: a friend code or a suggestion is text that you copy and give to your friend
+  yourself. A friend code holds the name you chose and a public key. A suggestion holds the titles you picked, their public
+  ids and your note. Friends, suggestions and your key are kept on this PC, the key encrypted for your Windows account.
+- **Watch together** (1.19, beta), only when you start or join a party. While it runs, your friend's PC gets the name on
+  your Friends page, the position, whether the video is paused, the speed and the title's public id.
+  - **Through the Jellyfin server's SyncPlay,** these go through that server, under your account name there.
+  - **With an invite and an address you type,** the two PCs talk directly, so each sees the other's IP address. This link is
+    signed but not encrypted: someone on the network path could read what is sent.
+  - **Open a router port for Watch together** (off by default) asks only your own router.
+- **Direct link** (1.20; off until you turn it on, in **Settings → Other devices**). To find out how your friend can reach
+  this PC, Nixie asks public STUN servers what address they see. They are Google's (`stun.l.google.com`) and Cloudflare's
+  (`stun.cloudflare.com`) unless you edit the list. Nixie asks when you make or answer a direct invite, every 15 seconds
+  while an invite waits, and when you press **Test my connection**. They see your IP address and port, and are sent nothing
+  about you, the server or what you watch.
+  - **The codes you exchange** list this PC's network addresses, home network and VPN included, so give them only to your friend.
+  - **The link itself** goes straight between the two PCs and is encrypted. While the switch is off, nothing is contacted.
 
 Every service you reach sees your PC's IP address. That can't be avoided, and services keep it in their logs by their own
 rules.
@@ -77,7 +103,9 @@ Settings' "What is sent" card for each source says the same. Nixie never shows a
 
 Turn the source off in **Settings → Look up lists online**. Nixie stops asking it at once and stops showing its rows;
 turning Trakt or TMDb trending off also deletes the lists Nixie saved from it. **Remove** next to the TMDb token forgets
-your token. The other switches above (updates, intros, trailers from TMDb) work the same way. Nixie talks to your Jellyseerr only while you
+your token, and **Remove** next to the MDBList key forgets that key. The other switches above (updates, intros, trailers
+from TMDb, the router port and Direct link) work the same way; turning Direct link off leaves a link that is already
+connected, which ends when you leave the party. Nixie talks to your Jellyseerr only while you
 use its page.
 
 ## How to delete what is kept
@@ -87,7 +115,7 @@ use its page.
 - To remove everything Nixie keeps on your PC at once (saved lists, settings, saved sign-ins, the TV journal), close
   Nixie and delete the folder `%LOCALAPPDATA%\Nixie`. Uninstalling Nixie (Settings → Apps in Windows) removes the
   program but leaves that folder, so delete it as well.
-- What the Jellyfin server keeps (watch history, favourites, ratings you choose to send) is on that server, and its owner
+- What the server keeps (watch history, favorites, ratings you choose to send) is on that server, and its owner
   can remove it.
 
 ## Questions

@@ -77,6 +77,29 @@ public sealed class PortOpeningHardeningTests
 	}
 
 	[Fact]
+	public async Task AClose_WhileTheRouterIsStillBeingAsked_ClosesThatPortOnceItIsOpen()
+	{
+		var rec = new Recording();
+		var asked = new TaskCompletionSource();
+		var answer = new TaskCompletionSource<bool>();
+		rec.Behave = what => { if (what == "open") { asked.TrySetResult(); return answer.Task; } return Task.FromResult(true); };
+		var note = Note();
+		using var opening = new PortOpening(rec, note, () => true);
+		var open = opening.OpenAsync(47820);
+		await asked.Task;
+		opening.CloseInBackground(); // the friend is in before the router answers
+		answer.SetResult(true);
+		await open;
+		for (var i = 0; i < 100 && opening.OpenPort is not null; i++)
+		{
+			await Task.Delay(50);
+		}
+
+		Assert.Null(opening.OpenPort);
+		Assert.Contains("close", rec.Calls);
+	}
+
+	[Fact]
 	public async Task ACloseThatThrows_EscapesNothing_KeepsTheNote_AndALaterCloseTriesAgain()
 	{
 		var rec = new Recording();

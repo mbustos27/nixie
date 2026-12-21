@@ -180,9 +180,18 @@ public static class LinkWire
 		}
 	}
 
-	/// <summary>A property that is a JSON string (never a number, null, object or array), or null.</summary>
-	public static string? Str(JsonElement body, string name) =>
-		body.ValueKind == JsonValueKind.Object && body.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+	/// <summary>A property that is a JSON string (never a number, null, object or array) and whole text (never half a surrogate pair), or null.</summary>
+	public static string? Str(JsonElement body, string name)
+	{
+		try
+		{
+			return body.ValueKind == JsonValueKind.Object && body.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+		}
+		catch (InvalidOperationException)
+		{
+			return null;
+		}
+	}
 
 	/// <summary>A property that is a whole number that fits a long.</summary>
 	public static bool TryLong(JsonElement body, string name, out long value)
@@ -442,6 +451,9 @@ public sealed class DirectLinkHost : Punch.IHostLink
 	/// <summary>Strangers being talked to at once; more are shut at the door.</summary>
 	public const int MaxAtOnce = 8;
 
+	/// <summary>Of those, from one address: one stranger can't hold every place and keep the friend out.</summary>
+	public const int MaxPerAddress = 4;
+
 	/// <summary>A stranger has this long to say a good hello (a friend needs one round trip). A test shortens it.</summary>
 	internal static TimeSpan AdmitWithin { get; set; } = TimeSpan.FromSeconds(5);
 
@@ -453,6 +465,7 @@ public sealed class DirectLinkHost : Punch.IHostLink
 	private LinkChannel? _channel;
 	private int _used;
 	private int _atOnce;
+	private readonly Dictionary<IPAddress, int> _perAddress = [];
 
 	/// <param name="bind">Where to listen: loopback in tests; the app binds the address the host typed when it is one of this PC's, else every address.</param>
 	public DirectLinkHost(WatchInvite invite, string hostName, IPAddress? bind = null, TimeProvider? time = null)
@@ -498,14 +511,13 @@ public sealed class DirectLinkHost : Punch.IHostLink
 			while (!cancel.IsCancellationRequested && !admitted.Task.IsCompleted)
 			{
 				var client = await _listener.AcceptTcpClientAsync(cancel).ConfigureAwait(false);
-				if (Interlocked.Increment(ref _atOnce) > MaxAtOnce)
+				if (Enter(client) is not { } from)
 				{
-					Interlocked.Decrement(ref _atOnce);
 					client.Dispose();
 					continue;
 				}
 
-				_ = Task.Run(() => Deal(client, admitted, cancel), CancellationToken.None);
+				_ = Task.Run(() => Deal(client, from, admitted, cancel), CancellationToken.None);
 			}
 		}
 		catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or SocketException or InvalidOperationException)
@@ -514,8 +526,47 @@ public sealed class DirectLinkHost : Punch.IHostLink
 		}
 	}
 
+	/// <summary>Takes a place for a connection: the address it counts against, or null when the places (all, or that address's) are taken or it is gone already.</summary>
+	private IPAddress? Enter(TcpClient client)
+	{
+		IPAddress from;
+		try
+		{
+			from = ((IPEndPoint)client.Client.RemoteEndPoint!).Address;
+		}
+		catch (Exception ex) when (ex is SocketException or ObjectDisposedException or NullReferenceException)
+		{
+			return null;
+		}
+
+		lock (_perAddress)
+		{
+			var held = _perAddress.GetValueOrDefault(from);
+			if (_atOnce >= MaxAtOnce || held >= MaxPerAddress)
+			{
+				return null;
+			}
+
+			_atOnce++;
+			_perAddress[from] = held + 1;
+			return from;
+		}
+	}
+
+	private void Leave(IPAddress from)
+	{
+		lock (_perAddress)
+		{
+			_atOnce--;
+			if (--_perAddress[from] == 0)
+			{
+				_perAddress.Remove(from);
+			}
+		}
+	}
+
 	/// <summary>One stranger on its own task: whatever it sends, nothing it does reaches the accept loop.</summary>
-	private async Task Deal(TcpClient client, TaskCompletionSource<bool> admitted, CancellationToken cancel)
+	private async Task Deal(TcpClient client, IPAddress from, TaskCompletionSource<bool> admitted, CancellationToken cancel)
 	{
 		LinkChannel? channel = null;
 		var kept = false;
@@ -530,7 +581,7 @@ public sealed class DirectLinkHost : Punch.IHostLink
 		}
 		finally
 		{
-			Interlocked.Decrement(ref _atOnce);
+			Leave(from);
 			if (!kept)
 			{
 				if (channel is not null)

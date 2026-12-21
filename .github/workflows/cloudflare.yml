@@ -1,0 +1,114 @@
+# Tests the site (site/) and the friend inbox relay (tools/friend-inbox/), then deploys them to Cloudflare.
+# One-time setup: site/README.md, "Put it online". What a run may do is decided in tools/cloudflare/plan.js:
+# a push only updates what is already online; the first deploy is a run started by hand with "Dry run" off.
+name: Cloudflare
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: What to deploy
+        type: choice
+        options: [site and relay, site, relay]
+        default: site and relay
+      dry_run:
+        description: Dry run (test and check the token, change nothing)
+        type: boolean
+        default: true
+  push:
+    branches: [main]
+    paths:
+      - site/**
+      - tools/friend-inbox/**
+      - tools/cloudflare/**
+      - .github/workflows/cloudflare.yml
+      - "!**/README.md"
+
+permissions:
+  contents: read
+
+env:
+  WRANGLER_SEND_METRICS: "false"
+  WRANGLER_HIDE_BANNER: "true"
+
+jobs:
+  site:
+    if: github.event_name == 'push' || inputs.target != 'relay'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: cloudflare-site
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Test the site
+        run: npm test
+        working-directory: site
+      - name: Install wrangler and test the plan
+        run: npm ci && npm test
+        working-directory: tools/cloudflare
+      - name: Decide what to do
+        id: plan
+        run: node tools/cloudflare/plan.js pages nixie-app
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Create the Pages project
+        if: steps.plan.outputs.action == 'create'
+        run: ../tools/cloudflare/node_modules/.bin/wrangler pages project create nixie-app --production-branch main
+        working-directory: site
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Deploy the site
+        if: steps.plan.outputs.action == 'create' || steps.plan.outputs.action == 'update'
+        run: ../tools/cloudflare/node_modules/.bin/wrangler pages deploy --branch main
+        working-directory: site
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+  relay:
+    if: github.event_name == 'push' || inputs.target != 'site'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: cloudflare-relay
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Test the relay, on Node and in Cloudflare's runtime
+        run: npm ci && npm test && npm run test:runtime
+        working-directory: tools/friend-inbox
+      - name: Install wrangler and test the plan
+        run: npm ci && npm test
+        working-directory: tools/cloudflare
+      - name: Build the Worker without uploading it
+        run: ../cloudflare/node_modules/.bin/wrangler deploy --dry-run
+        working-directory: tools/friend-inbox
+      - name: Decide what to do
+        id: plan
+        run: node tools/cloudflare/plan.js worker nixie-friend-inbox
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      # The Durable Object migration in wrangler.toml goes up with the Worker: there is no separate step and no database to make.
+      - name: Deploy the relay
+        if: steps.plan.outputs.action == 'create' || steps.plan.outputs.action == 'update'
+        run: ../cloudflare/node_modules/.bin/wrangler deploy
+        working-directory: tools/friend-inbox
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
