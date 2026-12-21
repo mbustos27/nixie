@@ -180,7 +180,7 @@ public sealed class SyncPlayRunnerTests
 		SyncPlayReady? sent = null;
 		using var runner = new SyncPlayRunner(rec, () => Task.FromResult(Now), r => { sent = r; return Task.CompletedTask; }, (d, _) => { waits.Add(d); return Task.CompletedTask; });
 		await runner.HandleAsync(new(SyncPlayKind.Unpause, Now.AddMilliseconds(800), TimeSpan.FromSeconds(60).Ticks, Now));
-		Assert.Equal(["seek 60", "play"], rec.Log);
+		Assert.Equal(["pause", "seek 60", "play"], rec.Log);
 		Assert.Equal([TimeSpan.FromMilliseconds(800)], waits);
 		Assert.Equal(new SyncPlayReady(true, TimeSpan.FromSeconds(60)), sent);
 	}

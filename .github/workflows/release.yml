@@ -1,0 +1,192 @@
+# Builds a desktop release on a GitHub Windows runner with tools\release\build-release.ps1 (docs\RELEASE.md, section 3b).
+# libmpv and its sources come from an earlier release's own files, checked against their .sha256 and BUILD-MANIFEST.txt.
+# Nothing is published unless a run started by hand has "publish" ticked, and then only after the package passed its checks.
+name: Release build
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the GitHub release once the package is built and checked
+        type: boolean
+        default: false
+  push:
+    branches: ["claude/**"]
+    paths:
+      - tools/release/**
+      - .github/workflows/release.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  LIBMPV_FROM: "1.20.0"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+
+jobs:
+  keys:
+    # only whether each key is there, never its value: a release needs both (build-release.ps1's -Require switches)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Are the build's keys set?
+        env:
+          TMDB: ${{ secrets.NIXIE_TMDB_TOKEN != '' }}
+          TRAKT: ${{ secrets.NIXIE_TRAKT_CLIENT_ID != '' }}
+          PUBLISH: ${{ inputs.publish || false }}
+        run: |
+          echo "NIXIE_TMDB_TOKEN set: $TMDB, NIXIE_TRAKT_CLIENT_ID set: $TRAKT"
+          if [ "$PUBLISH" = true ] && { [ "$TMDB" != true ] || [ "$TRAKT" != true ]; }; then
+            echo "::error::A release needs both keys as repository secrets"; exit 1
+          fi
+
+  package:
+    needs: keys
+    runs-on: windows-latest
+    timeout-minutes: 180
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The version
+        id: version
+        shell: pwsh
+        run: |
+          $v = [regex]::Match((Get-Content -Raw ui\FluentFin\FluentFin.csproj), "== '' `">([\d.]+)</Version>").Groups[1].Value
+          if (-not $v) { throw 'no version' }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          "NIXIE_VERSION=$v" >> $env:GITHUB_ENV
+      - name: libmpv and its sources, from an earlier release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = $env:LIBMPV_FROM; $dir = "$env:RUNNER_TEMP\last"
+          New-Item -ItemType Directory $dir | Out-Null
+          gh release download "v$v" -R $env:GITHUB_REPOSITORY -p "Nixie-$v-win-x64.zip" -p "Nixie-$v-win-x64.zip.sha256" -p "Nixie-$v-sources.zip" -D $dir
+          if ($LASTEXITCODE) { throw 'the earlier release could not be downloaded' }
+          $want = ((Get-Content "$dir\Nixie-$v-win-x64.zip.sha256") -split ' ')[0]
+          if ((Get-FileHash "$dir\Nixie-$v-win-x64.zip").Hash -ne $want) { throw 'the release zip does not match its .sha256' }
+          tar.exe -xf "$dir\Nixie-$v-win-x64.zip" -C $dir "Nixie-$v-win-x64/app/libmpv"
+          tar.exe -xf "$dir\Nixie-$v-sources.zip" -C $dir "Nixie-$v-sources/libmpv"
+          if ($LASTEXITCODE) { throw 'unpacking failed' }
+          $src = "$dir\Nixie-$v-sources\libmpv"
+          Rename-Item "$src\SOURCES-libmpv.txt" SOURCES.txt
+          Remove-Item "$src\BUILD-MANIFEST.txt", "$dir\*.zip"
+          "LIBMPV_DIR=$dir\Nixie-$v-win-x64\app\libmpv" >> $env:GITHUB_ENV
+          "LIBMPV_SOURCES=$src" >> $env:GITHUB_ENV
+      - name: gcc 16.2.0 for the bootloader (MSYS2)
+        shell: pwsh
+        run: |
+          $u = 'https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64'
+          & C:\msys64\usr\bin\pacman.exe -Sy --noconfirm --needed mingw-w64-ucrt-x86_64-gcc
+          if ((& C:\msys64\ucrt64\bin\gcc.exe --version | Select-Object -First 1) -notmatch '16\.2\.0') {
+            & C:\msys64\usr\bin\pacman.exe -U --noconfirm "$u-gcc-16.2.0-7-any.pkg.tar.zst" "$u-gcc-libs-16.2.0-7-any.pkg.tar.zst"
+          }
+          & C:\msys64\ucrt64\bin\gcc.exe --version | Select-Object -First 1
+      - name: mpv and the test Python
+        shell: pwsh
+        run: |
+          winget install --id mpv-player.mpv-CI.MSVC -e --accept-source-agreements --accept-package-agreements --disable-interactivity
+          $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+          (Get-Command mpv.exe).Source
+          "FLUENTFIN_MPV_TEST_PYTHON=$(& py -3 -c 'import sys; print(sys.executable)')" >> $env:GITHUB_ENV
+      - name: Build the release
+        shell: powershell
+        env:
+          NIXIE_TMDB_TOKEN: ${{ secrets.NIXIE_TMDB_TOKEN }}
+          NIXIE_TRAKT_CLIENT_ID: ${{ secrets.NIXIE_TRAKT_CLIENT_ID }}
+          PUBLISH: ${{ inputs.publish || false }}
+        run: |
+          # the runner's own TEMP is a short 8.3 name (RUNNER~1), which the release tools' tests compare with the long one
+          $env:TEMP = $env:TMP = (New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\tmp").FullName
+          $need = @{}
+          if ($env:PUBLISH -eq 'true') { $need = @{ RequireProductionTraktId = $true; RequireAppTmdbToken = $true } }
+          .\tools\release\build-release.ps1 -LibmpvDir $env:LIBMPV_DIR -LibmpvSources $env:LIBMPV_SOURCES @need
+      - name: Test results, when it stopped
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: |
+            dist/.work/test-results
+            dist/.work/*.log
+          include-hidden-files: true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          compression-level: 0
+          path: |
+            dist/Nixie-*.msi
+            dist/Nixie-*.zip
+            dist/Nixie-*.sha256
+            dist/Nixie-*-sources.txt
+            dist/Seaglass-*
+
+  verify:
+    # the package as a user gets it, off-screen against the fake server; the basics gate needs the build PC (its time, its display)
+    needs: package
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: ${{ runner.temp }}/release
+      - name: Check the package
+        shell: powershell
+        run: |
+          $env:TEMP = $env:TMP = (New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\tmp").FullName
+          py -3 -m venv "$env:RUNNER_TEMP\venv"
+          $py = "$env:RUNNER_TEMP\venv\Scripts\python.exe"
+          & $py -m pip install --quiet -e "backend[all]"
+          .\tools\release\verify-package.ps1 -Zip "$env:RUNNER_TEMP\release\Nixie-${{ needs.package.outputs.version }}-win-x64.zip" -Out "$env:RUNNER_TEMP\verify" -HarnessPython $py -NoGate
+          exit $LASTEXITCODE
+      - name: Pictures and logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: verify
+          path: |
+            ${{ runner.temp }}/verify/**/*.png
+            ${{ runner.temp }}/verify/**/*.json
+            ${{ runner.temp }}/verify/**/*.log
+            ${{ runner.temp }}/verify/**/Logs/*.txt
+
+  publish:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    needs: [package, verify]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.package.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: release
+      - name: Publish
+        run: |
+          set -euo pipefail
+          (cd release && sha256sum -c Nixie-"$VERSION"-win-x64.msi.sha256 Nixie-"$VERSION"-win-x64.zip.sha256 Seaglass-"$VERSION"-win-x64.msi.sha256)
+          awk -v h="## $VERSION" 'index($0, h) == 1 {on=1; next} on && /^## / {exit} on' CHANGELOG.md > notes.md
+          test -s notes.md
+          { echo; echo "SHA-256: Nixie-$VERSION-win-x64.msi $(cut -d' ' -f1 "release/Nixie-$VERSION-win-x64.msi.sha256"), Nixie-$VERSION-win-x64.zip $(cut -d' ' -f1 "release/Nixie-$VERSION-win-x64.zip.sha256"). Windows 10 or 11 x64. No code signing, so SmartScreen says \"Unknown publisher\"."; } >> notes.md
+          # a draft first: the updater only sees the release once every file is up
+          gh release create "v$VERSION" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Nixie $VERSION" --notes-file notes.md --draft release/*
+          gh release edit "v$VERSION" -R "$GITHUB_REPOSITORY" --draft=false --latest

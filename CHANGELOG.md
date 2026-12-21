@@ -2,24 +2,12 @@
 
 ## Unreleased
 
-Merged to `main` since 1.20.0, newest first. Except for the 1.20.1 and Watch together fixes just below, these are engines with no
-screens yet, a server draft and a site: nothing in the app calls them.
+Merged to `main` since 1.20.0, newest first: engines with no screens yet, a server draft and a site. Their code is in
+1.20.1's files, but nothing in the app calls it.
 
-- **Watch together asks before joining somebody you haven't added (2026-12-21, 2:14 PM PT).** Joining connects this PC to the
-  address in the invite, so for an invite that no added friend signed Nixie now says so and waits for "Join anyway". Somebody
-  on the network between you can no longer change the names shown. A friend still on 1.20.0 shows as "A friend".
 - **Friend inbox, limits against a flood (2026-12-21, 2:14 PM PT).** One sender can put 40 suggestions a day in one inbox, one
   network address 60, and a copied request is refused. A suggestion this PC couldn't save waits on the relay instead of
   being lost. Friend links have a short key fingerprint to compare. [What is still open](docs/SECURITY-REVIEW.md).
-- **Fixes for 1.20.1, from a review of 1.16 to 1.20 (2026-12-21, 2:07 PM PT).** A direct Watch together link now keeps both
-  players in step (it never did), and a friend's or group's commands reach the player safely. Silo posters show in
-  Collections' title rows and in Home's Suggested and extras rows. Suggested titles are no longer cut at 32 characters.
-  Not run on Windows yet; what is still open is at the top of [the roadmap](docs/ROADMAP.md).
-- **Watch together, three security fixes (2026-12-21, 1:53 PM PT).** A made-up direct invite can no longer keep your PC
-  sending for longer than an invite lasts (10 minutes). One stranger can no longer hold every place at your port and keep
-  your friend out. The router port now closes even when your friend joined before the router had answered. Settings also
-  says that your answer to an invite lists this PC's network addresses, not only the invite.
-  [What was checked, and what is open](docs/SECURITY-REVIEW.md).
 - **Friend inbox, security fixes (2026-12-21, 1:53 PM PT).** The relay can't see who sent a stored suggestion, bring an old
   one back, or change a request. A friend's full inbox no longer holds up what you send to others.
 - **Nixie has a site: [nixie-app.pages.dev](https://nixie-app.pages.dev) (2026-12-21, 1:49 PM PT).** A workflow tests the site and
@@ -59,6 +47,44 @@ screens yet, a server draft and a site: nothing in the app calls them.
 **Verified:** new Core tests, on Linux: 18 for the profile settings, 29 for the subtitle tools, 23 for the speed check, 60 for the Silo extras, 22 for
 the friend inbox; the relay's 10 tests pass against an in-memory stand-in for its database. **Not checked:** the full Core
 and UI suites on Windows, any real server, and a real Cloudflare Worker.
+
+## 1.20.1 - 2026-12-21
+
+A fix release: Watch together keeps both players in step, Silo posters show where they were blank, and the mini player
+leaves nothing behind.
+
+- **A direct Watch together link keeps both players in step.** It never did in 1.20.0: the title was read before any video had
+  loaded, so the two sides never matched. The guest now follows the host's speed too, a host who closes the player no longer
+  holds the guest, and an answered invite isn't dropped while it connects.
+- **In a Jellyfin SyncPlay group, your own pause, play and seek reach the group.** With the mpv player only the group's
+  commands ran; yours moved this PC alone. A held seek key sends its last place, not every step, and whoever presses Play
+  now waits for the group's start time instead of running ahead.
+- **A friend's or a group's command runs on the player's own thread.** It came in on a background one, which Windows refuses.
+- **Silo posters are back** in Collections' title rows, Tonight's pick, and Home's Suggested and extras rows. **Play** works
+  again after you leave a Jellyfin server while in a SyncPlay group.
+- **Leaving the mini player leaves nothing over the video.** The Playback stats panel and an empty time box stayed on screen.
+- **Friends.** Suggested titles are no longer cut at 32 characters, a dismissed suggestion can come back when it is sent
+  again, a locked `social.json` is no longer overwritten, and cards made from the library index have **Suggest to a friend**.
+- **Home and chapters.** The TVmaze row no longer leaves most shows out; Suggested and extras rows follow watched and
+  favorite changes; the last episode's chapters no longer stay for the next one.
+- **Watch together asks before joining somebody you haven't added.** Joining connects this PC to the address in the invite, so
+  an invite no added friend signed waits for "Join anyway". Names can't be changed on the way; a friend still on
+  1.20.0 shows as "A friend".
+- **Three more security fixes.** A made-up direct invite can no longer keep this PC sending for longer than an invite lasts (10
+  minutes), one stranger can no longer hold every place at your port, and the router port closes even when your friend
+  joined before the router had answered. [What was checked](docs/SECURITY-REVIEW.md).
+
+**Verified:** built and tested on GitHub's Windows runner, not on the build PC. Core tests 9,775 passed and UI tests 2,655 passed;
+the backend's bridge tests pass; the package checks pass on these files, off-screen against a test server: sign in, relaunch, play, stop,
+close, the launcher and the update switch.
+
+**Not checked:** the basics gate (menus, rows, player controls in the themes), so the mini player and SyncPlay fixes were never
+seen on a screen; the upgrade test over an installed copy; a Defender scan; dark and light in the four themes; a real Silo or
+Jellyfin server; Watch together or SyncPlay between two people.
+
+**Known, not fixed:** the first Esc in the mini player near an episode's end cancels a countdown you can't see; the player doesn't say
+why a party ended; a refusal from TVmaze, AniList or MDBList isn't shown; library, search and Continue watching cards on Jellyfin have
+no **Suggest to a friend**. The full list is in `docs/ROADMAP.md`. Nixie for TV has no matching release yet.
 
 ## 1.20.0 - 2026-12-20
 

@@ -56,7 +56,9 @@ public sealed class SyncPlayDriver(ClockOffset clock)
 			SyncPlayKind.Pause => new SyncPlayPlan([new PlayerStep(PlayerStepKind.Pause, delay), new PlayerStep(PlayerStepKind.SeekTo, TimeSpan.Zero, position)], new SyncPlayReady(false, position)),
 			// a seek is a pause on the new position; the server waits for everyone's Ready before it unpauses
 			SyncPlayKind.Seek => new SyncPlayPlan([new PlayerStep(PlayerStepKind.Pause, TimeSpan.Zero), new PlayerStep(PlayerStepKind.SeekTo, TimeSpan.Zero, position)], new SyncPlayReady(false, position)),
-			// play at the stamped time; when late, from where the group is by now
+			// play at the stamped time; when late, from where the group is by now. 1.20.1: held until then: whoever pressed Play is
+			// already playing, and ran ahead of the group by the wait
+			SyncPlayKind.Unpause when delay > TimeSpan.Zero => new SyncPlayPlan([new PlayerStep(PlayerStepKind.Pause, TimeSpan.Zero), new PlayerStep(PlayerStepKind.SeekTo, TimeSpan.Zero, position), new PlayerStep(PlayerStepKind.Play, delay)], new SyncPlayReady(true, position)),
 			SyncPlayKind.Unpause => new SyncPlayPlan([new PlayerStep(PlayerStepKind.SeekTo, TimeSpan.Zero, position + late), new PlayerStep(PlayerStepKind.Play, delay)], new SyncPlayReady(true, position + late)),
 			_ => null,
 		};

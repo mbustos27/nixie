@@ -84,6 +84,9 @@ if ($mi_in) {
     $mi_back = Mi118-Rect
     Check "118 $miTheme | Esc puts the window back at the exact rectangle" ($mi_out -and [math]::Abs($mi_back.W - $miBefore.W) -le 1 -and [math]::Abs($mi_back.H - $miBefore.H) -le 1 -and [math]::Abs($mi_back.X - $miBefore.X) -le 1) "before $($miBefore | ConvertTo-Json -Compress) after $($mi_back | ConvertTo-Json -Compress)"
     Check "118 $miTheme | not on top any more, the full bars are back" (-not (Mi118-Top) -and (Find-Ui -Id 'SeekBar') -and (Find-Ui -Id 'MiniButton'))
+    # 1.20.1: never opened, so never there (1.18 to 1.20.0 left it, and an empty time box, over the video)
+    Check "118 $miTheme | after the mini player no Playback stats panel stands over the video" (-not (Find-Ui -Name 'Close playback stats'))
+    Shot "118-after-mini-$miTheme"
 }
 
 # ---- mouse first: the button, then Back to full ---------------------------------------------------------------------------

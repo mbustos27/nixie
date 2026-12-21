@@ -1,0 +1,82 @@
+# Builds the WinUI app and runs both UI test suites on a GitHub Windows runner. It opens no window a person sees and uses
+# no server: libmpv comes from the last published release's zip, checked against its .sha256 and BUILD-MANIFEST.txt.
+name: Windows build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths:
+      - ui/**
+      - .github/workflows/windows.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  LIBMPV_FROM: "1.20.0"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: .NET and Python versions
+        shell: pwsh
+        run: |
+          dotnet --list-sdks
+          py -0p
+          if (-not (dotnet --list-sdks | Select-String '^10\.')) { throw 'this runner has no .NET 10 SDK' }
+      - name: libmpv from the last release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $name = "Nixie-$env:LIBMPV_FROM-win-x64.zip"
+          $dir = "$env:RUNNER_TEMP\last"; New-Item -ItemType Directory $dir | Out-Null
+          gh release download "v$env:LIBMPV_FROM" -R $env:GITHUB_REPOSITORY -p $name -p "$name.sha256" -D $dir
+          if ($LASTEXITCODE) { throw 'no release zip' }
+          $want = ((Get-Content "$dir\$name.sha256") -split ' ')[0]
+          if ((Get-FileHash "$dir\$name").Hash -ne $want) { throw 'the release zip does not match its .sha256' }
+          Expand-Archive "$dir\$name" "$dir\x"
+          "LIBMPV_DIR=$dir\x\Nixie-$env:LIBMPV_FROM-win-x64\app\libmpv" >> $env:GITHUB_ENV
+      - name: Build the app
+        shell: pwsh
+        run: dotnet build ui\FluentFin.sln -c Debug -p:Platform=x64 "-p:LibmpvDir=$env:LIBMPV_DIR" -v:minimal -nologo
+      - name: Core tests
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: dotnet test ui\FluentFin.Core.Tests -v:q -nologo --results-directory results --logger "trx;LogFileName=core.trx" --filter "Category!=LiveOutside&Category!=LiveIndex&Category!=LiveTrending"
+      - name: UI tests
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $env:FLUENTFIN_MPV_TEST_PYTHON = (& py -3 -c "import sys; print(sys.executable)")
+          $env:FLUENTFIN_MPV_REQUIRE_LIBMPV = '1'
+          dotnet test ui\FluentFin.Tests -p:Platform=x64 "-p:LibmpvDir=$env:LIBMPV_DIR" -v:q -nologo --results-directory results --logger "trx;LogFileName=ui.trx"
+      - name: Counts and failures
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          foreach ($f in Get-ChildItem results\*.trx) {
+            $x = [xml](Get-Content $f -Raw)
+            $c = $x.TestRun.ResultSummary.Counters
+            "$($f.Name): total $($c.total) passed $($c.passed) failed $($c.failed) not run $($c.notExecuted)"
+            $x.TestRun.Results.UnitTestResult | Where-Object outcome -eq 'Failed' | ForEach-Object {
+              "FAILED $($_.testName)"; "   $(("$($_.Output.ErrorInfo.Message)" -split "`n" | Select-Object -First 4) -join ' | ')"
+            }
+          }
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: test-results
+          path: results

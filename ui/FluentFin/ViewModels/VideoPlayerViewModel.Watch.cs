@@ -16,6 +16,7 @@ namespace FluentFin.ViewModels;
 public partial class VideoPlayerViewModel
 {
 	private SyncPlayRunner? _syncRunner;
+	private SyncPlaySender? _syncSender;
 	private PlayQueueUpdate? _syncQueue;
 	private bool _syncReadyPending;
 	private MpvWatchPlayer? _watchPlayer;
@@ -94,6 +95,9 @@ public partial class VideoPlayerViewModel
 		{
 			_syncRunner = new SyncPlayRunner(_watchPlayer, JellyfinClient.SyncTime, ready => SendSyncPlayReady(ready.IsPlaying, ready.Position));
 			_syncRunner.Stopped += () => _ = LeaveBecauseTheGroupStopped();
+			// 1.20.1: the user's own pause, play and moves go to the group (the client sends none once the group is left)
+			_syncSender = new SyncPlaySender(controls, paused => paused ? JellyfinClient.SignalPauseForSyncPlay() : JellyfinClient.SignalUnpauseForSyncPlay(),
+				JellyfinClient.SignalSeekForSyncPlay, ex => logger.LogWarning("SyncPlay: the group wasn't told: {Message}", ex.Message));
 		}
 
 		if (WatchSessionOf() is { } session)
@@ -132,6 +136,8 @@ public partial class VideoPlayerViewModel
 		_watchTitle = null;
 		_pingLoop?.Cancel();
 		_pingLoop = null;
+		_syncSender?.Dispose();
+		_syncSender = null;
 		_syncRunner?.Dispose();
 		_syncRunner = null;
 		_syncReadyPending = false;
