@@ -144,7 +144,7 @@ public sealed class OutsidePrivacyTests
 		var index = new LibraryIndex(client.Object, homeCache, Path.Combine(folder, "LibraryIndex"), messages, new CoreListLogger<LibraryIndex>(), TimeProvider.System);
 		var store2 = new SmartCollectionStore(client.Object, homeCache, Path.Combine(folder, "SmartCollections"), new CoreListLogger<SmartCollectionStore>());
 		// 1.7 trending: Trakt (this build's Client ID) and TMDb trending (the user's token), as the app wires them for the pages
-		var token = new TmdbToken(store);
+		var token = TestTokens.For(store);
 		Assert.Null(token.Save(TrendingFake.Token));
 		var trending = new TrendingCollections(new TrendingSources(hub, token, TrendingFake.ClientId, clock.Func), index, homeCache);
 		TrendingServices.Collections = trending;

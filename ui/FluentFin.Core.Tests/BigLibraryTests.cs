@@ -91,7 +91,7 @@ public sealed class BigLibraryTests : IAsyncLifetime
 		_homeCache.Dispose();
 		if (Directory.Exists(_folder))
 		{
-			Directory.Delete(_folder, recursive: true);
+			TestFolder.Delete(_folder); // a save may still be writing behind a test that ended
 		}
 
 		return Task.CompletedTask;
@@ -344,8 +344,10 @@ public sealed class BigLibraryTests : IAsyncLifetime
 	[Fact]
 	public async Task BackToACard_WaitsAtMostPlaceWait_ThenItsPageComesLate_AndSaysSo()
 	{
-		// every page after the first takes 1 s: Back's wait (300 ms here) is over before the next page is in
-		_delay = (start, _) => start == 0 ? TimeSpan.FromMilliseconds(5) : TimeSpan.FromSeconds(1);
+		// every page after the first takes 1 s: Back's wait (300 ms here) is over before the next page is in. Off Windows 2 s: a small
+		// cloud container running the other classes beside this one took 1.15 s
+		var pageTakes = TimeSpan.FromSeconds(OperatingSystem.IsWindows() ? 1 : 2);
+		_delay = (start, _) => start == 0 ? TimeSpan.FromMilliseconds(5) : pageTakes;
 		var card = IdOf(350);
 		LibraryPlaces.Remember(UserId, MoviesId, new LibraryPlace(ItemSortBy.Name, SortOrder.Ascending, [], [], [], [], card, 7_000, false, false));
 		using var ui = new UiThread();
@@ -354,7 +356,7 @@ public sealed class BigLibraryTests : IAsyncLifetime
 		var opened = Stopwatch.StartNew();
 		await ui.Run(() => back.OnNavigatedTo(Movies));
 		opened.Stop();
-		Assert.True(opened.Elapsed < TimeSpan.FromSeconds(0.9), $"Back waited {opened.Elapsed}");
+		Assert.True(opened.Elapsed < pageTakes * 0.9, $"Back waited {opened.Elapsed}");
 		Assert.Equal((false, -1), await ui.Invoke(() => (back.IsLoading, back.FocusRequest)));
 
 		// the page left on its way goes on; the card comes with the third page, late: the page focuses it only from the grid

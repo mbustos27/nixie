@@ -195,7 +195,7 @@ public sealed class LauncherUpdateHelperTests : IDisposable
 
 	private static string[] Record(string file) => File.Exists(file) ? File.ReadAllText(file).Split('\n') : [];
 
-	[Fact]
+	[WindowsFact(NeedsWindows.NetFramework)]
 	public void TheHelper_WaitsForNixieToEnd_InstallsWithALog_WritesTheResult_AndReopensNixieWithItsArguments()
 	{
 		var (msiexec, app) = StandIns();
@@ -224,7 +224,7 @@ public sealed class LauncherUpdateHelperTests : IDisposable
 		Assert.Equal("exists=False", File.ReadAllText(Path.Combine(Path.GetDirectoryName(app)!, "Nixie-mutex.txt")));
 	}
 
-	[Fact]
+	[WindowsFact(NeedsWindows.NetFramework)]
 	public void InstallingAsNixieCloses_IsQuiet_AndOpensNothing_UnlessANixieStartedMeanwhileAskedForIt()
 	{
 		var (msiexec, app) = StandIns();
@@ -250,7 +250,7 @@ public sealed class LauncherUpdateHelperTests : IDisposable
 	/// 1.14, the owner's update to 1.12.5: the first try ended in 1603, the second worked, and the second's log (msiexec's /l*v
 	/// starts it afresh) had overwritten the first's. The helper keeps the last try's log as install-previous.log first.
 	/// </summary>
-	[Fact]
+	[WindowsFact(NeedsWindows.NetFramework)]
 	public void ARetry_KeepsTheLastTrysLog_AsInstallPrevious_ReplacingAnOlderOne()
 	{
 		var (msiexec, app) = StandIns();
@@ -268,7 +268,7 @@ public sealed class LauncherUpdateHelperTests : IDisposable
 		Assert.Equal(Path.Combine(updates, UpdateHandoff.LogFile), Record(Path.ChangeExtension(msiexec, ".txt"))[^1]);
 	}
 
-	[Fact]
+	[WindowsFact(NeedsWindows.NetFramework)]
 	public void AReusedProcessId_IsNotWaitedOn()
 	{
 		var (msiexec, app) = StandIns();
@@ -281,7 +281,7 @@ public sealed class LauncherUpdateHelperTests : IDisposable
 		Assert.True(File.Exists(Path.ChangeExtension(msiexec, ".txt")));
 	}
 
-	[Fact]
+	[WindowsFact(NeedsWindows.NetFramework)]
 	public void ANixieThatDoesNotClose_GetsNothingInstalled()
 	{
 		var (msiexec, app) = StandIns();
@@ -300,7 +300,7 @@ public sealed class LauncherUpdateHelperTests : IDisposable
 		Assert.Equal("Nixie didn't close in time, so nothing was installed", UpdateHandoff.InstallerError(-1));
 	}
 
-	[Fact]
+	[WindowsFact(NeedsWindows.NetFramework)]
 	public void OneHelperAtATime_AndBadArguments_InstallNothing()
 	{
 		var (msiexec, app) = StandIns();
@@ -336,7 +336,7 @@ public sealed class LauncherUpdateHelperTests : IDisposable
 	/// Review m6: an install is under way only while a helper OWNS the mutex: a mutex that merely exists (a handle left open
 	/// after its release) or was abandoned (its helper died) must not make a starting Nixie end at once.
 	/// </summary>
-	[Fact]
+	[WindowsFact(NeedsWindows.Kernel32)]
 	public void AnInstallIsUnderWay_OnlyWhileAHelperOwnsTheMutex()
 	{
 		Assert.False(UpdateHandoff.InstallRunning(_mutex));                 // none
@@ -445,7 +445,7 @@ public sealed class LauncherUpdateHelperTests : IDisposable
 	/// started meanwhile on another data folder ends, one of another folder doesn't, and the helper lets it go before it opens
 	/// Nixie again. The app and the launcher make the same name (the app finds the launcher's).
 	/// </summary>
-	[Fact]
+	[WindowsFact(NeedsWindows.NetFramework)]
 	public void TheHelper_HoldsItsProgramFoldersMutex_SoThatFoldersStartEnds_WhateverItsDataFolder()
 	{
 		var (msiexec, app) = StandIns();
@@ -480,7 +480,7 @@ public sealed class LauncherUpdateHelperTests : IDisposable
 	}
 
 	/// <summary>The release build has no stand-in switch: asked for one, it refuses (2) and runs nothing.</summary>
-	[Fact]
+	[WindowsFact(NeedsWindows.NetFramework)]
 	public void TheReleaseBuild_RunsOnlyWindowsMsiexec()
 	{
 		var (msiexec, app) = StandIns();

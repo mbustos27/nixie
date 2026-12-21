@@ -223,11 +223,8 @@ public sealed class TmdbTrailerTests
 
 		using var keyless = new Rig(appToken: null);
 		Assert.False(keyless.Lookup.Offered);
-		if (OperatingSystem.IsWindows())
-		{
-			Assert.Null(keyless.UserToken.Save(Token));
-			Assert.True(keyless.Lookup.Offered); // a token the user kept is a key
-		}
+		Assert.Null(keyless.UserToken.Save(Token));
+		Assert.True(keyless.Lookup.Offered); // a token the user kept is a key
 	}
 
 	[Fact]
@@ -353,7 +350,7 @@ public sealed class TmdbTrailerTests
 				return OutsideKit.Answer(HttpStatusCode.OK, body.ToJsonString());
 			});
 			Settings = new MemoryStore();
-			UserToken = new TmdbToken(Settings);
+			UserToken = TestTokens.For(Settings);
 			var source = TmdbTrailerLookup.CreateSource(new HttpClient(Handler), routing ?? OutsideRouting.Real, "1.10.0", Clock.Func, info);
 			Lookup = new TmdbTrailerLookup(source, Settings, UserToken, appToken, () => language ?? English, Clock.Func);
 			Lookup.Noted += line =>
@@ -450,11 +447,6 @@ public sealed class TmdbTrailerTests
 	[Fact]
 	public async Task NixiesKeyGoesFirst_TheUsersOwnTokenOnlyWhenNixiesCantBeUsed()
 	{
-		if (!OperatingSystem.IsWindows())
-		{
-			return; // the user's token is kept with DPAPI
-		}
-
 		// both kept: Nixie's key
 		using var both = new Rig();
 		Assert.Null(both.UserToken.Save(Token));

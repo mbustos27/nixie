@@ -717,7 +717,7 @@ public sealed class SiloLiveSignInTests : IDisposable
 		_fake.Dispose();
 		try
 		{
-			Directory.Delete(_folder, recursive: true);
+			TestFolder.Delete(_folder); // a save may still be writing behind a test that ended
 		}
 		catch (IOException)
 		{

@@ -51,7 +51,7 @@ public sealed class LocalSettingsServiceTests : IDisposable
 
 	// Nixie 1.14.5 (the review of wip/1145-minors, Minor 1): a save whose write failed (the file held open elsewhere) stays this
 	// window's: the next save of another key wrote the file's older value back over it
-	[Fact]
+	[WindowsFact(NeedsWindows.HeldFile)]
 	public void ASaveWhoseWriteFailed_IsWrittenWithTheNextSave_NotTakenBackFromTheFile()
 	{
 		var service = new LocalSettingsService(new KnownFolders(_root));

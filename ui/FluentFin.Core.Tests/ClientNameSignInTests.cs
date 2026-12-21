@@ -42,7 +42,7 @@ public sealed class ClientNameSignInTests : IAsyncLifetime
 		return Task.CompletedTask;
 	}
 
-	[Fact]
+	[WindowsFact(NeedsWindows.Dpapi)]
 	public void ASavedSeaglassSignIn_StillDecrypts_AfterTheDataFolderCopy()
 	{
 		// Seaglass 1.1.x saved a sign-in: the server, the user name, the password protected with its entropy

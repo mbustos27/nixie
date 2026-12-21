@@ -17,7 +17,8 @@ public sealed class InstallDeviceIdTests
 	{
 		Assert.Equal(InstallDeviceId.For(Pc, Data, Program, User), InstallDeviceId.For(Pc, Data, Program, User));
 		// as Windows compares folders: case, a trailing separator, "." and ".." parts
-		Assert.Equal(InstallDeviceId.For(Pc, Data, Program, User), InstallDeviceId.For(Pc, @"c:\users\ALICE\appdata\local\nixie\", @"C:\Users\alice\AppData\Local\Programs\Nixie\app\.\..\app", @"home\ALICE"));
+		Assert.Equal(InstallDeviceId.For(Pc, TestPaths.Native(Data), TestPaths.Native(Program), User),
+			InstallDeviceId.For(Pc, TestPaths.Native(@"c:\users\ALICE\appdata\local\nixie\"), TestPaths.Native(@"C:\Users\alice\AppData\Local\Programs\Nixie\app\.\..\app"), @"home\ALICE"));
 	}
 
 	[Theory]
@@ -73,7 +74,7 @@ public sealed class InstallDeviceIdCurrentTests : IDisposable
 		}
 	}
 
-	[Fact]
+	[WindowsFact(NeedsWindows.MutexAcl)]
 	public void TheCurrentId_WithTheFirstSlotHeldByAnAdministratorsWindow_IsTheSecondWindows()
 	{
 		var id = InstallDeviceId.Stored(_root, InstallDeviceId.PcId(), AppContext.BaseDirectory, $@"{Environment.UserDomainName}\{Environment.UserName}");
@@ -91,7 +92,7 @@ public sealed class InstallDeviceIdCurrentTests : IDisposable
 	/// <see cref="InstallDeviceId.Current"/>'s fallback then skipped the window's slot: two windows shared one id. The key's last
 	/// value is the id, the window takes its slot (here the second: a first window runs), and the file is repaired.
 	/// </summary>
-	[Fact]
+	[WindowsFact(NeedsWindows.NamedEvent)]
 	public void ADuplicateKey_StillGivesEachWindowItsSlot_AndTheFileIsRepaired()
 	{
 		var user = $@"{Environment.UserDomainName}\{Environment.UserName}";
@@ -120,7 +121,7 @@ public sealed class InstallDeviceIdCurrentTests : IDisposable
 	/// last reports (another process: its slot and its closing mark) waits for that slot and is the copy's own device, not its
 	/// second one for its whole run.
 	/// </summary>
-	[Fact]
+	[WindowsFact(NeedsWindows.NamedEvent)]
 	public async Task TheCurrentId_WhileTheLastWindowSendsItsLastReports_WaitsForItsSlot()
 	{
 		var id = StoredId();
@@ -147,7 +148,7 @@ public sealed class InstallDeviceIdCurrentTests : IDisposable
 	/// <see cref="InstallDeviceId.ClosingWait"/>, as before), and a window simply running marks nothing: a second window opened
 	/// beside it is the second device at once. The mark goes with the slot.
 	/// </summary>
-	[Fact]
+	[WindowsFact(NeedsWindows.NamedEvent)]
 	public void AClosingWindowsSlot_IsWaitedFor_AtMostTheBound_AndARunningWindowsNotAtAll()
 	{
 		InstallDeviceId.UseDataFolder(_root);
@@ -323,8 +324,9 @@ public sealed class StoredDeviceIdTests : IDisposable
 		var program = Path.Combine(_root, "app");
 		var other = InstallDeviceId.Stored(Data, "another PC", program, User);
 		var before = File.ReadAllText(IdFile);
-		// held without read sharing, but replaceable (delete sharing): a rewrite would succeed and lose the other entry
-		using (new FileStream(IdFile, FileMode.Open, FileAccess.Read, FileShare.Delete))
+		// held without read sharing, but replaceable (delete sharing; elsewhere than on Windows a held file always is, and only
+		// FileShare.None refuses a read): a rewrite would succeed and lose the other entry
+		using (new FileStream(IdFile, FileMode.Open, FileAccess.Read, OperatingSystem.IsWindows() ? FileShare.Delete : FileShare.None))
 		{
 			Assert.Equal(InstallDeviceId.For(Pc, Data, program, User), InstallDeviceId.Stored(Data, Pc, program, User));
 		}
@@ -335,7 +337,7 @@ public sealed class StoredDeviceIdTests : IDisposable
 	}
 
 	/// <summary>1.6.1 (the review): a write that can't replace the file leaves no .tmp behind (one was left on every start).</summary>
-	[Fact]
+	[WindowsFact(NeedsWindows.HeldFile)]
 	public void AWriteThatFails_LeavesNoTempFile()
 	{
 		var program = Path.Combine(_root, "app");
@@ -378,7 +380,7 @@ public sealed class StoredDeviceIdTests : IDisposable
 	/// 1.6.1 (the review): a slot held by a window running as administrator threw an access error out of the claim (and so out
 	/// of <see cref="InstallDeviceId.Current"/>, which every sign-in asks for): it is taken, and the next slot is this window's.
 	/// </summary>
-	[Fact]
+	[WindowsFact(NeedsWindows.MutexAcl)]
 	public void ASlotThisWindowMayNotOpen_IsTaken_AndTheNextIsClaimed()
 	{
 		var id = Guid.NewGuid().ToString("N");

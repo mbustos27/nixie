@@ -232,9 +232,10 @@ public sealed class OutsideHarnessLaunchTests
 		Assert.Equal([typeof(LiveInboxRelayTests), typeof(LiveRelayTests), typeof(LiveReportFormTests), typeof(LiveSiloOutsideArtTests), typeof(Punch.LiveStunTests), typeof(LiveTrailerLookupTests), typeof(LiveTrendingSourcesTests)],
 			assembly.GetTypes().Where(Live("LiveTrending")).OrderBy(t => t.Name, StringComparer.Ordinal).ToList());
 
-		// every test the release can't run (an opt-in Skip) sits in one of the three categories left out, so none is "not run"
+		// every test the release can't run (an opt-in Skip) sits in one of the three categories left out, so none is "not run"; a
+		// Windows-only test (WindowsFact, WindowsTheory) is skipped on Linux alone, where no release is built
 		var optIn = assembly.GetTypes().Where(t => t.GetMethods().Any(m => m.GetCustomAttributes(typeof(FactAttribute), true)
-			.Cast<FactAttribute>().Any(f => !string.IsNullOrEmpty(f.Skip)))).ToList();
+			.Cast<FactAttribute>().Any(f => f is not (WindowsFactAttribute or WindowsTheoryAttribute) && !string.IsNullOrEmpty(f.Skip)))).ToList();
 		Assert.All(optIn, t => Assert.True(Live("LiveOutside")(t) || Live("LiveIndex")(t) || Live("LiveTrending")(t),
 			$"{t.Name} has a test skipped unless asked for, outside the categories the release leaves out: the release build would refuse it"));
 	}

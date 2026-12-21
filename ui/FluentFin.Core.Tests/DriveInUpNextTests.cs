@@ -26,7 +26,7 @@ public sealed class DriveInUpNextTests : IDisposable
 		_cache.Dispose();
 		if (Directory.Exists(_folder))
 		{
-			Directory.Delete(_folder, recursive: true);
+			TestFolder.Delete(_folder); // a save may still be writing behind a test that ended
 		}
 	}
 

@@ -277,7 +277,7 @@ public sealed class FreezeWatchTests
 		Assert.Contains("page ? (InvalidOperationException)", line);
 	}
 
-	[Fact]
+	[WindowsFact(NeedsWindows.Kernel32)]
 	public void TheProcessMeter_ReadsRealClocksAndCounters()
 	{
 		var meter = new FreezeWatch.ProcessMeter();

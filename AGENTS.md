@@ -78,6 +78,8 @@ dotnet test ui\FluentFin.Tests -p:Platform=x64
 
 - Neither test project is in `FluentFin.sln`, so building the solution doesn't rebuild them. Let `dotnet test` build
   them; never use `--no-build`. `FluentFin.Tests` does not build without `-p:Platform=x64`.
+- `FluentFin.Core.Tests` also runs on Linux (a cloud container): the commands, the rules for a new test and every test skipped
+  there are in [docs/CORE-TESTS-LINUX.md](docs/CORE-TESTS-LINUX.md).
 - Tests in the categories `LiveOutside`, `LiveIndex` and `LiveTrending` are opt-in live checks. Leave them off unless
   you are asked to run one.
 

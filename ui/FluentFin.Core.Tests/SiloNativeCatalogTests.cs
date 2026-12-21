@@ -900,7 +900,7 @@ public sealed class SiloSourceTextTests
 		}
 
 		Assert.NotNull(root);
-		var text = File.ReadAllText(Path.Combine(root!, file), System.Text.Encoding.UTF8);
+		var text = File.ReadAllText(Path.Combine(root!, file.Replace('\\', Path.DirectorySeparatorChar)), System.Text.Encoding.UTF8);
 		Assert.DoesNotContain("â€", text, StringComparison.Ordinal); // "â€": UTF-8 read as cp1252
 		Assert.DoesNotContain("�", text, StringComparison.Ordinal);
 	}

@@ -10,6 +10,7 @@ using Moq;
 namespace FluentFin.Core.Tests;
 
 /// <summary>Nixie 1.6: the saved collections and the library index on disk: per server and user, and gone on sign-out.</summary>
+[Collection(CollectionNamesSerial.Name)] // a saved filter's words use the tidied library name (static): not beside the tests that change it
 public sealed class SmartCollectionStoreTests : IDisposable
 {
 	private readonly string _folder = Path.Combine(Path.GetTempPath(), "nixie-smart-" + Guid.NewGuid().ToString("N"));
@@ -20,6 +21,7 @@ public sealed class SmartCollectionStoreTests : IDisposable
 
 	public SmartCollectionStoreTests()
 	{
+		CollectionNames.RememberLibraries([]); // what an earlier test's client read: with its "Movies", "[HUB] Movies" isn't tidied
 		_homeCache = new HomeCache(Path.Combine(_folder, "HomeCache"), _messages, new CoreListLogger<HomeCache>(), TimeProvider.System);
 		_client.SetupGet(x => x.BaseUrl).Returns("http://server");
 		_client.SetupGet(x => x.UserId).Returns(() => _user);
