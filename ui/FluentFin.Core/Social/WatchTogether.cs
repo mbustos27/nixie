@@ -48,7 +48,7 @@ public sealed class WatchTogetherSession : IDisposable
 			body();
 		}
 	}
-	private readonly ClockOffset _clock = new();
+	private ClockOffset _clock = new();
 	private WatchSync _sync = new();
 	private IHostLink? _host;
 	private IGuestLink? _guest;
@@ -63,6 +63,7 @@ public sealed class WatchTogetherSession : IDisposable
 	private int _pings;
 	private int _applying;
 	private DateTimeOffset _inviteExpires;
+	private bool _hostPlayed;
 	private bool _nudged;
 	private double _speedBefore = 1.0;
 	private string? _hostLabel;
@@ -107,6 +108,15 @@ public sealed class WatchTogetherSession : IDisposable
 	private string? _startedAs;
 
 	public bool IsActive => Role != WatchRole.None;
+
+	/// <summary>1.20.1: the one friend is in (host): the invite is spent, and no port needs to be open for it.</summary>
+	public bool FriendIsIn => _host is { GuestName: not null };
+
+	/// <summary>For tests: the host's clock is known (guest).</summary>
+	internal bool HasClock => _clock.HasOffset;
+
+	/// <summary>For tests: what the host said last (guest).</summary>
+	internal LinkState? LastHost => _lastHost;
 
 	/// <summary>The player that is playing now; the page that has it sets it, and clears it when it closes. A party goes on across players.</summary>
 	public IWatchPlayer? Player
@@ -239,10 +249,7 @@ public sealed class WatchTogetherSession : IDisposable
 			}
 		};
 		guest.Pinged += _clock.Add;
-		guest.HostState += s =>
-		{
-			_lastHost = s;
-		};
+		guest.HostState += TakeHostState;
 		Role = WatchRole.Guest;
 		_startedAs = Identity?.Invoke();
 		Say(JoinedLine());
@@ -411,7 +418,7 @@ public sealed class WatchTogetherSession : IDisposable
 			}
 		};
 		link.Pinged += _clock.Add;
-		link.HostState += s => _lastHost = s;
+		link.HostState += TakeHostState;
 		link.Connected += () =>
 		{
 			if (!ReferenceEquals(_guest, link))
@@ -444,6 +451,20 @@ public sealed class WatchTogetherSession : IDisposable
 		{
 			Leave("The watch party ended: Direct link was turned off.");
 		}
+	}
+
+	/// <summary>
+	/// 1.20.1: a direct link's datagrams can arrive out of order: a "playing" the host sent before its pause does not undo the pause. A time much
+	/// further back is the host's clock being set, not an old state.
+	/// </summary>
+	internal void TakeHostState(LinkState state)
+	{
+		if (_lastHost is { } last && state.AtTicks < last.AtTicks && last.AtTicks - state.AtTicks < TimeSpan.FromSeconds(10).Ticks)
+		{
+			return;
+		}
+
+		_lastHost = state;
 	}
 
 	private string JoinedLine() => _hostLabel is { Length: > 0 } who
@@ -488,6 +509,9 @@ public sealed class WatchTogetherSession : IDisposable
 			_guest = null;
 			_lastHost = null;
 			_lastSent = null;
+			_hostPlayed = false;
+			_clock = new ClockOffset(); // 1.20.1: the next host has its own clock, and its own first pings
+			_pings = 0;
 			InviteCode = null;
 			if (Role == WatchRole.None)
 			{
@@ -594,17 +618,21 @@ public sealed class WatchTogetherSession : IDisposable
 
 		var player = _player;
 		var now = _time.GetUtcNow();
-		if (Role == WatchRole.Host && _host is { GuestName: null } && now >= _inviteExpires)
+		// 1.20.1: an answer taken in time keeps its tries (they end by themselves): only an invite nobody answered runs out
+		if (Role == WatchRole.Host && _host is { GuestName: null } and not PunchedHostLink { IsAnswered: true } && now >= _inviteExpires)
 		{
 			Leave("The invite ran out. Make a new one.");
 			return;
 		}
 
-		if (Role == WatchRole.Host && _host is { } host && player is not null && host.GuestName is not null)
+		if (Role == WatchRole.Host && _host is { } host && host.GuestName is not null && (player is not null || _hostPlayed))
 		{
-			var state = new LinkState(player.Position.Ticks, player.Paused, 1.0, player.TitleKey, now.UtcTicks);
-			var expected = _lastSent is { Paused: false } last ? last.PositionTicks + (now - _lastSentAt).Ticks : _lastSent?.PositionTicks;
-			if (_lastSent is null || state.Paused != _lastSent.Paused || state.TitleId != _lastSent.TitleId
+			// 1.20.1: a host who left the player says so (paused, no title): the friend was held to a video that no longer plays. And the speed is the host's own
+			_hostPlayed = true;
+			var state = player is null ? new LinkState(0, true, 1.0, null, now.UtcTicks)
+				: new LinkState(player.Position.Ticks, player.Paused, double.IsFinite(player.Speed) ? Math.Clamp(player.Speed, 0.25, 4) : 1.0, player.TitleKey, now.UtcTicks);
+			var expected = _lastSent is { Paused: false } last ? last.PositionTicks + (long)((now - _lastSentAt).Ticks * last.Speed) : _lastSent?.PositionTicks;
+			if (_lastSent is null || state.Paused != _lastSent.Paused || state.TitleId != _lastSent.TitleId || state.Speed != _lastSent.Speed
 				|| Math.Abs(state.PositionTicks - (expected ?? 0)) > TimeSpan.FromSeconds(1.5).Ticks || now - _lastSentAt >= SendEvery)
 			{
 				await host.SendStateAsync(state).ConfigureAwait(false);
@@ -637,6 +665,12 @@ public sealed class WatchTogetherSession : IDisposable
 		var who = _hostLabel is { Length: > 0 } n ? n : "The host";
 		if (!SameTitle(host.TitleId, player.TitleKey))
 		{
+			if (_nudged)
+			{
+				RestoreSpeed(player); // 1.20.1: nothing is followed now: the speed is the user's own again
+				_sync = new WatchSync();
+			}
+
 			Say(host.TitleId is null ? $"{who} isn't playing anything yet." : $"{who} is watching something else. Open the same title and press play.");
 			return;
 		}
