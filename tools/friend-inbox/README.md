@@ -32,6 +32,7 @@ folder, and never deploys from a push. After the setup in
 1. Add **Account, Workers Scripts, Edit** to the token. Cloudflare is renaming it: if it isn't listed, choose Workers with Admin (Editor
    can't create a Worker the first time). It needs nothing for D1 or Durable Objects.
 2. Open [Workers & Pages](https://dash.cloudflare.com/?to=/:account/workers-and-pages) and pick a `workers.dev` name if it asks.
+   It is part of the relay's public address. It can be renamed there later, which changes the address. The workflow's log hides it.
 3. Run the workflow with **Also deploy the relay** on, first as a dry run, then with **Dry run** off. Every later update is the same run.
    It ends with `test/smoke.js`: PUT, GET, DELETE, the socket and four refusals on the live relay, with keys made for that run only.
 
