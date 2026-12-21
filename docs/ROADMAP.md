@@ -10,6 +10,14 @@ Updated 2026-12-21, 2:10 PM PT: **Friend sync: the relay's next layer, engine bu
 - **Tests:** 27 Node, 10 in Cloudflare's own runtime run locally, 34 new Core tests, and Nixie's client against the real Worker over loopback. Each of four guards taken out fails its test.
 - **Not built:** every screen and switch, key storage, PRIVACY.md's words, the TV pair. **Not checked:** Windows, Cloudflare's real network, real Silo data.
 
+Updated 2026-12-21, 1:49 PM PT: **The site and the friend inbox relay can be deployed from GitHub** (`.github/workflows/cloudflare.yml`); still nothing is online. The owner has a Cloudflare account now.
+
+- **Runs** by hand (dry run on by default) or on a push to `main` that touches them. The tests come first, every time.
+- **The first deploy is always by hand.** A push only updates what is already online; without the two secrets it only tests.
+- **Token:** Cloudflare Pages: Edit and Workers Scripts: Edit, on one account. No D1, no database, no id to paste.
+- **Tests:** 10 for the deploy rules, 17 site, 14 + 4 relay; actionlint clean. **Not checked:** a real token and Cloudflare's own answers.
+- **Next, the owner:** the five steps in `site/README.md`.
+
 Updated 2026-12-21, 1:44 PM PT: **Friend inbox: suggestions and watch invites arrive at once** (1.21, still off; nothing deployed, no Cloudflare account, no screens). The owner: there are only two users, so go as far as the free plan allows.
 
 - **Push:** the relay keeps each person's box in its own SQLite-backed Durable Object, in place of D1, and sends a pack down the owner's websocket as it stores it. The relay still holds only sealed text, and every request, the socket's too, is signed.

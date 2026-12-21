@@ -1,5 +1,5 @@
-# Draft only: nothing is deployed. There is nothing to fill in: no database id, no secret, no account id (wrangler asks, or reads it from
-# the maintainer's own environment; it never goes in this file).
+# There is nothing to fill in: no database id, no secret, no account id (.github/workflows/cloudflare.yml reads it from the repository's
+# secrets; it never goes in this file).
 name = "nixie-friend-inbox"
 main = "src/index.js"
 compatibility_date = "2026-12-01"
