@@ -105,9 +105,15 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       # The Durable Object migration in wrangler.toml goes up with the Worker: there is no separate step and no database to make.
       - name: Deploy the relay
+        id: deploy
         if: github.event_name == 'workflow_dispatch' && inputs.relay && (steps.plan.outputs.action == 'create' || steps.plan.outputs.action == 'update')
         run: ../cloudflare/node_modules/.bin/wrangler deploy
         working-directory: tools/friend-inbox
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/deploy.ndjson
+      - name: Check the live relay with throwaway keys
+        if: steps.deploy.outcome == 'success'
+        run: node test/smoke.js "$RUNNER_TEMP/deploy.ndjson"
+        working-directory: tools/friend-inbox
