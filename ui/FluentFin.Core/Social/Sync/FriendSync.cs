@@ -1,0 +1,583 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using FluentFin.Core.Social.Inbox;
+
+namespace FluentFin.Core.Social.Sync;
+
+/// <summary>What a friend gets to see. Nothing until the user picks it, for each friend.</summary>
+[Flags]
+public enum SyncShare
+{
+	None = 0,
+
+	/// <summary>Online or away, never a title.</summary>
+	Presence = 1,
+
+	/// <summary>The titles watched lately and where they were left; with <see cref="Presence"/>, also what is playing now.</summary>
+	Watching = 2,
+}
+
+/// <summary>Someone the user added: a friend, or another device of their own (which gets everything).</summary>
+public sealed record SyncContact(InboxAddress Address, bool IsMine = false, SyncShare Share = SyncShare.None);
+
+/// <summary>What was last written to one slot: a print of the value, when, and until when the relay keeps it.</summary>
+public sealed record SentSlot(string Box, string Tag, string Print, DateTimeOffset At, DateTimeOffset Until);
+
+/// <summary>What to keep between runs. The key isn't in it.</summary>
+public sealed record FriendSyncSave(
+	long Stamp,
+	WatchHistory History,
+	IReadOnlyList<SharedListSave> Lists,
+	IReadOnlyList<string> Granted,
+	IReadOnlyList<SentSlot> Sent,
+	IReadOnlyDictionary<string, long> Seen);
+
+/// <summary>A list a friend shared that the user hasn't accepted yet.</summary>
+public sealed record ListInvitation(InboxAddress From, string Id, string Name, int Titles);
+
+/// <summary>What one step did.</summary>
+public sealed record SyncTick(bool Changed, int Written, InboxFailure Failure, TimeSpan NextIn);
+
+/// <summary>
+/// Nixie 1.21 (friend sync, docs/FRIEND-INBOX.md): keeps this device, the user's other devices and the friends they picked up to date through the relay,
+/// which holds only sealed values. The app says what happens here (<see cref="Record"/>, <see cref="Now"/>, the lists) and calls <see cref="TickAsync"/>
+/// when <see cref="SyncTick.NextIn"/> has passed; a step sends only what changed or is about to run out, then reads what others changed.
+/// Off by default: while <c>enabled</c> says no, a step contacts nobody.
+/// </summary>
+public sealed class FriendSync
+{
+	/// <summary>A write that was turned away (they haven't let this key in yet) is tried again after this long.</summary>
+	public static readonly TimeSpan RefusedWait = TimeSpan.FromMinutes(10);
+
+	private const int MaxPages = 20;
+	private const int MaxInvitationsEach = 5;
+	private static readonly TimeSpan Keep = TimeSpan.FromDays(30);
+
+	private readonly FriendSyncClient _client;
+	private readonly InboxIdentity _me;
+	private readonly Func<IReadOnlyList<SyncContact>?> _contacts;
+	private readonly Func<bool> _enabled;
+	private readonly Func<DateTimeOffset> _now;
+	private readonly SyncPace _pace;
+	private readonly object _lock = new();
+	private readonly SemaphoreSlim _step = new(1, 1);
+
+	private readonly Dictionary<string, SharedList> _lists = [];
+	private readonly Dictionary<(string From, string Id), (InboxAddress From, ListCopy Copy)> _invitations = [];
+	private readonly Dictionary<string, WatchHistory> _histories = [];
+	private readonly Dictionary<string, (Presence Presence, DateTimeOffset Until)> _presences = [];
+	private readonly Dictionary<string, long> _seen;
+	private readonly HashSet<string> _granted;
+	private readonly Dictionary<(string Box, string Tag), SentSlot> _sent;
+	private readonly Dictionary<(string Box, string Tag), DateTimeOffset> _refused = [];
+	private WatchHistory _history;
+	private Presence _presence = new(PresenceState.Online);
+	private long _stamp;
+	private long _cursor; // from 0 on each start: the box holds a few dozen values at most, and what they said isn't kept
+
+	/// <param name="contacts">Who the user added; null while that isn't loaded yet (nothing is sent, and nobody's access is taken back).</param>
+	public FriendSync(FriendSyncClient client, InboxIdentity me, Func<IReadOnlyList<SyncContact>?> contacts, Func<bool> enabled, Func<DateTimeOffset> now, FriendSyncSave? save = null, SyncPace? pace = null)
+	{
+		(_client, _me, _contacts, _enabled, _now, _pace) = (client, me, contacts, enabled, now, pace ?? new SyncPace());
+		_stamp = save?.Stamp ?? 0;
+		_history = save?.History ?? WatchHistory.Empty;
+		_seen = new(save?.Seen ?? new Dictionary<string, long>());
+		_granted = [.. save?.Granted ?? []];
+		_sent = (save?.Sent ?? []).ToDictionary(s => (s.Box, s.Tag));
+		foreach (var list in save?.Lists ?? [])
+		{
+			_lists[list.Id] = SharedList.Load(list, _me.Me.Id);
+		}
+	}
+
+	/// <summary>Something a page shows changed. Raised on the thread that ran the step.</summary>
+	public event Action? Changed;
+
+	/// <summary>Nixie is in front or playing: it asks more often.</summary>
+	public bool InFront { get; set; }
+
+	public FriendSyncSave Save()
+	{
+		lock (_lock)
+		{
+			return new(_stamp, _history, [.. _lists.Values.Select(l => l.Save())], [.. _granted], [.. _sent.Values], new Dictionary<string, long>(_seen));
+		}
+	}
+
+	// ---- what happens on this PC
+
+	/// <summary>A title was stopped, paused, finished or got further: remembered here, and shared as the contacts allow.</summary>
+	public void Record(WatchEntry entry)
+	{
+		if (WatchEntry.Clean(entry) is { } clean)
+		{
+			lock (_lock)
+			{
+				_history = _history.With(clean);
+			}
+		}
+	}
+
+	/// <summary>What this device is doing now. Call it when that changes (a play, a pause, a jump), not on every second of a film: each change is a write.</summary>
+	public void Now(Presence presence)
+	{
+		lock (_lock)
+		{
+			_presence = Presence.Clean(presence) ?? _presence;
+		}
+	}
+
+	/// <summary>Reads or changes the shared lists. <paramref name="use"/> runs under the lock: keep it short.</summary>
+	public T WithLists<T>(Func<IReadOnlyDictionary<string, SharedList>, T> use)
+	{
+		lock (_lock)
+		{
+			return use(_lists);
+		}
+	}
+
+	/// <summary>Starts a list with <paramref name="members"/>; its id.</summary>
+	public string CreateList(string name, IEnumerable<InboxAddress> members)
+	{
+		var list = SharedList.Create(name, _me.Me.Id, members.Select(m => m.Id), _now());
+		lock (_lock)
+		{
+			_lists[list.Id] = list;
+		}
+
+		return list.Id;
+	}
+
+	/// <summary>Leaves a list: this PC's copies are taken back, the others keep theirs.</summary>
+	public void LeaveList(string id)
+	{
+		lock (_lock)
+		{
+			_lists.Remove(id);
+		}
+	}
+
+	public IReadOnlyList<ListInvitation> Invitations
+	{
+		get
+		{
+			lock (_lock)
+			{
+				return [.. _invitations.Select(i => new ListInvitation(i.Value.From, i.Key.Id, Friend.CleanName(i.Value.Copy.Name), i.Value.Copy.Entries?.Count(e => e is { Removed: false }) ?? 0))];
+			}
+		}
+	}
+
+	public bool Accept(ListInvitation invitation)
+	{
+		lock (_lock)
+		{
+			if (!_invitations.Remove((invitation.From.Id, invitation.Id), out var found) || _lists.ContainsKey(invitation.Id))
+			{
+				return false;
+			}
+
+			_lists[invitation.Id] = SharedList.Join(invitation.Id, _me.Me.Id, found.From.Id, found.Copy, _now());
+			return true;
+		}
+	}
+
+	// ---- what the others said
+
+	/// <summary>Who is there and what they're watching; offline once the relay's time for it is up.</summary>
+	public Presence PresenceOf(InboxAddress who)
+	{
+		lock (_lock)
+		{
+			return _presences.TryGetValue(who.Id, out var p) && p.Until > _now() ? p.Presence : new Presence(PresenceState.Offline);
+		}
+	}
+
+	public WatchHistory HistoryOf(InboxAddress who)
+	{
+		lock (_lock)
+		{
+			return _histories.GetValueOrDefault(who.Id, WatchHistory.Empty);
+		}
+	}
+
+	/// <summary>Where another of the user's own devices left <paramref name="title"/>, when that is worth offering here.</summary>
+	public ResumeOffer? ResumeFor(WatchedTitle title, TimeSpan here, DateTimeOffset? hereAt) =>
+		ResumeOffer.For(title, here, hereAt, (_contacts() ?? []).Where(c => c.IsMine).Select(c => (c.Address.Name, HistoryOf(c.Address))));
+
+	// ---- the relay
+
+	/// <summary>One step: lets contacts in and takes access back, sends what changed, reads what others changed. Steps never overlap.</summary>
+	public async Task<SyncTick> TickAsync(CancellationToken ct = default)
+	{
+		await _step.WaitAsync(ct);
+		SyncTick result;
+		try
+		{
+			if (!_enabled() || _contacts() is not { } contacts)
+			{
+				return new SyncTick(false, 0, InboxFailure.None, _pace.Next(InFront));
+			}
+
+			var run = new Run();
+			if (await GrantAsync(contacts, run, ct) && await WriteAsync(contacts, run, ct))
+			{
+				await ReadAsync(contacts, run, ct);
+			}
+
+			result = new SyncTick(run.Changed, run.Written, run.Failure, run.Failure == InboxFailure.None ? _pace.Next(InFront) : _pace.Failed(run.RetryAfter));
+		}
+		finally
+		{
+			_step.Release();
+		}
+
+		if (result.Changed)
+		{
+			Changed?.Invoke();
+		}
+
+		return result;
+	}
+
+	/// <summary>Nixie closes or the PC sleeps: friends see it at their next look instead of when the time runs out. Best effort.</summary>
+	public async Task GoOfflineAsync(CancellationToken ct = default)
+	{
+		Now(new Presence(PresenceState.Offline));
+		await _step.WaitAsync(ct);
+		try
+		{
+			if (_enabled() && _contacts() is { } contacts)
+			{
+				await WriteAsync(contacts, new Run(), ct);
+			}
+		}
+		finally
+		{
+			_step.Release();
+		}
+	}
+
+	/// <summary>
+	/// The user turned friend sync off (design rule 9): the relay deletes everything it holds of this device, and what others shared is forgotten here. The
+	/// user's own history and lists stay. When the relay can't be reached the answer says so: call it again later.
+	/// </summary>
+	public async Task<InboxFailure> TurnOffAsync(CancellationToken ct = default)
+	{
+		await _step.WaitAsync(ct);
+		try
+		{
+			var wiped = await _client.WipeAsync(ct);
+			if (wiped.IsOk)
+			{
+				lock (_lock)
+				{
+					_granted.Clear();
+					_sent.Clear();
+					_refused.Clear();
+					_histories.Clear();
+					_presences.Clear();
+					_invitations.Clear();
+					_cursor = 0;
+				}
+			}
+
+			return wiped.Failure;
+		}
+		finally
+		{
+			_step.Release();
+		}
+	}
+
+	private sealed class Run
+	{
+		public bool Changed;
+		public int Written;
+		public InboxFailure Failure;
+		public TimeSpan? RetryAfter;
+
+		/// <summary>True to go on. What only this one call can't do (turned away, a refused value) doesn't stop a step; no answer, a wrong clock or "slow down" does.</summary>
+		public bool Goes<T>(InboxCall<T> call)
+		{
+			if (call.Failure is InboxFailure.None or InboxFailure.NotLetIn or InboxFailure.Failed)
+			{
+				return true;
+			}
+
+			(Failure, RetryAfter) = (call.Failure, call.RetryAfter);
+			return false;
+		}
+	}
+
+	private async Task<bool> GrantAsync(IReadOnlyList<SyncContact> contacts, Run run, CancellationToken ct)
+	{
+		var wanted = contacts.Select(c => c.Address.BoxHash).ToHashSet();
+		foreach (var box in _granted.Except(wanted).ToList())
+		{
+			var call = await _client.RevokeAsync(box, ct);
+			if (!run.Goes(call))
+			{
+				return false;
+			}
+
+			if (call.IsOk)
+			{
+				lock (_lock)
+				{
+					_granted.Remove(box);
+				}
+			}
+		}
+
+		foreach (var box in wanted.Except(_granted).ToList())
+		{
+			var call = await _client.GrantAsync(box, ct);
+			if (!run.Goes(call))
+			{
+				return false;
+			}
+
+			if (call.IsOk)
+			{
+				lock (_lock)
+				{
+					_granted.Add(box);
+				}
+			}
+		}
+
+		Forget(contacts, run);
+		return true;
+	}
+
+	/// <summary>What people who are no longer contacts said is dropped.</summary>
+	private void Forget(IReadOnlyList<SyncContact> contacts, Run run)
+	{
+		var ids = contacts.Select(c => c.Address.Id).ToHashSet();
+		lock (_lock)
+		{
+			foreach (var gone in _histories.Keys.Concat(_presences.Keys).Where(id => !ids.Contains(id)).Distinct().ToList())
+			{
+				run.Changed |= _histories.Remove(gone) | _presences.Remove(gone);
+			}
+
+			foreach (var gone in _invitations.Keys.Where(k => !ids.Contains(k.From)).ToList())
+			{
+				run.Changed |= _invitations.Remove(gone);
+			}
+		}
+	}
+
+	/// <summary>One value for one person, not yet sealed.</summary>
+	private sealed record Wanted(InboxAddress To, string Tag, ValueKind Kind, string Id, JsonElement Data, TimeSpan Keep)
+	{
+		public string Print { get; } = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(Data)), 0, 16);
+	}
+
+	private List<Wanted> WantedNow(IReadOnlyList<SyncContact> contacts)
+	{
+		var wanted = new List<Wanted>();
+		void Add<T>(InboxAddress to, ValueKind kind, string id, T value, TimeSpan keep) =>
+			wanted.Add(new Wanted(to, FriendSyncClient.Tag(_me, kind, id, to), kind, id, JsonSerializer.SerializeToElement(value, SyncValue.Options), keep));
+
+		lock (_lock)
+		{
+			foreach (var c in contacts)
+			{
+				var titles = c.IsMine || c.Share.HasFlag(SyncShare.Watching);
+				if (c.IsMine || c.Share.HasFlag(SyncShare.Presence))
+				{
+					var keep = _presence.State == PresenceState.Offline ? TimeSpan.FromMinutes(1) : InFront ? TimeSpan.FromMinutes(4) : TimeSpan.FromMinutes(15);
+					Add(c.Address, ValueKind.Presence, "", titles ? _presence : _presence.WithoutTitle(), keep);
+				}
+
+				if (titles)
+				{
+					Add(c.Address, ValueKind.Watch, "", c.IsMine ? _history : new WatchHistory([.. _history.Entries.Take(WatchHistory.ForFriends)]), Keep);
+				}
+
+				foreach (var list in _lists.Values.Where(l => l.Members.Contains(c.Address.Id)))
+				{
+					Add(c.Address, ValueKind.List, list.Id, list.Copy(), Keep);
+				}
+			}
+		}
+
+		return wanted;
+	}
+
+	private async Task<bool> WriteAsync(IReadOnlyList<SyncContact> contacts, Run run, CancellationToken ct)
+	{
+		var wanted = WantedNow(contacts);
+		var keys = wanted.Select(w => (w.To.BoxHash, w.Tag)).ToHashSet();
+		var now = _now();
+
+		// no longer shared (a switch, a list left, a friend removed): the relay's copy goes
+		foreach (var old in _sent.Values.Where(s => !keys.Contains((s.Box, s.Tag))).ToList())
+		{
+			var call = old.Until > now ? await _client.TakeBackAsync(old.Box, old.Tag, ct) : InboxCall<bool>.Ok(true);
+			if (!run.Goes(call))
+			{
+				return false;
+			}
+
+			if (call.IsOk)
+			{
+				lock (_lock)
+				{
+					_sent.Remove((old.Box, old.Tag));
+				}
+			}
+		}
+
+		foreach (var w in wanted)
+		{
+			var key = (w.To.BoxHash, w.Tag);
+			var sent = _sent.GetValueOrDefault(key);
+			var due = sent is null || sent.Print != w.Print || now - sent.At >= (sent.Until - sent.At) / 2
+				|| (w.Kind == ValueKind.Presence && sent.Until - sent.At != w.Keep); // in front or behind now: the next step is sooner or later than it was
+			if (!due || (w.Kind == ValueKind.Presence && sent is null && _presence.State == PresenceState.Offline) || (_refused.TryGetValue(key, out var wait) && now < wait))
+			{
+				continue;
+			}
+
+			long stamp;
+			lock (_lock)
+			{
+				stamp = _stamp = Math.Max(now.ToUnixTimeMilliseconds(), _stamp + 1);
+			}
+
+			var call = new SyncValue(w.Kind, w.Id, stamp, w.Data).Seal(_me, w.To) is { } text
+				? await _client.WriteAsync(w.To.BoxHash, w.Tag, w.Keep, text, ct)
+				: new InboxCall<bool>(false, InboxFailure.Failed);
+			if (!run.Goes(call))
+			{
+				return false;
+			}
+
+			lock (_lock)
+			{
+				if (call.IsOk)
+				{
+					_sent[key] = new SentSlot(w.To.BoxHash, w.Tag, w.Print, now, now + w.Keep);
+					_refused.Remove(key);
+					run.Written++;
+				}
+				else
+				{
+					_refused[key] = now + RefusedWait;
+				}
+			}
+		}
+
+		return true;
+	}
+
+	private async Task ReadAsync(IReadOnlyList<SyncContact> contacts, Run run, CancellationToken ct)
+	{
+		var known = contacts.Select(c => c.Address).ToList();
+		for (var page = 0; page < MaxPages; page++)
+		{
+			var call = await _client.ReadAsync(_cursor, ct);
+			if (!call.IsOk)
+			{
+				(run.Failure, run.RetryAfter) = (call.Failure, call.RetryAfter);
+				return;
+			}
+
+			foreach (var row in call.Value!.Slots)
+			{
+				if (SyncValue.Open(row.Body, _me, known) is var (from, value))
+				{
+					lock (_lock)
+					{
+						run.Changed |= Take(from, value, row.Left);
+					}
+				}
+
+				_cursor = Math.Max(_cursor, row.Id);
+			}
+
+			if (!call.Value.More || call.Value.Slots.Count == 0)
+			{
+				return;
+			}
+		}
+	}
+
+	/// <summary>One opened value. True when something a page shows changed.</summary>
+	private bool Take(InboxAddress from, SyncValue value, TimeSpan left)
+	{
+		var seen = $"{from.Id}|{value.Kind}|{value.Id}";
+		if (_seen.TryGetValue(seen, out var last) && value.At < last)
+		{
+			return false; // an old value played back
+		}
+
+		switch (value.Kind)
+		{
+			case ValueKind.Presence when value.Read<Presence>() is { } read && Presence.Clean(read) is { } presence:
+				_seen[seen] = value.At;
+				_presences[from.Id] = (presence, _now() + left);
+				return true;
+
+			case ValueKind.Watch when value.Read<WatchHistory>() is { } read:
+				_seen[seen] = value.At;
+				_histories[from.Id] = WatchHistory.Clean(read);
+				return true;
+
+			case ValueKind.List when value.Read<ListCopy>() is { } copy:
+				if (_lists.TryGetValue(value.Id, out var list))
+				{
+					if (!list.Members.Contains(from.Id))
+					{
+						return false; // knowing a list's id doesn't let someone edit it
+					}
+
+					_seen[seen] = value.At;
+					return list.Merge(from.Id, copy, _now());
+				}
+
+				if (!_invitations.ContainsKey((from.Id, value.Id)) && _invitations.Keys.Count(k => k.From == from.Id) >= MaxInvitationsEach)
+				{
+					return false;
+				}
+
+				_invitations[(from.Id, value.Id)] = (from, copy);
+				return true;
+
+			default:
+				return false;
+		}
+	}
+}
+
+/// <summary>
+/// How often to ask: every 30 seconds in front or playing, every 5 minutes behind; the caller stops asking while the PC sleeps. A failure doubles the wait up to
+/// 30 minutes (design rule 5) and never undercuts the relay's Retry-After. 10% either way, so devices drift apart.
+/// </summary>
+public sealed class SyncPace(Func<double>? random = null)
+{
+	public static readonly TimeSpan Front = TimeSpan.FromSeconds(30);
+	public static readonly TimeSpan Behind = TimeSpan.FromMinutes(5);
+	public static readonly TimeSpan Longest = TimeSpan.FromMinutes(30);
+	private readonly Func<double> _random = random ?? Random.Shared.NextDouble;
+	private int _failures;
+
+	public TimeSpan Next(bool inFront)
+	{
+		_failures = 0;
+		return Spread(inFront ? Front : Behind);
+	}
+
+	public TimeSpan Failed(TimeSpan? retryAfter = null)
+	{
+		_failures = Math.Min(_failures + 1, 6);
+		var wait = Front * Math.Pow(2, _failures);
+		wait = wait > Longest ? Longest : wait;
+		return Spread(retryAfter is { } asked && asked > wait ? asked : wait);
+	}
+
+	private TimeSpan Spread(TimeSpan wait) => wait * (0.9 + 0.2 * Math.Clamp(_random(), 0, 1));
+}

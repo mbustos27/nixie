@@ -28,6 +28,9 @@ public enum InboxFailure
 	/// <summary>401: the PC's clock is off by more than the relay allows, or the key was refused.</summary>
 	Refused,
 
+	/// <summary>403: the box's owner hasn't let this key write there (friend sync), or the box is someone else's.</summary>
+	NotLetIn,
+
 	/// <summary>Anything else (a 5xx, an answer Nixie can't read).</summary>
 	Failed,
 }
@@ -71,7 +74,7 @@ public sealed class InboxClient(HttpClient http, Uri relay, InboxIdentity me, Fu
 		return await SendAsync(request, _ => Task.FromResult(true), ct);
 	}
 
-	private HttpRequestMessage Make(HttpMethod method, string path, string? query)
+	internal HttpRequestMessage Make(HttpMethod method, string path, string? query)
 	{
 		var request = new HttpRequestMessage(method, new Uri(relay, path + query));
 		foreach (var (name, value) in InboxRequests.Sign(me, method.Method, path, now().ToUnixTimeMilliseconds()))
@@ -82,7 +85,7 @@ public sealed class InboxClient(HttpClient http, Uri relay, InboxIdentity me, Fu
 		return request;
 	}
 
-	private async Task<InboxCall<T>> SendAsync<T>(HttpRequestMessage request, Func<HttpResponseMessage, Task<T>> read, CancellationToken ct)
+	internal async Task<InboxCall<T>> SendAsync<T>(HttpRequestMessage request, Func<HttpResponseMessage, Task<T>> read, CancellationToken ct)
 	{
 		var started = Environment.TickCount64;
 		try
@@ -98,7 +101,8 @@ public sealed class InboxClient(HttpClient http, Uri relay, InboxIdentity me, Fu
 			return new InboxCall<T>(default, response.StatusCode switch
 			{
 				HttpStatusCode.TooManyRequests => InboxFailure.Busy,
-				HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => InboxFailure.Refused,
+				HttpStatusCode.Unauthorized => InboxFailure.Refused,
+				HttpStatusCode.Forbidden => InboxFailure.NotLetIn,
 				_ => InboxFailure.Failed,
 			}, wait);
 		}

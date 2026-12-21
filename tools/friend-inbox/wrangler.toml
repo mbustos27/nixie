@@ -1,6 +1,6 @@
 # Draft only. Nothing is deployed. database_id is filled in by the maintainer when the D1 database exists.
 name = "nixie-friend-inbox"
-main = "src/worker.js"
+main = "src/index.js"
 compatibility_date = "2026-12-01"
 
 [triggers]
@@ -10,3 +10,12 @@ crons = ["17 3 * * *"]
 binding = "DB"
 database_name = "nixie-friend-inbox"
 database_id = "REPLACE_WHEN_CREATED"
+
+# Watch together through the relay (src/friends/room.js). The free plan needs SQLite-backed classes.
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "WatchRoom"
+
+[[migrations]]
+tag = "watch-room"
+new_sqlite_classes = ["WatchRoom"]

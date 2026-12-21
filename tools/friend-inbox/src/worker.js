@@ -1,5 +1,6 @@
 // Nixie friend inbox relay (1.21 draft; design in docs/FRIEND-INBOX.md). Stores only sealed packs addressed to a key hash.
 // Requests are signed with Ed25519: PUT by the sender, GET and DELETE by the box's owner.
+// The entry point is index.js: workerd refuses to start a Worker whose entry module exports plain values, as this one does.
 // Signed text: METHOD "\n" path "\n" timestamp(ms). Headers: X-Key (base64url public key), X-Ts, X-Sig (base64url).
 
 export const MAX_PACK = 4096;
@@ -23,12 +24,12 @@ export async function keyHash(pubBytes) {
   return [...d].map((x) => x.toString(16).padStart(2, '0')).join('');
 }
 
-function json(status, obj) {
+export function json(status, obj) {
   return new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 }
 
 // Returns { hash } for a good signature, or a Response to send back.
-async function authenticate(request, now) {
+export async function authenticate(request, now) {
   const k = request.headers.get('X-Key'), ts = request.headers.get('X-Ts'), sig = request.headers.get('X-Sig');
   if (!k || !ts || !sig) return json(401, { error: 'unsigned' });
   const t = Number(ts);
@@ -97,8 +98,3 @@ export async function sweep(env, now = Date.now()) {
   await env.DB.prepare('DELETE FROM pack WHERE created <= ?').bind(now - MAX_AGE_MS).run();
   await env.DB.prepare('DELETE FROM rate WHERE hour < ?').bind(Math.floor(now / 3600000) - 1).run();
 }
-
-export default {
-  fetch: (request, env) => handle(request, env),
-  scheduled: (_event, env, ctx) => ctx.waitUntil(sweep(env)),
-};
