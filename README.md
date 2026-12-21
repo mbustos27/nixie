@@ -191,7 +191,7 @@ issues live in [mbustos27/nixie-tv](https://github.com/mbustos27/nixie-tv).
 
 Coming, nothing dated yet:
 
-- **Engine built, no screen yet:** subtitle sync tools, a connection-speed check, shuffle, a release calendar and On your
+- **Engine built, no screen yet:** a Silo profile's own settings, subtitle sync tools, a connection-speed check, shuffle, a release calendar and On your
   other devices.
 - **Planned for Silo:** your profile's own settings and notifications.
 - **Nixie for TV 1.5:** For you on Silo (built, not released).
@@ -213,7 +213,7 @@ The full working notes are in [docs/ROADMAP.md](docs/ROADMAP.md).
 What Nixie sends to GitHub for update checks, to YouTube for trailers, to TMDB to find a trailer the server doesn't list
 (only when you press Trailer; **Settings → Playback → Look up trailers on TMDb** turns it off), and to Trakt, TMDB and
 the other outside list sources (TMDb's export files and Wikidata on by default, the rest off until you turn them on) is
-in [PRIVACY.md](PRIVACY.md).
+in [PRIVACY.md](PRIVACY.md). So is what Watch together sends, and the public servers its Direct link asks (off by default).
 
 Nixie uses Trakt but is not endorsed or certified by Trakt.
 

@@ -1,0 +1,5 @@
+# Cloudflare Pages. Nothing here is deployed, and no account id or token belongs in this file.
+# The name becomes nixie-app.pages.dev if it is free (not checked); the maintainer deploys with `npx wrangler pages deploy` from this folder.
+name = "nixie-app"
+pages_build_output_dir = "./public"
+compatibility_date = "2026-12-01"
