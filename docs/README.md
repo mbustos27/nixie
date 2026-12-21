@@ -17,7 +17,7 @@ Every document in the repository, by subject. New here? Start with [What Nixie d
 - [ROADMAP.md](ROADMAP.md): what is planned, built and released, newest entry first, with the release rules.
 - [ROADMAP-ARCHIVE.md](ROADMAP-ARCHIVE.md): the roadmap's older entries.
 - [KNOWN-ISSUES.md](KNOWN-ISSUES.md): what is open, accepted or not verified, and the fix queue.
-- [FRIEND-INBOX.md](FRIEND-INBOX.md): the design of the friend inbox and link site (the site is online; the relay is not deployed).
+- [FRIEND-INBOX.md](FRIEND-INBOX.md): the design of the friend inbox and link site (both are online; no release uses the relay yet).
 
 ## How it works
 

@@ -1,5 +1,12 @@
 # Nixie roadmap
 
+Updated 2026-12-21, 2:37 PM PT: **The friend inbox relay is online** (2:37 PM PT; the owner added the Workers permission and a `workers.dev` name). No release contacts it, so nothing changes for anybody yet.
+
+- **Checked live with throwaway keys:** PUT, GET, DELETE, the websocket (a push arrived 202 ms after the PUT was sent) and four refusals (a copy, a changed body, no signature, another key).
+- **Updates are by hand only.** A push to `main` tests it and never deploys it.
+- **Before a release uses it:** choose the address for good. It holds the account's `workers.dev` name, which can be renamed in Cloudflare; the workflow's log hides it.
+- **Not checked:** the free plan's counters, sockets across a deploy, Nixie itself against the live relay.
+
 Updated 2026-12-21, 2:36 PM PT: **The Core tests pass on Linux, so cloud work can be checked** (tests and one internal seam in `TmdbToken`; nothing the app does changes; not run on Windows yet).
 
 - **Before:** 75 failures, then the test host crashed and about 1,800 tests never ran. **Now:** the run ends. The last full one had 9,708 passes and 1 failure, a test that raced with its own index read; fixed, and it passes alone.

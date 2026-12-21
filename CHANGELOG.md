@@ -23,11 +23,11 @@ screens yet, a server draft and a site: nothing in the app calls them.
 - **Friend inbox, security fixes (2026-12-21, 1:53 PM PT).** The relay can't see who sent a stored suggestion, bring an old
   one back, or change a request. A friend's full inbox no longer holds up what you send to others.
 - **Nixie has a site: [nixie-app.pages.dev](https://nixie-app.pages.dev) (2026-12-21, 1:49 PM PT).** A workflow tests the site and
-  the relay and deploys the site to Cloudflare, with a dry run first. The relay waits for a fix: anyone
-  with a person's address could fill their inbox.
+  the relay and deploys the site to Cloudflare, with a dry run first. The friend inbox relay
+  is online too (2:37 PM PT), but no release uses it yet.
 - **Friend inbox, push (idea for 1.21; 2026-12-21, 1:44 PM PT).** The relay sends a suggestion or a watch invite to the
   friend's Nixie as it is written, over a websocket; while that is down Nixie asks every 30 seconds. Packs hold all 50
-  titles. The relay holds only sealed text, in one Durable Object per person instead of D1. Not deployed, and no screen uses it.
+  titles. The relay holds only sealed text, in one Durable Object per person instead of D1. No screen uses it.
 - **Silo profile settings, engine (planned for 1.16; 2026-12-21, 1:42 PM PT).** Reads and saves five of a Silo profile's own
   playback settings (audio and subtitle language, subtitle mode, forced subtitles, play the next episode), so they can
   follow it between apps. A choice made on this PC still wins, and the last copy read stands in when Silo can't be

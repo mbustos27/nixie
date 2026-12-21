@@ -1,7 +1,7 @@
 # Tests the site (site/) and the friend inbox relay (tools/friend-inbox/), then deploys the site to Cloudflare.
 # One-time setup: site/README.md, "Put it online". What a run may do is decided in tools/cloudflare/plan.js:
 # a push only updates a site that is already online; the first deploy is a run started by hand with "Dry run" off.
-# The relay is only tested, unless a run started by hand has its box ticked. Not before docs/SECURITY-REVIEW.md says it may go up.
+# The relay is only tested, unless a run started by hand has its box ticked.
 name: Cloudflare
 
 on:
@@ -12,7 +12,7 @@ on:
         type: boolean
         default: true
       relay:
-        description: Also deploy the relay (leave off, see docs/SECURITY-REVIEW.md)
+        description: Also deploy the relay
         type: boolean
         default: false
   push:
