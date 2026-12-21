@@ -26,10 +26,10 @@ public sealed record InboxContact(string Name, byte[] PublicKey, InboxLink Link,
 }
 
 /// <summary>
-/// All the friend inbox keeps on this PC. <c>Seed</c> is the inbox's private key: never logged, never sent. <c>Since</c> and <c>Seen</c> are
+/// All the friend inbox keeps on this PC. <c>Seed</c> is the inbox's private key: never logged, never sent. <c>Seen</c> is
 /// <see cref="InboxPoller"/>'s: what it read already.
 /// </summary>
-public sealed record InboxSaved(byte[] Seed, string Name, long Since, IReadOnlyDictionary<string, DateTimeOffset> Seen, IReadOnlyList<InboxContact> Contacts)
+public sealed record InboxSaved(byte[] Seed, string Name, IReadOnlyDictionary<string, DateTimeOffset> Seen, IReadOnlyList<InboxContact> Contacts)
 {
 	/// <summary>No names or keys: a record's own text would carry them into a log.</summary>
 	public override string ToString() => $"InboxSaved ({Contacts.Count} contacts)";

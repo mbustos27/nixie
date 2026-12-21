@@ -3,23 +3,15 @@
 // and the socket by the box's owner. Signed text, one per line: "nixie-inbox-v1", host, METHOD, path with its query, timestamp (ms), SHA-256
 // of the body (hex): good for this relay, this request and this body only. Headers: X-Key (base64url public key), X-Ts, X-Sig.
 
+import { b64uToBytes, bytesToB64u, keyHash } from './bytes.js';
+
+export { b64uToBytes, bytesToB64u, keyHash };
+
 export const MAX_PACK = 16384;
 export const CLOCK_SKEW_MS = 5 * 60 * 1000;
 const SEALED = /^[A-Za-z0-9._-]+$/; // what a sealed pack is made of: anything readable is refused
 
 const enc = new TextEncoder();
-
-export function b64uToBytes(s) {
-  const p = s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (s.length % 4)) % 4);
-  return Uint8Array.from(atob(p), (c) => c.charCodeAt(0));
-}
-export function bytesToB64u(b) {
-  return btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
-export async function keyHash(pubBytes) {
-  const d = new Uint8Array(await crypto.subtle.digest('SHA-256', pubBytes));
-  return [...d].map((x) => x.toString(16).padStart(2, '0')).join('');
-}
 
 export function json(status, obj, headers = {}) {
   return new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers } });
@@ -39,7 +31,8 @@ async function readBody(request) {
   }
 }
 
-// Returns { hash } for a good signature, or a Response to send back.
+// Returns { hash, request } for a good signature, or a Response to send back. `request` tells a copy: its id is over the key and the signed
+// text (not the headers, whose base64 can be written in more than one way), and past `until` the clock check refuses the copy by itself.
 export async function authenticate(request, now, body = new Uint8Array(0)) {
   const k = request.headers.get('X-Key'), ts = request.headers.get('X-Ts'), sig = request.headers.get('X-Sig');
   if (!k || !ts || !sig) return json(401, { error: 'unsigned' });
@@ -53,10 +46,21 @@ export async function authenticate(request, now, body = new Uint8Array(0)) {
     const text = ['nixie-inbox-v1', url.host, request.method, url.pathname + url.search, ts, await keyHash(body)].join('\n');
     const ok = await crypto.subtle.verify('Ed25519', key, b64uToBytes(sig), enc.encode(text));
     if (!ok) return json(401, { error: 'signature' });
-    return { hash: await keyHash(pub) };
+    const hash = await keyHash(pub);
+    return { hash, request: { id: await keyHash(enc.encode(hash + '\n' + text)), until: t + CLOCK_SKEW_MS + 60 * 1000 } };
   } catch {
     return json(401, { error: 'signature' });
   }
+}
+
+// Whose connection a request came over: Cloudflare sets this header itself, a client can't. A home or a server gets a whole IPv6 /64, so
+// that counts as one address. Null off Cloudflare (tests), where only the limits by key hold.
+export function addressOf(request) {
+  const ip = request.headers.get('CF-Connecting-IP');
+  if (!ip?.includes(':')) return ip || null;
+  const [head, tail] = ip.toLowerCase().split('::').map((side) => side.split(':').filter(Boolean));
+  const all = tail ? [...head, ...Array(Math.max(0, 8 - head.length - tail.length)).fill('0'), ...tail] : head;
+  return all.slice(0, 4).map((group) => parseInt(group, 16).toString(16)).join(':') + '::/64';
 }
 
 export async function handle(request, env, now = Date.now()) {
@@ -73,6 +77,10 @@ export async function handle(request, env, now = Date.now()) {
   if (!put && !list && !live && !remove) return json(405, { error: 'method' });
   if (live && request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return json(426, { error: 'websocket only' }, { upgrade: 'websocket' });
 
+  // wrangler.toml's [[ratelimits]]: before the body, the signature and any box, so a flood from one address costs as little as it can
+  const address = addressOf(request);
+  if (address && env.BY_ADDRESS && !(await env.BY_ADDRESS.limit({ key: address })).success) return json(429, { error: 'slow down' }, { 'retry-after': '60' });
+
   const bytes = put ? await readBody(request) : undefined;
   if (bytes === null) return json(413, { error: 'too large' });
   const who = await authenticate(request, now, bytes);
@@ -82,9 +90,11 @@ export async function handle(request, env, now = Date.now()) {
     const body = new TextDecoder().decode(bytes);
     if (body.length === 0) return json(400, { error: 'empty' });
     if (!SEALED.test(body)) return json(400, { error: 'not sealed' });
-    const turn = await boxOf(who.hash).takeWrite(now);
+    const turn = await boxOf(who.hash).takeWrite(now, who.request);
+    if (turn.again) return json(401, { error: 'used' });
     if (!turn.ok) return json(429, { error: 'slow down' }, { 'retry-after': String(turn.wait) });
-    const kept = await boxOf(box).put(body, now);
+    const kept = await boxOf(box).put(body, now, who.hash, address);
+    // no Retry-After: it tells Nixie that only this box is shut, so what is for other friends still goes out
     return kept.full ? json(429, { error: 'box full' }) : json(201, { id: kept.id });
   }
 
@@ -96,6 +106,7 @@ export async function handle(request, env, now = Date.now()) {
 
   const since = Number(url.searchParams.get('since') ?? 0);
   if (!Number.isSafeInteger(since) || since < 0) return json(400, { error: 'since' });
+  if (live && !(await boxOf(box).first(now, who.request))) return json(401, { error: 'used' });
   if (live) return boxOf(box).fetch(new Request(`https://box/live?since=${since}`, { headers: { Upgrade: 'websocket' } }));
   return json(200, { packs: await boxOf(box).list(since, now) });
 }

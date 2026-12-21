@@ -9,8 +9,8 @@ namespace FluentFin.Core.Social.Inbox;
 /// <summary>Nixie 1.21 (friend inbox): opens the relay's push for this PC's box. A fake stands in for it in tests.</summary>
 public interface IInboxSocket
 {
-	/// <summary>A connection that said hello, or why there is none. It first gives every pack after <paramref name="since"/>, then each new one as it is written.</summary>
-	Task<InboxCall<IInboxConnection>> OpenAsync(long since, CancellationToken ct);
+	/// <summary>A connection that said hello, or why there is none. It first gives every pack that waits, then each new one as it is written.</summary>
+	Task<InboxCall<IInboxConnection>> OpenAsync(CancellationToken ct);
 }
 
 public interface IInboxConnection : IAsyncDisposable
@@ -35,9 +35,9 @@ public sealed class InboxSocket(Uri relay, InboxIdentity me, Func<DateTimeOffset
 	private static readonly HttpMessageInvoker Direct = new(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false }); // on its own, ClientWebSocket follows 50 redirects with the signed headers
 	private static readonly TimeSpan HelloWithin = TimeSpan.FromSeconds(15);
 
-	public async Task<InboxCall<IInboxConnection>> OpenAsync(long since, CancellationToken ct)
+	public async Task<InboxCall<IInboxConnection>> OpenAsync(CancellationToken ct)
 	{
-		var asked = new Uri(_relay, $"{InboxRequests.LivePath(me.Me)}?since={since}");
+		var asked = new Uri(_relay, $"{InboxRequests.LivePath(me.Me)}?since=0");
 		var address = new UriBuilder(asked);
 		address.Scheme = address.Scheme == Uri.UriSchemeHttp ? Uri.UriSchemeWs : Uri.UriSchemeWss;
 		var socket = new ClientWebSocket();

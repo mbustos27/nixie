@@ -466,6 +466,7 @@ public sealed class PunchSessionTests
 		var store = Store();
 		var vm = new WatchTogetherViewModel(w.Guest, store) { JoinText = w.Host.InviteCode! };
 		await vm.JoinCommand.ExecuteAsync(null);
+		await vm.JoinAnywayCommand.ExecuteAsync(null); // the invite isn't signed
 		Assert.True(vm.HasAnswer);
 		Assert.StartsWith("NXA1-", vm.AnswerCode);
 		Assert.True(vm.IsActive);

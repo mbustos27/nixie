@@ -15,7 +15,7 @@ public sealed class FriendInboxSecurityTests
 	private static SuggestionPack Pack(DateTimeOffset? at = null) => SuggestionPack.Create([new PackTitle(PackTitle.Movie, "Film", 2000, Tmdb: "1000")], null, at ?? Now);
 
 	private static InboxPoller Poller(Func<HttpRequestMessage, HttpResponseMessage> relay, InboxSeen? seen = null) =>
-		new(Client(relay), Bob, () => [Alice.Me], new InboxSchedule(() => 0.5), 0, () => Now, seen);
+		new(Client(relay), Bob, () => [Alice.Me], new InboxSchedule(() => 0.5), () => Now, seen);
 
 	private static InboxClient Client(Func<HttpRequestMessage, HttpResponseMessage> relay) =>
 		new(new HttpClient(new Relay(relay)), new Uri("https://relay.example"), Bob, () => Now);
@@ -71,8 +71,8 @@ public sealed class FriendInboxSecurityTests
 		var text = SealedPack.SealWatch("NXA1-abcd", Alice, Bob.Me, Now)!;
 		var got = new List<InboxArrival>();
 		var poller = Poller(_ => Answer("{}"));
-		Assert.True(poller.Take(new InboxPackRow(1, text), got.Add));
-		Assert.False(poller.Take(new InboxPackRow(2, text), got.Add));
+		Assert.Equal(InboxTaken.Kept, poller.Take(new InboxPackRow(1, text), got.Add));
+		Assert.Equal(InboxTaken.Dropped, poller.Take(new InboxPackRow(2, text), got.Add));
 		Assert.Single(got);
 	}
 
@@ -151,7 +151,7 @@ public sealed class FriendInboxSecurityTests
 		var put = await new InboxClient(http, new Uri($"http://127.0.0.1:{port}"), Bob, () => Now).PutAsync(Alice.Me, "NXS1.x");
 		Assert.Equal(InboxFailure.Failed, put.Failure);
 		Assert.Equal(1, asked);
-		var asSocket = await new InboxSocket(new Uri($"http://127.0.0.1:{port}"), Bob, () => Now).OpenAsync(0, default);
+		var asSocket = await new InboxSocket(new Uri($"http://127.0.0.1:{port}"), Bob, () => Now).OpenAsync(default);
 		Assert.False(asSocket.IsOk);
 		Assert.Equal(2, asked);
 
@@ -209,5 +209,61 @@ public sealed class FriendInboxSecurityTests
 		var text = SealedPack.Seal(Pack() with { Note = new string('a', 4 * 1024 * 1024) }, Alice, Bob.Me)!;
 		Assert.True(text.Length <= SealedPack.MaxText);
 		Assert.False(SealedPack.Open(text, Bob, [Alice.Me]).IsOk);
+	}
+
+	/// <summary>A box like the relay's: 50 rows after "since", and deletes that hold.</summary>
+	private static Func<HttpRequestMessage, HttpResponseMessage> Box(SortedDictionary<long, string> box) => r =>
+	{
+		if (r.Method == HttpMethod.Delete)
+		{
+			box.Remove(long.Parse(r.RequestUri!.AbsolutePath.Split('/')[^1]));
+			return Answer("{}");
+		}
+
+		var since = long.Parse(r.RequestUri!.Query.Split("since=")[1]);
+		return Rows([.. box.Where(b => b.Key > since).Take(InboxClient.MaxRows).Select(b => (b.Key, b.Value))]);
+	};
+
+	[Fact]
+	public async Task A_huge_id_from_the_relay_does_not_hide_later_packs()
+	{
+		var box = new SortedDictionary<long, string> { [long.MaxValue] = "junk" };
+		var poller = Poller(Box(box));
+		await poller.PollAsync();
+		box[1] = SealedPack.Seal(Pack(), Alice, Bob.Me, Now)!;
+		Assert.Single((await poller.PollAsync()).Received);
+		Assert.Empty(box);
+	}
+
+	[Fact]
+	public async Task A_pack_that_cannot_be_saved_stays_on_the_relay_and_hides_no_other()
+	{
+		var box = new SortedDictionary<long, string>();
+		for (var id = 1; id <= InboxClient.MaxRows; id++)
+		{
+			box[id] = SealedPack.SealWatch("NXA1-bad", Alice, Bob.Me, Now)!;
+		}
+
+		box[60] = SealedPack.SealWatch("NXA1-good", Alice, Bob.Me, Now)!; // behind a whole page that fails
+		var poller = Poller(Box(box));
+		var saved = new List<string>();
+		var step = await poller.ReadAsync(i => saved.Add(i.WatchCode == "NXA1-bad" ? throw new IOException("the disk is full") : i.WatchCode!));
+		Assert.Equal((InboxFailure.None, 1, 0), (step.Failure, step.Count, step.Dropped));
+		Assert.Equal(["NXA1-good"], saved);
+		Assert.Equal(InboxClient.MaxRows, box.Count);
+
+		Assert.Equal(InboxClient.MaxRows, (await poller.ReadAsync(i => saved.Add(i.WatchCode!))).Count); // the disk has room again
+		Assert.Empty(box);
+	}
+
+	[Fact]
+	public void A_links_fingerprint_comes_from_the_key_not_the_name()
+	{
+		var link = FriendLink.TryParse(Alice.Me.ToCode())!;
+		Assert.Matches("^([A-HJ-NP-Z2-9]{4} ){3}[A-HJ-NP-Z2-9]{4}$", link.Fingerprint);
+		Assert.Equal(Alice.Me.Fingerprint, link.Fingerprint);
+		Assert.Equal(Alice.Me.Fingerprint, (Alice.Me with { Name = "Sam" }).Fingerprint);
+		Assert.NotEqual(Alice.Me.Fingerprint, InboxIdentity.Create("Alice").Me.Fingerprint);
+		Assert.Equal("8DV7 Q8ZB 7HA7 ZR88", KeyFingerprint.Of(new byte[32])); // what one Nixie shows, every other must
 	}
 }

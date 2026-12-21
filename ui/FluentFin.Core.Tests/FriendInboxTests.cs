@@ -216,16 +216,15 @@ public sealed class FriendInboxTests
 		Assert.Single(result.Received);
 		Assert.Equal("Alice", result.Received[0].From.Name);
 		Assert.Equal(2, result.Dropped);
-		Assert.Equal(12, poller.Since);
 		Assert.Equal([7L, 9L, 12L], relay.Deleted);
 		Assert.Equal(TimeSpan.FromMinutes(30), result.NextIn);
 		Assert.Equal(1, relay.PutCount);
 		Assert.True(relay.AllSignedAndFresh); // every call carried a good signature and a clock inside the Worker's 5 minutes
 
-		// the next poll asks after id 12
+		// the next poll asks for the whole box again: what was read is gone from it
 		relay.Boxed.Clear();
 		await poller.PollAsync();
-		Assert.Contains("since=12", relay.LastQuery);
+		Assert.Contains("since=0", relay.LastQuery);
 	}
 
 	[Fact]

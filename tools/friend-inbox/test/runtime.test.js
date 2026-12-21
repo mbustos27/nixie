@@ -65,6 +65,22 @@ test('a fifth socket replaces the oldest, and another key gets no socket', async
   assert.equal((await call(a, 'GET', `/box/${b.hash}/live`, undefined, { Upgrade: 'websocket' })).status, 403);
 });
 
+test('the address limit of wrangler.toml is bound: a flood from one address gets 429, another address does not', async () => {
+  const from = (ip) => relay.mf.dispatchFetch(new URL('/box/' + '0'.repeat(64), relay.url), { headers: { 'CF-Connecting-IP': ip } }).then((r) => r.status);
+  const got = await Promise.all(Array.from({ length: 700 }, () => from('203.0.113.7'))); // 700: the minute may turn over in the middle
+  assert.ok(got.includes(401) && got.includes(429), JSON.stringify([...new Set(got)]));
+  assert.equal(await from('198.51.100.9'), 401);
+});
+
+test('a copy of a write is refused by the real runtime', async () => {
+  const a = await identity(), b = await identity(), path = `/box/${b.hash}`, ts = String(Date.now());
+  const text = ['nixie-inbox-v1', relay.url.host, 'PUT', path, ts, await keyHash(new TextEncoder().encode('x'))].join('\n');
+  const sig = bytesToB64u(new Uint8Array(await crypto.subtle.sign('Ed25519', a.kp.privateKey, new TextEncoder().encode(text))));
+  const send = () => relay.mf.dispatchFetch(new URL(path, relay.url), { method: 'PUT', body: 'x', headers: { 'X-Key': a.b64, 'X-Ts': ts, 'X-Sig': sig } });
+  assert.deepEqual([(await send()).status, (await send()).status], [201, 401]);
+  assert.deepEqual(await listed(b), ['x']);
+});
+
 test('an idle socket still gets a push after its box hibernated', async () => {
   const a = await identity(), b = await identity(), s = await live(b);
   await s.next();

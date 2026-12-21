@@ -9,8 +9,9 @@ export class InboxBox extends DurableObject {
     this.box = new Box(ctx);
   }
 
-  takeWrite(now) { return this.box.takeWrite(now); }
-  put(body, now) { return this.box.put(body, now); }
+  takeWrite(now, request) { return this.box.takeWrite(now, request); }
+  first(now, request) { return this.box.first(now, request); }
+  put(body, now, sender, address) { return this.box.put(body, now, sender, address); }
   list(since, now) { return this.box.list(since, now); }
   nudge(what) { this.box.nudge(what); }
   remove(id) { this.box.remove(id); }

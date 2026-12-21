@@ -35,7 +35,7 @@ The pages find a new release by themselves. By hand: the saved copies in `index.
 ## Put it online (the maintainer, once)
 
 GitHub Actions deploys this site ([.github/workflows/cloudflare.yml](../.github/workflows/cloudflare.yml)). It also tests the friend inbox
-relay, but doesn't deploy it: that waits for the open finding in [docs/SECURITY-REVIEW.md](../docs/SECURITY-REVIEW.md).
+relay, but doesn't deploy it: no Nixie uses it yet ([how, when one does](../tools/friend-inbox/README.md)).
 
 1. **Open Workers & Pages** in the [Cloudflare dashboard](https://dash.cloudflare.com/?to=/:account/workers-and-pages) and copy the
    **Account ID** shown there.
