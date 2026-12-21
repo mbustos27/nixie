@@ -5,6 +5,8 @@
 Merged to `main` since 1.20.0, newest first. These are engines with no screens yet, a server draft and a site: nothing in the
 app calls them, so a build of `main` looks and behaves like 1.20.0.
 
+- **The site and the relay can be put online from GitHub (2026-12-21, 1:49 PM PT).** A workflow tests both and deploys
+  them to Cloudflare, with a dry run first. Nothing is online yet: the first deploy is started by hand.
 - **Friend inbox, push (idea for 1.21; 2026-12-21, 1:44 PM PT).** The relay sends a suggestion or a watch invite to the
   friend's Nixie as it is written, over a websocket; while that is down Nixie asks every 30 seconds. Packs hold all 50
   titles. The relay holds only sealed text, in one Durable Object per person instead of D1. Not deployed, and no screen uses it.
