@@ -4,7 +4,7 @@ Every document in the repository, by subject. New here? Start with [What Nixie d
 
 ## Using Nixie
 
-- [FEATURES.md](FEATURES.md): what the app does (not yet updated for 1.15 to 1.20; the [changelog](../CHANGELOG.md) has those).
+- [FEATURES.md](FEATURES.md): what the app does, up to 1.20.
 - [SHORTCUTS.md](SHORTCUTS.md): the keyboard and mouse shortcuts.
 - [WATCH-TOGETHER.md](WATCH-TOGETHER.md): what a Watch together invite and the direct link protect, and what they don't.
 - [CHANGELOG.md](../CHANGELOG.md): what changed in each release, and what is merged but not released.

@@ -213,7 +213,7 @@ The full working notes are in [docs/ROADMAP.md](docs/ROADMAP.md).
 What Nixie sends to GitHub for update checks, to YouTube for trailers, to TMDB to find a trailer the server doesn't list
 (only when you press Trailer; **Settings → Playback → Look up trailers on TMDb** turns it off), and to Trakt, TMDB and
 the other outside list sources (TMDb's export files and Wikidata on by default, the rest off until you turn them on) is
-in [PRIVACY.md](PRIVACY.md).
+in [PRIVACY.md](PRIVACY.md). So is what Watch together sends, and the public servers its Direct link asks (off by default).
 
 Nixie uses Trakt but is not endorsed or certified by Trakt.
 
