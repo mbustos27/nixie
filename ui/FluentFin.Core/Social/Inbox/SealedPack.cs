@@ -12,13 +12,16 @@ namespace FluentFin.Core.Social.Inbox;
 /// the AES-GCM tag (16), the ciphertext (a Brotli-packed pack), and an Ed25519 signature (64) by the sender over everything before it
 /// plus the recipient's key, so a copied pack can't be sent on to someone else. The AES key comes from HKDF of the X25519 secret
 /// (recipient's key converted from their Ed25519 one), salted with both public halves. At most <see cref="MaxText"/> characters, the
-/// relay's 4 KB; <see cref="Seal"/> drops titles from the end until it fits.
+/// relay's 16 KB; <see cref="Seal"/> drops titles from the end until it fits. The first byte says what is inside: 1 a suggestion pack,
+/// 2 a watch code (an invite, or the answer to a direct one), so a friend gets it without copying and pasting.
 /// </summary>
 public static class SealedPack
 {
 	public const string Prefix = "NXS1.";
-	public const int MaxText = 4096;
+	public const int MaxText = 16 * 1024;
 	private const int MaxPacked = 48 * 1024;
+	private const byte KindPack = 1;
+	private const byte KindWatch = 2;
 	private static readonly byte[] Info = Encoding.ASCII.GetBytes("nixie-inbox-v1");
 
 	/// <summary>The sealed text for <paramref name="to"/>, with as many of the pack's titles as fit; null when not even the note fits.</summary>
@@ -43,15 +46,26 @@ public static class SealedPack
 		}
 	}
 
+	/// <summary>A watch code sealed for <paramref name="to"/>: an invite (<c>NXW1-</c>) or an answer (<c>NXA1-</c>), as its own ToCode wrote it; null for anything else.</summary>
+	public static string? SealWatch(string code, InboxIdentity from, InboxAddress to) =>
+		IsWatchCode(code) ? SealBytes(KindWatch, Encoding.ASCII.GetBytes(code), from, to, null) : null;
+
+	private static bool IsWatchCode(string? code) =>
+		code is { Length: <= WatchInvite.MaxCode } && (code.StartsWith(WatchInvite.Prefix, StringComparison.Ordinal) || code.StartsWith(Punch.PunchAnswer.Prefix, StringComparison.Ordinal))
+		&& code.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
+
 	/// <param name="claimedSender">Tests only: the key written as the sender, to build what a forger would send.</param>
-	internal static string SealAll(SuggestionPack pack, InboxIdentity from, InboxAddress to, byte[]? claimedSender = null)
+	internal static string SealAll(SuggestionPack pack, InboxIdentity from, InboxAddress to, byte[]? claimedSender = null) =>
+		SealBytes(KindPack, JsonSerializer.SerializeToUtf8Bytes(pack, SuggestionPack.Options), from, to, claimedSender);
+
+	private static string SealBytes(byte kind, byte[] content, InboxIdentity from, InboxAddress to, byte[]? claimedSender)
 	{
-		var plain = Brotli(JsonSerializer.SerializeToUtf8Bytes(pack, SuggestionPack.Options));
+		var plain = Brotli(content);
 		var ephemeral = new X25519PrivateKeyParameters(RandomNumberGenerator.GetBytes(32));
 		var ephPub = ephemeral.GeneratePublicKey().GetEncoded();
 		var key = Derive(ephemeral, InboxKeys.ToX25519Public(to.PublicKey) ?? throw new ArgumentException("not a key", nameof(to)), ephPub, to.PublicKey);
 		var nonce = RandomNumberGenerator.GetBytes(12);
-		var header = Header(claimedSender ?? from.Me.PublicKey, ephPub);
+		var header = Header(kind, claimedSender ?? from.Me.PublicKey, ephPub);
 		var cipher = new byte[plain.Length];
 		var tag = new byte[16];
 		using (var gcm = new AesGcm(key, 16))
@@ -82,7 +96,7 @@ public static class SealedPack
 		}
 
 		var all = Base64Url.TryDecode(text[Prefix.Length..]);
-		if (all is null || all.Length < 1 + 32 + 32 + 12 + 16 + 64 || all[0] != 1)
+		if (all is null || all.Length < 1 + 32 + 32 + 12 + 16 + 64 || all[0] is not (KindPack or KindWatch))
 		{
 			return OpenResult.Bad;
 		}
@@ -116,6 +130,12 @@ public static class SealedPack
 			}
 
 			var json = Unbrotli(plain);
+			if (all[0] == KindWatch)
+			{
+				var code = json is null ? null : Encoding.ASCII.GetString(json);
+				return IsWatchCode(code) ? new OpenResult(friend, null, false, code) : OpenResult.Bad;
+			}
+
 			var pack = json is null ? null : JsonSerializer.Deserialize<SuggestionPack>(json, SuggestionPack.Options);
 			if (pack is null || pack.Titles is null || string.IsNullOrEmpty(pack.Id) || pack.Version > SuggestionPack.CurrentVersion)
 			{
@@ -130,7 +150,7 @@ public static class SealedPack
 		}
 	}
 
-	private static byte[] Header(byte[] sender, byte[] ephPub) => [1, .. sender, .. ephPub];
+	private static byte[] Header(byte kind, byte[] sender, byte[] ephPub) => [kind, .. sender, .. ephPub];
 
 	// both sides reach the same secret: eph private x recipient X25519 public, or recipient private x eph public
 	private static byte[] Derive(X25519PrivateKeyParameters mine, byte[] theirX25519, byte[] ephPub, byte[] recipientEd)
@@ -171,10 +191,10 @@ public static class SealedPack
 	}
 }
 
-/// <summary>What <see cref="SealedPack.Open"/> found: the sender and the pack, or why not.</summary>
-public sealed record OpenResult(InboxAddress? From, SuggestionPack? Pack, bool IsUnknownSender)
+/// <summary>What <see cref="SealedPack.Open"/> found: the sender and the pack or the watch code, or why not.</summary>
+public sealed record OpenResult(InboxAddress? From, SuggestionPack? Pack, bool IsUnknownSender, string? WatchCode = null)
 {
-	public bool IsOk => Pack is not null;
+	public bool IsOk => Pack is not null || WatchCode is not null;
 
 	public static OpenResult Bad { get; } = new(null, null, false);
 

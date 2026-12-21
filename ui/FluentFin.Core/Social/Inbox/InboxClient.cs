@@ -19,7 +19,7 @@ public enum InboxFailure
 {
 	None,
 
-	/// <summary>The relay couldn't be reached (offline, DNS, timeout): try again later, slower.</summary>
+	/// <summary>The relay couldn't be reached (offline, DNS, timeout) or can't answer now (a 5xx, the free plan's day used up): try again later, slower.</summary>
 	Offline,
 
 	/// <summary>429: the box is full or the sender wrote too much this hour.</summary>
@@ -28,7 +28,7 @@ public enum InboxFailure
 	/// <summary>401: the PC's clock is off by more than the relay allows, or the key was refused.</summary>
 	Refused,
 
-	/// <summary>Anything else (a 5xx, an answer Nixie can't read).</summary>
+	/// <summary>Anything else (a pack it won't take, an answer Nixie can't read).</summary>
 	Failed,
 }
 
@@ -71,6 +71,14 @@ public sealed class InboxClient(HttpClient http, Uri relay, InboxIdentity me, Fu
 		return await SendAsync(request, _ => Task.FromResult(true), ct);
 	}
 
+	internal static InboxFailure FailureOf(HttpStatusCode status) => status switch
+	{
+		HttpStatusCode.TooManyRequests => InboxFailure.Busy,
+		HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => InboxFailure.Refused,
+		>= HttpStatusCode.InternalServerError => InboxFailure.Offline, // the queue is kept: only a 4xx says a pack is bad
+		_ => InboxFailure.Failed,
+	};
+
 	private HttpRequestMessage Make(HttpMethod method, string path, string? query)
 	{
 		var request = new HttpRequestMessage(method, new Uri(relay, path + query));
@@ -95,12 +103,7 @@ public sealed class InboxClient(HttpClient http, Uri relay, InboxIdentity me, Fu
 			}
 
 			var wait = response.Headers.RetryAfter?.Delta;
-			return new InboxCall<T>(default, response.StatusCode switch
-			{
-				HttpStatusCode.TooManyRequests => InboxFailure.Busy,
-				HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => InboxFailure.Refused,
-				_ => InboxFailure.Failed,
-			}, wait);
+			return new InboxCall<T>(default, FailureOf(response.StatusCode), wait);
 		}
 		catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
 		{

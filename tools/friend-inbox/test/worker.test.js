@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { handle, sweep, keyHash, bytesToB64u, MAX_PACK, MAX_PER_BOX, MAX_WRITES_PER_HOUR, MAX_AGE_MS } from '../src/worker.js';
-import { fakeDb } from './fakedb.js';
+import { handle, keyHash, bytesToB64u, MAX_PACK } from '../src/worker.js';
+import { MAX_PER_BOX, MAX_WRITES_PER_HOUR, MAX_AGE_MS, MAX_SOCKETS, CLOSE_REPLACED, CLOSE_BAD_FRAME } from '../src/box.js';
+import { fakeBoxes, fakeSocket } from './fakes.js';
 
 const NOW = 1_800_000_000_000;
 const enc = new TextEncoder();
@@ -16,7 +17,7 @@ async function req(id, method, path, { body, ts = NOW, tamper } = {}) {
   if (tamper) sig[0] ^= 1;
   return new Request('https://x.example' + path, { method, body, headers: { 'X-Key': id.b64, 'X-Ts': String(ts), 'X-Sig': bytesToB64u(sig) } });
 }
-const env = () => ({ DB: fakeDb() });
+const env = () => ({ BOX: fakeBoxes() });
 
 test('a sealed pack goes in from a sender and comes out for the owner, who can delete it', async () => {
   const e = env(), alice = await identity(), bob = await identity();
@@ -34,7 +35,7 @@ test('only the owner can list or delete: another key gets 403', async () => {
   await handle(await req(alice, 'PUT', `/box/${bob.hash}`, { body: 'x' }), e, NOW);
   assert.equal((await handle(await req(alice, 'GET', `/box/${bob.hash}`), e, NOW)).status, 403);
   assert.equal((await handle(await req(alice, 'DELETE', `/box/${bob.hash}/1`), e, NOW)).status, 403);
-  assert.equal(e.DB.packs.length, 1);
+  assert.equal(e.BOX.packs(bob.hash).length, 1);
 });
 
 test('unsigned, forged, wrong-path and stale requests are refused with 401', async () => {
@@ -45,29 +46,32 @@ test('unsigned, forged, wrong-path and stale requests are refused with 401', asy
   const other = await req(a, 'PUT', `/box/${a.hash}`, { body: 'x' }); // signed for another path, sent to bob's box
   const moved = new Request(`https://x.example/box/${b.hash}`, { method: 'PUT', body: 'x', headers: other.headers });
   assert.equal((await handle(moved, e, NOW)).status, 401);
-  assert.equal(e.DB.packs.length, 0);
+  assert.equal(e.BOX.packs(b.hash).length, 0);
 });
 
-test('a pack over 4 KB gets 413 and an empty one 400; exactly 4 KB is accepted', async () => {
+test('a pack over 16 KB gets 413, an empty or readable one 400; exactly 16 KB is accepted', async () => {
   const e = env(), a = await identity(), b = await identity();
   assert.equal((await handle(await req(a, 'PUT', `/box/${b.hash}`, { body: 'x'.repeat(MAX_PACK + 1) }), e, NOW)).status, 413);
   assert.equal((await handle(await req(a, 'PUT', `/box/${b.hash}`, { body: '' }), e, NOW)).status, 400);
+  assert.equal((await handle(await req(a, 'PUT', `/box/${b.hash}`, { body: '{"title":"A film"}' }), e, NOW)).status, 400);
   assert.equal((await handle(await req(a, 'PUT', `/box/${b.hash}`, { body: 'x'.repeat(MAX_PACK) }), e, NOW)).status, 201);
 });
 
-test('a sender is held to 20 writes an hour, then free again the next hour', async () => {
+test('a sender is held to 120 writes an hour, told how long to wait, then free again the next hour', async () => {
   const e = env(), a = await identity();
   for (let i = 0; i < MAX_WRITES_PER_HOUR; i++) {
     const b = await identity(); // a different box each time, so only the sender limit can stop it
     assert.equal((await handle(await req(a, 'PUT', `/box/${b.hash}`, { body: 'x' }), e, NOW)).status, 201);
   }
   const b = await identity();
-  assert.equal((await handle(await req(a, 'PUT', `/box/${b.hash}`, { body: 'x' }), e, NOW)).status, 429);
+  const refused = await handle(await req(a, 'PUT', `/box/${b.hash}`, { body: 'x' }), e, NOW);
+  assert.equal(refused.status, 429);
+  assert.equal(Number(refused.headers.get('retry-after')), 3600 - (NOW / 1000) % 3600);
   const later = NOW + 3600000;
   assert.equal((await handle(await req(a, 'PUT', `/box/${b.hash}`, { body: 'x', ts: later }), e, later)).status, 201);
 });
 
-test('a box holds at most 50 packs, however many senders write', async () => {
+test('a box holds at most 200 packs, however many senders write', async () => {
   const e = env(), b = await identity();
   for (let i = 0; i < MAX_PER_BOX; i++) {
     const s = await identity();
@@ -90,20 +94,74 @@ test('GET honors since and hides packs older than 30 days even before the sweep 
   assert.equal((await handle(await req(b, 'GET', `/box/${b.hash}?since=-1`), e, NOW)).status, 400);
 });
 
-test('the daily sweep deletes packs past 30 days and stale rate rows, and keeps the rest', async () => {
+test('the alarm deletes packs past 30 days and old counts, then sleeps until the next one is due', async () => {
   const e = env(), a = await identity(), b = await identity();
-  const old = NOW - MAX_AGE_MS - 1000;
-  await handle(await req(a, 'PUT', `/box/${b.hash}`, { body: 'old', ts: old }), e, old);
-  await handle(await req(a, 'PUT', `/box/${b.hash}`, { body: 'fresh' }), e, NOW);
-  await sweep(e, NOW);
-  assert.deepEqual(e.DB.packs.map((p) => p.body), ['fresh']);
-  assert.equal(e.DB.rate.size, 1);
+  await handle(await req(a, 'PUT', `/box/${b.hash}`, { body: 'first' }), e, NOW);
+  const later = NOW + 1000 * 3600;
+  await handle(await req(a, 'PUT', `/box/${b.hash}`, { body: 'second', ts: later }), e, later);
+  const box = e.BOX.at(b.hash);
+  assert.equal(box.ctx.alarmAt, NOW + MAX_AGE_MS); // set by the first pack, not pushed back by the second
+  await box.alarm(NOW + MAX_AGE_MS);
+  assert.deepEqual(e.BOX.packs(b.hash).map((p) => p.body), ['second']);
+  assert.equal(box.ctx.alarmAt, later + MAX_AGE_MS);
+  box.ctx.alarmAt = null;
+  await box.alarm(later + MAX_AGE_MS);
+  assert.equal(e.BOX.packs(b.hash).length, 0);
+  assert.equal(box.ctx.alarmAt, null); // nothing left: the box never wakes on its own again
+  const id = (await box.put('third', later)).id;
+  assert.equal(id, 3); // ids go on after a sweep, so a client's "since" can't hide a new pack
 });
 
-test('the server stores no sender, name, title or address: a pack row holds only box, body and time', async () => {
+test('the server stores no sender, name, title or address: a pack row holds only id, body and time', async () => {
   const e = env(), a = await identity(), b = await identity();
   await handle(await req(a, 'PUT', `/box/${b.hash}`, { body: 'sealed' }), e, NOW);
-  assert.deepEqual(Object.keys(e.DB.packs[0]).sort(), ['body', 'box', 'created', 'id']);
+  assert.deepEqual(Object.keys(e.BOX.packs(b.hash)[0]).sort(), ['body', 'created', 'id']);
+});
+
+// ---- the socket
+test('a socket gets hello, what waited after since, then each new pack as it is written', async () => {
+  const e = env(), a = await identity(), b = await identity();
+  await handle(await req(a, 'PUT', `/box/${b.hash}`, { body: 'one' }), e, NOW);
+  await handle(await req(a, 'PUT', `/box/${b.hash}`, { body: 'two' }), e, NOW);
+  const box = e.BOX.at(b.hash), ws = fakeSocket();
+  box.join(ws, 1, NOW);
+  assert.deepEqual(ws.sent, [{ t: 'hello', waiting: 1 }, { t: 'pack', id: 2, body: 'two' }]);
+  await handle(await req(a, 'PUT', `/box/${b.hash}`, { body: 'three' }), e, NOW);
+  assert.deepEqual(ws.sent.at(-1), { t: 'pack', id: 3, body: 'three' });
+  box.nudge('slot');
+  assert.deepEqual(ws.sent.at(-1), { t: 'nudge', what: 'slot' });
+  box.message(ws, '{"t":"read","id":3}');
+  assert.deepEqual(e.BOX.packs(b.hash).map((p) => p.id), [1, 2]);
+});
+
+test('a socket that fails to send does not lose the pack or stop the others', async () => {
+  const e = env(), a = await identity(), b = await identity();
+  const box = e.BOX.at(b.hash), dead = fakeSocket(), good = fakeSocket();
+  box.join(dead, 0, NOW); box.join(good, 0, NOW + 1);
+  dead.send = () => { throw new Error('gone'); };
+  assert.equal((await handle(await req(a, 'PUT', `/box/${b.hash}`, { body: 'x' }), e, NOW)).status, 201);
+  assert.equal(good.sent.at(-1).body, 'x');
+  assert.equal(e.BOX.packs(b.hash).length, 1);
+});
+
+test('a box keeps the four newest sockets; a frame that is not a read closes its socket', async () => {
+  const e = env(), b = await identity(), box = e.BOX.at(b.hash);
+  const all = Array.from({ length: MAX_SOCKETS + 1 }, (_, i) => { const ws = fakeSocket(); box.join(ws, 0, NOW + i); return ws; });
+  assert.deepEqual(all.map((w) => w.closed?.code), [CLOSE_REPLACED, undefined, undefined, undefined, undefined]);
+  for (const [i, bad] of ['junk', '{"t":"read","id":"1 OR 1"}', new ArrayBuffer(4), '{"t":"read","id":1}' + ' '.repeat(300)].entries()) {
+    box.message(all[i + 1], bad);
+    assert.equal(all[i + 1].closed.code, CLOSE_BAD_FRAME);
+  }
+});
+
+test('the live path needs a websocket, and the signature of the owner for that path', async () => {
+  const e = env(), a = await identity(), b = await identity();
+  const path = `/box/${b.hash}/live`;
+  const up = async (id, signed = path) => { const r = await req(id, 'GET', signed); const h = new Headers(r.headers); h.set('Upgrade', 'websocket'); return new Request('https://x.example' + path, { headers: h }); };
+  assert.equal((await handle(await req(b, 'GET', path), e, NOW)).status, 426);
+  assert.equal((await handle(await up(a), e, NOW)).status, 403);
+  assert.equal((await handle(await up(b, `/box/${b.hash}`), e, NOW)).status, 401); // a listing's signature opens no socket
+  assert.equal((await handle(await req(b, 'DELETE', path), e, NOW)).status, 405);
 });
 
 test('unknown paths are 404 and wrong methods 405', async () => {
