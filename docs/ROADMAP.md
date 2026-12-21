@@ -1,5 +1,11 @@
 # Nixie roadmap
 
+Updated 2026-12-21, 1:46 PM PT: **Security review of the friend inbox and Direct link** ([SECURITY-REVIEW.md](SECURITY-REVIEW.md); cloud tests only, no Windows run, nothing deployed).
+
+- **15 findings fixed:** 6 Medium, all in the inbox, which isn't deployed; 7 Low; 2 Info. 5 of the 15 are in the published 1.20.0's Watch together (3 Low, 2 Info) and go out with the next desktop release.
+- **Open:** 1 Medium, 6 Low, 4 Info. The Medium blocks deploying the relay: anyone with a person's address can fill their box. The default is Cloudflare rate limiting by IP address.
+- **Changed before anyone uses it:** what a relay request signs and how a pack is laid out. The TV app has no friend inbox, so nothing to pair.
+
 Updated 2026-12-21, 1:42 PM PT: **1.16's Silo profile settings, engine built** (Core only: no Settings page, no Windows UI run, no real Silo asked).
 
 - **Five settings** follow the profile: audio language, subtitle language, subtitle mode, forced subtitles, play the next episode. They use the routes and keys Nixie for TV already ships. Silo's other 72 or so aren't in either repository, so none was guessed.

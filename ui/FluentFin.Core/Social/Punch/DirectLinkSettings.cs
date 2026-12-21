@@ -12,7 +12,7 @@ namespace FluentFin.Core.Social.Punch;
 /// </summary>
 public sealed partial class DirectLinkSettingsViewModel : ObservableObject
 {
-	public const string PrivacyLine = "Direct link asks a public STUN server for your public address, so that server sees your IP. An invite also lists this PC's network addresses for your friend. Nothing else is sent. Off by default.";
+	public const string PrivacyLine = "Direct link asks a public STUN server for your public address, so that server sees your IP. An invite, or your answer to one, also lists this PC's network addresses for your friend. Nothing else is sent. Off by default.";
 
 	/// <summary>For the page's x:Bind (a constant is not reachable from it).</summary>
 	public string PrivacyLineText => PrivacyLine;
