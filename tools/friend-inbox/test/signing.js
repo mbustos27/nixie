@@ -7,8 +7,9 @@ export async function identity() {
   return { kp, b64: bytesToB64u(pub), hash: await keyHash(pub) };
 }
 
-export async function signed(id, method, path, ts) {
-  const text = new TextEncoder().encode(`${method}\n${path.split('?')[0]}\n${ts}`);
-  const sig = new Uint8Array(await crypto.subtle.sign('Ed25519', id.kp.privateKey, text));
+export async function signed(id, method, path, ts, { body = '', host = 'x.example' } = {}) {
+  const enc = new TextEncoder();
+  const text = ['nixie-inbox-v1', host, method, path, ts, await keyHash(enc.encode(body))].join('\n');
+  const sig = new Uint8Array(await crypto.subtle.sign('Ed25519', id.kp.privateKey, enc.encode(text)));
   return { 'X-Key': id.b64, 'X-Ts': String(ts), 'X-Sig': bytesToB64u(sig) };
 }

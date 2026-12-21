@@ -35,6 +35,7 @@ public sealed class PortOpening(IPortOpener opener, string statePath, Func<bool>
 	/// <summary>The mappings believed open: port and the number of the open that made it (a close made for an earlier party must not take down the next one's, on the same port).</summary>
 	private readonly Dictionary<int, long> _open = [];
 	private long _opens;
+	private KeyValuePair<int, long>? _opening; // the port the router is being asked for right now
 	private int? _lastPort;
 
 	public int? OpenPort
@@ -92,6 +93,7 @@ public sealed class PortOpening(IPortOpener opener, string statePath, Func<bool>
 		}
 
 		bool ok;
+		long generation;
 		await _gate.WaitAsync(cancel).ConfigureAwait(false);
 		try
 		{
@@ -110,6 +112,12 @@ public sealed class PortOpening(IPortOpener opener, string statePath, Func<bool>
 				return false; // no note, no mapping: it could not be removed after a crash
 			}
 
+			lock (_lock)
+			{
+				generation = ++_opens;
+				_opening = new(port, generation);
+			}
+
 			try
 			{
 				ok = await opener.OpenAsync(port, cancel).ConfigureAwait(false);
@@ -119,7 +127,7 @@ public sealed class PortOpening(IPortOpener opener, string statePath, Func<bool>
 				// the router may have taken it before the fault: the note stays and Close tries to remove it
 				lock (_lock)
 				{
-					_open[port] = ++_opens;
+					_open[port] = generation;
 					_lastPort = port;
 				}
 
@@ -141,7 +149,7 @@ public sealed class PortOpening(IPortOpener opener, string statePath, Func<bool>
 
 			lock (_lock)
 			{
-				_open[port] = ++_opens;
+				_open[port] = generation;
 				_lastPort = port;
 				_renew?.Dispose();
 				_renew = new Timer(_ => Renew(), null, renewEvery ?? RenewEvery, renewEvery ?? RenewEvery);
@@ -149,6 +157,11 @@ public sealed class PortOpening(IPortOpener opener, string statePath, Func<bool>
 		}
 		finally
 		{
+			lock (_lock)
+			{
+				_opening = null;
+			}
+
 			_gate.Release();
 		}
 
@@ -196,14 +209,14 @@ public sealed class PortOpening(IPortOpener opener, string statePath, Func<bool>
 
 	/// <summary>
 	/// Like <see cref="Close"/>, off the caller's thread (a button or a socket must not wait up to 8 s for a router), and tried again once if the
-	/// router says no. It closes the mappings that are open NOW: one opened after this call (the next party's) is left alone. Closing Nixie uses <see cref="Close"/> itself.
+	/// router says no. It closes the mappings that are open NOW, and the one the router is being asked for (the friend can be in before it answers): one asked for after this call (the next party's) is left alone. Closing Nixie uses <see cref="Close"/> itself.
 	/// </summary>
 	public void CloseInBackground()
 	{
 		KeyValuePair<int, long>[] mine;
 		lock (_lock)
 		{
-			mine = [.. _open];
+			mine = _opening is { } asked ? [.. _open, asked] : [.. _open];
 		}
 
 		_ = Task.Run(() => CloseCore(2, mine));

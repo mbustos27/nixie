@@ -27,9 +27,9 @@ public sealed class WatchTogetherHostileTests : IDisposable
 		return (host, invite with { Port = host.Port });
 	}
 
-	private static async Task<(TcpClient Client, StreamReader Reader, StreamWriter Writer)> Stranger(int port)
+	private static async Task<(TcpClient Client, StreamReader Reader, StreamWriter Writer)> Stranger(int port, string from = "127.0.0.1")
 	{
-		var client = new TcpClient();
+		var client = new TcpClient(new IPEndPoint(IPAddress.Parse(from), 0));
 		await client.ConnectAsync(IPAddress.Loopback, port);
 		var stream = client.GetStream();
 		return (client, new StreamReader(stream), new StreamWriter(stream) { AutoFlush = true, NewLine = "\n" });
@@ -97,6 +97,13 @@ public sealed class WatchTogetherHostileTests : IDisposable
 	public void TheWire_NeverThrowsOnAWrongTypedMessage(string line) => Assert.Null(LinkWire.Read(line));
 
 	[Fact]
+	public void TheWire_ReadsHalfASurrogatePairAsNoText()
+	{
+		Assert.Null(LinkWire.Read("{\"t\":\"\\ud800\"}"));
+		Assert.Null(LinkWire.Str(LinkWire.Read("{\"t\":\"hello\",\"name\":\"\\ud800\"}")!.Value.Body, "name"));
+	}
+
+	[Fact]
 	public void TheWiresFields_AreTypeCheckedOneByOne()
 	{
 		var body = LinkWire.Read("{\"t\":\"hello\",\"proof\":1,\"nonce\":[1],\"name\":{\"a\":1},\"at\":\"5\",\"now\":1.5}")!.Value.Body;
@@ -147,6 +154,25 @@ public sealed class WatchTogetherHostileTests : IDisposable
 	}
 
 	[Fact]
+	public async Task OneStrangerWithManyConnections_DoesNotKeepTheFriendOut()
+	{
+		var (host, invite) = StartHost();
+		using var _ = host;
+		using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+		var accepted = host.AcceptAsync(cancel.Token);
+		var silent = new List<TcpClient>();
+		for (var i = 0; i < DirectLinkHost.MaxAtOnce * 2; i++)
+		{
+			silent.Add((await Stranger(host.Port, "127.0.0.2")).Client);
+		}
+
+		using var guest = new DirectLinkGuest();
+		Assert.Null(await guest.JoinAsync(invite, "Alex", null, cancel.Token));
+		Assert.True(await accepted);
+		silent.ForEach(s => s.Dispose());
+	}
+
+	[Fact]
 	public async Task ASilentStranger_IsLetGoAfterTheAdmitWindow_AndAtMostEightAreTalkedToAtOnce()
 	{
 		DirectLinkHost.AdmitWithin = TimeSpan.FromMilliseconds(600);
@@ -158,10 +184,10 @@ public sealed class WatchTogetherHostileTests : IDisposable
 		var silent = new List<(TcpClient Client, StreamReader Reader, StreamWriter Writer)>();
 		for (var i = 0; i < DirectLinkHost.MaxAtOnce; i++)
 		{
-			silent.Add(await Stranger(host.Port));
+			silent.Add(await Stranger(host.Port, $"127.0.0.{1 + i / DirectLinkHost.MaxPerAddress}"));
 		}
 
-		var ninth = await Stranger(host.Port); // shut at the door: closed with no challenge
+		var ninth = await Stranger(host.Port, "127.0.0.9"); // shut at the door: closed with no challenge
 		Assert.True(await ClosesWithin(ninth.Reader, TimeSpan.FromSeconds(3)));
 		// and the silent ones are let go once their window is up
 		Assert.True(await ClosesWithin(silent[0].Reader, TimeSpan.FromSeconds(5)));

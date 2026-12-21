@@ -6,46 +6,47 @@ using Org.BouncyCastle.Crypto.Parameters;
 
 namespace FluentFin.Core.Social.Inbox;
 
-/// <summary>One use of the envelope. The version byte and the HKDF label differ per use, so a value sealed for one is never read as another.</summary>
+/// <summary>One use of the envelope. The kind byte, the HKDF label and the signed text's start differ per use, so a value sealed for one is never read as another.</summary>
+/// <param name="SignedAs">What the signed text starts with; never the start of a relay request, which the same key signs.</param>
 /// <param name="PadTo">Above 0: the packed text gets a length in front and zeros up to a multiple of this, so its size says little.</param>
-internal sealed record EnvelopeKind(string Prefix, byte Version, string Label, int MaxText, int MaxPlain, int PadTo = 0);
+internal sealed record EnvelopeKind(string Prefix, byte Kind, string Label, string SignedAs, int MaxText, int MaxPlain, int PadTo = 0);
 
-/// <summary>What <see cref="SealedEnvelope.Open"/> found: the sender and the bytes; or nothing, and whether the sender is just someone not added.</summary>
-internal readonly record struct EnvelopeResult(InboxAddress? From, byte[]? Plain, bool IsUnknownSender);
+/// <summary>What <see cref="SealedEnvelope.Open"/> found: the sender, the bytes and the sealing's stamp; or nothing, and whether the sender is just someone not added.</summary>
+internal readonly record struct EnvelopeResult(InboxAddress? From, byte[]? Plain, SealStamp? Stamp, bool IsUnknownSender);
 
 /// <summary>
-/// Nixie 1.21: bytes sealed for one recipient, as the relay holds them. Layout (then base64url after the prefix): version, the sender's key (32), a
-/// one-use X25519 key (32), the nonce (12), the AES-GCM tag (16), the ciphertext (Brotli), and an Ed25519 signature (64) by the sender over
-/// everything before it plus the recipient's key, so a copied value can't be sent on to someone else. The AES key comes from HKDF of the X25519
-/// secret (the recipient's key converted from their Ed25519 one), salted with both public halves.
+/// Nixie 1.21: bytes sealed for one recipient, as the relay holds them. Layout (then base64url after the prefix): the kind, a one-use X25519
+/// key (32), the nonce (12), the AES-GCM tag (16) and the ciphertext: the sender's key (32), their Ed25519 signature (64), when it was sealed
+/// (8, Unix ms) and the Brotli-packed content. The sender is inside, so the text itself doesn't say who wrote it. The signature covers the kind, the
+/// one-use key, the recipient's key, the time and the content, so nobody can send a copy on to someone else or make it look new. The AES key comes
+/// from HKDF of the X25519 secret (the recipient's key converted from their Ed25519 one), salted with both public halves.
 /// </summary>
 internal static class SealedEnvelope
 {
-	private const int HeaderSize = 1 + 32 + 32;
-	private const int NonceSize = 12;
-	private const int TagSize = 16;
-	private const int SignatureSize = 64;
+	private const int Head = 1 + 32;
+	private const int Inner = 32 + 64;
 
 	/// <param name="claimedSender">Tests only: the key written as the sender, to build what a forger would send.</param>
-	public static string Seal(EnvelopeKind kind, byte[] data, InboxIdentity from, InboxAddress to, byte[]? claimedSender = null)
+	/// <param name="at">When it is sealed: now, unless a test says otherwise.</param>
+	public static string Seal(EnvelopeKind kind, byte[] data, InboxIdentity from, InboxAddress to, byte[]? claimedSender = null, DateTimeOffset? at = null)
 	{
-		var plain = Pad(Brotli(data), kind.PadTo);
+		byte[] content = [.. new byte[8], .. Pad(Brotli(data), kind.PadTo)];
+		BinaryPrimitives.WriteInt64BigEndian(content, (at ?? DateTimeOffset.UtcNow).ToUnixTimeMilliseconds());
 		var ephemeral = new X25519PrivateKeyParameters(RandomNumberGenerator.GetBytes(32));
 		var ephPub = ephemeral.GeneratePublicKey().GetEncoded();
 		var key = Derive(kind, ephemeral, InboxKeys.ToX25519Public(to.PublicKey) ?? throw new ArgumentException("not a key", nameof(to)), ephPub, to.PublicKey);
-		byte[] header = [kind.Version, .. claimedSender ?? from.Me.PublicKey, .. ephPub];
-		var nonce = RandomNumberGenerator.GetBytes(NonceSize);
+		var nonce = RandomNumberGenerator.GetBytes(12);
+		byte[] header = [kind.Kind, .. ephPub];
+		byte[] plain = [.. claimedSender ?? from.Me.PublicKey, .. from.Sign(Signed(kind, ephPub, to.PublicKey, content)), .. content];
 		var cipher = new byte[plain.Length];
-		var tag = new byte[TagSize];
-		using (var gcm = new AesGcm(key, TagSize))
+		var tag = new byte[16];
+		using (var gcm = new AesGcm(key, 16))
 		{
 			byte[] aad = [.. header, .. to.PublicKey];
 			gcm.Encrypt(nonce, plain, cipher, tag, aad);
 		}
 
-		byte[] body = [.. header, .. nonce, .. tag, .. cipher];
-		var signature = from.Sign([.. body, .. to.PublicKey]);
-		return kind.Prefix + Base64Url.Encode([.. body, .. signature]);
+		return kind.Prefix + Base64Url.Encode([.. header, .. nonce, .. tag, .. cipher]);
 	}
 
 	/// <summary>Opens one value for <paramref name="me"/>, only from one of <paramref name="knownSenders"/> (the relay can't tell who is one). Never throws on bad input.</summary>
@@ -57,43 +58,46 @@ internal static class SealedEnvelope
 		}
 
 		var all = Base64Url.TryDecode(text[kind.Prefix.Length..]);
-		if (all is null || all.Length < HeaderSize + NonceSize + TagSize + SignatureSize || all[0] != kind.Version)
-		{
-			return default;
-		}
-
-		var body = all[..^SignatureSize];
-		var sender = all[1..33];
-		var friend = knownSenders.FirstOrDefault(s => s.PublicKey.AsSpan().SequenceEqual(sender));
-		if (friend is null)
-		{
-			return new EnvelopeResult(null, null, true);
-		}
-
-		if (!InboxKeys.Verify(friend.PublicKey, [.. body, .. me.Me.PublicKey], all[^SignatureSize..]))
+		if (all is null || all.Length < Head + 12 + 16 + Inner + 8 || all[0] != kind.Kind)
 		{
 			return default;
 		}
 
 		try
 		{
-			var ephPub = all[33..HeaderSize];
+			var ephPub = all[1..Head];
 			var key = Derive(kind, new X25519PrivateKeyParameters(me.X25519Private()), ephPub, ephPub, me.Me.PublicKey);
-			var cipher = body[(HeaderSize + NonceSize + TagSize)..];
-			var plain = new byte[cipher.Length];
-			using (var gcm = new AesGcm(key, TagSize))
+			var plain = new byte[all.Length - Head - 28];
+			using (var gcm = new AesGcm(key, 16))
 			{
-				byte[] aad = [.. body[..HeaderSize], .. me.Me.PublicKey];
-				gcm.Decrypt(body.AsSpan(HeaderSize, NonceSize), cipher, body.AsSpan(HeaderSize + NonceSize, TagSize), plain, aad);
+				byte[] aad = [.. all[..Head], .. me.Me.PublicKey];
+				gcm.Decrypt(all.AsSpan(Head, 12), all.AsSpan(Head + 28), all.AsSpan(Head + 12, 16), plain, aad);
 			}
 
-			return Unpad(plain, kind.PadTo) is { } packed && Unbrotli(packed, kind.MaxPlain) is { } data ? new EnvelopeResult(friend, data, false) : default;
+			var friend = knownSenders.FirstOrDefault(s => s.PublicKey.AsSpan().SequenceEqual(plain.AsSpan(0, 32)));
+			if (friend is null)
+			{
+				return new EnvelopeResult(null, null, null, true);
+			}
+
+			var content = plain[Inner..];
+			if (!InboxKeys.Verify(friend.PublicKey, Signed(kind, ephPub, me.Me.PublicKey, content), plain[32..Inner]))
+			{
+				return default;
+			}
+
+			// signed, so the relay can change neither: one name for each sealing, and when it was
+			var stamp = new SealStamp(Convert.ToHexStringLower(SHA256.HashData([.. friend.PublicKey, .. ephPub])), DateTimeOffset.FromUnixTimeMilliseconds(BinaryPrimitives.ReadInt64BigEndian(content)));
+			return Unpad(content[8..], kind.PadTo) is { } packed && Unbrotli(packed, kind.MaxPlain) is { } data ? new EnvelopeResult(friend, data, stamp, false) : default;
 		}
 		catch (Exception ex) when (ex is CryptographicException or ArgumentException or InvalidDataException or InvalidOperationException)
 		{
 			return default;
 		}
 	}
+
+	private static byte[] Signed(EnvelopeKind kind, byte[] ephPub, byte[] recipientEd, byte[] content) =>
+		[.. Encoding.ASCII.GetBytes(kind.SignedAs + "\n"), kind.Kind, .. ephPub, .. recipientEd, .. content];
 
 	// both sides reach the same secret: eph private x recipient X25519 public, or recipient private x eph public
 	private static byte[] Derive(EnvelopeKind kind, X25519PrivateKeyParameters mine, byte[] theirX25519, byte[] ephPub, byte[] recipientEd)

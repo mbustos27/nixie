@@ -12,7 +12,7 @@ async function setup() {
   const env = { BOX: fakeBoxes() };
   const [sam, alex, eve] = await Promise.all([identity(), identity(), identity()]);
   const call = async (who, method, path, { body, now = NOW } = {}) => {
-    const r = await friendRoutes(new Request('https://x.example' + path, { method, body, headers: await signed(who, method, path, now) }), env, now);
+    const r = await friendRoutes(new Request('https://x.example' + path, { method, body, headers: await signed(who, method, path, now, { body }) }), env, now);
     return { status: r.status, ...(await r.json()) };
   };
   const put = (who, box, n, body, { ttl = 3600, now } = {}) => call(who, 'PUT', `/slot/${box.hash}/${tag(n)}/${ttl}`, { body, now });
@@ -61,12 +61,14 @@ test('an unsigned or stale request is refused', async () => {
   assert.equal((await friendRoutes(new Request(url, { headers: await signed(sam, 'GET', `/slot/${sam.hash}`, NOW - 6 * 60000) }), env, NOW)).status, 401);
 });
 
-test('the time limit is covered by the signature', async () => {
+test('the time limit and the value are covered by the signature', async () => {
   const { env, sam, alex, letIn } = await setup();
   await letIn(sam, alex);
-  const headers = await signed(alex, 'PUT', `/slot/${sam.hash}/${tag(1)}/60`, NOW);
+  const headers = await signed(alex, 'PUT', `/slot/${sam.hash}/${tag(1)}/60`, NOW, { body: 'a' });
   const r = await friendRoutes(new Request(`https://x.example/slot/${sam.hash}/${tag(1)}/2592000`, { method: 'PUT', body: 'a', headers }), env, NOW);
   assert.equal(r.status, 401);
+  const other = await friendRoutes(new Request(`https://x.example/slot/${sam.hash}/${tag(1)}/60`, { method: 'PUT', body: 'b', headers }), env, NOW);
+  assert.equal(other.status, 401);
 });
 
 test('a slot is gone from reads once its time is up, and from the table after the sweep', async () => {

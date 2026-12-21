@@ -13,7 +13,7 @@ before(async () => { ({ mf } = await start()); });
 after(() => mf.dispose());
 
 const call = async (who, method, path, body) =>
-  mf.dispatchFetch('https://x.example' + path, { method, body, headers: await signed(who, method, path, Date.now()) });
+  mf.dispatchFetch('https://x.example' + path, { method, body, headers: await signed(who, method, path, Date.now(), { body }) });
 
 let rooms = 0;
 const newRoom = () => (++rooms).toString(16).padStart(64, '0');
@@ -22,7 +22,7 @@ async function join(who, room, side) {
   const path = `/room/${room}/${side}`;
   const url = new URL(path, await mf.ready);
   url.protocol = 'ws:';
-  const ws = new WebSocket(url, { headers: await signed(who, 'GET', path, Date.now()) });
+  const ws = new WebSocket(url, { headers: await signed(who, 'GET', path, Date.now(), { host: url.host }) });
   const got = [];
   let closed = null;
   ws.on('message', (data) => got.push(String(data)));

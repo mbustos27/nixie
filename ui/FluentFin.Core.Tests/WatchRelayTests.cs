@@ -382,6 +382,13 @@ public sealed class LocalRelayTests
 {
 	private static Uri Address => new Uri(Environment.GetEnvironmentVariable(InboxRelayFactAttribute.Variable)!) is { IsLoopback: true } relay ? relay : throw new InvalidOperationException("loopback only");
 
+	[Fact]
+	public async Task A_room_opens_over_https_only()
+	{
+		var me = InboxIdentity.Create("Sam");
+		await Assert.ThrowsAsync<RelayRefusedException>(() => RelaySocket.OpenAsync(new Uri("http://relay.example"), RelayRoom.Path(new byte[16], true), me, DateTimeOffset.UtcNow, default));
+	}
+
 	[InboxRelayFact]
 	[Trait("Category", "LiveInbox")]
 	public async Task Two_devices_sync_a_place_and_a_list_and_turning_off_wipes_them()

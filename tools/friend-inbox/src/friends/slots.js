@@ -1,8 +1,8 @@
 // Friend sync slots (docs/FRIEND-INBOX.md): the latest sealed value per (writer, tag) in one box, written only by keys the box's owner let in.
 // Slots lives in the box's own Durable Object (index.js), so a write and the nudge that follows can't be apart. slotRoutes is the HTTP side.
-import { authenticate, json } from '../worker.js';
+import { authenticate, json, readBody } from '../worker.js';
 
-export const MAX_SLOT = 16384;
+export { MAX_PACK as MAX_SLOT } from '../worker.js';
 export const MAX_GRANTS = 16;
 export const MAX_SLOTS_PER_WRITER = 32;
 export const MAX_SLOT_WRITES_PER_HOUR = 240;
@@ -91,7 +91,9 @@ export async function slotRoutes(request, env, now) {
   const owners = ['PUT grant 4', 'DELETE grant 4', 'DELETE me 3', 'GET slot 3'].includes(call);
   if (!owners && !['PUT slot 5', 'DELETE slot 4'].includes(call)) return json(405, { error: 'method' });
 
-  const who = await authenticate(request, now);
+  const bytes = call === 'PUT slot 5' ? await readBody(request) : undefined;
+  if (bytes === null) return json(413, { error: 'too large' });
+  const who = await authenticate(request, now, bytes);
   if (who instanceof Response) return who;
   if (owners && who.hash !== box) return json(403, { error: 'not your box' });
   const slots = env.BOX.get(env.BOX.idFromName(box));
@@ -117,9 +119,7 @@ export async function slotRoutes(request, env, now) {
     default: {
       const seconds = /^\d{1,7}$/.test(ttl) ? Number(ttl) : 0;
       if (seconds < MIN_TTL_S || seconds > MAX_TTL_S) return json(400, { error: 'ttl' });
-      if (Number(request.headers.get('content-length') ?? 0) > MAX_SLOT) return json(413, { error: 'too large' });
-      const body = await request.text();
-      if (body.length > MAX_SLOT) return json(413, { error: 'too large' });
+      const body = new TextDecoder().decode(bytes);
       if (!SEALED.test(body)) return json(400, { error: 'not sealed' });
       const kept = await slots.writeSlot({ writer: who.hash, tag: third, seconds, body }, now);
       return kept.id ? json(201, { id: kept.id }) : json(kept.status, { error: kept.error }, kept.wait ? { 'retry-after': String(kept.wait) } : {});

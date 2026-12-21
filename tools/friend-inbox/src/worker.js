@@ -1,6 +1,7 @@
 // Nixie friend inbox relay (1.21 draft; design in docs/FRIEND-INBOX.md). Holds only sealed text addressed to a key hash, one Durable
 // Object per box (box.js), and pushes it to the owner's open socket. Requests are signed with Ed25519: PUT by the sender; GET, DELETE
-// and the socket by the box's owner. Signed text: METHOD "\n" path "\n" timestamp(ms). Headers: X-Key (base64url public key), X-Ts, X-Sig.
+// and the socket by the box's owner. Signed text, one per line: "nixie-inbox-v1", host, METHOD, path with its query, timestamp (ms), SHA-256
+// of the body (hex): good for this relay, this request and this body only. Headers: X-Key (base64url public key), X-Ts, X-Sig.
 
 export const MAX_PACK = 16384;
 export const CLOCK_SKEW_MS = 5 * 60 * 1000;
@@ -24,8 +25,22 @@ export function json(status, obj, headers = {}) {
   return new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers } });
 }
 
+// The body's bytes, or null past MAX_PACK: a big upload is dropped as it arrives, never held whole.
+export async function readBody(request) {
+  if (Number(request.headers.get('content-length') ?? 0) > MAX_PACK) return null;
+  if (!request.body) return new Uint8Array(0);
+  const reader = request.body.getReader(), all = new Uint8Array(MAX_PACK);
+  for (let size = 0; ;) {
+    const { done, value } = await reader.read();
+    if (done) return all.subarray(0, size);
+    if (size + value.byteLength > MAX_PACK) { await reader.cancel(); return null; }
+    all.set(value, size);
+    size += value.byteLength;
+  }
+}
+
 // Returns { hash } for a good signature, or a Response to send back.
-export async function authenticate(request, now) {
+export async function authenticate(request, now, body = new Uint8Array(0)) {
   const k = request.headers.get('X-Key'), ts = request.headers.get('X-Ts'), sig = request.headers.get('X-Sig');
   if (!k || !ts || !sig) return json(401, { error: 'unsigned' });
   const t = Number(ts);
@@ -34,8 +49,9 @@ export async function authenticate(request, now) {
     const pub = b64uToBytes(k);
     if (pub.length !== 32) return json(401, { error: 'key' });
     const key = await crypto.subtle.importKey('raw', pub, { name: 'Ed25519' }, false, ['verify']);
-    const path = new URL(request.url).pathname;
-    const ok = await crypto.subtle.verify('Ed25519', key, b64uToBytes(sig), enc.encode(`${request.method}\n${path}\n${ts}`));
+    const url = new URL(request.url);
+    const text = ['nixie-inbox-v1', url.host, request.method, url.pathname + url.search, ts, await keyHash(body)].join('\n');
+    const ok = await crypto.subtle.verify('Ed25519', key, b64uToBytes(sig), enc.encode(text));
     if (!ok) return json(401, { error: 'signature' });
     return { hash: await keyHash(pub) };
   } catch {
@@ -57,14 +73,14 @@ export async function handle(request, env, now = Date.now()) {
   if (!put && !list && !live && !remove) return json(405, { error: 'method' });
   if (live && request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return json(426, { error: 'websocket only' }, { upgrade: 'websocket' });
 
-  const who = await authenticate(request, now);
+  const bytes = put ? await readBody(request) : undefined;
+  if (bytes === null) return json(413, { error: 'too large' });
+  const who = await authenticate(request, now, bytes);
   if (who instanceof Response) return who;
 
   if (put) {
-    if (Number(request.headers.get('content-length') ?? 0) > MAX_PACK) return json(413, { error: 'too large' });
-    const body = await request.text();
+    const body = new TextDecoder().decode(bytes);
     if (body.length === 0) return json(400, { error: 'empty' });
-    if (body.length > MAX_PACK) return json(413, { error: 'too large' });
     if (!SEALED.test(body)) return json(400, { error: 'not sealed' });
     const turn = await boxOf(who.hash).takeWrite(now);
     if (!turn.ok) return json(429, { error: 'slow down' }, { 'retry-after': String(turn.wait) });

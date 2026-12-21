@@ -8,6 +8,7 @@ Every document in the repository, by subject. New here? Start with [What Nixie d
 - [SHORTCUTS.md](SHORTCUTS.md): the keyboard and mouse shortcuts.
 - [WATCH-TOGETHER.md](WATCH-TOGETHER.md): what a Watch together invite and the direct link protect, and what they don't.
 - [CHANGELOG.md](../CHANGELOG.md): what changed in each release, and what is merged but not released.
+- [SECURITY-REVIEW.md](SECURITY-REVIEW.md): the 2026-12-21 review of the friend inbox and the direct link: what was fixed, what is open.
 - [PRIVACY.md](../PRIVACY.md): what leaves your PC, and where it goes.
 - [SECURITY.md](../SECURITY.md): how to report a security problem.
 

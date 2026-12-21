@@ -49,9 +49,12 @@ public sealed class FriendSync
 	/// <summary>A write that was turned away (they haven't let this key in yet) is tried again after this long.</summary>
 	public static readonly TimeSpan RefusedWait = TimeSpan.FromMinutes(10);
 
+	/// <summary>The longest a presence is good for after its writer's signed time: 15 minutes, and the 10 two clocks the relay takes can be apart.</summary>
+	private static readonly TimeSpan PresenceLasts = TimeSpan.FromMinutes(25);
+
 	private const int MaxPages = 20;
 	private const int MaxInvitationsEach = 5;
-	private static readonly TimeSpan Keep = TimeSpan.FromDays(30);
+	internal static readonly TimeSpan Keep = TimeSpan.FromDays(30);
 
 	private readonly FriendSyncClient _client;
 	private readonly InboxIdentity _me;
@@ -536,7 +539,8 @@ public sealed class FriendSync
 		{
 			case ValueKind.Presence when value.Read<Presence>() is { } read && Presence.Clean(read) is { } presence:
 				_seen[seen] = value.At;
-				_presences[from.Id] = (presence, _now() + left);
+				var fresh = PresenceLasts - TimeSpan.FromMilliseconds((double)_now().ToUnixTimeMilliseconds() - value.At); // the relay can't keep somebody online
+				_presences[from.Id] = (presence, _now() + (left < fresh ? left : fresh));
 				return true;
 
 			case ValueKind.Watch when value.Read<WatchHistory>() is { } read:
@@ -572,7 +576,7 @@ public sealed class FriendSync
 
 /// <summary>
 /// How often to run a step: in front or playing every 30 seconds, or every 90 while the relay's push is up (presence still has to be renewed); behind every 5 minutes. The caller stops asking while the PC sleeps. A failure doubles the wait up to
-/// 30 minutes (design rule 5) and never undercuts the relay's Retry-After. 10% either way, so devices drift apart.
+/// 30 minutes (design rule 5) and never undercuts the relay's Retry-After, up to 6 hours. 10% either way, so devices drift apart.
 /// </summary>
 public sealed class SyncPace(Func<double>? random = null)
 {
@@ -580,6 +584,7 @@ public sealed class SyncPace(Func<double>? random = null)
 	public static readonly TimeSpan FrontWithPush = TimeSpan.FromSeconds(90);
 	public static readonly TimeSpan Behind = TimeSpan.FromMinutes(5);
 	public static readonly TimeSpan Longest = TimeSpan.FromMinutes(30);
+	public static readonly TimeSpan LongestAsked = TimeSpan.FromHours(6);
 	private readonly Func<double> _random = random ?? Random.Shared.NextDouble;
 	private int _failures;
 
@@ -594,7 +599,7 @@ public sealed class SyncPace(Func<double>? random = null)
 		_failures = Math.Min(_failures + 1, 6);
 		var wait = Front * Math.Pow(2, _failures);
 		wait = wait > Longest ? Longest : wait;
-		return Spread(retryAfter is { } asked && asked > wait ? asked : wait);
+		return Spread(retryAfter is { } asked && asked > wait ? (asked > LongestAsked ? LongestAsked : asked) : wait);
 	}
 
 	private TimeSpan Spread(TimeSpan wait) => wait * (0.9 + 0.2 * Math.Clamp(_random(), 0, 1));

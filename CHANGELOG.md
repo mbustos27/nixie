@@ -2,9 +2,16 @@
 
 ## Unreleased
 
-Merged to `main` since 1.20.0, newest first. These are engines with no screens yet, a server draft and a site: nothing in the
-app calls them, so a build of `main` looks and behaves like 1.20.0.
+Merged to `main` since 1.20.0, newest first. Except for the Watch together fixes just below, these are engines with no
+screens yet, a server draft and a site: nothing in the app calls them.
 
+- **Watch together, three security fixes (2026-12-21, 1:53 PM PT).** A made-up direct invite can no longer keep your PC
+  sending for longer than an invite lasts (10 minutes). One stranger can no longer hold every place at your port and keep
+  your friend out. The router port now closes even when your friend joined before the router had answered. Settings also
+  says that your answer to an invite lists this PC's network addresses, not only the invite.
+  [What was checked, and what is open](docs/SECURITY-REVIEW.md).
+- **Friend inbox, security fixes (2026-12-21, 1:53 PM PT).** The relay can't see who sent a stored suggestion, bring an old
+  one back, or change a request. A friend's full inbox no longer holds up what you send to others.
 - **The site and the relay can be put online from GitHub (2026-12-21, 1:49 PM PT).** A workflow tests both and deploys
   them to Cloudflare, with a dry run first. Nothing is online yet: the first deploy is started by hand.
 - **Friend inbox, push (idea for 1.21; 2026-12-21, 1:44 PM PT).** The relay sends a suggestion or a watch invite to the

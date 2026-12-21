@@ -307,6 +307,22 @@ public sealed class FriendSyncTests
 	}
 
 	[Fact]
+	public async Task A_presence_the_relay_keeps_past_its_time_runs_out_anyway()
+	{
+		var w = new World();
+		var (sam, alex) = w.Friends(SyncShare.Presence);
+		await w.Settle();
+		var (key, slot) = w.Relay.Slots.Single(s => s.Key.Writer == sam.Me.BoxHash);
+		w.Relay.Slots[key] = slot with { Id = 9999, Expires = DateTimeOffset.MaxValue };
+		await alex.Sync.TickAsync();
+		Assert.Equal(PresenceState.Online, alex.Sync.PresenceOf(sam.Me).State);
+		w.Now += TimeSpan.FromMinutes(26);
+		alex.Restart();
+		await alex.Sync.TickAsync();
+		Assert.Equal(PresenceState.Offline, alex.Sync.PresenceOf(sam.Me).State);
+	}
+
+	[Fact]
 	public async Task A_shared_list_is_an_invitation_first_then_both_edit_it()
 	{
 		var w = new World();
@@ -393,6 +409,7 @@ public sealed class FriendSyncTests
 		Assert.Equal(TimeSpan.FromMinutes(5), pace.Next(false, hasPush: true));
 		Assert.Equal([1, 2, 4, 8, 16, 30, 30], Enumerable.Range(0, 7).Select(_ => pace.Failed().TotalMinutes));
 		Assert.Equal(TimeSpan.FromHours(1), pace.Failed(TimeSpan.FromHours(1)));
+		Assert.Equal(TimeSpan.FromHours(6), pace.Failed(TimeSpan.FromDays(60))); // a timer can't wait that long
 	}
 
 	[Fact]
@@ -503,7 +520,8 @@ public sealed class FriendSyncTests
 			var key = Base64Url.TryDecode(request.Headers.GetValues("X-Key").Single())!;
 			var who = new InboxAddress("x", key).BoxHash;
 			var path = request.RequestUri!.AbsolutePath;
-			Assert.True(InboxKeys.Verify(key, Encoding.UTF8.GetBytes($"{request.Method}\n{path}\n{request.Headers.GetValues("X-Ts").Single()}"), Base64Url.TryDecode(request.Headers.GetValues("X-Sig").Single())!));
+			var sent = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(request.Content is { } content ? await content.ReadAsByteArrayAsync(ct) : []));
+			Assert.True(InboxKeys.Verify(key, Encoding.UTF8.GetBytes($"nixie-inbox-v1\nrelay.example\n{request.Method}\n{request.RequestUri.PathAndQuery}\n{request.Headers.GetValues("X-Ts").Single()}\n{sent}"), Base64Url.TryDecode(request.Headers.GetValues("X-Sig").Single())!));
 			var part = path.Split('/');
 			switch (request.Method.Method, part[1])
 			{

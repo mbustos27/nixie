@@ -43,15 +43,21 @@ public sealed class RelaySocket : IRelaySocket
 		var made = new RelaySocket();
 		try
 		{
+			var asked = new Uri(InboxClient.Checked(relay), path);
 			made._socket.Options.CollectHttpResponseDetails = true;
-			foreach (var (name, value) in InboxRequests.Sign(me, "GET", path, now.ToUnixTimeMilliseconds()))
+			foreach (var (name, value) in InboxRequests.Sign(me, "GET", asked, now.ToUnixTimeMilliseconds()))
 			{
 				made._socket.Options.SetRequestHeader(name, value);
 			}
 
-			var address = new UriBuilder(new Uri(relay, path)) { Scheme = relay.Scheme == Uri.UriSchemeHttps ? "wss" : "ws" }.Uri;
-			await made._socket.ConnectAsync(address, cancel).ConfigureAwait(false);
+			var address = new UriBuilder(asked) { Scheme = relay.Scheme == Uri.UriSchemeHttps ? "wss" : "ws" }.Uri;
+			await made._socket.ConnectAsync(address, InboxSocket.Direct, cancel).ConfigureAwait(false);
 			return made;
+		}
+		catch (ArgumentException)
+		{
+			made.Dispose();
+			throw new RelayRefusedException(); // an address that isn't https
 		}
 		catch (WebSocketException) when (made._socket.HttpStatusCode is >= HttpStatusCode.BadRequest and < HttpStatusCode.InternalServerError and not HttpStatusCode.TooManyRequests)
 		{

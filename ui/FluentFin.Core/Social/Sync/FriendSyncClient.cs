@@ -33,25 +33,23 @@ public sealed class FriendSyncClient(InboxClient relay, InboxIdentity me)
 
 	public async Task<InboxCall<SlotPage>> ReadAsync(long since, CancellationToken ct = default)
 	{
-		using var request = relay.Make(HttpMethod.Get, $"/slot/{me.Me.BoxHash}", $"?since={since}");
-		return await relay.SendAsync(request, async response =>
+		using var request = relay.Make(HttpMethod.Get, $"/slot/{me.Me.BoxHash}?since={since}");
+		return await relay.SendAsync(request, body =>
 		{
-			using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+			using var doc = JsonDocument.Parse(body);
 			var now = doc.RootElement.GetProperty("now").GetInt64();
-			return new SlotPage([.. doc.RootElement.GetProperty("slots").EnumerateArray().Select(s =>
-				new SlotRow(s.GetProperty("id").GetInt64(), s.GetProperty("body").GetString() ?? "", TimeSpan.FromMilliseconds(s.GetProperty("expires").GetInt64() - now)))],
+			return new SlotPage([.. doc.RootElement.GetProperty("slots").EnumerateArray().Take(InboxClient.MaxRows).Select(s =>
+				new SlotRow(s.GetProperty("id").GetInt64(), s.GetProperty("body").GetString() ?? "", LeftOf(s.GetProperty("expires").GetInt64(), now)))],
 				doc.RootElement.GetProperty("more").GetBoolean());
 		}, ct);
 	}
 
 	private async Task<InboxCall<bool>> DoAsync(HttpMethod method, string path, CancellationToken ct, string? body = null)
 	{
-		using var request = relay.Make(method, path, null);
-		if (body is not null)
-		{
-			request.Content = new StringContent(body, Encoding.ASCII, "text/plain");
-		}
-
-		return await relay.SendAsync(request, _ => Task.FromResult(true), ct);
+		using var request = relay.Make(method, path, body is null ? null : Encoding.ASCII.GetBytes(body));
+		return await relay.SendAsync(request, _ => true, ct);
 	}
+
+	/// <summary>At most the 30 days a slot can last, whatever the relay says.</summary>
+	private static TimeSpan LeftOf(long expires, long now) => TimeSpan.FromMilliseconds(Math.Clamp((double)expires - now, 0, FriendSync.Keep.TotalMilliseconds));
 }

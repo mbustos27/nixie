@@ -20,10 +20,10 @@ One page. Source: the 2026-12-20, 5:40 PM roadmap entry. Nothing here touches a 
 - Nixie shows "Add Sam?". After one accept on each side the friendship is mutual. The existing signature check from WATCH-TOGETHER.md applies.
 
 ## Inbox API (Worker)
-Every request is signed: Ed25519 over `METHOD\npath\ntimestamp`, in `X-Key`, `X-Ts` and `X-Sig`; 5 minutes of clock skew at most, and no nonce.
+Every request is signed: Ed25519 over `nixie-inbox-v1`, the host, the method, the path with its query, the timestamp and the body's SHA-256 in hex (one per line), in `X-Key`, `X-Ts` and `X-Sig`; 5 minutes of clock skew at most, and no nonce.
 - `PUT /box/<recipientKeyHash>`: body is one sealed pack (max 16 KB), a suggestion or a watch code. The pack is encrypted to the recipient's key (X25519 + AES-GCM) and signed by the sender, so only the recipient can read it. Text that isn't in a sealed pack's alphabet is refused.
 - `GET /box/<keyHash>?since=<id>`: the owner lists packs, 50 at a time.
-- `GET /box/<keyHash>/live?since=<id>`: the owner's websocket. The signature is over this path, so one made for a listing opens no socket.
+- `GET /box/<keyHash>/live?since=<id>`: the owner's websocket. The signature is over this path, so one made for a listing opens no socket. Nixie follows no redirect.
 - `DELETE /box/<keyHash>/<id>`: after read. Anything else is deleted after 30 days.
 - Limits: 200 packs and 4 sockets per box (the oldest socket closes with 4001), 120 writes an hour per sender key (429 with Retry-After). The Worker can't tell friends from strangers, so Nixie drops unknown senders on open.
 
@@ -40,7 +40,7 @@ A pack is stored and pushed in one uninterrupted step, so none falls between the
 ### Delivery in Nixie
 - `InboxLive` keeps the socket open. When it ends, Nixie reads the box at once, then every 30 seconds until the socket is back (up to 5 minutes apart when the reads fail too). It dials again after 1, 2, 4 and up to 60 seconds; 5 minutes after a refusal.
 - Behind an open socket the box is still read every 30 minutes, in case a push was lost. A pack that comes both ways counts once.
-- What the user sends goes out at once. A 5xx or no network keeps it queued.
+- What the user sends goes out at once, also while another friend's box is full. A 5xx or no network keeps it queued.
 - The app stops it for sleep, offline and close, and starts it again on wake (design rule 5).
 
 ## Storage
@@ -77,12 +77,10 @@ Windows notifications while Nixie is closed, accounts, read receipts, anything o
 - Still to write, with the screens: the "Add Sam?" flow, off by default.
 
 ## Client core (built 2026-12-21, cloud tests only)
-`ui/FluentFin.Core/Social/Inbox/`: `InboxIdentity` and `InboxAddress` (`NXI1-` code, one Ed25519 key; the box is the SHA-256 of it), `SealedPack` (`NXS1.` text: sender key, one-use X25519 key, nonce, tag, Brotli ciphertext, sender signature over all of it plus the recipient's key), `InboxRequests` and `FriendLink` (signing as the Worker checks it; `nixie://friend?code=` and `/f#code`), `InboxClient` (put, list, delete), `InboxSchedule` and `InboxPoller` (the queue out, the box in), `InboxSocket` (the websocket, behind `IInboxSocket`) and `InboxLive` (the two together). `SealedPack` also carries watch codes: an invite, or the answer to a direct one. Still to do: Settings switch, "Add Sam?", the installer's link handler, the Home row, key storage, PRIVACY.md.
+`ui/FluentFin.Core/Social/Inbox/`: `InboxIdentity` and `InboxAddress` (`NXI1-` code, one Ed25519 key; the box is the SHA-256 of it), `SealedPack` (`NXS1.` text: kind, one-use X25519 key, nonce, tag, and the ciphertext holding the sender's key, their signature, the time it was sealed and the Brotli content), `InboxRequests` and `FriendLink` (signing as the Worker checks it; `nixie://friend?code=` and `/f#code`), `InboxClient` (put, list, delete), `InboxSchedule` and `InboxPoller` (the queue out, the box in), `InboxSocket` (the websocket, behind `IInboxSocket`) and `InboxLive` (the two together). `SealedPack` also carries watch codes: an invite, or the answer to a direct one. `InboxSeen` drops a pack that comes again; its entries must be saved with `Since`. Review: [SECURITY-REVIEW.md](SECURITY-REVIEW.md); its open Medium (a stranger can fill a box) comes before any deploy. Still to do: Settings switch, "Add Sam?", the installer's link handler, the Home row, key storage, PRIVACY.md.
 
 ## Site (built 2026-12-21, not deployed)
 `site/`: download, what's new, roadmap and the `/f` page, which reads `NXI1-` and `NXF1-` codes. Until a release registers `nixie://`, it tells people to copy an `NXF1-` code into Friends; 1.20 can't read an `NXI1-` one. Its name is `nixie-app` (`nixie-app.pages.dev`; not checked that it is free). Steps to deploy: [site/README.md](../site/README.md).
-
-`ui/FluentFin.Core/Social/Inbox/`: `InboxIdentity` and `InboxAddress` (`NXI1-` code, one Ed25519 key; the box is the SHA-256 of it), `SealedPack` (`NXS1.` text: sender key, one-use X25519 key, nonce, tag, Brotli ciphertext, sender signature over all of it plus the recipient's key), `InboxRequests` and `FriendLink` (signing as the Worker checks it; `nixie://friend?code=` and `/f#code`), `InboxClient` (put, list, delete), `InboxSchedule` and `InboxPoller` (30 minutes, backoff to 6 hours, one batched poll). Still to do: Settings switch, "Add Sam?", the installer's link handler, the Home row, key storage, PRIVACY.md.
 
 # Friend sync: the next layer (built 2026-12-21 in Core and the Worker; not deployed, no screens)
 
@@ -118,13 +116,13 @@ there is still no database to set up, and each write also nudges the owner's ope
 - **Grants:** the inbox lets any key write and Nixie drops strangers on opening. State is written far more often, so here the relay refuses a key
   the owner hasn't let in (403) and a stranger can't fill a box.
 - **Tags are opaque:** HMAC-SHA256 of the kind, the list's id and the recipient, under the writer's private seed, cut to 32 hex characters.
-- **The time limit is in the path** because the path is what the signature covers.
+- **The time limit is in the path,** which the signature covers, as it does the host and the sealed body.
 
 ## The sealed value (`NXT1.`)
-The inbox pack's envelope (one-use X25519 key, HKDF, AES-GCM, Brotli, the writer's Ed25519 signature that also covers the recipient) with its own
-version byte and HKDF label, so a pack can't be read as state or the other way round. The plain text is padded to 256-byte steps. Inside: the kind
+The inbox pack's envelope (`SealedEnvelope`: the writer's key, signature and signed time are inside the ciphertext) with its own kind byte, HKDF label
+and signed text, so a pack can't be read as state or the other way round. The plain text is padded to 256-byte steps. Inside: the kind
 (`watch`, `presence`, `list`), an id, the writer's clock and the value. **A value not newer than the last one read from that writer is ignored**,
-so a relay that plays back an old one changes nothing.
+so a relay that plays back an old one changes nothing. A presence is good for at most 25 minutes after its signed time, so the relay can't keep someone online.
 
 ## Shared lists
 Each member publishes their whole copy; copies merge by title, newest edit wins, removals are kept as marks for 180 days so an old copy can't bring a

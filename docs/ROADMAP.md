@@ -6,9 +6,15 @@ Updated 2026-12-21, 2:10 PM PT: **Friend sync: the relay's next layer, engine bu
 - **Friends, each one by choice:** online or away, or also what they're watching and where they are.
 - **Shared watchlists:** both edit, offline too, and vote; a title everyone voted for is a match.
 - **Watch together goes on when a direct link can't be made:** both sides move to a relayed, end-to-end encrypted socket by themselves.
-- **The relay holds only sealed text,** in the same box as the inbox, and only from keys its owner let in. Turning it off deletes it. It can still tell who writes to whom, and when someone is online.
-- **Tests:** 27 Node, 10 in Cloudflare's own runtime run locally, 34 new Core tests, and Nixie's client against the real Worker over loopback. Each of four guards taken out fails its test.
+- **The relay holds only sealed text,** in the same box as the inbox, and only from keys its owner let in, signed and sealed the way the security review below asks. Turning it off deletes it. It can still tell who writes to whom, and when someone is online.
+- **Tests:** 31 Node (inbox and slots), 10 in Cloudflare's own runtime run locally, 36 new Core tests, and Nixie's client against the real Worker over loopback. Each of four guards taken out fails its test.
 - **Not built:** every screen and switch, key storage, PRIVACY.md's words, the TV pair. **Not checked:** Windows, Cloudflare's real network, real Silo data.
+
+Updated 2026-12-21, 1:53 PM PT: **Security review of the friend inbox and Direct link** ([SECURITY-REVIEW.md](SECURITY-REVIEW.md); cloud tests only, no Windows run, nothing deployed).
+
+- **Fixed: 14** (5 Medium, 7 Low, 2 Info). Every Medium is in the friend inbox, which isn't deployed. 5 (3 Low, 2 Info) are in 1.20.0's Watch together and go out with the next desktop release.
+- **Open: 10** (1 Medium, 5 Low, 4 Info). The Medium blocks deploying the relay: anyone with a person's address can fill their box. The default is Cloudflare rate limiting by IP address.
+- **Changed before anyone uses it:** what a relay request signs, and how a pack is laid out. Friend sync and the TV pair must use the new ones.
 
 Updated 2026-12-21, 1:49 PM PT: **The site and the friend inbox relay can be deployed from GitHub** (`.github/workflows/cloudflare.yml`); still nothing is online. The owner has a Cloudflare account now.
 
