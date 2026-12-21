@@ -1,5 +1,11 @@
 # Nixie roadmap
 
+Updated 2026-12-21, 1:56 PM PT: **The deploy workflow puts up the site only.** The relay waits for the open Medium in [SECURITY-REVIEW.md](SECURITY-REVIEW.md) (anyone with a person's address can fill their box).
+
+- **A push to `main` never deploys the relay.** It is still tested. By hand it needs its own box ticked, off by default.
+- **The token needs less:** Cloudflare Pages: Edit only. Workers Scripts comes when the relay does.
+- **Next:** the owner's five steps in `site/README.md`; the rate limit, then the relay.
+
 Updated 2026-12-21, 1:53 PM PT: **Security review of the friend inbox and Direct link** ([SECURITY-REVIEW.md](SECURITY-REVIEW.md); cloud tests only, no Windows run, nothing deployed).
 
 - **Fixed: 14** (5 Medium, 7 Low, 2 Info). Every Medium is in the friend inbox, which isn't deployed. 5 (3 Low, 2 Info) are in 1.20.0's Watch together and go out with the next desktop release.
