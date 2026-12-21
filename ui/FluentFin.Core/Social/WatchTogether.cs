@@ -1,5 +1,6 @@
 using System.Net;
 using FluentFin.Core.Social.Punch;
+using FluentFin.Core.Social.Relay;
 using Microsoft.Extensions.Logging;
 
 namespace FluentFin.Core.Social;
@@ -32,7 +33,7 @@ public enum WatchRole { None, Host, Guest }
 /// <see cref="WatchSync"/>. Only position, pause state, speed and a title id ever leave this PC, and only to the friend who was invited.
 /// Every way out ends it (<see cref="Leave"/>), and the status line says what is happening in plain words.
 /// </summary>
-public sealed class WatchTogetherSession : IDisposable
+public sealed partial class WatchTogetherSession : IDisposable
 {
 	public static readonly TimeSpan SendEvery = TimeSpan.FromSeconds(1);
 
@@ -92,7 +93,7 @@ public sealed class WatchTogetherSession : IDisposable
 	public string? Warning { get; private set; }
 
 	/// <summary>1.20: this party is (or is being made as) a direct link.</summary>
-	public bool IsDirect => _gather is not null || _host is PunchedHostLink || _guest is PunchedGuestLink;
+	public bool IsDirect => _gather is not null || _host is PunchedHostLink || _guest is PunchedGuestLink || IsRelayed;
 
 	/// <summary>1.20: a direct-link invite is waiting for the friend's answer (host).</summary>
 	public bool AwaitingAnswer => Role == WatchRole.Host && _host is PunchedHostLink { IsAnswered: false };
@@ -322,7 +323,7 @@ public sealed class WatchTogetherSession : IDisposable
 						RaiseInviteSpent();
 					}
 				}
-				else if (ReferenceEquals(_host, link))
+				else if (ReferenceEquals(_host, link) && !HostThroughRelay(link, invite, myName))
 				{
 					Leave(link.EndReason ?? PunchText.Failed);
 				}
@@ -412,7 +413,7 @@ public sealed class WatchTogetherSession : IDisposable
 		_hostLabel = invite.TrustedBy(myFriends ?? []) is { } known ? known.Name : null;
 		link.Closed += () =>
 		{
-			if (ReferenceEquals(_guest, link))
+			if (ReferenceEquals(_guest, link) && !WaitForRelay(link))
 			{
 				Leave(link.EndReason ?? "The watch party ended: the host's connection closed.");
 			}
@@ -426,6 +427,7 @@ public sealed class WatchTogetherSession : IDisposable
 				return;
 			}
 
+			DropSpare();
 			AnswerCode = null;
 			LogPunch("connected");
 			_lastPing = _time.GetUtcNow();
@@ -436,6 +438,7 @@ public sealed class WatchTogetherSession : IDisposable
 		Warning = notice;
 		_punchClock = System.Diagnostics.Stopwatch.StartNew();
 		Say("Send your answer to your friend. Connecting directly…");
+		StandByOnRelay(link, invite, myName);
 		StartTimer();
 		return null;
 	}
@@ -505,8 +508,10 @@ public sealed class WatchTogetherSession : IDisposable
 			_ticker = null;
 			_host?.Dispose();
 			_guest?.Dispose();
+			_spare?.Dispose();
 			_host = null;
 			_guest = null;
+			_spare = null;
 			_lastHost = null;
 			_lastSent = null;
 			_hostPlayed = false;

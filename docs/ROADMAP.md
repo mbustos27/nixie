@@ -13,7 +13,7 @@ Updated 2026-12-21, 2:07 PM PT: **Reviewed by reading, fixed in Core, not releas
 - **Friends:** suggested titles were cut at 32 characters; a locked `social.json` could be overwritten; a dismissed suggestion could never come back; index cards had no "Suggest to a friend".
 - **Home:** the TVmaze row left most shows out; Suggested and extras rows ignored watched and favorite changes, and an extras row could miss its settings.
 - **Chapters:** the last episode's chapters could stay for the next one.
-- **Release build:** the friend inbox's opt-in relay test sat in a category the release build refuses. It is in `LiveTrending` now.
+- **Release build:** the opt-in tests of the friend inbox and friend sync sat in a category the release build refuses. They are in `LiveTrending` now.
 
 **Open (needs Windows, or a decision):**
 
@@ -28,6 +28,16 @@ Updated 2026-12-21, 2:07 PM PT: **Reviewed by reading, fixed in Core, not releas
 - **Decision:** the memory limit replaces cache sizes you set in `mpv.conf` (`backend/jellyfin_mpv_shim/player.py:4065`; documented). Default: keep it. Also, mpv's own back cache is 50 MiB, not the 150 in `memory_budget.py:32` and BRIDGE.md.
 
 Nothing was found in the Journal's Undo, its S2 E4 rows or ratings.
+
+Updated 2026-12-21, 2:04 PM PT: **Friend sync: the relay's next layer, engine built** (1.21 idea, off by default; nothing deployed, no Cloudflare account, no screens). The owner: go as far as the free plan allows, there are only two users.
+
+- **Your own devices:** what you're watching and where you stopped, across servers (Silo and Jellyfin): "Resume at 43:10 from Laptop". Nothing is written to a server.
+- **Friends, each one by choice:** online or away, or also what they're watching and where they are.
+- **Shared watchlists:** both edit, offline too, and vote; a title everyone voted for is a match.
+- **Watch together goes on when a direct link can't be made:** both sides move to a relayed, end-to-end encrypted socket by themselves.
+- **The relay holds only sealed text,** in the same box as the inbox, and only from keys its owner let in, signed and sealed the way the security review below asks. Turning it off deletes it. It can still tell who writes to whom, and when someone is online.
+- **Tests:** 31 Node (inbox and slots), 10 in Cloudflare's own runtime run locally, 36 new Core tests, and Nixie's client against the real Worker over loopback. Each of seven guards taken out fails its test.
+- **Not built:** every screen and switch, key storage, PRIVACY.md's words, the TV pair. **Not checked:** Windows, Cloudflare's real network, real Silo data.
 
 Updated 2026-12-21, 2:04 PM PT: **Friend inbox: adding a friend by link, engine built** (Core only: no dialog, no Windows UI run, nothing deployed).
 
