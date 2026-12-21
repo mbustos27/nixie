@@ -1,0 +1,11 @@
+{
+  "name": "nixie-cloudflare",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test.js"
+  },
+  "devDependencies": {
+    "wrangler": "4.176.2"
+  }
+}

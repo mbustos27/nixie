@@ -57,10 +57,10 @@ Two people use this, so the budget isn't a limit; the arithmetic, from Cloudflar
 "Friend inbox lets friends send you suggestions while you are offline. The server can see that one key wrote to another key and when, and when your Nixie is connected, but not names, titles or what was sent. Packs are deleted after 30 days or when you read them."
 Add this to PRIVACY.md when the feature ships.
 
-## Secrets and account steps (for the maintainer, later)
-1. Create a free Cloudflare account; no card.
-2. Create a Pages project; deploy the Worker with `npx wrangler deploy` in `tools/friend-inbox`. The Durable Objects come with it: there is no database to create and no id to fill in.
-3. No API keys go in the repo. The Worker needs no secret: packs are sealed by Nixie. Deploy tokens live only on the maintainer's PC.
+## Secrets and account steps (for the maintainer)
+1. The account exists (2026-12-21). The steps, in order, are in [site/README.md](../site/README.md#put-it-online-the-maintainer-once): a token, two repository secrets, a dry run, then the first deploy.
+2. GitHub Actions creates the Pages project and deploys the Worker. The Durable Objects come with it: there is no database to create and no id to fill in.
+3. No API keys go in the repo. The Worker needs no secret: packs are sealed by Nixie. The deploy token lives only in GitHub's repository secrets.
 
 ## Decisions taken (defaults, override any)
 - `pages.dev` address, not a bought domain.
