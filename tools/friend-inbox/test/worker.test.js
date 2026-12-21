@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { handle, sweep, keyHash, bytesToB64u, MAX_PACK, MAX_PER_BOX, MAX_WRITES_PER_HOUR, MAX_AGE_MS } from '../src/worker.js';
 import { fakeDb } from './fakedb.js';
 
@@ -11,10 +12,11 @@ async function identity() {
   const pub = new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey));
   return { kp, pub, b64: bytesToB64u(pub), hash: await keyHash(pub) };
 }
-async function req(id, method, path, { body, ts = NOW, tamper } = {}) {
-  const sig = new Uint8Array(await crypto.subtle.sign('Ed25519', id.kp.privateKey, enc.encode(`${method}\n${path.split('?')[0]}\n${ts}`)));
+async function req(id, method, path, { body, ts = NOW, tamper, host = 'x.example' } = {}) {
+  const text = ['nixie-inbox-v1', host, method, path, ts, await keyHash(enc.encode(body ?? ''))].join('\n');
+  const sig = new Uint8Array(await crypto.subtle.sign('Ed25519', id.kp.privateKey, enc.encode(text)));
   if (tamper) sig[0] ^= 1;
-  return new Request('https://x.example' + path, { method, body, headers: { 'X-Key': id.b64, 'X-Ts': String(ts), 'X-Sig': bytesToB64u(sig) } });
+  return new Request(`https://${host}` + path, { method, body, headers: { 'X-Key': id.b64, 'X-Ts': String(ts), 'X-Sig': bytesToB64u(sig) } });
 }
 const env = () => ({ DB: fakeDb() });
 
@@ -111,4 +113,78 @@ test('unknown paths are 404 and wrong methods 405', async () => {
   assert.equal((await handle(new Request('https://x.example/'), e, NOW)).status, 404);
   assert.equal((await handle(new Request('https://x.example/box/zz'), e, NOW)).status, 404);
   assert.equal((await handle(await req(a, 'POST', `/box/${a.hash}`), e, NOW)).status, 405);
+});
+
+// ---- the 2026-12-21 security review (docs/SECURITY-REVIEW.md)
+const put = async (e, id, box, body, now = NOW) => handle(await req(id, 'PUT', `/box/${box}`, { body, ts: now }), e, now);
+
+test('a signature covers the body: the same headers with another body are refused', async () => {
+  const e = env(), a = await identity(), b = await identity();
+  const good = await req(a, 'PUT', `/box/${b.hash}`, { body: 'x' });
+  const swapped = new Request(good.url, { method: 'PUT', body: 'y', headers: good.headers });
+  assert.equal((await handle(swapped, e, NOW)).status, 401);
+});
+
+test('a signature covers the query and the relay: neither can be changed', async () => {
+  const e = env(), a = await identity();
+  const good = await req(a, 'GET', `/box/${a.hash}?since=5`);
+  assert.equal((await handle(good, e, NOW)).status, 200);
+  assert.equal((await handle(new Request(`https://x.example/box/${a.hash}?since=0`, { headers: good.headers }), e, NOW)).status, 401);
+  assert.equal((await handle(new Request(`https://other.example/box/${a.hash}?since=5`, { headers: good.headers }), e, NOW)).status, 401);
+});
+
+test('writes sent at the same moment cannot pass the sender limit', async () => {
+  const e = { DB: fakeDb(100) }, a = await identity();
+  const boxes = await Promise.all(Array.from({ length: MAX_WRITES_PER_HOUR + 15 }, identity));
+  const got = await Promise.all(boxes.map((b) => put(e, a, b.hash, 'x')));
+  assert.equal(got.filter((r) => r.status === 201).length, MAX_WRITES_PER_HOUR);
+});
+
+test('writes sent at the same moment cannot pass the box limit', async () => {
+  const e = { DB: fakeDb(100) }, b = await identity();
+  const senders = await Promise.all(Array.from({ length: MAX_PER_BOX + 15 }, identity));
+  await Promise.all(senders.map((s) => put(e, s, b.hash, 'x')));
+  assert.equal(e.DB.packs.length, MAX_PER_BOX);
+});
+
+test('packs past 30 days do not fill a box while they wait for the sweep', async () => {
+  const e = env(), b = await identity(), old = NOW - MAX_AGE_MS - 1000;
+  for (let i = 0; i < MAX_PER_BOX; i++) await put(e, await identity(), b.hash, 'x', old);
+  assert.equal((await put(e, await identity(), b.hash, 'x')).status, 201);
+});
+
+test('the size limit counts bytes, and only plain sealed text is kept', async () => {
+  const e = env(), a = await identity(), b = await identity();
+  assert.equal((await put(e, a, b.hash, '\u6f22'.repeat(MAX_PACK / 2))).status, 413); // 2,048 characters, 6,144 bytes
+  assert.equal((await put(e, a, b.hash, '\u0001'.repeat(100))).status, 400);
+  assert.equal(e.DB.packs.length, 0);
+});
+
+test('a big upload is stopped as it arrives, not read whole', async () => {
+  const e = env(), a = await identity();
+  let sent = 0;
+  const body = new ReadableStream({ pull(c) { sent += 1024; if (sent > 1024 * 1024) c.close(); else c.enqueue(new Uint8Array(1024).fill(97)); } });
+  const signed = await req(a, 'PUT', `/box/${a.hash}`, { body: 'x' });
+  const r = await handle(new Request(signed.url, { method: 'PUT', body, duplex: 'half', headers: { 'X-Key': a.b64, 'X-Ts': String(NOW), 'X-Sig': signed.headers.get('X-Sig') } }), e, NOW);
+  assert.equal(r.status, 413);
+  assert.ok(sent < 64 * 1024, `read ${sent} bytes`);
+});
+
+// The Worker's own SQL on real SQLite (what D1 runs), where Node has it built in (22.13 or later).
+const sqlite = await import('node:sqlite').catch(() => null);
+test('the limits hold in real SQLite too', { skip: !sqlite && 'this Node has no node:sqlite' }, async () => {
+  const raw = new sqlite.DatabaseSync(':memory:');
+  raw.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
+  const DB = { prepare: (sql) => ({ bind: (...v) => ({
+    first: async () => raw.prepare(sql).get(...v) ?? null, all: async () => ({ results: raw.prepare(sql).all(...v) }), run: async () => raw.prepare(sql).run(...v) }) }) };
+  const e = { DB }, a = await identity(), b = await identity();
+  for (let i = 0; i < MAX_WRITES_PER_HOUR; i++) assert.equal((await put(e, a, b.hash, 'x')).status, 201);
+  assert.equal((await put(e, a, b.hash, 'x')).status, 429);
+  for (let i = MAX_WRITES_PER_HOUR; i < MAX_PER_BOX; i++) assert.equal((await put(e, await identity(), b.hash, 'x')).status, 201);
+  assert.equal((await put(e, await identity(), b.hash, 'x')).status, 429);
+  const list = await (await handle(await req(b, 'GET', `/box/${b.hash}?since=48`), e, NOW)).json();
+  assert.deepEqual(list.packs.map((p) => p.id), [49, 50]);
+  assert.equal((await handle(await req(b, 'DELETE', `/box/${b.hash}/50`), e, NOW)).status, 200);
+  await sweep(e, NOW + MAX_AGE_MS + 1);
+  assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM pack').get().n, 0);
 });

@@ -1,6 +1,7 @@
 // Nixie friend inbox relay (1.21 draft; design in docs/FRIEND-INBOX.md). Stores only sealed packs addressed to a key hash.
 // Requests are signed with Ed25519: PUT by the sender, GET and DELETE by the box's owner.
-// Signed text: METHOD "\n" path "\n" timestamp(ms). Headers: X-Key (base64url public key), X-Ts, X-Sig (base64url).
+// Signed text, one per line: "nixie-inbox-v1", host, METHOD, path with its query, timestamp (ms), SHA-256 of the body (hex). So a signature
+// is good for this relay, this request and this body only. Headers: X-Key (base64url public key), X-Ts, X-Sig (base64url).
 
 export const MAX_PACK = 4096;
 export const MAX_PER_BOX = 50;
@@ -27,8 +28,27 @@ function json(status, obj) {
   return new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 }
 
+// The body's bytes, or null once it passes MAX_PACK bytes: a big upload is dropped as it arrives, never held whole.
+async function readBody(request) {
+  if (Number(request.headers.get('Content-Length') ?? 0) > MAX_PACK) return null;
+  if (!request.body) return new Uint8Array(0);
+  const reader = request.body.getReader(), chunks = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_PACK) { await reader.cancel(); return null; }
+    chunks.push(value);
+  }
+  const all = new Uint8Array(size);
+  let at = 0;
+  for (const c of chunks) { all.set(c, at); at += c.byteLength; }
+  return all;
+}
+
 // Returns { hash } for a good signature, or a Response to send back.
-async function authenticate(request, now) {
+async function authenticate(request, now, body = new Uint8Array(0)) {
   const k = request.headers.get('X-Key'), ts = request.headers.get('X-Ts'), sig = request.headers.get('X-Sig');
   if (!k || !ts || !sig) return json(401, { error: 'unsigned' });
   const t = Number(ts);
@@ -37,16 +57,15 @@ async function authenticate(request, now) {
     const pub = b64uToBytes(k);
     if (pub.length !== 32) return json(401, { error: 'key' });
     const key = await crypto.subtle.importKey('raw', pub, { name: 'Ed25519' }, false, ['verify']);
-    const path = new URL(request.url).pathname;
-    const ok = await crypto.subtle.verify('Ed25519', key, b64uToBytes(sig), enc.encode(`${request.method}\n${path}\n${ts}`));
+    const url = new URL(request.url);
+    const text = ['nixie-inbox-v1', url.host, request.method, url.pathname + url.search, ts, await keyHash(body)].join('\n');
+    const ok = await crypto.subtle.verify('Ed25519', key, b64uToBytes(sig), enc.encode(text));
     if (!ok) return json(401, { error: 'signature' });
     return { hash: await keyHash(pub) };
   } catch {
     return json(401, { error: 'signature' });
   }
 }
-
-const HASH = /^[0-9a-f]{64}$/;
 
 export async function handle(request, env, now = Date.now()) {
   const url = new URL(request.url);
@@ -56,19 +75,23 @@ export async function handle(request, env, now = Date.now()) {
   const db = env.DB;
 
   if (request.method === 'PUT' && !idStr) {
-    const a = await authenticate(request, now);
+    const bytes = await readBody(request);
+    if (bytes === null) return json(413, { error: 'too large' });
+    const a = await authenticate(request, now, bytes);
     if (a instanceof Response) return a;
-    const body = await request.text();
-    if (body.length === 0) return json(400, { error: 'empty' });
-    if (body.length > MAX_PACK) return json(413, { error: 'too large' });
+    if (bytes.length === 0) return json(400, { error: 'empty' });
+    // a sealed pack is base64url text; anything else would grow when listed as JSON
+    if (bytes.some((x) => x < 0x21 || x > 0x7e)) return json(400, { error: 'body' });
+    const body = new TextDecoder().decode(bytes);
+    // Both limits are checked by the statement that writes, so requests sent at the same moment can't all pass a check made before.
     const hour = Math.floor(now / 3600000);
-    const r = await db.prepare('SELECT n FROM rate WHERE sender = ? AND hour = ?').bind(a.hash, hour).first();
-    if (r && r.n >= MAX_WRITES_PER_HOUR) return json(429, { error: 'slow down' });
-    const c = await db.prepare('SELECT COUNT(*) AS n FROM pack WHERE box = ?').bind(box).first();
-    if (c.n >= MAX_PER_BOX) return json(429, { error: 'box full' });
-    await db.prepare('INSERT INTO rate (sender, hour, n) VALUES (?, ?, 1) ON CONFLICT(sender, hour) DO UPDATE SET n = n + 1').bind(a.hash, hour).run();
-    const res = await db.prepare('INSERT INTO pack (box, body, created) VALUES (?, ?, ?)').bind(box, body, now).run();
-    return json(201, { id: res.meta.last_row_id });
+    const r = await db.prepare('INSERT INTO rate (sender, hour, n) VALUES (?, ?, 1) ON CONFLICT(sender, hour) DO UPDATE SET n = n + 1 WHERE n < ? RETURNING n')
+      .bind(a.hash, hour, MAX_WRITES_PER_HOUR).first();
+    if (!r) return json(429, { error: 'slow down' });
+    const res = await db.prepare('INSERT INTO pack (box, body, created) SELECT ?, ?, ? WHERE (SELECT COUNT(*) FROM pack WHERE box = ? AND created > ?) < ? RETURNING id')
+      .bind(box, body, now, box, now - MAX_AGE_MS, MAX_PER_BOX).first();
+    if (!res) return json(429, { error: 'box full' });
+    return json(201, { id: res.id });
   }
 
   if (request.method === 'GET' && !idStr) {

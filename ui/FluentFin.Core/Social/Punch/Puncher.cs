@@ -185,12 +185,12 @@ public sealed record PunchTiming
 	/// <summary>The friend starts before the host has the answer, so it keeps trying, more gently, until the invite has run out (and the host's own tries after a last-minute paste are over).</summary>
 	public static PunchTiming Guest => GuestFor(WatchInvite.PunchLifetime);
 
-	/// <summary>How long the invite still has to live is how long the friend keeps trying (the host's invite note says the same), plus the host's three tries after a paste at the very end.</summary>
+	/// <summary>How long the invite still has to live is how long the friend keeps trying (the host's invite note says the same), plus the host's three tries after a paste at the very end. Never longer than an invite can live, whatever time a made-up one says.</summary>
 	public static PunchTiming GuestFor(TimeSpan inviteLeft) => new()
 	{
 		ProbeEvery = TimeSpan.FromMilliseconds(250),
 		SlowAfter = TimeSpan.FromSeconds(30),
-		Window = (inviteLeft < TimeSpan.Zero ? TimeSpan.Zero : inviteLeft) + TimeSpan.FromSeconds(40),
+		Window = TimeSpan.FromTicks(Math.Clamp(inviteLeft.Ticks, 0, WatchInvite.PunchLifetime.Ticks)) + TimeSpan.FromSeconds(40),
 		Attempts = 1,
 	};
 }

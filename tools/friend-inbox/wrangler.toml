@@ -10,3 +10,7 @@ crons = ["17 3 * * *"]
 binding = "DB"
 database_name = "nixie-friend-inbox"
 database_id = "REPLACE_WHEN_CREATED"
+
+# No request logs: an address names a box (docs/FRIEND-INBOX.md, "Worker logs are off").
+[observability]
+enabled = false

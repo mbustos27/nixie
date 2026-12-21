@@ -1,11 +1,13 @@
+using System.Security.Cryptography;
 using System.Text;
 
 namespace FluentFin.Core.Social.Inbox;
 
 /// <summary>
 /// Nixie 1.21 (friend inbox): requests to the relay Worker (tools/friend-inbox/src/worker.js). Every request is signed: the text
-/// signed is <c>METHOD "\n" path "\n" timestamp-in-ms</c>, with the path alone (no query), and the headers are <c>X-Key</c> (the
-/// Ed25519 key, base64url), <c>X-Ts</c> and <c>X-Sig</c> (base64url). A timestamp more than 5 minutes off the relay's clock is refused.
+/// signed is, one per line, <c>nixie-inbox-v1</c>, the relay's host, METHOD, the path with its query, the timestamp in ms and the body's
+/// SHA-256 in hex, so a signature is good for one relay, one request and one body. The headers are <c>X-Key</c> (the Ed25519 key,
+/// base64url), <c>X-Ts</c> and <c>X-Sig</c> (base64url). A timestamp more than 5 minutes off the relay's clock is refused.
 /// </summary>
 public static class InboxRequests
 {
@@ -14,9 +16,9 @@ public static class InboxRequests
 	public static string PackPath(InboxAddress box, long id) => $"/box/{box.BoxHash}/{id}";
 
 	/// <summary>The three headers for a request by <paramref name="who"/>.</summary>
-	public static IReadOnlyDictionary<string, string> Sign(InboxIdentity who, string method, string path, long timestampMs)
+	public static IReadOnlyDictionary<string, string> Sign(InboxIdentity who, string method, Uri address, long timestampMs, byte[]? body = null)
 	{
-		var text = Encoding.UTF8.GetBytes($"{method}\n{path}\n{timestampMs}");
+		var text = Encoding.UTF8.GetBytes($"nixie-inbox-v1\n{address.Authority}\n{method}\n{address.PathAndQuery}\n{timestampMs}\n{Convert.ToHexStringLower(SHA256.HashData(body ?? []))}");
 		return new Dictionary<string, string>
 		{
 			["X-Key"] = Base64Url.Encode(who.Me.PublicKey),

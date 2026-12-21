@@ -119,7 +119,10 @@ internal static class InboxKeys
 		}
 	}
 
-	/// <summary>True for 32 bytes that make an Ed25519 public key (an encoding BouncyCastle accepts; it checks the point on use).</summary>
+	/// <summary>
+	/// True for 32 bytes that make an Ed25519 public key: a point of the prime-order group. The few small-order points are refused: anyone can
+	/// sign as such a "key", and sealing to one has no secret.
+	/// </summary>
 	public static bool IsPoint(byte[] key)
 	{
 		if (key.Length != 32)
@@ -129,8 +132,7 @@ internal static class InboxKeys
 
 		try
 		{
-			_ = new Ed25519PublicKeyParameters(key);
-			return ToX25519Public(key) is not null;
+			return Org.BouncyCastle.Math.EC.Rfc8032.Ed25519.ValidatePublicKeyFull(key, 0) && ToX25519Public(key) is not null;
 		}
 		catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
 		{

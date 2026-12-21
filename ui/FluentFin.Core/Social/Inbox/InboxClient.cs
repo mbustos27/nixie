@@ -39,15 +39,29 @@ public enum InboxFailure
 /// </summary>
 public sealed class InboxClient(HttpClient http, Uri relay, InboxIdentity me, Func<DateTimeOffset> now, ILogger? log = null)
 {
+	/// <summary>The most packs read in one answer (the Worker's LIST_LIMIT): a relay that sends more is not followed.</summary>
+	public const int MaxRows = 50;
+
+	/// <summary>The most bytes read of one answer: 50 packs of 4 KB, with room.</summary>
+	public const int MaxAnswer = 512 * 1024;
+
+	private static readonly TimeSpan AnswerWithin = TimeSpan.FromSeconds(30);
+
+	private readonly Uri _relay = relay.Scheme == Uri.UriSchemeHttps || (relay.Scheme == Uri.UriSchemeHttp && relay.IsLoopback)
+		? relay : throw new ArgumentException("the relay needs https", nameof(relay));
+
+	internal DateTimeOffset Now => now();
+
+	/// <summary>The client to use with the relay: no redirects (a signed request goes to the relay or nowhere) and no cookies.</summary>
+	public static HttpClient NewHttp() => new(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false }) { Timeout = AnswerWithin };
+
 	/// <summary>Puts a sealed pack in <paramref name="to"/>'s box; the relay's id for it.</summary>
 	public async Task<InboxCall<long>> PutAsync(InboxAddress to, string sealedText, CancellationToken ct = default)
 	{
-		var path = InboxRequests.BoxPath(to);
-		using var request = Make(HttpMethod.Put, path, null);
-		request.Content = new StringContent(sealedText, System.Text.Encoding.ASCII, "text/plain");
-		return await SendAsync(request, async response =>
+		using var request = Make(HttpMethod.Put, InboxRequests.BoxPath(to), System.Text.Encoding.ASCII.GetBytes(sealedText));
+		return await SendAsync(request, body =>
 		{
-			using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+			using var doc = JsonDocument.Parse(body);
 			return doc.RootElement.GetProperty("id").GetInt64();
 		}, ct);
 	}
@@ -55,11 +69,11 @@ public sealed class InboxClient(HttpClient http, Uri relay, InboxIdentity me, Fu
 	/// <summary>This PC's box after <paramref name="since"/> (a pack id; 0 for all), oldest first, at most 50.</summary>
 	public async Task<InboxCall<IReadOnlyList<InboxPackRow>>> ListAsync(long since, CancellationToken ct = default)
 	{
-		using var request = Make(HttpMethod.Get, InboxRequests.BoxPath(me.Me), $"?since={since}");
-		return await SendAsync<IReadOnlyList<InboxPackRow>>(request, async response =>
+		using var request = Make(HttpMethod.Get, $"{InboxRequests.BoxPath(me.Me)}?since={since}");
+		return await SendAsync<IReadOnlyList<InboxPackRow>>(request, body =>
 		{
-			using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
-			return [.. doc.RootElement.GetProperty("packs").EnumerateArray()
+			using var doc = JsonDocument.Parse(body);
+			return [.. doc.RootElement.GetProperty("packs").EnumerateArray().Take(MaxRows)
 				.Select(p => new InboxPackRow(p.GetProperty("id").GetInt64(), p.GetProperty("body").GetString() ?? ""))];
 		}, ct);
 	}
@@ -67,14 +81,20 @@ public sealed class InboxClient(HttpClient http, Uri relay, InboxIdentity me, Fu
 	/// <summary>Deletes a pack from this PC's box once read.</summary>
 	public async Task<InboxCall<bool>> DeleteAsync(long id, CancellationToken ct = default)
 	{
-		using var request = Make(HttpMethod.Delete, InboxRequests.PackPath(me.Me, id), null);
-		return await SendAsync(request, _ => Task.FromResult(true), ct);
+		using var request = Make(HttpMethod.Delete, InboxRequests.PackPath(me.Me, id));
+		return await SendAsync(request, _ => true, ct);
 	}
 
-	private HttpRequestMessage Make(HttpMethod method, string path, string? query)
+	private HttpRequestMessage Make(HttpMethod method, string pathAndQuery, byte[]? body = null)
 	{
-		var request = new HttpRequestMessage(method, new Uri(relay, path + query));
-		foreach (var (name, value) in InboxRequests.Sign(me, method.Method, path, now().ToUnixTimeMilliseconds()))
+		var request = new HttpRequestMessage(method, new Uri(_relay, pathAndQuery));
+		if (body is not null)
+		{
+			request.Content = new ByteArrayContent(body);
+			request.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("text/plain");
+		}
+
+		foreach (var (name, value) in InboxRequests.Sign(me, method.Method, request.RequestUri!, now().ToUnixTimeMilliseconds(), body))
 		{
 			request.Headers.TryAddWithoutValidation(name, value);
 		}
@@ -82,16 +102,24 @@ public sealed class InboxClient(HttpClient http, Uri relay, InboxIdentity me, Fu
 		return request;
 	}
 
-	private async Task<InboxCall<T>> SendAsync<T>(HttpRequestMessage request, Func<HttpResponseMessage, Task<T>> read, CancellationToken ct)
+	private async Task<InboxCall<T>> SendAsync<T>(HttpRequestMessage request, Func<byte[], T> read, CancellationToken ct)
 	{
 		var started = Environment.TickCount64;
+		var asked = request.RequestUri;
+		using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct); // HttpClient's own timeout ends at the headers
+		limit.CancelAfter(AnswerWithin);
 		try
 		{
-			using var response = await http.SendAsync(request, ct);
+			using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, limit.Token);
 			log?.LogDebug("[inbox] {Method} answered {Status} in {Ms} ms", request.Method.Method, (int)response.StatusCode, Environment.TickCount64 - started);
+			if (request.RequestUri != asked)
+			{
+				return new InboxCall<T>(default, InboxFailure.Failed); // a client that follows redirects: this answer isn't the relay's
+			}
+
 			if (response.IsSuccessStatusCode)
 			{
-				return InboxCall<T>.Ok(await read(response));
+				return await ReadAsync(response, limit.Token) is { } body ? InboxCall<T>.Ok(read(body)) : new InboxCall<T>(default, InboxFailure.Failed);
 			}
 
 			var wait = response.Headers.RetryAfter?.Delta;
@@ -102,7 +130,7 @@ public sealed class InboxClient(HttpClient http, Uri relay, InboxIdentity me, Fu
 				_ => InboxFailure.Failed,
 			}, wait);
 		}
-		catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
+		catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException && !ct.IsCancellationRequested)
 		{
 			return new InboxCall<T>(default, InboxFailure.Offline);
 		}
@@ -110,5 +138,24 @@ public sealed class InboxClient(HttpClient http, Uri relay, InboxIdentity me, Fu
 		{
 			return new InboxCall<T>(default, InboxFailure.Failed);
 		}
+	}
+
+	/// <summary>The answer's bytes, or null past <see cref="MaxAnswer"/>.</summary>
+	private static async Task<byte[]?> ReadAsync(HttpResponseMessage response, CancellationToken ct)
+	{
+		await using var stream = await response.Content.ReadAsStreamAsync(ct);
+		using var all = new MemoryStream();
+		var buffer = new byte[8192];
+		int n;
+		while ((n = await stream.ReadAsync(buffer, ct)) > 0)
+		{
+			all.Write(buffer, 0, n);
+			if (all.Length > MaxAnswer)
+			{
+				return null;
+			}
+		}
+
+		return all.ToArray();
 	}
 }

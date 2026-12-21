@@ -20,8 +20,11 @@ public sealed class FriendInboxTests
 		var me = InboxIdentity.Load([.. Enumerable.Range(1, 32).Select(i => (byte)i)], "Sam")!;
 		Assert.Equal("ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ", Base64Url.Encode(me.Me.PublicKey));
 		Assert.Equal("65b60673d6ed884bf01c2c222d82ada0740f29ac3355d6a925c81f17f47a27b8", me.Me.BoxHash);
-		var headers = InboxRequests.Sign(me, "GET", InboxRequests.BoxPath(me.Me), 1_800_000_000_000);
-		Assert.Equal("091k54LM6t0meLRvadAyS8gcMY8zbnDQCKNZbryEmyz9jqYF8MH4Z_uHaUWB0wVzhGDKkCTR5HNSdA_GqBKfBQ", headers["X-Sig"]);
+		var box = new Uri("https://relay.example" + InboxRequests.BoxPath(me.Me));
+		var headers = InboxRequests.Sign(me, "GET", new Uri(box, "?since=5"), 1_800_000_000_000);
+		Assert.Equal("1gzId7SOeBXvYeVKIxqaIKtXkSIfBqaYaBv2kxlVknYfv9d47d6KHzjWVgBVTTSo-1YSzAc8Ig2q-mOga5DmDg", headers["X-Sig"]);
+		Assert.Equal("kGM_QT8wCyraB4B6pY9Ck5IRvc5WM0Zu4fp2SdPRKmtV8LPal8yKACU03eX_pjJxkU7M6PwRoKgSIqH560naDA",
+			InboxRequests.Sign(me, "PUT", box, 1_800_000_000_000, Encoding.ASCII.GetBytes("NXS1.AAAA"))["X-Sig"]);
 		Assert.Equal("1800000000000", headers["X-Ts"]);
 		Assert.Equal("ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ", headers["X-Key"]);
 	}
@@ -102,7 +105,7 @@ public sealed class FriendInboxTests
 		var forged = SealedPack.SealAll(Pack(), mallory, bob.Me, claimedSender: alice.Me.PublicKey);
 		Assert.False(SealedPack.Open(forged, bob, [alice.Me]).IsOk);
 
-		// one flipped bit anywhere in the ciphertext
+		// one flipped bit in the ciphertext
 		var flipped = (byte[])bytes.Clone();
 		flipped[100] ^= 1;
 		Assert.False(SealedPack.Open(SealedPack.Prefix + Base64Url.Encode(flipped), bob, [alice.Me]).IsOk);
@@ -240,11 +243,12 @@ public sealed class FriendInboxTests
 		Assert.Equal(TimeSpan.FromHours(3), busy.NextIn);
 		Assert.Empty(busy.Received);
 
+		relay.RetryAfter = null;
 		relay.Offline = true;
 		var offline = await poller.PollAsync();
 		Assert.Equal(InboxFailure.Offline, offline.Failure);
 		Assert.Equal(1, offline.Waiting);
-		Assert.Equal(TimeSpan.FromHours(2), offline.NextIn); // the second failure in a row
+		Assert.Equal(TimeSpan.FromHours(1), offline.NextIn); // the first failure: a full box was not one
 	}
 
 	[Fact]
@@ -295,7 +299,8 @@ public sealed class FriendInboxTests
 			var key = Base64Url.TryDecode(request.Headers.GetValues("X-Key").Single())!;
 			var ts = request.Headers.GetValues("X-Ts").Single();
 			var sig = Base64Url.TryDecode(request.Headers.GetValues("X-Sig").Single())!;
-			var signed = Encoding.UTF8.GetBytes($"{request.Method.Method}\n{request.RequestUri!.AbsolutePath}\n{ts}");
+			var sent = request.Content is { } content ? content.ReadAsByteArrayAsync(cancellationToken).GetAwaiter().GetResult() : [];
+			var signed = Encoding.UTF8.GetBytes($"nixie-inbox-v1\nrelay.example\n{request.Method.Method}\n{request.RequestUri!.PathAndQuery}\n{ts}\n{Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(sent))}");
 			AllSignedAndFresh &= InboxKeys.Verify(key, signed, sig) && Math.Abs(Now.ToUnixTimeMilliseconds() - long.Parse(ts)) < 5 * 60 * 1000;
 			LastQuery = request.RequestUri.Query;
 
