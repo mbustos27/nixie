@@ -51,6 +51,28 @@ changed in each version is in [CHANGELOG.md](../CHANGELOG.md); every key is in [
   - **The player's own controls:** on a dark gradient, with Skip intro/credits, Previous and Next, a Next episode
     countdown near the end, speed (0.5–2×), subtitle delay, and a subtitle **Text size** slider (50–200 %,
     remembered).
+- **Around the video** (1.15 to 1.20), with Nixie's own controls.
+  - **Previews on the seek bar** (1.15): point at the bar or drag it to see the time, with a picture when the server has
+    one. **Settings → Playback → Make previews when the server has none** (off by default) makes them on this PC for Jellyfin
+    files that play directly, over a second connection to the server.
+  - **"Still watching?"** (1.15): after 3 episodes in a row, or 2.5 hours without a press, Nixie asks before the next
+    episode. **Ask if I'm still watching** turns it off.
+  - **Mini player** (1.18): **P**, or **Mini player** beside Full screen, makes the video a small window that stays on top of
+    your other apps. Drag it by its top edge; it keeps its 16:9 shape. Esc, B, P, F or **Back to full** bring the big window
+    back as it was.
+  - **Chapters** (1.18), from Jellyfin or Silo: Drive-in's seek bar has a bulb for each, lit once you pass it, and Editorial
+    lists them while the video is paused (click or Enter to jump).
+- **Friends and Watch together** (1.19, beta).
+  - **Friends**, in the Account menu: your friend code and your name, and a box for a friend's code or suggestion. A title's
+    menu has **Suggest to a friend**, which copies a signed suggestion for you to send yourself. Home shows the ones you get as
+    **Suggested by friends**, only for titles this library has, with Find in library and Dismiss.
+  - **Watch together:** **W**, the player's More menu, a title's menu or the Friends page starts a party or joins one from an
+    invite. Pause, play and seek stay in step. An invite is signed, works once and runs out after 30 minutes. On Jellyfin a
+    party can use the server's SyncPlay groups instead. With mpv's own controls, a party's commands aren't applied.
+  - **Direct link** (1.20), in **Settings → Other devices**, off by default: you send an invite, your friend sends back an
+    answer code, and the two PCs connect through both routers with no port to open. The link is encrypted, the invite lasts 10
+    minutes, and both need Nixie 1.20. Some networks block it; **Test my connection** says what to expect. What it contacts:
+    [PRIVACY.md](../PRIVACY.md). What it protects: [WATCH-TOGETHER.md](WATCH-TOGETHER.md).
 - **Skipping** (1.1 to 1.6).
   - Skip intro and Skip credits come from the server's segments, from the file's chapters (Intro, Opening, Recap,
     Credits, Ending…) when the server has none, from an intro you skipped by hand earlier in the season, and, if you
@@ -69,6 +91,8 @@ changed in each version is in [CHANGELOG.md](../CHANGELOG.md); every key is in [
   collections of directors, actors, studios, networks, decades, countries or genre pairs; a library's filters keep its
   decades, genre mixes and countries. They share one Collections page with the server's collections and playlists, open
   like any other, and **Save as playlist** copies one to the server as a private playlist when you press it.
+  - **Tonight's pick** (1.16) opens the Collections page: one title you haven't watched, with Play, Details and Another, and
+    rows of more unwatched titles below, new each day. On Silo they follow the episodes you watched and how lately.
   - **This week** (1.8): ten collections or fewer, first under Made by Nixie, picked so that no two are near copies,
     none is too small or too broad and no kind takes more than two. The same all day; some turn each day, themes each
     week. Home shows two of them (three with Settings > Collections > Made by Nixie on Home > "A third row of picks";
@@ -76,7 +100,7 @@ changed in each version is in [CHANGELOG.md](../CHANGELOG.md); every key is in [
     first, after Up next, the others after New films and New shows. A category joins them when what you watched
     points at it (1.13).
   - **Picks tied to what you finished** (1.8): a film, show or anime you finished (a show at 90 % of its episodes) or
-    made a favourite brings "Next in <franchise>" (from the next film), "More like <title>" (titles that share its rarer
+    made a favorite brings "Next in <franchise>" (from the next film), "More like <title>" (titles that share its rarer
     traits, not just a genre) and "More from <person>" (its director or one of its three leads, with five or more
     titles here you haven't seen). Each holds for three days; with nothing finished, none show. Each kind has its
     switch in Settings > Collections > Made by Nixie collections; with More from and Spotlight off, Nixie doesn't read
@@ -100,7 +124,7 @@ changed in each version is in [CHANGELOG.md](../CHANGELOG.md); every key is in [
       your titles inside. Up to six of your categories stay from week to week.
     - **See all** shows the categories your watching supports, plus one to explore, best fit first and the same all
       week; A to Z is a click away.
-    - Holiday categories show only in their season: Christmas from 20 November, Thanksgiving from 1 November.
+    - Holiday categories show only in their season: Christmas from November 20, Thanksgiving from November 1.
     - **Settings > Collections > Categories** turns them off, which also stops the summary reading and deletes what it
       found.
   - **The weekly Spotlight follows your taste:** drawn from the directors, actors and studios nearest what you've
@@ -118,13 +142,16 @@ changed in each version is in [CHANGELOG.md](../CHANGELOG.md); every key is in [
   page, and "Trending on this server" on Home (1.8; it was "Trending in your library"). Each source has a "What is
   sent" card: a request for a public list, the same for everyone, with Nixie's name and version; never the server you
   use, your account, libraries or what you watch. Details: [PRIVACY.md](../PRIVACY.md).
+  - **Three more lists for Home** (1.19), each off until you turn it on: what airs this week (TVmaze), trending anime
+    (AniList), and a list of your own from MDBList, with your own key. Home shows one row, from the first list that has
+    titles in this library.
 - **The way up from an episode** (1.7): an episode shows its show and its season over its title ("Shows › What We Do
   in the Shadows › Season 3"), each a button that opens that page, and a season shows its show, in every theme and
   however you got there.
 - **Mouse and keyboard.**
   - Mouse buttons 4 and 5, Alt+←/→ and the keyboard's Back and Forward keys go back and forward between pages.
   - Back to a page you just left (1.7.5) shows it as it was, at once: its items, how far down it was, the card you left
-    from, its Order and Hide watched. A title you marked watched or a favourite meanwhile shows so, and the page checks
+    from, its Order and Hide watched. A title you marked watched or a favorite meanwhile shows so, and the page checks
     the server behind it only when something may have changed (search results too; a library waits for R). A big
     library left before all its titles came reads on from where it stopped. R still loads it again.
   - Shortcuts everywhere: search (Ctrl+F or /), Settings (Ctrl+,), and the usual player keys (Space/K, J/L, ←/→, M,
@@ -141,7 +168,7 @@ changed in each version is in [CHANGELOG.md](../CHANGELOG.md); every key is in [
   ([docs/BRIDGE.md](BRIDGE.md)), and mpv draws inside FluentFin's player page.
 - **A polished mpv bar.** By default the bar is [uosc](https://github.com/tomasklaen/uosc) in FluentFin's look, with
   the shim's own bar as the fallback. It shows the series and episode title, fills the seek bar in your accent
-  colour with trickplay previews, offers previous, next and a Skip Intro button, keeps subtitles above the bar,
+  color with trickplay previews, offers previous, next and a Skip Intro button, keeps subtitles above the bar,
   takes FluentFin's keys (k, j/l, arrows, s, Shift+N/P), and the mouse wheel changes the volume.
 - **Nixie's own player controls (the default).** With Settings → Playback → Player controls → Nixie, libmpv renders
   in-process into a WinUI composition swap chain, and Nixie draws its own controls over the video: seek, play/pause,
@@ -161,7 +188,7 @@ changed in each version is in [CHANGELOG.md](../CHANGELOG.md); every key is in [
   - Episodes are logged automatically when they're watched to the end, and synced from Jellyfin's played state (with
     exact dates when the Playback Reporting plugin is installed).
   - Each entry can have a half-star rating, a review and a rewatch flag.
-  - You can filter entries and export them to CSV or JSON.
+  - You can filter entries and export them to CSV or JSON, and Undo a delete (1.19).
   - Ratings are sent to Jellyfin only if you turn that on.
 - **Home shows what it has at once.** The libraries list is cached per session, rows are requested in parallel with a
   placeholder each, and the last Home page is saved and shown at once on the next start while the rest fills in as it
@@ -179,7 +206,7 @@ changed in each version is in [CHANGELOG.md](../CHANGELOG.md); every key is in [
 - **Settings in titled groups,** Appearance first and About last, with **Find a setting** (1.13) at the top: type a
   word and only the settings that have it show. Audio and subtitle language are your Jellyfin user
   settings; the skip prompt and wheel volume are kept on this PC. **Settings → About** has the version and the
-  licence, Keyboard shortcuts, Report a problem and Contribute; **Settings → Integrations** opens Jellyseerr.
+  license, Keyboard shortcuts, Report a problem and Contribute; **Settings → Integrations** opens Jellyseerr.
 - **Server administration that asks first.** Restart, Shut down and every delete ask by name before they act.
 - **Item menus that only offer what works.** The More menu lists only entries that do something; the editing tools
   (metadata, images, identify, refresh) are shown to server administrators only. **Delete** asks first and names the
@@ -197,12 +224,18 @@ changed in each version is in [CHANGELOG.md](../CHANGELOG.md); every key is in [
     icon button has a name, and an item page's title logo is read as its heading.
   - Item pages offer "Resume at…" and "Play from start".
   - Long text wraps, with Show more.
-  - Colours follow high-contrast themes.
+  - Colors follow high-contrast themes.
+- **Memory you can limit** (1.17), in **Settings → Memory**. **Memory limit** is the size Nixie tidies up to: Auto (an eighth of
+  this PC's memory, from 512 MB to 2 GB), 512 MB, 1 GB, 2 GB or No limit. It is a goal: nothing is closed or paused to meet it.
+  **Video buffer** keeps up to 150 MB of the video ahead, or 75 MB with Small, from the next video on. With 25,000 titles,
+  Nixie idles at about 233 MB (1.15.1; it was 451 MB).
+- **Report a problem** (1.15), in **Settings → About**: opens the form on GitHub with the Nixie, Windows and server versions
+  filled in. **Save a log for this report** makes a copy without addresses, names or tokens. Nothing is sent for you.
 - **Sign-out feedback.** Signing out shows progress, playback stops cleanly first, and nothing can start playing
   during a sign-out.
 - **Less waiting at start and at the first Play.**
   - The window appears before the automatic sign-in finishes and says "Signing in to …".
-  - After sign-in, the mpv backend starts in the background, so Play has less to wait for. With mpv's controls the
+  - The mpv backend starts when you first open an item page (1.15.1), so Play has less to wait for. With mpv's controls the
     backend also opens mpv ahead of time. With Nixie's own controls (the default), the in-app mpv starts at the first
     Play.
   - The Flyleaf engine and the Windows player's codec check run only when those players are used.

@@ -1,5 +1,7 @@
 # Nixie roadmap
 
+Updated 2026-12-21, 1:42 PM PT: **Privacy policy, features and shortcuts brought up to 1.20.** PRIVACY.md now names what 1.19 and 1.20 can contact: TVmaze, AniList and MDBList, the direct link's STUN servers (Google and Cloudflare), your router, and what a Watch together friend sees. All of it is off until turned on or used. The friend inbox relay is left out on purpose: nothing is deployed and no release contacts it; its words go in when it ships.
+
 Updated 2026-12-21, 1:38 PM PT: **Docs matched to main.** The changelog has an Unreleased section for the six merges since 1.20.0 that add code or a design (the seventh was this roadmap's own fixes), README's feature list and What's next are current, and `docs/README.md` lists every document. Corrected here: 1.20.0 and 1.16.0 are published (2026-12-20, 2:37 PM and 10:41 AM PT), TV 1.4 is released, the memory limiter is shipped, and 1.20 and 1.21 have rows. The six entries below that were stamped in UTC now carry Pacific time from their commits.
 
 Updated 2026-12-21, 1:35 PM PT: **1.16's Silo subtitle tools, engine built** (merged 1:36 PM; Core only: no player UI, no Windows UI run, no server asked).
