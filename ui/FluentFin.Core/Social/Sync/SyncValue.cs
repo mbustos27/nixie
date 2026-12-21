@@ -21,18 +21,19 @@ public sealed record SyncValue(
 	public const int MaxText = 16384;
 
 	internal static readonly JsonSerializerOptions Options = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingDefault };
-	private static readonly EnvelopeKind Envelope = new("NXT1.", 3, "nixie-state-v1", "nixie-state-value-v1", MaxText, 128 * 1024, PadTo: 256);
+	private const byte State = 1;
+	private static readonly EnvelopeUse Envelope = new("NXT1.", "nixie-state-v1", "nixie-state-value-v1", MaxText, 128 * 1024, PadTo: 256);
 
 	public static SyncValue Of<T>(ValueKind kind, string id, long at, T data) => new(kind, id, at, JsonSerializer.SerializeToElement(data, Options));
 
 	/// <summary>The sealed text for <paramref name="to"/>; null when it is over the relay's size.</summary>
 	public string? Seal(InboxIdentity from, InboxAddress to) =>
-		SealedEnvelope.Seal(Envelope, JsonSerializer.SerializeToUtf8Bytes(this, Options), from, to) is { Length: <= MaxText } text ? text : null;
+		SealedEnvelope.Seal(Envelope, State, JsonSerializer.SerializeToUtf8Bytes(this, Options), from, to) is { Length: <= MaxText } text ? text : null;
 
 	/// <summary>Who wrote it and what it is; null for anything damaged, forged, not for <paramref name="me"/>, or from someone not in <paramref name="known"/>.</summary>
 	public static (InboxAddress From, SyncValue Value)? Open(string? text, InboxIdentity me, IEnumerable<InboxAddress> known)
 	{
-		if (SealedEnvelope.Open(Envelope, text, me, known) is not { From: { } from, Plain: { } plain })
+		if (SealedEnvelope.Unseal(Envelope, text, me) is not { Kind: State, Content: { } plain } sealing || known.FirstOrDefault(k => k.PublicKey.AsSpan().SequenceEqual(sealing.Sender)) is not { } from)
 		{
 			return null;
 		}

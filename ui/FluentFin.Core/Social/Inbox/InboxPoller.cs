@@ -131,8 +131,10 @@ public readonly record struct InboxStep(InboxFailure Failure, TimeSpan? RetryAft
 /// pack is opened, kept if from a friend the user added, and taken off the relay either way. Packs come by a listing
 /// (<see cref="ReadAsync"/>) or by the socket (<see cref="Take"/>), and one that comes both ways counts once: ids only grow, and the
 /// last one read is kept so the next ask starts after it. One the relay brings back under a new id is dropped (<see cref="InboxSeen"/>). Opt-in: the caller doesn't run it unless the user turned the inbox on.
+/// With <paramref name="requests"/>, the hellos that make an add mutual travel the same way.
 /// </summary>
-public sealed class InboxPoller(InboxClient client, InboxIdentity me, Func<IReadOnlyList<InboxAddress>> friends, InboxSchedule schedule, long since = 0, Func<DateTimeOffset>? now = null, InboxSeen? seen = null)
+public sealed class InboxPoller(InboxClient client, InboxIdentity me, Func<IReadOnlyList<InboxAddress>> friends, InboxSchedule schedule, long since = 0, Func<DateTimeOffset>? now = null, InboxSeen? seen = null,
+	FriendRequests? requests = null)
 {
 	private readonly ConcurrentQueue<(InboxAddress To, string Sealed)> _outbox = new();
 	private readonly Lock _gate = new();
@@ -145,7 +147,9 @@ public sealed class InboxPoller(InboxClient client, InboxIdentity me, Func<IRead
 	/// <summary>The packs already read: keep its entries beside <see cref="Since"/> and pass them back to the next poller.</summary>
 	public InboxSeen Seen { get; } = seen ?? new InboxSeen();
 
-	public int Waiting => _outbox.Count;
+	public int Waiting => _outbox.Count + (requests?.Due().Count ?? 0);
+
+	internal FriendRequests? Requests => requests;
 
 	/// <summary>Queues a pack; false when it can't be sealed under the relay's size.</summary>
 	public bool Enqueue(InboxAddress to, SuggestionPack pack) => Queue(to, SealedPack.Seal(pack, me, to, _now()));
@@ -164,11 +168,34 @@ public sealed class InboxPoller(InboxClient client, InboxIdentity me, Func<IRead
 		return true;
 	}
 
-	/// <summary>Sends the queue until it is empty or the relay says wait. A full box (anyone can fill one) keeps its packs waiting, behind the others. One caller at a time.</summary>
+	/// <summary>Sends the hellos and the queue until it is empty or the relay says wait. A full box (anyone can fill one) keeps its packs waiting, behind the others. One caller at a time.</summary>
 	public async Task<InboxStep> SendAsync(CancellationToken ct = default)
 	{
 		var sent = 0;
 		var full = new HashSet<string>();
+		var failed = false;
+		foreach (var (to, hello) in requests?.Due() ?? [])
+		{
+			var put = await client.PutAsync(to, FriendHello.Seal(hello, me, to, _now()), ct).ConfigureAwait(false);
+			if (put.IsOk)
+			{
+				requests!.HelloSent(to, hello);
+				sent++;
+			}
+			else if (put is { Failure: InboxFailure.Busy, RetryAfter: null })
+			{
+				full.Add(to.BoxHash);
+			}
+			else if (put.Failure == InboxFailure.Failed)
+			{
+				failed = true; // it stays due, for a later try
+			}
+			else
+			{
+				return new InboxStep(put.Failure, put.RetryAfter, sent, 0);
+			}
+		}
+
 		for (var left = _outbox.Count; left > 0 && _outbox.TryPeek(out var next); left--)
 		{
 			if (full.Contains(next.To.BoxHash))
@@ -196,7 +223,7 @@ public sealed class InboxPoller(InboxClient client, InboxIdentity me, Func<IRead
 			sent += put.IsOk ? 1 : 0;
 		}
 
-		return new InboxStep(full.Count > 0 ? InboxFailure.Busy : InboxFailure.None, null, sent, 0);
+		return new InboxStep(failed ? InboxFailure.Failed : full.Count > 0 ? InboxFailure.Busy : InboxFailure.None, null, sent, 0);
 	}
 
 	/// <summary>Lists the box once (up to 50 packs), hands each friend's one to <paramref name="received"/>, and deletes what it read.</summary>
@@ -227,7 +254,7 @@ public sealed class InboxPoller(InboxClient client, InboxIdentity me, Func<IRead
 		return new InboxStep(InboxFailure.None, null, count, dropped);
 	}
 
-	/// <summary>Opens one pack and hands it on. True: kept; false: dropped (a stranger's, a forgery, junk, one that came before, an invite that ran out); null: an id already read.</summary>
+	/// <summary>Opens one pack and hands it on. True: kept; false: dropped (a stranger's, a forgery, junk, one that came before, an invite that ran out); null: an id already read, or a hello.</summary>
 	public bool? Take(InboxPackRow row, Action<InboxArrival> received)
 	{
 		lock (_gate)
@@ -238,6 +265,12 @@ public sealed class InboxPoller(InboxClient client, InboxIdentity me, Func<IRead
 			}
 
 			Interlocked.Exchange(ref _since, row.Id);
+			if (requests is not null && FriendHello.Open(row.Body, me) is { } hello)
+			{
+				requests.Received(hello.From, hello.Hello, hello.At);
+				return null;
+			}
+
 			var opened = SealedPack.Open(row.Body, me, friends());
 			if (!opened.IsOk || !Seen.TryAdd(opened.Stamp!, _now()) || (opened.WatchCode is { } code && WatchInvite.TryParse(code)?.IsExpired(_now()) == true))
 			{

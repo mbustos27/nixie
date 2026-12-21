@@ -7,15 +7,18 @@ namespace FluentFin.Core.Social.Inbox;
 /// Nixie 1.21 (friend inbox): a suggestion pack sealed for one recipient, as the relay holds it. The relay sees only this text.
 /// The layout is <see cref="SealedEnvelope"/>'s. At most <see cref="MaxText"/> characters, the
 /// relay's 16 KB; <see cref="Seal"/> drops titles from the end until it fits. The first byte says what is inside: 1 a suggestion pack,
-/// 2 a watch code (an invite, or the answer to a direct one), so a friend gets it without copying and pasting.
+/// 2 a watch code (an invite, or the answer to a direct one), so a friend gets it without copying and pasting,
+/// 3 a <see cref="FriendHello"/>.
 /// </summary>
 public static class SealedPack
 {
 	public const string Prefix = "NXS1.";
 	public const int MaxText = 16 * 1024;
 	private const int MaxId = 64; // a pack's own id is stored on this PC: 32 characters as Nixie makes them
-	private static readonly EnvelopeKind KindPack = new(Prefix, 1, "nixie-inbox-v1", "nixie-inbox-pack-v1", MaxText, 48 * 1024);
-	private static readonly EnvelopeKind KindWatch = KindPack with { Kind = 2 };
+	internal const byte KindPack = 1;
+	private const byte KindWatch = 2;
+	internal const byte KindHello = 3;
+	private static readonly EnvelopeUse Use = new(Prefix, "nixie-inbox-v1", "nixie-inbox-pack-v1", MaxText, 48 * 1024);
 
 	/// <summary>The sealed text for <paramref name="to"/>, with as many of the pack's titles as fit; null when not even the note fits, or the key is no key.</summary>
 	/// <param name="at">When it is sealed: now, unless a test says otherwise.</param>
@@ -47,7 +50,7 @@ public static class SealedPack
 
 	/// <summary>A watch code sealed for <paramref name="to"/>: an invite (<c>NXW1-</c>) or an answer (<c>NXA1-</c>), as its own ToCode wrote it; null for anything else.</summary>
 	public static string? SealWatch(string code, InboxIdentity from, InboxAddress to, DateTimeOffset? at = null) =>
-		IsWatchCode(code) && InboxKeys.IsPoint(to.PublicKey) ? SealedEnvelope.Seal(KindWatch, Encoding.ASCII.GetBytes(code), from, to, null, at) : null;
+		IsWatchCode(code) && InboxKeys.IsPoint(to.PublicKey) ? SealBytes(KindWatch, Encoding.ASCII.GetBytes(code), from, to, null, at) : null;
 
 	private static bool IsWatchCode(string? code) =>
 		code is { Length: <= WatchInvite.MaxCode } && (code.StartsWith(WatchInvite.Prefix, StringComparison.Ordinal) || code.StartsWith(Punch.PunchAnswer.Prefix, StringComparison.Ordinal))
@@ -55,7 +58,10 @@ public static class SealedPack
 
 	/// <param name="claimedSender">Tests only: the key written as the sender, to build what a forger would send.</param>
 	internal static string SealAll(SuggestionPack pack, InboxIdentity from, InboxAddress to, byte[]? claimedSender = null, DateTimeOffset? at = null) =>
-		SealedEnvelope.Seal(KindPack, JsonSerializer.SerializeToUtf8Bytes(pack, SuggestionPack.Options), from, to, claimedSender, at);
+		SealBytes(KindPack, JsonSerializer.SerializeToUtf8Bytes(pack, SuggestionPack.Options), from, to, claimedSender, at);
+
+	internal static string SealBytes(byte kind, byte[] content, InboxIdentity from, InboxAddress to, byte[]? claimedSender, DateTimeOffset? at) =>
+		SealedEnvelope.Seal(Use, kind, content, from, to, claimedSender, at);
 
 	/// <summary>
 	/// Opens one pack for <paramref name="me"/>. A pack whose sender isn't among <paramref name="knownSenders"/> is dropped
@@ -64,35 +70,42 @@ public static class SealedPack
 	/// </summary>
 	public static OpenResult Open(string? text, InboxIdentity me, IEnumerable<InboxAddress> knownSenders)
 	{
-		var opened = SealedEnvelope.Open(KindPack, text, me, knownSenders);
-		if (opened is { From: { } friend, Plain: { } json })
+		if (Unseal(text, me) is not { Kind: KindPack or KindWatch } sealing)
 		{
-			return ReadPack(json) is { } pack ? new OpenResult(friend, SuggestionPack.Cleaned(pack), false) { Stamp = opened.Stamp } : OpenResult.Bad;
+			return OpenResult.Bad;
 		}
 
-		if (!opened.IsUnknownSender)
+		var friend = knownSenders.FirstOrDefault(s => s.PublicKey.AsSpan().SequenceEqual(sealing.Sender));
+		if (friend is null)
 		{
-			opened = SealedEnvelope.Open(KindWatch, text, me, knownSenders);
-			if (opened is { From: { } from, Plain: { } bytes } && Encoding.ASCII.GetString(bytes) is var code && IsWatchCode(code))
-			{
-				return new OpenResult(from, null, false, code) { Stamp = opened.Stamp };
-			}
+			return OpenResult.Unknown;
 		}
 
-		return opened.IsUnknownSender ? OpenResult.Unknown : OpenResult.Bad;
-	}
-
-	private static SuggestionPack? ReadPack(byte[] json)
-	{
 		try
 		{
-			return JsonSerializer.Deserialize<SuggestionPack>(json, SuggestionPack.Options) is { Titles: not null, Id.Length: > 0 and <= MaxId, Version: <= SuggestionPack.CurrentVersion } pack ? pack : null;
+			var (json, stamp) = (sealing.Content, sealing.Stamp);
+			if (sealing.Kind == KindWatch)
+			{
+				var code = json is null ? null : Encoding.ASCII.GetString(json);
+				return IsWatchCode(code) ? new OpenResult(friend, null, false, code) { Stamp = stamp } : OpenResult.Bad;
+			}
+
+			var pack = json is null ? null : JsonSerializer.Deserialize<SuggestionPack>(json, SuggestionPack.Options);
+			if (pack is null || pack.Titles is null || pack.Id is not { Length: > 0 and <= MaxId } || pack.Version > SuggestionPack.CurrentVersion)
+			{
+				return OpenResult.Bad;
+			}
+
+			return new OpenResult(friend, SuggestionPack.Cleaned(pack), false) { Stamp = stamp };
 		}
 		catch (Exception ex) when (ex is JsonException or ArgumentException or InvalidOperationException)
 		{
-			return null;
+			return OpenResult.Bad;
 		}
 	}
+
+	/// <summary>What was sealed to <paramref name="me"/> and who signed it, whether or not the user knows them (<see cref="SealedEnvelope.Unseal"/>).</summary>
+	internal static Unsealed? Unseal(string? text, InboxIdentity me) => SealedEnvelope.Unseal(Use, text, me);
 }
 
 /// <summary>Which sealing a pack is and when it was made, both signed by the sender: how <see cref="InboxSeen"/> knows one that comes again.</summary>
