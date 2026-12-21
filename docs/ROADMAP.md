@@ -1,5 +1,14 @@
 # Nixie roadmap
 
+Updated 2026-12-21, 9:40 PM UTC: **The small site is built (`site/`), not deployed** (cloud branch, PR; no Cloudflare account touched). Plain HTML, CSS and JavaScript for Cloudflare Pages, with no build step:
+
+- **Download:** the newest installer, zip and SHA-256 from GitHub Releases, with a saved copy when GitHub is away.
+- **What's new** and a **public roadmap** in short bullets.
+- **Invite page (`/f#<code>`):** "Add Sam?", Open in Nixie (`nixie://friend?code=`), Copy code. The code stays in the browser; the page can't send a request from script. It also turns a 1.20 friend code into a link.
+- **Four themes** (Drive-in, Cinematic, Editorial, Classic), each its own layout, in dark and light. Pages seen once open offline.
+
+17 lint and unit tests and 13 browser checks pass; the browser checks also passed on Cloudflare's own local runtime (`wrangler pages dev`). **Open:** the installer doesn't register `nixie://` yet, so the page tells 1.20 users to copy the code; the project name and the deploy wait for the owner.
+
 Updated 2026-12-21, 9:30 PM UTC: **1.16's Silo subtitle tools, engine built** (cloud branch; Core only: no player UI, no Windows UI run, no server asked).
 
 - **Sync** (`SubtitleSync`): the delay from two presses (when a line is said, when it is shown) or from picking the line just heard. It is for the player's own subtitle delay (±30 s), so it works on Silo and Jellyfin alike; past 30 s it answers nothing rather than guess.

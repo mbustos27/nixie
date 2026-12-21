@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en-US" data-theme="drive-in">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What's new in Nixie</title>
+<meta name="description" content="What changed in each Nixie release, newest first.">
+<meta property="og:title" content="What's new in Nixie">
+<meta property="og:description" content="What changed in each Nixie release, newest first.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://raw.githubusercontent.com/mbustos27/nixie/main/docs/brand/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#1A0710" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#FBEFEA" media="(prefers-color-scheme: light)">
+<link rel="icon" href="/img/Nixie-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/img/Nixie-256.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="stylesheet" href="/css/site.css">
+<script src="/js/theme.js"></script>
+<script type="module" src="/js/whats-new.js"></script>
+<script type="module" src="/js/offline.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the page</a>
+<header class="bar">
+	<a class="mark" href="/"><img src="/img/Nixie-32.png" alt="" width="28" height="28">Nixie</a>
+	<nav aria-label="Pages">
+		<a href="/">Download</a>
+		<a href="/whats-new" aria-current="page">What's new</a>
+		<a href="/roadmap">Roadmap</a>
+	</nav>
+	<div class="themes" role="group" aria-label="This site's theme">
+		<button type="button" data-set-theme="drive-in" aria-pressed="true">Drive-in</button>
+		<button type="button" data-set-theme="cinematic" aria-pressed="false">Cinematic</button>
+		<button type="button" data-set-theme="editorial" aria-pressed="false">Editorial</button>
+		<button type="button" data-set-theme="classic" aria-pressed="false">Classic</button>
+	</div>
+</header>
+<main id="main" tabindex="-1">
+<section class="wrap head">
+	<h1>What's new</h1>
+	<p id="releases-status" class="sub" role="status">This is the copy saved with this page, from December 21, 2026.</p>
+</section>
+<div class="wrap">
+	<div id="releases" class="stack">
+		<article class="panel release" data-version="1.20.0">
+			<h2>Nixie 1.20.0</h2>
+			<p class="meta"><time datetime="2026-12-20T22:37:14Z">December 20, 2026</time></p>
+			<p>A memory limit, a mini player with chapters, Watch together, and a direct link that needs no router setting.</p>
+			<ul>
+			<li><strong>Memory limit and Video buffer.</strong> Two cards in Settings. Standard keeps up to 150 MB of video ahead of you, Small 75 MB.</li>
+			<li><strong>Mini player.</strong> P, or the button beside Full screen, makes the video a small window that stays on top.</li>
+			<li><strong>Chapters.</strong> Bulbs on Drive-in's seek bar; a list in Editorial while the video is paused. Silo's chapters show the same way.</li>
+			<li><strong>Friends and Watch together, in beta.</strong> A friend code, suggestions on Home, and W to start or join a party.</li>
+			<li><strong>Direct link, off by default.</strong> Two PCs connect through both routers with one invite and one answer code. The link is encrypted, and an invite lasts 10 minutes.</li>
+			</ul>
+			<p class="meta">Not checked before release: a direct link between two real routers. Some home and mobile networks will not connect.</p>
+			<p><a href="https://github.com/mbustos27/nixie/releases/tag/v1.20.0">Release files on GitHub</a></p>
+		</article>
+		<article class="panel release" data-version="1.16.0">
+			<h2>Nixie 1.16.0</h2>
+			<p class="meta"><time datetime="2026-12-20T18:41:26Z">December 20, 2026</time></p>
+			<p>A Collections page that starts with a pick for tonight, and Home that keeps your own picks whole.</p>
+			<ul>
+			<li><strong>Tonight's pick.</strong> Play it, open its Details or ask for Another, with rows of unwatched titles below, new each day.</li>
+			<li><strong>Silo.</strong> The pick follows what you have watched and how lately, and your profile's Favorites row keeps all its cards.</li>
+			<li><strong>Remove server is instant,</strong> and its kept sorts and filters go with it.</li>
+			</ul>
+			<p><a href="https://github.com/mbustos27/nixie/releases/tag/v1.16.0">Release files on GitHub</a></p>
+		</article>
+		<article class="panel release" data-version="1.15.1">
+			<h2>Nixie 1.15.1</h2>
+			<p class="meta"><time datetime="2026-12-19T00:47:23Z">December 18, 2026</time></p>
+			<p>Seek previews, "Still watching?" and far less memory.</p>
+			<ul>
+			<li><strong>Previews on the seek bar.</strong> A picture where the server has one.</li>
+			<li><strong>Still watching?</strong> Nixie asks after 3 episodes or 2.5 hours without input.</li>
+			<li><strong>233 MB idle instead of 451 MB</strong> with a 25,000-title library.</li>
+			<li><strong>Home on Silo.</strong> Watch tonight shows each show once, and every card gets its picture.</li>
+			</ul>
+			<p><a href="https://github.com/mbustos27/nixie/releases/tag/v1.15.1">Release files on GitHub</a></p>
+		</article>
+	</div>
+	<section id="older-section" aria-labelledby="older-title" hidden>
+		<h2 id="older-title">Earlier releases</h2>
+		<div id="older" class="stack tight"></div>
+	</section>
+	<p><a href="https://github.com/mbustos27/nixie/blob/main/CHANGELOG.md">The full changelog, with test counts</a></p>
+</div>
+</main>
+<footer>
+	<p>
+		<a href="https://github.com/mbustos27/nixie">Source on GitHub</a>
+		<a href="https://github.com/mbustos27/nixie/blob/main/PRIVACY.md">What Nixie sends, and to whom</a>
+		<a href="https://github.com/mbustos27/nixie#credits-and-licence">Credits</a>
+		<a href="https://github.com/mbustos27/nixie/blob/main/LICENSE">GPL-3.0</a>
+	</p>
+	<p>This site sets no cookies and counts no visitors. Download and What's new ask GitHub for the release list from your browser.
+		Nixie is an independent app, not made or endorsed by Jellyfin's or Silo's developers.</p>
+</footer>
+</body>
+</html>
