@@ -29,6 +29,8 @@ in Nixie's data folder (`%LOCALAPPDATA%\Nixie`), and on the server you use.
 - **Look up lists online** (1.13: TMDb's export files and Wikidata on by default, with no key and the same files for
   everyone, and Home says so once with Turn off; Trakt and TMDb trending off until you turn them on, in Settings or on
   the Collections page's offer): see below.
+- **Friend inbox** (planned: in no released Nixie yet, and off until you turn it on): lets friends send you suggestions
+  while you are offline. See "Friend inbox" below.
 - **Jellyseerr**, only if you set up your own Jellyseerr server in **Settings → Integrations**, and only when you open its
   page there. Nixie then talks to that address only: it signs in there with your Jellyfin user name and password (saved
   on this PC, encrypted for your Windows account), reads and approves or declines the requests on it, and reads the
@@ -98,6 +100,27 @@ Settings' "What is sent" card for each source says the same. Nixie never shows a
 - Nixie's logs stay on your PC. They never contain a TMDb key or token, or Nixie's Trakt Client ID. **Settings → About →
   Detailed logs** keeps a fuller log, on this PC too: each request to the server by its path only, never its query,
   headers or body (README, "Detailed logs").
+
+## Friend inbox
+
+*Planned. No released Nixie has it, and no server for it is running. This is what it will do.*
+
+**Off until you turn it on.** Friend inbox lets friends send you suggestions while you are offline. While it is on, Nixie keeps
+a connection open to a small server run for Nixie (a Cloudflare Worker), and when that fails it asks every 30 seconds whether
+anything arrived. While it is off, Nixie never contacts that server.
+
+- **What is sent:** suggestions, watch invites and "I added you" notes, each encrypted on your PC so that only that friend's
+  Nixie can read it; your inbox's public key, the time and a signature on every request; and your IP address, which
+  Cloudflare sees.
+- **What the server can see:** which key wrote to which key, when, about how long the message is, and
+  when your Nixie is connected. It can't see
+  names, titles or notes. Nixie never sends it the media server's address, your account or what you watch.
+- **How long it stays:** a message is deleted when your Nixie has read it, or after 30 days.
+- **What stays on your PC:** your inbox's private key (encrypted for your Windows account) and the names and public keys
+  of the people you added, removed, turned down or haven't answered.
+- **Your friend link** holds the name you chose and your public key. Whoever has the link can ask to be added, so send
+  it only to friends. Nobody is added until you say yes. In a web link, that part comes after the `#`, which browsers
+  don't send to the site.
 
 ## How to stop
 
