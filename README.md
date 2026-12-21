@@ -8,8 +8,8 @@
 <p>
   <a href="https://github.com/mbustos27/nixie/releases/latest"><img alt="Latest release"
     src="https://img.shields.io/github/v/release/mbustos27/nixie?style=flat-square&label=release&labelColor=1A0710&color=BC1E47"></a>
-  <a href="https://github.com/mbustos27/nixie/blob/main/LICENSE"><img alt="Licence: GPL-3.0"
-    src="https://img.shields.io/github/license/mbustos27/nixie?style=flat-square&label=licence&labelColor=1A0710&color=BC1E47"></a>
+  <a href="https://github.com/mbustos27/nixie/blob/main/LICENSE"><img alt="License: GPL-3.0"
+    src="https://img.shields.io/github/license/mbustos27/nixie?style=flat-square&label=license&labelColor=1A0710&color=BC1E47"></a>
   <a href="https://github.com/mbustos27/nixie#download"><img alt="Platform: Windows 10 and 11"
     src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-BC1E47?style=flat-square&labelColor=1A0710"></a>
   <a href="#works-with-silo"><img alt="Silo: native, since Nixie 1.11"
@@ -97,6 +97,12 @@ Watching on a TV instead? See [Nixie on your TV](#nixie-on-your-tv).
   trickplay, and reports to the server as one session.
 - **Skips that learn.** Skip intro and credits, "Skip this every episode?" when a show repeats a part, and online intro
   lookups if you turn them on.
+- **Mini player and chapters.** Press **P** for a small window that stays on top. Drive-in and Editorial show the chapters.
+- **Watch together (beta).** Press **W** and send a friend an invite: pause, play and seek stay in step. The Friends page
+  also sends and shows suggestions.
+- **"Still watching?"** asks after 3 episodes in a row, or 2.5 hours without a press.
+- **A memory limit you set,** and a smaller video buffer if you want one.
+- **Tonight's pick.** The Collections page opens on one title you haven't watched, new each day, with more rows below.
 - **Collections made for you, learning from what you watch.** The server's collections and playlists, and Nixie's own,
   all made on this PC; nothing about your library leaves it.
   - **More like** rows for what you've been watching.
@@ -111,7 +117,8 @@ Watching on a TV instead? See [Nixie on your TV](#nixie-on-your-tv).
 - **Keyboard, mouse and Narrator.** Shortcuts everywhere (press **?** for the list), back and forward on mouse buttons
   4 and 5, and every card and button read by name.
 - **Private by default.** No account, analytics or telemetry. Online lookups stay off until you turn them on, except
-  Trailer: pressing it on a title the server has no trailer for asks TMDb (**Settings → Playback** turns that off).
+  Trailer: pressing it on a title the server has no trailer for asks TMDb (**Settings → Playback** turns that off), and
+  two public lists, TMDb's export files and Wikidata: the same download for everyone (**Settings** turns them off).
 
 Everything it does: [docs/FEATURES.md](docs/FEATURES.md). Every key: [docs/SHORTCUTS.md](docs/SHORTCUTS.md).
 
@@ -182,15 +189,21 @@ issues live in [mbustos27/nixie-tv](https://github.com/mbustos27/nixie-tv).
 
 ## What's next
 
-- **Nixie for TV 1.4:** a smoother library grid and Home on 2 GB boxes, "Still watching?", Silo's own seek previews,
-  and a stream that stops early reopens at the same spot.
-- **Released in 1.16:** a Collections page that leads with Tonight's pick and rows of what you haven't watched, a Silo
-  profile that keeps its own Favorites, and Home rows that redraw from their whole lists. Nixie for TV 1.5 brings For you on Silo.
-- **Released in 1.20 (with 1.17 to 1.19 folded in):** a Memory limit and a Video buffer card in Settings, a mini player (P)
-  and chapters on the seek bar, Friends, Watch together and Suggested by friends, and an optional direct link for
-  Watch together that needs no router setting. Still to come for Silo: your profile's own settings,
-  subtitle tools, a connection-speed check, notifications, calendar, shuffle and On your other devices.
-- **Later:** a Rust rewrite spike (not scheduled).
+Coming, nothing dated yet:
+
+- **Engine built, no screen yet:** a Silo profile's own settings, subtitle sync tools, a connection-speed check, shuffle, a release calendar and On your
+  other devices.
+- **Planned for Silo:** your profile's own settings and notifications.
+- **Nixie for TV 1.5:** For you on Silo (built, not released).
+- **Idea:** add a friend by link, and suggestions that arrive on their own (off by default).
+
+Released, newest first:
+
+- **1.20** (December 20, 2026): memory limit, mini player, chapters, Friends, Watch together, and a direct link that needs
+  no router setting.
+- **Nixie for TV 1.4.1** (December 20, 2026): two fixes to "Still watching?" and the seek preview.
+- **1.16** (December 20, 2026): Tonight's pick on the Collections page, and your Silo Favorites kept whole on Home.
+- **Nixie for TV 1.4** (December 19, 2026): "Still watching?", Silo's seek previews, and a smoother Home on 2 GB boxes.
 
 For dates, see [What's Next for Nixie](https://claude.ai/artifact/3yHm5yJ1yyETe52qbJQDt5), updated with every release.
 The full working notes are in [docs/ROADMAP.md](docs/ROADMAP.md).
@@ -199,7 +212,8 @@ The full working notes are in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 What Nixie sends to GitHub for update checks, to YouTube for trailers, to TMDB to find a trailer the server doesn't list
 (only when you press Trailer; **Settings → Playback → Look up trailers on TMDb** turns it off), and to Trakt, TMDB and
-the other outside list sources (each off until you turn it on) is in [PRIVACY.md](PRIVACY.md).
+the other outside list sources (TMDb's export files and Wikidata on by default, the rest off until you turn them on) is
+in [PRIVACY.md](PRIVACY.md).
 
 Nixie uses Trakt but is not endorsed or certified by Trakt.
 
@@ -280,6 +294,8 @@ the server you use and what you watched: never share one with a server's name or
 
 ## Development
 
+Every document, by subject: [docs/README.md](docs/README.md).
+
 - [docs/BRIDGE.md](docs/BRIDGE.md): the protocol between the UI and the backend. This is the contract both sides are
   tested against.
 - [docs/UPSTREAM.md](docs/UPSTREAM.md): the upstream commits this is built from, and how to pull updates.
@@ -322,7 +338,7 @@ This is a personal project. It is not affiliated with FluentFin, Jellyfin, Silo 
 suites against a fake server and a local Silo test server, and in daily use against a real Jellyfin server;
 [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md) says what is still unverified.
 
-## Credits and licence
+## Credits and license
 
 GPL-3.0. FluentFin (`ui/`) is GPLv3 (see `ui/LICENSE.txt`), and jellyfin-mpv-shim (`backend/`) is GPLv3 (see
 `backend/LICENSE.md` for its own history and credits). The combined work is distributed under the GNU General Public
