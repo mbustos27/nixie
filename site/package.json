@@ -1,0 +1,10 @@
+{
+  "name": "nixie-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node test/serve.js 8788",
+    "test": "node --test test/site.test.js test/friend.test.js test/markdown.test.js",
+    "test:browser": "node test/browser.js"
+  }
+}

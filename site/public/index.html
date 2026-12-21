@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en-US" data-theme="drive-in">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nixie - a Windows app for Silo and Jellyfin</title>
+<meta name="description" content="A Windows app for the Silo or Jellyfin server you use: four glassy themes, and mpv playback inside its own window.">
+<meta property="og:title" content="Nixie - a Windows app for Silo and Jellyfin">
+<meta property="og:description" content="A Windows app for the Silo or Jellyfin server you use: four glassy themes, and mpv playback inside its own window.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://raw.githubusercontent.com/mbustos27/nixie/main/docs/brand/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#1A0710" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#FBEFEA" media="(prefers-color-scheme: light)">
+<link rel="icon" href="/img/Nixie-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/img/Nixie-256.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="stylesheet" href="/css/site.css">
+<script src="/js/theme.js"></script>
+<script type="module" src="/js/home.js"></script>
+<script type="module" src="/js/offline.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the page</a>
+<header class="bar">
+	<a class="mark" href="/"><img src="/img/Nixie-32.png" alt="" width="28" height="28">Nixie</a>
+	<nav aria-label="Pages">
+		<a href="/" aria-current="page">Download</a>
+		<a href="/whats-new">What's new</a>
+		<a href="/roadmap">Roadmap</a>
+	</nav>
+	<div class="themes" role="group" aria-label="This site's theme">
+		<button type="button" data-set-theme="drive-in" aria-pressed="true">Drive-in</button>
+		<button type="button" data-set-theme="cinematic" aria-pressed="false">Cinematic</button>
+		<button type="button" data-set-theme="editorial" aria-pressed="false">Editorial</button>
+		<button type="button" data-set-theme="classic" aria-pressed="false">Classic</button>
+	</div>
+</header>
+<main id="main" tabindex="-1">
+<section class="hero">
+	<div class="board">
+		<p class="kicker">For 64-bit Windows 10 and 11</p>
+		<h1 class="neon">Nixie</h1>
+		<p class="lead">Browse the Silo or Jellyfin server you use in four glassy themes, and play in mpv, inside the same window.</p>
+		<p class="now"><span class="label">Now showing</span>
+			<span id="tubes" class="tubes" aria-hidden="true"><span class="tube">1</span><span class="tube dot">.</span><span class="tube">2</span><span class="tube">0</span><span class="tube dot">.</span><span class="tube">0</span></span>
+			<span class="sr">Version <span id="version">1.20.0</span></span></p>
+		<p class="actions">
+			<a id="get-msi" class="button primary" href="https://github.com/mbustos27/nixie/releases/latest">Download for Windows</a>
+			<a id="get-zip" class="button" href="https://github.com/mbustos27/nixie/releases/latest">Portable zip</a>
+		</p>
+		<p class="meta">Installer <span id="msi-size">189 MB</span>, zip <span id="zip-size">238 MB</span>. Released <span id="released">December 20, 2026</span>.</p>
+	</div>
+	<div class="screen">
+		<img class="shot" data-shot="drive-in" src="/img/home-drive-in.webp" alt="Home in the Drive-in theme: Charade on a drive-in screen at dusk under a striped sun, an Up next marquee board with The Beverly Hillbillies, and Continue watching below" width="1920" height="1032" loading="lazy">
+		<img class="shot" data-shot="cinematic" src="/img/home-cinematic.webp" alt="Home in the Cinematic theme: a still from Night of the Living Dead fills the window behind its title, with the Up next row of wide stills below" width="1920" height="1032" loading="lazy">
+		<img class="shot" data-shot="editorial" src="/img/home-editorial.webp" alt="Home in the Editorial theme: Charade as tonight's pick, a numbered Up next list, genre tabs and a row of film posters" width="1920" height="1032" loading="lazy">
+		<img class="shot" data-shot="classic" src="/img/home-classic.webp" alt="Home in the Classic theme: The Beverly Hillbillies as the hero, with Continue watching and Up next below" width="1920" height="1032" loading="lazy">
+	</div>
+</section>
+
+<section class="wrap" aria-labelledby="themes-title">
+	<h2 id="themes-title">Four themes. Try them on this page.</h2>
+	<p class="sub">In the app each one lays out Home, the title pages and the player its own way, and your place is kept when you switch.</p>
+	<ul class="picks">
+		<li>
+			<button type="button" class="pick" data-set-theme="drive-in" aria-pressed="true">
+				<img src="/img/thumb-drive-in.webp" alt="" width="640" height="344" loading="lazy">
+				<strong>Drive-in</strong>
+				<span>Now showing: a screen at dusk, marquee boards and nixie-tube numbers. The default.</span>
+			</button>
+		</li>
+		<li>
+			<button type="button" class="pick" data-set-theme="cinematic" aria-pressed="false">
+				<img src="/img/thumb-cinematic.webp" alt="" width="640" height="344" loading="lazy">
+				<strong>Cinematic</strong>
+				<span>The artwork fills the window, with the title over it and rows of wide stills.</span>
+			</button>
+		</li>
+		<li>
+			<button type="button" class="pick" data-set-theme="editorial" aria-pressed="false">
+				<img src="/img/thumb-editorial.webp" alt="" width="640" height="344" loading="lazy">
+				<strong>Editorial</strong>
+				<span>Tonight's pick, a numbered Up next list and genre tabs, laid out like a page.</span>
+			</button>
+		</li>
+		<li>
+			<button type="button" class="pick" data-set-theme="classic" aria-pressed="false">
+				<img src="/img/thumb-classic.webp" alt="" width="640" height="344" loading="lazy">
+				<strong>Classic</strong>
+				<span>One big hero and plain rows. The quiet one.</span>
+			</button>
+		</li>
+	</ul>
+</section>
+
+<section class="wrap split" aria-labelledby="install-title">
+	<div class="panel">
+		<h2 id="install-title">Install it</h2>
+		<ol class="steps">
+			<li><strong>Run the installer.</strong> It installs for your Windows user, with no administrator rights. The zip needs no installing: unzip it and run <code>Nixie.exe</code>.</li>
+			<li><strong>If SmartScreen asks,</strong> choose More info, then Run anyway. Nixie isn't code-signed, so Windows doesn't know it.</li>
+			<li><strong>Sign in to the server you use.</strong> Type a Silo server's own address, or a Jellyfin one.</li>
+		</ol>
+		<details>
+			<summary>Check the download first</summary>
+			<p>Compare this with the <a id="msi-hash" href="https://github.com/mbustos27/nixie/releases/latest">installer's SHA-256</a> (or <a id="zip-hash" href="https://github.com/mbustos27/nixie/releases/latest">the zip's</a>):</p>
+			<pre tabindex="0" aria-label="PowerShell command"><code>Get-FileHash .\<span id="hash-file">Nixie-1.20.0-win-x64.msi</span></code></pre>
+		</details>
+	</div>
+	<div class="panel">
+		<h2>On your TV</h2>
+		<p>Nixie for TV is its own app for Android TV and Google TV, with the Drive-in, Cinematic and Editorial themes and a player built for the remote.</p>
+		<p>Open Downloader on the TV and enter:</p>
+		<p><span class="tubes" aria-hidden="true"><span class="tube">6</span><span class="tube">6</span><span class="tube">7</span><span class="tube">3</span><span class="tube">2</span><span class="tube">1</span><span class="tube">7</span></span><span class="sr">6673217</span></p>
+		<p class="meta">Or type <code>is.gd/nixietv</code>. <a href="https://github.com/mbustos27/nixie-tv">Source and releases</a></p>
+	</div>
+</section>
+
+<section class="wrap" aria-labelledby="inside-title">
+	<h2 id="inside-title">What's inside</h2>
+	<ul class="features">
+		<li><h3>Silo's own API</h3><p>On a Silo server nothing goes through a Jellyfin address: sign-in, profiles with PINs, search, playback and progress are native. Jellyfin 10.11 and 12 work beside it.</p></li>
+		<li><h3>mpv in the window</h3><p>Direct play or a transcode, tracks, trickplay and progress reports are one session. A memory cap and the video buffer (150 or 75 MB) are yours to set.</p></li>
+		<li><h3>Skips that learn</h3><p>Skip intro and credits, and "Skip this every episode?" when a show repeats a part.</p></li>
+		<li><h3>Collections made on your PC</h3><p>Tonight's pick, More like, a weekly Spotlight and about a dozen categories chosen from what you watch. Nothing about your library leaves the PC.</p></li>
+		<li><h3>Mini player and chapters</h3><p>P shrinks the video to a window that stays on top. Drive-in's seek bar lights a bulb for each chapter you pass.</p></li>
+		<li><h3>Watch together, in beta</h3><p>Pause, play and seek stay in step between two PCs, over an optional encrypted link that needs no router setting.</p></li>
+	</ul>
+	<figure class="wide">
+		<img src="/img/player-stats.webp" alt="The player with its playback stats open over the film and the controls along the bottom" width="1920" height="1032" loading="lazy">
+		<figcaption>The player, with playback stats open.</figcaption>
+	</figure>
+</section>
+</main>
+<footer>
+	<p>
+		<a href="https://github.com/mbustos27/nixie">Source on GitHub</a>
+		<a href="https://github.com/mbustos27/nixie/blob/main/PRIVACY.md">What Nixie sends, and to whom</a>
+		<a href="https://github.com/mbustos27/nixie#credits-and-licence">Credits</a>
+		<a href="https://github.com/mbustos27/nixie/blob/main/LICENSE">GPL-3.0</a>
+	</p>
+	<p>This site sets no cookies and counts no visitors. Download and What's new ask GitHub for the release list from your browser.
+		Nixie is an independent app, not made or endorsed by Jellyfin's or Silo's developers.</p>
+</footer>
+</body>
+</html>
