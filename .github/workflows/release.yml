@@ -10,6 +10,10 @@ on:
         description: Publish the GitHub release once the package is built and checked
         type: boolean
         default: false
+      package_run:
+        description: Check (and publish) the package an earlier run built, by its run number in the address; empty builds one
+        type: string
+        default: ""
   push:
     branches: ["claude/**"]
     paths:
@@ -18,6 +22,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: release-build-${{ github.ref }}
@@ -46,22 +51,19 @@ jobs:
 
   package:
     needs: keys
+    if: ${{ !inputs.package_run }}
     runs-on: windows-latest
     timeout-minutes: 180
-    outputs:
-      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
       - name: The version
-        id: version
         shell: pwsh
         run: |
           $v = [regex]::Match((Get-Content -Raw ui\FluentFin\FluentFin.csproj), "== '' `">([\d.]+)</Version>").Groups[1].Value
           if (-not $v) { throw 'no version' }
-          "version=$v" >> $env:GITHUB_OUTPUT
           "NIXIE_VERSION=$v" >> $env:GITHUB_ENV
       - name: libmpv and its sources, from an earlier release
         shell: pwsh
@@ -132,7 +134,8 @@ jobs:
 
   verify:
     # the package as a user gets it, off-screen against the fake server; the basics gate needs the build PC (its time, its display)
-    needs: package
+    needs: [keys, package]
+    if: ${{ !cancelled() && needs.keys.result == 'success' && (needs.package.result == 'success' || inputs.package_run) }}
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
@@ -143,6 +146,11 @@ jobs:
         with:
           name: release
           path: ${{ runner.temp }}/release
+          run-id: ${{ inputs.package_run || github.run_id }}
+          github-token: ${{ github.token }}
+      - name: mpv, for the test video and the mpv controls' run
+        shell: pwsh
+        run: winget install --id mpv-player.mpv-CI.MSVC -e --accept-source-agreements --accept-package-agreements --disable-interactivity
       - name: Check the package
         shell: powershell
         run: |
@@ -150,7 +158,7 @@ jobs:
           py -3 -m venv "$env:RUNNER_TEMP\venv"
           $py = "$env:RUNNER_TEMP\venv\Scripts\python.exe"
           & $py -m pip install --quiet -e "backend[all]"
-          .\tools\release\verify-package.ps1 -Zip "$env:RUNNER_TEMP\release\Nixie-${{ needs.package.outputs.version }}-win-x64.zip" -Out "$env:RUNNER_TEMP\verify" -HarnessPython $py -NoGate
+          .\tools\release\verify-package.ps1 -Zip (Get-Item "$env:RUNNER_TEMP\release\Nixie-*-win-x64.zip").FullName -Out "$env:RUNNER_TEMP\verify" -HarnessPython $py -NoGate
           exit $LASTEXITCODE
       - name: Pictures and logs
         if: ${{ !cancelled() }}
@@ -164,14 +172,15 @@ jobs:
             ${{ runner.temp }}/verify/**/Logs/*.txt
 
   publish:
-    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    if: ${{ !cancelled() && needs.verify.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main' }}
     needs: [package, verify]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
     env:
       GH_TOKEN: ${{ github.token }}
-      VERSION: ${{ needs.package.outputs.version }}
+      PACKAGE_RUN: ${{ inputs.package_run || github.run_id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -180,13 +189,19 @@ jobs:
         with:
           name: release
           path: release
+          run-id: ${{ inputs.package_run || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Publish
         run: |
           set -euo pipefail
+          VERSION=$(basename release/Nixie-*-win-x64.msi | sed 's/^Nixie-//; s/-win-x64\.msi$//')
+          # the tag goes on the commit the package was built from, which must be on main
+          BUILT=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$PACKAGE_RUN" --jq .head_sha)
+          case "$(gh api "repos/$GITHUB_REPOSITORY/compare/$BUILT...main" --jq .status)" in ahead|identical) ;; *) echo "::error::the package's commit is not on main"; exit 1 ;; esac
           (cd release && sha256sum -c Nixie-"$VERSION"-win-x64.msi.sha256 Nixie-"$VERSION"-win-x64.zip.sha256 Seaglass-"$VERSION"-win-x64.msi.sha256)
           awk -v h="## $VERSION" 'index($0, h) == 1 {on=1; next} on && /^## / {exit} on' CHANGELOG.md > notes.md
           test -s notes.md
           { echo; echo "SHA-256: Nixie-$VERSION-win-x64.msi $(cut -d' ' -f1 "release/Nixie-$VERSION-win-x64.msi.sha256"), Nixie-$VERSION-win-x64.zip $(cut -d' ' -f1 "release/Nixie-$VERSION-win-x64.zip.sha256"). Windows 10 or 11 x64. No code signing, so SmartScreen says \"Unknown publisher\"."; } >> notes.md
           # a draft first: the updater only sees the release once every file is up
-          gh release create "v$VERSION" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Nixie $VERSION" --notes-file notes.md --draft release/*
+          gh release create "v$VERSION" -R "$GITHUB_REPOSITORY" --target "$BUILT" --title "Nixie $VERSION" --notes-file notes.md --draft release/*
           gh release edit "v$VERSION" -R "$GITHUB_REPOSITORY" --draft=false --latest
