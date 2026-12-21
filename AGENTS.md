@@ -37,6 +37,7 @@ plays in mpv inside Nixie's own window.
 | `tools/qa-servers/` | Local, loopback-only Jellyfin test servers ([docs/QA-SERVERS.md](docs/QA-SERVERS.md)) |
 | `tools/release/` | The release build, package checks, installer and upgrade tests |
 | `vendor/libmpv/` | Where a dev build finds libmpv (not in git: [vendor/libmpv/VENDORED.md](vendor/libmpv/VENDORED.md)) |
+| `site/` | The public site for Cloudflare Pages: download, what's new, roadmap, friend invites ([site/README.md](site/README.md)) |
 | `docs/` | Design rules, the protocol, releases, known issues, the roadmap |
 
 C# namespaces, projects and folders stay `FluentFin.*` so upstream merges still apply. The product name is Nixie.

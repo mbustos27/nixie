@@ -1,4 +1,4 @@
-# Friend inbox and link site (1.21 design, idea: nothing built or deployed)
+# Friend inbox and link site (1.21 design, idea: client core and relay draft on main, nothing deployed)
 
 One page. Source: the 2026-12-20, 5:40 PM roadmap entry. Nothing here touches a Cloudflare account until the maintainer says so.
 
@@ -21,12 +21,12 @@ One page. Source: the 2026-12-20, 5:40 PM roadmap entry. Nothing here touches a 
 
 ## Inbox API (Worker)
 - `PUT /box/<recipientKeyHash>`: body is one sealed pack (max 4 KB). The pack is encrypted to the recipient's key (X25519 + AES-GCM) and signed by the sender, so only the recipient can read it and the server holds only ciphertext.
-- `GET /box/<keyHash>?since=<id>`: the recipient lists packs. The request is signed with the recipient's key, with a timestamp and nonce, so strangers cannot read or delete.
+- `GET /box/<keyHash>?since=<id>`: the recipient lists packs. The request is signed with the recipient's key, with a timestamp (refused when more than 5 minutes off; there is no nonce), so strangers cannot read or delete.
 - `DELETE /box/<keyHash>/<id>`: after read. Anything else is deleted after 30 days.
 - Limits: 50 packs per box, 20 writes an hour per sender key, 4 KB per pack. A write needs a pack signed by a key the recipient has added (the Worker cannot check this, so Nixie drops unknown senders on open).
 
 ## D1 schema
-`pack(id INTEGER PK, box TEXT, body BLOB, created INTEGER)` with an index on `(box, id)`. No names, titles, accounts or IPs are stored. Worker logs are off.
+`pack(id INTEGER PK, box TEXT, body TEXT, created INTEGER)` with an index on `(box, id)`, and `rate(sender TEXT, hour INTEGER, n INTEGER)`, which counts writes per hour by the hash of the sender's key. No names, titles, accounts or IPs are stored. Worker logs are off.
 
 ## Free-plan budget
 Assume 1,000 users. Poll every 15 minutes while Nixie runs, one indexed read per poll (about 1 row read when empty): 1,000 x 96 = 96,000 requests a day, under the 100,000 Worker limit but close. Default: poll every 30 minutes and on app start, giving about 48,000 a day. Writes are a few per user a day, far under 100,000. Unmeasured: the numbers above are arithmetic, not a test. Measure on a throwaway account before shipping.
@@ -53,3 +53,6 @@ Worker: seal and open round trip, forged sender dropped, oversize and rate-limit
 
 ## Client core (built 2026-12-21, cloud tests only)
 `ui/FluentFin.Core/Social/Inbox/`: `InboxIdentity` and `InboxAddress` (`NXI1-` code, one Ed25519 key; the box is the SHA-256 of it), `SealedPack` (`NXS1.` text: sender key, one-use X25519 key, nonce, tag, Brotli ciphertext, sender signature over all of it plus the recipient's key), `InboxRequests` and `FriendLink` (signing as the Worker checks it; `nixie://friend?code=` and `/f#code`), `InboxClient` (put, list, delete), `InboxSchedule` and `InboxPoller` (30 minutes, backoff to 6 hours, one batched poll). Still to do: Settings switch, "Add Sam?", the installer's link handler, the Home row, key storage, PRIVACY.md.
+
+## Site (built 2026-12-21, not deployed)
+`site/`: download, what's new, roadmap and the `/f` page, which reads `NXI1-` and `NXF1-` codes. Until a release registers `nixie://`, it tells people to copy an `NXF1-` code into Friends; 1.20 can't read an `NXI1-` one. Its name is `nixie-app` (`nixie-app.pages.dev`; not checked that it is free). Steps to deploy: [site/README.md](../site/README.md).
