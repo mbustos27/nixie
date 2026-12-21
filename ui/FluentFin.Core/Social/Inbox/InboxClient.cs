@@ -19,7 +19,7 @@ public enum InboxFailure
 {
 	None,
 
-	/// <summary>The relay couldn't be reached (offline, DNS, timeout): try again later, slower.</summary>
+	/// <summary>The relay couldn't be reached (offline, DNS, timeout) or can't answer now (a 5xx, the free plan's day used up): try again later, slower.</summary>
 	Offline,
 
 	/// <summary>429: the box is full or the sender wrote too much this hour.</summary>
@@ -28,7 +28,7 @@ public enum InboxFailure
 	/// <summary>401: the PC's clock is off by more than the relay allows, or the key was refused.</summary>
 	Refused,
 
-	/// <summary>Anything else (a 5xx, an answer Nixie can't read).</summary>
+	/// <summary>Anything else (a pack it won't take, an answer Nixie can't read).</summary>
 	Failed,
 }
 
@@ -42,15 +42,16 @@ public sealed class InboxClient(HttpClient http, Uri relay, InboxIdentity me, Fu
 	/// <summary>The most packs read in one answer (the Worker's LIST_LIMIT): a relay that sends more is not followed.</summary>
 	public const int MaxRows = 50;
 
-	/// <summary>The most bytes read of one answer: 50 packs of 4 KB, with room.</summary>
-	public const int MaxAnswer = 512 * 1024;
+	/// <summary>The most bytes read of one answer: 50 packs of 16 KB, with room.</summary>
+	public const int MaxAnswer = 1024 * 1024;
 
 	private static readonly TimeSpan AnswerWithin = TimeSpan.FromSeconds(30);
 
-	private readonly Uri _relay = relay.Scheme == Uri.UriSchemeHttps || (relay.Scheme == Uri.UriSchemeHttp && relay.IsLoopback)
-		? relay : throw new ArgumentException("the relay needs https", nameof(relay));
+	private readonly Uri _relay = Checked(relay);
 
-	internal DateTimeOffset Now => now();
+	/// <summary>The relay's address: https, or http on this PC only (tests).</summary>
+	internal static Uri Checked(Uri relay) => relay.Scheme == Uri.UriSchemeHttps || (relay.Scheme == Uri.UriSchemeHttp && relay.IsLoopback)
+		? relay : throw new ArgumentException("the relay needs https", nameof(relay));
 
 	/// <summary>The client to use with the relay: no redirects (a signed request goes to the relay or nowhere) and no cookies.</summary>
 	public static HttpClient NewHttp() => new(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false }) { Timeout = AnswerWithin };
@@ -84,6 +85,14 @@ public sealed class InboxClient(HttpClient http, Uri relay, InboxIdentity me, Fu
 		using var request = Make(HttpMethod.Delete, InboxRequests.PackPath(me.Me, id));
 		return await SendAsync(request, _ => true, ct);
 	}
+
+	internal static InboxFailure FailureOf(HttpStatusCode status) => status switch
+	{
+		HttpStatusCode.TooManyRequests => InboxFailure.Busy,
+		HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => InboxFailure.Refused,
+		>= HttpStatusCode.InternalServerError => InboxFailure.Offline, // the queue is kept: only a 4xx says a pack is bad
+		_ => InboxFailure.Failed,
+	};
 
 	private HttpRequestMessage Make(HttpMethod method, string pathAndQuery, byte[]? body = null)
 	{
@@ -123,12 +132,7 @@ public sealed class InboxClient(HttpClient http, Uri relay, InboxIdentity me, Fu
 			}
 
 			var wait = response.Headers.RetryAfter?.Delta;
-			return new InboxCall<T>(default, response.StatusCode switch
-			{
-				HttpStatusCode.TooManyRequests => InboxFailure.Busy,
-				HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => InboxFailure.Refused,
-				_ => InboxFailure.Failed,
-			}, wait);
+			return new InboxCall<T>(default, FailureOf(response.StatusCode), wait);
 		}
 		catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException && !ct.IsCancellationRequested)
 		{

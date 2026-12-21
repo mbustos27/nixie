@@ -2,9 +2,19 @@
 
 ## Unreleased
 
-Merged to `main` since 1.20.0, newest first. These are engines with no screens yet, a server draft and a site: nothing in the
-app calls them, so a build of `main` looks and behaves like 1.20.0.
+Merged to `main` since 1.20.0, newest first. Except for the Watch together fixes just below, these are engines with no
+screens yet, a server draft and a site: nothing in the app calls them.
 
+- **Watch together, three security fixes (2026-12-21, 1:53 PM PT).** A made-up direct invite can no longer keep your PC
+  sending for longer than an invite lasts (10 minutes). One stranger can no longer hold every place at your port and keep
+  your friend out. The router port now closes even when your friend joined before the router had answered. Settings also
+  says that your answer to an invite lists this PC's network addresses, not only the invite.
+  [What was checked, and what is open](docs/SECURITY-REVIEW.md).
+- **Friend inbox, security fixes (2026-12-21, 1:53 PM PT).** The relay can't see who sent a stored suggestion, bring an old
+  one back, or change a request. A friend's full inbox no longer holds up what you send to others.
+- **Friend inbox, push (idea for 1.21; 2026-12-21, 1:44 PM PT).** The relay sends a suggestion or a watch invite to the
+  friend's Nixie as it is written, over a websocket; while that is down Nixie asks every 30 seconds. Packs hold all 50
+  titles. The relay holds only sealed text, in one Durable Object per person instead of D1. Not deployed, and no screen uses it.
 - **Silo profile settings, engine (planned for 1.16; 2026-12-21, 1:42 PM PT).** Reads and saves five of a Silo profile's own
   playback settings (audio and subtitle language, subtitle mode, forced subtitles, play the next episode), so they can
   follow it between apps. A choice made on this PC still wins, and the last copy read stands in when Silo can't be

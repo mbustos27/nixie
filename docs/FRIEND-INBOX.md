@@ -1,4 +1,4 @@
-# Friend inbox and link site (1.21 design, idea: client core and relay draft on main, nothing deployed)
+# Friend inbox and link site (1.21: the relay and the client core are built; nothing is deployed)
 
 One page. Source: the 2026-12-20, 5:40 PM roadmap entry. Nothing here touches a Cloudflare account until the maintainer says so.
 
@@ -11,8 +11,8 @@ One page. Source: the 2026-12-20, 5:40 PM roadmap entry. Nothing here touches a 
 | Piece | Cloudflare product | Free-plan limit that matters |
 |---|---|---|
 | Site, landing pages | Pages, on a free `pages.dev` address (no domain bought) | 500 builds a month |
-| Relay Worker (HTTP API) | Workers | 100,000 requests a day |
-| Inbox storage | D1 | 5 million row reads and 100,000 row writes a day, 5 GB |
+| Relay Worker (HTTP and websocket) | Workers | 100,000 requests a day |
+| One box per key: its packs, its owner's sockets | Durable Objects, SQLite-backed (the kind the free plan has) | 100,000 requests, 13,000 GB-s, 5 million row reads and 100,000 row writes a day; 5 GB |
 
 ## Add by link
 - The friend code (public key plus name) becomes `https://<site>.pages.dev/f#<code>`. The code sits after `#`, so the server never receives it.
@@ -20,39 +20,64 @@ One page. Source: the 2026-12-20, 5:40 PM roadmap entry. Nothing here touches a 
 - Nixie shows "Add Sam?". After one accept on each side the friendship is mutual. The existing signature check from WATCH-TOGETHER.md applies.
 
 ## Inbox API (Worker)
-- `PUT /box/<recipientKeyHash>`: body is one sealed pack (max 4 KB). The pack is encrypted to the recipient's key (X25519 + AES-GCM) and signed by the sender, so only the recipient can read it and the server holds only ciphertext.
-- `GET /box/<keyHash>?since=<id>`: the recipient lists packs. The request is signed with the recipient's key, with a timestamp (refused when more than 5 minutes off; there is no nonce), so strangers cannot read or delete.
+Every request is signed: Ed25519 over `nixie-inbox-v1`, the host, the method, the path with its query, the timestamp and the body's SHA-256 in hex (one per line), in `X-Key`, `X-Ts` and `X-Sig`; 5 minutes of clock skew at most, and no nonce.
+- `PUT /box/<recipientKeyHash>`: body is one sealed pack (max 16 KB), a suggestion or a watch code. The pack is encrypted to the recipient's key (X25519 + AES-GCM) and signed by the sender, so only the recipient can read it. Text that isn't in a sealed pack's alphabet is refused.
+- `GET /box/<keyHash>?since=<id>`: the owner lists packs, 50 at a time.
+- `GET /box/<keyHash>/live?since=<id>`: the owner's websocket. The signature is over this path, so one made for a listing opens no socket. Nixie follows no redirect.
 - `DELETE /box/<keyHash>/<id>`: after read. Anything else is deleted after 30 days.
-- Limits: 50 packs per box, 20 writes an hour per sender key, 4 KB per pack. A write needs a pack signed by a key the recipient has added (the Worker cannot check this, so Nixie drops unknown senders on open).
+- Limits: 200 packs and 4 sockets per box (the oldest socket closes with 4001), 120 writes an hour per sender key (429 with Retry-After). The Worker can't tell friends from strangers, so Nixie drops unknown senders on open.
 
-## D1 schema
-`pack(id INTEGER PK, box TEXT, body TEXT, created INTEGER)` with an index on `(box, id)`, and `rate(sender TEXT, hour INTEGER, n INTEGER)`, which counts writes per hour by the hash of the sender's key. No names, titles, accounts or IPs are stored. Worker logs are off.
+### The socket
+| From | Frame | When |
+|---|---|---|
+| Relay | `{"t":"hello","waiting":n}` | once, first |
+| Relay | `{"t":"pack","id":n,"body":"NXS1..."}` | each pack after `since`, then each new one as it is written |
+| Relay | `{"t":"nudge","what":"slot"}` | something else of this key's changed (for other features on the relay); a fixed word, never data |
+| Nixie | `{"t":"read","id":n}` | after a pack is taken in; the relay deletes it |
+
+A pack is stored and pushed in one uninterrupted step, so none falls between the backlog and the live pushes. The relay doesn't tell a sender whether the friend is connected.
+
+### Delivery in Nixie
+- `InboxLive` keeps the socket open. When it ends, Nixie reads the box at once, then every 30 seconds until the socket is back (up to 5 minutes apart when the reads fail too). It dials again after 1, 2, 4 and up to 60 seconds; 5 minutes after a refusal.
+- Behind an open socket the box is still read every 30 minutes, in case a push was lost. A pack that comes both ways counts once.
+- What the user sends goes out at once, also while another friend's box is full. A 5xx or no network keeps it queued.
+- The app stops it for sleep, offline and close, and starts it again on wake (design rule 5).
+
+## Storage
+Each box is its own small SQLite database: `pack(id, body, created)` and `rate(hour, n)`, how many packs that key wrote this hour. No sender, name, title, account or IP is stored. An alarm deletes what is 30 days old, and a box with nothing left never wakes. Worker logs are off.
 
 ## Free-plan budget
-Assume 1,000 users. Poll every 15 minutes while Nixie runs, one indexed read per poll (about 1 row read when empty): 1,000 x 96 = 96,000 requests a day, under the 100,000 Worker limit but close. Default: poll every 30 minutes and on app start, giving about 48,000 a day. Writes are a few per user a day, far under 100,000. Unmeasured: the numbers above are arithmetic, not a test. Measure on a throwaway account before shipping.
+Two people use this, so the budget isn't a limit; the arithmetic, from Cloudflare's published prices (not measured):
+- An open socket is one request to open. Pushes and pings are free, and an idle box hibernates, which costs no duration.
+- One PC with the socket down all day polls 2,880 times. Each poll is one Worker request and one box request, against 100,000 a day of each.
+- One pack is about 5 box requests and 4 row writes.
+- Past the daily limit the relay answers 503. Nixie keeps its queue and tries again.
 
 ## Privacy line (opt-in, off by default)
-"Friend inbox lets friends send you suggestions while you are offline. The server can see that one key wrote to another key and when, but not names, titles or what was sent. Packs are deleted after 30 days or when you read them."
+"Friend inbox lets friends send you suggestions while you are offline. The server can see that one key wrote to another key and when, and when your Nixie is connected, but not names, titles or what was sent. Packs are deleted after 30 days or when you read them."
 Add this to PRIVACY.md when the feature ships.
 
 ## Secrets and account steps (for the maintainer, later)
 1. Create a free Cloudflare account; no card.
-2. Create a D1 database and a Pages project; deploy the Worker with `wrangler`.
+2. Create a Pages project; deploy the Worker with `npx wrangler deploy` in `tools/friend-inbox`. The Durable Objects come with it: there is no database to create and no id to fill in.
 3. No API keys go in the repo. The Worker needs no secret: packs are sealed by Nixie. Deploy tokens live only on the maintainer's PC.
 
 ## Decisions taken (defaults, override any)
 - `pages.dev` address, not a bought domain.
 - Opt-in wording above.
-- 30-minute poll.
+- Push by websocket, with a 30-second poll while it is down (2026-12-21, in place of a 30-minute poll).
+- Durable Objects hold the packs, not D1: one place stores and pushes, so the two can't disagree.
 
 ## Not in 1.21 unless added
-Push notifications, accounts, read receipts, anything on the server that names a person or title.
+Windows notifications while Nixie is closed, accounts, read receipts, anything on the server that names a person or title.
 
-## Tests when built
-Worker: seal and open round trip, forged sender dropped, oversize and rate-limit refusals, expiry sweep. Nixie: link parse, "Add Sam?" flow, poll backoff (design rule 5), off by default.
+## Tests
+- `tools/friend-inbox`: `npm test` (the Worker and box logic on Node's SQLite), `npm run test:runtime` (the same Worker in Cloudflare's own runtime, on this PC).
+- `FriendInboxTests` and `FriendInboxLiveTests` in Core. One is opt-in: Nixie's real socket against the real Worker, on loopback (`npm run relay`, then `NIXIE_INBOX_RELAY=http://127.0.0.1:8787`).
+- Still to write, with the screens: the "Add Sam?" flow, off by default.
 
 ## Client core (built 2026-12-21, cloud tests only)
-`ui/FluentFin.Core/Social/Inbox/`: `InboxIdentity` and `InboxAddress` (`NXI1-` code, one Ed25519 key; the box is the SHA-256 of it), `SealedPack` (`NXS1.` text: one-use X25519 key, nonce, tag, and the ciphertext holding the sender's key, their signature and the Brotli pack), `InboxRequests` and `FriendLink` (signing as the Worker checks it; `nixie://friend?code=` and `/f#code`), `InboxClient` (put, list, delete), `InboxSchedule` and `InboxPoller` (30 minutes, backoff to 6 hours, one batched poll), `InboxSeen` (drops a pack that comes back; its entries must be saved with `Since`). Review: [SECURITY-REVIEW.md](SECURITY-REVIEW.md); its open Medium (a stranger can fill a box) comes before any deploy. Still to do: Settings switch, "Add Sam?", the installer's link handler, the Home row, key storage, PRIVACY.md.
+`ui/FluentFin.Core/Social/Inbox/`: `InboxIdentity` and `InboxAddress` (`NXI1-` code, one Ed25519 key; the box is the SHA-256 of it), `SealedPack` (`NXS1.` text: kind, one-use X25519 key, nonce, tag, and the ciphertext holding the sender's key, their signature, the time it was sealed and the Brotli content), `InboxRequests` and `FriendLink` (signing as the Worker checks it; `nixie://friend?code=` and `/f#code`), `InboxClient` (put, list, delete), `InboxSchedule` and `InboxPoller` (the queue out, the box in), `InboxSocket` (the websocket, behind `IInboxSocket`) and `InboxLive` (the two together). `SealedPack` also carries watch codes: an invite, or the answer to a direct one. `InboxSeen` drops a pack that comes again; its entries must be saved with `Since`. Review: [SECURITY-REVIEW.md](SECURITY-REVIEW.md); its open Medium (a stranger can fill a box) comes before any deploy. Still to do: Settings switch, "Add Sam?", the installer's link handler, the Home row, key storage, PRIVACY.md.
 
 ## Site (built 2026-12-21, not deployed)
 `site/`: download, what's new, roadmap and the `/f` page, which reads `NXI1-` and `NXF1-` codes. Until a release registers `nixie://`, it tells people to copy an `NXF1-` code into Friends; 1.20 can't read an `NXI1-` one. Its name is `nixie-app` (`nixie-app.pages.dev`; not checked that it is free). Steps to deploy: [site/README.md](../site/README.md).

@@ -15,7 +15,7 @@ public sealed class FriendInboxSecurityTests
 	private static SuggestionPack Pack(DateTimeOffset? at = null) => SuggestionPack.Create([new PackTitle(PackTitle.Movie, "Film", 2000, Tmdb: "1000")], null, at ?? Now);
 
 	private static InboxPoller Poller(Func<HttpRequestMessage, HttpResponseMessage> relay, InboxSeen? seen = null) =>
-		new(Client(relay), Bob, () => [Alice.Me], new InboxSchedule(() => 0.5), 0, seen);
+		new(Client(relay), Bob, () => [Alice.Me], new InboxSchedule(() => 0.5), 0, () => Now, seen);
 
 	private static InboxClient Client(Func<HttpRequestMessage, HttpResponseMessage> relay) =>
 		new(new HttpClient(new Relay(relay)), new Uri("https://relay.example"), Bob, () => Now);
@@ -40,7 +40,7 @@ public sealed class FriendInboxSecurityTests
 	[Fact]
 	public async Task A_pack_the_relay_brings_back_is_dropped_also_after_a_restart()
 	{
-		var text = SealedPack.Seal(Pack(), Alice, Bob.Me)!;
+		var text = SealedPack.Seal(Pack(), Alice, Bob.Me, Now)!;
 		long id = 0;
 		HttpResponseMessage Again(HttpRequestMessage r) => r.Method == HttpMethod.Get ? Rows((++id, text)) : Answer("{}");
 
@@ -55,20 +55,32 @@ public sealed class FriendInboxSecurityTests
 	[Fact]
 	public void Old_and_future_packs_are_refused_and_what_is_remembered_stays_small()
 	{
+		static SealStamp Made(double days) => SealedPack.Open(SealedPack.Seal(Pack(), Alice, Bob.Me, Now.AddDays(days)), Bob, [Alice.Me]).Stamp!;
 		var seen = new InboxSeen();
-		Assert.False(seen.TryAdd(Alice.Me, Pack(Now.AddDays(-32)), Now));
-		Assert.False(seen.TryAdd(Alice.Me, Pack(Now.AddDays(2)), Now));
-		Assert.True(seen.TryAdd(Alice.Me, Pack(Now.AddDays(-30)), Now));
-		Assert.True(seen.TryAdd(Alice.Me, Pack(Now), Now));
-		Assert.True(seen.TryAdd(Alice.Me, Pack(Now.AddDays(5)), Now.AddDays(5)));
+		Assert.False(seen.TryAdd(Made(-32), Now));
+		Assert.False(seen.TryAdd(Made(2), Now));
+		Assert.True(seen.TryAdd(Made(-30), Now));
+		Assert.True(seen.TryAdd(Made(0), Now));
+		Assert.True(seen.TryAdd(Made(5), Now.AddDays(5)));
 		Assert.Equal(2, seen.Entries.Count); // the 35-day-old one is gone: its time alone refuses it now
+	}
+
+	[Fact]
+	public void A_watch_code_that_comes_again_is_dropped_too()
+	{
+		var text = SealedPack.SealWatch("NXA1-abcd", Alice, Bob.Me, Now)!;
+		var got = new List<InboxArrival>();
+		var poller = Poller(_ => Answer("{}"));
+		Assert.True(poller.Take(new InboxPackRow(1, text), got.Add));
+		Assert.False(poller.Take(new InboxPackRow(2, text), got.Add));
+		Assert.Single(got);
 	}
 
 	[Fact]
 	public async Task One_full_box_stops_neither_the_other_friends_nor_reading()
 	{
 		var full = InboxIdentity.Create("Full").Me;
-		var text = SealedPack.Seal(Pack(), Alice, Bob.Me)!;
+		var text = SealedPack.Seal(Pack(), Alice, Bob.Me, Now)!;
 		var poller = Poller(r => r.Method == HttpMethod.Get ? Rows((1, text))
 			: r.RequestUri!.AbsolutePath == InboxRequests.BoxPath(full) ? Answer("{}", HttpStatusCode.TooManyRequests) : Answer("{\"id\":1}"));
 		poller.Enqueue(full, Pack());
@@ -76,23 +88,9 @@ public sealed class FriendInboxSecurityTests
 		poller.Enqueue(Alice.Me, Pack());
 
 		var result = await poller.PollAsync();
-		Assert.Equal((1, 2, InboxFailure.Busy), (result.Sent, result.Waiting, result.Failure));
+		Assert.Equal((1, 2, InboxFailure.None), (result.Sent, result.Waiting, result.Failure));
 		Assert.Single(result.Received);
 		Assert.Equal(TimeSpan.FromMinutes(30), result.NextIn);
-	}
-
-	[Fact]
-	public async Task A_sender_over_its_own_limit_stops_after_three_boxes()
-	{
-		var puts = 0;
-		var poller = Poller(r => r.Method == HttpMethod.Get ? Rows() : Answer("{}", ++puts > 0 ? HttpStatusCode.TooManyRequests : default));
-		for (var i = 0; i < 10; i++)
-		{
-			poller.Enqueue(InboxIdentity.Create("F").Me, Pack());
-		}
-
-		Assert.Equal(10, (await poller.PollAsync()).Waiting);
-		Assert.Equal(3, puts);
 	}
 
 	private sealed class Endless : Stream
@@ -153,8 +151,9 @@ public sealed class FriendInboxSecurityTests
 		var put = await new InboxClient(http, new Uri($"http://127.0.0.1:{port}"), Bob, () => Now).PutAsync(Alice.Me, "NXS1.x");
 		Assert.Equal(InboxFailure.Failed, put.Failure);
 		Assert.Equal(1, asked);
-		elsewhere.Stop();
-		await Assert.ThrowsAnyAsync<Exception>(() => serving);
+		var asSocket = await new InboxSocket(new Uri($"http://127.0.0.1:{port}"), Bob, () => Now).OpenAsync(0, default);
+		Assert.False(asSocket.IsOk);
+		Assert.Equal(2, asked);
 
 		var followed = await Client(r =>
 		{
@@ -162,6 +161,8 @@ public sealed class FriendInboxSecurityTests
 			return Rows((1, "x"));
 		}).ListAsync(0);
 		Assert.Equal(InboxFailure.Failed, followed.Failure);
+		elsewhere.Stop();
+		await Assert.ThrowsAnyAsync<Exception>(() => serving);
 	}
 
 	private static int FreePort()
@@ -174,8 +175,11 @@ public sealed class FriendInboxSecurityTests
 	[Theory]
 	[InlineData("http://relay.example")]
 	[InlineData("ftp://relay.example")]
-	public void A_relay_without_https_is_refused(string relay) =>
+	public void A_relay_without_https_is_refused(string relay)
+	{
 		Assert.Throws<ArgumentException>(() => new InboxClient(new HttpClient(), new Uri(relay), Bob, () => Now));
+		Assert.Throws<ArgumentException>(() => new InboxSocket(new Uri(relay), Bob, () => Now));
+	}
 
 	/// <summary>The small-order points: a signature by such a "key" needs no private half, so a friend added with one could be anybody.</summary>
 	[Theory]
@@ -189,12 +193,13 @@ public sealed class FriendInboxSecurityTests
 		Assert.Null(InboxAddress.TryParse(weak.ToCode()));
 		Assert.Null(FriendLink.TryParse(FriendLink.ToNixieLink(weak)));
 		Assert.Null(SealedPack.Seal(Pack(), Alice, weak));
+		Assert.Null(SealedPack.SealWatch("NXA1-abcd", Alice, weak));
 	}
 
 	[Fact]
 	public void A_pack_with_an_id_nobody_would_make_is_dropped()
 	{
-		var text = SealedPack.Seal(Pack() with { Id = new string('a', 40_000) }, Alice, Bob.Me)!; // packs down to under 4 KB
+		var text = SealedPack.Seal(Pack() with { Id = new string('a', 40_000) }, Alice, Bob.Me)!; // packs down to a few bytes
 		Assert.False(SealedPack.Open(text, Bob, [Alice.Me]).IsOk);
 	}
 

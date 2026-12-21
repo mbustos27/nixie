@@ -125,7 +125,7 @@ public sealed class FriendInboxTests
 		Assert.False(SealedPack.Open(text, InboxIdentity.Create("Bob"), [InboxIdentity.Create("A").Me]).IsOk);
 
 	[Fact]
-	public void A_big_pack_is_cut_to_fit_the_relays_four_kilobytes()
+	public void A_full_pack_of_fifty_titles_fits_the_relays_sixteen_kilobytes()
 	{
 		var alice = InboxIdentity.Create("Alice");
 		var bob = InboxIdentity.Create("Bob");
@@ -135,14 +135,14 @@ public sealed class FriendInboxTests
 		Assert.True(text.Length <= SealedPack.MaxText);
 		var opened = SealedPack.Open(text, bob, [alice.Me]);
 		Assert.True(opened.IsOk);
-		Assert.InRange(opened.Pack!.Titles.Count, 1, 50);
-		Assert.Equal("Long title no. 1 with words", opened.Pack.Titles[0].Name); // the front of the list stays
+		Assert.Equal(50, opened.Pack!.Titles.Count); // at 4 KB this was cut to about a dozen
+		Assert.Equal("Long title no. 1 with words", opened.Pack.Titles[0].Name);
 	}
 
 	[Fact]
 	public void A_pack_whose_note_alone_cannot_fit_is_not_sealed()
 	{
-		var huge = SuggestionPack.Create([], new string('x', 140), Now) with { Id = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(6000)) };
+		var huge = SuggestionPack.Create([], new string('x', 140), Now) with { Id = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16000)) };
 		Assert.Null(SealedPack.Seal(huge, InboxIdentity.Create("A"), InboxIdentity.Create("B").Me));
 	}
 
@@ -243,12 +243,11 @@ public sealed class FriendInboxTests
 		Assert.Equal(TimeSpan.FromHours(3), busy.NextIn);
 		Assert.Empty(busy.Received);
 
-		relay.RetryAfter = null;
 		relay.Offline = true;
 		var offline = await poller.PollAsync();
 		Assert.Equal(InboxFailure.Offline, offline.Failure);
 		Assert.Equal(1, offline.Waiting);
-		Assert.Equal(TimeSpan.FromHours(1), offline.NextIn); // the first failure: a full box was not one
+		Assert.Equal(TimeSpan.FromHours(2), offline.NextIn); // the second failure in a row
 	}
 
 	[Fact]
