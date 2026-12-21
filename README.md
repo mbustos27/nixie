@@ -191,7 +191,7 @@ issues live in [mbustos27/nixie-tv](https://github.com/mbustos27/nixie-tv).
 
 Coming, nothing dated yet:
 
-- **Engine built, no screen yet:** subtitle sync tools, a connection-speed check, shuffle, a release calendar and On your
+- **Engine built, no screen yet:** a Silo profile's own settings, subtitle sync tools, a connection-speed check, shuffle, a release calendar and On your
   other devices.
 - **Planned for Silo:** your profile's own settings and notifications.
 - **Nixie for TV 1.5:** For you on Silo (built, not released).

@@ -723,6 +723,27 @@ home/foryou" names each). Native sign-ins only; a Jellyfin sign-in asks none of 
   placed on the title pages. A limited profile's title page that Silo answers 404 says it may be above the profile's limits
   (`LoadMessages.CouldNotLoadTitle`), not only that Silo lost it.
 
+## The profile's own settings (1.16, engine only)
+
+`Settings/SiloProfileSettings.cs` and `SiloClient.ProfileSettings.cs` (`ISiloProfileSettings`). **Nothing uses it yet:**
+Settings > Playback and the players still read `GetCurrentUser`'s preferences, kept on this PC.
+
+- **The routes and keys are Nixie for TV's** (its `SiloPreferences`, on the QA server since TV 1.1). Desktop has only met them
+  on a fake. `GET /settings/values/effective?keys=...` (repeated `keys`) answers `{revision, items: [{key, value, source}]}`;
+  `PUT /settings/values/{key}?scope=profile` takes `{value}`; `DELETE` takes the profile's own value away (404: it had none).
+- **Five keys:** `playback.audio_language`, `playback.subtitle_language` (null: no preference), `playback.subtitle_mode`
+  (`auto`, `always`, `off`), `playback.show_forced_subtitles`, `playback.auto_play_next`. Silo has about 77 settings; the other
+  names and values aren't in either repository, so none is guessed.
+- **Words:** `auto` reads as Smart, and Default and Smart both save as `auto`. `off` is Only forced with forced subtitles on, None
+  with them off. "ja" reads as "jpn", "fr" as the pickers' "fre"; "fre" is sent as "fra". `x-silo-original` reads as no preference.
+- **Which wins, setting by setting:** this PC's own choice, the profile's value as Silo resolves it, Nixie's default. When Silo
+  can't be read, the copy last read stands in for the whole answer. A failed read never changes the copy.
+- **A save** sends only what changed and drops this PC's own choice of what Silo took. A setting Silo refuses is named
+  (`SiloSettingsSaved.Refused`), and this PC's choice of it stays. Subtitles that need two keys count as saved when both are.
+- **Kept** in `SiloPreferences\<key>.profile.json`, per server and profile. The file from before 1.16 (`<key>.json`) is read as this
+  PC's own choices where it differs from the old defaults; what nobody touched follows Silo (so Default becomes Smart where
+  the profile says `auto`). That file is left as it is.
+
 ## Who owns each member
 
 `SiloClient`'s members by owner. "stub" means stubbed for good: it never throws and is never made native. "local" means
