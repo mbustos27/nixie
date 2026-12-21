@@ -82,7 +82,7 @@ public sealed class FriendInboxLiveTests
 		var line = await _socket.Accept();
 		line.Push(5, Sealed("One"));
 		await NextFilm();
-		await Until(() => _relay.Lists == 1 && _time.HasWaitOf(TimeSpan.FromMinutes(30)));
+		await Until(() => _relay.Lists == 1 && _time.Waiting > 0); // 30 s or 30 min, by whether the socket or the first read was quicker
 		_relay.Boxed.Enqueue((6, Sealed("Missed")));
 		line.Drop();
 		Assert.Equal("Missed", await NextFilm()); // no time passed

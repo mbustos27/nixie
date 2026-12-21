@@ -20,7 +20,7 @@ One page. Source: the 2026-12-20, 5:40 PM roadmap entry. Nothing here touches a 
 - Nixie shows "Add Sam?". After one accept on each side the friendship is mutual. The existing signature check from WATCH-TOGETHER.md applies.
 
 ## Inbox API (Worker)
-Every request is signed: Ed25519 over `METHOD\npath\ntimestamp`, in `X-Key`, `X-Ts` and `X-Sig`; 5 minutes of clock skew at most.
+Every request is signed: Ed25519 over `METHOD\npath\ntimestamp`, in `X-Key`, `X-Ts` and `X-Sig`; 5 minutes of clock skew at most, and no nonce.
 - `PUT /box/<recipientKeyHash>`: body is one sealed pack (max 16 KB), a suggestion or a watch code. The pack is encrypted to the recipient's key (X25519 + AES-GCM) and signed by the sender, so only the recipient can read it. Text that isn't in a sealed pack's alphabet is refused.
 - `GET /box/<keyHash>?since=<id>`: the owner lists packs, 50 at a time.
 - `GET /box/<keyHash>/live?since=<id>`: the owner's websocket. The signature is over this path, so one made for a listing opens no socket.
@@ -54,7 +54,7 @@ Two people use this, so the budget isn't a limit; the arithmetic, from Cloudflar
 - Past the daily limit the relay answers 503. Nixie keeps its queue and tries again.
 
 ## Privacy line (opt-in, off by default)
-"Friend inbox lets friends send you suggestions while you are offline. The server can see that one key wrote to another key and when, but not names, titles or what was sent. Packs are deleted after 30 days or when you read them."
+"Friend inbox lets friends send you suggestions while you are offline. The server can see that one key wrote to another key and when, and when your Nixie is connected, but not names, titles or what was sent. Packs are deleted after 30 days or when you read them."
 Add this to PRIVACY.md when the feature ships.
 
 ## Secrets and account steps (for the maintainer, later)
