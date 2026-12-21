@@ -1,0 +1,6 @@
+{
+  "name": "nixie-friend-inbox",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test test/*.test.js" }
+}
