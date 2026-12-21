@@ -2,13 +2,15 @@
 
 ## Unreleased
 
-Merged to `main` since 1.20.0, newest first. These are engines and a server draft with no screens yet: nothing in the app
-calls them, so a build of `main` looks and behaves like 1.20.0.
+Merged to `main` since 1.20.0, newest first. These are engines with no screens yet, a server draft and a site: nothing in the
+app calls them, so a build of `main` looks and behaves like 1.20.0.
 
 - **Silo profile settings, engine (planned for 1.16; 2026-12-21, 1:42 PM PT).** Reads and saves five of a Silo profile's own
   playback settings (audio and subtitle language, subtitle mode, forced subtitles, play the next episode), so they can
   follow it between apps. A choice made on this PC still wins, and the last copy read stands in when Silo can't be
   read. Still missing: Settings and the players using it, and Silo's other settings.
+- **A small site, not online yet (`site/`; 2026-12-21, 1:42 PM PT).** Pages for the download, what's new, the roadmap and
+  friend invites, made for Cloudflare Pages. Nixie can't open its invite links yet.
 - **Subtitle tools, engine (planned for 1.16; 2026-12-21, 1:36 PM PT).** Works out the subtitle delay from two presses or
   from the line you just heard, spots a file made for another frame rate, and ranks subtitle search results. Search is for
   Jellyfin only; on Silo it answers "not available". Still missing: the player's menu, reading a track's text and Silo's

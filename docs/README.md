@@ -4,7 +4,7 @@ Every document in the repository, by subject. New here? Start with [What Nixie d
 
 ## Using Nixie
 
-- [FEATURES.md](FEATURES.md): what the app does (not yet updated for 1.15 to 1.20; the [changelog](../CHANGELOG.md) has those).
+- [FEATURES.md](FEATURES.md): what the app does, up to 1.20.
 - [SHORTCUTS.md](SHORTCUTS.md): the keyboard and mouse shortcuts.
 - [WATCH-TOGETHER.md](WATCH-TOGETHER.md): what a Watch together invite and the direct link protect, and what they don't.
 - [CHANGELOG.md](../CHANGELOG.md): what changed in each release, and what is merged but not released.
@@ -44,6 +44,7 @@ Every document in the repository, by subject. New here? Start with [What Nixie d
 - [RELEASE.md](RELEASE.md): how a release is built, verified and published.
 - [UPSTREAM.md](UPSTREAM.md): the upstream commits Nixie is built from, and how to merge from them.
 - [tools/collections/README.md](../tools/collections/README.md): the category catalog and its census.
+- [site/README.md](../site/README.md): the public site (download, what's new, roadmap, friend invites) and its tests; not deployed.
 - [tools/friend-inbox/README.md](../tools/friend-inbox/README.md): the friend inbox relay draft and its tests.
 
 ## Research notes
