@@ -9,7 +9,7 @@ Plain HTML, CSS and JavaScript in `public/`, with no build step. Nothing here is
 | `public/js/friend-code.js` | Reads `NXI1-` and `NXF1-` codes by the rules of `ui/FluentFin.Core/Social`. Change both together |
 | `public/sw.js` | Keeps a copy for offline: the network first, the copy only without one. Never the part after `#` |
 | `test/` | The lint and unit tests, a local stand-in for Pages, and the browser checks |
-| `wrangler.toml` | Placeholders only |
+| `wrangler.toml` | The project name, `nixie-app`, and the folder to serve; no account id or token |
 
 ## Look at it and test it (Node 22)
 
@@ -18,8 +18,7 @@ Plain HTML, CSS and JavaScript in `public/`, with no build step. Nothing here is
     npm test                # pages, links, contrast, shapes, words, codes, release notes: nothing to install
     npm run test:browser    # needs Playwright with Chromium; add a folder to save screenshots
 
-`SITE_ORIGIN=http://127.0.0.1:8788` runs the browser checks against `npx wrangler pages dev` (it needs no account; put a real name in a
-copy of `wrangler.toml` first).
+`SITE_ORIGIN=http://127.0.0.1:8788` runs the browser checks against `npx wrangler pages dev` (it needs no account).
 
 ## What asks whom
 
@@ -34,5 +33,5 @@ The pages find a new release by themselves. By hand: the saved copies in `index.
 
 ## To put it online (the maintainer)
 
-1. Make a free Cloudflare account (no card) and put the project's name in `wrangler.toml`; the site becomes `<name>.pages.dev`.
+1. Make a free Cloudflare account (no card). The site becomes `nixie-app.pages.dev`; if that name is taken, change it in `wrangler.toml`.
 2. `npx wrangler login`, then `npx wrangler pages deploy` in this folder.
