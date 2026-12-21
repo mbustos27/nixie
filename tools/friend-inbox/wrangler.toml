@@ -1,0 +1,12 @@
+# Draft only. Nothing is deployed. database_id is filled in by the maintainer when the D1 database exists.
+name = "nixie-friend-inbox"
+main = "src/worker.js"
+compatibility_date = "2026-12-01"
+
+[triggers]
+crons = ["17 3 * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "nixie-friend-inbox"
+database_id = "REPLACE_WHEN_CREATED"
