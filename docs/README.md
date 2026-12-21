@@ -44,6 +44,7 @@ Every document in the repository, by subject. New here? Start with [What Nixie d
 - [RELEASE.md](RELEASE.md): how a release is built, verified and published.
 - [UPSTREAM.md](UPSTREAM.md): the upstream commits Nixie is built from, and how to merge from them.
 - [tools/collections/README.md](../tools/collections/README.md): the category catalog and its census.
+- [site/README.md](../site/README.md): the public site (download, what's new, roadmap, friend invites) and its tests; not deployed.
 - [tools/friend-inbox/README.md](../tools/friend-inbox/README.md): the friend inbox relay draft and its tests.
 
 ## Research notes
