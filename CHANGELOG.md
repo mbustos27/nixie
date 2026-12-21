@@ -1,5 +1,36 @@
 # Changelog
 
+## Unreleased
+
+Merged to `main` since 1.20.0, newest first. These are engines and a server draft with no screens yet: nothing in the app
+calls them, so a build of `main` looks and behaves like 1.20.0.
+
+- **Subtitle tools, engine (planned for 1.16; 2026-12-21, 1:36 PM PT).** Works out the subtitle delay from two presses or
+  from the line you just heard, spots a file made for another frame rate, and ranks subtitle search results. Search is for
+  Jellyfin only; on Silo it answers "not available". Still missing: the player's menu, reading a track's text and Silo's
+  own search.
+- **Friend inbox, client core (idea for 1.21; 2026-12-21, 1:26 PM PT).** Seals a suggestion so only the friend it is for
+  can read it, signs it, reads `nixie://friend` and web-page friend links, and checks for new ones every 30 minutes,
+  slower after a failure (up to 6 hours). Adds the BouncyCastle.Cryptography 2.6.2 library, because .NET has no Ed25519 or
+  X25519 of its own. Still missing: the Settings switch, the "Add Sam?" question, the link handler and the Home row.
+- **Silo extras, three engines (planned for 1.17; 2026-12-21, 1:20 PM PT).** Still missing: every screen, and Silo's own
+  calendar and session reads.
+  - **Shuffle** plays each title once, unwatched ones only (all of them once every one is watched), and never two episodes
+    of a show in a row while another show is left.
+  - **Calendar** groups films and episodes by release day; several episodes of a show on one day become one line.
+  - **On your other devices** lists what you are playing elsewhere, one row per device, your own sessions only. It reads
+    Jellyfin's session list; Silo's is not connected.
+- **Friend inbox, relay draft (`tools/friend-inbox`; 2026-12-21, 12:50 PM PT).** A Cloudflare Worker that would hold
+  sealed packs of up to 4 KB, 50 per person, for 30 days. It is not deployed, and no Cloudflare account was used.
+  The design is in `docs/FRIEND-INBOX.md`.
+- **Connection-speed check, engine (planned for 1.16; 2026-12-21, 12:47 PM PT).** Times up to 4 short reads, leaves out the
+  first, takes the median and suggests the highest quality that fits in 70% of it. It never changes a setting by itself.
+  Still missing: the Settings button, the result card and the read from a real server.
+
+**Verified:** new Core tests, on Linux: 29 for the subtitle tools, 23 for the speed check, 60 for the Silo extras, 22 for
+the friend inbox; the relay's 10 tests pass against an in-memory stand-in for its database. **Not checked:** the full Core
+and UI suites on Windows, any real server, and a real Cloudflare Worker.
+
 ## 1.20.0 - 2026-12-20
 
 One release for four streams: a memory limit, a mini player with chapters, Watch together with friends, and a direct link
