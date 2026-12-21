@@ -22,8 +22,8 @@ screens yet, a server draft and a site: nothing in the app calls them.
   [What was checked, and what is open](docs/SECURITY-REVIEW.md).
 - **Friend inbox, security fixes (2026-12-21, 1:53 PM PT).** The relay can't see who sent a stored suggestion, bring an old
   one back, or change a request. A friend's full inbox no longer holds up what you send to others.
-- **The site can be put online from GitHub (2026-12-21, 1:49 PM PT).** A workflow tests the site and
-  the relay and deploys the site to Cloudflare, with a dry run first. Nothing is online yet. The relay waits for a fix: anyone
+- **Nixie has a site: [nixie-app.pages.dev](https://nixie-app.pages.dev) (2026-12-21, 1:49 PM PT).** A workflow tests the site and
+  the relay and deploys the site to Cloudflare, with a dry run first. The relay waits for a fix: anyone
   with a person's address could fill their inbox.
 - **Friend inbox, push (idea for 1.21; 2026-12-21, 1:44 PM PT).** The relay sends a suggestion or a watch invite to the
   friend's Nixie as it is written, over a websocket; while that is down Nixie asks every 30 seconds. Packs hold all 50
@@ -32,7 +32,7 @@ screens yet, a server draft and a site: nothing in the app calls them.
   playback settings (audio and subtitle language, subtitle mode, forced subtitles, play the next episode), so they can
   follow it between apps. A choice made on this PC still wins, and the last copy read stands in when Silo can't be
   read. Still missing: Settings and the players using it, and Silo's other settings.
-- **A small site, not online yet (`site/`; 2026-12-21, 1:42 PM PT).** Pages for the download, what's new, the roadmap and
+- **A small site (`site/`; 2026-12-21, 1:42 PM PT).** Pages for the download, what's new, the roadmap and
   friend invites, made for Cloudflare Pages. Nixie can't open its invite links yet.
 - **Subtitle tools, engine (planned for 1.16; 2026-12-21, 1:36 PM PT).** Works out the subtitle delay from two presses or
   from the line you just heard, spots a file made for another frame rate, and ranks subtitle search results. Search is for

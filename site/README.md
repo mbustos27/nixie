@@ -1,8 +1,8 @@
-# Nixie's site (Cloudflare Pages, not deployed)
+# Nixie's site ([nixie-app.pages.dev](https://nixie-app.pages.dev))
 
 The download page, What's new, the public roadmap and the friend-invite page (`/f`) from [docs/FRIEND-INBOX.md](../docs/FRIEND-INBOX.md).
-Plain HTML, CSS and JavaScript in `public/`, with no build step. Nothing here is deployed yet, and no account id or token
-belongs in this folder.
+Plain HTML, CSS and JavaScript in `public/`, with no build step. Online since 2026-12-21, 2:17 PM PT; a push to
+`main` that changes it updates it. No account id or token belongs in this folder.
 
 | Path | What |
 |---|---|
@@ -33,6 +33,8 @@ The pages find a new release by themselves. By hand: the saved copies in `index.
 `docs/ROADMAP.md`, and the invite page's "Nixie 1.20 doesn't open links yet" once a release registers `nixie://`.
 
 ## Put it online (the maintainer, once)
+
+Done on 2026-12-21. The steps stay for another account or a new token.
 
 GitHub Actions deploys this site ([.github/workflows/cloudflare.yml](../.github/workflows/cloudflare.yml)). It also tests the friend inbox
 relay, but doesn't deploy it: no Nixie uses it yet ([how, when one does](../tools/friend-inbox/README.md)).
