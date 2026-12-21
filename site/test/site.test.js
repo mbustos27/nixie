@@ -103,9 +103,9 @@ test("the content policy, and the invite page reaching nobody", () => {
 	}
 });
 
-test("wrangler.toml holds placeholders only", () => {
+test("wrangler.toml names the project and holds no account or secret", () => {
 	const toml = readFileSync(new URL("../wrangler.toml", import.meta.url), "utf8");
-	assert.match(toml, /^name = "REPLACE-WITH-PROJECT-NAME"$/m);
+	assert.match(toml, /^name = "nixie-app"$/m);
 	assert.match(toml, /^pages_build_output_dir = "\.\/public"$/m);
 	assert.doesNotMatch(toml, /^\s*(account_id|api_token|database_id)\s*=/m);
 });
