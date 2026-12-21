@@ -29,6 +29,12 @@ Updated 2026-12-21, 2:07 PM PT: **Reviewed by reading, fixed in Core, not releas
 
 Nothing was found in the Journal's Undo, its S2 E4 rows or ratings.
 
+Updated 2026-12-21, 2:18 PM PT: **The site is online: [nixie-app.pages.dev](https://nixie-app.pages.dev)** (2:17 PM PT; the owner added the two secrets, the dry run passed first).
+
+- Home offers 1.20.0; What's new and Roadmap load too. The invite page and the four themes were not looked at live.
+- **From now on** a push to `main` that changes `site/` updates it after its tests.
+- **The relay is still offline,** waiting for the open Medium in [SECURITY-REVIEW.md](SECURITY-REVIEW.md).
+
 Updated 2026-12-21, 2:04 PM PT: **Friend sync: the relay's next layer, engine built** (1.21 idea, off by default; nothing deployed, no Cloudflare account, no screens). The owner: go as far as the free plan allows, there are only two users.
 
 - **Your own devices:** what you're watching and where you stopped, across servers (Silo and Jellyfin): "Resume at 43:10 from Laptop". Nothing is written to a server.

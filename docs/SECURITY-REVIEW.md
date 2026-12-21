@@ -6,7 +6,7 @@ and router-port code (`DirectLink.cs`, `PortOpening.cs`, `Social/Punch/`). By re
 against the Worker in Cloudflare's runtime on loopback. Not covered: a deployed Worker, a Windows run, a real router. It is a review
 by an AI agent, not an outside audit.
 
-The inbox and the site are not deployed and the app doesn't call the inbox yet, so its findings reached nobody. The Direct link
+At the time of the review the inbox and the site were not deployed (the site went online later that day, 2:17 PM PT) and the app doesn't call the inbox yet, so its findings reached nobody. The Direct link
 findings are in the published 1.20.0.
 
 ## Fixed

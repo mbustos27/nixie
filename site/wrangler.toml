@@ -1,5 +1,5 @@
 # Cloudflare Pages. No account id or token belongs in this file.
-# The name becomes nixie-app.pages.dev if it is free (not checked). .github/workflows/cloudflare.yml deploys it; setup is in README.md.
+# The name makes the address: nixie-app.pages.dev. .github/workflows/cloudflare.yml deploys it; setup is in README.md.
 name = "nixie-app"
 pages_build_output_dir = "./public"
 compatibility_date = "2026-12-01"
