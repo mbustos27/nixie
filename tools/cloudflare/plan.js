@@ -6,7 +6,8 @@ import { pathToFileURL } from "node:url";
 
 const KINDS = {
 	pages: { what: "Pages project", path: (name) => `pages/projects/${name}`, missing: [8000007] },
-	worker: { what: "Worker", path: (name) => `workers/services/${name}`, missing: [10007, 10090] },
+	// Not workers/services: that one answers "no such Worker" to a token that has no Workers permission at all.
+	worker: { what: "Worker", path: (name) => `workers/scripts/${name}/deployments`, missing: [10007, 10090] },
 };
 
 // Only Cloudflare's own codes for "no such project" and "no such Worker" (the ones wrangler goes by) count as missing. A refused token or a wrong account id stops the run.

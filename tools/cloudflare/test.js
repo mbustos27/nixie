@@ -55,3 +55,9 @@ test("the relay: a push never deploys it, and by hand only with its own box tick
 test("the site doesn't need the relay's box", async () => {
 	assert.equal((await plan("pages", "x", { ...real, relay: false, get: missing.pages })).action, "create");
 });
+
+test("the relay is asked about where a token without the Workers permission is refused", async () => {
+	const urls = [];
+	await plan("worker", "x", { ...dry, get: async (url) => (urls.push(url), online()) });
+	assert.deepEqual(urls, ["https://api.cloudflare.com/client/v4/accounts/a/workers/scripts/x/deployments"]);
+});
