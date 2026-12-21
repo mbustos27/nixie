@@ -25,7 +25,7 @@ public sealed class HomeRowRetryLogTests : IDisposable
 	{
 		if (Directory.Exists(_folder))
 		{
-			Directory.Delete(_folder, recursive: true);
+			TestFolder.Delete(_folder); // a save may still be writing behind a test that ended
 		}
 	}
 

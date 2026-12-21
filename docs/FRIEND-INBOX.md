@@ -73,7 +73,7 @@ Windows notifications while Nixie is closed, accounts, read receipts, anything o
 
 ## Tests
 - `tools/friend-inbox`: `npm test` (the Worker and box logic on Node's SQLite), `npm run test:runtime` (the same Worker in Cloudflare's own runtime, on this PC).
-- `FriendInboxTests` and `FriendInboxLiveTests` in Core. One is opt-in: Nixie's real socket against the real Worker, on loopback (`npm run relay`, then `NIXIE_INBOX_RELAY=http://127.0.0.1:8787`).
+- `FriendInboxTests` and `FriendInboxLiveTests` in Core. `FriendInboxRelayTests` is opt-in: Nixie's real socket against the real Worker, on loopback (`npm run relay`, then `NIXIE_INBOX_RELAY=http://127.0.0.1:8787`).
 - Still to write, with the screens: the "Add Sam?" flow, off by default.
 
 ## Client core (built 2026-12-21, cloud tests only)

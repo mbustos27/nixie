@@ -16,7 +16,7 @@ public sealed class TmdbTokenBuildTests
 
 	private static readonly string[] Variables = ["NIXIE_TMDB_TOKEN", "FluentFinTmdbToken", "NIXIE_GATE_TMDB_TOKEN"];
 
-	[Fact]
+	[WindowsFact(NeedsWindows.PowerShell)]
 	public void WithTheToken_TheBuildSaysAppToken_AndNothingMore()
 	{
 		var output = RunHelper("$f = Get-NixieTmdbToken -Scopes Process; Format-NixieTmdbTokenNote $f; \"value-ok=$($f.Value -eq '" + Fake + "')\"", ("NIXIE_TMDB_TOKEN", "  " + Fake + "  "));
@@ -27,7 +27,7 @@ public sealed class TmdbTokenBuildTests
 		Assert.DoesNotContain("eyJ", output);
 	}
 
-	[Theory]
+	[WindowsTheory(NeedsWindows.PowerShell)]
 	[InlineData(null, "TMDb: no app token (NIXIE_TMDB_TOKEN is not set; TMDb trending needs the user's own token)")]
 	[InlineData("0123456789abcdef0123456789abcdef", "TMDb: no app token (NIXIE_TMDB_TOKEN is not shaped like a TMDb API Read Access Token (the long one, not the 32-digit API key); left out)")]
 	[InlineData("eyJ.a.b;c$(x)", "TMDb: no app token (NIXIE_TMDB_TOKEN is not shaped like a TMDb API Read Access Token (the long one, not the 32-digit API key); left out)")]
@@ -44,7 +44,7 @@ public sealed class TmdbTokenBuildTests
 		}
 	}
 
-	[Theory]
+	[WindowsTheory(NeedsWindows.PowerShell)]
 	[InlineData(true, true, "passed")]
 	[InlineData(true, false, "passed")]
 	[InlineData(false, false, "passed")]
@@ -58,7 +58,7 @@ public sealed class TmdbTokenBuildTests
 		Assert.DoesNotContain(Fake, output);
 	}
 
-	[Fact]
+	[WindowsFact(NeedsWindows.PowerShell)]
 	public void ThePublishVariable_IsSetForTheBlockAlone_AndTakenAwayAfter_EvenOnAFailure()
 	{
 		var output = RunHelper("""
@@ -75,7 +75,7 @@ public sealed class TmdbTokenBuildTests
 		Assert.DoesNotContain(Fake, output);
 	}
 
-	[Fact]
+	[WindowsFact(NeedsWindows.PowerShell)]
 	public void ThePublishsGeneratedCopies_AreDeleted()
 	{
 		var dir = Directory.CreateTempSubdirectory("nixie-tmdb-copies-");

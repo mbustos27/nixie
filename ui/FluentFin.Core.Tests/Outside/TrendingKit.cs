@@ -151,7 +151,7 @@ internal sealed class TrendingRig : IDisposable
 		Recorder = new OutsideRequestRecorder(Fake);
 		Hub = new OutsideHub(new HttpClient(Recorder), routing ?? OutsideRouting.Real, "1.7.0", new OutsideCache(Path.Combine(Folder, "Outside"), Clock.Func), Store, Clock.Func);
 		Hub.Noted += note => Notes.Add(note);
-		Token = new TmdbToken(Store);
+		Token = TestTokens.For(Store);
 		if (token is not null)
 		{
 			Assert.Null(Token.Save(token));

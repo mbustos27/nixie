@@ -184,7 +184,7 @@ public sealed class ExtrasSettingsTests
 		public byte[] GetEntropyBytes() => [1, 2, 3, 4];
 	}
 
-	[Fact]
+	[WindowsFact(NeedsWindows.Dpapi)]
 	public void EverySwitchIsOffByDefault_AndTheMdbListKeyIsKeptEncrypted_AndNeverShownAgain()
 	{
 		var store = new Store();

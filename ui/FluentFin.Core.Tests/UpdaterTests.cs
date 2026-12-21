@@ -821,7 +821,7 @@ public sealed class UpdaterTests : IDisposable
 
 		Assert.False(info.UseShellExecute);
 		Assert.Equal(
-			[UpdateHandoff.Switch, "--msi", @"C:\d\Updates\Nixie-1.5.1-win-x64.msi", "--log", @"C:\d\Updates\install.log", "--result", @"C:\d\Updates\install-result.txt",
+			[UpdateHandoff.Switch, "--msi", @"C:\d\Updates\Nixie-1.5.1-win-x64.msi", "--log", Path.Combine(@"C:\d\Updates", "install.log"), "--result", Path.Combine(@"C:\d\Updates", "install-result.txt"),
 			 "--wait-pid", "4242", "--wait-started", started.ToString(System.Globalization.CultureInfo.InvariantCulture), "--reopen", "--app", @"C:\P\Nixie\app\Nixie.exe", "--", "--data-dir", @"D:\my data"],
 			info.ArgumentList);
 		var quiet = UpdateHandoff.HelperStart("h.exe", "x.msi", @"C:\u", 1, started, @"C:\a.exe", [], reopen: false, quiet: true);
@@ -1436,7 +1436,7 @@ public sealed class UpdaterTests : IDisposable
 		Assert.Contains(UpdateSource.RepositoryUrl + "/issues", File.ReadAllText(Path.Combine(tools, "README.txt")));
 		Assert.Contains("(" + UpdateSource.RepositoryUrl + "/tree/v{args.version})", File.ReadAllText(Path.Combine(tools, "sources.py")));
 		Assert.Contains($"[Net.HttpWebRequest]::Create('{UpdateSource.LatestReleaseApi}')", File.ReadAllText(Path.Combine(tools, "live-release-check.ps1")));
-		foreach (var file in new[] { "build-release.ps1", "README.txt", "sources.py", "live-release-check.ps1", @"installer\Nixie.wxs", @"installer\Nixie.en-us.wxl" })
+		foreach (var file in new[] { "build-release.ps1", "README.txt", "sources.py", "live-release-check.ps1", Path.Combine("installer", "Nixie.wxs"), Path.Combine("installer", "Nixie.en-us.wxl") })
 		{
 			var text = File.ReadAllText(Path.Combine(tools, file));
 			Assert.False(text.Contains("github.com/" + UpdateSource.OldRepository, StringComparison.OrdinalIgnoreCase)

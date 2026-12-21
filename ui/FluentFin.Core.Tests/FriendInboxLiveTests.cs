@@ -34,7 +34,7 @@ public sealed class FriendInboxLiveTests
 		return (await _got.Reader.ReadAsync(bound.Token)).Pack!.Titles[0].Name;
 	}
 
-	private static async Task Until(Func<bool> what)
+	internal static async Task Until(Func<bool> what)
 	{
 		for (var i = 0; i < 1000 && !what(); i++)
 		{
@@ -216,47 +216,6 @@ public sealed class FriendInboxLiveTests
 		Assert.False(poller.Take(new InboxPackRow(3, SealedPack.SealWatch(old, _alice, _bob.Me, Now)!), got.Add));
 		Assert.Null(SealedPack.SealWatch("https://example.com", _alice, _bob.Me));
 		Assert.Equal(2, got.Count);
-	}
-
-	/// <summary>
-	/// The real socket and client against the real Worker in Cloudflare's runtime on this PC. Opt-in: <c>npm run relay</c> in
-	/// tools/friend-inbox, then <c>NIXIE_INBOX_RELAY=http://127.0.0.1:8787</c>. Loopback only.
-	/// </summary>
-	[InboxRelayFact]
-	[Trait("Category", "LiveInbox")]
-	public async Task The_real_socket_gets_a_push_from_the_real_worker()
-	{
-		var relay = new Uri(Environment.GetEnvironmentVariable(InboxRelayFactAttribute.Variable)!);
-		Assert.True(relay.IsLoopback);
-		using var http = InboxClient.NewHttp();
-		static DateTimeOffset Clock() => DateTimeOffset.UtcNow;
-		var poller = new InboxPoller(new InboxClient(http, relay, _bob, Clock), _bob, () => [_alice.Me], new InboxSchedule());
-		await using var live = new InboxLive(poller, new InboxSocket(relay, _bob, Clock), i => _got.Writer.TryWrite(i));
-		var alice = new InboxClient(http, relay, _alice, Clock);
-		Assert.True((await alice.PutAsync(_bob.Me, Sealed("Waiting", Clock()))).IsOk);
-		live.Start();
-		Assert.Equal("Waiting", await NextFilm());
-		await Until(() => live.State == InboxLiveState.Live);
-		await Task.Delay(300); // the start's own read is over: what comes now is pushed
-
-		var watch = System.Diagnostics.Stopwatch.StartNew();
-		Assert.True((await alice.PutAsync(_bob.Me, Sealed("Pushed", Clock()))).IsOk);
-		Assert.Equal("Pushed", await NextFilm());
-		Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2), $"{watch.ElapsedMilliseconds} ms"); // a poll is 30 s away
-
-		var bob = new InboxClient(http, relay, _bob, Clock);
-		var left = -1;
-		for (var i = 0; i < 100 && left != 0; i++)
-		{
-			await Task.Delay(20);
-			left = (await bob.ListAsync(0)).Value!.Count;
-		}
-
-		Assert.Equal(0, left); // read, so gone from the relay
-
-		// a clock ten minutes off is refused as that, not as offline
-		var late = await new InboxSocket(relay, _bob, () => Clock() - TimeSpan.FromMinutes(10)).OpenAsync(0, default);
-		Assert.Equal(InboxFailure.Refused, late.Failure);
 	}
 
 	// ---- stand-ins
@@ -462,6 +421,67 @@ public sealed class FriendInboxLiveTests
 				return ValueTask.CompletedTask;
 			}
 		}
+	}
+}
+
+/// <summary>
+/// Nixie 1.21 (friend inbox), live: beside <see cref="FriendInboxLiveTests"/>'s stand-ins, in a class of its own so the release build
+/// leaves out this test alone.
+/// </summary>
+[Trait("Category", "LiveTrending")] // the release build leaves this category out: it needs a local relay
+public sealed class FriendInboxRelayTests
+{
+	private readonly InboxIdentity _alice = InboxIdentity.Create("Alice");
+	private readonly InboxIdentity _bob = InboxIdentity.Create("Bob");
+	private readonly Channel<InboxArrival> _got = Channel.CreateUnbounded<InboxArrival>();
+
+	private string Sealed(string film, DateTimeOffset at) =>
+		SealedPack.Seal(SuggestionPack.Create([new PackTitle(PackTitle.Movie, film, 2001, Tmdb: "7")], null, at), _alice, _bob.Me, at)!;
+
+	private async Task<string> NextFilm()
+	{
+		using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+		return (await _got.Reader.ReadAsync(bound.Token)).Pack!.Titles[0].Name;
+	}
+
+	/// <summary>
+	/// The real socket and client against the real Worker in Cloudflare's runtime on this PC. Opt-in: <c>npm run relay</c> in
+	/// tools/friend-inbox, then <c>NIXIE_INBOX_RELAY=http://127.0.0.1:8787</c>. Loopback only.
+	/// </summary>
+	[InboxRelayFact]
+	public async Task The_real_socket_gets_a_push_from_the_real_worker()
+	{
+		var relay = new Uri(Environment.GetEnvironmentVariable(InboxRelayFactAttribute.Variable)!);
+		Assert.True(relay.IsLoopback);
+		using var http = InboxClient.NewHttp();
+		static DateTimeOffset Clock() => DateTimeOffset.UtcNow;
+		var poller = new InboxPoller(new InboxClient(http, relay, _bob, Clock), _bob, () => [_alice.Me], new InboxSchedule());
+		await using var live = new InboxLive(poller, new InboxSocket(relay, _bob, Clock), i => _got.Writer.TryWrite(i));
+		var alice = new InboxClient(http, relay, _alice, Clock);
+		Assert.True((await alice.PutAsync(_bob.Me, Sealed("Waiting", Clock()))).IsOk);
+		live.Start();
+		Assert.Equal("Waiting", await NextFilm());
+		await FriendInboxLiveTests.Until(() => live.State == InboxLiveState.Live);
+		await Task.Delay(300); // the start's own read is over: what comes now is pushed
+
+		var watch = System.Diagnostics.Stopwatch.StartNew();
+		Assert.True((await alice.PutAsync(_bob.Me, Sealed("Pushed", Clock()))).IsOk);
+		Assert.Equal("Pushed", await NextFilm());
+		Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2), $"{watch.ElapsedMilliseconds} ms"); // a poll is 30 s away
+
+		var bob = new InboxClient(http, relay, _bob, Clock);
+		var left = -1;
+		for (var i = 0; i < 100 && left != 0; i++)
+		{
+			await Task.Delay(20);
+			left = (await bob.ListAsync(0)).Value!.Count;
+		}
+
+		Assert.Equal(0, left); // read, so gone from the relay
+
+		// a clock ten minutes off is refused as that, not as offline
+		var late = await new InboxSocket(relay, _bob, () => Clock() - TimeSpan.FromMinutes(10)).OpenAsync(0, default);
+		Assert.Equal(InboxFailure.Refused, late.Failure);
 	}
 }
 

@@ -111,7 +111,8 @@ public sealed class FranchiseFloor181Tests : IDisposable
 		await vm.OnNavigatedTo(new CollectionsPlace(CollectionsSection.MadeByNixie, SmartCollectionKind.Franchise, SeeAll: true));
 		await vm.Reading;
 
-		var census = log.Entries.Select(x => x.Message).Single(x => x.StartsWith("Made by Nixie census:", StringComparison.Ordinal));
+		// this library's: a page an earlier test left may still be building, and says its own in the same (static) log
+		var census = log.Entries.Select(x => x.Message).Single(x => x.StartsWith($"Made by Nixie census: {all.Count} entries", StringComparison.Ordinal));
 		var franchise = System.Text.RegularExpressions.Regex.Match(census, @"Franchise (\d+)/(\d+)/(\d+)");
 		Assert.True(franchise.Success, census);
 		Assert.Equal(4, int.Parse(franchise.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture)); // four of two films or more

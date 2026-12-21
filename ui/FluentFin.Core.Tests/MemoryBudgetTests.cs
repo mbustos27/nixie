@@ -111,7 +111,7 @@ public sealed class MemoryBudgetTests : IDisposable
 		Assert.Equal(150, MemoryBudget.CacheMb("bogus"));
 	}
 
-	[Fact]
+	[WindowsFact(NeedsWindows.Kernel32)]
 	public void TheProcessReaders_GiveNumbersForThisProcess()
 	{
 		Assert.InRange(ProcessMemory.PrivateWorkingSetBytes(), 1L << 20, 64 * GB);

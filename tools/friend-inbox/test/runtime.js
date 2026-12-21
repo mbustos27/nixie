@@ -1,5 +1,5 @@
 // The Worker in Cloudflare's own runtime (workerd, through Miniflare), on this PC only: loopback, no account, nothing deployed.
-// `node test/runtime.js` serves it until stopped, for the opt-in Core test (FriendInboxLiveTests).
+// `node test/runtime.js` serves it until stopped, for the opt-in Core test (FriendInboxRelayTests).
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
