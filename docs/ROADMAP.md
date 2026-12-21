@@ -1,5 +1,7 @@
 # Nixie roadmap
 
+Updated 2026-12-21, 2:23 PM PT: **The relay is ready to go online; it needs one more token permission.** Its last blocking finding is fixed (2:14 PM). The first real run was refused by Cloudflare and created nothing: the token has Cloudflare Pages only. The owner adds **Workers Scripts: Edit** ([steps](../tools/friend-inbox/README.md)). After a deploy the workflow now checks the live relay with throwaway keys, and a dry run now notices a missing Workers permission.
+
 Updated 2026-12-21, 2:14 PM PT: **Seven more findings of the security review fixed, the last Medium too** ([SECURITY-REVIEW.md](SECURITY-REVIEW.md); cloud tests only, no Windows build or run, nothing deployed).
 
 - **Flood limits on the relay:** in one inbox, 40 packs a day from one sender and 60 from one address; 300 requests a minute from one address. A copied request is refused, friend sync's too. The relay no longer waits for a fix, but nothing uses it yet.
