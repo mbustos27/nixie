@@ -39,6 +39,7 @@ public sealed record SuggestionPack(
 	public const int CurrentVersion = 1;
 	public const int MaxTitles = 50;
 	public const int MaxNote = 140;
+	public const int MaxTitleName = 200;
 	public const int MaxText = 48 * 1024;
 
 	internal static readonly JsonSerializerOptions Options = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
@@ -51,6 +52,9 @@ public sealed record SuggestionPack(
 		var clean = Friend.Cut(Friend.Strip(note), MaxNote);
 		return clean.Length == 0 ? null : clean;
 	}
+
+	/// <summary>1.20.1: a title's name as it can be shown. It had a friend's name's limit (32), so a long title came out cut in two.</summary>
+	internal static string CleanTitle(string? name) => Friend.Cut(Friend.Strip(name), MaxTitleName);
 
 	/// <summary>An id as the sites make them: letters and digits, at most 20; anything else is no id.</summary>
 	internal static string? CleanId(string? id) => id is { Length: > 0 and <= 20 } && id.All(char.IsAsciiLetterOrDigit) ? id : null;
@@ -128,7 +132,7 @@ public sealed record SuggestionPack(
 	{
 		// a title is a movie or a show (anything else would match both of a library's tables), with ids that are ids, and a name that can be shown
 		var titles = pack.Titles.Where(t => t is { Kind: PackTitle.Movie or PackTitle.Show } && !string.IsNullOrWhiteSpace(t.Name)).Take(MaxTitles * 2)
-			.Select(t => t with { Name = Friend.CleanName(t.Name), Tmdb = CleanId(t.Tmdb), Imdb = CleanId(t.Imdb), Tvdb = CleanId(t.Tvdb), Year = t.Year is >= 1850 and <= 2200 ? t.Year : null })
+			.Select(t => t with { Name = CleanTitle(t.Name), Tmdb = CleanId(t.Tmdb), Imdb = CleanId(t.Imdb), Tvdb = CleanId(t.Tvdb), Year = t.Year is >= 1850 and <= 2200 ? t.Year : null })
 			.Where(t => t.HasId && t.Name.Length > 0).Take(MaxTitles).ToList();
 		return pack with { Note = CleanNote(pack.Note), Titles = titles };
 	}

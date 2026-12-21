@@ -178,7 +178,7 @@ public sealed partial class MpvPlayerControls : UserControl
 			SettleBarsLater(); // 1.7.4 integration (the review's m1): the Next prompt has the bars' fade, and takes clicks
 		}
 
-		if (e.PropertyName is nameof(MpvControlsViewModel.Title) or nameof(MpvControlsViewModel.ControlsVisible) && !string.Equals(_chaptersFor, Controls?.ItemId, StringComparison.OrdinalIgnoreCase))
+		if (e.PropertyName is nameof(MpvControlsViewModel.Title) or nameof(MpvControlsViewModel.ItemId) or nameof(MpvControlsViewModel.ControlsVisible) && !string.Equals(_chaptersFor, Controls?.ItemId, StringComparison.OrdinalIgnoreCase))
 		{
 			// another item (its title came): its chapters
 			RefreshChapters();

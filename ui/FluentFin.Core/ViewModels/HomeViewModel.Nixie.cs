@@ -787,11 +787,11 @@ public partial class HomeViewModel
 		var shown = SiloShown();
 		var bare = SmartCollectionServices.Index?.Current is { } now ? now.Entries.Where(x => x.PrimaryTag is null).Select(x => x.Id).ToHashSet() : [];
 		Func<Guid, bool> poster = id => !bare.Contains(id);
-		var plan = new List<(NixieHomeRowViewModel Row, List<Guid> Ids)>();
+		var plan = new List<(NixieHomeRowViewModel Row, SmartCollection Of, List<Guid> Ids)>();
 		foreach (var row in NixieRows.ToList())
 		{
 			var ids = shown.Take(row.Collection.ItemIds, NixieRowLength, row.Collection.HasOwnOrder, hasPoster: poster);
-			plan.Add((row, ids));
+			plan.Add((row, row.Collection, ids));
 		}
 
 		var have = NixieRows.SelectMany(x => x.Items).Select(x => x.Dto).Where(x => x.Id is not null).GroupBy(x => x.Id!.Value).ToDictionary(x => x.Key, x => x.First());
@@ -811,8 +811,13 @@ public partial class HomeViewModel
 			}
 		}
 
-		foreach (var (row, ids) in plan)
+		foreach (var (row, of, ids) in plan)
 		{
+			if (!ReferenceEquals(row.Collection, of))
+			{
+				continue; // 1.20.1: a newer lineup gave the row another collection while the titles were read: these are not its cards
+			}
+
 			if (ids.Any(x => !have.ContainsKey(x)))
 			{
 				continue; // a title that could not be read now: the row stays as it is (nothing is cut for a read that failed)

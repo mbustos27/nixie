@@ -465,6 +465,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 					await ProcessNextUpItemChanged(item, guid);
 					ProcessRecentItemChanged(item, guid);
 					ProcessNixieItemChanged(item, guid); // 1.14 (the review of D1, Major 2)
+					ProcessSocialItemChanged(item, guid); // 1.20.1
 				}
 			})
 			.DisposeWith(_disposable);

@@ -112,19 +112,21 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 
 	public bool CanTakeAnswer => AwaitingAnswer && !string.IsNullOrWhiteSpace(AnswerText);
 
-	private void OnChanged()
+	private void OnChanged() => OnScreen(Refresh);
+
+	private void OnScreen(Action change)
 	{
 		if (Post is { } post)
 		{
-			post(Refresh);
+			post(change);
 		}
 		else if (_screen is not null && SynchronizationContext.Current != _screen)
 		{
-			_screen.Post(_ => Refresh(), null);
+			_screen.Post(_ => change(), null);
 		}
 		else
 		{
-			Refresh();
+			change();
 		}
 	}
 
@@ -224,15 +226,15 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 			false => "The router didn't open the port. Open it on the router yourself, or use a VPN with your friend.",
 			null => "",
 		};
-		if (!_session.IsActive)
+		if (!_session.IsActive || _session.FriendIsIn)
 		{
-			opening.CloseInBackground(); // the party ended while the router was being asked: do not leave the port open
+			opening.CloseInBackground(); // the party ended, or the one friend came in, while the router was being asked: do not leave the port open
 			return;
 		}
 
 		if (text.Length > 0)
 		{
-			Notice = text;
+			OnScreen(() => Notice = text); // 1.20.1: the router's answer comes on a pool thread
 		}
 	}
 

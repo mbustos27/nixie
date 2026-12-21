@@ -34,6 +34,7 @@ public partial class JellyfinClient(ILogger<JellyfinClient> logger,
 		SessionInfo.ServerId = authResult.ServerId;
 		SessionInfo.AccessToken = authResult.AccessToken;
 		SessionInfo.SessionId = authResult.SessionInfo?.Id ?? "";
+		SessionInfo.GroupId = null; // 1.20.1: a SyncPlay group is the last sign-in's: its "group left" never comes over this one's socket
 
 		UserId = authResult.User.Id.Value;
 		BaseUrl = baseUrl;

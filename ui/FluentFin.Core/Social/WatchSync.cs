@@ -30,16 +30,37 @@ public sealed class ClockOffset
 			return;
 		}
 
-		_samples.Enqueue(sample);
-		while (_samples.Count > Keep)
+		lock (_samples) // 1.20.1: added on the socket's thread, read on the timer's
 		{
-			_samples.Dequeue();
+			_samples.Enqueue(sample);
+			while (_samples.Count > Keep)
+			{
+				_samples.Dequeue();
+			}
 		}
 	}
 
-	public bool HasOffset => _samples.Count > 0;
+	public bool HasOffset
+	{
+		get
+		{
+			lock (_samples)
+			{
+				return _samples.Count > 0;
+			}
+		}
+	}
 
-	public TimeSpan Offset => _samples.Count == 0 ? TimeSpan.Zero : _samples.MinBy(s => s.RoundTrip).Offset;
+	public TimeSpan Offset
+	{
+		get
+		{
+			lock (_samples)
+			{
+				return _samples.Count == 0 ? TimeSpan.Zero : _samples.MinBy(s => s.RoundTrip).Offset;
+			}
+		}
+	}
 
 	/// <summary>Their time as we read it now.</summary>
 	public TimeSpan ToRemote(TimeSpan local) => local + Offset;
@@ -69,7 +90,7 @@ public sealed class WatchSync
 
 	private TimeSpan? _holdUntil;
 	private bool _paused;
-	private double _speed = 1.0;
+	private double _speed = 1.0; // what the player was last told: a jump or a pause tells it no speed, so neither changes this (1.20.1)
 
 	/// <summary>Where the host is now (their position plus the time since, at their speed), in the host's clock.</summary>
 	public static TimeSpan HostPositionAt(HostState host, TimeSpan hostNow) =>
@@ -94,7 +115,6 @@ public sealed class WatchSync
 			_paused = host.Paused;
 			if (host.Paused != localPaused)
 			{
-				_speed = 1.0;
 				return host.Paused ? new SyncAction(SyncKind.Pause, 1.0, host.Position) : new SyncAction(SyncKind.Resume, 1.0, HostPositionAt(host, clock.ToRemote(localNow)));
 			}
 		}
@@ -135,7 +155,6 @@ public sealed class WatchSync
 	private SyncAction Jump(TimeSpan to, TimeSpan localNow)
 	{
 		_holdUntil = localNow + HoldOff;
-		_speed = 1.0;
 		return new SyncAction(SyncKind.Seek, 1.0, to);
 	}
 

@@ -276,6 +276,27 @@ public sealed class PunchSessionTests
 	}
 
 	[Fact]
+	public async Task AnAnswerTakenJustBeforeTheInviteRunsOut_KeepsItsTries()
+	{
+		// 1.20.1: at 10:00 the party ended with "The invite ran out", with the punch for a good answer running
+		var w = new World(NatMode.Symmetric, NatMode.Symmetric);
+		var clock = new FakeClock(DateTimeOffset.UtcNow);
+		w.HostPunch.Time = clock;
+		var host = new WatchTogetherSession(clock, timer: false) { Punch = w.HostPunch };
+		Assert.Null(await host.HostPunchAsync("Sam"));
+		Assert.Null(await w.Guest.JoinAsync(host.InviteCode!, "Alex"));
+		clock.Advance(TimeSpan.FromMinutes(9.9));
+		Assert.Null(host.TakeAnswer(w.Guest.AnswerCode));
+
+		clock.Advance(TimeSpan.FromSeconds(10));
+		host.Tick();
+
+		Assert.True(host.IsActive);
+		host.Leave(null);
+		w.Guest.Leave(null);
+	}
+
+	[Fact]
 	public async Task TwoSymmetricNats_EndWithTheFailureLine_OnBothSides_AndEveryPortIsReleased()
 	{
 		var w = new World(NatMode.Symmetric, NatMode.Symmetric, new PunchTiming

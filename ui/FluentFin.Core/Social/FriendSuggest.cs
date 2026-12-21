@@ -27,7 +27,7 @@ public static class FriendSuggest
 			return null;
 		}
 
-		var title = new PackTitle(kind, Friend.CleanName(dto.Name) is { Length: > 0 } name ? name : dto.Name!, dto.ProductionYear,
+		var title = new PackTitle(kind, SuggestionPack.CleanTitle(dto.Name) is { Length: > 0 } name ? name : dto.Name!, dto.ProductionYear,
 			Id(dto, "Tmdb"), Id(dto, "Imdb"), Id(dto, "Tvdb"));
 		return title.HasId ? title : null;
 	}
