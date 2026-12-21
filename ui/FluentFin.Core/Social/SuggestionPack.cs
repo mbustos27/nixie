@@ -41,7 +41,7 @@ public sealed record SuggestionPack(
 	public const int MaxNote = 140;
 	public const int MaxText = 48 * 1024;
 
-	private static readonly JsonSerializerOptions Options = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
+	internal static readonly JsonSerializerOptions Options = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
 
 	public static SuggestionPack Create(IEnumerable<PackTitle> titles, string? note, DateTimeOffset now) =>
 		new(CurrentVersion, Guid.NewGuid().ToString("N"), now, CleanNote(note), [.. titles.Where(t => t.HasId && t.Name.Length > 0).Take(MaxTitles)]);
@@ -120,11 +120,17 @@ public sealed record SuggestionPack(
 			return PackReadResult.Bad($"That suggestion isn't really from {friend.Name}.");
 		}
 
+		return PackReadResult.Good(friend, Cleaned(pack));
+	}
+
+	/// <summary>Nixie 1.21 (friend inbox): the checks every read pack gets (a pasted one and one from the inbox): titles that are movies or shows with real ids, names that can be shown, a clean note.</summary>
+	internal static SuggestionPack Cleaned(SuggestionPack pack)
+	{
 		// a title is a movie or a show (anything else would match both of a library's tables), with ids that are ids, and a name that can be shown
 		var titles = pack.Titles.Where(t => t is { Kind: PackTitle.Movie or PackTitle.Show } && !string.IsNullOrWhiteSpace(t.Name)).Take(MaxTitles * 2)
 			.Select(t => t with { Name = Friend.CleanName(t.Name), Tmdb = CleanId(t.Tmdb), Imdb = CleanId(t.Imdb), Tvdb = CleanId(t.Tvdb), Year = t.Year is >= 1850 and <= 2200 ? t.Year : null })
 			.Where(t => t.HasId && t.Name.Length > 0).Take(MaxTitles).ToList();
-		return PackReadResult.Good(friend, pack with { Note = CleanNote(pack.Note), Titles = titles });
+		return pack with { Note = CleanNote(pack.Note), Titles = titles };
 	}
 }
 

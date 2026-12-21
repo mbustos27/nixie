@@ -50,3 +50,6 @@ Push notifications, accounts, read receipts, anything on the server that names a
 
 ## Tests when built
 Worker: seal and open round trip, forged sender dropped, oversize and rate-limit refusals, expiry sweep. Nixie: link parse, "Add Sam?" flow, poll backoff (design rule 5), off by default.
+
+## Client core (built 2026-12-21, cloud tests only)
+`ui/FluentFin.Core/Social/Inbox/`: `InboxIdentity` and `InboxAddress` (`NXI1-` code, one Ed25519 key; the box is the SHA-256 of it), `SealedPack` (`NXS1.` text: sender key, one-use X25519 key, nonce, tag, Brotli ciphertext, sender signature over all of it plus the recipient's key), `InboxRequests` and `FriendLink` (signing as the Worker checks it; `nixie://friend?code=` and `/f#code`), `InboxClient` (put, list, delete), `InboxSchedule` and `InboxPoller` (30 minutes, backoff to 6 hours, one batched poll). Still to do: Settings switch, "Add Sam?", the installer's link handler, the Home row, key storage, PRIVACY.md.
