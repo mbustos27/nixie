@@ -80,13 +80,13 @@ export class Box {
     this.close(ws, CLOSE_BAD_FRAME, 'frame');
   }
 
-  // Sweeps what is past its time, and sleeps until the next thing that will be.
-  async alarm(now) {
+  // Sweeps what is past its time, and sleeps until the next thing that will be (`also`: when friends/slots.js wants to look again).
+  async alarm(now, also = Infinity) {
     this.sql.exec('DELETE FROM pack WHERE created <= ?', now - MAX_AGE_MS);
     this.sql.exec('DELETE FROM rate WHERE hour < ?', Math.floor(now / HOUR));
     const oldest = this.sql.exec('SELECT MIN(created) AS at FROM pack').one().at;
     const counting = this.sql.exec('SELECT COUNT(*) AS n FROM rate').one().n > 0;
-    const next = Math.min(oldest === null ? Infinity : oldest + MAX_AGE_MS, counting ? now + HOUR : Infinity);
+    const next = Math.min(oldest === null ? Infinity : oldest + MAX_AGE_MS, counting ? now + HOUR : Infinity, also);
     if (next !== Infinity) await this.ctx.storage.setAlarm(next);
   }
 

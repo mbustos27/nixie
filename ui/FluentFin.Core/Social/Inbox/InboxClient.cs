@@ -28,6 +28,9 @@ public enum InboxFailure
 	/// <summary>401: the PC's clock is off by more than the relay allows, or the key was refused.</summary>
 	Refused,
 
+	/// <summary>403: the box's owner hasn't let this key write there (friend sync), or the box is someone else's.</summary>
+	NotLetIn,
+
 	/// <summary>Anything else (a pack it won't take, an answer Nixie can't read).</summary>
 	Failed,
 }
@@ -89,12 +92,13 @@ public sealed class InboxClient(HttpClient http, Uri relay, InboxIdentity me, Fu
 	internal static InboxFailure FailureOf(HttpStatusCode status) => status switch
 	{
 		HttpStatusCode.TooManyRequests => InboxFailure.Busy,
-		HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => InboxFailure.Refused,
+		HttpStatusCode.Unauthorized => InboxFailure.Refused,
+		HttpStatusCode.Forbidden => InboxFailure.NotLetIn,
 		>= HttpStatusCode.InternalServerError => InboxFailure.Offline, // the queue is kept: only a 4xx says a pack is bad
 		_ => InboxFailure.Failed,
 	};
 
-	private HttpRequestMessage Make(HttpMethod method, string pathAndQuery, byte[]? body = null)
+	internal HttpRequestMessage Make(HttpMethod method, string pathAndQuery, byte[]? body = null)
 	{
 		var request = new HttpRequestMessage(method, new Uri(_relay, pathAndQuery));
 		if (body is not null)
@@ -111,7 +115,7 @@ public sealed class InboxClient(HttpClient http, Uri relay, InboxIdentity me, Fu
 		return request;
 	}
 
-	private async Task<InboxCall<T>> SendAsync<T>(HttpRequestMessage request, Func<byte[], T> read, CancellationToken ct)
+	internal async Task<InboxCall<T>> SendAsync<T>(HttpRequestMessage request, Func<byte[], T> read, CancellationToken ct)
 	{
 		var started = Environment.TickCount64;
 		var asked = request.RequestUri;

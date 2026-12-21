@@ -907,6 +907,7 @@ public sealed class CollectionsPageTests : IDisposable
 		CollectionSettings.Set(settings, CollectionSettingKeys.KindsOff, SmartCollectionKind.Franchise, on: false);
 		Assert.DoesNotContain(presets.PresetsFor(movies, _films), p => p.Kind == SmartCollectionKind.Franchise); // at once
 		await presets.Making;
+		await index.Settled; // the first read's later steps change the index too, and the strip with it
 
 		var changed = 0;
 		presets.Changed += (_, _) => Interlocked.Increment(ref changed);

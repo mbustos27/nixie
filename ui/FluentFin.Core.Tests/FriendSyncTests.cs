@@ -1,0 +1,569 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using FluentFin.Core.Social;
+using FluentFin.Core.Social.Inbox;
+using FluentFin.Core.Social.Sync;
+
+namespace FluentFin.Core.Tests;
+
+/// <summary>Nixie 1.21 (friend sync, docs/FRIEND-INBOX.md): sealed values, shared lists that merge, and whole devices talking through a stand-in relay.</summary>
+public sealed class FriendSyncTests
+{
+	private static readonly DateTimeOffset Start = new(2026, 12, 21, 20, 0, 0, TimeSpan.Zero);
+
+	private static PackTitle Film(int n, string? name = null) => new(PackTitle.Movie, name ?? $"Film {n}", 2000, Tmdb: (1000 + n).ToString());
+
+	private static WatchedTitle Episode(int show, int season, int episode) => new(new PackTitle(PackTitle.Show, $"Show {show}", 2010, Tvdb: (500 + show).ToString()), season, episode);
+
+	private static WatchEntry Left(WatchedTitle what, int seconds, DateTimeOffset at, bool finished = false) => new(what, seconds, 3600, finished, at.ToUnixTimeMilliseconds());
+
+	// ---- the sealed value
+	[Fact]
+	public void A_value_opens_for_its_reader_only_and_says_little_by_its_size()
+	{
+		var (sam, alex, eve) = (InboxIdentity.Create("Sam"), InboxIdentity.Create("Alex"), InboxIdentity.Create("Eve"));
+		SyncValue Value(string film) => SyncValue.Of(ValueKind.Presence, "", 5, new Presence(PresenceState.Playing, new WatchedTitle(Film(1, film)), 90));
+
+		var text = Value("Up").Seal(sam, alex.Me)!;
+		var (from, value) = SyncValue.Open(text, alex, [eve.Me, sam.Me])!.Value;
+		Assert.Equal("Sam", from.Name);
+		Assert.Equal(new Presence(PresenceState.Playing, new WatchedTitle(Film(1, "Up")), 90), value.Read<Presence>());
+		Assert.Equal(text.Length, Value("A considerably longer title").Seal(sam, alex.Me)!.Length);
+
+		Assert.Null(SyncValue.Open(text, eve, [sam.Me])); // not for Eve
+		Assert.Null(SyncValue.Open(text, alex, [eve.Me])); // Sam isn't added
+		Assert.Null(SyncValue.Open(text[..^6] + "AAAAAA", alex, [sam.Me]));
+	}
+
+	[Fact]
+	public void A_pack_is_never_read_as_a_value_nor_a_value_as_a_pack()
+	{
+		var (sam, alex) = (InboxIdentity.Create("Sam"), InboxIdentity.Create("Alex"));
+		var pack = SealedPack.Seal(SuggestionPack.Create([Film(1)], null, Start), sam, alex.Me)!;
+		var value = SyncValue.Of(ValueKind.Watch, "", 1, WatchHistory.Empty).Seal(sam, alex.Me)!;
+		Assert.Null(SyncValue.Open("NXT1." + pack[5..], alex, [sam.Me]));
+		Assert.False(SealedPack.Open("NXS1." + value[5..], alex, [sam.Me]).IsOk);
+	}
+
+	[Fact]
+	public void What_a_friend_sends_is_cleaned_before_it_is_shown()
+	{
+		var bad = new WatchHistory([
+			Left(new WatchedTitle(Film(1, "Good\u202Ename")), 10, Start),
+			Left(new WatchedTitle(Film(2) with { Tmdb = "../../x" }), 10, Start),
+			Left(new WatchedTitle(Film(3)), -5, Start),
+			Left(new WatchedTitle(Film(4), 1, 2), 10, Start.AddMinutes(1)),
+			null!,
+		]);
+		var clean = WatchHistory.Clean(bad).Entries;
+		Assert.Equal(["Film 4", "Goodname"], clean.Select(e => e.What.Title.Name));
+		Assert.Null(clean[0].What.Season); // a film has no episode
+		Assert.Empty(WatchHistory.Clean(new WatchHistory(null!)).Entries);
+		Assert.Equal(PresenceState.Online, Presence.Clean(new Presence(PresenceState.Playing))!.State); // playing nothing that can be shown
+		Assert.Null(Presence.Clean(new Presence((PresenceState)99)));
+	}
+
+	// ---- resume
+	[Fact]
+	public void Resume_offers_the_newest_place_from_another_device_and_only_when_it_helps()
+	{
+		var what = Episode(1, 2, 3);
+		ResumeOffer? For(int here, DateTimeOffset? hereAt, params WatchEntry[] laptop) =>
+			ResumeOffer.For(what, TimeSpan.FromSeconds(here), hereAt, [("Laptop", new WatchHistory(laptop)), ("Desk", new WatchHistory([Left(what, 100, Start.AddDays(-1))]))]);
+
+		var offer = For(0, null, Left(what, 2590, Start))!;
+		Assert.Equal(("Laptop", 2590), (offer.Device, offer.Entry.Position));
+		Assert.Null(For(0, Start.AddMinutes(1), Left(what, 2590, Start))); // this PC knows something newer
+		Assert.Null(For(2575, null, Left(what, 2590, Start))); // as good as there
+		Assert.Null(For(0, null, Left(what, 3590, Start, finished: true))); // finished there: not the day-old place on Desk either
+		Assert.Equal("Desk", For(0, null, Left(Episode(1, 2, 4), 2590, Start))!.Device); // another episode
+	}
+
+	[Fact]
+	public void The_same_title_matches_by_any_shared_id_but_never_a_film_with_a_show()
+	{
+		var a = Film(1) with { Imdb = "tt1" };
+		Assert.True(WatchedTitle.SameIds(a, new PackTitle(PackTitle.Movie, "x", Tmdb: "9", Imdb: "TT1")));
+		Assert.False(WatchedTitle.SameIds(a, a with { Kind = PackTitle.Show }));
+		Assert.False(WatchedTitle.SameIds(new PackTitle(PackTitle.Movie, "x"), new PackTitle(PackTitle.Movie, "x")));
+	}
+
+	// ---- shared lists
+	[Fact]
+	public void Two_copies_edited_apart_end_up_the_same_in_either_order()
+	{
+		var sam = SharedList.Create("Movie night", "sam", ["alex"], Start);
+		sam.Add(Film(1), Start);
+		sam.Add(Film(2), Start);
+		var alex = SharedList.Join(sam.Id, "alex", "sam", sam.Copy(), Start);
+		sam.Remove(Film(1), Start.AddMinutes(1));
+		sam.Add(Film(3), Start.AddMinutes(2));
+		alex.Add(Film(4), Start.AddMinutes(1));
+		alex.Remove(Film(2), Start.AddMinutes(3));
+		alex.Rename("Date night", Start.AddMinutes(3));
+
+		var (fromSam, fromAlex) = (sam.Copy(), alex.Copy());
+		Assert.True(sam.Merge("alex", fromAlex, Start.AddHours(1)));
+		Assert.True(alex.Merge("sam", fromSam, Start.AddHours(1)));
+		Assert.Equal(["Film 3", "Film 4"], sam.Titles.Select(t => t.Title.Name));
+		Assert.Equal(sam.Titles, alex.Titles);
+		Assert.Equal(("Date night", "Date night"), (sam.Name, alex.Name));
+		Assert.False(sam.Merge("alex", alex.Copy(), Start.AddHours(1))); // nothing new: no more news to send
+	}
+
+	[Fact]
+	public void An_old_copy_never_brings_a_removed_title_back_and_a_slow_clock_still_wins_its_own_edit()
+	{
+		var sam = SharedList.Create("L", "sam", ["alex"], Start);
+		sam.Add(Film(1), Start);
+		var old = sam.Copy();
+		var alex = SharedList.Join(sam.Id, "alex", "sam", old, Start);
+		alex.Remove(Film(1), Start.AddHours(-3)); // Alex's clock is three hours slow
+		sam.Merge("alex", alex.Copy(), Start.AddMinutes(1));
+		Assert.Empty(sam.Titles);
+		sam.Merge("alex", old, Start.AddMinutes(2));
+		Assert.Empty(sam.Titles);
+	}
+
+	[Fact]
+	public void A_change_from_far_in_the_future_is_ignored()
+	{
+		var sam = SharedList.Create("L", "sam", ["alex"], Start);
+		sam.Add(Film(1), Start);
+		sam.Merge("alex", new ListCopy("Mine now", Start.AddYears(5).ToUnixTimeMilliseconds(), [new ListEntry(Film(1), "alex", Start.AddYears(5).ToUnixTimeMilliseconds(), true)], []), Start);
+		Assert.Equal(("L", 1), (sam.Name, sam.Titles.Count));
+	}
+
+	[Fact]
+	public void A_match_needs_everyones_vote_and_nobody_votes_for_someone_else()
+	{
+		var sam = SharedList.Create("L", "sam", ["alex", "kim"], Start);
+		sam.Add(Film(1), Start);
+		sam.Vote(Film(1), true);
+		var yes = new ListCopy("L", 0, [], [new ListVote(Film(1), true)]);
+		sam.Merge("alex", yes, Start);
+		Assert.Empty(sam.Matches);
+		sam.Merge("kim", yes, Start);
+		Assert.Equal("Film 1", Assert.Single(sam.Matches).Title.Name);
+		Assert.Equal(["alex", "kim", "sam"], sam.VotesFor(Film(1)).For.Order());
+		Assert.Single(sam.Copy().Votes); // only Sam's own goes out
+		sam.Vote(Film(1), null);
+		Assert.Empty(sam.Matches);
+	}
+
+	[Fact]
+	public void A_full_list_with_long_names_and_a_full_set_of_marks_fits_a_slot()
+	{
+		var random = new Random(7);
+		string Name() => new([.. Enumerable.Range(0, 80).Select(_ => (char)random.Next('A', 'z'))]);
+		PackTitle Title() => new(PackTitle.Movie, Name(), 1990, random.Next(1, 9999999).ToString(), "tt" + random.Next(1000000, 99999999), random.Next(1, 9999999).ToString());
+		var list = SharedList.Create("L", "0123456789abcdef0123456789abcdef", ["alex"], Start);
+		for (var i = 0; i < SharedList.MaxMarks; i++)
+		{
+			var gone = Title();
+			list.Add(gone, Start);
+			list.Remove(gone, Start);
+		}
+
+		for (var i = 0; i < SharedList.MaxTitles; i++)
+		{
+			var t = Title();
+			Assert.True(list.Add(t, Start));
+			list.Vote(t, true);
+		}
+
+		Assert.False(list.Add(Title(), Start));
+		var text = SyncValue.Of(ValueKind.List, list.Id, 1, list.Copy()).Seal(InboxIdentity.Create("A"), InboxIdentity.Create("B").Me);
+		Assert.NotNull(text);
+	}
+
+	// ---- devices through the relay
+	[Fact]
+	public async Task A_friend_sees_only_what_was_shared_and_an_own_device_sees_all()
+	{
+		var w = new World();
+		var (sam, laptop, alex, kim) = (w.Device("Sam"), w.Device("Laptop"), w.Device("Alex"), w.Device("Kim"));
+		sam.Contacts = [new(laptop.Me, IsMine: true), new(alex.Me, Share: SyncShare.Presence), new(kim.Me)];
+		laptop.Contacts = [new(sam.Me, IsMine: true)];
+		alex.Contacts = kim.Contacts = [new(sam.Me)];
+		await w.Everyone(); // lets each other in
+
+		sam.Sync.Record(Left(new WatchedTitle(Film(1)), 2590, w.Now));
+		sam.Sync.Now(new Presence(PresenceState.Playing, new WatchedTitle(Film(1)), 2590));
+		w.Now += FriendSync.RefusedWait;
+		await w.Everyone();
+		await w.Everyone();
+
+		Assert.Equal(2590, Assert.Single(laptop.Sync.HistoryOf(sam.Me).Entries).Position);
+		Assert.Equal("Film 1", laptop.Sync.PresenceOf(sam.Me).What!.Title.Name);
+		Assert.Equal("Sam", laptop.Sync.ResumeFor(new WatchedTitle(Film(1)), TimeSpan.Zero, null)!.Device);
+		Assert.Equal(new Presence(PresenceState.Online), alex.Sync.PresenceOf(sam.Me));
+		Assert.Empty(alex.Sync.HistoryOf(sam.Me).Entries);
+		Assert.Equal(PresenceState.Offline, kim.Sync.PresenceOf(sam.Me).State);
+		Assert.DoesNotContain("Film", string.Join(' ', w.Relay.Slots.Values.Select(s => s.Body)));
+	}
+
+	[Fact]
+	public async Task Nothing_goes_out_twice_until_half_its_time_is_up_and_presence_runs_out_alone()
+	{
+		var w = new World();
+		var (sam, alex) = w.Friends(SyncShare.Presence | SyncShare.Watching);
+		await w.Settle();
+		sam.Sync.InFront = true;
+		await sam.Sync.TickAsync();
+		var before = w.Relay.Writes;
+		await sam.Sync.TickAsync();
+		Assert.Equal(before, w.Relay.Writes);
+		w.Now += TimeSpan.FromMinutes(2);
+		Assert.Equal(1, (await sam.Sync.TickAsync()).Written); // presence only: the titles last 30 days
+
+		await alex.Sync.TickAsync();
+		Assert.Equal(PresenceState.Online, alex.Sync.PresenceOf(sam.Me).State);
+		w.Now += TimeSpan.FromMinutes(4);
+		Assert.Equal(PresenceState.Offline, alex.Sync.PresenceOf(sam.Me).State); // Sam's PC lost power
+	}
+
+	[Fact]
+	public async Task Going_offline_is_seen_at_the_next_look()
+	{
+		var w = new World();
+		var (sam, alex) = w.Friends(SyncShare.Presence);
+		await w.Settle();
+		Assert.Equal(PresenceState.Online, alex.Sync.PresenceOf(sam.Me).State);
+		await sam.Sync.GoOfflineAsync();
+		await alex.Sync.TickAsync();
+		Assert.Equal(PresenceState.Offline, alex.Sync.PresenceOf(sam.Me).State);
+	}
+
+	[Fact]
+	public async Task Taking_a_share_back_and_removing_a_friend_delete_what_the_relay_holds_even_after_a_restart()
+	{
+		var w = new World();
+		var (sam, alex) = w.Friends(SyncShare.Presence | SyncShare.Watching);
+		await w.Settle();
+		Assert.Equal(2, w.Relay.From(sam.Me));
+		sam.Contacts = [new(alex.Me, Share: SyncShare.Presence)];
+		sam.Restart();
+		await sam.Sync.TickAsync();
+		Assert.Equal(1, w.Relay.From(sam.Me));
+
+		sam.Contacts = [];
+		sam.Restart();
+		await sam.Sync.TickAsync();
+		Assert.Equal(0, w.Relay.From(sam.Me));
+		Assert.DoesNotContain((sam.Me.BoxHash, alex.Me.BoxHash), w.Relay.Grants);
+	}
+
+	[Fact]
+	public async Task Contacts_that_are_not_loaded_yet_take_nobodys_access_back()
+	{
+		var w = new World();
+		var (sam, _) = w.Friends(SyncShare.Presence);
+		await w.Settle();
+		var (calls, grants) = (w.Relay.Calls, w.Relay.Grants.Count);
+		sam.Contacts = null;
+		sam.Restart();
+		await sam.Sync.TickAsync();
+		Assert.Equal((calls, grants), (w.Relay.Calls, w.Relay.Grants.Count));
+	}
+
+	[Fact]
+	public async Task Off_contacts_nobody_and_turning_it_off_wipes_the_relay()
+	{
+		var w = new World();
+		var (sam, alex) = w.Friends(SyncShare.Presence | SyncShare.Watching);
+		sam.Enabled = false;
+		await sam.Sync.TickAsync();
+		await sam.Sync.GoOfflineAsync();
+		Assert.Equal(0, w.Relay.Calls);
+
+		sam.Enabled = true;
+		await w.Settle();
+		w.Relay.Down = true;
+		Assert.Equal(InboxFailure.Offline, await sam.Sync.TurnOffAsync()); // says it didn't work
+		w.Relay.Down = false;
+		Assert.Equal(InboxFailure.None, await sam.Sync.TurnOffAsync());
+		Assert.Equal(0, w.Relay.From(sam.Me));
+		Assert.DoesNotContain(w.Relay.Grants, g => g.Box == sam.Me.BoxHash);
+	}
+
+	[Fact]
+	public async Task An_old_value_played_back_by_the_relay_changes_nothing()
+	{
+		var w = new World();
+		var (sam, alex) = w.Friends(SyncShare.Watching);
+		sam.Sync.Record(Left(new WatchedTitle(Film(1)), 100, w.Now));
+		await w.Settle();
+		var (key, old) = w.Relay.Slots.Single(s => s.Key.Writer == sam.Me.BoxHash);
+		w.Now += TimeSpan.FromMinutes(1);
+		sam.Sync.Record(Left(new WatchedTitle(Film(1)), 900, w.Now));
+		await w.Everyone();
+		Assert.Equal(900, alex.Sync.HistoryOf(sam.Me).Entries[0].Position);
+
+		w.Relay.Slots[key] = old with { Id = 9999 };
+		await alex.Sync.TickAsync();
+		Assert.Equal(900, alex.Sync.HistoryOf(sam.Me).Entries[0].Position);
+	}
+
+	[Fact]
+	public async Task A_presence_the_relay_keeps_past_its_time_runs_out_anyway()
+	{
+		var w = new World();
+		var (sam, alex) = w.Friends(SyncShare.Presence);
+		await w.Settle();
+		var (key, slot) = w.Relay.Slots.Single(s => s.Key.Writer == sam.Me.BoxHash);
+		w.Relay.Slots[key] = slot with { Id = 9999, Expires = DateTimeOffset.MaxValue };
+		await alex.Sync.TickAsync();
+		Assert.Equal(PresenceState.Online, alex.Sync.PresenceOf(sam.Me).State);
+		w.Now += TimeSpan.FromMinutes(26);
+		alex.Restart();
+		await alex.Sync.TickAsync();
+		Assert.Equal(PresenceState.Offline, alex.Sync.PresenceOf(sam.Me).State);
+	}
+
+	[Fact]
+	public async Task A_shared_list_is_an_invitation_first_then_both_edit_it()
+	{
+		var w = new World();
+		var (sam, alex) = w.Friends(SyncShare.None);
+		await w.Settle();
+		var id = sam.Sync.CreateList("Movie night", [alex.Me]);
+		sam.Sync.WithLists(l => l[id].Add(Film(1), w.Now));
+		await w.Everyone();
+		var invitation = Assert.Single(alex.Sync.Invitations);
+		Assert.Equal(("Sam", "Movie night", 1), (invitation.From.Name, invitation.Name, invitation.Titles));
+		Assert.Empty(alex.Sync.WithLists(l => l.Keys.ToList()));
+
+		Assert.True(alex.Sync.Accept(invitation));
+		alex.Sync.WithLists(l => l[id].Add(Film(2), w.Now));
+		alex.Sync.WithLists(l => { l[id].Vote(Film(1), true); return 0; });
+		sam.Sync.WithLists(l => { l[id].Vote(Film(1), true); return 0; });
+		await w.Everyone();
+		await w.Everyone();
+		sam.Restart(); // the list and the votes are kept
+		Assert.Equal(2, sam.Sync.WithLists(l => l[id].Titles.Count));
+		Assert.Single(sam.Sync.WithLists(l => l[id].Matches));
+
+		sam.Sync.LeaveList(id);
+		await sam.Sync.TickAsync();
+		Assert.Equal(0, w.Relay.From(sam.Me));
+	}
+
+	[Fact]
+	public async Task Knowing_a_lists_id_does_not_let_a_friend_who_is_not_on_it_edit_it()
+	{
+		var w = new World();
+		var (sam, alex) = w.Friends(SyncShare.None);
+		await w.Settle();
+		var id = sam.Sync.CreateList("Mine", []);
+		var forged = SyncValue.Of(ValueKind.List, id, 5, new ListCopy("Theirs", Start.ToUnixTimeMilliseconds() + 1, [new ListEntry(Film(1), "x", 5)], []));
+		w.Relay.Put(sam.Me.BoxHash, alex.Me.BoxHash, "t", forged.Seal(alex.Id, sam.Me)!, 600);
+		await sam.Sync.TickAsync();
+		Assert.Equal(("Mine", 0), sam.Sync.WithLists(l => (l[id].Name, l[id].Titles.Count)));
+	}
+
+	[Fact]
+	public async Task A_friend_who_has_not_let_you_in_is_tried_again_later_and_stops_nothing_else()
+	{
+		var w = new World();
+		var (sam, alex, kim) = (w.Device("Sam"), w.Device("Alex"), w.Device("Kim"));
+		sam.Contacts = [new(alex.Me, Share: SyncShare.Presence), new(kim.Me, Share: SyncShare.Presence)];
+		kim.Contacts = [new(sam.Me)];
+		await kim.Sync.TickAsync();
+		var tick = await sam.Sync.TickAsync();
+		Assert.Equal((1, InboxFailure.None), (tick.Written, tick.Failure)); // Kim got it, Alex's box said no
+		var calls = w.Relay.Refused;
+		await sam.Sync.TickAsync();
+		Assert.Equal(calls, w.Relay.Refused);
+		alex.Contacts = [new(sam.Me)];
+		await alex.Sync.TickAsync();
+		w.Now += FriendSync.RefusedWait;
+		await sam.Sync.TickAsync();
+		await alex.Sync.TickAsync();
+		Assert.Equal(PresenceState.Online, alex.Sync.PresenceOf(sam.Me).State);
+	}
+
+	[Fact]
+	public async Task A_relay_that_is_down_backs_off_and_what_happened_meanwhile_goes_out_after()
+	{
+		var w = new World();
+		var (sam, alex) = w.Friends(SyncShare.Watching);
+		await w.Settle();
+		w.Relay.Down = true;
+		sam.Sync.Record(Left(new WatchedTitle(Film(1)), 100, w.Now));
+		Assert.Equal(TimeSpan.FromMinutes(1), (await sam.Sync.TickAsync()).NextIn);
+		Assert.Equal(TimeSpan.FromMinutes(2), (await sam.Sync.TickAsync()).NextIn);
+		w.Relay.Down = false;
+		Assert.Equal(1, (await sam.Sync.TickAsync()).Written);
+		await alex.Sync.TickAsync();
+		Assert.Single(alex.Sync.HistoryOf(sam.Me).Entries);
+	}
+
+	[Fact]
+	public void The_pace_is_30_seconds_in_front_5_minutes_behind_and_30_minutes_at_most()
+	{
+		var pace = new SyncPace(() => 0.5);
+		Assert.Equal(TimeSpan.FromSeconds(30), pace.Next(true));
+		Assert.Equal(TimeSpan.FromSeconds(90), pace.Next(true, hasPush: true));
+		Assert.Equal(TimeSpan.FromMinutes(5), pace.Next(false, hasPush: true));
+		Assert.Equal([1, 2, 4, 8, 16, 30, 30], Enumerable.Range(0, 7).Select(_ => pace.Failed().TotalMinutes));
+		Assert.Equal(TimeSpan.FromHours(1), pace.Failed(TimeSpan.FromHours(1)));
+		Assert.Equal(TimeSpan.FromHours(6), pace.Failed(TimeSpan.FromDays(60))); // a timer can't wait that long
+	}
+
+	[Fact]
+	public void What_is_saved_reads_back_from_json()
+	{
+		var w = new World();
+		var sam = w.Device("Sam");
+		var id = sam.Sync.CreateList("L", [InboxIdentity.Create("Alex").Me]);
+		sam.Sync.WithLists(l => l[id].Add(Film(1), w.Now));
+		sam.Sync.Record(Left(Episode(1, 2, 3), 100, w.Now));
+		var json = JsonSerializer.Serialize(sam.Sync.Save());
+		Assert.Equal(json, JsonSerializer.Serialize(JsonSerializer.Deserialize<FriendSyncSave>(json)));
+		Assert.DoesNotContain(Convert.ToBase64String(sam.Id.ExportSeed()), json);
+	}
+
+	private sealed class World
+	{
+		private readonly List<Device> _devices = [];
+
+		public DateTimeOffset Now { get; set; } = Start;
+
+		public FakeSlots Relay { get; }
+
+		public World() => Relay = new FakeSlots(() => Now);
+
+		public Device Device(string name)
+		{
+			var made = new Device(this, name);
+			_devices.Add(made);
+			return made;
+		}
+
+		public (Device Sam, Device Alex) Friends(SyncShare samShares)
+		{
+			var (sam, alex) = (Device("Sam"), Device("Alex"));
+			sam.Contacts = [new(alex.Me, Share: samShares)];
+			alex.Contacts = [new(sam.Me)];
+			return (sam, alex);
+		}
+
+		public async Task Everyone()
+		{
+			foreach (var d in _devices)
+			{
+				await d.Sync.TickAsync();
+			}
+		}
+
+		/// <summary>Everyone has let everyone in, and the values that were turned away before that are there too.</summary>
+		public async Task Settle()
+		{
+			await Everyone();
+			Now += FriendSync.RefusedWait;
+			await Everyone();
+			await Everyone();
+		}
+	}
+
+	private sealed class Device
+	{
+		private readonly World _world;
+
+		public Device(World world, string name)
+		{
+			_world = world;
+			Id = InboxIdentity.Create(name);
+			Sync = Make(null);
+		}
+
+		public InboxIdentity Id { get; }
+		public InboxAddress Me => Id.Me;
+		public FriendSync Sync { get; private set; }
+		public IReadOnlyList<SyncContact>? Contacts { get; set; } = [];
+		public bool Enabled { get; set; } = true;
+
+		public void Restart() => Sync = Make(JsonSerializer.Deserialize<FriendSyncSave>(JsonSerializer.Serialize(Sync.Save())));
+
+		private FriendSync Make(FriendSyncSave? save) =>
+			new(new FriendSyncClient(new InboxClient(new HttpClient(_world.Relay), new Uri("https://relay.example"), Id, () => _world.Now), Id), Id,
+				() => Contacts, () => Enabled, () => _world.Now, save, new SyncPace(() => 0.5));
+	}
+
+	/// <summary>Answers the slot calls as src/friends/slots.js does (its own tests cover the rest).</summary>
+	private sealed class FakeSlots(Func<DateTimeOffset> now) : HttpMessageHandler
+	{
+		public sealed record Slot(long Id, string Body, DateTimeOffset Expires);
+
+		private long _id;
+		public Dictionary<(string Box, string Writer, string Tag), Slot> Slots { get; } = [];
+		public HashSet<(string Box, string Writer)> Grants { get; } = [];
+		public int Calls { get; private set; }
+		public int Writes { get; private set; }
+		public int Refused { get; private set; }
+		public bool Down { get; set; }
+
+		public int From(InboxAddress writer) => Slots.Count(s => s.Key.Writer == writer.BoxHash && s.Value.Expires > now());
+
+		public void Put(string box, string writer, string tag, string body, int seconds) => Slots[(box, writer, tag)] = new(++_id, body, now().AddSeconds(seconds));
+
+		protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+		{
+			if (Down)
+			{
+				throw new HttpRequestException("down");
+			}
+
+			Calls++;
+			var key = Base64Url.TryDecode(request.Headers.GetValues("X-Key").Single())!;
+			var who = new InboxAddress("x", key).BoxHash;
+			var path = request.RequestUri!.AbsolutePath;
+			var sent = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(request.Content is { } content ? await content.ReadAsByteArrayAsync(ct) : []));
+			Assert.True(InboxKeys.Verify(key, Encoding.UTF8.GetBytes($"nixie-inbox-v1\nrelay.example\n{request.Method}\n{request.RequestUri.PathAndQuery}\n{request.Headers.GetValues("X-Ts").Single()}\n{sent}"), Base64Url.TryDecode(request.Headers.GetValues("X-Sig").Single())!));
+			var part = path.Split('/');
+			switch (request.Method.Method, part[1])
+			{
+				case ("PUT", "grant") when part[2] == who:
+					Grants.Add((who, part[3]));
+					break;
+				case ("DELETE", "grant") when part[2] == who:
+					Grants.Remove((who, part[3]));
+					Drop(k => k.Box == who && k.Writer == part[3]);
+					break;
+				case ("DELETE", "me") when part[2] == who:
+					Grants.RemoveWhere(g => g.Box == who);
+					Drop(k => k.Box == who);
+					break;
+				case ("DELETE", "slot"):
+					Drop(k => k == (part[2], who, part[3]));
+					break;
+				case ("PUT", "slot") when Grants.Contains((part[2], who)):
+					Writes++;
+					Put(part[2], who, part[3], await request.Content!.ReadAsStringAsync(ct), int.Parse(part[4]));
+					break;
+				case ("GET", "slot") when part[2] == who:
+					var since = long.Parse(request.RequestUri.Query.Split('=')[1]);
+					var rows = Slots.Where(s => s.Key.Box == who && s.Value.Id > since && s.Value.Expires > now()).OrderBy(s => s.Value.Id)
+						.Select(s => new { id = s.Value.Id, body = s.Value.Body, updated = 0, expires = s.Value.Expires.ToUnixTimeMilliseconds() });
+					return Json(new { now = now().ToUnixTimeMilliseconds(), more = false, slots = rows });
+				default:
+					Refused++;
+					return new HttpResponseMessage(HttpStatusCode.Forbidden);
+			}
+
+			return Json(new { ok = true });
+		}
+
+		private void Drop(Func<(string Box, string Writer, string Tag), bool> which)
+		{
+			foreach (var key in Slots.Keys.Where(which).ToList())
+			{
+				Slots.Remove(key);
+			}
+		}
+
+		private static HttpResponseMessage Json(object body) => new(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(body)) };
+	}
+}

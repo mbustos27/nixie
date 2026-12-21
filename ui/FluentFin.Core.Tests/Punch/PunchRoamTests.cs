@@ -9,6 +9,7 @@ namespace FluentFin.Core.Tests.Punch;
 /// Nixie 1.20 review fixes: two usable paths (IPv4 and IPv6, public and a VPN) with the first probe lost, a flood of junk before the path is found, the
 /// friend's guest side that keeps trying until the invite runs out, and a goodbye that is heard from whichever address it came.
 /// </summary>
+[Collection(TimedAloneCollection.Name)] // real tries of tenths of a second, as PunchTests
 public sealed class PunchRoamTests
 {
 	private static readonly byte[] Secret = Enumerable.Range(10, 16).Select(i => (byte)i).ToArray();

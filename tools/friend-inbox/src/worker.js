@@ -26,7 +26,7 @@ export function json(status, obj, headers = {}) {
 }
 
 // The body's bytes, or null past MAX_PACK: a big upload is dropped as it arrives, never held whole.
-async function readBody(request) {
+export async function readBody(request) {
   if (Number(request.headers.get('content-length') ?? 0) > MAX_PACK) return null;
   if (!request.body) return new Uint8Array(0);
   const reader = request.body.getReader(), all = new Uint8Array(MAX_PACK);
