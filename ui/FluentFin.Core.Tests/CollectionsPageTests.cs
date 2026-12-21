@@ -897,7 +897,7 @@ public sealed class CollectionsPageTests : IDisposable
 	{
 		// 1.7.3 fix round (BH-173-m2): the strip's switches are back, and they act without waiting for the index's next read
 		_client.Setup(x => x.GetBoxSets(It.IsAny<CancellationToken>())).ReturnsAsync(new BaseItemDtoQueryResult { Items = [] });
-		var (index, store) = Services();
+		var (index, store) = await ReadServices(); // read whole: a later step of a first read makes the strip again
 		var settings = new SwitchSettings();
 		var presets = new NixieLibraryPresets(index, _client.Object, store, settings);
 		var movies = new BaseItemDto { Id = MoviesId, Name = "Movies", CollectionType = BaseItemDto_CollectionType.Movies };
@@ -907,7 +907,6 @@ public sealed class CollectionsPageTests : IDisposable
 		CollectionSettings.Set(settings, CollectionSettingKeys.KindsOff, SmartCollectionKind.Franchise, on: false);
 		Assert.DoesNotContain(presets.PresetsFor(movies, _films), p => p.Kind == SmartCollectionKind.Franchise); // at once
 		await presets.Making;
-		await index.Settled; // the first read's later steps change the index too, and the strip with it
 
 		var changed = 0;
 		presets.Changed += (_, _) => Interlocked.Increment(ref changed);

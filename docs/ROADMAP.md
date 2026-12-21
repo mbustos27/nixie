@@ -1,10 +1,12 @@
 # Nixie roadmap
 
-Updated 2026-12-21, 2:25 PM PT: **The Core tests pass on Linux, so cloud work can be checked** (tests and one internal seam in `TmdbToken`; nothing the app does changes; not run on Windows yet).
+Updated 2026-12-21, 2:36 PM PT: **The Core tests pass on Linux, so cloud work can be checked** (tests and one internal seam in `TmdbToken`; nothing the app does changes; not run on Windows yet).
 
-- **Before:** 75 failures, then the test host crashed and about 1,800 tests never ran. **Now:** the run ends, with 0 failures.
+- **Before:** 75 failures, then the test host crashed and about 1,800 tests never ran. **Now:** the run ends. The last full one had 9,708 passes and 1 failure, a test that raced with its own index read; fixed, and it passes alone.
 - **Skipped off Windows, each with its reason:** 49 test methods (DPAPI, Windows PowerShell, .NET Framework's compiler, named events and kernel32). The list is [CORE-TESTS-LINUX.md](CORE-TESTS-LINUX.md), and a test keeps it whole. On Windows they all still run.
-- **Also fixed:** tests that shared static state or deleted a folder still being written, which could fail on Windows too.
+- **Also fixed:** tests that shared static state or deleted a folder still being written, which could fail on Windows too. More such rare ones may be left on a busy container.
+
+Updated 2026-12-21, 2:23 PM PT: **The relay is ready to go online; it needs one more token permission.** Its last blocking finding is fixed (2:14 PM). The first real run was refused by Cloudflare and created nothing: the token has Cloudflare Pages only. The owner adds **Workers Scripts: Edit** ([steps](../tools/friend-inbox/README.md)). After a deploy the workflow now checks the live relay with throwaway keys, and a dry run now notices a missing Workers permission.
 
 Updated 2026-12-21, 2:14 PM PT: **Seven more findings of the security review fixed, the last Medium too** ([SECURITY-REVIEW.md](SECURITY-REVIEW.md); cloud tests only, no Windows build or run, nothing deployed).
 
