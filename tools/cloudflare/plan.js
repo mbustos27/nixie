@@ -24,6 +24,16 @@ export async function isOnline(kind, name, { token, account, base = "https://api
 	throw new Error(`Cloudflare didn't say whether the ${what} ${name} exists (HTTP ${response.status}, code ${codes.join(", ") || "none"}). Check the token's permissions and the account id.`);
 }
 
+// The account's workers.dev name can be a person's name, and this repository's logs are public: the runner hides it once it is told.
+export async function accountName({ token, account, base = "https://api.cloudflare.com/client/v4", get = fetch }) {
+	const response = await get(`${base}/accounts/${account}/workers/subdomain`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(30_000) });
+	const name = (await response.json().catch(() => null))?.result?.subdomain;
+	if (!response.ok || !name) {
+		throw new Error("The account has no workers.dev name yet, or the token can't read it. Pick one in Cloudflare under Workers & Pages.");
+	}
+	return name;
+}
+
 export async function plan(kind, name, { byHand, dryRun, relay, onMain, token, account, ...rest }) {
 	const { what } = KINDS[kind];
 	if (kind === "worker" && !(byHand && relay === true)) {
@@ -60,6 +70,9 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
 			token: env.CLOUDFLARE_API_TOKEN,
 			account: env.CLOUDFLARE_ACCOUNT_ID,
 		});
+		if (process.argv[2] === "worker" && action !== "none") {
+			console.log(`::add-mask::${await accountName({ token: env.CLOUDFLARE_API_TOKEN, account: env.CLOUDFLARE_ACCOUNT_ID })}`);
+		}
 		console.log(`::notice::${why}`);
 		appendFileSync(env.GITHUB_OUTPUT, `action=${action}\n`);
 		appendFileSync(env.GITHUB_STEP_SUMMARY, `${why}\n`);

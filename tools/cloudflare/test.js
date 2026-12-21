@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { plan } from "./plan.js";
+import { accountName, plan } from "./plan.js";
 
 const answer = (status, ...codes) => async () => new Response(JSON.stringify({ errors: codes.map((code) => ({ code })) }), { status });
 const online = answer(200);
@@ -60,4 +60,10 @@ test("the relay is asked about where a token without the Workers permission is r
 	const urls = [];
 	await plan("worker", "x", { ...dry, get: async (url) => (urls.push(url), online()) });
 	assert.deepEqual(urls, ["https://api.cloudflare.com/client/v4/accounts/a/workers/scripts/x/deployments"]);
+});
+
+test("the account's workers.dev name is read so the log can hide it; without one the run stops", async () => {
+	const get = (body, status = 200) => async () => new Response(JSON.stringify(body), { status });
+	assert.equal(await accountName({ token: "t", account: "a", get: get({ result: { subdomain: "some-name" } }) }), "some-name");
+	await assert.rejects(accountName({ token: "t", account: "a", get: get({ errors: [{ code: 10007 }] }, 404) }), /workers\.dev name/);
 });
