@@ -1,5 +1,7 @@
 # Nixie roadmap
 
+Updated 2026-12-21, 1:42 PM PT: **The site's name is `nixie-app`** (`nixie-app.pages.dev`; a default the owner can change, not checked that it is free). Still not deployed.
+
 Updated 2026-12-21, 1:41 PM PT: **The small site is built (`site/`), not deployed** (cloud branch, PR; no Cloudflare account touched). Plain HTML, CSS and JavaScript for Cloudflare Pages, with no build step:
 
 - **Download:** the newest installer, zip and SHA-256 from GitHub Releases, with a saved copy when GitHub is away.
@@ -7,7 +9,7 @@ Updated 2026-12-21, 1:41 PM PT: **The small site is built (`site/`), not deploye
 - **Invite page (`/f#<code>`):** "Add Sam?", Open in Nixie (`nixie://friend?code=`), Copy code. The code stays in the browser; the page can't send a request from script. It also turns a 1.20 friend code into a link.
 - **Four themes** (Drive-in, Cinematic, Editorial, Classic), each its own layout, in dark and light. Pages seen once open offline.
 
-17 lint and unit tests and 13 browser checks pass; the browser checks also passed on Cloudflare's own local runtime (`wrangler pages dev`). **Open:** the installer doesn't register `nixie://` yet, so the page tells 1.20 users to copy the code; the project name and the deploy wait for the owner.
+17 lint and unit tests and 13 browser checks pass; the browser checks also passed on Cloudflare's own local runtime (`wrangler pages dev`). **Open:** the installer doesn't register `nixie://` yet, so the page tells 1.20 users to copy the code; the deploy waits for the owner.
 
 Updated 2026-12-21, 1:38 PM PT: **Docs matched to main.** The changelog has an Unreleased section for the six merges since 1.20.0 that add code or a design (the seventh was this roadmap's own fixes), README's feature list and What's next are current, and `docs/README.md` lists every document. Corrected here: 1.20.0 and 1.16.0 are published (2026-12-20, 2:37 PM and 10:41 AM PT), TV 1.4 is released, the memory limiter is shipped, and 1.20 and 1.21 have rows. The six entries below that were stamped in UTC now carry Pacific time from their commits.
 
