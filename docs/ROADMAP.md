@@ -1,5 +1,34 @@
 # Nixie roadmap
 
+## 1.20.1: bugs found in 1.16.0 to 1.20.0
+
+Updated 2026-12-21, 2:07 PM PT: **Reviewed by reading, fixed in Core, not released** (cloud only: nothing here ran on Windows, on Silo or in the gate).
+
+**Fixed, with 21 tests that fail without the fixes:**
+
+- **Watch together (Blocker):** a direct link never kept two players in step: the title was read before any item had loaded.
+- **Watch together and SyncPlay (Blocker):** a friend's or group's command changed the player's controls from a background thread, which WinUI refuses.
+- **Watch together:** a host who closes the player no longer holds the guest; the guest hears the host's speed; an answered invite isn't dropped mid-connection; late packets, the last party's clock and an open router port are gone.
+- **Silo (Major):** a group left over from another server or user made Play do nothing; posters were blank in Collections' title rows, Tonight's pick, and Home's Suggested and extras rows.
+- **Friends:** suggested titles were cut at 32 characters; a locked `social.json` could be overwritten; a dismissed suggestion could never come back; index cards had no "Suggest to a friend".
+- **Home:** the TVmaze row left most shows out; Suggested and extras rows ignored watched and favorite changes, and an extras row could miss its settings.
+- **Chapters:** the last episode's chapters could stay for the next one.
+- **Release build:** the friend inbox's opt-in relay test sat in a category the release build refuses. It is in `LiveTrending` now.
+
+**Open (needs Windows, or a decision):**
+
+- **Major:** leaving the mini player shows the Playback stats panel and an empty seek-time box. `ui/FluentFin/Controls/MpvPlayerControls.Mini.cs:114`.
+- **Major:** in a SyncPlay group on mpv, your own pause, play and seek never reach the group. `ui/FluentFin/ViewModels/VideoPlayerViewModel.Watch.cs` has no send; `docs/BRIDGE.md` says the UI sends them.
+- **Minor:** the first Esc or B in the mini player near an episode's end cancels a countdown you can't see. `ui/FluentFin/Views/VideoPlayerPage.xaml.cs:669` and `:748`.
+- **Minor:** the player never says why a party ended. `ui/FluentFin/ViewModels/VideoPlayerViewModel.Watch.cs:109`.
+- **Minor:** with Windows low on memory the trim repeats every 30 seconds; a lower limit can wait up to 10 minutes. `ui/FluentFin/Services/MemoryTrimmer.cs:117` and `:100`.
+- **Minor:** a refusal from TVmaze, AniList or MDBList is never shown. `ui/FluentFin.Core/Outside/Extras.cs:231`.
+- **Minor:** Jellyfin's library, search and Continue watching cards have no "Suggest to a friend": they don't ask for the shared ids. Time it at 25,000 titles first. `JellyfinClient_Items.cs:50`, `JellyfinClient_Search.cs:22`, `JellyfinClient_User.cs:44`.
+- **Likely, not proven:** a snapped window isn't snapped after the mini player (`VideoPlayerPage.MiniPlayer.cs:104`, `:239`); a router that grants another port is ignored (`ui/FluentFin.Core/Social/MonoNatOpener.cs:36`); a code pasted with line breaks is cut (`ui/FluentFin.Plugins/Social/Views/FriendsPage.xaml:78`).
+- **Decision:** the memory limit replaces cache sizes you set in `mpv.conf` (`backend/jellyfin_mpv_shim/player.py:4065`; documented). Default: keep it. Also, mpv's own back cache is 50 MiB, not the 150 in `memory_budget.py:32` and BRIDGE.md.
+
+Nothing was found in the Journal's Undo, its S2 E4 rows or ratings.
+
 Updated 2026-12-21, 2:04 PM PT: **Friend inbox: adding a friend by link, engine built** (Core only: no dialog, no Windows UI run, nothing deployed).
 
 - **One yes on each side:** open Sam's link, "Add Sam?", yes; Sam's Nixie asks "Add Bob?", yes, and both are friends. The notes between them are sealed like packs.
@@ -178,6 +207,7 @@ and the owner's own steps are the real limits.
 | 1.18 | Mini player and chapters | **Decided 2026-12-11** (was 1.16; Silo work goes first). Nixie's own window as an always-on-top mini player, Drive-in's chapter bulbs, Editorial's paused chapter column | After 1.17 **Shipped inside 1.20 (2026-12-20).** |
 | 1.19 | Social | **Renumbered 2026-12-11** (was 1.15, then 1.16; Silo work goes first). **Renumbered 2026-12-05** (was 1.14; Fewer clicks goes first). **Renumbered 2026-12-04** (was 1.13; Silo extras go first). **Renumbered 2026-12-01** (was 1.12; Silo 2 goes first). **Renumbered 2026-11-28** (was 1.11). On Silo, Silo's watch-together rooms and shared collections are natural pieces of it. Friends and suggestions through the shared server, the Diary fixes, Discover extras | **Re-dated 2026-12-05, 1:49 PM**: still **on hold**; about 1 to 1.5 days after the Player (1.14), so likely the week of the Tue 15 Dec reset. **Re-dated 2026-12-04, 8:44 AM** (the owner: "update all dates in the roadmap for a more accurate timeline"). Still **on hold**. About 1 to 1.5 days after the player release, so likely **Wed 9 to Thu 10 Dec**. The "27–28 Nov" below was before Collections 2 and Silo went first. Before that: **On hold** (the owner, 24 Nov: 1.7.5, TV 1.0 and 1.8 first). **Research done** 2026-11-22 (`docs\reports\Nixie 1.9 social research.md`, local): an ordinary user can share a private playlist with chosen people on the same server since Jellyfin 10.9, no admin needed; a friend code covers users the server hides; 11 Diary findings are open (about 14.5 h); TVmaze, AniList and MDBList all allow a free app. **Decided 2026-11-22** (the owner, "Yes, all ten"; see "Decided for Social, 1.10" below; planned as 1.9 until 2026-11-22). About 64 h of agent work, 1 to 1.5 days in parallel streams after the player release (1.9), in the new usage week: about 27–28 Nov. **Renumbered 2026-11-25** (was 1.10) **Shipped inside 1.20 (2026-12-20).** |
 | 1.20 | One release for four streams | The memory limiter (1.17), the mini player and chapters (1.18), Friends and Watch together (1.19), and a direct link that connects two PCs through their routers with no port to open | **RELEASED** 2026-12-20, 2:37 PM PT (tag v1.20.0). 1.17.0, 1.18.0 and 1.19.0 were never published on their own. Not checked: the direct link between two real routers. TV pair: TV 1.6 (proposed) |
+| 1.20.1 | Fixes | The bugs found in a review of 1.16.0 to 1.20.0, and 1.20.0's five security fixes. Fixes only | **Core fixes on main 2026-12-21,** not released. Open: the list at the top, and a Windows run (UI tests, gate) |
 | 1.21 | Friend inbox and link site (idea) | Add a friend by link; suggestions and watch invites that arrive on their own as sealed packs; a small free site. Design: `docs/FRIEND-INBOX.md` | **Idea, off.** On main since 2026-12-21: the design, the relay Worker with push and the site (neither deployed), and the client core with its socket and 30-second fallback. Not built: the Settings switch, "Add Sam?", the `nixie://` handler, the Home row, key storage, PRIVACY.md's words, a test on Cloudflare's own network |
 | Later | Command-line control | A `nixiectl` command on the PC and a local-only channel in the app, so Claude (or a script) can run the installed Nixie: what's playing, play and pause, seek, tracks, search, resume, update with resume at the same spot, logs with names masked, theme and accent. Never sign-in, servers, deleting or any secret. Nixie for TV matched over adb. | **Planning started 2026-12-09, 12:08 AM** (the owner: "Start planning full cli controls for you to control my nixie and everything like that full suite"). **Off by default, decided 2026-12-09, 12:17 AM** (the owner: "Off by default"): a switch on each device, turned on once. TV plan done (`briefs\cli-plan-tv.md` in the coordinator's folder: a locked provider reached only by adb, about 47 agent hours). Placement after the plan |
 | 2.0 | Rust | A time-boxed spike, then go or no-go | **Re-dated 2026-12-04, 8:44 AM** (the owner: "update all dates in the roadmap for a more accurate timeline"): not scheduled. The spike is about 1 day (about 3 agent-days in parallel), whenever the owner picks it. Before that: the spike (about 1 day) in a scratch worktree, any day from the weekly reset (24 Nov); it conflicts with nothing but usage. If go, a rewrite of 1 to 2 weeks even at this pace |
