@@ -11,6 +11,7 @@ namespace FluentFin.Core.Tests;
 /// inside; the lineup's "For fans of" row holds the week and puts first the clusters that hold what no category of the row holds. A title
 /// marked Not interested is in none of them. Without Silo's recommendations, every row is as before.
 /// </summary>
+[Collection(TimedAloneCollection.Name)] // the placement is timed at real shape, twice
 public sealed class SiloRecsBuildTests
 {
 	private static readonly DateTimeOffset Now = new(2026, 12, 1, 20, 0, 0, TimeSpan.FromHours(-8));

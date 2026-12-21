@@ -6,6 +6,7 @@ using FluentFin.Core.Social.Punch;
 namespace FluentFin.Core.Tests.Punch;
 
 // Nixie 1.20 (hole punching): the datagram cipher, and two peers punching through made-up NATs, with hostile packets on the wire
+[Collection(TimedAloneCollection.Name)] // two peers find each other within real tries of tenths of a second: not beside the other classes
 public sealed class PunchTests
 {
 	private static readonly byte[] Secret = Enumerable.Range(10, 16).Select(i => (byte)i).ToArray();

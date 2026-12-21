@@ -18,7 +18,7 @@ public sealed class TraktClientIdBuildTests
 
 	private static readonly string[] Variables = ["NIXIE_TRAKT_CLIENT_ID", "NIXIE_LIVE_TRAKT_CLIENT_ID", "FluentFinTraktClientId", "NIXIE_GATE_TRAKT_CLIENT_ID"];
 
-	[Fact]
+	[WindowsFact(NeedsWindows.PowerShell)]
 	public void TheReleaseVariable_WinsOverTheLiveChecks_AndOnlyItsNameIsPrinted()
 	{
 		var output = RunHelper("$f = Get-NixieTraktClientId -Scopes Process; Format-NixieTraktClientIdNote $f; \"value-ok=$($f.Value -eq '" + Fake + "')\"",
@@ -31,7 +31,7 @@ public sealed class TraktClientIdBuildTests
 		Assert.DoesNotContain(Other, output);
 	}
 
-	[Fact]
+	[WindowsFact(NeedsWindows.PowerShell)]
 	public void TheLiveChecksVariable_IsTheFallback()
 	{
 		var output = RunHelper("$f = Get-NixieTraktClientId -Scopes Process; Format-NixieTraktClientIdNote $f; \"value-ok=$($f.Value -eq '" + Other + "')\"",
@@ -45,7 +45,7 @@ public sealed class TraktClientIdBuildTests
 		Assert.DoesNotContain(Other, output);
 	}
 
-	[Fact]
+	[WindowsFact(NeedsWindows.PowerShell)]
 	public void WithoutOne_TheBuildSaysTraktIsNotAvailable()
 	{
 		var output = RunHelper("$f = Get-NixieTraktClientId -Scopes Process; Format-NixieTraktClientIdNote $f; \"none=$($null -eq $f.Value)\"");
@@ -56,7 +56,7 @@ public sealed class TraktClientIdBuildTests
 		Assert.Equal("Not available in this build", TraktClientId.NotAvailable);
 	}
 
-	[Theory]
+	[WindowsTheory(NeedsWindows.PowerShell)]
 	[InlineData("production", true, "passed")]
 	[InlineData("production", false, "passed")]
 	[InlineData("development", false, "passed")]
@@ -78,7 +78,7 @@ public sealed class TraktClientIdBuildTests
 		Assert.DoesNotContain(Other, output);
 	}
 
-	[Theory]
+	[WindowsTheory(NeedsWindows.PowerShell)]
 	[InlineData("abc;def0123456789abcdef")]   // MSBuild's item separator
 	[InlineData("$(Secret)0123456789abcdef")] // an MSBuild property
 	[InlineData("short")]
@@ -92,7 +92,7 @@ public sealed class TraktClientIdBuildTests
 		Assert.DoesNotContain(value, output);
 	}
 
-	[Fact]
+	[WindowsFact(NeedsWindows.PowerShell)]
 	public void ThePublishVariable_IsSetForTheBlockAlone_AndTakenAwayAfter_EvenOnAFailure()
 	{
 		var output = RunHelper("""
@@ -113,7 +113,7 @@ public sealed class TraktClientIdBuildTests
 		Assert.DoesNotContain(Fake, output);
 	}
 
-	[Fact]
+	[WindowsFact(NeedsWindows.PowerShell)]
 	public void ThePublishsGeneratedCopies_AreDeleted_AndNothingElse()
 	{
 		var dir = Directory.CreateTempSubdirectory("nixie-trakt-copies-");

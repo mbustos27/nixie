@@ -1062,9 +1062,20 @@ public sealed class SiloArtKeeperTests : IDisposable
 			Assert.NotNull(await keeper.GetBytesAsync(At(keeper.Find(store, Server, owner, "Primary", null, 302)!)));
 		}
 
-		keeper.Trim();
-		var total = new DirectoryInfo(Path.Combine(_folder, "Pictures")).EnumerateFiles().Sum(f => f.Length);
-		Assert.InRange(total, 1, 200);
+		// the first write starts a trim of its own; while it runs, one asked for here does nothing
+		long Total() => new DirectoryInfo(Path.Combine(_folder, "Pictures")).EnumerateFiles().Sum(f => f.Length);
+		for (var tries = 0; tries < 200; tries++)
+		{
+			keeper.Trim();
+			if (Total() <= 200)
+			{
+				break;
+			}
+
+			await Task.Delay(10);
+		}
+
+		Assert.InRange(Total(), 1, 200);
 	}
 
 	// ---- ServerImages asks the keeper on Silo only ----

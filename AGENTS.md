@@ -38,7 +38,7 @@ plays in mpv inside Nixie's own window.
 | `tools/release/` | The release build, package checks, installer and upgrade tests |
 | `vendor/libmpv/` | Where a dev build finds libmpv (not in git: [vendor/libmpv/VENDORED.md](vendor/libmpv/VENDORED.md)) |
 | `site/` | The public site for Cloudflare Pages: download, what's new, roadmap, friend invites ([site/README.md](site/README.md)) |
-| `tools/friend-inbox/`, `tools/cloudflare/` | The friend inbox relay (a Cloudflare Worker), and the pinned wrangler and rules its and the site's deploy workflow uses (`.github/workflows/cloudflare.yml`). Agents never deploy |
+| `tools/friend-inbox/`, `tools/cloudflare/` | The friend inbox relay (a Cloudflare Worker), and the pinned wrangler and rules its and the site's deploy workflow uses (`.github/workflows/cloudflare.yml`). Agents deploy only when the maintainer asks, and never the relay while its finding in `docs/SECURITY-REVIEW.md` is open |
 | `docs/` | Design rules, the protocol, releases, known issues, the roadmap |
 
 C# namespaces, projects and folders stay `FluentFin.*` so upstream merges still apply. The product name is Nixie.
@@ -78,6 +78,8 @@ dotnet test ui\FluentFin.Tests -p:Platform=x64
 
 - Neither test project is in `FluentFin.sln`, so building the solution doesn't rebuild them. Let `dotnet test` build
   them; never use `--no-build`. `FluentFin.Tests` does not build without `-p:Platform=x64`.
+- `FluentFin.Core.Tests` also runs on Linux (a cloud container): the commands, the rules for a new test and every test skipped
+  there are in [docs/CORE-TESTS-LINUX.md](docs/CORE-TESTS-LINUX.md).
 - Tests in the categories `LiveOutside`, `LiveIndex` and `LiveTrending` are opt-in live checks. Leave them off unless
   you are asked to run one.
 

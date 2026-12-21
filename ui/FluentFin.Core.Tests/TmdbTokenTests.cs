@@ -22,7 +22,7 @@ public sealed class TmdbTokenTests : IDisposable
 
 	private const string Token = "eyJhbGciOiJIUzI1NiJ9.eyJuaXhpZSI6Imhhcm5lc3MifQ.bml4aWUtaGFybmVzcy1zaWduYXR1cmU";
 
-	[Fact]
+	[WindowsFact(NeedsWindows.Dpapi)]
 	public void TheToken_IsKeptEncrypted_ReadBack_AndSurvivesARestart()
 	{
 		var settings = new LocalSettingsService(new KnownFolders(_root));
@@ -46,7 +46,7 @@ public sealed class TmdbTokenTests : IDisposable
 		Assert.Equal("TMDb token: kept", store.ToString());
 	}
 
-	[Fact]
+	[WindowsFact(NeedsWindows.Dpapi)]
 	public void ABadToken_IsNotKept_AndBlankClearsIt()
 	{
 		var store = new TmdbToken(new LocalSettingsService(new KnownFolders(_root)));
@@ -62,7 +62,7 @@ public sealed class TmdbTokenTests : IDisposable
 		Assert.Null(new TmdbToken(new LocalSettingsService(new KnownFolders(_root))).Read());
 	}
 
-	[Fact]
+	[WindowsFact(NeedsWindows.Dpapi)]
 	public void AnotherUsersOrABrokenEntry_ReadsAsNoToken()
 	{
 		var settings = new LocalSettingsService(new KnownFolders(_root));

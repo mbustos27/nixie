@@ -61,7 +61,7 @@ public sealed class SiloTwoWindowsSaveTests : IDisposable
 		using var _ = await window.Sessions.SendAsync(HomeCache.FileKey(Silo, Main), HttpMethod.Get, "/api/v2/catalog");
 	}
 
-	[Fact]
+	[WindowsFact(NeedsWindows.TwoWindows)]
 	public async Task ASecondWindowsSave_AfterTheFirstRefreshed_KeepsTheNewPair_AndTheNextStartSignsInWithIt()
 	{
 		var a = Window();
@@ -90,7 +90,7 @@ public sealed class SiloTwoWindowsSaveTests : IDisposable
 	}
 
 	// 1.11.1, the review's Minor 1: "newer" by the refresh count, not the PC's clock
-	[Fact]
+	[WindowsFact(NeedsWindows.TwoWindows)]
 	public async Task AClockPutBack_BetweenTwoRefreshes_NeverLetsTheSpentPairWin()
 	{
 		var a = Window();
@@ -114,7 +114,7 @@ public sealed class SiloTwoWindowsSaveTests : IDisposable
 		Assert.Equal(3L, resumed.Session.Rotation);
 	}
 
-	[Fact]
+	[WindowsFact(NeedsWindows.TwoWindows)]
 	public async Task ASecondWindowsProfileSwitch_AfterTheFirstRefreshed_KeepsItsProfile_WithTheNewPair()
 	{
 		var a = Window();
@@ -129,7 +129,7 @@ public sealed class SiloTwoWindowsSaveTests : IDisposable
 		Assert.Equal(("p-kid", "pin-proof"), (saved.ProfileId, saved.ProfileToken)); // B's choice
 	}
 
-	[Fact]
+	[WindowsFact(NeedsWindows.TwoWindows)]
 	public async Task TheFirstWindowsLaterSave_NeverTakesBackAnOlderPair_AndANewSignInElsewhereWins()
 	{
 		var a = Window();
@@ -152,7 +152,7 @@ public sealed class SiloTwoWindowsSaveTests : IDisposable
 		Assert.Equal("refresh-3", OnDisk()!.RefreshToken);
 	}
 
-	[Fact]
+	[WindowsFact(NeedsWindows.TwoWindows)]
 	public void ASaveWaitsForAnotherWindowsWrite_AndMergesWhatItWrote()
 	{
 		var a = Window();
@@ -190,7 +190,7 @@ public sealed class SiloTwoWindowsSaveTests : IDisposable
 	}
 
 	// 1.11.1, the review's Minor 6: the refresh's read of the other window's pair waits for that window's write, never meets it half-way
-	[Fact]
+	[WindowsFact(NeedsWindows.TwoWindows)]
 	public void TheReadOfTheSavedPair_WaitsForAnotherWindowsWrite()
 	{
 		var b = Window(signIn: false);
@@ -216,7 +216,7 @@ public sealed class SiloTwoWindowsSaveTests : IDisposable
 		Assert.Equal("srv", (string)reading.Result![0]!["Id"]!);
 	}
 
-	[Fact]
+	[WindowsFact(NeedsWindows.TwoWindows)]
 	public void WithNoSiloPairs_ASaveIsAsBefore_AndAnUnreadablePairOnDiskNeverReplacesMine()
 	{
 		var a = Window(signIn: false);

@@ -777,7 +777,7 @@ public sealed class UpdateTests : IDisposable
 	[InlineData(@"D:\Downloads\Seaglass-1.1.1-win-x64\app\", "", false)]
 	[InlineData(@"C:\Users\me\AppData\Local\Programs\Seaglass\app\", @"C:\Users\me\AppData\Local\Programs\Seaglass2\", false)]
 	public void InstallDetector_TellsAnMsiInstallFromAPortableCopy(string appBase, string? registered, bool expected) =>
-		Assert.Equal(expected, InstallDetector.IsMsiInstall(appBase, registered));
+		Assert.Equal(expected, InstallDetector.IsMsiInstall(TestPaths.Native(appBase), registered is null ? null : TestPaths.Native(registered)));
 
 	[Fact]
 	public async Task Flow_AnInstalledCopy_DownloadsAndRunsMsiexec()

@@ -1,5 +1,20 @@
 # Nixie roadmap
 
+Updated 2026-12-21, 2:37 PM PT: **The friend inbox relay is online** (2:37 PM PT; the owner added the Workers permission and a `workers.dev` name). No release contacts it, so nothing changes for anybody yet.
+
+- **Checked live with throwaway keys:** PUT, GET, DELETE, the websocket (a push arrived 202 ms after the PUT was sent) and four refusals (a copy, a changed body, no signature, another key).
+- **Updates are by hand only.** A push to `main` tests it and never deploys it.
+- **The address stays as it is** (the owner, 2:44 PM PT). The workflow's log hides the account's `workers.dev` name.
+- **Not checked:** the free plan's counters, sockets across a deploy, Nixie itself against the live relay.
+
+Updated 2026-12-21, 2:36 PM PT: **The Core tests pass on Linux, so cloud work can be checked** (tests and one internal seam in `TmdbToken`; nothing the app does changes; not run on Windows yet).
+
+- **Before:** 75 failures, then the test host crashed and about 1,800 tests never ran. **Now:** the run ends. The last full one had 9,708 passes and 1 failure, a test that raced with its own index read; fixed, and it passes alone.
+- **Skipped off Windows, each with its reason:** 49 test methods (DPAPI, Windows PowerShell, .NET Framework's compiler, named events and kernel32). The list is [CORE-TESTS-LINUX.md](CORE-TESTS-LINUX.md), and a test keeps it whole. On Windows they all still run.
+- **Also fixed:** tests that shared static state or deleted a folder still being written, which could fail on Windows too. More such rare ones may be left on a busy container.
+
+Updated 2026-12-21, 2:23 PM PT: **The relay is ready to go online; it needs one more token permission.** Its last blocking finding is fixed (2:14 PM). The first real run was refused by Cloudflare and created nothing: the token has Cloudflare Pages only. The owner adds **Workers Scripts: Edit** ([steps](../tools/friend-inbox/README.md)). After a deploy the workflow now checks the live relay with throwaway keys, and a dry run now notices a missing Workers permission.
+
 Updated 2026-12-21, 2:14 PM PT: **Seven more findings of the security review fixed, the last Medium too** ([SECURITY-REVIEW.md](SECURITY-REVIEW.md); cloud tests only, no Windows build or run, nothing deployed).
 
 - **Flood limits on the relay:** in one inbox, 40 packs a day from one sender and 60 from one address; 300 requests a minute from one address. A copied request is refused, friend sync's too. The relay no longer waits for a fix, but nothing uses it yet.
@@ -36,6 +51,12 @@ Updated 2026-12-21, 2:07 PM PT: **Reviewed by reading, fixed in Core, not releas
 - **Decision:** the memory limit replaces cache sizes you set in `mpv.conf` (`backend/jellyfin_mpv_shim/player.py:4065`; documented). Default: keep it. Also, mpv's own back cache is 50 MiB, not the 150 in `memory_budget.py:32` and BRIDGE.md.
 
 Nothing was found in the Journal's Undo, its S2 E4 rows or ratings.
+
+Updated 2026-12-21, 2:18 PM PT: **The site is online: [nixie-app.pages.dev](https://nixie-app.pages.dev)** (2:17 PM PT; the owner added the two secrets, the dry run passed first).
+
+- Home offers 1.20.0; What's new and Roadmap load too. The invite page and the four themes were not looked at live.
+- **From now on** a push to `main` that changes `site/` updates it after its tests.
+- **The relay is still offline,** waiting for the open Medium in [SECURITY-REVIEW.md](SECURITY-REVIEW.md).
 
 Updated 2026-12-21, 2:04 PM PT: **Friend sync: the relay's next layer, engine built** (1.21 idea, off by default; nothing deployed, no Cloudflare account, no screens). The owner: go as far as the free plan allows, there are only two users.
 

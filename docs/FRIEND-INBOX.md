@@ -1,4 +1,4 @@
-# Friend inbox and link site (1.21: the relay and the client core are built; nothing is deployed)
+# Friend inbox and link site (1.21: the relay and the client core are built; the site and the relay are online, and no release uses the relay yet)
 
 One page. Source: the 2026-12-20, 5:40 PM roadmap entry. Nothing here touches a Cloudflare account until the maintainer says so.
 
@@ -73,7 +73,7 @@ Windows notifications while Nixie is closed, accounts, read receipts, anything o
 
 ## Tests
 - `tools/friend-inbox`: `npm test` (the Worker and box logic on Node's SQLite), `npm run test:runtime` (the same Worker in Cloudflare's own runtime, on this PC).
-- `FriendInboxTests` and `FriendInboxLiveTests` in Core. One is opt-in: Nixie's real socket against the real Worker, on loopback (`npm run relay`, then `NIXIE_INBOX_RELAY=http://127.0.0.1:8787`).
+- `FriendInboxTests` and `FriendInboxLiveTests` in Core. `LiveInboxRelayTests` is opt-in: Nixie's real socket against the real Worker, on loopback (`npm run relay`, then `NIXIE_INBOX_RELAY=http://127.0.0.1:8787`).
 - `FriendRequestsTests`: adding a friend, both sides. Still to write, with the screens: the dialog, off by default.
 
 ## Client core (built 2026-12-21, cloud tests only)
@@ -90,8 +90,8 @@ Windows notifications while Nixie is closed, accounts, read receipts, anything o
 - A hello goes out at once while `InboxLive` runs. A friend's full box holds back only what is for that friend.
 - Whoever starts the poller passes it `FriendRequests.Seen()`, and calls `Keep(poller)` after each arrival and on close.
 
-## Site (built 2026-12-21, not deployed)
-`site/`: download, what's new, roadmap and the `/f` page, which reads `NXI1-` and `NXF1-` codes. Until a release registers `nixie://`, it tells people to copy an `NXF1-` code into Friends; 1.20 can't read an `NXI1-` one. Its name is `nixie-app` (`nixie-app.pages.dev`; not checked that it is free). Steps to deploy: [site/README.md](../site/README.md).
+## Site (online since 2026-12-21)
+`site/`: download, what's new, roadmap and the `/f` page, which reads `NXI1-` and `NXF1-` codes. Until a release registers `nixie://`, it tells people to copy an `NXF1-` code into Friends; 1.20 can't read an `NXI1-` one. Its address is [nixie-app.pages.dev](https://nixie-app.pages.dev). Steps to deploy: [site/README.md](../site/README.md).
 
 # Friend sync: the next layer (built 2026-12-21 in Core and the Worker; not deployed, no screens)
 

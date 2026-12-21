@@ -43,7 +43,7 @@ public sealed class PageStateTests : IDisposable
 		}
 		if (Directory.Exists(_homeCacheFolder))
 		{
-			Directory.Delete(_homeCacheFolder, recursive: true);
+			TestFolder.Delete(_homeCacheFolder); // a save may still be writing behind a test that ended
 		}
 	}
 

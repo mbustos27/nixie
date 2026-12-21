@@ -17,7 +17,7 @@ Every document in the repository, by subject. New here? Start with [What Nixie d
 - [ROADMAP.md](ROADMAP.md): what is planned, built and released, newest entry first, with the release rules.
 - [ROADMAP-ARCHIVE.md](ROADMAP-ARCHIVE.md): the roadmap's older entries.
 - [KNOWN-ISSUES.md](KNOWN-ISSUES.md): what is open, accepted or not verified, and the fix queue.
-- [FRIEND-INBOX.md](FRIEND-INBOX.md): the design of the friend inbox and link site (an idea; nothing is deployed).
+- [FRIEND-INBOX.md](FRIEND-INBOX.md): the design of the friend inbox and link site (both are online; no release uses the relay yet).
 
 ## How it works
 
@@ -45,7 +45,7 @@ Every document in the repository, by subject. New here? Start with [What Nixie d
 - [RELEASE.md](RELEASE.md): how a release is built, verified and published.
 - [UPSTREAM.md](UPSTREAM.md): the upstream commits Nixie is built from, and how to merge from them.
 - [tools/collections/README.md](../tools/collections/README.md): the category catalog and its census.
-- [site/README.md](../site/README.md): the public site (download, what's new, roadmap, friend invites) and its tests; not deployed.
+- [site/README.md](../site/README.md): the public site (download, what's new, roadmap, friend invites) and its tests; online at [nixie-app.pages.dev](https://nixie-app.pages.dev).
 - [tools/friend-inbox/README.md](../tools/friend-inbox/README.md): the friend inbox relay draft and its tests.
 
 ## Research notes

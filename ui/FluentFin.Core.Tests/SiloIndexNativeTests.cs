@@ -107,7 +107,8 @@ public sealed class SiloIndexNativeTests : IDisposable
 		Assert.Equal(4, fake.Asked.Count(x => x.StartsWith("/api/v2/catalog?library_id=", StringComparison.Ordinal) && x.Contains("limit=200", StringComparison.Ordinal)));
 		Assert.All(fake.Asked.Where(x => x.Contains("type=video", StringComparison.Ordinal)), x => Assert.Equal("/api/v2/catalog?type=video&sort=-added_at&limit=1", x));
 
-		// the cards by id: from the index, no request
+		// the cards by id: from the index, no request; the read's own last steps (ratings, the seasonal picks) are over first
+		await index.Settled;
 		var asked = fake.Asked.Count;
 		using (ServerImages.SiloForTests(silo.Artwork!)) // the pictures the whole read's pages noted
 		{

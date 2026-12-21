@@ -101,7 +101,7 @@ public sealed class RunDevDataFolderTests : IDisposable
 	[System.Runtime.InteropServices.DllImport("kernel32.dll")]
 	private static extern nint LocalFree(nint memory);
 
-	[Fact]
+	[WindowsFact(NeedsWindows.PowerShell)]
 	public void ByDefault_TheDevBuildGetsItsOwnDataFolder_NotTheInstalledCopys()
 	{
 		var said = DryRun(null);
@@ -110,14 +110,14 @@ public sealed class RunDevDataFolderTests : IDisposable
 		Assert.Contains($"Data: {own} (the dev build's own", said);
 	}
 
-	[Fact]
+	[WindowsFact(NeedsWindows.PowerShell)]
 	public void TheSelfTest_IsOnTheSameOwnFolder()
 	{
 		var own = Path.Combine(LocalAppData, "Nixie-dev");
 		Assert.EndsWith($"Nixie.exe --mpv-selftest --data-dir \"{own}\"", Started(DryRun(null, "-SelfTest")));
 	}
 
-	[Fact]
+	[WindowsFact(NeedsWindows.PowerShell)]
 	public void DataDir_IsPassedInFull_WithNoTrailingBackslash()
 	{
 		var folder = Path.Combine(_scratch.FullName, "a data folder");
@@ -126,7 +126,7 @@ public sealed class RunDevDataFolderTests : IDisposable
 		Assert.EndsWith($"Nixie.exe --data-dir \"{folder}\"", Started(DryRun(Path.Combine(_scratch.FullName, "other"), "-DataDir", folder)));
 	}
 
-	[Fact]
+	[WindowsFact(NeedsWindows.PowerShell)]
 	public void TheVariable_IsLeftToNixie_AndNamedAsTheDataFolder()
 	{
 		var folder = Path.Combine(_scratch.FullName, "from the variable");
@@ -136,7 +136,7 @@ public sealed class RunDevDataFolderTests : IDisposable
 	}
 
 	// review m2 (1.12.5): "D:\" lost its backslash and reached Nixie as "D:", that drive's current folder
-	[Fact]
+	[WindowsFact(NeedsWindows.PowerShell)]
 	public void DataDir_ADriveRoot_StaysTheRoot()
 	{
 		var driveRoot = Path.GetPathRoot(_scratch.FullName)!;
@@ -149,7 +149,7 @@ public sealed class RunDevDataFolderTests : IDisposable
 		Assert.Equal(["--data-dir", folder], ArgumentsNixieGets(DryRun(null, "-DataDir", folder + "\\")));
 	}
 
-	[Fact]
+	[WindowsFact(NeedsWindows.PowerShell)]
 	public void SharedData_StartsOnTheInstalledCopysFolder_OnlyWhenAskedFor()
 	{
 		var said = DryRun(null, "-SharedData");
@@ -160,7 +160,7 @@ public sealed class RunDevDataFolderTests : IDisposable
 
 	// review m1 (1.12.5): with the variable set, -SharedData said the installed copy's folder while Nixie, started with the
 	// variable and no --data-dir, used the variable's
-	[Fact]
+	[WindowsFact(NeedsWindows.PowerShell)]
 	public void SharedData_LeavesTheVariableOutOfNixiesEnvironment_AndTheShellKeepsIt()
 	{
 		var variable = Path.Combine(_scratch.FullName, "from the variable");

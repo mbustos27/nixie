@@ -30,20 +30,20 @@ public sealed class TmdbToken(ILocalSettingsService settings)
 	/// Whether a token is kept at all (the settings entry has bytes), without decrypting it: the Trailer button's draw reads this
 	/// (a page draw never decrypts); a press then reads the token itself (<see cref="Read"/>).
 	/// </summary>
-	public bool IsKept => OperatingSystem.IsWindows() && Protected() is { Length: > 0 };
+	public bool IsKept => CanKeep && Protected() is { Length: > 0 };
 	// end 1.10 trailer
 
 	/// <summary>The token, or null: none kept, or one this Windows user can't decrypt (another account's, another PC's).</summary>
 	public string? Read()
 	{
-		if (!OperatingSystem.IsWindows() || Protected() is not { Length: > 0 } bytes)
+		if (!CanKeep || Protected() is not { Length: > 0 } bytes)
 		{
 			return null;
 		}
 
 		try
 		{
-			var token = bytes.Unprotect(settings.GetEntropyBytes()).Trim();
+			var token = Unseal(bytes).Trim();
 			return token.Length == 0 ? null : token;
 		}
 		catch (CryptographicException)
@@ -70,12 +70,12 @@ public sealed class TmdbToken(ILocalSettingsService settings)
 			return problem;
 		}
 
-		if (!OperatingSystem.IsWindows())
+		if (!CanKeep)
 		{
 			return "Keeping a token needs Windows.";
 		}
 
-		settings.SaveSetting(SettingName, t.Protect(settings.GetEntropyBytes()));
+		settings.SaveSetting(SettingName, Seal(t));
 		Changed?.Invoke(this, EventArgs.Empty);
 		return null;
 	}
@@ -91,6 +91,22 @@ public sealed class TmdbToken(ILocalSettingsService settings)
 		settings.SaveSetting<byte[]?>(SettingName, null);
 		Changed?.Invoke(this, EventArgs.Empty);
 	}
+
+	/// <summary>
+	/// Tests only, where there is no DPAPI (Linux): what stands in for it, so the tests of what a kept token does run there too.
+	/// The app never sets it, so off Windows it still keeps nothing.
+	/// </summary>
+	internal (Func<string, byte[]> Protect, Func<byte[], string> Unprotect)? StandIn { get; init; }
+
+	private bool CanKeep => OperatingSystem.IsWindows() || StandIn is not null;
+
+	private byte[] Seal(string token) =>
+		StandIn is { } standIn ? standIn.Protect(token)
+			: OperatingSystem.IsWindows() ? token.Protect(settings.GetEntropyBytes()) : throw new PlatformNotSupportedException();
+
+	private string Unseal(byte[] bytes) =>
+		StandIn is { } standIn ? standIn.Unprotect(bytes)
+			: OperatingSystem.IsWindows() ? bytes.Unprotect(settings.GetEntropyBytes()) : throw new PlatformNotSupportedException();
 
 	private byte[]? Protected()
 	{

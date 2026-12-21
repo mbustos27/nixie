@@ -21,7 +21,7 @@ public sealed class ServerWordsTests
 	/// The server administration's own tabs (Settings, for the server's administrators only): its first tab is called
 	/// "Dashboard". That is this app's page, not a step it gives the user.
 	/// </summary>
-	private static readonly string[] s_adminArea = [@"FluentFin.Core\Admin\AdminSections.cs"];
+	private static readonly string[] s_adminArea = [Path.Combine("FluentFin.Core", "Admin", "AdminSections.cs")];
 
 	/// <summary>The app's own projects (not its tests): what the app shows comes from these.</summary>
 	private static readonly string[] s_appProjects = ["FluentFin", "FluentFin.Core", "FluentFin.Plugins", "FluentFin.UI.Core"];
@@ -29,7 +29,7 @@ public sealed class ServerWordsTests
 	/// <summary>The user-facing documents outside the app, from the repository's root.</summary>
 	private static readonly string[] s_documents =
 	[
-		"README.md", @"docs\FEATURES.md", @"tools\release\README.txt", @"tools\release\installer\Nixie.en-us.wxl",
+		"README.md", Path.Combine("docs", "FEATURES.md"), Path.Combine("tools", "release", "README.txt"), Path.Combine("tools", "release", "installer", "Nixie.en-us.wxl"),
 		"PRIVACY.md", // 1.7.3: it said "Your Jellyfin server" and "your own server"
 		.. IssueTemplates(), // 1.7.3: Report a problem leads to them; the bug form said "your server's address" and "Jellyfin's Dashboard shows it"
 	];
@@ -62,7 +62,7 @@ public sealed class ServerWordsTests
 		}
 
 		Assert.True(found.Count == 0, "Rule 11 (\"the server\" or \"the server you use\"; no step on the server):\n" + string.Join('\n', found));
-		Assert.Contains(@".github\ISSUE_TEMPLATE\bug.yml", s_documents); // the form Report a problem leads to
+		Assert.Contains(Path.Combine(".github", "ISSUE_TEMPLATE", "bug.yml"), s_documents); // the form Report a problem leads to
 	}
 
 	// 1.7.3 (rule 11): the sign-in page said "turned off on the server (Dashboard > General > Quick Connect)", and Quick
