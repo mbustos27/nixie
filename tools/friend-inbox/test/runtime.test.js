@@ -14,7 +14,8 @@ async function identity() {
 }
 async function call(id, method, path, body, more = {}) {
   const ts = String(Date.now());
-  const sig = new Uint8Array(await crypto.subtle.sign('Ed25519', id.kp.privateKey, new TextEncoder().encode(`${method}\n${path.split('?')[0]}\n${ts}`)));
+  const text = ['nixie-inbox-v1', relay.url.host, method, path, ts, await keyHash(new TextEncoder().encode(body ?? ''))].join('\n');
+  const sig = new Uint8Array(await crypto.subtle.sign('Ed25519', id.kp.privateKey, new TextEncoder().encode(text)));
   return relay.mf.dispatchFetch(new URL(path, relay.url), { method, body, headers: { 'X-Key': id.b64, 'X-Ts': ts, 'X-Sig': bytesToB64u(sig), ...more } });
 }
 async function live(id, since = 0) {

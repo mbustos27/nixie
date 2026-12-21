@@ -213,6 +213,10 @@ public sealed class PunchRoamTests
 	}
 
 	[Fact]
+	public void AnInviteThatSaysItLivesForAHundredYears_IsNotTriedForLongerThanARealOne() =>
+		Assert.Equal(PunchTiming.Guest.Window, PunchTiming.GuestFor(TimeSpan.FromDays(36500)).Window);
+
+	[Fact]
 	public async Task ASlowedGuest_SendsFarFewerProbes_AfterTheSlowTime()
 	{
 		var net = new TwoPaths { LoseFirst = false };

@@ -15,7 +15,7 @@ What a peer can and can't do, and what is not promised:
   and the counter must rise. A stranger on the path can't make the other side pause, seek or change speed, nor replay an old line.
 - **Not promised:** the lines are not encrypted (position, pause state, speed and a title id are readable on the path), and a path attacker can
   cut the link. Use a VPN (Tailscale) for privacy; the sealing is for integrity.
-- **A stranger at the port** (the router option makes it reachable from the internet): at most 8 are talked to at once, each has 5 s to say a
+- **A stranger at the port** (the router option makes it reachable from the internet): at most 8 are talked to at once (4 from one address), each has 5 s to say a
   good hello, a line is cut off at 4 KB while it is read, a link that goes quiet for 45 s is dropped, nothing a peer sends can throw past its own
   connection, and the port closes (and the router mapping with it) as soon as the one friend is in, or when the invite's 30 minutes run out. The
   host listens on the address typed when it is one of this PC's own, and on every address only when it is not.

@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
@@ -8,9 +9,10 @@ namespace FluentFin.Core.Social.Inbox;
 
 /// <summary>
 /// Nixie 1.21 (friend inbox): a suggestion pack sealed for one recipient, as the relay holds it. The relay sees only this text.
-/// Layout (bytes, then base64url after "NXS1."): version 1, the sender's key (32), a one-use X25519 key (32), the nonce (12),
-/// the AES-GCM tag (16), the ciphertext (a Brotli-packed pack), and an Ed25519 signature (64) by the sender over everything before it
-/// plus the recipient's key, so a copied pack can't be sent on to someone else. The AES key comes from HKDF of the X25519 secret
+/// Layout (bytes, then base64url after "NXS1."): the kind, a one-use X25519 key (32), the nonce (12), the AES-GCM tag (16) and the
+/// ciphertext: the sender's key (32), their Ed25519 signature (64), when it was sealed (8, Unix ms) and the Brotli-packed content. The
+/// sender is inside, so a row on the relay doesn't say who wrote it. The signature covers the kind, the one-use key, the recipient's key,
+/// the time and the content, so nobody can send a copy on to someone else or make it look new. The AES key comes from HKDF of the X25519 secret
 /// (recipient's key converted from their Ed25519 one), salted with both public halves. At most <see cref="MaxText"/> characters, the
 /// relay's 16 KB; <see cref="Seal"/> drops titles from the end until it fits. The first byte says what is inside: 1 a suggestion pack,
 /// 2 a watch code (an invite, or the answer to a direct one), so a friend gets it without copying and pasting.
@@ -20,18 +22,28 @@ public static class SealedPack
 	public const string Prefix = "NXS1.";
 	public const int MaxText = 16 * 1024;
 	private const int MaxPacked = 48 * 1024;
+	private const int MaxId = 64; // a pack's own id is stored on this PC: 32 characters as Nixie makes them
+	private const int Head = 1 + 32;
+	private const int Inner = 32 + 64;
+	private static readonly byte[] SignedAs = Encoding.ASCII.GetBytes("nixie-inbox-pack-v1\n"); // never the start of a relay request, signed with the same key
 	private const byte KindPack = 1;
 	private const byte KindWatch = 2;
 	private static readonly byte[] Info = Encoding.ASCII.GetBytes("nixie-inbox-v1");
 
-	/// <summary>The sealed text for <paramref name="to"/>, with as many of the pack's titles as fit; null when not even the note fits.</summary>
-	public static string? Seal(SuggestionPack pack, InboxIdentity from, InboxAddress to)
+	/// <summary>The sealed text for <paramref name="to"/>, with as many of the pack's titles as fit; null when not even the note fits, or the key is no key.</summary>
+	/// <param name="at">When it is sealed: now, unless a test says otherwise.</param>
+	public static string? Seal(SuggestionPack pack, InboxIdentity from, InboxAddress to, DateTimeOffset? at = null)
 	{
 		ArgumentNullException.ThrowIfNull(pack);
+		if (!InboxKeys.IsPoint(to.PublicKey))
+		{
+			return null;
+		}
+
 		var titles = pack.Titles.ToList();
 		while (true)
 		{
-			var text = SealAll(pack with { Titles = titles }, from, to);
+			var text = SealAll(pack with { Titles = titles }, from, to, at: at);
 			if (text.Length <= MaxText)
 			{
 				return text;
@@ -47,25 +59,27 @@ public static class SealedPack
 	}
 
 	/// <summary>A watch code sealed for <paramref name="to"/>: an invite (<c>NXW1-</c>) or an answer (<c>NXA1-</c>), as its own ToCode wrote it; null for anything else.</summary>
-	public static string? SealWatch(string code, InboxIdentity from, InboxAddress to) =>
-		IsWatchCode(code) ? SealBytes(KindWatch, Encoding.ASCII.GetBytes(code), from, to, null) : null;
+	public static string? SealWatch(string code, InboxIdentity from, InboxAddress to, DateTimeOffset? at = null) =>
+		IsWatchCode(code) && InboxKeys.IsPoint(to.PublicKey) ? SealBytes(KindWatch, Encoding.ASCII.GetBytes(code), from, to, null, at) : null;
 
 	private static bool IsWatchCode(string? code) =>
 		code is { Length: <= WatchInvite.MaxCode } && (code.StartsWith(WatchInvite.Prefix, StringComparison.Ordinal) || code.StartsWith(Punch.PunchAnswer.Prefix, StringComparison.Ordinal))
 		&& code.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
 
 	/// <param name="claimedSender">Tests only: the key written as the sender, to build what a forger would send.</param>
-	internal static string SealAll(SuggestionPack pack, InboxIdentity from, InboxAddress to, byte[]? claimedSender = null) =>
-		SealBytes(KindPack, JsonSerializer.SerializeToUtf8Bytes(pack, SuggestionPack.Options), from, to, claimedSender);
+	internal static string SealAll(SuggestionPack pack, InboxIdentity from, InboxAddress to, byte[]? claimedSender = null, DateTimeOffset? at = null) =>
+		SealBytes(KindPack, JsonSerializer.SerializeToUtf8Bytes(pack, SuggestionPack.Options), from, to, claimedSender, at);
 
-	private static string SealBytes(byte kind, byte[] content, InboxIdentity from, InboxAddress to, byte[]? claimedSender)
+	private static string SealBytes(byte kind, byte[] content, InboxIdentity from, InboxAddress to, byte[]? claimedSender, DateTimeOffset? at)
 	{
-		var plain = Brotli(content);
+		byte[] plain = [.. new byte[8], .. Brotli(content)];
+		BinaryPrimitives.WriteInt64BigEndian(plain, (at ?? DateTimeOffset.UtcNow).ToUnixTimeMilliseconds());
 		var ephemeral = new X25519PrivateKeyParameters(RandomNumberGenerator.GetBytes(32));
 		var ephPub = ephemeral.GeneratePublicKey().GetEncoded();
 		var key = Derive(ephemeral, InboxKeys.ToX25519Public(to.PublicKey) ?? throw new ArgumentException("not a key", nameof(to)), ephPub, to.PublicKey);
 		var nonce = RandomNumberGenerator.GetBytes(12);
-		var header = Header(kind, claimedSender ?? from.Me.PublicKey, ephPub);
+		byte[] header = [kind, .. ephPub];
+		plain = [.. claimedSender ?? from.Me.PublicKey, .. from.Sign(Signed(kind, ephPub, to.PublicKey, plain)), .. plain];
 		var cipher = new byte[plain.Length];
 		var tag = new byte[16];
 		using (var gcm = new AesGcm(key, 16))
@@ -79,8 +93,7 @@ public static class SealedPack
 		nonce.CopyTo(body, header.Length);
 		tag.CopyTo(body, header.Length + 12);
 		cipher.CopyTo(body, header.Length + 28);
-		var signature = from.Sign([.. body, .. to.PublicKey]);
-		return Prefix + Base64Url.Encode([.. body, .. signature]);
+		return Prefix + Base64Url.Encode(body);
 	}
 
 	/// <summary>
@@ -96,53 +109,53 @@ public static class SealedPack
 		}
 
 		var all = Base64Url.TryDecode(text[Prefix.Length..]);
-		if (all is null || all.Length < 1 + 32 + 32 + 12 + 16 + 64 || all[0] is not (KindPack or KindWatch))
-		{
-			return OpenResult.Bad;
-		}
-
-		var body = all[..^64];
-		var signature = all[^64..];
-		var sender = all[1..33];
-		var friend = knownSenders.FirstOrDefault(s => s.PublicKey.AsSpan().SequenceEqual(sender));
-		if (friend is null)
-		{
-			return OpenResult.Unknown;
-		}
-
-		if (!InboxKeys.Verify(friend.PublicKey, [.. body, .. me.Me.PublicKey], signature))
+		if (all is null || all.Length < Head + 12 + 16 + Inner + 8 || all[0] is not (KindPack or KindWatch))
 		{
 			return OpenResult.Bad;
 		}
 
 		try
 		{
-			var ephPub = all[33..65];
+			var ephPub = all[1..Head];
 			var secretKey = Derive(new X25519PrivateKeyParameters(me.X25519Private()), ephPub, ephPub, me.Me.PublicKey);
-			var nonce = all[65..77];
-			var tag = all[77..93];
-			var cipher = body[93..];
+			var nonce = all[Head..(Head + 12)];
+			var tag = all[(Head + 12)..(Head + 28)];
+			var cipher = all[(Head + 28)..];
 			var plain = new byte[cipher.Length];
 			using (var gcm = new AesGcm(secretKey, 16))
 			{
-				byte[] aad = [.. body[..65], .. me.Me.PublicKey];
+				byte[] aad = [.. all[..Head], .. me.Me.PublicKey];
 				gcm.Decrypt(nonce, cipher, tag, plain, aad);
 			}
 
-			var json = Unbrotli(plain);
-			if (all[0] == KindWatch)
+			var friend = knownSenders.FirstOrDefault(s => s.PublicKey.AsSpan().SequenceEqual(plain.AsSpan(0, 32)));
+			if (friend is null)
 			{
-				var code = json is null ? null : Encoding.ASCII.GetString(json);
-				return IsWatchCode(code) ? new OpenResult(friend, null, false, code) : OpenResult.Bad;
+				return OpenResult.Unknown;
 			}
 
-			var pack = json is null ? null : JsonSerializer.Deserialize<SuggestionPack>(json, SuggestionPack.Options);
-			if (pack is null || pack.Titles is null || string.IsNullOrEmpty(pack.Id) || pack.Version > SuggestionPack.CurrentVersion)
+			var content = plain[Inner..];
+			if (!InboxKeys.Verify(friend.PublicKey, Signed(all[0], ephPub, me.Me.PublicKey, content), plain[32..Inner]))
 			{
 				return OpenResult.Bad;
 			}
 
-			return new OpenResult(friend, SuggestionPack.Cleaned(pack), false);
+			// signed, so the relay can change neither: one name for each sealing, and when it was
+			var stamp = new SealStamp(Convert.ToHexStringLower(SHA256.HashData([.. friend.PublicKey, .. ephPub])), DateTimeOffset.FromUnixTimeMilliseconds(BinaryPrimitives.ReadInt64BigEndian(content)));
+			var json = Unbrotli(content[8..]);
+			if (all[0] == KindWatch)
+			{
+				var code = json is null ? null : Encoding.ASCII.GetString(json);
+				return IsWatchCode(code) ? new OpenResult(friend, null, false, code) { Stamp = stamp } : OpenResult.Bad;
+			}
+
+			var pack = json is null ? null : JsonSerializer.Deserialize<SuggestionPack>(json, SuggestionPack.Options);
+			if (pack is null || pack.Titles is null || pack.Id is not { Length: > 0 and <= MaxId } || pack.Version > SuggestionPack.CurrentVersion)
+			{
+				return OpenResult.Bad;
+			}
+
+			return new OpenResult(friend, SuggestionPack.Cleaned(pack), false) { Stamp = stamp };
 		}
 		catch (Exception ex) when (ex is CryptographicException or JsonException or ArgumentException or InvalidDataException or InvalidOperationException)
 		{
@@ -150,7 +163,7 @@ public static class SealedPack
 		}
 	}
 
-	private static byte[] Header(byte kind, byte[] sender, byte[] ephPub) => [kind, .. sender, .. ephPub];
+	private static byte[] Signed(byte kind, byte[] ephPub, byte[] recipientEd, byte[] content) => [.. SignedAs, kind, .. ephPub, .. recipientEd, .. content];
 
 	// both sides reach the same secret: eph private x recipient X25519 public, or recipient private x eph public
 	private static byte[] Derive(X25519PrivateKeyParameters mine, byte[] theirX25519, byte[] ephPub, byte[] recipientEd)
@@ -191,9 +204,14 @@ public static class SealedPack
 	}
 }
 
+/// <summary>Which sealing a pack is and when it was made, both signed by the sender: how <see cref="InboxSeen"/> knows one that comes again.</summary>
+public sealed record SealStamp(string Id, DateTimeOffset At);
+
 /// <summary>What <see cref="SealedPack.Open"/> found: the sender and the pack or the watch code, or why not.</summary>
 public sealed record OpenResult(InboxAddress? From, SuggestionPack? Pack, bool IsUnknownSender, string? WatchCode = null)
 {
+	public SealStamp? Stamp { get; init; }
+
 	public bool IsOk => Pack is not null || WatchCode is not null;
 
 	public static OpenResult Bad { get; } = new(null, null, false);

@@ -38,6 +38,7 @@ public sealed class InboxLive(InboxPoller poller, IInboxSocket socket, Action<In
 	private Task _loops = Task.CompletedTask;
 	private int _state;
 	private volatile bool _readNow;
+	private volatile bool _sendNow;
 
 	internal TimeProvider Time { get; init; } = TimeProvider.System;
 
@@ -110,6 +111,7 @@ public sealed class InboxLive(InboxPoller poller, IInboxSocket socket, Action<In
 	{
 		if (queued)
 		{
+			_sendNow = true;
 			Wake();
 		}
 
@@ -163,7 +165,7 @@ public sealed class InboxLive(InboxPoller poller, IInboxSocket socket, Action<In
 			{
 				tries++;
 				wait = open.Failure == InboxFailure.Refused ? AfterRefusal : Backoff(tries, Jitter());
-				wait = open.RetryAfter is { } asked && asked > wait ? asked : wait;
+				wait = open.RetryAfter is { } asked && asked > wait ? (asked > InboxSchedule.Longest ? InboxSchedule.Longest : asked) : wait; // a wait of months would end this loop
 			}
 
 			await Task.Delay(wait, Time, ct).ConfigureAwait(false);
@@ -181,12 +183,15 @@ public sealed class InboxLive(InboxPoller poller, IInboxSocket socket, Action<In
 		var behind = new InboxSchedule(Jitter);
 		var sendAt = Time.GetUtcNow();
 		var readAt = sendAt;
+		var onlyFull = false; // what waits is for full boxes: anything else still goes out at once
 		while (true)
 		{
-			if (poller.Waiting > 0 && Time.GetUtcNow() >= sendAt)
+			if (poller.Waiting > 0 && (Time.GetUtcNow() >= sendAt || (onlyFull && _sendNow)))
 			{
+				_sendNow = false;
 				var sent = await poller.SendAsync(ct).ConfigureAwait(false);
 				sendAt = Time.GetUtcNow();
+				onlyFull = sent.IsFullBox;
 				if (sent.Failure == InboxFailure.None)
 				{
 					sending.Succeeded();

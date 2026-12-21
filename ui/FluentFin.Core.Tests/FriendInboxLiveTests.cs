@@ -20,7 +20,7 @@ public sealed class FriendInboxLiveTests
 
 	private static SuggestionPack Pack(string film) => SuggestionPack.Create([new PackTitle(PackTitle.Movie, film, 2001, Tmdb: "7")], null, Now);
 
-	private string Sealed(string film) => SealedPack.Seal(Pack(film), _alice, _bob.Me)!;
+	private string Sealed(string film, DateTimeOffset? at = null) => SealedPack.Seal(Pack(film), _alice, _bob.Me, at ?? Now)!;
 
 	private InboxPoller Poller(long since = 0) =>
 		new(new InboxClient(new HttpClient(_relay), new Uri("https://relay.example"), _bob, () => Now), _bob, () => [_alice.Me], new InboxSchedule(() => 0.5), since, () => Now);
@@ -128,6 +128,32 @@ public sealed class FriendInboxLiveTests
 	}
 
 	[Fact]
+	public async Task A_friends_full_box_does_not_hold_back_what_is_for_another()
+	{
+		_socket.Refuse(InboxFailure.Offline);
+		var full = InboxIdentity.Create("Full").Me;
+		_relay.Full = InboxRequests.BoxPath(full);
+		await using var live = Live();
+		live.Start();
+		await Until(() => _relay.Lists == 1 && _time.HasWaitOf(TimeSpan.FromSeconds(30)));
+		live.Send(full, Pack("Stuck"));
+		await Until(() => _relay.Puts == 1 && _time.HasWaitOf(TimeSpan.FromSeconds(30)));
+		live.Send(_alice.Me, Pack("Out"));
+		await Until(() => _relay.Puts == 3); // the full box asked once more, and Alice's: no time passed
+		await Task.Delay(100);
+		Assert.Equal(3, _relay.Puts); // and the full one isn't asked over and over
+	}
+
+	[Fact]
+	public async Task A_relay_that_says_wait_for_years_is_dialed_again_after_six_hours()
+	{
+		_socket.Refuse(InboxFailure.Busy, TimeSpan.FromSeconds(int.MaxValue));
+		await using var live = Live();
+		live.Start();
+		await Until(() => _time.HasWaitOf(TimeSpan.FromHours(6)));
+	}
+
+	[Fact]
 	public async Task A_relay_that_cannot_answer_keeps_the_queue()
 	{
 		_relay.PutStatus = HttpStatusCode.ServiceUnavailable;
@@ -177,17 +203,17 @@ public sealed class FriendInboxLiveTests
 		var code = WatchInvite.Create("203.0.113.7", 45000, "Alice", Now).ToCode();
 		var got = new List<InboxArrival>();
 		var poller = Poller();
-		var text = SealedPack.SealWatch(code, _alice, _bob.Me)!;
+		var text = SealedPack.SealWatch(code, _alice, _bob.Me, Now)!;
 		Assert.DoesNotContain(code, text);
 		Assert.True(poller.Take(new InboxPackRow(1, text), got.Add));
 		Assert.Equal(code, got[0].WatchCode);
 		Assert.Null(got[0].Pack);
 
 		var answer = "NXA1-" + Base64Url.Encode(Encoding.UTF8.GetBytes("{}"));
-		Assert.True(poller.Take(new InboxPackRow(2, SealedPack.SealWatch(answer, _alice, _bob.Me)!), got.Add));
+		Assert.True(poller.Take(new InboxPackRow(2, SealedPack.SealWatch(answer, _alice, _bob.Me, Now)!), got.Add));
 
 		var old = WatchInvite.Create("203.0.113.7", 45000, "Alice", Now - TimeSpan.FromHours(1)).ToCode();
-		Assert.False(poller.Take(new InboxPackRow(3, SealedPack.SealWatch(old, _alice, _bob.Me)!), got.Add));
+		Assert.False(poller.Take(new InboxPackRow(3, SealedPack.SealWatch(old, _alice, _bob.Me, Now)!), got.Add));
 		Assert.Null(SealedPack.SealWatch("https://example.com", _alice, _bob.Me));
 		Assert.Equal(2, got.Count);
 	}
@@ -202,19 +228,19 @@ public sealed class FriendInboxLiveTests
 	{
 		var relay = new Uri(Environment.GetEnvironmentVariable(InboxRelayFactAttribute.Variable)!);
 		Assert.True(relay.IsLoopback);
-		using var http = new HttpClient();
+		using var http = InboxClient.NewHttp();
 		static DateTimeOffset Clock() => DateTimeOffset.UtcNow;
 		var poller = new InboxPoller(new InboxClient(http, relay, _bob, Clock), _bob, () => [_alice.Me], new InboxSchedule());
 		await using var live = new InboxLive(poller, new InboxSocket(relay, _bob, Clock), i => _got.Writer.TryWrite(i));
 		var alice = new InboxClient(http, relay, _alice, Clock);
-		Assert.True((await alice.PutAsync(_bob.Me, Sealed("Waiting"))).IsOk);
+		Assert.True((await alice.PutAsync(_bob.Me, Sealed("Waiting", Clock()))).IsOk);
 		live.Start();
 		Assert.Equal("Waiting", await NextFilm());
 		await Until(() => live.State == InboxLiveState.Live);
 		await Task.Delay(300); // the start's own read is over: what comes now is pushed
 
 		var watch = System.Diagnostics.Stopwatch.StartNew();
-		Assert.True((await alice.PutAsync(_bob.Me, Sealed("Pushed"))).IsOk);
+		Assert.True((await alice.PutAsync(_bob.Me, Sealed("Pushed", Clock()))).IsOk);
 		Assert.Equal("Pushed", await NextFilm());
 		Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2), $"{watch.ElapsedMilliseconds} ms"); // a poll is 30 s away
 
@@ -238,13 +264,14 @@ public sealed class FriendInboxLiveTests
 	{
 		private readonly Channel<Line> _accepted = Channel.CreateUnbounded<Line>();
 		private InboxFailure _refuse;
+		private TimeSpan? _retryAfter;
 		private int _opens;
 
 		public int Opens => Volatile.Read(ref _opens);
 
 		public long LastSince { get; private set; }
 
-		public void Refuse(InboxFailure why) => _refuse = why;
+		public void Refuse(InboxFailure why, TimeSpan? retryAfter = null) => (_refuse, _retryAfter) = (why, retryAfter);
 
 		public async Task<Line> Accept()
 		{
@@ -258,7 +285,7 @@ public sealed class FriendInboxLiveTests
 			Interlocked.Increment(ref _opens);
 			if (_refuse != InboxFailure.None)
 			{
-				return Task.FromResult(new InboxCall<IInboxConnection>(null, _refuse));
+				return Task.FromResult(new InboxCall<IInboxConnection>(null, _refuse, _retryAfter));
 			}
 
 			var line = new Line();
@@ -314,12 +341,15 @@ public sealed class FriendInboxLiveTests
 
 		public bool IgnoreSince { get; set; }
 
+		/// <summary>The path of a box that is full.</summary>
+		public string? Full { get; set; }
+
 		protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
 		{
 			var answer = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"id\":1}") };
 			if (request.Method == HttpMethod.Put)
 			{
-				answer.StatusCode = PutStatus;
+				answer.StatusCode = request.RequestUri!.AbsolutePath == Full ? HttpStatusCode.TooManyRequests : PutStatus;
 				answer.Headers.RetryAfter = RetryAfter is { } wait ? new(wait) : null;
 				Interlocked.Increment(ref _puts);
 			}

@@ -13,7 +13,8 @@ async function identity() {
   return { kp, pub, b64: bytesToB64u(pub), hash: await keyHash(pub) };
 }
 async function req(id, method, path, { body, ts = NOW, tamper } = {}) {
-  const sig = new Uint8Array(await crypto.subtle.sign('Ed25519', id.kp.privateKey, enc.encode(`${method}\n${path.split('?')[0]}\n${ts}`)));
+  const text = ['nixie-inbox-v1', 'x.example', method, path, ts, await keyHash(enc.encode(body ?? ''))].join('\n');
+  const sig = new Uint8Array(await crypto.subtle.sign('Ed25519', id.kp.privateKey, enc.encode(text)));
   if (tamper) sig[0] ^= 1;
   return new Request('https://x.example' + path, { method, body, headers: { 'X-Key': id.b64, 'X-Ts': String(ts), 'X-Sig': bytesToB64u(sig) } });
 }
@@ -169,4 +170,39 @@ test('unknown paths are 404 and wrong methods 405', async () => {
   assert.equal((await handle(new Request('https://x.example/'), e, NOW)).status, 404);
   assert.equal((await handle(new Request('https://x.example/box/zz'), e, NOW)).status, 404);
   assert.equal((await handle(await req(a, 'POST', `/box/${a.hash}`), e, NOW)).status, 405);
+});
+
+// ---- the 2026-12-21 security review (docs/SECURITY-REVIEW.md)
+test('a signature covers the body: the same headers with another body are refused', async () => {
+  const e = env(), a = await identity(), b = await identity();
+  const good = await req(a, 'PUT', `/box/${b.hash}`, { body: 'x' });
+  assert.equal((await handle(new Request(good.url, { method: 'PUT', body: 'y', headers: good.headers }), e, NOW)).status, 401);
+  assert.equal(e.BOX.packs(b.hash).length, 0);
+});
+
+test('a signature covers the query and the relay: neither can be changed', async () => {
+  const e = env(), a = await identity(), { headers } = await req(a, 'GET', `/box/${a.hash}?since=5`);
+  const as = async (url) => (await handle(new Request(url, { headers }), e, NOW)).status;
+  assert.equal(await as(`https://x.example/box/${a.hash}?since=5`), 200);
+  assert.equal(await as(`https://x.example/box/${a.hash}?since=0`), 401);
+  assert.equal(await as(`https://other.example/box/${a.hash}?since=5`), 401);
+});
+
+test('a big upload is stopped as it arrives, not read whole', async () => {
+  const e = env(), a = await identity(), signed = await req(a, 'PUT', `/box/${a.hash}`, { body: 'x' });
+  let sent = 0;
+  const body = new ReadableStream({ pull(c) { sent += 1024; if (sent > 1024 * 1024) c.close(); else c.enqueue(new Uint8Array(1024).fill(97)); } });
+  const r = await handle(new Request(signed.url, { method: 'PUT', body, duplex: 'half', headers: { 'X-Key': a.b64, 'X-Ts': String(NOW), 'X-Sig': signed.headers.get('X-Sig') } }), e, NOW);
+  assert.equal(r.status, 413);
+  assert.ok(sent < 64 * 1024, `read ${sent} bytes`);
+});
+
+test('writes sent at the same moment pass neither limit', async () => {
+  const e = env(), a = await identity(), b = await identity();
+  const same = await Promise.all(Array.from({ length: MAX_WRITES_PER_HOUR + 15 }, () => req(a, 'PUT', `/box/${b.hash}`, { body: 'x' })));
+  const got = await Promise.all(same.map((r) => handle(r, e, NOW)));
+  assert.equal(got.filter((r) => r.status === 201).length, MAX_WRITES_PER_HOUR);
+  const others = await Promise.all(Array.from({ length: MAX_PER_BOX }, async () => req(await identity(), 'PUT', `/box/${b.hash}`, { body: 'x' })));
+  await Promise.all(others.map((r) => handle(r, e, NOW)));
+  assert.equal(e.BOX.packs(b.hash).length, MAX_PER_BOX);
 });

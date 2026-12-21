@@ -22,6 +22,8 @@ Run the tests (Node 22.19 or later):
 [.github/workflows/cloudflare.yml](../../.github/workflows/cloudflare.yml) runs both test suites and a build, then `wrangler deploy`. The
 one-time steps (a token, two repository secrets, a dry run, the first run) are in [site/README.md](../../site/README.md#put-it-online-the-maintainer-once).
 
+- **Not yet, for the relay:** anyone with a person's address can fill their box ([SECURITY-REVIEW.md](../../docs/SECURITY-REVIEW.md), the open Medium).
+  Until that is settled, pick **site** alone.
 - The first deploy is a run started by hand with **Dry run** off; pick **relay** to leave the site alone. Later pushes to `main` update it.
 - There is no database to create: the Durable Object class is made by the `[[migrations]]` part of `wrangler.toml`, which goes up with the
   Worker. Never edit a migration that was deployed; add a new one (`v2`) under it. A change that deletes a class deletes its boxes.
@@ -30,4 +32,4 @@ one-time steps (a token, two repository secrets, a dry run, the first run) are i
 
 Not verified: Cloudflare's own network (a deploy, the free plan's counters, sockets across a deploy), and the 30-day alarm firing on
 its own (the tests call it). A signed request can be replayed for 5 minutes by whoever holds a copy of it: a listing or a socket gives
-only ciphertext, and a repeated PUT stores the pack again.
+only ciphertext, and a repeated PUT stores the pack again (Nixie drops the copy). Findings: [docs/SECURITY-REVIEW.md](../../docs/SECURITY-REVIEW.md).

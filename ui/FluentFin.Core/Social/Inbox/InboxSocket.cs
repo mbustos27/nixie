@@ -30,19 +30,21 @@ public interface IInboxConnection : IAsyncDisposable
 /// </summary>
 public sealed class InboxSocket(Uri relay, InboxIdentity me, Func<DateTimeOffset> now, ILogger? log = null, Action<string>? nudged = null) : IInboxSocket
 {
+	private readonly Uri _relay = InboxClient.Checked(relay);
 	internal const int MostFrameBytes = 64 * 1024;
+	private static readonly HttpMessageInvoker Direct = new(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false }); // on its own, ClientWebSocket follows 50 redirects with the signed headers
 	private static readonly TimeSpan HelloWithin = TimeSpan.FromSeconds(15);
 
 	public async Task<InboxCall<IInboxConnection>> OpenAsync(long since, CancellationToken ct)
 	{
-		var path = InboxRequests.LivePath(me.Me);
-		var address = new UriBuilder(new Uri(relay, $"{path}?since={since}"));
+		var asked = new Uri(_relay, $"{InboxRequests.LivePath(me.Me)}?since={since}");
+		var address = new UriBuilder(asked);
 		address.Scheme = address.Scheme == Uri.UriSchemeHttp ? Uri.UriSchemeWs : Uri.UriSchemeWss;
 		var socket = new ClientWebSocket();
 		socket.Options.KeepAliveInterval = TimeSpan.FromSeconds(30);
 		socket.Options.KeepAliveTimeout = TimeSpan.FromSeconds(20);
 		socket.Options.CollectHttpResponseDetails = true;
-		foreach (var (name, value) in InboxRequests.Sign(me, "GET", path, now().ToUnixTimeMilliseconds()))
+		foreach (var (name, value) in InboxRequests.Sign(me, "GET", asked, now().ToUnixTimeMilliseconds()))
 		{
 			socket.Options.SetRequestHeader(name, value);
 		}
@@ -53,7 +55,7 @@ public sealed class InboxSocket(Uri relay, InboxIdentity me, Func<DateTimeOffset
 		var connection = new Connection(socket, nudged);
 		try
 		{
-			await socket.ConnectAsync(address.Uri, bound.Token).ConfigureAwait(false);
+			await socket.ConnectAsync(address.Uri, Direct, bound.Token).ConfigureAwait(false);
 			if (await connection.HelloAsync(bound.Token).ConfigureAwait(false))
 			{
 				log?.LogDebug("[inbox] the socket said hello in {Ms} ms", Environment.TickCount64 - started);

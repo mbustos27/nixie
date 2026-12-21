@@ -1,5 +1,11 @@
 # Nixie roadmap
 
+Updated 2026-12-21, 1:53 PM PT: **Security review of the friend inbox and Direct link** ([SECURITY-REVIEW.md](SECURITY-REVIEW.md); cloud tests only, no Windows run, nothing deployed).
+
+- **Fixed: 14** (5 Medium, 7 Low, 2 Info). Every Medium is in the friend inbox, which isn't deployed. 5 (3 Low, 2 Info) are in 1.20.0's Watch together and go out with the next desktop release.
+- **Open: 10** (1 Medium, 5 Low, 4 Info). The Medium blocks deploying the relay: anyone with a person's address can fill their box. The default is Cloudflare rate limiting by IP address.
+- **Changed before anyone uses it:** what a relay request signs, and how a pack is laid out. Friend sync and the TV pair must use the new ones.
+
 Updated 2026-12-21, 1:49 PM PT: **The site and the friend inbox relay can be deployed from GitHub** (`.github/workflows/cloudflare.yml`); still nothing is online. The owner has a Cloudflare account now.
 
 - **Runs** by hand (dry run on by default) or on a push to `main` that touches them. The tests come first, every time.
