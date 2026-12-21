@@ -389,7 +389,8 @@ public sealed class FriendSyncTests
 	{
 		var pace = new SyncPace(() => 0.5);
 		Assert.Equal(TimeSpan.FromSeconds(30), pace.Next(true));
-		Assert.Equal(TimeSpan.FromMinutes(5), pace.Next(false));
+		Assert.Equal(TimeSpan.FromSeconds(90), pace.Next(true, hasPush: true));
+		Assert.Equal(TimeSpan.FromMinutes(5), pace.Next(false, hasPush: true));
 		Assert.Equal([1, 2, 4, 8, 16, 30, 30], Enumerable.Range(0, 7).Select(_ => pace.Failed().TotalMinutes));
 		Assert.Equal(TimeSpan.FromHours(1), pace.Failed(TimeSpan.FromHours(1)));
 	}
@@ -515,7 +516,7 @@ public sealed class FriendSyncTests
 					break;
 				case ("DELETE", "me") when part[2] == who:
 					Grants.RemoveWhere(g => g.Box == who);
-					Drop(k => k.Box == who || k.Writer == who);
+					Drop(k => k.Box == who);
 					break;
 				case ("DELETE", "slot"):
 					Drop(k => k == (part[2], who, part[3]));

@@ -1,5 +1,5 @@
 // Watch together through the relay (docs/FRIEND-INBOX.md): one Durable Object per room passes sealed frames between two sockets.
-// It reads none of them. Plain class (no cloudflare:workers import) so Node's tests can load it.
+// It reads none of them. The Worker hands it only checked requests.
 import { authenticate, json } from '../worker.js';
 
 export const MAX_FRAME = 4096;

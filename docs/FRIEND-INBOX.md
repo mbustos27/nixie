@@ -1,4 +1,4 @@
-# Friend inbox and link site (1.21 design, idea: nothing built or deployed)
+# Friend inbox and link site (1.21: the relay and the client core are built; nothing is deployed)
 
 One page. Source: the 2026-12-20, 5:40 PM roadmap entry. Nothing here touches a Cloudflare account until the maintainer says so.
 
@@ -11,8 +11,8 @@ One page. Source: the 2026-12-20, 5:40 PM roadmap entry. Nothing here touches a 
 | Piece | Cloudflare product | Free-plan limit that matters |
 |---|---|---|
 | Site, landing pages | Pages, on a free `pages.dev` address (no domain bought) | 500 builds a month |
-| Relay Worker (HTTP API) | Workers | 100,000 requests a day |
-| Inbox storage | D1 | 5 million row reads and 100,000 row writes a day, 5 GB |
+| Relay Worker (HTTP and websocket) | Workers | 100,000 requests a day |
+| One box per key: its packs, its owner's sockets | Durable Objects, SQLite-backed (the kind the free plan has) | 100,000 requests, 13,000 GB-s, 5 million row reads and 100,000 row writes a day; 5 GB |
 
 ## Add by link
 - The friend code (public key plus name) becomes `https://<site>.pages.dev/f#<code>`. The code sits after `#`, so the server never receives it.
@@ -20,38 +20,68 @@ One page. Source: the 2026-12-20, 5:40 PM roadmap entry. Nothing here touches a 
 - Nixie shows "Add Sam?". After one accept on each side the friendship is mutual. The existing signature check from WATCH-TOGETHER.md applies.
 
 ## Inbox API (Worker)
-- `PUT /box/<recipientKeyHash>`: body is one sealed pack (max 4 KB). The pack is encrypted to the recipient's key (X25519 + AES-GCM) and signed by the sender, so only the recipient can read it and the server holds only ciphertext.
-- `GET /box/<keyHash>?since=<id>`: the recipient lists packs. The request is signed with the recipient's key, with a timestamp and nonce, so strangers cannot read or delete.
+Every request is signed: Ed25519 over `METHOD\npath\ntimestamp`, in `X-Key`, `X-Ts` and `X-Sig`; 5 minutes of clock skew at most, and no nonce.
+- `PUT /box/<recipientKeyHash>`: body is one sealed pack (max 16 KB), a suggestion or a watch code. The pack is encrypted to the recipient's key (X25519 + AES-GCM) and signed by the sender, so only the recipient can read it. Text that isn't in a sealed pack's alphabet is refused.
+- `GET /box/<keyHash>?since=<id>`: the owner lists packs, 50 at a time.
+- `GET /box/<keyHash>/live?since=<id>`: the owner's websocket. The signature is over this path, so one made for a listing opens no socket.
 - `DELETE /box/<keyHash>/<id>`: after read. Anything else is deleted after 30 days.
-- Limits: 50 packs per box, 20 writes an hour per sender key, 4 KB per pack. A write needs a pack signed by a key the recipient has added (the Worker cannot check this, so Nixie drops unknown senders on open).
+- Limits: 200 packs and 4 sockets per box (the oldest socket closes with 4001), 120 writes an hour per sender key (429 with Retry-After). The Worker can't tell friends from strangers, so Nixie drops unknown senders on open.
 
-## D1 schema
-`pack(id INTEGER PK, box TEXT, body BLOB, created INTEGER)` with an index on `(box, id)`. No names, titles, accounts or IPs are stored. Worker logs are off.
+### The socket
+| From | Frame | When |
+|---|---|---|
+| Relay | `{"t":"hello","waiting":n}` | once, first |
+| Relay | `{"t":"pack","id":n,"body":"NXS1..."}` | each pack after `since`, then each new one as it is written |
+| Relay | `{"t":"nudge","what":"slot"}` | something else of this key's changed (for other features on the relay); a fixed word, never data |
+| Nixie | `{"t":"read","id":n}` | after a pack is taken in; the relay deletes it |
+
+A pack is stored and pushed in one uninterrupted step, so none falls between the backlog and the live pushes. The relay doesn't tell a sender whether the friend is connected.
+
+### Delivery in Nixie
+- `InboxLive` keeps the socket open. When it ends, Nixie reads the box at once, then every 30 seconds until the socket is back (up to 5 minutes apart when the reads fail too). It dials again after 1, 2, 4 and up to 60 seconds; 5 minutes after a refusal.
+- Behind an open socket the box is still read every 30 minutes, in case a push was lost. A pack that comes both ways counts once.
+- What the user sends goes out at once. A 5xx or no network keeps it queued.
+- The app stops it for sleep, offline and close, and starts it again on wake (design rule 5).
+
+## Storage
+Each box is its own small SQLite database: `pack(id, body, created)` and `rate(hour, n)`, how many packs that key wrote this hour. No sender, name, title, account or IP is stored. An alarm deletes what is 30 days old, and a box with nothing left never wakes. Worker logs are off.
 
 ## Free-plan budget
-Assume 1,000 users. Poll every 15 minutes while Nixie runs, one indexed read per poll (about 1 row read when empty): 1,000 x 96 = 96,000 requests a day, under the 100,000 Worker limit but close. Default: poll every 30 minutes and on app start, giving about 48,000 a day. Writes are a few per user a day, far under 100,000. Unmeasured: the numbers above are arithmetic, not a test. Measure on a throwaway account before shipping.
+Two people use this, so the budget isn't a limit; the arithmetic, from Cloudflare's published prices (not measured):
+- An open socket is one request to open. Pushes and pings are free, and an idle box hibernates, which costs no duration.
+- One PC with the socket down all day polls 2,880 times. Each poll is one Worker request and one box request, against 100,000 a day of each.
+- One pack is about 5 box requests and 4 row writes.
+- Past the daily limit the relay answers 503. Nixie keeps its queue and tries again.
 
 ## Privacy line (opt-in, off by default)
-"Friend inbox lets friends send you suggestions while you are offline. The server can see that one key wrote to another key and when, but not names, titles or what was sent. Packs are deleted after 30 days or when you read them."
+"Friend inbox lets friends send you suggestions while you are offline. The server can see that one key wrote to another key and when, and when your Nixie is connected, but not names, titles or what was sent. Packs are deleted after 30 days or when you read them."
 Add this to PRIVACY.md when the feature ships.
 
 ## Secrets and account steps (for the maintainer, later)
 1. Create a free Cloudflare account; no card.
-2. Create a D1 database and a Pages project; deploy the Worker with `wrangler`.
+2. Create a Pages project; deploy the Worker with `npx wrangler deploy` in `tools/friend-inbox`. The Durable Objects come with it: there is no database to create and no id to fill in.
 3. No API keys go in the repo. The Worker needs no secret: packs are sealed by Nixie. Deploy tokens live only on the maintainer's PC.
 
 ## Decisions taken (defaults, override any)
 - `pages.dev` address, not a bought domain.
 - Opt-in wording above.
-- 30-minute poll.
+- Push by websocket, with a 30-second poll while it is down (2026-12-21, in place of a 30-minute poll).
+- Durable Objects hold the packs, not D1: one place stores and pushes, so the two can't disagree.
 
 ## Not in 1.21 unless added
-Push notifications, accounts, read receipts, anything on the server that names a person or title.
+Windows notifications while Nixie is closed, accounts, read receipts, anything on the server that names a person or title.
 
-## Tests when built
-Worker: seal and open round trip, forged sender dropped, oversize and rate-limit refusals, expiry sweep. Nixie: link parse, "Add Sam?" flow, poll backoff (design rule 5), off by default.
+## Tests
+- `tools/friend-inbox`: `npm test` (the Worker and box logic on Node's SQLite), `npm run test:runtime` (the same Worker in Cloudflare's own runtime, on this PC).
+- `FriendInboxTests` and `FriendInboxLiveTests` in Core. One is opt-in: Nixie's real socket against the real Worker, on loopback (`npm run relay`, then `NIXIE_INBOX_RELAY=http://127.0.0.1:8787`).
+- Still to write, with the screens: the "Add Sam?" flow, off by default.
 
 ## Client core (built 2026-12-21, cloud tests only)
+`ui/FluentFin.Core/Social/Inbox/`: `InboxIdentity` and `InboxAddress` (`NXI1-` code, one Ed25519 key; the box is the SHA-256 of it), `SealedPack` (`NXS1.` text: sender key, one-use X25519 key, nonce, tag, Brotli ciphertext, sender signature over all of it plus the recipient's key), `InboxRequests` and `FriendLink` (signing as the Worker checks it; `nixie://friend?code=` and `/f#code`), `InboxClient` (put, list, delete), `InboxSchedule` and `InboxPoller` (the queue out, the box in), `InboxSocket` (the websocket, behind `IInboxSocket`) and `InboxLive` (the two together). `SealedPack` also carries watch codes: an invite, or the answer to a direct one. Still to do: Settings switch, "Add Sam?", the installer's link handler, the Home row, key storage, PRIVACY.md.
+
+## Site (built 2026-12-21, not deployed)
+`site/`: download, what's new, roadmap and the `/f` page, which reads `NXI1-` and `NXF1-` codes. Until a release registers `nixie://`, it tells people to copy an `NXF1-` code into Friends; 1.20 can't read an `NXI1-` one. Its name is `nixie-app` (`nixie-app.pages.dev`; not checked that it is free). Steps to deploy: [site/README.md](../site/README.md).
+
 `ui/FluentFin.Core/Social/Inbox/`: `InboxIdentity` and `InboxAddress` (`NXI1-` code, one Ed25519 key; the box is the SHA-256 of it), `SealedPack` (`NXS1.` text: sender key, one-use X25519 key, nonce, tag, Brotli ciphertext, sender signature over all of it plus the recipient's key), `InboxRequests` and `FriendLink` (signing as the Worker checks it; `nixie://friend?code=` and `/f#code`), `InboxClient` (put, list, delete), `InboxSchedule` and `InboxPoller` (30 minutes, backoff to 6 hours, one batched poll). Still to do: Settings switch, "Add Sam?", the installer's link handler, the Home row, key storage, PRIVACY.md.
 
 # Friend sync: the next layer (built 2026-12-21 in Core and the Worker; not deployed, no screens)
@@ -72,17 +102,18 @@ per person.
 A second PC of yours is another inbox address you add and mark as yours. No secret is copied between devices, a lost PC is removed like a friend,
 and the relay can't tell your own devices from friends.
 
-## Slots (D1, `src/friends/slots.js`)
-A slot is one sealed value, at (box, writer, tag). Writing it again replaces it.
+## Slots (`src/friends/slots.js`)
+A slot is one sealed value in a box, at (writer, tag). Writing it again replaces it. Slots live in the box's own Durable Object, beside its packs, so
+there is still no database to set up, and each write also nudges the owner's open socket (`"what":"slot"`).
 
 | Request | Signed by | Does |
 |---|---|---|
 | `PUT /grant/<box>/<writer>` | the box's owner | lets one key write slots here (at most 16) |
 | `DELETE /grant/<box>/<writer>` | the owner | takes that back and deletes everything that key left here |
-| `PUT /slot/<box>/<tag>/<ttl>` | the writer | stores a sealed value for `ttl` seconds (60 s to 30 days), at most 16 KB, 32 slots per writer, 600 writes an hour per writer |
+| `PUT /slot/<box>/<tag>/<ttl>` | the writer | stores a sealed value for `ttl` seconds (60 s to 30 days), at most 16 KB, 32 slots and 240 writes an hour per writer |
 | `DELETE /slot/<box>/<tag>` | the writer | takes one back |
 | `GET /slot/<box>?since=<id>` | the owner | what changed after `id` (50 a page), with the relay's clock |
-| `DELETE /me/<box>` | the owner | turning it off: grants, slots here, slots this key wrote anywhere, and waiting packs, all deleted |
+| `DELETE /me/<box>` | the owner | turning it off: this box's grants, slots and waiting packs. Nixie first takes back what it wrote in other boxes, which it keeps track of |
 
 - **Grants:** the inbox lets any key write and Nixie drops strangers on opening. State is written far more often, so here the relay refuses a key
   the owner hasn't let in (403) and a stranger can't fill a box.
@@ -112,6 +143,10 @@ the person who signed the copy it is in. At most 100 titles. A list from a frien
 - **Limits:** 4 KB a frame, a burst of 40 and then 10 frames a second, 12 hours a room. Then the object deletes its storage.
 - An unchanged position goes out every 5 seconds instead of every second; a pause, a jump or a new title goes at once.
 
+## Tests
+`npm test` (slots on Node's SQLite), `npm run test:runtime` (slots and rooms in Cloudflare's runtime on this PC), `FriendSyncTests` and `WatchRelayTests` in Core. Two
+more in Core are opt-in (`NIXIE_INBOX_RELAY`, as above): two devices syncing, and two ends meeting in a room, through the real Worker.
+
 ## What the relay can see
 Which key let which key in, who wrote to whom, when, how big (in 256-byte steps) and for how long it is kept, and that two keys shared a room and
 when. A short time limit written every two minutes looks like presence, so **the relay can tell when someone is online**. Cloudflare also sees IP
@@ -122,9 +157,10 @@ address, never names or titles. Turning it off deletes what it holds." Add it to
 
 ## Budget (free plan, checked 2026-12-21)
 Limits: Workers 100,000 requests a day; Durable Objects 100,000 requests and 13,000 GB-s a day, incoming socket messages counted 20 to 1, SQLite-backed objects only
-([pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/)); D1 as above. The numbers below are arithmetic, not a measurement.
-- **Asking:** every 30 seconds while Nixie is in front or playing, every 5 minutes behind, none asleep. A device in front 8 hours a day makes about 1,150
-  requests; 4 devices about 4,600. The limit is near 85 such devices. Past about 40, go back to a slow poll plus push.
+([pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/)). The numbers below are arithmetic, not a measurement.
+- **Asking:** with the inbox's socket open the relay says when a slot changed. Nixie still runs a step every 90 seconds in front (presence has to be renewed),
+  every 30 without the socket, every 5 minutes behind, none asleep. In front 8 hours a day without the socket, one device makes about 1,150 requests; the
+  limit is near 85 such devices.
 - **Writing:** one per person on a play, pause or stop, and every 2 minutes while online.
 - **A 3-hour film over the relay:** about 3,300 frames, 165 billed requests, and about 1,350 GB-s because the object stays awake: about 9 films a day.
 

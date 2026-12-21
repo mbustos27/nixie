@@ -1,17 +1,26 @@
+using System.Collections.Concurrent;
+
 namespace FluentFin.Core.Social.Inbox;
 
 /// <summary>
-/// Nixie 1.21 (friend inbox): when to ask the relay next. Slow by design (the free plan's 100,000 requests a day, docs/FRIEND-INBOX.md):
-/// 30 minutes, once more on start, never faster. A failure backs off (design rule 5): double each time up to 6 hours, and a
-/// relay's own Retry-After is never undercut. A spread of up to 10% either way keeps 1,000 PCs from asking in the same second.
-/// Sleep, standby and offline are the caller's: it stops asking and calls <see cref="Reset"/> on wake.
+/// Nixie 1.21 (friend inbox): when to ask the relay next. Two paces: <see cref="Fallback"/> (30 seconds, up to 5 minutes when it fails)
+/// while the socket is down, and the slow one (30 minutes, up to 6 hours) that checks behind a socket that is up. A failure backs off
+/// (design rule 5): double each time, and a relay's own Retry-After is never undercut (up to 6 hours). The other waits spread by up to 10% either way.
+/// Sleep, standby and offline are the caller's: it stops <see cref="InboxLive"/> and starts it again on wake.
 /// </summary>
-public sealed class InboxSchedule(Func<double>? random = null)
+public sealed class InboxSchedule(Func<double>? random = null, TimeSpan? normal = null, TimeSpan? longest = null)
 {
 	public static readonly TimeSpan Normal = TimeSpan.FromMinutes(30);
 	public static readonly TimeSpan Longest = TimeSpan.FromHours(6);
+	public static readonly TimeSpan FallbackPace = TimeSpan.FromSeconds(30);
+	public static readonly TimeSpan FallbackLongest = TimeSpan.FromMinutes(5);
 	private readonly Func<double> _random = random ?? Random.Shared.NextDouble;
+	private readonly TimeSpan _normal = normal ?? Normal;
+	private readonly TimeSpan _longest = longest ?? Longest;
 	private int _failures;
+
+	/// <summary>The pace while the socket is down.</summary>
+	public static InboxSchedule Fallback(Func<double>? random = null) => new(random, FallbackPace, FallbackLongest);
 
 	public int Failures => _failures;
 
@@ -19,17 +28,17 @@ public sealed class InboxSchedule(Func<double>? random = null)
 	public TimeSpan Succeeded()
 	{
 		_failures = 0;
-		return Spread(Normal);
+		return Spread(_normal);
 	}
 
-	/// <summary>A failed poll: the wait doubles (30 min, 1 h, 2 h, 4 h, 6 h), never under <paramref name="retryAfter"/>.</summary>
+	/// <summary>A failed poll: the wait doubles up to the longest, never under <paramref name="retryAfter"/>.</summary>
 	public TimeSpan Failed(TimeSpan? retryAfter = null)
 	{
 		_failures = Math.Min(_failures + 1, 8);
-		var wait = TimeSpan.FromTicks(Math.Min(Normal.Ticks << Math.Min(_failures, 4), Longest.Ticks));
+		var wait = TimeSpan.FromTicks(Math.Min(_normal.Ticks << Math.Min(_failures, 4), _longest.Ticks));
 		if (retryAfter is { } asked && asked > wait)
 		{
-			wait = asked > Longest ? Longest : asked;
+			return asked > Longest ? Longest : asked; // no spread: a tenth less would be too soon
 		}
 
 		return Spread(wait);
@@ -41,28 +50,42 @@ public sealed class InboxSchedule(Func<double>? random = null)
 	private TimeSpan Spread(TimeSpan wait) => wait * (0.9 + 0.2 * Math.Clamp(_random(), 0, 1));
 }
 
+/// <summary>One thing a friend sent: a suggestion pack, or a watch code (<see cref="WatchInvite"/> or a direct invite's answer).</summary>
+public sealed record InboxArrival(InboxAddress From, SuggestionPack? Pack, string? WatchCode);
+
 /// <summary>What one poll did.</summary>
-public sealed record InboxPollResult(IReadOnlyList<(InboxAddress From, SuggestionPack Pack)> Received, int Dropped, int Sent, int Waiting, InboxFailure Failure, TimeSpan NextIn);
+public sealed record InboxPollResult(IReadOnlyList<InboxArrival> Received, int Dropped, int Sent, int Waiting, InboxFailure Failure, TimeSpan NextIn);
+
+/// <summary>How one half of a poll (sending, reading) ended.</summary>
+public readonly record struct InboxStep(InboxFailure Failure, TimeSpan? RetryAfter, int Count, int Dropped);
 
 /// <summary>
-/// Nixie 1.21 (friend inbox): one poll, batched. Outgoing packs wait in a queue and go out together on the tick (so the relay sees
-/// a burst, not a trickle), then the box is read once (up to 50 packs) and each pack is opened, kept if from a friend the user added,
-/// and deleted from the relay either way. The last pack id read is kept so the next ask starts after it. Opt-in: the caller doesn't
-/// run it unless the user turned the inbox on.
+/// Nixie 1.21 (friend inbox): the queue out and the box in. Outgoing packs wait in a queue until the relay takes them. Each incoming
+/// pack is opened, kept if from a friend the user added, and taken off the relay either way. Packs come by a listing
+/// (<see cref="ReadAsync"/>) or by the socket (<see cref="Take"/>), and one that comes both ways counts once: ids only grow, and the
+/// last one read is kept so the next ask starts after it. Opt-in: the caller doesn't run it unless the user turned the inbox on.
 /// </summary>
-public sealed class InboxPoller(InboxClient client, InboxIdentity me, Func<IReadOnlyList<InboxAddress>> friends, InboxSchedule schedule, long since = 0)
+public sealed class InboxPoller(InboxClient client, InboxIdentity me, Func<IReadOnlyList<InboxAddress>> friends, InboxSchedule schedule, long since = 0, Func<DateTimeOffset>? now = null)
 {
-	private readonly Queue<(InboxAddress To, string Sealed)> _outbox = new();
+	private readonly ConcurrentQueue<(InboxAddress To, string Sealed)> _outbox = new();
+	private readonly Lock _gate = new();
+	private readonly Func<DateTimeOffset> _now = now ?? (() => DateTimeOffset.UtcNow);
+	private long _since = since;
 
 	/// <summary>The last pack id read: keep it (settings) and pass it back to the next poller.</summary>
-	public long Since { get; private set; } = since;
+	public long Since => Interlocked.Read(ref _since);
 
 	public int Waiting => _outbox.Count;
 
-	/// <summary>Queues a pack for the next tick; false when it can't be sealed under the relay's size.</summary>
-	public bool Enqueue(InboxAddress to, SuggestionPack pack)
+	/// <summary>Queues a pack; false when it can't be sealed under the relay's size.</summary>
+	public bool Enqueue(InboxAddress to, SuggestionPack pack) => Queue(to, SealedPack.Seal(pack, me, to));
+
+	/// <summary>Queues a watch invite, or a direct invite's answer; false when it isn't one.</summary>
+	public bool EnqueueWatch(InboxAddress to, string code) => Queue(to, SealedPack.SealWatch(code, me, to));
+
+	private bool Queue(InboxAddress to, string? text)
 	{
-		if (SealedPack.Seal(pack, me, to) is not { } text)
+		if (text is null)
 		{
 			return false;
 		}
@@ -71,64 +94,87 @@ public sealed class InboxPoller(InboxClient client, InboxIdentity me, Func<IRead
 		return true;
 	}
 
-	public async Task<InboxPollResult> PollAsync(CancellationToken ct = default)
+	/// <summary>Sends the queue until it is empty or the relay says wait. One caller at a time.</summary>
+	public async Task<InboxStep> SendAsync(CancellationToken ct = default)
 	{
 		var sent = 0;
-		var failure = InboxFailure.None;
-		TimeSpan? retry = null;
-		while (_outbox.Count > 0 && failure == InboxFailure.None)
+		while (_outbox.TryPeek(out var next))
 		{
-			var (to, text) = _outbox.Peek();
-			var put = await client.PutAsync(to, text, ct);
-			if (put.IsOk)
+			var put = await client.PutAsync(next.To, next.Sealed, ct).ConfigureAwait(false);
+			if (!put.IsOk && put.Failure != InboxFailure.Failed)
 			{
-				_outbox.Dequeue();
-				sent++;
+				return new InboxStep(put.Failure, put.RetryAfter, sent, 0);
 			}
-			else if (put.Failure == InboxFailure.Failed)
-			{
-				_outbox.Dequeue(); // the relay won't take this one (too large, a bad box): not tried again
-			}
-			else
-			{
-				failure = put.Failure;
-				retry = put.RetryAfter;
-			}
+
+			_outbox.TryDequeue(out _); // taken, or one the relay won't take (too large, a bad box): not tried again
+			sent += put.IsOk ? 1 : 0;
 		}
 
-		var received = new List<(InboxAddress, SuggestionPack)>();
-		var dropped = 0;
-		if (failure == InboxFailure.None)
-		{
-			var list = await client.ListAsync(Since, ct);
-			if (!list.IsOk)
-			{
-				failure = list.Failure;
-				retry = list.RetryAfter;
-			}
-			else
-			{
-				var known = friends();
-				foreach (var row in list.Value!)
-				{
-					var opened = SealedPack.Open(row.Body, me, known);
-					if (opened.IsOk)
-					{
-						received.Add((opened.From!, opened.Pack!));
-					}
-					else
-					{
-						dropped++;
-					}
+		return new InboxStep(InboxFailure.None, null, sent, 0);
+	}
 
-					// read or dropped, it leaves the relay; the id moves on even if the delete is lost (30 days sweeps it)
-					Since = Math.Max(Since, row.Id);
-					await client.DeleteAsync(row.Id, ct);
-				}
-			}
+	/// <summary>Lists the box once (up to 50 packs), hands each friend's one to <paramref name="received"/>, and deletes what it read.</summary>
+	public async Task<InboxStep> ReadAsync(Action<InboxArrival> received, CancellationToken ct = default)
+	{
+		var list = await client.ListAsync(Since, ct).ConfigureAwait(false);
+		if (!list.IsOk)
+		{
+			return new InboxStep(list.Failure, list.RetryAfter, 0, 0);
 		}
 
-		var next = failure == InboxFailure.None ? schedule.Succeeded() : schedule.Failed(retry);
-		return new InboxPollResult(received, dropped, sent, _outbox.Count, failure, next);
+		int count = 0, dropped = 0;
+		foreach (var row in list.Value!)
+		{
+			switch (Take(row, received))
+			{
+				case true:
+					count++;
+					break;
+				case false:
+					dropped++;
+					break;
+			}
+
+			await client.DeleteAsync(row.Id, ct).ConfigureAwait(false); // if the delete is lost, 30 days sweeps it
+		}
+
+		return new InboxStep(InboxFailure.None, null, count, dropped);
+	}
+
+	/// <summary>Opens one pack and hands it on. True: kept; false: dropped (a stranger's, a forgery, junk, an invite that ran out); null: seen before.</summary>
+	public bool? Take(InboxPackRow row, Action<InboxArrival> received)
+	{
+		lock (_gate)
+		{
+			if (row.Id <= _since)
+			{
+				return null;
+			}
+
+			Interlocked.Exchange(ref _since, row.Id);
+			var opened = SealedPack.Open(row.Body, me, friends());
+			if (!opened.IsOk || (opened.WatchCode is { } code && WatchInvite.TryParse(code)?.IsExpired(_now()) == true))
+			{
+				return false;
+			}
+
+			received(new InboxArrival(opened.From!, opened.Pack, opened.WatchCode));
+			return true;
+		}
+	}
+
+	/// <summary>One whole poll: the queue out, then the box in.</summary>
+	public async Task<InboxPollResult> PollAsync(CancellationToken ct = default)
+	{
+		var received = new List<InboxArrival>();
+		var step = await SendAsync(ct).ConfigureAwait(false);
+		var sent = step.Count;
+		if (step.Failure == InboxFailure.None)
+		{
+			step = await ReadAsync(received.Add, ct).ConfigureAwait(false);
+		}
+
+		var next = step.Failure == InboxFailure.None ? schedule.Succeeded() : schedule.Failed(step.RetryAfter);
+		return new InboxPollResult(received, step.Dropped, sent, Waiting, step.Failure, next);
 	}
 }

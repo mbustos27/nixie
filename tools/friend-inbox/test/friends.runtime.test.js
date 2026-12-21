@@ -1,27 +1,15 @@
-// The whole Worker in Cloudflare's own runtime (workerd, through Miniflare) on this PC: real D1 and a real Durable Object, no account.
-//   npm install --no-save miniflare@4 && npm run test:runtime
+// Slots and rooms of the whole Worker in Cloudflare's own runtime on this PC (runtime.js).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { Miniflare } from 'miniflare';
-import { WebSocket } from 'ws'; // comes with miniflare
-import { identity, signed } from '../test/signing.js';
+import { WebSocket } from 'ws'; // comes with miniflare; a real socket to the local port, as Nixie opens one
+import { start } from './runtime.js';
+import { identity, signed } from './signing.js';
 import { FRAME_BURST, MAX_FRAME } from '../src/friends/room.js';
 
 let mf;
-const root = fileURLToPath(new URL('../src/', import.meta.url));
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-before(async () => {
-  mf = new Miniflare({
-    modules: true, modulesRoot: root, scriptPath: root + 'index.js', modulesRules: [{ type: 'ESModule', include: ['**/*.js'] }],
-    compatibilityDate: '2026-08-01', d1Databases: ['DB'], durableObjects: { ROOMS: { className: 'WatchRoom', useSQLite: true } },
-  });
-  const db = await mf.getD1Database('DB');
-  const sql = readFileSync(new URL('../schema.sql', import.meta.url), 'utf8').replace(/--.*$/gm, '');
-  for (const s of sql.split(';').map((x) => x.trim()).filter(Boolean)) await db.prepare(s).run();
-});
+before(async () => { ({ mf } = await start()); });
 after(() => mf.dispose());
 
 const call = async (who, method, path, body) =>
@@ -30,7 +18,6 @@ const call = async (who, method, path, body) =>
 let rooms = 0;
 const newRoom = () => (++rooms).toString(16).padStart(64, '0');
 
-// a real socket to the local port, as Nixie opens one
 async function join(who, room, side) {
   const path = `/room/${room}/${side}`;
   const url = new URL(path, await mf.ready);
@@ -53,7 +40,7 @@ async function join(who, room, side) {
   };
 }
 
-test('inbox and slots on real D1: write, replace, read, take back, turn off', async () => {
+test('slots in the real storage: write, replace, read, take back, turn off', async () => {
   const sam = await identity(), alex = await identity(), tag = 'a'.repeat(32);
   assert.equal((await call(alex, 'PUT', `/box/${sam.hash}`, 'pack')).status, 201);
   assert.equal((await call(alex, 'PUT', `/slot/${sam.hash}/${tag}/60`, 'one')).status, 403);

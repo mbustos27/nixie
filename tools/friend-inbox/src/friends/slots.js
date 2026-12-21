@@ -1,117 +1,128 @@
-// Friend sync slots (docs/FRIEND-INBOX.md): the latest sealed value per (box, writer, tag), written only by keys the box's owner let in.
+// Friend sync slots (docs/FRIEND-INBOX.md): the latest sealed value per (writer, tag) in one box, written only by keys the box's owner let in.
+// Slots lives in the box's own Durable Object (index.js), so a write and the nudge that follows can't be apart. slotRoutes is the HTTP side.
 import { authenticate, json } from '../worker.js';
 
 export const MAX_SLOT = 16384;
 export const MAX_GRANTS = 16;
 export const MAX_SLOTS_PER_WRITER = 32;
-export const MAX_SLOT_WRITES_PER_HOUR = 600;
+export const MAX_SLOT_WRITES_PER_HOUR = 240;
 export const MIN_TTL_S = 60;
 export const MAX_TTL_S = 30 * 24 * 3600;
 export const SLOT_PAGE = 50;
 
-const HOUR_MS = 3600000;
+const HOUR = 3600 * 1000;
+const SEALED = /^[A-Za-z0-9._-]+$/;
+
+export class Slots {
+  constructor(ctx, box) {
+    this.sql = ctx.storage.sql;
+    this.box = box;
+    this.sql.exec('CREATE TABLE IF NOT EXISTS slot_grant (writer TEXT PRIMARY KEY) WITHOUT ROWID');
+    // A write replaces the row, so it gets a new, higher id: that id is the reader's cursor.
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS slot (id INTEGER PRIMARY KEY AUTOINCREMENT, writer TEXT NOT NULL, tag TEXT NOT NULL, body TEXT NOT NULL,
+      updated INTEGER NOT NULL, expires INTEGER NOT NULL, UNIQUE (writer, tag))`);
+    this.sql.exec('CREATE TABLE IF NOT EXISTS slot_rate (writer TEXT NOT NULL, hour INTEGER NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (writer, hour)) WITHOUT ROWID');
+  }
+
+  // False when the box has let in as many keys as it may.
+  grant(writer) {
+    if (this.count('SELECT COUNT(*) AS n FROM slot_grant WHERE writer <> ?', writer) >= MAX_GRANTS) return false;
+    this.sql.exec('INSERT OR IGNORE INTO slot_grant (writer) VALUES (?)', writer);
+    return true;
+  }
+
+  revoke(writer) {
+    this.sql.exec('DELETE FROM slot_grant WHERE writer = ?', writer);
+    this.sql.exec('DELETE FROM slot WHERE writer = ?', writer);
+  }
+
+  // { id }, or { status, error, wait? } when it isn't taken.
+  async write({ writer, tag, seconds, body }, now) {
+    if (this.count('SELECT COUNT(*) AS n FROM slot_grant WHERE writer = ?', writer) === 0) return { status: 403, error: 'not let in' };
+    const hour = Math.floor(now / HOUR);
+    if (this.count('SELECT COUNT(*) AS n FROM slot_rate WHERE writer = ? AND hour = ? AND n >= ?', writer, hour, MAX_SLOT_WRITES_PER_HOUR) > 0) {
+      return { status: 429, error: 'slow down', wait: Math.ceil(((hour + 1) * HOUR - now) / 1000) };
+    }
+    if (this.count('SELECT COUNT(*) AS n FROM slot WHERE writer = ? AND tag <> ? AND expires > ?', writer, tag, now) >= MAX_SLOTS_PER_WRITER) {
+      return { status: 409, error: 'too many slots' };
+    }
+    this.sql.exec('INSERT INTO slot_rate (writer, hour, n) VALUES (?, ?, 1) ON CONFLICT(writer, hour) DO UPDATE SET n = n + 1', writer, hour);
+    const { id } = this.sql.exec('INSERT OR REPLACE INTO slot (writer, tag, body, updated, expires) VALUES (?, ?, ?, ?, ?) RETURNING id', writer, tag, body, now, now + seconds * 1000).one();
+    this.box.nudge('slot');
+    await this.box.wakeBy(now + 24 * HOUR); // once a day is enough: a read leaves out what has run out
+    return { id };
+  }
+
+  takeBack(writer, tag) {
+    this.sql.exec('DELETE FROM slot WHERE writer = ? AND tag = ?', writer, tag);
+  }
+
+  list(since, now) {
+    return this.sql.exec('SELECT id, body, updated, expires FROM slot WHERE id > ? AND expires > ? ORDER BY id LIMIT ?', since, now, SLOT_PAGE).toArray();
+  }
+
+  // The owner turned it off. Rows go one by one, not the storage, so ids are never given twice.
+  wipe() {
+    for (const table of ['slot_grant', 'slot', 'slot_rate', 'pack']) this.sql.exec(`DELETE FROM ${table}`);
+  }
+
+  // Deletes what has run out; when to look again, or Infinity.
+  sweep(now) {
+    this.sql.exec('DELETE FROM slot WHERE expires <= ?', now);
+    this.sql.exec('DELETE FROM slot_rate WHERE hour < ?', Math.floor(now / HOUR));
+    return this.count('SELECT (SELECT COUNT(*) FROM slot) + (SELECT COUNT(*) FROM slot_rate) AS n') > 0 ? now + 24 * HOUR : Infinity;
+  }
+
+  count(sql, ...args) {
+    return this.sql.exec(sql, ...args).one().n;
+  }
+}
 
 /** Answers a /grant, /slot or /me request, or null when the path is none of them. */
 export async function slotRoutes(request, env, now) {
   const url = new URL(request.url);
   const part = url.pathname.split('/');
-  const [, area, box] = part;
+  const [, area, box, third, ttl] = part;
   if (!['grant', 'slot', 'me'].includes(area)) return null;
-  if (!/^[0-9a-f]{64}$/.test(box ?? '')) return json(404, { error: 'not found' });
+  const shape = { grant: /^[0-9a-f]{64}$/, slot: /^[0-9a-f]{32}$/ }[area];
+  if (!/^[0-9a-f]{64}$/.test(box ?? '') || (part.length > 3 && !shape?.test(third))) return json(404, { error: 'not found' });
+
+  const call = `${request.method} ${area} ${part.length}`;
+  const owners = ['PUT grant 4', 'DELETE grant 4', 'DELETE me 3', 'GET slot 3'].includes(call);
+  if (!owners && !['PUT slot 5', 'DELETE slot 4'].includes(call)) return json(405, { error: 'method' });
 
   const who = await authenticate(request, now);
   if (who instanceof Response) return who;
-  const mine = who.hash === box;
-  const db = env.DB;
-  const is = (method, length) => request.method === method && part.length === length;
+  if (owners && who.hash !== box) return json(403, { error: 'not your box' });
+  const slots = env.BOX.get(env.BOX.idFromName(box));
 
-  if (area === 'grant') {
-    const writer = part[3];
-    if (part.length !== 4 || !/^[0-9a-f]{64}$/.test(writer)) return json(404, { error: 'not found' });
-    if (!mine) return json(403, { error: 'not your box' });
-    if (is('PUT', 4)) return grant(db, box, writer);
-    if (is('DELETE', 4)) {
-      await db.batch([
-        db.prepare('DELETE FROM slot_grant WHERE box = ? AND writer = ?').bind(box, writer),
-        db.prepare('DELETE FROM slot WHERE box = ? AND writer = ?').bind(box, writer),
-      ]);
+  switch (call) {
+    case 'PUT grant 4':
+      return (await slots.grantSlots(third)) ? json(200, { ok: true }) : json(409, { error: 'too many grants' });
+    case 'DELETE grant 4':
+      await slots.revokeSlots(third);
       return json(200, { ok: true });
+    case 'DELETE me 3':
+      await slots.wipe();
+      return json(200, { ok: true });
+    case 'DELETE slot 4':
+      await slots.takeBackSlot(who.hash, third);
+      return json(200, { ok: true });
+    case 'GET slot 3': {
+      const since = Number(url.searchParams.get('since') ?? 0);
+      if (!Number.isSafeInteger(since) || since < 0) return json(400, { error: 'since' });
+      const rows = await slots.listSlots(since, now);
+      return json(200, { now, more: rows.length === SLOT_PAGE, slots: rows });
     }
-    return json(405, { error: 'method' });
+    default: {
+      const seconds = /^\d{1,7}$/.test(ttl) ? Number(ttl) : 0;
+      if (seconds < MIN_TTL_S || seconds > MAX_TTL_S) return json(400, { error: 'ttl' });
+      if (Number(request.headers.get('content-length') ?? 0) > MAX_SLOT) return json(413, { error: 'too large' });
+      const body = await request.text();
+      if (body.length > MAX_SLOT) return json(413, { error: 'too large' });
+      if (!SEALED.test(body)) return json(400, { error: 'not sealed' });
+      const kept = await slots.writeSlot({ writer: who.hash, tag: third, seconds, body }, now);
+      return kept.id ? json(201, { id: kept.id }) : json(kept.status, { error: kept.error }, kept.wait ? { 'retry-after': String(kept.wait) } : {});
+    }
   }
-
-  if (area === 'me') {
-    if (!is('DELETE', 3)) return json(405, { error: 'method' });
-    if (!mine) return json(403, { error: 'not your box' });
-    await db.batch([
-      db.prepare('DELETE FROM slot_grant WHERE box = ?').bind(box),
-      db.prepare('DELETE FROM slot WHERE box = ?').bind(box),
-      db.prepare('DELETE FROM slot WHERE writer = ?').bind(box),
-      db.prepare('DELETE FROM pack WHERE box = ?').bind(box),
-    ]);
-    return json(200, { ok: true });
-  }
-
-  if (is('GET', 3)) {
-    if (!mine) return json(403, { error: 'not your box' });
-    return list(db, box, url.searchParams.get('since') ?? '0', now);
-  }
-
-  const tag = part[3];
-  if (!/^[0-9a-f]{32}$/.test(tag ?? '')) return json(404, { error: 'not found' });
-  if (is('PUT', 5)) return write(db, { box, writer: who.hash, tag, ttl: part[4] }, request, now);
-  if (is('DELETE', 4)) {
-    await db.prepare('DELETE FROM slot WHERE box = ? AND writer = ? AND tag = ?').bind(box, who.hash, tag).run();
-    return json(200, { ok: true });
-  }
-  return json(405, { error: 'method' });
-}
-
-async function grant(db, box, writer) {
-  const others = await db.prepare('SELECT COUNT(*) AS n FROM slot_grant WHERE box = ? AND writer <> ?').bind(box, writer).first();
-  if (others.n >= MAX_GRANTS) return json(409, { error: 'too many grants' });
-  await db.prepare('INSERT OR IGNORE INTO slot_grant (box, writer) VALUES (?, ?)').bind(box, writer).run();
-  return json(200, { ok: true });
-}
-
-async function list(db, box, sinceText, now) {
-  const since = Number(sinceText);
-  if (!Number.isSafeInteger(since) || since < 0) return json(400, { error: 'since' });
-  const rows = await db.prepare('SELECT id, body, updated, expires FROM slot WHERE box = ? AND id > ? AND expires > ? ORDER BY id LIMIT ?')
-    .bind(box, since, now, SLOT_PAGE).all();
-  return json(200, { now, more: rows.results.length === SLOT_PAGE, slots: rows.results });
-}
-
-async function write(db, { box, writer, tag, ttl }, request, now) {
-  const seconds = /^\d{1,7}$/.test(ttl) ? Number(ttl) : 0;
-  if (seconds < MIN_TTL_S || seconds > MAX_TTL_S) return json(400, { error: 'ttl' });
-  if (Number(request.headers.get('content-length') ?? 0) > MAX_SLOT) return json(413, { error: 'too large' });
-
-  const allowed = await db.prepare('SELECT 1 AS ok FROM slot_grant WHERE box = ? AND writer = ?').bind(box, writer).first();
-  if (!allowed) return json(403, { error: 'not let in' });
-
-  const body = await request.text();
-  if (body.length === 0) return json(400, { error: 'empty' });
-  if (body.length > MAX_SLOT) return json(413, { error: 'too large' });
-  if (!/^[\w.-]+$/.test(body)) return json(400, { error: 'not a sealed value' });
-
-  const hour = Math.floor(now / HOUR_MS);
-  const rate = await db.prepare('INSERT INTO slot_rate (writer, hour, n) VALUES (?, ?, 1) ON CONFLICT(writer, hour) DO UPDATE SET n = n + 1 RETURNING n')
-    .bind(writer, hour).first();
-  if (rate.n > MAX_SLOT_WRITES_PER_HOUR) return json(429, { error: 'slow down' });
-
-  // expired rows don't count: the sweep is only once a day
-  const others = await db.prepare('SELECT COUNT(*) AS n FROM slot WHERE box = ? AND writer = ? AND tag <> ? AND expires > ?').bind(box, writer, tag, now).first();
-  if (others.n >= MAX_SLOTS_PER_WRITER) return json(429, { error: 'too many slots' });
-
-  const row = await db.prepare('INSERT OR REPLACE INTO slot (box, writer, tag, body, updated, expires) VALUES (?, ?, ?, ?, ?, ?) RETURNING id')
-    .bind(box, writer, tag, body, now, now + seconds * 1000).first();
-  return json(201, { id: row.id });
-}
-
-export async function sweepSlots(env, now = Date.now()) {
-  await env.DB.batch([
-    env.DB.prepare('DELETE FROM slot WHERE expires <= ?').bind(now),
-    env.DB.prepare('DELETE FROM slot_rate WHERE hour < ?').bind(Math.floor(now / HOUR_MS) - 1),
-  ]);
 }

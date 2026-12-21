@@ -1,0 +1,450 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Text;
+using System.Threading.Channels;
+using FluentFin.Core.Social;
+using FluentFin.Core.Social.Inbox;
+
+namespace FluentFin.Core.Tests;
+
+/// <summary>Nixie 1.21 (friend inbox): packs pushed by the socket, the 30-second poll while it is down, and the two together.</summary>
+public sealed class FriendInboxLiveTests
+{
+	private static readonly DateTimeOffset Now = new(2026, 12, 21, 3, 0, 0, TimeSpan.Zero);
+	private readonly InboxIdentity _alice = InboxIdentity.Create("Alice");
+	private readonly InboxIdentity _bob = InboxIdentity.Create("Bob");
+	private readonly Relay _relay = new();
+	private readonly FakeSocket _socket = new();
+	private readonly ManualTime _time = new();
+	private readonly Channel<InboxArrival> _got = Channel.CreateUnbounded<InboxArrival>();
+
+	private static SuggestionPack Pack(string film) => SuggestionPack.Create([new PackTitle(PackTitle.Movie, film, 2001, Tmdb: "7")], null, Now);
+
+	private string Sealed(string film) => SealedPack.Seal(Pack(film), _alice, _bob.Me)!;
+
+	private InboxPoller Poller(long since = 0) =>
+		new(new InboxClient(new HttpClient(_relay), new Uri("https://relay.example"), _bob, () => Now), _bob, () => [_alice.Me], new InboxSchedule(() => 0.5), since, () => Now);
+
+	private InboxLive Live(InboxPoller? poller = null) =>
+		new(poller ?? Poller(), _socket, i => _got.Writer.TryWrite(i)) { Time = _time, Jitter = () => 0.5 };
+
+	private async Task<string> NextFilm()
+	{
+		using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+		return (await _got.Reader.ReadAsync(bound.Token)).Pack!.Titles[0].Name;
+	}
+
+	private static async Task Until(Func<bool> what)
+	{
+		for (var i = 0; i < 1000 && !what(); i++)
+		{
+			await Task.Delay(10);
+		}
+
+		Assert.True(what());
+	}
+
+	[Fact]
+	public async Task A_pushed_pack_arrives_without_a_poll_and_is_reported_read()
+	{
+		await using var live = Live();
+		live.Start();
+		var line = await _socket.Accept();
+		await Until(() => live.State == InboxLiveState.Live && _relay.Lists == 1 && _time.Waiting > 0);
+		line.Push(4, Sealed("Pushed"));
+		Assert.Equal("Pushed", await NextFilm());
+		await Until(() => line.Read.Contains(4));
+		Assert.Equal(1, _relay.Lists); // the one at the start
+	}
+
+	[Fact]
+	public async Task While_the_socket_is_down_the_box_is_asked_every_thirty_seconds()
+	{
+		_socket.Refuse(InboxFailure.Offline);
+		await using var live = Live();
+		live.Start();
+		await Until(() => _relay.Lists == 1 && _time.HasWaitOf(TimeSpan.FromSeconds(30)));
+		Assert.Equal(InboxLiveState.Polling, live.State);
+		_relay.Boxed.Enqueue((3, Sealed("Polled")));
+		_time.Advance(TimeSpan.FromSeconds(29));
+		Assert.Equal(1, _relay.Lists);
+		_time.Advance(TimeSpan.FromSeconds(1));
+		Assert.Equal("Polled", await NextFilm());
+		await Until(() => _relay.Deleted.Contains(3));
+	}
+
+	[Fact]
+	public async Task A_dropped_socket_is_followed_by_a_read_at_once_and_a_new_connection_after_the_last_pack()
+	{
+		var poller = Poller();
+		await using var live = Live(poller);
+		live.Start();
+		var line = await _socket.Accept();
+		line.Push(5, Sealed("One"));
+		await NextFilm();
+		await Until(() => _relay.Lists == 1 && _time.Waiting > 0); // 30 s or 30 min, by whether the socket or the first read was quicker
+		_relay.Boxed.Enqueue((6, Sealed("Missed")));
+		line.Drop();
+		Assert.Equal("Missed", await NextFilm()); // no time passed
+		await Until(() => _time.HasWaitOf(TimeSpan.FromSeconds(1)));
+		_time.Advance(TimeSpan.FromSeconds(1));
+		await _socket.Accept();
+		Assert.Equal(6, _socket.LastSince);
+	}
+
+	[Fact]
+	public async Task A_pack_that_comes_by_the_socket_and_by_a_poll_counts_once()
+	{
+		var poller = Poller();
+		var got = new List<InboxArrival>();
+		_relay.Boxed.Enqueue((9, Sealed("Twice")));
+		Assert.True(poller.Take(new InboxPackRow(9, Sealed("Twice")), got.Add));
+		_relay.IgnoreSince = true; // a listing asked for before the push arrived
+		var step = await poller.ReadAsync(got.Add);
+		Assert.Single(got);
+		Assert.Equal((0, 0), (step.Count, step.Dropped));
+		Assert.Contains(9, _relay.Deleted);
+	}
+
+	[Fact]
+	public async Task A_suggestion_goes_out_at_once_and_a_relay_that_says_wait_still_delivers()
+	{
+		_socket.Refuse(InboxFailure.Offline);
+		await using var live = Live();
+		live.Start();
+		await Until(() => _relay.Lists == 1 && _time.HasWaitOf(TimeSpan.FromSeconds(30)));
+		Assert.True(live.Send(_alice.Me, Pack("Out")));
+		await Until(() => _relay.Puts == 1); // no time passed
+
+		_relay.PutStatus = HttpStatusCode.TooManyRequests;
+		_relay.RetryAfter = TimeSpan.FromMinutes(40);
+		live.Send(_alice.Me, Pack("Held"));
+		await Until(() => _relay.Puts == 2);
+		_relay.Boxed.Enqueue((2, Sealed("In")));
+		await Until(() => _time.HasWaitOf(TimeSpan.FromSeconds(30)));
+		_time.Advance(TimeSpan.FromSeconds(30));
+		Assert.Equal("In", await NextFilm());
+		Assert.Equal(2, _relay.Puts); // not before the 40 minutes
+	}
+
+	[Fact]
+	public async Task A_relay_that_cannot_answer_keeps_the_queue()
+	{
+		_relay.PutStatus = HttpStatusCode.ServiceUnavailable;
+		var poller = Poller();
+		poller.Enqueue(_alice.Me, Pack("Kept"));
+		Assert.Equal(InboxFailure.Offline, (await poller.SendAsync()).Failure);
+		Assert.Equal(1, poller.Waiting);
+	}
+
+	[Fact]
+	public async Task A_refused_signature_is_not_dialed_again_for_five_minutes()
+	{
+		_socket.Refuse(InboxFailure.Refused);
+		await using var live = Live();
+		live.Start();
+		await Until(() => _time.HasWaitOf(TimeSpan.FromMinutes(5)));
+		Assert.Equal(1, _socket.Opens);
+	}
+
+	[Fact]
+	public async Task Stopping_closes_the_socket_and_starting_again_opens_one()
+	{
+		await using var live = Live();
+		live.Start();
+		live.Start(); // once is enough
+		var line = await _socket.Accept();
+		await live.StopAsync();
+		Assert.True(line.Closed);
+		Assert.Equal(InboxLiveState.Stopped, live.State);
+		Assert.Equal(0, _time.Waiting); // no timer left behind
+		live.Start();
+		await _socket.Accept();
+		Assert.Equal(2, _socket.Opens);
+	}
+
+	[Fact]
+	public void The_waits_between_dials_double_to_a_minute()
+	{
+		Assert.Equal([1, 2, 4, 32, 60, 60], new[] { 1, 2, 3, 6, 7, 40 }.Select(n => InboxLive.Backoff(n, 0.5).TotalSeconds));
+		Assert.Equal(48, InboxLive.Backoff(9, 0).TotalSeconds);
+	}
+
+	// ---- watch codes
+	[Fact]
+	public void A_watch_invite_and_its_answer_travel_sealed_and_an_expired_or_foreign_code_does_not_arrive()
+	{
+		var code = WatchInvite.Create("203.0.113.7", 45000, "Alice", Now).ToCode();
+		var got = new List<InboxArrival>();
+		var poller = Poller();
+		var text = SealedPack.SealWatch(code, _alice, _bob.Me)!;
+		Assert.DoesNotContain(code, text);
+		Assert.True(poller.Take(new InboxPackRow(1, text), got.Add));
+		Assert.Equal(code, got[0].WatchCode);
+		Assert.Null(got[0].Pack);
+
+		var answer = "NXA1-" + Base64Url.Encode(Encoding.UTF8.GetBytes("{}"));
+		Assert.True(poller.Take(new InboxPackRow(2, SealedPack.SealWatch(answer, _alice, _bob.Me)!), got.Add));
+
+		var old = WatchInvite.Create("203.0.113.7", 45000, "Alice", Now - TimeSpan.FromHours(1)).ToCode();
+		Assert.False(poller.Take(new InboxPackRow(3, SealedPack.SealWatch(old, _alice, _bob.Me)!), got.Add));
+		Assert.Null(SealedPack.SealWatch("https://example.com", _alice, _bob.Me));
+		Assert.Equal(2, got.Count);
+	}
+
+	/// <summary>
+	/// The real socket and client against the real Worker in Cloudflare's runtime on this PC. Opt-in: <c>npm run relay</c> in
+	/// tools/friend-inbox, then <c>NIXIE_INBOX_RELAY=http://127.0.0.1:8787</c>. Loopback only.
+	/// </summary>
+	[InboxRelayFact]
+	[Trait("Category", "LiveInbox")]
+	public async Task The_real_socket_gets_a_push_from_the_real_worker()
+	{
+		var relay = new Uri(Environment.GetEnvironmentVariable(InboxRelayFactAttribute.Variable)!);
+		Assert.True(relay.IsLoopback);
+		using var http = new HttpClient();
+		static DateTimeOffset Clock() => DateTimeOffset.UtcNow;
+		var poller = new InboxPoller(new InboxClient(http, relay, _bob, Clock), _bob, () => [_alice.Me], new InboxSchedule());
+		await using var live = new InboxLive(poller, new InboxSocket(relay, _bob, Clock), i => _got.Writer.TryWrite(i));
+		var alice = new InboxClient(http, relay, _alice, Clock);
+		Assert.True((await alice.PutAsync(_bob.Me, Sealed("Waiting"))).IsOk);
+		live.Start();
+		Assert.Equal("Waiting", await NextFilm());
+		await Until(() => live.State == InboxLiveState.Live);
+		await Task.Delay(300); // the start's own read is over: what comes now is pushed
+
+		var watch = System.Diagnostics.Stopwatch.StartNew();
+		Assert.True((await alice.PutAsync(_bob.Me, Sealed("Pushed"))).IsOk);
+		Assert.Equal("Pushed", await NextFilm());
+		Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2), $"{watch.ElapsedMilliseconds} ms"); // a poll is 30 s away
+
+		var bob = new InboxClient(http, relay, _bob, Clock);
+		var left = -1;
+		for (var i = 0; i < 100 && left != 0; i++)
+		{
+			await Task.Delay(20);
+			left = (await bob.ListAsync(0)).Value!.Count;
+		}
+
+		Assert.Equal(0, left); // read, so gone from the relay
+
+		// a clock ten minutes off is refused as that, not as offline
+		var late = await new InboxSocket(relay, _bob, () => Clock() - TimeSpan.FromMinutes(10)).OpenAsync(0, default);
+		Assert.Equal(InboxFailure.Refused, late.Failure);
+	}
+
+	// ---- stand-ins
+	private sealed class FakeSocket : IInboxSocket
+	{
+		private readonly Channel<Line> _accepted = Channel.CreateUnbounded<Line>();
+		private InboxFailure _refuse;
+		private int _opens;
+
+		public int Opens => Volatile.Read(ref _opens);
+
+		public long LastSince { get; private set; }
+
+		public void Refuse(InboxFailure why) => _refuse = why;
+
+		public async Task<Line> Accept()
+		{
+			using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+			return await _accepted.Reader.ReadAsync(bound.Token);
+		}
+
+		public Task<InboxCall<IInboxConnection>> OpenAsync(long since, CancellationToken ct)
+		{
+			LastSince = since;
+			Interlocked.Increment(ref _opens);
+			if (_refuse != InboxFailure.None)
+			{
+				return Task.FromResult(new InboxCall<IInboxConnection>(null, _refuse));
+			}
+
+			var line = new Line();
+			_accepted.Writer.TryWrite(line);
+			return Task.FromResult(InboxCall<IInboxConnection>.Ok(line));
+		}
+	}
+
+	private sealed class Line : IInboxConnection
+	{
+		private readonly Channel<InboxPackRow> _rows = Channel.CreateUnbounded<InboxPackRow>();
+
+		public ConcurrentQueue<long> Read { get; } = new();
+
+		public bool Closed { get; private set; }
+
+		public void Push(long id, string body) => _rows.Writer.TryWrite(new InboxPackRow(id, body));
+
+		public void Drop() => _rows.Writer.Complete();
+
+		public async Task<InboxPackRow?> ReadAsync(CancellationToken ct) =>
+			await _rows.Reader.WaitToReadAsync(ct) && _rows.Reader.TryRead(out var row) ? row : null;
+
+		public Task ReadDoneAsync(long id, CancellationToken ct)
+		{
+			Read.Enqueue(id);
+			return Task.CompletedTask;
+		}
+
+		public ValueTask DisposeAsync()
+		{
+			Closed = true;
+			return ValueTask.CompletedTask;
+		}
+	}
+
+	private sealed class Relay : HttpMessageHandler
+	{
+		private int _lists;
+		private int _puts;
+
+		public ConcurrentQueue<(long Id, string Body)> Boxed { get; } = new();
+
+		public ConcurrentQueue<long> Deleted { get; } = new();
+
+		public int Lists => Volatile.Read(ref _lists);
+
+		public int Puts => Volatile.Read(ref _puts);
+
+		public HttpStatusCode PutStatus { get; set; } = HttpStatusCode.Created;
+
+		public TimeSpan? RetryAfter { get; set; }
+
+		public bool IgnoreSince { get; set; }
+
+		protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+		{
+			var answer = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"id\":1}") };
+			if (request.Method == HttpMethod.Put)
+			{
+				answer.StatusCode = PutStatus;
+				answer.Headers.RetryAfter = RetryAfter is { } wait ? new(wait) : null;
+				Interlocked.Increment(ref _puts);
+			}
+			else if (request.Method == HttpMethod.Get)
+			{
+				var since = IgnoreSince ? 0 : long.Parse(request.RequestUri!.Query.Split("since=")[1]);
+				var rows = Boxed.Where(b => b.Id > since && !Deleted.Contains(b.Id)).Select(b => $"{{\"id\":{b.Id},\"body\":\"{b.Body}\",\"created\":1}}");
+				answer.Content = new StringContent($"{{\"packs\":[{string.Join(",", rows)}]}}");
+				Interlocked.Increment(ref _lists);
+			}
+			else
+			{
+				Deleted.Enqueue(long.Parse(request.RequestUri!.AbsolutePath.Split('/')[^1]));
+			}
+
+			return Task.FromResult(answer);
+		}
+	}
+
+	/// <summary>A clock that moves only when told to; its timers fire then.</summary>
+	private sealed class ManualTime : TimeProvider
+	{
+		private readonly Lock _gate = new();
+		private readonly List<Timer> _timers = [];
+		private DateTimeOffset _now = Now;
+
+		public int Waiting
+		{
+			get
+			{
+				lock (_gate)
+				{
+					return _timers.Count;
+				}
+			}
+		}
+
+		public bool HasWaitOf(TimeSpan wait)
+		{
+			lock (_gate)
+			{
+				return _timers.Any(t => (t.At - _now - wait).Duration() < TimeSpan.FromMilliseconds(5));
+			}
+		}
+
+		public override DateTimeOffset GetUtcNow()
+		{
+			lock (_gate)
+			{
+				return _now;
+			}
+		}
+
+		public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+		public override long GetTimestamp() => GetUtcNow().UtcTicks;
+
+		public void Advance(TimeSpan by)
+		{
+			List<Timer> due;
+			lock (_gate)
+			{
+				_now += by;
+				due = [.. _timers.Where(t => t.At <= _now)];
+				_timers.RemoveAll(due.Contains);
+			}
+
+			due.ForEach(t => t.Fire());
+		}
+
+		public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+		{
+			var timer = new Timer(this, callback, state);
+			timer.Change(dueTime, period);
+			return timer;
+		}
+
+		private sealed class Timer(ManualTime owner, TimerCallback callback, object? state) : ITimer
+		{
+			public DateTimeOffset At { get; private set; }
+
+			public void Fire() => callback(state);
+
+			public bool Change(TimeSpan dueTime, TimeSpan period)
+			{
+				lock (owner._gate)
+				{
+					owner._timers.Remove(this);
+					if (dueTime >= TimeSpan.Zero)
+					{
+						At = owner._now + dueTime;
+						owner._timers.Add(this);
+					}
+				}
+
+				return true;
+			}
+
+			public void Dispose()
+			{
+				lock (owner._gate)
+				{
+					owner._timers.Remove(this);
+				}
+			}
+
+			public ValueTask DisposeAsync()
+			{
+				Dispose();
+				return ValueTask.CompletedTask;
+			}
+		}
+	}
+}
+
+/// <summary>A fact that runs only with a local relay's address in <c>NIXIE_INBOX_RELAY</c>.</summary>
+public sealed class InboxRelayFactAttribute : FactAttribute
+{
+	public const string Variable = "NIXIE_INBOX_RELAY";
+
+	public InboxRelayFactAttribute()
+	{
+		if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable(Variable)))
+		{
+			Skip = $"opt-in: needs a local relay (tools/friend-inbox, npm run relay) named in {Variable}";
+		}
+	}
+}

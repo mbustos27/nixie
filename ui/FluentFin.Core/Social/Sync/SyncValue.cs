@@ -21,7 +21,7 @@ public sealed record SyncValue(
 	public const int MaxText = 16384;
 
 	internal static readonly JsonSerializerOptions Options = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingDefault };
-	private static readonly EnvelopeKind Envelope = new("NXT1.", 2, "nixie-state-v1", MaxText, 128 * 1024, PadTo: 256);
+	private static readonly EnvelopeKind Envelope = new("NXT1.", 3, "nixie-state-v1", MaxText, 128 * 1024, PadTo: 256);
 
 	public static SyncValue Of<T>(ValueKind kind, string id, long at, T data) => new(kind, id, at, JsonSerializer.SerializeToElement(data, Options));
 

@@ -1,15 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { friendRoutes, sweepSlots } from '../src/friends/index.js';
+import { friendRoutes } from '../src/friends/index.js';
 import { MAX_GRANTS, MAX_SLOT, MAX_SLOTS_PER_WRITER, MAX_SLOT_WRITES_PER_HOUR, SLOT_PAGE } from '../src/friends/slots.js';
-import { sqliteDb } from './sqlitedb.js';
+import { fakeBoxes, fakeSocket } from './fakes.js';
 import { identity, signed } from './signing.js';
 
 const NOW = 1_800_000_000_000;
 const tag = (n) => n.toString(16).padStart(32, '0');
 
 async function setup() {
-  const env = { DB: sqliteDb() };
+  const env = { BOX: fakeBoxes() };
   const [sam, alex, eve] = await Promise.all([identity(), identity(), identity()]);
   const call = async (who, method, path, { body, now = NOW } = {}) => {
     const r = await friendRoutes(new Request('https://x.example' + path, { method, body, headers: await signed(who, method, path, now) }), env, now);
@@ -18,7 +18,8 @@ async function setup() {
   const put = (who, box, n, body, { ttl = 3600, now } = {}) => call(who, 'PUT', `/slot/${box.hash}/${tag(n)}/${ttl}`, { body, now });
   const read = (who, since = 0, now = NOW) => call(who, 'GET', `/slot/${who.hash}?since=${since}`, { now });
   const letIn = (owner, writer) => call(owner, 'PUT', `/grant/${owner.hash}/${writer.hash}`);
-  return { env, sam, alex, eve, call, put, read, letIn };
+  const rows = (who, sql, ...args) => env.BOX.at(who.hash).sql.exec(sql, ...args).toArray();
+  return { env, sam, alex, eve, call, put, read, letIn, rows };
 }
 
 test('only a key the owner let in can write; the owner reads it with the relay clock', async () => {
@@ -34,7 +35,7 @@ test('only a key the owner let in can write; the owner reads it with the relay c
 });
 
 test('a new value replaces the old one and shows up after the reader\'s cursor', async () => {
-  const { env, sam, alex, put, read, letIn } = await setup();
+  const { sam, alex, put, read, letIn, rows } = await setup();
   await letIn(sam, alex);
   await put(alex, sam, 1, 'one');
   await put(alex, sam, 2, 'two');
@@ -42,7 +43,7 @@ test('a new value replaces the old one and shows up after the reader\'s cursor',
   assert.deepEqual((await read(sam, cursor)).slots, []);
   await put(alex, sam, 1, 'one-b');
   assert.deepEqual((await read(sam, cursor)).slots.map((s) => s.body), ['one-b']);
-  assert.equal(env.DB.raw.prepare('SELECT COUNT(*) AS n FROM slot').get().n, 2);
+  assert.equal(rows(sam, 'SELECT id FROM slot').length, 2);
 });
 
 test('only the owner reads a box, lets keys in, or wipes it', async () => {
@@ -69,14 +70,18 @@ test('the time limit is covered by the signature', async () => {
 });
 
 test('a slot is gone from reads once its time is up, and from the table after the sweep', async () => {
-  const { env, sam, alex, put, read, letIn } = await setup();
+  const { env, sam, alex, put, read, letIn, rows } = await setup();
   await letIn(sam, alex);
   await put(alex, sam, 1, 'short', { ttl: 60 });
   await put(alex, sam, 2, 'long', { ttl: 7200 });
   const later = NOW + 3 * 60000;
   assert.deepEqual((await read(sam, 0, later)).slots.map((s) => s.body), ['long']);
-  await sweepSlots(env, later);
-  assert.deepEqual(env.DB.raw.prepare('SELECT body FROM slot').all().map((r) => r.body), ['long']);
+  const box = env.BOX.at(sam.hash);
+  assert.equal(box.ctx.alarmAt, NOW + 24 * 3600_000);
+  await box.alarm(later, box.slots.sweep(later));
+  assert.deepEqual(rows(sam, 'SELECT body FROM slot').map((r) => r.body), ['long']);
+  assert.equal(box.ctx.alarmAt, later + 24 * 3600_000); // looks again while something is left
+  assert.equal(box.slots.sweep(later + 48 * 3600_000), Infinity);
 });
 
 test('taking a grant back deletes what that key left here, and it can no longer write', async () => {
@@ -100,24 +105,22 @@ test('a writer takes back only its own slot', async () => {
   assert.deepEqual((await read(sam)).slots.map((s) => s.body), ['e']);
 });
 
-test('turning it off deletes grants, slots here, slots written elsewhere and waiting packs, and nobody else\'s', async () => {
-  const { env, sam, alex, eve, call, put, read, letIn } = await setup();
+test('turning it off deletes the grants, slots and packs of this box and of no other', async () => {
+  const { env, sam, alex, call, put, read, letIn } = await setup();
   await letIn(sam, alex);
   await letIn(alex, sam);
-  await letIn(alex, eve);
   await put(alex, sam, 1, 'to-sam');
   await put(sam, alex, 1, 'from-sam');
-  await put(eve, alex, 1, 'from-eve');
-  for (const box of [sam.hash, alex.hash]) env.DB.raw.prepare('INSERT INTO pack (box, body, created) VALUES (?, ?, ?)').run(box, 'p', NOW);
+  for (const box of [sam.hash, alex.hash]) await env.BOX.at(box).put('p', NOW);
   assert.equal((await call(sam, 'DELETE', `/me/${sam.hash}`)).status, 200);
   assert.deepEqual((await read(sam)).slots, []);
-  assert.deepEqual((await read(alex)).slots.map((s) => s.body), ['from-eve']);
+  assert.deepEqual((await read(alex)).slots.map((s) => s.body), ['from-sam']);
   assert.equal((await put(alex, sam, 1, 'again')).status, 403);
-  assert.deepEqual(env.DB.raw.prepare('SELECT box FROM pack').all().map((r) => r.box), [alex.hash]);
+  assert.deepEqual([env.BOX.packs(sam.hash).length, env.BOX.packs(alex.hash).length], [0, 1]);
 });
 
 test('limits: size, characters, time, grants, slots per writer and writes an hour', async () => {
-  const { env, sam, alex, call, put, letIn } = await setup();
+  const { sam, alex, call, put, letIn, rows } = await setup();
   await letIn(sam, alex);
   assert.equal((await put(alex, sam, 1, 'x'.repeat(MAX_SLOT))).status, 201);
   assert.equal((await put(alex, sam, 1, 'x'.repeat(MAX_SLOT + 1))).status, 413);
@@ -131,18 +134,17 @@ test('limits: size, characters, time, grants, slots per writer and writes an hou
   assert.equal((await letIn(sam, alex)).status, 200); // already in: not one more
 
   for (let i = 2; i <= MAX_SLOTS_PER_WRITER; i++) assert.equal((await put(alex, sam, i, 'x')).status, 201);
-  assert.equal((await put(alex, sam, 99, 'x')).status, 429);
+  assert.equal((await put(alex, sam, 99, 'x')).status, 409);
   assert.equal((await put(alex, sam, 5, 'y')).status, 201); // replacing is fine
 
-  env.DB.raw.prepare('UPDATE slot_rate SET n = ?').run(MAX_SLOT_WRITES_PER_HOUR);
+  rows(sam, 'UPDATE slot_rate SET n = ?', MAX_SLOT_WRITES_PER_HOUR);
   assert.equal((await put(alex, sam, 5, 'z')).status, 429);
   assert.equal((await put(alex, sam, 5, 'z', { now: NOW + 3600_000 })).status, 201);
 });
 
 test('a full page says there is more, and the cursor walks through all of it', async () => {
-  const { env, sam, read } = await setup();
-  const insert = env.DB.raw.prepare('INSERT INTO slot (box, writer, tag, body, updated, expires) VALUES (?, ?, ?, ?, ?, ?)');
-  for (let i = 0; i < SLOT_PAGE + 3; i++) insert.run(sam.hash, 'w', tag(i), 'b' + i, NOW, NOW + 1000);
+  const { sam, read, rows } = await setup();
+  for (let i = 0; i < SLOT_PAGE + 3; i++) rows(sam, 'INSERT INTO slot (writer, tag, body, updated, expires) VALUES (?, ?, ?, ?, ?)', 'w', tag(i), 'b' + i, NOW, NOW + 1000);
   const first = await read(sam);
   assert.equal(first.more, true);
   const second = await read(sam, first.slots.at(-1).id);
@@ -151,10 +153,19 @@ test('a full page says there is more, and the cursor walks through all of it', a
 });
 
 test('a slot row holds no names or addresses, and the inbox still gets its own paths', async () => {
-  const { env, sam, alex, put, letIn } = await setup();
+  const { env, sam, alex, put, letIn, rows } = await setup();
   await letIn(sam, alex);
   await put(alex, sam, 1, 'a');
-  assert.deepEqual(Object.keys(env.DB.raw.prepare('SELECT * FROM slot').get()), ['id', 'box', 'writer', 'tag', 'body', 'updated', 'expires']);
+  assert.deepEqual(Object.keys(rows(sam, 'SELECT * FROM slot')[0]), ['id', 'writer', 'tag', 'body', 'updated', 'expires']);
   assert.equal(await friendRoutes(new Request(`https://x.example/box/${sam.hash}`), env, NOW), null);
   assert.equal((await friendRoutes(new Request('https://x.example/slot/zz'), env, NOW)).status, 404);
+});
+
+test('a write wakes the owner\'s open sockets with a word, never the value', async () => {
+  const { env, sam, alex, put, letIn } = await setup();
+  await letIn(sam, alex);
+  const ws = fakeSocket();
+  env.BOX.at(sam.hash).join(ws, 0, NOW);
+  await put(alex, sam, 1, 'secret');
+  assert.deepEqual(ws.sent, [{ t: 'hello', waiting: 0 }, { t: 'nudge', what: 'slot' }]);
 });

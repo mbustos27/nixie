@@ -3,7 +3,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test test/*.test.js",
-    "test:runtime": "node --test test-runtime/*.test.js"
+    "test": "node --test test/worker.test.js test/slots.test.js",
+    "test:runtime": "node --test test/runtime.test.js test/friends.runtime.test.js",
+    "relay": "node test/runtime.js"
+  },
+  "devDependencies": {
+    "miniflare": "5.20261217.1"
   }
 }

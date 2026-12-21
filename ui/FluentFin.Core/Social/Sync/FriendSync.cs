@@ -96,6 +96,9 @@ public sealed class FriendSync
 	/// <summary>Nixie is in front or playing: it asks more often.</summary>
 	public bool InFront { get; set; }
 
+	/// <summary>The inbox's socket is open: the relay says when something changed (<see cref="InboxSocket"/>'s nudge, "slot"; the app then runs a step), so it need not be asked.</summary>
+	public bool HasPush { get; set; }
+
 	public FriendSyncSave Save()
 	{
 		lock (_lock)
@@ -216,7 +219,7 @@ public sealed class FriendSync
 		{
 			if (!_enabled() || _contacts() is not { } contacts)
 			{
-				return new SyncTick(false, 0, InboxFailure.None, _pace.Next(InFront));
+				return new SyncTick(false, 0, InboxFailure.None, _pace.Next(InFront, HasPush));
 			}
 
 			var run = new Run();
@@ -225,7 +228,7 @@ public sealed class FriendSync
 				await ReadAsync(contacts, run, ct);
 			}
 
-			result = new SyncTick(run.Changed, run.Written, run.Failure, run.Failure == InboxFailure.None ? _pace.Next(InFront) : _pace.Failed(run.RetryAfter));
+			result = new SyncTick(run.Changed, run.Written, run.Failure, run.Failure == InboxFailure.None ? _pace.Next(InFront, HasPush) : _pace.Failed(run.RetryAfter));
 		}
 		finally
 		{
@@ -259,14 +262,28 @@ public sealed class FriendSync
 	}
 
 	/// <summary>
-	/// The user turned friend sync off (design rule 9): the relay deletes everything it holds of this device, and what others shared is forgotten here. The
-	/// user's own history and lists stay. When the relay can't be reached the answer says so: call it again later.
+	/// The user turned friend sync off (design rule 9): this device's values are taken back from the others' boxes, its own box is emptied, and what others
+	/// shared is forgotten here. The user's own history and lists stay. When the relay can't be reached the answer says so: call it again later.
 	/// </summary>
 	public async Task<InboxFailure> TurnOffAsync(CancellationToken ct = default)
 	{
 		await _step.WaitAsync(ct);
 		try
 		{
+			foreach (var sent in _sent.Values.Where(s => s.Until > _now()).ToList())
+			{
+				var back = await _client.TakeBackAsync(sent.Box, sent.Tag, ct);
+				if (!back.IsOk)
+				{
+					return back.Failure;
+				}
+
+				lock (_lock)
+				{
+					_sent.Remove((sent.Box, sent.Tag));
+				}
+			}
+
 			var wiped = await _client.WipeAsync(ct);
 			if (wiped.IsOk)
 			{
@@ -554,21 +571,22 @@ public sealed class FriendSync
 }
 
 /// <summary>
-/// How often to ask: every 30 seconds in front or playing, every 5 minutes behind; the caller stops asking while the PC sleeps. A failure doubles the wait up to
+/// How often to run a step: in front or playing every 30 seconds, or every 90 while the relay's push is up (presence still has to be renewed); behind every 5 minutes. The caller stops asking while the PC sleeps. A failure doubles the wait up to
 /// 30 minutes (design rule 5) and never undercuts the relay's Retry-After. 10% either way, so devices drift apart.
 /// </summary>
 public sealed class SyncPace(Func<double>? random = null)
 {
 	public static readonly TimeSpan Front = TimeSpan.FromSeconds(30);
+	public static readonly TimeSpan FrontWithPush = TimeSpan.FromSeconds(90);
 	public static readonly TimeSpan Behind = TimeSpan.FromMinutes(5);
 	public static readonly TimeSpan Longest = TimeSpan.FromMinutes(30);
 	private readonly Func<double> _random = random ?? Random.Shared.NextDouble;
 	private int _failures;
 
-	public TimeSpan Next(bool inFront)
+	public TimeSpan Next(bool inFront, bool hasPush = false)
 	{
 		_failures = 0;
-		return Spread(inFront ? Front : Behind);
+		return Spread(!inFront ? Behind : hasPush ? FrontWithPush : Front);
 	}
 
 	public TimeSpan Failed(TimeSpan? retryAfter = null)

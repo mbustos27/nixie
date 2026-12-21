@@ -1,8 +1,6 @@
-// Friend sync: everything the Worker does besides the inbox. src/index.js asks here first.
-import { slotRoutes, sweepSlots } from './slots.js';
-import { roomRoutes, WatchRoom } from './room.js';
-
-export { sweepSlots, WatchRoom };
+// Friend sync: everything the relay does besides the inbox. The Worker (src/index.js) asks here first.
+import { slotRoutes } from './slots.js';
+import { roomRoutes } from './room.js';
 
 export const friendRoutes = async (request, env, now = Date.now()) =>
   (await slotRoutes(request, env, now)) ?? roomRoutes(request, env, now);

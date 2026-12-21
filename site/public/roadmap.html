@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en-US" data-theme="drive-in">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nixie roadmap</title>
+<meta name="description" content="What is being built for Nixie on Windows and TV, what is next, and what shipped.">
+<meta property="og:title" content="Nixie roadmap">
+<meta property="og:description" content="What is being built for Nixie on Windows and TV, what is next, and what shipped.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://raw.githubusercontent.com/mbustos27/nixie/main/docs/brand/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#1A0710" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#FBEFEA" media="(prefers-color-scheme: light)">
+<link rel="icon" href="/img/Nixie-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/img/Nixie-256.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="stylesheet" href="/css/site.css">
+<script src="/js/theme.js"></script>
+<script type="module" src="/js/offline.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the page</a>
+<header class="bar">
+	<a class="mark" href="/"><img src="/img/Nixie-32.png" alt="" width="28" height="28">Nixie</a>
+	<nav aria-label="Pages">
+		<a href="/">Download</a>
+		<a href="/whats-new">What's new</a>
+		<a href="/roadmap" aria-current="page">Roadmap</a>
+	</nav>
+	<div class="themes" role="group" aria-label="This site's theme">
+		<button type="button" data-set-theme="drive-in" aria-pressed="true">Drive-in</button>
+		<button type="button" data-set-theme="cinematic" aria-pressed="false">Cinematic</button>
+		<button type="button" data-set-theme="editorial" aria-pressed="false">Editorial</button>
+		<button type="button" data-set-theme="classic" aria-pressed="false">Classic</button>
+	</div>
+</header>
+<main id="main" tabindex="-1">
+<section class="wrap head">
+	<h1>Roadmap</h1>
+	<p class="sub">Silo work goes first, and Windows releases are paired with TV ones. Updated <time datetime="2026-12-21">December 21, 2026</time>. No dates are promised.</p>
+</section>
+<div class="wrap road">
+	<section aria-labelledby="building">
+		<h2 id="building">Being built</h2>
+		<p class="sub">Some of it exists, none of it is in a release yet.</p>
+		<ul class="cards">
+			<li class="panel item">
+				<h3>Friends by link</h3>
+				<p class="chips"><span class="chip">Windows</span><span class="chip state">Parts built, not switched on</span></p>
+				<ul>
+					<li>Send a link instead of a pasted code</li>
+					<li>Suggestions wait for a friend who is offline</li>
+					<li>Sealed on your PC, so the relay can only see which key wrote to which, and when</li>
+					<li>Off until you turn it on</li>
+				</ul>
+			</li>
+			<li class="panel item">
+				<h3>For you on Silo</h3>
+				<p class="chips"><span class="chip">TV 1.5</span><span class="chip state">Built, not released</span></p>
+				<ul>
+					<li>Silo's For you rows on Home</li>
+					<li>Newer titles rank a little higher</li>
+				</ul>
+			</li>
+			<li class="panel item">
+				<h3>More of your Silo profile</h3>
+				<p class="chips"><span class="chip">Windows</span><span class="chip state">Started, no screens yet</span></p>
+				<ul>
+					<li>Your Silo profile's own settings</li>
+					<li>Subtitle sync, timing and search</li>
+					<li>A connection-speed check that suggests a quality</li>
+				</ul>
+			</li>
+			<li class="panel item">
+				<h3>Silo, what's new</h3>
+				<p class="chips"><span class="chip">Windows</span><span class="chip state">Started, no screens yet</span></p>
+				<ul>
+					<li>Shuffle a show without two episodes in a row</li>
+					<li>A calendar of what is coming</li>
+					<li>On your other devices, with Continue here</li>
+					<li>Notifications, once Silo documents them</li>
+				</ul>
+			</li>
+		</ul>
+	</section>
+	<section aria-labelledby="next">
+		<h2 id="next">Next</h2>
+		<p class="sub">Decided or proposed, not started.</p>
+		<ul class="cards">
+			<li class="panel item">
+				<h3>Fixes</h3>
+				<p class="chips"><span class="chip">Windows</span><span class="chip state">Planned</span></p>
+				<ul>
+					<li>Still watching? can skip ahead twice at the very end</li>
+					<li>A drifting gamepad stick no longer counts as input</li>
+				</ul>
+			</li>
+			<li class="panel item">
+				<h3>Collections and chapters</h3>
+				<p class="chips"><span class="chip">TV 1.6</span><span class="chip state">Proposed</span></p>
+				<ul>
+					<li>Tonight's pick and rows of unwatched titles</li>
+					<li>Chapter marks and a chapter list</li>
+					<li>Undo in the Journal</li>
+				</ul>
+			</li>
+		</ul>
+	</section>
+	<section aria-labelledby="later">
+		<h2 id="later">Later</h2>
+		<p class="sub">Ideas with a plan, and no date.</p>
+		<ul class="cards">
+			<li class="panel item">
+				<h3>Command-line control</h3>
+				<p class="chips"><span class="chip">Windows and TV</span><span class="chip state">Planning</span></p>
+				<ul>
+					<li>nixiectl: play, seek, tracks, search</li>
+					<li>Local only, and off by default</li>
+				</ul>
+			</li>
+			<li class="panel item">
+				<h3>Dynamic theme</h3>
+				<p class="chips"><span class="chip">Windows</span><span class="chip state">Idea</span></p>
+				<ul>
+					<li>The whole palette follows the artwork on screen</li>
+				</ul>
+			</li>
+			<li class="panel item">
+				<h3>Fire TV</h3>
+				<p class="chips"><span class="chip">TV</span><span class="chip state">Planned</span></p>
+				<ul>
+					<li>The same TV app on Fire OS, sideloaded</li>
+				</ul>
+			</li>
+			<li class="panel item">
+				<h3>Rust</h3>
+				<p class="chips"><span class="chip">Windows</span><span class="chip state">Idea</span></p>
+				<ul>
+					<li>A short trial first, then go or no-go</li>
+				</ul>
+			</li>
+		</ul>
+	</section>
+	<section aria-labelledby="shipped">
+		<h2 id="shipped">Shipped</h2>
+		<p class="sub">Newest first.</p>
+		<ul class="cards">
+			<li class="panel item">
+				<h3>Watch together, mini player, memory limit</h3>
+				<p class="chips"><span class="chip">Windows 1.20</span><span class="chip state">December 20</span></p>
+				<ul>
+					<li>Friends and Watch together, in beta</li>
+					<li>Mini player and chapters</li>
+					<li>Direct link with no router setting</li>
+				</ul>
+			</li>
+			<li class="panel item">
+				<h3>Collections page</h3>
+				<p class="chips"><span class="chip">Windows 1.16</span><span class="chip state">December 20</span></p>
+				<ul>
+					<li>Tonight's pick</li>
+					<li>Silo favorites kept whole</li>
+				</ul>
+			</li>
+			<li class="panel item">
+				<h3>Player fixes</h3>
+				<p class="chips"><span class="chip">TV 1.4.1</span><span class="chip state">December 20</span></p>
+				<ul>
+					<li>Still watching? answers the first press</li>
+					<li>Seek previews no longer cover Skip</li>
+				</ul>
+			</li>
+			<li class="panel item">
+				<h3>Speed and parity</h3>
+				<p class="chips"><span class="chip">TV 1.4</span><span class="chip state">December 19</span></p>
+				<ul>
+					<li>Silo's own seek previews</li>
+					<li>Still watching?</li>
+					<li>Smoother Home on 2 GB boxes</li>
+				</ul>
+			</li>
+			<li class="panel item">
+				<h3>Seek and sleep, less memory</h3>
+				<p class="chips"><span class="chip">Windows 1.15.1</span><span class="chip state">December 18</span></p>
+				<ul>
+					<li>Previews on the seek bar</li>
+					<li>451 to 233 MB idle at 25,000 titles</li>
+				</ul>
+			</li>
+			<li class="panel item">
+				<h3>Colors and Home</h3>
+				<p class="chips"><span class="chip">Windows 1.14</span><span class="chip state">December 10</span></p>
+				<ul>
+					<li>Four palettes for each theme</li>
+					<li>Home that leads with you</li>
+				</ul>
+			</li>
+		</ul>
+	</section>
+	<p><a href="https://github.com/mbustos27/nixie/blob/main/docs/ROADMAP.md">The full working notes</a></p>
+</div>
+</main>
+<footer>
+	<p>
+		<a href="https://github.com/mbustos27/nixie">Source on GitHub</a>
+		<a href="https://github.com/mbustos27/nixie/blob/main/PRIVACY.md">What Nixie sends, and to whom</a>
+		<a href="https://github.com/mbustos27/nixie#credits-and-licence">Credits</a>
+		<a href="https://github.com/mbustos27/nixie/blob/main/LICENSE">GPL-3.0</a>
+	</p>
+	<p>This site sets no cookies and counts no visitors. Download and What's new ask GitHub for the release list from your browser.
+		Nixie is an independent app, not made or endorsed by Jellyfin's or Silo's developers.</p>
+</footer>
+</body>
+</html>

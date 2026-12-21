@@ -13,6 +13,9 @@ public static class InboxRequests
 
 	public static string PackPath(InboxAddress box, long id) => $"/box/{box.BoxHash}/{id}";
 
+	/// <summary>The box's socket: signed as a GET of this path, so a listing's signature opens no socket.</summary>
+	public static string LivePath(InboxAddress box) => $"/box/{box.BoxHash}/live";
+
 	/// <summary>The three headers for a request by <paramref name="who"/>.</summary>
 	public static IReadOnlyDictionary<string, string> Sign(InboxIdentity who, string method, string path, long timestampMs)
 	{

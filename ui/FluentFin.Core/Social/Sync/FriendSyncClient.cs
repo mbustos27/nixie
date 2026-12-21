@@ -28,7 +28,7 @@ public sealed class FriendSyncClient(InboxClient relay, InboxIdentity me)
 
 	public Task<InboxCall<bool>> TakeBackAsync(string box, string tag, CancellationToken ct = default) => DoAsync(HttpMethod.Delete, $"/slot/{box}/{tag}", ct);
 
-	/// <summary>Deletes everything the relay holds of this device.</summary>
+	/// <summary>Empties this device's own box: who was let in, what they left, and waiting packs.</summary>
 	public Task<InboxCall<bool>> WipeAsync(CancellationToken ct = default) => DoAsync(HttpMethod.Delete, $"/me/{me.Me.BoxHash}", ct);
 
 	public async Task<InboxCall<SlotPage>> ReadAsync(long since, CancellationToken ct = default)

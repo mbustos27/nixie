@@ -9,18 +9,6 @@ using FluentFin.Core.Tests.Punch;
 
 namespace FluentFin.Core.Tests;
 
-/// <summary>Runs only when asked for: <c>NIXIE_LOCAL_RELAY</c> is the address of the Worker running on this PC (tools/friend-inbox/README.md).</summary>
-public sealed class LocalRelayFactAttribute : FactAttribute
-{
-	public LocalRelayFactAttribute()
-	{
-		if (LocalRelayTests.Address is null)
-		{
-			Skip = "the opt-in run against the Worker on this PC (NIXIE_LOCAL_RELAY=http://127.0.0.1:<port>)";
-		}
-	}
-}
-
 /// <summary>Nixie 1.21 (docs/FRIEND-INBOX.md, "Watch together fallback"): the sealed frames, the two ends over a made-up room, and a party whose punch fails.</summary>
 [Collection("DirectLinkStatics")]
 public sealed class WatchRelayTests
@@ -389,18 +377,19 @@ public sealed class WatchRelayTests
 	}
 }
 
-/// <summary>Nixie's own client against the Worker itself, in Cloudflare's runtime on this PC. Opt-in; loopback only.</summary>
+/// <summary>Friend sync and the room against the Worker itself, in Cloudflare's runtime on this PC. Opt-in (<see cref="InboxRelayFactAttribute"/>); loopback only.</summary>
 public sealed class LocalRelayTests
 {
-	internal static Uri? Address => Uri.TryCreate(Environment.GetEnvironmentVariable("NIXIE_LOCAL_RELAY"), UriKind.Absolute, out var uri) && uri.IsLoopback ? uri : null;
+	private static Uri Address => new Uri(Environment.GetEnvironmentVariable(InboxRelayFactAttribute.Variable)!) is { IsLoopback: true } relay ? relay : throw new InvalidOperationException("loopback only");
 
-	[LocalRelayFact]
+	[InboxRelayFact]
+	[Trait("Category", "LiveInbox")]
 	public async Task Two_devices_sync_a_place_and_a_list_and_turning_off_wipes_them()
 	{
 		using var http = new HttpClient();
 		var (sam, alex) = (InboxIdentity.Create("Sam"), InboxIdentity.Create("Alex"));
 		Social.Sync.FriendSync Make(InboxIdentity me, InboxAddress other) =>
-			new(new(new InboxClient(http, Address!, me, () => DateTimeOffset.UtcNow), me), me, () => [new(other, IsMine: true)], () => true, () => DateTimeOffset.UtcNow);
+			new(new(new InboxClient(http, Address, me, () => DateTimeOffset.UtcNow), me), me, () => [new(other, IsMine: true)], () => true, () => DateTimeOffset.UtcNow);
 		var (one, two) = (Make(sam, alex.Me), Make(alex, sam.Me));
 		await two.TickAsync(); // lets Sam in
 		var film = new Social.Sync.WatchedTitle(new PackTitle(PackTitle.Movie, "Film", 2000, "603"));
@@ -425,7 +414,8 @@ public sealed class LocalRelayTests
 		}
 	}
 
-	[LocalRelayFact]
+	[InboxRelayFact]
+	[Trait("Category", "LiveInbox")]
 	public async Task Two_ends_meet_in_a_real_room_and_a_third_key_is_refused()
 	{
 		var secret = System.Security.Cryptography.RandomNumberGenerator.GetBytes(16);
