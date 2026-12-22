@@ -1928,8 +1928,8 @@ public sealed partial class MpvPlayerControls : UserControl
 			Fill(AudioTracks, _audioChoices);
 			_subtitleChoices = Controls?.SubtitleChoices ?? [];
 			Fill(SubtitleTracks, _subtitleChoices);
-			AudioTracksScroller.MaxHeight = ListCap(TracksButton, AudioTracksScroller, _audioChoices.Count, 28);
-			SubtitleTracksScroller.MaxHeight = ListCap(TracksButton, SubtitleTracksScroller, _subtitleChoices.Count, 300);
+			AudioTracksScroller.MaxHeight = ListCap(TracksButton, AudioTracksScroller, _audioChoices.Count, 28, _audioRow);
+			SubtitleTracksScroller.MaxHeight = ListCap(TracksButton, SubtitleTracksScroller, _subtitleChoices.Count, 300, _subtitleRow);
 			SubtitleSizeSlider.Value = Controls?.SubtitleSize ?? SubtitleSizes.Default;
 		}
 		finally
@@ -1944,6 +1944,43 @@ public sealed partial class MpvPlayerControls : UserControl
 
 	private ScrollViewer? _qualityScroller;
 
+	/// <summary>The rows' height in each track list as last laid out: a label that wraps makes every row of its list taller.</summary>
+	private double _audioRow = TrackListLayout.Row;
+	private double _subtitleRow = TrackListLayout.Row;
+
+	/// <summary>
+	/// The keyboard or the gamepad landed on a row of a menu's list: the list scrolls so the whole row shows. The platform did
+	/// not do it for these lists (seen on screen: Down walked onto rows below the cut, out of sight).
+	/// </summary>
+	private void OnTrackRowGotFocus(object sender, RoutedEventArgs e)
+	{
+		var list = ReferenceEquals(sender, AudioTracks) ? AudioTracksScroller
+			: ReferenceEquals(sender, SubtitleTracks) ? SubtitleTracksScroller
+			: _qualityScroller ?? Descendant<ScrollViewer>(QualityList);
+		Reveal(list, e.OriginalSource);
+		ShowScrollMarks();
+	}
+
+	/// <summary>Scrolls <paramref name="list"/> the least that shows the whole of the row the keyboard is on (a click moves nothing).</summary>
+	internal static void Reveal(ScrollViewer? list, object? source)
+	{
+		if (list?.Content is not UIElement content || source is not FrameworkElement row || ReferenceEquals(row, content)
+			|| row is Control { FocusState: FocusState.Pointer or FocusState.Unfocused })
+		{
+			return;
+		}
+
+		var top = row.TransformToVisual(content).TransformPoint(new Windows.Foundation.Point(0, 0)).Y;
+		var at = TrackListLayout.OffsetToReveal(top, row.ActualHeight, list.VerticalOffset, list.ViewportHeight, list.ExtentHeight);
+		if (Math.Abs(at - list.VerticalOffset) > 0.5)
+		{
+			_ = list.ChangeView(null, at, null, disableAnimation: true);
+		}
+
+		// and whatever scrolls around the list (the menu itself in a window too small for it)
+		row.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
+	}
+
 	/// <summary>
 	/// Beside a list that goes on past its place, a mark that stays until every row shows. The lists' own scroll bars hide
 	/// themselves, so a list cut at a row's edge looked complete (seven subtitle choices showed as five).
@@ -1955,7 +1992,7 @@ public sealed partial class MpvPlayerControls : UserControl
 		ShowScrollMark(QualityScrollMark, _qualityScroller);
 	}
 
-	private static void ShowScrollMark(Border mark, ScrollViewer? list)
+	internal static void ShowScrollMark(Border mark, ScrollViewer? list)
 	{
 		if (list is not null && TrackListLayout.Mark(list.VerticalOffset, list.ViewportHeight, list.ExtentHeight) is { } at)
 		{
@@ -1973,15 +2010,15 @@ public sealed partial class MpvPlayerControls : UserControl
 	/// A menu list's greatest height as its menu opens: the room from the window's top to the menu's button, less what else the
 	/// menu holds (measured; <paramref name="otherwise"/> when it cannot be measured yet).
 	/// </summary>
-	private double ListCap(FrameworkElement button, FrameworkElement list, int rows, double otherwise)
+	private double ListCap(FrameworkElement button, FrameworkElement list, int rows, double otherwise, double row = TrackListLayout.Row)
 	{
 		if (XamlRoot is null || !IsLoaded)
 		{
-			return TrackListLayout.Cap(double.NaN, rows);
+			return TrackListLayout.Cap(double.NaN, rows, row);
 		}
 
 		var top = button.TransformToVisual(null).TransformPoint(new Windows.Foundation.Point(0, 0)).Y;
-		return TrackListLayout.Cap(TrackListLayout.Room(top, OtherContent(list, otherwise)), rows);
+		return TrackListLayout.Cap(TrackListLayout.Room(top, OtherContent(list, otherwise)), rows, row);
 	}
 
 	/// <summary>The height of everything in a list's column but the list: the heading above it and the rows under it.</summary>
@@ -2045,19 +2082,22 @@ public sealed partial class MpvPlayerControls : UserControl
 
 		DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
 		{
-			// measured in place now: a list given too much as the menu opened is brought down (never up: nothing grows while open)
-			AudioTracksScroller.MaxHeight = Math.Min(AudioTracksScroller.MaxHeight, ListCap(TracksButton, AudioTracksScroller, _audioChoices.Count, 28));
-			SubtitleTracksScroller.MaxHeight = Math.Min(SubtitleTracksScroller.MaxHeight, ListCap(TracksButton, SubtitleTracksScroller, _subtitleChoices.Count, 300));
+			// measured in place now, with the rows' real height (a wrapped label makes them taller, and the cut has to fall
+			// mid-row all the same): a list given too much as the menu opened is brought down (never up: nothing grows while open)
+			_audioRow = TrackListLayout.RowOf(AudioTracksScroller.ExtentHeight, _audioChoices.Count);
+			_subtitleRow = TrackListLayout.RowOf(SubtitleTracksScroller.ExtentHeight, _subtitleChoices.Count);
+			AudioTracksScroller.MaxHeight = Math.Min(AudioTracksScroller.MaxHeight, ListCap(TracksButton, AudioTracksScroller, _audioChoices.Count, 28, _audioRow));
+			SubtitleTracksScroller.MaxHeight = Math.Min(SubtitleTracksScroller.MaxHeight, ListCap(TracksButton, SubtitleTracksScroller, _subtitleChoices.Count, 300, _subtitleRow));
 			AudioTracksScroller.UpdateLayout();
-			ShowChosen(AudioTracksScroller, _audioChoices);
-			ShowChosen(SubtitleTracksScroller, _subtitleChoices);
+			ShowChosen(AudioTracksScroller, _audioChoices.ToList().FindIndex(c => c.IsSelected), _audioRow);
+			ShowChosen(SubtitleTracksScroller, _subtitleChoices.ToList().FindIndex(c => c.IsSelected), _subtitleRow);
 			ShowScrollMarks();
 		});
 	}
 
-	private static void ShowChosen(ScrollViewer list, IReadOnlyList<MpvTrackChoice> choices)
+	internal static void ShowChosen(ScrollViewer list, int index, double row)
 	{
-		var at = TrackListLayout.OffsetToShow(choices.ToList().FindIndex(c => c.IsSelected), list.ViewportHeight, list.ExtentHeight);
+		var at = TrackListLayout.OffsetToShow(index, list.ViewportHeight, list.ExtentHeight, row);
 		if (Math.Abs(at - list.VerticalOffset) > 0.5)
 		{
 			_ = list.ChangeView(null, at, null, disableAnimation: true);

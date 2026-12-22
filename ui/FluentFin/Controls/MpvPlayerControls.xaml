@@ -1139,7 +1139,9 @@
                                     <Grid Margin="-12,2,-12,0">
                                         <ListView
                                             x:Name="QualityList"
+                                            Padding="0,0,8,0"
                                             AutomationProperties.Name="Quality"
+                                            GotFocus="OnTrackRowGotFocus"
                                             IsItemClickEnabled="True"
                                             ItemClick="OnQualityItemClick"
                                             SelectionMode="None">
@@ -1253,6 +1255,8 @@
                                         <!--
                                             A list takes the room the window has above the bar (TrackListLayout, set as the menu opens). One too long for it
                                             is cut mid-row, never on a row's edge, and the mark at its right stays while rows are hidden: the
+                                            rows end 8 short of it, so the keyboard's frame and the mark both show whole. The row the keyboard
+                                            or the gamepad lands on is scrolled into view (OnTrackRowGotFocus). The
                                             platform's scroll bar hides itself until the pointer is over it. It was 320 high, eight rows exactly
                                         -->
                                         <Grid>
@@ -1263,7 +1267,9 @@
                                                 ViewChanged="OnTrackListViewChanged">
                                                 <RadioButtons
                                                     x:Name="AudioTracks"
+                                                    Margin="0,0,8,0"
                                                     AutomationProperties.Name="Audio"
+                                                    GotFocus="OnTrackRowGotFocus"
                                                     SelectionChanged="OnAudioTrackChanged"
                                                     SizeChanged="OnTrackListSizeChanged" />
                                             </ScrollViewer>
@@ -1298,7 +1304,9 @@
                                                 ViewChanged="OnTrackListViewChanged">
                                                 <RadioButtons
                                                     x:Name="SubtitleTracks"
+                                                    Margin="0,0,8,0"
                                                     AutomationProperties.Name="Subtitles"
+                                                    GotFocus="OnTrackRowGotFocus"
                                                     SelectionChanged="OnSubtitleTrackChanged"
                                                     SizeChanged="OnTrackListSizeChanged" />
                                             </ScrollViewer>
