@@ -129,6 +129,7 @@ public partial class App : Application
 	{
 		var inbox = GetService<Core.Social.Inbox.FriendInbox>();
 		Core.Social.Inbox.FriendInbox.App = inbox;
+		inbox.Names = GetService<Core.Social.SuggestionNames>();
 		inbox.CanSay = () => Services.FriendLinks.CanTell; // a request isn't said over a film or on the sign-in screen: it waits (1.21.1)
 		Core.Social.Inbox.AddFriendViewModel.ShowScreen = commands.AddFriendAsync;
 		inbox.Said += (text, urgent) =>
@@ -437,6 +438,8 @@ public partial class App : Application
 			services.AddSingleton<Core.Social.WatchTogetherSession>(); // Nixie 1.19 (social): one watch party at a time
 			services.AddSingleton(sp => Core.Social.Punch.PunchService.FromSettings(sp.GetRequiredService<Core.Contracts.Services.ILocalSettingsService>())); // Nixie 1.20 (hole punching)
 			services.AddDialog<Core.Social.WatchTogetherViewModel, WatchTogetherDialog>();
+			services.AddSingleton(sp => new Core.Social.SuggestionNames(sp.GetRequiredService<IJellyfinClient>(), sp.GetRequiredService<Core.SmartCollections.LibraryIndex>(),
+				sp.GetRequiredService<Core.Services.HomeCache>(), () => sp.GetRequiredService<ITitleBarViewModel>().User)); // friends' suggestions under an age limit
 			services.AddSingleton(sp => new Core.Social.Inbox.FriendInbox(sp.GetRequiredService<ILocalSettingsService>(), sp.GetRequiredService<Core.Social.SocialStore>(), // Nixie 1.21 (friend inbox)
 				Core.Social.Inbox.FileInboxStore.ForApp(knownFolders.ApplicationData), Core.Social.Inbox.FriendInbox.ClaimFile(knownFolders.ApplicationData), sp.GetRequiredService<ILoggerFactory>().CreateLogger("FriendInbox")));
 			services.AddDialog<Core.Social.Inbox.AddFriendViewModel, AddFriendDialog>();

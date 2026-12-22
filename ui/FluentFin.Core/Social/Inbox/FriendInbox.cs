@@ -289,7 +289,7 @@ public sealed class FriendInbox : IAsyncDisposable
 			running.Book.Keep(running.Poller);
 			if (isNew && pack.Titles.Count > 0)
 			{
-				Said?.Invoke(pack.Titles.Count == 1 ? $"{arrival.From.Name} suggests {pack.Titles[0].Name}." : $"{arrival.From.Name} suggests {pack.Titles.Count} titles.", false);
+				_ = SaySuggestedAsync(arrival.From.Name, pack.Titles);
 			}
 		}
 		else if (arrival.WatchCode is { } code)
@@ -314,6 +314,21 @@ public sealed class FriendInbox : IAsyncDisposable
 		}
 
 		Changed?.Invoke();
+	}
+
+	/// <summary>Whose names a profile may read; null (tests): anyone's.</summary>
+	public SuggestionNames? Names { get; set; }
+
+	internal async Task SaySuggestedAsync(string from, IReadOnlyList<PackTitle> titles)
+	{
+		var name = titles.Count > 1 ? $"{titles.Count} titles" : titles[0].Name;
+		if (titles.Count == 1 && Names is { IsOpen: false } names)
+		{
+			var check = await names.CheckAsync(titles).ConfigureAwait(false);
+			name = check.Open ? name : check.Names?.GetValueOrDefault(titles[0]) ?? "a title";
+		}
+
+		Said?.Invoke($"{from} suggests {name}.", false);
 	}
 
 	private void OnBookChanged()

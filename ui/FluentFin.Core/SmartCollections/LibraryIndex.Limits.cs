@@ -58,6 +58,55 @@ public sealed partial class LibraryIndex
 
 	private bool NativeForLimits() => NativeSignIn is { } given ? given() : ProfileLimits is not null || NativeIndex() is not null;
 
+	/// <summary>Friends' suggestions: the sign-in is a native Silo one, whose profile has limits to read (<see cref="LimitsForNamesAsync"/>).</summary>
+	internal bool HasProfileLimits => NativeForLimits();
+
+	/// <summary>The signed-in profile's limits as last read in this run; null when they weren't, or are being read.</summary>
+	internal SiloProfileLimits? LimitsLastRead
+	{
+		get
+		{
+			lock (_lock)
+			{
+				var key = CurrentKey;
+				return _limitsChecks.TryGetValue(key, out var check) && !check.IsCompleted ? null : _limitsNow.GetValueOrDefault(key);
+			}
+		}
+	}
+
+	/// <summary>
+	/// The profile's limits now (one read), and whether the index was read under limits as strict, so that all it holds is the profile's to see.
+	/// When they can't be read, a profile that had none at the last read of every title still has none (offline); else null.
+	/// </summary>
+	internal async Task<(SiloProfileLimits Limits, bool IndexKeepsThem)?> LimitsForNamesAsync(CancellationToken cancellationToken)
+	{
+		var key = CurrentKey;
+		var now = await ReadProfileLimits(cancellationToken).ConfigureAwait(false);
+		var before = await ReadLimits(key).ConfigureAwait(false);
+		if (key != CurrentKey)
+		{
+			return null;
+		}
+
+		if (now is null)
+		{
+			return before is { Any: false } && LimitsLastRead is not { Any: true } ? (before, true) : null;
+		}
+
+		lock (_lock)
+		{
+			_limitsNow[key] = now;
+		}
+
+		var keeps = !now.StricterThan(before);
+		if (!keeps && LimitsChecked(key).IsCompleted && Current is not null)
+		{
+			BeginLimitsCheck(key); // a limit set since the sign-in: the titles are read again under it, as at a sign-in
+		}
+
+		return (now, keeps);
+	}
+
 	private void BeginLimitsCheck(string key)
 	{
 		if (!NativeForLimits())

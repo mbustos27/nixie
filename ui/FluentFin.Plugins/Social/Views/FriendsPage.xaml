@@ -226,7 +226,13 @@
                 <TextBlock
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                     Text="{x:Bind ViewModel.SuggestionsEmpty, Mode=OneWay}"
-                    Visibility="{x:Bind NotHasSuggestions(ViewModel.HasSuggestions), Mode=OneWay}" />
+                    Visibility="{x:Bind ViewModel.ShowsSuggestionsEmpty, Mode=OneWay}" />
+                <TextBlock
+                    AutomationProperties.AutomationId="SuggestionsHidden"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Text="{x:Bind ViewModel.SomeHiddenText}"
+                    TextWrapping="Wrap"
+                    Visibility="{x:Bind ViewModel.SomeHidden, Mode=OneWay}" />
                 <ItemsControl ItemsSource="{x:Bind ViewModel.Suggestions}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="social:SuggestionRow">
