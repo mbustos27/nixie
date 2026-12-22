@@ -116,6 +116,79 @@ public sealed class TrackListCutTests
 		}
 	}
 
+	// -- rows taller than 40 (a label that wraps makes every row of its list taller), and the keyboard's row ------------------
+
+	[Theory]
+	[InlineData(12, 1000, 52, 390)] // seen on screen: 420 was eight rows of 52 and 4 px, a row's edge; now seven and a half
+	[InlineData(12, 300, 52, 286)] // five and a half
+	[InlineData(12, 100, 52, 130)] // the smallest window: two and a half of these
+	[InlineData(8, 1000, 52, 420)] // all eight fit: nothing cut
+	[InlineData(12, 1000, 42, 399)] // Cinematic's rows, 40 and 2 between
+	[InlineData(12, 1000, 0, 420)] // a height not known counts as 40
+	public void Taller_rows_are_cut_mid_row_too(int rows, double room, double row, double cap)
+	{
+		var got = TrackListLayout.Cap(room, rows, row);
+		Assert.Equal(cap, got);
+		if (row > 0 && rows * row > got)
+		{
+			Assert.Equal(row / 2, got % row);
+			Assert.True(got <= TrackListLayout.Most);
+		}
+	}
+
+	[Fact]
+	public void The_rows_height_is_read_from_the_list_as_laid_out()
+	{
+		Assert.Equal(52, TrackListLayout.RowOf(624, 12));
+		Assert.Equal(42, TrackListLayout.RowOf(502, 12, spacing: 2));
+		Assert.Equal(TrackListLayout.Row, TrackListLayout.RowOf(0, 12)); // not laid out yet
+		Assert.Equal(TrackListLayout.Row, TrackListLayout.RowOf(300, 0));
+	}
+
+	[Theory]
+	[InlineData(160, 40, 0, 180, 480, 20)] // Down onto the half row at the cut: it comes whole into view
+	[InlineData(200, 40, 20, 180, 480, 60)] // and the next
+	[InlineData(440, 40, 260, 180, 480, 300)] // the last row: the list's end
+	[InlineData(40, 40, 60, 180, 480, 40)] // Up onto a row cut at the top
+	[InlineData(0, 40, 60, 180, 480, 0)]
+	[InlineData(80, 40, 60, 180, 480, 60)] // whole in view already: nothing moves
+	[InlineData(0, 300, 100, 180, 480, 0)] // a row taller than the list shows from its top
+	[InlineData(40, 40, 0, 0, 0, 0)] // not laid out
+	public void The_list_scrolls_the_least_that_shows_the_row_the_keyboard_lands_on(double top, double height, double offset, double viewport, double extent, double want)
+	{
+		Assert.Equal(want, TrackListLayout.OffsetToReveal(top, height, offset, viewport, extent));
+	}
+
+	[Fact]
+	public void Walking_down_and_back_up_a_long_list_keeps_every_row_whole_in_view()
+	{
+		foreach (var (row, viewport, rows) in new[] { (40.0, 180.0, 12), (52.0, 390.0, 12), (42.0, 105.0, 30), (40.0, 140.0, 7) })
+		{
+			var extent = rows * row;
+			var offset = 0.0;
+			foreach (var i in Enumerable.Range(0, rows).Concat(Enumerable.Range(0, rows).Reverse()))
+			{
+				offset = TrackListLayout.OffsetToReveal(i * row, row, offset, viewport, extent);
+				Assert.True(i * row >= offset - 0.001 && ((i + 1) * row) <= offset + viewport + 0.001, $"row {i} of {rows} at {offset}");
+			}
+		}
+	}
+
+	[Theory]
+	[InlineData("AudioTracks", "Margin")]
+	[InlineData("SubtitleTracks", "Margin")]
+	[InlineData("QualityList", "Padding")]
+	public void A_lists_rows_scroll_into_view_under_the_keyboard_and_end_short_of_the_mark(string list, string inset)
+	{
+		Assert.Equal("OnTrackRowGotFocus", (string?)Named(list).Attribute("GotFocus"));
+		Assert.Equal("0,0,8,0", (string?)Named(list).Attribute(inset)); // the keyboard's frame and the mark (3 wide, 1 in) both whole
+		Assert.Contains("Reveal(list, e.OriginalSource);", s_code, StringComparison.Ordinal);
+		Assert.Contains("TrackListLayout.OffsetToReveal(top, row.ActualHeight, list.VerticalOffset, list.ViewportHeight, list.ExtentHeight)", s_code, StringComparison.Ordinal);
+		Assert.Contains("row.StartBringIntoView(", s_code, StringComparison.Ordinal);
+		Assert.Contains("_audioRow = TrackListLayout.RowOf(AudioTracksScroller.ExtentHeight, _audioChoices.Count);", s_code, StringComparison.Ordinal);
+		Assert.Contains("_subtitleRow = TrackListLayout.RowOf(SubtitleTracksScroller.ExtentHeight, _subtitleChoices.Count);", s_code, StringComparison.Ordinal);
+	}
+
 	// -- the menus use the rule ---------------------------------------------------------------------------------------------
 
 	[Theory]
@@ -164,7 +237,7 @@ public sealed class TrackListCutTests
 	[Fact]
 	public void The_cap_and_the_mark_come_from_the_rule_and_the_window()
 	{
-		Assert.Contains("TrackListLayout.Cap(TrackListLayout.Room(top, OtherContent(list, otherwise)), rows)", s_code, StringComparison.Ordinal);
+		Assert.Contains("TrackListLayout.Cap(TrackListLayout.Room(top, OtherContent(list, otherwise)), rows, row)", s_code, StringComparison.Ordinal);
 		Assert.Contains("button.TransformToVisual(null)", s_code, StringComparison.Ordinal);
 		Assert.Contains("TrackListLayout.Mark(list.VerticalOffset, list.ViewportHeight, list.ExtentHeight)", s_code, StringComparison.Ordinal);
 		Assert.Contains("TrackListLayout.OffsetToShow(", s_code, StringComparison.Ordinal);

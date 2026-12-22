@@ -23,17 +23,19 @@ public static class TrackListLayout
 
 	/// <summary>
 	/// The list's greatest height. With room for every row, the room itself (nothing is cut). Otherwise a whole number of rows and
-	/// a half, between <see cref="Least"/> and <see cref="Most"/>. An unknown room counts as the least.
+	/// a half within <see cref="Least"/> and <see cref="Most"/> (one and a half at the least). An unknown room counts as the
+	/// least. <paramref name="row"/> is the rows' real height: a list whose longest label wraps has taller rows, all alike.
 	/// </summary>
-	public static double Cap(double room, int rows)
+	public static double Cap(double room, int rows, double row = Row)
 	{
+		row = row > 0 ? row : Row;
 		var most = double.IsFinite(room) ? Math.Clamp(room, Least, Most) : Least;
-		if (rows * Row <= most)
+		if (rows * row <= most)
 		{
 			return most;
 		}
 
-		return (Math.Floor((most - (Row / 2)) / Row) * Row) + (Row / 2);
+		return (Math.Max(1, Math.Floor((most - (row / 2)) / row)) * row) + (row / 2);
 	}
 
 	/// <summary>
@@ -53,7 +55,7 @@ public static class TrackListLayout
 	}
 
 	/// <summary>Where a list opens so that the chosen row shows: at its top when the row is whole there, otherwise with the row mid-list.</summary>
-	public static double OffsetToShow(int index, double viewport, double extent)
+	public static double OffsetToShow(int index, double viewport, double extent, double row = Row)
 	{
 		var hidden = extent - viewport;
 		if (index < 0 || !(viewport > 0) || !(hidden > 0))
@@ -61,7 +63,27 @@ public static class TrackListLayout
 			return 0;
 		}
 
-		var top = index * Row;
-		return top + Row <= viewport ? 0 : Math.Clamp(top - ((viewport - Row) / 2), 0, hidden);
+		row = row > 0 ? row : Row;
+		var top = index * row;
+		return top + row <= viewport ? 0 : Math.Clamp(top - ((viewport - row) / 2), 0, hidden);
+	}
+
+	/// <summary>The height of a list's rows as laid out (they are all alike), or <see cref="Row"/> before that is known.</summary>
+	public static double RowOf(double extent, int rows, double spacing = 0) => rows > 0 && extent > 0 ? (extent + spacing) / rows : Row;
+
+	/// <summary>
+	/// Where a list scrolls to when the keyboard or the gamepad lands on a row: the least that shows the whole row. A row already
+	/// whole in view moves nothing.
+	/// </summary>
+	public static double OffsetToReveal(double top, double height, double offset, double viewport, double extent)
+	{
+		var hidden = Math.Max(0, extent - viewport);
+		if (!(viewport > 0))
+		{
+			return offset;
+		}
+
+		var at = top < offset ? top : top + height > offset + viewport ? top + height - viewport : offset;
+		return Math.Clamp(Math.Min(at, top), 0, hidden); // a row taller than the list shows from its top
 	}
 }
