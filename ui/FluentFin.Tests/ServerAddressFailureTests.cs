@@ -105,7 +105,7 @@ public sealed class ServerAddressFailureTests
 		var service = new JellyfinAuthenticationService(new Mock<IJellyfinClient>().Object, new Mock<ITitleBarViewModel>().Object,
 			new Mock<ILocalSettingsService>().Object, new Mock<INavigationService>().Object, logger);
 		var url = $"http://alice:hunter2@127.0.0.1:{port}/?api_key=abc123";
-		var server = new SavedServer { Id = "s1", LocalUrl = url, PublicUrl = url };
+		var server = new SavedServer { Id = "s1", LocalUrl = url, LocalNetworkNames = [TestNetwork.Name], PublicUrl = url };
 
 		var error = await service.Authenticate(server, "alice", "pw", remember: false);
 

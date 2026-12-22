@@ -218,7 +218,7 @@ public sealed class Silo111SignInTests : IDisposable
 	private static SiloKept Session(string access = "access-1", string refresh = "refresh-1", string? account = "acct-1", int expiresIn = 28800) =>
 		SiloKept.From(Native, new SiloSession(access, refresh, expiresIn) { AccountId = account }, "p-main", null, null, DateTimeOffset.UtcNow) with { PrimaryName = "Main" };
 
-	private static SavedServer NativeServer() => new() { Id = "4ce4148b", DisplayName = "Den", LocalUrl = Native, SiloUrl = Native };
+	private static SavedServer NativeServer() => new() { Id = "4ce4148b", DisplayName = "Den", LocalUrl = Native, LocalNetworkNames = [TestNetwork.Name], SiloUrl = Native };
 
 	private async Task<(Run Run, SavedServer Server)> SignedInNatively(bool remember = true)
 	{
@@ -359,7 +359,7 @@ public sealed class Silo111SignInTests : IDisposable
 		// as 1.10 saved one added on this network at Silo's address: its own address the layer's (2a's handoff), Silo's kept beside it
 		var server = new SavedServer
 		{
-			Id = "layer-server-id", DisplayName = "Den", LocalUrl = layerAddress ?? LayerAddress, LocalNetworkNames = [.. CommunityToolkit.WinUI.Helpers.NetworkHelper.Instance.ConnectionInformation.NetworkNames],
+			Id = "layer-server-id", DisplayName = "Den", LocalUrl = layerAddress ?? LayerAddress, LocalNetworkNames = [TestNetwork.Name],
 			SiloUrl = Native, Users = [user], LastUser = "qa#Kid", LastSignIn = DateTimeOffset.UtcNow,
 		};
 		run.Settings.Servers.Add(server);
@@ -492,7 +492,7 @@ public sealed class Silo111SignInTests : IDisposable
 	[Fact]
 	public void AServerAddedByItsLayerAddress_StaysAJellyfinOne()
 	{
-		var layerAdded = new SavedServer { LocalUrl = LayerAddress, SiloUrl = "" };
+		var layerAdded = new SavedServer { LocalUrl = LayerAddress, LocalNetworkNames = [TestNetwork.Name], SiloUrl = "" };
 		Assert.False(JellyfinAuthenticationService.IsSiloNative(layerAdded, new SavedUser { Username = "qa", Password = [1], Silo = [1] })); // B0's beside it: still Jellyfin
 		Assert.True(JellyfinAuthenticationService.IsSiloNative(new SavedServer { SiloUrl = Native }, new SavedUser { Username = "qa", Password = [1] }));
 		Assert.True(JellyfinAuthenticationService.IsSiloNative(layerAdded, new SavedUser { Username = "qa", Kind = ServerSessionKind.Silo }));
@@ -657,7 +657,7 @@ public sealed class Silo111SignInTests : IDisposable
 
 		var jellyfin = Start();
 		using var kind = SessionInfo.KindForTests(ServerSessionKind.Jellyfin);
-		Assert.False(TitleBar(jellyfin, new SavedServer { LocalUrl = LayerAddress }, "qa").IsProfileSwitchShown);
+		Assert.False(TitleBar(jellyfin, new SavedServer { LocalUrl = LayerAddress, LocalNetworkNames = [TestNetwork.Name] }, "qa").IsProfileSwitchShown);
 	}
 
 	[Fact]

@@ -155,7 +155,7 @@ public sealed class QuickConnectRememberedTests : IDisposable
 	{
 		var run = Start();
 		run.Settings.ListenToChanges();
-		var server = new SavedServer { DisplayName = "home", PublicUrl = _baseUrl, LocalUrl = _baseUrl, Id = "fake-server" };
+		var server = new SavedServer { DisplayName = "home", PublicUrl = _baseUrl, LocalUrl = _baseUrl, LocalNetworkNames = [TestNetwork.Name], Id = "fake-server" };
 		run.Settings.Servers.Add(server);
 		Assert.True(await run.Auth.Authenticate(server, new QuickConnectResult { Secret = "approved-secret", Authenticated = true }, remember));
 		run.Client.Verify(x => x.Initialize(_baseUrl, It.Is<AuthenticationResult>(a => a.AccessToken == Token)), Times.Once);
@@ -228,7 +228,7 @@ public sealed class QuickConnectRememberedTests : IDisposable
 	{
 		var run = Start();
 		run.Settings.ListenToChanges();
-		var server = new SavedServer { DisplayName = "home", PublicUrl = _baseUrl, LocalUrl = _baseUrl, Id = "fake-server" };
+		var server = new SavedServer { DisplayName = "home", PublicUrl = _baseUrl, LocalUrl = _baseUrl, LocalNetworkNames = [TestNetwork.Name], Id = "fake-server" };
 		run.Settings.Servers.Add(server);
 		Assert.Null(await run.Auth.Authenticate(server, "Alice", "s3cret", remember: true));
 		Assert.True(await run.Auth.Authenticate(server, new QuickConnectResult { Secret = "approved-secret", Authenticated = true }, remember: true));
@@ -365,7 +365,7 @@ public sealed class QuickConnectRememberedTests : IDisposable
 		Assert.Equal("The saved sign-in to home no longer works. Sign in again.", list.ErrorMessage);
 		Assert.True(list.HasError);
 
-		var server = new SavedServer { DisplayName = "home", PublicUrl = _baseUrl, LocalUrl = _baseUrl, Id = "fake-server" };
+		var server = new SavedServer { DisplayName = "home", PublicUrl = _baseUrl, LocalUrl = _baseUrl, LocalNetworkNames = [TestNetwork.Name], Id = "fake-server" };
 		var page = new LoginViewModel(Mock.Of<IJellyfinAuthenticationService>(), Mock.Of<INavigationService>(), Mock.Of<ILocalSettingsService>());
 		await page.OnNavigatedTo(new SetupNotice(TitleBarViewModel.ForgetFailedNotice, server));
 		Assert.Same(server, page.Server);

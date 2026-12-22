@@ -107,6 +107,50 @@ public partial class SelectServerViewModel(ISettings settings,
 	/// <summary>fluentfin-mpv: the networks this PC is on, remembered with a local address (a seam for tests).</summary>
 	internal Func<IReadOnlyList<string>> NetworkNames { get; set; } = () => [.. NetworkHelper.Instance.ConnectionInformation.NetworkNames];
 
+	/// <summary>1.22: the time (a seam for tests): the yes to "sign in anyway" is never the second half of a double click.</summary>
+	internal Func<DateTimeOffset> Clock { get; set; } = () => DateTimeOffset.UtcNow;
+
+	/// <summary>1.22: how long after the question a second press counts as the yes.</summary>
+	internal static readonly TimeSpan AskPause = TimeSpan.FromSeconds(1);
+
+	private (string Key, Core.NetworkFacts At, DateTimeOffset When)? _askedFor;
+
+	private static Core.NetworkFacts NetworkNow() => SavedServerExtensions.NetworkNow();
+
+	/// <summary>
+	/// 1.22 (S3, S4): a saved server's row, when its sign-in would go to an unencrypted home-network address on a network that
+	/// isn't the one it was saved on: the first press asks (true: nothing more happens), the second (not a double click's) is
+	/// the yes, for this network and this run. Any other row, a typed address or leaving the page drops the question.
+	/// </summary>
+	private bool AsksFirst(SavedServer server)
+	{
+		var now = NetworkNow();
+		var choice = server.SignInChoice(now);
+		var key = server.AddressKey();
+		if (!choice.AskFirst)
+		{
+			_askedFor = null;
+			return false;
+		}
+
+		if (_askedFor is { } asked && asked.Key == key && Core.ServerAddressChoice.Same(asked.At, now))
+		{
+			if (Clock() - asked.When < AskPause)
+			{
+				return true; // a double click: still the question
+			}
+
+			_askedFor = null;
+			ErrorMessage = "";
+			Core.ServerAddressChoice.Allow(key, now);
+			return false;
+		}
+
+		_askedFor = (key, now, Clock());
+		ErrorMessage = Core.ServerAddressChoice.AskWords(LoginViewModel.ServerNameOf(server), choice.Url);
+		return true;
+	}
+
 	/// <summary>
 	/// 174-signin: the line the page opens with (<see cref="SetupNotice"/>: a saved sign-in the server refused at the start,
 	/// one Sign out couldn't remove), in the page's warning, where the page says what went wrong.
@@ -151,9 +195,14 @@ public partial class SelectServerViewModel(ISettings settings,
 			return;
 		}
 
+		if (AsksFirst(server))
+		{
+			return;
+		}
+
 		if (string.IsNullOrWhiteSpace(server.SiloUrl))
 		{
-			await CheckConnectivityAndGoToLogin(server.GetServerUrl());
+			await Connect(server.GetAddressChoice(NetworkNow()).Url, typed: false);
 			return;
 		}
 
@@ -202,6 +251,7 @@ public partial class SelectServerViewModel(ISettings settings,
 	public Task OnNavigatedFrom()
 	{
 		_page.Cancel(); // the review of b2: the checks under way end with the page
+		_askedFor = null; // 1.22: a question left unanswered is not answered by a press after coming back
 		return Silo.LeaveAsync();
 	}
 
@@ -258,7 +308,14 @@ public partial class SelectServerViewModel(ISettings settings,
 	}
 
 	[RelayCommand]
-	private async Task CheckConnectivityAndGoToLogin(string url)
+	private Task CheckConnectivityAndGoToLogin(string url)
+	{
+		_askedFor = null; // (1.22: an address typed or picked instead of the row that asked)
+		return Connect(url, typed: true);
+	}
+
+	/// <param name="typed">The person typed or picked this address (false: a saved server's row, its saved address).</param>
+	private async Task Connect(string url, bool typed)
 	{
 		if (IsConnecting)
 		{
@@ -284,6 +341,11 @@ public partial class SelectServerViewModel(ISettings settings,
 			var (open, other) = await SavedSiloAtAsync(url, address, savedAt);
 			if (open is not null)
 			{
+				if (typed)
+				{
+					Core.ServerAddressChoice.Allow(open.AddressKey(), NetworkNow()); // 1.22: the person typed this address here: that is the yes
+				}
+
 				await OpenSavedServer(open);
 			}
 			else if (other is not null)
@@ -392,7 +454,7 @@ public partial class SelectServerViewModel(ISettings settings,
 			return;
 		}
 
-		var server = RememberServer(url, info);
+		var server = RememberServer(url, info, typed);
 
 		navigationService.NavigateTo<LoginViewModel>(server);
 	}
@@ -489,22 +551,31 @@ public partial class SelectServerViewModel(ISettings settings,
 		serverId is { Length: > 0 } && NativeIdsOf(server) is { Count: > 0 } ids && !ids.Contains(serverId);
 
 	/// <summary>The server at <paramref name="url"/> is saved (as the list's, when its id is already there). Added by its plain Jellyfin address, it has no Silo address (it may be another server now).</summary>
-	private SavedServer RememberServer(string url, PublicSystemInfo info)
+	private SavedServer RememberServer(string url, PublicSystemInfo info, bool typed = true)
 	{
-		var server = BuildServer(url, info);
+		var server = BuildServer(url, info, typed);
 		server.SiloUrl = "";
 		SaveServer(server);
 		return server;
 	}
 
 	/// <summary>The server for an address (the list's when its id is there, else a new one) with the address that answered; not added to the list.</summary>
-	private SavedServer BuildServer(string url, PublicSystemInfo info)
+	private SavedServer BuildServer(string url, PublicSystemInfo info, bool typed = true)
 	{
+		// 1.22 (S3, S4): a saved server's row changes nothing saved. The id an address answers with is public, so a device at a
+		// borrowed address can repeat it: until 1.22 a row pressed with "no internet reported" saved that network as the
+		// server's own, and every later start there sent the saved sign-in by itself. Only an address the person typed is saved
+		if (!typed && Servers.FirstOrDefault(x => x.Id == info.Id) is { } saved)
+		{
+			return saved;
+		}
+
+		// 1.22: a new server's local address is never the one the server reports of itself (LocalAddress: a container's, a
+		// loopback, unreachable from here, and used whenever this PC had no network name): the address that answered is kept
 		var server = Servers.FirstOrDefault(x => x.Id == info.Id) ?? new SavedServer()
 		{
 			Id = info.Id ?? "",
 			DisplayName = info.ServerName ?? "",
-			LocalUrl = info.LocalAddress ?? ""
 		};
 
 		var networkNames = NetworkNames();
@@ -607,6 +678,7 @@ public partial class SelectServerViewModel(ISettings settings,
 		// Connect one alive) are ended after, each up to 5 s on a slow or offline server, and nothing waits on them
 		var users = server.Users.ToList();
 		Servers.Remove(server);
+		Core.ServerAddressChoice.Forget(server.AddressKey()); // 1.22: and the yes to its local address on this network
 		HasServers = Servers.Count > 0;
 		settings.ForgetKeptChoices(server); // 1.16.1 (hunt BH-1219-m2)
 		if (sessions is not null)

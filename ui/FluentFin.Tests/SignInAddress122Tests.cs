@@ -1,0 +1,307 @@
+using System.Collections.ObjectModel;
+using FluentFin.Contracts.Services;
+using FluentFin.Core;
+using FluentFin.Core.Contracts.Services;
+using FluentFin.Core.Settings;
+using FluentFin.Core.ViewModels;
+using FluentFin.Helpers;
+using FluentFin.Services;
+using FluentFin.ViewModels;
+using Jellyfin.Sdk.Generated.Models;
+using Moq;
+
+namespace FluentFin.Tests;
+
+/// <summary>
+/// 1.22 (S3, S4, redone): where a saved sign-in can be sent, in the app. The threat: a server saved with a home-network
+/// address (plain http), and this PC on someone else's network, where another device has that address. That device can answer
+/// the public questions as the real server does (its id is public). It must get nothing saved unless the person says yes, it
+/// must not become "the server's own network", and its refusal must not make Nixie forget the sign-in.
+/// </summary>
+public sealed class SignInAddress122Tests : IDisposable
+{
+	private const string Lan = "http://192.168.1.20:8096";
+	private const string ServerId = "the-real-servers-public-id";
+	private static readonly NetworkFacts Home = new(true, ["HomeWifi"]);
+	private static readonly NetworkFacts Cafe = new(true, ["CafeWifi"]);
+	private static readonly NetworkFacts CafeCaptive = new(false, ["CafeWifi"]);
+
+	private readonly ObservableCollection<SavedServer> _servers = [];
+	private readonly Mock<ISettings> _settings = new();
+	private readonly Mock<INavigationService> _navigation = new();
+	private readonly List<string> _asked = [];
+	private DateTimeOffset _now = new(2026, 12, 22, 9, 0, 0, TimeSpan.Zero);
+
+	static SignInAddress122Tests() => ReactiveUI.Builder.RxAppBuilder.CreateReactiveUIBuilder().BuildApp();
+
+	public SignInAddress122Tests() => _settings.SetupGet(x => x.Servers).Returns(_servers);
+
+	public void Dispose()
+	{
+		SavedServerExtensions.NetworkForTests.Value = null;
+		ServerAddressChoice.Forget("attic");
+		ServerAddressChoice.Forget("den");
+	}
+
+	private SavedServer Attic() => new()
+	{
+		Id = "attic", DisplayName = "Attic", LocalUrl = Lan, LocalNetworkNames = ["HomeWifi"],
+		Users = [new SavedUser { Username = "sam", Password = [1, 2, 3] }], LastUser = "sam",
+	};
+
+	private SavedServer Den(string silo = "http://192.168.1.30:8290", string open = "") => new()
+	{
+		Id = "den", DisplayName = "Den", LocalUrl = open.Length > 0 ? "" : silo, PublicUrl = open, LocalNetworkNames = [.. open.Length > 0 ? Array.Empty<string>() : new[] { "HomeWifi" }], SiloUrl = silo,
+		Users = [new SavedUser { Username = "sam", Kind = ServerSessionKind.Silo, Silo = [1] }], LastUser = "sam",
+	};
+
+	private SelectServerViewModel Page(IJellyfinAuthenticationService? auth = null, string? answersAs = "attic")
+	{
+		var vm = new SelectServerViewModel(_settings.Object, _navigation.Object, TestHomeCache.Unused(), auth)
+		{
+			NetworkNames = () => SavedServerExtensions.NetworkNow().Names,
+			SiloDetect = (_, _) => Task.FromResult(false),
+			Clock = () => _now,
+			Confirm = _ => Task.FromResult(true),
+		};
+		vm.PublicInfo = (url, _) =>
+		{
+			_asked.Add(url);
+			// the device at the address repeats the real server's public id and name, and names an address of its own
+			return Task.FromResult<(PublicSystemInfo?, string?)>((new PublicSystemInfo { Id = answersAs, ServerName = "Attic", LocalAddress = "http://172.17.0.2:8096" }, null));
+		};
+		return vm;
+	}
+
+	// ---- the address rule on a saved server
+
+	[Fact]
+	public void ALanOnlyServer_AwayFromItsNetwork_AsksFirst_WithInternetReportedOrNot()
+	{
+		var attic = Attic();
+
+		Assert.Equal(new AddressChoice(Lan, false), attic.GetAddressChoice(Home));
+		Assert.Equal(new AddressChoice(Lan, true), attic.GetAddressChoice(Cafe));
+		Assert.Equal(new AddressChoice(Lan, true), attic.GetAddressChoice(CafeCaptive)); // until 1.22: sent by itself
+		Assert.Equal(new AddressChoice(Lan, true), attic.SignInChoice(Cafe));
+		Assert.True(attic.SignInIsAway(Cafe));
+		Assert.False(attic.SignInIsAway(Home));
+
+		// with a public address too, away means that one: nothing to ask, and nothing "away"
+		attic.PublicUrl = "https://attic.example.org";
+		Assert.Equal(new AddressChoice("https://attic.example.org", false), attic.GetAddressChoice(CafeCaptive));
+		Assert.False(attic.SignInIsAway(CafeCaptive));
+
+		Assert.Equal(new AddressChoice("", false), ((SavedServer?)null).GetAddressChoice(Cafe));
+	}
+
+	[Fact]
+	public void ASiloServersOwnAddress_FollowsTheSameRule()
+	{
+		var den = Den();
+		Assert.False(den.SignInChoice(Home).AskFirst);
+		Assert.Equal(new AddressChoice("http://192.168.1.30:8290", true), den.SignInChoice(Cafe));
+		Assert.True(den.SignInIsAway(CafeCaptive));
+
+		// Silo beside the server's public address (the same host, another port): a public address, as that one is
+		var layered = Den(silo: "http://media.example.org:8290", open: "http://media.example.org:8296");
+		Assert.False(layered.SignInChoice(Cafe).AskFirst);
+		Assert.False(layered.SignInIsAway(Cafe));
+
+		// encrypted, or this PC's own: never asked about
+		Assert.False(Den(silo: "https://silo.home.example:8290").SignInChoice(Cafe).AskFirst);
+		Assert.False(Den(silo: "http://127.0.0.1:8290").SignInChoice(CafeCaptive).AskFirst);
+	}
+
+	[Fact]
+	public void ThePersonsYes_LetsTheSignInGo_ButTheAddressIsStillAway()
+	{
+		var attic = Attic();
+		ServerAddressChoice.Allow(attic.AddressKey(), Cafe);
+
+		Assert.Equal(new AddressChoice(Lan, false), attic.SignInChoice(Cafe));
+		Assert.True(attic.SignInIsAway(Cafe));                  // a 401 from there still forgets nothing
+		Assert.True(attic.SignInChoice(CafeCaptive).AskFirst);  // the yes was for that network as it was
+		Assert.Equal("attic", attic.AddressKey());
+		Assert.StartsWith("at:", new SavedServer { LocalUrl = Lan }.AddressKey(), StringComparison.Ordinal);
+	}
+
+	// ---- the server list: the row of a saved server
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task TheRow_AwayFromItsNetwork_Asks_AndTheSecondPressIsTheYes_NeverADoubleClick(bool internet)
+	{
+		SavedServerExtensions.NetworkForTests.Value = internet ? Cafe : CafeCaptive;
+		var attic = Attic();
+		_servers.Add(attic);
+		var vm = Page();
+
+		await vm.OpenSavedServerCommand.ExecuteAsync(attic);
+
+		Assert.Empty(_asked);                                    // nothing was asked of the device at that address
+		Assert.Equal(ServerAddressChoice.AskWords("Attic", Lan), vm.ErrorMessage);
+		Assert.True(vm.HasError);
+		_navigation.Verify(x => x.NavigateTo(It.IsAny<string>(), It.IsAny<object?>(), It.IsAny<bool>()), Times.Never);
+
+		_now += TimeSpan.FromMilliseconds(200);                  // the second half of a double click
+		await vm.OpenSavedServerCommand.ExecuteAsync(attic);
+		Assert.Empty(_asked);
+		Assert.False(ServerAddressChoice.Allowed("attic", SavedServerExtensions.NetworkNow()));
+
+		_now += TimeSpan.FromSeconds(2);                         // read, then pressed again
+		await vm.OpenSavedServerCommand.ExecuteAsync(attic);
+
+		Assert.Equal([Lan], _asked);
+		Assert.Equal("", vm.ErrorMessage);
+		Assert.True(ServerAddressChoice.Allowed("attic", SavedServerExtensions.NetworkNow()));
+		_navigation.Verify(x => x.NavigateTo("FluentFin.ViewModels.LoginViewModel", attic, false), Times.Once);
+
+		// the device repeated the real server's id: nothing saved changed. This network is not the server's own now, and the
+		// address is still the saved one (until 1.22 a row pressed with no internet reported saved this network as its own)
+		Assert.Equal(["HomeWifi"], attic.LocalNetworkNames);
+		Assert.Equal((Lan, ""), (attic.LocalUrl, attic.PublicUrl));
+		Assert.Same(attic, Assert.Single(_servers));
+		Assert.True(attic.SignInIsAway());
+
+		// and the yes is not kept past this network: at another one, the question again
+		SavedServerExtensions.NetworkForTests.Value = new NetworkFacts(true, ["HotelWifi"]);
+		Assert.True(attic.SignInChoice().AskFirst);
+	}
+
+	[Fact]
+	public async Task TheQuestion_IsDropped_ByAnotherRow_ATypedAddress_AndLeavingThePage()
+	{
+		SavedServerExtensions.NetworkForTests.Value = Cafe;
+		var attic = Attic();
+		var other = new SavedServer { Id = "other", DisplayName = "Other", PublicUrl = "http://192.0.2.9:8096" };
+		_servers.Add(attic);
+		_servers.Add(other);
+		var vm = Page(answersAs: "other");
+
+		async Task AskThen(Func<Task> between)
+		{
+			_asked.Clear();
+			await vm.OpenSavedServerCommand.ExecuteAsync(attic);
+			Assert.Equal(ServerAddressChoice.AskWords("Attic", Lan), vm.ErrorMessage);
+			_now += TimeSpan.FromSeconds(2);
+			await between();
+			_now += TimeSpan.FromSeconds(2);
+			_asked.Clear();
+			await vm.OpenSavedServerCommand.ExecuteAsync(attic);   // not the yes: the question again
+			Assert.Empty(_asked);
+			Assert.Equal(ServerAddressChoice.AskWords("Attic", Lan), vm.ErrorMessage);
+			Assert.False(ServerAddressChoice.Allowed("attic", Cafe));
+			await vm.OnNavigatedFrom();                            // (the question left open is dropped before the next case)
+			_now += TimeSpan.FromSeconds(2);
+		}
+
+		await AskThen(() => vm.OpenSavedServerCommand.ExecuteAsync(other));
+		await AskThen(() => vm.CheckConnectivityAndGoToLoginCommand.ExecuteAsync("http://192.0.2.9:8096"));
+		await AskThen(() => vm.OnNavigatedFrom());
+	}
+
+	[Fact]
+	public async Task OnItsOwnNetwork_TheRowOpensAtOnce()
+	{
+		SavedServerExtensions.NetworkForTests.Value = Home;
+		var attic = Attic();
+		_servers.Add(attic);
+		var vm = Page();
+
+		await vm.OpenSavedServerCommand.ExecuteAsync(attic);
+
+		Assert.Equal([Lan], _asked);
+		Assert.Equal("", vm.ErrorMessage);
+		_navigation.Verify(x => x.NavigateTo("FluentFin.ViewModels.LoginViewModel", attic, false), Times.Once);
+	}
+
+	[Fact]
+	public async Task ASiloRow_AwayFromItsNetwork_SendsNoKeptSession_UntilThePersonSaysYes()
+	{
+		SavedServerExtensions.NetworkForTests.Value = CafeCaptive;
+		var den = Den();
+		_servers.Add(den);
+		var auth = new Mock<IJellyfinAuthenticationService>();
+		auth.Setup(x => x.Authenticate(den, It.IsAny<SavedUser>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+		var vm = Page(auth.Object);
+
+		await vm.OpenSavedServerCommand.ExecuteAsync(den);
+
+		auth.Verify(x => x.Authenticate(It.IsAny<SavedServer>(), It.IsAny<SavedUser>(), It.IsAny<CancellationToken>()), Times.Never);
+		Assert.Equal(ServerAddressChoice.AskWords("Den", "http://192.168.1.30:8290"), vm.ErrorMessage);
+		Assert.False(vm.Silo.IsOpen);
+
+		_now += TimeSpan.FromSeconds(2);
+		await vm.OpenSavedServerCommand.ExecuteAsync(den);
+		auth.Verify(x => x.Authenticate(den, It.IsAny<SavedUser>(), It.IsAny<CancellationToken>()), Times.Once);
+	}
+
+	// ---- what a typed address saves
+
+	[Fact]
+	public async Task ATypedAddress_IsTheOneSaved_NeverTheAddressTheServerReportsOfItself()
+	{
+		SavedServerExtensions.NetworkForTests.Value = Home;
+		var vm = Page(answersAs: "new-one");
+
+		await vm.CheckConnectivityAndGoToLoginCommand.ExecuteAsync("http://192.0.2.7:8096"); // a public address
+
+		var saved = Opened();
+		Assert.Equal(("", "http://192.0.2.7:8096"), (saved.LocalUrl, saved.PublicUrl)); // (until 1.22: LocalUrl was the server's LocalAddress)
+		Assert.Empty(saved.LocalNetworkNames);
+		Assert.Equal("http://192.0.2.7:8096", saved.GetAddressChoice(CafeCaptive).Url);
+
+		_servers.Clear();
+		_navigation.Invocations.Clear();
+		vm = Page(answersAs: "another-new-one");
+		await vm.CheckConnectivityAndGoToLoginCommand.ExecuteAsync(Lan);                     // a home-network one
+		saved = Opened();
+		Assert.Equal((Lan, ""), (saved.LocalUrl, saved.PublicUrl));
+		Assert.Equal(["HomeWifi"], saved.LocalNetworkNames);
+	}
+
+	// the server the sign-in page was opened for (a new one joins the list on the UI thread's next turn)
+	private SavedServer Opened() =>
+		Assert.IsType<SavedServer>(Assert.Single(_navigation.Invocations, i => i.Method.Name == "NavigateTo" && (string)i.Arguments[0] == "FluentFin.ViewModels.LoginViewModel").Arguments[1]);
+
+	[Fact]
+	public async Task RemovingAServer_ForgetsTheYes()
+	{
+		SavedServerExtensions.NetworkForTests.Value = Cafe;
+		var attic = Attic();
+		attic.Users.Clear();
+		_servers.Add(attic);
+		ServerAddressChoice.Allow(attic.AddressKey(), Cafe);
+		var vm = Page();
+
+		await vm.RemoveServerCommand.ExecuteAsync(attic);
+
+		Assert.Empty(_servers);
+		Assert.False(ServerAddressChoice.Allowed("attic", Cafe));
+	}
+
+	// ---- the sign-in service: held before anything is sent, and a refusal from an away address forgets nothing
+
+	[Fact]
+	public void TheService_HoldsASavedSignIn_BeforeAnyOfItsThreeWays_AndKeepsItOnARefusalFromAway()
+	{
+		var service = File.ReadAllText(Path.Combine(FlyleafEngineTests.RepoRoot, "FluentFin", "Services", "JellyfinAuthenticationService.cs"));
+		var saved = service[service.IndexOf("public async Task<bool> Authenticate(SavedServer server, SavedUser user, CancellationToken cancellationToken)", StringComparison.Ordinal)..];
+		var held = saved.IndexOf("if (server.SignInChoice() is { AskFirst: true } held)", StringComparison.Ordinal);
+		Assert.True(held > 0);
+		Assert.True(held < saved.IndexOf("IsSiloNative(server, user)", StringComparison.Ordinal));   // a kept Silo session
+		Assert.True(held < saved.IndexOf("Resume(server, user, cancellationToken)", StringComparison.Ordinal)); // a token
+		Assert.True(held < saved.IndexOf("user.Password.Unprotect", StringComparison.Ordinal));      // a password
+
+		// each 401 that forgets comes after the one that keeps
+		var keptPassword = saved.IndexOf("else if (refusal == 401 && server.SignInIsAway())", StringComparison.Ordinal);
+		Assert.True(keptPassword > 0 && keptPassword < saved.IndexOf("else if (refusal == 401)", StringComparison.Ordinal));
+		var resume = service[service.IndexOf("private async Task<bool> Resume(", StringComparison.Ordinal)..];
+		var keptToken = resume.IndexOf("when (refused.ResponseStatusCode is 401 && server.SignInIsAway())", StringComparison.Ordinal);
+		Assert.True(keptToken > 0 && keptToken < resume.IndexOf("when (refused.ResponseStatusCode is 401)", StringComparison.Ordinal));
+		var silo = File.ReadAllText(Path.Combine(FlyleafEngineTests.RepoRoot, "FluentFin", "Services", "JellyfinAuthenticationService.Silo.cs"));
+		Assert.Contains("ended.Code == \"no_session\" && !server.SignInIsAway()", silo, StringComparison.Ordinal);
+	}
+}

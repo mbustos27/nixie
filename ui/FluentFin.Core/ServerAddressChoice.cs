@@ -1,0 +1,132 @@
+namespace FluentFin.Core;
+
+/// <summary>What Windows says of the network now: whether it reports internet, and the connected networks' names.</summary>
+public readonly record struct NetworkFacts(bool InternetAvailable, IReadOnlyList<string> Names);
+
+/// <summary>
+/// The address to use for a saved server now. <paramref name="AskFirst"/>: nothing secret (a saved password, a saved token)
+/// may be sent there by itself: the person is asked first (<see cref="ServerAddressChoice"/>).
+/// </summary>
+public readonly record struct AddressChoice(string Url, bool AskFirst);
+
+/// <summary>
+/// 1.22 (S3, S4, redone): which of a saved server's two addresses (the one for its own network, the public one) is used now,
+/// and whether a saved sign-in may be sent there without asking. The question behind every rule here: <b>where can this send
+/// a password?</b>
+/// <para>
+/// A local address is a home-network address (192.168.1.20). On another network that address belongs to whatever device has
+/// it there. So a saved password or token is sent to an unencrypted local address by itself only on the network the address
+/// was saved on (by its names; a network that copies those names passes, as it always did). Anywhere else the person is asked
+/// first, once per network and run. That holds with internet reported or not: until 1.22 "no internet reported" (a captive
+/// or filtered network, some VPNs) used the local address on every network, without asking.
+/// </para>
+/// <para>
+/// A matching server id from the address's public info is not proof: the id is public, and a hostile device can repeat it.
+/// An https address is: its certificate is checked before anything is sent. An address of this PC itself (localhost) is
+/// this PC on every network.
+/// </para>
+/// </summary>
+public static class ServerAddressChoice
+{
+	private static readonly Lock Gate = new();
+	private static readonly Dictionary<string, NetworkFacts> AllowedAt = new(StringComparer.Ordinal);
+
+	/// <summary>The network a local address was saved on: the same names, and at least one (no names at all prove nothing).</summary>
+	public static bool OnItsNetwork(IReadOnlyList<string> localNetworkNames, NetworkFacts now) =>
+		localNetworkNames.Count > 0 && now.Names.SequenceEqual(localNetworkNames, StringComparer.Ordinal);
+
+	/// <summary>Whether the address is checked by its certificate before anything is sent (https).</summary>
+	public static bool IsEncrypted(string? url) =>
+		Uri.TryCreate(url, UriKind.Absolute, out var address) && address.Scheme == Uri.UriSchemeHttps;
+
+	/// <summary>Whether the address is this PC itself (localhost, 127.0.0.1, [::1]): the same device on every network.</summary>
+	public static bool IsThisPc(string? url) =>
+		Uri.TryCreate(url, UriKind.Absolute, out var address)
+		&& (address.IsLoopback || (System.Net.IPAddress.TryParse(address.Host.Trim('[', ']'), out var ip) && System.Net.IPAddress.IsLoopback(ip)));
+
+	/// <summary>
+	/// Whether a saved sign-in sent to <paramref name="localUrl"/> now could reach another device than the server: an
+	/// unencrypted local address, not this PC's own, on a network that isn't the one it was saved on.
+	/// </summary>
+	public static bool IsAway(string? localUrl, IReadOnlyList<string> localNetworkNames, NetworkFacts now) =>
+		!string.IsNullOrWhiteSpace(localUrl) && !OnItsNetwork(localNetworkNames, now) && !IsEncrypted(localUrl) && !IsThisPc(localUrl);
+
+	/// <summary>The address to use, and whether to ask before a saved sign-in is sent there. See the class.</summary>
+	/// <param name="allowed">The person said yes to signing in at the local address on this network in this run (<see cref="Allowed"/>).</param>
+	public static AddressChoice Decide(string? localUrl, string? publicUrl, IReadOnlyList<string> localNetworkNames, NetworkFacts now, bool allowed = false)
+	{
+		var local = string.IsNullOrWhiteSpace(localUrl) ? "" : localUrl;
+		var open = string.IsNullOrWhiteSpace(publicUrl) ? "" : publicUrl;
+		if (OnItsNetwork(localNetworkNames, now))
+		{
+			return new(local.Length > 0 ? local : open, false);
+		}
+
+		// another network: the public address when there is one (with no internet reported too: it is the one that can be
+		// right here, and the local one is never tried by itself)
+		if (open.Length > 0)
+		{
+			return new(open, false);
+		}
+
+		// only a local address: used, but nothing secret goes to an unencrypted one here without the person's yes
+		return new(local, IsAway(local, localNetworkNames, now) && !allowed);
+	}
+
+	/// <summary>The person said yes: sign in at this server's local address on this network (this run only, this network only).</summary>
+	public static void Allow(string? serverId, NetworkFacts now)
+	{
+		if (string.IsNullOrWhiteSpace(serverId))
+		{
+			return;
+		}
+
+		lock (Gate)
+		{
+			AllowedAt[serverId] = now with { Names = [.. now.Names] };
+		}
+	}
+
+	public static bool Allowed(string? serverId, NetworkFacts now)
+	{
+		lock (Gate)
+		{
+			return !string.IsNullOrWhiteSpace(serverId) && AllowedAt.TryGetValue(serverId, out var at) && Same(at, now);
+		}
+	}
+
+	/// <summary>Forgets what was allowed: for a server removed from the list (null: everything; tests).</summary>
+	public static void Forget(string? serverId = null)
+	{
+		lock (Gate)
+		{
+			if (serverId is null)
+			{
+				AllowedAt.Clear();
+			}
+			else
+			{
+				AllowedAt.Remove(serverId);
+			}
+		}
+	}
+
+	/// <summary>The same network as far as Windows tells: the same names, the same internet state.</summary>
+	public static bool Same(NetworkFacts a, NetworkFacts b) =>
+		a.InternetAvailable == b.InternetAvailable && a.Names.SequenceEqual(b.Names, StringComparer.Ordinal);
+
+	/// <summary>Why a saved sign-in wasn't sent by itself, and what the person can do (the server list shows it).</summary>
+	public static string NotByItself(string serverName, string url) =>
+		$"{AppIdentity.Name} didn't sign in to {serverName} by itself. Its saved address ({url}) is a home-network address without encryption, and this isn't the network it was saved on. Select {serverName} in the list to sign in here.";
+
+	/// <summary>
+	/// A refusal (401) from an address that may be another device: the saved sign-in is kept (a device at a borrowed address
+	/// must not be able to make Nixie forget it).
+	/// </summary>
+	public static string RefusedAway(string serverName, string url) =>
+		$"The device at {url} refused the sign-in to {serverName}. The saved sign-in is kept: this isn't the network that address was saved on, so it may be another device.";
+
+	/// <summary>The question, on the first press of the server's row: the second press is the yes.</summary>
+	public static string AskWords(string serverName, string url) =>
+		$"{serverName}'s saved address ({url}) is a home-network address without encryption, and this isn't the network it was saved on. Signing in sends the saved sign-in, or the password you type, to whatever device answers at that address here. Select {serverName} again to sign in anyway.";
+}

@@ -107,8 +107,9 @@ public partial class JellyfinAuthenticationService
 			logger.LogInformation("[silo] the saved native sign-in went on in {Ms} ms{Migrated}", clock.ElapsedMilliseconds, migrating ? " (a 1.10 sign-in, now native)" : "");
 			return true;
 		}
-		catch (SiloException ended) when (ended.Failure == SiloFailure.Refused && ended.Code == "no_session")
+		catch (SiloException ended) when (ended.Failure == SiloFailure.Refused && ended.Code == "no_session" && !server.SignInIsAway())
 		{
+			// (1.22: not from an address that may be another device here: that "no session" ends nothing, the catch below keeps it)
 			NativeSignInNeeded = true;
 			SavedSignInProblem = migrating ? NowSignsInToSilo(server) : NoLongerWorks(server);
 			return false;

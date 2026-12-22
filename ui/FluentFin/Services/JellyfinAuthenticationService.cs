@@ -400,6 +400,9 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 
 	public bool SavedSignInRefused { get; private set; }
 
+	/// <summary>1.22: the last saved sign-in was not sent (its address may be another device on this network); nothing was forgotten.</summary>
+	public bool SavedSignInHeld { get; private set; }
+
 	public Task<bool> Authenticate(SavedServer server, SavedUser user) => Authenticate(server, user, CancellationToken.None);
 
 	public async Task<bool> Authenticate(SavedServer server, SavedUser user, CancellationToken cancellationToken)
@@ -407,6 +410,18 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 		SavedSignInProblem = null;
 		SavedSignInRefused = false;
 		NativeSignInNeeded = false;
+		SavedSignInHeld = false;
+
+		// 1.22 (S3, S4): nothing saved (a password, a token, a kept Silo session) is sent by itself to an unencrypted
+		// home-network address on a network that isn't the one it was saved on: whatever device has that address here would
+		// get it. Held, kept, and the server list asks the person (its row: the yes is ServerAddressChoice.Allow)
+		if (server.SignInChoice() is { AskFirst: true } held)
+		{
+			logger.LogInformation("A saved sign-in was not sent by itself: its address is an unencrypted local one, and this is not the network it was saved on");
+			SavedSignInHeld = true;
+			SavedSignInProblem = Core.ServerAddressChoice.NotByItself(NameOf(server), held.Url);
+			return false;
+		}
 
 		// 1.11 (silo, S1): a Silo server's saved sign-in goes on natively (its kept session), a 1.10 one through Silo's layer included
 		if (IsSiloNative(server, user))
@@ -428,6 +443,11 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 			titleBarViewModel.CurrentServer = server;
 			SessionInfo.CurrentUserCrendentials = user;
 			SignedInAgain(server, user);
+		}
+		else if (refusal == 401 && server.SignInIsAway())
+		{
+			// 1.22: a 401 from an address that may be another device here (the person said yes to trying it) forgets nothing
+			SavedSignInProblem = Core.ServerAddressChoice.RefusedAway(NameOf(server), server.GetServerUrl());
 		}
 		else if (refusal == 401)
 		{
@@ -667,6 +687,13 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 			// outside its hours): kept for the next start, as a password is
 			logger.LogWarning("The server at {Url} doesn't let the saved Quick Connect sign-in's account in now (403); it is kept", BridgeRedaction.ServerForLog(url));
 			SavedSignInProblem = NotNow(server);
+			return false;
+		}
+		catch (ApiException refused) when (refused.ResponseStatusCode is 401 && server.SignInIsAway())
+		{
+			// 1.22: a 401 from an address that may be another device here (the person said yes to trying it) forgets nothing
+			logger.LogWarning("An address away from its network refused the saved Quick Connect sign-in (401); it is kept");
+			SavedSignInProblem = Core.ServerAddressChoice.RefusedAway(NameOf(server), url);
 			return false;
 		}
 		catch (ApiException refused) when (refused.ResponseStatusCode is 401)

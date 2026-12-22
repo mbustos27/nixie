@@ -141,7 +141,7 @@ public sealed class SignInClientTests : IDisposable
 		titleBar.SetupAllProperties();
 		var service = new JellyfinAuthenticationService(client.Object, titleBar.Object, settings.Object, Mock.Of<INavigationService>(),
 			NullLogger<JellyfinAuthenticationService>.Instance);
-		var server = new SavedServer { DisplayName = "home", PublicUrl = _baseUrl, LocalUrl = _baseUrl, Id = "fake-server" };
+		var server = new SavedServer { DisplayName = "home", PublicUrl = _baseUrl, LocalUrl = _baseUrl, LocalNetworkNames = [TestNetwork.Name], Id = "fake-server" };
 		var user = new SavedUser { Username = "alice", Password = "s3cret".Protect(entropy) };
 
 		try
@@ -397,7 +397,7 @@ public sealed class SignInClientTests : IDisposable
 			settings.Setup(x => x.GetEntropyBytes()).Returns(entropy);
 			var service = new JellyfinAuthenticationService(Mock.Of<IJellyfinClient>(), Mock.Of<ITitleBarViewModel>(), settings.Object,
 				Mock.Of<INavigationService>(), NullLogger<JellyfinAuthenticationService>.Instance);
-			var server = new SavedServer { DisplayName = "home", PublicUrl = _baseUrl, LocalUrl = _baseUrl, Id = "fake-server" };
+			var server = new SavedServer { DisplayName = "home", PublicUrl = _baseUrl, LocalUrl = _baseUrl, LocalNetworkNames = [TestNetwork.Name], Id = "fake-server" };
 
 			Assert.False(await service.Authenticate(server, new SavedUser { Username = "alice", Password = "s3cret".Protect(entropy) }));
 		}

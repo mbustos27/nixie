@@ -215,7 +215,7 @@ public sealed class SessionsTests : IDisposable
 
 	private SavedServer AddServer(Run run, string id = ServerId, string name = "home", string? url = null)
 	{
-		var server = new SavedServer { DisplayName = name, PublicUrl = url ?? _baseUrl, LocalUrl = url ?? _baseUrl, Id = id };
+		var server = new SavedServer { DisplayName = name, PublicUrl = url ?? _baseUrl, LocalUrl = url ?? _baseUrl, LocalNetworkNames = [TestNetwork.Name], Id = id };
 		run.Settings.Servers.Add(server);
 		return server;
 	}
@@ -377,6 +377,50 @@ public sealed class SessionsTests : IDisposable
 		var asked = SignIns().Count;
 		Assert.Equal(ServerList, OnlyPage(await Restart()).Page); // two saved users and no last one: the server list, as before
 		Assert.Equal(asked, SignIns().Count);
+	}
+
+	// ---- 1.22 (S3, S4): a saved sign-in is never sent by itself to a home-network address away from its network
+
+	/// <summary>
+	/// The threat: the server was saved by its home-network address (plain http), and this PC starts on someone else's network,
+	/// where another device may have that address. With internet reported or not (until 1.22 "no internet" sent it anywhere),
+	/// the start sends nothing, forgets nothing, and the server list says why and what to do.
+	/// </summary>
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task AtStart_OnSomeoneElsesNetwork_ASavedPasswordForAHomeAddress_IsNotSent_AndIsKept(bool internet)
+	{
+		var first = Start();
+		Assert.Null(await first.Auth.Authenticate(AddServer(first), "alice", "s3cret", remember: true));
+		var server = first.Server();
+		const string lan = "http://192.0.2.20:8096"; // (a documentation address: were it tried, nothing is there)
+		server.LocalUrl = lan;
+		server.PublicUrl = "";
+		server.LocalNetworkNames = ["HomeWifi"];
+		first.Settings.SaveServerDetails();
+		var asked = SignIns().Count;
+
+		FluentFin.Helpers.SavedServerExtensions.NetworkForTests.Value = new NetworkFacts(internet, ["CafeWifi"]);
+		try
+		{
+			var clock = Stopwatch.StartNew();
+			var again = await Restart(TimeSpan.FromSeconds(8));
+			Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), "the start tried the address");
+
+			var (page, parameter) = OnlyPage(again);
+			Assert.Equal(ServerList, page);
+			Assert.Equal(ServerAddressChoice.NotByItself("home", lan), Assert.IsType<SetupNotice>(parameter).Message);
+			Assert.NotEmpty(Assert.Single(again.Server().Users).Password); // kept
+			Assert.Equal("alice", again.Server().LastUser);
+			Assert.Equal(asked, SignIns().Count);
+			Assert.True(again.Auth.SavedSignInHeld);
+			Assert.False(again.Auth.SavedSignInRefused);
+		}
+		finally
+		{
+			FluentFin.Helpers.SavedServerExtensions.NetworkForTests.Value = null;
+		}
 	}
 
 	// ---- BS-M3: a failed sign-in at start says nothing
@@ -689,7 +733,7 @@ public sealed class SessionsTests : IDisposable
 	public async Task ASignIn_ToAServerNoLongerSaved_SavesItAgain()
 	{
 		var first = Start();
-		var server = new SavedServer { DisplayName = "home", PublicUrl = _baseUrl, LocalUrl = _baseUrl, Id = ServerId }; // not in the list
+		var server = new SavedServer { DisplayName = "home", PublicUrl = _baseUrl, LocalUrl = _baseUrl, LocalNetworkNames = [TestNetwork.Name], Id = ServerId }; // not in the list
 		Assert.Null(await first.Auth.Authenticate(server, "alice", "s3cret", remember: true));
 		Assert.Same(server, Assert.Single(first.Settings.Servers));
 
