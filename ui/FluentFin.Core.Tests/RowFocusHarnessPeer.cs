@@ -47,9 +47,11 @@ public sealed class RowFocusHarnessPeer
 
 				if (!suggested && robin.Inbox.Recipients().FirstOrDefault() is { } app)
 				{
-					foreach (var (title, note) in new[] { ("Electric Ravenmoor", "First."), ("Island of Ashford", "Second."), ("Electric Ravenmoor", "Third, the same film again.") })
+					// each with an id of its own: titles without ids count as the same titles, and the second and third were dropped as repeats
+					foreach (var (title, id, note) in new[] { ("Electric Ravenmoor", "15429541", "First."), ("Island of Ashford", "3551737", "Second."), ("The Silent Harbor", "949", "Third.") })
 					{
-						robin.Inbox.Suggest(app, SuggestionPack.Create([new PackTitle(PackTitle.Movie, title)], note, DateTimeOffset.UtcNow));
+						robin.Inbox.Suggest(app, SuggestionPack.Create([new PackTitle(PackTitle.Movie, title, Tmdb: id)], note, DateTimeOffset.UtcNow));
+						await Task.Delay(2500); // one at a time: the same titles from one friend count once, and three at once arrived as one
 					}
 
 					suggested = true;

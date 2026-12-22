@@ -40,18 +40,19 @@ function Sk-Cut([string]$ShotName, [string]$File) {
 }
 # the share of pixels (0..1) that differ by more than $Tolerance in a channel; -1 when the pictures differ in size
 function Sk-Differ([string]$A, [string]$B, [int]$Tolerance = 24) {
-    $a = [System.Drawing.Bitmap]::FromFile($A); $b = [System.Drawing.Bitmap]::FromFile($B)
+    # (PowerShell's names take no case: the pictures need names of their own, not the parameters')
+    $one = [System.Drawing.Bitmap]::FromFile($A); $two = [System.Drawing.Bitmap]::FromFile($B)
     try {
-        if ($a.Width -ne $b.Width -or $a.Height -ne $b.Height) { return -1 }
+        if ($one.Width -ne $two.Width -or $one.Height -ne $two.Height) { return -1 }
         $n = 0
-        for ($y = 0; $y -lt $a.Height; $y++) {
-            for ($x = 0; $x -lt $a.Width; $x++) {
-                $p = $a.GetPixel($x, $y); $q = $b.GetPixel($x, $y)
+        for ($y = 0; $y -lt $one.Height; $y++) {
+            for ($x = 0; $x -lt $one.Width; $x++) {
+                $p = $one.GetPixel($x, $y); $q = $two.GetPixel($x, $y)
                 if ([Math]::Abs($p.R - $q.R) -gt $Tolerance -or [Math]::Abs($p.G - $q.G) -gt $Tolerance -or [Math]::Abs($p.B - $q.B) -gt $Tolerance) { $n++ }
             }
         }
-        $n / [double]($a.Width * $a.Height)
-    } finally { $a.Dispose(); $b.Dispose() }
+        $n / [double]($one.Width * $one.Height)
+    } finally { $one.Dispose(); $two.Dispose() }
 }
 
 $skBar = Wait-Until { Sk-Bar } -Seconds 15 -PollMs 200
@@ -152,7 +153,10 @@ if (Sk-Bar) {
     Start-Sleep -Milliseconds 1200
 
     # ---- Right and Left with the keyboard on the bar
+    # (a value set through UI Automation moves the bar's thumb and not the video; the first Right brings the bar back to the
+    # video's own place, and the steps are counted from there)
     [void][OffscreenUi]::SetFocus((Sk-Bar)); Start-Sleep -Milliseconds 500
+    Key 0x27; Start-Sleep -Milliseconds 1500
     $skV0 = (Sk-Range (Sk-Bar)).Current.Value
     Key 0x27; Start-Sleep -Milliseconds 1300
     $skV1 = (Sk-Range (Sk-Bar)).Current.Value
