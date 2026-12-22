@@ -173,7 +173,7 @@
         <ListView
             Grid.Row="3"
             Padding="0,0,0,36"
-            AutomationProperties.Name="Diary"
+            AutomationProperties.Name="Journal entries"
             IsItemClickEnabled="True"
             ItemClick="OnItemClick"
             ItemsSource="{x:Bind GroupedEntries.View, Mode=OneWay}"
