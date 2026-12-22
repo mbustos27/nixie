@@ -126,9 +126,13 @@ public static class SavedServerExtensions
 	/// 1.22: a sign-in the person chose to make (the row's yes) at this server's home address away from its known network
 	/// worked: the network is noted for the offer. True when something changed. Nothing is trusted by this.
 	/// </summary>
-	public static bool NoteChosenNetwork(this SavedServer server, FluentFin.Core.NetworkFacts now)
+	/// <param name="keptSiloUrl">
+	/// The address the sign-in really went to when it isn't one the server has: a kept Silo session's own, for a server
+	/// saved with no Silo address (<see cref="SecretIsAwayAt"/> judges it).
+	/// </param>
+	public static bool NoteChosenNetwork(this SavedServer server, FluentFin.Core.NetworkFacts now, string? keptSiloUrl = null)
 	{
-		if (!FluentFin.Core.ServerAddressChoice.CanRemember(now) || !server.SignInIsAway(now) || !FluentFin.Core.ServerAddressChoice.Allowed(server.AddressKey(), now) || server.ChosenNetwork.SequenceEqual(now.Names))
+		if (!FluentFin.Core.ServerAddressChoice.CanRemember(now) || !server.AsksAt(keptSiloUrl, now) || !FluentFin.Core.ServerAddressChoice.Allowed(server.AddressKey(), now) || server.ChosenNetwork.SequenceEqual(now.Names))
 		{
 			return false;
 		}
@@ -138,8 +142,13 @@ public static class SavedServerExtensions
 	}
 
 	/// <summary>1.22: whether the server list may offer to remember this network for the server: the last sign-in chosen here worked, and it still asks.</summary>
-	public static bool OffersToRemember(this SavedServer server, FluentFin.Core.NetworkFacts now) =>
-		FluentFin.Core.ServerAddressChoice.CanRemember(now) && server.ChosenNetwork.SequenceEqual(now.Names) && server.SignInIsAway(now);
+	/// <param name="keptSiloUrl">As <see cref="NoteChosenNetwork"/>'s.</param>
+	public static bool OffersToRemember(this SavedServer server, FluentFin.Core.NetworkFacts now, string? keptSiloUrl = null) =>
+		FluentFin.Core.ServerAddressChoice.CanRemember(now) && server.ChosenNetwork.SequenceEqual(now.Names) && server.AsksAt(keptSiloUrl, now);
+
+	// whether a sign-in to this server is asked about here: where its saved sign-in goes, or where a kept Silo session of it does
+	private static bool AsksAt(this SavedServer server, string? keptSiloUrl, FluentFin.Core.NetworkFacts now) =>
+		server.SignInIsAway(now) || (!string.IsNullOrWhiteSpace(keptSiloUrl) && server.SecretIsAwayAt(keptSiloUrl, now));
 
 	/// <summary>
 	/// 1.22: where a saved sign-in to this server goes now, and whether to ask first. A Silo server's goes to Silo's own
@@ -185,8 +194,19 @@ public static class SavedServerExtensions
 	public static bool HoldsSecretAt(this SavedServer server, string? url, FluentFin.Core.NetworkFacts? at = null)
 	{
 		var now = at ?? NetworkNow();
+		return server.SecretIsAwayAt(url, now) && !FluentFin.Core.ServerAddressChoice.Allowed(server.AddressKey(), now);
+	}
+
+	/// <summary>
+	/// 1.22: <see cref="HoldsSecretAt"/> before the person's yes is counted: whether <paramref name="url"/>, an address of
+	/// this server, may be another device here. The question, the offer to remember the network and the note of a chosen
+	/// sign-in judge a kept Silo session's own address by it, as the server's own are judged by <see cref="SignInIsAway"/>.
+	/// </summary>
+	public static bool SecretIsAwayAt(this SavedServer server, string? url, FluentFin.Core.NetworkFacts? at = null)
+	{
+		var now = at ?? NetworkNow();
 		var onPublicHost = HostOf(url ?? "") is { Length: > 0 } host && string.Equals(host, HostOf(server.Addresses().Public), StringComparison.OrdinalIgnoreCase);
-		return !onPublicHost && FluentFin.Core.ServerAddressChoice.IsAway(url, server.KnownNames(now), now) && !FluentFin.Core.ServerAddressChoice.Allowed(server.AddressKey(), now);
+		return !onPublicHost && FluentFin.Core.ServerAddressChoice.IsAway(url, server.KnownNames(now), now);
 	}
 
 	public static string GetServerUrl(this SavedServer? server) => server.GetAddressChoice().Url;

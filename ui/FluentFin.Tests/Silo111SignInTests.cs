@@ -167,6 +167,30 @@ public sealed class Silo111SignInTests : IDisposable
 				return Requests.Count(x => x.Path == path);
 			}
 		}
+
+		/// <summary>Every request so far, of any kind.</summary>
+		public int Total
+		{
+			get
+			{
+				lock (_lock)
+				{
+					return Requests.Count;
+				}
+			}
+		}
+
+		/// <summary>
+		/// The requests a kept session going on begins with (its check, its refresh): a start that is held makes none. Counted
+		/// apart from <see cref="Total"/> once a run has signed in: that run's catalog reads go on in the background.
+		/// </summary>
+		public int SignIns()
+		{
+			lock (_lock)
+			{
+				return Requests.Count(x => x.Path == "/api/v2/account/me" || x.Path.StartsWith("/api/v2/auth/", StringComparison.Ordinal));
+			}
+		}
 	}
 
 	/// <summary>One run of the app on the data folder.</summary>
@@ -270,7 +294,7 @@ public sealed class Silo111SignInTests : IDisposable
 			var saved = Assert.Single(run.Settings.Servers);
 			Assert.False(FluentFin.Helpers.SavedServerExtensions.SignInChoice(saved).AskFirst);            // the gate's own address is the public one: it asks nothing
 			Assert.True(run.Auth.SavedSignInHeld);
-			Assert.Equal("Add this server by its Silo address to sign in here.", run.Auth.SavedSignInProblem); // (its row can't ask: it has no Silo address)
+			Assert.Equal(ServerAddressChoice.NotByItself("Den", home), run.Auth.SavedSignInProblem); // the address the session goes to; the row asks about it (below)
 			Assert.False(run.Auth.NativeSignInNeeded);
 			Assert.Equal(ServerList, Assert.Single(Pages(run)).Page);
 			Assert.False(await run.Auth.Authenticate(saved, Assert.Single(saved.Users))); // picked on a page: the same
@@ -295,6 +319,340 @@ public sealed class Silo111SignInTests : IDisposable
 		{
 			FluentFin.Helpers.SavedServerExtensions.NetworkForTests.Value = null;
 			ServerAddressChoice.Forget("den-kept-away");
+		}
+	}
+
+	// ---- 1.22: a held Silo sign-in always has a way to a yes (it said "Add this server by its Silo address", and nothing asked)
+
+	private const string HomeSilo = "http://192.168.1.30:8290";
+	private const string Open = "https://den.example.org";
+	private const string Login = "FluentFin.ViewModels.LoginViewModel";
+	private static readonly NetworkFacts HomeWifi = new(true, ["HomeWifi"]);
+	private static readonly NetworkFacts CafeWifi = new(true, ["CafeWifi"]);
+
+	/// <summary>
+	/// A saved server as an earlier version left it, with a public Jellyfin-compatible address and a native sign-in kept at
+	/// an http home Silo address. <paramref name="siloUrl"/>: the server's own Silo address ("" when a Jellyfin address typed
+	/// for it dropped it); <paramref name="names"/>: the network saved with it (none when only its public address was saved).
+	/// </summary>
+	private SavedServer Kept(Run run, string id, string siloUrl, string[] names, string local = "", SavedUser? first = null)
+	{
+		var user = run.Silo.SavedNative("qa", Session() with { SiloUrl = HomeSilo });
+		var server = new SavedServer
+		{
+			Id = id, DisplayName = "Den", PublicUrl = Open, LocalUrl = local, LocalNetworkNames = [.. names], SiloUrl = siloUrl,
+			Users = first is null ? [user] : [first, user], LastUser = first?.Username ?? "qa", LastSignIn = DateTimeOffset.UtcNow,
+		};
+		run.Settings.Servers.Add(server);
+		run.Settings.SaveServerDetails();
+		return server;
+	}
+
+	/// <summary>The server list of a run: its clock is the test's, and what it asks of the server's own (Jellyfin) address is counted.</summary>
+	private sealed class ListPage
+	{
+		public required SelectServerViewModel Vm { get; init; }
+		public required Mock<INavigationService> Nav { get; init; }
+		public List<string> AskedOfTheServer { get; } = [];
+		public DateTimeOffset Now = new(2026, 12, 22, 10, 0, 0, TimeSpan.Zero);
+
+		public int Opened(string page) => Nav.Invocations.Count(i => i.Method.Name == "NavigateTo" && (string)i.Arguments[0]! == page);
+	}
+
+	private static ListPage List(Run run, string id)
+	{
+		var nav = new Mock<INavigationService>();
+		ListPage? page = null;
+		var vm = new SelectServerViewModel(run.Settings, nav.Object, run.HomeCache, run.Auth, null, run.Silo)
+		{
+			NetworkNames = () => FluentFin.Helpers.SavedServerExtensions.NetworkNow().Names,
+			SiloDetect = (_, _) => Task.FromResult(false),
+			Clock = () => page!.Now,
+		};
+		page = new ListPage { Vm = vm, Nav = nav };
+		vm.PublicInfo = (url, _) =>
+		{
+			page.AskedOfTheServer.Add(url);
+			return Task.FromResult<(PublicSystemInfo?, string?)>((new PublicSystemInfo { Id = id, ServerName = "Den" }, null));
+		};
+		return page;
+	}
+
+	// a new run of the app: this run's yes and closed offers are in memory only
+	private async Task<Run> NewRun(string id)
+	{
+		ServerAddressChoice.Forget(id);
+		ServerAddressChoice.ForgetClosedOffers();
+		return await Restart();
+	}
+
+	/// <summary>
+	/// The two saved shapes with NO network saved for the Silo address (only a public address was saved with the server): the
+	/// server's own Silo address kept (added at Silo's address in 1.9.1 or 1.10, or signed in to Silo natively since 1.11),
+	/// or dropped (a Jellyfin address typed for it since). Nothing on this PC says which network is the server's, so every
+	/// network is asked about once, as a server saved with only a home address and no network is: the start sends nothing
+	/// and says where to press; the row asks, naming the address the kept session goes to; nothing is sent before the yes;
+	/// the yes signs in; the offer remembers the network only by its button; then the start there is silent, and another
+	/// network is asked about. It was a dead end for the second shape.
+	/// </summary>
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task AKeptSiloSession_WithNoNetworkSaved_IsAskedAbout_NothingIsSentBeforeTheYes_AndARememberedNetworkIsSilent(bool siloAddressSaved)
+	{
+		var id = "den-held-" + siloAddressSaved;
+		FluentFin.Helpers.SavedServerExtensions.NetworkForTests.Value = HomeWifi;
+		try
+		{
+			Kept(Start(), id, siloAddressSaved ? HomeSilo : "", names: []);
+			int Sent() => _silo.Total; // every request of any kind, to any address (nothing has signed in yet)
+
+			// the start: held, nothing sent, and the list says which address and where to press
+			var run = await NewRun(id);
+			var saved = Assert.Single(run.Settings.Servers);
+			Assert.True(run.Auth.SavedSignInHeld);
+			Assert.False(run.Auth.NativeSignInNeeded);
+			var (opened, notice) = Assert.Single(Pages(run));
+			Assert.Equal(ServerList, opened);
+			Assert.Equal(ServerAddressChoice.NotByItself("Den", HomeSilo), Assert.IsType<SetupNotice>(notice).Message);
+			Assert.DoesNotContain("Add this server", run.Auth.SavedSignInProblem, StringComparison.Ordinal);
+			Assert.Equal(0, Sent());
+
+			// the row: the question names the Silo address; a double press is still the question; nothing is sent or asked
+			var list = List(run, id);
+			await list.Vm.OnNavigatedTo(notice!);
+			Assert.Equal(ServerAddressChoice.NotByItself("Den", HomeSilo), list.Vm.ErrorMessage);
+			Assert.False(list.Vm.HasRememberOffer);
+			await list.Vm.OpenSavedServerCommand.ExecuteAsync(saved);
+			Assert.Equal(ServerAddressChoice.AskWords("Den", HomeSilo), list.Vm.ErrorMessage);
+			await list.Vm.OpenSavedServerCommand.ExecuteAsync(saved);
+			Assert.Equal(ServerAddressChoice.AskWords("Den", HomeSilo), list.Vm.ErrorMessage);
+			Assert.False(ServerAddressChoice.Allowed(id, HomeWifi));
+			Assert.Equal(0, Sent());
+			Assert.Empty(list.AskedOfTheServer);
+			Assert.Empty(list.Nav.Invocations);
+			Assert.False(list.Vm.Silo.IsOpen);
+
+			// the yes: the kept session goes on, and the shell opens (not a sign-in page)
+			list.Now += TimeSpan.FromSeconds(2);
+			await list.Vm.OpenSavedServerCommand.ExecuteAsync(saved);
+			Assert.Equal(1, list.Opened(Shell));
+			Assert.Equal(0, list.Opened(Login));
+			Assert.Equal("", list.Vm.ErrorMessage);
+			Assert.Equal(1, _silo.Count("/api/v2/account/me"));
+			Assert.Equal(ServerSessionKind.Silo, run.Client.Kind);
+			Assert.Equal(HomeSilo, run.Client.BaseUrl);
+			Assert.Empty(list.AskedOfTheServer);
+			Assert.Empty(saved.TrustedNetworks);                            // nothing is remembered by a yes
+			Assert.Equal(["HomeWifi"], Assert.Single(Start().Settings.Servers).ChosenNetwork); // noted for the offer, in the file
+			Assert.Equal(siloAddressSaved ? HomeSilo : "", saved.SiloUrl);  // the server is as it was saved
+
+			// the next start still holds it (only the button remembers), and the list offers, naming the same address
+			var sent = _silo.SignIns();
+			var second = await NewRun(id);
+			saved = Assert.Single(second.Settings.Servers);
+			Assert.True(second.Auth.SavedSignInHeld);
+			Assert.Equal(sent, _silo.SignIns());
+			list = List(second, id);
+			await list.Vm.OnNavigatedTo(Assert.Single(Pages(second)).Parameter!);
+			Assert.Equal(ServerAddressChoice.RememberOffer("Den", HomeSilo), list.Vm.RememberOffer);
+			list.Vm.RememberNetworkCommand.Execute(null);
+			Assert.Equal(ServerAddressChoice.Remembered("Den"), list.Vm.ErrorMessage);
+			Assert.False(list.Vm.HasRememberOffer);
+			Assert.Equal(["HomeWifi"], Assert.Single(Assert.Single(Start().Settings.Servers).TrustedNetworks));
+			Assert.Equal(sent, _silo.SignIns());                                     // the button signs in to nothing
+			Assert.Empty(list.Nav.Invocations);
+
+			// remembered: the start there signs in by itself, for the address the session goes to
+			var third = await NewRun(id);
+			Assert.False(third.Auth.SavedSignInHeld);
+			Assert.Equal(Shell, Assert.Single(Pages(third)).Page);
+			Assert.True(_silo.SignIns() > sent);
+			Assert.Equal(HomeSilo, third.Client.BaseUrl);
+
+			// the laptop elsewhere: asked about again, nothing sent
+			sent = _silo.SignIns();
+			FluentFin.Helpers.SavedServerExtensions.NetworkForTests.Value = CafeWifi;
+			var away = await NewRun(id);
+			Assert.True(away.Auth.SavedSignInHeld);
+			Assert.Equal(ServerAddressChoice.NotByItself("Den", HomeSilo), away.Auth.SavedSignInProblem);
+			list = List(away, id);
+			await list.Vm.OpenSavedServerCommand.ExecuteAsync(Assert.Single(away.Settings.Servers));
+			Assert.Equal(ServerAddressChoice.AskWords("Den", HomeSilo), list.Vm.ErrorMessage);
+			Assert.Equal(sent, _silo.SignIns());
+		}
+		finally
+		{
+			FluentFin.Helpers.SavedServerExtensions.NetworkForTests.Value = null;
+			ServerAddressChoice.Forget(id);
+			ServerAddressChoice.ForgetClosedOffers();
+		}
+	}
+
+	/// <summary>
+	/// The same two shapes on a network Windows gives only a general name, or none: asked each time (the question says why),
+	/// nothing is sent before the yes, the yes signs in, and nothing is noted, offered or remembered.
+	/// </summary>
+	[Theory]
+	[InlineData(true, "Network 2")]
+	[InlineData(false, "Network 2")]
+	[InlineData(true, null)]
+	[InlineData(false, null)]
+	public async Task AKeptSiloSession_OnANetworkWithNoNameOfItsOwn_IsAskedAboutEachTime(bool siloAddressSaved, string? name)
+	{
+		var id = $"den-general-{siloAddressSaved}-{name is null}";
+		var here = new NetworkFacts(true, name is null ? [] : [name]);
+		FluentFin.Helpers.SavedServerExtensions.NetworkForTests.Value = here;
+		try
+		{
+			Kept(Start(), id, siloAddressSaved ? HomeSilo : "", names: []);
+			for (var start = 1; start <= 2; start++)
+			{
+				var sent = _silo.SignIns();
+				var run = await NewRun(id);
+				var saved = Assert.Single(run.Settings.Servers);
+				Assert.True(run.Auth.SavedSignInHeld);
+				var list = List(run, id);
+				await list.Vm.OpenSavedServerCommand.ExecuteAsync(saved);
+				Assert.Equal(ServerAddressChoice.AskWords("Den", HomeSilo) + ServerAddressChoice.AskEachTime(here), list.Vm.ErrorMessage);
+				Assert.False(list.Vm.HasRememberOffer);
+				Assert.Equal(sent, _silo.SignIns());
+
+				list.Now += TimeSpan.FromSeconds(2);
+				await list.Vm.OpenSavedServerCommand.ExecuteAsync(saved);
+				Assert.Equal(1, list.Opened(Shell));
+				Assert.True(_silo.SignIns() > sent);
+				Assert.Empty(saved.ChosenNetwork);
+				Assert.Empty(saved.TrustedNetworks);
+				list.Vm.ShowOffer();
+				Assert.False(list.Vm.HasRememberOffer);
+			}
+		}
+		finally
+		{
+			FluentFin.Helpers.SavedServerExtensions.NetworkForTests.Value = null;
+			ServerAddressChoice.Forget(id);
+		}
+	}
+
+	/// <summary>
+	/// The shape whose Silo address was dropped, saved WITH its home network (a home Jellyfin address beside the public one).
+	/// At home nothing changes from 1.21.1: the start goes on by itself, and the row opens the server's sign-in page with no
+	/// question. Elsewhere the start is held and the row asks, naming the Silo address; the yes goes on with the kept session.
+	/// </summary>
+	[Fact]
+	public async Task AKeptSiloSession_OfAServerSavedWithItsHomeNetwork_IsSilentAtHome_AndAskedAboutElsewhere()
+	{
+		const string id = "den-held-named";
+		const string layer = "http://192.168.1.30:8096";
+		FluentFin.Helpers.SavedServerExtensions.NetworkForTests.Value = HomeWifi;
+		try
+		{
+			Kept(Start(), id, "", names: ["HomeWifi"], local: layer);
+
+			// at home: by itself, and the row as it always was
+			var home = await NewRun(id);
+			Assert.False(home.Auth.SavedSignInHeld);
+			Assert.Equal(Shell, Assert.Single(Pages(home)).Page);
+			Assert.Equal(1, _silo.Count("/api/v2/account/me"));
+			var list = List(home, id);
+			await list.Vm.OpenSavedServerCommand.ExecuteAsync(Assert.Single(home.Settings.Servers));
+			Assert.Equal("", list.Vm.ErrorMessage);
+			Assert.Equal([layer], list.AskedOfTheServer);
+			Assert.Equal(1, list.Opened(Login));
+			Assert.Equal(0, list.Opened(Shell));
+			Assert.False(list.Vm.HasRememberOffer);
+			Assert.Empty(Assert.Single(home.Settings.Servers).ChosenNetwork);
+
+			// elsewhere: held, the row asks, nothing is sent before the yes
+			var sent = _silo.SignIns();
+			FluentFin.Helpers.SavedServerExtensions.NetworkForTests.Value = CafeWifi;
+			var away = await NewRun(id);
+			var saved = Assert.Single(away.Settings.Servers);
+			Assert.True(away.Auth.SavedSignInHeld);
+			Assert.Equal(ServerAddressChoice.NotByItself("Den", HomeSilo), away.Auth.SavedSignInProblem);
+			list = List(away, id);
+			await list.Vm.OpenSavedServerCommand.ExecuteAsync(saved);
+			Assert.Equal(ServerAddressChoice.AskWords("Den", HomeSilo), list.Vm.ErrorMessage);
+			Assert.Equal(sent, _silo.SignIns());
+			Assert.Empty(list.AskedOfTheServer);
+
+			list.Now += TimeSpan.FromSeconds(2);
+			await list.Vm.OpenSavedServerCommand.ExecuteAsync(saved);
+			Assert.Equal(1, list.Opened(Shell));
+			Assert.True(_silo.SignIns() > sent);
+			Assert.Equal(["CafeWifi"], saved.ChosenNetwork);
+			Assert.Equal(["HomeWifi"], saved.LocalNetworkNames); // home is still home
+
+			// the yes holds for the run: the row opens what it opens at home, with no second question
+			sent = _silo.SignIns();
+			list = List(away, id);
+			await list.Vm.OpenSavedServerCommand.ExecuteAsync(saved);
+			Assert.Equal("", list.Vm.ErrorMessage);
+			Assert.Equal(1, list.Opened(Login));
+			Assert.Equal(sent, _silo.SignIns());
+		}
+		finally
+		{
+			FluentFin.Helpers.SavedServerExtensions.NetworkForTests.Value = null;
+			ServerAddressChoice.Forget(id);
+			ServerAddressChoice.ForgetClosedOffers();
+		}
+	}
+
+	/// <summary>
+	/// The row does only what it says. A server whose last sign-in is a Jellyfin one, with another person's kept Silo session
+	/// beside it: the row still asks (that session, picked on the sign-in page, would be held with no other way to a yes),
+	/// but the yes signs nobody in: the server's sign-in page opens, as the row always did. And a kept session Silo has ended
+	/// opens that page too, never Silo's own sign-in at an empty address.
+	/// </summary>
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task TheYes_ForAKeptSiloSession_SignsInOnlyTheSignInTheRowStandsFor(bool anotherPersonIsLast)
+	{
+		var id = "den-held-other-" + anotherPersonIsLast;
+		FluentFin.Helpers.SavedServerExtensions.NetworkForTests.Value = CafeWifi;
+		try
+		{
+			var first = Start();
+			var entropy = first.LocalSettings.GetEntropyBytes();
+			Kept(first, id, "", names: [], first: anotherPersonIsLast ? new SavedUser { Username = "sam", Token = "jf-token".Protect(entropy), Password = "".Protect(entropy) } : null);
+			if (!anotherPersonIsLast)
+			{
+				_silo.Live.Clear(); // Silo ended the kept session
+				_silo.RefreshStatus = HttpStatusCode.Unauthorized;
+			}
+
+			var run = Start();
+			var saved = Assert.Single(run.Settings.Servers);
+			var list = List(run, id);
+			await list.Vm.OpenSavedServerCommand.ExecuteAsync(saved);
+			Assert.Equal(ServerAddressChoice.AskWords("Den", HomeSilo), list.Vm.ErrorMessage);
+			Assert.Empty(_silo.Requests);
+
+			list.Now += TimeSpan.FromSeconds(2);
+			await list.Vm.OpenSavedServerCommand.ExecuteAsync(saved);
+
+			Assert.Equal(1, list.Opened(Login));
+			Assert.Equal(0, list.Opened(Shell));
+			Assert.False(list.Vm.Silo.IsOpen);
+			Assert.Equal([Open], list.AskedOfTheServer);
+			if (anotherPersonIsLast)
+			{
+				Assert.Empty(_silo.Requests);                 // nobody's kept session was used
+				run.Jellyfin.Verify(x => x.Initialize(It.IsAny<string>(), It.IsAny<AuthenticationResult>()), Times.Never);
+			}
+			else
+			{
+				Assert.Equal(1, _silo.Count("/api/v2/auth/refresh")); // (after the yes: asked, and Silo said the session ended)
+				Assert.True(run.Auth.NativeSignInNeeded);
+			}
+		}
+		finally
+		{
+			FluentFin.Helpers.SavedServerExtensions.NetworkForTests.Value = null;
+			ServerAddressChoice.Forget(id);
 		}
 	}
 
