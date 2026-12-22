@@ -21,6 +21,34 @@ public sealed class WatchPlayerLineTests
 		Assert.Equal("The watch party ended: the host's connection closed.", said.Last());
 	}
 
+	/// <summary>The review's Minor 9: two changes on two threads; the chip ends as the party is, whichever thread is slow to show its text.</summary>
+	[Fact]
+	public async Task The_chip_is_never_left_on_an_older_text()
+	{
+		using var session = new WatchTogetherSession(timer: false);
+		using var entered = new ManualResetEventSlim();
+		using var go = new ManualResetEventSlim();
+		var shown = "";
+		var calls = 0;
+		using var line = new WatchPlayerLine(session, _ => { }, chip =>
+		{
+			if (Interlocked.Increment(ref calls) == 1)
+			{
+				entered.Set();
+				go.Wait(TimeSpan.FromSeconds(5)); // the window's thread is busy: this text is shown late
+			}
+
+			shown = chip;
+		});
+		var hosting = Task.Run(() => session.Host("127.0.0.1", 0, "Sam", IPAddress.Loopback));
+		Assert.True(entered.Wait(TimeSpan.FromSeconds(5)));
+		var leaving = Task.Run(() => session.Leave(null));
+		await Task.Delay(300);
+		go.Set();
+		await Task.WhenAll(hosting, leaving).WaitAsync(TimeSpan.FromSeconds(5));
+		Assert.Equal(("", ""), (session.ChipText, shown));
+	}
+
 	[Fact]
 	public void It_is_said_once_and_not_after_the_player_is_left()
 	{

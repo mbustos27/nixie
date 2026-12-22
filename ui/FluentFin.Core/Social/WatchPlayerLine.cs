@@ -9,6 +9,7 @@ public sealed class WatchPlayerLine : IDisposable
 	private readonly WatchTogetherSession _session;
 	private readonly Action<string> _show;
 	private readonly object _lock = new();
+	private readonly object _chipTurn = new(); // one chip at a time, read and shown as one step
 	private readonly Action<string>? _chip;
 	private string? _last;
 	private string _lastChip = "";
@@ -29,19 +30,19 @@ public sealed class WatchPlayerLine : IDisposable
 			return;
 		}
 
-		string chip;
-		lock (_lock)
+		// 1.23 (the review's Minor 9): read and shown under one lock. Two changes on two threads (a link's and the window's) could each read their text
+		// and then show them the other way round: the chip said "Watching with Sam" after the party was over
+		lock (_chipTurn)
 		{
-			chip = _session.ChipText;
+			var chip = _session.ChipText;
 			if (chip == _lastChip)
 			{
 				return;
 			}
 
 			_lastChip = chip;
+			_chip(chip);
 		}
-
-		_chip(chip);
 	}
 
 	private void OnChanged()
