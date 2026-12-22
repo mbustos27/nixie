@@ -47,6 +47,7 @@ public sealed class Silo111SignInTests : IDisposable
 	{
 		_kind.Dispose();
 		SessionInfo.CurrentUserCrendentials = null!;
+		SignInState.SignedIn(); // a refused refresh ends the sign-in (static): never left ended for the next class of the collection
 		try
 		{
 			Directory.Delete(_folder, true);

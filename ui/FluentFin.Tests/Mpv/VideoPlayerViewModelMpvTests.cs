@@ -50,6 +50,10 @@ public sealed partial class VideoPlayerViewModelMpvTests
 		SessionInfo.ClientName = "FluentFin";
 		SessionInfo.ClientVersion = "1.0.0.0";
 		SessionInfo.GroupId = null;
+
+		// signed in, whatever the test before left (the same collection runs the sign-in classes, and three of Silo111SignInTests end
+		// their sign-in on purpose: a refused refresh): with it ended, seven tests here got "Your sign-in ended" in place of their words
+		FluentFin.Core.SignInState.SignedIn();
 	}
 
 	[Fact]
