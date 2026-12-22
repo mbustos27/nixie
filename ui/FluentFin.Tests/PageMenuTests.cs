@@ -8,7 +8,7 @@ namespace FluentFin.Tests;
 /// Nixie 1.7.5 (the basics gate's menus check, tools\gate\checks\3-menus.ps1): an item page's More options. For a user who
 /// isn't an administrator a series' and a season's page showed it, and a click opened nothing (its menu leaves out Play and
 /// the toggles, which are beside it, and has no video or administration entries for them). It shows only with something in
-/// it now, in every theme's item header (JellyfinFlyoutConverter.ApplyPageMenu). Uses SessionInfo (static) and the WinUI
+/// it now (since 1.21 a series' and a season's has Shuffle), in every theme's item header (JellyfinFlyoutConverter.ApplyPageMenu). Uses SessionInfo (static) and the WinUI
 /// projection: runs alone.
 /// </summary>
 [Collection(Mpv.AloneCollection.Name)]
@@ -21,8 +21,9 @@ public sealed class PageMenuTests : IDisposable
 	private static UserDto User(bool admin) => new() { Id = Guid.NewGuid(), Name = admin ? "admin" : "viewer", Policy = new UserPolicy { IsAdministrator = admin } };
 
 	[Theory]
-	[InlineData(BaseItemDto_Type.Series, false, false)]
-	[InlineData(BaseItemDto_Type.Season, false, false)]
+	[InlineData(BaseItemDto_Type.Series, false, true)]  // 1.21: Shuffle
+	[InlineData(BaseItemDto_Type.Season, false, true)]
+	[InlineData(BaseItemDto_Type.BoxSet, false, false)]
 	[InlineData(BaseItemDto_Type.Movie, false, true)]   // Media info
 	[InlineData(BaseItemDto_Type.Episode, false, true)] // Media info
 	[InlineData(BaseItemDto_Type.Series, true, true)]   // the administrator's entries

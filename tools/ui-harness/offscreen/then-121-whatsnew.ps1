@@ -1,8 +1,8 @@
-# Nixie 1.21 (what's new): Shuffle, the calendar and Home's "On your other devices" as drawn in the current NIXIE_LAYOUT theme.
+# Nixie 1.21 (what's new): Shuffle, the calendar and Home's "On your other devices" as drawn in the current NIXIE_LAYOUT and NIXIE_THEME.
 # Covers: a play on another device comes to Home by itself (the row's own timer) and its place is updated in place; the row's card is glass with a
 # name for Narrator; a library's toolbar has Shuffle and it plays; the Account menu's Calendar opens with a season on one line, says what isn't in the
 # library yet, takes the keyboard, and the arrows move along its lines; a show's menu has Shuffle; Continue here starts where the other device is.
-# Run: FAKESERVER_WHATSNEW=1, run-offscreen.ps1 ... -Script home -Then <absolute path to this file>   (names here start with w121)
+# Run: FAKESERVER_WHATSNEW=1, run-offscreen.ps1 ... -Script login -Then <absolute path to this file>   (names here start with w121)
 
 $w121Tag = if ($env:NIXIE_LAYOUT) { $env:NIXIE_LAYOUT.ToLowerInvariant() } else { 'classic' }
 $w121New = (Invoke-Server '/__harness/sessions').whats_new
@@ -37,14 +37,14 @@ Check "what's new ($w121Tag): Home has no row while nothing plays elsewhere" (-n
 $w121Card = Wait-Ui -Name "Continue here: $w121Film, on Living room TV" -Contains -OffscreenToo -Seconds 45 -PollMs 500
 Check "what's new ($w121Tag): the row comes to Home by itself, its card named for what a press does" ([bool]$w121Card) $(if ($w121Card) { $w121Card.Current.Name } else { 'no card in 45 s' })
 Check "what's new ($w121Tag): the row's title is On your other devices" ([bool](Find-Ui -Name 'On your other devices' -OffscreenToo)) ''
-$w121Second = Find-Ui -Name 'on Tablet, Paused at' -Contains -OffscreenToo
-Check "what's new ($w121Tag): the paused episode on the tablet has its own card" ([bool]$w121Second) ''
 if ($w121Card) {
     W121-Into $w121Card
     [void][OffscreenUi]::SetFocus($w121Card)
     Start-Sleep -Milliseconds 1500
     $w121Box = $w121Card.Current.BoundingRectangle
     Check "what's new ($w121Tag): the card is drawn at its size, in the page's view" ($w121Box.Width -gt 300 -and $w121Box.Height -gt 120 -and -not $w121Card.Current.IsOffscreen) "$([int]$w121Box.Width) x $([int]$w121Box.Height)"
+    # (a row out of the page's view draws only its first card)
+    Check "what's new ($w121Tag): the paused episode on the tablet has its own card" ([bool](Find-Ui -Name 'on Tablet, Paused at 0:40' -Contains)) ''
     Shot "$w121Tag-home-other-devices"
     [void](Invoke-WebRequest -Uri "$($script:serverUrl)/__harness/sessions" -Method POST -UseBasicParsing -ContentType 'application/json' -Body (ConvertTo-Json -Depth 4 -Compress @{ sessions = @(
         @{ device = 'Living room TV'; id = $w121New.film_ids[0]; seconds = 125; paused = $false }, @{ device = 'Tablet'; id = $w121New.aired_id; seconds = 40; paused = $true }) }))
@@ -61,6 +61,7 @@ Start-Sleep -Milliseconds 1500
 $w121Line = Find-Ui -Name "$($w121New.season), S" -Contains -Type 'Button' -OffscreenToo
 Check "what's new ($w121Tag): a season out at once is one line that says it isn't in the library yet" ([bool]$w121Line -and $w121Line.Current.Name -like "*E1*$([char]0x2013)*E$($w121New.season_episodes), Not in the library yet") $(if ($w121Line) { $w121Line.Current.Name } else { 'no line' })
 Check "what's new ($w121Tag): the past days are under Recently released" ([bool](Find-Ui -Name 'Recently released' -OffscreenToo) -and [bool](Find-Ui -Name "$($w121New.films[0]), Film" -Contains -OffscreenToo)) ''
+Check "what's new ($w121Tag): arriving, the keyboard is on the first line" ((W121-FocusName) -like "$($w121New.films[1]), Film*") "focus: $(W121-FocusName)"
 Shot "$w121Tag-calendar"
 $w121First = Find-Ui -Name "$($w121New.films[1]), Film" -Contains -Type 'Button' -OffscreenToo
 if ($w121First) {
@@ -80,7 +81,6 @@ if ($w121Line) {
     if ($w121More) { [void](Invoke-Element $w121More) }
     $w121Item = Wait-Ui -Name 'Shuffle' -Type 'MenuItem' -Seconds 6
     Check "what's new ($w121Tag): the show's More options has Shuffle" ([bool]$w121Item) $(if (-not $w121More) { 'no More options' })
-    Shot "$w121Tag-show-menu"
     if ($w121Item) {
         $w121Mark = Get-Mark
         [void](Invoke-Element $w121Item)

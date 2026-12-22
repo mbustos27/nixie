@@ -80,7 +80,7 @@
                     TextTrimming="CharacterEllipsis"
                     TextWrapping="NoWrap" />
                 <ProgressBar
-                    Foreground="{ThemeResource NixieAccentOnImageBrush}"
+                    Foreground="{ThemeResource NixieAccentBrush}"
                     Maximum="100"
                     Visibility="{x:Bind Card.HasProgress, Mode=OneWay}"
                     Value="{x:Bind Card.Progress, Mode=OneWay}" />

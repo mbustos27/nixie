@@ -118,6 +118,7 @@ jobs:
         shell: powershell
         env:
           NIXIE_LAYOUT: ${{ matrix.theme }}
+          NIXIE_THEME: Dark
           FAKESERVER_WHATSNEW: "1"
         run: |
           $env:TEMP = $env:TMP = (New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\tmp").FullName
@@ -125,7 +126,7 @@ jobs:
           $py = "$env:RUNNER_TEMP\venv\Scripts\python.exe"
           & $py -m pip install --quiet -e "backend[all]"
           $exe = (Get-Item ui\FluentFin\bin\x64\Debug\net10.0-windows*\Nixie.exe)[0].FullName
-          .\tools\ui-harness\run-offscreen.ps1 -DataDir "$env:RUNNER_TEMP\data" -Out "$env:RUNNER_TEMP\run" -Python $py -Exe $exe -Script home -Then tools\ui-harness\offscreen\then-121-whatsnew.ps1 -NoA11y
+          .\tools\ui-harness\run-offscreen.ps1 -DataDir "$env:RUNNER_TEMP\data" -Out "$env:RUNNER_TEMP\run" -Python $py -Exe $exe -Script login -Then tools\ui-harness\offscreen\then-121-whatsnew.ps1 -NoA11y
           exit $LASTEXITCODE
       - name: Pictures in the log
         if: ${{ !cancelled() }}
