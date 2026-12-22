@@ -475,28 +475,14 @@ public partial class CollectionViewModel(IJellyfinClient jellyfinClient, GlobalC
 	[RelayCommand]
 	public Task Shuffle()
 	{
-		if (CollectionBrowse.Shuffle(_serverOrder, Pick) is not { } item)
+		// 1.5 qacheck: a playlist's Shuffle plays the playlist, not the series an episode of it brought. 1.21: in the order every
+		// Shuffle has (ShuffleOrder: the ones not watched, no two episodes of one show in a row while there's another)
+		if (IsPlaylist && WhatsNew.ShuffleOrder.Of(_serverOrder, Pick, WhatsNew.ShuffleSource.Most) is { Count: > 0 } queue)
 		{
-			return Task.CompletedTask;
-		}
-
-		// 1.5 qacheck: a playlist's Shuffle plays the playlist, the item picked first and the rest in a random order (an
-		// episode picked brought its series)
-		if (IsPlaylist)
-		{
-			var rest = _serverOrder.Where(x => CollectionBrowse.IsPlayable(x) && !ReferenceEquals(x, item)).ToList();
-			var queue = new List<BaseItemDto> { item };
-			while (rest.Count > 0)
-			{
-				var at = Math.Clamp(Pick(rest.Count), 0, rest.Count - 1);
-				queue.Add(rest[at]);
-				rest.RemoveAt(at);
-			}
-
 			return commands.PlayInOrder(queue, 0);
 		}
 
-		return commands.Play(item, null, streamsPicked: false);
+		return CollectionBrowse.Shuffle(_serverOrder, Pick) is { } item ? commands.Play(item, null, streamsPicked: false) : Task.CompletedTask;
 	}
 
 	[RelayCommand]

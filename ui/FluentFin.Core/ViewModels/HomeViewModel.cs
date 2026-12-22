@@ -140,6 +140,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 
 		await State.RunAsync(() => LoadSections());
 		RefreshSuggestedFromIndex(); // 1.19: a suggestion added on Friends since the last visit
+		_ = RefreshOtherDevices(); // 1.21: what plays on the user's other devices, after the first screen
 		CatchUpWatchlist(); // 1.12 (B6): a change made while Home wasn't shown, over a fresh saved page
 	}
 
@@ -172,6 +173,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		}
 
 		RefreshSuggestedFromIndex(); // 1.19: a suggestion added or dismissed on Friends while this Home was kept
+		_ = RefreshOtherDevices(); // 1.21: what plays on the user's other devices, after the first screen
 		await RefreshNixieIfNewDay(); // 1.8 (P1-1): kept across a day change: the new day's Made by Nixie rows behind
 		CatchUpWatchlist(); // 1.12 (B6): a change made while Home wasn't shown
 	}
