@@ -436,6 +436,34 @@ public sealed class SiloSessionsTests : IDisposable
 		Assert.Equal(same, SiloSessions.IsSameServer(Layer, server, Silo, new SiloConnectInfo(true, publicUrl, false)));
 	}
 
+	/// <summary>
+	/// 1.22 (the review's M1): ending a kept session posts its token to Silo's address. Where the app's rule holds that address
+	/// (an unencrypted home address away from its network), nothing is posted, and the sessions are forgotten all the same.
+	/// </summary>
+	[Fact]
+	public async Task RemovingTheServer_WhereItsAddressIsHeld_ForgetsTheSessions_AndPostsNoToken()
+	{
+		var (server, alice) = Remembered();
+		var sessions = Sessions();
+		await sessions.KeepAsync(Layer, User, Kept(), "alice", remember: true);
+		var asked = new List<string>();
+		sessions.HeldAt = (of, url) =>
+		{
+			Assert.Same(server, of); // the server itself: by now the caller has taken it off the saved list (the review's Major 1)
+			asked.Add(url);
+			return true;
+		};
+		var before = _silo.Requests.Count;
+
+		await sessions.ForgetServerAsync(server);
+
+		Assert.NotEmpty(asked);
+		Assert.All(asked, url => Assert.Equal(Silo, url));
+		Assert.Equal(before, _silo.Requests.Count);   // no logout, no request at all
+		Assert.False(sessions.Has(Key));
+		Assert.Empty(alice.Silo);
+	}
+
 	[Fact]
 	public async Task RemovingTheServer_EndsAndForgetsEveryKeptNativeSessionOfIt()
 	{

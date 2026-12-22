@@ -80,7 +80,15 @@
                                 CornerRadius="{StaticResource GlassCardCornerRadius}"
                                 ToolTipService.ToolTip="{x:Bind DisplayName}">
                                 <ItemContainer.ContextFlyout>
-                                    <MenuFlyout>
+                                    <!--  1.22: the undo of "Remember this network"; shown by Opening, only while a network is remembered for this server  -->
+                                    <MenuFlyout Opening="ServerMenu_Opening">
+                                        <MenuFlyoutItem
+                                            AutomationProperties.Name="{x:Bind local:SelectServerPage.AskAgainName(DisplayName)}"
+                                            Click="AskAgain_Click"
+                                            Icon="{ui:FontIcon Glyph=&#xE9CE;}"
+                                            Tag="{x:Bind}"
+                                            Text="Forget remembered networks"
+                                            Visibility="Collapsed" />
                                         <MenuFlyoutItem
                                             AutomationProperties.Name="{x:Bind local:SelectServerPage.RemoveName(DisplayName)}"
                                             Click="RemoveServer_Click"
@@ -122,7 +130,15 @@
                                         Tapped="MoreOptions_Tapped"
                                         ToolTipService.ToolTip="More options">
                                         <Button.Flyout>
-                                            <MenuFlyout>
+                                            <!--  1.22: the undo of "Remember this network"; shown by Opening, only while a network is remembered for this server  -->
+                                            <MenuFlyout Opening="ServerMenu_Opening">
+                                                <MenuFlyoutItem
+                                                    AutomationProperties.Name="{x:Bind local:SelectServerPage.AskAgainName(DisplayName)}"
+                                                    Click="AskAgain_Click"
+                                                    Icon="{ui:FontIcon Glyph=&#xE9CE;}"
+                                                    Tag="{x:Bind}"
+                                                    Text="Forget remembered networks"
+                                                    Visibility="Collapsed" />
                                                 <MenuFlyoutItem
                                                     AutomationProperties.Name="{x:Bind local:SelectServerPage.RemoveName(DisplayName)}"
                                                     Click="RemoveServer_Click"
@@ -347,6 +363,24 @@
                 IsOpen="{x:Bind ViewModel.HasError, Mode=OneWay}"
                 Message="{x:Bind ViewModel.ErrorMessage, Mode=OneWay}"
                 Severity="Warning" />
+            <!--  1.22 (S3, S4; the review's M2): the offer to stop asking on a network the person signed in on by choice. Never done by itself. NEEDS THE OWNER'S LOOK  -->
+            <InfoBar
+                x:Name="RememberNetworkBar"
+                CloseButtonCommand="{x:Bind ViewModel.CloseOfferCommand}"
+                CornerRadius="{StaticResource GlassCardCornerRadius}"
+                IsClosable="True"
+                IsOpen="{x:Bind ViewModel.HasRememberOffer, Mode=OneWay}"
+                Message="{x:Bind ViewModel.RememberOffer, Mode=OneWay}"
+                Severity="Informational">
+                <InfoBar.ActionButton>
+                    <Button
+                        x:Name="RememberNetworkButton"
+                        AutomationProperties.Name="{x:Bind ViewModel.RememberButton}"
+                        Command="{x:Bind ViewModel.RememberNetworkCommand}"
+                        Content="{x:Bind ViewModel.RememberButton}"
+                        Style="{StaticResource NixieCompactButtonStyle}" />
+                </InfoBar.ActionButton>
+            </InfoBar>
         </StackPanel>
         </ContentControl>
     </ScrollViewer>

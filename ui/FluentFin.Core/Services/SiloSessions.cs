@@ -186,6 +186,14 @@ public sealed partial class SiloSessions
 	}
 
 	// ---- seams (tests) ----
+	/// <summary>
+	/// 1.22: whether nothing secret may be sent by itself to this Silo address now (the app's rule, <c>ServerAddressChoice</c>:
+	/// it knows the network). The server is the one the session is of, when the caller has it: a server being removed is
+	/// already off the saved list, so looking it up by its address there found nothing and held nothing (the review's Major 1).
+	/// Null server: the rule finds it by the address. Null: nothing is held.
+	/// </summary>
+	public Func<SavedServer?, string, bool>? HeldAt { get; set; }
+
 	internal Func<string, SiloBudget?, SiloApi> CreateApi { get; set; } = (url, budget) => new SiloApi(s_http, url, budget);
 
 	internal Func<DateTimeOffset> Now { get; set; } = () => DateTimeOffset.UtcNow;
@@ -450,7 +458,7 @@ public sealed partial class SiloSessions
 			if (Read(user) is { } kept)
 			{
 				ended.Add(kept.AccessToken);
-				await EndOnSiloAsync(kept, null).ConfigureAwait(false);
+				await EndOnSiloAsync(kept, null, server).ConfigureAwait(false);
 			}
 
 			user.Silo = [];
@@ -458,7 +466,7 @@ public sealed partial class SiloSessions
 
 		if (current is not null && !ended.Contains(current.Session.AccessToken))
 		{
-			await EndOnSiloAsync(current.Session, current.Key).ConfigureAwait(false);
+			await EndOnSiloAsync(current.Session, current.Key, server).ConfigureAwait(false);
 		}
 
 		if (current is not null || ended.Count > 0)
@@ -488,7 +496,7 @@ public sealed partial class SiloSessions
 
 		if (!inUse && Read(user) is { } kept)
 		{
-			await EndOnSiloAsync(kept, null).ConfigureAwait(false);
+			await EndOnSiloAsync(kept, null, server).ConfigureAwait(false);
 		}
 
 		if (inUse)
@@ -1016,8 +1024,16 @@ public sealed partial class SiloSessions
 	}
 
 	// logout on Silo, bounded; never throws (a session that can't be ended is left to expire)
-	private async Task EndOnSiloAsync(SiloKept session, string? key)
+	private async Task EndOnSiloAsync(SiloKept session, string? key, SavedServer? server = null)
 	{
+		// 1.22 (the review's M1): not at an address that may be another device on this network (an unencrypted home address,
+		// away from its network, before the person's yes): the token would go to that device. Forgotten on this PC all the same
+		if (HeldAt?.Invoke(server, session.SiloUrl) == true)
+		{
+			_logger.LogInformation("[silo] a native session was not ended on Silo: its address is an unencrypted local one, and this is not the network it was saved on");
+			return;
+		}
+
 		using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(5));
 		var budget = session.AccountId is { Length: > 0 } account ? BudgetFor(AccountBudgetKey(session.SiloUrl, account)) : key is null ? null : BudgetFor(key);
 		await CreateApi(session.SiloUrl, budget).LogoutAsync(session.AccessToken, bound.Token).ConfigureAwait(false);

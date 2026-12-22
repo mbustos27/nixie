@@ -93,6 +93,20 @@ public partial class JellyfinAuthenticationService
 			return false;
 		}
 
+		// 1.22 (the review of the recheck, Major): the gate before this judged the SERVER's address. The kept session goes to
+		// Silo's own, which for a server with no Silo address of its own is the one kept with the session: an http home address
+		// beside a public Jellyfin one got the kept token unasked, away from home, at every start. Judged here by the address
+		// the token really goes to
+		if (silo.ReadSaved(user) is { } kept && SiloAddressOf(server, kept) is var goesTo && server.HoldsSecretAt(goesTo))
+		{
+			logger.LogInformation("[silo] a kept session was not sent by itself: Silo's address is an unencrypted local one, and this is not the network it was saved on");
+			SavedSignInHeld = true;
+			// (a server with no Silo address of its own: its row judges its other address and never asks, so the row's words
+			// would lead nowhere)
+			SavedSignInProblem = string.IsNullOrWhiteSpace(server.SiloUrl) ? Core.ServerAddressChoice.AddBySiloAddress : Core.ServerAddressChoice.NotByItself(NameOf(server), goesTo);
+			return false;
+		}
+
 		var clock = System.Diagnostics.Stopwatch.StartNew();
 		try
 		{
@@ -103,12 +117,16 @@ public partial class JellyfinAuthenticationService
 			}
 
 			await UseNative(server, resumed.Session, user.Username, remembered: true);
+			// (the review of f8d3c1e9, Major: this session went on at Silo's OWN address. That proves nothing about a Jellyfin
+			// address typed for the server in this run: SignedInAgain would save it, with this network, and clear SiloUrl)
+			Core.ServerAddressChoice.ForgetTyped(server.AddressKey());
 			SignedInAgain(server, user);
 			logger.LogInformation("[silo] the saved native sign-in went on in {Ms} ms{Migrated}", clock.ElapsedMilliseconds, migrating ? " (a 1.10 sign-in, now native)" : "");
 			return true;
 		}
-		catch (SiloException ended) when (ended.Failure == SiloFailure.Refused && ended.Code == "no_session")
+		catch (SiloException ended) when (ended.Failure == SiloFailure.Refused && ended.Code == "no_session" && !server.SignInIsAway())
 		{
+			// (1.22: not from an address that may be another device here: that "no session" ends nothing, the catch below keeps it)
 			NativeSignInNeeded = true;
 			SavedSignInProblem = migrating ? NowSignsInToSilo(server) : NoLongerWorks(server);
 			return false;

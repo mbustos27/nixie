@@ -1044,9 +1044,18 @@ public partial class SettingsViewModel(ISettings settings, IMpvBackend mpvBacken
 			await sessions.EndKeptSessions(server, users.Where(x => !SavedSignIns.SameUserName(x.Username, current)).ToList());
 		}
 
-		if (silo is not null)
+		try
 		{
-			await silo.ForgetServerAsync(server); // 1.10 (silo, B0): and every kept native Silo session of it (the one in use too)
+			if (silo is not null)
+			{
+				await silo.ForgetServerAsync(server); // 1.10 (silo, B0): and every kept native Silo session of it (the one in use too)
+			}
+		}
+		finally
+		{
+			// 1.22 (the review's Major 1): the yes to its home address on this network goes with it, after the sessions above
+			// were judged by it (as the server list's Remove does)
+			ServerAddressChoice.Forget(ServerAddressChoice.KeyOf(server));
 		}
 
 		foreach (var user in users)

@@ -104,7 +104,7 @@ public sealed class Silo111ZeroLayerTests : IDisposable
 		var run = Start();
 		var panel = new SiloSignInViewModel(run.Auth)
 		{
-			BuildServer = (url, id, name) => new SavedServer { Id = id ?? "", DisplayName = name, LocalUrl = url },
+			BuildServer = (url, id, name) => new SavedServer { Id = id ?? "", DisplayName = name, LocalUrl = url, LocalNetworkNames = [TestNetwork.Name] },
 			CommitServer = (server, silo) => server.SiloUrl = silo,
 		};
 		panel.Begin(_native);
@@ -145,7 +145,7 @@ public sealed class Silo111ZeroLayerTests : IDisposable
 			Id = "layer-server-id",
 			DisplayName = "Den",
 			LocalUrl = _layer,
-			LocalNetworkNames = [.. CommunityToolkit.WinUI.Helpers.NetworkHelper.Instance.ConnectionInformation.NetworkNames],
+			LocalNetworkNames = [TestNetwork.Name],
 			SiloUrl = _native,
 			Users = [new SavedUser { Username = _user, Password = "a-layer-password".Protect(entropy), Token = "a-layer-token".Protect(entropy), Silo = JsonSerializer.Serialize(b0).Protect(entropy) }],
 			LastUser = _user,

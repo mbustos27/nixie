@@ -1005,8 +1005,8 @@ public sealed class Silo2aTests
 			Unprotect = bytes => Encoding.UTF8.GetString([.. bytes.Select(b => (byte)(b ^ 0x5A))]),
 		};
 		var b0 = keptBeside.SavedNative("qa", new SiloKept { SiloUrl = Silo, AccessToken = "b0", RefreshToken = "r", ProfileId = "p1" }).Silo;
-		var layerAdded = new SavedServer { Id = "layer-server-id", DisplayName = "Den", LocalUrl = Jellyfin, Users = [new SavedUser { Username = "qa", Password = [1], Silo = b0 }] };
-		var elsewhere = new SavedServer { Id = "other", DisplayName = "Other", LocalUrl = "http://other.test:8096" };
+		var layerAdded = new SavedServer { Id = "layer-server-id", DisplayName = "Den", LocalUrl = Jellyfin, LocalNetworkNames = [TestNetwork.Name], Users = [new SavedUser { Username = "qa", Password = [1], Silo = b0 }] };
+		var elsewhere = new SavedServer { Id = "other", DisplayName = "Other", LocalUrl = "http://other.test:8096", LocalNetworkNames = [TestNetwork.Name] };
 		var list = new ObservableCollection<SavedServer> { elsewhere, layerAdded };
 		_settings.SetupGet(x => x.Servers).Returns(list);
 		var auth = new Mock<IJellyfinAuthenticationService>();

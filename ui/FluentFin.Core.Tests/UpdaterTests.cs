@@ -689,6 +689,96 @@ public sealed class UpdaterTests : IDisposable
 	}
 
 	/// <summary>
+	/// U3: two windows of one installed copy share the updates folder. The second one's download opened the part file the first
+	/// was writing, was refused, and said the download failed. It waits its turn, then uses the first one's finished file.
+	/// </summary>
+	[Fact]
+	public async Task TwoWindows_DownloadingTheSameInstaller_BothEndWithIt_FromOneDownload()
+	{
+		var release = TheRelease();
+		var msi = Bytes(2_000_000);
+		using var gate = new ManualResetEventSlim(false);
+		var held = 0;
+		var assets = new AssetServer
+		{
+			Release = release, Installer = _ => msi, HashText = $"{Sha(msi)} *{release.MsiName}\n", Chunk = 100_000,
+			AfterChunk = at => { if (at >= 500_000 && at < 600_000 && Interlocked.Exchange(ref held, 1) == 0) { gate.Wait(TimeSpan.FromSeconds(10)); } },
+		};
+		var one = new UpdateDownloader(new HttpClient(assets), _folder) { TurnPoll = TimeSpan.FromMilliseconds(20) };
+		var two = new UpdateDownloader(new HttpClient(assets), _folder) { TurnPoll = TimeSpan.FromMilliseconds(20) };
+
+		var first = Task.Run(() => one.DownloadAsync(release));
+		for (var i = 0; i < 400 && Volatile.Read(ref held) == 0; i++)
+		{
+			await Task.Delay(25);
+		}
+
+		Assert.Equal(1, Volatile.Read(ref held));   // the first window is mid-download
+		var second = Task.Run(() => two.DownloadAsync(release));
+		await Task.Delay(200);
+		Assert.False(second.IsCompleted);           // waiting, not failed
+		gate.Set();
+
+		var target = Path.Combine(_folder, release.MsiName!);
+		Assert.Equal(target, await first.WaitAsync(TimeSpan.FromSeconds(20)));
+		Assert.Equal(target, await second.WaitAsync(TimeSpan.FromSeconds(20)));
+		Assert.Equal(1, assets.InstallerRequests);
+		Assert.False(File.Exists(target + UpdateDownloader.LockSuffix)); // nothing left behind
+
+		// a wait for another window's download can be cancelled
+		using (new FileStream(target + UpdateDownloader.LockSuffix, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+		{
+			using var cancel = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
+			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => two.DownloadAsync(release, cancel.Token));
+		}
+	}
+
+	/// <summary>
+	/// U2: Cancel followed at once by Download did nothing: the cancelled download had not ended yet, so the new one was the
+	/// old task, and the page stayed at "available". (The same drop lost a newer release found during a download.)
+	/// </summary>
+	[Fact]
+	public async Task Download_AskedWhileACancelledOneIsStillEnding_StartsWhenItHasEnded()
+	{
+		var release = TheRelease();
+		var msi = Bytes(2_000_000);
+		using var gate = new ManualResetEventSlim(false);
+		var held = 0;
+		var assets = new AssetServer
+		{
+			Release = release, Installer = _ => msi, HashText = $"{Sha(msi)} *{release.MsiName}\n", Chunk = 100_000,
+			AfterChunk = at => { if (at >= 500_000 && at < 600_000 && Interlocked.Exchange(ref held, 1) == 0) { gate.Wait(TimeSpan.FromSeconds(10)); } },
+		};
+		var center = Center(installed: true, assets);
+
+		await center.CheckNowAsync();
+		await Until(center, s => s.Phase == UpdatePhase.Downloading && s.Progress?.Done > 0);
+		center.Cancel();
+		var again = center.StartDownload();   // at once: the cancelled download is held mid-chunk, still ending
+		Assert.False(again.IsCompleted);
+		gate.Set();
+
+		await again.WaitAsync(TimeSpan.FromSeconds(20));
+		Assert.Equal(UpdatePhase.Ready, center.Status.Phase);
+
+		// and a Cancel after such a Download cancels it too: nothing starts once the old one ends
+		File.Delete(Path.Combine(_folder, release.MsiName!));
+		Interlocked.Exchange(ref held, 0);
+		gate.Reset();
+		var before = assets.InstallerRequests;
+		var first = center.StartDownload();
+		await Until(center, s => s.Phase == UpdatePhase.Downloading && s.Progress?.Done > 0);
+		center.Cancel();
+		var queued = center.StartDownload();
+		center.Cancel();
+		gate.Set();
+		await queued.WaitAsync(TimeSpan.FromSeconds(20));
+		await first.WaitAsync(TimeSpan.FromSeconds(20));
+		Assert.Equal(UpdatePhase.Available, (await Until(center, s => s.Phase == UpdatePhase.Available)).Phase);
+		Assert.Equal(before + 1, assets.InstallerRequests);
+	}
+
+	/// <summary>
 	/// Found by the harness (2026-11-20): Check now that GitHub never answers said "You're up to date" (the failed check's own
 	/// Checked event put the step back before Check now could say why).
 	/// </summary>

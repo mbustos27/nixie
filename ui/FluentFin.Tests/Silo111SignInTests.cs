@@ -230,7 +230,7 @@ public sealed class Silo111SignInTests : IDisposable
 	private static SiloKept Session(string access = "access-1", string refresh = "refresh-1", string? account = "acct-1", int expiresIn = 28800) =>
 		SiloKept.From(Native, new SiloSession(access, refresh, expiresIn) { AccountId = account }, "p-main", null, null, DateTimeOffset.UtcNow) with { PrimaryName = "Main" };
 
-	private static SavedServer NativeServer() => new() { Id = "4ce4148b", DisplayName = "Den", LocalUrl = Native, SiloUrl = Native };
+	private static SavedServer NativeServer() => new() { Id = "4ce4148b", DisplayName = "Den", LocalUrl = Native, LocalNetworkNames = [TestNetwork.Name], SiloUrl = Native };
 
 	private async Task<(Run Run, SavedServer Server)> SignedInNatively(bool remember = true)
 	{
@@ -238,6 +238,93 @@ public sealed class Silo111SignInTests : IDisposable
 		var server = NativeServer();
 		Assert.Null(await run.Auth.SignInToSilo(server, Session(), "qa", remember));
 		return (run, server);
+	}
+
+	// ---- 1.22: the kept session is judged by the address it really goes to
+
+	/// <summary>
+	/// A server with a public Jellyfin address and no Silo address of its own, whose saved sign-in is a kept Silo session at
+	/// an http home address (one added through Silo's layer in 1.10; or one whose Silo address was lost). The "ask first"
+	/// gate judges the server's address (the public one: nothing to ask), but the kept token goes to the session's own. Away
+	/// from home nothing is sent there before the person's yes, at a start and from the page; at home it goes on by itself.
+	/// </summary>
+	[Fact]
+	public async Task AKeptSession_AtAnHttpHomeAddress_BesideAPublicJellyfinAddress_IsNotSentAwayFromHome_BeforeTheYes()
+	{
+		const string home = "http://192.168.1.30:8290";
+		var atHome = new NetworkFacts(true, ["HomeWifi"]);
+		var away = new NetworkFacts(true, ["CafeWifi"]);
+		FluentFin.Helpers.SavedServerExtensions.NetworkForTests.Value = atHome;
+		try
+		{
+			var first = Start();
+			var server = new SavedServer { Id = "den-kept-away", DisplayName = "Den", PublicUrl = "https://den.example.org", LocalNetworkNames = ["HomeWifi"] };
+			Assert.Null(await first.Auth.SignInToSilo(server, Session() with { SiloUrl = home }, "qa", remember: true));
+			Assert.Equal("", server.SiloUrl);
+			int Sent() => _silo.Requests.Count; // (read between the awaited steps only)
+
+			var before = Sent();
+
+			FluentFin.Helpers.SavedServerExtensions.NetworkForTests.Value = away;
+			var run = await Restart();
+			var saved = Assert.Single(run.Settings.Servers);
+			Assert.False(FluentFin.Helpers.SavedServerExtensions.SignInChoice(saved).AskFirst);            // the gate's own address is the public one: it asks nothing
+			Assert.True(run.Auth.SavedSignInHeld);
+			Assert.Equal("Add this server by its Silo address to sign in here.", run.Auth.SavedSignInProblem); // (its row can't ask: it has no Silo address)
+			Assert.False(run.Auth.NativeSignInNeeded);
+			Assert.Equal(ServerList, Assert.Single(Pages(run)).Page);
+			Assert.False(await run.Auth.Authenticate(saved, Assert.Single(saved.Users))); // picked on a page: the same
+			Assert.Equal(before, Sent());                           // no request of any kind
+			Assert.NotEmpty(Assert.Single(saved.Users).Silo);       // kept
+
+			// the person's yes for this network: it goes on
+			ServerAddressChoice.Allow("den-kept-away", away);
+			Assert.True(await run.Auth.Authenticate(saved, Assert.Single(saved.Users)));
+			Assert.True(Sent() > before);
+			ServerAddressChoice.Forget("den-kept-away");
+
+			// at home it goes on by itself
+			FluentFin.Helpers.SavedServerExtensions.NetworkForTests.Value = atHome;
+			before = Sent();
+			var back = await Restart();
+			Assert.False(back.Auth.SavedSignInHeld);
+			Assert.Equal(Shell, Assert.Single(Pages(back)).Page);
+			Assert.True(Sent() > before);
+		}
+		finally
+		{
+			FluentFin.Helpers.SavedServerExtensions.NetworkForTests.Value = null;
+			ServerAddressChoice.Forget("den-kept-away");
+		}
+	}
+
+	/// <summary>
+	/// The review of f8d3c1e9 (Major): a Jellyfin address typed for a saved Silo server in this run, then a saved Silo
+	/// entry picked: its kept session goes on at Silo's OWN address. That is no proof of the typed address: nothing of it
+	/// is saved (it was: the address, this network as the server's own, and the Silo address cleared).
+	/// </summary>
+	[Fact]
+	public async Task AKeptSessionGoingOn_AtSilosOwnAddress_IsNoProofOfATypedJellyfinAddress()
+	{
+		var (_, _) = await SignedInNatively();
+		var run = Start();
+		var server = Assert.Single(run.Settings.Servers);
+		var now = FluentFin.Helpers.SavedServerExtensions.NetworkNow();
+		ServerAddressChoice.Typed(server.Id, "http://192.168.1.77:8096", local: true, now); // (as the server list does for a typed address)
+		try
+		{
+			Assert.True(await run.Auth.Authenticate(server, Assert.Single(server.Users)));
+
+			Assert.Equal((Native, Native, ""), (server.SiloUrl, server.LocalUrl, server.PublicUrl));
+			Assert.Equal([TestNetwork.Name], server.LocalNetworkNames);
+			Assert.Null(ServerAddressChoice.TypedFor(server.Id, now)); // dropped: the sign-in was not the typed address's
+			var saved = Assert.Single(Start().Settings.Servers);     // and in the file
+			Assert.Equal((Native, Native), (saved.SiloUrl, saved.LocalUrl));
+		}
+		finally
+		{
+			ServerAddressChoice.Forget(server.Id);
+		}
 	}
 
 	// ---- a new native sign-in
@@ -371,7 +458,7 @@ public sealed class Silo111SignInTests : IDisposable
 		// as 1.10 saved one added on this network at Silo's address: its own address the layer's (2a's handoff), Silo's kept beside it
 		var server = new SavedServer
 		{
-			Id = "layer-server-id", DisplayName = "Den", LocalUrl = layerAddress ?? LayerAddress, LocalNetworkNames = [.. CommunityToolkit.WinUI.Helpers.NetworkHelper.Instance.ConnectionInformation.NetworkNames],
+			Id = "layer-server-id", DisplayName = "Den", LocalUrl = layerAddress ?? LayerAddress, LocalNetworkNames = [TestNetwork.Name],
 			SiloUrl = Native, Users = [user], LastUser = "qa#Kid", LastSignIn = DateTimeOffset.UtcNow,
 		};
 		run.Settings.Servers.Add(server);
@@ -504,7 +591,7 @@ public sealed class Silo111SignInTests : IDisposable
 	[Fact]
 	public void AServerAddedByItsLayerAddress_StaysAJellyfinOne()
 	{
-		var layerAdded = new SavedServer { LocalUrl = LayerAddress, SiloUrl = "" };
+		var layerAdded = new SavedServer { LocalUrl = LayerAddress, LocalNetworkNames = [TestNetwork.Name], SiloUrl = "" };
 		Assert.False(JellyfinAuthenticationService.IsSiloNative(layerAdded, new SavedUser { Username = "qa", Password = [1], Silo = [1] })); // B0's beside it: still Jellyfin
 		Assert.True(JellyfinAuthenticationService.IsSiloNative(new SavedServer { SiloUrl = Native }, new SavedUser { Username = "qa", Password = [1] }));
 		Assert.True(JellyfinAuthenticationService.IsSiloNative(layerAdded, new SavedUser { Username = "qa", Kind = ServerSessionKind.Silo }));
@@ -669,7 +756,7 @@ public sealed class Silo111SignInTests : IDisposable
 
 		var jellyfin = Start();
 		using var kind = SessionInfo.KindForTests(ServerSessionKind.Jellyfin);
-		Assert.False(TitleBar(jellyfin, new SavedServer { LocalUrl = LayerAddress }, "qa").IsProfileSwitchShown);
+		Assert.False(TitleBar(jellyfin, new SavedServer { LocalUrl = LayerAddress, LocalNetworkNames = [TestNetwork.Name] }, "qa").IsProfileSwitchShown);
 	}
 
 	[Fact]

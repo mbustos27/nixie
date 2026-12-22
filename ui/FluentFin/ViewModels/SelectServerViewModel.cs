@@ -107,6 +107,135 @@ public partial class SelectServerViewModel(ISettings settings,
 	/// <summary>fluentfin-mpv: the networks this PC is on, remembered with a local address (a seam for tests).</summary>
 	internal Func<IReadOnlyList<string>> NetworkNames { get; set; } = () => [.. NetworkHelper.Instance.ConnectionInformation.NetworkNames];
 
+	/// <summary>1.22: the time (a seam for tests): the yes to "sign in anyway" is never the second half of a double click.</summary>
+	internal Func<DateTimeOffset> Clock { get; set; } = () => DateTimeOffset.UtcNow;
+
+	/// <summary>1.22: how long after the question a second press counts as the yes.</summary>
+	internal static readonly TimeSpan AskPause = TimeSpan.FromSeconds(1);
+
+	private (string Key, Core.NetworkFacts At, DateTimeOffset When)? _askedFor;
+
+	private static Core.NetworkFacts NetworkNow() => SavedServerExtensions.NetworkNow();
+
+	/// <summary>
+	/// 1.22 (S3, S4): a saved server's row, when its sign-in would go to an unencrypted home-network address on a network that
+	/// isn't the one it was saved on: the first press asks (true: nothing more happens), the second (not a double click's) is
+	/// the yes, for this network and this run. Any other row, a typed address or leaving the page drops the question.
+	/// </summary>
+	private bool AsksFirst(SavedServer server)
+	{
+		var now = NetworkNow();
+		var choice = server.SignInChoice(now);
+		var key = server.AddressKey();
+		if (!choice.AskFirst)
+		{
+			_askedFor = null;
+			return false;
+		}
+
+		if (_askedFor is { } asked && asked.Key == key && Core.ServerAddressChoice.Same(asked.At, now))
+		{
+			if (Clock() - asked.When < AskPause)
+			{
+				return true; // a double click: still the question
+			}
+
+			_askedFor = null;
+			ErrorMessage = "";
+			Core.ServerAddressChoice.Allow(key, now);
+			return false;
+		}
+
+		_askedFor = (key, now, Clock());
+		// after the question, on a network with no name of its own: why it is asked each time there
+		var after = Core.ServerAddressChoice.CanRemember(now) ? "" : Core.ServerAddressChoice.AskEachTime(now);
+		ErrorMessage = Core.ServerAddressChoice.AskWords(LoginViewModel.ServerNameOf(server), choice.Url) + after;
+		ShowOffer();
+		return true;
+	}
+
+	// ---- 1.22 (the review's M2): the offer to stop asking on this network. NEEDS THE OWNER'S LOOK: its place and words
+
+	/// <summary>The offer's line ("" when there is none): a server whose last sign-in chosen on this network worked.</summary>
+	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(HasRememberOffer))]
+	public partial string RememberOffer { get; set; } = "";
+
+	public bool HasRememberOffer => RememberOffer.Length > 0;
+
+	public string RememberButton => Core.ServerAddressChoice.RememberButton;
+
+	private SavedServer? _offered;
+
+	/// <summary>Shows the offer for the first saved server that has one on this network (the page opening, a question asked).</summary>
+	internal void ShowOffer()
+	{
+		var now = NetworkNow();
+		_offered = Servers.FirstOrDefault(s => s.OffersToRemember(now) && !Core.ServerAddressChoice.OfferClosed(s.AddressKey(), now)); // (one closed stays closed for this run)
+		RememberOffer = _offered is { } server ? Core.ServerAddressChoice.RememberOffer(LoginViewModel.ServerNameOf(server), server.SignInChoice(now).Url) : "";
+	}
+
+	/// <summary>The offer's button: this network is remembered for that server. Nothing signs in: the row does, without a question now.</summary>
+	[RelayCommand]
+	private void RememberNetwork()
+	{
+		var now = NetworkNow();
+		if (_offered is not { } server || !server.OffersToRemember(now) || !server.TrustNetwork(now))
+		{
+			ShowOffer(); // the network changed meanwhile: nothing is remembered
+			return;
+		}
+
+		settings.SaveServerDetails();
+		_askedFor = null;
+		_offered = null;
+		RememberOffer = "";
+		ErrorMessage = Core.ServerAddressChoice.Remembered(LoginViewModel.ServerNameOf(server));
+	}
+
+	/// <summary>
+	/// The offer's close button: neither yes nor no. Nothing is remembered and nothing is forgotten; the offer for this
+	/// server on this network isn't shown again in this run (another server's still is).
+	/// </summary>
+	[RelayCommand]
+	private void CloseOffer()
+	{
+		if (_offered is { } server)
+		{
+			Core.ServerAddressChoice.CloseOffer(server.AddressKey(), NetworkNow());
+		}
+
+		ShowOffer();
+	}
+
+	/// <summary>The undo's words in a saved server's menu.</summary>
+	public static string AskAgainText => Core.ServerAddressChoice.AskAgainButton;
+
+	/// <summary>Whether a saved server's menu shows the undo: a network is remembered for it.</summary>
+	public static bool CanAskAgain(SavedServer? server) => server is { TrustedNetworks.Count: > 0 };
+
+	/// <summary>
+	/// 1.22: the undo of "Remember this network", in a saved server's menu: every network remembered for it is forgotten
+	/// (and the one noted for an offer, and this run's yes), so the next sign-in away from the network its address was saved
+	/// on asks first. Nothing else changes: the server, its saved sign-ins and its own network stay, and nothing signs in.
+	/// </summary>
+	[RelayCommand]
+	private void AskAgain(SavedServer? server)
+	{
+		if (server is null || !Servers.Contains(server) || !CanAskAgain(server))
+		{
+			return;
+		}
+
+		server.TrustedNetworks.Clear();
+		server.ChosenNetwork = [];
+		Core.ServerAddressChoice.Forget(server.AddressKey());
+		settings.SaveServerDetails();
+		_askedFor = null;
+		ShowOffer();
+		ErrorMessage = Core.ServerAddressChoice.AskAgainDone(LoginViewModel.ServerNameOf(server));
+	}
+
 	/// <summary>
 	/// 174-signin: the line the page opens with (<see cref="SetupNotice"/>: a saved sign-in the server refused at the start,
 	/// one Sign out couldn't remove), in the page's warning, where the page says what went wrong.
@@ -117,14 +246,26 @@ public partial class SelectServerViewModel(ISettings settings,
 		{
 			// 1.11 (silo, S1): a Silo server's sign-in is Silo's own (asked once for a 1.10 sign-in through its layer, a session Silo ended,
 			// Switch user): the panel opens at its Silo address, with the name and the line
-			OpenSilo(server, silo.Username, silo.Message.Length > 0 ? silo.Message : null);
-			return Task.CompletedTask;
+			// 1.22 (the audit, row 13): not at an unencrypted home address on another network before the person's yes: Silo's
+			// form would send the typed password there. The list stays, with the question; the row's next press is the yes
+			_askedFor = null;
+			if (!AsksFirst(server))
+			{
+				OpenSilo(server, silo.Username, silo.Message.Length > 0 ? silo.Message : null);
+				return Task.CompletedTask;
+			}
 		}
-
-		if (parameter is SetupNotice notice)
+		else if (parameter is SetupNotice notice)
 		{
 			ErrorMessage = notice.Message;
 		}
+
+		foreach (var saved in Servers)
+		{
+			Core.ServerAddressChoice.ForgetTyped(saved.AddressKey()); // 1.22: a sign-in at a typed address that was left: the address is dropped
+		}
+
+		ShowOffer(); // 1.22: a network the person signed in on by choice before
 
 		return Task.CompletedTask;
 	}
@@ -151,9 +292,15 @@ public partial class SelectServerViewModel(ISettings settings,
 			return;
 		}
 
+		Core.ServerAddressChoice.ForgetTyped(server.AddressKey()); // the row is the saved address, whatever was typed for it before
+		if (AsksFirst(server))
+		{
+			return;
+		}
+
 		if (string.IsNullOrWhiteSpace(server.SiloUrl))
 		{
-			await CheckConnectivityAndGoToLogin(server.GetServerUrl());
+			await Connect(server.GetAddressChoice(NetworkNow()).Url, typed: false);
 			return;
 		}
 
@@ -202,6 +349,7 @@ public partial class SelectServerViewModel(ISettings settings,
 	public Task OnNavigatedFrom()
 	{
 		_page.Cancel(); // the review of b2: the checks under way end with the page
+		_askedFor = null; // 1.22: a question left unanswered is not answered by a press after coming back
 		return Silo.LeaveAsync();
 	}
 
@@ -258,7 +406,14 @@ public partial class SelectServerViewModel(ISettings settings,
 	}
 
 	[RelayCommand]
-	private async Task CheckConnectivityAndGoToLogin(string url)
+	private Task CheckConnectivityAndGoToLogin(string url)
+	{
+		_askedFor = null; // (1.22: an address typed or picked instead of the row that asked)
+		return Connect(url, typed: true);
+	}
+
+	/// <param name="typed">The person typed or picked this address (false: a saved server's row, its saved address).</param>
+	private async Task Connect(string url, bool typed)
 	{
 		if (IsConnecting)
 		{
@@ -284,6 +439,15 @@ public partial class SelectServerViewModel(ISettings settings,
 			var (open, other) = await SavedSiloAtAsync(url, address, savedAt);
 			if (open is not null)
 			{
+				if (typed && open.SignInIsAway())
+				{
+					// 1.22: the person typed this address here: that is the yes, for this network and this run. Nothing is
+					// remembered by it (the security review's Major 2: it was, for good, before any sign-in, also when the
+					// server's own id couldn't be read: a typo or a device at that address made this network a trusted one).
+					// After a sign-in that works, the server list offers to remember the network
+					Core.ServerAddressChoice.Allow(open.AddressKey(), NetworkNow());
+				}
+
 				await OpenSavedServer(open);
 			}
 			else if (other is not null)
@@ -399,7 +563,7 @@ public partial class SelectServerViewModel(ISettings settings,
 			return;
 		}
 
-		var server = RememberServer(url, info);
+		var server = RememberServer(url, info, typed);
 
 		navigationService.NavigateTo<LoginViewModel>(server);
 	}
@@ -496,28 +660,58 @@ public partial class SelectServerViewModel(ISettings settings,
 		serverId is { Length: > 0 } && NativeIdsOf(server) is { Count: > 0 } ids && !ids.Contains(serverId);
 
 	/// <summary>The server at <paramref name="url"/> is saved (as the list's, when its id is already there). Added by its plain Jellyfin address, it has no Silo address (it may be another server now).</summary>
-	private SavedServer RememberServer(string url, PublicSystemInfo info)
+	private SavedServer RememberServer(string url, PublicSystemInfo info, bool typed = true)
 	{
-		var server = BuildServer(url, info);
-		server.SiloUrl = "";
+		var server = BuildServer(url, info, typed);
+		if (!Servers.Contains(server))
+		{
+			server.SiloUrl = ""; // a saved server's is cleared only once a sign-in at the typed address worked (SettleTyped)
+		}
+
 		SaveServer(server);
 		return server;
 	}
 
 	/// <summary>The server for an address (the list's when its id is there, else a new one) with the address that answered; not added to the list.</summary>
-	private SavedServer BuildServer(string url, PublicSystemInfo info)
+	private SavedServer BuildServer(string url, PublicSystemInfo info, bool typed = true)
 	{
-		var server = Servers.FirstOrDefault(x => x.Id == info.Id) ?? new SavedServer()
+		// 1.22 (S3, S4): a saved server's row changes nothing saved. The id an address answers with is public, so a device at a
+		// borrowed address can repeat it: until 1.22 a row pressed with "no internet reported" saved that network as the
+		// server's own, and every later start there sent the saved sign-in by itself. Only an address the person typed is saved
+		if (!typed && Servers.FirstOrDefault(x => x.Id == info.Id) is { } saved)
+		{
+			return saved;
+		}
+
+		// 1.22: a new server's local address is never the one the server reports of itself (LocalAddress: a container's, a
+		// loopback, unreachable from here, and used whenever this PC had no network name): the address that answered is kept
+		var known = Servers.FirstOrDefault(x => x.Id == info.Id);
+		var server = known ?? new SavedServer()
 		{
 			Id = info.Id ?? "",
 			DisplayName = info.ServerName ?? "",
-			LocalUrl = info.LocalAddress ?? ""
 		};
 
 		var networkNames = NetworkNames();
 		var isLocalAddress = url.IsLocalUrl() || server.LocalNetworkNames.SequenceEqual(networkNames);
 
-		if (isLocalAddress)
+		if (known is not null)
+		{
+			// 1.22 (the security review's Major 2, and its recheck): an address typed for a server that is already saved changes
+			// nothing saved. The id an address answers with is public, so any device can repeat it: the saved address and its
+			// network were replaced by the typed address and THIS network before any sign-in (the saved address with a
+			// trailing slash was enough), and every later start here sent the saved sign-in by itself. This run's sign-in
+			// goes to the typed address, on this network (the saved home address typed is also the row's yes); a new address is saved only
+			// after a sign-in there worked (SettleTyped), and the same address on a new network is then offered, not taken
+			var now = NetworkNow();
+			if (Core.ServerAddressChoice.SameAddress(url, known.LocalUrl))
+			{
+				Core.ServerAddressChoice.Allow(known.AddressKey(), now); // the saved home address itself: the row's yes too
+			}
+
+			Core.ServerAddressChoice.Typed(known.AddressKey(), url, isLocalAddress, now);
+		}
+		else if (isLocalAddress)
 		{
 			// keep the address that just answered: the server's own LocalAddress can be unreachable from here
 			// (loopback like http://[::1]:8096, a container IP), which made every login fail
@@ -616,14 +810,28 @@ public partial class SelectServerViewModel(ISettings settings,
 		Servers.Remove(server);
 		HasServers = Servers.Count > 0;
 		settings.ForgetKeptChoices(server); // 1.16.1 (hunt BH-1219-m2)
-		if (sessions is not null)
+		try
 		{
-			await sessions.EndKeptSessions(server, users);
-		}
+			if (sessions is not null)
+			{
+				await sessions.EndKeptSessions(server, users);
+			}
 
-		if (native is not null)
+			if (native is not null)
+			{
+				// 1.10 (silo, B0): and the kept native Silo sessions (both sessions go with the server). 1.22 (the review's
+				// Major 1): judged by the server itself: it is off the list by now
+				await native.ForgetServerAsync(server);
+			}
+		}
+		finally
 		{
-			await native.ForgetServerAsync(server); // 1.10 (silo, B0): and the kept native Silo sessions (both sessions go with the server)
+			// 1.22: and the yes to its local address on this network (after the sessions above were judged by it)
+			Core.ServerAddressChoice.Forget(server.AddressKey());
+			if (ReferenceEquals(_offered, server))
+			{
+				ShowOffer(); // its offer goes with it
+			}
 		}
 
 		foreach (var user in users)

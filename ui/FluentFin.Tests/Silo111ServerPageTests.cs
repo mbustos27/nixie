@@ -312,7 +312,7 @@ public sealed class Silo111ServerPageTests
 	public async Task ASavedSiloServersOwnAddress_Typed_GoesStraightToThatServer_WithNoCheck()
 	{
 		var user = new SavedUser { Username = "qa", Kind = ServerSessionKind.Silo, Silo = [1] };
-		var server = new SavedServer { Id = "srv", DisplayName = "Den", LocalUrl = Silo, SiloUrl = Silo, Users = [user], LastUser = "qa" };
+		var server = new SavedServer { Id = "srv", DisplayName = "Den", LocalUrl = Silo, LocalNetworkNames = [TestNetwork.Name], SiloUrl = Silo, Users = [user], LastUser = "qa" };
 		_servers.Add(server);
 		var auth = new Mock<IJellyfinAuthenticationService>();
 		auth.Setup(x => x.Authenticate(server, user, It.IsAny<CancellationToken>())).ReturnsAsync(true);
@@ -332,7 +332,7 @@ public sealed class Silo111ServerPageTests
 	{
 		const string Silo = "http://127.0.0.1:18290"; // a new server's address is told local or public by resolving it (BuildSiloServer)
 		var user = Kept(Silo, "srv");
-		var den = new SavedServer { Id = "srv", DisplayName = "Den", LocalUrl = Silo, SiloUrl = Silo, Users = [user], LastUser = "qa" };
+		var den = new SavedServer { Id = "srv", DisplayName = "Den", LocalUrl = Silo, LocalNetworkNames = [TestNetwork.Name], SiloUrl = Silo, Users = [user], LastUser = "qa" };
 		_servers.Add(den);
 		var auth = new Mock<IJellyfinAuthenticationService>();
 		var vm = Page(auth.Object);
@@ -376,7 +376,7 @@ public sealed class Silo111ServerPageTests
 	{
 		const string Silo = "http://127.0.0.1:18291";
 		var user = Kept(Silo, keptId);
-		var den = new SavedServer { Id = "layer-id", DisplayName = "Den", LocalUrl = Silo, SiloUrl = Silo, Users = [user], LastUser = "qa" };
+		var den = new SavedServer { Id = "layer-id", DisplayName = "Den", LocalUrl = Silo, LocalNetworkNames = [TestNetwork.Name], SiloUrl = Silo, Users = [user], LastUser = "qa" };
 		_servers.Add(den);
 		var auth = new Mock<IJellyfinAuthenticationService>();
 		auth.Setup(x => x.Authenticate(den, It.IsAny<SavedUser>(), It.IsAny<CancellationToken>())).ReturnsAsync(false); // its session ended on Silo:
@@ -403,7 +403,7 @@ public sealed class Silo111ServerPageTests
 	public async Task ASavedSiloAddress_WhoseIdCantBeRead_OrCantBeTold_OpensTheSavedServerAsBefore()
 	{
 		var user = new SavedUser { Username = "qa", Kind = ServerSessionKind.Silo, Silo = [1] };
-		var den = new SavedServer { Id = "srv", DisplayName = "Den", LocalUrl = Silo, SiloUrl = Silo, Users = [user], LastUser = "qa" };
+		var den = new SavedServer { Id = "srv", DisplayName = "Den", LocalUrl = Silo, LocalNetworkNames = [TestNetwork.Name], SiloUrl = Silo, Users = [user], LastUser = "qa" };
 		_servers.Add(den);
 		var auth = new Mock<IJellyfinAuthenticationService>();
 		auth.Setup(x => x.Authenticate(den, user, It.IsAny<CancellationToken>())).ReturnsAsync(true);
@@ -415,7 +415,7 @@ public sealed class Silo111ServerPageTests
 		auth.Verify(x => x.Authenticate(den, user, It.IsAny<CancellationToken>()), Times.Once);
 
 		// a server added in 1.10 by its layer's address has the layer's id: another id at its Silo address can't be told from it
-		var layer = new SavedServer { Id = "layer-id", DisplayName = "Old den", LocalUrl = "http://silo.test:8296", SiloUrl = "http://silo.test:8291", Users = [user], LastUser = "qa" };
+		var layer = new SavedServer { Id = "layer-id", DisplayName = "Old den", LocalUrl = "http://silo.test:8296", LocalNetworkNames = [TestNetwork.Name], SiloUrl = "http://silo.test:8291", Users = [user], LastUser = "qa" };
 		_servers.Add(layer);
 		auth.Setup(x => x.Authenticate(layer, user, It.IsAny<CancellationToken>())).ReturnsAsync(true);
 		vm.SiloIdentity = (_, _) => Task.FromResult<string?>("native-id");

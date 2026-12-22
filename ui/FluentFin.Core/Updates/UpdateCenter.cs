@@ -514,7 +514,28 @@ public sealed class UpdateCenter
 		{
 			if (_downloadTask is { IsCompleted: false } running)
 			{
-				return running;
+				if (_download is not { IsCancellationRequested: true })
+				{
+					return running;
+				}
+
+				// U2: the download under way was cancelled (a newer release was found, or Cancel then Download at once) and is
+				// still ending. The one asked for starts when it has ended; it was dropped here, and the page said "available"
+				// until the next check, hours later
+				_wanted = true;
+				return _queued ??= running.ContinueWith(
+					_ =>
+					{
+						bool wanted;
+						lock (_lock)
+						{
+							_queued = null;
+							(wanted, _wanted) = (_wanted, false);
+						}
+
+						return wanted ? StartDownload() : Task.CompletedTask;
+					},
+					CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default).Unwrap();
 			}
 
 			if (_status.Release is not { } release || !Installable(release))
@@ -591,9 +612,13 @@ public sealed class UpdateCenter
 	{
 		lock (_lock)
 		{
+			_wanted = false; // (U2: a Download waiting for the cancelled one to end is cancelled too)
 			_download?.Cancel();
 		}
 	}
+
+	private Task? _queued;
+	private bool _wanted;
 
 	/// <summary>
 	/// "Restart to update": the checked installer, checked once more, and the phase Installing; null (and the phase as it was)

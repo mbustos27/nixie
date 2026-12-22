@@ -27,6 +27,40 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 										   SiloSessions? silo = null) : IJellyfinAuthenticationService // 1.10 (silo, B0): the kept native sessions (null: tests)
 {
 
+	// 1.22 (the review's M1): the Silo sessions ask this service's rule before a kept session's token is sent to end it
+	private readonly bool _siloAsks = HoldSiloAway(silo, settings);
+
+	private static bool HoldSiloAway(SiloSessions? silo, ISettings? settings)
+	{
+		if (silo is null || settings is null)
+		{
+			return false;
+		}
+
+		// the review's Major 1: the server itself when the caller has it. A server being removed is off the list by then, so
+		// the lookup by address found nothing and the token was posted
+		silo.HeldAt = (server, url) => (server ?? SavedServerAt(settings, url)) is { } known && known.HoldsSecretAt(url);
+		return true;
+	}
+
+	/// <summary>
+	/// The saved server a Silo address is of: the one saved with it, else one on the same host (a 1.10 server added by its
+	/// Jellyfin address keeps a Silo session beside it and no Silo address).
+	/// </summary>
+	internal static SavedServer? SavedServerAt(ISettings settings, string url)
+	{
+		static string Trimmed(string? address) => (address ?? "").Trim().TrimEnd('/');
+		static string HostOf(string? address) => Uri.TryCreate(address, UriKind.Absolute, out var parsed) ? parsed.Host : "";
+		var servers = settings.Servers.ToList();
+		if (servers.FirstOrDefault(s => s.SiloUrl.Length > 0 && string.Equals(Trimmed(s.SiloUrl), Trimmed(url), StringComparison.OrdinalIgnoreCase)) is { } saved)
+		{
+			return saved;
+		}
+
+		var host = HostOf(url);
+		return host.Length == 0 ? null : servers.FirstOrDefault(s => new[] { s.SiloUrl, s.LocalUrl, s.PublicUrl }.Any(x => string.Equals(HostOf(x), host, StringComparison.OrdinalIgnoreCase)));
+	}
+
 	public static Uri GetSplashScreen(string url)
 	{
 		var client = GetClient(url);
@@ -430,16 +464,29 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 	public async Task<QuickConnectResult?> GetQuickConnectCode(SavedServer server)
 	{
 		QuickConnectProblem = null;
+		// 1.22 (S3, S4; the self-review): no sign-in is begun at an address that may be another device here before the
+		// person's yes (the server's row asks): not a Quick Connect code, not a typed password, not a kept session's end
+		// (the audit of the recheck: judged by the address the request goes to, the Jellyfin one, also for a server that
+		// has a Silo address: SignInChoice judges that one)
+		if (server.GetAddressChoice().AskFirst)
+		{
+			return null;
+		}
+
+		// (the merge: only after the gate; see SettleSaved)
 		if (await SettleSaved(server, CancellationToken.None) is { } elsewhere)
 		{
 			QuickConnectProblem = elsewhere; // the address sends elsewhere: no request is begun there, and the page says the same words
 			return null;
 		}
 
-		var client = GetClient(server.GetServerUrl());
+		var at = (Url: server.GetServerUrl(), Network: SavedServerExtensions.NetworkNow());
+		var client = GetClient(at.Url);
 		try
 		{
-			return await client.QuickConnect.Initiate.PostAsync();
+			var code = await client.QuickConnect.Initiate.PostAsync();
+			_quickConnectAt = code?.Secret is { Length: > 0 } secret ? (secret, at.Url, at.Network) : null;
+			return code;
 		}
 		catch
 		{
@@ -447,8 +494,23 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 		}
 	}
 
+	// 1.22 (the review's Minor 1): where the Quick Connect code under way was asked for. Its secret is sent every few seconds
+	// while the sign-in page waits; a laptop that changes network meanwhile must not go on sending it (to another address, or
+	// to whatever has the same address on the new network)
+	private (string Secret, string Url, Core.NetworkFacts Network)? _quickConnectAt;
+
+	/// <summary>Whether this code's secret may still be sent: the same address and the same network as when it was asked for.</summary>
+	private bool QuickConnectStays(SavedServer server, QuickConnectResult result) =>
+		_quickConnectAt is not { } at || at.Secret != result.Secret
+		|| (at.Url == server.GetServerUrl() && Core.ServerAddressChoice.Same(at.Network, SavedServerExtensions.NetworkNow()));
+
 	public async Task<QuickConnectResult?> CheckQuickConnectStatus(SavedServer server, QuickConnectResult result)
 	{
+		if (!QuickConnectStays(server, result) || server.GetAddressChoice().AskFirst)
+		{
+			throw new QuickConnectGoneException(); // the code is over for the page: nothing more is sent
+		}
+
 		var client = GetClient(server.GetServerUrl());
 		try
 		{
@@ -473,6 +535,11 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 
 	public async Task<bool> Authenticate(SavedServer server, QuickConnectResult result, bool remember)
 	{
+		if (server.GetAddressChoice().AskFirst || !QuickConnectStays(server, result))
+		{
+			return false; // 1.22: as GetQuickConnectCode; and never on another network than the code's
+		}
+
 		var url = server.GetServerUrl();
 		var client = GetClient(url);
 		try
@@ -522,6 +589,9 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 
 	public bool SavedSignInRefused { get; private set; }
 
+	/// <summary>1.22: the last saved sign-in was not sent (its address may be another device on this network); nothing was forgotten.</summary>
+	public bool SavedSignInHeld { get; private set; }
+
 	public Task<bool> Authenticate(SavedServer server, SavedUser user) => Authenticate(server, user, CancellationToken.None);
 
 	public async Task<bool> Authenticate(SavedServer server, SavedUser user, CancellationToken cancellationToken)
@@ -529,9 +599,23 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 		SavedSignInProblem = null;
 		SavedSignInRefused = false;
 		NativeSignInNeeded = false;
+		SavedSignInHeld = false;
+
+		// 1.22 (S3, S4): nothing saved (a password, a token, a kept Silo session) is sent by itself to an unencrypted
+		// home-network address on a network that isn't the one it was saved on: whatever device has that address here would
+		// get it. Held, kept, and the server list asks the person (its row: the yes is ServerAddressChoice.Allow)
+		if (server.SignInChoice() is { AskFirst: true } held)
+		{
+			logger.LogInformation("A saved sign-in was not sent by itself: its address is an unencrypted local one, and this is not the network it was saved on");
+			SavedSignInHeld = true;
+			SavedSignInProblem = Core.ServerAddressChoice.NotByItself(NameOf(server), held.Url);
+			return false;
+		}
 
 		// 1.11 (silo, S1): a Silo server's saved sign-in goes on natively (its kept session), a 1.10 one through Silo's layer included
-		if (IsSiloNative(server, user))
+		// (1.22: unless a Jellyfin address was typed for the server in this run: that sign-in is the typed address's, and a
+		// Silo server keeps its Silo address until it worked)
+		if (IsSiloNative(server, user) && (user.Kind == ServerSessionKind.Silo || Core.ServerAddressChoice.TypedFor(server.AddressKey(), SavedServerExtensions.NetworkNow()) is null))
 		{
 			return await ResumeNative(server, user, cancellationToken);
 		}
@@ -557,6 +641,11 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 			titleBarViewModel.CurrentServer = server;
 			SessionInfo.CurrentUserCrendentials = user;
 			SignedInAgain(server, user);
+		}
+		else if (refusal == 401 && server.SignInIsAway())
+		{
+			// 1.22: a 401 from an address that may be another device here (the person said yes to trying it) forgets nothing
+			SavedSignInProblem = Core.ServerAddressChoice.RefusedAway(NameOf(server), server.GetServerUrl());
 		}
 		else if (refusal == 401)
 		{
@@ -584,6 +673,15 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 
 	public async Task<string?> Authenticate(SavedServer server, string username, string password, bool remember)
 	{
+		// 1.22: a typed password too. The sign-in page can open without the server's row (Switch user, Sign in again, a
+		// refused saved sign-in), and the person can't see there that the address may be another device on this network
+		// (the audit of the recheck: judged by the address the password goes to, the Jellyfin one)
+		if (server.GetAddressChoice() is { AskFirst: true } asks)
+		{
+			return Core.ServerAddressChoice.NotSentYet(NameOf(server), asks.Url);
+		}
+
+		// (the merge: only after the gate; see SettleSaved)
 		if (await SettleSaved(server, CancellationToken.None) is { } elsewhere)
 		{
 			return elsewhere; // the password was not sent
@@ -725,8 +823,12 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 	/// The server is saved again when it isn't (BS-m2: removed in Settings while signed in to it, "sign in to add it again"
 	/// left none). A settings file that can't be written doesn't undo the sign-in: it is logged.
 	/// </summary>
+	// 1.22 (the review's M2): a sign-in the person chose to make away from the server's known network worked: noted with
+	// the server, so the server list can OFFER to stop asking on this network. Nothing is trusted here
 	private void SignedIn(SavedServer server, string userName, SavedUser? keep)
 	{
+		server.SettleTyped(SavedServerExtensions.NetworkNow()); // (the recheck's Major: an address typed for a saved server is saved only now)
+		server.NoteChosenNetwork(SavedServerExtensions.NetworkNow());
 		try
 		{
 			if (settings is { } saved && !saved.Servers.Contains(server) && !saved.Servers.Any(x => x.Id.Length > 0 && x.Id == server.Id))
@@ -756,6 +858,21 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 	/// <summary>174-sessions (BS-M2): a saved sign-in used again (the start, Sign in again) is the last one, when it is saved.</summary>
 	private void SignedInAgain(SavedServer server, SavedUser user)
 	{
+		// 1.22 (the review's M2): a sign-in the person chose to make away from the server's known network worked: noted with
+		// the server, so the server list can OFFER to stop asking on this network. Nothing is trusted here
+		var settled = server.SettleTyped(SavedServerExtensions.NetworkNow()); // (the recheck's Major: saved only after the sign-in worked)
+		if (server.NoteChosenNetwork(SavedServerExtensions.NetworkNow()) || settled)
+		{
+			try
+			{
+				settings?.SaveServerDetails();
+			}
+			catch (Exception ex)
+			{
+				logger.LogWarning("The network of a chosen sign-in couldn't be saved ({Error})", ex.GetType().Name);
+			}
+		}
+
 		if (!server.Users.Any(x => SavedSignIns.CanSignIn(x) && string.Equals(x.Username.Trim(), user.Username.Trim(), StringComparison.OrdinalIgnoreCase)))
 		{
 			CurrentSignIn = (user.Username, false); // 1.10 (silo): not kept, so no native session is saved with it
@@ -856,6 +973,13 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 			SavedSignInProblem = NotNow(server);
 			return false;
 		}
+		catch (ApiException refused) when (refused.ResponseStatusCode is 401 && server.SignInIsAway())
+		{
+			// 1.22: a 401 from an address that may be another device here (the person said yes to trying it) forgets nothing
+			logger.LogWarning("An address away from its network refused the saved Quick Connect sign-in (401); it is kept");
+			SavedSignInProblem = Core.ServerAddressChoice.RefusedAway(NameOf(server), url);
+			return false;
+		}
 		catch (ApiException refused) when (refused.ResponseStatusCode is 401)
 		{
 			logger.LogWarning("The server at {Url} refused the saved Quick Connect sign-in ({Status}); it is forgotten", BridgeRedaction.ServerForLog(url), refused.ResponseStatusCode);
@@ -888,6 +1012,16 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 	/// <inheritdoc/>
 	public async Task EndKeptSessions(SavedServer server, IEnumerable<SavedUser> users)
 	{
+		// 1.22: a kept session's token is not sent to an address that may be another device here; it is forgotten on this PC
+		// all the same (the session then ends on the server by its own age)
+		// (the audit of the recheck: judged by the address the tokens go to, the Jellyfin one. SignInChoice judges a Silo
+		// server's Silo address, so beside an https Silo address the tokens went to an http home address unasked)
+		if (server.HoldsSecretAt(server.GetServerUrl()))
+		{
+			logger.LogInformation("[sign-in] kept sessions were not ended on the server: its address is an unencrypted local one, and this is not the network it was saved on");
+			return;
+		}
+
 		var url = server.GetServerUrl();
 		foreach (var user in users.Where(x => x.Token.Length > 0).ToList())
 		{

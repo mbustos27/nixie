@@ -211,6 +211,34 @@ public sealed class SearchFailed1211Tests : IDisposable
 		Assert.Equal("Collections couldn't be searched", sets?.FailedNote);
 	}
 
+	/// <summary>
+	/// R4: a show found only through its episode is fetched by one more read. When that read failed the show was left out with
+	/// no word; the episode still shows, and the note names Shows.
+	/// </summary>
+	[Fact]
+	public async Task AShowReadForItsEpisode_ThatFails_IsNamed_AndTheEpisodeStillShows()
+	{
+		var showId = Guid.NewGuid();
+		var episode = new BaseItemDto { Id = Guid.NewGuid(), Name = "Heat Wave", Type = BaseItemDto_Type.Episode, SeriesId = showId, SeriesName = "Summer" };
+		var client = Jellyfin(BaseItemKind.Trailer, episode);
+		client.Setup(x => x.GetItem(showId)).ThrowsAsync(new HttpRequestException("the read failed"));
+
+		var results = await SearchRunner.Run(client.Object, "heat wave");
+
+		Assert.NotNull(results);
+		Assert.True(results.Count > 0);
+		Assert.Equal([SearchKind.Shows], results.Failed.Select(k => k.Kind));
+		Assert.Equal("Shows couldn't be searched", results.FailedNote);
+
+		// the clients answer null for a read that failed: the same
+		client.Setup(x => x.GetItem(showId)).ReturnsAsync((BaseItemDto?)null);
+		Assert.Equal([SearchKind.Shows], (await SearchRunner.Run(client.Object, "heat wave"))!.Failed.Select(k => k.Kind));
+
+		// read: the show is there, nothing is named
+		client.Setup(x => x.GetItem(showId)).ReturnsAsync(new BaseItemDto { Id = showId, Name = "Summer", Type = BaseItemDto_Type.Series });
+		Assert.Empty((await SearchRunner.Run(client.Object, "heat wave"))!.Failed);
+	}
+
 	[Fact]
 	public void TheNote_NamesTheKindsInTheFixedOrder()
 	{

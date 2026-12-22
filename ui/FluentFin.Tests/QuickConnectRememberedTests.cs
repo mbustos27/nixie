@@ -99,6 +99,7 @@ public sealed class QuickConnectRememberedTests : IDisposable
 				"/Users/Me" when good => (200, $$$"""{"Id":"{{{UserId}}}","Name":"alice","ServerId":"fake-server"}"""),
 				"/Sessions" when good => (200, $$$"""[{"Id":"session-174","UserId":"{{{UserId}}}","DeviceId":"{{{InstallDeviceId.Current}}}"}]"""),
 				"/Users/Me" or "/Sessions" => (_refusal, ""),
+				"/QuickConnect/Initiate" or "/QuickConnect/Connect" => (200, """{"Secret":"code-secret-1","Code":"123456","Authenticated":false}"""),
 				_ => (200, """{"ServerName":"fake","Version":"10.11.0","Id":"fake-server","StartupWizardCompleted":true}"""),
 			};
 			var bytes = Encoding.UTF8.GetBytes(answer);
@@ -155,7 +156,7 @@ public sealed class QuickConnectRememberedTests : IDisposable
 	{
 		var run = Start();
 		run.Settings.ListenToChanges();
-		var server = new SavedServer { DisplayName = "home", PublicUrl = _baseUrl, LocalUrl = _baseUrl, Id = "fake-server" };
+		var server = new SavedServer { DisplayName = "home", PublicUrl = _baseUrl, LocalUrl = _baseUrl, LocalNetworkNames = [TestNetwork.Name], Id = "fake-server" };
 		run.Settings.Servers.Add(server);
 		Assert.True(await run.Auth.Authenticate(server, new QuickConnectResult { Secret = "approved-secret", Authenticated = true }, remember));
 		run.Client.Verify(x => x.Initialize(_baseUrl, It.Is<AuthenticationResult>(a => a.AccessToken == Token)), Times.Once);
@@ -167,6 +168,39 @@ public sealed class QuickConnectRememberedTests : IDisposable
 
 	private static bool WentToTheServerList(Run run) =>
 		run.Setup.Invocations.Any(i => i.Method.Name == "NavigateTo" && Equals(i.Arguments[0], "FluentFin.Core.ViewModels.SelectServerViewModel"));
+
+	/// <summary>
+	/// 1.22 (the review's Minor 1): the sign-in page asks every few seconds whether the code was approved, sending the code's
+	/// secret. With the page left open while the laptop changes network, the asking went on, on the new network. The code is
+	/// over for the page once the network (or the server's address) is no longer the one it was asked on: nothing more is sent.
+	/// </summary>
+	[Fact]
+	public async Task AQuickConnectCode_IsNotAskedAbout_OnAnotherNetworkThanItsOwn()
+	{
+		var run = Start();
+		var server = new SavedServer { DisplayName = "home", PublicUrl = _baseUrl, LocalUrl = _baseUrl, LocalNetworkNames = [TestNetwork.Name], Id = "fake-server" };
+		run.Settings.Servers.Add(server);
+		var code = await run.Auth.GetQuickConnectCode(server);
+		Assert.Equal("code-secret-1", code?.Secret);
+		Assert.NotNull(await run.Auth.CheckQuickConnectStatus(server, code!));
+		Assert.Equal(1, Requests().Count(r => r.Path == "/QuickConnect/Connect"));
+
+		FluentFin.Helpers.SavedServerExtensions.NetworkForTests.Value = new NetworkFacts(true, ["CafeWifi"]);
+		try
+		{
+			await Assert.ThrowsAsync<QuickConnectGoneException>(() => run.Auth.CheckQuickConnectStatus(server, code!));
+			Assert.False(await run.Auth.Authenticate(server, code!, remember: true));
+			Assert.Equal(1, Requests().Count(r => r.Path == "/QuickConnect/Connect"));
+			Assert.DoesNotContain(Requests(), r => r.Path == "/Users/AuthenticateWithQuickConnect");
+		}
+		finally
+		{
+			FluentFin.Helpers.SavedServerExtensions.NetworkForTests.Value = null;
+		}
+
+		// back on its network, the same code goes on
+		Assert.NotNull(await run.Auth.CheckQuickConnectStatus(server, code!));
+	}
 
 	[Fact]
 	public async Task AQuickConnectSignIn_WithRememberMe_IsStillSignedIn_AfterARestart()
@@ -228,7 +262,7 @@ public sealed class QuickConnectRememberedTests : IDisposable
 	{
 		var run = Start();
 		run.Settings.ListenToChanges();
-		var server = new SavedServer { DisplayName = "home", PublicUrl = _baseUrl, LocalUrl = _baseUrl, Id = "fake-server" };
+		var server = new SavedServer { DisplayName = "home", PublicUrl = _baseUrl, LocalUrl = _baseUrl, LocalNetworkNames = [TestNetwork.Name], Id = "fake-server" };
 		run.Settings.Servers.Add(server);
 		Assert.Null(await run.Auth.Authenticate(server, "Alice", "s3cret", remember: true));
 		Assert.True(await run.Auth.Authenticate(server, new QuickConnectResult { Secret = "approved-secret", Authenticated = true }, remember: true));
@@ -365,7 +399,7 @@ public sealed class QuickConnectRememberedTests : IDisposable
 		Assert.Equal("The saved sign-in to home no longer works. Sign in again.", list.ErrorMessage);
 		Assert.True(list.HasError);
 
-		var server = new SavedServer { DisplayName = "home", PublicUrl = _baseUrl, LocalUrl = _baseUrl, Id = "fake-server" };
+		var server = new SavedServer { DisplayName = "home", PublicUrl = _baseUrl, LocalUrl = _baseUrl, LocalNetworkNames = [TestNetwork.Name], Id = "fake-server" };
 		var page = new LoginViewModel(Mock.Of<IJellyfinAuthenticationService>(), Mock.Of<INavigationService>(), Mock.Of<ILocalSettingsService>());
 		await page.OnNavigatedTo(new SetupNotice(TitleBarViewModel.ForgetFailedNotice, server));
 		Assert.Same(server, page.Server);

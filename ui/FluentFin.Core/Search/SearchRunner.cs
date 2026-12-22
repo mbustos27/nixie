@@ -74,6 +74,13 @@ public static class SearchRunner
 				return null;
 			}
 		}));
+		// R4: the show of a matching episode couldn't be read (the clients answer null for a failed read): said, as any unread
+		// kind is. It was left out with no word
+		if (shows.Any(s => s is null))
+		{
+			failed = new HashSet<SearchKind>(failed) { SearchKind.Shows };
+		}
+
 		return Answer(SearchRanking.Build(query, answers.Lists, shows.OfType<BaseItemDto>()), failed);
 	}
 

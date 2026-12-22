@@ -142,7 +142,7 @@ public sealed class StatesTests
 		var vm = await SignInPage();
 
 		Assert.Equal("Sign in to Harness Jellyfin", vm.Heading);
-		Assert.Equal("jf.example:8920", LoginViewModel.ServerNameOf(new SavedServer { LocalUrl = "https://jf.example:8920" }));
+		Assert.Equal("jf.example:8920", LoginViewModel.ServerNameOf(new SavedServer { LocalUrl = "https://jf.example:8920", LocalNetworkNames = [TestNetwork.Name] }));
 		Assert.Equal("", LoginViewModel.ServerNameOf(null));
 	}
 
