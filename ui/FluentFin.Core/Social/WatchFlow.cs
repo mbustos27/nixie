@@ -223,6 +223,7 @@ public sealed class WatchFlow : IDisposable
 				return NotSentText;
 			}
 
+			_ = SayQueuedAsync(to, code, _session.Status);
 			Look(); // an answer can't be here yet; the screens hear that an invite is out
 			return null;
 		}
@@ -233,6 +234,41 @@ public sealed class WatchFlow : IDisposable
 		finally
 		{
 			Volatile.Write(ref _busy, 0);
+		}
+	}
+
+	/// <summary>How long an invite may be on its way to the relay before the line says it hasn't gone.</summary>
+	internal TimeSpan QueuedAfter { get; set; } = TimeSpan.FromSeconds(2);
+
+	/// <summary>Tests: whether something is still queued for the relay (the inbox tries again a minute after a failure, longer than a test waits).</summary>
+	internal Func<bool>? StillQueued { get; set; }
+
+	/// <summary>
+	/// The invite is queued; when the relay can't be reached it stays queued, and the friend has nothing to join. The line says that instead of "Waiting for
+	/// Bob to join", and goes back to it when the invite went.
+	/// </summary>
+	private async Task SayQueuedAsync(InboxAddress to, string code, string waiting)
+	{
+		try
+		{
+			await Task.Delay(QueuedAfter).ConfigureAwait(false);
+			var queued = PartyText.Queued(to.Name);
+			var said = false;
+			while (!_disposed && (StillQueued?.Invoke() ?? _inbox.HasOutgoing) && _session.InviteCode == code && _session.Status == (said ? queued : waiting))
+			{
+				_session.Reword(code, waiting, queued);
+				said = true;
+				await Task.Delay(TimeSpan.FromMilliseconds(250)).ConfigureAwait(false);
+			}
+
+			if (said)
+			{
+				_session.Reword(code, queued, waiting);
+			}
+		}
+		catch (Exception ex) when (ex is not OutOfMemoryException)
+		{
+			// a line, not the party
 		}
 	}
 

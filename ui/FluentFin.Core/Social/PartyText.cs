@@ -13,6 +13,9 @@ public static class PartyText
 
 	public static string Inviting(string who) => $"Inviting {who}…";
 
+	/// <summary>The invite is made and not yet with the relay (it can't be reached just now): nobody has it, so "waiting for them to join" would be untrue.</summary>
+	public static string Queued(string who) => $"The invite goes to {who} once Nixie is connected. Keep Nixie open until then.";
+
 	public static string Waiting(string who) => $"Waiting for {who} to join…";
 
 	public static string Connecting(string who) => $"Connecting to {who}…";

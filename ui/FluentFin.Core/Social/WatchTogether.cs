@@ -636,6 +636,15 @@ public sealed partial class WatchTogetherSession : IDisposable
 		}
 	}
 
+	/// <summary>1.23, host: swaps the line of the invite that waits (queued, then sent). Nothing when that invite is not the one out, or its line moved on.</summary>
+	public void Reword(string inviteCode, string from, string to)
+	{
+		if (Role == WatchRole.Host && InviteCode == inviteCode && Status == from)
+		{
+			Say(to);
+		}
+	}
+
 	private void Say(string text)
 	{
 		Status = text;

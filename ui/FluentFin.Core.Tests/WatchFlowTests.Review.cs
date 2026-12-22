@@ -429,4 +429,32 @@ public sealed partial class WatchFlowTests
 		Assert.EndsWith(WatchFlow.RelaySees, off.RelayFacts);
 		Assert.EndsWith(WatchFlow.RelaySees, on.RelayFacts);
 	}
+
+	// ---- Minor 10: an invite that is only queued
+
+	[Fact]
+	public async Task An_invite_that_cant_reach_the_relay_says_it_waits_to_be_sent_and_then_that_it_went()
+	{
+		var (sam, bob) = await Friends(Make("Sam", NatMode.PortRestricted), Make("Bob", NatMode.PortRestricted));
+		sam.Flow!.QueuedAfter = TimeSpan.FromMilliseconds(100);
+		_relay.Down = true;
+		Assert.Null(await sam.Flow.InviteAsync(sam.Friend));
+		Assert.Equal("Waiting for Bob to join…", sam.Session.Status); // for a moment: most invites go at once
+		await Until(() => sam.Session.Status == "The invite goes to Bob once Nixie is connected. Keep Nixie open until then.");
+		Assert.Null(bob.Flow!.Pending);
+
+		_relay.Down = false;
+		Assert.True(sam.Inbox.SendNote(sam.Friend, WatchNote.About(WatchInvite.CreateRoom("Sam", DateTimeOffset.UtcNow), WatchNote.Off))); // anything sent wakes the queue, as the next check does
+		await Until(() => bob.Flow.Pending is not null);
+		await Until(() => sam.Session.Status == "Waiting for Bob to join…");
+		NoRouterWords(sam);
+
+		// an invite that goes at once never says it
+		sam.Session.Leave(null);
+		await Until(() => bob.Flow.Pending is null);
+		Assert.Null(await sam.Flow.InviteAsync(sam.Friend));
+		await Until(() => bob.Flow.Pending is not null);
+		await Task.Delay(400);
+		Assert.DoesNotContain(sam.Lines.Skip(sam.Lines.ToList().LastIndexOf("You left the watch party.") + 1), l => l.StartsWith("The invite goes", StringComparison.Ordinal));
+	}
 }

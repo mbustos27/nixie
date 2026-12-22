@@ -701,6 +701,9 @@ public sealed class FriendInboxAppTests : IDisposable
 
 		public bool TurnsDown { get; set; }
 
+		/// <summary>1.23: the relay can't be reached (nothing is lost: what is sent stays queued on the PC).</summary>
+		public bool Down { get; set; }
+
 		public int CallsBy(string link) => _keys.Count(k => k == Base64Url.Encode(FriendLink.TryParse(link)!.Inbox!.PublicKey));
 
 		public int Waiting(InboxAddress box) { lock (_lock) { return _packs.Count(p => p.To == box.BoxHash); } }
@@ -751,6 +754,11 @@ public sealed class FriendInboxAppTests : IDisposable
 
 		protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
 		{
+			if (Down)
+			{
+				throw new HttpRequestException("the relay can't be reached");
+			}
+
 			_keys.Enqueue(request.Headers.GetValues("X-Key").Single());
 			var path = request.RequestUri!.AbsolutePath.Split('/'); // "", box, hash, id
 			if (request.Method == HttpMethod.Put && TurnsDown)

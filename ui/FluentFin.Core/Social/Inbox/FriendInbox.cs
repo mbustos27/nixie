@@ -352,6 +352,9 @@ public sealed class FriendInbox : IAsyncDisposable
 	/// <summary>1.23: queues a word about a watch invite. False when the inbox isn't running.</summary>
 	public bool SendNote(InboxAddress to, WatchNote note) => _running?.Live.SendNote(to, note) == true;
 
+	/// <summary>1.23: something queued for a friend is not with the relay yet.</summary>
+	public bool HasOutgoing => _running?.Poller.Outgoing > 0;
+
 	/// <summary>
 	/// 1.23: waits, not longer than <paramref name="within"/>, until what was queued for friends is with the relay. For closing Nixie: the word that an
 	/// invite is off must not be lost with the window. True when nothing is left (or the inbox is off).
