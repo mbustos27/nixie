@@ -574,6 +574,16 @@ public sealed partial class EditorialHomePage : Page
 		}
 	}
 
+	// 1.21 (what's new): the shared row under Editorial's own title, as EditorialShelf has it: the row's own header is hidden
+	private void OtherDevicesRow_Loaded(object sender, RoutedEventArgs e)
+	{
+		if (sender is ShelfRow { Content: Grid { Children.Count: > 1 } root })
+		{
+			root.RowSpacing = 0;
+			root.Children[0].Visibility = Visibility.Collapsed;
+		}
+	}
+
 	// 1.19 (social): the Friends page holds every suggestion, with Dismiss and Undo
 	private void SuggestedSeeAll(object sender, EventArgs e) =>
 		App.GetService<FluentFin.Contracts.Services.INavigationService>().NavigateTo<Core.Social.FriendsViewModel>();

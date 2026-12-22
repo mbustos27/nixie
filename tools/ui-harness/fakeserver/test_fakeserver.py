@@ -1216,6 +1216,53 @@ class RealShapeTests(unittest.TestCase):
         self.assertEqual((300, listed[0]["Name"], listed[-1]["Name"]), (big["count"], big["first"], big["last"]))
 
 
+class WhatsNewTests(unittest.TestCase):
+    """Nixie 1.21 (what's new): the calendar's dates and the other devices' sessions."""
+
+    @classmethod
+    def setUpClass(cls):
+        os.environ["FAKESERVER_WHATSNEW"] = "1"
+        cls.tmp = tempfile.mkdtemp(prefix="ffh-whatsnew-")
+        try:
+            cls.srv = server.Server(os.path.join(cls.tmp, "out"), make_media(os.path.join(cls.tmp, "media")), CREDS)
+        finally:
+            os.environ.pop("FAKESERVER_WHATSNEW")
+        threading.Thread(target=cls.srv.serve, daemon=True).start()
+        cls.token = cls.request("/Users/AuthenticateByName", "POST", {"Username": CREDS["username"], "Pw": CREDS["password"]})[1]["AccessToken"]
+
+    # ServerTests' own, on this class's server
+    tearDownClass = classmethod(ServerTests.tearDownClass.__func__)
+    request = classmethod(ServerTests.request.__func__)
+
+    def _dated(self, first, last):
+        day = lambda n: (datetime.date.today() + datetime.timedelta(days=n)).isoformat()
+        q = "/Items?Recursive=true&IncludeItemTypes=Movie,Episode&MinPremiereDate=%sT00:00:00Z&MaxPremiereDate=%sT23:59:59Z" % (day(first), day(last))
+        return self.request(q, token=self.token)[1]["Items"]
+
+    def test_the_dates_are_filtered_with_both_ends_and_without_the_episodes_that_have_no_file(self):
+        new = self.srv.lib.whats_new
+        names = {i["Name"] for i in self._dated(-14, 60) if i["Type"] == "Movie"}
+        self.assertLessEqual(set(new["films"]), names)
+        self.assertIn(new["films"][1], {i["Name"] for i in self._dated(0, 0)})
+        self.assertNotIn(new["season"], {i.get("SeriesName") for i in self._dated(1, 60)})
+
+    def test_upcoming_has_the_season_with_no_files(self):
+        items = self.request("/Shows/Upcoming?Limit=300", token=self.token)[1]["Items"]
+        season = [i for i in items if i["SeriesName"] == self.srv.lib.whats_new["season"]]
+        self.assertEqual(self.srv.lib.whats_new["season_episodes"], len(season))
+        self.assertEqual({"Virtual"}, {i["LocationType"] for i in season})
+
+    def test_the_other_devices_play_what_the_harness_says(self):
+        self.assertEqual([], self.request("/Sessions", token=self.token)[1])
+        film = self.srv.lib.whats_new["film_ids"][0]
+        self.request("/__harness/sessions", "POST", {"sessions": [{"device": "Living room TV", "id": film, "seconds": 90, "paused": True}]})
+        got = self.request("/Sessions", token=self.token)[1][0]
+        self.assertEqual(("Living room TV", 900000000, True), (got["DeviceName"], got["PlayState"]["PositionTicks"], got["PlayState"]["IsPaused"]))
+        self.assertEqual(404, self.request("/__harness/sessions", "POST", {"sessions": [{"id": "nope"}]})[0])
+        self.request("/__harness/sessions", "POST", {"sessions": []})
+        self.assertEqual([], self.request("/Sessions", token=self.token)[1])
+
+
 class SummariesTests(unittest.TestCase):
     """Nixie 1.9 (stream text): the shows' summaries the categories' word lists match, Taglines only when asked, and the big
     shows library (FAKESERVER_BIG_SHOWS); the rest of the fixture as it was."""

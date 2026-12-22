@@ -409,7 +409,7 @@ function Open-NavMenuItem([string]$Name) {
 }
 function Open-Nav([string]$Name) {
     # 1.6 topbar: the plugins' sections (Journal, Playback reports) are in the Account menu with Settings (the review's T4)
-    if ($Name -in @('Settings', 'Journal', 'Friends', 'Playback reports')) {
+    if ($Name -in @('Settings', 'Journal', 'Friends', 'Calendar', 'Playback reports')) {
         $acct = Wait-Until { Find-Ui -Name 'Account, ' -Type 'Button' -Contains } -Seconds 15 -PollMs 150
         if (-not $acct) { throw "no Account button ($Name is in the Account menu)" }
         [void](Invoke-Element $acct)

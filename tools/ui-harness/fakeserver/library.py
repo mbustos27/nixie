@@ -363,6 +363,33 @@ class Library:
         # with random sources of its own, so the rest of the fixture is unchanged
         if os.environ.get("FAKESERVER_REAL_SHAPE"):
             self._real_shape()
+        # Nixie 1.21 (what's new): FAKESERVER_WHATSNEW=1 dates a few titles around today, for the calendar (_whats_new)
+        self.whats_new = self._whats_new() if os.environ.get("FAKESERVER_WHATSNEW") else None
+
+    # Nixie 1.21 (what's new): titles that came out lately and ones to come, by this PC's own day (the calendar asks by it)
+    def _whats_new(self):
+        today = datetime.datetime.combine(datetime.date.today(), datetime.time())
+        films = [i for i in self.items.values() if i["kind"] == "movie" and not i.get("showcase")]
+        films = films[:3]
+        shows = [i for i in self.items.values() if i["kind"] == "series" and not i.get("showcase")][:2]
+        for film, days in zip(films, (-6, 0, 12)):
+            film["premiere"] = today + datetime.timedelta(days=days)
+        # the first show's last season comes out at once in five days: the server knows its episodes and has no file yet
+        coming = self.episodes_of(shows[0]["Id"])
+        coming = [e for e in coming if e["season"] == coming[-1]["season"]]
+        for e in coming:
+            e.update(premiere=today + datetime.timedelta(days=5), missing=True)
+        # the second one had an episode yesterday
+        aired = self.episodes_of(shows[1]["Id"])[-1]
+        aired["premiere"] = today - datetime.timedelta(days=1)
+        return {"films": [f["Name"] for f in films], "season": shows[0]["Name"], "season_episodes": len(coming), "aired": shows[1]["Name"],
+                "film_ids": [f["Id"] for f in films], "aired_id": aired["Id"]}
+
+    def upcoming(self, limit):
+        """GET /Shows/Upcoming: the episodes from yesterday on, soonest first, those with no file among them."""
+        since = datetime.datetime.combine(datetime.date.today(), datetime.time()) - datetime.timedelta(days=1)
+        found = sorted((i for i in self.items.values() if i["kind"] == "episode" and i["premiere"] >= since), key=lambda i: (i["premiere"], i["parent_index"], i["index"]))
+        return {"Items": [self.dto(i) for i in found[:limit]], "TotalRecordCount": len(found), "StartIndex": 0}
 
     # 1.6 collections: smartdata's helpers
     def _person_named(self, name):
@@ -1208,7 +1235,7 @@ class Library:
                  "video": "Video", "musicvideo": "MusicVideo", "musicalbum": "MusicAlbum", "audio": "Audio"}
         d = {"Name": item["Name"], "ServerId": self.server_id, "Id": iid, "Etag": _tag(iid, "etag")[:16],
              "DateCreated": iso(item["created"]), "CanDelete": False, "CanDownload": kind in ("movie", "episode"),
-             "SortName": self.sort_name(item), "Type": "Playlist" if item.get("playlist") else types[kind], "LocationType": "FileSystem",
+             "SortName": self.sort_name(item), "Type": "Playlist" if item.get("playlist") else types[kind], "LocationType": "Virtual" if item.get("missing") else "FileSystem",
              "IsFolder": kind in ("view", "series", "season", "boxset"), "ImageTags": {}, "BackdropImageTags": [],
              "ImageBlurHashes": {}}
         if item.get("original"):   # 1.5 search: the original title (fields=OriginalTitle)
@@ -1454,6 +1481,11 @@ class Library:
         saved_for_user = self.parse_date(one("mindatelastsavedforuser")) if honour else None
         if saved_for_user is not None:
             pool = [i for i in pool if self.saved_at(i) >= saved_for_user]
+        # Nixie 1.21 (calendar): MinPremiereDate and MaxPremiereDate, both ends kept; an episode with no file isn't listed (as a user who
+        # hasn't "Display missing episodes within seasons" on)
+        first, last = self.parse_date(one("minpremieredate")), self.parse_date(one("maxpremieredate"))
+        if first is not None or last is not None:
+            pool = [i for i in pool if i.get("premiere") and not i.get("missing") and (first is None or i["premiere"] >= first) and (last is None or i["premiere"] <= last)]
         # 1.5 search: matched as 12.4 matches (search.py), not as one plain substring of the name
         raw_term = one("searchterm") or ""
         # 1.5 search: a person's titles (/Items?personIds=)

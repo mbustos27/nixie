@@ -41,6 +41,7 @@ public static class PageRefresh
 		typeof(SearchResultsViewModel),
 		typeof(PersonItemsViewModel), // 1.5 search
 		typeof(DiaryViewModel),
+		typeof(CalendarViewModel), // 1.21
 	];
 
 	public static bool Refreshes(Type? viewModel) => viewModel is not null && Refreshable.Contains(viewModel);

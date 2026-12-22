@@ -2,16 +2,25 @@
 
 ## Unreleased
 
-Merged to `main` since 1.20.0, newest first. The connection check, the Silo profile's settings and the friend inbox are in the
-app now; the rest are engines with no screens yet and a site.
+Merged to `main` since 1.20.0, newest first. The first four entries are new since 1.20.1 and are in the app; the rest are
+engines with no screens yet and a site.
 
-- **Check your connection's speed in Settings (for 1.21; 2026-12-21, 6:09 PM PT).** Settings > Playback > Check speed measures the
+- **Check your connection's speed in Settings (for 1.21; 2026-12-21, 6:44 PM PT).** Settings > Playback > Check speed measures the
   connection to the server for up to 12 seconds and suggests a quality. Nothing changes until you press Use at home or Use
   away. On Silo it reads pictures or seek-bar previews again, because Nixie knows of no speed test there, so a fast connection can read low.
-- **Your Silo profile's settings, in Settings and the players (for 1.21; 2026-12-21, 6:09 PM PT).** Audio language, subtitle language,
+- **Your Silo profile's settings, in Settings and the players (for 1.21; 2026-12-21, 6:44 PM PT).** Audio language, subtitle language,
   subtitles and the next episode countdown each say where their value comes from: this PC, your Silo profile or the default. A
   change stays on this PC until you press Save to Silo profile. Languages set only on this PC now choose the tracks a Silo play
   starts with; before, Silo ignored them.
+- **Shuffle, a release calendar and "On your other devices" (for 1.21; 2026-12-21).** The screens for 1.17's three engines, in
+  all four themes.
+  - **Shuffle** is in a show's and a season's menu and in the toolbar of a film or show library. It plays up to 100 titles
+    you haven't watched. A library of shows reads the episodes of up to 8 shows, never the whole library.
+  - **Calendar** is in the Account menu: the last 14 days and the next 60, a season on one line. A title the library
+    doesn't have yet says so. On Silo it shows films only, from the index on this PC.
+  - **On your other devices** is a row on Home, read every 30 seconds while Home is on screen. **Continue here** starts at the
+    other device's place. Jellyfin only.
+  - **Not in it:** Silo's own calendar, session list, notifications and problem reports to admins.
 - **Friend inbox, in the app (for 1.21; 2026-12-21, 5:36 PM PT).** Suggestions and watch invites reach a friend on their own.
   Off until you turn it on in **Settings → Other devices**, which says what its server sees.
   - **Add by link:** Friends has your link to send. Opening a friend's asks "Add Sam?" and shows their key, because anyone
@@ -46,8 +55,8 @@ app now; the rest are engines with no screens yet and a site.
   can read it, signs it, reads `nixie://friend` and web-page friend links, and checks for new ones every 30 minutes,
   slower after a failure (up to 6 hours). Adds the BouncyCastle.Cryptography 2.6.2 library, because .NET has no Ed25519 or
   X25519 of its own. Still missing: the Settings switch, the "Add Sam?" question, the link handler and the Home row.
-- **Silo extras, three engines (planned for 1.17; 2026-12-21, 1:20 PM PT).** Still missing: every screen, and Silo's own
-  calendar and session reads.
+- **Silo extras, three engines (planned for 1.17; 2026-12-21, 1:20 PM PT).** Their screens are in the first entry
+  above. Still missing: Silo's own calendar and session reads.
   - **Shuffle** plays each title once, unwatched ones only (all of them once every one is watched), and never two episodes
     of a show in a row while another show is left.
   - **Calendar** groups films and episodes by release day; several episodes of a show on one day become one line.

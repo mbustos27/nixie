@@ -1,5 +1,5 @@
-# Builds the WinUI app and runs both UI test suites on a GitHub Windows runner. It opens no window a person sees and uses
-# no server: libmpv comes from the last published release's zip, checked against its .sha256 and BUILD-MANIFEST.txt.
+# Builds the WinUI app, runs both UI test suites, and drives the app off-screen in the four themes, on GitHub Windows runners. It opens
+# no window a person sees and uses no server but the fake one: libmpv comes from the last published release's zip, checked against its .sha256 and BUILD-MANIFEST.txt.
 name: Windows build
 
 on:
@@ -8,6 +8,7 @@ on:
     branches: ["claude/**"]
     paths:
       - ui/**
+      - tools/ui-harness/**
       - .github/workflows/windows.yml
 
 permissions:
@@ -80,3 +81,79 @@ jobs:
         with:
           name: test-results
           path: results
+
+  screens:
+    # the app itself, off-screen against the fake server, in each theme: what tools/ui-harness/offscreen/then-121-whatsnew.ps1 checks and draws.
+    # The pictures are the fake server's made-up library; they go in the log too, small, where artifacts can't be downloaded
+    strategy:
+      fail-fast: false
+      matrix:
+        theme: [DriveIn, Cinematic, Editorial, Classic]
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: libmpv from the last release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $name = "Nixie-$env:LIBMPV_FROM-win-x64.zip"
+          $dir = "$env:RUNNER_TEMP\last"; New-Item -ItemType Directory $dir | Out-Null
+          gh release download "v$env:LIBMPV_FROM" -R $env:GITHUB_REPOSITORY -p $name -p "$name.sha256" -D $dir
+          if ($LASTEXITCODE) { throw 'no release zip' }
+          $want = ((Get-Content "$dir\$name.sha256") -split ' ')[0]
+          if ((Get-FileHash "$dir\$name").Hash -ne $want) { throw 'the release zip does not match its .sha256' }
+          Expand-Archive "$dir\$name" "$dir\x"
+          "LIBMPV_DIR=$dir\x\Nixie-$env:LIBMPV_FROM-win-x64\app\libmpv" >> $env:GITHUB_ENV
+      - name: Build the app
+        shell: pwsh
+        run: dotnet build ui\FluentFin.sln -c Debug -p:Platform=x64 "-p:LibmpvDir=$env:LIBMPV_DIR" -v:minimal -nologo
+      - name: mpv, for the test video
+        shell: pwsh
+        run: winget install --id mpv-player.mpv-CI.MSVC -e --accept-source-agreements --accept-package-agreements --disable-interactivity
+      - name: Drive the app
+        shell: powershell
+        env:
+          NIXIE_LAYOUT: ${{ matrix.theme }}
+          NIXIE_THEME: Dark
+          FAKESERVER_WHATSNEW: "1"
+        run: |
+          $env:TEMP = $env:TMP = (New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\tmp").FullName
+          py -3 -m venv "$env:RUNNER_TEMP\venv"
+          $py = "$env:RUNNER_TEMP\venv\Scripts\python.exe"
+          & $py -m pip install --quiet -e "backend[all]"
+          $exe = (Get-Item ui\FluentFin\bin\x64\Debug\net10.0-windows*\Nixie.exe)[0].FullName
+          .\tools\ui-harness\run-offscreen.ps1 -DataDir "$env:RUNNER_TEMP\data" -Out "$env:RUNNER_TEMP\run" -Python $py -Exe $exe -Script login -Then tools\ui-harness\offscreen\then-121-whatsnew.ps1 -NoA11y
+          exit $LASTEXITCODE
+      - name: Pictures in the log
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          $jpeg = [Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object MimeType -eq 'image/jpeg'
+          $q = New-Object Drawing.Imaging.EncoderParameters 1
+          $q.Param[0] = New-Object Drawing.Imaging.EncoderParameter ([Drawing.Imaging.Encoder]::Quality, 72L)
+          # not the sign-in's own pictures: a Quick Connect code stays out of the log, even a made-up one
+          foreach ($f in Get-ChildItem "$env:RUNNER_TEMP\run\shots\*.png" | Where-Object BaseName -match '^\d+-(drivein|cinematic|editorial|classic)-') {
+            $img = [Drawing.Image]::FromFile($f.FullName)
+            $w = [Math]::Min(1600, $img.Width)
+            $small = New-Object Drawing.Bitmap $img, $w, ([int]($img.Height * $w / $img.Width))
+            $m = New-Object IO.MemoryStream
+            $small.Save($m, $jpeg, $q)
+            $b = [Convert]::ToBase64String($m.ToArray())
+            "SHOT $($f.BaseName)"
+            for ($i = 0; $i -lt $b.Length; $i += 8000) { "B64 " + $b.Substring($i, [Math]::Min(8000, $b.Length - $i)) }
+            "SHOTEND"
+          }
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: screens-${{ matrix.theme }}
+          path: |
+            ${{ runner.temp }}/run/shots/*.png
+            ${{ runner.temp }}/run/uia/*.txt
+            ${{ runner.temp }}/run/*.json
+            ${{ runner.temp }}/run/*.log
