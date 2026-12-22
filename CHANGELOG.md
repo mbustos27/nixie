@@ -37,7 +37,8 @@ prompt, 150% scaling on a real screen.
 
 **Known, not fixed:** a film series can still be missed (4 of 8 were found in our test). Some posters stay blank until your next visit. On a
 wired network Windows calls "Network", Requests asks once each time you start Nixie. If a server sends a video from another address,
-the player's sign-in goes to that address too, as before.
+the player's sign-in goes to that address too, as before. With mpv's own player controls (not the default), the stats page and the
+file name can show your sign-in token on a converted video, as in 1.21.1: don't share a picture of them.
 
 ## 1.21.1 - 2026-12-22
 
