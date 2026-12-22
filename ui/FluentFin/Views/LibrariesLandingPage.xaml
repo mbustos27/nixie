@@ -10,6 +10,7 @@
     x:Class="FluentFin.Views.LibrariesLandingPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:uic="using:FluentFin.UI.Core"
     xmlns:c="using:FluentFin.Converters"
     xmlns:controls="using:FluentFin.Controls"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
@@ -215,6 +216,7 @@
             <TextBlock
                 x:Name="FavouritesNote"
                 AutomationProperties.LiveSetting="Assertive"
+                uic:Live.Says="True"
                 Foreground="{ThemeResource GlassTextSecondaryBrush}"
                 Style="{ThemeResource BodyTextBlockStyle}"
                 TextWrapping="Wrap"

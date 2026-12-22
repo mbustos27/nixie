@@ -3,6 +3,7 @@
     x:Class="FluentFin.Dialogs.Views.WatchTogetherDialog"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:uic="using:FluentFin.UI.Core"
     xmlns:c="using:FluentFin.Converters"
     Title="Watch together (Beta)"
     CloseButtonText="Close"
@@ -13,10 +14,21 @@
         Nixie 1.19 (social, Watch together, Beta): one dialog, three parts. A line says who is in and how far apart the players are.
         Make an invite (host), or paste one (join). Leave ends it. Close only closes this window: the party goes on in the player.
     -->
+    <!--
+        1.22 (accessibility audit, WT-2): it scrolls. The shared dialog style turns the content's own scrolling off, and at 200% on a
+        1080p screen its lower parts (Leave the watch party) were below the window's edge with no way to them but Tab, unseen.
+    -->
+    <ScrollViewer
+        x:Name="Scroller"
+        Margin="0,0,-12,0"
+        Padding="0,0,12,0"
+        HorizontalScrollBarVisibility="Disabled"
+        VerticalScrollBarVisibility="Auto">
     <StackPanel MinWidth="420" Spacing="14">
         <TextBlock
             x:Name="StatusText"
             AutomationProperties.LiveSetting="Polite"
+            uic:Live.Says="True"
             Text="{x:Bind ViewModel.Status, Mode=OneWay}"
             TextWrapping="WrapWholeWords" />
 
@@ -173,6 +185,7 @@
             <TextBlock
                 x:Name="SentText"
                 AutomationProperties.LiveSetting="Polite"
+                uic:Live.Says="True"
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                 Text="{x:Bind ViewModel.Sent, Mode=OneWay}"
                 TextWrapping="WrapWholeWords" />
@@ -182,6 +195,7 @@
         <TextBlock
             x:Name="FromInboxText"
             AutomationProperties.LiveSetting="Polite"
+            uic:Live.Says="True"
             Text="{x:Bind ViewModel.FromInbox, Mode=OneWay}"
             TextWrapping="WrapWholeWords"
             Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.HasFromInbox), Mode=OneWay}" />
@@ -211,6 +225,7 @@
                 <TextBlock
                     x:Name="JoinQuestionText"
                     AutomationProperties.LiveSetting="Assertive"
+                    uic:Live.Says="True"
                     Text="{x:Bind ViewModel.JoinQuestion, Mode=OneWay}"
                     TextWrapping="WrapWholeWords" />
                 <StackPanel Orientation="Horizontal" Spacing="8">
@@ -233,6 +248,7 @@
         <TextBlock
             x:Name="WarningText"
             AutomationProperties.LiveSetting="Polite"
+            uic:Live.Says="True"
             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
             Text="{x:Bind ViewModel.Warning, Mode=OneWay}"
             TextWrapping="WrapWholeWords"
@@ -241,6 +257,7 @@
         <TextBlock
             x:Name="NoticeText"
             AutomationProperties.LiveSetting="Assertive"
+            uic:Live.Says="True"
             Foreground="{ThemeResource SystemFillColorCriticalBrush}"
             Text="{x:Bind ViewModel.Notice, Mode=OneWay}"
             TextWrapping="WrapWholeWords"
@@ -253,4 +270,5 @@
             Content="Leave the watch party"
             Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.IsActive), Mode=OneWay}" />
     </StackPanel>
+    </ScrollViewer>
 </ContentDialog>

@@ -8,6 +8,7 @@
     x:Class="FluentFin.Controls.AppliedFilterRow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:uic="using:FluentFin.UI.Core"
     xmlns:ctk="using:CommunityToolkit.WinUI.Controls"
     xmlns:vm="using:FluentFin.Core.ViewModels"
     x:Name="Root"
@@ -100,6 +101,7 @@
                         <TextBlock
                             x:Name="SaveMessage"
                             AutomationProperties.LiveSetting="Polite"
+                            uic:Live.Says="True"
                             Foreground="{ThemeResource GlassTextSecondaryBrush}"
                             Style="{StaticResource CaptionTextBlockStyle}"
                             Text="These filters, kept on this PC as a collection."
