@@ -564,8 +564,17 @@ native step's). Fewer are corrections, and go. A small read of what was added ca
 **Franchises a server doesn't name (1.22).** A film's franchise is its box set's TMDb id. A server whose box sets are off sends
 none, so Franchises and Next in are made from the titles there (`SmartCollections\TitleSeries.cs`), with no request: numbered
 titles and titles that share the words before a colon, a dash or "and the", each backed by the films' people, studios, genres
-and years. A wrong series is worse than a missed one: a studio alone never makes a pair. Off once 1 % of the films name a TMDb
-collection.
+and years; or that begin with the same two telling words, with one person in every one of them. A wrong series is worse than a
+missed one: a studio alone never makes a pair, and a heading that says who shows its films ("... Live: ") is no series. With box
+sets on, they are asked a hundred films a day, so a series stays until one of its own films has a TMDb collection; it is that one
+from then on, with the films not asked yet, and a pin on it moves along. (On Jellyfin they are off once 1 % of the films name one.)
+
+**What is on Collections stays while it is looked at (1.22).** The award lists this PC keeps are read before the page is first
+made, with no request (`OutsideLists.KeptAsync`, waited for 1 s at most). A page made again in the same visit keeps This week's
+collections in their places; one that is gone gives its place up, and the Spotlight and the trending list still come in.
+
+**A picture that doesn't come (1.22).** It is asked for again after 5 s and after 30 s more, while its card shows; a card with
+none says its title. When a page is left, one line counts its blank cards (`[pictures]`; counts, no titles).
 
 **A pause.** One longer than `BusyWaitMost` (10 s) fails a read at once with no request, as S2's do: a page's cards are the
 index's, and the index's pages wait at their own pace. A shorter one is waited out.

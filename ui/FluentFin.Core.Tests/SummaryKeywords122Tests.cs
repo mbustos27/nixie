@@ -91,6 +91,8 @@ public class SummaryKeywords122Tests(ITestOutputHelper output)
 		("Fantasy,Family", "A dragon of an aunt moves into the spare room."),
 		("Adventure", "The gang's pirate of a captain sells the boat for beer."),
 		("Drama", "He travels back to his village to sell his mother's house."),
+		("Science Fiction", "A pilot travels back to Mars for the crew she left."), // the third review's
+		("Fantasy", "The prince travels back to the castle, 300 miles north."),
 		("War,Drama", "In 1951, two friends desert and walk home across Korea."),
 		("Drama", "A student writes about the Nazis and a letter dated 1943."),
 		("Romance", "A wedding in a castle, a medieval banquet and one missing ring."),
@@ -144,6 +146,7 @@ public class SummaryKeywords122Tests(ITestOutputHelper output)
 		("Action", "A CIA operative is left behind in Lisbon.", "spy"),
 		("Drama", "A CIA agent's wife finds a second passport.", "spy"),
 		("Science Fiction", "An engineer travels back to 1955 to return a watch.", "time travel"),
+		("Fantasy", "A maid travels back to the 14th century and burns the bread.", "time travel"),
 		("War", "In 1943, a village hides two pilots from the Nazis.", "world war ii"),
 	];
 

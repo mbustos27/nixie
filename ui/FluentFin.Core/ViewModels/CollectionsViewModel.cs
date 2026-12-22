@@ -1098,6 +1098,18 @@ public partial class CollectionsViewModel(IJellyfinClient jellyfinClient, Global
 		// 1.8 (BH-180-m1): every pin of a kind Nixie makes that this build didn't (last week's Spotlight, a pick from what the
 		// user watched that moved on), not the presets strip's kinds alone: they went from Saved without a word
 		var titles = await store.PinnedTitlesAsync();
+		// 1.22: a pinned series of titles whose films the server put in a box set since: its pin moves to that
+		var moved = await Task.Run(() => SmartCollectionCatalog.Moved(snapshot, _favorites));
+		foreach (var (was, next) in moved)
+		{
+			await store.MoveFavorite(was, next, made.FirstOrDefault(x => x.Id == next)?.Title ?? titles.GetValueOrDefault(was));
+		}
+
+		if (moved.Count > 0)
+		{
+			_favorites = await store.FavoritesAsync();
+		}
+
 		foreach (var pinned in made.Where(x => _favorites.Contains(x.Id) && titles.GetValueOrDefault(x.Id) != x.Title))
 		{
 			await store.SetFavorite(pinned.Id, true, pinned.Title); // a pin made before this kept no title: named from now on

@@ -25,9 +25,10 @@ public sealed class TitleSeries122Tests(ITestOutputHelper output)
 	[InlineData(1, 1)]
 	[InlineData(2, 2)]
 	[InlineData(3, 1)]
+	[InlineData(4, 4)]
 	public void NoCase_MakesAWrongGroup_AndTheMissedAreCounted(int set, int most)
 	{
-		var cases = (set switch { 1 => [.. TitleSeriesCases122.Misleading, .. TitleSeriesCases122.True], 2 => TitleSeriesCases122.Fresh, _ => TitleSeriesCases122.Fresher }).Select(x => (Case: x, Judged: Judge(TitleSeriesCases122.Library(x), x.Series))).ToList();
+		var cases = (set switch { 1 => [.. TitleSeriesCases122.Misleading, .. TitleSeriesCases122.True], 2 => TitleSeriesCases122.Fresh, 3 => TitleSeriesCases122.Fresher, _ => TitleSeriesCases122.Reviewed }).Select(x => (Case: x, Judged: Judge(TitleSeriesCases122.Library(x), x.Series))).ToList();
 		var wrong = cases.SelectMany(x => x.Judged.Wrong.Select(w => $"{x.Case.About}: {w}")).ToList();
 		var missed = cases.SelectMany(x => x.Judged.Missed.Select(w => $"{x.Case.About}: {w}")).ToList();
 		var text = $"wrong groups {wrong.Count} in {cases.Count} libraries ({cases.Count(x => x.Case.Series.Length == 0)} with no series); series missed {missed.Count} of {cases.Sum(x => x.Case.Series.Length)}"
@@ -41,7 +42,7 @@ public sealed class TitleSeries122Tests(ITestOutputHelper output)
 	[Fact]
 	public void AllTheCasesInOneLibrary_MakeNoWrongGroupEither()
 	{
-		var cases = TitleSeriesCases122.Misleading.Concat(TitleSeriesCases122.True).Concat(TitleSeriesCases122.Fresh).Concat(TitleSeriesCases122.Fresher).ToList();
+		var cases = TitleSeriesCases122.Misleading.Concat(TitleSeriesCases122.True).Concat(TitleSeriesCases122.Fresh).Concat(TitleSeriesCases122.Fresher).Concat(TitleSeriesCases122.Reviewed).ToList();
 		var library = cases.SelectMany(TitleSeriesCases122.Library).DistinctBy(x => (x.Name, x.Year, x.Kind)).ToList();
 
 		// two cases have films of this one: together they are one series
@@ -62,6 +63,76 @@ public sealed class TitleSeries122Tests(ITestOutputHelper output)
 		var films = Of("numbers");
 		films.Add(films[0] with { Id = Guid.NewGuid(), Name = "Another", TmdbCollection = "9" });
 		Assert.Empty(TitleSeries.For(CanonicalTitles.Of(films)).All);
+	}
+
+	/// <summary>
+	/// A Silo's box sets are read a hundred films a day: a series stays until one of its own films has a TMDb collection, and is that
+	/// one from then on, the films not asked yet with it; its pin goes along. Every series went at once at 1 % of the films, their pins with them.
+	/// </summary>
+	[Fact]
+	public async Task OnSilo_ASeriesStays_UntilItsOwnFilmsGetATmdbCollection_AndItsPinGoesAlong()
+	{
+		var films = Of("numbers");
+		films.AddRange(Of("two series of one name"));
+		films.Add(films[0] with { Id = Guid.NewGuid(), Name = "Another film", TmdbCollection = "9" }); // far over 1 %
+		IndexSnapshot Silo(IReadOnlyList<IndexEntry> titles) => Snapshot([.. titles]) with { Silo = SiloIndex.Empty };
+		IReadOnlyList<SmartCollection> Made(IndexSnapshot index) => [.. SmartCollectionCatalog.BuildAll([new FranchiseBuilder()], index, Now, null, null, null, null, publishing: true)];
+
+		var before = Silo(films);
+		var series = Assert.Single(Made(before), x => x.Title == "Toy Story");
+		Assert.Equal(4, series.ItemIds.Count);
+		Assert.Empty(SmartCollectionCatalog.Moved(before, [series.Id])); // nothing has changed for it yet
+		Assert.Equal(series.ItemIds, SmartCollectionCatalog.Find(before, series.Id, Now)?.ItemIds);
+
+		var asked = films.FindIndex(x => x.Name == "Toy Story 2");
+		films[asked] = films[asked] with { TmdbCollection = "10194" };
+		var after = Silo(films);
+		var franchise = Assert.Single(Made(after), x => x.ItemIds.Contains(films[asked].Id));
+		Assert.Equal("franchise:10194", franchise.Id);
+		Assert.Equal("10194", franchise.TmdbCollection); // shown once beside the server's own box set
+		Assert.Equal(series.ItemIds, franchise.ItemIds);
+		Assert.Equal([(series.Id, franchise.Id)], SmartCollectionCatalog.Moved(after, ["keyword:x", series.Id, "franchise:9"]));
+
+		// the pin, moved in one save, and still there after a restart
+		var folder = Path.Combine(Path.GetTempPath(), "nixie-pins122-" + Guid.NewGuid().ToString("N"));
+		var client = new Moq.Mock<Contracts.Services.IJellyfinClient>();
+		client.SetupGet(x => x.BaseUrl).Returns("http://made-up.example");
+		client.SetupGet(x => x.UserId).Returns(Guid.NewGuid());
+		using var home = new Services.HomeCache(Path.Combine(folder, "home"), new System.Reactive.Subjects.Subject<Jellyfin.Sdk.WebSockets.IOutboundWebSocketMessage>(), new CoreListLogger<Services.HomeCache>(), TimeProvider.System);
+		SmartCollectionStore Store() => new(client.Object, home, Path.Combine(folder, "sc"), new CoreListLogger<SmartCollectionStore>());
+		try
+		{
+			var store = Store();
+			await store.SetFavorite(series.Id, true, "Toy Story");
+			await store.MoveFavorite(series.Id, franchise.Id, franchise.Title);
+			await store.MoveFavorite("franchise:title:never pinned", "franchise:1", "Never");
+			Assert.Equal([franchise.Id], await Store().FavoritesAsync());
+			Assert.Equal(franchise.Title, (await Store().PinnedTitlesAsync())[franchise.Id]);
+			Assert.Single(await Store().PinnedTitlesAsync());
+		}
+		finally
+		{
+			TestFolder.Delete(folder);
+		}
+	}
+
+	/// <summary>"The X", "X II" are one; the later films of that name share nobody with them, and stay out.</summary>
+	[Fact]
+	public void AFirstFilmNamedWithThe_AndItsSequelWithout_AreOne()
+	{
+		var films = TitleSeriesCases122.Library(TitleSeriesCases122.Reviewed.Single(x => x.About == "a cabin"));
+		Assert.Equal(["The Evil Dead", "Evil Dead II"], Assert.Single(TitleSeries.For(CanonicalTitles.Of(films)).All).Films.OrderBy(x => x.Year).Select(x => x.Name));
+	}
+
+	[Fact]
+	public void ASeriesWhoseFilmsTmdbPutsInTwo_IsNone()
+	{
+		var films = Of("numbers");
+		films[0] = films[0] with { TmdbCollection = "1" };
+		films[1] = films[1] with { TmdbCollection = "2" };
+		var made = TitleSeries.For(CanonicalTitles.Of(films), silo: true);
+		Assert.Empty(made.All);
+		Assert.All(films.Skip(2), x => Assert.Null(made.KeyOf(x)));
 	}
 
 	[Fact]

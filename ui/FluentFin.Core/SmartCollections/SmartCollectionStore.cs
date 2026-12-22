@@ -517,6 +517,33 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 		}
 	}
 
+	/// <summary>1.22: the pin on <paramref name="was"/> is <paramref name="now"/>'s from now on (one save: never lost, never both); nothing when it isn't pinned.</summary>
+	public async Task MoveFavorite(string was, string now, string? title)
+	{
+		await _lock.WaitAsync().ConfigureAwait(false);
+		try
+		{
+			var state = await Load().ConfigureAwait(false);
+			if (!state.Favorites.Remove(was))
+			{
+				return;
+			}
+
+			state.PinnedTitles.Remove(was);
+			state.Favorites.Add(now);
+			if (title is { Length: > 0 })
+			{
+				state.PinnedTitles[now] = title;
+			}
+
+			await Save(state).ConfigureAwait(false);
+		}
+		finally
+		{
+			_lock.Release();
+		}
+	}
+
 	/// <param name="title">1.8 (BH-180-m1): a Nixie collection's title, kept with its pin (Saved names it once it is no longer made).</param>
 	public async Task SetFavorite(string collectionId, bool favorite, string? title = null)
 	{

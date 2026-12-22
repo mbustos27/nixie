@@ -23,7 +23,7 @@ public sealed class FranchiseBuilder : ISmartCollectionBuilder
 	{
 		// 1.7.3 (P0-2b): the floor counts titles, not files: two files of one film are not a franchise
 		// 1.22: on a server that names no TMDb collection, the series the titles themselves make
-		var series = TitleSeries.For(context.Titles);
+		var series = TitleSeries.For(context.Titles, context.Index.Silo is not null);
 		var groups = context.Titles.Entries
 			.Where(x => x.Kind == IndexKind.Movie && series.KeyOf(x) is not null)
 			.GroupBy(x => series.KeyOf(x)!)
@@ -44,10 +44,10 @@ public sealed class FranchiseBuilder : ISmartCollectionBuilder
 			{
 				var films = Make.ByRelease(g);
 				var name = repeated.Contains(names[g.Key]) ? FranchiseNames.WithYears(names[g.Key], films) : names[g.Key]; // 1.9 (fix 6)
-				if (TitleSeries.Is(g.Key))
+				if (TitleSeries.Is(g.Key) || films.Any(x => string.IsNullOrEmpty(x.TmdbCollection))) // or TMDb lists only some of them so far
 				{
 					return Make.Of(context, $"franchise:{g.Key}", Kind, name, ReasonLine.Of("One series by title", ReasonCount.Of(films)), hasOwnOrder: true, films,
-						why: "Films whose titles run in one series, checked by their studios, people, genres and years, in release order"); // 1.22
+						why: "Films whose titles run in one series, checked by their studios, people, genres and years, in release order") with { TmdbCollection = TitleSeries.Is(g.Key) ? null : g.Key }; // 1.22
 				}
 
 				// 1.8 (P1-4): the reason line says where the films are listed together and counts them

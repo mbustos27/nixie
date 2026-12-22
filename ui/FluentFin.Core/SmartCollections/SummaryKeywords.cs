@@ -344,6 +344,12 @@ internal static class SummaryKeywords
 	// whether the words around it leave it its meaning
 	private static bool Meant(List<Word> words, int at, Phrase phrase)
 	{
+		// "travels back to 1955", "to the 14th century"; "to Mars" is a trip
+		if (phrase.Words is ["travels", "back", "to"] && !words.Skip(at + 3).TakeWhile(x => !x.Sentence).Take(4).Any(x => x.Text is "century" or "centuries" || (x.Text.TrimEnd('s') is { Length: 4 } year && year.All(char.IsAsciiDigit))))
+		{
+			return false;
+		}
+
 		var entry = Said[phrase.Entry];
 		if (phrase.Sign == Sign.With)
 		{

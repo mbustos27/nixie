@@ -27,7 +27,7 @@ public sealed class NextInFranchiseBuilder(Func<BuildContext, IAnchorSource>? so
 		}
 
 		var data = AnchoredSlots.DataOf(context, (source ?? IndexAnchorSource.For)(context));
-		var series = TitleSeries.For(context.Titles); // 1.22: on a server that names no TMDb collection
+		var series = TitleSeries.For(context.Titles, context.Index.Silo is not null); // 1.22: on a server that names no TMDb collection
 		var franchises = context.Titles.Entries
 			.Where(x => x?.Kind == IndexKind.Movie && !string.IsNullOrEmpty(series.KeyOf(x)))
 			.GroupBy(x => series.KeyOf(x)!, StringComparer.Ordinal)

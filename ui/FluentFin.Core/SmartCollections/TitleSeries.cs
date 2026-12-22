@@ -46,7 +46,16 @@ public sealed partial class TitleSeries
 	public IReadOnlyList<Series> All { get; private set; } = [];
 
 	/// <summary>The series of <paramref name="titles"/>, made once for them (the builders share one).</summary>
-	public static TitleSeries For(CanonicalTitles titles) => Made.GetValue(titles, x => new TitleSeries(x.Entries));
+	/// <param name="silo">
+	/// A Silo's titles: it is asked for its films' box sets a hundred a day, so a film without one may be asked yet, and
+	/// <see cref="KnownShare"/> says nothing: every series there went at once when 1 % of the films had one.
+	/// </param>
+	public static TitleSeries For(CanonicalTitles titles, bool silo = false) => Made.GetValue(titles, x => new TitleSeries(x.Entries, silo));
+
+	/// <summary>The franchise a series became (<paramref name="key"/> is the series'): the TMDb collection one of its films got; null: none yet.</summary>
+	public string? BecameOf(string key) => _became.GetValueOrDefault(key);
+
+	private readonly Dictionary<string, string> _became = new(StringComparer.Ordinal);
 
 	/// <summary>The series a film is in; null for none.</summary>
 	public Series? Of(Guid film) => _of.GetValueOrDefault(film);
@@ -56,8 +65,11 @@ public sealed partial class TitleSeries
 
 	private const string KeyPrefix = "title:";
 
-	/// <summary>A film's franchise: its TMDb collection, else its series' key; null for none.</summary>
-	public string? KeyOf(IndexEntry film) => !string.IsNullOrEmpty(film.TmdbCollection) ? film.TmdbCollection : Of(film.Id)?.Key;
+	/// <summary>
+	/// A film's franchise: its TMDb collection; else the one another film of its series has (the rest of them are asked in the days after); else
+	/// its series' key; null for none.
+	/// </summary>
+	public string? KeyOf(IndexEntry film) => !string.IsNullOrEmpty(film.TmdbCollection) ? film.TmdbCollection : Of(film.Id) is { } series ? BecameOf(series.Key) ?? series.Key : null;
 
 	// a film as its title reads: the words before its number and the number, and the words before each colon or dash
 	private sealed record Read(IndexEntry Film, int Year, string Whole)
@@ -87,19 +99,30 @@ public sealed partial class TitleSeries
 	// films listed under one heading that is no franchise: documentary strands ("Untold: …"), concerts
 	private static readonly HashSet<string> Strands = new(StringComparer.OrdinalIgnoreCase) { "Documentary", "Music", "News", "Reality", "Talk" };
 
+	// words of a heading that says who shows its films, not a story they share: plays and operas filmed, a host's evenings
+	private static readonly HashSet<string> Umbrella = new(StringComparer.Ordinal) { "live", "presents", "theatre", "theater", "opera", "ballet", "playhouse", "festival" };
+
+	// words many titles begin with: two films that share them share nothing
+	private static readonly HashSet<string> Plain = new(StringComparer.Ordinal)
+	{
+		"the", "and", "for", "with", "from", "once", "upon", "time", "little", "big", "great", "good", "bad", "last", "first", "new", "old", "black", "white", "red", "blue", "green", "dark", "dead", "night", "day",
+		"love", "man", "men", "woman", "women", "girl", "boy", "house", "home", "life", "death", "american", "before", "after", "how", "what", "who", "when", "where", "why", "not", "you", "your", "his", "her", "our", "their",
+		"one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "this", "that", "all", "saint", "san", "los", "las", "new", "christmas", "holiday", "secret", "young", "north", "south", "east", "west",
+	};
+
 	private readonly HashSet<Guid> _taken = [];
 	private readonly List<(string Stem, string Text, List<Read> Films)> _found = [];
 
-	private TitleSeries(IReadOnlyList<IndexEntry> entries)
+	private TitleSeries(IReadOnlyList<IndexEntry> entries, bool silo)
 	{
 		var films = entries.Where(x => x is { Kind: IndexKind.Movie, Name.Length: > 0 }).ToList();
-		if (films.Count == 0 || films.Count(x => !string.IsNullOrEmpty(x.TmdbCollection)) >= Math.Max(1, KnownShare * films.Count))
+		if (films.Count == 0 || (!silo && films.Count(x => !string.IsNullOrEmpty(x.TmdbCollection)) >= Math.Max(1, KnownShare * films.Count)))
 		{
 			return;
 		}
 
 		// a film with no year can't be placed before or after another
-		var read = films.Where(x => x.Year is > 1880 && string.IsNullOrEmpty(x.TmdbCollection)).Select(ReadOf).ToList();
+		var read = films.Where(x => x.Year is > 1880).Select(ReadOf).ToList();
 		var named = read.ToLookup(x => x.Whole, StringComparer.Ordinal);
 		var shared = read.SelectMany(x => x.Shared.Select(s => (s.Stem, s.Text, Read: x))).ToLookup(x => x.Stem, x => (x.Text, x.Read), StringComparer.Ordinal);
 
@@ -116,6 +139,11 @@ public sealed partial class TitleSeries
 		// the most films first, then the longer words ("Mission: Impossible" before "Mission")
 		foreach (var group in shared.OrderByDescending(x => x.Count()).ThenByDescending(x => x.Key.Length).ThenBy(x => x.Key, StringComparer.Ordinal))
 		{
+			if (group.Key.Split(' ').Any(Umbrella.Contains))
+			{
+				continue; // "National Theatre Live: Hamlet": who shows it, not what it is of
+			}
+
 			ByWords(group.Key, group.First().Text, [.. group.Select(x => x.Read).DistinctBy(x => x.Film.Id)], [.. named[group.Key]]);
 		}
 
@@ -124,15 +152,30 @@ public sealed partial class TitleSeries
 			Number(group);
 		}
 
+		ByStart(read);
+
 		All = [.. _found.GroupBy(x => x.Stem, StringComparer.Ordinal).SelectMany(g => g.Select(x =>
 			new Series($"{KeyPrefix}{x.Stem}" + (g.Count() > 1 ? $"|{x.Films.Min(f => f.Year)}" : ""), x.Text, [.. x.Films.Select(f => f.Film)])))];
 		foreach (var series in All)
 		{
+			var known = series.Films.Select(x => x.TmdbCollection).Where(x => !string.IsNullOrEmpty(x)).Distinct(StringComparer.Ordinal).ToList();
+			if (known.Count > 1)
+			{
+				continue; // TMDb says they are of two
+			}
+
+			if (known.Count == 1)
+			{
+				_became[series.Key] = known[0]!;
+			}
+
 			foreach (var film in series.Films)
 			{
 				_of[film.Id] = series;
 			}
 		}
+
+		All = [.. All.Where(x => x.Films.All(f => string.IsNullOrEmpty(f.TmdbCollection)))];
 	}
 
 	private static Read ReadOf(IndexEntry film)
@@ -208,7 +251,9 @@ public sealed partial class TitleSeries
 			}
 		}
 
-		return key.ToString();
+		// "The Evil Dead", "Evil Dead II"
+		var made = key.ToString();
+		return made.StartsWith("the ", StringComparison.Ordinal) && made.Length > 4 ? made[4..] : made;
 	}
 
 	// ---- numbered ------------------------------------------------------------------------------------------------------------
@@ -314,13 +359,54 @@ public sealed partial class TitleSeries
 		}
 
 		// a pair is the first film and one with a person of it: a studio makes many films of one hero. With no first film, three, two of
-		// them with a person in common; and one word alone is a subject then ("Christmas: …"), not a series
+		// them with a person in common; and one word alone is a subject then ("Christmas: …"), not a series. That person is in half
+		// of the others at least: a heading with one actor in two of its many films is a shelf
 		var led = first is not null && chain[0] == first;
-		if ((chain.Count >= SharedLeast && (led || (stem.Contains(' ') && chain.Exists(a => chain.Exists(b => a != b && Person(a.Film, b.Film))))))
+		if ((chain.Count >= SharedLeast && (led || (stem.Contains(' ') && chain.Exists(a => chain.Count(b => a != b && Person(a.Film, b.Film)) * 2 >= chain.Count))))
 			|| (chain.Count == 2 && led && Person(chain[0].Film, chain[1].Film)))
 		{
 			Take(stem, first is not null && chain.Contains(first) ? first.Film.Name.Trim() : text, chain);
 		}
+	}
+
+	// ---- the same first words ------------------------------------------------------------------------------------------------
+
+	// "Bill & Ted's Bogus Journey", "Bill & Ted Face the Music": two telling words the titles begin with, and a person in every one of them.
+	// Every film here that begins so must fit, or the words tell nothing; and they aren't the name of one of the films' makers ("Tyler Perry's …")
+	private void ByStart(List<Read> read)
+	{
+		foreach (var group in read.Select(x => (Read: x, Start: StartOf(x.Film.Name))).Where(x => x.Start is not null).GroupBy(x => x.Start!, x => x.Read, StringComparer.Ordinal))
+		{
+			var films = group.OrderBy(x => x.Year).ThenBy(x => x.Film.Id).ToList();
+			if (films.Count < 2 || films.Exists(x => _taken.Contains(x.Film.Id) || Strand(x.Film)) || films.Select(x => x.Whole).Distinct(StringComparer.Ordinal).Count() < films.Count
+				|| films.Exists(x => x.Film.People.Any(p => p?.Name is { } name && StartOf(name) == group.Key)))
+			{
+				continue;
+			}
+
+			var led = films[0].Film.People.Any(p => p?.Name is { Length: > 0 } name && films.TrueForAll(x => x.Film.People.Any(y => string.Equals(y?.Name, name, StringComparison.OrdinalIgnoreCase))));
+			if (led && films.Skip(1).Zip(films, (x, before) => x.Year - before.Year <= YearsApartOnBoth && Genres(x.Film, before.Film)).All(x => x))
+			{
+				Take(group.Key, NameOf(films[0].Film.Name, group.Key), films);
+			}
+		}
+	}
+
+	// a title's first two words when both tell something ("bill and ted" is two); null when they don't
+	private static string? StartOf(string name)
+	{
+		var words = Key(name.Replace("'s ", " ", StringComparison.Ordinal).Replace("’s ", " ", StringComparison.Ordinal)).Split(' ');
+		var second = words.Length > 2 && words[1] == "and" ? 2 : 1;
+		return words.Length > second && Tells(words[0]) && Tells(words[second]) ? string.Join(' ', words.Take(second + 1)) : null;
+	}
+
+	private static bool Tells(string word) => word.Length >= 3 && !Plain.Contains(word) && word.All(char.IsLetter);
+
+	// the first words as the title writes them, without the possessive
+	private static string NameOf(string title, string start)
+	{
+		var name = string.Join(' ', title.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(start.Split(' ').Length)).TrimEnd(':', ',');
+		return name.EndsWith("'s", StringComparison.Ordinal) || name.EndsWith("’s", StringComparison.Ordinal) ? name[..^2] : name;
 	}
 
 	// a strand of documentaries or concerts, or a comedian's specials ("Name: A", "Name: B": comedy and nothing else)

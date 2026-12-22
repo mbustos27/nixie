@@ -173,6 +173,38 @@ internal static class TitleSeriesCases122
 		new("a car's two", "Cars / 2006 / Animation,Family / Pixar / John Lasseter; Cars 2 / 2011 / Animation,Family / Pixar / John Lasseter; Cars 3 / 2017 / Animation,Family / Pixar / Brian Fee", "Cars|Cars 2|Cars 3"),
 	];
 
+	/// <summary>The independent review's: its ten traps, and the series its own list missed.</summary>
+	public static readonly Case[] Reviewed =
+	[
+		new("The Thing", "The Thing / 1982 / Horror,Science Fiction / Universal / Kurt Russell; The Thing / 2011 / Horror,Science Fiction / Universal / Joel Edgerton"),
+		new("Ocean's Eleven", "Ocean's Eleven / 1960 / Crime,Comedy / Warner Bros. / Frank Sinatra; Ocean's Eleven / 2001 / Crime,Thriller / Warner Bros. / George Clooney,Steven Soderbergh; Ocean's Twelve / 2004 / Crime,Thriller / Warner Bros. / George Clooney,Steven Soderbergh; Ocean's Thirteen / 2007 / Crime,Thriller / Warner Bros. / George Clooney,Steven Soderbergh"),
+		new("The Italian Job", "The Italian Job / 1969 / Crime,Action / Paramount / Michael Caine; The Italian Job / 2003 / Crime,Action / Paramount / Mark Wahlberg"),
+		new("rooms", "Room / 2015 / Drama,Thriller / Element / Brie Larson; The Room / 2003 / Drama,Romance / Wiseau / Tommy Wiseau; Panic Room / 2002 / Thriller,Crime / Columbia / Jodie Foster; Room 237 / 2012 / Documentary / Highland Park / Rodney Ascher"),
+		new("28 days", "28 Days / 2000 / Drama,Comedy / Columbia / Sandra Bullock; 28 Days Later / 2002 / Horror,Thriller / DNA / Cillian Murphy; 28 Weeks Later / 2007 / Horror,Thriller / Fox Atomic / Robert Carlyle"),
+		new("a Friday", "Friday the 13th / 1980 / Horror / Paramount / Betsy Palmer; Friday the 13th Part 2 / 1981 / Horror / Paramount / Betsy Palmer; Friday the 13th / 2009 / Horror / Platinum Dunes / Jared Padalecki", "Friday the 13th 1980|Friday the 13th Part 2"),
+		new("houses", "House / 1977 / Horror,Comedy / Toho / Nobuhiko Obayashi; House / 1985 / Horror,Comedy / New World / William Katt; House II: The Second Story / 1987 / Horror,Comedy / New World / Arye Gross", "House 1985|House II: The Second Story"),
+		new("piranhas", "Piranha / 1978 / Horror / New World / Joe Dante; Piranha II: The Spawning / 1981 / Horror / Brouwersgracht / James Cameron; Piranha 3D / 2010 / Horror,Comedy / Dimension / Alexandre Aja"),
+		new("princes and paupers", "The Prince and the Pauper / 1937 / Adventure,Drama / Warner Bros. / Errol Flynn; The Prince and the Pauper / 1977 / Adventure / International / Oliver Reed; The Prince and the Pauper / 1990 / Animation,Family / Walt Disney / George Scribner; The Prince and the Pauper / 2000 / Adventure,Family / Hallmark / Aidan Quinn"),
+		new("plays in a cinema", "National Theatre Live: Frankenstein / 2011 / Drama / National Theatre / Benedict Cumberbatch,Danny Boyle; National Theatre Live: Hamlet / 2015 / Drama / National Theatre / Benedict Cumberbatch,Lyndsey Turner; National Theatre Live: King Lear / 2014 / Drama / National Theatre / Simon Russell Beale; National Theatre Live: Fleabag / 2019 / Comedy,Drama / National Theatre / Phoebe Waller-Bridge"),
+		new("plays in a cinema, one actor's", "National Theatre Live: Frankenstein / 2011 / Drama / National Theatre / Benedict Cumberbatch; National Theatre Live: Hamlet / 2015 / Drama / National Theatre / Benedict Cumberbatch; National Theatre Live: King Lear / 2014 / Drama / National Theatre / Simon Russell Beale"),
+		// the owner of a name, and words anyone may begin with
+		new("a director's name", "Tyler Perry's Madea Goes to Jail / 2009 / Comedy,Drama / Lionsgate / Tyler Perry; Tyler Perry's Daddy's Little Girls / 2007 / Comedy,Drama / Lionsgate / Tyler Perry; Tyler Perry's Good Deeds / 2012 / Comedy,Drama / Lionsgate / Tyler Perry"),
+		new("a director's favorite opening", "Once Upon a Time in the West / 1968 / Western / Rafran / Sergio Leone; Once Upon a Time in America / 1984 / Western,Crime / Rafran / Sergio Leone"),
+		new("an actor's two dirty films", "Dirty Harry / 1971 / Action,Crime / Warner Bros. / Clint Eastwood; Dirty Dancing / 1987 / Romance,Drama / Vestron / Patrick Swayze; Little Big Man / 1970 / Western / Cinema Center / Dustin Hoffman; Little Big League / 1994 / Comedy,Family / Castle Rock / Luke Edwards"),
+		new("one lead, two great films", "Great White Hope / 1970 / Drama / Fox / James Earl Jones; Great White Hype / 1996 / Comedy,Drama / Fox / James Earl Jones; Great White Shark / 2000 / Drama / Other / A Diver"),
+		new("an author's name", "Stephen King's Thinner / 1996 / Horror / Paramount / Stephen King; Stephen King's Silver Bullet / 1985 / Horror / De Laurentiis / Stephen King; Stephen King's Cat's Eye / 1985 / Horror / De Laurentiis / Stephen King"),
+		new("a magazine's name", "National Lampoon's Animal House / 1978 / Comedy,Romance / Universal / John Belushi; National Lampoon's Vacation / 1983 / Comedy,Adventure / Warner Bros. / Chevy Chase; National Lampoon's Van Wilder / 2002 / Comedy,Romance / Artisan / Ryan Reynolds"),
+		// series
+		new("two dudes", "Bill & Ted's Excellent Adventure / 1989 / Comedy,Science Fiction / Nelson / Keanu Reeves,Alex Winter; Bill & Ted's Bogus Journey / 1991 / Comedy,Science Fiction / Orion / Keanu Reeves,Alex Winter; Bill & Ted Face the Music / 2020 / Comedy,Science Fiction / Hammerstone / Keanu Reeves,Alex Winter",
+			"Bill & Ted's Excellent Adventure|Bill & Ted's Bogus Journey|Bill & Ted Face the Music"),
+		new("a cabin", "The Evil Dead / 1981 / Horror / Renaissance / Bruce Campbell,Sam Raimi; Evil Dead II / 1987 / Horror,Comedy / De Laurentiis / Bruce Campbell,Sam Raimi; Evil Dead / 2013 / Horror / Ghost House / Jane Levy; Evil Dead Rise / 2023 / Horror / New Line / Lily Sullivan", "The Evil Dead|Evil Dead II|Evil Dead|Evil Dead Rise"),
+		new("a diary", "Bridget Jones's Diary / 2001 / Comedy,Romance / Working Title / Renee Zellweger; Bridget Jones: The Edge of Reason / 2004 / Comedy,Romance / Working Title / Renee Zellweger; Bridget Jones's Baby / 2016 / Comedy,Romance / Working Title / Renee Zellweger",
+			"Bridget Jones's Diary|Bridget Jones: The Edge of Reason|Bridget Jones's Baby"),
+		new("a cube", "Cube / 1997 / Horror,Science Fiction / Cube Libre / Vincenzo Natali; Cube Zero / 2004 / Horror,Science Fiction / Lionsgate / Ernie Barbarash", "Cube|Cube Zero"),
+		new("a trilogy of hours", "Before Sunrise / 1995 / Romance,Drama / Castle Rock / Ethan Hawke,Richard Linklater; Before Sunset / 2004 / Romance,Drama / Castle Rock / Ethan Hawke,Richard Linklater; Before Midnight / 2013 / Romance,Drama / Castle Rock / Ethan Hawke,Richard Linklater", "Before Sunrise|Before Sunset|Before Midnight"),
+		new("a board game", "Jumanji / 1995 / Adventure,Family / TriStar / Robin Williams; Jumanji: Welcome to the Jungle / 2017 / Adventure,Comedy / Columbia / Dwayne Johnson; Jumanji: The Next Level / 2019 / Adventure,Comedy / Columbia / Dwayne Johnson", "Jumanji|Jumanji: Welcome to the Jungle|Jumanji: The Next Level"),
+	];
+
 	/// <summary>A case's titles, with ids of their own.</summary>
 	public static List<IndexEntry> Library(Case x) => [.. x.Films.Split(';').Select(line =>
 	{
