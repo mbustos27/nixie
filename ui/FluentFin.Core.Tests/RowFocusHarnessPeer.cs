@@ -53,7 +53,8 @@ public sealed class RowFocusHarnessPeer
 					await robin.Inbox.AcceptAsync(asking);
 				}
 
-				if (!suggested && robin.Inbox.Recipients().FirstOrDefault() is { } app)
+				// Robin waits until the script has seen "Added Robin" (added-seen.txt): the first suggestion's own line was said over it within the moment
+				if (!suggested && File.Exists(Path.Combine(folder, "added-seen.txt")) && robin.Inbox.Recipients().FirstOrDefault() is { } app)
 				{
 					// each with an id of its own: titles without ids count as the same titles, and the second and third were dropped as repeats
 					foreach (var (title, id, note) in new[] { ("Electric Ravenmoor", "15429541", "First."), ("Island of Ashford", "3551737", "Second."), ("The Silent Harbor", "949", "Third.") })
@@ -134,7 +135,16 @@ public sealed class RowFocusHarnessPeer
 		var social = new SocialStore(Path.Combine(own, "social.json"), b => b, b => b);
 		social.Identity(name).Dispose();
 		var inbox = new FriendInbox(settings, social, new FileInboxStore(Path.Combine(own, FileInboxStore.FileName), b => b, b => b), FriendInbox.ClaimFile(own));
-		var status = new FriendPresence(inbox, new FileStatusStore(Path.Combine(own, FileStatusStore.FileName)), settings) { Every = TimeSpan.FromSeconds(4), Gather = TimeSpan.FromMilliseconds(200), AwayIn = TimeSpan.FromSeconds(2) }; // five of them from one address: the relay takes 300 requests a minute from it
+		// five of them from one address: the relay takes 300 requests a minute from it. The app under test turns friend status on minutes into
+		// its script, and until then turns their writes away: they try again every 8 seconds for the whole run, not after 20 seconds, 2 minutes
+		// and then every 10
+		var status = new FriendPresence(inbox, new FileStatusStore(Path.Combine(own, FileStatusStore.FileName)), settings)
+		{
+			Every = TimeSpan.FromSeconds(4),
+			Gather = TimeSpan.FromMilliseconds(200),
+			AwayIn = TimeSpan.FromSeconds(2),
+			RetrySooner = [.. Enumerable.Repeat(TimeSpan.FromSeconds(8), 300)],
+		};
 		status.Start();
 		await inbox.SetEnabledAsync(true);
 		Assert.NotNull(inbox.Book);

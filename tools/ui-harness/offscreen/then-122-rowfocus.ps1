@@ -72,13 +72,26 @@ Start-Sleep -Milliseconds 400
 Shot 'friends-added-by-link'
 # "Added Robin. Once they add you too..." or, when Robin's yes came back first, "You and Robin are friends now."
 $rfSaid = Wait-Until { if ((Rf-Has 'Added Robin' 0.2) -or (Rf-Has 'You and Robin are friends now' 0.2)) { $true } } -Seconds 15 -PollMs 100
+# Robin suggests nothing until this is written, so no suggestion's own line is said over that one: it has to be seen
+[IO.File]::WriteAllText((Rf-File 'added-seen.txt'), "$([bool]$rfSaid)")
 
 Open-Nav 'Friends'
-# said so (unless Robin's first suggestion was said over it within the moment), and there as a card
-Check "rowfocus122 [$rfTag]: Robin is added (the inbox is on)" ($rfSaid -or (Rf-Has 'More for Robin' 15)) "said: $([bool]$rfSaid)"
-# the link is in the Add a friend panel: opened and closed by keyboard, which leaves the keyboard on the button
+Check "rowfocus122 [$rfTag]: it says Robin is added (the inbox is on)" ([bool]$rfSaid) ''
+Check "rowfocus122 [$rfTag]: and Robin is there as a card" (Rf-Has 'More for Robin' 15) ''
+# the link is in the Add a friend panel: opened and closed by keyboard, which leaves the keyboard on the button.
+# Opened with a held Enter (the press, four of the keyboard's repeats, the key up): the panel puts the keyboard on Copy, and the repeats
+# must not press it (Copy says "Your link is copied"). The clipboard itself is not read or written here: it is the one of the person
+# at this PC, whose desktop shares it with the hidden one.
 [void](Rf-Focus $rfFirst); Key 0x0D
+$rfScan = [OffscreenUi]::ScanCode(0x0D)
+foreach ($rfI in 1..4) {
+    Start-Sleep -Milliseconds 120
+    [void][OffscreenUi]::PostMessage($script:lastKeyWindow, 0x0100, [IntPtr]0x0D, [IntPtr][long](1 -bor ($rfScan -shl 16) -bor (1 -shl 30)))
+}
+[void][OffscreenUi]::PostMessage($script:lastKeyWindow, 0x0101, [IntPtr]0x0D, [IntPtr][long](1 -bor ($rfScan -shl 16) -bor (1 -shl 30) -bor 0x80000000))
 [void](Wait-Ui -Name 'Your friend link' -Type 'Edit' -OffscreenToo -Seconds 15)
+Start-Sleep -Milliseconds 600
+Check "rowfocus122 [$rfTag]: a held Enter on Add a friend opens the panel and presses nothing in it: nothing says the link was copied, and the panel is still open" (-not (Rf-Has 'Your link is copied' 0.3) -and -not (Rf-Has 'clipboard' 0.3) -and [bool](Find-Ui -Name 'Your friend link' -Type 'Edit' -OffscreenToo)) ''
 $rfMine = Wait-Until { $b = Find-Ui -Name 'Your friend link' -Type 'Edit' -OffscreenToo; if ($b) { $v = $b.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value; if ($v) { $v } } } -Seconds 10 -PollMs 200
 [IO.File]::WriteAllText((Rf-File 'app-link.txt'), "$rfMine")
 $rfF = Focused-Element
@@ -153,6 +166,22 @@ function Rf-Share([string]$Friend, [string]$Choice) {
     [void](Wait-Until { -not (Find-Ui -Name "Share with $Friend") } -Seconds 8 -PollMs 150)
     $true
 }
+# Friend status is off until the person turns it on (More options): until then the page says so, no card says where a friend is though
+# Robin's Nixie shares it, and no friend has a Share with menu
+Check "rowfocus122 [$rfTag]: status: off until turned on: the page says so and where the switch is" ((Rf-Has 'Friend status is off' 5) -and (Rf-Has 'Its switch is under More options')) ''
+Check "rowfocus122 [$rfTag]: status: off: no card says where a friend is" (-not (Rf-Has 'Robin, Watching') -and -not (Rf-Has ', Online') -and -not (Rf-Has ', Away')) ''
+Shot 'friends-status-off'
+$rfMore = Find-Ui -Name 'More options' -OffscreenToo
+if ($rfMore) { try { $rfMore.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand() } catch { try { $rfMore.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() } catch { } } }
+$rfSwitch = Wait-Ui -Name 'Friend status' -Id 'StatusSwitch' -OffscreenToo -Seconds 8
+$rfWasOff = $rfSwitch -and $rfSwitch.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq 'Off'
+Check "rowfocus122 [$rfTag]: status: its switch is under More options, off, beside what turning it on sends" ($rfWasOff -and (Rf-Has 'Off until you turn it on' 3) -and (Rf-Has 'leave a sealed status for you')) ''
+Start-Sleep -Milliseconds 400
+Shot 'friends-status-switch'
+if ($rfSwitch) { $rfSwitch.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle() }
+Check "rowfocus122 [$rfTag]: status: turned on: the page no longer says it is off" ([bool](Wait-Until { if (-not (Rf-Has 'Friend status is off' 0.2)) { $true } } -Seconds 10 -PollMs 200)) ''
+if ($rfMore) { try { $rfMore.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Collapse() } catch { } }
+Start-Sleep -Milliseconds 500
 Check "rowfocus122 [$rfTag]: status: Robin's card says what Robin is watching" ([bool](Wait-Ui -Name 'Robin, Watching Electric Ravenmoor' -Contains -OffscreenToo -Seconds 90)) ''
 Check "rowfocus122 [$rfTag]: status: a friend who shares it is Online" ([bool](Wait-Ui -Name ', Online' -Contains -OffscreenToo -Seconds 60)) ''
 if ($rfWho -and $rfWho[0] -ne 'Ben') {
@@ -220,7 +249,7 @@ if ($rfFriends -and $rfFriends.Count -eq 4) {
         Start-Sleep -Milliseconds 1500
         $rfLeft = @(Rf-Rows 'More for ')
         Check "rowfocus122 [$rfTag]: a held Enter on a friend's menu button removes nobody" ($rfLeft.Count -eq 2) "left: $($rfLeft -join ' | ')"
-        Check "rowfocus122 [$rfTag]: and changes nobody's sharing" (-not (Rf-Has 'can see' 0.3) -and -not (Rf-Has 'sees nothing' 0.3)) ''
+        Check "rowfocus122 [$rfTag]: and changes nobody's sharing" (-not (Rf-Has 'is set to' 0.3) -and -not (Rf-Has 'sees nothing' 0.3)) ''
         Key 0x1B; Start-Sleep -Milliseconds 400
         if (Find-Ui -Name "Remove $($rfName[1])" -Type 'MenuItem') { Key 0x1B; Start-Sleep -Milliseconds 400 }   # a submenu was open: once more for the menu
         $rfGot = Rf-Lands $rfFriends[1]
