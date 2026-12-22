@@ -466,10 +466,11 @@ internal sealed class SiloCatalogRead(Func<string, CancellationToken, Task<JsonD
 			_ => null,
 		};
 		var keywords = Strings(item, "keywords");
+		var matchable = keywords.Length > 0 ? SmartCollections.Keywords.Kept(keywords) : SummaryKeywords.Of(Text(item, "overview")); // 1.22: a card with none: what its summary says
 		var facts = new SiloFacts
 		{
 			ContentId = contentId,
-			Keywords = Intern(SmartCollections.Keywords.Kept(keywords)) is { Length: > 0 } kept ? kept : null,
+			Keywords = Intern(matchable) is { Length: > 0 } kept ? kept : null,
 			KeywordCount = keywords.Length,
 			Networks = Strings(item, "networks") is { Length: > 0 } networks ? networks : null,
 			Critic = Score(item, "rating_rt_critic"),

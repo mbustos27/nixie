@@ -553,6 +553,10 @@ by `SiloIndexReads.BeginFacts`. So 1.10's second, native whole read (`SiloCatalo
 added are never made. `LibraryIndex.NativeDue` asks only Silo's recommendations, and box sets are asked behind each whole
 titles read. A read of what was added lays its titles' facts over the index's.
 
+**Keywords a list doesn't send (1.22).** Some servers send no keywords in their lists. A card with none gets the matchable
+keywords its own summary says (`SmartCollections\SummaryKeywords.cs`: vetted words, whole words only), with no request. The
+server's own keywords win, and those the index already had are kept when a later read brings none (`KeepKnown`).
+
 **A pause.** One longer than `BusyWaitMost` (10 s) fails a read at once with no request, as S2's do: a page's cards are the
 index's, and the index's pages wait at their own pace. A shorter one is waited out.
 

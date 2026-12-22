@@ -1540,7 +1540,7 @@ public sealed partial class LibraryIndex : IDisposable
 					merged = WithLentPeople(merged with { Key = key }, LatestOf(key, previous)); // 1.8: the new titles' people asked after them
 					// 1.10 (silo, B1): the titles read again keep Silo's native facts. 1.11 (silo, S3): on a native sign-in, with the facts of
 					// the titles this read brought
-					merged = SiloOverlay.Apply(addedFacts is null ? merged : merged with { Silo = addedFacts.Added(merged.Silo, merged.TitlesAt), PeopleByAnchors = true });
+					merged = SiloOverlay.Apply(addedFacts is null ? merged : merged with { Silo = SummaryKeywords.KeepKnown(addedFacts.Added(merged.Silo, merged.TitlesAt), merged.Silo), PeopleByAnchors = true });
 					LastReadTook = watch.Elapsed;
 					_logger.LogInformation("Library index: a library change read as the titles saved since the last read: {Titles} titles, {Seconds:0.0} s",
 						merged.Entries.Count, watch.Elapsed.TotalSeconds);
@@ -1624,7 +1624,7 @@ public sealed partial class LibraryIndex : IDisposable
 
 			titles = WithLentPeople(titles, LatestOf(key, previous)); // 1.8 (P1-2): shown with the people it had; the rest asked after
 			// 1.10 (silo, B1): and with Silo's native facts it had. 1.11 (silo, S3): on a native sign-in, the facts its own pages brought
-			titles = SiloOverlay.Apply(titles with { Silo = facts is null ? LatestOf(key, previous)?.Silo : facts.Whole(LatestOf(key, previous)?.Silo, titles.TitlesAt) });
+			titles = SiloOverlay.Apply(titles with { Silo = facts is null ? LatestOf(key, previous)?.Silo : SummaryKeywords.KeepKnown(facts.Whole(LatestOf(key, previous)?.Silo, titles.TitlesAt), LatestOf(key, previous)?.Silo) }); // 1.22: keywords it had stay
 			if (previous is not null)
 			{
 				if (read.PlaysFailed)

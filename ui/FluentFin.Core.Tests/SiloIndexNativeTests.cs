@@ -152,6 +152,33 @@ public sealed class SiloIndexNativeTests : IDisposable
 		Assert.Equal(2, fake.Asked.Count(x => x.Contains("limit=200", StringComparison.Ordinal) && x.StartsWith("/api/v2/catalog?library_id=", StringComparison.Ordinal)) - pagesBefore);
 	}
 
+	// 1.22 (collections): 98,144 titles lost their keywords in one whole read on 10 December 2026, when the server stopped sending them
+	[Theory]
+	[InlineData(true)] // the day's whole read
+	[InlineData(false)] // a read of what was added
+	public async Task AServerThatStopsSendingKeywords_TakesNoneAway(bool whole)
+	{
+		var fake = new FakeSilo().WithFilms(20);
+		var silo = await SiloIndexReadsTests.Client(fake);
+		var client = Signed(silo);
+		client.Setup(x => x.GetUserViewsOrNull()).ReturnsAsync([SiloIndexReadsTests.MoviesLibrary]);
+		using var index = Index(client, silo, wholeAgain: whole);
+		var added = fake.AddFilm(DateTimeOffset.UtcNow);
+		var first = await index.GetAsync();
+		await index.Settled;
+		Assert.Contains("heist", first!.Entries.Single(x => x.Id == SiloIndexReadsTests.Film(added)).Tags);
+
+		fake.DropKeywords();
+		var next = fake.AddFilm(DateTimeOffset.UtcNow);
+		var again = await index.RefreshAsync();
+
+		Assert.Equal(22, again!.Entries.Count);
+		Assert.Equal(whole, again.Silo!.WholeAt > first.Silo!.WholeAt);
+		Assert.Contains("heist", again.Entries.Single(x => x.Id == SiloIndexReadsTests.Film(added)).Tags); // read again without them
+		Assert.Contains("heist", again.Entries.Single(x => x.Id == SiloIndexReadsTests.Film(next)).Tags);
+		Assert.Equal(["heist"], again.Silo.Facts[SiloIndexReadsTests.Film(added)].Keywords!);
+	}
+
 	[Fact]
 	public async Task ThePeople_AreAskedById_PlayedThenFavouritesThenNewest_ThePeopleSlotsWaitOnlyForThose_AndTheRestStaysToAsk()
 	{
