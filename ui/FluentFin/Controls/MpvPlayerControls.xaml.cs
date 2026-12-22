@@ -1983,11 +1983,20 @@ public sealed partial class MpvPlayerControls : UserControl
 		}
 	}
 
-	/// <summary>Nixie 1.21: the menu closes and the Subtitle tools open over the video.</summary>
+	/// <summary>
+	/// Nixie 1.21: the menu closes, and then the Subtitle tools open over the video: not before, as a closing menu gives the keyboard back to
+	/// its button and would take it from the panel.
+	/// </summary>
 	private void OnSubtitleToolsClick(object sender, RoutedEventArgs e)
 	{
+		TracksMenu.Closed += Open;
 		TracksMenu.Hide();
-		Controls?.SetSubtitleToolsOpen(true);
+
+		void Open(object? menu, object args)
+		{
+			TracksMenu.Closed -= Open;
+			Controls?.SetSubtitleToolsOpen(true);
+		}
 	}
 
 	/// <summary>A delay button: the new delay, said (the flyout keeps the focus on the button).</summary>

@@ -25,6 +25,22 @@ public sealed partial class SubtitleToolsPanel : UserControl
 		InitializeComponent();
 		MpvPlayerKeys.SetOwnsArrows(this, true);
 		Visibility = Visibility.Collapsed;
+		LosingFocus += OnLosingFocus;
+	}
+
+	private long _tookKeyboardAt = -1000;
+
+	/// <summary>
+	/// The menu that opened the panel can hand the keyboard back to its button after the panel took it (seen on a slow PC): no input asked
+	/// for that, so it stays here. The user's own keys and clicks come with their device, and a close (<see cref="Controls"/>) is let go.
+	/// </summary>
+	private void OnLosingFocus(UIElement sender, LosingFocusEventArgs e)
+	{
+		if (Environment.TickCount64 - _tookKeyboardAt is >= 0 and < 1000 && Controls is { IsSubtitleToolsOpen: true }
+			&& e.InputDevice == FocusInputDeviceKind.None && e.NewFocusedElement is Button { Name: "TracksButton" })
+		{
+			e.TryCancel();
+		}
 	}
 
 	public MpvControlsViewModel? Controls
@@ -103,6 +119,7 @@ public sealed partial class SubtitleToolsPanel : UserControl
 	{
 		if (Controls is { IsSubtitleToolsOpen: true } controls && IsLoaded)
 		{
+			_tookKeyboardAt = Environment.TickCount64;
 			(controls.HasSubtitleChoice ? HeardButton : FindButton).Focus(FocusState.Programmatic);
 		}
 	}
