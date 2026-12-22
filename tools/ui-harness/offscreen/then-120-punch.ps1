@@ -41,6 +41,9 @@ function C120-OpenScreen {
     Start-Sleep -Milliseconds 900
     $wt = Find-Ui -Name 'Watch together (Beta)' -OffscreenToo
     if ($wt) { [void](C120-Press $wt) }
+    # 1.23: the older ways are under "Connect another way", closed
+    $more = Wait-Ui -Name 'Connect another way' -Type 'Button' -Seconds 10
+    if ($more) { try { $more.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand() } catch { }; Start-Sleep -Milliseconds 500 }
     return (Wait-Ui -Name 'Make an invite' -Type 'Button' -Seconds 10)
 }
 
