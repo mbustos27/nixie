@@ -99,6 +99,35 @@ public sealed class CollectionsPageTests : IDisposable
 
 	private GlobalCommands Commands() => new(_navigation.Object, _client.Object, Mock.Of<INavigationViewServiceCore>(), Mock.Of<ISettings>());
 
+	// 1.21.1: on Silo, the titles' cards and the collections' covers have no picture address until it is asked; a visit with the hour's
+	// reads used left them blank until the app was closed
+	[Fact]
+	public async Task OnSilo_TheTitlesAndTheCovers_GetTheirPosters_AndBackAsksForTheRest()
+	{
+		var silo = new PicturesOfSilo(_client) { Left = 2 };
+		_client.Setup(x => x.GetBoxSets(It.IsAny<CancellationToken>())).ReturnsAsync(new BaseItemDtoQueryResult { Items = [] });
+		_client.Setup(x => x.GetPlaylists(It.IsAny<CancellationToken>())).ReturnsAsync(new BaseItemDtoQueryResult { Items = [] });
+		var (index, store) = Services();
+		var vm = new CollectionsViewModel(_client.Object, Commands(), index, store);
+		await vm.OnNavigatedTo(new CollectionsPlace(CollectionsSection.All));
+		await vm.Reading;
+		await vm.Pictures.Read;
+		Assert.True(silo.Asked.Count == 2, $"{silo.Asked.Count} rows {vm.Rows.Count} tiles {vm.Rows.Sum(x => x.Tiles.Sum(t => t.Mosaic.Count))} titles {vm.TitleRows.Count} {vm.State.Status}");
+		var tiles = vm.Rows.SelectMany(x => x.Tiles).Where(x => x.IsNixie).ToList();
+		var covers = tiles.Select(x => x.Mosaic).ToList();
+		var titles = vm.TitleRows.SelectMany(x => x.Items).Select(x => x.Dto.Id!.Value).Concat(covers.SelectMany(x => x).Select(x => x.Id!.Value)).Distinct().ToList();
+		Assert.True(titles.Count > 2);
+
+		silo.Left = int.MaxValue;
+		await vm.OnNavigatedFrom();
+		await vm.Returned(null!, stale: false);
+		await vm.Pictures.Read;
+
+		Assert.Equal(titles.Order(), silo.Asked.Order()); // each once
+		Assert.Equal(tiles, vm.Rows.SelectMany(x => x.Tiles).Where(x => x.IsNixie)); // the same tiles
+		Assert.All(tiles.Zip(covers), x => Assert.NotSame(x.Second, x.First.Mosaic)); // their covers drawn again
+	}
+
 	[Fact]
 	public async Task ThePage_ListsTheServersSets_Playlists_AndMadeByNixie_ByKind()
 	{
@@ -790,7 +819,7 @@ public sealed class CollectionsPageTests : IDisposable
 
 		Assert.Equal("The Matrix", vm.Title);
 		Assert.Equal("Collection", vm.Eyebrow);
-		Assert.Equal(["The Matrix Revolutions"], vm.AlsoInLibrary.Select(x => x.Dto.Name));
+		Assert.Equal(["The Matrix Revolutions"], vm.AlsoInLibrary.Select(x => x.Item.Dto.Name));
 		Assert.Equal("Also in your library · 1 film", vm.AlsoInLibraryTitle);
 		Assert.False(vm.IsNixie);
 	}

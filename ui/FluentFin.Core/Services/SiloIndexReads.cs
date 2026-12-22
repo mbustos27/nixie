@@ -50,6 +50,12 @@ public sealed class SiloIndexReads
 	/// <summary>Detail reads in an hour, every kind together, per account.</summary>
 	public const int DetailsPerHour = 600;
 
+	/// <summary>
+	/// Nixie 1.21.1: of <see cref="DetailsPerHour"/>, what only a page's cards may use. The people pass used all of an hour's reads in the
+	/// first half minute after a start, so every poster still to be read stayed blank for the rest of the hour. The hour's total is the same.
+	/// </summary>
+	public const int DetailsForPages = 300;
+
 	/// <summary>Pages first: detail reads stop once the account's hour reaches <see cref="SiloBudget.HourlyMost"/> less this (a whole read of 300,000 titles' pages).</summary>
 	public const int PagesReserve = 1_500;
 
@@ -72,6 +78,7 @@ public sealed class SiloIndexReads
 	private readonly Dictionary<string, SiloPager> _pagers = new(StringComparer.Ordinal);
 	private readonly Lock _detailsLock = new();
 	private readonly Queue<long> _detailsAt = new(); // this hour's detail reads (ms of the time provider)
+	private readonly Queue<long> _passDetailsAt = new(); // of those, the passes' (not a page's cards)
 	private SiloIndexFacts? _facts;
 	private int _requests;
 	private int _details;
@@ -83,6 +90,9 @@ public sealed class SiloIndexReads
 		_time = time ?? TimeProvider.System;
 		_log = log;
 	}
+
+	/// <summary>1.21.1: titles whose own page Silo answered with no picture, or no longer has: not asked for one again in this session.</summary>
+	internal ConcurrentDictionary<Guid, byte> NoPicture { get; } = new();
 
 	/// <summary>Requests asked so far (every try).</summary>
 	public int Requests => Volatile.Read(ref _requests);
@@ -245,9 +255,10 @@ public sealed class SiloIndexReads
 
 	/// <summary>
 	/// Whether a detail read may be asked now (pages first: the account's hour under <see cref="SiloBudget.HourlyMost"/> less
-	/// <see cref="PagesReserve"/>, and fewer than <see cref="DetailsPerHour"/> this hour); taken when it may.
+	/// <see cref="PagesReserve"/>, and fewer than <see cref="DetailsPerHour"/> this hour; a pass's, not <paramref name="forPage"/>, fewer
+	/// than that less <see cref="DetailsForPages"/>); taken when it may.
 	/// </summary>
-	internal bool TakeDetail()
+	internal bool TakeDetail(bool forPage = false)
 	{
 		if (PagesFirst)
 		{
@@ -262,20 +273,30 @@ public sealed class SiloIndexReads
 				_detailsAt.Dequeue();
 			}
 
-			if (_detailsAt.Count >= DetailsPerHour)
+			while (_passDetailsAt.Count > 0 && now - _passDetailsAt.Peek() >= 3_600_000)
+			{
+				_passDetailsAt.Dequeue();
+			}
+
+			if (_detailsAt.Count >= DetailsPerHour || (!forPage && _passDetailsAt.Count >= DetailsPerHour - DetailsForPages))
 			{
 				return false;
 			}
 
 			_detailsAt.Enqueue(now);
+			if (!forPage)
+			{
+				_passDetailsAt.Enqueue(now);
+			}
+
 			return true;
 		}
 	}
 
-	/// <summary>How many detail reads the caps allow now (none while pages come first).</summary>
+	/// <summary>How many detail reads the caps allow a pass now (none while pages come first; never the pages' own share).</summary>
 	internal int DetailsAllowed => PagesFirst ? 0 : Math.Max(0, DetailsLeft);
 
-	/// <summary>What is left of this hour's detail reads.</summary>
+	/// <summary>What is left of this hour's detail reads for the passes.</summary>
 	internal int DetailsLeft
 	{
 		get
@@ -283,7 +304,7 @@ public sealed class SiloIndexReads
 			lock (_detailsLock)
 			{
 				var now = Now();
-				return DetailsPerHour - _detailsAt.Count(x => now - x < 3_600_000);
+				return Math.Min(DetailsPerHour - _detailsAt.Count(x => now - x < 3_600_000), DetailsPerHour - DetailsForPages - _passDetailsAt.Count(x => now - x < 3_600_000));
 			}
 		}
 	}
@@ -302,7 +323,7 @@ public sealed class SiloIndexReads
 	/// and only while the caps allow (<see cref="TakeDetail"/>): each answer handed to <paramref name="read"/> as it comes. Per id: read,
 	/// gone (404: Silo no longer has it), capped (not asked), or failed. A 401 or 403 throws (the caller's refusal).
 	/// </summary>
-	internal async Task<IReadOnlyDictionary<string, DetailOutcome>> DetailsAsync(IReadOnlyList<string> contentIds, int most, Action<string, JsonElement> read, CancellationToken cancellationToken)
+	internal async Task<IReadOnlyDictionary<string, DetailOutcome>> DetailsAsync(IReadOnlyList<string> contentIds, int most, Action<string, JsonElement> read, CancellationToken cancellationToken, bool forPage = false)
 	{
 		var outcome = new ConcurrentDictionary<string, DetailOutcome>(StringComparer.Ordinal);
 		var asked = 0;
@@ -310,7 +331,7 @@ public sealed class SiloIndexReads
 		await Parallel.ForEachAsync(contentIds.Distinct(StringComparer.Ordinal), new ParallelOptions { MaxDegreeOfParallelism = DetailsAtOnce, CancellationToken = cancellationToken },
 			async (id, token) =>
 			{
-				if (Interlocked.Increment(ref asked) > most || !TakeDetail())
+				if (Interlocked.Increment(ref asked) > most || !TakeDetail(forPage))
 				{
 					outcome[id] = DetailOutcome.Capped;
 					return;

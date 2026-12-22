@@ -19,8 +19,8 @@ public enum InboxLink
 	Removed,
 }
 
-/// <summary>One person in the inbox's book. <c>HelloDue</c>: a hello to them hasn't reached the relay yet; <c>AskBack</c>: that hello wants an answer; <c>LastHello</c>: when their newest one was sealed.</summary>
-public sealed record InboxContact(string Name, byte[] PublicKey, InboxLink Link, bool HelloDue = false, bool AskBack = false, DateTimeOffset LastHello = default)
+/// <summary>One person in the inbox's book. <c>HelloDue</c>: a hello to them hasn't reached the relay yet; <c>AskBack</c>: that hello wants an answer; <c>LastHello</c>: when their newest one was sealed; <c>Unsaid</c> (1.21.1): they ask, and the user hasn't been told yet.</summary>
+public sealed record InboxContact(string Name, byte[] PublicKey, InboxLink Link, bool HelloDue = false, bool AskBack = false, DateTimeOffset LastHello = default, bool Unsaid = false)
 {
 	public InboxAddress Address => new(Name, PublicKey);
 }

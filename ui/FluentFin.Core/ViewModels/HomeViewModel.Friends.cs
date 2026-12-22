@@ -50,7 +50,7 @@ public partial class HomeViewModel
 
 			SuggestedItems = [.. cards];
 			HasSuggestedItems = cards.Count > 0;
-			_ = ReadPicturesOf(SuggestedItems); // 1.20.1
+			SuggestedPictures.Start(); // 1.20.1
 		}
 		catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException)
 		{
@@ -95,12 +95,29 @@ public partial class HomeViewModel
 		}
 	}
 
-	/// <summary>1.20.1: on Silo, the posters of a row made from the index (<see cref="Services.SiloRowPictures"/>); Home left ends it.</summary>
-	private Task ReadPicturesOf(ObservableCollection<BaseItemViewModel> row)
+	/// <summary>
+	/// 1.20.1: on Silo, the posters of the rows made from the index (<see cref="Services.SiloRowPictures"/>): Home left ends the reads, and
+	/// (1.21.1) Home shown again asks for the ones still blank.
+	/// </summary>
+	internal Services.SiloRowPictures SuggestedPictures => field ??= new(() => JellyfinClient, () => [SuggestedItems]);
+
+	internal Services.SiloRowPictures ExtraPictures => field ??= new(() => JellyfinClient, () => [ExtraItems]);
+
+	/// <summary>1.15.1: the Made by Nixie rows' (the ask reads 12 a row inline, the page waits for them).</summary>
+	internal Services.SiloRowPictures NixiePictures => field ??= new(() => JellyfinClient, () => NixieRows.Select(x => x.Items));
+
+	private void PicturesAgain()
 	{
-		var cancel = new CancellationTokenSource();
-		_disposable.Add(System.Reactive.Disposables.Disposable.Create(cancel.Cancel));
-		return Services.SiloRowPictures.FillAsync(JellyfinClient, [row], cancel.Token);
+		NixiePictures.Again();
+		SuggestedPictures.Again();
+		ExtraPictures.Again();
+	}
+
+	private void LeavePictures()
+	{
+		NixiePictures.Leave();
+		SuggestedPictures.Leave();
+		ExtraPictures.Leave();
 	}
 
 	internal static IReadOnlyList<BaseItemViewModel> SuggestedCards(SocialStore? store, IndexSnapshot snapshot)

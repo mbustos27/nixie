@@ -461,6 +461,8 @@ class SiloForwarder:
             # the viewer's words for a play Silo won't make (BRIDGE.md
             # section 7, Errors): `describe_exception` shows them
             error.bridge_words = failed.words
+            # 1.21.1: the wait the server asked for with ``busy``
+            error.bridge_retry_after_ms = failed.retry_after_ms
             self._caller.status = status
             raise error
         self._caller.status = 204 if result is None else 200

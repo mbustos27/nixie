@@ -76,32 +76,33 @@ public sealed partial class CalendarViewModel(IJellyfinClient jellyfinClient, Gl
 	/// <summary>The line last opened: Back puts the keyboard on it again.</summary>
 	public CalendarRow? Opened { get; private set; }
 
-	private bool _pictured;
+	/// <summary>The lines' posters, read behind them; Silo's (nothing to do on Jellyfin).</summary>
+	internal SiloRowPictures Pictures => field ??= new(() => jellyfinClient, () => Sections.SelectMany(x => x.Days).SelectMany(x => x.Rows).Select(x => x.Picture));
 
-	public Task OnNavigatedTo(object parameter) => State.RunAsync(Load);
+	public Task OnNavigatedTo(object parameter)
+	{
+		Pictures.Again(); // shown (none yet)
+		return State.RunAsync(Load);
+	}
 
 	public bool CanKeep => State.Status == LoadStatus.Empty || (State.IsLoaded && Sections.Count > 0);
 
 	/// <summary>Back or Forward: the lines as they were; read again behind them when something may have changed, and shown only if it did.</summary>
 	public async Task Returned(object parameter, bool stale)
 	{
+		var left = Pictures.Left;
 		if (stale)
 		{
 			await State.RefreshBehindAsync(Load);
 		}
-		else if (!_pictured)
-		{
-			_reading?.Cancel();
-			await FillPictures((_reading = new CancellationTokenSource()).Token); // left before they came
-		}
-	}
 
-	private async Task FillPictures(CancellationToken cancel) =>
-		_pictured = await SiloRowPictures.FillAsync(jellyfinClient, [.. Sections.SelectMany(x => x.Days).SelectMany(x => x.Rows).Select(x => x.Picture)], cancel);
+		Pictures.Again(left); // the ones the last visit left blank
+	}
 
 	public Task OnNavigatedFrom()
 	{
 		_reading?.Cancel();
+		Pictures.Leave();
 		return Task.CompletedTask;
 	}
 
@@ -137,7 +138,7 @@ public sealed partial class CalendarViewModel(IJellyfinClient jellyfinClient, Gl
 		if (!Same(sections, Sections)) // the same lines stay, so the keyboard and the scroll do
 		{
 			Sections = sections;
-			_pictured = false;
+			Pictures.Start();
 		}
 
 		if (Sections.Count == 0)
@@ -146,10 +147,6 @@ public sealed partial class CalendarViewModel(IJellyfinClient jellyfinClient, Gl
 				$"No {(silo ? "film" : "film or episode")} of the libraries came out in the last {DaysBack} days, and none is dated in the next {DaysAhead}."));
 		}
 
-		if (!_pictured)
-		{
-			_ = FillPictures(cancel); // Silo's; nothing to do on Jellyfin
-		}
 
 		return read.Whole ? LoadOutcome.Loaded : LoadOutcome.Partly("Some of the calendar couldn't be loaded", LoadMessages.CheckServer());
 	}

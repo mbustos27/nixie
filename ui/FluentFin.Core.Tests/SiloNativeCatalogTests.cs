@@ -445,7 +445,7 @@ public sealed class SiloNativeCatalogTests : IDisposable
 		Assert.Equal("2344", silo.Facts[FilmId(150)].BoxSet); // not played, named by the set
 		Assert.Equal("The Matrix Box Set", silo.BoxSetNames["2344"]);
 		Assert.True(silo.BoxSetAsked.ContainsKey(FilmId(150)));
-		Assert.Equal(300 - 2, _catalog.BoxSetAsks); // every film once, but the two the first answer named
+		Assert.Equal(SiloCatalogRead.BoxSetLookupsPerDay - 1, _catalog.BoxSetAsks); // the day's films once, but the one of them the first answer named
 		Assert.True(_catalog.BoxSetAsks <= SiloCatalogRead.BoxSetLookupsPerDay);
 		Assert.Null(silo.BoxSetsOffUntil);
 	}
@@ -455,15 +455,15 @@ public sealed class SiloNativeCatalogTests : IDisposable
 	[Fact]
 	public async Task BoxSets_ARunOfFilmsInNoBoxSet_NeverTurnsThemOff()
 	{
-		_catalog.BoxSets["a"] = ("2344", "The Matrix Box Set", ["movie-tmdb-1298", "movie-tmdb-1299"]); // the last two asked, after 296 in none
+		_catalog.BoxSets["a"] = ("2344", "The Matrix Box Set", ["movie-tmdb-1098", "movie-tmdb-1099"]); // the last two of the day's, after 98 in none
 		var index = Snapshot(_titles.Select(x => IndexEntry.From(x, MoviesId)!));
 		var read = new SiloCatalogRead(_catalog.Get, SiloBudget.Fresh(), TimeProvider.System, null);
 		var (whole, _, _, _) = await read.WholeAsync(index, CancellationToken.None);
 
 		var silo = await read.BoxSetsAsync(index, whole, CancellationToken.None);
 
-		Assert.Equal(("2344", "2344"), (silo.Facts[FilmId(298)].BoxSet, silo.Facts[FilmId(299)].BoxSet));
-		Assert.Equal(300 - 1, _catalog.BoxSetAsks); // every film, but the one the last answer named
+		Assert.Equal(("2344", "2344"), (silo.Facts[FilmId(98)].BoxSet, silo.Facts[FilmId(99)].BoxSet));
+		Assert.Equal(SiloCatalogRead.BoxSetLookupsPerDay - 1, _catalog.BoxSetAsks); // the day's films, but the one the last answer named
 		Assert.Null(silo.BoxSetsOffUntil);
 	}
 
@@ -471,9 +471,9 @@ public sealed class SiloNativeCatalogTests : IDisposable
 	[Theory]
 	[InlineData("""{"items":[{"id":"l1","name":"Movies","type":"movies","sort_order":0,"box_sets_enabled":false},{"id":"l2","name":"Shows","type":"series","sort_order":1,"box_sets_enabled":false}]}""", 0)]
 	[InlineData("""{"items":[]}""", 0)]
-	[InlineData("""{"items":[{"id":"l1","name":"Films","type":"movies","sort_order":0,"box_sets_enabled":false},{"id":"l3","name":"Movies","type":"movies","sort_order":1,"box_sets_enabled":true}]}""", 300)]
-	[InlineData(null, 300)] // no listUserLibraries (an older Silo): not known, asked as before
-	[InlineData("""{"items":[{"id":"l1","name":"Movies","type":"movies","sort_order":0}]}""", 300)] // no flag: not known
+	[InlineData("""{"items":[{"id":"l1","name":"Films","type":"movies","sort_order":0,"box_sets_enabled":false},{"id":"l3","name":"Movies","type":"movies","sort_order":1,"box_sets_enabled":true}]}""", SiloCatalogRead.BoxSetLookupsPerDay)]
+	[InlineData(null, SiloCatalogRead.BoxSetLookupsPerDay)] // no listUserLibraries (an older Silo): not known, asked as before
+	[InlineData("""{"items":[{"id":"l1","name":"Movies","type":"movies","sort_order":0}]}""", SiloCatalogRead.BoxSetLookupsPerDay)] // no flag: not known
 	public async Task BoxSets_AreAskedUnlessSiloSaysTheyAreOffInEveryLibrary(string? libraries, int asks)
 	{
 		_catalog.Libraries = libraries;
@@ -498,7 +498,7 @@ public sealed class SiloNativeCatalogTests : IDisposable
 
 		var silo = await read.BoxSetsAsync(index, whole with { BoxSetsOffUntil = DateTimeOffset.UtcNow.AddDays(6) }, CancellationToken.None);
 
-		Assert.Equal(300, _catalog.BoxSetAsks);
+		Assert.Equal(SiloCatalogRead.BoxSetLookupsPerDay, _catalog.BoxSetAsks);
 		Assert.Null(silo.BoxSetsOffUntil);
 	}
 
@@ -531,7 +531,7 @@ public sealed class SiloNativeCatalogTests : IDisposable
 		var silo = await read.BoxSetsAsync(index, whole, CancellationToken.None);
 
 		Assert.Null(silo.BoxSetsOffUntil);
-		Assert.Equal(300, _catalog.BoxSetAsks); // every one of the day's lookups
+		Assert.Equal(SiloCatalogRead.BoxSetLookupsPerDay, _catalog.BoxSetAsks); // every one of the day's lookups
 	}
 
 	[Fact]

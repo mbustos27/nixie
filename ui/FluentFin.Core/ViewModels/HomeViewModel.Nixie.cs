@@ -719,6 +719,7 @@ public partial class HomeViewModel
 		// Nixie 1.15.1: a row takes the titles with a poster first (a franchise or an award keeps its order); one without follows only to fill out a row
 		var shown = SiloShown();
 		var bare = snapshot.Entries.Where(x => x.PrimaryTag is null).Select(x => x.Id).ToHashSet();
+		NixiePictures.Note(); // 1.21.1: the cards blank now: the asks below may bring their pictures while the row keeps its cards
 		var cards = picked.Select(x => (Collection: x, First: shown.Take(x.ItemIds, NixieRowLength, x.HasOwnOrder, hasPoster: id => !bare.Contains(id)))).Where(x => x.First.Count > 0).ToList();
 		var answers = await Task.WhenAll(cards.Select(async row =>
 		{
@@ -766,7 +767,7 @@ public partial class HomeViewModel
 		}
 
 		PlaceNixieRows(); // 1.13 (D1)
-		_ = ReadNixiePictures(session);
+		NixiePictures.Start(); // 1.15.1
 		return rows.Count;
 	}
 
@@ -838,53 +839,8 @@ public partial class HomeViewModel
 		}
 
 		PlaceNixieRows();
+		NixiePictures.Start(); // 1.21.1: the titles just taken in may have no picture yet
 	}
-
-	/// <summary>
-	/// Nixie 1.15.1: on Silo, the cards of Made by Nixie rows whose picture's address wasn't known (the ask reads 12 a row inline, the page
-	/// waits for them) have it read behind the rows, through Silo's session (its budget, pauses and back-off); each such card is then made
-	/// again where it stands, so a tile goes from blank to its poster and nothing moves (rule 7). Stops when Home is left or the session
-	/// changes; a failure leaves the tiles as they are. Never throws.
-	/// </summary>
-	private async Task ReadNixiePictures((string? Url, Guid User) session)
-	{
-		try
-		{
-			if (SiloCardPicturesOf.Of(JellyfinClient) is not { } pictures || !_shown)
-			{
-				return;
-			}
-
-			var cards = NixieRows.SelectMany(x => x.Items).Select(x => x.Dto).ToList();
-			var cancel = new CancellationTokenSource();
-			_picturesLeft?.Cancel(); // a newer lineup asks again
-			_picturesLeft = cancel;
-			_disposable.Add(System.Reactive.Disposables.Disposable.Create(cancel.Cancel)); // Home left: nothing more is asked
-			var read = (await pictures.ReadPicturesAsync(cards, cancel.Token)).ToHashSet();
-			if (read.Count == 0 || cancel.IsCancellationRequested || !_shown || Session != session)
-			{
-				return;
-			}
-
-			// the same card made again, in its place: its poster is known now
-			foreach (var row in NixieRows)
-			{
-				for (var i = 0; i < row.Items.Count; i++)
-				{
-					if (row.Items[i].Dto is { Id: { } id } dto && read.Contains(id))
-					{
-						row.Items[i] = BaseItemViewModel.FromDto(dto);
-					}
-				}
-			}
-		}
-		catch (Exception)
-		{
-			// the tiles stay as they are
-		}
-	}
-
-	private CancellationTokenSource? _picturesLeft;
 
 	// 1.8 (P1-1): the local date the Nixie rows shown were made for (null: none made yet this visit)
 	private DateTime? _nixieDate;

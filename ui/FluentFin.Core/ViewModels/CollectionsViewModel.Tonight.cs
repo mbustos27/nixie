@@ -153,9 +153,9 @@ public partial class CollectionsViewModel
 			}
 		}
 
-		if (!same || _picturesCut)
+		if (!same)
 		{
-			PicturesRead = ReadTitlePictures(); // 1.20.1
+			Pictures.Start(); // 1.20.1
 		}
 
 		PickLoaded = ShowPick();
@@ -165,23 +165,22 @@ public partial class CollectionsViewModel
 		}
 	}
 
-	// 1.20.1: on Silo, the rows' posters whose addresses aren't known yet, read behind them; the page left ends it, and Back asks for the rest
-	private CancellationTokenSource? _pictures;
-	private bool _picturesCut;
-
-	/// <summary>Tests: the rows' pictures read (done when none was asked).</summary>
-	internal Task PicturesRead { get; private set; } = Task.CompletedTask;
-
-	private async Task ReadTitlePictures()
-	{
-		_pictures?.Cancel();
-		var cancel = _pictures = new CancellationTokenSource();
-		_picturesCut = false;
-		if (!await SiloRowPictures.FillAsync(JellyfinClient, [.. TitleRows.Select(x => x.Items)], cancel.Token) && ReferenceEquals(_pictures, cancel))
+	/// <summary>1.20.1: on Silo, the rows' posters whose addresses aren't known yet, read behind them; the page left ends it, and Back asks for the rest.</summary>
+	/// <remarks>1.21.1: then the collections' tiles, whose covers are made of titles' posters: the first of each row before the ones to scroll to.</remarks>
+	internal SiloRowPictures Pictures => field ??= new(() => JellyfinClient, () =>
+		TitleRows.SelectMany(x => x.Items).Select(x => x.Dto)
+			.Concat(Rows.SelectMany(x => x.Tiles.Take(TilesInView)).Concat(GridTiles).Concat(Rows.SelectMany(x => x.Tiles.Skip(TilesInView))).SelectMany(x => x.Mosaic)),
+		came =>
 		{
-			_picturesCut = true;
-		}
-	}
+			SiloRowPictures.DrawAgain(TitleRows.Select(x => x.Items), came);
+			foreach (var tile in Rows.SelectMany(x => x.Tiles).Concat(GridTiles))
+			{
+				tile.DrawAgain(came);
+			}
+		});
+
+	// about how many of a row's tiles a wide window shows
+	private const int TilesInView = 8;
 
 	/// <summary>Tests: the pick's full item read (done when none was asked).</summary>
 	internal Task PickLoaded { get; private set; } = Task.CompletedTask;

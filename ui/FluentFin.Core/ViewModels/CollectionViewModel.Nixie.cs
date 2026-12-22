@@ -173,7 +173,7 @@ public partial class CollectionViewModel
 	/// <summary>On an admin's box set: the owned films of its TMDb collection it leaves out, in release order.</summary>
 	[ObservableProperty]
 	[NotifyPropertyChangedFor(nameof(AlsoInLibraryTitle))]
-	public partial IReadOnlyList<BaseItemViewModel> AlsoInLibrary { get; private set; } = [];
+	public partial IReadOnlyList<CollectionEntry> AlsoInLibrary { get; private set; } = [];
 
 	/// <summary>"Also in your library · 1 film" (the section's heading and its list's name).</summary>
 	public string AlsoInLibraryTitle => AlsoInLibrary.Count == 0 ? "" : $"Also in your library · {SmartCollectionKinds.CountText(AlsoInLibrary.Count, IndexKind.Movie)}";
@@ -301,7 +301,8 @@ public partial class CollectionViewModel
 		}
 
 		var items = await JellyfinClient.GetItemsByIds([.. missing.Select(x => x.Id)]);
-		AlsoInLibrary = [.. (items ?? [.. missing.Select(x => x.ToDto())]).Select(BaseItemViewModel.FromDto)];
+		AlsoInLibrary = [.. (items ?? [.. missing.Select(x => x.ToDto())]).Select(x => new CollectionEntry(BaseItemViewModel.FromDto(x), 0, false))];
+		Pictures.Start(); // 1.21.1
 	}
 
 	/// <summary>

@@ -101,6 +101,13 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 
 	public bool HasAsking => Asking.Count > 0;
 
+	/// <summary>1.21.1: a request came while <see cref="FriendRequests.MaxAsking"/> others waited, and is gone; said until Nixie closes.</summary>
+	public bool AskMissed => inbox?.Book?.AskMissed == true;
+
+	public string AskMissedText => $"Someone else asked to be added while {FriendRequests.MaxAsking} people were waiting, and that request is gone. If you expected a friend, open their link to add them.";
+
+	public bool ShowsAsking => HasAsking || AskMissed;
+
 	/// <summary>The inbox runs: this PC has a link to give.</summary>
 	public bool HasLink => MyLink.Length > 0;
 
@@ -201,6 +208,8 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 		OnPropertyChanged(nameof(HasSuggestions));
 		OnPropertyChanged(nameof(SuggestionsEmpty));
 		OnPropertyChanged(nameof(HasAsking));
+		OnPropertyChanged(nameof(AskMissed));
+		OnPropertyChanged(nameof(ShowsAsking));
 		OnPropertyChanged(nameof(HasLink));
 		OnPropertyChanged(nameof(InboxIsOff));
 		OnPropertyChanged(nameof(InboxStatus));

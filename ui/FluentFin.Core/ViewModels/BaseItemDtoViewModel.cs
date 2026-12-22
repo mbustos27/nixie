@@ -7,6 +7,9 @@ public partial class BaseItemViewModel : ObservableObject
 {
 	public BaseItemDto Dto { get; set; } = null!;
 
+	/// <summary>1.21.1: its picture's address came (Silo): a grid's card draws it where it stands.</summary>
+	public void DrawAgain() => OnPropertyChanged(nameof(Dto));
+
 	/// <summary>
 	/// 1.6.1 (BH-150-m3): the card's second line in place of the item's own (its year), and in its spoken name: a show a person
 	/// is a guest in, "in 3 episodes" (<see cref="PersonItemsViewModel.Cards"/>). Null: the item's own line.

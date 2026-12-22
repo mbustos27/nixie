@@ -436,7 +436,7 @@
                                 <!--  1.6 colpage (LB1, C3): the place leads the card's caption ("1 · Wild Canyons", CardCaption), not a chip on the art  -->
                                 <DataTemplate x:DataType="vm:CollectionEntry">
                                     <Grid lc:CardCaption.Prefix="{x:Bind CaptionPrefix}">
-                                        <ContentPresenter Content="{x:Bind Item}" ContentTemplate="{StaticResource PosterTemplate}" />
+                                        <ContentPresenter Content="{x:Bind Item, Mode=OneWay}" ContentTemplate="{StaticResource PosterTemplate}" />
                                     </Grid>
                                 </DataTemplate>
                             </ItemsRepeater.ItemTemplate>
@@ -496,8 +496,8 @@
                                 <StackLayout Orientation="Horizontal" Spacing="16" />
                             </ItemsRepeater.Layout>
                             <ItemsRepeater.ItemTemplate>
-                                <DataTemplate x:DataType="vm:BaseItemViewModel">
-                                    <ContentPresenter Content="{x:Bind}" ContentTemplate="{StaticResource PosterTemplate}" />
+                                <DataTemplate x:DataType="vm:CollectionEntry">
+                                    <ContentPresenter Content="{x:Bind Item, Mode=OneWay}" ContentTemplate="{StaticResource PosterTemplate}" />
                                 </DataTemplate>
                             </ItemsRepeater.ItemTemplate>
                         </ItemsRepeater>

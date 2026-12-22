@@ -43,6 +43,36 @@ public sealed class NavigationServiceTests
 		Assert.Equal([typeof(HomePage), typeof(VideoPlayerPage)], goingBack);
 	}
 
+	/// <summary>1.21.1: what a Shuffle or a Continue here still waiting for the server stops at (the frame's own navigations: the harness).</summary>
+	[Fact]
+	public void TheShellGoing_IsAPageChange()
+	{
+		var service = new NavigationService(Mock.Of<FluentFin.UI.Core.Contracts.Services.IPageService>());
+		var changes = 0;
+		service.PageChanged += (_, _) => changes++;
+
+		service.Release();
+
+		Assert.Equal(1, changes);
+	}
+
+	/// <summary>1.21.1: R and a theme switch show the same page again: a Shuffle pressed there still plays.</summary>
+	[Fact]
+	public void ARefreshOrAThemeSwitch_IsNoPageChange()
+	{
+		var directory = new DirectoryInfo(AppContext.BaseDirectory);
+		while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "FluentFin", "Services", "NavigationService.cs")))
+		{
+			directory = directory.Parent;
+		}
+
+		var code = File.ReadAllText(Path.Combine(directory!.FullName, "FluentFin", "Services", "NavigationService.cs"));
+		var arrived = code[code.IndexOf("async void OnNavigated(", StringComparison.Ordinal)..];
+		var told = arrived.IndexOf("PageChanged?.Invoke(", StringComparison.Ordinal);
+		Assert.True(told > arrived.IndexOf("LastNavigationWasThemeReload = false;", StringComparison.Ordinal)); // the switch has returned by then
+		Assert.EndsWith("if (!refresh)\n{", string.Join('\n', arrived[..told].Split('\n').Select(x => x.Trim())).TrimEnd());
+	}
+
 	private static bool Prune(List<Type> forwardStack) => NavigationService.PruneForwardStack(forwardStack, x => x);
 
 	[Fact]
