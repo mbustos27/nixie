@@ -168,17 +168,17 @@ public sealed class SiloIndexNativeTests : IDisposable
 
 		var titles = await index.GetAsync();
 		Assert.True(titles!.PeopleDue); // a first read: every title's people to ask
-		await Until(() => last is { PeopleToAsk.Count: 200 }, "the people step's first hour");
+		await Until(() => last is { PeopleToAsk.Count: 500 }, "the people step's first hour");
 
 		var details = fake.Asked.Where(x => x.StartsWith("/api/v2/catalog/items/", StringComparison.Ordinal)).ToList();
-		Assert.Equal(SiloIndexReads.DetailsPerHour, details.Count);
+		Assert.Equal(SiloIndexReads.DetailsPerHour - SiloIndexReads.DetailsForPages, details.Count); // 1.21.1: the rest is the cards' on screen
 		var firstAsked = details.Take(SiloIndexReads.DetailsAtOnce).Select(x => x["/api/v2/catalog/items/".Length..]).ToList(); // asked 4 at once
 		Assert.Contains("movie-tmdb-1013", firstAsked); // the played
 		Assert.Contains("movie-tmdb-1021", firstAsked); // the favourite
 		var people = last!.Entries.ToDictionary(x => x.Id);
 		Assert.Equal(["Director 13", "Actor 13a", "Actor 13b"], people[SiloIndexReadsTests.Film(13)].People.Select(x => x.Name));
 		Assert.Equal(["Director 799", "Actor 799a", "Actor 799b"], people[SiloIndexReadsTests.Film(799)].People.Select(x => x.Name)); // the newest next
-		Assert.Equal(SiloIndexReadsTests.Film(201), last.PeopleToAsk[0]); // the newest of those left, for the next hour
+		Assert.Equal(SiloIndexReadsTests.Film(501), last.PeopleToAsk[0]); // the newest of those left, for the next hour
 		Assert.False(last.PeopleDue);
 		Assert.True(last.PeopleCovered); // the review's item 4: the people slots are made now (the anchors' people are in), not in days
 		Assert.DoesNotContain(fake.Asked, x => x.StartsWith("/api/v2/catalog?", StringComparison.Ordinal) && !x.Contains("library_id=", StringComparison.Ordinal)

@@ -541,14 +541,14 @@ public sealed partial class SiloClient : ISiloCardPictures
 			var read = new Dictionary<Guid, BaseItemDto>();
 			for (var at = 0; at < outside.Count; at += SiloIndexReads.CardDetailsPerAsk)
 			{
-				var outcome = await ByDetail([.. outside.Skip(at).Take(SiloIndexReads.CardDetailsPerAsk)], SiloIndexReads.CardDetailsPerAsk, read, cancellationToken).ConfigureAwait(false);
+				var outcome = await ByDetail([.. outside.Skip(at).Take(SiloIndexReads.CardDetailsPerAsk)], SiloIndexReads.CardDetailsPerAsk, read, cancellationToken, forPage: true).ConfigureAwait(false);
 				if (outcome.Values.Any(x => x == SiloIndexReads.DetailOutcome.Capped))
 				{
 					break; // the hour's cap: the rest at a later visit
 				}
 			}
 
-			await ByDetail(pictures, SiloIndexReads.CardDetailsPerAsk, read, cancellationToken).ConfigureAwait(false);
+			await ByDetail(pictures, SiloIndexReads.CardDetailsPerAsk, read, cancellationToken, forPage: true).ConfigureAwait(false);
 			foreach (var (id, item) in read)
 			{
 				cards[id] = item;
@@ -586,7 +586,7 @@ public sealed partial class SiloClient : ISiloCardPictures
 		{
 			for (var at = 0; at < wanted.Count; at += SiloIndexReads.CardDetailsPerAsk)
 			{
-				var outcome = await ByDetail([.. wanted.Skip(at).Take(SiloIndexReads.CardDetailsPerAsk)], SiloIndexReads.CardDetailsPerAsk, read, cancellationToken).ConfigureAwait(false);
+				var outcome = await ByDetail([.. wanted.Skip(at).Take(SiloIndexReads.CardDetailsPerAsk)], SiloIndexReads.CardDetailsPerAsk, read, cancellationToken, forPage: true).ConfigureAwait(false);
 				if (outcome.Values.Any(x => x == SiloIndexReads.DetailOutcome.Capped))
 				{
 					break; // the hour's cap: the rest at a later visit
@@ -725,7 +725,7 @@ public sealed partial class SiloClient : ISiloCardPictures
 	}
 
 	// each id's own page, mapped into found, at most `most` and within the caps; ids whose content id isn't known are skipped
-	private async Task<IReadOnlyDictionary<string, SiloIndexReads.DetailOutcome>> ByDetail(IReadOnlyList<Guid> ids, int most, Dictionary<Guid, BaseItemDto> found, CancellationToken cancellationToken)
+	private async Task<IReadOnlyDictionary<string, SiloIndexReads.DetailOutcome>> ByDetail(IReadOnlyList<Guid> ids, int most, Dictionary<Guid, BaseItemDto> found, CancellationToken cancellationToken, bool forPage = false)
 	{
 		var byContent = new Dictionary<string, Guid>(StringComparer.Ordinal);
 		foreach (var id in ids)
@@ -752,7 +752,7 @@ public sealed partial class SiloClient : ISiloCardPictures
 					found[byContent[contentId]] = item;
 				}
 			}
-		}, cancellationToken).ConfigureAwait(false);
+		}, cancellationToken, forPage).ConfigureAwait(false);
 	}
 
 	// every id's own page, or null: the hour's cap can't read them all now (none is asked then), or one didn't come. A title Silo no
