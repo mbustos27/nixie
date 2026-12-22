@@ -86,6 +86,18 @@ namespace FluentFin.Core
 		public static string ServerName { get; set; }
 		public static string BaseUrl { get; set; }
 		public static UserDto CurrentUser { get; set; }
+		/// <summary>The server sent the signed-in user's policy anew (Jellyfin 12, when it is changed): the parental control in it.</summary>
+		public static event Action PolicyChanged;
+
+		internal static void SetPolicy(Guid user, UserPolicy policy)
+		{
+			if (CurrentUser is { } me && me.Id == user)
+			{
+				me.Policy = policy;
+				PolicyChanged?.Invoke();
+			}
+		}
+
 		public static SavedUser CurrentUserCrendentials { get; set; }
 		public static List<PluginInfo> Plugins { get; set; }
 		public static string AccessToken { get; set; }

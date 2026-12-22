@@ -547,6 +547,10 @@ again at once. Until that check answers (3 s at most) the saved index waits, and
 without its Made by Nixie rows (`HomeCache.SavedNixieRows`, never waited for); Home's own fill brings them from the
 index. So no card of a hidden title shows, and nothing else on Home waits. An index saved before 1.11.2 counts as read under no
 limit (a limited profile reads it again once). Nothing of this runs on a Jellyfin server.
+Friends' suggestions (`SuggestionNames`) read the limits once a visit of the Friends page, limited or not, and name only what an index
+read under limits as strict holds. The Jellyfin layer's `UserPolicy` has no field for the limit (silo-server
+`internal/jellycompat/handlers_auth.go`, `userPolicyResponse`; its `AuthenticationProviderId` is `silo-local`), so there no
+suggestion is named unless a kept native session of the same profile says that it has none.
 
 **One whole read.** On a native sign-in the titles' own pages carry Silo's facts (keywords, networks, scores), collected
 by `SiloIndexReads.BeginFacts`. So 1.10's second, native whole read (`SiloCatalogRead.WholeAsync`) and its read of what was

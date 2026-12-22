@@ -289,7 +289,7 @@ public sealed class FriendInbox : IAsyncDisposable
 			running.Book.Keep(running.Poller);
 			if (isNew && pack.Titles.Count > 0)
 			{
-				Said?.Invoke(pack.Titles.Count == 1 ? $"{arrival.From.Name} suggests {pack.Titles[0].Name}." : $"{arrival.From.Name} suggests {pack.Titles.Count} titles.", false);
+				_ = SaySuggestedAsync(arrival.From.Name, pack.Titles);
 			}
 		}
 		else if (arrival.WatchCode is { } code)
@@ -314,6 +314,55 @@ public sealed class FriendInbox : IAsyncDisposable
 		}
 
 		Changed?.Invoke();
+	}
+
+	/// <summary>Whose names a profile may read; null (tests): anyone's.</summary>
+	public SuggestionNames? Names { get; set; }
+
+	// single titles whose names wait for a check; those that come together share one
+	private readonly List<(string From, PackTitle Title)> _unnamed = [];
+	private Task? _naming;
+	private static readonly TimeSpan NameGather = TimeSpan.FromMilliseconds(300);
+	private static readonly TimeSpan NameWait = TimeSpan.FromSeconds(2.7); // with the gathering, 3 s
+
+	internal Task SaySuggestedAsync(string from, IReadOnlyList<PackTitle> titles)
+	{
+		if (titles.Count > 1 || Names is not { IsOpen: false } names)
+		{
+			Said?.Invoke($"{from} suggests {(titles.Count > 1 ? $"{titles.Count} titles" : titles[0].Name)}.", false);
+			return Task.CompletedTask;
+		}
+
+		lock (_unnamed)
+		{
+			_unnamed.Add((from, titles[0]));
+			return _naming ??= NameThemAsync(names);
+		}
+	}
+
+	private async Task NameThemAsync(SuggestionNames names)
+	{
+		while (true)
+		{
+			await Task.Delay(NameGather).ConfigureAwait(false);
+			List<(string From, PackTitle Title)> now;
+			lock (_unnamed)
+			{
+				now = [.. _unnamed];
+				_unnamed.Clear();
+				if (now.Count == 0)
+				{
+					_naming = null;
+					return;
+				}
+			}
+
+			var check = await names.CheckAsync([.. now.Select(n => n.Title)], longest: NameWait).ConfigureAwait(false);
+			foreach (var (from, title) in now)
+			{
+				Said?.Invoke($"{from} suggests {(check.Open ? title.Name : check.Names?.GetValueOrDefault(title) ?? "a title")}.", false);
+			}
+		}
 	}
 
 	private void OnBookChanged()
