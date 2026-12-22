@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using FluentFin.Core.SmartCollections;
 using FluentFin.Core.WhatsNew;
 using Jellyfin.Sdk.Generated.Models;
 
@@ -76,10 +77,13 @@ public partial class HomeViewModel
 
 	private bool _askingDevices;
 
-	/// <summary>Reads what plays on the user's other devices. One read at a time; never throws; an answer for a Home left or another sign-in is dropped.</summary>
+	/// <summary>Nothing is asked while it holds: the display off, standby, the window minimised (design rule 5).</summary>
+	internal PauseGate DevicesPause { get; set; } = PauseGate.App;
+
+	/// <summary>Reads what plays on the user's other devices. One read at a time; never throws; an answer for a Home left or another sign-in is dropped, and a read that failed leaves the row as it is.</summary>
 	public async Task RefreshOtherDevices()
 	{
-		if (!_shown || _askingDevices)
+		if (!_shown || _askingDevices || DevicesPause.Paused)
 		{
 			return;
 		}
@@ -88,10 +92,9 @@ public partial class HomeViewModel
 		var session = Session;
 		try
 		{
-			var sessions = await JellyfinClient.GetActiveSessions();
-			if (_shown && Session == session)
+			if (await JellyfinClient.GetActiveSessions() is { } sessions && _shown && Session == session)
 			{
-				ShowOtherDevices(OtherDevices.Of(sessions ?? [], session.User, SessionInfo.DeviceId, _time.GetUtcNow()));
+				ShowOtherDevices(OtherDevices.Of(sessions, session.User, SessionInfo.DeviceId, _time.GetUtcNow()));
 			}
 		}
 		catch (Exception)

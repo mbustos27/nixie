@@ -280,7 +280,7 @@ public sealed class SiloProfileSettingsTests : IDisposable
 	{
 		_silo.Own[("p-main", "playback.audio_language")] = "\"ja\"";
 		await SignIn();
-		Assert.True(_client.KeepOnThisPc(new SiloProfileValues("eng", "eng")));
+		Assert.True(await _client.KeepOnThisPcAsync(new SiloProfileValues("eng", "eng")));
 		Assert.Empty(_silo.Writes);
 
 		var saved = await _client.SaveProfileSettingsAsync(new SiloProfileValues(AudioLanguage: "", SubtitleMode: UserConfiguration_SubtitleMode.None));
@@ -299,11 +299,51 @@ public sealed class SiloProfileSettingsTests : IDisposable
 		Assert.Equal(("PUT", """{"value":"fra"}"""), (_silo.Writes[^1].Method, _silo.Writes[^1].Body));
 	}
 
+	[WindowsFact(NeedsWindows.TwoWindows)]
+	public async Task WhileAnotherWindowHoldsTheFile_AChangeDoesNotHoldItsCaller_NorARead()
+	{
+		await SignIn();
+		await _client.ReadProfileSettingsAsync();
+		var name = new SiloProfileSettingsStore(Path.Combine(_folder, "Data", "SiloPreferences")).LockName(_client.SessionKey);
+		using var held = new ManualResetEventSlim();
+		using var release = new ManualResetEventSlim();
+		var other = Task.Factory.StartNew(() =>
+		{
+			using var window = new Mutex(true, name);
+			try
+			{
+				held.Set();
+				release.Wait();
+			}
+			finally
+			{
+				window.ReleaseMutex();
+			}
+		}, TaskCreationOptions.LongRunning);
+		held.Wait();
+
+		var waited = System.Diagnostics.Stopwatch.StartNew();
+		var kept = _client.KeepOnThisPcAsync(new SiloProfileValues("eng"));
+		var called = waited.Elapsed;
+		await Task.Delay(200); // the write is at the lock by now
+		waited.Restart();
+		Assert.NotNull(_client.KeptProfileSettings(copyIsFresh: false));
+		var read = waited.Elapsed;
+		var waiting = !kept.IsCompleted;
+		release.Set();
+		await other;
+
+		Assert.True(await kept);
+		Assert.True(waiting, "the test's window didn't hold the lock the client takes");
+		Assert.True(called < TimeSpan.FromSeconds(2) && read < TimeSpan.FromSeconds(2), $"the caller waited {called}, a read {read}");
+		Assert.Equal("eng", _client.KeptProfileSettings(copyIsFresh: false)!.Values.AudioLanguage);
+	}
+
 	[Fact]
 	public async Task ASettingSiloRefuses_IsSaid_AndThisPcsChoiceOfItStays()
 	{
 		await SignIn();
-		Assert.True(_client.KeepOnThisPc(new SiloProfileValues(SubtitleMode: UserConfiguration_SubtitleMode.Always, NextEpisode: true)));
+		Assert.True(await _client.KeepOnThisPcAsync(new SiloProfileValues(SubtitleMode: UserConfiguration_SubtitleMode.Always, NextEpisode: true)));
 		_silo.Refuse.Add("playback.show_forced_subtitles"); // half of the mode
 
 		var saved = await _client.SaveProfileSettingsAsync(new SiloProfileValues("not a language", null, UserConfiguration_SubtitleMode.None, false));
@@ -334,7 +374,7 @@ public sealed class SiloProfileSettingsTests : IDisposable
 	{
 		await SignIn();
 		await _client.ReadProfileSettingsAsync();
-		Assert.True(_client.KeepOnThisPc(new SiloProfileValues("eng", "eng")));
+		Assert.True(await _client.KeepOnThisPcAsync(new SiloProfileValues("eng", "eng")));
 		using var stop = new CancellationTokenSource();
 		_silo.OnWrite = () =>
 		{
@@ -387,7 +427,7 @@ public sealed class SiloProfileSettingsTests : IDisposable
 	{
 		await SignIn();
 		await _client.ReadProfileSettingsAsync();
-		Assert.True(_client.KeepOnThisPc(new SiloProfileValues(NextEpisode: false)));
+		Assert.True(await _client.KeepOnThisPcAsync(new SiloProfileValues(NextEpisode: false)));
 		Assert.False(SessionInfo.CurrentUser.Configuration!.EnableNextEpisodeAutoPlay); // at once, with no restart
 
 		_silo.Own[("p-main", "playback.audio_language")] = "\"ja\""; // changed in another Silo app

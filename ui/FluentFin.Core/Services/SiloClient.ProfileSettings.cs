@@ -30,9 +30,9 @@ public interface ISiloProfileSettings
 
 	/// <summary>
 	/// Makes <paramref name="values"/> all that this PC keeps over the profile's (a null follows Silo again). Nothing is sent. False when it
-	/// couldn't be kept.
+	/// couldn't be kept. Written off the caller's thread (another window can hold the file's lock for seconds), for the profile signed in at the call.
 	/// </summary>
-	bool KeepOnThisPc(SiloProfileValues values);
+	Task<bool> KeepOnThisPcAsync(SiloProfileValues values);
 
 	/// <summary>
 	/// The settings in force from what this PC keeps, with nothing asked of Silo. <paramref name="copyIsFresh"/>: the copy is what Silo just
@@ -176,15 +176,25 @@ public sealed partial class SiloClient : ISiloProfileSettings
 		return key != SessionKey ? null : new SiloSettingsSaved(taken, change.Without(taken), Follow(SiloProfileSettings.Resolve(store.InForce(key), silo)), kept);
 	}
 
-	public bool KeepOnThisPc(SiloProfileValues values)
+	public async Task<bool> KeepOnThisPcAsync(SiloProfileValues values)
 	{
 		ArgumentNullException.ThrowIfNull(values);
-		if (HomeSession is null || ProfileSettings is not { } store || !store.Change(SessionKey, kept => kept with { ThisPc = values }))
+		if (HomeSession is null || ProfileSettings is not { } store)
 		{
 			return false;
 		}
 
-		Follow(SiloProfileSettings.Resolve(store.InForce(SessionKey), null));
+		var key = SessionKey;
+		if (!await Task.Run(() => store.Change(key, kept => kept with { ThisPc = values })).ConfigureAwait(false))
+		{
+			return false;
+		}
+
+		if (key == SessionKey)
+		{
+			Follow(SiloProfileSettings.Resolve(store.InForce(key), null));
+		}
+
 		return true;
 	}
 

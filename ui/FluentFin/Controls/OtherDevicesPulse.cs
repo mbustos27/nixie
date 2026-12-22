@@ -8,7 +8,7 @@ namespace FluentFin.Controls;
 /// <summary>
 /// Nixie 1.21 (On your other devices): <c>lc:OtherDevicesPulse.Home="{x:Bind ViewModel}"</c> on Home's row, in every theme: the row is read
 /// once Home is drawn, and again every <see cref="HomeViewModel.OtherDevicesEvery"/> while its page is in the window and the window is in sight. Leaving Home stops the
-/// timer; a minimized window asks nothing (design rule 5).
+/// timer; a minimized window asks nothing, nor does Home while the display is off (HomeViewModel.DevicesPause; design rule 5).
 /// </summary>
 public static class OtherDevicesPulse
 {

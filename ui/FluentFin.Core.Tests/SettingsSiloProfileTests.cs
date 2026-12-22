@@ -53,8 +53,22 @@ public sealed class SettingsSiloProfileTests : IDisposable
 			return SiloProfileSettings.Resolve(Kept, Away ? null : OnSilo);
 		}
 
-		public bool Keep(SiloProfileValues values)
+		/// <summary>Another window holds the file: a write waits for it.</summary>
+		public TaskCompletionSource? FileHeld { get; set; }
+
+		public int Writing { get; private set; }
+
+		public List<SiloProfileValues> Written { get; } = [];
+
+		public async Task<bool> Keep(SiloProfileValues values)
 		{
+			Writing++;
+			if (FileHeld is { } held)
+			{
+				await held.Task;
+			}
+
+			Written.Add(values);
 			if (!DiskFull)
 			{
 				Kept = Kept with { ThisPc = values };
@@ -80,7 +94,7 @@ public sealed class SettingsSiloProfileTests : IDisposable
 		_client.Setup(x => x.GetCultures()).ReturnsAsync([Culture("Japanese", "jpn"), Culture("English", "eng"), Culture("French", "fre")]);
 		var silo = _client.As<ISiloProfileSettings>();
 		silo.Setup(x => x.ReadProfileSettingsAsync(It.IsAny<CancellationToken>())).Returns(_silo.Read);
-		silo.Setup(x => x.KeepOnThisPc(It.IsAny<SiloProfileValues>())).Returns<SiloProfileValues>(_silo.Keep);
+		silo.Setup(x => x.KeepOnThisPcAsync(It.IsAny<SiloProfileValues>())).Returns<SiloProfileValues>(_silo.Keep);
 		silo.Setup(x => x.KeptProfileSettings(It.IsAny<bool>())).Returns<bool>(fresh => SiloProfileSettings.Resolve(_silo.Kept, fresh ? _silo.Kept.Copy : null));
 		silo.Setup(x => x.SaveProfileSettingsAsync(It.IsAny<SiloProfileValues>(), It.IsAny<CancellationToken>())).Returns<SiloProfileValues, CancellationToken>((v, _) => _silo.Save(v));
 		SessionInfo.CurrentUser = new UserDto { Id = _userId, Configuration = new UserConfiguration() };
@@ -197,6 +211,57 @@ public sealed class SettingsSiloProfileTests : IDisposable
 		await vm.SiloRead;
 		Assert.Equal(("jpn", "From your Silo profile."), (vm.AudioLanguage?.Code, vm.AudioLanguageSource));
 		Assert.Equal(("fre", "Only on this PC."), (vm.SubtitleLanguage?.Code, vm.SubtitleLanguageSource));
+	}
+
+	[Fact]
+	public async Task QuickChanges_WhileTheFileIsHeld_AreWrittenInTheirOrder_AndTheLastOneStays()
+	{
+		var vm = await Open();
+		var held = _silo.FileHeld = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		vm.AudioLanguage = vm.Languages.Single(x => x.Code == "fre");
+		await Until(() => _silo.Writing == 1); // the page goes on while the write waits
+		vm.AudioLanguage = vm.Languages.Single(x => x.Code == "eng");
+		vm.AutoPlayNextEpisode = false;
+		await Task.Delay(100);
+		Assert.Equal(1, _silo.Writing); // one at a time
+
+		held.SetResult();
+		await Until(() => _silo.Written.Count == 2 && vm.NextEpisodeIsThisPc);
+		Assert.Equal([new SiloProfileValues("fre"), new SiloProfileValues("eng", NextEpisode: false)], _silo.Written);
+		Assert.Equal(("eng", false, ""), (vm.AudioLanguage?.Code, vm.AutoPlayNextEpisode, vm.SaveError));
+	}
+
+	[Fact]
+	public async Task APickMadeWhileUseProfilesIsWritten_IsNotTakenBack()
+	{
+		_silo.Kept = new SiloKeptSettings(new SiloProfileValues("fre"), null);
+		var vm = await Open();
+		var held = _silo.FileHeld = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var use = vm.UseSiloProfileCommand.ExecuteAsync("audio");
+		vm.AutoPlayNextEpisode = false;
+		held.SetResult();
+		await use;
+
+		Assert.Equal(("jpn", false), (vm.AudioLanguage?.Code, vm.AutoPlayNextEpisode));
+		await Until(() => vm.NextEpisodeIsThisPc);
+		Assert.Equal(new SiloProfileValues(NextEpisode: false), _silo.Kept.ThisPc);
+	}
+
+	[Fact]
+	public async Task SilosAnswer_DuringASaveUnderWay_DoesNotTakeThePickBack()
+	{
+		var answer = new TaskCompletionSource();
+		_silo.Kept = new SiloKeptSettings(SiloProfileValues.None, new SiloProfileValues("eng", "eng", UserConfiguration_SubtitleMode.Smart, true));
+		_silo.Answers = answer.Task;
+		var vm = await Open();
+		var held = _silo.FileHeld = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		vm.SubtitleLanguage = vm.Languages.Single(x => x.Code == "fre");
+		await Until(() => _silo.Writing == 1);
+		answer.SetResult();
+		await Task.Delay(50);
+		held.SetResult();
+		await vm.SiloRead;
+		Assert.Equal(("jpn", "fre", true), (vm.AudioLanguage?.Code, vm.SubtitleLanguage?.Code, vm.SubtitleLanguageIsThisPc));
 	}
 
 	[Fact]

@@ -124,6 +124,28 @@ public sealed class SiloClientCatalogTests : IDisposable
 		Assert.All(page.Items, x => Assert.Equal(Movies, x.ParentId));
 	}
 
+	// Nixie 1.21 (shuffle): a library of no kind the index doesn't hold
+	[Theory]
+	[InlineData(60, 1)]
+	[InlineData(5000, 2)]
+	public async Task AMixedLibrarysShuffle_IsAStretchOfItsTitles_InTwoRequestsHoweverBig(int titles, int requests)
+	{
+		_fake.List = FakeSiloCatalog.Films(titles);
+		var library = new BaseItemDto { Id = (await _client.GetUserViews())[0].Id, Type = BaseItemDto_Type.CollectionFolder };
+		Assert.Equal(Math.Min(100, titles), (await _client.GetShuffleTitles(library, 100))!.Count);
+		var asked = _fake.Asked.Where(x => x.StartsWith("/api/v2/catalog?", StringComparison.Ordinal)).ToList();
+		Assert.InRange(asked.Count, 1, requests); // the stretch can be the first one
+		Assert.All(asked, x => Assert.Contains("type=video", x, StringComparison.Ordinal));
+	}
+
+	[Fact]
+	public async Task AMixedLibrarysShuffle_SiloCouldNotAnswer_IsNull()
+	{
+		var library = new BaseItemDto { Id = (await _client.GetUserViews())[0].Id, Type = BaseItemDto_Type.CollectionFolder };
+		_fake.Route("/api/v2/catalog", (_, _) => throw new SiloException(SiloFailure.Unreachable));
+		Assert.Null(await _client.GetShuffleTitles(library, 100));
+	}
+
 	// Nixie 1.12.3 (the review's Major): a library's pages in the sort it shows, where Silo's catalog sorts by it (one term)
 	[Theory]
 	[InlineData(ItemSortBy.DateCreated, SortOrder.Descending, "sort=-added_at")]

@@ -906,7 +906,7 @@ public partial class SettingsViewModel(ISettings settings, IMpvBackend mpvBacken
 		{
 			if (SiloProfile is { } siloProfile)
 			{
-				SaveOnThisPc(siloProfile, loadedUser); // 1.21: nothing goes to Silo until Save to Silo profile
+				await SaveOnThisPc(siloProfile, loadedUser); // 1.21: nothing goes to Silo until Save to Silo profile
 				return;
 			}
 

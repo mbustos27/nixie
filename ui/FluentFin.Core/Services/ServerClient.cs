@@ -271,9 +271,11 @@ public sealed class ServerClient : IJellyfinClient, IJournalServer
 
 	public Task<SystemStorageDto?> GetSystemStorage() => _active.GetSystemStorage();
 
-	public Task<List<SessionInfoDto>> GetActiveSessions() => _active.GetActiveSessions();
+	public Task<List<SessionInfoDto>?> GetActiveSessions() => _active.GetActiveSessions();
 
-	public Task<IReadOnlyList<BaseItemDto>?> GetReleases(DateOnly from, DateOnly to, CancellationToken cancellationToken = default) => _active.GetReleases(from, to, cancellationToken); // 1.21 (calendar)
+	public Task<WhatsNew.ReleasesRead?> GetReleases(DateOnly from, DateOnly to, CancellationToken cancellationToken = default) => _active.GetReleases(from, to, cancellationToken); // 1.21 (calendar)
+
+	public Task<IReadOnlyList<BaseItemDto>?> GetShuffleTitles(BaseItemDto library, int most, CancellationToken cancellationToken = default) => _active.GetShuffleTitles(library, most, cancellationToken); // 1.21 (shuffle)
 
 	public Task<ActivityLogEntryQueryResult?> GetActivities(DateTimeOffset minDate, bool hasUserId) => _active.GetActivities(minDate, hasUserId);
 

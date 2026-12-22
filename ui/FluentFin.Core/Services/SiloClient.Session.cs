@@ -219,7 +219,7 @@ public sealed partial class SiloClient
 		}
 
 		// 1.21: as this PC's own choices, over the Silo profile's (SiloProfileSettings.Resolve): only what differs from what is in force
-		return KeptProfileSettings(copyIsFresh: false) is { } now && KeepOnThisPc(now.ThisPcWith(new SiloProfileValues(configuration.AudioLanguagePreference ?? "",
+		return KeptProfileSettings(copyIsFresh: false) is { } now && await KeepOnThisPcAsync(now.ThisPcWith(new SiloProfileValues(configuration.AudioLanguagePreference ?? "",
 			configuration.SubtitleLanguagePreference ?? "", configuration.SubtitleMode ?? now.Values.SubtitleMode, configuration.EnableNextEpisodeAutoPlay ?? now.Values.NextEpisode)));
 	}
 

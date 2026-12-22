@@ -110,9 +110,17 @@ public partial class SettingsViewModel
 			}
 
 			await FlushPending(); // a pick made meanwhile is kept, not taken back by the answer
-			if (_loadedUserId == user && SessionInfo.CurrentUser?.Id == user && PlaybackPreferences.IsLoaded)
+			await _saving.WaitAsync(); // nor is one whose save is still under way
+			try
 			{
-				ShowSiloPreferences(user, silo.KeptProfileSettings(now.Read) ?? now, null);
+				if (_loadedUserId == user && SessionInfo.CurrentUser?.Id == user && PlaybackPreferences.IsLoaded)
+				{
+					ShowSiloPreferences(user, silo.KeptProfileSettings(now.Read) ?? now, null, _siloNow?.Values);
+				}
+			}
+			finally
+			{
+				_saving.Release();
 			}
 		}
 		catch (Exception)
@@ -121,10 +129,20 @@ public partial class SettingsViewModel
 		}
 	}
 
-	// note: null for the card's own words, else what to say instead
-	private void ShowSiloPreferences(Guid? user, SiloResolvedSettings now, string? note)
+	// note: null for the card's own words, else what to say instead. before: what the pickers said when what is shown now was begun: a pick
+	// made since stays as picked (its own save is on its way)
+	private void ShowSiloPreferences(Guid? user, SiloResolvedSettings now, string? note, SiloProfileValues? before = null)
 	{
-		ShowPreferences(user, now.ToConfiguration(), _siloLanguages);
+		var shown = now.Values;
+		if (before is { } was && _pendingSave is not null && Picked is var picked)
+		{
+			shown = new(picked.AudioLanguage == was.AudioLanguage ? shown.AudioLanguage : picked.AudioLanguage,
+				picked.SubtitleLanguage == was.SubtitleLanguage ? shown.SubtitleLanguage : picked.SubtitleLanguage,
+				picked.SubtitleMode == was.SubtitleMode ? shown.SubtitleMode : picked.SubtitleMode,
+				picked.NextEpisode == was.NextEpisode ? shown.NextEpisode : picked.NextEpisode);
+		}
+
+		ShowPreferences(user, (now with { Values = shown }).ToConfiguration(), _siloLanguages);
 		ShowSiloSources(now, note);
 	}
 
@@ -150,7 +168,7 @@ public partial class SettingsViewModel
 	private SiloProfileValues Picked => new(AudioLanguage?.Code ?? "", SubtitleLanguage?.Code ?? "", SubtitleMode?.Mode ?? UserConfiguration_SubtitleMode.Default, AutoPlayNextEpisode);
 
 	// the page's picks kept for this PC; called under _saving
-	private void SaveOnThisPc(ISiloProfileSettings silo, Guid loadedUser)
+	private async Task SaveOnThisPc(ISiloProfileSettings silo, Guid loadedUser)
 	{
 		if (_siloNow is not { } was || SessionInfo.CurrentUser?.Id != loadedUser)
 		{
@@ -158,10 +176,11 @@ public partial class SettingsViewModel
 			return;
 		}
 
-		Keep(silo, was, was.ThisPcWith(Picked));
+		await Keep(silo, was, was.ThisPcWith(Picked), loadedUser);
 	}
 
-	private bool Keep(ISiloProfileSettings silo, SiloResolvedSettings was, SiloProfileValues here)
+	// false: not kept, or another profile by now (its page is not touched). Under _saving, so quick changes are written in their order
+	private async Task<bool> Keep(ISiloProfileSettings silo, SiloResolvedSettings was, SiloProfileValues here, Guid user)
 	{
 		if (here == was.ThisPc)
 		{
@@ -169,7 +188,14 @@ public partial class SettingsViewModel
 			return true;
 		}
 
-		if (!silo.KeepOnThisPc(here) || silo.KeptProfileSettings(was.Read) is not { } now)
+		var kept = await silo.KeepOnThisPcAsync(here);
+		if (SessionInfo.CurrentUser?.Id != user)
+		{
+			SaveError = "";
+			return false;
+		}
+
+		if (!kept || silo.KeptProfileSettings(was.Read) is not { } now)
 		{
 			SaveError = "Your change couldn't be saved on this PC. Check that its drive has free space, then try again.";
 			return false;
@@ -222,9 +248,10 @@ public partial class SettingsViewModel
 				"next" => was.ThisPc with { NextEpisode = null },
 				_ => was.ThisPc,
 			};
-			if (Keep(silo, was, here) && _siloNow is { } now)
+			var before = Picked;
+			if (await Keep(silo, was, here, user) && _siloNow is { } now)
 			{
-				ShowSiloPreferences(user, now, null);
+				ShowSiloPreferences(user, now, null, before);
 			}
 		}
 		finally
@@ -248,6 +275,7 @@ public partial class SettingsViewModel
 
 			CanSaveToSiloProfile = false;
 			SiloProfileNote = "Saving to your Silo profile…";
+			var before = Picked;
 			var saved = await silo.SaveProfileSettingsAsync(was.ThisPc);
 			if (saved is null || SessionInfo.CurrentUser?.Id != user)
 			{
@@ -255,7 +283,7 @@ public partial class SettingsViewModel
 				return;
 			}
 
-			ShowSiloPreferences(user, saved.Now, SavedWords(saved));
+			ShowSiloPreferences(user, saved.Now, SavedWords(saved), before);
 			SubtitlesFollow(was, saved.Now);
 		}
 		catch (Exception)

@@ -101,21 +101,13 @@ public partial class GlobalCommands(INavigationServiceCore navigationService,
 	public async Task Shuffle(BaseItemDto dto) =>
 		await PlayShuffled(await WhatsNew.ShuffleSource.OfTitle(jellyfinClient, dto, Pick), dto);
 
-	/// <summary>Nixie 1.21: a library's Shuffle (its toolbar), from the index in memory: nothing of the library is read for it but a few shows' episodes.</summary>
+	/// <summary>Nixie 1.21: a library's Shuffle (its toolbar), from the index in memory, and from the server for one the index doesn't hold.</summary>
 	public async Task ShuffleLibrary(BaseItemDto library)
 	{
-		if (library.Id is not { } id)
+		if (library.Id is not null)
 		{
-			return;
+			await PlayShuffled(await WhatsNew.ShuffleSource.OfLibrary(jellyfinClient, SmartCollectionServices.Index?.Current, library, Pick), library);
 		}
-
-		if (SmartCollectionServices.Index?.Current is not { } snapshot)
-		{
-			ItemUserData.Say($"{AppIdentity.Name} is still reading this library. Try Shuffle again in a moment.");
-			return;
-		}
-
-		await PlayShuffled(await WhatsNew.ShuffleSource.OfLibrary(jellyfinClient, snapshot, id, Pick), library);
 	}
 
 	private Task PlayShuffled(IReadOnlyList<BaseItemDto>? queue, BaseItemDto of)
@@ -132,9 +124,9 @@ public partial class GlobalCommands(INavigationServiceCore navigationService,
 
 	/// <summary>
 	/// Nixie 1.21 (On your other devices): Continue here: the title from where the other device is, with its show's queue around an episode as
-	/// Play has. The other device goes on as it was. FluentFin's own players start at the resume point the server keeps.
+	/// Play has. A place the other device didn't say is the server's resume point, never the start. The other device goes on as it was. FluentFin's own players start at the resume point the server keeps.
 	/// </summary>
-	public async Task ContinueHere(BaseItemDto item, TimeSpan position)
+	public async Task ContinueHere(BaseItemDto item, TimeSpan? position)
 	{
 		if (item.Id is not { } id)
 		{
@@ -149,6 +141,17 @@ public partial class GlobalCommands(INavigationServiceCore navigationService,
 		}
 
 		PerfLog.PlayPressed();
+		if (position is null)
+		{
+			if (await jellyfinClient.GetItem(id) is not { } kept)
+			{
+				ItemUserData.Say($"Couldn't continue {(string.IsNullOrWhiteSpace(item.Name) ? "this" : item.Name.Trim())}. {LoadMessages.CheckServer()}");
+				return;
+			}
+
+			position = TimeSpan.FromTicks(kept.UserData?.PlaybackPositionTicks ?? 0);
+		}
+
 		List<Guid> ids = [id];
 		if (item is { Type: BaseItemDto_Type.Episode, SeriesId: { } series } && (await jellyfinClient.GetSeriesEpisodes(series))?.Items is { } episodes)
 		{
@@ -157,7 +160,7 @@ public partial class GlobalCommands(INavigationServiceCore navigationService,
 		}
 
 		navigationService.NavigateTo("FluentFin.ViewModels.VideoPlayerViewModel", new Mpv.QueuePlayRequest(item,
-			Mpv.BridgePlayRequest.FromPlaylist(ids, ids.IndexOf(id), position.Ticks, selection: null)));
+			Mpv.BridgePlayRequest.FromPlaylist(ids, ids.IndexOf(id), position.Value.Ticks, selection: null)));
 	}
 	// end 1.21
 
