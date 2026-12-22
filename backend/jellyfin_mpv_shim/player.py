@@ -40,6 +40,7 @@ from .mpv_events import observe as observe_property
 from .mpv_events import wait_property
 from . import playback_stalls  # FluentFin MPV (devlogs): stalls in the log
 from . import cancelled_start  # FluentFin MPV (1.12.3 logs)
+from . import open_name  # FluentFin MPV (1.22.1): no token in a name
 from .player_audio import AudioMixin
 from .player_reporting import ReportingMixin
 from . import player_window
@@ -1443,6 +1444,12 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         # `mpv_scripts`. Nothing is on screen yet, so the gap costs nothing.
         if osc_style == "mpv":
             self._load_classic_osc()
+
+        # FluentFin MPV (1.22.1): the hook that lets a file's name differ
+        # from the address mpv opens (open_name).
+        self._names().attach(self._player, get_resource(open_name.SCRIPT))
+        open_name.quiet(lambda: self._mpv_option("msg-level"),
+                        lambda v: self._mpv_option("msg-level", v))
 
         # The menu object must survive mpv re-creation (crash recovery,
         # idle-quit): its is_menu_shown state gates idle_quit, and callers
@@ -5307,11 +5314,37 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
             options["sid"] = sub
         return options
 
+    def _names(self):
+        """FluentFin MPV (1.22.1): this player's `open_name.OpenName`."""
+        names = getattr(self, "_open_names", None)
+        if names is None:
+            names = self._open_names = open_name.OpenName()
+        return names
+
+    def _mpv_option(self, name, *value):
+        """Read (or with a value, write) a property as mpv's own type, on
+        either backend."""
+        if is_using_ext_mpv:
+            if value:
+                return self._player.command("set_property", name, value[0])
+            return self._player.command("get_property", name)
+        if value:
+            return self._player._set_property(name, value[0])
+        return self._player._get_property(name)
+
+    def _read_open_ack(self):
+        return self._mpv_option(open_name.ACK)
+
     def _load_url(self, url, options):
         """FluentFin MPV: ``loadfile`` with per-file ``options`` where this
         mpv takes them; a plain load when there are none, when the mpv's
         version is unknown, or when it refuses them (configure_streams
-        selects the tracks either way)."""
+        selects the tracks either way).
+
+        1.22.1: what is loaded is the address's NAME, without its token,
+        once mpv's hook holds the address itself (`open_name`); else the
+        address, as before."""
+        url = self._names().load_name(self._player, url, self._read_open_ack)
         where = getattr(self, "_loadfile_index", None)
         if options and where is not None:
             joined = ",".join("%s=%s" % (k, v) for k, v in options.items())
@@ -5462,6 +5495,12 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         from .fluentfin_osc import sidecar_labels
 
         title, lang = sidecar_labels(video, sub_id)
+        # FluentFin MPV (1.22.1): a sidecar whose address carries the token
+        # is fetched here and mpv gets the file (`open_name`): ``sub-add``
+        # runs no hook, and mpv's own pages print a track's address.
+        if open_name.carries_token(url):
+            self._fetch_sidecar(video, epoch, sub_id, url, title, lang)
+            return
         try:
             self._player.command_async("sub-add", url, "auto", title, lang,
                                        callback=landed)
@@ -5469,6 +5508,51 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
             self._pending_subs.pop(sub_id, None)
             log.warning("PlayerManager::could not load external subtitle %s",
                         sub_id, exc_info=True)
+
+    def _fetch_sidecar(self, video, epoch, sub_id, url, title, lang):
+        """FluentFin MPV (1.22.1): fetch a sidecar off the lock and hand mpv
+        the local file. Lands in `_external_sub_added` like mpv's own add,
+        with the file's path where the address was."""
+        names = self._names()
+        if getattr(self, "_sidecar_epoch", None) != epoch:
+            self._sidecar_epoch = epoch
+            try:
+                names.folder(conffile.confdir(APP_NAME))
+            except Exception:
+                log.warning("no folder for subtitle sidecars", exc_info=True)
+        path = names.sidecar_path(url, sub_id, epoch)
+        try:
+            verify = bool(video.client.config.data.get("auth.ssl", True))
+        except Exception:
+            verify = True
+        player = self._player
+
+        def run():
+            error = None
+            try:
+                if path is None:
+                    raise OSError("no folder for the sidecar")
+                open_name.fetch_sidecar(url, path, verify=verify)
+            except Exception as failure:
+                # the class only: a requests error's text holds the address
+                error = type(failure).__name__
+            if error is not None or epoch != self._play_epoch:
+                self.put_task(self._external_sub_added, epoch, sub_id, path,
+                              error or "superseded")
+                return
+
+            def landed(error, result):
+                self.put_task(self._external_sub_added, epoch, sub_id, path,
+                              error)
+
+            try:
+                player.command_async("sub-add", path, "auto", title, lang,
+                                     callback=landed)
+            except Exception as failure:
+                self.put_task(self._external_sub_added, epoch, sub_id, path,
+                              type(failure).__name__)
+
+        Thread(target=run, name="sidecar-%s" % sub_id, daemon=True).start()
 
     @synchronous("_lock")
     def _external_sub_added(self, epoch, sub_id, url, error):
@@ -5507,7 +5591,8 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
             return None
         for tr in tracks:
             if (tr.get("type") == "sub"
-                    and tr.get("external-filename") == sub_url):
+                    and open_name.same_file(tr.get("external-filename"),
+                                            sub_url)):
                 return tr.get("id")
         return None
 
