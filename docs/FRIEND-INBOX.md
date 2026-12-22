@@ -191,8 +191,22 @@ address, never names or titles. Turning it off deletes what it holds." Add it to
 - **Showing a friend's title** follows the suggestions' age-limit rule (`SuggestionNames`): with a limit, only a title the server shows that
   profile is named, by the server's own name for it; otherwise the card says "Watching".
 - **Taking it back:** choosing Nothing writes "offline" in the old value's place, kept one minute, so the friend's Nixie stops saying Online at
-  once; the relay's sweep deletes it. Removing a friend deletes the value and their grant. Turning Friend status or the inbox off says
-  "offline" to everyone shared with and revokes every grant, which deletes what friends left in this box.
+  once. Removing a friend does the same first, and then revokes their grant. Turning Friend status or the inbox off says "offline" to
+  everyone shared with and revokes every grant, which deletes what friends left in this box.
+- **What the relay still holds after that:** a value past its time is no longer handed out (`list` leaves it out), and the Worker's sweep
+  deletes the row up to about a day later (`slots.js`, `sweep`, once in 24 hours). So the sealed "offline" stops being served within a
+  minute and is gone from the relay within about a day. The app's text says that, not "a minute later the server holds none of it".
+- **Switched off with no line:** when the inbox is switched off and the relay can't be reached, the grants and values can't be taken back
+  then. They are kept in `friend-status.json` and taken back the next time the inbox is on (also with Friend status off by then). They are
+  not retried while the inbox is off: off means not one request. Until then the relay still lets those friends' keys write to this box,
+  nothing reads what they write, and this PC's own values run out by themselves in 15 minutes at most.
+- **A friend who doesn't let this PC in** (an older Nixie, Friend status off there, or 16 friends already): the write is turned away, the
+  card says "Shared once Sam's Nixie allows it", and it is tried again after 20 seconds, 2 minutes, then every 10 minutes, and from the
+  fifth try once an hour, until their Nixie's status shows up here.
+- **A profile with an age limit never sends a title:** "What I'm watching" then says that something is watched, without the title, and
+  the menu says so. A profile switch drops the title that was read for the profile before.
+- **Away** also when nobody has touched the PC for 5 minutes with Nixie in front (Windows' last-input time, or Nixie's own for a gamepad);
+  a film that plays is never away.
 - **Sleep, offline, another window holding the inbox, close:** the loop stops with the inbox (`FriendInbox.State`), after one "offline" when there
   is still a line; it starts again with it. Not one request while stopped.
 - **Pace:** with the socket up and nobody shared with, the box is read on a nudge and every 15 minutes; sharing renews every 2 minutes in front.

@@ -199,6 +199,20 @@ public sealed class FriendPresenceTests : IDisposable
 	}
 
 	/// <summary>
+	/// The line said "a minute later the server holds none of it". The relay stops handing a value out when its minute is over, and deletes
+	/// the row in a sweep that runs once in 24 hours (tools/friend-inbox/src/friends/slots.js).
+	/// </summary>
+	[Fact]
+	public void The_line_on_taking_it_back_says_what_the_server_does_and_when()
+	{
+		Assert.EndsWith("Choosing Nothing takes it back: your friend's Nixie is told you're offline, the server stops handing that out within a minute and deletes it within a day.", FriendsViewModel.SharingText, StringComparison.Ordinal);
+		Assert.DoesNotContain("holds none", FriendsViewModel.SharingText, StringComparison.Ordinal);
+		var relay = File.ReadAllText(Path.Combine(HomeAndLibraryXamlTests.RepoRoot, "..", "tools", "friend-inbox", "src", "friends", "slots.js"));
+		Assert.Contains("? now + 24 * HOUR : Infinity;", relay, StringComparison.Ordinal); // the sweep: if this changes, so does the line
+		Assert.Contains("AND expires > ? ORDER BY id LIMIT ?", relay, StringComparison.Ordinal); // a read leaves out what has run out
+	}
+
+	/// <summary>
 	/// The inbox switched off with no line: what the relay holds can't be taken back then. Off means not one request, so it is not tried again
 	/// while the inbox is off; it is finished when the inbox is on again, also with friend status off by then.
 	/// </summary>
