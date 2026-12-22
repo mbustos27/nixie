@@ -406,7 +406,7 @@ public sealed partial class TitleSeries
 		return words.Length > second && Tells(words[0]) && Tells(words[second]) ? string.Join(' ', words.Take(second + 1)) : null;
 	}
 
-	private static bool Tells(string word) => word.Length >= 3 && !Plain.Contains(word) && word.All(char.IsLetter);
+	private static bool Tells(string word) => word.Length >= 3 && !Plain.Contains(word) && !Umbrella.Contains(word) && word.All(char.IsLetter);
 
 	// the first words as the title writes them, without the possessive
 	private static string NameOf(string title, string start)

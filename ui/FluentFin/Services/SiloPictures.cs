@@ -97,6 +97,9 @@ internal static class SiloPictures
 	/// <summary>1.22: whether a picture came for <paramref name="source"/>, a Silo one (its Image raises nothing when none does); null: not one.</summary>
 	public static Task<bool>? Came(ImageSource? source) => source is BitmapImage bitmap && s_sources.TryGetValue(bitmap, out var made) ? made.Done : null;
 
+	/// <summary>1.22: how long the server of <paramref name="source"/>, a Silo picture, still asks to be left alone; null: it doesn't.</summary>
+	public static TimeSpan? PauseLeft(ImageSource? source) => source is BitmapImage bitmap && s_sources.TryGetValue(bitmap, out var made) ? Keeper?.PauseLeft(made.Uri) : null;
+
 	/// <summary>1.22: <paramref name="failed"/>'s picture, asked for once more; null when its address isn't known.</summary>
 	public static ImageSource? Again(ImageSource? failed) => failed is BitmapImage was && SourceOf(was) is { } uri
 		? SiloPictures.Bitmap(uri, was.DecodePixelWidth) ?? new BitmapImage { CreateOptions = BitmapCreateOptions.IgnoreImageCache, DecodePixelWidth = was.DecodePixelWidth, UriSource = uri }

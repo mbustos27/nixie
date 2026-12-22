@@ -33,4 +33,16 @@ public sealed class PictureTally122Tests
 		Shows("HomePage", log);
 		Assert.Single(log.Entries.Select(e => e.Message), x => x.Contains("[pictures]", StringComparison.Ordinal)); // every picture there: nothing to say
 	}
+
+	/// <summary>A screen of cards that failed together asks again over some seconds, never before the wait the server asked for; twice in all.</summary>
+	[Fact]
+	public void ACardsNextTry_IsSpread_AndKeepsTheServersWait()
+	{
+		static double Of(int tries, double? asked, double draw) => PictureRetry.Wait(tries, asked is { } s ? TimeSpan.FromSeconds(s) : null, draw)!.Value.TotalSeconds;
+		Assert.Equal((5, 7, 9), (Of(0, null, 0), Of(0, null, 0.5), Of(0, null, 1)));
+		Assert.Equal((30, 34), (Of(1, null, 0), Of(1, null, 1)));
+		Assert.Equal((20, 24), (Of(0, 20, 0), Of(0, 20, 1)));
+		Assert.Equal((30, 60), (Of(1, 20, 0), Of(1, 60, 0)));
+		Assert.Null(PictureRetry.Wait(2, null, 0));
+	}
 }

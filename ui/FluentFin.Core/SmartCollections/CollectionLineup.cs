@@ -1029,6 +1029,15 @@ public static class CollectionLineup
 				.ThenByDescending(x => x.Order).ThenBy(x => x.Collection.Id, StringComparer.Ordinal));
 		}
 
+		// 1.22: a holiday's row keeps its place: a Next in of the same films (a library whose Christmas films are one series) came first and
+		// the row, its copy, was dropped with the holiday's name
+		if (queues.TryGetValue(LineupSlot.NextIn, out var nextIn) && queues.TryGetValue(LineupSlot.Seasonal, out var holidays))
+		{
+			var others = nextIn.Where(x => !holidays.Take(Cap(LineupSlot.Seasonal)).Any(h => Jaccard(h.Pool, x.Pool) > MostOverlap)).ToList();
+			Of(LineupSlot.NextIn)[5] -= nextIn.Count - others.Count;
+			queues[LineupSlot.NextIn] = new Queue<Seen>(others);
+		}
+
 		// 1.22: those not shown lately first, then the least recently shown; the categories and clusters within their row
 		foreach (var slot in queues.Keys.Where(x => before > 0 && TakesTurns(x)).ToList())
 		{

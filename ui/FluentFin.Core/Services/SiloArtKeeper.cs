@@ -307,7 +307,7 @@ public sealed class SiloArtKeeper : ISiloArtworkKeeper, IDisposable
 					return bytes;
 				}
 
-				if (attempt > 0)
+				if (attempt > 0 || (ServerImages.Resolve(known.BaseUrl, url) is { } at && PauseLeft(at) is not null)) // 1.22: nor at once when it asked for a pause
 				{
 					return null; // tried once more: the placeholder stays
 				}
@@ -535,6 +535,11 @@ public sealed class SiloArtKeeper : ISiloArtworkKeeper, IDisposable
 				return (null, true);
 			}
 
+			if (status == 429 && RetryAfterHeader.Parse(response.Headers.RetryAfter) is { } asked && asked > TimeSpan.Zero)
+			{
+				_pauses[absolute.Authority] = _now() + (asked < RetryAfterHeader.Most ? asked : RetryAfterHeader.Most); // 1.22
+			}
+
 			if (status != 200 || response.Content.Headers.ContentLength is > PictureMostBytes)
 			{
 				Failed(absolute, status != 200 ? status.ToString(CultureInfo.InvariantCulture) : "too big");
@@ -577,6 +582,12 @@ public sealed class SiloArtKeeper : ISiloArtworkKeeper, IDisposable
 			return (null, false);
 		}
 	}
+
+	// 1.22: until when a host asked to be left alone (a 429's Retry-After, a minute at most)
+	private readonly ConcurrentDictionary<string, DateTimeOffset> _pauses = new(StringComparer.OrdinalIgnoreCase);
+
+	/// <summary>1.22: how long the host of <paramref name="uri"/> still asks for no more requests; null: it doesn't.</summary>
+	public TimeSpan? PauseLeft(Uri uri) => _pauses.TryGetValue(uri.Authority, out var until) && until - _now() is var left && left > TimeSpan.Zero ? left : null;
 
 	// 1.12.1: the picture requests that failed this run, by host and why (the review: 1.12.0's failures were silent)
 	private readonly ConcurrentDictionary<string, int> _failed = new(StringComparer.Ordinal);

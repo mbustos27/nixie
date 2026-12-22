@@ -517,6 +517,34 @@ public sealed class SiloArtKeeperTests : IDisposable
 		}
 	}
 
+	/// <summary>1.22: a 429 that names its wait isn't asked again at once, and the wait is there for the card's next try (a minute at most).</summary>
+	[Theory]
+	[InlineData(20, 1, 20)]
+	[InlineData(900, 1, 60)]
+	[InlineData(null, 2, null)] // no wait named: once more at once, as before
+	public async Task ABusyServersWait_IsKept(int? asks, int requests, int? left)
+	{
+		var (keeper, store, fake, _, _) = Make();
+		using var _k = keeper;
+		store.Urls[(Film, "Primary")] = Signed(Film, "poster", 500);
+		var url = keeper.Find(store, Server, Film, "Primary", "t1", 302)!;
+		fake.Override = _ =>
+		{
+			var busy = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+			busy.Headers.RetryAfter = asks is { } seconds ? new(TimeSpan.FromSeconds(seconds)) : null;
+			return busy;
+		};
+
+		Assert.Null(await keeper.GetBytesAsync(At(url)));
+		Assert.Equal(requests, fake.Requests.Count);
+		Assert.Equal(left, (int?)keeper.PauseLeft(At(url))?.TotalSeconds);
+
+		_now += TimeSpan.FromSeconds(61);
+		Assert.Null(keeper.PauseLeft(At(url)));
+		fake.Override = null;
+		Assert.NotNull(await keeper.GetBytesAsync(At(url)));
+	}
+
 	[Fact]
 	public async Task ASpentBudget_ReadsNothingAgain()
 	{

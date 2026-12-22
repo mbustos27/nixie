@@ -37,7 +37,6 @@ public sealed partial class LazyLoadedImage : UserControl
 
 	// 1.22: a picture that didn't come (a busy server, a dropped connection) is asked for twice more while its card shows; before, the
 	// card stayed blank until the page was made again
-	private static readonly TimeSpan[] Waits = [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30)];
 	private Microsoft.UI.Dispatching.DispatcherQueueTimer _again;
 	private int _tries;
 	private ImageSource _asked; // the picture asked for last
@@ -104,7 +103,7 @@ public sealed partial class LazyLoadedImage : UserControl
 
 	private void Wait()
 	{
-		if (!_failed || !IsLoaded || _tries >= Waits.Length)
+		if (!_failed || !IsLoaded || PictureRetry.Wait(_tries, SiloPictures.PauseLeft(ImageSource), Random.Shared.NextDouble()) is not { } wait)
 		{
 			return;
 		}
@@ -116,7 +115,7 @@ public sealed partial class LazyLoadedImage : UserControl
 			_again.Tick += UiDispatch.WeakTick(this, "a picture asked for again", static (image, _) => image.Again());
 		}
 
-		_again.Interval = Waits[_tries];
+		_again.Interval = wait;
 		_again.Start();
 	}
 
