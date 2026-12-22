@@ -130,7 +130,7 @@ public sealed partial class LibraryToolbar : UserControl
 	// 1.21: one Shuffle at a time: a second press while the first reads its shows does nothing
 	private async void ShuffleButton_Click(object sender, RoutedEventArgs e)
 	{
-		if (ViewModel?.Shuffles is not { } library)
+		if (ViewModel is not { Shuffles: { } library } page)
 		{
 			return;
 		}
@@ -138,7 +138,7 @@ public sealed partial class LibraryToolbar : UserControl
 		ShuffleButton.IsEnabled = false;
 		try
 		{
-			await App.Commands.ShuffleLibrary(library);
+			await App.Commands.ShuffleLibrary(library, page.UntilLeft);
 		}
 		catch (Exception ex)
 		{

@@ -138,6 +138,25 @@ public sealed class SiloClientCatalogTests : IDisposable
 		Assert.All(asked, x => Assert.Contains("type=video", x, StringComparison.Ordinal));
 	}
 
+	[Theory]
+	[InlineData(1000, 1100)] // the next stretch has some
+	[InlineData(0, 100)]
+	public async Task AMixedLibrarysShuffle_AStretchAllWatched_IsReadOnceMoreFromAnotherPlace(int place, int next)
+	{
+		_fake.List = FakeSiloCatalog.Films(5000);
+		for (var i = 0; i < 5000; i++)
+		{
+			_fake.List[i]["user_state"]!["played"] = i < next || i >= next + 100;
+		}
+
+		var picks = new Queue<int>([place, 0]);
+		_client.ShufflePlace = _ => picks.Dequeue();
+		var library = new BaseItemDto { Id = (await _client.GetUserViews())[0].Id, Type = BaseItemDto_Type.CollectionFolder };
+		var titles = await _client.GetShuffleTitles(library, 100);
+		Assert.Equal($"Title {next:D5}", titles![0].Name);
+		Assert.InRange(_fake.Asked.Count(x => x.StartsWith("/api/v2/catalog?", StringComparison.Ordinal)), 2, 3);
+	}
+
 	[Fact]
 	public async Task AMixedLibrarysShuffle_SiloCouldNotAnswer_IsNull()
 	{

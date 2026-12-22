@@ -860,6 +860,12 @@ public partial class SettingsViewModel(ISettings settings, IMpvBackend mpvBacken
 			return;
 		}
 
+		if (_siloPage is not null)
+		{
+			_ = SavePlaybackPreferences(); // 1.21: kept on this PC, so nothing to spare a server: at once
+			return;
+		}
+
 		var pending = new CancellationTokenSource();
 		Interlocked.Exchange(ref _pendingSave, pending)?.Cancel();
 		_ = SaveAfterDelay(pending);
@@ -901,15 +907,15 @@ public partial class SettingsViewModel(ISettings settings, IMpvBackend mpvBacken
 			return;
 		}
 
+		if (_siloPage is not null || SiloProfile is not null)
+		{
+			await SaveOnThisPc(); // 1.21: nothing goes to Silo until Save to Silo profile
+			return;
+		}
+
 		await _saving.WaitAsync();
 		try
 		{
-			if (SiloProfile is { } siloProfile)
-			{
-				await SaveOnThisPc(siloProfile, loadedUser); // 1.21: nothing goes to Silo until Save to Silo profile
-				return;
-			}
-
 			var fresh = await jellyfinClient.GetCurrentUser();
 			if (fresh?.Configuration is not { } configuration || fresh.Id is not { } userId)
 			{

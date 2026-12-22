@@ -785,6 +785,7 @@ public partial class App : Application
 			GetService<MpvCompositionVideo>().Dispose();
 			// 1.11 (silo, S7; the review's Minor 3): Silo's events socket gets its normal close with the app (bounded, 3 s)
 			await GetService<Core.Services.SiloLive>().CloseAsync();
+			await GetService<Core.Services.SiloClient>().SettingsWrittenAsync(TimeSpan.FromSeconds(5)); // 1.21: a Silo setting changed just before
 			await GetService<Core.Social.Inbox.FriendInbox>().DisposeAsync(); // 1.21 (friend inbox): its socket's close, and what was read is kept
 			await Host.StopAsync();
 			GetService<Core.Services.SiloArtKeeper>().Dispose(); // 1.11 (silo, S9): the saved pictures' list written (at most 2 s)

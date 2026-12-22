@@ -15,6 +15,7 @@ namespace FluentFin.Core.ViewModels;
 public partial class SettingsViewModel
 {
 	private SiloResolvedSettings? _siloNow;
+	private (ISiloProfileSettings Silo, string Profile)? _siloPage; // whose settings the page shows: a pick is theirs, whoever is signed in by its write
 	private List<LanguageChoice> _siloLanguages = [];
 
 	private ISiloProfileSettings? SiloProfile => SiloProfileSettingsOf.Client(jellyfinClient);
@@ -109,13 +110,12 @@ public partial class SettingsViewModel
 				return;
 			}
 
-			await FlushPending(); // a pick made meanwhile is kept, not taken back by the answer
-			await _saving.WaitAsync(); // nor is one whose save is still under way
+			await _saving.WaitAsync(); // not in the middle of a Save to Silo profile
 			try
 			{
 				if (_loadedUserId == user && SessionInfo.CurrentUser?.Id == user && PlaybackPreferences.IsLoaded)
 				{
-					ShowSiloPreferences(user, silo.KeptProfileSettings(now.Read) ?? now, null, _siloNow?.Values);
+					ShowSiloPreferences(user, silo.KeptProfileSettings(now.Read) ?? now, null); // with every pick made meanwhile, written or not
 				}
 			}
 			finally
@@ -129,26 +129,18 @@ public partial class SettingsViewModel
 		}
 	}
 
-	// note: null for the card's own words, else what to say instead. before: what the pickers said when what is shown now was begun: a pick
-	// made since stays as picked (its own save is on its way)
-	private void ShowSiloPreferences(Guid? user, SiloResolvedSettings now, string? note, SiloProfileValues? before = null)
+	// note: null for the card's own words, else what to say instead
+	private void ShowSiloPreferences(Guid? user, SiloResolvedSettings now, string? note)
 	{
-		var shown = now.Values;
-		if (before is { } was && _pendingSave is not null && Picked is var picked)
-		{
-			shown = new(picked.AudioLanguage == was.AudioLanguage ? shown.AudioLanguage : picked.AudioLanguage,
-				picked.SubtitleLanguage == was.SubtitleLanguage ? shown.SubtitleLanguage : picked.SubtitleLanguage,
-				picked.SubtitleMode == was.SubtitleMode ? shown.SubtitleMode : picked.SubtitleMode,
-				picked.NextEpisode == was.NextEpisode ? shown.NextEpisode : picked.NextEpisode);
-		}
-
-		ShowPreferences(user, (now with { Values = shown }).ToConfiguration(), _siloLanguages);
+		_siloPage = SiloProfile is { ProfileKey: { } profile } silo ? (silo, profile) : null;
+		ShowPreferences(user, now.ToConfiguration(), _siloLanguages);
 		ShowSiloSources(now, note);
 	}
 
 	private void ShowSiloSources(SiloResolvedSettings? now, string? note = null)
 	{
 		_siloNow = now;
+		_siloPage = now is null ? null : _siloPage;
 		ShowsSiloProfile = now is not null;
 		AudioLanguageSource = now is null ? "" : SourceWords(now.AudioLanguage);
 		SubtitleLanguageSource = now is null ? "" : SourceWords(now.SubtitleLanguage);
@@ -167,43 +159,59 @@ public partial class SettingsViewModel
 
 	private SiloProfileValues Picked => new(AudioLanguage?.Code ?? "", SubtitleLanguage?.Code ?? "", SubtitleMode?.Mode ?? UserConfiguration_SubtitleMode.Default, AutoPlayNextEpisode);
 
-	// the page's picks kept for this PC; called under _saving
-	private async Task SaveOnThisPc(ISiloProfileSettings silo, Guid loadedUser)
+	// the page's picks kept for this PC, at once: no wait and nothing to lose (the client queues the write)
+	private async Task SaveOnThisPc()
 	{
-		if (_siloNow is not { } was || SessionInfo.CurrentUser?.Id != loadedUser)
+		if (_siloNow is { } was)
 		{
-			SaveError = ""; // another profile since: these were the other one's
-			return;
+			await Keep(was, was.Changed(Picked), SiloProfileValues.None);
 		}
-
-		await Keep(silo, was, was.ThisPcWith(Picked), loadedUser);
 	}
 
-	// false: not kept, or another profile by now (its page is not touched). Under _saving, so quick changes are written in their order
-	private async Task<bool> Keep(ISiloProfileSettings silo, SiloResolvedSettings was, SiloProfileValues here, Guid user)
+	// the page says it at once; false when it couldn't be written (the page says so), or it shows another profile by then
+	private async Task<bool> Keep(SiloResolvedSettings was, SiloProfileValues picked, SiloProfileValues back)
 	{
-		if (here == was.ThisPc)
+		if (_siloPage is not { } page)
+		{
+			return false;
+		}
+
+		if (picked == SiloProfileValues.None && back == SiloProfileValues.None)
 		{
 			SaveError = "";
 			return true;
 		}
 
-		var kept = await silo.KeepOnThisPcAsync(here);
-		if (SessionInfo.CurrentUser?.Id != user)
+		var writing = page.Silo.KeepOnThisPcAsync(page.Profile, picked, back);
+		var now = page.Silo.ProfileKey == page.Profile ? page.Silo.KeptProfileSettings(was.Read) : null;
+		if (now is not null)
 		{
-			SaveError = "";
+			ShowSiloSources(now);
+		}
+
+		var kept = await writing;
+		if (kept && now is not null)
+		{
+			SubtitlesFollow(was, now);
+		}
+
+		if (_siloPage != page || page.Silo.ProfileKey != page.Profile)
+		{
 			return false;
 		}
 
-		if (!kept || silo.KeptProfileSettings(was.Read) is not { } now)
+		if (!kept)
 		{
+			ShowSiloSources(page.Silo.KeptProfileSettings(was.Read) ?? was);
 			SaveError = "Your change couldn't be saved on this PC. Check that its drive has free space, then try again.";
 			return false;
 		}
 
-		SaveError = "";
-		ShowSiloSources(now);
-		SubtitlesFollow(was, now);
+		if (_siloNow?.Changed(Picked) == SiloProfileValues.None)
+		{
+			SaveError = ""; // nothing the page shows is left unkept
+		}
+
 		return true;
 	}
 
@@ -217,46 +225,37 @@ public partial class SettingsViewModel
 		}
 	}
 
-	// a change still waiting for its save is saved now
-	private async Task FlushPending()
-	{
-		if (Interlocked.Exchange(ref _pendingSave, null) is { } pending)
-		{
-			pending.Cancel();
-			await SavePlaybackPreferences();
-		}
-	}
-
 	/// <summary>"Use profile's" of one setting ("audio", "subtitles", "mode", "next"): this PC's choice of it goes, and the profile's shows.</summary>
 	[RelayCommand]
 	private async Task UseSiloProfile(string? setting)
 	{
-		await FlushPending();
-		await _saving.WaitAsync();
-		try
+		if (_siloNow is not { } was || _loadedUserId is not { } user || SessionInfo.CurrentUser?.Id != user)
 		{
-			if (SiloProfile is not { } silo || _siloNow is not { } was || _loadedUserId is not { } user || SessionInfo.CurrentUser?.Id != user)
-			{
-				return;
-			}
-
-			var here = setting switch
-			{
-				"audio" => was.ThisPc with { AudioLanguage = null },
-				"subtitles" => was.ThisPc with { SubtitleLanguage = null },
-				"mode" => was.ThisPc with { SubtitleMode = null },
-				"next" => was.ThisPc with { NextEpisode = null },
-				_ => was.ThisPc,
-			};
-			var before = Picked;
-			if (await Keep(silo, was, here, user) && _siloNow is { } now)
-			{
-				ShowSiloPreferences(user, now, null, before);
-			}
+			return;
 		}
-		finally
+
+		var here = was.ThisPc;
+		var back = setting switch
 		{
-			_saving.Release();
+			"audio" => new SiloProfileValues(AudioLanguage: here.AudioLanguage),
+			"subtitles" => new SiloProfileValues(SubtitleLanguage: here.SubtitleLanguage),
+			"mode" => new SiloProfileValues(SubtitleMode: here.SubtitleMode),
+			"next" => new SiloProfileValues(NextEpisode: here.NextEpisode),
+			_ => SiloProfileValues.None,
+		};
+		var writing = Keep(was, SiloProfileValues.None, back);
+		var done = writing.IsCompleted;
+		if (!done && _siloNow is { } now)
+		{
+			ShowSiloPreferences(user, now, null); // before the write is through, so a pick made meanwhile comes after it
+		}
+
+		// a write that failed: this PC's choice is still in force, and shows again with the words
+		if ((await writing ? done : SaveError.Length > 0) && _siloNow is { } still && SessionInfo.CurrentUser?.Id == user)
+		{
+			var error = SaveError;
+			ShowSiloPreferences(user, still, null);
+			SaveError = error;
 		}
 	}
 
@@ -264,7 +263,6 @@ public partial class SettingsViewModel
 	[RelayCommand(CanExecute = nameof(CanSaveToSiloProfile))]
 	private async Task SaveToSiloProfile()
 	{
-		await FlushPending();
 		await _saving.WaitAsync();
 		try
 		{
@@ -275,15 +273,14 @@ public partial class SettingsViewModel
 
 			CanSaveToSiloProfile = false;
 			SiloProfileNote = "Saving to your Silo profile…";
-			var before = Picked;
 			var saved = await silo.SaveProfileSettingsAsync(was.ThisPc);
 			if (saved is null || SessionInfo.CurrentUser?.Id != user)
 			{
-				ShowSiloSources(was);
+				ShowSiloSources(_siloNow);
 				return;
 			}
 
-			ShowSiloPreferences(user, saved.Now, SavedWords(saved), before);
+			ShowSiloPreferences(user, saved.Now, SavedWords(saved));
 			SubtitlesFollow(was, saved.Now);
 		}
 		catch (Exception)

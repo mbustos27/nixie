@@ -53,7 +53,8 @@ public static class ShuffleSource
 	/// those not all watched. From the index in memory; a library it has no title of (mixed, of no kind, not read yet) is asked of the server
 	/// (<see cref="IJellyfinClient.GetShuffleTitles"/>). Null when that failed, or when it has shows and no film and none of their episodes could be read.
 	/// </summary>
-	public static async Task<IReadOnlyList<BaseItemDto>?> OfLibrary(IJellyfinClient client, IndexSnapshot? snapshot, BaseItemDto library, Func<int, int> pick)
+	public static async Task<IReadOnlyList<BaseItemDto>?> OfLibrary(IJellyfinClient client, IndexSnapshot? snapshot, BaseItemDto library, Func<int, int> pick,
+		CancellationToken cancellationToken = default)
 	{
 		if (library.Id is not { } own)
 		{
@@ -68,7 +69,7 @@ public static class ShuffleSource
 
 		if (films.Count == 0 && shows.Count == 0)
 		{
-			if (await client.GetShuffleTitles(library, Most) is not { } titles)
+			if (await client.GetShuffleTitles(library, Most, cancellationToken) is not { } titles)
 			{
 				return null;
 			}

@@ -185,6 +185,32 @@ public sealed class WhatsNewScreensTests : IDisposable
 		Assert.Empty(_navigation.Invocations);
 	}
 
+	[Fact]
+	public async Task A_library_the_server_is_too_slow_for_says_so_and_a_page_left_says_and_plays_nothing()
+	{
+		var library = Library(Guid.NewGuid());
+		var asked = new List<CancellationToken>();
+		var answer = new TaskCompletionSource<IReadOnlyList<BaseItemDto>?>();
+		_client.Setup(x => x.GetShuffleTitles(It.IsAny<BaseItemDto>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+			.Returns<BaseItemDto, int, CancellationToken>((_, _, token) => { asked.Add(token); return answer.Task; });
+		var commands = Commands();
+		commands.ShuffleWait = TimeSpan.FromMilliseconds(50);
+		await WithoutIndex(() => commands.ShuffleLibrary(library));
+		Assert.Matches("^Couldn't shuffle Mixed\\. .+ took too long to answer\\. Try again in a moment\\.$", Assert.Single(_said));
+
+		commands.ShuffleWait = TimeSpan.FromMinutes(5);
+		using var page = new CancellationTokenSource();
+		await WithoutIndex(async () =>
+		{
+			var shuffle = commands.ShuffleLibrary(library, page.Token);
+			await page.CancelAsync();
+			await shuffle.WaitAsync(TimeSpan.FromSeconds(20));
+		});
+		Assert.Single(_said);
+		Assert.Empty(_navigation.Invocations);
+		Assert.All(asked, x => Assert.True(x.IsCancellationRequested));
+	}
+
 	private static async Task WithoutIndex(Func<Task> act)
 	{
 		var before = SmartCollectionServices.Index;
@@ -280,7 +306,56 @@ public sealed class WhatsNewScreensTests : IDisposable
 
 	// ---- On your other devices -------------------------------------------------------------------------------------
 
-	private HomeViewModel Home(HomeCache cache) => new(_client.Object, Observable.Never<IOutboundWebSocketMessage>(), Commands(), cache);
+	private HomeViewModel Home(HomeCache cache, TimeProvider? time = null) => new(_client.Object, Observable.Never<IOutboundWebSocketMessage>(), Commands(), cache, null, time);
+
+	private sealed class Moved : TimeProvider
+	{
+		public TimeSpan By { get; set; }
+
+		public override DateTimeOffset GetUtcNow() => base.GetUtcNow() + By;
+	}
+
+	[Fact]
+	public async Task A_row_not_read_for_sixteen_minutes_goes()
+	{
+		SessionInfo.DeviceId = "this-pc";
+		_client.Setup(x => x.GetActiveSessions()).ReturnsAsync([Plays("TV", Film, 25)]);
+		using var cache = Cache();
+		var time = new Moved();
+		var home = Home(cache, time);
+		await home.OnNavigatedTo(null!);
+		await home.RefreshOtherDevices();
+		_client.Setup(x => x.GetActiveSessions()).ReturnsAsync((List<SessionInfoDto>?)null);
+
+		time.By = TimeSpan.FromMinutes(15);
+		await home.RefreshOtherDevices();
+		Assert.True(home.HasOtherDevices);
+		time.By = TimeSpan.FromMinutes(17);
+		await home.RefreshOtherDevices();
+		Assert.False(home.HasOtherDevices);
+	}
+
+	[Fact]
+	public async Task The_row_is_read_as_soon_as_the_pause_ends_on_the_pages_thread()
+	{
+		using var cache = Cache();
+		var home = Home(cache);
+		home.DevicesPause = new PauseGate();
+		await home.OnNavigatedTo(null!);
+		var queued = new List<Action>();
+		var watch = home.RefreshAfterPause(queued.Add);
+		home.DevicesPause.Set("display off", true);
+		Assert.Empty(queued);
+		home.DevicesPause.Set("display off", false);
+		_client.Verify(x => x.GetActiveSessions(), Times.Never); // on the page's thread only
+		Assert.Single(queued)();
+		_client.Verify(x => x.GetActiveSessions(), Times.Once);
+
+		watch.Dispose();
+		home.DevicesPause.Set("standby", true);
+		home.DevicesPause.Set("standby", false);
+		Assert.Single(queued);
+	}
 
 	private HomeCache Cache() => new(_folder, Observable.Never<IOutboundWebSocketMessage>(), new CoreListLogger<HomeCache>(), TimeProvider.System);
 

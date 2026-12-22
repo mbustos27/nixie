@@ -1758,8 +1758,15 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 	});
 
 
+	private CancellationTokenSource? _untilLeft;
+
+	/// <summary>1.21: cancelled when the page is left (this visit's; a later visit has its own): what a Shuffle's reads stop with.</summary>
+	public CancellationToken UntilLeft => (_untilLeft ??= new()).Token;
+
 	public Task OnNavigatedFrom()
 	{
+		_untilLeft?.Cancel();
+		_untilLeft = null;
 		ListenToRatings(false); // 1.12 (silo, B4)
 		// Nixie 1.4.1: the rest of a big library is not asked for once the page is left
 		_visit++; // Nixie 1.7.5: and a read on that Back started does not start after it

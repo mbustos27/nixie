@@ -29,6 +29,11 @@ public sealed record SiloProfileValues(string? AudioLanguage = null, string? Sub
 	/// <summary>These values, silent wherever <paramref name="other"/> speaks.</summary>
 	public SiloProfileValues Without(SiloProfileValues other) => new(other.AudioLanguage is null ? AudioLanguage : null,
 		other.SubtitleLanguage is null ? SubtitleLanguage : null, other.SubtitleMode is null ? SubtitleMode : null, other.NextEpisode is null ? NextEpisode : null);
+
+	/// <summary>These values, only of the settings <paramref name="now"/> and <paramref name="before"/> say the same of.</summary>
+	public SiloProfileValues Where(SiloProfileValues now, SiloProfileValues before) => new(now.AudioLanguage == before.AudioLanguage ? AudioLanguage : null,
+		now.SubtitleLanguage == before.SubtitleLanguage ? SubtitleLanguage : null, now.SubtitleMode == before.SubtitleMode ? SubtitleMode : null,
+		now.NextEpisode == before.NextEpisode ? NextEpisode : null);
 }
 
 /// <summary>Where a setting's value came from, for the words beside it.</summary>
@@ -57,14 +62,14 @@ public sealed record SiloResolvedSettings(SiloProfileValues Values, SiloSettingO
 		NextEpisode == SiloSettingOrigin.ThisPc ? Values.NextEpisode : null);
 
 	/// <summary>
-	/// What this PC keeps once the page says <paramref name="picked"/>: what differs from the settings in force is this PC's from now on, and
-	/// what was this PC's stays. Default and Smart are two choices here (only Silo has one word for them).
+	/// What <paramref name="picked"/> changes of the settings in force, silent on the rest: this PC's from now on. Default and Smart are two
+	/// choices here (only Silo has one word for them).
 	/// </summary>
-	public SiloProfileValues ThisPcWith(SiloProfileValues picked) => new SiloProfileValues(
+	public SiloProfileValues Changed(SiloProfileValues picked) => new(
 		picked.AudioLanguage == Values.AudioLanguage ? null : picked.AudioLanguage,
 		picked.SubtitleLanguage == Values.SubtitleLanguage ? null : picked.SubtitleLanguage,
 		picked.SubtitleMode == Values.SubtitleMode ? null : picked.SubtitleMode,
-		picked.NextEpisode == Values.NextEpisode ? null : picked.NextEpisode).Over(ThisPc);
+		picked.NextEpisode == Values.NextEpisode ? null : picked.NextEpisode);
 
 	/// <summary>The values as the players and Settings read them.</summary>
 	public UserConfiguration ToConfiguration() => new()

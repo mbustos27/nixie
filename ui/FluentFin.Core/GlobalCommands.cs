@@ -93,6 +93,9 @@ public partial class GlobalCommands(INavigationServiceCore navigationService,
 	/// <summary>Shuffle's dice (tests fix them).</summary>
 	internal Func<int, int> Pick { get; set; } = Random.Shared.Next;
 
+	/// <summary>How long a library's Shuffle waits for the server.</summary>
+	internal TimeSpan ShuffleWait { get; set; } = TimeSpan.FromSeconds(20);
+
 	/// <summary>
 	/// Nixie 1.21: a show's or a season's Shuffle (a title's menu): the titles not watched yet, once each, in a random order
 	/// (<see cref="WhatsNew.ShuffleOrder"/>), as a queue of its own. Says why in the window's notice when there is nothing to play.
@@ -102,12 +105,38 @@ public partial class GlobalCommands(INavigationServiceCore navigationService,
 		await PlayShuffled(await WhatsNew.ShuffleSource.OfTitle(jellyfinClient, dto, Pick), dto);
 
 	/// <summary>Nixie 1.21: a library's Shuffle (its toolbar), from the index in memory, and from the server for one the index doesn't hold.</summary>
-	public async Task ShuffleLibrary(BaseItemDto library)
+	/// <param name="left">The library's page was left: nothing plays or is said any more.</param>
+	public async Task ShuffleLibrary(BaseItemDto library, CancellationToken left = default)
 	{
-		if (library.Id is not null)
+		if (library.Id is null)
 		{
-			await PlayShuffled(await WhatsNew.ShuffleSource.OfLibrary(jellyfinClient, SmartCollectionServices.Index?.Current, library, Pick), library);
+			return;
 		}
+
+		using var stop = CancellationTokenSource.CreateLinkedTokenSource(left);
+		stop.CancelAfter(ShuffleWait);
+		IReadOnlyList<BaseItemDto>? queue = null;
+		try
+		{
+			queue = await WhatsNew.ShuffleSource.OfLibrary(jellyfinClient, SmartCollectionServices.Index?.Current, library, Pick, stop.Token).WaitAsync(stop.Token);
+		}
+		catch (OperationCanceledException) when (stop.IsCancellationRequested)
+		{
+			// said below, or left
+		}
+
+		if (left.IsCancellationRequested)
+		{
+			return;
+		}
+
+		if (queue is null && stop.IsCancellationRequested)
+		{
+			ItemUserData.Say($"Couldn't shuffle {(string.IsNullOrWhiteSpace(library.Name) ? "this" : library.Name.Trim())}. {LoadMessages.ServerName()} took too long to answer. Try again in a moment.");
+			return;
+		}
+
+		await PlayShuffled(queue, library);
 	}
 
 	private Task PlayShuffled(IReadOnlyList<BaseItemDto>? queue, BaseItemDto of)
