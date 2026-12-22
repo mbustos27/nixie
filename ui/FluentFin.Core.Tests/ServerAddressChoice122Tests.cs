@@ -167,20 +167,21 @@ public sealed class ServerAddressChoice122Tests : IDisposable
 		Assert.False(ServerAddressChoice.IsAway(LanTls, HomeNames, Cafe));
 		Assert.False(ServerAddressChoice.IsAway("", HomeNames, Cafe));
 		var refused = ServerAddressChoice.RefusedAway("Attic", Lan);
-		Assert.Contains("The saved sign-in is kept", refused, StringComparison.Ordinal);
-		Assert.Contains(Lan, refused, StringComparison.Ordinal);
+		Assert.Equal($"The device at {Lan} refused the sign-in to Attic. The saved sign-in is kept: this isn't Attic's network, so it may be another device.", refused);
 	}
 
 	[Fact]
 	public void TheWords_NameTheAddress_SayWhy_AndWhatThePersonCanDo()
 	{
 		var notice = ServerAddressChoice.NotByItself("Attic", Lan);
-		Assert.Contains("didn't sign in to Attic by itself", notice, StringComparison.Ordinal);
-		Assert.Contains(Lan, notice, StringComparison.Ordinal);
-		Assert.EndsWith("Select Attic in the list to sign in here.", notice, StringComparison.Ordinal);
+		Assert.Equal($"{AppIdentity.Name} didn't sign in to Attic by itself: this isn't Attic's network, and its address, {Lan}, isn't encrypted. Select Attic in the list to sign in here.", notice);
 		var ask = ServerAddressChoice.AskWords("Attic", Lan);
-		Assert.Contains(Lan, ask, StringComparison.Ordinal);
-		Assert.EndsWith("Select Attic again to sign in anyway.", ask, StringComparison.Ordinal);
+		Assert.Equal($"This isn't Attic's network. Its address, {Lan}, isn't encrypted, so another device here could get your sign-in. Select Attic again to sign in anyway.", ask);
+		var typed = ServerAddressChoice.NotSentYet("Attic", Lan);
+		Assert.Equal($"The password wasn't sent: this isn't Attic's network, and its address, {Lan}, isn't encrypted. Go back to the server list and select Attic to sign in here.", typed);
+		// each says the risk (not encrypted, not its network) in two lines of the server list's card at most, not five
+		Assert.All(new[] { notice, ask, typed }, words => Assert.True(words.Length - Lan.Length <= 160, words));
+		Assert.All(new[] { notice, ask, typed }, words => Assert.Contains("isn't encrypted", words, StringComparison.Ordinal));
 		Assert.DoesNotContain("your server", notice + ask, StringComparison.OrdinalIgnoreCase);
 	}
 
