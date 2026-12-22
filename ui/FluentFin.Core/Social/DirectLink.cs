@@ -14,7 +14,7 @@ namespace FluentFin.Core.Social;
 /// friend who is given the code. Text: "NXW1-" and base64url.
 /// </summary>
 public sealed record WatchInvite(string Host, int Port, byte[] Secret, DateTimeOffset ExpiresAt, string HostName, string? SignerCode = null, byte[]? Signature = null, IReadOnlyList<string>? Candidates = null,
-	bool IsRoom = false, string? Title = null)
+	bool IsRoom = false, string? Title = null, bool OneClick = false)
 {
 	/// <summary>
 	/// 1.23 (one-click invites): the plain host of an invite that names no address at all: the two meet in the relay's room, which only the invite's secret
@@ -23,6 +23,12 @@ public sealed record WatchInvite(string Host, int Port, byte[] Secret, DateTimeO
 	public const string RoomHost = "relay.invalid";
 
 	private const string RoomMark = "room";
+
+	/// <summary>
+	/// 1.23: a direct invite made with a friend's name (<see cref="OneClick"/>): its maker's Nixie comes to the relay's room when asked, and takes a word
+	/// about the invite. Not in the signed bytes, and an invite made by hand is written without it, as 1.22 wrote it.
+	/// </summary>
+	private const string OneMark = "one";
 
 	/// <summary>The most a <see cref="Title"/> holds (<see cref="WatchTitleRef"/>).</summary>
 	public const int MaxTitle = 200;
@@ -87,7 +93,7 @@ public sealed record WatchInvite(string Host, int Port, byte[] Secret, DateTimeO
 	}
 
 	public string ToCode() => Prefix + Base64Url.Encode(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new Wire(Host, Port, Convert.ToBase64String(Secret), ExpiresAt.ToUnixTimeSeconds(), HostName,
-		SignerCode, Signature is null ? null : Convert.ToBase64String(Signature), IsPunch ? Candidates!.ToArray() : null, IsRoom && !IsPunch ? RoomMark : null, CleanTitle(Title)))));
+		SignerCode, Signature is null ? null : Convert.ToBase64String(Signature), IsPunch ? Candidates!.ToArray() : null, IsRoom && !IsPunch ? RoomMark : IsPunch && OneClick ? OneMark : null, CleanTitle(Title)))));
 
 	/// <summary>Null for anything that isn't a whole invite with a usable address; an expired one is still read (the caller says "expired").</summary>
 	public static WatchInvite? TryParse(string? code, bool allowLoopback = false)
@@ -125,7 +131,7 @@ public sealed record WatchInvite(string Host, int Port, byte[] Secret, DateTimeO
 				}
 			}
 
-			return secret.Length == 16 ? new WatchInvite(w.H!, w.P, secret, DateTimeOffset.FromUnixTimeSeconds(w.E), Friend.CleanName(w.N), w.F is { Length: <= 400 } f ? f : null, signature, candidates, room, CleanTitle(w.T)) : null;
+			return secret.Length == 16 ? new WatchInvite(w.H!, w.P, secret, DateTimeOffset.FromUnixTimeSeconds(w.E), Friend.CleanName(w.N), w.F is { Length: <= 400 } f ? f : null, signature, candidates, room, CleanTitle(w.T), candidates is not null && w.M == OneMark) : null;
 		}
 		catch (Exception ex) when (ex is JsonException or FormatException or ArgumentOutOfRangeException)
 		{

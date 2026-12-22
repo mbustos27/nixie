@@ -1,4 +1,5 @@
 using FluentFin.Core.Social.Inbox;
+using FluentFin.Core.Social.Punch;
 
 namespace FluentFin.Core.Social;
 
@@ -282,6 +283,13 @@ public sealed class WatchFlow : IDisposable
 			}
 		}
 
+		// an invite made by hand and sent through the inbox: its "not now" is said (the invite stays: it may be somebody else's too)
+		if (sent is null && note.What == WatchNote.NotNow && _session is { Role: WatchRole.Host, IsConnected: false, InviteCode: { } mine } && _inbox.IsFriend(arrival.From)
+			&& note.IsAbout(WatchInvite.TryParse(mine, allowLoopback: true)))
+		{
+			Said?.Invoke(PartyText.NotNow(arrival.From.Name));
+		}
+
 		if (shown is not null && shown.From.Id == arrival.From.Id && note.What == WatchNote.Off && note.IsAbout(shown.Invite))
 		{
 			_inbox.WatchDone(shown.Code);
@@ -442,6 +450,13 @@ public sealed class WatchFlow : IDisposable
 			return GoneText;
 		}
 
+		// a direct invite made by hand ("Connect another way", or a Nixie 1.22): its host waits for an answer code and knows nothing of the room, so with
+		// Direct link off here there is no way in. Said as 1.22 said it, and the card stays: Join works once Direct link is on
+		if (shown.Invite is { IsPunch: true, OneClick: false } && _session.Punch is not { Enabled: true })
+		{
+			return PunchText.NeedsDirectLink;
+		}
+
 		if (Interlocked.Exchange(ref _busy, 1) == 1)
 		{
 			return null;
@@ -452,7 +467,7 @@ public sealed class WatchFlow : IDisposable
 			var from = shown.From;
 			_inbox.WatchDone(shown.Code);
 			Look(); // the card goes: it is answered
-			var viaRoom = shown.Invite.IsPunch && _session.Punch is not { Enabled: true } && _session.Relay is { CanUse: true };
+			var viaRoom = shown.Invite is { IsPunch: true, OneClick: true } && _session.Punch is not { Enabled: true } && _session.Relay is { CanUse: true };
 			string? error;
 			using (var me = _store.Identity(FriendsViewModel.DefaultName))
 			{

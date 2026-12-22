@@ -19,7 +19,7 @@ namespace FluentFin.Core.Tests;
 /// invite ends without a party.
 /// </summary>
 [Collection("DirectLinkStatics")]
-public sealed class WatchFlowTests : IDisposable
+public sealed partial class WatchFlowTests : IDisposable
 {
 	private readonly string _dir = Path.Combine(Path.GetTempPath(), "nixie-watchflow-" + Guid.NewGuid().ToString("N"));
 	private readonly FriendInboxAppTests.StandInRelay _relay = new();

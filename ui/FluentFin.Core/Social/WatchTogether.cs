@@ -350,7 +350,7 @@ public sealed partial class WatchTogetherSession : IDisposable
 		}
 
 		_inviteExpires = invite.ExpiresAt;
-		invite = invite with { Title = title }; // not in the signed bytes: an older Nixie still checks the signature (DirectLink.cs)
+		invite = invite with { Title = title, OneClick = with is not null }; // not in the signed bytes: an older Nixie still checks the signature (DirectLink.cs)
 		(_punchInvite, _myName) = (invite, myName);
 		link.Closed += () =>
 		{

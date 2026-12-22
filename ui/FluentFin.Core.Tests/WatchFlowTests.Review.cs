@@ -1,0 +1,58 @@
+using System.Collections.Concurrent;
+using FluentFin.Core.Social;
+using FluentFin.Core.Social.Inbox;
+using FluentFin.Core.Social.Punch;
+using FluentFin.Core.Social.Relay;
+using FluentFin.Core.Tests.Punch;
+using Jellyfin.Sdk.Generated.Models;
+
+namespace FluentFin.Core.Tests;
+
+/// <summary>Nixie 1.23, the review of one-click invites: what its findings were, each as the case that showed it.</summary>
+public sealed partial class WatchFlowTests
+{
+	private static string Show(Pc p) => $"active={p.Session.IsActive} role={p.Session.Role} connected={p.Session.IsConnected} relayed={p.Session.IsRelayed} status='{p.Session.Status}' said=[{string.Join("|", p.Said)}]";
+
+	// ---- M1: a direct invite made by hand, to a friend whose Direct link is off
+
+	/// <summary>
+	/// Sam makes a direct invite under "Connect another way" (or on Nixie 1.22) and sends it through the inbox. Bob's Direct link is off. That host waits for
+	/// an answer code and never comes to the room, so Join says what 1.22 said, at once, and the card stays for when Direct link is on.
+	/// </summary>
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)] // a 1.22 host
+	public async Task Join_on_a_direct_invite_made_by_hand_says_direct_link_is_needed_and_waits_for_nothing(bool hostHas123)
+	{
+		var (sam, bob) = await Friends(Make("Sam", NatMode.PortRestricted, relay: hostHas123, flow: hostHas123), Make("Bob"));
+		using var host = new WatchTogetherViewModel(sam.Session, sam.Social, sam.Inbox, sam.Flow);
+		await host.CreateDirectInviteCommand.ExecuteAsync(null);
+		Assert.False(WatchInvite.TryParse(sam.Session.InviteCode, allowLoopback: true)!.OneClick);
+		host.SendToFriendCommand.Execute(null);
+		await Until(() => bob.Flow!.Pending is not null);
+
+		Assert.Equal(PunchText.NeedsDirectLink, await bob.Flow!.JoinAsync());
+		Assert.False(bob.Session.IsActive, Show(bob));
+		Assert.NotNull(bob.Flow.Pending); // still there: Join works once Direct link is on
+		Assert.Equal(0, _room.Opened);
+
+		bob.Flow.NotNow();
+		Assert.Null(bob.Flow.Pending);
+		if (hostHas123)
+		{
+			await Until(() => sam.Said.Contains("Bob can't join right now."));
+			Assert.True(sam.Session.IsActive); // an invite made by hand may be somebody else's too: it stays
+		}
+	}
+
+	[Fact]
+	public async Task A_one_click_direct_invite_says_so_and_one_made_by_hand_is_written_as_before()
+	{
+		var (sam, _) = await Friends(Make("Sam", NatMode.PortRestricted), Make("Bob"));
+		Assert.Null(await sam.Flow!.InviteAsync(sam.Friend));
+		var sent = WatchInvite.TryParse(sam.Session.InviteCode, allowLoopback: true)!;
+		Assert.True(sent is { IsPunch: true, OneClick: true });
+		Assert.False(WatchInvite.TryParse((sent with { OneClick = false }).ToCode(), allowLoopback: true)!.OneClick);
+		Assert.False((WatchInvite.CreateRoom("Sam", DateTimeOffset.UtcNow) with { OneClick = true }).ToCode() is var room && WatchInvite.TryParse(room)!.OneClick); // the room's invite has its own mark
+	}
+}
