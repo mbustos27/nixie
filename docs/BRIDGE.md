@@ -600,7 +600,8 @@ out. So the item restarts at the spot on a new plan before then:
   It then sends `refresh_stream` with the session. It never sends it on a Jellyfin connection.
 - **The backend** restarts the item playing on that session where the viewer is, asked as `get_play_info` with
   `replan` `{"playSessionId", "operation": "seek_reanchor"}` (the restart a seek outside the plan's window makes), and
-  pauses it again if it was paused. Result `{"restarted": true}` once the restart is queued; `{"restarted": false}`, and
+  it stays paused if it is paused when that restart runs (1.21.1: a pause or Play sent while it waits is the one
+  kept). Result `{"restarted": true}` once the restart is queued; `{"restarted": false}`, and
   nothing done, when no Silo item plays on that session (another item, a later session, a Jellyfin item). Like every
   command, `not_connected` before `connect`.
 - **The UI's answer to that replan** is the new plan, with its new link. When Silo kept the old limit (the new plan's
