@@ -55,4 +55,61 @@ public sealed partial class WatchFlowTests
 		Assert.False(WatchInvite.TryParse((sent with { OneClick = false }).ToCode(), allowLoopback: true)!.OneClick);
 		Assert.False((WatchInvite.CreateRoom("Sam", DateTimeOffset.UtcNow) with { OneClick = true }).ToCode() is var room && WatchInvite.TryParse(room)!.OneClick); // the room's invite has its own mark
 	}
+
+	// ---- M2: a title found for one profile is not another's
+
+	/// <summary>A library that has the title for the adult profile only, and says under whom it was asked and opened.</summary>
+	private sealed class ProfileTitles(Func<string?> who) : IWatchTitles
+	{
+		public ConcurrentQueue<string?> AskedAs { get; } = [];
+
+		public ConcurrentQueue<string?> OpenedAs { get; } = [];
+
+		public TimeSpan Takes { get; set; } = TimeSpan.Zero;
+
+		public async Task<FoundTitle?> FindAsync(WatchTitleRef title, CancellationToken cancellationToken = default)
+		{
+			var asked = who();
+			AskedAs.Enqueue(asked);
+			await Task.Delay(Takes, cancellationToken);
+			return asked == "server-a|adult" ? new FoundTitle(new BaseItemDto { Id = Guid.NewGuid(), Name = "A name no test may see" }) : null;
+		}
+
+		public Task OpenAsync(FoundTitle found)
+		{
+			OpenedAs.Enqueue(who());
+			return Task.CompletedTask;
+		}
+	}
+
+	[Theory]
+	[InlineData("server-a|child", true)] // an age-limited profile on the same server, and the window looked again (the sign-in screen came and went)
+	[InlineData("server-a|child", false)] // the same, and Join is the first to notice
+	[InlineData("server-b|adult", false)] // another server: the first one's item is not this one's
+	public async Task A_title_found_as_one_user_is_looked_up_again_for_the_next_and_never_opened_for_them(string next, bool looked)
+	{
+		var (sam, bob) = await Friends(Make("Sam"), Make("Bob"));
+		var who = "server-a|adult";
+		bob.Session.Identity = () => who;
+		var titles = new ProfileTitles(() => who);
+		bob.Flow!.Titles = titles;
+		Assert.Null(await sam.Flow!.InviteAsync(sam.Friend, Film));
+		await Until(() => bob.Flow.Pending is not null && titles.AskedAs.Count == 1);
+		Assert.Equal("", bob.Flow.Pending!.Detail); // the adult's profile has it
+
+		who = next;
+		if (looked)
+		{
+			bob.CanShow = false;
+			bob.Flow.Look();
+			bob.CanShow = true;
+			bob.Flow.Look();
+			await Until(() => titles.AskedAs.Count == 2);
+			await Until(() => bob.Flow.Pending?.Detail == WatchFlow.TitleMissingText); // said for this profile, and still not named
+		}
+
+		Assert.Null(await bob.Flow.JoinAsync());
+		Assert.Equal(["server-a|adult", next], titles.AskedAs);
+		Assert.Empty(titles.OpenedAs);
+	}
 }

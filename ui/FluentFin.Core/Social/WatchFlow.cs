@@ -89,6 +89,12 @@ public sealed class WatchFlow : IDisposable
 
 		public bool Looked { get; set; }
 
+		/// <summary>The server and user the title was looked up as (<see cref="WatchTogetherSession.Identity"/>): what one profile may see is not another's.</summary>
+		public string? LookedAs { get; set; }
+
+		/// <summary>The lookup under <see cref="LookedAs"/>, done or not.</summary>
+		public Task<FoundTitle?>? Lookup { get; set; }
+
 		/// <summary>Its card was up at some time.</summary>
 		public bool Seen { get; set; }
 	}
@@ -134,7 +140,7 @@ public sealed class WatchFlow : IDisposable
 			}
 
 			return shown is null ? null
-				: new PendingWatch(shown.From.Name, $"{shown.From.Name} invites you to watch together.", shown is { Title: not null, Looked: true, Found: null } ? TitleMissingText : "");
+				: new PendingWatch(shown.From.Name, $"{shown.From.Name} invites you to watch together.", shown is { Title: not null, Looked: true, Found: null } && shown.LookedAs == Who() ? TitleMissingText : "");
 		}
 	}
 
@@ -396,9 +402,15 @@ public sealed class WatchFlow : IDisposable
 			}
 		}
 
-		if (fresh is { Title: { } title } && Titles is { } titles)
+		Shown? waits;
+		lock (_lock)
 		{
-			_ = FindAsync(fresh, title, titles);
+			waits = _shown;
+		}
+
+		if (waits is not null)
+		{
+			Lookup(waits); // the first time, and again when the user or the server changed since: the answer was the other profile's
 		}
 
 		if (missed is not null)
@@ -416,7 +428,40 @@ public sealed class WatchFlow : IDisposable
 	internal static TimeSpan Due(TimeSpan left) =>
 		left < TimeSpan.Zero ? TimeSpan.FromMilliseconds(500) : left > TimeSpan.FromHours(1) ? TimeSpan.FromHours(1) : left + TimeSpan.FromMilliseconds(500);
 
-	private async Task FindAsync(Shown shown, WatchTitleRef title, IWatchTitles titles)
+	private string? Who() => _session.Identity?.Invoke();
+
+	/// <summary>How long Join waits for a lookup that isn't done before it gives up on opening the title (the party is on either way).</summary>
+	internal TimeSpan TitleWait { get; set; } = TimeSpan.FromSeconds(8);
+
+	/// <summary>
+	/// The lookup of an invite's title as the user who is signed in now, started when there is none for them: what an adult's profile found is never shown
+	/// or opened under a child's, and one server's item never under another. Null when there is nothing to look up.
+	/// </summary>
+	private (Task<FoundTitle?> Task, string? As)? Lookup(Shown shown)
+	{
+		if (shown.Title is not { } title || Titles is not { } titles)
+		{
+			return null;
+		}
+
+		var who = Who();
+		TaskCompletionSource<FoundTitle?> made;
+		lock (_lock)
+		{
+			if (shown.Lookup is { } running && shown.LookedAs == who)
+			{
+				return (running, who);
+			}
+
+			made = new(TaskCreationOptions.RunContinuationsAsynchronously);
+			(shown.Lookup, shown.LookedAs, shown.Found, shown.Looked) = (made.Task, who, null, false);
+		}
+
+		_ = FindAsync(shown, title, titles, made);
+		return (made.Task, who);
+	}
+
+	private async Task FindAsync(Shown shown, WatchTitleRef title, IWatchTitles titles, TaskCompletionSource<FoundTitle?> made)
 	{
 		FoundTitle? found = null;
 		try
@@ -428,7 +473,15 @@ public sealed class WatchFlow : IDisposable
 			// not found
 		}
 
-		(shown.Found, shown.Looked) = (found, true);
+		lock (_lock)
+		{
+			if (ReferenceEquals(shown.Lookup, made.Task))
+			{
+				(shown.Found, shown.Looked) = (found, true); // else the user changed meanwhile: this answer is nobody's
+			}
+		}
+
+		made.TrySetResult(found);
 		Raise();
 	}
 
@@ -492,11 +545,19 @@ public sealed class WatchFlow : IDisposable
 				}
 			}
 
-			if (shown.Found is { } found && Titles is { } titles)
+			if (Lookup(shown) is { } lookup && Titles is { } titles)
 			{
 				try
 				{
-					await titles.OpenAsync(found).ConfigureAwait(false);
+					var found = lookup.Task.IsCompletedSuccessfully ? await lookup.Task.ConfigureAwait(false) : null;
+					if (found is not null && Who() == lookup.As)
+					{
+						await titles.OpenAsync(found).ConfigureAwait(false);
+					}
+				}
+				catch (TimeoutException)
+				{
+					// the server is slow: the party is on, and the title is opened by hand
 				}
 				catch (Exception ex) when (ex is not OperationCanceledException)
 				{
