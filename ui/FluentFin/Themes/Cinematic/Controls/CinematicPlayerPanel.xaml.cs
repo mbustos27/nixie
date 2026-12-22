@@ -173,7 +173,8 @@ public sealed partial class CinematicPlayerPanel : UserControl
 			case nameof(MpvControlsViewModel.PositionTicks) or nameof(MpvControlsViewModel.DurationTicks) or nameof(MpvControlsViewModel.Speed):
 				ShowEnds();
 				break;
-			case nameof(MpvControlsViewModel.AudioChoices) or nameof(MpvControlsViewModel.SubtitleChoices) or nameof(MpvControlsViewModel.SubtitleSize) or nameof(MpvControlsViewModel.SubtitleDelay):
+			case nameof(MpvControlsViewModel.AudioChoices) or nameof(MpvControlsViewModel.SubtitleChoices) or nameof(MpvControlsViewModel.SubtitleSize) or nameof(MpvControlsViewModel.SubtitleDelay)
+				or nameof(MpvControlsViewModel.HasSubtitleTiming): // 1.22: a frame rate alone is something to reset too
 				if (_open == Part.Tracks)
 				{
 					FillTracks();
@@ -531,6 +532,7 @@ public sealed partial class CinematicPlayerPanel : UserControl
 
 		DelayText.Text = SubtitleDelays.Describe(controls.SubtitleDelay); // 1.22: "0.3 s later", as everywhere
 		AutomationProperties.SetName(DelayText, SubtitleDelays.Name(controls.SubtitleDelay));
+		TimingResetButton.IsEnabled = controls.HasSubtitleTiming; // 1.22
 	}
 
 	/// <summary>One choice of a list: its words, a check when it is the one in use, the accent fill behind it then.</summary>
@@ -573,6 +575,17 @@ public sealed partial class CinematicPlayerPanel : UserControl
 	private void EarlierSecondButton_Click(object sender, RoutedEventArgs e) => _ = _controls?.StepSubtitleDelay(-SubtitleDelays.CoarseSteps, announce: true);
 
 	private void LaterSecondButton_Click(object sender, RoutedEventArgs e) => _ = _controls?.StepSubtitleDelay(SubtitleDelays.CoarseSteps, announce: true);
+
+	/// <summary>Nixie 1.22: Reset timing, the one every theme has (the delay, a frame rate worked out for the file, the lines matched).</summary>
+	private void TimingResetButton_Click(object sender, RoutedEventArgs e)
+	{
+		if (TimingResetButton.FocusState is FocusState.Keyboard or FocusState.Programmatic)
+		{
+			LaterButton.Focus(FocusState.Keyboard); // Reset is disabled once there is nothing to reset: the keyboard stays in the row
+		}
+
+		_ = _controls?.ResetSubtitleTiming();
+	}
 
 	/// <summary>Nixie 1.21: this panel gives way to the Subtitle tools over the video.</summary>
 	private void SubtitleToolsButton_Click(object sender, RoutedEventArgs e)

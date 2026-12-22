@@ -295,6 +295,71 @@ public sealed partial class SubtitleTiming122Tests
 		Assert.Contains("| Shift+Z, Shift+X | Subtitle timing: 1 s earlier / later", Source("docs", "SHORTCUTS.md"), StringComparison.Ordinal);
 	}
 
+	// -- 3: one Reset in every theme ------------------------------------------------------------------------------------------
+
+	[Fact]
+	public async Task Reset_is_on_only_while_there_is_something_to_reset()
+	{
+		List<string?> changed = [];
+		_vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+		Assert.False(_vm.HasSubtitleTiming);
+
+		await _vm.StepSubtitleDelay(SubtitleDelays.CoarseSteps);
+		Assert.True(_vm.HasSubtitleTiming);
+		Assert.Contains(nameof(MpvControlsViewModel.HasSubtitleTiming), changed);
+
+		await _vm.StepSubtitleDelay(-SubtitleDelays.CoarseSteps); // back by hand: nothing left to reset
+		Assert.False(_vm.HasSubtitleTiming);
+
+		_vm.HandleKey(Z);
+		Assert.True(_vm.HasSubtitleTiming);
+		changed.Clear();
+		_sent.Clear();
+		await _vm.ResetSubtitleTiming();
+		Assert.False(_vm.HasSubtitleTiming);
+		Assert.Equal(0, _vm.SubtitleDelay);
+		Assert.Equal("Original", _vm.SubtitleTimingText);
+		Assert.Contains(nameof(MpvControlsViewModel.HasSubtitleTiming), changed);
+		Assert.Equal([0.0], Seconds());
+
+		// a second Reset (a double click) sends nothing more
+		await _vm.ResetSubtitleTiming();
+		Assert.Equal([0.0], Seconds());
+	}
+
+	[Fact]
+	public void Every_theme_has_one_Reset_timing_with_the_same_words_off_while_there_is_nothing_to_reset()
+	{
+		var menu = Markup("Controls", "MpvPlayerControls.xaml"); // Classic, Drive-in and Editorial share it
+		var panel = Markup("Controls", "SubtitleToolsPanel.xaml"); // every theme
+		var cinematic = Markup("Themes", "Cinematic", "Controls", "CinematicPlayerPanel.xaml");
+		XElement[] resets = [Named(menu, "SubtitleDelayReset"), Named(panel, "ResetTimingButton"), Named(cinematic, "TimingResetButton")];
+		Assert.All(resets, reset =>
+		{
+			Assert.Equal("Reset timing", Said(reset, "Content"));
+			Assert.Equal("Reset timing", Said(reset, "AutomationProperties.Name"));
+			Assert.Equal("Shows the subtitles at the file's own times again", Said(reset, "AutomationProperties.HelpText"));
+		});
+		Assert.Equal("{x:Bind Controls.HasSubtitleTiming, Mode=OneWay}", Said(resets[0], "IsEnabled"));
+		Assert.Equal("{x:Bind Controls.HasSubtitleTiming, Mode=OneWay}", Said(resets[1], "IsEnabled"));
+
+		// Cinematic's panel is filled from code: off in markup, and set with the value, whenever the delay or a frame rate changes
+		Assert.Equal("False", Said(resets[2], "IsEnabled"));
+		Assert.Equal("TimingResetButton_Click", Said(resets[2], "Click"));
+		var code = Source("ui", "FluentFin", "Themes", "Cinematic", "Controls", "CinematicPlayerPanel.xaml.cs");
+		Assert.Contains("TimingResetButton.IsEnabled = controls.HasSubtitleTiming;", code, StringComparison.Ordinal);
+		Assert.Matches(@"nameof\(MpvControlsViewModel\.SubtitleDelay\)\s+or nameof\(MpvControlsViewModel\.HasSubtitleTiming\):", code);
+		Assert.Matches(@"TimingResetButton_Click\(object sender, RoutedEventArgs e\)\s*\{[^}]*\}\s*_ = _controls\?\.ResetSubtitleTiming\(\);", code);
+
+		// one in each place: no second button that resets the timing under another name
+		foreach (var doc in new[] { menu, panel, cinematic })
+		{
+			var named = doc.Descendants(Presentation + "Button").Where(b => (Said(b, "Content") ?? "").StartsWith("Reset", StringComparison.Ordinal)).Select(b => Said(b, "Content")).ToList();
+			Assert.Equal(1, named.Count(n => n == "Reset timing"));
+			Assert.All(named, n => Assert.Contains(n, new[] { "Reset timing", "Reset size" }));
+		}
+	}
+
 	// -- the retired names -----------------------------------------------------------------------------------------------------
 
 	/// <summary>The attributes of markup that hold words a person reads or hears.</summary>

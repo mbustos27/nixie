@@ -292,6 +292,41 @@ public sealed class SubtitleToolsPanelTests
 		Assert.Equal(3, _vm.SubtitleDelay);
 	}
 
+	/// <summary>
+	/// 1.22: the 1 s step is a step like any other. Under a frame rate it keeps the rate; added to a timing Sync worked out it still goes
+	/// with that track; set by hand it stays for the next track; and Reset takes all of it back, the file's own speed with it.
+	/// </summary>
+	[Fact]
+	public async Task The_second_step_keeps_the_rules_of_the_tenth()
+	{
+		await Drifted();
+		var scale = _vm.SubtitleScale;
+		var before = _vm.SubtitleDelay;
+		await _vm.StepSubtitleDelay(SubtitleDelays.CoarseSteps);
+		Assert.Equal(before + 1, _vm.SubtitleDelay, 9);
+		Assert.Equal(scale, _vm.SubtitleScale);
+		Assert.Equal(scale, Sent[^1].Scale!.Value, 9);
+		Assert.Contains("made for 25 fps", _vm.SubtitleTimingText, StringComparison.Ordinal);
+		await _vm.ResetSubtitleTiming();
+		Assert.Equal((0.0, null), Sent[^1]); // no scale: the backend puts the viewer's own sub-speed back
+		Assert.Equal("Original", _vm.SubtitleTimingText);
+
+		// worked out by Sync, then nudged a second: still that track's own
+		At(0);
+		await HearAndPick(112, "line 10");
+		await _vm.StepSubtitleDelay(SubtitleDelays.CoarseSteps);
+		Assert.Equal(13, _vm.SubtitleDelay);
+		At(120, subtitle: 4);
+		Assert.Equal((0.0, null), Sent[^1]);
+		Assert.False(_vm.HasSubtitleTiming);
+
+		// by hand alone: it stays
+		await _vm.StepSubtitleDelay(-SubtitleDelays.CoarseSteps);
+		At(120, subtitle: 3);
+		Assert.Equal(-1, _vm.SubtitleDelay);
+		Assert.True(_vm.HasSubtitleTiming);
+	}
+
 	/// <summary>1.21.1: Silo restarts a converted stream at another place, under the same session: the timing found before holds, nothing is reset.</summary>
 	[Fact]
 	public async Task A_restart_elsewhere_keeps_the_frame_rate_and_the_lines_already_matched()

@@ -222,6 +222,16 @@
                                 Style="{StaticResource NixieCompactButtonStyle}"
                                 ToolTipService.ToolTip="1 s later (Shift+X)" />
                         </Grid>
+                        <!--  Nixie 1.22: the same Reset as the shared menu's and the panel's (this theme had none); off while there is nothing to reset  -->
+                        <Button
+                            x:Name="TimingResetButton"
+                            AutomationProperties.HelpText="Shows the subtitles at the file's own times again"
+                            AutomationProperties.Name="Reset timing"
+                            Click="TimingResetButton_Click"
+                            Content="Reset timing"
+                            IsEnabled="False"
+                            Style="{StaticResource NixieCompactButtonStyle}"
+                            ToolTipService.ToolTip="Back to the original timing" />
                     </StackPanel>
                     <!--  Nixie 1.21: the panel that works the timing out, and finds other subtitles; there with no track too, to find one  -->
                     <Button
