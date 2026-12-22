@@ -506,6 +506,19 @@ public sealed class RecentPlays : IDisposable
 	/// </summary>
 	private async Task SendOwedAsync()
 	{
+		// 1.22 (the review of the PIN prompt): a Silo play's own stop, sent again with the new proof, goes first, and a place Silo took
+		// with it is no longer owed: both went together, and a title finished could be written to Silo's history twice
+		if (_silo is { } silo && await silo.HeldStopsResent.ConfigureAwait(false) is { Count: > 0 } stopped)
+		{
+			lock (_lock)
+			{
+				foreach (var playSessionId in stopped)
+				{
+					_owed.Remove(playSessionId);
+				}
+			}
+		}
+
 		List<RecentPlay> due;
 		var since = _time.GetUtcNow() - OwedFor;
 		lock (_lock)

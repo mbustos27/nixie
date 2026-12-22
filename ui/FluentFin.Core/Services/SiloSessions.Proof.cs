@@ -112,8 +112,36 @@ public sealed partial class SiloSessions
 		}
 	}
 
+	/// <summary>
+	/// Nixie 1.22 (the review of the PIN prompt): sends again the stops a refused proof kept from Silo (the Silo client's plays), and
+	/// answers with the play sessions whose stop Silo took. One sender owns a held place: the stop and <see cref="RecentPlays"/>' owed
+	/// place went to Silo together, and a title finished could be written to its history twice.
+	/// </summary>
+	public Func<Task<IReadOnlyCollection<string>>>? ResendHeldStops { get; set; }
+
+	/// <summary>The last renewal's stops sent again: the play sessions Silo took (never faults).</summary>
+	public Task<IReadOnlyCollection<string>> HeldStopsResent { get; private set; } = Task.FromResult<IReadOnlyCollection<string>>([]);
+
+	private async Task<IReadOnlyCollection<string>> ResendHeldStopsAsync(Func<Task<IReadOnlyCollection<string>>> resend)
+	{
+		try
+		{
+			return await resend().ConfigureAwait(false);
+		}
+		catch (Exception ex)
+		{
+			_logger.LogWarning("[silo] the held stops couldn't be sent again ({Error})", ex.GetType().Name);
+			return [];
+		}
+	}
+
 	private void TellProofRenewed(string key)
 	{
+		if (ResendHeldStops is { } resend)
+		{
+			HeldStopsResent = ResendHeldStopsAsync(resend); // begun before anyone is told: a listener waits for it
+		}
+
 		try
 		{
 			ProofRenewed?.Invoke(this, key);

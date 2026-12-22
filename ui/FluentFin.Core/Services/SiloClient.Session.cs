@@ -37,7 +37,8 @@ public sealed partial class SiloClient
 		{
 			// Nixie 1.22: the profile's PIN was entered again: the stops its refused proof kept from Silo are sent again, with the new proof
 			// (the plays are this session's own: a renewal keeps the session, the profile and the key)
-			sessions.ProofRenewed += (_, _) => _ = Plays?.StopUnsentAsync();
+			// (the review of the PIN prompt: the stop is the one sender of a held place; what Silo took of it is told to RecentPlays)
+			sessions.ResendHeldStops = async () => Plays is { } plays ? await plays.StopUnsentAsync().ConfigureAwait(false) : [];
 		}
 
 		if (homeCache is not null)

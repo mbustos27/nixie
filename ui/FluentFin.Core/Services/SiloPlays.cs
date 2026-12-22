@@ -920,10 +920,11 @@ public sealed class SiloPlays(SiloPlayback playback, string appVersion, ILogger?
 	/// Nixie 1.22: the stops that didn't get through (Silo refused them: a PIN profile's proof it no longer took; or no answer within
 	/// 30 s) sent again, each with its one <c>stop_id</c> and the play's last spot: once the profile's PIN is entered again, so the
 	/// place isn't left to the 45 s Silo waits before it ends a play at an older spot. A play Silo has ended meanwhile is let go (404).
-	/// How many it sent. Never throws.
+	/// The sessions whose stop Silo took (their place is Silo's now: nothing else sends it, <see cref="RecentPlays"/>). Never throws.
 	/// </summary>
-	public async Task<int> StopUnsentAsync(CancellationToken cancellationToken = default)
+	public async Task<IReadOnlyCollection<string>> StopUnsentAsync(CancellationToken cancellationToken = default)
 	{
+		List<string> taken = [];
 		var sent = 0;
 		foreach (var session in Open)
 		{
@@ -937,7 +938,12 @@ public sealed class SiloPlays(SiloPlayback playback, string appVersion, ILogger?
 
 			try
 			{
-				await StopAsync(session.SessionId, session.LastPosition, session.LastPaused, cancellationToken).ConfigureAwait(false);
+				// (a null receipt: Silo had ended the play itself, at an older spot: its last place is still owed)
+				if (await StopAsync(session.SessionId, session.LastPosition, session.LastPaused, cancellationToken).ConfigureAwait(false) is not null)
+				{
+					taken.Add(session.SessionId);
+				}
+
 				sent++;
 			}
 			catch (Exception failed) when (failed is SiloException or OperationCanceledException)
@@ -952,7 +958,7 @@ public sealed class SiloPlays(SiloPlayback playback, string appVersion, ILogger?
 			_logger.LogInformation("[silo] {Count} stop(s) that hadn't got through were sent again", sent);
 		}
 
-		return sent;
+		return taken;
 	}
 
 	// ---- the bridge's bodies ----

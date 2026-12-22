@@ -168,8 +168,14 @@ public sealed class SiloPinAgainPlaybackTests
 	/// The place a refused proof left owed (the stop refused too) was sent only after a new sign-in, which a PIN is not: it waited up
 	/// to 12 hours for one and was lost with the app. It is sent when the PIN's new proof is in place.
 	/// </summary>
-	[Fact]
-	public async Task ThePlaceARefusedProofLeftOwed_IsSentWhenThePinIsEnteredAgain()
+	/// <remarks>
+	/// The review of the PIN prompt: unless the play's own stop, sent again with the new proof, is what Silo took: one sender owns a held
+	/// place (the two went to Silo together, and a title finished could be written to its history twice).
+	/// </remarks>
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task ThePlaceARefusedProofLeftOwed_IsSentWhenThePinIsEnteredAgain(bool silosOwnStopTaken)
 	{
 		SignInState.SignedIn(); // signed in, and nothing signs in again below: only the PIN
 		var rig = Make();
@@ -208,9 +214,25 @@ public sealed class SiloPinAgainPlaybackTests
 
 		rig.Silo.Wanted = "proof-2";
 		await Assert.ThrowsAsync<SiloException>(() => rig.Sessions.GetAsync(Key, "/api/v2/playback/capabilities"));
+		if (silosOwnStopTaken)
+		{
+			rig.Sessions.ResendHeldStops = async () =>
+			{
+				await Task.Delay(100); // still on its way when the owed place is looked at
+				return ["ps-1"];
+			};
+		}
+
 		Assert.True(await rig.Sessions.RenewProofAsync(Key, SiloPlaybackFake.Profile, "proof-2"));
 		await plays.SendingOwed;
 
-		Assert.Equal((item, false, twenty), Assert.Single(placed));
+		if (silosOwnStopTaken)
+		{
+			Assert.Empty(placed); // the stop was the one sender
+		}
+		else
+		{
+			Assert.Equal((item, false, twenty), Assert.Single(placed));
+		}
 	}
 }
