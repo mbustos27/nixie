@@ -83,6 +83,31 @@ public sealed class CollectionLineupTests(ITestOutputHelper output)
 		Assert.Equal(new LineupSlotCount(2, 1, 1, 1, 1, 1, 1), lineup.Counts[LineupSlot.Theme]);
 	}
 
+	// 1.21.1 (BH-181-m2): Settings promises the Christmas row from 20 November; one of 3 to 7 unwatched titles was made, and never shown
+	[Theory]
+	[InlineData("christmas", 12, 1, 2, false)]
+	[InlineData("christmas", 12, 1, 3, true)]
+	[InlineData("christmas", 11, 20, 7, true)] // the day it opens
+	[InlineData("christmas", 12, 31, 5, true)] // its last day
+	[InlineData("christmas", 11, 19, 7, false)] // not yet
+	[InlineData("christmas", 12, 1, 8, true)]
+	[InlineData("halloween", 10, 20, 7, false)] // the other holidays' rows keep the usual minimum
+	[InlineData("halloween", 10, 20, 8, true)]
+	[InlineData("thanksgiving", 11, 10, 7, false)]
+	[InlineData("thanksgiving", 11, 10, 8, true)]
+	public void AChristmasRow_OfThreeUnwatchedTitles_ReachesThisWeekAndHome(string holiday, int month, int day, int unwatched, bool shown)
+	{
+		var now = new DateTimeOffset(2026, month, day, 12, 0, 0, Pacific);
+		// two more of it watched: they don't count
+		var films = Enumerable.Range(0, unwatched + 2).Select(i => Film($"{holiday} {i}", tags: [holiday], played: i >= unwatched)).ToList();
+		var index = new IndexSnapshot([], [.. films, .. Films("Plain", 30)], new Dictionary<Guid, SeriesPlays>(), HasPeople: false, now);
+
+		var lineup = CollectionLineup.Build(index, now, null, null, [], OutsideListsSnapshot.Empty).Lineup;
+
+		Assert.Equal(shown, lineup.Picks.Any(x => x.Collection.Id == $"seasonal:{holiday}"));
+		Assert.Equal(shown, lineup.ForHome(CollectionLineup.HomeDefault).Any(x => x.Id == $"seasonal:{holiday}"));
+	}
+
 	[Fact]
 	public void ACanonList_NeedsTenMatchedOrATenthOfItsList_AndFiveUnwatched()
 	{

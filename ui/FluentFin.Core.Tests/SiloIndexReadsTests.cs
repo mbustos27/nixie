@@ -380,6 +380,40 @@ public sealed class SiloIndexReadsTests
 		Assert.Equal(20, silo.DetailRequests);
 	}
 
+	// 1.21.1: a poster this PC has saved, a title Silo has no poster for, one it no longer has: no read, neither with the page's cards nor behind
+	[Fact]
+	public async Task APictureSavedOnThisPc_OrThatSiloHasNot_IsNotReadAgain()
+	{
+		var silo = new FakeSilo().WithFilms(6).WithShows(1);
+		var client = await Client(silo);
+		var index = await IndexOf(client, 6);
+		client.BeginCatalog(silo.Get, SiloBudget.ForClient(client), new SiloIds(Path.Combine(Path.GetTempPath(), "nixie-s3-ids-" + Guid.NewGuid().ToString("N")), "test"), usePictures: false);
+		using var art = ServerImages.SiloForTests(client.Artwork!); // a new session: no address known
+		using var keeper = ServerImages.KeeperForTests(new SavedOnly(Film(0), Film(1), Film(2), Film(3)));
+		client.IndexLookup = ids => ids.Where(index.ContainsKey).ToDictionary(x => x, x => index[x]);
+
+		var cards = await client.GetItemsByIds([.. Enumerable.Range(0, 6).Select(Film)]);
+		Assert.Equal(2, silo.DetailRequests); // films 4 and 5
+		Assert.Empty(await client.ReadPicturesAsync(cards!));
+		Assert.Equal(2, silo.DetailRequests);
+
+		List<BaseItemDto> none = [Card(Show(0)), Card(SiloIds.Compat(SiloIdKind.Item, "movie-tmdb-9999"))]; // a show with no poster, a film Silo no longer has
+		_ = client.IndexNativeId(Show(0), SiloIdKind.Item);
+		Assert.All(none, x => Assert.True(client.LacksPicture(x)));
+		await client.ReadPicturesAsync(none);
+		Assert.Equal(4, silo.DetailRequests);
+		Assert.All(none, x => Assert.False(client.LacksPicture(x)));
+		await client.ReadPicturesAsync(none);
+		Assert.Equal(4, silo.DetailRequests);
+	}
+
+	private sealed class SavedOnly(params Guid[] saved) : ISiloArtworkKeeper
+	{
+		public string? Find(ISiloArtwork store, string? baseUrl, Guid owner, string kind, string? tag, int width) => store.Find(owner, kind, tag, width);
+
+		public bool HasSaved(string? baseUrl, Guid owner, string kind, string? tag) => saved.Contains(owner);
+	}
+
 	[Fact]
 	public async Task CardPictures_AreNotAskedOnceHomeIsLeft()
 	{
@@ -446,6 +480,38 @@ public sealed class SiloIndexReadsTests
 		Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5));
 	}
 
+	// 1.21.1: what an hour leaves the passes; the rest is kept for the cards on screen
+	private const int PassesPerHour = SiloIndexReads.DetailsPerHour - SiloIndexReads.DetailsForPages;
+
+	[Fact]
+	public async Task ThePeoplePassUsingUpItsHour_LeavesTheCardsOnScreenTheirPosters()
+	{
+		// the owner's log, 2026-12-21: the people pass took the hour's 600 reads in 20 s, then "card pictures read in 0 ms: 0 of 24" for the hour
+		var silo = new FakeSilo().WithFilms(800);
+		var time = new ManualClock(DateTimeOffset.Parse("2026-12-01T12:00:00Z"));
+		var client = await Client(silo, time);
+		while (client.IndexReads.TakeDetail())
+		{
+		}
+
+		Assert.Equal(0, client.IndexReads.DetailsAllowed);
+		var cards = Enumerable.Range(0, 24).Select(x => Card(Film(x))).ToList();
+
+		Assert.Equal(24, (await client.ReadPicturesAsync(cards)).Count);
+
+		Assert.Equal(24, silo.DetailRequests);
+		for (var i = 24; i < SiloIndexReads.DetailsForPages; i++)
+		{
+			Assert.True(client.IndexReads.TakeDetail(forPage: true));
+		}
+
+		Assert.False(client.IndexReads.TakeDetail(forPage: true)); // the hour's total is what it was: 600
+		time.Now = time.Now.AddMinutes(61);
+		Assert.Equal(PassesPerHour, client.IndexReads.DetailsAllowed);
+	}
+
+	private static BaseItemDto Card(Guid id) => new() { Id = id, ImageTags = new() { AdditionalData = new Dictionary<string, object> { ["Primary"] = "poster-not-known" } } };
+
 	[Fact]
 	public async Task People_AreEachTitlesOwnPage_AllOfAnAskOrNone_UnderTheHoursCap()
 	{
@@ -458,19 +524,19 @@ public sealed class SiloIndexReadsTests
 		Assert.Equal(["Director 5", "Actor 5a", "Actor 5b"], IndexEntry.PeopleOf(people.Single(x => x.Id == Film(5))).Select(x => x.Name));
 		Assert.Equal(100, silo.DetailRequests);
 
-		for (var chunk = 1; chunk < 6; chunk++)
+		for (var chunk = 1; chunk < 3; chunk++)
 		{
 			Assert.NotNull(await client.GetPeopleByIds([.. Enumerable.Range(chunk * 100, 100).Select(Film)], CancellationToken.None));
 		}
 
-		Assert.Equal(SiloIndexReads.DetailsPerHour, silo.DetailRequests);
+		Assert.Equal(PassesPerHour, silo.DetailRequests);
 		Assert.Null(await client.GetPeopleByIds([.. Enumerable.Range(600, 100).Select(Film)], CancellationToken.None)); // the hour's cap: none asked
-		Assert.Equal(SiloIndexReads.DetailsPerHour, silo.DetailRequests);
+		Assert.Equal(PassesPerHour, silo.DetailRequests);
 
 		time.Now = time.Now.AddMinutes(61);
 		Assert.NotNull(await client.GetPeopleByIds([.. Enumerable.Range(600, 100).Select(Film)], CancellationToken.None));
 		Assert.Empty((await client.GetLibraryPeoplePage(MoviesLibrary, 0, 1000, true, CancellationToken.None))!.Items!); // lists carry no cast: no request
-		Assert.Equal(SiloIndexReads.DetailsPerHour + 100, silo.Asked.Count);
+		Assert.Equal(PassesPerHour + 100, silo.Asked.Count);
 	}
 
 	[Fact]
@@ -479,7 +545,7 @@ public sealed class SiloIndexReadsTests
 		var silo = new FakeSilo().WithFilms(200);
 		var time = new ManualClock(DateTimeOffset.Parse("2026-12-01T12:00:00Z"));
 		var client = await Client(silo, time);
-		for (var i = 0; i < SiloIndexReads.DetailsPerHour - 37; i++)
+		for (var i = 0; i < PassesPerHour - 37; i++)
 		{
 			Assert.True(client.IndexReads.TakeDetail()); // the hour's reads so far
 		}

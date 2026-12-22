@@ -344,7 +344,7 @@ public sealed class SearchRankingTests
 	}
 
 	[Fact]
-	public async Task TheRunner_FetchesTheShowsOfMatchingEpisodes_AndFailsOnlyWhenEveryRequestFails()
+	public async Task TheRunner_FetchesTheShowsOfMatchingEpisodes_AndNamesTheKindsThatFailed()
 	{
 		var client = new Mock<IJellyfinClient>();
 		var showId = Guid.NewGuid();
@@ -365,7 +365,12 @@ public sealed class SearchRankingTests
 		var half = new Mock<IJellyfinClient>();
 		half.Setup(x => x.Search(It.IsAny<string>(), It.IsAny<IReadOnlyList<BaseItemKind>>(), It.IsAny<int>())).ThrowsAsync(new HttpRequestException("refused"));
 		half.Setup(x => x.Search("up", It.Is<IReadOnlyList<BaseItemKind>>(k => k.Single() == BaseItemKind.Movie), 100)).ReturnsAsync(Found(Item("Up", BaseItemDto_Type.Movie)));
-		Assert.Equal(1, (await SearchRunner.Run(half.Object, "up"))?.Count);
+		// 1.21.1 (R1): what came is shown, and the kinds that couldn't be read are named (this used to pass as a plain success)
+		half.Setup(x => x.SearchPeople(It.IsAny<string>(), It.IsAny<int>())).ReturnsAsync(Found());
+		var part = await SearchRunner.Run(half.Object, "up");
+		Assert.Equal(1, part?.Count);
+		Assert.Equal([SearchKind.Shows, SearchKind.Episodes, SearchKind.Collections, SearchKind.Videos], part!.Failed.Select(k => k.Kind));
+		Assert.Equal("Shows, episodes, collections and videos couldn't be searched", part.FailedNote);
 	}
 
 	[Fact]

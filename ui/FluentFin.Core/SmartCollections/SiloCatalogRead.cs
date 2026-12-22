@@ -37,8 +37,11 @@ internal sealed class SiloCatalogRead(Func<string, CancellationToken, Task<JsonD
 	/// <summary>A read of what changed reads down to this long before the newest title the index had (titles saved out of order).</summary>
 	public static readonly TimeSpan DeltaMargin = TimeSpan.FromHours(6);
 
-	/// <summary>Films whose box set is asked a day (the films played first).</summary>
-	public const int BoxSetLookupsPerDay = 300;
+	/// <summary>
+	/// Films whose box set is asked a day (the films played first). 1.21.1: 100, a third of the passes' hour (<see cref="SiloIndexReads.DetailsForPages"/>):
+	/// asked just before the people, 300 left the people none for that hour.
+	/// </summary>
+	public const int BoxSetLookupsPerDay = 100;
 
 	/// <summary>A film whose box set was asked is asked again after this.</summary>
 	public static readonly TimeSpan BoxSetAskedFor = TimeSpan.FromDays(30);

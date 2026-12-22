@@ -125,6 +125,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 	public Task OnNavigatedFrom()
 	{
 		_shown = false;
+		LeavePictures(); // 1.21.1
 		_disposable.Dispose();
 		return Task.CompletedTask;
 	}
@@ -142,6 +143,10 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		await State.RunAsync(() => LoadSections());
 		RefreshSuggestedFromIndex(); // 1.19: a suggestion added on Friends since the last visit
 		CatchUpWatchlist(); // 1.12 (B6): a change made while Home wasn't shown, over a fresh saved page
+		if (_shown)
+		{
+			PicturesAgain(); // 1.21.1: a saved page's rows shown as they were: no lineup asked for their posters
+		}
 	}
 
 	// ---- Nixie 1.7.4: Back shows Home as it was (IKeptOnBack) ----------------------------------------------------------------
@@ -168,6 +173,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		ListenToWatchlist(); // 1.12 (B6)
 		ListenToNotInterested(); // 1.13 (silo2, #1)
 		ListenToSuggestions(); // 1.21 (friend inbox)
+		var left = NixiePictures.Left; // (the three are left together)
 		if (stale)
 		{
 			await State.RefreshBehindAsync(newest => LoadSections(behind: true, newest)); // 1.8.1 (BH-175-q2): an older refresh writes nothing
@@ -176,6 +182,10 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		RefreshSuggestedFromIndex(); // 1.19: a suggestion added or dismissed on Friends while this Home was kept
 		await RefreshNixieIfNewDay(); // 1.8 (P1-1): kept across a day change: the new day's Made by Nixie rows behind
 		CatchUpWatchlist(); // 1.12 (B6): a change made while Home wasn't shown
+		if (left == NixiePictures.Left)
+		{
+			PicturesAgain(); // 1.21.1: the posters still blank, once the refresh has read its own
+		}
 	}
 
 	/// <summary>

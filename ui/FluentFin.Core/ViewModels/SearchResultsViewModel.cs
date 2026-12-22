@@ -66,6 +66,27 @@ public partial class SearchResultsViewModel(IJellyfinClient jellyfinClient) : Ob
 
 	public LoadState Results { get; } = new("the search results");
 
+	/// <summary>
+	/// 1.21.1 (R1): a kind that was asked and couldn't be read ("Movies couldn't be searched"): said above the results that did
+	/// come, with Try again (<see cref="LoadState.RetryCommand"/> searches again). Empty when every kind asked was read. A
+	/// failed Movies read used to drop the films with no word.
+	/// </summary>
+	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(HasSearchNote))]
+	public partial string SearchNote { get; private set; } = "";
+
+	/// <summary>What the person can do about <see cref="SearchNote"/>, on this PC.</summary>
+	[ObservableProperty]
+	public partial string SearchNoteHelp { get; private set; } = "";
+
+	public bool HasSearchNote => SearchNote.Length > 0;
+
+	private void Note(RankedResults ranked)
+	{
+		SearchNote = ranked.FailedNote ?? "";
+		SearchNoteHelp = ranked.FailedNote is null ? "" : $"The rest is shown. {LoadMessages.CheckServer()}";
+	}
+
 	public async Task OnNavigatedTo(object parameter)
 	{
 		Query = (parameter as string)?.Trim() ?? "";
@@ -138,17 +159,19 @@ public partial class SearchResultsViewModel(IJellyfinClient jellyfinClient) : Ob
 			}
 
 			_ranked = ranked;
+			Note(ranked);
 			return LoadOutcome.Loaded;
 		}
 
 		var (_, expanded) = SearchPageMemory.Recall(Query);
 		_ranked = ranked;
+		Note(ranked);
 		var found = ranked.Groups.SelectMany(g => g.Strong.Concat(g.Weak)).Select(x => x.Item);
 		CollectionNames.NoteBoxSets(ranked.Top is { } best ? found.Prepend(best.Item) : found);
 		if (ranked.Count == 0)
 		{
 			Clear();
-			return LoadOutcome.Empty($"No results for “{Query}”", "Check the spelling, or try fewer words.");
+			return NoResults(ranked);
 		}
 
 		Kind = Kind is { } k && ranked.GroupOf(k) is not null ? Kind : null;
@@ -216,12 +239,14 @@ public partial class SearchResultsViewModel(IJellyfinClient jellyfinClient) : Ob
 		}
 
 		_ranked = ranked;
+		Note(ranked);
 		// 1.6.1 (BH-160-M2): two box sets found that would read the same keep their server names, on the cards and the top result
 		var found = ranked.Groups.SelectMany(g => g.Strong.Concat(g.Weak)).Select(x => x.Item);
 		CollectionNames.NoteBoxSets(ranked.Top is { } best ? found.Prepend(best.Item) : found);
 		if (ranked.Count == 0)
 		{
-			return LoadOutcome.Empty($"No results for “{Query}”", "Check the spelling, or try fewer words.");
+			(SearchNote, SearchNoteHelp) = ("", ""); // said in the message below: the bar is above results, and there are none
+			return NoResults(ranked);
 		}
 
 		var (kind, expanded) = SearchPageMemory.Recall(Query);
@@ -230,6 +255,10 @@ public partial class SearchResultsViewModel(IJellyfinClient jellyfinClient) : Ob
 		return LoadOutcome.Loaded;
 	}
 
+	// 1.21.1 (R1): no title matched; a kind that isn't a title (people, collections) and couldn't be read is named beside it
+	private LoadOutcome NoResults(RankedResults ranked) =>
+		LoadOutcome.Empty($"No results for “{Query}”", ranked.FailedNote is { } note ? $"Check the spelling, or try fewer words. {note}." : "Check the spelling, or try fewer words.");
+
 	private void Clear()
 	{
 		Chips = [];
@@ -237,6 +266,7 @@ public partial class SearchResultsViewModel(IJellyfinClient jellyfinClient) : Ob
 		TopResultKind = "";
 		(TopResultTitle, TopResultMeta, TopResultNote) = ("", "", "");
 		CardGroups = [];
+		(SearchNote, SearchNoteHelp) = ("", "");
 	}
 
 	private void Show(IReadOnlySet<SearchKind>? expanded = null)

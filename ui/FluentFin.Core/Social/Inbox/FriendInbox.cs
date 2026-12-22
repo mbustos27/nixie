@@ -35,7 +35,10 @@ public sealed class FriendInbox : IAsyncDisposable
 	private readonly SemaphoreSlim _turn = new(1, 1);
 	private readonly Lock _lock = new();
 	private readonly HashSet<string> _holds = [];
-	private readonly HashSet<string> _asked = [];
+	private int _telling; // 1.21.1: 1 while a request waits for others that come with it
+
+	/// <summary>How long a request waits for others that come with it: ten at once are one line, not ten.</summary>
+	internal TimeSpan AskGather { get; init; } = TimeSpan.FromSeconds(1);
 	private bool _started;
 	private bool _closed;
 	private Running? _running;
@@ -248,16 +251,10 @@ public sealed class FriendInbox : IAsyncDisposable
 		var poller = new InboxPoller(new InboxClient(http, relay, book.Me, Now, _log), book.Me, book.Friends, new InboxSchedule(), Now, book.Seen(), book);
 		poller.Refused += to => Said?.Invoke($"Nixie couldn't send that to {to.Name}.", true);
 		var live = new InboxLive(poller, NewSocket?.Invoke(relay, book.Me) ?? new InboxSocket(relay, book.Me, Now, _log), Received, _log);
-		var asking = book.Asking().Select(a => a.Person!.Fingerprint).ToList(); // they were said when they asked
-		lock (_lock)
-		{
-			_asked.Clear();
-			_asked.UnionWith(asking);
-		}
-
 		live.StateChanged += _ => Changed?.Invoke();
 		book.Changed += OnBookChanged;
 		_running = new Running(book, poller, live, http, claim);
+		SayWhoAsks(); // one the last run never got to say
 		return null;
 	}
 
@@ -321,24 +318,41 @@ public sealed class FriendInbox : IAsyncDisposable
 
 	private void OnBookChanged()
 	{
-		var news = new List<string>();
-		lock (_lock)
-		{
-			foreach (var asking in _running?.Book.Asking() ?? [])
-			{
-				if (_asked.Add(asking.Person!.Fingerprint))
-				{
-					news.Add(asking.Person.Name);
-				}
-			}
-		}
-
-		foreach (var name in news)
-		{
-			Said?.Invoke($"{name} wants to add you as a friend. Open Friends to answer.", true);
-		}
-
+		SayWhoAsks();
 		Changed?.Invoke();
+	}
+
+	/// <summary>
+	/// 1.21.1: whether the user can be told of a request now: not over a film (whoever has the link can ask), nor on the sign-in screen. The
+	/// request stays unsaid, in the file too, until <see cref="SayWhoAsks"/> after that, or the next start.
+	/// </summary>
+	public Func<bool> CanSay { get; set; } = () => true;
+
+	/// <summary>Says who asks and wasn't said yet, all in one line. Call it when <see cref="CanSay"/> turns true; from any thread.</summary>
+	public void SayWhoAsks()
+	{
+		if (_running?.Book.HasUnsaid == true && CanSay() && Interlocked.Exchange(ref _telling, 1) == 0)
+		{
+			_ = SayWhoAsksAsync();
+		}
+	}
+
+	private async Task SayWhoAsksAsync()
+	{
+		await Task.Delay(AskGather).ConfigureAwait(false);
+		Volatile.Write(ref _telling, 0);
+		if (!CanSay() || _running?.Book.TakeUnsaid() is not { Count: > 0 } names)
+		{
+			return;
+		}
+
+		var who = names.Count switch
+		{
+			1 => $"{names[0]} wants",
+			2 => $"{names[0]} and {names[1]} want",
+			_ => $"{names[0]} and {names.Count - 1} others want",
+		};
+		Said?.Invoke($"{who} to add you as a friend. Open Friends to answer.", true); // CanSay looked: nothing plays
 	}
 
 	private bool AddOldFriend(Friend friend)

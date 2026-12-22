@@ -292,6 +292,117 @@ class FinishedCallbackTest(unittest.TestCase):
         pm._on_seeking("seeking", False)
         self.assertEqual(pm._last_playback_position, 97)
 
+    # -- FluentFin MPV 1.21.1: a Silo plan that starts partway ---------------
+    #
+    # The item's position is mpv's time plus the plan's timeline offset
+    # (`player.item_position`). The progress report stores it that way;
+    # three other places used mpv's own time.
+
+    OFFSET = 2400.0         # the plan starts at 40:00 of a 1:40:00 item
+
+    def _silo(self, **video_kw):
+        pm = self._player(duration=6000, **video_kw)
+        pm._video.timeline_offset = self.OFFSET
+        pm._video.client = object()         # streamed
+        return pm
+
+    def test_a_seek_on_an_offset_plan_lands_in_the_items_time(self):
+        pm = self._silo()
+        pm._last_playback_position = 2500
+        pm._player.playback_time = 300      # 45:00 of the item
+        pm._on_seeking("seeking", False)
+        self.assertEqual(pm._last_playback_position, 2700)
+
+    def _break_the_stream(self, pm):
+        player_module.clear_mpv_errors()
+        self.addCleanup(player_module.clear_mpv_errors)
+        player_module.mpv_log_handler(
+            "warn", "ffmpeg/demuxer", "hls: Failed to open segment 2 of "
+            "playlist 0\n")
+        calls = _stub_advance(pm)
+        pm.finished_callback(True, pm._play_epoch)
+        (_args, kwargs), = calls["stopped"]
+        return kwargs["options"]["PositionTicks"]
+
+    def test_a_stream_that_breaks_after_a_seek_saves_the_items_place(self):
+        """The hunt's order 1: seek to 45:00, and the stream breaks before
+        the next 5 s report. The Stopped said 5:00: the resume point lost
+        40 minutes."""
+        pm = self._silo()
+        pm._player.playback_time = 300
+        pm._on_seeking("seeking", False)
+        pm._player.playback_time = None     # the stream is gone
+        self.assertEqual(self._break_the_stream(pm), 2700 * 10000000)
+
+    def test_a_break_read_from_mpvs_clock_is_the_items_place_too(self):
+        """No seek and no report yet: mpv's own clock is the only reading
+        (it keeps the file open at its end in a queue)."""
+        pm = self._silo(has_next=True)
+        pm._reached_eof = True
+        pm._player.playback_time = 300
+        self.assertEqual(self._break_the_stream(pm), 2700 * 10000000)
+
+    def test_a_break_on_a_plan_with_no_offset_is_unchanged(self):
+        pm = self._player(duration=6000)
+        pm._video.client = object()
+        pm._player.playback_time = 300
+        pm._on_seeking("seeking", False)
+        pm._player.playback_time = None
+        self.assertEqual(self._break_the_stream(pm), 300 * 10000000)
+
+    def test_the_last_item_sought_to_its_end_on_an_offset_plan_finishes(self):
+        """The hunt's order 2: the last item of the queue (mpv does not
+        keep it open), a seek into its last seconds, and the end before the
+        next report: it read as not finished, with no watched mark."""
+        pm = self._silo(has_next=False)
+        pm._last_playback_position = 2500
+        pm._player.playback_time = 3595     # 1:39:55 of the item
+        pm._on_seeking("seeking", False)
+        pm._player.playback_time = None
+        pm._reached_eof = False
+        player_module.clear_mpv_errors()
+        _stub_advance(pm)
+        video = pm._video
+        with mock.patch.object(player_module.settings, "force_set_played",
+                               True):
+            pm.finished_callback(True, pm._play_epoch)
+        self.assertEqual(video.played, [True])
+
+    def _next_at(self, pm, mpv_time, mpv_duration):
+        from jellyfin_mpv_shim.media import Intro
+
+        video = pm._video
+        video.intros = [Intro("Intro", 60.0, 120.0),
+                        Intro("Outro", 5700.0, 6000.0)]
+        pm._player.playback_time = mpv_time
+        pm._player.duration = mpv_duration
+        calls = _stub_advance(pm)
+        self.assertTrue(pm.play_next())
+        self.assertEqual(len(calls["play"]), 1, "Next did not advance")
+        return video.played
+
+    def test_next_in_the_credits_of_an_offset_plan_marks_it_watched(self):
+        """The hunt's order 3: the credits are given in the item's time,
+        and mpv's time and the stream's length are both short of it."""
+        nxt = FakeVideo(item_id="next")
+        pm = self._silo(has_next=True, next_video=nxt)
+        # 1:36:40 of the item, in the credits from 1:35:00
+        self.assertEqual(self._next_at(pm, 3400.0, 3600.0), [True])
+
+    def test_next_before_the_credits_of_an_offset_plan_does_not(self):
+        nxt = FakeVideo(item_id="next")
+        pm = self._silo(has_next=True, next_video=nxt)
+        # 1:23:20 of the item; mpv's 3000 of 3600 is past the half too
+        self.assertEqual(self._next_at(pm, 2600.0, 3600.0), [])
+
+    def test_next_in_the_credits_with_no_offset_is_unchanged(self):
+        nxt = FakeVideo(item_id="next")
+        pm = self._player(duration=6000, has_next=True, next_video=nxt)
+        self.assertEqual(self._next_at(pm, 5800.0, 6000.0), [True])
+        pm = self._player(duration=6000, has_next=True,
+                          next_video=FakeVideo(item_id="next"))
+        self.assertEqual(self._next_at(pm, 5000.0, 6000.0), [])
+
     def test_eof_at_end_is_marked_watched(self):
         # Positive control for the above: a genuine EOF is recorded watched.
         pm = self._player(has_next=False, duration=100)

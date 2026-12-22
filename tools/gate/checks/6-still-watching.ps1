@@ -144,7 +144,9 @@ G4-Part 'playclick' {
 G4-Part 'seekclick' {
     KM-Ready $true; Sw-ToTheQuestion
     [void](Sw-Asking)
-    [void](KM-Click -Id 'SeekBar' -At (KM-Centre (Find-Ui -Id 'SeekBar')))
+    # the bar is up a moment after the video has stopped: waited for (looked for once, it was sometimes not there yet)
+    $bar = Wait-Until { Find-Ui -Id 'SeekBar' } -Seconds 5 -PollMs 100
+    if ($bar) { [void](KM-Click -At (KM-Centre $bar)) } else { Say 'seekclick: no seek bar within 5 s of the question' }
     Sw-OnThird 'seekclick' 'a click on the seek bar while it asks plays S1 E3 from its start (no seek, not on to S1 E4)'
 }
 G4-Part 'spacebars' {

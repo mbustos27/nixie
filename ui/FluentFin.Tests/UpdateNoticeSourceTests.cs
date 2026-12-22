@@ -102,7 +102,14 @@ public sealed class UpdateNoticeSourceTests
 		Assert.DoesNotContain("Hand(", loop);
 		Assert.DoesNotContain("RestartToUpdate(", loop);
 		var stop = service[service.IndexOf("public async Task StopAsync", StringComparison.Ordinal)..];
-		Assert.Contains("InstallsOnClose(Center.Status.Release?.Version) && Center.Status.Phase == UpdatePhase.Ready && !Coordinator.IsDismissed(Center.Status.Release?.Version)", stop);
+		// 1.21.1 (U1): the center's own answer (Ready and not dismissed; never a failed install: UpdaterTests drive it)
+		Assert.Contains("InstallsOnClose(Center.Status.Release?.Version) && Center.ReadyToInstallOnClose)", stop);
+		var aftermath = service[service.IndexOf("private void ReadAftermath()", StringComparison.Ordinal)..];
+		aftermath = aftermath[..aftermath.IndexOf("public ResumePlace? Resume", StringComparison.Ordinal)];
+		// 1.21.1 (U1): read at every start, before anything returns: nothing pending still restores what is remembered
+		Assert.True(aftermath.IndexOf("Center.ReadAftermath(UpdateHandoff.InstallRunning())", StringComparison.Ordinal) is >= 0 and var read
+			&& read < aftermath.IndexOf("return;", StringComparison.Ordinal));
+		Assert.DoesNotContain("UpdateHandoff.ReadPending(", aftermath);
 		// Nixie 1.13 (clear): Settings' switch, or this update's "Install when I close", and only on a copy that installs its own updates
 		Assert.Contains("public bool InstallsOnClose(string? version) => Settings.InstallOnClose || (CanSelfUpdate && Coordinator.InstallsOnClose(version));", service);
 		Assert.Contains("Hand(reopen: false, quiet: true", stop);

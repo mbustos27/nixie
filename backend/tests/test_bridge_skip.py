@@ -229,6 +229,24 @@ class Rules(SkipBridgeCase):
         self.assertFalse(rules[answer["result"]["ruleId"]].has_triggered,
                          "the new part ahead is skipped when reached")
 
+    def test_a_rule_added_on_a_silo_plan_that_starts_partway(self):
+        """1.21.1: the playhead is the item's position (mpv's time plus the
+        plan's timeline offset). Read as mpv's own, a rule added for a part
+        the viewer is long past (the theme at 0:05, marked from 10:10 of a
+        plan that starts at 10:00) was armed, and skipped on a seek back."""
+        self.connect_server()
+        pm, video = self.play_episode("e" * 32, 10.0)
+        video.timeline_offset = 600.0       # the item at 610 s
+        self.tick()
+        answer = self.send("add_skip_rule", {"anchor": "start", "startS": 5,
+                                             "endS": 41, "action": "always"})
+        self.assertTrue(answer["ok"], answer)
+        pm.run_deferred()
+        rule, = [s for s in video.intros
+                 if s.rule_id == answer["result"]["ruleId"]]
+        self.assertTrue(rule.has_triggered,
+                        "a part already behind the viewer was armed")
+
     def test_a_rule_over_the_servers_intro_stays_an_intro_mid_episode(self):
         """1.7.5: a rule that took over the server's Intro became a
         "Commercial" ("Skip extra") after an Add, Yes or Forget mid-episode

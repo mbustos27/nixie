@@ -21,7 +21,14 @@ public static class SearchRunner
 	/// <summary>At most this many shows are fetched for their episodes (one request each).</summary>
 	public const int ShowsForEpisodes = 6;
 
-	/// <summary>The results page's answer: null when every request failed.</summary>
+	/// <summary>
+	/// The results page's answer. 1.21.1 (R1): null when the search failed: every kind that was asked couldn't be read, or
+	/// nothing was found and the titles couldn't be read (movies, shows or episodes: so "No results. Check the spelling" is
+	/// never said of a search whose titles didn't reach the server). Otherwise the results, found or none, carry the kinds
+	/// that couldn't be read (<see cref="RankedResults.Failed"/>) for the page to name: with only People unread, a misspelled
+	/// title is still "No results", with "People couldn't be searched" beside it. A kind the server wasn't asked for
+	/// (<see cref="NotSearched"/>) is neither read nor failed.
+	/// </summary>
 	public static async Task<RankedResults?> Run(IJellyfinClient client, string query)
 	{
 		// review (m6): nothing to match ("%", "!!!"): no request (the server's LIKE would answer everything)
@@ -36,12 +43,13 @@ public static class SearchRunner
 			return null;
 		}
 
-		if (answers.Values.All(a => a.Count == 0) && SearchText.LongestWord(query) is { } word)
+		if (answers.Lists.Values.All(a => a.Count == 0) && SearchText.LongestWord(query) is { } word)
 		{
 			answers = await Ask(client, word) ?? answers;
 		}
 
-		var draft = SearchRanking.Build(query, answers);
+		var failed = answers.Failed;
+		var draft = SearchRanking.Build(query, answers.Lists);
 		var shown = draft.GroupOf(SearchKind.Shows)?.Strong.Concat(draft.GroupOf(SearchKind.Shows)!.Weak).Select(s => s.Item.Id).ToHashSet() ?? [];
 		var missing = (draft.GroupOf(SearchKind.Episodes)?.Strong ?? [])
 			.Select(e => e.Item.SeriesId)
@@ -52,7 +60,7 @@ public static class SearchRunner
 			.ToList();
 		if (missing.Count == 0)
 		{
-			return draft;
+			return Answer(draft, failed);
 		}
 
 		var shows = await Task.WhenAll(missing.Select(async id =>
@@ -66,8 +74,21 @@ public static class SearchRunner
 				return null;
 			}
 		}));
-		return SearchRanking.Build(query, answers, shows.OfType<BaseItemDto>());
+		return Answer(SearchRanking.Build(query, answers.Lists, shows.OfType<BaseItemDto>()), failed);
 	}
+
+	/// <summary>The kinds a title is found by: nothing found with one of these unread is a failed search, never "No results".</summary>
+	private static readonly SearchKind[] Titles = [SearchKind.Movies, SearchKind.Shows, SearchKind.Episodes];
+
+	// 1.21.1 (R1): nothing found and the titles unread is a failed search, not "No results"; else the results name the unread
+	// kinds (the review: with only People unread, a misspelled film title became "Couldn't search")
+	private static RankedResults? Answer(RankedResults results, IReadOnlySet<SearchKind> failed) =>
+		failed.Count == 0 ? results
+		: results.Count == 0 && Titles.Any(failed.Contains) ? null
+		: results with { Failed = [.. SearchKinds.All.Where(k => failed.Contains(k.Kind))] };
+
+	/// <summary>The kinds' lists, and the kinds that were asked and couldn't be read.</summary>
+	private sealed record Answers(Dictionary<SearchKind, IReadOnlyList<BaseItemDto>> Lists, IReadOnlySet<SearchKind> Failed);
 
 	/// <summary>The search box's suggestions (movies and shows), with the same longest-word retry; null when the search failed.</summary>
 	public static async Task<BaseItemDtoQueryResult?> Suggest(IJellyfinClient client, string query)
@@ -89,9 +110,10 @@ public static class SearchRunner
 	/// <summary>
 	/// Every kind on its own (people through /Persons), and /Search/Hints beside them (the second review: ranking only the
 	/// first 100 of each kind can't surface a title the server never returned). The hints' items the kinds did not bring
-	/// are fetched by id and added; each item once. Null when every request failed.
+	/// are fetched by id and added; each item once. Null when every request failed: 1.21.1 (R1) every kind that was asked
+	/// (a <see cref="NotSearched"/> answer was not asked, so it can't stand for a search that worked), and the hints too.
 	/// </summary>
-	private static async Task<Dictionary<SearchKind, IReadOnlyList<BaseItemDto>>?> Ask(IJellyfinClient client, string term)
+	private static async Task<Answers?> Ask(IJellyfinClient client, string term)
 	{
 		var hintsTask = Try(() => client.SearchHints(term, HintLimit));
 		var kindTasks = SearchKinds.All.Select(kind => Try(() => kind.Kind == SearchKind.People
@@ -99,7 +121,9 @@ public static class SearchRunner
 			: client.Search(term, kind.ServerKinds, Limit))).ToArray();
 		var answers = await Task.WhenAll(kindTasks);
 		var hints = await hintsTask;
-		if (answers.All(a => a is null) && hints is null)
+		var failed = SearchKinds.All.Zip(answers).Where(x => x.Second is null).Select(x => x.First.Kind).ToHashSet();
+		var asked = answers.Count(a => a is not NotSearched);
+		if (failed.Count > 0 && failed.Count == asked && hints is null)
 		{
 			return null;
 		}
@@ -123,7 +147,7 @@ public static class SearchRunner
 			}
 		}
 
-		return lists.ToDictionary(x => x.Key, x => (IReadOnlyList<BaseItemDto>)x.Value);
+		return new Answers(lists.ToDictionary(x => x.Key, x => (IReadOnlyList<BaseItemDto>)x.Value), failed);
 	}
 
 	private static async Task<T?> Try<T>(Func<Task<T?>> ask) where T : class

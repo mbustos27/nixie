@@ -181,7 +181,9 @@ public sealed class MiniSizePageTests
 		Assert.Contains("InsetOf(_miniHwnd, now), _miniAnchor)", Body(code, "RefitMini"));
 		var enter = Body(code, "ApplyEnter");
 		Assert.Contains("model.MonitorFor(", enter); // the monitor it was last put on
-		Assert.True(enter.IndexOf("appWindow.Move(", StringComparison.Ordinal) is > 0 and var move && move < enter.IndexOf("var scale = Scale();", StringComparison.Ordinal));
+		Assert.True(enter.IndexOf("appWindow.MoveAndResize(", StringComparison.Ordinal) is > 0 and var move && move < enter.IndexOf("var scale = Scale();", StringComparison.Ordinal));
+		Assert.Contains("MiniPlayerGeometry.Landing(onto.Work)", enter); // 1.21.1: wholly on that monitor, never by its corner alone
+		Assert.DoesNotContain("_miniMonitor != bigOn", enter); // the monitor it is on too: a window over two shrank onto the other
 	}
 
 	[Fact]
