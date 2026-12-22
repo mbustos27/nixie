@@ -110,6 +110,32 @@ public static partial class TrackLabels
 	/// <summary>The labels of the server's streams (a null or typeless entry is the "Off" choice).</summary>
 	public static IReadOnlyList<string> Labels(IEnumerable<MediaStream?>? streams) => Labels([.. (streams ?? []).Select(TrackFacts.From)]);
 
+	/// <summary>
+	/// Nixie 1.22: a subtitle track that is not the whole dialogue: marked forced (or named so), or named for signs and songs
+	/// alone ("Signs &amp; Songs", "English Signs/Songs", "Songs"). A title that only mentions them ("Full, songs translated") is whole.
+	/// </summary>
+	public static bool IsPartial(bool forced, string? title)
+	{
+		if (forced || string.IsNullOrWhiteSpace(title))
+		{
+			return forced;
+		}
+
+		if (ForcedWord().IsMatch(title))
+		{
+			return true;
+		}
+
+		var words = Words().Matches(title).Select(m => m.Value.ToLowerInvariant()).ToList();
+		return words.Any(SignsWords.Contains)
+			&& words.All(w => SignsWords.Contains(w) || w is "and" or "only" || Languages.Value.Values.Contains(w, StringComparer.OrdinalIgnoreCase));
+	}
+
+	private static readonly HashSet<string> SignsWords = new(StringComparer.Ordinal) { "sign", "signs", "song", "songs", "lyrics", "karaoke" };
+
+	[GeneratedRegex(@"[\p{L}]+")]
+	private static partial Regex Words();
+
 	/// <summary>"English" from the server's localized name or from the code ("eng", "en", "fre"); null when neither says.</summary>
 	public static string? LanguageName(string? localized, string? code)
 	{

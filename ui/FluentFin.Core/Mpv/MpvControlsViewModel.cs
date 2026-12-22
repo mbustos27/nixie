@@ -630,6 +630,11 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		_subtitleTracks = [];
 		_audioIndex = null;
 		_subtitleIndex = null;
+		if (another)
+		{
+			_lastSubtitle = -1; // 1.22: a track's number means nothing in another title (C turned on whatever had the same one)
+		}
+
 		RebuildTrackChoices();
 
 		// a new item starts from its own position, not the last one's
@@ -1997,7 +2002,14 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	/// <summary>Which digit a Percent action is.</summary>
 	public static int PercentOf(MpvControlsAction action) => action - MpvControlsAction.Percent0;
 
+	// the track that showed last in this title (a key's, the menu's or the start's), for C to go back to; -1: none yet
 	private int _lastSubtitle = -1;
+
+	/// <summary>
+	/// Nixie 1.22: the profile's subtitle language ("eng", "ja", "" or null for none), read when C is pressed: what Settings &gt;
+	/// Audio and subtitles shows, on Jellyfin and on Silo (this PC's own choice included: SiloClient keeps the session's copy).
+	/// </summary>
+	public Func<string?> PreferredSubtitleLanguage { get; set; } = () => SessionInfo.CurrentUser?.Configuration?.SubtitleLanguagePreference;
 
 	/// <summary>V: the next subtitle choice (off, then each track, then off again). Nothing when the item has none.</summary>
 	public Task CycleSubtitles() => CycleTo(SubtitleChoices, SetSubtitle);
@@ -2005,7 +2017,14 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	/// <summary>B: the next audio track. Nothing with fewer than two.</summary>
 	public Task CycleAudio() => CycleTo(AudioChoices, SetAudio);
 
-	/// <summary>C: subtitles off if showing, else back on to the track that showed last (the first when none did).</summary>
+	/// <summary>
+	/// C: subtitles off if showing, else on. On is the track that showed last in this title; with none, the one a start would
+	/// pick for the profile (<see cref="SubtitleStartRule.TurnOn"/>: the profile's language first, never the file's first track
+	/// for being first; until 1.21 it was). Nixie 1.22: while a forced track shows (only the foreign lines, or signs and songs)
+	/// and the title has the whole dialogue, C turns that on instead of turning the forced lines off: the viewer sees no
+	/// subtitles and asks for them, and a forced track turned off is kept off for the profile's later titles
+	/// (backend/docs/track-selection.md section 9). The next press is off.
+	/// </summary>
 	public Task ToggleSubtitles()
 	{
 		if (!HasSubtitleChoice)
@@ -2013,16 +2032,28 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 			return Task.CompletedTask;
 		}
 
-		var current = SubtitleChoices.FirstOrDefault(c => c.IsSelected)?.Index ?? -1;
+		var facts = SubtitleFactsNow();
+		var wanted = SubtitleStartRule.Code(PreferredSubtitleLanguage());
+		var heard = HeardLanguage();
+		var current = _subtitleIndex ?? -1;
 		if (current >= 0)
 		{
-			_lastSubtitle = current;
-			return SetSubtitle(-1);
+			return SetSubtitle(SubtitleStartRule.WholeInsteadOf(current, wanted, heard, facts) is { } whole ? LastOr(whole, facts) : -1);
 		}
 
-		var back = SubtitleChoices.FirstOrDefault(c => c.Index == _lastSubtitle && c.Index >= 0) ?? SubtitleChoices.First(c => c.Index >= 0);
-		return SetSubtitle(back.Index);
+		var back = facts.Any(x => x.Index == _lastSubtitle) ? _lastSubtitle : SubtitleStartRule.TurnOn(wanted, heard, facts) ?? -1;
+		return SetSubtitle(SubtitleStartRule.WholeInsteadOf(back, wanted, heard, facts) is { } better ? LastOr(better, facts) : back);
 	}
+
+	// the whole track that showed last in this title, when there is one, over the rule's
+	private int LastOr(int whole, IReadOnlyList<SubtitleFacts> facts) => facts.Any(x => x.Index == _lastSubtitle && !x.Forced) ? _lastSubtitle : whole;
+
+	private IReadOnlyList<SubtitleFacts> SubtitleFactsNow() =>
+		[.. _subtitleTracks.Select(t => new SubtitleFacts(t.Index, SubtitleStartRule.Code(t.Language), TrackLabels.IsPartial(t.IsForced == true, t.StreamTitle), t.IsDefault))];
+
+	// the language of the audio that plays: the track playing, else the one marked default, else the first
+	private string HeardLanguage() =>
+		SubtitleStartRule.Code((_audioTracks.FirstOrDefault(t => t.Index == _audioIndex) ?? _audioTracks.FirstOrDefault(t => t.IsDefault) ?? _audioTracks.FirstOrDefault())?.Language);
 
 	private Task CycleTo(IReadOnlyList<MpvTrackChoice> choices, Func<int, Task> pick)
 	{
@@ -2082,6 +2113,11 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		if (index == current)
 		{
 			return Task.CompletedTask;
+		}
+
+		if (current >= 0)
+		{
+			_lastSubtitle = current; // 1.22: C goes back to what showed last, whoever turned it off (the menu's Off too)
 		}
 
 		_subtitleIndex = index;

@@ -43,24 +43,9 @@ public static class SiloTrackChoice
 	// Jellyfin's rules for the same words (SettingsViewModel.SubtitleModes says each to the user)
 	private static int Subtitle(SiloProfileValues values, JsonElement version, SiloTrackMap tracks, string heard)
 	{
-		var wanted = Code(values.SubtitleLanguage);
-		var all = List(version, "subtitle_tracks").Zip(tracks.SubtitleIndexes, (Track, Index) => (Track, Index)).ToList();
-		var mine = wanted.Length == 0 ? all : [.. all.Where(x => Code(Text(x.Track)) == wanted)];
-		var forced = mine.Where(x => Is(x.Track, "forced")).ToList();
-		if (wanted.Length == 0 && forced.Any(x => Code(Text(x.Track)) == heard))
-		{
-			forced = [.. forced.Where(x => Code(Text(x.Track)) == heard)]; // no language chosen: the forced lines that go with the audio
-		}
-
-		var full = mine.Where(x => !Is(x.Track, "forced")).OrderByDescending(x => IsDefault(x.Track)).ToList();
-		var picked = values.SubtitleMode switch
-		{
-			UserConfiguration_SubtitleMode.None => [],
-			UserConfiguration_SubtitleMode.OnlyForced => forced,
-			UserConfiguration_SubtitleMode.Always => [.. full, .. forced],
-			UserConfiguration_SubtitleMode.Smart => wanted.Length > 0 && wanted != heard ? [.. full, .. forced] : forced,
-			_ => mine.Where(x => IsDefault(x.Track) || Is(x.Track, "forced")).ToList(),
-		};
+		// Nixie 1.22: the rule itself is SubtitleStartRule's (the player's subtitles key reads it too); this hands it Silo's tracks
+		List<SubtitleFacts> all = [.. List(version, "subtitle_tracks").Zip(tracks.SubtitleIndexes, (track, index) => new SubtitleFacts(index, Code(Text(track)), Is(track, "forced"), IsDefault(track)))];
+		var picked = SubtitleStartRule.Candidates(values.SubtitleMode, Code(values.SubtitleLanguage), heard, all);
 		return picked.Count > 0 ? picked[0].Index : PlaybackSelection.NoSubtitles;
 	}
 
@@ -80,7 +65,7 @@ public static class SiloTrackChoice
 	private static string? Text(JsonElement track) => SiloTrackMap.Text(track, "language");
 
 	// one form for "ja", "jpn", "fre" and "fra"
-	private static string Code(string? language) => string.IsNullOrWhiteSpace(language) ? "" : SiloProfileSettings.PickerCode(language.Trim());
+	private static string Code(string? language) => SubtitleStartRule.Code(language);
 
 	private static bool IsDefault(JsonElement track) => Is(track, "default");
 
