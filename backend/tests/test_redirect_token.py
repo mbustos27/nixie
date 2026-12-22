@@ -59,11 +59,15 @@ class _Listener:
     ``redirect_to`` set: every path without a route is answered with a
     redirect to the same path there. ``routes`` maps a path (no query) to
     ``("redirect", address)`` or ``("bytes", data, content type)``; a
-    ``bytes`` route answers Range requests as a file server does."""
+    ``bytes`` route answers Range requests as a file server does.
+    ``require`` set: a request that carries none of those values, in its
+    address or a header, is answered 401 and counted in ``refused``."""
 
     def __init__(self, redirect_to=None, status=302):
         self.seen = []          # (path, {header: value}, body)
         self.served = []        # paths answered with a body
+        self.refused = []       # paths answered 401
+        self.require = ()
         self.routes = {}
         outer = self
 
@@ -76,6 +80,15 @@ class _Listener:
                 outer.seen.append(
                     (self.path, dict(self.headers.items()), body))
                 route = outer.routes.get(self.path.split("?", 1)[0])
+                if outer.require and not any(
+                        value in self.path or any(
+                            value in held for held in self.headers.values())
+                        for value in outer.require):
+                    outer.refused.append(self.path)
+                    self.send_response(401)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
                 if route is not None and route[0] == "bytes":
                     self._bytes(route[1], route[2])
                     return
@@ -262,6 +275,8 @@ class MpvRedirectTest(unittest.TestCase):
         self.addCleanup(self.other.close)
         self.server = _Listener()
         self.addCleanup(self.server.close)
+        # the server answers nothing without its credential: 401
+        self.server.require = SECRETS
         self.server_url = "http://localhost:%d" % self.server.port
         self.other_url = "http://127.0.0.1:%d" % self.other.port
 
@@ -426,6 +441,39 @@ class MpvRedirectTest(unittest.TestCase):
         self.assertEqual(0, self._mpv(url, headers))
         self._nothing_of_ours_at_the_other_host(
             ["/store/main.m3u8", "/store/0.ts", "/store/1.ts"])
+
+    def _own_segments(self, first, second):
+        self.server.routes["/videos/item1/master.m3u8"] = (
+            "bytes", _playlist(first, second),
+            "application/vnd.apple.mpegurl")
+        for n in (0, 1):
+            self.server.routes["/videos/item1/hls1/main/%d.ts" % n] = (
+                "bytes", self.media["seg.ts"], "video/mp2t")
+        headers, url, _subs, _pm = self._start(self._transcode(
+            "/videos/item1/master.m3u8?MediaSourceId=src&ApiKey=" + TOKEN))
+        self.assertEqual([], headers, "mpv was handed a header")
+        self._mpv(url, headers)
+        return [path.split("?", 1)[0] for path in self.server.served]
+
+    def test_relative_hls_segments_play_when_each_names_the_token(self):
+        """Segments the playlist names by relative address, each with the
+        token in its own query -- as Jellyfin writes them. The server
+        refuses a segment without it; none is refused and both are served."""
+        served = self._own_segments("hls1/main/0.ts?ApiKey=" + TOKEN,
+                                    "hls1/main/1.ts?ApiKey=" + TOKEN)
+        self.assertEqual([], self.server.refused)
+        for n in (0, 1):
+            self.assertIn("/videos/item1/hls1/main/%d.ts" % n, served)
+
+    def test_a_relative_address_does_not_inherit_the_query(self):
+        """The fact the test above stands on, measured: a segment the
+        playlist names with no query is asked for with none, and a server
+        that needs the token refuses it. A server whose playlists do not
+        carry the token per segment cannot be played without the header."""
+        served = self._own_segments("hls1/main/0.ts", "hls1/main/1.ts")
+        self.assertIn("/videos/item1/hls1/main/0.ts",
+                      [path.split("?", 1)[0] for path in self.server.refused])
+        self.assertNotIn("/videos/item1/hls1/main/0.ts", served)
 
     def test_the_next_item_and_a_quality_restart_hand_mpv_no_header(self):
         """mpv is not re-created between items: three starts on one player
