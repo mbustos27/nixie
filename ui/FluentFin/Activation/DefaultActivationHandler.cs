@@ -61,6 +61,9 @@ public class DefaultActivationHandler : ActivationHandler<LaunchActivatedEventAr
 	protected async override Task HandleInternalAsync(LaunchActivatedEventArgs args)
 	{
 		_pluginManager.LoadOptions(_localSettingsService);
+		// Requests asks before signing in to an unencrypted Jellyseerr address on a network not remembered for it: the same
+		// network facts the server list judges by
+		FluentFin.Plugins.Jellyseer.JellyseerClient.Network = FluentFin.Helpers.SavedServerExtensions.NetworkNow;
 
 		// 174-sessions (BS-M1, BS-M2): the sign-in made last, when it is still saved (it was the one server's one saved user, so
 		// a second user or server stopped it, and Sign out's saved password signed in again at the next start)

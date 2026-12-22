@@ -212,7 +212,14 @@ public partial class SelectServerViewModel(ISettings settings,
 	public static string AskAgainText => Core.ServerAddressChoice.AskAgainButton;
 
 	/// <summary>Whether a saved server's menu shows the undo: a network is remembered for it.</summary>
-	public static bool CanAskAgain(SavedServer? server) => server is { TrustedNetworks.Count: > 0 };
+	public static bool CanAskAgain(SavedServer? server) => server is { TrustedNetworks.Count: > 0 } || JellyseerrRemembered(server) is not null;
+
+	// the Jellyseerr address set up for the server, when a network is remembered for it (Requests signs in there by itself)
+	private static string? JellyseerrRemembered(SavedServer? server) =>
+		server is not null && FluentFin.Plugins.Jellyseer.JellyseerOptions.Current is { } options
+		&& options.ServerMapping.TryGetValue(server.Id, out var url) && options.RememberedNetworks.ContainsKey(Core.JellyseerrAsk.Normal(url))
+			? url
+			: null;
 
 	/// <summary>
 	/// 1.22: the undo of "Remember this network", in a saved server's menu: every network remembered for it is forgotten
@@ -225,6 +232,12 @@ public partial class SelectServerViewModel(ISettings settings,
 		if (server is null || !Servers.Contains(server) || !CanAskAgain(server))
 		{
 			return;
+		}
+
+		// and the networks remembered for its Jellyseerr address: Requests asks before signing in there again
+		if (JellyseerrRemembered(server) is { } requests && FluentFin.Plugins.Jellyseer.JellyseerOptions.Current is { } options && Core.JellyseerrAsk.Forget(requests, options.RememberedNetworks))
+		{
+			options.Save?.Invoke();
 		}
 
 		server.TrustedNetworks.Clear();

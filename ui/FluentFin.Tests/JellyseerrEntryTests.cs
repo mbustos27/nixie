@@ -89,6 +89,7 @@ public sealed class JellyseerrSetUpTests : IDisposable
 	{
 		var client = new Mock<IJellyseerClient>();
 		client.Setup(x => x.Login()).Returns(login);
+		client.Setup(x => x.LoginByChoice()).Returns(login); // (connecting an address is the person's own act: JellyseerrAskTests)
 		return new JellyseerDashboardViewModel(client.Object);
 	}
 

@@ -5,8 +5,12 @@ namespace FluentFin.Core.Tests;
 /// password or token never goes by itself to an unencrypted home-network address on a network that isn't the one the address
 /// was saved on, with internet reported or not.
 /// </summary>
+[Collection(SharedYes)] // (its Dispose forgets every yes: never beside another class that keeps one)
 public sealed class ServerAddressChoice122Tests : IDisposable
 {
+	/// <summary>The test classes that use <see cref="ServerAddressChoice"/>'s one store of this run's yes: one after another.</summary>
+	public const string SharedYes = "the address rule's yes";
+
 	private const string Lan = "http://192.168.1.20:8096";
 	private const string LanTls = "https://nas.home.example:8920";
 	private const string Open = "https://media.example.org";
