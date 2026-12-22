@@ -1,7 +1,5 @@
 # Changelog
 
-## Unreleased
-
 ## 1.21.0 - 2026-12-21
 
 Subtitles you can fix by ear, a mini player in any size, and suggestions that reach a friend on their own.
