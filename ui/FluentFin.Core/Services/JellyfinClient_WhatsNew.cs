@@ -1,15 +1,16 @@
+using FluentFin.Core.WhatsNew;
 using Jellyfin.Sdk.Generated.Models;
 using Microsoft.Extensions.Logging;
 
 namespace FluentFin.Core.Services;
 
-// Nixie 1.21 (calendar): what comes out when, from Jellyfin's own documented reads
+// Nixie 1.21 (calendar, shuffle): what comes out when, and a library's titles at random, from Jellyfin's own documented reads
 public partial class JellyfinClient
 {
 	/// <summary>The most titles one read of the calendar asks for.</summary>
 	internal const int ReleasesMost = 300;
 
-	public async Task<IReadOnlyList<BaseItemDto>?> GetReleases(DateOnly from, DateOnly to, CancellationToken cancellationToken = default)
+	public async Task<ReleasesRead?> GetReleases(DateOnly from, DateOnly to, CancellationToken cancellationToken = default)
 	{
 		// the days already here newest first and the coming ones soonest first, so a cap never drops the days nearest today
 		var today = DateOnly.FromDateTime(DateTime.Now);
@@ -26,7 +27,41 @@ public partial class JellyfinClient
 		}
 
 		var answers = await Task.WhenAll(reads);
-		return answers.All(x => x is null) ? null : [.. answers.OfType<IReadOnlyList<BaseItemDto>>().SelectMany(x => x).DistinctBy(x => x.Id)];
+		return answers.All(x => x is null) ? null
+			: new([.. answers.OfType<IReadOnlyList<BaseItemDto>>().SelectMany(x => x).DistinctBy(x => x.Id)], Whole: answers.All(x => x is not null));
+	}
+
+	public async Task<IReadOnlyList<BaseItemDto>?> GetShuffleTitles(BaseItemDto library, int most, CancellationToken cancellationToken = default)
+	{
+		// what isn't watched first, as a random page of a library mostly watched may hold nothing else; all of it once everything is
+		var fresh = await ShufflePage(library, most, unwatched: true, cancellationToken);
+		return fresh is { Count: 0 } ? await ShufflePage(library, most, unwatched: false, cancellationToken) : fresh;
+	}
+
+	private async Task<IReadOnlyList<BaseItemDto>?> ShufflePage(BaseItemDto library, int most, bool unwatched, CancellationToken cancellationToken)
+	{
+		try
+		{
+			var answer = await _jellyfinApiClient.Items.GetAsync(x =>
+			{
+				var query = x.QueryParameters;
+				query.UserId = UserId;
+				query.ParentId = library.Id;
+				query.Recursive = true;
+				query.IncludeItemTypes = IndexKinds(library) ?? [BaseItemKind.Movie, BaseItemKind.Series, BaseItemKind.Video];
+				query.Filters = unwatched ? [ItemFilter.IsUnplayed] : null;
+				query.SortBy = [ItemSortBy.Random];
+				query.Limit = most;
+				query.EnableTotalRecordCount = false;
+				query.EnableImages = false;
+			}, cancellationToken);
+			return answer?.Items ?? [];
+		}
+		catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+		{
+			logger.LogWarning("A library's titles for Shuffle could not be read: {Error}", ex.Message);
+			return null;
+		}
 	}
 
 	private async Task<IReadOnlyList<BaseItemDto>?> ReleasesPage(DateOnly from, DateOnly to, SortOrder order, CancellationToken cancellationToken)

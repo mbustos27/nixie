@@ -93,6 +93,9 @@ public partial class GlobalCommands(INavigationServiceCore navigationService,
 	/// <summary>Shuffle's dice (tests fix them).</summary>
 	internal Func<int, int> Pick { get; set; } = Random.Shared.Next;
 
+	/// <summary>How long a library's Shuffle waits for the server.</summary>
+	internal TimeSpan ShuffleWait { get; set; } = TimeSpan.FromSeconds(20);
+
 	/// <summary>
 	/// Nixie 1.21: a show's or a season's Shuffle (a title's menu): the titles not watched yet, once each, in a random order
 	/// (<see cref="WhatsNew.ShuffleOrder"/>), as a queue of its own. Says why in the window's notice when there is nothing to play.
@@ -101,21 +104,39 @@ public partial class GlobalCommands(INavigationServiceCore navigationService,
 	public async Task Shuffle(BaseItemDto dto) =>
 		await PlayShuffled(await WhatsNew.ShuffleSource.OfTitle(jellyfinClient, dto, Pick), dto);
 
-	/// <summary>Nixie 1.21: a library's Shuffle (its toolbar), from the index in memory: nothing of the library is read for it but a few shows' episodes.</summary>
-	public async Task ShuffleLibrary(BaseItemDto library)
+	/// <summary>Nixie 1.21: a library's Shuffle (its toolbar), from the index in memory, and from the server for one the index doesn't hold.</summary>
+	/// <param name="left">The library's page was left: nothing plays or is said any more.</param>
+	public async Task ShuffleLibrary(BaseItemDto library, CancellationToken left = default)
 	{
-		if (library.Id is not { } id)
+		if (library.Id is null)
 		{
 			return;
 		}
 
-		if (SmartCollectionServices.Index?.Current is not { } snapshot)
+		using var stop = CancellationTokenSource.CreateLinkedTokenSource(left);
+		stop.CancelAfter(ShuffleWait);
+		IReadOnlyList<BaseItemDto>? queue = null;
+		try
 		{
-			ItemUserData.Say($"{AppIdentity.Name} is still reading this library. Try Shuffle again in a moment.");
+			queue = await WhatsNew.ShuffleSource.OfLibrary(jellyfinClient, SmartCollectionServices.Index?.Current, library, Pick, stop.Token).WaitAsync(stop.Token);
+		}
+		catch (OperationCanceledException) when (stop.IsCancellationRequested)
+		{
+			// said below, or left
+		}
+
+		if (left.IsCancellationRequested)
+		{
 			return;
 		}
 
-		await PlayShuffled(await WhatsNew.ShuffleSource.OfLibrary(jellyfinClient, snapshot, id, Pick), library);
+		if (queue is null && stop.IsCancellationRequested)
+		{
+			ItemUserData.Say($"Couldn't shuffle {(string.IsNullOrWhiteSpace(library.Name) ? "this" : library.Name.Trim())}. {LoadMessages.ServerName()} took too long to answer. Try again in a moment.");
+			return;
+		}
+
+		await PlayShuffled(queue, library);
 	}
 
 	private Task PlayShuffled(IReadOnlyList<BaseItemDto>? queue, BaseItemDto of)
@@ -132,9 +153,9 @@ public partial class GlobalCommands(INavigationServiceCore navigationService,
 
 	/// <summary>
 	/// Nixie 1.21 (On your other devices): Continue here: the title from where the other device is, with its show's queue around an episode as
-	/// Play has. The other device goes on as it was. FluentFin's own players start at the resume point the server keeps.
+	/// Play has. A place the other device didn't say is the server's resume point, never the start. The other device goes on as it was. FluentFin's own players start at the resume point the server keeps.
 	/// </summary>
-	public async Task ContinueHere(BaseItemDto item, TimeSpan position)
+	public async Task ContinueHere(BaseItemDto item, TimeSpan? position)
 	{
 		if (item.Id is not { } id)
 		{
@@ -149,6 +170,17 @@ public partial class GlobalCommands(INavigationServiceCore navigationService,
 		}
 
 		PerfLog.PlayPressed();
+		if (position is null)
+		{
+			if (await jellyfinClient.GetItem(id) is not { } kept)
+			{
+				ItemUserData.Say($"Couldn't continue {(string.IsNullOrWhiteSpace(item.Name) ? "this" : item.Name.Trim())}. {LoadMessages.CheckServer()}");
+				return;
+			}
+
+			position = TimeSpan.FromTicks(kept.UserData?.PlaybackPositionTicks ?? 0);
+		}
+
 		List<Guid> ids = [id];
 		if (item is { Type: BaseItemDto_Type.Episode, SeriesId: { } series } && (await jellyfinClient.GetSeriesEpisodes(series))?.Items is { } episodes)
 		{
@@ -157,7 +189,7 @@ public partial class GlobalCommands(INavigationServiceCore navigationService,
 		}
 
 		navigationService.NavigateTo("FluentFin.ViewModels.VideoPlayerViewModel", new Mpv.QueuePlayRequest(item,
-			Mpv.BridgePlayRequest.FromPlaylist(ids, ids.IndexOf(id), position.Ticks, selection: null)));
+			Mpv.BridgePlayRequest.FromPlaylist(ids, ids.IndexOf(id), position.Value.Ticks, selection: null)));
 	}
 	// end 1.21
 

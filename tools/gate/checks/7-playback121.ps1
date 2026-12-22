@@ -6,6 +6,7 @@
 #   3. each setting says where its value comes from; a switch turned here is "Only on this PC." and Silo is sent nothing
 #   4. "Use profile's" puts the profile's value back; it stands beside its control, inside the window
 #   5. Save to Silo profile: one write, and the setting comes from the profile
+#   6. a value set on Silo for this device alone beats the profile's: the save says so, and this PC's choice stays
 # Screenshots of each. Dot-sourced by drive.ps1: every name here starts with pb121 / Pb121-. ASCII only.
 . (Join-Path $PSScriptRoot 'silo111-common.ps1')
 $pb121Id = if ($env:GATE_ID) { $env:GATE_ID } else { 'playback121' }
@@ -73,7 +74,7 @@ if ($pb121Go) {
 $pb121Mark = Get-Mark
 $pb121Save = Wait-Ui -Name 'Save to Silo profile' -Type 'Button' -OffscreenToo -Seconds 20
 $pb121From = Pb121-Text $pb121Line
-Pb121-Check 'the Silo profile card shows, and a setting says it comes from the profile' ([bool]$pb121Save -and $pb121From -like '*From your Silo profile.*') $pb121From
+Pb121-Check 'the Silo profile card shows, and a setting nobody set says it is Silo''s default' ([bool]$pb121Save -and $pb121From -like '*Silo''s default.') $pb121From
 $pb121Toggle = Pb121-Switch
 if ($pb121Toggle -and $pb121Save) {
     Pb121-Show $pb121Toggle
@@ -102,6 +103,18 @@ if ($pb121Toggle -and $pb121Save) {
         $pb121Sent = @(Pb121-Writes $pb121Mark)
         Pb121-Check 'Save to Silo profile writes that one setting, and it comes from the profile' ([bool]$pb121Said -and $pb121Sent.Count -eq 1 -and (Pb121-Text $pb121Line) -like '*From your Silo profile.' -and (Pb121-On) -ne $pb121First) `
             "$pb121Said; writes: $($pb121Sent.Count); $(Pb121-Text $pb121Line)"
+
+        [void](S111-Modes @{ native_settings_device = @{ 'playback.auto_play_next' = ($pb121First -ne 'On') } })
+        [void](Invoke-Element (Pb121-Switch))
+        [void](Wait-Ui -Name $pb121Use -Type 'Button' -OffscreenToo -Seconds 10)
+        $pb121Save = Pb121-Button 'Save to Silo profile'
+        Pb121-Show $pb121Save
+        [void](Invoke-Element $pb121Save)
+        $pb121Said = Wait-Until { $t = Pb121-Text 'another value on this device'; if ($t) { $t } } -Seconds 15
+        Shot 'silo-4-device'
+        Pb121-Check 'a save the device''s own value beats says so, and this PC''s choice stays' ([bool]$pb121Said -and (Pb121-Text $pb121Line) -like '*Only on this PC.' -and (Pb121-On) -eq $pb121First) `
+            "$pb121Said; $(Pb121-Text $pb121Line); switch $(Pb121-On)"
+        [void](S111-Modes @{ native_settings_device = @{} })
     }
 }
 else { Pb121-Check 'the next episode countdown''s switch is there' $false }

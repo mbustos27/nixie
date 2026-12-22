@@ -104,7 +104,7 @@ public partial class DashboardViewModel : ObservableObject, INavigationAware
 	public async Task OnNavigatedTo(object parameter)
 	{
 		SystemInfo = await jellyfinClient.GetSystemInfo();
-		ActiveSessions = [..(await jellyfinClient.GetActiveSessions()).Where(x => x.Id != SessionInfo.SessionId).Select(CreateViewModel)];
+		ActiveSessions = [..(await jellyfinClient.GetActiveSessions() ?? []).Where(x => x.Id != SessionInfo.SessionId).Select(CreateViewModel)];
 
 		var storage = await jellyfinClient.GetSystemStorage();
 		Paths = [

@@ -1,7 +1,7 @@
 # Nixie 1.21 (what's new): Shuffle, the calendar and Home's "On your other devices" as drawn in the current NIXIE_LAYOUT and NIXIE_THEME.
 # Covers: a play on another device comes to Home by itself (the row's own timer) and its place is updated in place; the row's card is glass with a
 # name for Narrator; a library's toolbar has Shuffle and it plays; the Account menu's Calendar opens with a season on one line, says what isn't in the
-# library yet, takes the keyboard, and the arrows move along its lines; a show's menu has Shuffle; Continue here starts where the other device is.
+# library yet, says so when the server's reads fail (never "nothing came out"), takes the keyboard, and the arrows move along its lines; a show's menu has Shuffle; Continue here starts where the other device is.
 # Run: FAKESERVER_WHATSNEW=1, run-offscreen.ps1 ... -Script login -Then <absolute path to this file>   (names here start with w121)
 
 $w121Tag = if ($env:NIXIE_LAYOUT) { $env:NIXIE_LAYOUT.ToLowerInvariant() } else { 'classic' }
@@ -16,6 +16,7 @@ function W121-FocusName {
     $e = @(([OffscreenUi]::Root($script:hwnd, $script:ui.Id)).FindAll([System.Windows.Automation.TreeScope]::Descendants, $c)) | Select-Object -Last 1
     if ($e) { $e.Current.Name } else { W121-Focused }
 }
+function W121-Rules([object[]]$Rules) { [void](Invoke-WebRequest -Uri "$($script:serverUrl)/__harness/latency" -Method POST -UseBasicParsing -ContentType 'application/json' -Body (ConvertTo-Json -Depth 4 -Compress @{ rules = $Rules })) }
 function W121-Plays($Mark) { Wait-Until { @(Get-Requests $Mark | Where-Object { $_.route -eq 'report-playing' }) | Select-Object -First 1 } -Seconds 60 -PollMs 250 }
 function W121-LeavePlayer {
     Start-Sleep -Milliseconds 1500
@@ -50,9 +51,25 @@ if ($w121Card) {
         @{ device = 'Living room TV'; id = $w121New.film_ids[0]; seconds = 125; paused = $false }, @{ device = 'Tablet'; id = $w121New.aired_id; seconds = 40; paused = $true }) }))
     $w121Moved = Wait-Ui -Name 'on Living room TV, Playing at 2:05' -Contains -OffscreenToo -Seconds 45 -PollMs 500
     Check "what's new ($w121Tag): the place is updated while Home is on screen, the keyboard still on the card" ([bool]$w121Moved -and (W121-FocusName) -like '*on Living room TV*') "focus: $(W121-FocusName)"
+    # a read that fails takes neither the row nor the keyboard away
+    $w121Mark = Get-Mark
+    W121-Rules @(, @('^/Sessions$', 'status:500'))
+    $w121Failed = Wait-Until { @(Get-Requests $w121Mark | Where-Object { $_.route -eq 'sessions' -or $_.path -like '/Sessions*' } | Where-Object { [int]$_.status -eq 500 }) | Select-Object -First 1 } -Seconds 45 -PollMs 500
+    Start-Sleep -Milliseconds 1200
+    Check "what's new ($w121Tag): a failed read leaves the row and the keyboard on its card" ([bool]$w121Failed -and [bool](Find-Ui -Name 'on Living room TV' -Contains -OffscreenToo) -and (W121-FocusName) -like '*on Living room TV*') "failed read: $([bool]$w121Failed), focus: $(W121-FocusName)"
+    W121-Rules @()
 }
 
 # ---- the calendar ---------------------------------------------------------------------------------------------------------------
+# both reads of the dated titles fail and Upcoming has none: said as not read
+W121-Rules @(@('^/Items\?.*premieredate', 'status:500'), @('^/Shows/Upcoming', 'empty'))
+Open-Nav 'Calendar'
+$w121Unread = Wait-Ui -Name "Couldn't load the calendar" -Contains -OffscreenToo -Seconds 15
+Check "what's new ($w121Tag): a calendar the server couldn't give says so, not that nothing came out" ([bool]$w121Unread -and -not (Find-Ui -Name 'Nothing on the calendar' -Contains -OffscreenToo)) ''
+Shot "$w121Tag-calendar-unread"
+W121-Rules @()
+Open-Nav 'Home'
+Start-Sleep -Milliseconds 800
 Open-Nav 'Calendar'
 $script:page = 'nav:Calendar'
 $w121Coming = Wait-Ui -Name 'Coming up' -OffscreenToo -Seconds 15

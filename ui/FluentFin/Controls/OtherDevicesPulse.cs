@@ -8,7 +8,7 @@ namespace FluentFin.Controls;
 /// <summary>
 /// Nixie 1.21 (On your other devices): <c>lc:OtherDevicesPulse.Home="{x:Bind ViewModel}"</c> on Home's row, in every theme: the row is read
 /// once Home is drawn, and again every <see cref="HomeViewModel.OtherDevicesEvery"/> while its page is in the window and the window is in sight. Leaving Home stops the
-/// timer; a minimized window asks nothing (design rule 5).
+/// timer; a minimized window asks nothing, nor does Home while the display is off (HomeViewModel.DevicesPause; design rule 5), and the row is read as soon as that ends.
 /// </summary>
 public static class OtherDevicesPulse
 {
@@ -17,6 +17,9 @@ public static class OtherDevicesPulse
 
 	private static readonly DependencyProperty TimerProperty =
 		DependencyProperty.RegisterAttached("Timer", typeof(object), typeof(OtherDevicesPulse), new PropertyMetadata(null));
+
+	private static readonly DependencyProperty AfterPauseProperty =
+		DependencyProperty.RegisterAttached("AfterPause", typeof(object), typeof(OtherDevicesPulse), new PropertyMetadata(null));
 
 	public static HomeViewModel? GetHome(DependencyObject d) => (HomeViewModel?)d.GetValue(HomeProperty);
 
@@ -39,7 +42,13 @@ public static class OtherDevicesPulse
 
 	private static void Row_Loaded(object sender, RoutedEventArgs e) => Start((FrameworkElement)sender);
 
-	private static void Row_Unloaded(object sender, RoutedEventArgs e) => (((FrameworkElement)sender).GetValue(TimerProperty) as DispatcherQueueTimer)?.Stop();
+	private static void Row_Unloaded(object sender, RoutedEventArgs e)
+	{
+		var row = (FrameworkElement)sender;
+		(row.GetValue(TimerProperty) as DispatcherQueueTimer)?.Stop();
+		(row.GetValue(AfterPauseProperty) as IDisposable)?.Dispose();
+		row.ClearValue(AfterPauseProperty);
+	}
 
 	private static void Start(FrameworkElement row)
 	{
@@ -58,6 +67,9 @@ public static class OtherDevicesPulse
 		}
 
 		timer.Start();
+		(row.GetValue(AfterPauseProperty) as IDisposable)?.Dispose();
+		var queue = row.DispatcherQueue;
+		row.SetValue(AfterPauseProperty, GetHome(row)?.RefreshAfterPause(read => UiDispatch.Enqueue(queue, "Home's other devices, after a pause", read, DispatcherQueuePriority.Low)));
 		// the first read waits for the page: the first screen never waits for the row (design rule 1)
 		UiDispatch.Enqueue(row.DispatcherQueue, "Home's other devices, the first read", () => _ = GetHome(row)?.RefreshOtherDevices(), DispatcherQueuePriority.Low);
 	}

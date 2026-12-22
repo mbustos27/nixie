@@ -369,14 +369,21 @@ namespace FluentFin.Core.Contracts.Services
 
 		Task<SystemStorageDto?> GetSystemStorage();
 
-		Task<List<SessionInfoDto>> GetActiveSessions();
+		/// <summary>The sessions active in the last 16 minutes; null when they could not be read (Nixie 1.21: none and no answer are two things).</summary>
+		Task<List<SessionInfoDto>?> GetActiveSessions();
 
 		/// <summary>
 		/// Nixie 1.21 (calendar): the films and episodes released from <paramref name="from"/> to <paramref name="to"/>, as the server dates them,
 		/// with the coming episodes it knows of and doesn't have yet. Null when it couldn't be read, and always on Silo (its calendar has no
 		/// documented read: the page shows the films of the index on this PC there).
 		/// </summary>
-		Task<IReadOnlyList<BaseItemDto>?> GetReleases(DateOnly from, DateOnly to, CancellationToken cancellationToken = default);
+		Task<FluentFin.Core.WhatsNew.ReleasesRead?> GetReleases(DateOnly from, DateOnly to, CancellationToken cancellationToken = default);
+
+		/// <summary>
+		/// Nixie 1.21 (shuffle): up to <paramref name="most"/> films, shows and videos of a library picked at random, for a library the index doesn't
+		/// hold (a mixed one, one of no kind, one not read yet). Null when it couldn't be read.
+		/// </summary>
+		Task<IReadOnlyList<BaseItemDto>?> GetShuffleTitles(BaseItemDto library, int most, CancellationToken cancellationToken = default);
 
 		Task<ActivityLogEntryQueryResult?> GetActivities(DateTimeOffset minDate, bool hasUserId);
 

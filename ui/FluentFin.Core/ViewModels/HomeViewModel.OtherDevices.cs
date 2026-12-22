@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using FluentFin.Core.SmartCollections;
 using FluentFin.Core.WhatsNew;
 using Jellyfin.Sdk.Generated.Models;
 
@@ -75,11 +76,15 @@ public partial class HomeViewModel
 	public partial bool HasOtherDevices { get; set; }
 
 	private bool _askingDevices;
+	private DateTimeOffset _devicesRead;
 
-	/// <summary>Reads what plays on the user's other devices. One read at a time; never throws; an answer for a Home left or another sign-in is dropped.</summary>
+	/// <summary>Nothing is asked while it holds: the display off, standby, the window minimised (design rule 5).</summary>
+	internal PauseGate DevicesPause { get; set; } = PauseGate.App;
+
+	/// <summary>Reads what plays on the user's other devices. One read at a time; never throws; an answer for a Home left or another sign-in is dropped, and a read that failed leaves the row as it is, until the last good one is <see cref="OtherDevices.Stale"/> old.</summary>
 	public async Task RefreshOtherDevices()
 	{
-		if (!_shown || _askingDevices)
+		if (!_shown || _askingDevices || DevicesPause.Paused)
 		{
 			return;
 		}
@@ -89,9 +94,20 @@ public partial class HomeViewModel
 		try
 		{
 			var sessions = await JellyfinClient.GetActiveSessions();
-			if (_shown && Session == session)
+			if (!_shown || Session != session)
 			{
-				ShowOtherDevices(OtherDevices.Of(sessions ?? [], session.User, SessionInfo.DeviceId, _time.GetUtcNow()));
+				return;
+			}
+
+			var now = _time.GetUtcNow();
+			if (sessions is not null)
+			{
+				_devicesRead = now;
+				ShowOtherDevices(OtherDevices.Of(sessions, session.User, SessionInfo.DeviceId, now));
+			}
+			else if (now - _devicesRead > OtherDevices.Stale)
+			{
+				ShowOtherDevices([]);
 			}
 		}
 		catch (Exception)
@@ -102,6 +118,22 @@ public partial class HomeViewModel
 		{
 			_askingDevices = false;
 		}
+	}
+
+	/// <summary>Reads the row again as soon as the pause ends, through <paramref name="onPage"/> (the pause ends on any thread); until disposed.</summary>
+	public IDisposable RefreshAfterPause(Action<Action> onPage)
+	{
+		var gate = DevicesPause;
+		void Changed(bool paused)
+		{
+			if (!paused)
+			{
+				onPage(() => _ = RefreshOtherDevices());
+			}
+		}
+
+		gate.Changed += Changed;
+		return System.Reactive.Disposables.Disposable.Create(() => gate.Changed -= Changed);
 	}
 
 	internal void ShowOtherDevices(IReadOnlyList<OtherDevicePlay> plays)

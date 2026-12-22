@@ -49,16 +49,34 @@ public static class ShuffleSource
 	}
 
 	/// <summary>
-	/// A library's shuffled queue, from the index in memory: its films as they are, and the episodes of up to <see cref="ShowsRead"/> of its shows,
-	/// picked at random among those not all watched. Null when it has shows and no film and none of their episodes could be read.
+	/// A library's shuffled queue: its films as they are, and the episodes of up to <see cref="ShowsRead"/> of its shows, picked at random among
+	/// those not all watched. From the index in memory; a library it has no title of (mixed, of no kind, not read yet) is asked of the server
+	/// (<see cref="IJellyfinClient.GetShuffleTitles"/>). Null when that failed, or when it has shows and no film and none of their episodes could be read.
 	/// </summary>
-	public static async Task<IReadOnlyList<BaseItemDto>?> OfLibrary(IJellyfinClient client, IndexSnapshot snapshot, Guid library, Func<int, int> pick)
+	public static async Task<IReadOnlyList<BaseItemDto>?> OfLibrary(IJellyfinClient client, IndexSnapshot? snapshot, BaseItemDto library, Func<int, int> pick,
+		CancellationToken cancellationToken = default)
 	{
+		if (library.Id is not { } own)
+		{
+			return [];
+		}
+
 		var (films, shows) = await Task.Run(() =>
 		{
-			var mine = snapshot.Entries.Where(x => x.InLibrary(library)).ToList();
-			return (mine.Where(x => x.Kind == IndexKind.Movie).ToList(), mine.Where(x => x.Kind == IndexKind.Series).ToList());
+			var mine = snapshot?.Entries.Where(x => x.InLibrary(own)).ToList() ?? [];
+			return (mine.Where(x => x.Kind == IndexKind.Movie).Select(x => x.ToDto()).ToList(), mine.Where(x => x.Kind == IndexKind.Series).Select(x => (x.Id, x.Played)).ToList());
 		});
+
+		if (films.Count == 0 && shows.Count == 0)
+		{
+			if (await client.GetShuffleTitles(library, Most, cancellationToken) is not { } titles)
+			{
+				return null;
+			}
+
+			films = [.. titles.Where(ShuffleOrder.CanQueue)];
+			shows = [.. titles.Where(x => x is { Id: not null, Type: BaseItemDto_Type.Series }).Select(x => (x.Id!.Value, x.UserData?.Played == true))];
+		}
 
 		var unwatched = shows.Where(x => !x.Played).ToList();
 		var chosen = Some(unwatched.Count > 0 ? unwatched : shows, ShowsRead, pick);
@@ -68,7 +86,7 @@ public static class ShuffleSource
 			return null;
 		}
 
-		return await Task.Run(() => ShuffleOrder.Of([.. films.Select(x => x.ToDto()), .. read.Where(x => x is not null).SelectMany(x => x!)], pick, Most));
+		return await Task.Run(() => ShuffleOrder.Of([.. films, .. read.Where(x => x is not null).SelectMany(x => x!)], pick, Most));
 	}
 
 	private static async Task<IReadOnlyList<BaseItemDto>?> EpisodesOf(IJellyfinClient client, Guid series)

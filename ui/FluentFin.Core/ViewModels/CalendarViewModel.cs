@@ -86,10 +86,10 @@ public sealed partial class CalendarViewModel(IJellyfinClient jellyfinClient, Gl
 		var today = DateOnly.FromDateTime(_time.GetLocalNow().DateTime);
 		var silo = SessionInfo.Kind == ServerSessionKind.Silo || ServerKind.IsSilo(jellyfinClient.BaseUrl);
 		Summary = silo ? FilmsOnlyText : "What came out lately and what's coming, from the libraries you use.";
-		IReadOnlyList<BaseItemDto>? items;
+		ReleasesRead? read;
 		try
 		{
-			items = silo ? await IndexedFilms(today, cancel) : await jellyfinClient.GetReleases(today.AddDays(-DaysBack), today.AddDays(DaysAhead), cancel);
+			read = silo ? await IndexedFilms(today, cancel) is { } films ? new(films, Whole: true) : null : await jellyfinClient.GetReleases(today.AddDays(-DaysBack), today.AddDays(DaysAhead), cancel);
 		}
 		catch (OperationCanceledException) when (cancel.IsCancellationRequested)
 		{
@@ -101,12 +101,13 @@ public sealed partial class CalendarViewModel(IJellyfinClient jellyfinClient, Gl
 			return LoadOutcome.Loaded;
 		}
 
-		if (items is null)
+		// nothing to show and a read that failed: not known, so it isn't said that nothing came out
+		if (read is null || (SectionsOf(read.Items, today) is { Count: 0 } && !read.Whole))
 		{
 			return LoadMessages.CouldNotLoad("the calendar");
 		}
 
-		Sections = SectionsOf(items, today);
+		Sections = SectionsOf(read.Items, today);
 		if (Sections.Count == 0)
 		{
 			return LoadOutcome.Empty("Nothing on the calendar", string.Create(CultureInfo.InvariantCulture,
@@ -118,7 +119,7 @@ public sealed partial class CalendarViewModel(IJellyfinClient jellyfinClient, Gl
 			_ = SiloRowPictures.FillAsync(jellyfinClient, [.. Sections.SelectMany(x => x.Days).SelectMany(x => x.Rows).Select(x => x.Picture)], cancel);
 		}
 
-		return LoadOutcome.Loaded;
+		return read.Whole ? LoadOutcome.Loaded : LoadOutcome.Partly("Some of the calendar couldn't be loaded", LoadMessages.CheckServer());
 	}
 
 	/// <summary>The days as the page shows them: from today on, soonest first; then the days before it, newest first. An empty part is left out.</summary>

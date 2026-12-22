@@ -50,26 +50,62 @@ public sealed class SettingsSiloProfileTests : IDisposable
 				Kept = Kept with { Copy = OnSilo };
 			}
 
-			return SiloProfileSettings.Resolve(Kept, Away ? null : OnSilo);
+			return SiloProfileSettings.Resolve(InForce, Away ? null : OnSilo);
 		}
 
-		public bool Keep(SiloProfileValues values)
+		/// <summary>Another window holds the file: a write waits for it.</summary>
+		public TaskCompletionSource? FileHeld { get; set; }
+
+		public int Writing { get; private set; }
+
+		public List<SiloProfileValues> Written { get; } = [];
+
+		private readonly List<(SiloProfileValues Picked, SiloProfileValues Back)> _waiting = [];
+		private Task<bool> _last = Task.FromResult(true);
+
+		/// <summary>The client's: a change is in force at once and written in its order.</summary>
+		public Task<bool> Keep(SiloProfileValues picked, SiloProfileValues back)
 		{
-			if (!DiskFull)
+			_waiting.Add((picked, back));
+			return _last = Write(_last, (picked, back));
+		}
+
+		private async Task<bool> Write(Task before, (SiloProfileValues Picked, SiloProfileValues Back) change)
+		{
+			await before;
+			Writing++;
+			if (FileHeld is { } held)
 			{
-				Kept = Kept with { ThisPc = values };
+				await held.Task;
 			}
 
+			if (!DiskFull)
+			{
+				Kept = On(Kept, change);
+				Written.Add(change.Picked);
+			}
+
+			_waiting.Remove(change);
 			return !DiskFull;
 		}
 
-		public Task<SiloSettingsSaved?> Save(SiloProfileValues change)
+		private static SiloKeptSettings On(SiloKeptSettings kept, (SiloProfileValues Picked, SiloProfileValues Back) change) =>
+			kept with { ThisPc = change.Picked.Over(kept.ThisPc.Without(change.Back)) };
+
+		public SiloKeptSettings InForce => _waiting.Aggregate(Kept, On);
+
+		/// <summary>Silo is slow to take a save.</summary>
+		public Task Takes { get; set; } = Task.CompletedTask;
+
+		public async Task<SiloSettingsSaved?> Save(SiloProfileValues change)
 		{
+			var began = InForce.ThisPc;
 			Sent.Add(change);
+			await Takes;
 			var taken = change.Without(Refuse);
 			OnSilo = taken.Over(OnSilo);
-			Kept = new SiloKeptSettings(Kept.ThisPc.Without(taken), OnSilo);
-			return Task.FromResult<SiloSettingsSaved?>(new SiloSettingsSaved(taken, change.Without(taken), SiloProfileSettings.Resolve(Kept, OnSilo), true));
+			Kept = new SiloKeptSettings(Kept.ThisPc.Without(taken.Where(Kept.ThisPc, began)), OnSilo);
+			return new SiloSettingsSaved(taken, change.Without(taken), SiloProfileSettings.Resolve(InForce, OnSilo), true);
 		}
 	}
 
@@ -80,8 +116,9 @@ public sealed class SettingsSiloProfileTests : IDisposable
 		_client.Setup(x => x.GetCultures()).ReturnsAsync([Culture("Japanese", "jpn"), Culture("English", "eng"), Culture("French", "fre")]);
 		var silo = _client.As<ISiloProfileSettings>();
 		silo.Setup(x => x.ReadProfileSettingsAsync(It.IsAny<CancellationToken>())).Returns(_silo.Read);
-		silo.Setup(x => x.KeepOnThisPc(It.IsAny<SiloProfileValues>())).Returns<SiloProfileValues>(_silo.Keep);
-		silo.Setup(x => x.KeptProfileSettings(It.IsAny<bool>())).Returns<bool>(fresh => SiloProfileSettings.Resolve(_silo.Kept, fresh ? _silo.Kept.Copy : null));
+		silo.SetupGet(x => x.ProfileKey).Returns("p-main");
+		silo.Setup(x => x.KeepOnThisPcAsync("p-main", It.IsAny<SiloProfileValues>(), It.IsAny<SiloProfileValues>())).Returns<string, SiloProfileValues, SiloProfileValues>((_, picked, back) => _silo.Keep(picked, back));
+		silo.Setup(x => x.KeptProfileSettings(It.IsAny<bool>())).Returns<bool>(fresh => SiloProfileSettings.Resolve(_silo.InForce, fresh ? _silo.Kept.Copy : null));
 		silo.Setup(x => x.SaveProfileSettingsAsync(It.IsAny<SiloProfileValues>(), It.IsAny<CancellationToken>())).Returns<SiloProfileValues, CancellationToken>((v, _) => _silo.Save(v));
 		SessionInfo.CurrentUser = new UserDto { Id = _userId, Configuration = new UserConfiguration() };
 	}
@@ -197,6 +234,89 @@ public sealed class SettingsSiloProfileTests : IDisposable
 		await vm.SiloRead;
 		Assert.Equal(("jpn", "From your Silo profile."), (vm.AudioLanguage?.Code, vm.AudioLanguageSource));
 		Assert.Equal(("fre", "Only on this PC."), (vm.SubtitleLanguage?.Code, vm.SubtitleLanguageSource));
+	}
+
+	[Fact]
+	public async Task QuickChanges_WhileTheFileIsHeld_AreWrittenInTheirOrder_AndTheLastOneStays()
+	{
+		var vm = await Open();
+		var held = _silo.FileHeld = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		vm.AudioLanguage = vm.Languages.Single(x => x.Code == "fre");
+		await Until(() => _silo.Writing == 1); // the page goes on while the write waits
+		vm.AudioLanguage = vm.Languages.Single(x => x.Code == "eng");
+		vm.AutoPlayNextEpisode = false;
+		await Task.Delay(100);
+		Assert.Equal(1, _silo.Writing); // one at a time
+
+		held.SetResult();
+		await Until(() => _silo.Written.Count == 3);
+		Assert.Equal([new SiloProfileValues("fre"), new SiloProfileValues("eng"), new SiloProfileValues(NextEpisode: false)], _silo.Written);
+		Assert.Equal(new SiloProfileValues("eng", NextEpisode: false), _silo.Kept.ThisPc);
+		Assert.Equal(("eng", false, "", true), (vm.AudioLanguage?.Code, vm.AutoPlayNextEpisode, vm.SaveError, vm.NextEpisodeIsThisPc));
+	}
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task APickMadeDuringASlowUseProfilesOrSave_StaysPicked_AndIsKept(bool use)
+	{
+		_silo.Kept = new SiloKeptSettings(new SiloProfileValues("fre"), null);
+		var vm = await Open();
+		var slow = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		_silo.FileHeld = use ? slow : null;
+		_silo.Takes = use ? Task.CompletedTask : slow.Task;
+		var running = use ? vm.UseSiloProfileCommand.ExecuteAsync("audio") : vm.SaveToSiloProfileCommand.ExecuteAsync(null);
+		vm.AutoPlayNextEpisode = false;
+		vm.AudioLanguage = vm.Languages.Single(x => x.Code == "eng"); // the very setting that is on its way
+		await Task.Delay(vm.SaveDelay * 10); // well past the wait for the changes to stop
+		slow.SetResult();
+		await running;
+
+		Assert.Equal(("eng", false), (vm.AudioLanguage?.Code, vm.AutoPlayNextEpisode));
+		await Until(() => _silo.Kept.ThisPc == new SiloProfileValues("eng", NextEpisode: false));
+		Assert.Equal((true, true, ""), (vm.AudioLanguageIsThisPc, vm.NextEpisodeIsThisPc, vm.SaveError));
+	}
+
+	[Fact]
+	public async Task APickJustMade_IsKept_WhenThePageIsLeftOrReopenedAtOnce()
+	{
+		var vm = await Open();
+		vm.SaveDelay = TimeSpan.FromMinutes(5);
+		var held = _silo.FileHeld = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		vm.AudioLanguage = vm.Languages.Single(x => x.Code == "fre");
+		await vm.OnNavigatedFrom();
+		var again = await Open(); // the write still waits
+		Assert.Equal(("fre", true), (again.AudioLanguage?.Code, again.AudioLanguageIsThisPc));
+		held.SetResult();
+		await Until(() => _silo.Kept.ThisPc == new SiloProfileValues("fre"));
+	}
+
+	[Fact]
+	public async Task UseProfiles_ThatCantBeWritten_ShowsThisPcsChoiceAgain_AndSaysSo()
+	{
+		_silo.Kept = new SiloKeptSettings(new SiloProfileValues("fre"), null);
+		var vm = await Open();
+		_silo.DiskFull = true;
+		await vm.UseSiloProfileCommand.ExecuteAsync("audio");
+		Assert.Equal(("fre", true), (vm.AudioLanguage?.Code, vm.AudioLanguageIsThisPc));
+		Assert.NotEqual("", vm.SaveError);
+	}
+
+	[Fact]
+	public async Task SilosAnswer_DuringASaveUnderWay_DoesNotTakeThePickBack()
+	{
+		var answer = new TaskCompletionSource();
+		_silo.Kept = new SiloKeptSettings(SiloProfileValues.None, new SiloProfileValues("eng", "eng", UserConfiguration_SubtitleMode.Smart, true));
+		_silo.Answers = answer.Task;
+		var vm = await Open();
+		var held = _silo.FileHeld = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		vm.SubtitleLanguage = vm.Languages.Single(x => x.Code == "fre");
+		await Until(() => _silo.Writing == 1);
+		answer.SetResult();
+		await Task.Delay(50);
+		held.SetResult();
+		await vm.SiloRead;
+		Assert.Equal(("jpn", "fre", true), (vm.AudioLanguage?.Code, vm.SubtitleLanguage?.Code, vm.SubtitleLanguageIsThisPc));
 	}
 
 	[Fact]

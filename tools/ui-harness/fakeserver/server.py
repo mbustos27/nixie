@@ -278,6 +278,8 @@ SILO_DEFAULTS = {
     "native_history": "on",
     "native_audio_prefs": "on",
     "native_settings": "on",
+    # Nixie 1.21: values set for this device alone ({key: value}); they beat the profile's, as on the QA server
+    "native_settings_device": {},
     # Nixie 1.14: how many of the test media's audio tracks a film's or an episode's file lists in the catalog (0: all; 1: one, as an
     # episode with one language, which no Silo kept audio of its show can change)
     "native_audio_listed": 0,
