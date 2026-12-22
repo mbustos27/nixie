@@ -62,6 +62,9 @@ public enum ItemMenuCommand
 	/// <summary>Nixie 1.19 (social): copies a one-title suggestion for a friend (<see cref="Social.FriendSuggest"/>); on a film or show.</summary>
 	SuggestToFriend,
 	WatchTogether,
+
+	/// <summary>Nixie 1.21: a show or a season played in a random order (<see cref="WhatsNew.ShuffleSource"/>).</summary>
+	Shuffle,
 }
 
 /// <summary>
@@ -112,9 +115,10 @@ public static class ItemMenu
 	/// Nixie 1.12.2 (F1): the card plays on a press (Continue watching's, <see cref="CardPresses.Of(BaseItemDto?)"/>): with
 	/// <paramref name="includePlay"/>, its page comes first ("Details", "Episode details") in Play's place, one step away.
 	/// </param>
+	/// <param name="shuffle">Nixie 1.21: "Shuffle" on a show or a season, on its page too (no other button there has it).</param>
 	/// <param name="inHistory">Nixie 1.13 (silo2, #14): the card is on the watch history page: "Remove from watch history".</param>
 	public static IReadOnlyList<IReadOnlyList<ItemMenuEntry>> For(BaseItemDto dto, UserDto? user, bool includePlay, bool canEditSegments, bool inContinueWatching = false, bool includeToggles = true,
-		bool? notInterested = null, bool hideShow = false, bool? onWatchlist = null, bool hiddenShow = false, bool pressPlays = false, bool inHistory = false, bool friends = false)
+		bool? notInterested = null, bool hideShow = false, bool? onWatchlist = null, bool hiddenShow = false, bool pressPlays = false, bool inHistory = false, bool friends = false, bool shuffle = false)
 	{
 		if (dto.Type is not { } type)
 		{
@@ -139,6 +143,11 @@ public static class ItemMenu
 			if (includePlay && !detailsFirst)
 			{
 				yours.Add(new(ItemMenuCommand.Play, "Play"));
+			}
+
+			if (shuffle && WhatsNew.ShuffleSource.Offers(dto))
+			{
+				yours.Add(new(ItemMenuCommand.Shuffle, ShuffleText, ShuffleDetail));
 			}
 
 			if (includeToggles)
@@ -261,6 +270,12 @@ public static class ItemMenu
 		await run(entry.Command, dto);
 		return true;
 	}
+
+	/// <summary>1.21: the entry that shuffles a show or a season.</summary>
+	public const string ShuffleText = "Shuffle";
+
+	/// <summary>What Shuffle takes: the engine's rule (<see cref="WhatsNew.ShuffleOrder"/>).</summary>
+	public const string ShuffleDetail = "Plays what you haven't watched yet in a random order, or all of it once you've watched everything.";
 
 	/// <summary>1.10 (silo, B2): the entry that marks a title Not interested on Silo.</summary>
 	public const string NotInterestedText = "Not interested";

@@ -179,6 +179,18 @@
             </Button.Flyout>
         </Button>
 
+        <!--  1.21: Shuffle: what isn't watched yet in this library, in a random order  -->
+        <Button
+            x:Name="ShuffleButton"
+            AutomationProperties.Name="Shuffle"
+            Click="ShuffleButton_Click"
+            Style="{StaticResource NixieCompactIconButtonStyle}"
+            ToolTipService.Placement="Bottom"
+            ToolTipService.ToolTip="Shuffle what you haven't watched"
+            Visibility="{x:Bind ViewModel.CanShuffle, Mode=OneWay}">
+            <FontIcon FontSize="14" Glyph="&#xE8B1;" />
+        </Button>
+
         <!--  View: the posters' size, a grid or a list (and Cinematic's stills or posters), kept per library  -->
         <Button
             x:Name="ViewButton"

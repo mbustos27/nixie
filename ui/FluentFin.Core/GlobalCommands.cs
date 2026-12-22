@@ -89,6 +89,78 @@ public partial class GlobalCommands(INavigationServiceCore navigationService,
 	}
 	// end 1.5 qacheck
 
+	// 1.21 (what's new)
+	/// <summary>Shuffle's dice (tests fix them).</summary>
+	internal Func<int, int> Pick { get; set; } = Random.Shared.Next;
+
+	/// <summary>
+	/// Nixie 1.21: a show's or a season's Shuffle (a title's menu): the titles not watched yet, once each, in a random order
+	/// (<see cref="WhatsNew.ShuffleOrder"/>), as a queue of its own. Says why in the window's notice when there is nothing to play.
+	/// </summary>
+	[RelayCommand]
+	public async Task Shuffle(BaseItemDto dto) =>
+		await PlayShuffled(await WhatsNew.ShuffleSource.OfTitle(jellyfinClient, dto, Pick), dto);
+
+	/// <summary>Nixie 1.21: a library's Shuffle (its toolbar), from the index in memory: nothing of the library is read for it but a few shows' episodes.</summary>
+	public async Task ShuffleLibrary(BaseItemDto library)
+	{
+		if (library.Id is not { } id)
+		{
+			return;
+		}
+
+		if (SmartCollectionServices.Index?.Current is not { } snapshot)
+		{
+			ItemUserData.Say($"{AppIdentity.Name} is still reading this library. Try Shuffle again in a moment.");
+			return;
+		}
+
+		await PlayShuffled(await WhatsNew.ShuffleSource.OfLibrary(jellyfinClient, snapshot, id, Pick), library);
+	}
+
+	private Task PlayShuffled(IReadOnlyList<BaseItemDto>? queue, BaseItemDto of)
+	{
+		if (queue is { Count: > 0 })
+		{
+			return PlayInOrder(queue, 0);
+		}
+
+		var name = string.IsNullOrWhiteSpace(of.Name) ? "this" : of.Name.Trim();
+		ItemUserData.Say(queue is null ? $"Couldn't shuffle {name}. {LoadMessages.CheckServer()}" : $"There's nothing in {name} to shuffle.");
+		return Task.CompletedTask;
+	}
+
+	/// <summary>
+	/// Nixie 1.21 (On your other devices): Continue here: the title from where the other device is, with its show's queue around an episode as
+	/// Play has. The other device goes on as it was. FluentFin's own players start at the resume point the server keeps.
+	/// </summary>
+	public async Task ContinueHere(BaseItemDto item, TimeSpan position)
+	{
+		if (item.Id is not { } id)
+		{
+			return;
+		}
+
+		if (settings.MediaPlayer != MediaPlayerType.Mpv || SessionInfo.GroupId is not null
+			|| (!string.IsNullOrEmpty(SessionInfo.RemoteSessionId) && SessionInfo.SessionId != SessionInfo.RemoteSessionId))
+		{
+			await Play(item, null, streamsPicked: false);
+			return;
+		}
+
+		PerfLog.PlayPressed();
+		List<Guid> ids = [id];
+		if (item is { Type: BaseItemDto_Type.Episode, SeriesId: { } series } && (await jellyfinClient.GetSeriesEpisodes(series))?.Items is { } episodes)
+		{
+			List<Guid> all = [.. episodes.Where(x => x.LocationType != BaseItemDto_LocationType.Virtual).Select(x => x.Id).OfType<Guid>()];
+			ids = all.Contains(id) ? all : ids; // an episode its show doesn't list plays alone
+		}
+
+		navigationService.NavigateTo("FluentFin.ViewModels.VideoPlayerViewModel", new Mpv.QueuePlayRequest(item,
+			Mpv.BridgePlayRequest.FromPlaylist(ids, ids.IndexOf(id), position.Ticks, selection: null)));
+	}
+	// end 1.21
+
 	// 1.5 huntfix (BH-150-m1): upstream's ResetWatchProgress(Guid) removed: nothing ran it since ResetWatchProgressOf, and it
 	// changed nothing on screen
 

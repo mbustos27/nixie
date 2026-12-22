@@ -62,6 +62,15 @@ changed in each version is in [CHANGELOG.md](../CHANGELOG.md); every key is in [
     back as it was.
   - **Chapters** (1.18), from Jellyfin or Silo: Drive-in's seek bar has a bulb for each, lit once you pass it, and Editorial
     lists them while the video is paused (click or Enter to jump).
+- **What's new** (1.21).
+  - **Shuffle:** in a show's or a season's menu, and in the toolbar of a film or show library. It plays what you haven't
+    watched, up to 100 titles, without two episodes of one show in a row while another show is left. A library of shows
+    takes up to 8 of its shows each time.
+  - **Calendar**, in the Account menu: what came out in the last 14 days and what comes in the next 60, by day. A season out
+    at once is one line, and a title the library doesn't have yet says so. On Silo it shows films only.
+  - **On your other devices:** a row on Home with what you play on each of your other devices. **Continue here** starts it
+    at the same place; the other device keeps playing. The row is read again every 30 seconds while Home is on screen.
+    Jellyfin only.
 - **Friends and Watch together** (1.19, beta).
   - **Friends**, in the Account menu: your friend code and your name, and a box for a friend's code or suggestion. A title's
     menu has **Suggest to a friend**, which copies a signed suggestion for you to send yourself. Home shows the ones you get as

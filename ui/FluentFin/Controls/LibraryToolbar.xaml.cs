@@ -1,6 +1,7 @@
 ﻿using CommunityToolkit.WinUI;
 using FluentFin.Core.ViewModels;
 using Jellyfin.Sdk.Generated.Models;
+using Microsoft.Extensions.Logging;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -122,6 +123,30 @@ public sealed partial class LibraryToolbar : UserControl
 		{
 			DirectionButton.Style = icon;
 			ViewButton.Style = icon;
+			ShuffleButton.Style = icon;
+		}
+	}
+
+	// 1.21: one Shuffle at a time: a second press while the first reads its shows does nothing
+	private async void ShuffleButton_Click(object sender, RoutedEventArgs e)
+	{
+		if (ViewModel?.Shuffles is not { } library)
+		{
+			return;
+		}
+
+		ShuffleButton.IsEnabled = false;
+		try
+		{
+			await App.Commands.ShuffleLibrary(library);
+		}
+		catch (Exception ex)
+		{
+			App.GetService<Microsoft.Extensions.Logging.ILogger<LibraryToolbar>>().LogWarning(ex, "Shuffle failed");
+		}
+		finally
+		{
+			ShuffleButton.IsEnabled = true;
 		}
 	}
 

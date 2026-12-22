@@ -744,6 +744,13 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 	private IComparer<BaseItemViewModel>? _comparer;
 	private BaseItemDto? _library;
 
+	/// <summary>Nixie 1.21: the library its toolbar's Shuffle takes (films, shows or both); null where there is none (a playlist, a genre, music).</summary>
+	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(CanShuffle))]
+	public partial BaseItemDto? Shuffles { get; private set; }
+
+	public bool CanShuffle => Shuffles is not null;
+
 	private readonly ILocalSettingsService? _localSettings;
 
 	/// <summary>The sort in use, as its menu says it ("Title").</summary>
@@ -1923,6 +1930,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 		RestLoaded = Task.CompletedTask;
 		Title = _genre?.Genre ?? CollectionNames.DisplayView(dto); // 1.6 collections: a tidy library (or box set) name; 1.13 (D2): a genre page's genre
 		_library = dto;
+		Shuffles = !IsGenreView && WhatsNew.ShuffleSource.OffersLibrary(dto) ? dto : null; // 1.21
 		ReadView();
 		_firstShown = 0;
 		_arrivalWaits = false; // 1.12.3

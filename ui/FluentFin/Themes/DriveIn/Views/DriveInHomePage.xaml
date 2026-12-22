@@ -176,6 +176,21 @@
                         ItemTemplate="{StaticResource DriveInPoster}"
                         ItemsSource="{x:Bind ViewModel.WatchlistItems, Mode=OneWay}"
                         Visibility="{x:Bind ViewModel.HasWatchlistItems, Mode=OneWay}" />
+                    <!--  Nixie 1.21 (what's new): what plays on the user's other devices, with Continue here (Jellyfin; Silo's list has no documented read)  -->
+                    <lc:ShelfRow
+                        x:Name="OtherDevicesRow"
+                        dc:DriveInRows.Marquee="True"
+                        HasSeeAll="False"
+                        Header="On your other devices"
+                        ItemsSource="{x:Bind ViewModel.OtherDeviceCards}"
+                        lc:OtherDevicesPulse.Home="{x:Bind ViewModel}"
+                        Visibility="{x:Bind ViewModel.HasOtherDevices, Mode=OneWay}">
+                        <lc:ShelfRow.ItemTemplate>
+                            <DataTemplate x:DataType="vm:OtherDeviceCard">
+                                <lc:OtherDeviceButton Card="{x:Bind}" />
+                            </DataTemplate>
+                        </lc:ShelfRow.ItemTemplate>
+                    </lc:ShelfRow>
                     <!--  1.19 (social): what friends suggested that this library has; See all opens the Friends page  -->
                     <lc:ShelfRow
                         x:Name="SuggestedRow"

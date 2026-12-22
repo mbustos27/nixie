@@ -489,6 +489,30 @@
                     ItemsSource="{x:Bind ViewModel.WatchlistItems, Mode=OneWay}"
                     Title="{x:Bind ViewModel.WatchlistTitle}"
                     Visibility="{x:Bind ViewModel.HasWatchlistItems, Mode=OneWay}" />
+                <!--  Nixie 1.21 (what's new): what plays on the user's other devices, with Continue here (Jellyfin; Silo's list has no documented read)  -->
+                <StackPanel
+                    x:Name="OtherDevicesShelf"
+                    Margin="0,34,0,0"
+                    Visibility="{x:Bind ViewModel.HasOtherDevices, Mode=OneWay}">
+                    <TextBlock
+                        Margin="0,0,0,12"
+                        AutomationProperties.HeadingLevel="Level2"
+                        Style="{StaticResource EditorialShelfTitleTextBlockStyle}"
+                        Text="On your other devices" />
+                    <lc:ShelfRow
+                        x:Name="OtherDevicesRow"
+                        Loaded="OtherDevicesRow_Loaded"
+                        HasSeeAll="False"
+                        Header="On your other devices"
+                        ItemsSource="{x:Bind ViewModel.OtherDeviceCards}"
+                        lc:OtherDevicesPulse.Home="{x:Bind ViewModel}">
+                        <lc:ShelfRow.ItemTemplate>
+                            <DataTemplate x:DataType="vm:OtherDeviceCard">
+                                <lc:OtherDeviceButton Card="{x:Bind}" />
+                            </DataTemplate>
+                        </lc:ShelfRow.ItemTemplate>
+                    </lc:ShelfRow>
+                </StackPanel>
                 <!--  1.19 (social): what friends suggested that this library has; See all opens the Friends page  -->
                 <ec:EditorialShelf
                     x:Name="SuggestedRow"

@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+    Nixie 1.21: one card of Home's "On your other devices", the same glass card in every theme: the title's poster, the device, the title,
+    where it is, and what a press does (Continue here, or Details for what can't be continued). The whole card is one button and one Tab
+    stop; the menu key and a right click open the title's menu.
+-->
+<Button
+    x:Class="FluentFin.Controls.OtherDeviceButton"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:c="using:FluentFin.Converters"
+    xmlns:jm="using:Jellyfin.Sdk.Generated.Models"
+    xmlns:lc="using:FluentFin.Controls"
+    Width="352"
+    Height="148"
+    Margin="0,0,16,0"
+    Padding="0"
+    HorizontalContentAlignment="Stretch"
+    VerticalContentAlignment="Stretch"
+    AutomationProperties.Name="{x:Bind Card.Spoken, Mode=OneWay}"
+    Background="{ThemeResource GlassInsetFillBrush}"
+    BorderBrush="{ThemeResource GlassStrokeBrush}"
+    BorderThickness="1"
+    Command="{x:Bind Card.OpenCommand, Mode=OneWay}"
+    ContextRequested="OnContextRequested"
+    CornerRadius="{StaticResource GlassCardCornerRadius}"
+    FocusVisualMargin="-4"
+    Style="{StaticResource BareButtonStyle}">
+    <Grid AutomationProperties.AccessibilityView="Raw" ColumnSpacing="14">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="98" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+        <lc:LoadingImage
+            Glyph="&#xE8B2;"
+            Source="{x:Bind c:BaseItemDtoConverters.GetImage(Card.Poster, jm:ImageType.Primary, 148), Mode=OneWay}"
+            Stretch="UniformToFill" />
+        <Grid Grid.Column="1" Margin="0,12,14,12">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <StackPanel Orientation="Horizontal" Spacing="6">
+                <FontIcon FontSize="12" Foreground="{ThemeResource GlassTextSecondaryBrush}" Glyph="&#xE7F4;" />
+                <TextBlock
+                    MaxWidth="196"
+                    Foreground="{ThemeResource GlassTextSecondaryBrush}"
+                    Style="{StaticResource CaptionTextBlockStyle}"
+                    Text="{x:Bind Card.Device, Mode=OneWay}"
+                    TextTrimming="CharacterEllipsis"
+                    TextWrapping="NoWrap" />
+            </StackPanel>
+            <TextBlock
+                Grid.Row="1"
+                Margin="0,2,0,0"
+                FontWeight="SemiBold"
+                Foreground="{ThemeResource GlassTextPrimaryBrush}"
+                Text="{x:Bind Card.Title, Mode=OneWay}"
+                TextTrimming="CharacterEllipsis"
+                TextWrapping="NoWrap" />
+            <TextBlock
+                Grid.Row="2"
+                Foreground="{ThemeResource GlassTextSecondaryBrush}"
+                Style="{StaticResource CaptionTextBlockStyle}"
+                Text="{x:Bind Card.Detail, Mode=OneWay}"
+                TextTrimming="CharacterEllipsis"
+                TextWrapping="NoWrap"
+                Visibility="{x:Bind lc:OtherDeviceButton.ShownIfAny(Card.Detail), Mode=OneWay}" />
+            <StackPanel
+                Grid.Row="3"
+                VerticalAlignment="Center"
+                Spacing="4">
+                <TextBlock
+                    Foreground="{ThemeResource GlassTextSecondaryBrush}"
+                    Style="{StaticResource CaptionTextBlockStyle}"
+                    Text="{x:Bind Card.Status, Mode=OneWay}"
+                    TextTrimming="CharacterEllipsis"
+                    TextWrapping="NoWrap" />
+                <ProgressBar
+                    Foreground="{ThemeResource NixieAccentBrush}"
+                    Maximum="100"
+                    Visibility="{x:Bind Card.HasProgress, Mode=OneWay}"
+                    Value="{x:Bind Card.Progress, Mode=OneWay}" />
+            </StackPanel>
+            <StackPanel
+                Grid.Row="4"
+                Orientation="Horizontal"
+                Spacing="6">
+                <FontIcon
+                    FontSize="12"
+                    Foreground="{ThemeResource GlassTextPrimaryBrush}"
+                    Glyph="{x:Bind lc:OtherDeviceButton.ActionGlyph(Card.Play.CanContinue), Mode=OneWay}" />
+                <TextBlock
+                    FontWeight="SemiBold"
+                    Foreground="{ThemeResource GlassTextPrimaryBrush}"
+                    Style="{StaticResource CaptionTextBlockStyle}"
+                    Text="{x:Bind Card.Action, Mode=OneWay}" />
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Button>
