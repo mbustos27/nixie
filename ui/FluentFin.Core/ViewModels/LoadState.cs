@@ -195,8 +195,11 @@ public sealed partial class LoadState : ObservableObject
 	}
 
 	// Nixie 1.22: a problem of a load whose read Silo refused for the profile's PIN (the load's own trace says so)
+	// (the words: Enter PIN is this page's own button, so the way to the Account menu's is left out)
 	private static LoadOutcome PinLocked(LoadOutcome outcome) =>
-		Services.AnswerTrace.Current is { Withheld: Services.AnswerWithheld.ProfileLocked } ? outcome with { PinNeeded = true } : outcome;
+		Services.AnswerTrace.Current is { Withheld: Services.AnswerWithheld.ProfileLocked }
+			? outcome with { PinNeeded = true, Message = outcome.Message == LoadMessages.ProfileLocked(button: false) ? LoadMessages.ProfileLocked(button: true) : outcome.Message }
+			: outcome;
 
 	/// <summary>
 	/// Nixie 1.7.4: <paramref name="load"/> run behind what the page shows (Back showed a kept page, and something may have
@@ -350,16 +353,22 @@ public static class LoadMessages
 		Services.AnswerWithheld.Paused => $"{(ServerName() is var name && name == "the server" ? "The server" : name)} asked {AppIdentity.Name} to wait a moment before asking again. Try again in a minute.",
 		Services.AnswerWithheld.SignedOut => $"{AppIdentity.Name} isn't signed in to {ServerName()} any more. Sign in again, then try again.",
 		// 1.21.1 (S1): every page said "couldn't load", and nothing said what would help
-		Services.AnswerWithheld.ProfileLocked => ProfileLocked,
+		Services.AnswerWithheld.ProfileLocked => ProfileLocked(button: false),
 		_ => $"{AppIdentity.Name} couldn't find this title on {ServerName()}. Go back, open it again, then try again.",
 	};
 
 	/// <summary>
 	/// 1.21.1 (S1): Silo asked for the profile's PIN again: what to do on this PC. 1.22 (the review's Minor 2): the Account menu's
 	/// Enter PIN, which every Silo sign-in has while the PIN is asked for (it said "choose Switch profile", which a "Sign in to Silo
-	/// too" session beside a Jellyfin sign-in doesn't have).
+	/// too" session beside a Jellyfin sign-in doesn't have). The words round: "Kid needs its PIN." where the words have an Enter PIN
+	/// button of their own (a page: <see cref="LoadState.PinNeeded"/>), and the way to the Account menu's where they have none. The
+	/// profile's name is the one the refused read noted in this load's trace.
 	/// </summary>
-	public const string ProfileLocked = "This profile needs its PIN again. Open the Account menu and choose Enter PIN.";
+	public static string ProfileLocked(bool button)
+	{
+		var who = Services.AnswerTrace.Current?.WithheldProfile;
+		return button ? Services.SiloPinWords.Page(who) : Services.SiloPinWords.PageNoButton(who);
+	}
 
 	public static LoadOutcome CouldNotLoad(string what) => LoadOutcome.Failed($"Couldn't load {what}", CheckServer());
 

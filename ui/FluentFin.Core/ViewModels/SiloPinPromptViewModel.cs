@@ -12,10 +12,8 @@ namespace FluentFin.Core.ViewModels;
 /// </summary>
 public partial class SiloPinPromptViewModel(SiloSessions sessions, SiloProofRefusal refusal, ILogger? logger = null) : ObservableObject
 {
-	/// <summary>"Kid needs its PIN again".</summary>
-	public string Title { get; } = SiloPinWords.NeedsPinAgain(refusal.ProfileName);
-
-	public string Body { get; } = SiloPinWords.PromptBody;
+	/// <summary>"Enter Kid's PIN" (the prompt has no other text: the box, Continue and Not now).</summary>
+	public string Title { get; } = SiloPinWords.PromptTitle(refusal.ProfileName);
 
 	/// <summary>Held only while the prompt is open: sent once per press, never saved or logged.</summary>
 	[ObservableProperty]

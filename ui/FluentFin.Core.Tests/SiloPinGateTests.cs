@@ -76,7 +76,7 @@ public sealed class SiloPinGateTests
 		Assert.Equal(1, Prompts);
 		Assert.True(_gate.IsOpen);
 		Assert.Equal((Key, "p-kid", "Kid"), (_asked[0].Key, _asked[0].ProfileId, _asked[0].ProfileName));
-		Assert.Equal("Kid needs its PIN again", SiloPinWords.NeedsPinAgain(_asked[0].ProfileName));
+		Assert.Equal("Enter Kid's PIN", SiloPinWords.PromptTitle(_asked[0].ProfileName));
 		await Refused(); // more while it is open: still the one
 		Assert.Equal(1, Prompts);
 
@@ -149,7 +149,7 @@ public sealed class SiloPinGateTests
 		_gate.Renewed += (_, _) => renewed++;
 		await Refused();
 		var prompt = new SiloPinPromptViewModel(_sessions, _asked[0]);
-		Assert.Equal("Kid needs its PIN again", prompt.Title);
+		Assert.Equal("Enter Kid's PIN", prompt.Title);
 
 		// nothing typed: nothing sent
 		Assert.False(await prompt.ConfirmAsync());
@@ -159,7 +159,7 @@ public sealed class SiloPinGateTests
 		// a wrong PIN: said, the box emptied, the prompt stays, and it is not sent again by itself
 		prompt.Pin = "0000";
 		Assert.False(await prompt.ConfirmAsync());
-		Assert.Equal("That PIN isn't right. Check it and try again. Five wrong PINs within five minutes lock this profile for five minutes.", prompt.ErrorMessage);
+		Assert.Equal("That PIN isn't right.", prompt.ErrorMessage);
 		Assert.Equal("", prompt.Pin);
 		Assert.True(prompt.CanContinue);
 		await Task.Delay(150);
@@ -188,7 +188,7 @@ public sealed class SiloPinGateTests
 		(await _sessions.GetAsync(Key, Read)).Dispose();
 		Assert.Equal("pin-proof", _silo.Of("/api/v2/catalog").Last().ProfileToken);
 		Assert.Equal((0, 0), (_silo.Refreshes, _silo.Count("/api/v2/auth/logout")));
-		Assert.DoesNotContain("1234", prompt.ErrorMessage + prompt.Title + prompt.Body, StringComparison.Ordinal);
+		Assert.DoesNotContain("1234", prompt.ErrorMessage + prompt.Title, StringComparison.Ordinal);
 
 		// a server that refuses the proof it has just issued: no prompt by itself (it would ask in a loop); asked for, it opens
 		_silo.ProofWanted = "another-proof";
@@ -243,8 +243,9 @@ public sealed class SiloPinGateTests
 				return Task.FromResult(LoadOutcome.Failed("Couldn't load a page", "Nixie couldn't show this page."));
 			});
 
-			Assert.Equal((LoadStatus.Failed, true, "Enter PIN", LoadMessages.ProfileLocked), (page.Status, page.PinNeeded, page.RetryText, page.Message));
-			Assert.Equal((LoadStatus.Loaded, true, true, "Enter PIN"), (home.Status, home.HasProblem, home.PinNeeded, home.RetryText));
+			// (the words round: the page has the button, so its words are the one sentence; so are a warning's over a saved copy)
+			Assert.Equal((LoadStatus.Failed, true, "Enter PIN", "Kid needs its PIN."), (page.Status, page.PinNeeded, page.RetryText, page.Message));
+			Assert.Equal((LoadStatus.Loaded, true, true, "Enter PIN", "Kid needs its PIN."), (home.Status, home.HasProblem, home.PinNeeded, home.RetryText, home.Message));
 			Assert.Equal((false, "Try again"), (other.PinNeeded, other.RetryText));
 			Assert.Equal(1, Prompts); // the one that opened by itself
 			_prompts[0].SetResult(SiloPinAnswer.Declined);

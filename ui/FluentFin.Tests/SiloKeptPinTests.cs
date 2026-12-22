@@ -89,7 +89,7 @@ public sealed class SiloKeptPinTests
 		// the Account menu: no Switch profile on this sign-in, and Enter PIN while the PIN is asked for
 		bar.RefreshPinNeeded(); // (the menu opening)
 		Assert.Equal((false, true), (bar.IsProfileSwitchShown, bar.IsEnterPinShown));
-		Assert.Equal("This profile needs its PIN again. Open the Account menu and choose Enter PIN.", LoadMessages.ProfileLocked);
+		Assert.Equal("Kid needs its PIN. Choose Enter PIN in the Account menu.", SiloPinWords.PageNoButton(prompts[0].Refusal.ProfileName)); // a notice's words: no button of its own
 
 		// Enter PIN opens the prompt again (it was closed); the PIN's proof goes on with the same kept session
 		var entering = bar.EnterPinCommand.ExecuteAsync(null);

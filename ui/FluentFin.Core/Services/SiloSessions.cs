@@ -721,7 +721,7 @@ public sealed partial class SiloSessions
 			}
 		}
 
-		AnswerTrace.Current?.Withhold(AnswerWithheld.ProfileLocked);
+		AnswerTrace.Current?.Withhold(AnswerWithheld.ProfileLocked, session.ProfileName ?? session.PrimaryName); // (the name: for the page's words)
 		if (first)
 		{
 			_logger.LogWarning("[silo] Silo asks for the profile's PIN again (403 {Code}): Who's watching takes it; nothing was signed out", ProofRefusedCode);

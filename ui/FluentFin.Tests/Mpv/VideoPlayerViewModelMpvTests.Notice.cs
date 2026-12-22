@@ -262,7 +262,7 @@ public sealed partial class VideoPlayerViewModelMpvTests
 
 		Error(vm, ReportRefused, code: "auth_failed");
 
-		Assert.Equal("Kid needs its PIN again, so your place isn't saved yet. Enter the PIN after this video and Nixie saves it.", vm.MpvNotice);
+		Assert.Equal("Kid needs its PIN again. Your place is saved once you enter it.", vm.MpvNotice);
 		Assert.Null(vm.MpvMessage);
 		Assert.False(vm.MpvSignInNeeded);
 		Assert.True(vm.IsMpvVideoVisible, "it plays on");
@@ -279,7 +279,7 @@ public sealed partial class VideoPlayerViewModelMpvTests
 	[Fact]
 	public async Task AStartRefused_WhenSiloAsksForThePinAgain_NamesThePin()
 	{
-		const string words = "This profile needs its PIN again before this can play. Enter it, then play this again.";
+		const string words = "This profile needs its PIN before this can play.";
 		var movie = Movie();
 		_client.Setup(x => x.GetItem(movie.Id!.Value)).ReturnsAsync(movie);
 		_client.Setup(x => x.GetCurrentUser()).ReturnsAsync(new Jellyfin.Sdk.Generated.Models.UserDto());

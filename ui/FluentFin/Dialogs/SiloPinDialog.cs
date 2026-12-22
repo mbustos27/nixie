@@ -7,7 +7,7 @@ using Microsoft.UI.Xaml.Controls;
 namespace FluentFin.Dialogs;
 
 /// <summary>
-/// Nixie 1.22 (the review of 1.21.1's S1, Major 1): "Kid needs its PIN again": the prompt <see cref="SiloPinGate"/> opens by itself, once,
+/// Nixie 1.22 (the review of 1.21.1's S1, Major 1): "Enter Kid's PIN": the prompt <see cref="SiloPinGate"/> opens by itself, once,
 /// when Silo asks for the PIN of the profile in use. One PIN box; Continue checks it once (a wrong one is said and the prompt stays;
 /// never retried by itself); Not now and Escape close it. Built in code, as "Who's watching" is; one size from first to last.
 /// </summary>
@@ -25,9 +25,9 @@ public static class SiloPinDialog
 			return SiloPinAnswer.NotShown;
 		}
 
-		var body = new TextBlock { Text = vm.Body, TextWrapping = TextWrapping.Wrap };
-		var pin = new PasswordBox { Header = "PIN" };
-		AutomationProperties.SetName(pin, "PIN");
+		// (the words round: no text under the title: "Enter Kid's PIN", the box, Continue and Not now)
+		var pin = new PasswordBox { Header = SiloPinWords.PinBox };
+		AutomationProperties.SetName(pin, SiloPinWords.PinBox);
 		var ring = new ProgressRing { Width = 16, Height = 16, IsActive = false, HorizontalAlignment = HorizontalAlignment.Left };
 		AutomationProperties.SetName(ring, "Checking the PIN");
 		var error = new InfoBar { Severity = InfoBarSeverity.Warning, IsClosable = false, IsOpen = false };
@@ -37,7 +37,7 @@ public static class SiloPinDialog
 		{
 			Title = vm.Title,
 			// one size from first to last: the ring's and the message's room is kept
-			Content = new StackPanel { Spacing = 12, Width = 360, MinHeight = 200, Children = { body, pin, ring, error } },
+			Content = new StackPanel { Spacing = 12, Width = 360, MinHeight = 170, Children = { pin, ring, error } },
 			PrimaryButtonText = Continue,
 			CloseButtonText = NotNow,
 			DefaultButton = ContentDialogButton.Primary,

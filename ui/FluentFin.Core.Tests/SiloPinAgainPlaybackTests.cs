@@ -116,7 +116,7 @@ public sealed class SiloPinAgainPlaybackTests
 		Assert.Equal(refusal, rig.Sessions.ProofRefusalOf(Key));
 		Assert.DoesNotContain("proof-", refusal.ToString(), StringComparison.Ordinal); // neither proof's value
 		Assert.DoesNotContain("access-1", refusal.ToString(), StringComparison.Ordinal);
-		Assert.Equal("Kid needs its PIN again, so your place isn't saved yet. Enter the PIN after this video and Nixie saves it.", SiloPinWords.WhilePlaying(refusal.ProfileName));
+		Assert.Equal("Kid needs its PIN again. Your place is saved once you enter it.", SiloPinWords.WhilePlaying(refusal.ProfileName));
 
 		// the place isn't lost here: the last spot stays with the play, whose stop is refused too and kept for another try
 		Assert.Equal("auth_failed", Code(await rig.Dispatcher.AnswerAsync(Call(Bridge.ServerOps.SessionStop, Report(session, 1_300_000_000)))));
@@ -155,8 +155,21 @@ public sealed class SiloPinAgainPlaybackTests
 		Assert.Equal("auth_failed", Code(refused));
 		Assert.Equal("Kid", rig.Sessions.ProofRefusalOf(Key)?.ProfileName);
 		Assert.Empty(rig.Plays.Open);
-		Assert.Equal("Kid needs its PIN again before this can play. Enter it, then play this again.", SiloPinWords.BeforePlaying(rig.Sessions.ProofRefusalOf(Key)!.ProfileName));
+		Assert.Equal("Kid needs its PIN before this can play.", SiloPinWords.BeforePlaying(rig.Sessions.ProofRefusalOf(Key)!.ProfileName));
 		Assert.Equal("This profile needs its PIN again", SiloPinWords.NeedsPinAgain(" "));
+		// the words round: every line, with a name and with none kept; one sentence each but the two that say what to do next
+		Assert.Equal(("Enter Kid's PIN", "Enter this profile's PIN"), (SiloPinWords.PromptTitle("Kid"), SiloPinWords.PromptTitle(null)));
+		Assert.Equal(("Kid needs its PIN.", "This profile needs its PIN."), (SiloPinWords.Page(" Kid "), SiloPinWords.Page("")));
+		Assert.Equal("Kid needs its PIN. Choose Enter PIN in the Account menu.", SiloPinWords.PageNoButton("Kid"));
+		Assert.Equal("This profile needs its PIN again. Your place is saved once you enter it.", SiloPinWords.WhilePlaying(null));
+		Assert.Equal("Enter " + new string('k', SiloPinWords.NameMost) + "…'s PIN", SiloPinWords.PromptTitle(new string('k', 90)));
+		Assert.Equal("That PIN isn't right.", SiloPinWords.WrongPin);
+		Assert.Equal(("PIN", "Enter PIN"), (SiloPinWords.PinBox, SiloPinWords.EnterPinButton));
+		foreach (var line in new[] { SiloPinWords.Busy, SiloPinWords.Unreachable, SiloPinWords.CouldNotCheck, SiloPinWords.NotInUse, SiloPinWords.EnterPin })
+		{
+			Assert.Equal(line.Length - 1, line.IndexOf('.', StringComparison.Ordinal)); // one sentence
+			Assert.DoesNotContain("your server", line, StringComparison.OrdinalIgnoreCase);
+		}
 		Assert.Equal(SiloPinWords.NameMost + 1, SiloPinWords.Who(new string('k', 90)).Length); // a long name is cut, with an ellipsis
 
 		// with the new proof the same start goes through
