@@ -2,100 +2,51 @@
 
 ## Unreleased
 
-Merged to `main` since 1.20.0, newest first. The first five entries are new since 1.20.1 and are in the app; the rest are
-engines with no screens yet and a site.
+## 1.21.0 - 2026-12-21
 
-- **Subtitle tools in the player (for 1.21; 2026-12-21, 7:34 PM PT).** Subtitles that are early or late can be synced by ear:
-  press as a line is said and again as it shows, or pick the line you just heard from a list. Two lines 10 minutes or more
-  apart also show a file made for another frame rate, and Nixie then stretches its times with mpv's `sub-speed`, so it
-  stays right to the end instead of drifting off again. The panel also searches for other subtitles, best match first,
-  on Jellyfin; on Silo it says it isn't available. It opens from Audio and subtitles, in all four themes.
-  - Known limits: the timing is for the title and track playing and isn't saved. A subtitle found shows up the next time
-    you play the title. When Silo restarts a converted stream part-way, sync again.
-- **The mini player comes in any size (for 1.21).** Drag an edge or a corner and the picture keeps its shape. **T**, or the size
-  button, goes through Small, Medium, Large and your own size; Ctrl+Plus, Ctrl+Minus and Ctrl with the mouse wheel change it in steps.
-  It snaps to the screen's edges when dropped near them (hold Alt or Shift to stop that), and opens again at the size and place you
-  left it. Settings > Playback > **Mini player size** picks a fixed size instead.
-  - **Fixed:** near an episode's end, the first Esc or B in the mini player stopped a countdown you couldn't see. One press now leaves
-    the mini player, and the countdown shows in the full window.
-  - **Fixed:** a window snapped to a side of the screen came back at its size from before the snap.
-  - **Fixed:** I in the mini player opened Playback stats out of sight. They stay closed there.
-- **Small fixes (for 1.21; 2026-12-21).**
-  - **Suggest to a friend** is in the menu of Jellyfin's library, search and Continue watching cards too.
-  - **A list site that refuses says so:** turning on TVmaze, AniList or MDBList asks it at once, and what went wrong shows on its card.
-  - **Memory:** when Windows runs short, Nixie tidies up less and less often instead of every 30 seconds, and a lower memory
-    limit counts at once instead of after up to 10 minutes.
-  - **Small windows:** the Journal's sync line is no longer cut at its left.
-  - **Back returns to where you were:** to the line you opened on the Calendar, and to the card you pressed after Continue here. Shuffle, Use at home,
-    Use away and Save to Silo profile keep the keyboard. The speed check's result follows a quality you pick after it, and the Calendar's list starts under its title.
-  - **MDBList:** a list's pasted address works, and one in another form is told how to write it.
-- **Check your connection's speed in Settings (for 1.21; 2026-12-21, 6:44 PM PT).** Settings > Playback > Check speed measures the
-  connection to the server for up to 12 seconds and suggests a quality. Nothing changes until you press Use at home or Use
-  away. On Silo it reads pictures or seek-bar previews again, because Nixie knows of no speed test there, so a fast connection can read low.
-- **Your Silo profile's settings, in Settings and the players (for 1.21; 2026-12-21, 6:44 PM PT).** Audio language, subtitle language,
-  subtitles and the next episode countdown each say where their value comes from: this PC, your Silo profile or the default. A
-  change stays on this PC until you press Save to Silo profile. Languages set only on this PC now choose the tracks a Silo play
-  starts with; before, Silo ignored them.
-- **Shuffle, a release calendar and "On your other devices" (for 1.21; 2026-12-21).** The screens for 1.17's three engines, in
-  all four themes.
-  - **Shuffle** is in a show's and a season's menu and in the toolbar of a film or show library. It plays up to 100 titles
-    you haven't watched. A library of shows reads the episodes of up to 8 shows, never the whole library.
-  - **Calendar** is in the Account menu: the last 14 days and the next 60, a season on one line. A title the library
-    doesn't have yet says so. On Silo it shows films only, from the index on this PC.
-  - **On your other devices** is a row on Home, read every 30 seconds while Home is on screen. **Continue here** starts at the
-    other device's place. Jellyfin only.
-  - **Not in it:** Silo's own calendar, session list, notifications and problem reports to admins.
-- **Friend inbox, in the app (for 1.21; 2026-12-21, 5:36 PM PT).** Suggestions and watch invites reach a friend on their own.
-  Off until you turn it on in **Settings → Other devices**, which says what its server sees.
-  - **Add by link:** Friends has your link to send. Opening a friend's asks "Add Sam?" and shows their key, because anyone
-    can type a name. Nothing is added before the yes, and Enter is the no.
-  - **Sending:** "Suggest to a friend" asks who gets it, with a note. An invite or an answer in Watch together has a Send too.
-  - **Receiving:** a suggestion shows in Home's "Suggested by friends" row by itself. A watch invite is filled in, never joined.
-  - **Sleep and offline** close the connection; it reads what came once the PC is back.
-  - Your key is encrypted for your Windows account. The installer opens `nixie://` links with Nixie; the portable zip doesn't,
-    so paste the link in Friends there.
-- **Friend inbox, limits against a flood (2026-12-21, 2:14 PM PT).** One sender can put 40 suggestions a day in one inbox, one
-  network address 60, and a copied request is refused. A suggestion this PC couldn't save waits on the relay instead of
-  being lost. Friend links have a short key fingerprint to compare. [What is still open](docs/SECURITY-REVIEW.md).
-- **Friend inbox, security fixes (2026-12-21, 1:53 PM PT).** The relay can't see who sent a stored suggestion, bring an old
-  one back, or change a request. A friend's full inbox no longer holds up what you send to others.
-- **Nixie has a site: [nixie-app.pages.dev](https://nixie-app.pages.dev) (2026-12-21, 1:49 PM PT).** A workflow tests the site and
-  the relay and deploys the site to Cloudflare, with a dry run first. The friend inbox relay
-  is online too (2:37 PM PT), but no release uses it yet.
-- **Friend inbox, push (idea for 1.21; 2026-12-21, 1:44 PM PT).** The relay sends a suggestion or a watch invite to the
-  friend's Nixie as it is written, over a websocket; while that is down Nixie asks every 30 seconds. Packs hold all 50
-  titles. The relay holds only sealed text, in one Durable Object per person instead of D1. No screen uses it.
-- **Silo profile settings, engine (planned for 1.16; 2026-12-21, 1:42 PM PT).** Reads and saves five of a Silo profile's own
-  playback settings (audio and subtitle language, subtitle mode, forced subtitles, play the next episode), so they can
-  follow it between apps. A choice made on this PC still wins, and the last copy read stands in when Silo can't be
-  read. Still missing: Settings and the players using it, and Silo's other settings.
-- **A small site (`site/`; 2026-12-21, 1:42 PM PT).** Pages for the download, what's new, the roadmap and
-  friend invites, made for Cloudflare Pages. Nixie can't open its invite links yet.
-- **Subtitle tools, engine (planned for 1.16; 2026-12-21, 1:36 PM PT).** Works out the subtitle delay from two presses or
-  from the line you just heard, spots a file made for another frame rate, and ranks subtitle search results. Search is for
-  Jellyfin only; on Silo it answers "not available". Still missing: the player's menu, reading a track's text and Silo's
-  own search.
-- **Friend inbox, client core (idea for 1.21; 2026-12-21, 1:26 PM PT).** Seals a suggestion so only the friend it is for
-  can read it, signs it, reads `nixie://friend` and web-page friend links, and checks for new ones every 30 minutes,
-  slower after a failure (up to 6 hours). Adds the BouncyCastle.Cryptography 2.6.2 library, because .NET has no Ed25519 or
-  X25519 of its own. Still missing: the Settings switch, the "Add Sam?" question, the link handler and the Home row.
-- **Silo extras, three engines (planned for 1.17; 2026-12-21, 1:20 PM PT).** Their screens are in the first entry
-  above. Still missing: Silo's own calendar and session reads.
-  - **Shuffle** plays each title once, unwatched ones only (all of them once every one is watched), and never two episodes
-    of a show in a row while another show is left.
-  - **Calendar** groups films and episodes by release day; several episodes of a show on one day become one line.
-  - **On your other devices** lists what you are playing elsewhere, one row per device, your own sessions only. It reads
-    Jellyfin's session list; Silo's is not connected.
-- **Friend inbox, relay draft (`tools/friend-inbox`; 2026-12-21, 12:50 PM PT).** A Cloudflare Worker that would hold
-  sealed packs of up to 4 KB, 50 per person, for 30 days. It is not deployed, and no Cloudflare account was used.
-  The design is in `docs/FRIEND-INBOX.md`.
-- **Connection-speed check, engine (planned for 1.16; 2026-12-21, 12:47 PM PT).** Times up to 4 short reads, leaves out the
-  first, takes the median and suggests the highest quality that fits in 70% of it. It never changes a setting by itself.
-  Still missing: the Settings button, the result card and the read from a real server.
+Subtitles you can fix by ear, a mini player in any size, and suggestions that reach a friend on their own.
 
-**Verified:** new Core tests, on Linux: 18 for the profile settings, 29 for the subtitle tools, 23 for the speed check, 60 for the Silo extras, 22 for
-the friend inbox; the relay's 10 tests pass against an in-memory stand-in for its database. **Not checked:** the full Core
-and UI suites on Windows, any real server, and a real Cloudflare Worker.
+- **Subtitle tools in the player.** Subtitles that are early or late can be synced by ear: press as a line is said and again as it
+  shows, or pick the line you just heard from a list. Two lines 10 minutes or more apart also show a file made for another frame
+  rate, and Nixie then stretches its times. On Jellyfin the panel searches for other subtitles too. Open it from Audio and subtitles.
+- **The mini player comes in any size.** Drag an edge or a corner and the picture keeps its shape. **T** goes through Small, Medium,
+  Large and your own size; Ctrl+Plus, Ctrl+Minus and Ctrl with the mouse wheel change it in steps. It snaps to the screen's edges
+  (hold Alt or Shift to stop that) and opens again where you left it. Settings > Playback > **Mini player size** picks a fixed size.
+- **Friend inbox.** Suggestions and watch invites reach a friend on their own. Off until you turn it on in **Settings > Other devices**,
+  which says what its server sees.
+  - **Add by link:** Friends has your link to send. Opening a friend's asks "Add Sam?" and shows their key; nothing is added before the yes.
+  - **Suggest to a friend** asks who gets it, with a note, and is in the menu of Jellyfin's library, search and Continue watching cards too.
+  - A suggestion shows in Home's "Suggested by friends" row by itself. A watch invite is filled in, never joined.
+  - The installer opens `nixie://` links with Nixie. With the portable zip, paste the link in Friends.
+- **Shuffle** is in a show's and a season's menu and in a film or show library's toolbar. It plays up to 100 titles you haven't watched.
+- **Calendar** is in the Account menu: the last 14 days and the next 60, a season on one line. On Silo it shows films only.
+- **On your other devices** is a row on Home, and **Continue here** starts at the other device's place. Jellyfin only.
+- **Your Silo profile's settings.** Audio language, subtitle language, subtitles and the next episode countdown each say where their
+  value comes from. A change stays on this PC until you press **Save to Silo profile**. Languages set only on this PC now choose
+  the tracks a Silo play starts with; before, Silo ignored them.
+- **Check speed** in Settings > Playback measures the connection to the server and suggests a quality. Nothing changes until you
+  press Use at home or Use away.
+- **Watch together** says why a party ended, and an invite from a friend you removed asks first.
+- **Fixed**
+  - Near an episode's end, the first Esc or B in the mini player stopped a countdown you couldn't see. One press now leaves the mini
+    player, and the countdown shows in the full window.
+  - A window snapped to a side of the screen came back at its size from before the snap, and I in the mini player opened Playback
+    stats out of sight.
+  - TVmaze, AniList and MDBList say what went wrong when they refuse. MDBList takes a list's pasted address.
+  - When Windows runs short of memory, Nixie tidies up less and less often instead of every 30 seconds.
+  - Back from a title opened on the Calendar returns to the line you opened, and the Journal's sync line is no longer cut in a small window.
+
+**Verified:** Core tests 10,240 passed and UI tests 2,671 passed; 2 Core tests failed (a made-up list name in a test, a port in use)
+and pass after a fix and a rerun. The backend's 8,155 tests show only the 8 failures known on the build PC; the longest module passed on its own.
+Off-screen against test servers: the basics gate and the new screens in Editorial, Drive-in and Classic; Silo profile settings on a real Silo test server.
+
+**Not checked:** two real PCs with the friend inbox or Watch together, a real router, a browser opening a friend link, Narrator by ear,
+150% scaling.
+
+**Known, not fixed:** subtitle timing is for the title playing and isn't saved, and has to be set again when Silo restarts a converted
+stream. On monitors of different sizes the mini player can open on the other one. At 900 x 600 the first row on a person's page is
+cut at the top. Several addresses together can fill a friend's inbox ([what is still open](docs/SECURITY-REVIEW.md)). The full
+list is in `docs/ROADMAP.md`.
 
 ## 1.20.1 - 2026-12-21
 
