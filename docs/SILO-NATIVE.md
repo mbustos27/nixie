@@ -723,10 +723,18 @@ home/foryou" names each). Native sign-ins only; a Jellyfin sign-in asks none of 
   placed on the title pages. A limited profile's title page that Silo answers 404 says it may be above the profile's limits
   (`LoadMessages.CouldNotLoadTitle`), not only that Silo lost it.
 
-## The profile's own settings (1.16, engine only)
+## The profile's own settings (1.16; Settings and the players since 1.21)
 
-`Settings/SiloProfileSettings.cs` and `SiloClient.ProfileSettings.cs` (`ISiloProfileSettings`). **Nothing uses it yet:**
-Settings > Playback and the players still read `GetCurrentUser`'s preferences, kept on this PC.
+`Settings/SiloProfileSettings.cs` and `SiloClient.ProfileSettings.cs` (`ISiloProfileSettings`), shown by `SettingsViewModel.Silo.cs`
+and followed by the players through `SessionInfo.CurrentUser`'s configuration.
+
+- **Settings > Audio and subtitles (1.21)** says under each setting where its value comes from: "Only on this PC.", "From your Silo
+  profile.", "From your Silo profile, as last read." or "Nixie's default." A change stays on this PC; "Use profile's" takes it
+  back. Only **Save to Silo profile** writes to Silo. Forced subtitles are part of the Subtitles choice, so five keys are four settings.
+- **The players (1.21):** what this PC keeps is in force from the sign-in, and Silo is read 5 s later, never beside the first
+  screen's reads. Silo picks a play's tracks by the profile's settings and doesn't know this PC's, so a start names the tracks
+  itself when this PC has its own languages or subtitles (`SiloTrackChoice`). A track picked for the play, or kept for the show,
+  still comes first. A language the file lacks leaves the audio to Silo.
 
 - **The routes and keys are Nixie for TV's** (its `SiloPreferences`, on the QA server since TV 1.1). Desktop has only met them
   on a fake. `GET /settings/values/effective?keys=...` (repeated `keys`) answers `{revision, items: [{key, value, source}]}`;
@@ -743,6 +751,13 @@ Settings > Playback and the players still read `GetCurrentUser`'s preferences, k
 - **Kept** in `SiloPreferences\<key>.profile.json`, per server and profile. The file from before 1.16 (`<key>.json`) is read as this
   PC's own choices where it differs from the old defaults; what nobody touched follows Silo (so Default becomes Smart where
   the profile says `auto`). That file is left as it is.
+
+## The connection-speed check (1.21)
+
+Settings > Playback > Check speed (`ConnectionProbe`, `ConnectionSpeedCheck`). Jellyfin is read through its own
+`GET /Playback/BitrateTest`. **Nixie knows of no such route on Silo, so none is guessed:** pictures the pages already have signed
+addresses for are read again, six at a time, from Silo's own address only and with no token. Small files spend part of
+their time waiting, so a fast link can read low. With no pictures seen yet, or all of them on another host, it says it couldn't measure.
 
 ## Who owns each member
 

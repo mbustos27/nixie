@@ -2,9 +2,16 @@
 
 ## Unreleased
 
-Merged to `main` since 1.20.0, newest first: engines with no screens yet, a server draft and a site. Their code is in
-1.20.1's files, but nothing in the app calls it.
+Merged to `main` since 1.20.0, newest first. The first two bullets are new since 1.20.1. The rest are engines with no screens
+yet, a server draft and a site: their code is in 1.20.1's files, but nothing in the app calls it.
 
+- **Check your connection's speed in Settings (for 1.21; 2026-12-21, 5:09 PM PT).** Settings > Playback > Check speed measures the
+  connection to the server for up to 12 seconds and suggests a quality. Nothing changes until you press Use at home or Use
+  away. On Silo it reads pictures again, because Nixie knows of no speed test there, so a fast connection can read low.
+- **Your Silo profile's settings, in Settings and the players (for 1.21; 2026-12-21, 5:09 PM PT).** Audio language, subtitle language,
+  subtitles and the next episode countdown each say where their value comes from: this PC, your Silo profile or the default. A
+  change stays on this PC until you press Save to Silo profile. Languages set only on this PC now choose the tracks a Silo play
+  starts with; before, Silo ignored them.
 - **Friend inbox, limits against a flood (2026-12-21, 2:14 PM PT).** One sender can put 40 suggestions a day in one inbox, one
   network address 60, and a copied request is refused. A suggestion this PC couldn't save waits on the relay instead of
   being lost. Friend links have a short key fingerprint to compare. [What is still open](docs/SECURITY-REVIEW.md).

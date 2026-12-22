@@ -1,0 +1,112 @@
+using System.Net;
+using FluentFin.Core.Contracts.Services;
+using FluentFin.Core.Mpv;
+using FluentFin.Core.Services;
+using FluentFin.Core.Settings;
+using FluentFin.Core.ViewModels;
+using Moq;
+
+namespace FluentFin.Core.Tests;
+
+/// <summary>Nixie 1.21: Settings &gt; Playback's connection-speed check: what it shows, that nothing changes by itself, and what it reads.</summary>
+public sealed class ConnectionSpeedViewModelTests
+{
+	private readonly Mock<ISettings> _settings = new();
+	private readonly PlayerQualitySettings _quality;
+
+	public ConnectionSpeedViewModelTests()
+	{
+		_settings.SetupProperty(x => x.QualityAtHome, QualityChoice.Auto);
+		_settings.SetupProperty(x => x.QualityAway, QualityChoice.Auto);
+		_quality = new PlayerQualitySettings(_settings.Object);
+	}
+
+	private sealed class Probe(Func<long, Action<int>, CancellationToken, Task> read) : IConnectionProbe
+	{
+		public Task ReadForSpeedAsync(long bytes, Action<int> came, CancellationToken cancellationToken) => read(bytes, came, cancellationToken);
+	}
+
+	private static ConnectionSpeedResult Result(long bits) => new(bits, 3, ConnectionSpeedCheck.Suggest(bits));
+
+	[Fact]
+	public void TheSuggestion_ChangesNothing_UntilItsPlaceIsChosen()
+	{
+		var vm = new ConnectionSpeedViewModel(_quality, () => null);
+		vm.Show(Result(20_000_000));
+
+		Assert.Equal("About 20 Mbps", vm.ResultTitle);
+		Assert.True(vm.HasSuggestion);
+		Assert.Contains(vm.Suggested!.Name, vm.ResultDetail, StringComparison.Ordinal);
+		Assert.Equal((QualityChoice.Auto, QualityChoice.Auto), (_settings.Object.QualityAtHome, _settings.Object.QualityAway));
+
+		vm.UseAwayCommand.Execute(null);
+		Assert.Equal((QualityChoice.Auto, vm.Suggested.Choice), (_settings.Object.QualityAtHome, _settings.Object.QualityAway));
+		Assert.Equal((true, false), (vm.UseAtHomeCommand.CanExecute(null), vm.UseAwayCommand.CanExecute(null)));
+		Assert.Equal($"Quality away from home is now {vm.Suggested.Name}.", vm.ResultDetail);
+
+		vm.UseAtHomeCommand.Execute(null);
+		Assert.Equal(vm.Suggested.Choice, _settings.Object.QualityAtHome);
+	}
+
+	[Fact]
+	public async Task ACheck_ReadsTheServer_AndShowsItsRate()
+	{
+		var vm = new ConnectionSpeedViewModel(_quality, () => new Probe(async (_, came, ct) =>
+		{
+			await Task.Delay(300, ct);
+			came(1_000_000);
+		}));
+		var check = vm.CheckCommand.ExecuteAsync(null);
+		Assert.Equal((true, "Cancel"), (vm.IsChecking, vm.ButtonText));
+		await check;
+		Assert.Equal((false, "Check speed", true, true), (vm.IsChecking, vm.ButtonText, vm.HasResult, vm.HasSuggestion));
+		Assert.Equal(QualityChoice.Auto, _settings.Object.QualityAtHome);
+	}
+
+	[Fact]
+	public async Task Cancel_EndsTheRead_AndShowsNothing()
+	{
+		var ended = false;
+		var vm = new ConnectionSpeedViewModel(_quality, () => new Probe(async (_, _, ct) =>
+		{
+			try
+			{
+				await Task.Delay(Timeout.Infinite, ct);
+			}
+			finally
+			{
+				ended = true;
+			}
+		}));
+		var check = vm.CheckCommand.ExecuteAsync(null);
+		Assert.True(vm.CheckCommand.CanExecute(null));
+		await vm.CheckCommand.ExecuteAsync(null); // the same button, now Cancel
+		await check.WaitAsync(TimeSpan.FromSeconds(10));
+		Assert.Equal((true, false, false), (ended, vm.HasResult, vm.IsChecking));
+	}
+
+	[Fact]
+	public async Task AServerThatCantBeRead_IsSaid_WithNothingSuggested()
+	{
+		foreach (var probe in new Func<IConnectionProbe?>[] { () => null, () => new Probe((_, _, _) => throw new HttpRequestException("no")) })
+		{
+			var vm = new ConnectionSpeedViewModel(_quality, probe);
+			await vm.CheckCommand.ExecuteAsync(null);
+			Assert.Equal(("Couldn't measure the connection", true, false), (vm.ResultTitle, vm.HasResult, vm.HasSuggestion));
+			Assert.DoesNotContain("your server", vm.ResultDetail, StringComparison.OrdinalIgnoreCase);
+		}
+	}
+
+	[Fact]
+	public async Task AFastLink_GetsLargerReads_WithinTheMost()
+	{
+		List<long> asked = [];
+		await ConnectionProbe.MeasureAsync(new Probe(async (bytes, came, ct) =>
+		{
+			asked.Add(bytes);
+			await Task.Delay(60, ct);
+			came((int)bytes);
+		}));
+		Assert.Equal([1L << 20, 4L << 20, 16L << 20, 32L << 20], asked); // 53 MB in all: what the card says
+	}
+}

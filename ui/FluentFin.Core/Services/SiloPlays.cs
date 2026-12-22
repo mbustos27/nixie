@@ -1,8 +1,8 @@
-using FluentFin.Core.Settings;
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using FluentFin.Core.Settings;
 using Jellyfin.Sdk.Generated.Models;
 using Microsoft.Extensions.Logging;
 

@@ -379,4 +379,31 @@ public sealed class SiloProfileSettingsTests : IDisposable
 		Assert.False(File.Exists(FileOf(".profile.json"))); // nothing kept for the new one
 		Assert.Equal(new SiloProfileValues("", "", UserConfiguration_SubtitleMode.Smart, true), (await _client.ReadProfileSettingsAsync())!.Values);
 	}
+
+	// ---- 1.21: the players follow
+
+	[Fact]
+	public async Task ASignIn_PutsWhatThisPcKeepsInForce_ThenSilosOwnAnswer_WithSettingsNeverOpened()
+	{
+		await SignIn();
+		await _client.ReadProfileSettingsAsync();
+		Assert.True(_client.KeepOnThisPc(new SiloProfileValues(NextEpisode: false)));
+		Assert.False(SessionInfo.CurrentUser.Configuration!.EnableNextEpisodeAutoPlay); // at once, with no restart
+
+		_silo.Own[("p-main", "playback.audio_language")] = "\"ja\""; // changed in another Silo app
+		var restarted = NewClient();
+		restarted.ProfileSettingsAfter = TimeSpan.FromMilliseconds(200);
+		SessionInfo.CurrentUser = null!;
+		await SignIn(restarted);
+		Assert.Equal((false, ""), (SessionInfo.CurrentUser!.Configuration!.EnableNextEpisodeAutoPlay, SessionInfo.CurrentUser.Configuration.AudioLanguagePreference));
+		var waited = System.Diagnostics.Stopwatch.StartNew();
+		while (SessionInfo.CurrentUser.Configuration.AudioLanguagePreference != "jpn")
+		{
+			Assert.True(waited.Elapsed < TimeSpan.FromSeconds(20), "Silo's answer never came into force");
+			await Task.Delay(20);
+		}
+
+		Assert.False(SessionInfo.CurrentUser.Configuration.EnableNextEpisodeAutoPlay); // this PC's still wins
+		Assert.Empty(_silo.Writes);
+	}
 }

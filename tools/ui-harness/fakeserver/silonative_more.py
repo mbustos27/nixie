@@ -5,14 +5,16 @@ the profile's favorites (GET /favorites), the profile's Home layout beyond the s
 standings (GET /capabilities/title-allowances, /catalog/items/{id}/title-allowances).
 
 Each route is logged under its own name (native-watch-tonight, native-popular, native-recently-added, native-favorites,
-native-history, native-history-remove, native-audio-prefs, native-allowances) so a run counts them. Modes (SILO_DEFAULTS, POST
+native-history, native-history-remove, native-audio-prefs, native-allowances, native-settings) so a run counts them. Modes (SILO_DEFAULTS, POST
 /__harness/silo):
 - native_shelves on | off (404 for all three rows) | empty | down (503);
 - native_sections: "" (the server's layout: silonative_seasonal's) or a comma list of section_type[:scope][!] (! hidden), in order,
   e.g. "favorites,continue_watching,watchlist!,recently_added:series!";
 - native_history on | down (503 on the read) | refuse (403 on the remove);
 - native_audio_prefs on | down (503);
-- native_allowances available | disabled.
+- native_allowances available | disabled;
+- native_settings on | down (503) | refuse (422 on a write). Nixie 1.21: the profile's own playback settings (GET /settings/values/effective,
+  PUT and DELETE /settings/values/{key}), shaped as Nixie for TV's fake has them; the five keys Nixie follows, no others.
 """
 import datetime
 import os
@@ -28,8 +30,19 @@ ROWS = {"/recommendations/watch-tonight": ("native-watch-tonight", 20), "/recomm
         "/recommendations/recently-added": ("native-recently-added", 50)}
 
 
+# the playback settings Nixie follows: Silo's default, and the check of a value
+SETTINGS = {
+    "playback.audio_language": (None, lambda v: v is None or isinstance(v, str) and bool(_SETTING_LANGUAGE.fullmatch(v))),
+    "playback.subtitle_language": (None, lambda v: v is None or isinstance(v, str) and bool(_SETTING_LANGUAGE.fullmatch(v))),
+    "playback.subtitle_mode": ("auto", lambda v: v in ("auto", "always", "off")),
+    "playback.show_forced_subtitles": (True, lambda v: isinstance(v, bool)),
+    "playback.auto_play_next": (True, lambda v: isinstance(v, bool)),
+}
+_SETTING_LANGUAGE = re.compile(r"[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*|x-silo-original")
+
+
 def handles(route):
-    return (route in ROWS or route == "/favorites" or route == "/history" or route == "/history/remove" or route.startswith("/audio-prefs/")
+    return (route in ROWS or route.startswith("/settings/values/") or route == "/favorites" or route == "/history" or route == "/history/remove" or route.startswith("/audio-prefs/")
             or route == "/capabilities/title-allowances" or bool(re.fullmatch(r"/catalog/items/[^/]+/title-allowances", route)))
 
 
@@ -46,6 +59,8 @@ def route(outer, h, method, route_, uid, sid):
         return _history(outer, h, method, route_, profile)
     if route_.startswith("/audio-prefs/"):
         return _audio(outer, h, method, urllib.parse.unquote(route_[len("/audio-prefs/"):]), profile)
+    if route_.startswith("/settings/values/"):
+        return _settings(outer, h, method, route_[len("/settings/values/"):], profile)
     return _allowances(outer, h, method, route_, profile)
 
 
@@ -248,6 +263,41 @@ def _audio(outer, h, method, series_cid, profile):
         pref["track_signature"] = signature
     kept[series_cid] = pref
     return h._send(204)
+
+
+# ---- the profile's own playback settings (Nixie 1.21)
+
+def _settings(outer, h, method, key, profile):
+    h.route = "native-settings"
+    mode = outer.silo.get("native_settings", "on")
+    if mode == "down":
+        return sn.problem(h, 503, "service_unavailable", "Settings are not available right now.")
+    own = outer.native_cache.setdefault(("settings", profile or ""), {})
+    if key == "effective":
+        if method != "GET":
+            return sn.problem(h, 405, "method_not_allowed", "This route takes no such method.")
+        if sn._unknown_params(h, {"keys"}):
+            return
+        items = [{"key": k, "value": own.get(k, default), "source": "profile" if k in own else "default"} for k, (default, _) in SETTINGS.items()]
+        return h._json(200, {"revision": 30, "items": items})
+    if key not in SETTINGS:
+        return sn.problem(h, 404, "not_found", "No such setting")
+    if method not in ("PUT", "DELETE"):
+        return sn.problem(h, 405, "method_not_allowed", "This route takes no such method.")
+    if mode == "refuse":
+        return sn.invalid(h, "body.value", "invalid", "Not a value of this setting")
+    if method == "DELETE":
+        if key not in own:
+            return sn.problem(h, 404, "not_found", "The profile has no value of its own")
+        del own[key]
+        return h._send(204)
+    body = h._body()
+    if sn.unknown_body(h, body, {"value"}):
+        return
+    if "value" not in body or not SETTINGS[key][1](body["value"]):
+        return sn.invalid(h, "body.value", "invalid", "Not a value of this setting")
+    own[key] = body["value"]
+    return h._json(200, {"key": key, "value": body["value"]})
 
 
 # ---- the household's title standings (a household manager's: the primary profile)

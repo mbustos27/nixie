@@ -1,6 +1,6 @@
-using FluentFin.Core.Settings;
 using System.Text.Json;
 using FluentFin.Core.Contracts.Services;
+using FluentFin.Core.Settings;
 using Jellyfin.Sdk.Generated.Models;
 using Microsoft.Extensions.Logging;
 
