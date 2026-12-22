@@ -367,7 +367,9 @@ class Tracker:
             # error -- is not shown after it (BRIDGE.md section 5)
             state = "error"
         elif ((obs.opening is not None and not restarting)
-                or (restarting and obs.start_in_progress)
+                or (restarting and obs.start_in_progress
+                    # 1.22: not for a try that only asks (`Bridge._observe`)
+                    and not getattr(obs, "quiet_restart", False))
                 or (obs.start_in_progress and obs.video is None)
                 or (dev is not None and dev.phase == "opening")
                 # A pause sent while opening has not landed: the start ends

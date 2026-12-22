@@ -1508,12 +1508,56 @@ class EndedSessionTriesAgainTest(SiloBridgeCase):
         self.assertEqual(len(self.end("s7")), 1)
         self.assertEqual(self.wait_now(), 30)
 
+    # -- 1.22: a later try asks in the background ------------------------------
+
+    def test_a_later_try_does_not_show_opening_while_it_asks(self):
+        self.assertEqual(self.state_while_asking("fail"), "opening",
+                         "the first try is a restart like any other")
+        for _ in range(3):
+            self.later()
+            self.assertEqual(self.state_while_asking("fail"), "playing",
+                             "opening again on every try")
+        self.assertIsNone(self.bridge._quiet_start, "left set")
+
+    def test_a_later_try_that_gets_its_plan_shows_the_load(self):
+        self.state_while_asking("fail")
+        self.later()
+        loading = []
+        self.pm.on_load = lambda: loading.append(
+            self.bridge.tracker.snapshot(self.bridge._observe())["state"])
+        self.assertEqual(self.state_while_asking("load", new="s2"),
+                         "playing")
+        self.assertEqual(loading, ["opening"])
+        self.assertIsNone(self.bridge._quiet_start)
+        self.assertEqual(self.video.playback_info["PlaySessionId"], "s2")
+        # and the next session's first try is shown as ever
+        self.assertEqual(self.state_while_asking("load", "s2", new="s3"),
+                         "opening")
+
     def test_a_restart_that_took_is_done_for_good(self):
         self.pm.on_negotiate = lambda: self.video.playback_info.update(
             PlaySessionId="s2")
         self.assertEqual(len(self.end()), 1)
         self.later()
         self.assertEqual(self.end(), [])
+
+    def state_while_asking(self, outcome, ended="s1", new=None):
+        """The state a sample reads while the restart for ``ended`` asks
+        for its plan (``outcome``: what that ask then does; ``new``: the
+        session its answer brings)."""
+        seen = []
+
+        def negotiate():
+            seen.append(self.bridge.tracker.snapshot(
+                self.bridge._observe())["state"])
+            if new is not None:
+                self.video.playback_info.update(PlaySessionId=new)
+
+        self.pm.next_play = outcome
+        self.pm.on_negotiate = negotiate
+        self.end(ended)
+        self.assertEqual(len(seen), 1, "the restart never asked")
+        return seen[0]
 
     def test_one_parked_while_paused_is_not_tried_again(self):
         self.pm._player.pause = True

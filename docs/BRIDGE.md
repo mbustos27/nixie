@@ -741,7 +741,8 @@ the URL and the timeline offset as given (S6). `headers` holds only the plan's o
   **A restart that got no new session (1.21.1)** is tried again on a later `not_found`: after 30 s, then 60, 120 and
   240 s, then every 300 s, and never sooner than the `retryAfterMs` a `busy` answer gave. A `get_play_info` answered
   `not_found` or `update_required` ends the tries; `refused` doesn't, as it can pass (no room to transcode). Only the first failed try sends the non-fatal `error`;
-  each try shows `opening` while it asks.
+  the first try shows `opening` while it asks, as any restart does. Since 1.22 a later try asks in the background: the
+  state stays `playing` while it asks, and becomes `opening` only when the new plan loads.
   <!-- 1.12.2 hotfix -->
   **Only while it plays (1.12.2).** Silo ends a session that stays paused too long (`410 playback_session_paused_timeout`,
   which the UI answers `not_found` as any session Silo ended). When mpv is **paused** as the backend handles the end (on

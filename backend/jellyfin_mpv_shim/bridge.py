@@ -1326,6 +1326,7 @@ class Bridge:
         #: 1.21.1: (session, not before): the ended session whose restart
         #: got no new one, and when it may be tried again.
         self._silo_retry = None
+        self._quiet_start = None        # 1.22: `_observe`
         runtime.on_session_ended = self._silo_session_ended
         #: 1.12.2 hotfix: the Silo play session Silo ended while mpv was
         #: paused, left paused with no new session until Play or a seek
@@ -1817,6 +1818,10 @@ class Bridge:
             if restart is not None:
                 with self._state_lock:
                     self._restart_shown = (video, before)
+                    if getattr(self._local, "restart_quiet", False):
+                        # 1.22: a later try of an ended Silo session asks
+                        # in the background (`_observe`)
+                        self._quiet_start = start
             else:
                 # 1.12.3 play (the review): every start that is not a
                 # restart is a viewing of its own for the stall watch: a
@@ -1866,6 +1871,9 @@ class Bridge:
                 raise
             finally:
                 self._local.start = outer_start
+                with self._state_lock:
+                    if self._quiet_start is start:
+                        self._quiet_start = None
                 reached = start["loaded"]
                 with self._state_lock:
                     if self._committed is video:
@@ -4652,6 +4660,12 @@ class Bridge:
             return obs
         obs.video = pm._video
         obs.start_in_progress = bool(pm._start_in_progress)
+        with self._state_lock:
+            quiet = self._quiet_start
+        # 1.22: a later try of an ended Silo session (`_silo_session_ended`)
+        # that is only asking: what plays goes on playing, and the state
+        # says so. Once the new plan loads it is a restart like any other.
+        obs.quiet_restart = quiet is not None and not quiet["loaded"]
         if obs.video is not None:
             # fluentfin-mpv: the ``segments`` and ``next`` events.
             obs.segments = self.runtime.segments_of(obs.video)
