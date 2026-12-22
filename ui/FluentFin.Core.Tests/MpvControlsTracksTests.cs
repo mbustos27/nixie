@@ -80,7 +80,6 @@ public sealed class MpvControlsTracksTests
 			Type = Jellyfin.Sdk.Generated.Models.MediaStream_Type.Subtitle,
 			Index = t.Index,
 			Language = t.Language,
-			DisplayTitle = t.Title,
 			Title = t.StreamTitle,
 			Codec = t.Codec,
 			IsForced = t.IsForced,
