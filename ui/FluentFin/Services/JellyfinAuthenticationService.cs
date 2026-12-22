@@ -27,6 +27,21 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 										   SiloSessions? silo = null) : IJellyfinAuthenticationService // 1.10 (silo, B0): the kept native sessions (null: tests)
 {
 
+	// 1.22 (the review's M1): the Silo sessions ask this service's rule before a kept session's token is sent to end it
+	private readonly bool _siloAsks = HoldSiloAway(silo, settings);
+
+	private static bool HoldSiloAway(SiloSessions? silo, ISettings? settings)
+	{
+		if (silo is null || settings is null)
+		{
+			return false;
+		}
+
+		silo.HeldAt = url => settings.Servers.FirstOrDefault(s => string.Equals(s.SiloUrl.TrimEnd('/'), url.TrimEnd('/'), StringComparison.OrdinalIgnoreCase)) is { } server
+			&& server.SignInChoice().AskFirst;
+		return true;
+	}
+
 	public static Uri GetSplashScreen(string url)
 	{
 		var client = GetClient(url);
@@ -728,6 +743,14 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 	/// <inheritdoc/>
 	public async Task EndKeptSessions(SavedServer server, IEnumerable<SavedUser> users)
 	{
+		// 1.22: a kept session's token is not sent to an address that may be another device here; it is forgotten on this PC
+		// all the same (the session then ends on the server by its own age)
+		if (server.SignInChoice().AskFirst)
+		{
+			logger.LogInformation("[sign-in] kept sessions were not ended on the server: its address is an unencrypted local one, and this is not the network it was saved on");
+			return;
+		}
+
 		var url = server.GetServerUrl();
 		foreach (var user in users.Where(x => x.Token.Length > 0).ToList())
 		{

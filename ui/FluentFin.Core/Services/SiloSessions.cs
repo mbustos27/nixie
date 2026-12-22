@@ -186,6 +186,12 @@ public sealed partial class SiloSessions
 	}
 
 	// ---- seams (tests) ----
+	/// <summary>
+	/// 1.22: whether nothing secret may be sent by itself to this Silo address now (the app's rule, <c>ServerAddressChoice</c>:
+	/// it knows the network). Null: nothing is held.
+	/// </summary>
+	public Func<string, bool>? HeldAt { get; set; }
+
 	internal Func<string, SiloBudget?, SiloApi> CreateApi { get; set; } = (url, budget) => new SiloApi(s_http, url, budget);
 
 	internal Func<DateTimeOffset> Now { get; set; } = () => DateTimeOffset.UtcNow;
@@ -883,6 +889,14 @@ public sealed partial class SiloSessions
 	// logout on Silo, bounded; never throws (a session that can't be ended is left to expire)
 	private async Task EndOnSiloAsync(SiloKept session, string? key)
 	{
+		// 1.22 (the review's M1): not at an address that may be another device on this network (an unencrypted home address,
+		// away from its network, before the person's yes): the token would go to that device. Forgotten on this PC all the same
+		if (HeldAt?.Invoke(session.SiloUrl) == true)
+		{
+			_logger.LogInformation("[silo] a native session was not ended on Silo: its address is an unencrypted local one, and this is not the network it was saved on");
+			return;
+		}
+
 		using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(5));
 		var budget = session.AccountId is { Length: > 0 } account ? BudgetFor(AccountBudgetKey(session.SiloUrl, account)) : key is null ? null : BudgetFor(key);
 		await CreateApi(session.SiloUrl, budget).LogoutAsync(session.AccessToken, bound.Token).ConfigureAwait(false);

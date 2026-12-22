@@ -423,6 +423,38 @@ public sealed class SessionsTests : IDisposable
 		}
 	}
 
+	// a server saved by a home address that nothing answers at (a documentation address), with this PC on another network
+	private SavedServer AwayFromHome(Run run, out string lan)
+	{
+		lan = "http://192.0.2.20:8096";
+		var server = new SavedServer { DisplayName = "home", LocalUrl = lan, LocalNetworkNames = ["HomeWifi"], Id = ServerId };
+		run.Settings.Servers.Add(server);
+		FluentFin.Helpers.SavedServerExtensions.NetworkForTests.Value = new NetworkFacts(true, ["CafeWifi"]);
+		return server;
+	}
+
+	/// <summary>
+	/// 1.22 (the review's M1): removing a server or a saved user ends the kept sessions on the server, which posts each token
+	/// to the server's address. Away from home that is whatever device has the address. Nothing is posted; the sign-ins are
+	/// forgotten on this PC all the same (that part is the caller's and does not depend on this).
+	/// </summary>
+	[Fact]
+	public async Task EndingKeptSessions_AwayFromHome_PostsNoToken()
+	{
+		var run = Start();
+		var server = AwayFromHome(run, out _);
+		try
+		{
+			var clock = Stopwatch.StartNew();
+			await run.Auth.EndKeptSessions(server, [new SavedUser { Username = "alice", Token = "a-token".Protect(run.LocalSettings.GetEntropyBytes()) }]);
+			Assert.True(clock.Elapsed < TimeSpan.FromSeconds(2), $"the token was posted to the address ({clock.Elapsed.TotalSeconds:0.0} s)");
+		}
+		finally
+		{
+			FluentFin.Helpers.SavedServerExtensions.NetworkForTests.Value = null;
+		}
+	}
+
 	// ---- BS-M3: a failed sign-in at start says nothing
 
 	[Fact]
