@@ -508,10 +508,10 @@ public sealed class SessionsTests : IDisposable
 	}
 
 	[Fact]
-	public void TheStartWaits10Seconds()
+	public void TheStartWaits13Seconds_TheSignIns10_AndTheAddressChecks3()
 	{
 		var run = Start();
-		Assert.Equal(TimeSpan.FromSeconds(10), new StartSignIn(run).SignInTimeout);
+		Assert.Equal(TimeSpan.FromSeconds(10) + FluentFin.Core.ServerAddressSettle.ProbeTime, new StartSignIn(run).SignInTimeout);
 	}
 
 	// ---- BS-M3 and BS-M4: a refused saved password
