@@ -55,6 +55,8 @@ public sealed partial class FriendsPage : Page
 		PasteBox.Text = "";
 	}
 
+	private void OnPasteCode(object sender, TextControlPasteEventArgs e) => FluentFin.UI.Core.CodePaste.OnPaste(sender, e);
+
 	private void OnPasteKeyDown(object sender, KeyRoutedEventArgs e)
 	{
 		if (e.Key == Windows.System.VirtualKey.Enter)

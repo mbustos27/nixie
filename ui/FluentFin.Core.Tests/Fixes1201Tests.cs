@@ -216,9 +216,9 @@ public sealed class RouterPort1201Tests
 	{
 		private readonly System.Collections.Concurrent.ConcurrentQueue<string> _calls = new();
 		public IReadOnlyList<string> Calls => [.. _calls];
-		public TaskCompletionSource<bool> Gate { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-		public Task<bool> OpenAsync(int port, CancellationToken cancel) { _calls.Enqueue("open"); return Gate.Task; }
-		public Task<bool> CloseAsync(int port, CancellationToken cancel) { _calls.Enqueue("close"); return Task.FromResult(true); }
+		public TaskCompletionSource<int?> Gate { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		public Task<int?> OpenAsync(int port, int outside, CancellationToken cancel) { _calls.Enqueue("open"); return Gate.Task; }
+		public Task<bool> CloseAsync(int port, int outside, CancellationToken cancel) { _calls.Enqueue("close"); return Task.FromResult(true); }
 	}
 
 	private static SocialStore Store() => new(Path.Combine(Path.GetTempPath(), $"wt-{Guid.NewGuid():N}.json"), b => b, b => b);
@@ -241,7 +241,7 @@ public sealed class RouterPort1201Tests
 			for (var i = 0; i < 100 && !host.Status.Contains("watching with you"); i++) { await Task.Delay(20); }
 			await Task.Delay(50);
 
-			slow.Gate.SetResult(true);
+			slow.Gate.SetResult(47821);
 			await asking;
 			for (var i = 0; i < 100 && PortOpening.Current.OpenPort is not null; i++) { await Task.Delay(20); }
 
@@ -272,7 +272,7 @@ public sealed class RouterPort1201Tests
 			vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(vm.Notice)) { said.TrySetResult(Environment.CurrentManagedThreadId); } };
 			host.Host("127.0.0.1", 0, "Sam", IPAddress.Loopback);
 			var asking = vm.OpenRouterPortAsync(47822);
-			slow.Gate.SetResult(false);
+			slow.Gate.SetResult(null);
 			await asking;
 
 			Assert.Equal(page.Id, await said.Task.WaitAsync(TimeSpan.FromSeconds(5)));

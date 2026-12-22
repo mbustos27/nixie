@@ -1006,6 +1006,17 @@
                                     Text="{x:Bind FriendInbox.Status, Mode=OneWay}"
                                     TextWrapping="Wrap" />
                             </ctk:SettingsCard>
+                            <!--  1.21.1: only when the key's file can't be read  -->
+                            <ctk:SettingsCard
+                                x:Name="FriendInboxNewKeyCard"
+                                Description="{x:Bind FriendInbox.NewKeyNote}"
+                                Header="Make a new key"
+                                Visibility="{x:Bind FriendInbox.NeedsNewKey, Mode=OneWay}">
+                                <Button
+                                    AutomationProperties.HelpText="{x:Bind FriendInbox.NewKeyNote}"
+                                    Command="{x:Bind FriendInbox.MakeNewKeyCommand}"
+                                    Content="Make a new key" />
+                            </ctk:SettingsCard>
                         </ctk:SettingsExpander.Items>
                     </ctk:SettingsExpander>
                     <!--  Nixie 1.19 (social, Watch together, Beta): the optional router port; nothing asks the router while this is off  -->

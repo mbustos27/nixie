@@ -5,11 +5,11 @@ namespace FluentFin.Core.Social;
 /// <summary>What asks a router to forward a port. Mono.Nat in the app; a fake in tests.</summary>
 public interface IPortOpener
 {
-	/// <summary>True when the router took the mapping.</summary>
-	Task<bool> OpenAsync(int port, CancellationToken cancel);
+	/// <summary>Asks for <paramref name="outside"/> on the router to lead to <paramref name="port"/> here. The outside port the router gave, which can be another one; null when it gave none.</summary>
+	Task<int?> OpenAsync(int port, int outside, CancellationToken cancel);
 
 	/// <summary>Removes the mapping; true when it is gone or was not there.</summary>
-	Task<bool> CloseAsync(int port, CancellationToken cancel);
+	Task<bool> CloseAsync(int port, int outside, CancellationToken cancel);
 }
 
 /// <summary>
@@ -34,6 +34,9 @@ public sealed class PortOpening(IPortOpener opener, string statePath, Func<bool>
 
 	/// <summary>The mappings believed open: port and the number of the open that made it (a close made for an earlier party must not take down the next one's, on the same port).</summary>
 	private readonly Dictionary<int, long> _open = [];
+
+	/// <summary>The router's own port for each of ours, where it gave another one.</summary>
+	private readonly Dictionary<int, int> _outside = [];
 	private long _opens;
 	private KeyValuePair<int, long>? _opening; // the port the router is being asked for right now
 	private int? _lastPort;
@@ -46,6 +49,15 @@ public sealed class PortOpening(IPortOpener opener, string statePath, Func<bool>
 			{
 				return _lastPort is { } p && _open.ContainsKey(p) ? p : _open.Keys.Cast<int?>().FirstOrDefault();
 			}
+		}
+	}
+
+	/// <summary>The port a friend on the internet reaches <paramref name="port"/> at: the same one, unless the router gave another.</summary>
+	public int OutsideOf(int port)
+	{
+		lock (_lock)
+		{
+			return _outside.GetValueOrDefault(port, port);
 		}
 	}
 
@@ -65,7 +77,7 @@ public sealed class PortOpening(IPortOpener opener, string statePath, Func<bool>
 				var left = JsonSerializer.Deserialize<State>(File.ReadAllText(statePath));
 				foreach (var port in (left?.Ports ?? []).Append(left?.Port ?? 0).Where(p => p is >= 1024 and <= 65535).Distinct())
 				{
-					if (!await opener.CloseAsync(port, cancel).ConfigureAwait(false))
+					if (!await opener.CloseAsync(port, left?.Outside?.GetValueOrDefault(port, port) ?? port, cancel).ConfigureAwait(false))
 					{
 						return; // the router did not answer: the note stays for the next start
 					}
@@ -92,20 +104,14 @@ public sealed class PortOpening(IPortOpener opener, string statePath, Func<bool>
 			return null;
 		}
 
-		bool ok;
+		int? given;
 		long generation;
 		await _gate.WaitAsync(cancel).ConfigureAwait(false);
 		try
 		{
 			try
 			{
-				List<int> ports;
-				lock (_lock)
-				{
-					ports = [.. _open.Keys.Append(port).Distinct()];
-				}
-
-				File.WriteAllText(statePath, JsonSerializer.Serialize(new State(port, ports)));
+				WriteNote(port);
 			}
 			catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
 			{
@@ -120,7 +126,7 @@ public sealed class PortOpening(IPortOpener opener, string statePath, Func<bool>
 
 			try
 			{
-				ok = await opener.OpenAsync(port, cancel).ConfigureAwait(false);
+				given = await opener.OpenAsync(port, port, cancel).ConfigureAwait(false);
 			}
 			catch (Exception)
 			{
@@ -134,7 +140,7 @@ public sealed class PortOpening(IPortOpener opener, string statePath, Func<bool>
 				return false;
 			}
 
-			if (!ok)
+			if (given is not { } outside)
 			{
 				lock (_lock)
 				{
@@ -147,6 +153,7 @@ public sealed class PortOpening(IPortOpener opener, string statePath, Func<bool>
 				return false;
 			}
 
+			Keep(port, outside);
 			lock (_lock)
 			{
 				_open[port] = generation;
@@ -174,6 +181,37 @@ public sealed class PortOpening(IPortOpener opener, string statePath, Func<bool>
 		return true;
 	}
 
+	/// <summary>Remembers the router's port, on disk too when it isn't ours: a crash must be able to remove the right one.</summary>
+	private void Keep(int port, int outside)
+	{
+		lock (_lock)
+		{
+			if (_outside.GetValueOrDefault(port, port) == outside)
+			{
+				return;
+			}
+
+			_outside[port] = outside;
+		}
+
+		try
+		{
+			WriteNote(port);
+		}
+		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+		{
+			// the note without it still names our port, which is what NAT-PMP removes by
+		}
+	}
+
+	private void WriteNote(int port)
+	{
+		lock (_lock)
+		{
+			File.WriteAllText(statePath, JsonSerializer.Serialize(new State(port, [.. _open.Keys.Append(port).Distinct()], _outside.Count == 0 ? null : _outside)));
+		}
+	}
+
 	private void Renew()
 	{
 		try
@@ -193,7 +231,10 @@ public sealed class PortOpening(IPortOpener opener, string statePath, Func<bool>
 
 				foreach (var port in ports.Where(_ => enabled()))
 				{
-					opener.OpenAsync(port, new CancellationTokenSource(TimeSpan.FromSeconds(10)).Token).GetAwaiter().GetResult();
+					if (opener.OpenAsync(port, OutsideOf(port), new CancellationTokenSource(TimeSpan.FromSeconds(10)).Token).GetAwaiter().GetResult() is { } outside)
+					{
+						Keep(port, outside);
+					}
 				}
 			}
 			finally
@@ -288,7 +329,7 @@ public sealed class PortOpening(IPortOpener opener, string statePath, Func<bool>
 			var gone = false;
 			try
 			{
-				gone = opener.CloseAsync(port, new CancellationTokenSource(TimeSpan.FromSeconds(8)).Token).GetAwaiter().GetResult();
+				gone = opener.CloseAsync(port, OutsideOf(port), new CancellationTokenSource(TimeSpan.FromSeconds(8)).Token).GetAwaiter().GetResult();
 			}
 			catch (Exception)
 			{
@@ -302,6 +343,7 @@ public sealed class PortOpening(IPortOpener opener, string statePath, Func<bool>
 					if (_open.TryGetValue(port, out var current) && current == generation)
 					{
 						_open.Remove(port);
+						_outside.Remove(port);
 					}
 				}
 
@@ -335,5 +377,5 @@ public sealed class PortOpening(IPortOpener opener, string statePath, Func<bool>
 		}
 	}
 
-	private sealed record State(int Port, List<int>? Ports = null);
+	private sealed record State(int Port, List<int>? Ports = null, Dictionary<int, int>? Outside = null);
 }

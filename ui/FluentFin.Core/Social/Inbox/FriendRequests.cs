@@ -31,13 +31,13 @@ public sealed class FriendRequests
 	/// <summary>At most this many people asking at once: whoever has the link can ask, and a link can end up anywhere.</summary>
 	public const int MaxAsking = 10;
 
-	public const string UnreadableText = "Nixie couldn't read this PC's friend inbox key, so the friend inbox is off. Nothing was changed.";
+	public const string UnreadableText = "Nixie couldn't read this PC's friend inbox key, so the friend inbox is off. Nothing was changed. You can make a new key in Settings.";
 	public const string NotSavedText = "Nixie couldn't save that on this PC. Check that the disk isn't full, then try again.";
 
 	private readonly Lock _lock = new();
 	private readonly IInboxStore _store;
 	private readonly Func<Friend, bool>? _addFriendCode;
-	private InboxSaved _saved;
+	private volatile InboxSaved _saved; // whole and never changed, only replaced: read without the lock, which is held while the disk is written
 
 	private FriendRequests(IInboxStore store, InboxSaved saved, InboxIdentity me, Func<Friend, bool>? addFriendCode)
 	{
@@ -118,10 +118,7 @@ public sealed class FriendRequests
 	/// <summary>The packs already read, for the next <see cref="InboxPoller"/>.</summary>
 	public InboxSeen Seen()
 	{
-		lock (_lock)
-		{
-			return new InboxSeen(_saved.Seen);
-		}
+		return new InboxSeen(_saved.Seen);
 	}
 
 	/// <summary>Keeps what <paramref name="poller"/> read, for the next start. Call it after each arrival and on close.</summary>
@@ -145,35 +142,29 @@ public sealed class FriendRequests
 			return new(AddKind.NotALink, "That isn't a Nixie friend link. Ask your friend to copy it again.");
 		}
 
-		lock (_lock)
+		var key = person.Inbox?.PublicKey;
+		if (key is not null && Same(key, Me.Me.PublicKey))
 		{
-			var key = person.Inbox?.PublicKey;
-			if (key is not null && Same(key, Me.Me.PublicKey))
-			{
-				return new(AddKind.Yourself, "That's your own link. Send it to a friend.");
-			}
-
-			var known = key is null ? null : Find(key);
-			if (known?.Link == InboxLink.Mutual)
-			{
-				return new(AddKind.Already, $"You and {known.Name} are already friends.");
-			}
-
-			// anyone can make a link with any name, so a second Sam is said to be another person
-			return new(AddKind.Ask, $"Add {person.Name}?", HasTwin(person.Name, key) ? $"You already have a friend called {person.Name}. This link is from someone else."
-				: key is null ? "Their link is from an older Nixie, so suggestions won't arrive on their own."
-				: known?.Link == InboxLink.Waiting ? "You added them before, and they haven't added you yet. This asks them again."
-				: "Only add them if this link came from them.", person);
+			return new(AddKind.Yourself, "That's your own link. Send it to a friend.");
 		}
+
+		var known = key is null ? null : Find(key);
+		if (known?.Link == InboxLink.Mutual)
+		{
+			return new(AddKind.Already, $"You and {known.Name} are already friends.");
+		}
+
+		// anyone can make a link with any name, so a second Sam is said to be another person
+		return new(AddKind.Ask, $"Add {person.Name}?", HasTwin(person.Name, key) ? $"You already have a friend called {person.Name}. This link is from someone else."
+			: key is null ? "Their link is from an older Nixie, so suggestions won't arrive on their own."
+			: known?.Link == InboxLink.Waiting ? "You added them before, and they haven't added you yet. This asks them again."
+			: "Only add them if this link came from them.", person);
 	}
 
 	private bool HasTwin(string name, byte[]? key)
 	{
-		lock (_lock)
-		{
-			return _saved.Contacts.Any(c => c.Link is InboxLink.Waiting or InboxLink.Mutual && (key is null || !Same(c.PublicKey, key))
-				&& string.Equals(c.Name, name, StringComparison.CurrentCultureIgnoreCase));
-		}
+		return _saved.Contacts.Any(c => c.Link is InboxLink.Waiting or InboxLink.Mutual && (key is null || !Same(c.PublicKey, key))
+			&& string.Equals(c.Name, name, StringComparison.CurrentCultureIgnoreCase));
 	}
 
 	/// <summary>Yes to a question of <see cref="Ask"/> or <see cref="Asking"/>. False when it was no question, the list is full or it couldn't be saved.</summary>
@@ -224,11 +215,8 @@ public sealed class FriendRequests
 	/// <summary>The hellos still to go out. They stay due across a restart until <see cref="HelloSent"/>.</summary>
 	public IReadOnlyList<(InboxAddress To, FriendHello Hello)> Due()
 	{
-		lock (_lock)
-		{
-			return [.. _saved.Contacts.Where(c => c.HelloDue)
-				.Select(c => (c.Address, new FriendHello(Me.Me.Name, c.AskBack)))];
-		}
+		return [.. _saved.Contacts.Where(c => c.HelloDue)
+			.Select(c => (c.Address, new FriendHello(Me.Me.Name, c.AskBack)))];
 	}
 
 	/// <summary>The relay took it. One that was replaced meanwhile (an ask became an answer) stays due.</summary>
@@ -284,10 +272,7 @@ public sealed class FriendRequests
 
 	private IReadOnlyList<InboxAddress> With(Func<InboxContact, bool> which)
 	{
-		lock (_lock)
-		{
-			return [.. _saved.Contacts.Where(which).Select(c => c.Address)];
-		}
+		return [.. _saved.Contacts.Where(which).Select(c => c.Address)];
 	}
 
 	private InboxContact? Find(byte[] key) => _saved.Contacts.FirstOrDefault(c => Same(c.PublicKey, key));

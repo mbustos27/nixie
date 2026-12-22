@@ -43,41 +43,32 @@ public static class FriendLink
 	/// <summary>Where the invite page is (site/).</summary>
 	public const string Site = "https://nixie-app.pages.dev";
 
-	/// <summary>The address to share: <c>nixie://friend?code=...</c>.</summary>
-	public static string ToNixieLink(InboxAddress me) => $"{Scheme}://friend?code={Uri.EscapeDataString(me.ToCode())}";
+	/// <summary>The longest text looked at: a code is at most 400 characters.</summary>
+	public const int MaxLength = 600;
+
+	/// <summary>The address to share: <c>nixie://friend?code=...</c>. A code needs no escaping (base64url).</summary>
+	public static string ToNixieLink(InboxAddress me) => $"{Scheme}://friend?code={me.ToCode()}";
 
 	/// <summary>The page link for a site's address (<c>https://x.pages.dev</c>): the code after <c>#</c>.</summary>
 	public static string ToPageLink(string site, InboxAddress me) => $"{site.TrimEnd('/')}/f#{me.ToCode()}";
 
-	/// <summary>Reads a link, or a bare code, into who it names. None when it isn't one (never throws).</summary>
+	/// <summary>
+	/// Reads a link, or a bare code, into who it names. None when it isn't one (never throws). Any web page can write one, so it is one of the two forms Nixie
+	/// makes, to the letter: nothing is decoded, no other site is read, and a character no code has (a look-alike letter, a space, a %) refuses it whole.
+	/// </summary>
 	public static LinkedPerson? TryParse(string? link)
 	{
-		if (string.IsNullOrWhiteSpace(link) || link.Length > 600)
+		if (link is null || link.Length > MaxLength)
 		{
 			return null;
 		}
 
-		var text = link.Trim();
-		string? code = null;
-		if (Uri.TryCreate(text, UriKind.Absolute, out var uri) && uri.Scheme is Scheme or "https")
+		var text = link.Trim(' ', '\t', '\r', '\n');
+		// Windows and some browsers put a slash after the host
+		var code = After($"{Scheme}://friend?code=") ?? After($"{Scheme}://friend/?code=") ?? After($"{Site}/f#") ?? text;
+		if (!code.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_'))
 		{
-			if (uri.Scheme == Scheme)
-			{
-				if (!string.Equals(uri.Host, "friend", StringComparison.OrdinalIgnoreCase))
-				{
-					return null;
-				}
-
-				code = Query(uri.Query, "code");
-			}
-			else if (uri.AbsolutePath == "/f" && uri.Fragment.Length > 1)
-			{
-				code = Uri.UnescapeDataString(uri.Fragment[1..]);
-			}
-		}
-		else
-		{
-			code = text; // a bare code, as pasted
+			return null;
 		}
 
 		if (InboxAddress.TryParse(code) is { } address)
@@ -86,20 +77,8 @@ public static class FriendLink
 		}
 
 		return Friend.TryParse(code) is { } friend ? new LinkedPerson(null, friend) : null;
-	}
 
-	private static string? Query(string query, string name)
-	{
-		foreach (var part in query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
-		{
-			var eq = part.IndexOf('=');
-			if (eq > 0 && part[..eq] == name)
-			{
-				return Uri.UnescapeDataString(part[(eq + 1)..]);
-			}
-		}
-
-		return null;
+		string? After(string start) => text.StartsWith(start, StringComparison.OrdinalIgnoreCase) ? text[start.Length..] : null;
 	}
 }
 

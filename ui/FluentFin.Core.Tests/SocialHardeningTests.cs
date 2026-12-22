@@ -37,9 +37,9 @@ public sealed class PortOpeningHardeningTests
 			}
 		}
 
-		public Task<bool> OpenAsync(int port, CancellationToken cancel) => Run("open");
+		public async Task<int?> OpenAsync(int port, int outside, CancellationToken cancel) => await Run("open") ? outside : null;
 
-		public Task<bool> CloseAsync(int port, CancellationToken cancel) => Run("close");
+		public Task<bool> CloseAsync(int port, int outside, CancellationToken cancel) => Run("close");
 	}
 
 	private static string Note() => Path.Combine(Path.GetTempPath(), $"portmap-{Guid.NewGuid():N}.json");

@@ -24,6 +24,7 @@ public sealed class FriendInbox : IAsyncDisposable
 	public const string PrivacyLine = WhatItDoes + " Off by default.";
 
 	public const string OtherWindowText = "The friend inbox is running in another Nixie window.";
+	public const string NotStartedText = "The friend inbox couldn't start. Turn it off and on again.";
 	public const string BadRelayText = "The friend inbox's server address in Nixie's settings isn't one Nixie can use.";
 
 	private readonly ILocalSettingsService _settings;
@@ -38,6 +39,7 @@ public sealed class FriendInbox : IAsyncDisposable
 	private bool _started;
 	private bool _closed;
 	private Running? _running;
+	private Timer? _claimAgain;
 	private InboxArrival? _invite;
 	private InboxArrival? _answer;
 
@@ -59,6 +61,9 @@ public sealed class FriendInbox : IAsyncDisposable
 	internal Func<Uri, InboxIdentity, IInboxSocket>? NewSocket { get; init; }
 
 	internal Func<DateTimeOffset> Now { get; init; } = () => DateTimeOffset.UtcNow;
+
+	/// <summary>1.21.1: how often a window without the inbox looks whether the one that has it is gone.</summary>
+	internal TimeSpan ClaimAgainEvery { get; init; } = TimeSpan.FromSeconds(15);
 
 	/// <summary>The inbox of this app, for the menus; null in a test host.</summary>
 	public static FriendInbox? App { get; set; }
@@ -147,7 +152,7 @@ public sealed class FriendInbox : IAsyncDisposable
 	}
 
 	/// <summary>Makes what runs what it should be. One at a time, and each reads the switch afresh, so the last change wins.</summary>
-	private async Task ApplyAsync()
+	private async Task ApplyAsync(bool again = false)
 	{
 		await _turn.WaitAsync().ConfigureAwait(false);
 		try
@@ -179,15 +184,19 @@ public sealed class FriendInbox : IAsyncDisposable
 		}
 		finally
 		{
+			_claimAgain?.Dispose();
+			_claimAgain = _running is null && Problem == OtherWindowText ? new Timer(_ => _ = ApplyAsync(true), null, ClaimAgainEvery, Timeout.InfiniteTimeSpan) : null;
 			_turn.Release();
 		}
 
-		Changed?.Invoke();
+		if (!again || Problem != OtherWindowText)
+		{
+			Changed?.Invoke(); // nothing is new while the other window still has it
+		}
 	}
 
 	private void Open()
 	{
-		Problem = "";
 		if (!Uri.TryCreate(_settings.ReadSetting(SettingKeys.FriendInboxRelay), UriKind.Absolute, out var relay) || !InboxClient.IsUsable(relay))
 		{
 			Problem = BadRelayText;
@@ -200,6 +209,27 @@ public sealed class FriendInbox : IAsyncDisposable
 			return;
 		}
 
+		try
+		{
+			Problem = Open(relay, claim) ?? "";
+		}
+		catch (Exception ex)
+		{
+			_log?.LogWarning("[inbox] it could not start: {Error}", ex.GetType().Name);
+			Problem = NotStartedText;
+		}
+		finally
+		{
+			if (_running is null)
+			{
+				claim.Dispose(); // so another window, or the next try, can have it
+			}
+		}
+	}
+
+	/// <summary>Starts it with the claim held; null, or why not.</summary>
+	private string? Open(Uri relay, IDisposable claim)
+	{
 		string name;
 		using (var me = _social.Identity(FriendsViewModel.DefaultName))
 		{
@@ -209,14 +239,13 @@ public sealed class FriendInbox : IAsyncDisposable
 		var (book, problem) = FriendRequests.Open(_store, name, AddOldFriend);
 		if (book is null)
 		{
-			claim.Dispose();
-			Problem = problem!;
-			return;
+			return problem;
 		}
 
 		book.Rename(name); // changed while the inbox was off
 		var http = NewHttp();
 		var poller = new InboxPoller(new InboxClient(http, relay, book.Me, Now, _log), book.Me, book.Friends, new InboxSchedule(), Now, book.Seen(), book);
+		poller.Refused += to => Said?.Invoke($"Nixie couldn't send that to {to.Name}.", true);
 		var live = new InboxLive(poller, NewSocket?.Invoke(relay, book.Me) ?? new InboxSocket(relay, book.Me, Now, _log), Received, _log);
 		var asking = book.Asking().Select(a => a.Person!.Fingerprint).ToList(); // they were said when they asked
 		lock (_lock)
@@ -228,6 +257,7 @@ public sealed class FriendInbox : IAsyncDisposable
 		live.StateChanged += _ => Changed?.Invoke();
 		book.Changed += OnBookChanged;
 		_running = new Running(book, poller, live, http, claim);
+		return null;
 	}
 
 	private async Task CloseRunningAsync()
@@ -337,7 +367,7 @@ public sealed class FriendInbox : IAsyncDisposable
 
 		if (person.Inbox is null)
 		{
-			return AddOldFriend(person.Friend!) ? (true, $"Added {person.Name}.") : (false, "Nixie couldn't add them. It may be your own link, or your list is full.");
+			return await Task.Run(() => AddOldFriend(person.Friend!)).ConfigureAwait(false) ? (true, $"Added {person.Name}.") : (false, "Nixie couldn't add them. It may be your own link, or your list is full.");
 		}
 
 		if (!Enabled || Book is null)
@@ -356,7 +386,7 @@ public sealed class FriendInbox : IAsyncDisposable
 			return (now.Kind == AddKind.Already, now.Text);
 		}
 
-		if (!book.Accept(now))
+		if (!await Task.Run(() => book.Accept(now)).ConfigureAwait(false)) // the disk and DPAPI
 		{
 			return (false, book.Friends().Count >= FriendRequests.MaxFriends ? $"You can't add more than {FriendRequests.MaxFriends} friends." : FriendRequests.NotSavedText);
 		}
@@ -381,10 +411,45 @@ public sealed class FriendInbox : IAsyncDisposable
 	};
 
 	/// <summary>A friend's watch invite that still works, for the Watch together screen. It is only filled in there: joining asks as for any invite.</summary>
-	public InboxArrival? WaitingInvite => _invite is { WatchCode: { } code } invite && WatchInvite.TryParse(code)?.IsExpired(Now()) == false ? invite : null;
+	public InboxArrival? WaitingInvite => _invite is { WatchCode: { } code } invite && IsFriend(invite.From) && WatchInvite.TryParse(code)?.IsExpired(Now()) == false ? invite : null;
 
 	/// <summary>A friend's answer to this PC's direct invite.</summary>
-	public InboxArrival? WaitingAnswer => _answer;
+	public InboxArrival? WaitingAnswer => _answer is { } answer && IsFriend(answer.From) ? answer : null;
+
+	/// <summary>1.21.1: still added here. What somebody sent before they were removed counts as a stranger's.</summary>
+	public bool IsFriend(InboxAddress who) => Book?.Friends().Any(f => f.Id == who.Id) == true;
+
+	/// <summary>1.21.1: the key's file can't be read (<see cref="MakeNewKeyAsync"/> is the way on).</summary>
+	public bool NeedsNewKey => Problem == FriendRequests.UnreadableText;
+
+	/// <summary>1.21.1: starts over with a new key and nobody added, after a file that can't be read. That file is kept beside the new one.</summary>
+	public async Task MakeNewKeyAsync()
+	{
+		await _turn.WaitAsync().ConfigureAwait(false);
+		try
+		{
+			// the claim: another window may just have done this
+			if (!NeedsNewKey || _running is not null || _claim() is not { } claim)
+			{
+				return;
+			}
+
+			using (claim)
+			{
+				if (!await Task.Run(() => !_store.Load().Unreadable || _store.SetAside()).ConfigureAwait(false))
+				{
+					Said?.Invoke(FriendRequests.NotSavedText, true);
+					return;
+				}
+			}
+		}
+		finally
+		{
+			_turn.Release();
+		}
+
+		await ApplyAsync().ConfigureAwait(false);
+	}
 
 	/// <summary>The screen used, or turned down, what waited.</summary>
 	public void WatchDone(string? code)

@@ -20,7 +20,7 @@ public sealed class MonoNatOpener : IPortOpener
 	/// <summary>Mono.Nat's discovery is process-wide (one event, one start and stop): one search at a time, or one search stops another's.</summary>
 	private static readonly SemaphoreSlim OneAtATime = new(1, 1);
 
-	public async Task<bool> OpenAsync(int port, CancellationToken cancel)
+	public async Task<int?> OpenAsync(int port, int outside, CancellationToken cancel)
 	{
 		try
 		{
@@ -30,11 +30,12 @@ public sealed class MonoNatOpener : IPortOpener
 				var device = await FindAsync(cancel).ConfigureAwait(false);
 				if (device is null)
 				{
-					return false;
+					return null;
 				}
 
-				await device.CreatePortMapAsync(new Mapping(Protocol.Tcp, port, port, LeaseSeconds, Description)).ConfigureAwait(false);
-				return true;
+				// NAT-PMP may give another outside port than the one asked for (RFC 6886, 3.3); UPnP gives that one or refuses
+				var given = await device.CreatePortMapAsync(new Mapping(Protocol.Tcp, port, outside, LeaseSeconds, Description)).ConfigureAwait(false);
+				return given.PublicPort is > 0 and <= 65535 ? given.PublicPort : outside;
 			}
 			finally
 			{
@@ -43,11 +44,11 @@ public sealed class MonoNatOpener : IPortOpener
 		}
 		catch (Exception)
 		{
-			return false; // a refusal, a timeout, a network fault, a library fault: all "the router didn't"
+			return null; // a refusal, a timeout, a network fault, a library fault: all "the router didn't"
 		}
 	}
 
-	public async Task<bool> CloseAsync(int port, CancellationToken cancel)
+	public async Task<bool> CloseAsync(int port, int outside, CancellationToken cancel)
 	{
 		try
 		{
@@ -62,7 +63,7 @@ public sealed class MonoNatOpener : IPortOpener
 
 				try
 				{
-					await device.DeletePortMapAsync(new Mapping(Protocol.Tcp, port, port)).ConfigureAwait(false);
+					await device.DeletePortMapAsync(new Mapping(Protocol.Tcp, port, outside)).ConfigureAwait(false);
 				}
 				catch (MappingException)
 				{

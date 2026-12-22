@@ -195,6 +195,12 @@ internal static class SocialKeys
 	}
 }
 
+/// <summary>Nixie 1.21.1: a code or link as it was pasted: a chat or an email breaks a long one into lines, and no code holds a space.</summary>
+public static class PastedCode
+{
+	public static string Join(string? text) => new([.. (text ?? "").Where(c => !char.IsWhiteSpace(c))]);
+}
+
 internal static class Base64Url
 {
 	public static string Encode(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');

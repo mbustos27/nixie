@@ -36,6 +36,8 @@ public sealed class FriendInboxAppTests : IDisposable
 		public string Link => FriendLink.ToNixieLink(Inbox.Book!.Me.Me);
 	}
 
+	private bool _socketFails;
+
 	private Pc Make(string name, string? folder = null, Memory? settings = null)
 	{
 		folder ??= Path.Combine(_dir, name);
@@ -46,7 +48,8 @@ public sealed class FriendInboxAppTests : IDisposable
 		var inbox = new FriendInbox(settings, social, new FileInboxStore(Path.Combine(folder, FileInboxStore.FileName), Flip, Flip), FriendInbox.ClaimFile(folder))
 		{
 			NewHttp = () => new HttpClient(_relay, false),
-			NewSocket = (_, me) => _relay.SocketFor(me.Me),
+			NewSocket = (_, me) => _socketFails ? throw new InvalidOperationException("no socket") : _relay.SocketFor(me.Me),
+			ClaimAgainEvery = TimeSpan.FromMilliseconds(50),
 		};
 		inbox.Said += (text, _) => said.Enqueue(text);
 		var pc = new Pc(inbox, social, settings, folder, said);
@@ -68,7 +71,7 @@ public sealed class FriendInboxAppTests : IDisposable
 		Assert.Equal(("Add Sam?", true), (question.Text, bob.Inbox.NeedsTurningOn(question)));
 		var (added, text) = await bob.Inbox.AcceptAsync(question);
 		Assert.True(added, text);
-		await Until(() => sam.Inbox.Book!.Asking().Count == 1);
+		await Until(() => !sam.Said.IsEmpty); // said a moment after the list has them
 		Assert.Contains("Bob wants to add you as a friend. Open Friends to answer.", sam.Said);
 		Assert.Equal("You and Bob are friends now.", (await sam.Inbox.AcceptAsync(sam.Inbox.Book!.Asking().Single())).Text);
 		await Until(() => bob.Inbox.Recipients().Count == 1);
@@ -192,9 +195,165 @@ public sealed class FriendInboxAppTests : IDisposable
 		await first.Inbox.SetEnabledAsync(true);
 		await second.Inbox.StartAsync();
 		Assert.Equal((null, FriendInbox.OtherWindowText), (second.Inbox.Book, second.Inbox.StatusText));
+		var changes = 0;
+		second.Inbox.Changed += () => Interlocked.Increment(ref changes);
+		await Task.Delay(300);
+		Assert.Equal(0, changes); // looking again is no news
 		await first.Inbox.DisposeAsync();
-		await second.Inbox.StartAsync();
+		await Until(() => second.Inbox.Book is not null); // by itself: nobody starts it a second time
 		Assert.NotNull(second.Inbox.Book);
+		Assert.True(changes > 0);
+	}
+
+	[Fact]
+	public async Task A_start_that_fails_says_so_and_lets_go_of_the_folder()
+	{
+		_socketFails = true;
+		var sam = Make("Sam");
+		await sam.Inbox.SetEnabledAsync(true);
+		Assert.Equal((FriendInbox.NotStartedText, null), (sam.Inbox.StatusText, sam.Inbox.Book));
+		var other = Make("Sam", sam.Folder, sam.Settings);
+		_socketFails = false;
+		await other.Inbox.StartAsync();
+		Assert.NotNull(other.Inbox.Book);
+	}
+
+	[Fact]
+	public async Task What_a_removed_friend_sent_before_is_a_strangers()
+	{
+		var (sam, bob) = await Friends();
+		using var session = new WatchTogetherSession();
+		using var screen = new WatchTogetherViewModel(session, sam.Social, sam.Inbox);
+		using var host = bob.Social.Identity("Bob");
+		var code = WatchInvite.Create("127.0.0.1", 47820, "Bob", DateTimeOffset.UtcNow).Signed(host).ToCode();
+		bob.Inbox.SendWatch(bob.Inbox.Recipients().Single(), code);
+		await Until(() => screen.JoinText == code);
+		var page = new FriendsViewModel(sam.Social, inbox: sam.Inbox);
+		page.Load();
+		await page.RemoveFriendCommand.ExecuteAsync(page.Friends.Single().Id);
+
+		Assert.Null(sam.Inbox.WaitingInvite);
+		Assert.Equal("", screen.FromInbox);
+		await screen.JoinCommand.ExecuteAsync(null); // still in the open screen's box
+		Assert.True(screen.HasJoinQuestion);
+		using var later = new WatchTogetherViewModel(session, sam.Social, sam.Inbox);
+		Assert.Equal("", later.JoinText);
+		page.Leave();
+	}
+
+	[Fact]
+	public async Task A_suggestion_the_relay_turns_down_is_said()
+	{
+		var (sam, bob) = await Friends();
+		await Until(() => bob.Inbox.State == InboxLiveState.Live);
+		_relay.TurnsDown = true;
+		bob.Inbox.Suggest(bob.Inbox.Recipients().Single(), Heat());
+		await Until(() => bob.Said.Contains("Nixie couldn't send that to Sam."));
+		Assert.Contains("Nixie couldn't send that to Sam.", bob.Said);
+		Assert.Empty(sam.Social.Inbox());
+	}
+
+	/// <summary>1.21.1: an answer to an earlier invite stayed in the box, and the right one never got in.</summary>
+	[Fact]
+	public async Task An_answer_that_is_no_good_makes_room_for_the_right_one()
+	{
+		var (sam, bob) = await Friends();
+		using var session = new WatchTogetherSession(timer: false) { Punch = LoopbackPunch() };
+		using var screen = new WatchTogetherViewModel(session, sam.Social, sam.Inbox);
+		void Send() => bob.Inbox.SendWatch(bob.Inbox.Recipients().Single(), Answer());
+		string Answer() => Social.Punch.PunchAnswer.Create(["127.0.0.1:50001"], "Bob").ToCode(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16));
+		Send();
+		await Until(() => sam.Inbox.WaitingAnswer is not null);
+		await screen.CreateDirectInviteCommand.ExecuteAsync(null);
+		Assert.Equal((true, ""), (screen.AwaitingAnswer, screen.AnswerText)); // that one was for an earlier invite
+
+		Send();
+		await Until(() => screen.AnswerText.Length > 0);
+		var first = screen.AnswerText;
+		Send();
+		await Until(() => screen.AnswerText != first);
+		Assert.NotEqual(first, screen.AnswerText); // the newer one takes its place
+
+		screen.TakeAnswerCommand.Execute(null);
+		Assert.Equal((Social.Punch.PunchText.NotYourAnswer, "", null), (screen.Notice, screen.AnswerText, sam.Inbox.WaitingAnswer));
+		screen.AnswerText = "typed";
+		Send();
+		await Until(() => sam.Inbox.WaitingAnswer is not null);
+		Assert.Equal("typed", screen.AnswerText); // the user's own stays
+		screen.TakeAnswerCommand.Execute(null);
+		Assert.Equal(sam.Inbox.WaitingAnswer!.WatchCode, screen.AnswerText); // it was no good: the one that waited is next, not lost
+		screen.LeaveCommand.Execute(null);
+		Assert.Equal(("", null), (screen.AnswerText, sam.Inbox.WaitingAnswer));
+	}
+
+	private static Social.Punch.PunchService LoopbackPunch()
+	{
+		var net = new Punch.FakeInternet();
+		net.Stun("198.51.100.1");
+		return new(() => true, () => "198.51.100.1:3478")
+		{
+			PortFactory = net.Nat("203.0.113.10", Punch.NatMode.PortRestricted).Open,
+			LocalOverride = port => [new IPEndPoint(IPAddress.Parse("192.168.1.10"), port)],
+			StunWithin = TimeSpan.FromSeconds(2),
+		};
+	}
+
+	/// <summary>1.21.1: the lists were emptied and filled at each change, and the keyboard lost its place.</summary>
+	[Fact]
+	public async Task The_friends_pages_rows_stay_when_something_changes()
+	{
+		var (sam, bob) = await Friends();
+		var page = new FriendsViewModel(sam.Social, inbox: sam.Inbox);
+		page.Load();
+		var row = page.Friends.Single();
+		var moves = new ConcurrentQueue<System.Collections.Specialized.NotifyCollectionChangedAction>();
+		page.Friends.CollectionChanged += (_, e) => moves.Enqueue(e.Action);
+		var casey = Make("Casey");
+		await casey.Inbox.AcceptAsync(casey.Inbox.Ask(sam.Link));
+		await Until(() => page.Asking.Count == 1);
+		var asking = page.Asking.Single();
+		await sam.Inbox.AcceptAsync(sam.Inbox.Ask(FriendLink.ToNixieLink(InboxIdentity.Create("Pat").Me)));
+		await Until(() => page.Friends.Count == 2);
+		Assert.Same(row, page.Friends[0]);
+		Assert.Same(asking, page.Asking.Single());
+		Assert.Equal([System.Collections.Specialized.NotifyCollectionChangedAction.Add], moves);
+
+		var pat = page.Friends[1];
+		var told = new List<string?>();
+		pat.PropertyChanged += (_, e) => told.Add(e.PropertyName);
+		RowsInPlace.Update(page.Friends, [new FriendRow(pat.Id, pat.Name, "In your friend inbox"), new FriendRow(row.Id, row.Name, row.Note)], r => r.Id, (old, now) => { old.Note = now.Note; return true; });
+		Assert.Equal((pat, row, "In your friend inbox"), (page.Friends[0], page.Friends[1], pat.Note));
+		Assert.Contains(nameof(FriendRow.Note), told);
+		page.Leave();
+	}
+
+	[Fact]
+	public async Task Removing_and_turning_down_write_off_the_calling_thread_and_the_page_is_read_meanwhile()
+	{
+		var (sam, _) = await Friends();
+		var slow = new SlowStore();
+		await using var inbox = new FriendInbox(new Memory(), sam.Social, slow, () => new MemoryStream()) { NewHttp = () => new HttpClient(_relay, false), NewSocket = (_, me) => _relay.SocketFor(me.Me) };
+		await inbox.SetEnabledAsync(true);
+		await inbox.AcceptAsync(inbox.Ask(FriendLink.ToNixieLink(InboxIdentity.Create("Pat").Me)));
+		var page = new FriendsViewModel(sam.Social, inbox: inbox);
+		page.Load();
+		slow.Gate.Reset();
+		var removing = page.RemoveFriendCommand.ExecuteAsync(page.Friends.Single(f => f.Name == "Pat").Id); // comes back at once
+		Assert.False(removing.IsCompleted);
+		Assert.Single(inbox.Book!.Friends()); // not held up by the write
+		slow.Gate.Set();
+		await removing;
+		Assert.Empty(inbox.Book.Friends());
+		page.Leave();
+	}
+
+	private sealed class SlowStore : IInboxStore
+	{
+		private readonly MemoryInboxStore _inner = new();
+		public ManualResetEventSlim Gate { get; } = new(true);
+		public InboxLoad Load() => _inner.Load();
+		public bool SetAside() => _inner.SetAside();
+		public bool Save(InboxSaved saved) => Gate.Wait(TimeSpan.FromSeconds(5)) && _inner.Save(saved);
 	}
 
 	[Theory]
@@ -262,7 +421,7 @@ public sealed class FriendInboxAppTests : IDisposable
 			Assert.Equal("Add Samantha?", shown!.Text);
 			Assert.Equal(("Samantha", "Hasn't added you yet"), (theirs.Friends.Single().Name, theirs.Friends.Single().Note));
 			await Until(() => page.Asking.Count == 1);
-			page.DeclineCommand.Execute(page.Asking.Single().Question);
+			await page.DeclineCommand.ExecuteAsync(page.Asking.Single().Question);
 			Assert.False(page.HasAsking);
 			Assert.Empty(sam.Inbox.Book.Friends());
 		}
@@ -336,6 +495,49 @@ public sealed class FriendInboxAppTests : IDisposable
 		Assert.Equal((FriendRequests.UnreadableText, content), (sam.Inbox.StatusText, File.ReadAllText(path)));
 	}
 
+	[Fact]
+	public async Task A_damaged_file_gives_way_to_the_last_good_one_and_is_kept()
+	{
+		var (sam, bob) = await Friends();
+		var link = sam.Link;
+		await sam.Inbox.DisposeAsync();
+		var path = Path.Combine(sam.Folder, FileInboxStore.FileName);
+		File.WriteAllText(path, new string('\0', 400)); // what a power cut leaves
+		var again = Make("Sam", sam.Folder, sam.Settings);
+		await again.Inbox.StartAsync();
+		Assert.Equal((link, bob.Inbox.Book!.Me.Me.Id), (again.Link, again.Inbox.Book!.Friends().Single().Id));
+		Assert.Single(Directory.GetFiles(sam.Folder, "inbox.json.unreadable-*"));
+	}
+
+	[Fact]
+	public async Task A_new_key_is_made_only_when_asked_and_the_old_file_is_kept()
+	{
+		var sam = Make("Sam");
+		var path = Path.Combine(sam.Folder, FileInboxStore.FileName);
+		var screen = new FriendInboxSettingsViewModel(sam.Inbox);
+		await screen.MakeNewKeyCommand.ExecuteAsync(null); // off: nothing
+		File.WriteAllText(path, "{");
+		await sam.Inbox.SetEnabledAsync(true);
+		Assert.True(screen.NeedsNewKey);
+		Assert.Contains("Friends must add you again", screen.NewKeyNote);
+		await screen.MakeNewKeyCommand.ExecuteAsync(null);
+		Assert.False(screen.NeedsNewKey);
+		Assert.NotNull(sam.Inbox.Book);
+		Assert.Equal("{", File.ReadAllText(Directory.GetFiles(sam.Folder, "inbox.json.unreadable-*").Single()));
+	}
+
+	[Fact]
+	public void Links_that_come_before_the_window_wait_for_it()
+	{
+		var links = new HeldLinks();
+		var opened = new List<string?>();
+		links.Put("a");
+		links.Put(null);
+		links.Open(opened.Add);
+		links.Put("b");
+		Assert.Equal(["a", null, "b"], opened);
+	}
+
 	[WindowsFact(NeedsWindows.Dpapi)]
 	public void The_apps_file_is_protected_for_this_windows_user()
 	{
@@ -363,6 +565,8 @@ public sealed class FriendInboxAppTests : IDisposable
 		public int Calls => _keys.Count;
 		public int Packs { get { lock (_lock) { return _packs.Count; } } }
 
+		public bool TurnsDown { get; set; }
+
 		public int CallsBy(string link) => _keys.Count(k => k == Base64Url.Encode(FriendLink.TryParse(link)!.Inbox!.PublicKey));
 
 		public int Waiting(InboxAddress box) { lock (_lock) { return _packs.Count(p => p.To == box.BoxHash); } }
@@ -388,6 +592,11 @@ public sealed class FriendInboxAppTests : IDisposable
 		{
 			_keys.Enqueue(request.Headers.GetValues("X-Key").Single());
 			var path = request.RequestUri!.AbsolutePath.Split('/'); // "", box, hash, id
+			if (request.Method == HttpMethod.Put && TurnsDown)
+			{
+				return new HttpResponseMessage(HttpStatusCode.BadRequest);
+			}
+
 			if (request.Method == HttpMethod.Put)
 			{
 				Put(path[2], await request.Content!.ReadAsStringAsync(ct));

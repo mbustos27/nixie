@@ -48,7 +48,7 @@ public sealed class FriendInboxTests
 	{
 		var me = InboxIdentity.Create("Sam").Me;
 		Assert.Equal(me.PublicKey, FriendLink.TryParse(FriendLink.ToNixieLink(me))!.Inbox!.PublicKey);
-		Assert.Equal("Sam", FriendLink.TryParse(FriendLink.ToPageLink("https://nixie-x.pages.dev/", me))!.Name);
+		Assert.Equal("Sam", FriendLink.TryParse(FriendLink.ToPageLink(FriendLink.Site + "/", me))!.Name);
 		Assert.Equal("Sam", FriendLink.TryParse(me.ToCode())!.Name);
 
 		var old = new Friend("Pat", SocialIdentity.Create("Pat").Me.PublicKey);
@@ -62,6 +62,37 @@ public sealed class FriendInboxTests
 		Assert.Null(FriendLink.TryParse(new string('a', 700)));
 		Assert.Null(FriendLink.TryParse(""));
 	}
+
+	/// <summary>1.21.1: any page can write a link, so only Nixie's own two forms are read, and nothing in them is decoded.</summary>
+	[Fact]
+	public void A_link_is_read_to_the_letter()
+	{
+		var code = InboxIdentity.Create("Sam").Me.ToCode();
+		foreach (var good in new[] { code, $" {code}\r\n", $"NIXIE://Friend?code={code}", $"nixie://friend/?code={code}", $"https://nixie-app.pages.dev/f#{code}" })
+		{
+			Assert.Equal("Sam", FriendLink.TryParse(good)?.Name);
+		}
+
+		var look = code.Replace('N', '\u039D'); // a Greek Nu
+		foreach (var bad in new[]
+		{
+			$"nixie://friend?code={code[..^1]}%{(int)code[^1]:X2}", // an escaped last letter
+			$"nixie://friend?code={code}&x=1", $"nixie://friend?x=1&code={code}", $"nixie://friend?code={code}/", $"nixie://friend@x?code={code}",
+			$"https://nixie-app.pages.dev.example/f#{code}", $"https://nixie\u2010app.pages.dev/f#{code}", $"https://x@nixie-app.pages.dev/f#{code}", $"http://nixie-app.pages.dev/f#{code}",
+			$"https://nixie-app.pages.dev/f?c=1#{code}", look, $"nixie://friend?code={look}", $"nixie://friend?code={code[..9]}\u200B{code[9..]}", $"\u00A0{code}", $"{code[..9]} {code[9..]}", code + "\0", code + "=",
+		})
+		{
+			Assert.True(FriendLink.TryParse(bad) is null, bad);
+		}
+
+		Assert.Null(FriendLink.TryParse(new string(' ', 5_000_000) + code)); // too long is told by its length
+	}
+
+	[Theory]
+	[InlineData("ab\r\ncd\n ef", "abcdef")]
+	[InlineData("\tab cd ", "abcd")]
+	[InlineData(null, "")]
+	public void A_pasted_code_is_whole_however_it_was_broken(string? pasted, string code) => Assert.Equal(code, PastedCode.Join(pasted));
 
 	[Fact]
 	public void A_sealed_pack_opens_for_the_recipient_only()

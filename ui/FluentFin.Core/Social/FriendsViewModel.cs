@@ -9,8 +9,17 @@ using FluentFin.Core.Social.Inbox;
 namespace FluentFin.Core.Social;
 
 /// <summary>A friend in the list.</summary>
-public sealed record FriendRow(string Id, string Name, string Note = "")
+public sealed partial class FriendRow(string id, string name, string note = "") : ObservableObject
 {
+	public string Id => id;
+
+	public string Name => name;
+
+	/// <summary>Changes in the row that is shown ("Hasn't added you yet" until they do).</summary>
+	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(HasNote))]
+	public partial string Note { get; set; } = note;
+
 	public bool HasNote => Note.Length > 0;
 
 	public string RemoveName => $"Remove {Name}";
@@ -129,11 +138,11 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 	}
 
 	[RelayCommand]
-	private void Decline(AddQuestion? question)
+	private async Task Decline(AddQuestion? question)
 	{
 		if (question?.Person is { } person && inbox?.Book is { } book)
 		{
-			Notice = book.Decline(question) ? $"{person.Name} isn't added, and isn't told. They can't ask again; opening their link still adds them." : FriendRequests.NotSavedText;
+			Notice = await Task.Run(() => book.Decline(question)) ? $"{person.Name} isn't added, and isn't told. They can't ask again; opening their link still adds them." : FriendRequests.NotSavedText;
 			Reload();
 		}
 	}
@@ -179,23 +188,14 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 		var rows = friends.Select(f => new FriendRow(f.Id, f.Name))
 			.Concat((inbox?.Book?.Friends() ?? []).Select(f => new FriendRow(f.Id, f.Name, mutual.Contains(f.Id) ? "In your friend inbox" : "Hasn't added you yet")))
 			.OrderBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
-		Friends.Clear();
-		foreach (var row in rows)
+		RowsInPlace.Update(Friends, rows, r => (r.Id, r.Name), (old, now) =>
 		{
-			Friends.Add(row);
-		}
-
-		Asking.Clear();
-		foreach (var question in inbox?.Book?.Asking() ?? [])
-		{
-			Asking.Add(new AskingRow(question));
-		}
-
-		Suggestions.Clear();
-		foreach (var item in store.Inbox())
-		{
-			Suggestions.Add(new SuggestionRow(item, rows.FirstOrDefault(f => f.Id == item.FromId)?.Name ?? item.FromName ?? "a friend"));
-		}
+			old.Note = now.Note;
+			return true;
+		});
+		RowsInPlace.Update(Asking, [.. (inbox?.Book?.Asking() ?? []).Select(q => new AskingRow(q))], r => r.Question.Person?.Fingerprint, (old, now) => old.ToString() == now.ToString());
+		RowsInPlace.Update(Suggestions, [.. store.Inbox().Select(item => new SuggestionRow(item, rows.FirstOrDefault(f => f.Id == item.FromId)?.Name ?? item.FromName ?? "a friend"))],
+			r => r.PackId, (old, now) => old.IsNew == now.IsNew && old.ToString() == now.ToString());
 
 		OnPropertyChanged(nameof(HasFriends));
 		OnPropertyChanged(nameof(HasSuggestions));
@@ -230,7 +230,7 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 	private async Task Paste(string? text)
 	{
 		HasUndo = false;
-		var trimmed = (text ?? "").Trim();
+		var trimmed = PastedCode.Join(text);
 		if (trimmed.Length == 0)
 		{
 			Notice = "Paste a friend's code or a suggestion first.";
@@ -288,14 +288,14 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 	}
 
 	[RelayCommand]
-	private void RemoveFriend(string? friendId)
+	private async Task RemoveFriend(string? friendId)
 	{
 		if (friendId is null)
 		{
 			return;
 		}
 
-		if (inbox?.Book is { } book && book.Friends().FirstOrDefault(f => f.Id == friendId) is { } theirs && !book.Remove(theirs))
+		if (inbox?.Book is { } book && book.Friends().FirstOrDefault(f => f.Id == friendId) is { } theirs && !await Task.Run(() => book.Remove(theirs))) // the disk and DPAPI
 		{
 			Notice = FriendRequests.NotSavedText;
 			return;
