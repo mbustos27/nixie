@@ -1264,6 +1264,43 @@ class PausedEndTest(SiloBridgeCase):
             pm, lambda: self.send("unpause"))), 1)
         self.assertFalse(pm._player.pause)
 
+    def test_play_after_a_change_on_a_parked_item_still_plays(self):
+        """1.21.1 (the review): parked, the viewer changes the quality (or
+        seeks), then presses Play before that restart has run. The restart
+        opens the new session and ends paused (it began paused); the Play,
+        answered ok, was then dropped: its reopen found another session and
+        did nothing."""
+        for change in ("quality", "seek"):
+            with self.subTest(change=change):
+                self.bridge._silo_restarted.clear()
+                pm, video = self.paused_at(754.0)
+                self.end(pm)
+                self.new_session_on_restart(pm, video)
+
+                def act():
+                    if change == "quality":
+                        self.assertTrue(self.send(
+                            "set_quality", {"bitrate": 4000000})["ok"])
+                    else:
+                        self.assertTrue(self.send(
+                            "seek", {"positionTicks": 9000000000})["ok"])
+                    self.assertTrue(self.send("unpause")["ok"])
+
+                seen = self.restarts(pm, act)
+                self.assertEqual(len(seen), 1, "one new session")
+                self.assertEqual(video.playback_info["PlaySessionId"], "s2")
+                self.assertFalse(pm._player.pause, "Play was lost")
+
+    def test_a_change_alone_on_a_parked_item_stays_paused(self):
+        """... and with no Play, it stays paused on the new session."""
+        pm, video = self.paused_at(754.0)
+        self.end(pm)
+        self.new_session_on_restart(pm, video)
+        seen = self.restarts(pm, lambda: self.send(
+            "set_quality", {"bitrate": 4000000}))
+        self.assertEqual(len(seen), 1)
+        self.assertTrue(pm._player.pause)
+
     def test_a_stream_link_coming_due_restarts_nothing(self):
         pm, video = self.paused_at(754.0)
         self.end(pm)
@@ -1310,7 +1347,24 @@ class EndedSessionTriesAgainTest(SiloBridgeCase):
         """`SILO_RETRY_S` on (nothing to move when no retry is owed)."""
         retry = getattr(self.bridge, "_silo_retry", None)
         if retry is not None:
-            self.bridge._silo_retry = (retry[0], time.monotonic() - 1.0)
+            self.bridge._silo_retry = (
+                retry[0], time.monotonic() - 1.0) + tuple(retry[2:])
+
+    def wait_now(self):
+        """Seconds until the next try, from now (rounded)."""
+        return round(self.bridge._silo_retry[1] - time.monotonic())
+
+    def errors(self):
+        """The ``error`` events of the tracker's next update."""
+        return [d for n, d in self.bridge.tracker.update(
+            self.bridge._observe()) if n == "error"]
+
+    @staticmethod
+    def silo_error(code, retry_after_ms=None):
+        error, _ = bridge_silo.exception_for(code)
+        error.bridge_call_code = code
+        error.bridge_retry_after_ms = retry_after_ms
+        return error
 
     def test_a_restart_that_got_no_session_is_tried_again_later(self):
         self.pm.next_play = "fail"              # Silo busy: no new plan
@@ -1332,14 +1386,65 @@ class EndedSessionTriesAgainTest(SiloBridgeCase):
         self.later()
         self.assertEqual(self.end(), [])
 
-    def test_it_keeps_trying_while_silo_is_away_one_ask_per_wait(self):
-        asks = 0
-        for _ in range(4):
+    def test_while_silo_is_away_it_asks_less_and_less_often(self):
+        """The review: one ask per wait, the waits 30, 60, 120, 240 s and
+        then 300 s each, and the viewer told by the first failure only."""
+        waits, notices = [], []
+        self.errors()
+        for _ in range(7):
             self.pm.next_play = "fail"
-            asks += len(self.end())
-            asks += len(self.end())             # within the wait: nothing
+            self.assertEqual(len(self.end()), 1)
+            self.assertEqual(self.end(), [], "asked again within the wait")
+            waits.append(self.wait_now())
+            notices.append(len(self.errors()))
             self.later()
-        self.assertEqual(asks, 4)
+        self.assertEqual(waits, [30, 60, 120, 240, 300, 300, 300])
+        self.assertEqual(notices, [1, 0, 0, 0, 0, 0, 0],
+                         "the same notice again on every try")
+
+    def test_the_servers_own_wait_is_kept_when_longer(self):
+        self.pm.next_play = self.silo_error(bridge_silo.BUSY, 90000)
+        self.assertEqual(len(self.end()), 1)
+        self.assertEqual(self.wait_now(), 90)
+        self.later()
+        self.pm.next_play = self.silo_error(bridge_silo.BUSY, 1000)
+        self.assertEqual(len(self.end()), 1)
+        self.assertEqual(self.wait_now(), 60, "the second wait is 60 s")
+
+    def test_a_final_answer_from_the_new_plan_ends_the_tries(self):
+        for code in (bridge_silo.UPDATE_REQUIRED, bridge_silo.NOT_FOUND):
+            with self.subTest(code=code):
+                self.bridge._silo_restarted.clear()
+                self.bridge._silo_retry = None
+                self.pm.next_play = self.silo_error(code)
+                self.assertEqual(len(self.end()), 1)
+                self.assertIsNone(self.bridge._silo_retry)
+                for _ in range(3):
+                    self.later()
+                    self.assertEqual(self.end(), [], "asked again")
+
+    def test_a_passing_refusal_is_asked_again_and_then_takes(self):
+        # Silo coming up again refuses for want of room, then has it
+        self.pm.next_play = self.silo_error(bridge_silo.REFUSED)
+        self.assertEqual(len(self.end()), 1)
+        self.assertIsNotNone(self.bridge._silo_retry)
+        self.later()
+        self.pm.on_negotiate = lambda: self.video.playback_info.update(
+            PlaySessionId="s2")
+        self.assertEqual(len(self.end()), 1)
+        self.assertEqual(self.video.playback_info["PlaySessionId"], "s2")
+        self.later()
+        self.assertEqual(self.end(), [])
+
+    def test_the_wait_starts_over_for_another_session(self):
+        for _ in range(3):
+            self.pm.next_play = "fail"
+            self.end()
+            self.later()
+        self.video.playback_info.update(PlaySessionId="s7")
+        self.pm.next_play = "fail"
+        self.assertEqual(len(self.end("s7")), 1)
+        self.assertEqual(self.wait_now(), 30)
 
     def test_a_restart_that_took_is_done_for_good(self):
         self.pm.on_negotiate = lambda: self.video.playback_info.update(

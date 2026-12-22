@@ -1673,9 +1673,11 @@ class Bridge:
                         log.info("Not reporting %s failing: superseded",
                                  label)
                     elif not getattr(error, "_bridge_reported", False):
+                        # 1.21.1: plain words (`log.exception` above has
+                        # the rest)
+                        code = classify_exception(error)
                         self.tracker.report_error(
-                            classify_exception(error),
-                            describe_exception(error))
+                            code, start_failed_words(code, error))
                 except Exception:
                     log.exception("could not report %s failing", label)
             finally:
@@ -1860,6 +1862,7 @@ class Bridge:
                 return original_play(video, *args, **kwargs)
             except BaseException as error:
                 raised = error
+                self._local.restart_raised = error  # `_silo_session_ended`
                 raise
             finally:
                 self._local.start = outer_start
@@ -2434,8 +2437,33 @@ class Bridge:
         self.poke()
 
     #: 1.21.1: how soon a restart for an ended Silo session that got no
-    #: new session is tried again (progress goes out every 5 s).
+    #: new session is tried again (progress goes out every 5 s): 30 s, then
+    #: 60, 120, 240 and every `SILO_RETRY_MAX_S` after, and never sooner
+    #: than the wait the server asked for (``retryAfterMs``).
     SILO_RETRY_S = 30.0
+    SILO_RETRY_MAX_S = 300.0
+    #: What a new plan answered that no later ask will change: no retry.
+    #: Not ``refused``: Silo's passing refusals come as that too (no room to
+    #: transcode, a node still starting), and ending there lost the rest of
+    #: the viewing's progress. The waits grow and only the first says so.
+    SILO_RETRY_NEVER = (bridge_silo.NOT_FOUND, bridge_silo.UPDATE_REQUIRED)
+
+    def _silo_retry_wait(self, tries, error):
+        """Seconds until try ``tries`` + 1 of an ended session's restart
+        (``tries`` made, the last failing with ``error`` or None); None for
+        no more tries."""
+        if getattr(error, "bridge_call_code", None) in self.SILO_RETRY_NEVER:
+            return None
+        wait = min(self.SILO_RETRY_S * 2 ** max(0, tries - 1),
+                   self.SILO_RETRY_MAX_S)
+        asked = getattr(error, "bridge_retry_after_ms", None)
+        try:
+            if asked is not None and not isinstance(asked, bool):
+                # the server's own wait, within reason (an hour)
+                wait = max(wait, min(float(asked) / 1000.0, 3600.0))
+        except (TypeError, ValueError):
+            pass
+        return wait
 
     def _silo_session_ended(self, item_id, session):
         """1.11 silo (S6): Silo has ended the play session of the item
@@ -2459,12 +2487,20 @@ class Bridge:
                     and time.monotonic() < again[1]):
                 return      # 1.21.1: its last restart failed just now
             self._silo_restarted.append(session)
+            tries = (again[2] if again is not None and again[0] == session
+                     else 0)
         log.info("The Silo play session of %s ended on the server.", item_id)
 
         def restart():
+            self._local.restart_raised = None
+            # the viewer is told once, by the first try that fails
+            self._local.restart_quiet = tries > 0
             try:
                 restart_now()
             finally:
+                error = getattr(self._local, "restart_raised", None)
+                self._local.restart_raised = None
+                self._local.restart_quiet = False
                 # 1.21.1: a restart that left the ended session in place
                 # (Silo still busy: no new plan) is not "done". It was,
                 # for good: every later not_found was dropped as handled,
@@ -2479,14 +2515,26 @@ class Bridge:
                             and _play_session(video) == session
                             and not (parked is not None
                                      and parked["session"] == session)):
-                        try:
-                            self._silo_restarted.remove(session)
-                        except ValueError:
-                            pass
-                        self._silo_retry = (
-                            session, time.monotonic() + self.SILO_RETRY_S)
-                        log.info("No new Silo play session of %s yet: "
-                                 "trying again on a later report.", item_id)
+                        wait = self._silo_retry_wait(tries + 1, error)
+                        if wait is None:
+                            # refused, or no such item: asking again
+                            # changes nothing. It stays marked handled.
+                            log.info("No new Silo play session of %s, and "
+                                     "the server's answer is final (%s): "
+                                     "not asking again.", item_id,
+                                     getattr(error, "bridge_call_code",
+                                             None))
+                        else:
+                            try:
+                                self._silo_restarted.remove(session)
+                            except ValueError:
+                                pass
+                            self._silo_retry = (
+                                session, time.monotonic() + wait, tries + 1)
+                            log.info("No new Silo play session of %s yet "
+                                     "(try %d): asking again on a report "
+                                     "%d s from now or later.", item_id,
+                                     tries + 1, int(wait))
 
         def restart_now():
             if _play_session(video) != session:
@@ -2586,6 +2634,13 @@ class Bridge:
         def reopen():
             try:
                 if _play_session(video) != session:
+                    # 1.21.1 (the review): another restart was queued ahead
+                    # (a quality or track change, a seek) and has opened
+                    # the new session, ending paused as a restart of a
+                    # paused item does. The viewer's Play was answered ok
+                    # for this reopen: it is still owed.
+                    if play and pm._video is video:
+                        pm.play_if_paused()
                     return
                 self._local.silo_reopen = video
                 # 1.21.1: mpv is paused (it is parked) and the viewer has
@@ -2889,6 +2944,8 @@ class Bridge:
                 raised._bridge_reported = True
             except Exception:
                 pass
+        if getattr(self._local, "restart_quiet", False):
+            return      # 1.21.1: a later try of an ended Silo session
         # fluentfin-mpv: shown to the user as it is; the raw cause is in
         # the log line above.
         self.tracker.report_error(
@@ -3223,8 +3280,11 @@ class Bridge:
                 # error, and a switch's retirement of this client is what
                 # makes a slow old server's request fail -- after it.
                 if not started and not self._job_superseded():
+                    # 1.21.1: plain words, and no item id in them
+                    log.warning("Item %s cannot be played: the start made "
+                                "no playback of it.", item_id)
                     self.tracker.report_error(
-                        INTERNAL, "item %s cannot be played" % item_id,
+                        INTERNAL, start_failed_words(INTERNAL, None),
                         item_id=item_id)
             except Exception as error:
                 log.warning("Could not start %s", item_id, exc_info=True)
