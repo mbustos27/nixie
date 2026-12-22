@@ -397,6 +397,58 @@ public sealed class SuggestionNamesTests : IDisposable
 		page.Leave();
 	}
 
+	private FluentFin.Core.Social.Inbox.FriendInbox Inbox(SuggestionNames names, List<string> said)
+	{
+		var inbox = new FluentFin.Core.Social.Inbox.FriendInbox(new FriendInboxAppTests.Memory(), _store, new FluentFin.Core.Social.Inbox.FileInboxStore(Path.Combine(_folder, "inbox.json"), b => b, b => b), () => null) { Names = names };
+		inbox.Said += (text, _) => said.Add(text);
+		return inbox;
+	}
+
+	[Fact]
+	public async Task A_notice_after_a_silo_limit_was_added_names_nothing_with_friends_closed()
+	{
+		_limits = SiloProfileLimits.None;
+		var names = await Names(silo: true);
+		List<string> said = [];
+		await using var inbox = Inbox(names, said);
+		await inbox.SaySuggestedAsync("Sam", [Over]);
+		_limits = new("PG", null, false);
+		_films.RemoveAll(f => !_shown.Contains(f.Id!.Value));
+		await inbox.SaySuggestedAsync("Sam", [Over]);
+		Assert.Equal(["Sam suggests Over the limit.", "Sam suggests a title."], said);
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task A_burst_of_notices_shares_one_request(bool silo)
+	{
+		_limits = SiloProfileLimits.None;
+		var names = await Names(silo);
+		List<string> said = [];
+		await using var inbox = Inbox(names, said);
+		var before = _limitsRead;
+		await Task.WhenAll(Enumerable.Range(0, 8).Select(i => inbox.SaySuggestedAsync($"Sam {i}", [i % 2 == 0 ? Fine : Over])));
+		Assert.Equal(silo ? (0, before + 1) : (1, before), (_asked, _limitsRead));
+		Assert.Equal(8, said.Count);
+		Assert.Equal(silo ? 0 : 4, said.Count(s => s.EndsWith("suggests a title.", StringComparison.Ordinal)));
+	}
+
+	[Fact]
+	public async Task A_notice_waits_3_seconds_for_a_slow_silo_then_goes_by_the_last_known_no_limit()
+	{
+		_limits = SiloProfileLimits.None;
+		var names = await Names(silo: true);
+		_limitsAnswer = _ => new TaskCompletionSource<SiloProfileLimits?>().Task;
+		List<string> said = [];
+		await using var inbox = Inbox(names, said);
+		var notice = inbox.SaySuggestedAsync("Sam", [Over]);
+		await Task.Delay(500);
+		Assert.Empty(said);
+		await notice.WaitAsync(TimeSpan.FromSeconds(10));
+		Assert.Equal(["Sam suggests Over the limit."], said);
+	}
+
 	[Fact]
 	public async Task Nobody_signed_in_is_shown_no_name()
 	{

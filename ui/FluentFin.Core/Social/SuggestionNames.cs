@@ -72,17 +72,15 @@ public sealed class SuggestionNames
 	/// <summary>No age limit, and no need to ask: a Jellyfin user's policy says so.</summary>
 	public bool IsOpen => _user() is { } user && !_index.HasProfileLimits && !IsLayer(user) && !Limits(user);
 
-	/// <summary>No age limit as last known. Asks nothing.</summary>
-	public bool WasOpen => IsOpen || _user() is { } user && (_index.HasProfileLimits ? _index.LimitsLastRead is { Any: false } : IsLayer(user) && _layer is { None: true } last && last.Who == Who);
-
 	// Jellyfin's parental control; a user whose policy isn't known counts as limited
 	private static bool Limits(UserDto user) => user.Policy is not { } policy || policy.MaxParentalRating is not null
 		|| policy.BlockUnratedItems is { Count: > 0 } || policy.BlockedTags is { Count: > 0 } || policy.AllowedTags is { Count: > 0 };
 
 	private bool IsLayer(UserDto user) => user.Policy?.AuthenticationProviderId == SiloProvider || ServerKind.IsSilo(_client.BaseUrl);
 
-	/// <summary>Never throws.</summary>
-	public async Task<NameCheck> CheckAsync(IReadOnlyCollection<PackTitle> titles, CancellationToken cancellationToken = default)
+	/// <summary>Never throws. A profile last known to have no limit still has none when the limits don't answer in time.</summary>
+	/// <param name="longest">How long the answer may take; null: 15 s.</param>
+	public async Task<NameCheck> CheckAsync(IReadOnlyCollection<PackTitle> titles, CancellationToken cancellationToken = default, TimeSpan? longest = null)
 	{
 		if (IsOpen)
 		{
@@ -91,10 +89,11 @@ public sealed class SuggestionNames
 
 		var who = Who;
 		using var bound = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-		bound.CancelAfter(Longest);
+		bound.CancelAfter(longest ?? Longest);
+		var limitsWait = longest * 0.8 ?? _index.LimitsWait; // before the bound, for the last known answer to count
 		try
 		{
-			var check = _user() is { } user ? await LookAsync(user, titles, bound.Token).WaitAsync(bound.Token).ConfigureAwait(false) : new(false);
+			var check = _user() is { } user ? await LookAsync(user, titles, limitsWait, bound.Token).WaitAsync(bound.Token).ConfigureAwait(false) : new(false);
 			return who == Who && _user() is not null ? check : new(false);
 		}
 		catch (Exception)
@@ -103,12 +102,12 @@ public sealed class SuggestionNames
 		}
 	}
 
-	private async Task<NameCheck> LookAsync(UserDto user, IReadOnlyCollection<PackTitle> titles, CancellationToken cancellationToken)
+	private async Task<NameCheck> LookAsync(UserDto user, IReadOnlyCollection<PackTitle> titles, TimeSpan limitsWait, CancellationToken cancellationToken)
 	{
 		var native = _index.HasProfileLimits;
 		if (native)
 		{
-			if (await _index.LimitsForNamesAsync(cancellationToken).ConfigureAwait(false) is not { } now)
+			if (await _index.LimitsForNamesAsync(limitsWait, cancellationToken).ConfigureAwait(false) is not { } now)
 			{
 				return new(false);
 			}
@@ -125,7 +124,7 @@ public sealed class SuggestionNames
 		}
 		else if (IsLayer(user))
 		{
-			return new(await LayerHasNoneAsync(user, cancellationToken).ConfigureAwait(false));
+			return new(await LayerHasNoneAsync(user, limitsWait, cancellationToken).ConfigureAwait(false));
 		}
 
 		if (await _index.SavedAsync().ConfigureAwait(false) is not { } snapshot)
@@ -150,15 +149,15 @@ public sealed class SuggestionNames
 		return new(false, found.Where(x => shown.Contains(x.Value.Id)).ToDictionary(x => x.Key, x => x.Value.Name));
 	}
 
-	private async Task<bool> LayerHasNoneAsync(UserDto user, CancellationToken cancellationToken)
+	private async Task<bool> LayerHasNoneAsync(UserDto user, TimeSpan limitsWait, CancellationToken cancellationToken)
 	{
 		var who = Who;
 		SiloProfileLimits? limits;
 		try
 		{
-			limits = await LayerLimits(HomeCache.FileKey(_client.BaseUrl, _client.UserId), user.Name, cancellationToken).ConfigureAwait(false);
+			limits = await LayerLimits(HomeCache.FileKey(_client.BaseUrl, _client.UserId), user.Name, cancellationToken).WaitAsync(limitsWait, cancellationToken).ConfigureAwait(false);
 		}
-		catch (Exception ex) when (ex is SiloException or HttpRequestException)
+		catch (Exception ex) when (ex is SiloException or HttpRequestException or TimeoutException)
 		{
 			limits = null;
 		}

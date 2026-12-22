@@ -110,9 +110,9 @@ public sealed partial class LibraryIndex
 
 	/// <summary>
 	/// The profile's limits now (one read), and whether the index was read under limits as strict, so that all it holds is the profile's to see.
-	/// A profile last known to have none still has none when they can't be read, or not within <see cref="LimitsWait"/>; else null.
+	/// A profile last known to have none still has none when they can't be read, or not within <paramref name="wait"/>; else null.
 	/// </summary>
-	internal async Task<(SiloProfileLimits Limits, bool IndexKeepsThem)?> LimitsForNamesAsync(CancellationToken cancellationToken)
+	internal async Task<(SiloProfileLimits Limits, bool IndexKeepsThem)?> LimitsForNamesAsync(TimeSpan wait, CancellationToken cancellationToken)
 	{
 		var key = CurrentKey;
 		var before = await ReadUnder(key).ConfigureAwait(false);
@@ -122,7 +122,7 @@ public sealed partial class LibraryIndex
 		SiloProfileLimits? now;
 		try
 		{
-			now = await (hadNone ? reading.WaitAsync(LimitsWait, cancellationToken) : reading.WaitAsync(cancellationToken)).ConfigureAwait(false);
+			now = await (hadNone ? reading.WaitAsync(wait, cancellationToken) : reading.WaitAsync(cancellationToken)).ConfigureAwait(false);
 		}
 		catch (TimeoutException)
 		{
