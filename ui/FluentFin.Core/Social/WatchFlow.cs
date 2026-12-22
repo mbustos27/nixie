@@ -36,7 +36,16 @@ public sealed class WatchFlow : IDisposable
 	/// What the relay sees of a relayed party, from the code: the room's name is a hash of the invite's secret (<c>RelayRoom</c>), the request is signed with
 	/// the inbox key (<c>RelaySocket</c>), and every frame is AES-256-GCM under keys only the two PCs have (<c>RelayCipher</c>).
 	/// </summary>
-	public const string RelayFacts = "If your two PCs can't connect directly, the party goes through Nixie's relay, the small server the friend inbox uses. It sees that two keys share a room, when, how much is sent and your IP address. The position, pause state, speed, title id and both names are encrypted between the two PCs: the relay can't read or change them.";
+	public const string RelaySees = "It sees that two keys share a room, when, how much is sent and your IP address. The position, pause state, speed, title id and both names are encrypted between the two PCs: the relay can't read or change them.";
+
+	/// <summary>With Settings' Direct link on: the relay is the way when the direct one fails, or the friend has Direct link off.</summary>
+	public const string RelayFacts = "If your two PCs can't connect directly, or your friend has Direct link off, the party goes through Nixie's relay, the small server the friend inbox uses. " + RelaySees;
+
+	/// <summary>With Direct link off (as installed): every party started here goes through the relay, and the paragraph says so.</summary>
+	public const string RelayFactsDirectOff = "Direct link is off in Settings, so the party goes through Nixie's relay, the small server the friend inbox uses. " + RelaySees;
+
+	/// <summary>The paragraph for this PC's setting, now.</summary>
+	public string RelayFactsNow => _session.Punch is { Enabled: true } ? RelayFacts : RelayFactsDirectOff;
 
 	/// <summary>A friend's row's button, as Narrator says it.</summary>
 	public static string WatchWithName(string name) => $"Watch together with {name}";

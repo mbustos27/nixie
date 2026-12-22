@@ -81,7 +81,7 @@ public sealed partial class WatchTogetherViewModel
 	/// <summary>Why nobody is listed: nobody was added on both sides; or the inbox can't run here (it is another Nixie window's, or its key's file is damaged), which is not "nobody to invite".</summary>
 	public string NoFriendsText => _inbox?.Problem is { Length: > 0 } problem ? problem : WatchFlow.NoFriendsText;
 
-	public string RelayFacts => WatchFlow.RelayFacts;
+	public string RelayFacts => _flow?.RelayFactsNow ?? WatchFlow.RelayFactsDirectOff;
 
 	public string AdvancedDetailText => AdvancedDetail;
 
@@ -134,6 +134,7 @@ public sealed partial class WatchTogetherViewModel
 		OnPropertyChanged(nameof(ShowNoFriends));
 		OnPropertyChanged(nameof(NoFriendsText));
 		OnPropertyChanged(nameof(ShowRelayFacts));
+		OnPropertyChanged(nameof(RelayFacts));
 		OnPropertyChanged(nameof(CanInvite));
 		OnPropertyChanged(nameof(HasPending));
 		OnPropertyChanged(nameof(PendingText));

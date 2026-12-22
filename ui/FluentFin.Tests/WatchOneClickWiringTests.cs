@@ -31,6 +31,13 @@ public sealed class WatchOneClickWiringTests
 		Assert.Matches(@"ItemUserData\.Say\(error\);\s+join\.IsEnabled = notNow\.IsEnabled = true;", card);
 	}
 
+	/// <summary>The review's Minor 7: the relay's paragraph is the one for this PC's Direct link setting.</summary>
+	[Fact]
+	public void TheRelayParagraph_FollowsTheSetting()
+	{
+		Assert.Contains("Text=\"{x:Bind ViewModel.RelayFacts, Mode=OneWay}\"", Dialog);
+	}
+
 	/// <summary>The review's M3: closing Nixie takes an invite back (and leaves a party) while the inbox can still carry the word.</summary>
 	[Fact]
 	public void ClosingNixie_TakesTheInviteBack_BeforeTheInboxIsClosed()

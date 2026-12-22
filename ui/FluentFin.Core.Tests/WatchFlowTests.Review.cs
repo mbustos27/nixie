@@ -414,4 +414,19 @@ public sealed partial class WatchFlowTests
 		Assert.InRange(watch.ElapsedMilliseconds, 0, 150);
 		await Until(() => _room.Live == 1); // and the socket is closed all the same, a moment later
 	}
+
+	// ---- Minor 7: the relay's paragraph says what is true for this PC's setting
+
+	[Fact]
+	public async Task The_relay_paragraph_does_not_say_if_when_direct_link_is_off()
+	{
+		var (sam, bob) = await Friends(Make("Sam"), Make("Bob", NatMode.PortRestricted));
+		using var off = new WatchTogetherViewModel(sam.Session, sam.Social, sam.Inbox, sam.Flow);
+		using var on = new WatchTogetherViewModel(bob.Session, bob.Social, bob.Inbox, bob.Flow);
+		Assert.StartsWith("Direct link is off in Settings, so the party goes through Nixie's relay,", off.RelayFacts);
+		Assert.DoesNotContain("If your", off.RelayFacts);
+		Assert.StartsWith("If your two PCs can't connect directly, or your friend has Direct link off, the party goes through Nixie's relay,", on.RelayFacts);
+		Assert.EndsWith(WatchFlow.RelaySees, off.RelayFacts);
+		Assert.EndsWith(WatchFlow.RelaySees, on.RelayFacts);
+	}
 }

@@ -148,7 +148,7 @@
             x:Name="RelayFactsText"
             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
             Style="{ThemeResource CaptionTextBlockStyle}"
-            Text="{x:Bind ViewModel.RelayFacts}"
+            Text="{x:Bind ViewModel.RelayFacts, Mode=OneWay}"
             TextWrapping="WrapWholeWords"
             Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.ShowRelayFacts), Mode=OneWay}" />
 
