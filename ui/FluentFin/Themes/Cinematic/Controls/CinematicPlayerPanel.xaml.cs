@@ -122,11 +122,24 @@ public sealed partial class CinematicPlayerPanel : UserControl
 			_controls.ClosePanelsRequested += OnClosePanelsRequested;
 		}
 
+		if (XamlRoot is { } root)
+		{
+			_root = root;
+			_fitHeight = root.Size.Height;
+			root.Changed += OnRootChanged;
+		}
+
 		ShowEnds();
 	}
 
 	private void Detach()
 	{
+		if (_root is { } root)
+		{
+			root.Changed -= OnRootChanged;
+			_root = null;
+		}
+
 		_player?.UseThemeTracksPanel(null);
 		_player = null;
 		if (_controls is not null)
@@ -280,6 +293,7 @@ public sealed partial class CinematicPlayerPanel : UserControl
 
 		Panel.Visibility = Visibility.Visible;
 		ShowTabs();
+		_tracksFresh = part == Part.Tracks;
 		await Fill(part);
 	}
 
@@ -479,6 +493,11 @@ public sealed partial class CinematicPlayerPanel : UserControl
 
 	private void FillTracks()
 	{
+		// a pick fills the lists again: they stay where they were scrolled (a fresh opening shows the tracks in use)
+		var fresh = _tracksFresh;
+		_tracksFresh = false;
+		var audioAt = AudioScroller.VerticalOffset;
+		var subtitlesAt = SubtitleScroller.VerticalOffset;
 		AudioList.Children.Clear();
 		SubtitleList.Children.Clear();
 		SizeList.Children.Clear();
@@ -509,6 +528,7 @@ public sealed partial class CinematicPlayerPanel : UserControl
 		}
 
 		SubtitleTools.Visibility = controls.HasSubtitleChoice ? Visibility.Visible : Visibility.Collapsed;
+		FitTrackLists(controls, fresh ? null : audioAt, fresh ? null : subtitlesAt);
 		ShowSubtitleToolsButtons(controls); // 1.21
 		foreach (var (label, percent) in Sizes)
 		{
@@ -534,6 +554,84 @@ public sealed partial class CinematicPlayerPanel : UserControl
 		AutomationProperties.SetName(DelayText, SubtitleDelays.Name(controls.SubtitleTimingText));
 		TimingResetButton.IsEnabled = controls.HasSubtitleTiming; // 1.22
 	}
+
+	/// <summary>The next filling of the tracks part is its opening: each list shows the track in use.</summary>
+	private bool _tracksFresh;
+
+	/// <summary>A row of the panel's lists and the gap under it.</summary>
+	private const double TrackRow = 42;
+
+	/// <summary>
+	/// The two lists' heights, from the window's room under them (the shared menu's rule, TrackListLayout), laid out at once so
+	/// nothing moves after the panel shows; then each list where it was, or on the track in use when the part has just opened.
+	/// </summary>
+	private void FitTrackLists(MpvControlsViewModel controls, double? audioAt, double? subtitlesAt)
+	{
+		if (XamlRoot is not { } root || !IsLoaded)
+		{
+			return;
+		}
+
+		AudioScroller.MaxHeight = SubtitleScroller.MaxHeight = TrackListLayout.Most;
+		UpdateLayout();
+		Fit(AudioScroller, root, controls.AudioChoices.Count);
+		Fit(SubtitleScroller, root, controls.SubtitleChoices.Count);
+		UpdateLayout();
+		Place(AudioScroller, audioAt, controls.AudioChoices.ToList().FindIndex(c => c.IsSelected));
+		Place(SubtitleScroller, subtitlesAt, controls.SubtitleChoices.ToList().FindIndex(c => c.IsSelected));
+		ShowScrollMarks();
+
+		static void Fit(ScrollViewer list, XamlRoot root, int rows)
+		{
+			var top = list.TransformToVisual(null).TransformPoint(new Windows.Foundation.Point(0, 0)).Y;
+			list.MaxHeight = TrackListLayout.Cap(TrackListLayout.RoomUnder(root.Size.Height, top), rows, TrackRow);
+		}
+
+		static void Place(ScrollViewer list, double? at, int chosen)
+		{
+			if (at is { } offset)
+			{
+				_ = list.ChangeView(null, Math.Min(offset, list.ScrollableHeight), null, disableAnimation: true);
+			}
+			else
+			{
+				MpvPlayerControls.ShowChosen(list, chosen, TrackRow);
+			}
+		}
+	}
+
+	private void ShowScrollMarks()
+	{
+		MpvPlayerControls.ShowScrollMark(AudioScrollMark, AudioScroller);
+		MpvPlayerControls.ShowScrollMark(SubtitleScrollMark, SubtitleScroller);
+	}
+
+	private void TrackList_ViewChanged(object? sender, ScrollViewerViewChangedEventArgs e) => ShowScrollMarks();
+
+	private void TrackList_SizeChanged(object sender, SizeChangedEventArgs e) => ShowScrollMarks();
+
+	/// <summary>The keyboard or the gamepad landed on a choice: its list scrolls so the whole row shows.</summary>
+	private void TrackList_GotFocus(object sender, RoutedEventArgs e)
+	{
+		MpvPlayerControls.Reveal(ReferenceEquals(sender, AudioList) ? AudioScroller : SubtitleScroller, e.OriginalSource);
+		ShowScrollMarks();
+	}
+
+	/// <summary>The wheel over the panel is the panel's: a list at its end does not hand it on to the player's volume.</summary>
+	private void Panel_PointerWheelChanged(object sender, PointerRoutedEventArgs e) => e.Handled = true;
+
+	/// <summary>The window changed size with the tracks part open: its lists take the new room.</summary>
+	private void OnRootChanged(XamlRoot sender, XamlRootChangedEventArgs e)
+	{
+		if (_open == Part.Tracks && _controls is { } controls && Math.Abs(sender.Size.Height - _fitHeight) > 0.5)
+		{
+			_fitHeight = sender.Size.Height;
+			FitTrackLists(controls, AudioScroller.VerticalOffset, SubtitleScroller.VerticalOffset);
+		}
+	}
+
+	private double _fitHeight;
+	private XamlRoot? _root;
 
 	/// <summary>One choice of a list: its words, a check when it is the one in use, the accent fill behind it then.</summary>
 	private static Button Option(string label, bool selected, string name, Action pick)

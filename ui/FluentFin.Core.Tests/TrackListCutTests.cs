@@ -189,6 +189,72 @@ public sealed class TrackListCutTests
 		Assert.Contains("_subtitleRow = TrackListLayout.RowOf(SubtitleTracksScroller.ExtentHeight, _subtitleChoices.Count);", s_code, StringComparison.Ordinal);
 	}
 
+	// -- Cinematic's panel: its Audio and Subtitles lists were not scrolled at all ---------------------------------------------
+
+	private static readonly string s_cinematicPath = Path.Combine(Root(), "ui", "FluentFin", "Themes", "Cinematic", "Controls", "CinematicPlayerPanel.xaml");
+
+	private static readonly XDocument s_cinematic = XDocument.Load(s_cinematicPath);
+
+	private static readonly string s_cinematicCode = File.ReadAllText(s_cinematicPath + ".cs");
+
+	private static XElement InCinematic(string name) => s_cinematic.Descendants().Single(e => (string?)e.Attribute(Xaml + "Name") == name);
+
+	[Theory]
+	[InlineData("Audio")]
+	[InlineData("Subtitle")]
+	public void Cinematics_track_lists_scroll_with_the_mark_and_bring_the_keyboards_row_into_view(string kind)
+	{
+		var list = InCinematic(kind + "List");
+		var view = InCinematic(kind + "Scroller");
+		Assert.Same(view, list.Parent);
+		Assert.Equal("ScrollViewer", view.Name.LocalName);
+		Assert.Null(view.Attribute("MaxHeight")); // the window's room, set as the part fills
+		Assert.Equal("TrackList_ViewChanged", (string?)view.Attribute("ViewChanged"));
+		Assert.Equal("TrackList_GotFocus", (string?)list.Attribute("GotFocus"));
+		Assert.Equal("0,0,8,0", (string?)list.Attribute("Margin")); // the keyboard's frame whole beside the mark
+
+		var mark = InCinematic(kind + "ScrollMark");
+		Assert.Same(view, mark.ElementsBeforeSelf().Single());
+		Assert.Equal("Collapsed", (string?)mark.Attribute("Visibility"));
+		Assert.Equal("False", (string?)mark.Attribute("IsHitTestVisible"));
+		Assert.Equal("Raw", (string?)mark.Attribute("AutomationProperties.AccessibilityView"));
+
+		Assert.Contains($"MpvPlayerControls.ShowScrollMark({kind}ScrollMark, {kind}Scroller);", s_cinematicCode, StringComparison.Ordinal);
+		Assert.Contains($"Fit({kind}Scroller, root, controls.{kind}Choices.Count);", s_cinematicCode, StringComparison.Ordinal);
+		Assert.Contains($"Place({kind}Scroller, ", s_cinematicCode, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void Cinematics_lists_take_the_room_under_them_and_keep_their_place_when_a_pick_fills_them_again()
+	{
+		Assert.Equal(400 - 250 - 29, TrackListLayout.RoomUnder(400, 250));
+		Assert.Equal(105, TrackListLayout.Cap(TrackListLayout.RoomUnder(400, 250), 7, 42)); // the smallest window: two and a half rows, the rest by scrolling
+		Assert.Equal(420, TrackListLayout.Cap(TrackListLayout.RoomUnder(1392, 250), 7, 42)); // a normal window: all seven
+		Assert.Contains("TrackListLayout.Cap(TrackListLayout.RoomUnder(root.Size.Height, top), rows, TrackRow)", s_cinematicCode, StringComparison.Ordinal);
+		Assert.Contains("FitTrackLists(controls, fresh ? null : audioAt, fresh ? null : subtitlesAt);", s_cinematicCode, StringComparison.Ordinal);
+		Assert.Contains("_tracksFresh = part == Part.Tracks;", s_cinematicCode, StringComparison.Ordinal);
+		Assert.Contains("root.Changed += OnRootChanged;", s_cinematicCode, StringComparison.Ordinal);
+		Assert.Contains("root.Changed -= OnRootChanged;", s_cinematicCode, StringComparison.Ordinal);
+	}
+
+	/// <summary>
+	/// The part scrolls sideways in a window narrower than its columns, a keyboard's arrows move between its choices (only Tab and
+	/// a gamepad did), and the wheel over the panel never reaches the player's volume.
+	/// </summary>
+	[Fact]
+	public void Cinematics_tracks_part_is_reachable_in_a_narrow_window_by_arrows_and_by_the_wheel()
+	{
+		var part = InCinematic("TracksPart");
+		Assert.Equal("ScrollViewer", part.Name.LocalName);
+		Assert.Equal("Auto", (string?)part.Attribute("HorizontalScrollBarVisibility"));
+		Assert.Equal("Disabled", (string?)part.Attribute("VerticalScrollMode"));
+		var columns = InCinematic("TracksColumns");
+		Assert.Same(part, columns.Parent);
+		Assert.Equal("Enabled", (string?)columns.Attribute("XYFocusKeyboardNavigation"));
+		Assert.Equal("Panel_PointerWheelChanged", (string?)InCinematic("Panel").Attribute("PointerWheelChanged"));
+		Assert.Contains("Panel_PointerWheelChanged(object sender, PointerRoutedEventArgs e) => e.Handled = true;", s_cinematicCode, StringComparison.Ordinal);
+	}
+
 	// -- the menus use the rule ---------------------------------------------------------------------------------------------
 
 	[Theory]
