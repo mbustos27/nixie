@@ -282,6 +282,9 @@ public static class ShortcutCatalog
 			new("B", "Next audio track", ShortcutScope.Player, C(MpvControlsViewModel.Keys.B)),
 			new("Z, X", "Subtitles 0.1 s earlier or later", ShortcutScope.Player, C(MpvControlsViewModel.Keys.Z), C(MpvControlsViewModel.Keys.X)),
 			new("I", "Playback stats: show or hide (Esc hides them too)", ShortcutScope.Player, C(MpvControlsViewModel.Keys.I)), // 1.6 player
+			new("P", "Mini player: the window becomes a small always-on-top player (P, Esc or its Back to full button return it)", ShortcutScope.Player, C(MpvControlsViewModel.Keys.P)),
+			new("T, Ctrl+Plus, Ctrl+Minus", "Mini player size, while it is on: T the next size, Ctrl+Plus and Ctrl+Minus a step bigger or smaller (Ctrl and the wheel too)", ShortcutScope.Player,
+				C(MpvControlsViewModel.Keys.T), C(MpvControlsViewModel.Keys.OemPlus, Control: true), C(MpvControlsViewModel.Keys.OemMinus, Control: true)),
 			new("F, F11, Alt+Enter", "Full screen", ShortcutScope.Player, C(MpvControlsViewModel.Keys.F), C(MpvControlsViewModel.Keys.F11), C(MpvControlsViewModel.Keys.Enter, Alt: true)),
 			// 1.12.3: on the Skip pill or its X, Esc hides the pill
 			new("Esc", "Leave full screen, or cancel a start still loading (never stops the video); on the Skip button or its X, hide it; during the next episode's countdown, stop it", ShortcutScope.Player, C(MpvControlsViewModel.Keys.Escape)),

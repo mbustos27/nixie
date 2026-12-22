@@ -1423,6 +1423,8 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <Button
                 x:Name="MiniPlayPauseButton"
@@ -1445,9 +1447,32 @@
                 SmallChange="5"
                 StepFrequency="1"
                 ValueChanged="OnMiniSeekChanged" />
+            <!--  Nixie 1.21: the time beside the seek slider from 440 epx wide up (it never wraps or runs into the buttons: it is trimmed)  -->
+            <TextBlock
+                x:Name="MiniTime"
+                Grid.Column="2"
+                MaxWidth="112"
+                MaxLines="1"
+                VerticalAlignment="Center"
+                Foreground="{ThemeResource PlayerGlassForeground}"
+                Style="{StaticResource CaptionTextBlockStyle}"
+                TextTrimming="CharacterEllipsis"
+                Visibility="Collapsed" />
+            <!--  Nixie 1.21: the size: the next of Small, Medium, Large and the last size dragged to (T); the bar's four buttons always fit (240 epx is the least)  -->
+            <Button
+                x:Name="MiniSizeButton"
+                Grid.Column="3"
+                AllowFocusOnInteraction="False"
+                AutomationProperties.AcceleratorKey="T"
+                AutomationProperties.Name="Mini player size"
+                Click="OnMiniSizeClick"
+                Style="{StaticResource PlayerButton}"
+                ToolTipService.ToolTip="Mini player size (T)">
+                <FontIcon FontSize="18" Glyph="&#xE71E;" />
+            </Button>
             <Button
                 x:Name="MiniRestoreButton"
-                Grid.Column="2"
+                Grid.Column="4"
                 AllowFocusOnInteraction="False"
                 AutomationProperties.AcceleratorKey="P"
                 AutomationProperties.Name="Back to full"
@@ -1458,7 +1483,7 @@
             </Button>
             <Button
                 x:Name="MiniCloseButton"
-                Grid.Column="3"
+                Grid.Column="5"
                 AllowFocusOnInteraction="False"
                 AutomationProperties.Name="Close and go back"
                 Click="OnMiniCloseClick"

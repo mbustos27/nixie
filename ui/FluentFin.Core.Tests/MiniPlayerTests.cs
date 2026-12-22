@@ -14,13 +14,13 @@ public sealed class MiniPlayerTests
 	[InlineData(1.5, 720)] // 150% DPI: 480 epx
 	[InlineData(2.0, 960)]
 	public void TheStartWidth_Is480Epx_AtTheDisplaysScale(double scale, int expected) =>
-		Assert.Equal(expected, MiniPlayerGeometry.StartWidth(Work2K, scale));
+		Assert.Equal(expected, MiniPlayerGeometry.EffectiveWidth(MiniPlayerGeometry.DefaultWidth, Work2K, scale));
 
 	[Fact]
 	public void ATinyWorkArea_NeverGoesUnderTheLeast_NorOverHalfALargeOne()
 	{
 		var tiny = new PixelRect(0, 0, 500, 300);
-		Assert.Equal(320, MiniPlayerGeometry.StartWidth(tiny, 1.0));
+		Assert.Equal(250, MiniPlayerGeometry.EffectiveWidth(MiniPlayerGeometry.DefaultWidth, tiny, 1.0)); // half the area's height at 16:9 is the limit
 		Assert.Equal(1237, MiniPlayerGeometry.MaxWidth(Work2K, 1.0)); // half the height (696) at 16:9 is the tighter limit on a wide monitor
 		Assert.True(MiniPlayerGeometry.MaxWidth(Work1080, 1.0) <= Work1080.Width / 2);
 	}
@@ -101,7 +101,8 @@ public sealed class MiniPlayerTests
 	public void ADragPastTheLimits_StopsAtTheLeastAndTheMost()
 	{
 		var small = MiniPlayerGeometry.LockAspect(new PixelRect(0, 0, 100, 100), SizingEdge.BottomRight, 16, 39, Work2K, 1.0);
-		Assert.Equal(320, small.Width - 16);
+		Assert.Equal(MiniPlayerGeometry.MinWidthPx(1.0), small.Width - 16);
+		Assert.Equal(240, small.Width - 16);
 		var big = MiniPlayerGeometry.LockAspect(new PixelRect(0, 0, 4000, 2000), SizingEdge.BottomRight, 16, 39, Work2K, 1.0);
 		Assert.Equal(MiniPlayerGeometry.MaxWidth(Work2K, 1.0), big.Width - 16);
 	}
@@ -267,5 +268,50 @@ public sealed class MiniPlayerControlsTests
 		await vm.SeekTo(TimeSpan.FromMinutes(5).Ticks);
 
 		Assert.Equal(TimeSpan.FromMinutes(5).Ticks, vm.PositionTicks); // the lit chapter row and the mini slider follow this
+	}
+
+	// -- 1.21: the Playback stats and the panels, which the mini player hides ------------------------------------------------------
+
+	[Fact]
+	public void StatsOpenInFull_AreClosed_OnTheWayIntoTheMiniPlayer()
+	{
+		var vm = Vm([], offered: true);
+		vm.SetStatsOpen(true);
+
+		vm.IsMini = true;
+
+		Assert.False(vm.IsStatsOpen);
+	}
+
+	[Fact]
+	public void TheStatsKey_InTheMiniPlayer_OpensNothing_AndInFullItStillDoes()
+	{
+		var vm = Vm([], offered: true);
+		vm.IsMini = true;
+
+		Assert.True(vm.HandleKey(MpvControlsViewModel.Keys.I));
+		Assert.False(vm.IsStatsOpen);
+
+		vm.IsMini = false;
+		vm.HandleKey(MpvControlsViewModel.Keys.I);
+		Assert.True(vm.IsStatsOpen);
+		Assert.True(vm.ClosePanels());
+		Assert.False(vm.IsStatsOpen);
+	}
+
+	[Fact]
+	public void Esc_InTheMiniPlayer_ClosesNoPanelItHides_AndInFullItDoes()
+	{
+		var vm = Vm([], offered: true);
+		var asked = 0;
+		vm.ClosePanelsRequested += (_, e) => { asked++; e.Handled = true; }; // a theme's panel left open in full (Cinematic's tabs)
+		vm.IsMini = true;
+
+		Assert.False(vm.ClosePanels()); // the press is the mini player's way out
+		Assert.Equal(0, asked);
+
+		vm.IsMini = false;
+		Assert.True(vm.ClosePanels());
+		Assert.Equal(1, asked);
 	}
 }

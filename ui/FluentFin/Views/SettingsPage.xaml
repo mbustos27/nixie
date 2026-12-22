@@ -561,6 +561,19 @@
                         HeaderIcon="{ui:FontIcon Glyph=&#xE893;}">
                         <ToggleSwitch AutomationProperties.Name="Show Skip intro and Skip credits" IsOn="{x:Bind ViewModel.ShowSkipPrompt, Mode=TwoWay}" />
                     </ctk:SettingsCard>
+                    <!--  Nixie 1.21: how big the mini player opens (kept on this PC)  -->
+                    <ctk:SettingsCard
+                        x:Name="MiniSizeCard"
+                        Description="{x:Bind MiniSize.Description}"
+                        Header="{x:Bind MiniSize.Header}"
+                        HeaderIcon="{ui:FontIcon Glyph=&#xE8A7;}">
+                        <ComboBox
+                            MinWidth="160"
+                            AutomationProperties.Name="{x:Bind MiniSize.Header}"
+                            DisplayMemberPath="Label"
+                            ItemsSource="{x:Bind MiniSize.Choices}"
+                            SelectedItem="{x:Bind MiniSize.Selected, Mode=TwoWay}" />
+                    </ctk:SettingsCard>
                     <!--  Nixie 1.15: the frames and Still watching switches  -->
                     <ctk:SettingsCard
                         x:Name="FramePreviewsCard"

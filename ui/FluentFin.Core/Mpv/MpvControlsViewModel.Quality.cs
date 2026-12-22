@@ -140,6 +140,11 @@ public sealed partial class MpvControlsViewModel
 	public void SetStatsOpen(bool open)
 	{
 		NotifyActivity();
+		if (open && IsMini)
+		{
+			return; // 1.21: the mini player has no room for the panel: open there, it polled mpv unseen and took the first Esc
+		}
+
 		IsStatsOpen = open;
 	}
 

@@ -59,7 +59,10 @@ public sealed class PlayerKeyRouterTests
 		R("N", MpvControlsViewModel.Keys.N, MpvControlsAction.Next, shift: true),
 		R("P", MpvControlsViewModel.Keys.P, MpvControlsAction.Previous, shift: true),
 		R("Mini player", MpvControlsViewModel.Keys.P, MpvControlsAction.ToggleMiniPlayer),
-		R("Media next", MpvControlsViewModel.Keys.MediaNext, MpvControlsAction.Next),
+		R("T", MpvControlsViewModel.Keys.T, MpvControlsAction.CycleMiniSize),
+		R("Plus", MpvControlsViewModel.Keys.OemPlus, MpvControlsAction.MiniSizeUp, control: true),
+		R("Minus", MpvControlsViewModel.Keys.OemMinus, MpvControlsAction.MiniSizeDown, control: true),
+		R("Media next",MpvControlsViewModel.Keys.MediaNext, MpvControlsAction.Next),
 		R("Media previous", MpvControlsViewModel.Keys.MediaPrevious, MpvControlsAction.Previous),
 		R("Media play/pause", MpvControlsViewModel.Keys.MediaPlayPause, MpvControlsAction.TogglePause),
 		// [ ] Backspace: speed

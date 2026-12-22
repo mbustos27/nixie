@@ -221,6 +221,9 @@ public partial class VideoPlayerViewModel
 	/// <summary>Nixie 1.18: set by the page: the mini player on or off (the window's presenter).</summary>
 	public Action<bool>? SetMini { get; set; }
 
+	/// <summary>Nixie 1.21: set by the page: the mini player's size changes (0: the next size; otherwise steps bigger or smaller).</summary>
+	public Action<int>? SetMiniSize { get; set; }
+
 	/// <summary>Nixie 1.18: set by the page: the window is the mini player now (the next episode's controls start in it).</summary>
 	public Func<bool>? IsMiniNow { get; set; }
 
@@ -1194,6 +1197,7 @@ public partial class VideoPlayerViewModel
 			_ = OnFullScreenChanged(fullScreen);
 		},
 		SetMini = mini => SetMini?.Invoke(mini),
+		SetMiniSize = steps => SetMiniSize?.Invoke(steps), // Nixie 1.21
 		GoBack = () =>
 		{
 			if (!(GoBack?.Invoke() ?? navigationService.GoBack()))

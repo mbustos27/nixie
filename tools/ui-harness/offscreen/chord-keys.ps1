@@ -111,7 +111,7 @@ function CK-Target {
 # a chord such as 'Ctrl+F', 'Shift+/', 'Alt+Home', 'R', 'F5', 'Esc'
 function CK-Vk([string]$Name) {
     $named = @{ Esc = 0x1B; Tab = 0x09; Enter = 0x0D; Space = 0x20; Left = 0x25; Up = 0x26; Right = 0x27; Down = 0x28; Home = 0x24
-        F1 = 0x70; F5 = 0x74; '/' = 0xBF; ',' = 0xBC }
+        F1 = 0x70; F5 = 0x74; '/' = 0xBF; ',' = 0xBC; '=' = 0xBB; '-' = 0xBD }
     if ($named.ContainsKey($Name)) { $named[$Name] } else { [int][char]$Name.ToUpperInvariant() }
 }
 function CK-Key([string]$Chord, [switch]$Repeat, [switch]$NoUp) {

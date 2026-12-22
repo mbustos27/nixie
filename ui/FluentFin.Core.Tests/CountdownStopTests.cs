@@ -146,9 +146,28 @@ public sealed class CountdownStopTests
 		var padStop = onB[onB.IndexOf("case PlayerEscape.PadAction.StopCountdown:", StringComparison.Ordinal)..onB.IndexOf("case PlayerEscape.PadAction.LeaveFullScreen:", StringComparison.Ordinal)];
 		Assert.Contains("await MpvControlsView.StopCountdownFromKey(\"B\");", padStop);
 
-		Assert.Contains("private bool CountingDown() => ViewModel.UsesFluentFinControls && ViewModel.MpvControls is { IsCountingDown: true };", page);
+		Assert.Contains("private bool CountingDown() => ViewModel.UsesFluentFinControls && ViewModel.MpvControls is { IsCountdownShown: true };", page);
 		var controls = File.ReadAllText(Path.Combine(RepoRoot, "FluentFin", "Controls", "MpvPlayerControls.xaml.cs"));
 		Assert.Contains("await controls.CancelNextCountdown();", controls[controls.IndexOf("public async Task StopCountdownFromKey", StringComparison.Ordinal)..]);
+	}
+
+	// ---- the mini player (1.21): it hides the prompt, so the keys are not the countdown's there -------------------------------
+
+	[Fact]
+	public void In_the_mini_player_Esc_and_B_leave_it_and_the_countdown_runs_on()
+	{
+		CountingDown();
+		_vm.IsMini = true;
+
+		Assert.True(_vm.IsCountingDown);
+		Assert.False(_vm.IsCountdownShown);
+		Assert.Equal(PlayerEscape.Action.LeaveFullScreen, PlayerEscape.For(fullScreen: true, starting: false, _vm.IsCountdownShown));
+		Assert.Equal(PlayerEscape.PadAction.LeaveFullScreen, PlayerEscape.ForPad(fullScreen: true, onControls: false, controlsShown: true, _vm.IsCountdownShown));
+
+		// back in full the prompt shows, still counting: the next press is the countdown's again
+		_vm.IsMini = false;
+		Assert.True(_vm.IsCountdownShown);
+		Assert.Equal(PlayerEscape.Action.StopCountdown, PlayerEscape.For(fullScreen: false, starting: false, _vm.IsCountdownShown));
 	}
 
 	// ---- one name ---------------------------------------------------------------------------------------------------------------
