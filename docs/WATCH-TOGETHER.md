@@ -136,7 +136,8 @@ For two people who have added each other with the friend inbox on. Nothing is co
    wasn't found on the server you use. You can still join." The title is not named to a profile that may not see it.
 
 Everything the screen had before 1.23 (an address and a port, a direct invite, pasted codes, Send through the inbox) is under **Connect another way**,
-closed, and works as it did.
+closed, and works as it did. During a party started with a friend's name the section is not shown (that party has no code for a person to handle);
+it is back after Leave.
 
 ## How the two PCs connect
 

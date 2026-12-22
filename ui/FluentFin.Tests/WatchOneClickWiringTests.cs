@@ -44,6 +44,8 @@ public sealed class WatchOneClickWiringTests
 		Assert.True(open > 0 && close > open, "the expander");
 		var (first, advanced, after) = (xaml[..open], xaml[open..close], xaml[close..]);
 		Assert.Matches(@"Header=""Connect another way""\s+IsExpanded=""\{x:Bind ViewModel\.AdvancedOpen, Mode=TwoWay\}""", advanced);
+		// and it is not offered during a party started with a friend's name: no code of that party is anybody's to handle
+		Assert.Matches(@"IsExpanded=""[^""]+""\s+Visibility=""\{x:Bind c:Converters\.BooleanToVisibility\(ViewModel\.ShowAdvanced\), Mode=OneWay\}"">", advanced);
 
 		// one-click: before the expander, each with its Narrator name
 		foreach (var (name, says) in new[] { ("InviteButton", "ViewModel.InviteName"), ("JoinInviteButton", "ViewModel.JoinInviteName"), ("NotNowButton", "ViewModel.NotNowName") })

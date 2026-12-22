@@ -2,6 +2,8 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using FluentFin.Core.Contracts.Services;
+using FluentFin.Core.Settings;
 using FluentFin.Core.Social;
 using FluentFin.Core.Social.Inbox;
 using FluentFin.Core.Social.Punch;
@@ -598,6 +600,38 @@ public sealed class WatchFlowTests : IDisposable
 
 			return dto;
 		}
+	}
+
+	/// <summary>The app's relay: the friend inbox's switch is its switch, and a setting with no screen (WatchRelay) can keep the room off with the inbox on.</summary>
+	[Fact]
+	public async Task The_relay_is_on_only_while_the_friend_inbox_is_and_its_own_setting_allows()
+	{
+		var folder = Path.Combine(_dir, "Switch");
+		var settings = new FriendInboxAppTests.Memory();
+		var social = new SocialStore(Path.Combine(folder, "social.json"), b => b, b => b);
+		social.Identity("Sam").Dispose();
+		await using var inbox = new FriendInbox(settings, social, new FileInboxStore(Path.Combine(folder, FileInboxStore.FileName), Flip, Flip), FriendInbox.ClaimFile(folder))
+		{
+			NewHttp = () => new HttpClient(_relay, false),
+			NewSocket = (_, me) => _relay.SocketFor(me.Me),
+		};
+		var relay = WatchRelay.FromInbox(inbox, settings);
+		using var session = new WatchTogetherSession(null, timer: false) { Relay = relay };
+		using var flow = new WatchFlow(session, social, inbox);
+		Assert.False(relay.CanUse); // the inbox is off: no room, and nothing was asked of anybody
+		Assert.Equal((RelayText.NeedsInboxToInvite, 0), (session.HostRoom("Sam"), _relay.Calls));
+		Assert.Equal(WatchFlow.InboxOffText, await flow.InviteAsync(InboxIdentity.Create("Bob").Me));
+
+		await inbox.SetEnabledAsync(true);
+		Assert.True(relay.CanUse);
+		settings.SaveSetting(SettingKeys.WatchRelay, false);
+		Assert.False(relay.CanUse);
+		Assert.Equal(RelayText.NeedsInboxToInvite, session.HostRoom("Sam"));
+		settings.SaveSetting(SettingKeys.WatchRelay, true);
+		Assert.True(relay.CanUse);
+
+		await inbox.SetEnabledAsync(false);
+		Assert.False(relay.CanUse);
 	}
 
 	// ---- the player and the window
