@@ -198,6 +198,31 @@ public sealed class FriendPresenceTests : IDisposable
 		await Until(() => _w.Relay.SlotsFrom(sams) == 1 && bob.Status.Of(sams).Presence.State == PresenceState.Online);
 	}
 
+	/// <summary>
+	/// The inbox switched off with no line: what the relay holds can't be taken back then. Off means not one request, so it is not tried again
+	/// while the inbox is off; it is finished when the inbox is on again, also with friend status off by then.
+	/// </summary>
+	[Fact]
+	public async Task The_inbox_switched_off_with_no_line_asks_nothing_while_it_is_off_and_takes_the_rest_back_when_it_is_on_again()
+	{
+		var (sam, bob) = await Sharing(ShareLevel.Online);
+		var sams = sam.Me;
+		_w.Relay.Hook = r => new InboxAddress("x", Base64Url.TryDecode(r.Headers.GetValues("X-Key").Single())!).BoxHash == sams.BoxHash
+			? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) : null; // Sam's PC has no line
+		await sam.Inbox.SetEnabledAsync(false);
+		Assert.True(_w.Relay.Lets(sams, bob.Me)); // it could not be taken back
+
+		_w.Relay.Hook = null; // the line is back, and the inbox is off
+		var (calls, seen) = (_w.Relay.CallsBy(sams), _w.Relay.Seen.Count);
+		await sam.Status.SetEnabledAsync(false);
+		await Task.Delay(500);
+		Assert.Equal((calls, true), (_w.Relay.CallsBy(sams), _w.Relay.Lets(sams, bob.Me)));
+
+		await sam.Inbox.SetEnabledAsync(true);
+		await Until(() => !_w.Relay.Lets(sam.Me, bob.Me)); // what was left is taken back, though friend status is off now
+		Assert.DoesNotContain(_w.Relay.Seen.Skip(seen), s => s.Who == sams.BoxHash && s.What is "PUT slot" or "PUT grant" or "GET slot"); // and nothing else of status
+	}
+
 	[Fact]
 	public async Task The_status_switch_off_takes_everything_back_and_asks_nothing_while_the_inbox_goes_on()
 	{

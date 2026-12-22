@@ -330,7 +330,8 @@ public sealed class FriendSync
 			// what is no longer shared is taken back before anyone's key is shut out: a friend who was removed is told "offline" first, as one
 			// set to Nothing is, and only then loses their way into this box
 			var run = new Run();
-			if (await WriteAsync(contacts, run, ct) && await GrantAsync(contacts, run, ct))
+			// with nobody to read from (friend status off and the rest being taken back, or no friends) the box isn't asked: nobody is let in
+			if (await WriteAsync(contacts, run, ct) && await GrantAsync(contacts, run, ct) && contacts.Count > 0)
 			{
 				await ReadAsync(contacts, run, ct);
 			}
