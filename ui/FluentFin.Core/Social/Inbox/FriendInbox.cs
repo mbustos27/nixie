@@ -41,7 +41,7 @@ public sealed class FriendInbox : IAsyncDisposable
 	private Running? _running;
 	private Timer? _claimAgain;
 	private InboxArrival? _invite;
-	private InboxArrival? _answer;
+	private volatile IReadOnlyList<InboxArrival> _answers = []; // each friend's newest, by who answered first; replaced under _lock
 
 	/// <param name="claim">Takes this data folder's one inbox; null while another window has it (<see cref="ClaimFile"/>).</param>
 	public FriendInbox(ILocalSettingsService settings, SocialStore social, IInboxStore store, Func<IDisposable?> claim, ILogger? log = null)
@@ -62,7 +62,7 @@ public sealed class FriendInbox : IAsyncDisposable
 
 	internal Func<DateTimeOffset> Now { get; init; } = () => DateTimeOffset.UtcNow;
 
-	/// <summary>1.21.1: how often a window without the inbox looks whether the one that has it is gone.</summary>
+	/// <summary>1.21.1: how often a window without the inbox looks whether the window, or the program, that has it is done.</summary>
 	internal TimeSpan ClaimAgainEvery { get; init; } = TimeSpan.FromSeconds(15);
 
 	/// <summary>The inbox of this app, for the menus; null in a test host.</summary>
@@ -155,6 +155,7 @@ public sealed class FriendInbox : IAsyncDisposable
 	private async Task ApplyAsync(bool again = false)
 	{
 		await _turn.WaitAsync().ConfigureAwait(false);
+		var before = Problem;
 		try
 		{
 			if (_closed || !Enabled)
@@ -185,13 +186,13 @@ public sealed class FriendInbox : IAsyncDisposable
 		finally
 		{
 			_claimAgain?.Dispose();
-			_claimAgain = _running is null && Problem == OtherWindowText ? new Timer(_ => _ = ApplyAsync(true), null, ClaimAgainEvery, Timeout.InfiniteTimeSpan) : null;
+			_claimAgain = _running is null && Problem is OtherWindowText or FriendRequests.BusyText ? new Timer(_ => _ = ApplyAsync(true), null, ClaimAgainEvery, Timeout.InfiniteTimeSpan) : null;
 			_turn.Release();
 		}
 
-		if (!again || Problem != OtherWindowText)
+		if (!again || Problem.Length == 0 || Problem != before)
 		{
-			Changed?.Invoke(); // nothing is new while the other window still has it
+			Changed?.Invoke(); // nothing is new while the other window, or program, still has it
 		}
 	}
 
@@ -271,7 +272,8 @@ public sealed class FriendInbox : IAsyncDisposable
 		running.Book.Changed -= OnBookChanged;
 		running.Book.Keep(running.Poller);
 		_running = null;
-		_invite = _answer = null;
+		_invite = null;
+		DropAnswers();
 		running.Http.Dispose();
 		running.Claim.Dispose();
 	}
@@ -302,7 +304,11 @@ public sealed class FriendInbox : IAsyncDisposable
 			}
 			else
 			{
-				_answer = arrival;
+				lock (_lock)
+				{
+					var from = arrival.From.Id;
+					_answers = _answers.Any(a => a.From.Id == from) ? [.. _answers.Select(a => a.From.Id == from ? arrival : a)] : [.. _answers, arrival];
+				}
 			}
 
 			running.Book.Keep(running.Poller);
@@ -413,13 +419,22 @@ public sealed class FriendInbox : IAsyncDisposable
 	/// <summary>A friend's watch invite that still works, for the Watch together screen. It is only filled in there: joining asks as for any invite.</summary>
 	public InboxArrival? WaitingInvite => _invite is { WatchCode: { } code } invite && IsFriend(invite.From) && WatchInvite.TryParse(code)?.IsExpired(Now()) == false ? invite : null;
 
-	/// <summary>A friend's answer to this PC's direct invite.</summary>
-	public InboxArrival? WaitingAnswer => _answer is { } answer && IsFriend(answer.From) ? answer : null;
+	/// <summary>A friend's answer to this PC's direct invite. Another friend's waits behind it: which one is right shows only when it is tried (<see cref="WatchDone"/>, then the next).</summary>
+	public InboxArrival? WaitingAnswer => _answers.FirstOrDefault(a => IsFriend(a.From));
+
+	/// <summary>The answers so far were for an earlier invite.</summary>
+	public void DropAnswers()
+	{
+		lock (_lock)
+		{
+			_answers = [];
+		}
+	}
 
 	/// <summary>1.21.1: still added here. What somebody sent before they were removed counts as a stranger's.</summary>
 	public bool IsFriend(InboxAddress who) => Book?.Friends().Any(f => f.Id == who.Id) == true;
 
-	/// <summary>1.21.1: the key's file can't be read (<see cref="MakeNewKeyAsync"/> is the way on).</summary>
+	/// <summary>1.21.1: the key's file is damaged, not only in use (<see cref="MakeNewKeyAsync"/> is the way on).</summary>
 	public bool NeedsNewKey => Problem == FriendRequests.UnreadableText;
 
 	/// <summary>1.21.1: starts over with a new key and nobody added, after a file that can't be read. That file is kept beside the new one.</summary>
@@ -436,7 +451,7 @@ public sealed class FriendInbox : IAsyncDisposable
 
 			using (claim)
 			{
-				if (!await Task.Run(() => !_store.Load().Unreadable || _store.SetAside()).ConfigureAwait(false))
+				if (!await Task.Run(() => _store.Load() is not { Unreadable: true } || _store.SetAside()).ConfigureAwait(false)) // read afresh: in use, or whole again, it stays
 				{
 					Said?.Invoke(FriendRequests.NotSavedText, true);
 					return;
@@ -459,9 +474,9 @@ public sealed class FriendInbox : IAsyncDisposable
 			_invite = null;
 		}
 
-		if (code is not null && _answer?.WatchCode == code)
+		lock (_lock)
 		{
-			_answer = null;
+			_answers = [.. _answers.Where(a => a.WatchCode != code)];
 		}
 	}
 

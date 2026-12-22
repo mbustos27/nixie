@@ -160,8 +160,10 @@ public sealed class PortOpeningPartyTests
 		public Task<bool> CloseAsync(int port, int outside, CancellationToken cancel) => Task.FromResult(true);
 	}
 
-	[Fact]
-	public async Task ARouterThatGivesAnotherPort_IsNamedInTheInvite_AndSaid()
+	[Theory]
+	[InlineData("203.0.113.9", true)]
+	[InlineData("127.0.0.1", false)] // this PC's own, as a LAN, VPN or Tailscale one is: nothing listens on the router's port there
+	public async Task ARouterThatGivesAnotherPort_IsNamedInTheInvite_UnlessTheAddressIsThisPcs(string address, bool named)
 	{
 		var file = Path.Combine(Path.GetTempPath(), $"portmap-{Guid.NewGuid():N}.json");
 		var social = Path.Combine(Path.GetTempPath(), $"wt-{Guid.NewGuid():N}.json");
@@ -171,16 +173,21 @@ public sealed class PortOpeningPartyTests
 			using var session = new WatchTogetherSession(timer: false);
 			var store = new SocialStore(social, b => b, b => b);
 			using var vm = new WatchTogetherViewModel(session, store);
-			session.Host("127.0.0.1", 0, "Sam", System.Net.IPAddress.Loopback);
+			session.Host(address, 0, "Sam", System.Net.IPAddress.Loopback);
+			vm.Address = named ? "127.0.0.1" : "203.0.113.9"; // changed in the box since: the invite's own counts
 			var before = WatchInvite.TryParse(vm.InviteCode)!;
 			await vm.OpenRouterPortAsync(before.Port);
 			var now = WatchInvite.TryParse(vm.InviteCode)!;
-			Assert.Equal(50123, now.Port);
+			Assert.Equal(named ? 50123 : before.Port, now.Port);
 			Assert.Equal(before.Secret, now.Secret); // the invite already sent still works at home
-			Assert.Equal(store.Identity("Sam").Me.Id, now.Signer()!.Id);
-			Assert.Equal($"The router opened port 50123 instead of {before.Port}. The invite now names it: copy it again if you already sent it.", vm.Notice);
+			Assert.StartsWith($"The router opened port 50123 instead of {before.Port}. The invite {(named ? "now names it" : "stays as it is")}", vm.Notice);
+			if (named)
+			{
+				Assert.Equal(store.Identity("Sam").Me.Id, now.Signer()!.Id);
+			}
+
 			using var guest = new WatchTogetherSession(timer: false);
-			Assert.Null(await guest.JoinAsync((now with { Port = before.Port }).ToCode(), "Alex"));
+			Assert.Null(await guest.JoinAsync((now with { Port = before.Port }).ToCode(), "Alex", hostOverride: "127.0.0.1"));
 		}
 		finally
 		{

@@ -82,7 +82,7 @@ Windows notifications while Nixie is closed, accounts, read receipts, anything o
 
 ## Adding a friend (built 2026-12-21, cloud tests only)
 `FriendRequests` holds who is added; `IInboxStore` keeps the key and that list (`FileInboxStore`: `inbox.json`, the key encrypted with DPAPI; a file that can't be read is never written over).
-- **A damaged file (1.21.1):** each write reaches the disk before it takes the old file's place, and the file before it stays as `inbox.json.bak`. A damaged `inbox.json` is set aside (`inbox.json.unreadable-<time>`) and the copy is used. With no good copy the inbox stays off, and Settings offers **Make a new key**: a new link, and friends must add you again. A file that is only in use or not allowed is left alone.
+- **A damaged file (1.21.1):** each write reaches the disk before it takes the old file's place, and the file before it stays as `inbox.json.bak`. A damaged `inbox.json` is set aside (`inbox.json.unreadable-<time>`) and the copy is used. With no good copy the inbox stays off, and Settings offers **Make a new key**: a new link, and friends must add you again. A file that is only in use or not allowed is left alone and read again every 15 seconds: no new key is offered for it.
 1. Bob opens Sam's link: `Ask` gives "Add Sam?". His yes puts Sam at Waiting, and a `FriendHello` (sealed like a pack, kind 3) goes to Sam's box.
 2. Sam's Nixie lists Bob in `Asking`: "Add Bob?". Sam's yes makes it Mutual there and sends a hello back, which makes it Mutual at Bob's. An answer never asks for another.
 3. Suggestions go to Mutual friends only (`CanSuggestTo`): anyone else's Nixie would drop them unread.

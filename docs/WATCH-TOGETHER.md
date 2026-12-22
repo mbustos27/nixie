@@ -27,7 +27,7 @@ What a peer can and can't do, and what is not promised:
 - **The router port** (Mono.Nat, off by default): one conversation with the router at a time; a close made for an earlier party never takes down the
   next party's mapping; a close the router refuses is tried once more, and the note file stays until it works (the next start retries); the mapping
   is asked for again every hour (a lease is two hours); the router at this PC's default gateway is preferred to any other device that answers.
-  A router that opens another port than the one asked for (NAT-PMP allows it) is taken at its word (1.21.1): the invite names that port, and the screen
+  A router that opens another port than the one asked for (NAT-PMP allows it) is taken at its word (1.21.1): the invite names that port, unless its address is this PC's own (LAN, VPN: nothing goes through the router there), and the screen
   says to copy the invite again if it was already sent.
 - **SyncPlay with mpv's own controls:** a SyncPlay group's commands run through Nixie's player controls. With "Player controls: mpv" chosen they are
   not applied (the page still reports Ready and pings).

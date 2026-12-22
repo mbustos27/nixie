@@ -194,14 +194,14 @@ public sealed partial class WatchTogetherSession : IDisposable
 		return InviteCode;
 	}
 
-	/// <summary>1.21.1: the router opened another port than the invite names: the invite names that one from now on. The one given out before still works on the same network.</summary>
+	/// <summary>1.21.1: the router opened another port than the invite names: the invite names that one from now on. False when the invite's address is this PC's own.</summary>
 	public bool NamePort(int outside, SocialIdentity signer)
 	{
 		lock (_lock)
 		{
-			if (_invite is not { } invite || _host is not DirectLinkHost { GuestName: null })
+			if (_invite is not { } invite || _host is not DirectLinkHost { GuestName: null } || BindFor(invite.Host) is not null)
 			{
-				return false;
+				return false; // the last: a friend on this network or VPN comes straight here, past the router, where only the first port listens
 			}
 
 			_invite = (invite with { Port = outside }).Signed(signer);
