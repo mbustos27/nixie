@@ -536,7 +536,7 @@ public partial class CollectionsViewModel(IJellyfinClient jellyfinClient, Global
 	public async Task Returned(object parameter, bool stale)
 	{
 		var returnedAt = _time.GetTimestamp(); // 1.8.1
-		Pictures.Again(); // 1.21.1: the posters the last visit left blank
+		var left = Pictures.Left;
 		_ui = SynchronizationContext.Current;
 		index.Changed -= OnIndexChanged;
 		index.Changed += OnIndexChanged;
@@ -620,6 +620,8 @@ public partial class CollectionsViewModel(IJellyfinClient jellyfinClient, Global
 			what = "a newer index shown";
 			OnIndexChanged(this, current);
 		}
+
+		Pictures.Again(left); // 1.21.1: the posters still blank, once the rows made again have read theirs
 
 		// 1.8.1 (rule 10): what Back's check behind did, and how long it took (durations and words only)
 		_log.LogInformation("Collections: Back's check behind in {Ms} ms: {What}{Stale}", (long)_time.GetElapsedTime(returnedAt).TotalMilliseconds, what,

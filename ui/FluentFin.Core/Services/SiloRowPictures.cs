@@ -53,10 +53,26 @@ internal sealed class SiloRowPictures(Func<IJellyfinClient?> client, Func<IEnume
 		Start();
 	}
 
+	/// <summary>How often the page was left: a refresh that ends after the page was left again starts nothing (<see cref="Again(int)"/>).</summary>
+	public int Left { get; private set; }
+
+	/// <summary>
+	/// <see cref="Again()"/> once Back's refresh is done (it reads some of the same titles itself: asked beside it, they were read twice),
+	/// unless the page was left since <see cref="Left"/> was <paramref name="left"/>.
+	/// </summary>
+	public void Again(int left)
+	{
+		if (left == Left)
+		{
+			Again();
+		}
+	}
+
 	/// <summary>The page is left: nothing more is asked.</summary>
 	public void Leave()
 	{
 		_left = true;
+		Left++;
 		_running?.Cancel();
 		_running = null;
 	}

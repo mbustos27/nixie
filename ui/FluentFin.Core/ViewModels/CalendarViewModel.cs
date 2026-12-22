@@ -90,11 +90,13 @@ public sealed partial class CalendarViewModel(IJellyfinClient jellyfinClient, Gl
 	/// <summary>Back or Forward: the lines as they were; read again behind them when something may have changed, and shown only if it did.</summary>
 	public async Task Returned(object parameter, bool stale)
 	{
-		Pictures.Again(); // the ones the last visit left blank
+		var left = Pictures.Left;
 		if (stale)
 		{
 			await State.RefreshBehindAsync(Load);
 		}
+
+		Pictures.Again(left); // the ones the last visit left blank
 	}
 
 	public Task OnNavigatedFrom()
