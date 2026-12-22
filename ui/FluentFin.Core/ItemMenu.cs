@@ -170,7 +170,7 @@ public static class ItemMenu
 		}
 
 		// 1.19 (social): a film or show with an id every server shares can be suggested to a friend
-		if (friends && type is (BaseItemDto_Type.Movie or BaseItemDto_Type.Series) && Social.FriendSuggest.TitleOf(dto) is not null)
+		if (friends && type is (BaseItemDto_Type.Movie or BaseItemDto_Type.Series) && (Social.FriendSuggest.TitleOf(dto) is not null || Services.SharedIds.Unread(dto))) // 1.21: a card without its ids has them read when chosen
 		{
 			yours.Add(new(ItemMenuCommand.SuggestToFriend, Social.FriendSuggest.MenuText, Social.FriendSuggest.DetailNow));
 		}

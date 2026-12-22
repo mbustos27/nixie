@@ -91,7 +91,7 @@ public sealed partial class SettingsPage : Page
 
 	// Nixie 1.19 (social, extras)
 	/// <summary>1.19: Settings &gt; Look up lists online, the three extras (TVmaze, AniList, MDBList), each off until turned on.</summary>
-	public Core.Outside.ExtrasSettingsViewModel Extras { get; } = new(App.GetService<Core.Contracts.Services.ILocalSettingsService>());
+	public Core.Outside.ExtrasSettingsViewModel Extras { get; } = new(App.GetService<Core.Contracts.Services.ILocalSettingsService>(), App.GetService<Core.Outside.ExtraSources>());
 	// end 1.19
 
 	// Nixie 1.20 (hole punching)

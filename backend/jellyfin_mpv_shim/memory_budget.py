@@ -4,7 +4,7 @@
 user lets Nixie use, in MB (or null), and optionally the forward cache ceiling.
 mpv's demuxer cache is the one large, adjustable part of a play. Measured on 4K
 HEVC 10-bit at 55 Mbps: mpv.exe is about 265 MB plus its cache, one for one, and
-its own default holds 150 MiB ahead *and* 150 MiB behind.
+its own default holds 150 MiB ahead and 50 MiB behind.
 
 Rules:
 
@@ -13,7 +13,8 @@ Rules:
 * The back cache is a tenth of the forward cache, at least 15 MB and at least
   ``BACK_SECONDS`` of the item's own bitrate (so a 10 s skip-back stays in the
   cache), but never over half the ceiling. It only serves rewinding inside the
-  buffer; measured, 150/15 saves 137 MB against mpv's 150/150.
+  buffer; measured, 150/15 used 137 MB less than a run set to 150/150
+  (mpv's own default is 150/50).
 * The forward cache aims at ``MIN_AHEAD_SECONDS`` of the item's own bitrate at
   least (from its media source), so a 4K remux on a jittery link keeps its
   cushion, and is never under ``FLOOR`` (``UNKNOWN_BITRATE_FLOOR`` when the
@@ -28,8 +29,6 @@ import threading
 MiB = 1024 * 1024
 #: The forward cache ceiling when the UI does not say (mpv's own default is 150 MiB too).
 DEFAULT_CACHE_MB = 150
-#: mpv's own default for both ``demuxer-max-bytes`` and ``demuxer-max-back-bytes``.
-MPV_DEFAULT = 150 * MiB
 #: The smallest forward cache this writes, and the smallest back cache.
 FLOOR = 32 * MiB
 BACK_FLOOR = 15 * MiB

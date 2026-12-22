@@ -474,24 +474,24 @@
                     <!--  Nixie 1.19 (social, extras): three more sites, each off until turned on; one plain line each says which site, from this PC  -->
                     <ctk:SettingsCard
                         x:Name="TvMazeCard"
-                        Description="{x:Bind Extras.TvMazeLine}"
+                        Description="{x:Bind Extras.TvMazeLine, Mode=OneWay}"
                         Header="Airing this week (TVmaze)"
                         HeaderIcon="{ui:FontIcon Glyph=&#xE787;}">
-                        <ToggleSwitch AutomationProperties.Name="Airing this week from TVmaze" IsOn="{x:Bind Extras.TvMaze, Mode=TwoWay}" />
+                        <ToggleSwitch AutomationProperties.Name="Airing this week from TVmaze" AutomationProperties.HelpText="{x:Bind Extras.TvMazeProblem, Mode=OneWay}" IsOn="{x:Bind Extras.TvMaze, Mode=TwoWay}" />
                     </ctk:SettingsCard>
                     <ctk:SettingsCard
                         x:Name="AniListCard"
-                        Description="{x:Bind Extras.AniListLine}"
+                        Description="{x:Bind Extras.AniListLine, Mode=OneWay}"
                         Header="Trending anime (AniList)"
                         HeaderIcon="{ui:FontIcon Glyph=&#xE787;}">
-                        <ToggleSwitch AutomationProperties.Name="Trending anime from AniList" IsOn="{x:Bind Extras.AniList, Mode=TwoWay}" />
+                        <ToggleSwitch AutomationProperties.Name="Trending anime from AniList" AutomationProperties.HelpText="{x:Bind Extras.AniListProblem, Mode=OneWay}" IsOn="{x:Bind Extras.AniList, Mode=TwoWay}" />
                     </ctk:SettingsCard>
                     <ctk:SettingsExpander
                         x:Name="MdbListExpander"
-                        Description="{x:Bind Extras.MdbListLine}"
+                        Description="{x:Bind Extras.MdbListLine, Mode=OneWay}"
                         Header="Your MDBList list"
                         HeaderIcon="{ui:FontIcon Glyph=&#xE787;}">
-                        <ToggleSwitch AutomationProperties.Name="Your list from MDBList" IsOn="{x:Bind Extras.MdbList, Mode=TwoWay}" />
+                        <ToggleSwitch AutomationProperties.Name="Your list from MDBList" AutomationProperties.HelpText="{x:Bind Extras.MdbListProblem, Mode=OneWay}" IsOn="{x:Bind Extras.MdbList, Mode=TwoWay}" />
                         <ctk:SettingsExpander.Items>
                             <ctk:SettingsCard Header="Your list">
                                 <TextBox

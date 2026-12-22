@@ -36,6 +36,9 @@ public static class ExtraText
 	};
 
 	public const string MdbListNeedsKey = "Add your MDBList key and list in Settings.";
+
+	/// <summary>1.21: the same on the card itself, where the key and the list are.</summary>
+	public const string MdbListNeedsKeyHere = "Add your list and your key here first.";
 }
 
 /// <summary>The sites' answers, read into <see cref="ExtraTitle"/>s. Pure functions over the text; never throw on a bad answer.</summary>
@@ -312,6 +315,10 @@ public sealed class ExtraSources(Func<HttpClient> http, Func<ExtraSource, bool> 
 			Problem.TryRemove(s, out _);
 			return list;
 		}
+		catch (Exception) when (!isOn(s) || (s == ExtraSource.MdbList && asked != _mdbAsked))
+		{
+			return null; // 1.21: turned off (or another list chosen) meanwhile: its refusal isn't kept either, so turning it on again asks again
+		}
 		catch (ExtraRefused ex)
 		{
 			_failedAt[s] = now;
@@ -365,6 +372,7 @@ public sealed class ExtraSources(Func<HttpClient> http, Func<ExtraSource, bool> 
 			throw new ExtraRefused(response.StatusCode switch
 			{
 				HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden when s == ExtraSource.MdbList => "MDBList refused the key. Check the key in Settings.",
+				HttpStatusCode.NotFound when s == ExtraSource.MdbList => "MDBList has no list with that name. Check the list in Settings.",
 				HttpStatusCode.TooManyRequests => $"{Name(s)} says to wait. Nixie tries again later.",
 				_ => $"{Name(s)} didn't give a list ({(int)response.StatusCode}). Nixie keeps what it had and tries again later.",
 			});

@@ -20,6 +20,12 @@ engines with no screens yet and a site.
     the mini player, and the countdown shows in the full window.
   - **Fixed:** a window snapped to a side of the screen came back at its size from before the snap.
   - **Fixed:** I in the mini player opened Playback stats out of sight. They stay closed there.
+- **Small fixes (for 1.21; 2026-12-21).**
+  - **Suggest to a friend** is in the menu of Jellyfin's library, search and Continue watching cards too.
+  - **A list site that refuses says so:** turning on TVmaze, AniList or MDBList asks it at once, and what went wrong shows on its card.
+  - **Memory:** when Windows runs short, Nixie tidies up less and less often instead of every 30 seconds, and a lower memory
+    limit counts at once instead of after up to 10 minutes.
+  - **Small windows:** the Journal's sync line is no longer cut at its left.
 - **Check your connection's speed in Settings (for 1.21; 2026-12-21, 6:44 PM PT).** Settings > Playback > Check speed measures the
   connection to the server for up to 12 seconds and suggests a quality. Nothing changes until you press Use at home or Use
   away. On Silo it reads pictures or seek-bar previews again, because Nixie knows of no speed test there, so a fast connection can read low.

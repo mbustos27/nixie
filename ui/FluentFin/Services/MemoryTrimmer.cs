@@ -18,7 +18,7 @@ namespace FluentFin.Services;
 /// </list>
 /// <para>Nixie 1.17 (memory limiter): and the soft budget (<see cref="MemoryBudget"/>, Settings' "Memory limit"). Each tick also reads
 /// the private working set; over the budget (or Windows' own low-memory signal) it trims whatever the idle rules above say, except
-/// while a player page is open. A trim that leaves the process still over the budget doubles the wait for the next one (up to
+/// while a player page is open. A trim that leaves the process still over the budget, or Windows still low on memory, doubles the wait for the next one (up to
 /// <see cref="BudgetMaxSeconds"/>), so what cannot be collected (libmpv, the shell) is not collected every half minute.</para>
 /// Costs nothing between runs: one timer tick every <see cref="TickSeconds"/> s that reads a few numbers.
 /// </summary>
@@ -41,8 +41,7 @@ internal static class MemoryTrimmer
 	private static DateTime s_last = DateTime.MinValue;
 	private static DateTime s_firstAllowed;
 	private static Func<int?> s_budgetMb = () => null;
-	private static int s_budgetSpacing = SpacingSeconds;
-	private static DateTime s_budgetLast = DateTime.MinValue;
+	private static readonly BudgetPace s_pace = new(SpacingSeconds, BudgetMaxSeconds);
 
 	public static void Start(DispatcherQueue queue, PlayerChrome chrome, ILogger? log, Func<int?>? budgetMb = null)
 	{
@@ -96,28 +95,26 @@ internal static class MemoryTrimmer
 	private static void TrimForBudget(PlayerChrome chrome, ILogger? log, DateTime now)
 	{
 		var budget = s_budgetMb();
-		var low = ProcessMemory.SystemLow();
-		if (budget is null || now - s_budgetLast < TimeSpan.FromSeconds(s_budgetSpacing))
+		if (!s_pace.Due(now, budget)) // 1.21: a changed limit is due at once
 		{
 			return;
 		}
 
+		var low = ProcessMemory.SystemLow();
 		var used = ProcessMemory.PrivateWorkingSetBytes();
 		var action = MemoryBudget.Decide(used, budget, chrome.IsPlayerOpen, low);
 		if (action == TrimAction.None)
 		{
-			s_budgetSpacing = SpacingSeconds;
+			s_pace.Fine();
 			return;
 		}
 
-		s_budgetLast = now;
 		s_last = now;
 		var result = MemoryTrim.Run(workingSet: action == TrimAction.CollectAndEmpty);
 		var after = ProcessMemory.PrivateWorkingSetBytes();
-		var stillOver = budget is { } mb && after > ((long)mb << 20);
-		s_budgetSpacing = MemoryBudget.NextSpacing(s_budgetSpacing, stillOver, SpacingSeconds, BudgetMaxSeconds);
+		s_pace.Trimmed(now, MemoryBudget.Unsettled(after, budget, ProcessMemory.SystemLow())); // 1.21: Windows still short counts too
 		log?.LogInformation("[memory] trimmed (budget {Budget} MB, system low {Low}): private {Before} -> {After} MB; {Result}; next in {Next} s",
-			budget, low, used >> 20, after >> 20, result, s_budgetSpacing);
+			budget, low, used >> 20, after >> 20, result, s_pace.Spacing);
 	}
 
 	private static void TrimIf(PlayerChrome chrome, ILogger? log, string why, bool workingSet)

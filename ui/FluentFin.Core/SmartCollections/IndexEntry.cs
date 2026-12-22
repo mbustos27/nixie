@@ -216,10 +216,7 @@ public sealed record IndexEntry
 			}
 		}
 
-		if (ids.Count > 0)
-		{
-			dto.ProviderIds = new BaseItemDto_ProviderIds { AdditionalData = ids };
-		}
+		dto.ProviderIds = new BaseItemDto_ProviderIds { AdditionalData = ids }; // 1.21: empty: read, and it has none (null: not asked for, SharedIds)
 
 		if (PrimaryTag is not null)
 		{
