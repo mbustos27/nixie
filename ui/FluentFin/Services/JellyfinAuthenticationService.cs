@@ -329,10 +329,20 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 
 	public async Task<QuickConnectResult?> GetQuickConnectCode(SavedServer server)
 	{
-		var client = GetClient(server.GetServerUrl());
+		// 1.22 (S3, S4; the self-review): no sign-in is begun at an address that may be another device here before the
+		// person's yes (the server's row asks): not a Quick Connect code, not a typed password, not a kept session's end
+		if (server.SignInChoice().AskFirst)
+		{
+			return null;
+		}
+
+		var at = (Url: server.GetServerUrl(), Network: SavedServerExtensions.NetworkNow());
+		var client = GetClient(at.Url);
 		try
 		{
-			return await client.QuickConnect.Initiate.PostAsync();
+			var code = await client.QuickConnect.Initiate.PostAsync();
+			_quickConnectAt = code?.Secret is { Length: > 0 } secret ? (secret, at.Url, at.Network) : null;
+			return code;
 		}
 		catch
 		{
@@ -340,8 +350,23 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 		}
 	}
 
+	// 1.22 (the review's Minor 1): where the Quick Connect code under way was asked for. Its secret is sent every few seconds
+	// while the sign-in page waits; a laptop that changes network meanwhile must not go on sending it (to another address, or
+	// to whatever has the same address on the new network)
+	private (string Secret, string Url, Core.NetworkFacts Network)? _quickConnectAt;
+
+	/// <summary>Whether this code's secret may still be sent: the same address and the same network as when it was asked for.</summary>
+	private bool QuickConnectStays(SavedServer server, QuickConnectResult result) =>
+		_quickConnectAt is not { } at || at.Secret != result.Secret
+		|| (at.Url == server.GetServerUrl() && Core.ServerAddressChoice.Same(at.Network, SavedServerExtensions.NetworkNow()));
+
 	public async Task<QuickConnectResult?> CheckQuickConnectStatus(SavedServer server, QuickConnectResult result)
 	{
+		if (!QuickConnectStays(server, result) || server.SignInChoice().AskFirst)
+		{
+			throw new QuickConnectGoneException(); // the code is over for the page: nothing more is sent
+		}
+
 		var client = GetClient(server.GetServerUrl());
 		try
 		{
@@ -366,6 +391,11 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 
 	public async Task<bool> Authenticate(SavedServer server, QuickConnectResult result, bool remember)
 	{
+		if (server.SignInChoice().AskFirst || !QuickConnectStays(server, result))
+		{
+			return false; // 1.22: as GetQuickConnectCode; and never on another network than the code's
+		}
+
 		var url = server.GetServerUrl();
 		var client = GetClient(url);
 		try
@@ -490,6 +520,13 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 
 	public async Task<string?> Authenticate(SavedServer server, string username, string password, bool remember)
 	{
+		// 1.22: a typed password too. The sign-in page can open without the server's row (Switch user, Sign in again, a
+		// refused saved sign-in), and the person can't see there that the address may be another device on this network
+		if (server.SignInChoice() is { AskFirst: true } asks)
+		{
+			return Core.ServerAddressChoice.NotSentYet(NameOf(server), asks.Url);
+		}
+
 		var (error, _) = await Authenticate(server.GetServerUrl(), username, password, CancellationToken.None);
 
 		if (error is null)

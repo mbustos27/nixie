@@ -119,6 +119,10 @@ public static class ServerAddressChoice
 	public static string NotByItself(string serverName, string url) =>
 		$"{AppIdentity.Name} didn't sign in to {serverName} by itself. Its saved address ({url}) is a home-network address without encryption, and this isn't the network it was saved on. Select {serverName} in the list to sign in here.";
 
+	/// <summary>A typed password that was not sent, on the sign-in page: why, and what the person can do.</summary>
+	public static string NotSentYet(string serverName, string url) =>
+		$"The password wasn't sent. {serverName}'s saved address ({url}) is a home-network address without encryption, and this isn't the network it was saved on. Go back to the server list and select {serverName} to sign in here.";
+
 	/// <summary>
 	/// A refusal (401) from an address that may be another device: the saved sign-in is kept (a device at a borrowed address
 	/// must not be able to make Nixie forget it).

@@ -455,6 +455,30 @@ public sealed class SessionsTests : IDisposable
 		}
 	}
 
+	/// <summary>
+	/// 1.22 (the self-review): the sign-in page opens without the server's row too (Switch user, Sign in again, a refused saved
+	/// sign-in). A typed password and Quick Connect begin nothing at an address that may be another device, before the row's yes.
+	/// </summary>
+	[Fact]
+	public async Task ATypedPassword_AndQuickConnect_AwayFromHome_AreNotBegun_BeforeTheRowsYes()
+	{
+		var run = Start();
+		var server = AwayFromHome(run, out var lan);
+		try
+		{
+			var clock = Stopwatch.StartNew();
+			Assert.Equal(ServerAddressChoice.NotSentYet("home", lan), await run.Auth.Authenticate(server, "alice", "s3cret", remember: true));
+			Assert.Null(await run.Auth.GetQuickConnectCode(server));
+			Assert.False(await run.Auth.Authenticate(server, new QuickConnectResult { Secret = "a-secret" }, remember: true));
+			Assert.True(clock.Elapsed < TimeSpan.FromSeconds(2), $"something was sent to the address ({clock.Elapsed.TotalSeconds:0.0} s)");
+			Assert.Empty(server.Users);
+		}
+		finally
+		{
+			FluentFin.Helpers.SavedServerExtensions.NetworkForTests.Value = null;
+		}
+	}
+
 	// ---- BS-M3: a failed sign-in at start says nothing
 
 	[Fact]
