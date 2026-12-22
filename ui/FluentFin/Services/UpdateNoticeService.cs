@@ -197,7 +197,7 @@ public sealed class UpdateNoticeService : IHostedService, IDisposable
 			using var self = Process.GetCurrentProcess();
 			var app = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, AppIdentity.Name + ".exe");
 			// the reopened Nixie gets this one's arguments, without a --install-update (it must not install again)
-			var arguments = UpdateHandoff.ArgumentsForReopen([.. Environment.GetCommandLineArgs().Skip(1)], _customDataDir);   // review m7: its data folder in full
+			var arguments = UpdateHandoff.ArgumentsForReopen(Core.StartArguments.Current.Arguments, _customDataDir);   // review m7: its data folder in full
 			if (_harness && AppIdentity.ReadEnvironment(PretendInstalledVariable) == "1")
 			{
 				// a harness run never installs: the handoff it would make is written down for the harness to check
@@ -325,7 +325,7 @@ public sealed class UpdateNoticeService : IHostedService, IDisposable
 	/// </summary>
 	private void InstallFromCommandLine(CancellationToken token)
 	{
-		if (UpdateHandoff.LocalInstaller([.. Environment.GetCommandLineArgs().Skip(1)], AppVersion.Current, AppVersion.IsReleasePackage,
+		if (UpdateHandoff.LocalInstaller(Core.StartArguments.Current.Arguments, AppVersion.Current, AppVersion.IsReleasePackage,
 			Environment.GetEnvironmentVariable(UpdateHandoff.TestMarkerVariable), out var msi, out var error) is not { } release)
 		{
 			if (error is not null)

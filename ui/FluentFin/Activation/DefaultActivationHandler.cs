@@ -94,7 +94,7 @@ public class DefaultActivationHandler : ActivationHandler<LaunchActivatedEventAr
 				_navigationService.NavigateTo<ShellViewModel>();
 
 				// fluentfin-mpv: a library id from the jump list, also next to --data-dir <folder>
-				var cmdArgs = KnownFolders.WithoutDataDir(Environment.GetCommandLineArgs().Skip(1));
+				var cmdArgs = KnownFolders.WithoutDataDir(Core.StartArguments.Current.Arguments);
 				if(cmdArgs.Length == 1 && Guid.TryParse(cmdArgs[0], out var libraryId))
 				{
 					_mainNavigationService.NavigateTo<LibraryViewModel>(libraryId);

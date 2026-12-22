@@ -213,13 +213,8 @@ public partial class JellyfinFlyoutConverter : IValueConverter
 
 	// 1.13 (silo2, #14): the history page takes the card out once Silo took it (asked first: ItemMenu.RunAsync); not on it any more, nothing
 	// 1.19 (social): copies a signed one-title suggestion; the window's notice says what was copied
-	private static readonly RelayCommand<BaseItemDto> s_suggestToFriend =
-		new(dto => Core.Social.FriendSuggest.Run(dto, App.GetService<Core.Social.SocialStore>(), text =>
-		{
-			var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
-			data.SetText(text);
-			Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
-		}));
+	// 1.21 (friend inbox): or sends it to a friend, asked in a window
+	private static readonly AsyncRelayCommand<BaseItemDto> s_suggestToFriend = new(dto => App.Dialogs.SuggestToFriendCommand.ExecuteAsync(dto));
 
 	// 1.19 (social, Watch together, Beta): the invite screen (the party takes the title the player has)
 	private static readonly AsyncRelayCommand<BaseItemDto> s_watchTogether =

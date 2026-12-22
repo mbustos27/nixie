@@ -627,6 +627,8 @@ Remove-Item -Recurse -Force $msiCheck
 . (Join-Path $PSScriptRoot 'msi-tools.ps1')
 $fastInstall = Get-MsiProperty $msi 'MSIFASTINSTALL'
 if ("$fastInstall" -ne '1') { throw "the MSI's MSIFASTINSTALL is '$fastInstall', not 1: Windows would make a System Restore point before every install" }
+$linkCommand = Get-MsiLinkCommand $msi
+if ("$linkCommand" -ne $FriendLinkCommand) { throw "the MSI opens nixie:// links with '$linkCommand', not $FriendLinkCommand" }
 # the MSI's own tables name no folder of this machine (its files passed the path gate as the package)
 $msiBytes = [IO.File]::ReadAllBytes($msi)
 foreach ($enc in [Text.Encoding]::ASCII, [Text.Encoding]::Unicode) {

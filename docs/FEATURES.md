@@ -75,6 +75,10 @@ changed in each version is in [CHANGELOG.md](../CHANGELOG.md); every key is in [
   - **Friends**, in the Account menu: your friend code and your name, and a box for a friend's code or suggestion. A title's
     menu has **Suggest to a friend**, which copies a signed suggestion for you to send yourself. Home shows the ones you get as
     **Suggested by friends**, only for titles this library has, with Find in library and Dismiss.
+  - **Friend inbox** (1.21), in **Settings → Other devices**, off by default: suggestions and watch invites reach a friend on
+    their own, also while they are away. The Friends page has your link to send; opening a friend's asks "Add Sam?" and shows
+    their key, and it takes a yes on each side. **Suggest to a friend** and **Watch together** then have a Send. What it
+    contacts: [PRIVACY.md](../PRIVACY.md).
   - **Watch together:** **W**, the player's More menu, a title's menu or the Friends page starts a party or joins one from an
     invite. Pause, play and seek stay in step. An invite is signed, works once and runs out after 30 minutes. On Jellyfin a
     party can use the server's SyncPlay groups instead. With mpv's own controls, a party's commands aren't applied.

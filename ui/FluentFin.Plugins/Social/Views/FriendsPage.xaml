@@ -11,7 +11,7 @@
                 <TextBlock Style="{ThemeResource TitleTextBlockStyle}" Text="Friends" />
                 <TextBlock
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                    Text="Swap titles with friends. Codes go through your own chat or email. Nothing is sent to a server."
+                    Text="{x:Bind ViewModel.Intro, Mode=OneWay}"
                     TextWrapping="Wrap" />
             </StackPanel>
 
@@ -23,9 +23,113 @@
                 Click="OnWatchTogether"
                 Content="Watch together (Beta)" />
 
+            <!--  Nixie 1.21 (friend inbox): who opened this PC's link and asks  -->
+            <StackPanel
+                x:Name="AskingPanel"
+                Spacing="8"
+                Visibility="{x:Bind ViewModel.HasAsking, Mode=OneWay}">
+                <TextBlock Style="{ThemeResource SubtitleTextBlockStyle}" Text="Asking to be added" />
+                <ItemsControl ItemsSource="{x:Bind ViewModel.Asking}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="social:AskingRow">
+                            <Border
+                                Margin="0,0,0,8"
+                                Padding="12"
+                                AutomationProperties.Name="{x:Bind Text}"
+                                Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                CornerRadius="{StaticResource ControlCornerRadius}">
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Spacing="4">
+                                        <TextBlock Style="{ThemeResource BodyStrongTextBlockStyle}" Text="{x:Bind Text}" />
+                                        <TextBlock
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                            Text="{x:Bind Detail}"
+                                            TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <Button
+                                        Grid.Column="1"
+                                        MinHeight="40"
+                                        VerticalAlignment="Top"
+                                        AutomationProperties.Name="{x:Bind AddName}"
+                                        Click="OnAnswer"
+                                        Content="Answer"
+                                        Tag="{x:Bind Question}" />
+                                    <Button
+                                        Grid.Column="2"
+                                        MinHeight="40"
+                                        VerticalAlignment="Top"
+                                        AutomationProperties.Name="{x:Bind DeclineName}"
+                                        Click="OnDecline"
+                                        Content="Don't add"
+                                        Tag="{x:Bind Question}" />
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+
+            <!--  Nixie 1.21 (friend inbox): the link to give a friend, or where the inbox is turned on  -->
+            <StackPanel
+                x:Name="LinkPanel"
+                Spacing="8"
+                Visibility="{x:Bind ViewModel.HasLink, Mode=OneWay}">
+                <TextBlock Style="{ThemeResource SubtitleTextBlockStyle}" Text="Your friend link" />
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBox
+                        x:Name="LinkBox"
+                        AutomationProperties.Name="Your friend link"
+                        IsReadOnly="True"
+                        Text="{x:Bind ViewModel.MyLink, Mode=OneWay}" />
+                    <Button
+                        x:Name="CopyLinkButton"
+                        Grid.Column="1"
+                        MinHeight="40"
+                        AutomationProperties.Name="Copy your friend link"
+                        Click="OnCopyLink"
+                        Content="Copy" />
+                </Grid>
+                <TextBlock
+                    x:Name="MyKeyText"
+                    IsTextSelectionEnabled="True"
+                    Text="{x:Bind ViewModel.MyKey, Mode=OneWay}"
+                    TextWrapping="Wrap" />
+            </StackPanel>
+            <TextBlock
+                x:Name="InboxStatusText"
+                AutomationProperties.LiveSetting="Polite"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Text="{x:Bind ViewModel.InboxStatus, Mode=OneWay}"
+                TextWrapping="Wrap"
+                Visibility="{x:Bind ViewModel.ShowsInboxStatus, Mode=OneWay}" />
+            <StackPanel
+                x:Name="InboxOffPanel"
+                Spacing="8"
+                Visibility="{x:Bind ViewModel.InboxIsOff, Mode=OneWay}">
+                <TextBlock
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Text="With the friend inbox on, suggestions arrive on their own. It is off."
+                    TextWrapping="Wrap" />
+                <Button
+                    x:Name="InboxSettingsButton"
+                    MinHeight="40"
+                    AutomationProperties.Name="Open Settings for the friend inbox"
+                    Command="{x:Bind ViewModel.OpenSettingsCommand}"
+                    Content="Open Settings" />
+            </StackPanel>
+
             <!--  Your code  -->
             <StackPanel Spacing="8">
-                <TextBlock Style="{ThemeResource SubtitleTextBlockStyle}" Text="Your code" />
+                <TextBlock Style="{ThemeResource SubtitleTextBlockStyle}" Text="Your code, to paste in a chat" />
                 <Grid ColumnSpacing="8">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
@@ -76,9 +180,9 @@
                     </Grid.ColumnDefinitions>
                     <TextBox
                         x:Name="PasteBox"
-                        AutomationProperties.Name="Paste a friend code or a suggestion"
+                        AutomationProperties.Name="Paste a friend link, a friend code or a suggestion"
                         KeyDown="OnPasteKeyDown"
-                        PlaceholderText="Paste a code here" />
+                        PlaceholderText="Paste a link or a code here" />
                     <Button
                         x:Name="AddButton"
                         Grid.Column="1"
@@ -179,7 +283,14 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock VerticalAlignment="Center" Text="{x:Bind Name}" />
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="{x:Bind Name}" />
+                                    <TextBlock
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Style="{ThemeResource CaptionTextBlockStyle}"
+                                        Text="{x:Bind Note}"
+                                        Visibility="{x:Bind HasNote}" />
+                                </StackPanel>
                                 <Button
                                     Grid.Column="1"
                                     MinHeight="40"

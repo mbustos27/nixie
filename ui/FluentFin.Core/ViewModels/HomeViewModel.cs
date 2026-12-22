@@ -137,6 +137,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		ListenToPlays();
 		ListenToWatchlist(); // 1.12 (B6)
 		ListenToNotInterested(); // 1.13 (silo2, #1)
+		ListenToSuggestions(); // 1.21 (friend inbox)
 
 		await State.RunAsync(() => LoadSections());
 		RefreshSuggestedFromIndex(); // 1.19: a suggestion added on Friends since the last visit
@@ -166,6 +167,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		ListenToPlays();
 		ListenToWatchlist(); // 1.12 (B6)
 		ListenToNotInterested(); // 1.13 (silo2, #1)
+		ListenToSuggestions(); // 1.21 (friend inbox)
 		if (stale)
 		{
 			await State.RefreshBehindAsync(newest => LoadSections(behind: true, newest)); // 1.8.1 (BH-175-q2): an older refresh writes nothing
