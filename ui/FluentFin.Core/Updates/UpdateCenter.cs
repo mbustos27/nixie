@@ -82,6 +82,7 @@ public sealed class UpdateCenter
 	{
 		_coordinator = coordinator;
 		_downloader = downloader;
+		InHand = downloader.Downloaded;
 		_currentVersion = currentVersion;
 		_metered = metered ?? (() => false);
 		_clock = clock ?? (() => DateTimeOffset.UtcNow);
@@ -161,15 +162,58 @@ public sealed class UpdateCenter
 			WriteMark(release, MarkRestart, aftermath.Reason);
 		}
 
-		if (Remembered(release) is { } kept)
+		// 1.21.1 (U1's review): the installer in hand is checked off the start path. Checking it hashes the whole file (about
+		// 190 MB), and since U1 this runs at every start with an update waiting, not only after an install. Until the check ends
+		// the update stays Available: nothing can install it (Restart to update and Install when I close both need Ready)
+		lock (_lock)
 		{
-			Set(s => s with { Phase = kept.Phase, Progress = null, Error = kept.Error });
+			var shown = _status.Phase;
+			_restored = Task.Run(() => RestoreInHand(release, shown));
 		}
-		else if (_downloader.Downloaded(release) is not null && !_coordinator.IsDismissed(release.Version))
+	}
+
+	private Task _restored = Task.CompletedTask;
+
+	/// <summary>
+	/// The check of the installer in hand that the last <see cref="Restore"/> began (done when none is under way). The start
+	/// never waits for it.
+	/// </summary>
+	public Task Restored
+	{
+		get
 		{
-			// review m2: a dismissed version is not Ready by itself (Install when I close Nixie would install it): Available,
-			// and the user's Download makes it Ready at once
-			Set(s => s with { Phase = UpdatePhase.Ready, Progress = null, Error = null });
+			lock (_lock)
+			{
+				return _restored;
+			}
+		}
+	}
+
+	/// <summary>The checked installer on disk for a release (<see cref="UpdateDownloader.Downloaded"/>: it hashes the whole file).</summary>
+	internal Func<ReleaseInfo, string?> InHand { get; set; }
+
+	// the step the installer in hand and what is remembered beside it make, shown only while the step shown at the start is
+	// still the one on screen (a check, a download or the person's click meanwhile read the same facts themselves)
+	private void RestoreInHand(ReleaseInfo release, UpdatePhase shown)
+	{
+		try
+		{
+			var step = Remembered(release);
+			if (step is null && InHand(release) is not null && !_coordinator.IsDismissed(release.Version))
+			{
+				// review m2: a dismissed version is not Ready by itself (Install when I close Nixie would install it): Available,
+				// and the user's Download makes it Ready at once
+				step = (UpdatePhase.Ready, null);
+			}
+
+			if (step is { } found)
+			{
+				Set(s => s.Release?.Version == release.Version && s.Phase == shown ? s with { Phase = found.Phase, Progress = null, Error = found.Error } : s);
+			}
+		}
+		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+		{
+			// (unreadable just now: the next check reads it again)
 		}
 	}
 
@@ -197,7 +241,7 @@ public sealed class UpdateCenter
 			}
 		}
 
-		if (mark is { Kind: MarkFailed } failed && _downloader.Downloaded(release) is not null)
+		if (mark is { Kind: MarkFailed } failed && InHand(release) is not null)
 		{
 			return (UpdatePhase.InstallFailed, failed.Reason);
 		}
@@ -446,7 +490,7 @@ public sealed class UpdateCenter
 		}
 
 		var dismissed = _coordinator.IsDismissed(release.Version);   // review m2: not downloaded, nor Ready, by itself
-		if (Installable(release) && !dismissed && _downloader.Downloaded(release) is not null)
+		if (Installable(release) && !dismissed && InHand(release) is not null)
 		{
 			Set(s => s with { Phase = UpdatePhase.Ready, Release = release, Progress = null, Error = null, CheckedAt = now, RetryAfter = null });
 			return;
