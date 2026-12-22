@@ -529,8 +529,8 @@ public sealed partial class CinematicPlayerPanel : UserControl
 			SizeList.Children.Add(button);
 		}
 
-		DelayText.Text = controls.SubtitleDelayText;
-		AutomationProperties.SetName(DelayText, $"Subtitle timing {controls.SubtitleDelayText}");
+		DelayText.Text = SubtitleDelays.Describe(controls.SubtitleDelay); // 1.22: "0.3 s later", as everywhere
+		AutomationProperties.SetName(DelayText, SubtitleDelays.Name(controls.SubtitleDelay));
 	}
 
 	/// <summary>One choice of a list: its words, a check when it is the one in use, the accent fill behind it then.</summary>

@@ -49,7 +49,7 @@ changed in each version is in [CHANGELOG.md](../CHANGELOG.md); every key is in [
   - **Item pages:** a full-width backdrop with the title's logo, info chips (year, rating, runtime, resolution, HDR,
     audio), and Play as the one highlighted action.
   - **The player's own controls:** on a dark gradient, with Skip intro/credits, Previous and Next, a Next episode
-    countdown near the end, speed (0.5–2×), subtitle delay, and a subtitle **Text size** slider (50–200 %,
+    countdown near the end, speed (0.5–2×), subtitle timing, and a subtitle **Text size** slider (50–200 %,
     remembered).
 - **Around the video** (1.15 to 1.20), with Nixie's own controls.
   - **Previews on the seek bar** (1.15): point at the bar or drag it to see the time, with a picture when the server has

@@ -104,8 +104,8 @@ public sealed partial class MpvControlsViewModel
 	/// <summary>The timing is not the file's own: Reset has something to undo.</summary>
 	public bool HasSubtitleTiming => SubtitleDelay != 0 || SubtitleScale != 1;
 
-	/// <summary>"+1.2 s", or "+1.2 s, made for 25 fps".</summary>
-	public string SubtitleTimingText => SubtitleSync.RatesOf(SubtitleScale) is { } rates ? $"{SubtitleDelayText}, made for {rates.File} fps" : SubtitleDelayText;
+	/// <summary>The value as every place shows it (1.22): "1.2 s later", "Original", or "1.2 s later, made for 25 fps".</summary>
+	public string SubtitleTimingText => SubtitleDelays.Describe(SubtitleDelay, SubtitleSync.RatesOf(SubtitleScale)?.File);
 
 	private Task SetTiming(double scale, double seconds)
 	{
@@ -305,7 +305,7 @@ public sealed partial class MpvControlsViewModel
 		return SetTiming(scale, delay);
 	}
 
-	private static string Say(double delay) => delay == 0 ? "no delay needed" : SubtitleDelays.Describe(delay);
+	private static string Say(double delay) => delay == 0 ? "no change needed" : SubtitleDelays.Describe(delay);
 
 	private void ClearPresses()
 	{

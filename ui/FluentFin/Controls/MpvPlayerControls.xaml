@@ -648,7 +648,7 @@
         </Border>
 
         <!--
-            1.2.0: the speed or the subtitle delay a key just changed ("Speed 1.5×", "Subtitles 0.3 s later"), in the
+            1.2.0: the speed or the subtitle timing a key just changed ("Speed 1.5×", "Subtitles 0.3 s later"), in the
             volume indicator's place and look (the two take each other's place), also while the bars are hidden. Narrator
             hears it from the code (Announce), so it is Raw here.
         -->
@@ -1227,7 +1227,7 @@
                                             <RadioButtons x:Name="AudioTracks" AutomationProperties.Name="Audio" SelectionChanged="OnAudioTrackChanged" />
                                         </ScrollViewer>
                                     </StackPanel>
-                                    <!--  the subtitle tracks (filled as it opens), then the text size: 50 to 200 %, live, remembered; then the delay  -->
+                                    <!--  the subtitle tracks (filled as it opens), then the text size: 50 to 200 %, live, remembered; then the timing  -->
                                     <StackPanel Grid.Column="1" Spacing="8">
                                         <TextBlock
                                             AutomationProperties.HeadingLevel="Level2"
@@ -1286,8 +1286,9 @@
                                                     ToolTipService.ToolTip="Back to 100%" />
                                             </Grid>
                                             <!--
-                                                the subtitle delay, in steps of 0.1 s (Z and X too), for this item only; each step is
-                                                said (Announce) as well as shown
+                                                the subtitle timing, in steps of 0.1 s (Z and X too), for this item only; each step is
+                                                said (Announce) as well as shown. Nixie 1.22: one name for it wherever it is read,
+                                                "Subtitle timing", and the value in words ("0.3 s later", "Original": SubtitleDelays)
                                             -->
                                             <Rectangle Height="1" Fill="{ThemeResource GlassStrokeBrush}" />
                                             <Grid ColumnSpacing="8">
@@ -1295,7 +1296,7 @@
                                                     <ColumnDefinition Width="*" />
                                                     <ColumnDefinition Width="Auto" />
                                                 </Grid.ColumnDefinitions>
-                                                <TextBlock VerticalAlignment="Center" Text="Subtitle delay" />
+                                                <TextBlock VerticalAlignment="Center" Text="Subtitle timing" />
                                                 <TextBlock
                                                     x:Name="SubtitleDelayValue"
                                                     Grid.Column="1"
@@ -1303,7 +1304,7 @@
                                                     AutomationProperties.LiveSetting="Polite"
                                                     AutomationProperties.Name="{x:Bind DelayName(Controls.SubtitleDelay), Mode=OneWay}"
                                                     Typography.NumeralAlignment="Tabular"
-                                                    Text="{x:Bind Controls.SubtitleDelayText, Mode=OneWay}" />
+                                                    Text="{x:Bind DelayValue(Controls.SubtitleDelay), Mode=OneWay}" />
                                             </Grid>
                                             <Grid ColumnSpacing="8">
                                                 <Grid.ColumnDefinitions>
@@ -1341,12 +1342,12 @@
                                                     MinHeight="32"
                                                     MinWidth="32"
                                                     Padding="8,0"
-                                                    AutomationProperties.Name="Reset delay"
-                                                    AutomationProperties.HelpText="Subtitles back in time with the picture"
+                                                    AutomationProperties.Name="Reset timing"
+                                                    AutomationProperties.HelpText="Shows the subtitles at the file's own times again"
                                                     Click="OnSubtitleDelayReset"
-                                                    Content="Reset delay"
+                                                    Content="Reset timing"
                                                     IsEnabled="{x:Bind Controls.HasSubtitleTiming, Mode=OneWay}"
-                                                    ToolTipService.ToolTip="No delay" />
+                                                    ToolTipService.ToolTip="Back to the original timing" />
                                             </Grid>
                                         </StackPanel>
                                         <!--  Nixie 1.21: the panel that works the delay out, and finds other subtitles  -->

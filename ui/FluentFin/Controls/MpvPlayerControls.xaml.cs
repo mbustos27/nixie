@@ -2119,8 +2119,11 @@ public sealed partial class MpvPlayerControls : UserControl
 
 	public string SpeedToolTip(double speed) => $"{SpeedName(speed)} ([ and ])";
 
-	/// <summary>The subtitle delay as Narrator says it: "Subtitle delay: 0.3 s later", "Subtitle delay: none".</summary>
-	public string DelayName(double seconds) => $"Subtitle delay: {SubtitleDelays.Describe(seconds)}";
+	/// <summary>The subtitle timing as Narrator says it: "Subtitle timing: 0.3 s later", "Subtitle timing: Original".</summary>
+	public string DelayName(double seconds) => SubtitleDelays.Name(seconds);
+
+	/// <summary>Nixie 1.22: and as the menu shows it: "0.3 s later", "Original".</summary>
+	public string DelayValue(double seconds) => SubtitleDelays.Describe(seconds);
 
 	public Visibility VisibleIfText(string? value) => string.IsNullOrEmpty(value) ? Visibility.Collapsed : Visibility.Visible;
 

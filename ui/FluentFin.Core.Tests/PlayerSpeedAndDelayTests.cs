@@ -73,13 +73,13 @@ public sealed class PlayerSpeedAndDelayTests
 	}
 
 	[Theory]
-	[InlineData(0.0, 0.0, "0.0 s", "none")]
+	[InlineData(0.0, 0.0, "0.0 s", "Original")]
 	[InlineData(0.1, 0.1, "+0.1 s", "0.1 s later")]
 	[InlineData(-0.30000000000000004, -0.3, "−0.3 s", "0.3 s earlier")]
 	[InlineData(0.25, 0.3, "+0.3 s", "0.3 s later")]
 	[InlineData(45, 30, "+30.0 s", "30.0 s later")]
 	[InlineData(-45, -30, "−30.0 s", "30.0 s earlier")]
-	[InlineData(double.NaN, 0, "0.0 s", "none")]
+	[InlineData(double.NaN, 0, "0.0 s", "Original")]
 	public void Delays_are_tenths_within_thirty_seconds(double asked, double expected, string text, string words)
 	{
 		Assert.Equal(expected, SubtitleDelays.Clamp(asked));
@@ -194,7 +194,7 @@ public sealed class PlayerSpeedAndDelayTests
 		Assert.True(_vm.HandleKey(MpvControlsViewModel.Keys.X));
 		Assert.Equal("Subtitles 0.1 s later", _vm.ToastText);
 		Assert.True(_vm.HandleKey(MpvControlsViewModel.Keys.Z));
-		Assert.Equal("Subtitles: no delay", _vm.ToastText);
+		Assert.Equal("Subtitles: original timing", _vm.ToastText);
 		Assert.True(_vm.HandleKey(MpvControlsViewModel.Keys.Z));
 		Assert.Equal("Subtitles 0.1 s earlier", _vm.ToastText);
 

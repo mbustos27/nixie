@@ -1881,7 +1881,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		var value = SubtitleDelays.Clamp(seconds);
 		if (announce)
 		{
-			ShowToast(value == 0 ? "Subtitles: no delay" : $"Subtitles {SubtitleDelays.Describe(value)}");
+			ShowToast(SubtitleDelays.Notice(value)); // 1.22 (timing): one set of words, and "(the most)" at a limit
 		}
 
 		if (value == SubtitleDelay)
