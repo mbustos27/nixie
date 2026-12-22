@@ -758,7 +758,8 @@ the URL and the timeline offset as given (S6). `headers` holds only the plan's o
   its restart has run still plays. Until the new session is open, each `pause`, `unpause` or `toggle_pause` is the
   viewer's latest word and the reopen ends in it (1.22): Play then Pause ends paused on the new session, Pause then
   Play plays. `next`, `previous`, `stop` and `play` go on as for any item, with no Stopped for the ended session. A restart that
-  finds no stream leaves the item paused and ended, with a non-fatal `error` (the next Play tries again). When mpv is
+  finds no stream leaves the item paused and ended, with a non-fatal `error` (the next Play tries again); since 1.22
+  that holds for mpv's own unpause too, which is paused again rather than left running with no session. When mpv is
   playing, the restart above plays on as before. The UI never restarts a play by itself: it makes a new start only
   when the backend asks with `replan`.
   <!-- end 1.12.2 hotfix -->

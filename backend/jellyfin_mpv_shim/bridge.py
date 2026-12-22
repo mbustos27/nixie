@@ -2698,6 +2698,14 @@ class Bridge:
                 finally:
                     self._local.silo_reopen = None
                     self._local.restart_paused = None
+                if pm._video is video and _play_session(video) == session:
+                    # 1.22 (the playback hunt's m3): no new session (Silo
+                    # refused or was away). It stays parked, and paused as
+                    # its message says: unpaused by mpv's own keys it ran on
+                    # with no session, and `_parked_step` asked Silo again
+                    # on every sample. The next Play asks once more.
+                    pm.pause_if_playing()
+                    return
                 with self._state_lock:
                     latest = parked["play"]
                 if (latest != wanted and pm._video is video

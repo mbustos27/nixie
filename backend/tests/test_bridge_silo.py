@@ -1403,6 +1403,31 @@ class PausedEndTest(SiloBridgeCase):
                 self.assertEqual(video.playback_info["PlaySessionId"], "s2")
                 self.assertEqual(bool(pm._player.pause), paused)
 
+    def test_mpvs_own_unpause_while_silo_refuses_asks_once(self):
+        """1.22 (the playback hunt's m3): unpaused from mpv's own keys while
+        Silo gives no new session, it ran on with the monitor asking Silo
+        again on every half-second sample. It is paused again, as its
+        message says, and asked once."""
+        pm, video = self.paused_at(754.0)
+        self.end(pm)
+        pm._player.pause = False        # mpv's own key or bar
+        asks = 0
+        for _ in range(10):
+            pm.next_play = "fail"       # Silo refuses, every time
+            obs = self.bridge._observe()
+            asks += len(self.restarts(
+                pm, lambda: self.bridge._parked_step(obs)))
+        pm.next_play = "load"
+        self.assertEqual(asks, 1, "Silo was asked on every sample")
+        self.assertTrue(pm._player.pause, "it ran on with no session")
+        self.assertEqual(video.playback_info["PlaySessionId"], "s1")
+        # Play still opens one, once Silo answers
+        self.new_session_on_restart(pm, video)
+        self.assertEqual(len(self.restarts(
+            pm, lambda: self.send("unpause"))), 1)
+        self.assertFalse(pm._player.pause)
+        self.assertEqual(video.playback_info["PlaySessionId"], "s2")
+
     def test_play_then_pause_after_a_change_ends_paused(self):
         """With 1.21.1's owed Play: a quality change, Play, then Pause,
         all before the change's restart has run."""
