@@ -31,6 +31,13 @@ public partial class SiloProfilePickerViewModel(SiloSessions sessions, string ke
 
 	public const string EnterPin = "Enter this profile's PIN.";
 
+	/// <summary>1.21.1 (S1): Silo no longer takes the proof of the profile in use: its PIN is asked for here, in place.</summary>
+	public const string PinAgain = "Silo needs this profile's PIN again. Enter it to keep using this profile.";
+
+	// 1.21.1 (S1): the profile in use was "nothing to switch", with no PIN box, so a profile whose proof Silo stopped taking was stuck
+	// on every page; the way out was another profile and back, or signing out
+	private readonly bool _proofRefused = sessions.ProofRefused(key);
+
 	public ObservableCollection<SiloProfileChoice> Profiles { get; } = [];
 
 	[ObservableProperty]
@@ -51,7 +58,7 @@ public partial class SiloProfilePickerViewModel(SiloSessions sessions, string ke
 
 	public bool HasError => ErrorMessage.Length > 0;
 
-	public bool ShowPin => Selected is { Profile.HasPin: true, IsCurrent: false };
+	public bool ShowPin => Selected is { Profile.HasPin: true } choice && (!choice.IsCurrent || _proofRefused);
 
 	public bool CanContinue => !IsBusy && Selected is not null;
 
@@ -74,6 +81,11 @@ public partial class SiloProfilePickerViewModel(SiloSessions sessions, string ke
 			{
 				ErrorMessage = NoneListed;
 				return false;
+			}
+
+			if (_proofRefused && Selected is { IsCurrent: true })
+			{
+				ErrorMessage = PinAgain;
 			}
 
 			return true;
@@ -102,7 +114,7 @@ public partial class SiloProfilePickerViewModel(SiloSessions sessions, string ke
 		}
 
 		ErrorMessage = "";
-		if (choice.IsCurrent)
+		if (choice.IsCurrent && !_proofRefused)
 		{
 			return null;
 		}

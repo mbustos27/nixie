@@ -67,6 +67,8 @@ public sealed class Silo111SignInTests : IDisposable
 		public int Refreshes;
 		public bool PinLocked;
 		public bool PinBusy; // 1.12.3: Silo too busy to check a PIN (503 with Retry-After)
+		public string Proof = "pin-proof"; // what a right PIN gives
+		public bool ProofChecked; // 1.21.1 (S1): a read as p-kid without Proof answers 403 profile_verification_required
 
 		private static HttpResponseMessage Busy()
 		{
@@ -137,13 +139,22 @@ public sealed class Silo111SignInTests : IDisposable
 				}
 			}
 
+			if (ProofChecked && request.Headers.TryGetValues("X-Profile-Id", out var acting) && acting.Single() == "p-kid"
+				&& !(request.Headers.TryGetValues("X-Profile-Token", out var shown) && shown.Single() == Proof))
+			{
+				return new HttpResponseMessage(HttpStatusCode.Forbidden)
+				{
+					Content = new StringContent("""{"type":"https://siloserver.org/docs/api/v2/problems/profile_verification_required","status":403}""", Encoding.UTF8, "application/problem+json"),
+				};
+			}
+
 			return path switch
 			{
 				"/api/v2/account/me" => Json(HttpStatusCode.OK, """{"id":"acct-1","username":"qa"}"""),
 				"/api/v2/profiles" => Json(HttpStatusCode.OK, """{"items":[{"id":"p-main","name":"Main","has_pin":false,"is_primary":true},{"id":"p-kid","name":"Kid","has_pin":true,"is_primary":false}]}"""),
 				"/api/v2/profiles/p-kid/verify-pin" when PinLocked => Locked(),
 				"/api/v2/profiles/p-kid/verify-pin" when PinBusy => Busy(),
-				"/api/v2/profiles/p-kid/verify-pin" => Json(HttpStatusCode.OK, body.Contains("\"1234\"", StringComparison.Ordinal) ? """{"valid":true,"profile_token":"pin-proof","expires_at":null}""" : """{"valid":false,"expires_at":null}"""),
+				"/api/v2/profiles/p-kid/verify-pin" => Json(HttpStatusCode.OK, body.Contains("\"1234\"", StringComparison.Ordinal) ? $$"""{"valid":true,"profile_token":"{{Proof}}","expires_at":null}""" : """{"valid":false,"expires_at":null}"""),
 				_ => Json(HttpStatusCode.OK, "{}"),
 			};
 		}
@@ -894,6 +905,60 @@ public sealed class Silo111SignInTests : IDisposable
 		Assert.Equal(("p-kid", "pin-proof"), (pick!.Profile.Id, pick.ProfileToken));
 		Assert.DoesNotContain("pin-proof", pick.ToString(), StringComparison.Ordinal);
 		Assert.Null(Assert.Single(_silo.Requests, x => x.Path == "/api/v2/profiles").Profile); // the account's route, no profile headers
+	}
+
+	/// <summary>
+	/// 1.21.1 (S1): a PIN profile whose proof Silo stops taking was stuck on every page: Who's watching showed no PIN box for the
+	/// profile in use and did nothing on Continue. With the refusal noted, it asks for that profile's PIN in place, and the
+	/// profile goes on with the new proof. Nobody is signed out on the way.
+	/// </summary>
+	[Fact]
+	public async Task WhosWatching_AsksForThePinOfTheProfileInUse_WhenSiloNoLongerTakesItsProof()
+	{
+		var (run, server) = await SignedInNatively();
+		var kid = new SiloProfile("p-kid", "Kid", HasPin: true, IsPrimary: false);
+		Assert.True(await run.Auth.SwitchSiloProfile(kid, "pin-proof"));
+		var key = HomeCache.FileKey(Native, Kid);
+		_silo.ProofChecked = true;
+
+		// the proof still taken: the profile in use has no PIN box, as before
+		(await run.Silo.GetAsync(key, "/api/v2/catalog?limit=1")).Dispose();
+		var before = new SiloProfilePickerViewModel(run.Silo, key, "p-kid");
+		Assert.True(await before.LoadAsync());
+		Assert.Equal("Kid, PIN, in use", before.Selected!.Label);
+		Assert.False(before.ShowPin);
+		Assert.False(before.HasError);
+		Assert.Null(await before.ConfirmAsync());
+
+		// Silo stops taking it (expired, revoked)
+		_silo.Proof = "pin-proof-2";
+		await Assert.ThrowsAsync<SiloException>(() => run.Silo.GetAsync(key, "/api/v2/catalog?limit=1"));
+		Assert.True(run.Silo.ProofRefused(key));
+
+		var picker = new SiloProfilePickerViewModel(run.Silo, key, "p-kid");
+		Assert.True(await picker.LoadAsync());
+		Assert.Equal("Kid, PIN, in use", picker.Selected!.Label);
+		Assert.True(picker.ShowPin);
+		Assert.Equal(SiloProfilePickerViewModel.PinAgain, picker.ErrorMessage);
+		Assert.Null(await picker.ConfirmAsync());
+		Assert.Equal(SiloProfilePickerViewModel.EnterPin, picker.ErrorMessage);
+		picker.Pin = "0000";
+		Assert.Null(await picker.ConfirmAsync());
+		Assert.Equal(SiloSignInViewModel.WrongPin, picker.ErrorMessage);
+		picker.Pin = "1234";
+		var pick = await picker.ConfirmAsync();
+		Assert.Equal(("p-kid", "pin-proof-2"), (pick!.Profile.Id, pick.ProfileToken));
+
+		// the same profile with the new proof: the pages load again, and the PIN box is gone
+		Assert.True(await run.Auth.SwitchSiloProfile(pick.Profile, pick.ProfileToken));
+		Assert.False(run.Silo.ProofRefused(key));
+		(await run.Silo.GetAsync(key, "/api/v2/catalog?limit=1")).Dispose();
+		Assert.False(new SiloProfilePickerViewModel(run.Silo, key, "p-kid").ShowPin);
+
+		// nobody was signed out, and the saved sign-in is still there
+		Assert.Equal(0, _silo.Count("/api/v2/auth/logout"));
+		Assert.True(run.Silo.IsNative(key));
+		Assert.NotEmpty(Assert.Single(server.Users).Silo);
 	}
 
 	/// <summary>

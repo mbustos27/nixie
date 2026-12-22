@@ -334,6 +334,10 @@ public sealed partial class SiloSessions
 		{
 			return await api.SendJsonAsync(method, pathAndQuery, body, session.AccessToken, asProfile ? session.ProfileId : null, asProfile ? session.ProfileToken : null, cancellationToken).ConfigureAwait(false);
 		}
+		catch (SiloException locked) when (asProfile && NoteProofRefusal(key, session, locked))
+		{
+			throw; // (never entered: the filter only notes a refused profile proof, S1)
+		}
 		catch (SiloException refused) when (replay && refused.Failure == SiloFailure.Refused && session.RefreshToken is { Length: > 0 })
 		{
 			session = await RefreshAsync(key, session, cancellationToken).ConfigureAwait(false);

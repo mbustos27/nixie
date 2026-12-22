@@ -542,6 +542,10 @@ public sealed partial class SiloSessions
 		{
 			return await api.GetAsync(pathAndQuery, session.AccessToken, session.ProfileId, session.ProfileToken, cancellationToken).ConfigureAwait(false);
 		}
+		catch (SiloException locked) when (NoteProofRefusal(key, session, locked))
+		{
+			throw; // (never entered: the filter only notes a refused profile proof, S1)
+		}
 		catch (SiloException refused) when (refused.Failure == SiloFailure.Refused && session.RefreshToken is { Length: > 0 })
 		{
 			session = await RefreshAsync(key, session, cancellationToken).ConfigureAwait(false);
@@ -565,6 +569,10 @@ public sealed partial class SiloSessions
 		try
 		{
 			await api.WriteAsync(method, pathAndQuery, session.AccessToken, session.ProfileId, session.ProfileToken, cancellationToken).ConfigureAwait(false);
+		}
+		catch (SiloException locked) when (NoteProofRefusal(key, session, locked))
+		{
+			throw; // (never entered: the filter only notes a refused profile proof, S1)
 		}
 		catch (SiloException refused) when (refused.Failure == SiloFailure.Refused && session.RefreshToken is { Length: > 0 })
 		{
@@ -591,11 +599,66 @@ public sealed partial class SiloSessions
 		{
 			return await api.PutAsync(path, body, session.AccessToken, session.ProfileId, session.ProfileToken, cancellationToken).ConfigureAwait(false);
 		}
+		catch (SiloException locked) when (NoteProofRefusal(key, session, locked))
+		{
+			throw; // (never entered: the filter only notes a refused profile proof, S1)
+		}
 		catch (SiloException refused) when (refused.Failure == SiloFailure.Refused && session.RefreshToken is { Length: > 0 })
 		{
 			session = await RefreshAsync(key, session, cancellationToken).ConfigureAwait(false);
 			return await api.PutAsync(path, body, session.AccessToken, session.ProfileId, session.ProfileToken, cancellationToken).ConfigureAwait(false);
 		}
+	}
+
+	// ---- 1.21.1 (S1): a PIN profile whose proof Silo no longer takes ----
+
+	/// <summary>Silo's problem code for a read or write as a PIN profile without a proof it takes (a 403).</summary>
+	public const string ProofRefusedCode = "profile_verification_required";
+
+	// the profile and the proof Silo refused, by session key: "refused" lasts only while that very profile and proof are in use
+	private readonly Dictionary<string, (string? Profile, string? Proof)> _proofRefused = new(StringComparer.Ordinal);
+
+	/// <summary>Silo said so in as many words: 403 <c>profile_verification_required</c>. Never a network error, a 401 or another 403.</summary>
+	public static bool IsProofRefusal(SiloException? ex) => ex is { Status: 403, Code: ProofRefusedCode };
+
+	/// <summary>
+	/// 1.21.1 (S1): whether Silo refused the proof the session of <paramref name="key"/> is using now (the proof expired or was revoked, or
+	/// a PIN was added to the profile while it was in use). Every page then fails with that answer, and a restart doesn't help (the
+	/// resume reads the account, which needs no profile). Nothing is signed out or forgotten for it: "Who's watching" asks for the
+	/// PIN of the profile in use (SiloProfilePickerViewModel), and the proof it gets replaces the refused one
+	/// (<see cref="SwitchProfileAsync"/>).
+	/// </summary>
+	public bool ProofRefused(string key)
+	{
+		lock (_lock)
+		{
+			return _current is { } c && c.Key == key && _proofRefused.TryGetValue(key, out var refused)
+				&& refused.Profile == c.Session.ProfileId && refused.Proof == c.Session.ProfileToken;
+		}
+	}
+
+	// an exception filter that never catches: it notes an explicit refusal of the proof, and tells the page's words (AnswerTrace)
+	private bool NoteProofRefusal(string key, SiloKept session, SiloException ex)
+	{
+		if (!IsProofRefusal(ex))
+		{
+			return false;
+		}
+
+		bool first;
+		lock (_lock)
+		{
+			first = !_proofRefused.TryGetValue(key, out var before) || before != (session.ProfileId, session.ProfileToken);
+			_proofRefused[key] = (session.ProfileId, session.ProfileToken);
+		}
+
+		AnswerTrace.Current?.Withhold(AnswerWithheld.ProfileLocked);
+		if (first)
+		{
+			_logger.LogWarning("[silo] Silo asks for the profile's PIN again (403 {Code}): Who's watching takes it; nothing was signed out", ProofRefusedCode);
+		}
+
+		return false;
 	}
 
 	/// <summary>Nixie 1.10 (B3): the household profile the current session of <paramref name="key"/> acts as (its id; no token); null when none.</summary>

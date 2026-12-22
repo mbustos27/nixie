@@ -171,4 +171,10 @@ public enum AnswerWithheld
 
 	/// <summary>The title has no id Nixie can name to the server (not in its id map on this PC).</summary>
 	NotKnown,
+
+	/// <summary>
+	/// 1.21.1 (S1): Silo asked for the profile's PIN again (403 <c>profile_verification_required</c>): nothing is read as this profile
+	/// until its PIN is entered in Who's watching.
+	/// </summary>
+	ProfileLocked,
 }

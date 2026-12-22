@@ -283,8 +283,13 @@ public static class LoadMessages
 	{
 		Services.AnswerWithheld.Paused => $"{(ServerName() is var name && name == "the server" ? "The server" : name)} asked {AppIdentity.Name} to wait a moment before asking again. Try again in a minute.",
 		Services.AnswerWithheld.SignedOut => $"{AppIdentity.Name} isn't signed in to {ServerName()} any more. Sign in again, then try again.",
+		// 1.21.1 (S1): every page said "couldn't load", and nothing said what would help
+		Services.AnswerWithheld.ProfileLocked => ProfileLocked,
 		_ => $"{AppIdentity.Name} couldn't find this title on {ServerName()}. Go back, open it again, then try again.",
 	};
+
+	/// <summary>1.21.1 (S1): Silo asked for the profile's PIN again: what to do on this PC (the Account menu's Switch profile).</summary>
+	public const string ProfileLocked = "This profile needs its PIN again. Open the Account menu, choose Switch profile, and enter this profile's PIN.";
 
 	public static LoadOutcome CouldNotLoad(string what) => LoadOutcome.Failed($"Couldn't load {what}", CheckServer());
 
