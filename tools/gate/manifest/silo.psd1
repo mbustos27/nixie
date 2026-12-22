@@ -63,6 +63,23 @@
         Fails173 = 'not revert-run; 1.9.1 reads no native catalog (B1 is 1.10): "kept beside the Jellyfin sign-in" and "read whole" fail; the first harness run of B1 found native bodies sent chunked (05f0d785): the native sign-in was refused'
     }
     @{
+        Id       = 'silo-posters'
+        Class    = 8
+        Owner    = 'silo'
+        What     = 'Nixie 1.21.1 (then-1211-silo-posters.ps1): started again with no picture address known, Collections draws every poster and cover from top to bottom, and a collection made by Nixie of 28 titles every one of its posters; the card given the keyboard while they were blank keeps it, and the page does not scroll'
+        Kind     = 'then'
+        Before   = 'tools\ui-harness\offscreen\before-110-silo-native.ps1'
+        Then     = 'tools\ui-harness\offscreen\then-1211-silo-posters.ps1'
+        Steps    = 'wait:1'
+        SignIn   = 'quickconnect'
+        Settings = @()
+        Env      = @{ NIXIE_FAKE_PROFILE = 'silo-native'; FAKESERVER_COLLECTIONS = '1'; FAKESERVER_REAL_SHAPE = '1' }
+        Themes   = @('Classic')
+        Sizes    = 'none'
+        Minutes  = 8
+        Fails173 = 'not revert-run; 1.21.0 asks for 12 of a collection''s posters and never for a cover''s'
+    }
+    @{
         Id       = 'silo-trailer'
         Class    = 5
         Owner    = 'silo'
