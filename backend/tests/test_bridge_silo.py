@@ -869,6 +869,43 @@ class PositionsTest(SiloBridgeCase):
         obs = self.bridge._observe()
         self.assertEqual((obs.position, obs.duration), (12.5, 60.0))
 
+    def test_a_frame_rate_stays_right_when_the_stream_restarts_elsewhere(
+            self):
+        """1.21.1: a 25 fps file over 23.976, put right at the start of the
+        film; Silo restarts the stream 30 minutes in. The line the file has
+        at 40:00 is at 10:00 of the new stream's sidecar and is said at
+        40:00 * scale + 0.5 of the film. With the delay left as it was it
+        showed 77 s early."""
+        pm, video = self.playing(0.0, 12.5)
+        player = pm._player
+        scale = 25 / (24000 / 1001)
+        self.assertIsNone(self.code("set_subtitle_delay",
+                                    {"seconds": 0.5, "scale": scale}))
+        self.assertAlmostEqual(player.sub_delay, 0.5)
+
+        def shown_at(line):
+            stream_line = line - video.timeline_offset
+            return (stream_line * player.sub_speed + player.sub_delay
+                    + video.timeline_offset)
+
+        said_at = 2400 * scale + 0.5
+        self.assertAlmostEqual(shown_at(2400), said_at)
+        for offset in (1800.0, 5400.0, 0.0):
+            video.timeline_offset = offset      # what the replan brings
+            pm.play(video, 0, no_initial_timeline=True)
+            self.assertAlmostEqual(shown_at(2400), said_at, msg=offset)
+
+        # set again, and stepped, while the stream starts part-way
+        video.timeline_offset = 1800.0
+        self.assertIsNone(self.code("set_subtitle_delay",
+                                    {"seconds": 0.6, "scale": scale}))
+        self.assertAlmostEqual(shown_at(2400), said_at + 0.1)
+        # a plain delay is the same in any stream
+        self.assertIsNone(self.code("set_subtitle_delay", {"seconds": 1.5}))
+        self.assertEqual((player.sub_speed, player.sub_delay), (1.0, 1.5))
+        pm.play(video, 0, no_initial_timeline=True)
+        self.assertEqual(player.sub_delay, 1.5)
+
     def silo_plan(self, video, offset, **timeline):
         """``video`` as the media.py branch leaves it: its plan and the
         PlaybackInfo it came in (a restart then asks a replan of it)."""

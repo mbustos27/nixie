@@ -1231,19 +1231,21 @@ class DispatchTest(BridgeCase):
         never touches the property (the user's own mpv.conf)."""
         self.connect_server()
         player = self.runtime.pm._player
-        player.sub_speed = "mpv.conf's"
+        player.sub_speed = 1.01                 # mpv.conf's
         self.assertTrue(
             self.send("set_subtitle_delay", {"seconds": 0.5})["ok"])
-        self.assertEqual(player.sub_speed, "mpv.conf's")
+        self.assertEqual(player.sub_speed, 1.01)
         self.assertTrue(self.send("set_subtitle_delay",
                                   {"seconds": 1.2, "scale": 25 / 24})["ok"])
         self.assertEqual((player.sub_speed, player.sub_delay), (25 / 24, 1.2))
+        self.assertTrue(self.send("set_subtitle_delay",
+                                  {"seconds": 1, "scale": 24 / 25})["ok"])
         self.assertTrue(
             self.send("set_subtitle_delay", {"seconds": 0})["ok"])
-        self.assertEqual((player.sub_speed, player.sub_delay), (1.0, 0.0))
+        self.assertEqual((player.sub_speed, player.sub_delay), (1.01, 0.0))
         self.assertEqual(self.code("set_subtitle_delay",
                                    {"seconds": 0, "scale": 1.2}), "bad_args")
-        self.assertEqual((player.sub_speed, player.sub_delay), (1.0, 0.0))
+        self.assertEqual((player.sub_speed, player.sub_delay), (1.01, 0.0))
 
     def test_unknown_fields_are_ignored(self):
         self.connect_server()

@@ -1172,8 +1172,12 @@ class Bridge:
         self.snapper = skip_snap.Snapper()
         #: fluentfin-mpv: who draws the player controls (``set_controls``).
         self.controls = bridge_controls.UiControls()
-        #: 1.21: mpv's ``sub-speed`` was set for a frame rate.
-        self._subtitle_scaled = False
+        #: 1.21: ``(seconds, scale)`` of the last ``set_subtitle_delay``
+        #: with a frame rate, whose delay is another in a stream that starts
+        #: part-way (`_write_subtitle_timing`); None: mpv has no such one.
+        self._subtitle_scaled = None
+        #: 1.21.1: mpv's own ``sub-speed`` (mpv.conf's), put back after it.
+        self._own_sub_speed = 1.0
         #: fluentfin-mpv: ``(mpv handle, skip text, next flag)`` last
         #: written to ``user-data/fluentfin/skip`` and ``/next`` for the
         #: bar's Skip and Next buttons (`_push_offer`).
@@ -2861,6 +2865,8 @@ class Bridge:
                 if (self._restart_shown is not None
                         and self._restart_shown[0] is start["video"]):
                     self._restart_shown = None
+            # 1.21.1: this stream may start elsewhere in the item
+            self._write_subtitle_timing(start["video"])
 
     def _on_load_error(self, payload):
         """A start's load failed (`_play_media`, on that start's thread:
@@ -3947,16 +3953,45 @@ class Bridge:
         1.21: ``scale`` is mpv's ``sub-speed``: a line the file has at t is
         shown at t * scale + seconds, so a file made for another frame rate
         stays right to the end with no further command. Written only once
-        one was asked for, so a plain delay leaves the user's own mpv.conf
-        ``sub-speed`` alone."""
+        one was asked for, and the value before it put back after, so the
+        user's own mpv.conf ``sub-speed`` stays (1.21.1)."""
         self._require_player()
         seconds = proto.validate_subtitle_delay(args)
         scale = proto.validate_subtitle_scale(args)
-        if scale != 1.0 or self._subtitle_scaled:
-            self._subtitle_scaled = scale != 1.0
-            self._mpv_write(lambda p: setattr(p, "sub_speed", scale))
-        self._mpv_write(lambda p: setattr(p, "sub_delay", seconds))
+        if scale == 1.0:
+            if self._subtitle_scaled is not None:
+                self._subtitle_scaled = None
+                self._mpv_write(lambda p: setattr(p, "sub_speed",
+                                                  self._own_sub_speed))
+            self._mpv_write(lambda p: setattr(p, "sub_delay", seconds))
+            return {}
+        if self._subtitle_scaled is None:
+            self._mpv_write(self._keep_own_sub_speed)
+        self._subtitle_scaled = (seconds, scale)
+        self._mpv_write(lambda p: setattr(p, "sub_speed", scale))
+        self._write_subtitle_timing(self.runtime.pm._video)
         return {}
+
+    def _keep_own_sub_speed(self, player):
+        value = getattr(player, "sub_speed", None)
+        self._own_sub_speed = (float(value) if isinstance(value, (int, float))
+                               and value > 0 else 1.0)
+
+    def _write_subtitle_timing(self, video):
+        """1.21.1: the delay that goes with a frame rate in ``video``'s
+        stream. ``seconds`` and ``scale`` are the item's: a line at t of the
+        item shows at t * scale + seconds. In a stream that starts at D of
+        the item (a Silo plan's timeline offset) both clocks read D less, so
+        the same line is right with D * (scale - 1) more. Kept from one
+        offset to the next, a 25 fps file was 77 s off after a restart 30
+        minutes on. Nothing for a plain delay: it is the same in any
+        stream."""
+        if self._subtitle_scaled is None:
+            return
+        seconds, scale = self._subtitle_scaled
+        start = bridge_silo.item_time(video, 0.0)
+        delay = seconds + start * (scale - 1.0)
+        self._mpv_write(lambda p: setattr(p, "sub_delay", delay))
 
     def cmd_set_mute(self, args):
         self._require_player()
