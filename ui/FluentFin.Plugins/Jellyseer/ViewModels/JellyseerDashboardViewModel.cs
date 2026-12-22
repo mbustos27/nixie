@@ -1,4 +1,5 @@
-﻿using System.Collections.ObjectModel;
+﻿using System;
+using System.Collections.ObjectModel;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -18,6 +19,54 @@ public partial class JellyseerDashboardViewModel(IJellyseerClient jellyseerClien
 
 	public IJellyseerClient Client { get; } = jellyseerClient;
 
+	/// <summary>
+	/// The question before anything is sent to an unencrypted Jellyseerr address on a network not remembered for it
+	/// (<see cref="JellyseerrAsk"/>); "" when there is none. Its button is <see cref="SignInCommand"/>.
+	/// </summary>
+	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(HasAsk))]
+	public partial string AskLine { get; set; } = "";
+
+	public bool HasAsk => AskLine.Length > 0;
+
+	/// <summary>Why the sign-in the person asked for didn't work; "" when it did, or none was asked for.</summary>
+	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(HasAskError))]
+	public partial string AskError { get; set; } = "";
+
+	public bool HasAskError => AskError.Length > 0;
+
+	/// <summary>The question's button: the person's yes. Signs in; once that worked the network is remembered for the address.</summary>
+	[RelayCommand]
+	private async Task SignIn()
+	{
+		if (!HasAsk)
+		{
+			return;
+		}
+
+		AskError = "";
+		var loggedIn = false;
+		try
+		{
+			loggedIn = await Client.LoginByChoice();
+		}
+		catch (Exception)
+		{
+			loggedIn = false; // said below; nothing was remembered
+		}
+
+		if (!loggedIn)
+		{
+			AskError = JellyseerrAsk.NotSignedIn(CurrentAddress);
+			return;
+		}
+
+		AskLine = "";
+		var response = await Client.GetRequests();
+		Requests = new(response?.Results ?? []);
+	}
+
 	public Task OnNavigatedFrom() => Task.CompletedTask;
 
 	public async Task OnNavigatedTo(object parameter)
@@ -26,6 +75,15 @@ public partial class JellyseerDashboardViewModel(IJellyseerClient jellyseerClien
 
 		if (!HasServer)
 		{
+			return;
+		}
+
+		// an unencrypted address on a network not remembered for it: nothing is sent; the page asks (SignIn is the yes)
+		AskError = "";
+		AskLine = Client.Question ?? "";
+		if (HasAsk)
+		{
+			Requests = [];
 			return;
 		}
 
@@ -73,7 +131,7 @@ public partial class JellyseerDashboardViewModel(IJellyseerClient jellyseerClien
 		var loggedIn = false;
 		try
 		{
-			loggedIn = await Client.Login();
+			loggedIn = await Client.LoginByChoice(); // connecting an address is the person's own act: remembered once it worked
 		}
 		finally
 		{
@@ -93,6 +151,8 @@ public partial class JellyseerDashboardViewModel(IJellyseerClient jellyseerClien
 		if(loggedIn)
 		{
 			JellyseerOptions.Current.Save?.Invoke();
+			AskLine = "";
+			AskError = "";
 			HasServer = true;
 			var response = await Client.GetRequests();
 			Requests = new(response?.Results ?? []);

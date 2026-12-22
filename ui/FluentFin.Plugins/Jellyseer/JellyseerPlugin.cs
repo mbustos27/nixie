@@ -61,6 +61,12 @@ public class JellyseerOptions
 	public int Version { get; set; } = 1;
 	public Dictionary<string, string> ServerMapping { get; set; } = new();
 
+	/// <summary>
+	/// The networks (by their names) the person signed in on to an unencrypted Jellyseerr address, per address
+	/// (<see cref="FluentFin.Core.JellyseerrAsk"/>): Requests signs in there by itself; anywhere else it asks first.
+	/// </summary>
+	public Dictionary<string, List<List<string>>> RememberedNetworks { get; set; } = new();
+
 	public static JellyseerOptions Current { get; set; } = null!;
 
 	[JsonIgnore]

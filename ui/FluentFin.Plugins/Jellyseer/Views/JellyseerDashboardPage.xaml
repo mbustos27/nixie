@@ -24,6 +24,30 @@
                             Content="Change address"
                             Style="{StaticResource NixieCompactButtonStyle}" />
                     </Grid>
+                    <!--  an unencrypted address on a network not remembered for it: nothing is sent before this button  -->
+                    <StackPanel
+                        x:Name="AskPanel"
+                        MaxWidth="720"
+                        HorizontalAlignment="Left"
+                        Spacing="10"
+                        Visibility="{x:Bind ViewModel.HasAsk, Mode=OneWay}">
+                        <TextBlock
+                            x:Name="AskText"
+                            AutomationProperties.LiveSetting="Polite"
+                            Text="{x:Bind ViewModel.AskLine, Mode=OneWay}"
+                            TextWrapping="Wrap" />
+                        <TextBlock
+                            x:Name="AskErrorText"
+                            AutomationProperties.LiveSetting="Assertive"
+                            Text="{x:Bind ViewModel.AskError, Mode=OneWay}"
+                            TextWrapping="Wrap"
+                            Visibility="{x:Bind ViewModel.HasAskError, Mode=OneWay}" />
+                        <Button
+                            x:Name="AskButton"
+                            Command="{x:Bind ViewModel.SignInCommand}"
+                            Content="Sign in"
+                            Style="{ThemeResource AccentButtonStyle}" />
+                    </StackPanel>
                     <ScrollViewer
                         HorizontalScrollBarVisibility="Hidden"
                         HorizontalScrollMode="Enabled"
