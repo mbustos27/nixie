@@ -282,7 +282,10 @@ public static class CollectionBrowse
 			: count.ToUpper(CultureInfo.CurrentCulture);
 		var marquee = string.IsNullOrEmpty(features) ? $"NOW SHOWING: {title.ToUpper(CultureInfo.CurrentCulture)}" : $"NOW SHOWING: {title.ToUpper(CultureInfo.CurrentCulture)} · {features}";
 		return new CollectionHeaderFacts(string.IsNullOrEmpty(eyebrow) ? kind : eyebrow, title, count, why, backdrop, mosaic, contents,
-			more > 0 ? $"and {more.ToString("N0", CultureInfo.CurrentCulture)} more" : "", features, marquee);
+			more > 0 ? $"and {more.ToString("N0", CultureInfo.CurrentCulture)} more" : "", features, marquee)
+		{
+			Posters = HasPrimary(set) ? [] : [.. inOwnOrder.Where(HasPrimary).Take(4)],
+		};
 	}
 
 	/// <summary>The item has a backdrop of its own (a box set's, a film's).</summary>
@@ -409,5 +412,8 @@ public sealed record CollectionHeaderFacts(
 	string Features,
 	string Marquee)
 {
+	/// <summary>1.22: up to four members whose posters stand where the set's own would, when it has none (every Nixie collection: a gray box before).</summary>
+	public IReadOnlyList<BaseItemDto> Posters { get; init; } = [];
+
 	public static CollectionHeaderFacts Empty { get; } = new("", "", "", "", null, [], [], "", "", "");
 }

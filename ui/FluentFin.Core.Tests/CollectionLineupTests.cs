@@ -98,8 +98,9 @@ public sealed class CollectionLineupTests(ITestOutputHelper output)
 	public void AChristmasRow_OfThreeUnwatchedTitles_ReachesThisWeekAndHome(string holiday, int month, int day, int unwatched, bool shown)
 	{
 		var now = new DateTimeOffset(2026, month, day, 12, 0, 0, Pacific);
+		// titles of their own: 1.22 joins numbered ones ("christmas 1", "christmas 2") as one series, and its Next in, of the same films, takes the row's place
 		// two more of it watched: they don't count
-		var films = Enumerable.Range(0, unwatched + 2).Select(i => Film($"{holiday} {i}", tags: [holiday], played: i >= unwatched)).ToList();
+		var films = Enumerable.Range(0, unwatched + 2).Select(i => Film($"{(char)('A' + i)} {holiday} film", tags: [holiday], played: i >= unwatched)).ToList();
 		var index = new IndexSnapshot([], [.. films, .. Films("Plain", 30)], new Dictionary<Guid, SeriesPlays>(), HasPeople: false, now);
 
 		var lineup = CollectionLineup.Build(index, now, null, null, [], OutsideListsSnapshot.Empty).Lineup;

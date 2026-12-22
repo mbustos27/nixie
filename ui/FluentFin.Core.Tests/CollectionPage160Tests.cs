@@ -190,6 +190,12 @@ public sealed class CollectionPage160Tests
 		Assert.Null(facts.BackdropFrom);
 		Assert.Equal(plain.Take(4), facts.Mosaic);
 
+		// 1.22: no poster of its own: its first titles' stand there, whatever its backdrop; its own poster is enough
+		Assert.Equal(plain.Take(4), facts.Posters);
+		Assert.Equal(4, CollectionBrowse.Header(set, films, "Collection", numbered: true).Posters.Count);
+		var own = new BaseItemDto { Id = Guid.NewGuid(), Name = "Own", ImageTags = plain[0].ImageTags };
+		Assert.Empty(CollectionBrowse.Header(own, plain, "Collection", numbered: true).Posters);
+
 		// a long set lists eight, then "and 4 more"; a one-film set reads "1 FEATURE"; a set of shows names its noun
 		facts = CollectionBrowse.Header(set, Films(12), "Collection", numbered: true);
 		Assert.Equal(8, facts.Contents.Count);
