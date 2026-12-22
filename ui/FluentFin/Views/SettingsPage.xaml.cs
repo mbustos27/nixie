@@ -185,6 +185,8 @@ public sealed partial class SettingsPage : Page
 		// pressed (by any input): the Click comes before the command runs, so the keyboard follows only a press of these buttons
 		SiloSignInButton.Click += (_, _) => _siloButtonPressed = true;
 		SiloSignOutButton.Click += (_, _) => _siloButtonPressed = true;
+		SiloSignInHereButton.Click += (_, _) => _siloButtonPressed = true; // 1.22: the yes hides it: the keyboard goes to Sign out of Silo
+		SiloRememberNetworkButton.Click += (_, _) => DispatcherQueue.TryEnqueue(() => SiloSignOutButton.Focus(FocusState.Keyboard)); // (it hides itself)
 	}
 
 	// 1.14.1 (BH-1141-M2): the page's hooks in the view model, set while it is shown (again on each show: setting twice is the same)

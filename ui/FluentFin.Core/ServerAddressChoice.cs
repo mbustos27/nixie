@@ -327,9 +327,6 @@ public static class ServerAddressChoice
 	public static string RefusedAway(string serverName, string url) =>
 		$"The device at {url} refused the sign-in to {serverName}. The saved sign-in is kept: this isn't {serverName}'s network, so it may be another device.";
 
-	/// <summary>A kept Silo sign-in held away from home, for a server saved without a Silo address: its row can't ask.</summary>
-	public const string AddBySiloAddress = "Add this server by its Silo address to sign in here.";
-
 	/// <summary>The question, on the first press of the server's row: the second press is the yes.</summary>
 	public static string AskWords(string serverName, string url) =>
 		$"This isn't {serverName}'s network. Its address, {url}, isn't encrypted, so another device here could get your sign-in. Select {serverName} again to sign in anyway.";

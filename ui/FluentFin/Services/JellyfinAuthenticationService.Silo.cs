@@ -70,7 +70,7 @@ public partial class JellyfinAuthenticationService
 		SignedIn(server, name, keep); // saved as the layer named this profile's user: a 1.10 entry of it is replaced, its files' login kept
 		foreach (var old in replaced)
 		{
-			await silo.EndAsync(old);
+			await silo.EndAsync(old, server); // (the server: its address rule holds a session at an unencrypted home address away from its network)
 		}
 
 		setupNavigationService.NavigateTo<ShellViewModel>();
@@ -97,13 +97,15 @@ public partial class JellyfinAuthenticationService
 		// Silo's own, which for a server with no Silo address of its own is the one kept with the session: an http home address
 		// beside a public Jellyfin one got the kept token unasked, away from home, at every start. Judged here by the address
 		// the token really goes to
-		if (silo.ReadSaved(user) is { } kept && SiloAddressOf(server, kept) is var goesTo && server.HoldsSecretAt(goesTo))
+		var goesTo = silo.ReadSaved(user) is { } kept ? SiloAddressOf(server, kept) : "";
+		if (server.HoldsSecretAt(goesTo))
 		{
 			logger.LogInformation("[silo] a kept session was not sent by itself: Silo's address is an unencrypted local one, and this is not the network it was saved on");
 			SavedSignInHeld = true;
-			// (a server with no Silo address of its own: its row judges its other address and never asks, so the row's words
-			// would lead nowhere)
-			SavedSignInProblem = string.IsNullOrWhiteSpace(server.SiloUrl) ? Core.ServerAddressChoice.AddBySiloAddress : Core.ServerAddressChoice.NotByItself(NameOf(server), goesTo);
+			// (a server with no Silo address of its own too: its row asks about this address, the one the kept session goes
+			// to, and the second press is the yes. It said "Add this server by its Silo address", which was no way to say yes:
+			// such a server was held on every network, its own included when no network was saved with it)
+			SavedSignInProblem = Core.ServerAddressChoice.NotByItself(NameOf(server), goesTo);
 			return false;
 		}
 
@@ -121,6 +123,7 @@ public partial class JellyfinAuthenticationService
 			// address typed for the server in this run: SignedInAgain would save it, with this network, and clear SiloUrl)
 			Core.ServerAddressChoice.ForgetTyped(server.AddressKey());
 			SignedInAgain(server, user);
+			NoteKeptNetwork(server, goesTo);
 			logger.LogInformation("[silo] the saved native sign-in went on in {Ms} ms{Migrated}", clock.ElapsedMilliseconds, migrating ? " (a 1.10 sign-in, now native)" : "");
 			return true;
 		}
@@ -142,6 +145,28 @@ public partial class JellyfinAuthenticationService
 		{
 			SavedSignInProblem = $"Couldn't sign in to {NameOf(server)}. It didn't answer in time; check that this PC can reach it (VPN, firewall), then try again.";
 			return false;
+		}
+	}
+
+	/// <summary>
+	/// A kept session of a server with no Silo address of its own went on after the person's yes: the network is noted for
+	/// the server list's offer, by the address the session went to (<see cref="SignedInAgain"/> notes it by the server's own
+	/// addresses, which for such a server are not where the session goes). Nothing is trusted by this.
+	/// </summary>
+	private void NoteKeptNetwork(SavedServer server, string goesTo)
+	{
+		if (!string.IsNullOrWhiteSpace(server.SiloUrl) || !server.NoteChosenNetwork(SavedServerExtensions.NetworkNow(), goesTo))
+		{
+			return;
+		}
+
+		try
+		{
+			settings?.SaveServerDetails();
+		}
+		catch (Exception ex)
+		{
+			logger.LogWarning("The network of a chosen sign-in couldn't be saved ({Error})", ex.GetType().Name);
 		}
 	}
 
