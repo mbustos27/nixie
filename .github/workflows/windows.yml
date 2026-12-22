@@ -136,7 +136,8 @@ jobs:
           $jpeg = [Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object MimeType -eq 'image/jpeg'
           $q = New-Object Drawing.Imaging.EncoderParameters 1
           $q.Param[0] = New-Object Drawing.Imaging.EncoderParameter ([Drawing.Imaging.Encoder]::Quality, 72L)
-          foreach ($f in Get-ChildItem "$env:RUNNER_TEMP\run\shots\*.png") {
+          # not the sign-in's own pictures: a Quick Connect code stays out of the log, even a made-up one
+          foreach ($f in Get-ChildItem "$env:RUNNER_TEMP\run\shots\*.png" | Where-Object BaseName -match '^\d+-(drivein|cinematic|editorial|classic)-') {
             $img = [Drawing.Image]::FromFile($f.FullName)
             $w = [Math]::Min(1600, $img.Width)
             $small = New-Object Drawing.Bitmap $img, $w, ([int]($img.Height * $w / $img.Width))

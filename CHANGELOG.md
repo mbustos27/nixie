@@ -5,7 +5,7 @@
 Merged to `main` since 1.20.0, newest first. The first entry is new since 1.20.1. The others are engines with no screens
 yet, a server draft and a site: their code is in 1.20.1's files, but nothing in the app calls it.
 
-- **Shuffle, a release calendar and "On your other devices" (for 1.21; 2026-12-22).** The screens for 1.17's three engines, in
+- **Shuffle, a release calendar and "On your other devices" (for 1.21; 2026-12-21).** The screens for 1.17's three engines, in
   all four themes.
   - **Shuffle** is in a show's and a season's menu and in the toolbar of a film or show library. It plays up to 100 titles
     you haven't watched. A library of shows reads the episodes of up to 8 shows, never the whole library.
