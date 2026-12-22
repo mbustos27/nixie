@@ -96,7 +96,7 @@ public sealed partial class AddFriendViewModel(FriendInbox inbox) : ObservableOb
 
 	public bool TurnsOn => inbox.NeedsTurningOn(Question);
 
-	public string PrivacyLineText => FriendInbox.PrivacyLine;
+	public string PrivacyLineText => FriendInbox.WhatItDoes;
 
 	/// <summary>The yes button; empty (no button) when there is nothing to add.</summary>
 	public string AddText => !CanAdd ? "" : TurnsOn ? "Turn on and add" : "Add";

@@ -14,7 +14,10 @@
         Nixie 1.21 (friend inbox): "Add Sam?" A web page can open this, so the key that says who it really is stands beside the name anyone can type,
         and Enter is the no. With the inbox off, the yes turns it on: what its relay sees is said here first.
     -->
-    <StackPanel MinWidth="420" Spacing="14">
+    <StackPanel
+        MinWidth="420"
+        MaxWidth="560"
+        Spacing="14">
         <TextBlock
             x:Name="DetailText"
             Text="{x:Bind ViewModel.Detail, Mode=OneWay}"

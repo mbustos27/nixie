@@ -17,8 +17,11 @@ public sealed class FriendInbox : IAsyncDisposable
 	public const string Sleep = "sleep";
 	public const string Offline = "offline";
 
-	/// <summary>The opt-in line, by the switch and in the question that turns it on. PRIVACY.md has the long form.</summary>
-	public const string PrivacyLine = "Lets friends send you suggestions and watch invites while you are offline, through a small server run for Nixie. That server sees that one key wrote to another and when, when your Nixie is connected, and your IP address. It can't see names, titles or what was sent. Messages are deleted once read, or after 30 days. Off by default.";
+	/// <summary>What it does and what its server sees, for the question that turns it on. PRIVACY.md has the long form.</summary>
+	public const string WhatItDoes = "Lets friends send you suggestions and watch invites while you are offline, through a small server run for Nixie. That server sees that one key wrote to another and when, when your Nixie is connected, and your IP address. It can't see names, titles or what was sent. Messages are deleted once read, or after 30 days.";
+
+	/// <summary>The same by the switch.</summary>
+	public const string PrivacyLine = WhatItDoes + " Off by default.";
 
 	public const string OtherWindowText = "The friend inbox is running in another Nixie window.";
 	public const string BadRelayText = "The friend inbox's server address in Nixie's settings isn't one Nixie can use.";
@@ -321,7 +324,7 @@ public sealed class FriendInbox : IAsyncDisposable
 			: new AddQuestion(AddKind.NotALink, "That isn't a Nixie friend link. Ask your friend to copy it again.");
 	}
 
-	/// <summary>Whether a yes to <paramref name="question"/> has to turn the inbox on first: the question then shows <see cref="PrivacyLine"/>.</summary>
+	/// <summary>Whether a yes to <paramref name="question"/> has to turn the inbox on first: the question then shows <see cref="WhatItDoes"/>.</summary>
 	public bool NeedsTurningOn(AddQuestion question) => question.Person?.Inbox is not null && !Enabled;
 
 	/// <summary>Yes to a question, after turning the inbox on where it needs it. What to say: that they were added, or why not.</summary>

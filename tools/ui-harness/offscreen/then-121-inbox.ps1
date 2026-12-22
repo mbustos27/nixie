@@ -25,12 +25,23 @@ function Ib-Into($Element) {
     if ($Element) { try { $Element.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView() } catch { [void][OffscreenUi]::SetFocus($Element) } }
     Start-Sleep -Milliseconds 900
 }
+# a film of Robin's in Home's Suggested by friends row, as the keyboard finds it: in the row's list, or in what holds the row's header
+function Ib-RowCard {
+    $isItem = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)
+    $at = Find-Ui -Name 'Suggested by friends' -Type 'List' -Contains -OffscreenToo
+    if (-not $at) { $at = Find-Ui -Name 'Suggested by friends' -Contains -OffscreenToo }
+    for ($up = 0; $at -and $up -lt 4; $up++) {
+        foreach ($item in $at.FindAll([System.Windows.Automation.TreeScope]::Descendants, $isItem)) { if ($item.Current.Name -match '^(Electric Ravenmoor|Island of Ashford)') { return $item } }
+        $at = [System.Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($at)
+    }
+}
 function Ib-Switch { Find-Ui -Name 'Friend inbox' -Id 'FriendInboxSwitch' -OffscreenToo }
 function Ib-On { $s = Ib-Switch; $s -and $s.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq 'On' }
 function Ib-Settings {
     Open-Nav 'Settings'
     [void](Wait-Until { Ib-Switch } -Seconds 20 -PollMs 200)
-    Ib-Into (Ib-Switch)
+    Ib-Into (Find-Ui -Name 'Direct link' -Type 'Button' -OffscreenToo) # the card under it, so the whole of the inbox's shows
+    if (-not (Find-Ui -Name 'Friend inbox' -Id 'FriendInboxSwitch')) { Ib-Into (Ib-Switch) }
 }
 # as Windows opens a nixie:// link: another Nixie.exe with --link; the exit code, or $null when it still runs after 20 s
 function Ib-OpenLink([string]$Link) {
@@ -65,7 +76,10 @@ Check "inbox121 [$ibTag]: 'Turn on and add' adds" ((Ib-Press 'Turn on and add' 1
 Check "inbox121 [$ibTag]: Robin's suggestion is said when it comes" (Ib-Has 'Robin suggests 2 titles.' 20) ''
 $ibRow = Wait-Ui -Name 'Suggested by friends' -Contains -OffscreenToo -Seconds 40
 Check "inbox121 [$ibTag]: Home gets the Suggested by friends row by itself" ([bool]$ibRow -and (Ib-Has 'Electric Ravenmoor' 10)) ''
-Ib-Into $ibRow
+Start-Sleep -Milliseconds 1500
+$ibCard = Wait-Until { Ib-RowCard } -Seconds 15 -PollMs 300
+Check "inbox121 [$ibTag]: the row has a card to reach" ([bool]$ibCard) ''
+if ($ibCard) { [void][OffscreenUi]::SetFocus($ibCard); Start-Sleep -Milliseconds 1200 } else { Ib-Into $ibRow }
 Shot 'inbox-home-row'
 
 # ---- 4. Friends
@@ -82,8 +96,9 @@ Check "inbox121 [$ibTag]: Answer asks 'Add Casey?' with no word of turning on" (
 Check "inbox121 [$ibTag]: Add makes them friends" ((Ib-Press 'Add') -and (Ib-Has 'You and Casey are friends now.' 10) -and (Ib-Has 'Remove Casey' 5)) ''
 
 # ---- 5. a suggestion out, a watch invite in
-Open-Library $fixture.movie.library
-$ibCard = Wait-Until { Find-MediaCard $fixture.movie.name } -Seconds 30 -PollMs 200
+Open-Nav 'Home'
+$ibCard = Wait-Until { Ib-RowCard } -Seconds 30 -PollMs 300
+$ibFilm = @('Electric Ravenmoor', 'Island of Ashford') | Where-Object { $ibCard -and $ibCard.Current.Name -like "$_*" } | Select-Object -First 1
 if ($ibCard) { [void][OffscreenUi]::SetFocus($ibCard); Start-Sleep -Milliseconds 500; Key 0x5D }
 $ibItem = Wait-Ui -Name 'Suggest to a friend' -Type 'MenuItem' -Contains -Seconds 8
 if ($ibItem) { [void](Invoke-Element $ibItem) }
@@ -94,7 +109,7 @@ Start-Sleep -Milliseconds 700
 Shot 'inbox-suggest'
 [void](Ib-Press 'Send')
 $ibGot = "$(Ib-Read 'casey-got.txt' 30)"
-Check "inbox121 [$ibTag]: Casey gets it, with the note" ($ibGot -eq "$($fixture.movie.name)|Tonight?") $ibGot
+Check "inbox121 [$ibTag]: Casey gets it, with the note" ($ibFilm -and $ibGot -eq "$ibFilm|Tonight?") "$ibGot (card: $(if ($ibCard) { $ibCard.Current.Name }))"
 Check "inbox121 [$ibTag]: Casey's watch invite is said" (Ib-Has 'Casey invites you to watch together' 20) ''
 Open-Nav 'Friends'
 [void](Ib-Press 'Watch together (Beta)' 15)

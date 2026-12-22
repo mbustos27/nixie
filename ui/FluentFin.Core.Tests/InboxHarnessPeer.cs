@@ -34,6 +34,7 @@ public sealed class InboxHarnessPeer
 			await Task.Delay(200);
 			foreach (var asking in robin.Inbox.Book!.Asking())
 			{
+				await Task.Delay(4000); // as a person would: "Added Robin" is read before Robin's yes brings more
 				await robin.Inbox.AcceptAsync(asking);
 			}
 
