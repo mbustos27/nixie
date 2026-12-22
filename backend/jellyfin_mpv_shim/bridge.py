@@ -2452,7 +2452,14 @@ class Bridge:
         """Seconds until try ``tries`` + 1 of an ended session's restart
         (``tries`` made, the last failing with ``error`` or None); None for
         no more tries."""
-        if getattr(error, "bridge_call_code", None) in self.SILO_RETRY_NEVER:
+        # 1.22: the UI's own word (``retryable``, BRIDGE.md section 7) comes
+        # first: it knows which refusal this is. The code alone is the
+        # guess for a UI that doesn't say.
+        said = getattr(error, "bridge_retryable", None)
+        if said is False:
+            return None
+        if (said is None and getattr(error, "bridge_call_code", None)
+                in self.SILO_RETRY_NEVER):
             return None
         wait = min(self.SILO_RETRY_S * 2 ** max(0, tries - 1),
                    self.SILO_RETRY_MAX_S)

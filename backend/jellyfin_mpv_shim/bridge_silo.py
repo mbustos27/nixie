@@ -95,7 +95,7 @@ class CallFailed(Exception):
     own (``timeout``, ``retired``)."""
 
     def __init__(self, code, message=None, status=None, retry_after_ms=None,
-                 words=None):
+                 words=None, retryable=None):
         super().__init__(code)
         self.code = code
         self.message = message
@@ -103,6 +103,9 @@ class CallFailed(Exception):
         self.retry_after_ms = retry_after_ms
         #: With ``refused``: the plain words the viewer is shown.
         self.words = words
+        #: 1.22: the UI's word on whether the same call can succeed later
+        #: (True, False), or None when it gave none.
+        self.retryable = retryable if isinstance(retryable, bool) else None
 
 
 def _n(value):
@@ -356,7 +359,7 @@ class ServerCalls:
         error = answer["error"]
         raise CallFailed(error["code"], error.get("message"),
                          error.get("status"), error.get("retryAfterMs"),
-                         error.get("words"))
+                         error.get("words"), error.get("retryable"))
 
 
 def _report(data):
@@ -463,6 +466,7 @@ class SiloForwarder:
             error.bridge_words = failed.words
             # 1.21.1: the wait the server asked for with ``busy``
             error.bridge_retry_after_ms = failed.retry_after_ms
+            error.bridge_retryable = failed.retryable       # 1.22
             self._caller.status = status
             raise error
         self._caller.status = 204 if result is None else 200

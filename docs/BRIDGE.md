@@ -209,7 +209,7 @@ the backend to change it.
 | `get_stats` | — | 1.6: the Playback stats, read from mpv **when asked and only then** (the UI asks about once a second while its panel is open, never while it is closed): result `{"itemId", "playMethod", "transcodeReasons": [string], "container", "streamFormat", "videoCodec", "videoProfile", "streamVideoCodec", "sourceWidth", "sourceHeight", "width", "height", "frameRate", "hdr", "hardwareDecoding", "droppedFrames", "delayedFrames", "audioCodec", "audioChannels", "audioSampleRate", "audioTrack", "subtitleFormat", "subtitlesOff": bool, "streamBitrate", "measuredBitrate", "bufferSeconds", "bufferBytes", "networkSpeed", "isLocal": bool, "mpvVersion"}`, every field but the two bools nullable. From the server's negotiation: the play method and its reasons, the file's container, the video stream's codec, profile and size (`source…`) and its range type (`hdr`: the server's `VideoRangeType`, e.g. `SDR`, `HDR10`, `DOVI`), the audio track's title, the subtitle's codec, and `streamBitrate` (what the server sends: a transcode's target, else the file's own; bits per second). From mpv: `streamFormat` (`file-format`), `streamVideoCodec` (`video-format`: what mpv decodes, a transcode's own codec), `width`/`height` (the decoded picture), `frameRate`, `hardwareDecoding` (the decoder in use, null for software), `droppedFrames` (output and decoder drops), `delayedFrames`, the audio's codec, channels and sample rate as decoded, `measuredBitrate` (video plus audio, bits per second), `bufferSeconds` and `bufferBytes` (the demuxer's cache ahead), `networkSpeed` (bytes per second) and `mpvVersion`. No ids but the item's, no URL, path or header. Takes no lock (a quality restart may hold the player's). **It never delays another command:** it is read beside the command queue, one read at a time (a `get_stats` sent while one is still being read is answered at once with `mpv_failed`), and answered within 1.5 s: with what mpv has answered by then, or `mpv_failed` when mpv has not answered (no property is asked after that; a property read already sent to an mpv that does not answer can hold the next `get_stats` back, answered `mpv_failed` at once, until it returns). A `stop`, `play` or `connect` ends a read in progress: its `get_stats` is answered `no_playback` at once and mpv is asked nothing more for it; the shutdown answers it `internal` before its own answer. Needs `connect` (on a `--dev` backend, a `connect` with only its window will do) (`not_connected`), then `no_playback` when nothing is playing (a `play_file` playback included). Added in protocol 1 without a version bump: an older backend answers `unknown_cmd`, and the UI shows that the stats are not available. |
 <!-- end 1.6 player -->
 <!-- 1.11 silo -->
-| `server_result` | `callId: int`, `ok: bool`, `result: object\|array\|null` (with `ok: true`) or `error: {"code", "message"?, "status"?, "retryAfterMs"?}` (with `ok: false`) | **1.11 silo.** The UI's answer to a `server_call` (§5, §7). Read beside the command queue like `ping` and `get_state`, never behind another command, and never `not_connected`. Result `{"accepted": bool}`. Added in protocol 1 without a version bump: only a backend whose `hello` lists `"silo"` in `serverKinds` sends `server_call`. |
+| `server_result` | `callId: int`, `ok: bool`, `result: object\|array\|null` (with `ok: true`) or `error: {"code", "message"?, "status"?, "retryAfterMs"?, "words"?, "retryable"?}` (with `ok: false`) | **1.11 silo.** The UI's answer to a `server_call` (§5, §7). Read beside the command queue like `ping` and `get_state`, never behind another command, and never `not_connected`. Result `{"accepted": bool}`. Added in protocol 1 without a version bump: only a backend whose `hello` lists `"silo"` in `serverKinds` sends `server_call`. |
 | `refresh_stream` | `playSessionId: string` (required) | **1.11.1 silo.** The stream link of the Silo play session `playSessionId` runs out soon: the backend restarts the item playing on it where the viewer is, on a new plan (§7, "A stream link that runs out"). Result `{"restarted": bool}`: `false`, and nothing done, when no Silo item plays on that session. Added in protocol 1 without a version bump. |
 <!-- end 1.11 silo -->
 <!-- 1.12.3 play -->
@@ -612,7 +612,7 @@ out. So the item restarts at the spot on a new plan before then:
 
 ### Errors
 
-`error` is `{"code", "message"?, "status"?, "retryAfterMs"?, "words"?}`. `message` is for the log only. No error carries a
+`error` is `{"code", "message"?, "status"?, "retryAfterMs"?, "words"?, "retryable"?}`. `message` is for the log only. No error carries a
 token, a URL with credentials, or a response body.
 <!-- 1.11 silo, S6 -->
 - **`words`** (with `refused`, for `get_play_info`): the plain words to show the viewer for a play Silo won't make. They
@@ -622,6 +622,15 @@ token, a URL with credentials, or a response body.
   message, as it shows the Jellyfin path's "nothing can play here". It drops words that break those rules and says its
   own. A backend that doesn't know the field ignores it (§2).
 <!-- end 1.11 silo, S6 -->
+- **`retryable`** (1.22, a bool, with any code): the UI's word on whether the **same call can succeed later with
+  nothing done by the viewer**. `true`: a passing condition (the server full, no room to convert, a node still
+  starting, an answer that never came). `false`: asking again changes nothing (the item is gone, the account may not
+  play it, Nixie needs an update, the sign-in ended). The UI knows which refusal it got; the code alone doesn't say
+  (`refused` covers both a full server and a play the account may never make). The backend uses it for one thing: an
+  ended session's restart that got no new session (below) is tried again unless the answer was `retryable: false`.
+  Left out (an older UI), the backend goes by the code: `not_found` and `update_required` end the tries, every other
+  code is tried again. A backend that doesn't know the field ignores it (§2). It never makes a call retry at once:
+  the waits are the backend's.
 
 | code | When | The backend treats it as |
 |---|---|---|
@@ -727,6 +736,8 @@ the URL and the timeline offset as given (S6). `headers` holds only the plan's o
   session: a restart asks `get_play_info` with `replan` of that session, which the UI makes a new start from that
   position. Its later reports and its Stopped then go to the new session. An administrator's end is answered `refused`
   (`status` 410), and the backend leaves it: the item plays on until its stream ends.
+  <!-- 1.22: with `retryable` (Errors) the UI's word decides whether a try is the last: `false` ends them, `true`
+  goes on, whatever the code; the codes named below are for an answer without it. -->
   **A restart that got no new session (1.21.1)** is tried again on a later `not_found`: after 30 s, then 60, 120 and
   240 s, then every 300 s, and never sooner than the `retryAfterMs` a `busy` answer gave. A `get_play_info` answered
   `not_found` or `update_required` ends the tries; `refused` doesn't, as it can pass (no room to transcode). Only the first failed try sends the non-fatal `error`;

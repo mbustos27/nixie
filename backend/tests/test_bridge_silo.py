@@ -770,6 +770,40 @@ class RefusedWordsTest(SiloBridgeCase):
         self.assertEqual(said, "400: the server call failed (refused)")
 
 
+class RetryableTest(SiloBridgeCase):
+    """1.22 (BRIDGE.md section 7, Errors): the UI says whether the same
+    call can succeed later (``retryable``), so the backend never guesses
+    from the code. It reaches the raised error as ``bridge_retryable``."""
+
+    def raised(self, error):
+        self.connect_silo()
+        client = self.runtime.clients[-1]
+        with Responder(self, {"get_play_info": {"error": error}}):
+            with self.assertRaises(HTTPException) as caught:
+                client.jellyfin.get_play_info(ITEM, {"Name": "p"})
+        return caught.exception
+
+    def test_the_uis_word_reaches_the_error(self):
+        for said, kept in ((True, True), (False, False), (None, None),
+                           ("yes", None), (1, None), (0, None)):
+            with self.subTest(said=said):
+                error = {"code": "refused", "status": 409}
+                if said is not None:
+                    error["retryable"] = said
+                self.assertIs(self.raised(error).bridge_retryable, kept)
+
+    def test_the_command_keeps_only_a_bool(self):
+        for said, kept in ((True, True), (False, False), ("no", None),
+                           (0, None), (None, None)):
+            args = {"callId": 3, "ok": False,
+                    "error": {"code": "busy", "retryable": said}}
+            self.assertIs(proto.validate_server_result(args)["error"][
+                "retryable"], kept)
+        self.assertIsNone(proto.validate_server_result(
+            {"callId": 3, "ok": False, "error": {"code": "busy"}})["error"][
+                "retryable"], "an older UI: not said")
+
+
 class _no_logs:
     def __enter__(self):
         return self
@@ -1360,10 +1394,11 @@ class EndedSessionTriesAgainTest(SiloBridgeCase):
             self.bridge._observe()) if n == "error"]
 
     @staticmethod
-    def silo_error(code, retry_after_ms=None):
+    def silo_error(code, retry_after_ms=None, retryable=None):
         error, _ = bridge_silo.exception_for(code)
         error.bridge_call_code = code
         error.bridge_retry_after_ms = retry_after_ms
+        error.bridge_retryable = retryable
         return error
 
     def test_a_restart_that_got_no_session_is_tried_again_later(self):
@@ -1435,6 +1470,33 @@ class EndedSessionTriesAgainTest(SiloBridgeCase):
         self.assertEqual(self.video.playback_info["PlaySessionId"], "s2")
         self.later()
         self.assertEqual(self.end(), [])
+
+    # -- 1.22: `retryable`, the UI's word --------------------------------------
+
+    def test_the_uis_no_ends_the_tries_whatever_the_code(self):
+        for code in (bridge_silo.REFUSED, bridge_silo.BUSY, "a_new_code"):
+            with self.subTest(code=code):
+                self.bridge._silo_restarted.clear()
+                self.bridge._silo_retry = None
+                self.pm.next_play = self.silo_error(code, retryable=False)
+                self.assertEqual(len(self.end()), 1)
+                self.assertIsNone(self.bridge._silo_retry)
+                for _ in range(3):
+                    self.later()
+                    self.assertEqual(self.end(), [], "asked again")
+
+    def test_the_uis_yes_goes_on_whatever_the_code(self):
+        for code in (bridge_silo.REFUSED, bridge_silo.NOT_FOUND,
+                     bridge_silo.UPDATE_REQUIRED):
+            with self.subTest(code=code):
+                self.bridge._silo_restarted.clear()
+                self.bridge._silo_retry = None
+                self.pm.next_play = self.silo_error(code, retryable=True)
+                self.assertEqual(len(self.end()), 1)
+                self.assertEqual(self.wait_now(), 30)
+                self.later()
+                self.pm.next_play = "fail"
+                self.assertEqual(len(self.end()), 1, "never asked again")
 
     def test_the_wait_starts_over_for_another_session(self):
         for _ in range(3):
