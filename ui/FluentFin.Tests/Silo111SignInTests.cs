@@ -443,6 +443,51 @@ public sealed class Silo111SignInTests : IDisposable
 	}
 
 	/// <summary>
+	/// The review's Major 2: a server with a public https address AND a home http address, and a kept Silo session at
+	/// another home address. A network is remembered for the whole server, so remembering it for the kept session would
+	/// send the server's saved Jellyfin sign-in to the home http address there, unasked, where it goes to the https one.
+	/// No offer for such a session: it is asked about once a run, and the Jellyfin sign-in keeps going to https.
+	/// </summary>
+	[Fact]
+	public async Task AKeptSiloSession_OfAServerWithAPublicAndAnotherHomeAddress_IsNeverOfferedToRemember_AndTheJellyfinSignInStaysOnHttps()
+	{
+		const string id = "den-held-two-addresses";
+		const string homeLayer = "http://192.168.1.30:8096";
+		FluentFin.Helpers.SavedServerExtensions.NetworkForTests.Value = CafeWifi;
+		try
+		{
+			Kept(Start(), id, "", names: [], local: homeLayer);
+			var run = await NewRun(id);
+			var saved = Assert.Single(run.Settings.Servers);
+			Assert.Equal(Open, FluentFin.Helpers.SavedServerExtensions.SignInChoice(saved, CafeWifi).Url);
+			var list = List(run, id);
+			await list.Vm.OpenSavedServerCommand.ExecuteAsync(saved);
+			Assert.Equal(ServerAddressChoice.AskWords("Den", HomeSilo), list.Vm.ErrorMessage);
+			list.Now += TimeSpan.FromSeconds(2);
+			await list.Vm.OpenSavedServerCommand.ExecuteAsync(saved);
+			Assert.Equal(1, list.Opened(Shell)); // the yes still signs in
+
+			var next = await NewRun(id);
+			saved = Assert.Single(next.Settings.Servers);
+			Assert.True(next.Auth.SavedSignInHeld); // asked about once a run
+			list = List(next, id);
+			await list.Vm.OnNavigatedTo(Assert.Single(Pages(next)).Parameter!);
+			Assert.False(list.Vm.HasRememberOffer);
+			list.Vm.RememberNetworkCommand.Execute(null);
+			Assert.Empty(saved.TrustedNetworks);
+			Assert.Empty(Assert.Single(Start().Settings.Servers).TrustedNetworks);
+			Assert.Equal(Open, FluentFin.Helpers.SavedServerExtensions.SignInChoice(saved, CafeWifi).Url); // where the Jellyfin sign-in goes
+			Assert.False(FluentFin.Helpers.SavedServerExtensions.SignInChoice(saved, CafeWifi).AskFirst);
+		}
+		finally
+		{
+			FluentFin.Helpers.SavedServerExtensions.NetworkForTests.Value = null;
+			ServerAddressChoice.Forget(id);
+			ServerAddressChoice.ForgetClosedOffers();
+		}
+	}
+
+	/// <summary>
 	/// The two saved shapes with NO network saved for the Silo address (only a public address was saved with the server): the
 	/// server's own Silo address kept (added at Silo's address in 1.9.1 or 1.10, or signed in to Silo natively since 1.11),
 	/// or dropped (a Jellyfin address typed for it since). Nothing on this PC says which network is the server's, so every
@@ -637,7 +682,7 @@ public sealed class Silo111SignInTests : IDisposable
 			await list.Vm.OpenSavedServerCommand.ExecuteAsync(saved);
 			Assert.Equal(1, list.Opened(Shell));
 			Assert.True(_silo.SignIns() > sent);
-			Assert.Equal(["CafeWifi"], saved.ChosenNetwork);
+			Assert.Empty(saved.ChosenNetwork); // (the review's Major 2: the server has a public address and another home address: never offered, asked once a run)
 			Assert.Equal(["HomeWifi"], saved.LocalNetworkNames); // home is still home
 
 			// the yes holds for the run: the row opens what it opens at home, with no second question

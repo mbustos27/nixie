@@ -147,8 +147,18 @@ public static class SavedServerExtensions
 		FluentFin.Core.ServerAddressChoice.CanRemember(now) && server.ChosenNetwork.SequenceEqual(now.Names) && server.AsksAt(keptSiloUrl, now);
 
 	// whether a sign-in to this server is asked about here: where its saved sign-in goes, or where a kept Silo session of it does
+	// (the review's Major 2: not for a kept session of a server that has a public address and another home address too.
+	// A network is remembered for the whole server, so remembering it for the kept session would also send the server's
+	// saved sign-in to that home address there, unasked, where it went to the public one. Such a session is asked about
+	// once a run)
 	private static bool AsksAt(this SavedServer server, string? keptSiloUrl, FluentFin.Core.NetworkFacts now) =>
-		server.SignInIsAway(now) || (!string.IsNullOrWhiteSpace(keptSiloUrl) && server.SecretIsAwayAt(keptSiloUrl, now));
+		server.SignInIsAway(now) || (!string.IsNullOrWhiteSpace(keptSiloUrl) && server.SecretIsAwayAt(keptSiloUrl, now) && !server.HasAnotherHomeAddress(keptSiloUrl));
+
+	private static bool HasAnotherHomeAddress(this SavedServer server, string keptSiloUrl)
+	{
+		var (local, open) = server.Addresses();
+		return !string.IsNullOrWhiteSpace(open) && !string.IsNullOrWhiteSpace(local) && !FluentFin.Core.ServerAddressChoice.SameAddress(local, keptSiloUrl);
+	}
 
 	/// <summary>
 	/// 1.22: where a saved sign-in to this server goes now, and whether to ask first. A Silo server's goes to Silo's own
