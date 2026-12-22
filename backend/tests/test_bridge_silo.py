@@ -1499,6 +1499,30 @@ class EndedSessionTriesAgainTest(SiloBridgeCase):
         self.assertEqual(notices, [1, 0, 0, 0, 0, 0, 0],
                          "the same notice again on every try")
 
+    # -- 1.22: the playback hunt's m1 ------------------------------------------
+
+    def test_a_reopen_queued_behind_another_restart_does_nothing(self):
+        """After a wake or an outage the ended session's restart and the
+        silent stream's reopen can be queued back to back: the video
+        restarted twice. The reopen is for the session it was asked for."""
+        from jellyfin_mpv_shim import playback_stalls
+
+        pm, video = self.pm, self.video
+        pm.on_negotiate = lambda: video.playback_info.update(
+            PlaySessionId="s2")
+
+        def act():
+            self.bridge._silo_session_ended(tb.A, "s1")
+            self.assertEqual(self.bridge._stream_silent(1),
+                             playback_stalls.ASKED)
+
+        seen = self.restarts(pm, act)
+        self.assertEqual(len(seen), 1, "the video restarted twice")
+        self.assertEqual(video.playback_info["PlaySessionId"], "s2")
+        # the control: with no other restart ahead of it, the reopen runs
+        self.assertEqual(len(self.restarts(
+            pm, lambda: self.bridge._stream_silent(2))), 1)
+
     def test_the_servers_own_wait_is_kept_when_longer(self):
         self.pm.next_play = self.silo_error(bridge_silo.BUSY, 90000)
         self.assertEqual(len(self.end()), 1)

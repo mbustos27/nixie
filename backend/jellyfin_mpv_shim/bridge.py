@@ -2748,7 +2748,16 @@ class Bridge:
             "itemId": proto.item_id_out(getattr(video, "item_id", None)),
             "attempt": attempt, "of": playback_stalls.MAX_REOPENS})
 
+        reopen_session = _play_session(video)
+
         def reopen():
+            if _play_session(video) != reopen_session:
+                # 1.22: another restart came first (after a wake or an
+                # outage the ended Silo session's is queued just ahead):
+                # the stream is new already, and the video restarted twice.
+                log.info("Not reopening %s: it has a new play session "
+                         "since.", getattr(video, "item_id", "an item"))
+                return
             self._local.stream_reopen = video
             try:
                 pm.restart_playback()
