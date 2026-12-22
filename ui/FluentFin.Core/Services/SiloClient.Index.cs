@@ -516,16 +516,11 @@ public sealed partial class SiloClient : ISiloCardPictures
 		{
 			var known = IndexLookup?.Invoke(distinct) ?? new Dictionary<Guid, IndexEntry>();
 			var outside = new List<Guid>();
-			var pictures = new List<Guid>();
 			foreach (var id in distinct)
 			{
 				if (known.TryGetValue(id, out var entry))
 				{
 					cards[id] = entry.ToDto();
-					if (LacksPicture(cards[id]))
-					{
-						pictures.Add(id); // its picture's address isn't known now: its own page brings a fresh one
-					}
 				}
 				else
 				{
@@ -533,6 +528,10 @@ public sealed partial class SiloClient : ISiloCardPictures
 				}
 			}
 
+			// the first ones whose picture's address isn't known now: their own pages bring fresh ones. Off the caller's thread: it may look
+			// for a file per card (1.21.1)
+			var indexed = cards.Values.ToList();
+			var pictures = await Task.Run(() => indexed.Where(LacksPicture).Take(SiloIndexReads.CardDetailsPerAsk).Select(x => x.Id!.Value).ToList(), cancellationToken).ConfigureAwait(false);
 			if (cards.Count > 0)
 			{
 				await LayMarks(cards, cancellationToken).ConfigureAwait(false);
@@ -567,11 +566,15 @@ public sealed partial class SiloClient : ISiloCardPictures
 	}
 
 	/// <inheritdoc/>
-	public bool LacksPicture(BaseItemDto card) =>
-		card.Id is { } id && card.ImageTags?.AdditionalData is { } tags && tags.TryGetValue(nameof(ImageType.Primary), out var value) && $"{value}" is { Length: > 0 } tag
-			&& ServerImages.Silo.Find(id, nameof(ImageType.Primary), tag, 0) is null && !IndexReads.NoPicture.ContainsKey(id)
-			&& (IndexNativeId(id, SiloIdKind.Item) ?? IndexNativeId(id, SiloIdKind.Season)) is { Length: > 0 }
-			&& ServerImages.Keeper?.HasSaved(BaseUrl, id, nameof(ImageType.Primary), tag) != true;
+	public bool LacksPicture(BaseItemDto card) => NoAddress(card) && ServerImages.Keeper?.HasSaved(BaseUrl, card.Id!.Value, nameof(ImageType.Primary), PosterTag(card)) != true;
+
+	/// <inheritdoc/>
+	public bool NoAddress(BaseItemDto card) =>
+		card.Id is { } id && PosterTag(card) is { } tag && ServerImages.Silo.Find(id, nameof(ImageType.Primary), tag, 0) is null && !IndexReads.NoPicture.ContainsKey(id)
+			&& (IndexNativeId(id, SiloIdKind.Item) ?? IndexNativeId(id, SiloIdKind.Season)) is { Length: > 0 };
+
+	private static string? PosterTag(BaseItemDto card) =>
+		card.ImageTags?.AdditionalData is { } tags && tags.TryGetValue(nameof(ImageType.Primary), out var value) && $"{value}" is { Length: > 0 } tag ? tag : null;
 
 	/// <summary>
 	/// Nixie 1.15.1 (<see cref="ISiloCardPictures"/>): the cards <see cref="GetItemsByIds"/> left past its <see cref="SiloIndexReads.CardDetailsPerAsk"/>

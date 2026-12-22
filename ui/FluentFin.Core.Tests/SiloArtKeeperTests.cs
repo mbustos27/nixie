@@ -5,6 +5,7 @@ using FluentFin.Core.Services;
 using FluentFin.Core.Tests.Outside;
 using Jellyfin.Sdk.Generated.Models;
 using Jellyfin.Sdk.WebSockets;
+using Xunit.Abstractions;
 
 namespace FluentFin.Core.Tests;
 
@@ -22,13 +23,14 @@ public sealed class SiloArtKeeperTests : IDisposable
 	private static readonly Guid Film = Guid.Parse("02c00103-0000-0000-0000-000000000603");
 	private static readonly Guid Show = Guid.Parse("02c10303-0000-0000-0000-000000073587");
 
+	private readonly ITestOutputHelper output;
 	private readonly string _folder = Path.Combine(Path.GetTempPath(), "nixie-siloart-test-" + Guid.NewGuid().ToString("N"));
 
 	// the clocks: this PC's and the server's (the same unless a test moves one)
 	private DateTimeOffset _now = DateTimeOffset.FromUnixTimeSeconds(1_800_000_000);
 	private DateTimeOffset _serverNow;
 
-	public SiloArtKeeperTests() => _serverNow = _now;
+	public SiloArtKeeperTests(ITestOutputHelper output) => (this.output, _serverNow) = (output, _now);
 
 	public void Dispose()
 	{
@@ -190,6 +192,74 @@ public sealed class SiloArtKeeperTests : IDisposable
 		Assert.Equal([changed], await client.ReadPicturesAsync([.. index.Values.Select(x => x.ToDto())]));
 		Assert.Equal(1, silo.DetailRequests);
 		Assert.False(client.LacksPicture(index[changed].ToDto()));
+	}
+
+	// 1.21.1 (the review): a page of 5,000 cards looked for a file per card on the page's thread, and again after each 12 posters
+	[Fact]
+	public async Task APageOf5000_LooksForItsSavedPosters_Once_AndNeverOnThePagesThread()
+	{
+		const int Count = 5000;
+		using var home = NewHomeCache();
+		var (keeper, store, _, _, _) = Make(home);
+		using var _k = keeper;
+		await keeper.ListLoaded();
+		var silo = new FakeSilo().WithFilms(Count);
+		var client = await SiloIndexReadsTests.Client(silo);
+		var cards = Enumerable.Range(0, Count).Select(i => new BaseItemDto
+		{
+			Id = SiloIndexReadsTests.Film(i), Type = BaseItemDto_Type.Movie,
+			ImageTags = new() { AdditionalData = new Dictionary<string, object> { ["Primary"] = SiloArtwork.TagOf(silo.PosterOf(i))! } },
+		}).ToList();
+		var index = await SiloIndexReadsTests.IndexOf(client, Count); // (the ids Silo knows them by)
+		foreach (var card in cards) // every one in the saved list, its file gone: the longest look
+		{
+			store.Urls[(card.Id!.Value, "Primary")] = Signed(card.Id.Value, "poster", 500);
+			keeper.Find(store, Server, card.Id.Value, "Primary", $"{card.ImageTags!.AdditionalData["Primary"]}", 302);
+		}
+
+		client.BeginCatalog(silo.Get, SiloBudget.ForClient(client), new SiloIds(Path.Combine(_folder, "ids"), "test"), usePictures: false);
+		client.IndexLookup = ids => ids.Where(index.ContainsKey).ToDictionary(x => x, x => index[x]);
+		using var page = new PageThread();
+		var looks = new Looks(keeper);
+		var drawn = 0;
+		var (pictures, start) = await page.Run(() =>
+		{
+			ServerImages.SiloForTests(client.Artwork!);
+			ServerImages.KeeperForTests(looks);
+			var made = new SiloRowPictures(() => client, () => cards, came => drawn += came.Count);
+			var watch = System.Diagnostics.Stopwatch.StartNew();
+			made.Again();
+			return (made, watch.Elapsed);
+		});
+		await pictures.Read;
+
+		var all = await page.Run(() =>
+		{
+			using var art = ServerImages.SiloForTests(client.Artwork!);
+			using var scope = ServerImages.KeeperForTests(keeper);
+			var watch = System.Diagnostics.Stopwatch.StartNew();
+			_ = cards.Count(client.LacksPicture);
+			return watch.Elapsed;
+		});
+		output.WriteLine($"[ms] {Count} cards: {start.TotalMilliseconds:0.0} ms on the page's thread at the start; a look for every file {all.TotalMilliseconds:0.0} ms; {looks.Threads.Count} looks");
+
+		Assert.Equal(SiloRowPictures.MostAVisit, silo.DetailRequests);
+		Assert.Equal(SiloRowPictures.MostAVisit, drawn);
+		Assert.DoesNotContain(page.Id, looks.Threads);
+		Assert.InRange(looks.Threads.Count, Count, Count + SiloRowPictures.MostAVisit); // each card once, and each asked once more by the client
+	}
+
+	private sealed class Looks(ISiloArtworkKeeper keeper) : ISiloArtworkKeeper
+	{
+		public ConcurrentBag<int> Threads { get; } = [];
+
+		public string? Find(ISiloArtwork store, string? baseUrl, Guid owner, string kind, string? tag, int width) => keeper.Find(store, baseUrl, owner, kind, tag, width);
+
+		public bool HasSaved(string? baseUrl, Guid owner, string kind, string? tag)
+		{
+			Threads.Add(Environment.CurrentManagedThreadId);
+			return keeper.HasSaved(baseUrl, owner, kind, tag);
+		}
 	}
 
 	// ---- 2: saved pages ----

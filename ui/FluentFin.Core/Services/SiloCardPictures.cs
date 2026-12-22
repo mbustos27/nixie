@@ -21,6 +21,12 @@ public interface ISiloCardPictures
 	/// answered without a picture, or no longer has, doesn't lack one).
 	/// </summary>
 	bool LacksPicture(BaseItemDto card);
+
+	/// <summary>
+	/// 1.21.1: <see cref="LacksPicture"/> without the look at this PC's saved pictures (a file each): from memory only, so a page's thread
+	/// can ask it of every card.
+	/// </summary>
+	bool NoAddress(BaseItemDto card);
 }
 
 public static class SiloCardPicturesOf

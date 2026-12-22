@@ -31,6 +31,7 @@ internal sealed class PicturesOfSilo
 	{
 		var pictures = client.As<ISiloCardPictures>();
 		pictures.Setup(x => x.LacksPicture(It.IsAny<BaseItemDto>())).Returns((BaseItemDto x) => !Known.Contains(x.Id!.Value) && !_answeredNone.Contains(x.Id.Value));
+		pictures.Setup(x => x.NoAddress(It.IsAny<BaseItemDto>())).Returns((BaseItemDto x) => !Known.Contains(x.Id!.Value) && !_answeredNone.Contains(x.Id.Value));
 		pictures.Setup(x => x.ReadPicturesAsync(It.IsAny<IReadOnlyList<BaseItemDto>>(), It.IsAny<CancellationToken>()))
 			.Returns(async (IReadOnlyList<BaseItemDto> cards, CancellationToken cancel) =>
 			{
