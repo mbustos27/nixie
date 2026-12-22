@@ -757,6 +757,10 @@ def validate_server_result(args):
         "status": status if _is_int(status) else None,
         "retryAfterMs": retry if _is_int(retry) and retry >= 0 else None,
         "words": viewer_words(error.get("words")),
+        # 1.22: whether the same call can succeed later with nothing done
+        # by the viewer; None when the UI doesn't say (an older one)
+        "retryable": (error.get("retryable")
+                      if isinstance(error.get("retryable"), bool) else None),
     }}
 
 

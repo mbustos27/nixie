@@ -1326,6 +1326,7 @@ class Bridge:
         #: 1.21.1: (session, not before): the ended session whose restart
         #: got no new one, and when it may be tried again.
         self._silo_retry = None
+        self._quiet_start = None        # 1.22: `_observe`
         runtime.on_session_ended = self._silo_session_ended
         #: 1.12.2 hotfix: the Silo play session Silo ended while mpv was
         #: paused, left paused with no new session until Play or a seek
@@ -1817,6 +1818,10 @@ class Bridge:
             if restart is not None:
                 with self._state_lock:
                     self._restart_shown = (video, before)
+                    if getattr(self._local, "restart_quiet", False):
+                        # 1.22: a later try of an ended Silo session asks
+                        # in the background (`_observe`)
+                        self._quiet_start = start
             else:
                 # 1.12.3 play (the review): every start that is not a
                 # restart is a viewing of its own for the stall watch: a
@@ -1866,6 +1871,9 @@ class Bridge:
                 raise
             finally:
                 self._local.start = outer_start
+                with self._state_lock:
+                    if self._quiet_start is start:
+                        self._quiet_start = None
                 reached = start["loaded"]
                 with self._state_lock:
                     if self._committed is video:
@@ -2452,7 +2460,14 @@ class Bridge:
         """Seconds until try ``tries`` + 1 of an ended session's restart
         (``tries`` made, the last failing with ``error`` or None); None for
         no more tries."""
-        if getattr(error, "bridge_call_code", None) in self.SILO_RETRY_NEVER:
+        # 1.22: the UI's own word (``retryable``, BRIDGE.md section 7) comes
+        # first: it knows which refusal this is. The code alone is the
+        # guess for a UI that doesn't say.
+        said = getattr(error, "bridge_retryable", None)
+        if said is False:
+            return None
+        if (said is None and getattr(error, "bridge_call_code", None)
+                in self.SILO_RETRY_NEVER):
             return None
         wait = min(self.SILO_RETRY_S * 2 ** max(0, tries - 1),
                    self.SILO_RETRY_MAX_S)
@@ -2598,7 +2613,7 @@ class Bridge:
         pm.should_send_timeline = False         # and no more progress
         with self._state_lock:
             self._silo_parked = {"video": video, "session": session,
-                                 "reopening": False}
+                                 "reopening": False, "play": False}
         log.info("The ended Silo play session of %s was paused: it stays "
                  "paused, and Play or a seek opens a new one from here.",
                  item or "an item")
@@ -2615,6 +2630,30 @@ class Bridge:
             return None
         return parked
 
+    def _parked_asks(self, pm, play):
+        """1.22: a ``pause``, ``unpause`` or ``toggle_pause`` (``play``
+        False, True, None) for a parked item. True when it was taken here.
+        Play opens a new session (`_reopen_parked`); while that reopen
+        waits its turn or negotiates, each of the three is the viewer's
+        latest word, and the reopen ends in it. Play then Pause was
+        swallowed: the toggle found the reopen under way and did nothing,
+        an absolute pause found mpv paused already, and the reopen then
+        played. False: not parked, or nothing to do here (a Pause of a
+        parked item with no reopen under way is mpv's)."""
+        parked = self._parked(pm)
+        if parked is None:
+            return False
+        with self._state_lock:
+            if parked["reopening"]:
+                parked["play"] = (not parked["play"] if play is None
+                                  else bool(play))
+                return True
+        if play is None:
+            play = self._mpv_paused(pm)     # a toggle of a paused one: Play
+        if not play:
+            return False
+        return self._reopen_parked(pm, play=True)
+
     def _reopen_parked(self, pm, play):
         """Play (``play`` True) of a parked item: a restart from the spot on
         the play worker -- a ``replan`` of the ended session, which the UI
@@ -2627,6 +2666,7 @@ class Bridge:
             if parked["reopening"]:
                 return True
             parked["reopening"] = True
+            parked["play"] = bool(play)     # `_parked_asks` may change it
         video, session = parked["video"], parked["session"]
         log.info("Opening a new Silo play session of %s from where it was "
                  "paused.", getattr(video, "item_id", "an item"))
@@ -2638,20 +2678,43 @@ class Bridge:
                     # (a quality or track change, a seek) and has opened
                     # the new session, ending paused as a restart of a
                     # paused item does. The viewer's Play was answered ok
-                    # for this reopen: it is still owed.
-                    if play and pm._video is video:
+                    # for this reopen: it is still owed -- unless a Pause
+                    # came after it (1.22, `_parked_asks`).
+                    with self._state_lock:
+                        wanted = parked["play"]
+                    if wanted and pm._video is video:
                         pm.play_if_paused()
                     return
                 self._local.silo_reopen = video
                 # 1.21.1: mpv is paused (it is parked) and the viewer has
                 # asked for Play: the restart is told, not left to read
-                # mpv's pause (`_restart_stays_paused`).
-                self._local.restart_paused = not play
+                # mpv's pause (`_restart_stays_paused`). 1.22: what they
+                # ask for now -- a Pause since the Play counts.
+                with self._state_lock:
+                    wanted = parked["play"]
+                self._local.restart_paused = not wanted
                 try:
                     pm.restart_playback()
                 finally:
                     self._local.silo_reopen = None
                     self._local.restart_paused = None
+                if pm._video is video and _play_session(video) == session:
+                    # 1.22 (the playback hunt's m3): no new session (Silo
+                    # refused or was away). It stays parked, and paused as
+                    # its message says: unpaused by mpv's own keys it ran on
+                    # with no session, and `_parked_step` asked Silo again
+                    # on every sample. The next Play asks once more.
+                    pm.pause_if_playing()
+                    return
+                with self._state_lock:
+                    latest = parked["play"]
+                if (latest != wanted and pm._video is video
+                        and _play_session(video) != session):
+                    # asked while the new session opened: the last word
+                    if latest:
+                        pm.play_if_paused()
+                    else:
+                        pm.pause_if_playing()
             finally:
                 with self._state_lock:
                     parked["reopening"] = False
@@ -2693,7 +2756,16 @@ class Bridge:
             "itemId": proto.item_id_out(getattr(video, "item_id", None)),
             "attempt": attempt, "of": playback_stalls.MAX_REOPENS})
 
+        reopen_session = _play_session(video)
+
         def reopen():
+            if _play_session(video) != reopen_session:
+                # 1.22: another restart came first (after a wake or an
+                # outage the ended Silo session's is queued just ahead):
+                # the stream is new already, and the video restarted twice.
+                log.info("Not reopening %s: it has a new play session "
+                         "since.", getattr(video, "item_id", "an item"))
+                return
             self._local.stream_reopen = video
             try:
                 pm.restart_playback()
@@ -3718,7 +3790,7 @@ class Bridge:
     def _set_paused(self, value):
         pm = self._require_player()
         self._need_playback(pm)
-        if not value and self._reopen_parked(pm, play=True):
+        if self._parked_asks(pm, play=not value):
             return {}       # 1.12.2 hotfix: Play of an ended Silo session
         self._transport(
             pm, "pause" if value else "unpause",
@@ -3730,8 +3802,7 @@ class Bridge:
     def cmd_toggle_pause(self, args):
         pm = self._require_player()
         self._need_playback(pm)
-        if (self._parked(pm) is not None and self._mpv_paused(pm)
-                and self._reopen_parked(pm, play=True)):
+        if self._parked_asks(pm, play=None):
             return {}       # 1.12.2 hotfix: Play of an ended Silo session
 
         def toggle(p):
@@ -4645,6 +4716,12 @@ class Bridge:
             return obs
         obs.video = pm._video
         obs.start_in_progress = bool(pm._start_in_progress)
+        with self._state_lock:
+            quiet = self._quiet_start
+        # 1.22: a later try of an ended Silo session (`_silo_session_ended`)
+        # that is only asking: what plays goes on playing, and the state
+        # says so. Once the new plan loads it is a restart like any other.
+        obs.quiet_restart = quiet is not None and not quiet["loaded"]
         if obs.video is not None:
             # fluentfin-mpv: the ``segments`` and ``next`` events.
             obs.segments = self.runtime.segments_of(obs.video)

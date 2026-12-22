@@ -770,6 +770,40 @@ class RefusedWordsTest(SiloBridgeCase):
         self.assertEqual(said, "400: the server call failed (refused)")
 
 
+class RetryableTest(SiloBridgeCase):
+    """1.22 (BRIDGE.md section 7, Errors): the UI says whether the same
+    call can succeed later (``retryable``), so the backend never guesses
+    from the code. It reaches the raised error as ``bridge_retryable``."""
+
+    def raised(self, error):
+        self.connect_silo()
+        client = self.runtime.clients[-1]
+        with Responder(self, {"get_play_info": {"error": error}}):
+            with self.assertRaises(HTTPException) as caught:
+                client.jellyfin.get_play_info(ITEM, {"Name": "p"})
+        return caught.exception
+
+    def test_the_uis_word_reaches_the_error(self):
+        for said, kept in ((True, True), (False, False), (None, None),
+                           ("yes", None), (1, None), (0, None)):
+            with self.subTest(said=said):
+                error = {"code": "refused", "status": 409}
+                if said is not None:
+                    error["retryable"] = said
+                self.assertIs(self.raised(error).bridge_retryable, kept)
+
+    def test_the_command_keeps_only_a_bool(self):
+        for said, kept in ((True, True), (False, False), ("no", None),
+                           (0, None), (None, None)):
+            args = {"callId": 3, "ok": False,
+                    "error": {"code": "busy", "retryable": said}}
+            self.assertIs(proto.validate_server_result(args)["error"][
+                "retryable"], kept)
+        self.assertIsNone(proto.validate_server_result(
+            {"callId": 3, "ok": False, "error": {"code": "busy"}})["error"][
+                "retryable"], "an older UI: not said")
+
+
 class _no_logs:
     def __enter__(self):
         return self
@@ -942,6 +976,28 @@ class PositionsTest(SiloBridgeCase):
             act()
             self.run_plays()
         return seen
+
+    def test_a_sample_mpv_did_not_answer_sends_no_position(self):
+        """1.22 (the playback hunt's m4): the sample's failure is swallowed,
+        and no position read as 0: a ``position`` event at 0, which the UI
+        kept as the latest place and reported if the backend then died. No
+        event; the next good sample's goes out."""
+        pm, video = self.playing(0.0, 1234.5)
+        events = self.bridge.tracker.update(self.bridge._observe())
+        self.assertEqual([d["positionTicks"] for n, d in events
+                          if n == "position"], [12345000000])
+        for _ in range(3):
+            obs = self.bridge._observe()
+            obs.position = obs.duration = None      # mpv gave no answer
+            obs.now += 60
+            events = self.bridge.tracker.update(obs)
+            self.assertEqual([d for n, d in events if n == "position"], [])
+        pm._player.playback_time = 1240.0
+        obs = self.bridge._observe()
+        obs.now += 300
+        events = self.bridge.tracker.update(obs)
+        self.assertEqual([d["positionTicks"] for n, d in events
+                          if n == "position"], [12400000000])
 
     def test_a_seek_is_mpvs_time_of_the_items_position(self):
         """Review Major 1: resumed at 1:00:00 on a transcode whose stream
@@ -1301,6 +1357,93 @@ class PausedEndTest(SiloBridgeCase):
         self.assertEqual(len(seen), 1)
         self.assertTrue(pm._player.pause)
 
+    # -- 1.22: Play then Pause before the reopen: the last one wins -----------
+
+    def test_presses_before_the_reopen_runs_end_in_the_last_one(self):
+        """The second press was swallowed (the reopen was under way), and
+        the reopen then played."""
+        for presses, paused in ((("toggle_pause", "toggle_pause"), True),
+                                (("unpause", "pause"), True),
+                                (("toggle_pause", "pause"), True),
+                                (("unpause", "toggle_pause"), True),
+                                (("unpause", "pause", "unpause"), False),
+                                (("pause", "unpause"), False),
+                                (("toggle_pause",) * 3, False)):
+            with self.subTest(presses=presses):
+                self.bridge._silo_restarted.clear()
+                pm, video = self.paused_at(754.0)
+                self.end(pm)
+                self.new_session_on_restart(pm, video)
+
+                def act():
+                    for press in presses:
+                        self.assertTrue(self.send(press)["ok"])
+
+                seen = self.restarts(pm, act)
+                self.assertEqual(len(seen), 1, "one new session")
+                self.assertEqual(video.playback_info["PlaySessionId"], "s2")
+                self.assertEqual(bool(pm._player.pause), paused)
+
+    def test_a_press_while_the_new_session_opens_is_the_last_word(self):
+        """... and one that lands while the reopen is negotiating."""
+        for first, then, paused in (("unpause", "pause", True),
+                                    ("unpause", "toggle_pause", True)):
+            with self.subTest(then=then):
+                self.bridge._silo_restarted.clear()
+                pm, video = self.paused_at(754.0)
+                self.end(pm)
+
+                def negotiate():
+                    self.assertTrue(self.elsewhere(then)["ok"])
+                    video.playback_info.update(PlaySessionId="s2")
+
+                pm.on_negotiate = negotiate
+                seen = self.restarts(pm, lambda: self.send(first))
+                self.assertEqual(len(seen), 1)
+                self.assertEqual(video.playback_info["PlaySessionId"], "s2")
+                self.assertEqual(bool(pm._player.pause), paused)
+
+    def test_mpvs_own_unpause_while_silo_refuses_asks_once(self):
+        """1.22 (the playback hunt's m3): unpaused from mpv's own keys while
+        Silo gives no new session, it ran on with the monitor asking Silo
+        again on every half-second sample. It is paused again, as its
+        message says, and asked once."""
+        pm, video = self.paused_at(754.0)
+        self.end(pm)
+        pm._player.pause = False        # mpv's own key or bar
+        asks = 0
+        for _ in range(10):
+            pm.next_play = "fail"       # Silo refuses, every time
+            obs = self.bridge._observe()
+            asks += len(self.restarts(
+                pm, lambda: self.bridge._parked_step(obs)))
+        pm.next_play = "load"
+        self.assertEqual(asks, 1, "Silo was asked on every sample")
+        self.assertTrue(pm._player.pause, "it ran on with no session")
+        self.assertEqual(video.playback_info["PlaySessionId"], "s1")
+        # Play still opens one, once Silo answers
+        self.new_session_on_restart(pm, video)
+        self.assertEqual(len(self.restarts(
+            pm, lambda: self.send("unpause"))), 1)
+        self.assertFalse(pm._player.pause)
+        self.assertEqual(video.playback_info["PlaySessionId"], "s2")
+
+    def test_play_then_pause_after_a_change_ends_paused(self):
+        """With 1.21.1's owed Play: a quality change, Play, then Pause,
+        all before the change's restart has run."""
+        pm, video = self.paused_at(754.0)
+        self.end(pm)
+        self.new_session_on_restart(pm, video)
+
+        def act():
+            self.assertTrue(self.send("set_quality",
+                                      {"bitrate": 4000000})["ok"])
+            self.assertTrue(self.send("unpause")["ok"])
+            self.assertTrue(self.send("pause")["ok"])
+
+        self.assertEqual(len(self.restarts(pm, act)), 1)
+        self.assertTrue(pm._player.pause, "the Pause was lost")
+
     def test_a_stream_link_coming_due_restarts_nothing(self):
         pm, video = self.paused_at(754.0)
         self.end(pm)
@@ -1360,10 +1503,11 @@ class EndedSessionTriesAgainTest(SiloBridgeCase):
             self.bridge._observe()) if n == "error"]
 
     @staticmethod
-    def silo_error(code, retry_after_ms=None):
+    def silo_error(code, retry_after_ms=None, retryable=None):
         error, _ = bridge_silo.exception_for(code)
         error.bridge_call_code = code
         error.bridge_retry_after_ms = retry_after_ms
+        error.bridge_retryable = retryable
         return error
 
     def test_a_restart_that_got_no_session_is_tried_again_later(self):
@@ -1402,6 +1546,30 @@ class EndedSessionTriesAgainTest(SiloBridgeCase):
         self.assertEqual(notices, [1, 0, 0, 0, 0, 0, 0],
                          "the same notice again on every try")
 
+    # -- 1.22: the playback hunt's m1 ------------------------------------------
+
+    def test_a_reopen_queued_behind_another_restart_does_nothing(self):
+        """After a wake or an outage the ended session's restart and the
+        silent stream's reopen can be queued back to back: the video
+        restarted twice. The reopen is for the session it was asked for."""
+        from jellyfin_mpv_shim import playback_stalls
+
+        pm, video = self.pm, self.video
+        pm.on_negotiate = lambda: video.playback_info.update(
+            PlaySessionId="s2")
+
+        def act():
+            self.bridge._silo_session_ended(tb.A, "s1")
+            self.assertEqual(self.bridge._stream_silent(1),
+                             playback_stalls.ASKED)
+
+        seen = self.restarts(pm, act)
+        self.assertEqual(len(seen), 1, "the video restarted twice")
+        self.assertEqual(video.playback_info["PlaySessionId"], "s2")
+        # the control: with no other restart ahead of it, the reopen runs
+        self.assertEqual(len(self.restarts(
+            pm, lambda: self.bridge._stream_silent(2))), 1)
+
     def test_the_servers_own_wait_is_kept_when_longer(self):
         self.pm.next_play = self.silo_error(bridge_silo.BUSY, 90000)
         self.assertEqual(len(self.end()), 1)
@@ -1436,6 +1604,33 @@ class EndedSessionTriesAgainTest(SiloBridgeCase):
         self.later()
         self.assertEqual(self.end(), [])
 
+    # -- 1.22: `retryable`, the UI's word --------------------------------------
+
+    def test_the_uis_no_ends_the_tries_whatever_the_code(self):
+        for code in (bridge_silo.REFUSED, bridge_silo.BUSY, "a_new_code"):
+            with self.subTest(code=code):
+                self.bridge._silo_restarted.clear()
+                self.bridge._silo_retry = None
+                self.pm.next_play = self.silo_error(code, retryable=False)
+                self.assertEqual(len(self.end()), 1)
+                self.assertIsNone(self.bridge._silo_retry)
+                for _ in range(3):
+                    self.later()
+                    self.assertEqual(self.end(), [], "asked again")
+
+    def test_the_uis_yes_goes_on_whatever_the_code(self):
+        for code in (bridge_silo.REFUSED, bridge_silo.NOT_FOUND,
+                     bridge_silo.UPDATE_REQUIRED):
+            with self.subTest(code=code):
+                self.bridge._silo_restarted.clear()
+                self.bridge._silo_retry = None
+                self.pm.next_play = self.silo_error(code, retryable=True)
+                self.assertEqual(len(self.end()), 1)
+                self.assertEqual(self.wait_now(), 30)
+                self.later()
+                self.pm.next_play = "fail"
+                self.assertEqual(len(self.end()), 1, "never asked again")
+
     def test_the_wait_starts_over_for_another_session(self):
         for _ in range(3):
             self.pm.next_play = "fail"
@@ -1446,12 +1641,56 @@ class EndedSessionTriesAgainTest(SiloBridgeCase):
         self.assertEqual(len(self.end("s7")), 1)
         self.assertEqual(self.wait_now(), 30)
 
+    # -- 1.22: a later try asks in the background ------------------------------
+
+    def test_a_later_try_does_not_show_opening_while_it_asks(self):
+        self.assertEqual(self.state_while_asking("fail"), "opening",
+                         "the first try is a restart like any other")
+        for _ in range(3):
+            self.later()
+            self.assertEqual(self.state_while_asking("fail"), "playing",
+                             "opening again on every try")
+        self.assertIsNone(self.bridge._quiet_start, "left set")
+
+    def test_a_later_try_that_gets_its_plan_shows_the_load(self):
+        self.state_while_asking("fail")
+        self.later()
+        loading = []
+        self.pm.on_load = lambda: loading.append(
+            self.bridge.tracker.snapshot(self.bridge._observe())["state"])
+        self.assertEqual(self.state_while_asking("load", new="s2"),
+                         "playing")
+        self.assertEqual(loading, ["opening"])
+        self.assertIsNone(self.bridge._quiet_start)
+        self.assertEqual(self.video.playback_info["PlaySessionId"], "s2")
+        # and the next session's first try is shown as ever
+        self.assertEqual(self.state_while_asking("load", "s2", new="s3"),
+                         "opening")
+
     def test_a_restart_that_took_is_done_for_good(self):
         self.pm.on_negotiate = lambda: self.video.playback_info.update(
             PlaySessionId="s2")
         self.assertEqual(len(self.end()), 1)
         self.later()
         self.assertEqual(self.end(), [])
+
+    def state_while_asking(self, outcome, ended="s1", new=None):
+        """The state a sample reads while the restart for ``ended`` asks
+        for its plan (``outcome``: what that ask then does; ``new``: the
+        session its answer brings)."""
+        seen = []
+
+        def negotiate():
+            seen.append(self.bridge.tracker.snapshot(
+                self.bridge._observe())["state"])
+            if new is not None:
+                self.video.playback_info.update(PlaySessionId=new)
+
+        self.pm.next_play = outcome
+        self.pm.on_negotiate = negotiate
+        self.end(ended)
+        self.assertEqual(len(seen), 1, "the restart never asked")
+        return seen[0]
 
     def test_one_parked_while_paused_is_not_tried_again(self):
         self.pm._player.pause = True

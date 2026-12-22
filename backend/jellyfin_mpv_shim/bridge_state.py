@@ -367,7 +367,9 @@ class Tracker:
             # error -- is not shown after it (BRIDGE.md section 5)
             state = "error"
         elif ((obs.opening is not None and not restarting)
-                or (restarting and obs.start_in_progress)
+                or (restarting and obs.start_in_progress
+                    # 1.22: not for a try that only asks (`Bridge._observe`)
+                    and not getattr(obs, "quiet_restart", False))
                 or (obs.start_in_progress and obs.video is None)
                 or (dev is not None and dev.phase == "opening")
                 # A pause sent while opening has not landed: the start ends
@@ -588,7 +590,14 @@ class Tracker:
                 position = (snap["positionTicks"], snap["durationTicks"])
                 due = (obs.now - self._last_position_at >= POSITION_INTERVAL
                        or state_changed)
-                if position != self._last_position and due:
+                if obs.position is None and obs.video is not None:
+                    # 1.22: a sample mpv did not answer has no position.
+                    # Sent as 0, the UI kept it as the latest place, and a
+                    # backend that then died was reported stopped at 0:
+                    # the resume point was lost. No event: the last one
+                    # stands.
+                    pass
+                elif position != self._last_position and due:
                     events.append(("position", {
                         "positionTicks": position[0],
                         "durationTicks": position[1]}))
