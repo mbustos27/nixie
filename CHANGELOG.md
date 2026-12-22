@@ -5,7 +5,7 @@
 Merged to `main` since 1.20.0, newest first. The friend inbox is in the app now; the rest are engines with no screens yet
 and a site.
 
-- **Friend inbox, in the app (for 1.21; @@).** Suggestions and watch invites reach a friend on their own.
+- **Friend inbox, in the app (for 1.21; 2026-12-21, 5:36 PM PT).** Suggestions and watch invites reach a friend on their own.
   Off until you turn it on in **Settings → Other devices**, which says what its server sees.
   - **Add by link:** Friends has your link to send. Opening a friend's asks "Add Sam?" and shows their key, because anyone
     can type a name. Nothing is added before the yes, and Enter is the no.
