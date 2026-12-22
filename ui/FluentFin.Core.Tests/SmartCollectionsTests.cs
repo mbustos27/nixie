@@ -719,8 +719,8 @@ public sealed class SmartCollectionsTests
 		using var ui = new UiThread();
 		var uiThread = await ui.Invoke(() => Environment.CurrentManagedThreadId);
 		var handed = Stopwatch.StartNew();
-		var building = await ui.Invoke(() => SmartCollectionCatalog.BuildAllAsync(index!, November));
-		var freeAfter = handed.Elapsed;
+		// timed on the UI thread itself: this test's own way back goes over the thread pool, which the other tests keep busy (GitHub's runner)
+		var (building, freeAfter) = await ui.Invoke(() => (SmartCollectionCatalog.BuildAllAsync(index!, November), handed.Elapsed));
 		var answered = await ui.Invoke(() => Environment.CurrentManagedThreadId);
 		var viaAsync = await building;
 		var asyncTook = handed.Elapsed;

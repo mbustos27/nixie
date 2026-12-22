@@ -1,5 +1,13 @@
 # Nixie roadmap
 
+Updated 2026-12-21, 6:09 PM PT: **Check speed and your Silo profile's settings are in Settings > Playback** (for 1.21; not released).
+
+- **Check speed:** up to 12 seconds, then a suggested quality. Nothing changes until you press Use at home or Use away. Nixie knows of no speed route on Silo, so it reads small pictures again; a fast connection can read low, and the card says so.
+- **Silo profile settings:** five of about 77, as four controls. Each says whether its value comes from this PC, the Silo profile or the default. Only "Save to Silo profile" writes to Silo, and the players now follow the result.
+- **New: off-screen checks on GitHub.** The check `playback121` passed 19 of 19 in each of the four themes, dark, against the test server, with screenshots. Three older tests that failed on a busy runner no longer depend on its load.
+- **Not checked:** a real server, a gamepad, Narrator by ear, 150% scaling.
+- **Next:** the TV pair (the same source labels and speed check), not started; the subtitle tools' screen.
+
 Updated 2026-12-21, 4:15 PM PT: **1.20.1 RELEASED** (tag v1.20.1 on 78c8208f; MSI, zip, sources, Seaglass MSI, 8 assets), the first release built on GitHub, with the owner's PC off (the owner: "just release without pc tests").
 
 - **Fixed since the review below:** both open Majors. Leaving the mini player leaves nothing over the video; in a SyncPlay group on mpv your own pause, play and seek reach the group.

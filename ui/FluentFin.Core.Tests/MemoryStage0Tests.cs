@@ -13,6 +13,7 @@ public class MemoryStage0Tests
 	[Fact]
 	public void Titles_loaded_from_a_saved_index_share_their_common_strings_lists_and_people()
 	{
+		IndexPool.Clear(); // the suite's big libraries of unique names can have filled it, and a full pool shares nothing new
 		var a = JsonSerializer.Deserialize<IndexEntry>(Title("One", "Comedy"))!;
 		var b = JsonSerializer.Deserialize<IndexEntry>(Title("Two", "Comedy"))!;
 
