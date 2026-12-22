@@ -19,7 +19,7 @@ Better Collections, easier subtitles, and safer sign-in away from home.
   open. Until then, **Enter PIN** is in the Account menu.
 - **Sign-in away from home**
   - When a server's home address isn't encrypted, Nixie no longer sends your saved sign-in there by itself on another network. It asks first.
-  - At home it can ask too, if the network's name changed or Windows gives none.
+  - At home it can ask once too, if Nixie has no network saved for that server yet, or the network's name changed or is missing.
   - After you sign in there, the server list offers to remember the network, if it has a name of its own. More options forgets them.
   - **Requests** asks once on each network, at home too, before it signs in to Jellyseerr at an unencrypted address.
 - **Playback on Silo:** Play and then Pause on a video that was left paused for long ends paused.
