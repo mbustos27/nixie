@@ -158,6 +158,9 @@ public sealed partial class MpvControlsViewModel
 	[ObservableProperty]
 	public partial IReadOnlyList<SubtitleLineChoice> SubtitleLines { get; set; } = [];
 
+	/// <summary>Of <see cref="SubtitleLines"/>, the one the list opens at: the line before the one nearest the press.</summary>
+	public SubtitleLineChoice? FirstLineInView { get; private set; }
+
 	/// <summary>Whether the lines can be picked from: reading, why not, or how.</summary>
 	[ObservableProperty]
 	public partial string LinesNote { get; set; } = "";
@@ -358,8 +361,10 @@ public sealed partial class MpvControlsViewModel
 		// by the file's own clock: with a frame-rate mismatch the delay there is not the one at the start
 		var file = (heard - SubtitleDelay) / SubtitleScale;
 		var offset = StreamOffset;
-		SubtitleLines = [.. SubtitleCues.Near(_cues, file, count: LinesOffered)
+		List<SubtitleLineChoice> lines = [.. SubtitleCues.Near(_cues, file, count: LinesOffered)
 			.Select(c => new SubtitleLineChoice(c, FormatTime(TimeSpan.FromSeconds(c.Start * SubtitleScale + SubtitleDelay + offset))))];
+		FirstLineInView = lines[Math.Max(0, lines.IndexOf(lines.MinBy(l => Math.Abs(l.Cue.Start - file))!) - 1)];
+		SubtitleLines = lines;
 	}
 
 	private static bool IsPicture(string? codec) => codec?.ToLowerInvariant() is

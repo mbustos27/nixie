@@ -297,6 +297,13 @@
             TargetType="FlyoutPresenter">
             <Setter Property="Padding" Value="12" />
         </Style>
+        <!--  1.21: Audio and subtitles is 524 wide with both columns; at the platform's 456 the delay's Reset was cut off  -->
+        <Style
+            x:Key="PlayerTracksFlyoutPresenter"
+            BasedOn="{StaticResource PlayerFlyoutPresenter}"
+            TargetType="FlyoutPresenter">
+            <Setter Property="MaxWidth" Value="552" />
+        </Style>
         </ResourceDictionary>
     </UserControl.Resources>
 
@@ -1197,7 +1204,7 @@
                             <Flyout
                                 x:Name="TracksMenu"
                                 Closed="OnMenuClosed"
-                                FlyoutPresenterStyle="{StaticResource PlayerFlyoutPresenter}"
+                                FlyoutPresenterStyle="{StaticResource PlayerTracksFlyoutPresenter}"
                                 Opened="OnTracksMenuOpened"
                                 Opening="OnTracksMenuOpening"
                                 Placement="TopEdgeAlignedRight">

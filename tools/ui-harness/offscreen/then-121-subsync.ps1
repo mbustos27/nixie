@@ -51,6 +51,8 @@ ST-Check 'the Audio and subtitles button is there' ([bool]$stTracks)
 $stButton = Wait-Ui -Id 'SubtitleToolsButton' -Seconds 8
 ST-Check 'its menu has Subtitle tools' ([bool]$stButton)
 Start-Sleep -Milliseconds 700
+$stDelayReset = Find-Ui -Id 'SubtitleDelayReset' -OffscreenToo
+if ($stDelayReset) { ST-Check 'the menu shows its delay Reset whole' (-not $stDelayReset.Current.IsOffscreen -and $stDelayReset.Current.BoundingRectangle.Width -ge 32) "$($stDelayReset.Current.BoundingRectangle)" }
 Shot "121-menu-$stTag"
 if (-not $stButton) { return }
 [void](Invoke-Element $stButton)
@@ -75,7 +77,10 @@ if ($stPanel -and $stPlayPause) {
 }
 Shot "121-lines-$stTag"
 if ($stLines.Count -ge 3) {
-    [void](Invoke-Element $stLines[2])
+    # the list opens around the press, so what is on screen is near it; an item scrolled away can't be asked where it is
+    $stPick = @($stLines | Where-Object { -not $_.Current.IsOffscreen })[1]
+    ST-Check 'the lines are the track''s that is showing (English)' ($stPick.Current.Name -match '\[English\]') $stPick.Current.Name
+    [void](Invoke-Element $stPick)
     $stSaid = Wait-Until { $t = ST-Text 'SyncText'; if ($t -match '^In sync here') { $t } } -Seconds 6 -PollMs 150
     ST-Check 'a picked line sets the delay and says so' ([bool]$stSaid) (ST-Text 'SyncText')
     ST-Check 'the timing shows it' ((ST-Text 'TimingText') -match '[1-9]') (ST-Text 'TimingText')

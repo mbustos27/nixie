@@ -146,9 +146,19 @@ public sealed class SubtitleToolsPanelTests
 		await _vm.MarkHeard();
 		Assert.Equal(MpvControlsViewModel.LinesOffered, _vm.SubtitleLines.Count);
 		Assert.Contains(_vm.SubtitleLines, l => l.Name == "1:40, line 10");
+		Assert.Equal("line 9", _vm.FirstLineInView!.Text); // the list opens just before the line heard
 		await _vm.PickLine(_vm.SubtitleLines.Single(l => l.Text == "line 10"));
 		Assert.Equal([(1.5, null)], Sent);
 		Assert.Empty(_vm.SubtitleLines);
+	}
+
+	[Fact]
+	public async Task Near_the_start_the_list_opens_at_the_start_not_its_middle()
+	{
+		await Open();
+		At(2);
+		await _vm.MarkHeard();
+		Assert.Equal("line 0", _vm.FirstLineInView!.Text);
 	}
 
 	[Fact]

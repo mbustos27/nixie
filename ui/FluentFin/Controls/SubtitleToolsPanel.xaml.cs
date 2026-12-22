@@ -86,13 +86,13 @@ public sealed partial class SubtitleToolsPanel : UserControl
 				Announce(controls.FindMessage);
 				break;
 			case nameof(MpvControlsViewModel.SubtitleLines) when controls.SubtitleLines.Count > 0:
-				// the lines around the moment: the middle one in view
-				var middle = controls.SubtitleLines[controls.SubtitleLines.Count / 2];
+				// the lines around the moment of the press in view, not the start of the list
+				var first = controls.FirstLineInView;
 				DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
 				{
-					if (ReferenceEquals(LinesList.ItemsSource, Controls?.SubtitleLines) && LinesList.Items.Contains(middle))
+					if (ReferenceEquals(LinesList.ItemsSource, Controls?.SubtitleLines) && first is not null)
 					{
-						LinesList.ScrollIntoView(middle, ScrollIntoViewAlignment.Leading);
+						LinesList.ScrollIntoView(first, ScrollIntoViewAlignment.Leading);
 					}
 				});
 				break;
