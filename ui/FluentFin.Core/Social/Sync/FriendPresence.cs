@@ -108,7 +108,7 @@ public sealed class FriendPresence : IAsyncDisposable
 	private readonly Channel<bool> _wake = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
 	private readonly Lock _lock = new();
 
-	private Dictionary<string, int>? _shares; // read once, under _lock
+	private Dictionary<string, int>? _shares; // under _lock; read again when this window takes the inbox, and before a window without it changes a choice
 	private StatusSaved? _loaded;
 	private string _kept = "";
 	private long _keptStamp;
@@ -239,6 +239,7 @@ public sealed class FriendPresence : IAsyncDisposable
 		{
 			lock (_lock)
 			{
+				ReadAgainUnlessHeld();
 				var shares = Shares();
 				var had = shares.TryGetValue(friend.Id, out var before);
 				if (level != ShareLevel.Nothing && Level(before) == ShareLevel.Nothing && shares.Values.Count(v => Level(v) != ShareLevel.Nothing) >= MaxFriends)
@@ -288,6 +289,7 @@ public sealed class FriendPresence : IAsyncDisposable
 	{
 		lock (_lock)
 		{
+			ReadAgainUnlessHeld();
 			if (Shares().Remove(friendId))
 			{
 				Keep(force: true);
@@ -450,6 +452,21 @@ public sealed class FriendPresence : IAsyncDisposable
 		return _shares;
 	}
 
+	/// <summary>
+	/// Under <see cref="_lock"/>. The file is the truth, and only the window that holds the inbox may trust its own copy of it: another window
+	/// can have written a choice since this one read it. What this window last wrote counts as unknown too, so its next save is a real one.
+	/// </summary>
+	private void ReadAgain() => (_shares, _loaded, _kept, _keptStamp) = (null, null, "", 0);
+
+	/// <summary>Under <see cref="_lock"/>. A window without the inbox changes a choice on top of what the file says now, never on top of what it read earlier.</summary>
+	private void ReadAgainUnlessHeld()
+	{
+		if (_book is null)
+		{
+			ReadAgain();
+		}
+	}
+
 	/// <summary>Who the engine talks to: null while that isn't known (it then changes nothing on the relay), nobody when status is off (everything is taken back).</summary>
 	private IReadOnlyList<SyncContact>? Contacts()
 	{
@@ -549,6 +566,7 @@ public sealed class FriendPresence : IAsyncDisposable
 		StatusSaved? saved;
 		lock (_lock)
 		{
+			ReadAgain(); // this window has the inbox from here on: what the window before it chose is in the file, not in what this one read at its start
 			var shares = Shares();
 			saved = _loaded is { } loaded && loaded.Box == book.Me.Me.BoxHash ? loaded : null;
 			var friends = book.Friends().Select(f => f.Id).ToHashSet();

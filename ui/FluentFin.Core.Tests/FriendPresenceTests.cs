@@ -239,6 +239,39 @@ public sealed class FriendPresenceTests : IDisposable
 		await Until(() => bob.Status.Of(sams).Presence.State == PresenceState.Online);
 	}
 
+	/// <summary>
+	/// A second window read the choices at its start, while the first had the inbox. The person then chose Nothing in the first and closed it:
+	/// the second took the inbox over with what it had read, shared the title again, and its next save wrote the old choice back.
+	/// </summary>
+	[Fact]
+	public async Task A_second_window_that_takes_the_inbox_over_shares_what_the_file_says_not_what_it_read_at_its_start()
+	{
+		var (sam, bob) = await Sharing(ShareLevel.Watching);
+		var sams = sam.Me;
+		var second = _w.Make("Sam", sam.Folder, sam.Settings);
+		await second.Inbox.StartAsync();
+		Assert.Equal(FriendInbox.OtherWindowText, second.Inbox.Problem);
+		second.Status.Playing("film", false, () => Task.FromResult<WatchedTitle?>(new WatchedTitle(Heat))); // a film in the second window: it reads the choices now
+		Assert.Equal(ShareLevel.Watching, second.Status.ShareWith(bob.Me.Id));
+
+		Assert.Null(await sam.Status.ShareAsync(bob.Me, ShareLevel.Nothing));
+		await Until(() => bob.Status.Of(sams) is { Known: true, Presence.State: PresenceState.Offline });
+		await sam.Status.DisposeAsync();
+		await sam.Inbox.DisposeAsync();
+
+		var states = new ConcurrentBag<PresenceState>();
+		bob.Status.Changed += () => states.Add(bob.Status.Of(sams).Presence.State);
+		await second.Inbox.StartAsync(); // what the window's 15 second timer does once the first is gone
+		Assert.Equal("", second.Inbox.Problem);
+		await Task.Delay(1200); // many steps of both
+		Assert.Equal(ShareLevel.Nothing, second.Status.ShareWith(bob.Me.Id));
+		Assert.DoesNotContain(states, s => s != PresenceState.Offline);
+		Assert.Equal(PresenceState.Offline, bob.Status.Of(sams).Presence.State);
+		second.Status.Stopped();
+		await second.Status.DisposeAsync(); // the save on the way out
+		Assert.Empty(new FileStatusStore(Path.Combine(sam.Folder, FileStatusStore.FileName)).Load()!.Shares);
+	}
+
 	[Fact]
 	public async Task The_inbox_switch_on_the_page_turns_it_on_and_the_add_panel_closes_on_leaving()
 	{
