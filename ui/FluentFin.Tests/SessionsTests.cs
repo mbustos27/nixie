@@ -445,6 +445,7 @@ public sealed class SessionsTests : IDisposable
 		// a typed password, and Quick Connect: not begun
 		Assert.Equal(words, await again.Auth.Authenticate(again.Server(), "alice", "s3cret", remember: true));
 		Assert.Null(await again.Auth.GetQuickConnectCode(again.Server()));
+		Assert.Equal(words, again.Auth.QuickConnectProblem); // the sign-in page says the same words for Quick Connect
 
 		Assert.Equal(0, _passwordsSeen); // nothing but the public info request reached even the server itself
 	}

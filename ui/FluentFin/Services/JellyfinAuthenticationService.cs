@@ -425,11 +425,15 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 		};
 	}
 
+	public string? QuickConnectProblem { get; private set; }
+
 	public async Task<QuickConnectResult?> GetQuickConnectCode(SavedServer server)
 	{
-		if (await SettleSaved(server, CancellationToken.None) is not null)
+		QuickConnectProblem = null;
+		if (await SettleSaved(server, CancellationToken.None) is { } elsewhere)
 		{
-			return null; // the address sends elsewhere: no request is begun there
+			QuickConnectProblem = elsewhere; // the address sends elsewhere: no request is begun there, and the page says the same words
+			return null;
 		}
 
 		var client = GetClient(server.GetServerUrl());
