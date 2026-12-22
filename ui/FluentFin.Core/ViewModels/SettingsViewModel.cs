@@ -123,7 +123,14 @@ public partial class SettingsViewModel(ISettings settings, IMpvBackend mpvBacken
 	/// for an account the server allows it (its policy's SyncPlayAccess). Otherwise its button is disabled and the card says
 	/// why rather than vanishing (layout audit, item 18: choosing it used to do nothing at all).
 	/// </summary>
-	public bool IsSyncPlayAvailable => SyncPlayAllowed(CurrentUser()); // 1.19: with the mpv player too
+	public bool IsSyncPlayAvailable => !OnSilo && SyncPlayAllowed(CurrentUser()); // 1.19: with the mpv player too
+
+	// Nixie 1.23 (settings pass): a native Silo sign-in has no SyncPlay groups (SiloClient lists none and starts none). The card said
+	// "join a group or start one" and its button opened an empty picker; now it is off there and names what works instead
+	private static bool OnSilo => SessionInfo.Kind == ServerSessionKind.Silo;
+
+	/// <summary>What the SyncPlay card says on a Silo sign-in.</summary>
+	public const string SyncPlayOnSilo = "Jellyfin's groups for watching in step. Not available on Silo, which has none: use Watch together instead (W in the player, or a title's menu).";
 
 	/// <summary>The signed-in user, whose policy says whether SyncPlay is allowed (tests set it).</summary>
 	internal Func<UserDto?> CurrentUser { get; set; } = () => SessionInfo.CurrentUser;
@@ -132,7 +139,8 @@ public partial class SettingsViewModel(ISettings settings, IMpvBackend mpvBacken
 	public static bool SyncPlayAllowed(UserDto? user) => user?.Policy?.SyncPlayAccess is not UserPolicy_SyncPlayAccess.None;
 
 	public string SyncPlayDescription =>
-		!SyncPlayAllowed(CurrentUser()) ? "Watch in step with other people on this server. Not available on this server: it doesn't allow SyncPlay for your account."
+		OnSilo ? SyncPlayOnSilo
+		: !SyncPlayAllowed(CurrentUser()) ? "Watch in step with other people on this server. Not available on this server: it doesn't allow SyncPlay for your account."
 		// review: a join-only account was offered "New group", which did nothing
 		: CurrentUser()?.Policy?.SyncPlayAccess == UserPolicy_SyncPlayAccess.JoinGroups ? "Watch in step with other people on this server: join a group. Your account can't start one here."
 		: "Watch in step with other people on this server: join a group or start one.";
@@ -302,20 +310,6 @@ public partial class SettingsViewModel(ISettings settings, IMpvBackend mpvBacken
 	/// one for each item passed. Leaving the page saves at once.
 	/// </summary>
 	public TimeSpan SaveDelay { get; set; } = TimeSpan.FromMilliseconds(500);
-
-	/// <summary>Seaglass: Settings > Check for updates, off by default: see <see cref="SettingKeys.CheckForUpdates"/>.</summary>
-	public bool CheckForUpdates
-	{
-		get => settings.CheckForUpdates;
-		set
-		{
-			if (settings.CheckForUpdates != value)
-			{
-				settings.CheckForUpdates = value;
-				OnPropertyChanged();
-			}
-		}
-	}
 
 	// 1.5 fixes
 	/// <summary>
