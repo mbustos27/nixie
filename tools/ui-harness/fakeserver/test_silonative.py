@@ -242,6 +242,14 @@ class AuthTests(Native):
         self.assertNotEqual(proof["profile_token"], again["profile_token"])
         self.assertEqual(200, self.get("/api/v2/catalog?type=video&limit=1", token, dict(locked, **{"X-Profile-Token": again["profile_token"]}))[0])
 
+    def test_the_pin_profile_takes_a_name(self):
+        # Nixie 1.22 (the PIN prompt's on-screen checks): native_pin_name, "locked" without it
+        token = self.token()
+        self.modes(native_profiles="pin")
+        self.assertEqual("locked", self.call("/api/v2/profiles", token=token)[1]["items"][1]["name"])
+        self.modes(native_pin_name="Kid")
+        self.assertEqual(("prof-locked", "Kid", True), tuple(self.call("/api/v2/profiles", token=token)[1]["items"][1][k] for k in ("id", "name", "has_pin")))
+
     def test_five_wrong_pins_lock_the_profile_for_five_minutes_the_right_one_too(self):
         token = self.token()
         self.modes(native_profiles="pin")
