@@ -67,6 +67,61 @@ public class SeekSpeechTests
 		Assert.Contains("OnCreateAutomationPeer() => new Peer(this)", slider);
 	}
 
+	/// <summary>
+	/// A style with TargetType="Slider" does not reach a derived type by itself in WinUI. The seek bars are dressed without one:
+	/// by the Slider* resources that Slider's own template reads (the player's and each accent's), and by code that finds them by
+	/// name. So the derived slider gets what the plain one got, as long as it keeps Slider's default style and nobody adds a
+	/// style by type. A new one must target the derived type as well, and this test says so.
+	/// </summary>
+	[Fact]
+	public void TheSpokenSlider_GetsExactlyWhatAPlainSliderGot()
+	{
+		var root = FindRepoRoot();
+		var slider = File.ReadAllText(Path.Combine(root, "FluentFin", "Controls", "SpokenTimeSlider.cs"));
+		Assert.Contains("DefaultStyleKey = typeof(Slider);", slider);
+
+		var byType = new List<string>();
+		var resources = new HashSet<string>(StringComparer.Ordinal);
+		foreach (var project in new[] { "FluentFin", "FluentFin.Plugins", "FluentFin.UI.Core" })
+		{
+			foreach (var file in Directory.EnumerateFiles(Path.Combine(root, project), "*.*", SearchOption.AllDirectories)
+				.Where(f => f.EndsWith(".xaml", StringComparison.Ordinal) || f.EndsWith(".cs", StringComparison.Ordinal))
+				.Where(f => !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}") && !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")))
+			{
+				var text = File.ReadAllText(file);
+				var name = Path.GetRelativePath(root, file);
+				if (file.EndsWith(".xaml", StringComparison.Ordinal))
+				{
+					// a style or a template for the type, by any prefix: TargetType="Slider", TargetType="controls:SpokenTimeSlider"
+					foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(text, "TargetType=\"(\\w+:)?(Slider|SpokenTimeSlider)\""))
+					{
+						byType.Add($"{name}: {m.Value}");
+					}
+
+					foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(text, "x:Key=\"(Slider\\w+)\""))
+					{
+						resources.Add(m.Groups[1].Value);
+					}
+				}
+				else if (!name.EndsWith("SpokenTimeSlider.cs", StringComparison.Ordinal)
+					&& System.Text.RegularExpressions.Regex.IsMatch(text, @"new Style\s*\(\s*typeof\((Slider|SpokenTimeSlider)\)|TargetType\s*=\s*typeof\((Slider|SpokenTimeSlider)\)"))
+				{
+					byType.Add($"{name}: a Style for the type, built in code");
+				}
+			}
+		}
+
+		Assert.True(byType.Count == 0, "A style by type does not reach the seek bars' derived slider. Give it a key, or target SpokenTimeSlider too and update this test:\n" + string.Join("\n", byType));
+
+		// what does dress them: resources of Slider's own template, by its own keys (WinUI's lightweight styling), in the player and in the accents
+		Assert.Superset(new HashSet<string> { "SliderTrackFill", "SliderTrackValueFill", "SliderThumbBackground", "SliderTrackThemeHeight" }, resources);
+		Assert.All(resources, key => Assert.Matches("^Slider(Track|Thumb|Container|Outer|Inner|Header|Tick)", key));
+
+		// and the code that finds a seek bar asks for a Slider by name, which a derived slider is
+		Assert.Contains("Find<Slider>(bar, \"SeekBar\")", File.ReadAllText(Path.Combine(root, "FluentFin", "Themes", "DriveIn", "Controls", "DriveInPlayer.cs")));
+		Assert.Contains("element is Slider { Name: SeekBarName }", File.ReadAllText(Path.Combine(root, "FluentFin", "Controls", "MpvPlayerKeys.cs")));
+	}
+
 	private static string FindRepoRoot()
 	{
 		var dir = new DirectoryInfo(AppContext.BaseDirectory);

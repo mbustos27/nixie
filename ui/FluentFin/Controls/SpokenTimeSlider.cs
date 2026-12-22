@@ -16,6 +16,10 @@ public sealed partial class SpokenTimeSlider : Slider
 {
 	public SpokenTimeSlider()
 	{
+		// Slider's own default style, by name and not by inheritance alone: the template that reads the player's and the accent's
+		// Slider* resources (SliderTrackValueFill and the rest). No style in the app targets Slider by type, so none is lost to a
+		// derived type (SeekSpeechTests holds both facts).
+		DefaultStyleKey = typeof(Slider);
 		ValueChanged += (_, e) => Said(e.OldValue, Maximum, e.NewValue, Maximum);
 		RegisterPropertyChangedCallback(MaximumProperty, (_, _) => _lastMaximum = Said(Value, _lastMaximum, Value, Maximum));
 	}
