@@ -45,15 +45,50 @@ public sealed class MpvControlsTracksTests
 	}
 
 	[Fact]
-	public void Labels_SayWhatTheTrackIs_WithoutRepeatingTheServersTitle()
+	public void Labels_SayWhatTheTrackIs_InPlainWords_WithoutTheCodec()
 	{
-		Assert.Equal("English - Dolby Digital - 5.1 - Default", MpvControlsViewModel.AudioLabel(English51));
-		Assert.Equal("English - AAC - Stereo (Commentary)", MpvControlsViewModel.AudioLabel(Commentary));
-		Assert.Equal("English - SUBRIP (SDH)", MpvControlsViewModel.SubtitleLabel(SubsSdh));
-		Assert.Equal("Spanish · Forced · External", MpvControlsViewModel.SubtitleLabel(SubsForcedExternal));
-		Assert.Equal("English - SUBRIP · SDH", MpvControlsViewModel.SubtitleLabel(SubsSdh with { StreamTitle = null }));
-		Assert.Equal("Track 7", MpvControlsViewModel.AudioLabel(new BridgeTrack(7)));
+		// Nixie 1.22: the title's page's own names (TrackLabels); until 1.21 the server's display title, codec and all
+		Assert.Equal("English (5.1)", MpvControlsViewModel.AudioLabel(English51));
+		Assert.Equal("English – Commentary", MpvControlsViewModel.AudioLabel(Commentary));
+		Assert.Equal("English", MpvControlsViewModel.SubtitleLabel(SubsEnglish));
+		Assert.Equal("English (CC)", MpvControlsViewModel.SubtitleLabel(SubsSdh));
+		Assert.Equal("English (CC)", MpvControlsViewModel.SubtitleLabel(SubsSdh with { StreamTitle = null }));
+		Assert.Equal("Spanish (Forced)", MpvControlsViewModel.SubtitleLabel(SubsForcedExternal));
+		Assert.Equal("English – Signs & Songs", MpvControlsViewModel.SubtitleLabel(SubsEnglish with { StreamTitle = "Signs & Songs" }));
+		Assert.Equal("Unknown language", MpvControlsViewModel.AudioLabel(new BridgeTrack(7)));
 		Assert.Equal("xyz", MpvControlsViewModel.LanguageName("xyz"));
+	}
+
+	[Fact]
+	public void TracksOfOneLanguage_AreToldApart_InTheMenu()
+	{
+		var beside = SubsEnglish with { Index = 6, IsExternal = true };
+		Tracks([English51, English51 with { Index = 9, Channels = 2 }, Commentary],
+			[SubsEnglish, SubsSdh, SubsEnglish with { Index = 5, IsForced = true }, beside, beside with { Index = 7 }, SubsEnglish with { Index = 8, StreamTitle = "Signs & Songs" }]);
+		Playing(audio: 1, subtitle: -1);
+
+		Assert.Equal(["English (5.1)", "English", "English – Commentary"], _vm.AudioChoices.Select(x => x.Label));
+		Assert.Equal(["Off", "English", "English (CC)", "English (Forced)", "English (External)", "English (External, 2)", "English – Signs & Songs"], _vm.SubtitleChoices.Select(x => x.Label));
+		Assert.Equal(_vm.SubtitleChoices.Count, _vm.SubtitleChoices.Select(x => x.Label).Distinct().Count());
+	}
+
+	[Fact]
+	public void ATrack_HasOneName_OnTheTitlesPageAndInThePlayer()
+	{
+		Jellyfin.Sdk.Generated.Models.MediaStream Stream(BridgeTrack t) => new()
+		{
+			Type = Jellyfin.Sdk.Generated.Models.MediaStream_Type.Subtitle,
+			Index = t.Index,
+			Language = t.Language,
+			DisplayTitle = t.Title,
+			Title = t.StreamTitle,
+			Codec = t.Codec,
+			IsForced = t.IsForced,
+			IsHearingImpaired = t.IsHearingImpaired,
+		};
+		BridgeTrack[] tracks = [SubsEnglish, SubsSdh, SubsEnglish with { Index = 5, IsForced = true }, new BridgeTrack(6, "spa", "Spanish - PGSSUB", Codec: "pgssub")];
+
+		Assert.Equal(TrackLabels.Labels(tracks.Select(Stream)), MpvControlsViewModel.SubtitleLabels(tracks));
 	}
 
 	[Fact]

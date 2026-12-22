@@ -17,7 +17,8 @@ public sealed record TrackFacts(
 	int? Channels = null,
 	bool Forced = false,
 	bool HearingImpaired = false,
-	bool IsNone = false)
+	bool IsNone = false,
+	bool External = false) // Nixie 1.22: a file beside the video (the player knows; said only to tell two tracks apart)
 {
 	public static TrackFacts From(MediaStream? stream) => stream?.Type switch
 	{
@@ -92,6 +93,15 @@ public static partial class TrackLabels
 				{
 					labels[i] = Insert(labels[i], channels);
 				}
+			}
+		}
+
+		// 1.22: then where it comes from: "English" in the file and "English (External)" beside it
+		foreach (var group in Duplicates(labels))
+		{
+			foreach (var i in group.Where(i => tracks[i].External))
+			{
+				labels[i] = Insert(labels[i], "External");
 			}
 		}
 
