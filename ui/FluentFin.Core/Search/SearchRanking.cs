@@ -90,6 +90,20 @@ public sealed record RankedResults(string Query, RankedItem? Top, IReadOnlyList<
 	public int Count => Groups.Sum(g => g.Count);
 
 	public RankedGroup? GroupOf(SearchKind kind) => Groups.FirstOrDefault(g => g.Kind.Kind == kind);
+
+	/// <summary>
+	/// 1.21.1 (R1): the kinds that were asked and couldn't be read, in the fixed order (none: every kind asked was read). What
+	/// is shown is then only part of what the server has, and the page says so (<see cref="FailedNote"/>) with Try again.
+	/// </summary>
+	public IReadOnlyList<SearchKindInfo> Failed { get; init; } = [];
+
+	/// <summary>"Movies couldn't be searched" / "Movies and episodes couldn't be searched" (a notice's title); null when every kind asked was read.</summary>
+	public string? FailedNote => Failed.Count switch
+	{
+		0 => null,
+		1 => $"{Failed[0].Title} couldn't be searched",
+		_ => $"{Failed[0].Title}{string.Concat(Failed.Skip(1).Take(Failed.Count - 2).Select(k => ", " + k.Nouns))} and {Failed[^1].Nouns} couldn't be searched",
+	};
 }
 
 /// <summary>

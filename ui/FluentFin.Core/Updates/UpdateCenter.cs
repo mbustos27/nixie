@@ -161,30 +161,9 @@ public sealed class UpdateCenter
 			WriteMark(release, MarkRestart, aftermath.Reason);
 		}
 
-		var mark = ReadMark(release);
-		if (mark is { Kind: MarkRestart } restart)
+		if (Remembered(release) is { } kept)
 		{
-			// Windows restarted since, and this is still the old version: the install did not finish after all
-			var restarted = restart.At is { } at && BootTime() > at;
-			if (restarted)
-			{
-				WriteMark(release, MarkFailed, "Windows restarted, but the install didn't finish");
-				mark = ReadMark(release);
-			}
-			else
-			{
-				Set(s => s with { Phase = UpdatePhase.RestartPending, Progress = null, Error = restart.Reason });
-				return;
-			}
-		}
-
-		if (mark is { Kind: MarkFailed } failed && _downloader.Downloaded(release) is not null)
-		{
-			Set(s => s with { Phase = UpdatePhase.InstallFailed, Progress = null, Error = failed.Reason });
-		}
-		else if (mark is { Kind: MarkRefused } refused)
-		{
-			Set(s => s with { Phase = UpdatePhase.DownloadFailed, Progress = null, Error = refused.Reason });
+			Set(s => s with { Phase = kept.Phase, Progress = null, Error = kept.Error });
 		}
 		else if (_downloader.Downloaded(release) is not null && !_coordinator.IsDismissed(release.Version))
 		{
@@ -193,6 +172,103 @@ public sealed class UpdateCenter
 			Set(s => s with { Phase = UpdatePhase.Ready, Progress = null, Error = null });
 		}
 	}
+
+	/// <summary>
+	/// 1.21.1 (U1): what is remembered beside the release's installer, as the step to show in place of Ready: "restart required"
+	/// until Windows restarts (after a restart that left the old version running: "didn't install"), a failed install with its
+	/// installer kept for Retry, files the release itself refused. Null when nothing is remembered. Read at the start
+	/// (<see cref="Restore"/>) and by every check (<see cref="OnChecked"/>): the check used to say Ready for any installer on
+	/// disk before it read a mark, so a failed install was installed again at every close.
+	/// </summary>
+	private (UpdatePhase Phase, string? Error)? Remembered(ReleaseInfo release)
+	{
+		var mark = ReadMark(release);
+		if (mark is { Kind: MarkRestart } restart)
+		{
+			// Windows restarted since, and this is still the old version: the install did not finish after all
+			if (restart.At is { } at && BootTime() > at)
+			{
+				WriteMark(release, MarkFailed, "Windows restarted, but the install didn't finish");
+				mark = ReadMark(release);
+			}
+			else
+			{
+				return (UpdatePhase.RestartPending, restart.Reason);
+			}
+		}
+
+		if (mark is { Kind: MarkFailed } failed && _downloader.Downloaded(release) is not null)
+		{
+			return (UpdatePhase.InstallFailed, failed.Reason);
+		}
+
+		return mark is { Kind: MarkRefused } refused ? (UpdatePhase.DownloadFailed, refused.Reason) : null;
+	}
+
+	/// <summary>
+	/// 1.21.1 (U1): the start's reading of the install handed over before it, whole and in one place (it was the app's, and the
+	/// app skipped <see cref="Restore"/> when nothing was pending, so a failed install was remembered for one start only): reads
+	/// the pending install and the helper's result from the updates folder, restores (always: with nothing pending too, so the
+	/// marks and an installer from an earlier run are read at every start), then clears the handoff's files unless a helper is
+	/// still at work, and the installer once it did its work. Returns what it read, with the pending install and the
+	/// installer's exit code for the app's log.
+	/// </summary>
+	/// <param name="installRunning">A helper is still waiting or installing (<see cref="UpdateHandoff.InstallRunning"/>).</param>
+	public UpdateAftermath ReadAftermath(bool installRunning)
+	{
+		var folder = _downloader.Folder;
+		var pending = UpdateHandoff.ReadPending(folder);
+		var exit = pending is null ? null : UpdateHandoff.ReadResult(folder);
+		var aftermath = UpdateAftermath.Read(pending, exit, _currentVersion, _clock(), installRunning);
+		Restore(aftermath);
+		if (pending is null)
+		{
+			return aftermath;
+		}
+
+		if (aftermath.Kind != AftermathKind.Installing)
+		{
+			foreach (var file in new[] { UpdateHandoff.PendingFile, UpdateHandoff.ResultFile, UpdateHandoff.ReopenRequestFile })
+			{
+				TryDelete(Path.Combine(folder, file));
+			}
+		}
+
+		if (aftermath.Kind == AftermathKind.Updated)
+		{
+			try
+			{
+				// the installer did its work: it is not kept
+				foreach (var file in Directory.EnumerateFiles(folder, $"{AppIdentity.Name}-{pending.Version}-win-x64.msi*"))
+				{
+					TryDelete(file);
+				}
+			}
+			catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+			{
+			}
+		}
+
+		return aftermath with { Pending = pending, ExitCode = exit };
+	}
+
+	private static void TryDelete(string path)
+	{
+		try
+		{
+			File.Delete(path);
+		}
+		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+		{
+		}
+	}
+
+	/// <summary>
+	/// 1.21.1 (U1): whether closing Nixie may hand this update to the installer (when the person asked for that): a checked
+	/// installer that is Ready and not dismissed. Never a failed install, nor one Windows finishes at its restart.
+	/// </summary>
+	public bool ReadyToInstallOnClose =>
+		Status is { Phase: UpdatePhase.Ready, Release: { } release } && Installable(release) && !_coordinator.IsDismissed(release.Version);
 
 	/// <summary>
 	/// Review m2: "Dismiss": the version is neither downloaded nor installed by itself any more (a download on its way stops,
@@ -359,6 +435,16 @@ public sealed class UpdateCenter
 			CancelDownload();
 		}
 
+		// 1.21.1 (U1): what is remembered beside its installer comes before Ready: a failed install stays "didn't install" (with
+		// Retry), "restart required" stays so until Windows restarts, and (review m4) a release its own files refused is said
+		// again, not fetched again. Ready came first, for any installer on disk, so Install when I close ran a failed install
+		// again at every close
+		if (Installable(release) && Remembered(release) is { } kept)
+		{
+			Set(s => s with { Phase = kept.Phase, Release = release, Progress = null, Error = kept.Error, CheckedAt = now, RetryAfter = null });
+			return;
+		}
+
 		var dismissed = _coordinator.IsDismissed(release.Version);   // review m2: not downloaded, nor Ready, by itself
 		if (Installable(release) && !dismissed && _downloader.Downloaded(release) is not null)
 		{
@@ -366,15 +452,9 @@ public sealed class UpdateCenter
 			return;
 		}
 
-		// review m4: refused by its own files before: said again, not fetched again (the user's Retry fetches it)
-		if (Installable(release) && ReadMark(release) is { Kind: MarkRefused } refused)
-		{
-			Set(s => s with { Phase = UpdatePhase.DownloadFailed, Release = release, Progress = null, Error = refused.Reason, CheckedAt = now, RetryAfter = null });
-			return;
-		}
-
 		Set(s => s with { Phase = UpdatePhase.Available, Release = release, Progress = null, Error = null, CheckedAt = now, RetryAfter = null });
-		if (Installable(release) && !dismissed && _cancelledVersion != release.Version && !_metered())
+		// (1.21.1, U1: a failed install whose installer went is not fetched again by itself either: the person's Download does)
+		if (Installable(release) && !dismissed && _cancelledVersion != release.Version && !_metered() && ReadMark(release) is not { Kind: MarkFailed })
 		{
 			StartDownload();
 		}

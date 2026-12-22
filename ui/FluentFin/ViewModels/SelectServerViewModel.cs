@@ -516,12 +516,20 @@ public partial class SelectServerViewModel(ISettings settings,
 			// (loopback like http://[::1]:8096, a container IP), which made every login fail
 			server.LocalUrl = url;
 			server.LocalNetworkNames = [.. networkNames];
+			if (!url.IsLocalUrl() && string.IsNullOrEmpty(server.PublicUrl))
+			{
+				// 1.21.1 (S4): a public address added on the server's own network is the public one too (away from home there was none)
+				server.PublicUrl = url;
+			}
 		}
 		else
 		{
 			server.PublicUrl = url;
 		}
 
+		// 1.21.1 (S3): the address that just answered is the one this run signs in with on this network (with no internet
+		// reported, the sign-in went to the server's own LAN address instead, and failed)
+		server.NoteAnswered(url);
 		return server;
 	}
 

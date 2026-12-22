@@ -4,6 +4,7 @@ using System.Text.Json;
 using FluentFin.Core.Journal;
 using Jellyfin.Sdk.Generated.Models;
 using Microsoft.Extensions.Logging;
+using NotSearched = FluentFin.Core.Search.NotSearched;
 
 namespace FluentFin.Core.Services;
 
@@ -994,6 +995,8 @@ public sealed partial class SiloClient
 	/// The matches of these kinds (the results page asks each kind on its own): films and shows by <c>catalog?q=</c> (both at once as
 	/// <c>type=video</c>), episodes by <c>type=episode</c>, collections by Silo's box sets, people by <see cref="SearchPeople"/>; in Silo's
 	/// relevance order (no sort). None when search is off on the server (<c>catalog/search/capabilities</c>); null when the read failed.
+	/// 1.21.1 (R1): kinds Silo has no search for (home videos; box sets it doesn't offer or wasn't asked for), and search switched off,
+	/// answer <see cref="NotSearched"/>: no matches and nothing asked, which the results page doesn't count as a search that worked.
 	/// </summary>
 	public async Task<BaseItemDtoQueryResult?> Search(string searchTerm, IReadOnlyList<BaseItemKind> kinds, int limit = 100)
 	{
@@ -1014,10 +1017,11 @@ public sealed partial class SiloClient
 			{
 				// the review's Minor 6: no matches, not a failure (null reads as "check this PC's connection")
 				_logger.LogInformation("[silo] search is off on this server (its search capabilities): none asked");
-				return new BaseItemDtoQueryResult { Items = [], TotalRecordCount = 0, StartIndex = 0 };
+				return new NotSearched();
 			}
 
 			var items = new List<BaseItemDto>();
+			var asked = false; // 1.21.1 (R1): whether any request went out for these kinds
 			var type = (kinds.Contains(BaseItemKind.Movie), kinds.Contains(BaseItemKind.Series)) switch
 			{
 				(true, true) => "video",
@@ -1028,23 +1032,31 @@ public sealed partial class SiloClient
 			if (type is not null)
 			{
 				items.AddRange(await Matches(session, searchTerm, type, limit));
+				asked = true;
 			}
 
 			if (kinds.Contains(BaseItemKind.Episode))
 			{
 				items.AddRange(await Matches(session, searchTerm, "episode", limit));
+				asked = true;
 			}
 
 			if (kinds.Contains(BaseItemKind.BoxSet) && caps is { } c && SiloCatalogMap.Bool(c.RootElement, "box_sets") == true)
 			{
 				using var doc = await Ask($"/api/v2/catalog/box-sets?q={E(searchTerm)}&limit={Math.Clamp(limit, 1, 20)}", CancellationToken.None, optional: true);
 				var sets = doc is null ? [] : Items(doc.RootElement).Select(x => BoxSet(x, session.Map)).OfType<BaseItemDto>().ToList();
+				asked |= doc is not null; // (null: the hour's reads are spent, so it wasn't asked)
 				foreach (var set in sets)
 				{
 					Keep(set.Id!.Value, set, []); // opened by its id next (GetItem): a box set has no page of its own to read
 				}
 
 				items.AddRange(sets);
+			}
+
+			if (!asked)
+			{
+				return new NotSearched();
 			}
 
 			SaveIds();
@@ -1108,7 +1120,7 @@ public sealed partial class SiloClient
 			using var doc = await Ask($"/api/v2/catalog/people?q={E(searchTerm)}&limit={Math.Clamp(limit, 1, 100)}{scope}", CancellationToken.None, optional: true);
 			if (doc is null)
 			{
-				return null;
+				return new NotSearched(); // 1.21.1 (R1): the hour's reads are spent, so people weren't asked: not a search that failed
 			}
 
 			var people = Items(doc.RootElement).Select(x => SiloCatalogMap.Person(x, session.Map)).OfType<BaseItemDto>().ToList();

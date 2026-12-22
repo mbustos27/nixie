@@ -240,6 +240,8 @@ public sealed class SearchTests
 		var client = new Mock<IJellyfinClient>();
 		client.Setup(x => x.Search("zzz", It.IsAny<IReadOnlyList<BaseItemKind>>(), It.IsAny<int>())).ReturnsAsync(Result());
 		client.Setup(x => x.Search("down", It.IsAny<IReadOnlyList<BaseItemKind>>(), It.IsAny<int>())).ReturnsAsync((BaseItemDtoQueryResult?)null);
+		// 1.21.1 (R1): people are a kind like the others (a kind that couldn't be read, with nothing found, is a failed search)
+		client.Setup(x => x.SearchPeople("zzz", It.IsAny<int>())).ReturnsAsync(Result());
 		var vm = new SearchResultsViewModel(client.Object);
 
 		await vm.OnNavigatedTo("zzz");
