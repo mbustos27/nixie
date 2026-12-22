@@ -7,8 +7,22 @@ using Jellyfin.Sdk.Generated.Models;
 namespace FluentFin.Core.ViewModels;
 
 /// <summary>Nixie 1.4.0: a card on the Collection page: the item, and its place in the collection's own order ("3"; "" in another order).</summary>
-public sealed record CollectionEntry(BaseItemViewModel Item, int Position, bool ShowsPosition)
+public sealed class CollectionEntry(BaseItemViewModel item, int position, bool showsPosition) : ObservableObject
 {
+	/// <summary>1.21.1: made again when its picture comes (<see cref="DrawAgain"/>): the card follows it where it stands, with the keyboard on it.</summary>
+	public BaseItemViewModel Item { get; private set; } = item;
+
+	public int Position { get; } = position;
+
+	public bool ShowsPosition { get; } = showsPosition;
+
+	/// <summary>1.21.1: its picture's address came (Silo): the same item, drawn again.</summary>
+	public void DrawAgain()
+	{
+		Item = BaseItemViewModel.FromDto(Item.Dto);
+		OnPropertyChanged(nameof(Item));
+	}
+
 	public string PositionText => ShowsPosition ? Position.ToString(System.Globalization.CultureInfo.CurrentCulture) : "";
 
 	/// <summary>
@@ -235,8 +249,28 @@ public partial class CollectionViewModel(IJellyfinClient jellyfinClient, GlobalC
 	// the view is kept from the first time it is shown on (not the defaults a new view model starts with)
 	private bool _placeKnown;
 
+	/// <summary>
+	/// 1.21.1: on Silo, the posters <see cref="IJellyfinClient.GetItemsByIds"/> left unknown (it reads 12 while the page waits), read behind the
+	/// page in the order its cards show; the page left ends it, and its next visit asks for the rest.
+	/// </summary>
+	internal Services.SiloRowPictures Pictures => field ??= new(() => JellyfinClient, () => Entries.Concat(AlsoInLibrary).Select(x => x.Item.Dto), DrawAgain);
+
+	private void DrawAgain(IReadOnlySet<Guid> came)
+	{
+		foreach (var entry in Entries.Concat(AlsoInLibrary).Where(x => x.Item.Dto?.Id is { } id && came.Contains(id)))
+		{
+			entry.DrawAgain();
+		}
+
+		if (Header.Mosaic.Append(Header.BackdropFrom).Any(x => x?.Id is { } id && came.Contains(id)))
+		{
+			OnPropertyChanged(nameof(Header)); // its art is made of these titles'
+		}
+	}
+
 	public Task OnNavigatedFrom()
 	{
+		Pictures.Leave(); // 1.21.1
 		ListenToRatings(false); // 1.12 (silo, B4)
 		return Task.CompletedTask;
 	}
@@ -255,6 +289,7 @@ public partial class CollectionViewModel(IJellyfinClient jellyfinClient, GlobalC
 	{
 		FocusRequest = -1;
 		RatingsBack(); // 1.12 (silo, B4): a rating changed on a title's page orders "My rating" again
+		Pictures.Again(); // 1.21.1: the posters the last visit left blank
 		if (!stale)
 		{
 			return;
@@ -277,6 +312,7 @@ public partial class CollectionViewModel(IJellyfinClient jellyfinClient, GlobalC
 
 				_serverOrder = [.. items];
 				Update(keepCards: true);
+				Pictures.Start(); // 1.21.1
 				return _serverOrder.Count == 0 ? EmptyOutcome(nixie.Collection) : LoadOutcome.Loaded;
 			});
 		}
@@ -321,6 +357,7 @@ public partial class CollectionViewModel(IJellyfinClient jellyfinClient, GlobalC
 	public async Task OnNavigatedTo(object parameter)
 	{
 		ListenToRatings(true); // 1.12 (silo, B4)
+		Pictures.Again(); // 1.21.1: shown (no cards yet)
 		// 1.6 collections: a Nixie collection loads through its source (CollectionViewModel.Nixie.cs)
 		if (parameter is NixieCollection nixie)
 		{
@@ -438,7 +475,12 @@ public partial class CollectionViewModel(IJellyfinClient jellyfinClient, GlobalC
 		if (!(keepCards && samePlaces && KeptCards.Refresh([.. Entries.Select(x => x.Item)], shown)))
 		{
 			Entries = [.. shown.Select(x => new CollectionEntry(BaseItemViewModel.FromDto(x), places[x], numbered))];
+			if (_placeKnown) // (while the page puts its place back, each change makes them again)
+			{
+				Pictures.Start(); // 1.21.1
+			}
 		}
+
 		Header = CollectionBrowse.Header(Collection, own, Kind, PositionsOverride ?? CollectionBrowse.PositionsMeanSomething(CollectionOrder.Collection, IsPlaylist, OwnDisplayOrder), HeaderEyebrow, HeaderWhy);
 		Summary = CollectionBrowse.Summary(_serverOrder, IsPlaylist);
 		ShownText = CollectionBrowse.ShownText(shown.Count, _serverOrder);

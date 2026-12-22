@@ -183,6 +183,10 @@ public sealed class SiloArtKeeper : ISiloArtworkKeeper, IDisposable
 		return null;
 	}
 
+	/// <inheritdoc/>
+	public bool HasSaved(string? baseUrl, Guid owner, string kind, string? tag) =>
+		SavedOf(owner, kind, tag).Any(x => x.Public == true || KeyOf(baseUrl, x.Url) is { } key && File.Exists(PathOf(key)));
+
 	/// <summary>Whether <paramref name="uri"/> is a Silo picture ServerImages handed out this run (drawn from this cache).</summary>
 	public bool Knows(Uri? uri) => uri is not null && KeyOf(uri) is { } key && _known.ContainsKey(key);
 
@@ -889,23 +893,26 @@ public sealed class SiloArtKeeper : ISiloArtworkKeeper, IDisposable
 	}
 
 	// a saved page's picture: the asked size of the tag asked (else the newest), else the nearest size; null when none is saved
-	private Saved? SavedFor(Guid owner, string kind, string? tag, int width)
+	private Saved? SavedFor(Guid owner, string kind, string? tag, int width) =>
+		SavedOf(owner, kind, tag) is { Count: > 0 } same ? same.FirstOrDefault(x => x.Width == width) ?? same.FirstOrDefault(x => x.Width >= width) ?? same[^1] : null;
+
+	// the sizes saved of the picture tagged so (else of the newest one), narrowest first
+	private List<Saved> SavedOf(Guid owner, string kind, string? tag)
 	{
 		if (Current() is not { } list || !list.Loaded.IsCompleted)
 		{
-			return null;
+			return [];
 		}
 
 		lock (_indexLock)
 		{
 			if (!list.Pictures.TryGetValue((owner, kind), out var sizes) || sizes.Count == 0)
 			{
-				return null;
+				return [];
 			}
 
 			var pick = tag is not null && sizes.Any(x => x.Tag == tag) ? tag : sizes[0].Tag;
-			var same = sizes.Where(x => x.Tag == pick).OrderBy(x => x.Width).ToList();
-			return same.FirstOrDefault(x => x.Width == width) ?? same.FirstOrDefault(x => x.Width >= width) ?? same[^1];
+			return [.. sizes.Where(x => x.Tag == pick).OrderBy(x => x.Width)];
 		}
 	}
 

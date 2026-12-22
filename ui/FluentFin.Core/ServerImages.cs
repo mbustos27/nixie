@@ -30,6 +30,9 @@ public interface ISiloArtworkKeeper
 	/// root-relative URL is joined to it).
 	/// </summary>
 	string? Find(ISiloArtwork store, string? baseUrl, Guid owner, string kind, string? tag, int width);
+
+	/// <summary>1.21.1: whether the picture can be drawn with no read of its title: its file is on this PC, or its saved address needs no signature.</summary>
+	bool HasSaved(string? baseUrl, Guid owner, string kind, string? tag) => false;
 }
 
 /// <summary>1.11 (S0): no Silo picture is known yet (until S2 notes them): every one is null, so a card shows its blur hash or its title.</summary>

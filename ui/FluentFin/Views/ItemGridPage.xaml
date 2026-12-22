@@ -63,7 +63,7 @@
                             Style="{StaticResource BareItemContainerStyle}">
                             <lc:BaseItemDtoCard
                                 BlurHashImageSource="{x:Bind c:BaseItemDtoConverters.GetBlurHash(Dto, jm:ImageType.Thumb, 192)}"
-                                ImageSource="{x:Bind c:BaseItemDtoConverters.GetImage(Dto, jm:ImageType.Thumb, 192)}"
+                                ImageSource="{x:Bind c:BaseItemDtoConverters.GetImage(Dto, jm:ImageType.Thumb, 192), Mode=OneWay}"
                                 JellyfinClient="{Binding ElementName=Page, Path=ViewModel.JellyfinClient}"
                                 Model="{x:Bind}" />
                         </ItemContainer>

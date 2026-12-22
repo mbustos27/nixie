@@ -196,8 +196,14 @@ public sealed class SiloArtKeeperTests : IDisposable
 		var (keeper2, store2, fake2, rereads2, _) = Make(home2);
 		using var _k2 = keeper2;
 		await keeper2.ListLoaded();
+		Assert.True(keeper2.HasSaved(Server, Film, "Primary", "t1")); // 1.21.1: no card asks Silo for it
+		Assert.False(keeper2.HasSaved(Server, Show, "Primary", "t1"));
 		var poster = keeper2.Find(store2, Server, Film, "Primary", "t1", 302);
 		Assert.Equal(Path_(Film, "poster", 500), poster); // its unsigned address
+		keeper2.Forget(At(poster!)); // its file gone: it lacks one again
+		Assert.False(keeper2.HasSaved(Server, Film, "Primary", "t1"));
+		Assert.True(keeper2.HasSaved(Server, Show, "Backdrop", "b1"));
+		File.WriteAllText(Path.Combine(_folder, "Pictures", SiloArtKeeper.KeyOf(At(poster!))!), "picture:" + Path_(Film, "poster", 500));
 		Assert.Equal("picture:" + Path_(Film, "poster", 500), Text(await keeper2.GetBytesAsync(At(poster!))));
 		Assert.Equal(Path_(Show, "backdrop", 1920), keeper2.Find(store2, Server, Show, "Backdrop", "b1", 1920));
 		Assert.Null(keeper2.Find(store2, Server, Show, "Logo", null, 600)); // never seen: nothing, as before
