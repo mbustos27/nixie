@@ -210,9 +210,25 @@ public sealed partial class MpvCompositionVideo(ILogger<MpvCompositionVideo> log
 	{
 		if (ReferenceEquals(sender, Volatile.Read(ref _core)))
 		{
-			Interlocked.Exchange(ref _videoAspect, double.IsFinite(aspect) && aspect > 0 ? aspect : 0);
+			var kept = double.IsFinite(aspect) && aspect > 0 ? aspect : 0;
+			var before = Interlocked.Exchange(ref _videoAspect, kept);
+			if (kept > 0 && Math.Abs(kept - before) > 0.001 && _dispatcher is { } dispatcher)
+			{
+				dispatcher.TryEnqueue(() => VideoAspectChanged?.Invoke(kept)); // the mini player's shape follows the video (UI thread)
+			}
 		}
 	}
+
+	private int _sizesSent;
+
+	/// <summary>Nixie 1.21: how many sizes were sent to mpv (each a fire-and-forget property set; the same size twice is sent once): the mini player's drag logs the difference.</summary>
+	public int SizesSent => Volatile.Read(ref _sizesSent);
+
+	/// <summary>Nixie 1.21: the picture's display aspect (0: none known yet).</summary>
+	public double VideoAspect => Volatile.Read(ref _videoAspect);
+
+	/// <summary>Nixie 1.21: a video with another aspect is showing (raised on the UI thread; never for "no video").</summary>
+	public event Action<double>? VideoAspectChanged;
 
 	/// <summary>Shows the video in <paramref name="panel"/> from now on (UI thread). One panel at a time: a new one takes over.</summary>
 	public void Attach(SwapChainPanel panel)
@@ -548,7 +564,10 @@ public sealed partial class MpvCompositionVideo(ILogger<MpvCompositionVideo> log
 	/// The trace is on: <c>FLUENTFIN_MPV_VIDEO_TRACE=1</c> (FluentFin's log has no Debug level), or a logger that takes
 	/// Debug (the harness's).
 	/// </summary>
-	private bool TraceOn => _traceOn ??= Environment.GetEnvironmentVariable("FLUENTFIN_MPV_VIDEO_TRACE") == "1" || logger.IsEnabled(LogLevel.Debug);
+	private bool TraceOn => !TraceSuspended && (_traceOn ??= Environment.GetEnvironmentVariable("FLUENTFIN_MPV_VIDEO_TRACE") == "1" || logger.IsEnabled(LogLevel.Debug));
+
+	/// <summary>Nixie 1.21: set while the mini player is dragged, so the per-frame trace (a log line per frame) never adds its cost to a resize.</summary>
+	public bool TraceSuspended { get; set; }
 
 	private bool? _traceOn;
 
@@ -689,6 +708,7 @@ public sealed partial class MpvCompositionVideo(ILogger<MpvCompositionVideo> log
 
 			_sizeSent = size;
 			core.SetAsync("d3d11-composition-size", size);
+			Interlocked.Increment(ref _sizesSent);
 		}
 
 		Trace($"mpv told to render at {size}");

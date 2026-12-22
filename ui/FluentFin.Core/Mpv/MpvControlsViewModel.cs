@@ -21,6 +21,10 @@ public enum MpvControlsAction
 	ToggleFullScreen,
 	/// <summary>Nixie 1.18: P, the mini player (a small always-on-top window), and back.</summary>
 	ToggleMiniPlayer,
+	/// <summary>Nixie 1.21: T in the mini player, the next size (Small, Medium, Large, the last custom one); Ctrl+Plus and Ctrl+Minus step it bigger and smaller.</summary>
+	CycleMiniSize,
+	MiniSizeUp,
+	MiniSizeDown,
 	Escape,
 	Next,
 	Previous,
@@ -185,12 +189,45 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		SetMini?.Invoke(want);
 	}
 
+	/// <summary>Nixie 1.21: what the mini player's size is now, in words ("Mini player size: Large"), for the size button and Narrator; empty outside the mini player.</summary>
+	[ObservableProperty]
+	public partial string MiniSizeText { get; set; } = "";
+
+	/// <summary>Nixie 1.21: set by the page: the mini player's size changes (0: the next size; otherwise that many wheel-like steps bigger or smaller).</summary>
+	public Action<int>? SetMiniSize { get; set; }
+
+	/// <summary>Nixie 1.21: the size key, the bar's size button and Ctrl with the wheel. Only in the mini player (anywhere else a T is nothing).</summary>
+	public void SizeMini(int steps)
+	{
+		if (!IsMini)
+		{
+			return;
+		}
+
+		NotifyActivity();
+		SetMiniSize?.Invoke(steps);
+	}
+
 	private bool _miniWanted;
 
 	/// <summary>The page did not take the last ask (not offered here, the page went, full screen came first): the next P asks afresh.</summary>
 	public void MiniNotTaken() => _miniWanted = IsMini;
 
-	partial void OnIsMiniChanged(bool value) => _miniWanted = value;
+	partial void OnIsMiniChanged(bool value)
+	{
+		_miniWanted = value;
+		if (value && IsStatsOpen)
+		{
+			SetStatsOpen(false); // 1.21: hidden there, so closed, not left open behind the small picture
+		}
+
+		if (value && IsSubtitleToolsOpen)
+		{
+			SetSubtitleToolsOpen(false); // the same: left open unseen, it took the first Esc
+		}
+
+		OnPropertyChanged(nameof(IsCountdownShown));
+	}
 
 	/// <summary>Set by the page: Esc, which leaves full screen, or else the page.</summary>
 	public Action? Escape { get; set; }
@@ -1607,6 +1644,12 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	[ObservableProperty]
 	public partial bool IsCountingDown { get; set; }
 
+	/// <summary>
+	/// Nixie 1.21: the countdown runs where the viewer sees it. The mini player hides the prompt, so Esc and a gamepad's B leave the mini
+	/// player there instead of stopping a countdown nobody sees; back in full it shows, and the next press stops it.
+	/// </summary>
+	public bool IsCountdownShown => IsCountingDown && !IsMini;
+
 	/// <summary>The prompt's first line: "Next episode in 8", or "Next episode".</summary>
 	public string NextPromptText => NextCountdown is int seconds
 		? string.Create(CultureInfo.InvariantCulture, $"Next episode in {seconds}")
@@ -1639,6 +1682,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 
 	partial void OnIsCountingDownChanged(bool value)
 	{
+		OnPropertyChanged(nameof(IsCountdownShown));
 		OnPropertyChanged(nameof(CancelNextText));
 		OnPropertyChanged(nameof(CancelNextName));
 	}
@@ -2281,6 +2325,12 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 			return true;
 		}
 
+		// 1.21: the mini player hides every panel and the question below: a press there never closes or answers one unseen
+		if (IsMini)
+		{
+			return false;
+		}
+
 		// 1.6 player: the Playback stats panel
 		if (IsStatsOpen)
 		{
@@ -2321,6 +2371,9 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 			case MpvControlsAction.ToggleMute: return ToggleMute();
 			case MpvControlsAction.ToggleFullScreen: ToggleFullScreen(); return Task.CompletedTask;
 			case MpvControlsAction.ToggleMiniPlayer: ToggleMini(); return Task.CompletedTask;
+			case MpvControlsAction.CycleMiniSize: SizeMini(0); return Task.CompletedTask;
+			case MpvControlsAction.MiniSizeUp: SizeMini(1); return Task.CompletedTask;
+			case MpvControlsAction.MiniSizeDown: SizeMini(-1); return Task.CompletedTask;
 			case MpvControlsAction.Escape: Escape?.Invoke(); return Task.CompletedTask;
 			case MpvControlsAction.Next: return Next();
 			case MpvControlsAction.Previous: return Previous();
@@ -2350,7 +2403,9 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		public const int Enter = 0x0D, Escape = 0x1B, Space = 0x20, Left = 0x25, Up = 0x26, Right = 0x27, Down = 0x28;
 		public const int Home = 0x24, D0 = 0x30, D9 = 0x39, Numpad0 = 0x60, Numpad9 = 0x69;
 		public const int B = 0x42, C = 0x43, V = 0x56, F11 = 0x7A;
-		public const int F = 0x46, J = 0x4A, K = 0x4B, L = 0x4C, M = 0x4D, N = 0x4E, P = 0x50, S = 0x53;
+		public const int F = 0x46, J = 0x4A, K = 0x4B, L = 0x4C, M = 0x4D, N = 0x4E, P = 0x50, S = 0x53, T = 0x54;
+		/// <summary>Nixie 1.21: Ctrl+Plus and Ctrl+Minus (the main and the number pad's keys): the mini player's size, a step.</summary>
+		public const int OemPlus = 0xBB, OemMinus = 0xBD, NumpadAdd = 0x6B, NumpadSubtract = 0x6D;
 		public const int MediaNext = 0xB0, MediaPrevious = 0xB1, MediaPlayPause = 0xB3;
 		/// <summary>1.2.0: Backspace, Z, X, and the "[" and "]" keys (VK_OEM_4, VK_OEM_6 on a US layout): mpv's own keys for them.</summary>
 		public const int Back = 0x08, X = 0x58, Z = 0x5A, OpenBracket = 0xDB, CloseBracket = 0xDD;
@@ -2392,6 +2447,10 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 			Keys.F11 when !control && !shift => MpvControlsAction.ToggleFullScreen,
 			// Nixie 1.18: P, the mini player (Shift+P is Previous)
 			Keys.P when !control && !shift => MpvControlsAction.ToggleMiniPlayer,
+			// Nixie 1.21: the mini player's size (S is Skip, so T): the next size; Ctrl+Plus and Ctrl+Minus a step (nothing outside the mini player)
+			Keys.T when !control && !shift => MpvControlsAction.CycleMiniSize,
+			Keys.OemPlus or Keys.NumpadAdd when control => MpvControlsAction.MiniSizeUp,
+			Keys.OemMinus or Keys.NumpadSubtract when control => MpvControlsAction.MiniSizeDown,
 			// the backend's own key for its Skip (docs/BRIDGE.md §4 skip_segment); nothing on offer, nothing is sent
 			Keys.S when !control && !shift => MpvControlsAction.SkipSegment,
 			// 1.6 skip: Shift+S, skip a part in every episode of the show (the mark sheet)

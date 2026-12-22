@@ -77,6 +77,15 @@ public sealed class ChapterThemeTests
 	{
 		var keeper = File.ReadAllText(Find("Services", "WindowPlacementKeeper.cs"));
 		Assert.Contains("if (MiniActive ||", keeper);
+
+		// 1.21: a snapped window's rectangle (not in its WINDOWPLACEMENT) is taken before any change, and put back after the placement
+		var page = MiniPage();
+		var apply = page[page.IndexOf("private void ApplyEnter()", StringComparison.Ordinal)..];
+		var taken = apply.IndexOf("WindowPlacementKeeper.BeginMini();", StringComparison.Ordinal);
+		Assert.True(taken > 0 && taken < apply.IndexOf("maximized.Restore();", StringComparison.Ordinal) && taken < apply.IndexOf("SetPresenter(onTop)", StringComparison.Ordinal));
+		var leave = page[page.IndexOf("private void LeaveMini(bool settleNow)", StringComparison.Ordinal)..];
+		Assert.True(leave.IndexOf("SetWindowPlacement(", StringComparison.Ordinal) is > 0 and var put && put < leave.IndexOf("WindowPlacementKeeper.EndMini();", StringComparison.Ordinal));
+		Assert.Contains("PutBack(before, \"the mini player\");", keeper);
 	}
 
 	[Theory]
@@ -99,7 +108,7 @@ public sealed class ChapterThemeTests
 		var apply = code[code.IndexOf("private void ApplyEnter()", StringComparison.Ordinal)..];
 		var on = apply.IndexOf("_miniOn = true;", StringComparison.Ordinal);
 		Assert.True(on > 0);
-		Assert.True(on < apply.IndexOf("WindowPlacementKeeper.MiniActive = true;", StringComparison.Ordinal));
+		Assert.True(on < apply.IndexOf("WindowPlacementKeeper.BeginMini();", StringComparison.Ordinal));
 		Assert.True(on < apply.IndexOf("App.MainWindow.MinWidth = 0;", StringComparison.Ordinal));
 		Assert.True(on < apply.IndexOf("appWindow.SetPresenter(onTop);", StringComparison.Ordinal));
 		Assert.Equal(1, apply.Split("_miniOn = true;").Length - 1);

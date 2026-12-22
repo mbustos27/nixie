@@ -71,7 +71,7 @@ public sealed partial class MpvControlsViewModel
 	public void SetSubtitleToolsOpen(bool open)
 	{
 		NotifyActivity();
-		if (open && !HasSubtitleTools)
+		if (open && (IsMini || !HasSubtitleTools))
 		{
 			return;
 		}

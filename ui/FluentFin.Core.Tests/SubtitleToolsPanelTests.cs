@@ -392,4 +392,22 @@ public sealed class SubtitleToolsPanelTests
 		Assert.Null(await SubtitleText.ReadAsync(new MemoryStream(new byte[SubtitleText.MaxBytes + 1])));
 		Assert.Equal("é", await SubtitleText.ReadAsync(new MemoryStream(Encoding.UTF8.GetBytes("é"))));
 	}
+
+	/// <summary>1.21: the mini player hides the panel, so it closes on the way in and can't be opened there (left open, it took the first Esc).</summary>
+	[Fact]
+	public void The_panel_closes_on_the_way_into_the_mini_player_and_stays_shut_there()
+	{
+		_vm.SetSubtitleToolsOpen(true);
+		Assert.True(_vm.IsSubtitleToolsOpen);
+
+		_vm.IsMini = true;
+		Assert.False(_vm.IsSubtitleToolsOpen);
+
+		_vm.SetSubtitleToolsOpen(true);
+		Assert.False(_vm.IsSubtitleToolsOpen);
+
+		_vm.IsMini = false;
+		_vm.SetSubtitleToolsOpen(true);
+		Assert.True(_vm.IsSubtitleToolsOpen);
+	}
 }

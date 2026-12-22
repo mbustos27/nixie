@@ -12,6 +12,14 @@ engines with no screens yet and a site.
   on Jellyfin; on Silo it says it isn't available. It opens from Audio and subtitles, in all four themes.
   - Known limits: the timing is for the title and track playing and isn't saved. A subtitle found shows up the next time
     you play the title. When Silo restarts a converted stream part-way, sync again.
+- **The mini player comes in any size (for 1.21).** Drag an edge or a corner and the picture keeps its shape. **T**, or the size
+  button, goes through Small, Medium, Large and your own size; Ctrl+Plus, Ctrl+Minus and Ctrl with the mouse wheel change it in steps.
+  It snaps to the screen's edges when dropped near them (hold Alt or Shift to stop that), and opens again at the size and place you
+  left it. Settings > Playback > **Mini player size** picks a fixed size instead.
+  - **Fixed:** near an episode's end, the first Esc or B in the mini player stopped a countdown you couldn't see. One press now leaves
+    the mini player, and the countdown shows in the full window.
+  - **Fixed:** a window snapped to a side of the screen came back at its size from before the snap.
+  - **Fixed:** I in the mini player opened Playback stats out of sight. They stay closed there.
 - **Check your connection's speed in Settings (for 1.21; 2026-12-21, 6:44 PM PT).** Settings > Playback > Check speed measures the
   connection to the server for up to 12 seconds and suggests a quality. Nothing changes until you press Use at home or Use
   away. On Silo it reads pictures or seek-bar previews again, because Nixie knows of no speed test there, so a fast connection can read low.

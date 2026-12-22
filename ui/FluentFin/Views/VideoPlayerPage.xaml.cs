@@ -46,10 +46,7 @@ public sealed partial class VideoPlayerPage : Page
 
 		Helpers.ScaleWatch.Attach(this, () =>
 		{
-			if (_miniOn)
-			{
-				SetMiniDragRegion(); // the caption area is kept in physical pixels (1.18)
-			}
+			MiniScaleChanged(); // the caption area is kept in physical pixels (1.18); the size is the same width in epx at the new scale (1.21)
 		});
 
 		Loaded += OnLoaded;
@@ -71,6 +68,7 @@ public sealed partial class VideoPlayerPage : Page
 		ViewModel.SetFullScreen = SetMpvFullScreen;
 		ViewModel.SetMini = SetMiniFromControls; // Nixie 1.18
 		ViewModel.IsMiniNow = IsMiniOn;
+		ViewModel.SetMiniSize = SizeMiniFromControls; // Nixie 1.21
 		// the state a running switch is making, also before its presenter change (the cover's frame comes first)
 		ViewModel.IsFullScreen = () => _switch.Target;
 		ViewModel.FocusVideo = FocusVideo;
@@ -812,7 +810,7 @@ public sealed partial class VideoPlayerPage : Page
 	}
 
 	/// <summary>Nixie 1.13 (qol #2): the countdown to the next episode runs on Nixie's own controls (Esc and B stop it first).</summary>
-	private bool CountingDown() => ViewModel.UsesFluentFinControls && ViewModel.MpvControls is { IsCountingDown: true };
+	private bool CountingDown() => ViewModel.UsesFluentFinControls && ViewModel.MpvControls is { IsCountdownShown: true };
 
 	/// <summary>
 	/// Back with the navigation service whose frame this page is on: the shell's, or in the self-test (--mpv-selftest, no

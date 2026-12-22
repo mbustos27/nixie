@@ -58,8 +58,9 @@ changed in each version is in [CHANGELOG.md](../CHANGELOG.md); every key is in [
   - **"Still watching?"** (1.15): after 3 episodes in a row, or 2.5 hours without a press, Nixie asks before the next
     episode. **Ask if I'm still watching** turns it off.
   - **Mini player** (1.18): **P**, or **Mini player** beside Full screen, makes the video a small window that stays on top of
-    your other apps. Drag it by its top edge; it keeps its 16:9 shape. Esc, B, P, F or **Back to full** bring the big window
-    back as it was.
+    your other apps. Drag it by its top edge, or drag any side to resize it (1.21); it keeps the video's shape. **T** goes through
+    Small, Medium, Large and your own size, and **Settings → Playback → Mini player size** picks the one it opens at. Esc, B, P, F
+    or **Back to full** bring the big window back as it was.
   - **Chapters** (1.18), from Jellyfin or Silo: Drive-in's seek bar has a bulb for each, lit once you pass it, and Editorial
     lists them while the video is paused (click or Enter to jump).
 - **What's new** (1.21).

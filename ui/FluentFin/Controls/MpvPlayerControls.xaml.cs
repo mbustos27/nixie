@@ -907,6 +907,12 @@ public sealed partial class MpvPlayerControls : UserControl
 		}
 
 		e.Handled = true;
+		if (controls.IsMini && e.KeyModifiers.HasFlag(Windows.System.VirtualKeyModifiers.Control))
+		{
+			MiniWheel(controls, e.GetCurrentPoint(this).Properties.MouseWheelDelta); // Nixie 1.21: Ctrl and the wheel size the mini player
+			return;
+		}
+
 		if (e.OriginalSource is DependencyObject over && IsWithin(over, SubtitleTools))
 		{
 			return; // Nixie 1.21: its lists scroll; at their end the volume doesn't change instead
@@ -951,6 +957,12 @@ public sealed partial class MpvPlayerControls : UserControl
 	private bool IsOnControls(DependencyObject? source, Func<UIElement, Windows.Foundation.Point> position)
 	{
 		if (source is not null && IsWithin(source, PillRow))
+		{
+			return true;
+		}
+
+		// 1.21: the mini bar is a control too: a press on it never plays or pauses the picture under it
+		if (source is not null && IsWithin(source, MiniBar))
 		{
 			return true;
 		}
