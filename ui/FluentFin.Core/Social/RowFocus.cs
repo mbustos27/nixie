@@ -25,7 +25,11 @@ public static class RowFocus
 	/// A held Enter or gamepad A repeats its press. With focus moving to the next row's Remove, a held key would empty the list,
 	/// so the repeats of a press on a row's button are dropped: one press, one row.
 	/// </summary>
-	public static bool DropsRepeat(bool wasKeyDown, bool isPressKey, bool onRowButton) => wasKeyDown && isPressKey && onRowButton;
+	/// <remarks>
+	/// Nixie 1.23: <paramref name="onAddFlowButton"/>. "Add a friend" opens its panel and puts the keyboard on Copy: a held Enter went on to
+	/// press Copy, which replaced what was on the clipboard, and could go on to Done. The repeats are dropped there too.
+	/// </remarks>
+	public static bool DropsRepeat(bool wasKeyDown, bool isPressKey, bool onRowButton, bool onAddFlowButton = false) => wasKeyDown && isPressKey && (onRowButton || onAddFlowButton);
 
 	/// <summary>
 	/// Whether the page may move the focus when the row that last held it leaves. Yes when the focus is nowhere, is still in the

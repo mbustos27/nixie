@@ -41,6 +41,20 @@ public class RowFocusTests
 		Assert.False(RowFocus.DropsRepeat(wasKeyDown: true, isPressKey: true, onRowButton: false)); // Enter held in the paste box is not ours
 	}
 
+	/// <summary>1.23: "Add a friend" puts the keyboard on Copy in the panel it opens: a held Enter went on to press Copy, and replaced the clipboard.</summary>
+	[Fact]
+	public void AHeldEnterOnAddAFriend_DoesNotGoOnToCopy()
+	{
+		Assert.True(RowFocus.DropsRepeat(wasKeyDown: true, isPressKey: true, onRowButton: false, onAddFlowButton: true));
+		Assert.False(RowFocus.DropsRepeat(wasKeyDown: false, isPressKey: true, onRowButton: false, onAddFlowButton: true)); // the press itself opens the panel
+		Assert.False(RowFocus.DropsRepeat(wasKeyDown: true, isPressKey: false, onRowButton: false, onAddFlowButton: true)); // a held Tab still walks through it
+
+		var code = File.ReadAllText(Path.Combine(RepoRoot, "FluentFin.Plugins", "Social", "Views", "FriendsPage.xaml.cs"));
+		Assert.Contains("button is not null && IsAddFlow(button)))", code);
+		Assert.Contains("if (ReferenceEquals(at, AddFriendButton) || ReferenceEquals(at, AddPanel))", code);
+		Assert.Contains("CopyLinkButton.Focus(state);", code); // where the keyboard goes when the panel opens: what the repeats would have pressed
+	}
+
 	[Fact]
 	public void TheFocusMoves_UnlessTheUserTookItElsewhereInTheWindow()
 	{

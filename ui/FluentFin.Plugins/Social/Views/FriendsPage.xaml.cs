@@ -376,14 +376,32 @@ public sealed partial class FriendsPage : Page
 		}
 	}
 
-	/// <summary>One press, one row: a held Enter or A must not walk down the list removing each friend in turn.</summary>
+	/// <summary>
+	/// One press, one row: a held Enter or A must not walk down the list removing each friend in turn. Nor, 1.23, go from "Add a friend" on to
+	/// Copy in the panel it opens (the keyboard is put there), which would replace what is on the clipboard.
+	/// </summary>
 	private void OnPagePreviewKeyDown(object sender, KeyRoutedEventArgs e)
 	{
 		var isPress = e.Key is Windows.System.VirtualKey.Enter or Windows.System.VirtualKey.GamepadA;
-		if (RowFocus.DropsRepeat(e.KeyStatus.WasKeyDown, isPress, isPress && e.OriginalSource is Button button && RowOf(button) is not null))
+		var button = isPress ? e.OriginalSource as Button : null;
+		if (RowFocus.DropsRepeat(e.KeyStatus.WasKeyDown, isPress, button is not null && RowOf(button) is not null, button is not null && IsAddFlow(button)))
 		{
 			e.Handled = true;
 		}
+	}
+
+	/// <summary>"Add a friend" itself, and the buttons of its panel (Copy, Set your name, Add, Paste, Done).</summary>
+	private bool IsAddFlow(Button button)
+	{
+		for (DependencyObject? at = button; at is not null && !ReferenceEquals(at, this); at = VisualTreeHelper.GetParent(at))
+		{
+			if (ReferenceEquals(at, AddFriendButton) || ReferenceEquals(at, AddPanel))
+			{
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	private void OnRowsChanged(object? sender, NotifyCollectionChangedEventArgs e)
