@@ -1,5 +1,5 @@
 # The friend inbox in the real app, off-screen, in the four themes (tools\ui-harness\inbox\run.ps1): against a relay on the runner itself
-# and the fake server. No account and no key are used. It checks one push of a claude/ branch that touches the inbox.
+# and the fake server. No account and no secret is used. Started by hand, it also tries the live relay with two keys made for that.
 name: Friend inbox off-screen
 
 on:
@@ -61,6 +61,13 @@ jobs:
           dotnet build ui\FluentFin.sln -c Debug -p:Platform=x64 "-p:LibmpvDir=$env:LIBMPV_DIR" -v:q -nologo -clp:ErrorsOnly
           if ($LASTEXITCODE) { exit 1 }
           dotnet build ui\FluentFin.Core.Tests -v:q -nologo -clp:ErrorsOnly
+      - name: Two throwaway keys on the relay the app uses
+        # by hand only: a push never touches it
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        shell: pwsh
+        run: |
+          $env:NIXIE_LIVE_INBOX = '1'
+          dotnet test ui\FluentFin.Core.Tests --no-build --filter "FullyQualifiedName~Two_throwaway_inboxes"
       - name: The inbox in the four themes
         shell: powershell
         run: |

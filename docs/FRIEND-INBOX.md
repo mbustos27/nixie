@@ -1,4 +1,4 @@
-# Friend inbox and link site (1.21: the relay and the client core are built; the site and the relay are online, and no release uses the relay yet)
+# Friend inbox and link site (1.21: in the app on `main`; the site and the relay are online, and no release uses the relay yet)
 
 One page. Source: the 2026-12-20, 5:40 PM roadmap entry. Nothing here touches a Cloudflare account until the maintainer says so.
 
@@ -55,7 +55,7 @@ Two people use this, so the budget isn't a limit; the arithmetic, from Cloudflar
 
 ## Privacy line (opt-in, off by default)
 "Friend inbox lets friends send you suggestions while you are offline. The server can see that one key wrote to another key and when, and when your Nixie is connected, but not names, titles or what was sent. Packs are deleted after 30 days or when you read them."
-PRIVACY.md has the long form, marked as planned; take the mark off when the feature ships.
+PRIVACY.md has the long form. The app says it by the switch, and in "Add Sam?" when the yes would turn the inbox on.
 
 ## Secrets and account steps (for the maintainer)
 1. The account exists (2026-12-21). The steps, in order, are in [site/README.md](../site/README.md#put-it-online-the-maintainer-once): a token, two repository secrets, a dry run, then the site.
@@ -74,13 +74,14 @@ Windows notifications while Nixie is closed, accounts, read receipts, anything o
 ## Tests
 - `tools/friend-inbox`: `npm test` (the Worker and box logic on Node's SQLite), `npm run test:runtime` (the same Worker in Cloudflare's own runtime, on this PC).
 - `FriendInboxTests` and `FriendInboxLiveTests` in Core. `LiveInboxRelayTests` is opt-in: Nixie's real socket against the real Worker, on loopback (`npm run relay`, then `NIXIE_INBOX_RELAY=http://127.0.0.1:8787`).
-- `FriendRequestsTests`: adding a friend, both sides. Still to write, with the screens: the dialog, off by default.
+- `FriendRequestsTests`: adding a friend, both sides. `FriendInboxAppTests`: the inbox as the app runs it (off, sleep, two PCs from a link to a suggestion, the file). `StartArgumentsTests`: links.
+- The app itself, off-screen: `tools/ui-harness/inbox/run.ps1` (the gate's `inbox121`, and `.github/workflows/friend-inbox-app.yml` in the four themes), with a relay on the same PC.
 
 ## Client core (built 2026-12-21, cloud tests only)
-`ui/FluentFin.Core/Social/Inbox/`: `InboxIdentity` and `InboxAddress` (`NXI1-` code, one Ed25519 key; the box is the SHA-256 of it), `SealedPack` (`NXS1.` text: kind, one-use X25519 key, nonce, tag, and the ciphertext holding the sender's key, their signature, the time it was sealed and the Brotli content), `InboxRequests` and `FriendLink` (signing as the Worker checks it; `nixie://friend?code=` and `/f#code`), `InboxClient` (put, list, delete), `InboxSchedule` and `InboxPoller` (the queue out, the box in), `InboxSocket` (the websocket, behind `IInboxSocket`) and `InboxLive` (the two together). `SealedPack` also carries watch codes: an invite, or the answer to a direct one. `InboxSeen` drops a pack that comes again; its entries must be saved. A pack whose save throws stays on the relay and comes again. Review: [SECURITY-REVIEW.md](SECURITY-REVIEW.md). Still to do: Settings switch, the "Add Sam?" dialog, the installer's link handler, the Home row, the DPAPI store.
+`ui/FluentFin.Core/Social/Inbox/`: `InboxIdentity` and `InboxAddress` (`NXI1-` code, one Ed25519 key; the box is the SHA-256 of it), `SealedPack` (`NXS1.` text: kind, one-use X25519 key, nonce, tag, and the ciphertext holding the sender's key, their signature, the time it was sealed and the Brotli content), `InboxRequests` and `FriendLink` (signing as the Worker checks it; `nixie://friend?code=` and `/f#code`), `InboxClient` (put, list, delete), `InboxSchedule` and `InboxPoller` (the queue out, the box in), `InboxSocket` (the websocket, behind `IInboxSocket`) and `InboxLive` (the two together). `SealedPack` also carries watch codes: an invite, or the answer to a direct one. `InboxSeen` drops a pack that comes again; its entries must be saved. A pack whose save throws stays on the relay and comes again. Review: [SECURITY-REVIEW.md](SECURITY-REVIEW.md).
 
 ## Adding a friend (built 2026-12-21, cloud tests only)
-`FriendRequests` holds who is added; `IInboxStore` keeps the key and that list (an in-memory fake in the tests; the app's DPAPI store is still to do).
+`FriendRequests` holds who is added; `IInboxStore` keeps the key and that list (`FileInboxStore`: `inbox.json`, the key encrypted with DPAPI; a file that can't be read is left as it is).
 1. Bob opens Sam's link: `Ask` gives "Add Sam?". His yes puts Sam at Waiting, and a `FriendHello` (sealed like a pack, kind 3) goes to Sam's box.
 2. Sam's Nixie lists Bob in `Asking`: "Add Bob?". Sam's yes makes it Mutual there and sends a hello back, which makes it Mutual at Bob's. An answer never asks for another.
 3. Suggestions go to Mutual friends only (`CanSuggestTo`): anyone else's Nixie would drop them unread.
@@ -89,6 +90,15 @@ Windows notifications while Nixie is closed, accounts, read receipts, anything o
 - At most 10 people can ask at once (`AskMissed` says someone was dropped; opening their link still adds them). A decline is silent and lasts.
 - A hello goes out at once while `InboxLive` runs. A friend's full box holds back only what is for that friend.
 - Whoever starts the poller passes it `FriendRequests.Seen()`, and calls `Keep(poller)` after each arrival and on close.
+
+## In the app (built 2026-12-21)
+- **`FriendInbox`** runs it: off until the switch, held by sleep and offline, closed with Nixie. Off, no key is made and nothing is contacted. One window per data folder has it (`inbox.lock`); another says so.
+- **`nixie://` links:** the installer registers the scheme for this Windows user, as `Nixie.exe --link "<link>"`. Any web page can write one, so nothing after `--link` counts as an argument (`StartArguments`), and all a link does is ask "Add Sam?". A Nixie that already runs on the same data folder gets it (Windows App SDK's redirection). The portable zip registers nothing.
+- **"Add Sam?"** shows the key, and Enter is the no. If the inbox is off, the yes turns it on, and the question says what the relay sees.
+- **Watch codes** are only filled in; Join and Connect stay the user's. A code from an added friend's sealed pack joins without a second question. Any other text in the box is asked about, as before.
+- **The relay's address** is a setting with no screen (`FriendInboxRelay`), so a test names its own.
+
+**When the release ships:** change `site/public/f.html`, which says no Nixie opens these links yet, and the Site part below. The site deploys from `main`, so not before.
 
 ## Site (online since 2026-12-21)
 `site/`: download, what's new, roadmap and the `/f` page, which reads `NXI1-` and `NXF1-` codes. Until a release registers `nixie://`, it tells people to copy an `NXF1-` code into Friends; 1.20 can't read an `NXI1-` one. Its address is [nixie-app.pages.dev](https://nixie-app.pages.dev). Steps to deploy: [site/README.md](../site/README.md).
