@@ -727,6 +727,10 @@ the URL and the timeline offset as given (S6). `headers` holds only the plan's o
   session: a restart asks `get_play_info` with `replan` of that session, which the UI makes a new start from that
   position. Its later reports and its Stopped then go to the new session. An administrator's end is answered `refused`
   (`status` 410), and the backend leaves it: the item plays on until its stream ends.
+  **A restart that got no new session (1.21.1)** is tried again on a later `not_found`: after 30 s, then 60, 120 and
+  240 s, then every 300 s, and never sooner than the `retryAfterMs` a `busy` answer gave. A `get_play_info` answered
+  `refused`, `not_found` or `update_required` ends the tries. Only the first failed try sends the non-fatal `error`;
+  each try shows `opening` while it asks.
   <!-- 1.12.2 hotfix -->
   **Only while it plays (1.12.2).** Silo ends a session that stays paused too long (`410 playback_session_paused_timeout`,
   which the UI answers `not_found` as any session Silo ended). When mpv is **paused** as the backend handles the end (on
@@ -736,7 +740,9 @@ the URL and the timeline offset as given (S6). `headers` holds only the plan's o
   next action that needs the stream restarts the item from the spot, a `replan` of the ended session as above (the UI
   makes it a new start there): Play (`unpause`, `toggle_pause`, or mpv's own unpause) plays on; a `seek` or
   `seek_relative` restarts at its target and stays paused; a track or quality change restarts it as any restart
-  does. `next`, `previous`, `stop` and `play` go on as for any item, with no Stopped for the ended session. A restart that
+  does, which since 1.21.1 ends in the pause it began in (a paused item stays paused through every restart; a pause
+  or Play that arrives while a restart waits its turn is the one kept). A Play sent after such a change and before
+  its restart has run still plays. `next`, `previous`, `stop` and `play` go on as for any item, with no Stopped for the ended session. A restart that
   finds no stream leaves the item paused and ended, with a non-fatal `error` (the next Play tries again). When mpv is
   playing, the restart above plays on as before. The UI never restarts a play by itself: it makes a new start only
   when the backend asks with `replan`.
