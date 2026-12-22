@@ -136,7 +136,7 @@ public partial class TitleBarViewModel : ObservableObject, ITitleBarViewModel
 			return;
 		}
 
-		var picker = new SiloProfilePickerViewModel(_silo, CurrentKey, _silo.NativeOf(CurrentKey)?.ProfileId);
+		using var picker = new SiloProfilePickerViewModel(_silo, CurrentKey, _silo.NativeOf(CurrentKey)?.ProfileId); // 1.22: disposed (it listens to the sessions)
 		if (await choose(picker) is not { } pick)
 		{
 			return;

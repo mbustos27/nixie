@@ -37,7 +37,7 @@ public sealed partial class SiloSessions
 
 		lock (_lock)
 		{
-			return _current is { } c && c.Key == key && _proofRefused.TryGetValue(key, out var refused)
+			return _current is { } c && c.Key == key && _proofRefused.TryGetValue(key, out var refused) && refused.InForce
 				&& refused.Profile == c.Session.ProfileId && refused.Proof == c.Session.ProfileToken
 				? new SiloProofRefusal(refused.Number, key, c.Session.ProfileId, c.Session.ProfileName ?? c.Session.PrimaryName)
 				: null;

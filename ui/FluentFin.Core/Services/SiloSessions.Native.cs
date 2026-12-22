@@ -235,7 +235,7 @@ public sealed partial class SiloSessions
 
 				switched = c with { Key = HomeCache.FileKey(c.JellyfinUrl, userId), Session = c.Session.ActingAs(profile, profileToken) };
 				renewed = switched.Key == key && switched.Session.ProfileId == c.Session.ProfileId && switched.Session.ProfileToken != c.Session.ProfileToken
-					&& _proofRefused.TryGetValue(key, out var refused) && (refused.Profile, refused.Proof) == (c.Session.ProfileId, c.Session.ProfileToken);
+					&& _proofRefused.TryGetValue(key, out var refused) && refused.InForce && (refused.Profile, refused.Proof) == (c.Session.ProfileId, c.Session.ProfileToken);
 				_current = switched;
 			}
 
@@ -340,7 +340,13 @@ public sealed partial class SiloSessions
 		var api = CreateApi(session.SiloUrl, IsPlaybackRoute(pathAndQuery) ? null : BudgetOf(key));
 		try
 		{
-			return await api.SendJsonAsync(method, pathAndQuery, body, session.AccessToken, asProfile ? session.ProfileId : null, asProfile ? session.ProfileToken : null, cancellationToken).ConfigureAwait(false);
+			var answer = await api.SendJsonAsync(method, pathAndQuery, body, session.AccessToken, asProfile ? session.ProfileId : null, asProfile ? session.ProfileToken : null, cancellationToken).ConfigureAwait(false);
+			if (asProfile)
+			{
+				NoteProofTaken(key, session); // 1.22 (the review's Minor 3)
+			}
+
+			return answer;
 		}
 		catch (SiloException locked) when (asProfile && NoteProofRefusal(key, session, locked))
 		{

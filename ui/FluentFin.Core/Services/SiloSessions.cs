@@ -540,7 +540,9 @@ public sealed partial class SiloSessions
 		var api = CreateApi(session.SiloUrl, BudgetOf(key));
 		try
 		{
-			return await api.GetAsync(pathAndQuery, session.AccessToken, session.ProfileId, session.ProfileToken, cancellationToken).ConfigureAwait(false);
+			var answer = await api.GetAsync(pathAndQuery, session.AccessToken, session.ProfileId, session.ProfileToken, cancellationToken).ConfigureAwait(false);
+			NoteProofTaken(key, session); // 1.22 (the review's Minor 3)
+			return answer;
 		}
 		catch (SiloException locked) when (NoteProofRefusal(key, session, locked))
 		{
@@ -624,7 +626,8 @@ public sealed partial class SiloSessions
 
 	// the profile and the proof Silo refused, by session key: "refused" lasts only while that very profile and proof are in use
 	// 1.22: with a number (one per profile and proof refused: what a prompt asked once for is known by it, never by the proof)
-	private readonly Dictionary<string, (string? Profile, string? Proof, long Number)> _proofRefused = new(StringComparer.Ordinal);
+	// 1.22 (the review's Minor 3): and whether it is in force: a later request Silo takes with that proof lifts it (the number stays)
+	private readonly Dictionary<string, (string? Profile, string? Proof, long Number, bool InForce)> _proofRefused = new(StringComparer.Ordinal);
 	private long _proofRefusals;
 
 	/// <summary>Silo said so in as many words: 403 <c>profile_verification_required</c>. Never a network error, a 401 or another 403.</summary>
@@ -641,7 +644,7 @@ public sealed partial class SiloSessions
 	{
 		lock (_lock)
 		{
-			return _current is { } c && c.Key == key && _proofRefused.TryGetValue(key, out var refused)
+			return _current is { } c && c.Key == key && _proofRefused.TryGetValue(key, out var refused) && refused.InForce
 				&& refused.Profile == c.Session.ProfileId && refused.Proof == c.Session.ProfileToken;
 		}
 	}
@@ -655,11 +658,30 @@ public sealed partial class SiloSessions
 	{
 		try
 		{
-			return await send().ConfigureAwait(false);
+			var answer = await send().ConfigureAwait(false);
+			NoteProofTaken(key, session); // 1.22 (the review's Minor 3)
+			return answer;
 		}
 		catch (SiloException locked) when (NoteProofRefusal(key, session, locked))
 		{
 			throw; // (never entered)
+		}
+	}
+
+	/// <summary>
+	/// Nixie 1.22 (the review of S1, Minor 3): Silo took a request as the profile with this proof: a refusal noted for that very profile
+	/// and proof is over (Silo's own state changed back; nothing was entered here). It stayed for the whole run before: the pages'
+	/// words went with the next load, but Who's watching kept asking for a PIN nothing needed.
+	/// </summary>
+	private void NoteProofTaken(string key, SiloKept session)
+	{
+		lock (_lock)
+		{
+			if (_proofRefused.TryGetValue(key, out var refused) && refused.InForce && (refused.Profile, refused.Proof) == (session.ProfileId, session.ProfileToken))
+			{
+				_proofRefused[key] = refused with { InForce = false };
+				_logger.LogInformation("[silo] Silo takes the profile's proof again: the PIN is no longer asked for");
+			}
 		}
 	}
 
@@ -674,10 +696,13 @@ public sealed partial class SiloSessions
 		bool first;
 		lock (_lock)
 		{
-			first = !_proofRefused.TryGetValue(key, out var before) || (before.Profile, before.Proof) != (session.ProfileId, session.ProfileToken);
+			var known = _proofRefused.TryGetValue(key, out var before) && (before.Profile, before.Proof) == (session.ProfileId, session.ProfileToken);
+			first = !known || !before.InForce;
 			if (first)
 			{
-				_proofRefused[key] = (session.ProfileId, session.ProfileToken, ++_proofRefusals);
+				// 1.22 (Minor 3): the same profile and proof refused again after Silo took it for a while keeps its number: a prompt the
+				// person closed for it doesn't open by itself again
+				_proofRefused[key] = (session.ProfileId, session.ProfileToken, known ? before.Number : ++_proofRefusals, true);
 			}
 		}
 
