@@ -9,6 +9,7 @@ namespace FluentFin.Core.Tests;
 /// Nixie 1.9.1 (silo, audit-desktop.md section 4, item 3): what the app's client does with a 429 and a 503 that carry
 /// Retry-After (jellycompat-api.md 1006-1008), against a fake that answers them. From the contract, not yet a live Silo.
 /// </summary>
+[Collection(SessionInfoCollection.Name)] // (signs in through SiloFake.SignIn, which sets SessionInfo's statics: one at a time with the other tests that do, or its token turns up in theirs)
 public sealed class Silo191BusyTests : IDisposable
 {
 	private readonly FakeJellyfin _server = new();
