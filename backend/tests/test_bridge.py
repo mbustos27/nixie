@@ -705,9 +705,11 @@ class FakePM:
                     else:
                         self.send_timeline_initial()
                     self.should_send_timeline = True
-                    # `_play_media` ends with an unconditional
-                    # set_paused(False).
-                    self._player.pause = False
+                    # `_play_media` ends with set_paused(): playing, unless
+                    # the start was asked to stay paused (``stay_paused``,
+                    # 1.21.1: the bridge's hook, for a restart of an item
+                    # the viewer had paused) -- whatever mpv's pause was.
+                    self._player.pause = bool(kwargs.get("stay_paused"))
                 elif outcome == "fail_load":
                     # The load error first, then stop(), which takes down
                     # what was playing -- or returns early, mpv having
@@ -7923,9 +7925,41 @@ class PlaybackInfoAnswerTest(_RealClientCase):
                              "the server answered PlaybackInfo with HTTP 500")
         self.assertEqual(bridge_mod.describe_exception(theirs),
                          "ServerUnreachable (HTTPException)")
+        # 1.21.1: that is the log's line now. The viewer was shown it as
+        # it is ("ServerUnreachable: the server answered PlaybackInfo with
+        # HTTP 500"); a failed start's ``error`` event carries
+        # `start_failed_words` instead (`StartFailedWordsTest`).
         self.assertEqual(bridge_mod.describe_exception(ours),
                          "ServerUnreachable: the server answered PlaybackInfo "
                          "with HTTP 500")
+        for error in (theirs, ours):
+            words = bridge_mod.start_failed_words(
+                bridge_mod.classify_exception(error), error)
+            self.assertEqual(words, "The server couldn't be reached, so this "
+                             "couldn't be played. Check this PC's connection, "
+                             "then try again.")
+
+    def test_a_500_is_told_in_plain_words(self):
+        """The triage's PL1: Jellyfin answers PlaybackInfo with 500."""
+        from jellyfin_apiclient_python.exceptions import HTTPException
+
+        with self.assertRaises(HTTPException) as caught:
+            self.info(500)
+        error = caught.exception
+        words = bridge_mod.start_failed_words(
+            bridge_mod.classify_exception(error), error)
+        self.assertEqual(words, "The server answered with an error, so this "
+                         "couldn't be played. Try again in a moment. If it "
+                         "keeps happening, the server's owner needs to look "
+                         "at it.")
+        with self.assertRaises(HTTPException) as caught:
+            self.info(200, raw=b"<html>")
+        error = caught.exception
+        self.assertEqual(
+            bridge_mod.start_failed_words("server_unreachable", error),
+            "The server's answer couldn't be used, so this couldn't be "
+            "played. Try again in a moment.")
+
 
     def test_an_answer_passes_as_it_came(self):
         """``MediaSources: []`` is an answer (nothing to play: the start's
@@ -7935,6 +7969,101 @@ class PlaybackInfoAnswerTest(_RealClientCase):
             with self.subTest(sources=len(body["MediaSources"])):
                 self.assertEqual(self.info(200, body), body)
 
+
+class StartFailedWordsTest(BridgeCase):
+    """1.21.1 (the fix-queue triage's PL1): a start whose request raised
+    showed the viewer the backend's raw words, a class name and a status
+    line ("ServerUnreachable: the server answered PlaybackInfo with HTTP
+    500"; "500 (HTTPException)"; "KeyError: 'x'"). The ``error`` event of a
+    failed start now says what couldn't be done and what to do on this PC;
+    the detail is in the backend's log."""
+
+    def setUp(self):
+        super().setUp()
+        self.connect_server()
+        self.runtime.start_plays = True
+        self.pm = self.runtime.pm
+
+    def failed(self, raised, how):
+        """The ``error`` event of a `play` whose start raises ``raised``:
+        in the negotiation (``how`` "play") or the item fetch before it
+        ("fetch")."""
+        before = len(self.messages())
+        if how == "play":
+            self.pm.next_play = raised
+        else:
+            self.runtime.fail_fetch = raised
+        with self.assertLogs("bridge", level="WARNING") as logged:
+            self.assertTrue(self.send("play", {"itemIds": [A]})["ok"])
+            self.run_plays()
+            self.bridge._emit_tick(self.bridge._observe())
+        self.runtime.fail_fetch = None
+        errors = [m["data"] for m in self.messages()[before:]
+                  if m.get("event") == "error"]
+        self.assertEqual(len(errors), 1, errors)
+        return errors[0], "\n".join(logged.output)
+
+    def test_every_kind_of_refused_start_reads_as_a_sentence(self):
+        import requests
+        from jellyfin_apiclient_python.exceptions import HTTPException
+
+        reached = bridge_mod.START_FAILED_WORDS[
+            "the server could not be reached"]
+        # made anew for each start: a start marks the error it reported
+        cases = (
+            (lambda: HTTPException(
+                "ServerUnreachable",
+                "the server answered PlaybackInfo with HTTP 500"),
+             "server_unreachable", reached),
+            (lambda: HTTPException(500, None), "server_unreachable",
+             bridge_mod.START_FAILED_WORDS[
+                 "the server answered with an error"]),
+            (lambda: HTTPException("Unauthorized", None), "auth_failed",
+             bridge_mod.START_FAILED_WORDS["the server refused the request"]),
+            (lambda: requests.ConnectionError(
+                "http://jf.example/Items?ApiKey=x"),
+             "server_unreachable", reached),
+            (lambda: KeyError("MediaSources"), "internal",
+             bridge_mod.START_FAILED_WORDS[None]),
+        )
+        for how in ("play", "fetch"):
+            for make, code, words in cases:
+                raised = make()
+                with self.subTest(how=how, raised=repr(raised)):
+                    error, logged = self.failed(raised, how)
+                    self.assertEqual(error["code"], code)
+                    self.assertEqual(error["message"], words)
+                    self.assertIs(error["fatal"], False)
+                    # what the viewer never reads ...
+                    for raw in ("HTTPException", "ServerUnreachable", "HTTP ",
+                                "PlaybackInfo", "KeyError", "Error:",
+                                "Unauthorized", "500", "jf.example",
+                                "your server"):
+                        self.assertNotIn(raw, error["message"])
+                    self.assertTrue(error["message"].endswith("."))
+                    self.send("stop")
+                    self.run_plays()
+        # ... is still in the log
+        for how in ("play", "fetch"):
+            error, logged = self.failed(cases[0][0](), how)
+            self.assertIn("HTTP 500", logged)
+            self.send("stop")
+            self.run_plays()
+
+    def test_the_words_a_refusal_already_carries_are_kept(self):
+        from jellyfin_apiclient_python.exceptions import HTTPException
+
+        named = HTTPException(400, None)
+        named.bridge_error_code = "NoCompatibleStream"
+        error, _logged = self.failed(named, "play")
+        self.assertEqual(error["message"],
+                         bridge_http.PLAYBACK_ERROR_WORDS["NoCompatibleStream"])
+        self.send("stop")
+        self.run_plays()
+        silo = HTTPException("ServerUnreachable", "busy")
+        silo.bridge_words = "Silo is at its stream limit. Try again later."
+        error, _logged = self.failed(silo, "play")
+        self.assertEqual(error["message"], silo.bridge_words)
 
 class ErrorClearingTest(BridgeCase):
     """BRIDGE.md section 5: ``state: "error"`` clears on the next

@@ -415,7 +415,50 @@ def playback_error_words(code):
     return PLAYBACK_ERROR_WORDS.get(code)
 
 
+#: 1.21.1: a start that failed, as the viewer reads it (the UI shows the
+#: ``error`` event's message as it is): what couldn't be done and what they
+#: can do on this PC, by `failure_cause`. No class name, no status line, no
+#: request name: those are `describe_exception`'s, for the log. The viewer
+#: is not the server's admin: its owner is named only when the fault is the
+#: server's.
+START_FAILED_WORDS = {
+    "the server refused the request":
+        "The server refused to play this for this account. If the sign-in "
+        "has ended, sign in again, then press Play.",
+    "the server answered with an error":
+        "The server answered with an error, so this couldn't be played. "
+        "Try again in a moment. If it keeps happening, the server's owner "
+        "needs to look at it.",
+    "the server's answer could not be used":
+        "The server's answer couldn't be used, so this couldn't be played. "
+        "Try again in a moment.",
+    "the server could not be reached":
+        "The server couldn't be reached, so this couldn't be played. Check "
+        "this PC's connection, then try again.",
+    None:
+        "Something went wrong in the player, so this couldn't be played. "
+        "Try again; if it keeps happening, close Nixie and open it again.",
+}
+
+
+def start_failed_words(code, error):
+    """1.21.1: the ``error`` message of a start that raised, for the viewer
+    (`START_FAILED_WORDS`). The words a refusal already carries in plain
+    language come first, as in `describe_exception`: PlaybackInfo naming
+    why nothing can play (1.9.1), and Silo's own (BRIDGE.md section 7)."""
+    words = playback_error_words(getattr(error, "bridge_error_code", None))
+    if words is not None:
+        return words
+    words = getattr(error, "bridge_words", None)
+    if isinstance(words, str) and words:
+        return words
+    return START_FAILED_WORDS.get(failure_cause(code, error),
+                                  START_FAILED_WORDS[None])
+
+
 def describe_exception(error):
+    """What ``error`` was, for the log and for a command's own failure
+    answer. Never the words of a failed start (`start_failed_words`)."""
     words = playback_error_words(getattr(error, "bridge_error_code", None))
     if words is not None:
         return words
@@ -1280,6 +1323,9 @@ class Bridge:
         #: 1.11 silo (S6): the play sessions Silo ended that a restart was
         #: queued for, once each (`_silo_session_ended`); the newest 32
         self._silo_restarted = collections.deque(maxlen=32)
+        #: 1.21.1: (session, not before): the ended session whose restart
+        #: got no new one, and when it may be tried again.
+        self._silo_retry = None
         runtime.on_session_ended = self._silo_session_ended
         #: 1.12.2 hotfix: the Silo play session Silo ended while mpv was
         #: paused, left paused with no new session until Play or a seek
@@ -1802,6 +1848,12 @@ class Bridge:
                 else:
                     args, kwargs = bridge_silo.restart_position(video, args,
                                                                 kwargs)
+                if self._restart_stays_paused(pm):
+                    # 1.21.1 (paused stays paused): a restart ends in the
+                    # pause the viewer was in when it began, held through
+                    # the load. Only said when paused: a restart of a
+                    # playing item is called as it always was.
+                    kwargs = dict(kwargs, stay_paused=True)
             bridge_silo.note_start(video, args[0] if args
                                    else kwargs.get("offset", 0))
             try:
@@ -1889,7 +1941,13 @@ class Bridge:
                     # player page on that -- before the "error".
                     if raised is not None:
                         code = classify_exception(raised)
-                        message = describe_exception(raised)
+                        # 1.21.1: plain words for the viewer; what it was
+                        # goes to the log ("ServerUnreachable: the server
+                        # answered PlaybackInfo with HTTP 500" was shown)
+                        message = start_failed_words(code, raised)
+                        log.warning("The start of %s failed: %s",
+                                    getattr(video, "item_id", "an item"),
+                                    describe_exception(raised))
                         raised._bridge_reported = True
                     else:
                         code = MPV_FAILED
@@ -2375,6 +2433,10 @@ class Bridge:
                                   item_id=item_id, sticky=False)
         self.poke()
 
+    #: 1.21.1: how soon a restart for an ended Silo session that got no
+    #: new session is tried again (progress goes out every 5 s).
+    SILO_RETRY_S = 30.0
+
     def _silo_session_ended(self, item_id, session):
         """1.11 silo (S6): Silo has ended the play session of the item
         playing (a progress report answered not_found: no report in time, a
@@ -2392,10 +2454,41 @@ class Bridge:
         with self._state_lock:
             if session in self._silo_restarted:
                 return
+            again = self._silo_retry
+            if (again is not None and again[0] == session
+                    and time.monotonic() < again[1]):
+                return      # 1.21.1: its last restart failed just now
             self._silo_restarted.append(session)
         log.info("The Silo play session of %s ended on the server.", item_id)
 
         def restart():
+            try:
+                restart_now()
+            finally:
+                # 1.21.1: a restart that left the ended session in place
+                # (Silo still busy: no new plan) is not "done". It was,
+                # for good: every later not_found was dropped as handled,
+                # so no more progress was saved and the Stopped went to a
+                # session Silo no longer knew: the place stayed where the
+                # break was. Now a later not_found tries again, at most
+                # every `SILO_RETRY_S`. Not for one parked (`_park` has
+                # reported it), nor once the session or the item changed.
+                with self._state_lock:
+                    parked = self._silo_parked
+                    if (pm._video is video
+                            and _play_session(video) == session
+                            and not (parked is not None
+                                     and parked["session"] == session)):
+                        try:
+                            self._silo_restarted.remove(session)
+                        except ValueError:
+                            pass
+                        self._silo_retry = (
+                            session, time.monotonic() + self.SILO_RETRY_S)
+                        log.info("No new Silo play session of %s yet: "
+                                 "trying again on a later report.", item_id)
+
+        def restart_now():
             if _play_session(video) != session:
                 return
             # 1.12.2 hotfix (BRIDGE.md section 7): a viewer who paused stays
@@ -2422,6 +2515,28 @@ class Bridge:
             return bool(pm._player.pause)
         except Exception:
             return True
+
+    def _restart_stays_paused(self, pm):
+        """1.21.1 (paused stays paused): whether the restart now beginning
+        ends paused. The one place that says what the viewer last asked for:
+        mpv's own pause, read here -- on the thread that restarts, the
+        player's lock held (`restart_playback`), just before the start -- so
+        a Pause or a Play that came while the restart waited its turn on the
+        play worker counts, and one that comes after is queued behind the
+        start (`_transport`). Playing when mpv can't be read. A Play of a
+        parked item says so itself (`_reopen_parked`: mpv is still paused
+        then, and the viewer asked for playing).
+
+        Every restart goes through the play() hook, so none keeps a copy of
+        this: a quality or track change, a seek Silo must make, a new stream
+        link, a silent stream's reopen and an ended Silo session's."""
+        asked = getattr(self._local, "restart_paused", None)
+        if asked is not None:
+            return bool(asked)
+        try:
+            return bool(pm._player.pause)
+        except Exception:
+            return False
 
     def _park(self, pm, video, session):
         """Silo ended ``session`` of ``video`` while mpv was paused: it stays
@@ -2473,15 +2588,15 @@ class Bridge:
                 if _play_session(video) != session:
                     return
                 self._local.silo_reopen = video
+                # 1.21.1: mpv is paused (it is parked) and the viewer has
+                # asked for Play: the restart is told, not left to read
+                # mpv's pause (`_restart_stays_paused`).
+                self._local.restart_paused = not play
                 try:
                     pm.restart_playback()
                 finally:
                     self._local.silo_reopen = None
-                if pm._video is video and _play_session(video) != session:
-                    if play:
-                        pm.play_if_paused()
-                    else:
-                        pm.pause_if_playing()
+                    self._local.restart_paused = None
             finally:
                 with self._state_lock:
                     parked["reopening"] = False
@@ -3115,9 +3230,11 @@ class Bridge:
                 log.warning("Could not start %s", item_id, exc_info=True)
                 if (not self._job_superseded()
                         and not getattr(error, "_bridge_reported", False)):
-                    self.tracker.report_error(classify_exception(error),
-                                              describe_exception(error),
-                                              item_id=item_id)
+                    # 1.21.1: plain words (the warning above has the rest)
+                    code = classify_exception(error)
+                    self.tracker.report_error(
+                        code, start_failed_words(code, error),
+                        item_id=item_id)
             finally:
                 # Never left set: an item fetch that failed before play(),
                 # or no video at all, would hand it to whatever this thread
@@ -3647,8 +3764,9 @@ class Bridge:
                     if (self._pending_reanchor is not None
                             and self._pending_reanchor[0] is video):
                         self._pending_reanchor = None
-            if keep_paused and pm._video is video:
-                pm.pause_if_playing()
+            # 1.21.1: no pause of its own afterwards. Any restart of a paused
+            # item ends paused (`_restart_stays_paused`), a seek outside a
+            # live plan's window as much as a parked one's.
 
         self._queue_play("seek_reanchor", lambda: self._for_item(
             pm, video, "the seek", reanchor))
@@ -3661,9 +3779,9 @@ class Bridge:
         plan (24 h at most), and mpv's open GET can't take a new URL. So the
         item playing on Silo play session ``playSessionId`` restarts where
         the viewer is, asked as ``seek_reanchor`` (the restart a seek outside
-        the plan's window makes), on the play worker, and is paused again
-        if it was. ``{"restarted": false}``, and nothing done, when no Silo
-        item plays on that session."""
+        the plan's window makes), on the play worker, and stays paused if
+        it is paused when that restart runs. ``{"restarted": false}``, and
+        nothing done, when no Silo item plays on that session."""
         pm = self._require_player()
         session = proto.get_str(args, "playSessionId")
         video = self._playing(pm)
@@ -3679,12 +3797,11 @@ class Bridge:
             log.info("A new Silo stream link was asked for a play session "
                      "Silo ended while paused: nothing to do.")
             return {"restarted": False}
-        try:
-            paused = bool(pm._player.pause)
-        except Exception:
-            paused = False
-        log.info("The Silo stream link runs out soon: playing on from here "
-                 "on a new plan%s.", " (paused)" if paused else "")
+        # 1.21.1: whether it is paused is read when the restart runs, not
+        # here (`_restart_stays_paused`): the job may wait on the play
+        # worker, and a Pause or a Play pressed meanwhile was undone.
+        log.info("The Silo stream link runs out soon: going on from here "
+                 "on a new plan.")
 
         def restart():
             if _play_session(video) != session:
@@ -3696,8 +3813,6 @@ class Bridge:
                 pm.restart_playback()
             finally:
                 video.silo_next_operation = None
-            if paused and pm._video is video:
-                pm.pause_if_playing()
 
         self._queue_play("refresh_stream", lambda: self._for_item(
             pm, video, "the stream link", restart))

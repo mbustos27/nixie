@@ -15,6 +15,7 @@ Kept out of ``bridge.py`` so the protocol's skip half reads in one place:
 import logging
 
 from . import bridge_protocol as proto
+from . import bridge_silo  # 1.21.1: the item's position
 from . import silo_markers, skip_rules
 from .bridge_protocol import NO_PLAYBACK, NOT_CONNECTED, BridgeError
 
@@ -196,7 +197,9 @@ def refresh_rules(bridge, series):
                 # "always" part skipped stays skipped: no re-arm on a Yes
                 # or an Add mid-episode)
                 try:
-                    position = pm._player.playback_time
+                    # 1.21.1: the item's position (a Silo plan's offset)
+                    position = bridge_silo.item_time(
+                        video, pm._player.playback_time)
                 except Exception:
                     position = None
                 for segment in video.intros:
