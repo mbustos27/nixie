@@ -63,6 +63,16 @@ public sealed class SettingsFindFilter(Panel groups)
 			}
 		}
 
+		if (words.Count == 0)
+		{
+			// the box is empty (Esc, or the page left): every expander the find opened is shut, also one the page hid meanwhile
+			foreach (var expander in _opened)
+			{
+				expander.IsExpanded = false;
+			}
+
+			_opened.Clear();
+		}
 		return count;
 	}
 
@@ -79,6 +89,14 @@ public sealed class SettingsFindFilter(Panel groups)
 		if (element is SettingsCard or SettingsExpander || !children.Any(HasSetting))
 		{
 			var shows = inherited || SettingsFind.Matches(words, TextOf(element));
+			if (element is SettingsExpander expander)
+			{
+				// Nixie 1.23 (settings pass): found by what is inside it (a row, "What is sent"), not by its own title: it opens, so the
+				// setting typed is on screen, and shuts again when the words go (only one the find opened: Opened). Not for a letter
+				// or two, which are inside every list: the page would open and shut its lists at each key
+				Open(expander, shows && !inherited && words.Sum(w => w.Length) >= 3 && !SettingsFind.Matches(words, $"{expander.Header as string} · {expander.Description as string}"));
+			}
+
 			return Hide(element, shows, hide) ? 1 : 0;
 		}
 
@@ -104,6 +122,22 @@ public sealed class SettingsFindFilter(Panel groups)
 
 		Hide(element, count > 0, hide);
 		return count;
+	}
+
+	/// <summary>The expanders the find opened (one the person opened is never shut by it).</summary>
+	private readonly HashSet<SettingsExpander> _opened = [];
+
+	private void Open(SettingsExpander expander, bool wanted)
+	{
+		if (wanted && !expander.IsExpanded)
+		{
+			expander.IsExpanded = true;
+			_opened.Add(expander);
+		}
+		else if (!wanted && _opened.Remove(expander))
+		{
+			expander.IsExpanded = false;
+		}
 	}
 
 	// shows or hides (only what the page shows is the find's to hide); true when shown
@@ -221,6 +255,11 @@ public sealed class SettingsFindFilter(Panel groups)
 						Add(item);
 					}
 
+					// Nixie 1.23 (settings pass): and the rows it makes from a list (the Collections switches, the skip rules, a server's sign-ins)
+					foreach (var row in expander.ItemsSource as System.Collections.IEnumerable ?? Array.Empty<object>())
+					{
+						Add(SettingsFind.RowWords(row));
+					}
 					break;
 				case TextBlock block:
 					Add(block.Text);

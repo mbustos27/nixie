@@ -15,6 +15,19 @@ public static class SettingsFind
 	public static bool Matches(IReadOnlyList<string> words, string? text) =>
 		words.Count == 0 || (!string.IsNullOrEmpty(text) && words.All(w => text.Contains(w, StringComparison.CurrentCultureIgnoreCase)));
 
+	/// <summary>
+	/// Nixie 1.23 (settings pass): the words of a row an expander makes from its list (ItemsSource): a Collections switch, a skip rule, a
+	/// saved sign-in. The find read only the rows written in the page (Items), so "Spotlight", "Franchises" and the other 30 or so
+	/// switches under Collections' three expanders, each a setting, said "No settings match". Null for a row it doesn't know.
+	/// </summary>
+	public static string? RowWords(object? row) => row switch
+	{
+		SmartCollections.CollectionSwitch s => $"{s.Name} · {s.Description}",
+		Mpv.SkipRuleRow r => $"{r.Title} · {r.Detail}",
+		Settings.SavedUser u => u.Username,
+		_ => null,
+	};
+
 	/// <summary>What the page says when nothing matches.</summary>
 	public static string NothingFound(string query) => $"No settings match “{query.Trim()}”.";
 
