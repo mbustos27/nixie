@@ -117,6 +117,9 @@ public sealed class InboxLive(InboxPoller poller, IInboxSocket socket, Action<In
 	/// <summary>Sends a watch invite, or a direct invite's answer, now; false when it isn't one.</summary>
 	public bool SendWatch(InboxAddress to, string code) => Woken(poller.EnqueueWatch(to, code));
 
+	/// <summary>1.23: a word about a watch invite ("not now", "through the room", "it's off").</summary>
+	public bool SendNote(InboxAddress to, WatchNote note) => Woken(poller.EnqueueNote(to, note));
+
 	private bool Woken(bool queued)
 	{
 		if (queued)

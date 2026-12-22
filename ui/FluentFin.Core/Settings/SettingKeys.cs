@@ -52,6 +52,12 @@ public static class SettingKeys
 	/// <summary>1.21: the relay (tools/friend-inbox). No screen sets it: a test names its own on this PC.</summary>
 	public static Key<string> FriendInboxRelay { get; } = new Key<string>("FriendInboxRelay", "https://nixie-friend-inbox.moisesbustos27.workers.dev");
 
+	/// <summary>
+	/// 1.23 (one-click invites): a watch party may go through the relay's room when the two PCs can't reach each other directly. It only counts while the
+	/// friend inbox is on (off, the relay is never contacted). No screen sets it yet: turned off, parties are direct or not at all, as in 1.22.
+	/// </summary>
+	public static Key<bool> WatchRelay { get; } = new Key<bool>("WatchRelay", true);
+
 	/// <summary>Remember where the user skips the start of an episode and offer it on the season's later episodes.</summary>
 	public static Key<bool> LearnIntros { get; } = new Key<bool>("LearnIntros", true);
 

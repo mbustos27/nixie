@@ -25,7 +25,12 @@ public sealed class WatchRelay(Func<bool> enabled, Func<Uri?> relay, Func<InboxI
 
 	public bool CanUse => enabled() && (SocketFactory is not null || (relay() is not null && me() is not null));
 
-	public RelayHostLink Host(byte[] secret, string name) => new(Peer(secret, true, name, HostWait), Timing);
+	/// <param name="wait">1.23: how long the host waits in the room; null: <see cref="HostWait"/> (the friend is on the way). A room's invite waits as long as the invite lasts.</param>
+	public RelayHostLink Host(byte[] secret, string name, TimeSpan? wait = null) => new(Peer(secret, true, name, wait ?? HostWait), Timing);
+
+	/// <summary>1.23: the relay of this app: on while the friend inbox is on and <see cref="Settings.SettingKeys.WatchRelay"/> says so, with the inbox's own key and address.</summary>
+	public static WatchRelay FromInbox(FriendInbox inbox, Contracts.Services.ILocalSettingsService settings) =>
+		new(() => inbox.Enabled && Contracts.Services.LocalSettingsServiceExtensions.ReadSetting(settings, Settings.SettingKeys.WatchRelay), () => inbox.Relay, () => inbox.Me);
 
 	/// <summary>The friend's end; it opens the room at <see cref="RelayGuestLink.Start"/>.</summary>
 	public RelayGuestLink Guest(byte[] secret, string name, TimeSpan inviteLeft) => new(Peer(secret, false, name, inviteLeft + GuestExtra), _time);

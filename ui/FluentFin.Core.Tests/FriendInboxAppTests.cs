@@ -687,7 +687,7 @@ public sealed class FriendInboxAppTests : IDisposable
 	}
 
 	/// <summary>Boxes in memory, and a push to the box's open socket as a pack is put.</summary>
-	private sealed class StandInRelay : HttpMessageHandler
+	internal sealed class StandInRelay : HttpMessageHandler // 1.23: WatchFlowTests' two PCs use it too
 	{
 		private readonly Lock _lock = new();
 		private readonly List<(long Id, string To, string Body)> _packs = [];

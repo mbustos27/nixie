@@ -309,12 +309,50 @@ public sealed class FriendInbox : IAsyncDisposable
 			}
 
 			running.Book.Keep(running.Poller);
-			Said?.Invoke(isInvite ? $"{arrival.From.Name} invites you to watch together. Open Watch together to join."
-				: $"{arrival.From.Name} answered your invite. Open Watch together to connect.", true);
+			if (TakesWatch?.Invoke(arrival) != true) // 1.23: the invite's card, or the invite that waits for this answer, has it: no line to act on
+			{
+				Said?.Invoke(isInvite ? $"{arrival.From.Name} invites you to watch together. Open Watch together to join."
+					: $"{arrival.From.Name} answered your invite. Open Watch together to connect.", true);
+			}
+		}
+		else if (arrival.Note is not null)
+		{
+			running.Book.Keep(running.Poller);
+			try
+			{
+				Noted?.Invoke(arrival);
+			}
+			catch (Exception)
+			{
+				// the listener's fault: the note is read, and must not come again
+			}
+
+			return;
 		}
 
 		Changed?.Invoke();
 	}
+
+	/// <summary>1.23 (one-click invites): set by the app. True when a card or a waiting invite takes this watch code, so no notice asks the user to open a window for it.</summary>
+	public Func<InboxArrival, bool>? TakesWatch { get; set; }
+
+	/// <summary>1.23: a friend's word about a watch invite (<see cref="WatchNote"/>). On any thread.</summary>
+	public event Action<InboxArrival>? Noted;
+
+	/// <summary>1.23: queues a watch code for a friend. True: queued; false: it isn't one; null: the inbox isn't running.</summary>
+	public bool? TrySendWatch(InboxAddress to, string code) => _running?.Live.SendWatch(to, code);
+
+	/// <summary>1.23: queues a word about a watch invite. False when the inbox isn't running.</summary>
+	public bool SendNote(InboxAddress to, WatchNote note) => _running?.Live.SendNote(to, note) == true;
+
+	/// <summary>1.23: the friends an invite can go to (added on both sides) include this one.</summary>
+	public bool IsMutual(InboxAddress who) => Book?.CanSuggestTo().Any(f => f.Id == who.Id) == true;
+
+	/// <summary>1.23: this PC's key for the relay's room; null while the inbox is off.</summary>
+	public InboxIdentity? Me => Enabled ? _running?.Book.Me : null;
+
+	/// <summary>1.23: the relay's address when it is one Nixie can use, else null.</summary>
+	public Uri? Relay => Uri.TryCreate(_settings.ReadSetting(SettingKeys.FriendInboxRelay), UriKind.Absolute, out var relay) && InboxClient.IsUsable(relay) ? relay : null;
 
 	/// <summary>Whose names a profile may read; null (tests): anyone's.</summary>
 	public SuggestionNames? Names { get; set; }

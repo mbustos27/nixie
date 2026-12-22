@@ -35,14 +35,19 @@ public sealed partial class WatchTogetherSession
 	}
 
 	/// <summary>Host: the punch failed. False when there is no relay to go on with (or this isn't a failed punch): the party ends as before.</summary>
-	private bool HostThroughRelay(PunchedHostLink failed, WatchInvite invite, string myName)
+	/// <param name="asked">1.23: the friend said they come through the room (their Direct link is off): no failed punch is needed.</param>
+	private bool HostThroughRelay(PunchedHostLink failed, WatchInvite invite, string myName, bool asked = false)
 	{
-		if (failed.EndReason != PunchText.Failed || Relay is not { CanUse: true } relay)
+		// 1.23: a one-click invite also moves when this PC's address changed while it waited: the friend's Nixie comes to the room by itself
+		var moved = _with is not null && failed.EndReason == PunchText.MappingChanged && !failed.IsAnswered;
+		if ((!asked && !moved && failed.EndReason != PunchText.Failed) || Relay is not { CanUse: true } relay)
 		{
 			return false;
 		}
 
-		var link = relay.Host(invite.Secret, myName);
+		var left = invite.ExpiresAt - _time.GetUtcNow();
+		TimeSpan? wait = moved && left > WatchRelay.HostWait ? left : null; // nobody answered yet: as long as the invite lasts
+		var link = relay.Host(invite.Secret, myName, wait);
 		lock (_lock)
 		{
 			if (!ReferenceEquals(_host, failed))
@@ -52,12 +57,18 @@ public sealed partial class WatchTogetherSession
 			}
 
 			_host = link;
-			_inviteExpires = _time.GetUtcNow() + WatchRelay.HostWait + TimeSpan.FromSeconds(30); // the link's own wait ends first
+			_inviteExpires = _time.GetUtcNow() + (wait ?? WatchRelay.HostWait) + TimeSpan.FromSeconds(30); // the link's own wait ends first
 		}
 
 		failed.Dispose();
 		link.Closed += () => EndedOnRelay(link);
-		Say(RelayText.Trying);
+		Say(_with is not { } who ? RelayText.Trying : moved ? PartyText.Waiting(who) : PartyText.Connecting(who));
+		AcceptOnRelay(link);
+		return true;
+	}
+
+	private void AcceptOnRelay(RelayHostLink link)
+	{
 		_ = Task.Run(async () =>
 		{
 			var joined = await link.AcceptAsync(CancellationToken.None).ConfigureAwait(false);
@@ -68,7 +79,7 @@ public sealed partial class WatchTogetherSession
 
 			if (joined)
 			{
-				Say($"{link.GuestName} is watching with you, through the relay.");
+				Say(_with is { } who ? PartyText.Watching(who) : $"{link.GuestName} is watching with you, through the relay.");
 				LogPunch("connected through the relay");
 				RaiseInviteSpent();
 			}
@@ -77,7 +88,6 @@ public sealed partial class WatchTogetherSession
 				EndedOnRelay(link); // it closed before the handler above was on
 			}
 		});
-		return true;
 	}
 
 	private void EndedOnRelay(RelayHostLink link)
@@ -96,6 +106,28 @@ public sealed partial class WatchTogetherSession
 			return;
 		}
 
+		var spare = RelayGuest(relay, invite, myName);
+		lock (_lock)
+		{
+			if (!ReferenceEquals(_guest, punched) || punched.IsConnected)
+			{
+				spare.Dispose();
+				return;
+			}
+
+			_spare = spare;
+		}
+
+		_ = Task.Run(async () =>
+		{
+			await Task.Delay(RelayStandBy).ConfigureAwait(false);
+			spare.Start(); // nothing when it was disposed meanwhile
+		});
+	}
+
+	/// <summary>The friend's end of the room, with what it does to the party: used standing by behind a punch, and (1.23) as the only way in.</summary>
+	private RelayGuestLink RelayGuest(WatchRelay relay, WatchInvite invite, string myName)
+	{
 		var spare = relay.Guest(invite.Secret, myName, invite.ExpiresAt - _time.GetUtcNow());
 		spare.Connected += () =>
 		{
@@ -140,22 +172,7 @@ public sealed partial class WatchTogetherSession
 				_spare = ReferenceEquals(_spare, spare) ? null : _spare; // the punch goes on alone
 			}
 		};
-		lock (_lock)
-		{
-			if (!ReferenceEquals(_guest, punched) || punched.IsConnected)
-			{
-				spare.Dispose();
-				return;
-			}
-
-			_spare = spare;
-		}
-
-		_ = Task.Run(async () =>
-		{
-			await Task.Delay(RelayStandBy).ConfigureAwait(false);
-			spare.Start(); // nothing when it was disposed meanwhile
-		});
+		return spare;
 	}
 
 	/// <summary>Friend: the punch gave up. True while the relay is still a way in: the party waits on it.</summary>
@@ -172,8 +189,91 @@ public sealed partial class WatchTogetherSession
 		}
 
 		punched.Dispose();
-		Say(RelayText.Trying);
+		Say(_with is { } who ? PartyText.Connecting(who) : RelayText.Trying);
 		return true;
+	}
+
+	/// <summary>
+	/// Nixie 1.23 (one-click invites): starts hosting in the relay's room, with no address of this PC anywhere: nothing is asked of a STUN server and no port
+	/// is opened. For when Direct link is off. Null when the invite is ready (<see cref="InviteCode"/>), else why not.
+	/// </summary>
+	public string? HostRoom(string myName, SocialIdentity? signer = null, string? with = null, string? title = null)
+	{
+		if (Relay is not { CanUse: true } relay)
+		{
+			return RelayText.NeedsInboxToInvite;
+		}
+
+		Leave(null);
+		var invite = WatchInvite.CreateRoom(myName, _time.GetUtcNow()) with { Title = title };
+		if (signer is not null)
+		{
+			invite = invite.Signed(signer);
+		}
+
+		var link = relay.Host(invite.Secret, myName, WatchInvite.PunchLifetime + TimeSpan.FromSeconds(30)); // the invite's own end comes first, and says so
+		lock (_lock)
+		{
+			_host = link;
+			Role = WatchRole.Host;
+			_startedAs = Identity?.Invoke();
+			(_with, _myName) = (with, myName);
+			_inviteExpires = invite.ExpiresAt;
+		}
+
+		InviteCode = invite.ToCode();
+		link.Closed += () => EndedOnRelay(link);
+		Say(with is null ? "Waiting for a friend to join…" : PartyText.Waiting(with));
+		AcceptOnRelay(link);
+		StartTimer();
+		return null;
+	}
+
+	/// <summary>1.23: joins through the room only: the room's own invite, or a direct one while this PC's Direct link is off.</summary>
+	private string? JoinRoom(WatchInvite invite, string myName, string? hostLabel, string? with)
+	{
+		if (Relay is not { CanUse: true } relay)
+		{
+			return invite.IsRoom ? RelayText.NeedsInbox : PunchText.NeedsDirectLink;
+		}
+
+		if (invite.IsExpired(_time.GetUtcNow()))
+		{
+			return "That invite has expired. Ask for a new one.";
+		}
+
+		Leave(null);
+		var link = RelayGuest(relay, invite, myName);
+		lock (_lock)
+		{
+			_guest = link;
+			Role = WatchRole.Guest;
+			_startedAs = Identity?.Invoke();
+			_with = with;
+		}
+
+		_hostLabel = hostLabel;
+		Say(with is null ? RelayText.Joining : PartyText.Connecting(with));
+		link.Start();
+		StartTimer();
+		return null;
+	}
+
+	/// <summary>
+	/// 1.23, host: the invited friend said they come through the room (their Direct link is off, so no answer will come): the invite that waits for an
+	/// answer moves there now. False when no such invite waits, or there is no relay to use.
+	/// </summary>
+	public bool GoThroughRelay()
+	{
+		PunchedHostLink? link;
+		WatchInvite? invite;
+		string? name;
+		lock (_lock)
+		{
+			(link, invite, name) = (_host as PunchedHostLink, _punchInvite, _myName);
+		}
+
+		return link is { IsAnswered: false } && invite is not null && name is not null && HostThroughRelay(link, invite, name, asked: true);
 	}
 
 	private void DropSpare()

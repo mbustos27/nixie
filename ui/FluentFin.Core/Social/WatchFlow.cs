@@ -1,0 +1,554 @@
+using FluentFin.Core.Social.Inbox;
+
+namespace FluentFin.Core.Social;
+
+/// <summary>A friend's invite that waits for an answer: what its card says.</summary>
+/// <param name="Text">"Sam invites you to watch together."</param>
+/// <param name="Detail">A second line (the title isn't on this server), or empty. Never a title's name.</param>
+public sealed record PendingWatch(string From, string Text, string Detail)
+{
+	public string JoinName => $"Join {From}'s watch party";
+
+	public string NotNowName => $"Not now: turn down {From}'s invite";
+}
+
+/// <summary>
+/// Nixie 1.23 (one-click invites): Watch together between two friends who have the friend inbox on, with nothing to copy, paste or type. The host picks
+/// a friend and presses Invite: the invite goes through the inbox, sealed for that friend. The friend's Nixie shows a card with Join and Not now, and
+/// joins nothing by itself. After Join the answer travels back the same way and is taken here without a press. How the two PCs connect is chosen here
+/// too: a direct link first when Settings' Direct link is on, the relay's room when it fails or is off (<see cref="WatchTogetherSession"/>).
+/// One of these per app; it works whether or not the invite screen is open. Events come on any thread, and none of the calls throws.
+/// </summary>
+public sealed class WatchFlow : IDisposable
+{
+	public const string InboxOffText = "Inviting a friend with one click uses the friend inbox, which is off.";
+	public const string NoFriendsText = "Nobody to invite yet. Give a friend your link on the Friends page. Once you have added each other, they are listed here.";
+	public const string TitleMissingText = "The title they picked wasn't found on the server you use. You can still join.";
+	public const string GoneText = "That invite isn't there any more. It ran out, or was taken back.";
+	public const string NotSentText = "Nixie couldn't send the invite, so nothing was started. Try again.";
+	public const string AnswerNotSentText = "Nixie couldn't send your answer, so nothing was joined. Try again.";
+
+	/// <summary>
+	/// What the relay sees of a relayed party, from the code: the room's name is a hash of the invite's secret (<c>RelayRoom</c>), the request is signed with
+	/// the inbox key (<c>RelaySocket</c>), and every frame is AES-256-GCM under keys only the two PCs have (<c>RelayCipher</c>).
+	/// </summary>
+	public const string RelayFacts = "If your two PCs can't connect directly, the party goes through Nixie's relay, the small server the friend inbox uses. It sees that two keys share a room, when, how much is sent and your IP address. The position, pause state, speed, title id and both names are encrypted between the two PCs: the relay can't read or change them.";
+
+	public const string DirectLine = "Connected directly between your two PCs.";
+	public const string RelayedLine = "Connected through Nixie's relay. It can't read or change what is sent.";
+
+	private readonly WatchTogetherSession _session;
+	private readonly SocialStore _store;
+	private readonly FriendInbox _inbox;
+	private readonly Lock _lock = new();
+	private Sent? _out;
+	private Shown? _shown;
+	private string? _visible; // the invite whose card is up
+	private string? _unseen; // who invited while nothing could be shown
+	private Timer? _expiry;
+	private int _busy;
+	private bool _disposed;
+
+	public WatchFlow(WatchTogetherSession session, SocialStore store, FriendInbox inbox)
+	{
+		(_session, _store, _inbox) = (session, store, inbox);
+		inbox.TakesWatch = Takes;
+		inbox.Changed += Look;
+		inbox.Noted += OnNote;
+		session.Changed += OnSession;
+	}
+
+	/// <summary>The invite that is out, to one friend.</summary>
+	private sealed class Sent(InboxAddress to, string code, WatchInvite invite)
+	{
+		public InboxAddress To => to;
+
+		public string Code => code;
+
+		public WatchInvite Invite => invite;
+
+		public bool Joined { get; set; }
+	}
+
+	/// <summary>The friend's invite that waits here.</summary>
+	private sealed class Shown(InboxAddress from, string code, WatchInvite invite)
+	{
+		public InboxAddress From => from;
+
+		public string Code => code;
+
+		public WatchInvite Invite => invite;
+
+		public WatchTitleRef? Title { get; } = WatchTitleRef.TryParse(invite.Title);
+
+		public FoundTitle? Found { get; set; }
+
+		public bool Looked { get; set; }
+
+		/// <summary>Its card was up at some time.</summary>
+		public bool Seen { get; set; }
+	}
+
+	/// <summary>The app's word on whether a card has a place now: not over a film, not on the sign-in screen. The invite waits meanwhile, as a friend request does.</summary>
+	public Func<bool> CanShow { get; set; } = () => true;
+
+	/// <summary>Finds and opens an invite's title in this library; null where there is none (a test host).</summary>
+	public IWatchTitles? Titles { get; set; }
+
+	/// <summary>Something a card or the invite screen shows changed.</summary>
+	public event Action? Changed;
+
+	/// <summary>One line for the window's notice (an invite that ran out unseen, one that was taken back).</summary>
+	public event Action<string>? Said;
+
+	public bool InboxOn => _inbox.Enabled;
+
+	/// <summary>Who can be invited: friends added on both sides, by name.</summary>
+	public IReadOnlyList<InboxRecipient> Friends() => InboxRecipient.All(_inbox);
+
+	/// <summary>An invite of this PC's is out or its party is on: answers are taken here, not by the screen.</summary>
+	public bool HostsOneClick
+	{
+		get
+		{
+			lock (_lock)
+			{
+				return _out is not null;
+			}
+		}
+	}
+
+	/// <summary>The friend's invite to answer, when a card has a place for it; else null.</summary>
+	public PendingWatch? Pending
+	{
+		get
+		{
+			Shown? shown;
+			lock (_lock)
+			{
+				shown = _visible is null ? null : _shown;
+			}
+
+			return shown is null ? null
+				: new PendingWatch(shown.From.Name, $"{shown.From.Name} invites you to watch together.", shown is { Title: not null, Looked: true, Found: null } ? TitleMissingText : "");
+		}
+	}
+
+	/// <summary>How the party that is on travels, once the friend is there; empty before.</summary>
+	public string Route => !_session.IsConnected ? "" : _session.IsRelayed ? RelayedLine : _session.IsDirect ? DirectLine : "";
+
+	// ---- host
+
+	/// <summary>
+	/// Invites one friend. Null when the invite is on its way (the session's line says the rest), else why not. A direct link is tried first when Settings'
+	/// Direct link is on; otherwise the invite is for the relay's room, and no address of this PC is looked up or sent.
+	/// </summary>
+	public async Task<string?> InviteAsync(InboxAddress to, WatchTitleRef? title = null)
+	{
+		if (!_inbox.Enabled)
+		{
+			return InboxOffText;
+		}
+
+		if (!_inbox.IsMutual(to))
+		{
+			return $"{to.Name} isn't on your friends list any more, or hasn't added you yet.";
+		}
+
+		if (Interlocked.Exchange(ref _busy, 1) == 1)
+		{
+			return null; // a second press while the first is still on its way
+		}
+
+		try
+		{
+			string? error;
+			using (var me = _store.Identity(FriendsViewModel.DefaultName))
+			{
+				error = _session.Punch is { Enabled: true }
+					? await _session.HostPunchAsync(me.Name, me, to.Name, title?.ToText()).ConfigureAwait(false)
+					: _session.HostRoom(me.Name, me, to.Name, title?.ToText());
+			}
+
+			if (error is not null)
+			{
+				return error;
+			}
+
+			if (_session.InviteCode is not { } code || WatchInvite.TryParse(code, allowLoopback: true) is not { } invite)
+			{
+				return null; // left while the address was looked up: the session said so
+			}
+
+			_inbox.DropAnswers(); // what waited was for an earlier invite
+			lock (_lock)
+			{
+				_out = new Sent(to, code, invite);
+			}
+
+			if (_inbox.TrySendWatch(to, code) != true)
+			{
+				lock (_lock)
+				{
+					_out = null;
+				}
+
+				_session.Leave("");
+				return NotSentText;
+			}
+
+			Look(); // an answer can't be here yet; the screens hear that an invite is out
+			return null;
+		}
+		catch (Exception ex) when (ex is System.Security.Cryptography.CryptographicException or IOException or UnauthorizedAccessException)
+		{
+			return "Nixie couldn't use this PC's friend key, so nothing was sent. Open Friends to check your code.";
+		}
+		finally
+		{
+			Volatile.Write(ref _busy, 0);
+		}
+	}
+
+	/// <summary>Whether a card or a waiting invite of this PC's takes what came: then no notice asks the user to open a window for it.</summary>
+	private bool Takes(InboxArrival arrival)
+	{
+		if (arrival.WatchCode is not { } code)
+		{
+			return false;
+		}
+
+		if (code.StartsWith(WatchInvite.Prefix, StringComparison.Ordinal))
+		{
+			return true; // the card
+		}
+
+		lock (_lock)
+		{
+			return _out is { Joined: false } sent && sent.To.Id == arrival.From.Id;
+		}
+	}
+
+	/// <summary>The friend's answer to the invite that is out is taken as it comes: nobody pastes or presses anything.</summary>
+	private void TakeAnswers()
+	{
+		Sent? sent;
+		lock (_lock)
+		{
+			sent = _out;
+		}
+
+		for (var i = 0; sent is not null && i < 20 && _session.AwaitingAnswer && _session.InviteCode == sent.Code && _inbox.WaitingAnswer is { WatchCode: { } answer } from; i++)
+		{
+			_inbox.WatchDone(answer);
+			if (from.From.Id == sent.To.Id)
+			{
+				_session.TakeAnswer(answer); // one for an earlier invite is refused there, and the next is looked at
+			}
+		}
+	}
+
+	private void OnNote(InboxArrival arrival)
+	{
+		if (arrival.Note is not { } note)
+		{
+			return;
+		}
+
+		Sent? sent;
+		Shown? shown;
+		lock (_lock)
+		{
+			(sent, shown) = (_out, _shown);
+		}
+
+		if (sent is not null && sent.To.Id == arrival.From.Id && note.IsAbout(sent.Invite) && _session.InviteCode == sent.Code)
+		{
+			if (note.What == WatchNote.Room)
+			{
+				_session.GoThroughRelay();
+			}
+			else if (note.What == WatchNote.NotNow && !_session.IsConnected)
+			{
+				lock (_lock)
+				{
+					_out = null; // nothing to take back: they answered
+				}
+
+				_session.Leave(PartyText.NotNow(sent.To.Name));
+			}
+		}
+
+		if (shown is not null && shown.From.Id == arrival.From.Id && note.What == WatchNote.Off && note.IsAbout(shown.Invite))
+		{
+			_inbox.WatchDone(shown.Code);
+			bool wasUp;
+			lock (_lock)
+			{
+				wasUp = _visible == shown.Code;
+				_unseen = null; // taken back: nothing was missed
+			}
+
+			if (wasUp)
+			{
+				Said?.Invoke(PartyText.TookBack(shown.From.Name));
+			}
+
+			Look();
+		}
+	}
+
+	private void OnSession()
+	{
+		Sent? over = null;
+		lock (_lock)
+		{
+			if (_out is { } sent)
+			{
+				sent.Joined |= _session.IsConnected && _session.InviteCode == sent.Code;
+				if (!_session.IsActive || _session.InviteCode != sent.Code)
+				{
+					(over, _out) = (sent, null);
+				}
+			}
+		}
+
+		if (over is { Joined: false })
+		{
+			_inbox.SendNote(over.To, WatchNote.About(over.Invite, WatchNote.Off)); // their card goes; nothing is sent when the inbox is off
+		}
+
+		Raise();
+	}
+
+	// ---- friend
+
+	/// <summary>Looks again at what waits and whether it can be shown. Call it when <see cref="CanShow"/> may have turned; from any thread.</summary>
+	public void Look()
+	{
+		if (_disposed)
+		{
+			return;
+		}
+
+		if (_session.Relay is { CanUse: false })
+		{
+			_session.RelayTurnedOff(); // the inbox's switch is the relay's too: a party in the room ends, one standing by there leaves
+		}
+
+		TakeAnswers();
+		var arrival = _inbox.WaitingInvite; // an added friend's, not run out
+		var invite = arrival?.WatchCode is { } text ? WatchInvite.TryParse(text) : null;
+		var canShow = CanShow();
+		Shown? fresh = null;
+		string? missed = null;
+		bool changed;
+		lock (_lock)
+		{
+			if (arrival is null || invite is null)
+			{
+				_shown = null;
+			}
+			else if (_shown?.Code != arrival.WatchCode)
+			{
+				_shown = fresh = new Shown(arrival.From, arrival.WatchCode!, invite);
+				_unseen = null; // a newer invite: the one before it is not worth a line
+			}
+
+			var visible = canShow ? _shown?.Code : null;
+			changed = visible != _visible;
+			_visible = visible;
+			if (_shown is not null)
+			{
+				_shown.Seen |= visible is not null;
+				_unseen = _shown.Seen ? null : _shown.From.Name; // waits behind a film, unseen so far
+			}
+			else if (_unseen is not null && canShow)
+			{
+				(missed, _unseen) = (_unseen, null); // it ran out behind the film: said once, now that a line has a place
+			}
+
+			if (_shown is null || fresh is not null)
+			{
+				_expiry?.Dispose();
+				_expiry = fresh is null ? null : new Timer(_ =>
+				{
+					try
+					{
+						Look();
+					}
+					catch (Exception)
+					{
+						// nothing may escape a timer's thread
+					}
+				}, null, Due(invite!.ExpiresAt - _inbox.Now()), Timeout.InfiniteTimeSpan);
+			}
+		}
+
+		if (fresh is { Title: { } title } && Titles is { } titles)
+		{
+			_ = FindAsync(fresh, title, titles);
+		}
+
+		if (missed is not null)
+		{
+			Said?.Invoke($"{missed} invited you to watch together while Nixie was busy. That invite ran out.");
+		}
+
+		if (changed)
+		{
+			Raise();
+		}
+	}
+
+	/// <summary>When to look again for an invite that runs out in <paramref name="left"/>: just after, and never further off than an hour (the date in an invite is its maker's word, and a timer takes no more than 49 days).</summary>
+	internal static TimeSpan Due(TimeSpan left) =>
+		left < TimeSpan.Zero ? TimeSpan.FromMilliseconds(500) : left > TimeSpan.FromHours(1) ? TimeSpan.FromHours(1) : left + TimeSpan.FromMilliseconds(500);
+
+	private async Task FindAsync(Shown shown, WatchTitleRef title, IWatchTitles titles)
+	{
+		FoundTitle? found = null;
+		try
+		{
+			found = await titles.FindAsync(title).ConfigureAwait(false);
+		}
+		catch (Exception ex) when (ex is not OperationCanceledException)
+		{
+			// not found
+		}
+
+		(shown.Found, shown.Looked) = (found, true);
+		Raise();
+	}
+
+	/// <summary>
+	/// Join on the card. Null when the party is being joined (the session's line says the rest), else why not. The answer goes back by itself; a title this
+	/// library has is opened. An invite that ran out, was taken back, or whose sender was removed since is not joined.
+	/// </summary>
+	public async Task<string?> JoinAsync()
+	{
+		Shown? shown;
+		lock (_lock)
+		{
+			shown = _shown;
+		}
+
+		if (shown is null || _inbox.WaitingInvite?.WatchCode != shown.Code)
+		{
+			Look();
+			return GoneText;
+		}
+
+		if (Interlocked.Exchange(ref _busy, 1) == 1)
+		{
+			return null;
+		}
+
+		try
+		{
+			var from = shown.From;
+			_inbox.WatchDone(shown.Code);
+			Look(); // the card goes: it is answered
+			var viaRoom = shown.Invite.IsPunch && _session.Punch is not { Enabled: true } && _session.Relay is { CanUse: true };
+			string? error;
+			using (var me = _store.Identity(FriendsViewModel.DefaultName))
+			{
+				error = await _session.JoinAsync(shown.Code, me.Name, myFriends: _store.Friends(), knownHost: from.Name, viaRoom: viaRoom).ConfigureAwait(false);
+			}
+
+			if (error is not null)
+			{
+				return error;
+			}
+
+			if (viaRoom)
+			{
+				_inbox.SendNote(from, WatchNote.About(shown.Invite, WatchNote.Room)); // no answer will come: the host's Nixie moves to the room now
+			}
+			else if (shown.Invite.IsPunch && (_session.AnswerCode is not { } answer || _inbox.TrySendWatch(from, answer) != true))
+			{
+				if (_session.IsActive && !_session.IsConnected)
+				{
+					_session.Leave("");
+					return AnswerNotSentText;
+				}
+			}
+
+			if (shown.Found is { } found && Titles is { } titles)
+			{
+				try
+				{
+					await titles.OpenAsync(found).ConfigureAwait(false);
+				}
+				catch (Exception ex) when (ex is not OperationCanceledException)
+				{
+					// the party is on; the title is opened by hand
+				}
+			}
+
+			return null;
+		}
+		catch (Exception ex) when (ex is System.Security.Cryptography.CryptographicException or IOException or UnauthorizedAccessException)
+		{
+			return "Nixie couldn't use this PC's friend key, so nothing was joined. Open Friends to check your code.";
+		}
+		finally
+		{
+			Volatile.Write(ref _busy, 0);
+			Raise();
+		}
+	}
+
+	/// <summary>Not now on the card: the invite is dropped here, and the friend is told so they don't wait.</summary>
+	public void NotNow()
+	{
+		Shown? shown;
+		lock (_lock)
+		{
+			shown = _shown;
+		}
+
+		if (shown is null)
+		{
+			return;
+		}
+
+		_inbox.WatchDone(shown.Code);
+		if (_inbox.IsFriend(shown.From))
+		{
+			_inbox.SendNote(shown.From, WatchNote.About(shown.Invite, WatchNote.NotNow));
+		}
+
+		Look();
+	}
+
+	private void Raise()
+	{
+		try
+		{
+			Changed?.Invoke();
+		}
+		catch (Exception)
+		{
+			// a screen's fault, not the party's
+		}
+	}
+
+	public void Dispose()
+	{
+		_disposed = true;
+		_inbox.Changed -= Look;
+		_inbox.Noted -= OnNote;
+		_session.Changed -= OnSession;
+		if (ReferenceEquals(_inbox.TakesWatch?.Target, this))
+		{
+			_inbox.TakesWatch = null;
+		}
+
+		lock (_lock)
+		{
+			_expiry?.Dispose();
+			_expiry = null;
+		}
+	}
+}

@@ -123,7 +123,11 @@ public sealed class InboxSeen(IEnumerable<KeyValuePair<string, DateTimeOffset>>?
 }
 
 /// <summary>One thing a friend sent: a suggestion pack, or a watch code (<see cref="WatchInvite"/> or a direct invite's answer).</summary>
-public sealed record InboxArrival(InboxAddress From, SuggestionPack? Pack, string? WatchCode);
+public sealed record InboxArrival(InboxAddress From, SuggestionPack? Pack, string? WatchCode)
+{
+	/// <summary>1.23: a word about a watch invite, when that is what came.</summary>
+	public WatchNote? Note { get; init; }
+}
 
 /// <summary>What became of one pack from the relay. All but <see cref="NotSaved"/> are deleted there.</summary>
 public enum InboxTaken
@@ -186,6 +190,9 @@ public sealed class InboxPoller(InboxClient client, InboxIdentity me, Func<IRead
 
 	/// <summary>Queues a watch invite, or a direct invite's answer; false when it isn't one.</summary>
 	public bool EnqueueWatch(InboxAddress to, string code) => Queue(to, SealedPack.SealWatch(code, me, to, _now()));
+
+	/// <summary>1.23: queues a word about a watch invite; false when it isn't one.</summary>
+	public bool EnqueueNote(InboxAddress to, WatchNote note) => Queue(to, SealedPack.SealNote(note, me, to, _now()));
 
 	private bool Queue(InboxAddress to, string? text)
 	{
@@ -327,7 +334,7 @@ public sealed class InboxPoller(InboxClient client, InboxIdentity me, Func<IRead
 
 			try
 			{
-				received(new InboxArrival(opened.From!, opened.Pack, opened.WatchCode));
+				received(new InboxArrival(opened.From!, opened.Pack, opened.WatchCode) { Note = opened.Note });
 			}
 			catch (Exception)
 			{

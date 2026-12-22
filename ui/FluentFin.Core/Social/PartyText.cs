@@ -1,0 +1,40 @@
+using FluentFin.Core.Social.Punch;
+using FluentFin.Core.Social.Relay;
+
+namespace FluentFin.Core.Social;
+
+/// <summary>
+/// Nixie 1.23 (one-click invites): the lines of a party started with a friend picked by name. They say who and what, and never how: no address, port,
+/// code, router or relay word. A party made the other way (a pasted invite) keeps the lines it had.
+/// </summary>
+public static class PartyText
+{
+	public const string InviteRanOut = "The invite ran out. Make a new one.";
+
+	public static string Inviting(string who) => $"Inviting {who}…";
+
+	public static string Waiting(string who) => $"Waiting for {who} to join…";
+
+	public static string Connecting(string who) => $"Connecting to {who}…";
+
+	public static string Watching(string who) => $"Watching with {who}.";
+
+	public static string CouldNotConnect(string who) => $"Nixie couldn't connect you and {who}. Check that both PCs are online, then invite again.";
+
+	public static string RanOut(string who) => $"{who} didn't join before the invite ran out.";
+
+	public static string NotNow(string who) => $"{who} can't join right now.";
+
+	public static string TookBack(string who) => $"{who} took the invite back.";
+
+	public static string Gone(string who) => $"The watch party ended: {who} left or lost the connection.";
+
+	/// <summary>Why a party ended, in the words of a one-click party when <paramref name="with"/> names the friend; else as it was.</summary>
+	public static string Ended(string why, string? with) => with is null ? why : why switch
+	{
+		PunchText.Failed or PunchText.GuestTimedOut or RelayText.Failed => CouldNotConnect(with),
+		InviteRanOut => RanOut(with),
+		RelayText.Lost or "The watch party ended: your friend's connection closed." or "The watch party ended: the host's connection closed." => Gone(with),
+		_ => why,
+	};
+}

@@ -5,8 +5,15 @@ namespace FluentFin.Core.Social.Relay;
 public static class RelayText
 {
 	public const string Trying = "Could not connect directly. Connecting through the relay…";
-	public const string Failed = "Could not connect directly or through the relay. Both of you need Friend sync's relay turned on. Make a new invite and try again.";
+	// 1.23: the relay's switch is the friend inbox's (there never was a "Friend sync's relay" switch to turn on)
+	public const string Failed = "Could not connect directly or through the relay. Both of you need the friend inbox turned on. Make a new invite and try again.";
 	public const string Lost = "The watch party ended: the relay lost your friend.";
+
+	public const string Joining = "Connecting through the relay…";
+	public const string NeedsInboxToInvite = "Nixie's relay is only used while the friend inbox is on. Turn it on in Settings > Other devices, then invite again.";
+
+	/// <summary>1.23: an invite for the relay's room, with the friend inbox off on this PC: nothing is contacted.</summary>
+	public const string NeedsInbox = "This invite goes through Nixie's relay, which is only used while the friend inbox is on. Turn it on in Settings > Other devices, then join again.";
 }
 
 /// <summary>The waits of a relayed link. Tests shorten them.</summary>

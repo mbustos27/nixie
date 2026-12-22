@@ -270,7 +270,7 @@ public sealed class WatchRelayTests
 	}
 
 	/// <summary>One room, as src/friends/room.js keeps it (its own tests cover the rest): two sides, "peer" and "gone", frames passed on.</summary>
-	private sealed class Room
+	internal sealed class Room // 1.23: WatchFlowTests' parties meet in it too
 	{
 		private readonly object _lock = new();
 		private readonly Dictionary<string, Socket> _sides = [];
