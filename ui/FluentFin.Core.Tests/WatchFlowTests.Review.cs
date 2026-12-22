@@ -337,4 +337,22 @@ public sealed partial class WatchFlowTests
 		using var first = new WatchTogetherViewModel(sam.Session, sam.Social, sam.Inbox, sam.Flow); // the window that has it
 		Assert.Equal((false, true, WatchFlow.NoFriendsText), (first.ShowNoFriends, first.ShowInvite, first.NoFriendsText));
 	}
+
+	// ---- Minor 4: a date far ahead in a friend's invite
+
+	[Fact]
+	public async Task An_invite_that_says_it_lasts_400_days_is_joined_like_any_other()
+	{
+		var bob = Make("Bob");
+		var invite = WatchInvite.CreateRoom("Sam", DateTimeOffset.UtcNow) with { ExpiresAt = DateTimeOffset.UtcNow.AddDays(400) };
+		using var host = _room.Relay().Host(invite.Secret, "Sam");
+		host.Closed += () => { };
+		_ = host.AcceptAsync(CancellationToken.None);
+		bob.Session.Relay!.WaitOverride = null; // the wait is the invite's own, as in the app
+		await Until(() => _room.Live == 1);
+		Assert.Null(await bob.Session.JoinAsync(invite.ToCode(), "Bob", knownHost: "Sam"));
+		await Ticking(() => bob.Session.IsConnected, bob);
+		Assert.Equal(WatchInvite.PunchLifetime, WatchRelay.Capped(TimeSpan.FromDays(400)));
+		Assert.Equal(TimeSpan.FromMinutes(3), WatchRelay.Capped(TimeSpan.FromMinutes(3)));
+	}
 }

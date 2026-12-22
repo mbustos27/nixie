@@ -33,7 +33,13 @@ public sealed class WatchRelay(Func<bool> enabled, Func<Uri?> relay, Func<InboxI
 		new(() => inbox.Enabled && Contracts.Services.LocalSettingsServiceExtensions.ReadSetting(settings, Settings.SettingKeys.WatchRelay), () => inbox.Relay, () => inbox.Me);
 
 	/// <summary>The friend's end; it opens the room at <see cref="RelayGuestLink.Start"/>.</summary>
-	public RelayGuestLink Guest(byte[] secret, string name, TimeSpan inviteLeft) => new(Peer(secret, false, name, inviteLeft + GuestExtra), _time);
+	public RelayGuestLink Guest(byte[] secret, string name, TimeSpan inviteLeft) => new(Peer(secret, false, name, Capped(inviteLeft) + GuestExtra), _time);
+
+	/// <summary>
+	/// The date in an invite is its maker's word. No invite Nixie makes for the room lasts longer than <see cref="WatchInvite.PunchLifetime"/>; one that says
+	/// 400 days asked for a wait no timer takes (49 days at most), so the room never opened and the try went on until Leave.
+	/// </summary>
+	internal static TimeSpan Capped(TimeSpan inviteLeft) => inviteLeft > WatchInvite.PunchLifetime ? WatchInvite.PunchLifetime : inviteLeft;
 
 	private RelayPeer Peer(byte[] secret, bool host, string name, TimeSpan within)
 	{
