@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text;
 
 namespace FluentFin.Core.Tests;
 
@@ -8,15 +9,18 @@ namespace FluentFin.Core.Tests;
 /// </summary>
 public sealed class ServerAddressSettleTests
 {
-	private sealed class Answers(Func<Uri, (int Status, string? Location)> answer) : HttpMessageHandler
+	private const string Info = """{"Id":"0123456789abcdef0123456789abcdef","Version":"10.11.0","ServerName":"Attic"}""";
+	private const string ServerId = "0123456789abcdef0123456789abcdef";
+
+	private sealed class Answers(Func<Uri, (int Status, string? Location, string? Body)> answer) : HttpMessageHandler
 	{
 		public List<HttpRequestMessage> Asked { get; } = [];
 
 		protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
 		{
 			Asked.Add(request);
-			var (status, location) = answer(request.RequestUri!);
-			var response = new HttpResponseMessage((HttpStatusCode)status) { RequestMessage = request };
+			var (status, location, body) = answer(request.RequestUri!);
+			var response = new HttpResponseMessage((HttpStatusCode)status) { RequestMessage = request, Content = new StringContent(body ?? "", Encoding.UTF8, "application/json") };
 			if (location is not null)
 			{
 				response.Headers.Location = new Uri(location, UriKind.RelativeOrAbsolute);
@@ -39,67 +43,104 @@ public sealed class ServerAddressSettleTests
 		});
 	}
 
+	// ---- http to https on the same host: used only once the https address proves to be the server
+
 	[Theory]
 	[InlineData(301)]
 	[InlineData(302)]
 	[InlineData(307)]
 	[InlineData(308)]
-	public async Task HttpToHttps_OnTheSameHost_IsSettledToTheHttpsAddress(int status)
+	public async Task HttpToHttps_OnTheSameHost_IsSettled_WhenTheHttpsAddressAnswersAsThisServer(int status)
 	{
-		var network = new Answers(u => u.Scheme == "http" ? (status, "https://media.example.org" + u.PathAndQuery) : (200, null));
+		var network = new Answers(u => u.Scheme == "http" ? (status, "https://media.example.org" + u.PathAndQuery, null) : (200, null, Info));
 
-		var settled = await ServerAddressSettle.SettleAsync("http://media.example.org", network: network);
+		var settled = await ServerAddressSettle.SettleAsync("http://media.example.org", ServerId, network: network);
 
 		Assert.Equal(new SettledAddress("https://media.example.org", Changed: true), settled);
 		NothingSecret(network, "media.example.org");
-		Assert.Equal(2, network.Asked.Count); // the https address was asked too: it answers
+		Assert.Equal(2, network.Asked.Count);
 	}
 
 	[Fact]
-	public async Task HttpToHttps_KeepsTheAddressesPath_AndTakesTheNewPort()
+	public async Task ATypedAddress_WithNoKnownId_IsSettled_ByAnyJellyfinServersPublicInfo()
 	{
-		var network = new Answers(u => u.Scheme == "http" ? (301, "https://media.example.org:8920" + u.PathAndQuery) : (200, null));
+		var network = new Answers(u => u.Scheme == "http" ? (301, "https://media.example.org" + u.PathAndQuery, null) : (200, null, Info));
 
-		var settled = await ServerAddressSettle.SettleAsync("http://media.example.org:8096/jellyfin/", network: network);
-
-		Assert.Equal("https://media.example.org:8920/jellyfin", settled.Url);
-		Assert.True(settled.Changed);
-	}
-
-	[Fact]
-	public async Task HttpsToHttp_IsRefused_InPlainWords_AndTheHttpAddressIsNeverAsked()
-	{
-		var network = new Answers(u => (302, "http://media.example.org" + u.PathAndQuery));
-
-		var settled = await ServerAddressSettle.SettleAsync("https://media.example.org", network: network);
-
-		Assert.Equal(ServerAddressSettle.LessSecure("media.example.org"), settled.Refused);
-		Assert.Equal("https://media.example.org", settled.Url);
-		Assert.False(settled.Changed);
-		Assert.Single(network.Asked);
-		NothingSecret(network, "media.example.org");
+		Assert.Equal(new SettledAddress("https://media.example.org", Changed: true), await ServerAddressSettle.SettleAsync("http://media.example.org", network: network));
 	}
 
 	[Theory]
-	[InlineData("http://media.example.org", "https://elsewhere.example.net/System/Info/Public", "elsewhere.example.net")]
-	[InlineData("https://media.example.org", "https://elsewhere.example.net/System/Info/Public", "elsewhere.example.net")]
-	[InlineData("http://192.0.2.20:8096", "http://192.0.2.99:8096/System/Info/Public", "192.0.2.99:8096")]
-	public async Task AnotherHost_IsRefused_InPlainWords_AndIsNeverAsked(string typed, string location, string named)
+	[InlineData("https://media.example.org/web/", "http://media.example.org:8096/jellyfin/", "https://media.example.org/jellyfin")]   // the redirect's own path is not the server's
+	[InlineData("https://media.example.org:8920/System/Info/Public", "http://media.example.org:8096", "https://media.example.org:8920")] // the new port is taken
+	[InlineData("https://media.example.org/login?next=%2F", "http://media.example.org", "https://media.example.org")]
+	public async Task TheSettledAddress_KeepsThePathThePersonTyped_NotTheRedirects(string location, string typed, string expected)
 	{
-		var network = new Answers(_ => (307, location));
+		var network = new Answers(u => u.Scheme == "http" ? (301, location, null) : (200, null, Info));
 
-		var settled = await ServerAddressSettle.SettleAsync(typed, network: network);
+		var settled = await ServerAddressSettle.SettleAsync(typed, ServerId, network: network);
 
-		Assert.Equal(ServerAddressSettle.AnotherHost(new Uri(typed).Authority, named), settled.Refused);
-		Assert.Equal(typed, settled.Url);
-		Assert.Single(network.Asked);
-		NothingSecret(network, new Uri(typed).Authority);
+		Assert.Equal(expected, settled.Url);
+		Assert.True(settled.Changed);
+		Assert.Equal(expected + "/System/Info/Public", network.Asked[1].RequestUri!.ToString());
+	}
+
+	[Theory]
+	[InlineData(404, "")]                                            // the proxy rule is gone
+	[InlineData(502, "")]
+	[InlineData(200, "<html><title>My NAS</title></html>")]          // the device's own page
+	[InlineData(200, """{"status":"ok"}""")]                        // another service's JSON
+	[InlineData(302, "")]                                            // sent on again
+	public async Task HttpToHttps_WhereNoJellyfinServerAnswers_IsRefused_AndTheOldAddressStays(int status, string body)
+	{
+		var network = new Answers(u => u.Scheme == "http" ? (301, "https://nas.example.org" + u.PathAndQuery, null) : (status, status == 302 ? "/login" : null, body));
+
+		var settled = await ServerAddressSettle.SettleAsync("http://nas.example.org", ServerId, network: network);
+
+		Assert.Equal(ServerAddressSettle.SecureAddressNotAServer("http://nas.example.org", "https://nas.example.org"), settled.Refused);
+		Assert.Equal("http://nas.example.org", settled.Url);
+		Assert.False(settled.Changed);
+		NothingSecret(network, "nas.example.org");
 	}
 
 	[Fact]
-	public async Task AnotherPort_OnTheSameHost_IsNotFollowed_AndThePageSaysWhichAddressAnswers()
+	public async Task HttpToHttps_WhereAnotherServerAnswers_IsRefused()
 	{
-		var network = new Answers(_ => (301, "http://192.0.2.20:9000/System/Info/Public"));
+		var network = new Answers(u => u.Scheme == "http" ? (301, "https://nas.example.org" + u.PathAndQuery, null) : (200, null, Info));
+
+		var settled = await ServerAddressSettle.SettleAsync("http://nas.example.org", "ffffffffffffffffffffffffffffffff", network: network);
+
+		Assert.Equal(ServerAddressSettle.SecureAddressAnotherServer("http://nas.example.org", "https://nas.example.org"), settled.Refused);
+		Assert.False(settled.Changed);
+	}
+
+	[Fact]
+	public async Task HttpToHttps_WhereTheHttpsAddressFails_IsRefused_SoNoPasswordGoesOverHttp()
+	{
+		// a certificate problem, a timeout: .NET reports both as a failed request
+		var network = new Answers(u => u.Scheme == "http" ? (301, "https://media.example.org" + u.PathAndQuery, null) : throw new HttpRequestException("the certificate"));
+
+		var settled = await ServerAddressSettle.SettleAsync("http://media.example.org", ServerId, network: network);
+
+		Assert.Equal(ServerAddressSettle.SecureAddressSilent("http://media.example.org", "https://media.example.org"), settled.Refused);
+		Assert.Equal("http://media.example.org", settled.Url);
+	}
+
+	// ---- another port
+
+	[Fact]
+	public async Task AnotherPort_OverHttps_OnTheSameHost_Passes_OnceItAnswersAsThisServer()
+	{
+		var network = new Answers(u => u.Port == 443 ? (301, "https://media.example.org:8920" + u.PathAndQuery, null) : (200, null, Info));
+
+		var settled = await ServerAddressSettle.SettleAsync("https://media.example.org", ServerId, network: network);
+
+		Assert.Equal(new SettledAddress("https://media.example.org:8920", Changed: true), settled);
+	}
+
+	[Fact]
+	public async Task AnotherPort_OverHttp_IsNotFollowed_AndThePageSaysWhichAddressAnswers()
+	{
+		var network = new Answers(_ => (301, "http://192.0.2.20:9000/System/Info/Public", null));
 
 		var settled = await ServerAddressSettle.SettleAsync("http://192.0.2.20:8096", network: network);
 
@@ -109,17 +150,37 @@ public sealed class ServerAddressSettleTests
 		NothingSecret(network, "192.0.2.20:8096");
 	}
 
+	// ---- refused outright
+
 	[Fact]
-	public async Task HttpToHttps_ThenOnToAnotherHost_IsRefused_AndKeepsTheTypedAddress()
+	public async Task HttpsToHttp_IsRefused_InPlainWords_AndTheHttpAddressIsNeverAsked()
 	{
-		var network = new Answers(u => u.Scheme == "http" ? (301, "https://media.example.org" + u.PathAndQuery) : (302, "https://login.example.net/"));
+		var network = new Answers(u => (302, "http://media.example.org" + u.PathAndQuery, null));
 
-		var settled = await ServerAddressSettle.SettleAsync("http://media.example.org", network: network);
+		var settled = await ServerAddressSettle.SettleAsync("https://media.example.org", network: network);
 
-		Assert.NotNull(settled.Refused);
-		Assert.Equal("http://media.example.org", settled.Url);
-		NothingSecret(network, "media.example.org");
+		Assert.Equal(ServerAddressSettle.LessSecure("https://media.example.org", "http://media.example.org"), settled.Refused);
+		Assert.Equal("https://media.example.org", settled.Url);
+		Assert.Single(network.Asked);
 	}
+
+	[Theory]
+	[InlineData("http://media.example.org", "https://elsewhere.example.net/System/Info/Public", "https://elsewhere.example.net")]
+	[InlineData("https://media.example.org", "https://login.example.net/portal?next=x", "https://login.example.net")]
+	[InlineData("http://192.0.2.20:8096", "http://192.0.2.99:8096/System/Info/Public", "http://192.0.2.99:8096")]
+	public async Task AnotherHost_IsRefused_NamedInFull_AndIsNeverAsked(string typed, string location, string named)
+	{
+		var network = new Answers(_ => (307, location, null));
+
+		var settled = await ServerAddressSettle.SettleAsync(typed, network: network);
+
+		Assert.Equal($"{typed} leads to another site ({named}). Nixie didn't follow it, so nothing was sent there. If the server has a new address, enter that on the server list.", settled.Refused);
+		Assert.Equal(typed, settled.Url);
+		Assert.Single(network.Asked);
+		NothingSecret(network, new Uri(typed).Authority);
+	}
+
+	// ---- everything else leaves the address alone
 
 	[Theory]
 	[InlineData(200, null)]
@@ -130,7 +191,7 @@ public sealed class ServerAddressSettleTests
 	[InlineData(307, null)]                                      // a redirect that names no place
 	public async Task AnyOtherAnswer_LeavesTheAddressAsTyped(int status, string? location)
 	{
-		var network = new Answers(_ => (status, location));
+		var network = new Answers(_ => (status, location, null));
 
 		var settled = await ServerAddressSettle.SettleAsync("http://192.0.2.20:8096", network: network);
 
@@ -139,27 +200,29 @@ public sealed class ServerAddressSettleTests
 	}
 
 	[Fact]
-	public async Task NoAnswer_LeavesTheAddressAsTyped_AndASavedHttpsAddressIsNotAskedAtAll()
+	public async Task NoAnswer_LeavesTheAddressAsTyped_AndASavedHttpsAddressIsNotAskedBeforeItsSignIn()
 	{
 		var down = new Answers(_ => throw new HttpRequestException("no answer"));
 		Assert.Equal(new SettledAddress("http://192.0.2.20:8096"), await ServerAddressSettle.SettleAsync("http://192.0.2.20:8096", network: down));
 
-		var https = new Answers(_ => (200, null));
+		var https = new Answers(_ => (200, null, Info));
 		Assert.Equal(new SettledAddress("https://media.example.org"), await ServerAddressSettle.SettleAsync("https://media.example.org", onlyUnencrypted: true, network: https));
 		Assert.Empty(https.Asked);
 	}
 
 	[Fact]
-	public async Task ARedirectWithoutEnd_LeavesTheAddressAsTyped_AfterAFewSteps()
+	public void NoWords_SayYourServer()
 	{
-		var n = 0;
-		var network = new Answers(u => (301, $"https://media.example.org:{9000 + ++n}{u.PathAndQuery}"));
+		string[] words =
+		[
+			ServerAddressSettle.AnotherSite("a", "b"), ServerAddressSettle.AnswersAt("a", "b"), ServerAddressSettle.LessSecure("a", "b"),
+			ServerAddressSettle.SecureAddressSilent("a", "b"), ServerAddressSettle.SecureAddressNotAServer("a", "b"), ServerAddressSettle.SecureAddressAnotherServer("a", "b"),
+		];
 
-		var settled = await ServerAddressSettle.SettleAsync("http://media.example.org", network: network);
-
-		// (https to https on another port is another service: refused at the second step)
-		Assert.NotNull(settled.Refused);
-		Assert.Equal("http://media.example.org", settled.Url);
-		Assert.True(network.Asked.Count <= 3);
+		Assert.All(words, w =>
+		{
+			Assert.DoesNotContain("your server", w, StringComparison.OrdinalIgnoreCase);
+			Assert.Contains("sent nothing", w.Replace("nothing was sent", "sent nothing", StringComparison.Ordinal), StringComparison.Ordinal);
+		});
 	}
 }
