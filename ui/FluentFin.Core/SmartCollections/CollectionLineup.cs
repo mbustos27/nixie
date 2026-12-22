@@ -351,6 +351,9 @@ public sealed record LineupData(CanonicalTitles Titles, QualityScore Quality, in
 	/// <summary>1.22: the collections This week showed each day, kept on this PC ("2026-12-21" → their ids); none: nothing is held back.</summary>
 	public IReadOnlyDictionary<string, IReadOnlyList<string>> LineupDays { get; init; } = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
 
+	/// <summary>1.22: the collections the page showed already in this visit (their ids, in its order): they keep their places (<see cref="CollectionLineup.Assemble"/>).</summary>
+	public IReadOnlyList<string> Held { get; init; } = [];
+
 	// 1.9 (Phase 3, "because you watched")
 	/// <summary>
 	/// 1.9 (Phase 3): the titles the user played (canonical ids; <see cref="Anchors.AnchoredSlots.PlayOf"/>: a show with an
@@ -1117,6 +1120,16 @@ public static class CollectionLineup
 			Of(taken.Seen.Slot)[6]++;
 		}
 
+		// 1.22: a page that is made again while it is looked at (award lists or an index came in) keeps what it shows
+		if (data.Held.Count > 0)
+		{
+			picks = Holding(data, picks, kept);
+			foreach (var (slot, count) in counts)
+			{
+				count[6] = picks.Count(x => x.Seen.Slot == slot);
+			}
+		}
+
 		// 1.9: the row: This week's categories first (a category the novelty rules passed over stays in the row, after them)
 		var row = picks.Where(x => x.Seen.Slot == LineupSlot.Category).Select(x => x.Seen).Concat(categories.Order).Distinct().Take(CategoryRow).ToList();
 		var covered = ShownSet.Covers([.. picks.Select(x => x.Seen.Collection)], data.Titles.TitleOf); // Nixie 1.16
@@ -1137,6 +1150,48 @@ public static class CollectionLineup
 			ClusterCounts = clusters.Counts,
 		};
 	}
+
+	// 1.22: the visit's picks in the places they had, those still past the gates; then, where some went, the build's others that are no copy
+	// of one. What is always made after the page (the Spotlight, the trending lists) still comes in: last, for the last that may give way
+	private static List<(Seen Seen, double Score)> Holding(LineupData data, List<(Seen Seen, double Score)> made, List<Seen> kept)
+	{
+		var byId = kept.ToDictionary(x => x.Collection.Id, StringComparer.Ordinal);
+		var scores = made.ToDictionary(x => x.Seen.Collection.Id, x => x.Score, StringComparer.Ordinal);
+		var held = new List<(Seen Seen, double Score)>();
+		foreach (var id in data.Held.Distinct(StringComparer.Ordinal))
+		{
+			if (held.Count < Slots && byId.TryGetValue(id, out var seen))
+			{
+				held.Add((seen, scores.TryGetValue(id, out var score) ? score : Prior(seen.Slot) * seen.Quality));
+			}
+		}
+
+		var ids = held.Select(x => x.Seen.Collection.Id).ToHashSet(StringComparer.Ordinal);
+		foreach (var next in made.Where(x => !ids.Contains(x.Seen.Collection.Id)))
+		{
+			if (held.Count(x => x.Seen.Slot == next.Seen.Slot) >= Cap(next.Seen.Slot) || held.Exists(x => Jaccard(x.Seen.Pool, next.Seen.Pool) > MostOverlap) || BesideItsParent(next.Seen, held, data))
+			{
+				continue;
+			}
+
+			if (held.Count == Slots)
+			{
+				var last = ComesLater(next.Seen.Slot) ? held.FindLastIndex(x => !IsPersonal(x.Seen.Slot) && !ComesLater(x.Seen.Slot) && x.Seen.Slot != LineupSlot.Seasonal) : -1;
+				if (last < 0)
+				{
+					continue;
+				}
+
+				held.RemoveAt(last);
+			}
+
+			held.Add(next);
+		}
+
+		return held;
+	}
+
+	private static bool ComesLater(LineupSlot slot) => slot is LineupSlot.Spotlight or LineupSlot.Trending;
 
 	// ---- 1.10 (silo, B2): the week's taste clusters ----------------------------------------------------------------------
 
@@ -1723,8 +1778,10 @@ public static class CollectionLineup
 	/// 1.9: where the weeks' categories are kept (<see cref="ICategoryWeeks"/>, the signed-in user's <see cref="SmartCollectionStore"/>
 	/// by default): read before the lineup, and the week's kept after it (<see cref="KeepWeek"/>).
 	/// </param>
+	/// <param name="held">1.22: what the page shows already in this visit (<see cref="LineupData.Held"/>).</param>
 	public static Task<LineupBuild> BuildAsync(IndexSnapshot index, DateTimeOffset now, IReadOnlySet<string>? boxedFranchises = null, IReadOnlySet<SmartCollectionKind>? kindsOff = null,
-		IReadOnlyList<SmartCollection>? extra = null, Outside.OutsideListsSnapshot? outside = null, Func<SmartCollection, bool>? homeShown = null, ICategoryWeeks? weeks = null)
+		IReadOnlyList<SmartCollection>? extra = null, Outside.OutsideListsSnapshot? outside = null, Func<SmartCollection, bool>? homeShown = null, ICategoryWeeks? weeks = null,
+		IReadOnlyList<string>? held = null)
 	{
 		var lists = outside ?? Outside.OutsideListsSnapshot.Shared; // the lists as they are now, not when the task runs
 		var kept = weeks ?? ViewModels.SmartCollectionServices.Store;
@@ -1733,7 +1790,7 @@ public static class CollectionLineup
 			var history = await WeeksOf(kept, index).ConfigureAwait(false);
 			var days = await DaysOf(kept, index).ConfigureAwait(false); // 1.22
 			var text = TextMatches.For(index); // 1.9 (fix A): the matches the categories are made of (MicroGenreBuilder reads the same)
-			var made = Build(index, now, boxedFranchises, kindsOff, extra ?? [], lists, homeShown, history, days);
+			var made = Build(index, now, boxedFranchises, kindsOff, extra ?? [], lists, homeShown, history, days, held);
 			made = made with { MadeOf = ReferenceEquals(text, TextMatches.For(index)) ? text : null }; // changed during the build: unknown
 			await KeepWeek(kept, index, made.Lineup, now, history, made.MadeOf).ConfigureAwait(false);
 			await KeepDay(kept, index, made.Lineup, now, history).ConfigureAwait(false); // 1.22
@@ -1878,7 +1935,8 @@ public static class CollectionLineup
 	/// </param>
 	/// <param name="weeks">1.9: where the weeks' categories are kept (<see cref="BuildAsync"/>'s).</param>
 	public static Task<LineupBuild> AssembleAsync(IndexSnapshot index, IReadOnlyList<SmartCollection> all, IReadOnlyList<SmartCollection> extra, DateTimeOffset now,
-		Func<SmartCollection, bool>? homeShown = null, Outside.OutsideListsSnapshot? outside = null, LineupBuild? fallback = null, ICategoryWeeks? weeks = null)
+		Func<SmartCollection, bool>? homeShown = null, Outside.OutsideListsSnapshot? outside = null, LineupBuild? fallback = null, ICategoryWeeks? weeks = null,
+		IReadOnlyList<string>? held = null)
 	{
 		var lists = outside ?? Outside.OutsideListsSnapshot.Shared;
 		var kept = weeks ?? ViewModels.SmartCollectionServices.Store;
@@ -1891,7 +1949,7 @@ public static class CollectionLineup
 			try
 			{
 				var history = await WeeksOf(kept, index).ConfigureAwait(false);
-				var data = LineupData.Of(index, lists, now, history) with { LineupDays = await DaysOf(kept, index).ConfigureAwait(false) }; // 1.22: the days shown; 1.9 (fix 9): the day, as the builders'; the weeks' categories
+				var data = LineupData.Of(index, lists, now, history) with { LineupDays = await DaysOf(kept, index).ConfigureAwait(false), Held = held ?? [] }; // 1.22: the days shown; 1.9 (fix 9): the day, as the builders'; the weeks' categories
 				var candidates = Candidates([.. all, .. extra]);
 				var lineup = Assemble(candidates, data, now);
 				var home = homeShown is null ? lineup : HomeLineup(candidates, data, now, homeShown);
@@ -1911,10 +1969,10 @@ public static class CollectionLineup
 	/// <param name="history">1.9: the weeks' categories kept (<see cref="ICategoryWeeks"/>); null: none (a first week).</param>
 	internal static LineupBuild Build(IndexSnapshot index, DateTimeOffset now, IReadOnlySet<string>? boxedFranchises, IReadOnlySet<SmartCollectionKind>? kindsOff,
 		IReadOnlyList<SmartCollection> extra, Outside.OutsideListsSnapshot lists, Func<SmartCollection, bool>? homeShown = null, IReadOnlyDictionary<string, CategoryWeek>? history = null,
-		IReadOnlyDictionary<string, IReadOnlyList<string>>? days = null)
+		IReadOnlyDictionary<string, IReadOnlyList<string>>? days = null, IReadOnlyList<string>? held = null)
 	{
 		var watch = Stopwatch.StartNew();
-		var data = LineupData.Of(index, lists, now, history) with { LineupDays = days ?? new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal) }; // 1.9 (fix 9): the day, as the builders'; the weeks' categories
+		var data = LineupData.Of(index, lists, now, history) with { LineupDays = days ?? new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal), Held = held ?? [] }; // 1.9 (fix 9): the day, as the builders'; the weeks' categories
 		var collapsed = watch.ElapsedMilliseconds;
 		IReadOnlyList<SmartCollection> all = [.. SmartCollectionCatalog.BuildAll(SmartCollectionCatalog.PublishedBuilders, index, now, boxedFranchises, kindsOff, lists, Log, census: true, titles: data.Titles, publishing: true)
 			.Where(x => SmartCollectionCatalog.Published.Contains(x.Kind))];

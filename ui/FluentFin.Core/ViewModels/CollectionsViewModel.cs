@@ -678,6 +678,8 @@ public partial class CollectionsViewModel(IJellyfinClient jellyfinClient, Global
 		Outside.OutsideListsSnapshot.SharedChanged += OnOutsideChanged;
 		TextMatches.SharedChanged -= OnTextChanged; // 1.9: the shows' summaries matched (the categories made of them)
 		TextMatches.SharedChanged += OnTextChanged;
+		_held = null; // 1.22: a new visit's own lineup
+		_keptLists = Outside.OutsideLists.App?.KeptAsync() ?? Task.CompletedTask; // 1.22: the lists this PC keeps, before the first build
 		_ = Outside.OutsideLists.App?.RefreshInBackground();
 		// end 1.7 keyless
 		WatchTrending(); // 1.7 trending
@@ -994,8 +996,9 @@ public partial class CollectionsViewModel(IJellyfinClient jellyfinClient, Global
 		// 1.8 (stream s's Major 2): the week's Spotlight is made apart (BuildLaterAsync, once an index), beside the build. The
 		// re-review: the page doesn't wait for it: in when it is made already, else the page shows and This week takes it after
 		var later = LaterBuild(snapshot, SmartCollectionCatalog.Now(_time), kindsOff);
+		var held = !waitForLater && _held is { } shownNow && shownNow.Day == SmartCollectionCatalog.Now(_time).Date ? shownNow.Ids : null; // 1.22
 		var made = await CollectionLineup.BuildAsync(snapshot, SmartCollectionCatalog.Now(_time), null, kindsOff, // 1.6.1 (BH-160-m1): the local date
-			extra);
+			extra, held: held);
 		IReadOnlyList<SmartCollection> spotlight = [];
 		Task<IReadOnlyList<SmartCollection>>? pending = null;
 		if (later.IsCompleted || waitForLater)
@@ -1010,7 +1013,7 @@ public partial class CollectionsViewModel(IJellyfinClient jellyfinClient, Global
 		if (spotlight.Count > 0)
 		{
 			// one of the page's collections, as when it was a published builder's (the Libraries page's "Made by Nixie · N")
-			made = await CollectionLineup.AssembleAsync(snapshot, [.. made.All, .. spotlight], extra, SmartCollectionCatalog.Now(_time), fallback: made);
+			made = await CollectionLineup.AssembleAsync(snapshot, [.. made.All, .. spotlight], extra, SmartCollectionCatalog.Now(_time), fallback: made, held: held);
 		}
 
 		IReadOnlyList<SmartCollection> all = [.. made.All.Where(x => SmartCollectionCatalog.Published.Contains(x.Kind)), .. lists]; // 1.7.3 (P0-3): the published kinds only
@@ -1131,6 +1134,14 @@ public partial class CollectionsViewModel(IJellyfinClient jellyfinClient, Global
 		return boxed.Count == 0 ? made : [.. made.Where(x => !(x.Kind == SmartCollectionKind.Franchise && x.TmdbCollection is { } id && boxed.Contains(id)))];
 	}
 
+	// 1.22: the lists kept on this PC (award lists: the row changed while it was looked at when they came after it), and how long the
+	// first build waits for them: they are read beside the saved index, and usually in before it
+	private static readonly TimeSpan KeptListsWait = TimeSpan.FromSeconds(1);
+	private Task _keptLists = Task.CompletedTask;
+
+	// 1.22: This week as this visit first showed it (of a whole index), and its day: a build after it keeps those in their places
+	private (DateTime Day, IReadOnlyList<string> Ids)? _held;
+
 	// 1.7.1: the saved index's collections, made as soon as it is read from this PC; none without one. 1.7.2: none when they
 	// couldn't be made (the load awaits this beside the server's sets: a throw here failed the whole page)
 	private async Task<Built?> BuildSoon(Task<IndexSnapshot?> known)
@@ -1142,6 +1153,7 @@ public partial class CollectionsViewModel(IJellyfinClient jellyfinClient, Global
 
 		try
 		{
+			await Task.WhenAny(_keptLists, Task.Delay(KeptListsWait, _time)); // 1.22
 			return await Build(snapshot);
 		}
 		catch (Exception ex)
@@ -1266,6 +1278,7 @@ public partial class CollectionsViewModel(IJellyfinClient jellyfinClient, Global
 				_categoryRanking = ranking ?? _categoryRanking;
 				ShowTonight(tonight); // 1.16
 				ShowLocked(made, pinned, lineup);
+				_held = snapshot is { Reading: null } && lineup.Picks.Count > 0 ? (lineup.Day.Date, [.. lineup.Picks.Select(x => x.Collection.Id)]) : _held; // 1.22
 				Pictures.Start(); // 1.21.1: the tiles' covers too
 				// 1.7.3 fix round (BH-173-m1): a whole index that made nothing says so (none of a first read's pages, nor a show
 				// without an index: a read that failed)

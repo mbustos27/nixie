@@ -120,6 +120,87 @@ public sealed class OutsideLists
 		}
 	});
 
+	private Task? _kept;
+
+	/// <summary>
+	/// 1.22: the lists this PC keeps, with no request: read once, and shown unless a refresh was first. A page made in the seconds before the
+	/// first refresh (or while it fetches) had no award lists, and was made again with them while it was looked at. Never throws.
+	/// </summary>
+	public Task KeptAsync()
+	{
+		lock (_publishing)
+		{
+			return _kept ??= Task.Run(ReadKept);
+		}
+	}
+
+	private async Task ReadKept()
+	{
+		try
+		{
+			var next = OutsideListsSnapshot.Empty;
+			if (_hub.IsOn(OutsideSourceId.TmdbExports))
+			{
+				// "no longer on" before each request: nothing is sent
+				var (franchises, _) = await TmdbExports.LoadAsync(_hub, TmdbExports.Collections, _clock, stillOn: () => false).ConfigureAwait(false);
+				var (keywords, _) = await TmdbExports.LoadAsync(_hub, TmdbExports.Keywords, _clock, stillOn: () => false).ConfigureAwait(false);
+				next = WithNames(next, franchises, keywords);
+			}
+
+			if (_hub.IsOn(OutsideSourceId.Wikidata))
+			{
+				next = next with { Lists = (await WikidataLists.LoadAsync(_hub, WikidataEndpoint, keptOnly: true).ConfigureAwait(false)).Lists };
+			}
+
+			lock (_publishing)
+			{
+				if (_refreshed)
+				{
+					return; // a refresh's are newer
+				}
+
+				Show(OnNow(next));
+			}
+		}
+		catch (Exception ex) when (ex is not OutOfMemoryException)
+		{
+			Failed?.Invoke(ex); // the refresh reads them again
+		}
+	}
+
+	// a refresh and the kept lists' read end one at a time
+	private readonly Lock _publishing = new();
+	private bool _refreshed;
+
+	// BH-170-M1: a source turned off during the round takes its names and lists away now, not at the next round
+	private OutsideListsSnapshot OnNow(OutsideListsSnapshot next)
+	{
+		next = _hub.IsOn(OutsideSourceId.TmdbExports) ? next : next with { FranchiseNames = new Dictionary<string, string>(), KeywordNames = new Dictionary<string, string>() };
+		return _hub.IsOn(OutsideSourceId.Wikidata) ? next : next with { Lists = [] };
+	}
+
+	private static OutsideListsSnapshot WithNames(OutsideListsSnapshot next, Dictionary<int, string>? franchises, Dictionary<int, string>? keywords) => next with
+	{
+		FranchiseNames = franchises?.ToDictionary(x => x.Key.ToString(System.Globalization.CultureInfo.InvariantCulture), x => x.Value) ?? new Dictionary<string, string>(),
+		KeywordNames = KeywordSet(keywords?.Values),
+	};
+
+	private void Show(OutsideListsSnapshot next)
+	{
+		if (Same(next, _current))
+		{
+			return;
+		}
+
+		_current = next;
+		if (_publish)
+		{
+			OutsideListsSnapshot.Shared = next;
+		}
+
+		Changed?.Invoke(next);
+	}
+
 	/// <summary>The last background refresh (tests wait for the one a page asked for).</summary>
 	internal Task Background { get; private set; } = Task.CompletedTask;
 
@@ -144,11 +225,7 @@ public sealed class OutsideLists
 				{
 					var (franchises, _) = await TmdbExports.LoadAsync(_hub, TmdbExports.Collections, _clock, cancellation, TmdbOn).ConfigureAwait(false);
 					var (keywords, _) = await TmdbExports.LoadAsync(_hub, TmdbExports.Keywords, _clock, cancellation, TmdbOn).ConfigureAwait(false);
-					next = next with
-					{
-						FranchiseNames = franchises?.ToDictionary(x => x.Key.ToString(System.Globalization.CultureInfo.InvariantCulture), x => x.Value) ?? new Dictionary<string, string>(),
-						KeywordNames = KeywordSet(keywords?.Values),
-					};
+					next = WithNames(next, franchises, keywords);
 				}
 				catch (Exception ex) when (ex is not OperationCanceledException)
 				{
@@ -173,26 +250,10 @@ public sealed class OutsideLists
 				}
 			}
 
-			// BH-170-M1: a source turned off during the round takes its names and lists away now, not at the next round
-			if (!TmdbOn())
+			lock (_publishing)
 			{
-				next = next with { FranchiseNames = new Dictionary<string, string>(), KeywordNames = new Dictionary<string, string>() };
-			}
-
-			if (!WikidataOn())
-			{
-				next = next with { Lists = [] };
-			}
-
-			if (!Same(next, _current))
-			{
-				_current = next;
-				if (_publish)
-				{
-					OutsideListsSnapshot.Shared = next;
-				}
-
-				Changed?.Invoke(next);
+				_refreshed = true;
+				Show(OnNow(next));
 			}
 
 			return _current;

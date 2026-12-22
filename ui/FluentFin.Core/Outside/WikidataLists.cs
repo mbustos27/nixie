@@ -233,7 +233,7 @@ public static class WikidataLists
 	/// once it says no, nothing more is sent or written and the lists so far are returned (BH-170-M1: the switch turned off
 	/// mid-round stops the round at once, as PRIVACY.md says).
 	/// </summary>
-	public static async Task<(IReadOnlyList<OutsideList> Lists, OutsideResult? Last)> LoadAsync(OutsideHub hub, Uri endpoint, CancellationToken cancellation = default, Func<bool>? stillOn = null)
+	public static async Task<(IReadOnlyList<OutsideList> Lists, OutsideResult? Last)> LoadAsync(OutsideHub hub, Uri endpoint, CancellationToken cancellation = default, Func<bool>? stillOn = null, bool keptOnly = false)
 	{
 		var info = OutsideSources.Wikidata;
 		var source = hub[OutsideSourceId.Wikidata];
@@ -248,7 +248,7 @@ public static class WikidataLists
 			IReadOnlyList<OutsideListItem>? items = cached is null ? null : Parse(System.Text.Encoding.UTF8.GetString(cached.Data), query.Kind);
 			if (cached is null || !hub.Cache.IsFresh(cached) || items is null)
 			{
-				if (source.PausedUntil is null && !backingOff)
+				if (!keptOnly && source.PausedUntil is null && !backingOff) // 1.22: or asked for what this PC keeps alone
 				{
 					// BH-170-M1: turned off meanwhile (an earlier query was in flight): no further query
 					if (stillOn?.Invoke() == false)

@@ -120,6 +120,62 @@ public sealed class LineupRepeats122Tests(ITestOutputHelper output)
 		Assert.Null(lineup.Repeats);
 	}
 
+	private static Lineup Again(Shelf shelf, params string[] held) =>
+		CollectionLineup.Assemble(CollectionLineup.Candidates(shelf.Collections), LineupData.Of(shelf.Index) with { Held = held }, Tuesday);
+
+	/// <summary>The page is made again while it is looked at (award lists, an index): what it shows keeps its place.</summary>
+	[Fact]
+	public void ALineupMadeAgainInAVisit_KeepsWhatItShows_InItsPlaces()
+	{
+		var shelf = Full(themes: 6, canon: 0);
+		var first = Ids(shelf.On(Tuesday));
+
+		// the award lists come, and more themes
+		for (var i = 0; i < 9; i++)
+		{
+			shelf.Add($"award:a{i}", SmartCollectionKind.Award).Add($"keyword:late{i}", SmartCollectionKind.Keyword);
+		}
+
+		Assert.NotEqual(first, Ids(shelf.On(Tuesday))); // on its own the build moves
+		var again = Ids(Again(shelf, first));
+		Assert.Equal(first, again.Take(first.Length));
+		Assert.True(again.Length is <= CollectionLineup.Slots && again.Length >= first.Length);
+	}
+
+	[Fact]
+	public void AHeldOneThatIsGone_GivesItsPlaceUp_AndTheRestStay()
+	{
+		var shelf = Full();
+		var first = Ids(shelf.On(Tuesday));
+		var gone = first.First(x => x.StartsWith("keyword:", StringComparison.Ordinal));
+		shelf.Collections.RemoveAll(x => x.Id == gone);
+
+		var again = Ids(Again(shelf, first));
+
+		Assert.DoesNotContain(gone, again);
+		Assert.Equal(first.Where(x => x != gone), again.Take(first.Length - 1));
+		Assert.Equal(CollectionLineup.Slots, again.Length); // filled
+		Assert.Equal(again.Length, again.Distinct().Count());
+	}
+
+	[Fact]
+	public void TheSpotlightAndTrending_MadeAfterThePage_StillComeIn()
+	{
+		var shelf = Full(themes: 12, canon: 4);
+		var late = shelf.Collections.Where(x => x.Kind is SmartCollectionKind.Spotlight or SmartCollectionKind.Trending).ToList();
+		shelf.Collections.RemoveAll(late.Contains);
+		var first = Ids(shelf.On(Tuesday));
+		Assert.Equal(CollectionLineup.Slots - 1, first.Length); // one place left for the two
+		shelf.Collections.AddRange(late);
+
+		var again = Ids(Again(shelf, first));
+
+		Assert.Equal(CollectionLineup.Slots, again.Length);
+		Assert.All(late, x => Assert.Contains(x.Id, again));
+		Assert.Equal(CollectionLineup.Slots - late.Count, again.Intersect(first).Count());
+		Assert.Contains("seasonal:christmas", again);
+	}
+
 	[Fact]
 	public async Task TheStore_KeepsTheLastDays_PerSignIn_AndNoneAfterASignOut()
 	{
