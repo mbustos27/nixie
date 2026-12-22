@@ -27,8 +27,9 @@ function fakeCtx() {
 
 // The slot half of index.js's InboxBox, by the same names.
 function withSlots(ctx) {
-  const box = new Box(ctx), slots = new Slots(ctx, box);
+  const box = new Box(ctx), slots = new Slots(ctx, box), put = box.put.bind(box);
   return Object.assign(box, {
+    put: (body, now, sender, address) => put(body, now, sender, address, slots.letIn(sender ?? '')),
     slots,
     slotsOnce: (...a) => slots.once(...a),
     grantSlots: async (w) => slots.grant(w), revokeSlots: async (w) => slots.revoke(w), writeSlot: (s, now) => slots.write(s, now),

@@ -5,6 +5,9 @@ import { authenticate, json } from '../worker.js';
 export const MAX_FRAME = 4096;
 export const FRAME_BURST = 40;
 export const FRAMES_PER_SECOND = 10;
+// What one room passes in its life: a 3-hour film is about 3,300 frames (docs/FRIEND-INBOX.md, "Budget"). Without it, one pair of sockets at full speed
+// could use up most of the free plan's day.
+export const MAX_ROOM_FRAMES = 40000;
 export const ROOM_LIFE_MS = 12 * 3600 * 1000;
 
 const PEER = '{"r":"peer"}';
@@ -37,6 +40,7 @@ export class WatchRoom {
   async fetch(request) {
     const side = request.headers.get('X-Side'), who = request.headers.get('X-Who');
     const { storage } = this.ctx;
+    if ((await this.passed()) >= MAX_ROOM_FRAMES) return json(410, { error: 'room used up' });
     const owner = await storage.get(side);
     if (owner && owner !== who) return json(409, { error: 'side taken' });
     if ((await storage.get(other(side))) === who) return json(409, { error: 'both sides' });
@@ -49,7 +53,7 @@ export class WatchRoom {
     const { 0: client, 1: server } = new WebSocketPair();
     const before = this.ctx.getWebSockets(side);
     this.ctx.acceptWebSocket(server, [side]);
-    server.serializeAttachment({ side, left: FRAME_BURST, at: Date.now() });
+    server.serializeAttachment({ side, left: FRAME_BURST, at: Date.now(), n: 0 });
     for (const old of before) this.shut(old, 4000, 'replaced');
 
     const peer = this.peerOf(side);
@@ -60,14 +64,25 @@ export class WatchRoom {
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  webSocketMessage(ws, message) {
+  // Frames so far: each open socket counts its own beside it (kept through hibernation, and no row is written per frame); closed ones are in storage.
+  async passed() {
+    const open = this.ctx.getWebSockets().map((ws) => ws.deserializeAttachment()).filter((s) => !s.over);
+    return open.reduce((sum, s) => sum + s.n, (await this.ctx.storage.get('frames')) ?? 0);
+  }
+
+  async webSocketMessage(ws, message) {
     const state = ws.deserializeAttachment();
     if (typeof message !== 'string' || message.length > MAX_FRAME) return this.leave(ws, 1009, 'frame');
 
     const now = Date.now();
     const left = Math.min(FRAME_BURST, state.left + ((now - state.at) / 1000) * FRAMES_PER_SECOND) - 1;
     if (left < 0) return this.leave(ws, 1008, 'too fast');
-    ws.serializeAttachment({ ...state, left, at: now });
+    const n = state.n + 1;
+    ws.serializeAttachment({ ...state, left, at: now, n });
+    if (n % 500 === 0 && (await this.passed()) >= MAX_ROOM_FRAMES) {
+      for (const open of this.ctx.getWebSockets()) this.shut(open, 4004, 'room used up');
+      return undefined;
+    }
 
     // a client's own "peer" or "gone" must never look like the relay's: sealed frames never start with a brace
     if (message.startsWith('{')) return undefined;
@@ -85,7 +100,7 @@ export class WatchRoom {
   }
 
   async alarm() {
-    for (const ws of this.ctx.getWebSockets()) this.shut(ws, 1001, 'room over');
+    for (const ws of this.ctx.getWebSockets()) this.shut(ws, 1001, 'room over', false); // its count goes with the rest
     await this.ctx.storage.deleteAll();
   }
 
@@ -103,13 +118,21 @@ export class WatchRoom {
   }
 
   /** Marks the socket as over first: a closing one can still be listed. */
-  shut(ws, code, reason) {
-    ws.serializeAttachment({ ...ws.deserializeAttachment(), over: true });
+  shut(ws, code, reason, counts = true) {
+    const state = ws.deserializeAttachment();
+    if (!state.over) {
+      ws.serializeAttachment({ ...state, over: true });
+      if (counts && state.n > 0) this.ctx.waitUntil(this.count(state.n));
+    }
     try {
       ws.close(code, reason);
     } catch {
       // already closed, or a code that can't be sent back
     }
+  }
+
+  count(frames) {
+    return this.ctx.storage.transaction(async (tx) => tx.put('frames', ((await tx.get('frames')) ?? 0) + frames));
   }
 
   send(ws, text) {

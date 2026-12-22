@@ -26,7 +26,7 @@ export class Slots {
 
   // False for a copy of a signed change that was made already: an old grant or value must not come back. Nothing is kept for a key that wasn't let in.
   async once(who, owners, request, now) {
-    if (!owners && this.count('SELECT COUNT(*) AS n FROM slot_grant WHERE writer = ?', who) === 0) return true; // it can change nothing
+    if (!owners && !this.letIn(who)) return true; // it can change nothing
     return this.box.first(now, request);
   }
 
@@ -37,6 +37,10 @@ export class Slots {
     return true;
   }
 
+  letIn(writer) {
+    return this.count('SELECT COUNT(*) AS n FROM slot_grant WHERE writer = ?', writer) > 0;
+  }
+
   revoke(writer) {
     this.sql.exec('DELETE FROM slot_grant WHERE writer = ?', writer);
     this.sql.exec('DELETE FROM slot WHERE writer = ?', writer);
@@ -44,7 +48,7 @@ export class Slots {
 
   // { id }, or { status, error, wait? } when it isn't taken.
   async write({ writer, tag, seconds, body }, now) {
-    if (this.count('SELECT COUNT(*) AS n FROM slot_grant WHERE writer = ?', writer) === 0) return { status: 403, error: 'not let in' };
+    if (!this.letIn(writer)) return { status: 403, error: 'not let in' };
     const hour = Math.floor(now / HOUR);
     if (this.count('SELECT COUNT(*) AS n FROM slot_rate WHERE writer = ? AND hour = ? AND n >= ?', writer, hour, MAX_SLOT_WRITES_PER_HOUR) > 0) {
       return { status: 429, error: 'slow down', wait: Math.ceil(((hour + 1) * HOUR - now) / 1000) };
