@@ -101,7 +101,9 @@ public partial class JellyfinAuthenticationService
 		{
 			logger.LogInformation("[silo] a kept session was not sent by itself: Silo's address is an unencrypted local one, and this is not the network it was saved on");
 			SavedSignInHeld = true;
-			SavedSignInProblem = Core.ServerAddressChoice.NotByItself(NameOf(server), goesTo);
+			// (a server with no Silo address of its own: its row judges its other address and never asks, so the row's words
+			// would lead nowhere)
+			SavedSignInProblem = string.IsNullOrWhiteSpace(server.SiloUrl) ? Core.ServerAddressChoice.AddBySiloAddress : Core.ServerAddressChoice.NotByItself(NameOf(server), goesTo);
 			return false;
 		}
 
@@ -115,6 +117,9 @@ public partial class JellyfinAuthenticationService
 			}
 
 			await UseNative(server, resumed.Session, user.Username, remembered: true);
+			// (the review of f8d3c1e9, Major: this session went on at Silo's OWN address. That proves nothing about a Jellyfin
+			// address typed for the server in this run: SignedInAgain would save it, with this network, and clear SiloUrl)
+			Core.ServerAddressChoice.ForgetTyped(server.AddressKey());
 			SignedInAgain(server, user);
 			logger.LogInformation("[silo] the saved native sign-in went on in {Ms} ms{Migrated}", clock.ElapsedMilliseconds, migrating ? " (a 1.10 sign-in, now native)" : "");
 			return true;

@@ -782,6 +782,42 @@ public sealed class SignInAddress122Tests : IDisposable
 		}
 	}
 
+	/// <summary>
+	/// The audit, row 13: Silo's own sign-in form opened without the server's row (Switch user, Sign in again, a session
+	/// Silo ended) sent the typed password to the server's Silo address with no question. Away from home, at an
+	/// unencrypted home address, the list stays and asks; the row's next press is the yes, and then the form opens.
+	/// </summary>
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task SilosSignInForm_OpenedWithoutTheRow_AwayFromHome_AsksFirst(bool atHome)
+	{
+		SavedServerExtensions.NetworkForTests.Value = atHome ? Home : Cafe;
+		var den = Den();
+		_servers.Add(den);
+		var vm = Page();
+
+		await vm.OnNavigatedTo(new SetupNotice("Sign in to Den once more.", den, "sam") { SiloSignIn = true });
+
+		if (atHome)
+		{
+			Assert.True(vm.Silo.IsOpen);                         // as before
+			Assert.Equal(den.SiloUrl, vm.Silo.SiloAddress);
+			return;
+		}
+
+		Assert.False(vm.Silo.IsOpen);
+		Assert.StartsWith(ServerAddressChoice.AskWords("Den", den.SiloUrl), vm.ErrorMessage, StringComparison.Ordinal);
+		Assert.False(ServerAddressChoice.Allowed("den", Cafe));
+		_navigation.Verify(x => x.NavigateTo(It.IsAny<string>(), It.IsAny<object?>(), It.IsAny<bool>()), Times.Never);
+
+		_now += TimeSpan.FromSeconds(2);
+		await vm.OpenSavedServerCommand.ExecuteAsync(den);      // the yes
+		Assert.True(vm.Silo.IsOpen, vm.ErrorMessage);
+		Assert.Equal(den.SiloUrl, vm.Silo.SiloAddress);
+		Assert.True(ServerAddressChoice.Allowed("den", Cafe));
+	}
+
 	// ---- the recheck's Major: an address typed for a server that is already saved changes nothing saved before a sign-in works
 
 	/// <summary>

@@ -246,11 +246,16 @@ public partial class SelectServerViewModel(ISettings settings,
 		{
 			// 1.11 (silo, S1): a Silo server's sign-in is Silo's own (asked once for a 1.10 sign-in through its layer, a session Silo ended,
 			// Switch user): the panel opens at its Silo address, with the name and the line
-			OpenSilo(server, silo.Username, silo.Message.Length > 0 ? silo.Message : null);
-			return Task.CompletedTask;
+			// 1.22 (the audit, row 13): not at an unencrypted home address on another network before the person's yes: Silo's
+			// form would send the typed password there. The list stays, with the question; the row's next press is the yes
+			_askedFor = null;
+			if (!AsksFirst(server))
+			{
+				OpenSilo(server, silo.Username, silo.Message.Length > 0 ? silo.Message : null);
+				return Task.CompletedTask;
+			}
 		}
-
-		if (parameter is SetupNotice notice)
+		else if (parameter is SetupNotice notice)
 		{
 			ErrorMessage = notice.Message;
 		}

@@ -258,7 +258,7 @@ public sealed class Silo111SignInTests : IDisposable
 			var saved = Assert.Single(run.Settings.Servers);
 			Assert.False(FluentFin.Helpers.SavedServerExtensions.SignInChoice(saved).AskFirst);            // the gate's own address is the public one: it asks nothing
 			Assert.True(run.Auth.SavedSignInHeld);
-			Assert.Equal(ServerAddressChoice.NotByItself("Den", home), run.Auth.SavedSignInProblem);
+			Assert.Equal("Add this server by its Silo address to sign in here.", run.Auth.SavedSignInProblem); // (its row can't ask: it has no Silo address)
 			Assert.False(run.Auth.NativeSignInNeeded);
 			Assert.Equal(ServerList, Assert.Single(Pages(run)).Page);
 			Assert.False(await run.Auth.Authenticate(saved, Assert.Single(saved.Users))); // picked on a page: the same
@@ -283,6 +283,35 @@ public sealed class Silo111SignInTests : IDisposable
 		{
 			FluentFin.Helpers.SavedServerExtensions.NetworkForTests.Value = null;
 			ServerAddressChoice.Forget("den-kept-away");
+		}
+	}
+
+	/// <summary>
+	/// The review of f8d3c1e9 (Major): a Jellyfin address typed for a saved Silo server in this run, then a saved Silo
+	/// entry picked: its kept session goes on at Silo's OWN address. That is no proof of the typed address: nothing of it
+	/// is saved (it was: the address, this network as the server's own, and the Silo address cleared).
+	/// </summary>
+	[Fact]
+	public async Task AKeptSessionGoingOn_AtSilosOwnAddress_IsNoProofOfATypedJellyfinAddress()
+	{
+		var (_, _) = await SignedInNatively();
+		var run = Start();
+		var server = Assert.Single(run.Settings.Servers);
+		var now = FluentFin.Helpers.SavedServerExtensions.NetworkNow();
+		ServerAddressChoice.Typed(server.Id, "http://192.168.1.77:8096", local: true, now); // (as the server list does for a typed address)
+		try
+		{
+			Assert.True(await run.Auth.Authenticate(server, Assert.Single(server.Users)));
+
+			Assert.Equal((Native, Native, ""), (server.SiloUrl, server.LocalUrl, server.PublicUrl));
+			Assert.Equal([TestNetwork.Name], server.LocalNetworkNames);
+			Assert.Null(ServerAddressChoice.TypedFor(server.Id, now)); // dropped: the sign-in was not the typed address's
+			var saved = Assert.Single(Start().Settings.Servers);     // and in the file
+			Assert.Equal((Native, Native), (saved.SiloUrl, saved.LocalUrl));
+		}
+		finally
+		{
+			ServerAddressChoice.Forget(server.Id);
 		}
 	}
 
