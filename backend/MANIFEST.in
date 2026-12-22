@@ -6,6 +6,7 @@ recursive-include jellyfin_mpv_shim/messages *.mo
 recursive-include jellyfin_mpv_shim/themes *.json
 include jellyfin_mpv_shim/lua_probe.lua
 include jellyfin_mpv_shim/mouse.lua
+include jellyfin_mpv_shim/open_name.lua
 include jellyfin_mpv_shim/trickplay-osc.lua
 include jellyfin_mpv_shim/thumbfast.lua
 include jellyfin_mpv_shim/mpvtk/renderer.lua
