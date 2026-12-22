@@ -177,6 +177,27 @@ addresses, as it does for any site. It can't see names, titles, positions, list 
 Opt-in line: "Friend sync keeps your other devices and the friends you pick up to date on what you're watching. The relay sees which keys talk, when and from which
 address, never names or titles. Turning it off deletes what it holds." Add it to PRIVACY.md when the feature ships.
 
+## Friend status in the app (built 2026-12-22, Nixie 1.23)
+`FriendPresence` runs `FriendSync` for presence alone, beside the friend inbox (same key, same relay, the inbox's socket for the nudges).
+- **Reading is on with the inbox** (setting `FriendStatus`, default on; the switch is under More options on the Friends page): each mutual
+  friend's key is let in. The relay takes 16 keys a box, so status works with 16 friends: those shared with first, then by name.
+- **Sharing is per friend and Nothing by default:** Nothing, Online status, What I'm watching, in the friend's menu. The choices are in
+  `friend-status.json` in Nixie's data folder with what the relay holds, so it can be taken back after a restart. No key is in it.
+- **What is said:** Online while Nixie is in front or something plays, Away after 5 minutes behind, and for "What I'm watching" the title that
+  plays: a film by its own shared ids, an episode by its show's with the season and episode numbers. Nothing without such an id is named. Playing
+  and paused read the same. **No position** (it would be a write a second) and **no watch history** go out.
+- **Showing a friend's title** follows the suggestions' age-limit rule (`SuggestionNames`): with a limit, only a title the server shows that
+  profile is named, by the server's own name for it; otherwise the card says "Watching".
+- **Taking it back:** choosing Nothing writes "offline" in the old value's place, kept one minute, so the friend's Nixie stops saying Online at
+  once; the relay's sweep deletes it. Removing a friend deletes the value and their grant. Turning Friend status or the inbox off says
+  "offline" to everyone shared with and revokes every grant, which deletes what friends left in this box.
+- **Sleep, offline, another window holding the inbox, close:** the loop stops with the inbox (`FriendInbox.State`), after one "offline" when there
+  is still a line; it starts again with it. Not one request while stopped.
+- **Pace:** with the socket up and nobody shared with, the box is read on a nudge and every 15 minutes; sharing renews every 2 minutes in front.
+- **Not checked against the deployed Worker:** the slot routes are in `tools/friend-inbox` and tested on this PC. A relay without them answers
+  404 and status stays empty; the inbox itself is not affected.
+- **Privacy text** to add to PRIVACY.md with the release: the line on the Friends page (`FriendsViewModel.SharingText`).
+
 ## Budget (free plan, checked 2026-12-21)
 Limits: Workers 100,000 requests a day; Durable Objects 100,000 requests and 13,000 GB-s a day, incoming socket messages counted 20 to 1, SQLite-backed objects only
 ([pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/)). The numbers below are arithmetic, not a measurement.

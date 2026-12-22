@@ -73,12 +73,21 @@ changed in each version is in [CHANGELOG.md](../CHANGELOG.md); every key is in [
     at the same place; the other device keeps playing. The row is read again every 30 seconds while Home is on screen.
     Jellyfin only.
 - **Friends and Watch together** (1.19, beta).
-  - **Friends**, in the Account menu: your friend code and your name, and a box for a friend's code or suggestion. A title's
-    menu has **Suggest to a friend**, which copies a signed suggestion for you to send yourself. Home shows the ones you get as
-    **Suggested by friends**, only for titles this library has, with Find in library and Dismiss.
+  - **Friends**, in the Account menu (a friends list since 1.23): **Add a friend** opens one panel with your link to copy
+    and a box for a friend's link or code. People asking to be added are cards at the top with **Add** and **Don't add**.
+    Each friend is a card: their initial, name, a status line, and a **…** menu with **Remove** (which has an Undo). Your
+    name and the 1.19 code to paste in a chat are under **More options**. A title's menu has **Suggest to a friend**. Home
+    shows the suggestions you get as **Suggested by friends**, only for titles this library has, with Find in library and
+    Dismiss.
+  - **Friend status** (1.23), with the friend inbox on: a friend's card says **Online**, **Away** or **Watching** when
+    they chose to share that with you. Nobody sees yours until you pick it for them in their menu: **Share with Sam** →
+    Nothing (the default), Online status, or What I'm watching. A title is named only when it has an id every server
+    shares, and on your side only as far as the profile's age limit goes. No position and no history are shared, and at
+    most 16 friends. Choosing Nothing, removing the friend, or turning **Friend status** (More options) or the inbox off
+    takes it back from the inbox's server. Sleep, going offline and closing Nixie stop it.
   - **Friend inbox** (1.21), in **Settings → Other devices**, off by default: suggestions and watch invites reach a friend on
-    their own, also while they are away. The Friends page has your link to send; opening a friend's asks "Add Sam?" and shows
-    their key, and it takes a yes on each side. **Suggest to a friend** and **Watch together** then have a Send. What it
+    their own, also while they are away. The Friends page has the same switch, beside what its server sees, and your link to
+    send; opening a friend's asks "Add Sam?" and shows their key, and it takes a yes on each side. **Suggest to a friend** and **Watch together** then have a Send. What it
     contacts: [PRIVACY.md](../PRIVACY.md).
   - **Watch together:** **W**, the player's More menu, a title's menu or the Friends page starts a party or joins one from an
     invite. Pause, play and seek stay in step. An invite is signed, works once and runs out after 30 minutes. On Jellyfin a

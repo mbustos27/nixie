@@ -68,8 +68,14 @@ $null = $rfLink.Handle
 if (-not $rfLink.WaitForExit(20000)) { try { $rfLink.Kill() } catch { } }
 $rfAdd = Wait-Ui -Name 'Turn on and add' -Type 'Button' -Seconds 15
 if ($rfAdd) { [void](Invoke-Element $rfAdd) }
-Check "rowfocus122 [$rfTag]: Robin is added (the inbox is on)" (Rf-Has 'Added Robin' 15) ''
+Start-Sleep -Milliseconds 400
+Shot 'friends-added-by-link'
+# "Added Robin. Once they add you too..." or, when Robin's yes came back first, "You and Robin are friends now."
+$rfSaid = Wait-Until { if ((Rf-Has 'Added Robin' 0.2) -or (Rf-Has 'You and Robin are friends now' 0.2)) { $true } } -Seconds 15 -PollMs 100
+
 Open-Nav 'Friends'
+# said so (unless Robin's first suggestion was said over it within the moment), and there as a card
+Check "rowfocus122 [$rfTag]: Robin is added (the inbox is on)" ($rfSaid -or (Rf-Has 'More for Robin' 15)) "said: $([bool]$rfSaid)"
 # the link is in the Add a friend panel: opened and closed by keyboard, which leaves the keyboard on the button
 [void](Rf-Focus $rfFirst); Key 0x0D
 [void](Wait-Ui -Name 'Your friend link' -Type 'Edit' -OffscreenToo -Seconds 15)
@@ -127,6 +133,45 @@ if ($rfSuggest.Count -ge 3) {
 } else {
     Check "rowfocus122 [$rfTag]: suggestions to dismiss" $false "$($rfSuggest.Count) show"
 }
+
+# ---- 6b. Nixie 1.23 (friend status): what friends chose to share shows on their cards, and this PC's own choice for a friend arrives at
+# the friend's end of the relay and is taken back there. Before the friends are removed.
+function Rf-Share([string]$Friend, [string]$Choice) {
+    if (-not (Rf-Focus "More for $Friend")) { return $false }
+    Key 0x0D
+    $m = Wait-Ui -Name "Share with $Friend" -Seconds 8
+    if (-not $m) { return $false }
+    Start-Sleep -Milliseconds 400
+    [void][OffscreenUi]::SetFocus($m); Start-Sleep -Milliseconds 300
+    Key 0x0D
+    $c = Wait-Ui -Name $Choice -Seconds 8
+    if (-not $c) { return $false }
+    Start-Sleep -Milliseconds 500
+    if ($Choice -eq 'Online status') { Shot 'friends-share-menu' }
+    [void][OffscreenUi]::SetFocus($c); Start-Sleep -Milliseconds 300
+    Key 0x0D
+    [void](Wait-Until { -not (Find-Ui -Name "Share with $Friend") } -Seconds 8 -PollMs 150)
+    $true
+}
+Check "rowfocus122 [$rfTag]: status: Robin's card says what Robin is watching" ([bool](Wait-Ui -Name 'Robin, Watching Electric Ravenmoor' -Contains -OffscreenToo -Seconds 90)) ''
+Check "rowfocus122 [$rfTag]: status: a friend who shares it is Online" ([bool](Wait-Ui -Name ', Online' -Contains -OffscreenToo -Seconds 60)) ''
+if ($rfWho -and $rfWho[0] -ne 'Ben') {
+    Check "rowfocus122 [$rfTag]: status: Ben, behind for a while, is Away" ([bool](Wait-Ui -Name 'Ben, Away' -Contains -OffscreenToo -Seconds 60)) ''
+}
+Check "rowfocus122 [$rfTag]: status: the page says nobody sees this PC until picked, and what the relay sees" ((Rf-Has 'nobody does until then') -and (Rf-Has 'sees which keys share')) ''
+Check "rowfocus122 [$rfTag]: status: nobody was picked: no card says they see anything" (-not (Rf-Has "Sees when you're online") -and -not (Rf-Has 'and what you')) ''
+Start-Sleep -Milliseconds 500
+Shot 'friends-status'
+$rfOk = Rf-Share 'Robin' 'Online status'
+Check "rowfocus122 [$rfTag]: status: Share with Robin, Online status, by keyboard: it says so, on the card too" ($rfOk -and (Rf-Has 'Robin can see when you' 8) -and (Rf-Has "Sees when you're online" 5)) ''
+$rfGot = Rf-Lands 'More for Robin'
+Check "rowfocus122 [$rfTag]: status: and the keyboard is back on Robin's menu button" ($rfGot -eq 'More for Robin') "the keyboard is on: $rfGot"
+$rfSees = "$(Rf-Read 'robin-sees.txt' 60)"
+Check "rowfocus122 [$rfTag]: status: Robin's Nixie is told this PC is online, and no title" ($rfSees -eq 'Online|') "'$rfSees'"
+Shot 'friends-sharing'
+$rfOk = Rf-Share 'Robin' 'Nothing'
+Check "rowfocus122 [$rfTag]: status: Nothing again: it says so, and the card no longer says Robin sees anything" ($rfOk -and (Rf-Has 'Robin sees nothing of your status now.' 8) -and -not (Rf-Has "Sees when you're online" 0.5)) ''
+Check "rowfocus122 [$rfTag]: status: and Robin's Nixie is told so at once" ("$(Rf-Read 'robin-sees-off.txt' 60)" -eq 'Offline') ''
 
 # ---- 7. Remove, in the friend's "..." menu
 $rfFriends = Wait-Until { $r = @(Rf-Rows 'More for '); if ($r.Count -ge 4) { , $r } } -Seconds 20 -PollMs 300

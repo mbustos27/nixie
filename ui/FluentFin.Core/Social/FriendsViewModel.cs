@@ -286,7 +286,7 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 	public string NameHint => $"Your link calls you \"{DefaultName}\". Set your name under More options, so a friend knows who it is.";
 
 	/// <summary>What sharing a status does and what the relay sees of it; said by the list wherever a choice can be made.</summary>
-	public const string SharingText = "A friend sees your status only if you choose it in their menu; nobody does until then. It goes sealed through the friend inbox's server, which sees which keys share and when, so it can tell when your Nixie is open. It can't read the status, a name or a title. Choosing Nothing deletes what it holds.";
+	public const string SharingText = "A friend sees your status only if you choose it in their menu; nobody does until then. It goes sealed through the friend inbox's server, which sees which keys share and when, so it can tell when your Nixie is open. It can't read the status, a name or a title. Choosing Nothing takes it back: a minute later the server holds none of it.";
 
 	public string SharingLine => SharingText;
 

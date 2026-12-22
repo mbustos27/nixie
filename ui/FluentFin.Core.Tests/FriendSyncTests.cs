@@ -256,6 +256,53 @@ public sealed class FriendSyncTests
 		Assert.DoesNotContain((sam.Me.BoxHash, alex.Me.BoxHash), w.Relay.Grants);
 	}
 
+	/// <summary>1.23: two new friends let each other in a second apart, and the one who wrote first waited ten minutes to be seen.</summary>
+	[Fact]
+	public async Task A_write_that_was_turned_away_is_tried_again_soon_twice_and_then_every_ten_minutes()
+	{
+		var w = new World();
+		var (sam, alex) = (w.Device("Sam"), w.Device("Alex"));
+		sam.Contacts = [new(alex.Me, Share: SyncShare.Presence)];
+		await sam.Sync.TickAsync(); // Alex hasn't let Sam in
+		var refused = w.Relay.Refused;
+		Assert.True(refused > 0);
+		await sam.Sync.TickAsync();
+		Assert.Equal(refused, w.Relay.Refused); // not at every step
+
+		w.Now += FriendSync.RefusedSooner[0];
+		await sam.Sync.TickAsync();
+		Assert.Equal(refused + 1, w.Relay.Refused);
+		w.Now += FriendSync.RefusedSooner[0];
+		await sam.Sync.TickAsync();
+		Assert.Equal(refused + 1, w.Relay.Refused); // the second wait is longer
+		w.Now += FriendSync.RefusedSooner[1];
+		await sam.Sync.TickAsync();
+		Assert.Equal(refused + 2, w.Relay.Refused);
+		w.Now += FriendSync.RefusedSooner[1];
+		await sam.Sync.TickAsync();
+		Assert.Equal(refused + 2, w.Relay.Refused); // and from the third on, ten minutes
+		w.Now += FriendSync.RefusedWait;
+		await sam.Sync.TickAsync();
+		Assert.Equal(refused + 3, w.Relay.Refused);
+
+		alex.Contacts = [new(sam.Me)];
+		await alex.Sync.TickAsync();
+		w.Now += FriendSync.RefusedWait;
+		await sam.Sync.TickAsync();
+		await alex.Sync.TickAsync();
+		Assert.Equal(PresenceState.Online, alex.Sync.PresenceOf(sam.Me).State);
+
+		// let in again after a break: it starts with the short wait again
+		alex.Contacts = [];
+		await alex.Sync.TickAsync();
+		w.Now += TimeSpan.FromMinutes(20);
+		await sam.Sync.TickAsync();
+		refused = w.Relay.Refused;
+		w.Now += FriendSync.RefusedSooner[0];
+		await sam.Sync.TickAsync();
+		Assert.Equal(refused + 1, w.Relay.Refused);
+	}
+
 	/// <summary>1.23: a friend who gets titles got an empty history too, before anything was watched: a second slot that said "titles" to the relay.</summary>
 	[Fact]
 	public async Task A_friend_who_gets_titles_gets_no_history_slot_while_there_is_no_history()

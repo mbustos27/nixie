@@ -219,7 +219,7 @@ public sealed class FriendPresenceTests : IDisposable
 
 		page.StatusOn = true;
 		await Until(() => _w.Relay.Lets(sam.Me, bob.Me) && page.Friends.Single().Share == ShareLevel.Online);
-		_w.Skew += FriendSync.RefusedWait + TimeSpan.FromMinutes(1); // Bob's Nixie was turned away meanwhile, and tries again after this long
+		_w.Skew += FriendSync.RefusedWait + TimeSpan.FromMinutes(1); // Bob's Nixie was turned away meanwhile, and tries again after this long at most
 		await Until(() => page.Friends.Single().Line == "Online");
 	}
 

@@ -49,6 +49,12 @@ public sealed class FriendSync
 	/// <summary>A write that was turned away (they haven't let this key in yet) is tried again after this long.</summary>
 	public static readonly TimeSpan RefusedWait = TimeSpan.FromMinutes(10);
 
+	/// <summary>
+	/// 1.23: the first two times it is sooner. Two people who just became friends let each other in within seconds of each other, and the one
+	/// who writes first is turned away: ten minutes of "not there" for a race of a second.
+	/// </summary>
+	internal static readonly TimeSpan[] RefusedSooner = [TimeSpan.FromSeconds(20), TimeSpan.FromMinutes(2)];
+
 	/// <summary>The longest a presence is good for after its writer's signed time: 15 minutes, and the 10 two clocks the relay takes can be apart.</summary>
 	private static readonly TimeSpan PresenceLasts = TimeSpan.FromMinutes(25);
 
@@ -76,6 +82,7 @@ public sealed class FriendSync
 	private readonly HashSet<string> _granted;
 	private readonly Dictionary<(string Box, string Tag), SentSlot> _sent;
 	private readonly Dictionary<(string Box, string Tag), DateTimeOffset> _refused = [];
+	private readonly Dictionary<(string Box, string Tag), int> _refusals = [];
 	private WatchHistory _history;
 	private Presence _presence = new(PresenceState.Online);
 	private long _stamp;
@@ -333,6 +340,7 @@ public sealed class FriendSync
 					_granted.Clear();
 					_sent.Clear();
 					_refused.Clear();
+					_refusals.Clear();
 					_histories.Clear();
 					_presences.Clear();
 					_invitations.Clear();
@@ -558,11 +566,13 @@ public sealed class FriendSync
 				{
 					_sent[key] = new SentSlot(w.To.BoxHash, w.Tag, w.Print, now, now + w.Keep);
 					_refused.Remove(key);
+					_refusals.Remove(key);
 					run.Written++;
 				}
 				else
 				{
-					_refused[key] = now + RefusedWait;
+					var times = _refusals[key] = _refusals.GetValueOrDefault(key) + 1;
+					_refused[key] = now + (times <= RefusedSooner.Length ? RefusedSooner[times - 1] : RefusedWait);
 				}
 			}
 		}

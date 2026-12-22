@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Threading.Channels;
 using FluentFin.Core.Contracts.Services;
 using FluentFin.Core.Settings;
 using FluentFin.Core.Social.Inbox;
@@ -103,7 +104,8 @@ public sealed class FriendPresence : IAsyncDisposable
 	private readonly ILocalSettingsService _settings;
 	private readonly ILogger? _log;
 	private readonly SemaphoreSlim _turn = new(1, 1);
-	private readonly SemaphoreSlim _wake = new(0, 1);
+	// one waiting wake at most; a second is dropped without an exception (a full semaphore throws, and every first-chance exception is logged)
+	private readonly Channel<bool> _wake = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
 	private readonly Lock _lock = new();
 
 	private Dictionary<string, int>? _shares; // read once, under _lock
@@ -141,6 +143,9 @@ public sealed class FriendPresence : IAsyncDisposable
 
 	/// <summary>Tests: the wait between two steps, in place of the engine's own pace (30 seconds to 15 minutes).</summary>
 	internal TimeSpan? Every { get; init; }
+
+	/// <summary>Tests and the off-screen friends: <see cref="AwayAfter"/>, sooner.</summary>
+	internal TimeSpan AwayIn { get; init; } = AwayAfter;
 
 	internal TimeSpan GoodbyeWithin { get; init; } = TimeSpan.FromSeconds(2);
 
@@ -404,13 +409,13 @@ public sealed class FriendPresence : IAsyncDisposable
 		lock (_lock)
 		{
 			var front = _inFront || (_item is not null && !_paused);
-			if (!front && now - _behindSince >= AwayAfter)
+			if (!front && now - _behindSince >= AwayIn)
 			{
 				return (new Presence(PresenceState.Away), false, null);
 			}
 
 			var presence = _item is not null && _title is { } title ? new Presence(_paused ? PresenceState.Paused : PresenceState.Playing, title) : new Presence(PresenceState.Online);
-			return (presence, front, front ? null : _behindSince + AwayAfter);
+			return (presence, front, front ? null : _behindSince + AwayIn);
 		}
 	}
 
@@ -628,7 +633,7 @@ public sealed class FriendPresence : IAsyncDisposable
 		using var either = CancellationTokenSource.CreateLinkedTokenSource(ct, timer.Token);
 		try
 		{
-			await _wake.WaitAsync(either.Token).ConfigureAwait(false);
+			await _wake.Reader.ReadAsync(either.Token).ConfigureAwait(false);
 			return true;
 		}
 		catch (OperationCanceledException) when (!ct.IsCancellationRequested)
@@ -637,19 +642,9 @@ public sealed class FriendPresence : IAsyncDisposable
 		}
 	}
 
-	private void Wake()
-	{
-		try
-		{
-			_wake.Release();
-		}
-		catch (SemaphoreFullException)
-		{
-			// already woken
-		}
-	}
+	private void Wake() => _wake.Writer.TryWrite(true);
 
-	private void Drain() => _wake.Wait(0);
+	private void Drain() => _wake.Reader.TryRead(out _);
 
 	/// <summary>Stops the loop; with <paramref name="goodbye"/>, friends are told this PC is gone instead of finding out when its time runs out. Under <see cref="_turn"/>.</summary>
 	private async Task StopLoopAsync(bool goodbye)
