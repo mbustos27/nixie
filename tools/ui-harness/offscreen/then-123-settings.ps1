@@ -1,0 +1,170 @@
+# Nixie 1.23 (the settings pass): Settings as a person meets it, off-screen, one theme per run (NIXIE_LAYOUT).
+#   groups   the group titles are there, top to bottom: Appearance, Home, Collections, ..., Memory, Updates, Advanced, About.
+#   find     "spotlight" and "franchises" (rows an expander makes from a list) find Made by Nixie collections, not "No settings match";
+#            "letter keys" finds Letter keys on Home; "skipping" leaves the six skip settings and hides Glass; Esc shows everything again.
+#   reach    Tab from Find a setting goes through every control with a name; Home's four switches come after Glass's group and before
+#            Collections; nothing is skipped (a stop with no name fails).
+#   fit      at 1280x800 and at 900x600, Tab goes down the whole page: every control it lands on is in view and whole (nothing cut at
+#            a side or left under the window's edge), with a picture at fourteen of them.
+#   open     every list on the page opened, at 900x600: Tab reaches what is inside, each stop named, in view and whole.
+#   SP_PARTS=groups,find,reach,fit,open picks parts. run-offscreen.ps1 ... -Script wait:1 -NoA11y -Then tools\ui-harness\offscreen\then-123-settings.ps1
+# Dot-sourced by drive.ps1: every name here starts with sp / Sp-. ASCII only.
+. (Join-Path $PSScriptRoot '..\..\gate\checks\g2-common.ps1')
+if (-not (Get-Command CK-Key -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot 'chord-keys.ps1') }
+if (-not (Get-Command SrRows -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot 'search-common.ps1') }
+$spTheme = G2-Theme
+$spOnly = if ($env:SP_PARTS) { @($env:SP_PARTS -split ',') } else { @('groups', 'find', 'reach', 'fit', 'open') }
+
+$spId = if ($env:GATE_ID) { $env:GATE_ID } else { 'settings123' }
+function Sp-Check([string]$Part, [string]$What, [bool]$Ok, [string]$Detail = '') { Check ('{0} [{1}, {2}]: {3}' -f $spId, $Part, $spTheme, $What) $Ok $Detail }
+function Sp-Find { Find-Ui -Name 'Find a setting' -Type 'Edit' }
+function Sp-There([string]$Name, [string]$Type = '') { [bool](Find-Ui -Name $Name -Type $Type -OffscreenToo) }
+function Sp-Type([string]$Text) {
+    $box = Sp-Find
+    [void][OffscreenUi]::SetFocus($box); Start-Sleep -Milliseconds 400
+    $kw = [OffscreenUi]::KeyWindow($script:hwnd, $script:ui.Id)
+    foreach ($ch in $Text.ToCharArray()) { [void][SgSearch.W]::PostMessage($kw, 0x0102, [IntPtr][int]$ch, [IntPtr]1); Start-Sleep -Milliseconds 80 }
+    Start-Sleep -Milliseconds 1000
+}
+function Sp-Clear {
+    [void][OffscreenUi]::SetFocus((Sp-Find)); Start-Sleep -Milliseconds 300
+    Key 0x1B; Start-Sleep -Milliseconds 900
+}
+function Sp-Top($Element) { try { [double]$Element.Current.BoundingRectangle.Y } catch { [double]::NaN } }
+
+CK-Key 'Ctrl+,'
+$spBox = Wait-Until { Sp-Find } -Seconds 20 -PollMs 200
+Sp-Check 'open' 'Settings opens with Find a setting' ([bool]$spBox) ''
+if (-not $spBox) { return }
+Start-Sleep -Milliseconds 2500   # the playback preferences load
+
+# SyncPlay: Jellyfin's groups. On a Silo sign-in (NIXIE_FAKE_PROFILE=silo-native) its button is off and the card says what works instead
+$spSync = Find-Ui -Name 'Choose a group for SyncPlay' -Type 'Button' -OffscreenToo
+$spSyncOn = $false; try { $spSyncOn = [bool]$spSync.Cached.IsEnabled } catch { try { $spSyncOn = [bool]$spSync.Current.IsEnabled } catch { } }
+$spSiloWords = [bool](Find-Ui -Name 'Not available on Silo' -Type 'Text' -Contains -OffscreenToo)
+if ($env:NIXIE_FAKE_PROFILE -eq 'silo-native') {
+    Sp-Check 'silo' "SyncPlay's button is off on a Silo sign-in, and the card says so" ([bool]$spSync -and -not $spSyncOn -and $spSiloWords) "button there: $([bool]$spSync), enabled: $spSyncOn, says Not available on Silo: $spSiloWords"
+    Sp-Check 'silo' 'the Silo profile card and each source line show' ((Sp-There 'Save to Silo profile' 'Button') -and [bool](Find-Ui -Name 'Silo profile' -Type 'Text' -OffscreenToo)) ''
+} else {
+    Sp-Check 'silo' "SyncPlay's button works on a Jellyfin sign-in" ([bool]$spSync -and $spSyncOn -and -not $spSiloWords) "button there: $([bool]$spSync), enabled: $spSyncOn, says Not available on Silo: $spSiloWords"
+}
+
+if ($spOnly -contains 'groups') {
+    $spWant = @('Appearance', 'Home', 'Collections', 'Look up lists online', 'Playback', 'Audio and subtitles', 'Servers and accounts', 'Other devices', 'Integrations', 'Memory', 'Updates', 'Advanced', 'About')
+    # (their order is the Tab order's below and FluentFin.Core.Tests' SettingsPass123Tests: a part scrolled out reports no place)
+    $spLost = @($spWant | Where-Object { -not (Find-Ui -Name $_ -Type 'Text' -OffscreenToo) })
+    Sp-Check 'groups' 'every group has its title' ($spLost.Count -eq 0) "missing: $($spLost -join ', ')"
+}
+
+if ($spOnly -contains 'find') {
+    foreach ($spPair in @(@('spotlight', 'Made by Nixie collections'), @('franchises', 'Made by Nixie collections'), @('letter keys', 'Letter keys on Home'))) {
+        Sp-Type $spPair[0]
+        $spNone = Find-Ui -Name 'No settings match' -Type 'Text' -Contains
+        $spFound = Sp-There $spPair[1]
+        $spGlass = Sp-There 'Glass' 'ComboBox'
+        Shot ("settings123-find-{0}-{1}" -f ($spPair[0] -replace ' ', '-'), $spTheme)
+        Sp-Check 'find' ('"{0}" finds {1} and hides the rest' -f $spPair[0], $spPair[1]) ($spFound -and -not $spNone -and -not $spGlass) "found $spFound; No settings match: $([bool]$spNone); Glass still there: $spGlass"
+        if ($spPair[0] -eq 'spotlight') {
+            # the switch itself is on screen: the list it is in opened; and shut again once the box is empty
+            $spRow = Find-Ui -Name 'Spotlight' -Type 'Button'
+            Sp-Clear
+            Start-Sleep -Milliseconds 600
+            Sp-Check 'find' '"spotlight" opens the list, so the Spotlight switch is on screen, and Esc shuts it again' ([bool]$spRow -and -not (Find-Ui -Name 'Spotlight' -Type 'Button')) "switch while typed: $([bool]$spRow); after Esc: $([bool](Find-Ui -Name 'Spotlight' -Type 'Button'))"
+            continue
+        }
+        Sp-Clear
+    }
+    Sp-Type 'skipping'
+    $spSkips = @('Show Skip intro and Skip credits', 'Look up intros online', 'Ads and previews the server marks', 'Learn skips from my seeks', 'When a show has a skip rule')
+    $spMissing = @($spSkips | Where-Object { -not (Sp-There $_) })
+    Shot "settings123-find-skipping-$spTheme"
+    Sp-Check 'find' '"skipping" leaves the skip settings and hides the rest' ($spMissing.Count -eq 0 -and -not (Sp-There 'Glass' 'ComboBox') -and -not (Sp-There 'Quality at home' 'ComboBox')) "missing: $($spMissing -join ', ')"
+    Sp-Clear
+    Sp-Check 'find' 'Esc shows every setting again' ((Sp-There 'Glass' 'ComboBox') -and (Sp-There 'Keyboard shortcuts')) ''
+}
+
+# Tab from Find a setting to the page's end: each stop as the keyboard meets it (name, type, place), a picture at the stops named
+function Sp-Walk([string]$Label, [string[]]$Pictures) {
+    # from wherever the page is scrolled to: the box is found out of view too, and the keyboard going to it brings it back
+    [void][OffscreenUi]::SetFocus((Find-Ui -Name 'Find a setting' -Type 'Edit' -OffscreenToo)); Start-Sleep -Milliseconds 900
+    $stops = New-Object System.Collections.ArrayList
+    $last = ''; $same = 0; $n = 0
+    for ($i = 0; $i -lt 220; $i++) {
+        Key 0x09; Start-Sleep -Milliseconds 160
+        $now = [OffscreenUi]::Focused($script:hwnd, $script:ui.Id)
+        if (-not $now) { break }
+        # the page scrolls a stop into view and a card settles its width: a place read meanwhile is read again once it is still
+        $w = New-Object OffscreenUi+RECT; [void][OffscreenUi]::GetWindowRect($script:hwnd, [ref]$w)
+        $r = ($now | ConvertFrom-Json).rect
+        if (-not $r -or $r[0] -lt $w.L -or ($r[0] + $r[2]) -gt $w.R -or $r[1] -lt $w.T -or ($r[1] + $r[3]) -gt $w.B) {
+            Start-Sleep -Milliseconds 700
+            $again = [OffscreenUi]::Focused($script:hwnd, $script:ui.Id)
+            if ($again) { $now = $again }
+        }
+        if ($now -eq $last) { $same++; if ($same -ge 2) { break } else { continue } }
+        $same = 0; $last = $now
+        $j = $now | ConvertFrom-Json
+        if ($j.name -in @('Back', 'Find a setting') -and $stops.Count -gt 3) { break }   # past the page's last control
+        [void]$stops.Add($j)
+        if ($Pictures -contains "$($j.name)") { $n++; Start-Sleep -Milliseconds 500; Shot ('settings123-{0}-{1}-{2:00}' -f $spTheme, $Label, $n) }
+    }
+    , $stops
+}
+# the stops not whole inside the window (a control the keyboard is on must be in view, and never cut at a side)
+# -OpenLists: an open list's header stop is as tall as the list under it, so its foot may be under the window's edge; its top may not
+function Sp-Cut($Stops, [switch]$OpenLists) {
+    $w = New-Object OffscreenUi+RECT; [void][OffscreenUi]::GetWindowRect($script:hwnd, [ref]$w)
+    @($Stops | Where-Object { -not $_.rect -or $_.rect[0] -lt $w.L -or ($_.rect[0] + $_.rect[2]) -gt $w.R -or $_.rect[1] -lt $w.T -or $_.rect[1] -ge $w.B -or (-not ($OpenLists -and $_.rect[3] -gt 110) -and ($_.rect[1] + $_.rect[3]) -gt $w.B) } |
+        ForEach-Object { '{0} at {1}' -f $_.name, $(if ($_.rect) { $_.rect -join ',' } else { 'no place' }) })
+}
+$spPictures = @('Glass', "Include shows I'm rewatching", 'Tidy collection names', 'Awards and genres from Wikidata', 'Trending from Trakt', 'Quality at home', 'Mini player size', 'Show Skip intro and Skip credits', 'Skip rules',
+    'Hide the mouse pointer with the controls', 'Next episode countdown', 'Enter a code for Quick Connect', 'Memory limit', 'mpv backend', 'Contribute')
+
+if ($spOnly -contains 'reach') {
+    $spStops = Sp-Walk '1280x800' $spPictures
+    $spNames = @($spStops | ForEach-Object { "$($_.name)" })
+    $spUnnamed = @($spStops | Where-Object { -not $_.name })
+    [IO.File]::WriteAllText((Join-Path $Out "settings123-tab-$spTheme.txt"), (($spStops | ForEach-Object { "$($_.type)`t$($_.name)" }) -join "`r`n"), [Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText((Join-Path $Out "settings123-tab-$spTheme-1280x800.txt"), (($spStops | ForEach-Object { "$($_.type)`t$($_.name)`t$($_.rect -join ',')" }) -join "`r`n"), [Text.UTF8Encoding]::new($false))
+    Sp-Check 'reach' 'Tab reaches the page end to end, every stop with a name' ($spStops.Count -ge 60 -and $spUnnamed.Count -eq 0) "$($spStops.Count) stops, $($spUnnamed.Count) unnamed: $(($spUnnamed | ForEach-Object { $_.type }) -join ', ')"
+    $spAt = { param($n) [array]::IndexOf($spNames, $n) }
+    $spGlassAt = & $spAt 'Glass'; $spRe = & $spAt "Include shows I'm rewatching"; $spNew = & $spAt 'A New in row for each library'; $spLetters = & $spAt 'Letter keys on Home'
+    $spTidy = & $spAt 'Tidy collection names'
+    Sp-Check 'reach' "Home's switches come after Appearance and before Collections, Letter keys with them" ($spGlassAt -ge 0 -and $spGlassAt -lt $spRe -and $spRe -lt $spNew -and $spNew + 1 -eq $spLetters -and $spLetters -lt $spTidy) "Glass $spGlassAt, rewatching $spRe, New in $spNew, Letter keys $spLetters, Tidy names $spTidy"
+    $spQ = & $spAt 'Quality at home'; $spSkip = & $spAt 'Show Skip intro and Skip credits'; $spDbl = & $spAt 'Double-click the video for full screen'; $spVol = [array]::FindIndex([string[]]$spNames, [Predicate[string]] { param($n) $n -like 'Volume step*' })
+    $spAud = & $spAt 'Preferred audio language'; $spMem = & $spAt 'Memory limit'; $spAdv = & $spAt 'mpv backend'; $spKeys = & $spAt 'Keyboard shortcuts'
+    Sp-Check 'reach' 'Playback goes quality, the volume step, skipping, in the player, then Audio and subtitles' ($spQ -ge 0 -and $spQ -lt $spVol -and $spVol -lt $spSkip -and $spSkip -lt $spDbl -and $spDbl -lt $spAud) "quality $spQ, volume $spVol, skip $spSkip, double-click $spDbl, audio $spAud"
+    Sp-Check 'reach' 'Advanced comes after Memory and Updates, just before About' ($spMem -ge 0 -and $spMem -lt $spAdv -and $spAdv -lt $spKeys) "memory $spMem, mpv backend $spAdv, keyboard shortcuts $spKeys"
+    $spCut = Sp-Cut $spStops
+    Sp-Check 'fit' 'at 1280x800 every control the keyboard reaches is in view, whole' ($spCut.Count -eq 0) ($spCut -join '; ')
+}
+
+if ($spOnly -contains 'fit') {
+    [void](G2-Size '900x600')
+    $spNarrow = Sp-Walk '900x600' $spPictures
+    $spCut = Sp-Cut $spNarrow
+    [IO.File]::WriteAllText((Join-Path $Out "settings123-tab-$spTheme-900x600.txt"), (($spNarrow | ForEach-Object { "$($_.type)`t$($_.name)`t$($_.rect -join ',')" }) -join "`r`n"), [Text.UTF8Encoding]::new($false))
+    Sp-Check 'fit' 'at 900x600 the keyboard still reaches the same controls' ($spNarrow.Count -ge 60) "$($spNarrow.Count) stops"
+    Sp-Check 'fit' 'at 900x600 every control the keyboard reaches is in view, whole' ($spCut.Count -eq 0) ($spCut -join '; ')
+    [void](G2-Size '1280x800')
+}
+
+# every list opened (each expander on the page), at 900x600: what is inside is reached by Tab and whole too
+if ($spOnly -contains 'open') {
+    [void](G2-Size '900x600')
+    $spCond = New-Object System.Windows.Automation.AndCondition(
+        (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::IsExpandCollapsePatternAvailableProperty, $true)),
+        (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)))
+    $spOpened = 0
+    foreach ($spE in @([OffscreenUi]::Where($script:hwnd, $script:ui.Id, $spCond))) {
+        try { ($spE.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)).Expand(); $spOpened++; Start-Sleep -Milliseconds 250 } catch { }
+    }
+    Start-Sleep -Milliseconds 1500
+    $spAll = Sp-Walk 'open-900x600' @('Awards and genres from Wikidata', 'Wikidata query endpoint', 'TMDb API Read Access Token', 'MDBList key', 'Hide them after', 'mpv backend command', 'Spotlight', 'STUN servers, one per line')
+    [IO.File]::WriteAllText((Join-Path $Out "settings123-tab-$spTheme-open-900x600.txt"), (($spAll | ForEach-Object { "$($_.type)`t$($_.name)`t$($_.rect -join ',')" }) -join "`r`n"), [Text.UTF8Encoding]::new($false))
+    $spCut = Sp-Cut $spAll -OpenLists
+    $spUnnamed = @($spAll | Where-Object { -not $_.name })
+    Sp-Check 'open' 'with every list open, Tab reaches what is inside, each stop with a name' ($spOpened -ge 10 -and $spAll.Count -ge 100 -and $spUnnamed.Count -eq 0) "$spOpened lists opened, $($spAll.Count) stops, $($spUnnamed.Count) unnamed"
+    Sp-Check 'open' 'at 900x600 with every list open, every control the keyboard reaches is in view, whole' ($spCut.Count -eq 0) ($spCut -join '; ')
+    [void](G2-Size '1280x800')
+}
