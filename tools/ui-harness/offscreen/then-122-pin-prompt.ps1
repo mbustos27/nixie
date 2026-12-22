@@ -203,6 +203,12 @@ if ($ppOpened) {
     Key 0x0D
     Start-Sleep -Seconds 3
     Pp-Check '3: another wrong PIN and Enter: checked too, and the prompt is still open (Enter went to the box, not to Not now)' ((Pp-IsOpen) -and @(Pp-PinChecks $ppM3).Count -eq 2) "open: $(Pp-IsOpen); PIN checks: $(@(Pp-PinChecks $ppM3).Count); focus: $(Pp-FocusText)"
+    $ppWrong2 = Find-Ui -Name "That PIN isn't right." -Contains
+    $ppF = Pp-Focus
+    Pp-Check '3: after the second wrong PIN the words are shown again and the keyboard is in the box' `
+        ([bool]$ppWrong2 -and -not $ppWrong2.Current.IsOffscreen -and $ppF -and $ppF.type -eq 'Edit' -and $ppF.name -eq 'PIN') "said: '$(if ($ppWrong2) { $ppWrong2.Current.Name })'; focus: $(Pp-FocusText)"
+    Pp-Words $ppWrong2 '3, the second wrong PIN'
+    Pp-Shot '3-wrong-pin-twice'
     $ppNo = Pp-Button 'Not now'
     if ($ppNo) { [void](Invoke-Element $ppNo) }
     $ppClosed = Pp-WaitClosed
