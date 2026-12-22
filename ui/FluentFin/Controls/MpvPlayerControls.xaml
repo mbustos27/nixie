@@ -1189,18 +1189,33 @@
                         "B, C", which change the tracks without it); the keys are in its help text. The panel opens up from the
                         button's right edge, so at 1100 px it stays in the window (centred, it ran off the right).
                     -->
-                    <Button
+                    <controls:SubtitleStateButton
                         x:Name="TracksButton"
                         AllowFocusOnInteraction="False"
                         AutomationProperties.HelpText="B changes the audio track, C turns subtitles on or off, V changes them"
                         AutomationProperties.Name="Audio and subtitles"
                         Click="OnTracksClick"
                         IsEnabled="{x:Bind Controls.HasTrackChoice, Mode=OneWay}"
+                        IsOn="{x:Bind Controls.SubtitlesOn, Mode=OneWay}"
                         Style="{StaticResource PlayerButton}"
-                        ToolTipService.ToolTip="{x:Bind TracksToolTip(Controls.HasTrackChoice), Mode=OneWay}"
+                        ToggleRequested="OnSubtitlesToggleRequested"
+                        ToolTipService.ToolTip="{x:Bind TracksToolTip(Controls.HasTrackChoice, Controls.SubtitlesState), Mode=OneWay}"
                         Visibility="{x:Bind Unfolded(FoldMask, 16), Mode=OneWay}">
-                        <FontIcon FontSize="18" Glyph="&#xE8BD;" />
-                        <Button.Flyout>
+                        <!--
+                            Nixie 1.22: on or off at a glance, as Plex and Infuse do: the same bubble as an outline while subtitles are off and
+                            filled while a track shows (drawn here: the icon font has no filled one). The colors are the button's own.
+                        -->
+                        <Grid>
+                            <FontIcon FontSize="18" Glyph="&#xE8BD;" Visibility="{x:Bind CollapsedIf(Controls.SubtitlesOn), Mode=OneWay}" />
+                            <Viewbox
+                                x:Name="TracksIconOn"
+                                Width="18"
+                                Height="18"
+                                Visibility="{x:Bind VisibleIf(Controls.SubtitlesOn), Mode=OneWay}">
+                                <PathIcon Data="F0 M1.69,14.8 A9.6,9.6 0 1 1 7.52,19.27 L0.5,19.5 Z M6.5,7.35 h7.2 a0.65,0.65 0 0 1 0,1.3 h-7.2 a0.65,0.65 0 0 1 0,-1.3 Z M6.5,11.15 h4.7 a0.65,0.65 0 0 1 0,1.3 h-4.7 a0.65,0.65 0 0 1 0,-1.3 Z" />
+                            </Viewbox>
+                        </Grid>
+                        <controls:SubtitleStateButton.Flyout>
                             <Flyout
                                 x:Name="TracksMenu"
                                 Closed="OnMenuClosed"
@@ -1415,8 +1430,8 @@
                                     </StackPanel>
                                 </Grid>
                             </Flyout>
-                        </Button.Flyout>
-                    </Button>
+                        </controls:SubtitleStateButton.Flyout>
+                    </controls:SubtitleStateButton>
                     <!--
                         Nixie 1.12.3 (the window hunt's W-M2): More (...), there while anything is folded: the folded buttons as its items, in
                         the bar's order; an item that opened a menu or a sheet opens it here (Chapters, Speed, Quality, Audio and subtitles,

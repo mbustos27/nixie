@@ -128,6 +128,11 @@ public sealed partial class MpvPlayerControls : UserControl
 	{
 		MiniPropertyChanged(e.PropertyName); // Nixie 1.18
 
+		if (e.PropertyName is nameof(MpvControlsViewModel.SubtitleChoices) or nameof(MpvControlsViewModel.AudioChoices))
+		{
+			FollowTracksWhileOpen(); // Nixie 1.22
+		}
+
 		if (e.PropertyName is nameof(MpvControlsViewModel.StillSecondsLeft) or nameof(MpvControlsViewModel.IsStillPromptVisible))
 		{
 			UpdateStillShield(); // Nixie 1.15 (still): while it asks, a press answers and goes no further
@@ -1937,6 +1942,41 @@ public sealed partial class MpvPlayerControls : UserControl
 		}
 	}
 
+	/// <summary>
+	/// Nixie 1.22: a key changed the track while the panel is open (C, V and B reach the player from an open menu): the check
+	/// marks follow, so the panel never shows one track while the line on screen names another. Only the marks move: the same
+	/// tracks in the same order, nothing chosen by it, and the keyboard stays where it is.
+	/// </summary>
+	private void FollowTracksWhileOpen()
+	{
+		if (_fillingSubtitles || !TracksMenu.IsOpen || Controls is not { } controls
+			|| controls.AudioChoices.Count != _audioChoices.Count || controls.SubtitleChoices.Count != _subtitleChoices.Count)
+		{
+			return;
+		}
+
+		_fillingSubtitles = true;
+		try
+		{
+			_audioChoices = controls.AudioChoices;
+			_subtitleChoices = controls.SubtitleChoices;
+			// a pick made in the panel itself is already marked: that list is left alone (its own change is still being handled)
+			if (AudioTracks.SelectedIndex != _audioChoices.ToList().FindIndex(c => c.IsSelected))
+			{
+				Reselect(AudioTracks, _audioChoices);
+			}
+
+			if (SubtitleTracks.SelectedIndex != _subtitleChoices.ToList().FindIndex(c => c.IsSelected))
+			{
+				Reselect(SubtitleTracks, _subtitleChoices);
+			}
+		}
+		finally
+		{
+			_fillingSubtitles = false;
+		}
+	}
+
 	private static void Reselect(RadioButtons list, IReadOnlyList<MpvTrackChoice> choices)
 	{
 		var at = choices.ToList().FindIndex(c => c.IsSelected);
@@ -2122,7 +2162,12 @@ public sealed partial class MpvPlayerControls : UserControl
 		muted ? "Volume, muted" : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Volume, {volume} %");
 
 	/// <summary>The tracks button's tooltip (button review P12): why it does nothing when it is disabled.</summary>
-	public string TracksToolTip(bool hasChoice) => hasChoice ? "Audio and subtitles" : "No other audio or subtitles";
+	/// <remarks>Nixie 1.22: with subtitles to show, a second line says whether they are on, and which ("Subtitles: English", "Subtitles: off").</remarks>
+	public string TracksToolTip(bool hasChoice, string subtitles) =>
+		!hasChoice ? "No other audio or subtitles" : string.IsNullOrEmpty(subtitles) ? "Audio and subtitles" : $"Audio and subtitles\n{subtitles}";
+
+	/// <summary>Nixie 1.22: a screen reader's Toggle on the Audio and subtitles button: subtitles on or off, named as C names them.</summary>
+	private void OnSubtitlesToggleRequested(object? sender, EventArgs e) => _ = Controls?.ToggleSubtitles();
 
 	/// <summary>The speed button's name: "Playback speed", and the speed when it is not normal.</summary>
 	public string SpeedName(double speed) => PlaybackSpeeds.IsNormal(speed) ? "Playback speed" : $"Playback speed, {PlaybackSpeeds.Text(speed)}";
