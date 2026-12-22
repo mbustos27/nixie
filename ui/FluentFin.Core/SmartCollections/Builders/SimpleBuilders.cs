@@ -449,6 +449,9 @@ public sealed class SeasonalBuilder : ISmartCollectionBuilder
 	public const int Fewest = 3;
 	public const int Most = 40;
 
+	/// <summary>1.21.1: the Christmas row's id: the lineup takes it from <see cref="Fewest"/> unwatched titles.</summary>
+	public const string ChristmasId = "seasonal:christmas";
+
 	/// <summary>
 	/// 1.8.1 (the owner's choice, 25 November 2026: "Fixed 20 November"): the day the Christmas row opens, each year, on the PC's
 	/// own date; it shows until 31 December. The one place this date is set.
@@ -568,7 +571,7 @@ public sealed class SeasonalBuilder : ISmartCollectionBuilder
 					{
 						var titles = all.Take(context.Whole ? int.MaxValue : Most).ToList(); // fix round (BH-173-M2)
 						shown += titles.Count;
-						made.Add(Make.Of(context, "seasonal:christmas", Kind, "Christmas",
+						made.Add(Make.Of(context, ChristmasId, Kind, "Christmas",
 							Reason("Christmas films and shows", titles, silo) with { Until = new DateOnly(context.Now.Year, 12, 31) }, hasOwnOrder: false, titles,
 							why: Why("Christmas films and shows", ", for the holidays", titles, silo)));
 					}
