@@ -1,0 +1,420 @@
+using System.Net.NetworkInformation;
+using FluentFin.Core.Contracts.Services;
+using FluentFin.Core.Settings;
+using Microsoft.Extensions.Logging;
+
+namespace FluentFin.Core.Social.Inbox;
+
+/// <summary>
+/// Nixie 1.21 (friend inbox): the inbox as the app has it. Off until the user turns it on: then nothing is made, read or contacted. On, it opens the key
+/// and the people (<see cref="FriendRequests"/>), keeps <see cref="InboxLive"/> running, puts what arrives in <see cref="SocialStore"/> (Home's
+/// "Suggested by friends" row and the Friends page read it), and says so. Sleep and offline hold it (<see cref="Hold"/>); what waits to be sent stays
+/// waiting then, and goes with the switch. One window of a data folder runs it: two would each write their own list of friends.
+/// Events come on any thread, and none of the calls throws.
+/// </summary>
+public sealed class FriendInbox : IAsyncDisposable
+{
+	public const string Sleep = "sleep";
+	public const string Offline = "offline";
+
+	/// <summary>The opt-in line, by the switch and in the question that turns it on. PRIVACY.md has the long form.</summary>
+	public const string PrivacyLine = "Lets friends send you suggestions and watch invites while you are offline, through a small server run for Nixie. That server sees that one key wrote to another and when, when your Nixie is connected, and your IP address. It can't see names, titles or what was sent. Messages are deleted once read, or after 30 days. Off by default.";
+
+	public const string OtherWindowText = "The friend inbox is running in another Nixie window.";
+	public const string BadRelayText = "The friend inbox's server address in Nixie's settings isn't one Nixie can use.";
+
+	private readonly ILocalSettingsService _settings;
+	private readonly SocialStore _social;
+	private readonly IInboxStore _store;
+	private readonly Func<IDisposable?> _claim;
+	private readonly ILogger? _log;
+	private readonly SemaphoreSlim _turn = new(1, 1);
+	private readonly Lock _lock = new();
+	private readonly HashSet<string> _holds = [];
+	private readonly HashSet<string> _asked = [];
+	private bool _started;
+	private bool _closed;
+	private Running? _running;
+	private InboxArrival? _invite;
+	private InboxArrival? _answer;
+
+	/// <param name="claim">Takes this data folder's one inbox; null while another window has it (<see cref="ClaimFile"/>).</param>
+	public FriendInbox(ILocalSettingsService settings, SocialStore social, IInboxStore store, Func<IDisposable?> claim, ILogger? log = null)
+	{
+		_settings = settings;
+		_social = social;
+		_store = store;
+		_claim = claim;
+		_log = log;
+	}
+
+	private sealed record Running(FriendRequests Book, InboxPoller Poller, InboxLive Live, HttpClient Http, IDisposable Claim);
+
+	/// <summary>Tests: the client and the socket for a relay; the app's follow no redirect.</summary>
+	internal Func<HttpClient> NewHttp { get; init; } = InboxClient.NewHttp;
+
+	internal Func<Uri, InboxIdentity, IInboxSocket>? NewSocket { get; init; }
+
+	internal Func<DateTimeOffset> Now { get; init; } = () => DateTimeOffset.UtcNow;
+
+	/// <summary>The inbox of this app, for the menus; null in a test host.</summary>
+	public static FriendInbox? App { get; set; }
+
+	public bool Enabled => _settings.ReadSetting(SettingKeys.FriendInbox);
+
+	/// <summary>Who is added and who asks; null while the inbox is off or couldn't be opened.</summary>
+	public FriendRequests? Book => _running?.Book;
+
+	public InboxLiveState State => _running?.Live.State ?? InboxLiveState.Stopped;
+
+	/// <summary>Why it is on and yet not running; empty otherwise.</summary>
+	public string Problem { get; private set; } = "";
+
+	/// <summary>The switch, the connection, the people or what waits changed.</summary>
+	public event Action? Changed;
+
+	/// <summary>One line for the window's notice. True: worth saying over a film too (an invite, a request).</summary>
+	public event Action<string, bool>? Said;
+
+	/// <summary>One line for Settings and the Friends page.</summary>
+	public string StatusText => !Enabled ? "Off."
+		: Problem.Length > 0 ? Problem
+		: IsHeld(Offline) ? "This PC is offline. Nixie connects when it is back."
+		: State switch
+		{
+			InboxLiveState.Live => "Connected. What friends send arrives at once.",
+			InboxLiveState.Polling => "Not connected yet. Nixie keeps trying, and checks for messages meanwhile.",
+			_ => "Starting.",
+		};
+
+	/// <summary>The app is up: starts the inbox if it is on.</summary>
+	public Task StartAsync()
+	{
+		_started = true;
+		return ApplyAsync();
+	}
+
+	/// <summary>The switch. Off stops what runs and forgets what still waited to be sent; the key and the friends stay on this PC.</summary>
+	public Task SetEnabledAsync(bool on)
+	{
+		if (Enabled != on)
+		{
+			_settings.SaveSetting(SettingKeys.FriendInbox, on);
+		}
+
+		_started = true;
+		return ApplyAsync();
+	}
+
+	/// <summary>Stops the connection for a while (<see cref="Sleep"/>, <see cref="Offline"/>), or lets it go on.</summary>
+	public Task Hold(string why, bool on)
+	{
+		lock (_lock)
+		{
+			if (!(on ? _holds.Add(why) : _holds.Remove(why)))
+			{
+				return Task.CompletedTask;
+			}
+		}
+
+		return ApplyAsync();
+	}
+
+	/// <summary>Follows Windows' word on the network, from now on.</summary>
+	public void FollowNetwork()
+	{
+		NetworkChange.NetworkAvailabilityChanged += (_, e) => _ = Hold(Offline, !e.IsAvailable);
+		_ = Hold(Offline, !NetworkInterface.GetIsNetworkAvailable());
+	}
+
+	private bool IsHeld(string why)
+	{
+		lock (_lock)
+		{
+			return _holds.Contains(why);
+		}
+	}
+
+	private bool MayConnect()
+	{
+		lock (_lock)
+		{
+			return _holds.Count == 0;
+		}
+	}
+
+	/// <summary>Makes what runs what it should be. One at a time, and each reads the switch afresh, so the last change wins.</summary>
+	private async Task ApplyAsync()
+	{
+		await _turn.WaitAsync().ConfigureAwait(false);
+		try
+		{
+			if (_closed || !Enabled)
+			{
+				await CloseRunningAsync().ConfigureAwait(false);
+				Problem = "";
+			}
+			else if (_started)
+			{
+				if (_running is null)
+				{
+					await Task.Run(Open).ConfigureAwait(false); // the disk and DPAPI, never on the window's thread
+				}
+
+				if (_running is { } running)
+				{
+					if (MayConnect())
+					{
+						running.Live.Start();
+					}
+					else
+					{
+						await running.Live.StopAsync().ConfigureAwait(false);
+					}
+				}
+			}
+		}
+		finally
+		{
+			_turn.Release();
+		}
+
+		Changed?.Invoke();
+	}
+
+	private void Open()
+	{
+		Problem = "";
+		if (!Uri.TryCreate(_settings.ReadSetting(SettingKeys.FriendInboxRelay), UriKind.Absolute, out var relay) || !InboxClient.IsUsable(relay))
+		{
+			Problem = BadRelayText;
+			return;
+		}
+
+		if (_claim() is not { } claim)
+		{
+			Problem = OtherWindowText;
+			return;
+		}
+
+		string name;
+		using (var me = _social.Identity(FriendsViewModel.DefaultName))
+		{
+			name = me.Name;
+		}
+
+		var (book, problem) = FriendRequests.Open(_store, name, AddOldFriend);
+		if (book is null)
+		{
+			claim.Dispose();
+			Problem = problem!;
+			return;
+		}
+
+		book.Rename(name); // changed while the inbox was off
+		var http = NewHttp();
+		var poller = new InboxPoller(new InboxClient(http, relay, book.Me, Now, _log), book.Me, book.Friends, new InboxSchedule(), Now, book.Seen(), book);
+		var live = new InboxLive(poller, NewSocket?.Invoke(relay, book.Me) ?? new InboxSocket(relay, book.Me, Now, _log), Received, _log);
+		var asking = book.Asking().Select(a => a.Person!.Fingerprint).ToList(); // they were said when they asked
+		lock (_lock)
+		{
+			_asked.Clear();
+			_asked.UnionWith(asking);
+		}
+
+		live.StateChanged += _ => Changed?.Invoke();
+		book.Changed += OnBookChanged;
+		_running = new Running(book, poller, live, http, claim);
+	}
+
+	private async Task CloseRunningAsync()
+	{
+		if (_running is not { } running)
+		{
+			return;
+		}
+
+		await running.Live.StopAsync().ConfigureAwait(false);
+		running.Book.Changed -= OnBookChanged;
+		running.Book.Keep(running.Poller);
+		_running = null;
+		_invite = _answer = null;
+		running.Http.Dispose();
+		running.Claim.Dispose();
+	}
+
+	/// <summary>A pack or a watch code from a friend. A throw leaves it on the relay, to come again.</summary>
+	private void Received(InboxArrival arrival)
+	{
+		if (_running is not { } running || !Enabled)
+		{
+			throw new InvalidOperationException("the inbox is off");
+		}
+
+		if (arrival.Pack is { } pack)
+		{
+			var isNew = _social.Deliver(arrival.From.Id, arrival.From.Name, pack, Now());
+			running.Book.Keep(running.Poller);
+			if (isNew && pack.Titles.Count > 0)
+			{
+				Said?.Invoke(pack.Titles.Count == 1 ? $"{arrival.From.Name} suggests {pack.Titles[0].Name}." : $"{arrival.From.Name} suggests {pack.Titles.Count} titles.", false);
+			}
+		}
+		else if (arrival.WatchCode is { } code)
+		{
+			var isInvite = code.StartsWith(WatchInvite.Prefix, StringComparison.Ordinal);
+			if (isInvite)
+			{
+				_invite = arrival;
+			}
+			else
+			{
+				_answer = arrival;
+			}
+
+			running.Book.Keep(running.Poller);
+			Said?.Invoke(isInvite ? $"{arrival.From.Name} invites you to watch together. Open Watch together to join."
+				: $"{arrival.From.Name} answered your invite. Open Watch together to connect.", true);
+		}
+
+		Changed?.Invoke();
+	}
+
+	private void OnBookChanged()
+	{
+		var news = new List<string>();
+		lock (_lock)
+		{
+			foreach (var asking in _running?.Book.Asking() ?? [])
+			{
+				if (_asked.Add(asking.Person!.Fingerprint))
+				{
+					news.Add(asking.Person.Name);
+				}
+			}
+		}
+
+		foreach (var name in news)
+		{
+			Said?.Invoke($"{name} wants to add you as a friend. Open Friends to answer.", true);
+		}
+
+		Changed?.Invoke();
+	}
+
+	private bool AddOldFriend(Friend friend)
+	{
+		using var me = _social.Identity(FriendsViewModel.DefaultName);
+		return _social.AddFriend(friend.ToCode(), me.Me) && !_social.SaveFailed;
+	}
+
+	/// <summary>What to ask or say for a link. Changes nothing, and works while the inbox is off (<see cref="AcceptAsync"/> then turns it on).</summary>
+	public AddQuestion Ask(string? link)
+	{
+		if (Book is { } book)
+		{
+			return book.Ask(link);
+		}
+
+		return FriendLink.TryParse(link) is { } person
+			? new AddQuestion(AddKind.Ask, $"Add {person.Name}?", person.Inbox is null ? "Their link is from an older Nixie, so suggestions won't arrive on their own." : "Only add them if this link came from them.", person)
+			: new AddQuestion(AddKind.NotALink, "That isn't a Nixie friend link. Ask your friend to copy it again.");
+	}
+
+	/// <summary>Whether a yes to <paramref name="question"/> has to turn the inbox on first: the question then shows <see cref="PrivacyLine"/>.</summary>
+	public bool NeedsTurningOn(AddQuestion question) => question.Person?.Inbox is not null && !Enabled;
+
+	/// <summary>Yes to a question, after turning the inbox on where it needs it. What to say: that they were added, or why not.</summary>
+	public async Task<(bool Added, string Text)> AcceptAsync(AddQuestion question)
+	{
+		if (question.Person is not { } person)
+		{
+			return (false, question.Text);
+		}
+
+		if (person.Inbox is null)
+		{
+			return AddOldFriend(person.Friend!) ? (true, $"Added {person.Name}.") : (false, "Nixie couldn't add them. It may be your own link, or your list is full.");
+		}
+
+		if (!Enabled || Book is null)
+		{
+			await SetEnabledAsync(true).ConfigureAwait(false);
+		}
+
+		if (Book is not { } book)
+		{
+			return (false, Problem.Length > 0 ? Problem : FriendRequests.NotSavedText);
+		}
+
+		var now = book.Ask(FriendLink.ToNixieLink(person.Inbox)); // while it was off, nobody knew this was their own link, or a friend's
+		if (now.Kind != AddKind.Ask)
+		{
+			return (now.Kind == AddKind.Already, now.Text);
+		}
+
+		if (!book.Accept(now))
+		{
+			return (false, book.Friends().Count >= FriendRequests.MaxFriends ? $"You can't add more than {FriendRequests.MaxFriends} friends." : FriendRequests.NotSavedText);
+		}
+
+		return (true, book.CanSuggestTo().Any(f => f.Id == person.Inbox.Id) ? $"You and {person.Name} are friends now." : $"Added {person.Name}. Once they add you too, you can send each other suggestions.");
+	}
+
+	/// <summary>The friends a suggestion or an invite can go to now, by name.</summary>
+	public IReadOnlyList<InboxAddress> Recipients() => [.. (Book?.CanSuggestTo() ?? []).OrderBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase)];
+
+	/// <summary>Sends titles to a friend; what to tell the user.</summary>
+	public string Suggest(InboxAddress to, SuggestionPack pack) => SentText(_running?.Live.Send(to, pack), to);
+
+	/// <summary>Sends a watch invite, or a direct invite's answer; what to tell the user.</summary>
+	public string SendWatch(InboxAddress to, string code) => SentText(_running?.Live.SendWatch(to, code), to);
+
+	private string SentText(bool? queued, InboxAddress to) => queued switch
+	{
+		true => State == InboxLiveState.Live ? $"Sending it to {to.Name}." : $"Nixie sends it to {to.Name} once it is connected. Keep Nixie open until then.",
+		false => "Nixie couldn't send that. Copy it instead.",
+		null => "The friend inbox isn't running, so nothing was sent.",
+	};
+
+	/// <summary>A friend's watch invite that still works, for the Watch together screen. It is only filled in there: joining asks as for any invite.</summary>
+	public InboxArrival? WaitingInvite => _invite is { WatchCode: { } code } invite && WatchInvite.TryParse(code)?.IsExpired(Now()) == false ? invite : null;
+
+	/// <summary>A friend's answer to this PC's direct invite.</summary>
+	public InboxArrival? WaitingAnswer => _answer;
+
+	/// <summary>The screen used, or turned down, what waited.</summary>
+	public void WatchDone(string? code)
+	{
+		if (code is not null && _invite?.WatchCode == code)
+		{
+			_invite = null;
+		}
+
+		if (code is not null && _answer?.WatchCode == code)
+		{
+			_answer = null;
+		}
+	}
+
+	/// <summary>Closing Nixie: the connection goes, and what was read is kept.</summary>
+	public async ValueTask DisposeAsync()
+	{
+		_closed = true;
+		await ApplyAsync().ConfigureAwait(false);
+	}
+
+	/// <summary>One holder of <c>inbox.lock</c> in <paramref name="folder"/> at a time, across this PC's Nixie windows; Windows frees it if one ends in any way.</summary>
+	public static Func<IDisposable?> ClaimFile(string folder) => () =>
+	{
+		try
+		{
+			Directory.CreateDirectory(folder);
+			return new FileStream(Path.Combine(folder, "inbox.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
+		}
+		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+		{
+			return null;
+		}
+	};
+}

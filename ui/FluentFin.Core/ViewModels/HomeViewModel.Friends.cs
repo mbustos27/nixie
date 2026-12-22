@@ -1,4 +1,6 @@
 using System.Collections.ObjectModel;
+using System.Reactive.Disposables.Fluent;
+using System.Reactive.Linq;
 using CommunityToolkit.Mvvm.ComponentModel;
 using FluentFin.Core.Outside;
 using FluentFin.Core.SmartCollections;
@@ -68,6 +70,20 @@ public partial class HomeViewModel
 			ShowSuggestedByFriends(snapshot);
 			_ = ShowExtraListsAsync(snapshot); // 1.20.1: a list turned on or off in Settings since: its row follows
 		}
+	}
+
+	/// <summary>1.21 (friend inbox): a suggestion that arrives while Home shows is in the row at once.</summary>
+	private void ListenToSuggestions()
+	{
+		if (SuggestionStore() is not { } store)
+		{
+			return;
+		}
+
+		System.Reactive.Linq.Observable.FromEvent(h => store.Delivered += h, h => store.Delivered -= h)
+			.ObserveOn(ReactiveUI.RxSchedulers.MainThreadScheduler)
+			.Subscribe(_ => RefreshSuggestedFromIndex())
+			.DisposeWith(_disposable);
 	}
 
 	/// <summary>1.20.1: a watched or favorite change reaches these two rows' cards, as every other row's.</summary>

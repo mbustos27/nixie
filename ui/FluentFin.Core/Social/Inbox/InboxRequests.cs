@@ -40,6 +40,9 @@ public static class FriendLink
 {
 	public const string Scheme = "nixie";
 
+	/// <summary>Where the invite page is (site/).</summary>
+	public const string Site = "https://nixie-app.pages.dev";
+
 	/// <summary>The address to share: <c>nixie://friend?code=...</c>.</summary>
 	public static string ToNixieLink(InboxAddress me) => $"{Scheme}://friend?code={Uri.EscapeDataString(me.ToCode())}";
 

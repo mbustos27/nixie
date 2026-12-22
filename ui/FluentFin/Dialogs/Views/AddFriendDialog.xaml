@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentDialog
+    x:Class="FluentFin.Dialogs.Views.AddFriendDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:c="using:FluentFin.Converters"
+    Title="{x:Bind ViewModel.Title, Mode=OneWay}"
+    CloseButtonText="Don't add"
+    DefaultButton="Close"
+    PrimaryButtonText="{x:Bind ViewModel.AddText, Mode=OneWay}"
+    Style="{StaticResource DefaultContentDialogStyleWithTitleBackground}">
+
+    <!--
+        Nixie 1.21 (friend inbox): "Add Sam?" A web page can open this, so the key that says who it really is stands beside the name anyone can type,
+        and Enter is the no. With the inbox off, the yes turns it on: what its relay sees is said here first.
+    -->
+    <StackPanel MinWidth="420" Spacing="14">
+        <TextBlock
+            x:Name="DetailText"
+            Text="{x:Bind ViewModel.Detail, Mode=OneWay}"
+            TextWrapping="WrapWholeWords"
+            Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.HasDetail), Mode=OneWay}" />
+
+        <StackPanel
+            x:Name="KeyPanel"
+            Spacing="4"
+            Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.HasFingerprint), Mode=OneWay}">
+            <TextBlock Style="{ThemeResource BodyStrongTextBlockStyle}" Text="Their key" />
+            <TextBlock
+                x:Name="FingerprintText"
+                FontFamily="Consolas"
+                FontSize="20"
+                IsTextSelectionEnabled="True"
+                Text="{x:Bind ViewModel.Fingerprint, Mode=OneWay}"
+                TextWrapping="Wrap" />
+            <TextBlock
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Text="{x:Bind ViewModel.FingerprintHelp, Mode=OneWay}"
+                TextWrapping="WrapWholeWords" />
+        </StackPanel>
+
+        <StackPanel
+            x:Name="TurnOnPanel"
+            Spacing="4"
+            Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.TurnsOn), Mode=OneWay}">
+            <TextBlock Style="{ThemeResource BodyStrongTextBlockStyle}" Text="This turns on the friend inbox" />
+            <TextBlock
+                x:Name="PrivacyText"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Text="{x:Bind ViewModel.PrivacyLineText}"
+                TextWrapping="WrapWholeWords" />
+        </StackPanel>
+
+        <TextBlock
+            x:Name="ProblemText"
+            AutomationProperties.LiveSetting="Assertive"
+            Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+            Text="{x:Bind ViewModel.Problem, Mode=OneWay}"
+            TextWrapping="WrapWholeWords"
+            Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.HasProblem), Mode=OneWay}" />
+    </StackPanel>
+</ContentDialog>

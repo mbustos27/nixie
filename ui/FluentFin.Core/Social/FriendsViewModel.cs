@@ -4,15 +4,32 @@ using FluentFin.Core.ViewModels;
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using FluentFin.Core.Social.Inbox;
 
 namespace FluentFin.Core.Social;
 
 /// <summary>A friend in the list.</summary>
-public sealed record FriendRow(string Id, string Name)
+public sealed record FriendRow(string Id, string Name, string Note = "")
 {
+	public bool HasNote => Note.Length > 0;
+
 	public string RemoveName => $"Remove {Name}";
 
 	public override string ToString() => Name;
+}
+
+/// <summary>1.21 (friend inbox): somebody who opened this PC's link and asks to be added.</summary>
+public sealed record AskingRow(AddQuestion Question)
+{
+	public string Text => Question.Text;
+
+	public string Detail => $"{Question.Detail} Their key: {Question.Person?.Fingerprint}";
+
+	public string AddName => $"Answer {Question.Person?.Name}";
+
+	public string DeclineName => $"Don't add {Question.Person?.Name}";
+
+	public override string ToString() => $"{Text} {Detail}";
 }
 
 /// <summary>One suggestion: who sent it, the note, and the titles (by name; the library match is added by the page).</summary>
@@ -47,8 +64,9 @@ public sealed class SuggestionRow(InboxItem item, string fromName)
 /// Nixie 1.19 (social): the Friends page. Everything is kept on this PC; a code or a suggestion goes to a friend the way the user
 /// sends it (a chat, an email). Text for the user is short and plain: what happened, and what to do.
 /// </summary>
-public sealed partial class FriendsViewModel(SocialStore store, INavigationServiceCore? navigation = null, TimeProvider? time = null) : ObservableObject
+public sealed partial class FriendsViewModel(SocialStore store, INavigationServiceCore? navigation = null, TimeProvider? time = null, FriendInbox? inbox = null) : ObservableObject
 {
+	private readonly ScreenThread _screen = new();
 	private readonly TimeProvider _time = time ?? TimeProvider.System;
 	private string? _undoPackId;
 
@@ -68,6 +86,63 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 	[ObservableProperty]
 	public partial string Notice { get; set; } = "";
 
+	// ---- 1.21 (friend inbox): adding by link, and who asks
+
+	public ObservableCollection<AskingRow> Asking { get; } = [];
+
+	public bool HasAsking => Asking.Count > 0;
+
+	/// <summary>The inbox runs: this PC has a link to give.</summary>
+	public bool HasLink => MyLink.Length > 0;
+
+	/// <summary>There is an inbox to turn on (Settings).</summary>
+	public bool InboxIsOff => inbox is { Enabled: false };
+
+	public string InboxStatus => inbox?.StatusText ?? "";
+
+	public bool ShowsInboxStatus => inbox is { Enabled: true };
+
+	public string MyLink => inbox?.Book is { } book ? FriendLink.ToPageLink(FriendLink.Site, book.Me.Me) : "";
+
+	public string MyKey => inbox?.Book is { } book ? $"Your key: {book.Me.Me.Fingerprint}" : "";
+
+	public string Intro => inbox is { Enabled: true }
+		? "Swap titles with friends. What you send through the friend inbox is sealed, so only that friend can read it."
+		: "Swap titles with friends. Codes go through your own chat or email. Nothing is sent to a server.";
+
+	/// <summary>What to say once the link is on the clipboard.</summary>
+	public string LinkCopied => string.Equals(inbox?.Book?.Me.Me.Name, DefaultName, StringComparison.Ordinal)
+		? $"Your link is copied, but it calls you \"{DefaultName}\". Save your name and copy it again, so your friend knows who it is."
+		: "Your link is copied. Send it only to a friend: whoever has it can ask to be added.";
+
+	private void OnInboxChanged() => _screen.Run(Reload);
+
+	/// <summary>Asks "Add Sam?" in a window of its own; a no changes nothing.</summary>
+	[RelayCommand]
+	private async Task Answer(AddQuestion? question)
+	{
+		if (question is not null && AddFriendViewModel.ShowScreen is { } show && await show(question) is { } said)
+		{
+			Notice = said;
+			Reload();
+		}
+	}
+
+	[RelayCommand]
+	private void Decline(AddQuestion? question)
+	{
+		if (question?.Person is { } person && inbox?.Book is { } book)
+		{
+			Notice = book.Decline(question) ? $"{person.Name} isn't added, and isn't told. They can't ask again; opening their link still adds them." : FriendRequests.NotSavedText;
+			Reload();
+		}
+	}
+
+	[RelayCommand]
+	private void OpenSettings() => navigation?.NavigateTo<SettingsViewModel>();
+
+	// ---- end 1.21
+
 	[ObservableProperty]
 	public partial bool HasUndo { get; set; }
 
@@ -77,13 +152,19 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 
 	public string FriendsEmpty => "No friends yet. Paste a friend's code above to add them.";
 
-	public string SuggestionsEmpty => HasFriends ? "Nothing from friends yet. Paste what they send you." : "Add a friend first, then paste what they send you.";
+	public string SuggestionsEmpty => HasLink ? "Nothing from friends yet. What they send shows here." : HasFriends ? "Nothing from friends yet. Paste what they send you." : "Add a friend first, then paste what they send you.";
 
 	public void Load()
 	{
 		var me = store.Identity(DefaultName);
 		MyName = me.Name;
 		MyCode = me.Me.ToCode();
+		if (inbox is not null)
+		{
+			inbox.Changed -= OnInboxChanged;
+			inbox.Changed += OnInboxChanged;
+		}
+
 		Reload();
 		if (store.TakeIdentityNotice() is { } changed)
 		{
@@ -94,21 +175,39 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 	private void Reload()
 	{
 		var friends = store.Friends();
+		var mutual = (inbox?.Book?.CanSuggestTo() ?? []).Select(f => f.Id).ToHashSet();
+		var rows = friends.Select(f => new FriendRow(f.Id, f.Name))
+			.Concat((inbox?.Book?.Friends() ?? []).Select(f => new FriendRow(f.Id, f.Name, mutual.Contains(f.Id) ? "In your friend inbox" : "Hasn't added you yet")))
+			.OrderBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
 		Friends.Clear();
-		foreach (var friend in friends.OrderBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase))
+		foreach (var row in rows)
 		{
-			Friends.Add(new FriendRow(friend.Id, friend.Name));
+			Friends.Add(row);
+		}
+
+		Asking.Clear();
+		foreach (var question in inbox?.Book?.Asking() ?? [])
+		{
+			Asking.Add(new AskingRow(question));
 		}
 
 		Suggestions.Clear();
 		foreach (var item in store.Inbox())
 		{
-			Suggestions.Add(new SuggestionRow(item, friends.FirstOrDefault(f => f.Id == item.FromId)?.Name ?? "a friend"));
+			Suggestions.Add(new SuggestionRow(item, rows.FirstOrDefault(f => f.Id == item.FromId)?.Name ?? item.FromName ?? "a friend"));
 		}
 
 		OnPropertyChanged(nameof(HasFriends));
 		OnPropertyChanged(nameof(HasSuggestions));
 		OnPropertyChanged(nameof(SuggestionsEmpty));
+		OnPropertyChanged(nameof(HasAsking));
+		OnPropertyChanged(nameof(HasLink));
+		OnPropertyChanged(nameof(InboxIsOff));
+		OnPropertyChanged(nameof(InboxStatus));
+		OnPropertyChanged(nameof(ShowsInboxStatus));
+		OnPropertyChanged(nameof(MyLink));
+		OnPropertyChanged(nameof(MyKey));
+		OnPropertyChanged(nameof(Intro));
 	}
 
 	/// <summary>Saves the name in the friend code. The code changes with it, so say so.</summary>
@@ -121,19 +220,27 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 			return;
 		}
 
+		inbox?.Book?.Rename(name);
 		Load();
 		Notice = "Name saved. Send your friends your new code.";
 	}
 
-	/// <summary>One box takes both: a friend code adds the friend, a suggestion is read into the inbox.</summary>
+	/// <summary>One box takes all: a friend code adds the friend, a suggestion is read into the inbox, a friend link asks first (1.21).</summary>
 	[RelayCommand]
-	private void Paste(string? text)
+	private async Task Paste(string? text)
 	{
 		HasUndo = false;
 		var trimmed = (text ?? "").Trim();
 		if (trimmed.Length == 0)
 		{
 			Notice = "Paste a friend's code or a suggestion first.";
+			return;
+		}
+
+		if (inbox is not null && FriendLink.TryParse(trimmed) is { } person && (person.Inbox is not null || !trimmed.StartsWith(Friend.Prefix, StringComparison.Ordinal)))
+		{
+			Notice = "";
+			await Answer(inbox.Ask(trimmed));
 			return;
 		}
 
@@ -188,6 +295,12 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 			return;
 		}
 
+		if (inbox?.Book is { } book && book.Friends().FirstOrDefault(f => f.Id == friendId) is { } theirs && !book.Remove(theirs))
+		{
+			Notice = FriendRequests.NotSavedText;
+			return;
+		}
+
 		store.RemoveFriend(friendId);
 		HasUndo = false;
 		Notice = "Friend removed, with what they sent.";
@@ -226,6 +339,11 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 	/// <summary>Leaving the page: the new ones count as seen, and Undo goes.</summary>
 	public void Leave()
 	{
+		if (inbox is not null)
+		{
+			inbox.Changed -= OnInboxChanged;
+		}
+
 		store.MarkAllSeen();
 		HasUndo = false;
 		_undoPackId = null;

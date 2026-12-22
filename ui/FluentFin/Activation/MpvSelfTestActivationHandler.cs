@@ -22,7 +22,7 @@ public class MpvSelfTestActivationHandler([FromKeyedServices(NavigationRegions.I
 	public static bool IsRequested(IEnumerable<string> commandLine) =>
 		commandLine.Any(x => string.Equals(x, MpvSelfTestRequest.CommandLineSwitch, StringComparison.OrdinalIgnoreCase));
 
-	protected override bool CanHandleInternal(LaunchActivatedEventArgs args) => IsRequested(Environment.GetCommandLineArgs().Skip(1));
+	protected override bool CanHandleInternal(LaunchActivatedEventArgs args) => IsRequested(Core.StartArguments.Current.Arguments);
 
 	protected override Task HandleInternalAsync(LaunchActivatedEventArgs args)
 	{
