@@ -674,6 +674,7 @@ public partial class App : Application
 			var inbox = GetService<Core.Social.Inbox.FriendInbox>();
 			inbox.FollowNetwork();
 			_ = inbox.StartAsync();
+			Services.FriendLinks.Follow(() => { }); // 1.21.1: a link that waited for the player to close, or for a sign-in
 			Services.FriendLinks.Start(Dialogs);
 
 			if (_legacyCopyFailed is { } oldApp)

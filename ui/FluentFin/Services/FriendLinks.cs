@@ -1,7 +1,11 @@
 using System.Runtime.InteropServices;
+using FluentFin.Contracts.Services;
 using FluentFin.Core;
 using FluentFin.Core.Social.Inbox;
+using FluentFin.Core.Services;
+using FluentFin.Core.ViewModels;
 using FluentFin.Dialogs;
+using FluentFin.ViewModels;
 using Microsoft.Extensions.Logging;
 using Microsoft.Windows.AppLifecycle;
 
@@ -20,6 +24,12 @@ internal static class FriendLinks
 	private static string? s_key;
 	private static readonly HeldLinks s_links = new();
 	private static LinkAfterPlayer? s_afterPlayer;
+	private static volatile bool s_canTell;
+
+	/// <summary>1.21.1: someone is signed in and no player is open, as of the last change; from any thread.</summary>
+	public static bool CanTell => s_canTell;
+
+	private static LinkAfterPlayer AfterPlayer => s_afterPlayer ??= new LinkAfterPlayer(App.GetService<PlayerChrome>(), SignedIn, ItemUserData.Say); // not before the app is built
 
 	/// <summary>In a start by a link: hands it to the Nixie that has this data folder and ends the process; otherwise this one takes the folder's links.</summary>
 	public static void HandOver(string dataFolder)
@@ -173,14 +183,44 @@ internal static class FriendLinks
 				SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindow));
 			}
 
-			s_afterPlayer ??= new LinkAfterPlayer(App.GetService<PlayerChrome>(), ItemUserData.Say);
-			await s_afterPlayer.Ask(() => AskAsync(dialogs, link));
+			await AfterPlayer.Ask(() => AskAsync(dialogs, link));
 		}
 		catch (Exception ex)
 		{
 			App.GetService<ILogger<App>>().LogWarning("[inbox] a friend link could not be shown: {Error}", ex.GetType().Name);
 		}
 	}
+
+	/// <summary>1.21.1: follows what decides whether a question or a line has a place: the player, the page in the window, the sign-in. Once, on the window's thread.</summary>
+	public static void Follow(Action look)
+	{
+		void Look() => App.MainWindow.DispatcherQueue.TryEnqueue(() => // after the change is through: the page is in the window then
+		{
+			if (!App.IsClosing)
+			{
+				s_canTell = AfterPlayer.IsClear;
+				look();
+				_ = AfterPlayer.Look();
+			}
+		});
+
+		App.GetService<PlayerChrome>().PropertyChanged += (_, _) => Look();
+		App.GetService<ITitleBarViewModel>().PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName is nameof(TitleBarViewModel.User) or nameof(TitleBarViewModel.IsSigningOut))
+			{
+				Look();
+			}
+		};
+		App.GetKeyedService<INavigationService>(NavigationRegions.InitialSetup).PageChanged += (_, _) => Look();
+		Look();
+	}
+
+	/// <summary>The user whose pages the window shows; null on the sign-in screen and while signing out or switching.</summary>
+	private static string? SignedIn() =>
+		App.GetService<ITitleBarViewModel>() is TitleBarViewModel { IsSigningOut: false, User: { } user } title
+		&& App.GetKeyedService<INavigationService>(NavigationRegions.InitialSetup).Frame?.Content is Views.ShellPage
+			? $"{title.CurrentServer?.Id}|{user.Id}|{user.Name}" : null;
 
 	private static async Task AskAsync(DialogCommands dialogs, string? link)
 	{
