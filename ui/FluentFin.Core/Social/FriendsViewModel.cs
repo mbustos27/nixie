@@ -730,6 +730,7 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 		}
 
 		var removed = store.RemoveFriend(friendId);
+		presence?.FriendsChanged(); // what they were shown is taken back now, also while the relay was out a moment ago
 
 		// 1.23: Remove sits in a menu now and has an Undo, until the next action or leaving the page. What this PC shared with them is
 		// taken back from the relay at once; the choice itself is kept for the Undo, and forgotten with it.
@@ -741,6 +742,7 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 			}
 
 			store.PutBack(removed);
+			presence?.FriendsChanged();
 			return name is null ? "Friend back." : $"{name} is back.";
 		}, () => presence?.Forget(friendId));
 		Notice = name is null ? "Friend removed, with what they sent." : $"Removed {name}, with what they sent.";

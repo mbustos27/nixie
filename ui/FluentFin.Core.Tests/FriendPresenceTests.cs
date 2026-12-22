@@ -315,6 +315,102 @@ public sealed class FriendPresenceTests : IDisposable
 		Assert.Single(sam.Inbox.Book.Due()); // due again: it goes out when the inbox next reaches the relay
 	}
 
+	private static HttpResponseMessage Busy(int seconds)
+	{
+		var busy = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+		busy.Headers.RetryAfter = new(TimeSpan.FromSeconds(seconds));
+		return busy;
+	}
+
+	/// <summary>A wake (the window going behind, a film starting) ran a step at once, whatever the relay had asked for.</summary>
+	[Fact]
+	public async Task After_the_relay_asks_for_an_hour_nothing_on_this_pc_brings_the_next_request_forward()
+	{
+		var (sam, bob) = await _w.Friends(samAtRealPace: true);
+		Assert.Null(await sam.Status.ShareAsync(bob.Me, ShareLevel.Online));
+		await Until(() => bob.Status.Of(sam.Me).Presence.State == PresenceState.Online);
+		await Task.Delay(200);
+		_w.Relay.Hook = r => r.RequestUri!.AbsolutePath.StartsWith("/box", StringComparison.Ordinal) ? null : Busy(3600);
+		var before = _w.Relay.StatusCallsBy(sam.Me);
+		sam.Status.Active(false);
+		await Until(() => _w.Relay.StatusCallsBy(sam.Me) > before); // the step that is told "slow down", for an hour
+		await Task.Delay(200);
+		var told = _w.Relay.StatusCallsBy(sam.Me);
+
+		for (var i = 0; i < 10; i++)
+		{
+			sam.Status.Active(i % 2 == 0);
+			await Task.Delay(60);
+		}
+
+		sam.Status.Playing("film", false, null);
+		Assert.Null(await sam.Status.ShareAsync(bob.Me, ShareLevel.Nothing)); // the person's own choice counts here, and goes out when the relay allows
+		await Task.Delay(400);
+		Assert.Equal(told, _w.Relay.StatusCallsBy(sam.Me));
+		await sam.Status.DisposeAsync(); // no goodbye either
+		Assert.Equal(told, _w.Relay.StatusCallsBy(sam.Me));
+	}
+
+	/// <summary>Each change of focus wrote the status again, because the time the relay keeps it for differs in front and behind.</summary>
+	[Fact]
+	public async Task A_change_of_focus_alone_writes_nothing_and_the_value_is_renewed_at_half_its_time()
+	{
+		var (sam, bob) = await _w.Friends(samAtRealPace: true);
+		Assert.Null(await sam.Status.ShareAsync(bob.Me, ShareLevel.Online));
+		await Until(() => bob.Status.Of(sam.Me).Presence.State == PresenceState.Online);
+		int Writes() => _w.Relay.Count("PUT slot", sam.Me);
+		string Last() => _w.Relay.Seen.Last(s => s.What == "PUT slot" && s.Who == sam.Me.BoxHash).Path;
+		Assert.Equal(1, Writes());
+		Assert.EndsWith("/240", Last(), StringComparison.Ordinal); // in front: kept four minutes
+
+		for (var i = 0; i < 11; i++)
+		{
+			sam.Status.Active(i % 2 == 1); // behind, in front, ... and behind at the end
+			await Task.Delay(60);
+		}
+
+		await Task.Delay(300);
+		Assert.Equal((1, PresenceState.Online), (Writes(), bob.Status.Of(sam.Me).Presence.State));
+
+		_w.Skew += TimeSpan.FromMinutes(2.5); // past half its time, still behind
+		sam.Status.Playing("film", true, null); // something to wake a step with: paused, so still not in front
+		await Until(() => Writes() == 2);
+		Assert.EndsWith("/900", Last(), StringComparison.Ordinal); // behind: kept fifteen minutes from here on
+
+		sam.Status.Active(true); // in front again: the fifteen minutes would outlast a crash, so the short time is written, once
+		await Until(() => Writes() == 3);
+		Assert.EndsWith("/240", Last(), StringComparison.Ordinal);
+		sam.Status.Active(false);
+		sam.Status.Active(true);
+		await Task.Delay(300);
+		Assert.Equal(3, Writes());
+	}
+
+	/// <summary>One friend's box saying "slow down" stopped the whole step: nobody else was told anything, and nobody's status was read.</summary>
+	[Fact]
+	public async Task A_slow_down_from_one_friends_box_leaves_the_other_friends_as_they_were()
+	{
+		var (sam, bob) = await _w.Friends();
+		var cat = _w.Make("Cat");
+		await _w.Befriend(sam, cat);
+		Assert.Null(await sam.Status.ShareAsync(bob.Me, ShareLevel.Online));
+		Assert.Null(await sam.Status.ShareAsync(cat.Me, ShareLevel.Online));
+		await Until(() => bob.Status.Of(sam.Me).Presence.State == PresenceState.Online && cat.Status.Of(sam.Me).Presence.State == PresenceState.Online);
+
+		var bobs = $"/slot/{bob.Me.BoxHash}/";
+		_w.Relay.Hook = r => r.Method == HttpMethod.Put && r.RequestUri!.AbsolutePath.StartsWith(bobs, StringComparison.Ordinal) ? Busy(3600) : null;
+		var tries = _w.Relay.Count("PUT slot", sam.Me, bob.Me);
+		sam.Status.Active(false);
+		_w.Skew += FriendPresence.AwayAfter + TimeSpan.FromMinutes(1); // away now: a new value for both
+		await Until(() => cat.Status.Of(sam.Me).Presence.State == PresenceState.Away); // Cat is told all the same
+
+		Assert.Null(await cat.Status.ShareAsync(sam.Me, ShareLevel.Online));
+		var page = sam.Page();
+		await Until(() => page.Friends.Single(f => f.Name == "Cat").Line == "Online"); // and what Cat says is still read
+		await Task.Delay(400);
+		Assert.Equal(tries + 1, _w.Relay.Count("PUT slot", sam.Me, bob.Me)); // Bob's box was asked once, and not again within the hour
+	}
+
 	[Fact]
 	public async Task The_inbox_switch_on_the_page_turns_it_on_and_the_add_panel_closes_on_leaving()
 	{
@@ -417,7 +513,8 @@ internal sealed class StatusWorld : IDisposable
 
 	public DateTimeOffset Now => DateTimeOffset.UtcNow + Skew;
 
-	public StatusPc Make(string name, string? folder = null, FriendInboxAppTests.Memory? settings = null)
+	/// <param name="realPace">Steps come when the app's own pace says so (30 seconds to 15 minutes, and what is due before that), not every 40 ms: for what must not happen in between.</param>
+	public StatusPc Make(string name, string? folder = null, FriendInboxAppTests.Memory? settings = null, bool realPace = false)
 	{
 		folder ??= Path.Combine(_dir, name);
 		settings ??= new FriendInboxAppTests.Memory();
@@ -432,7 +529,7 @@ internal sealed class StatusWorld : IDisposable
 		};
 		var status = new FriendPresence(inbox, new FileStatusStore(Path.Combine(folder, FileStatusStore.FileName)), settings)
 		{
-			Every = TimeSpan.FromMilliseconds(40),
+			Every = realPace ? null : TimeSpan.FromMilliseconds(40),
 			Gather = TimeSpan.FromMilliseconds(10),
 		};
 		status.Start();
@@ -442,16 +539,22 @@ internal sealed class StatusWorld : IDisposable
 	}
 
 	/// <summary>Sam and Bob, added on both sides, each having let the other's key in.</summary>
-	public async Task<(StatusPc Sam, StatusPc Bob)> Friends()
+	public async Task<(StatusPc Sam, StatusPc Bob)> Friends(bool samAtRealPace = false)
 	{
-		var (sam, bob) = (Make("Sam"), Make("Bob"));
-		await sam.Inbox.SetEnabledAsync(true);
-		var (added, text) = await bob.Inbox.AcceptAsync(bob.Inbox.Ask(sam.Link));
-		Assert.True(added, text);
-		await FriendInboxLiveTests.Until(() => sam.Inbox.Book!.Asking().Count == 1);
-		Assert.True((await sam.Inbox.AcceptAsync(sam.Inbox.Book!.Asking().Single())).Added);
-		await FriendInboxLiveTests.Until(() => bob.Inbox.Recipients().Count == 1 && Relay.Lets(sam.Me, bob.Me) && Relay.Lets(bob.Me, sam.Me));
+		var (sam, bob) = (Make("Sam", realPace: samAtRealPace), Make("Bob"));
+		await Befriend(sam, bob);
 		return (sam, bob);
+	}
+
+	/// <summary><paramref name="b"/> opens <paramref name="a"/>'s link, <paramref name="a"/> says yes, and each has let the other's key in.</summary>
+	public async Task Befriend(StatusPc a, StatusPc b)
+	{
+		await a.Inbox.SetEnabledAsync(true);
+		var (added, text) = await b.Inbox.AcceptAsync(b.Inbox.Ask(a.Link));
+		Assert.True(added, text);
+		await FriendInboxLiveTests.Until(() => a.Inbox.Book!.Asking().Any(q => q.Person?.Inbox?.Id == b.Me.Id));
+		Assert.True((await a.Inbox.AcceptAsync(a.Inbox.Book!.Asking().Single(q => q.Person?.Inbox?.Id == b.Me.Id))).Added);
+		await FriendInboxLiveTests.Until(() => b.Inbox.Recipients().Any(r => r.Id == a.Me.Id) && Relay.Lets(a.Me, b.Me) && Relay.Lets(b.Me, a.Me));
 	}
 
 	public void Dispose()
@@ -515,7 +618,7 @@ internal sealed class StatusRelay(Func<DateTimeOffset> now) : HttpMessageHandler
 	public Func<HttpRequestMessage, HttpResponseMessage?>? Hook { get; set; }
 
 	/// <summary>Every request as it came, answered by <see cref="Hook"/> or not: who asked, what ("PUT slot"), and of which box.</summary>
-	public ConcurrentQueue<(string Who, string What, string Box)> Seen { get; } = new();
+	public ConcurrentQueue<(string Who, string What, string Box, string Path)> Seen { get; } = new();
 
 	public int Count(string what, InboxAddress? by = null, InboxAddress? box = null) =>
 		Seen.Count(s => s.What == what && (by is null || s.Who == by.BoxHash) && (box is null || s.Box == box.BoxHash));
@@ -526,7 +629,7 @@ internal sealed class StatusRelay(Func<DateTimeOffset> now) : HttpMessageHandler
 		var part = request.RequestUri!.AbsolutePath.Split('/');
 		var body = request.Content is { } content ? await content.ReadAsStringAsync(ct) : "";
 		_calls.Enqueue((who, part[1] != "box"));
-		Seen.Enqueue((who, $"{request.Method.Method} {part[1]}", part.Length > 2 ? part[2] : ""));
+		Seen.Enqueue((who, $"{request.Method.Method} {part[1]}", part.Length > 2 ? part[2] : "", request.RequestUri.AbsolutePath));
 		if (Hook?.Invoke(request) is { } instead)
 		{
 			return instead;

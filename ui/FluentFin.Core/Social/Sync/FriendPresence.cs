@@ -117,6 +117,8 @@ public sealed class FriendPresence : IAsyncDisposable
 	private CancellationTokenSource? _stop;
 	private Task _loop = Task.CompletedTask;
 	private volatile bool _mayContact;
+	private long _slowUntil; // the clock's milliseconds until which the relay asked for no request
+	private int _urgent; // 1: a wake that came from the person's own choice
 	private volatile bool _leaving; // the inbox was switched off: nobody is a contact, so a step takes everything back
 	private volatile bool _goodbye; // the status switch went off: the friends who saw this PC are told "offline" before that
 	private FriendRequests? _left; // the inbox that is closing: not followed again while it does
@@ -200,7 +202,7 @@ public sealed class FriendPresence : IAsyncDisposable
 		}
 
 		await ApplyAsync().ConfigureAwait(false);
-		Wake(); // off: the running loop takes back what the relay holds, then ends
+		Wake(urgent: true); // off: the running loop takes back what the relay holds, then ends
 		Changed?.Invoke();
 	}
 
@@ -286,7 +288,7 @@ public sealed class FriendPresence : IAsyncDisposable
 		{
 			ReadTitleIfShared();
 			await ApplyAsync().ConfigureAwait(false);
-			Wake();
+			Wake(urgent: true);
 			Changed?.Invoke();
 		}
 
@@ -305,7 +307,7 @@ public sealed class FriendPresence : IAsyncDisposable
 			}
 		}
 
-		Wake();
+		Wake(urgent: true);
 	}
 
 	/// <summary>Where a friend is; offline and not known while status is off, or for someone who shares nothing.</summary>
@@ -601,6 +603,7 @@ public sealed class FriendPresence : IAsyncDisposable
 			while (true)
 			{
 				ct.ThrowIfCancellationRequested();
+				Interlocked.Exchange(ref _urgent, 0); // what the person chose until here goes out with this step
 				var now = _inbox.Now();
 				var (presence, front, awayAt) = Current(now);
 				sync.InFront = front;
@@ -623,25 +626,23 @@ public sealed class FriendPresence : IAsyncDisposable
 					wait = QuietWait;
 				}
 
-				var lapse = sync.NextLapse;
-				foreach (var at in new[] { awayAt, lapse })
+				// the relay is out, or asked for time (Retry-After): nothing brings the next request forward, not a change of focus, not a
+				// status about to run out. A choice of the person's does while the relay is only out; never when it said "slow down".
+				var held = tick.Failure != InboxFailure.None;
+				Volatile.Write(ref _slowUntil, tick.Failure == InboxFailure.Busy ? (now + wait).ToUnixTimeMilliseconds() : 0);
+				if (!held)
 				{
-					if (at is { } then && then - now < wait)
+					// what comes by itself: away, a value at half its time, a box that may be tried again
+					foreach (var at in new[] { awayAt, sync.NextDue })
 					{
-						wait = then - now;
+						if (at is { } then && then - now < wait)
+						{
+							wait = then - now;
+						}
 					}
 				}
 
-				if (await WokenAsync(Every ?? (wait < TimeSpan.FromSeconds(1) ? TimeSpan.FromSeconds(1) : wait), ct).ConfigureAwait(false))
-				{
-					await Task.Delay(Gather, ct).ConfigureAwait(false);
-					Drain();
-				}
-
-				if (lapse is { } gone && _inbox.Now() >= gone)
-				{
-					Changed?.Invoke(); // a friend's status ran out with no word from them
-				}
+				await RestAsync(sync, Every ?? (wait < Shortest ? Shortest : wait), held, tick.Failure == InboxFailure.Busy, ct).ConfigureAwait(false);
 			}
 		}
 		catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -650,6 +651,45 @@ public sealed class FriendPresence : IAsyncDisposable
 		catch (Exception ex)
 		{
 			_log?.LogWarning("[status] the loop stopped ({Error})", ex.GetType().Name);
+		}
+	}
+
+	private static readonly TimeSpan Shortest = TimeSpan.FromSeconds(1);
+
+	/// <summary>
+	/// Until the next step is due: <paramref name="wait"/> at most, sooner when something on this PC changed (after <see cref="Gather"/>). While
+	/// <paramref name="held"/>, a wake changes nothing, except the person's own choice when the relay isn't <paramref name="busy"/>. A friend's
+	/// status that runs out meanwhile is said, with no request.
+	/// </summary>
+	private async Task RestAsync(FriendSync sync, TimeSpan wait, bool held, bool busy, CancellationToken ct)
+	{
+		var started = System.Diagnostics.Stopwatch.GetTimestamp();
+		while (true)
+		{
+			var left = wait - System.Diagnostics.Stopwatch.GetElapsedTime(started);
+			if (left <= TimeSpan.Zero)
+			{
+				return;
+			}
+
+			var lapse = sync.NextLapse;
+			if (lapse is { } then && then - _inbox.Now() is var until && until < left)
+			{
+				left = until < Shortest ? Shortest : until;
+			}
+
+			var woken = await WokenAsync(left, ct).ConfigureAwait(false);
+			if (lapse is { } gone && _inbox.Now() >= gone)
+			{
+				Changed?.Invoke(); // a friend's status ran out with no word from them
+			}
+
+			if (woken && (!held || (!busy && Interlocked.Exchange(ref _urgent, 0) == 1)))
+			{
+				await Task.Delay(Gather, ct).ConfigureAwait(false);
+				Drain();
+				return;
+			}
 		}
 	}
 
@@ -669,7 +709,19 @@ public sealed class FriendPresence : IAsyncDisposable
 		}
 	}
 
-	private void Wake() => _wake.Writer.TryWrite(true);
+	/// <param name="urgent">The person's own choice (less shared, a friend removed, the switch): it also ends a wait for a relay that was out.</param>
+	private void Wake(bool urgent = false)
+	{
+		if (urgent)
+		{
+			Volatile.Write(ref _urgent, 1);
+		}
+
+		_wake.Writer.TryWrite(true);
+	}
+
+	/// <summary>The person changed who their friends are (a friend removed, or put back): what the relay holds follows now.</summary>
+	public void FriendsChanged() => Wake(urgent: true);
 
 	private void Drain() => _wake.Reader.TryRead(out _);
 
@@ -688,7 +740,7 @@ public sealed class FriendPresence : IAsyncDisposable
 		_stop = null;
 		if (goodbye && ran && _sync is { } sync)
 		{
-			await BoundedAsync(GoodbyeWithin, sync.GoOfflineAsync).ConfigureAwait(false);
+			await GoodbyeAsync(sync).ConfigureAwait(false);
 		}
 
 		_mayContact = false;
@@ -697,6 +749,10 @@ public sealed class FriendPresence : IAsyncDisposable
 			Keep(force: true);
 		}
 	}
+
+	/// <summary>"Offline" to the friends who see this PC; not while the relay asked for time: the value then runs out by itself.</summary>
+	private Task GoodbyeAsync(FriendSync sync) =>
+		_inbox.Now().ToUnixTimeMilliseconds() < Volatile.Read(ref _slowUntil) ? Task.CompletedTask : BoundedAsync(GoodbyeWithin, sync.GoOfflineAsync);
 
 	/// <summary>One last word to the relay, for at most <paramref name="within"/>.</summary>
 	private async Task BoundedAsync(TimeSpan within, Func<CancellationToken, Task> last)
@@ -727,7 +783,7 @@ public sealed class FriendPresence : IAsyncDisposable
 				{
 					if (ran && Enabled)
 					{
-						await BoundedAsync(GoodbyeWithin, sync.GoOfflineAsync).ConfigureAwait(false); // friends stop seeing Online now, not when it runs out
+						await GoodbyeAsync(sync).ConfigureAwait(false); // friends stop seeing Online now, not when it runs out
 					}
 
 					_leaving = true;
@@ -735,7 +791,7 @@ public sealed class FriendPresence : IAsyncDisposable
 				}
 				else if (!switchedOff && ran && Enabled)
 				{
-					await BoundedAsync(GoodbyeWithin, sync.GoOfflineAsync).ConfigureAwait(false);
+					await GoodbyeAsync(sync).ConfigureAwait(false);
 				}
 
 				_mayContact = false;

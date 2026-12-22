@@ -83,6 +83,7 @@ public sealed class FriendSync
 	private readonly Dictionary<(string Box, string Tag), SentSlot> _sent;
 	private readonly Dictionary<(string Box, string Tag), DateTimeOffset> _refused = [];
 	private readonly Dictionary<(string Box, string Tag), int> _refusals = [];
+	private DateTimeOffset? _nextDue;
 	private WatchHistory _history;
 	private Presence _presence = new(PresenceState.Online);
 	private long _stamp;
@@ -227,6 +228,21 @@ public sealed class FriendSync
 			lock (_lock)
 			{
 				return _presences.Values.Where(p => p.Until > now && p.Presence.State != PresenceState.Offline).Select(p => (DateTimeOffset?)p.Until).Min();
+			}
+		}
+	}
+
+	/// <summary>
+	/// 1.23: when the next write is due with nothing else changing: a value at half its time, or one a box turned away, at the time it may be
+	/// tried again. Null when nothing is. The app wakes a step for it, so neither waits for the pace.
+	/// </summary>
+	public DateTimeOffset? NextDue
+	{
+		get
+		{
+			lock (_lock)
+			{
+				return _nextDue;
 			}
 		}
 	}
@@ -479,10 +495,20 @@ public sealed class FriendSync
 		var wanted = WantedNow(contacts);
 		var keys = wanted.Select(w => (w.To.BoxHash, w.Tag)).ToHashSet();
 		var now = _now();
+		lock (_lock)
+		{
+			_nextDue = null;
+		}
 
 		// no longer shared (a switch, a list left, a friend removed): the relay's copy goes
 		foreach (var old in _sent.Values.Where(s => !keys.Contains((s.Box, s.Tag))).ToList())
 		{
+			var oldKey = (old.Box, old.Tag);
+			if (old.Until > now && _refused.TryGetValue(oldKey, out var notYet) && now < notYet)
+			{
+				continue; // this box asked for time
+			}
+
 			// 1.23: an "offline" is left to run out, within a minute: taken back at once, the friend's Nixie would never read it, and would
 			// go on saying Online until the value it holds runs out
 			if (old.Until > now && old.Until - old.At == GoodbyeKeep)
@@ -503,6 +529,11 @@ public sealed class FriendSync
 				var said = SyncValue.Of(ValueKind.Presence, "", at, new Presence(PresenceState.Offline)).Seal(_me, still.Address) is { } bye
 					? await _client.WriteAsync(old.Box, old.Tag, GoodbyeKeep, bye, ct)
 					: new InboxCall<bool>(false, InboxFailure.Failed);
+				if (Slowed(oldKey, said, now))
+				{
+					continue;
+				}
+
 				if (!run.Goes(said))
 				{
 					return false;
@@ -521,6 +552,11 @@ public sealed class FriendSync
 			}
 
 			var call = old.Until > now ? await _client.TakeBackAsync(old.Box, old.Tag, ct) : InboxCall<bool>.Ok(true);
+			if (Slowed(oldKey, call, now))
+			{
+				continue;
+			}
+
 			if (!run.Goes(call))
 			{
 				return false;
@@ -530,7 +566,8 @@ public sealed class FriendSync
 			{
 				lock (_lock)
 				{
-					_sent.Remove((old.Box, old.Tag));
+					_sent.Remove(oldKey);
+					_refused.Remove(oldKey);
 				}
 			}
 		}
@@ -539,8 +576,10 @@ public sealed class FriendSync
 		{
 			var key = (w.To.BoxHash, w.Tag);
 			var sent = _sent.GetValueOrDefault(key);
+			// in front again after a while behind: the value the relay holds would outlast a crash by up to 15 minutes, so it is written anew
+			// with the short time. Going behind writes nothing (a write for every change of focus): NextDue renews it at half its time.
 			var due = sent is null || sent.Print != w.Print || now - sent.At >= (sent.Until - sent.At) / 2
-				|| (w.Kind == ValueKind.Presence && sent.Until - sent.At != w.Keep); // in front or behind now: the next step is sooner or later than it was
+				|| (w.Kind == ValueKind.Presence && w.Keep < sent.Until - sent.At && sent.Until - now > w.Keep);
 			if (!due || (w.Kind == ValueKind.Presence && sent is null && _presence.State == PresenceState.Offline) || (_refused.TryGetValue(key, out var wait) && now < wait))
 			{
 				continue;
@@ -555,6 +594,11 @@ public sealed class FriendSync
 			var call = new SyncValue(w.Kind, w.Id, stamp, w.Data).Seal(_me, w.To) is { } text
 				? await _client.WriteAsync(w.To.BoxHash, w.Tag, w.Keep, text, ct)
 				: new InboxCall<bool>(false, InboxFailure.Failed);
+			if (Slowed(key, call, now))
+			{
+				continue;
+			}
+
 			if (!run.Goes(call))
 			{
 				return false;
@@ -575,6 +619,36 @@ public sealed class FriendSync
 					_refused[key] = now + (times <= RefusedSooner.Length ? RefusedSooner[times - 1] : RefusedWait);
 				}
 			}
+		}
+
+		lock (_lock)
+		{
+			// a value is due again at half its time; one a box turned away, when that box may be tried again
+			_nextDue = wanted.Select(w => (w.To.BoxHash, w.Tag)).Concat(_sent.Keys.Where(k => !keys.Contains(k) && _refused.ContainsKey(k)))
+				.Select(k => _refused.TryGetValue(k, out var wait) && wait > now ? wait
+					: _sent.TryGetValue(k, out var s) && keys.Contains(k) ? s.At + ((s.Until - s.At) / 2) : (DateTimeOffset?)null)
+				.Min();
+		}
+
+		return true;
+	}
+
+	/// <summary>
+	/// True when <paramref name="call"/> was a "slow down" for one slot: one friend's box is full, or took this device's writes for the hour.
+	/// That friend's slot waits (for as long as the relay asked, six hours at most; ten minutes when it didn't say), and the step goes on:
+	/// what is for the other friends still goes out, and what they said is still read.
+	/// </summary>
+	private bool Slowed((string Box, string Tag) key, InboxCall<bool> call, DateTimeOffset now)
+	{
+		if (call.Failure != InboxFailure.Busy)
+		{
+			return false;
+		}
+
+		var wait = call.RetryAfter is { } asked ? (asked > SyncPace.LongestAsked ? SyncPace.LongestAsked : asked < RefusedSooner[0] ? RefusedSooner[0] : asked) : RefusedWait;
+		lock (_lock)
+		{
+			_refused[key] = now + wait;
 		}
 
 		return true;
