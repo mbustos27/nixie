@@ -109,6 +109,7 @@ public sealed class FriendSync
 	private readonly Dictionary<(string Box, string Tag), DateTimeOffset> _refused = [];
 	private readonly Dictionary<(string Box, string Tag), int> _refusals = [];
 	private DateTimeOffset? _nextDue;
+	private readonly Dictionary<string, InboxAddress> _known = []; // by box: who was a contact in this run, to say "offline" to after they were removed
 	private WatchHistory _history;
 	private Presence _presence = new(PresenceState.Online);
 	private long _stamp;
@@ -326,8 +327,10 @@ public sealed class FriendSync
 				return new SyncTick(false, 0, InboxFailure.None, _pace.Next(InFront, HasPush));
 			}
 
+			// what is no longer shared is taken back before anyone's key is shut out: a friend who was removed is told "offline" first, as one
+			// set to Nothing is, and only then loses their way into this box
 			var run = new Run();
-			if (await GrantAsync(contacts, run, ct) && await WriteAsync(contacts, run, ct))
+			if (await WriteAsync(contacts, run, ct) && await GrantAsync(contacts, run, ct))
 			{
 				await ReadAsync(contacts, run, ct);
 			}
@@ -538,6 +541,10 @@ public sealed class FriendSync
 		lock (_lock)
 		{
 			_nextDue = null;
+			foreach (var c in contacts)
+			{
+				_known[c.Address.BoxHash] = c.Address;
+			}
 		}
 
 		// no longer shared (a switch, a list left, a friend removed): the relay's copy goes
@@ -556,9 +563,10 @@ public sealed class FriendSync
 				continue;
 			}
 
-			// 1.23: a friend who stays a contact and no longer gets presence (the person chose Nothing) is told "offline" in the old value's place
-			if (old.Until > now && contacts.FirstOrDefault(c => c.Address.BoxHash == old.Box) is { } still
-				&& old.Tag == FriendSyncClient.Tag(_me, ValueKind.Presence, "", still.Address))
+			// 1.23: a friend who no longer gets presence (the person chose Nothing, or removed them) is told "offline" in the old value's place.
+			// Someone removed before this run began isn't known here any more: their value is deleted, and runs out on their side.
+			if (old.Until > now && _known.GetValueOrDefault(old.Box) is { } still
+				&& old.Tag == FriendSyncClient.Tag(_me, ValueKind.Presence, "", still))
 			{
 				long at;
 				lock (_lock)
@@ -566,7 +574,7 @@ public sealed class FriendSync
 					at = _stamp = Math.Max(now.ToUnixTimeMilliseconds(), _stamp + 1);
 				}
 
-				var said = SyncValue.Of(ValueKind.Presence, "", at, new Presence(PresenceState.Offline)).Seal(_me, still.Address) is { } bye
+				var said = SyncValue.Of(ValueKind.Presence, "", at, new Presence(PresenceState.Offline)).Seal(_me, still) is { } bye
 					? await _client.WriteAsync(old.Box, old.Tag, GoodbyeKeep, bye, ct)
 					: new InboxCall<bool>(false, InboxFailure.Failed);
 				if (Slowed(oldKey, said, now))

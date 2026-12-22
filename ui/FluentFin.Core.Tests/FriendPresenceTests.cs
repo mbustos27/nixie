@@ -127,7 +127,7 @@ public sealed class FriendPresenceTests : IDisposable
 		sams.RemoveFriendCommand.Execute(bob.Me.Id);
 		await Until(() => sams.Friends.Count == 0);
 		Assert.Equal(("Removed Bob, with what they sent.", true, "Undo remove"), (sams.Notice, sams.HasUndo, sams.UndoName));
-		await Until(() => _w.Relay.SlotsFrom(sam.Me) == 0 && !_w.Relay.Lets(sam.Me, bob.Me)); // what Bob got, and his way into Sam's box
+		await Until(() => bobs.Friends.Single().Line == "Offline" && !_w.Relay.Lets(sam.Me, bob.Me)); // Bob's Nixie is told, and his way into Sam's box is shut
 
 		sams.UndoDismissCommand.Execute(null);
 		await Until(() => sams.Friends.Count == 1);
@@ -138,6 +138,8 @@ public sealed class FriendPresenceTests : IDisposable
 		await Until(() => sams.Friends.Count == 0);
 		sams.Leave(); // the Undo is gone: so is the choice, and adding Bob again starts at nothing
 		Assert.Equal(ShareLevel.Nothing, sam.Status.ShareWith(bob.Me.Id));
+		await Until(() => bobs.Friends.Single().Line == "Offline");
+		_w.Skew += TimeSpan.FromMinutes(2); // the "offline" is gone from the relay within a minute
 		await Until(() => _w.Relay.SlotsFrom(sam.Me) == 0);
 	}
 
@@ -492,6 +494,31 @@ public sealed class FriendPresenceTests : IDisposable
 		await Task.Delay(500);
 		Assert.Equal(("Watching", false), (bobs.Friends.Single().Line, sam.Status.SendsTitles));
 		Assert.All(whats, what => Assert.Null(what));
+	}
+
+	/// <summary>
+	/// Removing a friend deleted this PC's status from their box and shut their key out, and their Nixie, never told, went on saying Online
+	/// (or the title) until the value it held ran out, 4 to 15 minutes later. Choosing Nothing told them at once.
+	/// </summary>
+	[Fact]
+	public async Task Removing_a_friend_tells_their_nixie_offline_first_and_then_shuts_their_key_out()
+	{
+		var (sam, bob) = await Sharing(ShareLevel.Watching);
+		sam.Status.Playing("film", false, () => Task.FromResult<WatchedTitle?>(new WatchedTitle(Heat)));
+		var bobs = bob.Page();
+		await Until(() => bobs.Friends.Single().Line == "Watching Heat");
+
+		var page = sam.Page();
+		await page.RemoveFriendCommand.ExecuteAsync(bob.Me.Id);
+		await Until(() => bobs.Friends.Single().Line == "Offline"); // at once
+		await Until(() => !_w.Relay.Lets(sam.Me, bob.Me));
+		var seen = _w.Relay.Seen.Where(s => s.Who == sam.Me.BoxHash).ToList();
+		var shutOut = seen.FindIndex(s => s.What == "DELETE grant");
+		Assert.EndsWith("/60", seen.Take(shutOut).Last(s => s.What == "PUT slot").Path, StringComparison.Ordinal); // the "offline", kept a minute, before that
+		Assert.DoesNotContain(seen, s => s.What == "DELETE slot");
+		_w.Skew += TimeSpan.FromMinutes(2);
+		await Until(() => _w.Relay.SlotsFrom(sam.Me) == 0);
+		Assert.Equal("Offline", bobs.Friends.Single().Line);
 	}
 
 	private static HttpResponseMessage Busy(int seconds)

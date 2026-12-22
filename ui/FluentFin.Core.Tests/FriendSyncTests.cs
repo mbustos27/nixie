@@ -357,7 +357,16 @@ public sealed class FriendSyncTests
 
 		sam.Contacts = [];
 		await sam.Sync.TickAsync();
+		Assert.Equal((true, PresenceState.Offline), (sam.Sync.HoldsAnything, (await Seen(alex, sam)).State)); // removed: Alex's device is told "offline", kept a minute
+		w.Now += TimeSpan.FromMinutes(2);
+		await sam.Sync.TickAsync();
 		Assert.False(sam.Sync.HoldsAnything);
+
+		static async Task<Presence> Seen(Device by, Device of)
+		{
+			await by.Sync.TickAsync();
+			return by.Sync.PresenceOf(of.Me);
+		}
 	}
 
 	[Fact]
