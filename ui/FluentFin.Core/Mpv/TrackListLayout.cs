@@ -92,4 +92,18 @@ public static class TrackListLayout
 
 	/// <summary>The room a list of a panel that drops from the top has: from the list's top down to the window's end, less <see cref="Under"/>.</summary>
 	public static double RoomUnder(double windowHeight, double listTop) => windowHeight - listTop - Under;
+
+	/// <summary>The audio column's width in the Audio and subtitles menu when the window has room for it.</summary>
+	public const double AudioColumn = 200;
+
+	/// <summary>The menu's width apart from the audio column: the gap, the subtitles column (300), its padding and border, and a margin each side.</summary>
+	public const double BesideAudio = 24 + 300 + 26 + 20;
+
+	/// <summary>
+	/// The audio column's width: 200, or less in a window too narrow for the whole menu (it was 550 wide in the app's smallest
+	/// window, 500: the subtitles column's right edge, with its buttons, was outside). The subtitles column keeps its width; audio
+	/// labels wrap. Never under 120.
+	/// </summary>
+	public static double AudioWidth(double windowWidth) =>
+		double.IsFinite(windowWidth) ? Math.Clamp(windowWidth - BesideAudio, 120, AudioColumn) : AudioColumn;
 }

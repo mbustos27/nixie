@@ -255,6 +255,35 @@ public sealed class TrackListCutTests
 		Assert.Contains("Panel_PointerWheelChanged(object sender, PointerRoutedEventArgs e) => e.Handled = true;", s_cinematicCode, StringComparison.Ordinal);
 	}
 
+	// -- the menu no wider than the window -------------------------------------------------------------------------------------
+
+	[Theory]
+	[InlineData(2560, 200)]
+	[InlineData(570, 200)] // the whole menu still fits
+	[InlineData(500, 130)] // the app's smallest window
+	[InlineData(400, 120)] // never narrower than a radio button and a few words
+	[InlineData(double.NaN, 200)]
+	public void The_audio_column_gives_way_in_a_window_narrower_than_the_menu(double window, double width)
+	{
+		var got = TrackListLayout.AudioWidth(window);
+		Assert.Equal(width, got);
+		if (window >= 500)
+		{
+			Assert.True(got + TrackListLayout.BesideAudio <= window, "the menu and a margin each side fit the window");
+		}
+	}
+
+	[Fact]
+	public void The_menu_reads_the_windows_width_as_it_opens_and_the_markup_agrees_with_the_rule()
+	{
+		Assert.Contains("AudioColumn.Width = TrackListLayout.AudioWidth(XamlRoot?.Size.Width ?? double.NaN);", s_code, StringComparison.Ordinal);
+		Assert.Equal("200", (string?)Named("AudioColumn").Attribute("Width"));
+		var grid = Named("AudioColumn").Parent!;
+		Assert.Equal("24", (string?)grid.Attribute("ColumnSpacing"));
+		Assert.Equal("300", (string?)grid.Descendants().Where(e => e.Name.LocalName == "ColumnDefinition").ElementAt(1).Attribute("Width"));
+		Assert.Equal(24 + 300 + 26 + 20, TrackListLayout.BesideAudio);
+	}
+
 	// -- the menus use the rule ---------------------------------------------------------------------------------------------
 
 	[Theory]
