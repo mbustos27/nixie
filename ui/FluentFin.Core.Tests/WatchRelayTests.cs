@@ -151,7 +151,7 @@ public sealed class WatchRelayTests
 		hp.Position = TimeSpan.FromMinutes(40);
 		await ExchangeAsync(host, guest);
 		await Until(() => !gp.Paused && gp.Position > TimeSpan.FromMinutes(39), host, guest);
-		Assert.Equal("Alex is watching with you, through the relay.", host.Status);
+		Assert.Equal("Watching with Alex.", host.Status);
 		Assert.True(host.IsRelayed && guest.IsRelayed);
 		Assert.InRange((gp.Position - hp.Position).TotalSeconds, -2, 2);
 		Assert.Equal(0, net.OpenPorts); // the punch's sockets are gone
@@ -169,7 +169,7 @@ public sealed class WatchRelayTests
 		var (host, guest, _) = Party(NatMode.PortRestricted, room.Relay(), room.Relay(), standBy: TimeSpan.FromMilliseconds(1500));
 		using var _h = host;
 		using var _g = guest;
-		await ExchangeAsync(host, guest);
+		await ExchangeAsync(host, guest, oneClick: false);
 		await Until(() => host.Status == "Alex is watching with you." && guest.Status.Contains("Joined"), host, guest);
 		await Task.Delay(1700);
 		Assert.Equal(0, room.Opened);
@@ -184,7 +184,25 @@ public sealed class WatchRelayTests
 		var (host, guest, _) = Party(NatMode.Symmetric, off, off, standBy: TimeSpan.Zero);
 		using var _h = host;
 		using var _g = guest;
-		await ExchangeAsync(host, guest);
+		await ExchangeAsync(host, guest, oneClick: false);
+		await Until(() => !host.IsActive && !guest.IsActive, host, guest);
+		Assert.Equal(PunchText.Failed, host.Status);
+		Assert.Equal(PunchText.GuestTimedOut, guest.Status);
+		Assert.Equal(0, room.Opened);
+	}
+
+	/// <summary>
+	/// 1.23, the review's Minor 8: a direct invite made by hand (it may be in the hands of a Nixie 1.22, which never comes to the room). With the relay on at
+	/// both ends a failed punch still ends as 1.22 ended it: no room, no 40 s more, and no line about the friend inbox.
+	/// </summary>
+	[Fact]
+	public async Task A_direct_invite_made_by_hand_never_falls_back_to_the_room()
+	{
+		var room = new Room();
+		var (host, guest, _) = Party(NatMode.Symmetric, room.Relay(), room.Relay(), standBy: TimeSpan.Zero);
+		using var _h = host;
+		using var _g = guest;
+		await ExchangeAsync(host, guest, oneClick: false);
 		await Until(() => !host.IsActive && !guest.IsActive, host, guest);
 		Assert.Equal(PunchText.Failed, host.Status);
 		Assert.Equal(PunchText.GuestTimedOut, guest.Status);
@@ -200,8 +218,8 @@ public sealed class WatchRelayTests
 		using var _g = guest;
 		await ExchangeAsync(host, guest);
 		await Until(() => !host.IsActive && !guest.IsActive, host, guest);
-		Assert.Equal(RelayText.Failed, host.Status);
-		Assert.Equal(PunchText.GuestTimedOut, guest.Status);
+		Assert.Equal(PartyText.CouldNotConnect("Alex"), host.Status);
+		Assert.Equal(PartyText.CouldNotConnect("Sam"), guest.Status);
 	}
 
 	[Fact]
@@ -210,8 +228,8 @@ public sealed class WatchRelayTests
 		var room = new Room();
 		var (host, guest, net) = Party(NatMode.Symmetric, null, room.Relay(), standBy: TimeSpan.Zero);
 		using var _h = host;
-		Assert.Null(await host.HostPunchAsync("Sam"));
-		Assert.Null(await guest.JoinAsync(host.InviteCode!, "Alex"));
+		Assert.Null(await host.HostPunchAsync("Sam", with: "Alex"));
+		Assert.Null(await guest.JoinAsync(host.InviteCode!, "Alex", knownHost: "Sam"));
 		await Until(() => room.Opened == 1);
 		guest.Leave(null);
 		host.Leave(null);
@@ -239,10 +257,11 @@ public sealed class WatchRelayTests
 			new WatchTogetherSession(timer: false) { Punch = Service("203.0.113.20", 20), Relay = guestRelay, RelayStandBy = standBy }, net);
 	}
 
-	private static async Task ExchangeAsync(WatchTogetherSession host, WatchTogetherSession guest)
+	/// <param name="oneClick">1.23: the invite is one made with the friend's name. Only such an invite says its maker comes to the room (the review's Minor 8).</param>
+	private static async Task ExchangeAsync(WatchTogetherSession host, WatchTogetherSession guest, bool oneClick = true)
 	{
-		Assert.Null(await host.HostPunchAsync("Sam"));
-		Assert.Null(await guest.JoinAsync(host.InviteCode!, "Alex"));
+		Assert.Null(await host.HostPunchAsync("Sam", with: oneClick ? "Alex" : null));
+		Assert.Null(await guest.JoinAsync(host.InviteCode!, "Alex", knownHost: oneClick ? "Sam" : null));
 		Assert.Null(host.TakeAnswer(guest.AnswerCode!));
 	}
 

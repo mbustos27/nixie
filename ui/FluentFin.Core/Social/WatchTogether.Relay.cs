@@ -39,6 +39,13 @@ public sealed partial class WatchTogetherSession
 	private bool HostThroughRelay(PunchedHostLink failed, WatchInvite invite, string myName, bool asked = false)
 	{
 		// 1.23: a one-click invite also moves when this PC's address changed while it waited: the friend's Nixie comes to the room by itself
+		// 1.23 (the review's Minor 8): only an invite that says its maker comes to the room (a one-click one). A direct invite made by hand may be in the
+		// hands of a Nixie 1.22, which never comes: the host waited 40 s more and then read that both need the friend inbox, which may be untrue
+		if (!invite.OneClick)
+		{
+			return false;
+		}
+
 		var moved = _with is not null && failed.EndReason == PunchText.MappingChanged && !failed.IsAnswered;
 		if ((!asked && !moved && failed.EndReason != PunchText.Failed) || Relay is not { CanUse: true } relay)
 		{
@@ -101,7 +108,7 @@ public sealed partial class WatchTogetherSession
 	/// <summary>Friend: after a while with no direct link, waits in the room too.</summary>
 	private void StandByOnRelay(PunchedGuestLink punched, WatchInvite invite, string myName)
 	{
-		if (Relay is not { CanUse: true } relay)
+		if (Relay is not { CanUse: true } relay || !invite.OneClick) // an invite without the mark: its host never comes to the room
 		{
 			return;
 		}
