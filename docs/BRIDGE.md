@@ -403,7 +403,9 @@ the player took it (its item fetch or PlaybackInfo, while the `play` still waite
 sees `state: "error"` for an item it asked for treats it as that start's failure when nothing
 played, and also when it names another item than the one that played: a next episode that
 failed before it opened comes as `ended` (the one that played), `error`, then `state: "error"`
-naming it, with no `opening` for it. A start
+naming it, with no `opening` for it. 1.21.1: `state: "error"` naming the item that played means that item has failed
+and nothing is loaded (its stream broke partway, or a restart's new stream would not load): the UI keeps the
+error's words up with a way back, not a notice that goes away, until the next `opening`. A start
 superseded by `stop`, `play` or `connect` reports no `error`, even if its request fails
 later (so an old server's late failure never lands after a switch).
 A track or quality change that cannot be applied (no usable stream for it) gets only an
@@ -457,7 +459,7 @@ the item has started (a `stop` in between drops them); they are not acknowledged
 | Video surface | backend's mpv inside the UI's child window (embedded), or the UI's own in-process mpv the backend attaches to (attached) |
 | Window, fullscreen, back navigation | UI |
 | SyncPlay | Nixie 1.19 (Beta): the UI runs a group's commands on mpv with the existing `pause`, `unpause`, `seek` and `set_speed` commands and the `position` event; the Ready/Pause/Seek signals are group signals sent by the UI, not playback reports, so the backend stays the only reporter. No new command or event. The backend itself still never makes a SyncPlay request. |
-| End of playback | UI leaves the player page when `state` goes to `idle` after its playback; if the last `ended` reason was `error`, it stays and shows the error |
+| End of playback | UI leaves the player page when `state` goes to `idle` after its playback; if the last `ended` reason was `error`, it stays and shows the error. 1.21.1: a failure that leaves the backend's state at `error` never reaches `idle` (§5), so the UI also stays and shows the error, with a way back, when `state` is `error` for the item that played |
 
 ### Embedded input and hangs
 mpv creates its `--wid` window **disabled** (`EnableWindow(FALSE)`), so the UI enables it on

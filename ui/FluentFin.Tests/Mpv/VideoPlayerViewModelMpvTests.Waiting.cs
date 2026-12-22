@@ -12,6 +12,7 @@ namespace FluentFin.Tests.Mpv;
 public sealed partial class VideoPlayerViewModelMpvTests
 {
 	private const string NoVersion = "the server has no version of this that can play here";
+	private const string StreamBroke = "A movie: the server stopped sending it partway through.";
 
 	private static void PushError(VideoPlayerViewModel vm, string message) =>
 		vm.OnMpvEvent(vm.MpvGeneration, new BridgeEvent("error", new JsonObject { ["code"] = "mpv_failed", ["message"] = message, ["fatal"] = false }));
@@ -66,7 +67,7 @@ public sealed partial class VideoPlayerViewModelMpvTests
 	}
 
 	[Fact]
-	public async Task AnErrorState_OfAnotherItem_OrAfterSomethingPlayed_IsNotAStartFailure()
+	public async Task AnErrorState_OfAnotherItem_OrOfNone_IsNotThisPagesFailure()
 	{
 		var movie = Movie();
 		_client.Setup(x => x.GetItem(movie.Id!.Value)).ReturnsAsync(movie);
@@ -78,10 +79,102 @@ public sealed partial class VideoPlayerViewModelMpvTests
 		Assert.False(vm.HasMpvMessage);
 		Assert.True(vm.IsMpvStarting);
 
+		// and after this page's item played, another page's error state or an unnamed one still changes nothing
 		await PushState(vm, "playing", movie.Id!.Value);
-		await PushState(vm, "error", movie.Id!.Value);
+		await PushState(vm, "error", Guid.NewGuid());
+		await PushState(vm, "error", null);
 		Assert.False(vm.HasMpvMessage);
 		Assert.False(vm.IsMpvStartScreenVisible);
+		Assert.True(vm.IsMpvVideoVisible);
+	}
+
+	// Nixie 1.21.1 (the playback hunt's M2): the item played, then failed with nothing left loaded (its stream broke partway, or a
+	// new stream for a quality, track or seek change would not load). The backend sends ended (error), the error event (not
+	// fatal), and its state stays "error" for the same item: it never goes "idle". The page showed the words as a notice for 8
+	// seconds and then sat black with the controls up. This test used to assert exactly that (no message after playing, then error)
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task AnItemThatPlayed_ThenFails_KeepsItsWordsAndGoBack_AfterTheNoticeTimeIsOver(bool nixiesControls)
+	{
+		var movie = Movie();
+		_client.Setup(x => x.GetItem(movie.Id!.Value)).ReturnsAsync(movie);
+		var vm = CreateViewModelWithControls(nixiesControls);
+		var timers = new List<TaskCompletionSource>();
+		vm.MpvNoticeDelay = _ =>
+		{
+			var timer = new TaskCompletionSource();
+			timers.Add(timer);
+			return timer.Task;
+		};
+		await vm.OnNavigatedTo(movie);
+		await PushState(vm, "opening", movie.Id!.Value);
+		await PushState(vm, "playing", movie.Id!.Value);
+		Assert.False(vm.IsMpvStartScreenVisible);
+
+		vm.OnMpvEvent(vm.MpvGeneration, new BridgeEvent("ended", new JsonObject { ["itemId"] = movie.Id.Value.ToString("N"), ["reason"] = "error" }));
+		PushError(vm, StreamBroke);
+		await PushState(vm, "error", movie.Id!.Value);
+
+		AssertTheWordsAndGoBack(vm, StreamBroke);
+		Assert.False(vm.HasMpvNotice); // the words are the message now, not also a notice under it
+		Assert.Contains(_pageLog.Messages, m => m.Contains("the backend's state is error for the item that played", StringComparison.Ordinal));
+
+		// the notice's 8 seconds are over, and later samples say "error" again: the words and Go back are still there
+		foreach (var timer in timers)
+		{
+			timer.TrySetResult();
+		}
+
+		await Task.Yield();
+		await PushState(vm, "error", movie.Id!.Value);
+		await PushState(vm, "error", movie.Id!.Value);
+		AssertTheWordsAndGoBack(vm, StreamBroke);
+	}
+
+	[Fact]
+	public async Task AnItemThatPlayed_ThenFails_WithNoWordsFromTheBackend_SaysPlaybackStopped()
+	{
+		var movie = Movie();
+		_client.Setup(x => x.GetItem(movie.Id!.Value)).ReturnsAsync(movie);
+		var vm = CreateViewModelWithControls(use: true);
+		await vm.OnNavigatedTo(movie);
+		await PushState(vm, "playing", movie.Id!.Value);
+
+		await PushState(vm, "error", movie.Id!.Value); // the state alone (its error event was lost, or came with no words)
+
+		AssertTheWordsAndGoBack(vm, VideoPlayerViewModel.PlaybackStopped);
+	}
+
+	// the way out other than Go back: a new attempt of the item (a remote Play of the same film, say) takes the words away and
+	// plays; and a change that could not be applied while the item plays on (state still "playing") stays a brief notice
+	[Fact]
+	public async Task AfterAPlayedItemFailed_ANewAttemptWaitsAndPlays_AndAnErrorWhileItPlaysOnIsStillANotice()
+	{
+		var movie = Movie();
+		_client.Setup(x => x.GetItem(movie.Id!.Value)).ReturnsAsync(movie);
+		var vm = CreateViewModelWithControls(use: true);
+		await vm.OnNavigatedTo(movie);
+		await PushState(vm, "opening", movie.Id!.Value);
+		await PushState(vm, "playing", movie.Id!.Value);
+
+		PushError(vm, "the quality could not be changed; it plays on as before");
+		await PushState(vm, "playing", movie.Id!.Value);
+		Assert.False(vm.HasMpvMessage);
+		Assert.True(vm.HasMpvNotice);
+		Assert.True(vm.IsMpvVideoVisible);
+		Assert.False(vm.IsMpvStartScreenVisible);
+
+		PushError(vm, StreamBroke);
+		await PushState(vm, "error", movie.Id!.Value);
+		AssertTheWordsAndGoBack(vm, StreamBroke);
+
+		await PushState(vm, "opening", movie.Id!.Value);
+		Assert.False(vm.HasMpvMessage);
+		Assert.True(vm.IsMpvVideoVisible);
+		await PushState(vm, "playing", movie.Id!.Value);
+		Assert.False(vm.IsMpvStartScreenVisible);
+		Assert.False(vm.HasMpvMessage);
 	}
 
 	// the waiting state: with Nixie's controls (the default; XAML draws over their video) the loading screen stays up from the
