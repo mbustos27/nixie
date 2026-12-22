@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <!--
-    Nixie 1.21: "Subtitle tools", over the video in the Playback stats panel's place and look (each theme's PlayerStatsPanelStyle:
+    Nixie 1.21: the subtitle panel ("Sync and find subtitles" since 1.22; "Subtitle tools" before), over the video in the Playback stats panel's place and look (each theme's PlayerStatsPanelStyle:
     a dense fill with the glass edge and grain, radius 8, no blur: the swap chain can't be blurred). Opened from the Audio and
     subtitles menu; Close and Esc close it. The video plays on under it, since the viewer listens and presses. Its text keeps
     4.5:1 over a white frame (PlaybackStatsContrastTests). The logic is MpvControlsViewModel.SubtitleTools.cs.
@@ -67,7 +67,7 @@
         themes:ThemeStyle.Key="PlayerStatsPanelStyle"
         AutomationProperties.LandmarkType="Custom"
         AutomationProperties.LocalizedLandmarkType="Panel"
-        AutomationProperties.Name="Subtitle tools"
+        AutomationProperties.Name="Sync and find subtitles"
         Style="{StaticResource SubtitleToolsPlateBaseStyle}">
         <Grid>
             <controls:GrainOverlay />
@@ -87,12 +87,12 @@
                         FontSize="15"
                         FontWeight="SemiBold"
                         Foreground="{ThemeResource SubtitleToolsValue}"
-                        Text="Subtitle tools" />
+                        Text="Sync and find subtitles" />
                     <Button
                         x:Name="CloseButton"
                         Grid.Column="1"
                         AllowFocusOnInteraction="False"
-                        AutomationProperties.Name="Close subtitle tools"
+                        AutomationProperties.Name="Close sync and find subtitles"
                         Click="OnCloseClick"
                         Style="{StaticResource NixieCompactIconButtonStyle}"
                         ToolTipService.ToolTip="Close (Esc)">
@@ -112,7 +112,7 @@
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Style="{StaticResource SubtitleToolsHeadingStyle}" Text="Sync" />
+                                <TextBlock Style="{StaticResource SubtitleToolsHeadingStyle}" Text="Subtitle timing" />
                                 <TextBlock
                                     x:Name="TimingText"
                                     Grid.Column="1"
@@ -222,7 +222,7 @@
                             Visibility="{x:Bind Show(Controls.HasSubtitleChoice), Mode=OneWay}" />
                         <!--  Find: the server's own search, best match first; the reason in its place where there is none  -->
                         <StackPanel Spacing="8">
-                            <TextBlock Style="{StaticResource SubtitleToolsHeadingStyle}" Text="Find other subtitles" />
+                            <TextBlock Style="{StaticResource SubtitleToolsHeadingStyle}" Text="Find subtitles" />
                             <TextBlock
                                 x:Name="FindUnavailableText"
                                 Style="{StaticResource SubtitleToolsNoteStyle}"
@@ -232,7 +232,7 @@
                                 x:Name="FindButton"
                                 AllowFocusOnInteraction="False"
                                 AutomationProperties.HelpText="Asks the server for subtitles for this video"
-                                AutomationProperties.Name="Search"
+                                AutomationProperties.Name="Search for subtitles"
                                 Click="OnFindClick"
                                 Content="Search"
                                 Style="{StaticResource NixieCompactButtonStyle}"

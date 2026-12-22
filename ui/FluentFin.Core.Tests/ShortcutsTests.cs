@@ -263,7 +263,10 @@ public sealed class ShortcutsTests
 
 	private MpvControlsViewModel Vm(long durationSeconds = 600, bool tracks = true)
 	{
-		var vm = new MpvControlsViewModel((c, a) => { _sent.Add((c, a?.DeepClone() as JsonObject)); return Task.CompletedTask; }, () => new DateTimeOffset(2026, 11, 17, 12, 0, 0, TimeSpan.Zero));
+		var vm = new MpvControlsViewModel((c, a) => { _sent.Add((c, a?.DeepClone() as JsonObject)); return Task.CompletedTask; }, () => new DateTimeOffset(2026, 11, 17, 12, 0, 0, TimeSpan.Zero))
+		{
+			PreferredSubtitleLanguage = () => null, // 1.22: no language chosen (not whatever session another test left), so C's first press is the first track
+		};
 		vm.OnState(new BridgeState { State = Bridge.States.Playing, DurationTicks = TimeSpan.FromSeconds(durationSeconds).Ticks, AudioStreamIndex = 1, SubtitleStreamIndex = -1 });
 		if (tracks)
 		{

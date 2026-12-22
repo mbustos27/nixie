@@ -8,6 +8,7 @@
     x:Class="FluentFin.Controls.TrendingOfferCard"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:uic="using:FluentFin.UI.Core"
     xmlns:outside="using:FluentFin.Core.Outside">
 
     <InfoBar
@@ -55,6 +56,7 @@
                 </StackPanel>
                 <TextBlock
                     AutomationProperties.LiveSetting="Polite"
+                    uic:Live.Says="True"
                     Foreground="{ThemeResource GlassTextSecondaryBrush}"
                     Style="{StaticResource CaptionTextBlockStyle}"
                     Text="{x:Bind Offer.Trending.TokenMessage, Mode=OneWay}"

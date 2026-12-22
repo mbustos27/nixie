@@ -44,6 +44,7 @@
                     <CheckBox
                         Grid.Column="2"
                         Margin="{StaticResource SmallLeftMargin}"
+                        AutomationProperties.Name="{x:Bind Name}"
                         IsChecked="{x:Bind IsSelected, Mode=TwoWay}" />
                     <!--  D74 / D75: disabled, not hidden, at the ends (the row keeps its shape); named for their fetcher  -->
                     <Button

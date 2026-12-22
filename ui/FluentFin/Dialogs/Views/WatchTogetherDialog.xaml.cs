@@ -55,6 +55,7 @@ public sealed partial class WatchTogetherDialog : IViewFor<WatchTogetherViewMode
 		data.SetText(vm.InviteCode);
 		Clipboard.SetContent(data);
 		vm.Notice = "";
+		FluentFin.UI.Core.Live.Say(sender as Microsoft.UI.Xaml.UIElement, "Invite copied.", "NixieWatchTogetherCopied"); // 1.22 (WT-3): the press said nothing
 	}
 
 	private void OnCopyAnswer(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
@@ -68,5 +69,6 @@ public sealed partial class WatchTogetherDialog : IViewFor<WatchTogetherViewMode
 		data.SetText(vm.AnswerCode);
 		Clipboard.SetContent(data);
 		vm.Notice = "";
+		FluentFin.UI.Core.Live.Say(sender as Microsoft.UI.Xaml.UIElement, "Answer copied.", "NixieWatchTogetherCopied");
 	}
 }

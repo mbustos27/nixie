@@ -156,6 +156,7 @@ function CtBarBoxes($Els) {
             # (the magnifier is a graphic: WCAG 1.4.11's 3:1)
             [void]$boxes.Add([pscustomobject]@{ Label = 'search glyph'; X = $e.X + $e.W - 34; Y = $e.Y + ($e.H - 22) / 2; W = 30; H = 22; Held = $true; Min = 3.0 })
         }
+        # the top bar's own Search button, by its whole name: the subtitle panel's is "Search for subtitles" (1.22) and is no label of these pages
         elseif ($e.Type -eq 'Button' -and $e.Name -eq 'Search') { [void]$boxes.Add((CtBox $e 'search button' 3 24)) }
         elseif ($e.Type -eq 'Button' -and $e.Name -eq 'Back') {
             # a disabled Back (Home, the first page) is not held to it: WCAG 1.4.3's inactive components

@@ -3,6 +3,7 @@
     x:Class="FluentFin.Views.TitleBarControl"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:uic="using:FluentFin.UI.Core"
     xmlns:b="using:FluentFin.Behaviors"
     xmlns:behaviors="using:FluentFin.Behaviors"
     xmlns:c="using:FluentFin.Converters"
@@ -348,6 +349,7 @@
                     <TextBlock
                         VerticalAlignment="Center"
                         AutomationProperties.LiveSetting="Polite"
+                        uic:Live.Says="True"
                         Style="{ThemeResource CaptionTextBlockStyle}"
                         Text="{x:Bind ViewModel.SignOutStatus, Mode=OneWay}" />
                 </StackPanel>

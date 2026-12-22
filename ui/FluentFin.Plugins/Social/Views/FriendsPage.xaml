@@ -3,12 +3,13 @@
     x:Class="FluentFin.Plugins.Social.Views.FriendsPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:uic="using:FluentFin.UI.Core"
     xmlns:social="using:FluentFin.Core.Social">
 
     <ScrollViewer>
         <StackPanel Margin="36,24,36,36" Spacing="20" MaxWidth="900" HorizontalAlignment="Left">
             <StackPanel>
-                <TextBlock Style="{ThemeResource TitleTextBlockStyle}" Text="Friends" />
+                <TextBlock AutomationProperties.HeadingLevel="Level1" Style="{ThemeResource TitleTextBlockStyle}" Text="Friends" />
                 <TextBlock
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                     Text="{x:Bind ViewModel.Intro, Mode=OneWay}"
@@ -28,7 +29,7 @@
                 x:Name="AskingPanel"
                 Spacing="8"
                 Visibility="{x:Bind ViewModel.ShowsAsking, Mode=OneWay}">
-                <TextBlock Style="{ThemeResource SubtitleTextBlockStyle}" Text="Asking to be added" />
+                <TextBlock AutomationProperties.HeadingLevel="Level2" Style="{ThemeResource SubtitleTextBlockStyle}" Text="Asking to be added" />
                 <TextBlock
                     x:Name="AskMissedText"
                     Text="{x:Bind ViewModel.AskMissedText}"
@@ -84,7 +85,7 @@
                 x:Name="LinkPanel"
                 Spacing="8"
                 Visibility="{x:Bind ViewModel.HasLink, Mode=OneWay}">
-                <TextBlock Style="{ThemeResource SubtitleTextBlockStyle}" Text="Your friend link" />
+                <TextBlock AutomationProperties.HeadingLevel="Level2" Style="{ThemeResource SubtitleTextBlockStyle}" Text="Your friend link" />
                 <Grid ColumnSpacing="8">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
@@ -112,6 +113,7 @@
             <TextBlock
                 x:Name="InboxStatusText"
                 AutomationProperties.LiveSetting="Polite"
+                uic:Live.Says="True"
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                 Text="{x:Bind ViewModel.InboxStatus, Mode=OneWay}"
                 TextWrapping="Wrap"
@@ -134,7 +136,7 @@
 
             <!--  Your code  -->
             <StackPanel Spacing="8">
-                <TextBlock Style="{ThemeResource SubtitleTextBlockStyle}" Text="Your code, to paste in a chat" />
+                <TextBlock AutomationProperties.HeadingLevel="Level2" Style="{ThemeResource SubtitleTextBlockStyle}" Text="Your code, to paste in a chat" />
                 <Grid ColumnSpacing="8">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
@@ -176,7 +178,7 @@
 
             <!--  Add a friend or read a suggestion  -->
             <StackPanel Spacing="8">
-                <TextBlock Style="{ThemeResource SubtitleTextBlockStyle}" Text="Add a friend or read a suggestion" />
+                <TextBlock AutomationProperties.HeadingLevel="Level2" Style="{ThemeResource SubtitleTextBlockStyle}" Text="Add a friend or read a suggestion" />
                 <Grid ColumnSpacing="8">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
@@ -208,6 +210,7 @@
                         x:Name="NoticeText"
                         VerticalAlignment="Center"
                         AutomationProperties.LiveSetting="Polite"
+                        uic:Live.Says="True"
                         Text="{x:Bind ViewModel.Notice, Mode=OneWay}"
                         TextWrapping="Wrap" />
                     <Button
@@ -222,7 +225,7 @@
 
             <!--  Suggestions  -->
             <StackPanel Spacing="8">
-                <TextBlock Style="{ThemeResource SubtitleTextBlockStyle}" Text="Suggested by friends" />
+                <TextBlock AutomationProperties.HeadingLevel="Level2" Style="{ThemeResource SubtitleTextBlockStyle}" Text="Suggested by friends" />
                 <TextBlock
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                     Text="{x:Bind ViewModel.SuggestionsEmpty, Mode=OneWay}"
@@ -241,7 +244,7 @@
                                 Padding="12"
                                 Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
                                 CornerRadius="{StaticResource ControlCornerRadius}"
-                                AutomationProperties.Name="{x:Bind FullName}">
+                                AutomationProperties.Name="{x:Bind Heading}">
                                 <Grid ColumnSpacing="12">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
@@ -286,7 +289,7 @@
 
             <!--  Friends  -->
             <StackPanel Spacing="8">
-                <TextBlock Style="{ThemeResource SubtitleTextBlockStyle}" Text="Your friends" />
+                <TextBlock AutomationProperties.HeadingLevel="Level2" Style="{ThemeResource SubtitleTextBlockStyle}" Text="Your friends" />
                 <TextBlock
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                     Text="{x:Bind ViewModel.FriendsEmpty}"

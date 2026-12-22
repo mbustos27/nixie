@@ -292,6 +292,73 @@ public sealed class SubtitleToolsPanelTests
 		Assert.Equal(3, _vm.SubtitleDelay);
 	}
 
+	/// <summary>
+	/// 1.22: the 1 s step is a step like any other. Under a frame rate it keeps the rate; added to a timing Sync worked out it still goes
+	/// with that track; set by hand it stays for the next track; and Reset takes all of it back, the file's own speed with it.
+	/// </summary>
+	[Fact]
+	public async Task The_second_step_keeps_the_rules_of_the_tenth()
+	{
+		await Drifted();
+		var scale = _vm.SubtitleScale;
+		var before = _vm.SubtitleDelay;
+		await _vm.StepSubtitleDelay(SubtitleDelays.CoarseSteps);
+		Assert.Equal(before + 1, _vm.SubtitleDelay, 9);
+		Assert.Equal(scale, _vm.SubtitleScale);
+		Assert.Equal(scale, Sent[^1].Scale!.Value, 9);
+		Assert.Contains("made for 25 fps", _vm.SubtitleTimingText, StringComparison.Ordinal);
+		await _vm.ResetSubtitleTiming();
+		Assert.Equal((0.0, null), Sent[^1]); // no scale: the backend puts the viewer's own sub-speed back
+		Assert.Equal("Original", _vm.SubtitleTimingText);
+
+		// worked out by Sync, then nudged a second: still that track's own
+		At(0);
+		await HearAndPick(112, "line 10");
+		await _vm.StepSubtitleDelay(SubtitleDelays.CoarseSteps);
+		Assert.Equal(13, _vm.SubtitleDelay);
+		At(120, subtitle: 4);
+		Assert.Equal((0.0, null), Sent[^1]);
+		Assert.False(_vm.HasSubtitleTiming);
+
+		// by hand alone: it stays
+		await _vm.StepSubtitleDelay(-SubtitleDelays.CoarseSteps);
+		At(120, subtitle: 3);
+		Assert.Equal(-1, _vm.SubtitleDelay);
+		Assert.True(_vm.HasSubtitleTiming);
+	}
+
+	/// <summary>
+	/// 1.22 (the review's Minor 2): the value every theme shows is never "Original" while Reset has something to undo. A sync that found
+	/// only a frame rate read "Original" in the menu and in Cinematic, beside a Reset that was on.
+	/// </summary>
+	[Fact]
+	public async Task The_value_shown_and_Reset_agree_with_a_frame_rate_alone_with_a_delay_and_after_Reset()
+	{
+		List<string?> changed = [];
+		_vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+		Assert.Equal("Original", _vm.SubtitleTimingText);
+		Assert.False(_vm.HasSubtitleTiming);
+
+		await Drifted(); // a frame rate, and no shift
+		Assert.Equal(0, _vm.SubtitleDelay);
+		Assert.True(_vm.HasSubtitleTiming);
+		Assert.Equal("Made for 25 fps", _vm.SubtitleTimingText);
+		Assert.Equal("Subtitle timing: Made for 25 fps", SubtitleDelays.Name(_vm.SubtitleTimingText));
+		Assert.Contains(nameof(MpvControlsViewModel.SubtitleTimingText), changed); // what the menu and Cinematic's panel redraw on
+
+		await _vm.StepSubtitleDelay(SubtitleDelays.CoarseSteps); // a frame rate plus a delay
+		Assert.Equal("1.0 s later, made for 25 fps", _vm.SubtitleTimingText);
+		await _vm.StepSubtitleDelay(-SubtitleDelays.CoarseSteps); // stepped back by hand: the frame rate is still there to reset
+		Assert.True(_vm.HasSubtitleTiming);
+		Assert.Equal("Made for 25 fps", _vm.SubtitleTimingText);
+
+		changed.Clear();
+		await _vm.ResetSubtitleTiming();
+		Assert.False(_vm.HasSubtitleTiming);
+		Assert.Equal("Original", _vm.SubtitleTimingText);
+		Assert.Contains(nameof(MpvControlsViewModel.SubtitleTimingText), changed);
+	}
+
 	/// <summary>1.21.1: Silo restarts a converted stream at another place, under the same session: the timing found before holds, nothing is reset.</summary>
 	[Fact]
 	public async Task A_restart_elsewhere_keeps_the_frame_rate_and_the_lines_already_matched()
@@ -362,6 +429,98 @@ public sealed class SubtitleToolsPanelTests
 		_vm.CanFindSubtitles = true;
 		Assert.True(_vm.HasSubtitleTools);
 		Assert.True(_vm.HasTrackChoice, "the bar's button opens the menu that has it");
+	}
+
+	// -- 1.22: "Sync subtitles" and "Find subtitles" open the panel at their own part -------------------------------------------
+
+	[Fact]
+	public void Each_way_in_opens_the_panel_at_its_part_and_a_close_forgets_it()
+	{
+		_vm.CanFindSubtitles = true;
+		Assert.Equal(SubtitleToolsPart.Sync, _vm.SubtitleToolsPart);
+
+		_vm.OpenSubtitleTools(SubtitleToolsPart.Find);
+		Assert.True(_vm.IsSubtitleToolsOpen);
+		Assert.Equal(SubtitleToolsPart.Find, _vm.SubtitleToolsPart);
+
+		// Esc, the panel's Close, the stats taking its place: the next plain open is at Sync again
+		Assert.True(_vm.ClosePanels());
+		Assert.False(_vm.IsSubtitleToolsOpen);
+		Assert.Equal(SubtitleToolsPart.Sync, _vm.SubtitleToolsPart);
+
+		_vm.OpenSubtitleTools(SubtitleToolsPart.Sync);
+		Assert.True(_vm.IsSubtitleToolsOpen);
+		Assert.Equal(SubtitleToolsPart.Sync, _vm.SubtitleToolsPart);
+	}
+
+	[Fact]
+	public void The_other_way_in_moves_an_open_panel_to_its_part_and_closes_the_stats()
+	{
+		_vm.CanFindSubtitles = true;
+		_vm.OpenSubtitleTools(SubtitleToolsPart.Sync);
+		List<string?> changed = [];
+		_vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+		_vm.OpenSubtitleTools(SubtitleToolsPart.Find);
+		Assert.True(_vm.IsSubtitleToolsOpen);
+		Assert.Equal(SubtitleToolsPart.Find, _vm.SubtitleToolsPart);
+		Assert.Contains(nameof(MpvControlsViewModel.SubtitleToolsPart), changed); // the panel moves the keyboard on this
+		Assert.DoesNotContain(nameof(MpvControlsViewModel.IsSubtitleToolsOpen), changed);
+
+		// the same way in twice (a double click): still open, still there
+		_vm.OpenSubtitleTools(SubtitleToolsPart.Find);
+		Assert.True(_vm.IsSubtitleToolsOpen);
+		Assert.Equal(SubtitleToolsPart.Find, _vm.SubtitleToolsPart);
+
+		_vm.ToggleStats();
+		Assert.False(_vm.IsSubtitleToolsOpen);
+		_vm.OpenSubtitleTools(SubtitleToolsPart.Find);
+		Assert.False(_vm.IsStatsOpen);
+		Assert.True(_vm.IsSubtitleToolsOpen);
+	}
+
+	[Fact]
+	public void A_part_that_isnt_there_opens_the_one_that_is()
+	{
+		// Silo, or an account that can't search: no Find, so the panel opens at Sync (its Find part says why)
+		_vm.CanFindSubtitles = false;
+		_vm.FindUnavailable = "Not available on Silo.";
+		_vm.OpenSubtitleTools(SubtitleToolsPart.Find);
+		Assert.True(_vm.IsSubtitleToolsOpen);
+		Assert.Equal(SubtitleToolsPart.Sync, _vm.SubtitleToolsPart);
+		Assert.Equal("Not available on Silo.", _vm.FindUnavailable);
+		_vm.SetSubtitleToolsOpen(false);
+
+		// no subtitle to sync, a server that can search: Find
+		Tracks();
+		_vm.CanFindSubtitles = true;
+		_vm.OpenSubtitleTools(SubtitleToolsPart.Sync);
+		Assert.True(_vm.IsSubtitleToolsOpen);
+		Assert.Equal(SubtitleToolsPart.Find, _vm.SubtitleToolsPart);
+		_vm.SetSubtitleToolsOpen(false);
+
+		// neither: nothing opens, and nothing is remembered for later
+		_vm.CanFindSubtitles = false;
+		_vm.OpenSubtitleTools(SubtitleToolsPart.Find);
+		Assert.False(_vm.IsSubtitleToolsOpen);
+		Assert.Equal(SubtitleToolsPart.Sync, _vm.SubtitleToolsPart);
+	}
+
+	[Fact]
+	public void Neither_way_in_opens_the_panel_in_the_mini_player()
+	{
+		_vm.CanFindSubtitles = true;
+		_vm.IsMini = true;
+		_vm.OpenSubtitleTools(SubtitleToolsPart.Find);
+		Assert.False(_vm.IsSubtitleToolsOpen);
+		Assert.Equal(SubtitleToolsPart.Sync, _vm.SubtitleToolsPart);
+
+		_vm.IsMini = false;
+		_vm.OpenSubtitleTools(SubtitleToolsPart.Find);
+		Assert.True(_vm.IsSubtitleToolsOpen);
+		_vm.IsMini = true; // and on the way in it closes, as before
+		Assert.False(_vm.IsSubtitleToolsOpen);
+		Assert.Equal(SubtitleToolsPart.Sync, _vm.SubtitleToolsPart);
 	}
 
 	// -- find -------------------------------------------------------------------------------------------------------------

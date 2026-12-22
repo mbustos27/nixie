@@ -648,7 +648,7 @@
         </Border>
 
         <!--
-            1.2.0: the speed or the subtitle delay a key just changed ("Speed 1.5×", "Subtitles 0.3 s later"), in the
+            1.2.0: the speed or the subtitle timing a key just changed ("Speed 1.5×", "Subtitles 0.3 s later"), in the
             volume indicator's place and look (the two take each other's place), also while the bars are hidden. Narrator
             hears it from the code (Announce), so it is Raw here.
         -->
@@ -720,7 +720,7 @@
                         Style="{ThemeResource CaptionTextBlockStyle}"
                         Text="{x:Bind Controls.ElapsedText, Mode=OneWay}" />
                 </Grid>
-                <Slider
+                <controls:SpokenTimeSlider
                     x:Name="SeekBar"
                     AllowFocusOnInteraction="False"
                     Grid.Column="1"
@@ -730,6 +730,7 @@
                     Maximum="{x:Bind Seconds(Controls.DurationTicks), Mode=OneWay}"
                     Minimum="0"
                     StepFrequency="1"
+                    Style="{StaticResource DefaultSliderStyle}"
                     Value="{x:Bind Seconds(Controls.PositionTicks), Mode=OneWay}"
                     ValueChanged="OnSeekBarValueChanged" />
                 <Grid x:Name="RemainingCell" Grid.Column="2" VerticalAlignment="Center">
@@ -1203,18 +1204,33 @@
                         "B, C", which change the tracks without it); the keys are in its help text. The panel opens up from the
                         button's right edge, so at 1100 px it stays in the window (centred, it ran off the right).
                     -->
-                    <Button
+                    <controls:SubtitleStateButton
                         x:Name="TracksButton"
                         AllowFocusOnInteraction="False"
                         AutomationProperties.HelpText="B changes the audio track, C turns subtitles on or off, V changes them"
                         AutomationProperties.Name="Audio and subtitles"
                         Click="OnTracksClick"
                         IsEnabled="{x:Bind Controls.HasTrackChoice, Mode=OneWay}"
+                        IsOn="{x:Bind Controls.SubtitlesOn, Mode=OneWay}"
                         Style="{StaticResource PlayerButton}"
-                        ToolTipService.ToolTip="{x:Bind TracksToolTip(Controls.HasTrackChoice), Mode=OneWay}"
+                        ToggleRequested="OnSubtitlesToggleRequested"
+                        ToolTipService.ToolTip="{x:Bind TracksToolTip(Controls.HasTrackChoice, Controls.SubtitlesState), Mode=OneWay}"
                         Visibility="{x:Bind Unfolded(FoldMask, 16), Mode=OneWay}">
-                        <FontIcon FontSize="18" Glyph="&#xE8BD;" />
-                        <Button.Flyout>
+                        <!--
+                            Nixie 1.22: on or off at a glance, as Plex and Infuse do: the same bubble as an outline while subtitles are off and
+                            filled while a track shows (drawn here: the icon font has no filled one). The colors are the button's own.
+                        -->
+                        <Grid>
+                            <FontIcon FontSize="18" Glyph="&#xE8BD;" Visibility="{x:Bind CollapsedIf(Controls.SubtitlesOn), Mode=OneWay}" />
+                            <Viewbox
+                                x:Name="TracksIconOn"
+                                Width="18"
+                                Height="18"
+                                Visibility="{x:Bind VisibleIf(Controls.SubtitlesOn), Mode=OneWay}">
+                                <PathIcon Data="F0 M1.69,14.8 A9.6,9.6 0 1 1 7.52,19.27 L0.5,19.5 Z M6.5,7.35 h7.2 a0.65,0.65 0 0 1 0,1.3 h-7.2 a0.65,0.65 0 0 1 0,-1.3 Z M6.5,11.15 h4.7 a0.65,0.65 0 0 1 0,1.3 h-4.7 a0.65,0.65 0 0 1 0,-1.3 Z" />
+                            </Viewbox>
+                        </Grid>
+                        <controls:SubtitleStateButton.Flyout>
                             <Flyout
                                 x:Name="TracksMenu"
                                 Closed="OnMenuClosed"
@@ -1271,7 +1287,7 @@
                                                 Visibility="Collapsed" />
                                         </Grid>
                                     </StackPanel>
-                                    <!--  the subtitle tracks (filled as it opens), then the text size: 50 to 200 %, live, remembered; then the delay  -->
+                                    <!--  the subtitle tracks (filled as it opens), then the text size: 50 to 200 %, live, remembered; then the timing  -->
                                     <StackPanel Grid.Column="1" Spacing="8">
                                         <TextBlock
                                             AutomationProperties.HeadingLevel="Level2"
@@ -1357,84 +1373,144 @@
                                                     ToolTipService.ToolTip="Back to 100%" />
                                             </Grid>
                                             <!--
-                                                the subtitle delay, in steps of 0.1 s (Z and X too), for this item only; each step is
-                                                said (Announce) as well as shown
+                                                the subtitle timing, in steps of 0.1 s (Z and X too), for this item only; each step is
+                                                said (Announce) as well as shown. Nixie 1.22: one name for it wherever it is read,
+                                                "Subtitle timing", and the value in words ("0.3 s later", "Original": SubtitleDelays)
                                             -->
                                             <Rectangle Height="1" Fill="{ThemeResource GlassStrokeBrush}" />
                                             <Grid ColumnSpacing="8">
                                                 <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="*" />
                                                     <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
                                                 </Grid.ColumnDefinitions>
-                                                <TextBlock VerticalAlignment="Center" Text="Subtitle delay" />
+                                                <TextBlock VerticalAlignment="Center" Text="Subtitle timing" />
+                                                <!--
+                                                    the whole timing, a frame rate Sync worked out with it ("1.2 s later, made for 25 fps", "Made for
+                                                    25 fps"): with only the seconds it read "Original" while Reset was on. The longest wraps
+                                                -->
                                                 <TextBlock
                                                     x:Name="SubtitleDelayValue"
                                                     Grid.Column="1"
+                                                    HorizontalAlignment="Right"
                                                     VerticalAlignment="Center"
                                                     AutomationProperties.LiveSetting="Polite"
-                                                    AutomationProperties.Name="{x:Bind DelayName(Controls.SubtitleDelay), Mode=OneWay}"
+                                                    AutomationProperties.Name="{x:Bind DelayName(Controls.SubtitleTimingText), Mode=OneWay}"
                                                     Typography.NumeralAlignment="Tabular"
-                                                    Text="{x:Bind Controls.SubtitleDelayText, Mode=OneWay}" />
+                                                    Text="{x:Bind Controls.SubtitleTimingText, Mode=OneWay}"
+                                                    TextAlignment="Right"
+                                                    TextWrapping="WrapWholeWords" />
                                             </Grid>
-                                            <Grid ColumnSpacing="8">
+                                            <!--
+                                                Nixie 1.22: two steps each way, a tenth of a second and a whole second (12 s off was 120
+                                                clicks), each button saying what it does in the words the value uses. Earlier on the left,
+                                                later on the right; a gamepad reaches all four with the D-pad and A
+                                            -->
+                                            <Grid ColumnSpacing="8" RowSpacing="8">
                                                 <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="Auto" />
-                                                    <ColumnDefinition Width="Auto" />
                                                     <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
                                                 </Grid.ColumnDefinitions>
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                </Grid.RowDefinitions>
                                                 <Button
                                                     x:Name="SubtitleEarlierButton"
-                                                    MinWidth="44"
                                                     MinHeight="32"
                                                     Padding="8,0"
+                                                    HorizontalAlignment="Stretch"
                                                     AutomationProperties.AcceleratorKey="Z"
-                                                    AutomationProperties.Name="Earlier"
-                                                    AutomationProperties.HelpText="Subtitles 0.1 seconds earlier"
+                                                    AutomationProperties.Name="Subtitles 0.1 seconds earlier"
                                                     Click="OnSubtitleEarlierClick"
-                                                    Content="Earlier"
+                                                    Content="0.1 s earlier"
                                                     ToolTipService.ToolTip="0.1 s earlier (Z)" />
                                                 <Button
                                                     x:Name="SubtitleLaterButton"
                                                     Grid.Column="1"
-                                                    MinWidth="44"
                                                     MinHeight="32"
                                                     Padding="8,0"
+                                                    HorizontalAlignment="Stretch"
                                                     AutomationProperties.AcceleratorKey="X"
-                                                    AutomationProperties.Name="Later"
-                                                    AutomationProperties.HelpText="Subtitles 0.1 seconds later"
+                                                    AutomationProperties.Name="Subtitles 0.1 seconds later"
                                                     Click="OnSubtitleLaterClick"
-                                                    Content="Later"
+                                                    Content="0.1 s later"
                                                     ToolTipService.ToolTip="0.1 s later (X)" />
                                                 <Button
+                                                    x:Name="SubtitleEarlierSecondButton"
+                                                    Grid.Row="1"
+                                                    MinHeight="32"
+                                                    Padding="8,0"
+                                                    HorizontalAlignment="Stretch"
+                                                    AutomationProperties.AcceleratorKey="Shift+Z"
+                                                    AutomationProperties.Name="Subtitles 1 second earlier"
+                                                    Click="OnSubtitleEarlierSecondClick"
+                                                    Content="1 s earlier"
+                                                    ToolTipService.ToolTip="1 s earlier (Shift+Z)" />
+                                                <Button
+                                                    x:Name="SubtitleLaterSecondButton"
+                                                    Grid.Row="1"
+                                                    Grid.Column="1"
+                                                    MinHeight="32"
+                                                    Padding="8,0"
+                                                    HorizontalAlignment="Stretch"
+                                                    AutomationProperties.AcceleratorKey="Shift+X"
+                                                    AutomationProperties.Name="Subtitles 1 second later"
+                                                    Click="OnSubtitleLaterSecondClick"
+                                                    Content="1 s later"
+                                                    ToolTipService.ToolTip="1 s later (Shift+X)" />
+                                            </Grid>
+                                            <!--
+                                                Nixie 1.22: beside the Reset, the way to the real fix for a file that is far off: the panel
+                                                that works the timing out by ear. It was "Subtitle tools", at the bottom of the menu, which
+                                                nobody with late subtitles thought to open
+                                            -->
+                                            <Grid ColumnSpacing="8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <Button
+                                                    x:Name="SubtitleToolsButton"
+                                                    MinHeight="32"
+                                                    Padding="8,0"
+                                                    HorizontalAlignment="Stretch"
+                                                    AutomationProperties.HelpText="Press as a line is said and as it shows, and the timing is worked out for you"
+                                                    AutomationProperties.Name="Sync subtitles"
+                                                    Click="OnSyncSubtitlesClick"
+                                                    Content="Sync subtitles"
+                                                    ToolTipService.ToolTip="Work the timing out by ear" />
+                                                <Button
                                                     x:Name="SubtitleDelayReset"
-                                                    Grid.Column="3"
+                                                    Grid.Column="1"
                                                     MinHeight="32"
                                                     MinWidth="32"
                                                     Padding="8,0"
-                                                    AutomationProperties.Name="Reset delay"
-                                                    AutomationProperties.HelpText="Subtitles back in time with the picture"
+                                                    AutomationProperties.Name="Reset timing"
+                                                    AutomationProperties.HelpText="Shows the subtitles at the file's own times again"
                                                     Click="OnSubtitleDelayReset"
-                                                    Content="Reset delay"
+                                                    Content="Reset timing"
                                                     IsEnabled="{x:Bind Controls.HasSubtitleTiming, Mode=OneWay}"
-                                                    ToolTipService.ToolTip="No delay" />
+                                                    ToolTipService.ToolTip="Back to the original timing" />
                                             </Grid>
                                         </StackPanel>
-                                        <!--  Nixie 1.21: the panel that works the delay out, and finds other subtitles  -->
+                                        <!--
+                                            Nixie 1.22: the search for other subtitles, by its own name; there with no track too, to find
+                                            one. Only where this server and account can search (on Silo the panel says why not)
+                                        -->
                                         <Button
-                                            x:Name="SubtitleToolsButton"
+                                            x:Name="FindSubtitlesButton"
                                             MinHeight="32"
                                             HorizontalAlignment="Stretch"
-                                            AutomationProperties.HelpText="Sync subtitles by ear, or find others"
-                                            AutomationProperties.Name="Subtitle tools"
-                                            Click="OnSubtitleToolsClick"
-                                            Content="Subtitle tools"
-                                            Visibility="{x:Bind VisibleIf(Controls.HasSubtitleTools), Mode=OneWay}" />
+                                            AutomationProperties.HelpText="Searches for other subtitles for this title"
+                                            AutomationProperties.Name="Find subtitles"
+                                            Click="OnFindSubtitlesClick"
+                                            Content="Find subtitles"
+                                            Visibility="{x:Bind VisibleIf(Controls.CanFindSubtitles), Mode=OneWay}" />
                                     </StackPanel>
                                 </Grid>
                             </Flyout>
-                        </Button.Flyout>
-                    </Button>
+                        </controls:SubtitleStateButton.Flyout>
+                    </controls:SubtitleStateButton>
                     <!--
                         Nixie 1.12.3 (the window hunt's W-M2): More (...), there while anything is folded: the folded buttons as its items, in
                         the bar's order; an item that opened a menu or a sheet opens it here (Chapters, Speed, Quality, Audio and subtitles,
@@ -1524,7 +1600,7 @@
                 ToolTipService.ToolTip="{x:Bind PlayPauseToolTip(Controls.IsPaused), Mode=OneWay}">
                 <FontIcon FontSize="18" Glyph="{x:Bind PlayPauseGlyph(Controls.IsPaused), Mode=OneWay}" />
             </Button>
-            <Slider
+            <controls:SpokenTimeSlider
                 x:Name="MiniSeek"
                 Grid.Column="1"
                 VerticalAlignment="Center"
@@ -1534,6 +1610,7 @@
                 Minimum="0"
                 SmallChange="5"
                 StepFrequency="1"
+                Style="{StaticResource DefaultSliderStyle}"
                 ValueChanged="OnMiniSeekChanged" />
             <!--  Nixie 1.21: the time beside the seek slider from 440 epx wide up (it never wraps or runs into the buttons: it is trimmed)  -->
             <TextBlock

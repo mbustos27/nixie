@@ -409,8 +409,10 @@ public static class PlayerKeyRouter
 	}
 
 	/// <summary>
-	/// The actions a held key repeats: the seeks, the volume, the speed steps and the subtitle delay go on while the key is
-	/// held; everything else (a toggle, a jump, the next item) happens once per press.
+	/// The actions a held key repeats: the seeks, the volume, the speed steps and the subtitle timing's 0.1 s step go on while the
+	/// key is held; everything else (a toggle, a jump, the next item) happens once per press. Nixie 1.22: the timing's 1 s step
+	/// (Shift+Z, Shift+X) is once per press too: at the keyboard's repeat rate a held one would cross the whole 30 s in about a
+	/// second, past anything the viewer could stop at. A held Z or X covers about 3 s a second.
 	/// </summary>
 	public static bool Repeats(MpvControlsAction action) => action is MpvControlsAction.SeekBack or MpvControlsAction.SeekForward
 		or MpvControlsAction.SeekBackLong or MpvControlsAction.SeekForwardLong or MpvControlsAction.SeekBackFar or MpvControlsAction.SeekForwardFar

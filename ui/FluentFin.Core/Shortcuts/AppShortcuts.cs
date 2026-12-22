@@ -280,7 +280,9 @@ public static class ShortcutCatalog
 			new("C", "Subtitles on or off", ShortcutScope.Player, C(MpvControlsViewModel.Keys.C)),
 			new("V", "Next subtitle track", ShortcutScope.Player, C(MpvControlsViewModel.Keys.V)),
 			new("B", "Next audio track", ShortcutScope.Player, C(MpvControlsViewModel.Keys.B)),
-			new("Z, X", "Subtitles 0.1 s earlier or later", ShortcutScope.Player, C(MpvControlsViewModel.Keys.Z), C(MpvControlsViewModel.Keys.X)),
+			new("Z, X", "Subtitle timing: 0.1 s earlier or later", ShortcutScope.Player, C(MpvControlsViewModel.Keys.Z), C(MpvControlsViewModel.Keys.X)),
+			new("Shift+Z, Shift+X", "Subtitle timing: 1 s earlier or later", ShortcutScope.Player,
+				C(MpvControlsViewModel.Keys.Z, Shift: true), C(MpvControlsViewModel.Keys.X, Shift: true)), // 1.22
 			new("I", "Playback stats: show or hide (Esc hides them too)", ShortcutScope.Player, C(MpvControlsViewModel.Keys.I)), // 1.6 player
 			new("P", "Mini player: the window becomes a small always-on-top player (P, Esc or its Back to full button return it)", ShortcutScope.Player, C(MpvControlsViewModel.Keys.P)),
 			new("T, Ctrl+Plus, Ctrl+Minus", "Mini player size, while it is on: T the next size, Ctrl+Plus and Ctrl+Minus a step bigger or smaller (Ctrl and the wheel too)", ShortcutScope.Player,

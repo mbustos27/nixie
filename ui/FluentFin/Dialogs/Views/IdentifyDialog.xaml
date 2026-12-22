@@ -114,12 +114,13 @@
             <!--  ItemsView collapses to zero height unless it is measured with unbounded height  -->
             <ScrollViewer Margin="0,0,-12,0" Padding="0,0,12,0">
                 <ItemsView
+                    AutomationProperties.Name="Matches"
                     ItemsSource="{x:Bind ViewModel.Results, Mode=OneWay}"
                     SelectionChanged="ItemsView_SelectionChanged"
                     SelectionMode="Single">
                     <ItemsView.ItemTemplate>
                         <DataTemplate x:DataType="jm:RemoteSearchResult">
-                            <ItemContainer>
+                            <ItemContainer AutomationProperties.Name="{x:Bind Name}">
                                 <Grid
                                     Padding="8"
                                     Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"

@@ -505,6 +505,334 @@ public class AccessibilityXamlTests
 		}
 	}
 
+	// ---- Nixie 1.22 (the accessibility audit of 2026-12-21): three facts over every XAML file of the app and its plugins, so a
+	// nameless control, a list whose rows read as a class name, or a live region nobody raises fails here and not in a release.
+	// What they cannot tell: whether a name is true, the reading order, where focus lands. Those stay with the harness and an ear.
+
+	/// <summary>Controls a screen reader stops on. Each needs words of its own.</summary>
+	private static readonly string[] NamedControlTypes =
+	[
+		"Button", "ToggleButton", "RepeatButton", "DropDownButton", "SplitButton", "HyperlinkButton", "AppBarButton", "AppBarToggleButton", "Slider", "ToggleSwitch",
+		"CheckBox", "RadioButton", "ComboBox", "TextBox", "PasswordBox", "AutoSuggestBox", "NumberBox", "CalendarDatePicker", "ListView", "GridView", "ItemsView",
+	];
+
+	/// <summary>"file#x:Name" or "file#*" (every control of the file), and why it may go without a name in the XAML.</summary>
+	private static readonly Dictionary<string, string> NamelessAllowed = new(StringComparer.Ordinal)
+	{
+		["FluentFin/App.xaml#*"] = "copies of WinUI's own templates: the controls name these parts",
+		["FluentFin/Styles/TextBlock.xaml#*"] = "a copy of WinUI's dialog template: the dialog names its three buttons",
+		["FluentFin/Styles/NavigationView.xaml#*"] = "a copy of WinUI's template",
+		["FluentFin/Views/TrickplayTestPage.xaml#*"] = "a test page, not reachable in a release",
+		["FluentFin/Controls/TransportControls.xaml#*"] = "the old bar of the players that are not mpv: to be named or removed (audit, Minor)",
+		["FluentFin/Controls/LetterBar.xaml#AscendingButton"] = "named in code, through SetDirection",
+		["FluentFin/Controls/LetterBar.xaml#DescendingButton"] = "named in code, through SetDirection",
+		["FluentFin/Controls/TrailEyebrow.xaml#LibraryButton"] = "named in code, through Set",
+		["FluentFin/Controls/TrailEyebrow.xaml#SeriesButton"] = "named in code, through Set",
+		["FluentFin/Controls/TrailEyebrow.xaml#SeasonButton"] = "named in code, through Set",
+	};
+
+	[Fact]
+	public void EveryInteractiveControl_HasAName()
+	{
+		var nameless = new List<string>();
+		foreach (var file in AppAndPluginXamlFiles().Where(f => !NamelessAllowed.ContainsKey(f + "#*")))
+		{
+			string? code = null;
+			foreach (var control in Load(file).Descendants().Where(e => NamedControlTypes.Contains(ControlType(e))))
+			{
+				var name = (string?)control.Attribute(Xaml + "Name");
+				if (HasWords(control) || (name is not null && NamelessAllowed.ContainsKey($"{file}#{name}")))
+				{
+					continue;
+				}
+
+				// a settings card names the one control it holds by its header (the toolkit does not do so for buttons)
+				if (control.Parent is { } card && card.Name.LocalName is "SettingsCard" or "SettingsExpander" && card.Attribute("Header") is not null && !ButtonTypes.Contains(ControlType(control)))
+				{
+					continue;
+				}
+
+				if (name is not null)
+				{
+					code ??= CodeBehind(file);
+					if (System.Text.RegularExpressions.Regex.IsMatch(code, @"AutomationProperties\.SetName\(\s*" + name + @"\b") || System.Text.RegularExpressions.Regex.IsMatch(code, @"\b" + name + @"\.Content\s*="))
+					{
+						continue;
+					}
+				}
+
+				nameless.Add($"{file}:{((IXmlLineInfo)control).LineNumber} {control.Name.LocalName} {Describe(control)}");
+			}
+		}
+
+		Assert.True(nameless.Count == 0,
+			"Narrator would say only \"button\" or \"list\" here. Give it AutomationProperties.Name (a tooltip or a placeholder is not a name, and words inside a panel are not read), "
+			+ "or name it in the code-behind with AutomationProperties.SetName(TheName, ...):\n" + string.Join("\n", nameless));
+	}
+
+	/// <summary>Words of its own, as the XAML gives them.</summary>
+	private static bool HasWords(XElement control)
+	{
+		if (new[] { "AutomationProperties.Name", "AutomationProperties.LabeledBy", "Content", "Header", "Label", "Text" }.Any(a => !string.IsNullOrWhiteSpace((string?)control.Attribute(a))))
+		{
+			return true;
+		}
+
+		if ((string?)control.Attribute("AutomationProperties.AccessibilityView") == "Raw")
+		{
+			return true;
+		}
+
+		// a lone TextBlock as its content is read; an icon and a text inside a panel are not
+		var content = control.Elements().Where(e => !e.Name.LocalName.Contains('.')).ToList();
+		return content.Count == 1 && content[0].Name.LocalName == "TextBlock";
+	}
+
+	/// <summary>The control an element is: WinUI's own by its name, and the app's own slider and button as what they derive from.</summary>
+	private static string ControlType(XElement element) => element.Name.LocalName switch
+	{
+		"SpokenTimeSlider" => "Slider",
+		"SubtitleStateButton" => "Button",
+		var name => element.Name.Namespace == Presentation ? name : "",
+	};
+
+	/// <summary>
+	/// Nixie 1.22: the subtitle controls of the player say what they do, in whole words, in the shared menu and in the Cinematic
+	/// panel alike; the bar's button also says whether subtitles are on, as a state a screen reader reads and can change.
+	/// </summary>
+	[Theory]
+	[InlineData("FluentFin/Controls/MpvPlayerControls.xaml")]
+	[InlineData("FluentFin/Themes/Cinematic/Controls/CinematicPlayerPanel.xaml")]
+	public void TheSubtitleControls_SayWhatTheyDo(string file)
+	{
+		var buttons = Load(file).Descendants().Where(e => ControlType(e) == "Button").ToList();
+		var names = buttons.Select(b => (string?)b.Attribute("AutomationProperties.Name")).ToList();
+		foreach (var name in new[] { "Subtitles 0.1 seconds earlier", "Subtitles 0.1 seconds later", "Subtitles 1 second earlier", "Subtitles 1 second later", "Reset timing", "Sync subtitles", "Find subtitles" })
+		{
+			Assert.Single(names, n => n == name);
+		}
+
+		// "1 s later" is what the button shows; said aloud, "s" is a letter, so the name spells the unit out
+		Assert.DoesNotContain(buttons, b => System.Text.RegularExpressions.Regex.IsMatch((string?)b.Attribute("AutomationProperties.Name") ?? "", @"\d\s?s\b"));
+
+		// each of the four steps names its key, so Narrator can say it
+		Assert.Equal(4, buttons.Count(b => ((string?)b.Attribute("AutomationProperties.Name") ?? "").StartsWith("Subtitles ", StringComparison.Ordinal) && b.Attribute("AutomationProperties.AcceleratorKey") is not null));
+	}
+
+	[Fact]
+	public void TheSubtitlesButton_SaysOnOrOff_AndTheSearchSaysWhatItSearches()
+	{
+		var bar = FindByName(Load("FluentFin/Controls/MpvPlayerControls.xaml"), "TracksButton");
+		Assert.Equal("SubtitleStateButton", bar.Name.LocalName);
+		Assert.Equal("Audio and subtitles", (string?)bar.Attribute("AutomationProperties.Name"));
+		Assert.Equal("{x:Bind Controls.SubtitlesOn, Mode=OneWay}", (string?)bar.Attribute("IsOn"));
+		Assert.NotNull(bar.Attribute("ToggleRequested"));
+
+		// the filled icon is the only sign of "on" for the eye: the same fact goes to a screen reader as a toggle state, and its change is raised
+		var code = File.ReadAllText(Path.Combine(RepoRoot, "FluentFin/Controls/SubtitleStateButton.cs"));
+		Assert.Contains("IToggleProvider", code);
+		Assert.Contains("patternInterface == PatternInterface.Toggle ? this", code);
+		Assert.Contains("RaisePropertyChangedEvent(TogglePatternIdentifiers.ToggleStateProperty", code);
+
+		// the panel's own search is not the app's Search (the audit's ST-2); the name keeps the word the button shows
+		var find = FindByName(Load("FluentFin/Controls/SubtitleToolsPanel.xaml"), "FindButton");
+		Assert.Equal(("Search", "Search for subtitles"), ((string?)find.Attribute("Content"), (string?)find.Attribute("AutomationProperties.Name")));
+	}
+
+	/// <summary>"file#*": lists whose rows may go without a name of their own, and why.</summary>
+	private static readonly Dictionary<string, string> UnnamedRowsAllowed = new(StringComparer.Ordinal)
+	{
+		["FluentFin/Controls/TransportControls.xaml#*"] = "the old bar of the players that are not mpv: to be named or removed (audit, Minor)",
+	};
+
+	[Fact]
+	public void EverySelectableItemTemplate_SaysItsName()
+	{
+		var sources = AllSourceUnderUi();
+		var unnamed = new List<string>();
+		var seen = 0;
+		foreach (var file in AppAndPluginXamlFiles().Where(f => !UnnamedRowsAllowed.ContainsKey(f + "#*")))
+		{
+			foreach (var list in Load(file).Descendants().Where(e => e.Name.Namespace == Presentation && e.Name.LocalName is "ListView" or "GridView" or "ItemsView" or "ComboBox"))
+			{
+				// the template written in the list itself (one taken from resources is its own file's matter)
+				var template = list.Elements(Presentation + (list.Name.LocalName + ".ItemTemplate")).Elements(Presentation + "DataTemplate").FirstOrDefault();
+				if (template is null)
+				{
+					continue;
+				}
+
+				seen++;
+				var type = (string?)template.Attribute(Xaml + "DataType") ?? "";
+				if (!string.IsNullOrWhiteSpace((string?)template.Elements().FirstOrDefault()?.Attribute("AutomationProperties.Name"))
+					|| list.Attribute("DisplayMemberPath") is not null
+					|| type.StartsWith("x:", StringComparison.Ordinal) // a string or a number reads as itself
+					|| NamesItsContainers(file, (string?)list.Attribute("ContainerContentChanging"))
+					|| OverridesToString(sources, type))
+				{
+					continue;
+				}
+
+				unnamed.Add($"{file}:{((IXmlLineInfo)list).LineNumber} {list.Name.LocalName} of {type}");
+			}
+		}
+
+		Assert.True(seen >= 10, $"only {seen} lists with a template of their own were found: the loader is reading the wrong place");
+		Assert.True(unnamed.Count == 0,
+			"Each row of these lists reads as its class name. Put AutomationProperties.Name on the template's root, or override ToString on the row's class, "
+			+ "or name the container in a ContainerContentChanging handler:\n" + string.Join("\n", unnamed));
+	}
+
+	private static bool NamesItsContainers(string file, string? handler)
+	{
+		if (string.IsNullOrEmpty(handler))
+		{
+			return false;
+		}
+
+		var code = CodeBehind(file);
+		var at = code.IndexOf("void " + handler + "(", StringComparison.Ordinal);
+		if (at < 0)
+		{
+			return false;
+		}
+
+		// the handler's body: up to the next member
+		var end = System.Text.RegularExpressions.Regex.Match(code[(at + 5)..], @"\n\t(private|public|internal|protected)\s");
+		var body = end.Success ? code.Substring(at, end.Index + 5) : code[at..];
+		return body.Contains("SetName(", StringComparison.Ordinal);
+	}
+
+	private static bool OverridesToString(string sources, string xamlType)
+	{
+		var type = xamlType[(xamlType.IndexOf(':') + 1)..];
+		if (type.Length == 0)
+		{
+			return false;
+		}
+
+		var declared = System.Text.RegularExpressions.Regex.Match(sources, @"\b(class|record|struct)\s+" + System.Text.RegularExpressions.Regex.Escape(type) + @"\b");
+		if (!declared.Success)
+		{
+			return false; // the server SDK's class, or a type not found: no ToString of ours
+		}
+
+		// the type's text: up to the next type declared at the start of a line
+		var rest = sources[declared.Index..];
+		var next = System.Text.RegularExpressions.Regex.Match(rest[10..], @"\n(public|internal|file)\s+(sealed\s+|static\s+|partial\s+|abstract\s+)*(class|record|struct|enum|interface)\s");
+		return (next.Success ? rest[..(next.Index + 10)] : rest).Contains("override string ToString", StringComparison.Ordinal);
+	}
+
+	/// <summary>What counts as saying a change: WinUI's two events, the app's helper (FluentFin.UI.Core.Live), and Home's notice slot, which says its notice itself.</summary>
+	private static readonly string[] SaysAChange = ["RaiseAutomationEvent(AutomationEvents.LiveRegionChanged", "RaiseNotificationEvent(", "Live.Say(", "Live.Watch(", "HomeNoticeSlot"];
+
+	/// <summary>"file#x:Name", "file#*" or a C# file, and why its live setting is not raised there.</summary>
+	private static readonly Dictionary<string, string> UnraisedAllowed = new(StringComparer.Ordinal)
+	{
+		["FluentFin/Controls/MpvPlayerControls.xaml#SubtitleDelayValue"] = "said by the buttons that change it (Announce(DelayName(..), \"SubtitleDelay\")); a second raise would say it twice",
+		["FluentFin/Views/CollectionPage.xaml#*"] = "owed: uic:Live.Says on SummaryText and PlaylistMessageText (the file was another stream's when 1.22's helper was written)",
+		["FluentFin/Views/CollectionsPage.xaml#*"] = "owed: uic:Live.Says on its two lines (the same)",
+		["FluentFin/Dialogs/SiloProfileDialog.cs"] = "its one live region is an InfoBar, which says itself when it opens",
+		["FluentFin/ViewModels/LoginViewModel.cs"] = "owed: Live.Watch(status) on the Quick Connect panel's line (the file was another stream's)",
+	};
+
+	/// <summary>
+	/// A live setting alone says nothing in WinUI: the app raises the event when the content changes (Microsoft's sample: "a
+	/// LiveRegionChanged event must be raised in code-behind"). Twenty-one files set one and raised nothing until 1.22.
+	/// </summary>
+	[Fact]
+	public void EveryLiveRegion_IsRaised()
+	{
+		var silent = new List<string>();
+		var seen = 0;
+		foreach (var file in AppAndPluginXamlFiles().Where(f => !UnraisedAllowed.ContainsKey(f + "#*")))
+		{
+			string? code = null;
+			foreach (var region in Load(file).Descendants().Where(e => (string?)e.Attribute("AutomationProperties.LiveSetting") is { } setting && setting != "Off"))
+			{
+				seen++;
+				var name = (string?)region.Attribute(Xaml + "Name");
+				var says = region.Attributes().Any(a => a.Name.LocalName == "Live.Says" && a.Value == "True");
+				if (says)
+				{
+					Assert.True(region.Name.LocalName == "TextBlock", $"{file}:{((IXmlLineInfo)region).LineNumber} Live.Says watches a TextBlock's text; this is a {region.Name.LocalName}: use Live.Say in code");
+					continue;
+				}
+
+				if (region.Name.LocalName == "InfoBar" || (name is not null && UnraisedAllowed.ContainsKey($"{file}#{name}")))
+				{
+					continue; // an InfoBar says itself when it opens
+				}
+
+				code ??= CodeBehind(file);
+				if (name is not null && System.Text.RegularExpressions.Regex.IsMatch(code, @"\b" + name + @"\b") && SaysAChange.Any(code.Contains))
+				{
+					continue;
+				}
+
+				silent.Add($"{file}:{((IXmlLineInfo)region).LineNumber} {region.Name.LocalName} {name}");
+			}
+		}
+
+		foreach (var file in SourceFiles("FluentFin").Concat(SourceFiles("FluentFin.Plugins")).Where(f => !UnraisedAllowed.ContainsKey(f)))
+		{
+			var text = File.ReadAllText(Path.Combine(RepoRoot, file));
+			if (text.Contains("SetLiveSetting(", StringComparison.Ordinal) && !SaysAChange.Any(text.Contains))
+			{
+				silent.Add($"{file}: SetLiveSetting, and nothing raised");
+			}
+		}
+
+		Assert.True(seen >= 30, $"only {seen} live regions were found: the loader is reading the wrong place");
+		Assert.True(silent.Count == 0,
+			"These lines are marked live and nothing tells Narrator when they change. On a TextBlock add uic:Live.Says=\"True\" beside the LiveSetting "
+			+ "(xmlns:uic=\"using:FluentFin.UI.Core\"); in code call Live.Watch(line) or Live.Say(near, text, id). Not both: it would be said twice.\n" + string.Join("\n", silent));
+	}
+
+	/// <summary>A line that some code already announces by name must not also be watched: Narrator would say it twice.</summary>
+	[Fact]
+	public void NoLiveRegion_IsSaidTwice()
+	{
+		var twice = new List<string>();
+		foreach (var file in AppAndPluginXamlFiles())
+		{
+			var code = CodeBehind(file);
+			foreach (var region in Load(file).Descendants().Where(e => e.Attributes().Any(a => a.Name.LocalName == "Live.Says")))
+			{
+				// FromElement(TheLine) is how the app's own raises name their element
+				if ((string?)region.Attribute(Xaml + "Name") is { } name && System.Text.RegularExpressions.Regex.IsMatch(code, @"(FromElement|CreatePeerForElement|Live\.Watch|Live\.Say)\(\s*" + name + @"\b"))
+				{
+					twice.Add($"{file}:{((IXmlLineInfo)region).LineNumber} {name}");
+				}
+			}
+		}
+
+		Assert.True(twice.Count == 0, "Watched in the XAML (Live.Says) and raised in the code-behind as well:\n" + string.Join("\n", twice));
+	}
+
+	private static IEnumerable<string> AppAndPluginXamlFiles() =>
+		AppXamlFiles().Concat(SourceFiles("FluentFin.Plugins", "*.xaml"));
+
+	private static IEnumerable<string> SourceFiles(string project, string pattern = "*.cs") =>
+		Directory.EnumerateFiles(Path.Combine(RepoRoot, project), pattern, SearchOption.AllDirectories)
+			.Where(f => !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}") && !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}"))
+			.Select(f => Path.GetRelativePath(RepoRoot, f).Replace('\\', '/'))
+			.OrderBy(f => f, StringComparer.Ordinal);
+
+	/// <summary>The C# beside a XAML file: Page.xaml.cs and the other parts of its class (Page.Something.cs).</summary>
+	private static string CodeBehind(string xamlFile)
+	{
+		var full = Path.Combine(RepoRoot, xamlFile);
+		var stem = Path.GetFileNameWithoutExtension(full);
+		return string.Join("\n", Directory.EnumerateFiles(Path.GetDirectoryName(full)!, stem + "*.cs").OrderBy(f => f, StringComparer.Ordinal).Select(File.ReadAllText));
+	}
+
+	private static string AllSourceUnderUi() =>
+		string.Join("\n", Directory.EnumerateFiles(RepoRoot, "*.cs", SearchOption.AllDirectories)
+			.Where(f => !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}") && !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}"))
+			.Where(f => !f.Contains(".Tests" + Path.DirectorySeparatorChar))
+			.Select(File.ReadAllText));
+
 	private static string Describe(XElement button) =>
 		(string?)button.Attribute(Xaml + "Name") ?? (string?)button.Attribute("Content") ?? (string?)button.Attribute("Command") ?? "";
 

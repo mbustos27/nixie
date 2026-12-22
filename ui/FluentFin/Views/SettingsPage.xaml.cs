@@ -128,6 +128,15 @@ public sealed partial class SettingsPage : Page
 		// leaving the page: every setting shows again next time (a word left in the box would hide most of them, unseen)
 		Unloaded += (_, _) => FindBox.Text = "";
 
+		// 1.22 (accessibility, SE-1): "Test my connection" writes its result into the card's description, which is no line of its own
+		DirectLink.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName == nameof(DirectLink.Result))
+			{
+				FluentFin.UI.Core.Live.Say(TestConnectionCard, DirectLink.Result, "NixieDirectLinkTest");
+			}
+		};
+
 		// 1.13: the accent picker follows the accent (a theme switch shows that theme's choice) while the page is shown
 		Loaded += (_, _) => AccentPicker.Attach();
 		Unloaded += (_, _) => AccentPicker.Detach();

@@ -23,6 +23,7 @@ internal sealed class HomeNoticeSlot
 	private readonly Button _hide;
 	private bool _attached;
 	private HomeNotice? _notice;
+	private HomeNotice? _said;
 
 	/// <param name="panel">The notice (its <c>Margin</c> is set here: 24 a side, its place from the bottom).</param>
 	/// <param name="undo">Its Undo button.</param>
@@ -114,6 +115,15 @@ internal sealed class HomeNoticeSlot
 			notice.CanUndo ? () => _undo.Visibility == Visibility.Visible && _undo.Focus(FocusState.Keyboard) : null, drawn: !notice.Silent);
 		UndoNotices.Shared.Measured(this, _panel.ActualHeight);
 		Place();
+
+		// 1.22 (accessibility, HO-1): Narrator hears it as it appears, as the library's notice is heard (UndoToast), and once:
+		// coming back to the page shows the same notice again without saying it again
+		if (!notice.Silent && !ReferenceEquals(notice, _said))
+		{
+			_said = notice;
+			var words = notice.Message.TrimEnd(); // "Removed Dune from Continue watching": a sentence of its own before the hint
+			FluentFin.UI.Core.Live.Say(_panel, notice.CanUndo ? $"{(words.EndsWith('.') ? words : words + ".")} Undo with Control+Z." : words, "NixieUndoNotice");
+		}
 	}
 
 	/// <summary>Nixie 1.14.1 (BH-1141-m1): whether a page draws <paramref name="notice"/>: not when there is none, nor a silent one (its kind off).</summary>

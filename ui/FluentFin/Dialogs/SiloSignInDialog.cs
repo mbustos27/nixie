@@ -70,6 +70,7 @@ public static class SiloSignInDialog
 		var ring = new ProgressRing { Width = 16, Height = 16, IsActive = false };
 		var status = new TextBlock { TextWrapping = TextWrapping.Wrap };
 		AutomationProperties.SetLiveSetting(status, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
+		FluentFin.UI.Core.Live.Watch(code, status); // 1.22 (accessibility, DL-1): the code and each step are said as they change (the error bar says itself)
 		var busy = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { ring, status } };
 		var error = new InfoBar { Severity = InfoBarSeverity.Warning, IsClosable = false, IsOpen = false };
 		AutomationProperties.SetLiveSetting(error, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Assertive);
