@@ -199,6 +199,8 @@ Coming, nothing dated yet:
 
 Released, newest first:
 
+- **1.20.1** (December 21, 2026): Watch together keeps both players in step, Silo posters are back where they were blank, and
+  the mini player leaves nothing over the video.
 - **1.20** (December 20, 2026): memory limit, mini player, chapters, Friends, Watch together, and a direct link that needs
   no router setting.
 - **Nixie for TV 1.4.1** (December 20, 2026): two fixes to "Still watching?" and the seek preview.

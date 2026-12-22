@@ -290,7 +290,8 @@ The repository is public.
   - no advice, doc or app text sends anyone to the server's dashboard, logs, scans, plugins, metadata or restarts;
   - problems are diagnosed from Nixie's own logs and a test server;
   - test as an ordinary user (the QA servers' ordinary user, or the fake server's `--not-admin`).
-- **Outside keys** come from environment variables, set only on the release build PC:
+- **Outside keys** come from environment variables, set on the release build PC and as GitHub repository
+  secrets for `release.yml`:
   - `NIXIE_TMDB_TOKEN`, and `NIXIE_TRAKT_CLIENT_ID` (else `NIXIE_LIVE_TRAKT_CLIENT_ID`);
   - the build writes them into `Nixie.dll` only, and a gate fails it if they show up anywhere else;
   - check that one is set by its length or prefix only, never by printing it;
