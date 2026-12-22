@@ -209,7 +209,8 @@ def _profiles(outer):
             "created_at": "2026-11-28T12:08:10.000Z", "updated_at": "2026-11-28T12:08:10.000Z"}
     items = [dict(base, id=PRIMARY, name="Main", has_pin=False, is_primary=True)]
     if outer.silo.get("native_profiles") == "pin":
-        items.append(dict(base, id=LOCKED, name="locked", has_pin=True, is_primary=False))
+        # 1.22: native_pin_name names it (the PIN prompt's checks: "Kid", a 40-character name)
+        items.append(dict(base, id=LOCKED, name=str(outer.silo.get("native_pin_name") or "locked"), has_pin=True, is_primary=False))
     if outer.silo.get("native_profiles") == "kids":   # 1.12 (B6, age limits): a child's profile with a content-rating ceiling
         items.append(dict(base, id=KIDS, name="Kids", has_pin=False, is_primary=False, is_child=True, max_content_rating=KIDS_CEILING))
     return items

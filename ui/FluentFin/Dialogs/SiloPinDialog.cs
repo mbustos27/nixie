@@ -17,6 +17,9 @@ public static class SiloPinDialog
 
 	public const string NotNow = "Not now";
 
+	/// <summary>The width of the PIN box, and of the title's lines.</summary>
+	private const double ContentWidth = 360;
+
 	/// <param name="closed">Cancelled when the profile is no longer the one in use (signed out, another profile): the prompt closes.</param>
 	public static async Task<SiloPinAnswer> ShowAsync(XamlRoot? root, SiloPinPromptViewModel vm, CancellationToken closed)
 	{
@@ -36,13 +39,18 @@ public static class SiloPinDialog
 		var dialog = new ContentDialog
 		{
 			Title = vm.Title,
-			// one size from first to last: the ring's and the message's room is kept
-			Content = new StackPanel { Spacing = 12, Width = 360, MinHeight = 170, Children = { pin, ring, error } },
+			// one size from first to last: the ring's and the message's room is kept. Under the title's start: a long name made the
+			// card wider than this, and the box stood in its middle, off to one side of the title
+			Content = new StackPanel { Spacing = 12, Width = ContentWidth, MinHeight = 170, HorizontalAlignment = HorizontalAlignment.Left, Children = { pin, ring, error } },
 			PrimaryButtonText = Continue,
 			CloseButtonText = NotNow,
 			DefaultButton = ContentDialogButton.Primary,
 			XamlRoot = root,
 		};
+		// the card is no wider than the box and its margins (24 a side, the card's own border), so a long name's title wraps at the
+		// box's width: one card width for any name
+		FluentFin.Services.GlassDialog.SetPanelMaxWidth(dialog, ContentWidth + 50);
+		dialog.Resources["ContentDialogMaxWidth"] = ContentWidth + 50;
 		if (root.Content is FrameworkElement content)
 		{
 			dialog.RequestedTheme = content.ActualTheme;
@@ -77,6 +85,9 @@ public static class SiloPinDialog
 				args.Cancel = !renewed && !closed.IsCancellationRequested; // stays open for the words (no PIN, a wrong one, the profile locked)
 				if (args.Cancel)
 				{
+					// the box is enabled again first: its own update is still queued here, a disabled box takes no focus, and the
+					// keyboard stayed on Not now (seen on screen: Enter after a wrong PIN then closed the prompt)
+					Show();
 					pin.Focus(FocusState.Programmatic); // the box again, for another try by the person
 				}
 			}

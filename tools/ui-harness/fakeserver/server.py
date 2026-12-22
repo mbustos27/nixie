@@ -235,6 +235,8 @@ SILO_DEFAULTS = {
     # the profiles one | pin (a PIN profile "locked", PIN 1234), and whether the account's password works on the layer
     "native_layer": "on",
     "native_profiles": "one",
+    # 1.22 (the PIN prompt's on-screen checks): the PIN profile's name ("" = "locked"), settable mid-run
+    "native_pin_name": "",
     "native_password_login": False,
     # 1.12 (B6, age limits): native_profiles "kids" adds the profile "Kids" with a PG ceiling (every native list and page hides what's
     # above it); GET /api/v2/profiles answers this status instead (0 off: the profiles' limits can't be read); each profile's watchlist
