@@ -3,8 +3,15 @@
 ## Unreleased
 
 Merged to `main` since 1.20.0, newest first: engines with no screens yet, a server draft and a site. Their code is in
-1.20.1's files, but nothing in the app calls it.
+1.20.1's files, but nothing in the app calls it. What a viewer can use already says so.
 
+- **Subtitle tools in the player (for 1.21; 2026-12-21, 5:20 PM PT).** Subtitles that are early or late can be synced by ear:
+  press as a line is said and again as it shows, or pick the line you just heard from a list. Two lines 10 minutes or more
+  apart also show a file made for another frame rate, and Nixie then stretches its times with mpv's `sub-speed`, so it
+  stays right to the end instead of drifting off again. The panel also searches for other subtitles, best match first,
+  on Jellyfin; on Silo it says it isn't available. It opens from Audio and subtitles, in all four themes.
+  - Known limits: the timing is for the title and track playing and isn't saved. A subtitle found shows up the next time
+    you play the title. When Silo restarts a converted stream part-way, sync again.
 - **Friend inbox, limits against a flood (2026-12-21, 2:14 PM PT).** One sender can put 40 suggestions a day in one inbox, one
   network address 60, and a copied request is refused. A suggestion this PC couldn't save waits on the relay instead of
   being lost. Friend links have a short key fingerprint to compare. [What is still open](docs/SECURITY-REVIEW.md).

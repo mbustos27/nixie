@@ -1,5 +1,13 @@
 # Nixie roadmap
 
+Updated 2026-12-21, 5:20 PM PT: **Subtitle tools are in the player** (for 1.21; no release, no tag). The engine merged at 1:36 PM now has its screen.
+
+- **Sync by ear:** press "I hear it" and "I see it" on the same line, or pick the line just heard from the track's own text, on Silo and Jellyfin.
+- **Drift:** two lines at least 10 minutes apart tell a plain delay from a file made for another frame rate (23.976, 24, 25). The backend then sets mpv's `sub-speed` once, and the subtitles hold to the end.
+- **Search:** Jellyfin only, best match first. Silo shows "Not available on Silo".
+- **Checked on GitHub's Windows runner:** sync, Reset, search, Esc and the keyboard in the real app, in all four themes. A second run, with Silo's fixes, is under way in PR 33.
+- **Not checked:** a real server, a real file with drift, the basics gate on a PC. **TV pair: not built.**
+
 Updated 2026-12-21, 4:15 PM PT: **1.20.1 RELEASED** (tag v1.20.1 on 78c8208f; MSI, zip, sources, Seaglass MSI, 8 assets), the first release built on GitHub, with the owner's PC off (the owner: "just release without pc tests").
 
 - **Fixed since the review below:** both open Majors. Leaving the mini player leaves nothing over the video; in a SyncPlay group on mpv your own pause, play and seek reach the group.
