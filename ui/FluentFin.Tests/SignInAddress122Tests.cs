@@ -263,6 +263,79 @@ public sealed class SignInAddress122Tests : IDisposable
 		Assert.Equal(local, saved.GetAddressChoice(Cafe).AskFirst); // away from home: asked about, or (public) as before
 	}
 
+	/// <summary>
+	/// A server saved by 1.21 or earlier with a private or link-local IPv6 address: it was taken for public, so it is the
+	/// saved public address, with no network. Read by 1.22 it is a local one: asked about, on the row and at the start, until
+	/// the person remembers a network for it. The saved server is not rewritten.
+	/// </summary>
+	[Theory]
+	[InlineData("http://[fd00::20]:8096")]
+	[InlineData("http://[fe80::1ff:fe23:4567:890a]:8096")]
+	public async Task APrivateIPv6Address_AlreadySavedAsPublic_IsAskedAbout_AndTheSavedServerIsNotRewritten(string saved)
+	{
+		var old = new SavedServer
+		{
+			Id = "attic", DisplayName = "Attic", PublicUrl = saved,
+			Users = [new SavedUser { Username = "sam", Password = [1, 2, 3] }], LastUser = "sam",
+		};
+		_servers.Add(old);
+
+		foreach (var network in (NetworkFacts[])[Home, Cafe, CafeCaptive])
+		{
+			Assert.Equal(new AddressChoice(saved, true), old.GetAddressChoice(network)); // until 1.22: (saved, false), everywhere
+			Assert.Equal(new AddressChoice(saved, true), old.SignInChoice(network));
+			Assert.True(old.SignInIsAway(network));            // and a 401 from there forgets nothing
+			Assert.True(old.HoldsSecretAt(saved, network));    // nor is a kept session's token posted there
+		}
+
+		Assert.Equal((saved, ""), old.Addresses());
+
+		// the row asks; the second press is the yes; the sign-in page opens at the saved address
+		SavedServerExtensions.NetworkForTests.Value = Home;
+		var vm = Page();
+		await vm.OpenSavedServerCommand.ExecuteAsync(old);
+		Assert.StartsWith(ServerAddressChoice.AskWords("Attic", saved), vm.ErrorMessage, StringComparison.Ordinal);
+		Assert.Empty(_asked);
+		_now += TimeSpan.FromSeconds(2);
+		await vm.OpenSavedServerCommand.ExecuteAsync(old);
+		Assert.Equal([saved], _asked);
+
+		// the sign-in worked: the network is offered, and remembered only by the button; then home no longer asks
+		Assert.True(old.NoteChosenNetwork(Home));
+		vm.ShowOffer();
+		Assert.Contains(saved, vm.RememberOffer, StringComparison.Ordinal);
+		vm.RememberNetworkCommand.Execute(null);
+		ServerAddressChoice.Forget("attic");                   // a new run
+		Assert.Equal(new AddressChoice(saved, false), old.SignInChoice(Home));
+		Assert.False(old.SignInIsAway(Home));
+		Assert.True(old.SignInChoice(Cafe).AskFirst);
+
+		// read, never rewritten: the saved addresses are as 1.21 left them (an older Nixie reads the same file)
+		Assert.Equal(("", saved), (old.LocalUrl, old.PublicUrl));
+		Assert.Empty(old.LocalNetworkNames);
+	}
+
+	[Fact]
+	public void AHomeAddressSavedAsPublic_BesideALocalOne_IsNoLongerUsedByItselfAwayFromHome()
+	{
+		var both = Attic();
+		both.PublicUrl = "http://[fd00::20]:8096";
+
+		Assert.Equal(new AddressChoice(Lan, false), both.GetAddressChoice(Home));
+		Assert.Equal(new AddressChoice(Lan, true), both.GetAddressChoice(Cafe));   // until 1.22: the "public" one, unasked
+		Assert.True(both.SignInIsAway(Cafe));
+
+		// a Silo server whose Silo address is on that "public" host is not excused by it
+		var den = Den(silo: "http://[fd00::20]:8290", open: "http://[fd00::20]:8096");
+		Assert.True(den.SignInChoice(Cafe).AskFirst);
+		Assert.True(den.HoldsSecretAt(den.SiloUrl, Cafe));
+
+		// really public addresses are as before
+		var open = new SavedServer { Id = "open", PublicUrl = "http://[2001:db8::20]:8096" };
+		Assert.Equal(new AddressChoice("http://[2001:db8::20]:8096", false), open.GetAddressChoice(Cafe));
+		Assert.False(open.SignInIsAway(Cafe));
+	}
+
 	// ---- the review's M2: a network the person chose is offered, never taken
 
 	[Fact]

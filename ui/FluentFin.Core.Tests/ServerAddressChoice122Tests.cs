@@ -221,4 +221,73 @@ public sealed class ServerAddressChoice122Tests : IDisposable
 		Assert.Equal(" Windows calls this network only “Network 2”, a name many networks share, so Nixie can't remember it and asks each time.", ServerAddressChoice.AskEachTime(hotelCable));
 		Assert.Equal(" Windows gives no name for this network, so Nixie can't remember it and asks each time.", ServerAddressChoice.AskEachTime(new NetworkFacts(false, [])));
 	}
+
+	// ---- a home-network address saved as the public one (a private IPv6 address, until 1.22) is read as a local one
+
+	[Theory]
+	[InlineData("http://[fd00::20]:8096", true)]                 // unique local
+	[InlineData("http://[fe80::1ff:fe23:4567:890a]:8096", true)] // link-local
+	[InlineData("http://[fec0::20]:8096", true)]                 // site-local (old)
+	[InlineData("http://[::ffff:192.168.1.20]:8096", true)]      // an IPv4 home address written as IPv6
+	[InlineData("https://[fd00::20]:8920", true)]
+	[InlineData("http://192.168.1.20:8096", true)]
+	[InlineData("http://10.1.2.3", true)]
+	[InlineData("http://172.16.0.9:8096", true)]
+	[InlineData("http://172.32.0.9:8096", false)]
+	[InlineData("http://169.254.10.20:8096", true)]
+	[InlineData("http://[2001:db8::20]:8096", false)]            // a public IPv6 address
+	[InlineData("http://[::1]:8096", false)]                     // this PC: never asked about, on any network
+	[InlineData("http://127.0.0.1:8096", false)]
+	[InlineData("http://192.0.2.7:8096", false)]
+	[InlineData("http://nas.home.example:8096", false)]          // a name: nothing is looked up on this path
+	[InlineData("fd00::20", false)]
+	[InlineData("", false)]
+	[InlineData(null, false)]
+	public void AnAddressWrittenAsAHomeNetworkIp_IsKnown(string? url, bool home) =>
+		Assert.Equal(home, ServerAddressChoice.IsHomeLiteral(url));
+
+	[Theory]
+	[InlineData("http://[fd00::20]:8096")]
+	[InlineData("http://[fe80::1ff:fe23:4567:890a]:8096")]
+	public void APrivateIPv6Address_SavedAsThePublicOne_IsALocalOne_AskedAboutOnEveryNetworkItWasNotRememberedOn(string saved)
+	{
+		// as 1.21 saved it: the public address, no local one, no network
+		var (local, open) = ServerAddressChoice.Effective("", saved);
+		Assert.Equal((saved, ""), (local, open));
+
+		// until 1.22 this answered (saved, AskFirst: false) on every network: the saved sign-in went there by itself
+		foreach (var network in (NetworkFacts[])[Home, Cafe, CafeCaptive, new NetworkFacts(true, [])])
+		{
+			Assert.Equal(new AddressChoice(saved, true), ServerAddressChoice.Decide(local, open, [], network));
+			Assert.True(ServerAddressChoice.IsAway(local, [], network));
+		}
+
+		// the person's yes lets it go, and a network remembered for it (the offer) stops the question there only
+		Assert.Equal(new AddressChoice(saved, false), ServerAddressChoice.Decide(local, open, [], Home, allowed: true));
+		string[][] remembered = [["HomeWifi"]];
+		Assert.False(ServerAddressChoice.Decide(local, open, ServerAddressChoice.KnownNames([], remembered, Home), Home).AskFirst);
+		Assert.True(ServerAddressChoice.Decide(local, open, ServerAddressChoice.KnownNames([], remembered, Cafe), Cafe).AskFirst);
+	}
+
+	[Fact]
+	public void Effective_LeavesEveryOtherPairAsItIs_AndNeverKeepsAHomeAddressAsThePublicOne()
+	{
+		Assert.Equal((Lan, Open), ServerAddressChoice.Effective(Lan, Open));
+		Assert.Equal(("", Open), ServerAddressChoice.Effective("", Open));
+		Assert.Equal(("", Open), ServerAddressChoice.Effective(null, Open));
+		Assert.Equal((Lan, ""), ServerAddressChoice.Effective(Lan, " "));
+		Assert.Equal(("", "http://[2001:db8::20]:8096"), ServerAddressChoice.Effective("", "http://[2001:db8::20]:8096"));
+		Assert.Equal(("", "http://media.example.org:8096"), ServerAddressChoice.Effective("", "http://media.example.org:8096"));
+
+		// with a local address of its own, that one stays the local one, and the home address is not the public one: away,
+		// the local address is asked about (it was: the "public" one, by itself)
+		var (local, open) = ServerAddressChoice.Effective(Lan, "http://[fd00::20]:8096");
+		Assert.Equal((Lan, ""), (local, open));
+		Assert.Equal(new AddressChoice(Lan, false), ServerAddressChoice.Decide(local, open, HomeNames, Home));
+		Assert.Equal(new AddressChoice(Lan, true), ServerAddressChoice.Decide(local, open, HomeNames, Cafe));
+
+		// encrypted: local by the same reading, and never asked about (its certificate is checked)
+		var (tls, none) = ServerAddressChoice.Effective("", "https://[fd00::20]:8920");
+		Assert.Equal(new AddressChoice("https://[fd00::20]:8920", false), ServerAddressChoice.Decide(tls, none, [], Cafe));
+	}
 }

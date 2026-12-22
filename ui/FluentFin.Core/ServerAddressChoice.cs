@@ -93,6 +93,44 @@ public static class ServerAddressChoice
 	public static string AskAgainDone(string serverName) =>
 		$"{AppIdentity.Name} forgot the networks it remembered for {serverName}, and asks again before it signs in on them.";
 
+	/// <summary>
+	/// Whether an IP address is a home-network one: IPv4 private (10/8, 172.16/12, 192.168/16) or link-local (169.254/16);
+	/// IPv6 unique-local (fc00::/7), site-local or link-local; an IPv4 one written as IPv6 by its IPv4 form.
+	/// </summary>
+	public static bool IsHomeIp(System.Net.IPAddress address)
+	{
+		if (address.IsIPv4MappedToIPv6)
+		{
+			address = address.MapToIPv4();
+		}
+
+		if (address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6)
+		{
+			return address.IsIPv6LinkLocal || address.IsIPv6SiteLocal || address.IsIPv6UniqueLocal;
+		}
+
+		var bytes = address.GetAddressBytes();
+		return bytes.Length == 4 && (bytes[0] == 10 || (bytes[0] == 172 && bytes[1] is >= 16 and <= 31) || (bytes[0] == 192 && bytes[1] == 168) || (bytes[0] == 169 && bytes[1] == 254));
+	}
+
+	/// <summary>Whether the address is written as a home-network IP address (no name is looked up: this is read on the start path).</summary>
+	public static bool IsHomeLiteral(string? url) =>
+		Uri.TryCreate(url, UriKind.Absolute, out var address)
+		&& System.Net.IPAddress.TryParse(address.Host.Trim('[', ']'), out var ip) && IsHomeIp(ip);
+
+	/// <summary>
+	/// A saved server's two addresses as they are judged now. Until 1.22 a private or link-local IPv6 address counted as
+	/// public and was saved as the public one, with no network: a saved sign-in went to it on every network, unasked. Read
+	/// now, a public address written as a home-network IP address is a local one: it takes the local address's place when
+	/// that is empty, and is never the public one. The saved server itself is not rewritten (an older Nixie reads the same file).
+	/// </summary>
+	public static (string Local, string Public) Effective(string? localUrl, string? publicUrl)
+	{
+		var local = string.IsNullOrWhiteSpace(localUrl) ? "" : localUrl;
+		var open = string.IsNullOrWhiteSpace(publicUrl) ? "" : publicUrl;
+		return IsHomeLiteral(open) ? (local.Length > 0 ? local : open, "") : (local, open);
+	}
+
 	/// <summary>Whether the address is checked by its certificate before anything is sent (https).</summary>
 	public static bool IsEncrypted(string? url) =>
 		Uri.TryCreate(url, UriKind.Absolute, out var address) && address.Scheme == Uri.UriSchemeHttps;
