@@ -7,7 +7,7 @@ namespace FluentFin.Controls;
 
 /// <summary>
 /// Nixie 1.21 (On your other devices): <c>lc:OtherDevicesPulse.Home="{x:Bind ViewModel}"</c> on Home's row, in every theme: the row is read
-/// again every <see cref="HomeViewModel.OtherDevicesEvery"/> while its page is in the window and the window is in sight. Leaving Home stops the
+/// once Home is drawn, and again every <see cref="HomeViewModel.OtherDevicesEvery"/> while its page is in the window and the window is in sight. Leaving Home stops the
 /// timer; a minimized window asks nothing (design rule 5).
 /// </summary>
 public static class OtherDevicesPulse
@@ -47,7 +47,7 @@ public static class OtherDevicesPulse
 		{
 			timer = row.DispatcherQueue.CreateTimer();
 			timer.Interval = HomeViewModel.OtherDevicesEvery;
-			timer.Tick += UiDispatch.WeakTick(row, "Home's other devices", static (element, _) =>
+			timer.Tick += UiDispatch.WeakTick(row, "Home's other devices", static (element, ticked) =>
 			{
 				if (element.XamlRoot?.IsHostVisible == true && GetHome(element) is { } home)
 				{
@@ -58,5 +58,7 @@ public static class OtherDevicesPulse
 		}
 
 		timer.Start();
+		// the first read waits for the page: the first screen never waits for the row (design rule 1)
+		UiDispatch.Enqueue(row.DispatcherQueue, "Home's other devices, the first read", () => _ = GetHome(row)?.RefreshOtherDevices(), DispatcherQueuePriority.Low);
 	}
 }

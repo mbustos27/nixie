@@ -58,8 +58,8 @@ public sealed partial class OtherDeviceCard : ObservableObject
 
 /// <summary>
 /// Nixie 1.21 (On your other devices): Home's row of what the user's other devices play, with Continue here. Jellyfin's session list
-/// (<c>GET /Sessions</c>); Silo's has no documented read, so a Silo sign-in has no row. Asked after the first screen, and again while Home is on
-/// screen (the row's control has the timer: <c>OtherDevicesPulse</c>).
+/// (<c>GET /Sessions</c>); Silo's has no documented read, so a Silo sign-in has no row. Asked once Home is drawn, and again while it is on
+/// screen, by the row itself (<c>OtherDevicesPulse</c>): Home's own load never asks for it.
 /// </summary>
 public partial class HomeViewModel
 {
