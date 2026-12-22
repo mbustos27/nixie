@@ -199,7 +199,7 @@ public sealed partial class WatchFlowTests : IDisposable
 	{
 		var (sam, bob) = await Friends(Make("Sam"), Make("Bob"));
 		Assert.Null(await sam.Flow!.InviteAsync(sam.Friend, Film));
-		Assert.Equal("Waiting for Bob to join…", sam.Session.Status);
+		Assert.StartsWith("Waiting for Bob to join…", sam.Session.Status);
 		await Until(() => bob.Flow!.Pending is not null);
 		var card = bob.Flow!.Pending!;
 		Assert.Equal(("Sam invites you to watch together.", "", "Join Sam's watch party"), (card.Text, card.Detail, card.JoinName));
@@ -367,7 +367,7 @@ public sealed partial class WatchFlowTests : IDisposable
 		Assert.Null(later.HostRoom("Sam", with: "Bob"));
 		sam.Clock.Ahead = WatchInvite.PunchLifetime + TimeSpan.FromSeconds(5);
 		later.Tick();
-		Assert.Equal(("Bob didn't join before the invite ran out.", false), (later.Status, later.IsActive));
+		Assert.Equal(("Bob didn't join before the invite ran out. " + PartyText.RoomNeeds, false), (later.Status, later.IsActive));
 	}
 
 	[Fact]

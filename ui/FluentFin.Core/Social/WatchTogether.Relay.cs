@@ -223,7 +223,7 @@ public sealed partial class WatchTogetherSession
 
 		InviteCode = invite.ToCode();
 		link.Closed += () => EndedOnRelay(link);
-		Say(with is null ? "Waiting for a friend to join…" : PartyText.Waiting(with));
+		Say(with is null ? "Waiting for a friend to join…" : PartyText.WaitingInRoom(with));
 		AcceptOnRelay(link);
 		StartTimer();
 		return null;

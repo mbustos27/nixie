@@ -682,7 +682,7 @@ public sealed partial class WatchTogetherSession : IDisposable
 		// 1.20.1: an answer taken in time keeps its tries (they end by themselves): only an invite nobody answered runs out
 		if (Role == WatchRole.Host && _host is { GuestName: null } and not PunchedHostLink { IsAnswered: true } && now >= _inviteExpires)
 		{
-			Leave(PartyText.InviteRanOut);
+			Leave(_host is RelayHostLink && _punchInvite is null && _with is not null ? PartyText.RoomInviteRanOut : PartyText.InviteRanOut); // 1.23: the room's own invite
 			return;
 		}
 

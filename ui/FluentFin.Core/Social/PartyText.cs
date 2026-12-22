@@ -23,6 +23,17 @@ public static class PartyText
 
 	public static string RanOut(string who) => $"{who} didn't join before the invite ran out.";
 
+	/// <summary>
+	/// What an invite with no address in it needs of the friend (Direct link is off here): a Nixie older than 1.23 can't read one, shows nothing for it, and
+	/// its user is never told. The fact, and the other way.
+	/// </summary>
+	public const string RoomNeeds = "This kind of invite needs Nixie 1.23 or newer on their PC. For an older Nixie, use Connect another way.";
+
+	/// <summary>The session's own word for such an invite running out (<see cref="Ended"/> names the friend).</summary>
+	public const string RoomInviteRanOut = "The invite ran out. " + RoomNeeds;
+
+	public static string WaitingInRoom(string who) => $"{Waiting(who)} {RoomNeeds}";
+
 	public static string NotNow(string who) => $"{who} can't join right now.";
 
 	public static string TookBack(string who) => $"{who} took the invite back.";
@@ -39,6 +50,7 @@ public static class PartyText
 	{
 		PunchText.Failed or PunchText.GuestTimedOut or RelayText.Failed => CouldNotConnect(with),
 		InviteRanOut => RanOut(with),
+		RoomInviteRanOut => $"{RanOut(with)} {RoomNeeds}",
 		RelayText.Left => Left(with),
 		RelayText.Lost or "The watch party ended: your friend's connection closed." or "The watch party ended: the host's connection closed." => Gone(with),
 		_ => why,

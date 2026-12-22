@@ -251,4 +251,26 @@ public sealed partial class WatchFlowTests
 		Assert.InRange(watch.ElapsedMilliseconds, 0, 2500);
 		Assert.False(sam.Session.IsActive);
 	}
+
+	// ---- M4: with Direct link off (the default) the invite has no address in it, and a Nixie 1.22 can't use one
+
+	[Fact]
+	public async Task An_invite_with_no_address_says_what_the_friend_needs_while_it_waits_and_when_it_runs_out()
+	{
+		var (sam, _) = await Friends(Make("Sam"), Make("Bob", flow: false, relay: false)); // Bob is on 1.22: his Nixie shows nothing for this invite
+		Assert.Null(await sam.Flow!.InviteAsync(sam.Friend));
+		Assert.Equal("Waiting for Bob to join… This kind of invite needs Nixie 1.23 or newer on their PC. For an older Nixie, use Connect another way.", sam.Session.Status);
+
+		using var later = new WatchTogetherSession(sam.Clock, timer: false) { Relay = _room.Relay() };
+		Assert.Null(later.HostRoom("Sam", with: "Bob"));
+		sam.Clock.Ahead = WatchInvite.PunchLifetime + TimeSpan.FromSeconds(5);
+		later.Tick();
+		Assert.Equal("Bob didn't join before the invite ran out. This kind of invite needs Nixie 1.23 or newer on their PC. For an older Nixie, use Connect another way.", later.Status);
+		NoRouterWords(sam);
+
+		// a direct invite is one 1.22 reads: its lines say nothing of the kind
+		var (amy, _) = await Friends(Make("Amy", NatMode.PortRestricted), Make("Cy", NatMode.PortRestricted));
+		Assert.Null(await amy.Flow!.InviteAsync(amy.Friend));
+		Assert.Equal("Waiting for Cy to join…", amy.Session.Status);
+	}
 }
