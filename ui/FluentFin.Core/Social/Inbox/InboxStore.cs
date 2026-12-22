@@ -36,8 +36,9 @@ public sealed record InboxSaved(byte[] Seed, string Name, IReadOnlyDictionary<st
 }
 
 /// <param name="Saved">Null when there is nothing yet, or it can't be read.</param>
-/// <param name="Unreadable">Something is there but can't be read (damaged, or Windows won't open it): not the same as nothing, so no new key replaces it.</param>
-public sealed record InboxLoad(InboxSaved? Saved, bool Unreadable = false);
+/// <param name="Unreadable">Something is there but can't be read (damaged, or Windows can't decrypt its key): not the same as nothing, so no new key replaces it unless the user asks.</param>
+/// <param name="Busy">Something is there and may be whole, but another program has it open or Windows doesn't allow it: it stays, and is read again later.</param>
+public sealed record InboxLoad(InboxSaved? Saved, bool Unreadable = false, bool Busy = false);
 
 /// <summary>
 /// Nixie 1.21 (friend inbox): where the inbox key and its people are kept. The app's store protects the seed for this Windows user (DPAPI), as

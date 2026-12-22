@@ -32,6 +32,7 @@ public sealed class FriendRequests
 	public const int MaxAsking = 10;
 
 	public const string UnreadableText = "Nixie couldn't read this PC's friend inbox key, so the friend inbox is off. Nothing was changed. You can make a new key in Settings.";
+	public const string BusyText = "Nixie can't open its friend inbox file: another program is using it, or Windows doesn't allow it. Nixie keeps trying.";
 	public const string NotSavedText = "Nixie couldn't save that on this PC. Check that the disk isn't full, then try again.";
 
 	private readonly Lock _lock = new();
@@ -63,6 +64,11 @@ public sealed class FriendRequests
 		if (load.Saved is { } saved)
 		{
 			return InboxIdentity.Load(saved.Seed, saved.Name) is { } mine ? (new(store, saved, mine, addFriendCode), null) : (null, UnreadableText);
+		}
+
+		if (load.Busy)
+		{
+			return (null, BusyText);
 		}
 
 		if (load.Unreadable)

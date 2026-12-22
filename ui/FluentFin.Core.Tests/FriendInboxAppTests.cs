@@ -286,6 +286,39 @@ public sealed class FriendInboxAppTests : IDisposable
 		Assert.Equal(("", null), (screen.AnswerText, sam.Inbox.WaitingAnswer));
 	}
 
+	/// <summary>1.21.1: a later answer from another friend pushed the right one out.</summary>
+	[Fact]
+	public async Task Each_friends_newest_answer_waits_its_turn()
+	{
+		var (sam, bob) = await Friends();
+		var casey = Make("Casey");
+		await casey.Inbox.AcceptAsync(casey.Inbox.Ask(sam.Link));
+		await Until(() => sam.Inbox.Book!.Asking().Count == 1);
+		await sam.Inbox.AcceptAsync(sam.Inbox.Book!.Asking().Single());
+		await Until(() => casey.Inbox.Recipients().Count == 1);
+		using var session = new WatchTogetherSession(timer: false) { Punch = LoopbackPunch() };
+		using var screen = new WatchTogetherViewModel(session, sam.Social, sam.Inbox);
+		await screen.CreateDirectInviteCommand.ExecuteAsync(null);
+		async Task<string> Send(Pc from, byte[] secret)
+		{
+			var code = Social.Punch.PunchAnswer.Create(["203.0.113.20:50001"], from.Inbox.Book!.Me.Me.Name).ToCode(secret);
+			var said = sam.Said.Count;
+			from.Inbox.SendWatch(from.Inbox.Recipients().Single(), code);
+			await Until(() => sam.Said.Count > said);
+			await Task.Delay(50); // the screen hears of it right after
+			return code;
+		}
+
+		await Send(bob, new byte[16]);
+		var wrong = await Send(bob, new byte[16]);
+		var right = await Send(casey, WatchInvite.TryParse(screen.InviteCode)!.Secret);
+		Assert.Equal((wrong, "Bob sent this answer. Press Connect."), (screen.AnswerText, screen.FromInbox));
+		screen.TakeAnswerCommand.Execute(null);
+		Assert.Equal((Social.Punch.PunchText.NotYourAnswer, right, "Casey sent this answer. Press Connect."), (screen.Notice, screen.AnswerText, screen.FromInbox));
+		screen.TakeAnswerCommand.Execute(null);
+		Assert.Equal(("", ""), (screen.Notice, screen.AnswerText));
+	}
+
 	private static Social.Punch.PunchService LoopbackPunch()
 	{
 		var net = new Punch.FakeInternet();
@@ -507,6 +540,42 @@ public sealed class FriendInboxAppTests : IDisposable
 		await again.Inbox.StartAsync();
 		Assert.Equal((link, bob.Inbox.Book!.Me.Me.Id), (again.Link, again.Inbox.Book!.Friends().Single().Id));
 		Assert.Single(Directory.GetFiles(sam.Folder, "inbox.json.unreadable-*"));
+	}
+
+	/// <summary>1.21.1: a whole file another program had open counted as damaged, and the offered new key set it aside.</summary>
+	[Fact]
+	public async Task A_file_in_use_is_not_damaged_and_is_read_again_by_itself()
+	{
+		var (sam, _) = await Friends();
+		var link = sam.Link;
+		await sam.Inbox.DisposeAsync();
+		var again = Make("Sam", sam.Folder, sam.Settings);
+		using (new FileStream(Path.Combine(sam.Folder, FileInboxStore.FileName), FileMode.Open, FileAccess.Read, FileShare.None))
+		{
+			await again.Inbox.StartAsync();
+			Assert.Equal((FriendRequests.BusyText, false), (again.Inbox.StatusText, again.Inbox.NeedsNewKey));
+			await again.Inbox.MakeNewKeyAsync();
+		}
+
+		await Until(() => again.Inbox.Book is not null);
+		Assert.Equal((link, 1), (again.Link, again.Inbox.Book!.Friends().Count));
+		Assert.Empty(Directory.GetFiles(sam.Folder, "*.unreadable-*"));
+	}
+
+	/// <summary>1.21.1: damaged when the button came up, in use when it is pressed: it stays.</summary>
+	[Fact]
+	public async Task A_new_key_leaves_a_file_that_is_in_use_by_then()
+	{
+		var sam = Make("Sam");
+		var path = Path.Combine(sam.Folder, FileInboxStore.FileName);
+		File.WriteAllText(path, "{");
+		await sam.Inbox.SetEnabledAsync(true);
+		Assert.True(sam.Inbox.NeedsNewKey);
+		using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Delete)) // it could be moved, not read
+		{
+			await sam.Inbox.MakeNewKeyAsync();
+			Assert.Equal((FriendRequests.BusyText, true), (sam.Inbox.StatusText, File.Exists(path)));
+		}
 	}
 
 	[Fact]

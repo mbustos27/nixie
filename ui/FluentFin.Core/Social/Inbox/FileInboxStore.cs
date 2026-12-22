@@ -46,7 +46,7 @@ public sealed class FileInboxStore(string path, Func<byte[], byte[]> protect, Fu
 		}
 		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
 		{
-			return new InboxLoad(null, true); // in use or not allowed: it may be whole, so nothing takes its place
+			return new InboxLoad(null, Busy: true); // in use or not allowed: it may be whole, so nothing takes its place
 		}
 	}
 

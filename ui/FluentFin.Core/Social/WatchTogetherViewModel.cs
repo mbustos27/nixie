@@ -250,7 +250,7 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 	/// <summary>The answers so far were for an earlier invite.</summary>
 	private void DropAnswer()
 	{
-		_inbox?.WatchDone(_inbox.WaitingAnswer?.WatchCode);
+		_inbox?.DropAnswers();
 		ClearAnswer();
 	}
 
@@ -320,10 +320,9 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 		if (result == true && opening.OutsideOf(port) is var outside && outside != port)
 		{
 			using var me = _store.Identity(FriendsViewModel.DefaultName);
-			if (_session.NamePort(outside, me))
-			{
-				text = $"The router opened port {outside} instead of {port}. The invite now names it: copy it again if you already sent it.";
-			}
+			text = _session.NamePort(outside, me)
+				? $"The router opened port {outside} instead of {port}. The invite now names it: copy it again if you already sent it."
+				: $"The router opened port {outside} instead of {port}. The invite stays as it is, because it names this PC's own address.";
 		}
 
 		if (text.Length > 0)
