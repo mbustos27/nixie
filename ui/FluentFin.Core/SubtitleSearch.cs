@@ -35,7 +35,7 @@ public static partial class SubtitleSearch
 
 	/// <summary>
 	/// 1.21: the language to look for: the profile's preferred subtitle language, else the showing track's, else this PC's. The first that
-	/// names a language (two or three letters, or a culture's name).
+	/// names a language (two or three letters, or a culture's name such as "en-US").
 	/// </summary>
 	public static CultureInfo LanguageFor(string? preferred, string? showing, CultureInfo own) =>
 		LanguageOf(preferred) ?? LanguageOf(showing) ?? LanguageOf(own.TwoLetterISOLanguageName) ?? CultureInfo.GetCultureInfo("en");
@@ -47,13 +47,13 @@ public static partial class SubtitleSearch
 			return null;
 		}
 
-		code = code.Trim();
+		code = code.Trim().Split('-', '_')[0]; // "en-US" is searched as English
 		return s_languages.Value.FirstOrDefault(c => code.Equals(c.TwoLetterISOLanguageName, StringComparison.OrdinalIgnoreCase)
-			|| code.Equals(c.ThreeLetterISOLanguageName, StringComparison.OrdinalIgnoreCase) || code.Equals(c.Name, StringComparison.OrdinalIgnoreCase)
+			|| code.Equals(c.ThreeLetterISOLanguageName, StringComparison.OrdinalIgnoreCase)
 			|| Bibliographic.TryGetValue(code, out var other) && other == c.ThreeLetterISOLanguageName);
 	}
 
-	// the plain languages first ("English" before "English (United States)")
+	// the plain names first ("zh" before "zh-Hans")
 	private static readonly Lazy<CultureInfo[]> s_languages = new(() =>
 		[.. CultureInfo.GetCultures(CultureTypes.NeutralCultures).Where(c => c.Name.Length > 0).OrderBy(c => c.Name.Length)]);
 

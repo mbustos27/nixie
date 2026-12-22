@@ -1,0 +1,385 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using FluentFin.Core.Mpv;
+using Jellyfin.Sdk.Generated.Models;
+
+namespace FluentFin.Core.Tests;
+
+/// <summary>Nixie 1.21: the player's Subtitle tools panel (MpvControlsViewModel.SubtitleTools.cs): what a press, a picked line and a search come to.</summary>
+public sealed class SubtitleToolsPanelTests
+{
+	private const double Film = 24000d / 1001;
+	private static readonly string Item = Guid.NewGuid().ToString("N");
+	private static readonly BridgeTrack English = new(3, "eng", "English - SUBRIP", Codec: "subrip");
+	private static readonly BridgeTrack Spanish = new(4, "spa", "Spanish - SUBRIP", Codec: "subrip");
+	private static readonly BridgeTrack Pictures = new(5, "eng", "English - PGS", Codec: "pgssub");
+
+	private readonly List<(string Command, JsonObject? Args)> _sent = [];
+	private readonly List<SubtitleTextAsk> _asked = [];
+	private readonly MpvControlsViewModel _vm;
+
+	public SubtitleToolsPanelTests()
+	{
+		_vm = new MpvControlsViewModel((command, args) =>
+		{
+			_sent.Add((command, args?.DeepClone() as JsonObject));
+			return Task.CompletedTask;
+		}, () => new DateTimeOffset(2026, 12, 22, 1, 0, 0, TimeSpan.Zero))
+		{
+			SubtitleTextOf = ask =>
+			{
+				_asked.Add(ask);
+				return Task.FromResult<string?>(Srt());
+			},
+		};
+		_vm.OnItem(new BridgeItem(Item, "Film", "Movie"));
+		Tracks(English, Spanish, Pictures);
+		At(0);
+	}
+
+	/// <summary>A line every 10 s for two hours: "line 0" at 0:00, "line 1" at 0:10.</summary>
+	private static string Srt()
+	{
+		var text = new StringBuilder();
+		for (var i = 0; i < 720; i++)
+		{
+			var start = TimeSpan.FromSeconds(i * 10);
+			text.Append(CultureInfo.InvariantCulture, $"{i + 1}\n{start:hh\\:mm\\:ss\\,fff} --> {start + TimeSpan.FromSeconds(2):hh\\:mm\\:ss\\,fff}\nline {i}\n\n");
+		}
+
+		return text.ToString();
+	}
+
+	private void Tracks(params BridgeTrack[] subtitles) =>
+		_vm.OnEvent(new BridgeEvent(Bridge.Events.Tracks, JsonSerializer.SerializeToNode(new BridgeTracks([], subtitles), Bridge.JsonOptions)));
+
+	/// <summary>The player paused at a position: what a press then takes.</summary>
+	private void At(double seconds, int subtitle = 3)
+	{
+		var (at, length) = (TimeSpan.FromSeconds(seconds).Ticks, TimeSpan.FromHours(2).Ticks);
+		_vm.OnState(new BridgeState
+		{
+			State = Bridge.States.Paused, ItemId = Item, MediaSourceId = "m1", PlaySessionId = "s1", DurationTicks = length,
+			SubtitleStreamIndex = subtitle, PositionTicks = at,
+		});
+		_vm.OnPosition(new BridgePosition(at, length));
+	}
+
+	private async Task Open(int subtitle = 3)
+	{
+		At(0, subtitle);
+		_vm.SetSubtitleToolsOpen(true);
+		await Until(() => _vm.LinesNote.Length == 0 || !_vm.LinesNote.StartsWith("Reading", StringComparison.Ordinal));
+	}
+
+	private static async Task Until(Func<bool> done)
+	{
+		for (var i = 0; i < 500 && !done(); i++)
+		{
+			await Task.Delay(10);
+		}
+
+		Assert.True(done());
+	}
+
+	private async Task HearAndPick(double heard, string line)
+	{
+		At(heard);
+		await _vm.MarkHeard();
+		await _vm.PickLine(_vm.SubtitleLines.Single(l => l.Text == line));
+	}
+
+	private (double Seconds, double? Scale)[] Sent => [.. _sent.Where(x => x.Command == Bridge.Commands.SetSubtitleDelay)
+		.Select(x => ((double)x.Args!["seconds"]!, (double?)x.Args["scale"]))];
+
+	// -- two presses ---------------------------------------------------------------------------------------------------
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task Two_presses_in_either_order_set_the_delay(bool heardFirst)
+	{
+		_vm.SubtitleTextOf = null; // no text needed for this
+		await Open();
+		At(100);
+		await (heardFirst ? _vm.MarkHeard() : _vm.MarkShown());
+		Assert.Empty(Sent);
+		Assert.Contains(heardFirst ? "I see it" : "I hear it", _vm.SyncMessage, StringComparison.Ordinal);
+		At(102);
+		await (heardFirst ? _vm.MarkShown() : _vm.MarkHeard());
+
+		Assert.Equal([(heardFirst ? -2.0 : 2.0, null)], Sent);
+		Assert.StartsWith("In sync here", _vm.SyncMessage, StringComparison.Ordinal);
+		Assert.False(_vm.IsHeardMarked || _vm.IsShownMarked);
+	}
+
+	[Fact]
+	public async Task Presses_too_far_apart_change_nothing_and_say_so()
+	{
+		await Open();
+		At(100);
+		await _vm.MarkHeard();
+		At(200);
+		await _vm.MarkShown();
+		Assert.Empty(Sent);
+		Assert.Contains("too far apart", _vm.SyncMessage, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public async Task With_subtitles_off_a_press_says_to_turn_them_on()
+	{
+		await Open(subtitle: -1);
+		await _vm.MarkHeard();
+		Assert.False(_vm.IsHeardMarked);
+		Assert.Equal("Turn subtitles on first.", _vm.SyncMessage);
+	}
+
+	// -- the line just heard -------------------------------------------------------------------------------------------
+
+	[Fact]
+	public async Task The_lines_around_the_press_are_offered_and_the_picked_one_sets_the_delay()
+	{
+		await Open();
+		At(101.5);
+		await _vm.MarkHeard();
+		Assert.Equal(MpvControlsViewModel.LinesOffered, _vm.SubtitleLines.Count);
+		Assert.Contains(_vm.SubtitleLines, l => l.Name == "1:40, line 10");
+		await _vm.PickLine(_vm.SubtitleLines.Single(l => l.Text == "line 10"));
+		Assert.Equal([(1.5, null)], Sent);
+		Assert.Empty(_vm.SubtitleLines);
+	}
+
+	[Fact]
+	public async Task The_text_is_asked_for_once_per_track_and_only_with_the_panel_open()
+	{
+		At(5);
+		Assert.Empty(_asked);
+		await Open();
+		_vm.SetSubtitleToolsOpen(false);
+		await Open();
+		Assert.Equal([new SubtitleTextAsk(Guid.Parse(Item), "m1", "s1", 3)], _asked);
+		At(5, subtitle: 4);
+		Assert.Equal(2, _asked.Count);
+	}
+
+	[Fact]
+	public async Task A_picture_track_isnt_asked_for_and_the_buttons_still_work()
+	{
+		await Open(subtitle: 5);
+		Assert.Empty(_asked);
+		Assert.Contains("pictures", _vm.LinesNote, StringComparison.Ordinal);
+		At(100, 5);
+		await _vm.MarkHeard();
+		At(101, 5);
+		await _vm.MarkShown();
+		Assert.Equal([(-1.0, null)], Sent);
+	}
+
+	[Fact]
+	public async Task A_stream_that_starts_part_way_is_measured_on_its_own_clock()
+	{
+		_vm.StreamOffsetOf = session => session == "s1" ? 1000 : 0; // Silo converting from 16:40: the player's 0 is the video's 1000
+		await Open();
+		At(1101);
+		await _vm.MarkHeard();
+		var line = _vm.SubtitleLines.Single(l => l.Text == "line 10");
+		Assert.Equal("18:20", line.Time); // shown to the viewer in the video's time
+		await _vm.PickLine(line);
+		Assert.Equal([(1.0, null)], Sent);
+	}
+
+	// -- a delay or a frame rate ---------------------------------------------------------------------------------------
+
+	[Fact]
+	public async Task Two_lines_far_apart_find_a_file_made_for_25_fps_and_send_its_scale_once()
+	{
+		await Open();
+		// a 25 fps file over a 23.976 video: each line is said 25/23.976 times later than the file has it, plus half a second
+		var scale = 25 / Film;
+		await HearAndPick((600 * scale) + 0.5, "line 60");
+		Assert.False(_vm.SubtitleScale != 1);
+		var later = (1300 * scale) + 0.5;
+		await HearAndPick(later, "line 130");
+
+		Assert.Equal(scale, _vm.SubtitleScale, 9);
+		Assert.Equal(0.5, _vm.SubtitleDelay);
+		Assert.Equal((0.5, scale), (Sent[^1].Seconds, Math.Round(Sent[^1].Scale!.Value, 9) == Math.Round(scale, 9) ? scale : -1));
+		Assert.Contains("made for 25 fps", _vm.SubtitleTimingText, StringComparison.Ordinal);
+		Assert.Contains("runs at 23.976", _vm.SyncMessage, StringComparison.Ordinal);
+
+		// the timing holds to the end: nothing more is sent as the video plays on
+		var sent = _sent.Count;
+		At(3600);
+		At(7000);
+		Assert.Equal(sent, _sent.Count);
+	}
+
+	[Fact]
+	public async Task Two_lines_off_by_the_same_are_a_plain_delay()
+	{
+		await Open();
+		await HearAndPick(102, "line 10");
+		await HearAndPick(1302.2, "line 130");
+		Assert.Equal(1, _vm.SubtitleScale);
+		Assert.All(Sent, s => Assert.Null(s.Scale));
+		Assert.Contains("the frame rate matches", _vm.SyncMessage, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public async Task Another_cut_is_said_and_is_right_for_this_part()
+	{
+		await Open();
+		await HearAndPick(100, "line 10");
+		await HearAndPick(1312, "line 130"); // 12 s later than a line 20 minutes back: no frame rate does that
+		Assert.Equal(12, _vm.SubtitleDelay);
+		Assert.Equal(1, _vm.SubtitleScale);
+		Assert.Contains("another cut", _vm.SyncMessage, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public async Task Steps_keep_the_frame_rate_and_Reset_takes_both_back()
+	{
+		await Drifted();
+		await _vm.StepSubtitleDelay(1);
+		Assert.NotNull(Sent[^1].Scale);
+		Assert.True(_vm.HasSubtitleTiming);
+		await _vm.ResetSubtitleTiming();
+		Assert.Equal((0.0, null), Sent[^1]);
+		Assert.False(_vm.HasSubtitleTiming);
+	}
+
+	[Fact]
+	public async Task Another_track_or_another_item_starts_without_the_frame_rate()
+	{
+		await Drifted();
+		At(1400, subtitle: -1); // off and on again: the same file
+		At(1400);
+		Assert.NotEqual(1, _vm.SubtitleScale);
+		At(1400, subtitle: 4);
+		Assert.Equal((0.0, null), Sent[^1]);
+
+		At(0);
+		await Drifted();
+		_vm.OnItem(new BridgeItem(Guid.NewGuid().ToString("N"), "Next", "Movie"));
+		Assert.False(_vm.HasSubtitleTiming);
+	}
+
+	private async Task Drifted()
+	{
+		await Open();
+		await HearAndPick(600 * 25 / Film, "line 60");
+		await HearAndPick(1300 * 25 / Film, "line 130");
+		Assert.NotEqual(1, _vm.SubtitleScale);
+	}
+
+	// -- the panel ------------------------------------------------------------------------------------------------------
+
+	[Fact]
+	public async Task Esc_closes_the_panel_before_anything_else_and_the_stats_share_its_place()
+	{
+		await Open();
+		_vm.ToggleStats();
+		Assert.True(_vm.IsStatsOpen);
+		Assert.False(_vm.IsSubtitleToolsOpen);
+		_vm.SetSubtitleToolsOpen(true);
+		Assert.False(_vm.IsStatsOpen);
+		Assert.True(_vm.ClosePanels());
+		Assert.False(_vm.IsSubtitleToolsOpen);
+		Assert.False(_vm.ClosePanels());
+	}
+
+	[Fact]
+	public void With_no_subtitles_the_panel_opens_only_to_search()
+	{
+		Tracks();
+		Assert.False(_vm.HasSubtitleTools);
+		_vm.SetSubtitleToolsOpen(true);
+		Assert.False(_vm.IsSubtitleToolsOpen);
+		_vm.CanFindSubtitles = true;
+		Assert.True(_vm.HasSubtitleTools);
+		Assert.True(_vm.HasTrackChoice, "the bar's button opens the menu that has it");
+	}
+
+	// -- find -------------------------------------------------------------------------------------------------------------
+
+	private static SubtitleFindings Found(params RemoteSubtitleInfo[] infos) => new(new SubtitleSearchResult(true, infos), "English");
+
+	[Fact]
+	public async Task Results_keep_their_order_and_say_what_they_are()
+	{
+		_vm.CanFindSubtitles = true;
+		_vm.FindSubtitles = (item, track) =>
+		{
+			Assert.Equal((Item, 3), (item, track?.Index ?? 3));
+			return Task.FromResult(Found(
+				new RemoteSubtitleInfo { Id = "a", Name = "Best", IsHashMatch = true, DownloadCount = 1200 },
+				new RemoteSubtitleInfo { Id = "b", Name = " ", AiTranslated = true, FrameRate = 23.976f }));
+		};
+		await _vm.Find();
+		Assert.Equal(["Get Best, made for this file · 1,200 downloads", "Get Untitled subtitle, machine translated · 23.976 fps"], _vm.FoundSubtitles.Select(f => f.Name));
+		Assert.Equal("English, best match first. Pick one to get it.", _vm.FindMessage);
+	}
+
+	[Fact]
+	public async Task Without_a_search_nothing_is_asked()
+	{
+		var asked = 0;
+		_vm.FindSubtitles = (_, _) =>
+		{
+			asked++;
+			return Task.FromResult(Found());
+		};
+		await _vm.Find();
+		Assert.Equal(0, asked);
+	}
+
+	[Fact]
+	public async Task An_answer_for_the_last_item_is_dropped()
+	{
+		_vm.CanFindSubtitles = true;
+		var answer = new TaskCompletionSource<SubtitleFindings>();
+		_vm.FindSubtitles = (_, _) => answer.Task;
+		var search = _vm.Find();
+		_vm.OnItem(new BridgeItem(Guid.NewGuid().ToString("N"), "Next", "Movie"));
+		answer.SetResult(Found(new RemoteSubtitleInfo { Id = "a", Name = "Old" }));
+		await search;
+		Assert.Empty(_vm.FoundSubtitles);
+		Assert.False(_vm.IsFinding);
+	}
+
+	[Theory]
+	[InlineData(true, "Got it")]
+	[InlineData(false, "hasn’t turned up")]
+	public async Task A_pick_says_whether_the_server_has_it(bool there, string says)
+	{
+		_vm.GetSubtitle = (_, info) => Task.FromResult(there && info.Id == "a");
+		await _vm.Get(new FoundSubtitle(new RemoteSubtitleInfo { Id = "a" }, "Best", ""));
+		Assert.Contains(says, _vm.FindMessage, StringComparison.Ordinal);
+	}
+
+	// -- the parts below ----------------------------------------------------------------------------------------------------
+
+	[Theory]
+	[InlineData("ger", "fre", "de")] // the profile's own first, in the older code servers write
+	[InlineData("", "fre", "fr")]
+	[InlineData(null, "zz9", "es")]  // neither names one: this PC's
+	[InlineData("en-US", null, "en")]
+	public void The_search_asks_in_the_viewers_language(string? preferred, string? showing, string expected) =>
+		Assert.Equal(expected, SubtitleSearch.LanguageFor(preferred, showing, CultureInfo.GetCultureInfo("es-MX")).TwoLetterISOLanguageName);
+
+	[Fact]
+	public void SubStation_lines_are_read_without_their_styling()
+	{
+		var cues = SubtitleCues.Parse("[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:01:02.50,0:01:04.00,Default,,0,0,0,,{\\i1}Hello,{\\i0}\\Nyou\n");
+		Assert.Equal([new SubtitleCue(62.5, 64, "Hello, you")], cues);
+	}
+
+	[Fact]
+	public async Task A_subtitle_too_large_to_be_one_is_refused()
+	{
+		Assert.Null(await SubtitleText.ReadAsync(new MemoryStream(new byte[SubtitleText.MaxBytes + 1])));
+		Assert.Equal("é", await SubtitleText.ReadAsync(new MemoryStream(Encoding.UTF8.GetBytes("é"))));
+	}
+}

@@ -51,9 +51,10 @@ public sealed class PlaybackStatsContrastTests
 	/// <summary>Each theme's fill for the panel: its PlayerStatsPanelStyle's Background, else the panel's own.</summary>
 	public static TheoryData<string> Themes => new() { "Classic", "DriveIn", "Cinematic", "Editorial" };
 
-	private static IReadOnlyList<(double A, (double R, double G, double B) Rgb)> FillOf(string theme)
+	private static IReadOnlyList<(double A, (double R, double G, double B) Rgb)> FillOf(string theme) => FillOf(theme, Dark(Panel(), "PlaybackStatsFill"));
+
+	private static IReadOnlyList<(double A, (double R, double G, double B) Rgb)> FillOf(string theme, IReadOnlyList<(double A, (double R, double G, double B) Rgb)> own)
 	{
-		var own = Dark(Panel(), "PlaybackStatsFill");
 		if (theme == "Classic")
 		{
 			Assert.DoesNotContain("PlayerStatsPanelStyle", File.ReadAllText(FindUp(Path.Combine("ui", "FluentFin", "Themes", "Classic", "Classic.xaml"))), StringComparison.Ordinal);
@@ -99,6 +100,45 @@ public sealed class PlaybackStatsContrastTests
 				Assert.True(Contrast(value.Rgb, under) >= TextContrast, $"{theme}: the values {Contrast(value.Rgb, under):F2}:1 over a {name} frame");
 			}
 		}
+	}
+
+	/// <summary>Nixie 1.21: the Subtitle tools panel has the same place, look and rules (Controls\SubtitleToolsPanel.xaml).</summary>
+	[Theory]
+	[MemberData(nameof(Themes))]
+	public void The_subtitle_tools_keep_4_5_to_1_too(string theme)
+	{
+		var panel = Load("Controls", "SubtitleToolsPanel.xaml");
+		foreach (var (alpha, fill) in FillOf(theme, Dark(panel, "SubtitleToolsFill")))
+		{
+			foreach (var text in new[] { "SubtitleToolsLabel", "SubtitleToolsValue" })
+			{
+				var (opaque, rgb) = Dark(panel, text).Single();
+				Assert.Equal(1.0, opaque);
+				Assert.All([White, Black], frame => Assert.True(Contrast(rgb, Blend(fill, alpha, frame)) >= TextContrast, $"{theme}: {text}"));
+			}
+		}
+	}
+
+	[Fact]
+	public void The_subtitle_tools_are_glass_chrome_with_named_buttons_that_take_no_focus_from_a_click()
+	{
+		var panel = Load("Controls", "SubtitleToolsPanel.xaml");
+		string? Name(XElement e) => (string?)e.Attribute(Xaml + "Name");
+		var plate = panel.Descendants().Single(e => Name(e) == "Plate");
+		Assert.Equal("PlayerStatsPanelStyle", (string?)plate.Attributes().Single(a => a.Name.LocalName == "ThemeStyle.Key"));
+		Assert.Equal("Dark", (string?)panel.Root!.Attribute("RequestedTheme"));
+		var style = panel.Descendants(Presentation + "Style").Single(s => (string?)s.Attribute(Xaml + "Key") == "SubtitleToolsPlateBaseStyle");
+		Assert.Contains(style.Elements(), e => (string?)e.Attribute("Property") == "CornerRadius" && (string?)e.Attribute("Value") == "8");
+		var hc = panel.Descendants(Presentation + "ResourceDictionary").Single(d => (string?)d.Attribute(Xaml + "Key") == "HighContrast");
+		Assert.All(hc.Elements(Presentation + "SolidColorBrush"), b => Assert.StartsWith("{ThemeResource SystemColor", (string?)b.Attribute("Color"), StringComparison.Ordinal));
+		var buttons = panel.Descendants(Presentation + "Button").ToList();
+		Assert.Equal(["CloseButton", "HeardButton", "ShownButton", "ResetTimingButton", "FindButton"], buttons.Select(Name));
+		Assert.All(buttons, b =>
+		{
+			Assert.False(string.IsNullOrEmpty((string?)b.Attribute("AutomationProperties.Name")), Name(b));
+			Assert.Equal("False", (string?)b.Attribute("AllowFocusOnInteraction"));
+			Assert.StartsWith("{StaticResource NixieCompact", (string?)b.Attribute("Style"), StringComparison.Ordinal);
+		});
 	}
 
 	[Fact]

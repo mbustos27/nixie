@@ -268,7 +268,7 @@ public sealed partial class MpvControlsViewModel
 		{
 			SyncMessage = SubtitleSync.RatesOf(fit.Scale) is { } rates
 				? $"This file was made for {rates.File} fps and the video runs at {rates.Video}. The subtitles now follow the video to the end."
-				: $"In sync: {SubtitleDelays.Describe(start)}, and the frame rate matches.";
+				: $"In sync: {Say(start)}, and the frame rate matches.";
 			return SetTiming(fit.Scale, start);
 		}
 
@@ -284,7 +284,7 @@ public sealed partial class MpvControlsViewModel
 		{
 			// no known frame rate explains them: a slip, or another cut. The latest is right for this part
 			_points.RemoveRange(0, _points.Count - 1);
-			SyncMessage = $"In sync here: {SubtitleDelays.Describe(delay)}. It was off by another amount earlier, so this file may be for another cut.";
+			SyncMessage = $"In sync here: {Say(delay)}. It was off by another amount earlier, so this file may be for another cut.";
 			return SetTiming(SubtitleScale, delay);
 		}
 
@@ -293,9 +293,11 @@ public sealed partial class MpvControlsViewModel
 
 	private Task Apply(double scale, double delay)
 	{
-		SyncMessage = $"In sync here: {SubtitleDelays.Describe(delay)}. If it drifts, do this again 10 minutes or more from here.";
+		SyncMessage = $"In sync here: {Say(delay)}. If it drifts, do this again 10 minutes or more from here.";
 		return SetTiming(scale, delay);
 	}
+
+	private static string Say(double delay) => delay == 0 ? "no delay needed" : SubtitleDelays.Describe(delay);
 
 	private void ClearPresses()
 	{

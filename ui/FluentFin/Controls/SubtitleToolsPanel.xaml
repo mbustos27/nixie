@@ -3,7 +3,7 @@
     Nixie 1.21: "Subtitle tools", over the video in the Playback stats panel's place and look (each theme's PlayerStatsPanelStyle:
     a dense fill with the glass edge and grain, radius 8, no blur: the swap chain can't be blurred). Opened from the Audio and
     subtitles menu; Close and Esc close it. The video plays on under it, since the viewer listens and presses. Its text keeps
-    4.5:1 over a white frame (SubtitleToolsXamlTests). The logic is MpvControlsViewModel.SubtitleTools.cs.
+    4.5:1 over a white frame (PlaybackStatsContrastTests). The logic is MpvControlsViewModel.SubtitleTools.cs.
 -->
 <UserControl
     x:Class="FluentFin.Controls.SubtitleToolsPanel"
