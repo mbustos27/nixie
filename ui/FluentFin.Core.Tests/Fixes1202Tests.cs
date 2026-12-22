@@ -124,6 +124,7 @@ public sealed class ExtraRefusalShownTests
 	[InlineData("user/list-name", "user/list-name")]
 	[InlineData(" https://mdblist.com/lists/user/list-name/ ", "user/list-name")]
 	[InlineData("mdblist.com/lists/user/list-name", "user/list-name")]
+	[InlineData("12345", "12345")] // a list's number: taken before 1.21 too
 	[InlineData("list-name", null)]
 	[InlineData("https://example.com/lists/user/list-name", null)]
 	[InlineData("user/list/../x", null)]

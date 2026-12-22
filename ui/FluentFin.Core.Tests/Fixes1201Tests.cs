@@ -438,7 +438,7 @@ public sealed class Extras1201Tests
 		var sources = new ExtraSources(() => new HttpClient(site, false), s => s == ExtraSource.MdbList, () => "key", () => list, "1.20.1");
 		Assert.Equal("One", (await sources.LoadAsync(ExtraSource.MdbList))!.Titles.Single().Title);
 
-		list = "me/two/x";
+		list = "me/two";
 
 		Assert.Equal("Two", (await sources.LoadAsync(ExtraSource.MdbList))!.Titles.Single().Title);
 	}

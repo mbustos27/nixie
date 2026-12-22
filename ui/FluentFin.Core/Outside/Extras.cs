@@ -42,10 +42,10 @@ public static class ExtraText
 
 	public const string MdbListForm = "Enter the list as user/list-name.";
 
-	/// <summary>"user/list-name" of what was entered, a pasted https://mdblist.com/lists/user/list-name too; null when it is neither.</summary>
+	/// <summary>"user/list-name" of what was entered, a pasted https://mdblist.com/lists/user/list-name too, or a list's number, which was always taken; null when it is none of them.</summary>
 	public static string? MdbListOf(string entered)
 	{
-		var m = System.Text.RegularExpressions.Regex.Match(entered.Trim(), @"^(?:(?:https?://)?(?:www\.)?mdblist\.com/lists/)?([A-Za-z0-9_-]+/[A-Za-z0-9_-]+)/?$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+		var m = System.Text.RegularExpressions.Regex.Match(entered.Trim(), @"^(?:(?:https?://)?(?:www\.)?mdblist\.com/lists/)?([A-Za-z0-9_-]+/[A-Za-z0-9_-]+|[0-9]+)/?$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 		return m.Success ? m.Groups[1].Value : null;
 	}
 }
