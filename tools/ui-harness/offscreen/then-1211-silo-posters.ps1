@@ -92,16 +92,21 @@ $pxCards = Wait-Until { $c = @(Bk-Cards | Where-Object { [int]$_.GetCurrentPrope
 $pxCount = if ($pxCards) { [int]$pxCards[0].GetCurrentPropertyValue($bkIds::SizeOfSetProperty) } else { 0 }
 Check 'silo posters: a collection of more than 12 titles opens with its cards' ([bool]$pxCards) "$(@($pxCards).Count) made of $pxCount"
 if (-not $pxCards) { [void](Invoke-Server '/__harness/latency' 'POST' @{ default = 0; rules = @() }); return }
-Bk-Take $pxCards[-1]
+# the lowest card seen blank takes the keyboard (the last card may have its poster already), and is blank still once it has it
+$pxTo = Px-Look 'silo-posters-opened' | Where-Object { $_.Colors -lt $pxFlat } | Select-Object -Last 1
+$pxCard = if ($pxTo) { $pxCards | Where-Object { $_.Cached.Name -eq $pxTo.Name } | Select-Object -First 1 }
+if ($pxCard) { Bk-Take $pxCard }
 $pxHadIt = Bk-Focus; $pxWasAt = Bk-Px
 $pxFirst = @(Px-Look 'silo-posters-held')
-$pxBlank = @($pxFirst | Where-Object { $_.Colors -lt $pxFlat }).Count
-Check 'silo posters: (its cards were blank when the keyboard was put on one)' ($pxBlank -ge 1) "$pxBlank of $($pxFirst.Count) blank"
+$pxBlank = @($pxFirst | Where-Object { $_.Colors -lt $pxFlat })
+Check 'silo posters: (the card given the keyboard is blank)' ($pxCard -and $pxHadIt -and @($pxBlank | Where-Object { $_.Name -eq $pxHadIt.Name }).Count -ge 1) "$($pxBlank.Count) of $($pxFirst.Count) blank; given to $(Bk-Describe $pxHadIt)"
 [void](Invoke-Server '/__harness/latency' 'POST' @{ default = 0; rules = @() })
 Start-Sleep -Seconds 16
 $pxNow = Bk-Focus; $pxNowAt = Bk-Px
 Check 'silo posters: the card with the keyboard keeps it as the pictures come' ($pxHadIt -and $pxNow -and $pxNow.Name -eq $pxHadIt.Name) "before $(Bk-Describe $pxHadIt); after $(Bk-Describe $pxNow)"
 Check 'silo posters: the page did not scroll' ([Math]::Abs($pxNowAt - $pxWasAt) -le 2) "$pxWasAt -> $pxNowAt px"
+$pxGot = @(Px-Look 'silo-posters-came' | Where-Object { $pxNow -and $_.Name -eq $pxNow.Name -and $_.Colors -ge $pxFlat }).Count
+Check 'silo posters: ... and that card has its poster now' ($pxGot -ge 1)
 [void][OffscreenUi]::ScrollPage($script:hwnd, $script:ui.Id, 0); Start-Sleep -Milliseconds 1200
 $pxAll = Px-Page 'silo-posters-collection'
 Check 'silo posters: a collection of more than 12 titles draws every poster' ($pxAll.Count -eq $pxCount -and @($pxAll.Values | Where-Object { $_ -lt $pxFlat }).Count -eq 0) "of $pxCount; $(Px-Say $pxAll)"
