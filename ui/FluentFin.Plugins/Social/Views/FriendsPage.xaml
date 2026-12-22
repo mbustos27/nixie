@@ -27,8 +27,13 @@
             <StackPanel
                 x:Name="AskingPanel"
                 Spacing="8"
-                Visibility="{x:Bind ViewModel.HasAsking, Mode=OneWay}">
+                Visibility="{x:Bind ViewModel.ShowsAsking, Mode=OneWay}">
                 <TextBlock Style="{ThemeResource SubtitleTextBlockStyle}" Text="Asking to be added" />
+                <TextBlock
+                    x:Name="AskMissedText"
+                    Text="{x:Bind ViewModel.AskMissedText}"
+                    TextWrapping="Wrap"
+                    Visibility="{x:Bind ViewModel.AskMissed, Mode=OneWay}" />
                 <ItemsControl ItemsSource="{x:Bind ViewModel.Asking}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="social:AskingRow">

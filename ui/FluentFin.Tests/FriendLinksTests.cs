@@ -13,4 +13,33 @@ public class FriendLinksTests
 		Assert.NotEqual(key, FriendLinks.KeyOf(@"C:\Users\someone\AppData\Local\Nixie-dev"));
 		Assert.DoesNotContain("someone", key, StringComparison.OrdinalIgnoreCase);
 	}
+
+	/// <summary>1.21.1: a page's link put its question over the film.</summary>
+	[Fact]
+	public async Task A_link_waits_for_the_player_to_close_and_the_last_one_is_asked_about()
+	{
+		var chrome = new PlayerChrome();
+		List<string> said = [], asked = [];
+		var links = new LinkAfterPlayer(chrome, said.Add);
+		Task Ask(string link) => links.Ask(() =>
+		{
+			asked.Add(link);
+			return Task.CompletedTask;
+		});
+
+		await Ask("before");
+		Assert.Equal(["before"], asked);
+
+		var film = chrome.Enter();
+		await Ask("one");
+		await Ask("two");
+		Assert.Equal(["before"], asked);
+		Assert.Equal([LinkAfterPlayer.Waiting], said);
+
+		film.Dispose();
+		Assert.Equal(["before", "two"], asked);
+
+		chrome.Enter().Dispose(); // the next film asks nothing again
+		Assert.Equal(2, asked.Count);
+	}
 }
