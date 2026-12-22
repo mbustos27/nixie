@@ -128,9 +128,10 @@ internal static class WatchInviteCard
 			if (await flow.JoinAsync() is { Length: > 0 } error)
 			{
 				ItemUserData.Say(error);
+				join.IsEnabled = notNow.IsEnabled = true; // not joined, and the invite may still wait (Direct link is needed; another press was on its way): never a card with two dead buttons
 			}
 
-			App.MainWindow.DispatcherQueue.TryEnqueue(Sync); // answered either way: the card goes
+			App.MainWindow.DispatcherQueue.TryEnqueue(Sync); // joined, or gone: the card goes
 		};
 		notNow.Click += (_, _) =>
 		{

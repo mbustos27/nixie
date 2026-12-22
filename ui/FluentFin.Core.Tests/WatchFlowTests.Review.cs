@@ -355,4 +355,33 @@ public sealed partial class WatchFlowTests
 		Assert.Equal(WatchInvite.PunchLifetime, WatchRelay.Capped(TimeSpan.FromDays(400)));
 		Assert.Equal(TimeSpan.FromMinutes(3), WatchRelay.Capped(TimeSpan.FromMinutes(3)));
 	}
+
+	// ---- Minor 5 and the busy guard: one press at a time, and the second is told
+
+	[Fact]
+	public async Task A_press_while_another_is_on_its_way_is_told_so_and_starts_nothing_twice()
+	{
+		var (sam, bob) = await Friends(Make("Sam", NatMode.PortRestricted), Make("Bob", NatMode.PortRestricted));
+		Assert.Null(await sam.Flow!.InviteAsync(sam.Friend));
+		await Until(() => bob.Flow!.Pending is not null);
+		var sent = _relay.Taken.Count;
+
+		// the STUN servers go quiet: Bob's Join spends two seconds asking for this PC's address
+		_net.Server("198.51.100.1", 3478, (_, _) => null);
+		_net.Server("198.51.100.2", 3478, (_, _) => null);
+		var first = bob.Flow!.JoinAsync();
+		Assert.False(first.IsCompleted);
+		Assert.Equal(WatchFlow.BusyText, await bob.Flow.JoinAsync()); // a double click
+		Assert.Equal(WatchFlow.BusyText, await bob.Flow.InviteAsync(bob.Friend)); // and Invite meanwhile: no second party under the first
+		await first;
+		Assert.NotEqual(WatchFlow.BusyText, await bob.Flow.JoinAsync()); // free again
+
+		// Invite twice: one invite
+		sam.Session.Leave(null);
+		var one = sam.Flow.InviteAsync(sam.Friend);
+		Assert.False(one.IsCompleted);
+		Assert.Equal(WatchFlow.BusyText, await sam.Flow.InviteAsync(sam.Friend));
+		await one;
+		Assert.DoesNotContain(_relay.Taken.Skip(sent), t => t.To == bob.Inbox.Book!.Me.Me.BoxHash && WatchInvite.TryParse(t.Body) is not null);
+	}
 }

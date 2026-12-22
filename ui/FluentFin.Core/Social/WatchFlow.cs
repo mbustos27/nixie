@@ -27,6 +27,9 @@ public sealed class WatchFlow : IDisposable
 	public const string TitleMissingText = "The title they picked wasn't found on the server you use. You can still join.";
 	public const string GoneText = "That invite isn't there any more. It ran out, or was taken back.";
 	public const string NotSentText = "Nixie couldn't send the invite, so nothing was started. Try again.";
+	/// <summary>A press while the one before it is still on its way (an address is being looked up): said, so no button is left looking dead.</summary>
+	public const string BusyText = "Nixie is still working on the last press. Try again in a moment.";
+
 	public const string AnswerNotSentText = "Nixie couldn't send your answer, so nothing was joined. Try again.";
 
 	/// <summary>
@@ -171,7 +174,7 @@ public sealed class WatchFlow : IDisposable
 
 		if (Interlocked.Exchange(ref _busy, 1) == 1)
 		{
-			return null; // a second press while the first is still on its way
+			return BusyText; // a press while another (Invite or Join) is still on its way: one thing at a time, and said
 		}
 
 		try
@@ -577,6 +580,11 @@ public sealed class WatchFlow : IDisposable
 			shown = _shown;
 		}
 
+		if (Volatile.Read(ref _busy) == 1)
+		{
+			return BusyText; // a second click while the first Join is on its way: its card is gone already, and "isn't there any more" would be the wrong word
+		}
+
 		if (shown is null || _inbox.WaitingInvite?.WatchCode != shown.Code)
 		{
 			Look();
@@ -592,7 +600,7 @@ public sealed class WatchFlow : IDisposable
 
 		if (Interlocked.Exchange(ref _busy, 1) == 1)
 		{
-			return null;
+			return BusyText; // the card stays, and its buttons work again
 		}
 
 		try

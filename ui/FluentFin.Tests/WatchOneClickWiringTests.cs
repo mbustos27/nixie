@@ -23,6 +23,14 @@ public sealed class WatchOneClickWiringTests
 		Assert.Contains("Text=\"{x:Bind ViewModel.NoFriendsText, Mode=OneWay}\"", Dialog);
 	}
 
+	/// <summary>The review's Minor 5: a Join that joined nothing leaves a card that still works.</summary>
+	[Fact]
+	public void ACardWhoseJoinFailed_HasItsButtonsBack()
+	{
+		var card = Read("FluentFin", "Controls", "WatchInviteCard.cs");
+		Assert.Matches(@"ItemUserData\.Say\(error\);\s+join\.IsEnabled = notNow\.IsEnabled = true;", card);
+	}
+
 	/// <summary>The review's M3: closing Nixie takes an invite back (and leaves a party) while the inbox can still carry the word.</summary>
 	[Fact]
 	public void ClosingNixie_TakesTheInviteBack_BeforeTheInboxIsClosed()
