@@ -72,6 +72,7 @@ public static class SiloPinDialog
 			var deferral = args.GetDeferral();
 			try
 			{
+				error.IsOpen = false; // Narrator hears the bar as it opens: closed before each check, so the same words are said again
 				renewed = await vm.ConfirmAsync(closed);
 				args.Cancel = !renewed && !closed.IsCancellationRequested; // stays open for the words (no PIN, a wrong one, the profile locked)
 				if (args.Cancel)

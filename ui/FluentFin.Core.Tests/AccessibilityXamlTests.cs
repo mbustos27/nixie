@@ -732,6 +732,7 @@ public class AccessibilityXamlTests
 		["FluentFin/Controls/MpvPlayerControls.xaml#SubtitleDelayValue"] = "said by the buttons that change it (Announce(DelayName(..), \"SubtitleDelay\")); a second raise would say it twice",
 		["FluentFin/Views/CollectionPage.xaml#*"] = "owed: uic:Live.Says on SummaryText and PlaylistMessageText (the file was another stream's when 1.22's helper was written)",
 		["FluentFin/Views/CollectionsPage.xaml#*"] = "owed: uic:Live.Says on its two lines (the same)",
+		["FluentFin/Dialogs/SiloPinDialog.cs"] = "its one live region is an InfoBar, which says itself when it opens (and Continue closes it first: ThePinPrompt_SaysAWrongPinEachTime)",
 		["FluentFin/Dialogs/SiloProfileDialog.cs"] = "its one live region is an InfoBar, which says itself when it opens",
 		["FluentFin/ViewModels/LoginViewModel.cs"] = "owed: Live.Watch(status) on the Quick Connect panel's line (the file was another stream's)",
 	};
@@ -787,6 +788,22 @@ public class AccessibilityXamlTests
 		Assert.True(silent.Count == 0,
 			"These lines are marked live and nothing tells Narrator when they change. On a TextBlock add uic:Live.Says=\"True\" beside the LiveSetting "
 			+ "(xmlns:uic=\"using:FluentFin.UI.Core\"); in code call Live.Watch(line) or Live.Say(near, text, id). Not both: it would be said twice.\n" + string.Join("\n", silent));
+	}
+
+	/// <summary>
+	/// The PIN prompt's message is an InfoBar, heard as it opens. Continue with an empty box sets the same words again without the
+	/// bar ever closing, so the second time would be silent: the prompt closes the bar before each check.
+	/// </summary>
+	[Fact]
+	public void ThePinPrompt_SaysAWrongPinEachTime()
+	{
+		var code = File.ReadAllText(Path.Combine(RepoRoot, "FluentFin/Dialogs/SiloPinDialog.cs"));
+		var close = code.IndexOf("error.IsOpen = false;", StringComparison.Ordinal);
+		var check = code.IndexOf("await vm.ConfirmAsync(", StringComparison.Ordinal);
+		Assert.True(close >= 0 && check > close, "the message bar is closed before the PIN is checked");
+		Assert.Contains("new InfoBar", code);
+		Assert.Contains("error.Message = vm.ErrorMessage;", code);
+		Assert.True(code.IndexOf("error.Message = vm.ErrorMessage;", StringComparison.Ordinal) < code.IndexOf("error.IsOpen = vm.HasError;", StringComparison.Ordinal), "the words are set before the bar opens, so they are the ones said");
 	}
 
 	/// <summary>A line that some code already announces by name must not also be watched: Narrator would say it twice.</summary>
