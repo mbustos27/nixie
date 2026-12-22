@@ -566,7 +566,7 @@
                         x:Name="MiniSizeCard"
                         Description="{x:Bind MiniSize.Description}"
                         Header="{x:Bind MiniSize.Header}"
-                        HeaderIcon="{ui:FontIcon Glyph=&#xE8A7;}">
+                        HeaderIcon="{ui:FontIcon Glyph=&#xE744;}">
                         <ComboBox
                             MinWidth="160"
                             AutomationProperties.Name="{x:Bind MiniSize.Header}"

@@ -1468,7 +1468,7 @@
                 Click="OnMiniSizeClick"
                 Style="{StaticResource PlayerButton}"
                 ToolTipService.ToolTip="Mini player size (T)">
-                <FontIcon FontSize="18" Glyph="&#xE71E;" />
+                <FontIcon FontSize="18" Glyph="&#xE744;" />
             </Button>
             <Button
                 x:Name="MiniRestoreButton"
