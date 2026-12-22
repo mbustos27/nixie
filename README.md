@@ -196,6 +196,8 @@ Coming, nothing dated yet:
 
 Released, newest first:
 
+- **1.21.1** (December 22, 2026): blank Silo posters fill in, a paused video stays paused, long track lists scroll, and safer
+  sign-in when a server's address leads to another site.
 - **1.21** (December 21, 2026): subtitle tools, a mini player in any size, the friend inbox, Shuffle, a release calendar,
   Continue here, Silo profile settings and a speed check.
 - **1.20.1** (December 21, 2026): Watch together keeps both players in step, Silo posters are back where they were blank, and

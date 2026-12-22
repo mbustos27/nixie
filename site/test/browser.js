@@ -50,7 +50,7 @@ const checks = {
 	async "download page: with GitHub away, the saved words and GitHub's own latest link stay"() {
 		const { page, seen } = await visit("/", { github: null });
 		assert.equal(await page.getAttribute("#get-msi", "href"), "https://github.com/mbustos27/nixie/releases/latest");
-		assert.equal(await page.textContent("#version"), "1.21.0");
+		assert.equal(await page.textContent("#version"), "1.21.1");
 		assert.deepEqual(seen.errors, []);
 	},
 	async "download page: without JavaScript"() {
@@ -61,7 +61,7 @@ const checks = {
 	async "what's new: newer on top, saved ones once, older folded, markup shown as text"() {
 		const { page, seen } = await visit("/whats-new");
 		assert.deepEqual(await page.locator("[data-version]").evaluateAll((e) => e.map((x) => `${x.localName} ${x.dataset.version}`)),
-			["article 1.22.0", "article 1.21.0", "article 1.20.1", "article 1.20.0", "article 1.16.0", "article 1.15.1", "details 1.14.5"]);
+			["article 1.22.0", "article 1.21.1", "article 1.21.0", "article 1.20.1", "article 1.20.0", "article 1.16.0", "article 1.15.1", "details 1.14.5"]);
 		assert.equal(await page.locator("#releases img").count(), 0);
 		assert.deepEqual(seen.errors, []);
 	},
