@@ -232,7 +232,7 @@
                                 x:Name="FindButton"
                                 AllowFocusOnInteraction="False"
                                 AutomationProperties.HelpText="Asks the server for subtitles for this video"
-                                AutomationProperties.Name="Search"
+                                AutomationProperties.Name="Search for subtitles"
                                 Click="OnFindClick"
                                 Content="Search"
                                 Style="{StaticResource NixieCompactButtonStyle}"

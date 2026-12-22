@@ -588,9 +588,56 @@ public class AccessibilityXamlTests
 		return content.Count == 1 && content[0].Name.LocalName == "TextBlock";
 	}
 
-	/// <summary>The control an element is: WinUI's own by its name, and the app's own slider as the Slider it derives from.</summary>
-	private static string ControlType(XElement element) =>
-		element.Name.LocalName == "SpokenTimeSlider" ? "Slider" : element.Name.Namespace == Presentation ? element.Name.LocalName : "";
+	/// <summary>The control an element is: WinUI's own by its name, and the app's own slider and button as what they derive from.</summary>
+	private static string ControlType(XElement element) => element.Name.LocalName switch
+	{
+		"SpokenTimeSlider" => "Slider",
+		"SubtitleStateButton" => "Button",
+		var name => element.Name.Namespace == Presentation ? name : "",
+	};
+
+	/// <summary>
+	/// Nixie 1.22: the subtitle controls of the player say what they do, in whole words, in the shared menu and in the Cinematic
+	/// panel alike; the bar's button also says whether subtitles are on, as a state a screen reader reads and can change.
+	/// </summary>
+	[Theory]
+	[InlineData("FluentFin/Controls/MpvPlayerControls.xaml")]
+	[InlineData("FluentFin/Themes/Cinematic/Controls/CinematicPlayerPanel.xaml")]
+	public void TheSubtitleControls_SayWhatTheyDo(string file)
+	{
+		var buttons = Load(file).Descendants().Where(e => ControlType(e) == "Button").ToList();
+		var names = buttons.Select(b => (string?)b.Attribute("AutomationProperties.Name")).ToList();
+		foreach (var name in new[] { "Subtitles 0.1 seconds earlier", "Subtitles 0.1 seconds later", "Subtitles 1 second earlier", "Subtitles 1 second later", "Reset timing", "Sync subtitles", "Find subtitles" })
+		{
+			Assert.Single(names, n => n == name);
+		}
+
+		// "1 s later" is what the button shows; said aloud, "s" is a letter, so the name spells the unit out
+		Assert.DoesNotContain(buttons, b => System.Text.RegularExpressions.Regex.IsMatch((string?)b.Attribute("AutomationProperties.Name") ?? "", @"\d\s?s\b"));
+
+		// each of the four steps names its key, so Narrator can say it
+		Assert.Equal(4, buttons.Count(b => ((string?)b.Attribute("AutomationProperties.Name") ?? "").StartsWith("Subtitles ", StringComparison.Ordinal) && b.Attribute("AutomationProperties.AcceleratorKey") is not null));
+	}
+
+	[Fact]
+	public void TheSubtitlesButton_SaysOnOrOff_AndTheSearchSaysWhatItSearches()
+	{
+		var bar = FindByName(Load("FluentFin/Controls/MpvPlayerControls.xaml"), "TracksButton");
+		Assert.Equal("SubtitleStateButton", bar.Name.LocalName);
+		Assert.Equal("Audio and subtitles", (string?)bar.Attribute("AutomationProperties.Name"));
+		Assert.Equal("{x:Bind Controls.SubtitlesOn, Mode=OneWay}", (string?)bar.Attribute("IsOn"));
+		Assert.NotNull(bar.Attribute("ToggleRequested"));
+
+		// the filled icon is the only sign of "on" for the eye: the same fact goes to a screen reader as a toggle state, and its change is raised
+		var code = File.ReadAllText(Path.Combine(RepoRoot, "FluentFin/Controls/SubtitleStateButton.cs"));
+		Assert.Contains("IToggleProvider", code);
+		Assert.Contains("patternInterface == PatternInterface.Toggle ? this", code);
+		Assert.Contains("RaisePropertyChangedEvent(TogglePatternIdentifiers.ToggleStateProperty", code);
+
+		// the panel's own search is not the app's Search (the audit's ST-2); the name keeps the word the button shows
+		var find = FindByName(Load("FluentFin/Controls/SubtitleToolsPanel.xaml"), "FindButton");
+		Assert.Equal(("Search", "Search for subtitles"), ((string?)find.Attribute("Content"), (string?)find.Attribute("AutomationProperties.Name")));
+	}
 
 	/// <summary>"file#*": lists whose rows may go without a name of their own, and why.</summary>
 	private static readonly Dictionary<string, string> UnnamedRowsAllowed = new(StringComparer.Ordinal)
