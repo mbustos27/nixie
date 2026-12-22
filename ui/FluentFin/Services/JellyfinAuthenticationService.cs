@@ -1011,7 +1011,9 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 	{
 		// 1.22: a kept session's token is not sent to an address that may be another device here; it is forgotten on this PC
 		// all the same (the session then ends on the server by its own age)
-		if (server.SignInChoice().AskFirst)
+		// (the audit of the recheck: judged by the address the tokens go to, the Jellyfin one. SignInChoice judges a Silo
+		// server's Silo address, so beside an https Silo address the tokens went to an http home address unasked)
+		if (server.HoldsSecretAt(server.GetServerUrl()))
 		{
 			logger.LogInformation("[sign-in] kept sessions were not ended on the server: its address is an unencrypted local one, and this is not the network it was saved on");
 			return;

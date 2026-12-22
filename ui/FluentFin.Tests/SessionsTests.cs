@@ -482,6 +482,30 @@ public sealed class SessionsTests : IDisposable
 	}
 
 	/// <summary>
+	/// The audit of the recheck: the gate must judge the address the tokens go to. A server that also has a Silo address was
+	/// judged by that one (https here: nothing to ask), while its kept Jellyfin sessions' tokens are posted to its Jellyfin
+	/// address: away from home, the unencrypted home one.
+	/// </summary>
+	[Fact]
+	public async Task EndingKeptSessions_OfAServerWithAnEncryptedSiloAddress_AwayFromHome_PostsNoTokenToItsHomeAddress()
+	{
+		var run = Start();
+		var server = AwayFromHome(run, out _);
+		server.SiloUrl = "https://silo.example.org";
+		try
+		{
+			Assert.False(FluentFin.Helpers.SavedServerExtensions.SignInChoice(server).AskFirst); // (Silo's address is judged there, and it is fine)
+			var clock = Stopwatch.StartNew();
+			await run.Auth.EndKeptSessions(server, [new SavedUser { Username = "alice", Token = "a-token".Protect(run.LocalSettings.GetEntropyBytes()) }]);
+			Assert.True(clock.Elapsed < TimeSpan.FromSeconds(2), $"the token was posted to the home address ({clock.Elapsed.TotalSeconds:0.0} s)");
+		}
+		finally
+		{
+			FluentFin.Helpers.SavedServerExtensions.NetworkForTests.Value = null;
+		}
+	}
+
+	/// <summary>
 	/// 1.22 (the self-review): the sign-in page opens without the server's row too (Switch user, Sign in again, a refused saved
 	/// sign-in). A typed password and Quick Connect begin nothing at an address that may be another device, before the row's yes.
 	/// </summary>
