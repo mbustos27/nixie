@@ -244,6 +244,21 @@ public sealed class FriendSync
 		}
 	}
 
+	/// <summary>
+	/// 1.23: <paramref name="to"/>'s box took this device's status at the last write and still holds it. False before the first write, after one
+	/// their box turned away (they haven't let this key in: an older Nixie, friend status off, their places taken; or the relay has no such
+	/// route), and once it has run out. Only then may a page say they see it.
+	/// </summary>
+	public bool Reaches(InboxAddress to)
+	{
+		var key = (to.BoxHash, FriendSyncClient.Tag(_me, ValueKind.Presence, "", to));
+		var now = _now();
+		lock (_lock)
+		{
+			return _sent.TryGetValue(key, out var sent) && sent.Print.Length > 0 && sent.Until > now && !_refusals.ContainsKey(key);
+		}
+	}
+
 	/// <summary>1.23: when the next presence that still counts runs out, so a page can stop saying "Online" then; null when none does.</summary>
 	public DateTimeOffset? NextLapse
 	{
@@ -633,6 +648,7 @@ public sealed class FriendSync
 			{
 				if (call.IsOk)
 				{
+					run.Changed |= w.Kind == ValueKind.Presence && (sent is not { Print.Length: > 0 } || _refusals.ContainsKey(key)); // it reaches them from here on: a page says so
 					_sent[key] = new SentSlot(w.To.BoxHash, w.Tag, w.Print, now, now + w.Keep);
 					_refused.Remove(key);
 					_refusals.Remove(key);
@@ -640,6 +656,7 @@ public sealed class FriendSync
 				}
 				else
 				{
+					run.Changed |= w.Kind == ValueKind.Presence && !_refusals.ContainsKey(key); // and no longer
 					var times = _refusals[key] = _refusals.GetValueOrDefault(key) + 1;
 					_refused[key] = now + (times <= Sooner.Length ? Sooner[times - 1] : times < RefusedTries ? RefusedWait : RefusedLater);
 				}

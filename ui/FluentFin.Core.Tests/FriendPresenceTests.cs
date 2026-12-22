@@ -50,7 +50,8 @@ public sealed class FriendPresenceTests : IDisposable
 		var sams = sam.Page();
 		sams.SetShareCommand.Execute(new FriendShare(bob.Me.Id, ShareLevel.Online));
 		await Until(() => sams.Friends.Single().Share == ShareLevel.Online);
-		Assert.Equal("Bob can see when you're online.", sams.Notice);
+		Assert.Equal("Bob is set to Online status.", sams.Notice);
+		await Until(() => sams.Friends.Single().Reaches); // Bob's Nixie took it
 		Assert.Equal(("Sees when you're online", "Bob, In your friend inbox. Sees when you're online"), (sams.Friends.Single().Sharing, sams.Friends.Single().FullName));
 
 		await Until(() => bobs.Friends.Single().Line == "Online"); // the page follows without a visit
@@ -337,6 +338,39 @@ public sealed class FriendPresenceTests : IDisposable
 		_w.Relay.Hook = null;
 		Assert.Null(await sam.Status.ShareAsync(bob.Me, ShareLevel.Watching)); // chosen again: tried now
 		await Until(() => bob.Status.Of(sam.Me).Presence.State == PresenceState.Online);
+	}
+
+	/// <summary>
+	/// "Bob can see when you're online" was said the moment it was chosen, also when Bob's Nixie never takes it: the relay has no status routes
+	/// (404), or Bob hasn't let this key in (403: an older Nixie, friend status off there, or his 16 places taken).
+	/// </summary>
+	[Theory]
+	[InlineData(HttpStatusCode.NotFound)]
+	[InlineData(HttpStatusCode.Forbidden)]
+	public async Task That_a_friend_sees_this_pc_is_said_only_once_their_nixie_took_it(HttpStatusCode answer)
+	{
+		var (sam, bob) = await _w.Friends();
+		HttpResponseMessage? Refuse(HttpRequestMessage r) => r.Method == HttpMethod.Put && r.RequestUri!.AbsolutePath.StartsWith("/slot/", StringComparison.Ordinal) ? new HttpResponseMessage(answer) : null;
+		_w.Relay.Hook = Refuse;
+		var page = sam.Page();
+		await page.SetShareCommand.ExecuteAsync(new FriendShare(bob.Me.Id, ShareLevel.Online));
+		await Until(() => _w.Relay.Count("PUT slot", sam.Me) > 0);
+		await Task.Delay(200);
+		var row = page.Friends.Single();
+		Assert.Equal(("Bob is set to Online status.", ShareLevel.Online, false, "Shared once Bob's Nixie allows it", "Bob, In your friend inbox. Shared once Bob's Nixie allows it"),
+			(page.Notice, row.Share, row.Reaches, row.Sharing, row.FullName));
+		Assert.DoesNotContain("see", page.Notice + row.FullName, StringComparison.OrdinalIgnoreCase); // neither says he sees it
+		Assert.False(bob.Status.Of(sam.Me).Known);
+
+		_w.Relay.Hook = null; // Bob's Nixie lets this key in
+		await page.SetShareCommand.ExecuteAsync(new FriendShare(bob.Me.Id, ShareLevel.Watching)); // chosen again: tried now
+		Assert.Equal("Bob is set to What I'm watching.", page.Notice);
+		await Until(() => row.Sharing == "Sees when you're online and what you're watching");
+		await Until(() => bob.Status.Of(sam.Me).Presence.State == PresenceState.Online);
+
+		_w.Relay.Hook = Refuse; // and no longer: the card stops saying so with the next write
+		_w.Skew += TimeSpan.FromMinutes(3);
+		await Until(() => row.Sharing == "Shared once Bob's Nixie allows it");
 	}
 
 	private static HttpResponseMessage Busy(int seconds)

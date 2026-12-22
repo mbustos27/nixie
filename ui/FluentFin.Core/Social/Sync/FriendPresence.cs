@@ -318,6 +318,12 @@ public sealed class FriendPresence : IAsyncDisposable
 	public FriendPresenceNow Of(InboxAddress friend) =>
 		IsOn && _sync is { } sync ? new(sync.PresenceOf(friend), sync.HasPresenceOf(friend)) : new(new Presence(PresenceState.Offline), false);
 
+	/// <summary>
+	/// The friend's Nixie took this PC's status at the last write: only then is "they see it" true. Not yet for a friend whose Nixie hasn't let
+	/// this key in (an older Nixie, friend status off there, their 16 places taken), nor while the relay has no status at all.
+	/// </summary>
+	public bool Reaches(InboxAddress friend) => IsOn && _sync?.Reaches(friend) == true;
+
 	// ---- what this PC does
 
 	/// <summary>Nixie's window came to the front, or left it.</summary>

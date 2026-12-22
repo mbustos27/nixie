@@ -70,13 +70,20 @@ public sealed partial class FriendRow(string id, string name, string note = "") 
 	[NotifyPropertyChangedFor(nameof(Sharing), nameof(HasSharing), nameof(FullName))]
 	public partial ShareLevel Share { get; set; }
 
+	/// <summary>Their Nixie took what is shared at the last try. Until then the card doesn't say they see it: they may be on an older Nixie, have friend status off, or have no place left.</summary>
+	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(Sharing), nameof(FullName))]
+	public partial bool Reaches { get; set; }
+
 	/// <summary>Status can be shared with them: added on both sides, with status on.</summary>
 	[ObservableProperty]
 	public partial bool CanShare { get; set; }
 
-	/// <summary>Said on the card whenever they get something, so it is never shared unseen.</summary>
+	/// <summary>Said on the card whenever something is shared with them, so it is never shared unseen; that they see it, only once their Nixie took it.</summary>
 	public string Sharing => Share switch
 	{
+		ShareLevel.Nothing => "",
+		_ when !Reaches => $"Shared once {Name}'s Nixie allows it",
 		ShareLevel.Online => "Sees when you're online",
 		ShareLevel.Watching => "Sees when you're online and what you're watching",
 		_ => "",
@@ -324,8 +331,9 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 		var problem = await presence.ShareAsync(to, choice.Level);
 		var said = choice.Level switch
 		{
-			ShareLevel.Online => $"{row.Name} can see when you're online.",
-			ShareLevel.Watching => $"{row.Name} can see when you're online and what you're watching.",
+			// what was chosen, not that they see it: that is on the card once their Nixie took it (FriendRow.Sharing)
+			ShareLevel.Online => $"{row.Name} is set to Online status.",
+			ShareLevel.Watching => $"{row.Name} is set to What I'm watching.",
 			_ => $"{row.Name} sees nothing of your status now.",
 		};
 		Notice = problem switch
@@ -600,12 +608,13 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 					Watching = title,
 					CanShare = isMutual && statusOn,
 					Share = isMutual && statusOn ? presence!.ShareWith(f.Id) : ShareLevel.Nothing,
+					Reaches = isMutual && statusOn && presence!.Reaches(f),
 				};
 			}))
 			.OrderBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
 		RowsInPlace.Update(Friends, rows, r => (r.Id, r.Name), (old, now) =>
 		{
-			(old.Note, old.Status, old.Kind, old.Watching, old.CanShare, old.Share) = (now.Note, now.Status, now.Kind, now.Watching, now.CanShare, now.Share);
+			(old.Note, old.Status, old.Kind, old.Watching, old.CanShare, old.Share, old.Reaches) = (now.Note, now.Status, now.Kind, now.Watching, now.CanShare, now.Share, now.Reaches);
 			return true;
 		});
 		RowsInPlace.Update(Asking, [.. (inbox?.Book?.Asking() ?? []).Select(q => new AskingRow(q))], r => r.Question.Person?.Fingerprint, (old, now) => old.ToString() == now.ToString());

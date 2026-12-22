@@ -163,7 +163,8 @@ Check "rowfocus122 [$rfTag]: status: nobody was picked: no card says they see an
 Start-Sleep -Milliseconds 500
 Shot 'friends-status'
 $rfOk = Rf-Share 'Robin' 'Online status'
-Check "rowfocus122 [$rfTag]: status: Share with Robin, Online status, by keyboard: it says so, on the card too" ($rfOk -and (Rf-Has 'Robin can see when you' 8) -and (Rf-Has "Sees when you're online" 5)) ''
+# the notice says what was chosen; that Robin sees it is said on the card, and only once Robin's Nixie took it
+Check "rowfocus122 [$rfTag]: status: Share with Robin, Online status, by keyboard: it says what was chosen, and the card says Robin sees it once Robin's Nixie took it" ($rfOk -and (Rf-Has 'Robin is set to Online status.' 8) -and (Rf-Has "Sees when you're online" 30)) ''
 $rfGot = Rf-Lands 'More for Robin'
 Check "rowfocus122 [$rfTag]: status: and the keyboard is back on Robin's menu button" ($rfGot -eq 'More for Robin') "the keyboard is on: $rfGot"
 $rfSees = "$(Rf-Read 'robin-sees.txt' 60)"
