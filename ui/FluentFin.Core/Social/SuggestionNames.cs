@@ -50,10 +50,10 @@ public sealed class SuggestionNames
 	}
 
 	/// <summary>The limits Silo's own API gives for the user signed in through its Jellyfin address; null when there is no native session of that profile, or no answer.</summary>
-	internal Func<string, string?, CancellationToken, Task<SiloProfileLimits?>> LayerLimits { get; init; } = (_, _, _) => Task.FromResult<SiloProfileLimits?>(null);
+	public Func<string, string?, CancellationToken, Task<SiloProfileLimits?>> LayerLimits { get; init; } = (_, _, _) => Task.FromResult<SiloProfileLimits?>(null);
 
 	/// <summary><see cref="LayerLimits"/> of the kept native sessions.</summary>
-	internal static Func<string, string?, CancellationToken, Task<SiloProfileLimits?>> LimitsOf(SiloSessions sessions) => async (key, user, cancellationToken) =>
+	public static Func<string, string?, CancellationToken, Task<SiloProfileLimits?>> LimitsOf(SiloSessions sessions) => async (key, user, cancellationToken) =>
 		sessions.ActsAs(key, user) == true && sessions.ProfileIdOf(key) is { } profile
 			? (await sessions.ProfilesAsync(key, cancellationToken).ConfigureAwait(false)).FirstOrDefault(p => p.Id == profile)?.Limits : null;
 
