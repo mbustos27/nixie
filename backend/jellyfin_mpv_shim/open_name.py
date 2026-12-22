@@ -145,7 +145,8 @@ class OpenName:
             log.info("mpv has no %s script; it is told the address as it is.",
                      CLIENT)
             return url
-        deadline = time.monotonic() + wait
+        asked = time.monotonic()
+        deadline = asked + wait
         while True:
             try:
                 if read_ack() == ident:
@@ -156,7 +157,11 @@ class OpenName:
                 log.warning("%s did not answer within %d ms; mpv is told "
                             "the address as it is.", CLIENT, wait * 1000)
                 return url
-            time.sleep(0.002)
+            # Each read is a round trip to mpv, which is wait enough for
+            # the first 20 ms; a sleep on Windows is 15 ms at its shortest
+            # and was the whole cost of this on a first play.
+            if time.monotonic() - asked > 0.02:
+                time.sleep(0.005)
 
     # -- sidecars --------------------------------------------------------
 
