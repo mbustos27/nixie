@@ -1,10 +1,15 @@
 # Nixie roadmap
 
+Updated 2026-12-22, 9:51 AM PT: **1.21.1 is released** (9:51 AM PT, tag v1.21.1, built on GitHub from 48632b89): fixes only, plus the scrolling track lists, the sign-in redirect check and Friends' age limit.
+
+- **1.22, built and tested, not released:** stronger Collections (series found by title, This week repeats less, posters retried), subtitles on by language with C, one name for Subtitle timing, Silo asks for a profile's PIN again, ask first before a sign-in goes to an unencrypted home address on another network, accessibility names. Left for 1.22.1: 20 small things.
+- **Open, for 1.22.1:** the player still sends its sign-in along when a server hands a video over to another address. A fix is in work for 1.22.1.
+- **TV 1.5.1** (For you on Silo, with Undo and Back fixes) is in its last on-screen checks; **TV 1.6** is ready and goes with desktop 1.22.
+- **Still open from 1.21.1's list:** a person's first row is cut at 900 x 600; several addresses together can fill a friend's inbox.
+
 Updated 2026-12-21, 11:47 PM PT: **1.21.0 is released** (11:45 PM PT, tag v1.21.0, built on GitHub from c12350b8). Its package passed all 153 checks, and updating from 1.20.1 all of its own.
 
-- **1.21.1, fixes only, in work:** Silo posters that stay blank (an hourly limit used up by background reads, never asked again, 12 per collection); a slow Shuffle or Continue here replacing what you started since; subtitle timing after Silo restarts a stream; a paused video that starts by itself after a quality change; the mini player opening on the wrong monitor.
 - **1.22, in work:** themes and categories on Silo servers that send no keywords (the first try matched everyday words and went back), fewer repeated rows, franchises without box sets, rows that stay put during a visit. Idea: poster addresses from Silo's list pages, 200 titles a request.
-- **Still running on 1.21's build:** the longer basics checks in Cinematic, and Back's timing against an earlier 1.21 build on a quiet PC.
 
 Updated 2026-12-21, 11:19 PM PT: **1.22 is about stronger Collections** (the owner: "use the logs to really strengthen our collections in the next release"). In progress.
 
