@@ -181,6 +181,7 @@ public sealed class SocialPackTests : IDisposable
 }
 
 // Nixie 1.19 (social): "Suggest to a friend" on a film's or show's menu
+[Collection(SessionInfoCollection.Name)] // its lines go through the static ItemUserData.Say, which the classes there listen to
 public sealed class FriendSuggestTests : IDisposable
 {
 	private readonly string _dir = Path.Combine(Path.GetTempPath(), "nixie-suggest-" + Guid.NewGuid().ToString("N"));

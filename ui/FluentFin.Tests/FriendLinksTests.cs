@@ -20,7 +20,8 @@ public class FriendLinksTests
 	{
 		var chrome = new PlayerChrome();
 		List<string> said = [], asked = [];
-		var links = new LinkAfterPlayer(chrome, said.Add);
+		var links = new LinkAfterPlayer(chrome, () => "sam", said.Add);
+		chrome.PropertyChanged += (_, _) => _ = links.Look();
 		Task Ask(string link) => links.Ask(() =>
 		{
 			asked.Add(link);
@@ -41,5 +42,44 @@ public class FriendLinksTests
 
 		chrome.Enter().Dispose(); // the next film asks nothing again
 		Assert.Equal(2, asked.Count);
+	}
+
+	/// <summary>1.21.1: a link held during a film was asked about on the sign-in screen after Log out, or to the next user.</summary>
+	[Theory]
+	[InlineData("sam", true)]
+	[InlineData("bob", false)]
+	public async Task A_held_link_waits_for_the_sign_in_and_is_dropped_for_someone_else(string next, bool asks)
+	{
+		var chrome = new PlayerChrome();
+		string? user = "sam";
+		List<string> said = [];
+		var asked = 0;
+		var links = new LinkAfterPlayer(chrome, () => user, said.Add);
+		chrome.PropertyChanged += (_, _) => _ = links.Look();
+		Task Ask() => links.Ask(() =>
+		{
+			asked++;
+			return Task.CompletedTask;
+		});
+
+		var film = chrome.Enter();
+		await Ask();
+		user = null; // Log out, with the player open
+		film.Dispose();
+		await links.Look();
+		Assert.Equal(0, asked);
+
+		user = next;
+		await links.Look();
+		await links.Look();
+		Assert.Equal(asks ? 1 : 0, asked);
+		Assert.Equal(asks ? [LinkAfterPlayer.Waiting] : new[] { LinkAfterPlayer.Waiting, LinkAfterPlayer.Dropped }, said);
+
+		user = null; // one that comes to the sign-in screen is for whoever signs in
+		await Ask();
+		user = "eve";
+		await links.Look();
+		Assert.Equal(asks ? 2 : 1, asked);
+		Assert.Equal(LinkAfterPlayer.WaitingForSignIn, said[^1]);
 	}
 }

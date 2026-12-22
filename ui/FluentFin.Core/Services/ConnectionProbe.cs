@@ -11,6 +11,9 @@ public interface IConnectionProbe
 	/// <summary>What it reads is small files: a fast link spends part of the time waiting, so the rate can be below the real one.</summary>
 	bool CanReadLow => false;
 
+	/// <summary>1.21.1: enough is found to read, so finding more can stop.</summary>
+	bool HasSomethingToRead => true;
+
 	/// <summary>Finds what to read, before anything is timed.</summary>
 	Task PrepareForSpeedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
@@ -35,8 +38,11 @@ public static class ConnectionProbe
 	/// <summary>The whole check, finding what to read included (1.21.1: Silo's could take its time on top).</summary>
 	public static readonly TimeSpan Budget = TimeSpan.FromSeconds(12);
 
-	/// <summary>1.21.1: finding what to read stops here; what was found by then is read.</summary>
+	/// <summary>1.21.1: finding what to read stops here once there is something; what was found is read.</summary>
 	public static readonly TimeSpan PrepareMost = TimeSpan.FromSeconds(4);
+
+	/// <summary>And here with nothing found yet: a slow server that works is still measured, in the time left.</summary>
+	public static readonly TimeSpan PrepareAtLast = TimeSpan.FromSeconds(8);
 
 	private static readonly TimeSpan LongEnough = TimeSpan.FromMilliseconds(250);
 
@@ -45,19 +51,25 @@ public static class ConnectionProbe
 
 	/// <summary>The link to the server, measured; a rate of 0 when nothing could be learned.</summary>
 	public static Task<ConnectionSpeedResult> MeasureAsync(IConnectionProbe probe, CancellationToken cancellationToken = default) =>
-		MeasureAsync(probe, Budget, PrepareMost, cancellationToken);
+		MeasureAsync(probe, Budget, PrepareMost, PrepareAtLast, cancellationToken);
 
-	internal static async Task<ConnectionSpeedResult> MeasureAsync(IConnectionProbe probe, TimeSpan budget, TimeSpan prepareMost, CancellationToken cancellationToken = default)
+	internal static async Task<ConnectionSpeedResult> MeasureAsync(IConnectionProbe probe, TimeSpan budget, TimeSpan prepareMost, TimeSpan prepareAtLast, CancellationToken cancellationToken = default)
 	{
 		ArgumentNullException.ThrowIfNull(probe);
 		var whole = System.Diagnostics.Stopwatch.StartNew();
 		TimeSpan Left() => budget > whole.Elapsed ? budget - whole.Elapsed : TimeSpan.Zero;
 		using (var preparing = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
 		{
-			preparing.CancelAfter(prepareMost);
+			preparing.CancelAfter(prepareAtLast);
 			try
 			{
-				await probe.PrepareForSpeedAsync(preparing.Token);
+				var prepare = probe.PrepareForSpeedAsync(preparing.Token);
+				if (await Task.WhenAny(prepare, Task.Delay(prepareMost, preparing.Token)) != prepare && probe.HasSomethingToRead)
+				{
+					await preparing.CancelAsync();
+				}
+
+				await prepare;
 			}
 			catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
 			{
@@ -146,6 +158,8 @@ public sealed partial class SiloClient : IConnectionProbe
 	private List<Uri> _speedPictures = [];
 
 	public bool CanReadLow => true;
+
+	public bool HasSomethingToRead => _speedPictures.Count > 0;
 
 	/// <summary>
 	/// Silo documents no speed test Nixie knows of, so none is guessed: pictures the pages already have addresses for are read again, only

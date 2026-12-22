@@ -3968,7 +3968,6 @@ class Bridge:
         if self._subtitle_scaled is None:
             self._mpv_write(self._keep_own_sub_speed)
         self._subtitle_scaled = (seconds, scale)
-        self._mpv_write(lambda p: setattr(p, "sub_speed", scale))
         self._write_subtitle_timing(self.runtime.pm._video)
         return {}
 
@@ -3978,9 +3977,10 @@ class Bridge:
                                and value > 0 else 1.0)
 
     def _write_subtitle_timing(self, video):
-        """1.21.1: the delay that goes with a frame rate in ``video``'s
-        stream. ``seconds`` and ``scale`` are the item's: a line at t of the
-        item shows at t * scale + seconds. In a stream that starts at D of
+        """1.21.1: a frame rate and the delay that goes with it in ``video``'s
+        stream, both each time: an mpv started again has neither.
+        ``seconds`` and ``scale`` are the item's: a line at t of the item
+        shows at t * scale + seconds. In a stream that starts at D of
         the item (a Silo plan's timeline offset) both clocks read D less, so
         the same line is right with D * (scale - 1) more. Kept from one
         offset to the next, a 25 fps file was 77 s off after a restart 30
@@ -3991,6 +3991,7 @@ class Bridge:
         seconds, scale = self._subtitle_scaled
         start = bridge_silo.item_time(video, 0.0)
         delay = seconds + start * (scale - 1.0)
+        self._mpv_write(lambda p: setattr(p, "sub_speed", scale))
         self._mpv_write(lambda p: setattr(p, "sub_delay", delay))
 
     def cmd_set_mute(self, args):

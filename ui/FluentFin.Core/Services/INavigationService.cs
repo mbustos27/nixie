@@ -8,7 +8,7 @@ public interface INavigationServiceCore
 	bool NavigateTo(string pageKey, object? parameter = null, bool clearNavigation = false);
 	bool GoBack();
 
-	/// <summary>1.21.1: another page is up, the player's too, or the shell went. Not for a theme switch, which keeps the page it is on.</summary>
+	/// <summary>1.21.1: another page is up, the player's too, or the shell went. Not for a theme switch or a refresh, which keep the page.</summary>
 	event EventHandler? PageChanged;
 }
 
