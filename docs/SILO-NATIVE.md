@@ -736,13 +736,16 @@ and followed by the players through `SessionInfo.CurrentUser`'s configuration.
   itself when this PC has its own languages or subtitles (`SiloTrackChoice`). A track picked for the play, or kept for the show,
   still comes first. A language the file lacks leaves the audio to Silo.
 
-- **The routes and keys are Nixie for TV's** (its `SiloPreferences`, on the QA server since TV 1.1). Desktop has only met them
-  on a fake. `GET /settings/values/effective?keys=...` (repeated `keys`) answers `{revision, items: [{key, value, source}]}`;
+- **The routes and keys are Nixie for TV's** (its `SiloPreferences`, on the QA server since TV 1.1). Desktop met them
+  on the QA Silo in the 1.21 hunt (2026-12-21). `GET /settings/values/effective?keys=...` (repeated `keys`) answers `{revision, items: [{key, value, source}]}`;
   `PUT /settings/values/{key}?scope=profile` takes `{value}`; `DELETE` takes the profile's own value away (404: it had none).
+- **`source`** is `profile`, `default` or `profile_device`: a value set for one device beats the profile's there. Each setting's
+  line says which. A save that isn't what Silo then has in force is named (`SiloSettingsSaved.Overruled`), and this PC's choice stays.
 - **Five keys:** `playback.audio_language`, `playback.subtitle_language` (null: no preference), `playback.subtitle_mode`
   (`auto`, `always`, `off`), `playback.show_forced_subtitles`, `playback.auto_play_next`. Silo has about 77 settings; the other
   names and values aren't in either repository, so none is guessed.
-- **Words:** `auto` reads as Smart, and Default and Smart both save as `auto`. `off` is Only forced with forced subtitles on, None
+- **Words:** `auto` reads as Smart, and Default and Smart both save as `auto`; this PC notes which one it
+  saved (`AutoIsDefault`), so Default stays Default here. `off` is Only forced with forced subtitles on, None
   with them off. "ja" reads as "jpn", "fr" as the pickers' "fre"; "fre" is sent as "fra". `x-silo-original` reads as no preference.
 - **Which wins, setting by setting:** this PC's own choice, the profile's value as Silo resolves it, Nixie's default. When Silo
   can't be read, the copy last read stands in for the whole answer. A failed read never changes the copy.

@@ -14,7 +14,8 @@ native-history, native-history-remove, native-audio-prefs, native-allowances, na
 - native_audio_prefs on | down (503);
 - native_allowances available | disabled;
 - native_settings on | down (503) | refuse (422 on a write). Nixie 1.21: the profile's own playback settings (GET /settings/values/effective,
-  PUT and DELETE /settings/values/{key}), shaped as Nixie for TV's fake has them; the five keys Nixie follows, no others.
+  PUT and DELETE /settings/values/{key}), shaped as Nixie for TV's fake has them; the five keys Nixie follows, no others;
+- native_settings_device {key: value}: set for this device alone (source "profile_device"), which beats the profile's value.
 """
 import datetime
 import os
@@ -278,7 +279,9 @@ def _settings(outer, h, method, key, profile):
             return sn.problem(h, 405, "method_not_allowed", "This route takes no such method.")
         if sn._unknown_params(h, {"keys"}):
             return
-        items = [{"key": k, "value": own.get(k, default), "source": "profile" if k in own else "default"} for k, (default, _) in SETTINGS.items()]
+        device = outer.silo.get("native_settings_device") or {}
+        items = [{"key": k, "value": device.get(k, own.get(k, default)), "source": "profile_device" if k in device else "profile" if k in own else "default"}
+                 for k, (default, _) in SETTINGS.items()]
         return h._json(200, {"revision": 30, "items": items})
     if key not in SETTINGS:
         return sn.problem(h, 404, "not_found", "No such setting")

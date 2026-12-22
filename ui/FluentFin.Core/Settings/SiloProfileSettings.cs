@@ -45,8 +45,14 @@ public enum SiloSettingOrigin
 	/// <summary>The copy of the Silo profile's settings kept on this PC: Silo couldn't be read now.</summary>
 	SavedCopy,
 
-	/// <summary>The Silo profile, read now (its own value, or the one Silo resolves for it).</summary>
+	/// <summary>The Silo profile's own value, read now.</summary>
 	Silo,
+
+	/// <summary>Nobody set it on Silo: Silo's own default.</summary>
+	SiloDefault,
+
+	/// <summary>Set on Silo for this device alone, where it beats the profile's.</summary>
+	SiloDevice,
 
 	/// <summary>Kept for this PC only, over the profile's.</summary>
 	ThisPc,
@@ -81,8 +87,35 @@ public sealed record SiloResolvedSettings(SiloProfileValues Values, SiloSettingO
 	};
 }
 
+/// <summary>Where Silo's answer says a value comes from (its <c>source</c>).</summary>
+public enum SiloSource
+{
+	Profile,
+	Default,
+	Device,
+}
+
+/// <summary>The source of each of Silo's values.</summary>
+public sealed record SiloSources(SiloSource AudioLanguage = default, SiloSource SubtitleLanguage = default, SiloSource SubtitleMode = default, SiloSource NextEpisode = default)
+{
+	/// <summary>With the profile as the source of each setting <paramref name="part"/> names, unless the device's beats it.</summary>
+	public SiloSources Saved(SiloProfileValues part)
+	{
+		static SiloSource Now(bool saved, SiloSource was) => saved && was != SiloSource.Device ? SiloSource.Profile : was;
+		return new(Now(part.AudioLanguage is not null, AudioLanguage), Now(part.SubtitleLanguage is not null, SubtitleLanguage),
+			Now(part.SubtitleMode is not null, SubtitleMode), Now(part.NextEpisode is not null, NextEpisode));
+	}
+
+	/// <summary>The values set for this device alone.</summary>
+	public SiloProfileValues OnDevice(SiloProfileValues values) => new(AudioLanguage == SiloSource.Device ? values.AudioLanguage : null,
+		SubtitleLanguage == SiloSource.Device ? values.SubtitleLanguage : null, SubtitleMode == SiloSource.Device ? values.SubtitleMode : null,
+		NextEpisode == SiloSource.Device ? values.NextEpisode : null);
+}
+
 /// <summary>What is kept on this PC for one profile: what the user chose for this PC only, and Silo's values as last read.</summary>
-public sealed record SiloKeptSettings(SiloProfileValues ThisPc, SiloProfileValues? Copy)
+/// <param name="CopyFrom">Where each of the copy's values came from; null in a file of before 1.21.</param>
+/// <param name="AutoIsDefault">Silo's one word "auto" is Default here, not Smart: Default is what was saved from this PC last.</param>
+public sealed record SiloKeptSettings(SiloProfileValues ThisPc, SiloProfileValues? Copy, SiloSources? CopyFrom = null, bool AutoIsDefault = false)
 {
 	public static SiloKeptSettings None { get; } = new(SiloProfileValues.None, null);
 }
@@ -110,17 +143,29 @@ public static class SiloProfileSettings
 	/// <summary>
 	/// What wins, setting by setting: this PC's own choice, then the Silo profile's, then Nixie's default. <paramref name="silo"/> is Silo's
 	/// answer now; the saved copy stands in for the whole of it only when there is none (null), never for a setting an answer leaves out.
+	/// <paramref name="sources"/>: the answer's (else the copy's).
 	/// </summary>
-	public static SiloResolvedSettings Resolve(SiloKeptSettings kept, SiloProfileValues? silo)
+	public static SiloResolvedSettings Resolve(SiloKeptSettings kept, SiloProfileValues? silo, SiloSources? sources = null)
 	{
 		var profile = silo ?? kept.Copy ?? SiloProfileValues.None;
+		if (kept.AutoIsDefault && profile.SubtitleMode == UserConfiguration_SubtitleMode.Smart)
+		{
+			profile = profile with { SubtitleMode = UserConfiguration_SubtitleMode.Default };
+		}
+
+		sources ??= kept.CopyFrom ?? new SiloSources();
 		var from = silo is null ? SiloSettingOrigin.SavedCopy : SiloSettingOrigin.Silo;
-		SiloSettingOrigin Origin(bool here, bool there) => here ? SiloSettingOrigin.ThisPc : there ? from : SiloSettingOrigin.Default;
+		SiloSettingOrigin Origin(bool here, bool there, SiloSource source) => here ? SiloSettingOrigin.ThisPc : !there ? SiloSettingOrigin.Default : source switch
+		{
+			SiloSource.Default => SiloSettingOrigin.SiloDefault,
+			SiloSource.Device => SiloSettingOrigin.SiloDevice,
+			_ => from,
+		};
 		return new SiloResolvedSettings(kept.ThisPc.Over(profile).Over(SiloProfileValues.Defaults),
-			Origin(kept.ThisPc.AudioLanguage is not null, profile.AudioLanguage is not null),
-			Origin(kept.ThisPc.SubtitleLanguage is not null, profile.SubtitleLanguage is not null),
-			Origin(kept.ThisPc.SubtitleMode is not null, profile.SubtitleMode is not null),
-			Origin(kept.ThisPc.NextEpisode is not null, profile.NextEpisode is not null),
+			Origin(kept.ThisPc.AudioLanguage is not null, profile.AudioLanguage is not null, sources.AudioLanguage),
+			Origin(kept.ThisPc.SubtitleLanguage is not null, profile.SubtitleLanguage is not null, sources.SubtitleLanguage),
+			Origin(kept.ThisPc.SubtitleMode is not null, profile.SubtitleMode is not null, sources.SubtitleMode),
+			Origin(kept.ThisPc.NextEpisode is not null, profile.NextEpisode is not null, sources.NextEpisode),
 			silo is not null);
 	}
 
@@ -164,6 +209,32 @@ public static class SiloProfileSettings
 			_ => null,
 		};
 	}
+
+	/// <summary>Where the answer <see cref="FromEffective"/> read says each value comes from; the profile where it doesn't say.</summary>
+	internal static SiloSources SourcesOf(JsonElement root)
+	{
+		var said = new Dictionary<string, SiloSource>(StringComparer.Ordinal);
+		foreach (var item in root.GetProperty("items").EnumerateArray())
+		{
+			if (item.ValueKind == JsonValueKind.Object && item.TryGetProperty("key", out var key) && key.ValueKind == JsonValueKind.String
+				&& item.TryGetProperty("source", out var source) && source.ValueKind == JsonValueKind.String)
+			{
+				said[key.GetString()!] = source.GetString() switch
+				{
+					"profile" => SiloSource.Profile,
+					"profile_device" => SiloSource.Device,
+					_ => SiloSource.Default,
+				};
+			}
+		}
+
+		SiloSource Of(string key) => said.GetValueOrDefault(key);
+		// "off" is only forced or none by the second key, which can be the device's alone
+		return new(Of(AudioKey), Of(SubtitlesKey), Of(ForcedKey) == SiloSource.Device ? SiloSource.Device : Of(ModeKey), Of(NextKey));
+	}
+
+	/// <summary>What of <paramref name="saved"/> isn't what Silo's answer has in force.</summary>
+	internal static SiloProfileValues Overruled(SiloProfileValues saved, SiloProfileValues inForce) => saved.Without(saved.Without(Changes(saved, inForce)));
 
 	/// <summary>One write of Silo's settings; <paramref name="Value"/> null takes the profile's own value away.</summary>
 	internal sealed record Write(string Key, object? Value);
@@ -375,7 +446,7 @@ public sealed class SiloProfileSettingsStore(string folder)
 				try
 				{
 					var kept = JsonSerializer.Deserialize<SiloKeptSettings>(File.ReadAllText(PathOf(key)), s_options);
-					return new SiloKeptSettings(kept?.ThisPc ?? SiloProfileValues.None, kept?.Copy);
+					return (kept ?? SiloKeptSettings.None) with { ThisPc = kept?.ThisPc ?? SiloProfileValues.None };
 				}
 				catch (JsonException)
 				{

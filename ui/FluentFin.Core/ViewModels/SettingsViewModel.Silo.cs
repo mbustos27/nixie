@@ -64,6 +64,8 @@ public partial class SettingsViewModel
 	{
 		SiloSettingOrigin.ThisPc => "Only on this PC.",
 		SiloSettingOrigin.Silo => "From your Silo profile.",
+		SiloSettingOrigin.SiloDefault => "Silo's default.",
+		SiloSettingOrigin.SiloDevice => "Set on Silo for this device only.",
 		SiloSettingOrigin.SavedCopy => "From your Silo profile, as last read.",
 		_ => $"{AppIdentity.Name}'s default.",
 	};
@@ -82,7 +84,7 @@ public partial class SettingsViewModel
 		_siloLanguages = await LanguagesOf(jellyfinClient.GetCultures());
 
 		// what was read last shows at once, and Silo's answer replaces it (design rule 1); with none yet, the answer is waited for
-		if (silo.KeptProfileSettings(copyIsFresh: false) is { } kept && Origins(kept).Contains(SiloSettingOrigin.SavedCopy))
+		if (silo.KeptProfileSettings(copyIsFresh: false) is { } kept && Origins(kept).Any(x => x is SiloSettingOrigin.SavedCopy or SiloSettingOrigin.SiloDefault or SiloSettingOrigin.SiloDevice))
 		{
 			ShowSiloPreferences(user, kept, "");
 			SiloRead = ReadSiloPreferences(silo, user);
@@ -304,18 +306,22 @@ public partial class SettingsViewModel
 			return "Saved to your Silo profile. Your other Silo apps follow it.";
 		}
 
-		if (saved.Refused == SiloProfileValues.None)
+		if (saved.Refused == SiloProfileValues.None && !saved.Kept)
 		{
 			return "Saved to your Silo profile, but this PC couldn't note it, so its own choices still win here. Try again.";
 		}
 
-		var names = new[]
-		{
-			saved.Refused.AudioLanguage is null ? null : "preferred audio language",
-			saved.Refused.SubtitleLanguage is null ? null : "preferred subtitle language",
-			saved.Refused.SubtitleMode is null ? null : "subtitles",
-			saved.Refused.NextEpisode is null ? null : "next episode countdown",
-		}.OfType<string>();
-		return $"Silo didn't save: {string.Join(", ", names)}. That stays on this PC. Try again.";
+		var refused = saved.Refused == SiloProfileValues.None ? "" : $"Silo didn't save: {Names(saved.Refused)}. That stays on this PC. Try again.";
+		var overruled = saved.Overruled is not { } own || own == SiloProfileValues.None ? ""
+			: $"Saved to your Silo profile, but Silo uses another value on this device for: {Names(own)}. Your choice stays on this PC.";
+		return $"{overruled} {refused}".Trim();
 	}
+
+	private static string Names(SiloProfileValues settings) => string.Join(", ", new[]
+	{
+		settings.AudioLanguage is null ? null : "preferred audio language",
+		settings.SubtitleLanguage is null ? null : "preferred subtitle language",
+		settings.SubtitleMode is null ? null : "subtitles",
+		settings.NextEpisode is null ? null : "next episode countdown",
+	}.OfType<string>());
 }

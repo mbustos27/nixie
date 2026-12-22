@@ -242,6 +242,13 @@ class SettingsTests(Native):
         self.problem(self.call(self.PATH + "playback.audio_language", "DELETE", token=self.tok, headers=MAIN), 404, "not_found")
         self.assertEqual((None, "default"), self.effective()["playback.audio_language"])
 
+    def test_a_value_set_for_the_device_beats_the_profiles(self):
+        self.modes(native_settings_device={"playback.audio_language": "en"})
+        self.assertEqual(200, self.call(self.PATH + "playback.audio_language", "PUT", {"value": "ja"}, token=self.tok, headers=MAIN)[0])
+        self.assertEqual(("en", "profile_device"), self.effective()["playback.audio_language"])
+        self.srv.silo["native_settings_device"] = {}
+        self.assertEqual(("ja", "profile"), self.effective()["playback.audio_language"])
+
     def test_bad_values_and_the_modes(self):
         for key, bad in (("playback.audio_language", {"value": "English language"}), ("playback.subtitle_mode", {"value": "smart"}),
                          ("playback.auto_play_next", {"value": "yes"}), ("playback.auto_play_next", {"value": True, "x": 1}), ("playback.auto_play_next", {})):

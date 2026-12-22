@@ -1,15 +1,17 @@
 using System.Text.Json;
 using FluentFin.Core.Settings;
+using Jellyfin.Sdk.Generated.Models;
 
 namespace FluentFin.Core.Services;
 
 /// <summary>
 /// What a save on the Silo profile came to: the settings Silo took, those it didn't, and what is in force now. <paramref name="Kept"/> false:
-/// this PC's file couldn't be written, so its own older choice of a setting Silo took still wins here.
+/// this PC's file couldn't be written, so its own older choice of a setting Silo took still wins here. <paramref name="Overruled"/>: what Silo
+/// took and still doesn't use on this device (a value set there for the device alone beats the profile's), so this PC's choice stays.
 /// </summary>
-public sealed record SiloSettingsSaved(SiloProfileValues Taken, SiloProfileValues Refused, SiloResolvedSettings Now, bool Kept)
+public sealed record SiloSettingsSaved(SiloProfileValues Taken, SiloProfileValues Refused, SiloResolvedSettings Now, bool Kept, SiloProfileValues? Overruled = null)
 {
-	public bool All => Refused == SiloProfileValues.None && Kept;
+	public bool All => Refused == SiloProfileValues.None && Kept && (Overruled ?? SiloProfileValues.None) == SiloProfileValues.None;
 }
 
 /// <summary>
@@ -79,10 +81,10 @@ public sealed partial class SiloClient : ISiloProfileSettings
 
 		if (silo is not null)
 		{
-			store.Change(key, kept => kept with { Copy = silo }); // only a read that answered replaces the copy
+			store.Change(key, kept => kept with { Copy = silo.Values, CopyFrom = silo.From }); // only a read that answered replaces the copy
 		}
 
-		return Follow(SiloProfileSettings.Resolve(InForce(store, key), silo));
+		return Follow(SiloProfileSettings.Resolve(InForce(store, key), silo?.Values, silo?.From));
 	}
 
 	public SiloResolvedSettings? KeptProfileSettings(bool copyIsFresh) =>
@@ -166,21 +168,43 @@ public sealed partial class SiloClient : ISiloProfileSettings
 					taken = whole ? part.Over(taken) : taken;
 					kept &= store.Change(key, was =>
 					{
-						// a value taken away gives way to one only Silo knows, and half of a setting isn't one: the copy no longer says either
+						// a value taken away gives way to one only Silo knows, and half of a setting isn't one: the copy no longer says either.
+						// One the device's own beats changes nothing here
 						var copy = was.Copy ?? SiloProfileValues.None;
-						return new SiloKeptSettings(whole ? was.ThisPc.Without(part.Where(was.ThisPc, began)) : was.ThisPc, whole && writes[0].Value is not null ? part.Over(copy) : copy.Without(part));
+						var from = was.CopyFrom ?? new SiloSources();
+						var beaten = from.OnDevice(part) != SiloProfileValues.None;
+						return was with
+						{
+							ThisPc = whole && !beaten ? was.ThisPc.Without(part.Where(was.ThisPc, began)) : was.ThisPc,
+							Copy = beaten ? copy : whole && writes[0].Value is not null ? part.Over(copy) : copy.Without(part),
+							CopyFrom = from.Saved(part),
+							AutoIsDefault = whole && part.SubtitleMode is { } mode ? mode == UserConfiguration_SubtitleMode.Default : was.AutoIsDefault,
+						};
 					});
 				}
 			}
 		}
 
 		var silo = await ReadEffectiveAsync(session, cancellationToken).ConfigureAwait(false);
+		var overruled = SiloProfileValues.None;
 		if (silo is not null)
 		{
-			store.Change(key, was => was with { Copy = silo });
+			overruled = SiloProfileSettings.Overruled(taken, silo.Values);
+			var inForce = taken.Without(overruled);
+			kept &= store.Change(key, was => was with
+			{
+				ThisPc = was.ThisPc.Without(inForce.Where(was.ThisPc, began)).Over(overruled), // a newer pick stays over both
+				Copy = silo.Values,
+				CopyFrom = silo.From,
+			});
+		}
+		else if (InForce(store, key).CopyFrom is { } last)
+		{
+			overruled = last.OnDevice(taken);
 		}
 
-		return key != SessionKey ? null : new SiloSettingsSaved(taken, change.Without(taken), Follow(SiloProfileSettings.Resolve(InForce(store, key), silo)), kept);
+		return key != SessionKey ? null : new SiloSettingsSaved(taken, change.Without(taken),
+			Follow(SiloProfileSettings.Resolve(InForce(store, key), silo?.Values, silo?.From)), kept, overruled);
 	}
 
 	// ---- this PC's changes: a queue per profile
@@ -280,12 +304,14 @@ public sealed partial class SiloClient : ISiloProfileSettings
 	/// <summary>The close: every change made on this PC is written, or <paramref name="most"/> has passed. Never throws.</summary>
 	public async Task SettingsWrittenAsync(TimeSpan most) => await WrittenOf().WaitAsync(most).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
 
-	private async Task<SiloProfileValues?> ReadEffectiveAsync(ISiloHomeSession session, CancellationToken cancellationToken)
+	private sealed record Answer(SiloProfileValues Values, SiloSources From);
+
+	private async Task<Answer?> ReadEffectiveAsync(ISiloHomeSession session, CancellationToken cancellationToken)
 	{
 		try
 		{
 			using var doc = await AskAsync(session, HttpMethod.Get, SiloProfileSettings.EffectivePath, null, repeatable: true, cancellationToken, optional: true).ConfigureAwait(false);
-			return SiloProfileSettings.FromEffective(doc.RootElement);
+			return SiloProfileSettings.FromEffective(doc.RootElement) is { } values ? new Answer(values, SiloProfileSettings.SourcesOf(doc.RootElement)) : null;
 		}
 		catch (Exception ex) when (ex is SiloException or JsonException && !cancellationToken.IsCancellationRequested)
 		{
