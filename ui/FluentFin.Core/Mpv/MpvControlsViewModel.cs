@@ -1957,8 +1957,21 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		OnPropertyChanged(nameof(HasTrackChoice));
 	}
 
+	/// <summary>Nixie 1.22: a subtitle track shows now: the bar's Audio and subtitles button is filled, and says "on" to a screen reader.</summary>
+	public bool SubtitlesOn => SubtitleChoices.Any(c => c is { Index: >= 0, IsSelected: true });
+
+	/// <summary>
+	/// The subtitles in the words a key says them, for the bar's button: "Subtitles: English", "Subtitles: off"; "" when the
+	/// title has none to show.
+	/// </summary>
+	public string SubtitlesState => !HasSubtitleChoice ? ""
+		: SubtitleChoices.FirstOrDefault(c => c is { Index: >= 0, IsSelected: true }) is { } showing ? SubtitlesNotice(showing.Label)
+		: SubtitlesOffNotice;
+
 	partial void OnSubtitleChoicesChanged(IReadOnlyList<MpvTrackChoice> value)
 	{
+		OnPropertyChanged(nameof(SubtitlesOn));
+		OnPropertyChanged(nameof(SubtitlesState));
 		OnPropertyChanged(nameof(HasSubtitleChoice));
 		OnPropertyChanged(nameof(HasSubtitleTools)); // 1.21
 		OnPropertyChanged(nameof(HasTrackChoice));
