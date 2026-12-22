@@ -23,6 +23,33 @@ public sealed class UpdateDownloader(HttpClient http, string folder, string? use
 	public const string PartSuffix = ".part";
 	public const string HashSuffix = ".sha256";
 
+	/// <summary>U3: held open, unshared, by the one window downloading this installer; gone when it ends, however it ends.</summary>
+	public const string LockSuffix = ".lock";
+
+	/// <summary>U3: how often a window waiting for another's download looks again.</summary>
+	internal TimeSpan TurnPoll { get; set; } = TimeSpan.FromMilliseconds(500);
+
+	private async Task<FileStream> TurnAsync(string path, CancellationToken cancellation)
+	{
+		for (var denied = 0; ; )
+		{
+			try
+			{
+				return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
+			}
+			catch (IOException) when (File.Exists(path))
+			{
+				// another window has it
+			}
+			catch (UnauthorizedAccessException) when (denied++ < 10)
+			{
+				// (Windows says this of a file another window is just letting go of; a folder that can't be written says it for good)
+			}
+
+			await Task.Delay(TurnPoll, cancellation).ConfigureAwait(false);
+		}
+	}
+
 	/// <summary>How often progress is reported while bytes arrive.</summary>
 	public static readonly TimeSpan ReportEvery = TimeSpan.FromMilliseconds(250);
 
@@ -103,6 +130,10 @@ public sealed class UpdateDownloader(HttpClient http, string folder, string? use
 		var target = TargetFor(release);
 		var part = target + PartSuffix;
 		var hashFile = target + HashSuffix;
+		// U3: one download of an installer at a time, across the windows of this copy (they share the folder). A second window
+		// opened the same part file, was refused, and said the download failed while the first was succeeding. It waits here,
+		// then finds the finished file just below
+		await using var turn = await TurnAsync(target + LockSuffix, cancellation).ConfigureAwait(false);
 		if (File.Exists(target))
 		{
 			verifying?.Invoke();
