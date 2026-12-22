@@ -274,9 +274,16 @@ public sealed partial class SettingsPage : Page
 	// fluentfin-mpv: where the next settings live, so changing them here is no surprise elsewhere
 	public string ServerPreferencesCaption() => ServerPreferencesCaptionFor(SessionInfo.Kind, LoadMessages.ServerName());
 
-	// 1.11 (silo, S1): a native Silo sign-in keeps them on this PC, for this profile (no word of Jellyfin on the Silo path)
+	/// <summary>Nixie 1.21: a setting's sentence with where its value comes from after it (none on a Jellyfin server).</summary>
+	public string WithSource(string? description, string? source) => WithSourceFor(description, source);
+
+	public string AutoPlayDescriptionWith(string? source) => WithSourceFor(AutoPlayDescription(), source);
+
+	internal static string WithSourceFor(string? description, string? source) => string.Join(' ', new[] { description, source }.Where(x => !string.IsNullOrEmpty(x)));
+
+	// 1.11 (silo, S1): no word of Jellyfin on the Silo path. 1.21: this PC's choices over the Silo profile's (the card below says which)
 	internal static string ServerPreferencesCaptionFor(ServerSessionKind kind, string serverName) => kind == ServerSessionKind.Silo
-		? "Kept on this PC for this profile. They choose each item's default audio and subtitles in every player."
+		? "Your choice on this PC comes first, then your Silo profile's, then Nixie's default. They choose each item's default audio and subtitles in every player."
 		: $"Saved to your account on {serverName}, so other Jellyfin apps use them too. They choose each item's default audio and subtitles in every player.";
 
 	/// <summary>

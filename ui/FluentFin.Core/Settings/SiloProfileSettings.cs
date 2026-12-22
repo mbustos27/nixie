@@ -51,6 +51,21 @@ public enum SiloSettingOrigin
 public sealed record SiloResolvedSettings(SiloProfileValues Values, SiloSettingOrigin AudioLanguage, SiloSettingOrigin SubtitleLanguage,
 	SiloSettingOrigin SubtitleMode, SiloSettingOrigin NextEpisode, bool Read)
 {
+	/// <summary>Only what is kept for this PC, silent on the rest.</summary>
+	public SiloProfileValues ThisPc => new(AudioLanguage == SiloSettingOrigin.ThisPc ? Values.AudioLanguage : null,
+		SubtitleLanguage == SiloSettingOrigin.ThisPc ? Values.SubtitleLanguage : null, SubtitleMode == SiloSettingOrigin.ThisPc ? Values.SubtitleMode : null,
+		NextEpisode == SiloSettingOrigin.ThisPc ? Values.NextEpisode : null);
+
+	/// <summary>
+	/// What this PC keeps once the page says <paramref name="picked"/>: what differs from the settings in force is this PC's from now on, and
+	/// what was this PC's stays. Default and Smart are two choices here (only Silo has one word for them).
+	/// </summary>
+	public SiloProfileValues ThisPcWith(SiloProfileValues picked) => new SiloProfileValues(
+		picked.AudioLanguage == Values.AudioLanguage ? null : picked.AudioLanguage,
+		picked.SubtitleLanguage == Values.SubtitleLanguage ? null : picked.SubtitleLanguage,
+		picked.SubtitleMode == Values.SubtitleMode ? null : picked.SubtitleMode,
+		picked.NextEpisode == Values.NextEpisode ? null : picked.NextEpisode).Over(ThisPc);
+
 	/// <summary>The values as the players and Settings read them.</summary>
 	public UserConfiguration ToConfiguration() => new()
 	{
@@ -197,7 +212,7 @@ public static class SiloProfileSettings
 
 	// Silo's language ("ja", "pt-BR", "eng") as the pickers' three-letter code; "" for "x-silo-original" (each title's own: no preference
 	// Nixie can name) and for a language Windows doesn't know
-	private static string PickerCode(string text)
+	internal static string PickerCode(string text)
 	{
 		var primary = text.Split('-', '_')[0].ToLowerInvariant();
 		if (primary.Length == 2)

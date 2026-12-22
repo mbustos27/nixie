@@ -768,6 +768,12 @@ public partial class SettingsViewModel(ISettings settings, IMpvBackend mpvBacken
 	/// </summary>
 	private async Task<LoadOutcome> LoadPlaybackPreferences()
 	{
+		if (SiloProfile is { } siloProfile)
+		{
+			return await LoadSiloPreferences(siloProfile); // 1.21: this PC's choices over the Silo profile's (SettingsViewModel.Silo.cs)
+		}
+
+		ShowSiloSources(null);
 		var userTask = jellyfinClient.GetCurrentUser();
 		var culturesTask = jellyfinClient.GetCultures();
 		var user = await userTask;
@@ -776,6 +782,12 @@ public partial class SettingsViewModel(ISettings settings, IMpvBackend mpvBacken
 			return LoadMessages.CouldNotLoad("your playback preferences");
 		}
 
+		ShowPreferences(user.Id, configuration, await LanguagesOf(culturesTask));
+		return LoadOutcome.Loaded;
+	}
+
+	private static async Task<List<LanguageChoice>> LanguagesOf(Task<List<CultureDto>> culturesTask)
+	{
 		List<CultureDto> cultures;
 		try
 		{
@@ -787,17 +799,20 @@ public partial class SettingsViewModel(ISettings settings, IMpvBackend mpvBacken
 			cultures = [];
 		}
 
-		var languages = cultures
+		return cultures
 			.Where(x => !string.IsNullOrEmpty(x.ThreeLetterISOLanguageName) && !string.IsNullOrEmpty(x.DisplayName))
 			.GroupBy(x => x.ThreeLetterISOLanguageName!, StringComparer.OrdinalIgnoreCase)
 			.Select(x => new LanguageChoice(x.Key, x.First().DisplayName!))
 			.OrderBy(x => x.Name, StringComparer.CurrentCulture)
 			.ToList();
+	}
 
+	private void ShowPreferences(Guid? userId, UserConfiguration configuration, List<LanguageChoice> languages)
+	{
 		_showingPreferences = false;
 		try
 		{
-			_loadedUserId = user.Id;
+			_loadedUserId = userId;
 			Languages = [AnyLanguage, .. languages, .. Missing(languages, configuration.AudioLanguagePreference, configuration.SubtitleLanguagePreference)];
 			AudioLanguage = Find(configuration.AudioLanguagePreference);
 			SubtitleLanguage = Find(configuration.SubtitleLanguagePreference);
@@ -809,8 +824,6 @@ public partial class SettingsViewModel(ISettings settings, IMpvBackend mpvBacken
 		{
 			_showingPreferences = true;
 		}
-
-		return LoadOutcome.Loaded;
 	}
 
 	/// <summary>A saved language the server's list lacks is kept, under its code, rather than lost on the next save.</summary>
@@ -891,6 +904,12 @@ public partial class SettingsViewModel(ISettings settings, IMpvBackend mpvBacken
 		await _saving.WaitAsync();
 		try
 		{
+			if (SiloProfile is { } siloProfile)
+			{
+				SaveOnThisPc(siloProfile, loadedUser); // 1.21: nothing goes to Silo until Save to Silo profile
+				return;
+			}
+
 			var fresh = await jellyfinClient.GetCurrentUser();
 			if (fresh?.Configuration is not { } configuration || fresh.Id is not { } userId)
 			{
