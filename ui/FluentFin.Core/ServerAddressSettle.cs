@@ -4,7 +4,9 @@ using System.Text.Json;
 namespace FluentFin.Core;
 
 /// <summary>Where a server's address settled: the address to use, whether it changed, or the words for a refusal.</summary>
-public sealed record SettledAddress(string Url, bool Changed = false, string? Refused = null);
+/// <param name="Leads">With a refusal: the https address on the SAME host that answered, but not as a Jellyfin server. It may
+/// be a Silo server's own address, which the server page then looks at there (never set for another host).</param>
+public sealed record SettledAddress(string Url, bool Changed = false, string? Refused = null, string? Leads = null);
 
 /// <summary>
 /// The first update after 1.21.1 (the security review, redirects). A Jellyfin client no longer follows a redirect to another
@@ -55,9 +57,9 @@ public static class ServerAddressSettle
 	public static string SecureAddressSilent(string from, string to) =>
 		$"{from} leads to {to}, but the secure connection failed. {AppIdentity.Name} didn't send your sign-in. Try again later.";
 
-	/// <summary>The https address answered, but not as a Jellyfin server.</summary>
+	/// <summary>The https address answered, but not as a Jellyfin server (nor, on the server page, as a Silo server).</summary>
 	public static string SecureAddressNotAServer(string from, string to) =>
-		$"{from} leads to {to}, but no Jellyfin server answered there. {AppIdentity.Name} didn't send your sign-in. Try again later.";
+		$"{from} leads to {to}, but no Jellyfin or Silo server answered there. {AppIdentity.Name} didn't send your sign-in. Try again later.";
 
 	/// <summary>The https address answered as another server than the saved one.</summary>
 	public static string SecureAddressAnotherServer(string from, string to) =>
@@ -166,7 +168,7 @@ public static class ServerAddressSettle
 			using var response = await http.SendAsync(request, HttpCompletionOption.ResponseContentRead, time.Token);
 			if ((int)response.StatusCode != 200 || await ServerIdOf(response, time.Token) is not { } id)
 			{
-				return new(url, Refused: SecureAddressNotAServer(start, there));
+				return new(url, Refused: SecureAddressNotAServer(start, there), Leads: there);
 			}
 
 			if (serverId is { Length: > 0 } && !string.Equals(Compact(id), Compact(serverId), StringComparison.OrdinalIgnoreCase))

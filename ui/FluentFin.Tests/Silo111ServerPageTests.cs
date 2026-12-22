@@ -70,6 +70,121 @@ public sealed class Silo111ServerPageTests
 		return Task.FromResult<(PublicSystemInfo?, string?)>((null, WebPageWords));
 	}
 
+	// ---- the review of 451b6f08 (Major): a Silo server's own address behind a redirect to https on the same host
+
+	private const string Typed = "http://192.0.2.20:8290"; // (a documentation address: nothing is ever sent to it in these tests)
+
+	// the address check's answer for "X leads to https on the same host, which answers, but not as a Jellyfin server"; the local
+	// listener stands in for that https address (a local listener has no certificate Windows trusts)
+	private static IDisposable LeadsTo(string there, out string words)
+	{
+		var said = words = FluentFin.Core.ServerAddressSettle.SecureAddressNotAServer(Typed, there);
+		JellyfinAuthenticationService.SettleForTests.Value = (url, _, _) => Task.FromResult(
+			url == Typed ? new FluentFin.Core.SettledAddress(url, Refused: said, Leads: there) : new FluentFin.Core.SettledAddress(url));
+		return System.Reactive.Disposables.Disposable.Create(() => JellyfinAuthenticationService.SettleForTests.Value = null);
+	}
+
+	[Fact]
+	public async Task OnTheFake_SilosOwnAddress_BehindARedirectToHttpsOnTheSameHost_OpensSilosSignIn_AtThatAddress()
+	{
+		var folder = Path.Combine(Path.GetTempPath(), "nixie-redirect-silo", Guid.NewGuid().ToString("N"));
+		using var fake = new FakeSiloServer(folder);
+		try
+		{
+			using var settle = LeadsTo(fake.Native, out _);
+			var auth = new Mock<IJellyfinAuthenticationService>();
+			auth.Setup(x => x.SignInToSilo(It.IsAny<SavedServer>(), It.IsAny<SiloKept>(), It.IsAny<string>(), It.IsAny<bool>())).ReturnsAsync((string?)null);
+			var vm = new SelectServerViewModel(_settings.Object, _navigation.Object, TestHomeCache.Unused(), auth.Object) { NetworkNames = () => [] };
+
+			await vm.CheckConnectivityAndGoToLoginCommand.ExecuteAsync(Typed);
+
+			Assert.True(vm.Silo.IsOpen, vm.ErrorMessage); // 1.21.1 opened Silo's sign-in here; the refusal's words must not replace it
+			Assert.False(vm.HasError);
+			Assert.Equal(fake.Native, vm.Silo.SiloAddress); // at the address it leads to, never the typed one
+
+			vm.Silo.Username = fake.User;
+			vm.Silo.Password = fake.Password;
+			await vm.Silo.SignInCommand.ExecuteAsync(null);
+			if (vm.Silo.ChoosingProfile)
+			{
+				vm.Silo.SelectedProfile = vm.Silo.Profiles.First(x => !x.HasPin);
+				await vm.Silo.ContinueCommand.ExecuteAsync(null);
+			}
+
+			Assert.False(vm.Silo.HasError, vm.Silo.ErrorMessage);
+			// the server is saved with the address it leads to (the password went there only: the typed address answers nothing here)
+			auth.Verify(x => x.SignInToSilo(It.Is<SavedServer>(s => s.SiloUrl == fake.Native), It.IsAny<SiloKept>(), It.IsAny<string>(), It.IsAny<bool>()), Times.Once);
+		}
+		finally
+		{
+			try
+			{
+				Directory.Delete(folder, true);
+			}
+			catch (IOException)
+			{
+			}
+		}
+	}
+
+	[Fact]
+	public async Task APage_BehindThatRedirect_ThatIsNeitherJellyfinNorSilo_GetsTheRefusalsWords()
+	{
+		using var page = new System.Net.HttpListener();
+		var port = ((System.Net.IPEndPoint)new Func<System.Net.Sockets.TcpListener, System.Net.EndPoint>(l => { l.Start(); var e = l.LocalEndpoint; l.Stop(); return e; })(new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0))).Port;
+		var there = $"http://127.0.0.1:{port}";
+		page.Prefixes.Add(there + "/");
+		page.Start();
+		_ = Task.Run(async () =>
+		{
+			while (page.IsListening)
+			{
+				try
+				{
+					var context = await page.GetContextAsync();
+					var bytes = Encoding.UTF8.GetBytes("<html><head><title>My NAS</title></head><body>hello</body></html>");
+					context.Response.ContentType = "text/html";
+					await context.Response.OutputStream.WriteAsync(bytes);
+					context.Response.Close();
+				}
+				catch (Exception)
+				{
+					return;
+				}
+			}
+		});
+		using var settle = LeadsTo(there, out var words);
+		var vm = new SelectServerViewModel(_settings.Object, _navigation.Object, TestHomeCache.Unused(), Mock.Of<IJellyfinAuthenticationService>()) { NetworkNames = () => [] };
+
+		await vm.CheckConnectivityAndGoToLoginCommand.ExecuteAsync(Typed);
+
+		Assert.False(vm.Silo.IsOpen);
+		Assert.Equal(words, vm.ErrorMessage);
+		Assert.Contains("no Jellyfin or Silo server answered there", vm.ErrorMessage, StringComparison.Ordinal);
+		Assert.Empty(_servers); // nothing is saved
+		page.Stop();
+	}
+
+	[Fact]
+	public async Task SilosAddress_BehindARedirectToAnotherHost_IsRefused_AndTheSiloCheckIsNotAsked()
+	{
+		var words = FluentFin.Core.ServerAddressSettle.AnotherSite(Typed, "https://elsewhere.example.net");
+		JellyfinAuthenticationService.SettleForTests.Value = (url, _, _) => Task.FromResult(new FluentFin.Core.SettledAddress(url, Refused: words)); // no Leads: another host
+		try
+		{
+			var vm = Page(publicInfo: (url, ct) => JellyfinAuthenticationService.GetPublicInfo(url, ct)); // the Silo check throws if asked
+
+			await vm.CheckConnectivityAndGoToLoginCommand.ExecuteAsync(Typed);
+
+			Assert.False(vm.Silo.IsOpen);
+			Assert.Equal(words, vm.ErrorMessage);
+		}
+		finally
+		{
+			JellyfinAuthenticationService.SettleForTests.Value = null;
+		}
+	}
+
 	[Fact]
 	public async Task APageThatIsClearlySilos_OpensSilosSignIn_WithoutWaitingForSystemInfo()
 	{

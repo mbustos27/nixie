@@ -159,14 +159,29 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 
 		// the first update after 1.21.1 (redirects): the address is settled first, with a request that carries nothing secret
 		var settled = await Settle(url, null, false, cancellationToken);
+		string? neither = null;
 		if (settled.Refused is { } refused)
 		{
-			if (Noting.Value is { } refusedNote)
+			if (settled.Leads is not { Length: > 0 } leads)
 			{
-				refusedNote.SkipSilo = true; // nothing more is asked of an address that sends elsewhere
+				if (Noting.Value is { } refusedNote)
+				{
+					refusedNote.SkipSilo = true; // nothing more is asked of an address that sends elsewhere
+				}
+
+				return (null, refused);
 			}
 
-			return (null, refused);
+			// the review of 451b6f08 (Major, Silo): https on the SAME host answered, but not as a Jellyfin server. It may be a Silo
+			// server's own address (1.21.1 opened Silo's sign-in for it): looked at there, as any typed address is, and the Silo
+			// check is not skipped. Neither Jellyfin nor Silo: the refusal's words.
+			neither = refused;
+			if (Noting.Value is { } leadsNote)
+			{
+				leadsNote.SettledUrl = leads;
+			}
+
+			url = leads;
 		}
 
 		if (settled.Changed)
@@ -201,7 +216,7 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 				return (null, null);
 			}
 
-			return (null, await DescribeWebPage(url, page, cancellationToken));
+			return (null, neither ?? await DescribeWebPage(url, page, cancellationToken));
 		}
 		catch (Exception ex)
 		{
@@ -214,7 +229,7 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 			}
 
 			var https = IsSecureConnectionFailure(ex) ? await DiagnoseHttps(url, cancellationToken) : HttpsProblem.None;
-			return (null, DescribeFailure(ex, url, https, serverPage: true));
+			return (null, neither ?? DescribeFailure(ex, url, https, serverPage: true));
 		}
 	}
 

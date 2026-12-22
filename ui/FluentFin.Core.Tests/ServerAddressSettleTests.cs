@@ -97,6 +97,7 @@ public sealed class ServerAddressSettleTests
 		var settled = await ServerAddressSettle.SettleAsync("http://nas.example.org", ServerId, network: network);
 
 		Assert.Equal(ServerAddressSettle.SecureAddressNotAServer("http://nas.example.org", "https://nas.example.org"), settled.Refused);
+		Assert.Equal("https://nas.example.org", settled.Leads); // the server page may look there for a Silo server (the same host only)
 		Assert.Equal("http://nas.example.org", settled.Url);
 		Assert.False(settled.Changed);
 		NothingSecret(network, "nas.example.org");
@@ -175,6 +176,7 @@ public sealed class ServerAddressSettleTests
 		var settled = await ServerAddressSettle.SettleAsync(typed, network: network);
 
 		Assert.Equal($"{typed} leads to another site, {named}. Nixie didn't send your sign-in there. If the server moved, enter its new address on the server list.", settled.Refused);
+		Assert.Null(settled.Leads); // nothing looks at another host, for Silo either
 		Assert.Equal(typed, settled.Url);
 		Assert.Single(network.Asked);
 		NothingSecret(network, new Uri(typed).Authority);
@@ -226,7 +228,7 @@ public sealed class ServerAddressSettleTests
 			$"This server is at {Y} now. Enter that address on the server list to use it.",
 			$"{X} leads to {Y}, which isn't encrypted. Nixie didn't send your sign-in.",
 			$"{X} leads to {Y}, but the secure connection failed. Nixie didn't send your sign-in. Try again later.",
-			$"{X} leads to {Y}, but no Jellyfin server answered there. Nixie didn't send your sign-in. Try again later.",
+			$"{X} leads to {Y}, but no Jellyfin or Silo server answered there. Nixie didn't send your sign-in. Try again later.",
 			$"{X} leads to {Y}, which is a different server. Nixie didn't send your sign-in. To use that one, add it on the server list.",
 		], words);
 		Assert.All(words, w => Assert.DoesNotContain("your server", w, StringComparison.OrdinalIgnoreCase));
