@@ -91,16 +91,16 @@ Shot 'inbox-home-row'
 
 # ---- 4. Friends
 Open-Nav 'Friends'
-[void](Wait-Ui -Name 'Your friend link' -Type 'Edit' -OffscreenToo -Seconds 15)
+Check "inbox121 [$ibTag]: Add a friend opens the panel" ((Ib-Press 'Add a friend' 15) -and [bool](Wait-Ui -Name 'Your friend link' -Type 'Edit' -OffscreenToo -Seconds 15)) ''
 $ibLink = Wait-Until { $v = Ib-Value 'Your friend link'; if ($v) { $v } } -Seconds 10 -PollMs 200 # the box is there before its text
 Check "inbox121 [$ibTag]: Friends has this PC's link" ($ibLink -like 'https://*/f#NXI1-*') ''
-Check "inbox121 [$ibTag]: and Robin, in the friend inbox" ((Ib-Has 'Remove Robin') -and (Ib-Has 'In your friend inbox')) ''
+Check "inbox121 [$ibTag]: and Robin, in the friend inbox" ((Ib-Has 'More for Robin') -and (Ib-Has 'In your friend inbox')) ''
 [IO.File]::WriteAllText((Ib-File 'app-link.txt'), $ibLink)
-Check "inbox121 [$ibTag]: Casey opened it and asks here, with the page open" ([bool](Wait-Ui -Name 'Answer Casey' -Type 'Button' -OffscreenToo -Seconds 30)) ''
+Check "inbox121 [$ibTag]: Casey opened it and asks here, with the page open" ([bool](Wait-Ui -Name 'Add Casey' -Type 'Button' -OffscreenToo -Seconds 30)) ''
 Start-Sleep -Milliseconds 700
 Shot 'inbox-friends-asking'
-Check "inbox121 [$ibTag]: Answer asks 'Add Casey?' with no word of turning on" ((Ib-Press 'Answer Casey') -and (Ib-Has 'Their key' 8) -and -not (Find-Ui -Name 'This turns on the friend inbox')) ''
-Check "inbox121 [$ibTag]: Add makes them friends" ((Ib-Press 'Add') -and (Ib-Has 'You and Casey are friends now.' 10) -and (Ib-Has 'Remove Casey' 5)) ''
+Check "inbox121 [$ibTag]: Add asks 'Add Casey?' with no word of turning on" ((Ib-Press 'Add Casey') -and (Ib-Has 'Their key' 8) -and -not (Find-Ui -Name 'This turns on the friend inbox')) ''
+Check "inbox121 [$ibTag]: Add makes them friends" ((Ib-Press 'Add') -and (Ib-Has 'You and Casey are friends now.' 10) -and (Ib-Has 'More for Casey' 5)) ''
 
 # ---- 5. a suggestion out, a watch invite in
 Open-Nav 'Home'
@@ -135,7 +135,8 @@ $ibToggle = Ib-Switch
 if ($ibToggle) { $ibToggle.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle() }
 Check "inbox121 [$ibTag]: turned off, it says so" ((Ib-Has 'Off.' 8) -and -not (Ib-On)) ''
 Open-Nav 'Friends'
-Check "inbox121 [$ibTag]: Friends then offers no link, and where to turn it on" ((Wait-Ui -Name 'Open Settings for the friend inbox' -OffscreenToo -Seconds 10) -and -not (Find-Ui -Name 'Your friend link' -Type 'Edit')) ''
+Check "inbox121 [$ibTag]: Friends then says it is off, with the switch right there, and offers no link" ((Wait-Ui -Name 'The friend inbox is off' -Contains -OffscreenToo -Seconds 10) -and [bool](Find-Ui -Name 'Friend inbox' -Type 'Button' -OffscreenToo) -and -not (Find-Ui -Name 'Your friend link' -Type 'Edit'))) ''
+Shot 'inbox-friends-off'
 
 # ---- 7. two windows of one data folder
 if ($env:NIXIE_LAYOUT -in @($null, '', 'Classic')) {

@@ -6,6 +6,8 @@ using FluentFin.Contracts.ViewModels;
 using FluentFin.Core;
 using FluentFin.Core.Social;
 using FluentFin.Core.Social.Inbox;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -25,25 +27,212 @@ public sealed partial class FriendsPage : Page
 		ViewModel.Load();
 		Unloaded += (_, _) => ViewModel.Leave();
 		KeepFocusInTheLists();
+		KeepFocusWhenTheInboxTurnsOn();
+	}
+
+	// ---- Nixie 1.23: the "Add a friend" panel, the inbox's switch on the page, and a friend's "..." menu
+
+	/// <summary>Opens the panel and puts the keyboard in it (on Copy when there is a link to send, else in the box); closes it and gives the keyboard back to the button.</summary>
+	private void OnToggleAdd(object sender, RoutedEventArgs e)
+	{
+		var state = (sender as Control)?.FocusState is FocusState.Keyboard ? FocusState.Keyboard : FocusState.Programmatic;
+		ViewModel.ToggleAddCommand.Execute(null);
+		UpdateLayout();
+		if (!ViewModel.IsAdding)
+		{
+			AddFriendButton.Focus(state);
+		}
+		else if (ViewModel.HasLink)
+		{
+			CopyLinkButton.Focus(state);
+		}
+		else
+		{
+			PasteBox.Focus(state);
+		}
+	}
+
+	/// <summary>Escape, or B on a gamepad, closes the panel: the way out for every input (the mouse has Done, and the button itself).</summary>
+	private void OnAddPanelKeyDown(object sender, KeyRoutedEventArgs e)
+	{
+		if (e.Key is Windows.System.VirtualKey.Escape or Windows.System.VirtualKey.GamepadB && ViewModel.IsAdding)
+		{
+			e.Handled = true;
+			ViewModel.IsAdding = false;
+			UpdateLayout();
+			AddFriendButton.Focus(FocusState.Keyboard);
+		}
+	}
+
+	private void OnSetName(object sender, RoutedEventArgs e)
+	{
+		MoreOptions.IsExpanded = true;
+		UpdateLayout();
+		NameBox.Focus(FocusState.Keyboard);
+		NameBox.SelectAll();
+		NameBox.StartBringIntoView();
+	}
+
+	private void OnNameKeyDown(object sender, KeyRoutedEventArgs e)
+	{
+		if (e.Key == Windows.System.VirtualKey.Enter)
+		{
+			e.Handled = true;
+			OnSaveName(sender, e);
+		}
+	}
+
+	/// <summary>Undo goes once it is taken: the keyboard that was on it goes to the page's first control, not to nowhere.</summary>
+	private async void OnUndo(object sender, RoutedEventArgs e)
+	{
+		var state = UndoButton.FocusState;
+		await ViewModel.UndoDismissCommand.ExecuteAsync(null);
+		if (state != FocusState.Unfocused && IsLoaded && !ViewModel.HasUndo)
+		{
+			UpdateLayout();
+			AddFriendButton.Focus(state == FocusState.Keyboard ? FocusState.Keyboard : FocusState.Programmatic);
+		}
+	}
+
+	private FocusState _switchState; // how the inbox's switch on the page was pressed, until its panel goes or the user moves on
+
+	private void OnInboxToggled(object sender, RoutedEventArgs e) => _switchState = InboxSwitch.FocusState;
+
+	/// <summary>The switch on the page goes with its panel once the inbox is on: the keyboard that was on it goes to the page's first control.</summary>
+	private void KeepFocusWhenTheInboxTurnsOn()
+	{
+		GotFocus += (_, e) =>
+		{
+			if (ViewModel.InboxIsOff && !ReferenceEquals(e.OriginalSource, InboxSwitch))
+			{
+				_switchState = FocusState.Unfocused; // the user's own move while it was turning on
+			}
+		};
+
+		void OnChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+		{
+			if (e.PropertyName == nameof(ViewModel.InboxIsOff) && !ViewModel.InboxIsOff && _switchState != FocusState.Unfocused)
+			{
+				var state = _switchState == FocusState.Keyboard ? FocusState.Keyboard : FocusState.Programmatic;
+				_switchState = FocusState.Unfocused;
+				DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+				{
+					if (IsLoaded)
+					{
+						AddFriendButton.Focus(state);
+					}
+				});
+			}
+		}
+
+		Loaded += (_, _) =>
+		{
+			ViewModel.PropertyChanged -= OnChanged;
+			ViewModel.PropertyChanged += OnChanged;
+		};
+		Unloaded += (_, _) => ViewModel.PropertyChanged -= OnChanged; // the view model may outlive the page
+	}
+
+	/// <summary>
+	/// A friend's "...": what to share with them (when status can be shared), the title they watch to find, and Remove. Built when it opens, so it
+	/// says what holds now. While it is open the row keeps the keyboard's place (as with "Add Sam?"), and Remove runs once it has closed, so the
+	/// keyboard goes from the row's own button to the next row's.
+	/// </summary>
+	private void OnFriendMenu(object sender, RoutedEventArgs e)
+	{
+		if (sender is not Button { Tag: FriendRow row } button)
+		{
+			return;
+		}
+
+		var menu = new MenuFlyout { Placement = FlyoutPlacementMode.BottomEdgeAlignedRight, ShouldConstrainToRootBounds = true };
+		Action? afterClose = null;
+		if (row.CanShare)
+		{
+			var share = new MenuFlyoutSubItem { Text = row.ShareName };
+			AutomationProperties.SetHelpText(share, ViewModel.SharingLine);
+			foreach (var (level, text, detail) in FriendShare.Choices)
+			{
+				var choice = new RadioMenuFlyoutItem { Text = text, GroupName = "FriendShare", IsChecked = row.Share == level };
+				AutomationProperties.SetHelpText(choice, detail);
+				ToolTipService.SetToolTip(choice, detail);
+				choice.Click += (_, _) => ViewModel.SetShareCommand.Execute(new FriendShare(row.Id, level));
+				share.Items.Add(OnePress(choice));
+			}
+
+			menu.Items.Add(OnePress(share));
+		}
+
+		if (row.Watching is { } title)
+		{
+			var find = new MenuFlyoutItem { Text = $"Find {title.Name}" };
+			ToolTipService.SetToolTip(find, "Find it in your library");
+			find.Click += (_, _) => ViewModel.FindWatchingCommand.Execute(row);
+			menu.Items.Add(OnePress(find));
+		}
+
+		if (menu.Items.Count > 0)
+		{
+			menu.Items.Add(new MenuFlyoutSeparator());
+		}
+
+		var remove = new MenuFlyoutItem { Text = row.RemoveName };
+		remove.Click += (_, _) => afterClose = () => ViewModel.RemoveFriendCommand.Execute(row.Id);
+		menu.Items.Add(OnePress(remove));
+
+		menu.Opening += (_, _) => _answering = true; // before the keyboard goes into the menu: the row is not forgotten for it
+		menu.Closed += (_, _) =>
+		{
+			_answering = false;
+			if (afterClose is { } run)
+			{
+				afterClose = null;
+				DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => run()); // once the keyboard is back on the row's button
+			}
+			else if (_afterAnswer is { } move)
+			{
+				_afterAnswer = null; // the row went while its menu was open (the friend was removed elsewhere)
+				DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => move());
+			}
+		};
+		menu.ShowAt(button);
+	}
+
+	/// <summary>One press, one choice: the repeats of the Enter, Space or A that opened the menu must not also pick its first item (Remove, for a friend added by code).</summary>
+	private static T OnePress<T>(T item)
+		where T : MenuFlyoutItemBase
+	{
+		item.PreviewKeyDown += (_, e) =>
+		{
+			if (e.KeyStatus.WasKeyDown && e.Key is Windows.System.VirtualKey.Enter or Windows.System.VirtualKey.Space or Windows.System.VirtualKey.GamepadA)
+			{
+				e.Handled = true;
+			}
+		};
+		return item;
 	}
 
 	public Visibility NotHasSuggestions(bool has) => has ? Visibility.Collapsed : Visibility.Visible;
 
-	private void OnCopyCode(object sender, RoutedEventArgs e)
-	{
-		var data = new DataPackage();
-		data.SetText(ViewModel.MyCode);
-		Clipboard.SetContent(data);
-		ViewModel.Notice = "Your code is copied. Send it to a friend.";
-	}
+	private void OnCopyCode(object sender, RoutedEventArgs e) => Copy(ViewModel.MyCode, "Your code is copied. Send it to a friend.");
 
 	/// <summary>1.21 (friend inbox)</summary>
-	private void OnCopyLink(object sender, RoutedEventArgs e)
+	private void OnCopyLink(object sender, RoutedEventArgs e) => Copy(ViewModel.MyLink, ViewModel.LinkCopied);
+
+	/// <summary>1.23: a clipboard another program holds says so, instead of ending the click with an error.</summary>
+	private void Copy(string text, string said)
 	{
-		var data = new DataPackage();
-		data.SetText(ViewModel.MyLink);
-		Clipboard.SetContent(data);
-		ViewModel.Notice = ViewModel.LinkCopied;
+		try
+		{
+			var data = new DataPackage();
+			data.SetText(text);
+			Clipboard.SetContent(data);
+			ViewModel.Notice = said;
+		}
+		catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or UnauthorizedAccessException)
+		{
+			ViewModel.Notice = "Nixie couldn't use the clipboard. Select the text in the box and copy it instead.";
+		}
 	}
 
 	private async void OnAnswer(object sender, RoutedEventArgs e)
@@ -106,9 +295,7 @@ public sealed partial class FriendsPage : Page
 
 	private void OnDismiss(object sender, RoutedEventArgs e) => ViewModel.DismissCommand.Execute((sender as FrameworkElement)?.Tag as string);
 
-	private void OnRemove(object sender, RoutedEventArgs e) => ViewModel.RemoveFriendCommand.Execute((sender as FrameworkElement)?.Tag as string);
-
-	// ---- Nixie 1.21.1 (accessibility): Answer, Don't add, Dismiss and Remove take their own row out of its list, and the
+	// ---- Nixie 1.21.1 (accessibility): Add, Don't add, Dismiss and Remove (1.23: in the row's "..." menu) take their own row out of its list, and the
 	// keyboard went with it (Narrator began again at the top of the page). The focus now goes to the same button of the row
 	// that takes its place, else of the row before, else to the page's first control (RowFocus, tested in Core). Keyboard and
 	// gamepad alike; a mouse click keeps its own focus state, so no focus ring appears that wasn't there.
@@ -227,7 +414,7 @@ public sealed partial class FriendsPage : Page
 			}
 
 			UpdateLayout();
-			Control target = WatchTogetherButton; // the page's first control
+			Control target = AddFriendButton; // the page's first control
 			if (host.ItemsSource is ICollection rows && RowFocus.After(index, rows.Count) is var at && at != RowFocus.FirstControl
 				&& host.ContainerFromIndex(at) is { } container)
 			{

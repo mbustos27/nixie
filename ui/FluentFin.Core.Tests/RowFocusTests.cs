@@ -78,7 +78,7 @@ public class RowFocusTests
 	private static readonly XNamespace Xaml = "http://schemas.microsoft.com/winfx/2006/xaml";
 
 	/// <summary>The handlers that take their own row out. A new one added to the page belongs here and in a watched list.</summary>
-	private static readonly string[] RowRemovers = ["OnAnswer", "OnDecline", "OnDismiss", "OnRemove"];
+	private static readonly string[] RowRemovers = ["OnAnswer", "OnDecline", "OnDismiss", "OnFriendMenu"]; // 1.23: Remove is in the friend's "..." menu
 
 	[Fact]
 	public void EveryListWhoseButtonsRemoveTheirRow_IsWatchedByThePage()
@@ -99,7 +99,7 @@ public class RowFocusTests
 			Assert.True(names.Contains(source), $"{(string?)button.Attribute("Click")}'s list ({source}) is not one the page keeps the focus in: {string.Join(", ", names)}");
 		}
 
-		Assert.Equal(4, found); // Answer, Don't add, Dismiss, Remove
+		Assert.Equal(4, found); // Add, Don't add, Dismiss, and "..." with Remove in it
 
 		// the page wires it up, drops a held key's repeats, and has its first control to fall back on
 		Assert.Contains("KeepFocusInTheLists();", code);

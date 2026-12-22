@@ -1,4 +1,6 @@
-# Nixie 1.22 (accessibility audit, FR-2): on the Friends page, Answer, Don't add, Dismiss and Remove take their own row out of its list.
+# Nixie 1.22 (accessibility audit, FR-2): on the Friends page, Add, Don't add, Dismiss and Remove take their own row out of its list.
+# Nixie 1.23 (friends, modern): a request's button is "Add <name>" (it was "Answer <name>"), Remove is in the friend's "..." menu
+# ("More for <name>"), with an Undo, and the page's first control is Add a friend.
 # Where the keyboard lands afterwards, read from the running Nixie as a screen reader is told (the focused element's name):
 # the same button of the row that takes its place, else of the row before, else the page's first control.
 # tools\ui-harness\rowfocus\run.ps1 starts the relay, the friends (the Core test RowFocusHarnessPeer) and this:
@@ -9,15 +11,15 @@
 #   4. Answer on a row, no in its window: the row stays, and so does the keyboard;
 #   5. Answer on the first of two, yes: the next row's Answer; on the only row, yes: the page's first control;
 #   6. Dismiss on the first suggestion: the next one's Dismiss, with Undo offered; again; on the only one: the page's first control;
-#   7. Remove on the first friend: the next one's Remove; on the last: the one before; a held Enter removes one friend, not all;
-#      on the only friend: the page's first control.
+#   7. Remove in the first friend's menu: the next one's "..."; Undo brings the friend back; in the last one's menu: the one before;
+#      a held Enter on "..." opens the menu and removes nobody, and Esc gives the keyboard back; on the only friend: the page's first control.
 # Every press is a key posted to the window, as the keyboard's (Enter), never a UI Automation Invoke: Invoke moves no focus.
 # Dot-sourced by drive.ps1: every name here starts with rf / Rf. ASCII only.
 . (Join-Path $PSScriptRoot 'states-common.ps1')
 $rfPeer = $env:NIXIE_ROWFOCUS_PEER
 if (-not $rfPeer) { throw 'NIXIE_ROWFOCUS_PEER is not set: run tools\ui-harness\rowfocus\run.ps1' }
 $rfTag = "$env:NIXIE_LAYOUT $env:NIXIE_THEME".Trim()
-$rfFirst = 'Watch together (Beta)'
+$rfFirst = 'Add a friend'
 function Rf-File([string]$Name) { Join-Path $rfPeer $Name }
 function Rf-Read([string]$Name, [double]$Seconds = 30) { Wait-Until { if (Test-Path -LiteralPath (Rf-File $Name)) { , @(Get-Content -LiteralPath (Rf-File $Name)) } } -Seconds $Seconds -PollMs 200 }
 function Rf-Has([string]$Text, [double]$Seconds = 0.5) { [bool](Wait-Ui -Name $Text -Contains -OffscreenToo -Seconds $Seconds) }
@@ -41,17 +43,18 @@ function Rf-Lands([string]$Want, [double]$Seconds = 6) {
     $f = Focused-Element
     if ($f) { "$($f.name) ($($f.type))" } else { 'nothing' }
 }
-# Enter on the button named $Press, then where the keyboard is; $Dialog: the button to press (by keyboard) in the window that opens first
-function Rf-Step([string]$What, [string]$Press, [string]$Want, [string]$Dialog) {
+# Enter on the button named $Press, then where the keyboard is; $Dialog: the button (or, with -DialogType MenuItem, the menu's item) to press
+# by keyboard in what opens first
+function Rf-Step([string]$What, [string]$Press, [string]$Want, [string]$Dialog, [string]$DialogType = 'Button') {
     if (-not (Rf-Focus $Press)) { Check "rowfocus122 [$rfTag]: $What" $false "could not put the keyboard on '$Press'"; return }
     Key 0x0D
     if ($Dialog) {
-        $d = Wait-Ui -Name $Dialog -Type 'Button' -Seconds 10
-        if (-not $d) { Check "rowfocus122 [$rfTag]: $What" $false "the window with '$Dialog' did not open"; return }
+        $d = Wait-Ui -Name $Dialog -Type $DialogType -Seconds 10
+        if (-not $d) { Check "rowfocus122 [$rfTag]: $What" $false "'$Dialog' did not open"; return }
         Start-Sleep -Milliseconds 600
         [void][OffscreenUi]::SetFocus($d); Start-Sleep -Milliseconds 300
         Key 0x0D
-        [void](Wait-Until { -not (Find-Ui -Name $Dialog -Type 'Button') } -Seconds 10 -PollMs 150)
+        [void](Wait-Until { -not (Find-Ui -Name $Dialog -Type $DialogType) } -Seconds 10 -PollMs 150)
     }
     $got = Rf-Lands $Want
     Check "rowfocus122 [$rfTag]: $What" ($got -eq $Want) "the keyboard is on: $got (wanted: $Want)"
@@ -67,12 +70,22 @@ $rfAdd = Wait-Ui -Name 'Turn on and add' -Type 'Button' -Seconds 15
 if ($rfAdd) { [void](Invoke-Element $rfAdd) }
 Check "rowfocus122 [$rfTag]: Robin is added (the inbox is on)" (Rf-Has 'Added Robin' 15) ''
 Open-Nav 'Friends'
+# the link is in the Add a friend panel: opened and closed by keyboard, which leaves the keyboard on the button
+[void](Rf-Focus $rfFirst); Key 0x0D
 [void](Wait-Ui -Name 'Your friend link' -Type 'Edit' -OffscreenToo -Seconds 15)
 $rfMine = Wait-Until { $b = Find-Ui -Name 'Your friend link' -Type 'Edit' -OffscreenToo; if ($b) { $v = $b.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value; if ($v) { $v } } } -Seconds 10 -PollMs 200
 [IO.File]::WriteAllText((Rf-File 'app-link.txt'), "$rfMine")
+$rfF = Focused-Element
+Check "rowfocus122 [$rfTag]: the add panel opens with the keyboard on Copy, beside this PC's link" ($rfMine -and $rfF -and $rfF.name -eq 'Copy your friend link') "the keyboard is on: $(if ($rfF) { $rfF.name } else { 'nothing' })"
+Start-Sleep -Milliseconds 500
+Shot 'friends-add-panel'
+Key 0x1B
+$rfGot = Rf-Lands $rfFirst
+Check "rowfocus122 [$rfTag]: Esc closes it and the keyboard is back on Add a friend" ($rfGot -eq $rfFirst -and -not (Find-Ui -Name 'Your friend link' -Type 'Edit' -OffscreenToo)) "the keyboard is on: $rfGot"
 [void](Rf-Read 'asked.txt' 60)
 [void](Rf-Read 'suggested.txt' 60)
-$rfAsking = Wait-Until { $r = @(Rf-Rows 'Answer '); if ($r.Count -ge 4) { , $r } } -Seconds 40 -PollMs 300
+function Rf-Asking { @(Rf-Rows 'Add ' | Where-Object { $_ -ne 'Add a friend' -and $_ -notlike 'Add or read*' }) }
+$rfAsking = Wait-Until { $r = @(Rf-Asking); if ($r.Count -ge 4) { , $r } } -Seconds 40 -PollMs 300
 Check "rowfocus122 [$rfTag]: four people ask, with the page open" ($rfAsking -and $rfAsking.Count -eq 4) "$($rfAsking -join ' | ')"
 $rfSuggest = Wait-Until { $r = @(Rf-Rows 'Dismiss the suggestion'); if ($r.Count -ge 3) { , $r } } -Seconds 40 -PollMs 300
 Check "rowfocus122 [$rfTag]: three suggestions show" ($rfSuggest -and $rfSuggest.Count -eq 3) "$(@($rfSuggest).Count)"
@@ -80,18 +93,18 @@ Start-Sleep -Milliseconds 700
 Shot 'rowfocus-lists'
 
 if ($rfAsking -and $rfAsking.Count -eq 4) {
-    $rfWho = @($rfAsking | ForEach-Object { $_ -replace '^Answer ', '' })   # in the list's order
+    $rfWho = @($rfAsking | ForEach-Object { $_ -replace '^Add ', '' })   # in the list's order
     # ---- 2. Don't add, first row
     Rf-Step "Don't add on the first row: the next row's Don't add" "Don't add $($rfWho[0])" "Don't add $($rfWho[1])"
-    Check "rowfocus122 [$rfTag]: and that row is gone" (-not (Find-Ui -Name "Answer $($rfWho[0])" -Type 'Button' -OffscreenToo)) ''
-    # ---- 3. Answer, last row, yes: after the window closes
-    Rf-Step "Answer on the last row, then Add: the row before's Answer, once the window has closed" "Answer $($rfWho[3])" "Answer $($rfWho[2])" 'Add'
+    Check "rowfocus122 [$rfTag]: and that row is gone" (-not (Find-Ui -Name "Add $($rfWho[0])" -Type 'Button' -OffscreenToo)) ''
+    # ---- 3. Add, last row, yes: after the window closes
+    Rf-Step "Add on the last row, then Add: the row before's Add, once the window has closed" "Add $($rfWho[3])" "Add $($rfWho[2])" 'Add'
     Shot 'rowfocus-after-answer'
-    # ---- 4. Answer, no: nothing goes
-    Rf-Step "Answer, then Don't add in its window: the row stays and the keyboard is back on its Answer" "Answer $($rfWho[1])" "Answer $($rfWho[1])" "Don't add"
-    # ---- 5. Answer, first of two, yes; then the only row
-    Rf-Step "Answer on the first of two, then Add: the next row's Answer" "Answer $($rfWho[1])" "Answer $($rfWho[2])" 'Add'
-    Rf-Step "Answer on the only row, then Add: the page's first control" "Answer $($rfWho[2])" $rfFirst 'Add'
+    # ---- 4. Add, no: nothing goes
+    Rf-Step "Add, then Don't add in its window: the row stays and the keyboard is back on its Add" "Add $($rfWho[1])" "Add $($rfWho[1])" "Don't add"
+    # ---- 5. Add, first of two, yes; then the only row
+    Rf-Step "Add on the first of two, then Add: the next row's Add" "Add $($rfWho[1])" "Add $($rfWho[2])" 'Add'
+    Rf-Step "Add on the only row, then Add: the page's first control" "Add $($rfWho[2])" $rfFirst 'Add'
 }
 
 # ---- 6. Dismiss (before the friends are removed: a friend's suggestions go with the friend)
@@ -115,12 +128,40 @@ if ($rfSuggest.Count -ge 3) {
     Check "rowfocus122 [$rfTag]: suggestions to dismiss" $false "$($rfSuggest.Count) show"
 }
 
-# ---- 7. Remove
-$rfFriends = Wait-Until { $r = @(Rf-Rows 'Remove '); if ($r.Count -ge 4) { , $r } } -Seconds 20 -PollMs 300
-Check "rowfocus122 [$rfTag]: four friends to remove (Robin and the three added)" ($rfFriends -and $rfFriends.Count -eq 4) "$($rfFriends -join ' | ')"
+# ---- 7. Remove, in the friend's "..." menu
+$rfFriends = Wait-Until { $r = @(Rf-Rows 'More for '); if ($r.Count -ge 4) { , $r } } -Seconds 20 -PollMs 300
+Check "rowfocus122 [$rfTag]: four friends, each with its menu (Robin and the three added)" ($rfFriends -and $rfFriends.Count -eq 4) "$($rfFriends -join ' | ')"
+Shot 'friends-cards'
 if ($rfFriends -and $rfFriends.Count -eq 4) {
-    Rf-Step "Remove on the first friend: the next one's Remove" $rfFriends[0] $rfFriends[1]
-    Rf-Step "Remove on the last friend: the one before's Remove" $rfFriends[3] $rfFriends[2]
+    $rfName = @($rfFriends | ForEach-Object { $_ -replace '^More for ', '' })
+    # the menu as it opens by keyboard: what it holds, and that it does only that (nobody is removed by opening it)
+    if (Rf-Focus $rfFriends[0]) {
+        Key 0x0D
+        $rfItem = Wait-Ui -Name "Remove $($rfName[0])" -Type 'MenuItem' -Seconds 8
+        $rfShare = Find-Ui -Name "Share with $($rfName[0])" -Type 'MenuItem'
+        Check "rowfocus122 [$rfTag]: a friend's menu has Share with and Remove, by name" ([bool]$rfItem -and [bool]$rfShare) ''
+        Start-Sleep -Milliseconds 500
+        Shot 'friends-menu'
+        Key 0x1B
+        $rfGot = Rf-Lands $rfFriends[0]
+        Check "rowfocus122 [$rfTag]: Esc closes the menu: the keyboard is back on its button and nobody is removed" ($rfGot -eq $rfFriends[0] -and @(Rf-Rows 'More for ').Count -eq 4) "the keyboard is on: $rfGot"
+    }
+    Rf-Step "Remove in the first friend's menu: the next friend's menu button" $rfFriends[0] $rfFriends[1] "Remove $($rfName[0])" 'MenuItem'
+    Check "rowfocus122 [$rfTag]: it says who was removed, and offers Undo" ((Rf-Has "Removed $($rfName[0])" 5) -and [bool](Find-Ui -Name 'Undo remove' -Type 'Button' -OffscreenToo)) ''
+    Shot 'friends-removed-undo'
+    # Undo, by keyboard: the friend is back, and the keyboard is not lost with the button that goes
+    if (Rf-Focus 'Undo remove') {
+        Key 0x0D
+        $rfBack = Wait-Until { $r = @(Rf-Rows 'More for '); if ($r.Count -eq 4) { , $r } } -Seconds 10 -PollMs 200
+        Check "rowfocus122 [$rfTag]: Undo brings the friend back" ($rfBack -and $rfBack -contains $rfFriends[0] -and (Rf-Has "$($rfName[0]) is back." 5)) "$($rfBack -join ' | ')"
+        $rfGot = Rf-Lands $rfFirst
+        Check "rowfocus122 [$rfTag]: and the keyboard is on the page's first control, not nowhere" ($rfGot -eq $rfFirst) "the keyboard is on: $rfGot"
+        Check "rowfocus122 [$rfTag]: and Undo is gone" (-not (Find-Ui -Name 'Undo remove' -Type 'Button' -OffscreenToo)) ''
+        $rfFriends = @(Rf-Rows 'More for ')
+        $rfName = @($rfFriends | ForEach-Object { $_ -replace '^More for ', '' })
+    }
+    Rf-Step "Remove in the first friend's menu again: the next friend's menu button" $rfFriends[0] $rfFriends[1] "Remove $($rfName[0])" 'MenuItem'
+    Rf-Step "Remove in the last friend's menu: the one before's menu button" $rfFriends[3] $rfFriends[2] "Remove $($rfName[3])" 'MenuItem'
     # a held Enter: the press, then four of the keyboard's repeats (bit 30: the key was down), then the key up
     if (Rf-Focus $rfFriends[1]) {
         Key 0x0D
@@ -131,12 +172,17 @@ if ($rfFriends -and $rfFriends.Count -eq 4) {
         }
         [void][OffscreenUi]::PostMessage($script:lastKeyWindow, 0x0101, [IntPtr]0x0D, [IntPtr][long](1 -bor ($rfScan -shl 16) -bor (1 -shl 30) -bor 0x80000000))
         Start-Sleep -Milliseconds 1500
-        $rfLeft = @(Rf-Rows 'Remove ')
-        Check "rowfocus122 [$rfTag]: a held Enter removes one friend, not the list" ($rfLeft.Count -eq 1 -and $rfLeft[0] -eq $rfFriends[2]) "left: $($rfLeft -join ' | ')"
-        $rfGot = Rf-Lands $rfFriends[2]
-        Check "rowfocus122 [$rfTag]: and the keyboard is on the friend that is left" ($rfGot -eq $rfFriends[2]) "the keyboard is on: $rfGot"
+        $rfLeft = @(Rf-Rows 'More for ')
+        Check "rowfocus122 [$rfTag]: a held Enter on a friend's menu button removes nobody" ($rfLeft.Count -eq 2) "left: $($rfLeft -join ' | ')"
+        Check "rowfocus122 [$rfTag]: and changes nobody's sharing" (-not (Rf-Has 'can see' 0.3) -and -not (Rf-Has 'sees nothing' 0.3)) ''
+        Key 0x1B; Start-Sleep -Milliseconds 400
+        if (Find-Ui -Name "Remove $($rfName[1])" -Type 'MenuItem') { Key 0x1B; Start-Sleep -Milliseconds 400 }   # a submenu was open: once more for the menu
+        $rfGot = Rf-Lands $rfFriends[1]
+        Check "rowfocus122 [$rfTag]: Esc gives the keyboard back to that button" ($rfGot -eq $rfFriends[1]) "the keyboard is on: $rfGot"
     }
-    Rf-Step "Remove on the only friend: the page's first control" $rfFriends[2] $rfFirst
+    Rf-Step "Remove in the first of two: the one that is left" $rfFriends[1] $rfFriends[2] "Remove $($rfName[1])" 'MenuItem'
+    Rf-Step "Remove on the only friend: the page's first control" $rfFriends[2] $rfFirst "Remove $($rfName[2])" 'MenuItem'
+    Check "rowfocus122 [$rfTag]: with nobody left the page says so" (Rf-Has 'No friends yet' 5) ''
     Shot 'rowfocus-no-friends'
 }
 [IO.File]::WriteAllText((Rf-File 'stop'), '')

@@ -241,6 +241,7 @@ public sealed class FriendSyncTests
 	{
 		var w = new World();
 		var (sam, alex) = w.Friends(SyncShare.Presence | SyncShare.Watching);
+		sam.Sync.Record(Left(new WatchedTitle(Film(1)), 100, w.Now));
 		await w.Settle();
 		Assert.Equal(2, w.Relay.From(sam.Me));
 		sam.Contacts = [new(alex.Me, Share: SyncShare.Presence)];
@@ -253,6 +254,24 @@ public sealed class FriendSyncTests
 		await sam.Sync.TickAsync();
 		Assert.Equal(0, w.Relay.From(sam.Me));
 		Assert.DoesNotContain((sam.Me.BoxHash, alex.Me.BoxHash), w.Relay.Grants);
+	}
+
+	/// <summary>1.23: a friend who gets titles got an empty history too, before anything was watched: a second slot that said "titles" to the relay.</summary>
+	[Fact]
+	public async Task A_friend_who_gets_titles_gets_no_history_slot_while_there_is_no_history()
+	{
+		var w = new World();
+		var (sam, alex) = w.Friends(SyncShare.Presence | SyncShare.Watching);
+		await w.Settle();
+		Assert.Equal(1, w.Relay.From(sam.Me)); // the presence alone
+		Assert.True(alex.Sync.HasPresenceOf(sam.Me));
+		Assert.False(sam.Sync.HasPresenceOf(alex.Me)); // Alex shares nothing: not "offline", unknown
+		Assert.NotNull(alex.Sync.NextLapse);
+		Assert.True(sam.Sync.HoldsAnything);
+
+		sam.Contacts = [];
+		await sam.Sync.TickAsync();
+		Assert.False(sam.Sync.HoldsAnything);
 	}
 
 	[Fact]

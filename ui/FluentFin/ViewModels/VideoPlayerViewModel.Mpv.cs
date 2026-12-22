@@ -651,6 +651,7 @@ public partial class VideoPlayerViewModel
 	{
 		_mpvPlayAccepted = true;
 		StartWatch(); // Nixie 1.19 (social)
+		StartStatus(); // Nixie 1.23 (friend status)
 
 		// fluentfin-mpv player controls: from here the controls tell the backend where their bar is (set_controls went
 		// before the play already, so mpv's own controls never showed)
@@ -1201,6 +1202,7 @@ public partial class VideoPlayerViewModel
 
 		logger.LogInformation("Player page (generation {Generation}): {Reason}", _mpvGeneration, reason);
 		StopWatch(); // Nixie 1.19 (social)
+		StopStatus(); // Nixie 1.23 (friend status)
 		_mpvDisposables.Dispose();
 		_siloSaves.Cancel(); // 1.10 silo (B3): a save to Silo in flight goes no further
 		IsMpvVideoVisible = false;

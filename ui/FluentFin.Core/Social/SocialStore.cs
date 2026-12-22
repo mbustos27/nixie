@@ -9,6 +9,9 @@ public sealed record InboxItem(string PackId, string FromId, DateTimeOffset Rece
 	public string? FromName { get; init; }
 }
 
+/// <summary>1.23: what <see cref="SocialStore.RemoveFriend"/> took out, held in memory until the Undo is gone: the friend's code (null for a friend of the inbox) and what they had sent.</summary>
+public sealed record RemovedFriend(string? Code, IReadOnlyList<InboxItem> Sent);
+
 /// <summary>
 /// Nixie 1.19 (social): friends, the inbox of packs and dismissals, in one small file on this PC (never sent anywhere). The person's
 /// key is stored through <c>protect</c>/<c>unprotect</c> (DPAPI in the app, plain in tests). Never throws on a damaged file: it starts empty.
@@ -207,13 +210,30 @@ public sealed class SocialStore(string path, Func<byte[], byte[]> protect, Func<
 		}
 	}
 
-	/// <summary>Removes a friend and what they sent.</summary>
-	public void RemoveFriend(string friendId)
+	/// <summary>Removes a friend and what they sent. What it took out comes back, for an Undo (1.23).</summary>
+	public RemovedFriend RemoveFriend(string friendId)
 	{
 		lock (_lock)
 		{
+			var removed = new RemovedFriend(D.Friends.FirstOrDefault(f => Friend.TryParse(f.Key)?.Id == friendId)?.Key, [.. D.Inbox.Where(i => i.FromId == friendId)]);
 			D.Friends.RemoveAll(f => Friend.TryParse(f.Key)?.Id == friendId);
 			D.Inbox.RemoveAll(i => i.FromId == friendId);
+			Save();
+			return removed;
+		}
+	}
+
+	/// <summary>1.23: Undo of <see cref="RemoveFriend"/>: the friend and what they had sent are back, unless they are there again already.</summary>
+	public void PutBack(RemovedFriend removed)
+	{
+		lock (_lock)
+		{
+			if (removed.Code is { } code && Friend.TryParse(code) is { } friend && D.Friends.Count < MaxFriends && !D.Friends.Any(f => Friend.TryParse(f.Key)?.Id == friend.Id))
+			{
+				D.Friends.Add(new FriendRow(friend.Name, code));
+			}
+
+			D.Inbox = [.. D.Inbox.Concat(removed.Sent.Where(s => !D.Inbox.Any(i => i.PackId == s.PackId))).OrderByDescending(i => i.ReceivedAt).Take(MaxInbox)];
 			Save();
 		}
 	}

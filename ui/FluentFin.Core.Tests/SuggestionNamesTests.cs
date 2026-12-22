@@ -123,6 +123,34 @@ public sealed class SuggestionNamesTests : IDisposable
 
 	private static string All(FriendsViewModel page) => string.Join("|", page.Suggestions.Select(s => $"{s.FullName} {string.Join(",", s.Titles.Select(t => t.Name))} {s.Note}")) + page.Notice + page.SuggestionsEmpty;
 
+	/// <summary>1.23 (friend status): the title a friend watches is named under the same rule as one they suggest.</summary>
+	[Fact]
+	public async Task What_a_friend_is_watching_is_named_only_as_far_as_the_age_limit_goes()
+	{
+		using var world = new StatusWorld();
+		var (sam, bob) = await world.Friends();
+		Assert.Null(await sam.Status.ShareAsync(bob.Me, Social.Sync.ShareLevel.Watching));
+		void Plays(PackTitle title) => sam.Status.Playing(title.Tmdb, false, () => Task.FromResult<Social.Sync.WatchedTitle?>(new Social.Sync.WatchedTitle(title)));
+		Plays(Over);
+		await Until(() => bob.Status.Of(sam.Me).Presence.What?.Title.Name == Over.Name); // Bob's Nixie has the name
+
+		var page = bob.Page(await Names());
+		await Task.Delay(400);
+		var row = page.Friends.Single();
+		Assert.Equal(("Watching", Social.FriendStatusKind.Watching, null), (row.Line, row.Kind, row.Watching)); // and doesn't show it, nor offer to find it
+		Assert.DoesNotContain(Over.Name, row.FullName);
+
+		Plays(Fine);
+		await Until(() => row.Line == "Watching Server film 1"); // by the server's own name for it
+		Assert.Equal("Server film 1", row.Watching?.Name);
+		Plays(Elsewhere);
+		await Until(() => row.Line == "Watching");
+
+		_user = new() { Policy = new UserPolicy() }; // no limit: by the name the friend's Nixie gave it
+		var open = bob.Page(await Names());
+		await Until(() => open.Friends.Single().Line == "Watching Not on the server");
+	}
+
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]

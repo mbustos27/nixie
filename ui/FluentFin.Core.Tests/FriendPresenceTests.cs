@@ -1,0 +1,552 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using System.Threading.Channels;
+using FluentFin.Core.Contracts.Services;
+using FluentFin.Core.Settings;
+using FluentFin.Core.Social;
+using FluentFin.Core.Social.Inbox;
+using FluentFin.Core.Social.Sync;
+using Jellyfin.Sdk.Generated.Models;
+
+namespace FluentFin.Core.Tests;
+
+/// <summary>
+/// Nixie 1.23 (friend status): presence as the app runs it, between two PCs over a stand-in relay: nobody is told anything until picked, a
+/// title goes only to a friend who gets titles, taking a choice back deletes it on the relay, and sleep, the inbox's switch and the status
+/// switch each stop it.
+/// </summary>
+public sealed class FriendPresenceTests : IDisposable
+{
+	private static readonly PackTitle Heat = new(PackTitle.Movie, "Heat", 1995, Tmdb: "949");
+	private readonly StatusWorld _w = new();
+
+	public void Dispose() => _w.Dispose();
+
+	private static Task Until(Func<bool> what) => FriendInboxLiveTests.Until(what);
+
+	private async Task<(StatusPc Sam, StatusPc Bob)> Sharing(ShareLevel level)
+	{
+		var (sam, bob) = await _w.Friends();
+		Assert.Null(await sam.Status.ShareAsync(bob.Me, level));
+		await Until(() => bob.Status.Of(sam.Me).Presence.State == PresenceState.Online);
+		return (sam, bob);
+	}
+
+	[Fact]
+	public async Task Nothing_is_shared_until_a_friend_is_picked_and_then_only_that_friend_is_told()
+	{
+		var (sam, bob) = await _w.Friends();
+		Assert.Equal((ShareLevel.Nothing, false), (sam.Status.ShareWith(bob.Me.Id), sam.Status.SharesAnything));
+		await Task.Delay(300); // a few steps of both
+		Assert.Equal((0, 0), (_w.Relay.SlotsFrom(sam.Me), _w.Relay.SlotsFrom(bob.Me)));
+		var bobs = bob.Page();
+		var row = bobs.Friends.Single();
+		Assert.Equal(("Sam", "S", "In your friend inbox", FriendStatusKind.None, false, "Sam, In your friend inbox"), (row.Name, row.Initial, row.Line, row.Kind, row.IsOnline, row.FullName));
+		Assert.True(bobs.ShowsSharingLine);
+		Assert.Contains("nobody does until then", bobs.SharingLine, StringComparison.Ordinal);
+
+		var sams = sam.Page();
+		sams.SetShareCommand.Execute(new FriendShare(bob.Me.Id, ShareLevel.Online));
+		await Until(() => sams.Friends.Single().Share == ShareLevel.Online);
+		Assert.Equal("Bob can see when you're online.", sams.Notice);
+		Assert.Equal(("Sees when you're online", "Bob, In your friend inbox. Sees when you're online"), (sams.Friends.Single().Sharing, sams.Friends.Single().FullName));
+
+		await Until(() => bobs.Friends.Single().Line == "Online"); // the page follows without a visit
+		Assert.Same(row, bobs.Friends.Single()); // the card stays the card: the keyboard keeps its place
+		Assert.Equal((FriendStatusKind.Online, true, false, "Sam, Online"), (row.Kind, row.IsOnline, row.IsAway, row.FullName));
+		Assert.Equal((1, 0), (_w.Relay.SlotsFrom(sam.Me), _w.Relay.SlotsFrom(bob.Me)));
+		Assert.Equal((PresenceState.Offline, false), (sam.Status.Of(bob.Me).Presence.State, sam.Status.Of(bob.Me).Known)); // Bob picked nobody
+		Assert.Equal("", sams.Friends.Single().Status);
+	}
+
+	[Fact]
+	public async Task A_title_goes_only_to_a_friend_who_gets_titles_and_is_not_even_read_for_anyone_else()
+	{
+		var (sam, bob) = await Sharing(ShareLevel.Online);
+		var reads = 0;
+		Task<WatchedTitle?> Read()
+		{
+			Interlocked.Increment(ref reads);
+			return Task.FromResult<WatchedTitle?>(new WatchedTitle(Heat));
+		}
+
+		sam.Status.Playing("film", false, Read);
+		await Task.Delay(400);
+		Assert.Equal((0, PresenceState.Online, (WatchedTitle?)null), (reads, bob.Status.Of(sam.Me).Presence.State, bob.Status.Of(sam.Me).Presence.What));
+
+		Assert.Null(await sam.Status.ShareAsync(bob.Me, ShareLevel.Watching));
+		await Until(() => bob.Status.Of(sam.Me).Presence is { State: PresenceState.Playing, What.Title.Name: "Heat" });
+		Assert.Equal(1, reads);
+		var page = bob.Page();
+		var row = page.Friends.Single();
+		Assert.Equal(("Watching Heat", FriendStatusKind.Watching, true, "Heat"), (row.Line, row.Kind, row.IsOnline, row.Watching?.Name));
+		Assert.Equal(1, _w.Relay.SlotsFrom(sam.Me)); // the presence alone: no history beside it
+
+		sam.Status.Playing("film", true, Read);
+		await Until(() => bob.Status.Of(sam.Me).Presence.State == PresenceState.Paused);
+		Assert.Equal("Watching Heat", page.Friends.Single().Line); // paused reads the same
+		Assert.Equal(0, bob.Status.Of(sam.Me).Presence.Position); // where in the film is never said
+
+		sam.Status.Playing("episode", false, () => Task.FromResult<WatchedTitle?>(new WatchedTitle(new PackTitle(PackTitle.Show, "Severance", 2022, Tvdb: "371980"), 2, 5)));
+		await Until(() => page.Friends.Single().Line == "Watching Severance (S2 E5)");
+
+		sam.Status.Playing("home video", false, () => Task.FromResult<WatchedTitle?>(null)); // no id every server shares: never named
+		await Until(() => page.Friends.Single().Line == "Online");
+
+		sam.Status.Playing("film", false, Read);
+		await Until(() => page.Friends.Single().Line == "Watching Heat");
+		Assert.Null(await sam.Status.ShareAsync(bob.Me, ShareLevel.Online)); // less than before, mid-film
+		await Until(() => page.Friends.Single().Line == "Online");
+		Assert.Null(bob.Status.Of(sam.Me).Presence.What);
+
+		sam.Status.Stopped();
+		await Task.Delay(300);
+		Assert.Equal("Online", page.Friends.Single().Line);
+	}
+
+	[Fact]
+	public async Task Choosing_nothing_deletes_it_on_the_relay_and_removing_the_friend_does_too_with_an_undo()
+	{
+		var (sam, bob) = await Sharing(ShareLevel.Watching);
+		Assert.Equal(1, _w.Relay.SlotsFrom(sam.Me));
+		var bobs = bob.Page();
+		await Until(() => bobs.Friends.Single().Line == "Online");
+
+		var sams = sam.Page();
+		sams.SetShareCommand.Execute(new FriendShare(bob.Me.Id, ShareLevel.Nothing));
+		await Until(() => bobs.Friends.Single().Line == "Offline"); // told at once, not when the last status runs out
+		Assert.Equal("Bob sees nothing of your status now.", sams.Notice);
+		_w.Skew += TimeSpan.FromMinutes(2); // the "offline" itself is gone from the relay within a minute
+		await Until(() => _w.Relay.SlotsFrom(sam.Me) == 0);
+
+		Assert.Null(await sam.Status.ShareAsync(bob.Me, ShareLevel.Online));
+		await Until(() => _w.Relay.SlotsFrom(sam.Me) == 1);
+		sams.RemoveFriendCommand.Execute(bob.Me.Id);
+		await Until(() => sams.Friends.Count == 0);
+		Assert.Equal(("Removed Bob, with what they sent.", true, "Undo remove"), (sams.Notice, sams.HasUndo, sams.UndoName));
+		await Until(() => _w.Relay.SlotsFrom(sam.Me) == 0 && !_w.Relay.Lets(sam.Me, bob.Me)); // what Bob got, and his way into Sam's box
+
+		sams.UndoDismissCommand.Execute(null);
+		await Until(() => sams.Friends.Count == 1);
+		Assert.Equal(("Bob is back.", false, ShareLevel.Online), (sams.Notice, sams.HasUndo, sams.Friends.Single().Share));
+		await Until(() => _w.Relay.SlotsFrom(sam.Me) == 1 && _w.Relay.Lets(sam.Me, bob.Me));
+
+		sams.RemoveFriendCommand.Execute(bob.Me.Id);
+		await Until(() => sams.Friends.Count == 0);
+		sams.Leave(); // the Undo is gone: so is the choice, and adding Bob again starts at nothing
+		Assert.Equal(ShareLevel.Nothing, sam.Status.ShareWith(bob.Me.Id));
+		await Until(() => _w.Relay.SlotsFrom(sam.Me) == 0);
+	}
+
+	[Fact]
+	public async Task Sleep_says_goodbye_and_asks_nothing_and_wake_brings_it_back()
+	{
+		var (sam, bob) = await Sharing(ShareLevel.Online);
+		await sam.Inbox.Hold(FriendInbox.Sleep, true);
+		await Until(() => bob.Status.Of(sam.Me) is { Known: true, Presence.State: PresenceState.Offline });
+		var calls = _w.Relay.CallsBy(sam.Me);
+		await Task.Delay(500);
+		Assert.Equal(calls, _w.Relay.CallsBy(sam.Me)); // not one request while it sleeps
+
+		await sam.Inbox.Hold(FriendInbox.Sleep, false);
+		await Until(() => bob.Status.Of(sam.Me).Presence.State == PresenceState.Online);
+	}
+
+	[Fact]
+	public async Task Behind_for_five_minutes_is_away_unless_something_plays()
+	{
+		var (sam, bob) = await Sharing(ShareLevel.Online);
+		sam.Status.Active(false);
+		sam.Status.Playing("film", false, null);
+		_w.Skew += FriendPresence.AwayAfter + TimeSpan.FromMinutes(1);
+		await Task.Delay(500);
+		Assert.Equal(PresenceState.Online, bob.Status.Of(sam.Me).Presence.State); // a film on the other screen: still there
+
+		sam.Status.Playing("film", true, null);
+		await Task.Delay(300);
+		Assert.Equal(PresenceState.Online, bob.Status.Of(sam.Me).Presence.State); // paused just now
+		_w.Skew += FriendPresence.AwayAfter + TimeSpan.FromMinutes(1);
+		await Until(() => bob.Status.Of(sam.Me).Presence.State == PresenceState.Away);
+		var page = bob.Page();
+		Assert.Equal(("Away", FriendStatusKind.Away, false, true), (page.Friends.Single().Line, page.Friends.Single().Kind, page.Friends.Single().IsOnline, page.Friends.Single().IsAway));
+
+		sam.Status.Active(true);
+		await Until(() => page.Friends.Single().Line == "Online");
+	}
+
+	[Fact]
+	public async Task Turning_the_inbox_off_takes_everything_back_and_on_again_it_is_as_it_was()
+	{
+		var (sam, bob) = await Sharing(ShareLevel.Online);
+		var sams = sam.Me; // the page of a switched-off inbox has no address
+		await sam.Inbox.SetEnabledAsync(false);
+		Assert.Equal((0, false), (_w.Relay.GrantsOf(sams), sam.Status.IsOn)); // done before the switch's own call returns
+		await Until(() => bob.Status.Of(sams) is { Known: true, Presence.State: PresenceState.Offline }); // Bob is told, and that runs out in a minute
+		_w.Skew += TimeSpan.FromMinutes(2);
+		Assert.Equal(0, _w.Relay.SlotsFrom(sams));
+		var calls = _w.Relay.CallsBy(sams);
+		await Task.Delay(400);
+		Assert.Equal(calls, _w.Relay.CallsBy(sams));
+		Assert.Equal(ShareLevel.Online, sam.Status.ShareWith(bob.Me.Id)); // the choice is this PC's, and stays
+
+		await sam.Inbox.SetEnabledAsync(true);
+		await Until(() => _w.Relay.SlotsFrom(sams) == 1 && bob.Status.Of(sams).Presence.State == PresenceState.Online);
+	}
+
+	[Fact]
+	public async Task The_status_switch_off_takes_everything_back_and_asks_nothing_while_the_inbox_goes_on()
+	{
+		var (sam, bob) = await Sharing(ShareLevel.Online);
+		Assert.Null(await bob.Status.ShareAsync(sam.Me, ShareLevel.Online));
+		var page = sam.Page();
+		await Until(() => page.Friends.Single().Line == "Online");
+
+		page.StatusOn = false;
+		Assert.False(page.StatusOn); // the switch stays where it was put
+		await Until(() => _w.Relay.GrantsOf(sam.Me) == 0);
+		await Until(() => bob.Status.Of(sam.Me) is { Known: true, Presence.State: PresenceState.Offline });
+		_w.Skew += TimeSpan.FromMinutes(2);
+		await Until(() => _w.Relay.SlotsFrom(sam.Me) == 0);
+		await Until(() => page.Friends.Single().Line == "In your friend inbox"); // nobody's status shows
+		Assert.Equal((false, false, false, ShareLevel.Nothing), (page.StatusOn, page.ShowsSharingLine, page.Friends.Single().CanShare, page.Friends.Single().Share));
+		await Task.Delay(300);
+		var calls = _w.Relay.StatusCallsBy(sam.Me);
+		await Task.Delay(400);
+		Assert.Equal(calls, _w.Relay.StatusCallsBy(sam.Me));
+		Assert.Equal(InboxLiveState.Live, sam.Inbox.State);
+
+		page.StatusOn = true;
+		await Until(() => _w.Relay.Lets(sam.Me, bob.Me) && page.Friends.Single().Share == ShareLevel.Online);
+		_w.Skew += FriendSync.RefusedWait + TimeSpan.FromMinutes(1); // Bob's Nixie was turned away meanwhile, and tries again after this long
+		await Until(() => page.Friends.Single().Line == "Online");
+	}
+
+	[Fact]
+	public async Task Closing_says_goodbye_and_the_next_start_shares_what_was_picked()
+	{
+		var (sam, bob) = await Sharing(ShareLevel.Online);
+		var sams = sam.Me;
+		await sam.Status.DisposeAsync();
+		await sam.Inbox.DisposeAsync();
+		await Until(() => bob.Status.Of(sams) is { Known: true, Presence.State: PresenceState.Offline });
+		Assert.Contains("\"Shares\"", File.ReadAllText(Path.Combine(sam.Folder, FileStatusStore.FileName)), StringComparison.Ordinal);
+
+		var again = _w.Make("Sam", sam.Folder, sam.Settings);
+		await again.Inbox.StartAsync();
+		Assert.Equal(ShareLevel.Online, again.Status.ShareWith(bob.Me.Id));
+		await Until(() => bob.Status.Of(sams).Presence.State == PresenceState.Online);
+	}
+
+	[Fact]
+	public async Task The_inbox_switch_on_the_page_turns_it_on_and_the_add_panel_closes_on_leaving()
+	{
+		var sam = _w.Make("Sam");
+		var page = sam.Page();
+		Assert.Equal((true, false, false, true), (page.InboxIsOff, page.InboxOn, page.HasLink, page.HasInbox));
+		Assert.Equal(FriendInbox.PrivacyLine, page.InboxPrivacyLine);
+		Assert.Equal("No friends yet. Add one with their link or code.", page.FriendsEmpty);
+		Assert.Equal(0, _w.Relay.Calls);
+
+		page.InboxOn = true;
+		await Until(() => page.HasLink);
+		Assert.Equal((false, true, "No friends yet. Send a friend your link, or paste theirs."), (page.InboxIsOff, page.InboxOn, page.FriendsEmpty));
+		Assert.False(page.ShowsSharingLine); // nobody to share with yet
+
+		page.ToggleAddCommand.Execute(null);
+		Assert.True(page.IsAdding);
+		page.Leave();
+		Assert.False(page.IsAdding);
+	}
+
+	[Fact]
+	public async Task Status_is_shared_with_sixteen_friends_at_most_and_a_file_that_cant_be_read_shares_with_nobody()
+	{
+		var sam = _w.Make("Sam");
+		for (var i = 0; i < FriendPresence.MaxFriends; i++)
+		{
+			Assert.Null(await sam.Status.ShareAsync(InboxIdentity.Create("F" + i).Me, ShareLevel.Online));
+		}
+
+		var one = InboxIdentity.Create("One too many").Me;
+		Assert.Equal(FriendPresence.TooManyText, await sam.Status.ShareAsync(one, ShareLevel.Watching));
+		Assert.Equal(ShareLevel.Nothing, sam.Status.ShareWith(one.Id));
+		Assert.Equal(0, _w.Relay.Calls); // the inbox is off: a choice alone contacts nobody
+
+		var file = Path.Combine(sam.Folder, FileStatusStore.FileName);
+		Assert.Equal(FriendPresence.MaxFriends, new FileStatusStore(file).Load()!.Shares.Count);
+		File.WriteAllText(file, "{ not json");
+		Assert.Null(new FileStatusStore(file).Load());
+		Assert.False(_w.Make("Sam again", sam.Folder).Status.SharesAnything);
+	}
+
+	[Fact]
+	public async Task What_plays_is_named_by_shared_ids_alone_a_film_by_its_own_an_episode_by_its_shows()
+	{
+		static BaseItemDto Item(BaseItemDto_Type type, string name, string? tmdb = null) => new()
+		{
+			Id = Guid.NewGuid(),
+			Name = name,
+			Type = type,
+			ProviderIds = tmdb is null ? null : new BaseItemDto_ProviderIds { AdditionalData = new Dictionary<string, object> { ["Tmdb"] = tmdb } },
+		};
+		var film = Item(BaseItemDto_Type.Movie, "Heat", "949");
+		var show = Item(BaseItemDto_Type.Series, "Severance", "95396");
+		var episode = Item(BaseItemDto_Type.Episode, "Hello, Ms. Cobel", "7");
+		(episode.SeriesId, episode.ParentIndexNumber, episode.IndexNumber) = (show.Id, 2, 1);
+		var home = Item(BaseItemDto_Type.Movie, "Summer 2019");
+		var orphan = Item(BaseItemDto_Type.Episode, "Lost", "8");
+		var all = new[] { film, show, episode, home, orphan }.ToDictionary(i => i.Id!.Value);
+		Task<BaseItemDto?> Read(Guid id) => Task.FromResult(all.GetValueOrDefault(id));
+
+		Assert.Equal(new WatchedTitle(new PackTitle(PackTitle.Movie, "Heat", Tmdb: "949")), await PlayingStatus.WatchedOf(film.Id.ToString(), Read));
+		Assert.Equal(new WatchedTitle(new PackTitle(PackTitle.Show, "Severance", Tmdb: "95396"), 2, 1), await PlayingStatus.WatchedOf(episode.Id!.Value.ToString("N"), Read));
+		Assert.Null(await PlayingStatus.WatchedOf(home.Id.ToString(), Read)); // nothing of this server's own is named
+		Assert.Null(await PlayingStatus.WatchedOf(orphan.Id.ToString(), Read));
+		Assert.Null(await PlayingStatus.WatchedOf(show.Id.ToString(), Read)); // a show is not something that plays
+		Assert.Null(await PlayingStatus.WatchedOf("not an id", Read));
+		Assert.Null(await PlayingStatus.WatchedOf(Guid.NewGuid().ToString(), Read));
+	}
+}
+
+/// <summary>One PC of <see cref="StatusWorld"/>.</summary>
+internal sealed record StatusPc(FriendInbox Inbox, FriendPresence Status, SocialStore Social, FriendInboxAppTests.Memory Settings, string Folder)
+{
+	public InboxAddress Me => Inbox.Book!.Me.Me;
+
+	public string Link => FriendLink.ToNixieLink(Me);
+
+	/// <summary>The Friends page of this PC, loaded.</summary>
+	public FriendsViewModel Page(SuggestionNames? names = null)
+	{
+		var page = new FriendsViewModel(Social, inbox: Inbox, names: names, presence: Status);
+		page.Load();
+		return page;
+	}
+}
+
+/// <summary>PCs with the friend inbox and friend status as the app wires them, on one stand-in relay and one clock that can be moved.</summary>
+internal sealed class StatusWorld : IDisposable
+{
+	private readonly string _dir = Path.Combine(Path.GetTempPath(), "nixie-status-" + Guid.NewGuid().ToString("N"));
+	private readonly List<StatusPc> _pcs = [];
+
+	public StatusWorld() => Relay = new StatusRelay(() => Now);
+
+	public StatusRelay Relay { get; }
+
+	/// <summary>Added to every PC's clock and the relay's.</summary>
+	public TimeSpan Skew { get; set; }
+
+	public DateTimeOffset Now => DateTimeOffset.UtcNow + Skew;
+
+	public StatusPc Make(string name, string? folder = null, FriendInboxAppTests.Memory? settings = null)
+	{
+		folder ??= Path.Combine(_dir, name);
+		settings ??= new FriendInboxAppTests.Memory();
+		settings.SaveSetting(SettingKeys.FriendInboxRelay, "https://relay.example");
+		var social = new SocialStore(Path.Combine(folder, "social.json"), b => b, b => b);
+		social.Identity(name).Dispose();
+		var inbox = new FriendInbox(settings, social, new FileInboxStore(Path.Combine(folder, FileInboxStore.FileName), b => b, b => b), FriendInbox.ClaimFile(folder))
+		{
+			NewHttp = () => new HttpClient(Relay, false),
+			NewSocket = (_, me) => Relay.SocketFor(me.Me),
+			Now = () => Now,
+		};
+		var status = new FriendPresence(inbox, new FileStatusStore(Path.Combine(folder, FileStatusStore.FileName)), settings)
+		{
+			Every = TimeSpan.FromMilliseconds(40),
+			Gather = TimeSpan.FromMilliseconds(10),
+		};
+		status.Start();
+		var pc = new StatusPc(inbox, status, social, settings, folder);
+		_pcs.Add(pc);
+		return pc;
+	}
+
+	/// <summary>Sam and Bob, added on both sides, each having let the other's key in.</summary>
+	public async Task<(StatusPc Sam, StatusPc Bob)> Friends()
+	{
+		var (sam, bob) = (Make("Sam"), Make("Bob"));
+		await sam.Inbox.SetEnabledAsync(true);
+		var (added, text) = await bob.Inbox.AcceptAsync(bob.Inbox.Ask(sam.Link));
+		Assert.True(added, text);
+		await FriendInboxLiveTests.Until(() => sam.Inbox.Book!.Asking().Count == 1);
+		Assert.True((await sam.Inbox.AcceptAsync(sam.Inbox.Book!.Asking().Single())).Added);
+		await FriendInboxLiveTests.Until(() => bob.Inbox.Recipients().Count == 1 && Relay.Lets(sam.Me, bob.Me) && Relay.Lets(bob.Me, sam.Me));
+		return (sam, bob);
+	}
+
+	public void Dispose()
+	{
+		foreach (var pc in _pcs)
+		{
+			pc.Status.DisposeAsync().AsTask().GetAwaiter().GetResult();
+			pc.Inbox.DisposeAsync().AsTask().GetAwaiter().GetResult();
+		}
+
+		TestFolder.Delete(_dir);
+	}
+}
+
+/// <summary>The relay in memory: boxes with a push to the open socket (as FriendInboxAppTests' stand-in), and the slot calls (as FriendSyncTests').</summary>
+internal sealed class StatusRelay(Func<DateTimeOffset> now) : HttpMessageHandler
+{
+	private readonly Lock _lock = new();
+	private readonly List<(long Id, string To, string Body)> _packs = [];
+	private readonly Dictionary<string, List<Line>> _lines = [];
+	private readonly Dictionary<(string Box, string Writer, string Tag), (long Id, string Body, DateTimeOffset Expires)> _slots = [];
+	private readonly HashSet<(string Box, string Writer)> _grants = [];
+	private readonly ConcurrentQueue<(string Key, bool Status)> _calls = new();
+	private long _next;
+
+	public int Calls => _calls.Count;
+
+	public int CallsBy(InboxAddress who) => _calls.Count(c => c.Key == who.BoxHash);
+
+	/// <summary>The slot calls alone (grants, values, reads), without the inbox's.</summary>
+	public int StatusCallsBy(InboxAddress who) => _calls.Count(c => c.Key == who.BoxHash && c.Status);
+
+	public int SlotsFrom(InboxAddress writer)
+	{
+		lock (_lock)
+		{
+			return _slots.Count(s => s.Key.Writer == writer.BoxHash && s.Value.Expires > now());
+		}
+	}
+
+	public int GrantsOf(InboxAddress box)
+	{
+		lock (_lock)
+		{
+			return _grants.Count(g => g.Box == box.BoxHash);
+		}
+	}
+
+	/// <summary><paramref name="box"/>'s owner let <paramref name="writer"/> in.</summary>
+	public bool Lets(InboxAddress box, InboxAddress writer)
+	{
+		lock (_lock)
+		{
+			return _grants.Contains((box.BoxHash, writer.BoxHash));
+		}
+	}
+
+	public IInboxSocket SocketFor(InboxAddress me) => new Socket(this, me);
+
+	protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+	{
+		var who = new InboxAddress("x", Base64Url.TryDecode(request.Headers.GetValues("X-Key").Single())!).BoxHash;
+		var part = request.RequestUri!.AbsolutePath.Split('/');
+		var body = request.Content is { } content ? await content.ReadAsStringAsync(ct) : "";
+		_calls.Enqueue((who, part[1] != "box"));
+		lock (_lock)
+		{
+			switch (request.Method.Method, part[1])
+			{
+				case ("PUT", "box"):
+					var row = (++_next, part[2], body);
+					_packs.Add(row);
+					_lines.GetValueOrDefault(part[2])?.ForEach(l => l.Rows.Writer.TryWrite(new InboxPackRow(row.Item1, body)));
+					return Json(new { id = row.Item1 });
+				case ("DELETE", "box"):
+					_packs.RemoveAll(p => p.Id == long.Parse(part[3]));
+					break;
+				case ("GET", "box"):
+					return Json(new { packs = _packs.Where(p => p.To == part[2]).Select(p => new { id = p.Id, body = p.Body }).ToList() });
+				case ("PUT", "grant") when part[2] == who && (_grants.Count(g => g.Box == who) < 16 || _grants.Contains((who, part[3]))):
+					_grants.Add((who, part[3]));
+					break;
+				case ("DELETE", "grant") when part[2] == who:
+					_grants.Remove((who, part[3]));
+					Drop(k => k.Box == who && k.Writer == part[3]);
+					break;
+				case ("DELETE", "me") when part[2] == who:
+					_grants.RemoveWhere(g => g.Box == who);
+					Drop(k => k.Box == who);
+					break;
+				case ("DELETE", "slot"):
+					Drop(k => k == (part[2], who, part[3]));
+					break;
+				case ("PUT", "slot") when _grants.Contains((part[2], who)):
+					_slots[(part[2], who, part[3])] = (++_next, body, now().AddSeconds(int.Parse(part[4])));
+					break;
+				case ("GET", "slot") when part[2] == who:
+					var since = long.Parse(request.RequestUri.Query.Split('=')[1]);
+					return Json(new
+					{
+						now = now().ToUnixTimeMilliseconds(),
+						more = false,
+						slots = _slots.Where(s => s.Key.Box == who && s.Value.Id > since && s.Value.Expires > now()).OrderBy(s => s.Value.Id)
+							.Select(s => new { id = s.Value.Id, body = s.Value.Body, updated = 0, expires = s.Value.Expires.ToUnixTimeMilliseconds() }).ToList(),
+					});
+				default:
+					return new HttpResponseMessage(part[1] == "grant" ? HttpStatusCode.Conflict : HttpStatusCode.Forbidden);
+			}
+		}
+
+		return Json(new { ok = true });
+	}
+
+	private void Drop(Func<(string Box, string Writer, string Tag), bool> which)
+	{
+		foreach (var key in _slots.Keys.Where(which).ToList())
+		{
+			_slots.Remove(key);
+		}
+	}
+
+	private static HttpResponseMessage Json(object body) => new(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json") };
+
+	private sealed class Socket(StatusRelay relay, InboxAddress me) : IInboxSocket
+	{
+		public Task<InboxCall<IInboxConnection>> OpenAsync(CancellationToken ct)
+		{
+			relay._calls.Enqueue((me.BoxHash, false));
+			var line = new Line(relay, me.BoxHash);
+			lock (relay._lock)
+			{
+				if (!relay._lines.TryGetValue(me.BoxHash, out var lines))
+				{
+					relay._lines[me.BoxHash] = lines = [];
+				}
+
+				lines.Add(line);
+				foreach (var pack in relay._packs.Where(p => p.To == me.BoxHash))
+				{
+					line.Rows.Writer.TryWrite(new InboxPackRow(pack.Id, pack.Body));
+				}
+			}
+
+			return Task.FromResult(InboxCall<IInboxConnection>.Ok(line));
+		}
+	}
+
+	private sealed class Line(StatusRelay relay, string box) : IInboxConnection
+	{
+		public Channel<InboxPackRow> Rows { get; } = Channel.CreateUnbounded<InboxPackRow>();
+
+		public async Task<InboxPackRow?> ReadAsync(CancellationToken ct) => await Rows.Reader.ReadAsync(ct);
+
+		public Task ReadDoneAsync(long id, CancellationToken ct)
+		{
+			lock (relay._lock)
+			{
+				relay._packs.RemoveAll(p => p.Id == id);
+			}
+
+			return Task.CompletedTask;
+		}
+
+		public ValueTask DisposeAsync()
+		{
+			lock (relay._lock)
+			{
+				relay._lines[box].Remove(this);
+			}
+
+			return ValueTask.CompletedTask;
+		}
+	}
+}

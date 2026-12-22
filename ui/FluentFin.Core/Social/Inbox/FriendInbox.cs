@@ -56,7 +56,23 @@ public sealed class FriendInbox : IAsyncDisposable
 		_log = log;
 	}
 
-	private sealed record Running(FriendRequests Book, InboxPoller Poller, InboxLive Live, HttpClient Http, IDisposable Claim);
+	private sealed record Running(FriendRequests Book, InboxPoller Poller, InboxLive Live, HttpClient Http, IDisposable Claim, InboxClient Client);
+
+	// ---- 1.23 (friend status): what Sync/FriendPresence needs of the running inbox
+
+	/// <summary>The relay's client while the inbox runs, for the relay's other calls (friend status); null while it is off.</summary>
+	public InboxClient? Relay => _running?.Client;
+
+	/// <summary>The relay said something else of this key's changed ("slot"); on the socket's thread.</summary>
+	public event Action<string>? Nudged;
+
+	/// <summary>
+	/// Awaited before the inbox closes, while the relay can still be reached: true when the switch was turned off (what the relay holds is taken
+	/// back), false when Nixie closes. Whoever sets it bounds its own time.
+	/// </summary>
+	public Func<bool, Task>? Leaving { get; set; }
+
+	// ---- end 1.23
 
 	/// <summary>Tests: the client and the socket for a relay; the app's follow no redirect.</summary>
 	internal Func<HttpClient> NewHttp { get; init; } = InboxClient.NewHttp;
@@ -248,12 +264,13 @@ public sealed class FriendInbox : IAsyncDisposable
 
 		book.Rename(name); // changed while the inbox was off
 		var http = NewHttp();
-		var poller = new InboxPoller(new InboxClient(http, relay, book.Me, Now, _log), book.Me, book.Friends, new InboxSchedule(), Now, book.Seen(), book);
+		var client = new InboxClient(http, relay, book.Me, Now, _log);
+		var poller = new InboxPoller(client, book.Me, book.Friends, new InboxSchedule(), Now, book.Seen(), book);
 		poller.Refused += to => Said?.Invoke($"Nixie couldn't send that to {to.Name}.", true);
-		var live = new InboxLive(poller, NewSocket?.Invoke(relay, book.Me) ?? new InboxSocket(relay, book.Me, Now, _log), Received, _log);
+		var live = new InboxLive(poller, NewSocket?.Invoke(relay, book.Me) ?? new InboxSocket(relay, book.Me, Now, _log, what => Nudged?.Invoke(what)), Received, _log);
 		live.StateChanged += _ => Changed?.Invoke();
 		book.Changed += OnBookChanged;
-		_running = new Running(book, poller, live, http, claim);
+		_running = new Running(book, poller, live, http, claim, client);
 		SayWhoAsks(); // one the last run never got to say
 		return null;
 	}
@@ -263,6 +280,18 @@ public sealed class FriendInbox : IAsyncDisposable
 		if (_running is not { } running)
 		{
 			return;
+		}
+
+		if (Leaving is { } leaving)
+		{
+			try
+			{
+				await leaving(!_closed).ConfigureAwait(false); // 1.23: friend status says goodbye, or takes back what the relay holds
+			}
+			catch (Exception ex)
+			{
+				_log?.LogWarning("[inbox] friend status could not leave: {Error}", ex.GetType().Name);
+			}
 		}
 
 		await running.Live.StopAsync().ConfigureAwait(false);

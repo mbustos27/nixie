@@ -119,6 +119,57 @@ public sealed class FriendsViewModelTests : IDisposable
 		Assert.Equal("Remove Sam", new FriendRow("x", "Sam").RemoveName);
 	}
 
+	/// <summary>1.23: Remove moved into the card's menu, with a way back until the next action or leaving.</summary>
+	[Fact]
+	public void RemovingAFriend_HasAnUndo_ThatBringsThemBackWithWhatTheySent()
+	{
+		var vm = Vm();
+		vm.PasteCommand.Execute(_sam.Me.ToCode());
+		vm.PasteCommand.Execute(Pack());
+		var row = vm.Friends.Single();
+		Assert.Equal(("S", "Added by code", "Sam, Added by code", "More for Sam", "Share with Sam", false), (row.Initial, row.Line, row.FullName, row.MenuName, row.ShareName, row.CanShare));
+
+		vm.RemoveFriendCommand.Execute(row.Id);
+		Assert.Equal(("Removed Sam, with what they sent.", true, "Undo remove", 0, 0), (vm.Notice, vm.HasUndo, vm.UndoName, vm.Friends.Count, vm.Suggestions.Count));
+		vm.UndoDismissCommand.Execute(null);
+		Assert.Equal(("Sam is back.", false, "Sam", "Try this"), (vm.Notice, vm.HasUndo, vm.Friends.Single().Name, vm.Suggestions.Single().Note));
+		Assert.Single(Vm().Friends); // kept on this PC too
+
+		vm.RemoveFriendCommand.Execute(row.Id);
+		vm.DismissCommand.Execute("no such pack"); // another action: the friend's Undo is gone, and Undo now means this one
+		Assert.Equal("Undo dismiss", vm.UndoName);
+		vm.UndoDismissCommand.Execute(null);
+		Assert.Empty(vm.Friends);
+
+		vm.PasteCommand.Execute(_sam.Me.ToCode());
+		vm.RemoveFriendCommand.Execute(row.Id);
+		vm.Leave();
+		vm.UndoDismissCommand.Execute(null);
+		Assert.Empty(Vm().Friends);
+	}
+
+	[Theory]
+	[InlineData("sam", "S")]
+	[InlineData("  émile", "É")]
+	[InlineData("😀 Jo", "😀")]
+	[InlineData("", "?")]
+	public void ACardsCircle_ShowsTheNamesFirstLetter(string name, string initial) => Assert.Equal(initial, new FriendRow("x", name).Initial);
+
+	[Fact]
+	public void TheAddPanel_OpensAndCloses_AndThePageSaysTheNameIsStillTheDefault()
+	{
+		var vm = Vm();
+		Assert.False(vm.IsAdding);
+		vm.ToggleAddCommand.Execute(null);
+		Assert.True(vm.IsAdding);
+		vm.ToggleAddCommand.Execute(null);
+		Assert.False(vm.IsAdding);
+		Assert.Equal((true, false, false, false), (vm.NameIsDefault, vm.HasInbox, vm.HasStatus, vm.ShowsSharingLine));
+		Assert.Contains("under More options", vm.NameHint, StringComparison.Ordinal);
+		vm.SaveNameCommand.Execute("Jo");
+		Assert.False(vm.NameIsDefault);
+	}
+
 	[Fact]
 	public void Rename_ChangesTheCode_KeepsTheId_AndRefusesEmpty()
 	{

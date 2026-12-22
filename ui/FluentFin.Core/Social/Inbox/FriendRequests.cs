@@ -237,6 +237,19 @@ public sealed class FriendRequests
 		}
 	}
 
+	/// <summary>1.23: Undo of <see cref="Remove"/>: the friend is back as they were (<paramref name="was"/>: waiting or mutual). They were never told, so nothing is sent. False when they aren't a removed one, or it couldn't be saved.</summary>
+	public bool PutBack(InboxAddress friend, InboxLink was)
+	{
+		lock (_lock)
+		{
+			return was is InboxLink.Waiting or InboxLink.Mutual && Find(friend.PublicKey) is { Link: InboxLink.Removed } known
+				&& _saved.Contacts.Count(c => c.Link is InboxLink.Waiting or InboxLink.Mutual) < MaxFriends && Put(known with { Link = was });
+		}
+	}
+
+	/// <summary>1.23: where the add stands with <paramref name="who"/>; null for someone unknown.</summary>
+	public InboxLink? LinkOf(InboxAddress who) => Find(who.PublicKey)?.Link;
+
 	/// <summary>The hellos still to go out. They stay due across a restart until <see cref="HelloSent"/>.</summary>
 	public IReadOnlyList<(InboxAddress To, FriendHello Hello)> Due()
 	{

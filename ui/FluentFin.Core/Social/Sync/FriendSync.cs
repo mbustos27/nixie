@@ -52,6 +52,9 @@ public sealed class FriendSync
 	/// <summary>The longest a presence is good for after its writer's signed time: 15 minutes, and the 10 two clocks the relay takes can be apart.</summary>
 	private static readonly TimeSpan PresenceLasts = TimeSpan.FromMinutes(25);
 
+	/// <summary>How long the relay keeps an "offline": long enough for a friend's Nixie to read it, and then it is gone by itself.</summary>
+	internal static readonly TimeSpan GoodbyeKeep = TimeSpan.FromMinutes(1);
+
 	private const int MaxPages = 20;
 	private const int MaxInvitationsEach = 5;
 	internal static readonly TimeSpan Keep = TimeSpan.FromDays(30);
@@ -196,6 +199,41 @@ public sealed class FriendSync
 		lock (_lock)
 		{
 			return _presences.TryGetValue(who.Id, out var p) && p.Until > _now() ? p.Presence : new Presence(PresenceState.Offline);
+		}
+	}
+
+	/// <summary>1.23: <paramref name="who"/> shared a presence in this run, also one that has run out since: "Offline" can be said of them, and not of someone who shares nothing.</summary>
+	public bool HasPresenceOf(InboxAddress who)
+	{
+		lock (_lock)
+		{
+			return _presences.ContainsKey(who.Id);
+		}
+	}
+
+	/// <summary>1.23: when the next presence that still counts runs out, so a page can stop saying "Online" then; null when none does.</summary>
+	public DateTimeOffset? NextLapse
+	{
+		get
+		{
+			var now = _now();
+			lock (_lock)
+			{
+				return _presences.Values.Where(p => p.Until > now && p.Presence.State != PresenceState.Offline).Select(p => (DateTimeOffset?)p.Until).Min();
+			}
+		}
+	}
+
+	/// <summary>1.23: the relay still holds something of this device's: someone let in, or a value written and not yet run out.</summary>
+	public bool HoldsAnything
+	{
+		get
+		{
+			var now = _now();
+			lock (_lock)
+			{
+				return _granted.Count > 0 || _sent.Values.Any(s => s.Until > now);
+			}
 		}
 	}
 
@@ -408,11 +446,12 @@ public sealed class FriendSync
 				var titles = c.IsMine || c.Share.HasFlag(SyncShare.Watching);
 				if (c.IsMine || c.Share.HasFlag(SyncShare.Presence))
 				{
-					var keep = _presence.State == PresenceState.Offline ? TimeSpan.FromMinutes(1) : InFront ? TimeSpan.FromMinutes(4) : TimeSpan.FromMinutes(15);
+					var keep = _presence.State == PresenceState.Offline ? GoodbyeKeep : InFront ? TimeSpan.FromMinutes(4) : TimeSpan.FromMinutes(15);
 					Add(c.Address, ValueKind.Presence, "", titles ? _presence : _presence.WithoutTitle(), keep);
 				}
 
-				if (titles)
+				// 1.23: a friend gets no empty history: one slot fewer for the relay to count, and nothing says "titles" before there is one
+				if (titles && (c.IsMine || _history.Entries.Count > 0))
 				{
 					Add(c.Address, ValueKind.Watch, "", c.IsMine ? _history : new WatchHistory([.. _history.Entries.Take(WatchHistory.ForFriends)]), Keep);
 				}
@@ -436,6 +475,43 @@ public sealed class FriendSync
 		// no longer shared (a switch, a list left, a friend removed): the relay's copy goes
 		foreach (var old in _sent.Values.Where(s => !keys.Contains((s.Box, s.Tag))).ToList())
 		{
+			// 1.23: an "offline" is left to run out, within a minute: taken back at once, the friend's Nixie would never read it, and would
+			// go on saying Online until the value it holds runs out
+			if (old.Until > now && old.Until - old.At == GoodbyeKeep)
+			{
+				continue;
+			}
+
+			// 1.23: a friend who stays a contact and no longer gets presence (the person chose Nothing) is told "offline" in the old value's place
+			if (old.Until > now && contacts.FirstOrDefault(c => c.Address.BoxHash == old.Box) is { } still
+				&& old.Tag == FriendSyncClient.Tag(_me, ValueKind.Presence, "", still.Address))
+			{
+				long at;
+				lock (_lock)
+				{
+					at = _stamp = Math.Max(now.ToUnixTimeMilliseconds(), _stamp + 1);
+				}
+
+				var said = SyncValue.Of(ValueKind.Presence, "", at, new Presence(PresenceState.Offline)).Seal(_me, still.Address) is { } bye
+					? await _client.WriteAsync(old.Box, old.Tag, GoodbyeKeep, bye, ct)
+					: new InboxCall<bool>(false, InboxFailure.Failed);
+				if (!run.Goes(said))
+				{
+					return false;
+				}
+
+				if (said.IsOk)
+				{
+					lock (_lock)
+					{
+						_sent[(old.Box, old.Tag)] = new SentSlot(old.Box, old.Tag, "", now, now + GoodbyeKeep);
+					}
+
+					run.Written++;
+					continue;
+				}
+			}
+
 			var call = old.Until > now ? await _client.TakeBackAsync(old.Box, old.Tag, ct) : InboxCall<bool>.Ok(true);
 			if (!run.Goes(call))
 			{

@@ -132,6 +132,10 @@ public partial class App : Application
 		inbox.Names = GetService<Core.Social.SuggestionNames>();
 		inbox.CanSay = () => Services.FriendLinks.CanTell; // a request isn't said over a film or on the sign-in screen: it waits (1.21.1)
 		Core.Social.Inbox.AddFriendViewModel.ShowScreen = commands.AddFriendAsync;
+		// Nixie 1.23 (friend status): follows the inbox from here on: nothing while it is off, stopped with it for sleep, offline and close
+		var status = GetService<Core.Social.Sync.FriendPresence>();
+		Core.Social.Sync.FriendPresence.App = status;
+		status.Start();
 		inbox.Said += (text, urgent) =>
 		{
 			if (urgent || !GetService<PlayerChrome>().IsPlayerOpen) // a suggestion doesn't talk over a film: Home's row and Friends have it
@@ -446,6 +450,9 @@ public partial class App : Application
 			}); // friends' suggestions under an age limit
 			services.AddSingleton(sp => new Core.Social.Inbox.FriendInbox(sp.GetRequiredService<ILocalSettingsService>(), sp.GetRequiredService<Core.Social.SocialStore>(), // Nixie 1.21 (friend inbox)
 				Core.Social.Inbox.FileInboxStore.ForApp(knownFolders.ApplicationData), Core.Social.Inbox.FriendInbox.ClaimFile(knownFolders.ApplicationData), sp.GetRequiredService<ILoggerFactory>().CreateLogger("FriendInbox")));
+			services.AddSingleton(sp => new Core.Social.Sync.FriendPresence(sp.GetRequiredService<Core.Social.Inbox.FriendInbox>(), // Nixie 1.23 (friend status)
+				new Core.Social.Sync.FileStatusStore(Path.Combine(knownFolders.ApplicationData, Core.Social.Sync.FileStatusStore.FileName)),
+				sp.GetRequiredService<ILocalSettingsService>(), sp.GetRequiredService<ILoggerFactory>().CreateLogger("FriendStatus")));
 			services.AddDialog<Core.Social.Inbox.AddFriendViewModel, AddFriendDialog>();
 			services.AddDialog<Core.Social.Inbox.SuggestViewModel, SuggestDialog>();
 
@@ -686,6 +693,8 @@ public partial class App : Application
 			var inbox = GetService<Core.Social.Inbox.FriendInbox>();
 			inbox.FollowNetwork();
 			_ = inbox.StartAsync();
+			// 1.23 (friend status): in front or behind, for Online and Away and for how often the relay is asked
+			MainWindow.Activated += (_, e) => Core.Social.Sync.FriendPresence.App?.Active(e.WindowActivationState != WindowActivationState.Deactivated);
 			Services.FriendLinks.Follow(inbox.SayWhoAsks); // 1.21.1: what waited for the player to close, or for a sign-in
 			Services.FriendLinks.Start(Dialogs);
 
@@ -799,6 +808,7 @@ public partial class App : Application
 			// 1.11 (silo, S7; the review's Minor 3): Silo's events socket gets its normal close with the app (bounded, 3 s)
 			await GetService<Core.Services.SiloLive>().CloseAsync();
 			await GetService<Core.Services.SiloClient>().SettingsWrittenAsync(TimeSpan.FromSeconds(5)); // 1.21: a Silo setting changed just before
+			await GetService<Core.Social.Sync.FriendPresence>().DisposeAsync(); // 1.23 (friend status): a goodbye to the friends who see it (bounded, 2 s)
 			await GetService<Core.Social.Inbox.FriendInbox>().DisposeAsync(); // 1.21 (friend inbox): its socket's close, and what was read is kept
 			await Host.StopAsync();
 			GetService<Core.Services.SiloArtKeeper>().Dispose(); // 1.11 (silo, S9): the saved pictures' list written (at most 2 s)

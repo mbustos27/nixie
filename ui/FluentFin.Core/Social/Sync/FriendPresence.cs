@@ -1,0 +1,781 @@
+using System.Text.Json;
+using FluentFin.Core.Contracts.Services;
+using FluentFin.Core.Settings;
+using FluentFin.Core.Social.Inbox;
+using Microsoft.Extensions.Logging;
+
+namespace FluentFin.Core.Social.Sync;
+
+/// <summary>What one friend gets to see of this PC. Nothing until the person picks, for each friend.</summary>
+public enum ShareLevel
+{
+	Nothing = 0,
+
+	/// <summary>Online or away, never a title.</summary>
+	Online = 1,
+
+	/// <summary>Also the title that plays here, when it has an id every server shares.</summary>
+	Watching = 2,
+}
+
+/// <summary>What friend status keeps on this PC: who gets what, and what the relay still holds, so it can be taken back after a restart. No key is in it.</summary>
+public sealed record StatusSaved(
+	string Box,
+	IReadOnlyDictionary<string, int> Shares,
+	long Stamp,
+	IReadOnlyList<string> Granted,
+	IReadOnlyList<SentSlot> Sent);
+
+/// <summary>Where <see cref="StatusSaved"/> is kept. Neither call throws.</summary>
+public interface IStatusStore
+{
+	/// <summary>Null when there is nothing, or it can't be read: everyone then gets nothing, which is the least shared.</summary>
+	StatusSaved? Load();
+
+	bool Save(StatusSaved saved);
+}
+
+/// <summary><see cref="IStatusStore"/> as one small file in Nixie's data folder (<c>friend-status.json</c>), written whole and then moved into place.</summary>
+public sealed class FileStatusStore(string path) : IStatusStore
+{
+	public const string FileName = "friend-status.json";
+
+	public StatusSaved? Load()
+	{
+		try
+		{
+			return File.Exists(path) && JsonSerializer.Deserialize<StatusSaved>(File.ReadAllText(path)) is { Box: not null, Shares: not null, Granted: not null, Sent: not null } saved ? saved : null;
+		}
+		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or NotSupportedException)
+		{
+			return null;
+		}
+	}
+
+	public bool Save(StatusSaved saved)
+	{
+		var temp = path + ".tmp";
+		try
+		{
+			Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+			File.WriteAllText(temp, JsonSerializer.Serialize(saved));
+			File.Move(temp, path, true);
+			return true;
+		}
+		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+		{
+			return false;
+		}
+	}
+}
+
+/// <summary>What a friend's row says: where they are, and whether they ever shared it in this run.</summary>
+public sealed record FriendPresenceNow(Presence Presence, bool Known);
+
+/// <summary>
+/// Nixie 1.23 (friend status): <see cref="FriendSync"/> as the app runs it, for presence alone. It lives beside the friend inbox and only while that
+/// is on and connected: sleep, offline and close stop it (a goodbye goes out first when there is time), and it starts again where it was (design rule 5).
+/// <list type="bullet">
+/// <item><b>Sharing is per friend and off</b> (<see cref="ShareLevel"/>). Taking a choice back, removing a friend, turning status or the inbox off:
+/// each deletes what the relay held of it (design rule 9).</item>
+/// <item><b>Friends' status is read</b> as soon as the inbox is on: each mutual friend's key is let in to leave a sealed status in this PC's box.
+/// The relay takes 16 such keys a box, so status works with the first <see cref="MaxFriends"/> friends: those shared with, then by name.</item>
+/// <item><b>What this PC says:</b> Online while Nixie is in front or something plays, Away once it has been behind for <see cref="AwayAfter"/>, and
+/// the title that plays for a friend at <see cref="ShareLevel.Watching"/>. Never a position: it would be a write a second.</item>
+/// </list>
+/// Events come on any thread, and none of the calls throws.
+/// </summary>
+public sealed class FriendPresence : IAsyncDisposable
+{
+	/// <summary>The relay's limit of keys let into one box (tools/friend-inbox, MAX_GRANTS).</summary>
+	public const int MaxFriends = 16;
+
+	public static readonly TimeSpan AwayAfter = TimeSpan.FromMinutes(5);
+
+	/// <summary>With the relay's push up and nothing shared there is nothing to renew: the box is only looked at this often, in case a push was lost.</summary>
+	internal static readonly TimeSpan QuietWait = TimeSpan.FromMinutes(15);
+
+	/// <summary>The longest a presence is kept by the relay (<see cref="FriendSync"/>): what a saved slot may have been renewed by since the file was written.</summary>
+	private static readonly TimeSpan LongestKeep = TimeSpan.FromMinutes(15);
+
+	private readonly FriendInbox _inbox;
+	private readonly IStatusStore _store;
+	private readonly ILocalSettingsService _settings;
+	private readonly ILogger? _log;
+	private readonly SemaphoreSlim _turn = new(1, 1);
+	private readonly SemaphoreSlim _wake = new(0, 1);
+	private readonly Lock _lock = new();
+
+	private Dictionary<string, int>? _shares; // read once, under _lock
+	private StatusSaved? _loaded;
+	private string _kept = "";
+	private long _keptStamp;
+	private FriendRequests? _book;
+	private volatile FriendSync? _sync;
+	private CancellationTokenSource? _stop;
+	private Task _loop = Task.CompletedTask;
+	private volatile bool _mayContact;
+	private volatile bool _leaving; // the inbox was switched off: nobody is a contact, so a step takes everything back
+	private volatile bool _goodbye; // the status switch went off: the friends who saw this PC are told "offline" before that
+	private FriendRequests? _left; // the inbox that is closing: not followed again while it does
+	private bool _closed;
+	private bool _started;
+
+	// what this PC does now, under _lock
+	private bool _inFront = true;
+	private DateTimeOffset _behindSince;
+	private string? _item;
+	private bool _paused;
+	private WatchedTitle? _title;
+	private Func<Task<WatchedTitle?>>? _readTitle;
+	private bool _reading;
+
+	public FriendPresence(FriendInbox inbox, IStatusStore store, ILocalSettingsService settings, ILogger? log = null)
+	{
+		(_inbox, _store, _settings, _log) = (inbox, store, settings, log);
+		_behindSince = inbox.Now();
+	}
+
+	/// <summary>How long a burst of changes (pause, play, pause) is gathered before it is written: each write counts against the relay's hour.</summary>
+	internal TimeSpan Gather { get; init; } = TimeSpan.FromSeconds(1.5);
+
+	/// <summary>Tests: the wait between two steps, in place of the engine's own pace (30 seconds to 15 minutes).</summary>
+	internal TimeSpan? Every { get; init; }
+
+	internal TimeSpan GoodbyeWithin { get; init; } = TimeSpan.FromSeconds(2);
+
+	internal TimeSpan CleanUpWithin { get; init; } = TimeSpan.FromSeconds(5);
+
+	/// <summary>This app's, for the player and the window; null in a test host.</summary>
+	public static FriendPresence? App { get; set; }
+
+	/// <summary>The switch (More options on the Friends page). It does nothing while the friend inbox is off.</summary>
+	public bool Enabled => _settings.ReadSetting(SettingKeys.FriendStatus);
+
+	/// <summary>Status can be seen and shared now: the inbox is on and so is this.</summary>
+	public bool IsOn => Enabled && _inbox.Enabled && !_closed;
+
+	/// <summary>A friend's status, a share or the switch changed.</summary>
+	public event Action? Changed;
+
+	/// <summary>The app is up: follows the inbox from now on.</summary>
+	public void Start()
+	{
+		if (_started)
+		{
+			return;
+		}
+
+		_started = true;
+		_inbox.Changed += OnInboxChanged;
+		_inbox.Nudged += OnNudged;
+		_inbox.Leaving = LeaveAsync;
+		_ = ApplyAsync();
+	}
+
+	public async Task SetEnabledAsync(bool on)
+	{
+		if (Enabled != on)
+		{
+			_settings.SaveSetting(SettingKeys.FriendStatus, on);
+			if (!on)
+			{
+				await _turn.WaitAsync().ConfigureAwait(false);
+				try
+				{
+					_goodbye = true;
+					await StopLoopAsync(goodbye: true).ConfigureAwait(false);
+				}
+				finally
+				{
+					_goodbye = false;
+					_turn.Release();
+				}
+			}
+		}
+
+		await ApplyAsync().ConfigureAwait(false);
+		Wake(); // off: the running loop takes back what the relay holds, then ends
+		Changed?.Invoke();
+	}
+
+	// ---- who gets what
+
+	public ShareLevel ShareWith(string friendId)
+	{
+		lock (_lock)
+		{
+			return Level(Shares().GetValueOrDefault(friendId));
+		}
+	}
+
+	/// <summary>True when some friend gets something: the relay then hears from this PC every few minutes while Nixie is open.</summary>
+	public bool SharesAnything
+	{
+		get
+		{
+			lock (_lock)
+			{
+				return Shares().Values.Any(v => Level(v) != ShareLevel.Nothing);
+			}
+		}
+	}
+
+	/// <summary>Why <see cref="ShareAsync"/> said no.</summary>
+	public const string TooManyText = "Status can be shared with 16 friends at most. Choose Nothing for someone else first.";
+
+	/// <summary>
+	/// The person's choice for one friend, kept before it counts. Null, or why not (<see cref="TooManyText"/>, <see cref="FriendRequests.NotSavedText"/>).
+	/// Less than before is taken back from the relay at once when it can be reached, else at the next connection.
+	/// </summary>
+	public async Task<string?> ShareAsync(InboxAddress friend, ShareLevel level)
+	{
+		var problem = await Task.Run(() =>
+		{
+			lock (_lock)
+			{
+				var shares = Shares();
+				var had = shares.TryGetValue(friend.Id, out var before);
+				if (level != ShareLevel.Nothing && Level(before) == ShareLevel.Nothing && shares.Values.Count(v => Level(v) != ShareLevel.Nothing) >= MaxFriends)
+				{
+					return TooManyText;
+				}
+
+				if (level == ShareLevel.Nothing)
+				{
+					shares.Remove(friend.Id);
+				}
+				else
+				{
+					shares[friend.Id] = (int)level;
+				}
+
+				if (Keep(force: true))
+				{
+					return null;
+				}
+
+				if (had)
+				{
+					shares[friend.Id] = before;
+				}
+				else
+				{
+					shares.Remove(friend.Id);
+				}
+
+				return FriendRequests.NotSavedText;
+			}
+		}).ConfigureAwait(false);
+		if (problem is null)
+		{
+			ReadTitleIfShared();
+			await ApplyAsync().ConfigureAwait(false);
+			Wake();
+			Changed?.Invoke();
+		}
+
+		return problem;
+	}
+
+	/// <summary>A friend was removed for good: their choice goes with them, so adding them again starts at nothing.</summary>
+	public void Forget(string friendId)
+	{
+		lock (_lock)
+		{
+			if (Shares().Remove(friendId))
+			{
+				Keep(force: true);
+			}
+		}
+
+		Wake();
+	}
+
+	/// <summary>Where a friend is; offline and not known while status is off, or for someone who shares nothing.</summary>
+	public FriendPresenceNow Of(InboxAddress friend) =>
+		IsOn && _sync is { } sync ? new(sync.PresenceOf(friend), sync.HasPresenceOf(friend)) : new(new Presence(PresenceState.Offline), false);
+
+	// ---- what this PC does
+
+	/// <summary>Nixie's window came to the front, or left it.</summary>
+	public void Active(bool inFront)
+	{
+		lock (_lock)
+		{
+			if (_inFront == inFront)
+			{
+				return;
+			}
+
+			_inFront = inFront;
+			if (!inFront)
+			{
+				_behindSince = _inbox.Now();
+			}
+		}
+
+		Wake();
+	}
+
+	/// <summary>
+	/// The player has <paramref name="item"/> (any text that is another for another title), playing or paused. <paramref name="readTitle"/> gives its
+	/// shared ids; it is only called while some friend is at <see cref="ShareLevel.Watching"/>, once for each item.
+	/// </summary>
+	public void Playing(string? item, bool paused, Func<Task<WatchedTitle?>>? readTitle)
+	{
+		lock (_lock)
+		{
+			if (item == _item && paused == _paused)
+			{
+				return;
+			}
+
+			var watched = _item is not null && !_paused;
+			if (item != _item)
+			{
+				(_item, _title, _reading, _readTitle) = (item, null, false, readTitle);
+			}
+
+			_paused = paused;
+			if (watched && (_item is null || _paused) && !_inFront)
+			{
+				_behindSince = _inbox.Now(); // behind, and it no longer plays: away five minutes from now
+			}
+		}
+
+		ReadTitleIfShared();
+		Wake();
+	}
+
+	/// <summary>The player page was left.</summary>
+	public void Stopped() => Playing(null, false, null);
+
+	private void ReadTitleIfShared()
+	{
+		Func<Task<WatchedTitle?>> read;
+		string item;
+		lock (_lock)
+		{
+			if (_item is null || _title is not null || _reading || _readTitle is null || !IsOn || !Shares().Values.Any(v => Level(v) == ShareLevel.Watching))
+			{
+				return;
+			}
+
+			(_reading, read, item) = (true, _readTitle, _item);
+		}
+
+		_ = ReadAsync();
+
+		async Task ReadAsync()
+		{
+			WatchedTitle? title = null;
+			try
+			{
+				title = WatchedTitle.Clean(await read().ConfigureAwait(false));
+			}
+			catch (Exception ex)
+			{
+				_log?.LogDebug("[status] the title's ids couldn't be read ({Error})", ex.GetType().Name);
+			}
+
+			lock (_lock)
+			{
+				if (_item != item)
+				{
+					return; // another title by now: its own read is on the way
+				}
+
+				_reading = false;
+				_title = title;
+				if (title is null)
+				{
+					_readTitle = null; // no shared id: not asked again for this item
+				}
+			}
+
+			Wake();
+		}
+	}
+
+	/// <summary>What to say now, and whether Nixie counts as in front (it asks and renews more often then).</summary>
+	private (Presence Presence, bool Front, DateTimeOffset? AwayAt) Current(DateTimeOffset now)
+	{
+		lock (_lock)
+		{
+			var front = _inFront || (_item is not null && !_paused);
+			if (!front && now - _behindSince >= AwayAfter)
+			{
+				return (new Presence(PresenceState.Away), false, null);
+			}
+
+			var presence = _item is not null && _title is { } title ? new Presence(_paused ? PresenceState.Paused : PresenceState.Playing, title) : new Presence(PresenceState.Online);
+			return (presence, front, front ? null : _behindSince + AwayAfter);
+		}
+	}
+
+	// ---- the relay
+
+	private void OnInboxChanged() => _ = ApplyAsync();
+
+	private void OnNudged(string what)
+	{
+		if (what == "slot")
+		{
+			Wake();
+		}
+	}
+
+	private static ShareLevel Level(int saved) => saved switch
+	{
+		1 => ShareLevel.Online,
+		2 => ShareLevel.Watching,
+		_ => ShareLevel.Nothing, // a level of a newer Nixie counts as nothing here
+	};
+
+	/// <summary>Under <see cref="_lock"/>.</summary>
+	private Dictionary<string, int> Shares()
+	{
+		if (_shares is null)
+		{
+			_loaded = _store.Load();
+			_shares = new(_loaded?.Shares ?? new Dictionary<string, int>());
+		}
+
+		return _shares;
+	}
+
+	/// <summary>Who the engine talks to: null while that isn't known (it then changes nothing on the relay), nobody when status is off (everything is taken back).</summary>
+	private IReadOnlyList<SyncContact>? Contacts()
+	{
+		if (_book is not { } book)
+		{
+			return null;
+		}
+
+		if (_leaving || (!Enabled && !_goodbye))
+		{
+			return [];
+		}
+
+		Dictionary<string, int> shares;
+		lock (_lock)
+		{
+			shares = new(Shares());
+		}
+
+		return [.. book.CanSuggestTo()
+			.Select(f => (Friend: f, Level: Level(shares.GetValueOrDefault(f.Id))))
+			.OrderByDescending(f => f.Level != ShareLevel.Nothing).ThenBy(f => f.Friend.Name, StringComparer.OrdinalIgnoreCase).ThenBy(f => f.Friend.Id, StringComparer.Ordinal)
+			.Take(MaxFriends)
+			.Select(f => new SyncContact(f.Friend, false, f.Level switch
+			{
+				ShareLevel.Online => SyncShare.Presence,
+				ShareLevel.Watching => SyncShare.Presence | SyncShare.Watching,
+				_ => SyncShare.None,
+			}))];
+	}
+
+	/// <summary>Makes what runs what it should be, one at a time: an engine for the inbox's key, and its loop while the inbox is connected.</summary>
+	private async Task ApplyAsync()
+	{
+		await _turn.WaitAsync().ConfigureAwait(false);
+		var swapped = false;
+		try
+		{
+			var book = _closed ? null : _inbox.Book;
+			if (ReferenceEquals(book, _left))
+			{
+				book = null; // LeaveAsync let it go, and the inbox hasn't finished closing
+			}
+			else
+			{
+				_left = null;
+			}
+
+			if (!ReferenceEquals(book, _book))
+			{
+				await StopLoopAsync(goodbye: _closed).ConfigureAwait(false);
+				(_book, _sync) = (book, book is not null && _inbox.Relay is { } relay ? await Task.Run(() => Build(book, relay)).ConfigureAwait(false) : null);
+				swapped = true;
+			}
+
+			if (_sync is not { } sync)
+			{
+				return;
+			}
+
+			var wanted = _inbox.State != InboxLiveState.Stopped && (Enabled || sync.HoldsAnything);
+			var running = _stop is not null && !_loop.IsCompleted;
+			if (wanted && !running)
+			{
+				await StopLoopAsync(goodbye: false).ConfigureAwait(false); // one that ended by itself: its token goes
+				_stop = new CancellationTokenSource();
+				var ct = _stop.Token;
+				_mayContact = true;
+				_loop = Task.Run(() => LoopAsync(sync, ct));
+			}
+			else if (!wanted && running)
+			{
+				await StopLoopAsync(goodbye: Enabled).ConfigureAwait(false); // sleep or offline: said, when there is still a line to say it on
+			}
+			else if (running)
+			{
+				Wake(); // the push came up or went: the pace follows
+			}
+		}
+		catch (Exception ex)
+		{
+			_log?.LogWarning("[status] it could not follow the inbox ({Error})", ex.GetType().Name);
+		}
+		finally
+		{
+			_turn.Release();
+		}
+
+		if (swapped)
+		{
+			Changed?.Invoke();
+		}
+	}
+
+	private FriendSync Build(FriendRequests book, InboxClient relay)
+	{
+		StatusSaved? saved;
+		lock (_lock)
+		{
+			var shares = Shares();
+			saved = _loaded is { } loaded && loaded.Box == book.Me.Me.BoxHash ? loaded : null;
+			var friends = book.Friends().Select(f => f.Id).ToHashSet();
+			// another key's choices, or those of people removed since (an Undo that was never taken): nobody gets them
+			foreach (var id in shares.Keys.Where(id => saved is null || !friends.Contains(id)).ToList())
+			{
+				shares.Remove(id);
+			}
+		}
+
+		// a slot may have been renewed after the file was written: it is taken back as if it had been
+		var sent = (saved?.Sent ?? []).Select(s => s with { Until = s.Until + LongestKeep }).ToList();
+		var sync = new FriendSync(new FriendSyncClient(relay, book.Me), book.Me, Contacts, () => _mayContact, _inbox.Now,
+			saved is null ? null : new FriendSyncSave(saved.Stamp, WatchHistory.Empty, [], saved.Granted, sent, new Dictionary<string, long>()));
+		sync.Changed += () => Changed?.Invoke();
+		return sync;
+	}
+
+	private async Task LoopAsync(FriendSync sync, CancellationToken ct)
+	{
+		try
+		{
+			while (true)
+			{
+				ct.ThrowIfCancellationRequested();
+				var now = _inbox.Now();
+				var (presence, front, awayAt) = Current(now);
+				sync.InFront = front;
+				sync.HasPush = _inbox.State == InboxLiveState.Live;
+				sync.Now(presence);
+				var tick = await sync.TickAsync(ct).ConfigureAwait(false);
+				lock (_lock)
+				{
+					Keep(force: false);
+				}
+
+				if (!Enabled && !sync.HoldsAnything)
+				{
+					return; // status is off and the relay holds nothing of this PC's any more
+				}
+
+				var wait = tick.NextIn;
+				if (tick.Failure == InboxFailure.None && sync.HasPush && !SharesAnything && wait < QuietWait)
+				{
+					wait = QuietWait;
+				}
+
+				var lapse = sync.NextLapse;
+				foreach (var at in new[] { awayAt, lapse })
+				{
+					if (at is { } then && then - now < wait)
+					{
+						wait = then - now;
+					}
+				}
+
+				if (await WokenAsync(Every ?? (wait < TimeSpan.FromSeconds(1) ? TimeSpan.FromSeconds(1) : wait), ct).ConfigureAwait(false))
+				{
+					await Task.Delay(Gather, ct).ConfigureAwait(false);
+					Drain();
+				}
+
+				if (lapse is { } gone && _inbox.Now() >= gone)
+				{
+					Changed?.Invoke(); // a friend's status ran out with no word from them
+				}
+			}
+		}
+		catch (OperationCanceledException) when (ct.IsCancellationRequested)
+		{
+		}
+		catch (Exception ex)
+		{
+			_log?.LogWarning("[status] the loop stopped ({Error})", ex.GetType().Name);
+		}
+	}
+
+	/// <summary>True when woken before the time came.</summary>
+	private async Task<bool> WokenAsync(TimeSpan wait, CancellationToken ct)
+	{
+		using var timer = new CancellationTokenSource(wait);
+		using var either = CancellationTokenSource.CreateLinkedTokenSource(ct, timer.Token);
+		try
+		{
+			await _wake.WaitAsync(either.Token).ConfigureAwait(false);
+			return true;
+		}
+		catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+		{
+			return false;
+		}
+	}
+
+	private void Wake()
+	{
+		try
+		{
+			_wake.Release();
+		}
+		catch (SemaphoreFullException)
+		{
+			// already woken
+		}
+	}
+
+	private void Drain() => _wake.Wait(0);
+
+	/// <summary>Stops the loop; with <paramref name="goodbye"/>, friends are told this PC is gone instead of finding out when its time runs out. Under <see cref="_turn"/>.</summary>
+	private async Task StopLoopAsync(bool goodbye)
+	{
+		if (_stop is not { } stop)
+		{
+			return;
+		}
+
+		var ran = !_loop.IsCompleted;
+		await stop.CancelAsync().ConfigureAwait(false);
+		await _loop.ConfigureAwait(false);
+		stop.Dispose();
+		_stop = null;
+		if (goodbye && ran && _sync is { } sync)
+		{
+			await BoundedAsync(GoodbyeWithin, sync.GoOfflineAsync).ConfigureAwait(false);
+		}
+
+		_mayContact = false;
+		lock (_lock)
+		{
+			Keep(force: true);
+		}
+	}
+
+	/// <summary>One last word to the relay, for at most <paramref name="within"/>.</summary>
+	private async Task BoundedAsync(TimeSpan within, Func<CancellationToken, Task> last)
+	{
+		using var bound = new CancellationTokenSource(within);
+		_mayContact = true;
+		try
+		{
+			await last(bound.Token).ConfigureAwait(false);
+		}
+		catch (Exception ex) when (ex is OperationCanceledException or HttpRequestException or IOException or ObjectDisposedException)
+		{
+			// it runs out on the relay by itself, in 15 minutes at most
+		}
+	}
+
+	/// <summary>The inbox closes (<see cref="FriendInbox.Leaving"/>): switched off, everything is taken back; Nixie closing, a goodbye.</summary>
+	private async Task LeaveAsync(bool switchedOff)
+	{
+		await _turn.WaitAsync().ConfigureAwait(false);
+		try
+		{
+			var ran = _stop is not null && !_loop.IsCompleted;
+			await StopLoopAsync(goodbye: false).ConfigureAwait(false);
+			if (_sync is { } sync)
+			{
+				if (switchedOff && sync.HoldsAnything)
+				{
+					if (ran && Enabled)
+					{
+						await BoundedAsync(GoodbyeWithin, sync.GoOfflineAsync).ConfigureAwait(false); // friends stop seeing Online now, not when it runs out
+					}
+
+					_leaving = true;
+					await BoundedAsync(CleanUpWithin, ct => sync.TickAsync(ct)).ConfigureAwait(false);
+				}
+				else if (!switchedOff && ran && Enabled)
+				{
+					await BoundedAsync(GoodbyeWithin, sync.GoOfflineAsync).ConfigureAwait(false);
+				}
+
+				_mayContact = false;
+				lock (_lock)
+				{
+					Keep(force: true);
+				}
+			}
+
+			(_left, _book, _sync) = (_book, null, null);
+		}
+		catch (Exception ex)
+		{
+			_log?.LogWarning("[status] it could not leave ({Error})", ex.GetType().Name);
+		}
+		finally
+		{
+			_leaving = false;
+			_mayContact = false;
+			_turn.Release();
+		}
+
+		Changed?.Invoke();
+	}
+
+	/// <summary>
+	/// Writes the file when who gets what, who is let in or which slots are out changed; with <paramref name="force"/>, when anything did. A renewed
+	/// slot alone is not worth a write every two minutes. Under <see cref="_lock"/>. False when it couldn't be written.
+	/// </summary>
+	private bool Keep(bool force)
+	{
+		var shares = Shares();
+		var save = _sync?.Save();
+		var box = _book?.Me.Me.BoxHash ?? _loaded?.Box ?? "";
+		var now = save is null
+			? new StatusSaved(box, new Dictionary<string, int>(shares), _loaded?.Stamp ?? 0, _loaded?.Granted ?? [], _loaded?.Sent ?? [])
+			: new StatusSaved(box, new Dictionary<string, int>(shares), save.Stamp, save.Granted, save.Sent);
+		var shape = JsonSerializer.Serialize(new
+		{
+			now.Box,
+			Shares = now.Shares.OrderBy(s => s.Key, StringComparer.Ordinal),
+			Granted = now.Granted.Order(StringComparer.Ordinal),
+			Sent = now.Sent.Select(s => s.Box + s.Tag).Order(StringComparer.Ordinal),
+		});
+		if ((shape == _kept && (!force || now.Stamp == _keptStamp)) || (_loaded is null && now.Shares.Count == 0 && now.Granted.Count == 0 && now.Sent.Count == 0))
+		{
+			return true; // nothing new, or nothing at all: no file is made for someone who never used it
+		}
+
+		if (!_store.Save(now))
+		{
+			return false;
+		}
+
+		(_kept, _keptStamp, _loaded) = (shape, now.Stamp, now);
+		return true;
+	}
+
+	/// <summary>Closing Nixie: a goodbye when there is time, and what the relay holds is written down.</summary>
+	public async ValueTask DisposeAsync()
+	{
+		_closed = true;
+		await ApplyAsync().ConfigureAwait(false);
+	}
+}

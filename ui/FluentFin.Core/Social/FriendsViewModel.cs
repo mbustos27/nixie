@@ -5,24 +5,94 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using FluentFin.Core.Social.Inbox;
+using FluentFin.Core.Social.Sync;
 
 namespace FluentFin.Core.Social;
 
-/// <summary>A friend in the list.</summary>
+/// <summary>1.23: what a friend's card shows of where they are. <see cref="None"/>: they share nothing, or status is off.</summary>
+public enum FriendStatusKind { None, Offline, Away, Online, Watching }
+
+/// <summary>1.23: one choice of a friend's "Share with Sam" menu.</summary>
+public sealed record FriendShare(string FriendId, ShareLevel Level)
+{
+	/// <summary>The menu's words for each level, least first.</summary>
+	public static IReadOnlyList<(ShareLevel Level, string Text, string Detail)> Choices { get; } =
+	[
+		(ShareLevel.Nothing, "Nothing", "They see nothing of your status."),
+		(ShareLevel.Online, "Online status", "They see Online or Away, never a title."),
+		(ShareLevel.Watching, "What I'm watching", "They see Online or Away, and the title that plays here when it has a public id (TMDb, IMDb or TheTVDB)."),
+	];
+}
+
+/// <summary>A friend in the list: a card with their initial, their name, one status line and the row's actions.</summary>
 public sealed partial class FriendRow(string id, string name, string note = "") : ObservableObject
 {
 	public string Id => id;
 
 	public string Name => name;
 
+	/// <summary>The letter in the card's circle.</summary>
+	public string Initial { get; } = System.Globalization.StringInfo.GetNextTextElement(name.TrimStart()) is { Length: > 0 } first ? first.ToUpper(System.Globalization.CultureInfo.CurrentCulture) : "?";
+
+	/// <summary>1.23: the friend's inbox address; null for a friend added by a 1.19 code, who has no inbox.</summary>
+	public InboxAddress? Address { get; init; }
+
 	/// <summary>Changes in the row that is shown ("Hasn't added you yet" until they do).</summary>
 	[ObservableProperty]
-	[NotifyPropertyChangedFor(nameof(HasNote))]
+	[NotifyPropertyChangedFor(nameof(HasNote), nameof(Line), nameof(FullName))]
 	public partial string Note { get; set; } = note;
 
 	public bool HasNote => Note.Length > 0;
 
+	/// <summary>1.23: "Online", "Away", "Watching Heat"; empty when they share nothing.</summary>
+	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(Line), nameof(FullName))]
+	public partial string Status { get; set; } = "";
+
+	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(IsOnline), nameof(IsAway))]
+	public partial FriendStatusKind Kind { get; set; }
+
+	/// <summary>The dot on the circle; the line says the same in words.</summary>
+	public bool IsOnline => Kind is FriendStatusKind.Online or FriendStatusKind.Watching;
+
+	public bool IsAway => Kind == FriendStatusKind.Away;
+
+	/// <summary>The title they watch, when this profile may read its name: the menu offers to find it.</summary>
+	[ObservableProperty]
+	public partial PackTitle? Watching { get; set; }
+
+	/// <summary>The card's one status line: where they are when they share it, else how the friendship stands.</summary>
+	public string Line => Status.Length > 0 ? Status : Note;
+
+	/// <summary>What this PC shares with them; the menu's checked choice.</summary>
+	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(Sharing), nameof(HasSharing), nameof(FullName))]
+	public partial ShareLevel Share { get; set; }
+
+	/// <summary>Status can be shared with them: added on both sides, with status on.</summary>
+	[ObservableProperty]
+	public partial bool CanShare { get; set; }
+
+	/// <summary>Said on the card whenever they get something, so it is never shared unseen.</summary>
+	public string Sharing => Share switch
+	{
+		ShareLevel.Online => "Sees when you're online",
+		ShareLevel.Watching => "Sees when you're online and what you're watching",
+		_ => "",
+	};
+
+	public bool HasSharing => Sharing.Length > 0;
+
 	public string RemoveName => $"Remove {Name}";
+
+	public string ShareName => $"Share with {Name}";
+
+	/// <summary>The "..." button's name.</summary>
+	public string MenuName => $"More for {Name}";
+
+	/// <summary>The card's own name for Narrator: the whole reading.</summary>
+	public string FullName => $"{Name}{(Line.Length > 0 ? ", " + Line : "")}{(HasSharing ? ". " + Sharing : "")}";
 
 	public override string ToString() => Name;
 }
@@ -34,7 +104,16 @@ public sealed record AskingRow(AddQuestion Question)
 
 	public string Detail => $"{Question.Detail} Their key: {Question.Person?.Fingerprint}";
 
-	public string AddName => $"Answer {Question.Person?.Name}";
+	public string Name => Question.Person?.Name ?? "";
+
+	/// <summary>1.23: the letter in the card's circle.</summary>
+	public string Initial => new FriendRow("", Name).Initial;
+
+	/// <summary>The key, to compare with what the friend's own Friends page shows: anyone can type a name.</summary>
+	public string Fingerprint => Question.Person?.Fingerprint ?? "";
+
+	/// <summary>1.23: the button says Add; it still asks "Add Sam?" first, with the key.</summary>
+	public string AddName => $"Add {Question.Person?.Name}";
 
 	public string DeclineName => $"Don't add {Question.Person?.Name}";
 
@@ -81,11 +160,12 @@ public sealed class SuggestionRow(InboxItem item, string fromName, IReadOnlyList
 /// Nixie 1.19 (social): the Friends page. Everything is kept on this PC; a code or a suggestion goes to a friend the way the user
 /// sends it (a chat, an email). Text for the user is short and plain: what happened, and what to do.
 /// </summary>
-public sealed partial class FriendsViewModel(SocialStore store, INavigationServiceCore? navigation = null, TimeProvider? time = null, FriendInbox? inbox = null, SuggestionNames? names = null) : ObservableObject
+public sealed partial class FriendsViewModel(SocialStore store, INavigationServiceCore? navigation = null, TimeProvider? time = null, FriendInbox? inbox = null, SuggestionNames? names = null, FriendPresence? presence = null) : ObservableObject
 {
 	private readonly ScreenThread _screen = new();
 	private readonly TimeProvider _time = time ?? TimeProvider.System;
-	private string? _undoPackId;
+	private Func<Task<string>>? _undo;
+	private Action? _undoGone;
 
 	public const string DefaultName = "Me";
 
@@ -136,7 +216,7 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 
 	/// <summary>What to say once the link is on the clipboard.</summary>
 	public string LinkCopied => string.Equals(inbox?.Book?.Me.Me.Name, DefaultName, StringComparison.Ordinal)
-		? $"Your link is copied, but it calls you \"{DefaultName}\". Save your name and copy it again, so your friend knows who it is."
+		? $"Your link is copied, but it calls you \"{DefaultName}\". Set your name under More options and copy it again, so your friend knows who it is."
 		: "Your link is copied. Send it only to a friend: whoever has it can ask to be added.";
 
 	private void OnInboxChanged() => _screen.Run(Reload);
@@ -166,6 +246,177 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 	private void OpenSettings() => navigation?.NavigateTo<SettingsViewModel>();
 
 	// ---- end 1.21
+
+	// ---- 1.23: one "Add a friend" panel, the inbox's switch on the page, and friends' status
+
+	/// <summary>The "Add a friend" panel is open: this PC's link, and the box for a friend's.</summary>
+	[ObservableProperty]
+	public partial bool IsAdding { get; set; }
+
+	[RelayCommand]
+	private void ToggleAdd() => IsAdding = !IsAdding;
+
+	/// <summary>The page has an inbox to switch (the app; a test host may have none).</summary>
+	public bool HasInbox => inbox is not null;
+
+	/// <summary>The friend inbox's switch, the same one as in Settings, beside the same line on what its server sees.</summary>
+	public bool InboxOn
+	{
+		get => inbox is { Enabled: true };
+		set
+		{
+			if (inbox is not null && inbox.Enabled != value)
+			{
+				_ = inbox.SetEnabledAsync(value); // Changed follows, and the page with it
+				Reload();
+			}
+		}
+	}
+
+	public string InboxOffLine => "The friend inbox is off. Friends can't be added by link, and what they send doesn't arrive on its own.";
+
+	public string InboxPrivacyLine => FriendInbox.PrivacyLine;
+
+	/// <summary>The inbox's key can't be read: the way on is in Settings (Make a new key).</summary>
+	public bool NeedsSettings => inbox?.NeedsNewKey == true;
+
+	/// <summary>The link would call this person "Me".</summary>
+	public bool NameIsDefault => string.Equals(MyName, DefaultName, StringComparison.Ordinal);
+
+	public string NameHint => $"Your link calls you \"{DefaultName}\". Set your name under More options, so a friend knows who it is.";
+
+	/// <summary>What sharing a status does and what the relay sees of it; said by the list wherever a choice can be made.</summary>
+	public const string SharingText = "A friend sees your status only if you choose it in their menu; nobody does until then. It goes sealed through the friend inbox's server, which sees which keys share and when, so it can tell when your Nixie is open. It can't read the status, a name or a title. Choosing Nothing deletes what it holds.";
+
+	public string SharingLine => SharingText;
+
+	/// <summary>Some friend can be shared with: the line on what that does shows.</summary>
+	public bool ShowsSharingLine => presence is { IsOn: true } && Friends.Any(f => f.CanShare);
+
+	/// <summary>There is friend status to switch (More options); it only does something while the inbox is on.</summary>
+	public bool HasStatus => presence is not null;
+
+	public bool StatusOn
+	{
+		get => presence is { Enabled: true };
+		set
+		{
+			if (presence is not null && presence.Enabled != value)
+			{
+				_ = presence.SetEnabledAsync(value);
+				Reload();
+			}
+		}
+	}
+
+	public string StatusSwitchLine => "Shows where friends are when they share it, and lets you share yours with the friends you pick. Off, Nixie asks the friend inbox's server for no status, and what it held of yours is deleted.";
+
+	/// <summary>A choice in a friend's "Share with Sam" menu: kept first, then it counts.</summary>
+	[RelayCommand]
+	private async Task SetShare(FriendShare? choice)
+	{
+		if (choice is null || presence is null || Friends.FirstOrDefault(f => f.Id == choice.FriendId) is not { Address: { } to, CanShare: true } row)
+		{
+			return;
+		}
+
+		ClearUndo();
+		Notice = await presence.ShareAsync(to, choice.Level) ?? choice.Level switch
+		{
+			ShareLevel.Online => $"{row.Name} can see when you're online.",
+			ShareLevel.Watching => $"{row.Name} can see when you're online and what you're watching.",
+			_ => $"{row.Name} sees nothing of your status now.",
+		};
+		Reload();
+	}
+
+	/// <summary>Opens search on the title a friend is watching, as a suggestion's title does.</summary>
+	[RelayCommand]
+	private void FindWatching(FriendRow? row) => Find(row?.Watching);
+
+	// a friend's title is named under the same rule as a suggestion's (SuggestionNames): asked once a visit for each title
+	private readonly Dictionary<PackTitle, string?> _statusNames = [];
+	private readonly HashSet<PackTitle> _statusAsked = [];
+
+	/// <summary>The name to show for a title a friend watches; null while it isn't known that this profile may read it, and when it may not.</summary>
+	private string? NameOf(PackTitle title)
+	{
+		if (names is null || names.IsOpen)
+		{
+			return title.Name;
+		}
+
+		if (_statusNames.TryGetValue(title, out var name))
+		{
+			return name;
+		}
+
+		if (_statusAsked.Add(title))
+		{
+			_ = AskAsync();
+		}
+
+		return null;
+
+		async Task AskAsync()
+		{
+			var check = await Task.Run(() => names.CheckAsync([title])).ConfigureAwait(false);
+			_screen.Run(() =>
+			{
+				if (_statusAsked.Contains(title))
+				{
+					_statusNames[title] = check.Open ? title.Name : check.Names?.GetValueOrDefault(title);
+					Reload();
+				}
+			});
+		}
+	}
+
+	private void ForgetStatusNames()
+	{
+		_statusNames.Clear();
+		_statusAsked.Clear();
+	}
+
+	private (string Text, FriendStatusKind Kind, PackTitle? Title) StatusOf(InboxAddress friend)
+	{
+		if (presence?.Of(friend) is not { } now)
+		{
+			return ("", FriendStatusKind.None, null);
+		}
+
+		switch (now.Presence.State)
+		{
+			case PresenceState.Online:
+				return ("Online", FriendStatusKind.Online, null);
+			case PresenceState.Away:
+				return ("Away", FriendStatusKind.Away, null);
+			case PresenceState.Playing or PresenceState.Paused when now.Presence.What is { } what:
+				// playing or paused reads the same: which of the two is theirs to say, and changes too often to be news
+				var name = NameOf(what.Title);
+				var episode = what is { Season: { } season, Episode: { } number } ? $" (S{season} E{number})" : "";
+				return (name is null ? "Watching" : $"Watching {name}{episode}", FriendStatusKind.Watching, name is null ? null : what.Title with { Name = name });
+			default:
+				return now.Known ? ("Offline", FriendStatusKind.Offline, null) : ("", FriendStatusKind.None, null);
+		}
+	}
+
+	private void SetUndo(string name, Func<Task<string>> undo, Action? gone = null)
+	{
+		ClearUndo();
+		(_undo, _undoGone, UndoName, HasUndo) = (undo, gone, name, true);
+	}
+
+	/// <summary>The Undo is gone, by another action or by leaving: what it kept for a way back is let go.</summary>
+	private void ClearUndo()
+	{
+		var gone = _undoGone;
+		(_undo, _undoGone) = (null, null);
+		HasUndo = false;
+		gone?.Invoke();
+	}
+
+	// ---- end 1.23
 
 	// ---- a profile's age limit (SuggestionNames)
 
@@ -246,6 +497,7 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 	private void OnLimitsChanged() => _screen.Run(() =>
 	{
 		_checking?.Cancel();
+		ForgetStatusNames();
 		(_check, _checked, _answered) = (null, [], []);
 		Reload(); // no name stays while it is checked again
 	});
@@ -255,6 +507,7 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 	{
 		_checking?.Cancel();
 		_checking = null;
+		ForgetStatusNames();
 		(_check, _answered) = (null, []);
 		_checked = [.. store.Inbox().SelectMany(i => i.Pack.Titles)];
 		Suggestions.Clear();
@@ -276,11 +529,15 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 	[ObservableProperty]
 	public partial bool HasUndo { get; set; }
 
+	/// <summary>1.23: what the Undo button undoes, for its name: a dismissed suggestion, or a removed friend.</summary>
+	[ObservableProperty]
+	public partial string UndoName { get; set; } = "Undo dismiss";
+
 	public bool HasFriends => Friends.Count > 0;
 
 	public bool HasSuggestions => Suggestions.Count > 0;
 
-	public string FriendsEmpty => "No friends yet. Paste a friend's code above to add them.";
+	public string FriendsEmpty => HasLink ? "No friends yet. Send a friend your link, or paste theirs." : "No friends yet. Add one with their link or code.";
 
 	public string SuggestionsEmpty => IsCheckingNames ? "Loading suggestions." : HasLink ? "Nothing from friends yet. What they send shows here." : HasFriends ? "Nothing from friends yet. Paste what they send you." : "Add a friend first, then paste what they send you.";
 
@@ -295,6 +552,13 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 			inbox.Changed += OnInboxChanged;
 		}
 
+		if (presence is not null)
+		{
+			presence.Changed -= OnInboxChanged;
+			presence.Changed += OnInboxChanged;
+		}
+
+		ForgetStatusNames();
 		if (names is not null)
 		{
 			StopNames();
@@ -315,12 +579,26 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 	{
 		var friends = store.Friends();
 		var mutual = (inbox?.Book?.CanSuggestTo() ?? []).Select(f => f.Id).ToHashSet();
-		var rows = friends.Select(f => new FriendRow(f.Id, f.Name))
-			.Concat((inbox?.Book?.Friends() ?? []).Select(f => new FriendRow(f.Id, f.Name, mutual.Contains(f.Id) ? "In your friend inbox" : "Hasn't added you yet")))
+		var statusOn = presence is { IsOn: true };
+		var rows = friends.Select(f => new FriendRow(f.Id, f.Name, "Added by code"))
+			.Concat((inbox?.Book?.Friends() ?? []).Select(f =>
+			{
+				var isMutual = mutual.Contains(f.Id);
+				var (status, kind, title) = isMutual && statusOn ? StatusOf(f) : ("", FriendStatusKind.None, null);
+				return new FriendRow(f.Id, f.Name, isMutual ? "In your friend inbox" : "Hasn't added you yet")
+				{
+					Address = f,
+					Status = status,
+					Kind = kind,
+					Watching = title,
+					CanShare = isMutual && statusOn,
+					Share = isMutual && statusOn ? presence!.ShareWith(f.Id) : ShareLevel.Nothing,
+				};
+			}))
 			.OrderBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
 		RowsInPlace.Update(Friends, rows, r => (r.Id, r.Name), (old, now) =>
 		{
-			old.Note = now.Note;
+			(old.Note, old.Status, old.Kind, old.Watching, old.CanShare, old.Share) = (now.Note, now.Status, now.Kind, now.Watching, now.CanShare, now.Share);
 			return true;
 		});
 		RowsInPlace.Update(Asking, [.. (inbox?.Book?.Asking() ?? []).Select(q => new AskingRow(q))], r => r.Question.Person?.Fingerprint, (old, now) => old.ToString() == now.ToString());
@@ -341,6 +619,12 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 		OnPropertyChanged(nameof(MyLink));
 		OnPropertyChanged(nameof(MyKey));
 		OnPropertyChanged(nameof(Intro));
+		OnPropertyChanged(nameof(FriendsEmpty));
+		OnPropertyChanged(nameof(InboxOn));
+		OnPropertyChanged(nameof(NeedsSettings));
+		OnPropertyChanged(nameof(NameIsDefault));
+		OnPropertyChanged(nameof(ShowsSharingLine));
+		OnPropertyChanged(nameof(StatusOn));
 	}
 
 	/// <summary>Saves the name in the friend code. The code changes with it, so say so.</summary>
@@ -355,14 +639,14 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 
 		inbox?.Book?.Rename(name);
 		Load();
-		Notice = "Name saved. Send your friends your new code.";
+		Notice = HasLink ? "Name saved. Your link has it from now on; friends you already have keep the name they added you by." : "Name saved. Send your friends your new code.";
 	}
 
 	/// <summary>One box takes all: a friend code adds the friend, a suggestion is read into the inbox, a friend link asks first (1.21).</summary>
 	[RelayCommand]
 	private async Task Paste(string? text)
 	{
-		HasUndo = false;
+		ClearUndo();
 		var trimmed = PastedCode.Join(text);
 		if (trimmed.Length == 0)
 		{
@@ -428,15 +712,31 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 			return;
 		}
 
-		if (inbox?.Book is { } book && book.Friends().FirstOrDefault(f => f.Id == friendId) is { } theirs && !await Task.Run(() => book.Remove(theirs))) // the disk and DPAPI
+		var book = inbox?.Book;
+		var theirs = book?.Friends().FirstOrDefault(f => f.Id == friendId);
+		var was = theirs is null ? null : book!.LinkOf(theirs);
+		var name = Friends.FirstOrDefault(f => f.Id == friendId)?.Name ?? theirs?.Name; // before the list follows the removal
+		if (theirs is not null && !await Task.Run(() => book!.Remove(theirs))) // the disk and DPAPI
 		{
 			Notice = FriendRequests.NotSavedText;
 			return;
 		}
 
-		store.RemoveFriend(friendId);
-		HasUndo = false;
-		Notice = "Friend removed, with what they sent.";
+		var removed = store.RemoveFriend(friendId);
+
+		// 1.23: Remove sits in a menu now and has an Undo, until the next action or leaving the page. What this PC shared with them is
+		// taken back from the relay at once; the choice itself is kept for the Undo, and forgotten with it.
+		SetUndo("Undo remove", async () =>
+		{
+			if (theirs is not null && was is { } link && !await Task.Run(() => book!.PutBack(theirs, link)))
+			{
+				return FriendRequests.NotSavedText;
+			}
+
+			store.PutBack(removed);
+			return name is null ? "Friend back." : $"{name} is back.";
+		}, () => presence?.Forget(friendId));
+		Notice = name is null ? "Friend removed, with what they sent." : $"Removed {name}, with what they sent.";
 		Reload();
 	}
 
@@ -449,24 +749,27 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 		}
 
 		store.Dismiss(packId);
-		_undoPackId = packId;
-		HasUndo = true;
+		SetUndo("Undo dismiss", () =>
+		{
+			store.Undismiss(packId);
+			return Task.FromResult("Suggestion back.");
+		});
 		Notice = "Suggestion dismissed.";
 		Reload();
 	}
 
+	/// <summary>The one Undo button: the last dismissed suggestion, or (1.23) the last removed friend.</summary>
 	[RelayCommand]
-	private void UndoDismiss()
+	private async Task UndoDismiss()
 	{
-		if (_undoPackId is { } id)
-		{
-			store.Undismiss(id);
-		}
-
-		_undoPackId = null;
+		var undo = _undo;
+		(_undo, _undoGone) = (null, null); // taken: nothing is let go
 		HasUndo = false;
-		Notice = "Suggestion back.";
-		Reload();
+		if (undo is not null)
+		{
+			Notice = await undo();
+			Reload();
+		}
 	}
 
 	/// <summary>Leaving the page: the new ones count as seen, and Undo goes.</summary>
@@ -477,9 +780,14 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 			inbox.Changed -= OnInboxChanged;
 		}
 
+		if (presence is not null)
+		{
+			presence.Changed -= OnInboxChanged;
+		}
+
 		StopNames();
 		store.MarkAllSeen();
-		HasUndo = false;
-		_undoPackId = null;
+		ClearUndo();
+		IsAdding = false;
 	}
 }
