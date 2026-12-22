@@ -1,0 +1,53 @@
+# The installer's upgrade test (docs\RELEASE.md, section 4b) on a clean GitHub Windows machine: the last release, then a release run's MSI over it.
+name: Upgrade test
+
+on:
+  push:
+    branches: ["ci/upgrade-**"]
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  OLD: "1.21.0"
+  NEW: "1.21.1"
+  RUN: "51119705043"
+
+jobs:
+  upgrade:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The two MSIs, once the release run has built its own
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $d = "$env:RUNNER_TEMP\msi"; New-Item -ItemType Directory $d | Out-Null
+          gh release download "v$env:OLD" -R $env:GITHUB_REPOSITORY -p "Nixie-$env:OLD-win-x64.msi*" -D $d
+          $want = ((Get-Content "$d\Nixie-$env:OLD-win-x64.msi.sha256" -Raw).Trim() -split '\s+')[0]
+          if ((Get-FileHash "$d\Nixie-$env:OLD-win-x64.msi").Hash -ne $want) { throw 'the old MSI does not match its .sha256' }
+          $end = (Get-Date).AddMinutes(60)
+          while ((gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:RUN/artifacts" --jq '[.artifacts[]|select(.name=="release")]|length') -ne '1') {
+            if ((Get-Date) -gt $end) { throw 'the release run has no package' }
+            Start-Sleep 15
+          }
+          gh run download $env:RUN -R $env:GITHUB_REPOSITORY -n release -D "$d\new"
+          $new = Get-ChildItem "$d\new" -Recurse -Filter "Nixie-$env:NEW-win-x64.msi" | Select-Object -First 1
+          if (-not $new) { throw 'no new MSI in the package' }
+          "NEW_MSI=$($new.FullName)" >> $env:GITHUB_ENV
+          "OLD_MSI=$d\Nixie-$env:OLD-win-x64.msi" >> $env:GITHUB_ENV
+      - name: Install the old one, the new one over it, start it, refuse a downgrade, uninstall
+        shell: powershell
+        run: |
+          .\tools\release\upgrade-test.ps1 -Out "$env:RUNNER_TEMP\upgrade" -OldMsi $env:OLD_MSI -NewMsi $env:NEW_MSI -Launch
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: upgrade
+          path: ${{ runner.temp }}/upgrade/*.log
