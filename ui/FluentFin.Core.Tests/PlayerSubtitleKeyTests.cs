@@ -209,6 +209,54 @@ public sealed class PlayerSubtitleKeyTests
 		Assert.Equal([-1, EnglishForced.Index], Picks);
 	}
 
+	// the review of 1.22 (Major): English forced lines and a whole Spanish track. C turned Spanish on, from on and from off
+	[Theory]
+	[InlineData("eng")]
+	[InlineData("")]
+	[InlineData(null)]
+	public void C_WhileAForcedTrackShows_NeverTurnsOnAnotherLanguage_ItTurnsThemOff(string? language)
+	{
+		_language = language;
+		Tracks([EnglishAudio], [EnglishForced, Spanish]);
+		Playing(audio: 2, subtitle: EnglishForced.Index);
+
+		C();
+		Assert.Equal([-1], Picks);
+		Assert.Equal(MpvControlsViewModel.SubtitlesOffForcedNotice, _vm.ToastText);
+
+		C();
+		Assert.Equal([-1, EnglishForced.Index], Picks); // back to what showed, not Spanish
+	}
+
+	[Theory]
+	[InlineData("eng")]
+	[InlineData("")]
+	public void C_FromOff_WithOnlyForcedLinesInTheLanguage_ShowsThem_NotAnotherLanguage(string language)
+	{
+		_language = language;
+		Tracks([EnglishAudio], [EnglishForced, Spanish]);
+		Playing(audio: 2, subtitle: -1);
+
+		C();
+
+		Assert.Equal([EnglishForced.Index], Picks);
+		Assert.Equal(MpvControlsViewModel.SubtitlesNotice("English (Forced)"), _vm.ToastText);
+	}
+
+	[Fact]
+	public void C_WhileAForcedTrackShows_DoesNotGoBackToAnotherLanguagesTrack_ThatShowedBefore()
+	{
+		Tracks([EnglishAudio], [EnglishForced, Spanish, English]);
+		Playing(audio: 2, subtitle: -1);
+		_ = _vm.SetSubtitle(Spanish.Index); // the menu, earlier in this title
+		_ = _vm.SetSubtitle(EnglishForced.Index);
+		_sent.Clear();
+
+		C();
+
+		Assert.Equal([English.Index], Picks);
+	}
+
 	[Fact]
 	public void C_AfterTheMenuTurnedAForcedTrackOff_TurnsOnTheWholeDialogue()
 	{

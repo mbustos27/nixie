@@ -2112,8 +2112,13 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		return SetSubtitle(SubtitleStartRule.WholeInsteadOf(back, wanted, heard, facts) is { } better ? LastOr(better, facts) : back, announce: true);
 	}
 
-	// the whole track that showed last in this title, when there is one, over the rule's
-	private int LastOr(int whole, IReadOnlyList<SubtitleFacts> facts) => facts.Any(x => x.Index == _lastSubtitle && !x.Forced) ? _lastSubtitle : whole;
+	// the whole track that showed last in this title, when it is in the rule's language, over the rule's (never another language's
+	// in place of the forced lines: SubtitleStartRule.WholeInsteadOf)
+	private int LastOr(int whole, IReadOnlyList<SubtitleFacts> facts)
+	{
+		var language = facts.First(x => x.Index == whole).Language;
+		return facts.Any(x => x.Index == _lastSubtitle && !x.Forced && x.Language == language) ? _lastSubtitle : whole;
+	}
 
 	private IReadOnlyList<SubtitleFacts> SubtitleFactsNow() =>
 		[.. _subtitleTracks.Select(t => new SubtitleFacts(t.Index, SubtitleStartRule.Code(t.Language), TrackLabels.IsPartial(t.IsForced == true, t.StreamTitle), t.IsDefault))];

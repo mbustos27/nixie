@@ -58,15 +58,36 @@ public sealed class SubtitleStartRuleTests
 
 	[Theory]
 	[InlineData("eng", "eng:f, fre, eng", 0, 2)] // the forced track shows: the whole dialogue in the profile's language
-	[InlineData("eng", "eng:f, fre", 0, 1)] // none in that language: the rule's next (here the first whole track)
 	[InlineData("eng", "eng:f", 0, null)] // nothing whole: there is nothing to go to
 	[InlineData("eng", "eng:f, eng", 1, null)] // a whole track shows: nothing instead of it
 	[InlineData("eng", "eng:f, eng", 99, null)] // a track that is not there
-	public void WholeInsteadOf_IsOnlyForAForcedTrackWithAWholeOne(string wanted, string tracks, int showing, int? expected)
+	// the review's Major: never another language's whole dialogue in place of the forced lines
+	[InlineData("eng", "eng:f, spa", 0, null)]
+	[InlineData("eng", "eng:f, fre", 0, null)]
+	[InlineData("", "eng:f, spa", 0, null)] // no language chosen
+	[InlineData("", "eng:f, spa, eng", 0, 2)] // the forced track's own language
+	[InlineData("", "eng:f, spa:d, eng", 0, 2)] // not the other language's, marked default or not
+	// the forced lines are in another language than the profile's: either language's whole dialogue, the profile's first
+	[InlineData("eng", "spa:f, spa, eng", 0, 2)]
+	[InlineData("eng", "spa:f, spa", 0, 1)]
+	[InlineData("eng", "spa:f, fre", 0, null)]
+	// the profile's language in its other form
+	[InlineData("fr", "fre:f, spa, fra", 0, 2)]
+	// a forced track with no language tag: a whole one with none, or the profile's; never a guess
+	[InlineData("", ":f, eng", 0, null)]
+	[InlineData("", ":f, spa, :", 0, 2)]
+	[InlineData("eng", ":f, spa, eng", 0, 2)]
+	[InlineData("eng", ":f, spa", 0, null)]
+	// two whole tracks to go to: the one marked default
+	[InlineData("eng", "eng:f, eng, eng:d", 0, 2)]
+	public void WholeInsteadOf_IsOnlyForAForcedTrackWithItsOwnWholeDialogue(string wanted, string tracks, int showing, int? expected)
 	{
 		var all = List(tracks);
 		var index = showing < all.Count ? all[showing].Index : showing;
-		Assert.Equal(expected is { } at ? all[at].Index : (int?)null, SubtitleStartRule.WholeInsteadOf(index, SubtitleStartRule.Code(wanted), "", all));
+		foreach (var heard in new[] { "", "eng", "spa", "jpn" }) // the audio's language never widens it
+		{
+			Assert.Equal(expected is { } at ? all[at].Index : (int?)null, SubtitleStartRule.WholeInsteadOf(index, SubtitleStartRule.Code(wanted), SubtitleStartRule.Code(heard), all));
+		}
 	}
 
 	[Fact]

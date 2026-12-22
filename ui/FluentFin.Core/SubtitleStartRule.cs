@@ -90,16 +90,21 @@ public static class SubtitleStartRule
 		return (all.Any(x => !x.Forced) ? all.First(x => !x.Forced) : all[0]).Index;
 	}
 
-	/// <summary>Whether <paramref name="index"/> is a forced track with a whole one to go to instead: that track, else null.</summary>
+	/// <summary>
+	/// Whether <paramref name="index"/> is a forced track with the whole dialogue to go to instead: that track, else null. The
+	/// whole dialogue of the profile's language or of the forced track's own language only, never another language's (with
+	/// English forced lines and a whole Spanish track, the subtitles key turned Spanish on: the review of 1.22). A forced
+	/// track with no language tag goes only to a whole track with none, or to the profile's language.
+	/// </summary>
 	public static int? WholeInsteadOf(int index, string wanted, string heard, IReadOnlyList<SubtitleFacts> all)
 	{
 		ArgumentNullException.ThrowIfNull(all);
-		if (!all.Any(x => x.Index == index && x.Forced))
+		if (all.FirstOrDefault(x => x.Index == index && x.Forced) is not { Forced: true } showing)
 		{
 			return null;
 		}
 
-		List<SubtitleFacts> whole = [.. all.Where(x => !x.Forced)];
+		List<SubtitleFacts> whole = [.. all.Where(x => !x.Forced && (x.Language == showing.Language || (wanted.Length > 0 && x.Language == wanted)))];
 		return TurnOn(wanted, heard, whole);
 	}
 }
