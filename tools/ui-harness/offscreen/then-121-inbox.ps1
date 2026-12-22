@@ -9,7 +9,8 @@
 #   5. a film's menu sends a suggestion to Casey; Casey's watch invite is filled in and not joined;
 #   6. the switch off again;
 #   7. (Classic only: nothing of it looks different in a theme) a second window of the same data folder: it says the other one has the inbox, and has
-#      the inbox and the links, by itself, once that one is closed.
+#      the inbox and the links, by itself, once that one is closed;
+#   8. a key file that can't be read: Settings offers a new key, and says what it costs.
 # Dot-sourced by drive.ps1: every name here starts with ib / Ib. ASCII only.
 $ibPeer = $env:NIXIE_INBOX_PEER
 if (-not $ibPeer) { throw 'NIXIE_INBOX_PEER is not set: run tools\ui-harness\inbox\run.ps1' }
@@ -165,3 +166,16 @@ if ($env:NIXIE_LAYOUT -in @($null, '', 'Classic')) {
     $ibCode = Ib-OpenLink $ibRobin[0]
     Check "inbox121 [$ibTag]: and the links" ($ibCode -eq 0 -and (Ib-Has 'You and Robin are already friends.' 10)) "exit code $ibCode"
 }
+
+# ---- 8. a damaged key file, with no good copy
+Ib-Settings
+if (Ib-On) { (Ib-Switch).GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle(); [void](Ib-Has 'Off.' 8); Start-Sleep -Milliseconds 500 }
+Remove-Item -LiteralPath (Join-Path $DataDir 'inbox.json.bak') -ErrorAction SilentlyContinue
+[IO.File]::WriteAllText((Join-Path $DataDir 'inbox.json'), '{')
+$ibToggle = Ib-Switch
+if ($ibToggle) { $ibToggle.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle() }
+$ibKey = Wait-Ui -Name 'Make a new key' -Type 'Button' -OffscreenToo -Seconds 10
+Check "inbox121 [$ibTag]: a damaged key file: Settings says so, offers a new key and says friends must add you again" ($ibKey -and (Ib-Has "couldn't read this PC's friend inbox key") -and (Ib-Has 'Friends must add you again')) ''
+Ib-Into $ibKey
+Shot 'inbox-new-key'
+Check "inbox121 [$ibTag]: the new key connects, the button goes, and the old file is kept" ((Ib-Press 'Make a new key') -and (Ib-Has 'Connected.' 15) -and -not (Find-Ui -Name 'Make a new key' -Type 'Button' -OffscreenToo) -and @(Get-ChildItem -LiteralPath $DataDir -Filter 'inbox.json.unreadable-*').Count -eq 1) ''
