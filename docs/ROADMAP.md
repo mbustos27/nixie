@@ -4,7 +4,7 @@ Updated 2026-12-21, 6:09 PM PT: **Check speed and your Silo profile's settings a
 
 - **Check speed:** up to 12 seconds, then a suggested quality. Nothing changes until you press Use at home or Use away. Nixie knows of no speed route on Silo, so it reads small pictures again; a fast connection can read low, and the card says so.
 - **Silo profile settings:** five of about 77, as four controls. Each says whether its value comes from this PC, the Silo profile or the default. Only "Save to Silo profile" writes to Silo, and the players now follow the result.
-- **New: off-screen checks on GitHub.** The check `playback121` passed 19 of 19 in each of the four themes, dark, against the test server, with screenshots. Four older tests that failed on a busy runner no longer depend on its load.
+- **New: off-screen checks on GitHub.** The check `playback121` passed 19 of 19 in each of the four themes, dark, against the test server, with screenshots. Older tests that time work now run alone, so a busy runner no longer fails them.
 - **Not checked:** a real server, a gamepad, Narrator by ear, 150% scaling.
 - **Next:** the TV pair (the same source labels and speed check), not started; the subtitle tools' screen.
 

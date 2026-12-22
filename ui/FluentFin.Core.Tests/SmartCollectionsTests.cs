@@ -9,6 +9,7 @@ using Moq;
 namespace FluentFin.Core.Tests;
 
 /// <summary>Nixie 1.6 (smart collections phase 1): the builders on fixture libraries, the franchise names, the index read and its budget.</summary>
+[Collection(TimedAloneCollection.Name)] // timed at real shape, alone
 public sealed class SmartCollectionsTests
 {
 	private static readonly DateTimeOffset November = new(2026, 11, 21, 12, 0, 0, TimeSpan.Zero);

@@ -19,7 +19,7 @@ namespace FluentFin.Core.Tests;
 /// stayed empty; here a request without a limit, or over <see cref="LibraryPageReader.MaxPageSize"/>, is refused after a
 /// moment the way that timeout ended, so the old one-request load fails these tests.
 /// </summary>
-[Collection(SessionInfoCollection.Name)]
+[Collection(TimedAloneCollection.Name)] // timed at real shape; alone also keeps SessionInfo (static) to itself
 public sealed class BigLibraryTests : IAsyncLifetime
 {
 	private const string FakeToken = "fake-token-big-library-0123456789";

@@ -5,6 +5,7 @@ using FluentFin.Core.SmartCollections;
 namespace FluentFin.Core.Tests;
 
 /// <summary>Nixie 1.16 (optimization, stage 0): the index shares what titles hold alike, and MemoryTrim gives committed memory back.</summary>
+[Collection(TimedAloneCollection.Name)] // process-wide pool and memory, alone
 public class MemoryStage0Tests
 {
 	private static string Title(string name, string genre) =>
