@@ -473,6 +473,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		}
 
 		DropOfferNotOf(state);
+		NoteSubtitleStream(state); // 1.21: before the tracks, whose text is this stream's
 		OnTrackIndices(state.AudioStreamIndex, state.SubtitleStreamIndex);
 		if (state.Queue is { ItemIds.Count: > 0 } queue)
 		{
@@ -556,6 +557,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		{
 			ResetSkipRulesForItem(previousItemId);
 			ResetLookupOffer(); // 1.13 (clear)
+			ResetSubtitleTools(); // 1.21
 			OnPropertyChanged(nameof(ItemId)); // 1.20.1: another episode of the same show changes no title: its chapters and ids are read on this
 		}
 
@@ -602,9 +604,10 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 
 		// 1.2.0: a subtitle delay is the item's (mpv keeps it for the next one: docs/BRIDGE.md §4); the speed
 		// stays for the queue. The same item again (a restart for a track change) keeps its delay.
-		if (another && SubtitleDelay != 0)
+		if (another && HasSubtitleTiming)
 		{
 			SubtitleDelay = 0;
+			SubtitleScale = 1; // 1.21: a frame rate is the file's own too
 			_ = _send(Bridge.Commands.SetSubtitleDelay, BridgeCommands.SubtitleDelay(0));
 		}
 
@@ -1795,7 +1798,12 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	/// <summary>"+0.3 s".</summary>
 	public string SubtitleDelayText => SubtitleDelays.Text(SubtitleDelay);
 
-	partial void OnSubtitleDelayChanged(double value) => OnPropertyChanged(nameof(SubtitleDelayText));
+	partial void OnSubtitleDelayChanged(double value)
+	{
+		OnPropertyChanged(nameof(SubtitleDelayText));
+		OnPropertyChanged(nameof(HasSubtitleTiming)); // 1.21
+		OnPropertyChanged(nameof(SubtitleTimingText));
+	}
 
 	/// <summary>
 	/// The speed menu's pick, or a key's step (<paramref name="announce"/>: the change is shown and said, the bars may be
@@ -1837,8 +1845,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 			return Task.CompletedTask;
 		}
 
-		SubtitleDelay = value;
-		return _send(Bridge.Commands.SetSubtitleDelay, BridgeCommands.SubtitleDelay(value));
+		return SetTiming(SubtitleScale, value); // 1.21: a frame-rate correction stays under the viewer's own steps
 	}
 
 	/// <summary><paramref name="steps"/> tenths of a second later (negative: earlier).</summary>
@@ -1891,7 +1898,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	public bool HasSubtitleChoice => SubtitleChoices.Count > 1;
 
 	/// <summary>1.2.0: the one "Audio and subtitles" button has something to offer (it stays, disabled, when not).</summary>
-	public bool HasTrackChoice => HasAudioChoice || HasSubtitleChoice;
+	public bool HasTrackChoice => HasAudioChoice || HasSubtitleChoice || CanFindSubtitles; // 1.21: or subtitles to look for
 
 	partial void OnAudioChoicesChanged(IReadOnlyList<MpvTrackChoice> value)
 	{
@@ -1902,6 +1909,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	partial void OnSubtitleChoicesChanged(IReadOnlyList<MpvTrackChoice> value)
 	{
 		OnPropertyChanged(nameof(HasSubtitleChoice));
+		OnPropertyChanged(nameof(HasSubtitleTools)); // 1.21
 		OnPropertyChanged(nameof(HasTrackChoice));
 	}
 
@@ -1932,6 +1940,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		SubtitleChoices = _subtitleTracks.Count == 0
 			? []
 			: [new MpvTrackChoice(-1, "Off", _subtitleIndex is null or -1), .. _subtitleTracks.Select(t => new MpvTrackChoice(t.Index, SubtitleLabel(t), t.Index == _subtitleIndex))];
+		NoteSubtitleTrack(); // 1.21
 	}
 
 	/// <summary>The digit keys: a tenth of the length per digit (0 is the start). Nothing is sent until the length is known.</summary>
@@ -2198,7 +2207,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		var size = _send(Bridge.Commands.SetSubtitleSize, BridgeCommands.SubtitleSize(SubtitleSize));
 		// 1.2.0: and this page's speed and delay (normal and none at its start), whatever mpv kept from the page before
 		var speed = _send(Bridge.Commands.SetSpeed, BridgeCommands.Speed(Speed));
-		var delay = _send(Bridge.Commands.SetSubtitleDelay, BridgeCommands.SubtitleDelay(SubtitleDelay));
+		var delay = _send(Bridge.Commands.SetSubtitleDelay, BridgeCommands.SubtitleDelay(SubtitleDelay, SubtitleScale));
 		return Task.WhenAll(size, speed, delay, SendInsetIfChanged(force: true));
 	}
 
@@ -2279,6 +2288,13 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 			return true;
 		}
 		// end 1.6 player
+
+		// 1.21: the Subtitle tools, which share its place
+		if (IsSubtitleToolsOpen)
+		{
+			SetSubtitleToolsOpen(false);
+			return true;
+		}
 
 		var request = new System.ComponentModel.HandledEventArgs();
 		ClosePanelsRequested?.Invoke(this, request);

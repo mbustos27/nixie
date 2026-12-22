@@ -1,4 +1,4 @@
-# Builds the WinUI app and runs both UI test suites on a GitHub Windows runner. It opens no window a person sees and uses
+# Builds the WinUI app and runs both UI test suites, and the backend's bridge tests, on a GitHub Windows runner. It opens no window a person sees and uses
 # no server: libmpv comes from the last published release's zip, checked against its .sha256 and BUILD-MANIFEST.txt.
 name: Windows build
 
@@ -8,6 +8,7 @@ on:
     branches: ["claude/**"]
     paths:
       - ui/**
+      - backend/**
       - .github/workflows/windows.yml
 
 permissions:
@@ -23,6 +24,29 @@ env:
   DOTNET_NOLOGO: "1"
 
 jobs:
+  backend:
+    # the bridge's backend half, off-screen as on a PC (tools/backend-bench); the other backend suites stay the release's
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: mpv
+        shell: pwsh
+        run: winget install --id mpv-player.mpv-CI.MSVC -e --accept-source-agreements --accept-package-agreements --disable-interactivity
+      - name: Bridge tests
+        shell: pwsh
+        run: |
+          py -3 -m venv "$env:RUNNER_TEMP\venv"
+          $py = "$env:RUNNER_TEMP\venv\Scripts\python.exe"
+          & $py -m pip install --quiet -e "backend[all]"
+          $log = "$env:RUNNER_TEMP\bridge.log"
+          & $py tools\backend-bench\run_suite.py --root backend --python $py --sandbox "$env:RUNNER_TEMP\env" --log $log --serial -- -k test_bridge
+          $code = $LASTEXITCODE
+          Get-Content $log -Tail 40
+          exit $code
+
   build:
     runs-on: windows-latest
     timeout-minutes: 90

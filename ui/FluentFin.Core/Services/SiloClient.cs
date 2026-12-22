@@ -170,6 +170,44 @@ public sealed partial class SiloClient(ILogger<SiloClient>? logger = null) : IJe
 
 	public Task DownloadSubtitle(BaseItemDto dto, RemoteSubtitleInfo info) => Task.CompletedTask;
 
+	/// <summary>
+	/// Nixie 1.21 (subtitle tools): read from the plan's own link, as the player reads it: no token is sent, and it goes nowhere else
+	/// (a redirect isn't followed).
+	/// </summary>
+	public async Task<string?> GetSubtitleText(SubtitleTextAsk ask, CancellationToken cancellationToken = default)
+	{
+		if (Plays?.SubtitleTextUrl(ask.PlaySessionId, ask.Index) is not { } url)
+		{
+			_logger.LogInformation("[silo] subtitle {Index} has no text link", ask.Index);
+			return null;
+		}
+
+		using var patience = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+		patience.CancelAfter(SubtitleText.Patience);
+		try
+		{
+			using var response = await SubtitleHttp.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, patience.Token);
+			if (!response.IsSuccessStatusCode)
+			{
+				_logger.LogInformation("[silo] subtitle {Index}'s text wasn't given ({Status})", ask.Index, (int)response.StatusCode);
+				return null;
+			}
+
+			await using var stream = await response.Content.ReadAsStreamAsync(patience.Token);
+			return await SubtitleText.ReadAsync(stream, patience.Token);
+		}
+		catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException)
+		{
+			_logger.LogInformation("[silo] subtitle {Index}'s text couldn't be read ({Error})", ask.Index, ex.GetType().Name); // never the message: it can hold the link
+			return null;
+		}
+	}
+
+	private static readonly HttpClient s_subtitleHttp = new(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false }) { Timeout = Timeout.InfiniteTimeSpan };
+
+	/// <summary>The links' own HTTP client (the tests give theirs).</summary>
+	internal HttpClient SubtitleHttp { get; init; } = s_subtitleHttp;
+
 	public Task<bool> DeleteSubtitle(BaseItemDto dto, MediaStream stream) => Task.FromResult(false);
 
 	public Task RefreshMetadata(Guid id, RefreshMetadataInfo info) => Task.CompletedTask;

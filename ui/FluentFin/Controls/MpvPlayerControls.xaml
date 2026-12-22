@@ -1338,10 +1338,20 @@
                                                     AutomationProperties.HelpText="Subtitles back in time with the picture"
                                                     Click="OnSubtitleDelayReset"
                                                     Content="Reset delay"
-                                                    IsEnabled="{x:Bind NotZero(Controls.SubtitleDelay), Mode=OneWay}"
+                                                    IsEnabled="{x:Bind Controls.HasSubtitleTiming, Mode=OneWay}"
                                                     ToolTipService.ToolTip="No delay" />
                                             </Grid>
                                         </StackPanel>
+                                        <!--  Nixie 1.21: the panel that works the delay out, and finds other subtitles  -->
+                                        <Button
+                                            x:Name="SubtitleToolsButton"
+                                            MinHeight="32"
+                                            HorizontalAlignment="Stretch"
+                                            AutomationProperties.HelpText="Sync subtitles by ear, or find others"
+                                            AutomationProperties.Name="Subtitle tools"
+                                            Click="OnSubtitleToolsClick"
+                                            Content="Subtitle tools"
+                                            Visibility="{x:Bind VisibleIf(Controls.HasSubtitleTools), Mode=OneWay}" />
                                     </StackPanel>
                                 </Grid>
                             </Flyout>
@@ -1469,6 +1479,8 @@
         </Grid>
 
         <controls:PlaybackStatsPanel x:Name="StatsPanel" Controls="{x:Bind Controls, Mode=OneWay}" />
+        <!--  Nixie 1.21: Subtitle tools, in the same place (one of the two is open at a time)  -->
+        <controls:SubtitleToolsPanel x:Name="SubtitleTools" Controls="{x:Bind Controls, Mode=OneWay}" />
         <!--  end 1.6 player  -->
 
         <!--

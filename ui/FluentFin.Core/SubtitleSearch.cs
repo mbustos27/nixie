@@ -34,6 +34,38 @@ public static partial class SubtitleSearch
 	}
 
 	/// <summary>
+	/// 1.21: the language to look for: the profile's preferred subtitle language, else the showing track's, else this PC's. The first that
+	/// names a language (two or three letters, or a culture's name).
+	/// </summary>
+	public static CultureInfo LanguageFor(string? preferred, string? showing, CultureInfo own) =>
+		LanguageOf(preferred) ?? LanguageOf(showing) ?? LanguageOf(own.TwoLetterISOLanguageName) ?? CultureInfo.GetCultureInfo("en");
+
+	private static CultureInfo? LanguageOf(string? code)
+	{
+		if (string.IsNullOrWhiteSpace(code))
+		{
+			return null;
+		}
+
+		code = code.Trim();
+		return s_languages.Value.FirstOrDefault(c => code.Equals(c.TwoLetterISOLanguageName, StringComparison.OrdinalIgnoreCase)
+			|| code.Equals(c.ThreeLetterISOLanguageName, StringComparison.OrdinalIgnoreCase) || code.Equals(c.Name, StringComparison.OrdinalIgnoreCase)
+			|| Bibliographic.TryGetValue(code, out var other) && other == c.ThreeLetterISOLanguageName);
+	}
+
+	// the plain languages first ("English" before "English (United States)")
+	private static readonly Lazy<CultureInfo[]> s_languages = new(() =>
+		[.. CultureInfo.GetCultures(CultureTypes.NeutralCultures).Where(c => c.Name.Length > 0).OrderBy(c => c.Name.Length)]);
+
+	// ISO 639-2's older codes, as files and servers write them ("fre"), to the ones .NET knows ("fra")
+	private static readonly Dictionary<string, string> Bibliographic = new(StringComparer.OrdinalIgnoreCase)
+	{
+		["alb"] = "sqi", ["arm"] = "hye", ["baq"] = "eus", ["bur"] = "mya", ["chi"] = "zho", ["cze"] = "ces", ["dut"] = "nld", ["fre"] = "fra",
+		["geo"] = "kat", ["ger"] = "deu", ["gre"] = "ell", ["ice"] = "isl", ["mac"] = "mkd", ["may"] = "msa", ["per"] = "fas", ["rum"] = "ron",
+		["slo"] = "slk", ["tib"] = "bod", ["wel"] = "cym",
+	};
+
+	/// <summary>
 	/// Best first: made for this very file (its hash), the asked-for kind (forced, hearing impaired), written by people rather than
 	/// machines, the most words of the release's name in common, the same frame rate, then the most downloaded. One that has no id (it
 	/// can't be downloaded) or was already listed is left out.

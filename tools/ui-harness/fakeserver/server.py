@@ -627,6 +627,8 @@ class Server:
                            "AccessSchedules": [], "BlockUnratedItems": [], "EnabledDevices": [],
                            "EnabledChannels": [], "EnabledFolders": [], "BlockedTags": [], "AllowedTags": [],
                            "InvalidLoginAttemptCount": 0, "LoginAttemptsBeforeLockout": -1, "MaxActiveSessions": 0,
+                           # 1.21: FAKESERVER_SUBTITLE_SEARCH=1: the account may search for subtitles (its results: RemoteSearch below)
+                           "EnableSubtitleManagement": os.environ.get("FAKESERVER_SUBTITLE_SEARCH") == "1",
                            "RemoteClientBitrateLimit": 0, "SyncPlayAccess": "CreateAndJoinGroups",
                            "AuthenticationProviderId": "Jellyfin.Server.Implementations.Users.DefaultAuthenticationProvider",
                            "PasswordResetProviderId": "Jellyfin.Server.Implementations.Users.DefaultPasswordResetProvider"}}
@@ -1122,6 +1124,20 @@ class Server:
                     if text is None:
                         return self._json(404, None)
                     return self._send(200, text.encode("utf-8"), "text/vtt" if mm.group(4) == "vtt" else "application/x-subrip")
+                # 1.21 (the player's Subtitle tools): the server's subtitle search, worst match first, so the order shown is Nixie's
+                mm = match(r"/items/" + ID + r"/remotesearch/subtitles/([a-z]{3})")
+                if mm and method == "GET":
+                    self.route = "subtitle-search"
+                    if not self._need_auth():
+                        return
+                    lang = mm.group(2)
+                    return self._json(200, [
+                        {"Id": "fake_machine", "Name": "Machine translated", "ProviderName": "Open Subtitles", "Format": "srt",
+                         "ThreeLetterISOLanguageName": lang, "DownloadCount": 90210, "AiTranslated": True},
+                        {"Id": "fake_plain", "Name": "Another release 25 fps", "ProviderName": "Open Subtitles", "Format": "srt",
+                         "ThreeLetterISOLanguageName": lang, "DownloadCount": 1200, "FrameRate": 25.0},
+                        {"Id": "fake_hash", "Name": "Made for this file", "ProviderName": "Open Subtitles", "Format": "srt",
+                         "ThreeLetterISOLanguageName": lang, "DownloadCount": 12, "IsHashMatch": True}])
                 mm = match(r"/videos/" + ID + r"/trickplay/(\d+)/(\d+)\.jpg")
                 if mm:
                     self.route = "trickplay"

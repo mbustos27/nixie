@@ -342,6 +342,12 @@ namespace FluentFin.Core.Contracts.Services
 
 		Task DownloadSubtitle(BaseItemDto dto, RemoteSubtitleInfo info);
 
+		/// <summary>
+		/// Nixie 1.21 (subtitle tools): a text subtitle track of the item playing, as SubRip or WebVTT, in the times the player shows it by;
+		/// null when it can't be had (a picture subtitle, no link, a failure: logged).
+		/// </summary>
+		Task<string?> GetSubtitleText(SubtitleTextAsk ask, CancellationToken cancellationToken = default);
+
 		/// <summary>Nixie 1.2.0 (admin): false when it failed (logged).</summary>
 		Task<bool> DeleteSubtitle(BaseItemDto dto, MediaStream stream);
 

@@ -1143,7 +1143,7 @@ public partial class VideoPlayerViewModel
 	/// fluentfin-mpv player controls: the controls for this page's playback. They send through the page's generation (a
 	/// newer page's backend is never driven by an old page's controls); full screen, Escape and back are the page's.
 	/// </summary>
-	private MpvControlsViewModel CreateMpvControls(long generation) => ApplyHabits(new((command, args) => SendMpv(generation, command, args))
+	private MpvControlsViewModel CreateMpvControls(long generation) => WithSubtitleTools(ApplyHabits(new((command, args) => SendMpv(generation, command, args))
 	{
 		// Settings > Playback: the same wheel, step and Skip button as FluentFin's own players
 		WheelChangesVolume = settings.MouseWheelVolume,
@@ -1201,7 +1201,7 @@ public partial class VideoPlayerViewModel
 				logger.LogInformation("Back from the player controls: nothing to go back to");
 			}
 		},
-	});
+	}));
 
 	/// <summary>
 	/// Nixie 1.13 habits: Settings &gt; Playback's "In the player" switches on the new controls (each on when nothing is kept), and
