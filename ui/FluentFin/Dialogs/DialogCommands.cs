@@ -184,6 +184,12 @@ public partial class DialogCommands(IContentDialogService dialogService)
 	[RelayCommand]
 	private async Task SuggestToFriend(BaseItemDto? dto)
 	{
+		if (!await Core.Services.SharedIds.ReadAsync(dto, id => App.GetService<IJellyfinClient>().GetItem(id)))
+		{
+			Core.ItemUserData.Say(Core.Services.SharedIds.CouldNotRead);
+			return;
+		}
+
 		string? note = null;
 		var vm = App.GetService<Core.Social.Inbox.SuggestViewModel>();
 		if (vm.Friends.Count > 0 && vm.Take(dto) && !IsDialogOpen())

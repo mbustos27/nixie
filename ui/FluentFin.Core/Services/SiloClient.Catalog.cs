@@ -554,6 +554,7 @@ public sealed partial class SiloClient
 		var item = SiloCatalogMap.Item(doc.RootElement, session.Map);
 		if (item is not null)
 		{
+			item.ProviderIds ??= new BaseItemDto_ProviderIds(); // 1.21: read whole, and it has none (SharedIds)
 			Keep(id, item, SiloCatalogMap.LocalTrailers(doc.RootElement, session.Map));
 		}
 
