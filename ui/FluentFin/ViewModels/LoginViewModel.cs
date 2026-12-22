@@ -452,6 +452,7 @@ public partial class LoginViewModel(IJellyfinAuthenticationService jellyfinAuthe
 		waiting.Children.Add(new ProgressRing { Width = 16, Height = 16, IsActive = true, IsIndeterminate = true });
 		var status = new TextBlock { Text = "Waiting for approval…", Opacity = 0.85 };
 		AutomationProperties.SetLiveSetting(status, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
+		FluentFin.UI.Core.Live.Watch(status); // 1.22: the setting alone says nothing; its changes are said
 		waiting.Children.Add(status);
 		panel.Children.Add(waiting);
 		return panel;

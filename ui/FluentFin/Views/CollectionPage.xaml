@@ -19,6 +19,7 @@
     xmlns:lc="using:FluentFin.Controls"
     xmlns:local="using:FluentFin.Views"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:uic="using:FluentFin.UI.Core"
     xmlns:vm="using:FluentFin.Core.ViewModels"
     x:Name="Page"
     Background="{ThemeResource PageGroundBrush}"
@@ -112,6 +113,7 @@
                             <TextBlock
                                 x:Name="SummaryText"
                                 AutomationProperties.LiveSetting="Polite"
+                                uic:Live.Says="True"
                                 Foreground="{ThemeResource GlassTextSecondaryBrush}"
                                 Style="{StaticResource BodyStrongTextBlockStyle}"
                                 Text="{x:Bind local:CollectionPage.KindAndSummary(ViewModel.Kind, ViewModel.Summary), Mode=OneWay}"
@@ -254,6 +256,7 @@
                                 x:Name="PlaylistMessageText"
                                 VerticalAlignment="Center"
                                 AutomationProperties.LiveSetting="Polite"
+                                uic:Live.Says="True"
                                 Foreground="{ThemeResource GlassTextSecondaryBrush}"
                                 Text="{x:Bind ViewModel.PlaylistMessage, Mode=OneWay}"
                                 TextWrapping="Wrap" />

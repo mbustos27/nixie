@@ -730,11 +730,8 @@ public class AccessibilityXamlTests
 	private static readonly Dictionary<string, string> UnraisedAllowed = new(StringComparer.Ordinal)
 	{
 		["FluentFin/Controls/MpvPlayerControls.xaml#SubtitleDelayValue"] = "said by the buttons that change it (Announce(DelayName(..), \"SubtitleDelay\")); a second raise would say it twice",
-		["FluentFin/Views/CollectionPage.xaml#*"] = "owed: uic:Live.Says on SummaryText and PlaylistMessageText (the file was another stream's when 1.22's helper was written)",
-		["FluentFin/Views/CollectionsPage.xaml#*"] = "owed: uic:Live.Says on its two lines (the same)",
 		["FluentFin/Dialogs/SiloPinDialog.cs"] = "its one live region is an InfoBar, which says itself when it opens (and Continue closes it first: ThePinPrompt_SaysAWrongPinEachTime)",
 		["FluentFin/Dialogs/SiloProfileDialog.cs"] = "its one live region is an InfoBar, which says itself when it opens",
-		["FluentFin/ViewModels/LoginViewModel.cs"] = "owed: Live.Watch(status) on the Quick Connect panel's line (the file was another stream's)",
 	};
 
 	/// <summary>
