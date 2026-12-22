@@ -37,6 +37,7 @@ public sealed class AccountMenuXamlTests
 		Assert.Equal(
 		[
 			("Switch profile", "{x:Bind ViewModel.SwitchProfileCommand}"), // 1.11 (silo, S1): shown on a native Silo sign-in only
+			("Enter PIN", "{x:Bind ViewModel.EnterPinCommand}"), // 1.22 (pin-proof): shown only while Silo asks for the profile's PIN
 			("Watch history", "{x:Bind ViewModel.OpenWatchHistoryCommand}"), // 1.13 (silo2, #14): the same
 			("Switch user", "{x:Bind ViewModel.SwitchUserCommand}"),
 			("Settings", "{x:Bind ViewModel.GoToSettingsCommand}"),
@@ -52,6 +53,11 @@ public sealed class AccountMenuXamlTests
 		var profile = flyout.Descendants(Local + "MenuFlyoutButton").First();
 		Assert.Equal("{x:Bind c:Converters.BooleanToVisibility(ViewModel.IsProfileSwitchShown), Mode=OneWay}", (string?)profile.Attribute("Visibility"));
 		Assert.Equal("Switch profile", (string?)profile.Attribute(XName.Get("AutomationProperties.Name")));
+
+		// 1.22 (pin-proof): Enter PIN sits with the profile it belongs to, is named, and is there only while the PIN is asked for
+		var pin = flyout.Descendants(Local + "MenuFlyoutButton").ElementAt(1);
+		Assert.Equal("{x:Bind c:Converters.BooleanToVisibility(ViewModel.IsEnterPinShown), Mode=OneWay}", (string?)pin.Attribute("Visibility"));
+		Assert.Equal("Enter PIN", (string?)pin.Attribute(XName.Get("AutomationProperties.Name")));
 	}
 
 	[Fact]

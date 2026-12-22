@@ -16,6 +16,7 @@
     xmlns:local="using:FluentFin.Views"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:sc="using:FluentFin.Core.SmartCollections"
+    xmlns:uic="using:FluentFin.UI.Core"
     xmlns:vm="using:FluentFin.Core.ViewModels"
     x:Name="Page"
     Background="{ThemeResource PageGroundBrush}"
@@ -258,6 +259,7 @@
                             Text="TONIGHT'S PICK" />
                         <TextBlock
                             AutomationProperties.LiveSetting="Polite"
+                            uic:Live.Says="True"
                             FontSize="30"
                             FontWeight="SemiBold"
                             MaxLines="1"
@@ -358,6 +360,7 @@
                         Visibility="{x:Bind ViewModel.IsReadingIndex, Mode=OneWay}" />
                     <TextBlock
                         AutomationProperties.LiveSetting="Polite"
+                        uic:Live.Says="True"
                         Foreground="{ThemeResource GlassTextSecondaryBrush}"
                         Text="{x:Bind ViewModel.ReadingText, Mode=OneWay}" />
                 </StackPanel>
