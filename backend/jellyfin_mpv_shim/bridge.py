@@ -1276,6 +1276,9 @@ class Bridge:
         #: 1.11 silo (S6): the play sessions Silo ended that a restart was
         #: queued for, once each (`_silo_session_ended`); the newest 32
         self._silo_restarted = collections.deque(maxlen=32)
+        #: 1.21.1: (session, not before): the ended session whose restart
+        #: got no new one, and when it may be tried again.
+        self._silo_retry = None
         runtime.on_session_ended = self._silo_session_ended
         #: 1.12.2 hotfix: the Silo play session Silo ended while mpv was
         #: paused, left paused with no new session until Play or a seek
@@ -2377,6 +2380,10 @@ class Bridge:
                                   item_id=item_id, sticky=False)
         self.poke()
 
+    #: 1.21.1: how soon a restart for an ended Silo session that got no
+    #: new session is tried again (progress goes out every 5 s).
+    SILO_RETRY_S = 30.0
+
     def _silo_session_ended(self, item_id, session):
         """1.11 silo (S6): Silo has ended the play session of the item
         playing (a progress report answered not_found: no report in time, a
@@ -2394,10 +2401,41 @@ class Bridge:
         with self._state_lock:
             if session in self._silo_restarted:
                 return
+            again = self._silo_retry
+            if (again is not None and again[0] == session
+                    and time.monotonic() < again[1]):
+                return      # 1.21.1: its last restart failed just now
             self._silo_restarted.append(session)
         log.info("The Silo play session of %s ended on the server.", item_id)
 
         def restart():
+            try:
+                restart_now()
+            finally:
+                # 1.21.1: a restart that left the ended session in place
+                # (Silo still busy: no new plan) is not "done". It was,
+                # for good: every later not_found was dropped as handled,
+                # so no more progress was saved and the Stopped went to a
+                # session Silo no longer knew: the place stayed where the
+                # break was. Now a later not_found tries again, at most
+                # every `SILO_RETRY_S`. Not for one parked (`_park` has
+                # reported it), nor once the session or the item changed.
+                with self._state_lock:
+                    parked = self._silo_parked
+                    if (pm._video is video
+                            and _play_session(video) == session
+                            and not (parked is not None
+                                     and parked["session"] == session)):
+                        try:
+                            self._silo_restarted.remove(session)
+                        except ValueError:
+                            pass
+                        self._silo_retry = (
+                            session, time.monotonic() + self.SILO_RETRY_S)
+                        log.info("No new Silo play session of %s yet: "
+                                 "trying again on a later report.", item_id)
+
+        def restart_now():
             if _play_session(video) != session:
                 return
             # 1.12.2 hotfix (BRIDGE.md section 7): a viewer who paused stays

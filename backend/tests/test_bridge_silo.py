@@ -1246,6 +1246,79 @@ class PausedEndTest(SiloBridgeCase):
         self.assertTrue(pm.should_send_timeline)
 
 
+class EndedSessionTriesAgainTest(SiloBridgeCase):
+    """1.21.1 (the playback hunt's M5): Silo dropped the session (it
+    restarted, or the network was away too long) and the restart's ask for a
+    new plan failed too, Silo still busy. The session was marked handled
+    before the restart was tried and never unmarked, so every later
+    not_found was dropped: nothing more was saved for the rest of the
+    viewing. A restart that leaves the ended session in place is tried
+    again on a later not_found, at most every `Bridge.SILO_RETRY_S`."""
+
+    playing = PositionsTest.playing
+    silo_plan = PositionsTest.silo_plan
+    restarts = PositionsTest.restarts
+
+    def setUp(self):
+        super().setUp()
+        self.pm, self.video = self.playing(0.0, 754.0)
+        self.silo_plan(self.video, 0.0, canSeekAnywhere=True)
+
+    def end(self, session="s1"):
+        return self.restarts(self.pm, lambda: self.bridge._silo_session_ended(
+            tb.A, session))
+
+    def later(self):
+        """`SILO_RETRY_S` on (nothing to move when no retry is owed)."""
+        retry = getattr(self.bridge, "_silo_retry", None)
+        if retry is not None:
+            self.bridge._silo_retry = (retry[0], time.monotonic() - 1.0)
+
+    def test_a_restart_that_got_no_session_is_tried_again_later(self):
+        self.pm.next_play = "fail"              # Silo busy: no new plan
+        self.assertEqual(len(self.end()), 1)
+        self.assertEqual(self.video.playback_info["PlaySessionId"], "s1")
+        # the reports go on being answered not_found: not at once ...
+        for _ in range(3):
+            self.assertEqual(self.end(), [], "asked again within the wait")
+        # ... but once the wait is over, and Silo answers now
+        self.later()
+        self.pm.on_negotiate = lambda: self.video.playback_info.update(
+            PlaySessionId="s2")
+        self.assertEqual(len(self.end()), 1, "never tried again")
+        self.assertEqual(self.video.playback_info["PlaySessionId"], "s2")
+        self.assertTrue(self.pm.should_send_timeline,
+                        "progress goes on, on the new session")
+        self.assertFalse(self.pm._player.pause)
+        # a late not_found for the session it left restarts nothing
+        self.later()
+        self.assertEqual(self.end(), [])
+
+    def test_it_keeps_trying_while_silo_is_away_one_ask_per_wait(self):
+        asks = 0
+        for _ in range(4):
+            self.pm.next_play = "fail"
+            asks += len(self.end())
+            asks += len(self.end())             # within the wait: nothing
+            self.later()
+        self.assertEqual(asks, 4)
+
+    def test_a_restart_that_took_is_done_for_good(self):
+        self.pm.on_negotiate = lambda: self.video.playback_info.update(
+            PlaySessionId="s2")
+        self.assertEqual(len(self.end()), 1)
+        self.later()
+        self.assertEqual(self.end(), [])
+
+    def test_one_parked_while_paused_is_not_tried_again(self):
+        self.pm._player.pause = True
+        self.assertEqual(self.end(), [])
+        # a parked session is done: Play or a seek opens the next
+        self.later()
+        self.assertEqual(self.end(), [])
+        self.assertTrue(self.pm._player.pause)
+
+
 class MediaBranchTest(unittest.TestCase):
     def setUp(self):
         bridge_silo.REFUSED_CALLS.clear()
