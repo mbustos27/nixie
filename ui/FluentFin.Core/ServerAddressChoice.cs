@@ -82,9 +82,16 @@ public static class ServerAddressChoice
 	/// <summary>The offer's button.</summary>
 	public const string RememberButton = "Remember this network";
 
-	/// <summary>What the offer's button did.</summary>
+	/// <summary>What the offer's button did, and the way back.</summary>
 	public static string Remembered(string serverName) =>
-		$"{AppIdentity.Name} now signs in to {serverName} on this network without asking. Select {serverName} to sign in.";
+		$"{AppIdentity.Name} now signs in to {serverName} on this network without asking. To be asked again, open More options on {serverName} and choose {AskAgainButton}. Select {serverName} to sign in.";
+
+	/// <summary>The undo, in a saved server's menu: every network remembered for it is forgotten.</summary>
+	public const string AskAgainButton = "Ask again on other networks";
+
+	/// <summary>What the undo did.</summary>
+	public static string AskAgainDone(string serverName) =>
+		$"{AppIdentity.Name} forgot the networks it remembered for {serverName}, and asks again before it signs in on them.";
 
 	/// <summary>Whether the address is checked by its certificate before anything is sent (https).</summary>
 	public static bool IsEncrypted(string? url) =>

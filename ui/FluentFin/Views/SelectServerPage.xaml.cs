@@ -131,6 +131,36 @@ public sealed partial class SelectServerPage : Page
 	public static string MoreOptionsName(string displayName) =>
 		string.IsNullOrWhiteSpace(displayName) ? "More options" : $"More options for {displayName.Trim()}";
 
+	/// <summary>1.22: a row's undo of "Remember this network", named after the server ("Ask again on other networks for Living room").</summary>
+	public static string AskAgainName(string displayName) =>
+		string.IsNullOrWhiteSpace(displayName) ? SelectServerViewModel.AskAgainText : $"{SelectServerViewModel.AskAgainText} for {displayName.Trim()}";
+
+	/// <summary>
+	/// 1.22: a row's menu opens (More options, or the context menu): the undo is in it only while a network is remembered for
+	/// that server (a saved server doesn't say when that changes, so it is read at each opening).
+	/// </summary>
+	private void ServerMenu_Opening(object? sender, object e)
+	{
+		if (sender is not MenuFlyout menu)
+		{
+			return;
+		}
+
+		foreach (var item in menu.Items.OfType<MenuFlyoutItem>().Where(x => x.Text == SelectServerViewModel.AskAgainText))
+		{
+			item.Visibility = SelectServerViewModel.CanAskAgain(item.Tag as SavedServer) ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
+		}
+	}
+
+	/// <summary>1.22: the undo on a row. Only that: the server stays, nothing signs in, and the page says what was done.</summary>
+	private void AskAgain_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
+	{
+		if (sender is Microsoft.UI.Xaml.FrameworkElement { Tag: SavedServer server })
+		{
+			ViewModel.AskAgainCommand.Execute(server);
+		}
+	}
+
 	/// <summary>
 	/// Remove on a row (its More options menu, or its context menu). The row that had the keyboard is gone with the server:
 	/// the keyboard goes to the row now in its place (or the last one), else to the address box.

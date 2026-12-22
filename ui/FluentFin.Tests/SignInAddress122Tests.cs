@@ -323,7 +323,7 @@ public sealed class SignInAddress122Tests : IDisposable
 		Assert.Empty(attic.ChosenNetwork);
 		Assert.Equal(["HomeWifi"], attic.LocalNetworkNames);               // home is still home
 		Assert.False(vm.HasRememberOffer);
-		Assert.Equal("Nixie now signs in to Attic on this network without asking. Select Attic to sign in.", vm.ErrorMessage);
+		Assert.Equal("Nixie now signs in to Attic on this network without asking. To be asked again, open More options on Attic and choose Ask again on other networks. Select Attic to sign in.", vm.ErrorMessage);
 		_settings.Verify(x => x.SaveServerDetails(), Times.Once);
 		_navigation.Verify(x => x.NavigateTo(It.IsAny<string>(), It.IsAny<object?>(), It.IsAny<bool>()), Times.Never); // it signs in nowhere
 
@@ -335,6 +335,86 @@ public sealed class SignInAddress122Tests : IDisposable
 		Assert.True(attic.SignInChoice(CafeCaptive with { Names = [] }).AskFirst);
 		await vm.OpenSavedServerCommand.ExecuteAsync(attic);
 		Assert.Equal([Lan], _asked);
+	}
+
+	// ---- the undo: "Ask again on other networks", in the server's menu
+
+	[Fact]
+	public async Task AskAgain_ForgetsTheRememberedNetworks_OfThatServerOnly_AndDoesNothingElse()
+	{
+		SavedServerExtensions.NetworkForTests.Value = Cafe;
+		var attic = Attic();
+		attic.TrustedNetworks.Add(["CafeWifi"]);
+		attic.TrustedNetworks.Add(["HotelWifi"]);
+		attic.ChosenNetwork = ["LibraryWifi"];
+		var den = Den();
+		den.TrustedNetworks.Add(["CafeWifi"]);
+		_servers.Add(attic);
+		_servers.Add(den);
+		ServerAddressChoice.Allow("attic", Cafe);
+		var vm = Page();
+		Assert.True(SelectServerViewModel.CanAskAgain(attic));
+		Assert.False(attic.SignInChoice(Cafe).AskFirst);        // remembered: not asked
+
+		vm.AskAgainCommand.Execute(attic);
+
+		Assert.Empty(attic.TrustedNetworks);
+		Assert.Empty(attic.ChosenNetwork);                      // (no offer comes back by itself)
+		Assert.False(ServerAddressChoice.Allowed("attic", Cafe)); // and this run's yes is gone: asked at once
+		Assert.True(attic.SignInChoice(Cafe).AskFirst);
+		Assert.True(attic.SignInChoice(new NetworkFacts(true, ["HotelWifi"])).AskFirst);
+		Assert.False(attic.SignInChoice(Home).AskFirst);        // the network its address was saved on stays its own
+		Assert.Equal("Nixie forgot the networks it remembered for Attic, and asks again before it signs in on them.", vm.ErrorMessage);
+		Assert.False(vm.HasRememberOffer);
+		Assert.False(SelectServerViewModel.CanAskAgain(attic)); // the menu no longer shows it
+		_settings.Verify(x => x.SaveServerDetails(), Times.Once);
+
+		// only that: both servers stay, the saved sign-in stays, the other server's networks stay, nothing was asked of any
+		// address, and no page opened
+		Assert.Equal([attic, den], _servers);
+		Assert.Equal("sam", Assert.Single(attic.Users).Username);
+		Assert.NotEmpty(attic.Users[0].Password);
+		Assert.Equal(["HomeWifi"], attic.LocalNetworkNames);
+		Assert.Equal(Lan, attic.LocalUrl);
+		Assert.Equal(["CafeWifi"], Assert.Single(den.TrustedNetworks));
+		Assert.Empty(_asked);
+		_navigation.Verify(x => x.NavigateTo(It.IsAny<string>(), It.IsAny<object?>(), It.IsAny<bool>()), Times.Never);
+
+		// the row now asks, as before the network was remembered
+		await vm.OpenSavedServerCommand.ExecuteAsync(attic);
+		Assert.StartsWith(ServerAddressChoice.AskWords("Attic", Lan), vm.ErrorMessage, StringComparison.Ordinal);
+		Assert.Empty(_asked);
+
+		// nothing remembered, a server not on the list, or none: nothing happens, nothing is saved
+		vm.AskAgainCommand.Execute(attic);
+		vm.AskAgainCommand.Execute(new SavedServer { Id = "gone", TrustedNetworks = [["CafeWifi"]] });
+		vm.AskAgainCommand.Execute(null);
+		_settings.Verify(x => x.SaveServerDetails(), Times.Once);
+	}
+
+	[Fact]
+	public void TheUndo_IsInBothOfTheRowsMenus_NamedForTheServer_AndTheLineAfterRememberingPointsToIt()
+	{
+		var views = Path.Combine(FlyleafEngineTests.RepoRoot, "FluentFin", "Views");
+		var page = System.Xml.Linq.XDocument.Load(Path.Combine(views, "SelectServerPage.xaml"));
+		var menus = page.Descendants().Where(e => e.Name.LocalName == "MenuFlyout").ToList();
+		Assert.Equal(2, menus.Count);                           // the row's context menu, and More options
+		Assert.All(menus, menu =>
+		{
+			Assert.Equal("ServerMenu_Opening", (string?)menu.Attribute("Opening"));
+			var items = menu.Elements().Where(e => e.Name.LocalName == "MenuFlyoutItem").ToList();
+			Assert.Equal([ServerAddressChoice.AskAgainButton, "Remove"], items.Select(i => (string?)i.Attribute("Text")));
+			Assert.Equal("AskAgain_Click", (string?)items[0].Attribute("Click"));
+			Assert.Equal("{x:Bind}", (string?)items[0].Attribute("Tag"));
+			Assert.Equal("{x:Bind local:SelectServerPage.AskAgainName(DisplayName)}", (string?)items[0].Attribute("AutomationProperties.Name"));
+			Assert.Equal("Collapsed", (string?)items[0].Attribute("Visibility")); // shown by the menu's Opening, only when there is something to undo
+		});
+
+		var code = File.ReadAllText(Path.Combine(views, "SelectServerPage.xaml.cs"));
+		Assert.Contains("item.Visibility = SelectServerViewModel.CanAskAgain(item.Tag as SavedServer)", code, StringComparison.Ordinal);
+		Assert.Contains("ViewModel.AskAgainCommand.Execute(server);", code, StringComparison.Ordinal);
+		Assert.Equal("Ask again on other networks", SelectServerViewModel.AskAgainText);
+		Assert.Contains("open More options on Attic and choose Ask again on other networks", ServerAddressChoice.Remembered("Attic"), StringComparison.Ordinal);
 	}
 
 	// ---- a network with no name of its own ("Network 2", "Unidentified network", none) is never remembered

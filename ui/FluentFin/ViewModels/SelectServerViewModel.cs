@@ -195,6 +195,34 @@ public partial class SelectServerViewModel(ISettings settings,
 		ErrorMessage = Core.ServerAddressChoice.Remembered(LoginViewModel.ServerNameOf(server));
 	}
 
+	/// <summary>The undo's words in a saved server's menu.</summary>
+	public static string AskAgainText => Core.ServerAddressChoice.AskAgainButton;
+
+	/// <summary>Whether a saved server's menu shows the undo: a network is remembered for it.</summary>
+	public static bool CanAskAgain(SavedServer? server) => server is { TrustedNetworks.Count: > 0 };
+
+	/// <summary>
+	/// 1.22: the undo of "Remember this network", in a saved server's menu: every network remembered for it is forgotten
+	/// (and the one noted for an offer, and this run's yes), so the next sign-in away from the network its address was saved
+	/// on asks first. Nothing else changes: the server, its saved sign-ins and its own network stay, and nothing signs in.
+	/// </summary>
+	[RelayCommand]
+	private void AskAgain(SavedServer? server)
+	{
+		if (server is null || !Servers.Contains(server) || !CanAskAgain(server))
+		{
+			return;
+		}
+
+		server.TrustedNetworks.Clear();
+		server.ChosenNetwork = [];
+		Core.ServerAddressChoice.Forget(server.AddressKey());
+		settings.SaveServerDetails();
+		_askedFor = null;
+		ShowOffer();
+		ErrorMessage = Core.ServerAddressChoice.AskAgainDone(LoginViewModel.ServerNameOf(server));
+	}
+
 	/// <summary>
 	/// 174-signin: the line the page opens with (<see cref="SetupNotice"/>: a saved sign-in the server refused at the start,
 	/// one Sign out couldn't remove), in the page's warning, where the page says what went wrong.

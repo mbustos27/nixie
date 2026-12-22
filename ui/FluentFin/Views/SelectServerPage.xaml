@@ -79,7 +79,15 @@
                                 CornerRadius="{StaticResource GlassCardCornerRadius}"
                                 ToolTipService.ToolTip="{x:Bind DisplayName}">
                                 <ItemContainer.ContextFlyout>
-                                    <MenuFlyout>
+                                    <!--  1.22: the undo of "Remember this network"; shown by Opening, only while a network is remembered for this server  -->
+                                    <MenuFlyout Opening="ServerMenu_Opening">
+                                        <MenuFlyoutItem
+                                            AutomationProperties.Name="{x:Bind local:SelectServerPage.AskAgainName(DisplayName)}"
+                                            Click="AskAgain_Click"
+                                            Icon="{ui:FontIcon Glyph=&#xE9CE;}"
+                                            Tag="{x:Bind}"
+                                            Text="Ask again on other networks"
+                                            Visibility="Collapsed" />
                                         <MenuFlyoutItem
                                             AutomationProperties.Name="{x:Bind local:SelectServerPage.RemoveName(DisplayName)}"
                                             Click="RemoveServer_Click"
@@ -121,7 +129,15 @@
                                         Tapped="MoreOptions_Tapped"
                                         ToolTipService.ToolTip="More options">
                                         <Button.Flyout>
-                                            <MenuFlyout>
+                                            <!--  1.22: the undo of "Remember this network"; shown by Opening, only while a network is remembered for this server  -->
+                                            <MenuFlyout Opening="ServerMenu_Opening">
+                                                <MenuFlyoutItem
+                                                    AutomationProperties.Name="{x:Bind local:SelectServerPage.AskAgainName(DisplayName)}"
+                                                    Click="AskAgain_Click"
+                                                    Icon="{ui:FontIcon Glyph=&#xE9CE;}"
+                                                    Tag="{x:Bind}"
+                                                    Text="Ask again on other networks"
+                                                    Visibility="Collapsed" />
                                                 <MenuFlyoutItem
                                                     AutomationProperties.Name="{x:Bind local:SelectServerPage.RemoveName(DisplayName)}"
                                                     Click="RemoveServer_Click"
