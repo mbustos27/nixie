@@ -327,6 +327,38 @@ public sealed class SubtitleToolsPanelTests
 		Assert.True(_vm.HasSubtitleTiming);
 	}
 
+	/// <summary>
+	/// 1.22 (the review's Minor 2): the value every theme shows is never "Original" while Reset has something to undo. A sync that found
+	/// only a frame rate read "Original" in the menu and in Cinematic, beside a Reset that was on.
+	/// </summary>
+	[Fact]
+	public async Task The_value_shown_and_Reset_agree_with_a_frame_rate_alone_with_a_delay_and_after_Reset()
+	{
+		List<string?> changed = [];
+		_vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+		Assert.Equal("Original", _vm.SubtitleTimingText);
+		Assert.False(_vm.HasSubtitleTiming);
+
+		await Drifted(); // a frame rate, and no shift
+		Assert.Equal(0, _vm.SubtitleDelay);
+		Assert.True(_vm.HasSubtitleTiming);
+		Assert.Equal("Made for 25 fps", _vm.SubtitleTimingText);
+		Assert.Equal("Subtitle timing: Made for 25 fps", SubtitleDelays.Name(_vm.SubtitleTimingText));
+		Assert.Contains(nameof(MpvControlsViewModel.SubtitleTimingText), changed); // what the menu and Cinematic's panel redraw on
+
+		await _vm.StepSubtitleDelay(SubtitleDelays.CoarseSteps); // a frame rate plus a delay
+		Assert.Equal("1.0 s later, made for 25 fps", _vm.SubtitleTimingText);
+		await _vm.StepSubtitleDelay(-SubtitleDelays.CoarseSteps); // stepped back by hand: the frame rate is still there to reset
+		Assert.True(_vm.HasSubtitleTiming);
+		Assert.Equal("Made for 25 fps", _vm.SubtitleTimingText);
+
+		changed.Clear();
+		await _vm.ResetSubtitleTiming();
+		Assert.False(_vm.HasSubtitleTiming);
+		Assert.Equal("Original", _vm.SubtitleTimingText);
+		Assert.Contains(nameof(MpvControlsViewModel.SubtitleTimingText), changed);
+	}
+
 	/// <summary>1.21.1: Silo restarts a converted stream at another place, under the same session: the timing found before holds, nothing is reset.</summary>
 	[Fact]
 	public async Task A_restart_elsewhere_keeps_the_frame_rate_and_the_lines_already_matched()

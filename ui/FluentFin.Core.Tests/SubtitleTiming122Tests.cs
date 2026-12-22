@@ -98,18 +98,22 @@ public sealed partial class SubtitleTiming122Tests
 	{
 		var menu = Markup("Controls", "MpvPlayerControls.xaml");
 		var value = Named(menu, "SubtitleDelayValue");
-		Assert.Equal("{x:Bind DelayValue(Controls.SubtitleDelay), Mode=OneWay}", Said(value, "Text"));
-		Assert.Equal("{x:Bind DelayName(Controls.SubtitleDelay), Mode=OneWay}", Said(value, "AutomationProperties.Name"));
+		// the whole timing, as the panel shows it: with only the seconds a frame rate read "Original" beside a Reset that was on
+		Assert.Equal("{x:Bind Controls.SubtitleTimingText, Mode=OneWay}", Said(value, "Text"));
+		Assert.Equal("{x:Bind DelayName(Controls.SubtitleTimingText), Mode=OneWay}", Said(value, "AutomationProperties.Name"));
+		Assert.Equal("WrapWholeWords", Said(value, "TextWrapping"));
 		var label = value.Parent!.Elements(Presentation + "TextBlock").First();
 		Assert.Equal("Subtitle timing", Said(label, "Text"));
 
 		var code = Source("ui", "FluentFin", "Controls", "MpvPlayerControls.xaml.cs");
-		Assert.Contains("public string DelayName(double seconds) => SubtitleDelays.Name(seconds);", code, StringComparison.Ordinal);
-		Assert.Contains("public string DelayValue(double seconds) => SubtitleDelays.Describe(seconds);", code, StringComparison.Ordinal);
+		Assert.Contains("public string DelayName(string timing) => SubtitleDelays.Name(timing);", code, StringComparison.Ordinal);
+		Assert.Equal(2, code.Split("Announce(DelayName(controls.SubtitleTimingText), \"SubtitleDelay\");").Length - 1); // a step and Reset say it too
+		Assert.DoesNotContain("DelayName(controls.SubtitleDelay)", code, StringComparison.Ordinal);
+		Assert.Equal("Subtitle timing: Made for 25 fps", SubtitleDelays.Name("Made for 25 fps"));
 
 		var cinematic = Source("ui", "FluentFin", "Themes", "Cinematic", "Controls", "CinematicPlayerPanel.xaml.cs");
-		Assert.Contains("DelayText.Text = SubtitleDelays.Describe(controls.SubtitleDelay);", cinematic, StringComparison.Ordinal);
-		Assert.Contains("AutomationProperties.SetName(DelayText, SubtitleDelays.Name(controls.SubtitleDelay));", cinematic, StringComparison.Ordinal);
+		Assert.Contains("DelayText.Text = controls.SubtitleTimingText;", cinematic, StringComparison.Ordinal);
+		Assert.Contains("AutomationProperties.SetName(DelayText, SubtitleDelays.Name(controls.SubtitleTimingText));", cinematic, StringComparison.Ordinal);
 		Assert.Contains(Markup("Themes", "Cinematic", "Controls", "CinematicPlayerPanel.xaml").Descendants(Presentation + "TextBlock"), t => Said(t, "Text") == "SUBTITLE TIMING");
 	}
 
@@ -348,7 +352,7 @@ public sealed partial class SubtitleTiming122Tests
 		Assert.Equal("TimingResetButton_Click", Said(resets[2], "Click"));
 		var code = Source("ui", "FluentFin", "Themes", "Cinematic", "Controls", "CinematicPlayerPanel.xaml.cs");
 		Assert.Contains("TimingResetButton.IsEnabled = controls.HasSubtitleTiming;", code, StringComparison.Ordinal);
-		Assert.Matches(@"nameof\(MpvControlsViewModel\.SubtitleDelay\)\s+or nameof\(MpvControlsViewModel\.HasSubtitleTiming\):", code);
+		Assert.Matches(@"nameof\(MpvControlsViewModel\.SubtitleDelay\)\s+or nameof\(MpvControlsViewModel\.SubtitleTimingText\):", code);
 		Assert.Matches(@"TimingResetButton_Click\(object sender, RoutedEventArgs e\)\s*\{[^}]*\}\s*_ = _controls\?\.ResetSubtitleTiming\(\);", code);
 
 		// one in each place: no second button that resets the timing under another name

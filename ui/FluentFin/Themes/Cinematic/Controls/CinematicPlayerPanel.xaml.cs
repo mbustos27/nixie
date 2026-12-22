@@ -174,7 +174,7 @@ public sealed partial class CinematicPlayerPanel : UserControl
 				ShowEnds();
 				break;
 			case nameof(MpvControlsViewModel.AudioChoices) or nameof(MpvControlsViewModel.SubtitleChoices) or nameof(MpvControlsViewModel.SubtitleSize) or nameof(MpvControlsViewModel.SubtitleDelay)
-				or nameof(MpvControlsViewModel.HasSubtitleTiming): // 1.22: a frame rate alone is something to reset too
+				or nameof(MpvControlsViewModel.SubtitleTimingText): // 1.22: a frame rate alone is shown, and is something to reset
 				if (_open == Part.Tracks)
 				{
 					FillTracks();
@@ -530,8 +530,8 @@ public sealed partial class CinematicPlayerPanel : UserControl
 			SizeList.Children.Add(button);
 		}
 
-		DelayText.Text = SubtitleDelays.Describe(controls.SubtitleDelay); // 1.22: "0.3 s later", as everywhere
-		AutomationProperties.SetName(DelayText, SubtitleDelays.Name(controls.SubtitleDelay));
+		DelayText.Text = controls.SubtitleTimingText; // 1.22: "0.3 s later", as everywhere, a frame rate with it
+		AutomationProperties.SetName(DelayText, SubtitleDelays.Name(controls.SubtitleTimingText));
 		TimingResetButton.IsEnabled = controls.HasSubtitleTiming; // 1.22
 	}
 
