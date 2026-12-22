@@ -590,7 +590,14 @@ class Tracker:
                 position = (snap["positionTicks"], snap["durationTicks"])
                 due = (obs.now - self._last_position_at >= POSITION_INTERVAL
                        or state_changed)
-                if position != self._last_position and due:
+                if obs.position is None and obs.video is not None:
+                    # 1.22: a sample mpv did not answer has no position.
+                    # Sent as 0, the UI kept it as the latest place, and a
+                    # backend that then died was reported stopped at 0:
+                    # the resume point was lost. No event: the last one
+                    # stands.
+                    pass
+                elif position != self._last_position and due:
                     events.append(("position", {
                         "positionTicks": position[0],
                         "durationTicks": position[1]}))

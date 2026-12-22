@@ -977,6 +977,28 @@ class PositionsTest(SiloBridgeCase):
             self.run_plays()
         return seen
 
+    def test_a_sample_mpv_did_not_answer_sends_no_position(self):
+        """1.22 (the playback hunt's m4): the sample's failure is swallowed,
+        and no position read as 0: a ``position`` event at 0, which the UI
+        kept as the latest place and reported if the backend then died. No
+        event; the next good sample's goes out."""
+        pm, video = self.playing(0.0, 1234.5)
+        events = self.bridge.tracker.update(self.bridge._observe())
+        self.assertEqual([d["positionTicks"] for n, d in events
+                          if n == "position"], [12345000000])
+        for _ in range(3):
+            obs = self.bridge._observe()
+            obs.position = obs.duration = None      # mpv gave no answer
+            obs.now += 60
+            events = self.bridge.tracker.update(obs)
+            self.assertEqual([d for n, d in events if n == "position"], [])
+        pm._player.playback_time = 1240.0
+        obs = self.bridge._observe()
+        obs.now += 300
+        events = self.bridge.tracker.update(obs)
+        self.assertEqual([d["positionTicks"] for n, d in events
+                          if n == "position"], [12400000000])
+
     def test_a_seek_is_mpvs_time_of_the_items_position(self):
         """Review Major 1: resumed at 1:00:00 on a transcode whose stream
         starts there, a seek inside the stream is mpv's; 2 minutes back --
