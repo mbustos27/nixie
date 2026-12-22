@@ -43,7 +43,8 @@ playback, opening and closing. Silo profile settings also on a real Silo test se
 **Not checked:** two real PCs with the friend inbox or Watch together, a real router, a browser opening a friend link, Narrator by ear,
 150% scaling, a few of the longer basics checks (page memory, library fit, some Silo pages).
 
-**Known, not fixed:** on Silo, posters in Collections and other rows can stay blank for up to an hour after Nixie starts (1.21.1 fixes it). Subtitle timing is for the title playing and isn't saved, and has to be set again when Silo restarts a converted
+**Known, not fixed:** on Silo, posters in Collections and other rows can stay blank for up to an hour after Nixie starts (1.21.1 fixes it). On a slow server, a
+show's Shuffle or Continue here can replace something you started while it loaded. Subtitle timing is for the title playing and isn't saved, and has to be set again when Silo restarts a converted
 stream. On monitors of different sizes the mini player can open on the other one. At 900 x 600 the first row on a person's page is
 cut at the top. Several addresses together can fill a friend's inbox ([what is still open](docs/SECURITY-REVIEW.md)). The full
 list is in `docs/ROADMAP.md`.
