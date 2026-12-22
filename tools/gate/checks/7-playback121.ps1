@@ -11,8 +11,13 @@
 $pb121Id = if ($env:GATE_ID) { $env:GATE_ID } else { 'playback121' }
 
 function Pb121-Check([string]$What, [bool]$Ok, [string]$Detail = '') { Check "${pb121Id}: $What" $Ok $Detail }
-# into view by the keyboard's focus, as a user gets there
-function Pb121-Show($Element) { [void][OffscreenUi]::SetFocus($Element); Start-Sleep -Milliseconds 700 }
+# focused, and scrolled into view (focus alone doesn't scroll on a private desktop)
+function Pb121-Show($Element) {
+    [void][OffscreenUi]::SetFocus($Element)
+    $p = $null
+    if ($Element.TryGetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern, [ref]$p)) { try { $p.ScrollIntoView() } catch { } }
+    Start-Sleep -Milliseconds 900
+}
 function Pb121-Text([string]$Part) { $t = Find-Ui -Name $Part -Type 'Text' -Contains -OffscreenToo; if ($t) { [string]$t.Current.Name } else { '' } }
 function Pb121-Button([string]$Name) { Find-Ui -Name $Name -Type 'Button' -OffscreenToo }
 function Pb121-Choice([string]$Name) {

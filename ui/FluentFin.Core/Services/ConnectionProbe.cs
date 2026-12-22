@@ -8,6 +8,9 @@ namespace FluentFin.Core.Services;
 /// <summary>Nixie 1.21 (the connection-speed check): something the server in use already serves, read only to be timed.</summary>
 public interface IConnectionProbe
 {
+	/// <summary>Finds what to read, before anything is timed.</summary>
+	Task PrepareForSpeedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
 	/// <summary>
 	/// Reads about <paramref name="bytes"/> from the server, telling <paramref name="came"/> of each piece as it arrives (from any thread).
 	/// Nothing is kept. Throws <see cref="HttpRequestException"/> when the server can't be read.
@@ -34,11 +37,12 @@ public static class ConnectionProbe
 	public static IConnectionProbe? Of(IJellyfinClient? client) => (client is ServerClient router ? router.Active : client) as IConnectionProbe;
 
 	/// <summary>The link to the server, measured; a rate of 0 when nothing could be learned.</summary>
-	public static Task<ConnectionSpeedResult> MeasureAsync(IConnectionProbe probe, CancellationToken cancellationToken = default)
+	public static async Task<ConnectionSpeedResult> MeasureAsync(IConnectionProbe probe, CancellationToken cancellationToken = default)
 	{
 		ArgumentNullException.ThrowIfNull(probe);
+		await probe.PrepareForSpeedAsync(cancellationToken);
 		var want = FirstBytes;
-		return ConnectionSpeedCheck.MeasureAsync(async ct =>
+		return await ConnectionSpeedCheck.MeasureAsync(async ct =>
 		{
 			long read = 0;
 			using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -110,21 +114,68 @@ public sealed partial class SiloClient : IConnectionProbe
 	/// <summary>Tests: the pictures' client.</summary>
 	internal HttpClient? SpeedHttpForTests { get; set; }
 
+	/// <summary>Fewer pictures of Silo's own than this: a title's seek-bar previews are read too.</summary>
+	private const int SpeedPicturesFew = 12;
+
+	private const int SpeedTitlesAsked = 8;
+
+	private List<Uri> _speedPictures = [];
+
 	/// <summary>
-	/// Silo documents no speed test Nixie knows of, so none is guessed: pictures the pages already have signed addresses for are read again,
-	/// six at a time as the pages read them, only from Silo's own address (never TMDb's or TVDB's) and with no token. Small files on a fast
-	/// link spend part of their time waiting, so the rate can read low, never high.
+	/// Silo documents no speed test Nixie knows of, so none is guessed: pictures the pages already have addresses for are read again, only
+	/// from Silo's own address (never TMDb's or TVDB's). A Silo that hands out TMDb's addresses has few of its own: then a title's seek-bar
+	/// previews are read, which Silo always serves itself.
 	/// </summary>
-	public async Task ReadForSpeedAsync(long bytes, Action<int> came, CancellationToken cancellationToken)
+	public async Task PrepareForSpeedAsync(CancellationToken cancellationToken)
 	{
+		_speedPictures = [];
 		if (HomeSession is null || !Uri.TryCreate(BaseUrl, UriKind.Absolute, out var home))
 		{
 			throw new HttpRequestException("no Silo sign-in to measure");
 		}
 
-		var pictures = (Artwork?.SomeUrls(400) ?? []).Select(x => ServerImages.Resolve(BaseUrl, x)).OfType<string>()
-			.Select(x => Uri.TryCreate(x, UriKind.Absolute, out var uri) ? uri : null).OfType<Uri>()
-			.Where(x => Uri.Compare(x, home, UriComponents.SchemeAndServer, UriFormat.Unescaped, StringComparison.OrdinalIgnoreCase) == 0).ToList();
+		List<Uri> Own(IEnumerable<string> urls) => [.. urls.Select(x => ServerImages.Resolve(BaseUrl, x)).OfType<Uri>()
+			.Where(x => Uri.Compare(x, home, UriComponents.SchemeAndServer, UriFormat.Unescaped, StringComparison.OrdinalIgnoreCase) == 0)];
+
+		var pictures = Own(Artwork?.SomeUrls(400) ?? []);
+		if (pictures.Count < SpeedPicturesFew && Plays?.Playback is { } playback)
+		{
+			foreach (var title in (Artwork?.SomeOwners(400) ?? []).Select(PlayContentIdOf).OfType<string>().Distinct(StringComparer.Ordinal).Take(SpeedTitlesAsked))
+			{
+				if (Own(await PreviewSheetsAsync(playback, title, cancellationToken).ConfigureAwait(false)) is { Count: > 0 } sheets)
+				{
+					pictures = sheets; // larger than pictures, so the better measure
+					break;
+				}
+			}
+		}
+
+		_speedPictures = pictures;
+	}
+
+	// a title's seek-bar preview sheets, as the player reads them; none for one with no file (a show) or none made
+	private static async Task<IEnumerable<string>> PreviewSheetsAsync(SiloPlayback playback, string title, CancellationToken cancellationToken)
+	{
+		try
+		{
+			using var watch = await playback.WatchAsync(title, cancellationToken).ConfigureAwait(false);
+			var file = watch.RootElement.TryGetProperty("versions", out var versions) && versions.ValueKind == System.Text.Json.JsonValueKind.Array
+				? versions.EnumerateArray().Select(x => SiloTrackMap.Text(x, "file_id")).FirstOrDefault(x => !string.IsNullOrEmpty(x)) : null;
+			return file is null ? [] : (await playback.TrickplayAsync(title, file, cancellationToken).ConfigureAwait(false))?.Sheets.Select(x => x.Url) ?? [];
+		}
+		catch (Exception ex) when (ex is SiloException or System.Text.Json.JsonException && !cancellationToken.IsCancellationRequested)
+		{
+			return [];
+		}
+	}
+
+	/// <summary>
+	/// Reads what <see cref="PrepareForSpeedAsync"/> found, six at a time as the pages read pictures, with no token. Small files on a fast link
+	/// spend part of their time waiting, so the rate can read low, never high.
+	/// </summary>
+	public async Task ReadForSpeedAsync(long bytes, Action<int> came, CancellationToken cancellationToken)
+	{
+		var pictures = _speedPictures;
 		if (pictures.Count == 0)
 		{
 			throw new HttpRequestException("no pictures of Silo's to measure with");

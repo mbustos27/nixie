@@ -100,7 +100,7 @@ public sealed partial class ConnectionSpeedViewModel(PlayerQualitySettings quali
 		{
 			Suggest(null);
 			ResultTitle = "Couldn't measure the connection";
-			ResultDetail = "Check this PC's connection, open Home once so its pictures load, then try again.";
+			ResultDetail = "Check this PC's connection, open Home once so its titles load, then try again.";
 			HasResult = true;
 			return;
 		}

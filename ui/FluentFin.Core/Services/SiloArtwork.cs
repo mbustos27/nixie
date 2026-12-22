@@ -111,6 +111,9 @@ public sealed partial class SiloArtwork : ISiloArtwork
 	public IReadOnlyList<string> SomeUrls(int most) =>
 		[.. _now.Values.Concat(_before.Values).Select(e => e.Sizes.MaxBy(s => s.Width)).OfType<Sized>().OrderByDescending(s => s.Width).Select(s => s.Url).Distinct(StringComparer.Ordinal).Take(most)];
 
+	/// <summary>1.21: up to <paramref name="most"/> of the titles and people whose pictures are kept, for the speed check.</summary>
+	public IReadOnlyList<Guid> SomeOwners(int most) => [.. _now.Keys.Concat(_before.Keys).Select(x => x.Owner).Distinct().Take(most)];
+
 	/// <summary>Everything is forgotten (another sign-in).</summary>
 	public void Clear()
 	{

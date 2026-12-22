@@ -755,9 +755,10 @@ and followed by the players through `SessionInfo.CurrentUser`'s configuration.
 ## The connection-speed check (1.21)
 
 Settings > Playback > Check speed (`ConnectionProbe`, `ConnectionSpeedCheck`). Jellyfin is read through its own
-`GET /Playback/BitrateTest`. **Nixie knows of no such route on Silo, so none is guessed:** pictures the pages already have signed
-addresses for are read again, six at a time, from Silo's own address only and with no token. Small files spend part of
-their time waiting, so a fast link can read low. With no pictures seen yet, or all of them on another host, it says it couldn't measure.
+`GET /Playback/BitrateTest`. **Nixie knows of no such route on Silo, so none is guessed:** pictures the pages already have
+addresses for are read again, six at a time, from Silo's own address only and with no token. A Silo that hands out TMDb's
+addresses has too few of its own, so one title's seek-bar preview sheets are read instead (up to 8 titles are asked). Small
+files spend part of their time waiting, so a fast link can read low. With neither, it says it couldn't measure.
 
 ## Who owns each member
 

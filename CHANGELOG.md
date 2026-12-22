@@ -7,7 +7,7 @@ yet, a server draft and a site: their code is in 1.20.1's files, but nothing in 
 
 - **Check your connection's speed in Settings (for 1.21; 2026-12-21, 5:09 PM PT).** Settings > Playback > Check speed measures the
   connection to the server for up to 12 seconds and suggests a quality. Nothing changes until you press Use at home or Use
-  away. On Silo it reads pictures again, because Nixie knows of no speed test there, so a fast connection can read low.
+  away. On Silo it reads pictures or seek-bar previews again, because Nixie knows of no speed test there, so a fast connection can read low.
 - **Your Silo profile's settings, in Settings and the players (for 1.21; 2026-12-21, 5:09 PM PT).** Audio language, subtitle language,
   subtitles and the next episode countdown each say where their value comes from: this PC, your Silo profile or the default. A
   change stays on this PC until you press Save to Silo profile. Languages set only on this PC now choose the tracks a Silo play
