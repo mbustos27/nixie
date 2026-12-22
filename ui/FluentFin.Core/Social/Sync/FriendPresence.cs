@@ -547,15 +547,46 @@ public sealed class FriendPresence : IAsyncDisposable
 		}
 	}
 
-	/// <summary>What to say now, and whether Nixie counts as in front (it asks and renews more often then).</summary>
-	private (Presence Presence, bool Front, DateTimeOffset? AwayAt) Current(DateTimeOffset now)
+	/// <summary>
+	/// The app: how long since the last key, mouse or gamepad input on this PC, in any program; zero when that can't be told. Null (a test
+	/// host): not known. Nixie in front on a PC nobody is at would otherwise say Online for as long as it is open.
+	/// </summary>
+	public Func<TimeSpan>? IdleFor { get; set; }
+
+	/// <summary>While away because nobody is at the PC, this often Nixie looks whether someone is back. It asks Windows, not the relay.</summary>
+	internal TimeSpan IdleCheck { get; init; } = TimeSpan.FromSeconds(20);
+
+	private TimeSpan Idle()
+	{
+		try
+		{
+			return IdleFor?.Invoke() ?? TimeSpan.Zero;
+		}
+		catch (Exception)
+		{
+			return TimeSpan.Zero;
+		}
+	}
+
+	/// <summary>
+	/// What to say now; whether Nixie counts as in front (it asks and renews more often then); when it turns away by itself; and whether it is
+	/// away because nobody is at the PC (any input ends that, in any program).
+	/// </summary>
+	private (Presence Presence, bool Front, DateTimeOffset? AwayAt, bool Unattended) Current(DateTimeOffset now)
 	{
 		lock (_lock)
 		{
-			var front = _inFront || (_item is not null && !_paused);
+			var plays = _item is not null && !_paused; // a film runs for two hours with nobody touching anything: that is not away
+			var front = _inFront || plays;
+			var idle = plays ? TimeSpan.Zero : Idle();
+			if (!plays && idle >= AwayIn)
+			{
+				return (new Presence(PresenceState.Away), false, null, true);
+			}
+
 			if (!front && now - _behindSince >= AwayIn)
 			{
-				return (new Presence(PresenceState.Away), false, null);
+				return (new Presence(PresenceState.Away), false, null, false);
 			}
 
 			// with an age limit on the profile, a friend who gets titles is told that something plays, and never what
@@ -564,7 +595,9 @@ public sealed class FriendPresence : IAsyncDisposable
 				: _title is { } title ? new Presence(playing, title)
 				: MayNameTitles is not null && _mayName == false ? new Presence(playing)
 				: new Presence(PresenceState.Online);
-			return (presence, front, front ? null : _behindSince + AwayIn);
+			DateTimeOffset? behind = front ? null : _behindSince + AwayIn;
+			DateTimeOffset? unattended = plays || IdleFor is null ? null : now + (AwayIn - idle);
+			return (presence, front, behind is null || unattended < behind ? unattended ?? behind : behind, false);
 		}
 	}
 
@@ -744,7 +777,7 @@ public sealed class FriendPresence : IAsyncDisposable
 				ct.ThrowIfCancellationRequested();
 				Interlocked.Exchange(ref _urgent, 0); // what the person chose until here goes out with this step
 				var now = _inbox.Now();
-				var (presence, front, awayAt) = Current(now);
+				var (presence, front, awayAt, unattended) = Current(now);
 				sync.InFront = front;
 				sync.HasPush = _inbox.State == InboxLiveState.Live;
 				sync.Now(presence);
@@ -781,7 +814,7 @@ public sealed class FriendPresence : IAsyncDisposable
 					}
 				}
 
-				await RestAsync(sync, Every ?? (wait < Shortest ? Shortest : wait), held, tick.Failure == InboxFailure.Busy, ct).ConfigureAwait(false);
+				await RestAsync(sync, Every ?? (wait < Shortest ? Shortest : wait), held, tick.Failure == InboxFailure.Busy, unattended, ct).ConfigureAwait(false);
 			}
 		}
 		catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -798,9 +831,9 @@ public sealed class FriendPresence : IAsyncDisposable
 	/// <summary>
 	/// Until the next step is due: <paramref name="wait"/> at most, sooner when something on this PC changed (after <see cref="Gather"/>). While
 	/// <paramref name="held"/>, a wake changes nothing, except the person's own choice when the relay isn't <paramref name="busy"/>. A friend's
-	/// status that runs out meanwhile is said, with no request.
+	/// status that runs out meanwhile is said, with no request. While <paramref name="unattended"/>, it ends when someone is back at the PC.
 	/// </summary>
-	private async Task RestAsync(FriendSync sync, TimeSpan wait, bool held, bool busy, CancellationToken ct)
+	private async Task RestAsync(FriendSync sync, TimeSpan wait, bool held, bool busy, bool unattended, CancellationToken ct)
 	{
 		var started = System.Diagnostics.Stopwatch.GetTimestamp();
 		while (true)
@@ -817,6 +850,11 @@ public sealed class FriendPresence : IAsyncDisposable
 				left = until < Shortest ? Shortest : until;
 			}
 
+			if (unattended && IdleCheck < left)
+			{
+				left = IdleCheck;
+			}
+
 			var woken = await WokenAsync(left, ct).ConfigureAwait(false);
 			if (lapse is { } gone && _inbox.Now() >= gone)
 			{
@@ -828,6 +866,11 @@ public sealed class FriendPresence : IAsyncDisposable
 				await Task.Delay(Gather, ct).ConfigureAwait(false);
 				Drain();
 				return;
+			}
+
+			if (unattended && !held && Idle() < AwayIn)
+			{
+				return; // someone is back: said with the next step, now
 			}
 		}
 	}

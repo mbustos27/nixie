@@ -137,7 +137,7 @@ internal static class MemoryTrimmer
 	}
 
 	/// <summary>How long since the last key or mouse input anywhere on this PC; zero when Windows can't say.</summary>
-	private static TimeSpan IdleFor()
+	internal static TimeSpan IdleFor()
 	{
 		var info = new LastInputInfo { Size = (uint)Marshal.SizeOf<LastInputInfo>() };
 		return GetLastInputInfo(ref info) ? TimeSpan.FromMilliseconds(unchecked((uint)Environment.TickCount - info.Time)) : TimeSpan.Zero;

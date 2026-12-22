@@ -140,6 +140,12 @@ public partial class App : Application
 		status.MayNameTitles = async cancellationToken => (await statusNames.CheckAsync([], cancellationToken)).Open;
 		statusNames.ProfileChanged += status.ProfileChanged;
 		statusNames.LimitsChanged += status.ProfileChanged;
+		// away when nobody has been at the PC for five minutes, also with Nixie in front: Windows' last input, or Nixie's own (a gamepad)
+		status.IdleFor = () =>
+		{
+			var pc = Services.MemoryTrimmer.IdleFor();
+			return Services.UiTrail.SinceLastInput() is { } own && own < pc ? own : pc;
+		};
 		status.Start();
 		inbox.Said += (text, urgent) =>
 		{

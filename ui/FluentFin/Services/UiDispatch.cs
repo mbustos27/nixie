@@ -440,6 +440,27 @@ public static class UiTrail
 	/// <summary>1.12.3: the page shown and what it was opened for, as a crash's note says it ("SeasonPage, for a Season").</summary>
 	public static string PageNote => Volatile.Read(ref s_pageKind) is { } kind ? $"{Page}, for a {kind}" : Page;
 
+	/// <summary>
+	/// Nixie 1.23 (friend status): how long since the newest input in Nixie's own window (a key or a gamepad button that moves around, a
+	/// press, the wheel, typing); null when the trail holds none. Windows' own last-input time doesn't count a gamepad.
+	/// </summary>
+	public static TimeSpan? SinceLastInput()
+	{
+		lock (s_lock)
+		{
+			for (var i = s_last.Count - 1; i >= 0; i--)
+			{
+				var (at, what, _) = s_last[i];
+				if (what.StartsWith("pressed ", StringComparison.Ordinal) || what.StartsWith("press on ", StringComparison.Ordinal) || what is "wheel" or Typing)
+				{
+					return TimeSpan.FromMilliseconds(Math.Max(0, Environment.TickCount64 - at));
+				}
+			}
+
+			return null;
+		}
+	}
+
 	/// <summary>The newest input (a key that moves around, a press, the wheel, typing) and how long ago; "none yet" (any thread).</summary>
 	public static string LastInput()
 	{

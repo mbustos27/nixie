@@ -521,6 +521,46 @@ public sealed class FriendPresenceTests : IDisposable
 		Assert.Equal("Offline", bobs.Friends.Single().Line);
 	}
 
+	/// <summary>With Nixie in front, a PC nobody was at said Online for as long as Nixie was open: away only counted time behind another window.</summary>
+	[Fact]
+	public async Task In_front_with_nobody_at_the_pc_for_five_minutes_is_away_unless_a_film_plays()
+	{
+		var (sam, bob) = await Sharing(ShareLevel.Online);
+		var idle = FriendPresence.AwayAfter - TimeSpan.FromSeconds(10);
+		sam.Status.IdleFor = () => idle;
+		await Task.Delay(300);
+		Assert.Equal(PresenceState.Online, bob.Status.Of(sam.Me).Presence.State);
+
+		idle = FriendPresence.AwayAfter + TimeSpan.FromSeconds(1); // Nixie is in front the whole time
+		await Until(() => bob.Status.Of(sam.Me).Presence.State == PresenceState.Away);
+		sam.Status.Playing("film", false, null); // a film plays: nobody touches anything for two hours
+		await Until(() => bob.Status.Of(sam.Me).Presence.State == PresenceState.Online);
+		sam.Status.Playing("film", true, null); // paused, and still nobody there
+		await Until(() => bob.Status.Of(sam.Me).Presence.State == PresenceState.Away);
+		idle = TimeSpan.FromSeconds(2); // someone is back
+		await Until(() => bob.Status.Of(sam.Me).Presence.State == PresenceState.Online);
+	}
+
+	/// <summary>The same at the app's own pace: away comes when the five minutes are up, and someone coming back is seen, with no step of the pace in between.</summary>
+	[Fact]
+	public async Task Away_for_nobody_at_the_pc_comes_on_time_and_goes_when_someone_is_back()
+	{
+		var (sam, bob) = await _w.Friends(samAtRealPace: true);
+		var clock = System.Diagnostics.Stopwatch.StartNew();
+		var back = false;
+		sam.Status.IdleFor = () => back ? TimeSpan.Zero : FriendPresence.AwayAfter - TimeSpan.FromSeconds(1.5) + clock.Elapsed; // a second and a half short of away, and counting
+		Assert.Null(await sam.Status.ShareAsync(bob.Me, ShareLevel.Online));
+		await Until(() => bob.Status.Of(sam.Me).Presence.State == PresenceState.Online);
+		await Until(() => bob.Status.Of(sam.Me).Presence.State == PresenceState.Away);
+		Assert.InRange(clock.Elapsed.TotalSeconds, 1.4, 8);
+
+		var steps = _w.Relay.StatusCallsBy(sam.Me);
+		await Task.Delay(700); // it looks whether someone is back, and asks the relay nothing for that
+		Assert.Equal(steps, _w.Relay.StatusCallsBy(sam.Me));
+		back = true;
+		await Until(() => bob.Status.Of(sam.Me).Presence.State == PresenceState.Online);
+	}
+
 	private static HttpResponseMessage Busy(int seconds)
 	{
 		var busy = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
@@ -746,6 +786,7 @@ internal sealed class StatusWorld : IDisposable
 		{
 			Every = realPace ? null : TimeSpan.FromMilliseconds(40),
 			RetrySooner = RetrySooner,
+			IdleCheck = TimeSpan.FromMilliseconds(200), // 20 seconds in the app
 			Gather = TimeSpan.FromMilliseconds(10),
 		};
 		status.Start();
