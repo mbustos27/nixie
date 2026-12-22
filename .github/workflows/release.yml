@@ -184,6 +184,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
@@ -195,13 +196,16 @@ jobs:
         run: |
           set -euo pipefail
           VERSION=$(basename release/Nixie-*-win-x64.msi | sed 's/^Nixie-//; s/-win-x64\.msi$//')
-          # the tag goes on the commit the package was built from, which must be on main
+          # GitHub's token may not tag a commit whose workflow files differ from main's, so the tag goes on this run's commit. That is
+          # only right when everything the package is made of is the same there as in the commit it was built from.
           BUILT=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$PACKAGE_RUN" --jq .head_sha)
-          case "$(gh api "repos/$GITHUB_REPOSITORY/compare/$BUILT...main" --jq .status)" in ahead|identical) ;; *) echo "::error::the package's commit is not on main"; exit 1 ;; esac
+          git merge-base --is-ancestor "$BUILT" "$GITHUB_SHA" || { echo "::error::the package's commit is not on main"; exit 1; }
+          git diff --quiet "$BUILT" "$GITHUB_SHA" -- . ':!.github' ':!docs' ':!CHANGELOG.md' ':!README.md' ':!site' || { echo "::error::the source changed since the package was built: build it again"; exit 1; }
           (cd release && sha256sum -c Nixie-"$VERSION"-win-x64.msi.sha256 Nixie-"$VERSION"-win-x64.zip.sha256 Seaglass-"$VERSION"-win-x64.msi.sha256)
           awk -v h="## $VERSION" 'index($0, h) == 1 {on=1; next} on && /^## / {exit} on' CHANGELOG.md > notes.md
           test -s notes.md
+          sed -i "s#](docs/#](https://github.com/$GITHUB_REPOSITORY/blob/v$VERSION/docs/#g" notes.md
           { echo; echo "SHA-256: Nixie-$VERSION-win-x64.msi $(cut -d' ' -f1 "release/Nixie-$VERSION-win-x64.msi.sha256"), Nixie-$VERSION-win-x64.zip $(cut -d' ' -f1 "release/Nixie-$VERSION-win-x64.zip.sha256"). Windows 10 or 11 x64. No code signing, so SmartScreen says \"Unknown publisher\"."; } >> notes.md
           # a draft first: the updater only sees the release once every file is up
-          gh release create "v$VERSION" -R "$GITHUB_REPOSITORY" --target "$BUILT" --title "Nixie $VERSION" --notes-file notes.md --draft release/*
+          gh release create "v$VERSION" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Nixie $VERSION" --notes-file notes.md --draft release/*
           gh release edit "v$VERSION" -R "$GITHUB_REPOSITORY" --draft=false --latest
