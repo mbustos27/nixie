@@ -720,7 +720,7 @@
                         Style="{ThemeResource CaptionTextBlockStyle}"
                         Text="{x:Bind Controls.ElapsedText, Mode=OneWay}" />
                 </Grid>
-                <Slider
+                <controls:SpokenTimeSlider
                     x:Name="SeekBar"
                     AllowFocusOnInteraction="False"
                     Grid.Column="1"
@@ -1453,7 +1453,7 @@
                 ToolTipService.ToolTip="{x:Bind PlayPauseToolTip(Controls.IsPaused), Mode=OneWay}">
                 <FontIcon FontSize="18" Glyph="{x:Bind PlayPauseGlyph(Controls.IsPaused), Mode=OneWay}" />
             </Button>
-            <Slider
+            <controls:SpokenTimeSlider
                 x:Name="MiniSeek"
                 Grid.Column="1"
                 VerticalAlignment="Center"
