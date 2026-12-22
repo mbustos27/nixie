@@ -80,6 +80,15 @@ public class SeekSpeechTests
 		var slider = File.ReadAllText(Path.Combine(root, "FluentFin", "Controls", "SpokenTimeSlider.cs"));
 		Assert.Contains("DefaultStyleKey = typeof(Slider);", slider);
 
+		// and both bars also ask for WinUI's own slider style by its key, so the look does not rest on the default style key alone.
+		// The key is WinUI's (XamlControlsResources, merged in App.xaml), the same in every layout theme: the app must not define another
+		var player = System.Xml.Linq.XDocument.Load(Path.Combine(root, "FluentFin", "Controls", "MpvPlayerControls.xaml"));
+		var bars = player.Descendants().Where(e => e.Name.LocalName == "SpokenTimeSlider").ToList();
+		Assert.Equal(2, bars.Count);
+		Assert.All(bars, bar => Assert.Equal("{StaticResource DefaultSliderStyle}", (string?)bar.Attribute("Style")));
+		Assert.Contains("<XamlControlsResources", File.ReadAllText(Path.Combine(root, "FluentFin", "App.xaml")));
+		var redefined = new List<string>();
+
 		var byType = new List<string>();
 		var resources = new HashSet<string>(StringComparer.Ordinal);
 		foreach (var project in new[] { "FluentFin", "FluentFin.Plugins", "FluentFin.UI.Core" })
@@ -98,6 +107,11 @@ public class SeekSpeechTests
 						byType.Add($"{name}: {m.Value}");
 					}
 
+					if (text.Contains("x:Key=\"DefaultSliderStyle\"", StringComparison.Ordinal))
+					{
+						redefined.Add(name);
+					}
+
 					foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(text, "x:Key=\"(Slider\\w+)\""))
 					{
 						resources.Add(m.Groups[1].Value);
@@ -111,6 +125,7 @@ public class SeekSpeechTests
 			}
 		}
 
+		Assert.True(redefined.Count == 0, "DefaultSliderStyle is WinUI's key and the seek bars use it by name; a copy here would restyle them: " + string.Join(", ", redefined));
 		Assert.True(byType.Count == 0, "A style by type does not reach the seek bars' derived slider. Give it a key, or target SpokenTimeSlider too and update this test:\n" + string.Join("\n", byType));
 
 		// what does dress them: resources of Slider's own template, by its own keys (WinUI's lightweight styling), in the player and in the accents

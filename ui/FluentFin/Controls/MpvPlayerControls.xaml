@@ -730,6 +730,7 @@
                     Maximum="{x:Bind Seconds(Controls.DurationTicks), Mode=OneWay}"
                     Minimum="0"
                     StepFrequency="1"
+                    Style="{StaticResource DefaultSliderStyle}"
                     Value="{x:Bind Seconds(Controls.PositionTicks), Mode=OneWay}"
                     ValueChanged="OnSeekBarValueChanged" />
                 <Grid x:Name="RemainingCell" Grid.Column="2" VerticalAlignment="Center">
@@ -1531,6 +1532,7 @@
                 Minimum="0"
                 SmallChange="5"
                 StepFrequency="1"
+                Style="{StaticResource DefaultSliderStyle}"
                 ValueChanged="OnMiniSeekChanged" />
             <!--  Nixie 1.21: the time beside the seek slider from 440 epx wide up (it never wraps or runs into the buttons: it is trimmed)  -->
             <TextBlock
