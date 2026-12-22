@@ -1,5 +1,41 @@
 # Changelog
 
+## 1.22.0 - Unreleased
+
+Better Collections, easier subtitles, and safer sign-in away from home.
+
+- **Collections**
+  - Film series are found by title too, for servers that don't name them, and **Next in** suggests the next film of a series.
+  - **This week** repeats less from day to day, and stays the same while you look at it.
+  - A collection without a poster of its own shows up to four of its films'. A holiday keeps its row when its films are one series.
+  - A poster that fails to load is tried twice more, and a card without one shows its title.
+- **Subtitles**
+  - **C** turns subtitles on in your profile's language, not the file's first track. C, V and B say what they did, and the player's bar
+    shows whether subtitles are on.
+  - **Subtitle timing** is the one name for it now, with **Reset timing** in every theme. **Shift+Z** and **Shift+X** move subtitles a whole
+    second. **Sync subtitles** and **Find subtitles** replace Subtitle tools.
+- **PIN profiles on Silo:** when Silo wants the PIN again, Nixie asks once, never over a video, and saves your place after it. **Enter PIN** is
+  in the Account menu too.
+- **Sign-in away from home**
+  - When a server's home address isn't encrypted, Nixie no longer sends your saved sign-in there by itself on another network. It asks first.
+  - You can have it remember a network, and forget those again in the server's More options.
+  - **Requests** asks the same way before it signs in to Jellyseerr.
+- **Playback on Silo:** Play and then Pause on a video that was left paused for long ends paused.
+- **Accessibility:** Narrator is given the time on the seek bar, and names and messages it didn't get before. On Friends, the keyboard stays
+  in the list after Remove.
+- **Updates:** with two windows open, a download no longer fails because the other window has begun it.
+- **Server list:** it fits a narrow window, so More options is no longer cut off.
+
+**Checked:** 11,279 Core tests and 2,789 app tests passed, 0 failed. Off-screen against test servers: sign-in, Requests and the PIN prompt in
+Classic and Cinematic, posters in Drive-in, track lists and the seek bar in all four themes. We measured no difference in how fast Home opens.
+
+**Not checked:** a real Silo server asking for a PIN again, a real Jellyseerr, a real second network, Narrator by ear, a gamepad in the PIN
+prompt, 150% scaling on a real screen.
+
+**Known, not fixed:** a film series can still be missed (4 of 8 were found in our test). Some posters stay blank until your next visit. On a
+wired network Windows calls "Network", Requests asks once each time you start Nixie. If a server sends a video from another address,
+the player's sign-in goes to that address too, as before.
+
 ## 1.21.1 - 2026-12-22
 
 Posters on Silo that stayed blank, videos that wouldn't stay paused, and other fixes. No new features.
