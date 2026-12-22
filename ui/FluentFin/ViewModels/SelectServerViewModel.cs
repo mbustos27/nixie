@@ -658,7 +658,11 @@ public partial class SelectServerViewModel(ISettings settings,
 	private SavedServer RememberServer(string url, PublicSystemInfo info, bool typed = true)
 	{
 		var server = BuildServer(url, info, typed);
-		server.SiloUrl = "";
+		if (!Servers.Contains(server))
+		{
+			server.SiloUrl = ""; // a saved server's is cleared only once a sign-in at the typed address worked (SettleTyped)
+		}
+
 		SaveServer(server);
 		return server;
 	}
@@ -691,11 +695,15 @@ public partial class SelectServerViewModel(ISettings settings,
 			// 1.22 (the security review's Major 2, and its recheck): an address typed for a server that is already saved changes
 			// nothing saved. The id an address answers with is public, so any device can repeat it: the saved address and its
 			// network were replaced by the typed address and THIS network before any sign-in (the saved address with a
-			// trailing slash was enough), and every later start here sent the saved sign-in by itself. Typing it is the yes
-			// for this network and this run, and this run's sign-in goes to the typed address; a new address is saved only
+			// trailing slash was enough), and every later start here sent the saved sign-in by itself. This run's sign-in
+			// goes to the typed address, on this network (the saved home address typed is also the row's yes); a new address is saved only
 			// after a sign-in there worked (SettleTyped), and the same address on a new network is then offered, not taken
 			var now = NetworkNow();
-			Core.ServerAddressChoice.Allow(known.AddressKey(), now);
+			if (Core.ServerAddressChoice.SameAddress(url, known.LocalUrl))
+			{
+				Core.ServerAddressChoice.Allow(known.AddressKey(), now); // the saved home address itself: the row's yes too
+			}
+
 			Core.ServerAddressChoice.Typed(known.AddressKey(), url, isLocalAddress, now);
 		}
 		else if (isLocalAddress)

@@ -228,6 +228,64 @@ public sealed class Silo111SignInTests : IDisposable
 		return (run, server);
 	}
 
+	// ---- 1.22: the kept session is judged by the address it really goes to
+
+	/// <summary>
+	/// A server with a public Jellyfin address and no Silo address of its own, whose saved sign-in is a kept Silo session at
+	/// an http home address (one added through Silo's layer in 1.10; or one whose Silo address was lost). The "ask first"
+	/// gate judges the server's address (the public one: nothing to ask), but the kept token goes to the session's own. Away
+	/// from home nothing is sent there before the person's yes, at a start and from the page; at home it goes on by itself.
+	/// </summary>
+	[Fact]
+	public async Task AKeptSession_AtAnHttpHomeAddress_BesideAPublicJellyfinAddress_IsNotSentAwayFromHome_BeforeTheYes()
+	{
+		const string home = "http://192.168.1.30:8290";
+		var atHome = new NetworkFacts(true, ["HomeWifi"]);
+		var away = new NetworkFacts(true, ["CafeWifi"]);
+		FluentFin.Helpers.SavedServerExtensions.NetworkForTests.Value = atHome;
+		try
+		{
+			var first = Start();
+			var server = new SavedServer { Id = "den-kept-away", DisplayName = "Den", PublicUrl = "https://den.example.org", LocalNetworkNames = ["HomeWifi"] };
+			Assert.Null(await first.Auth.SignInToSilo(server, Session() with { SiloUrl = home }, "qa", remember: true));
+			Assert.Equal("", server.SiloUrl);
+			int Sent() => _silo.Requests.Count; // (read between the awaited steps only)
+
+			var before = Sent();
+
+			FluentFin.Helpers.SavedServerExtensions.NetworkForTests.Value = away;
+			var run = await Restart();
+			var saved = Assert.Single(run.Settings.Servers);
+			Assert.False(FluentFin.Helpers.SavedServerExtensions.SignInChoice(saved).AskFirst);            // the gate's own address is the public one: it asks nothing
+			Assert.True(run.Auth.SavedSignInHeld);
+			Assert.Equal(ServerAddressChoice.NotByItself("Den", home), run.Auth.SavedSignInProblem);
+			Assert.False(run.Auth.NativeSignInNeeded);
+			Assert.Equal(ServerList, Assert.Single(Pages(run)).Page);
+			Assert.False(await run.Auth.Authenticate(saved, Assert.Single(saved.Users))); // picked on a page: the same
+			Assert.Equal(before, Sent());                           // no request of any kind
+			Assert.NotEmpty(Assert.Single(saved.Users).Silo);       // kept
+
+			// the person's yes for this network: it goes on
+			ServerAddressChoice.Allow("den-kept-away", away);
+			Assert.True(await run.Auth.Authenticate(saved, Assert.Single(saved.Users)));
+			Assert.True(Sent() > before);
+			ServerAddressChoice.Forget("den-kept-away");
+
+			// at home it goes on by itself
+			FluentFin.Helpers.SavedServerExtensions.NetworkForTests.Value = atHome;
+			before = Sent();
+			var back = await Restart();
+			Assert.False(back.Auth.SavedSignInHeld);
+			Assert.Equal(Shell, Assert.Single(Pages(back)).Page);
+			Assert.True(Sent() > before);
+		}
+		finally
+		{
+			FluentFin.Helpers.SavedServerExtensions.NetworkForTests.Value = null;
+			ServerAddressChoice.Forget("den-kept-away");
+		}
+	}
+
 	// ---- a new native sign-in
 
 	[Fact]

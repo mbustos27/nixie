@@ -93,6 +93,18 @@ public partial class JellyfinAuthenticationService
 			return false;
 		}
 
+		// 1.22 (the review of the recheck, Major): the gate before this judged the SERVER's address. The kept session goes to
+		// Silo's own, which for a server with no Silo address of its own is the one kept with the session: an http home address
+		// beside a public Jellyfin one got the kept token unasked, away from home, at every start. Judged here by the address
+		// the token really goes to
+		if (silo.ReadSaved(user) is { } kept && SiloAddressOf(server, kept) is var goesTo && server.HoldsSecretAt(goesTo))
+		{
+			logger.LogInformation("[silo] a kept session was not sent by itself: Silo's address is an unencrypted local one, and this is not the network it was saved on");
+			SavedSignInHeld = true;
+			SavedSignInProblem = Core.ServerAddressChoice.NotByItself(NameOf(server), goesTo);
+			return false;
+		}
+
 		var clock = System.Diagnostics.Stopwatch.StartNew();
 		try
 		{

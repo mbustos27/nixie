@@ -611,7 +611,9 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 		}
 
 		// 1.11 (silo, S1): a Silo server's saved sign-in goes on natively (its kept session), a 1.10 one through Silo's layer included
-		if (IsSiloNative(server, user))
+		// (1.22: unless a Jellyfin address was typed for the server in this run: that sign-in is the typed address's, and a
+		// Silo server keeps its Silo address until it worked)
+		if (IsSiloNative(server, user) && (user.Kind == ServerSessionKind.Silo || Core.ServerAddressChoice.TypedFor(server.AddressKey(), SavedServerExtensions.NetworkNow()) is null))
 		{
 			return await ResumeNative(server, user, cancellationToken);
 		}

@@ -98,9 +98,14 @@ public static class SavedServerExtensions
 		}
 
 		FluentFin.Core.ServerAddressChoice.ForgetTyped(key);
+		// signed in at its plain Jellyfin address: it has no Silo address from here on (it may be another server now). Only
+		// now: this was cleared when the address was typed, so a failed or left sign-in lost the server's Silo address, and
+		// its kept Silo session was then judged by the server's other address
+		var wasSilo = server.SiloUrl.Length > 0;
+		server.SiloUrl = "";
 		if (FluentFin.Core.ServerAddressChoice.SameAddress(typed.Url, server.LocalUrl) || FluentFin.Core.ServerAddressChoice.SameAddress(typed.Url, server.PublicUrl))
 		{
-			return false;
+			return wasSilo;
 		}
 
 		if (typed.Local)
@@ -143,7 +148,8 @@ public static class SavedServerExtensions
 	public static FluentFin.Core.AddressChoice SignInChoice(this SavedServer server, FluentFin.Core.NetworkFacts? at = null)
 	{
 		var now = at ?? NetworkNow();
-		return string.IsNullOrWhiteSpace(server.SiloUrl)
+		// (an address typed for it in this run comes before its Silo address: SiloUrl stays until a Jellyfin sign-in works)
+		return string.IsNullOrWhiteSpace(server.SiloUrl) || FluentFin.Core.ServerAddressChoice.TypedFor(server.AddressKey(), now) is not null
 			? server.GetAddressChoice(now)
 			: new(server.SiloUrl, server.SignInIsAway(now) && !FluentFin.Core.ServerAddressChoice.Allowed(server.AddressKey(), now));
 	}
@@ -155,15 +161,15 @@ public static class SavedServerExtensions
 	{
 		var now = at ?? NetworkNow();
 		var (local, open) = server.Addresses();
+		if (FluentFin.Core.ServerAddressChoice.TypedFor(server.AddressKey(), now) is { } typed)
+		{
+			return FluentFin.Core.ServerAddressChoice.IsAway(typed.Url, [], now); // a typed address not yet proven by a sign-in: its refusal forgets nothing
+		}
+
 		if (!string.IsNullOrWhiteSpace(server.SiloUrl))
 		{
 			var onPublicHost = HostOf(server.SiloUrl) is { Length: > 0 } host && string.Equals(host, HostOf(open), StringComparison.OrdinalIgnoreCase);
 			return !onPublicHost && FluentFin.Core.ServerAddressChoice.IsAway(server.SiloUrl, server.KnownNames(now), now);
-		}
-
-		if (FluentFin.Core.ServerAddressChoice.TypedFor(server.AddressKey(), now) is { } typed)
-		{
-			return FluentFin.Core.ServerAddressChoice.IsAway(typed.Url, [], now); // a typed address not yet proven by a sign-in: its refusal forgets nothing
 		}
 
 		var url = FluentFin.Core.ServerAddressChoice.Decide(local, open, server.KnownNames(now), now, allowed: true).Url;

@@ -889,6 +889,76 @@ public sealed class SignInAddress122Tests : IDisposable
 		Assert.True(service.IndexOf("server.SettleTyped(", StringComparison.Ordinal) < service.IndexOf("server.NoteChosenNetwork(", StringComparison.Ordinal));
 	}
 
+	// ---- the review of the recheck (Major): a saved Silo server's Silo address stays until a Jellyfin sign-in works
+
+	/// <summary>
+	/// A saved Silo server (such as one added in 1.10: its id is its Jellyfin-layer address's too), and that Jellyfin address,
+	/// or any address a device repeats its id at, is typed. Until this fix the server's Silo address was cleared and saved
+	/// before the sign-in page opened: a failed or left sign-in lost it, and the kept Silo session was then judged by the
+	/// server's other address. It stays; this run's sign-in is judged by the typed address; only a sign-in that worked
+	/// clears it.
+	/// </summary>
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task AJellyfinAddressTypedForASavedSiloServer_KeepsItsSiloAddress_UntilASignInThereWorked(bool atHome)
+	{
+		const string silo = "http://192.168.1.30:8290";
+		const string layer = "http://192.168.1.30:8296";
+		var here = atHome ? Home : Cafe;
+		SavedServerExtensions.NetworkForTests.Value = here;
+		var den = Den(silo);
+		den.LocalUrl = layer;
+		_servers.Add(den);
+		var vm = Page(answersAs: "den");
+
+		await vm.CheckConnectivityAndGoToLoginCommand.ExecuteAsync(layer);
+
+		// the Jellyfin sign-in page opens for the saved server; nothing saved changed; the sign-in is the typed address's
+		_navigation.Verify(x => x.NavigateTo("FluentFin.ViewModels.LoginViewModel", den, false), Times.Once);
+		Assert.Equal((silo, layer), (den.SiloUrl, den.LocalUrl));
+		Assert.Equal(new AddressChoice(layer, false), den.SignInChoice(here));
+		Assert.True(den.SignInIsAway(here));                    // not yet proven by a sign-in: its refusal forgets nothing
+
+		// the sign-in failed (nothing settles it), or was left: back on the list it is the Silo server it was
+		await vm.OnNavigatedTo(null!);
+		Assert.Equal((silo, layer), (den.SiloUrl, den.LocalUrl));
+		Assert.Equal(silo, den.SignInChoice(here).Url);
+		Assert.NotEmpty(Assert.Single(den.Users).Silo);
+
+		// typed again, and this time the sign-in works: only now it has no Silo address
+		await vm.CheckConnectivityAndGoToLoginCommand.ExecuteAsync(layer + "/");
+		Assert.Equal(silo, den.SiloUrl);
+		Assert.True(den.SettleTyped(here));
+		Assert.Equal(("", layer), (den.SiloUrl, den.LocalUrl));
+		Assert.Equal(["HomeWifi"], den.LocalNetworkNames);
+	}
+
+	/// <summary>
+	/// The yes names an address. ANOTHER address typed for a saved server away from home is not the yes for its saved home
+	/// address: the row still asks afterwards, and a kept sign-in is not sent to the saved address by itself.
+	/// </summary>
+	[Fact]
+	public async Task AnotherAddressTypedForASavedServer_IsNotTheYes_ForItsSavedHomeAddress()
+	{
+		SavedServerExtensions.NetworkForTests.Value = Cafe;
+		var attic = Attic();
+		_servers.Add(attic);
+		var vm = Page();
+
+		await vm.CheckConnectivityAndGoToLoginCommand.ExecuteAsync("http://192.168.1.77:8096");
+		Assert.False(ServerAddressChoice.Allowed("attic", Cafe));
+		Assert.True(attic.HoldsSecretAt(Lan, Cafe));
+		await vm.OnNavigatedTo(null!);
+		Assert.Equal(new AddressChoice(Lan, true), attic.SignInChoice(Cafe));
+
+		// the saved address itself typed (in any spelling) is the yes, as the row's second press is
+		await vm.CheckConnectivityAndGoToLoginCommand.ExecuteAsync(Lan + "/");
+		Assert.True(ServerAddressChoice.Allowed("attic", Cafe));
+		await vm.OnNavigatedTo(null!);
+		Assert.Equal(new AddressChoice(Lan, false), attic.SignInChoice(Cafe));
+	}
+
 	// ---- what a typed address saves
 
 	[Fact]
