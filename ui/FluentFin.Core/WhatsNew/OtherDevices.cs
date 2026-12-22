@@ -4,13 +4,13 @@ namespace FluentFin.Core.WhatsNew;
 
 /// <summary>What plays on another of the user's devices, and where Continue here starts it.</summary>
 /// <param name="Device">"Living room TV"; the app's name when the device has none, else "Another device".</param>
-/// <param name="Position">Where it is, never past the end; zero when the server doesn't say.</param>
-/// <param name="Progress">0 to 100 for the bar; null without a length.</param>
+/// <param name="Position">Where it is, never past the end; null when the server doesn't say, which is not the start.</param>
+/// <param name="Progress">0 to 100 for the bar; null without a length or a position.</param>
 /// <param name="CanContinue">Continue here is offered: a film, an episode or a video, not live TV or music.</param>
-public sealed record OtherDevicePlay(string Key, string Device, string App, BaseItemDto Item, bool Paused, TimeSpan Position, double? Progress, bool CanContinue)
+public sealed record OtherDevicePlay(string Key, string Device, string App, BaseItemDto Item, bool Paused, TimeSpan? Position, double? Progress, bool CanContinue)
 {
 	/// <summary>"Playing at 12:34", "Paused at 1:02:03"; without a position "Playing" or "Paused".</summary>
-	public string Status => $"{(Paused ? "Paused" : "Playing")}{(Position > TimeSpan.Zero ? $" at {ItemLabels.FormatPosition(Position)}" : "")}";
+	public string Status => $"{(Paused ? "Paused" : "Playing")}{(Position is { } at && at > TimeSpan.Zero ? $" at {ItemLabels.FormatPosition(at)}" : "")}";
 }
 
 /// <summary>
@@ -58,13 +58,8 @@ public static class OtherDevices
 		var app = session.Client?.Trim() ?? "";
 		var name = session.DeviceName?.Trim() is { Length: > 0 } device ? device : app.Length > 0 ? app : "Another device";
 		var length = Math.Max(0, item.RunTimeTicks ?? 0);
-		var ticks = Math.Max(0, session.PlayState?.PositionTicks ?? 0);
-		if (length > 0)
-		{
-			ticks = Math.Min(ticks, length);
-		}
-
-		return new(key, name, app, item, session.PlayState?.IsPaused == true, TimeSpan.FromTicks(ticks),
+		long? ticks = session.PlayState?.PositionTicks is { } said ? Math.Clamp(said, 0, length > 0 ? length : long.MaxValue) : null;
+		return new(key, name, app, item, session.PlayState?.IsPaused == true, ticks is { } at ? TimeSpan.FromTicks(at) : null,
 			length > 0 ? 100.0 * ticks / length : null, ShuffleOrder.CanQueue(item));
 	}
 }

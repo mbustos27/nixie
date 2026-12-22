@@ -99,7 +99,12 @@ public sealed class OtherDevicesTests
 		var bare = Session("tv", length: 0);
 		bare.PlayState = null;
 		var play = Assert.Single(Of(bare));
-		Assert.Equal(("Playing", null), (play.Status, play.Progress));
+		Assert.Equal(("Playing", null, null), (play.Status, play.Progress, play.Position));
+
+		var unsaid = Session("tv"); // a length, and no place: not the start
+		unsaid.PlayState = new() { IsPaused = true };
+		play = Assert.Single(Of(unsaid));
+		Assert.Equal(("Paused", null, null, true), (play.Status, play.Progress, play.Position, play.CanContinue));
 	}
 
 	[Fact]

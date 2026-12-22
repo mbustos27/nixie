@@ -124,6 +124,47 @@ public sealed class SiloClientCatalogTests : IDisposable
 		Assert.All(page.Items, x => Assert.Equal(Movies, x.ParentId));
 	}
 
+	// Nixie 1.21 (shuffle): a library of no kind the index doesn't hold
+	[Theory]
+	[InlineData(60, 1)]
+	[InlineData(5000, 2)]
+	public async Task AMixedLibrarysShuffle_IsAStretchOfItsTitles_InTwoRequestsHoweverBig(int titles, int requests)
+	{
+		_fake.List = FakeSiloCatalog.Films(titles);
+		var library = new BaseItemDto { Id = (await _client.GetUserViews())[0].Id, Type = BaseItemDto_Type.CollectionFolder };
+		Assert.Equal(Math.Min(100, titles), (await _client.GetShuffleTitles(library, 100))!.Count);
+		var asked = _fake.Asked.Where(x => x.StartsWith("/api/v2/catalog?", StringComparison.Ordinal)).ToList();
+		Assert.InRange(asked.Count, 1, requests); // the stretch can be the first one
+		Assert.All(asked, x => Assert.Contains("type=video", x, StringComparison.Ordinal));
+	}
+
+	[Theory]
+	[InlineData(1000, 1100)] // the next stretch has some
+	[InlineData(0, 100)]
+	public async Task AMixedLibrarysShuffle_AStretchAllWatched_IsReadOnceMoreFromAnotherPlace(int place, int next)
+	{
+		_fake.List = FakeSiloCatalog.Films(5000);
+		for (var i = 0; i < 5000; i++)
+		{
+			_fake.List[i]["user_state"]!["played"] = i < next || i >= next + 100;
+		}
+
+		var picks = new Queue<int>([place, 0]);
+		_client.ShufflePlace = _ => picks.Dequeue();
+		var library = new BaseItemDto { Id = (await _client.GetUserViews())[0].Id, Type = BaseItemDto_Type.CollectionFolder };
+		var titles = await _client.GetShuffleTitles(library, 100);
+		Assert.Equal($"Title {next:D5}", titles![0].Name);
+		Assert.InRange(_fake.Asked.Count(x => x.StartsWith("/api/v2/catalog?", StringComparison.Ordinal)), 2, 3);
+	}
+
+	[Fact]
+	public async Task AMixedLibrarysShuffle_SiloCouldNotAnswer_IsNull()
+	{
+		var library = new BaseItemDto { Id = (await _client.GetUserViews())[0].Id, Type = BaseItemDto_Type.CollectionFolder };
+		_fake.Route("/api/v2/catalog", (_, _) => throw new SiloException(SiloFailure.Unreachable));
+		Assert.Null(await _client.GetShuffleTitles(library, 100));
+	}
+
 	// Nixie 1.12.3 (the review's Major): a library's pages in the sort it shows, where Silo's catalog sorts by it (one term)
 	[Theory]
 	[InlineData(ItemSortBy.DateCreated, SortOrder.Descending, "sort=-added_at")]

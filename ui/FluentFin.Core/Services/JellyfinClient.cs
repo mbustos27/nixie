@@ -249,16 +249,22 @@ public partial class JellyfinClient(ILogger<JellyfinClient> logger,
 		}
 	}
 
-	public async Task<List<SessionInfoDto>> GetActiveSessions()
+	// Nixie 1.21: Home reads this every 30 s, so of a run of failures only the first is a warning
+	private bool _sessionsUnread;
+
+	public async Task<List<SessionInfoDto>?> GetActiveSessions()
 	{
 		try
 		{
-			return await _jellyfinApiClient.Sessions.GetAsync(x => x.QueryParameters.ActiveWithinSeconds = 960) ?? [];
+			var sessions = await _jellyfinApiClient.Sessions.GetAsync(x => x.QueryParameters.ActiveWithinSeconds = 960) ?? [];
+			_sessionsUnread = false;
+			return sessions;
 		}
 		catch (Exception ex)
 		{
-			logger.LogError(ex, @"Unhandled exception");
-			return [];
+			logger.Log(_sessionsUnread ? LogLevel.Debug : LogLevel.Warning, "The active sessions could not be read: {Error}", ex.Message);
+			_sessionsUnread = true;
+			return null;
 		}
 	}
 

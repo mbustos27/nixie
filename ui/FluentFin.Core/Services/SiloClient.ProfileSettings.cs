@@ -28,11 +28,16 @@ public interface ISiloProfileSettings
 	/// </summary>
 	Task<SiloSettingsSaved?> SaveProfileSettingsAsync(SiloProfileValues change, CancellationToken cancellationToken = default);
 
+	/// <summary>The signed-in profile's name for <see cref="KeepOnThisPcAsync"/>: a page notes it when it shows the settings. Null with no native sign-in.</summary>
+	string? ProfileKey { get; }
+
 	/// <summary>
-	/// Makes <paramref name="values"/> all that this PC keeps over the profile's (a null follows Silo again). Nothing is sent. False when it
-	/// couldn't be kept.
+	/// Keeps what <paramref name="picked"/> says for this PC only, over the profile's, and lets go of this PC's own choice of each setting
+	/// <paramref name="back"/> names (it follows Silo again); the rest of what is kept stays. Nothing is sent. In force at once
+	/// (<see cref="KeptProfileSettings"/>), and written off the caller's thread (another window can hold the file for seconds), each profile's
+	/// changes in their order, whoever is signed in by then. False when it couldn't be written: it is no longer in force then.
 	/// </summary>
-	bool KeepOnThisPc(SiloProfileValues values);
+	Task<bool> KeepOnThisPcAsync(string profile, SiloProfileValues picked, SiloProfileValues back);
 
 	/// <summary>
 	/// The settings in force from what this PC keeps, with nothing asked of Silo. <paramref name="copyIsFresh"/>: the copy is what Silo just
@@ -77,11 +82,11 @@ public sealed partial class SiloClient : ISiloProfileSettings
 			store.Change(key, kept => kept with { Copy = silo }); // only a read that answered replaces the copy
 		}
 
-		return Follow(SiloProfileSettings.Resolve(store.InForce(key), silo));
+		return Follow(SiloProfileSettings.Resolve(InForce(store, key), silo));
 	}
 
 	public SiloResolvedSettings? KeptProfileSettings(bool copyIsFresh) =>
-		HomeSession is not null && ProfileSettings?.InForce(SessionKey) is { } kept ? SiloProfileSettings.Resolve(kept, copyIsFresh ? kept.Copy : null) : null;
+		HomeSession is not null && ProfileSettings is { } store && InForce(store, SessionKey) is { } kept ? SiloProfileSettings.Resolve(kept, copyIsFresh ? kept.Copy : null) : null;
 
 	// the players read the session's copy (PlaybackPreferences): it follows every read and change
 	private SiloResolvedSettings Follow(SiloResolvedSettings now)
@@ -133,6 +138,8 @@ public sealed partial class SiloClient : ISiloProfileSettings
 		}
 
 		var key = SessionKey;
+		await WrittenOf(key).ConfigureAwait(false); // the changes made before this save are in the file
+		var began = InForce(store, key).ThisPc;
 		var taken = SiloProfileValues.None;
 		var kept = true;
 		foreach (var (part, writes) in SiloProfileSettings.WritesOf(change))
@@ -161,7 +168,7 @@ public sealed partial class SiloClient : ISiloProfileSettings
 					{
 						// a value taken away gives way to one only Silo knows, and half of a setting isn't one: the copy no longer says either
 						var copy = was.Copy ?? SiloProfileValues.None;
-						return new SiloKeptSettings(whole ? was.ThisPc.Without(part) : was.ThisPc, whole && writes[0].Value is not null ? part.Over(copy) : copy.Without(part));
+						return new SiloKeptSettings(whole ? was.ThisPc.Without(part.Where(was.ThisPc, began)) : was.ThisPc, whole && writes[0].Value is not null ? part.Over(copy) : copy.Without(part));
 					});
 				}
 			}
@@ -173,20 +180,105 @@ public sealed partial class SiloClient : ISiloProfileSettings
 			store.Change(key, was => was with { Copy = silo });
 		}
 
-		return key != SessionKey ? null : new SiloSettingsSaved(taken, change.Without(taken), Follow(SiloProfileSettings.Resolve(store.InForce(key), silo)), kept);
+		return key != SessionKey ? null : new SiloSettingsSaved(taken, change.Without(taken), Follow(SiloProfileSettings.Resolve(InForce(store, key), silo)), kept);
 	}
 
-	public bool KeepOnThisPc(SiloProfileValues values)
+	// ---- this PC's changes: a queue per profile
+
+	private sealed record Waiting(SiloProfileValues Picked, SiloProfileValues Back)
 	{
-		ArgumentNullException.ThrowIfNull(values);
-		if (HomeSession is null || ProfileSettings is not { } store || !store.Change(SessionKey, kept => kept with { ThisPc = values }))
+		public SiloKeptSettings On(SiloKeptSettings kept) => kept with { ThisPc = Picked.Over(kept.ThisPc.Without(Back)) };
+	}
+
+	private readonly Lock _keepGate = new();
+	private readonly Dictionary<string, List<Waiting>> _keepWaiting = new(StringComparer.Ordinal);
+	private readonly Dictionary<string, Task<bool>> _keepLast = new(StringComparer.Ordinal);
+
+	public string? ProfileKey => HomeSession is null || ProfileSettings is null ? null : SessionKey;
+
+	public Task<bool> KeepOnThisPcAsync(string profile, SiloProfileValues picked, SiloProfileValues back)
+	{
+		ArgumentNullException.ThrowIfNull(picked);
+		ArgumentNullException.ThrowIfNull(back);
+		if (ProfileSettings is not { } store)
 		{
-			return false;
+			return Task.FromResult(false);
 		}
 
-		Follow(SiloProfileSettings.Resolve(store.InForce(SessionKey), null));
-		return true;
+		var change = new Waiting(picked, back);
+		Task<bool> write;
+		lock (_keepGate)
+		{
+			var before = _keepLast.GetValueOrDefault(profile);
+			if (!_keepWaiting.TryGetValue(profile, out var waiting))
+			{
+				_keepWaiting[profile] = waiting = [];
+			}
+
+			waiting.Add(change);
+			_keepLast[profile] = write = Task.Run(() => WriteAsync(store, profile, change, before));
+		}
+
+		FollowKept(store, profile);
+		return write;
 	}
+
+	private async Task<bool> WriteAsync(SiloProfileSettingsStore store, string profile, Waiting change, Task? before)
+	{
+		if (before is not null)
+		{
+			await before.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+		}
+
+		var written = false;
+		try
+		{
+			return written = store.Change(profile, change.On);
+		}
+		finally
+		{
+			lock (_keepGate)
+			{
+				_keepWaiting[profile].Remove(change);
+			}
+
+			if (!written)
+			{
+				FollowKept(store, profile);
+			}
+		}
+	}
+
+	private void FollowKept(SiloProfileSettingsStore store, string profile)
+	{
+		if (HomeSession is not null && profile == SessionKey)
+		{
+			Follow(SiloProfileSettings.Resolve(InForce(store, profile), null));
+		}
+	}
+
+	// what the file says with the changes still to be written over it. The list first: one written meanwhile is laid on twice, never missed
+	private SiloKeptSettings InForce(SiloProfileSettingsStore store, string profile)
+	{
+		Waiting[] waiting;
+		lock (_keepGate)
+		{
+			waiting = _keepWaiting.TryGetValue(profile, out var list) ? [.. list] : [];
+		}
+
+		return waiting.Aggregate(store.InForce(profile), (kept, change) => change.On(kept));
+	}
+
+	private Task WrittenOf(string? profile = null)
+	{
+		lock (_keepGate)
+		{
+			return Task.WhenAll(_keepLast.Where(x => profile is null || x.Key == profile).Select(x => x.Value));
+		}
+	}
+
+	/// <summary>The close: every change made on this PC is written, or <paramref name="most"/> has passed. Never throws.</summary>
+	public async Task SettingsWrittenAsync(TimeSpan most) => await WrittenOf().WaitAsync(most).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
 
 	private async Task<SiloProfileValues?> ReadEffectiveAsync(ISiloHomeSession session, CancellationToken cancellationToken)
 	{

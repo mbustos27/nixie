@@ -110,6 +110,8 @@ public sealed class WhatsNewScreensTests : IDisposable
 
 	private static IndexSnapshot Index(params IndexEntry[] entries) => new([], entries, new Dictionary<Guid, SeriesPlays>(), HasPeople: false, DateTimeOffset.UtcNow);
 
+	private static BaseItemDto Library(Guid id, BaseItemDto_CollectionType? type = null) => new() { Id = id, Name = "Mixed", Type = BaseItemDto_Type.CollectionFolder, CollectionType = type };
+
 	private static IndexEntry Entry(Guid library, string name, IndexKind kind, bool played = false, string? premiere = null) =>
 		new() { Id = Guid.NewGuid(), Name = name, Kind = kind, LibraryId = library, Played = played, PremiereDate = premiere };
 
@@ -120,7 +122,7 @@ public sealed class WhatsNewScreensTests : IDisposable
 		var shows = Enumerable.Range(0, 40).Select(x => Entry(library, $"Show {x}", IndexKind.Series, played: x == 0)).ToArray();
 		_client.Setup(x => x.GetSeriesEpisodes(It.IsAny<Guid>())).ReturnsAsync(() => new BaseItemDtoQueryResult { Items = [Episode(1, 1), Episode(1, 2)] });
 
-		var queue = await ShuffleSource.OfLibrary(_client.Object, Index(shows), library, _ => 0);
+		var queue = await ShuffleSource.OfLibrary(_client.Object, Index(shows), Library(library), _ => 0);
 
 		Assert.Equal(2 * ShuffleSource.ShowsRead, queue!.Count);
 		_client.Verify(x => x.GetSeriesEpisodes(It.IsAny<Guid>()), Times.Exactly(ShuffleSource.ShowsRead));
@@ -133,7 +135,7 @@ public sealed class WhatsNewScreensTests : IDisposable
 		var library = Guid.NewGuid();
 		var mine = Enumerable.Range(0, 150).Select(x => Entry(library, $"Film {x}", IndexKind.Movie)).ToArray();
 
-		var queue = await ShuffleSource.OfLibrary(_client.Object, Index([.. mine, Entry(Guid.NewGuid(), "Other", IndexKind.Movie)]), library, n => n - 1);
+		var queue = await ShuffleSource.OfLibrary(_client.Object, Index([.. mine, Entry(Guid.NewGuid(), "Other", IndexKind.Movie)]), Library(library), n => n - 1);
 
 		Assert.Equal(ShuffleSource.Most, queue!.Count);
 		Assert.DoesNotContain(queue, x => x.Name == "Other");
@@ -145,25 +147,82 @@ public sealed class WhatsNewScreensTests : IDisposable
 	{
 		var library = Guid.NewGuid();
 		_client.Setup(x => x.GetSeriesEpisodes(It.IsAny<Guid>())).ReturnsAsync((BaseItemDtoQueryResult?)null);
-		Assert.Null(await ShuffleSource.OfLibrary(_client.Object, Index(Entry(library, "Show", IndexKind.Series)), library, _ => 0));
-		Assert.Empty((await ShuffleSource.OfLibrary(_client.Object, Index(), library, _ => 0))!);
+		Assert.Null(await ShuffleSource.OfLibrary(_client.Object, Index(Entry(library, "Show", IndexKind.Series)), Library(library), _ => 0));
+	}
+
+	private void Titles(Guid library, IReadOnlyList<BaseItemDto>? titles) =>
+		_client.Setup(x => x.GetShuffleTitles(It.Is<BaseItemDto>(l => l.Id == library), ShuffleSource.Most, It.IsAny<CancellationToken>())).ReturnsAsync(titles);
+
+	[Theory]
+	[InlineData(null)]
+	[InlineData(BaseItemDto_CollectionType.Unknown)]
+	public async Task A_library_the_index_does_not_hold_is_asked_of_the_server_and_plays(BaseItemDto_CollectionType? type)
+	{
+		var library = Library(Guid.NewGuid(), type);
+		BaseItemDto film = new() { Id = Guid.NewGuid(), Type = BaseItemDto_Type.Movie }, episode = Episode(1, 1), folder = new() { Id = Guid.NewGuid(), Type = BaseItemDto_Type.Folder };
+		Episodes(Show, episode);
+		Titles(library.Id!.Value, [film, new() { Id = Show, Type = BaseItemDto_Type.Series }, folder]);
+		Assert.True(ShuffleSource.OffersLibrary(library));
+
+		await WithoutIndex(() => Commands().ShuffleLibrary(library));
+
+		Assert.Equal(Ids(film, episode).Order(), Queued().Queue.ItemIds.Order());
+		Assert.Empty(_said);
+		Assert.Equal(2, (await ShuffleSource.OfLibrary(_client.Object, Index(Entry(Guid.NewGuid(), "Other", IndexKind.Movie)), library, _ => 0))!.Count);
 	}
 
 	[Fact]
-	public async Task A_library_not_read_yet_says_so()
+	public async Task A_library_the_server_does_not_answer_for_is_a_failure_and_an_empty_one_has_nothing()
+	{
+		var library = Library(Guid.NewGuid());
+		Titles(library.Id!.Value, null);
+		await WithoutIndex(() => Commands().ShuffleLibrary(library));
+		Titles(library.Id!.Value, []);
+		await WithoutIndex(() => Commands().ShuffleLibrary(library));
+
+		Assert.StartsWith("Couldn't shuffle Mixed. ", _said[0], StringComparison.Ordinal);
+		Assert.Equal("There's nothing in Mixed to shuffle.", _said[1]);
+		Assert.Empty(_navigation.Invocations);
+	}
+
+	[Fact]
+	public async Task A_library_the_server_is_too_slow_for_says_so_and_a_page_left_says_and_plays_nothing()
+	{
+		var library = Library(Guid.NewGuid());
+		var asked = new List<CancellationToken>();
+		var answer = new TaskCompletionSource<IReadOnlyList<BaseItemDto>?>();
+		_client.Setup(x => x.GetShuffleTitles(It.IsAny<BaseItemDto>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+			.Returns<BaseItemDto, int, CancellationToken>((_, _, token) => { asked.Add(token); return answer.Task; });
+		var commands = Commands();
+		commands.ShuffleWait = TimeSpan.FromMilliseconds(50);
+		await WithoutIndex(() => commands.ShuffleLibrary(library));
+		Assert.Matches("^Couldn't shuffle Mixed\\. .+ took too long to answer\\. Try again in a moment\\.$", Assert.Single(_said));
+
+		commands.ShuffleWait = TimeSpan.FromMinutes(5);
+		using var page = new CancellationTokenSource();
+		await WithoutIndex(async () =>
+		{
+			var shuffle = commands.ShuffleLibrary(library, page.Token);
+			await page.CancelAsync();
+			await shuffle.WaitAsync(TimeSpan.FromSeconds(20));
+		});
+		Assert.Single(_said);
+		Assert.Empty(_navigation.Invocations);
+		Assert.All(asked, x => Assert.True(x.IsCancellationRequested));
+	}
+
+	private static async Task WithoutIndex(Func<Task> act)
 	{
 		var before = SmartCollectionServices.Index;
 		SmartCollectionServices.Index = null;
 		try
 		{
-			await Commands().ShuffleLibrary(new() { Id = Guid.NewGuid(), Name = "Films" });
+			await act();
 		}
 		finally
 		{
 			SmartCollectionServices.Index = before;
 		}
-
-		Assert.Contains("still reading this library", Assert.Single(_said), StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -215,9 +274,88 @@ public sealed class WhatsNewScreensTests : IDisposable
 		Assert.Equal(TimeSpan.FromMinutes(3).Ticks, Queued().Queue.StartPositionTicks);
 	}
 
+	[Fact]
+	public async Task Continue_here_without_a_place_starts_at_the_servers_resume_point_and_never_restarts_the_film()
+	{
+		var play = Assert.Single(OtherDevices.Of([NoPlace("TV", Film)], Me, "this-pc", DateTimeOffset.UtcNow));
+		Assert.Null(play.Position);
+
+		await Commands().ContinueHere(Film, play.Position); // the server doesn't answer
+		Assert.Empty(_navigation.Invocations);
+		Assert.StartsWith("Couldn't continue Winter Light. ", Assert.Single(_said), StringComparison.Ordinal);
+
+		_client.Setup(x => x.GetItem(Film.Id!.Value)).ReturnsAsync(new BaseItemDto { Id = Film.Id, UserData = new() { PlaybackPositionTicks = TimeSpan.FromMinutes(42).Ticks } });
+		await Commands().ContinueHere(Film, play.Position);
+		Assert.Equal(TimeSpan.FromMinutes(42).Ticks, Queued().Queue.StartPositionTicks);
+	}
+
+	[Fact]
+	public async Task Continue_here_at_the_very_start_starts_there()
+	{
+		await Commands().ContinueHere(Film, TimeSpan.Zero);
+		Assert.Equal(0, Queued().Queue.StartPositionTicks);
+		_client.Verify(x => x.GetItem(It.IsAny<Guid>()), Times.Never);
+	}
+
+	private static SessionInfoDto NoPlace(string device, BaseItemDto item)
+	{
+		var session = Plays(device, item);
+		session.PlayState = new() { IsPaused = false };
+		return session;
+	}
+
 	// ---- On your other devices -------------------------------------------------------------------------------------
 
-	private HomeViewModel Home(HomeCache cache) => new(_client.Object, Observable.Never<IOutboundWebSocketMessage>(), Commands(), cache);
+	private HomeViewModel Home(HomeCache cache, TimeProvider? time = null) => new(_client.Object, Observable.Never<IOutboundWebSocketMessage>(), Commands(), cache, null, time);
+
+	private sealed class Moved : TimeProvider
+	{
+		public TimeSpan By { get; set; }
+
+		public override DateTimeOffset GetUtcNow() => base.GetUtcNow() + By;
+	}
+
+	[Fact]
+	public async Task A_row_not_read_for_sixteen_minutes_goes()
+	{
+		SessionInfo.DeviceId = "this-pc";
+		_client.Setup(x => x.GetActiveSessions()).ReturnsAsync([Plays("TV", Film, 25)]);
+		using var cache = Cache();
+		var time = new Moved();
+		var home = Home(cache, time);
+		await home.OnNavigatedTo(null!);
+		await home.RefreshOtherDevices();
+		_client.Setup(x => x.GetActiveSessions()).ReturnsAsync((List<SessionInfoDto>?)null);
+
+		time.By = TimeSpan.FromMinutes(15);
+		await home.RefreshOtherDevices();
+		Assert.True(home.HasOtherDevices);
+		time.By = TimeSpan.FromMinutes(17);
+		await home.RefreshOtherDevices();
+		Assert.False(home.HasOtherDevices);
+	}
+
+	[Fact]
+	public async Task The_row_is_read_as_soon_as_the_pause_ends_on_the_pages_thread()
+	{
+		using var cache = Cache();
+		var home = Home(cache);
+		home.DevicesPause = new PauseGate();
+		await home.OnNavigatedTo(null!);
+		var queued = new List<Action>();
+		var watch = home.RefreshAfterPause(queued.Add);
+		home.DevicesPause.Set("display off", true);
+		Assert.Empty(queued);
+		home.DevicesPause.Set("display off", false);
+		_client.Verify(x => x.GetActiveSessions(), Times.Never); // on the page's thread only
+		Assert.Single(queued)();
+		_client.Verify(x => x.GetActiveSessions(), Times.Once);
+
+		watch.Dispose();
+		home.DevicesPause.Set("standby", true);
+		home.DevicesPause.Set("standby", false);
+		Assert.Single(queued);
+	}
 
 	private HomeCache Cache() => new(_folder, Observable.Never<IOutboundWebSocketMessage>(), new CoreListLogger<HomeCache>(), TimeProvider.System);
 
@@ -248,6 +386,44 @@ public sealed class WhatsNewScreensTests : IDisposable
 	}
 
 	[Fact]
+	public async Task A_read_that_failed_leaves_the_row_and_its_card_as_they_are()
+	{
+		SessionInfo.DeviceId = "this-pc";
+		_client.Setup(x => x.GetActiveSessions()).ReturnsAsync([Plays("TV", Film, 25)]);
+		using var cache = Cache();
+		var home = Home(cache);
+		await home.OnNavigatedTo(null!);
+		await home.RefreshOtherDevices();
+		var card = Assert.Single(home.OtherDeviceCards);
+
+		_client.Setup(x => x.GetActiveSessions()).ReturnsAsync((List<SessionInfoDto>?)null);
+		await home.RefreshOtherDevices();
+		Assert.Same(card, Assert.Single(home.OtherDeviceCards));
+		Assert.True(home.HasOtherDevices);
+
+		_client.Setup(x => x.GetActiveSessions()).ReturnsAsync([]); // an answer with nothing playing does end it
+		await home.RefreshOtherDevices();
+		Assert.False(home.HasOtherDevices);
+	}
+
+	[Fact]
+	public async Task With_the_display_off_or_the_window_minimised_nothing_is_asked()
+	{
+		SessionInfo.DeviceId = "this-pc";
+		using var cache = Cache();
+		var home = Home(cache);
+		home.DevicesPause = new PauseGate();
+		await home.OnNavigatedTo(null!);
+		home.DevicesPause.Set("display off", true);
+		await home.RefreshOtherDevices();
+		_client.Verify(x => x.GetActiveSessions(), Times.Never);
+
+		home.DevicesPause.Set("display off", false);
+		await home.RefreshOtherDevices();
+		_client.Verify(x => x.GetActiveSessions(), Times.Once);
+	}
+
+	[Fact]
 	public void A_card_is_updated_in_place_and_goes_when_its_device_stops()
 	{
 		using var cache = Cache();
@@ -273,7 +449,7 @@ public sealed class WhatsNewScreensTests : IDisposable
 	public async Task An_answer_for_a_home_left_is_dropped_and_a_home_left_asks_nothing()
 	{
 		SessionInfo.DeviceId = "this-pc";
-		var answer = new TaskCompletionSource<List<SessionInfoDto>>();
+		var answer = new TaskCompletionSource<List<SessionInfoDto>?>();
 		_client.Setup(x => x.GetActiveSessions()).ReturnsAsync([]);
 		using var cache = Cache();
 		var home = Home(cache);
@@ -326,8 +502,8 @@ public sealed class WhatsNewScreensTests : IDisposable
 
 	private CalendarViewModel Calendar() => new(_client.Object, Commands(), index: null, new Noon());
 
-	private void Releases(IReadOnlyList<BaseItemDto>? items) =>
-		_client.Setup(x => x.GetReleases(It.IsAny<DateOnly>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>())).ReturnsAsync(items);
+	private void Releases(IReadOnlyList<BaseItemDto>? items, bool whole = true) =>
+		_client.Setup(x => x.GetReleases(It.IsAny<DateOnly>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>())).ReturnsAsync(items is null ? null : new ReleasesRead(items, whole));
 
 	[Fact]
 	public async Task The_calendar_has_the_coming_days_first_then_the_past_ones_newest_first()
@@ -372,6 +548,29 @@ public sealed class WhatsNewScreensTests : IDisposable
 		await page.State.RetryCommand.ExecuteAsync(null);
 		Assert.True(page.State.IsEmpty);
 		Assert.Equal("Nothing on the calendar", page.State.Title);
+	}
+
+	[Fact]
+	public async Task A_part_not_read_never_says_nothing_came_out_and_is_said_beside_what_was_read()
+	{
+		Releases([], whole: false);
+		var page = Calendar();
+		await page.OnNavigatedTo(null!);
+		Assert.Equal((true, "Couldn't load the calendar"), (page.State.IsFailed, page.State.Title));
+
+		Releases([Aired(1, 90)], whole: false); // Upcoming's only episode is past the days shown
+		await page.State.RetryCommand.ExecuteAsync(null);
+		Assert.True(page.State.IsFailed);
+
+		Releases([Aired(1, 3)], whole: false);
+		await page.State.RetryCommand.ExecuteAsync(null);
+		Assert.True(page.State.HasProblem);
+		Assert.Equal("Some of the calendar couldn't be loaded", page.State.Title);
+		Assert.Single(page.Sections);
+
+		Releases([Aired(1, 3)]);
+		await page.State.RetryCommand.ExecuteAsync(null);
+		Assert.False(page.State.HasProblem);
 	}
 
 	[Fact]
@@ -420,7 +619,8 @@ public sealed class ReleasesRequestTests : IAsyncLifetime
 
 		var titles = await _client.GetReleases(today.AddDays(-14), today.AddDays(60));
 
-		Assert.Single(titles!);
+		Assert.Single(titles!.Items);
+		Assert.True(titles.Whole);
 		var items = _server.ApiRequests.Where(x => x.Path == "/Items").Select(x => string.Join("&", x.Query.AllKeys.Select(k => $"{k}={x.Query[k]}"))).ToList();
 		Assert.Equal(2, items.Count);
 		Assert.All(items, x => Assert.Contains("limit=300", x, StringComparison.OrdinalIgnoreCase));
@@ -435,9 +635,39 @@ public sealed class ReleasesRequestTests : IAsyncLifetime
 		_server.Respond("/Items", 500, "");
 		_server.Respond("/Shows/Upcoming", 200, One(Guid.NewGuid(), "Coming"));
 		var today = DateOnly.FromDateTime(DateTime.Now);
-		Assert.Single((await _client.GetReleases(today.AddDays(-14), today.AddDays(60)))!);
+		var some = await _client.GetReleases(today.AddDays(-14), today.AddDays(60));
+		Assert.Single(some!.Items);
+		Assert.False(some.Whole);
+
+		_server.Respond("/Shows/Upcoming", 200, """{"Items":[],"TotalRecordCount":0}""");
+		some = await _client.GetReleases(today.AddDays(-14), today.AddDays(60));
+		Assert.Equal((0, false), (some!.Items.Count, some.Whole)); // empty, and not known to be
 
 		_server.Respond("/Shows/Upcoming", 500, "");
 		Assert.Null(await _client.GetReleases(today.AddDays(-14), today.AddDays(60)));
+	}
+
+	[Fact]
+	public async Task Sessions_that_could_not_be_read_are_no_answer_not_an_empty_list()
+	{
+		_server.Respond("/Sessions", 500, "");
+		Assert.Null(await _client.GetActiveSessions());
+		_server.Respond("/Sessions", 200, "[]");
+		Assert.Empty((await _client.GetActiveSessions())!);
+	}
+
+	[Fact]
+	public async Task A_mixed_librarys_shuffle_asks_for_a_random_page_of_films_shows_and_videos()
+	{
+		var library = new BaseItemDto { Id = Guid.NewGuid(), Type = BaseItemDto_Type.CollectionFolder };
+		_server.Respond("/Items", 200, One(Guid.NewGuid(), "Film"));
+		Assert.Single((await _client.GetShuffleTitles(library, 100))!);
+
+		var asked = Assert.Single(_server.ApiRequests, x => x.Path == "/Items").Query;
+		Assert.Equal(("Random", "IsUnplayed", "100", "true"), (asked["sortBy"], asked["filters"], asked["limit"], asked["recursive"]?.ToLowerInvariant()));
+		Assert.Equal("Movie,Series,Video", asked["includeItemTypes"]);
+
+		_server.Respond("/Items", 500, "");
+		Assert.Null(await _client.GetShuffleTitles(library, 100));
 	}
 }

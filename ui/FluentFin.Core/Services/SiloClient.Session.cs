@@ -219,8 +219,8 @@ public sealed partial class SiloClient
 		}
 
 		// 1.21: as this PC's own choices, over the Silo profile's (SiloProfileSettings.Resolve): only what differs from what is in force
-		return KeptProfileSettings(copyIsFresh: false) is { } now && KeepOnThisPc(now.ThisPcWith(new SiloProfileValues(configuration.AudioLanguagePreference ?? "",
-			configuration.SubtitleLanguagePreference ?? "", configuration.SubtitleMode ?? now.Values.SubtitleMode, configuration.EnableNextEpisodeAutoPlay ?? now.Values.NextEpisode)));
+		return KeptProfileSettings(copyIsFresh: false) is { } now && await KeepOnThisPcAsync(SessionKey, now.Changed(new SiloProfileValues(configuration.AudioLanguagePreference ?? "",
+			configuration.SubtitleLanguagePreference ?? "", configuration.SubtitleMode ?? now.Values.SubtitleMode, configuration.EnableNextEpisodeAutoPlay ?? now.Values.NextEpisode)), SiloProfileValues.None);
 	}
 
 	/// <summary>Settings > Quick Connect: another device's code approved with this sign-in (<see cref="ApproveQuickConnect"/>).</summary>

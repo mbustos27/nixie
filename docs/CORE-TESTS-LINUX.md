@@ -32,6 +32,8 @@ test again alone. One that then passes is a flake to fix or report; one that fai
 | `TmdbTokenTests.ABadToken_IsNotKept_AndBlankClearsIt` | needs Windows: DPAPI encrypts what is kept |
 | `TmdbTokenTests.AnotherUsersOrABrokenEntry_ReadsAsNoToken` | needs Windows: DPAPI encrypts what is kept |
 | `TmdbTokenTests.TheToken_IsKeptEncrypted_ReadBack_AndSurvivesARestart` | needs Windows: DPAPI encrypts what is kept |
+| `SiloProfileSettingsTests.ChangesQueued_AreWrittenForTheirOwnProfile_AfterASwitch_OverOnlyWhatTheyChange` | needs Windows: DPAPI, and the named locks two windows of the app share |
+| `SiloProfileSettingsTests.WhileAnotherWindowHoldsTheFile_AChangeDoesNotHoldItsCaller_NorARead` | needs Windows: DPAPI, and the named locks two windows of the app share |
 | `SiloTwoWindowsSaveTests.AClockPutBack_BetweenTwoRefreshes_NeverLetsTheSpentPairWin` | needs Windows: DPAPI, and the named locks two windows of the app share |
 | `SiloTwoWindowsSaveTests.ASaveWaitsForAnotherWindowsWrite_AndMergesWhatItWrote` | needs Windows: DPAPI, and the named locks two windows of the app share |
 | `SiloTwoWindowsSaveTests.ASecondWindowsProfileSwitch_AfterTheFirstRefreshed_KeepsItsProfile_WithTheNewPair` | needs Windows: DPAPI, and the named locks two windows of the app share |
