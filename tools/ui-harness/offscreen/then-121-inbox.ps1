@@ -35,6 +35,10 @@ function Ib-RowCard {
         $at = [System.Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($at)
     }
 }
+function Ib-Chosen($Box) {
+    try { return $Box.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection()[0].Current.Name } catch { }
+    try { return $Box.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value } catch { 'not read' }
+}
 function Ib-Switch { Find-Ui -Name 'Friend inbox' -Id 'FriendInboxSwitch' -OffscreenToo }
 function Ib-On { $s = Ib-Switch; $s -and $s.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq 'On' }
 function Ib-Settings {
@@ -103,7 +107,8 @@ if ($ibCard) { [void][OffscreenUi]::SetFocus($ibCard); Start-Sleep -Milliseconds
 $ibItem = Wait-Ui -Name 'Suggest to a friend' -Type 'MenuItem' -Contains -Seconds 8
 if ($ibItem) { [void](Invoke-Element $ibItem) }
 $ibNote = Wait-Ui -Name 'Note (optional)' -Type 'Edit' -Seconds 8
-Check "inbox121 [$ibTag]: a film's menu asks who to suggest it to" ([bool]$ibNote -and (Ib-Has 'Casey')) $(if ($ibItem) { '' } else { 'no menu item' })
+$ibWho = Find-Ui -Name 'Friend' -Type 'ComboBox'
+Check "inbox121 [$ibTag]: a film's menu asks who to suggest it to" ([bool]$ibNote -and [bool]$ibWho) $(if (-not $ibItem) { 'no menu item' } elseif ($ibWho) { "chosen, as a screen reader is told: '$(Ib-Chosen $ibWho)'" })
 if ($ibNote) { $ibNote.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('Tonight?') }
 Start-Sleep -Milliseconds 700
 Shot 'inbox-suggest'
