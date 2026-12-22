@@ -182,6 +182,7 @@
                         x:Name="PasteBox"
                         AutomationProperties.Name="Paste a friend link, a friend code or a suggestion"
                         KeyDown="OnPasteKeyDown"
+                        Paste="OnPasteCode"
                         PlaceholderText="Paste a link or a code here" />
                     <Button
                         x:Name="AddButton"
@@ -288,8 +289,8 @@
                                     <TextBlock
                                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                         Style="{ThemeResource CaptionTextBlockStyle}"
-                                        Text="{x:Bind Note}"
-                                        Visibility="{x:Bind HasNote}" />
+                                        Text="{x:Bind Note, Mode=OneWay}"
+                                        Visibility="{x:Bind HasNote, Mode=OneWay}" />
                                 </StackPanel>
                                 <Button
                                     Grid.Column="1"

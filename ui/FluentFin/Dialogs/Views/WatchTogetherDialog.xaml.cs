@@ -42,6 +42,8 @@ public sealed partial class WatchTogetherDialog : IViewFor<WatchTogetherViewMode
 		};
 	}
 
+	private void OnPasteCode(object sender, Microsoft.UI.Xaml.Controls.TextControlPasteEventArgs e) => FluentFin.UI.Core.CodePaste.OnPaste(sender, e);
+
 	private void OnCopyInvite(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
 	{
 		if (ViewModel is not { HasInvite: true } vm)

@@ -7,7 +7,10 @@
 #   3. Robin's suggestion arrives by itself: Home's row;
 #   4. Friends has this PC's link; Casey opens it, asks here, is answered;
 #   5. a film's menu sends a suggestion to Casey; Casey's watch invite is filled in and not joined;
-#   6. the switch off again.
+#   6. the switch off again;
+#   7. (Classic only: nothing of it looks different in a theme) a second window of the same data folder: it says the other one has the inbox, and has
+#      the inbox and the links, by itself, once that one is closed;
+#   8. a key file that can't be read: Settings offers a new key, and says what it costs.
 # Dot-sourced by drive.ps1: every name here starts with ib / Ib. ASCII only.
 $ibPeer = $env:NIXIE_INBOX_PEER
 if (-not $ibPeer) { throw 'NIXIE_INBOX_PEER is not set: run tools\ui-harness\inbox\run.ps1' }
@@ -133,3 +136,46 @@ if ($ibToggle) { $ibToggle.GetCurrentPattern([System.Windows.Automation.TogglePa
 Check "inbox121 [$ibTag]: turned off, it says so" ((Ib-Has 'Off.' 8) -and -not (Ib-On)) ''
 Open-Nav 'Friends'
 Check "inbox121 [$ibTag]: Friends then offers no link, and where to turn it on" ((Wait-Ui -Name 'Open Settings for the friend inbox' -OffscreenToo -Seconds 10) -and -not (Find-Ui -Name 'Your friend link' -Type 'Edit')) ''
+
+# ---- 7. two windows of one data folder
+if ($env:NIXIE_LAYOUT -in @($null, '', 'Classic')) {
+    # what a page can add to a link: a quote ends it and switches follow. The other folder must not appear, and no window opens
+    $ibOther = Join-Path $ibPeer 'other-data'
+    $p = Start-Process -FilePath $Exe -ArgumentList ('--data-dir "{0}" --link "{1}" --data-dir "{2}"' -f $DataDir, $ibRobin[0], $ibOther) -PassThru
+    $null = $p.Handle; $ibWindow = $false
+    $ibEnds = Wait-Until { if ([OffscreenUi]::MainWindow($p.Id) -ne [IntPtr]::Zero) { $script:ibWindow = $true }; if ($p.HasExited) { $true } } -Seconds 20 -PollMs 20
+    if (-not $ibEnds) { try { $p.Kill() } catch { } }
+    Check "inbox121 [$ibTag]: switches after a link are not read, and the start that hands over shows no window" ($ibEnds -and $p.ExitCode -eq 0 -and -not $script:ibWindow -and -not (Test-Path -LiteralPath $ibOther)) "ended: $([bool]$ibEnds); a window: $([bool]$script:ibWindow)"
+
+    Ib-Settings
+    $ibToggle = Ib-Switch
+    if ($ibToggle) { $ibToggle.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle() }
+    Check "inbox121 [$ibTag]: on again before the second window" (Ib-Has 'Connected.' 15) ''
+    $ibFirst = @{ Ui = $script:ui; Hwnd = $script:hwnd; Pane = $script:navPane }
+    $script:navPane = $null
+    Start-App 'second_window_ms'
+    Step-SignIn $false
+    Ib-Settings
+    Check "inbox121 [$ibTag]: the second window says the first has the inbox" (Ib-Has 'running in another Nixie window' 10) ''
+    Shot 'inbox-second-window'
+    $ibSecond = @{ Ui = $script:ui; Hwnd = $script:hwnd; Pane = $script:navPane }
+    $script:ui = $ibFirst.Ui; $script:hwnd = $ibFirst.Hwnd
+    Step-Close 'first window'
+    $script:ui = $ibSecond.Ui; $script:hwnd = $ibSecond.Hwnd; $script:navPane = $ibSecond.Pane
+    Check "inbox121 [$ibTag]: with the first closed, the second gets the inbox by itself" (Ib-Has 'Connected.' 30) ''
+    $ibCode = Ib-OpenLink $ibRobin[0]
+    Check "inbox121 [$ibTag]: and the links" ($ibCode -eq 0 -and (Ib-Has 'You and Robin are already friends.' 10)) "exit code $ibCode"
+}
+
+# ---- 8. a damaged key file, with no good copy
+Ib-Settings
+if (Ib-On) { (Ib-Switch).GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle(); [void](Ib-Has 'Off.' 8); Start-Sleep -Milliseconds 500 }
+Remove-Item -LiteralPath (Join-Path $DataDir 'inbox.json.bak') -ErrorAction SilentlyContinue
+[IO.File]::WriteAllText((Join-Path $DataDir 'inbox.json'), '{')
+$ibToggle = Ib-Switch
+if ($ibToggle) { $ibToggle.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle() }
+$ibKey = Wait-Ui -Name 'Make a new key' -Type 'Button' -OffscreenToo -Seconds 10
+Check "inbox121 [$ibTag]: a damaged key file: Settings says so, offers a new key and says friends must add you again" ($ibKey -and (Ib-Has "couldn't read this PC's friend inbox key") -and (Ib-Has 'Friends must add you again')) ''
+Ib-Into $ibKey
+Shot 'inbox-new-key'
+Check "inbox121 [$ibTag]: the new key connects, the button goes, and the old file is kept" ((Ib-Press 'Make a new key') -and (Ib-Has 'Connected.' 15) -and -not (Find-Ui -Name 'Make a new key' -Type 'Button' -OffscreenToo) -and @(Get-ChildItem -LiteralPath $DataDir -Filter 'inbox.json.unreadable-*').Count -eq 1) ''

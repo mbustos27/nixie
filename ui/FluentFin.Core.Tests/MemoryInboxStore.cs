@@ -12,6 +12,12 @@ internal sealed class MemoryInboxStore : IInboxStore
 
 	public InboxLoad Load() => Unreadable ? new(null, true) : new(Saved);
 
+	public bool SetAside()
+	{
+		(Unreadable, Saved) = (false, null);
+		return true;
+	}
+
 	public bool Save(InboxSaved saved)
 	{
 		if (Full)

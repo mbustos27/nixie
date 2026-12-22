@@ -419,7 +419,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	// end 1.19
 
 	/// <summary>The watch party's line (who is in, how far apart), in the toast's place for a few seconds.</summary>
-	public void ShowWatchLine(string text) => ShowToast(text, TimeSpan.FromSeconds(4));
+	public void ShowWatchLine(string text) => ShowToast(text, TimeSpan.FromSeconds(Math.Clamp(text.Length / 12.0, 4, 12))); // why a party ended can be three sentences
 
 	/// <summary>Where playback is now: the last report, moved on by the time since while playing, or a seek not yet reported.</summary>
 	private long CurrentPosition(DateTimeOffset now)

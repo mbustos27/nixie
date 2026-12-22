@@ -24,7 +24,8 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 	private readonly WatchTogetherSession _session;
 	private readonly SocialStore _store;
 	private readonly FriendInbox? _inbox;
-	private string? _friendsInvite;
+	private (string Code, InboxAddress From)? _friendsInvite;
+	private string? _filledAnswer; // the answer the inbox put in the box: a newer one takes its place, one the user pasted stays
 
 	public WatchTogetherViewModel(WatchTogetherSession session, SocialStore store, FriendInbox? inbox = null)
 	{
@@ -66,17 +67,23 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 	/// <summary>A code that came is only filled in: Join and Connect stay the user's.</summary>
 	private void TakeFromInbox()
 	{
+		if (_friendsInvite is { } sent && JoinText.Trim() == sent.Code && _inbox?.IsFriend(sent.From) != true)
+		{
+			FromInbox = ""; // removed since: the code in the box is a stranger's now, and Join asks
+		}
+
 		if (AwaitingAnswer)
 		{
-			if (string.IsNullOrWhiteSpace(AnswerText) && _inbox?.WaitingAnswer is { WatchCode: { } answer } from)
+			if ((string.IsNullOrWhiteSpace(AnswerText) || AnswerText == _filledAnswer) && _inbox?.WaitingAnswer is { WatchCode: { } answer } from && answer != AnswerText)
 			{
-				AnswerText = answer;
+				AnswerText = _filledAnswer = answer;
 				FromInbox = $"{from.From.Name} sent this answer. Press Connect.";
 			}
 		}
 		else if (CanStart && string.IsNullOrWhiteSpace(JoinText) && _inbox?.WaitingInvite is { WatchCode: { } invite } sender)
 		{
-			JoinText = _friendsInvite = invite; // sealed by an added friend's key, so Join asks nothing more; any other text in the box is asked about
+			JoinText = invite;
+			_friendsInvite = (invite, sender.From); // sealed by an added friend's key, so Join asks nothing more; any other text in the box is asked about
 			FromInbox = $"{sender.From.Name} sent this invite. Press Join to watch with them.";
 			SendTo = Friends.FirstOrDefault(f => f.Address.Id == sender.From.Id) ?? SendTo; // the answer goes back to them
 		}
@@ -222,7 +229,7 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 	private async Task CreateDirectInvite()
 	{
 		Notice = "";
-		AnswerText = "";
+		DropAnswer(); // one that waited was for an earlier invite
 		using var me = _store.Identity(FriendsViewModel.DefaultName);
 		var error = await _session.HostPunchAsync(me.Name, me);
 		Notice = error ?? "";
@@ -235,14 +242,24 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 	{
 		var error = _session.TakeAnswer(AnswerText);
 		Notice = error ?? "";
-		if (error is null)
-		{
-			_inbox?.WatchDone(AnswerText);
-			AnswerText = "";
-			FromInbox = "";
-		}
-
+		ClearAnswer(); // used, or no good: either way the box is free for the right one
+		TakeFromInbox(); // which may be waiting
 		Refresh();
+	}
+
+	/// <summary>The answers so far were for an earlier invite.</summary>
+	private void DropAnswer()
+	{
+		_inbox?.WatchDone(_inbox.WaitingAnswer?.WatchCode);
+		ClearAnswer();
+	}
+
+	private void ClearAnswer()
+	{
+		_inbox?.WatchDone(AnswerText);
+		AnswerText = "";
+		_filledAnswer = null;
+		FromInbox = "";
 	}
 
 	[RelayCommand]
@@ -300,6 +317,15 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 			return;
 		}
 
+		if (result == true && opening.OutsideOf(port) is var outside && outside != port)
+		{
+			using var me = _store.Identity(FriendsViewModel.DefaultName);
+			if (_session.NamePort(outside, me))
+			{
+				text = $"The router opened port {outside} instead of {port}. The invite now names it: copy it again if you already sent it.";
+			}
+		}
+
 		if (text.Length > 0)
 		{
 			OnScreen(() => Notice = text); // 1.20.1: the router's answer comes on a pool thread
@@ -338,7 +364,7 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 	/// <summary>What to ask before joining this invite; null when an added friend's key signed it, or when it is no invite or has run out (joining says so without connecting).</summary>
 	private string? UnknownHost(string code)
 	{
-		if (code.Trim() == _friendsInvite || WatchInvite.TryParse(code) is not { } invite || invite.IsExpired(DateTimeOffset.UtcNow) || invite.TrustedBy(_store.Friends()) is not null)
+		if ((_friendsInvite is { } sent && code.Trim() == sent.Code && _inbox?.IsFriend(sent.From) == true) || WatchInvite.TryParse(code) is not { } invite || invite.IsExpired(DateTimeOffset.UtcNow) || invite.TrustedBy(_store.Friends()) is not null)
 		{
 			return null;
 		}
@@ -363,9 +389,8 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 		_session.Leave(null);
 		Notice = "";
 		JoinQuestion = "";
-		AnswerText = "";
+		DropAnswer();
 		Sent = "";
-		FromInbox = "";
 		Refresh();
 	}
 

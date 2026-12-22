@@ -12,11 +12,14 @@ public sealed class PortOpeningTests : IDisposable
 		public List<string> Calls { get; } = [];
 		public bool Takes { get; set; } = true;
 		public bool Answers { get; set; } = true;
+		public int? Gives { get; set; }
 		public Func<Task>? Hold { get; set; }
 
-		public async Task<bool> OpenAsync(int port, CancellationToken cancel) { Calls.Add($"open {port}"); if (Hold is { } h) { await h(); } return Takes; }
+		public async Task<int?> OpenAsync(int port, int outside, CancellationToken cancel) { Calls.Add(Name("open", port, outside)); if (Hold is { } h) { await h(); } return Takes ? Gives ?? outside : null; }
 
-		public Task<bool> CloseAsync(int port, CancellationToken cancel) { Calls.Add($"close {port}"); return Task.FromResult(Answers); }
+		public Task<bool> CloseAsync(int port, int outside, CancellationToken cancel) { Calls.Add(Name("close", port, outside)); return Task.FromResult(Answers); }
+
+		private static string Name(string what, int port, int outside) => port == outside ? $"{what} {port}" : $"{what} {port} as {outside}";
 	}
 
 	public void Dispose() => File.Delete(_file);
@@ -44,6 +47,27 @@ public sealed class PortOpeningTests : IDisposable
 		Assert.Equal(["open 47820", "close 47820"], fake.Calls);
 		Assert.False(File.Exists(_file));
 		Assert.Null(opening.OpenPort);
+	}
+
+	/// <summary>1.21.1: NAT-PMP may give another port than the one asked for (RFC 6886, 3.3).</summary>
+	[Fact]
+	public async Task ARouterThatGivesAnotherPort_IsRemembered_AskedAgainForIt_AndClosedByIt_AlsoAfterACrash()
+	{
+		var fake = new FakeOpener { Gives = 50123 };
+		var opening = new PortOpening(fake, _file, () => true, TimeSpan.FromMilliseconds(100));
+		Assert.True(await opening.OpenAsync(47820));
+		Assert.Equal((50123, 47999), (opening.OutsideOf(47820), opening.OutsideOf(47999)));
+		var next = new FakeOpener();
+		var note = _file + ".crash";
+		File.Copy(_file, note);
+		await new PortOpening(next, note, () => false).CleanUpAsync();
+		Assert.Equal(["close 47820 as 50123"], next.Calls);
+		for (var i = 0; i < 100 && fake.Calls.Count < 2; i++) { await Task.Delay(20); }
+		opening.Close();
+		Assert.Equal(["open 47820", "open 47820 as 50123"], fake.Calls.Take(2));
+		Assert.Equal("close 47820 as 50123", fake.Calls[^1]);
+		Assert.Equal(47820, opening.OutsideOf(47820));
+		Assert.False(File.Exists(_file));
 	}
 
 	[Fact]
@@ -95,8 +119,8 @@ public sealed class PortOpeningSettingTests
 	{
 		private readonly System.Collections.Concurrent.ConcurrentQueue<string> _calls = new();
 		public IReadOnlyList<string> Calls => [.. _calls];
-		public Task<bool> OpenAsync(int port, CancellationToken cancel) { _calls.Enqueue("open"); return Task.FromResult(true); }
-		public Task<bool> CloseAsync(int port, CancellationToken cancel) { _calls.Enqueue("close"); return Task.FromResult(true); }
+		public Task<int?> OpenAsync(int port, int outside, CancellationToken cancel) { _calls.Enqueue("open"); return Task.FromResult<int?>(outside); }
+		public Task<bool> CloseAsync(int port, int outside, CancellationToken cancel) { _calls.Enqueue("close"); return Task.FromResult(true); }
 	}
 
 	[Fact]
@@ -130,13 +154,50 @@ public sealed class PortOpeningSettingTests
 [Collection("PortOpeningStatic")]
 public sealed class PortOpeningPartyTests
 {
+	private sealed class Another : IPortOpener
+	{
+		public Task<int?> OpenAsync(int port, int outside, CancellationToken cancel) => Task.FromResult<int?>(50123);
+		public Task<bool> CloseAsync(int port, int outside, CancellationToken cancel) => Task.FromResult(true);
+	}
+
+	[Fact]
+	public async Task ARouterThatGivesAnotherPort_IsNamedInTheInvite_AndSaid()
+	{
+		var file = Path.Combine(Path.GetTempPath(), $"portmap-{Guid.NewGuid():N}.json");
+		var social = Path.Combine(Path.GetTempPath(), $"wt-{Guid.NewGuid():N}.json");
+		PortOpening.Current = new PortOpening(new Another(), file, () => true);
+		try
+		{
+			using var session = new WatchTogetherSession(timer: false);
+			var store = new SocialStore(social, b => b, b => b);
+			using var vm = new WatchTogetherViewModel(session, store);
+			session.Host("127.0.0.1", 0, "Sam", System.Net.IPAddress.Loopback);
+			var before = WatchInvite.TryParse(vm.InviteCode)!;
+			await vm.OpenRouterPortAsync(before.Port);
+			var now = WatchInvite.TryParse(vm.InviteCode)!;
+			Assert.Equal(50123, now.Port);
+			Assert.Equal(before.Secret, now.Secret); // the invite already sent still works at home
+			Assert.Equal(store.Identity("Sam").Me.Id, now.Signer()!.Id);
+			Assert.Equal($"The router opened port 50123 instead of {before.Port}. The invite now names it: copy it again if you already sent it.", vm.Notice);
+			using var guest = new WatchTogetherSession(timer: false);
+			Assert.Null(await guest.JoinAsync((now with { Port = before.Port }).ToCode(), "Alex"));
+		}
+		finally
+		{
+			PortOpening.Current.Close();
+			PortOpening.Current = null;
+			File.Delete(file);
+			File.Delete(social);
+		}
+	}
+
 	private sealed class Slow : IPortOpener
 	{
 		private readonly System.Collections.Concurrent.ConcurrentQueue<string> _calls = new();
 		public IReadOnlyList<string> Calls => [.. _calls];
 		public TaskCompletionSource Gate { get; } = new();
-		public async Task<bool> OpenAsync(int port, CancellationToken cancel) { _calls.Enqueue("open"); await Gate.Task; return true; }
-		public Task<bool> CloseAsync(int port, CancellationToken cancel) { _calls.Enqueue("close"); return Task.FromResult(true); }
+		public async Task<int?> OpenAsync(int port, int outside, CancellationToken cancel) { _calls.Enqueue("open"); await Gate.Task; return outside; }
+		public Task<bool> CloseAsync(int port, int outside, CancellationToken cancel) { _calls.Enqueue("close"); return Task.FromResult(true); }
 	}
 
 	[Fact]

@@ -178,6 +178,9 @@ public sealed class InboxPoller(InboxClient client, InboxIdentity me, Func<IRead
 
 	internal FriendRequests? Requests => requests;
 
+	/// <summary>1.21.1: the relay turned down a pack for this friend for good. It is out of the queue.</summary>
+	public event Action<InboxAddress>? Refused;
+
 	/// <summary>Queues a pack; false when it can't be sealed under the relay's size.</summary>
 	public bool Enqueue(InboxAddress to, SuggestionPack pack) => Queue(to, SealedPack.Seal(pack, me, to, _now()));
 
@@ -248,6 +251,10 @@ public sealed class InboxPoller(InboxClient client, InboxIdentity me, Func<IRead
 
 			_outbox.TryDequeue(out _); // taken, or one the relay won't take (too large, a bad box): not tried again
 			sent += put.IsOk ? 1 : 0;
+			if (!put.IsOk)
+			{
+				Refused?.Invoke(next.To);
+			}
 		}
 
 		return new InboxStep(failed ? InboxFailure.Failed : full.Count > 0 ? InboxFailure.Busy : InboxFailure.None, null, sent, 0);

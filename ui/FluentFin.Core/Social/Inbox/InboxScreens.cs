@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 
 namespace FluentFin.Core.Social.Inbox;
 
@@ -42,6 +43,16 @@ public sealed partial class FriendInboxSettingsViewModel(FriendInbox inbox) : Ob
 
 	public string Status => inbox.StatusText;
 
+	/// <summary>1.21.1: the key's file is damaged: the button that starts over shows, with what it costs.</summary>
+	public bool NeedsNewKey => inbox.NeedsNewKey;
+
+	public const string NewKeyText = "A new key makes a new link. Friends must add you again, and you must add them. The old file is kept in Nixie's data folder.";
+
+	public string NewKeyNote => NewKeyText;
+
+	[RelayCommand]
+	private Task MakeNewKey() => inbox.MakeNewKeyAsync();
+
 	/// <summary>The page is shown: the line follows the connection until <see cref="Detach"/>.</summary>
 	public void Attach()
 	{
@@ -58,6 +69,7 @@ public sealed partial class FriendInboxSettingsViewModel(FriendInbox inbox) : Ob
 	{
 		OnPropertyChanged(nameof(Enabled));
 		OnPropertyChanged(nameof(Status));
+		OnPropertyChanged(nameof(NeedsNewKey));
 	}
 }
 

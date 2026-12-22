@@ -49,4 +49,7 @@ public interface IInboxStore
 
 	/// <summary>Replaces everything at once; false when it couldn't be written, and then what was there before still is.</summary>
 	bool Save(InboxSaved saved);
+
+	/// <summary>1.21.1: puts what can't be read out of the way, kept, so a new key can be made. False when that couldn't be done.</summary>
+	bool SetAside();
 }

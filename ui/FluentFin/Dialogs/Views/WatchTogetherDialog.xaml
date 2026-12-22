@@ -101,6 +101,7 @@
                 <TextBox
                     x:Name="AnswerBox"
                     AutomationProperties.Name="Paste your friend's answer"
+                    Paste="OnPasteCode"
                     PlaceholderText="Paste an answer"
                     Text="{x:Bind ViewModel.AnswerText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                 <Button
@@ -195,6 +196,7 @@
                 <TextBox
                     x:Name="JoinBox"
                     AutomationProperties.Name="Paste your friend's invite"
+                    Paste="OnPasteCode"
                     PlaceholderText="Paste an invite"
                     Text="{x:Bind ViewModel.JoinText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                 <Button

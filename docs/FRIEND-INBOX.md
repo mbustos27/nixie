@@ -81,21 +81,23 @@ Windows notifications while Nixie is closed, accounts, read receipts, anything o
 `ui/FluentFin.Core/Social/Inbox/`: `InboxIdentity` and `InboxAddress` (`NXI1-` code, one Ed25519 key; the box is the SHA-256 of it), `SealedPack` (`NXS1.` text: kind, one-use X25519 key, nonce, tag, and the ciphertext holding the sender's key, their signature, the time it was sealed and the Brotli content), `InboxRequests` and `FriendLink` (signing as the Worker checks it; `nixie://friend?code=` and `/f#code`), `InboxClient` (put, list, delete), `InboxSchedule` and `InboxPoller` (the queue out, the box in), `InboxSocket` (the websocket, behind `IInboxSocket`) and `InboxLive` (the two together). `SealedPack` also carries watch codes: an invite, or the answer to a direct one. `InboxSeen` drops a pack that comes again; its entries must be saved. A pack whose save throws stays on the relay and comes again. Review: [SECURITY-REVIEW.md](SECURITY-REVIEW.md).
 
 ## Adding a friend (built 2026-12-21, cloud tests only)
-`FriendRequests` holds who is added; `IInboxStore` keeps the key and that list (`FileInboxStore`: `inbox.json`, the key encrypted with DPAPI; a file that can't be read is left as it is).
+`FriendRequests` holds who is added; `IInboxStore` keeps the key and that list (`FileInboxStore`: `inbox.json`, the key encrypted with DPAPI; a file that can't be read is never written over).
+- **A damaged file (1.21.1):** each write reaches the disk before it takes the old file's place, and the file before it stays as `inbox.json.bak`. A damaged `inbox.json` is set aside (`inbox.json.unreadable-<time>`) and the copy is used. With no good copy the inbox stays off, and Settings offers **Make a new key**: a new link, and friends must add you again. A file that is only in use or not allowed is left alone.
 1. Bob opens Sam's link: `Ask` gives "Add Sam?". His yes puts Sam at Waiting, and a `FriendHello` (sealed like a pack, kind 3) goes to Sam's box.
 2. Sam's Nixie lists Bob in `Asking`: "Add Bob?". Sam's yes makes it Mutual there and sends a hello back, which makes it Mutual at Bob's. An answer never asks for another.
 3. Suggestions go to Mutual friends only (`CanSuggestTo`): anyone else's Nixie would drop them unread.
 - The dialog must show the link's `Fingerprint` (anyone can type a name), and Settings this PC's own, so two friends can compare them.
 - A hello is dated by its sealing, and one not newer than the last from that person is ignored, so the relay can't replay an old one.
 - At most 10 people can ask at once (`AskMissed` says someone was dropped; opening their link still adds them). A decline is silent and lasts.
+- A link is read to the letter (1.21.1): `nixie://friend?code=`, Nixie's own site with `/f#`, or the bare code, and nothing else in it. A code pasted with line breaks or spaces in it is joined first.
 - A hello goes out at once while `InboxLive` runs. A friend's full box holds back only what is for that friend.
 - Whoever starts the poller passes it `FriendRequests.Seen()`, and calls `Keep(poller)` after each arrival and on close.
 
 ## In the app (built 2026-12-21)
-- **`FriendInbox`** runs it: off until the switch, held by sleep and offline, closed with Nixie. Off, no key is made and nothing is contacted. One window per data folder has it (`inbox.lock`); another says so.
-- **`nixie://` links:** the installer registers the scheme for this Windows user, as `Nixie.exe --link "<link>"`. Any web page can write one, so nothing after `--link` counts as an argument (`StartArguments`), and all a link does is ask "Add Sam?". A Nixie that already runs on the same data folder gets it (Windows App SDK's redirection). The portable zip registers nothing.
+- **`FriendInbox`** runs it: off until the switch, held by sleep and offline, closed with Nixie. Off, no key is made and nothing is contacted. One window per data folder has it (`inbox.lock`); another says so, and has it by itself within 15 seconds of the first one closing (1.21.1).
+- **`nixie://` links:** the installer registers the scheme for this Windows user, as `Nixie.exe --link "<link>"`. Any web page can write one, so nothing after `--link` counts as an argument (`StartArguments`), and all a link does is ask "Add Sam?". A Nixie that already runs on the same data folder gets it (Windows App SDK's redirection), also one that comes while Nixie is still starting. A second window of that folder gets the links when the first closes (1.21.1). The portable zip registers nothing.
 - **"Add Sam?"** shows the key, and Enter is the no. If the inbox is off, the yes turns it on, and the question says what the relay sees.
-- **Watch codes** are only filled in; Join and Connect stay the user's. A code from an added friend's sealed pack joins without a second question. Any other text in the box is asked about, as before.
+- **Watch codes** are only filled in; Join and Connect stay the user's. A code from an added friend's sealed pack joins without a second question, as long as that friend is still added when Join is pressed. Any other text in the box is asked about, as before.
 - **The relay's address** is a setting with no screen (`FriendInboxRelay`), so a test names its own.
 
 **When the release ships:** change `site/public/f.html`, which says no Nixie opens these links yet, and the Site part below. The site deploys from `main`, so not before.

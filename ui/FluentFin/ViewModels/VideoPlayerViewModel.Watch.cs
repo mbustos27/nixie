@@ -21,7 +21,7 @@ public partial class VideoPlayerViewModel
 	private bool _syncReadyPending;
 	private MpvWatchPlayer? _watchPlayer;
 	private WatchTogetherSession? _watchSession;
-	private string? _watchLine;
+	private WatchPlayerLine? _watchLine;
 	private WatchTitle? _watchTitle;
 	private CancellationTokenSource? _pingLoop;
 
@@ -104,30 +104,20 @@ public partial class VideoPlayerViewModel
 		{
 			_watchSession = session;
 			session.Player = _watchPlayer;
-			session.Changed += OnWatchChanged;
-		}
-	}
-
-	private void OnWatchChanged()
-	{
-		if (_watchSession is { IsActive: true } session && session.Status != _watchLine)
-		{
-			_watchLine = session.Status;
+			_watchLine?.Dispose();
 			// the party's events come from a socket's thread: the controls change on the page's
-			ReactiveUI.RxSchedulers.MainThreadScheduler.Schedule(_watchLine, (_, line) => { MpvControls?.ShowWatchLine(line); return System.Reactive.Disposables.Disposable.Empty; });
+			_watchLine = new WatchPlayerLine(session, line => ReactiveUI.RxSchedulers.MainThreadScheduler.Schedule(line, (_, text) => { MpvControls?.ShowWatchLine(text); return System.Reactive.Disposables.Disposable.Empty; }));
 		}
 	}
 
 	/// <summary>The player page is left (every way out: Back, Esc, the item ending, a server switch): the party loses this player, a SyncPlay runner ends.</summary>
 	private void StopWatch()
 	{
-		if (_watchSession is { } session)
+		_watchLine?.Dispose();
+		_watchLine = null;
+		if (_watchSession is { } session && ReferenceEquals(session.Player, _watchPlayer))
 		{
-			session.Changed -= OnWatchChanged;
-			if (ReferenceEquals(session.Player, _watchPlayer))
-			{
-				session.Player = null;
-			}
+			session.Player = null;
 		}
 
 		_watchSession = null;

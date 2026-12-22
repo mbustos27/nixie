@@ -17,6 +17,8 @@ internal static class FriendLinks
 	private const uint GiveUpMs = 5000;
 
 	private static AppInstance? s_registered;
+	private static string? s_key;
+	private static readonly HeldLinks s_links = new();
 
 	/// <summary>In a start by a link: hands it to the Nixie that has this data folder and ends the process; otherwise this one takes the folder's links.</summary>
 	public static void HandOver(string dataFolder)
@@ -24,10 +26,11 @@ internal static class FriendLinks
 		try
 		{
 			var current = AppInstance.GetCurrent();
-			var instance = AppInstance.FindOrRegisterForKey(KeyOf(dataFolder));
+			s_key = KeyOf(dataFolder);
+			var instance = AppInstance.FindOrRegisterForKey(s_key);
 			if (instance.IsCurrent)
 			{
-				s_registered = instance;
+				Listen(instance);
 				return;
 			}
 
@@ -58,19 +61,82 @@ internal static class FriendLinks
 	/// <summary>The window is up: this start's own link, and those later starts hand over.</summary>
 	public static void Start(DialogCommands dialogs)
 	{
-		if (s_registered is { } registered)
+		s_links.Open(link => App.MainWindow.DispatcherQueue.TryEnqueue(() => _ = OpenAsync(dialogs, link, true)));
+		if (s_registered is null && s_key is { } key)
 		{
-			registered.Activated += (_, e) =>
-			{
-				var link = (e.Data as Windows.ApplicationModel.Activation.ILaunchActivatedEventArgs)?.Arguments;
-				App.MainWindow.DispatcherQueue.TryEnqueue(() => _ = OpenAsync(dialogs, StartArguments.LinkIn(link), true));
-			};
+			_ = Task.Run(() => TakeOverAsync(key));
 		}
 
 		if (StartArguments.Current.OpenedByLink)
 		{
 			_ = OpenAsync(dialogs, StartArguments.Current.Link, false);
 		}
+	}
+
+	/// <summary>Other starts hand their links here from this moment, long before the window is up: <see cref="s_links"/> keeps them.</summary>
+	private static void Listen(AppInstance registered)
+	{
+		registered.Activated += (_, e) => s_links.Put(StartArguments.LinkIn((e.Data as Windows.ApplicationModel.Activation.ILaunchActivatedEventArgs)?.Arguments));
+		s_registered = registered;
+	}
+
+	/// <summary>A second window of the same folder: gets the links once the one that had them is gone.</summary>
+	private static async Task TakeOverAsync(string key)
+	{
+		try
+		{
+			while (!App.IsClosing)
+			{
+				if (await RegisterOnWindowThreadAsync(key) is not { } has)
+				{
+					return;
+				}
+
+				try
+				{
+					using var other = System.Diagnostics.Process.GetProcessById((int)has);
+					await other.WaitForExitAsync();
+				}
+				catch (ArgumentException)
+				{
+					// gone between the two
+				}
+
+				await Task.Delay(500);
+			}
+		}
+		catch (Exception ex)
+		{
+			App.GetService<ILogger<App>>().LogWarning("[inbox] this window can't take friend links: {Error}", ex.GetType().Name); // a link opens its own window
+		}
+	}
+
+	/// <summary>The process that has the folder's links; null once it is this one, or when Nixie closes. On the window's thread, as <see cref="Stop"/>: given up on another thread than took it, the Windows App SDK ends the process (0xC0000409).</summary>
+	private static Task<uint?> RegisterOnWindowThreadAsync(string key)
+	{
+		var done = new TaskCompletionSource<uint?>(TaskCreationOptions.RunContinuationsAsynchronously);
+		if (!App.MainWindow.DispatcherQueue.TryEnqueue(() =>
+		{
+			try
+			{
+				var instance = App.IsClosing ? null : AppInstance.FindOrRegisterForKey(key);
+				if (instance is { IsCurrent: true })
+				{
+					Listen(instance);
+				}
+
+				done.SetResult(instance is { IsCurrent: false } ? instance.ProcessId : null);
+			}
+			catch (Exception ex)
+			{
+				done.SetException(ex);
+			}
+		}))
+		{
+			done.SetResult(null);
+		}
+
+		return done.Task;
 	}
 
 	public static void Stop()
@@ -106,7 +172,9 @@ internal static class FriendLinks
 				SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindow));
 			}
 
-			if (await dialogs.AddFriendAsync(App.GetService<FriendInbox>().Ask(link)) is { } said)
+			var inbox = App.GetService<FriendInbox>();
+			var question = inbox.Ask(link);
+			if (await dialogs.AddFriendAsync(question) is { } said)
 			{
 				ItemUserData.Say(said);
 			}

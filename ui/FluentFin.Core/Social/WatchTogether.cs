@@ -64,6 +64,7 @@ public sealed partial class WatchTogetherSession : IDisposable
 	private int _pings;
 	private int _applying;
 	private DateTimeOffset _inviteExpires;
+	private WatchInvite? _invite; // the TCP invite that is out
 	private bool _hostPlayed;
 	private bool _nudged;
 	private double _speedBefore = 1.0;
@@ -168,6 +169,7 @@ public sealed partial class WatchTogetherSession : IDisposable
 		};
 		Role = WatchRole.Host;
 		_startedAs = Identity?.Invoke();
+		_invite = invite;
 		InviteCode = invite.ToCode();
 		Say("Waiting for a friend to join…");
 		_ = Task.Run(async () =>
@@ -190,6 +192,24 @@ public sealed partial class WatchTogetherSession : IDisposable
 		});
 		StartTimer();
 		return InviteCode;
+	}
+
+	/// <summary>1.21.1: the router opened another port than the invite names: the invite names that one from now on. The one given out before still works on the same network.</summary>
+	public bool NamePort(int outside, SocialIdentity signer)
+	{
+		lock (_lock)
+		{
+			if (_invite is not { } invite || _host is not DirectLinkHost { GuestName: null })
+			{
+				return false;
+			}
+
+			_invite = (invite with { Port = outside }).Signed(signer);
+			InviteCode = _invite.ToCode();
+		}
+
+		RaiseChanged();
+		return true;
 	}
 
 	/// <summary>The address to listen on: the one typed when it is this PC's own, else every address (null).</summary>
@@ -517,6 +537,7 @@ public sealed partial class WatchTogetherSession : IDisposable
 			_hostPlayed = false;
 			_clock = new ClockOffset(); // 1.20.1: the next host has its own clock, and its own first pings
 			_pings = 0;
+			_invite = null;
 			InviteCode = null;
 			if (Role == WatchRole.None)
 			{
