@@ -92,7 +92,7 @@ Shot 'inbox-home-row'
 # ---- 4. Friends
 Open-Nav 'Friends'
 [void](Wait-Ui -Name 'Your friend link' -Type 'Edit' -OffscreenToo -Seconds 15)
-$ibLink = Ib-Value 'Your friend link'
+$ibLink = Wait-Until { $v = Ib-Value 'Your friend link'; if ($v) { $v } } -Seconds 10 -PollMs 200 # the box is there before its text
 Check "inbox121 [$ibTag]: Friends has this PC's link" ($ibLink -like 'https://*/f#NXI1-*') ''
 Check "inbox121 [$ibTag]: and Robin, in the friend inbox" ((Ib-Has 'Remove Robin') -and (Ib-Has 'In your friend inbox')) ''
 [IO.File]::WriteAllText((Ib-File 'app-link.txt'), $ibLink)
@@ -122,7 +122,7 @@ Check "inbox121 [$ibTag]: Casey's watch invite is said" (Ib-Has 'Casey invites y
 Open-Nav 'Friends'
 [void](Ib-Press 'Watch together (Beta)' 15)
 [void](Wait-Ui -Name "Paste your friend's invite" -Type 'Edit' -OffscreenToo -Seconds 10)
-Check "inbox121 [$ibTag]: the invite is filled in, and nothing is joined" ((Ib-Value "Paste your friend's invite").Length -gt 20 -and (Ib-Has 'Casey sent this invite.') -and (Ib-Has 'Not watching with anyone.')) ''
+Check "inbox121 [$ibTag]: the invite is filled in, and nothing is joined" ([bool](Wait-Until { (Ib-Value "Paste your friend's invite").Length -gt 20 } -Seconds 10 -PollMs 200) -and (Ib-Has 'Casey sent this invite.' 5) -and (Ib-Has 'Not watching with anyone.')) ''
 Start-Sleep -Milliseconds 700
 Shot 'inbox-watch-invite'
 Key 0x1B; Start-Sleep -Milliseconds 700
