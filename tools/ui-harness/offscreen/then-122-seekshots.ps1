@@ -55,6 +55,41 @@ function Sk-Differ([string]$A, [string]$B, [int]$Tolerance = 24) {
     } finally { $one.Dispose(); $two.Dispose() }
 }
 
+# ---- the bars whole and at rest before a picture is taken (2026-12-22). They come in with a 220 ms fade and a 12 px slide
+# (MpvPlayerControls.ConfigureFade); a picture taken a little short of the end shows the whole bottom bar a part of a pixel low
+# and a touch dim: Drive-in, 2 runs of 8 with the new slider and 0 of 7 with the old, every layout number the same in both.
+# So the check asks the app, not a clock: the dev build's hook (HarnessPointer, Overlay = 13, a read that moves nothing) logs
+# "[harness] overlay ... bottom Visible WxH opacity 1 (compositor 1) ...", the opacity as the compositor holds it.
+$skLogDir = Join-Path $DataDir 'Logs'
+function Sk-Log([string]$Pattern) {
+    @(Get-ChildItem $skLogDir -Filter 'log*.txt' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | ForEach-Object {
+            Get-Content -LiteralPath $_.FullName -Encoding utf8 -ErrorAction SilentlyContinue | Where-Object { $_ -match $Pattern } })
+}
+$skHookMessage = 0
+$skHookLine = @(Sk-Log '\[harness\] the pointer hook listens .*; message 0x[0-9A-F]+\)') | Select-Object -Last 1
+if ($skHookLine -and $skHookLine -match 'message 0x([0-9A-F]+)\)') { $skHookMessage = [Convert]::ToUInt32($Matches[1], 16) }
+# waits (at most $Seconds) until both bars read whole; what it read last, and how long it took
+function Sk-Settled([double]$Seconds = 6) {
+    $bar = Sk-Bar
+    if (-not $bar -or -not $skHookMessage) { return [pscustomobject]@{ Ok = $false; Ms = 0; Read = 'no hook' } }
+    $r = [OffscreenUi]::RectOf($bar)
+    $x = [int]($r.X + $r.Width * 0.5); $y = [int]($r.Y + $r.Height / 2)
+    $from = Get-Date; $read = 'nothing read'
+    do {
+        $had = @(Sk-Log '\[harness\] overlay ').Count
+        [void][OffscreenUi]::PostMessage($script:hwnd, [uint32]$skHookMessage, [IntPtr][long]13, [IntPtr][long](($x -band 0xFFFF) -bor (($y -band 0xFFFF) -shl 16)))
+        $line = Wait-Until { $l = @(Sk-Log '\[harness\] overlay '); if ($l.Count -gt $had) { $l[-1] } } -Seconds 2 -PollMs 80
+        if ($line) {
+            $top = if ($line -match 'top (\w+) \d+x\d+ opacity ([\d.]+) \(compositor ([\d.]+)\)') { "$($Matches[1]) $($Matches[2])/$($Matches[3])" } else { '?' }
+            $bottom = if ($line -match 'bottom (\w+) \d+x\d+ opacity ([\d.]+) \(compositor ([\d.]+)\)') { "$($Matches[1]) $($Matches[2])/$($Matches[3])" } else { '?' }
+            $read = "top $top, bottom $bottom"
+            if ($top -eq 'Visible 1/1' -and $bottom -eq 'Visible 1/1') { return [pscustomobject]@{ Ok = $true; Ms = [int]((Get-Date) - $from).TotalMilliseconds; Read = $read } }
+        }
+        Start-Sleep -Milliseconds 120
+    } while (((Get-Date) - $from).TotalSeconds -lt $Seconds)
+    [pscustomobject]@{ Ok = $false; Ms = [int]((Get-Date) - $from).TotalMilliseconds; Read = $read }
+}
+
 $skBar = Wait-Until { Sk-Bar } -Seconds 15 -PollMs 200
 Check "seek122 $skTheme $skLabel | the seek bar is there, a slider named Seek" ($skBar -and $skBar.Current.Name -eq 'Seek' -and $skBar.Current.ControlType -eq [System.Windows.Automation.ControlType]::Slider) "$(if ($skBar) { "$($skBar.Current.Name), $($skBar.Current.ControlType.ProgrammaticName), class $($skBar.Current.ClassName)" })"
 if ($skBar) {
@@ -67,9 +102,12 @@ if ($skBar) {
     }
     Check "seek122 $skTheme $skLabel | the bar still takes its number (the range value), for tools that set it" ([bool]$skRange -and $skRange.Current.Value -gt 0) "$(if ($skRange) { "$($skRange.Current.Value) of $($skRange.Current.Maximum)" })"
     Start-Sleep -Milliseconds 1500
+    $skRest = Sk-Settled
+    Check "seek122 $skTheme $skLabel | the bars are whole and at rest before the pictures (asked of the app)" $skRest.Ok "after $($skRest.Ms) ms: $($skRest.Read) (visibility opacity/compositor's)"
     $skSize = Sk-Cut "seek122-$skLabel-rest" (Sk-Path $skLabel 'seek.png')
     [void][OffscreenUi]::SetFocus((Sk-Bar)); Start-Sleep -Milliseconds 700
     $skFocused = Focused-Element
+    [void](Sk-Settled)
     $skSizeFocus = Sk-Cut "seek122-$skLabel-focus" (Sk-Path $skLabel 'seek-focus.png')
     $skText = $null; $skValue = ''
     if ((Sk-Bar).TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$skText)) { $skValue = $skText.Current.Value }
@@ -193,6 +231,9 @@ if (Sk-Bar) {
     Check "seek122 $skTheme $skLabel | the dev build's pointer hook is listening" ($skMessage -ne 0) "message $skMessage"
     if ($skMessage) {
         $skHover = Sk-Point 1 0.40
+        # a probe build (a scratch patch, never committed) logs the bars' layout numbers with each hook call; any other build logs none
+        $skLayout = @(Sk-Lines '\[harness\] layout: ') | Select-Object -Last 1
+        Sk-Note 'layout' $(if ($skLayout) { $skLayout -replace '^.*\[harness\] layout: ', '' } else { 'none' })
         Start-Sleep -Milliseconds 500
         Sk-Whole "seek122-$skLabel-hover" 'hover.png'
         Sk-Note 'hover' ($skHover -replace 'box=\S+ ', '')
@@ -200,6 +241,8 @@ if (Sk-Bar) {
         [void](Sk-Point 3 0.40)
         $skDrag = Sk-Point 2 0.30
         Start-Sleep -Milliseconds 500
+        $skDragRest = Sk-Settled
+        Sk-Note 'bars-before-the-drag-picture' "after $($skDragRest.Ms) ms: $($skDragRest.Read)"
         Sk-Whole "seek122-$skLabel-drag" 'drag.png'
         $skDragCut = Sk-CutOf (Sk-Bar) "seek122-$skLabel-dragbar" (Sk-Path $skLabel 'seek-drag.png')
         Sk-Note 'drag' ($skDrag -replace 'box=\S+ ', '')
