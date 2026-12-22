@@ -315,4 +315,26 @@ public sealed partial class WatchFlowTests
 		Assert.Null(await bob.Flow.JoinAsync());
 		await Together(casey, bob);
 	}
+
+	// ---- Minor 3: a second Nixie window
+
+	[Fact]
+	public async Task A_second_window_says_the_inbox_is_the_other_windows_and_not_that_nobody_can_be_invited()
+	{
+		var (sam, _) = await Friends(Make("Sam"), Make("Bob"));
+		var folder = Path.Combine(_dir, "Sam");
+		await using var second = new FriendInbox(new FriendInboxAppTests.Memory(), sam.Social, new FileInboxStore(Path.Combine(folder, FileInboxStore.FileName), Flip, Flip), FriendInbox.ClaimFile(folder))
+		{
+			NewHttp = () => new HttpClient(_relay, false),
+			NewSocket = (_, me) => _relay.SocketFor(me.Me),
+		};
+		await second.SetEnabledAsync(true);
+		using var session = new WatchTogetherSession(null, timer: false);
+		using var flow = new WatchFlow(session, sam.Social, second);
+		using var screen = new WatchTogetherViewModel(session, sam.Social, second, flow);
+		Assert.Equal((true, FriendInbox.OtherWindowText, false), (screen.ShowNoFriends, screen.NoFriendsText, screen.ShowInvite));
+
+		using var first = new WatchTogetherViewModel(sam.Session, sam.Social, sam.Inbox, sam.Flow); // the window that has it
+		Assert.Equal((false, true, WatchFlow.NoFriendsText), (first.ShowNoFriends, first.ShowInvite, first.NoFriendsText));
+	}
 }

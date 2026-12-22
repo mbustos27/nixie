@@ -139,7 +139,7 @@
 
         <TextBlock
             x:Name="NoFriendsText"
-            Text="{x:Bind ViewModel.NoFriendsText}"
+            Text="{x:Bind ViewModel.NoFriendsText, Mode=OneWay}"
             TextWrapping="WrapWholeWords"
             Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.ShowNoFriends), Mode=OneWay}" />
 

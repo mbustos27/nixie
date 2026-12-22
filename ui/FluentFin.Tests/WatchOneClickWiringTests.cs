@@ -16,6 +16,13 @@ public sealed class WatchOneClickWiringTests
 
 	private static string App => Read("FluentFin", "App.xaml.cs");
 
+	/// <summary>The review's Minor 3: the line under the picker follows the inbox (another window has it; nobody added yet).</summary>
+	[Fact]
+	public void TheNoFriendsLine_FollowsTheInbox()
+	{
+		Assert.Contains("Text=\"{x:Bind ViewModel.NoFriendsText, Mode=OneWay}\"", Dialog);
+	}
+
 	/// <summary>The review's M3: closing Nixie takes an invite back (and leaves a party) while the inbox can still carry the word.</summary>
 	[Fact]
 	public void ClosingNixie_TakesTheInviteBack_BeforeTheInboxIsClosed()
