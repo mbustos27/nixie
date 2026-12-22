@@ -729,8 +729,12 @@ public sealed class TmdbTrailerTests
 		var all = page.Descendants().ToList();
 		var expander = all.Single(e => (string?)e.Attribute(x + "Name") == "TrailerLookupExpander");
 		var intros = all.Single(e => (string?)e.Attribute(x + "Name") == "IntrosOnlineExpander");
-		Assert.Same(intros.Parent, expander.Parent);
-		Assert.Same(intros, expander.ElementsBeforeSelf().Last(e => e.Name.LocalName == "SettingsExpander"));
+		// Nixie 1.23 (settings pass): the intro lookup went under Playback's "Skipping" heading with the other skip settings; the trailer
+		// lookup stays among Playback's own cards (it was the intro lookup's neighbour), and still not under Look up lists online
+		var playback = expander.Parent!;
+		Assert.Equal("Playback", (string?)playback.Elements().First().Attribute("Text"));
+		Assert.Same(playback, intros.Parent!.Parent);
+		Assert.Equal("SkippingGroup", (string?)intros.Parent.Attribute(x + "Name"));
 		Assert.DoesNotContain(expander.Ancestors(), a => (string?)a.Attribute(x + "Name") == "OutsideListsSection");
 
 		Assert.Equal("{x:Bind TrailerLookup.Header}", (string?)expander.Attribute("Header"));

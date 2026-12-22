@@ -32,7 +32,8 @@
     <!--  fluentfin-mpv: scrolls (the Playback section made it taller than a window) and narrows with the window  -->
     <!--
         Seaglass 1.1.3 (UX review, prioritised fixes 1, 2, 6 and 9): every group has a title, in task order: Appearance,
-        Playback, Audio and subtitles, Servers and accounts, Integrations, then Advanced and About last. Removing a server or a
+        Playback, Audio and subtitles, Servers and accounts, Integrations, then Advanced and About last (Nixie 1.23: Home after
+        Appearance; Memory and Updates before Advanced, which had slipped above them). Removing a server or a
         sign-in is a neutral button that asks first, naming it (SettingsViewModel.Confirm).
         Seaglass 1.1.4 (fix 15): Other devices (Quick Connect, SyncPlay) after Servers and accounts.
     -->
@@ -179,6 +180,29 @@
                             ItemsSource="{x:Bind vm:SettingsViewModel.GlassChoices}"
                             SelectedItem="{x:Bind ViewModel.SelectedGlass, Mode=TwoWay}" />
                     </ctk:SettingsCard>
+                    <!--
+                        1.13 (clear): the notice kinds turned off with "Don't show these again" (NoticeKinds), and the way back. The button
+                        stays enabled (with none off it does nothing): a button disabled under the keyboard leaves it nowhere
+                    -->
+                    <ctk:SettingsCard
+                        x:Name="NoticesCard"
+                        Description="{x:Bind Notices.Text, Mode=OneWay}"
+                        Header="{x:Bind Notices.Header}"
+                        HeaderIcon="{ui:FontIcon Glyph=&#xEA8F;}">
+                        <Button
+                            x:Name="ShowNoticesAgainButton"
+                            Command="{x:Bind Notices.ShowAgainCommand}"
+                            Content="{x:Bind Notices.ShowAgainText}" />
+                    </ctk:SettingsCard>
+
+                </StackPanel>
+                <!--  Nixie 1.23 (settings pass): Home's own switches, out of Appearance (and Letter keys on Home out of About), each kept on this PC  -->
+                <StackPanel x:Name="HomeSection" Spacing="4">
+                    <TextBlock
+                        Margin="1,28,0,6"
+                        AutomationProperties.HeadingLevel="Level2"
+                        Style="{StaticResource BodyStrongTextBlockStyle}"
+                        Text="Home" />
                     <!--  1.2.0 merge: the library stream's Continue Watching cleanup (ContinueWatchingSettingViewModel), on this PC only  -->
                     <ctk:SettingsCard
                         Description="{x:Bind ContinueWatching.Description}"
@@ -207,21 +231,14 @@
                         HeaderIcon="{ui:FontIcon Glyph=&#xE8F1;}">
                         <ToggleSwitch AutomationProperties.Name="A New in row for each library" IsOn="{x:Bind ViewModel.NewInEachLibrary, Mode=TwoWay}" />
                     </ctk:SettingsCard>
-                    <!--
-                        1.13 (clear): the notice kinds turned off with "Don't show these again" (NoticeKinds), and the way back. The button
-                        stays enabled (with none off it does nothing): a button disabled under the keyboard leaves it nowhere
-                    -->
+                    <!--  1.5 fixes (the button review's L1, L2; WCAG 2.1.4): single-letter keys can be turned off  -->
                     <ctk:SettingsCard
-                        x:Name="NoticesCard"
-                        Description="{x:Bind Notices.Text, Mode=OneWay}"
-                        Header="{x:Bind Notices.Header}"
-                        HeaderIcon="{ui:FontIcon Glyph=&#xEA8F;}">
-                        <Button
-                            x:Name="ShowNoticesAgainButton"
-                            Command="{x:Bind Notices.ShowAgainCommand}"
-                            Content="{x:Bind Notices.ShowAgainText}" />
+                        Description="N goes to Up next and C to Continue watching. Turn off if you press them by accident (speech input, for example)."
+                        Header="Letter keys on Home"
+                        HeaderIcon="{ui:FontIcon Glyph=&#xE8D2;}">
+                        <ToggleSwitch AutomationProperties.Name="Letter keys on Home" IsOn="{x:Bind ViewModel.HomeLetterKeys, Mode=TwoWay}" />
                     </ctk:SettingsCard>
-
+                    <!--  END 1.5 fixes  -->
                 </StackPanel>
                 <!--  1.6 collections: Settings > Collections, on this PC: tidy names, Home's Made by Nixie rows, each kind  -->
                 <StackPanel x:Name="CollectionsSection" Spacing="4">
@@ -479,14 +496,14 @@
                         Description="{x:Bind Extras.TvMazeLine, Mode=OneWay}"
                         Header="Airing this week (TVmaze)"
                         HeaderIcon="{ui:FontIcon Glyph=&#xE787;}">
-                        <ToggleSwitch AutomationProperties.Name="Airing this week from TVmaze" AutomationProperties.HelpText="{x:Bind Extras.TvMazeProblem, Mode=OneWay}" IsOn="{x:Bind Extras.TvMaze, Mode=TwoWay}" />
+                        <ToggleSwitch AutomationProperties.Name="Airing this week (TVmaze)" AutomationProperties.HelpText="{x:Bind Extras.TvMazeProblem, Mode=OneWay}" IsOn="{x:Bind Extras.TvMaze, Mode=TwoWay}" />
                     </ctk:SettingsCard>
                     <ctk:SettingsCard
                         x:Name="AniListCard"
                         Description="{x:Bind Extras.AniListLine, Mode=OneWay}"
                         Header="Trending anime (AniList)"
                         HeaderIcon="{ui:FontIcon Glyph=&#xE787;}">
-                        <ToggleSwitch AutomationProperties.Name="Trending anime from AniList" AutomationProperties.HelpText="{x:Bind Extras.AniListProblem, Mode=OneWay}" IsOn="{x:Bind Extras.AniList, Mode=TwoWay}" />
+                        <ToggleSwitch AutomationProperties.Name="Trending anime (AniList)" AutomationProperties.HelpText="{x:Bind Extras.AniListProblem, Mode=OneWay}" IsOn="{x:Bind Extras.AniList, Mode=TwoWay}" />
                     </ctk:SettingsCard>
                     <ctk:SettingsExpander
                         x:Name="MdbListExpander"
@@ -495,7 +512,7 @@
                         HeaderIcon="{ui:FontIcon Glyph=&#xE787;}">
                         <ToggleSwitch AutomationProperties.Name="Your list from MDBList" AutomationProperties.HelpText="{x:Bind Extras.MdbListProblem, Mode=OneWay}" IsOn="{x:Bind Extras.MdbList, Mode=TwoWay}" />
                         <ctk:SettingsExpander.Items>
-                            <ctk:SettingsCard Header="Your list">
+                            <ctk:SettingsCard Description="The list's owner and name, as in its address: user/list-name." Header="Your list">
                                 <TextBox
                                     x:Name="MdbListListBox"
                                     Width="240"
@@ -546,7 +563,7 @@
                     </ctk:SettingsCard>
                     <!--  fluentfin-mpv player controls: who draws the controls over the MPV player's video (docs/research/player-controls.md)  -->
                     <ctk:SettingsCard
-                        Description="This app's own controls or mpv's. If mpv's library can't load on this PC, mpv's are used and the player says so."
+                        Description="Nixie's own controls over the video, or mpv's. Applies to the next video you play. If mpv's library can't load on this PC, mpv's are used and the player says so."
                         Header="Player controls"
                         HeaderIcon="{ui:FontIcon Glyph=&#xE768;}"
                         Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.IsMpvSelected), Mode=OneWay}">
@@ -557,12 +574,9 @@
                             ItemsSource="{x:Bind vm:SettingsViewModel.PlayerControlsChoices}"
                             SelectedItem="{x:Bind ViewModel.SelectedPlayerControls, Mode=TwoWay}" />
                     </ctk:SettingsCard>
-                    <ctk:SettingsCard
-                        Description="With Nixie's player controls and Windows Media Player. mpv's own controls have their own setting."
-                        Header="Show Skip intro and Skip credits"
-                        HeaderIcon="{ui:FontIcon Glyph=&#xE893;}">
-                        <ToggleSwitch AutomationProperties.Name="Show Skip intro and Skip credits" IsOn="{x:Bind ViewModel.ShowSkipPrompt, Mode=TwoWay}" />
-                    </ctk:SettingsCard>
+                    <!--  1.6 player: the default quality at home and away, and the Playback stats button (Controls\PlayerQualitySettingsPanel)  -->
+                    <controls:PlayerQualitySettingsPanel x:Name="PlayerQualityGroup" />
+                    <!--  end 1.6 player  -->
                     <!--  Nixie 1.21: how big the mini player opens (kept on this PC)  -->
                     <ctk:SettingsCard
                         x:Name="MiniSizeCard"
@@ -591,25 +605,6 @@
                         HeaderIcon="{ui:FontIcon Glyph=&#xE708;}">
                         <ToggleSwitch AutomationProperties.Name="Ask if I'm still watching" IsOn="{x:Bind ViewModel.AskStillWatching, Mode=TwoWay}" />
                     </ctk:SettingsCard>
-                    <!--  Seaglass 1.1.4 (layout audit, item 17): a one-line description; what is sent and the three sources under the expander, not beside the toggle  -->
-                    <ctk:SettingsExpander
-                        x:Name="IntrosOnlineExpander"
-                        Description="When the server and the file mark no intro or credits, ask TheIntroDB or AniSkip. Off by default."
-                        Header="Look up intros online"
-                        HeaderIcon="{ui:FontIcon Glyph=&#xE774;}">
-                        <ToggleSwitch AutomationProperties.Name="Look up intros online" IsOn="{x:Bind ViewModel.LookUpIntrosOnline, Mode=TwoWay}" />
-                        <ctk:SettingsExpander.Items>
-                            <ctk:SettingsCard
-                                Description="Sent: the show's public ID, season, episode and length. Not sent: the server you use, your account or file names. For anime, AniSkip finds the show through arm.haglund.dev."
-                                Header="What is sent">
-                                <StackPanel Orientation="Horizontal" Spacing="12">
-                                    <HyperlinkButton Content="TheIntroDB" NavigateUri="https://theintrodb.org" />
-                                    <HyperlinkButton Content="AniSkip" NavigateUri="https://aniskip.com" />
-                                    <HyperlinkButton Content="arm.haglund.dev" NavigateUri="https://arm.haglund.dev" />
-                                </StackPanel>
-                            </ctk:SettingsCard>
-                        </ctk:SettingsExpander.Items>
-                    </ctk:SettingsExpander>
                     <!--
                         1.10 trailer (B11): the Trailer button's own lookup on TMDb when the server lists no trailer for a film or
                         show. Only on a press, never on a page draw; on by default (the press is the user's ask). Its "What is
@@ -637,88 +632,9 @@
                         </ctk:SettingsExpander.Items>
                     </ctk:SettingsExpander>
                     <!--  end 1.10 trailer  -->
-                    <!--
-                        1.6 skip: skipping repeated extras (docs/BRIDGE.md set_skip_options, skip_rules). The server's ad and
-                        preview segments; learning from the viewer's seeks (1.5's "Learn intros from my skips", the same switch);
-                        what a show's skip rule does; and the rules themselves, read from the backend when the list opens, with a
-                        Forget for each and for each show, and Forget all (it replaces "Forget learned intros"). With the mpv
-                        player only, as the skips are its backend's.
-                    -->
+                    <!--  Nixie 1.13 habits: the wheel's switch is in "In the player" below (Controls\PlayerHabitsSettingsPanel)  -->
                     <ctk:SettingsCard
-                        x:Name="AdsAndPreviewsCard"
-                        Description="Ad breaks and previews the server marks, if it marks any."
-                        Header="Ads and previews the server marks"
-                        HeaderIcon="{ui:FontIcon Glyph=&#xE789;}"
-                        Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.IsMpvSelected), Mode=OneWay}">
-                        <ComboBox
-                            x:Name="AdsAndPreviewsBox"
-                            AutomationProperties.Name="Ads and previews the server marks"
-                            DisplayMemberPath="Name"
-                            ItemsSource="{x:Bind vm:SettingsViewModel.AdsAndPreviewsChoices}"
-                            SelectedItem="{x:Bind ViewModel.SelectedAdsAndPreviews, Mode=TwoWay}" />
-                    </ctk:SettingsCard>
-                    <ctk:SettingsCard
-                        x:Name="LearnSkipsCard"
-                        Description="When you skip the start of an episode, offers it on the next ones. Skip the same part in two episodes and Nixie asks to skip it every time."
-                        Header="Learn skips from my seeks"
-                        HeaderIcon="{ui:FontIcon Glyph=&#xE7BE;}"
-                        Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.IsMpvSelected), Mode=OneWay}">
-                        <ToggleSwitch AutomationProperties.Name="Learn skips from my seeks" IsOn="{x:Bind ViewModel.LearnIntros, Mode=TwoWay}" />
-                    </ctk:SettingsCard>
-                    <ctk:SettingsCard
-                        x:Name="SkipRuleActionCard"
-                        Description="A rule you mark in the player can choose for itself."
-                        Header="When a show has a skip rule"
-                        HeaderIcon="{ui:FontIcon Glyph=&#xE893;}"
-                        Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.IsMpvSelected), Mode=OneWay}">
-                        <ComboBox
-                            x:Name="SkipRuleActionBox"
-                            AutomationProperties.Name="When a show has a skip rule"
-                            DisplayMemberPath="Name"
-                            ItemsSource="{x:Bind vm:SettingsViewModel.SkipRuleChoices}"
-                            SelectedItem="{x:Bind ViewModel.SelectedSkipRuleAction, Mode=TwoWay}" />
-                    </ctk:SettingsCard>
-                    <ctk:SettingsExpander
-                        x:Name="SkipRulesExpander"
-                        Description="Parts skipped in every episode of a show, and intros learned from your skips. Kept on this PC."
-                        Expanded="OnSkipRulesExpanded"
-                        Header="Skip rules"
-                        HeaderIcon="{ui:FontIcon Glyph=&#xE8C6;}"
-                        ItemsSource="{x:Bind ViewModel.SkipRules.Rows}"
-                        Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.IsMpvSelected), Mode=OneWay}">
-                        <Button
-                            x:Name="ForgetAllSkipRulesButton"
-                            Command="{x:Bind ViewModel.ForgetAllSkipRulesCommand}"
-                            Content="Forget all"
-                            IsEnabled="{x:Bind ViewModel.SkipRules.CanForgetAll, Mode=OneWay}" />
-                        <ctk:SettingsExpander.ItemsHeader>
-                            <TextBlock
-                                x:Name="SkipRulesStatus"
-                                Margin="16,8"
-                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                Text="{x:Bind ViewModel.SkipRules.Status, Mode=OneWay}"
-                                TextWrapping="WrapWholeWords"
-                                Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.SkipRules.HasStatus), Mode=OneWay}" />
-                        </ctk:SettingsExpander.ItemsHeader>
-                        <ctk:SettingsExpander.ItemTemplate>
-                            <DataTemplate x:DataType="mpv:SkipRuleRow">
-                                <ctk:SettingsCard
-                                    Description="{x:Bind Detail}"
-                                    Header="{x:Bind Title}"
-                                    HeaderIcon="{x:Bind root:SkipRuleLook.Icon(IsShow)}">
-                                    <Button
-                                        AutomationProperties.Name="{x:Bind ForgetName}"
-                                        Click="OnForgetSkipRuleClick"
-                                        Content="Forget"
-                                        Tag="{x:Bind}" />
-                                </ctk:SettingsCard>
-                            </DataTemplate>
-                        </ctk:SettingsExpander.ItemTemplate>
-                    </ctk:SettingsExpander>
-                    <!--  end 1.6 skip  -->
-                    <!--  Nixie 1.13 habits: the wheel's switch moved into "In the player" below (Controls\PlayerHabitsSettingsPanel)  -->
-                    <ctk:SettingsCard
-                        Description="How much one wheel notch or arrow key changes the volume, in percent. With Nixie's player controls and Windows Media Player."
+                        Description="How much one wheel notch or arrow key changes the volume, in percent, from 1 to 20. Default: 5. With Nixie's player controls and Windows Media Player."
                         Header="Volume step"
                         HeaderIcon="{ui:FontIcon Glyph=&#xE767;}">
                         <!--
@@ -738,9 +654,126 @@
                             SpinButtonPlacementMode="Inline"
                             Value="{x:Bind ViewModel.VolumeStep, Mode=TwoWay}" />
                     </ctk:SettingsCard>
-                    <!--  1.6 player: the default quality at home and away, and the Playback stats button (Controls\PlayerQualitySettingsPanel)  -->
-                    <controls:PlayerQualitySettingsPanel x:Name="PlayerQualityGroup" />
-                    <!--  end 1.6 player  -->
+                    <!--  Nixie 1.23 (settings pass): everything about skipping in one place, under its own heading (it was spread over Playback)  -->
+                    <StackPanel x:Name="SkippingGroup" Spacing="4">
+                        <TextBlock
+                            x:Name="SkippingHeader"
+                            Margin="1,12,0,0"
+                            AutomationProperties.HeadingLevel="Level3"
+                            Style="{StaticResource BodyTextBlockStyle}"
+                            Text="Skipping" />
+                        <TextBlock
+                            x:Name="SkippingNote"
+                            Margin="1,0,0,4"
+                            Foreground="{ThemeResource GlassTextSecondaryBrush}"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Text="Intros, credits, ads and the parts a show repeats. A change applies to the next video you play."
+                            TextWrapping="WrapWholeWords" />
+                        <ctk:SettingsCard
+                            Description="A Skip button during an intro and the credits. With Nixie's player controls and Windows Media Player; mpv's own controls don't follow this switch."
+                            Header="Show Skip intro and Skip credits"
+                            HeaderIcon="{ui:FontIcon Glyph=&#xE893;}">
+                            <ToggleSwitch AutomationProperties.Name="Show Skip intro and Skip credits" IsOn="{x:Bind ViewModel.ShowSkipPrompt, Mode=TwoWay}" />
+                        </ctk:SettingsCard>
+                        <!--  Seaglass 1.1.4 (layout audit, item 17): a one-line description; what is sent and the three sources under the expander, not beside the toggle  -->
+                        <ctk:SettingsExpander
+                            x:Name="IntrosOnlineExpander"
+                            Description="When the server and the file mark no intro or credits, ask TheIntroDB or AniSkip. Off by default."
+                            Header="Look up intros online"
+                            HeaderIcon="{ui:FontIcon Glyph=&#xE774;}">
+                            <ToggleSwitch AutomationProperties.Name="Look up intros online" IsOn="{x:Bind ViewModel.LookUpIntrosOnline, Mode=TwoWay}" />
+                            <ctk:SettingsExpander.Items>
+                                <ctk:SettingsCard
+                                    Description="Sent: the show's public ID, season, episode and length. Not sent: the server you use, your account or file names. For anime, AniSkip finds the show through arm.haglund.dev."
+                                    Header="What is sent">
+                                    <StackPanel Orientation="Horizontal" Spacing="12">
+                                        <HyperlinkButton AutomationProperties.Name="TheIntroDB, opens in your browser" Content="TheIntroDB" NavigateUri="https://theintrodb.org" />
+                                        <HyperlinkButton AutomationProperties.Name="AniSkip, opens in your browser" Content="AniSkip" NavigateUri="https://aniskip.com" />
+                                        <HyperlinkButton AutomationProperties.Name="arm.haglund.dev, opens in your browser" Content="arm.haglund.dev" NavigateUri="https://arm.haglund.dev" />
+                                    </StackPanel>
+                                </ctk:SettingsCard>
+                            </ctk:SettingsExpander.Items>
+                        </ctk:SettingsExpander>
+                        <!--
+                            1.6 skip: skipping repeated extras (docs/BRIDGE.md set_skip_options, skip_rules). The server's ad and
+                            preview segments; learning from the viewer's seeks (1.5's "Learn intros from my skips", the same switch);
+                            what a show's skip rule does; and the rules themselves, read from the backend when the list opens, with a
+                            Forget for each and for each show, and Forget all (it replaces "Forget learned intros"). With the mpv
+                            player only, as the skips are its backend's.
+                        -->
+                        <ctk:SettingsCard
+                            x:Name="AdsAndPreviewsCard"
+                            Description="What Nixie does at an ad break or a preview the server marks. Default: Show a Skip button."
+                            Header="Ads and previews the server marks"
+                            HeaderIcon="{ui:FontIcon Glyph=&#xE789;}"
+                            Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.IsMpvSelected), Mode=OneWay}">
+                            <ComboBox
+                                x:Name="AdsAndPreviewsBox"
+                                AutomationProperties.Name="Ads and previews the server marks"
+                                DisplayMemberPath="Name"
+                                ItemsSource="{x:Bind vm:SettingsViewModel.AdsAndPreviewsChoices}"
+                                SelectedItem="{x:Bind ViewModel.SelectedAdsAndPreviews, Mode=TwoWay}" />
+                        </ctk:SettingsCard>
+                        <ctk:SettingsCard
+                            x:Name="LearnSkipsCard"
+                            Description="When you skip the start of an episode, offers it on the next ones. Skip the same part in two episodes and Nixie asks to skip it every time."
+                            Header="Learn skips from my seeks"
+                            HeaderIcon="{ui:FontIcon Glyph=&#xE7BE;}"
+                            Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.IsMpvSelected), Mode=OneWay}">
+                            <ToggleSwitch AutomationProperties.Name="Learn skips from my seeks" IsOn="{x:Bind ViewModel.LearnIntros, Mode=TwoWay}" />
+                        </ctk:SettingsCard>
+                        <ctk:SettingsCard
+                            x:Name="SkipRuleActionCard"
+                            Description="What a skip rule does when its part comes up. A rule's own choice, made in the player, comes first. Default: Show a Skip button."
+                            Header="When a show has a skip rule"
+                            HeaderIcon="{ui:FontIcon Glyph=&#xE893;}"
+                            Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.IsMpvSelected), Mode=OneWay}">
+                            <ComboBox
+                                x:Name="SkipRuleActionBox"
+                                AutomationProperties.Name="When a show has a skip rule"
+                                DisplayMemberPath="Name"
+                                ItemsSource="{x:Bind vm:SettingsViewModel.SkipRuleChoices}"
+                                SelectedItem="{x:Bind ViewModel.SelectedSkipRuleAction, Mode=TwoWay}" />
+                        </ctk:SettingsCard>
+                        <ctk:SettingsExpander
+                            x:Name="SkipRulesExpander"
+                            Description="Parts skipped in every episode of a show, and intros learned from your skips. Kept on this PC."
+                            Expanded="OnSkipRulesExpanded"
+                            Header="Skip rules"
+                            HeaderIcon="{ui:FontIcon Glyph=&#xE8C6;}"
+                            ItemsSource="{x:Bind ViewModel.SkipRules.Rows}"
+                            Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.IsMpvSelected), Mode=OneWay}">
+                            <Button
+                                x:Name="ForgetAllSkipRulesButton"
+                                Command="{x:Bind ViewModel.ForgetAllSkipRulesCommand}"
+                                Content="Forget all"
+                                IsEnabled="{x:Bind ViewModel.SkipRules.CanForgetAll, Mode=OneWay}" />
+                            <ctk:SettingsExpander.ItemsHeader>
+                                <TextBlock
+                                    x:Name="SkipRulesStatus"
+                                    Margin="16,8"
+                                    Foreground="{ThemeResource GlassTextSecondaryBrush}"
+                                    Text="{x:Bind ViewModel.SkipRules.Status, Mode=OneWay}"
+                                    TextWrapping="WrapWholeWords"
+                                    Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.SkipRules.HasStatus), Mode=OneWay}" />
+                            </ctk:SettingsExpander.ItemsHeader>
+                            <ctk:SettingsExpander.ItemTemplate>
+                                <DataTemplate x:DataType="mpv:SkipRuleRow">
+                                    <ctk:SettingsCard
+                                        Description="{x:Bind Detail}"
+                                        Header="{x:Bind Title}"
+                                        HeaderIcon="{x:Bind root:SkipRuleLook.Icon(IsShow)}">
+                                        <Button
+                                            AutomationProperties.Name="{x:Bind ForgetName}"
+                                            Click="OnForgetSkipRuleClick"
+                                            Content="Forget"
+                                            Tag="{x:Bind}" />
+                                    </ctk:SettingsCard>
+                                </DataTemplate>
+                            </ctk:SettingsExpander.ItemTemplate>
+                        </ctk:SettingsExpander>
+                        <!--  end 1.6 skip  -->
+                    </StackPanel>
                     <!--  Nixie 1.13 habits: "In the player", a switch for each thing the player's controls do by themselves, last in Playback  -->
                     <controls:PlayerHabitsSettingsPanel x:Name="PlayerHabitsGroup" />
 
@@ -754,8 +787,8 @@
                         Text="Audio and subtitles" />
                     <TextBlock
                         Margin="1,0,0,8"
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Style="{ThemeResource CaptionTextBlockStyle}"
+                        Foreground="{ThemeResource GlassTextSecondaryBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}"
                         Text="{x:Bind ServerPreferencesCaption()}"
                         TextWrapping="WrapWholeWords" />
                     <controls:LoadStateView
@@ -877,8 +910,8 @@
                         Text="Servers and accounts" />
                     <TextBlock
                         Margin="1,0,0,8"
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Style="{ThemeResource CaptionTextBlockStyle}"
+                        Foreground="{ThemeResource GlassTextSecondaryBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}"
                         Text="The servers and sign-ins saved on this PC. Removing one changes nothing on the server."
                         TextWrapping="WrapWholeWords" />
                     <ItemsRepeater ItemsSource="{x:Bind ViewModel.Servers}">
@@ -1125,6 +1158,19 @@
                             Content="{x:Bind JellyseerrAction}" />
                     </ctk:SettingsCard>
                 </StackPanel>
+                <!--  Nixie 1.17 (memory limiter): the memory limit (Controls\MemoryLimitSettingsPanel)  -->
+                <StackPanel Spacing="4">
+                    <TextBlock
+                        Margin="1,28,0,6"
+                        AutomationProperties.HeadingLevel="Level2"
+                        Style="{StaticResource BodyStrongTextBlockStyle}"
+                        Text="Memory" />
+                    <controls:MemoryLimitSettingsPanel x:Name="MemoryLimitGroup" />
+                </StackPanel>
+                <!--  end memory limiter  -->
+                <!--  1.5 updater: Settings > Updates (Controls\UpdateSettingsPanel.xaml): the check, every step of an update, Install when I close Nixie  -->
+                <controls:UpdateSettingsPanel x:Name="UpdatesGroup" />
+                <!--  end 1.5 updater  -->
                 <!--  fluentfin-mpv: developer settings out of the way (docs/research/ux-review.md T2); Seaglass 1.1.3: a group like the others  -->
                 <StackPanel Spacing="4" Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.IsMpvSelected), Mode=OneWay}">
                     <TextBlock
@@ -1155,19 +1201,6 @@
                         </ctk:SettingsExpander.Items>
                     </ctk:SettingsExpander>
                 </StackPanel>
-                <!--  Nixie 1.17 (memory limiter): the memory limit (Controls\MemoryLimitSettingsPanel)  -->
-                <StackPanel Spacing="4">
-                    <TextBlock
-                        Margin="1,28,0,6"
-                        AutomationProperties.HeadingLevel="Level2"
-                        Style="{StaticResource BodyStrongTextBlockStyle}"
-                        Text="Memory" />
-                    <controls:MemoryLimitSettingsPanel x:Name="MemoryLimitGroup" />
-                </StackPanel>
-                <!--  end memory limiter  -->
-                <!--  1.5 updater: Settings > Updates (Controls\UpdateSettingsPanel.xaml): the check, every step of an update, Install when I close Nixie  -->
-                <controls:UpdateSettingsPanel x:Name="UpdatesGroup" />
-                <!--  end 1.5 updater  -->
                 <!--
                     Seaglass 1.1.3: Settings > About, last (UX review, prioritised fixes 1, 6 and 9): the version, the licence, the two
                     projects it is built from, Contribute and Report a problem (they left the rail; clickable cards are buttons, so Enter
@@ -1199,14 +1232,6 @@
                         Header="Keyboard shortcuts"
                         HeaderIcon="{ui:FontIcon Glyph=&#xE765;}"
                         IsClickEnabled="True" />
-                    <!--  1.5 fixes (the button review's L1, L2; WCAG 2.1.4): single-letter keys can be turned off  -->
-                    <ctk:SettingsCard
-                        Description="N goes to Up next and C to Continue watching. Turn off if you press them by accident (speech input, for example)."
-                        Header="Letter keys on Home"
-                        HeaderIcon="{ui:FontIcon Glyph=&#xE8D2;}">
-                        <ToggleSwitch AutomationProperties.Name="Letter keys on Home" IsOn="{x:Bind ViewModel.HomeLetterKeys, Mode=TwoWay}" />
-                    </ctk:SettingsCard>
-                    <!--  END 1.5 fixes  -->
                     <!--
                         devlogs (2026-12-06, the owner): a fuller log on this PC, off by default; NIXIE_LOG_LEVEL decides when it is set
                         (the switch then shows it, and can't change it), and a dev build or a test copy keeps the fuller log either way
@@ -1249,12 +1274,12 @@
                         HeaderIcon="{ui:FontIcon Glyph=&#xE943;}"
                         IsClickEnabled="True" />
                     <ctk:SettingsCard
-                        Description="Nixie's interface comes from FluentFin by insomniachi, and its playback from jellyfin-mpv-shim by the Jellyfin project and its contributors. Both are GPL-3.0. Seaglass is not affiliated with either, nor with Jellyfin or mpv."
+                        Description="Nixie's interface comes from FluentFin by insomniachi, and its playback from jellyfin-mpv-shim by the Jellyfin project and its contributors. Both are GPL-3.0. Nixie is not affiliated with either, nor with Jellyfin or mpv."
                         Header="Built on FluentFin and jellyfin-mpv-shim"
                         HeaderIcon="{ui:FontIcon Glyph=&#xE8F1;}">
                         <StackPanel Orientation="Horizontal" Spacing="12">
-                            <HyperlinkButton Content="FluentFin" NavigateUri="{x:Bind vm:SettingsViewModel.FluentFinUri}" />
-                            <HyperlinkButton Content="jellyfin-mpv-shim" NavigateUri="{x:Bind vm:SettingsViewModel.ShimUri}" />
+                            <HyperlinkButton AutomationProperties.Name="FluentFin, opens in your browser" Content="FluentFin" NavigateUri="{x:Bind vm:SettingsViewModel.FluentFinUri}" />
+                            <HyperlinkButton AutomationProperties.Name="jellyfin-mpv-shim, opens in your browser" Content="jellyfin-mpv-shim" NavigateUri="{x:Bind vm:SettingsViewModel.ShimUri}" />
                         </StackPanel>
                     </ctk:SettingsCard>
                     <!--

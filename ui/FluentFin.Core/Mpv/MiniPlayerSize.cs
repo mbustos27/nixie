@@ -243,7 +243,7 @@ public sealed class MiniPlayerSizeSettingViewModel(ILocalSettingsService setting
 {
 	public string Header => "Mini player size";
 
-	public string Description => "How big the mini player opens. \"Remember last\" opens it the way you left it. Drag its edge, press T or use Ctrl and the mouse wheel to change it while it's open.";
+	public string Description => "How big the mini player opens. \"Remember last\", the default, opens it the way you left it. Drag its edge, press T or use Ctrl and the mouse wheel to change it while it's open.";
 
 	public IReadOnlyList<MiniSizeOption> Choices { get; } =
 	[

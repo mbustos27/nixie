@@ -28,7 +28,7 @@ changed in each version is in [CHANGELOG.md](../CHANGELOG.md); every key is in [
     hover, and a Continue watching row you can clean up (remove an item with Undo, or hide what you have not played
     for a month or more). 1.14: one "New films" and one "New shows" row, the newest of every film or show library
     together, newest first, a show by its newest episode and a title in two libraries once (See all lists all of
-    them; a library of another kind keeps its own "New in" row, and Settings > Appearance > "A New in row for each
+    them; a library of another kind keeps its own "New in" row, and Settings > Home > "A New in row for each
     library" brings one per library back). The best Made by Nixie row made
     from what you watched comes right after Continue watching and Up next (one made while Home is open moves there on
     the next visit, so no row jumps), and its first title you haven't seen is the hero's first slide (Drive-in: after
@@ -231,7 +231,11 @@ changed in each version is in [CHANGELOG.md](../CHANGELOG.md); every key is in [
   release page. **Settings → Updates** names every step as it happens, and its **Check for updates** turns the
   checks off.
 - **Settings in titled groups,** Appearance first and About last, with **Find a setting** (1.13) at the top: type a
-  word and only the settings that have it show. Audio and subtitle language are your Jellyfin user
+  word and only the settings that have it show. Since 1.23 Home's switches have a group of their own (**Settings → Home**:
+  hiding old Continue watching items, shows you're rewatching, a New in row for each library, the letter keys), Playback
+  starts with the quality and keeps everything about skipping under one **Skipping** heading, Find a setting also reads the
+  switches inside Collections' lists ("Spotlight", "Franchises") and opens the list it found one in, and SyncPlay says it
+  isn't available on Silo. Audio and subtitle language are your Jellyfin user
   settings. On Silo (1.21) each says where its value comes from: this PC, your Silo profile or the default; a change stays on
   this PC until **Save to Silo profile**. The skip prompt and wheel volume are kept on this PC. **Settings → About** has the version and the
   license, Keyboard shortcuts, Report a problem and Contribute; **Settings → Integrations** opens Jellyseerr.
