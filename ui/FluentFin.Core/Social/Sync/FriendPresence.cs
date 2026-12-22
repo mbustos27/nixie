@@ -229,9 +229,13 @@ public sealed class FriendPresence : IAsyncDisposable
 	/// <summary>Why <see cref="ShareAsync"/> said no.</summary>
 	public const string TooManyText = "Status can be shared with 16 friends at most. Choose Nothing for someone else first.";
 
+	/// <summary>What <see cref="ShareAsync"/> says when less than before couldn't be written down: it counts all the same, until Nixie closes at least.</summary>
+	public const string NotKeptText = "Nixie couldn't save that on this PC, so the earlier choice may be back after Nixie restarts.";
+
 	/// <summary>
-	/// The person's choice for one friend, kept before it counts. Null, or why not (<see cref="TooManyText"/>, <see cref="FriendRequests.NotSavedText"/>).
-	/// Less than before is taken back from the relay at once when it can be reached, else at the next connection.
+	/// The person's choice for one friend. More than before is kept before it counts: null, or why not (<see cref="TooManyText"/>,
+	/// <see cref="FriendRequests.NotSavedText"/>). Less than before counts at once, also when the file can't be written (<see cref="NotKeptText"/>
+	/// then): it is taken back from the relay now when it can be reached, else at the next connection.
 	/// </summary>
 	public async Task<string?> ShareAsync(InboxAddress friend, ShareLevel level)
 	{
@@ -261,6 +265,11 @@ public sealed class FriendPresence : IAsyncDisposable
 					return null;
 				}
 
+				if ((int)level < (int)Level(before))
+				{
+					return NotKeptText; // less than before counts at once, kept or not; each step tries the file again
+				}
+
 				if (had)
 				{
 					shares[friend.Id] = before;
@@ -273,7 +282,7 @@ public sealed class FriendPresence : IAsyncDisposable
 				return FriendRequests.NotSavedText;
 			}
 		}).ConfigureAwait(false);
-		if (problem is null)
+		if (problem is null or NotKeptText)
 		{
 			ReadTitleIfShared();
 			await ApplyAsync().ConfigureAwait(false);

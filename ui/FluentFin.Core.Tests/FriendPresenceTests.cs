@@ -272,6 +272,29 @@ public sealed class FriendPresenceTests : IDisposable
 		Assert.Empty(new FileStatusStore(Path.Combine(sam.Folder, FileStatusStore.FileName)).Load()!.Shares);
 	}
 
+	/// <summary>The file couldn't be replaced, and the choice of Nothing was undone with it: the friend went on seeing the title.</summary>
+	[Fact]
+	public async Task Choosing_less_counts_at_once_even_when_it_cant_be_saved_and_choosing_more_does_not()
+	{
+		var (sam, bob) = await Sharing(ShareLevel.Watching);
+		var page = sam.Page();
+		var file = Path.Combine(sam.Folder, FileStatusStore.FileName);
+		using (File.Open(file, FileMode.Open, FileAccess.Read, FileShare.Read)) // another program has it: it can't be replaced
+		{
+			await page.SetShareCommand.ExecuteAsync(new FriendShare(bob.Me.Id, ShareLevel.Nothing));
+			Assert.Equal((ShareLevel.Nothing, ShareLevel.Nothing, ""), (sam.Status.ShareWith(bob.Me.Id), page.Friends.Single().Share, page.Friends.Single().Sharing));
+			Assert.Equal("Bob sees nothing of your status now. " + FriendPresence.NotKeptText, page.Notice);
+			Assert.Contains("may be back after Nixie restarts", page.Notice, StringComparison.Ordinal);
+			await Until(() => bob.Status.Of(sam.Me) is { Known: true, Presence.State: PresenceState.Offline });
+
+			Assert.Equal(FriendRequests.NotSavedText, await sam.Status.ShareAsync(bob.Me, ShareLevel.Online)); // more than before waits for the file
+			Assert.Equal(ShareLevel.Nothing, sam.Status.ShareWith(bob.Me.Id));
+			Assert.Single(new FileStatusStore(file).Load()!.Shares); // the file still has the old choice
+		}
+
+		await Until(() => new FileStatusStore(file).Load() is { Shares.Count: 0 }); // written with the next step, once it can be
+	}
+
 	[Fact]
 	public async Task The_inbox_switch_on_the_page_turns_it_on_and_the_add_panel_closes_on_leaving()
 	{

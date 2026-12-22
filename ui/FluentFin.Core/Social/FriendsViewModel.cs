@@ -321,11 +321,18 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 		}
 
 		ClearUndo();
-		Notice = await presence.ShareAsync(to, choice.Level) ?? choice.Level switch
+		var problem = await presence.ShareAsync(to, choice.Level);
+		var said = choice.Level switch
 		{
 			ShareLevel.Online => $"{row.Name} can see when you're online.",
 			ShareLevel.Watching => $"{row.Name} can see when you're online and what you're watching.",
 			_ => $"{row.Name} sees nothing of your status now.",
+		};
+		Notice = problem switch
+		{
+			null => said,
+			FriendPresence.NotKeptText => $"{said} {problem}", // less than before counts although it couldn't be written down
+			_ => problem,
 		};
 		Reload();
 	}
