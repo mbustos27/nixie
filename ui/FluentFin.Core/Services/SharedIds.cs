@@ -12,18 +12,34 @@ public static class SharedIds
 {
 	public const string CouldNotRead = "Nixie couldn't read this title from the server, so nothing was suggested. Try again in a moment.";
 
+	/// <summary>Said when a video started while the title was read: no question comes up over it.</summary>
+	public const string VideoStarted = "Nothing was suggested, because a video started first. Choose Suggest to a friend again after it.";
+
+	/// <summary>How long the read may take before <see cref="CouldNotRead"/> is said.</summary>
+	public static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
+
 	/// <summary>The title's ids weren't asked for (a card): null, where a title read whole has them, or an empty set.</summary>
 	public static bool Unread(BaseItemDto? dto) => dto is { ProviderIds: null, Id: not null } && !string.IsNullOrWhiteSpace(dto.Name);
 
 	/// <summary>Reads the ids into <paramref name="dto"/> when they weren't asked for; false when the server didn't give the title.</summary>
-	public static async Task<bool> ReadAsync(BaseItemDto? dto, Func<Guid, Task<BaseItemDto?>> getItem)
+	public static async Task<bool> ReadAsync(BaseItemDto? dto, Func<Guid, Task<BaseItemDto?>> getItem, TimeSpan? wait = null)
 	{
 		if (!Unread(dto))
 		{
 			return true;
 		}
 
-		if (await getItem(dto!.Id!.Value) is not { } whole)
+		BaseItemDto? whole;
+		try
+		{
+			whole = await getItem(dto!.Id!.Value).WaitAsync(wait ?? Wait);
+		}
+		catch (TimeoutException)
+		{
+			return false;
+		}
+
+		if (whole is null)
 		{
 			return false;
 		}

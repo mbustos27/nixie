@@ -95,12 +95,13 @@ internal static class MemoryTrimmer
 	private static void TrimForBudget(PlayerChrome chrome, ILogger? log, DateTime now)
 	{
 		var budget = s_budgetMb();
+		var low = ProcessMemory.SystemLow();
+		s_pace.Saw(now, low);
 		if (!s_pace.Due(now, budget)) // 1.21: a changed limit is due at once
 		{
 			return;
 		}
 
-		var low = ProcessMemory.SystemLow();
 		var used = ProcessMemory.PrivateWorkingSetBytes();
 		var action = MemoryBudget.Decide(used, budget, chrome.IsPlayerOpen, low);
 		if (action == TrimAction.None)
@@ -112,7 +113,7 @@ internal static class MemoryTrimmer
 		s_last = now;
 		var result = MemoryTrim.Run(workingSet: action == TrimAction.CollectAndEmpty);
 		var after = ProcessMemory.PrivateWorkingSetBytes();
-		s_pace.Trimmed(now, MemoryBudget.Unsettled(after, budget, ProcessMemory.SystemLow())); // 1.21: Windows still short counts too
+		s_pace.Trimmed(now, MemoryBudget.Unsettled(after, budget, ProcessMemory.SystemLow()), low); // 1.21: Windows still short counts too
 		log?.LogInformation("[memory] trimmed (budget {Budget} MB, system low {Low}): private {Before} -> {After} MB; {Result}; next in {Next} s",
 			budget, low, used >> 20, after >> 20, result, s_pace.Spacing);
 	}

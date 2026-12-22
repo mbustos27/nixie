@@ -113,7 +113,21 @@ public sealed class ExtraRefusalShownTests
 		page.MdbListList = "someone/gone"; // a new list is asked at once
 		await page.Asked;
 		Assert.Equal("MDBList has no list with that name. Check the list in Settings.", page.MdbListProblem);
+
+		page.MdbListList = "best of 2026";
+		await page.Asked;
+		Assert.Equal("Enter the list as user/list-name.", page.MdbListProblem);
+		Assert.Equal(1, site.Calls);
 	}
+
+	[Theory]
+	[InlineData("user/list-name", "user/list-name")]
+	[InlineData(" https://mdblist.com/lists/user/list-name/ ", "user/list-name")]
+	[InlineData("mdblist.com/lists/user/list-name", "user/list-name")]
+	[InlineData("list-name", null)]
+	[InlineData("https://example.com/lists/user/list-name", null)]
+	[InlineData("user/list/../x", null)]
+	public void AnMdbList_IsUserAndName_OrItsPastedAddress(string entered, string? list) => Assert.Equal(list, ExtraText.MdbListOf(entered));
 }
 
 /// <summary>The Journal's sync line in a small window: it wraps in the room it has; in a horizontal stack its start was cut off.</summary>
@@ -155,6 +169,14 @@ public sealed class SharedIdsTests
 		Assert.Equal("949", Social.FriendSuggest.TitleOf(card)!.Tmdb);
 		Assert.True(await SharedIds.ReadAsync(card, Get));
 		Assert.Equal([card.Id!.Value], asked);
+	}
+
+	[Fact]
+	public async Task AServerThatDoesntAnswer_IsSaidAfterAWait_NotWaitedForForever()
+	{
+		var never = new TaskCompletionSource<BaseItemDto?>();
+		Assert.False(await SharedIds.ReadAsync(Card(), _ => never.Task, TimeSpan.FromMilliseconds(30)).WaitAsync(TimeSpan.FromSeconds(20)));
+		Assert.Equal(TimeSpan.FromSeconds(10), SharedIds.Wait);
 	}
 
 	[Fact]

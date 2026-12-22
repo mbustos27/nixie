@@ -151,6 +151,26 @@ public sealed class BudgetPace(int baseSeconds, int maxSeconds)
 	private DateTime _last = DateTime.MinValue;
 	private int? _budget;
 
+	/// <summary>How long Windows must have had room before a pause that grew while it was short starts from the shortest again.</summary>
+	public static readonly TimeSpan Calm = TimeSpan.FromMinutes(5);
+
+	private DateTime _lowAt = DateTime.MinValue;
+	private bool _short; // trimmed because Windows was short, and it hasn't had room for Calm since
+
+	/// <summary>What Windows says at each look, due or not: emptying Nixie often gives it room for a moment only.</summary>
+	public void Saw(DateTime now, bool systemLow)
+	{
+		if (systemLow)
+		{
+			_lowAt = now;
+		}
+		else if (_short && now - _lowAt >= Calm)
+		{
+			_short = false;
+			Spacing = baseSeconds;
+		}
+	}
+
 	public int Spacing { get; private set; } = baseSeconds;
 
 	public bool Due(DateTime now, int? budgetMb)
@@ -160,18 +180,25 @@ public sealed class BudgetPace(int baseSeconds, int maxSeconds)
 			_budget = budgetMb;
 			_last = DateTime.MinValue;
 			Spacing = baseSeconds;
+			_short = false;
 		}
 
 		return budgetMb is not null && now - _last >= TimeSpan.FromSeconds(Spacing);
 	}
 
 	/// <summary>Nothing to trim: the next trim's pause starts from the shortest again.</summary>
-	public void Fine() => Spacing = baseSeconds;
+	public void Fine() => Spacing = _short ? Spacing : baseSeconds;
 
-	public void Trimmed(DateTime now, bool unsettled)
+	/// <param name="low">Windows was short of memory: the trim was for that. Short again before <see cref="Calm"/>, the last one settled nothing.</param>
+	public void Trimmed(DateTime now, bool unsettled, bool low = false)
 	{
 		_last = now;
-		Spacing = MemoryBudget.NextSpacing(Spacing, unsettled, baseSeconds, maxSeconds);
+		if (unsettled || low || !_short)
+		{
+			Spacing = MemoryBudget.NextSpacing(Spacing, unsettled || (low && _short), baseSeconds, maxSeconds);
+		}
+
+		_short |= low;
 	}
 }
 

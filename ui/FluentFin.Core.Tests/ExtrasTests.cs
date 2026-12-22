@@ -116,7 +116,7 @@ public sealed class ExtrasTests
 		Assert.Single(list!.Titles);
 		Assert.All(fake.Requests, r => Assert.StartsWith("https://api.mdblist.com/lists/someone/best-of/items", r));
 
-		var bad = new ExtraSources(() => new HttpClient(fake), _ => true, () => "WRONG", () => "x", "1.19.0");
+		var bad = new ExtraSources(() => new HttpClient(fake), _ => true, () => "WRONG", () => "someone/x", "1.19.0");
 		Assert.Null(await bad.LoadAsync(ExtraSource.MdbList));
 		Assert.Equal("MDBList refused the key. Check the key in Settings.", bad.Problem[ExtraSource.MdbList]);
 		Assert.DoesNotContain("WRONG", bad.Problem[ExtraSource.MdbList]);
