@@ -14,6 +14,7 @@ public sealed class PlayerKeyRouterTests
 {
 	private const int Left = 0x25, Up = 0x26, Right = 0x27, Down = 0x28, Space = 0x20, Enter = 0x0D, Escape = 0x1B, Home = 0x24;
 	private const int End = 0x23, PageUp = 0x21, PageDown = 0x22, Tab = 0x09, BrowserBack = 0xA6, A = 0x41;
+	private const int GamepadX = 0xC5; // VK_GAMEPAD_X
 
 	/// <summary>One documented key (or a key the router must leave alone): its label in SHORTCUTS.md, the chord, what it does.</summary>
 	public sealed record Row(string Label, int Key, bool Control, bool Shift, bool Alt, MpvControlsAction? Action)
@@ -75,6 +76,8 @@ public sealed class PlayerKeyRouterTests
 		R("M", MpvControlsViewModel.Keys.M, MpvControlsAction.ToggleMute),
 		// C, V, B: tracks; Z, X: subtitle delay
 		R("C", MpvControlsViewModel.Keys.C, MpvControlsAction.ToggleSubtitles),
+		// 1.22: a gamepad's X is C (not in a list or menu: Expected)
+		R("X on a gamepad", GamepadX, MpvControlsAction.ToggleSubtitles),
 		R("V", MpvControlsViewModel.Keys.V, MpvControlsAction.CycleSubtitles),
 		R("B", MpvControlsViewModel.Keys.B, MpvControlsAction.CycleAudio),
 		R("Z", MpvControlsViewModel.Keys.Z, MpvControlsAction.SubtitleEarlier),
@@ -152,7 +155,8 @@ public sealed class PlayerKeyRouterTests
 			return PlayerKeyDecision.Element;
 		}
 
-		if (focus is Focus.PanelItem or Focus.MenuItem && listKey)
+		// 1.22: a gamepad's X (subtitles on or off) does nothing from inside a menu, a list or Cinematic's panel
+		if (focus is Focus.PanelItem or Focus.MenuItem && (listKey || row.Key == GamepadX))
 		{
 			return PlayerKeyDecision.Element;
 		}
@@ -318,6 +322,7 @@ public sealed class PlayerKeyRouterTests
 	[InlineData(0x50, false, true, false)]    // Shift+P
 	[InlineData(0x53, false, false, false)]   // S
 	[InlineData(0x43, false, false, false)]   // C
+	[InlineData(0xC5, false, false, false)]   // X on a gamepad (1.22): subtitles once, however long it is held
 	[InlineData(0x35, false, false, false)]   // 5
 	[InlineData(Home, false, false, false)]
 	public void AHeldToggle_DoesItsJobOnce(int key, bool control, bool shift, bool alt)
@@ -628,6 +633,68 @@ public sealed class PlayerKeyRouterTests
 		Assert.Equal(new PlayerKeyDecision(PlayerKeyRoute.Player, MpvControlsAction.SeekForwardLong),
 			PlayerKeyRouter.Route(0xC7, false, false, false, repeat: true, videoShown: true, PlayerFocus.List));
 		Assert.Equal(PlayerKeyDecision.Element, PlayerKeyRouter.Route(0xCA, false, false, false, false, videoShown: true, PlayerFocus.TextInput));
+	}
+
+	/// <summary>
+	/// Nixie 1.22 (the owner's yes, 2026-12-22): in the player a gamepad's X turns subtitles on or off, as C (it took 14 presses
+	/// through the Audio and subtitles menu). On the video, on a bar's button and on the seek bar it is C's action; held, once;
+	/// inside an open menu, a list or Cinematic's panel, while typing, under a dialog and on the loading screen it is not the
+	/// player's (the focused element has it, and no use for it). With a modifier it is nothing. Outside the player X stays a
+	/// notice's Undo: the window gives it to one only while browsing, so one press never does both.
+	/// </summary>
+	[Fact]
+	public void XOnAGamepad_TurnsSubtitlesOnOrOff_ButNotFromAMenuAListATextBoxOrUnderADialog()
+	{
+		var toggles = new PlayerKeyDecision(PlayerKeyRoute.Player, MpvControlsAction.ToggleSubtitles);
+		Assert.Equal(GamepadX, MpvControlsViewModel.Keys.GamepadX);
+		foreach (var focus in new[] { PlayerFocus.Player, PlayerFocus.Button, PlayerFocus.SeekBar })
+		{
+			Assert.Equal(toggles, PlayerKeyRouter.Route(GamepadX, false, false, false, repeat: false, videoShown: true, focus));
+			Assert.Equal(toggles, PlayerKeyRouter.Route(MpvControlsViewModel.Keys.C, false, false, false, repeat: false, videoShown: true, focus)); // as C
+			Assert.Equal(PlayerKeyDecision.Swallow, PlayerKeyRouter.Route(GamepadX, false, false, false, repeat: true, videoShown: true, focus));
+		}
+
+		foreach (var focus in new[] { PlayerFocus.List, PlayerFocus.TextInput, PlayerFocus.Modal })
+		{
+			foreach (var repeat in new[] { false, true })
+			{
+				Assert.Equal(PlayerKeyDecision.Element, PlayerKeyRouter.Route(GamepadX, false, false, false, repeat, videoShown: true, focus));
+			}
+		}
+
+		// C itself still acts from a list (the keyboard's key, as before); only the gamepad's button is refused there
+		Assert.Equal(toggles, PlayerKeyRouter.Route(MpvControlsViewModel.Keys.C, false, false, false, repeat: false, videoShown: true, PlayerFocus.List));
+		// before the video shows (the loading screen's Cancel), and with a modifier: nothing
+		Assert.Equal(PlayerKeyDecision.Element, PlayerKeyRouter.Route(GamepadX, false, false, false, repeat: false, videoShown: false, PlayerFocus.Button, loading: true));
+		Assert.Null(MpvControlsViewModel.ActionFor(GamepadX, true, false, false));
+		Assert.Null(MpvControlsViewModel.ActionFor(GamepadX, false, true, false));
+		Assert.Null(MpvControlsViewModel.ActionFor(GamepadX, false, false, true));
+		// the gamepad's own moves leave it alone (it reaches the router)
+		foreach (var focus in Enum.GetValues<PlayerFocus>())
+		{
+			Assert.Equal(BarPadMove.None, PlayerKeyRouter.BarPad(GamepadX, focus));
+		}
+
+		Assert.Equal(PromptPadMove.None, PlayerKeyRouter.PromptPad(GamepadX, 0, PlayerKeyRouter.PromptRow(keepWatching: true, next: true, skip: true)));
+
+		// Undo and subtitles never both: X is a notice's Undo key, and it is not a global shortcut
+		Assert.True(UndoNotices.IsUndoKey(GamepadX, false, false, false, inTextInput: false));
+		Assert.Null(AppShortcuts.For(GamepadX, false, false, false, inTextInput: false));
+		// the window takes an Undo key only while browsing, and it runs before the player's router, which stands down on a handled key
+		var window = File.ReadAllText(Path.Combine(RepoRoot, "FluentFin", "Services", "WindowShortcuts.cs"));
+		Assert.Contains("isUndoKey && aNoticeHasUndo && context == ShortcutContext.Browsing && !popupOpen;", window, StringComparison.Ordinal);
+		var keys = File.ReadAllText(Path.Combine(RepoRoot, "FluentFin", "Controls", "MpvPlayerKeys.cs"));
+		var handled = keys.IndexOf("if (e.Handled)", keys.IndexOf("public static void OnPreviewKeyDown", StringComparison.Ordinal), StringComparison.Ordinal);
+		Assert.True(handled > 0 && handled < keys.IndexOf("var decision = Decide(", StringComparison.Ordinal));
+
+		// the key help and the docs say so
+		var entry = ShortcutCatalog.Sections.SelectMany(s => s.Entries).Single(e => e.Keys == "X on a gamepad");
+		Assert.Equal("Subtitles on or off", entry.Description);
+		Assert.Equal(ShortcutScope.Player, entry.Scope);
+		Assert.Equal(new ShortcutChord(GamepadX, false, false, false), entry.Chords.Single());
+		var docs = File.ReadAllText(Path.Combine(RepoRoot, "..", "docs", "SHORTCUTS.md"));
+		Assert.Contains("| X on a gamepad | Subtitles on or off, as C (1.22)", docs, StringComparison.Ordinal);
+		Assert.Contains("In the player: subtitles on or off, as C (1.22)", docs, StringComparison.Ordinal);
 	}
 
 	private static string RepoRoot { get; } = FindRepoRoot();

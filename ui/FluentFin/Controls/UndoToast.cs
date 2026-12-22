@@ -55,6 +55,31 @@ internal static class UndoToast
 			}
 		});
 		UndoNotices.Shared.Changed += () => App.MainWindow.DispatcherQueue.TryEnqueue(() => s_place?.Invoke());
+		// Nixie 1.22: a notice still up as a video starts names no key on its Undo (in the player Ctrl+Z is not the notice's, and a
+		// gamepad's X turns the subtitles on or off); the keys are named again when the player closes
+		App.GetService<Services.PlayerChrome>().PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName == nameof(Services.PlayerChrome.IsPlayerOpen))
+			{
+				App.MainWindow.DispatcherQueue.TryEnqueue(SayUndoKeys);
+			}
+		};
+	}
+
+	// the Undo button of the notice that shows, when it has one
+	private static Button? s_undo;
+
+	/// <summary>Nixie 1.22: the Undo button's tooltip and the accelerator Narrator reads, for where the app is now (<see cref="UndoNotices.HelpFor"/>).</summary>
+	private static void SayUndoKeys()
+	{
+		if (s_undo is not { } undo || App.IsClosing)
+		{
+			return;
+		}
+
+		var help = UndoNotices.HelpFor(App.GetService<Services.PlayerChrome>().IsPlayerOpen);
+		ToolTipService.SetToolTip(undo, help.Tip);
+		AutomationProperties.SetAcceleratorKey(undo, help.Accelerator);
 	}
 
 	/// <summary>Whether the notice should still show: its time is not up, or the pointer or the keyboard is on it.</summary>
@@ -81,8 +106,8 @@ internal static class UndoToast
 		if (offer is not null)
 		{
 			undo = new Button { Content = "Undo", MinHeight = 32, VerticalAlignment = VerticalAlignment.Center };
-			ToolTipService.SetToolTip(undo, "Undo (Ctrl+Z, or X on a gamepad)");
-			AutomationProperties.SetAcceleratorKey(undo, "Control+Z");
+			s_undo = undo;
+			SayUndoKeys(); // 1.22: its keys while browsing, no key while the player is open
 			undo.Click += (_, _) => Undo(offer);
 			panel.Children.Add(undo);
 		}
@@ -158,7 +183,7 @@ internal static class UndoToast
 		// Narrator hears it without the focus moving to it
 		var peer = FrameworkElementAutomationPeer.FromElement(text) ?? FrameworkElementAutomationPeer.CreatePeerForElement(text);
 		peer?.RaiseNotificationEvent(AutomationNotificationKind.ActionCompleted, AutomationNotificationProcessing.ImportantMostRecent,
-			offer is null ? message : message + " Undo with Control+Z.", "NixieUndoNotice");
+			offer is null ? message : message + UndoNotices.HelpFor(App.GetService<Services.PlayerChrome>().IsPlayerOpen).Said, "NixieUndoNotice");
 
 		// 1.12 (m9): Ctrl+Z is the window's key handler's now (UndoNotices: the newest notice's), not an accelerator of its own
 
@@ -229,6 +254,7 @@ internal static class UndoToast
 		s_timer?.Stop();
 		s_timer = null;
 		s_place = null;
+		s_undo = null;
 		if (s_popup is not null)
 		{
 			// 1.12 (BH-112-M2): the keyboard on it (Undo or Close pressed, by a key or the gamepad) goes back where it came from, not nowhere

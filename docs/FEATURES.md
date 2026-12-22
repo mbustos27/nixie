@@ -173,7 +173,8 @@ changed in each version is in [CHANGELOG.md](../CHANGELOG.md); every key is in [
   - Recent searches (1.13): click into the empty search box, or press Down in it, for your last eight searches on this
     server, with **Clear recent searches** under them. They stay on this PC.
   - A gamepad (1.12.2, 1.13): A, B, Y and Menu (and X while a notice offers Undo) do what the footer's hints say on
-    every browsing page; the hints show while you use the gamepad and go at the next mouse move or key.
+    every browsing page; the hints show while you use the gamepad and go at the next mouse move or key. In the player (1.22), X turns subtitles
+    on or off, as C does.
   - Press **?** or **F1** (or Settings → About → Keyboard shortcuts) for the full list, or see
     [docs/SHORTCUTS.md](SHORTCUTS.md).
 - **mpv playback through jellyfin-mpv-shim.** The player is "mpv" (the default). The shim runs headless in a *bridge
