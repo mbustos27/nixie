@@ -20,10 +20,15 @@ public sealed partial class SiloSessions
 		{
 			return await api.EventsTicketAsync(session.AccessToken, session.ProfileId, session.ProfileToken, cancellationToken).ConfigureAwait(false);
 		}
+		catch (SiloException locked) when (NoteProofRefusal(key, session, locked))
+		{
+			throw; // (never entered) 1.22 (the review of S1, Minor 1): the ticket is asked as the profile, and its refusal for the proof went unnoted
+		}
 		catch (SiloException refused) when (refused.Failure == SiloFailure.Refused && session.RefreshToken is { Length: > 0 })
 		{
 			session = await RefreshAsync(key, session, cancellationToken).ConfigureAwait(false);
-			return await api.EventsTicketAsync(session.AccessToken, session.ProfileId, session.ProfileToken, cancellationToken).ConfigureAwait(false);
+			var again = session;
+			return await NotingAsync(key, again, () => api.EventsTicketAsync(again.AccessToken, again.ProfileId, again.ProfileToken, cancellationToken)).ConfigureAwait(false);
 		}
 	}
 }

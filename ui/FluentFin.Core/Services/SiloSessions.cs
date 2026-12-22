@@ -549,7 +549,8 @@ public sealed partial class SiloSessions
 		catch (SiloException refused) when (refused.Failure == SiloFailure.Refused && session.RefreshToken is { Length: > 0 })
 		{
 			session = await RefreshAsync(key, session, cancellationToken).ConfigureAwait(false);
-			return await api.GetAsync(pathAndQuery, session.AccessToken, session.ProfileId, session.ProfileToken, cancellationToken).ConfigureAwait(false);
+			var again = session; // 1.22 (the review's Minor 1): the replay's own 403 for the proof is noted too
+			return await NotingAsync(key, again, () => api.GetAsync(pathAndQuery, again.AccessToken, again.ProfileId, again.ProfileToken, cancellationToken)).ConfigureAwait(false);
 		}
 	}
 
@@ -577,7 +578,12 @@ public sealed partial class SiloSessions
 		catch (SiloException refused) when (refused.Failure == SiloFailure.Refused && session.RefreshToken is { Length: > 0 })
 		{
 			session = await RefreshAsync(key, session, cancellationToken).ConfigureAwait(false);
-			await api.WriteAsync(method, pathAndQuery, session.AccessToken, session.ProfileId, session.ProfileToken, cancellationToken).ConfigureAwait(false);
+			var again = session; // 1.22 (the review's Minor 1)
+			await NotingAsync(key, again, async () =>
+			{
+				await api.WriteAsync(method, pathAndQuery, again.AccessToken, again.ProfileId, again.ProfileToken, cancellationToken).ConfigureAwait(false);
+				return true;
+			}).ConfigureAwait(false);
 		}
 	}
 
@@ -606,7 +612,8 @@ public sealed partial class SiloSessions
 		catch (SiloException refused) when (refused.Failure == SiloFailure.Refused && session.RefreshToken is { Length: > 0 })
 		{
 			session = await RefreshAsync(key, session, cancellationToken).ConfigureAwait(false);
-			return await api.PutAsync(path, body, session.AccessToken, session.ProfileId, session.ProfileToken, cancellationToken).ConfigureAwait(false);
+			var again = session; // 1.22 (the review's Minor 1)
+			return await NotingAsync(key, again, () => api.PutAsync(path, body, again.AccessToken, again.ProfileId, again.ProfileToken, cancellationToken)).ConfigureAwait(false);
 		}
 	}
 
@@ -636,6 +643,23 @@ public sealed partial class SiloSessions
 		{
 			return _current is { } c && c.Key == key && _proofRefused.TryGetValue(key, out var refused)
 				&& refused.Profile == c.Session.ProfileId && refused.Proof == c.Session.ProfileToken;
+		}
+	}
+
+	/// <summary>
+	/// Nixie 1.22 (the review of S1, Minor 1): a request sent again after a <c>401</c>'s refresh runs inside a catch block, where the
+	/// first try's filter no longer looks: a <c>403</c> for the proof there went unnoted (no words, no prompt). The replay is sent
+	/// through here, with the same filter that never catches.
+	/// </summary>
+	private async Task<T> NotingAsync<T>(string key, SiloKept session, Func<Task<T>> send)
+	{
+		try
+		{
+			return await send().ConfigureAwait(false);
+		}
+		catch (SiloException locked) when (NoteProofRefusal(key, session, locked))
+		{
+			throw; // (never entered)
 		}
 	}
 

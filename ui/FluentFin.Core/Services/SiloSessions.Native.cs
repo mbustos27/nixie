@@ -349,7 +349,14 @@ public sealed partial class SiloSessions
 		catch (SiloException refused) when (replay && refused.Failure == SiloFailure.Refused && session.RefreshToken is { Length: > 0 })
 		{
 			session = await RefreshAsync(key, session, cancellationToken).ConfigureAwait(false);
-			return await api.SendJsonAsync(method, pathAndQuery, body, session.AccessToken, asProfile ? session.ProfileId : null, asProfile ? session.ProfileToken : null, cancellationToken).ConfigureAwait(false);
+			var again = session;
+			if (!asProfile)
+			{
+				return await api.SendJsonAsync(method, pathAndQuery, body, again.AccessToken, null, null, cancellationToken).ConfigureAwait(false);
+			}
+
+			// 1.22 (the review's Minor 1): the replay's own 403 for the proof is noted too
+			return await NotingAsync(key, again, () => api.SendJsonAsync(method, pathAndQuery, body, again.AccessToken, again.ProfileId, again.ProfileToken, cancellationToken)).ConfigureAwait(false);
 		}
 	}
 }
