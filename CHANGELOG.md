@@ -12,6 +12,7 @@ Better Collections, easier subtitles, and safer sign-in away from home.
 - **Subtitles**
   - **C** turns on your profile's language first, not the file's first track, and after that the track you last used. If only
     foreign-language lines show, it turns on full subtitles. C, V and B say what they did, and the bar shows whether subtitles are on.
+  - **X** on a gamepad does what C does.
   - Track names are shorter: English (5.1), without the codec.
   - **Subtitle timing** is the one name for it now, with **Reset timing** in every theme. **Shift+Z** and **Shift+X** move subtitles a whole
     second. **Sync subtitles** and **Find subtitles** replace Subtitle tools.
