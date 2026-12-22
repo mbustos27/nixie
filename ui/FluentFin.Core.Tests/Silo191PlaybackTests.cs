@@ -9,6 +9,7 @@ namespace FluentFin.Core.Tests;
 /// nothing played; PlaybackInfo's refusal for a stream limit threw; and StartTimeTicks was the stopwatch's tick count.
 /// From the contract, not yet a live Silo.
 /// </summary>
+[Collection(SessionInfoCollection.Name)] // (signs in through SiloFake.SignIn, which sets SessionInfo's statics: one at a time with the other tests that do, or its token turns up in theirs)
 public sealed class Silo191PlaybackTests : IDisposable
 {
 	private readonly FakeJellyfin _server = new();

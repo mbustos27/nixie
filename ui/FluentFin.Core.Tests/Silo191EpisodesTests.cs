@@ -9,6 +9,7 @@ namespace FluentFin.Core.Tests;
 /// rows on Silo (jellycompat-api.md 267-277), the rest by TotalRecordCount and StartIndex. A long series is queued whole; a series
 /// the server answers in one page is still one request. From the contract, not yet a live Silo.
 /// </summary>
+[Collection(SessionInfoCollection.Name)] // (signs in through SiloFake.SignIn, which sets SessionInfo's statics: one at a time with the other tests that do, or its token turns up in theirs)
 public sealed class Silo191EpisodesTests : IDisposable
 {
 	private static readonly Guid SeriesId = Guid.Parse("bbbbbbbb-0000-0000-0000-000000000191");
