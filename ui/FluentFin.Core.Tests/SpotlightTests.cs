@@ -8,6 +8,7 @@ namespace FluentFin.Core.Tests;
 /// Nixie 1.8 (P1-3): the weekly Spotlight: one a week, chosen on Monday and shown to Sunday with its end date; its notability
 /// and coherence gates; never a person with fewer than 5 unwatched titles; the curated studio list.
 /// </summary>
+[Collection(TimedAloneCollection.Name)] // timed at real shape, alone
 public sealed class SpotlightTests(ITestOutputHelper output)
 {
 	// Tuesday 24 November 2026: ISO week 48, Monday 23 to Sunday 29 November

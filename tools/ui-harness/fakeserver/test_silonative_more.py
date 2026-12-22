@@ -219,6 +219,40 @@ class AudioPrefTests(Native):
             self.assertEqual((200, languages), (status, [a["language"] for a in d["versions"][0]["audio_tracks"]]))
 
 
+class SettingsTests(Native):
+    """Nixie 1.21: the profile's own playback settings: the default under each profile's value, a key at a time."""
+
+    PATH = "/api/v2/settings/values/"
+
+    def setUp(self):
+        self.tok = self.token()
+        self.srv.native_cache.pop(("settings", "prof-main"), None)
+
+    def effective(self):
+        status, body, _ = self.get(self.PATH + "effective?keys=playback.audio_language&keys=playback.auto_play_next", self.tok)
+        self.assertEqual(200, status)
+        return {i["key"]: (i["value"], i["source"]) for i in body["items"]}
+
+    def test_a_value_is_set_read_and_taken_away(self):
+        self.assertEqual((None, "default"), self.effective()["playback.audio_language"])
+        status, body, _ = self.call(self.PATH + "playback.audio_language", "PUT", {"value": "ja"}, token=self.tok, headers=MAIN)
+        self.assertEqual((200, "ja"), (status, body["value"]))
+        self.assertEqual(("ja", "profile"), self.effective()["playback.audio_language"])
+        self.assertEqual(204, self.call(self.PATH + "playback.audio_language", "DELETE", token=self.tok, headers=MAIN)[0])
+        self.problem(self.call(self.PATH + "playback.audio_language", "DELETE", token=self.tok, headers=MAIN), 404, "not_found")
+        self.assertEqual((None, "default"), self.effective()["playback.audio_language"])
+
+    def test_bad_values_and_the_modes(self):
+        for key, bad in (("playback.audio_language", {"value": "English language"}), ("playback.subtitle_mode", {"value": "smart"}),
+                         ("playback.auto_play_next", {"value": "yes"}), ("playback.auto_play_next", {"value": True, "x": 1}), ("playback.auto_play_next", {})):
+            self.problem(self.call(self.PATH + key, "PUT", bad, token=self.tok, headers=MAIN), 422, "validation_failed")
+        self.problem(self.call(self.PATH + "ui.theme", "PUT", {"value": "x"}, token=self.tok, headers=MAIN), 404, "not_found")
+        self.modes(native_settings="refuse")
+        self.problem(self.call(self.PATH + "playback.auto_play_next", "PUT", {"value": False}, token=self.tok, headers=MAIN), 422, "validation_failed")
+        self.modes(native_settings="down")
+        self.problem(self.get(self.PATH + "effective", self.tok), 503, "service_unavailable")
+
+
 class AllowanceTests(Native):
     """The household's title standings: a manager's (the primary profile's) only; each other profile within its limits or above them."""
 

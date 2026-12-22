@@ -12,6 +12,7 @@ namespace FluentFin.Core.Tests;
 /// match; original and sort titles count; episodes lead to their show; the best match of any kind leads; the groups follow
 /// their best match; weak matches wait behind "Show N more"; the chips show one kind at a time.
 /// </summary>
+[Collection(TimedAloneCollection.Name)] // timed at real shape, alone
 public sealed class SearchRankingTests
 {
 	private static BaseItemDto Item(string name, BaseItemDto_Type type, string? original = null, string? sort = null, Guid? series = null, string? seriesName = null) =>

@@ -60,6 +60,9 @@ public sealed class SiloTrackMap
 
 	public int AudioCount => _audio.Count;
 
+	/// <summary>Each listed subtitle's Jellyfin index, in the version's own order.</summary>
+	internal IReadOnlyList<int> SubtitleIndexes => [.. _subtitles.Select(s => s.Index)];
+
 	/// <summary>The sidecars first (in index order), then the embedded tracks (in stream order): Silo's combined order.</summary>
 	private List<int> CombinedOrder() =>
 		[.. _subtitles.Where(s => s.External).OrderBy(s => s.Index).Select(s => s.Index), .. _subtitles.Where(s => !s.External).OrderBy(s => s.Index).Select(s => s.Index)];

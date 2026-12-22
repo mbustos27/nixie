@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using FluentFin.Core.Settings;
 using Jellyfin.Sdk.Generated.Models;
 using Microsoft.Extensions.Logging;
 
@@ -54,6 +55,9 @@ public sealed record SiloStartParts(string FileId, string ProfileId, string Qual
 	public SiloTrackIdentity? Audio { get; init; }
 
 	public SiloTrackIdentity? Subtitle { get; init; }
+
+	/// <summary>1.21: no subtitles, by the ask or by this PC's settings (a start can't say it: the plan's own are hidden).</summary>
+	public bool SubtitlesOff { get; init; }
 
 	public long? BandwidthCapKbps { get; init; }
 
@@ -143,6 +147,9 @@ public sealed class SiloPlays(SiloPlayback playback, string appVersion, ILogger?
 	/// <summary>An item's native content id from its Guid (S2 sets the server's <see cref="SiloIds"/> map; packed ids decode alone).</summary>
 	public Func<Guid, string?> ContentIdOf { get; set; } = id => SiloIds.Decode(id) is { Kind: SiloIdKind.Item } found ? found.NativeId : null;
 
+	/// <summary>1.21: the playback settings in force; this PC's own languages and subtitles choose a start's tracks (<see cref="SiloTrackChoice"/>).</summary>
+	public Func<SiloResolvedSettings?> Preferences { get; set; } = () => null;
+
 	/// <summary>Silo refused a play: the words to show (never Silo's own, which go to the log).</summary>
 	public event EventHandler<SiloRefusal>? Refused;
 
@@ -229,13 +236,16 @@ public sealed class SiloPlays(SiloPlayback playback, string appVersion, ILogger?
 
 		var tracks = SiloTrackMap.Of(version);
 		var offer = SiloPlayCapabilities.FromProfileJson(options.DeviceProfile, options.Player, appVersion);
-		var audio = options.AudioIndex is >= 0 and var a ? tracks.AudioOrdinal(a) : null;
-		var subtitle = options.SubtitleIndex is >= 0 and var s ? tracks.SubtitleOrdinal(s) : null;
+		// 1.21: a track nobody picked for this play is this PC's choice when it has one, else Silo's (the profile's own settings)
+		var (audioIndex, subtitleIndex) = SiloTrackChoice.For(Preferences(), version, tracks, options.AudioIndex, options.SubtitleIndex);
+		var audio = audioIndex is >= 0 and var a ? tracks.AudioOrdinal(a) : null;
+		var subtitle = subtitleIndex is >= 0 and var s ? tracks.SubtitleOrdinal(s) : null;
 		return new SiloStartParts(tracks.FileId, playback.Transport.ProfileId, "auto", "compatible", offer.Capabilities, offer.Context)
 		{
 			ClientFeatures = offer.Features,
 			Audio = audio is { } ao ? new SiloTrackIdentity { Id = tracks.TrackId("audio", ao), Index = ao } : null,
 			Subtitle = subtitle is { } so ? new SiloTrackIdentity { Id = tracks.TrackId("subtitle", so), Index = so } : null,
+			SubtitlesOff = subtitleIndex == PlaybackSelectionNoSubtitles,
 			BandwidthCapKbps = Cap(offer.BandwidthCapKbps, options.MaxBitrate),
 			AllowAlternateVersions = picked is not null ? false : null,
 			ContentId = contentId,
@@ -266,6 +276,11 @@ public sealed class SiloPlays(SiloPlayback playback, string appVersion, ILogger?
 		catch (SiloException none) when (none.Code == "no_file")
 		{
 			return Refuse(new SiloRefusal("no_file", "The server has no file to play for this.", Retryable: false, "no versions"));
+		}
+
+		if (parts.SubtitlesOff)
+		{
+			ask = ask with { SubtitleIndex = PlaybackSelectionNoSubtitles }; // 1.21: off by this PC's settings goes the way of off by a pick
 		}
 
 		SiloStartRequest Request(string installation) => new()

@@ -2,9 +2,16 @@
 
 ## Unreleased
 
-Merged to `main` since 1.20.0, newest first. The first two entries are new since 1.20.1 and are in the app; the rest are
+Merged to `main` since 1.20.0, newest first. The first four entries are new since 1.20.1 and are in the app; the rest are
 engines with no screens yet and a site.
 
+- **Check your connection's speed in Settings (for 1.21; 2026-12-21, 6:44 PM PT).** Settings > Playback > Check speed measures the
+  connection to the server for up to 12 seconds and suggests a quality. Nothing changes until you press Use at home or Use
+  away. On Silo it reads pictures or seek-bar previews again, because Nixie knows of no speed test there, so a fast connection can read low.
+- **Your Silo profile's settings, in Settings and the players (for 1.21; 2026-12-21, 6:44 PM PT).** Audio language, subtitle language,
+  subtitles and the next episode countdown each say where their value comes from: this PC, your Silo profile or the default. A
+  change stays on this PC until you press Save to Silo profile. Languages set only on this PC now choose the tracks a Silo play
+  starts with; before, Silo ignored them.
 - **Shuffle, a release calendar and "On your other devices" (for 1.21; 2026-12-21).** The screens for 1.17's three engines, in
   all four themes.
   - **Shuffle** is in a show's and a season's menu and in the toolbar of a film or show library. It plays up to 100 titles

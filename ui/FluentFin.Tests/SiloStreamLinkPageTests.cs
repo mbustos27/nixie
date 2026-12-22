@@ -118,7 +118,8 @@ public sealed class SiloStreamLinkPageTests
 
 	private static async Task Until(Func<bool> condition)
 	{
-		for (var i = 0; i < 300 && !condition(); i++)
+		// a deadline, over as soon as it holds: 3 s was too short once on GitHub's runner (2026-12-21)
+		for (var waited = System.Diagnostics.Stopwatch.StartNew(); waited.Elapsed < TimeSpan.FromSeconds(30) && !condition();)
 		{
 			await Task.Delay(10);
 		}

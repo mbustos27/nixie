@@ -379,4 +379,90 @@ public sealed class SiloProfileSettingsTests : IDisposable
 		Assert.False(File.Exists(FileOf(".profile.json"))); // nothing kept for the new one
 		Assert.Equal(new SiloProfileValues("", "", UserConfiguration_SubtitleMode.Smart, true), (await _client.ReadProfileSettingsAsync())!.Values);
 	}
+
+	// ---- 1.21: the players follow
+
+	[Fact]
+	public async Task ASignIn_PutsWhatThisPcKeepsInForce_ThenSilosOwnAnswer_WithSettingsNeverOpened()
+	{
+		await SignIn();
+		await _client.ReadProfileSettingsAsync();
+		Assert.True(_client.KeepOnThisPc(new SiloProfileValues(NextEpisode: false)));
+		Assert.False(SessionInfo.CurrentUser.Configuration!.EnableNextEpisodeAutoPlay); // at once, with no restart
+
+		_silo.Own[("p-main", "playback.audio_language")] = "\"ja\""; // changed in another Silo app
+		var restarted = NewClient();
+		restarted.ProfileSettingsAfter = TimeSpan.FromMilliseconds(200);
+		SessionInfo.CurrentUser = null!;
+		await SignIn(restarted);
+		Assert.Equal((false, ""), (SessionInfo.CurrentUser!.Configuration!.EnableNextEpisodeAutoPlay, SessionInfo.CurrentUser.Configuration.AudioLanguagePreference));
+		var waited = System.Diagnostics.Stopwatch.StartNew();
+		while (SessionInfo.CurrentUser.Configuration.AudioLanguagePreference != "jpn")
+		{
+			Assert.True(waited.Elapsed < TimeSpan.FromSeconds(20), "Silo's answer never came into force");
+			await Task.Delay(20);
+		}
+
+		Assert.False(SessionInfo.CurrentUser.Configuration.EnableNextEpisodeAutoPlay); // this PC's still wins
+		Assert.Empty(_silo.Writes);
+	}
+
+	// ---- 1.21: the connection-speed check on Silo
+
+	private sealed class Pictures : HttpMessageHandler
+	{
+		public System.Collections.Concurrent.ConcurrentQueue<HttpRequestMessage> Asked { get; } = new();
+
+		protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+		{
+			Asked.Enqueue(request);
+			return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(new byte[50_000]) });
+		}
+	}
+
+	private async Task<(long Bytes, Pictures Asked)> ReadForSpeed()
+	{
+		var pictures = new Pictures();
+		_client.SpeedHttpForTests = new HttpClient(pictures);
+		long came = 0;
+		await _client.PrepareForSpeedAsync(CancellationToken.None);
+		await _client.ReadForSpeedAsync(1_000_000, n => Interlocked.Add(ref came, n), CancellationToken.None);
+		return (came, pictures);
+	}
+
+	[Fact]
+	public async Task TheSpeedCheck_ReadsPicturesAgain_FromSilosOwnAddressOnly_WithNoToken()
+	{
+		await SignIn();
+		for (var i = 0; i < 12; i++)
+		{
+			_client.Artwork!.Note(Guid.NewGuid(), "Primary", $"/api/v2/artwork/p{i}/w500.a.png?exp=1&sig=s");
+			_client.Artwork.Note(Guid.NewGuid(), "Primary", $"https://image.tmdb.org/t/p/w500/x{i}.jpg");
+		}
+
+		var (bytes, pictures) = await ReadForSpeed();
+		Assert.True(bytes >= 1_000_000, $"{bytes} bytes");
+		Assert.All(pictures.Asked, x => Assert.Equal(("silo.test", null, false), (x.RequestUri!.Host, x.Headers.Authorization, x.Headers.Contains("X-Profile-Id"))));
+		Assert.Equal(12, pictures.Asked.Select(x => x.RequestUri).Distinct().Count());
+	}
+
+	[Fact]
+	public async Task ASiloWithTmdbsPictures_IsMeasuredByATitlesSeekBarPreviews()
+	{
+		await SignIn();
+		_client.Artwork!.Note(SiloPlaybackFake.Item, "Primary", "https://image.tmdb.org/t/p/w500/x.jpg");
+		_client.UsePlayback(new SiloPlays(new SiloPlayback(new SiloApiTransport(new SiloApi(new HttpClient(new SiloPlaybackFake()), Silo), "TOKEN-R", SiloPlaybackFake.Profile)), "1.21.0"));
+
+		var (bytes, pictures) = await ReadForSpeed();
+		Assert.True(bytes >= 1_000_000, $"{bytes} bytes");
+		Assert.All(pictures.Asked, x => Assert.StartsWith("/api/v2/artwork/trickplay/", x.RequestUri!.AbsolutePath, StringComparison.Ordinal));
+	}
+
+	[Fact]
+	public async Task ASiloWithNothingOfItsOwnToRead_IsntMeasured()
+	{
+		await SignIn();
+		_client.Artwork!.Note(Guid.NewGuid(), "Primary", "https://image.tmdb.org/t/p/w500/x.jpg");
+		await Assert.ThrowsAsync<HttpRequestException>(ReadForSpeed);
+	}
 }

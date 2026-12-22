@@ -162,9 +162,12 @@ public sealed partial class VideoPlayerViewModelMpvTests
 		var page = new PageStandIn();
 		Removal(vm, page, realClock: true).OnUnloaded();
 
+		// on the thread pool: xunit's own few threads, which run this test's awaits, can all be held for longer than the wait
+		// below by tests that block (GitHub's runner, 2026-12-21), and the look would then come after its deadline
 		var watch = Stopwatch.StartNew();
-		var looking = page.Queued[0]();
-		await BridgeClientTests.WaitUntil(() => _backend.Commands.Contains("stop"));
+		var looking = Task.Run(page.Queued[0]);
+		await BridgeClientTests.WaitUntil(() => _backend.Commands.Contains("stop") || page.Errors.Count > 0);
+		Assert.Empty(page.Errors);
 		await looking.WaitAsync(TimeSpan.FromSeconds(5));
 
 		Assert.True(watch.Elapsed >= TimeSpan.FromMilliseconds(200), $"left after {watch.ElapsedMilliseconds} ms");

@@ -19,7 +19,7 @@ namespace FluentFin.Core.Tests;
 /// stayed empty; here a request without a limit, or over <see cref="LibraryPageReader.MaxPageSize"/>, is refused after a
 /// moment the way that timeout ended, so the old one-request load fails these tests.
 /// </summary>
-[Collection(SessionInfoCollection.Name)]
+[Collection(TimedAloneCollection.Name)] // timed at real shape; alone also keeps SessionInfo (static) to itself
 public sealed class BigLibraryTests : IAsyncLifetime
 {
 	private const string FakeToken = "fake-token-big-library-0123456789";
@@ -163,11 +163,16 @@ public sealed class BigLibraryTests : IAsyncLifetime
 		});
 
 		var opened = Stopwatch.StartNew();
-		await Within(ui.Run(() => vm.OnNavigatedTo(Movies)), TimeSpan.FromSeconds(10));
+		// read on the UI thread as the page opens: by the time this test's own thread is back, a busy PC has shown more pages
+		var first = (IsLoading: false, IsLoaded: false, Count: 0, Name: (string?)"", Text: "", Focus: 0, Arrival: false);
+		await Within(ui.Run(async () =>
+		{
+			await vm.OnNavigatedTo(Movies);
+			first = (vm.IsLoading, vm.State.IsLoaded, vm.Items.Count, vm.Items[0].Name, vm.LibraryCountText, vm.FocusRequest, vm.ArrivalFocus);
+		}), TimeSpan.FromSeconds(10));
 		opened.Stop();
 
 		// the first cards at once: the first page, sorted, with the library's size said
-		var first = await ui.Invoke(() => (vm.IsLoading, vm.State.IsLoaded, vm.Items.Count, vm.Items[0].Name, vm.LibraryCountText, vm.FocusRequest, vm.ArrivalFocus));
 		Assert.True(opened.Elapsed < TimeSpan.FromSeconds(3), $"the first page took {opened.Elapsed}");
 		Assert.Equal((false, true, LibraryPageReader.FirstPageSize, "A Title 00000", "Loading… 100 of 30,000 movies", 0, true), first);
 

@@ -758,29 +758,73 @@
                         </InfoBar.ActionButton>
                     </InfoBar>
                     <StackPanel Spacing="5" Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.PlaybackPreferences.IsLoaded), Mode=OneWay}">
-                        <ctk:SettingsCard Header="Preferred audio language" HeaderIcon="{ui:FontIcon Glyph=&#xE8D6;}">
-                            <ComboBox
-                                MinWidth="220"
-                                AutomationProperties.Name="Preferred audio language"
-                                ItemsSource="{x:Bind ViewModel.Languages, Mode=OneWay}"
-                                SelectedItem="{x:Bind ViewModel.AudioLanguage, Mode=TwoWay}" />
+                        <!--  Nixie 1.21 (Silo, your way): on a Silo sign-in each setting says where its value comes from, and this PC's can go to the profile  -->
+                        <ctk:SettingsCard
+                            x:Name="SiloProfileCard"
+                            Description="{x:Bind ViewModel.SiloProfileNote, Mode=OneWay}"
+                            Header="Silo profile"
+                            HeaderIcon="{ui:FontIcon Glyph=&#xE77B;}"
+                            Visibility="{x:Bind ViewModel.ShowsSiloProfile, Mode=OneWay}">
+                            <Button
+                                x:Name="SaveToSiloProfileButton"
+                                Command="{x:Bind ViewModel.SaveToSiloProfileCommand}"
+                                Content="Save to Silo profile"
+                                Style="{StaticResource NixieCompactButtonStyle}" />
                         </ctk:SettingsCard>
-                        <ctk:SettingsCard Header="Preferred subtitle language" HeaderIcon="{ui:FontIcon Glyph=&#xED1E;}">
-                            <ComboBox
-                                MinWidth="220"
-                                AutomationProperties.Name="Preferred subtitle language"
-                                ItemsSource="{x:Bind ViewModel.Languages, Mode=OneWay}"
-                                SelectedItem="{x:Bind ViewModel.SubtitleLanguage, Mode=TwoWay}" />
+                        <ctk:SettingsCard x:Name="AudioLanguageCard" Description="{x:Bind ViewModel.AudioLanguageSource, Mode=OneWay}" Header="Preferred audio language" HeaderIcon="{ui:FontIcon Glyph=&#xE8D6;}">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button
+                                    x:Name="AudioUseProfile"
+                                    AutomationProperties.Name="Use the Silo profile's preferred audio language"
+                                    Command="{x:Bind ViewModel.UseSiloProfileCommand}"
+                                    CommandParameter="audio"
+                                    Content="Use profile's"
+                                    Style="{StaticResource NixieCompactButtonStyle}"
+                                    Visibility="{x:Bind ViewModel.AudioLanguageIsThisPc, Mode=OneWay}" />
+                                <ComboBox
+                                    MinWidth="220"
+                                    AutomationProperties.Name="Preferred audio language"
+                                    ItemsSource="{x:Bind ViewModel.Languages, Mode=OneWay}"
+                                    SelectedItem="{x:Bind ViewModel.AudioLanguage, Mode=TwoWay}" />
+                            </StackPanel>
+                        </ctk:SettingsCard>
+                        <ctk:SettingsCard x:Name="SubtitleLanguageCard" Description="{x:Bind ViewModel.SubtitleLanguageSource, Mode=OneWay}" Header="Preferred subtitle language" HeaderIcon="{ui:FontIcon Glyph=&#xED1E;}">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button
+                                    x:Name="SubtitlesUseProfile"
+                                    AutomationProperties.Name="Use the Silo profile's preferred subtitle language"
+                                    Command="{x:Bind ViewModel.UseSiloProfileCommand}"
+                                    CommandParameter="subtitles"
+                                    Content="Use profile's"
+                                    Style="{StaticResource NixieCompactButtonStyle}"
+                                    Visibility="{x:Bind ViewModel.SubtitleLanguageIsThisPc, Mode=OneWay}" />
+                                <ComboBox
+                                    MinWidth="220"
+                                    AutomationProperties.Name="Preferred subtitle language"
+                                    ItemsSource="{x:Bind ViewModel.Languages, Mode=OneWay}"
+                                    SelectedItem="{x:Bind ViewModel.SubtitleLanguage, Mode=TwoWay}" />
+                            </StackPanel>
                         </ctk:SettingsCard>
                         <ctk:SettingsCard
-                            Description="{x:Bind ViewModel.SubtitleMode.Description, Mode=OneWay}"
+                            x:Name="SubtitleModeCard"
+                            Description="{x:Bind WithSource(ViewModel.SubtitleMode.Description, ViewModel.SubtitleModeSource), Mode=OneWay}"
                             Header="Subtitles"
                             HeaderIcon="{ui:FontIcon Glyph=&#xE7F0;}">
-                            <ComboBox
-                                MinWidth="220"
-                                AutomationProperties.Name="Subtitles"
-                                ItemsSource="{x:Bind vm:SettingsViewModel.SubtitleModes}"
-                                SelectedItem="{x:Bind ViewModel.SubtitleMode, Mode=TwoWay}" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button
+                                    x:Name="ModeUseProfile"
+                                    AutomationProperties.Name="Use the Silo profile's subtitles setting"
+                                    Command="{x:Bind ViewModel.UseSiloProfileCommand}"
+                                    CommandParameter="mode"
+                                    Content="Use profile's"
+                                    Style="{StaticResource NixieCompactButtonStyle}"
+                                    Visibility="{x:Bind ViewModel.SubtitleModeIsThisPc, Mode=OneWay}" />
+                                <ComboBox
+                                    MinWidth="220"
+                                    AutomationProperties.Name="Subtitles"
+                                    ItemsSource="{x:Bind vm:SettingsViewModel.SubtitleModes}"
+                                    SelectedItem="{x:Bind ViewModel.SubtitleMode, Mode=TwoWay}" />
+                            </StackPanel>
                         </ctk:SettingsCard>
                         <!--
                             Seaglass 1.1.4 (interaction audit, item 7): for every player again. The mpv player follows it too: the player
@@ -789,11 +833,21 @@
                         -->
                         <ctk:SettingsCard
                             x:Name="AutoPlayCard"
-                            Description="{x:Bind AutoPlayDescription()}"
+                            Description="{x:Bind AutoPlayDescriptionWith(ViewModel.NextEpisodeSource), Mode=OneWay}"
                             Header="Next episode countdown"
                             HeaderIcon="{ui:FontIcon Glyph=&#xE893;}">
                             <!--  Nixie 1.13 (qol #2, the feature review of 2026-12-07): one name with the player's "Next episode in 8" (it was "Play the next episode automatically")  -->
-                            <ToggleSwitch AutomationProperties.Name="Next episode countdown" IsOn="{x:Bind ViewModel.AutoPlayNextEpisode, Mode=TwoWay}" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button
+                                    x:Name="NextUseProfile"
+                                    AutomationProperties.Name="Use the Silo profile's next episode countdown"
+                                    Command="{x:Bind ViewModel.UseSiloProfileCommand}"
+                                    CommandParameter="next"
+                                    Content="Use profile's"
+                                    Style="{StaticResource NixieCompactButtonStyle}"
+                                    Visibility="{x:Bind ViewModel.NextEpisodeIsThisPc, Mode=OneWay}" />
+                                <ToggleSwitch AutomationProperties.Name="Next episode countdown" IsOn="{x:Bind ViewModel.AutoPlayNextEpisode, Mode=TwoWay}" />
+                            </StackPanel>
                         </ctk:SettingsCard>
                     </StackPanel>
 
