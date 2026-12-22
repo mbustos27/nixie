@@ -31,6 +31,7 @@ internal sealed class PicturesOfSilo
 	{
 		var pictures = client.As<ISiloCardPictures>();
 		pictures.Setup(x => x.LacksPicture(It.IsAny<BaseItemDto>())).Returns((BaseItemDto x) => !Known.Contains(x.Id!.Value) && !_answeredNone.Contains(x.Id.Value));
+		pictures.Setup(x => x.NoAddress(It.IsAny<BaseItemDto>())).Returns((BaseItemDto x) => !Known.Contains(x.Id!.Value) && !_answeredNone.Contains(x.Id.Value));
 		pictures.Setup(x => x.ReadPicturesAsync(It.IsAny<IReadOnlyList<BaseItemDto>>(), It.IsAny<CancellationToken>()))
 			.Returns(async (IReadOnlyList<BaseItemDto> cards, CancellationToken cancel) =>
 			{
@@ -223,6 +224,73 @@ public sealed class Fixes1211Tests : IDisposable
 
 		Assert.NotSame(before, vm.Entries[1].Item);
 		Assert.Empty(_silo.Asked);
+	}
+
+	// the review: Back with a refresh behind it read the same titles twice (the page's blank ones, and the refresh's own read of them)
+	[Fact]
+	public async Task BackWithARefresh_ReadsEachTitleOnce_AndNothingOnceLeftAgain()
+	{
+		_silo.Left = 0;
+		var vm = await Opened(Collection(20));
+		_silo.Left = int.MaxValue;
+		await vm.OnNavigatedFrom();
+		var answer = new TaskCompletionSource();
+		_client.Setup(x => x.GetItemsByIds(It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<CancellationToken>()))
+			.Returns(async (IReadOnlyList<Guid> ids, CancellationToken _) =>
+			{
+				var own = ids.Where(x => !_silo.Known.Contains(x)).Take(12).ToList(); // what the client reads with the page's cards
+				await answer.Task;
+				lock (_silo)
+				{
+					_silo.Asked.AddRange(own);
+					_silo.Known.UnionWith(own);
+				}
+
+				return [.. ids.Select(x => Card(x.ToByteArray()[0]))];
+			});
+
+		var back = vm.Returned(null!, stale: true);
+		await Task.Delay(100);
+		Assert.Empty(_silo.Asked);
+		await vm.OnNavigatedFrom(); // left again before the refresh is done: nothing starts behind a page not shown
+		var again = vm.Returned(null!, stale: true);
+		await vm.OnNavigatedFrom();
+		answer.SetResult();
+		await Task.WhenAll(back, again);
+		await vm.Pictures.Read;
+		Assert.Equal(12, _silo.Asked.Distinct().Count());
+
+		_silo.Asked.Clear();
+		await vm.Returned(null!, stale: true);
+		await vm.Pictures.Read;
+		Assert.Equal(Enumerable.Range(13, 8).Select(Id), _silo.Asked); // each once
+	}
+
+	[Fact]
+	public async Task HomeBackWithARefresh_AsksForItsPosters_OnlyOnceTheRefreshIsDone()
+	{
+		_client.Setup(x => x.GetUserViews()).ReturnsAsync([]);
+		_client.Setup(x => x.GetContinueWatching()).ReturnsAsync(new BaseItemDtoQueryResult { Items = [] });
+		_client.Setup(x => x.GetNextUp()).ReturnsAsync(new BaseItemDtoQueryResult { Items = [] });
+		var clock = new ManualClock();
+		var home = new HomeViewModel(_client.Object, _socket, Commands(), new HomeCache(_dir, _socket, new CoreListLogger<HomeCache>(), clock), Mock.Of<ILocalSettingsService>(), clock);
+		await home.OnNavigatedTo(null!);
+		await home.OnNavigatedFrom();
+		home.ExtraItems = [BaseItemViewModel.FromDto(Card(6))];
+		var answer = new TaskCompletionSource<BaseItemDtoQueryResult?>();
+		_client.Setup(x => x.GetNextUp()).Returns(answer.Task);
+		clock.Advance(TimeSpan.FromHours(1)); // the saved page isn't fresh
+
+		var back = home.Returned(null!, stale: true);
+		await Task.Delay(100);
+		Assert.False(back.IsCompleted);
+		Assert.Empty(_silo.Asked);
+
+		answer.SetResult(new BaseItemDtoQueryResult { Items = [] });
+		await back;
+		await home.ExtraPictures.Read;
+		Assert.Equal([Id(6)], _silo.Asked);
+		await home.OnNavigatedFrom();
 	}
 
 	[Fact]

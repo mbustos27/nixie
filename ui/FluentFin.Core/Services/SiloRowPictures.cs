@@ -18,10 +18,11 @@ internal sealed class SiloRowPictures(Func<IJellyfinClient?> client, Func<IEnume
 	/// <summary>The most titles one page asks for in a visit: a third of what an hour keeps for every page (<see cref="SiloIndexReads.DetailsForPages"/>).</summary>
 	public const int MostAVisit = 100;
 
-	private readonly HashSet<Guid> _blank = []; // drawn with no picture
+	private readonly HashSet<Guid> _blank = []; // no address known when drawn (one saved on this PC goes once FillAsync has looked)
 	private CancellationTokenSource? _running;
 	private int _asked;
 	private bool _left;
+	private bool _noted; // cards were shown since the last look at which of them this PC has saved
 
 	/// <summary>Rows of cards: a card whose picture came is made again in its place.</summary>
 	public SiloRowPictures(Func<IJellyfinClient?> client, Func<IEnumerable<ObservableCollection<BaseItemViewModel>>> rows)
@@ -53,10 +54,26 @@ internal sealed class SiloRowPictures(Func<IJellyfinClient?> client, Func<IEnume
 		Start();
 	}
 
+	/// <summary>How often the page was left: a refresh that ends after the page was left again starts nothing (<see cref="Again(int)"/>).</summary>
+	public int Left { get; private set; }
+
+	/// <summary>
+	/// <see cref="Again()"/> once Back's refresh is done (it reads some of the same titles itself: asked beside it, they were read twice),
+	/// unless the page was left since <see cref="Left"/> was <paramref name="left"/>.
+	/// </summary>
+	public void Again(int left)
+	{
+		if (left == Left)
+		{
+			Again();
+		}
+	}
+
 	/// <summary>The page is left: nothing more is asked.</summary>
 	public void Leave()
 	{
 		_left = true;
+		Left++;
 		_running?.Cancel();
 		_running = null;
 	}
@@ -72,13 +89,14 @@ internal sealed class SiloRowPictures(Func<IJellyfinClient?> client, Func<IEnume
 		var ids = new HashSet<Guid>();
 		foreach (var card in shown())
 		{
-			if (card?.Id is { } id && ids.Add(id) && pictures.LacksPicture(card))
+			if (card?.Id is { } id && ids.Add(id) && pictures.NoAddress(card))
 			{
 				_blank.Add(id);
 			}
 		}
 
 		_blank.IntersectWith(ids);
+		_noted = true;
 	}
 
 	private async Task FillAsync(CancellationTokenSource run)
@@ -86,27 +104,52 @@ internal sealed class SiloRowPictures(Func<IJellyfinClient?> client, Func<IEnume
 		try
 		{
 			var tried = new HashSet<Guid>();
+			var waiting = new Queue<BaseItemDto>(); // the cards still blank, in the order shown
 			while (_blank.Count > 0 && SiloCardPicturesOf.Of(client()) is { } pictures)
 			{
-				var cards = shown().OfType<BaseItemDto>().Where(x => x.Id is { } id && _blank.Contains(id)).DistinctBy(x => x.Id).ToList();
-				var came = cards.Where(x => !pictures.LacksPicture(x)).Select(x => x.Id!.Value).ToHashSet();
-				if (came.Count > 0)
+				if (_noted)
 				{
-					_blank.ExceptWith(came); // or there is none to have: not asked again
-					drawAgain(came);
+					// cards shown since the last look: the ones this PC has saved are drawn already (a file looked for per card, so off
+					// the page's thread), the ones whose address came elsewhere are drawn again
+					_noted = false;
+					var cards = shown().OfType<BaseItemDto>().Where(x => x.Id is { } id && _blank.Contains(id)).DistinctBy(x => x.Id).ToList();
+					var (lacking, known) = await Task.Run(() => (cards.Where(pictures.LacksPicture).ToList(), cards.Where(x => !pictures.NoAddress(x)).Select(x => x.Id!.Value).ToHashSet()));
+					if (run.IsCancellationRequested)
+					{
+						return;
+					}
+
+					_blank.ExceptWith(cards.Select(x => x.Id!.Value).Except(lacking.Select(x => x.Id!.Value)));
+					Came(known);
+					waiting = new(lacking.Where(x => !tried.Contains(x.Id!.Value)));
+					continue;
 				}
 
-				var next = cards.Where(x => !came.Contains(x.Id!.Value) && tried.Add(x.Id.Value)).Take(Math.Min(SiloIndexReads.CardDetailsPerAsk, MostAVisit - _asked)).ToList();
+				var next = new List<BaseItemDto>();
+				while (next.Count < Math.Min(SiloIndexReads.CardDetailsPerAsk, MostAVisit - _asked) && waiting.TryDequeue(out var card))
+				{
+					tried.Add(card.Id!.Value);
+					next.Add(card);
+				}
+
 				if (next.Count == 0)
 				{
 					return;
 				}
 
 				_asked += next.Count;
-				await pictures.ReadPicturesAsync(next, run.Token);
-				if (run.IsCancellationRequested || next.All(pictures.LacksPicture))
+				await Task.Run(() => pictures.ReadPicturesAsync(next, run.Token));
+				if (run.IsCancellationRequested)
 				{
-					return; // left; or the hour's reads are used, or Silo is busy: the next visit asks
+					return; // left: the next visit draws what came
+				}
+
+				// only this batch is looked at again, from memory: the rest of the page didn't change
+				var came = next.Where(x => !pictures.NoAddress(x)).Select(x => x.Id!.Value).ToHashSet();
+				Came(came);
+				if (came.Count == 0)
+				{
+					return; // the hour's reads are used, or Silo is busy: the next visit asks
 				}
 			}
 		}
@@ -120,6 +163,16 @@ internal sealed class SiloRowPictures(Func<IJellyfinClient?> client, Func<IEnume
 			{
 				_running = null;
 			}
+		}
+	}
+
+	// an address came, or there is none to have: drawn again, and not asked again
+	private void Came(IReadOnlySet<Guid> ids)
+	{
+		if (ids.Count > 0)
+		{
+			_blank.ExceptWith(ids);
+			drawAgain(ids);
 		}
 	}
 

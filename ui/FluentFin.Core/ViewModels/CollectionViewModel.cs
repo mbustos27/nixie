@@ -289,11 +289,13 @@ public partial class CollectionViewModel(IJellyfinClient jellyfinClient, GlobalC
 	{
 		FocusRequest = -1;
 		RatingsBack(); // 1.12 (silo, B4): a rating changed on a title's page orders "My rating" again
-		Pictures.Again(); // 1.21.1: the posters the last visit left blank
 		if (!stale)
 		{
+			Pictures.Again(); // 1.21.1: the posters the last visit left blank
 			return;
 		}
+
+		var left = Pictures.Left;
 
 		// 1.8.1 (BH-175-q2, the review): written only while this refresh is the newest (an older one answering last overwrote it)
 		if (Nixie is { } nixie)
@@ -312,7 +314,6 @@ public partial class CollectionViewModel(IJellyfinClient jellyfinClient, GlobalC
 
 				_serverOrder = [.. items];
 				Update(keepCards: true);
-				Pictures.Start(); // 1.21.1
 				return _serverOrder.Count == 0 ? EmptyOutcome(nixie.Collection) : LoadOutcome.Loaded;
 			});
 		}
@@ -320,6 +321,8 @@ public partial class CollectionViewModel(IJellyfinClient jellyfinClient, GlobalC
 		{
 			await State.RefreshBehindAsync(newest => RefreshBehind(id, shown, newest));
 		}
+
+		Pictures.Again(left); // 1.21.1: the posters still blank, once the refresh has read its own
 	}
 
 	/// <summary>
