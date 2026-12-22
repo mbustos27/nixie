@@ -244,9 +244,12 @@ public sealed partial class VideoPlayerPage
 		onTop.IsResizable = true;
 		onTop.SetBorderAndTitleBar(true, false);
 		appWindow.SetPresenter(onTop);
-		if (_miniMonitor != bigOn && monitors.FirstOrDefault(m => string.Equals(m.Device, _miniMonitor, StringComparison.OrdinalIgnoreCase)) is { } last)
+		// onto it first, small enough to be on no other: its scale and work area are the ones read below. The monitor it is on too: a
+		// window over two is on the one with most of it, and shrunk at its corner it was on the other (1.21.1)
+		if (monitors.FirstOrDefault(m => string.Equals(m.Device, _miniMonitor, StringComparison.OrdinalIgnoreCase)) is { } onto)
 		{
-			appWindow.Move(new PointInt32(last.Work.X, last.Work.Y)); // onto it first: its scale and work area are the ones read below
+			var landing = MiniPlayerGeometry.Landing(onto.Work);
+			appWindow.MoveAndResize(new RectInt32(landing.X, landing.Y, landing.Width, landing.Height));
 		}
 
 		var scale = Scale();

@@ -12,6 +12,25 @@ public sealed class MiniSizeTests
 	private static readonly PixelRect Work1080 = new(0, 0, 1920, 1040);
 	private const double Wide = 16 / 9.0;
 
+	/// <summary>1.21.1: on monitors of different sizes it opened on the other one: Windows counts a window on the monitor with most of it.</summary>
+	[Theory]
+	[InlineData(-1080, 0, 1080, 1880)] // a tall one to the left of a 2560 x 1392 one
+	[InlineData(-1280, 200, 1280, 680)]
+	[InlineData(2560, -300, 1280, 984)]
+	public void TheMiniPlayer_LandsWhollyOnTheMonitorItOpensOn_AndStaysThereAtItsSize(int x, int y, int width, int height)
+	{
+		var small = new PixelRect(x, y, width, height);
+		var landing = MiniPlayerGeometry.Landing(small);
+		foreach (var scale in new[] { 1.0, 1.5, 2.0 })
+		{
+			var client = MiniPlayerGeometry.EffectiveWidth(5000, small, scale, 2.39); // the largest it can be there
+			foreach (var at in new[] { landing, landing with { Width = client, Height = MiniPlayerGeometry.HeightFor(client, 2.39) } })
+			{
+				Assert.True(at.X >= small.X && at.Y >= small.Y && at.Right <= small.Right && at.Bottom <= small.Bottom, $"{at} in {small} at {scale}");
+			}
+		}
+	}
+
 	// ---- aspect -----------------------------------------------------------------------------------------------------------
 
 	[Theory]
