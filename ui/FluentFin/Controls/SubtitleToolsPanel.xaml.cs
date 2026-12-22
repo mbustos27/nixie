@@ -25,22 +25,6 @@ public sealed partial class SubtitleToolsPanel : UserControl
 		InitializeComponent();
 		MpvPlayerKeys.SetOwnsArrows(this, true);
 		Visibility = Visibility.Collapsed;
-		LosingFocus += OnLosingFocus;
-	}
-
-	private long _tookKeyboardAt = -1000;
-
-	/// <summary>
-	/// The menu that opened the panel can hand the keyboard back to its button after the panel took it (seen on a slow PC): no input asked
-	/// for that, so it stays here. The user's own keys and clicks come with their device, and a close (<see cref="Controls"/>) is let go.
-	/// </summary>
-	private void OnLosingFocus(UIElement sender, LosingFocusEventArgs e)
-	{
-		if (Environment.TickCount64 - _tookKeyboardAt is >= 0 and < 1000 && Controls is { IsSubtitleToolsOpen: true }
-			&& e.InputDevice == FocusInputDeviceKind.None && e.NewFocusedElement is Button { Name: "TracksButton" })
-		{
-			e.TryCancel();
-		}
 	}
 
 	public MpvControlsViewModel? Controls
@@ -90,8 +74,7 @@ public sealed partial class SubtitleToolsPanel : UserControl
 				Announce(controls.IsSubtitleToolsOpen ? "Subtitle tools shown. Esc hides them." : "Subtitle tools hidden.");
 				if (controls.IsSubtitleToolsOpen)
 				{
-					// after the menu that opened it has closed and given the keyboard back (twice at low priority, as Cinematic's panel)
-					DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () => DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, TakeKeyboard));
+					TakeKeyboard();
 				}
 
 				break;
@@ -115,13 +98,38 @@ public sealed partial class SubtitleToolsPanel : UserControl
 		}
 	}
 
+	private DispatcherQueueTimer? _taking;
+
+	/// <summary>
+	/// The keyboard onto the first button. Not once: the panel isn't laid out yet as it opens (a focus then does nothing), and the menu that
+	/// opened it gives the keyboard back to its own button when it is done closing (both seen on a slow PC). So the panel tries
+	/// until it has it, and takes it back for its first 0.6 s from that button, the player or nowhere; anywhere else is the user's own move.
+	/// </summary>
 	private void TakeKeyboard()
 	{
-		if (Controls is { IsSubtitleToolsOpen: true } controls && IsLoaded)
+		_taking?.Stop();
+		var left = 12;
+		var had = false;
+		var timer = _taking = DispatcherQueue.CreateTimer();
+		timer.Interval = TimeSpan.FromMilliseconds(50);
+		timer.Tick += (_, _) =>
 		{
-			_tookKeyboardAt = Environment.TickCount64;
-			(controls.HasSubtitleChoice ? HeardButton : FindButton).Focus(FocusState.Programmatic);
-		}
+			if (Controls is not { IsSubtitleToolsOpen: true } controls || XamlRoot is null || --left < 0)
+			{
+				timer.Stop();
+				return;
+			}
+
+			if (KeyboardInside())
+			{
+				had = true;
+			}
+			else if (!had || FocusManager.GetFocusedElement(XamlRoot) is null or MpvPlayerControls or Button { Name: "TracksButton" })
+			{
+				(controls.HasSubtitleChoice ? HeardButton : FindButton).Focus(FocusState.Programmatic);
+			}
+		};
+		timer.Start();
 	}
 
 	private void OnCloseClick(object sender, RoutedEventArgs e) => Controls?.SetSubtitleToolsOpen(false);
