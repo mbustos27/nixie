@@ -91,8 +91,21 @@ public static class SavedServerExtensions
 
 	public static bool IsLocalIpAddress(IPAddress ipAddress)
 	{
+		// 1.22 (the review's Minor 2): IPv6 too. A unique-local (fc00::/7), site-local or link-local address, or a .local
+		// name that resolves only to one, counted as public, so a saved sign-in went to it on every network, unasked
+		if (ipAddress.IsIPv4MappedToIPv6)
+		{
+			ipAddress = ipAddress.MapToIPv4();
+		}
+
+		if (ipAddress.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6)
+		{
+			return ipAddress.IsIPv6LinkLocal || ipAddress.IsIPv6SiteLocal || ipAddress.IsIPv6UniqueLocal;
+		}
+
 		byte[] bytes = ipAddress.GetAddressBytes();
-		// Check for local IP ranges (e.g., 192.168.x.x, 10.x.x.x, 172.16.x.x - 172.31.x.x)
-		return (bytes[0] == 10) || (bytes[0] == 172 && (bytes[1] >= 16 && bytes[1] <= 31)) || (bytes[0] == 192 && bytes[1] == 168);
+		// Check for local IP ranges (e.g., 192.168.x.x, 10.x.x.x, 172.16.x.x - 172.31.x.x), and link-local 169.254.x.x
+		return (bytes[0] == 10) || (bytes[0] == 172 && (bytes[1] >= 16 && bytes[1] <= 31)) || (bytes[0] == 192 && bytes[1] == 168)
+			|| (bytes[0] == 169 && bytes[1] == 254);
 	}
 }

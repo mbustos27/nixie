@@ -238,6 +238,31 @@ public sealed class SignInAddress122Tests : IDisposable
 		auth.Verify(x => x.Authenticate(den, It.IsAny<SavedUser>(), It.IsAny<CancellationToken>()), Times.Once);
 	}
 
+	/// <summary>
+	/// The review's Minor 2: a private or link-local IPv6 address over http counted as public, so it was saved as the public
+	/// address and a saved sign-in went to it on every network, unasked.
+	/// </summary>
+	[Theory]
+	[InlineData("http://[fd12:3456:789a::20]:8096", true)]   // unique local
+	[InlineData("http://[fe80::1ff:fe23:4567:890a]:8096", true)] // link-local
+	[InlineData("http://[fec0::20]:8096", true)]             // site-local (old)
+	[InlineData("http://[::ffff:192.168.1.20]:8096", true)]  // an IPv4 home address written as IPv6
+	[InlineData("http://169.254.10.20:8096", true)]          // IPv4 link-local
+	[InlineData("http://192.168.1.20:8096", true)]
+	[InlineData("http://[2001:db8::20]:8096", false)]        // a public IPv6 address
+	[InlineData("http://192.0.2.7:8096", false)]
+	public async Task APrivateIPv6Address_IsALocalAddress(string address, bool local)
+	{
+		Assert.Equal(local, address.IsLocalUrl());
+
+		SavedServerExtensions.NetworkForTests.Value = Home;
+		var vm = Page(answersAs: "v6");
+		await vm.CheckConnectivityAndGoToLoginCommand.ExecuteAsync(address);
+		var saved = Opened();
+		Assert.Equal(local ? (address, "") : ("", address), (saved.LocalUrl, saved.PublicUrl));
+		Assert.Equal(local, saved.GetAddressChoice(Cafe).AskFirst); // away from home: asked about, or (public) as before
+	}
+
 	// ---- what a typed address saves
 
 	[Fact]
