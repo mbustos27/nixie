@@ -681,7 +681,42 @@ public partial class SettingsViewModel(ISettings settings, IMpvBackend mpvBacken
 	[NotifyPropertyChangedFor(nameof(SiloSignedOut))]
 	public partial bool SiloSignedIn { get; set; }
 
-	public bool SiloSignedOut => !SiloSignedIn;
+	public bool SiloSignedOut => !SiloSignedIn && !SiloHeld;
+
+	/// <summary>
+	/// 1.22: a Silo session is kept beside the Jellyfin sign-in, and Nixie did not use it: its address isn't encrypted and may
+	/// be another device on this network. Nothing of it was sent. The card says so and has the yes (Sign in to Silo here).
+	/// </summary>
+	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(SiloSignedOut))]
+	public partial bool SiloHeld { get; set; }
+
+	/// <summary>1.22: the yes was given on this network, which has a name of its own: the card offers Remember this network.</summary>
+	[ObservableProperty]
+	public partial bool SiloCanRemember { get; set; }
+
+	private bool _siloNetworkRemembered; // this visit: the card says so
+
+	/// <summary>The held card's one sentence.</summary>
+	public static string SiloHeldWords(string siloUrl) => $"Silo isn't signed in on this network: its address, {siloUrl}, isn't encrypted.";
+
+	public const string SiloNetworkRemembered = " Silo signs in by itself on this network now.";
+
+	/// <summary>The yes: the kept Silo session is in use from now on, on this network, for this run.</summary>
+	[RelayCommand]
+	private void SignInToSiloHere()
+	{
+		silo?.AllowHeld(CurrentKey);
+		ShowSilo();
+	}
+
+	/// <summary>This network is remembered for the server: the next start here uses the kept Silo session by itself.</summary>
+	[RelayCommand]
+	private void RememberSiloNetwork()
+	{
+		_siloNetworkRemembered = silo?.RememberNetwork(CurrentKey) == true || _siloNetworkRemembered;
+		ShowSilo();
+	}
 
 	/// <summary>What the card says of it (plain: where, and as which profile; never a token).</summary>
 	[ObservableProperty]
@@ -743,10 +778,13 @@ public partial class SettingsViewModel(ISettings settings, IMpvBackend mpvBacken
 	{
 		var described = silo?.Describe(CurrentKey);
 		SiloSignedIn = described is not null;
+		var heldAt = described is null ? silo?.HeldAddress(CurrentKey) : null;
+		SiloHeld = heldAt is not null;
+		SiloCanRemember = described is not null && silo?.CanRememberNetwork(CurrentKey) == true;
 		// 1.11 (silo, S1): not on a native Silo sign-in: it is the sign-in itself (the card is for a Jellyfin sign-in's Silo extras)
 		SiloShown = silo is not null && titleBar?.User is not null && SessionInfo.Kind != ServerSessionKind.Silo
-			&& (described is not null || SiloAddress.Length > 0 || Services.ServerKind.IsSilo(jellyfinClient.BaseUrl));
-		SiloStatus = SiloWords(described);
+			&& (described is not null || heldAt is not null || SiloAddress.Length > 0 || Services.ServerKind.IsSilo(jellyfinClient.BaseUrl));
+		SiloStatus = heldAt is not null ? SiloHeldWords(heldAt) : SiloWords(described) + (described is not null && _siloNetworkRemembered ? SiloNetworkRemembered : "");
 		OnPropertyChanged(nameof(SiloAddress));
 	}
 

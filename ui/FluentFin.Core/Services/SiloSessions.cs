@@ -321,9 +321,20 @@ public sealed partial class SiloSessions
 		var key = HomeCache.FileKey(jellyfinUrl, userId);
 		var saved = SavedUserOf(server, jellyfinUrl, savedName);
 		var kept = saved is { } s ? Read(s.User) : null;
+		// 1.22: a kept session at an address that may be another device on this network is not put in use: every later read,
+		// its refresh and its events ticket would carry its token there. It stays on this PC, and Settings has the yes
+		var held = kept is not null && HeldAt?.Invoke(saved!.Value.Server, kept.SiloUrl) == true ? new KeptHeld(saved.Value.Server, key, jellyfinUrl, userId, savedName, kept.SiloUrl) : null;
+		if (held is not null)
+		{
+			kept = null;
+			_logger.LogInformation("[silo] the kept native session of this server and user is not in use: its address is an unencrypted local one, and this is not the network it was saved on");
+		}
+
 		Current? before;
 		lock (_lock)
 		{
+			_held = held;
+			_chosen = held is null ? _chosen : null;
 			before = _current;
 			if (before is { } c && c.Key == key && kept is not null && SameTokens(c.Session, kept))
 			{
@@ -348,7 +359,7 @@ public sealed partial class SiloSessions
 			_ = EndOnSiloAsync(old.Session, old.Key); // the run's own, of another sign-in
 		}
 
-		if (before is not null || kept is not null)
+		if (before is not null || kept is not null || held is not null)
 		{
 			Changed?.Invoke(this, EventArgs.Empty);
 		}

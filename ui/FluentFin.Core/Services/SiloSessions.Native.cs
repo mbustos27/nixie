@@ -92,8 +92,13 @@ public sealed partial class SiloSessions
 		Silo = Protect(JsonSerializer.Serialize(session, s_json)),
 	};
 
-	/// <summary>A session no saved entry holds any more (one a new sign-in replaced) is ended on Silo: bounded, never throws.</summary>
-	public Task EndAsync(SiloKept session) => EndOnSiloAsync(session, null);
+	/// <summary>
+	/// A session no saved entry holds any more (one a new sign-in replaced) is ended on Silo: bounded, never throws.
+	/// <paramref name="server"/>: the server it was a session of. 1.22 (the review's Major): without it the address rule looked
+	/// the server up by the session's address, found none for a server with no Silo address of its own, held nothing, and the
+	/// replaced session's token was posted to an unencrypted home address from another network.
+	/// </summary>
+	public Task EndAsync(SiloKept session, SavedServer? server = null) => EndOnSiloAsync(session, null, server);
 
 	/// <summary>A saved entry's kept native session, read back (null: none, or it can't be read on this PC).</summary>
 	public SiloKept? ReadSaved(SavedUser user) => Read(user);

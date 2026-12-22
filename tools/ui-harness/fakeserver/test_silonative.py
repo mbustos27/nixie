@@ -250,6 +250,31 @@ class AuthTests(Native):
         self.modes(native_pin_name="Kid")
         self.assertEqual(("prof-locked", "Kid", True), tuple(self.call("/api/v2/profiles", token=token)[1]["items"][1][k] for k in ("id", "name", "has_pin")))
 
+    def test_the_layer_user_of_a_profile_and_another_devices_play(self):
+        # Nixie 1.22 (a video started under the PIN prompt): native_layer_profile names the test user on the Jellyfin layer as Silo
+        # names a household profile's layer user; POST /__harness/remote-play sends Jellyfin's Play to every connected socket
+        uid = next(u for u, v in self.srv.users.items() if v["name"].lower() == CREDS["username"].lower())
+        self.assertEqual(self.srv.users[uid]["name"], self.srv.user_dto(uid)["Name"])
+        self.modes(native_layer_profile="Kid")
+        self.assertEqual(self.srv.users[uid]["name"] + "#Kid", self.srv.user_dto(uid)["Name"])
+
+        class Socket:
+            user_id, got = uid, []
+
+            def send_json(self, obj):
+                self.got.append(obj)
+        ws = Socket()
+        self.srv.sockets.append(ws)
+        self.addCleanup(self.srv.sockets.remove, ws)
+        item = next(k for k, v in self.srv.lib.items.items() if v.get("kind") == "movie")
+        self.assertEqual(400, self.call("/__harness/remote-play", "POST", {"id": "nothing"}, host="127.0.0.1")[0])
+        self.assertEqual((200, {"sockets": 1}), self.call("/__harness/remote-play", "POST", {"id": item}, host="127.0.0.1")[:2])
+        # and a video's markers are the profile's too: no proof, no markers (a 200 here ended the app's asking for the PIN)
+        self.modes(native_profiles="pin")
+        self.problem(self.call("/api/v2/markers/files/any", token=self.token(), headers={"X-Profile-Id": "prof-locked"}), 403, "profile_verification_required")
+        self.assertEqual(("Play", [item], "PlayNow", 0),
+                         (ws.got[0]["MessageType"], ws.got[0]["Data"]["ItemIds"], ws.got[0]["Data"]["PlayCommand"], ws.got[0]["Data"]["StartPositionTicks"]))
+
     def test_five_wrong_pins_lock_the_profile_for_five_minutes_the_right_one_too(self):
         token = self.token()
         self.modes(native_profiles="pin")

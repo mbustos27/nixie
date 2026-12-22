@@ -23,7 +23,8 @@ public enum SiloPinAnswer
 /// <item>one prompt at a time, and one per refusal: closed by the person, it doesn't open by itself again for that refusal (the page's
 /// words and the Account menu stay; <see cref="AskNowAsync"/> is the person asking);</item>
 /// <item>never over a video (<see cref="OverVideo"/>: the player page, with its full screen, mini player and Cinematic): it waits, and
-/// opens once the player is left;</item>
+/// opens once the player is left; one that is open when the player page shows (a video started by another device) closes and waits
+/// the same way;</item>
 /// <item>a new proof Silo refuses within <see cref="Settle"/> of the PIN being entered opens nothing by itself (a server that refuses
 /// every proof would ask for the PIN in a loop);</item>
 /// <item>a sign-out or a profile switch while it is open closes it (its token is cancelled).</item>
@@ -42,6 +43,7 @@ public sealed class SiloPinGate : IDisposable
 	private Func<SiloProofRefusal, CancellationToken, Task<SiloPinAnswer>>? _ask;
 	private bool _overVideo;
 	private bool _open;
+	private bool _forVideo; // the open prompt is being closed because a video started under it
 	private long _declined; // the refusal the person turned down (or that came right after a PIN): not asked for by itself again
 	private string? _waiting; // the session whose prompt waits (a video plays, nothing can show it yet)
 	private SiloProofRefusal? _shown;
@@ -118,10 +120,27 @@ public sealed class SiloPinGate : IDisposable
 	public void OverVideo(bool over)
 	{
 		string? waiting;
+		CancellationTokenSource? closing = null;
 		lock (_lock)
 		{
 			_overVideo = over;
 			waiting = over ? null : _waiting;
+			if (over && _open)
+			{
+				// a video starts under the open prompt (another device's Play or a SyncPlay group's, over the Jellyfin socket of a
+				// sign-in with "Sign in to Silo too"): it closes, and waits for the player to be left like any other
+				_forVideo = true;
+				closing = _closing;
+			}
+		}
+
+		try
+		{
+			closing?.Cancel();
+		}
+		catch (ObjectDisposedException)
+		{
+			// it closed meanwhile
 		}
 
 		if (waiting is not null)
@@ -214,7 +233,19 @@ public sealed class SiloPinGate : IDisposable
 				_open = false;
 				_shown = null;
 				_closing = null;
-				if (answer == SiloPinAnswer.Declined)
+				var forVideo = _forVideo;
+				_forVideo = false;
+				if (forVideo && answer != SiloPinAnswer.Renewed)
+				{
+					// closed for a video that started under it: it opens again once the player is left, whoever asked for it (one the
+					// person asked for after a Not now was wanted again)
+					_waiting = key;
+					if (_declined == refusal.Number)
+					{
+						_declined = 0;
+					}
+				}
+				else if (answer == SiloPinAnswer.Declined)
 				{
 					_declined = refusal.Number;
 				}

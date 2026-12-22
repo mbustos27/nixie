@@ -184,4 +184,83 @@ public sealed class UndoNoticesTests
 	[InlineData(0x28, false)] // Down stays on the notice
 	[InlineData(0xC3, false)] // A presses the button
 	public void TheWayBackFromANotice_IsUpBOrEsc(int key, bool back) => Assert.Equal(back, UndoNotices.IsWayBack(key));
+
+	// the window's notice, between two of its marks
+	private static string ToastCode(string from, string to)
+	{
+		var dir = new DirectoryInfo(AppContext.BaseDirectory);
+		while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "FluentFin.sln")))
+		{
+			dir = dir.Parent;
+		}
+
+		var code = File.ReadAllText(Path.Combine(dir!.FullName, "FluentFin", "Controls", "UndoToast.cs"));
+		var start = code.IndexOf(from, StringComparison.Ordinal);
+		Assert.True(start >= 0, from);
+		var end = code.IndexOf(to, start, StringComparison.Ordinal);
+		Assert.True(end > start, to);
+		return code[start..end];
+	}
+
+	/// <summary>
+	/// Nixie 1.22 (a gamepad's X turns subtitles on or off in the player): a notice left over from browsing stays up when a video
+	/// starts, and its Undo's tooltip went on saying "Undo (Ctrl+Z, or X on a gamepad)" while neither key is the notice's there.
+	/// While the player is open the button names no key, to the eye and to Narrator; the notice and its Undo stay; the keys are
+	/// named again when the player closes. The notice follows the player opening and closing while it shows.
+	/// </summary>
+	[Fact]
+	public void ANoticeUpBeforeThePlayerOpens_NamesNoKeyWhileItIsOpen_AndNamesThemAgainAfter()
+	{
+		var browsing = UndoNotices.HelpFor(playerOpen: false);
+		Assert.Equal("Undo (Ctrl+Z, or X on a gamepad)", browsing.Tip);
+		Assert.Equal("Control+Z", browsing.Accelerator);
+		var playing = UndoNotices.HelpFor(playerOpen: true);
+		Assert.Equal("Undo", playing.Tip);
+		Assert.Equal("", playing.Accelerator);
+		Assert.Equal(browsing, UndoNotices.HelpFor(playerOpen: false)); // back as it was once the player closes
+
+		// the notice hears the player open and close, and says its keys again for where the app is then
+		var listen = ToastCode("public static void Listen()", "private static void Show(");
+		Assert.Contains("App.GetService<Services.PlayerChrome>().PropertyChanged +=", listen, StringComparison.Ordinal);
+		Assert.Contains("e.PropertyName == nameof(Services.PlayerChrome.IsPlayerOpen)", listen, StringComparison.Ordinal);
+		Assert.Contains("TryEnqueue(SayUndoKeys)", listen, StringComparison.Ordinal);
+		var say = ToastCode("private static void SayUndoKeys()", "private static void Show(");
+		Assert.Contains("UndoNotices.HelpFor(App.GetService<Services.PlayerChrome>().IsPlayerOpen)", say, StringComparison.Ordinal);
+		Assert.Contains("ToolTipService.SetToolTip(undo, help.Tip);", say, StringComparison.Ordinal);
+		Assert.Contains("AutomationProperties.SetAcceleratorKey(undo, help.Accelerator);", say, StringComparison.Ordinal);
+		// a notice that went leaves no button behind to be written to
+		Assert.Contains("s_undo = null;", ToastCode("private static void Close()", "UndoNotices.Shared.Gone(s_owner);"), StringComparison.Ordinal);
+	}
+
+	/// <summary>
+	/// Nixie 1.22: a notice that arrives while the player is open (a change made from it) starts with no key named: the button is
+	/// set from where the app is as the notice is made, by the one rule, and what Narrator hears names no key either. No key's
+	/// name is written into the notice anywhere else.
+	/// </summary>
+	[Fact]
+	public void ANoticeThatArrivesWhileThePlayerIsOpen_NamesNoKey()
+	{
+		var playing = UndoNotices.HelpFor(playerOpen: true);
+		foreach (var text in new[] { playing.Tip, playing.Accelerator, playing.Said })
+		{
+			Assert.DoesNotContain("Ctrl", text, StringComparison.OrdinalIgnoreCase);
+			Assert.DoesNotContain("Control", text, StringComparison.OrdinalIgnoreCase);
+			Assert.DoesNotContain("gamepad", text, StringComparison.OrdinalIgnoreCase);
+			Assert.DoesNotContain("X", text, StringComparison.Ordinal);
+		}
+
+		Assert.Equal(" Undo is on the notice.", playing.Said);
+		Assert.Equal(" Undo with Control+Z.", UndoNotices.HelpFor(playerOpen: false).Said);
+
+		var show = ToastCode("private static void Show(", "private static Core.Contracts.Services.ILocalSettingsService Settings");
+		var made = show.IndexOf("s_undo = undo;", StringComparison.Ordinal);
+		Assert.True(made > 0);
+		Assert.StartsWith("SayUndoKeys();", show[(made + "s_undo = undo;".Length)..].TrimStart(), StringComparison.Ordinal);
+		Assert.Contains("message + UndoNotices.HelpFor(App.GetService<Services.PlayerChrome>().IsPlayerOpen).Said", show, StringComparison.Ordinal);
+		// the rule's words are the only ones: the notice's own code names no key
+		var whole = ToastCode("internal static class UndoToast", "private static bool IsWithin(");
+		Assert.DoesNotContain("\"Undo (Ctrl+Z", whole, StringComparison.Ordinal);
+		Assert.DoesNotContain("\"Control+Z\"", whole, StringComparison.Ordinal);
+		Assert.DoesNotContain("Undo with Control+Z", whole, StringComparison.Ordinal);
+	}
 }

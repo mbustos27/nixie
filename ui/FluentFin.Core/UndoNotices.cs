@@ -260,6 +260,23 @@ public sealed class UndoNotices
 		_ => false,
 	};
 
+	/// <summary>
+	/// Nixie 1.22: what a notice's Undo button says about its keys (<see cref="HelpFor"/>): the tooltip, the accelerator Narrator
+	/// reads (none: empty), and the words Narrator hears after the notice's own as it appears.
+	/// </summary>
+	public readonly record struct UndoHelp(string Tip, string Accelerator, string Said);
+
+	/// <summary>
+	/// Nixie 1.22: the Undo button's help. While browsing it names its keys (Ctrl+Z, and X on a gamepad). While the player is open
+	/// neither is the notice's (the window gives an Undo key to a notice only while browsing, and a gamepad's X turns the
+	/// subtitles on or off there), so it names no key: just "Undo", which the mouse, or A with the keyboard on it, still presses.
+	/// A notice left over from browsing as a video starts, and one that arrives while it plays, say the same; the keys are named
+	/// again when the player closes.
+	/// </summary>
+	public static UndoHelp HelpFor(bool playerOpen) => playerOpen
+		? new("Undo", "", " Undo is on the notice.")
+		: new("Undo (Ctrl+Z, or X on a gamepad)", "Control+Z", " Undo with Control+Z.");
+
 	/// <summary>Whether a key on a notice takes the keyboard back where it came from: Up, D-pad Up, B or Esc.</summary>
 	public static bool IsWayBack(int virtualKey) => virtualKey is Keys.Up or Keys.GamepadDPadUp or Keys.GamepadB or Keys.Escape;
 }
