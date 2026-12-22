@@ -163,6 +163,35 @@ public sealed class SiloArtKeeperTests : IDisposable
 		Assert.Empty(rereads);
 	}
 
+	// 1.21.1 (the review): a poster changed on Silo since it was saved here is asked for; its old file isn't taken for it
+	[Fact]
+	public async Task AChangedPoster_WhoseOldOneIsSaved_IsAskedFor()
+	{
+		using var home = NewHomeCache();
+		var (keeper, store, _, _, _) = Make(home);
+		using var _k = keeper;
+		await keeper.ListLoaded();
+		var silo = new FakeSilo().WithFilms(2);
+		var client = await SiloIndexReadsTests.Client(silo);
+		var index = await SiloIndexReadsTests.IndexOf(client, 2);
+		var (same, changed) = (SiloIndexReadsTests.Film(0), SiloIndexReadsTests.Film(1));
+		foreach (var (film, tag) in new[] { (same, index[same].PrimaryTag), (changed, "old") }) // drawn, and so saved, the last time
+		{
+			store.Urls[(film, "Primary")] = Signed(film, "poster", 500);
+			Assert.NotNull(await keeper.GetBytesAsync(ServerImages.Resolve(client.BaseUrl, keeper.Find(store, client.BaseUrl, film, "Primary", tag, 302)!)!));
+		}
+
+		client.BeginCatalog(silo.Get, SiloBudget.ForClient(client), new SiloIds(Path.Combine(_folder, "ids"), "test"), usePictures: false);
+		using var art = ServerImages.SiloForTests(client.Artwork!); // a new session: no address known
+		using var scope = ServerImages.KeeperForTests(keeper);
+
+		Assert.False(client.LacksPicture(index[same].ToDto()));
+		Assert.True(client.LacksPicture(index[changed].ToDto()));
+		Assert.Equal([changed], await client.ReadPicturesAsync([.. index.Values.Select(x => x.ToDto())]));
+		Assert.Equal(1, silo.DetailRequests);
+		Assert.False(client.LacksPicture(index[changed].ToDto()));
+	}
+
 	// ---- 2: saved pages ----
 
 	[Fact]
@@ -198,6 +227,7 @@ public sealed class SiloArtKeeperTests : IDisposable
 		await keeper2.ListLoaded();
 		Assert.True(keeper2.HasSaved(Server, Film, "Primary", "t1")); // 1.21.1: no card asks Silo for it
 		Assert.False(keeper2.HasSaved(Server, Show, "Primary", "t1"));
+		Assert.False(keeper2.HasSaved(Server, Film, "Primary", "t2")); // changed on Silo since: the one saved is the old picture
 		var poster = keeper2.Find(store2, Server, Film, "Primary", "t1", 302);
 		Assert.Equal(Path_(Film, "poster", 500), poster); // its unsigned address
 		keeper2.Forget(At(poster!)); // its file gone: it lacks one again

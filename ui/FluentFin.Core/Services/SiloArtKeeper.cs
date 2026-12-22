@@ -185,7 +185,8 @@ public sealed class SiloArtKeeper : ISiloArtworkKeeper, IDisposable
 
 	/// <inheritdoc/>
 	public bool HasSaved(string? baseUrl, Guid owner, string kind, string? tag) =>
-		SavedOf(owner, kind, tag).Any(x => x.Public == true || KeyOf(baseUrl, x.Url) is { } key && File.Exists(PathOf(key)));
+		SavedOf(owner, kind, tag).Any(x => (tag is null || x.Tag == tag) // not the older picture SavedOf falls back to: a changed one is asked for
+			&& (x.Public == true || KeyOf(baseUrl, x.Url) is { } key && File.Exists(PathOf(key))));
 
 	/// <summary>Whether <paramref name="uri"/> is a Silo picture ServerImages handed out this run (drawn from this cache).</summary>
 	public bool Knows(Uri? uri) => uri is not null && KeyOf(uri) is { } key && _known.ContainsKey(key);
