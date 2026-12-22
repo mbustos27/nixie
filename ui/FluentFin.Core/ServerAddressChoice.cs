@@ -91,6 +91,10 @@ public static class ServerAddressChoice
 		return new(local, IsAway(local, localNetworkNames, now) && !allowed);
 	}
 
+	/// <summary>What the person's yes to a server is kept under: its id, else its addresses (a server saved with no id).</summary>
+	public static string KeyOf(Settings.SavedServer server) =>
+		server.Id is { Length: > 0 } id ? id : $"at:{server.LocalUrl}|{server.PublicUrl}|{server.SiloUrl}";
+
 	/// <summary>The person said yes: sign in at this server's local address on this network (this run only, this network only).</summary>
 	public static void Allow(string? serverId, NetworkFacts now)
 	{

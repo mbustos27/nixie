@@ -447,8 +447,9 @@ public sealed class SiloSessionsTests : IDisposable
 		var sessions = Sessions();
 		await sessions.KeepAsync(Layer, User, Kept(), "alice", remember: true);
 		var asked = new List<string>();
-		sessions.HeldAt = url =>
+		sessions.HeldAt = (of, url) =>
 		{
+			Assert.Same(server, of); // the server itself: by now the caller has taken it off the saved list (the review's Major 1)
 			asked.Add(url);
 			return true;
 		};

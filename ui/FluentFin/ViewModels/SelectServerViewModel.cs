@@ -732,17 +732,30 @@ public partial class SelectServerViewModel(ISettings settings,
 		// Connect one alive) are ended after, each up to 5 s on a slow or offline server, and nothing waits on them
 		var users = server.Users.ToList();
 		Servers.Remove(server);
-		Core.ServerAddressChoice.Forget(server.AddressKey()); // 1.22: and the yes to its local address on this network
 		HasServers = Servers.Count > 0;
 		settings.ForgetKeptChoices(server); // 1.16.1 (hunt BH-1219-m2)
-		if (sessions is not null)
+		try
 		{
-			await sessions.EndKeptSessions(server, users);
-		}
+			if (sessions is not null)
+			{
+				await sessions.EndKeptSessions(server, users);
+			}
 
-		if (native is not null)
+			if (native is not null)
+			{
+				// 1.10 (silo, B0): and the kept native Silo sessions (both sessions go with the server). 1.22 (the review's
+				// Major 1): judged by the server itself: it is off the list by now
+				await native.ForgetServerAsync(server);
+			}
+		}
+		finally
 		{
-			await native.ForgetServerAsync(server); // 1.10 (silo, B0): and the kept native Silo sessions (both sessions go with the server)
+			// 1.22: and the yes to its local address on this network (after the sessions above were judged by it)
+			Core.ServerAddressChoice.Forget(server.AddressKey());
+			if (ReferenceEquals(_offered, server))
+			{
+				ShowOffer(); // its offer goes with it
+			}
 		}
 
 		foreach (var user in users)

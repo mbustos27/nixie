@@ -37,9 +37,28 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 			return false;
 		}
 
-		silo.HeldAt = url => settings.Servers.FirstOrDefault(s => string.Equals(s.SiloUrl.TrimEnd('/'), url.TrimEnd('/'), StringComparison.OrdinalIgnoreCase)) is { } server
-			&& server.SignInChoice().AskFirst;
+		// the review's Major 1: the server itself when the caller has it. A server being removed is off the list by then, so
+		// the lookup by address found nothing and the token was posted
+		silo.HeldAt = (server, url) => (server ?? SavedServerAt(settings, url)) is { } known && known.HoldsSecretAt(url);
 		return true;
+	}
+
+	/// <summary>
+	/// The saved server a Silo address is of: the one saved with it, else one on the same host (a 1.10 server added by its
+	/// Jellyfin address keeps a Silo session beside it and no Silo address).
+	/// </summary>
+	internal static SavedServer? SavedServerAt(ISettings settings, string url)
+	{
+		static string Trimmed(string? address) => (address ?? "").Trim().TrimEnd('/');
+		static string HostOf(string? address) => Uri.TryCreate(address, UriKind.Absolute, out var parsed) ? parsed.Host : "";
+		var servers = settings.Servers.ToList();
+		if (servers.FirstOrDefault(s => s.SiloUrl.Length > 0 && string.Equals(Trimmed(s.SiloUrl), Trimmed(url), StringComparison.OrdinalIgnoreCase)) is { } saved)
+		{
+			return saved;
+		}
+
+		var host = HostOf(url);
+		return host.Length == 0 ? null : servers.FirstOrDefault(s => new[] { s.SiloUrl, s.LocalUrl, s.PublicUrl }.Any(x => string.Equals(HostOf(x), host, StringComparison.OrdinalIgnoreCase)));
 	}
 
 	public static Uri GetSplashScreen(string url)

@@ -26,8 +26,7 @@ public static class SavedServerExtensions
 		NetworkForTests.Value ?? NetworkWhenTesting ?? new FluentFin.Core.NetworkFacts(NetworkHelper.Instance.ConnectionInformation.IsInternetAvailable, [.. NetworkHelper.Instance.ConnectionInformation.NetworkNames]);
 
 	/// <summary>What the person's yes to a server is kept under: its id, else its addresses (a server saved with no id).</summary>
-	public static string AddressKey(this SavedServer server) =>
-		server.Id is { Length: > 0 } id ? id : $"at:{server.LocalUrl}|{server.PublicUrl}|{server.SiloUrl}";
+	public static string AddressKey(this SavedServer server) => FluentFin.Core.ServerAddressChoice.KeyOf(server);
 
 	/// <summary>
 	/// 1.22 (S3, S4): the server's own address now, and whether a saved sign-in may go there without asking
@@ -114,6 +113,19 @@ public static class SavedServerExtensions
 
 		var url = FluentFin.Core.ServerAddressChoice.Decide(server.LocalUrl, server.PublicUrl, server.KnownNames(now), now, allowed: true).Url;
 		return url == server.LocalUrl && FluentFin.Core.ServerAddressChoice.IsAway(url, server.KnownNames(now), now);
+	}
+
+	/// <summary>
+	/// 1.22 (the review's Major 1): whether a kept session's token must not be sent by itself to <paramref name="url"/>, an
+	/// address of this server (Silo's own, where its logout goes): an unencrypted one that isn't on the host of the server's
+	/// public address, away from the server's known networks, before the person's yes. Asked of the server itself, so it
+	/// answers for one already taken off the saved list too.
+	/// </summary>
+	public static bool HoldsSecretAt(this SavedServer server, string? url, FluentFin.Core.NetworkFacts? at = null)
+	{
+		var now = at ?? NetworkNow();
+		var onPublicHost = HostOf(url ?? "") is { Length: > 0 } host && string.Equals(host, HostOf(server.PublicUrl), StringComparison.OrdinalIgnoreCase);
+		return !onPublicHost && FluentFin.Core.ServerAddressChoice.IsAway(url, server.KnownNames(now), now) && !FluentFin.Core.ServerAddressChoice.Allowed(server.AddressKey(), now);
 	}
 
 	public static string GetServerUrl(this SavedServer? server) => server.GetAddressChoice().Url;
