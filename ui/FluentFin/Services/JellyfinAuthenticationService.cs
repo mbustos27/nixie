@@ -40,6 +40,28 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 		// the review's Major 1: the server itself when the caller has it. A server being removed is off the list by then, so
 		// the lookup by address found nothing and the token was posted
 		silo.HeldAt = (server, url) => (server ?? SavedServerAt(settings, url)) is { } known && known.HoldsSecretAt(url);
+		// 1.22: a kept Silo session beside a Jellyfin sign-in, held (SiloSessions.Held.cs): the Settings card's yes, and its
+		// "Remember this network", by the same rule as the server list's
+		silo.AllowAt = (of, url) =>
+		{
+			var now = SavedServerExtensions.NetworkNow();
+			Core.ServerAddressChoice.Allow(of.AddressKey(), now);
+			if (of.NoteChosenNetwork(now, url))
+			{
+				settings.SaveServerDetails();
+			}
+		};
+		silo.OffersAt = (server, url) => server.OffersToRemember(SavedServerExtensions.NetworkNow(), url);
+		silo.TrustAt = (server, url) =>
+		{
+			if (!server.TrustNetwork(SavedServerExtensions.NetworkNow()))
+			{
+				return false;
+			}
+
+			settings.SaveServerDetails();
+			return true;
+		};
 		return true;
 	}
 
