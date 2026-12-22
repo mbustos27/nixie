@@ -14,13 +14,19 @@ Posters on Silo that stayed blank, videos that wouldn't stay paused, and other f
   - On Silo, your place is right after you skip ahead, and Next during the credits marks the episode watched.
   - A video that can't start says why in plain words.
   - Subtitle timing holds when Silo restarts the stream, and a delay set by syncing goes with its own subtitle track.
+  - Long subtitle, sound and quality lists show more choices, and scroll with the wheel, the keyboard and a gamepad.
 - **Shuffle and Continue here** give up after 20 seconds, and no longer replace something you started meanwhile.
 - **Collections:** a Christmas row with 3 or more unwatched titles reaches This week and Home. Before, it needed 8.
+- **Sign-in:** when a server's address leads to another site, Nixie says so and doesn't send your password there.
 - **Search** on Silo says when it couldn't search, instead of "No results. Check the spelling."
 - **Updates:** an update that failed to install is no longer tried again every time you close Nixie.
 - **Friends:** requests that come during a film are said once it closes. Several at once get one line. A friend link waits for the film too.
+  On a profile with an age limit, Friends no longer names suggested titles that profile can't see.
 - **Mini player** opens on its own monitor when your monitors differ in size.
 - **Check speed** keeps to 12 seconds, finding something to measure included.
+
+Not tried yet: subtitle timing and your saved place on a real Silo server, the mini player on two real monitors, and a server that really
+moves to a secure address. In a very small window (500 x 400), Cinematic's longest lists can't all be reached.
 
 ## 1.21.0 - 2026-12-21
 
