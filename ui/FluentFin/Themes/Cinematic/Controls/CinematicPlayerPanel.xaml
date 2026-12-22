@@ -233,17 +233,32 @@
                             Style="{StaticResource NixieCompactButtonStyle}"
                             ToolTipService.ToolTip="Back to the original timing" />
                     </StackPanel>
-                    <!--  Nixie 1.21: the panel that works the timing out, and finds other subtitles; there with no track too, to find one  -->
-                    <Button
-                        x:Name="SubtitleToolsButton"
+                    <!--
+                        Nixie 1.21: the panel that works the timing out, and finds other subtitles. 1.22: a button for each, named for
+                        what it does, as in the shared menu; Find is there with no track too, to find one
+                    -->
+                    <StackPanel
                         Grid.Row="1"
                         Grid.Column="2"
                         Margin="0,14,0,0"
-                        AutomationProperties.HelpText="Sync subtitles by ear, or find others"
-                        AutomationProperties.Name="Subtitle tools"
-                        Click="SubtitleToolsButton_Click"
-                        Content="Subtitle tools"
-                        Style="{StaticResource NixieCompactButtonStyle}" />
+                        Orientation="Horizontal"
+                        Spacing="8">
+                        <Button
+                            x:Name="SubtitleToolsButton"
+                            AutomationProperties.HelpText="Press as a line is said and as it shows, and the timing is worked out for you"
+                            AutomationProperties.Name="Sync subtitles"
+                            Click="SyncSubtitlesButton_Click"
+                            Content="Sync subtitles"
+                            Style="{StaticResource NixieCompactButtonStyle}"
+                            ToolTipService.ToolTip="Work the timing out by ear" />
+                        <Button
+                            x:Name="FindSubtitlesButton"
+                            AutomationProperties.HelpText="Searches for other subtitles for this title"
+                            AutomationProperties.Name="Find subtitles"
+                            Click="FindSubtitlesButton_Click"
+                            Content="Find subtitles"
+                            Style="{StaticResource NixieCompactButtonStyle}" />
+                    </StackPanel>
                 </Grid>
 
                 <TextBlock

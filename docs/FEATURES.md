@@ -190,12 +190,15 @@ changed in each version is in [CHANGELOG.md](../CHANGELOG.md); every key is in [
   full screen, and auto-hide. This mode needs libmpv: the release includes it, and a source build needs it in
   `vendor\libmpv` (see `vendor/libmpv/VENDORED.md`). When libmpv cannot load, Nixie falls back to mpv's controls and
   says so.
-  - **Subtitle tools** (1.21): Audio and subtitles → Subtitle tools opens a panel over the video.
-    - **Sync:** press "I hear it" as a line is said and "I see it" as the same line shows, in either order; or press
+  - **Subtitle timing** (1.2; one name, a 1 s step and Reset timing in every theme since 1.22): in Audio and subtitles,
+    "0.1 s" and "1 s" earlier or later (Z and X; with Shift, a second), shown in words ("1.5 s later"), and Reset timing.
+  - **Sync subtitles and Find subtitles** (1.21; named so since 1.22, they were one "Subtitle tools" button): each opens
+    the panel over the video at its part.
+    - **Sync subtitles:** press "I hear it" as a line is said and "I see it" as the same line shows, in either order; or press
       "I hear it" and pick the line from the list. Reset timing takes it back.
     - **A file that drifts:** sync two lines 10 minutes or more apart. When the file was made for another frame rate
       (23.976, 24 or 25), the subtitles follow the video to the end.
-    - **Find other subtitles:** the server's own search, best match first. A Jellyfin account needs leave to manage
+    - **Find subtitles:** the server's own search, best match first. A Jellyfin account needs leave to manage
       subtitles; on Silo it says "Not available on Silo". A subtitle found is there the next time you play the title.
     - The timing lasts for the title and track playing. Picture subtitles (PGS, DVD) have no list of lines, but the two
       buttons work.

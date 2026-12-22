@@ -399,6 +399,98 @@ public sealed class SubtitleToolsPanelTests
 		Assert.True(_vm.HasTrackChoice, "the bar's button opens the menu that has it");
 	}
 
+	// -- 1.22: "Sync subtitles" and "Find subtitles" open the panel at their own part -------------------------------------------
+
+	[Fact]
+	public void Each_way_in_opens_the_panel_at_its_part_and_a_close_forgets_it()
+	{
+		_vm.CanFindSubtitles = true;
+		Assert.Equal(SubtitleToolsPart.Sync, _vm.SubtitleToolsPart);
+
+		_vm.OpenSubtitleTools(SubtitleToolsPart.Find);
+		Assert.True(_vm.IsSubtitleToolsOpen);
+		Assert.Equal(SubtitleToolsPart.Find, _vm.SubtitleToolsPart);
+
+		// Esc, the panel's Close, the stats taking its place: the next plain open is at Sync again
+		Assert.True(_vm.ClosePanels());
+		Assert.False(_vm.IsSubtitleToolsOpen);
+		Assert.Equal(SubtitleToolsPart.Sync, _vm.SubtitleToolsPart);
+
+		_vm.OpenSubtitleTools(SubtitleToolsPart.Sync);
+		Assert.True(_vm.IsSubtitleToolsOpen);
+		Assert.Equal(SubtitleToolsPart.Sync, _vm.SubtitleToolsPart);
+	}
+
+	[Fact]
+	public void The_other_way_in_moves_an_open_panel_to_its_part_and_closes_the_stats()
+	{
+		_vm.CanFindSubtitles = true;
+		_vm.OpenSubtitleTools(SubtitleToolsPart.Sync);
+		List<string?> changed = [];
+		_vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+		_vm.OpenSubtitleTools(SubtitleToolsPart.Find);
+		Assert.True(_vm.IsSubtitleToolsOpen);
+		Assert.Equal(SubtitleToolsPart.Find, _vm.SubtitleToolsPart);
+		Assert.Contains(nameof(MpvControlsViewModel.SubtitleToolsPart), changed); // the panel moves the keyboard on this
+		Assert.DoesNotContain(nameof(MpvControlsViewModel.IsSubtitleToolsOpen), changed);
+
+		// the same way in twice (a double click): still open, still there
+		_vm.OpenSubtitleTools(SubtitleToolsPart.Find);
+		Assert.True(_vm.IsSubtitleToolsOpen);
+		Assert.Equal(SubtitleToolsPart.Find, _vm.SubtitleToolsPart);
+
+		_vm.ToggleStats();
+		Assert.False(_vm.IsSubtitleToolsOpen);
+		_vm.OpenSubtitleTools(SubtitleToolsPart.Find);
+		Assert.False(_vm.IsStatsOpen);
+		Assert.True(_vm.IsSubtitleToolsOpen);
+	}
+
+	[Fact]
+	public void A_part_that_isnt_there_opens_the_one_that_is()
+	{
+		// Silo, or an account that can't search: no Find, so the panel opens at Sync (its Find part says why)
+		_vm.CanFindSubtitles = false;
+		_vm.FindUnavailable = "Not available on Silo.";
+		_vm.OpenSubtitleTools(SubtitleToolsPart.Find);
+		Assert.True(_vm.IsSubtitleToolsOpen);
+		Assert.Equal(SubtitleToolsPart.Sync, _vm.SubtitleToolsPart);
+		Assert.Equal("Not available on Silo.", _vm.FindUnavailable);
+		_vm.SetSubtitleToolsOpen(false);
+
+		// no subtitle to sync, a server that can search: Find
+		Tracks();
+		_vm.CanFindSubtitles = true;
+		_vm.OpenSubtitleTools(SubtitleToolsPart.Sync);
+		Assert.True(_vm.IsSubtitleToolsOpen);
+		Assert.Equal(SubtitleToolsPart.Find, _vm.SubtitleToolsPart);
+		_vm.SetSubtitleToolsOpen(false);
+
+		// neither: nothing opens, and nothing is remembered for later
+		_vm.CanFindSubtitles = false;
+		_vm.OpenSubtitleTools(SubtitleToolsPart.Find);
+		Assert.False(_vm.IsSubtitleToolsOpen);
+		Assert.Equal(SubtitleToolsPart.Sync, _vm.SubtitleToolsPart);
+	}
+
+	[Fact]
+	public void Neither_way_in_opens_the_panel_in_the_mini_player()
+	{
+		_vm.CanFindSubtitles = true;
+		_vm.IsMini = true;
+		_vm.OpenSubtitleTools(SubtitleToolsPart.Find);
+		Assert.False(_vm.IsSubtitleToolsOpen);
+		Assert.Equal(SubtitleToolsPart.Sync, _vm.SubtitleToolsPart);
+
+		_vm.IsMini = false;
+		_vm.OpenSubtitleTools(SubtitleToolsPart.Find);
+		Assert.True(_vm.IsSubtitleToolsOpen);
+		_vm.IsMini = true; // and on the way in it closes, as before
+		Assert.False(_vm.IsSubtitleToolsOpen);
+		Assert.Equal(SubtitleToolsPart.Sync, _vm.SubtitleToolsPart);
+	}
+
 	// -- find -------------------------------------------------------------------------------------------------------------
 
 	private static SubtitleFindings Found(params RemoteSubtitleInfo[] infos) => new(new SubtitleSearchResult(true, infos), "English");

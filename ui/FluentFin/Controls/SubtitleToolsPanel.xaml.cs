@@ -10,8 +10,9 @@ using Microsoft.UI.Xaml.Media;
 namespace FluentFin.Controls;
 
 /// <summary>
-/// Nixie 1.21: the Subtitle tools panel over the video (SubtitleToolsPanel.xaml), shown while
-/// <see cref="MpvControlsViewModel.IsSubtitleToolsOpen"/>. It opens with the keyboard on "I hear it"; with the keyboard inside, the arrows,
+/// Nixie 1.21: the subtitle panel over the video (SubtitleToolsPanel.xaml; "Sync and find subtitles" since 1.22), shown while
+/// <see cref="MpvControlsViewModel.IsSubtitleToolsOpen"/>. It opens with the keyboard on the first button of the part asked for
+/// ("I hear it", or Search: <see cref="MpvControlsViewModel.SubtitleToolsPart"/>); with the keyboard inside, the arrows,
 /// Space and Enter are the panel's (<see cref="MpvPlayerKeys.OwnsArrowsProperty"/>) and every other player key still works. A click takes no
 /// focus. A close with the keyboard inside hands it back to the player, as the Playback stats panel does.
 /// </summary>
@@ -71,12 +72,15 @@ public sealed partial class SubtitleToolsPanel : UserControl
 		{
 			case nameof(MpvControlsViewModel.IsSubtitleToolsOpen):
 				Visibility = controls.IsSubtitleToolsOpen ? Visibility.Visible : Visibility.Collapsed;
-				Announce(controls.IsSubtitleToolsOpen ? "Subtitle tools shown. Esc hides them." : "Subtitle tools hidden.");
+				Announce(controls.IsSubtitleToolsOpen ? "Sync and find subtitles shown. Esc hides it." : "Sync and find subtitles hidden.");
 				if (controls.IsSubtitleToolsOpen)
 				{
 					TakeKeyboard();
 				}
 
+				break;
+			case nameof(MpvControlsViewModel.SubtitleToolsPart) when controls.IsSubtitleToolsOpen:
+				TakeKeyboard(move: true); // 1.22: open already, and the other way in was pressed
 				break;
 			case nameof(MpvControlsViewModel.SyncMessage):
 				Announce(controls.SyncMessage);
@@ -101,15 +105,18 @@ public sealed partial class SubtitleToolsPanel : UserControl
 	private DispatcherQueueTimer? _taking;
 
 	/// <summary>
-	/// The keyboard onto the first button. Not once: the panel isn't laid out yet as it opens (a focus then does nothing), and the menu that
-	/// opened it gives the keyboard back to its own button when it is done closing (both seen on a slow PC). So the panel tries
-	/// until it has it, and takes it back for its first 0.6 s from that button, the player or nowhere; anywhere else is the user's own move.
+	/// The keyboard onto the first button of the part asked for (which also brings it into view). Not once: the panel isn't laid out
+	/// yet as it opens (a focus then does nothing), and the menu that opened it gives the keyboard back to its own button when it is
+	/// done closing (both seen on a slow PC). So the panel tries until it has it, and takes it back for its first 0.6 s from that
+	/// button, the player or nowhere; anywhere else is the user's own move.
 	/// </summary>
-	private void TakeKeyboard()
+	/// <param name="move">Nixie 1.22: the panel is open and may have the keyboard already, on the other part: it goes to this one.</param>
+	private void TakeKeyboard(bool move = false)
 	{
 		_taking?.Stop();
 		var left = 12;
 		var had = false;
+		var moved = !move;
 		var timer = _taking = DispatcherQueue.CreateTimer();
 		timer.Interval = TimeSpan.FromMilliseconds(50);
 		timer.Tick += (_, _) =>
@@ -120,17 +127,21 @@ public sealed partial class SubtitleToolsPanel : UserControl
 				return;
 			}
 
-			if (KeyboardInside())
+			if (moved && KeyboardInside())
 			{
 				had = true;
 			}
-			else if (!had || FocusManager.GetFocusedElement(XamlRoot) is null or MpvPlayerControls or Button { Name: "TracksButton" })
+			else if (!moved || !had || FocusManager.GetFocusedElement(XamlRoot) is null or MpvPlayerControls or Button { Name: "TracksButton" })
 			{
-				(controls.HasSubtitleChoice ? HeardButton : FindButton).Focus(FocusState.Programmatic);
+				moved = First(controls).Focus(FocusState.Programmatic) || moved;
 			}
 		};
 		timer.Start();
 	}
+
+	/// <summary>Search when "Find subtitles" opened the panel, or there is no subtitle to sync; "I hear it" otherwise.</summary>
+	private Button First(MpvControlsViewModel controls) =>
+		(controls.SubtitleToolsPart == SubtitleToolsPart.Find && controls.CanFindSubtitles) || !controls.HasSubtitleChoice ? FindButton : HeardButton;
 
 	private void OnCloseClick(object sender, RoutedEventArgs e) => Controls?.SetSubtitleToolsOpen(false);
 
@@ -216,7 +227,7 @@ public sealed partial class SubtitleToolsPanel : UserControl
 	{
 		protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.Group;
 
-		protected override string GetNameCore() => "Subtitle tools";
+		protected override string GetNameCore() => "Sync and find subtitles";
 
 		protected override string GetClassNameCore() => nameof(SubtitleToolsPanel);
 	}

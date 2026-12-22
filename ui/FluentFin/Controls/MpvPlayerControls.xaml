@@ -1365,11 +1365,26 @@
                                                     Content="1 s later"
                                                     ToolTipService.ToolTip="1 s later (Shift+X)" />
                                             </Grid>
+                                            <!--
+                                                Nixie 1.22: beside the Reset, the way to the real fix for a file that is far off: the panel
+                                                that works the timing out by ear. It was "Subtitle tools", at the bottom of the menu, which
+                                                nobody with late subtitles thought to open
+                                            -->
                                             <Grid ColumnSpacing="8">
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="*" />
                                                     <ColumnDefinition Width="Auto" />
                                                 </Grid.ColumnDefinitions>
+                                                <Button
+                                                    x:Name="SubtitleToolsButton"
+                                                    MinHeight="32"
+                                                    Padding="8,0"
+                                                    HorizontalAlignment="Stretch"
+                                                    AutomationProperties.HelpText="Press as a line is said and as it shows, and the timing is worked out for you"
+                                                    AutomationProperties.Name="Sync subtitles"
+                                                    Click="OnSyncSubtitlesClick"
+                                                    Content="Sync subtitles"
+                                                    ToolTipService.ToolTip="Work the timing out by ear" />
                                                 <Button
                                                     x:Name="SubtitleDelayReset"
                                                     Grid.Column="1"
@@ -1384,16 +1399,19 @@
                                                     ToolTipService.ToolTip="Back to the original timing" />
                                             </Grid>
                                         </StackPanel>
-                                        <!--  Nixie 1.21: the panel that works the delay out, and finds other subtitles  -->
+                                        <!--
+                                            Nixie 1.22: the search for other subtitles, by its own name; there with no track too, to find
+                                            one. Only where this server and account can search (on Silo the panel says why not)
+                                        -->
                                         <Button
-                                            x:Name="SubtitleToolsButton"
+                                            x:Name="FindSubtitlesButton"
                                             MinHeight="32"
                                             HorizontalAlignment="Stretch"
-                                            AutomationProperties.HelpText="Sync subtitles by ear, or find others"
-                                            AutomationProperties.Name="Subtitle tools"
-                                            Click="OnSubtitleToolsClick"
-                                            Content="Subtitle tools"
-                                            Visibility="{x:Bind VisibleIf(Controls.HasSubtitleTools), Mode=OneWay}" />
+                                            AutomationProperties.HelpText="Searches for other subtitles for this title"
+                                            AutomationProperties.Name="Find subtitles"
+                                            Click="OnFindSubtitlesClick"
+                                            Content="Find subtitles"
+                                            Visibility="{x:Bind VisibleIf(Controls.CanFindSubtitles), Mode=OneWay}" />
                                     </StackPanel>
                                 </Grid>
                             </Flyout>

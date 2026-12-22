@@ -2002,11 +2002,16 @@ public sealed partial class MpvPlayerControls : UserControl
 		}
 	}
 
+	// Nixie 1.22: two ways in, each named for what it does, to the same panel at its own part
+	private void OnSyncSubtitlesClick(object sender, RoutedEventArgs e) => OpenSubtitleToolsAfterTheMenu(SubtitleToolsPart.Sync);
+
+	private void OnFindSubtitlesClick(object sender, RoutedEventArgs e) => OpenSubtitleToolsAfterTheMenu(SubtitleToolsPart.Find);
+
 	/// <summary>
-	/// Nixie 1.21: the menu closes, and then the Subtitle tools open over the video: not before, as a closing menu gives the keyboard back to
+	/// Nixie 1.21: the menu closes, and then the panel opens over the video: not before, as a closing menu gives the keyboard back to
 	/// its button and would take it from the panel.
 	/// </summary>
-	private void OnSubtitleToolsClick(object sender, RoutedEventArgs e)
+	private void OpenSubtitleToolsAfterTheMenu(SubtitleToolsPart part)
 	{
 		TracksMenu.Closed += Open;
 		TracksMenu.Hide();
@@ -2014,7 +2019,7 @@ public sealed partial class MpvPlayerControls : UserControl
 		void Open(object? menu, object args)
 		{
 			TracksMenu.Closed -= Open;
-			Controls?.SetSubtitleToolsOpen(true);
+			Controls?.OpenSubtitleTools(part);
 		}
 	}
 

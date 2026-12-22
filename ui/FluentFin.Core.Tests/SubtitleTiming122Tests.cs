@@ -356,8 +356,72 @@ public sealed partial class SubtitleTiming122Tests
 		{
 			var named = doc.Descendants(Presentation + "Button").Where(b => (Said(b, "Content") ?? "").StartsWith("Reset", StringComparison.Ordinal)).Select(b => Said(b, "Content")).ToList();
 			Assert.Equal(1, named.Count(n => n == "Reset timing"));
-			Assert.All(named, n => Assert.Contains(n, new[] { "Reset timing", "Reset size" }));
+			Assert.All(named, n => Assert.True(n is "Reset timing" or "Reset size", n));
 		}
+	}
+
+	// -- 4: the buttons say what they do ---------------------------------------------------------------------------------------
+
+	[Fact]
+	public void The_ways_in_are_Sync_subtitles_and_Find_subtitles_in_every_theme()
+	{
+		var menu = Markup("Controls", "MpvPlayerControls.xaml");
+		var cinematic = Markup("Themes", "Cinematic", "Controls", "CinematicPlayerPanel.xaml");
+		foreach (var doc in new[] { menu, cinematic })
+		{
+			var sync = Named(doc, "SubtitleToolsButton");
+			Assert.Equal("Sync subtitles", Said(sync, "Content"));
+			Assert.Equal("Sync subtitles", Said(sync, "AutomationProperties.Name"));
+			Assert.Equal("Press as a line is said and as it shows, and the timing is worked out for you", Said(sync, "AutomationProperties.HelpText"));
+			var find = Named(doc, "FindSubtitlesButton");
+			Assert.Equal("Find subtitles", Said(find, "Content"));
+			Assert.Equal("Find subtitles", Said(find, "AutomationProperties.Name"));
+			Assert.Equal("Searches for other subtitles for this title", Said(find, "AutomationProperties.HelpText"));
+		}
+
+		// the shared menu: Sync beside the timing's Reset, inside the part a title with subtitles shows; Find outside it (there with
+		// no track too), only where this server and account can search
+		var syncButton = Named(menu, "SubtitleToolsButton");
+		Assert.Same(syncButton.Parent, Named(menu, "SubtitleDelayReset").Parent);
+		Assert.Contains(syncButton.Ancestors(), a => Said(a, "Visibility") == "{x:Bind VisibleIf(Controls.HasSubtitleChoice), Mode=OneWay}");
+		var findButton = Named(menu, "FindSubtitlesButton");
+		Assert.Equal("{x:Bind VisibleIf(Controls.CanFindSubtitles), Mode=OneWay}", Said(findButton, "Visibility"));
+		Assert.DoesNotContain(findButton.Ancestors(), a => Said(a, "Visibility") == "{x:Bind VisibleIf(Controls.HasSubtitleChoice), Mode=OneWay}");
+		Assert.Equal("OnSyncSubtitlesClick", Said(syncButton, "Click"));
+		Assert.Equal("OnFindSubtitlesClick", Said(findButton, "Click"));
+
+		var code = Source("ui", "FluentFin", "Controls", "MpvPlayerControls.xaml.cs");
+		Assert.Contains("OnSyncSubtitlesClick(object sender, RoutedEventArgs e) => OpenSubtitleToolsAfterTheMenu(SubtitleToolsPart.Sync);", code, StringComparison.Ordinal);
+		Assert.Contains("OnFindSubtitlesClick(object sender, RoutedEventArgs e) => OpenSubtitleToolsAfterTheMenu(SubtitleToolsPart.Find);", code, StringComparison.Ordinal);
+		Assert.Contains("Controls?.OpenSubtitleTools(part);", code, StringComparison.Ordinal);
+
+		var theme = Source("ui", "FluentFin", "Themes", "Cinematic", "Controls", "CinematicPlayerPanel.xaml.cs");
+		Assert.Contains("SubtitleToolsButton.Visibility = controls?.HasSubtitleChoice == true ? Visibility.Visible : Visibility.Collapsed;", theme, StringComparison.Ordinal);
+		Assert.Contains("FindSubtitlesButton.Visibility = controls?.CanFindSubtitles == true ? Visibility.Visible : Visibility.Collapsed;", theme, StringComparison.Ordinal);
+		Assert.Contains("SyncSubtitlesButton_Click(object sender, RoutedEventArgs e) => OpenSubtitleTools(SubtitleToolsPart.Sync);", theme, StringComparison.Ordinal);
+		Assert.Contains("FindSubtitlesButton_Click(object sender, RoutedEventArgs e) => OpenSubtitleTools(SubtitleToolsPart.Find);", theme, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void The_panel_is_named_for_what_it_does_and_opens_at_the_part_asked_for()
+	{
+		var panel = Markup("Controls", "SubtitleToolsPanel.xaml");
+		Assert.Equal("Sync and find subtitles", Said(Named(panel, "Plate"), "AutomationProperties.Name"));
+		Assert.Equal("Close sync and find subtitles", Said(Named(panel, "CloseButton"), "AutomationProperties.Name"));
+		var headings = panel.Descendants(Presentation + "TextBlock").Where(t => Said(t, "AutomationProperties.HeadingLevel") is not null
+			|| Said(t, "Style") == "{StaticResource SubtitleToolsHeadingStyle}").Select(t => Said(t, "Text")).ToList();
+		Assert.Equal(["Sync and find subtitles", "Subtitle timing", "Find subtitles"], headings);
+		// on Silo the reason stays where the search would be, and the Search button goes
+		Assert.Equal("{x:Bind Controls.FindUnavailable, Mode=OneWay}", Said(Named(panel, "FindUnavailableText"), "Text"));
+		Assert.Equal("{x:Bind Show(Controls.CanFindSubtitles), Mode=OneWay}", Said(Named(panel, "FindButton"), "Visibility"));
+
+		var code = Source("ui", "FluentFin", "Controls", "SubtitleToolsPanel.xaml.cs");
+		Assert.Contains("protected override string GetNameCore() => \"Sync and find subtitles\";", code, StringComparison.Ordinal);
+		Assert.Contains("\"Sync and find subtitles shown. Esc hides it.\" : \"Sync and find subtitles hidden.\"", code, StringComparison.Ordinal);
+		Assert.Contains("(controls.SubtitleToolsPart == SubtitleToolsPart.Find && controls.CanFindSubtitles) || !controls.HasSubtitleChoice ? FindButton : HeardButton;", code, StringComparison.Ordinal);
+		Assert.Contains("case nameof(MpvControlsViewModel.SubtitleToolsPart) when controls.IsSubtitleToolsOpen:", code, StringComparison.Ordinal);
+
+		Assert.Contains("\"Not available on Silo.\"", Source("ui", "FluentFin", "ViewModels", "VideoPlayerViewModel.SubtitleTools.cs"), StringComparison.Ordinal);
 	}
 
 	// -- the retired names -----------------------------------------------------------------------------------------------------
@@ -367,11 +431,11 @@ public sealed partial class SubtitleTiming122Tests
 		["Text", "Content", "Header", "Description", "PlaceholderText", "ToolTipService.ToolTip", "AutomationProperties.Name", "AutomationProperties.HelpText"];
 
 	/// <summary>In the files that draw or name the player's subtitle controls, any of these is the timing under an old name.</summary>
-	[GeneratedRegex(@"\b(delay|delays|delayed|offset|offsets)\b", RegexOptions.IgnoreCase)]
+	[GeneratedRegex(@"\b(delay|delays|delayed|offset|offsets|subtitle tools)\b", RegexOptions.IgnoreCase)]
 	private static partial Regex RetiredInThePlayer();
 
 	/// <summary>Anywhere else, only with "subtitle" beside it (another page may one day delay something else).</summary>
-	[GeneratedRegex(@"\b(subtitles?|captions?) (delay|offset)\b|\b(delay|offset) (of|for) the subtitles?\b", RegexOptions.IgnoreCase)]
+	[GeneratedRegex(@"\b(subtitles?|captions?) (delay|offset|tools)\b|\b(delay|offset) (of|for) the subtitles?\b", RegexOptions.IgnoreCase)]
 	private static partial Regex RetiredAnywhere();
 
 	[GeneratedRegex(@"\$?""(?<text>(?:[^""\\]|\\.)*)""")]
@@ -379,6 +443,9 @@ public sealed partial class SubtitleTiming122Tests
 
 	[GeneratedRegex(@"\{[^{}]*\}")]
 	private static partial Regex Hole();
+
+	[GeneratedRegex("`[^`]*`")]
+	private static partial Regex CodeSpan();
 
 	private static IEnumerable<(string Where, string Words)> Read(string file)
 	{
@@ -405,7 +472,7 @@ public sealed partial class SubtitleTiming122Tests
 				// a table's row is what the key help's page says; a bridge command's own name (`set_subtitle_delay`) is code
 				if (line.StartsWith('|'))
 				{
-					yield return ($"{name}:{at}", Regex.Replace(line, "`[^`]*`", ""));
+					yield return ($"{name}:{at}", CodeSpan().Replace(line, ""));
 				}
 			}
 
@@ -480,7 +547,10 @@ public sealed partial class SubtitleTiming122Tests
 	[InlineData("Reset delay", true)]
 	[InlineData("Subtitles: no delay", true)]
 	[InlineData("The offset is 2 s", true)]
+	[InlineData("Subtitle tools", true)]
+	[InlineData("Close subtitle tools", true)]
 	[InlineData("Subtitle timing", false)]
+	[InlineData("Find subtitles", false)]
 	[InlineData("Reset timing", false)]
 	[InlineData("Sync subtitles", false)]
 	[InlineData("SubtitleDelay", false)] // an identifier (a Narrator notice's id) stays
