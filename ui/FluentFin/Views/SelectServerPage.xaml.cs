@@ -12,9 +12,24 @@ public sealed partial class SelectServerPage : Page
 	/// <summary>The card's width: 560, or what the window leaves beside the card's 24 px margins when that is less (0: not laid out yet).</summary>
 	public static double CardWidth(double viewport) => viewport > 0 ? Math.Max(0, Math.Min(560, viewport - 48)) : 560;
 
+	private void FitCard()
+	{
+		var width = CardWidth(PageScroller.ViewportWidth);
+		if (ServerCard.Width != width)
+		{
+			ServerCard.Width = width;
+		}
+	}
+
 	public SelectServerPage()
 	{
 		InitializeComponent();
+
+		// the card is as wide as the page allows, 560 at most (CardWidth). Set from here and not by an x:Bind to the scroller: a
+		// binding to a named element makes the page's bindings class keep that element (Mem181Tests). Nothing to unhook: the
+		// scroller and the card are this page's own elements, so the handlers live and die with the page
+		PageScroller.SizeChanged += (_, _) => FitCard();
+		Loaded += (_, _) => FitCard();
 
 		// an error that appears or grows below a short window's edge is scrolled into view (three lines were cut at 640 x 480)
 		ErrorBar.SizeChanged += (_, e) => { if (e.NewSize.Height > 0) { ErrorBar.StartBringIntoView(); } };
