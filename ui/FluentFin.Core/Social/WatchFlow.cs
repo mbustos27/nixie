@@ -47,6 +47,7 @@ public sealed class WatchFlow : IDisposable
 	private readonly Lock _lock = new();
 	private Sent? _out;
 	private Shown? _shown;
+	private Shown? _joined; // the friend's invite that was joined, until its party is on or over
 	private string? _visible; // the invite whose card is up
 	private string? _unseen; // who invited while nothing could be shown
 	private Timer? _expiry;
@@ -97,6 +98,9 @@ public sealed class WatchFlow : IDisposable
 
 		/// <summary>Its card was up at some time.</summary>
 		public bool Seen { get; set; }
+
+		/// <summary>Its host took it back (after Join was pressed here).</summary>
+		public bool Off { get; set; }
 	}
 
 	/// <summary>The app's word on whether a card has a place now: not over a film, not on the sign-in screen. The invite waits meanwhile, as a friend request does.</summary>
@@ -267,9 +271,17 @@ public sealed class WatchFlow : IDisposable
 
 		Sent? sent;
 		Shown? shown;
+		Shown? joined;
 		lock (_lock)
 		{
-			(sent, shown) = (_out, _shown);
+			(sent, shown, joined) = (_out, _shown, _joined);
+		}
+
+		// the invite that was joined here is off: its host left before this PC was in. Nothing else would say so until the invite runs out
+		if (joined is not null && joined.From.Id == arrival.From.Id && note.What == WatchNote.Off && note.IsAbout(joined.Invite))
+		{
+			joined.Off = true; // a Join still on its way reads it
+			EndJoined(joined);
 		}
 
 		if (sent is not null && sent.To.Id == arrival.From.Id && note.IsAbout(sent.Invite) && _session.InviteCode == sent.Code)
@@ -315,11 +327,35 @@ public sealed class WatchFlow : IDisposable
 		}
 	}
 
+	/// <summary>Ends the wait for a host who took the invite back. Not a party that is on: that one ends by its own word.</summary>
+	private void EndJoined(Shown joined)
+	{
+		if (_session is { Role: WatchRole.Guest, IsConnected: false })
+		{
+			lock (_lock)
+			{
+				if (!ReferenceEquals(_joined, joined))
+				{
+					return;
+				}
+
+				_joined = null;
+			}
+
+			_session.Leave(PartyText.TookBack(joined.From.Name));
+		}
+	}
+
 	private void OnSession()
 	{
 		Sent? over = null;
 		lock (_lock)
 		{
+			if (_joined is not null && _busy == 0 && (!_session.IsActive || _session.IsConnected))
+			{
+				_joined = null; // in, or over: an "off" for it means nothing now
+			}
+
 			if (_out is { } sent)
 			{
 				sent.Joined |= _session.IsConnected && _session.InviteCode == sent.Code;
@@ -403,9 +439,24 @@ public sealed class WatchFlow : IDisposable
 		}
 
 		Shown? waits;
+		Sent? mine;
 		lock (_lock)
 		{
-			waits = _shown;
+			(waits, mine) = (_shown, _out);
+		}
+
+		// both invited each other: one invite goes on, and both PCs pick the same one (the keys' order). The other host's Nixie takes its own back, and
+		// keeps the card; nobody is joined to anything without a press
+		if (waits is not null && mine is { Joined: false } && mine.To.Id == waits.From.Id && _inbox.Me?.Me.Id is { } me && !_session.IsConnected && _session.InviteCode == mine.Code)
+		{
+			if (string.CompareOrdinal(me, waits.From.Id) < 0)
+			{
+				_inbox.WatchDone(waits.Code); // this PC's invite is the one: theirs is off in a moment, and its card would only be in the way
+				Look();
+				return;
+			}
+
+			_session.Leave(PartyText.Crossed(waits.From.Name));
 		}
 
 		if (waits is not null)
@@ -547,6 +598,11 @@ public sealed class WatchFlow : IDisposable
 		try
 		{
 			var from = shown.From;
+			lock (_lock)
+			{
+				_joined = shown; // before the card goes: its host's "off" has somebody to reach from here on
+			}
+
 			_inbox.WatchDone(shown.Code);
 			Look(); // the card goes: it is answered
 			var viaRoom = shown.Invite is { IsPunch: true, OneClick: true } && _session.Punch is not { Enabled: true } && _session.Relay is { CanUse: true };
@@ -558,7 +614,18 @@ public sealed class WatchFlow : IDisposable
 
 			if (error is not null)
 			{
+				lock (_lock)
+				{
+					_joined = null;
+				}
+
 				return error;
+			}
+
+			if (shown.Off)
+			{
+				EndJoined(shown); // taken back while Join was on its way
+				return null;
 			}
 
 			if (viaRoom)
@@ -609,6 +676,23 @@ public sealed class WatchFlow : IDisposable
 		}
 
 		Look();
+	}
+
+	/// <summary>
+	/// Closing Nixie: the party is left with a word, and an invite that is out is taken back, before the inbox goes: the friend's card goes with it and
+	/// nobody waits for a window that is closed. Bounded: offline, the word stays unsent.
+	/// </summary>
+	public async Task CloseAsync(TimeSpan? within = null)
+	{
+		try
+		{
+			_session.Leave(null);
+			await _inbox.FlushAsync(within ?? TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+		}
+		catch (Exception ex) when (ex is not OutOfMemoryException)
+		{
+			// closing goes on
+		}
 	}
 
 	private void Raise()

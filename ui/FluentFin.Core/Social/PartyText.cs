@@ -27,6 +27,9 @@ public static class PartyText
 
 	public static string TookBack(string who) => $"{who} took the invite back.";
 
+	/// <summary>Both invited each other: one invite goes on, by a rule both PCs know (the keys' order), and this PC's was the other.</summary>
+	public static string Crossed(string who) => $"{who} invited you at the same time. Join their invite.";
+
 	public static string Left(string who) => $"The watch party ended: {who} left.";
 
 	public static string Gone(string who) => $"The watch party ended: {who} left or lost the connection.";

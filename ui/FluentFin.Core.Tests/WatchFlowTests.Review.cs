@@ -143,4 +143,112 @@ public sealed partial class WatchFlowTests
 		await Together(sam, bob);
 		Assert.Single(titles.OpenedAs);
 	}
+
+	// ---- M3: a guest who pressed Join learns that the host is gone
+
+	/// <summary>(a) The host takes the invite back just before Join; its word is still on its way when Join is pressed, and lands after.</summary>
+	[Theory]
+	[InlineData(false)] // the room
+	[InlineData(true)] // a direct link
+	public async Task An_invite_taken_back_just_before_join_ends_the_guests_wait_when_the_word_lands(bool direct)
+	{
+		NatMode? nat = direct ? NatMode.PortRestricted : null;
+		var (sam, bob) = await Friends(Make("Sam", nat), Make("Bob", nat));
+		Assert.Null(await sam.Flow!.InviteAsync(sam.Friend));
+		await Until(() => bob.Flow!.Pending is not null);
+		_relay.Holds = bob.Inbox.Book!.Me.Me.BoxHash; // a slow relay: Sam's word doesn't reach Bob yet
+		sam.Session.Leave(null);
+		Assert.Null(await bob.Flow!.JoinAsync());
+		Assert.True(bob.Session.IsActive && !bob.Session.IsConnected, Show(bob));
+
+		_relay.Release();
+		await Ticking(() => !bob.Session.IsActive, bob);
+		Assert.Equal("Sam took the invite back.", bob.Session.Status);
+	}
+
+	/// <summary>An "off" for another invite of the same friend's ends nothing: not the card that waits, not a Join under way.</summary>
+	[Fact]
+	public async Task A_word_about_another_invite_takes_no_card_away_and_ends_no_join()
+	{
+		var (sam, bob) = await Friends(Make("Sam"), Make("Bob"));
+		Assert.Null(await sam.Flow!.InviteAsync(sam.Friend));
+		await Until(() => bob.Flow!.Pending is not null);
+		var other = WatchInvite.CreateRoom("Sam", DateTimeOffset.UtcNow);
+		Assert.True(sam.Inbox.SendNote(sam.Friend, WatchNote.About(other, WatchNote.Off)));
+		await Until(() => _relay.Taken.Count(t => t.To == bob.Inbox.Book!.Me.Me.BoxHash) >= 2);
+		await Task.Delay(300);
+		Assert.NotNull(bob.Flow!.Pending);
+		Assert.Empty(bob.Said);
+
+		Assert.Null(await bob.Flow.JoinAsync());
+		Assert.True(sam.Inbox.SendNote(sam.Friend, WatchNote.About(other, WatchNote.Off)));
+		await Together(sam, bob);
+	}
+
+	/// <summary>(b) Both invite each other. One invite goes on, the same one on both PCs; the other host keeps a card, and one press of Join starts the party.</summary>
+	[Fact]
+	public async Task When_both_invite_each_other_one_invite_goes_on_and_one_join_is_all_it_takes()
+	{
+		var (sam, bob) = await Friends(Make("Sam"), Make("Bob"));
+		_relay.Holds = "nobody";
+		Assert.Null(await sam.Flow!.InviteAsync(sam.Friend));
+		Assert.Null(await bob.Flow!.InviteAsync(bob.Friend));
+		var samFirst = string.CompareOrdinal(sam.Inbox.Book!.Me.Me.Id, bob.Inbox.Book!.Me.Me.Id) < 0;
+		var (host, guest) = samFirst ? (sam, bob) : (bob, sam);
+		await Until(() => guest.Flow!.Pending is not null && !guest.Session.IsActive);
+		Assert.EndsWith("invited you at the same time. Join their invite.", guest.Session.Status);
+		await Task.Delay(300);
+		Assert.Null(host.Flow!.Pending); // nothing to answer here: its own invite is the one
+		Assert.True(host.Session.IsActive && host.Session.Role == WatchRole.Host, Show(host));
+		Assert.Equal(GoneTextOf(), await host.Flow.JoinAsync()); // and a press on a card that just went joins nothing
+
+		Assert.Null(await guest.Flow!.JoinAsync());
+		await Together(host, guest);
+		await InStep(host, guest);
+	}
+
+	private static string GoneTextOf() => WatchFlow.GoneText;
+
+	/// <summary>(c) The host closes Nixie with an invite out: the friend's card goes, because the word is sent before the inbox is.</summary>
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)] // the friend had pressed Join already
+	public async Task Closing_nixie_takes_the_invite_back_before_the_inbox_goes(bool cardStillUp)
+	{
+		var (sam, bob) = await Friends(Make("Sam", NatMode.PortRestricted), Make("Bob", cardStillUp ? null : NatMode.Symmetric));
+		Assert.Null(await sam.Flow!.InviteAsync(sam.Friend));
+		await Until(() => bob.Flow!.Pending is not null);
+		if (!cardStillUp)
+		{
+			_relay.Holds = sam.Inbox.Book!.Me.Me.BoxHash; // Bob's answer is on its way: Sam closes without it
+			Assert.Null(await bob.Flow!.JoinAsync());
+		}
+
+		await sam.Flow.CloseAsync(); // App.CloseAsync: this, then the inbox
+		await sam.Inbox.DisposeAsync();
+		Assert.False(sam.Session.IsActive);
+		if (cardStillUp)
+		{
+			await Until(() => bob.Flow!.Pending is null);
+			Assert.Contains("Sam took the invite back.", bob.Said);
+		}
+		else
+		{
+			await Ticking(() => !bob.Session.IsActive, bob);
+			Assert.Equal("Sam took the invite back.", bob.Session.Status);
+		}
+	}
+
+	[Fact]
+	public async Task Closing_offline_waits_no_longer_than_it_is_given()
+	{
+		var (sam, _) = await Friends(Make("Sam"), Make("Bob"));
+		Assert.Null(await sam.Flow!.InviteAsync(sam.Friend));
+		await Until(() => _relay.Taken.Count > 0 && sam.Inbox.State == InboxLiveState.Live);
+		_relay.TurnsDown = true; // nothing more is taken
+		var watch = System.Diagnostics.Stopwatch.StartNew();
+		await sam.Flow.CloseAsync(TimeSpan.FromMilliseconds(300));
+		Assert.InRange(watch.ElapsedMilliseconds, 0, 2500);
+		Assert.False(sam.Session.IsActive);
+	}
 }

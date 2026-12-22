@@ -178,6 +178,9 @@ public sealed class InboxPoller(InboxClient client, InboxIdentity me, Func<IRead
 	/// <summary>The packs already read: keep its entries (settings) and pass them back to the next poller.</summary>
 	public InboxSeen Seen { get; } = seen ?? new InboxSeen();
 
+	/// <summary>1.23: what is queued for friends and not yet taken by the relay.</summary>
+	public int Outgoing => _outbox.Count;
+
 	public int Waiting => _outbox.Count + (requests?.Due().Count ?? 0);
 
 	internal FriendRequests? Requests => requests;

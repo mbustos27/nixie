@@ -707,10 +707,37 @@ public sealed class FriendInboxAppTests : IDisposable
 
 		public int Open(InboxAddress box) { lock (_lock) { return _lines.GetValueOrDefault(box.BoxHash)?.Count ?? 0; } }
 
+		private readonly List<(string To, string Body)> _held = [];
+
+		/// <summary>1.23: what is sent to this box stays on its way (a slow relay) until <see cref="Release"/>.</summary>
+		public string? Holds { get; set; }
+
+		public void Release()
+		{
+			(string To, string Body)[] late;
+			lock (_lock)
+			{
+				Holds = null;
+				late = [.. _held];
+				_held.Clear();
+			}
+
+			foreach (var (to, body) in late)
+			{
+				Put(to, body);
+			}
+		}
+
 		public void Put(string box, string body)
 		{
 			lock (_lock)
 			{
+				if (box == Holds)
+				{
+					_held.Add((box, body));
+					return;
+				}
+
 				var row = (++_next, box, body);
 				_packs.Add(row);
 				Taken.Add((box, body));

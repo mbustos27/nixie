@@ -16,6 +16,14 @@ public sealed class WatchOneClickWiringTests
 
 	private static string App => Read("FluentFin", "App.xaml.cs");
 
+	/// <summary>The review's M3: closing Nixie takes an invite back (and leaves a party) while the inbox can still carry the word.</summary>
+	[Fact]
+	public void ClosingNixie_TakesTheInviteBack_BeforeTheInboxIsClosed()
+	{
+		var (flow, inbox) = (App.IndexOf("await GetService<Core.Social.WatchFlow>().CloseAsync();", StringComparison.Ordinal), App.IndexOf("await GetService<Core.Social.Inbox.FriendInbox>().DisposeAsync();", StringComparison.Ordinal));
+		Assert.True(flow > 0 && inbox > flow, "the flow's close, then the inbox's");
+	}
+
 	[Fact]
 	public void TheParty_IsGivenTheFriendInboxsRelay_AndTheFlowFollowsThePlayerAndTheSignIn()
 	{

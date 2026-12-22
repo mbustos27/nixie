@@ -345,6 +345,26 @@ public sealed class FriendInbox : IAsyncDisposable
 	/// <summary>1.23: queues a word about a watch invite. False when the inbox isn't running.</summary>
 	public bool SendNote(InboxAddress to, WatchNote note) => _running?.Live.SendNote(to, note) == true;
 
+	/// <summary>
+	/// 1.23: waits, not longer than <paramref name="within"/>, until what was queued for friends is with the relay. For closing Nixie: the word that an
+	/// invite is off must not be lost with the window. True when nothing is left (or the inbox is off).
+	/// </summary>
+	public async Task<bool> FlushAsync(TimeSpan within)
+	{
+		var until = Environment.TickCount64 + (long)within.TotalMilliseconds;
+		while (_running is { } running && running.Poller.Outgoing > 0)
+		{
+			if (Environment.TickCount64 >= until)
+			{
+				return false;
+			}
+
+			await Task.Delay(25).ConfigureAwait(false);
+		}
+
+		return true;
+	}
+
 	/// <summary>1.23: the friends an invite can go to (added on both sides) include this one.</summary>
 	public bool IsMutual(InboxAddress who) => Book?.CanSuggestTo().Any(f => f.Id == who.Id) == true;
 
