@@ -2038,7 +2038,7 @@ public sealed partial class MpvPlayerControls : UserControl
 		if (Controls is { } controls)
 		{
 			_ = controls.ResetSubtitleTiming(); // 1.21: and a frame rate worked out for the file
-			Announce(DelayName(controls.SubtitleDelay), "SubtitleDelay");
+			Announce(DelayName(controls.SubtitleTimingText), "SubtitleDelay");
 		}
 	}
 
@@ -2069,7 +2069,7 @@ public sealed partial class MpvPlayerControls : UserControl
 		if (Controls is { } controls)
 		{
 			_ = controls.StepSubtitleDelay(steps);
-			Announce(DelayName(controls.SubtitleDelay), "SubtitleDelay");
+			Announce(DelayName(controls.SubtitleTimingText), "SubtitleDelay");
 		}
 	}
 
@@ -2174,11 +2174,11 @@ public sealed partial class MpvPlayerControls : UserControl
 
 	public string SpeedToolTip(double speed) => $"{SpeedName(speed)} ([ and ])";
 
-	/// <summary>The subtitle timing as Narrator says it: "Subtitle timing: 0.3 s later", "Subtitle timing: Original".</summary>
-	public string DelayName(double seconds) => SubtitleDelays.Name(seconds);
-
-	/// <summary>Nixie 1.22: and as the menu shows it: "0.3 s later", "Original".</summary>
-	public string DelayValue(double seconds) => SubtitleDelays.Describe(seconds);
+	/// <summary>
+	/// The subtitle timing as Narrator says it, from the words the menu shows (<see cref="MpvControlsViewModel.SubtitleTimingText"/>):
+	/// "Subtitle timing: 0.3 s later", "Subtitle timing: Made for 25 fps", "Subtitle timing: Original".
+	/// </summary>
+	public string DelayName(string timing) => SubtitleDelays.Name(timing);
 
 	public Visibility VisibleIfText(string? value) => string.IsNullOrEmpty(value) ? Visibility.Collapsed : Visibility.Visible;
 

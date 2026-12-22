@@ -45,7 +45,10 @@ public static class SubtitleDelays
 	}
 
 	/// <summary>Narrator's name for the value: "Subtitle timing: 0.3 s later", "Subtitle timing: Original".</summary>
-	public static string Name(double seconds) => $"Subtitle timing: {Describe(seconds)}";
+	public static string Name(double seconds) => Name(Describe(seconds));
+
+	/// <summary>The same for a value already in words, a frame rate with it: "Subtitle timing: Made for 25 fps".</summary>
+	public static string Name(string value) => $"Subtitle timing: {value}";
 
 	/// <summary>
 	/// The line a key's step shows over the video: "Subtitles 0.3 s later", "Subtitles: original timing", and at a limit

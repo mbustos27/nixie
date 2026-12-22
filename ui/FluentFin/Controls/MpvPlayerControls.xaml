@@ -1308,18 +1308,25 @@
                                             <Rectangle Height="1" Fill="{ThemeResource GlassStrokeBrush}" />
                                             <Grid ColumnSpacing="8">
                                                 <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="*" />
                                                     <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
                                                 </Grid.ColumnDefinitions>
                                                 <TextBlock VerticalAlignment="Center" Text="Subtitle timing" />
+                                                <!--
+                                                    the whole timing, a frame rate Sync worked out with it ("1.2 s later, made for 25 fps", "Made for
+                                                    25 fps"): with only the seconds it read "Original" while Reset was on. The longest wraps
+                                                -->
                                                 <TextBlock
                                                     x:Name="SubtitleDelayValue"
                                                     Grid.Column="1"
+                                                    HorizontalAlignment="Right"
                                                     VerticalAlignment="Center"
                                                     AutomationProperties.LiveSetting="Polite"
-                                                    AutomationProperties.Name="{x:Bind DelayName(Controls.SubtitleDelay), Mode=OneWay}"
+                                                    AutomationProperties.Name="{x:Bind DelayName(Controls.SubtitleTimingText), Mode=OneWay}"
                                                     Typography.NumeralAlignment="Tabular"
-                                                    Text="{x:Bind DelayValue(Controls.SubtitleDelay), Mode=OneWay}" />
+                                                    Text="{x:Bind Controls.SubtitleTimingText, Mode=OneWay}"
+                                                    TextAlignment="Right"
+                                                    TextWrapping="WrapWholeWords" />
                                             </Grid>
                                             <!--
                                                 Nixie 1.22: two steps each way, a tenth of a second and a whole second (12 s off was 120
