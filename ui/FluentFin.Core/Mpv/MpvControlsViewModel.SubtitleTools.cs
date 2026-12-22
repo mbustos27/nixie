@@ -25,8 +25,8 @@ public sealed record SubtitleFindings(SubtitleSearchResult Result, string Langua
 /// Nixie 1.21: the player's Subtitle tools panel. Sync: the viewer presses when a line is said, and again when it is shown, or picks the line
 /// from the track's text; two lines far enough apart also tell a file made for another frame rate, and the player then follows it
 /// (<c>set_subtitle_delay</c>'s <c>scale</c>, docs/BRIDGE.md §4) so it stays right to the end. Find: the server's subtitle search, best match
-/// first. The arithmetic is <see cref="SubtitleSync"/>'s and the order <see cref="SubtitleSearch"/>'s. The timing is the item's and the
-/// track's own: another of either starts plain. Nothing is saved.
+/// first. The arithmetic is <see cref="SubtitleSync"/>'s and the order <see cref="SubtitleSearch"/>'s. The timing is the item's, and what Sync
+/// worked out is the track's own: another of either starts plain. Nothing is saved.
 /// </summary>
 public sealed partial class MpvControlsViewModel
 {
@@ -41,7 +41,7 @@ public sealed partial class MpvControlsViewModel
 	/// <summary>A subtitle track's text, from the server; null when it has none to give. Never throws.</summary>
 	public Func<SubtitleTextAsk, Task<string?>>? SubtitleTextOf { get; set; }
 
-	/// <summary>How far the player's clock is behind the item's in a play session, in seconds (a Silo stream that starts part-way); null: never.</summary>
+	/// <summary>Where a play session's stream starts in the item, in seconds (a Silo stream that starts part-way); null: always at its start. A restart moves it.</summary>
 	public Func<string?, double>? StreamOffsetOf { get; set; }
 
 	/// <summary>The search for an item, given the track showing (null: none). Never throws.</summary>
@@ -117,6 +117,7 @@ public sealed partial class MpvControlsViewModel
 
 		SubtitleScale = scale;
 		SubtitleDelay = value;
+		_delayFromSync &= HasSubtitleTiming;
 		return _send(Bridge.Commands.SetSubtitleDelay, BridgeCommands.SubtitleDelay(value, scale));
 	}
 
@@ -133,14 +134,15 @@ public sealed partial class MpvControlsViewModel
 	// -- sync ------------------------------------------------------------------------------------------------------------
 
 	private readonly List<SubtitleSyncPoint> _points = [];
-	private double _pointsOffset;
 	private double? _heardAt;
 	private double? _shownAt;
 	private int? _syncTrack;
 	private string? _mediaSourceId;
 	private string? _playSessionId;
 	private IReadOnlyList<SubtitleCue> _cues = [];
-	private SubtitleTextAsk? _cuesOf;
+	private (SubtitleTextAsk Ask, double Offset)? _cuesOf;
+	private double _streamOffset;
+	private bool _delayFromSync;
 
 	/// <summary>A line was marked as heard, and waits for its second half.</summary>
 	[ObservableProperty]
@@ -168,8 +170,11 @@ public sealed partial class MpvControlsViewModel
 	/// <summary>A subtitle is showing that can be moved (one the server burns in, or none, can't).</summary>
 	private BridgeTrack? ShowingTrack => _subtitleTracks.FirstOrDefault(t => t.Index == _subtitleIndex);
 
-	/// <summary>Where the player's own clock is: the subtitle file's times are on it.</summary>
-	private double PlayerSeconds => TimeSpan.FromTicks(CurrentPosition(_now())).TotalSeconds - StreamOffset;
+	/// <summary>
+	/// Where the video is. All of this is in the item's time, which a restart of the stream elsewhere doesn't move: the lines are put on it
+	/// as they are read (<see cref="LoadLines"/>), and the backend turns the timing into the stream's own (docs/BRIDGE.md §4).
+	/// </summary>
+	private double VideoSeconds => TimeSpan.FromTicks(CurrentPosition(_now())).TotalSeconds;
 
 	private double StreamOffset => StreamOffsetOf?.Invoke(_playSessionId) ?? 0;
 
@@ -182,7 +187,7 @@ public sealed partial class MpvControlsViewModel
 			return Task.CompletedTask;
 		}
 
-		_heardAt = PlayerSeconds;
+		_heardAt = VideoSeconds;
 		IsHeardMarked = true;
 		OfferLines();
 		return Pressed();
@@ -197,7 +202,7 @@ public sealed partial class MpvControlsViewModel
 			return Task.CompletedTask;
 		}
 
-		_shownAt = PlayerSeconds;
+		_shownAt = VideoSeconds;
 		IsShownMarked = true;
 		return Pressed();
 	}
@@ -258,13 +263,6 @@ public sealed partial class MpvControlsViewModel
 	/// <summary>A line of the file and where it is said: the delay there, and the frame rate once two are far enough apart.</summary>
 	private Task Matched(SubtitleCue line, double heard)
 	{
-		var offset = StreamOffset;
-		if (offset != _pointsOffset)
-		{
-			_points.Clear(); // the player's clock started somewhere else since: the old points are on another one
-			_pointsOffset = offset;
-		}
-
 		_points.RemoveAll(p => Math.Abs(p.LineStart - line.Start) < SubtitleSync.MinSpan / 10); // the same place again: the newer say counts
 		_points.Add(new SubtitleSyncPoint(line.Start, heard));
 		if (SubtitleSync.Fit(_points) is { } fit && SubtitleSync.Within(fit.Offset) is { } start)
@@ -272,7 +270,7 @@ public sealed partial class MpvControlsViewModel
 			SyncMessage = SubtitleSync.RatesOf(fit.Scale) is { } rates
 				? $"This file was made for {rates.File} fps and the video runs at {rates.Video}. The subtitles now follow the video to the end."
 				: $"In sync: {Say(start)}, and the frame rate matches.";
-			return SetTiming(fit.Scale, start);
+			return Synced(fit.Scale, start);
 		}
 
 		var far = _points.Max(p => p.LineStart) - _points.Min(p => p.LineStart) >= SubtitleSync.MinSpan;
@@ -288,7 +286,7 @@ public sealed partial class MpvControlsViewModel
 			// no known frame rate explains them: a slip, or another cut. The latest is right for this part
 			_points.RemoveRange(0, _points.Count - 1);
 			SyncMessage = $"In sync here: {Say(delay)}. It was off by another amount earlier, so this file may be for another cut.";
-			return SetTiming(SubtitleScale, delay);
+			return Synced(SubtitleScale, delay);
 		}
 
 		return Apply(SubtitleScale, delay);
@@ -297,6 +295,13 @@ public sealed partial class MpvControlsViewModel
 	private Task Apply(double scale, double delay)
 	{
 		SyncMessage = $"In sync here: {Say(delay)}. If it drifts, do this again 10 minutes or more from here.";
+		return Synced(scale, delay);
+	}
+
+	/// <summary>A timing worked out from this file's lines: it goes with the file (<see cref="NoteSubtitleTrack"/>).</summary>
+	private Task Synced(double scale, double delay)
+	{
+		_delayFromSync = scale != 1 || SubtitleDelays.Clamp(delay) != 0;
 		return SetTiming(scale, delay);
 	}
 
@@ -325,12 +330,13 @@ public sealed partial class MpvControlsViewModel
 			return;
 		}
 
-		if (ask == _cuesOf)
+		var of = (ask, StreamOffset);
+		if (of == _cuesOf)
 		{
 			return;
 		}
 
-		_cuesOf = ask;
+		_cuesOf = of;
 		_cues = [];
 		if (IsPicture(ShowingTrack?.Codec))
 		{
@@ -341,12 +347,13 @@ public sealed partial class MpvControlsViewModel
 		LinesNote = "Reading this track’s lines…";
 		var text = SubtitleTextOf is { } read ? await read(ask) : null;
 		var cues = text is null ? [] : await Task.Run(() => SubtitleCues.Parse(text));
-		if (ask != _cuesOf)
+		if (of != _cuesOf)
 		{
 			return; // another track, item or stream by now
 		}
 
-		_cues = cues;
+		// a stream that starts part-way has the lines on its own clock
+		_cues = of.StreamOffset == 0 ? cues : [.. cues.Select(c => c with { Start = c.Start + of.StreamOffset, End = c.End + of.StreamOffset })];
 		LinesNote = cues.Count > 0 ? "" : "This track’s lines couldn’t be read. The two buttons work.";
 		OfferLines();
 	}
@@ -360,9 +367,8 @@ public sealed partial class MpvControlsViewModel
 
 		// by the file's own clock: with a frame-rate mismatch the delay there is not the one at the start
 		var file = (heard - SubtitleDelay) / SubtitleScale;
-		var offset = StreamOffset;
 		List<SubtitleLineChoice> lines = [.. SubtitleCues.Near(_cues, file, count: LinesOffered)
-			.Select(c => new SubtitleLineChoice(c, FormatTime(TimeSpan.FromSeconds(c.Start * SubtitleScale + SubtitleDelay + offset))))];
+			.Select(c => new SubtitleLineChoice(c, FormatTime(TimeSpan.FromSeconds(c.Start * SubtitleScale + SubtitleDelay))))];
 		FirstLineInView = lines[Math.Max(0, lines.IndexOf(lines.MinBy(l => Math.Abs(l.Cue.Start - file))!) - 1)];
 		SubtitleLines = lines;
 	}
@@ -372,20 +378,25 @@ public sealed partial class MpvControlsViewModel
 
 	// -- another item, track or stream -------------------------------------------------------------------------------------
 
-	/// <summary>The <c>state</c>'s stream (<see cref="OnState"/>, before its tracks).</summary>
+	/// <summary>
+	/// The <c>state</c>'s stream (<see cref="OnState"/>, before its tracks). A restart keeps the timing, the lines matched and, on Silo, the
+	/// session; the stream's text and where it starts are new.
+	/// </summary>
 	private void NoteSubtitleStream(BridgeState state)
 	{
 		_mediaSourceId = state.MediaSourceId;
-		if (_playSessionId != state.PlaySessionId)
+		var session = _playSessionId;
+		_playSessionId = state.PlaySessionId;
+		if (session != _playSessionId || _streamOffset != StreamOffset)
 		{
-			_playSessionId = state.PlaySessionId;
+			_streamOffset = StreamOffset;
 			RereadLines();
 		}
 	}
 
 	/// <summary>
-	/// After any change of the tracks: another subtitle is another file, so a frame rate worked out for the last one goes (a plain delay
-	/// stays, as before 1.21). Off, or not known yet, and then the same track again changes nothing.
+	/// After any change of the tracks: another subtitle is another file, so a timing worked out for the last one goes (a delay the viewer
+	/// set by hand stays, as before 1.21). Off, or not known yet, and then the same track again changes nothing.
 	/// </summary>
 	private void NoteSubtitleTrack()
 	{
@@ -399,7 +410,7 @@ public sealed partial class MpvControlsViewModel
 		if (!first)
 		{
 			ForgetSync();
-			if (SubtitleScale != 1)
+			if (_delayFromSync || SubtitleScale != 1)
 			{
 				_ = SetTiming(1, 0);
 			}
@@ -427,6 +438,7 @@ public sealed partial class MpvControlsViewModel
 	private void ResetSubtitleTools()
 	{
 		ForgetSync();
+		_delayFromSync = false;
 		_syncTrack = null;
 		_cues = [];
 		_cuesOf = null;

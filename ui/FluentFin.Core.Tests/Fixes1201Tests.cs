@@ -464,6 +464,8 @@ public sealed class Rows1201Tests : IDisposable
 				asked.AddRange(cards.Select(x => x.Id!.Value));
 				return [.. cards.Select(x => x.Id!.Value)];
 			});
+		client.As<ISiloCardPictures>().Setup(x => x.LacksPicture(It.IsAny<BaseItemDto>())).Returns((BaseItemDto card) => !asked.Contains(card.Id!.Value));
+		client.As<ISiloCardPictures>().Setup(x => x.NoAddress(It.IsAny<BaseItemDto>())).Returns((BaseItemDto card) => !asked.Contains(card.Id!.Value));
 		return (client, asked);
 	}
 
@@ -489,7 +491,7 @@ public sealed class Rows1201Tests : IDisposable
 		var made = Tonight.Make(new IndexSnapshot([], [.. Enumerable.Range(1, 60).Select(Entry)], new Dictionary<Guid, SeriesPlays>(), false, DateTimeOffset.UtcNow), DateTimeOffset.UtcNow);
 
 		vm.ShowTonight(made);
-		await vm.PicturesRead;
+		await vm.Pictures.Read;
 		var blank = vm.Pick!.Dto;
 		item.SetResult(new BaseItemDto { Id = blank.Id });
 		await vm.PickLoaded;
@@ -520,6 +522,7 @@ public sealed class Rows1201Tests : IDisposable
 		{
 			await home.OnNavigatedTo(null!);
 			home.ShowSuggestedByFriends(new IndexSnapshot([], [Entry(7)], new Dictionary<Guid, SeriesPlays>(), false, DateTimeOffset.UtcNow));
+			await home.SuggestedPictures.Read;
 			Assert.Equal([Entry(7).Id], asked);
 
 			_socket.OnNext(new UserDataChangedMessage { Data = new UserDataChangeInfo { UserDataList = [new UserItemDataDto { ItemId = Entry(7).Id, Played = true }] } });

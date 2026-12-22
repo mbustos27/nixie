@@ -167,3 +167,23 @@ if ($w121Shuffle) {
     Check "what's new ($w121Tag): the keyboard is still on Shuffle" ((W121-FocusName) -eq 'Shuffle') "focus: $(W121-FocusName)"
 }
 W121-Rules @()
+
+# ---- 1.21.1: a slow server: a show's Shuffle must not take over from what was started while it waited -------------------------------
+Step-Season $false
+Start-Sleep -Milliseconds 1500
+W121-Rules @(, @('^/Shows/[^/]+/Episodes', 8000))
+$w121More = Find-Ui -Name 'More options' -Contains -Type 'Button' -OffscreenToo
+if ($w121More) { [void](Invoke-Element $w121More) }
+$w121Item = Wait-Ui -Name 'Shuffle' -Type 'MenuItem' -Seconds 6
+$w121Mark = Get-Mark
+if ($w121Item) { [void](Invoke-Element $w121Item) }
+Open-Library 'Movies'
+$w121Shuffle = Wait-Ui -Id 'ShuffleButton' -Seconds 6 -OffscreenToo
+if ($w121Shuffle) { [void](Invoke-Element $w121Shuffle) }
+$w121Plays = [bool](W121-Plays $w121Mark)
+Start-Sleep -Seconds 10
+$w121Asked = @(Get-Requests $w121Mark | Where-Object { $_.path -match '^/Shows/[^/]+/Episodes' -and $_.ms -ge 7000 }).Count
+$w121Count = @(Get-Requests $w121Mark | Where-Object { $_.route -eq 'report-playing' }).Count
+Check "what's new ($w121Tag): a season's Shuffle that answers late leaves the film started meanwhile playing" ([bool]$w121Item -and $w121Plays -and $w121Asked -ge 1 -and $w121Count -eq 1) "menu item $([bool]$w121Item), film played $w121Plays, late answers $w121Asked, plays started $w121Count"
+W121-Rules @()
+W121-LeavePlayer

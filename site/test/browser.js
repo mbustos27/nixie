@@ -22,7 +22,7 @@ const files = (v) => ["msi", "msi.sha256", "zip", "zip.sha256"].map((e) => ({
 	name: `Nixie-${v}-win-x64.${e}`, size: e === "msi" ? 191e6 : 240e6, browser_download_url: `https://github.com/mbustos27/nixie/releases/download/v${v}/Nixie-${v}-win-x64.${e}`,
 }));
 const release = (v, body) => ({ tag_name: `v${v}`, draft: false, prerelease: false, published_at: "2027-01-05T20:00:00Z", body, assets: files(v) });
-const RELEASES = [release("1.21.0", "New.\n\n- **Bold** `code`\n- <img src=x onerror=alert(1)>"), release("1.20.0", "Known"), release("1.14.5", "- Old one")];
+const RELEASES = [release("1.22.0", "New.\n\n- **Bold** `code`\n- <img src=x onerror=alert(1)>"), release("1.20.0", "Known"), release("1.14.5", "- Old one")];
 
 async function visit(path, { github = RELEASES, theme, sw = "block", ...options } = {}) {
 	const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: "dark", serviceWorkers: sw, ...options });
@@ -43,14 +43,14 @@ const checks = {
 	async "download page: GitHub's newest release fills in the links"() {
 		const { page, seen } = await visit("/");
 		assert.match(await page.getAttribute("#get-msi", "href"), /v1\.21\.0\/Nixie-1\.21\.0-win-x64\.msi$/);
-		assert.equal(await page.textContent("#version"), "1.21.0");
+		assert.equal(await page.textContent("#version"), "1.22.0");
 		assert.equal(await page.textContent("#msi-size"), "191 MB");
 		assert.deepEqual(seen.errors, []);
 	},
 	async "download page: with GitHub away, the saved words and GitHub's own latest link stay"() {
 		const { page, seen } = await visit("/", { github: null });
 		assert.equal(await page.getAttribute("#get-msi", "href"), "https://github.com/mbustos27/nixie/releases/latest");
-		assert.equal(await page.textContent("#version"), "1.20.1");
+		assert.equal(await page.textContent("#version"), "1.21.0");
 		assert.deepEqual(seen.errors, []);
 	},
 	async "download page: without JavaScript"() {
@@ -61,7 +61,7 @@ const checks = {
 	async "what's new: newer on top, saved ones once, older folded, markup shown as text"() {
 		const { page, seen } = await visit("/whats-new");
 		assert.deepEqual(await page.locator("[data-version]").evaluateAll((e) => e.map((x) => `${x.localName} ${x.dataset.version}`)),
-			["article 1.21.0", "article 1.20.1", "article 1.20.0", "article 1.16.0", "article 1.15.1", "details 1.14.5"]);
+			["article 1.22.0", "article 1.21.0", "article 1.20.1", "article 1.20.0", "article 1.16.0", "article 1.15.1", "details 1.14.5"]);
 		assert.equal(await page.locator("#releases img").count(), 0);
 		assert.deepEqual(seen.errors, []);
 	},

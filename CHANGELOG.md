@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.21.1 - 2026-12-22
+
+Posters on Silo that stayed blank, videos that wouldn't stay paused, and other fixes. No new features.
+
+- **Posters on Silo**
+  - Collections, a collection's own page, More like this, the Calendar and Home fill in blank posters while you look, from the top, up to 100
+    each time you open a page. Before, background work could use up the hour's requests and leave them blank.
+  - Blank ones are asked for again the next time you open the page. Posters already saved on this PC aren't asked for again.
+- **Playback**
+  - A paused video stays paused when you change its quality, or change its sound or subtitles, or skip ahead.
+  - A video that fails partway keeps saying so, with **Go back**. Before, the words left after 8 seconds and the page stayed black.
+  - On Silo, your place is right after you skip ahead, and Next during the credits marks the episode watched.
+  - A video that can't start says why in plain words.
+  - Subtitle timing holds when Silo restarts the stream, and a delay set by syncing goes with its own subtitle track.
+- **Shuffle and Continue here** give up after 20 seconds, and no longer replace something you started meanwhile.
+- **Collections:** a Christmas row with 3 or more unwatched titles reaches This week and Home. Before, it needed 8.
+- **Search** on Silo says when it couldn't search, instead of "No results. Check the spelling."
+- **Updates:** an update that failed to install is no longer tried again every time you close Nixie.
+- **Friends:** requests that come during a film are said once it closes. Several at once get one line. A friend link waits for the film too.
+- **Mini player** opens on its own monitor when your monitors differ in size.
+- **Check speed** keeps to 12 seconds, finding something to measure included.
+
 ## 1.21.0 - 2026-12-21
 
 Subtitles you can fix by ear, a mini player in any size, and suggestions that reach a friend on their own.
@@ -38,7 +60,8 @@ Subtitles you can fix by ear, a mini player in any size, and suggestions that re
 and pass after a fix and a rerun. The backend's 8,155 tests show only the 8 failures known on the build PC; the longest module passed on its own.
 Off-screen against test servers, in Drive-in, Cinematic, Editorial and Classic: the new screens (mini player, friend inbox, player tools,
 Shuffle and Calendar); one or more themes each: menus, the player's controls and buttons, "Still watching?", theme switch, sign-in, search, Silo
-playback, opening and closing. Silo profile settings also on a real Silo test server.
+playback, opening and closing. Silo profile settings also on a real Silo test server. On a busy PC, one
+Back step took 1.5 s against a 1.2 s limit, a different step each run; the place and focus came back right.
 
 **Not checked:** two real PCs with the friend inbox or Watch together, a real router, a browser opening a friend link, Narrator by ear,
 150% scaling, a few of the longer basics checks (page memory, library fit, some Silo pages).

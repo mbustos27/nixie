@@ -115,6 +115,25 @@ public sealed class FriendRequests
 		[.. With(c => c.Link == InboxLink.Asked).Select(a => new AddQuestion(AddKind.Ask, $"Add {a.Name}?",
 			HasTwin(a.Name, a.PublicKey) ? $"You already have a friend called {a.Name}. This is someone else." : "They opened your link.", new LinkedPerson(a, null)))];
 
+	/// <summary>1.21.1: someone asks and the user hasn't been told: kept, so a request that came during a film is said at the next start at the latest.</summary>
+	public bool HasUnsaid => _saved.Contacts.Any(c => c is { Unsaid: true, Link: InboxLink.Asked });
+
+	/// <summary>The names of those (<see cref="HasUnsaid"/>), which count as said from here on.</summary>
+	public IReadOnlyList<string> TakeUnsaid()
+	{
+		lock (_lock)
+		{
+			List<string> names = [.. _saved.Contacts.Where(c => c is { Unsaid: true, Link: InboxLink.Asked }).Select(c => c.Name)];
+			if (names.Count > 0)
+			{
+				_saved = _saved with { Contacts = [.. _saved.Contacts.Select(c => c.Unsaid ? c with { Unsaid = false } : c)] };
+				_store.Save(_saved); // no Changed: nothing a page shows is different
+			}
+
+			return names;
+		}
+	}
+
 	/// <summary>True when someone asked while <see cref="MaxAsking"/> others were waiting, and was dropped: opening that friend's link adds them all the same.</summary>
 	public bool AskMissed { get; private set; }
 
@@ -268,11 +287,16 @@ public sealed class FriendRequests
 
 			if (_saved.Contacts.Count(c => c.Link == InboxLink.Asked) >= MaxAsking)
 			{
-				AskMissed = true;
+				if (!AskMissed)
+				{
+					AskMissed = true;
+					Changed?.Invoke(); // 1.21.1: the Friends page says so
+				}
+
 				return;
 			}
 
-			Note(With(new InboxContact(from.Name, from.PublicKey, InboxLink.Asked, LastHello: at)));
+			Note(With(new InboxContact(from.Name, from.PublicKey, InboxLink.Asked, LastHello: at, Unsaid: true)));
 		}
 	}
 

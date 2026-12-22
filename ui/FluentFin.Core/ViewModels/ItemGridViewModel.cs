@@ -83,6 +83,7 @@ public partial class ItemGridViewModel(IJellyfinClient jellyfinClient) : Observa
 				Items.Add(item);
 			}
 
+			Pictures.Again(); // 1.21.1
 			request.Opened?.Invoke(this); // 1.13 (silo2, #14)
 			Note = NoteNow(reading: request.Rest is not null);
 			if (request.Rest is { } rest)
@@ -98,8 +99,18 @@ public partial class ItemGridViewModel(IJellyfinClient jellyfinClient) : Observa
 		return Task.CompletedTask;
 	}
 
+	/// <summary>1.21.1: on Silo, the posters not known yet (More like this's titles come from the library index), read behind the grid.</summary>
+	internal Services.SiloRowPictures Pictures => field ??= new(() => JellyfinClient, () => Items.Select(x => x.Dto), came =>
+	{
+		foreach (var item in Items.Where(x => x.Dto?.Id is { } id && came.Contains(id)))
+		{
+			item.DrawAgain();
+		}
+	});
+
 	public Task OnNavigatedFrom()
 	{
+		Pictures.Leave(); // 1.21.1
 		_restCancel?.Cancel(); // 1.12 review (Minor): a grid left doesn't wait for its rest
 		return Task.CompletedTask;
 	}
@@ -165,6 +176,7 @@ public partial class ItemGridViewModel(IJellyfinClient jellyfinClient) : Observa
 			added++;
 		}
 
+		Pictures.Start(); // 1.21.1
 		Note = NoteNow(reading: false); // 1.13 (silo2, #14); the rest kept for Back (F5) too
 		return added;
 	}

@@ -15,6 +15,18 @@ public interface ISiloCardPictures
 	/// (a failure is logged by its counts, never a name).
 	/// </summary>
 	Task<IReadOnlyList<Guid>> ReadPicturesAsync(IReadOnlyList<BaseItemDto> cards, CancellationToken cancellationToken = default);
+
+	/// <summary>
+	/// 1.21.1: whether a card has a poster tag, but no address is known now, none is saved on this PC, and Silo may still have it (a title it
+	/// answered without a picture, or no longer has, doesn't lack one).
+	/// </summary>
+	bool LacksPicture(BaseItemDto card);
+
+	/// <summary>
+	/// 1.21.1: <see cref="LacksPicture"/> without the look at this PC's saved pictures (a file each): from memory only, so a page's thread
+	/// can ask it of every card.
+	/// </summary>
+	bool NoAddress(BaseItemDto card);
 }
 
 public static class SiloCardPicturesOf
