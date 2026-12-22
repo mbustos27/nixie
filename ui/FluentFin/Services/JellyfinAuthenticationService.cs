@@ -55,6 +55,71 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 
 		/// <summary>1.11 (silo, S1; the review of b2): the address answered with a web page (Silo's or another's).</summary>
 		public bool WebPage { get; set; }
+
+		/// <summary>
+		/// The first update after 1.21.1 (redirects): the address the typed one settled to (http to https on the same host), which
+		/// the server page saves and signs in at; null when the typed address stays.
+		/// </summary>
+		public string? SettledUrl { get; set; }
+	}
+
+	/// <summary>
+	/// The first update after 1.21.1 (redirects): where an address settles (<see cref="ServerAddressSettle"/>), asked before
+	/// anything secret goes out. A saved sign-in asks only for an address without encryption, once a run.
+	/// </summary>
+	internal static Task<SettledAddress> Settle(string url, bool onlyUnencrypted, CancellationToken ct) =>
+		SettleForTests.Value is { } fake ? fake(url, onlyUnencrypted, ct) : ServerAddressSettle.SettleAsync(url, onlyUnencrypted, ct: ct);
+
+	/// <summary>A test's own answer for <see cref="Settle"/> (per test: classes run side by side).</summary>
+	internal static readonly AsyncLocal<Func<string, bool, CancellationToken, Task<SettledAddress>>?> SettleForTests = new();
+
+	/// <summary>
+	/// A saved server's address, settled before a password, a token or a Quick Connect request goes to it: an address that
+	/// now sends on to https on the same host becomes that https address, saved; one that sends elsewhere gets the refusal's
+	/// words (returned), and nothing is sent.
+	/// </summary>
+	private async Task<string?> SettleSaved(SavedServer server, CancellationToken cancellationToken)
+	{
+		var url = server.GetServerUrl();
+		var settled = await Settle(url, true, cancellationToken);
+		if (settled.Refused is { } words)
+		{
+			logger.LogWarning("[sign-in] {Url} sends on to another place; nothing was sent there", BridgeRedaction.ServerForLog(url));
+			return words;
+		}
+
+		if (!settled.Changed)
+		{
+			return null;
+		}
+
+		var changed = false;
+		if (server.LocalUrl.TrimEnd('/') == url.TrimEnd('/'))
+		{
+			server.LocalUrl = settled.Url;
+			changed = true;
+		}
+
+		if (server.PublicUrl.TrimEnd('/') == url.TrimEnd('/'))
+		{
+			server.PublicUrl = settled.Url;
+			changed = true;
+		}
+
+		if (changed)
+		{
+			logger.LogInformation("[sign-in] the server's address now answers with encryption on the same host: {Url} is saved", BridgeRedaction.ServerForLog(settled.Url));
+			try
+			{
+				settings?.SaveServerDetails();
+			}
+			catch (Exception ex)
+			{
+				logger.LogWarning(ex, "The server's settled address could not be saved in the settings");
+			}
+		}
+
+		return null;
 	}
 
 	internal static readonly AsyncLocal<PublicInfoNote?> Noting = new();
@@ -81,6 +146,29 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 	public static async Task<(PublicSystemInfo? Info, string? Error)> GetPublicInfo(string url, CancellationToken cancellationToken = default)
 	{
 		var page = new HtmlAnswer(); // 1.9.1 (silo): what a web page answer says, from the answer itself
+
+		// the first update after 1.21.1 (redirects): the address is settled first, with a request that carries nothing secret
+		var settled = await Settle(url, false, cancellationToken);
+		if (settled.Refused is { } refused)
+		{
+			if (Noting.Value is { } refusedNote)
+			{
+				refusedNote.SkipSilo = true; // nothing more is asked of an address that sends elsewhere
+			}
+
+			return (null, refused);
+		}
+
+		if (settled.Changed)
+		{
+			if (Noting.Value is { } settledNote)
+			{
+				settledNote.SettledUrl = settled.Url;
+			}
+
+			url = settled.Url;
+		}
+
 		try
 		{
 			var client = GetClient(url, http: HtmlWatchedClient(page));
@@ -314,6 +402,11 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 
 	public async Task<QuickConnectResult?> GetQuickConnectCode(SavedServer server)
 	{
+		if (await SettleSaved(server, CancellationToken.None) is not null)
+		{
+			return null; // the address sends elsewhere: no request is begun there
+		}
+
 		var client = GetClient(server.GetServerUrl());
 		try
 		{
@@ -414,6 +507,13 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 			return await ResumeNative(server, user, cancellationToken);
 		}
 
+		// the first update after 1.21.1 (redirects): the address is settled before the password or the token goes out
+		if (await SettleSaved(server, cancellationToken) is { } elsewhere)
+		{
+			SavedSignInProblem = $"Couldn't sign in to {NameOf(server)}. {elsewhere}";
+			return false; // the saved sign-in stays
+		}
+
 		// 174-signin: a saved Quick Connect sign-in goes on with its token (there is no password to send)
 		if (user.Token.Length > 0)
 		{
@@ -455,6 +555,11 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 
 	public async Task<string?> Authenticate(SavedServer server, string username, string password, bool remember)
 	{
+		if (await SettleSaved(server, CancellationToken.None) is { } elsewhere)
+		{
+			return elsewhere; // the password was not sent
+		}
+
 		var (error, _) = await Authenticate(server.GetServerUrl(), username, password, CancellationToken.None);
 
 		if (error is null)
