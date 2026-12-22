@@ -152,6 +152,7 @@ public sealed class SettingsPass123Tests
 			Assert.Equal(SettingsViewModel.SyncPlayOnSilo, vm.SyncPlayDescription);
 			Assert.Contains("Not available on Silo", vm.SyncPlayDescription, StringComparison.Ordinal);
 			Assert.Contains("Watch together", vm.SyncPlayDescription, StringComparison.Ordinal);
+			Assert.DoesNotContain("Jellyfin", vm.SyncPlayDescription, StringComparison.OrdinalIgnoreCase); // no word of Jellyfin on the Silo path
 		}
 
 		using (SessionInfo.KindForTests(ServerSessionKind.Jellyfin))

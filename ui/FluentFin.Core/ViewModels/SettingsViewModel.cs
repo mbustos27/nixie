@@ -130,7 +130,7 @@ public partial class SettingsViewModel(ISettings settings, IMpvBackend mpvBacken
 	private static bool OnSilo => SessionInfo.Kind == ServerSessionKind.Silo;
 
 	/// <summary>What the SyncPlay card says on a Silo sign-in.</summary>
-	public const string SyncPlayOnSilo = "Jellyfin's groups for watching in step. Not available on Silo, which has none: use Watch together instead (W in the player, or a title's menu).";
+	public const string SyncPlayOnSilo = "Groups for watching in step. Not available on Silo: use Watch together instead (W in the player, or a title's menu).";
 
 	/// <summary>The signed-in user, whose policy says whether SyncPlay is allowed (tests set it).</summary>
 	internal Func<UserDto?> CurrentUser { get; set; } = () => SessionInfo.CurrentUser;
