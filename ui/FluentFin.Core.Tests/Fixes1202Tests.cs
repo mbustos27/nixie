@@ -116,6 +116,19 @@ public sealed class ExtraRefusalShownTests
 	}
 }
 
+/// <summary>The Journal's sync line in a small window: it wraps in the room it has; in a horizontal stack its start was cut off.</summary>
+public sealed class JournalSyncLineXamlTests
+{
+	[Fact]
+	public void TheSyncLine_IsNotInAHorizontalStack_AndWraps()
+	{
+		var page = System.Xml.Linq.XDocument.Parse(ClearPaths.Text("FluentFin.Plugins", "Journal", "Views", "DiaryPage.xaml"));
+		var line = page.Descendants().Single(e => ((string?)e.Attribute("Text"))?.Contains("ViewModel.StatusText") == true);
+		Assert.DoesNotContain(line.Ancestors(), e => e.Name.LocalName == "StackPanel" && (string?)e.Attribute("Orientation") == "Horizontal");
+		Assert.Equal("WrapWholeWords", (string?)line.Attribute("TextWrapping"));
+	}
+}
+
 /// <summary>1.20.1's open Minors: "Suggest to a friend" on Jellyfin's cards, which come without the shared ids.</summary>
 public sealed class SharedIdsTests
 {

@@ -58,6 +58,13 @@ after the release notes (the harness's click missed the button out of view), Tra
 it). ShelfRow's keyboard jump has its cause (a UI Automation scroll only) and moved to 1.7.5's Left. Drive-in's Up next
 count was fixed in 1.7.3 (its stream C).
 
+**Checked in the code, 2026-12-21:** much of the list below, and of 1.15's above, was fixed since and stayed on the list. Fixed: from 1.15,
+the stick drift, the right, middle and Back clicks, Report a problem's wait and double click, Save a log on the UI thread, the reader's TLS
+settings and its Settings words; BH-1123-m1 to m4; BH-175-m3, m4 and q2 to q4; 1.8.0's nits BH-180-q2 to q4; the raw words of a refused start;
+where a rating is kept; the genre read across sign-ins; the watchlist row's keyboard. Still open: a film has no stars on Jellyfin; a
+person's first row is cut at its top at 900 x 600 (seen again off-screen: the page opens scrolled to the focused card plus its 24 px margin). The
+rest wasn't looked at. The Journal's sync line, cut at its left there, is fixed.
+
 Still queued:
 - From 1.12.5's checks and its pre-release bug hunt (the 1.12.5 section, "Queued for the next fix release"): nine Minors,
   BH-1123-m1 to m5 and four found by the feature review, and a gap in the fake server; and for 1.13, a test for the
