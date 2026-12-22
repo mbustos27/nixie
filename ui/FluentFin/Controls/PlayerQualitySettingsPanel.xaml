@@ -71,12 +71,14 @@
                 Visibility="{x:Bind Speed.HasSuggestion, Mode=OneWay}">
                 <Button
                     x:Name="SpeedUseAtHomeButton"
+                    AllowFocusWhenDisabled="True"
                     AutomationProperties.Name="Use the suggested quality at home"
                     Command="{x:Bind Speed.UseAtHomeCommand}"
                     Content="Use at home"
                     Style="{StaticResource NixieCompactButtonStyle}" />
                 <Button
                     x:Name="SpeedUseAwayButton"
+                    AllowFocusWhenDisabled="True"
                     AutomationProperties.Name="Use the suggested quality away from home"
                     Command="{x:Bind Speed.UseAwayCommand}"
                     Content="Use away"

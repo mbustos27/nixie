@@ -9,6 +9,14 @@ public sealed record HomePlace(double Offset, string? Row, Guid? ItemId)
 	private static readonly Lock s_lock = new();
 	private static (Guid User, HomePlace Place)? s_place;
 
+	/// <summary>The title of a row's card: a poster, or a play on another device (1.21); null for anything else.</summary>
+	public static Guid? IdOf(object? card) => card switch
+	{
+		BaseItemViewModel poster => poster.Id,
+		OtherDeviceCard play => play.Dto.Id,
+		_ => null,
+	};
+
 	public static void Remember(Guid user, HomePlace place)
 	{
 		lock (s_lock)

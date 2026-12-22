@@ -2,6 +2,7 @@
 # Audio and subtitles, on the fake server's silo-native profile only (never a real server). A -Then script of run-offscreen.ps1, after
 # 2-silo111-add.ps1's sign-in (-Before); manifest\playback121.psd1.
 #   1. Check speed (keyboard focus, then pressed): a result with a suggestion; both quality choices are still as they were
+#   (after Use away and Save to Silo profile, which turn themselves off, the keyboard is still on them)
 #   2. Use away: only "Quality away from home" changes, to the suggestion
 #   3. each setting says where its value comes from; a switch turned here is "Only on this PC." and Silo is sent nothing
 #   4. "Use profile's" puts the profile's value back; it stands beside its control, inside the window
@@ -21,6 +22,12 @@ function Pb121-Show($Element) {
     $at = [OffscreenUi]::ScrollPage($script:hwnd, $script:ui.Id, -1)
     if ($at -ge 0) { [void][OffscreenUi]::ScrollPage($script:hwnd, $script:ui.Id, [Math]::Min(100, $at + 2)) }
     Start-Sleep -Milliseconds 900
+}
+# the keyboard's element, by the window's own tree (a private desktop has no foreground window to ask)
+function Pb121-Focus {
+    $c = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::HasKeyboardFocusProperty, $true)
+    $e = @(([OffscreenUi]::Root($script:hwnd, $script:ui.Id)).FindAll([System.Windows.Automation.TreeScope]::Descendants, $c)) | Select-Object -Last 1
+    if ($e) { [string]$e.Current.Name } else { '' }
 }
 function Pb121-Text([string]$Part) { $t = Find-Ui -Name $Part -Type 'Text' -Contains -OffscreenToo; if ($t) { [string]$t.Current.Name } else { '' } }
 function Pb121-Button([string]$Name) { Find-Ui -Name $Name -Type 'Button' -OffscreenToo }
@@ -65,6 +72,11 @@ if ($pb121Go) {
         [void](Invoke-Element $pb121Away)
         $pb121Said = Wait-Until { $t = Pb121-Text 'Quality away from home is now '; if ($t) { $t } } -Seconds 8
         $pb121Now = Pb121-Choice 'Quality away from home'
+        $pb121Kept = Pb121-Focus
+        Pb121-Check 'after Use away the keyboard is still on it' ($pb121Kept -eq 'Use the suggested quality away from home') "focus: $pb121Kept"
+        Key 0x09; Start-Sleep -Milliseconds 500
+        $pb121Next = Pb121-Focus
+        Pb121-Check 'and Tab goes on from there' ($pb121Next -and $pb121Next -ne $pb121Kept) "focus: $pb121Next"
         Shot 'speed-3-applied'
         Pb121-Check 'Use away sets the quality away from home only' ([bool]$pb121Said -and "$pb121Said" -eq "Quality away from home is now $pb121Now." -and (Pb121-Choice 'Quality at home') -eq $pb121Home) "$pb121Said shown: $pb121Now; at home: $pb121Home"
     }
@@ -98,6 +110,7 @@ if ($pb121Toggle -and $pb121Save) {
         Pb121-Show $pb121Save
         [void](Invoke-Element $pb121Save)
         $pb121Said = Wait-Until { $t = Pb121-Text 'Saved to your Silo profile'; if ($t) { $t } } -Seconds 15
+        Pb121-Check 'after Save to Silo profile the keyboard is still on it' ((Pb121-Focus) -eq 'Save to Silo profile') "focus: $(Pb121-Focus)"
         Shot 'silo-3-saved'
         $pb121Sent = @(Pb121-Writes $pb121Mark)
         Pb121-Check 'Save to Silo profile writes that one setting, and it comes from the profile' ([bool]$pb121Said -and $pb121Sent.Count -eq 1 -and (Pb121-Text $pb121Line) -like '*From your Silo profile.' -and (Pb121-On) -ne $pb121First) `

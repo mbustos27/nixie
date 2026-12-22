@@ -18,6 +18,7 @@ public sealed class CalendarRow
 	{
 		Line = line;
 		Picture = [BaseItemViewModel.FromDto(Posters.Of(line.Items[0]))];
+		Note = IsMissing ? "Not in the library yet" : line.Items.All(x => x.UserData?.Played == true) ? "Watched" : "";
 	}
 
 	public CalendarLine Line { get; }
@@ -31,7 +32,8 @@ public sealed class CalendarRow
 	public bool IsMissing => Line.Items.All(x => x.LocationType == BaseItemDto_LocationType.Virtual);
 
 	/// <summary>"Not in the library yet", "Watched", or "".</summary>
-	public string Note => IsMissing ? "Not in the library yet" : Line.Items.All(x => x.UserData?.Played == true) ? "Watched" : "";
+	/// <remarks>As it was drawn: a watch state changed in its titles since makes the line read again another one.</remarks>
+	public string Note { get; }
 
 	public string Spoken => string.Join(", ", new[] { Title, Detail, Note }.Where(x => x.Length > 0));
 
@@ -51,7 +53,7 @@ public sealed record CalendarSection(string Title, IReadOnlyList<CalendarDayRows
 /// there it shows the films of the library's index on this PC, and says so.
 /// </summary>
 public sealed partial class CalendarViewModel(IJellyfinClient jellyfinClient, GlobalCommands commands, LibraryIndex? index = null, TimeProvider? time = null)
-	: ObservableObject, INavigationAware
+	: ObservableObject, INavigationAware, IKeptOnBack
 {
 	public const int DaysBack = 14;
 	public const int DaysAhead = 60;
@@ -71,7 +73,31 @@ public sealed partial class CalendarViewModel(IJellyfinClient jellyfinClient, Gl
 	[ObservableProperty]
 	public partial string Summary { get; private set; } = "";
 
+	/// <summary>The line last opened: Back puts the keyboard on it again.</summary>
+	public CalendarRow? Opened { get; private set; }
+
+	private bool _pictured;
+
 	public Task OnNavigatedTo(object parameter) => State.RunAsync(Load);
+
+	public bool CanKeep => State.Status == LoadStatus.Empty || (State.IsLoaded && Sections.Count > 0);
+
+	/// <summary>Back or Forward: the lines as they were; read again behind them when something may have changed, and shown only if it did.</summary>
+	public async Task Returned(object parameter, bool stale)
+	{
+		if (stale)
+		{
+			await State.RefreshBehindAsync(Load);
+		}
+		else if (!_pictured)
+		{
+			_reading?.Cancel();
+			await FillPictures((_reading = new CancellationTokenSource()).Token); // left before they came
+		}
+	}
+
+	private async Task FillPictures(CancellationToken cancel) =>
+		_pictured = await SiloRowPictures.FillAsync(jellyfinClient, [.. Sections.SelectMany(x => x.Days).SelectMany(x => x.Rows).Select(x => x.Picture)], cancel);
 
 	public Task OnNavigatedFrom()
 	{
@@ -107,20 +133,37 @@ public sealed partial class CalendarViewModel(IJellyfinClient jellyfinClient, Gl
 			return LoadMessages.CouldNotLoad("the calendar");
 		}
 
-		Sections = SectionsOf(read.Items, today);
+		var sections = SectionsOf(read.Items, today);
+		if (!Same(sections, Sections)) // the same lines stay, so the keyboard and the scroll do
+		{
+			Sections = sections;
+			_pictured = false;
+		}
+
 		if (Sections.Count == 0)
 		{
 			return LoadOutcome.Empty("Nothing on the calendar", string.Create(CultureInfo.InvariantCulture,
 				$"No {(silo ? "film" : "film or episode")} of the libraries came out in the last {DaysBack} days, and none is dated in the next {DaysAhead}."));
 		}
 
-		if (silo)
+		if (!_pictured)
 		{
-			_ = SiloRowPictures.FillAsync(jellyfinClient, [.. Sections.SelectMany(x => x.Days).SelectMany(x => x.Rows).Select(x => x.Picture)], cancel);
+			_ = FillPictures(cancel); // Silo's; nothing to do on Jellyfin
 		}
 
 		return read.Whole ? LoadOutcome.Loaded : LoadOutcome.Partly("Some of the calendar couldn't be loaded", LoadMessages.CheckServer());
 	}
+
+	private static bool Same(IReadOnlyList<CalendarSection> a, IReadOnlyList<CalendarSection> b)
+	{
+		static IEnumerable<object?> All(IReadOnlyList<CalendarSection> sections) =>
+			sections.SelectMany(s => s.Days.SelectMany(d => d.Rows.SelectMany(r => new object?[] { s.Title, d.Heading, r.Spoken }.Concat(r.Line.Items.Select(i => (object?)i.Id)))));
+		return All(a).SequenceEqual(All(b));
+	}
+
+	/// <summary>Whether two lines are the same release: the one read again of the one opened.</summary>
+	public static bool SameLine(CalendarRow a, CalendarRow b) =>
+		ReferenceEquals(a, b) || a.Line.Items.Any(x => x.Id is { } id && b.Line.Items.Any(y => y.Id == id));
 
 	/// <summary>The days as the page shows them: from today on, soonest first; then the days before it, newest first. An empty part is left out.</summary>
 	internal static IReadOnlyList<CalendarSection> SectionsOf(IReadOnlyList<BaseItemDto> items, DateOnly today)
@@ -167,6 +210,7 @@ public sealed partial class CalendarViewModel(IJellyfinClient jellyfinClient, Gl
 	[RelayCommand]
 	public async Task Open(CalendarRow row)
 	{
+		Opened = row;
 		var first = row.Line.Items[0];
 		if (first is not { Type: BaseItemDto_Type.Episode, SeriesId: { } series } || (row.Line.Items.Count == 1 && !row.IsMissing))
 		{
@@ -180,6 +224,6 @@ public sealed partial class CalendarViewModel(IJellyfinClient jellyfinClient, Gl
 			return;
 		}
 
-		ItemUserData.Say($"Couldn't open {row.Title}. {LoadMessages.CheckServer()}");
+		ItemUserData.Say($"Couldn't open {row.Title}. {LoadMessages.CheckServer(button: false)}");
 	}
 }

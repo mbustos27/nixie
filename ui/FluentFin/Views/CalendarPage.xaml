@@ -103,46 +103,50 @@
             </StackPanel>
 
             <!--  ItemsControls, not virtualizing repeaters, so Tab and the arrows reach every line  -->
-            <ItemsControl
-                x:Name="SectionsView"
-                MaxWidth="960"
-                HorizontalAlignment="Stretch"
-                IsTabStop="False"
-                ItemsPanel="{StaticResource SectionsPanel}"
-                ItemsSource="{x:Bind ViewModel.Sections, Mode=OneWay}">
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="vm:CalendarSection">
-                        <StackPanel Spacing="16">
-                            <TextBlock
-                                AutomationProperties.HeadingLevel="Level2"
-                                Style="{StaticResource GlassSectionTitleTextBlockStyle}"
-                                Text="{x:Bind Title}" />
-                            <ItemsControl
-                                IsTabStop="False"
-                                ItemsPanel="{StaticResource DaysPanel}"
-                                ItemsSource="{x:Bind Days}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate x:DataType="vm:CalendarDayRows">
-                                        <StackPanel Spacing="8">
-                                            <TextBlock
-                                                AutomationProperties.HeadingLevel="Level3"
-                                                FontWeight="SemiBold"
-                                                Foreground="{ThemeResource GlassTextSecondaryBrush}"
-                                                Text="{x:Bind Heading}" />
-                                            <ItemsControl
-                                                AutomationProperties.Name="{x:Bind Heading}"
-                                                IsTabStop="False"
-                                                ItemTemplate="{StaticResource LineTemplate}"
-                                                ItemsPanel="{StaticResource LinesPanel}"
-                                                ItemsSource="{x:Bind Rows}" />
-                                        </StackPanel>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </StackPanel>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
+            <!--  a column, not a MaxWidth on the list: a stretched list with one is centered, away from the title  -->
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" MaxWidth="960" />
+                </Grid.ColumnDefinitions>
+                <ItemsControl
+                    x:Name="SectionsView"
+                    IsTabStop="False"
+                    ItemsPanel="{StaticResource SectionsPanel}"
+                    ItemsSource="{x:Bind ViewModel.Sections, Mode=OneWay}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:CalendarSection">
+                            <StackPanel Spacing="16">
+                                <TextBlock
+                                    AutomationProperties.HeadingLevel="Level2"
+                                    Style="{StaticResource GlassSectionTitleTextBlockStyle}"
+                                    Text="{x:Bind Title}" />
+                                <ItemsControl
+                                    IsTabStop="False"
+                                    ItemsPanel="{StaticResource DaysPanel}"
+                                    ItemsSource="{x:Bind Days}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:CalendarDayRows">
+                                            <StackPanel Spacing="8">
+                                                <TextBlock
+                                                    AutomationProperties.HeadingLevel="Level3"
+                                                    FontWeight="SemiBold"
+                                                    Foreground="{ThemeResource GlassTextSecondaryBrush}"
+                                                    Text="{x:Bind Heading}" />
+                                                <ItemsControl
+                                                    AutomationProperties.Name="{x:Bind Heading}"
+                                                    IsTabStop="False"
+                                                    ItemTemplate="{StaticResource LineTemplate}"
+                                                    ItemsPanel="{StaticResource LinesPanel}"
+                                                    ItemsSource="{x:Bind Rows}" />
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </Grid>
 
             <!--  loading, nothing on it, or the server could not be read: said, with Retry  -->
             <lc:LoadStateView ShowsLoading="True" State="{x:Bind ViewModel.State}" />

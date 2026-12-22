@@ -147,7 +147,7 @@ public partial class GlobalCommands(INavigationServiceCore navigationService,
 		}
 
 		var name = string.IsNullOrWhiteSpace(of.Name) ? "this" : of.Name.Trim();
-		ItemUserData.Say(queue is null ? $"Couldn't shuffle {name}. {LoadMessages.CheckServer()}" : $"There's nothing in {name} to shuffle.");
+		ItemUserData.Say(queue is null ? $"Couldn't shuffle {name}. {LoadMessages.CheckServer(button: false)}" : $"There's nothing in {name} to shuffle.");
 		return Task.CompletedTask;
 	}
 
@@ -174,7 +174,7 @@ public partial class GlobalCommands(INavigationServiceCore navigationService,
 		{
 			if (await jellyfinClient.GetItem(id) is not { } kept)
 			{
-				ItemUserData.Say($"Couldn't continue {(string.IsNullOrWhiteSpace(item.Name) ? "this" : item.Name.Trim())}. {LoadMessages.CheckServer()}");
+				ItemUserData.Say($"Couldn't continue {(string.IsNullOrWhiteSpace(item.Name) ? "this" : item.Name.Trim())}. {LoadMessages.CheckServer(button: false)}");
 				return;
 			}
 

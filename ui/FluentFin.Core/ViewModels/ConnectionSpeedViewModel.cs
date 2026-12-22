@@ -10,8 +10,28 @@ namespace FluentFin.Core.ViewModels;
 /// Nixie 1.21: Settings &gt; Playback's connection-speed check (Controls\PlayerQualitySettingsPanel): measures the link to the server in use on
 /// a press and shows the rate with a suggested quality. The suggestion changes nothing until the user says where to use it: at home or away.
 /// </summary>
-public sealed partial class ConnectionSpeedViewModel(PlayerQualitySettings quality, Func<IConnectionProbe?> probe) : ObservableObject
+public sealed partial class ConnectionSpeedViewModel : ObservableObject
 {
+	private readonly PlayerQualitySettings quality;
+	private readonly Func<IConnectionProbe?> probe;
+
+	// (both live as long as Settings' panel)
+	public ConnectionSpeedViewModel(PlayerQualitySettings quality, Func<IConnectionProbe?> probe)
+	{
+		(this.quality, this.probe) = (quality, probe);
+		quality.PropertyChanged += (_, e) =>
+		{
+			// a quality picked in its own box: the result says what it suggests again, and can be used again
+			if (Suggested is { } choice && e.PropertyName is nameof(PlayerQualitySettings.SelectedHome) or nameof(PlayerQualitySettings.SelectedAway))
+			{
+				Suggest(choice);
+				ResultDetail = _suggestion;
+			}
+		};
+	}
+
+	private string _suggestion = "";
+
 	public const string Header = "Connection speed";
 
 	public const string Description = "Measures the connection to the server for up to 12 seconds and suggests a quality. It reads up to about 55 MB. Nothing changes until you choose.";
@@ -108,7 +128,7 @@ public sealed partial class ConnectionSpeedViewModel(PlayerQualitySettings quali
 
 		Suggest(PlayerQualitySettings.Find(result.Suggested));
 		ResultTitle = $"About {result.Label}";
-		ResultDetail = (result.Suggested.IsOriginal ? "Fast enough for every quality. Suggested: Original." : $"Suggested: {Suggested!.Name}.") + " Choose where to use it."
+		ResultDetail = _suggestion = (result.Suggested.IsOriginal ? "Fast enough for every quality. Suggested: Original." : $"Suggested: {Suggested!.Name}.") + " Choose where to use it."
 			+ (canReadLow && !result.Suggested.IsOriginal ? " Measured with small pictures, so a fast connection can be faster than this." : "");
 		HasResult = true;
 	}

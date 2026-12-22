@@ -780,6 +780,7 @@
                             Visibility="{x:Bind ViewModel.ShowsSiloProfile, Mode=OneWay}">
                             <Button
                                 x:Name="SaveToSiloProfileButton"
+                                AllowFocusWhenDisabled="True"
                                 Command="{x:Bind ViewModel.SaveToSiloProfileCommand}"
                                 Content="Save to Silo profile"
                                 Style="{StaticResource NixieCompactButtonStyle}" />

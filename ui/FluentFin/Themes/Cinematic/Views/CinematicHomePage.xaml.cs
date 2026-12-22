@@ -215,8 +215,8 @@ public sealed partial class CinematicHomePage : Page
 	protected override void OnNavigatedFrom(NavigationEventArgs e)
 	{
 		var row = ShelfRow.LastUsed is { } used && IsMine(used) ? used : null;
-		var item = row?.LastItem as BaseItemViewModel;
-		HomePlace.Remember(ViewModel.JellyfinClient.UserId, new HomePlace(PageScroller.VerticalOffset, item is null ? null : row!.Header, item?.Id));
+		var item = HomePlace.IdOf(row?.LastItem);
+		HomePlace.Remember(ViewModel.JellyfinClient.UserId, new HomePlace(PageScroller.VerticalOffset, item is null ? null : row!.Header, item));
 		base.OnNavigatedFrom(e);
 	}
 
@@ -278,7 +278,7 @@ public sealed partial class CinematicHomePage : Page
 		if (place.Row is { } header && place.ItemId is { } id && FluentFin.Services.ArrivalFocus.WhyNot(this) is null)
 		{
 			ShelfRow.Shown.FirstOrDefault(r => r.Header == header && IsMine(r))?
-				.FocusItem(x => x is BaseItemViewModel vm && vm.Id == id, FocusState.Programmatic);
+				.FocusItem(x => HomePlace.IdOf(x) == id, FocusState.Programmatic);
 		}
 
 		FluentFin.Services.NavigationService.PlacePutBack(this, "place"); // Nixie 1.7.5 (rule 10): Back's place, its time

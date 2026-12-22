@@ -105,6 +105,7 @@ public sealed class WhatsNewScreensTests : IDisposable
 		_client.Setup(x => x.GetSeriesEpisodes(Show)).ReturnsAsync((BaseItemDtoQueryResult?)null);
 		await Commands().Shuffle(show);
 		Assert.StartsWith("Couldn't shuffle Copper Mine. ", _said[1], StringComparison.Ordinal);
+		Assert.DoesNotContain("select Try again", _said[1], StringComparison.OrdinalIgnoreCase); // a notice has no such button
 		Assert.Empty(_navigation.Invocations);
 	}
 
@@ -516,6 +517,50 @@ public sealed class WhatsNewScreensTests : IDisposable
 		Assert.Equal(["Coming up", "Recently released"], page.Sections.Select(x => x.Title));
 		Assert.Equal(["Now", "Next", "Yesterday's", "Old"], page.Sections.SelectMany(x => x.Days).SelectMany(x => x.Rows).Select(x => x.Title));
 		_client.Verify(x => x.GetReleases(Today.AddDays(-CalendarViewModel.DaysBack), Today.AddDays(CalendarViewModel.DaysAhead), It.IsAny<CancellationToken>()));
+	}
+
+	[Fact]
+	public async Task Back_shows_the_calendar_as_it_was_with_its_opened_line_and_changes_only_what_changed()
+	{
+		BaseItemDto Named(string name, int days) => Dated(new() { Id = Guid.NewGuid(), Name = name, Type = BaseItemDto_Type.Movie }, days);
+		BaseItemDto a = Named("Now", 0), b = Named("Next", 5);
+		Releases([a, b]);
+		var page = Calendar();
+		Assert.False(page.CanKeep);
+		await page.OnNavigatedTo(null!);
+		var sections = page.Sections;
+		var opened = sections[0].Days[1].Rows[0];
+		await page.Open(opened);
+		await page.OnNavigatedFrom();
+		Assert.True(page.CanKeep);
+
+		await page.Returned(null!, stale: false);
+		await page.Returned(null!, stale: true); // read again, the same: the same lines
+		Assert.Same(sections, page.Sections);
+		Assert.Same(opened, page.Opened);
+
+		Releases(null); // a refresh that fails leaves it
+		await page.Returned(null!, stale: true);
+		Assert.Same(sections, page.Sections);
+
+		b.UserData = new() { Played = true };
+		Releases([a, b]);
+		await page.Returned(null!, stale: true);
+		var now = page.Sections[0].Days[1].Rows[0];
+		Assert.Equal("Watched", now.Note);
+		Assert.NotSame(opened, now);
+		Assert.True(CalendarViewModel.SameLine(now, opened));
+		Assert.False(CalendarViewModel.SameLine(page.Sections[0].Days[0].Rows[0], opened));
+	}
+
+	[Fact]
+	public void Back_to_Home_finds_a_play_on_another_device_as_it_finds_a_poster()
+	{
+		var film = new BaseItemDto { Id = Guid.NewGuid(), Name = "Heat", Type = BaseItemDto_Type.Movie };
+		var play = OtherDevices.Of([Plays("TV", film)], Me, "this-pc", DateTimeOffset.UtcNow);
+		Assert.Equal(film.Id, HomePlace.IdOf(new OtherDeviceCard(Assert.Single(play), _ => Task.CompletedTask)));
+		Assert.Equal(film.Id, HomePlace.IdOf(BaseItemViewModel.FromDto(film)));
+		Assert.Null(HomePlace.IdOf(null));
 	}
 
 	[Fact]

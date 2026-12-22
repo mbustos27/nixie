@@ -267,11 +267,12 @@ public static class LoadMessages
 	/// an answer: <see cref="Services.AnswerTrace.ServersFault"/>), the server's words (<see cref="ServerHadAProblem"/>): the client
 	/// answers null for a 5xx, so the page's "couldn't load" said the connection's.
 	/// </remarks>
-	public static string CheckServer() => Services.AnswerTrace.Current switch
+	/// <param name="button">Whether a Try again button is below the words; a notice has none.</param>
+	public static string CheckServer(bool button = true) => Services.AnswerTrace.Current switch
 	{
 		{ Withheld: { } why } => NotAsked(why), // 1.11 (silo, S4): never asked, so not "couldn't get it"
-		{ ServersFault: true } => ServerHadAProblem(),
-		_ => $"{AppIdentity.Name} couldn't get it from {ServerName()} just now. Check this PC's connection, then select Try again.",
+		{ ServersFault: true } => ServerHadAProblem(button),
+		_ => $"{AppIdentity.Name} couldn't get it from {ServerName()} just now. Check this PC's connection, then {(button ? "select Try again" : "try again")}.",
 	};
 
 	/// <summary>
@@ -322,10 +323,10 @@ public static class LoadMessages
 	public static LoadOutcome ShowingSaved() =>
 		LoadOutcome.Partly($"Can't reach {ServerName()}", "Home shows what was saved on this PC. Check this PC's connection, then select Try again.");
 
-	public static string ServerHadAProblem()
+	public static string ServerHadAProblem(bool button = true)
 	{
 		var name = ServerName();
-		return $"{(name == "the server" ? "The server" : name)} had a problem answering just now. Select Try again; if it keeps happening, its owner may need to know.";
+		return $"{(name == "the server" ? "The server" : name)} had a problem answering just now. {(button ? "Select Try again" : "Try again in a moment")}; if it keeps happening, its owner may need to know.";
 	}
 
 	/// <summary>

@@ -182,6 +182,7 @@
         <!--  1.21: Shuffle: what isn't watched yet in this library, in a random order  -->
         <Button
             x:Name="ShuffleButton"
+            AllowFocusWhenDisabled="True"
             AutomationProperties.Name="Shuffle"
             Click="ShuffleButton_Click"
             Style="{StaticResource NixieCompactIconButtonStyle}"
