@@ -147,8 +147,48 @@ public partial class SelectServerViewModel(ISettings settings,
 		}
 
 		_askedFor = (key, now, Clock());
-		ErrorMessage = Core.ServerAddressChoice.AskWords(LoginViewModel.ServerNameOf(server), choice.Url);
+		ErrorMessage = Core.ServerAddressChoice.AskWords(LoginViewModel.ServerNameOf(server), choice.Url) + (now.Names.Count > 0 && !server.OffersToRemember(now) ? Core.ServerAddressChoice.AskLess : "");
+		ShowOffer();
 		return true;
+	}
+
+	// ---- 1.22 (the review's M2): the offer to stop asking on this network. NEEDS THE OWNER'S LOOK: its place and words
+
+	/// <summary>The offer's line ("" when there is none): a server whose last sign-in chosen on this network worked.</summary>
+	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(HasRememberOffer))]
+	public partial string RememberOffer { get; set; } = "";
+
+	public bool HasRememberOffer => RememberOffer.Length > 0;
+
+	public string RememberButton => Core.ServerAddressChoice.RememberButton;
+
+	private SavedServer? _offered;
+
+	/// <summary>Shows the offer for the first saved server that has one on this network (the page opening, a question asked).</summary>
+	internal void ShowOffer()
+	{
+		var now = NetworkNow();
+		_offered = Servers.FirstOrDefault(s => s.OffersToRemember(now));
+		RememberOffer = _offered is { } server ? Core.ServerAddressChoice.RememberOffer(LoginViewModel.ServerNameOf(server)) : "";
+	}
+
+	/// <summary>The offer's button: this network is remembered for that server. Nothing signs in: the row does, without a question now.</summary>
+	[RelayCommand]
+	private void RememberNetwork()
+	{
+		var now = NetworkNow();
+		if (_offered is not { } server || !server.OffersToRemember(now) || !server.TrustNetwork(now))
+		{
+			ShowOffer(); // the network changed meanwhile: nothing is remembered
+			return;
+		}
+
+		settings.SaveServerDetails();
+		_askedFor = null;
+		_offered = null;
+		RememberOffer = "";
+		ErrorMessage = Core.ServerAddressChoice.Remembered(LoginViewModel.ServerNameOf(server), server.SignInChoice(now).Url);
 	}
 
 	/// <summary>
@@ -169,6 +209,8 @@ public partial class SelectServerViewModel(ISettings settings,
 		{
 			ErrorMessage = notice.Message;
 		}
+
+		ShowOffer(); // 1.22: a network the person signed in on by choice before
 
 		return Task.CompletedTask;
 	}
@@ -341,9 +383,15 @@ public partial class SelectServerViewModel(ISettings settings,
 			var (open, other) = await SavedSiloAtAsync(url, address, savedAt);
 			if (open is not null)
 			{
-				if (typed)
+				if (typed && open.SignInIsAway())
 				{
-					Core.ServerAddressChoice.Allow(open.AddressKey(), NetworkNow()); // 1.22: the person typed this address here: that is the yes
+					// 1.22: the person typed this address here: that is the yes, and (the review's M2) this network is remembered
+					// for it, as a typed Jellyfin address is, so a renamed Wi-Fi or a move to cable doesn't ask at every start
+					Core.ServerAddressChoice.Allow(open.AddressKey(), NetworkNow());
+					if (open.TrustNetwork(NetworkNow()))
+					{
+						settings.SaveServerDetails();
+					}
 				}
 
 				await OpenSavedServer(open);
@@ -581,7 +629,13 @@ public partial class SelectServerViewModel(ISettings settings,
 		var networkNames = NetworkNames();
 		var isLocalAddress = url.IsLocalUrl() || server.LocalNetworkNames.SequenceEqual(networkNames);
 
-		if (isLocalAddress)
+		if (isLocalAddress && server.LocalNetworkNames.Count > 0 && string.Equals(server.LocalUrl, url, StringComparison.OrdinalIgnoreCase) && !server.LocalNetworkNames.SequenceEqual(networkNames))
+		{
+			// 1.22 (the review's M2): the same address typed on another network (a renamed Wi-Fi, the same home by cable): that
+			// network is remembered beside the first, not instead of it (it replaced it, so the first one then asked)
+			server.TrustNetwork(new Core.NetworkFacts(true, networkNames));
+		}
+		else if (isLocalAddress)
 		{
 			// keep the address that just answered: the server's own LocalAddress can be unreachable from here
 			// (loopback like http://[::1]:8096, a container IP), which made every login fail

@@ -35,6 +35,24 @@ public static class ServerAddressChoice
 	public static bool OnItsNetwork(IReadOnlyList<string> localNetworkNames, NetworkFacts now) =>
 		localNetworkNames.Count > 0 && now.Names.SequenceEqual(localNetworkNames, StringComparer.Ordinal);
 
+	/// <summary>
+	/// The names to judge a server's local address by now: the current network's when the person chose to trust it
+	/// (<paramref name="trusted"/>), else the names the address was saved with. A network with no name is never trusted.
+	/// </summary>
+	public static IReadOnlyList<string> KnownNames(IReadOnlyList<string> localNetworkNames, IEnumerable<IReadOnlyList<string>> trusted, NetworkFacts now) =>
+		now.Names.Count > 0 && trusted.Any(t => t.SequenceEqual(now.Names, StringComparer.Ordinal)) ? now.Names : localNetworkNames;
+
+	/// <summary>The offer on the server list, after a sign-in the person chose here worked: said, never done by itself.</summary>
+	public static string RememberOffer(string serverName) =>
+		$"You signed in to {serverName} on this network before. {AppIdentity.Name} can sign in here without asking from now on.";
+
+	/// <summary>The offer's button.</summary>
+	public const string RememberButton = "Don't ask on this network";
+
+	/// <summary>What the offer's button did, and what it means.</summary>
+	public static string Remembered(string serverName, string url) =>
+		$"{AppIdentity.Name} will sign in to {serverName} on this network without asking. The sign-in goes to {url} without encryption, so use this only on a network you trust. Select {serverName} to sign in.";
+
 	/// <summary>Whether the address is checked by its certificate before anything is sent (https).</summary>
 	public static bool IsEncrypted(string? url) =>
 		Uri.TryCreate(url, UriKind.Absolute, out var address) && address.Scheme == Uri.UriSchemeHttps;
@@ -133,4 +151,7 @@ public static class ServerAddressChoice
 	/// <summary>The question, on the first press of the server's row: the second press is the yes.</summary>
 	public static string AskWords(string serverName, string url) =>
 		$"{serverName}'s saved address ({url}) is a home-network address without encryption, and this isn't the network it was saved on. Signing in sends the saved sign-in, or the password you type, to whatever device answers at that address here. Select {serverName} again to sign in anyway.";
+
+	/// <summary>Added to the question when the network has a name: the way to stop being asked there.</summary>
+	public const string AskLess = " After you sign in, the server list offers to stop asking on this network.";
 }

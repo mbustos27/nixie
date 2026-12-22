@@ -343,6 +343,23 @@
                 IsOpen="{x:Bind ViewModel.HasError, Mode=OneWay}"
                 Message="{x:Bind ViewModel.ErrorMessage, Mode=OneWay}"
                 Severity="Warning" />
+            <!--  1.22 (S3, S4; the review's M2): the offer to stop asking on a network the person signed in on by choice. Never done by itself. NEEDS THE OWNER'S LOOK  -->
+            <InfoBar
+                x:Name="RememberNetworkBar"
+                CornerRadius="{StaticResource GlassCardCornerRadius}"
+                IsClosable="False"
+                IsOpen="{x:Bind ViewModel.HasRememberOffer, Mode=OneWay}"
+                Message="{x:Bind ViewModel.RememberOffer, Mode=OneWay}"
+                Severity="Informational">
+                <InfoBar.ActionButton>
+                    <Button
+                        x:Name="RememberNetworkButton"
+                        AutomationProperties.Name="{x:Bind ViewModel.RememberButton}"
+                        Command="{x:Bind ViewModel.RememberNetworkCommand}"
+                        Content="{x:Bind ViewModel.RememberButton}"
+                        Style="{StaticResource NixieCompactButtonStyle}" />
+                </InfoBar.ActionButton>
+            </InfoBar>
         </StackPanel>
         </ContentControl>
     </ScrollViewer>

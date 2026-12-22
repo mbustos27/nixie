@@ -42,8 +42,51 @@ public static class SavedServerExtensions
 		}
 
 		var now = at ?? NetworkNow();
-		return FluentFin.Core.ServerAddressChoice.Decide(server.LocalUrl, server.PublicUrl, server.LocalNetworkNames, now, FluentFin.Core.ServerAddressChoice.Allowed(server.AddressKey(), now));
+		return FluentFin.Core.ServerAddressChoice.Decide(server.LocalUrl, server.PublicUrl, server.KnownNames(now), now, FluentFin.Core.ServerAddressChoice.Allowed(server.AddressKey(), now));
 	}
+
+	/// <summary>1.22: the names the server's local address is judged by now (its saved network's, or this one when the person trusted it).</summary>
+	public static IReadOnlyList<string> KnownNames(this SavedServer server, FluentFin.Core.NetworkFacts now) =>
+		FluentFin.Core.ServerAddressChoice.KnownNames(server.LocalNetworkNames, server.TrustedNetworks, now);
+
+	/// <summary>
+	/// 1.22: the person's choice to sign in on this network without being asked (the server list's offer; typing the server's
+	/// address here). False, and nothing saved, on a network with no name.
+	/// </summary>
+	public static bool TrustNetwork(this SavedServer server, FluentFin.Core.NetworkFacts now)
+	{
+		if (now.Names.Count == 0)
+		{
+			return false;
+		}
+
+		if (!server.TrustedNetworks.Any(t => t.SequenceEqual(now.Names)) && !server.LocalNetworkNames.SequenceEqual(now.Names))
+		{
+			server.TrustedNetworks.Add([.. now.Names]);
+		}
+
+		server.ChosenNetwork = [];
+		return true;
+	}
+
+	/// <summary>
+	/// 1.22: a sign-in the person chose to make (the row's yes) at this server's home address away from its known network
+	/// worked: the network is noted for the offer. True when something changed. Nothing is trusted by this.
+	/// </summary>
+	public static bool NoteChosenNetwork(this SavedServer server, FluentFin.Core.NetworkFacts now)
+	{
+		if (now.Names.Count == 0 || !server.SignInIsAway(now) || !FluentFin.Core.ServerAddressChoice.Allowed(server.AddressKey(), now) || server.ChosenNetwork.SequenceEqual(now.Names))
+		{
+			return false;
+		}
+
+		server.ChosenNetwork = [.. now.Names];
+		return true;
+	}
+
+	/// <summary>1.22: whether the server list may offer to remember this network for the server: the last sign-in chosen here worked, and it still asks.</summary>
+	public static bool OffersToRemember(this SavedServer server, FluentFin.Core.NetworkFacts now) =>
+		now.Names.Count > 0 && server.ChosenNetwork.SequenceEqual(now.Names) && server.SignInIsAway(now);
 
 	/// <summary>
 	/// 1.22: where a saved sign-in to this server goes now, and whether to ask first. A Silo server's goes to Silo's own
@@ -66,11 +109,11 @@ public static class SavedServerExtensions
 		if (!string.IsNullOrWhiteSpace(server.SiloUrl))
 		{
 			var onPublicHost = HostOf(server.SiloUrl) is { Length: > 0 } host && string.Equals(host, HostOf(server.PublicUrl), StringComparison.OrdinalIgnoreCase);
-			return !onPublicHost && FluentFin.Core.ServerAddressChoice.IsAway(server.SiloUrl, server.LocalNetworkNames, now);
+			return !onPublicHost && FluentFin.Core.ServerAddressChoice.IsAway(server.SiloUrl, server.KnownNames(now), now);
 		}
 
-		var url = FluentFin.Core.ServerAddressChoice.Decide(server.LocalUrl, server.PublicUrl, server.LocalNetworkNames, now, allowed: true).Url;
-		return url == server.LocalUrl && FluentFin.Core.ServerAddressChoice.IsAway(url, server.LocalNetworkNames, now);
+		var url = FluentFin.Core.ServerAddressChoice.Decide(server.LocalUrl, server.PublicUrl, server.KnownNames(now), now, allowed: true).Url;
+		return url == server.LocalUrl && FluentFin.Core.ServerAddressChoice.IsAway(url, server.KnownNames(now), now);
 	}
 
 	public static string GetServerUrl(this SavedServer? server) => server.GetAddressChoice().Url;

@@ -8,6 +8,19 @@ public class SavedServer
 	public string PublicUrl { get; set; } = "";
 	public string LocalUrl { get; set; } = "";
 	public List<string> LocalNetworkNames { get; set; } = [];
+
+	/// <summary>
+	/// 1.22: other networks (each by its names) the person chose to sign in on without being asked: a renamed Wi-Fi, the
+	/// same home by cable. Only ever added by the person (the server list's offer, or typing the server's address there).
+	/// Nixie 1.21 and earlier ignore it.
+	/// </summary>
+	public List<List<string>> TrustedNetworks { get; set; } = [];
+
+	/// <summary>
+	/// 1.22: the network (its names) of the last sign-in the person chose to make at this server's home address away from its
+	/// known network, when it worked. The server list offers to remember that network; nothing is remembered by itself.
+	/// </summary>
+	public List<string> ChosenNetwork { get; set; } = [];
 	public string Id { get; set; } = "";
 	public ObservableCollection<SavedUser> Users { get; set; } = [];
 

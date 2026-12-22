@@ -628,8 +628,11 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 	/// The server is saved again when it isn't (BS-m2: removed in Settings while signed in to it, "sign in to add it again"
 	/// left none). A settings file that can't be written doesn't undo the sign-in: it is logged.
 	/// </summary>
+	// 1.22 (the review's M2): a sign-in the person chose to make away from the server's known network worked: noted with
+	// the server, so the server list can OFFER to stop asking on this network. Nothing is trusted here
 	private void SignedIn(SavedServer server, string userName, SavedUser? keep)
 	{
+		server.NoteChosenNetwork(SavedServerExtensions.NetworkNow());
 		try
 		{
 			if (settings is { } saved && !saved.Servers.Contains(server) && !saved.Servers.Any(x => x.Id.Length > 0 && x.Id == server.Id))
@@ -659,6 +662,20 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 	/// <summary>174-sessions (BS-M2): a saved sign-in used again (the start, Sign in again) is the last one, when it is saved.</summary>
 	private void SignedInAgain(SavedServer server, SavedUser user)
 	{
+		// 1.22 (the review's M2): a sign-in the person chose to make away from the server's known network worked: noted with
+		// the server, so the server list can OFFER to stop asking on this network. Nothing is trusted here
+		if (server.NoteChosenNetwork(SavedServerExtensions.NetworkNow()))
+		{
+			try
+			{
+				settings?.SaveServerDetails();
+			}
+			catch (Exception ex)
+			{
+				logger.LogWarning("The network of a chosen sign-in couldn't be saved ({Error})", ex.GetType().Name);
+			}
+		}
+
 		if (!server.Users.Any(x => SavedSignIns.CanSignIn(x) && string.Equals(x.Username.Trim(), user.Username.Trim(), StringComparison.OrdinalIgnoreCase)))
 		{
 			CurrentSignIn = (user.Username, false); // 1.10 (silo): not kept, so no native session is saved with it

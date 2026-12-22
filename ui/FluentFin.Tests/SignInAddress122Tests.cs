@@ -141,7 +141,7 @@ public sealed class SignInAddress122Tests : IDisposable
 		await vm.OpenSavedServerCommand.ExecuteAsync(attic);
 
 		Assert.Empty(_asked);                                    // nothing was asked of the device at that address
-		Assert.Equal(ServerAddressChoice.AskWords("Attic", Lan), vm.ErrorMessage);
+		Assert.Equal(ServerAddressChoice.AskWords("Attic", Lan) + ServerAddressChoice.AskLess, vm.ErrorMessage);
 		Assert.True(vm.HasError);
 		_navigation.Verify(x => x.NavigateTo(It.IsAny<string>(), It.IsAny<object?>(), It.IsAny<bool>()), Times.Never);
 
@@ -184,14 +184,14 @@ public sealed class SignInAddress122Tests : IDisposable
 		{
 			_asked.Clear();
 			await vm.OpenSavedServerCommand.ExecuteAsync(attic);
-			Assert.Equal(ServerAddressChoice.AskWords("Attic", Lan), vm.ErrorMessage);
+			Assert.Equal(ServerAddressChoice.AskWords("Attic", Lan) + ServerAddressChoice.AskLess, vm.ErrorMessage);
 			_now += TimeSpan.FromSeconds(2);
 			await between();
 			_now += TimeSpan.FromSeconds(2);
 			_asked.Clear();
 			await vm.OpenSavedServerCommand.ExecuteAsync(attic);   // not the yes: the question again
 			Assert.Empty(_asked);
-			Assert.Equal(ServerAddressChoice.AskWords("Attic", Lan), vm.ErrorMessage);
+			Assert.Equal(ServerAddressChoice.AskWords("Attic", Lan) + ServerAddressChoice.AskLess, vm.ErrorMessage);
 			Assert.False(ServerAddressChoice.Allowed("attic", Cafe));
 			await vm.OnNavigatedFrom();                            // (the question left open is dropped before the next case)
 			_now += TimeSpan.FromSeconds(2);
@@ -230,7 +230,7 @@ public sealed class SignInAddress122Tests : IDisposable
 		await vm.OpenSavedServerCommand.ExecuteAsync(den);
 
 		auth.Verify(x => x.Authenticate(It.IsAny<SavedServer>(), It.IsAny<SavedUser>(), It.IsAny<CancellationToken>()), Times.Never);
-		Assert.Equal(ServerAddressChoice.AskWords("Den", "http://192.168.1.30:8290"), vm.ErrorMessage);
+		Assert.Equal(ServerAddressChoice.AskWords("Den", "http://192.168.1.30:8290") + ServerAddressChoice.AskLess, vm.ErrorMessage);
 		Assert.False(vm.Silo.IsOpen);
 
 		_now += TimeSpan.FromSeconds(2);
@@ -261,6 +261,106 @@ public sealed class SignInAddress122Tests : IDisposable
 		var saved = Opened();
 		Assert.Equal(local ? (address, "") : ("", address), (saved.LocalUrl, saved.PublicUrl));
 		Assert.Equal(local, saved.GetAddressChoice(Cafe).AskFirst); // away from home: asked about, or (public) as before
+	}
+
+	// ---- the review's M2: a network the person chose is offered, never taken
+
+	[Fact]
+	public void ASignInChosenAwayFromHome_ThatWorked_IsNotedForTheOffer_AndTrustsNothing()
+	{
+		var attic = Attic();
+		Assert.False(attic.NoteChosenNetwork(Cafe));                       // no yes was given: nothing
+		ServerAddressChoice.Allow(attic.AddressKey(), Cafe);
+		Assert.False(attic.NoteChosenNetwork(Home));                       // at home: nothing to offer
+		Assert.False(attic.NoteChosenNetwork(new NetworkFacts(true, [])));  // a network with no name can't be remembered
+		Assert.True(attic.NoteChosenNetwork(Cafe));
+		Assert.False(attic.NoteChosenNetwork(Cafe));                       // (already noted)
+
+		Assert.Equal(["CafeWifi"], attic.ChosenNetwork);
+		Assert.Empty(attic.TrustedNetworks);
+		Assert.True(attic.OffersToRemember(Cafe));
+		Assert.False(attic.OffersToRemember(Home));
+		ServerAddressChoice.Forget("attic");
+		Assert.True(attic.SignInChoice(Cafe).AskFirst);                    // a new run still asks: an offer is not a yes
+
+		// both of the service's sign-in ends note it
+		var service = File.ReadAllText(Path.Combine(FlyleafEngineTests.RepoRoot, "FluentFin", "Services", "JellyfinAuthenticationService.cs"));
+		Assert.Equal(2, service.Split("server.NoteChosenNetwork(SavedServerExtensions.NetworkNow())").Length - 1);
+	}
+
+	[Fact]
+	public async Task TheOffer_IsShown_AndOnlyItsButtonRemembersTheNetwork()
+	{
+		SavedServerExtensions.NetworkForTests.Value = Cafe;
+		var attic = Attic();
+		attic.ChosenNetwork = ["CafeWifi"];
+		_servers.Add(attic);
+		var vm = Page();
+
+		await vm.OnNavigatedTo(null!);
+
+		Assert.True(vm.HasRememberOffer);
+		Assert.Equal("You signed in to Attic on this network before. Nixie can sign in here without asking from now on.", vm.RememberOffer);
+		Assert.Equal("Don't ask on this network", vm.RememberButton);
+		Assert.Empty(attic.TrustedNetworks);                               // shown is not done
+		Assert.True(attic.SignInChoice().AskFirst);
+
+		// the network changed before the button was pressed: nothing is remembered, and the offer goes
+		SavedServerExtensions.NetworkForTests.Value = new NetworkFacts(true, ["HotelWifi"]);
+		vm.RememberNetworkCommand.Execute(null);
+		Assert.Empty(attic.TrustedNetworks);
+		Assert.False(vm.HasRememberOffer);
+
+		SavedServerExtensions.NetworkForTests.Value = Cafe;
+		vm.ShowOffer();
+		vm.RememberNetworkCommand.Execute(null);
+
+		Assert.Equal(["CafeWifi"], Assert.Single(attic.TrustedNetworks));
+		Assert.Empty(attic.ChosenNetwork);
+		Assert.Equal(["HomeWifi"], attic.LocalNetworkNames);               // home is still home
+		Assert.False(vm.HasRememberOffer);
+		Assert.Equal(ServerAddressChoice.Remembered("Attic", Lan), vm.ErrorMessage);
+		Assert.Contains("without encryption", vm.ErrorMessage, StringComparison.Ordinal);
+		_settings.Verify(x => x.SaveServerDetails(), Times.Once);
+		_navigation.Verify(x => x.NavigateTo(It.IsAny<string>(), It.IsAny<object?>(), It.IsAny<bool>()), Times.Never); // it signs in nowhere
+
+		// from now on: no question here or at home, still one anywhere else
+		Assert.False(attic.SignInChoice(Cafe).AskFirst);
+		Assert.False(attic.SignInIsAway(Cafe));
+		Assert.False(attic.SignInChoice(Home).AskFirst);
+		Assert.True(attic.SignInChoice(new NetworkFacts(true, ["HotelWifi"])).AskFirst);
+		Assert.True(attic.SignInChoice(CafeCaptive with { Names = [] }).AskFirst);
+		await vm.OpenSavedServerCommand.ExecuteAsync(attic);
+		Assert.Equal([Lan], _asked);
+	}
+
+	[Fact]
+	public async Task TheAddressTyped_OnAnotherNetwork_RemembersThatNetworkBesideTheFirst()
+	{
+		SavedServerExtensions.NetworkForTests.Value = Cafe; // (a renamed Wi-Fi, the same home by cable)
+		var attic = Attic();
+		_servers.Add(attic);
+		var vm = Page();
+
+		await vm.CheckConnectivityAndGoToLoginCommand.ExecuteAsync(Lan);
+
+		Assert.Equal(["HomeWifi"], attic.LocalNetworkNames);
+		Assert.Equal(["CafeWifi"], Assert.Single(attic.TrustedNetworks));
+		Assert.False(attic.SignInChoice(Cafe).AskFirst);
+		Assert.False(attic.SignInChoice(Home).AskFirst);
+
+		// a Silo server's own address, typed: the same (it asked at every start for good)
+		var den = Den();
+		_servers.Add(den);
+		var auth = new Mock<IJellyfinAuthenticationService>();
+		auth.Setup(x => x.Authenticate(den, It.IsAny<SavedUser>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+		var page = Page(auth.Object);
+		page.SiloIdentity = (_, _) => Task.FromResult<string?>("den");
+		await page.CheckConnectivityAndGoToLoginCommand.ExecuteAsync(den.SiloUrl);
+
+		Assert.Equal(["CafeWifi"], Assert.Single(den.TrustedNetworks));
+		Assert.False(den.SignInChoice(Cafe).AskFirst);
+		auth.Verify(x => x.Authenticate(den, It.IsAny<SavedUser>(), It.IsAny<CancellationToken>()), Times.Once);
 	}
 
 	// ---- what a typed address saves
