@@ -149,16 +149,17 @@ public sealed class LineupRepeats122Tests(ITestOutputHelper output)
 			Assert.Empty(await store.LineupDaysAsync("another sign-in"));
 			Assert.Equal(["micro:a"], (await New().CategoryWeeksAsync(key))["2026-W50"].Ids);
 
+			Assert.True(File.Exists(Path.Combine(folder, "sc", key + ".json")));
 			var read = (await store.CategoryWeeksAsync(key) as KeptCategoryWeeks)!.ReadAfter;
 			await home.Forget(server, user);
-			bool Kept() => Directory.EnumerateFiles(Path.Combine(folder, "sc"), "*", SearchOption.AllDirectories).Any(x => File.ReadAllText(x).Contains("keyword:", StringComparison.Ordinal));
-			for (var i = 0; i < 250 && Kept(); i++)
+			var file = Path.Combine(folder, "sc", key + ".json");
+			for (var i = 0; i < 250 && File.Exists(file); i++)
 			{
 				await Task.Delay(20); // the sign-out deletes the file behind it
 			}
 
 			await store.SaveLineupDay("2026-12-13", ["keyword:13"], key, read); // a build that began before the sign-out
-			Assert.False(Kept());
+			Assert.False(File.Exists(file));
 			Assert.Empty(await New().LineupDaysAsync(key));
 		}
 		finally

@@ -561,6 +561,12 @@ server's own keywords win, and those the index already had are kept when many ti
 more of those that had some, and at least 20 titles or more than half of them (`KeepKnown`, on both the titles' read and the
 native step's). Fewer are corrections, and go. A small read of what was added can't always tell; the day's whole read does.
 
+**Franchises a server doesn't name (1.22).** A film's franchise is its box set's TMDb id. A server whose box sets are off sends
+none, so Franchises and Next in are made from the titles there (`SmartCollections\TitleSeries.cs`), with no request: numbered
+titles and titles that share the words before a colon, a dash or "and the", each backed by the films' people, studios, genres
+and years. A wrong series is worse than a missed one: a studio alone never makes a pair. Off once 1 % of the films name a TMDb
+collection.
+
 **A pause.** One longer than `BusyWaitMost` (10 s) fails a read at once with no request, as S2's do: a page's cards are the
 index's, and the index's pages wait at their own pace. A shorter one is waited out.
 
