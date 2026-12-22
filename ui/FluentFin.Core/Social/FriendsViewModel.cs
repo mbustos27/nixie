@@ -361,6 +361,7 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 	// a friend's title is named under the same rule as a suggestion's (SuggestionNames): asked once a visit for each title
 	private readonly Dictionary<PackTitle, string?> _statusNames = [];
 	private readonly HashSet<PackTitle> _statusAsked = [];
+	private int _statusLimits; // goes up when the names are forgotten: an answer asked for before that was for other limits, or another profile
 
 	/// <summary>The name to show for a title a friend watches; null while it isn't known that this profile may read it, and when it may not.</summary>
 	private string? NameOf(PackTitle title)
@@ -384,10 +385,11 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 
 		async Task AskAsync()
 		{
+			var limits = _statusLimits;
 			var check = await Task.Run(() => names.CheckAsync([title])).ConfigureAwait(false);
 			_screen.Run(() =>
 			{
-				if (_statusAsked.Contains(title))
+				if (limits == _statusLimits && _statusAsked.Contains(title))
 				{
 					_statusNames[title] = check.Open ? title.Name : check.Names?.GetValueOrDefault(title);
 					Reload();
@@ -398,6 +400,7 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 
 	private void ForgetStatusNames()
 	{
+		_statusLimits++;
 		_statusNames.Clear();
 		_statusAsked.Clear();
 	}

@@ -123,6 +123,49 @@ public sealed class SuggestionNamesTests : IDisposable
 
 	private static string All(FriendsViewModel page) => string.Join("|", page.Suggestions.Select(s => $"{s.FullName} {string.Join(",", s.Titles.Select(t => t.Name))} {s.Note}")) + page.Notice + page.SuggestionsEmpty;
 
+	/// <summary>
+	/// 1.23, minor 4: the check of a friend's title was on its way when the limits changed. The names were forgotten and asked for again, and the
+	/// old answer, which arrived after that, named the title under limits that no longer held.
+	/// </summary>
+	[Fact]
+	public async Task A_name_check_on_its_way_when_the_limits_change_does_not_name_what_a_friend_watches()
+	{
+		var before = SessionInfo.CurrentUser;
+		try
+		{
+			_user = SessionInfo.CurrentUser = new() { Id = _userId, Policy = new UserPolicy { MaxParentalRating = 10 } };
+			using var world = new StatusWorld();
+			var (sam, bob) = await world.Friends();
+			Assert.Null(await sam.Status.ShareAsync(bob.Me, Social.Sync.ShareLevel.Watching));
+			sam.Status.Playing(Fine.Tmdb, false, () => Task.FromResult<Social.Sync.WatchedTitle?>(new Social.Sync.WatchedTitle(Fine)));
+			await Until(() => bob.Status.Of(sam.Me).Presence.What?.Title.Name == Fine.Name);
+
+			var names = await Names();
+			var held = _slow = new(TaskCreationOptions.RunContinuationsAsynchronously);
+			var page = bob.Page(names);
+			await Until(() => _asked == 1); // the check is on its way, under the limits as they were
+			var row = page.Friends.Single();
+			Assert.Equal("Watching", row.Line);
+
+			_slow = null;
+			_shown.Clear(); // stricter limits: the server no longer shows this profile the film
+			SessionInfo.SetPolicy(_userId, new UserPolicy { MaxParentalRating = 1 });
+			await Until(() => _asked == 2); // asked again, and answered: not shown
+			await Task.Delay(150);
+			Assert.Equal("Watching", row.Line);
+
+			_shown.Add(Film(1).Id!.Value); // what the first check found: the film was shown then
+			held.SetResult();
+			await Task.Delay(400);
+			Assert.Equal(("Watching", null, 2), (page.Friends.Single().Line, page.Friends.Single().Watching, _asked));
+			page.Leave();
+		}
+		finally
+		{
+			SessionInfo.CurrentUser = before;
+		}
+	}
+
 	/// <summary>1.23 (friend status): the title a friend watches is named under the same rule as one they suggest.</summary>
 	[Fact]
 	public async Task What_a_friend_is_watching_is_named_only_as_far_as_the_age_limit_goes()
