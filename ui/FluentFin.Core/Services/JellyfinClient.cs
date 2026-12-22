@@ -92,7 +92,7 @@ public partial class JellyfinClient(ILogger<JellyfinClient> logger,
 		Microsoft.Kiota.Http.HttpClientLibrary.KiotaClientFactory.Create(new SignInWatch(baseUrl, token, logger)
 		{
 			InnerHandler = new AnswerWatch { InnerHandler = network ?? Microsoft.Kiota.Http.HttpClientLibrary.KiotaClientFactory.GetDefaultHttpMessageHandler() },
-		}); // 1.9.1 (silo): the index's reads and the sign-in hand a long Retry-After to the app (RetryAfterHeader.RequestOption, per request); the rest keep Kiota's waits
+		}, [RetryAfterHeader.SameServer]); // 1.22: a redirect to another host, port or scheme is not followed (the token would go along) // 1.9.1 (silo): the index's reads and the sign-in hand a long Retry-After to the app (RetryAfterHeader.RequestOption, per request); the rest keep Kiota's waits
 
 	/// <summary>
 	/// fluentfin-mpv (startup-perf, O13): the device profile ready for the selected player. A probe that fails (the Windows
