@@ -385,13 +385,11 @@ public partial class SelectServerViewModel(ISettings settings,
 			{
 				if (typed && open.SignInIsAway())
 				{
-					// 1.22: the person typed this address here: that is the yes, and (the review's M2) this network is remembered
-					// for it, as a typed Jellyfin address is, so a renamed Wi-Fi or a move to cable doesn't ask at every start
+					// 1.22: the person typed this address here: that is the yes, for this network and this run. Nothing is
+					// remembered by it (the security review's Major 2: it was, for good, before any sign-in, also when the
+					// server's own id couldn't be read: a typo or a device at that address made this network a trusted one).
+					// After a sign-in that works, the server list offers to remember the network
 					Core.ServerAddressChoice.Allow(open.AddressKey(), NetworkNow());
-					if (open.TrustNetwork(NetworkNow()))
-					{
-						settings.SaveServerDetails();
-					}
 				}
 
 				await OpenSavedServer(open);
@@ -631,9 +629,12 @@ public partial class SelectServerViewModel(ISettings settings,
 
 		if (isLocalAddress && server.LocalNetworkNames.Count > 0 && string.Equals(server.LocalUrl, url, StringComparison.OrdinalIgnoreCase) && !server.LocalNetworkNames.SequenceEqual(networkNames))
 		{
-			// 1.22 (the review's M2): the same address typed on another network (a renamed Wi-Fi, the same home by cable): that
-			// network is remembered beside the first, not instead of it (it replaced it, so the first one then asked)
-			server.TrustNetwork(new Core.NetworkFacts(true, networkNames));
+			// 1.22: the same address typed on another network (a renamed Wi-Fi, the same home by cable): the first network
+			// stays the server's own (this one replaced it, so the first one then asked). Typing it is the yes for this
+			// network and this run only (the security review's Major 2: the id an address answers with is public, so this
+			// remembered a network for good before any sign-in). After a sign-in that works, the server list offers to
+			// remember the network
+			Core.ServerAddressChoice.Allow(server.AddressKey(), NetworkNow());
 		}
 		else if (isLocalAddress)
 		{

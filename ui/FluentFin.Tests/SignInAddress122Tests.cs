@@ -334,33 +334,110 @@ public sealed class SignInAddress122Tests : IDisposable
 		Assert.Equal([Lan], _asked);
 	}
 
-	[Fact]
-	public async Task TheAddressTyped_OnAnotherNetwork_RemembersThatNetworkBesideTheFirst()
+	// ---- the security review's Major 2: a typed address is a yes for this run, never a network remembered for good
+
+	// nothing of the server's networks changed, nothing was saved for it, and a new run on this network asks again
+	private void AssertNothingRemembered(SavedServer server)
 	{
-		SavedServerExtensions.NetworkForTests.Value = Cafe; // (a renamed Wi-Fi, the same home by cable)
+		Assert.Empty(server.TrustedNetworks);
+		Assert.Empty(server.ChosenNetwork);
+		Assert.Equal(["HomeWifi"], server.LocalNetworkNames);
+		ServerAddressChoice.Forget(server.AddressKey());      // the next start: a new run remembers no yes
+		Assert.True(server.SignInChoice(Cafe).AskFirst);
+		Assert.True(server.SignInChoice(CafeCaptive).AskFirst);
+		Assert.False(server.SignInChoice(Home).AskFirst);
+	}
+
+	/// <summary>
+	/// A saved Silo server's address typed away from home, where Silo's own id can or can't be read (anything can sit at
+	/// the address): typing it lets this one sign-in go, and when that fails nothing was remembered.
+	/// </summary>
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task ASiloAddressTyped_AwayFromHome_WhoseSignInFails_RemembersNothing(bool identityRead)
+	{
+		SavedServerExtensions.NetworkForTests.Value = Cafe;
+		var den = Den();
+		_servers.Add(den);
+		var auth = new Mock<IJellyfinAuthenticationService>();
+		auth.Setup(x => x.Authenticate(den, It.IsAny<SavedUser>(), It.IsAny<CancellationToken>())).ReturnsAsync(false); // refused, or nothing answered
+		var vm = Page(auth.Object);
+		vm.SiloIdentity = (_, _) => identityRead ? Task.FromResult<string?>("den") : throw new HttpRequestException("nothing readable there");
+
+		await vm.CheckConnectivityAndGoToLoginCommand.ExecuteAsync(den.SiloUrl);
+
+		auth.Verify(x => x.Authenticate(den, It.IsAny<SavedUser>(), It.IsAny<CancellationToken>()), Times.Once); // typing it was the yes
+		Assert.True(ServerAddressChoice.Allowed("den", Cafe));  // for this run, on this network
+		Assert.False(ServerAddressChoice.Allowed("den", new NetworkFacts(true, ["HotelWifi"])));
+		_settings.Verify(x => x.SaveServerDetails(), Times.Never);
+		Assert.False(vm.HasRememberOffer);
+		AssertNothingRemembered(den);
+	}
+
+	[Fact]
+	public async Task ASiloAddressTyped_AwayFromHome_ThenTheSignInLeftUnfinished_RemembersNothing()
+	{
+		SavedServerExtensions.NetworkForTests.Value = Cafe;
+		var den = Den();
+		den.Users.Clear();                                      // no saved sign-in: Silo's own sign-in opens, and is left
+		_servers.Add(den);
+		var vm = Page(new Mock<IJellyfinAuthenticationService>().Object);
+		vm.SiloIdentity = (_, _) => Task.FromResult<string?>(null);
+
+		await vm.CheckConnectivityAndGoToLoginCommand.ExecuteAsync(den.SiloUrl);
+		Assert.True(vm.Silo.IsOpen);
+		await vm.OnNavigatedFrom();                             // cancelled: the page is left
+
+		_settings.Verify(x => x.SaveServerDetails(), Times.Never);
+		AssertNothingRemembered(den);
+	}
+
+	/// <summary>
+	/// A saved Jellyfin server's home address typed on another network: the device there answers the public question with
+	/// the server's id (anyone can). The sign-in page opens for this run; no sign-in was made, so nothing is remembered.
+	/// </summary>
+	[Fact]
+	public async Task AJellyfinAddressTyped_AwayFromHome_BeforeAnySignIn_RemembersNothing()
+	{
+		SavedServerExtensions.NetworkForTests.Value = Cafe;
 		var attic = Attic();
 		_servers.Add(attic);
 		var vm = Page();
 
 		await vm.CheckConnectivityAndGoToLoginCommand.ExecuteAsync(Lan);
 
-		Assert.Equal(["HomeWifi"], attic.LocalNetworkNames);
-		Assert.Equal(["CafeWifi"], Assert.Single(attic.TrustedNetworks));
-		Assert.False(attic.SignInChoice(Cafe).AskFirst);
-		Assert.False(attic.SignInChoice(Home).AskFirst);
+		_navigation.Verify(x => x.NavigateTo("FluentFin.ViewModels.LoginViewModel", attic, false), Times.Once);
+		Assert.False(attic.SignInChoice(Cafe).AskFirst);        // this run: the typed password may go
+		Assert.Equal((Lan, ""), (attic.LocalUrl, attic.PublicUrl));
+		AssertNothingRemembered(attic);
+	}
 
-		// a Silo server's own address, typed: the same (it asked at every start for good)
+	/// <summary>The way to remember stays the offer: after a typed address's sign-in worked, the list offers, and only its button remembers.</summary>
+	[Fact]
+	public async Task ATypedAddress_WhoseSignInWorked_IsOffered_NotRemembered()
+	{
+		SavedServerExtensions.NetworkForTests.Value = Cafe;
 		var den = Den();
 		_servers.Add(den);
 		var auth = new Mock<IJellyfinAuthenticationService>();
-		auth.Setup(x => x.Authenticate(den, It.IsAny<SavedUser>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
-		var page = Page(auth.Object);
-		page.SiloIdentity = (_, _) => Task.FromResult<string?>("den");
-		await page.CheckConnectivityAndGoToLoginCommand.ExecuteAsync(den.SiloUrl);
+		// the service's sign-in ends note the network when the sign-in worked (NoteChosenNetwork; its own test is above)
+		auth.Setup(x => x.Authenticate(den, It.IsAny<SavedUser>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => den.NoteChosenNetwork(Cafe));
+		var vm = Page(auth.Object);
+		vm.SiloIdentity = (_, _) => Task.FromResult<string?>("den");
 
+		await vm.CheckConnectivityAndGoToLoginCommand.ExecuteAsync(den.SiloUrl);
+
+		_navigation.Verify(x => x.NavigateTo("FluentFin.ViewModels.ShellViewModel", null, false), Times.Once);
+		Assert.Empty(den.TrustedNetworks);
+		Assert.Equal(["CafeWifi"], den.ChosenNetwork);
+		ServerAddressChoice.Forget("den");                      // the next start still asks
+		Assert.True(den.SignInChoice(Cafe).AskFirst);
+		await vm.OnNavigatedTo(null!);                          // and the server list offers
+		Assert.True(vm.HasRememberOffer);
+		vm.RememberNetworkCommand.Execute(null);
 		Assert.Equal(["CafeWifi"], Assert.Single(den.TrustedNetworks));
 		Assert.False(den.SignInChoice(Cafe).AskFirst);
-		auth.Verify(x => x.Authenticate(den, It.IsAny<SavedUser>(), It.IsAny<CancellationToken>()), Times.Once);
 	}
 
 	// ---- what a typed address saves
