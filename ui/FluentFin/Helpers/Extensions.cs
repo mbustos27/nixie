@@ -22,27 +22,29 @@ public static class SavedServerExtensions
 			return "";
 		}
 
-		// if not internet, try local
-		if (!NetworkHelper.Instance.ConnectionInformation.IsInternetAvailable)
-		{
-			return server.LocalUrl;
-		}
+		// 1.21.1 (S3, S4): the rule is Core's (ServerAddressChoice: the address that answered on this network first, then local
+		// with no internet or on the server's own network, else public; never an empty one while the other is filled)
+		var connection = NetworkHelper.Instance.ConnectionInformation;
+		var internet = connection.IsInternetAvailable;
+		IReadOnlyList<string> networkNames = [.. connection.NetworkNames];
+		return FluentFin.Core.ServerAddressChoice.Pick(server.LocalUrl, server.PublicUrl, internet, networkNames, server.LocalNetworkNames,
+			FluentFin.Core.ServerAddressChoice.AnsweredFor(server.Id, internet, networkNames));
+	}
 
-		var networkNames = NetworkHelper.Instance.ConnectionInformation.NetworkNames;
-		if (networkNames.Count != server.LocalNetworkNames.Count)
+	/// <summary>
+	/// 1.21.1 (S3): <paramref name="url"/> just answered for this server: this run uses it on this network (kept in memory only).
+	/// Never throws: with the network's facts unreadable, nothing is noted and the rule decides as before.
+	/// </summary>
+	public static void NoteAnswered(this SavedServer? server, string url)
+	{
+		try
 		{
-			return server.PublicUrl;
+			var connection = NetworkHelper.Instance.ConnectionInformation;
+			FluentFin.Core.ServerAddressChoice.NoteAnswered(server?.Id, url, connection.IsInternetAvailable, [.. connection.NetworkNames]);
 		}
-
-		for (int i = 0; i < networkNames.Count; i++)
+		catch (Exception)
 		{
-			if (networkNames[i] != server.LocalNetworkNames[i])
-			{
-				return server.PublicUrl;
-			}
 		}
-
-		return server.LocalUrl;
 	}
 
 	public static bool IsLocalUrl(this string url)
