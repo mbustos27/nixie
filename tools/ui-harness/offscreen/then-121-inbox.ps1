@@ -135,7 +135,7 @@ $ibToggle = Ib-Switch
 if ($ibToggle) { $ibToggle.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle() }
 Check "inbox121 [$ibTag]: turned off, it says so" ((Ib-Has 'Off.' 8) -and -not (Ib-On)) ''
 Open-Nav 'Friends'
-Check "inbox121 [$ibTag]: Friends then says it is off, with the switch right there, and offers no link" ((Wait-Ui -Name 'The friend inbox is off' -Contains -OffscreenToo -Seconds 10) -and [bool](Find-Ui -Name 'Friend inbox' -Type 'Button' -OffscreenToo) -and -not (Find-Ui -Name 'Your friend link' -Type 'Edit'))) ''
+Check "inbox121 [$ibTag]: Friends then says it is off, with the switch right there, and offers no link" ((Wait-Ui -Name 'The friend inbox is off' -Contains -OffscreenToo -Seconds 10) -and [bool](Find-Ui -Name 'Friend inbox' -Type 'Button' -OffscreenToo) -and -not (Find-Ui -Name 'Your friend link' -Type 'Edit')) ''
 Shot 'inbox-friends-off'
 
 # ---- 7. two windows of one data folder
