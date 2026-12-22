@@ -86,4 +86,10 @@ public static class TrackListLayout
 		var at = top < offset ? top : top + height > offset + viewport ? top + height - viewport : offset;
 		return Math.Clamp(Math.Min(at, top), 0, hidden); // a row taller than the list shows from its top
 	}
+
+	/// <summary>Cinematic's panel drops from the top: under a list's own top, the panel's padding and border and a margin above the window's end.</summary>
+	public const double Under = 20 + 1 + 8;
+
+	/// <summary>The room a list of a panel that drops from the top has: from the list's top down to the window's end, less <see cref="Under"/>.</summary>
+	public static double RoomUnder(double windowHeight, double listTop) => windowHeight - listTop - Under;
 }

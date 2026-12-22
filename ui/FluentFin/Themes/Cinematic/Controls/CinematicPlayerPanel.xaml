@@ -60,6 +60,7 @@
             BorderBrush="{ThemeResource GlassStrokeBrush}"
             BorderThickness="1"
             CornerRadius="8"
+            PointerWheelChanged="Panel_PointerWheelChanged"
             Visibility="Collapsed">
             <Grid>
                 <!--  Info  -->
@@ -115,11 +116,25 @@
                         Spacing="2" />
                 </ScrollViewer>
 
-                <!--  Audio and subtitles: the same choices as the shared menu, laid out in columns  -->
-                <Grid
+                <!--
+                    Audio and subtitles: the same choices as the shared menu, laid out in columns. Its two lists follow the shared
+                    menu's rule (TrackListLayout): the window's room under them, a mid-row cut when that is short, a mark that
+                    stays while rows are hidden, and the row the keyboard lands on scrolled into view. Until then they were not
+                    scrolled at all: at the smallest window two of seven subtitle choices showed and nothing reached the rest.
+                    In a window narrower than the columns the part scrolls sideways (the episodes' way). The arrows move between
+                    its choices (XYFocusKeyboardNavigation: until now only Tab and a gamepad's D-pad did)
+                -->
+                <ScrollViewer
                     x:Name="TracksPart"
-                    ColumnSpacing="28"
+                    HorizontalScrollBarVisibility="Auto"
+                    HorizontalScrollMode="Auto"
+                    VerticalScrollBarVisibility="Disabled"
+                    VerticalScrollMode="Disabled"
                     Visibility="Collapsed">
+                <Grid
+                    x:Name="TracksColumns"
+                    ColumnSpacing="28"
+                    XYFocusKeyboardNavigation="Enabled">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="300" />
                         <ColumnDefinition Width="300" />
@@ -131,20 +146,64 @@
                     </Grid.RowDefinitions>
                     <StackPanel Grid.RowSpan="2" Spacing="6">
                         <TextBlock Style="{StaticResource CinematicKickerTextBlockStyle}" Text="AUDIO" />
-                        <StackPanel
-                            x:Name="AudioList"
-                            AutomationProperties.Name="Audio"
-                            Spacing="2" />
+                        <Grid>
+                            <ScrollViewer
+                                x:Name="AudioScroller"
+                                SizeChanged="TrackList_SizeChanged"
+                                VerticalScrollBarVisibility="Auto"
+                                ViewChanged="TrackList_ViewChanged">
+                                <StackPanel
+                                    x:Name="AudioList"
+                                    Margin="0,0,8,0"
+                                    AutomationProperties.Name="Audio"
+                                    GotFocus="TrackList_GotFocus"
+                                    SizeChanged="TrackList_SizeChanged"
+                                    Spacing="2" />
+                            </ScrollViewer>
+                            <Border
+                                x:Name="AudioScrollMark"
+                                Width="3"
+                                Margin="0,0,1,0"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Top"
+                                AutomationProperties.AccessibilityView="Raw"
+                                Background="{ThemeResource GlassTextSecondaryBrush}"
+                                CornerRadius="1.5"
+                                IsHitTestVisible="False"
+                                Visibility="Collapsed" />
+                        </Grid>
                     </StackPanel>
                     <StackPanel Grid.RowSpan="2" Grid.Column="1" Spacing="6">
                         <TextBlock
                             x:Name="TracksSubtitlesHeading"
                             Style="{StaticResource CinematicKickerTextBlockStyle}"
                             Text="SUBTITLES" />
-                        <StackPanel
-                            x:Name="SubtitleList"
-                            AutomationProperties.Name="Subtitles"
-                            Spacing="2" />
+                        <Grid>
+                            <ScrollViewer
+                                x:Name="SubtitleScroller"
+                                SizeChanged="TrackList_SizeChanged"
+                                VerticalScrollBarVisibility="Auto"
+                                ViewChanged="TrackList_ViewChanged">
+                                <StackPanel
+                                    x:Name="SubtitleList"
+                                    Margin="0,0,8,0"
+                                    AutomationProperties.Name="Subtitles"
+                                    GotFocus="TrackList_GotFocus"
+                                    SizeChanged="TrackList_SizeChanged"
+                                    Spacing="2" />
+                            </ScrollViewer>
+                            <Border
+                                x:Name="SubtitleScrollMark"
+                                Width="3"
+                                Margin="0,0,1,0"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Top"
+                                AutomationProperties.AccessibilityView="Raw"
+                                Background="{ThemeResource GlassTextSecondaryBrush}"
+                                CornerRadius="1.5"
+                                IsHitTestVisible="False"
+                                Visibility="Collapsed" />
+                        </Grid>
                     </StackPanel>
                     <StackPanel
                         x:Name="SubtitleTools"
@@ -197,6 +256,7 @@
                         Content="Subtitle tools"
                         Style="{StaticResource NixieCompactButtonStyle}" />
                 </Grid>
+                </ScrollViewer>
 
                 <TextBlock
                     x:Name="EmptyText"
