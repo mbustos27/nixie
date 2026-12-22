@@ -284,6 +284,53 @@ public sealed class TrackListCutTests
 		Assert.Equal(24 + 300 + 26 + 20, TrackListLayout.BesideAudio);
 	}
 
+	// -- Cinematic: an arrow steps the keyboard one choice; the list's scroller never takes the key ---------------------------
+
+	[Theory]
+	[InlineData(38, PanelMove.Up)] // a keyboard's arrows
+	[InlineData(40, PanelMove.Down)]
+	[InlineData(37, PanelMove.Left)]
+	[InlineData(39, PanelMove.Right)]
+	[InlineData(203, PanelMove.Up)] // the D-pad
+	[InlineData(204, PanelMove.Down)]
+	[InlineData(205, PanelMove.Left)]
+	[InlineData(206, PanelMove.Right)]
+	[InlineData(211, PanelMove.Up)] // the left stick
+	[InlineData(212, PanelMove.Down)]
+	[InlineData(214, PanelMove.Left)]
+	[InlineData(213, PanelMove.Right)]
+	public void An_arrow_and_the_dpad_ask_for_the_same_step(int key, PanelMove move) => Assert.Equal(move, PanelArrows.Of(key));
+
+	[Theory]
+	[InlineData(13)] // Enter picks
+	[InlineData(32)] // Space
+	[InlineData(9)] // Tab
+	[InlineData(27)] // Esc closes
+	[InlineData(33)] // Page Up
+	[InlineData(34)]
+	[InlineData(36)] // Home
+	[InlineData(35)]
+	[InlineData(195)] // the gamepad's A
+	[InlineData(0)]
+	public void No_other_key_is_a_step(int key) => Assert.Null(PanelArrows.Of(key));
+
+	/// <summary>
+	/// The key is taken on each list itself, inside its scroller, so the scroller's own Up and Down (a third of the list a press,
+	/// the keyboard left behind out of view) never run; the step is always handled, moved or not.
+	/// </summary>
+	[Fact]
+	public void Cinematics_lists_take_the_arrows_before_their_scrollers_do()
+	{
+		foreach (var name in new[] { "AudioList", "SubtitleList", "TracksColumns" })
+		{
+			Assert.Equal("Tracks_KeyDown", (string?)InCinematic(name).Attribute("KeyDown"));
+		}
+
+		Assert.Null(InCinematic("AudioScroller").Attribute("KeyDown"));
+		Assert.Matches(@"PanelArrows\.Of\(\(int\)e\.Key\) is not \{ \} move\)\s*\{\s*return;\s*\}\s*e\.Handled = true;", s_cinematicCode);
+		Assert.Contains("FocusManager.TryMoveFocus(way, new FindNextElementOptions { SearchRoot = this });", s_cinematicCode, StringComparison.Ordinal);
+	}
+
 	// -- the menus use the rule ---------------------------------------------------------------------------------------------
 
 	[Theory]
