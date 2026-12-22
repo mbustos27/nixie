@@ -1922,9 +1922,27 @@ public sealed partial class MpvPlayerControls : UserControl
 	/// 1.2.0 (seen at 1100 px): the selections set while the panel opened did not show (its radio buttons are made only
 	/// once it is open), so neither list said what plays; they are set again now, still without choosing anything.
 	/// </summary>
+	private void OnTrackListViewChanged(object? sender, ScrollViewerViewChangedEventArgs e) => ShowMoreBelow();
+
+	private void OnTrackListSizeChanged(object sender, SizeChangedEventArgs e) => ShowMoreBelow();
+
+	/// <summary>
+	/// Under a track list that goes on past its place, "More below", until its last choice is in view. The lists' scroll bars hide
+	/// themselves, so without this a list cut at a row's edge looked complete (seven subtitle choices showed as five).
+	/// </summary>
+	private void ShowMoreBelow()
+	{
+		AudioMoreNote.Visibility = VisibleIf(MoreBelow(AudioTracksScroller.VerticalOffset, AudioTracksScroller.ScrollableHeight));
+		SubtitleMoreNote.Visibility = VisibleIf(MoreBelow(SubtitleTracksScroller.VerticalOffset, SubtitleTracksScroller.ScrollableHeight));
+	}
+
+	/// <summary>Part of a list is still below what shows (half a pixel of slack for a fractional scale).</summary>
+	public static bool MoreBelow(double offset, double scrollable) => scrollable - offset > 0.5;
+
 	private void OnTracksMenuOpened(object? sender, object e)
 	{
 		OnMenuOpened(sender, e);
+		ShowMoreBelow();
 		_fillingSubtitles = true;
 		try
 		{
