@@ -275,7 +275,7 @@ public sealed class FriendInboxAppTests : IDisposable
 	}
 
 	[Fact]
-	public async Task A_watch_invite_is_filled_in_and_joining_it_still_asks()
+	public async Task A_friends_watch_invite_is_filled_in_and_never_joined_by_itself()
 	{
 		var (sam, bob) = await Friends();
 		using var session = new WatchTogetherSession();
@@ -286,10 +286,18 @@ public sealed class FriendInboxAppTests : IDisposable
 		await Until(() => screen.JoinText == code);
 		Assert.Equal("Bob sent this invite. Press Join to watch with them.", screen.FromInbox);
 		Assert.False(session.IsActive); // nothing is joined by itself
+
+		// another code in the box is a stranger's, as ever
+		using var other = SocialIdentity.Create("Bob");
+		screen.JoinText = WatchInvite.Create("127.0.0.1", 47821, "Bob", DateTimeOffset.UtcNow).Signed(other).ToCode();
 		await screen.JoinCommand.ExecuteAsync(null);
 		Assert.True(screen.HasJoinQuestion);
-		Assert.False(session.IsActive);
 		screen.CancelJoinCommand.Execute(null);
+
+		// the friend's own: their key sealed it, so Join is all it takes (nobody listens there)
+		screen.JoinText = code;
+		await screen.JoinCommand.ExecuteAsync(null);
+		Assert.Equal((false, true, false), (screen.HasJoinQuestion, screen.HasNotice, session.IsActive));
 		Assert.Null(sam.Inbox.WaitingInvite);
 	}
 
@@ -448,7 +456,7 @@ public sealed class FriendInboxAppTests : IDisposable
 		}
 	}
 
-	private sealed class Memory : ILocalSettingsService
+	internal sealed class Memory : ILocalSettingsService
 	{
 		private readonly ConcurrentDictionary<string, object?> _all = new();
 

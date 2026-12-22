@@ -24,6 +24,7 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 	private readonly WatchTogetherSession _session;
 	private readonly SocialStore _store;
 	private readonly FriendInbox? _inbox;
+	private string? _friendsInvite;
 
 	public WatchTogetherViewModel(WatchTogetherSession session, SocialStore store, FriendInbox? inbox = null)
 	{
@@ -62,7 +63,7 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 
 	private void OnInbox() => OnScreen(TakeFromInbox);
 
-	/// <summary>A code that came is only filled in: Join and Connect stay the user's, with the question any unknown invite gets.</summary>
+	/// <summary>A code that came is only filled in: Join and Connect stay the user's.</summary>
 	private void TakeFromInbox()
 	{
 		if (AwaitingAnswer)
@@ -75,7 +76,7 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 		}
 		else if (CanStart && string.IsNullOrWhiteSpace(JoinText) && _inbox?.WaitingInvite is { WatchCode: { } invite } sender)
 		{
-			JoinText = invite;
+			JoinText = _friendsInvite = invite; // sealed by an added friend's key, so Join asks nothing more; any other text in the box is asked about
 			FromInbox = $"{sender.From.Name} sent this invite. Press Join to watch with them.";
 			SendTo = Friends.FirstOrDefault(f => f.Address.Id == sender.From.Id) ?? SendTo; // the answer goes back to them
 		}
@@ -337,7 +338,7 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 	/// <summary>What to ask before joining this invite; null when an added friend's key signed it, or when it is no invite or has run out (joining says so without connecting).</summary>
 	private string? UnknownHost(string code)
 	{
-		if (WatchInvite.TryParse(code) is not { } invite || invite.IsExpired(DateTimeOffset.UtcNow) || invite.TrustedBy(_store.Friends()) is not null)
+		if (code.Trim() == _friendsInvite || WatchInvite.TryParse(code) is not { } invite || invite.IsExpired(DateTimeOffset.UtcNow) || invite.TrustedBy(_store.Friends()) is not null)
 		{
 			return null;
 		}
