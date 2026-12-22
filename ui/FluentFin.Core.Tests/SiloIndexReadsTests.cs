@@ -717,6 +717,15 @@ internal sealed class FakeSilo
 
 	public int InvalidCursors { get; set; }
 
+	/// <summary>1.22: the server stops sending keywords in its lists (as one did on 10 December 2026).</summary>
+	public void DropKeywords()
+	{
+		foreach (var title in _titles)
+		{
+			title["keywords"] = new JsonArray();
+		}
+	}
+
 	/// <summary>listUserLibraries' answer: box sets off in both (the box-set step asks nothing more).</summary>
 	public string Libraries { get; set; } = """{"items":[{"id":"1","name":"Movies","type":"movies","box_sets_enabled":false},{"id":"2","name":"Shows","type":"series","box_sets_enabled":false}]}""";
 

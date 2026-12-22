@@ -172,7 +172,7 @@ public sealed class KeywordBuilder : ISmartCollectionBuilder
 	{
 		var tmdb = context.Outside.KeywordNames;
 		var groups = context.Titles.Entries
-			.SelectMany(x => x.Tags.Where(t => Keywords.NameOf(t, tmdb) is not null).Select(t => (Tag: t, Entry: x)))
+			.SelectMany(x => x.AllTags.Where(t => Keywords.NameOf(t, tmdb) is not null).Select(t => (Tag: t, Entry: x)))
 			.GroupBy(x => x.Tag, StringComparer.OrdinalIgnoreCase)
 			.Select(g => (Tag: g.Key, Titles: g.Select(x => x.Entry).DistinctBy(x => x.Id).ToList()))
 			.ToList();
@@ -199,8 +199,8 @@ public sealed class KeywordBuilder : ISmartCollectionBuilder
 		var made = merged.Where(g => Keywords.NameOf(g.Tag, tmdb) is not null && g.Titles.Count >= Least)
 			.OrderByDescending(g => g.Titles.Count).ThenBy(g => g.Tag)
 			.Select(g => (g.Tag, g.Tagged, Wikidata: g.FromWikidata ? genreWhy[g.Tag] : null, Titles: Best.Ranked(g.Titles, context)))
-			.Select(g => Make.Of(context, $"keyword:{Make.Key(g.Tag)}", Kind, Keywords.NameOf(g.Tag, tmdb)!, Reason(g.Tag, g.Tagged, g.Wikidata, g.Titles), hasOwnOrder: false,
-				g.Titles, why: Why(g.Tag, g.Tagged, g.Wikidata)))
+			.Select(g => Make.Of(context, $"keyword:{Make.Key(g.Tag)}", Kind, Keywords.NameOf(g.Tag, tmdb)!, Reason(g.Tag, g.Tagged, g.Wikidata, g.Titles, Guessed(g.Tag, g.Titles)), hasOwnOrder: false,
+				g.Titles, why: Why(g.Tag, g.Tagged, g.Wikidata, Guessed(g.Tag, g.Titles))))
 			.ToList();
 		context.Gates.Count(Kind, merged.Count, made.Count, made.Count);
 		return made;
@@ -208,15 +208,23 @@ public sealed class KeywordBuilder : ISmartCollectionBuilder
 
 	// 1.7 keyless: the why line names where the titles came from: TMDb's keyword, Wikidata's genre, or both. 1.8 (P1-4):
 	// without "Your"; the reason line says the same in short, then the count
-	private static string Why(string tag, bool tagged, string? wikidata) => (tagged, wikidata) switch
+	// 1.22: with a title whose summary alone says it, the keyword is not said to be TMDb's
+	private static bool Guessed(string tag, IEnumerable<IndexEntry> titles) =>
+		titles.Any(x => x.Guessed.Contains(tag, StringComparer.OrdinalIgnoreCase) && !x.Tags.Contains(tag, StringComparer.OrdinalIgnoreCase));
+
+	private static string Why(string tag, bool tagged, string? wikidata, bool guessed) => (tagged, wikidata) switch
 	{
+		(true, { } w) when guessed => $"Titles whose keywords or summary say “{tag}”, and {w}",
+		(_, null) when guessed => $"Titles whose keywords or summary say “{tag}”",
 		(true, { } w) => $"Titles with TMDb's keyword “{tag}”, and {w}",
 		(false, { } w) => Capital(w),
 		_ => $"Titles with TMDb's keyword “{tag}”",
 	};
 
-	private static ReasonLine Reason(string tag, bool tagged, string? wikidata, IReadOnlyList<IndexEntry> titles) => (tagged, wikidata) switch
+	private static ReasonLine Reason(string tag, bool tagged, string? wikidata, IReadOnlyList<IndexEntry> titles, bool guessed) => (tagged, wikidata) switch
 	{
+		(true, { } w) when guessed => ReasonLine.Of($"Keyword or summary “{tag}”", Capital(w), ReasonCount.Of(titles)),
+		(_, null) when guessed => ReasonLine.Of($"Keyword or summary “{tag}”", ReasonCount.Of(titles)),
 		(true, { } w) => ReasonLine.Of($"TMDb keyword “{tag}”", Capital(w), ReasonCount.Of(titles)),
 		(false, { } w) => ReasonLine.Of(Capital(w), ReasonCount.Of(titles)),
 		_ => ReasonLine.Of($"TMDb keyword “{tag}”", ReasonCount.Of(titles)),
@@ -525,7 +533,7 @@ public sealed class SeasonalBuilder : ISmartCollectionBuilder
 		// month's switch
 		if (IsThanksgiving(context.Now))
 		{
-			var thanksgiving = entries.Where(x => x.Tags.Any(t => t.Trim().Equals("thanksgiving", StringComparison.OrdinalIgnoreCase))).ToList();
+			var thanksgiving = entries.Where(x => x.AllTags.Any(t => t.Trim().Equals("thanksgiving", StringComparison.OrdinalIgnoreCase))).ToList();
 			var (pool, silo) = PoolWithPicks(context, thanksgiving, SiloSeasonalRead.Thanksgiving); // 1.12 (silo, B7)
 			var all = Best.Ranked(pool, context); // 1.9.1: the page's order: not started, started, finished, each best first
 			candidates += all.Count;
@@ -544,7 +552,7 @@ public sealed class SeasonalBuilder : ISmartCollectionBuilder
 			case 10 when IsHalloween(context.Now): // 1.9: its window in one place (InSeason)
 				{
 					// 1.9.1: the tagged ones and the horror films together, ranked as the page does (not started, started, finished, each by quality)
-					var (pool, silo) = PoolWithPicks(context, entries.Where(x => x.Tags.Contains("halloween", StringComparer.OrdinalIgnoreCase)
+					var (pool, silo) = PoolWithPicks(context, entries.Where(x => x.AllTags.Contains("halloween", StringComparer.OrdinalIgnoreCase)
 						|| (x.Kind == IndexKind.Movie && x.Genres.Contains("Horror", StringComparer.OrdinalIgnoreCase))), SiloSeasonalRead.Halloween); // 1.12 (silo, B7)
 					var all = Best.Ranked(pool, context);
 					candidates += all.Count;
@@ -562,7 +570,7 @@ public sealed class SeasonalBuilder : ISmartCollectionBuilder
 
 			case 11 or 12 when IsChristmas(context.Now): // 1.8.1 (fix 4): from 20 November
 				{
-					var christmas = entries.Where(x => x.Tags.Any(IsChristmasTag)).ToList(); // 1.9: the Christmas keywords in one place
+					var christmas = entries.Where(x => x.AllTags.Any(IsChristmasTag)).ToList(); // 1.9: the Christmas keywords in one place
 					var (pool, silo) = PoolWithPicks(context, christmas, SiloSeasonalRead.Christmas); // 1.12 (silo, B7)
 					// 1.8.1 (fix 4): best first by the quality score, the unwatched before the watched
 					var all = Best.Ranked(pool, context); // 1.9.1: the page's order (not started, started, finished)

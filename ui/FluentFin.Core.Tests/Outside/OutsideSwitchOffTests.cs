@@ -66,6 +66,44 @@ public sealed class OutsideSwitchOffTests
 		Assert.Null(cached);
 	}
 
+	/// <summary>1.22: the lists a PC keeps are read for the first page with no request; a source that is off shows none; a refresh's own win.</summary>
+	[Theory]
+	[InlineData(OutsideSourceId.Wikidata)]
+	[InlineData(OutsideSourceId.TmdbExports)]
+	public async Task TheListsKept_AreReadWithNoRequest(OutsideSourceId id)
+	{
+		var clock = new TestClock(Noon);
+		HttpMessageHandler fake = id == OutsideSourceId.Wikidata ? new StrictWikidata(clock.Func) : new StrictTmdbExports(clock.Func);
+		var store = OffStore();
+		var tap = new Tap(fake, _ => { });
+		var cache = new OutsideCache(TempFolder(), clock.Func);
+		OutsideHub Hub() => new(new HttpClient(tap), OutsideRouting.Real, "1.7.0", cache, store, clock.Func);
+		store.SaveSetting(id == OutsideSourceId.Wikidata ? SettingKeys.LookUpWikidata : SettingKeys.LookUpTmdbExports, true);
+
+		var none = new OutsideLists(Hub(), store, clock.Func);
+		await none.KeptAsync();
+		Assert.True(none.Current.IsEmpty); // nothing kept yet, and nothing asked
+		Assert.Equal(0, tap.Calls);
+
+		var fetched = await new OutsideLists(Hub(), store, clock.Func).RefreshAsync();
+		var asked = tap.Calls;
+		clock.Now = clock.Now.AddDays(60); // however old: stale lists are shown until the refresh
+
+		var next = new OutsideLists(Hub(), store, clock.Func);
+		await next.KeptAsync();
+		Assert.False(next.Current.IsEmpty);
+		Assert.Equal(fetched.Lists.Count, next.Current.Lists.Count);
+		Assert.Equal(fetched.FranchiseNames.Count, next.Current.FranchiseNames.Count);
+		Assert.Equal(asked, tap.Calls);
+
+		var off = Hub();
+		off.SetOn(id, false);
+		var hidden = new OutsideLists(off, store, clock.Func);
+		await hidden.KeptAsync();
+		Assert.True(hidden.Current.IsEmpty);
+		Assert.Equal(asked, tap.Calls);
+	}
+
 	[Theory]
 	[InlineData(OutsideSourceId.Wikidata)]
 	[InlineData(OutsideSourceId.TmdbExports)]

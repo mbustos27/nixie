@@ -179,6 +179,37 @@ public sealed class OutsideCollectionsPageTests : IDisposable
 		await vm.OnNavigatedFrom();
 	}
 
+	/// <summary>1.22: the page made again by the award lists keeps This week's collections in their places; a new visit is free to choose.</summary>
+	[Fact]
+	public async Task The_lists_arriving_leave_This_week_where_it_was()
+	{
+		// enough decades and genres for more collections than This week shows
+		string[] genres = ["Drama", "Comedy", "Horror", "Western", "Crime", "Romance", "Animation", "War"];
+		for (var i = 0; i < 160; i++)
+		{
+			var film = Film($"Film {i}", 1950 + (i % 70), $"88{i + 1000}");
+			film.Genres = [genres[i % genres.Length]];
+			film.CommunityRating = 6 + (i % 4);
+			_films.Add(film);
+		}
+
+		var awards = Awards();
+		awards = awards with { Lists = [.. awards.Lists, .. Enumerable.Range(0, 6).Select(n => new OutsideList($"award-{n}", OutsideSourceId.Wikidata, OutsideListKind.Award, $"Award {n} winners", "from Wikidata",
+			[.. Enumerable.Range(0, 20).Select(i => new OutsideListItem(new OutsideRef(Tmdb: $"88{1000 + (n * 20) + i}", Kind: IndexKind.Movie), 1960 + i))]))] };
+		var vm = Page(out _);
+		await vm.OnNavigatedTo(new CollectionsPlace(CollectionsSection.MadeByNixie));
+		await vm.Reading;
+		string[] ThisWeek() => [.. RowsNow(vm).Where(r => r.Title == CollectionsViewModel.ThisWeekTitle).SelectMany(r => r.Tiles).Select(x => x.Nixie!.Id)];
+		var first = ThisWeek();
+		Assert.NotEmpty(first);
+
+		OutsideListsSnapshot.Shared = awards;
+		Assert.True(await Eventually(() => RowsNow(vm).Any(r => r.Kind == SmartCollectionKind.Award)));
+
+		Assert.Equal(first, ThisWeek().Take(first.Length));
+		await vm.OnNavigatedFrom();
+	}
+
 	/// <summary>The rows as they are now. The page fills them on another thread here (in the app, on the window's): a read cut into starts again.</summary>
 	private static List<CollectionsRow> RowsNow(CollectionsViewModel vm)
 	{

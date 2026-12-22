@@ -98,14 +98,35 @@ public sealed class CollectionLineupTests(ITestOutputHelper output)
 	public void AChristmasRow_OfThreeUnwatchedTitles_ReachesThisWeekAndHome(string holiday, int month, int day, int unwatched, bool shown)
 	{
 		var now = new DateTimeOffset(2026, month, day, 12, 0, 0, Pacific);
+		// titles of their own: numbered ones are one series (AHolidayRow_OfOneSeries_...)
 		// two more of it watched: they don't count
-		var films = Enumerable.Range(0, unwatched + 2).Select(i => Film($"{holiday} {i}", tags: [holiday], played: i >= unwatched)).ToList();
+		var films = Enumerable.Range(0, unwatched + 2).Select(i => Film($"{(char)('A' + i)} {holiday} film", tags: [holiday], played: i >= unwatched)).ToList();
 		var index = new IndexSnapshot([], [.. films, .. Films("Plain", 30)], new Dictionary<Guid, SeriesPlays>(), HasPeople: false, now);
 
 		var lineup = CollectionLineup.Build(index, now, null, null, [], OutsideListsSnapshot.Empty).Lineup;
 
 		Assert.Equal(shown, lineup.Picks.Any(x => x.Collection.Id == $"seasonal:{holiday}"));
 		Assert.Equal(shown, lineup.ForHome(CollectionLineup.HomeDefault).Any(x => x.Id == $"seasonal:{holiday}"));
+	}
+
+	/// <summary>1.22: the holiday's films are one series that was begun: the row keeps the holiday's name, and no Next in of the same films is beside it.</summary>
+	[Theory]
+	[InlineData("christmas", 12, 1, 3, 0)]
+	[InlineData("christmas", 12, 1, 8, 0)]
+	[InlineData("halloween", 10, 20, 8, 0)]
+	[InlineData("christmas", 12, 1, 3, 12)] // the series is a small part of the row: both
+	public void AHolidayRow_OfOneSeries_WinsOverItsNextIn(string holiday, int month, int day, int unwatched, int others)
+	{
+		var now = new DateTimeOffset(2026, month, day, 12, 0, 0, Pacific);
+		var films = Enumerable.Range(0, unwatched + 2).Select(i => Film($"{holiday} {i}", tags: [holiday], played: i >= unwatched))
+			.Concat(Enumerable.Range(0, others).Select(i => Film($"{(char)('A' + i)} quiet film", tags: [holiday]))).ToList();
+		var index = new IndexSnapshot([], [.. films, .. Films("Plain", 30)], new Dictionary<Guid, SeriesPlays>(), HasPeople: false, now);
+
+		var lineup = CollectionLineup.Build(index, now, null, null, [], OutsideListsSnapshot.Empty).Lineup;
+
+		Assert.Contains(lineup.Picks, x => x.Collection.Id == $"seasonal:{holiday}");
+		Assert.Contains(lineup.ForHome(CollectionLineup.HomeDefault), x => x.Id == $"seasonal:{holiday}");
+		Assert.Equal(others > 0, lineup.Picks.Any(x => x.Slot == LineupSlot.NextIn));
 	}
 
 	[Fact]

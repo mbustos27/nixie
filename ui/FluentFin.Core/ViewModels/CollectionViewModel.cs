@@ -262,6 +262,11 @@ public partial class CollectionViewModel(IJellyfinClient jellyfinClient, GlobalC
 			entry.DrawAgain();
 		}
 
+		if (Header.Posters.Any(x => x.Id is { } id && came.Contains(id)))
+		{
+			Header = Header with { Posters = [.. Header.Posters] }; // 1.22: a new list: drawn again
+		}
+
 		if (Header.Mosaic.Append(Header.BackdropFrom).Any(x => x?.Id is { } id && came.Contains(id)))
 		{
 			OnPropertyChanged(nameof(Header)); // its art is made of these titles'

@@ -1252,7 +1252,8 @@ class Library:
             return self._showcase_images(item, d)
         tags = self.image_tags(item)
         d["ImageTags"] = tags
-        d["ImageBlurHashes"] = {k: {v: blurhash(iid + k)} for k, v in tags.items()}
+        # 1.22: FAKESERVER_NO_BLURHASH=1: no blurred previews, as Silo sends none
+        d["ImageBlurHashes"] = {k: {v: blurhash(iid + k)} for k, v in tags.items()} if os.environ.get("FAKESERVER_NO_BLURHASH") != "1" else {}
         d["ParentId"] = item["parent"]
         d["UserData"] = self.user_data(item)
         d["PremiereDate"] = iso(item["premiere"])

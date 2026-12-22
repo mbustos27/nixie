@@ -60,6 +60,28 @@ public sealed record IndexEntry
 	public string? Tvdb { get; init; }
 	// end 1.7 keyless
 	public string[] Tags { get; init => field = IndexPool.Of(value); } = []; // 1.16: shared copies
+
+	/// <summary>
+	/// 1.22: the matchable keywords only the title's summary says (<see cref="SummaryKeywords"/>), when the server sent none. Guesses: read by
+	/// the keyword rows, the categories and the holiday rows (<see cref="AllTags"/>); More like, the Spotlight, the library's tags and
+	/// the cards read <see cref="Tags"/> alone.
+	/// </summary>
+	[System.Text.Json.Serialization.JsonIgnore]
+	public string[] Guessed { get; init => field = IndexPool.Of(value); } = [];
+
+	/// <summary>1.22: what the saved index keeps of <see cref="Guessed"/>, under that name; nothing for a title with none.</summary>
+	[System.Text.Json.Serialization.JsonPropertyName("Guessed")]
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	[System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+	public string[]? SavedGuessed
+	{
+		get => Guessed is { Length: > 0 } ? Guessed : null;
+		init => Guessed = value ?? [];
+	}
+
+	/// <summary>1.22: the server's keywords and the guessed ones: what a keyword's row and a category's rule match.</summary>
+	[System.Text.Json.Serialization.JsonIgnore]
+	public string[] AllTags => Guessed is not { Length: > 0 } ? Tags ?? [] : Tags is not { Length: > 0 } ? Guessed : [.. Tags.Union(Guessed, StringComparer.OrdinalIgnoreCase)];
 	public string[] Genres { get; init => field = IndexPool.Of(value); } = []; // 1.16: shared copies
 	public string[] Studios { get; init => field = IndexPool.Of(value); } = []; // 1.16: shared copies
 	public string[] Countries { get; init => field = IndexPool.Of(value); } = []; // 1.16: shared copies

@@ -126,6 +126,7 @@ internal sealed class SiloCatalogRead(Func<string, CancellationToken, Task<JsonD
 			why = $"more than {WholePagesMost} pages";
 		}
 
+		facts = new Dictionary<Guid, SiloFacts>(SummaryKeywords.KeepKnown(had with { Facts = facts }, had).Facts); // 1.22: a server that stopped sending keywords takes none away
 		log?.LogInformation("Library index: Silo's catalog read whole{Part}: {Seen} titles, {Tied} index titles with its facts, {Untied} tied to none, {Requests} requests, {Seconds:0.0} s",
 			complete ? "" : " (stopped: " + why + ")", seen, facts.Count, untied, Requests, watch.Elapsed.TotalSeconds);
 		if (complete)
@@ -206,6 +207,7 @@ internal sealed class SiloCatalogRead(Func<string, CancellationToken, Task<JsonD
 					newest = at;
 				}
 
+
 				if (Facts(item, map, had) is { } tied)
 				{
 					foreach (var id in tied.Ids)
@@ -230,6 +232,13 @@ internal sealed class SiloCatalogRead(Func<string, CancellationToken, Task<JsonD
 			}
 
 			cursor = next;
+		}
+
+		// 1.22: a server that stopped sending keywords takes none away; a title whose facts are then as they were hasn't changed
+		if (SummaryKeywords.KeepKnown(had with { Facts = facts }, had, read).Facts is var known && !ReferenceEquals(known, facts))
+		{
+			changed -= facts.Count(x => had.Facts.TryGetValue(x.Key, out var was) && !ReferenceEquals(was, x.Value) && ReferenceEquals(known[x.Key], was));
+			facts = new Dictionary<Guid, SiloFacts>(known);
 		}
 
 		// the review's Major 2: more added since than its pages read (none failed): the whole read comes forward (WholeDue), not one read
@@ -473,6 +482,7 @@ internal sealed class SiloCatalogRead(Func<string, CancellationToken, Task<JsonD
 		{
 			ContentId = contentId,
 			Keywords = Intern(SmartCollections.Keywords.Kept(keywords)) is { Length: > 0 } kept ? kept : null,
+			Guessed = keywords.Length == 0 && SummaryKeywords.Of(Text(item, "overview"), Strings(item, "genres")) is { Length: > 0 } said ? Intern(said) : null, // 1.22: a card with none: what its summary says
 			KeywordCount = keywords.Length,
 			Networks = Strings(item, "networks") is { Length: > 0 } networks ? networks : null,
 			Critic = Score(item, "rating_rt_critic"),

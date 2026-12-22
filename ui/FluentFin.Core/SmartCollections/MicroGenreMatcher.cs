@@ -201,7 +201,7 @@ public sealed class MicroGenreMatcher
 		}
 
 		var genres = Clean(title.Genres);
-		var tags = Clean(title.Tags);
+		var tags = Clean(title.AllTags);
 		var countries = Clean(title.Countries);
 		var studios = new HashSet<string>((title.Studios ?? []).Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => Make.Key(x)).Where(x => x.Length > 0), StringComparer.Ordinal);
 		return rule.GenresAll.All(genres.Contains)
@@ -304,7 +304,7 @@ public sealed class MicroGenreMatcher
 				}
 
 				Words(_genres, i, title.Genres);
-				Words(_keywords, i, title.Tags);
+				Words(_keywords, i, title.AllTags); // 1.22: the guessed ones too
 				Words(_countries, i, title.Countries);
 				_studios.Begin(i);
 				foreach (var studio in title.Studios ?? [])

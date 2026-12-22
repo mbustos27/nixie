@@ -27,9 +27,10 @@ public sealed class NextInFranchiseBuilder(Func<BuildContext, IAnchorSource>? so
 		}
 
 		var data = AnchoredSlots.DataOf(context, (source ?? IndexAnchorSource.For)(context));
+		var series = TitleSeries.For(context.Titles, context.Index.Silo is not null); // 1.22: on a server that names no TMDb collection
 		var franchises = context.Titles.Entries
-			.Where(x => x?.Kind == IndexKind.Movie && !string.IsNullOrEmpty(x.TmdbCollection))
-			.GroupBy(x => x.TmdbCollection!, StringComparer.Ordinal)
+			.Where(x => x?.Kind == IndexKind.Movie && !string.IsNullOrEmpty(series.KeyOf(x)))
+			.GroupBy(x => series.KeyOf(x)!, StringComparer.Ordinal)
 			.ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
 		// the franchises of the films the user finished or rewatched (a favourite alone hasn't started one), in the anchors' order,
 		// each with its latest anchor's date
@@ -39,7 +40,7 @@ public sealed class NextInFranchiseBuilder(Func<BuildContext, IAnchorSource>? so
 		foreach (var anchor in data.Ordered)
 		{
 			if (anchor.Title.Kind == IndexKind.Movie && (anchor.Why & (AnchorWhy.Finished | AnchorWhy.Rewatched)) != 0
-				&& anchor.Title.TmdbCollection is { Length: > 0 } key && franchises.ContainsKey(key))
+				&& series.KeyOf(anchor.Title) is { Length: > 0 } key && franchises.ContainsKey(key))
 			{
 				playedAt[anchor.Title.Id] = anchor.When;
 				if (latest.TryGetValue(key, out var was))
@@ -82,11 +83,12 @@ public sealed class NextInFranchiseBuilder(Func<BuildContext, IAnchorSource>? so
 			// more than half of them start with ("Next in X-Men", not "Next after X-Men": "X2" shares none). 1.8.1 (BH-181-m1): a
 			// title never names the film it offers: when the user hasn't watched the first film (it's the next one), "Next after" the
 			// film they did watch in it ("Next after Return to Avalon" offered Return to Avalon)
-			var title = (context.Outside.FranchiseNames.TryGetValue(key, out var tmdbName) ? tmdbName : SiloOverlay.BoxSetName(context.Index, key)) is { } known && FranchiseNames.FromTmdb(known) is { Length: > 0 } named ? NixieTitles.NextIn(named) // 1.10 (silo, B1): Silo's box set's name too
+			var title = TitleSeries.Is(key) ? NixieTitles.NextIn(series.Of(films[0].Id)!.Name) // 1.22
+				: (context.Outside.FranchiseNames.TryGetValue(key, out var tmdbName) ? tmdbName : SiloOverlay.BoxSetName(context.Index, key)) is { } known && FranchiseNames.FromTmdb(known) is { Length: > 0 } named ? NixieTitles.NextIn(named) // 1.10 (silo, B1): Silo's box set's name too
 				: (FranchiseNames.Common(films) ?? FranchiseNames.Majority(films)) is { } words ? NixieTitles.NextIn(words)
 				: NixieTitles.NextAfter(AfterWhich(films, playedAt));
 			var reason = ReasonLine.Of(ReasonFacts.Next(next.Name, next.Year), ReasonCount.Watched(films.Count(x => x.Played), films.Count, IndexKind.Movie));
-			made.Add(Make.Of(context, $"{IdPrefix}{key}", Kind, title, reason, hasOwnOrder: true, films) with { TmdbCollection = key, AnchoredAt = when }); // 1.8.1 (fix 1)
+			made.Add(Make.Of(context, $"{IdPrefix}{key}", Kind, title, reason, hasOwnOrder: true, films) with { TmdbCollection = TitleSeries.Is(key) ? null : key, AnchoredAt = when }); // 1.8.1 (fix 1)
 			if (made.Count == AnchoredSlots.MostCandidates)
 			{
 				break;

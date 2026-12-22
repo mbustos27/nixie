@@ -26,12 +26,13 @@ internal sealed class PicturesOfSilo
 	public TaskCompletionSource? Gate { get; set; }
 
 	private readonly HashSet<Guid> _answeredNone = [];
+	private readonly Lock _lock = new(); // several rows' readers ask at once: an add to a list with none was lost now and then
 
 	public PicturesOfSilo(Mock<IJellyfinClient> client)
 	{
 		var pictures = client.As<ISiloCardPictures>();
-		pictures.Setup(x => x.LacksPicture(It.IsAny<BaseItemDto>())).Returns((BaseItemDto x) => !Known.Contains(x.Id!.Value) && !_answeredNone.Contains(x.Id.Value));
-		pictures.Setup(x => x.NoAddress(It.IsAny<BaseItemDto>())).Returns((BaseItemDto x) => !Known.Contains(x.Id!.Value) && !_answeredNone.Contains(x.Id.Value));
+		pictures.Setup(x => x.LacksPicture(It.IsAny<BaseItemDto>())).Returns((BaseItemDto x) => Unknown(x));
+		pictures.Setup(x => x.NoAddress(It.IsAny<BaseItemDto>())).Returns((BaseItemDto x) => Unknown(x));
 		pictures.Setup(x => x.ReadPicturesAsync(It.IsAny<IReadOnlyList<BaseItemDto>>(), It.IsAny<CancellationToken>()))
 			.Returns(async (IReadOnlyList<BaseItemDto> cards, CancellationToken cancel) =>
 			{
@@ -40,23 +41,34 @@ internal sealed class PicturesOfSilo
 					await gate.Task.WaitAsync(cancel);
 				}
 
-				List<Guid> read = [];
-				foreach (var id in cards.Select(x => x.Id!.Value).Take(Left))
+				lock (_lock)
 				{
-					Left--;
-					Asked.Add(id);
-					if (HasNone.Contains(id))
+					List<Guid> read = [];
+					foreach (var id in cards.Select(x => x.Id!.Value).Take(Left))
 					{
-						_answeredNone.Add(id);
-						continue;
+						Left--;
+						Asked.Add(id);
+						if (HasNone.Contains(id))
+						{
+							_answeredNone.Add(id);
+							continue;
+						}
+
+						Known.Add(id);
+						read.Add(id);
 					}
 
-					Known.Add(id);
-					read.Add(id);
+					return read;
 				}
-
-				return read;
 			});
+	}
+
+	private bool Unknown(BaseItemDto card)
+	{
+		lock (_lock)
+		{
+			return !Known.Contains(card.Id!.Value) && !_answeredNone.Contains(card.Id.Value);
+		}
 	}
 }
 

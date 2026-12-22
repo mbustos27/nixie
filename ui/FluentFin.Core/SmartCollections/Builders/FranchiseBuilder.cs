@@ -22,16 +22,18 @@ public sealed class FranchiseBuilder : ISmartCollectionBuilder
 	public IEnumerable<SmartCollection> Build(BuildContext context)
 	{
 		// 1.7.3 (P0-2b): the floor counts titles, not files: two files of one film are not a franchise
+		// 1.22: on a server that names no TMDb collection, the series the titles themselves make
+		var series = TitleSeries.For(context.Titles, context.Index.Silo is not null);
 		var groups = context.Titles.Entries
-			.Where(x => x.Kind == IndexKind.Movie && x.TmdbCollection is not null)
-			.GroupBy(x => x.TmdbCollection!)
+			.Where(x => x.Kind == IndexKind.Movie && series.KeyOf(x) is not null)
+			.GroupBy(x => series.KeyOf(x)!)
 			.ToList();
 		var floor = groups.Where(g => g.Count() >= Least).ToList();
 		// 1.7 keyless: TMDb's own name for the franchise when its export file is on; else the name from the films. 1.9 (the
 		// owner's library, fix 6): a name two franchises share takes its years ("Godzilla (1954–1975)"), counted over every
 		// franchise of two films or more, boxed or published or not, so a pin, a title page and the Collections page name it alike
 		string? TmdbName(string key) => context.Outside.FranchiseNames.TryGetValue(key, out var tmdbName) ? tmdbName : SiloOverlay.BoxSetName(context.Index, key); // 1.10 (silo, B1): else Silo's box set's
-		string NameOf(IGrouping<string, IndexEntry> g) => TmdbName(g.Key) is { } tmdb && FranchiseNames.FromTmdb(tmdb) is { Length: > 0 } named
+		string NameOf(IGrouping<string, IndexEntry> g) => TitleSeries.Is(g.Key) ? series.Of(g.First().Id)!.Name : TmdbName(g.Key) is { } tmdb && FranchiseNames.FromTmdb(tmdb) is { Length: > 0 } named
 			? named
 			: FranchiseNames.Name(Make.ByRelease(g));
 		var names = floor.ToDictionary(g => g.Key, NameOf);
@@ -42,6 +44,12 @@ public sealed class FranchiseBuilder : ISmartCollectionBuilder
 			{
 				var films = Make.ByRelease(g);
 				var name = repeated.Contains(names[g.Key]) ? FranchiseNames.WithYears(names[g.Key], films) : names[g.Key]; // 1.9 (fix 6)
+				if (TitleSeries.Is(g.Key) || films.Any(x => string.IsNullOrEmpty(x.TmdbCollection))) // or TMDb lists only some of them so far
+				{
+					return Make.Of(context, $"franchise:{g.Key}", Kind, name, ReasonLine.Of("One series by title", ReasonCount.Of(films)), hasOwnOrder: true, films,
+						why: "Films whose titles run in one series, checked by their studios, people, genres and years, in release order") with { TmdbCollection = TitleSeries.Is(g.Key) ? null : g.Key }; // 1.22
+				}
+
 				// 1.8 (P1-4): the reason line says where the films are listed together and counts them
 				if (TmdbName(g.Key) is { } tmdbName && FranchiseNames.FromTmdb(tmdbName) is { Length: > 0 })
 				{

@@ -66,6 +66,8 @@
                             Glyph="&#xE8F1;"
                             Source="{x:Bind local:CollectionPage.Art(ViewModel.Collection), Mode=OneWay}"
                             Stretch="UniformToFill" />
+                        <!--  1.22: no poster of its own: its first titles', as its tile shows  -->
+                        <lc:CollectionMosaic ImageHeight="450" Items="{x:Bind ViewModel.Header.Posters, Mode=OneWay}" />
                     </Grid>
 
                     <StackPanel

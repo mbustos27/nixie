@@ -139,6 +139,15 @@ public static class SmartCollectionCatalog
 		Collapsed.GetValue(index, x => new Lazy<CanonicalTitles>(() => BuildContext.Collapse(x.Entries))).Value;
 	// end 1.7.5
 
+	/// <summary>1.22: the pins of <paramref name="pins"/> on a series of titles that became a TMDb collection's franchise (<see cref="TitleSeries.BecameOf"/>), and its id.</summary>
+	internal static IReadOnlyList<(string Was, string Now)> Moved(IndexSnapshot index, IEnumerable<string> pins)
+	{
+		const string prefix = "franchise:";
+		var series = pins.Where(x => x.StartsWith(prefix, StringComparison.Ordinal) && TitleSeries.Is(x[prefix.Length..])).ToList();
+		return series.Count == 0 ? []
+			: [.. series.Select(x => (x, TitleSeries.For(CollapsedOf(index), index.Silo is not null).BecameOf(x[prefix.Length..]))).Where(x => x.Item2 is not null).Select(x => (x.x, prefix + x.Item2))];
+	}
+
 	/// <summary>1.7.3: the kind a collection's id names ("director:x" a director's); null for one no builder makes (a saved filter's, a public list's).</summary>
 	public static SmartCollectionKind? KindOf(string collectionId)
 	{
