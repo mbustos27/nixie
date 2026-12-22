@@ -13,7 +13,7 @@ public sealed partial class SelectServerPage : Page
 	{
 		InitializeComponent();
 
-		// 1.21.1: an error that appears or grows below a short window's edge is scrolled into view (three lines were cut at 640 x 480)
+		// an error that appears or grows below a short window's edge is scrolled into view (three lines were cut at 640 x 480)
 		ErrorBar.SizeChanged += (_, e) => { if (e.NewSize.Height > 0) { ErrorBar.StartBringIntoView(); } };
 
 		// 1.1.4 (states): asks before a saved server goes (Cancel is the default)
