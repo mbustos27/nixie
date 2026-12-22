@@ -1,5 +1,10 @@
 # Nixie roadmap
 
+Updated 2026-12-21, 11:19 PM PT: **1.22 is about stronger Collections** (the owner: "use the logs to really strengthen our collections in the next release"). In progress.
+
+- **From real use:** Nixie's own logs show which kinds of collection run short of titles, what drops them, how often rows repeat and how long they take. The five changes the numbers support best come first.
+- **1.21.1 stays fixes only.**
+
 Updated 2026-12-21, 10:18 PM PT: **1.21 is merged into one build on the owner's PC** (local branch `wip/rel-1.21`; not pushed, no version bump, not released).
 
 - **New since the entries below:** the mini player in any size, kept at its edge and monitor; "Suggest to a friend" on Jellyfin's cards; Shuffle in mixed libraries.
