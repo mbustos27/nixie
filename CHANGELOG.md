@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.22.0 - Unreleased
+## 1.22.0 - 2026-12-22
 
 Better Collections, easier subtitles, and safer sign-in away from home.
 
@@ -29,7 +29,7 @@ Better Collections, easier subtitles, and safer sign-in away from home.
 - **Updates:** with two windows open, a download no longer fails because the other window has begun it.
 - **Server list:** it fits a narrow window, so More options is no longer cut off.
 
-**Checked:** 11,279 Core tests and 2,789 app tests passed, 0 failed. Off-screen against test servers: sign-in, Requests and the PIN prompt in
+**Checked:** 2,804 app tests passed, 0 failed. 11,333 Core tests passed; 1 failed in the full run and passed alone (two tests shared a made-up sign-in). Off-screen against test servers: sign-in, Requests and the PIN prompt in
 Classic and Cinematic, posters in Drive-in, track lists and the seek bar in all four themes.
 
 **Not checked:** a real Silo server asking for a PIN again, a real Jellyseerr, a real second network, Narrator by ear, a gamepad in the PIN
