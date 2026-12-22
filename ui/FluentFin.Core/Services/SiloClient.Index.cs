@@ -522,7 +522,7 @@ public sealed partial class SiloClient : ISiloCardPictures
 				if (known.TryGetValue(id, out var entry))
 				{
 					cards[id] = entry.ToDto();
-					if (entry.PrimaryTag is { } tag && ServerImages.Silo.Find(id, nameof(ImageType.Primary), tag, 0) is null)
+					if (LacksPicture(cards[id]))
 					{
 						pictures.Add(id); // its picture's address isn't known now: its own page brings a fresh one
 					}
@@ -566,6 +566,13 @@ public sealed partial class SiloClient : ISiloCardPictures
 		return cards.Count == 0 ? null : [.. distinct.Where(cards.ContainsKey).Select(x => cards[x])];
 	}
 
+	/// <inheritdoc/>
+	public bool LacksPicture(BaseItemDto card) =>
+		card.Id is { } id && card.ImageTags?.AdditionalData is { } tags && tags.TryGetValue(nameof(ImageType.Primary), out var value) && $"{value}" is { Length: > 0 } tag
+			&& ServerImages.Silo.Find(id, nameof(ImageType.Primary), tag, 0) is null && !IndexReads.NoPicture.ContainsKey(id)
+			&& (IndexNativeId(id, SiloIdKind.Item) ?? IndexNativeId(id, SiloIdKind.Season)) is { Length: > 0 }
+			&& ServerImages.Keeper?.HasSaved(BaseUrl, id, nameof(ImageType.Primary), tag) != true;
+
 	/// <summary>
 	/// Nixie 1.15.1 (<see cref="ISiloCardPictures"/>): the cards <see cref="GetItemsByIds"/> left past its <see cref="SiloIndexReads.CardDetailsPerAsk"/>
 	/// (a poster tag, no address known now), each by its own page, a few at a time through the Home session: its budget, its pauses and its
@@ -573,8 +580,7 @@ public sealed partial class SiloClient : ISiloCardPictures
 	/// </summary>
 	public async Task<IReadOnlyList<Guid>> ReadPicturesAsync(IReadOnlyList<BaseItemDto> cards, CancellationToken cancellationToken = default)
 	{
-		var wanted = cards.Where(x => x.Id is { } id && x.ImageTags?.AdditionalData is { } tags && tags.TryGetValue(nameof(ImageType.Primary), out var tag) && tag is string primary
-			&& ServerImages.Silo.Find(id, nameof(ImageType.Primary), primary, 0) is null).Select(x => x.Id!.Value).Distinct().ToList();
+		var wanted = cards.Where(LacksPicture).Select(x => x.Id!.Value).Distinct().ToList();
 		if (wanted.Count == 0)
 		{
 			return [];
@@ -742,7 +748,8 @@ public sealed partial class SiloClient : ISiloCardPictures
 		}
 
 		var gate = new Lock();
-		return await IndexReads.DetailsAsync([.. byContent.Keys], most, (contentId, page) =>
+		var reads = IndexReads;
+		var outcome = await reads.DetailsAsync([.. byContent.Keys], most, (contentId, page) =>
 		{
 			if (IndexMap(page, null) is { } item)
 			{
@@ -753,6 +760,16 @@ public sealed partial class SiloClient : ISiloCardPictures
 				}
 			}
 		}, cancellationToken, forPage).ConfigureAwait(false);
+		foreach (var (contentId, how) in outcome)
+		{
+			if (how is SiloIndexReads.DetailOutcome.Gone
+				|| how is SiloIndexReads.DetailOutcome.Read && ServerImages.Silo.Find(byContent[contentId], nameof(ImageType.Primary), null, 0) is null)
+			{
+				reads.NoPicture.TryAdd(byContent[contentId], 0); // 1.21.1: no card asks for its picture again
+			}
+		}
+
+		return outcome;
 	}
 
 	// every id's own page, or null: the hour's cap can't read them all now (none is asked then), or one didn't come. A title Silo no

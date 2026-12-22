@@ -79,6 +79,15 @@ public sealed partial class CollectionTile : ObservableObject
 		}
 	}
 
+	/// <summary>1.21.1: titles of its cover whose pictures came (Silo): the cover is drawn again in its place.</summary>
+	internal void DrawAgain(IReadOnlySet<Guid> came)
+	{
+		if (Mosaic.Any(x => x.Id is { } id && came.Contains(id)))
+		{
+			Mosaic = [.. Mosaic];
+		}
+	}
+
 	public static CollectionTile Server(BaseItemDto set, string shownName)
 	{
 		var playlist = set.Type == BaseItemDto_Type.Playlist;
@@ -511,7 +520,7 @@ public partial class CollectionsViewModel(IJellyfinClient jellyfinClient, Global
 		TextMatches.SharedChanged -= OnTextChanged; // 1.9 (the text stream's step 1b)
 		_textLeft = TextMatches.Shared; // 1.9 (the review's Minor 2): Back sees summary matches that changed meanwhile
 		UnwatchTrending(); // 1.7 trending
-		_pictures?.Cancel(); // 1.20.1
+		Pictures.Leave(); // 1.20.1
 		return Task.CompletedTask;
 	}
 
@@ -527,6 +536,7 @@ public partial class CollectionsViewModel(IJellyfinClient jellyfinClient, Global
 	public async Task Returned(object parameter, bool stale)
 	{
 		var returnedAt = _time.GetTimestamp(); // 1.8.1
+		Pictures.Again(); // 1.21.1: the posters the last visit left blank
 		_ui = SynchronizationContext.Current;
 		index.Changed -= OnIndexChanged;
 		index.Changed += OnIndexChanged;
@@ -637,6 +647,7 @@ public partial class CollectionsViewModel(IJellyfinClient jellyfinClient, Global
 	public Task OnNavigatedTo(object parameter)
 	{
 		_ui = SynchronizationContext.Current;
+		Pictures.Again(); // 1.21.1: shown (no rows yet)
 		Place = parameter as CollectionsPlace ?? new CollectionsPlace(parameter is CollectionsSection section ? section : CollectionsSection.All);
 		OnPropertyChanged(nameof(IsSeeAll));
 		// 1.8: this grid's direction as the user left it this session (R makes a new page: it reads it back here)
@@ -1253,6 +1264,7 @@ public partial class CollectionsViewModel(IJellyfinClient jellyfinClient, Global
 				_categoryRanking = ranking ?? _categoryRanking;
 				ShowTonight(tonight); // 1.16
 				ShowLocked(made, pinned, lineup);
+				Pictures.Start(); // 1.21.1: the tiles' covers too
 				// 1.7.3 fix round (BH-173-m1): a whole index that made nothing says so (none of a first read's pages, nor a show
 				// without an index: a read that failed)
 				_nixieEmptyText = EveryKindOff() ? NixieOffText : NixieEmptyText;

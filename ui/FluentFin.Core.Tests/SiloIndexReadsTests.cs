@@ -380,6 +380,40 @@ public sealed class SiloIndexReadsTests
 		Assert.Equal(20, silo.DetailRequests);
 	}
 
+	// 1.21.1: a poster this PC has saved, a title Silo has no poster for, one it no longer has: no read, neither with the page's cards nor behind
+	[Fact]
+	public async Task APictureSavedOnThisPc_OrThatSiloHasNot_IsNotReadAgain()
+	{
+		var silo = new FakeSilo().WithFilms(6).WithShows(1);
+		var client = await Client(silo);
+		var index = await IndexOf(client, 6);
+		client.BeginCatalog(silo.Get, SiloBudget.ForClient(client), new SiloIds(Path.Combine(Path.GetTempPath(), "nixie-s3-ids-" + Guid.NewGuid().ToString("N")), "test"), usePictures: false);
+		using var art = ServerImages.SiloForTests(client.Artwork!); // a new session: no address known
+		using var keeper = ServerImages.KeeperForTests(new SavedOnly(Film(0), Film(1), Film(2), Film(3)));
+		client.IndexLookup = ids => ids.Where(index.ContainsKey).ToDictionary(x => x, x => index[x]);
+
+		var cards = await client.GetItemsByIds([.. Enumerable.Range(0, 6).Select(Film)]);
+		Assert.Equal(2, silo.DetailRequests); // films 4 and 5
+		Assert.Empty(await client.ReadPicturesAsync(cards!));
+		Assert.Equal(2, silo.DetailRequests);
+
+		List<BaseItemDto> none = [Card(Show(0)), Card(SiloIds.Compat(SiloIdKind.Item, "movie-tmdb-9999"))]; // a show with no poster, a film Silo no longer has
+		_ = client.IndexNativeId(Show(0), SiloIdKind.Item);
+		Assert.All(none, x => Assert.True(client.LacksPicture(x)));
+		await client.ReadPicturesAsync(none);
+		Assert.Equal(4, silo.DetailRequests);
+		Assert.All(none, x => Assert.False(client.LacksPicture(x)));
+		await client.ReadPicturesAsync(none);
+		Assert.Equal(4, silo.DetailRequests);
+	}
+
+	private sealed class SavedOnly(params Guid[] saved) : ISiloArtworkKeeper
+	{
+		public string? Find(ISiloArtwork store, string? baseUrl, Guid owner, string kind, string? tag, int width) => store.Find(owner, kind, tag, width);
+
+		public bool HasSaved(string? baseUrl, Guid owner, string kind, string? tag) => saved.Contains(owner);
+	}
+
 	[Fact]
 	public async Task CardPictures_AreNotAskedOnceHomeIsLeft()
 	{

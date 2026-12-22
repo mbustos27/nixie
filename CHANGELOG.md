@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.21.1 - 2026-12-22
+
+Posters on Silo that stayed blank.
+
+- **Collections shows its posters.** The titles to play and the covers of the collections Nixie makes get their posters while you look at
+  the page, the ones at the top first. Before, some stayed blank for an hour or longer.
+- **A collection with more than 12 titles shows the rest of its posters.** They come in behind the page, up to 100 each time you open it.
+  See all on More like this does the same.
+- **Blank posters are tried again.** If Silo was busy, going back to Collections, a collection, the Calendar or Home asks for the posters
+  still missing. Before, they stayed blank until the page was made again.
+- **Posters already saved on this PC are used** instead of being asked for again, so more of what Silo allows in an hour goes to new ones.
+
 ## 1.21.0 - 2026-12-21
 
 Subtitles you can fix by ear, a mini player in any size, and suggestions that reach a friend on their own.

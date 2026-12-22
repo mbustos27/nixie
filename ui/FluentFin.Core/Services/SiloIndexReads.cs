@@ -91,6 +91,9 @@ public sealed class SiloIndexReads
 		_log = log;
 	}
 
+	/// <summary>1.21.1: titles whose own page Silo answered with no picture, or no longer has: not asked for one again in this session.</summary>
+	internal ConcurrentDictionary<Guid, byte> NoPicture { get; } = new();
+
 	/// <summary>Requests asked so far (every try).</summary>
 	public int Requests => Volatile.Read(ref _requests);
 

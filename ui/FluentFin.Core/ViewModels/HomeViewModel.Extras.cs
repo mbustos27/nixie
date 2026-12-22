@@ -66,7 +66,7 @@ public partial class HomeViewModel
 			ExtraHeader = header;
 			ExtraItems = [.. cards];
 			HasExtraItems = true;
-			_ = ReadPicturesOf(ExtraItems); // 1.20.1
+			ExtraPictures.Start(); // 1.20.1
 		}
 		catch (Exception)
 		// the row is an extra: whatever goes wrong with it (a site, a parse, a number too big) leaves it out and leaves Home as it is, and nothing is left unobserved
