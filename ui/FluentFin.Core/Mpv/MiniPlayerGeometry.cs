@@ -17,6 +17,12 @@ public enum SizingEdge
 public readonly record struct FrameInset(int Left, int Top, int Right, int Bottom);
 
 /// <summary>
+/// The corner of the mini player that stays where it is when its size changes (default: the top left). Chosen by where the user drops
+/// it and kept until the next drop, so a run of size changes never makes the window jump to the other side.
+/// </summary>
+public readonly record struct MiniAnchor(bool Right, bool Bottom);
+
+/// <summary>
 /// Nixie 1.18, sizes in 1.21 (the owner: "making the mini player more usable, variable sizing"): the mini player's sizes and places.
 /// Pure, so 150% DPI, a tiny work area, an odd aspect, a dragged corner and a drop near an edge are tested without a window.
 /// <list type="bullet">
@@ -120,32 +126,52 @@ public static class MiniPlayerGeometry
 	/// (<paramref name="xEpx"/>, <paramref name="yEpx"/> from the work area's corner; moved in when the area is smaller now), else at
 	/// the bottom right.
 	/// </summary>
-	public static PixelRect Open(PixelRect work, double scale, double aspect, double widthEpx, int gapWidth, int gapHeight, double? xEpx, double? yEpx, FrameInset inset = default)
+	public static PixelRect Open(PixelRect work, double scale, double aspect, double widthEpx, int gapWidth, int gapHeight, double? xEpx, double? yEpx, FrameInset inset = default, MiniAnchor anchor = default)
 	{
 		var (w, h) = WindowSize(EffectiveWidth(widthEpx, work, scale, aspect), gapWidth, gapHeight, aspect);
 		if (xEpx is { } x && yEpx is { } y)
 		{
-			return KeepOnScreen(new PixelRect(work.X + (int)Math.Round(x * Sane(scale)), work.Y + (int)Math.Round(y * Sane(scale)), w, h), work, inset);
+			var (px, py) = ((int)Math.Round(x * Sane(scale)), (int)Math.Round(y * Sane(scale)));
+			return KeepOnScreen(new PixelRect(anchor.Right ? work.Right + px - w : work.X + px, anchor.Bottom ? work.Bottom + py - h : work.Y + py, w, h), work, inset);
 		}
 
 		var (bx, by) = BottomRight(work, w, h, scale);
 		return new PixelRect(bx, by, w, h);
 	}
 
-	/// <summary>The kept place of a window: its corner as epx from the work area's.</summary>
-	public static (double X, double Y) PlaceEpx(PixelRect window, PixelRect work, double scale) =>
-		(Math.Round((window.X - work.X) / Sane(scale), 3), Math.Round((window.Y - work.Y) / Sane(scale), 3));
+	/// <summary>
+	/// The kept place of a window: its <paramref name="anchor"/> corner as epx from the same corner of the work area. So another size, a
+	/// video of another shape or Settings' choice opens it at the same corner, never away from the edge it was at.
+	/// </summary>
+	public static (double X, double Y) PlaceEpx(PixelRect window, PixelRect work, double scale, MiniAnchor anchor = default) =>
+		(Math.Round((anchor.Right ? window.Right - work.Right : window.X - work.X) / Sane(scale), 3),
+			Math.Round((anchor.Bottom ? window.Bottom - work.Bottom : window.Y - work.Y) / Sane(scale), 3));
+
+	/// <summary>The corner a window dropped here keeps: the one nearer to a corner of the work area.</summary>
+	public static MiniAnchor AnchorOf(PixelRect window, PixelRect work) =>
+		new(window.X + window.Width / 2.0 > work.X + work.Width / 2.0, window.Y + window.Height / 2.0 > work.Y + work.Height / 2.0);
 
 	/// <summary>
-	/// A window made another size (a preset, the wheel, a new aspect, a DPI change): the corner of the work area it is nearer to stays
-	/// where it is, so a window sitting at the bottom right grows up and to the left, and the result is kept on screen.
+	/// The frame gap: the window's size less its content's (<paramref name="contentWidth"/> x <paramref name="contentHeight"/>, epx). Null
+	/// for a layout that has not settled (content larger than the window, as when it is minimized, or over a quarter of it missing).
 	/// </summary>
-	public static PixelRect Resized(PixelRect current, int width, int height, PixelRect work, FrameInset inset = default)
+	public static (int Width, int Height)? FrameGap(int width, int height, double contentWidth, double contentHeight, double scale)
 	{
-		var left = current.X + current.Width / 2.0 <= work.X + work.Width / 2.0;
-		var top = current.Y + current.Height / 2.0 <= work.Y + work.Height / 2.0;
-		var x = left ? current.X : current.Right - width;
-		var y = top ? current.Y : current.Bottom - height;
+		var gapW = width - (int)Math.Round(contentWidth * scale);
+		var gapH = height - (int)Math.Round(contentHeight * scale);
+		return gapW < 0 || gapH < 0 || gapW > width / 4 || gapH > height / 4 ? null : (gapW, gapH);
+	}
+
+	/// <summary>
+	/// A window made another size (a preset, the wheel, a new aspect, a DPI change): its <paramref name="anchor"/> corner stays where it is
+	/// (none given: the one nearer to a corner of the work area), so a window at the bottom right grows up and to the left, and the result
+	/// is kept on screen.
+	/// </summary>
+	public static PixelRect Resized(PixelRect current, int width, int height, PixelRect work, FrameInset inset = default, MiniAnchor? anchor = null)
+	{
+		var keep = anchor ?? AnchorOf(current, work);
+		var x = keep.Right ? current.Right - width : current.X;
+		var y = keep.Bottom ? current.Bottom - height : current.Y;
 		return KeepOnScreen(new PixelRect(x, y, width, height), work, inset);
 	}
 

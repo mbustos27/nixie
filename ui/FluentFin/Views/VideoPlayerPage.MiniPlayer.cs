@@ -46,6 +46,7 @@ public sealed partial class VideoPlayerPage
 	private static VideoPlayerPage? s_miniPage;
 	private string _miniMonitor = "";
 	private double _miniAspect = MiniPlayerGeometry.DefaultAspect;
+	private MiniAnchor _miniAnchor; // the corner that stays: from the last drop (or the kept place) until the next drop
 	private bool _miniApplying;
 	private bool _miniMoving;
 	private bool _miniSizedByUser;
@@ -221,8 +222,11 @@ public sealed partial class VideoPlayerPage
 			titleBar.IsVisible = false;
 		}
 
-		// the monitor it opens on is the one the main window is on now (before the presenter changes)
-		_miniMonitor = WindowPlacementKeeper.MonitorKeyOf(_miniHwnd);
+		// the monitor it opens on: the one it was last put on, while connected; else the one the main window is on now
+		var model = MiniModel();
+		var monitors = WindowPlacementKeeper.Monitors();
+		var bigOn = WindowPlacementKeeper.MonitorKeyOf(_miniHwnd);
+		_miniMonitor = model.MonitorFor(bigOn, monitors.Select(m => m.Device));
 		if (_composition.VideoAspect is > 0 and var known)
 		{
 			_miniAspect = MiniPlayerGeometry.AspectOf(known);
@@ -240,9 +244,13 @@ public sealed partial class VideoPlayerPage
 		onTop.IsResizable = true;
 		onTop.SetBorderAndTitleBar(true, false);
 		appWindow.SetPresenter(onTop);
+		if (_miniMonitor != bigOn && monitors.FirstOrDefault(m => string.Equals(m.Device, _miniMonitor, StringComparison.OrdinalIgnoreCase)) is { } last)
+		{
+			appWindow.Move(new PointInt32(last.Work.X, last.Work.Y)); // onto it first: its scale and work area are the ones read below
+		}
+
 		var scale = Scale();
 		var work = Work();
-		var model = MiniModel();
 		var widthEpx = model.WidthEpx();
 		var width = MiniPlayerGeometry.EffectiveWidth(widthEpx, work, scale, _miniAspect);
 		appWindow.ResizeClient(new SizeInt32(width, MiniPlayerGeometry.HeightFor(width, _miniAspect)));
@@ -268,7 +276,8 @@ public sealed partial class VideoPlayerPage
 			MeasureMiniGap();
 			_miniGapMeasured = true;
 			var place = model.PlaceEpx(_miniMonitor);
-			var rect = MiniPlayerGeometry.Open(work, scale, _miniAspect, widthEpx, _miniGapW, _miniGapH, place?.X, place?.Y, InsetOf(_miniHwnd, MiniWindowRect()));
+			var rect = MiniPlayerGeometry.Open(work, scale, _miniAspect, widthEpx, _miniGapW, _miniGapH, place?.X, place?.Y, InsetOf(_miniHwnd, MiniWindowRect()), model.AnchorAt(_miniMonitor));
+			_miniAnchor = place is null ? MiniPlayerGeometry.AnchorOf(rect, work) : model.AnchorAt(_miniMonitor);
 			ApplyMiniRect(rect);
 			_miniEnvironment = (work, scale, _miniMonitor);
 			SetMiniDragRegion();
@@ -282,23 +291,25 @@ public sealed partial class VideoPlayerPage
 		});
 	}
 
-	/// <summary>The window's outer size less the XAML content's size, in pixels.</summary>
+	/// <summary>The window's outer size less the XAML content's size, in pixels (never read while minimized: that window is 160 x 28).</summary>
 	private void MeasureMiniGap()
 	{
-		var size = App.MainWindow.AppWindow.Size;
-		var scale = Scale();
-		var content = XamlRoot?.Size ?? new Windows.Foundation.Size(size.Width / scale, size.Height / scale);
-		var gapW = Math.Max(0, size.Width - (int)Math.Round(content.Width * scale));
-		var gapH = Math.Max(0, size.Height - (int)Math.Round(content.Height * scale));
-		if (gapW > size.Width / 4 || gapH > size.Height / 4)
+		if (IsIconic(_miniHwnd))
 		{
-			// a layout that has not settled (a content size of nothing, a minimized window): the gap from before stays
-			MiniLog.LogInformation("[mini] a frame gap of {GapW}x{GapH} in a {W}x{H} window was not taken", gapW, gapH, size.Width, size.Height);
 			return;
 		}
 
-		_miniGapW = gapW;
-		_miniGapH = gapH;
+		var size = App.MainWindow.AppWindow.Size;
+		var scale = Scale();
+		var content = XamlRoot?.Size ?? new Windows.Foundation.Size(size.Width / scale, size.Height / scale);
+		if (MiniPlayerGeometry.FrameGap(size.Width, size.Height, content.Width, content.Height, scale) is not { } gap)
+		{
+			// a layout that has not settled: the gap from before stays
+			MiniLog.LogInformation("[mini] no frame gap taken from a {W}x{H} window with {ContentW:0}x{ContentH:0} epx of content", size.Width, size.Height, content.Width, content.Height);
+			return;
+		}
+
+		(_miniGapW, _miniGapH) = gap;
 	}
 
 	/// <summary>The window put at a rectangle by this code (what its own messages then say is not the user's).</summary>
@@ -382,12 +393,13 @@ public sealed partial class VideoPlayerPage
 	// ---- the size: only the user changes it; everything else re-fits the window from it ------------------------------------------------
 
 	/// <summary>
-	/// The window made the size the kept width says at this display's scale, work area and the video's aspect, the corner nearer a work-area
-	/// corner staying put. Idempotent: run again with nothing changed it moves nothing and writes nothing.
+	/// The window made the size the kept width says at this display's scale, work area and the video's aspect, the corner of the last
+	/// drop staying put. Idempotent: run again with nothing changed it moves nothing and writes nothing. Not while minimized: the restore's
+	/// own window message re-fits it (<see cref="OnMiniConvergeTick"/>).
 	/// </summary>
 	private void RefitMini(string why)
 	{
-		if (!_miniOn || _miniMoving || !_miniGapMeasured || App.IsClosing)
+		if (!_miniOn || _miniMoving || !_miniGapMeasured || App.IsClosing || IsIconic(_miniHwnd))
 		{
 			return;
 		}
@@ -396,18 +408,19 @@ public sealed partial class VideoPlayerPage
 		{
 			var model = MiniModel();
 			var monitor = WindowPlacementKeeper.MonitorKeyOf(_miniHwnd);
-			if (monitor.Length > 0 && monitor != _miniMonitor)
-			{
-				// the window is on another monitor (a drop, Win+Shift+Arrow, the old one unplugged): the one size stays, nothing is written
-				_miniMonitor = monitor;
-			}
-
 			var work = Work();
 			var scale = Scale();
+			if (monitor.Length > 0 && monitor != _miniMonitor)
+			{
+				// the window is on another monitor (Win+Shift+Arrow, the old one unplugged): the one size stays, nothing is written
+				_miniMonitor = monitor;
+				_miniAnchor = MiniPlayerGeometry.AnchorOf(MiniWindowRect(), work);
+			}
+
 			var px = MiniPlayerGeometry.EffectiveWidth(model.WidthEpx(), work, scale, _miniAspect);
 			var (w, h) = MiniPlayerGeometry.WindowSize(px, _miniGapW, _miniGapH, _miniAspect);
 			var now = MiniWindowRect();
-			var rect = MiniPlayerGeometry.Resized(now, w, h, work, InsetOf(_miniHwnd, now));
+			var rect = MiniPlayerGeometry.Resized(now, w, h, work, InsetOf(_miniHwnd, now), _miniAnchor);
 			_miniEnvironment = (work, scale, _miniMonitor);
 			if (rect != now)
 			{
@@ -564,8 +577,9 @@ public sealed partial class VideoPlayerPage
 				}
 			}
 
-			var (x, y) = MiniPlayerGeometry.PlaceEpx(rect, work, scale);
-			model.UserMoved(monitor, x, y);
+			_miniAnchor = MiniPlayerGeometry.AnchorOf(rect, work);
+			var (x, y) = MiniPlayerGeometry.PlaceEpx(rect, work, scale, _miniAnchor);
+			model.UserMoved(monitor, x, y, _miniAnchor);
 			SaveMiniSoon();
 			_miniEnvironment = (work, scale, monitor);
 			SetMiniDragRegion();
@@ -1044,7 +1058,7 @@ public sealed partial class VideoPlayerPage
 		var gcs = $"{GC.CollectionCount(0) - gc0}/{GC.CollectionCount(1) - gc1}/{GC.CollectionCount(2) - gc2}";
 		EndMiniDrag();
 		MiniLog.LogInformation(
-			"[harness] minidrag: {Steps} steps in {Elapsed:0} ms, window {Before} -> {After}, UI frames {Frames}, frame interval p50 {P50:0.0} / p95 {P95:0.0} / max {Max:0.0} ms, panel size changes {Panel}, sizes sent to mpv {Sent}, bridge messages 0, sizing messages {Messages}, GCs gen0/1/2 {Gcs}, longest frame at +{At} ms",
+			"[harness] minidrag: {Steps} steps in {Elapsed:0} ms, window {Before} -> {After}, UI frames {Frames}, frame interval p50 {P50:0.0} / p95 {P95:0.0} / max {Max:0.0} ms, panel size changes {Panel}, sizes sent to mpv {Sent}, sizing messages {Messages}, GCs gen0/1/2 {Gcs}, longest frame at +{At} ms",
 			steps, elapsed, before, after, frames.Count, ResizeTimings.Percentile(intervals, 50), ResizeTimings.Percentile(intervals, 95), intervals.Count == 0 ? 0 : intervals.Max(), panel, lastSent, messages, gcs, longestAt);
 	}
 
