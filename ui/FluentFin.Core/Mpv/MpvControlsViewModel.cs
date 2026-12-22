@@ -2534,6 +2534,8 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		public const int I = 0x49, W = 0x57;
 		/// <summary>Nixie 1.12.3: a gamepad's shoulders and triggers (WinUI hands them on as themselves).</summary>
 		public const int GamepadRightShoulder = 0xC7, GamepadLeftShoulder = 0xC8, GamepadLeftTrigger = 0xC9, GamepadRightTrigger = 0xCA;
+		/// <summary>Nixie 1.22: a gamepad's X (VK_GAMEPAD_X), in the player the subtitles on or off, as C.</summary>
+		public const int GamepadX = 0xC5;
 	}
 
 	/// <summary>The key map (pure): which action a key and its modifiers mean, null for none of the player's.</summary>
@@ -2598,6 +2600,9 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 			Keys.GamepadRightShoulder when !control && !shift => MpvControlsAction.SeekForwardLong,
 			Keys.GamepadLeftTrigger when !control && !shift => MpvControlsAction.VolumeDown,
 			Keys.GamepadRightTrigger when !control && !shift => MpvControlsAction.VolumeUp,
+			// Nixie 1.22: a gamepad's X is C, the same action (it took 14 presses through the menu); never in a menu or list
+			// (PlayerKeyRouter.Route), and outside the player X stays a notice's Undo (UndoNotices)
+			Keys.GamepadX when !control && !shift => MpvControlsAction.ToggleSubtitles,
 			_ => null,
 		};
 	}
