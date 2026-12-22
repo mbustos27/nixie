@@ -145,6 +145,7 @@ public sealed partial class JellyfinSettingsPage : Page
 			PageBar.Visibility = PageBar.Items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 			BackLink.Visibility = place is { IsSubPage: true } ? Visibility.Visible : Visibility.Collapsed;
 			BackLinkText.Text = place is { IsSubPage: true } ? $"Back to {place.Section.Name}" : "";
+			Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(BackLink, BackLinkText.Text); // 1.22 (accessibility): its words are in a panel, so Narrator said "link"
 		}
 		finally
 		{

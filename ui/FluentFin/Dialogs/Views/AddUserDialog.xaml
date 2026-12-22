@@ -48,6 +48,7 @@
                 Visibility="{x:Bind ViewModel.EnableAllFolders, Mode=OneWay, Converter={StaticResource InvertedBooleanToVisiblityConverter}}" />
             <ListView
                 x:Name="ListView"
+                AutomationProperties.Name="Libraries"
                 ItemsSource="{x:Bind ViewModel.MediaFolders, Mode=OneWay}"
                 SelectionChanged="ListView_SelectionChanged"
                 SelectionMode="Multiple"
@@ -57,6 +58,7 @@
                         <TextBlock
                             Margin="{StaticResource SmallLeftMargin}"
                             VerticalAlignment="Center"
+                            AutomationProperties.Name="{x:Bind Name}"
                             Text="{x:Bind Name}" />
                     </DataTemplate>
                 </ListView.ItemTemplate>

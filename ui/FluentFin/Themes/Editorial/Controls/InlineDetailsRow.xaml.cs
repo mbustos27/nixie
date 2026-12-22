@@ -96,6 +96,7 @@ public sealed partial class InlineDetailsRow : UserControl
 		PlayText.Text = ItemLabels.ResumePosition(dto) is not null && dto?.Type is not (BaseItemDto_Type.Series or BaseItemDto_Type.Season) ? "Resume" : "Play";
 		AutomationProperties.SetName(PlayButton, ItemLabels.PlayAction(dto));
 		ToolTipService.SetToolTip(PlayButton, ItemLabels.PlayAction(dto));
+		AutomationProperties.SetName(TrailerButton, $"Watch the trailer of {ItemLabels.ActionTarget(dto)}"); // 1.22 (accessibility): it was "button"
 		AutomationProperties.SetName(FullDetailsButton, $"Full details of {ItemLabels.ActionTarget(dto)}");
 		AutomationProperties.SetName(CloseButton, $"Close the details of {ItemLabels.ActionTarget(dto)}");
 		AutomationProperties.SetName(this, $"Details of {ItemLabels.ActionTarget(dto)}");

@@ -133,6 +133,7 @@
             Grid.RowSpan="2"
             Grid.Column="1"
             MaxWidth="400"
+            AutomationProperties.Name="Episodes"
             ItemsSource="{x:Bind ViewModel.Playlist.Items, Mode=OneWay}"
             SelectedItem="{x:Bind ViewModel.Playlist.SelectedItem, Mode=TwoWay}"
             Visibility="{x:Bind c:Converters.VisibleIfMoreThanOne(ViewModel.Playlist.Items), Mode=OneWay}">
@@ -144,7 +145,7 @@
             </ListView.Header>
             <ListView.ItemTemplate>
                 <DataTemplate x:DataType="viewmodels:PlaylistItem">
-                    <Grid ColumnSpacing="10">
+                    <Grid AutomationProperties.Name="{x:Bind Title}" ColumnSpacing="10">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
