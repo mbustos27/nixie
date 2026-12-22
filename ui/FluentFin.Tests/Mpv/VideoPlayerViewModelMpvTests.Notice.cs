@@ -247,4 +247,57 @@ public sealed partial class VideoPlayerViewModelMpvTests
 		Assert.False(vm.MpvSignInNeeded);
 		Assert.True(vm.IsMpvVideoVisible);
 	}
+
+	/// <summary>
+	/// Nixie 1.22 (the review of S1, Major 2): Silo stops taking the PIN profile's proof mid-film. The player said "The server
+	/// refused this playback's report, so your place in it isn't being saved" and never named the PIN. Now it says whose PIN is
+	/// needed and when to enter it, as a notice: the video plays on and nothing opens over it.
+	/// </summary>
+	[Fact]
+	public async Task ARefusedProgressReport_WhenSiloAsksForThePinAgain_NamesThePin_AndPlaysOn()
+	{
+		var vm = await PagePlayingWithNoticeTimers();
+		_client.Setup(x => x.GetCurrentUser()).ReturnsAsync(new Jellyfin.Sdk.Generated.Models.UserDto());
+		vm.PinNeeded = () => new FluentFin.Core.Services.SiloProofRefusal(1, "key", "p-kid", "Kid");
+
+		Error(vm, ReportRefused, code: "auth_failed");
+
+		Assert.Equal("Kid needs its PIN again, so your place isn't saved yet. Enter the PIN after this video and Nixie saves it.", vm.MpvNotice);
+		Assert.Null(vm.MpvMessage);
+		Assert.False(vm.MpvSignInNeeded);
+		Assert.True(vm.IsMpvVideoVisible, "it plays on");
+		Assert.Equal(["set_fullscreen", "play"], _backend.Commands);
+
+		// another error while the PIN is needed keeps its own words
+		Error(vm, NotApplied);
+		Assert.Equal(NotApplied, vm.MpvNotice);
+	}
+
+	/// <summary>Nixie 1.22: a start refused for the PIN says so (it said the backend's "couldn't be played" words, or "Nothing to play.").</summary>
+	[Fact]
+	public async Task AStartRefused_WhenSiloAsksForThePinAgain_NamesThePin()
+	{
+		const string words = "This profile needs its PIN again before this can play. Enter it, then play this again.";
+		var movie = Movie();
+		_client.Setup(x => x.GetItem(movie.Id!.Value)).ReturnsAsync(movie);
+		_client.Setup(x => x.GetCurrentUser()).ReturnsAsync(new Jellyfin.Sdk.Generated.Models.UserDto());
+		var vm = CreateViewModel();
+		vm.PinNeeded = () => new FluentFin.Core.Services.SiloProofRefusal(1, "key", "p-kid", null);
+		await vm.OnNavigatedTo(movie);
+
+		Error(vm, "This couldn't be played", fatal: true, code: "auth_failed");
+
+		Assert.Equal(words, vm.MpvMessage);
+		Assert.True(vm.MpvMessageIsError);
+		Assert.Null(vm.MpvNotice);
+		Assert.False(vm.IsMpvVideoVisible);
+
+		// and when the queue's own read was refused (a show's episodes): the PIN, not "couldn't be loaded from the server"
+		var show = new Jellyfin.Sdk.Generated.Models.BaseItemDto { Id = Guid.NewGuid(), Name = "A show", Type = Jellyfin.Sdk.Generated.Models.BaseItemDto_Type.Series };
+		var unread = CreateViewModel();
+		unread.PinNeeded = () => new FluentFin.Core.Services.SiloProofRefusal(1, "key", "p-kid", null);
+		await unread.OnNavigatedTo(show);
+		Assert.Equal(words, unread.MpvMessage);
+		Assert.True(unread.MpvMessageIsError);
+	}
 }

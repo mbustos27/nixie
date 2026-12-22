@@ -142,21 +142,44 @@ public sealed class RecentPlays : IDisposable
 	private Session? _current;
 	private Task _catchingUp = Task.CompletedTask;
 
-	public RecentPlays(IMpvBackend backend, IJellyfinClient client, ILogger<RecentPlays> logger)
-		: this(backend.Events, client, TimeProvider.System, RxSchedulers.MainThreadScheduler, logger)
+	public RecentPlays(IMpvBackend backend, IJellyfinClient client, ILogger<RecentPlays> logger, SiloSessions? silo = null)
+		: this(backend.Events, client, TimeProvider.System, RxSchedulers.MainThreadScheduler, logger, silo)
 	{
 	}
 
 	/// <param name="ui">Where <see cref="ItemUserData.Publish"/> is raised (the UI thread); null: not raised.</param>
-	internal RecentPlays(IObservable<BridgeEvent> events, IJellyfinClient client, TimeProvider time, IScheduler? ui, ILogger<RecentPlays>? logger = null)
+	/// <param name="silo">1.22: the Silo sessions, whose renewed PIN proof sends the places a refused proof left owed; null: none.</param>
+	internal RecentPlays(IObservable<BridgeEvent> events, IJellyfinClient client, TimeProvider time, IScheduler? ui, ILogger<RecentPlays>? logger = null, SiloSessions? silo = null)
 	{
 		_client = client;
 		_time = time;
 		_ui = ui;
 		_logger = logger;
+		_silo = silo;
 		_subscription = events.Subscribe(Handle);
 		SignInState.Changed += OnSignInChanged;
 		ItemUserData.Changed += OnUserDataChanged;
+		if (silo is not null)
+		{
+			silo.ProofRenewed += OnProofRenewed;
+		}
+	}
+
+	// 1.22: a PIN profile's proof Silo refused mid-play is no ended sign-in (nobody signs in again): the places its refused stops left
+	// owed are sent once the PIN is entered again (SiloSessions.ProofRenewed), by the same rules as after Sign in again
+	private readonly SiloSessions? _silo;
+	private int _proofRenewals;
+
+	private void OnProofRenewed(object? sender, string key)
+	{
+		Interlocked.Increment(ref _proofRenewals);
+		lock (_lock)
+		{
+			if (_owed.Count > 0)
+			{
+				StartSendingLocked();
+			}
+		}
 	}
 
 	/// <summary>1.7.5 (BH-151-m8): how long a refused play's place is kept for a new sign-in (a later one doesn't write an old place).</summary>
@@ -198,6 +221,11 @@ public sealed class RecentPlays : IDisposable
 	{
 		SignInState.Changed -= OnSignInChanged;
 		ItemUserData.Changed -= OnUserDataChanged;
+		if (_silo is not null)
+		{
+			_silo.ProofRenewed -= OnProofRenewed;
+		}
+
 		_subscription.Dispose();
 		_changes.Dispose();
 	}
@@ -377,7 +405,8 @@ public sealed class RecentPlays : IDisposable
 
 			// 1.7.5 (the review): signed in again while it still played (the player's own Sign in again, a saved sign-in, then
 			// Back): the stop was refused after the new sign-in came, so it is sent now, not at some later sign-in
-			if (!SignInState.Ended && SignInState.Generation != session.RefusedGeneration)
+			// 1.22: or the PIN was entered again while its stop was on its way (the stop went with the refused proof)
+			if ((!SignInState.Ended && SignInState.Generation != session.RefusedGeneration) || Volatile.Read(ref _proofRenewals) != session.RefusedRenewal)
 			{
 				StartSendingLocked();
 			}
@@ -437,6 +466,7 @@ public sealed class RecentPlays : IDisposable
 		{
 			session.Refused = true;
 			session.RefusedGeneration = SignInState.Generation; // 1.7.5: the sign-in the refusal came under
+			session.RefusedRenewal = Volatile.Read(ref _proofRenewals); // 1.22: and the PIN proof it came under
 		}
 
 		return null;
@@ -631,6 +661,9 @@ public sealed class RecentPlays : IDisposable
 
 		/// <summary>1.7.5 (the review): <see cref="SignInState.Generation"/> when its reports were refused.</summary>
 		public int RefusedGeneration { get; set; }
+
+		/// <summary>1.22: how many PIN proofs had been renewed when its reports were refused.</summary>
+		public int RefusedRenewal { get; set; }
 
 		public Task<ResumeRules>? Rules { get; init; }
 

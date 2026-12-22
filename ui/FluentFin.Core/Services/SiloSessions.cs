@@ -616,7 +616,9 @@ public sealed partial class SiloSessions
 	public const string ProofRefusedCode = "profile_verification_required";
 
 	// the profile and the proof Silo refused, by session key: "refused" lasts only while that very profile and proof are in use
-	private readonly Dictionary<string, (string? Profile, string? Proof)> _proofRefused = new(StringComparer.Ordinal);
+	// 1.22: with a number (one per profile and proof refused: what a prompt asked once for is known by it, never by the proof)
+	private readonly Dictionary<string, (string? Profile, string? Proof, long Number)> _proofRefused = new(StringComparer.Ordinal);
+	private long _proofRefusals;
 
 	/// <summary>Silo said so in as many words: 403 <c>profile_verification_required</c>. Never a network error, a 401 or another 403.</summary>
 	public static bool IsProofRefusal(SiloException? ex) => ex is { Status: 403, Code: ProofRefusedCode };
@@ -648,14 +650,18 @@ public sealed partial class SiloSessions
 		bool first;
 		lock (_lock)
 		{
-			first = !_proofRefused.TryGetValue(key, out var before) || before != (session.ProfileId, session.ProfileToken);
-			_proofRefused[key] = (session.ProfileId, session.ProfileToken);
+			first = !_proofRefused.TryGetValue(key, out var before) || (before.Profile, before.Proof) != (session.ProfileId, session.ProfileToken);
+			if (first)
+			{
+				_proofRefused[key] = (session.ProfileId, session.ProfileToken, ++_proofRefusals);
+			}
 		}
 
 		AnswerTrace.Current?.Withhold(AnswerWithheld.ProfileLocked);
 		if (first)
 		{
 			_logger.LogWarning("[silo] Silo asks for the profile's PIN again (403 {Code}): Who's watching takes it; nothing was signed out", ProofRefusedCode);
+			TellProofRefused(key); // 1.22: once per profile and proof, however many requests were refused (a Home page fires dozens)
 		}
 
 		return false;

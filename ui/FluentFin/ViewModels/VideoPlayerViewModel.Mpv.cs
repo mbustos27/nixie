@@ -49,6 +49,12 @@ public partial class VideoPlayerViewModel
 	/// </summary>
 	internal Func<bool> PlaysNextItem { get; set; } = FluentFin.Core.Settings.PlaybackPreferences.PlaysNextItem;
 
+	/// <summary>
+	/// Nixie 1.22: Silo asks for the signed-in profile's PIN again (<see cref="Core.Services.SiloClient.PinNeeded"/>); null when it
+	/// doesn't, and on every other sign-in. Tests replace it.
+	/// </summary>
+	internal Func<Core.Services.SiloProofRefusal?> PinNeeded { get; set; } = () => siloClient?.PinNeeded;
+
 	/// <summary>1.12.3 play: the profile's Subtitles mode, sent with each play (the backend's kept track choices). Tests replace it.</summary>
 	internal Func<string?> SubtitleModeName { get; set; } = FluentFin.Core.Settings.PlaybackPreferences.SubtitleModeName;
 	private bool _mpvFocused;
@@ -338,6 +344,13 @@ public partial class VideoPlayerViewModel
 
 			if (request is null)
 			{
+				// Nixie 1.22: the queue's read was refused because Silo asks for the profile's PIN again: that, not "Nothing to play."
+				if (PinNeeded() is { } pin)
+				{
+					ShowMpvMessage(Core.Services.SiloPinWords.BeforePlaying(pin.ProfileName), isError: true);
+					return true;
+				}
+
 				ShowMpvMessage("Nothing to play.", isError: false);
 				return true;
 			}
@@ -372,7 +385,8 @@ public partial class VideoPlayerViewModel
 			// 1.5.1 fixes (BH-150-M2): a refused token (the queue's request, or the backend's connect) asks for a new sign-in
 			if (!await ShowMpvSignInIfEnded(ex is BridgeCommandException { Code: "auth_failed" }))
 			{
-				ShowMpvMessage(StartFailureMessage(step, ex, _mpvControlsFellBack || NixieControlsCantHelp(ex)), isError: true);
+				// Nixie 1.22: a start refused because Silo asks for the profile's PIN again says that
+				ShowMpvMessage(PinNeeded() is { } pin ? Core.Services.SiloPinWords.BeforePlaying(pin.ProfileName) : StartFailureMessage(step, ex, _mpvControlsFellBack || NixieControlsCantHelp(ex)), isError: true);
 			}
 		}
 
@@ -678,6 +692,16 @@ public partial class VideoPlayerViewModel
 
 				case Bridge.Events.Error when e.DataAs<BridgeError>() is { } error:
 					_mpvLastError = BridgeRedaction.Redact(error.Message);
+					// Nixie 1.22: the refusal was Silo asking for the profile's PIN again (the UI's own Silo session noted it while it
+					// carried the backend's call out): said so, in place of "The server refused this playback's report" or a start's
+					// "couldn't be played". Nothing opens over the video; the PIN is asked for once the player is left
+					if (error.Code == "auth_failed" && PinNeeded() is { } pinAsked)
+					{
+						_mpvLastError = error.Fatal || !_mpvReachedPlay
+							? Core.Services.SiloPinWords.BeforePlaying(pinAsked.ProfileName)
+							: Core.Services.SiloPinWords.WhilePlaying(pinAsked.ProfileName);
+					}
+
 					if (error.Fatal || !_mpvReachedPlay)
 					{
 						// Nixie 1.9.1 (silo): the video window was shown when the play was accepted (OnMpvPlayAccepted); a start

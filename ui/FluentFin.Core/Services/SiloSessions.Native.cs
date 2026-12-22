@@ -223,6 +223,7 @@ public sealed partial class SiloSessions
 		ArgumentNullException.ThrowIfNull(profile);
 		await _refreshing.WaitAsync(cancellationToken).ConfigureAwait(false);
 		Current switched;
+		bool renewed; // 1.22: the same profile with a new proof in place of one Silo refused (Who's watching's PIN box for the profile in use)
 		try
 		{
 			lock (_lock)
@@ -233,6 +234,8 @@ public sealed partial class SiloSessions
 				}
 
 				switched = c with { Key = HomeCache.FileKey(c.JellyfinUrl, userId), Session = c.Session.ActingAs(profile, profileToken) };
+				renewed = switched.Key == key && switched.Session.ProfileId == c.Session.ProfileId && switched.Session.ProfileToken != c.Session.ProfileToken
+					&& _proofRefused.TryGetValue(key, out var refused) && (refused.Profile, refused.Proof) == (c.Session.ProfileId, c.Session.ProfileToken);
 				_current = switched;
 			}
 
@@ -248,6 +251,11 @@ public sealed partial class SiloSessions
 
 		_logger.LogInformation("[silo] the native session acts as another of the account's profiles ({Which})", profile.IsPrimary ? "the primary" : profile.HasPin ? "a PIN profile" : "another");
 		Changed?.Invoke(this, EventArgs.Empty);
+		if (renewed)
+		{
+			TellProofRenewed(key);
+		}
+
 		return switched.Key;
 	}
 
