@@ -243,6 +243,8 @@ public sealed partial class EditorialPoster : UserControl, FluentFin.Controls.IC
 		}
 
 		_decodedHeight = height;
+		Picture.ShowsName = !ListForm; // 1.22: too small there, and beside its name
+		Picture.Caption = EditorialCards.Title(dto);
 		Picture.BlurHashImageSource = BaseItemDtoConverters.GetBlurHash(dto, ImageType.Primary, height)!;
 		Picture.ImageSource = BaseItemDtoConverters.GetImage(dto, ImageType.Primary, height)!;
 	}

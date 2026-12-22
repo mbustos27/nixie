@@ -991,6 +991,7 @@ public class NavigationService : INavigationService
 
 			// Nixie 1.3.1: a refresh's navigation: the same page again, in place of the old one in the history, no transition;
 			// its new view model loads as on any arrival (OnNavigatedTo, below)
+			Core.Services.PictureTally.Shows(e.SourcePageType.Name, _logger); // 1.22: how many cards of the page left had no picture
 			var refresh = _pendingRefresh is { } refreshed && e.SourcePageType == refreshed && e.NavigationMode == NavigationMode.New;
 			LastNavigationWasRefresh = refresh;
 			if (!refresh)

@@ -71,6 +71,7 @@
             <lc:LazyLoadedImage
                 Grid.RowSpan="2"
                 AutomationProperties.AccessibilityView="Raw"
+                x:Name="Picture"
                 BlurHashImageSource="{x:Bind BlurHashImageSource, Mode=OneWay}"
                 EnableBlurHash="True"
                 ImageSource="{x:Bind ImageSource, Mode=OneWay}"

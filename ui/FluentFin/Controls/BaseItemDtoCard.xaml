@@ -96,6 +96,7 @@
             <Grid ui:VisualExtensions.NormalizedCenterPoint="0.5, 0.5">
                 <controls:LazyLoadedImage
                     BlurHashImageSource="{x:Bind BlurHashImageSource, Mode=OneWay}"
+                    Caption="{x:Bind Model.Dto, Converter={StaticResource NameConverter}, Mode=OneWay}"
                     EnableBlurHash="True"
                     ImageSource="{x:Bind ImageSource, Mode=OneWay}" />
             </Grid>

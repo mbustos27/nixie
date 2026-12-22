@@ -17,10 +17,32 @@
             Visibility="{x:Bind EnableBlurHash, Converter={StaticResource BooleanToVisibilityConverter}, Mode=OneWay}" />
         <Image
             Name="Image"
+            ImageFailed="ImageFailed"
             ImageOpened="ImageOpened"
             Opacity="0"
             Source="{x:Bind ImageSource, Mode=OneWay}"
             Stretch="{x:Bind Stretch, Mode=OneWay}" />
+        <!--  1.22: no picture, or none came: the title's name in its place, never an empty box; above the card's buttons (Narrator: the card's own name)  -->
+        <Grid
+            x:Name="NamePlate"
+            x:Load="False"
+            AutomationProperties.AccessibilityView="Raw"
+            IsHitTestVisible="False">
+            <!--  over the server's blurred preview when it sent one: seen through  -->
+            <Border x:Name="NameGround" Background="{ThemeResource NixieDeepBrush}" />
+            <TextBlock
+                Margin="14,10,14,60"
+                VerticalAlignment="Bottom"
+                AutomationProperties.AccessibilityView="Raw"
+                FontSize="16"
+                FontWeight="SemiBold"
+                Foreground="{ThemeResource GlassTextPrimaryBrush}"
+                MaxLines="3"
+                Text="{x:Bind Caption, Mode=OneWay}"
+                TextAlignment="Center"
+                TextTrimming="CharacterEllipsis"
+                TextWrapping="Wrap" />
+        </Grid>
     </Grid>
     <UserControl.Resources>
         <c:BoolToVisibilityConverter x:Key="BooleanToVisibilityConverter" />

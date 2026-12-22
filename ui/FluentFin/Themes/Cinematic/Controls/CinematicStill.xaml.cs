@@ -252,6 +252,8 @@ public sealed partial class CinematicStill : UserControl, FluentFin.Controls.IUp
 			TitleArt.Dto = dto;
 		}
 
+		Picture.ShowsName = !ShowTitleArt; // 1.22: no picture: the name in its place, once
+		Picture.Caption = Title ?? (Kind == StillKind.Episode ? CinematicLabels.EpisodeTitle(dto) : dto.GetCardTitle()) ?? "";
 		TitleText.Text = Title ?? (Kind == StillKind.Episode ? CinematicLabels.EpisodeTitle(dto) : dto.GetCardTitle());
 		LineText.Text = Line ?? (Kind == StillKind.Episode ? CinematicLabels.EpisodeMeta(dto) : dto.GetCardSubtitle());
 		LineText.Visibility = string.IsNullOrEmpty(LineText.Text) ? Visibility.Collapsed : Visibility.Visible;

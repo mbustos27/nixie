@@ -35,11 +35,19 @@ internal static class SiloPictures
 		public Uri Uri { get; } = uri;
 
 		private int _state;
+		private readonly TaskCompletionSource<bool> _done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+		/// <summary>1.22: whether a picture came, once that is known.</summary>
+		public Task<bool> Done => _done.Task;
 
 		public Filling State
 		{
 			get => (Filling)Volatile.Read(ref _state);
-			set => Volatile.Write(ref _state, (int)value);
+			set
+			{
+				Volatile.Write(ref _state, (int)value);
+				_done.TrySetResult(value == Filling.Shown);
+			}
 		}
 	}
 
@@ -85,6 +93,14 @@ internal static class SiloPictures
 	/// <summary>The address <paramref name="source"/> shows: its <c>UriSource</c>, or the one a Silo picture was made for.</summary>
 	public static Uri? SourceOf(ImageSource? source) =>
 		source is BitmapImage bitmap ? bitmap.UriSource ?? (s_sources.TryGetValue(bitmap, out var made) ? made.Uri : null) : null;
+
+	/// <summary>1.22: whether a picture came for <paramref name="source"/>, a Silo one (its Image raises nothing when none does); null: not one.</summary>
+	public static Task<bool>? Came(ImageSource? source) => source is BitmapImage bitmap && s_sources.TryGetValue(bitmap, out var made) ? made.Done : null;
+
+	/// <summary>1.22: <paramref name="failed"/>'s picture, asked for once more; null when its address isn't known.</summary>
+	public static ImageSource? Again(ImageSource? failed) => failed is BitmapImage was && SourceOf(was) is { } uri
+		? SiloPictures.Bitmap(uri, was.DecodePixelWidth) ?? new BitmapImage { CreateOptions = BitmapCreateOptions.IgnoreImageCache, DecodePixelWidth = was.DecodePixelWidth, UriSource = uri }
+		: null;
 
 	/// <summary>
 	/// Whether <paramref name="shown"/> already shows what <paramref name="next"/> would (Keep keeps it): the same <c>UriSource</c>, as before;

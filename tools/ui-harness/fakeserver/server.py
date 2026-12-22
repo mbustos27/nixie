@@ -488,6 +488,8 @@ class Server:
         self.latency = latency
         self.rules = [(re.compile(r, re.I), rule_value(ms)) for r, ms in rules]
         self.jitter = jitter
+        self.pictures_fail = False      # POST /__harness/pictures (1.22): every picture answers 503
+        self.pictures_missing = None    # ... and these titles' always 404
         self.encode_subtitle = False    # POST /__harness/streams: the last embedded subtitle burnt in (a restart to pick)
         # Nixie 1.3.1: the version GET /__harness/release/latest answers (the app's update check in a harness run)
         # 1.5 updater: the whole fake release (release.py): the installer, a rename, rate limits, failures
@@ -1113,6 +1115,11 @@ class Server:
                     if not item:
                         return self._json(404, None)
                     kind = mm.group(2).capitalize()
+                    # 1.22: pictures that don't come (/__harness/pictures): a server too busy, and titles whose file is gone
+                    if outer.pictures_fail:
+                        return self._json(503, None)
+                    if outer.pictures_missing and outer.pictures_missing.search(item.get("Name") or ""):
+                        return self._json(404, None)
                     # repo polish (showcase): a showcase item's own file, or 404: never a generated picture
                     if "art" in item:
                         path = showcase_mod.art_file(item, kind)
@@ -1568,6 +1575,14 @@ class Server:
                     if "jitter" in body:
                         outer.jitter = float(body["jitter"])
                     return self._json(200, outer.summary()["latency"])
+                if low == "/__harness/pictures" and method == "POST":
+                    # 1.22: {"fail": true}: every picture answers 503 until {"fail": false}; {"missing": "regex"}: those titles' always 404
+                    body = self._body()
+                    if "fail" in body:
+                        outer.pictures_fail = bool(body["fail"])
+                    if "missing" in body:
+                        outer.pictures_missing = re.compile(body["missing"], re.I) if body["missing"] else None
+                    return self._json(200, {"fail": outer.pictures_fail, "missing": outer.pictures_missing.pattern if outer.pictures_missing else ""})
                 if low == "/__harness/streams" and method == "POST":
                     # {"encode_subtitle": true}: the last embedded subtitle is burnt in by the server ("Encode"), so a
                     # client that picks it renegotiates the stream (with a PlaybackInfo rule: a track change that fails)
