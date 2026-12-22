@@ -226,6 +226,22 @@ class AuthTests(Native):
         self.problem(self.get("/api/v2/catalog?type=video&limit=1", other, with_proof), 403, "profile_verification_required")
         self.problem(self.call("/api/v2/profiles/nobody/verify-pin", "POST", {"pin": "1234"}, token=token), 404, "not_found")
 
+    def test_the_harness_ends_every_pin_proof_and_the_pin_gives_a_new_one(self):
+        # Nixie 1.22: a proof Silo stops taking mid-session (the PIN prompt's checks): the session and its tokens go on
+        token = self.token()
+        self.modes(native_profiles="pin")
+        locked = {"X-Profile-Id": "prof-locked"}
+        proof = self.call("/api/v2/profiles/prof-locked/verify-pin", "POST", {"pin": "1234"}, token=token)[1]
+        with_proof = dict(locked, **{"X-Profile-Token": proof["profile_token"]})
+        self.assertEqual(200, self.get("/api/v2/catalog?type=video&limit=1", token, with_proof)[0])
+        done = self.call("/__harness/silo-native", "POST", {"end_proofs": True}, host="127.0.0.1")[1]["done"]
+        self.assertGreaterEqual(done["proofs_ended"], 1)
+        self.problem(self.get("/api/v2/catalog?type=video&limit=1", token, with_proof), 403, "profile_verification_required")
+        self.assertEqual(200, self.call("/api/v2/account/me", token=token)[0])   # still signed in
+        again = self.call("/api/v2/profiles/prof-locked/verify-pin", "POST", {"pin": "1234"}, token=token)[1]
+        self.assertNotEqual(proof["profile_token"], again["profile_token"])
+        self.assertEqual(200, self.get("/api/v2/catalog?type=video&limit=1", token, dict(locked, **{"X-Profile-Token": again["profile_token"]}))[0])
+
     def test_five_wrong_pins_lock_the_profile_for_five_minutes_the_right_one_too(self):
         token = self.token()
         self.modes(native_profiles="pin")
