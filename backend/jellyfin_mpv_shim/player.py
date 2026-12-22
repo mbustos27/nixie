@@ -332,6 +332,19 @@ def past_credits(position, duration, segments):
     return False
 
 
+def item_position(video, seconds):
+    """FluentFin MPV (1.21.1, Silo): mpv's time as ``video``'s position. A
+    Silo plan that starts partway has a timeline offset, and the item's
+    position is mpv's time plus it (`bridge_silo.item_time`); unchanged for
+    every other video, and for no time at all. The progress report keeps
+    `_last_playback_position` in the item's time, so everything that writes
+    it or compares it with the item's length or its segments goes through
+    here. Imported per call: `bridge_silo` is the bridge's."""
+    from .bridge_silo import item_time
+
+    return item_time(video, seconds)
+
+
 def same_track(current, wanted):
     """FluentFin MPV: whether mpv's track property already holds
     ``wanted`` (an mpv track id, or "no"). mpv answers "no" (python-mpv
@@ -2097,7 +2110,14 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
             landed = (self._player.playback_time
                       if getattr(self, "_mpv_alive", False) else None)
             if landed is not None:
-                self._last_playback_position = landed
+                # FluentFin MPV (1.21.1): the item's position, as the
+                # progress report stores it. mpv's own time on a Silo plan
+                # that starts partway was short by the plan's offset: a
+                # stream that broke before the next report saved a place
+                # that far too early, and an end reached then read as not
+                # finished.
+                self._last_playback_position = item_position(
+                    getattr(self, "_video", None), landed)
             # Seeking ended - check if we should skip intro. Seeks made
             # from the jellyfin OSC's own controls are exempt (it has an
             # explicit skip button; scrubbing must not warp to the end
@@ -4612,7 +4632,8 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
             except Exception:
                 live = None
         if live is not None:
-            position = max(position, live)
+            # FluentFin MPV (1.21.1): the item's position (`item_position`)
+            position = max(position, item_position(video, live) or 0)
         if not position:
             return None
         if position >= duration * 0.95 or duration - position <= 10:
@@ -4734,6 +4755,19 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
             duration = self._player.duration
         except Exception:
             return False
+        # FluentFin MPV (1.21.1): on a Silo plan that starts partway, mpv's
+        # time and the stream's length are both short of the item's by the
+        # plan's offset, and the credits are given in the item's time: Next
+        # in the credits never marked the episode watched. Unchanged for a
+        # video with no offset.
+        at = item_position(video, position)
+        if at != position:
+            position = at
+            try:
+                duration = video.get_duration() or item_position(video,
+                                                                 duration)
+            except Exception:
+                duration = item_position(video, duration)
         return past_credits(position, duration,
                             getattr(video, "intros", None))
 
