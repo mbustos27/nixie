@@ -879,6 +879,19 @@ public partial class VideoPlayerViewModel
 			return;
 		}
 
+		if (state.State == Bridge.States.Error && !_mpvStartFailed && IsThisPagesItem(state.ItemId))
+		{
+			// Nixie 1.21.1 (docs/BRIDGE.md §5): the item this page played has failed and nothing is loaded any more (its stream
+			// broke partway, or a new stream for a quality, track or seek change, or a reconnect, would not load). Its error
+			// event was only an 8-second notice ("the item plays on"), and the words that stay waited for "idle", which never
+			// comes: the backend's state stays "error" until the next play or stop. The page sat black with the controls up,
+			// Play doing nothing. Now the words stay, the video is hidden and Go back is offered, as for a start that failed;
+			// an "opening" after it (a new attempt) takes them away again
+			logger.LogInformation("Player page (generation {Generation}): the backend's state is error for the item that played: playback failed", _mpvGeneration);
+			FailStart(string.IsNullOrWhiteSpace(_mpvLastError) ? PlaybackStopped : _mpvLastError);
+			return;
+		}
+
 		if (state.State == Bridge.States.Idle && _mpvSawPlayback)
 		{
 			_mpvSawPlayback = false;
