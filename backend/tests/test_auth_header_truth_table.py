@@ -366,5 +366,26 @@ class WhoeverCarriesItOurSidecarsAreCoveredTest(unittest.TestCase):
         self.assertNotIn("ApiKey", self._sidecar(subs))
 
 
+# FluentFin MPV (1.22, redirects): this module tests the header's own path.
+# As shipped mpv is handed no header (`PlayerManager.AUTH_HEADER_TO_MPV`,
+# tests/test_redirect_token.py), so it is switched on for these tests.
+_HEADER_PATH = []
+
+
+def setUpModule():
+    from unittest import mock as _mock
+
+    from jellyfin_mpv_shim.player import PlayerManager
+
+    patcher = _mock.patch.object(PlayerManager, "AUTH_HEADER_TO_MPV", True)
+    patcher.start()
+    _HEADER_PATH.append(patcher)
+
+
+def tearDownModule():
+    while _HEADER_PATH:
+        _HEADER_PATH.pop().stop()
+
+
 if __name__ == "__main__":
     unittest.main()

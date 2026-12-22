@@ -465,6 +465,11 @@ Failure returns False rather than raising, and the caller falls back to putting
 the token in the URL. mpv has had `http-header-fields` for over a decade so this
 should not happen, but the cost of being wrong is that nothing plays at all.
 
+**FluentFin MPV (1.22): this option is not written for the token any more**
+(`PlayerManager.AUTH_HEADER_TO_MPV`). mpv sends it on to the host a redirect
+names, and to every host an HLS playlist names, and nothing switches that
+off. The clear still runs at every start. docs/auth-headers.md section 5.
+
 ### The preset-driven settings
 
 Motion interpolation, debanding, tone mapping, rendering quality and network
