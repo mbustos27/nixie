@@ -78,6 +78,34 @@ public sealed class FriendInboxAppTests : IDisposable
 		return (sam, bob);
 	}
 
+	/// <summary>1.21.1: the eleventh request was dropped and nothing said so; each of the ten had a notice of its own, over a film too.</summary>
+	[Fact]
+	public async Task Ten_who_ask_at_once_are_one_line_and_the_page_says_one_was_missed()
+	{
+		var sam = Make("Sam");
+		await sam.Inbox.SetEnabledAsync(true);
+		var urgent = false;
+		sam.Inbox.Said += (_, now) => urgent |= now;
+		var page = new FriendsViewModel(sam.Social, inbox: sam.Inbox);
+		void Asks(int i) => sam.Inbox.Book!.Received(InboxIdentity.Create("P" + i).Me, new FriendHello("P" + i, true), DateTimeOffset.UtcNow);
+		for (var i = 0; i < FriendRequests.MaxAsking; i++)
+		{
+			Asks(i);
+		}
+
+		page.Load();
+		Assert.Equal((true, false), (page.ShowsAsking, page.AskMissed));
+		Asks(99);
+		page.Load();
+		Assert.Equal((FriendRequests.MaxAsking, true, true), (page.Asking.Count, page.AskMissed, page.ShowsAsking));
+		Assert.Contains("open their link", page.AskMissedText, StringComparison.Ordinal);
+
+		await Until(() => !sam.Said.IsEmpty);
+		await Task.Delay(300);
+		Assert.Equal("P0 and 9 others want to add you as a friend. Open Friends to answer.", Assert.Single(sam.Said));
+		Assert.False(urgent);
+	}
+
 	[Fact]
 	public async Task Off_which_is_the_default_nothing_is_contacted_and_no_key_is_made()
 	{

@@ -268,7 +268,12 @@ public sealed class FriendRequests
 
 			if (_saved.Contacts.Count(c => c.Link == InboxLink.Asked) >= MaxAsking)
 			{
-				AskMissed = true;
+				if (!AskMissed)
+				{
+					AskMissed = true;
+					Changed?.Invoke(); // 1.21.1: the Friends page says so
+				}
+
 				return;
 			}
 

@@ -19,6 +19,7 @@ internal static class FriendLinks
 	private static AppInstance? s_registered;
 	private static string? s_key;
 	private static readonly HeldLinks s_links = new();
+	private static LinkAfterPlayer? s_afterPlayer;
 
 	/// <summary>In a start by a link: hands it to the Nixie that has this data folder and ends the process; otherwise this one takes the folder's links.</summary>
 	public static void HandOver(string dataFolder)
@@ -172,9 +173,20 @@ internal static class FriendLinks
 				SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindow));
 			}
 
-			var inbox = App.GetService<FriendInbox>();
-			var question = inbox.Ask(link);
-			if (await dialogs.AddFriendAsync(question) is { } said)
+			s_afterPlayer ??= new LinkAfterPlayer(App.GetService<PlayerChrome>(), ItemUserData.Say);
+			await s_afterPlayer.Ask(() => AskAsync(dialogs, link));
+		}
+		catch (Exception ex)
+		{
+			App.GetService<ILogger<App>>().LogWarning("[inbox] a friend link could not be shown: {Error}", ex.GetType().Name);
+		}
+	}
+
+	private static async Task AskAsync(DialogCommands dialogs, string? link)
+	{
+		try
+		{
+			if (!App.IsClosing && await dialogs.AddFriendAsync(App.GetService<FriendInbox>().Ask(link)) is { } said)
 			{
 				ItemUserData.Say(said);
 			}

@@ -125,6 +125,33 @@ public sealed class ConnectionSpeedViewModelTests
 		}
 	}
 
+	/// <summary>1.21.1: finding what to read (up to eight questions on Silo) came on top of the 12 seconds.</summary>
+	[Fact]
+	public async Task TheWholeCheck_KeepsToItsTime_FindingWhatToReadIncluded()
+	{
+		var reads = 0;
+		var clock = System.Diagnostics.Stopwatch.StartNew();
+		var check = ConnectionProbe.MeasureAsync(new SlowToPrepare(async (_, came, ct) =>
+		{
+			reads++;
+			came(50_000);
+			await Task.Delay(Timeout.Infinite, ct);
+		}), TimeSpan.FromSeconds(1.5), TimeSpan.FromSeconds(0.5));
+
+		var result = await check.WaitAsync(TimeSpan.FromSeconds(20));
+
+		Assert.True(clock.Elapsed < TimeSpan.FromSeconds(3.5), $"{clock.Elapsed}"); // a read alone may take 4 s
+		Assert.Equal(1, reads);
+		Assert.True(result.BitsPerSecond > 0); // what was found in time is read
+	}
+
+	private sealed class SlowToPrepare(Func<long, Action<int>, CancellationToken, Task> read) : IConnectionProbe
+	{
+		public Task PrepareForSpeedAsync(CancellationToken cancellationToken) => Task.Delay(Timeout.Infinite, cancellationToken);
+
+		public Task ReadForSpeedAsync(long bytes, Action<int> came, CancellationToken cancellationToken) => read(bytes, came, cancellationToken);
+	}
+
 	[Fact]
 	public async Task AFastLink_GetsLargerReads_WithinTheMost()
 	{

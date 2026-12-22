@@ -36,6 +36,10 @@ public sealed class FriendInbox : IAsyncDisposable
 	private readonly Lock _lock = new();
 	private readonly HashSet<string> _holds = [];
 	private readonly HashSet<string> _asked = [];
+	private readonly List<string> _asking = []; // 1.21.1: asked just now, said together
+
+	/// <summary>How long a request waits for others that come with it: ten at once are one line, not ten.</summary>
+	internal TimeSpan AskGather { get; init; } = TimeSpan.FromSeconds(1);
 	private bool _started;
 	private bool _closed;
 	private Running? _running;
@@ -321,24 +325,45 @@ public sealed class FriendInbox : IAsyncDisposable
 
 	private void OnBookChanged()
 	{
-		var news = new List<string>();
+		var first = false;
 		lock (_lock)
 		{
 			foreach (var asking in _running?.Book.Asking() ?? [])
 			{
 				if (_asked.Add(asking.Person!.Fingerprint))
 				{
-					news.Add(asking.Person.Name);
+					first |= _asking.Count == 0;
+					_asking.Add(asking.Person.Name);
 				}
 			}
 		}
 
-		foreach (var name in news)
+		if (first)
 		{
-			Said?.Invoke($"{name} wants to add you as a friend. Open Friends to answer.", true);
+			_ = SayWhoAsksAsync();
 		}
 
 		Changed?.Invoke();
+	}
+
+	/// <summary>1.21.1: not over a film: whoever has the link can ask, and the Friends page keeps the question.</summary>
+	private async Task SayWhoAsksAsync()
+	{
+		await Task.Delay(AskGather).ConfigureAwait(false);
+		string[] names;
+		lock (_lock)
+		{
+			names = [.. _asking];
+			_asking.Clear();
+		}
+
+		var who = names.Length switch
+		{
+			1 => $"{names[0]} wants",
+			2 => $"{names[0]} and {names[1]} want",
+			_ => $"{names[0]} and {names.Length - 1} others want",
+		};
+		Said?.Invoke($"{who} to add you as a friend. Open Friends to answer.", false);
 	}
 
 	private bool AddOldFriend(Friend friend)

@@ -106,7 +106,7 @@ public sealed class WhatsNewScreensTests : IDisposable
 		await Commands().Shuffle(show);
 		Assert.StartsWith("Couldn't shuffle Copper Mine. ", _said[1], StringComparison.Ordinal);
 		Assert.DoesNotContain("select Try again", _said[1], StringComparison.OrdinalIgnoreCase); // a notice has no such button
-		Assert.Empty(_navigation.Invocations);
+		Assert.Equal(0, Opened);
 	}
 
 	private static IndexSnapshot Index(params IndexEntry[] entries) => new([], entries, new Dictionary<Guid, SeriesPlays>(), HasPeople: false, DateTimeOffset.UtcNow);
@@ -183,7 +183,7 @@ public sealed class WhatsNewScreensTests : IDisposable
 
 		Assert.StartsWith("Couldn't shuffle Mixed. ", _said[0], StringComparison.Ordinal);
 		Assert.Equal("There's nothing in Mixed to shuffle.", _said[1]);
-		Assert.Empty(_navigation.Invocations);
+		Assert.Equal(0, Opened);
 	}
 
 	[Fact]
@@ -208,8 +208,118 @@ public sealed class WhatsNewScreensTests : IDisposable
 			await shuffle.WaitAsync(TimeSpan.FromSeconds(20));
 		});
 		Assert.Single(_said);
-		Assert.Empty(_navigation.Invocations);
+		Assert.Equal(0, Opened);
 		Assert.All(asked, x => Assert.True(x.IsCancellationRequested));
+	}
+
+	// ---- 1.21.1: a slow server --------------------------------------------------------------------------------------
+
+	/// <summary>What a slow server is asked by each of the two, and how it answers.</summary>
+	private (Func<GlobalCommands, Task> Press, Action Answer) Slow(bool shuffle)
+	{
+		var answer = new TaskCompletionSource<BaseItemDtoQueryResult?>();
+		var show = Guid.NewGuid();
+		_client.Setup(x => x.GetSeriesEpisodes(show)).Returns(answer.Task);
+		var episode = Episode(1, 1);
+		(episode.Name, episode.Type, episode.SeriesId) = ("Part 1", BaseItemDto_Type.Episode, show);
+		return (shuffle ? c => c.Shuffle(new() { Id = show, Name = "Copper Mine", Type = BaseItemDto_Type.Series }) : c => c.ContinueHere(episode, TimeSpan.FromMinutes(3)),
+			() => answer.TrySetResult(new() { Items = [episode] }));
+	}
+
+	private int Opened => _navigation.Invocations.Count(i => i.Method.Name == nameof(INavigationServiceCore.NavigateTo));
+
+	[Theory]
+	[InlineData(true, "^Couldn't shuffle Copper Mine\\. .+ took too long to answer\\. Try again in a moment\\.$")]
+	[InlineData(false, "^Couldn't continue Part 1\\. .+ took too long to answer\\. Try again in a moment\\.$")]
+	public async Task A_server_too_slow_for_a_shows_shuffle_or_a_continue_here_is_said_and_its_late_answer_plays_nothing(bool shuffle, string said)
+	{
+		var commands = Commands();
+		commands.ShuffleWait = TimeSpan.FromMilliseconds(50);
+		var (press, answer) = Slow(shuffle);
+
+		await press(commands).WaitAsync(TimeSpan.FromSeconds(20));
+		answer();
+		await Task.Yield();
+
+		Assert.Matches(said, Assert.Single(_said));
+		Assert.Equal(0, Opened);
+	}
+
+	[Theory]
+	[InlineData(true, "page")]
+	[InlineData(true, "film")]
+	[InlineData(true, "playlist")]
+	[InlineData(true, "profile")]
+	[InlineData(false, "page")]
+	[InlineData(false, "film")]
+	[InlineData(false, "playlist")]
+	[InlineData(false, "profile")]
+	public async Task An_answer_that_comes_after_the_user_moved_on_plays_and_says_nothing(bool shuffle, string moved)
+	{
+		var commands = Commands();
+		var (press, answer) = Slow(shuffle);
+		var user = SessionInfo.CurrentUser;
+		try
+		{
+			var waiting = press(commands);
+			Assert.False(waiting.IsCompleted);
+			switch (moved)
+			{
+				case "page": // the player's opening is one too
+					_navigation.Raise(x => x.PageChanged += null, EventArgs.Empty);
+					break;
+				case "film":
+					await commands.Play(Film, null);
+					break;
+				case "playlist":
+					await commands.PlayInOrder([Film], 0);
+					break;
+				default:
+					SessionInfo.CurrentUser = new() { Id = Guid.NewGuid() };
+					break;
+			}
+
+			var opened = Opened;
+			answer();
+			await waiting.WaitAsync(TimeSpan.FromSeconds(20));
+
+			Assert.Equal(moved is "film" or "playlist" ? 1 : 0, opened);
+			Assert.Equal(opened, Opened); // the film started meanwhile is not replaced
+			Assert.Empty(_said);
+		}
+		finally
+		{
+			SessionInfo.CurrentUser = user;
+		}
+	}
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task The_last_of_two_presses_is_the_one_that_plays(bool shuffleFirst)
+	{
+		var commands = Commands();
+		var (first, firstAnswer) = Slow(shuffleFirst);
+		var (second, secondAnswer) = Slow(!shuffleFirst);
+		var one = first(commands);
+		var two = second(commands);
+		secondAnswer();
+		await two.WaitAsync(TimeSpan.FromSeconds(20));
+		firstAnswer();
+		await one.WaitAsync(TimeSpan.FromSeconds(20));
+
+		Assert.Equal(1, Opened);
+		Assert.Empty(_said);
+	}
+
+	/// <summary>The menu's own command: it refused a second title's Shuffle while the first waited.</summary>
+	[Fact]
+	public void Another_titles_shuffle_can_be_pressed_while_one_waits()
+	{
+		var commands = Commands();
+		_client.Setup(x => x.GetSeriesEpisodes(Show)).Returns(new TaskCompletionSource<BaseItemDtoQueryResult?>().Task);
+		commands.ShuffleCommand.Execute(new BaseItemDto { Id = Show, Name = "Slow", Type = BaseItemDto_Type.Series });
+		Assert.True(commands.ShuffleCommand.CanExecute(new BaseItemDto { Id = Guid.NewGuid(), Type = BaseItemDto_Type.Series }));
 	}
 
 	private static async Task WithoutIndex(Func<Task> act)
@@ -282,7 +392,7 @@ public sealed class WhatsNewScreensTests : IDisposable
 		Assert.Null(play.Position);
 
 		await Commands().ContinueHere(Film, play.Position); // the server doesn't answer
-		Assert.Empty(_navigation.Invocations);
+		Assert.Equal(0, Opened);
 		Assert.StartsWith("Couldn't continue Winter Light. ", Assert.Single(_said), StringComparison.Ordinal);
 
 		_client.Setup(x => x.GetItem(Film.Id!.Value)).ReturnsAsync(new BaseItemDto { Id = Film.Id, UserData = new() { PlaybackPositionTicks = TimeSpan.FromMinutes(42).Ticks } });

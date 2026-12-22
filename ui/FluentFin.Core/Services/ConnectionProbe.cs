@@ -32,7 +32,11 @@ public static class ConnectionProbe
 	/// <summary>A read is cut here: what came by then is timed all the same, so a slow link is measured too.</summary>
 	public static readonly TimeSpan ProbeMost = TimeSpan.FromSeconds(4);
 
+	/// <summary>The whole check, finding what to read included (1.21.1: Silo's could take its time on top).</summary>
 	public static readonly TimeSpan Budget = TimeSpan.FromSeconds(12);
+
+	/// <summary>1.21.1: finding what to read stops here; what was found by then is read.</summary>
+	public static readonly TimeSpan PrepareMost = TimeSpan.FromSeconds(4);
 
 	private static readonly TimeSpan LongEnough = TimeSpan.FromMilliseconds(250);
 
@@ -40,16 +44,33 @@ public static class ConnectionProbe
 	public static IConnectionProbe? Of(IJellyfinClient? client) => (client is ServerClient router ? router.Active : client) as IConnectionProbe;
 
 	/// <summary>The link to the server, measured; a rate of 0 when nothing could be learned.</summary>
-	public static async Task<ConnectionSpeedResult> MeasureAsync(IConnectionProbe probe, CancellationToken cancellationToken = default)
+	public static Task<ConnectionSpeedResult> MeasureAsync(IConnectionProbe probe, CancellationToken cancellationToken = default) =>
+		MeasureAsync(probe, Budget, PrepareMost, cancellationToken);
+
+	internal static async Task<ConnectionSpeedResult> MeasureAsync(IConnectionProbe probe, TimeSpan budget, TimeSpan prepareMost, CancellationToken cancellationToken = default)
 	{
 		ArgumentNullException.ThrowIfNull(probe);
-		await probe.PrepareForSpeedAsync(cancellationToken);
+		var whole = System.Diagnostics.Stopwatch.StartNew();
+		TimeSpan Left() => budget > whole.Elapsed ? budget - whole.Elapsed : TimeSpan.Zero;
+		using (var preparing = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+		{
+			preparing.CancelAfter(prepareMost);
+			try
+			{
+				await probe.PrepareForSpeedAsync(preparing.Token);
+			}
+			catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+			{
+				// what was found by then is read
+			}
+		}
+
 		var want = FirstBytes;
 		return await ConnectionSpeedCheck.MeasureAsync(async ct =>
 		{
 			long read = 0;
 			using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-			limit.CancelAfter(ProbeMost);
+			limit.CancelAfter(Left() < ProbeMost ? Left() : ProbeMost);
 			var started = System.Diagnostics.Stopwatch.StartNew();
 			try
 			{
@@ -66,7 +87,7 @@ public static class ConnectionProbe
 			}
 
 			return Interlocked.Read(ref read);
-		}, Budget, cancellationToken);
+		}, Left(), cancellationToken);
 	}
 
 	/// <summary>Reads <paramref name="stream"/> to its end, or until <paramref name="enough"/> says so.</summary>
@@ -143,6 +164,7 @@ public sealed partial class SiloClient : IConnectionProbe
 			.Where(x => Uri.Compare(x, home, UriComponents.SchemeAndServer, UriFormat.Unescaped, StringComparison.OrdinalIgnoreCase) == 0)];
 
 		var pictures = Own(Artwork?.SomeUrls(400) ?? []);
+		_speedPictures = pictures; // read when the previews take too long
 		if (pictures.Count < SpeedPicturesFew && Plays?.Playback is { } playback)
 		{
 			foreach (var title in (Artwork?.SomeOwners(400) ?? []).Select(PlayContentIdOf).OfType<string>().Distinct(StringComparer.Ordinal).Take(SpeedTitlesAsked))

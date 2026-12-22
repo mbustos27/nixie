@@ -22,6 +22,7 @@ public partial class GlobalCommands(INavigationServiceCore navigationService,
 	{
 		// fluentfin-mpv (startup-perf): the play timeline in the log counts from here (MpvPlayTimeline)
 		PerfLog.PlayPressed();
+		_plays++; // 1.21.1: a Shuffle still waiting for the server is not wanted any more
 		// Nixie 1.19 (social, Watch together, Beta): SyncPlay works with the mpv player too (docs/BRIDGE.md section 6)
 		if (SessionInfo.GroupId is not null)
 		{
@@ -78,11 +79,13 @@ public partial class GlobalCommands(INavigationServiceCore navigationService,
 
 		if (!string.IsNullOrEmpty(SessionInfo.RemoteSessionId) && SessionInfo.SessionId != SessionInfo.RemoteSessionId)
 		{
+			_plays++;
 			await jellyfinClient.PlayOnSession(SessionInfo.RemoteSessionId, [.. playable.Skip(at).Select(p => p.x.Id)]);
 			return;
 		}
 
 		PerfLog.PlayPressed();
+		_plays++;
 		var ticks = fromBeginning ? 0 : item.UserData?.PlaybackPositionTicks ?? 0;
 		navigationService.NavigateTo("FluentFin.ViewModels.VideoPlayerViewModel", new Mpv.QueuePlayRequest(item,
 			Mpv.BridgePlayRequest.FromPlaylist(playable.Select(p => p.x.Id!.Value), at, ticks, selection: null)));
@@ -93,50 +96,81 @@ public partial class GlobalCommands(INavigationServiceCore navigationService,
 	/// <summary>Shuffle's dice (tests fix them).</summary>
 	internal Func<int, int> Pick { get; set; } = Random.Shared.Next;
 
-	/// <summary>How long a library's Shuffle waits for the server.</summary>
+	/// <summary>How long a Shuffle or a Continue here waits for the server.</summary>
 	internal TimeSpan ShuffleWait { get; set; } = TimeSpan.FromSeconds(20);
+
+	private int _plays; // 1.21.1: one more at every press that starts something
+
+	private static (string?, Guid?) SignIn() => (SessionInfo.BaseUrl, SessionInfo.CurrentUser?.Id);
+
+	/// <summary>
+	/// 1.21.1: what a play has to ask the server first, for at most <see cref="ShuffleWait"/> (then said, as "Couldn't shuffle Copper Mine").
+	/// Not wanted any more, and nothing said, once the page was left (the player's opening too), something else was started, or
+	/// another profile or server is in use: on a slow server a Shuffle replaced the film started meanwhile.
+	/// </summary>
+	private async Task<(bool Wanted, T? Answer)> AskToPlay<T>(string what, BaseItemDto of, Func<CancellationToken, Task<T>> ask, CancellationToken left = default)
+	{
+		var (press, signIn, moved, slow) = (++_plays, SignIn(), false, false);
+		using var stop = CancellationTokenSource.CreateLinkedTokenSource(left);
+		void Moved(object? sender, EventArgs e)
+		{
+			moved = true;
+			stop.Cancel();
+		}
+
+		T? answer = default;
+		navigationService.PageChanged += Moved;
+		try
+		{
+			stop.CancelAfter(ShuffleWait);
+			answer = await ask(stop.Token).WaitAsync(stop.Token);
+		}
+		catch (OperationCanceledException) when (stop.IsCancellationRequested)
+		{
+			slow = true;
+		}
+		finally
+		{
+			navigationService.PageChanged -= Moved;
+		}
+
+		if (moved || left.IsCancellationRequested || press != _plays || signIn != SignIn())
+		{
+			return (false, default);
+		}
+
+		if (slow)
+		{
+			ItemUserData.Say($"Couldn't {what} {NameOf(of)}. {LoadMessages.ServerName()} took too long to answer. Try again in a moment.");
+		}
+
+		return (!slow, answer);
+	}
+
+	private static string NameOf(BaseItemDto dto) => string.IsNullOrWhiteSpace(dto.Name) ? "this" : dto.Name.Trim();
 
 	/// <summary>
 	/// Nixie 1.21: a show's or a season's Shuffle (a title's menu): the titles not watched yet, once each, in a random order
 	/// (<see cref="WhatsNew.ShuffleOrder"/>), as a queue of its own. Says why in the window's notice when there is nothing to play.
 	/// </summary>
-	[RelayCommand]
-	public async Task Shuffle(BaseItemDto dto) =>
-		await PlayShuffled(await WhatsNew.ShuffleSource.OfTitle(jellyfinClient, dto, Pick), dto);
+	[RelayCommand(AllowConcurrentExecutions = true)] // 1.21.1: another title's Shuffle takes over from one still waiting
+	public async Task Shuffle(BaseItemDto dto)
+	{
+		if (await AskToPlay("shuffle", dto, _ => WhatsNew.ShuffleSource.OfTitle(jellyfinClient, dto, Pick)) is (true, var queue))
+		{
+			await PlayShuffled(queue, dto);
+		}
+	}
 
 	/// <summary>Nixie 1.21: a library's Shuffle (its toolbar), from the index in memory, and from the server for one the index doesn't hold.</summary>
 	/// <param name="left">The library's page was left: nothing plays or is said any more.</param>
 	public async Task ShuffleLibrary(BaseItemDto library, CancellationToken left = default)
 	{
-		if (library.Id is null)
+		if (library.Id is not null
+			&& await AskToPlay("shuffle", library, stop => WhatsNew.ShuffleSource.OfLibrary(jellyfinClient, SmartCollectionServices.Index?.Current, library, Pick, stop), left) is (true, var queue))
 		{
-			return;
+			await PlayShuffled(queue, library);
 		}
-
-		using var stop = CancellationTokenSource.CreateLinkedTokenSource(left);
-		stop.CancelAfter(ShuffleWait);
-		IReadOnlyList<BaseItemDto>? queue = null;
-		try
-		{
-			queue = await WhatsNew.ShuffleSource.OfLibrary(jellyfinClient, SmartCollectionServices.Index?.Current, library, Pick, stop.Token).WaitAsync(stop.Token);
-		}
-		catch (OperationCanceledException) when (stop.IsCancellationRequested)
-		{
-			// said below, or left
-		}
-
-		if (left.IsCancellationRequested)
-		{
-			return;
-		}
-
-		if (queue is null && stop.IsCancellationRequested)
-		{
-			ItemUserData.Say($"Couldn't shuffle {(string.IsNullOrWhiteSpace(library.Name) ? "this" : library.Name.Trim())}. {LoadMessages.ServerName()} took too long to answer. Try again in a moment.");
-			return;
-		}
-
-		await PlayShuffled(queue, library);
 	}
 
 	private Task PlayShuffled(IReadOnlyList<BaseItemDto>? queue, BaseItemDto of)
@@ -146,7 +180,7 @@ public partial class GlobalCommands(INavigationServiceCore navigationService,
 			return PlayInOrder(queue, 0);
 		}
 
-		var name = string.IsNullOrWhiteSpace(of.Name) ? "this" : of.Name.Trim();
+		var name = NameOf(of);
 		ItemUserData.Say(queue is null ? $"Couldn't shuffle {name}. {LoadMessages.CheckServer(button: false)}" : $"There's nothing in {name} to shuffle.");
 		return Task.CompletedTask;
 	}
@@ -170,12 +204,29 @@ public partial class GlobalCommands(INavigationServiceCore navigationService,
 		}
 
 		PerfLog.PlayPressed();
+		if (await AskToPlay("continue", item, _ => PlaceAndQueue(item, id, position)) is not (true, var found))
+		{
+			return;
+		}
+
+		if (found is not { } from)
+		{
+			ItemUserData.Say($"Couldn't continue {NameOf(item)}. {LoadMessages.CheckServer(button: false)}");
+			return;
+		}
+
+		navigationService.NavigateTo("FluentFin.ViewModels.VideoPlayerViewModel", new Mpv.QueuePlayRequest(item,
+			Mpv.BridgePlayRequest.FromPlaylist(from.Ids, from.Ids.IndexOf(id), from.Position.Ticks, selection: null)));
+	}
+
+	/// <summary>Where a Continue here starts and the queue around it; null when the server's resume point was needed and didn't come.</summary>
+	private async Task<(TimeSpan Position, List<Guid> Ids)?> PlaceAndQueue(BaseItemDto item, Guid id, TimeSpan? position)
+	{
 		if (position is null)
 		{
 			if (await jellyfinClient.GetItem(id) is not { } kept)
 			{
-				ItemUserData.Say($"Couldn't continue {(string.IsNullOrWhiteSpace(item.Name) ? "this" : item.Name.Trim())}. {LoadMessages.CheckServer(button: false)}");
-				return;
+				return null;
 			}
 
 			position = TimeSpan.FromTicks(kept.UserData?.PlaybackPositionTicks ?? 0);
@@ -188,8 +239,7 @@ public partial class GlobalCommands(INavigationServiceCore navigationService,
 			ids = all.Contains(id) ? all : ids; // an episode its show doesn't list plays alone
 		}
 
-		navigationService.NavigateTo("FluentFin.ViewModels.VideoPlayerViewModel", new Mpv.QueuePlayRequest(item,
-			Mpv.BridgePlayRequest.FromPlaylist(ids, ids.IndexOf(id), position.Value.Ticks, selection: null)));
+		return (position.Value, ids);
 	}
 	// end 1.21
 

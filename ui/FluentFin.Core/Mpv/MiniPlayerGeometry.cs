@@ -147,6 +147,13 @@ public static class MiniPlayerGeometry
 		(Math.Round((anchor.Right ? window.Right - work.Right : window.X - work.X) / Sane(scale), 3),
 			Math.Round((anchor.Bottom ? window.Bottom - work.Bottom : window.Y - work.Y) / Sane(scale), 3));
 
+	/// <summary>
+	/// 1.21.1: where the window goes first, in the middle half of the monitor it is to open on: wholly on that one, whatever the size
+	/// it comes from. Moved by its corner alone, a large window put on a smaller monitor was mostly over the one beside it, and
+	/// Windows says the window is where most of it is: it opened there.
+	/// </summary>
+	public static PixelRect Landing(PixelRect work) => new(work.X + work.Width / 4, work.Y + work.Height / 4, work.Width / 2, work.Height / 2);
+
 	/// <summary>The corner a window dropped here keeps: the one nearer to a corner of the work area.</summary>
 	public static MiniAnchor AnchorOf(PixelRect window, PixelRect work) =>
 		new(window.X + window.Width / 2.0 > work.X + work.Width / 2.0, window.Y + window.Height / 2.0 > work.Y + work.Height / 2.0);

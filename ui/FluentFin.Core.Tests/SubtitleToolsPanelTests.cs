@@ -40,12 +40,13 @@ public sealed class SubtitleToolsPanelTests
 	}
 
 	/// <summary>A line every 10 s for two hours: "line 0" at 0:00, "line 1" at 0:10.</summary>
-	private static string Srt()
+	/// <param name="from">A stream that starts there: the lines from then on, on its clock.</param>
+	private static string Srt(double from = 0)
 	{
 		var text = new StringBuilder();
-		for (var i = 0; i < 720; i++)
+		for (var i = (int)(from / 10); i < 720; i++)
 		{
-			var start = TimeSpan.FromSeconds(i * 10);
+			var start = TimeSpan.FromSeconds((i * 10) - from);
 			text.Append(CultureInfo.InvariantCulture, $"{i + 1}\n{start:hh\\:mm\\:ss\\,fff} --> {start + TimeSpan.FromSeconds(2):hh\\:mm\\:ss\\,fff}\nline {i}\n\n");
 		}
 
@@ -274,6 +275,57 @@ public sealed class SubtitleToolsPanelTests
 		await Drifted();
 		_vm.OnItem(new BridgeItem(Guid.NewGuid().ToString("N"), "Next", "Movie"));
 		Assert.False(_vm.HasSubtitleTiming);
+	}
+
+	[Fact]
+	public async Task A_timing_from_Sync_is_the_tracks_own_and_a_delay_set_by_hand_stays()
+	{
+		await Open();
+		await HearAndPick(112, "line 10");
+		Assert.Equal(12, _vm.SubtitleDelay);
+		At(120, subtitle: 4);
+		Assert.Equal((0.0, null), Sent[^1]);
+		Assert.False(_vm.HasSubtitleTiming);
+
+		await _vm.SetSubtitleDelay(3);
+		At(120, subtitle: 3);
+		Assert.Equal(3, _vm.SubtitleDelay);
+	}
+
+	/// <summary>1.21.1: Silo restarts a converted stream at another place, under the same session: the timing found before holds, nothing is reset.</summary>
+	[Fact]
+	public async Task A_restart_elsewhere_keeps_the_frame_rate_and_the_lines_already_matched()
+	{
+		var offset = 0.0;
+		_vm.StreamOffsetOf = _ => offset;
+		_vm.SubtitleTextOf = ask =>
+		{
+			_asked.Add(ask);
+			return Task.FromResult<string?>(Srt(offset)); // the stream's subtitles start where it does
+		};
+		var scale = 25 / Film;
+		await Open();
+		await HearAndPick((600 * scale) + 0.5, "line 60");
+		offset = 1200;
+		At(1250);
+		await Until(() => _asked.Count == 2 && _vm.LinesNote.Length == 0);
+		Assert.Equal((0.5, null), (Math.Round(_vm.SubtitleDelay - (600 * (scale - 1)), 1), Sent[^1].Scale)); // one line so far: a plain delay
+
+		await HearAndPick((1300 * scale) + 0.5, "line 130"); // the other line, in the new stream
+		Assert.Equal(scale, _vm.SubtitleScale, 9);
+		Assert.Equal(0.5, _vm.SubtitleDelay);
+
+		var sent = Sent.Length;
+		offset = 3600;
+		At(3700);
+		await Until(() => _asked.Count == 3 && _vm.LinesNote.Length == 0);
+		Assert.Equal((scale, 0.5, sent), (_vm.SubtitleScale, _vm.SubtitleDelay, Sent.Length)); // the backend has it for any stream (docs/BRIDGE.md §4)
+		At((4200 * scale) + 0.5);
+		await _vm.MarkHeard();
+		var line = _vm.SubtitleLines.Single(l => l.Text == "line 420");
+		Assert.Equal("1:12:59", line.Time);
+		await _vm.PickLine(line);
+		Assert.Equal((scale, 0.5), (_vm.SubtitleScale, _vm.SubtitleDelay));
 	}
 
 	private async Task Drifted()
