@@ -2,9 +2,18 @@
 
 ## Unreleased
 
-Merged to `main` since 1.20.0, newest first: engines with no screens yet, a server draft and a site. Their code is in
-1.20.1's files, but nothing in the app calls it.
+Merged to `main` since 1.20.0, newest first. The friend inbox is in the app now; the rest are engines with no screens yet
+and a site.
 
+- **Friend inbox, in the app (for 1.21; 2026-12-21, 5:36 PM PT).** Suggestions and watch invites reach a friend on their own.
+  Off until you turn it on in **Settings → Other devices**, which says what its server sees.
+  - **Add by link:** Friends has your link to send. Opening a friend's asks "Add Sam?" and shows their key, because anyone
+    can type a name. Nothing is added before the yes, and Enter is the no.
+  - **Sending:** "Suggest to a friend" asks who gets it, with a note. An invite or an answer in Watch together has a Send too.
+  - **Receiving:** a suggestion shows in Home's "Suggested by friends" row by itself. A watch invite is filled in, never joined.
+  - **Sleep and offline** close the connection; it reads what came once the PC is back.
+  - Your key is encrypted for your Windows account. The installer opens `nixie://` links with Nixie; the portable zip doesn't,
+    so paste the link in Friends there.
 - **Friend inbox, limits against a flood (2026-12-21, 2:14 PM PT).** One sender can put 40 suggestions a day in one inbox, one
   network address 60, and a copied request is refused. A suggestion this PC couldn't save waits on the relay instead of
   being lost. Friend links have a short key fingerprint to compare. [What is still open](docs/SECURITY-REVIEW.md).

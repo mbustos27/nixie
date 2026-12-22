@@ -103,6 +103,8 @@ if (Test-Path $msiBeside) {
     . (Join-Path $PSScriptRoot 'msi-tools.ps1')
     $fastInstall = Get-MsiProperty $msiBeside 'MSIFASTINSTALL'
     Check 'the installer makes no System Restore point first (MSIFASTINSTALL = 1)' ("$fastInstall" -eq '1') "$(Split-Path -Leaf $msiBeside): MSIFASTINSTALL = '$fastInstall'"
+    $linkCommand = Get-MsiLinkCommand $msiBeside
+    Check 'the installer opens nixie:// friend links with Nixie, the link last and in quotes' ("$linkCommand" -eq $FriendLinkCommand) "$linkCommand"
 }
 else { Write-Host "note: no installer beside the zip ($msiBeside), so its restore-point setting is not read" }
 New-Item -ItemType Directory -Force $Out | Out-Null

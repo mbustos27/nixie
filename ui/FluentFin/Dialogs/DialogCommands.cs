@@ -145,6 +145,74 @@ public partial class DialogCommands(IContentDialogService dialogService)
 		}
 	}
 
+	/// <summary>
+	/// Nixie 1.21 (friend inbox): "Add Sam?" with the key; gives what to tell the user, null after a no. A link that asks nothing (their own, a friend's
+	/// already) is only said, and so is that another window is open: WinUI shows one dialog at a time.
+	/// </summary>
+	public async Task<string?> AddFriendAsync(Core.Social.Inbox.AddQuestion question)
+	{
+		if (question.Kind != Core.Social.Inbox.AddKind.Ask)
+		{
+			return question.Text;
+		}
+
+		if (IsDialogOpen())
+		{
+			return "Close the open window first, then open the link again.";
+		}
+
+		var vm = App.GetService<Core.Social.Inbox.AddFriendViewModel>();
+		vm.Question = question;
+		await dialogService.ShowDialog(vm, dialog => dialog.PrimaryButtonClick += async (_, e) =>
+		{
+			var deferral = e.GetDeferral();
+			dialog.IsPrimaryButtonEnabled = false; // one yes, however often it is pressed
+			try
+			{
+				e.Cancel = !await vm.AddAsync();
+			}
+			finally
+			{
+				dialog.IsPrimaryButtonEnabled = true;
+				deferral.Complete();
+			}
+		});
+		return vm.Done;
+	}
+
+	/// <summary>Nixie 1.21 (friend inbox): "Suggest to a friend": sent to one when the inbox has somebody to send to, else copied as in 1.19.</summary>
+	[RelayCommand]
+	private async Task SuggestToFriend(BaseItemDto? dto)
+	{
+		string? note = null;
+		var vm = App.GetService<Core.Social.Inbox.SuggestViewModel>();
+		if (vm.Friends.Count > 0 && vm.Take(dto) && !IsDialogOpen())
+		{
+			var answer = await dialogService.ShowDialog(vm, null!);
+			if (answer == ContentDialogResult.Primary)
+			{
+				Core.ItemUserData.Say(vm.Send());
+			}
+
+			if (answer != ContentDialogResult.Secondary)
+			{
+				return;
+			}
+
+			note = vm.Note;
+		}
+
+		Core.Social.FriendSuggest.Run(dto, App.GetService<Core.Social.SocialStore>(), text =>
+		{
+			var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
+			data.SetText(text);
+			Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
+		}, note: note);
+	}
+
+	private static bool IsDialogOpen() => App.MainWindow.Content?.XamlRoot is { } root
+		&& Microsoft.UI.Xaml.Media.VisualTreeHelper.GetOpenPopupsForXamlRoot(root).Any(p => p.Child is ContentDialog);
+
 	[RelayCommand]
 	private async Task SelectSyncPlayGroup()
 	{

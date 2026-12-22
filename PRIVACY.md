@@ -29,8 +29,8 @@ in Nixie's data folder (`%LOCALAPPDATA%\Nixie`), and on the server you use.
 - **Look up lists online** (1.13: TMDb's export files and Wikidata on by default, with no key and the same files for
   everyone, and Home says so once with Turn off; Trakt and TMDb trending off until you turn them on, in Settings or on
   the Collections page's offer): see below.
-- **Friend inbox** (planned: in no released Nixie yet, and off until you turn it on): lets friends send you suggestions
-  while you are offline. See "Friend inbox" below.
+- **Friend inbox** (from 1.21, off until you turn it on, in **Settings → Other devices** or when you say yes to a friend's
+  link): lets friends send you suggestions and watch invites while you are offline. See "Friend inbox" below.
 - **Jellyseerr**, only if you set up your own Jellyseerr server in **Settings → Integrations**, and only when you open its
   page there. Nixie then talks to that address only: it signs in there with your Jellyfin user name and password (saved
   on this PC, encrypted for your Windows account), reads and approves or declines the requests on it, and reads the
@@ -46,7 +46,7 @@ in Nixie's data folder (`%LOCALAPPDATA%\Nixie`), and on the server you use.
   - **Your MDBList list** asks `api.mdblist.com` for the list you name, with your own MDBList key. MDBList takes the key in
     the request's address, so MDBList can tell the request is yours. Nixie stores the key encrypted for your Windows account
     and masks it in its logs; **Remove** forgets it.
-- **Friends** (1.19). Nixie sends nothing: a friend code or a suggestion is text that you copy and give to your friend
+- **Friends** (1.19). With the friend inbox off, Nixie sends nothing: a friend code or a suggestion is text that you copy and give to your friend
   yourself. A friend code holds the name you chose and a public key. A suggestion holds the titles you picked, their public
   ids and your note. Friends, suggestions and your key are kept on this PC, the key encrypted for your Windows account.
 - **Watch together** (1.19, beta), only when you start or join a party. While it runs, your friend's PC gets the name on
@@ -103,9 +103,9 @@ Settings' "What is sent" card for each source says the same. Nixie never shows a
 
 ## Friend inbox
 
-*Planned. No released Nixie has it, and no server for it is running. This is what it will do.*
+*From 1.21. No earlier Nixie contacts this server.*
 
-**Off until you turn it on.** Friend inbox lets friends send you suggestions while you are offline. While it is on, Nixie keeps
+**Off until you turn it on.** Friend inbox lets friends send you suggestions and watch invites while you are offline. While it is on, Nixie keeps
 a connection open to a small server run for Nixie (a Cloudflare Worker), and when that fails it asks every 30 seconds whether
 anything arrived. While it is off, Nixie never contacts that server.
 
@@ -128,7 +128,8 @@ anything arrived. While it is off, Nixie never contacts that server.
 Turn the source off in **Settings → Look up lists online**. Nixie stops asking it at once and stops showing its rows;
 turning Trakt or TMDb trending off also deletes the lists Nixie saved from it. **Remove** next to the TMDb token forgets
 your token, and **Remove** next to the MDBList key forgets that key. The other switches above (updates, intros, trailers
-from TMDb, the router port and Direct link) work the same way; turning Direct link off leaves a link that is already
+from TMDb, the friend inbox, the router port and Direct link) work the same way. Turning the friend inbox off keeps your key and
+your friends on this PC, and what friends sent you waits on its server until you turn it on again, or 30 days; turning Direct link off leaves a link that is already
 connected, which ends when you leave the party. Nixie talks to your Jellyseerr only while you
 use its page.
 

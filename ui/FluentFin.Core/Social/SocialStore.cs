@@ -3,7 +3,11 @@ using System.Text.Json;
 namespace FluentFin.Core.Social;
 
 /// <summary>One received pack in the inbox. Kept on this PC only.</summary>
-public sealed record InboxItem(string PackId, string FromId, DateTimeOffset ReceivedAt, SuggestionPack Pack, bool Seen = false, bool Dismissed = false);
+public sealed record InboxItem(string PackId, string FromId, DateTimeOffset ReceivedAt, SuggestionPack Pack, bool Seen = false, bool Dismissed = false)
+{
+	/// <summary>1.21 (friend inbox): who sent it, for a friend who isn't in this store's own list; null for a pasted one.</summary>
+	public string? FromName { get; init; }
+}
 
 /// <summary>
 /// Nixie 1.19 (social): friends, the inbox of packs and dismissals, in one small file on this PC (never sent anywhere). The person's
@@ -243,6 +247,38 @@ public sealed class SocialStore(string path, Func<byte[], byte[]> protect, Func<
 		}
 
 		return result;
+	}
+
+	/// <summary>1.21 (friend inbox): raised on any thread when <see cref="Deliver"/> kept something: Home's row and the Friends page follow.</summary>
+	public event Action? Delivered;
+
+	/// <summary>
+	/// 1.21 (friend inbox): keeps a pack that came through the inbox (opened and checked there). False when these titles from this friend are here already,
+	/// dismissed ones too: a friend can't push back what was put away.
+	/// </summary>
+	/// <exception cref="IOException">It couldn't be written, and nothing was kept: the relay still has it.</exception>
+	public bool Deliver(string fromId, string fromName, SuggestionPack pack, DateTimeOffset now)
+	{
+		lock (_lock)
+		{
+			var content = ContentKey(pack);
+			if (D.Inbox.Any(i => i.FromId == fromId && (i.PackId == pack.Id || ContentKey(i.Pack) == content)))
+			{
+				return false;
+			}
+
+			var before = D.Inbox;
+			D.Inbox = [.. before.Append(new InboxItem(pack.Id, fromId, now, pack) { FromName = fromName }).OrderByDescending(i => i.ReceivedAt).Take(MaxInbox)];
+			Save();
+			if (SaveFailed)
+			{
+				D.Inbox = before;
+				throw new IOException("the suggestion couldn't be saved");
+			}
+		}
+
+		Delivered?.Invoke();
+		return true;
 	}
 
 	/// <summary>What a pack holds, whatever its id or order: the same titles, so a repeat with a new id is still a repeat.</summary>

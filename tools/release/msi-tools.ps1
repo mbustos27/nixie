@@ -21,6 +21,15 @@ function Get-MsiProperty([string]$Msi, [string]$Name) {
     return $rows[0][1]
 }
 
+# 1.21 (friend inbox): the command Windows runs for a nixie:// link once this MSI is installed ($null: it registers none), and what it must be: nothing
+# stands between the program and --link, and the link is in quotes
+$FriendLinkCommand = '"[INSTALLFOLDER]app\Nixie.exe" --link "%1"'
+function Get-MsiLinkCommand([string]$Msi) {
+    $rows = Get-MsiTable $Msi "SELECT ``Key``,``Value`` FROM ``Registry`` WHERE ``Key``='Software\Classes\nixie\shell\open\command'"
+    if ($rows.Count -eq 0) { return $null }
+    return $rows[0][1]
+}
+
 # the product codes installed for this user (or the machine) that belong to an upgrade code
 function Get-InstalledByUpgradeCode([string]$UpgradeCode) {
     $installer = New-Object -ComObject WindowsInstaller.Installer

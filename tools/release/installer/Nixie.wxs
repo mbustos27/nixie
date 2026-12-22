@@ -66,6 +66,19 @@
                 <RegistryValue Root="HKCU" Key="Software\$(AppName)" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
             </Component>
 
+            <!--  1.21 (friend inbox): nixie:// friend links, for this Windows user. Only the real Nixie takes them, never upgrade-test.ps1's copies.
+                  The link switch ends Nixie's own switches (StartArguments), so a link a web page wrote can't add one.  -->
+            <?if $(AppName) = "Nixie" ?>
+            <Component Id="FriendLinks" Directory="INSTALLFOLDER">
+                <RegistryKey Root="HKCU" Key="Software\Classes\nixie" ForceDeleteOnUninstall="yes">
+                    <RegistryValue Type="string" Value="URL:Nixie friend link" KeyPath="yes" />
+                    <RegistryValue Name="URL Protocol" Type="string" Value="" />
+                    <RegistryValue Key="DefaultIcon" Type="string" Value="&quot;[INSTALLFOLDER]app\Nixie.exe&quot;,0" />
+                    <RegistryValue Key="shell\open\command" Type="string" Value="&quot;[INSTALLFOLDER]app\Nixie.exe&quot; --link &quot;%1&quot;" />
+                </RegistryKey>
+            </Component>
+            <?endif?>
+
             <!--  the install folders are removed on uninstall once their files are gone  -->
             <Component Id="InstallFolders" Directory="INSTALLFOLDER">
                 <RemoveFolder Id="RemoveInstallFolder" Directory="INSTALLFOLDER" On="uninstall" />
