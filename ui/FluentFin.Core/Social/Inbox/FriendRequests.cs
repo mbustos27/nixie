@@ -126,7 +126,8 @@ public sealed class FriendRequests
 			List<string> names = [.. _saved.Contacts.Where(c => c is { Unsaid: true, Link: InboxLink.Asked }).Select(c => c.Name)];
 			if (names.Count > 0)
 			{
-				Note(_saved with { Contacts = [.. _saved.Contacts.Select(c => c.Unsaid ? c with { Unsaid = false } : c)] });
+				_saved = _saved with { Contacts = [.. _saved.Contacts.Select(c => c.Unsaid ? c with { Unsaid = false } : c)] };
+				_store.Save(_saved); // no Changed: nothing a page shows is different
 			}
 
 			return names;
