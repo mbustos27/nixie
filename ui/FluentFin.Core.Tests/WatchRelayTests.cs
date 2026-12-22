@@ -107,10 +107,16 @@ public sealed class WatchRelayTests
 		Assert.Equal(RelayText.Failed, alone.EndReason);
 
 		using var host = room.Relay(timing: Quick with { Idle = TimeSpan.FromMilliseconds(300) }).Host(Secret, "Sam");
-		// one whose end goes silent (it gave up by itself, and says nothing more): the host waits out the silence
-		using var guest = room.Relay(timing: Quick with { Idle = TimeSpan.FromMilliseconds(100) }).Guest(Secret, "Alex", TimeSpan.FromSeconds(10));
+		// one whose network stops carrying anything (nothing it sends arrives, its goodbye neither): the host waits out the silence. No race of two
+		// timers: the friend's own wait is long, and only the host's 300 ms of silence ends it
+		var quiet = room.Relay(timing: Quick with { Idle = TimeSpan.FromSeconds(45) });
+		var (open, stalls) = (quiet.SocketFactory!, false);
+		quiet.SocketFactory = async (path, cancel) => new Stalling(await open(path, cancel), () => stalls);
+		using var guest = quiet.Guest(Secret, "Alex", TimeSpan.FromSeconds(10));
 		guest.Start();
 		Assert.True(await host.AcceptAsync(CancellationToken.None));
+		Assert.Null(host.EndReason);
+		stalls = true;
 		await Until(() => host.EndReason is not null);
 		Assert.Equal(RelayText.Lost, host.EndReason);
 
@@ -300,6 +306,16 @@ public sealed class WatchRelayTests
 	}
 
 	/// <summary>One room, as src/friends/room.js keeps it (its own tests cover the rest): two sides, "peer" and "gone", frames passed on.</summary>
+	/// <summary>A socket whose network stops taking what is sent, when asked.</summary>
+	internal sealed class Stalling(IRelaySocket inner, Func<bool> stalls) : IRelaySocket
+	{
+		public Task<string?> ReceiveAsync(CancellationToken cancel) => inner.ReceiveAsync(cancel);
+
+		public Task SendAsync(string text, CancellationToken cancel) => stalls() ? Task.Delay(Timeout.Infinite, cancel) : inner.SendAsync(text, cancel);
+
+		public void Dispose() => inner.Dispose();
+	}
+
 	internal sealed class Room // 1.23: WatchFlowTests' parties meet in it too
 	{
 		private readonly object _lock = new();
