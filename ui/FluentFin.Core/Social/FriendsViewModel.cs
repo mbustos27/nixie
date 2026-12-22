@@ -42,18 +42,23 @@ public sealed record AskingRow(AddQuestion Question)
 }
 
 /// <summary>One suggestion: who sent it, the note, and the titles (by name; the library match is added by the page).</summary>
-/// <param name="named">The titles the profile may read (<see cref="SuggestionNames"/>); null: all. With one left out the note goes too: it can name it.</param>
+/// <param name="named">The titles the profile may read (<see cref="SuggestionNames"/>); null: all. Under a limit the note is never shown: it can name any film.</param>
 public sealed class SuggestionRow(InboxItem item, string fromName, IReadOnlyList<PackTitle>? named = null)
 {
 	public string PackId => item.PackId;
 
 	public string From { get; } = fromName;
 
-	public string Note => HasHidden ? "" : item.Pack.Note ?? "";
+	public string Note => named is null ? item.Pack.Note ?? "" : "";
 
 	public bool HasNote => Note.Length > 0;
 
 	public bool HasHidden => Titles.Count < item.Pack.Titles.Count;
+
+	/// <summary>Said in place of the titles when none of them may be named; the row is there to be dismissed.</summary>
+	public string HiddenText => item.Pack.Titles.Count == 1 ? "1 title, hidden" : $"{item.Pack.Titles.Count} titles, hidden";
+
+	public bool IsHidden => Titles.Count == 0;
 
 	public bool IsNew => !item.Seen;
 
@@ -69,7 +74,7 @@ public sealed class SuggestionRow(InboxItem item, string fromName, IReadOnlyList
 	public string DismissName => $"Dismiss the suggestion from {From}";
 
 	/// <summary>What Narrator reads for the row.</summary>
-	public override string ToString() => $"{Heading}{(HasNote ? ": " + Note : "")}. {TitlesText}";
+	public override string ToString() => $"{Heading}{(HasNote ? ": " + Note : "")}. {(IsHidden ? HiddenText : TitlesText)}";
 }
 
 /// <summary>
@@ -166,13 +171,17 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 
 	private NameCheck? _check;
 	private HashSet<PackTitle> _checked = [];
+	private HashSet<PackTitle> _answered = [];
 	private CancellationTokenSource? _checking;
 
-	/// <summary>Titles are left out for the profile's age limit, or it isn't known yet whether they must be.</summary>
+	/// <summary>Titles are left out for the profile's age limit, or because it couldn't be told whether they must be.</summary>
 	[ObservableProperty]
 	public partial bool SomeHidden { get; set; }
 
 	public string SomeHiddenText => "Some suggestions are hidden.";
+
+	/// <summary>The answer isn't here yet: neither names nor that some are hidden.</summary>
+	public bool IsCheckingNames { get; private set; }
 
 	public bool ShowsSuggestionsEmpty => !HasSuggestions && !SomeHidden;
 
@@ -187,8 +196,15 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 
 		var rows = items.Select(item => new SuggestionRow(item, friends.FirstOrDefault(f => f.Id == item.FromId)?.Name ?? item.FromName ?? "a friend",
 			open ? null : [.. item.Pack.Titles.Where(t => _check?.Names?.ContainsKey(t) == true).Select(t => t with { Name = _check!.Names![t] })])).ToList();
+		if (!open)
+		{
+			var waiting = items.Where(i => !i.Pack.Titles.All(_answered.Contains)).Select(i => i.PackId).ToHashSet();
+			rows.RemoveAll(r => waiting.Contains(r.PackId));
+		}
+
+		IsCheckingNames = rows.Count == 0 && items.Count > 0;
 		SomeHidden = rows.Any(r => r.HasHidden);
-		return [.. rows.Where(r => r.Titles.Count > 0)];
+		return rows;
 	}
 
 	// once a visit, and again for titles that came since
@@ -211,7 +227,7 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 			{
 				if (_checking == checking && !checking.IsCancellationRequested)
 				{
-					_check = check;
+					(_check, _answered) = (check, titles);
 					Reload();
 				}
 			});
@@ -227,11 +243,19 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 		}
 	});
 
+	private void OnLimitsChanged() => _screen.Run(() =>
+	{
+		_checking?.Cancel();
+		(_check, _checked, _answered) = (null, [], []);
+		Reload(); // no name stays while it is checked again
+	});
+
 	// the names shown are the last profile's; the new one's page asks for its own
 	private void OnProfileChanged() => _screen.Run(() =>
 	{
 		_checking?.Cancel();
-		_check = null;
+		_checking = null;
+		(_check, _answered) = (null, []);
 		_checked = [.. store.Inbox().SelectMany(i => i.Pack.Titles)];
 		Suggestions.Clear();
 		Reload();
@@ -245,6 +269,7 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 		{
 			names.ProfileChanged -= OnProfileChanged;
 			names.TitlesRead -= OnTitlesRead;
+			names.LimitsChanged -= OnLimitsChanged;
 		}
 	}
 
@@ -257,7 +282,7 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 
 	public string FriendsEmpty => "No friends yet. Paste a friend's code above to add them.";
 
-	public string SuggestionsEmpty => HasLink ? "Nothing from friends yet. What they send shows here." : HasFriends ? "Nothing from friends yet. Paste what they send you." : "Add a friend first, then paste what they send you.";
+	public string SuggestionsEmpty => IsCheckingNames ? "Loading suggestions." : HasLink ? "Nothing from friends yet. What they send shows here." : HasFriends ? "Nothing from friends yet. Paste what they send you." : "Add a friend first, then paste what they send you.";
 
 	public void Load()
 	{
@@ -273,9 +298,10 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 		if (names is not null)
 		{
 			StopNames();
-			(_check, _checked) = (null, []);
+			(_check, _checked, _answered) = (null, [], []);
 			names.ProfileChanged += OnProfileChanged;
 			names.TitlesRead += OnTitlesRead;
+			names.LimitsChanged += OnLimitsChanged;
 		}
 
 		Reload();

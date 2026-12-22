@@ -30,6 +30,37 @@ public sealed partial class LibraryIndex
 	// the profile's limits as last read, by user: the next read of every title is kept with them
 	private readonly Dictionary<string, SiloProfileLimits> _limitsNow = new(StringComparer.Ordinal);
 
+	// the limits the index in memory was read under (null: they couldn't be read then), from before it is shown; its file comes once the index's own is
+	// written, so a close between the two never leaves an older index beside stricter limits
+	private readonly Dictionary<string, SiloProfileLimits?> _readUnder = new(StringComparer.Ordinal);
+
+	// the limits every title was read again for since the sign-in: once for the same ones
+	private readonly Dictionary<string, SiloProfileLimits> _readAgainFor = new(StringComparer.Ordinal);
+
+	private void NoteReadUnder(string key, SiloProfileLimits? limits)
+	{
+		if (NativeForLimits())
+		{
+			lock (_lock)
+			{
+				_readUnder[key] = limits;
+			}
+		}
+	}
+
+	private Task<SiloProfileLimits?> ReadUnder(string key)
+	{
+		lock (_lock)
+		{
+			if (_readUnder.TryGetValue(key, out var limits))
+			{
+				return Task.FromResult(limits);
+			}
+		}
+
+		return ReadLimits(key);
+	}
+
 	/// <summary>The signed-in profile's limits (tests give their own); by default the native sign-in's, null on Jellyfin.</summary>
 	internal Func<CancellationToken, Task<SiloProfileLimits?>>? ProfileLimits { get; init; }
 
@@ -74,15 +105,31 @@ public sealed partial class LibraryIndex
 		}
 	}
 
+	/// <summary>A read of the limits that answered too late (<see cref="LimitsForNamesAsync"/>) says that the profile has some.</summary>
+	internal event Action? LateLimits;
+
 	/// <summary>
 	/// The profile's limits now (one read), and whether the index was read under limits as strict, so that all it holds is the profile's to see.
-	/// When they can't be read, a profile that had none at the last read of every title still has none (offline); else null.
+	/// A profile last known to have none still has none when they can't be read, or not within <see cref="LimitsWait"/>; else null.
 	/// </summary>
 	internal async Task<(SiloProfileLimits Limits, bool IndexKeepsThem)?> LimitsForNamesAsync(CancellationToken cancellationToken)
 	{
 		var key = CurrentKey;
-		var now = await ReadProfileLimits(cancellationToken).ConfigureAwait(false);
-		var before = await ReadLimits(key).ConfigureAwait(false);
+		var before = await ReadUnder(key).ConfigureAwait(false);
+		var last = LimitsLastRead;
+		var hadNone = last is not null ? !last.Any : before is { Any: false };
+		var reading = ReadLimitsAsync(key);
+		SiloProfileLimits? now;
+		try
+		{
+			now = await (hadNone ? reading.WaitAsync(LimitsWait, cancellationToken) : reading.WaitAsync(cancellationToken)).ConfigureAwait(false);
+		}
+		catch (TimeoutException)
+		{
+			_ = SayIfLate();
+			now = null;
+		}
+
 		if (key != CurrentKey)
 		{
 			return null;
@@ -90,28 +137,72 @@ public sealed partial class LibraryIndex
 
 		if (now is null)
 		{
-			return before is { Any: false } && LimitsLastRead is not { Any: true } ? (before, true) : null;
+			return hadNone ? (SiloProfileLimits.None, true) : null;
 		}
 
+		before = await ReadUnder(key).ConfigureAwait(false); // a read of every title may have come in meanwhile
+		var keeps = !now.StricterThan(before);
+		bool again;
 		lock (_lock)
 		{
-			_limitsNow[key] = now;
+			again = !keeps && _reading is not { IsCompleted: false }
+				&& !(_readAgainFor.TryGetValue(key, out var done) && done == now)
+				&& !(_limitsChecks.TryGetValue(key, out var check) && !check.IsCompleted);
 		}
 
-		var keeps = !now.StricterThan(before);
-		if (!keeps && LimitsChecked(key).IsCompleted && Current is not null)
+		if (again)
 		{
-			BeginLimitsCheck(key); // a limit set since the sign-in: the titles are read again under it, as at a sign-in
+			BeginLimitsCheck(key); // limits set since the sign-in: the titles are read again under them, as at a sign-in
 		}
 
 		return (now, keeps);
+
+		async Task SayIfLate()
+		{
+			if (await reading.ConfigureAwait(false) is { Any: true } && key == CurrentKey)
+			{
+				LateLimits?.Invoke();
+			}
+		}
 	}
 
-	private void BeginLimitsCheck(string key)
+	// kept as the last read; null when they can't be read
+	private async Task<SiloProfileLimits?> ReadLimitsAsync(string key)
+	{
+		try
+		{
+			using var bound = new CancellationTokenSource(LimitsReadBound);
+			var now = await ReadProfileLimits(bound.Token).WaitAsync(bound.Token).ConfigureAwait(false);
+			if (now is not null && key == CurrentKey)
+			{
+				lock (_lock)
+				{
+					_limitsNow[key] = now;
+				}
+			}
+
+			return now;
+		}
+		catch (Exception ex)
+		{
+			_logger.LogInformation("Library index: the profile's age limits couldn't be read for friends' suggestions ({Error})", ex.GetType().Name);
+			return null;
+		}
+	}
+
+	private void BeginLimitsCheck(string key, bool signIn = false)
 	{
 		if (!NativeForLimits())
 		{
 			return; // a Jellyfin sign-in: no limits to read
+		}
+
+		if (signIn)
+		{
+			lock (_lock)
+			{
+				_readAgainFor.Remove(key);
+			}
 		}
 
 		var check = Task.Run(() => CheckLimitsAsync(key));
@@ -145,10 +236,20 @@ public sealed partial class LibraryIndex
 				return true; // nothing read yet: the first read keeps them
 			}
 
-			var before = await ReadLimits(key).ConfigureAwait(false);
+			var before = await ReadUnder(key).ConfigureAwait(false);
 			if (!now.StricterThan(before) || key != CurrentKey)
 			{
 				return true;
+			}
+
+			lock (_lock)
+			{
+				if (_readAgainFor.TryGetValue(key, out var done) && done == now)
+				{
+					return false;
+				}
+
+				_readAgainFor[key] = now;
 			}
 
 			_logger.LogInformation("Library index: the profile's age limits are stricter than those it was read under: it is read again now, and its rows wait for it");

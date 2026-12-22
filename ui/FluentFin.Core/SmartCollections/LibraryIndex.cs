@@ -725,7 +725,7 @@ public sealed partial class LibraryIndex : IDisposable
 		_files.Deleted += Drop;
 		_readsFiles = new UserFiles(Path.Combine(folder, "Reads"), homeCache, logger); // review M2: forgotten with the index
 		_limitsFiles = new UserFiles(Path.Combine(folder, "Limits"), homeCache, logger); // 1.11.2: the age limits it was read under
-		homeCache.SigningIn += (url, user) => BeginLimitsCheck(HomeCache.FileKey(url, user)); // 1.11.2: sign-in, restore, profile switch
+		homeCache.SigningIn += (url, user) => BeginLimitsCheck(HomeCache.FileKey(url, user), signIn: true); // 1.11.2: sign-in, restore, profile switch
 		homeCache.SavedNixieRows = SavedRowsAllowed; // 1.11.2: Home's saved Made by Nixie rows only once that check kept the index
 		// BH-171-m7: a sign-out ends the index's asking for that user (a late ask started a read with the ended sign-in), and
 		// the next sign-in starts it again
@@ -985,6 +985,7 @@ public sealed partial class LibraryIndex : IDisposable
 				{
 					_memoryGiven = saved; // 1.10 (silo, B2; the review's Major 1)
 					(_memoryKey, _memory) = (key, WithLocalMarks(key, saved));
+					_readUnder.Remove(key); // the file's own limits are beside it
 					loaded = true;
 				}
 
@@ -1645,6 +1646,7 @@ public sealed partial class LibraryIndex : IDisposable
 			LastReadTook = watch.Elapsed;
 			_logger.LogInformation("Library index: {Titles} titles in {Libraries} libraries, played episodes {Plays}, {Seconds:0.0} s",
 				titles.Entries.Count, titles.Libraries.Count, titles.PlaysDue ? "to ask again" : "in", watch.Elapsed.TotalSeconds);
+			NoteReadUnder(key, readUnder); // before Changed: who hears it asks what the titles were read under
 			var saving = Publish(key, titles, url, user, since); // shown at once (Changed), then saved
 			lock (_lock)
 			{
@@ -2298,6 +2300,7 @@ public sealed partial class LibraryIndex : IDisposable
 			_checkCancel = new CancellationTokenSource();
 			_memoryKey = null;
 			_memory = null;
+			_readUnder.Clear();
 			_memoryGiven = null; // 1.10 (silo, B2)
 			_localMarks.Clear(); // 1.10 (silo, B2): the run's Not interested marks go with the sign-in (Silo keeps them)
 			_soFar = null;

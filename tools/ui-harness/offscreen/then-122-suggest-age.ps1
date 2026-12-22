@@ -3,7 +3,7 @@
 #   $env:NIXIE_FAKE_PROFILE='silo-native'; $env:SN_PROFILE='Kids'; $env:FAKESERVER_SILO='{"native_profiles": "kids", "native_watchlist_seed": 2}'
 #   run-offscreen.ps1 ... -Script wait:1 -NoA11y -Before offscreen\before-110-silo-native.ps1 -Then offscreen\then-122-suggest-age.ps1
 #   1. the film under the limit is named, by the server's name, and the page says that some are hidden; no film above PG is named anywhere on the page, nor
-#      by the note beside one;
+#      by a note; the suggestion of only such a film is a row with no name, to be dismissed;
 #   2. with the limits refused (503) a new visit names nothing and says the same; answered again, the next visit names the film.
 # Dot-sourced by drive.ps1: every name here starts with sa / Sa. ASCII only.
 $saTag = "$env:NIXIE_LAYOUT $env:NIXIE_THEME".Trim()
@@ -41,7 +41,8 @@ Sa-Friends
 Check "suggest-age [$saTag]: a film rated PG or under is named" ((Sa-Has $saUnder[0].name 20) -and (Sa-Has $saUnder[1].name 5)) "$($saUnder[0].name), $($saUnder[1].name)"
 Check "suggest-age [$saTag]: by the server's name, not the friend's" (-not (Sa-Has 'Samwise calls it')) ''
 Check "suggest-age [$saTag]: the page says that some are hidden" (Sa-Has 'Some suggestions are hidden.') ''
-Check "suggest-age [$saTag]: a pack with nothing hidden keeps its note" (Sa-Has 'A nice one') ''
+Check "suggest-age [$saTag]: no note is shown under a limit" (-not (Sa-Has 'A nice one')) ''
+Check "suggest-age [$saTag]: a suggestion with nothing to name is there to be dismissed" (Sa-Has '1 title, hidden') ''
 Sa-NoneOver 'with the limit read'
 $saAt = Find-Ui -Name "Dismiss the suggestion from Sam" -Type 'Button' -OffscreenToo
 if ($saAt) { try { $saAt.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView() } catch { [void][OffscreenUi]::SetFocus($saAt) } }
@@ -55,6 +56,7 @@ Check "suggest-age [$saTag]: with the limits refused, the page says that some ar
 Start-Sleep -Seconds 3
 Check "suggest-age [$saTag]: and names none, those under the limit either" (-not (Sa-Has $saUnder[0].name) -and -not (Sa-Has $saUnder[1].name)) ''
 Sa-NoneOver 'with the limits refused'
+Shot 'suggest-age-refused'
 [void](Invoke-Server '/__harness/silo' 'POST' @{ native_profiles_refuse = 0 })
 Sa-Friends
 Check "suggest-age [$saTag]: answered again, the next visit names them" (Sa-Has $saUnder[0].name 20) ''

@@ -30,7 +30,8 @@ public sealed class SuggestionNamesTests : IDisposable
 	private Guid _userId = Guid.Parse("aaaaaaaa-0000-0000-0000-000000001220");
 	private UserDto? _user = new() { Policy = new UserPolicy { MaxParentalRating = 10 } };
 	private SiloProfileLimits? _limits;
-	private int _asked, _limitsRead;
+	private int _asked, _limitsRead, _pages;
+	private Func<CancellationToken, Task<SiloProfileLimits?>>? _limitsAnswer;
 	private bool _answers = true;
 	private TaskCompletionSource? _slow;
 
@@ -44,7 +45,7 @@ public sealed class SuggestionNamesTests : IDisposable
 		_client.Setup(x => x.GetUserViewsOrNull()).ReturnsAsync([new BaseItemDto { Id = Guid.NewGuid(), Name = "Movies", Type = BaseItemDto_Type.CollectionFolder, CollectionType = BaseItemDto_CollectionType.Movies }]);
 		_client.Setup(x => x.GetIndexCheck(It.IsAny<CancellationToken>())).ReturnsAsync("3:newest");
 		_client.Setup(x => x.GetLibraryIndexPage(It.IsAny<BaseItemDto>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-			.ReturnsAsync((BaseItemDto _, int start, int limit, bool total, CancellationToken _) => new BaseItemDtoQueryResult { Items = [.. _films.Skip(start).Take(limit)], TotalRecordCount = total ? _films.Count : null });
+			.ReturnsAsync((BaseItemDto _, int start, int limit, bool total, CancellationToken _) => { Interlocked.Increment(ref _pages); return new BaseItemDtoQueryResult { Items = [.. _films.Skip(start).Take(limit)], TotalRecordCount = total ? _films.Count : null }; });
 		_client.Setup(x => x.GetLibraryPeoplePage(It.IsAny<BaseItemDto>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
 			.ReturnsAsync(new BaseItemDtoQueryResult { Items = [], TotalRecordCount = 0 });
 		_client.Setup(x => x.GetItemsByIds(It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<CancellationToken>())).Returns(async (IReadOnlyList<Guid> ids, CancellationToken _) =>
@@ -83,10 +84,11 @@ public sealed class SuggestionNamesTests : IDisposable
 			ProfileLimits = _ =>
 			{
 				Interlocked.Increment(ref _limitsRead);
-				return Task.FromResult(_limits);
+				return _limitsAnswer?.Invoke(default) ?? Task.FromResult(_limits);
 			},
 			NativeSignIn = () => silo,
 			PeopleWanted = () => false,
+			LimitsWait = TimeSpan.FromMilliseconds(300),
 		};
 		_made.Add(library);
 		_home.SignedIn("http://server.test", _userId, "srv", "qa");
@@ -133,23 +135,32 @@ public sealed class SuggestionNamesTests : IDisposable
 		}
 
 		var names = await Names(silo);
+		_limitsAnswer = async _ =>
+		{
+			await Task.Delay(100);
+			return _limits;
+		};
 		var before = _limitsRead;
 		Got("Over the limit is the best one", Fine, Over, Unrated, Elsewhere);
 		Got("Only this", Over);
 		Got("A nice one", Fine);
 		var page = Page(names);
 		Assert.Empty(page.Suggestions); // not answered yet
-		Assert.True(page.SomeHidden);
-		Assert.False(page.ShowsSuggestionsEmpty);
+		Assert.False(page.SomeHidden);
+		Assert.Equal((true, "Loading suggestions."), (page.ShowsSuggestionsEmpty, page.SuggestionsEmpty));
 		Assert.Equal(Hidden, page.SomeHiddenText);
 
-		await Until(() => page.Suggestions.Count == 2);
-		Assert.Equal(["Server film 1 (2001)", "Server film 1 (2001)"], page.Suggestions.Select(s => s.TitlesText));
-		Assert.Equal(["", "A nice one"], page.Suggestions.Select(s => s.Note).Order()); // a note beside a hidden title can name it
+		await Until(() => page.Suggestions.Count == 3);
+		Assert.Equal(["", "Server film 1 (2001)", "Server film 1 (2001)"], page.Suggestions.Select(s => s.TitlesText).Order());
+		Assert.All(page.Suggestions, s => Assert.False(s.HasNote)); // a note can name any film, beside a title that may be named too
 		Assert.True(page.SomeHidden);
 		Assert.All(new[] { Over, Unrated, Elsewhere }, t => Assert.DoesNotContain(t.Name, All(page)));
 
-		page.DismissCommand.Execute("none"); // the page read again asks nothing more
+		var hidden = page.Suggestions.Single(s => s.IsHidden);
+		Assert.Equal("From Sam. 1 title, hidden", hidden.FullName);
+		page.DismissCommand.Execute(hidden.PackId); // it can go too; and the page read again asks nothing more
+		Assert.Equal(2, page.Suggestions.Count);
+		Assert.All(new[] { Over, Unrated, Elsewhere }, t => Assert.DoesNotContain(t.Name, All(page)));
 		Assert.Equal(silo ? (0, 1) : (1, 0), (_asked, _limitsRead - before));
 		page.Leave();
 	}
@@ -157,7 +168,7 @@ public sealed class SuggestionNamesTests : IDisposable
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
-	public async Task Without_a_limit_all_is_named_at_once_and_nothing_is_asked(bool silo)
+	public async Task Without_a_limit_all_is_named_and_only_silo_is_asked_for_its_limits(bool silo)
 	{
 		_user = new() { Policy = new UserPolicy() };
 		_limits = SiloProfileLimits.None;
@@ -166,10 +177,12 @@ public sealed class SuggestionNamesTests : IDisposable
 		_client.Invocations.Clear();
 		Got("Both", Over, Elsewhere);
 		var page = Page(names);
+		Assert.False(page.SomeHidden);
+		await Until(() => page.Suggestions.Count == 1);
 		Assert.Equal("From Sam: Both. Over the limit (2002), Not on the server (2004)", page.Suggestions.Single().ToString());
 		Assert.False(page.SomeHidden);
 		await Task.Delay(100);
-		Assert.Equal((0, before), (_asked, _limitsRead));
+		Assert.Equal((0, before + (silo ? 1 : 0)), (_asked, _limitsRead));
 		Assert.DoesNotContain(_client.Invocations, i => i.Method.Name.StartsWith("Get", StringComparison.Ordinal));
 		page.Leave();
 	}
@@ -200,7 +213,7 @@ public sealed class SuggestionNamesTests : IDisposable
 		Assert.Null((await names.CheckAsync([Fine, Over])).Names); // and the titles are read again
 
 		var page = Page(names);
-		await Until(() => page.Suggestions.Count == 1);
+		await Until(() => page.Suggestions is [{ IsHidden: false }]);
 		Assert.Equal("Server film 1 (2001)", page.Suggestions[0].TitlesText);
 		Assert.True(page.SomeHidden);
 		page.Leave();
@@ -230,15 +243,13 @@ public sealed class SuggestionNamesTests : IDisposable
 		Got("", Fine);
 		_answers = false;
 		var page = Page(names);
-		await Until(() => _asked == 1);
-		await Task.Delay(100);
-		Assert.Empty(page.Suggestions);
-		Assert.True(page.SomeHidden);
+		await Until(() => page.SomeHidden);
+		Assert.True(page.Suggestions.Single().IsHidden);
 		page.Leave();
 
 		_answers = true;
 		var again = Page(names);
-		await Until(() => again.Suggestions.Count == 1);
+		await Until(() => again.Suggestions is [{ IsHidden: false }]);
 		Assert.False(again.SomeHidden);
 		again.Leave();
 	}
@@ -258,12 +269,131 @@ public sealed class SuggestionNamesTests : IDisposable
 		_userId = Guid.NewGuid();
 		_home.SignedIn("http://server.test", _userId, "srv", "kid");
 		Assert.Empty(page.Suggestions);
-		Assert.True(page.SomeHidden);
 
 		_slow.SetResult();
 		await Task.Delay(150);
 		Assert.Empty(page.Suggestions);
 		Assert.Equal(2, _asked);
+		page.Leave();
+	}
+
+	private int Pages => Volatile.Read(ref _pages);
+
+	[Fact]
+	public async Task Friends_open_during_a_limited_profiles_first_read_reads_the_library_once()
+	{
+		_limits = new("PG", null, false);
+		_films.RemoveAll(f => !_shown.Contains(f.Id!.Value));
+		var names = await Names(silo: true, index: false);
+		Got("", Fine);
+		var page = Page(names);
+		await Until(() => page.SomeHidden); // no titles to go by yet
+		await _made[0].GetAsync();
+		await Until(() => page.Suggestions is [{ IsHidden: false }]);
+		await Task.Delay(300);
+		await _made[0].Settled.WaitAsync(TimeSpan.FromSeconds(20));
+		Assert.Equal(1, Pages);
+		page.Leave();
+	}
+
+	[Fact]
+	public async Task The_titles_are_read_again_once_a_sign_in_for_the_same_limits()
+	{
+		_limits = SiloProfileLimits.None;
+		var names = await Names(silo: true);
+		var asked = 0;
+		_limitsAnswer = _ => Task.FromResult<SiloProfileLimits?>(Interlocked.Increment(ref asked) <= 2 ? new("PG", null, false) : SiloProfileLimits.None); // a Silo that says none each time the titles are read
+		for (var i = 0; i < 4; i++)
+		{
+			asked = 0;
+			Assert.Null((await names.CheckAsync([Fine])).Names);
+			await Task.Delay(300);
+			await _made[0].Settled.WaitAsync(TimeSpan.FromSeconds(20));
+		}
+
+		Assert.Equal(2, Pages);
+	}
+
+	[Fact]
+	public async Task A_slow_silo_without_a_limit_never_says_hidden_and_a_late_limit_takes_the_names_away()
+	{
+		_limits = SiloProfileLimits.None;
+		var names = await Names(silo: true);
+		var late = new TaskCompletionSource<SiloProfileLimits?>(TaskCreationOptions.RunContinuationsAsynchronously);
+		_limitsAnswer = _ => late.Task;
+		Got("", Over);
+		var page = Page(names);
+		var saidHidden = page.SomeHidden;
+		page.PropertyChanged += (_, _) => saidHidden |= page.SomeHidden;
+		await Until(() => page.Suggestions.Count == 1); // after LimitsWait, as last known
+		Assert.Equal("Over the limit (2002)", page.Suggestions[0].TitlesText);
+		Assert.False(saidHidden);
+
+		_films.RemoveAll(f => !_shown.Contains(f.Id!.Value));
+		late.SetResult(new("PG", null, false));
+		await Until(() => page.Suggestions is [{ IsHidden: true }]);
+		page.Leave();
+	}
+
+	[Fact]
+	public async Task A_silo_limit_added_while_signed_in_counts_from_the_next_visit()
+	{
+		_limits = SiloProfileLimits.None;
+		var names = await Names(silo: true);
+		Got("", Over);
+		var page = Page(names);
+		await Until(() => page.Suggestions is [{ IsHidden: false }]);
+		page.Leave();
+
+		_limits = new("PG", null, false);
+		_films.RemoveAll(f => !_shown.Contains(f.Id!.Value));
+		var next = Page(names);
+		Assert.Empty(next.Suggestions);
+		await Until(() => next.Suggestions is [{ IsHidden: true }]);
+		next.Leave();
+	}
+
+	[Fact]
+	public async Task A_jellyfin_limit_added_while_friends_is_open_takes_the_names_away()
+	{
+		var before = SessionInfo.CurrentUser;
+		try
+		{
+			_user = SessionInfo.CurrentUser = new() { Id = _userId, Policy = new UserPolicy() };
+			var names = await Names();
+			Got("", Over);
+			var page = Page(names);
+			Assert.False(page.Suggestions.Single().IsHidden);
+
+			using var home = new HomeCache(Path.Combine(_folder, "Other"), _messages, new CoreListLogger<HomeCache>(), TimeProvider.System);
+			var client = new JellyfinClient(new CoreListLogger<JellyfinClient>(), Mock.Of<IObserver<IOutboundWebSocketMessage>>(), null!, null!, null!, home) { UserId = _userId };
+			client.OnUserUpdated(new UserUpdatedMessage { Data = new UserDto { Id = Guid.NewGuid(), Policy = new UserPolicy { MaxParentalRating = 1 } } }); // somebody else's
+			Assert.False(page.Suggestions.Single().IsHidden);
+			client.OnUserUpdated(new UserUpdatedMessage { Data = new UserDto { Id = _userId, Policy = new UserPolicy { MaxParentalRating = 10 } } });
+			await Until(() => page.Suggestions is [{ IsHidden: true }]);
+			page.Leave();
+		}
+		finally
+		{
+			SessionInfo.CurrentUser = before;
+		}
+	}
+
+	[Theory]
+	[InlineData(null, false)]
+	[InlineData("PG", false)]
+	[InlineData("", true)]
+	public async Task Through_silos_jellyfin_address_nothing_is_named_unless_silo_says_there_is_no_limit(string? ceiling, bool named)
+	{
+		_user = new() { Name = "sam#kid", Policy = new UserPolicy { AuthenticationProviderId = "silo-local" } }; // the policy has no field for the limit
+		var made = await Names();
+		var names = new SuggestionNames(_client.Object, _made[0], _home, () => _user) { LayerLimits = (_, _, _) => Task.FromResult(ceiling is null ? null : new SiloProfileLimits(ceiling, null, false)) };
+		Assert.False(made.IsOpen);
+		Got("", Over);
+		var page = Page(names);
+		await Until(() => page.Suggestions.Count == 1);
+		Assert.Equal((!named, named ? "Over the limit (2002)" : ""), (page.Suggestions[0].IsHidden, page.Suggestions[0].TitlesText));
+		Assert.Equal(0, _asked);
 		page.Leave();
 	}
 

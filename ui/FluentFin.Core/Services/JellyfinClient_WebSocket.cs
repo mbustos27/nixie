@@ -155,6 +155,10 @@ public partial class JellyfinClient
 		if (message.Data?.Id == UserId)
 		{
 			ForgetUserViews();
+			if (message.Data.Policy is { } policy)
+			{
+				SessionInfo.SetPolicy(UserId, policy); // Jellyfin 12 sends this for a changed parental control too (10.x doesn't)
+			}
 		}
 	}
 

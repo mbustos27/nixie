@@ -322,7 +322,7 @@ public sealed class FriendInbox : IAsyncDisposable
 	internal async Task SaySuggestedAsync(string from, IReadOnlyList<PackTitle> titles)
 	{
 		var name = titles.Count > 1 ? $"{titles.Count} titles" : titles[0].Name;
-		if (titles.Count == 1 && Names is { IsOpen: false } names)
+		if (titles.Count == 1 && Names is { WasOpen: false } names)
 		{
 			var check = await names.CheckAsync(titles).ConfigureAwait(false);
 			name = check.Open ? name : check.Names?.GetValueOrDefault(titles[0]) ?? "a title";

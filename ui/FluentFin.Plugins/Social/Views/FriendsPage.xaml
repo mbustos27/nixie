@@ -250,6 +250,10 @@
                                     <StackPanel Spacing="4">
                                         <TextBlock Style="{ThemeResource BodyStrongTextBlockStyle}" Text="{x:Bind Heading}" />
                                         <TextBlock Text="{x:Bind Note}" TextWrapping="Wrap" Visibility="{x:Bind HasNote}" />
+                                        <TextBlock
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                            Text="{x:Bind HiddenText}"
+                                            Visibility="{x:Bind IsHidden}" />
                                         <ItemsControl ItemsSource="{x:Bind Titles}">
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate x:DataType="social:PackTitle">
