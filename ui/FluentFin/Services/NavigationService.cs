@@ -21,6 +21,9 @@ public class NavigationService : INavigationService
 
 	public event NavigatedEventHandler? Navigated;
 
+	/// <inheritdoc/>
+	public event EventHandler? PageChanged;
+
 	public Frame? Frame
 	{
 		get
@@ -64,6 +67,7 @@ public class NavigationService : INavigationService
 
 		_frame = null;
 		_released = true;
+		PageChanged?.Invoke(this, EventArgs.Empty);
 	}
 
 	[MemberNotNullWhen(true, nameof(Frame), nameof(_frame))]
@@ -984,6 +988,7 @@ public class NavigationService : INavigationService
 			}
 
 			LastNavigationWasThemeReload = false;
+			PageChanged?.Invoke(this, EventArgs.Empty); // 1.21.1
 
 			// Nixie 1.3.1: a refresh's navigation: the same page again, in place of the old one in the history, no transition;
 			// its new view model loads as on any arrival (OnNavigatedTo, below)

@@ -43,6 +43,19 @@ public sealed class NavigationServiceTests
 		Assert.Equal([typeof(HomePage), typeof(VideoPlayerPage)], goingBack);
 	}
 
+	/// <summary>1.21.1: what a Shuffle or a Continue here still waiting for the server stops at (the frame's own navigations: the harness).</summary>
+	[Fact]
+	public void TheShellGoing_IsAPageChange()
+	{
+		var service = new NavigationService(Mock.Of<FluentFin.UI.Core.Contracts.Services.IPageService>());
+		var changes = 0;
+		service.PageChanged += (_, _) => changes++;
+
+		service.Release();
+
+		Assert.Equal(1, changes);
+	}
+
 	private static bool Prune(List<Type> forwardStack) => NavigationService.PruneForwardStack(forwardStack, x => x);
 
 	[Fact]
