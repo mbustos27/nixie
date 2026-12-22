@@ -430,6 +430,35 @@ public sealed class WatchFlow : IDisposable
 
 	private string? Who() => _session.Identity?.Invoke();
 
+	/// <summary>The last Join's opening of its title: done when it is open, or won't be.</summary>
+	internal Task Opening { get; private set; } = Task.CompletedTask;
+
+	private async Task OpenTitleAsync(Shown shown)
+	{
+		if (Lookup(shown) is not { } lookup || Titles is not { } titles)
+		{
+			return;
+		}
+
+		try
+		{
+			// the lookup may still run (Join was quick), or be a new one (the user changed with the card up): waited for, not long
+			var found = await lookup.Task.WaitAsync(TitleWait).ConfigureAwait(false);
+			if (found is not null && Who() == lookup.As)
+			{
+				await titles.OpenAsync(found).ConfigureAwait(false);
+			}
+		}
+		catch (TimeoutException)
+		{
+			// the server is slow: the party is on, and the title is opened by hand
+		}
+		catch (Exception ex) when (ex is not OperationCanceledException)
+		{
+			// the party is on; the title is opened by hand
+		}
+	}
+
 	/// <summary>How long Join waits for a lookup that isn't done before it gives up on opening the title (the party is on either way).</summary>
 	internal TimeSpan TitleWait { get; set; } = TimeSpan.FromSeconds(8);
 
@@ -545,26 +574,7 @@ public sealed class WatchFlow : IDisposable
 				}
 			}
 
-			if (Lookup(shown) is { } lookup && Titles is { } titles)
-			{
-				try
-				{
-					var found = lookup.Task.IsCompletedSuccessfully ? await lookup.Task.ConfigureAwait(false) : null;
-					if (found is not null && Who() == lookup.As)
-					{
-						await titles.OpenAsync(found).ConfigureAwait(false);
-					}
-				}
-				catch (TimeoutException)
-				{
-					// the server is slow: the party is on, and the title is opened by hand
-				}
-				catch (Exception ex) when (ex is not OperationCanceledException)
-				{
-					// the party is on; the title is opened by hand
-				}
-			}
-
+			Opening = OpenTitleAsync(shown); // not waited for: the party is joined, and its screen closes now
 			return null;
 		}
 		catch (Exception ex) when (ex is System.Security.Cryptography.CryptographicException or IOException or UnauthorizedAccessException)

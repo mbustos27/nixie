@@ -109,7 +109,38 @@ public sealed partial class WatchFlowTests
 		}
 
 		Assert.Null(await bob.Flow.JoinAsync());
+		await bob.Flow.Opening;
 		Assert.Equal(["server-a|adult", next], titles.AskedAs);
 		Assert.Empty(titles.OpenedAs);
+	}
+
+	// ---- Minor 2: Join before the lookup is done
+
+	[Fact]
+	public async Task Join_pressed_before_the_title_is_found_still_opens_it_and_a_slow_server_is_not_waited_for_long()
+	{
+		var (sam, bob) = await Friends(Make("Sam"), Make("Bob"));
+		var titles = new ProfileTitles(() => "server-a|adult") { Takes = TimeSpan.FromMilliseconds(700) };
+		bob.Flow!.Titles = titles;
+		Assert.Null(await sam.Flow!.InviteAsync(sam.Friend, Film));
+		await Until(() => bob.Flow.Pending is not null);
+		Assert.Null(await bob.Flow.JoinAsync()); // at once: the lookup has 700 ms to go
+		Assert.Empty(titles.OpenedAs);
+		await bob.Flow.Opening;
+		Assert.Single(titles.OpenedAs);
+		Assert.Single(titles.AskedAs); // the one lookup, not a second
+		await Together(sam, bob);
+
+		// a server that takes longer than Join waits: the party is on, and nothing is opened behind the user's back later
+		sam.Session.Leave(null);
+		await Ticking(() => !bob.Session.IsActive, sam, bob);
+		titles.Takes = TimeSpan.FromSeconds(3);
+		bob.Flow.TitleWait = TimeSpan.FromMilliseconds(200);
+		Assert.Null(await sam.Flow.InviteAsync(sam.Friend, Film));
+		await Until(() => bob.Flow.Pending is not null);
+		Assert.Null(await bob.Flow.JoinAsync());
+		await bob.Flow.Opening;
+		await Together(sam, bob);
+		Assert.Single(titles.OpenedAs);
 	}
 }
