@@ -314,24 +314,24 @@ public static class ServerAddressChoice
 
 	/// <summary>Why a saved sign-in wasn't sent by itself, and what the person can do (the server list shows it).</summary>
 	public static string NotByItself(string serverName, string url) =>
-		$"{AppIdentity.Name} didn't sign in to {serverName} by itself. Its saved address ({url}) is a home-network address without encryption, and this isn't the network it was saved on. Select {serverName} in the list to sign in here.";
+		$"{AppIdentity.Name} didn't sign in to {serverName} by itself: this isn't {serverName}'s network, and its address, {url}, isn't encrypted. Select {serverName} in the list to sign in here.";
 
 	/// <summary>A typed password that was not sent, on the sign-in page: why, and what the person can do.</summary>
 	public static string NotSentYet(string serverName, string url) =>
-		$"The password wasn't sent. {serverName}'s saved address ({url}) is a home-network address without encryption, and this isn't the network it was saved on. Go back to the server list and select {serverName} to sign in here.";
+		$"The password wasn't sent: this isn't {serverName}'s network, and its address, {url}, isn't encrypted. Go back to the server list and select {serverName} to sign in here.";
 
 	/// <summary>
 	/// A refusal (401) from an address that may be another device: the saved sign-in is kept (a device at a borrowed address
 	/// must not be able to make Nixie forget it).
 	/// </summary>
 	public static string RefusedAway(string serverName, string url) =>
-		$"The device at {url} refused the sign-in to {serverName}. The saved sign-in is kept: this isn't the network that address was saved on, so it may be another device.";
+		$"The device at {url} refused the sign-in to {serverName}. The saved sign-in is kept: this isn't {serverName}'s network, so it may be another device.";
 
 	/// <summary>A kept Silo sign-in held away from home, for a server saved without a Silo address: its row can't ask.</summary>
 	public const string AddBySiloAddress = "Add this server by its Silo address to sign in here.";
 
 	/// <summary>The question, on the first press of the server's row: the second press is the yes.</summary>
 	public static string AskWords(string serverName, string url) =>
-		$"{serverName}'s saved address ({url}) is a home-network address without encryption, and this isn't the network it was saved on. Signing in sends the saved sign-in, or the password you type, to whatever device answers at that address here. Select {serverName} again to sign in anyway.";
+		$"This isn't {serverName}'s network. Its address, {url}, isn't encrypted, so another device here could get your sign-in. Select {serverName} again to sign in anyway.";
 
 }
