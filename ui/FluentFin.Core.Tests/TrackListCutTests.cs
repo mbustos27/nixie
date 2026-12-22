@@ -1,4 +1,4 @@
-using System.Globalization;
+using FluentFin.Core.Mpv;
 using System.Xml.Linq;
 
 namespace FluentFin.Core.Tests;
@@ -6,14 +6,12 @@ namespace FluentFin.Core.Tests;
 /// <summary>
 /// The player's menus never hide choices without a sign. An on-screen run showed five of seven subtitle choices in Classic, cut at a
 /// row's edge with no scroll bar in sight: the list's place was 200 high, five rows of 40 exactly, and its scroll bar hides itself.
-/// A list longer than its place is now cut mid-row, and the track lists say "More below" until their end is in view.
+/// A list now takes the room the window has; one longer than that is cut mid-row, with a mark that stays while rows are hidden,
+/// and it opens on the track that plays. No words teach scrolling.
 /// </summary>
 public sealed class TrackListCutTests
 {
 	private static readonly XNamespace Xaml = "http://schemas.microsoft.com/winfx/2006/xaml";
-
-	/// <summary>A row of RadioButtons, and of a ListView, at 100 % text size.</summary>
-	private const int Row = 40;
 
 	private static string Root()
 	{
@@ -34,45 +32,168 @@ public sealed class TrackListCutTests
 
 	private static XElement Named(string name) => s_menu.Descendants().Single(e => (string?)e.Attribute(Xaml + "Name") == name);
 
+	// -- the rule (TrackListLayout): the window's room, a mid-row cut, a least and a most ------------------------------------
+
 	[Theory]
-	[InlineData("AudioTracksScroller", "AudioTracks", "AudioMoreNote", 340)]
-	[InlineData("SubtitleTracksScroller", "SubtitleTracks", "SubtitleMoreNote", 300)]
-	public void A_track_list_longer_than_its_place_is_cut_mid_row_and_says_more_are_below(string scroller, string list, string note, int cap)
+	[InlineData(7, 1000, 420, false)] // a tall window: Off and six tracks whole, nothing cut
+	[InlineData(7, 300, 300, false)] // 280 of rows in 300 of room
+	[InlineData(7, 279, 260, true)] // one row short: six and a half
+	[InlineData(7, 200, 180, true)] // 1.21.1's 200: four and a half, not five exactly
+	[InlineData(7, 100, 140, true)] // the smallest window: three and a half rows, never less
+	[InlineData(7, -50, 140, true)]
+	[InlineData(7, double.NaN, 140, true)] // the room not known
+	[InlineData(30, 5000, 420, true)] // never a wall over the video: ten and a half
+	[InlineData(3, 100, 140, false)]
+	[InlineData(0, 400, 400, false)]
+	public void A_list_takes_the_windows_room_and_is_cut_mid_row_when_that_is_short(int rows, double room, double cap, bool cut)
+	{
+		var got = TrackListLayout.Cap(room, rows);
+		Assert.Equal(cap, got);
+		Assert.Equal(cut, rows * TrackListLayout.Row > got);
+		if (cut)
+		{
+			Assert.Equal(TrackListLayout.Row / 2, got % TrackListLayout.Row); // half a row shows at the cut
+		}
+	}
+
+	[Fact]
+	public void Every_room_and_every_length_gives_all_rows_or_a_mid_row_cut_within_the_bounds()
+	{
+		for (var rows = 0; rows <= 60; rows++)
+		{
+			for (var room = -100.0; room <= 1500; room += 7)
+			{
+				var cap = TrackListLayout.Cap(room, rows);
+				Assert.InRange(cap, TrackListLayout.Least, TrackListLayout.Most);
+				Assert.True(cap <= Math.Max(room, TrackListLayout.Least), $"{rows} rows in {room}: {cap}");
+				Assert.True(rows * TrackListLayout.Row <= cap || cap % TrackListLayout.Row == TrackListLayout.Row / 2, $"{rows} rows in {room}: {cap}");
+			}
+		}
+	}
+
+	[Fact]
+	public void The_room_is_what_is_above_the_button_less_the_menus_edges_and_its_other_content()
+	{
+		Assert.Equal(1000 - 42 - 250, TrackListLayout.Room(1000, 250));
+		Assert.Equal(3.5 * 40, TrackListLayout.Least);
+		Assert.Equal(10.5 * 40, TrackListLayout.Most);
+	}
+
+	[Theory]
+	[InlineData(0, 280, 280, false, 0, 0)] // every row shows: no mark
+	[InlineData(0, 280, 280.4, false, 0, 0)] // a fraction of a pixel at 150 % is not a hidden row
+	[InlineData(0, 180, 280, true, 0, 115.71)]
+	[InlineData(100, 180, 280, true, 64.29, 115.71)] // at the end the mark ends at the list's end
+	[InlineData(500, 180, 280, true, 64.29, 115.71)]
+	[InlineData(0, 140, 4000, true, 0, 24)] // never too short to see
+	[InlineData(0, 0, 280, false, 0, 0)] // not laid out yet
+	public void The_mark_stays_while_rows_are_hidden_and_goes_when_all_show(double offset, double viewport, double extent, bool shown, double top, double length)
+	{
+		var mark = TrackListLayout.Mark(offset, viewport, extent);
+		Assert.Equal(shown, mark is not null);
+		if (mark is { } at)
+		{
+			Assert.Equal(top, at.Top, 2);
+			Assert.Equal(length, at.Length, 2);
+			Assert.True(at.Top >= 0 && at.Top + at.Length <= viewport + 0.01);
+		}
+	}
+
+	[Theory]
+	[InlineData(-1, 180, 480, 0)] // nothing chosen
+	[InlineData(0, 180, 480, 0)]
+	[InlineData(3, 180, 480, 0)] // the fourth row is whole in four and a half
+	[InlineData(4, 180, 480, 90)] // the fifth was the half row: now mid-list
+	[InlineData(11, 180, 480, 300)] // the last: the list's end
+	[InlineData(6, 420, 280, 0)] // every row shows
+	public void The_list_opens_on_the_chosen_track(int index, double viewport, double extent, double offset)
+	{
+		var at = TrackListLayout.OffsetToShow(index, viewport, extent);
+		Assert.Equal(offset, at);
+		if (index >= 0 && extent > viewport)
+		{
+			Assert.True(index * TrackListLayout.Row >= at && ((index + 1) * TrackListLayout.Row) - at <= viewport, "the chosen row is whole in view");
+		}
+	}
+
+	// -- the menus use the rule ---------------------------------------------------------------------------------------------
+
+	[Theory]
+	[InlineData("AudioTracksScroller", "AudioTracks", "AudioScrollMark")]
+	[InlineData("SubtitleTracksScroller", "SubtitleTracks", "SubtitleScrollMark")]
+	public void A_track_list_has_no_fixed_height_and_a_mark_that_takes_no_room_and_no_input(string scroller, string list, string mark)
 	{
 		var view = Named(scroller);
-		Assert.Equal(cap.ToString(CultureInfo.InvariantCulture), (string?)view.Attribute("MaxHeight"));
-		Assert.Equal(Row / 2, cap % Row); // half a row shows at the cut
-		Assert.True(cap >= 7 * Row, "Off and six tracks show whole");
+		Assert.Null(view.Attribute("MaxHeight")); // the window's room, set as the menu opens
 		Assert.Equal("Auto", (string?)view.Attribute("VerticalScrollBarVisibility"));
 		Assert.Equal("OnTrackListViewChanged", (string?)view.Attribute("ViewChanged"));
+		Assert.Equal("OnTrackListSizeChanged", (string?)view.Attribute("SizeChanged"));
 		Assert.Same(view, Named(list).Parent);
 		Assert.Equal("OnTrackListSizeChanged", (string?)Named(list).Attribute("SizeChanged"));
+		AssertMark(mark, view);
 
-		var line = Named(note);
-		Assert.Equal("More below: scroll, or press Down", (string?)line.Attribute("Text"));
-		Assert.Equal("Collapsed", (string?)line.Attribute("Visibility"));
-		Assert.Same(view, line.ElementsBeforeSelf().Last()); // right under its list
-
-		Assert.Contains($"{note}.Visibility = VisibleIf(MoreBelow({scroller}.VerticalOffset, {scroller}.ScrollableHeight));", s_code, StringComparison.Ordinal);
-		Assert.Contains("public static bool MoreBelow(double offset, double scrollable) => scrollable - offset > 0.5;", s_code, StringComparison.Ordinal);
-		Assert.Matches(@"OnTracksMenuOpened\(object\? sender, object e\)\s*\{\s*OnMenuOpened\(sender, e\);\s*ShowMoreBelow\(\);", s_code);
+		Assert.Contains($"{scroller}.MaxHeight = ListCap(TracksButton, {scroller}, ", s_code, StringComparison.Ordinal);
+		Assert.Contains($"ShowScrollMark({mark}, {scroller});", s_code, StringComparison.Ordinal);
+		Assert.Contains($"ShowChosen({scroller}, ", s_code, StringComparison.Ordinal);
 	}
 
 	[Fact]
-	public void The_quality_list_is_cut_mid_row_too()
+	public void The_quality_list_follows_the_same_rule()
 	{
-		var cap = int.Parse((string?)Named("QualityList").Attribute("MaxHeight") ?? "", CultureInfo.InvariantCulture);
-		Assert.Equal(Row / 2, cap % Row);
+		var list = Named("QualityList");
+		Assert.Null(list.Attribute("MaxHeight"));
+		AssertMark("QualityScrollMark", list);
+		Assert.Contains("QualityList.MaxHeight = ListCap(QualityButton, QualityList, items.Count, ", s_code, StringComparison.Ordinal);
+		Assert.Contains("ShowScrollMark(QualityScrollMark, _qualityScroller);", s_code, StringComparison.Ordinal);
 	}
 
-	/// <summary>No list in the player's menus is capped on a row's edge: a new one with a MaxHeight has to pick a mid-row height.</summary>
+	/// <summary>The mark lies over its list's right edge in the same cell: it takes no row, no click and no place in the screen reader's tree.</summary>
+	private static void AssertMark(string name, XElement list)
+	{
+		var mark = Named(name);
+		Assert.Equal("Border", mark.Name.LocalName);
+		Assert.Equal("Grid", mark.Parent!.Name.LocalName);
+		Assert.Same(list, mark.ElementsBeforeSelf().Single());
+		Assert.Equal("Collapsed", (string?)mark.Attribute("Visibility"));
+		Assert.Equal("False", (string?)mark.Attribute("IsHitTestVisible"));
+		Assert.Equal("Right", (string?)mark.Attribute("HorizontalAlignment"));
+		Assert.Equal("Top", (string?)mark.Attribute("VerticalAlignment"));
+		Assert.Equal("Raw", (string?)mark.Attribute("AutomationProperties.AccessibilityView"));
+	}
+
 	[Fact]
-	public void No_list_of_the_players_menus_is_capped_on_a_rows_edge()
+	public void The_cap_and_the_mark_come_from_the_rule_and_the_window()
+	{
+		Assert.Contains("TrackListLayout.Cap(TrackListLayout.Room(top, OtherContent(list, otherwise)), rows)", s_code, StringComparison.Ordinal);
+		Assert.Contains("button.TransformToVisual(null)", s_code, StringComparison.Ordinal);
+		Assert.Contains("TrackListLayout.Mark(list.VerticalOffset, list.ViewportHeight, list.ExtentHeight)", s_code, StringComparison.Ordinal);
+		Assert.Contains("TrackListLayout.OffsetToShow(", s_code, StringComparison.Ordinal);
+		// once open, a list is only ever brought down: nothing grows under the pointer
+		Assert.Contains("AudioTracksScroller.MaxHeight = Math.Min(AudioTracksScroller.MaxHeight, ", s_code, StringComparison.Ordinal);
+		Assert.Contains("SubtitleTracksScroller.MaxHeight = Math.Min(SubtitleTracksScroller.MaxHeight, ", s_code, StringComparison.Ordinal);
+	}
+
+	/// <summary>No list in the player's menus has a height written in the markup, and none teaches scrolling in words.</summary>
+	[Fact]
+	public void No_list_of_the_players_menus_has_a_fixed_height_or_words_about_scrolling()
 	{
 		string[] lists = ["ScrollViewer", "ListView", "RadioButtons", "ItemsRepeater", "ItemsControl"];
-		var capped = s_menu.Descendants().Where(e => lists.Contains(e.Name.LocalName) && e.Attribute("MaxHeight") is not null)
-			.Select(e => (Name: (string?)e.Attribute(Xaml + "Name") ?? e.Name.LocalName, Cap: int.Parse((string)e.Attribute("MaxHeight")!, CultureInfo.InvariantCulture))).ToList();
-		Assert.True(capped.Count >= 3, $"{capped.Count} capped lists read");
-		Assert.All(capped, c => Assert.True(c.Cap % Row != 0, $"{c.Name} is capped at {c.Cap}, a whole number of rows"));
+		var seen = s_menu.Descendants().Where(e => lists.Contains(e.Name.LocalName)).ToList();
+		Assert.True(seen.Count >= 5, $"{seen.Count} lists read");
+		Assert.All(seen, e => Assert.True(e.Attribute("MaxHeight") is null && e.Attribute("Height") is null, $"{(string?)e.Attribute(Xaml + "Name") ?? e.Name.LocalName} has a fixed height"));
+		Assert.DoesNotContain(s_menu.Descendants().Attributes("Text"), a => a.Value.Contains("More below", StringComparison.OrdinalIgnoreCase) || a.Value.Contains("scroll", StringComparison.OrdinalIgnoreCase));
+	}
+
+	/// <summary>
+	/// "Item 5 of 7" for a screen reader: the track lists hold plain labels in the platform's RadioButtons, which numbers its own
+	/// rows (position and size of set). Rows wrapped in something else would lose that.
+	/// </summary>
+	[Fact]
+	public void The_track_lists_stay_the_platforms_radio_buttons_which_number_their_rows()
+	{
+		Assert.Equal("RadioButtons", Named("AudioTracks").Name.LocalName);
+		Assert.Equal("RadioButtons", Named("SubtitleTracks").Name.LocalName);
+		Assert.Contains("list.Items.Add(choice.Label);", s_code, StringComparison.Ordinal);
+		Assert.Equal("ListView", Named("QualityList").Name.LocalName);
 	}
 }
