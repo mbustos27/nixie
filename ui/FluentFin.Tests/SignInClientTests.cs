@@ -115,7 +115,10 @@ public sealed class SignInClientTests : IDisposable
 		string? header;
 		lock (_requests)
 		{
-			header = Assert.Single(_requests).Authorization;
+			// the first update after 1.21.1 (redirects): the address is settled first, by a request that carries nothing (no header)
+			Assert.Equal(2, _requests.Count);
+			Assert.Null(_requests[0].Authorization);
+			header = _requests[1].Authorization;
 		}
 
 		Assert.NotNull(header);

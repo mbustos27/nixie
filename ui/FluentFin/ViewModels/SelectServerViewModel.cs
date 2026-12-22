@@ -491,6 +491,13 @@ public partial class SelectServerViewModel(ISettings settings,
 				slow = timeout.IsCancellationRequested; // the address ran out of time: not asked again
 			}
 
+			if (note.SettledUrl is { Length: > 0 } settledUrl)
+			{
+				// the first update after 1.21.1 (redirects): the typed http address sends on to https on the same host: that is the
+				// address saved and signed in at (no password goes to the http one)
+				url = settledUrl;
+			}
+
 			if (page.IsCancellationRequested)
 			{
 				return; // the page was left: nothing opens on it

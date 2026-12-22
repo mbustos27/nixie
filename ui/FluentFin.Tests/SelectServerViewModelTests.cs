@@ -231,6 +231,28 @@ public sealed class SelectServerViewModelTests
 		Assert.Equal([server], _servers);
 	}
 
+	// the first update after 1.21.1 (redirects): what the check settled the typed address to is the address saved
+	[Fact]
+	public async Task ATypedHttpAddress_ThatSettledToHttps_IsSavedAndOpenedAsTheHttpsAddress()
+	{
+		SavedServer? opened = null;
+		_navigation.Setup(x => x.NavigateTo(It.IsAny<string>(), It.IsAny<object?>(), It.IsAny<bool>()))
+			.Callback((string _, object? parameter, bool _) => opened = parameter as SavedServer ?? opened)
+			.Returns(true);
+		var vm = Create((_, _) =>
+		{
+			JellyfinAuthenticationService.Noting.Value!.SettledUrl = "https://192.0.2.20:8920"; // what GetPublicInfo notes
+			return Task.FromResult<(PublicSystemInfo?, string?)>((new PublicSystemInfo { Id = "s-settled", ServerName = "Attic" }, null));
+		});
+
+		await vm.CheckConnectivityAndGoToLoginCommand.ExecuteAsync("http://192.0.2.20:8096");
+
+		Assert.Equal("", vm.ErrorMessage);
+		Assert.NotNull(opened);
+		Assert.Contains("https://192.0.2.20:8920", new[] { opened!.PublicUrl, opened.LocalUrl });
+		Assert.DoesNotContain("http://192.0.2.20:8096", new[] { opened.PublicUrl, opened.LocalUrl });
+	}
+
 	private SelectServerViewModel Create(Func<string, CancellationToken, Task<(PublicSystemInfo?, string?)>>? publicInfo = null)
 	{
 		var vm = new SelectServerViewModel(_settings.Object, _navigation.Object, TestHomeCache.Unused())

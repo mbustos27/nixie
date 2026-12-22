@@ -39,7 +39,29 @@ public static class RetryAfterHeader
 	/// handler drops the Authorization header for another host, but sends the body again on a 307 or 308, so a password typed
 	/// for one server went to the host a redirect named; and with only the port changed the token went along too.
 	/// </summary>
-	public static readonly RedirectHandlerOption SameServer = new() { ShouldRedirect = StaysOnTheServer };
+	public static readonly RedirectHandlerOption SameServer = new() { ShouldRedirect = FollowOrNote };
+
+	/// <summary>
+	/// A caller's note that a redirect was not followed (Kiota then hands back the redirect's own answer, which for a
+	/// sign-in reads as "no session", not as an error with a status): set before the request, read after it.
+	/// </summary>
+	public sealed class RedirectNote
+	{
+		public bool Refused { get; set; }
+	}
+
+	public static readonly AsyncLocal<RedirectNote?> Noting = new();
+
+	private static bool FollowOrNote(HttpResponseMessage response)
+	{
+		var follow = StaysOnTheServer(response);
+		if (!follow && Noting.Value is { } note)
+		{
+			note.Refused = true;
+		}
+
+		return follow;
+	}
 
 	internal static bool StaysOnTheServer(HttpResponseMessage response)
 	{

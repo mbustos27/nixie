@@ -506,7 +506,8 @@ public static class LoadMessages
 		var first = server == "the server" ? "The server" : server;
 		if (timedOut || IsTimeout(ex) || ex is OperationCanceledException)
 		{
-			return $"{first} didn't answer within {limit.TotalSeconds:0} seconds, so {AppIdentity.Name} couldn't sign in. Check this PC's connection, then try again.";
+			// (the coordinator, 2026-12-22: no seconds in the words; the limit stays in the code)
+			return $"{first} didn't answer. Check this PC's connection, then try again.";
 		}
 
 		return CauseOf(ex) switch

@@ -89,6 +89,81 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 
 		/// <summary>1.11 (silo, S1; the review of b2): the address answered with a web page (Silo's or another's).</summary>
 		public bool WebPage { get; set; }
+
+		/// <summary>
+		/// The first update after 1.21.1 (redirects): the address the typed one settled to (http to https on the same host), which
+		/// the server page saves and signs in at; null when the typed address stays.
+		/// </summary>
+		public string? SettledUrl { get; set; }
+	}
+
+	/// <summary>
+	/// The first update after 1.21.1 (redirects): where an address settles (<see cref="ServerAddressSettle"/>), asked before
+	/// anything secret goes out. A saved sign-in asks only for an address without encryption, once a run.
+	/// </summary>
+	internal static Task<SettledAddress> Settle(string url, string? serverId, bool onlyUnencrypted, CancellationToken ct) =>
+		SettleForTests.Value is { } fake ? fake(url, onlyUnencrypted, ct) : ServerAddressSettle.SettleAsync(url, serverId, onlyUnencrypted, ct: ct);
+
+	/// <summary>A test's own answer for <see cref="Settle"/> (per test: classes run side by side).</summary>
+	internal static readonly AsyncLocal<Func<string, bool, CancellationToken, Task<SettledAddress>>?> SettleForTests = new();
+
+	/// <summary>
+	/// A saved server's address, settled before a password, a token or a Quick Connect request goes to it: an address that
+	/// now sends on to https on the same host becomes that https address, saved, once THIS server (its id) answers there;
+	/// one that sends elsewhere gets the refusal's words (returned), and nothing is sent.
+	/// <para>ORDER (for whoever merges this with the "ask first away from home" gate of 1.22): the AskFirst gate comes FIRST,
+	/// then this, then <c>GetServerUrl()</c> and the Quick Connect pin. Settling first would ask, and could rewrite, a home
+	/// address while away. This is called only where it is written: the three sign-in entry points, and after a sign-in
+	/// that was answered with a redirect (<see cref="AfterRedirect"/>). Nothing calls it earlier in a path.</para>
+	/// </summary>
+	private async Task<string?> SettleSaved(SavedServer server, CancellationToken cancellationToken, bool afterRedirect = false)
+	{
+		var url = server.GetServerUrl();
+		if (afterRedirect)
+		{
+			ServerAddressSettle.Forget(url); // it answered directly earlier this run; it doesn't now
+		}
+
+		// before a sign-in only an address without encryption is asked; after a redirect, an https one too
+		var settled = await Settle(url, server.Id, !afterRedirect, cancellationToken);
+		if (settled.Refused is { } words)
+		{
+			logger.LogWarning("[sign-in] {Url} sends on to another place; nothing was sent there", BridgeRedaction.ServerForLog(url));
+			return words;
+		}
+
+		if (!settled.Changed)
+		{
+			return null;
+		}
+
+		var changed = false;
+		if (server.LocalUrl.TrimEnd('/') == url.TrimEnd('/'))
+		{
+			server.LocalUrl = settled.Url;
+			changed = true;
+		}
+
+		if (server.PublicUrl.TrimEnd('/') == url.TrimEnd('/'))
+		{
+			server.PublicUrl = settled.Url;
+			changed = true;
+		}
+
+		if (changed)
+		{
+			logger.LogInformation("[sign-in] the server's address now answers with encryption on the same host: {Url} is saved", BridgeRedaction.ServerForLog(settled.Url));
+			try
+			{
+				settings?.SaveServerDetails();
+			}
+			catch (Exception ex)
+			{
+				logger.LogWarning(ex, "The server's settled address could not be saved in the settings");
+			}
+		}
+
+		return null;
 	}
 
 	internal static readonly AsyncLocal<PublicInfoNote?> Noting = new();
@@ -115,6 +190,44 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 	public static async Task<(PublicSystemInfo? Info, string? Error)> GetPublicInfo(string url, CancellationToken cancellationToken = default)
 	{
 		var page = new HtmlAnswer(); // 1.9.1 (silo): what a web page answer says, from the answer itself
+
+		// the first update after 1.21.1 (redirects): the address is settled first, with a request that carries nothing secret
+		var settled = await Settle(url, null, false, cancellationToken);
+		string? neither = null;
+		if (settled.Refused is { } refused)
+		{
+			if (settled.Leads is not { Length: > 0 } leads)
+			{
+				if (Noting.Value is { } refusedNote)
+				{
+					refusedNote.SkipSilo = true; // nothing more is asked of an address that sends elsewhere
+				}
+
+				return (null, refused);
+			}
+
+			// the review of 451b6f08 (Major, Silo): https on the SAME host answered, but not as a Jellyfin server. It may be a Silo
+			// server's own address (1.21.1 opened Silo's sign-in for it): looked at there, as any typed address is, and the Silo
+			// check is not skipped. Neither Jellyfin nor Silo: the refusal's words.
+			neither = refused;
+			if (Noting.Value is { } leadsNote)
+			{
+				leadsNote.SettledUrl = leads;
+			}
+
+			url = leads;
+		}
+
+		if (settled.Changed)
+		{
+			if (Noting.Value is { } settledNote)
+			{
+				settledNote.SettledUrl = settled.Url;
+			}
+
+			url = settled.Url;
+		}
+
 		try
 		{
 			var client = GetClient(url, http: HtmlWatchedClient(page));
@@ -137,7 +250,7 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 				return (null, null);
 			}
 
-			return (null, await DescribeWebPage(url, page, cancellationToken));
+			return (null, neither ?? await DescribeWebPage(url, page, cancellationToken));
 		}
 		catch (Exception ex)
 		{
@@ -150,7 +263,7 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 			}
 
 			var https = IsSecureConnectionFailure(ex) ? await DiagnoseHttps(url, cancellationToken) : HttpsProblem.None;
-			return (null, DescribeFailure(ex, url, https, serverPage: true));
+			return (null, neither ?? DescribeFailure(ex, url, https, serverPage: true));
 		}
 	}
 
@@ -346,12 +459,22 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 		};
 	}
 
+	public string? QuickConnectProblem { get; private set; }
+
 	public async Task<QuickConnectResult?> GetQuickConnectCode(SavedServer server)
 	{
+		QuickConnectProblem = null;
 		// 1.22 (S3, S4; the self-review): no sign-in is begun at an address that may be another device here before the
 		// person's yes (the server's row asks): not a Quick Connect code, not a typed password, not a kept session's end
 		if (server.SignInChoice().AskFirst)
 		{
+			return null;
+		}
+
+		// (the merge: only after the gate; see SettleSaved)
+		if (await SettleSaved(server, CancellationToken.None) is { } elsewhere)
+		{
+			QuickConnectProblem = elsewhere; // the address sends elsewhere: no request is begun there, and the page says the same words
 			return null;
 		}
 
@@ -493,13 +616,20 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 			return await ResumeNative(server, user, cancellationToken);
 		}
 
+		// the first update after 1.21.1 (redirects): the address is settled before the password or the token goes out
+		if (await SettleSaved(server, cancellationToken) is { } elsewhere)
+		{
+			SavedSignInProblem = $"Couldn't sign in to {NameOf(server)}. {elsewhere}";
+			return false; // the saved sign-in stays
+		}
+
 		// 174-signin: a saved Quick Connect sign-in goes on with its token (there is no password to send)
 		if (user.Token.Length > 0)
 		{
 			return await Resume(server, user, cancellationToken);
 		}
 
-		var (error, refusal) = await Authenticate(server.GetServerUrl(), user.Username, user.Password.Unprotect(settingsService.GetEntropyBytes()), cancellationToken);
+		var (error, refusal) = await AuthenticateSettled(server, user.Username, user.Password.Unprotect(settingsService.GetEntropyBytes()), cancellationToken);
 		var success = error is null;
 
 		if (success)
@@ -546,7 +676,13 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 			return Core.ServerAddressChoice.NotSentYet(NameOf(server), asks.Url);
 		}
 
-		var (error, _) = await Authenticate(server.GetServerUrl(), username, password, CancellationToken.None);
+		// (the merge: only after the gate; see SettleSaved)
+		if (await SettleSaved(server, CancellationToken.None) is { } elsewhere)
+		{
+			return elsewhere; // the password was not sent
+		}
+
+		var (error, _) = await AuthenticateSettled(server, username, password, CancellationToken.None);
 
 		if (error is null)
 		{
@@ -576,6 +712,7 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 	private async Task<(string? Error, int? Refusal)> Authenticate(string url, string username, string password, CancellationToken cancellationToken)
 	{
 		var signInWatch = SignInRefusal.Begin(); // 1.9.1 (leftovers): a 401's body says a temporary password (the SDK's exception has none)
+		var sentOn = RetryAfterHeader.Noting.Value = new RetryAfterHeader.RedirectNote(); // a redirect off the server is not followed: noted
 		try
 		{
 			var client = GetClient(url);
@@ -587,7 +724,8 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 
 			if (auth is null)
 			{
-				return ("The server returned no session.", null);
+				// (a redirect that was not followed reads as "no session": 301 tells the caller to settle the address, AfterRedirect)
+				return ("The server returned no session.", sentOn.Refused ? 301 : null);
 			}
 
 			await FinishSignIn(url, auth);
@@ -603,12 +741,45 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 				return (PasswordChangeNeeded, null);
 			}
 
-			return (await Describe(ex, url, cancellationToken), ex is ApiException { ResponseStatusCode: 401 or 403 } refused ? refused.ResponseStatusCode : null);
+			// (a redirect's status too: the caller settles the address then, AfterRedirect)
+			return (await Describe(ex, url, cancellationToken), ex is ApiException { ResponseStatusCode: 401 or 403 or (>= 300 and < 400) } refused ? refused.ResponseStatusCode : sentOn.Refused ? 301 : null);
 		}
 		finally
 		{
 			SignInRefusal.End(); // 1.9.1 leftovers: this sign-in's watch ends with it
+			RetryAfterHeader.Noting.Value = null;
 		}
+	}
+
+	/// <summary>
+	/// A sign-in that was answered with a redirect (an https address that sends on; an http one that answered directly
+	/// earlier this run): the address is settled now. Retry: it settled to another address, where the sign-in is tried once
+	/// more. Words: the refusal, instead of a bare "answered with an error (301)".
+	/// </summary>
+	private async Task<(bool Retry, string? Words)> AfterRedirect(SavedServer server, string url, CancellationToken cancellationToken)
+	{
+		var words = await SettleSaved(server, cancellationToken, afterRedirect: true);
+		return (words is null && server.GetServerUrl().TrimEnd('/') != url.TrimEnd('/'), words);
+	}
+
+	// a password sign-in at the server's address; after a redirect's answer, once more where the address settled
+	private async Task<(string? Error, int? Refusal)> AuthenticateSettled(SavedServer server, string username, string password, CancellationToken cancellationToken)
+	{
+		var url = server.GetServerUrl();
+		var (error, refusal) = await Authenticate(url, username, password, cancellationToken);
+		if (refusal is not (>= 300 and < 400))
+		{
+			return (error, refusal);
+		}
+
+		var (retry, words) = await AfterRedirect(server, url, cancellationToken);
+		if (retry)
+		{
+			(error, refusal) = await Authenticate(server.GetServerUrl(), username, password, cancellationToken);
+			return (error, refusal is 401 or 403 ? refusal : null);
+		}
+
+		return (words ?? error, null);
 	}
 
 	/// <summary>
@@ -751,13 +922,19 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 	/// sign-in page, <see cref="SavedSignInRefused"/>). No answer (the network, the server down) is no sign-in either, but the
 	/// token stays for the next start (174-sessions: and the server list says why).
 	/// </summary>
-	private async Task<bool> Resume(SavedServer server, SavedUser user, CancellationToken cancellationToken)
+	private async Task<bool> Resume(SavedServer server, SavedUser user, CancellationToken cancellationToken, bool settledAgain = false)
 	{
 		var url = server.GetServerUrl();
+		var sentOn = RetryAfterHeader.Noting.Value = new RetryAfterHeader.RedirectNote(); // a redirect off the server is not followed: noted
 		try
 		{
 			var token = user.Token.Unprotect(settingsService.GetEntropyBytes());
 			var me = await GetClient(url, token).Users.Me.GetAsync(cancellationToken: cancellationToken);
+			if (me?.Id is null && sentOn.Refused && !settledAgain)
+			{
+				throw new ApiException("the address sends on") { ResponseStatusCode = 301 }; // settled below, as an error with that status is
+			}
+
 			if (me?.Id is not { } userId)
 			{
 				SavedSignInProblem = $"Couldn't sign in to {NameOf(server)}. Try again; if it keeps happening, the app's log has the details."; // 174-sessions (BS-M3)
@@ -770,6 +947,18 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 			SignedInAgain(server, user);
 			_ = FindSessionId(url, token, userId); // not waited for: the first screen does not show it
 			return true;
+		}
+		catch (Exception moved) when (!settledAgain && (sentOn.Refused || moved is ApiException { ResponseStatusCode: >= 300 and < 400 }))
+		{
+			// the first update after 1.21.1 (redirects): the address sends on; settled now, and tried once more where it settled
+			var (retry, words) = await AfterRedirect(server, url, cancellationToken);
+			if (retry)
+			{
+				return await Resume(server, user, cancellationToken, settledAgain: true);
+			}
+
+			SavedSignInProblem = $"Couldn't sign in to {NameOf(server)}. {words ?? await Describe(moved, url, cancellationToken)}";
+			return false;
 		}
 		catch (ApiException notNow) when (notNow.ResponseStatusCode is 403)
 		{

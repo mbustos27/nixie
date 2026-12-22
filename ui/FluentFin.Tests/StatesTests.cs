@@ -124,6 +124,19 @@ public sealed class StatesTests
 	}
 
 	[Fact]
+	public async Task QuickConnect_AtAnAddressThatLeadsElsewhere_SaysTheSameWordsAsATypedPassword()
+	{
+		var words = FluentFin.Core.ServerAddressSettle.AnotherSite("http://media.example.org", "https://login.example.net");
+		_auth.Setup(x => x.GetQuickConnectCode(_server)).ReturnsAsync((Jellyfin.Sdk.Generated.Models.QuickConnectResult?)null);
+		_auth.SetupGet(x => x.QuickConnectProblem).Returns(words);
+		var vm = await SignInPage();
+
+		await vm.QuickConnectCommand.ExecuteAsync(null);
+
+		Assert.Equal(words, vm.ErrorMessage);
+	}
+
+	[Fact]
 	public async Task ThePage_SaysWhichServerItSignsInTo()
 	{
 		var vm = await SignInPage();

@@ -706,6 +706,82 @@ public sealed class SignInAddress122Tests : IDisposable
 		Assert.False(den.SignInChoice(Cafe).AskFirst);
 	}
 
+	// ---- the merge of the redirect fixes: nothing is asked of the address before the yes; Silo behind a redirect still opens
+
+	/// <summary>
+	/// Away from home, a saved server's row asks first, and until the yes NOTHING is asked of its plain-http home address:
+	/// not the public info (which settles the address: a redirect's probe), not the Silo check, not Silo's id. After the
+	/// yes: the address now sends on to https on the same host, where a Silo server answers (not a Jellyfin one): Silo's
+	/// sign-in opens at that https address (the redirect branch's 5c73784a), and nothing saved changed.
+	/// </summary>
+	[Fact]
+	public async Task TheRow_AwayFromHome_AsksNothingOfTheAddress_BeforeTheYes_AndAfterIt_SiloBehindARedirectToHttps_OpensSilosSignIn()
+	{
+		SavedServerExtensions.NetworkForTests.Value = Cafe;
+		const string https = "https://192.168.1.20:8096";
+		var attic = Attic();
+		_servers.Add(attic);
+		var probes = new List<string>();
+		var vm = Page();
+		vm.SiloDetect = (url, _) =>
+		{
+			probes.Add("silo? " + url);
+			return Task.FromResult(url == https);
+		};
+		vm.SiloIdentity = (url, _) =>
+		{
+			probes.Add("id? " + url);
+			return Task.FromResult<string?>(null);
+		};
+		vm.PublicInfo = (url, _) =>
+		{
+			probes.Add("info? " + url);
+			// as GetPublicInfo does for "leads to https on the same host, which answers, but not as a Jellyfin server"
+			JellyfinAuthenticationService.Noting.Value!.SettledUrl = https;
+			return Task.FromResult<(PublicSystemInfo?, string?)>((null, FluentFin.Core.ServerAddressSettle.SecureAddressNotAServer(url, https)));
+		};
+		var settles = 0;
+		JellyfinAuthenticationService.SettleForTests.Value = (url, _, _) =>
+		{
+			Interlocked.Increment(ref settles);
+			return Task.FromResult(new SettledAddress(url));
+		};
+		try
+		{
+			await vm.OnNavigatedTo(null!);
+			await vm.OpenSavedServerCommand.ExecuteAsync(attic);
+
+			Assert.StartsWith(ServerAddressChoice.AskWords("Attic", Lan), vm.ErrorMessage, StringComparison.Ordinal);
+			Assert.Empty(probes);
+			Assert.Equal(0, settles);
+			Assert.False(vm.Silo.IsOpen);
+
+			_now += TimeSpan.FromSeconds(2);
+			await vm.OpenSavedServerCommand.ExecuteAsync(attic);    // the yes
+
+			Assert.Equal(["info? " + Lan, "silo? " + https], probes);
+			Assert.True(vm.Silo.IsOpen, vm.ErrorMessage);
+			Assert.Equal(https, vm.Silo.SiloAddress);
+			Assert.Equal((Lan, "", ""), (attic.LocalUrl, attic.PublicUrl, attic.SiloUrl));
+			Assert.Equal(["HomeWifi"], attic.LocalNetworkNames);
+			Assert.NotEmpty(Assert.Single(attic.Users).Password);
+			_navigation.Verify(x => x.NavigateTo(It.IsAny<string>(), It.IsAny<object?>(), It.IsAny<bool>()), Times.Never);
+
+			// the same address typed (the typing is the yes): the same end
+			await vm.Silo.CancelCommand.ExecuteAsync(null);
+			probes.Clear();
+			await vm.CheckConnectivityAndGoToLoginCommand.ExecuteAsync(Lan);
+			Assert.Equal(["info? " + Lan, "silo? " + https], probes);
+			Assert.True(vm.Silo.IsOpen, vm.ErrorMessage);
+			Assert.Equal(https, vm.Silo.SiloAddress);
+			Assert.Equal((Lan, ""), (attic.LocalUrl, attic.SiloUrl));
+		}
+		finally
+		{
+			JellyfinAuthenticationService.SettleForTests.Value = null;
+		}
+	}
+
 	// ---- the recheck's Major: an address typed for a server that is already saved changes nothing saved before a sign-in works
 
 	/// <summary>
