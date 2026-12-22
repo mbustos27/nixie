@@ -9,6 +9,7 @@ namespace FluentFin.Core.Tests;
 /// 1.5 (the button review's S22): the administration pages' Save is on only when something differs from what the server has
 /// (or the last Save failed), and says how it went ("Saved", or that the server did not take it).
 /// </summary>
+[Collection(SessionInfoCollection.Name)] // signs a client in, which sets the static SessionInfo
 public sealed class ServerConfigurationSaveTests
 {
 	private sealed class Page(IJellyfinClient client) : ServerConfigurationViewModel(client)
