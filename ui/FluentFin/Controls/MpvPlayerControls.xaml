@@ -1135,44 +1135,58 @@
                                         Text="{x:Bind Controls.QualityHeader, Mode=OneWay}"
                                         TextWrapping="WrapWholeWords"
                                         Visibility="{x:Bind VisibleIfText(Controls.QualityHeader), Mode=OneWay}" />
-                                    <ListView
-                                        x:Name="QualityList"
-                                        MaxHeight="360"
-                                        Margin="-12,2,-12,0"
-                                        AutomationProperties.Name="Quality"
-                                        IsItemClickEnabled="True"
-                                        ItemClick="OnQualityItemClick"
-                                        SelectionMode="None">
-                                        <ListView.ItemTemplate>
-                                            <DataTemplate x:DataType="core:QualityMenuItem">
-                                                <Grid
-                                                    MinHeight="36"
-                                                    AutomationProperties.Name="{x:Bind Name}"
-                                                    ColumnSpacing="10">
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="16" />
-                                                        <ColumnDefinition Width="*" />
-                                                        <ColumnDefinition Width="Auto" />
-                                                    </Grid.ColumnDefinitions>
-                                                    <FontIcon
-                                                        VerticalAlignment="Center"
-                                                        AutomationProperties.AccessibilityView="Raw"
-                                                        FontSize="14"
-                                                        Glyph="&#xE73E;"
-                                                        Visibility="{x:Bind IsCurrent}" />
-                                                    <TextBlock
-                                                        Grid.Column="1"
-                                                        VerticalAlignment="Center"
-                                                        Text="{x:Bind Label}" />
-                                                    <TextBlock
-                                                        Grid.Column="2"
-                                                        VerticalAlignment="Center"
-                                                        Foreground="{ThemeResource GlassTextSecondaryBrush}"
-                                                        Text="{x:Bind Detail}" />
-                                                </Grid>
-                                            </DataTemplate>
-                                        </ListView.ItemTemplate>
-                                    </ListView>
+                                    <!--  as the track lists: the window's room, a mid-row cut, and a mark that stays while rows are hidden  -->
+                                    <Grid Margin="-12,2,-12,0">
+                                        <ListView
+                                            x:Name="QualityList"
+                                            Padding="0,0,8,0"
+                                            AutomationProperties.Name="Quality"
+                                            GotFocus="OnTrackRowGotFocus"
+                                            IsItemClickEnabled="True"
+                                            ItemClick="OnQualityItemClick"
+                                            SelectionMode="None">
+                                            <ListView.ItemTemplate>
+                                                <DataTemplate x:DataType="core:QualityMenuItem">
+                                                    <Grid
+                                                        MinHeight="36"
+                                                        AutomationProperties.Name="{x:Bind Name}"
+                                                        ColumnSpacing="10">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="16" />
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <FontIcon
+                                                            VerticalAlignment="Center"
+                                                            AutomationProperties.AccessibilityView="Raw"
+                                                            FontSize="14"
+                                                            Glyph="&#xE73E;"
+                                                            Visibility="{x:Bind IsCurrent}" />
+                                                        <TextBlock
+                                                            Grid.Column="1"
+                                                            VerticalAlignment="Center"
+                                                            Text="{x:Bind Label}" />
+                                                        <TextBlock
+                                                            Grid.Column="2"
+                                                            VerticalAlignment="Center"
+                                                            Foreground="{ThemeResource GlassTextSecondaryBrush}"
+                                                            Text="{x:Bind Detail}" />
+                                                    </Grid>
+                                                </DataTemplate>
+                                            </ListView.ItemTemplate>
+                                        </ListView>
+                                        <Border
+                                            x:Name="QualityScrollMark"
+                                            Width="3"
+                                            Margin="0,0,1,0"
+                                            HorizontalAlignment="Right"
+                                            VerticalAlignment="Top"
+                                            AutomationProperties.AccessibilityView="Raw"
+                                            Background="{ThemeResource GlassTextSecondaryBrush}"
+                                            CornerRadius="1.5"
+                                            IsHitTestVisible="False"
+                                            Visibility="Collapsed" />
+                                    </Grid>
                                 </StackPanel>
                             </Flyout>
                         </Button.Flyout>
@@ -1223,9 +1237,39 @@
                                             AutomationProperties.HeadingLevel="Level2"
                                             Style="{ThemeResource BodyStrongTextBlockStyle}"
                                             Text="Audio" />
-                                        <ScrollViewer MaxHeight="320" VerticalScrollBarVisibility="Auto">
-                                            <RadioButtons x:Name="AudioTracks" AutomationProperties.Name="Audio" SelectionChanged="OnAudioTrackChanged" />
-                                        </ScrollViewer>
+                                        <!--
+                                            A list takes the room the window has above the bar (TrackListLayout, set as the menu opens). One too long for it
+                                            is cut mid-row, never on a row's edge, and the mark at its right stays while rows are hidden: the
+                                            rows end 8 short of it, so the keyboard's frame and the mark both show whole. The row the keyboard
+                                            or the gamepad lands on is scrolled into view (OnTrackRowGotFocus). The
+                                            platform's scroll bar hides itself until the pointer is over it. It was 320 high, eight rows exactly
+                                        -->
+                                        <Grid>
+                                            <ScrollViewer
+                                                x:Name="AudioTracksScroller"
+                                                SizeChanged="OnTrackListSizeChanged"
+                                                VerticalScrollBarVisibility="Auto"
+                                                ViewChanged="OnTrackListViewChanged">
+                                                <RadioButtons
+                                                    x:Name="AudioTracks"
+                                                    Margin="0,0,8,0"
+                                                    AutomationProperties.Name="Audio"
+                                                    GotFocus="OnTrackRowGotFocus"
+                                                    SelectionChanged="OnAudioTrackChanged"
+                                                    SizeChanged="OnTrackListSizeChanged" />
+                                            </ScrollViewer>
+                                            <Border
+                                                x:Name="AudioScrollMark"
+                                                Width="3"
+                                                Margin="0,0,1,0"
+                                                HorizontalAlignment="Right"
+                                                VerticalAlignment="Top"
+                                                AutomationProperties.AccessibilityView="Raw"
+                                                Background="{ThemeResource GlassTextSecondaryBrush}"
+                                                CornerRadius="1.5"
+                                                IsHitTestVisible="False"
+                                                Visibility="Collapsed" />
+                                        </Grid>
                                     </StackPanel>
                                     <!--  the subtitle tracks (filled as it opens), then the text size: 50 to 200 %, live, remembered; then the delay  -->
                                     <StackPanel Grid.Column="1" Spacing="8">
@@ -1233,9 +1277,36 @@
                                             AutomationProperties.HeadingLevel="Level2"
                                             Style="{ThemeResource BodyStrongTextBlockStyle}"
                                             Text="Subtitles" />
-                                        <ScrollViewer MaxHeight="200" VerticalScrollBarVisibility="Auto">
-                                            <RadioButtons x:Name="SubtitleTracks" AutomationProperties.Name="Subtitles" SelectionChanged="OnSubtitleTrackChanged" />
-                                        </ScrollViewer>
+                                        <!--
+                                            It was 200 high, five rows exactly: a film with Off and six tracks showed five with no sign of the other two.
+                                            Now the window's room, a mid-row cut when that is short, and the mark, as the audio list
+                                        -->
+                                        <Grid>
+                                            <ScrollViewer
+                                                x:Name="SubtitleTracksScroller"
+                                                SizeChanged="OnTrackListSizeChanged"
+                                                VerticalScrollBarVisibility="Auto"
+                                                ViewChanged="OnTrackListViewChanged">
+                                                <RadioButtons
+                                                    x:Name="SubtitleTracks"
+                                                    Margin="0,0,8,0"
+                                                    AutomationProperties.Name="Subtitles"
+                                                    GotFocus="OnTrackRowGotFocus"
+                                                    SelectionChanged="OnSubtitleTrackChanged"
+                                                    SizeChanged="OnTrackListSizeChanged" />
+                                            </ScrollViewer>
+                                            <Border
+                                                x:Name="SubtitleScrollMark"
+                                                Width="3"
+                                                Margin="0,0,1,0"
+                                                HorizontalAlignment="Right"
+                                                VerticalAlignment="Top"
+                                                AutomationProperties.AccessibilityView="Raw"
+                                                Background="{ThemeResource GlassTextSecondaryBrush}"
+                                                CornerRadius="1.5"
+                                                IsHitTestVisible="False"
+                                                Visibility="Collapsed" />
+                                        </Grid>
                                         <TextBlock
                                             Foreground="{ThemeResource GlassTextSecondaryBrush}"
                                             Text="This item has no subtitles."
