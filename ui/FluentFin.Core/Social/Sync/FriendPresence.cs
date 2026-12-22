@@ -149,6 +149,9 @@ public sealed class FriendPresence : IAsyncDisposable
 	/// <summary>Tests and the off-screen friends: <see cref="AwayAfter"/>, sooner.</summary>
 	internal TimeSpan AwayIn { get; init; } = AwayAfter;
 
+	/// <summary>Tests: <see cref="FriendSync.RefusedSooner"/>, sooner still.</summary>
+	internal TimeSpan[]? RetrySooner { get; init; }
+
 	internal TimeSpan GoodbyeWithin { get; init; } = TimeSpan.FromSeconds(2);
 
 	internal TimeSpan CleanUpWithin { get; init; } = TimeSpan.FromSeconds(5);
@@ -246,6 +249,7 @@ public sealed class FriendPresence : IAsyncDisposable
 			lock (_lock)
 			{
 				ReadAgainUnlessHeld();
+				_sync?.TryAgain(friend); // chosen again: a write their Nixie turned away is tried now
 				var shares = Shares();
 				var had = shares.TryGetValue(friend.Id, out var before);
 				if (level != ShareLevel.Nothing && Level(before) == ShareLevel.Nothing && shares.Values.Count(v => Level(v) != ShareLevel.Nothing) >= MaxFriends)
@@ -591,7 +595,10 @@ public sealed class FriendPresence : IAsyncDisposable
 		// a slot may have been renewed after the file was written: it is taken back as if it had been
 		var sent = (saved?.Sent ?? []).Select(s => s with { Until = s.Until + LongestKeep }).ToList();
 		var sync = new FriendSync(new FriendSyncClient(relay, book.Me), book.Me, Contacts, () => _mayContact, _inbox.Now,
-			saved is null ? null : new FriendSyncSave(saved.Stamp, WatchHistory.Empty, [], saved.Granted, sent, new Dictionary<string, long>()));
+			saved is null ? null : new FriendSyncSave(saved.Stamp, WatchHistory.Empty, [], saved.Granted, sent, new Dictionary<string, long>()))
+		{
+			Sooner = RetrySooner ?? FriendSync.RefusedSooner,
+		};
 		sync.Changed += () => Changed?.Invoke();
 		return sync;
 	}

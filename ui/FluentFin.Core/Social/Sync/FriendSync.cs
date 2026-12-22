@@ -55,6 +55,31 @@ public sealed class FriendSync
 	/// </summary>
 	internal static readonly TimeSpan[] RefusedSooner = [TimeSpan.FromSeconds(20), TimeSpan.FromMinutes(2)];
 
+	/// <summary>
+	/// 1.23: after this many tries in a row the box is asked only every <see cref="RefusedLater"/>: a friend on an older Nixie, one with friend
+	/// status off, or one whose 16 places are taken would otherwise be asked every ten minutes for as long as Nixie is open. It starts over
+	/// when their own status first arrives here, and when the person chooses for them again (<see cref="TryAgain"/>).
+	/// </summary>
+	internal const int RefusedTries = 5;
+
+	internal static readonly TimeSpan RefusedLater = TimeSpan.FromHours(6);
+
+	/// <summary>Tests: <see cref="RefusedSooner"/>, sooner still.</summary>
+	internal TimeSpan[] Sooner { get; init; } = RefusedSooner;
+
+	/// <summary>1.23: the person chose for <paramref name="to"/> again: a write their box turned away is tried at the next step, not when its wait is over. A box that asked for time (429) keeps it.</summary>
+	public void TryAgain(InboxAddress to)
+	{
+		lock (_lock)
+		{
+			foreach (var key in _refusals.Keys.Where(k => k.Box == to.BoxHash).ToList())
+			{
+				_refusals.Remove(key);
+				_refused.Remove(key);
+			}
+		}
+	}
+
 	/// <summary>The longest a presence is good for after its writer's signed time: 15 minutes, and the 10 two clocks the relay takes can be apart.</summary>
 	private static readonly TimeSpan PresenceLasts = TimeSpan.FromMinutes(25);
 
@@ -616,7 +641,7 @@ public sealed class FriendSync
 				else
 				{
 					var times = _refusals[key] = _refusals.GetValueOrDefault(key) + 1;
-					_refused[key] = now + (times <= RefusedSooner.Length ? RefusedSooner[times - 1] : RefusedWait);
+					_refused[key] = now + (times <= Sooner.Length ? Sooner[times - 1] : times < RefusedTries ? RefusedWait : RefusedLater);
 				}
 			}
 		}
@@ -699,6 +724,16 @@ public sealed class FriendSync
 		{
 			case ValueKind.Presence when value.Read<Presence>() is { } read && Presence.Clean(read) is { } presence:
 				_seen[seen] = value.At;
+				if (!_presences.ContainsKey(from.Id))
+				{
+					// their Nixie has friend status on, as of now: a write their box turned away is worth trying again
+					foreach (var key in _refusals.Keys.Where(k => k.Box == from.BoxHash).ToList())
+					{
+						_refusals.Remove(key);
+						_refused.Remove(key);
+					}
+				}
+
 				var fresh = PresenceLasts - TimeSpan.FromMilliseconds((double)_now().ToUnixTimeMilliseconds() - value.At); // the relay can't keep somebody online
 				_presences[from.Id] = (presence, _now() + (left < fresh ? left : fresh));
 				return true;

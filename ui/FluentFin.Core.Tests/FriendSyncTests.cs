@@ -303,6 +303,43 @@ public sealed class FriendSyncTests
 		Assert.Equal(refused + 1, w.Relay.Refused);
 	}
 
+	/// <summary>1.23: a friend on an older Nixie, or with friend status off, turns every write away: asked every ten minutes for as long as Nixie was open.</summary>
+	[Fact]
+	public async Task After_five_tries_a_box_that_keeps_turning_a_write_away_is_asked_every_six_hours_until_its_owner_shows_up()
+	{
+		var w = new World();
+		var (sam, alex) = (w.Device("Sam"), w.Device("Alex"));
+		sam.Contacts = [new(alex.Me, Share: SyncShare.Presence)];
+		var tries = 0;
+		foreach (var wait in new[] { TimeSpan.Zero, FriendSync.RefusedSooner[0], FriendSync.RefusedSooner[1], FriendSync.RefusedWait, FriendSync.RefusedWait })
+		{
+			w.Now += wait;
+			await sam.Sync.TickAsync();
+			Assert.Equal(++tries, w.Relay.Refused);
+		}
+
+		Assert.Equal(FriendSync.RefusedTries, tries);
+		Assert.Equal(w.Now + FriendSync.RefusedLater, sam.Sync.NextDue); // and the app is told when, so it need not ask every step
+		for (var i = 0; i < 6; i++)
+		{
+			w.Now += FriendSync.RefusedWait;
+			await sam.Sync.TickAsync();
+		}
+
+		Assert.Equal(tries, w.Relay.Refused); // an hour on: not once
+		w.Now += FriendSync.RefusedLater;
+		await sam.Sync.TickAsync();
+		Assert.Equal(tries + 1, w.Relay.Refused);
+
+		// Alex's Nixie starts sharing with Sam: it has friend status now, so it is tried at once
+		alex.Contacts = [new(sam.Me, Share: SyncShare.Presence)];
+		await alex.Sync.TickAsync();
+		await sam.Sync.TickAsync(); // reads it
+		await sam.Sync.TickAsync(); // and writes
+		await alex.Sync.TickAsync();
+		Assert.Equal((tries + 1, PresenceState.Online), (w.Relay.Refused, alex.Sync.PresenceOf(sam.Me).State));
+	}
+
 	/// <summary>1.23: a friend who gets titles got an empty history too, before anything was watched: a second slot that said "titles" to the relay.</summary>
 	[Fact]
 	public async Task A_friend_who_gets_titles_gets_no_history_slot_while_there_is_no_history()

@@ -315,6 +315,30 @@ public sealed class FriendPresenceTests : IDisposable
 		Assert.Single(sam.Inbox.Book.Due()); // due again: it goes out when the inbox next reaches the relay
 	}
 
+	/// <summary>
+	/// The second try, 20 seconds after a friend's box turned a write away, was not scheduled: it went out with the next step of the pace, 90
+	/// seconds to 15 minutes later. Steps every 40 ms hid that, so this PC keeps the app's pace.
+	/// </summary>
+	[Fact]
+	public async Task A_write_that_was_turned_away_is_tried_again_when_its_wait_is_over_not_at_the_next_step_of_the_pace()
+	{
+		_w.RetrySooner = [TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2)]; // 20 seconds and 2 minutes in the app
+		var (sam, bob) = await _w.Friends(samAtRealPace: true);
+		_w.Relay.Hook = r => r.Method == HttpMethod.Put && r.RequestUri!.AbsolutePath.StartsWith("/slot/", StringComparison.Ordinal) ? new HttpResponseMessage(HttpStatusCode.Forbidden) : null;
+		int Tries() => _w.Relay.Count("PUT slot", sam.Me);
+		var clock = System.Diagnostics.Stopwatch.StartNew();
+		Assert.Null(await sam.Status.ShareAsync(bob.Me, ShareLevel.Online));
+		await Until(() => Tries() == 1);
+		await Until(() => Tries() == 3); // after 1 second, and 2 more
+		Assert.InRange(clock.Elapsed.TotalSeconds, 2.5, 9);
+		await Task.Delay(1500);
+		Assert.Equal(3, Tries()); // the third wait is ten minutes
+
+		_w.Relay.Hook = null;
+		Assert.Null(await sam.Status.ShareAsync(bob.Me, ShareLevel.Watching)); // chosen again: tried now
+		await Until(() => bob.Status.Of(sam.Me).Presence.State == PresenceState.Online);
+	}
+
 	private static HttpResponseMessage Busy(int seconds)
 	{
 		var busy = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
@@ -508,6 +532,9 @@ internal sealed class StatusWorld : IDisposable
 
 	public StatusRelay Relay { get; }
 
+	/// <summary>For the PCs made from here on: the waits after a write is turned away, in place of 20 seconds and 2 minutes.</summary>
+	public TimeSpan[]? RetrySooner { get; set; }
+
 	/// <summary>Added to every PC's clock and the relay's.</summary>
 	public TimeSpan Skew { get; set; }
 
@@ -530,6 +557,7 @@ internal sealed class StatusWorld : IDisposable
 		var status = new FriendPresence(inbox, new FileStatusStore(Path.Combine(folder, FileStatusStore.FileName)), settings)
 		{
 			Every = realPace ? null : TimeSpan.FromMilliseconds(40),
+			RetrySooner = RetrySooner,
 			Gather = TimeSpan.FromMilliseconds(10),
 		};
 		status.Start();
