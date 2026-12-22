@@ -892,6 +892,7 @@ class PositionsTest(SiloBridgeCase):
         self.assertAlmostEqual(shown_at(2400), said_at)
         for offset in (1800.0, 5400.0, 0.0):
             video.timeline_offset = offset      # what the replan brings
+            player.sub_speed = 1.0              # an mpv started again
             pm.play(video, 0, no_initial_timeline=True)
             self.assertAlmostEqual(shown_at(2400), said_at, msg=offset)
 
