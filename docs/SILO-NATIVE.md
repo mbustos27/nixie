@@ -554,8 +554,12 @@ added are never made. `LibraryIndex.NativeDue` asks only Silo's recommendations,
 titles read. A read of what was added lays its titles' facts over the index's.
 
 **Keywords a list doesn't send (1.22).** Some servers send no keywords in their lists. A card with none gets the matchable
-keywords its own summary says (`SmartCollections\SummaryKeywords.cs`: vetted words, whole words only), with no request. The
-server's own keywords win, and those the index already had are kept when a later read brings none (`KeepKnown`).
+keywords its own summary says (`SmartCollections\SummaryKeywords.cs`), with no request. They are guesses, kept apart from the
+server's (`Guessed`, not `Tags`): the keyword rows, the categories and the holiday rows read them; More like, the Spotlight,
+search and the cards don't. A word with an everyday meaning needs a second sign (another phrase, or a genre that fits). The
+server's own keywords win, and those the index already had are kept when at least 95 % of a read's cards come with none
+(`KeepKnown`, on both the titles' read and the native step's); a small read of what was added can't tell that from a
+correction, and the day's whole read settles it.
 
 **A pause.** One longer than `BusyWaitMost` (10 s) fails a read at once with no request, as S2's do: a page's cards are the
 index's, and the index's pages wait at their own pace. A shorter one is waited out.

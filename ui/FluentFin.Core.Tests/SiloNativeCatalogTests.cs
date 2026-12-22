@@ -142,6 +142,9 @@ public sealed class SiloNativeCatalogTests : IDisposable
 		public Func<string, SiloException?>? Fail;
 		public bool Refuse;
 
+		/// <summary>1.22: the server stops sending keywords.</summary>
+		public void DropKeywords() => _items.ForEach(x => x["keywords"] = new JsonArray());
+
 		public void Add(JsonObject item)
 		{
 			lock (_lock)
@@ -365,6 +368,32 @@ public sealed class SiloNativeCatalogTests : IDisposable
 		Assert.Equal(DateTimeOffset.Parse("2026-11-20T00:00:00Z"), silo.WholeAt);
 		Assert.True(silo.Facts.Count > 1);
 		Assert.Equal("77", silo.Facts[FilmId(299)].BoxSet); // what the index had stays
+	}
+
+	// 1.22 (the review of the summaries' keywords, 2): the index's native step reads the catalog apart from the titles: there too a server that
+	// stops sending keywords takes none away
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task AServerThatStopsSendingKeywords_TakesNoneAway_InTheNativeStepsReads(bool whole)
+	{
+		var index = Snapshot(_titles.Select(x => IndexEntry.From(x, x.Type == BaseItemDto_Type.Movie ? MoviesId : ShowsId)!));
+		SiloCatalogRead Read() => new(_catalog.Get, SiloBudget.Fresh(), TimeProvider.System, null);
+		var (first, _, _, _) = await Read().WholeAsync(index, CancellationToken.None);
+		Assert.Equal(["heist"], first.Facts[FilmId(0)].Keywords);
+		_catalog.DropKeywords();
+		var had = index with { Silo = whole ? first : first with { NewestAdded = default } }; // no newest: the read of what was added reads every card
+
+		var (again, complete, _, changed) = whole ? await Read().WholeAsync(had, CancellationToken.None) : await Read().DeltaAsync(had, CancellationToken.None);
+
+		Assert.True(complete);
+		Assert.Equal(["heist"], again.Facts[FilmId(0)].Keywords);
+		Assert.Equal(3, again.Facts[FilmId(0)].KeywordCount);
+		Assert.Equal(first.Facts.Count(x => x.Value.Keywords is not null), again.Facts.Count(x => x.Value.Keywords is not null));
+		if (!whole)
+		{
+			Assert.Equal(0, changed); // nothing new: nothing published again
+		}
 	}
 
 	[Fact]

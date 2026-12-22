@@ -19,6 +19,11 @@ public sealed record SiloFacts
 	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
 	public string[]? Keywords { get; init; }
 
+	/// <summary>1.22: the matchable keywords its summary says, for a title the server sent no keyword for (<see cref="SummaryKeywords"/>): guesses, never the server's.</summary>
+	[JsonPropertyName("g")]
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+	public string[]? Guessed { get; init; }
+
 	/// <summary>How many keywords the title had before the list (kept for the census; the review's Minor 11: it doesn't back a rating).</summary>
 	[JsonPropertyName("kc")]
 	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -67,7 +72,7 @@ public sealed record SiloFacts
 	public bool Same(SiloFacts? other) =>
 		other is not null && ContentId == other.ContentId && KeywordCount == other.KeywordCount && Critic == other.Critic && Audience == other.Audience
 		&& Tmdb == other.Tmdb && Imdb == other.Imdb && BoxSet == other.BoxSet && ContentRating == other.ContentRating && Runtime == other.Runtime
-		&& (Keywords ?? []).SequenceEqual(other.Keywords ?? [], StringComparer.Ordinal) && (Networks ?? []).SequenceEqual(other.Networks ?? [], StringComparer.Ordinal);
+		&& (Keywords ?? []).SequenceEqual(other.Keywords ?? [], StringComparer.Ordinal) && (Guessed ?? []).SequenceEqual(other.Guessed ?? [], StringComparer.Ordinal) && (Networks ?? []).SequenceEqual(other.Networks ?? [], StringComparer.Ordinal);
 }
 
 /// <summary>
@@ -307,7 +312,7 @@ public static class SiloOverlay
 		var collection = old.BoxSet is { } b && entry.TmdbCollection == b ? null : entry.TmdbCollection;
 		var official = old.ContentRating is { } cr && entry.OfficialRating == cr ? null : entry.OfficialRating;
 		var runtime = old.Runtime is > 0 and var m && entry.RunTimeTicks == m * TimeSpan.TicksPerMinute ? null : entry.RunTimeTicks;
-		return entry with { Tags = tags, Studios = studios, Critic = critic, Audience = audience, Rating = rating, TmdbCollection = collection, OfficialRating = official, RunTimeTicks = runtime };
+		return entry with { Tags = tags, Guessed = [], Studios = studios, Critic = critic, Audience = audience, Rating = rating, TmdbCollection = collection, OfficialRating = official, RunTimeTicks = runtime };
 	}
 
 	private static string[] Without(string[] have, string[]? take)
@@ -335,6 +340,8 @@ public static class SiloOverlay
 	public static IndexEntry Over(IndexEntry entry, SiloFacts facts)
 	{
 		var tags = Join(entry.Tags, facts.Keywords);
+		// 1.22: what its summary says, only where the server says nothing
+		var guessed = tags.Length > 0 || facts.Guessed is not { Length: > 0 } said ? [] : entry.Guessed.SequenceEqual(said, StringComparer.Ordinal) ? entry.Guessed : said;
 		var studios = entry.Kind == IndexKind.Series ? Join(entry.Studios, facts.Networks) : entry.Studios;
 		var critic = entry.Critic ?? facts.Critic;
 		var audience = entry.Audience ?? facts.Audience;
@@ -342,7 +349,7 @@ public static class SiloOverlay
 		var collection = entry.TmdbCollection ?? facts.BoxSet;
 		var official = string.IsNullOrEmpty(entry.OfficialRating) ? facts.ContentRating ?? entry.OfficialRating : entry.OfficialRating;
 		var runtime = entry.RunTimeTicks is > 0 ? entry.RunTimeTicks : facts.Runtime is > 0 and var minutes ? minutes * TimeSpan.TicksPerMinute : entry.RunTimeTicks;
-		if (ReferenceEquals(tags, entry.Tags) && ReferenceEquals(studios, entry.Studios) && critic == entry.Critic && audience == entry.Audience
+		if (ReferenceEquals(tags, entry.Tags) && guessed.Length == entry.Guessed.Length && (guessed.Length == 0 || ReferenceEquals(guessed, entry.Guessed)) && ReferenceEquals(studios, entry.Studios) && critic == entry.Critic && audience == entry.Audience
 			&& rating == entry.Rating && collection == entry.TmdbCollection && official == entry.OfficialRating && runtime == entry.RunTimeTicks)
 		{
 			return entry;
@@ -351,6 +358,7 @@ public static class SiloOverlay
 		return entry with
 		{
 			Tags = tags,
+			Guessed = guessed,
 			Studios = studios,
 			Critic = critic,
 			Audience = audience,

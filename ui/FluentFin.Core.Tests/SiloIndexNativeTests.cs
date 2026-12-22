@@ -168,14 +168,14 @@ public sealed class SiloIndexNativeTests : IDisposable
 		await index.Settled;
 		Assert.Contains("heist", first!.Entries.Single(x => x.Id == SiloIndexReadsTests.Film(added)).Tags);
 
-		fake.DropKeywords();
 		var next = fake.AddFilm(DateTimeOffset.UtcNow);
+		fake.DropKeywords();
 		var again = await index.RefreshAsync();
 
 		Assert.Equal(22, again!.Entries.Count);
 		Assert.Equal(whole, again.Silo!.WholeAt > first.Silo!.WholeAt);
 		Assert.Contains("heist", again.Entries.Single(x => x.Id == SiloIndexReadsTests.Film(added)).Tags); // read again without them
-		Assert.Contains("heist", again.Entries.Single(x => x.Id == SiloIndexReadsTests.Film(next)).Tags);
+		Assert.Empty(again.Entries.Single(x => x.Id == SiloIndexReadsTests.Film(next)).Tags); // new, and sent without
 		Assert.Equal(["heist"], again.Silo.Facts[SiloIndexReadsTests.Film(added)].Keywords!);
 	}
 

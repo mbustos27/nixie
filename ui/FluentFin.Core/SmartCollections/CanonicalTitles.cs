@@ -224,6 +224,7 @@ public sealed class CanonicalTitles
 			Imdb = first.Imdb ?? rest.Select(x => x.Imdb).FirstOrDefault(x => x is not null),
 			Tvdb = first.Tvdb ?? rest.Select(x => x.Tvdb).FirstOrDefault(x => x is not null),
 			Tags = Union(all.Select(x => x.Tags)),
+			Guessed = Union(all.Select(x => x.Guessed)), // 1.22
 			Genres = Union(all.Select(x => x.Genres)),
 			Studios = Union(all.Select(x => x.Studios)),
 			Countries = first.Countries is { Length: > 0 } countries ? countries : rest.Select(x => x.Countries).FirstOrDefault(x => x is { Length: > 0 }) ?? first.Countries ?? [],
