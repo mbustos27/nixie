@@ -540,14 +540,32 @@ public sealed partial class SiloSessions
 		var api = CreateApi(session.SiloUrl, BudgetOf(key));
 		try
 		{
-			return await api.GetAsync(pathAndQuery, session.AccessToken, session.ProfileId, session.ProfileToken, cancellationToken).ConfigureAwait(false);
+			var answer = await api.GetAsync(pathAndQuery, session.AccessToken, session.ProfileId, session.ProfileToken, cancellationToken).ConfigureAwait(false);
+			if (ChecksProof(pathAndQuery))
+			{
+				NoteProofTaken(key, session); // 1.22 (the review's Minor 3)
+			}
+
+			return answer;
+		}
+		catch (SiloException locked) when (NoteProofRefusal(key, session, locked))
+		{
+			throw; // (never entered: the filter only notes a refused profile proof, S1)
 		}
 		catch (SiloException refused) when (refused.Failure == SiloFailure.Refused && session.RefreshToken is { Length: > 0 })
 		{
 			session = await RefreshAsync(key, session, cancellationToken).ConfigureAwait(false);
-			return await api.GetAsync(pathAndQuery, session.AccessToken, session.ProfileId, session.ProfileToken, cancellationToken).ConfigureAwait(false);
+			var again = session; // 1.22 (the review's Minor 1): the replay's own 403 for the proof is noted too
+			return await NotingAsync(key, again, () => api.GetAsync(pathAndQuery, again.AccessToken, again.ProfileId, again.ProfileToken, cancellationToken), ChecksProof(pathAndQuery)).ConfigureAwait(false);
 		}
 	}
+
+	/// <summary>
+	/// Nixie 1.22 (the review of the PIN prompt): whether Silo checks the profile's proof on that read. The live updates' capabilities
+	/// (<see cref="SiloEventsSocket.CapabilitiesPath"/>) take none, so their 200 says nothing about the proof: it lifted a refusal that
+	/// was still real, and the PIN was no longer asked for while every page stayed refused.
+	/// </summary>
+	internal static bool ChecksProof(string pathAndQuery) => !pathAndQuery.StartsWith(SiloEventsSocket.CapabilitiesPath, StringComparison.Ordinal);
 
 	/// <summary>
 	/// Nixie 1.10 (B2): an authenticated write with no body (<c>PUT</c>, <c>DELETE</c>) as the current session's profile, for
@@ -566,10 +584,19 @@ public sealed partial class SiloSessions
 		{
 			await api.WriteAsync(method, pathAndQuery, session.AccessToken, session.ProfileId, session.ProfileToken, cancellationToken).ConfigureAwait(false);
 		}
+		catch (SiloException locked) when (NoteProofRefusal(key, session, locked))
+		{
+			throw; // (never entered: the filter only notes a refused profile proof, S1)
+		}
 		catch (SiloException refused) when (refused.Failure == SiloFailure.Refused && session.RefreshToken is { Length: > 0 })
 		{
 			session = await RefreshAsync(key, session, cancellationToken).ConfigureAwait(false);
-			await api.WriteAsync(method, pathAndQuery, session.AccessToken, session.ProfileId, session.ProfileToken, cancellationToken).ConfigureAwait(false);
+			var again = session; // 1.22 (the review's Minor 1)
+			await NotingAsync(key, again, async () =>
+			{
+				await api.WriteAsync(method, pathAndQuery, again.AccessToken, again.ProfileId, again.ProfileToken, cancellationToken).ConfigureAwait(false);
+				return true;
+			}).ConfigureAwait(false);
 		}
 	}
 
@@ -591,11 +618,117 @@ public sealed partial class SiloSessions
 		{
 			return await api.PutAsync(path, body, session.AccessToken, session.ProfileId, session.ProfileToken, cancellationToken).ConfigureAwait(false);
 		}
+		catch (SiloException locked) when (NoteProofRefusal(key, session, locked))
+		{
+			throw; // (never entered: the filter only notes a refused profile proof, S1)
+		}
 		catch (SiloException refused) when (refused.Failure == SiloFailure.Refused && session.RefreshToken is { Length: > 0 })
 		{
 			session = await RefreshAsync(key, session, cancellationToken).ConfigureAwait(false);
-			return await api.PutAsync(path, body, session.AccessToken, session.ProfileId, session.ProfileToken, cancellationToken).ConfigureAwait(false);
+			var again = session; // 1.22 (the review's Minor 1)
+			return await NotingAsync(key, again, () => api.PutAsync(path, body, again.AccessToken, again.ProfileId, again.ProfileToken, cancellationToken)).ConfigureAwait(false);
 		}
+	}
+
+	// ---- 1.21.1 (S1): a PIN profile whose proof Silo no longer takes ----
+
+	/// <summary>Silo's problem code for a read or write as a PIN profile without a proof it takes (a 403).</summary>
+	public const string ProofRefusedCode = "profile_verification_required";
+
+	// the profile and the proof Silo refused, by session key: "refused" lasts only while that very profile and proof are in use
+	// 1.22: with a number (one per profile and proof refused: what a prompt asked once for is known by it, never by the proof)
+	// 1.22 (the review's Minor 3): and whether it is in force: a later request Silo takes with that proof lifts it (the number stays)
+	private readonly Dictionary<string, (string? Profile, string? Proof, long Number, bool InForce)> _proofRefused = new(StringComparer.Ordinal);
+	private long _proofRefusals;
+
+	/// <summary>Silo said so in as many words: 403 <c>profile_verification_required</c>. Never a network error, a 401 or another 403.</summary>
+	public static bool IsProofRefusal(SiloException? ex) => ex is { Status: 403, Code: ProofRefusedCode };
+
+	/// <summary>
+	/// 1.21.1 (S1): whether Silo refused the proof the session of <paramref name="key"/> is using now (the proof expired or was revoked, or
+	/// a PIN was added to the profile while it was in use). Every page then fails with that answer, and a restart doesn't help (the
+	/// resume reads the account, which needs no profile). Nothing is signed out or forgotten for it: "Who's watching" asks for the
+	/// PIN of the profile in use (SiloProfilePickerViewModel), and the proof it gets replaces the refused one
+	/// (<see cref="SwitchProfileAsync"/>).
+	/// </summary>
+	public bool ProofRefused(string key)
+	{
+		lock (_lock)
+		{
+			return _current is { } c && c.Key == key && _proofRefused.TryGetValue(key, out var refused) && refused.InForce
+				&& refused.Profile == c.Session.ProfileId && refused.Proof == c.Session.ProfileToken;
+		}
+	}
+
+	/// <summary>
+	/// Nixie 1.22 (the review of S1, Minor 1): a request sent again after a <c>401</c>'s refresh runs inside a catch block, where the
+	/// first try's filter no longer looks: a <c>403</c> for the proof there went unnoted (no words, no prompt). The replay is sent
+	/// through here, with the same filter that never catches.
+	/// </summary>
+	private async Task<T> NotingAsync<T>(string key, SiloKept session, Func<Task<T>> send, bool checksProof = true)
+	{
+		try
+		{
+			var answer = await send().ConfigureAwait(false);
+			if (checksProof)
+			{
+				NoteProofTaken(key, session); // 1.22 (the review's Minor 3)
+			}
+
+			return answer;
+		}
+		catch (SiloException locked) when (NoteProofRefusal(key, session, locked))
+		{
+			throw; // (never entered)
+		}
+	}
+
+	/// <summary>
+	/// Nixie 1.22 (the review of S1, Minor 3): Silo took a request as the profile with this proof: a refusal noted for that very profile
+	/// and proof is over (Silo's own state changed back; nothing was entered here). It stayed for the whole run before: the pages'
+	/// words went with the next load, but Who's watching kept asking for a PIN nothing needed.
+	/// </summary>
+	private void NoteProofTaken(string key, SiloKept session)
+	{
+		lock (_lock)
+		{
+			if (_proofRefused.TryGetValue(key, out var refused) && refused.InForce && (refused.Profile, refused.Proof) == (session.ProfileId, session.ProfileToken))
+			{
+				_proofRefused[key] = refused with { InForce = false };
+				_logger.LogInformation("[silo] Silo takes the profile's proof again: the PIN is no longer asked for");
+			}
+		}
+	}
+
+	// an exception filter that never catches: it notes an explicit refusal of the proof, and tells the page's words (AnswerTrace)
+	private bool NoteProofRefusal(string key, SiloKept session, SiloException ex)
+	{
+		if (!IsProofRefusal(ex))
+		{
+			return false;
+		}
+
+		bool first;
+		lock (_lock)
+		{
+			var known = _proofRefused.TryGetValue(key, out var before) && (before.Profile, before.Proof) == (session.ProfileId, session.ProfileToken);
+			first = !known || !before.InForce;
+			if (first)
+			{
+				// 1.22 (Minor 3): the same profile and proof refused again after Silo took it for a while keeps its number: a prompt the
+				// person closed for it doesn't open by itself again
+				_proofRefused[key] = (session.ProfileId, session.ProfileToken, known ? before.Number : ++_proofRefusals, true);
+			}
+		}
+
+		AnswerTrace.Current?.Withhold(AnswerWithheld.ProfileLocked, session.ProfileName ?? session.PrimaryName); // (the name: for the page's words)
+		if (first)
+		{
+			_logger.LogWarning("[silo] Silo asks for the profile's PIN again (403 {Code}): Who's watching takes it; nothing was signed out", ProofRefusedCode);
+			TellProofRefused(key); // 1.22: once per profile and proof, however many requests were refused (a Home page fires dozens)
+		}
+
+		return false;
 	}
 
 	/// <summary>Nixie 1.10 (B3): the household profile the current session of <paramref name="key"/> acts as (its id; no token); null when none.</summary>
@@ -662,7 +795,9 @@ public sealed partial class SiloSessions
 		// 1.11 (silo, S1; the review's Major 1): the refresh runs to its end under its own bound, whatever the caller does: a refresh
 		// Silo answered has spent the old refresh token, so its new pair is kept even when the read that asked for it was cancelled (a
 		// page left, the start's 10 s); only this caller's wait ends early
-		return await RefreshHeldAsync(key, used).WaitAsync(cancellationToken).ConfigureAwait(false);
+		// 1.22 (the review of the PIN prompt): from the session in use NOW, not the caller's copy from before its request: the same
+		// tokens, but a PIN entered meanwhile gave it a new proof, and the refresh of an old request's late 401 saved the old one over it
+		return await RefreshHeldAsync(key, now).WaitAsync(cancellationToken).ConfigureAwait(false);
 	}
 
 	/// <summary>Nixie 1.11 (silo, S1): how long a refresh may take, whatever the read that asked for it (its own bound, the review's Major 1).</summary>

@@ -28,6 +28,8 @@ internal sealed class FakeNativeSilo : HttpMessageHandler
 	public int ExpiresIn = 1000;
 	public bool PinLocked;
 	public bool RefuseReads; // the catalog answers 401 whatever the token
+	public string? ProofWanted; // 1.21.1 (S1): a read as a profile without this X-Profile-Token answers 403 with ProofProblem
+	public string ProofProblem = "profile_verification_required";
 	public int UpgradeStatus; // 410 or 426: every route answers client_upgrade_required
 	public string SystemInfo = """{"server_version":"abc","api_major":2,"contract_digest":"d822beeecdb680ac7bd0b12f17b50bd4ff975de5c94d1c725c78c8150f7f8c87"}""";
 	public string ProfilesJson = """{"items":[{"id":"p-main","name":"Main","has_pin":false,"is_primary":true},{"id":"p-kid","name":"Kid","has_pin":true,"is_primary":false}]}""";
@@ -105,6 +107,12 @@ internal sealed class FakeNativeSilo : HttpMessageHandler
 			{
 				return Problem(401, "invalid_token");
 			}
+		}
+
+		if (ProofWanted is { } proof && request.Headers.Contains("X-Profile-Id")
+			&& !(request.Headers.TryGetValues("X-Profile-Token", out var shown) && shown.Single() == proof))
+		{
+			return Problem(403, ProofProblem); // Silo's contract: a PIN profile's read without a proof it takes
 		}
 
 		if (path == "/api/v2/account/me")
@@ -521,6 +529,62 @@ public sealed class SiloNativeSessionTests : IDisposable
 		await sessions.SwitchProfileAsync(kidKey, Main, new SiloProfile("p-main", "Main", false, true), null);
 		var back = sessions.ReadSaved(user)!;
 		Assert.Equal(("p-main", (string?)null, "Main", (string?)null), (back.ProfileId, back.ProfileName, back.PrimaryName, back.ProfileToken));
+	}
+
+	/// <summary>
+	/// 1.21.1 (S1): Silo stops taking a PIN profile's proof (it expired or was revoked, or a PIN was added while the profile was in
+	/// use): every read as the profile answers 403 profile_verification_required. No code knew that answer, so every page said it
+	/// couldn't load, a restart "worked" and failed again, and Who's watching had no PIN box for the profile in use. Now the
+	/// refusal is noted (only that explicit answer), the pages say what to do, nothing is signed out or forgotten, and the new
+	/// proof from the PIN clears it.
+	/// </summary>
+	[Fact]
+	public async Task AProofSiloNoLongerTakes_IsNoted_SaysWhatToDo_SignsNothingOut_AndTheNewProofClearsIt()
+	{
+		var sessions = Sessions();
+		var (_, user) = Saved(sessions, Kept());
+		sessions.UseNative(Silo, Main, Kept(), "qa", remembered: true);
+		var kid = new SiloProfile("p-kid", "Kid", HasPin: true, IsPrimary: false);
+		var key = await sessions.SwitchProfileAsync(HomeCache.FileKey(Silo, Main), Kid, kid, "pin-proof");
+		_silo.ProofWanted = "pin-proof";
+		(await sessions.GetAsync(key, "/api/v2/catalog?limit=1")).Dispose();
+		Assert.False(sessions.ProofRefused(key));
+
+		// another 403, and a 401 that a refresh mends, are not it
+		_silo.ProofWanted = "pin-proof-2";
+		_silo.ProofProblem = "permission_denied";
+		var denied = await Assert.ThrowsAsync<SiloException>(() => sessions.GetAsync(key, "/api/v2/catalog?limit=1"));
+		Assert.False(SiloSessions.IsProofRefusal(denied));
+		Assert.False(sessions.ProofRefused(key));
+		Assert.False(SiloSessions.IsProofRefusal(new SiloException(SiloFailure.Unreachable)));
+		Assert.False(SiloSessions.IsProofRefusal(new SiloException(SiloFailure.Refused, 401, code: SiloSessions.ProofRefusedCode)));
+
+		// Silo's own words for it: noted, and the page's words say what to do on this PC
+		_silo.ProofProblem = SiloSessions.ProofRefusedCode;
+		AnswerTrace.Begin();
+		var refused = await Assert.ThrowsAsync<SiloException>(() => sessions.GetAsync(key, "/api/v2/catalog?limit=1"));
+		Assert.True(SiloSessions.IsProofRefusal(refused));
+		Assert.True(sessions.ProofRefused(key));
+		Assert.Equal(AnswerWithheld.ProfileLocked, AnswerTrace.Current?.Withheld);
+		// 1.22: every Silo sign-in has it; the words round: one sentence each, the profile by its name when one is kept
+		Assert.Equal(SiloPinWords.PageNoButton(sessions.ProofRefusalOf(key)!.ProfileName), FluentFin.Core.ViewModels.LoadMessages.CheckServer());
+		Assert.EndsWith(" needs its PIN. Choose Enter PIN in the Account menu.", FluentFin.Core.ViewModels.LoadMessages.CheckServer(), StringComparison.Ordinal);
+		await Assert.ThrowsAsync<SiloException>(() => sessions.SendAsync(key, HttpMethod.Get, "/api/v2/user/libraries")); // the other way to Silo's API too
+		Assert.Single(_log.Entries, x => x.Message.Contains("asks for the profile's PIN again", StringComparison.Ordinal)); // said once
+
+		// nothing was signed out, refreshed away or forgotten for it
+		Assert.True(sessions.IsNative(key));
+		Assert.Equal(0, _silo.Count("/api/v2/auth/logout"));
+		Assert.Equal(0, _silo.Refreshes);
+		Assert.Equal(("p-kid", "pin-proof"), (sessions.ReadSaved(user)!.ProfileId, sessions.ReadSaved(user)!.ProfileToken));
+		(await sessions.ProfilesAsync(key)).ToList(); // the account's own routes still answer (Who's watching can list and check)
+
+		// the PIN entered in Who's watching: the same profile with the proof Silo takes now
+		var same = await sessions.SwitchProfileAsync(key, Kid, kid, "pin-proof-2");
+		Assert.Equal(key, same);
+		Assert.False(sessions.ProofRefused(key));
+		(await sessions.GetAsync(key, "/api/v2/catalog?limit=1")).Dispose();
+		Assert.Equal("pin-proof-2", _silo.Of("/api/v2/catalog").Last().ProfileToken);
 	}
 
 	[Fact]

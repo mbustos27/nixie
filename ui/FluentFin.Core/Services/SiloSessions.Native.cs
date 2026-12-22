@@ -223,6 +223,7 @@ public sealed partial class SiloSessions
 		ArgumentNullException.ThrowIfNull(profile);
 		await _refreshing.WaitAsync(cancellationToken).ConfigureAwait(false);
 		Current switched;
+		bool renewed; // 1.22: the same profile with a new proof in place of one Silo refused (Who's watching's PIN box for the profile in use)
 		try
 		{
 			lock (_lock)
@@ -233,6 +234,8 @@ public sealed partial class SiloSessions
 				}
 
 				switched = c with { Key = HomeCache.FileKey(c.JellyfinUrl, userId), Session = c.Session.ActingAs(profile, profileToken) };
+				renewed = switched.Key == key && switched.Session.ProfileId == c.Session.ProfileId && switched.Session.ProfileToken != c.Session.ProfileToken
+					&& _proofRefused.TryGetValue(key, out var refused) && refused.InForce && (refused.Profile, refused.Proof) == (c.Session.ProfileId, c.Session.ProfileToken);
 				_current = switched;
 			}
 
@@ -248,6 +251,11 @@ public sealed partial class SiloSessions
 
 		_logger.LogInformation("[silo] the native session acts as another of the account's profiles ({Which})", profile.IsPrimary ? "the primary" : profile.HasPin ? "a PIN profile" : "another");
 		Changed?.Invoke(this, EventArgs.Empty);
+		if (renewed)
+		{
+			TellProofRenewed(key);
+		}
+
 		return switched.Key;
 	}
 
@@ -332,12 +340,29 @@ public sealed partial class SiloSessions
 		var api = CreateApi(session.SiloUrl, IsPlaybackRoute(pathAndQuery) ? null : BudgetOf(key));
 		try
 		{
-			return await api.SendJsonAsync(method, pathAndQuery, body, session.AccessToken, asProfile ? session.ProfileId : null, asProfile ? session.ProfileToken : null, cancellationToken).ConfigureAwait(false);
+			var answer = await api.SendJsonAsync(method, pathAndQuery, body, session.AccessToken, asProfile ? session.ProfileId : null, asProfile ? session.ProfileToken : null, cancellationToken).ConfigureAwait(false);
+			if (asProfile)
+			{
+				NoteProofTaken(key, session); // 1.22 (the review's Minor 3)
+			}
+
+			return answer;
+		}
+		catch (SiloException locked) when (asProfile && NoteProofRefusal(key, session, locked))
+		{
+			throw; // (never entered: the filter only notes a refused profile proof, S1)
 		}
 		catch (SiloException refused) when (replay && refused.Failure == SiloFailure.Refused && session.RefreshToken is { Length: > 0 })
 		{
 			session = await RefreshAsync(key, session, cancellationToken).ConfigureAwait(false);
-			return await api.SendJsonAsync(method, pathAndQuery, body, session.AccessToken, asProfile ? session.ProfileId : null, asProfile ? session.ProfileToken : null, cancellationToken).ConfigureAwait(false);
+			var again = session;
+			if (!asProfile)
+			{
+				return await api.SendJsonAsync(method, pathAndQuery, body, again.AccessToken, null, null, cancellationToken).ConfigureAwait(false);
+			}
+
+			// 1.22 (the review's Minor 1): the replay's own 403 for the proof is noted too
+			return await NotingAsync(key, again, () => api.SendJsonAsync(method, pathAndQuery, body, again.AccessToken, again.ProfileId, again.ProfileToken, cancellationToken)).ConfigureAwait(false);
 		}
 	}
 }

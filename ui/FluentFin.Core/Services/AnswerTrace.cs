@@ -100,7 +100,18 @@ public sealed class AnswerTrace
 	/// </summary>
 	public AnswerWithheld? Withheld => Volatile.Read(ref _withheld) is > 0 and var n ? (AnswerWithheld)(n - 1) : null;
 
-	internal void Withhold(AnswerWithheld why) => Interlocked.CompareExchange(ref _withheld, (int)why + 1, 0);
+	internal void Withhold(AnswerWithheld why, string? profileName = null)
+	{
+		if (Interlocked.CompareExchange(ref _withheld, (int)why + 1, 0) == 0 && profileName is not null)
+		{
+			Volatile.Write(ref _withheldProfile, profileName);
+		}
+	}
+
+	private string? _withheldProfile;
+
+	/// <summary>Nixie 1.22: the name of the profile whose PIN Silo asked for (<see cref="AnswerWithheld.ProfileLocked"/>), for the page's words; null: none kept.</summary>
+	public string? WithheldProfile => Volatile.Read(ref _withheldProfile);
 	// end 1.11
 
 	// 1.12 (B6, the review's Minor 4)
@@ -171,4 +182,10 @@ public enum AnswerWithheld
 
 	/// <summary>The title has no id Nixie can name to the server (not in its id map on this PC).</summary>
 	NotKnown,
+
+	/// <summary>
+	/// 1.21.1 (S1): Silo asked for the profile's PIN again (403 <c>profile_verification_required</c>): nothing is read as this profile
+	/// until its PIN is entered in Who's watching.
+	/// </summary>
+	ProfileLocked,
 }

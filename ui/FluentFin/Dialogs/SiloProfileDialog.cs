@@ -61,6 +61,7 @@ public static class SiloProfileDialog
 		}
 
 		vm.PropertyChanged += (_, _) => dialog.DispatcherQueue.TryEnqueue(Show);
+		vm.Post = action => dialog.DispatcherQueue.TryEnqueue(() => action()); // 1.22: a refusal heard on another thread while it is open
 		list.SelectionChanged += (_, _) =>
 		{
 			if (list.SelectedItem is SiloProfileChoice choice && !ReferenceEquals(choice, vm.Selected))

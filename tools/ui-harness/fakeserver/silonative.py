@@ -714,6 +714,13 @@ def harness(outer, body):
             for meta in st.token_meta.values():
                 meta["exp"] = time.time() - 1
         done["expired"] = len(st.token_meta)
+    if body.get("end_proofs"):
+        # Nixie 1.22: {"end_proofs": true}: Silo stops taking every PIN proof it issued (expired or revoked on its side): the next
+        # request as a PIN profile is 403 profile_verification_required; the login sessions and their tokens go on, and the PIN
+        # (verify-pin) gives a new proof
+        with st.lock:
+            done["proofs_ended"] = len(st.profile_tokens)
+            st.profile_tokens.clear()
     mark = body.get("mark")
     if isinstance(mark, dict):
         item = silonative_items.item_of(outer, str(mark.get("content_id") or ""))

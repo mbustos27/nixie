@@ -25,11 +25,60 @@ public sealed record SiloProfileChoice(SiloProfile Profile, bool IsCurrent)
 /// session, no new sign-in), a PIN profile's PIN checked once per press (never retried by itself: five wrong ones lock the profile for five
 /// minutes), and the pick handed back for the switch. The one in use is marked and picking it changes nothing.
 /// </summary>
-public partial class SiloProfilePickerViewModel(SiloSessions sessions, string key, string? currentProfileId, ILogger? logger = null) : ObservableObject
+public partial class SiloProfilePickerViewModel : ObservableObject, IDisposable
 {
+	private readonly SiloSessions sessions;
+	private readonly string key;
+	private readonly string? currentProfileId;
+	private readonly ILogger? logger;
+
+	public SiloProfilePickerViewModel(SiloSessions sessions, string key, string? currentProfileId, ILogger? logger = null)
+	{
+		(this.sessions, this.key, this.currentProfileId, this.logger) = (sessions, key, currentProfileId, logger);
+		sessions.ProofRefusalNoted += OnProofRefused;
+	}
+
+	/// <summary>Runs an action on the dialog's thread (the dialog sets it); tests run it in place.</summary>
+	public Action<Action> Post { get; set; } = action => action();
+
+	// 1.22 (the review of S1, Minor 3): Silo refused the proof while "Who's watching" was open: the PIN box of the profile in use
+	// shows now, with the words (the flag was read once, when the picker was made: no box came, and Continue just closed it)
+	private void OnProofRefused(object? sender, SiloProofRefusal refusal)
+	{
+		if (refusal.Key != key)
+		{
+			return;
+		}
+
+		Post(() =>
+		{
+			OnPropertyChanged(nameof(ShowPin));
+			if (Selected is { IsCurrent: true } && !IsBusy && !HasError)
+			{
+				ErrorMessage = PinAgain;
+			}
+		});
+	}
+
+	/// <summary>The dialog closed: the picker stops listening to the sessions (which outlive it).</summary>
+	public void Dispose()
+	{
+		sessions.ProofRefusalNoted -= OnProofRefused;
+		GC.SuppressFinalize(this);
+	}
+
 	public const string NoneListed = "Nixie couldn't list this account's profiles. Try again; if it keeps happening, the app's log has the details.";
 
 	public const string EnterPin = "Enter this profile's PIN.";
+
+	/// <summary>1.21.1 (S1): Silo no longer takes the proof of the profile in use: its PIN is asked for here, in place.</summary>
+	public const string PinAgain = "Silo needs this profile's PIN again. Enter it to keep using this profile.";
+
+	// 1.21.1 (S1): the profile in use was "nothing to switch", with no PIN box, so a profile whose proof Silo stopped taking was stuck
+	// on every page; the way out was another profile and back, or signing out
+	// 1.22 (the review of S1, Minor 3): read each time it is asked, not once when the picker is made: a refusal that comes while the
+	// dialog is open counts, and one Silo has stopped giving (or a PIN entered elsewhere) no longer does
+	private bool _proofRefused => sessions.ProofRefused(key);
 
 	public ObservableCollection<SiloProfileChoice> Profiles { get; } = [];
 
@@ -51,7 +100,7 @@ public partial class SiloProfilePickerViewModel(SiloSessions sessions, string ke
 
 	public bool HasError => ErrorMessage.Length > 0;
 
-	public bool ShowPin => Selected is { Profile.HasPin: true, IsCurrent: false };
+	public bool ShowPin => Selected is { Profile.HasPin: true } choice && (!choice.IsCurrent || _proofRefused);
 
 	public bool CanContinue => !IsBusy && Selected is not null;
 
@@ -74,6 +123,11 @@ public partial class SiloProfilePickerViewModel(SiloSessions sessions, string ke
 			{
 				ErrorMessage = NoneListed;
 				return false;
+			}
+
+			if (_proofRefused && Selected is { IsCurrent: true })
+			{
+				ErrorMessage = PinAgain;
 			}
 
 			return true;
@@ -102,7 +156,7 @@ public partial class SiloProfilePickerViewModel(SiloSessions sessions, string ke
 		}
 
 		ErrorMessage = "";
-		if (choice.IsCurrent)
+		if (choice.IsCurrent && !_proofRefused)
 		{
 			return null;
 		}

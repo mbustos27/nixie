@@ -459,6 +459,16 @@
                                     Content="Switch profile"
                                     Icon="{ui:FontIcon Glyph=&#xE716;}"
                                     Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.IsProfileSwitchShown), Mode=OneWay}" />
+                                <!--  1.22 (the review of S1, Minor 2): shown only while Silo asks for the PIN of the profile in use, on either kind of Silo sign-in  -->
+                                <lc:MenuFlyoutButton
+                                    x:Name="EnterPinItem"
+                                    HorizontalAlignment="Stretch"
+                                    AutomationProperties.Name="Enter PIN"
+                                    Click="CloseAccountFlyout"
+                                    Command="{x:Bind ViewModel.EnterPinCommand}"
+                                    Content="Enter PIN"
+                                    Icon="{ui:FontIcon Glyph=&#xE72E;}"
+                                    Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.IsEnterPinShown), Mode=OneWay}" />
                                 <!--  1.13 (silo2, #14): the profile's watch history on Silo (a native Silo sign-in only), with Remove on each card  -->
                                 <lc:MenuFlyoutButton
                                     x:Name="WatchHistoryItem"

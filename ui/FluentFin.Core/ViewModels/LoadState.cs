@@ -39,6 +39,12 @@ public readonly record struct LoadOutcome(LoadStatus Status, string Title = "", 
 	/// </summary>
 	public bool SignInNeeded { get; init; }
 
+	/// <summary>
+	/// Nixie 1.22: a read of this load was refused because Silo asks for the profile's PIN again, and the page says so (a failure, or a
+	/// warning over what it shows): its button is Enter PIN, and the page loads again by itself once the PIN is entered.
+	/// </summary>
+	public bool PinNeeded { get; init; }
+
 	/// <summary>1.5.1 fixes (BH-150-M2): <paramref name="outcome"/> once the sign-in has ended: the same place on the page, the sign-in's words.</summary>
 	public static LoadOutcome SignedOut(LoadOutcome outcome) => outcome.Status switch
 	{
@@ -74,6 +80,46 @@ public sealed partial class LoadState : ObservableObject
 	[NotifyPropertyChangedFor(nameof(RetryText))]
 	public partial bool SignInNeeded { get; private set; }
 
+	/// <summary>Nixie 1.22: the page says the profile needs its PIN again; its button is Enter PIN (<see cref="LoadOutcome.PinNeeded"/>).</summary>
+	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(RetryText))]
+	public partial bool PinNeeded { get; private set; }
+
+	/// <summary>
+	/// Nixie 1.22: opens the PIN prompt for the profile in use (the app sets it: <see cref="Services.SiloPinGate.AskNowAsync()"/>); true
+	/// when a prompt was shown (the PIN entered: every page that needed it loads again by itself, <see cref="ReloadPinLockedAsync"/>;
+	/// or closed: nothing to load), false when there was none to show, and the page's own load runs.
+	/// </summary>
+	public static Func<Task<bool>>? EnterPin { get; set; }
+
+	// the states that say "needs its PIN" now, held weakly (a page left is let go)
+	private static readonly List<WeakReference<LoadState>> s_pinLocked = [];
+
+	/// <summary>
+	/// Nixie 1.22: the profile's PIN was entered: every page that said it was needed loads again, in place: one that shows content
+	/// (a warning over a saved copy) behind it, with no loading state and nothing taken away; one that showed only the words, as its
+	/// Try again does. Nothing navigates and no shell opens. On the UI thread. How many it loaded again.
+	/// </summary>
+	public static async Task<int> ReloadPinLockedAsync()
+	{
+		List<LoadState> states = [];
+		lock (s_pinLocked)
+		{
+			foreach (var weak in s_pinLocked)
+			{
+				if (weak.TryGetTarget(out var state) && state.PinNeeded && state._load is not null)
+				{
+					states.Add(state);
+				}
+			}
+
+			s_pinLocked.Clear();
+		}
+
+		await Task.WhenAll(states.Select(state => state.Status == LoadStatus.Loaded ? state.RefreshBehindAsync(state._load!) : state.RunAsync(state._load!)));
+		return states.Count;
+	}
+
 	/// <summary>What happened (empty while loading or loaded without a problem).</summary>
 	[ObservableProperty]
 	public partial string Title { get; private set; } = "";
@@ -97,7 +143,7 @@ public sealed partial class LoadState : ObservableObject
 	public bool HasProblem => Status == LoadStatus.Loaded && !string.IsNullOrEmpty(Title);
 
 	/// <summary>The Retry button's text: an empty page is refreshed, a failed one tried again, an ended sign-in signed in again.</summary>
-	public string RetryText => SignInNeeded ? SignInState.ButtonText : Status == LoadStatus.Empty ? "Refresh" : "Try again";
+	public string RetryText => SignInNeeded ? SignInState.ButtonText : PinNeeded ? Services.SiloPinWords.EnterPinButton : Status == LoadStatus.Empty ? "Refresh" : "Try again";
 
 	public IAsyncRelayCommand RetryCommand { get; }
 
@@ -144,9 +190,16 @@ public sealed partial class LoadState : ObservableObject
 			// 1.5.1 fixes (BH-150-M2): the server refused the token (checked: SignInWatch) while this loaded, so what failed or came
 			// back empty (or the cache Home showed) is not the server's answer: the page asks for a new sign-in
 			var problem = outcome.Status is LoadStatus.Failed or LoadStatus.Empty || !string.IsNullOrEmpty(outcome.Title);
-			Set(problem && SignInState.Ended ? LoadOutcome.SignedOut(outcome) : outcome);
+			Set(problem && SignInState.Ended ? LoadOutcome.SignedOut(outcome) : problem ? PinLocked(outcome) : outcome);
 		}
 	}
+
+	// Nixie 1.22: a problem of a load whose read Silo refused for the profile's PIN (the load's own trace says so)
+	// (the words: Enter PIN is this page's own button, so the way to the Account menu's is left out)
+	private static LoadOutcome PinLocked(LoadOutcome outcome) =>
+		Services.AnswerTrace.Current is { Withheld: Services.AnswerWithheld.ProfileLocked }
+			? outcome with { PinNeeded = true, Message = outcome.Message == LoadMessages.ProfileLocked(button: false) ? LoadMessages.ProfileLocked(button: true) : outcome.Message }
+			: outcome;
 
 	/// <summary>
 	/// Nixie 1.7.4: <paramref name="load"/> run behind what the page shows (Back showed a kept page, and something may have
@@ -194,7 +247,7 @@ public sealed partial class LoadState : ObservableObject
 			return false;
 		}
 
-		Set(outcome);
+		Set(problem ? PinLocked(outcome) : outcome);
 		return true;
 	}
 
@@ -218,6 +271,13 @@ public sealed partial class LoadState : ObservableObject
 			}
 		}
 
+		// Nixie 1.22: Enter PIN is the PIN prompt. Shown, it is the whole of the press: the PIN entered loads every page that needed it
+		// (ReloadPinLockedAsync), closed leaves the page as it is; with none to show (the PIN came another way) the page loads
+		if (PinNeeded && EnterPin is { } enterPin && await enterPin())
+		{
+			return;
+		}
+
 		if (_load is { } load)
 		{
 			await RunAsync(load);
@@ -230,7 +290,16 @@ public sealed partial class LoadState : ObservableObject
 		Title = outcome.Title;
 		Message = outcome.Message;
 		SignInNeeded = outcome.SignInNeeded;
+		PinNeeded = outcome.PinNeeded;
 		Status = outcome.Status;
+		if (outcome.PinNeeded)
+		{
+			lock (s_pinLocked)
+			{
+				s_pinLocked.RemoveAll(weak => !weak.TryGetTarget(out var state) || ReferenceEquals(state, this));
+				s_pinLocked.Add(new WeakReference<LoadState>(this));
+			}
+		}
 		// Nixie 1.14.1 (BH-1141-M1): a warning that comes or goes with the status the same (a refresh behind never passes through
 		// Loading: Loaded to Loaded with words, or back) is said too. Only Status said it: the warning bar (bound to HasProblem) kept
 		// its old state, so Back to Home offline showed no "Can't reach", and Back once the server answered again left an empty bar
@@ -283,8 +352,23 @@ public static class LoadMessages
 	{
 		Services.AnswerWithheld.Paused => $"{(ServerName() is var name && name == "the server" ? "The server" : name)} asked {AppIdentity.Name} to wait a moment before asking again. Try again in a minute.",
 		Services.AnswerWithheld.SignedOut => $"{AppIdentity.Name} isn't signed in to {ServerName()} any more. Sign in again, then try again.",
+		// 1.21.1 (S1): every page said "couldn't load", and nothing said what would help
+		Services.AnswerWithheld.ProfileLocked => ProfileLocked(button: false),
 		_ => $"{AppIdentity.Name} couldn't find this title on {ServerName()}. Go back, open it again, then try again.",
 	};
+
+	/// <summary>
+	/// 1.21.1 (S1): Silo asked for the profile's PIN again: what to do on this PC. 1.22 (the review's Minor 2): the Account menu's
+	/// Enter PIN, which every Silo sign-in has while the PIN is asked for (it said "choose Switch profile", which a "Sign in to Silo
+	/// too" session beside a Jellyfin sign-in doesn't have). The words round: "Kid needs its PIN." where the words have an Enter PIN
+	/// button of their own (a page: <see cref="LoadState.PinNeeded"/>), and the way to the Account menu's where they have none. The
+	/// profile's name is the one the refused read noted in this load's trace.
+	/// </summary>
+	public static string ProfileLocked(bool button)
+	{
+		var who = Services.AnswerTrace.Current?.WithheldProfile;
+		return button ? Services.SiloPinWords.Page(who) : Services.SiloPinWords.PageNoButton(who);
+	}
 
 	public static LoadOutcome CouldNotLoad(string what) => LoadOutcome.Failed($"Couldn't load {what}", CheckServer());
 

@@ -49,6 +49,12 @@ public partial class VideoPlayerViewModel
 	/// </summary>
 	internal Func<bool> PlaysNextItem { get; set; } = FluentFin.Core.Settings.PlaybackPreferences.PlaysNextItem;
 
+	/// <summary>
+	/// Nixie 1.22: Silo asks for the signed-in profile's PIN again (<see cref="Core.Services.SiloClient.PinNeeded"/>); null when it
+	/// doesn't, and on every other sign-in. Tests replace it.
+	/// </summary>
+	internal Func<Core.Services.SiloProofRefusal?> PinNeeded { get; set; } = () => siloClient?.PinNeeded;
+
 	/// <summary>1.12.3 play: the profile's Subtitles mode, sent with each play (the backend's kept track choices). Tests replace it.</summary>
 	internal Func<string?> SubtitleModeName { get; set; } = FluentFin.Core.Settings.PlaybackPreferences.SubtitleModeName;
 	private bool _mpvFocused;
@@ -107,7 +113,50 @@ public partial class VideoPlayerViewModel
 	/// refused, and the app's own check agreed): its bar has Sign in again.
 	/// </summary>
 	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(HasMpvAction), nameof(MpvActionText))]
 	public partial bool MpvSignInNeeded { get; set; }
+
+	/// <summary>
+	/// Nixie 1.22: the message says a play couldn't start because Silo asks for the profile's PIN again: its bar has Enter PIN (nothing
+	/// plays, so the prompt can open here). Never set while a video plays: that is a notice, with no button.
+	/// </summary>
+	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(HasMpvAction), nameof(MpvActionText))]
+	public partial bool MpvPinNeeded { get; set; }
+
+	/// <summary>Nixie 1.22: the message bar's one button shows: Sign in again, or Enter PIN.</summary>
+	public bool HasMpvAction => MpvSignInNeeded || MpvPinNeeded;
+
+	/// <summary>Nixie 1.22: the message bar's button's words (and its Narrator name).</summary>
+	public string MpvActionText => MpvPinNeeded ? Core.Services.SiloPinWords.EnterPinButton : Core.SignInState.ButtonText;
+
+	/// <summary>Nixie 1.22: opens the PIN prompt for the profile in use (the app's one gate). Tests replace it.</summary>
+	internal Func<Task<Core.Services.SiloPinAnswer>> AskPin { get; set; } = () => App.GetService<Core.Services.SiloPinGate>().AskNowAsync();
+
+	/// <summary>Nixie 1.22: the message bar's button: Enter PIN when the PIN is what is needed, else Sign in again.</summary>
+	[CommunityToolkit.Mvvm.Input.RelayCommand]
+	private async Task MpvMessageAction()
+	{
+		if (!MpvPinNeeded)
+		{
+			await SignInAgainFromMpv();
+			return;
+		}
+
+		if (await AskPin() == Core.Services.SiloPinAnswer.Renewed && !_mpvLeaving)
+		{
+			// the PIN's new proof is in use: back to the page play was pressed on, to play it again (as Sign in again does)
+			DismissMpvMessage();
+			_ = GoBack?.Invoke() ?? navigationService.GoBack();
+		}
+	}
+
+	/// <summary>Nixie 1.22: a play that couldn't start because Silo asks for the profile's PIN again: the words, with Enter PIN.</summary>
+	private void ShowMpvPinNeeded(Core.Services.SiloProofRefusal pin)
+	{
+		ShowMpvMessage(Core.Services.SiloPinWords.BeforePlaying(pin.ProfileName), isError: true);
+		MpvPinNeeded = true;
+	}
 
 	/// <summary>
 	/// A brief message while the video plays on (a non-fatal error once playback runs, such as a track or quality change the
@@ -338,6 +387,13 @@ public partial class VideoPlayerViewModel
 
 			if (request is null)
 			{
+				// Nixie 1.22: the queue's read was refused because Silo asks for the profile's PIN again: that, not "Nothing to play."
+				if (PinNeeded() is { } pin)
+				{
+					ShowMpvPinNeeded(pin);
+					return true;
+				}
+
 				ShowMpvMessage("Nothing to play.", isError: false);
 				return true;
 			}
@@ -372,7 +428,15 @@ public partial class VideoPlayerViewModel
 			// 1.5.1 fixes (BH-150-M2): a refused token (the queue's request, or the backend's connect) asks for a new sign-in
 			if (!await ShowMpvSignInIfEnded(ex is BridgeCommandException { Code: "auth_failed" }))
 			{
-				ShowMpvMessage(StartFailureMessage(step, ex, _mpvControlsFellBack || NixieControlsCantHelp(ex)), isError: true);
+				// Nixie 1.22: a start refused because Silo asks for the profile's PIN again says that
+				if (PinNeeded() is { } pin)
+				{
+					ShowMpvPinNeeded(pin);
+				}
+				else
+				{
+					ShowMpvMessage(StartFailureMessage(step, ex, _mpvControlsFellBack || NixieControlsCantHelp(ex)), isError: true);
+				}
 			}
 		}
 
@@ -678,6 +742,16 @@ public partial class VideoPlayerViewModel
 
 				case Bridge.Events.Error when e.DataAs<BridgeError>() is { } error:
 					_mpvLastError = BridgeRedaction.Redact(error.Message);
+					// Nixie 1.22: the refusal was Silo asking for the profile's PIN again (the UI's own Silo session noted it while it
+					// carried the backend's call out): said so, in place of "The server refused this playback's report" or a start's
+					// "couldn't be played". Nothing opens over the video; the PIN is asked for once the player is left
+					if (error.Code == "auth_failed" && PinNeeded() is { } pinAsked)
+					{
+						_mpvLastError = error.Fatal || !_mpvReachedPlay
+							? Core.Services.SiloPinWords.BeforePlaying(pinAsked.ProfileName)
+							: Core.Services.SiloPinWords.WhilePlaying(pinAsked.ProfileName);
+					}
+
 					if (error.Fatal || !_mpvReachedPlay)
 					{
 						// Nixie 1.9.1 (silo): the video window was shown when the play was accepted (OnMpvPlayAccepted); a start
@@ -689,6 +763,7 @@ public partial class VideoPlayerViewModel
 							// (1.9.1 leftovers: the backend's "opening" state comes first and shows the window, so _mpvSawPlayback is
 							// true by now; only a state that played counts. The error was shown as a brief notice, the window stayed.)
 							FailStart(string.IsNullOrWhiteSpace(_mpvLastError) ? CouldNotPlay : _mpvLastError);
+							MpvPinNeeded = error.Code == "auth_failed" && PinNeeded() is not null; // 1.22: with Enter PIN (nothing plays)
 						}
 						else
 						{
@@ -1401,6 +1476,7 @@ public partial class VideoPlayerViewModel
 	private void ShowMpvMessage(string message, bool isError)
 	{
 		MpvSignInNeeded = false;
+		MpvPinNeeded = false;
 		IsMpvStarting = false;
 		MpvStatusText = "";
 		MpvMessageIsError = isError;
@@ -1432,6 +1508,7 @@ public partial class VideoPlayerViewModel
 	public void DismissMpvMessage()
 	{
 		MpvSignInNeeded = false;
+		MpvPinNeeded = false;
 		MpvMessage = null;
 	}
 

@@ -799,6 +799,13 @@ public sealed class SiloPlays(SiloPlayback playback, string appVersion, ILogger?
 				{
 					// made here, under the lock a progress sample takes its sequence under: no sample takes one after the stop's (Minor 5)
 					var position = positionSeconds ?? (lastIfNone ? session.LastPosition : null);
+					if (lastIfNone && positionSeconds is { } said)
+					{
+						// 1.22: the stop's own spot is the play's last, so a stop Silo refused (a PIN profile's proof) is sent again with it
+						// (StopUnsentAsync), not with the progress report's before it
+						session.Report(said, paused, Now());
+					}
+
 					var request = new SiloStopRequest
 					{
 						InstallationId = session.InstallationId,
@@ -907,6 +914,51 @@ public sealed class SiloPlays(SiloPlayback playback, string appVersion, ILogger?
 			}
 		});
 		await Task.WhenAll(stops).ConfigureAwait(false);
+	}
+
+	/// <summary>
+	/// Nixie 1.22: the stops that didn't get through (Silo refused them: a PIN profile's proof it no longer took; or no answer within
+	/// 30 s) sent again, each with its one <c>stop_id</c> and the play's last spot: once the profile's PIN is entered again, so the
+	/// place isn't left to the 45 s Silo waits before it ends a play at an older spot. A play Silo has ended meanwhile is let go (404).
+	/// The sessions whose stop Silo took (their place is Silo's now: nothing else sends it, <see cref="RecentPlays"/>). Never throws.
+	/// </summary>
+	public async Task<IReadOnlyCollection<string>> StopUnsentAsync(CancellationToken cancellationToken = default)
+	{
+		List<string> taken = [];
+		var sent = 0;
+		foreach (var session in Open)
+		{
+			lock (session)
+			{
+				if (session.Ended != SiloPlayEnd.Stopped || session.StopTask is not null)
+				{
+					continue; // still playing, or its stop is on its way
+				}
+			}
+
+			try
+			{
+				// (a null receipt: Silo had ended the play itself, at an older spot: its last place is still owed)
+				if (await StopAsync(session.SessionId, session.LastPosition, session.LastPaused, cancellationToken).ConfigureAwait(false) is not null)
+				{
+					taken.Add(session.SessionId);
+				}
+
+				sent++;
+			}
+			catch (Exception failed) when (failed is SiloException or OperationCanceledException)
+			{
+				_logger.LogInformation("[silo] a stop sent again didn't get through ({Error}); Silo ends that play by itself",
+					failed is SiloException s ? $"{s.Status}, {s.Code ?? s.Failure.ToString()}" : "cancelled");
+			}
+		}
+
+		if (sent > 0)
+		{
+			_logger.LogInformation("[silo] {Count} stop(s) that hadn't got through were sent again", sent);
+		}
+
+		return taken;
 	}
 
 	// ---- the bridge's bodies ----

@@ -63,10 +63,11 @@
                     <InfoBar.ActionButton>
                         <Button
                             x:Name="MpvSignInAgainButton"
-                            Command="{x:Bind ViewModel.SignInAgainFromMpvCommand}"
-                            Content="Sign in again"
+                            AutomationProperties.Name="{x:Bind ViewModel.MpvActionText, Mode=OneWay}"
+                            Command="{x:Bind ViewModel.MpvMessageActionCommand}"
+                            Content="{x:Bind ViewModel.MpvActionText, Mode=OneWay}"
                             Style="{StaticResource NixieCompactButtonStyle}"
-                            Visibility="{x:Bind VisibleIf(ViewModel.MpvSignInNeeded), Mode=OneWay}" />
+                            Visibility="{x:Bind VisibleIf(ViewModel.HasMpvAction), Mode=OneWay}" />
                     </InfoBar.ActionButton>
                 </InfoBar>
 

@@ -33,6 +33,14 @@ public sealed partial class SiloClient
 		_homeCache = homeCache;
 		_preferencesFolder = dataFolder is null ? null : Path.Combine(dataFolder, "SiloPreferences");
 		_idsFolder = dataFolder is null ? null : SiloIds.FolderIn(dataFolder);
+		if (sessions is not null)
+		{
+			// Nixie 1.22: the profile's PIN was entered again: the stops its refused proof kept from Silo are sent again, with the new proof
+			// (the plays are this session's own: a renewal keeps the session, the profile and the key)
+			// (the review of the PIN prompt: the stop is the one sender of a held place; what Silo took of it is told to RecentPlays)
+			sessions.ResendHeldStops = async () => Plays is { } plays ? await plays.StopUnsentAsync().ConfigureAwait(false) : [];
+		}
+
 		if (homeCache is not null)
 		{
 			// another sign-in (a Jellyfin server, another Silo, Switch user's next one): this one's catalog goes (S2's EndCatalog)
@@ -77,6 +85,12 @@ public sealed partial class SiloClient
 
 	/// <summary>The native sign-in's key: its server's address and the profile's user (<see cref="HomeCache.FileKey"/>), as every per-user file has it.</summary>
 	internal string SessionKey => HomeCache.FileKey(BaseUrl, UserId);
+
+	/// <summary>
+	/// Nixie 1.22: Silo asks for the signed-in profile's PIN again (the refusal in force, <see cref="SiloSessions.ProofRefusalOf"/>): the
+	/// player's words say so in place of "the server refused"; null when it doesn't.
+	/// </summary>
+	public SiloProofRefusal? PinNeeded => _sessions?.ProofRefusalOf(SessionKey);
 
 	/// <summary>The kept native sessions (the app's own; null only in tests that give none).</summary>
 	internal SiloSessions Sessions => _sessions ?? throw new SiloException(SiloFailure.Refused, 0, code: "no_session");
