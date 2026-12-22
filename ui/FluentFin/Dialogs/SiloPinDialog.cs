@@ -76,6 +76,9 @@ public static class SiloPinDialog
 				args.Cancel = !renewed && !closed.IsCancellationRequested; // stays open for the words (no PIN, a wrong one, the profile locked)
 				if (args.Cancel)
 				{
+					// the box is enabled again first: its own update is still queued here, a disabled box takes no focus, and the
+					// keyboard stayed on Not now (seen on screen: Enter after a wrong PIN then closed the prompt)
+					Show();
 					pin.Focus(FocusState.Programmatic); // the box again, for another try by the person
 				}
 			}
