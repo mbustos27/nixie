@@ -23,9 +23,14 @@
         second-level one; a labelled address box with an example, where the keyboard starts; what is going on under the
         buttons (a polite live region) and why the last attempt did not work in a warning on the page (it announces itself).
     -->
-    <ScrollViewer HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
+    <!--
+        1.22 (the sign-in looks): the card is 560 wide when the window has the room and as wide as the window allows when it
+        has not (CardWidth). At a fixed 560 a 500-wide window cut it on both sides: the row's More options was out of view and
+        the end of every line of the question before a sign-in was cut off (nothing scrolls sideways here)
+    -->
+    <ScrollViewer x:Name="PageScroller" HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
         <ContentControl
-            Width="560"
+            Width="{x:Bind local:SelectServerPage.CardWidth(PageScroller.ViewportWidth), Mode=OneWay}"
             Margin="24"
             Padding="44,40"
             HorizontalAlignment="Center"
