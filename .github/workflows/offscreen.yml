@@ -14,6 +14,10 @@ on:
         description: "Themes, comma-separated"
         required: true
         default: DriveIn,Cinematic,Editorial,Classic
+      mode:
+        description: "Dark or Light"
+        required: true
+        default: Dark
   push:
     branches: ["claude/**"]
     paths:
@@ -65,13 +69,14 @@ jobs:
         env:
           CHECKS: ${{ inputs.checks || 'playback121' }}
           THEMES: ${{ inputs.themes || 'DriveIn,Cinematic,Editorial,Classic' }}
+          MODE: ${{ inputs.mode || 'Dark' }}
         run: |
           $env:TEMP = $env:TMP = (New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\tmp").FullName
           py -3 -m venv "$env:RUNNER_TEMP\venv"
           $py = "$env:RUNNER_TEMP\venv\Scripts\python.exe"
           & $py -m pip install --quiet -e "backend[all]"
           $exe = (Get-ChildItem ui\FluentFin\bin\x64\Debug -Recurse -Filter Nixie.exe | Select-Object -First 1).FullName
-          .\tools\gate\run-gate.ps1 -Exe $exe -Out "$env:RUNNER_TEMP\gate" -Python $py -Checks ($env:CHECKS -split ',') -Themes ($env:THEMES -split ',') -Parallel 2 -JobEnv NIXIE_HARNESS_MONITOR=1600x1000
+          .\tools\gate\run-gate.ps1 -Exe $exe -Out "$env:RUNNER_TEMP\gate" -Python $py -Checks ($env:CHECKS -split ',') -Themes ($env:THEMES -split ',') -Parallel 2 -JobEnv NIXIE_HARNESS_MONITOR=1600x1000,NIXIE_THEME=$env:MODE
           $code = $LASTEXITCODE
           foreach ($f in Get-ChildItem "$env:RUNNER_TEMP\gate" -Recurse -Filter result.json) {
             foreach ($c in (Get-Content $f.FullName -Raw -Encoding utf8 | ConvertFrom-Json).checks.PSObject.Properties) {

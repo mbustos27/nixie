@@ -16,6 +16,10 @@ function Pb121-Show($Element) {
     [void][OffscreenUi]::SetFocus($Element)
     $p = $null
     if ($Element.TryGetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern, [ref]$p)) { try { $p.ScrollIntoView() } catch { } }
+    Start-Sleep -Milliseconds 400
+    # a little further, so its whole card shows in the pictures
+    $at = [OffscreenUi]::ScrollPage($script:hwnd, $script:ui.Id, -1)
+    if ($at -ge 0) { [void][OffscreenUi]::ScrollPage($script:hwnd, $script:ui.Id, [Math]::Min(100, $at + 2)) }
     Start-Sleep -Milliseconds 900
 }
 function Pb121-Text([string]$Part) { $t = Find-Ui -Name $Part -Type 'Text' -Contains -OffscreenToo; if ($t) { [string]$t.Current.Name } else { '' } }
@@ -50,7 +54,7 @@ if ($pb121Go) {
     Shot 'speed-1-before'
     $pb121Was = "$(Pb121-Choice 'Quality at home') / $(Pb121-Choice 'Quality away from home')"
     [void](Invoke-Element $pb121Go)
-    $pb121Done = Wait-Until { $t = Pb121-Text 'About '; if ($t -match '^About [\d.]+ [kMG]bps$') { $t } else { $n = Pb121-Text 'measure the connection'; if ($n) { $n } } } -Seconds 40 -PollMs 300
+    $pb121Done = Wait-Until { $t = @(S111-Texts | Where-Object { $_ -match '^About [\d.]+ [kM]bps$' })[0]; if ($t) { $t } else { $n = Pb121-Text 'measure the connection'; if ($n) { $n } } } -Seconds 40 -PollMs 300
     $pb121Away = Wait-Ui -Name 'Use the suggested quality away from home' -Type 'Button' -OffscreenToo -Seconds 5
     if ($pb121Away) { Pb121-Show $pb121Away }
     Shot 'speed-2-result'
@@ -79,14 +83,14 @@ if ($pb121Toggle -and $pb121Save) {
     $pb121Back = Wait-Ui -Name $pb121Use -Type 'Button' -OffscreenToo -Seconds 10
     Start-Sleep -Milliseconds 500
     Shot 'silo-2-this-pc'
-    Pb121-Check 'a switch turned here is only on this PC, and Silo is sent nothing' ([bool]$pb121Back -and (Pb121-Text $pb121Line) -like '*Only on this PC.' -and (Pb121-Writes $pb121Mark).Count -eq 0) `
-        "$(Pb121-Text $pb121Line); writes: $((Pb121-Writes $pb121Mark).Count)"
+    Pb121-Check 'a switch turned here is only on this PC, and Silo is sent nothing' ([bool]$pb121Back -and (Pb121-Text $pb121Line) -like '*Only on this PC.' -and @(Pb121-Writes $pb121Mark).Count -eq 0) `
+        "$(Pb121-Text $pb121Line); writes: $(@(Pb121-Writes $pb121Mark).Count)"
     if ($pb121Back) {
         $pb121B = $pb121Back.Current.BoundingRectangle; $pb121S = (Pb121-Switch).Current.BoundingRectangle; $pb121W = [OffscreenUi]::Root($script:hwnd, $script:ui.Id).Current.BoundingRectangle
         Pb121-Check 'Use profile''s stands left of its switch, whole, in the window' ($pb121B.Width -gt 0 -and $pb121B.Right -le $pb121S.Left + 1 -and $pb121B.Left -ge $pb121W.Left -and $pb121S.Right -le $pb121W.Right) "button $pb121B; switch $pb121S; window $pb121W"
         [void](Invoke-Element $pb121Back)
         $pb121Gone = Wait-Until { if (-not (Pb121-Button $pb121Use)) { $true } } -Seconds 10
-        Pb121-Check 'Use profile''s puts the profile''s value back' ([bool]$pb121Gone -and (Pb121-On) -eq $pb121First -and (Pb121-Writes $pb121Mark).Count -eq 0) "switch $(Pb121-On), was $pb121First"
+        Pb121-Check 'Use profile''s puts the profile''s value back' ([bool]$pb121Gone -and (Pb121-On) -eq $pb121First -and @(Pb121-Writes $pb121Mark).Count -eq 0) "switch $(Pb121-On), was $pb121First"
 
         [void](Invoke-Element (Pb121-Switch))
         [void](Wait-Ui -Name $pb121Use -Type 'Button' -OffscreenToo -Seconds 10)
@@ -95,7 +99,7 @@ if ($pb121Toggle -and $pb121Save) {
         [void](Invoke-Element $pb121Save)
         $pb121Said = Wait-Until { $t = Pb121-Text 'Saved to your Silo profile'; if ($t) { $t } } -Seconds 15
         Shot 'silo-3-saved'
-        $pb121Sent = Pb121-Writes $pb121Mark
+        $pb121Sent = @(Pb121-Writes $pb121Mark)
         Pb121-Check 'Save to Silo profile writes that one setting, and it comes from the profile' ([bool]$pb121Said -and $pb121Sent.Count -eq 1 -and (Pb121-Text $pb121Line) -like '*From your Silo profile.' -and (Pb121-On) -ne $pb121First) `
             "$pb121Said; writes: $($pb121Sent.Count); $(Pb121-Text $pb121Line)"
     }
