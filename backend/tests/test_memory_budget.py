@@ -124,14 +124,14 @@ class CommandTest(BridgeCase):
 class _Mpv:
     def __init__(self):
         self.demuxer_max_bytes = 150 * MiB
-        self.demuxer_max_back_bytes = 150 * MiB
+        self.demuxer_max_back_bytes = 50 * MiB
         self.demuxer_readahead_secs = 1
 
 
 class _Refusing(_Mpv):
     """An mpv whose property write does not take (a wrong name or a rejected value)."""
 
-    demuxer_max_back_bytes = 150 * MiB
+    demuxer_max_back_bytes = 50 * MiB
 
     def __setattr__(self, name, value):
         if name != "demuxer_max_back_bytes":
@@ -143,7 +143,7 @@ def _player_stand_in(mpv):
     from jellyfin_mpv_shim import player
     pm = types.SimpleNamespace(
         _player=mpv, _render_written=set(), menu=None,
-        _render_pristine={"demuxer-max-bytes": 150 * MiB, "demuxer-max-back-bytes": 150 * MiB,
+        _render_pristine={"demuxer-max-bytes": 150 * MiB, "demuxer-max-back-bytes": 50 * MiB,
                           "demuxer-readahead-secs": 1})
     for name in ("_apply_render_preset", "_apply_render_presets", "_pack_applied", "_apply_memory_cap"):
         setattr(pm, name, types.MethodType(getattr(player.PlayerManager, name), pm))
@@ -182,10 +182,10 @@ class ApplyTest(unittest.TestCase):
         self.pm._player.demuxer_max_bytes = 77 * MiB  # the user's own mpv.conf
         self._play()
         self.assertEqual(self.pm._player.demuxer_max_bytes, 77 * MiB)
-        self.assertEqual(self.pm._player.demuxer_max_back_bytes, 150 * MiB)
+        self.assertEqual(self.pm._player.demuxer_max_back_bytes, 50 * MiB)
 
     def test_a_large_or_huge_preset_chosen_after_a_cap_is_not_reset(self):
-        # the review's M1: item 1 gets the cap, the user then picks Large, item 2 must get Large's 400/100, not 150/150
+        # the review's M1: item 1 gets the cap, the user then picks Large, item 2 must get Large's 400/100, not 150/50
         from jellyfin_mpv_shim import player
         mb.BUDGET.set(384)
         self._play()
