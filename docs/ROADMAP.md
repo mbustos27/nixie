@@ -1,5 +1,16 @@
 # Nixie roadmap
 
+Updated 2026-12-21, 10:18 PM PT: **1.21 is merged into one build on the owner's PC** (local branch `wip/rel-1.21`; not pushed, no version bump, not released).
+
+- **New since the entries below:** the mini player in any size, kept at its edge and monitor; "Suggest to a friend" on Jellyfin's cards; Shuffle in mixed libraries.
+- **Friends and Watch together:** a removed friend's invite asks first, a second window takes over the inbox, links clicked while Nixie starts are kept, the player says why a party ended, a damaged key file has a way back.
+- **Silo settings:** each says where its value comes from, also a value set for one device; a pick is never lost. Checked on the real QA Silo, 10 of 10.
+- **1.20.1's open Minors are fixed,** and so are the first PC bug hunt's ten findings.
+- **Checked:** 10,240 Core tests pass; 2 failed (a test's made-up list name; a port in use) and pass after a fix and a rerun. 2,671 of 2,671 UI tests. Backend tests and the basics gate on this build are still running.
+- **Queued for 1.21.1:** on monitors of different sizes the mini player can open on the other one; a person's first row is cut at 900 x 600; several addresses together can fill a friend's inbox.
+- **Not checked:** two real PCs, a real router, a browser opening a link, Narrator by ear, 150% scaling.
+- **TV:** 1.5 (For you on Silo) is built and has one focus fix left; its speed check and the friend inbox are built and in checks.
+
 Updated 2026-12-21, 7:34 PM PT: **Subtitle tools are in the player** (for 1.21; no release, no tag). The engine merged at 1:36 PM now has its screen.
 
 - **Sync by ear:** press "I hear it" and "I see it" on the same line, or pick the line just heard from the track's own text, on Silo and Jellyfin.
