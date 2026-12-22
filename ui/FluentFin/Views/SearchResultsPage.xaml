@@ -105,6 +105,29 @@
             Grid.Row="2"
             Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.Results.IsLoaded), Mode=OneWay}">
             <StackPanel Spacing="28">
+                <!--
+                    1.21.1 (R1): a kind that couldn't be read ("Movies couldn't be searched"), above the results that did come,
+                    with Try again (the search again). Collapsed when there is nothing to say (no room kept for it). The same
+                    bar as LoadStateView's warning.
+                -->
+                <InfoBar
+                    x:Name="SearchNoteBar"
+                    CornerRadius="{StaticResource GlassCardCornerRadius}"
+                    IsClosable="False"
+                    IsOpen="{x:Bind ViewModel.HasSearchNote, Mode=OneWay}"
+                    Message="{x:Bind ViewModel.SearchNoteHelp, Mode=OneWay}"
+                    Severity="Warning"
+                    Title="{x:Bind ViewModel.SearchNote, Mode=OneWay}"
+                    Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.HasSearchNote), Mode=OneWay}">
+                    <InfoBar.ActionButton>
+                        <Button
+                            x:Name="SearchNoteRetryButton"
+                            Command="{x:Bind ViewModel.Results.RetryCommand}"
+                            Content="Try again"
+                            Style="{StaticResource NixieCompactButtonStyle}" />
+                    </InfoBar.ActionButton>
+                </InfoBar>
+
                 <!--  Nixie 1.5: the top result (All only): its card, and beside it its title, kind and year, and why it matched  -->
                 <StackPanel
                     x:Name="TopResultSection"
