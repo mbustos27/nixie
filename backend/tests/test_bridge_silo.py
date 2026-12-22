@@ -1412,7 +1412,7 @@ class EndedSessionTriesAgainTest(SiloBridgeCase):
         self.assertEqual(self.wait_now(), 60, "the second wait is 60 s")
 
     def test_a_final_answer_from_the_new_plan_ends_the_tries(self):
-        for code in (bridge_silo.REFUSED, bridge_silo.NOT_FOUND):
+        for code in (bridge_silo.UPDATE_REQUIRED, bridge_silo.NOT_FOUND):
             with self.subTest(code=code):
                 self.bridge._silo_restarted.clear()
                 self.bridge._silo_retry = None
@@ -1422,6 +1422,19 @@ class EndedSessionTriesAgainTest(SiloBridgeCase):
                 for _ in range(3):
                     self.later()
                     self.assertEqual(self.end(), [], "asked again")
+
+    def test_a_passing_refusal_is_asked_again_and_then_takes(self):
+        # Silo coming up again refuses for want of room, then has it
+        self.pm.next_play = self.silo_error(bridge_silo.REFUSED)
+        self.assertEqual(len(self.end()), 1)
+        self.assertIsNotNone(self.bridge._silo_retry)
+        self.later()
+        self.pm.on_negotiate = lambda: self.video.playback_info.update(
+            PlaySessionId="s2")
+        self.assertEqual(len(self.end()), 1)
+        self.assertEqual(self.video.playback_info["PlaySessionId"], "s2")
+        self.later()
+        self.assertEqual(self.end(), [])
 
     def test_the_wait_starts_over_for_another_session(self):
         for _ in range(3):

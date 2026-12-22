@@ -2443,8 +2443,10 @@ class Bridge:
     SILO_RETRY_S = 30.0
     SILO_RETRY_MAX_S = 300.0
     #: What a new plan answered that no later ask will change: no retry.
-    SILO_RETRY_NEVER = (bridge_silo.REFUSED, bridge_silo.NOT_FOUND,
-                        bridge_silo.UPDATE_REQUIRED)
+    #: Not ``refused``: Silo's passing refusals come as that too (no room to
+    #: transcode, a node still starting), and ending there lost the rest of
+    #: the viewing's progress. The waits grow and only the first says so.
+    SILO_RETRY_NEVER = (bridge_silo.NOT_FOUND, bridge_silo.UPDATE_REQUIRED)
 
     def _silo_retry_wait(self, tries, error):
         """Seconds until try ``tries`` + 1 of an ended session's restart
