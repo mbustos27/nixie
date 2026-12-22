@@ -106,7 +106,8 @@ Do not upload the files to VirusTotal or any other online scanner without the ow
   the release from `CHANGELOG.md`'s section, as a draft until every file is up. Unticked, it stops after the checks and keeps the
   files as the run's artifact.
 - **Checks failed for the runner's own reasons?** Fix the workflow and run it again with that run's number as **package_run**: the same files are
-  checked and published, with no new build. The tag goes on the commit they were built from.
+  checked and published, with no new build. The tag goes on that
+  run's commit, and only when nothing but the workflows, the docs and the site changed since the files were built.
 - **libmpv and its sources** come from an earlier release's own files (`LIBMPV_FROM`), checked against their hashes. A new libmpv
   is still built as section 2 says.
 - **Left to the build PC:** the basics gate, the upgrade test in Windows Sandbox and the Defender scan. The release notes say when they

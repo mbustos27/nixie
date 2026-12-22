@@ -75,7 +75,7 @@ leaves nothing behind.
   joined before the router had answered. [What was checked](docs/SECURITY-REVIEW.md).
 
 **Verified:** built and tested on GitHub's Windows runner, not on the build PC. Core tests 9,775 passed and UI tests 2,655 passed;
-the backend's bridge tests pass; the package checks pass on these files, off-screen against a test server: sign in, relaunch, play, stop,
+the backend's bridge tests pass; the package checks pass on these files (152 of 152), off-screen against a test server: sign in, relaunch, play, stop,
 close, the launcher and the update switch.
 
 **Not checked:** the basics gate (menus, rows, player controls in the themes), so the mini player and SyncPlay fixes were never
