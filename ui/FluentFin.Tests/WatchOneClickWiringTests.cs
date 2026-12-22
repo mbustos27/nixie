@@ -1,0 +1,139 @@
+using System.Text.RegularExpressions;
+
+namespace FluentFin.Tests;
+
+/// <summary>
+/// Nixie 1.23 (one-click invites): what the app's side must keep for the flow in Core (WatchFlowTests) to reach a person: the party has the friend
+/// inbox's relay (1.21 and 1.22 built the relay's room and never gave it to the party, so it could not be used), the invite screen leads with Invite
+/// and keeps the older ways whole under "Connect another way", a friend's invite has a card with named buttons, the player has its chip and Leave,
+/// and each friend's row opens the screen for that friend.
+/// </summary>
+public sealed class WatchOneClickWiringTests
+{
+	private static string Read(params string[] parts) => File.ReadAllText(Path.Combine([FlyleafEngineTests.RepoRoot, .. parts])).Replace("\r\n", "\n");
+
+	private static string Dialog => Read("FluentFin", "Dialogs", "Views", "WatchTogetherDialog.xaml");
+
+	private static string App => Read("FluentFin", "App.xaml.cs");
+
+	[Fact]
+	public void TheParty_IsGivenTheFriendInboxsRelay_AndTheFlowFollowsThePlayerAndTheSignIn()
+	{
+		Assert.Matches(@"party\.Relay = Core\.Social\.Relay\.WatchRelay\.FromInbox\(", App);
+		Assert.Matches(@"flow\.CanShow = \(\) => Services\.FriendLinks\.CanTell;", App); // never over a film or the sign-in screen
+		Assert.Matches(@"flow\.Said \+= Core\.ItemUserData\.Say;", App);
+		var follow = Regex.Match(App, @"Services\.FriendLinks\.Follow\(\(\) =>\s*\{(?<body>[^}]*)\}\);", RegexOptions.Singleline);
+		Assert.True(follow.Success, "what is looked at when the player closes or somebody signs in");
+		Assert.Contains("inbox.SayWhoAsks();", follow.Groups["body"].Value);
+		Assert.Contains("watchFlow.Look();", follow.Groups["body"].Value);
+		Assert.Matches(@"Controls\.WatchInviteCard\.Listen\(watchFlow, Dialogs\);", App);
+	}
+
+	[Fact]
+	public void TheRelay_IsOnOnlyWhileTheFriendInboxIs()
+	{
+		var relay = Read("FluentFin.Core", "Social", "Relay", "WatchRelay.cs");
+		Assert.Matches(@"FromInbox\(FriendInbox inbox,[^)]*\) =>\s*new\(\(\) => inbox\.Enabled && ", relay);
+	}
+
+	[Fact]
+	public void TheScreen_LeadsWithInvite_AndKeepsTheOlderWaysWholeUnderConnectAnotherWay()
+	{
+		var xaml = Dialog;
+		var (open, close) = (xaml.IndexOf("<Expander", StringComparison.Ordinal), xaml.IndexOf("</Expander>", StringComparison.Ordinal));
+		Assert.True(open > 0 && close > open, "the expander");
+		var (first, advanced, after) = (xaml[..open], xaml[open..close], xaml[close..]);
+		Assert.Matches(@"Header=""Connect another way""\s+IsExpanded=""\{x:Bind ViewModel\.AdvancedOpen, Mode=TwoWay\}""", advanced);
+
+		// one-click: before the expander, each with its Narrator name
+		foreach (var (name, says) in new[] { ("InviteButton", "ViewModel.InviteName"), ("JoinInviteButton", "ViewModel.JoinInviteName"), ("NotNowButton", "ViewModel.NotNowName") })
+		{
+			Assert.Matches($@"x:Name=""{name}""[^>]*AutomationProperties\.Name=""\{{x:Bind {Regex.Escape(says)}, Mode=OneWay\}}""", first);
+		}
+
+		foreach (var name in new[] { "StatusText", "RouteText", "PendingText", "InviteToBox", "TurnOnInboxButton", "WhatInboxDoesText", "NoFriendsText", "RelayFactsText", "NoticeText", "LeaveButton" })
+		{
+			Assert.Contains($"x:Name=\"{name}\"", first); // Leave and the notice are never folded away
+		}
+
+		Assert.Matches(@"x:Name=""InviteToBox""[^>]*AutomationProperties\.Name=""Friend to watch with""", first);
+		Assert.Matches(@"x:Name=""PendingText""\s+AutomationProperties\.LiveSetting=""Assertive""", first); // Narrator hears an invite that arrives while the screen is open
+
+		// nothing a person must copy, paste or type there, and no router words: the words of the first part
+		var words = string.Join(" | ", Regex.Matches(first, @"(?:Text|Content|Header|PlaceholderText|AutomationProperties\.Name)=""(?<w>[^{""][^""]*)""").Select(m => m.Groups["w"].Value));
+		Assert.DoesNotMatch(@"(?i)\bport\b|address|paste|copy|code|STUN|router|\bIP\b", words);
+		Assert.DoesNotContain("<TextBox", first);
+
+		// the older ways: every control they had, inside, by the names the 1.20 and 1.21 harness steps use
+		foreach (var name in new[] { "AddressBox", "PortBox", "CreateInviteButton", "CreateDirectInviteButton", "InviteBox", "CopyInviteButton", "AnswerBox", "ConnectButton", "AnswerOutBox", "CopyAnswerButton", "SendToBox", "SendToFriendButton", "FromInboxText", "JoinBox", "JoinButton", "JoinAnywayButton", "CancelJoinButton", "WarningText" })
+		{
+			Assert.Contains($"x:Name=\"{name}\"", advanced);
+			Assert.DoesNotContain($"x:Name=\"{name}\"", first);
+		}
+
+		Assert.DoesNotContain("x:Name=", after);
+	}
+
+	[Fact]
+	public void JoinOnTheScreen_ClosesIt_OnWhicheverModelItIsGiven()
+	{
+		var code = Read("FluentFin", "Dialogs", "Views", "WatchTogetherDialog.xaml.cs");
+		var setter = Regex.Match(code, @"public WatchTogetherViewModel\? ViewModel\s*\{.*?set\s*\{(?<body>.*?)\n\t\t\}\n\t\}", RegexOptions.Singleline);
+		Assert.True(setter.Success);
+		Assert.Contains("value.Close = Hide;", setter.Groups["body"].Value);
+		Assert.Contains("ViewModel.Close = null;", code); // a closed screen is never hidden again by a late Join
+	}
+
+	[Fact]
+	public void TheInviteCard_IsAWindowNotice_ReachedByTheDpad_ThatNoUndoKeyAnswers()
+	{
+		var card = Read("FluentFin", "Controls", "WatchInviteCard.cs");
+		Assert.Matches(@"UndoNotices\.Shared\.Show\(s_owner, card, null, \(\) => join\.Focus\(FocusState\.Keyboard\), reachable: true\);", card);
+		Assert.Contains("AutomationProperties.SetName(join, pending.JoinName);", card);
+		Assert.Contains("AutomationProperties.SetName(notNow, pending.NotNowName);", card);
+		Assert.Contains("NoticeFocus.OnKeyDown(e, ownKeys: true, join, notNow)", card); // Left and Right between them, Up, B or Esc back
+		Assert.Contains("RaiseNotificationEvent(", card); // Narrator hears it as it appears, the focus stays where it was
+		Assert.Contains("Tag = UndoToast.NoticeTag", card); // not a menu: a page's arrival does not wait it out
+		Assert.Contains("pending is not null && !screenOpen", card); // the invite screen has the same Join: never two at once
+		// Join is pressed, never run by the card showing
+		var joins = Regex.Matches(card, @"flow\.JoinAsync\(\)");
+		Assert.Single(joins);
+		Assert.Matches(@"join\.Click \+= async \(_, _\) =>\s*\{[^}]*flow\.JoinAsync\(\)", card);
+	}
+
+	[Fact]
+	public void ThePlayer_HasTheChipAndLeave_InTheTopBar()
+	{
+		var xaml = Read("FluentFin", "Controls", "MpvPlayerControls.xaml");
+		var top = Regex.Match(xaml, @"x:Name=""TopBar"".*?<!--  the wheel's volume", RegexOptions.Singleline);
+		Assert.True(top.Success);
+		var bar = top.Value;
+		Assert.Matches(@"x:Name=""WatchChip""\s+Grid\.Column=""1""", bar);
+		Assert.Matches(@"x:Name=""WatchChip""[^>]*Visibility=""\{x:Bind VisibleIfText\(Controls\.WatchChip\), Mode=OneWay\}""", bar);
+		Assert.Matches(@"x:Name=""WatchChipText""[^>]*Text=""\{x:Bind Controls\.WatchChip, Mode=OneWay\}""[^>]*TextTrimming=""CharacterEllipsis""", bar);
+		// as every control of the bars: a click leaves the keyboard on the player
+		Assert.Matches(@"x:Name=""LeaveWatchButton""[^>]*AllowFocusOnInteraction=""False""[^>]*AutomationProperties\.Name=""Leave the watch party""[^>]*Click=""OnLeaveWatchClick""", bar);
+		Assert.Contains("private void OnLeaveWatchClick(object sender, RoutedEventArgs e) => Controls?.LeaveWatch?.Invoke();", Read("FluentFin", "Controls", "MpvPlayerControls.xaml.cs"));
+
+		var page = Read("FluentFin", "ViewModels", "VideoPlayerViewModel.Watch.cs");
+		Assert.Contains("controls.LeaveWatch = () => session.Leave(null);", page); // the party ends, the film goes on
+		Assert.Contains("bar.WatchChip = text;", page);
+		Assert.Matches(@"private void StopWatch\(\)\s*\{[^}]*WatchTogetherViewModel\.Playing = null;", page);
+	}
+
+	[Fact]
+	public void EachFriendsRow_OpensTheScreenForThatFriend_AndATitlesMenuNamesTheTitle()
+	{
+		var xaml = Read("FluentFin.Plugins", "Social", "Views", "FriendsPage.xaml");
+		var actions = Regex.Match(xaml, @"x:Name=""FriendActions"".*?</StackPanel>", RegexOptions.Singleline);
+		Assert.True(actions.Success, "the row's buttons");
+		Assert.Matches(@"AutomationProperties\.Name=""\{x:Bind social:WatchFlow\.WatchWithName\(Name\)\}""\s+Click=""OnWatchWith""\s+Content=""Watch together""\s+Tag=""\{x:Bind Id\}""", actions.Value);
+		Assert.Contains("Click=\"OnRemove\"", actions.Value);
+		Assert.Contains("WatchTogetherViewModel.ShowFor?.Invoke((sender as FrameworkElement)?.Tag as string, null)", Read("FluentFin.Plugins", "Social", "Views", "FriendsPage.xaml.cs"));
+
+		Assert.Contains("WatchTogetherViewModel.ShowFor?.Invoke(null, dto)", Read("FluentFin", "Converters", "JellyfinFlyoutConverter.cs"));
+		var commands = Read("FluentFin", "Dialogs", "DialogCommands.cs");
+		Assert.Contains("vm.Prepare(friendId, TitleOf(title));", commands);
+		Assert.Matches(@"if \(_watchOpen\)\s*\{\s*return;", commands); // a held W, a double click: one screen
+	}
+}

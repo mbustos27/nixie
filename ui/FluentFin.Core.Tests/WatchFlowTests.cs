@@ -581,6 +581,75 @@ public sealed class WatchFlowTests : IDisposable
 		}
 	}
 
+	// ---- the player and the window
+
+	[Fact]
+	public async Task The_players_chip_says_who_the_party_is_with_and_goes_when_it_ends()
+	{
+		var (sam, bob) = await Friends(Make("Sam"), Make("Bob"));
+		var (host, guest) = (new ConcurrentQueue<string>(), new ConcurrentQueue<string>());
+		using (new WatchPlayerLine(sam.Session, _ => { }, host.Enqueue))
+		using (new WatchPlayerLine(bob.Session, _ => { }, guest.Enqueue))
+		{
+			Assert.Empty(host); // no party: no chip
+			Assert.Null(await sam.Flow!.InviteAsync(sam.Friend));
+			await Until(() => bob.Flow!.Pending is not null);
+			Assert.Null(await bob.Flow!.JoinAsync());
+			await Together(sam, bob);
+			await Until(() => host.Count == 2 && guest.Count == 2);
+			Assert.Equal(["Waiting for Bob", "Watching with Bob"], host);
+			Assert.Equal(["Connecting to Sam", "Watching with Sam"], guest);
+
+			sam.Session.Leave(null); // Leave on the chip: the party ends on both sides, each is told why, and both chips go
+			await Ticking(() => !bob.Session.IsActive, bob);
+			await Until(() => host.Count == 3 && guest.Count == 3);
+			Assert.Equal(("", ""), (host.Last(), guest.Last()));
+			Assert.Equal(("You left the watch party.", "The watch party ended: Sam left or lost the connection."), (sam.Session.Status, bob.Session.Status));
+		}
+
+		// a party joined before the player opened has its chip at once; leaving the player takes the chip, not the party
+		Assert.Null(await sam.Flow.InviteAsync(sam.Friend));
+		var late = new ConcurrentQueue<string>();
+		var line = new WatchPlayerLine(sam.Session, _ => { }, late.Enqueue);
+		Assert.Equal(["Waiting for Bob"], late);
+		line.Dispose();
+		Assert.Equal(("", true), (late.Last(), sam.Session.IsActive));
+	}
+
+	[Fact]
+	public void A_notice_with_buttons_and_no_undo_is_reached_from_the_bottom_row_and_owns_no_undo_key()
+	{
+		var notices = new UndoNotices();
+		var (owner, took) = (new object(), 0);
+		bool Take()
+		{
+			took++;
+			return true;
+		}
+
+		notices.Show(owner, new object(), null, Take);
+		Assert.False(notices.Enter(null)); // words only, as before 1.23: nothing to go to
+		notices.Show(owner, new object(), null, Take, reachable: true); // the watch invite's card: Join, Not now
+		Assert.True(notices.Enter("the row"));
+		Assert.Equal(1, took);
+		Assert.Equal("the row", notices.CameFrom);
+		Assert.Null(notices.Newest);
+		Assert.False(notices.UndoNewest()); // Ctrl+Z and X never answer an invite
+
+		// with a change's notice above it, Undo is that one's and Down goes to the newest
+		var (other, undone) = (new object(), 0);
+		notices.Show(other, new object(), () =>
+		{
+			undone++;
+			return Task.CompletedTask;
+		}, () => false);
+		Assert.True(notices.UndoNewest());
+		Assert.Equal(1, undone);
+		Assert.True(notices.BottomOf(other) > notices.BottomOf(owner) - 0.5); // never in the same spot once measured
+		notices.Measured(owner, 100);
+		Assert.Equal(UndoNotices.Base + 100 + UndoNotices.Gap, notices.BottomOf(other));
+	}
+
 	// ---- the screen
 
 	[Fact]

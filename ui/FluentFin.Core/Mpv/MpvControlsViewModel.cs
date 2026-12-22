@@ -421,6 +421,19 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	public Task SetSpeedForWatch(double speed) => _send(Bridge.Commands.SetSpeed, new System.Text.Json.Nodes.JsonObject { ["speed"] = Math.Round(Math.Clamp(speed, 0.5, 2.0), 3) });
 	// end 1.19
 
+	/// <summary>Nixie 1.23: the watch party's chip in the top bar ("Watching with Sam"); empty while there is no party.</summary>
+	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(HasWatchChip))]
+	public partial string WatchChip { get; set; } = "";
+
+	public bool HasWatchChip => WatchChip.Length > 0;
+
+	public const string LeaveWatchText = "Leave";
+	public const string LeaveWatchName = "Leave the watch party";
+
+	/// <summary>Set by the player page: ends the party (the film goes on).</summary>
+	public Action? LeaveWatch { get; set; }
+
 	/// <summary>The watch party's line (who is in, how far apart), in the toast's place for a few seconds.</summary>
 	public void ShowWatchLine(string text) => ShowToast(text, TimeSpan.FromSeconds(Math.Clamp(text.Length / 12.0, 4, 12))); // why a party ended can be three sentences
 

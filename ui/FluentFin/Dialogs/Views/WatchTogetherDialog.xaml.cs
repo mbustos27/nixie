@@ -25,6 +25,7 @@ public sealed partial class WatchTogetherDialog : IViewFor<WatchTogetherViewMode
 			if (value is not null)
 			{
 				value.Post = act => _queue.TryEnqueue(() => act());
+				value.Close = Hide; // 1.23: Join on a friend's invite closes the screen (the title opens behind it)
 			}
 		}
 	}
@@ -35,9 +36,11 @@ public sealed partial class WatchTogetherDialog : IViewFor<WatchTogetherViewMode
 	{
 		InitializeComponent();
 		ViewModel!.Post = act => _queue.TryEnqueue(() => act());
+		ViewModel.Close = Hide;
 		Closed += (_, _) =>
 		{
 			ViewModel!.Post = null;
+			ViewModel.Close = null;
 			ViewModel.Dispose();
 		};
 	}

@@ -560,6 +560,11 @@
             PointerExited="OnBarPointerExited"
             Style="{StaticResource PlayerTopBarBaseStyle}"
             Visibility="{x:Bind VisibleFull(Controls.ControlsVisible, Controls.IsMini), Mode=OneWay}">
+            <!--  1.23: the title's column ends where the watch party's chip begins, so a long title never runs under it  -->
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
             <StackPanel Orientation="Horizontal" Spacing="16">
                 <Button
                     x:Name="BackButton"
@@ -593,6 +598,50 @@
                         Visibility="{x:Bind VisibleIfText(Controls.Subtitle), Mode=OneWay}" />
                 </StackPanel>
             </StackPanel>
+            <!--
+                Nixie 1.23 (one-click invites): who the watch party is with, and Leave (the film goes on). Shown with the bar, only while a
+                party is on. The words are the chip's; Narrator hears each change from the party's line (the toast), so this is not a live region.
+            -->
+            <Border
+                x:Name="WatchChip"
+                Grid.Column="1"
+                Margin="16,0,0,0"
+                Padding="14,4,4,4"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Center"
+                Background="{ThemeResource GlassPanelStrongSolidBrush}"
+                BorderBrush="{ThemeResource GlassStrokeBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Visibility="{x:Bind VisibleIfText(Controls.WatchChip), Mode=OneWay}">
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <FontIcon
+                        VerticalAlignment="Center"
+                        FontSize="16"
+                        Foreground="{ThemeResource GlassTextPrimaryBrush}"
+                        Glyph="&#xE716;" />
+                    <TextBlock
+                        x:Name="WatchChipText"
+                        MaxWidth="320"
+                        VerticalAlignment="Center"
+                        FontFamily="{StaticResource GlassTextFontFamily}"
+                        FontSize="15"
+                        Foreground="{ThemeResource GlassTextPrimaryBrush}"
+                        MaxLines="1"
+                        Text="{x:Bind Controls.WatchChip, Mode=OneWay}"
+                        TextTrimming="CharacterEllipsis" />
+                    <Button
+                        x:Name="LeaveWatchButton"
+                        MinHeight="36"
+                        Padding="12,4"
+                        AllowFocusOnInteraction="False"
+                        VerticalAlignment="Center"
+                        AutomationProperties.Name="Leave the watch party"
+                        Click="OnLeaveWatchClick"
+                        Content="Leave"
+                        ToolTipService.ToolTip="Leave the watch party. The film goes on." />
+                </StackPanel>
+            </Border>
             <!--  1.2.0 (button review P2): no shortcut sheet button here; ? and F1 open it from anywhere  -->
         </Grid>
 

@@ -34,6 +34,9 @@ public sealed class WatchFlow : IDisposable
 	/// </summary>
 	public const string RelayFacts = "If your two PCs can't connect directly, the party goes through Nixie's relay, the small server the friend inbox uses. It sees that two keys share a room, when, how much is sent and your IP address. The position, pause state, speed, title id and both names are encrypted between the two PCs: the relay can't read or change them.";
 
+	/// <summary>A friend's row's button, as Narrator says it.</summary>
+	public static string WatchWithName(string name) => $"Watch together with {name}";
+
 	public const string DirectLine = "Connected directly between your two PCs.";
 	public const string RelayedLine = "Connected through Nixie's relay. It can't read or change what is sent.";
 

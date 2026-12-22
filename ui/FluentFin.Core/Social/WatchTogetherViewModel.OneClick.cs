@@ -15,6 +15,12 @@ public sealed partial class WatchTogetherViewModel
 	public const string AdvancedDetail = "For a friend who doesn't use the friend inbox: an address and a port, or codes you send each other.";
 	public const string PickHeader = "Watch with";
 
+	/// <summary>Set by the app: opens the invite screen for a friend (their id; null: whoever is picked) and from a title (null: none), 1.23.</summary>
+	public static Func<string?, Jellyfin.Sdk.Generated.Models.BaseItemDto?, Task>? ShowFor { get; set; }
+
+	/// <summary>Set by the player page while it plays: the id of the item that plays; null with no player.</summary>
+	public static Func<string?>? Playing { get; set; }
+
 	private Task<WatchTitleRef?>? _title;
 	private IReadOnlyList<InboxRecipient> _inviteFriends = [];
 	private bool _pickedNobody; // opened for a friend who can't be invited: the picker stays empty until the user picks

@@ -310,13 +310,25 @@
                                         Text="{x:Bind Note, Mode=OneWay}"
                                         Visibility="{x:Bind HasNote, Mode=OneWay}" />
                                 </StackPanel>
-                                <Button
+                                <!--  Nixie 1.23 (one-click invites): the invite screen with this friend picked  -->
+                                <StackPanel
+                                    x:Name="FriendActions"
                                     Grid.Column="1"
-                                    MinHeight="40"
-                                    AutomationProperties.Name="{x:Bind RemoveName}"
-                                    Click="OnRemove"
-                                    Content="Remove"
-                                    Tag="{x:Bind Id}" />
+                                    Orientation="Horizontal"
+                                    Spacing="8">
+                                    <Button
+                                        MinHeight="40"
+                                        AutomationProperties.Name="{x:Bind social:WatchFlow.WatchWithName(Name)}"
+                                        Click="OnWatchWith"
+                                        Content="Watch together"
+                                        Tag="{x:Bind Id}" />
+                                    <Button
+                                        MinHeight="40"
+                                        AutomationProperties.Name="{x:Bind RemoveName}"
+                                        Click="OnRemove"
+                                        Content="Remove"
+                                        Tag="{x:Bind Id}" />
+                                </StackPanel>
                             </Grid>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>

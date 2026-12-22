@@ -9,17 +9,44 @@ public sealed class WatchPlayerLine : IDisposable
 	private readonly WatchTogetherSession _session;
 	private readonly Action<string> _show;
 	private readonly object _lock = new();
+	private readonly Action<string>? _chip;
 	private string? _last;
+	private string _lastChip = "";
 	private bool _active;
 
-	public WatchPlayerLine(WatchTogetherSession session, Action<string> show)
+	/// <param name="chip">1.23: the top bar's chip ("Waiting for Sam", "Watching with Sam"; empty: no party), now and at each change.</param>
+	public WatchPlayerLine(WatchTogetherSession session, Action<string> show, Action<string>? chip = null)
 	{
-		(_session, _show, _active) = (session, show, session.IsActive);
+		(_session, _show, _chip, _active) = (session, show, chip, session.IsActive);
 		session.Changed += OnChanged;
+		SayChip();
+	}
+
+	private void SayChip()
+	{
+		if (_chip is null)
+		{
+			return;
+		}
+
+		string chip;
+		lock (_lock)
+		{
+			chip = _session.ChipText;
+			if (chip == _lastChip)
+			{
+				return;
+			}
+
+			_lastChip = chip;
+		}
+
+		_chip(chip);
 	}
 
 	private void OnChanged()
 	{
+		SayChip();
 		string line;
 		lock (_lock)
 		{
@@ -37,5 +64,9 @@ public sealed class WatchPlayerLine : IDisposable
 		_show(line);
 	}
 
-	public void Dispose() => _session.Changed -= OnChanged;
+	public void Dispose()
+	{
+		_session.Changed -= OnChanged;
+		_chip?.Invoke(""); // the player is left: its chip goes with it (the party goes on)
+	}
 }
