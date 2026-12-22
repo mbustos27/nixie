@@ -38,6 +38,12 @@ public sealed class SiloPinLateAnswerTests
 		protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
 		{
 			var path = request.RequestUri!.AbsolutePath;
+			if (path == SiloEventsSocket.CapabilitiesPath)
+			{
+				// Silo's own: it asks for no proof here, whatever the profile
+				return new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent("""{"enabled":true}""", System.Text.Encoding.UTF8, "application/json") };
+			}
+
 			if (path == HoldPath)
 			{
 				HoldPath = null; // the first one only
@@ -67,5 +73,22 @@ public sealed class SiloPinLateAnswerTests
 
 		using var next = await _sessions.GetAsync(Key, "/api/v2/catalog?limit=1"); // and the session kept it
 		Assert.Equal(("access-2", "pin-proof"), (_silo.Requests[^1].Bearer, _silo.Requests[^1].ProfileToken));
+	}
+
+	// the live updates' capabilities take no proof: their 200 lifted the refusal (as "Silo takes the proof again"), so nothing asked for
+	// the PIN while every page stayed refused
+	[Fact]
+	public async Task AnAnswerThatChecksNoProof_DoesNotLiftTheRefusal()
+	{
+		await Assert.ThrowsAsync<SiloException>(() => _sessions.GetAsync(Key, "/api/v2/catalog?limit=1")); // 403: the proof is refused
+		var refused = _sessions.ProofRefusalOf(Key);
+		Assert.NotNull(refused);
+
+		using var capabilities = await _sessions.GetAsync(Key, SiloEventsSocket.CapabilitiesPath);
+
+		Assert.Equal(refused, _sessions.ProofRefusalOf(Key)); // still asked for
+		Assert.True(_sessions.ProofRefused(Key));
+		Assert.False(SiloSessions.ChecksProof(SiloEventsSocket.CapabilitiesPath + "?x=1"));
+		Assert.True(SiloSessions.ChecksProof("/api/v2/catalog?limit=1"));
 	}
 }

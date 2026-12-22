@@ -541,7 +541,11 @@ public sealed partial class SiloSessions
 		try
 		{
 			var answer = await api.GetAsync(pathAndQuery, session.AccessToken, session.ProfileId, session.ProfileToken, cancellationToken).ConfigureAwait(false);
-			NoteProofTaken(key, session); // 1.22 (the review's Minor 3)
+			if (ChecksProof(pathAndQuery))
+			{
+				NoteProofTaken(key, session); // 1.22 (the review's Minor 3)
+			}
+
 			return answer;
 		}
 		catch (SiloException locked) when (NoteProofRefusal(key, session, locked))
@@ -552,9 +556,16 @@ public sealed partial class SiloSessions
 		{
 			session = await RefreshAsync(key, session, cancellationToken).ConfigureAwait(false);
 			var again = session; // 1.22 (the review's Minor 1): the replay's own 403 for the proof is noted too
-			return await NotingAsync(key, again, () => api.GetAsync(pathAndQuery, again.AccessToken, again.ProfileId, again.ProfileToken, cancellationToken)).ConfigureAwait(false);
+			return await NotingAsync(key, again, () => api.GetAsync(pathAndQuery, again.AccessToken, again.ProfileId, again.ProfileToken, cancellationToken), ChecksProof(pathAndQuery)).ConfigureAwait(false);
 		}
 	}
+
+	/// <summary>
+	/// Nixie 1.22 (the review of the PIN prompt): whether Silo checks the profile's proof on that read. The live updates' capabilities
+	/// (<see cref="SiloEventsSocket.CapabilitiesPath"/>) take none, so their 200 says nothing about the proof: it lifted a refusal that
+	/// was still real, and the PIN was no longer asked for while every page stayed refused.
+	/// </summary>
+	internal static bool ChecksProof(string pathAndQuery) => !pathAndQuery.StartsWith(SiloEventsSocket.CapabilitiesPath, StringComparison.Ordinal);
 
 	/// <summary>
 	/// Nixie 1.10 (B2): an authenticated write with no body (<c>PUT</c>, <c>DELETE</c>) as the current session's profile, for
@@ -654,12 +665,16 @@ public sealed partial class SiloSessions
 	/// first try's filter no longer looks: a <c>403</c> for the proof there went unnoted (no words, no prompt). The replay is sent
 	/// through here, with the same filter that never catches.
 	/// </summary>
-	private async Task<T> NotingAsync<T>(string key, SiloKept session, Func<Task<T>> send)
+	private async Task<T> NotingAsync<T>(string key, SiloKept session, Func<Task<T>> send, bool checksProof = true)
 	{
 		try
 		{
 			var answer = await send().ConfigureAwait(false);
-			NoteProofTaken(key, session); // 1.22 (the review's Minor 3)
+			if (checksProof)
+			{
+				NoteProofTaken(key, session); // 1.22 (the review's Minor 3)
+			}
+
 			return answer;
 		}
 		catch (SiloException locked) when (NoteProofRefusal(key, session, locked))
