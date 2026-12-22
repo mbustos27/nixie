@@ -185,6 +185,25 @@ public sealed class SiloIndexNativeTests : IDisposable
 			&& !x.EndsWith("limit=1", StringComparison.Ordinal)); // no list read for people
 	}
 
+	// 1.21.1: the box sets are asked just before the people, from the same share of the hour: 300 of them left the people none
+	[Fact]
+	public async Task TheBoxSets_LeaveThePeoplePassMostOfItsHour()
+	{
+		var fake = new FakeSilo().WithFilms(800);
+		fake.Libraries = """{"items":[{"id":"1","name":"Movies","type":"movies","box_sets_enabled":true}]}""";
+		var silo = await SiloIndexReadsTests.Client(fake);
+		var client = Signed(silo);
+		client.Setup(x => x.GetUserViewsOrNull()).ReturnsAsync([SiloIndexReadsTests.MoviesLibrary]);
+		using var index = Index(client, silo, people: true);
+
+		await index.GetAsync();
+		await Until(() => fake.DetailRequests >= 200, "the people asked behind the box sets");
+		await index.Settled;
+
+		Assert.Equal(SiloCatalogRead.BoxSetLookupsPerDay, fake.Asked.Count(x => x.EndsWith("/box-set", StringComparison.Ordinal)));
+		Assert.Equal(SiloIndexReads.DetailsPerHour - SiloIndexReads.DetailsForPages - SiloCatalogRead.BoxSetLookupsPerDay, fake.DetailRequests);
+	}
+
 	[Fact]
 	public async Task AnIndexWithItsPeople_KeepsThem_ThroughANativeWholeRead_OnlyTheNewTitlesAsked_AndANativeSignInOpensTheLayersIndex()
 	{
