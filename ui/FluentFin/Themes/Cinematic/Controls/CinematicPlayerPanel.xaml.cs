@@ -180,6 +180,9 @@ public sealed partial class CinematicPlayerPanel : UserControl
 				}
 
 				break;
+			case nameof(MpvControlsViewModel.HasSubtitleTools): // 1.21
+				SubtitleToolsButton.Visibility = _controls?.HasSubtitleTools == true ? Visibility.Visible : Visibility.Collapsed;
+				break;
 			case nameof(MpvControlsViewModel.Title) or nameof(MpvControlsViewModel.Subtitle):
 				_itemFor = null;
 				if (_open is { } open)
@@ -505,6 +508,7 @@ public sealed partial class CinematicPlayerPanel : UserControl
 		}
 
 		SubtitleTools.Visibility = controls.HasSubtitleChoice ? Visibility.Visible : Visibility.Collapsed;
+		SubtitleToolsButton.Visibility = controls.HasSubtitleTools ? Visibility.Visible : Visibility.Collapsed; // 1.21
 		foreach (var (label, percent) in Sizes)
 		{
 			var on = controls.SubtitleSize == percent;
@@ -564,6 +568,13 @@ public sealed partial class CinematicPlayerPanel : UserControl
 	private void EarlierButton_Click(object sender, RoutedEventArgs e) => _ = _controls?.StepSubtitleDelay(-1, announce: true);
 
 	private void LaterButton_Click(object sender, RoutedEventArgs e) => _ = _controls?.StepSubtitleDelay(1, announce: true);
+
+	/// <summary>Nixie 1.21: this panel gives way to the Subtitle tools over the video.</summary>
+	private void SubtitleToolsButton_Click(object sender, RoutedEventArgs e)
+	{
+		Close(returnFocus: false);
+		_controls?.SetSubtitleToolsOpen(true);
+	}
 }
 
 /// <summary>

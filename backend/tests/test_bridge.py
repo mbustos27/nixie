@@ -1225,6 +1225,26 @@ class DispatchTest(BridgeCase):
         self.assertEqual(player.sub_delay, 0.2)
         self.assertEqual(self.runtime.journal, [])
 
+    def test_a_frame_rate_is_written_to_mpv_and_taken_back(self):
+        """1.21: ``set_subtitle_delay``'s ``scale`` is mpv's ``sub-speed``;
+        a plain delay after it puts 1 back, and one with none before it
+        never touches the property (the user's own mpv.conf)."""
+        self.connect_server()
+        player = self.runtime.pm._player
+        player.sub_speed = "mpv.conf's"
+        self.assertTrue(
+            self.send("set_subtitle_delay", {"seconds": 0.5})["ok"])
+        self.assertEqual(player.sub_speed, "mpv.conf's")
+        self.assertTrue(self.send("set_subtitle_delay",
+                                  {"seconds": 1.2, "scale": 25 / 24})["ok"])
+        self.assertEqual((player.sub_speed, player.sub_delay), (25 / 24, 1.2))
+        self.assertTrue(
+            self.send("set_subtitle_delay", {"seconds": 0})["ok"])
+        self.assertEqual((player.sub_speed, player.sub_delay), (1.0, 0.0))
+        self.assertEqual(self.code("set_subtitle_delay",
+                                   {"seconds": 0, "scale": 1.2}), "bad_args")
+        self.assertEqual((player.sub_speed, player.sub_delay), (1.0, 0.0))
+
     def test_unknown_fields_are_ignored(self):
         self.connect_server()
         self.assertTrue(self.send("set_volume", {"volume": 5,

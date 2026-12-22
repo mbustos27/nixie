@@ -908,4 +908,47 @@ public sealed class SiloPlaybackTests
 
 		Assert.True(condition());
 	}
+
+	// ---- 1.21: the text of a subtitle, for the player's Subtitle tools ----
+
+	private sealed class TextServer(HttpStatusCode status) : HttpMessageHandler
+	{
+		public readonly List<HttpRequestMessage> Requests = [];
+
+		protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+		{
+			Requests.Add(request);
+			return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent("WEBVTT") });
+		}
+	}
+
+	[Fact]
+	public async Task ASubtitlesText_ComesFromThePlansOwnLink_WithNoToken_AndNeverReachesTheLog()
+	{
+		var fake = new SiloPlaybackFake();
+		var texts = new TextServer(HttpStatusCode.OK);
+		var log = new CoreListLogger<SiloClient>();
+		var client = new SiloClient(log) { SubtitleHttp = new HttpClient(texts) };
+		var plays = client.BeginPlayback(new SiloApiTransport(new SiloApi(new HttpClient(fake), SiloPlaybackFake.Base), Token, SiloPlaybackFake.Profile));
+		var info = await plays.PlayInfoAsync(SiloPlaybackFake.Item, new SiloPlayOptions());
+		var session = info.Response!["PlaySessionId"]!.GetValue<string>();
+		SubtitleTextAsk Ask(int index, string? play) => new(SiloPlaybackFake.Item, null, play, index);
+
+		Assert.Equal("WEBVTT", await client.GetSubtitleText(Ask(4, session))); // embedded: Silo's combined 1
+		Assert.Equal("WEBVTT", await client.GetSubtitleText(Ask(7, session))); // the external one: combined 0
+		Assert.Null(await client.GetSubtitleText(Ask(6, session)));            // pictures
+		Assert.Null(await client.GetSubtitleText(Ask(4, "another")));
+		Assert.Equal(["1.vtt", "0.vtt"], texts.Requests.Select(r => r.RequestUri!.Segments[^1]));
+		Assert.All(texts.Requests, r =>
+		{
+			Assert.StartsWith(SiloPlaybackFake.Base + "/", r.RequestUri!.AbsoluteUri, StringComparison.Ordinal);
+			Assert.Empty(r.Headers);
+		});
+
+		var refused = new SiloClient(log) { SubtitleHttp = new HttpClient(new TextServer(HttpStatusCode.Found)) };
+		plays = refused.BeginPlayback(new SiloApiTransport(new SiloApi(new HttpClient(fake), SiloPlaybackFake.Base), Token, SiloPlaybackFake.Profile));
+		info = await plays.PlayInfoAsync(SiloPlaybackFake.Item, new SiloPlayOptions());
+		Assert.Null(await refused.GetSubtitleText(Ask(4, info.Response!["PlaySessionId"]!.GetValue<string>())));
+		Assert.DoesNotContain(log.Entries, l => l.Message.Contains("STSECRET", StringComparison.Ordinal) || l.Message.Contains(Token, StringComparison.Ordinal));
+	}
 }

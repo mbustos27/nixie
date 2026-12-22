@@ -2,9 +2,16 @@
 
 ## Unreleased
 
-Merged to `main` since 1.20.0, newest first. The first four entries are new since 1.20.1 and are in the app; the rest are
+Merged to `main` since 1.20.0, newest first. The first five entries are new since 1.20.1 and are in the app; the rest are
 engines with no screens yet and a site.
 
+- **Subtitle tools in the player (for 1.21; 2026-12-21, 7:34 PM PT).** Subtitles that are early or late can be synced by ear:
+  press as a line is said and again as it shows, or pick the line you just heard from a list. Two lines 10 minutes or more
+  apart also show a file made for another frame rate, and Nixie then stretches its times with mpv's `sub-speed`, so it
+  stays right to the end instead of drifting off again. The panel also searches for other subtitles, best match first,
+  on Jellyfin; on Silo it says it isn't available. It opens from Audio and subtitles, in all four themes.
+  - Known limits: the timing is for the title and track playing and isn't saved. A subtitle found shows up the next time
+    you play the title. When Silo restarts a converted stream part-way, sync again.
 - **Check your connection's speed in Settings (for 1.21; 2026-12-21, 6:44 PM PT).** Settings > Playback > Check speed measures the
   connection to the server for up to 12 seconds and suggests a quality. Nothing changes until you press Use at home or Use
   away. On Silo it reads pictures or seek-bar previews again, because Nixie knows of no speed test there, so a fast connection can read low.

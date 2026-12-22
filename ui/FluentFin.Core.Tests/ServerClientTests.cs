@@ -15,6 +15,7 @@ namespace FluentFin.Core.Tests;
 /// (<see cref="SessionInfo.Kind"/> at <see cref="ServerClient.Initialize"/>): <see cref="JellyfinClient"/> on Jellyfin, <see cref="SiloClient"/>
 /// on a native Silo sign-in. On a Jellyfin server the server sees exactly the requests it saw without the router.
 /// </summary>
+[Collection(SessionInfoCollection.Name)] // one of its sign-ins is the real SiloClient's, which sets the static SessionInfo
 public sealed class ServerClientTests
 {
 	/// <summary>Both of the router's interfaces, for a recording stand-in client.</summary>

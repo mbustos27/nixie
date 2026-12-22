@@ -25,7 +25,7 @@ namespace FluentFin.Core.Tests;
 /// time, the memory at its peak), and that it asks nothing before the index's read is in and Home's first row is shown, so it
 /// can't slow either. A fake answers at once (rule 2): its times are the app's own cost, not a real server's.
 /// </summary>
-[Collection(SessionInfoCollection.Name)]
+[Collection(TimedAloneCollection.Name)] // measures the whole process's memory; alone also keeps SessionInfo (static) to itself
 public sealed class TextPassMeasureTests(ITestOutputHelper output) : IDisposable
 {
 	private const int Films = MicroGenreFixture.SurveyFilms;

@@ -140,6 +140,11 @@ public sealed partial class MpvControlsViewModel
 	public void SetStatsOpen(bool open)
 	{
 		NotifyActivity();
+		if (open)
+		{
+			IsSubtitleToolsOpen = false; // 1.21: the two panels share one place
+		}
+
 		IsStatsOpen = open;
 	}
 

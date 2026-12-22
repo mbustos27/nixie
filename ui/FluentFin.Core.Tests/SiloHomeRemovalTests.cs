@@ -184,7 +184,7 @@ public sealed class SiloHomeRemovalTests : IDisposable
 		// played on another device meanwhile: a new resume point; the Undo would put the old one over it
 		_socket.OnNext(Changed(EpisodeId, TimeSpan.FromSeconds(40).Ticks));
 
-		Assert.True(SpinWait.SpinUntil(() => home.Notice is null, TimeSpan.FromSeconds(5)));
+		Assert.True(SpinWait.SpinUntil(() => home.Notice is null && home.ContinueItems.Count > 0, TimeSpan.FromSeconds(5)));
 		Assert.Equal(["The Twilight Zone"], Names(home.ContinueItems)); // back, as Silo has it
 		Assert.Equal([$"DELETE /api/v2/progress/{Episode}/position"], Writes);
 	}

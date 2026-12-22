@@ -701,6 +701,11 @@ class TicksAndTracksTest(unittest.TestCase):
             proto.validate_subtitle_delay({"seconds": 30}), 30.0)
         self.assertEqual(
             proto.validate_subtitle_delay({"seconds": 0}), 0.0)
+        # 1.21: the frame rate's scale, optional
+        self.assertEqual(proto.validate_subtitle_scale({}), 1.0)
+        self.assertEqual(proto.validate_subtitle_scale({"scale": None}), 1.0)
+        self.assertEqual(
+            proto.validate_subtitle_scale({"scale": 25 / 24}), 25 / 24)
         for check, args in (
                 (proto.validate_speed, {}),
                 (proto.validate_speed, {"speed": 0.49}),
@@ -709,6 +714,10 @@ class TicksAndTracksTest(unittest.TestCase):
                 (proto.validate_speed, {"speed": True}),
                 (proto.validate_speed, {"speed": None}),
                 (proto.validate_speed, {"speed": float("nan")}),
+                (proto.validate_subtitle_scale, {"scale": 0.89}),
+                (proto.validate_subtitle_scale, {"scale": 1.11}),
+                (proto.validate_subtitle_scale, {"scale": "1"}),
+                (proto.validate_subtitle_scale, {"scale": True}),
                 (proto.validate_subtitle_delay, {}),
                 (proto.validate_subtitle_delay, {"seconds": 30.1}),
                 (proto.validate_subtitle_delay, {"seconds": -30.1}),

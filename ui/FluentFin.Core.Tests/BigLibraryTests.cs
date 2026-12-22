@@ -291,7 +291,7 @@ public sealed class BigLibraryTests : IAsyncLifetime
 	[Fact]
 	public async Task APageThatNeverAnswers_IsAskedAgainSmaller_ThenTheReaderStops()
 	{
-		_delay = (start, _) => start == 0 ? TimeSpan.Zero : TimeSpan.FromSeconds(3);
+		_delay = (start, _) => start == 0 ? TimeSpan.Zero : TimeSpan.FromSeconds(8);
 		var reader = new LibraryPageReader(_client, Movies) { PageTimeout = TimeSpan.FromMilliseconds(300), Pause = (_, _) => Task.CompletedTask };
 
 		Assert.Equal(LibraryPageReader.FirstPageSize, (await reader.ReadFirstAsync())!.Count);
@@ -299,7 +299,7 @@ public sealed class BigLibraryTests : IAsyncLifetime
 		var timed = Stopwatch.StartNew();
 		Assert.Null(await reader.ReadNextAsync());
 
-		Assert.True(timed.Elapsed < TimeSpan.FromSeconds(2.5), $"three tries took {timed.Elapsed}");
+		Assert.True(timed.Elapsed < TimeSpan.FromSeconds(7), $"three tries took {timed.Elapsed}"); // waiting out one answer takes 8; a busy PC needed 3.3 for the three
 		Assert.Equal((true, false, LibraryPageReader.Tries + 1), (reader.HasFailed, reader.IsDone, reader.Requests));
 	}
 

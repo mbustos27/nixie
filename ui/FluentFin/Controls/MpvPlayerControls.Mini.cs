@@ -18,7 +18,7 @@ public sealed partial class MpvPlayerControls
 	private bool _miniSeekPressed;
 
 	/// <summary>The parts that leave the picture while it is the mini player (their own Visibility rules keep running; this puts them out again).</summary>
-	private UIElement[] MiniHidden => [SkipSuggestionCard, PillRow, VolumeIndicator, ToastIndicator, StatsPanel, HoverTime];
+	private UIElement[] MiniHidden => [SkipSuggestionCard, PillRow, VolumeIndicator, ToastIndicator, StatsPanel, SubtitleTools, HoverTime];
 
 	private void InitMini()
 	{
@@ -119,6 +119,7 @@ public sealed partial class MpvPlayerControls
 			Bindings.Update();
 			// 1.20.1: these two have no binding to put them back: cleared, the stats panel and an empty time box stood over the video
 			StatsPanel.Visibility = c.IsStatsOpen ? Visibility.Visible : Visibility.Collapsed;
+			SubtitleTools.Visibility = c.IsSubtitleToolsOpen ? Visibility.Visible : Visibility.Collapsed; // 1.21
 			HoverTime.Visibility = Visibility.Collapsed;
 			QueueFold();
 		}

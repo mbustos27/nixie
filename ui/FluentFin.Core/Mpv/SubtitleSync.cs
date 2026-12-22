@@ -34,6 +34,30 @@ public static class SubtitleSync
 	private static readonly double[] Scales = [1, 24 / Film, Film / 24, 25 / Film, Film / 25, 25d / 24, 24d / 25];
 
 	/// <summary>
+	/// 1.21: lines a plain delay explains this well are a plain delay. By ear, 23.976 and 24 fps are too near to tell apart sooner, and a
+	/// frame rate guessed wrong puts the end of a film 7 s off.
+	/// </summary>
+	public const double PlainTolerance = 0.35;
+
+	/// <summary>1.21: a scale of <see cref="Fit"/>'s in words: the frame rate the file was made for, and the video's; null when it is none (1).</summary>
+	public static (string File, string Video)? RatesOf(double scale)
+	{
+		(string Name, double Rate)[] rates = [("23.976", Film), ("24", 24), ("25", 25)];
+		foreach (var file in rates)
+		{
+			foreach (var video in rates)
+			{
+				if (file.Rate != video.Rate && Math.Abs(file.Rate / video.Rate - scale) < 1e-9)
+				{
+					return (file.Name, video.Name);
+				}
+			}
+		}
+
+		return null;
+	}
+
+	/// <summary>
 	/// The viewer pressed once when a line was said and once when it was shown, in either order, with <paramref name="delay"/> set. Both
 	/// presses are late by about the same, so that cancels out. Null when the answer is past ±30 s: more likely two different lines.
 	/// </summary>
@@ -67,7 +91,8 @@ public static class SubtitleSync
 				return (Timing: new SubtitleTiming(scale, offset), Off: offsets.Max(o => Math.Abs(o - offset)));
 			})
 			.Where(x => x.Off <= Tolerance)
-			.OrderBy(x => x.Off)
+			.OrderByDescending(x => x.Timing.Scale == 1 && x.Off <= PlainTolerance)
+			.ThenBy(x => x.Off)
 			.Select(x => x.Timing)
 			.FirstOrDefault();
 	}

@@ -113,7 +113,9 @@ Do not upload the files to VirusTotal or any other online scanner without the ow
 - **Left to the build PC:** the basics gate, the upgrade test in Windows Sandbox and the Defender scan. The release notes say when they
   weren't run.
 
-`.github\workflows\windows.yml` builds the app and runs both UI suites on every push to a `claude/` branch.
+`.github\workflows\windows.yml` builds the app and runs both UI suites and the backend's bridge tests on every push to a
+`claude/` branch that touches them. `windows-offscreen.yml` runs the player's Subtitle tools in the real app, off-screen, in the four
+themes and on the fake Silo server, with pictures.
 
 ## 4. Verify the zip
 
