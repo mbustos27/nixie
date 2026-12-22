@@ -651,6 +651,7 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 	// the server, so the server list can OFFER to stop asking on this network. Nothing is trusted here
 	private void SignedIn(SavedServer server, string userName, SavedUser? keep)
 	{
+		server.SettleTyped(SavedServerExtensions.NetworkNow()); // (the recheck's Major: an address typed for a saved server is saved only now)
 		server.NoteChosenNetwork(SavedServerExtensions.NetworkNow());
 		try
 		{
@@ -683,7 +684,8 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 	{
 		// 1.22 (the review's M2): a sign-in the person chose to make away from the server's known network worked: noted with
 		// the server, so the server list can OFFER to stop asking on this network. Nothing is trusted here
-		if (server.NoteChosenNetwork(SavedServerExtensions.NetworkNow()))
+		var settled = server.SettleTyped(SavedServerExtensions.NetworkNow()); // (the recheck's Major: saved only after the sign-in worked)
+		if (server.NoteChosenNetwork(SavedServerExtensions.NetworkNow()) || settled)
 		{
 			try
 			{

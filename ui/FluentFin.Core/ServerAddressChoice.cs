@@ -203,12 +203,74 @@ public static class ServerAddressChoice
 			if (serverId is null)
 			{
 				AllowedAt.Clear();
+				TypedAt.Clear();
 			}
 			else
 			{
 				AllowedAt.Remove(serverId);
+				TypedAt.Remove(serverId);
 			}
 		}
+	}
+
+	// ---- an address typed for a server that is already saved (the security review's Major, the recheck)
+
+	private static readonly Dictionary<string, (string Url, bool Local, NetworkFacts At)> TypedAt = new(StringComparer.Ordinal);
+
+	/// <summary>
+	/// The person typed <paramref name="url"/> and it answered with a saved server's id. The id is public, so that proves
+	/// nothing: the saved server keeps its addresses and its network. The typed address is where this run's sign-in to it
+	/// goes, on this network only (memory only), and it is saved only once a sign-in there worked (<see cref="TypedFor"/>).
+	/// </summary>
+	public static void Typed(string? serverId, string url, bool local, NetworkFacts now)
+	{
+		if (string.IsNullOrWhiteSpace(serverId))
+		{
+			return;
+		}
+
+		lock (Gate)
+		{
+			TypedAt[serverId] = (url, local, now with { Names = [.. now.Names] });
+		}
+	}
+
+	/// <summary>The address typed for this server in this run on this network, and whether it is a home-network one; null: none.</summary>
+	public static (string Url, bool Local)? TypedFor(string? serverId, NetworkFacts now)
+	{
+		lock (Gate)
+		{
+			return !string.IsNullOrWhiteSpace(serverId) && TypedAt.TryGetValue(serverId, out var typed) && Same(typed.At, now) ? (typed.Url, typed.Local) : null;
+		}
+	}
+
+	/// <summary>The typed address is dropped: the server's row was pressed, the sign-in was left, or it was settled.</summary>
+	public static void ForgetTyped(string? serverId)
+	{
+		lock (Gate)
+		{
+			if (!string.IsNullOrWhiteSpace(serverId))
+			{
+				TypedAt.Remove(serverId);
+			}
+		}
+	}
+
+	/// <summary>
+	/// Whether two addresses are one: the same scheme, host (whatever its case), port (written or the scheme's own:
+	/// http://host is http://host:80) and path, a trailing slash or not.
+	/// </summary>
+	public static bool SameAddress(string? a, string? b)
+	{
+		if (!Uri.TryCreate(a?.Trim(), UriKind.Absolute, out var one) || !Uri.TryCreate(b?.Trim(), UriKind.Absolute, out var other))
+		{
+			return !string.IsNullOrWhiteSpace(a) && string.Equals(a.Trim().TrimEnd('/'), b?.Trim().TrimEnd('/'), StringComparison.OrdinalIgnoreCase);
+		}
+
+		return string.Equals(one.Scheme, other.Scheme, StringComparison.OrdinalIgnoreCase)
+			&& string.Equals(one.Host, other.Host, StringComparison.OrdinalIgnoreCase)
+			&& one.Port == other.Port
+			&& string.Equals(one.AbsolutePath.TrimEnd('/'), other.AbsolutePath.TrimEnd('/'), StringComparison.Ordinal);
 	}
 
 	/// <summary>The same network as far as Windows tells: the same names, the same internet state.</summary>

@@ -242,6 +242,11 @@ public partial class SelectServerViewModel(ISettings settings,
 			ErrorMessage = notice.Message;
 		}
 
+		foreach (var saved in Servers)
+		{
+			Core.ServerAddressChoice.ForgetTyped(saved.AddressKey()); // 1.22: a sign-in at a typed address that was left: the address is dropped
+		}
+
 		ShowOffer(); // 1.22: a network the person signed in on by choice before
 
 		return Task.CompletedTask;
@@ -269,6 +274,7 @@ public partial class SelectServerViewModel(ISettings settings,
 			return;
 		}
 
+		Core.ServerAddressChoice.ForgetTyped(server.AddressKey()); // the row is the saved address, whatever was typed for it before
 		if (AsksFirst(server))
 		{
 			return;
@@ -650,7 +656,8 @@ public partial class SelectServerViewModel(ISettings settings,
 
 		// 1.22: a new server's local address is never the one the server reports of itself (LocalAddress: a container's, a
 		// loopback, unreachable from here, and used whenever this PC had no network name): the address that answered is kept
-		var server = Servers.FirstOrDefault(x => x.Id == info.Id) ?? new SavedServer()
+		var known = Servers.FirstOrDefault(x => x.Id == info.Id);
+		var server = known ?? new SavedServer()
 		{
 			Id = info.Id ?? "",
 			DisplayName = info.ServerName ?? "",
@@ -659,14 +666,17 @@ public partial class SelectServerViewModel(ISettings settings,
 		var networkNames = NetworkNames();
 		var isLocalAddress = url.IsLocalUrl() || server.LocalNetworkNames.SequenceEqual(networkNames);
 
-		if (isLocalAddress && server.LocalNetworkNames.Count > 0 && string.Equals(server.LocalUrl, url, StringComparison.OrdinalIgnoreCase) && !server.LocalNetworkNames.SequenceEqual(networkNames))
+		if (known is not null)
 		{
-			// 1.22: the same address typed on another network (a renamed Wi-Fi, the same home by cable): the first network
-			// stays the server's own (this one replaced it, so the first one then asked). Typing it is the yes for this
-			// network and this run only (the security review's Major 2: the id an address answers with is public, so this
-			// remembered a network for good before any sign-in). After a sign-in that works, the server list offers to
-			// remember the network
-			Core.ServerAddressChoice.Allow(server.AddressKey(), NetworkNow());
+			// 1.22 (the security review's Major 2, and its recheck): an address typed for a server that is already saved changes
+			// nothing saved. The id an address answers with is public, so any device can repeat it: the saved address and its
+			// network were replaced by the typed address and THIS network before any sign-in (the saved address with a
+			// trailing slash was enough), and every later start here sent the saved sign-in by itself. Typing it is the yes
+			// for this network and this run, and this run's sign-in goes to the typed address; a new address is saved only
+			// after a sign-in there worked (SettleTyped), and the same address on a new network is then offered, not taken
+			var now = NetworkNow();
+			Core.ServerAddressChoice.Allow(known.AddressKey(), now);
+			Core.ServerAddressChoice.Typed(known.AddressKey(), url, isLocalAddress, now);
 		}
 		else if (isLocalAddress)
 		{

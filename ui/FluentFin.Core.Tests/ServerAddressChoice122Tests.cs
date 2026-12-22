@@ -290,4 +290,46 @@ public sealed class ServerAddressChoice122Tests : IDisposable
 		var (tls, none) = ServerAddressChoice.Effective("", "https://[fd00::20]:8920");
 		Assert.Equal(new AddressChoice("https://[fd00::20]:8920", false), ServerAddressChoice.Decide(tls, none, [], Cafe));
 	}
+
+	// ---- an address typed for a saved server (the recheck's Major)
+
+	[Theory]
+	[InlineData("http://192.168.1.20:8096", "http://192.168.1.20:8096/", true)]   // a trailing slash
+	[InlineData("http://NAS.home.example:8096", "http://nas.home.example:8096", true)] // the host's case
+	[InlineData("HTTP://192.168.1.20:8096", "http://192.168.1.20:8096", true)]
+	[InlineData("http://nas.home.example", "http://nas.home.example:80/", true)]  // the scheme's own port, written or not
+	[InlineData("https://nas.home.example", "https://nas.home.example:443", true)]
+	[InlineData("http://nas.home.example/jellyfin/", "http://nas.home.example/jellyfin", true)]
+	[InlineData(" http://192.168.1.20:8096 ", "http://192.168.1.20:8096", true)]
+	[InlineData("http://192.168.1.20:8096", "https://192.168.1.20:8096", false)]  // another scheme
+	[InlineData("http://192.168.1.20:8096", "http://192.168.1.20:8097", false)]
+	[InlineData("http://192.168.1.20:8096", "http://192.168.1.21:8096", false)]
+	[InlineData("http://nas.home.example/jellyfin", "http://nas.home.example/Jellyfin", false)]
+	[InlineData("http://nas.home.example/a", "http://nas.home.example/b", false)]
+	[InlineData("", "", false)]
+	[InlineData(null, "http://192.168.1.20:8096", false)]
+	public void TwoWaysToWriteOneAddress_AreOneAddress(string? a, string? b, bool same)
+	{
+		Assert.Equal(same, ServerAddressChoice.SameAddress(a, b));
+		Assert.Equal(same, ServerAddressChoice.SameAddress(b, a));
+	}
+
+	[Fact]
+	public void ATypedAddress_IsKeptForItsServer_OnItsNetwork_ForThisRunOnly()
+	{
+		ServerAddressChoice.Typed("server-1", "http://192.168.1.77:8096", local: true, Cafe);
+
+		Assert.Equal(("http://192.168.1.77:8096", true), ServerAddressChoice.TypedFor("server-1", Cafe));
+		Assert.Null(ServerAddressChoice.TypedFor("server-1", Home));         // another network: not there
+		Assert.Null(ServerAddressChoice.TypedFor("server-1", CafeCaptive));  // nor the same name in another state
+		Assert.Null(ServerAddressChoice.TypedFor("server-2", Cafe));
+		Assert.Null(ServerAddressChoice.TypedFor(null, Cafe));
+
+		ServerAddressChoice.ForgetTyped("server-1");
+		Assert.Null(ServerAddressChoice.TypedFor("server-1", Cafe));
+
+		ServerAddressChoice.Typed("server-1", "http://192.168.1.77:8096", local: true, Cafe);
+		ServerAddressChoice.Forget("server-1");                               // the server was removed
+		Assert.Null(ServerAddressChoice.TypedFor("server-1", Cafe));
+	}
 }

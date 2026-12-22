@@ -646,6 +646,113 @@ public sealed class SignInAddress122Tests : IDisposable
 		Assert.False(den.SignInChoice(Cafe).AskFirst);
 	}
 
+	// ---- the recheck's Major: an address typed for a server that is already saved changes nothing saved before a sign-in works
+
+	/// <summary>
+	/// Away from home, the saved server's address is typed with a trailing slash (or in another case, or with its default
+	/// port), or ANOTHER home-network address is typed, and the device there answers with the server's public id. Until this
+	/// fix the saved address and network became the typed address and THIS network before any sign-in: home was forgotten,
+	/// and every later start here sent the saved sign-in by itself.
+	/// </summary>
+	[Theory]
+	[InlineData("http://192.168.1.20:8096/")]   // the saved address, with a trailing slash
+	[InlineData("HTTP://192.168.1.20:8096")]    // in another case
+	[InlineData("http://192.168.1.77:8096")]    // another home-network address
+	[InlineData("http://192.0.2.50:8096")]      // a public address
+	public async Task AnAddressTypedForASavedServer_AwayFromHome_ChangesNothingSaved_WhenTheSignInFailsOrIsLeft(string typed)
+	{
+		SavedServerExtensions.NetworkForTests.Value = Cafe;
+		var attic = Attic();
+		_servers.Add(attic);
+		var vm = Page();                                        // the device at the typed address answers with attic's id
+
+		await vm.CheckConnectivityAndGoToLoginCommand.ExecuteAsync(typed);
+
+		// the sign-in page opens for the saved server, and this run's sign-in goes to the typed address (typing it was the yes)
+		_navigation.Verify(x => x.NavigateTo("FluentFin.ViewModels.LoginViewModel", attic, false), Times.Once);
+		Assert.Equal(new AddressChoice(typed, false), attic.SignInChoice(Cafe));
+		Assert.True(attic.SignInIsAway(Cafe));                  // unproven: a refusal from there forgets no saved sign-in
+
+		// nothing saved changed: the address, home, what is remembered, the saved sign-in
+		void AssertAsSaved()
+		{
+			Assert.Equal((Lan, ""), (attic.LocalUrl, attic.PublicUrl));
+			Assert.Equal(["HomeWifi"], attic.LocalNetworkNames);
+			Assert.Empty(attic.TrustedNetworks);
+			Assert.Empty(attic.ChosenNetwork);
+			Assert.NotEmpty(Assert.Single(attic.Users).Password);
+			Assert.Same(attic, Assert.Single(_servers));
+		}
+
+		AssertAsSaved();
+
+		// the sign-in failed, or was left: back on the server list the typed address is dropped, and the row is the saved address
+		await vm.OnNavigatedTo(null!);
+		Assert.Equal(Lan, attic.SignInChoice(Cafe).Url);
+		Assert.False(vm.HasRememberOffer);
+		AssertAsSaved();
+
+		// a new run on this network asks, and at home the server still signs in by itself, at its saved address
+		ServerAddressChoice.Forget("attic");
+		Assert.Equal(new AddressChoice(Lan, true), attic.SignInChoice(Cafe));
+		Assert.Equal(new AddressChoice(Lan, true), attic.SignInChoice(CafeCaptive));
+		Assert.Equal(new AddressChoice(Lan, false), attic.SignInChoice(Home));
+		Assert.False(attic.SignInIsAway(Home));
+		AssertAsSaved();
+	}
+
+	[Fact]
+	public async Task AnAddressTypedForASavedServer_IsSavedOnlyAfterASignInThereWorked()
+	{
+		// the saved address typed again away from home: a sign-in that works saves nothing, and the network is offered
+		SavedServerExtensions.NetworkForTests.Value = Cafe;
+		var attic = Attic();
+		_servers.Add(attic);
+		var vm = Page();
+		await vm.CheckConnectivityAndGoToLoginCommand.ExecuteAsync(Lan + "/");
+		Assert.False(attic.SettleTyped(Cafe));
+		Assert.True(attic.NoteChosenNetwork(Cafe));
+		Assert.Equal((Lan, "HomeWifi"), (attic.LocalUrl, Assert.Single(attic.LocalNetworkNames)));
+		Assert.Empty(attic.TrustedNetworks);
+		await vm.OnNavigatedTo(null!);
+		Assert.True(vm.HasRememberOffer);
+
+		// the server moved at home: its new address typed there is saved once the sign-in worked, not before
+		SavedServerExtensions.NetworkForTests.Value = Home;
+		attic.ChosenNetwork = [];
+		const string moved = "http://192.168.1.77:8096";
+		await vm.CheckConnectivityAndGoToLoginCommand.ExecuteAsync(moved);
+		Assert.Equal(Lan, attic.LocalUrl);
+		Assert.Equal(new AddressChoice(moved, false), attic.SignInChoice(Home));
+		Assert.False(attic.SettleTyped(Cafe));                  // not on another network than the one it was typed on
+		Assert.True(attic.SettleTyped(Home));
+		Assert.Equal((moved, "HomeWifi"), (attic.LocalUrl, Assert.Single(attic.LocalNetworkNames)));
+		Assert.False(attic.SettleTyped(Home));                  // once
+		Assert.Equal(new AddressChoice(moved, false), attic.SignInChoice(Home));
+
+		// a public address typed for it (away from home): saved as its public one after the sign-in worked
+		SavedServerExtensions.NetworkForTests.Value = Cafe;
+		const string open = "https://192.0.2.60:8920";
+		await vm.CheckConnectivityAndGoToLoginCommand.ExecuteAsync(open);
+		Assert.Equal("", attic.PublicUrl);
+		Assert.True(attic.SettleTyped(Cafe));
+		Assert.Equal((moved, open), (attic.LocalUrl, attic.PublicUrl));
+		Assert.Equal(["HomeWifi"], attic.LocalNetworkNames);
+
+		// the row is the saved address (here, away: the public one), whatever was typed for the server before
+		await vm.CheckConnectivityAndGoToLoginCommand.ExecuteAsync("http://192.168.1.99:8096");
+		Assert.Equal("http://192.168.1.99:8096", attic.SignInChoice(Cafe).Url);
+		_asked.Clear();
+		await vm.OpenSavedServerCommand.ExecuteAsync(attic);
+		Assert.Equal([open], _asked);
+		Assert.Equal(open, attic.SignInChoice(Cafe).Url);
+
+		// both of the service's sign-in ends settle it, before the network is noted for an offer
+		var service = File.ReadAllText(Path.Combine(FlyleafEngineTests.RepoRoot, "FluentFin", "Services", "JellyfinAuthenticationService.cs"));
+		Assert.Equal(2, service.Split("server.SettleTyped(SavedServerExtensions.NetworkNow());").Length - 1);
+		Assert.True(service.IndexOf("server.SettleTyped(", StringComparison.Ordinal) < service.IndexOf("server.NoteChosenNetwork(", StringComparison.Ordinal));
+	}
+
 	// ---- what a typed address saves
 
 	[Fact]

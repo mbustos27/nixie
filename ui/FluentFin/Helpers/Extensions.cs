@@ -41,6 +41,11 @@ public static class SavedServerExtensions
 		}
 
 		var now = at ?? NetworkNow();
+		if (FluentFin.Core.ServerAddressChoice.TypedFor(server.AddressKey(), now) is { } typed)
+		{
+			return new(typed.Url, false); // the address the person typed for it in this run, here: typing it was the yes
+		}
+
 		var (local, open) = server.Addresses();
 		return FluentFin.Core.ServerAddressChoice.Decide(local, open, server.KnownNames(now), now, FluentFin.Core.ServerAddressChoice.Allowed(server.AddressKey(), now));
 	}
@@ -75,6 +80,40 @@ public static class SavedServerExtensions
 		}
 
 		server.ChosenNetwork = [];
+		return true;
+	}
+
+	/// <summary>
+	/// 1.22 (the security review's Major 2, the recheck): a sign-in at the address the person typed for this saved server
+	/// worked. Only now is a new address saved: a home-network one as the server's own, with this network (as typing it
+	/// always did, but before any sign-in); another as its public one. The address it already had, typed again, saves
+	/// nothing (on another network the server list then offers to remember it). True when something saved changed.
+	/// </summary>
+	public static bool SettleTyped(this SavedServer server, FluentFin.Core.NetworkFacts now)
+	{
+		var key = server.AddressKey();
+		if (FluentFin.Core.ServerAddressChoice.TypedFor(key, now) is not { } typed)
+		{
+			return false;
+		}
+
+		FluentFin.Core.ServerAddressChoice.ForgetTyped(key);
+		if (FluentFin.Core.ServerAddressChoice.SameAddress(typed.Url, server.LocalUrl) || FluentFin.Core.ServerAddressChoice.SameAddress(typed.Url, server.PublicUrl))
+		{
+			return false;
+		}
+
+		if (typed.Local)
+		{
+			server.LocalUrl = typed.Url;
+			server.LocalNetworkNames = [.. now.Names];
+			server.ChosenNetwork = [];
+		}
+		else
+		{
+			server.PublicUrl = typed.Url;
+		}
+
 		return true;
 	}
 
@@ -120,6 +159,11 @@ public static class SavedServerExtensions
 		{
 			var onPublicHost = HostOf(server.SiloUrl) is { Length: > 0 } host && string.Equals(host, HostOf(open), StringComparison.OrdinalIgnoreCase);
 			return !onPublicHost && FluentFin.Core.ServerAddressChoice.IsAway(server.SiloUrl, server.KnownNames(now), now);
+		}
+
+		if (FluentFin.Core.ServerAddressChoice.TypedFor(server.AddressKey(), now) is { } typed)
+		{
+			return FluentFin.Core.ServerAddressChoice.IsAway(typed.Url, [], now); // a typed address not yet proven by a sign-in: its refusal forgets nothing
 		}
 
 		var url = FluentFin.Core.ServerAddressChoice.Decide(local, open, server.KnownNames(now), now, allowed: true).Url;
