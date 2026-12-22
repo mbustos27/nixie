@@ -50,11 +50,12 @@ public static class SavedServerExtensions
 
 	/// <summary>
 	/// 1.22: the person's choice to sign in on this network without being asked (the server list's offer; typing the server's
-	/// address here). False, and nothing saved, on a network with no name.
+	/// address here). False, and nothing saved, on a network with no name of its own (none, or only a general one such as
+	/// "Network 2": <see cref="FluentFin.Core.ServerAddressChoice.CanRemember"/>).
 	/// </summary>
 	public static bool TrustNetwork(this SavedServer server, FluentFin.Core.NetworkFacts now)
 	{
-		if (now.Names.Count == 0)
+		if (!FluentFin.Core.ServerAddressChoice.CanRemember(now))
 		{
 			return false;
 		}
@@ -74,7 +75,7 @@ public static class SavedServerExtensions
 	/// </summary>
 	public static bool NoteChosenNetwork(this SavedServer server, FluentFin.Core.NetworkFacts now)
 	{
-		if (now.Names.Count == 0 || !server.SignInIsAway(now) || !FluentFin.Core.ServerAddressChoice.Allowed(server.AddressKey(), now) || server.ChosenNetwork.SequenceEqual(now.Names))
+		if (!FluentFin.Core.ServerAddressChoice.CanRemember(now) || !server.SignInIsAway(now) || !FluentFin.Core.ServerAddressChoice.Allowed(server.AddressKey(), now) || server.ChosenNetwork.SequenceEqual(now.Names))
 		{
 			return false;
 		}
@@ -85,7 +86,7 @@ public static class SavedServerExtensions
 
 	/// <summary>1.22: whether the server list may offer to remember this network for the server: the last sign-in chosen here worked, and it still asks.</summary>
 	public static bool OffersToRemember(this SavedServer server, FluentFin.Core.NetworkFacts now) =>
-		now.Names.Count > 0 && server.ChosenNetwork.SequenceEqual(now.Names) && server.SignInIsAway(now);
+		FluentFin.Core.ServerAddressChoice.CanRemember(now) && server.ChosenNetwork.SequenceEqual(now.Names) && server.SignInIsAway(now);
 
 	/// <summary>
 	/// 1.22: where a saved sign-in to this server goes now, and whether to ask first. A Silo server's goes to Silo's own

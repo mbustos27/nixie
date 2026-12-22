@@ -179,4 +179,46 @@ public sealed class ServerAddressChoice122Tests : IDisposable
 		Assert.EndsWith("Select Attic again to sign in anyway.", ask, StringComparison.Ordinal);
 		Assert.DoesNotContain("your server", notice + ask, StringComparison.OrdinalIgnoreCase);
 	}
+
+	// ---- a network with no name of its own is never remembered
+
+	[Theory]
+	[InlineData("Network", true)]
+	[InlineData("Network 2", true)]
+	[InlineData("network 17", true)]
+	[InlineData(" Network 3 ", true)]
+	[InlineData("Unidentified network", true)]
+	[InlineData("Identifying...", true)]
+	[InlineData("", true)]
+	[InlineData("   ", true)]
+	[InlineData("HomeWifi", false)]
+	[InlineData("Network of the Attic", false)]
+	[InlineData("Network 2a", false)]
+	[InlineData("Network2", false)]
+	[InlineData("Network ", true)]
+	[InlineData("My Network", false)]
+	public void AGeneralNetworkName_IsKnown(string name, bool generic)
+	{
+		Assert.Equal(generic, ServerAddressChoice.IsGenericName(name));
+		Assert.Equal(!generic, ServerAddressChoice.CanRemember(new NetworkFacts(true, [name])));
+	}
+
+	[Fact]
+	public void ANetworkWithNoNameOfItsOwn_IsNeverARememberedOne()
+	{
+		var hotelCable = new NetworkFacts(true, ["Network 2"]);
+		Assert.False(ServerAddressChoice.CanRemember(new NetworkFacts(true, [])));
+		Assert.False(ServerAddressChoice.CanRemember(new NetworkFacts(true, ["Network", "Unidentified network"])));
+		Assert.True(ServerAddressChoice.CanRemember(new NetworkFacts(true, ["Network 2", "HomeWifi"]))); // one name of its own is enough
+
+		// a remembered list that holds such a name (it can't be added now) is not honored: the address is still asked about
+		string[][] remembered = [["Network 2"], ["CafeWifi"]];
+		Assert.Same(HomeNames, ServerAddressChoice.KnownNames(HomeNames, remembered, hotelCable));
+		Assert.True(ServerAddressChoice.Decide(Lan, "", ServerAddressChoice.KnownNames(HomeNames, remembered, hotelCable), hotelCable).AskFirst);
+		Assert.Same(Cafe.Names, ServerAddressChoice.KnownNames(HomeNames, remembered, Cafe));
+
+		// and the question says why it is asked each time, naming what Windows calls the network
+		Assert.Equal(" Windows calls this network only “Network 2”, a name many networks share, so Nixie can't remember it and asks each time.", ServerAddressChoice.AskEachTime(hotelCable));
+		Assert.Equal(" Windows gives no name for this network, so Nixie can't remember it and asks each time.", ServerAddressChoice.AskEachTime(new NetworkFacts(false, [])));
+	}
 }

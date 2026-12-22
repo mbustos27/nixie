@@ -337,6 +337,56 @@ public sealed class SignInAddress122Tests : IDisposable
 		Assert.Equal([Lan], _asked);
 	}
 
+	// ---- a network with no name of its own ("Network 2", "Unidentified network", none) is never remembered
+
+	[Theory]
+	[InlineData("Network")]
+	[InlineData("Network 2")]
+	[InlineData("Unidentified network")]
+	[InlineData(null)] // no name at all
+	public async Task OnANetworkWithNoNameOfItsOwn_TheRowAsksEachTime_SaysWhy_AndNothingIsOfferedOrRemembered(string? name)
+	{
+		var here = new NetworkFacts(true, name is null ? [] : [name]);
+		SavedServerExtensions.NetworkForTests.Value = here;
+		var attic = Attic();
+		attic.TrustedNetworks.Add([.. here.Names]);            // (a saved file that holds one: not honored)
+		attic.ChosenNetwork = [.. here.Names];
+		_servers.Add(attic);
+		var vm = Page();
+
+		await vm.OnNavigatedTo(null!);
+		Assert.False(vm.HasRememberOffer);                      // nothing is offered here
+		Assert.False(attic.OffersToRemember(here));
+
+		await vm.OpenSavedServerCommand.ExecuteAsync(attic);
+
+		// the question, and why it will be asked each time (never the line about an offer that won't come)
+		var why = name is null
+			? " Windows gives no name for this network, so Nixie can't remember it and asks each time."
+			: $" Windows calls this network only “{name}”, a name many networks share, so Nixie can't remember it and asks each time.";
+		Assert.Equal(ServerAddressChoice.AskWords("Attic", Lan) + why, vm.ErrorMessage);
+		Assert.Empty(_asked);
+
+		_now += TimeSpan.FromSeconds(2);
+		await vm.OpenSavedServerCommand.ExecuteAsync(attic);    // the yes: this run only
+		Assert.Equal([Lan], _asked);
+		_settings.Invocations.Clear();                          // (opening a row saves the list, as it always did)
+
+		// the sign-in worked: nothing is noted for an offer, the button's own code remembers nothing, and a new run asks again
+		attic.ChosenNetwork = [];
+		Assert.False(attic.NoteChosenNetwork(here));
+		Assert.False(attic.TrustNetwork(here));
+		Assert.Empty(attic.ChosenNetwork);
+		vm.ShowOffer();
+		vm.RememberNetworkCommand.Execute(null);
+		Assert.False(vm.HasRememberOffer);
+		_settings.Verify(x => x.SaveServerDetails(), Times.Never);
+		ServerAddressChoice.Forget("attic");
+		Assert.True(attic.SignInChoice(here).AskFirst);
+		Assert.True(attic.SignInIsAway(here));
+		Assert.False(attic.SignInChoice(Home).AskFirst);        // home is still home
+	}
+
 	// ---- the security review's Major 2: a typed address is a yes for this run, never a network remembered for good
 
 	// nothing of the server's networks changed, nothing was saved for it, and a new run on this network asks again

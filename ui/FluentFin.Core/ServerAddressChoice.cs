@@ -40,7 +40,36 @@ public static class ServerAddressChoice
 	/// (<paramref name="trusted"/>), else the names the address was saved with. A network with no name is never trusted.
 	/// </summary>
 	public static IReadOnlyList<string> KnownNames(IReadOnlyList<string> localNetworkNames, IEnumerable<IReadOnlyList<string>> trusted, NetworkFacts now) =>
-		now.Names.Count > 0 && trusted.Any(t => t.SequenceEqual(now.Names, StringComparer.Ordinal)) ? now.Names : localNetworkNames;
+		CanRemember(now) && trusted.Any(t => t.SequenceEqual(now.Names, StringComparer.Ordinal)) ? now.Names : localNetworkNames;
+
+	/// <summary>
+	/// A name Windows gives a network it knows nothing of: "Network", "Network 2" (any number), "Unidentified network",
+	/// "Identifying...", or none. Many unrelated networks share these (a hotel's cable, a friend's router), so such a name
+	/// says nothing about where this PC is. Only Windows' English names are known here.
+	/// </summary>
+	public static bool IsGenericName(string? name)
+	{
+		var text = (name ?? "").Trim();
+		if (text.Length == 0 || text.Equals("Unidentified network", StringComparison.OrdinalIgnoreCase) || text.TrimEnd('.', '\u2026').Equals("Identifying", StringComparison.OrdinalIgnoreCase))
+		{
+			return true;
+		}
+
+		const string network = "Network";
+		return text.StartsWith(network, StringComparison.OrdinalIgnoreCase)
+			&& (text.Length == network.Length || (text[network.Length] == ' ' && text.Length > network.Length + 1 && text[(network.Length + 1)..].All(char.IsAsciiDigit)));
+	}
+
+	/// <summary>
+	/// Whether this network can be remembered for a server: it has a name of its own. One with no name, or only general
+	/// names (<see cref="IsGenericName"/>), never is: the person is asked each time there.
+	/// </summary>
+	public static bool CanRemember(NetworkFacts now) => now.Names.Any(name => !IsGenericName(name));
+
+	/// <summary>Added to the question on a network that can't be remembered: why it is asked each time.</summary>
+	public static string AskEachTime(NetworkFacts now) => now.Names.FirstOrDefault(name => !string.IsNullOrWhiteSpace(name)) is { } name
+		? $" Windows calls this network only “{name.Trim()}”, a name many networks share, so {AppIdentity.Name} can't remember it and asks each time."
+		: $" Windows gives no name for this network, so {AppIdentity.Name} can't remember it and asks each time.";
 
 	/// <summary>
 	/// The offer on the server list, after a sign-in the person chose here worked: said, never done by itself. It says what

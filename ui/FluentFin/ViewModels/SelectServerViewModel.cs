@@ -147,7 +147,11 @@ public partial class SelectServerViewModel(ISettings settings,
 		}
 
 		_askedFor = (key, now, Clock());
-		ErrorMessage = Core.ServerAddressChoice.AskWords(LoginViewModel.ServerNameOf(server), choice.Url) + (now.Names.Count > 0 && !server.OffersToRemember(now) ? Core.ServerAddressChoice.AskLess : "");
+		// what comes after the question: the way to be asked less here, or (a network with no name of its own) why not
+		var after = !Core.ServerAddressChoice.CanRemember(now) ? Core.ServerAddressChoice.AskEachTime(now)
+			: server.OffersToRemember(now) ? ""
+			: Core.ServerAddressChoice.AskLess;
+		ErrorMessage = Core.ServerAddressChoice.AskWords(LoginViewModel.ServerNameOf(server), choice.Url) + after;
 		ShowOffer();
 		return true;
 	}
