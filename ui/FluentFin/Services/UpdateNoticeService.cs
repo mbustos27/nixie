@@ -352,35 +352,22 @@ public sealed class UpdateNoticeService : IHostedService, IDisposable
 	}
 
 	/// <summary>Nixie 1.5: what the install handed over before this start became ("Updated to", or why not), said once.</summary>
+	/// <remarks>
+	/// 1.21.1 (U1): the reading is the center's (<see cref="UpdateCenter.ReadAftermath"/>), at every start. This returned early
+	/// when nothing was pending, so the center never read what it remembers beside the installer: a failed install said why for
+	/// one start, then counted as ready again and ran at every close.
+	/// </remarks>
 	private void ReadAftermath()
 	{
-		var pending = UpdateHandoff.ReadPending(_updates);
-		if (pending is null)
+		var aftermath = Center.ReadAftermath(UpdateHandoff.InstallRunning());
+		if (aftermath.Pending is not { } pending)
 		{
 			return;
 		}
 
-		var aftermath = UpdateAftermath.Read(pending, UpdateHandoff.ReadResult(_updates), AppVersion.Current, DateTimeOffset.UtcNow, UpdateHandoff.InstallRunning());
 		_logger.LogInformation("[update] the install of {Version} from {From}: {Kind}{Reason} (installer exit {Exit})", pending.Version, pending.FromVersion, aftermath.Kind,
-			aftermath.Reason is { } why ? $" ({why})" : "", UpdateHandoff.ReadResult(_updates)?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "none");
+			aftermath.Reason is { } why ? $" ({why})" : "", aftermath.ExitCode?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "none");
 		Resume = aftermath.Kind == AftermathKind.Updated || aftermath.Kind == AftermathKind.Failed ? pending.Resume : null;
-		Center.Restore(aftermath);
-		if (aftermath.Kind != AftermathKind.Installing)
-		{
-			foreach (var file in new[] { UpdateHandoff.PendingFile, UpdateHandoff.ResultFile, UpdateHandoff.ReopenRequestFile })
-			{
-				TryDelete(Path.Combine(_updates, file));
-			}
-		}
-
-		if (aftermath.Kind == AftermathKind.Updated)
-		{
-			// the installer did its work: it is not kept
-			foreach (var file in Directory.EnumerateFiles(_updates, $"{AppIdentity.Name}-{pending.Version}-win-x64.msi*"))
-			{
-				TryDelete(file);
-			}
-		}
 	}
 
 	/// <summary>Nixie 1.5: where to come back to after the update (the shell takes it once).</summary>
@@ -391,17 +378,6 @@ public sealed class UpdateNoticeService : IHostedService, IDisposable
 		var resume = Resume;
 		Resume = null;
 		return resume;
-	}
-
-	private static void TryDelete(string path)
-	{
-		try
-		{
-			File.Delete(path);
-		}
-		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-		{
-		}
 	}
 
 	/// <summary>Nixie 1.5: the window coming back after an hour or more inactive asks again (the PC's sleep: <see cref="RunAsync"/>).</summary>
@@ -489,7 +465,7 @@ public sealed class UpdateNoticeService : IHostedService, IDisposable
 		App.MainWindow.Activated -= OnWindowActivated;
 		// Nixie 1.5: "Install when I close Nixie" (off by default): a checked installer is handed over quietly, nothing reopens. Nixie 1.13
 		// (clear): or this update's "Install when I close" on the notice
-		if (!_handedOver && InstallsOnClose(Center.Status.Release?.Version) && Center.Status.Phase == UpdatePhase.Ready && !Coordinator.IsDismissed(Center.Status.Release?.Version))
+		if (!_handedOver && InstallsOnClose(Center.Status.Release?.Version) && Center.ReadyToInstallOnClose)
 		{
 			if (Hand(reopen: false, quiet: true, resume: null, out _) is { } failure)
 			{

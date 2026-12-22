@@ -903,22 +903,94 @@ public sealed class UpdaterTests : IDisposable
 			return new UpdateCenter(coordinator, new UpdateDownloader(new HttpClient(assets), _folder), "1.5.0", true, stored: UpdateState.Parse(state()));
 		}
 
-		var center = New(out var coordinator);
+		// 1.21.1 (U1): each start below is the app's own (UpdateCenter.ReadAftermath over the updates folder). These tests played
+		// "the next start" with Restore(UpdateAftermath.Nothing), a call the app never made (it returned early with nothing
+		// pending), so they passed while the failed install ran again at every close.
+		// The close handed the install over, and Windows Installer ended with 1603: what the helper leaves in the updates folder
 		var pending = new PendingInstall("1.5.1", "1.5.0", DateTimeOffset.UtcNow, release.PageUrl, release.Notes, true);
-		center.Restore(new UpdateAftermath(AftermathKind.Failed, pending, "Windows Installer stopped with an error (1603)", 1603));
+		UpdateHandoff.WritePending(_folder, pending);
+		File.WriteAllText(Path.Combine(_folder, UpdateHandoff.ResultFile), "exit=1603\r\n");
+
+		var center = New(out var coordinator);
+		var read = center.ReadAftermath(installRunning: false);
+		Assert.Equal(AftermathKind.Failed, read.Kind);
+		Assert.Equal(1603, read.ExitCode);
+		Assert.Equal(pending, read.Pending);
+		Assert.False(File.Exists(Path.Combine(_folder, UpdateHandoff.PendingFile)));   // said once
+		Assert.False(File.Exists(Path.Combine(_folder, UpdateHandoff.ResultFile)));
 		await coordinator.TickAsync();          // the start check finds the same release
 		await Task.Delay(100);
 		Assert.Equal(UpdatePhase.InstallFailed, center.Status.Phase);
 		Assert.Equal("Windows Installer stopped with an error (1603)", center.Status.Error);
+		Assert.False(center.ReadyToInstallOnClose);
 
-		var next = New(out _);                  // the next start: the aftermath was read once; the failure is remembered
-		next.Restore(UpdateAftermath.Nothing);
+		// the next start: nothing is pending any more; the failure is remembered, through its checks too
+		var next = New(out var nextCoordinator);
+		Assert.Equal(AftermathKind.None, next.ReadAftermath(installRunning: false).Kind);
 		Assert.Equal(UpdatePhase.InstallFailed, next.Status.Phase);
+		await nextCoordinator.TickAsync();
+		await next.CheckNowAsync();
+		await Task.Delay(100);
+		Assert.Equal(UpdatePhase.InstallFailed, next.Status.Phase);
+		var notice = UpdateView.ForNotice(next.Status)!;
+		Assert.EndsWith("1.5.1 didn't install", notice.Title, StringComparison.Ordinal);
+		Assert.Equal(UpdateAction.Retry, notice.Primary);
+		Assert.False(next.ReadyToInstallOnClose);   // closing hands nothing over
 
-		Assert.NotNull(next.BeginInstall());    // Retry: the user's own
+		// and a check alone never makes it ready (what every start after the first did: the check said Ready for any installer
+		// on disk before it read what is remembered beside it)
+		var bare = New(out _);
+		await bare.CheckNowAsync();
+		await Task.Delay(100);
+		Assert.Equal(UpdatePhase.InstallFailed, bare.Status.Phase);
+		Assert.Equal("Windows Installer stopped with an error (1603)", bare.Status.Error);
+		Assert.False(bare.ReadyToInstallOnClose);
+
+		Assert.NotNull(bare.BeginInstall());    // Retry: the user's own
 		var after = New(out _);
-		after.Restore(UpdateAftermath.Nothing);
+		after.ReadAftermath(installRunning: false);
 		Assert.Equal(UpdatePhase.Ready, after.Status.Phase);
+		Assert.True(after.ReadyToInstallOnClose);
+	}
+
+	/// <summary>
+	/// 1.21.1 (U1): the start's reading, now the center's: an install that worked says "Updated to", and its installer and the
+	/// handoff's files go; while a helper is still at work nothing is cleared (it writes its result there).
+	/// </summary>
+	[Fact]
+	public async Task TheStart_ReadsTheHandoff_ClearsIt_AndKeepsItWhileAHelperWorks()
+	{
+		var release = TheRelease();
+		var msi = Bytes(3000);
+		var assets = new AssetServer { Release = release, Installer = _ => msi, HashText = $"{Sha(msi)} *{release.MsiName}\n" };
+		await new UpdateDownloader(new HttpClient(assets), _folder).DownloadAsync(release);
+		var (settings, _) = FakeSettings(state: new UpdateState(DateTimeOffset.UtcNow, release).ToJson());
+		UpdateCenter New(string version)
+		{
+			var coordinator = new UpdateCoordinator(settings.Object, new UpdateChecker(new HttpClient(new Fake(_ => throw new HttpRequestException())), version), () => DateTimeOffset.UtcNow, version);
+			return new UpdateCenter(coordinator, new UpdateDownloader(new HttpClient(assets), _folder), version, true, stored: UpdateState.Parse(settings.Object.UpdateState));
+		}
+
+		var pending = new PendingInstall("1.5.1", "1.5.0", DateTimeOffset.UtcNow, release.PageUrl, release.Notes, true, new ResumePlace("Key"));
+		UpdateHandoff.WritePending(_folder, pending);
+
+		var working = New("1.5.0");
+		Assert.Equal(AftermathKind.Installing, working.ReadAftermath(installRunning: true).Kind);
+		Assert.True(File.Exists(Path.Combine(_folder, UpdateHandoff.PendingFile)));
+
+		File.WriteAllText(Path.Combine(_folder, UpdateHandoff.ResultFile), "exit=0\r\n");
+		var updated = New("1.5.1");
+		var read = updated.ReadAftermath(installRunning: false);
+		Assert.Equal(AftermathKind.Updated, read.Kind);
+		Assert.Equal(pending.Resume, read.Pending?.Resume);
+		Assert.Equal(pending, updated.Status.JustUpdated);
+		Assert.False(File.Exists(Path.Combine(_folder, UpdateHandoff.PendingFile)));
+		Assert.False(File.Exists(Path.Combine(_folder, UpdateHandoff.ResultFile)));
+		Assert.Empty(Directory.EnumerateFiles(_folder, "*.msi*"));   // the installer did its work
+
+		// an empty updates folder, or none: nothing to say, and no throw
+		Directory.Delete(_folder, recursive: true);
+		Assert.Equal(AftermathKind.None, New("1.5.1").ReadAftermath(installRunning: false).Kind);
 	}
 
 	/// <summary>
@@ -950,8 +1022,8 @@ public sealed class UpdaterTests : IDisposable
 		Assert.Equal(UpdatePhase.DownloadFailed, center.Status.Phase);
 		Assert.Equal("The download didn't match its checksum twice, so it was not used.", center.Status.Error);
 
-		var next = New(out var nextCoordinator);   // the next start
-		next.Restore(UpdateAftermath.Nothing);
+		var next = New(out var nextCoordinator);   // the next start (1.21.1, U1: the app's own reading)
+		next.ReadAftermath(installRunning: false);
 		await nextCoordinator.TickAsync();
 		await Task.Delay(200);
 		Assert.Equal(2, assets.InstallerRequests);
@@ -1116,8 +1188,11 @@ public sealed class UpdaterTests : IDisposable
 			return new UpdateCenter(coordinator, new UpdateDownloader(new HttpClient(assets), _folder), "1.5.0", true, clock: () => now, stored: UpdateState.Parse(state())) { BootTime = () => boot };
 		}
 
+		// 1.21.1 (U1): the start as the app makes it: the helper's files in the updates folder, read by the center
+		UpdateHandoff.WritePending(_folder, pending);
+		File.WriteAllText(Path.Combine(_folder, UpdateHandoff.ResultFile), "exit=3010\r\n");
 		var center = New(out var coordinator);
-		center.Restore(aftermath);
+		Assert.Equal(AftermathKind.RestartNeeded, center.ReadAftermath(installRunning: false).Kind);
 		await coordinator.TickAsync();
 		await Task.Delay(100);
 		Assert.Equal(UpdatePhase.RestartPending, center.Status.Phase);
@@ -1128,13 +1203,21 @@ public sealed class UpdaterTests : IDisposable
 
 		now = now.AddHours(1);
 		var later = New(out _);                              // a later start, no Windows restart yet
-		later.Restore(UpdateAftermath.Nothing);
+		Assert.Equal(AftermathKind.None, later.ReadAftermath(installRunning: false).Kind);
 		Assert.Equal(UpdatePhase.RestartPending, later.Status.Phase);
+		await later.CheckNowAsync();                         // its checks leave it so (1.21.1, U1: a check alone said Ready)
+		Assert.Equal(UpdatePhase.RestartPending, later.Status.Phase);
+		var bare = New(out _);
+		await bare.CheckNowAsync();
+		await Task.Delay(100);
+		Assert.Equal(UpdatePhase.RestartPending, bare.Status.Phase);
+		Assert.False(bare.ReadyToInstallOnClose);
+		Assert.Null(bare.BeginInstall());
 
 		boot = now.AddMinutes(10);                           // Windows restarted, and this is still 1.5.0
 		now = now.AddHours(1);
 		var afterBoot = New(out _);
-		afterBoot.Restore(UpdateAftermath.Nothing);
+		afterBoot.ReadAftermath(installRunning: false);
 		Assert.Equal(UpdatePhase.InstallFailed, afterBoot.Status.Phase);
 		Assert.Equal("Windows restarted, but the install didn't finish", afterBoot.Status.Error);
 		Assert.Equal(UpdateAction.Retry, UpdateView.ForNotice(afterBoot.Status)!.Primary);
