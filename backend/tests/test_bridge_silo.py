@@ -1226,6 +1226,43 @@ class PausedEndTest(SiloBridgeCase):
             pm, lambda: self.send("unpause"))), 1)
         self.assertFalse(pm._player.pause)
 
+    def test_play_after_a_change_on_a_parked_item_still_plays(self):
+        """1.21.1 (the review): parked, the viewer changes the quality (or
+        seeks), then presses Play before that restart has run. The restart
+        opens the new session and ends paused (it began paused); the Play,
+        answered ok, was then dropped: its reopen found another session and
+        did nothing."""
+        for change in ("quality", "seek"):
+            with self.subTest(change=change):
+                self.bridge._silo_restarted.clear()
+                pm, video = self.paused_at(754.0)
+                self.end(pm)
+                self.new_session_on_restart(pm, video)
+
+                def act():
+                    if change == "quality":
+                        self.assertTrue(self.send(
+                            "set_quality", {"bitrate": 4000000})["ok"])
+                    else:
+                        self.assertTrue(self.send(
+                            "seek", {"positionTicks": 9000000000})["ok"])
+                    self.assertTrue(self.send("unpause")["ok"])
+
+                seen = self.restarts(pm, act)
+                self.assertEqual(len(seen), 1, "one new session")
+                self.assertEqual(video.playback_info["PlaySessionId"], "s2")
+                self.assertFalse(pm._player.pause, "Play was lost")
+
+    def test_a_change_alone_on_a_parked_item_stays_paused(self):
+        """... and with no Play, it stays paused on the new session."""
+        pm, video = self.paused_at(754.0)
+        self.end(pm)
+        self.new_session_on_restart(pm, video)
+        seen = self.restarts(pm, lambda: self.send(
+            "set_quality", {"bitrate": 4000000}))
+        self.assertEqual(len(seen), 1)
+        self.assertTrue(pm._player.pause)
+
     def test_a_stream_link_coming_due_restarts_nothing(self):
         pm, video = self.paused_at(754.0)
         self.end(pm)

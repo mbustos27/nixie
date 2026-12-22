@@ -2582,6 +2582,13 @@ class Bridge:
         def reopen():
             try:
                 if _play_session(video) != session:
+                    # 1.21.1 (the review): another restart was queued ahead
+                    # (a quality or track change, a seek) and has opened
+                    # the new session, ending paused as a restart of a
+                    # paused item does. The viewer's Play was answered ok
+                    # for this reopen: it is still owed.
+                    if play and pm._video is video:
+                        pm.play_if_paused()
                     return
                 self._local.silo_reopen = video
                 # 1.21.1: mpv is paused (it is parked) and the viewer has
