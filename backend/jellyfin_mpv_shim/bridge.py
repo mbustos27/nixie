@@ -1669,9 +1669,11 @@ class Bridge:
                         log.info("Not reporting %s failing: superseded",
                                  label)
                     elif not getattr(error, "_bridge_reported", False):
+                        # 1.21.1: plain words (`log.exception` above has
+                        # the rest)
+                        code = classify_exception(error)
                         self.tracker.report_error(
-                            classify_exception(error),
-                            describe_exception(error))
+                            code, start_failed_words(code, error))
                 except Exception:
                     log.exception("could not report %s failing", label)
             finally:
@@ -3270,8 +3272,11 @@ class Bridge:
                 # error, and a switch's retirement of this client is what
                 # makes a slow old server's request fail -- after it.
                 if not started and not self._job_superseded():
+                    # 1.21.1: plain words, and no item id in them
+                    log.warning("Item %s cannot be played: the start made "
+                                "no playback of it.", item_id)
                     self.tracker.report_error(
-                        INTERNAL, "item %s cannot be played" % item_id,
+                        INTERNAL, start_failed_words(INTERNAL, None),
                         item_id=item_id)
             except Exception as error:
                 log.warning("Could not start %s", item_id, exc_info=True)

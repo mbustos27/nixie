@@ -8048,6 +8048,40 @@ class StartFailedWordsTest(BridgeCase):
             self.send("stop")
             self.run_plays()
 
+    def error_events(self, before):
+        self.bridge._emit_tick(self.bridge._observe())
+        return [m["data"] for m in self.messages()[before:]
+                if m.get("event") == "error"]
+
+    def test_a_start_that_makes_no_playback_names_no_item_id(self):
+        """The review: it read "item <id> cannot be played"."""
+        self.runtime.start_playback = lambda client, user_id, request: False
+        before = len(self.messages())
+        with self.assertLogs("bridge", level="WARNING") as logged:
+            self.assertTrue(self.send("play", {"itemIds": [A]})["ok"])
+            self.run_plays()
+        errors = self.error_events(before)
+        self.assertEqual([e["message"] for e in errors],
+                         [bridge_mod.START_FAILED_WORDS[None]])
+        self.assertEqual(errors[0]["code"], "internal")
+        self.assertNotIn(A, errors[0]["message"])
+        self.assertIn(A, "\n".join(logged.output), "the id is in the log")
+
+    def test_a_play_worker_job_that_raises_is_told_in_plain_words(self):
+        """The review: any other job of the play worker that raised sent
+        the exception's own words ("KeyError: 'x'")."""
+        def job():
+            raise KeyError("MediaSources")
+
+        before = len(self.messages())
+        with self.assertLogs("bridge", level="ERROR") as logged:
+            self.bridge._queue_play("next", job)
+            self.run_plays()
+        errors = self.error_events(before)
+        self.assertEqual([e["message"] for e in errors],
+                         [bridge_mod.START_FAILED_WORDS[None]])
+        self.assertIn("KeyError", "\n".join(logged.output))
+
     def test_the_words_a_refusal_already_carries_are_kept(self):
         from jellyfin_apiclient_python.exceptions import HTTPException
 
