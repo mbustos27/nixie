@@ -2,6 +2,7 @@ using System;
 using FluentFin.Contracts.ViewModels;
 using FluentFin.Core;
 using FluentFin.Core.Social;
+using FluentFin.Core.Social.Inbox;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -30,6 +31,19 @@ public sealed partial class FriendsPage : Page
 		Clipboard.SetContent(data);
 		ViewModel.Notice = "Your code is copied. Send it to a friend.";
 	}
+
+	/// <summary>1.21 (friend inbox)</summary>
+	private void OnCopyLink(object sender, RoutedEventArgs e)
+	{
+		var data = new DataPackage();
+		data.SetText(ViewModel.MyLink);
+		Clipboard.SetContent(data);
+		ViewModel.Notice = ViewModel.LinkCopied;
+	}
+
+	private void OnAnswer(object sender, RoutedEventArgs e) => ViewModel.AnswerCommand.Execute((sender as FrameworkElement)?.Tag as AddQuestion);
+
+	private void OnDecline(object sender, RoutedEventArgs e) => ViewModel.DeclineCommand.Execute((sender as FrameworkElement)?.Tag as AddQuestion);
 
 	private void OnWatchTogether(object sender, RoutedEventArgs e) => _ = WatchTogetherViewModel.ShowScreen?.Invoke();
 

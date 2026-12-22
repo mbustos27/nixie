@@ -163,7 +163,7 @@ public static class ItemMenu
 		// 1.19 (social): a film or show with an id every server shares can be suggested to a friend
 		if (friends && type is (BaseItemDto_Type.Movie or BaseItemDto_Type.Series) && Social.FriendSuggest.TitleOf(dto) is not null)
 		{
-			yours.Add(new(ItemMenuCommand.SuggestToFriend, Social.FriendSuggest.MenuText, Social.FriendSuggest.MenuDetail));
+			yours.Add(new(ItemMenuCommand.SuggestToFriend, Social.FriendSuggest.MenuText, Social.FriendSuggest.DetailNow));
 		}
 
 		// 1.19 (social, Watch together, Beta): a film or an episode can be watched in step with a friend

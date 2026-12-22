@@ -47,7 +47,10 @@ public sealed class FriendRequests
 		Me = me;
 	}
 
-	public InboxIdentity Me { get; }
+	public InboxIdentity Me { get; private set; }
+
+	/// <summary>Raised on any thread when somebody was added, asked, answered or left.</summary>
+	public event Action? Changed;
 
 	/// <summary>
 	/// Opens what is kept, or makes this PC's inbox key on first use. Null with the reason when a key is there but can't be read (it is never
@@ -70,6 +73,29 @@ public sealed class FriendRequests
 		var made = InboxIdentity.Create(defaultName);
 		var first = new InboxSaved(made.ExportSeed(), made.Me.Name, new Dictionary<string, DateTimeOffset>(), []);
 		return store.Save(first) ? (new(store, first, made, addFriendCode), null) : (null, NotSavedText);
+	}
+
+	/// <summary>The name in this PC's link and in the hellos from now on; the key, and so the box, stays. False when it can't be saved.</summary>
+	public bool Rename(string? name)
+	{
+		lock (_lock)
+		{
+			var clean = Friend.CleanName(name);
+			if (clean.Length == 0 || clean == _saved.Name)
+			{
+				return clean.Length > 0;
+			}
+
+			var next = _saved with { Name = clean };
+			if (!_store.Save(next))
+			{
+				return false;
+			}
+
+			_saved = next;
+			Me = InboxIdentity.Load(next.Seed, clean)!;
+			return true;
+		}
 	}
 
 	/// <summary>Everyone added here, whether or not they answered: whose packs are opened.</summary>
@@ -281,14 +307,20 @@ public sealed class FriendRequests
 			HelloDue?.Invoke();
 		}
 
+		Changed?.Invoke();
 		return true;
 	}
 
 	/// <summary>Takes in what already happened (a hello came or went), written now or with the next change.</summary>
 	private void Note(InboxSaved next)
 	{
+		var people = !ReferenceEquals(_saved.Contacts, next.Contacts);
 		_saved = next;
 		_store.Save(next);
+		if (people)
+		{
+			Changed?.Invoke();
+		}
 	}
 
 	private InboxSaved With(InboxContact contact)

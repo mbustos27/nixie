@@ -97,6 +97,9 @@ public sealed partial class SettingsPage : Page
 		new(App.GetService<Core.Contracts.Services.ILocalSettingsService>(), App.GetService<Core.Social.Punch.PunchService>(), App.GetService<Core.Social.WatchTogetherSession>());
 	// end 1.20
 
+	/// <summary>Nixie 1.21 (friend inbox): Settings &gt; Other devices &gt; Friend inbox: off until turned on.</summary>
+	public Core.Social.Inbox.FriendInboxSettingsViewModel FriendInbox { get; } = new(App.GetService<Core.Social.Inbox.FriendInbox>());
+
 	// 1.10 trailer (B11)
 	/// <summary>1.10: Settings &gt; Playback, "Look up trailers on TMDb" (on by default; a press only) and its "What is sent" card.</summary>
 	public Core.Outside.TrailerLookupSettingsViewModel TrailerLookup { get; } = new(App.GetService<Core.Outside.TmdbTrailerLookup>());
@@ -148,6 +151,9 @@ public sealed partial class SettingsPage : Page
 		// 1.7 trending: the same for Trakt and TMDb trending
 		Loaded += (_, _) => TrendingSources.Attach();
 		Unloaded += (_, _) => TrendingSources.Detach();
+		// 1.21 (friend inbox): and its connection
+		Loaded += (_, _) => FriendInbox.Attach();
+		Unloaded += (_, _) => FriendInbox.Detach();
 		// end 1.7 trending
 
 		// 1.14.1 (BH-1141-M2): what the view model calls back on the page (a Glass pick, removing asks first, Silo's sign-in and the

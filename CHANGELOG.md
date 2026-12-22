@@ -2,16 +2,25 @@
 
 ## Unreleased
 
-Merged to `main` since 1.20.0, newest first. The first two bullets are new since 1.20.1. The rest are engines with no screens
-yet, a server draft and a site: their code is in 1.20.1's files, but nothing in the app calls it.
+Merged to `main` since 1.20.0, newest first. The connection check, the Silo profile's settings and the friend inbox are in the
+app now; the rest are engines with no screens yet and a site.
 
-- **Check your connection's speed in Settings (for 1.21; 2026-12-21, 5:09 PM PT).** Settings > Playback > Check speed measures the
+- **Check your connection's speed in Settings (for 1.21; 2026-12-21, 6:09 PM PT).** Settings > Playback > Check speed measures the
   connection to the server for up to 12 seconds and suggests a quality. Nothing changes until you press Use at home or Use
   away. On Silo it reads pictures or seek-bar previews again, because Nixie knows of no speed test there, so a fast connection can read low.
-- **Your Silo profile's settings, in Settings and the players (for 1.21; 2026-12-21, 5:09 PM PT).** Audio language, subtitle language,
+- **Your Silo profile's settings, in Settings and the players (for 1.21; 2026-12-21, 6:09 PM PT).** Audio language, subtitle language,
   subtitles and the next episode countdown each say where their value comes from: this PC, your Silo profile or the default. A
   change stays on this PC until you press Save to Silo profile. Languages set only on this PC now choose the tracks a Silo play
   starts with; before, Silo ignored them.
+- **Friend inbox, in the app (for 1.21; 2026-12-21, 5:36 PM PT).** Suggestions and watch invites reach a friend on their own.
+  Off until you turn it on in **Settings → Other devices**, which says what its server sees.
+  - **Add by link:** Friends has your link to send. Opening a friend's asks "Add Sam?" and shows their key, because anyone
+    can type a name. Nothing is added before the yes, and Enter is the no.
+  - **Sending:** "Suggest to a friend" asks who gets it, with a note. An invite or an answer in Watch together has a Send too.
+  - **Receiving:** a suggestion shows in Home's "Suggested by friends" row by itself. A watch invite is filled in, never joined.
+  - **Sleep and offline** close the connection; it reads what came once the PC is back.
+  - Your key is encrypted for your Windows account. The installer opens `nixie://` links with Nixie; the portable zip doesn't,
+    so paste the link in Friends there.
 - **Friend inbox, limits against a flood (2026-12-21, 2:14 PM PT).** One sender can put 40 suggestions a day in one inbox, one
   network address 60, and a copied request is refused. A suggestion this PC couldn't save waits on the relay instead of
   being lost. Friend links have a short key fingerprint to compare. [What is still open](docs/SECURITY-REVIEW.md).

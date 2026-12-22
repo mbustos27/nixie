@@ -53,7 +53,9 @@ public sealed class InboxClient(HttpClient http, Uri relay, InboxIdentity me, Fu
 	private readonly Uri _relay = Checked(relay);
 
 	/// <summary>The relay's address: https, or http on this PC only (tests).</summary>
-	internal static Uri Checked(Uri relay) => relay.Scheme == Uri.UriSchemeHttps || (relay.Scheme == Uri.UriSchemeHttp && relay.IsLoopback)
+	internal static bool IsUsable(Uri relay) => relay.Scheme == Uri.UriSchemeHttps || (relay.Scheme == Uri.UriSchemeHttp && relay.IsLoopback);
+
+	internal static Uri Checked(Uri relay) => IsUsable(relay)
 		? relay : throw new ArgumentException("the relay needs https", nameof(relay));
 
 	/// <summary>The client to use with the relay: no redirects (a signed request goes to the relay or nowhere) and no cookies.</summary>

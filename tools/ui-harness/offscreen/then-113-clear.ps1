@@ -157,7 +157,7 @@ $c119Friends = $true
 try { Open-Nav 'Friends' } catch { $c119Friends = $false; Say "social: the account menu has no Friends: $($_.Exception.Message)" }
 $c119Head = if ($c119Friends) { Wait-Ui -Name 'Friends' -Type 'Text' -Seconds 15 }
 Check "social ($c113Tag): the account menu's Friends opens the page" ($c119Friends -and [bool]$c119Head) ''
-foreach ($c119Name in @('Your friend code', 'Copy your friend code', 'Paste a friend code or a suggestion', 'Add or read what is in the box', 'Paste from the clipboard and add')) {
+foreach ($c119Name in @('Your friend code', 'Copy your friend code', 'Paste a friend link, a friend code or a suggestion', 'Add or read what is in the box', 'Paste from the clipboard and add')) {
     Check "social ($c113Tag): Friends has '$c119Name'" ([bool](Find-Ui -Name $c119Name -OffscreenToo)) ''
 }
 Check "social ($c113Tag): Friends says what to do with no friends" ([bool](Find-Ui -Name 'No friends yet' -Contains -OffscreenToo)) ''
@@ -168,7 +168,7 @@ for ($c119i = 0; $c119i -lt 30 -and $c119Seen.Count -lt 3; $c119i++) {
     Key 0x09
     Start-Sleep -Milliseconds 120
     $c119f = C113-Focus
-    if ($c119f -and $c119f.name -in @('Copy your friend code', 'Paste a friend code or a suggestion', 'Add or read what is in the box')) { $c119Seen[$c119f.name] = $true }
+    if ($c119f -and $c119f.name -in @('Copy your friend code', 'Paste a friend link, a friend code or a suggestion', 'Add or read what is in the box')) { $c119Seen[$c119f.name] = $true }
 }
 Check "social ($c113Tag): Tab alone reaches Copy, the paste box and Add on Friends" ($c119Seen.Count -eq 3) "reached: $($c119Seen.Keys -join ', ')"
 $c119Back = Find-Ui -Name 'Back' -Type 'Button'
@@ -212,7 +212,7 @@ Check "social ($c113Tag): no Suggested by friends row on Home with an empty inbo
 $c119Fx = $env:NIXIE_SOCIAL_FIXTURE
 if ($c119Fx -and (Test-Path -LiteralPath $c119Fx)) {
     $c119Lines = @(Get-Content -LiteralPath $c119Fx)
-    function C119-Say([string]$Box) { $b = Find-Ui -Name 'Paste a friend code or a suggestion' -OffscreenToo; if ($b) { try { $b.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($Box) } catch { } } }
+    function C119-Say([string]$Box) { $b = Find-Ui -Name 'Paste a friend link, a friend code or a suggestion' -OffscreenToo; if ($b) { try { $b.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($Box) } catch { } } }
     function C119-Press([string]$Name) { $b = Find-Ui -Name $Name -OffscreenToo; if ($b) { try { $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); return $true } catch { } }; $false }
     Open-Nav 'Friends'
     [void](Wait-Ui -Name 'Your friend code' -Seconds 15)

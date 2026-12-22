@@ -46,6 +46,12 @@ public static class SettingKeys
 	/// <summary>1.20: the STUN servers Direct link asks, one per line ("host" or "host:port"). Pre-filled; the person can edit the list.</summary>
 	public static Key<string> StunServers { get; } = new Key<string>("StunServers", FluentFin.Core.Social.Punch.StunServers.Default);
 
+	/// <summary>Nixie 1.21 (friend inbox): friends' suggestions and watch invites arrive on their own, through the relay. Off unless the person turns it on: the relay sees keys, times and this PC's IP.</summary>
+	public static Key<bool> FriendInbox { get; } = new Key<bool>("FriendInbox", false);
+
+	/// <summary>1.21: the relay (tools/friend-inbox). No screen sets it: a test names its own on this PC.</summary>
+	public static Key<string> FriendInboxRelay { get; } = new Key<string>("FriendInboxRelay", "https://nixie-friend-inbox.moisesbustos27.workers.dev");
+
 	/// <summary>Remember where the user skips the start of an episode and offer it on the season's later episodes.</summary>
 	public static Key<bool> LearnIntros { get; } = new Key<bool>("LearnIntros", true);
 

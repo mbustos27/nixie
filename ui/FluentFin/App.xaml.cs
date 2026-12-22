@@ -98,6 +98,7 @@ public partial class App : Application
 		// the optional router port (Settings): closed whenever the party is over, whatever ended it, and at exit; a leftover from a crash is removed now
 		var opening = new Core.Social.PortOpening(new Core.Social.MonoNatOpener(), Path.Combine(GetService<KnownFolders>().ApplicationData, "watch-port.json"), () => GetService<Core.Settings.ISettings>().OpenRouterPort);
 		Core.Social.PortOpening.Current = opening;
+		WireFriendInbox(commands);
 		_ = opening.CleanUpAsync();
 		party.Changed += () =>
 		{
@@ -122,6 +123,28 @@ public partial class App : Application
 		return commands;
 	}
 
+
+	/// <summary>Nixie 1.21 (friend inbox): its questions and lines in this window, and the connection let go for sleep. It starts in <see cref="OnLaunched"/>, if it is on.</summary>
+	private static void WireFriendInbox(DialogCommands commands)
+	{
+		var inbox = GetService<Core.Social.Inbox.FriendInbox>();
+		Core.Social.Inbox.FriendInbox.App = inbox;
+		Core.Social.Inbox.AddFriendViewModel.ShowScreen = commands.AddFriendAsync;
+		inbox.Said += (text, urgent) =>
+		{
+			if (urgent || !GetService<PlayerChrome>().IsPlayerOpen) // a suggestion doesn't talk over a film: Home's row and Friends have it
+			{
+				Core.ItemUserData.Say(text);
+			}
+		};
+		Microsoft.Win32.SystemEvents.PowerModeChanged += (_, e) =>
+		{
+			if (e.Mode is Microsoft.Win32.PowerModes.Suspend or Microsoft.Win32.PowerModes.Resume)
+			{
+				_ = inbox.Hold(Core.Social.Inbox.FriendInbox.Sleep, e.Mode == Microsoft.Win32.PowerModes.Suspend);
+			}
+		};
+	}
 
 	public App()
 	{
@@ -178,10 +201,11 @@ public partial class App : Application
 		// Nixie: the data folder was %LOCALAPPDATA%\Seaglass (and before that %LOCALAPPDATA%\FluentFinMpv); the newest one is
 		// copied (never moved) to %LOCALAPPDATA%\Nixie on the first start. A failed copy leaves no Nixie folder: this run uses the
 		// old folder in place, the copy is tried again at the next start, and the user is told once the window is up (_legacyCopyFailed)
-		var legacyCopy = Core.KnownFolders.CopyLegacyForStartup([.. Environment.GetCommandLineArgs().Skip(1)], Environment.GetEnvironmentVariable);
+		var legacyCopy = Core.KnownFolders.CopyLegacyForStartup(Core.StartArguments.Current.Arguments, Environment.GetEnvironmentVariable);
 		var migrationNote = legacyCopy.Note;
 		_legacyCopyFailed = legacyCopy.Failed ? legacyCopy.LegacyApp ?? "the old version" : null;
 		var knownFolders = StartupFolders(legacyCopy.Failed ? legacyCopy.LegacyRoot : null);
+		Services.FriendLinks.HandOver(knownFolders.ApplicationData); // 1.21 (friend inbox): a link goes to the Nixie that runs, and this start ends here
 		// 1.5.1 fixes (BH-150-M2): the device id Jellyfin sees is this copy's (its data folder's), not the PC's; 1.6.1: kept in
 		// that folder (a new version folder or drive letter is the same device), one per running window of the copy
 		Core.InstallDeviceId.UseDataFolder(knownFolders.ApplicationData, UpdateNoticeService.IsMsiInstall());
@@ -412,6 +436,10 @@ public partial class App : Application
 			services.AddSingleton<Core.Social.WatchTogetherSession>(); // Nixie 1.19 (social): one watch party at a time
 			services.AddSingleton(sp => Core.Social.Punch.PunchService.FromSettings(sp.GetRequiredService<Core.Contracts.Services.ILocalSettingsService>())); // Nixie 1.20 (hole punching)
 			services.AddDialog<Core.Social.WatchTogetherViewModel, WatchTogetherDialog>();
+			services.AddSingleton(sp => new Core.Social.Inbox.FriendInbox(sp.GetRequiredService<ILocalSettingsService>(), sp.GetRequiredService<Core.Social.SocialStore>(), // Nixie 1.21 (friend inbox)
+				Core.Social.Inbox.FileInboxStore.ForApp(knownFolders.ApplicationData), Core.Social.Inbox.FriendInbox.ClaimFile(knownFolders.ApplicationData), sp.GetRequiredService<ILoggerFactory>().CreateLogger("FriendInbox")));
+			services.AddDialog<Core.Social.Inbox.AddFriendViewModel, AddFriendDialog>();
+			services.AddDialog<Core.Social.Inbox.SuggestViewModel, SuggestDialog>();
 
 			// Pickers
 			services.AddTransient<IUserInput<AccessSchedule>, AccessScheduleUserInput>();
@@ -465,7 +493,7 @@ public partial class App : Application
 
 	private static Core.KnownFolders StartupFolders(string? useInstead)
 	{
-		if (Core.KnownFolders.TryForStartup([.. Environment.GetCommandLineArgs().Skip(1)], Environment.GetEnvironmentVariable, out var error,
+		if (Core.KnownFolders.TryForStartup(Core.StartArguments.Current.Arguments, Environment.GetEnvironmentVariable, out var error,
 			useInstead is null ? null : () => useInstead) is { } folders)
 		{
 			return folders;
@@ -642,6 +670,12 @@ public partial class App : Application
 			// fluentfin-mpv (startup-perf, O5): no Flyleaf engine here; it starts with the first Flyleaf player (FlyleafEngine)
 			await GetService<IActivationService>().ActivateAsync(args);
 
+			// Nixie 1.21 (friend inbox): off, nothing happens here; on, it connects behind the first page. Then the link this start was opened with
+			var inbox = GetService<Core.Social.Inbox.FriendInbox>();
+			inbox.FollowNetwork();
+			_ = inbox.StartAsync();
+			Services.FriendLinks.Start(Dialogs);
+
 			if (_legacyCopyFailed is { } oldApp)
 			{
 				var (title, text) = LegacyCopyFailedMessage(oldApp);
@@ -731,6 +765,7 @@ public partial class App : Application
 	{
 		IsClosing = true;
 		s_closing.Start();
+		Services.FriendLinks.Stop(); // 1.21: a link opened from here on starts its own Nixie
 		var log = GetService<ILogger<App>>();
 		try
 		{
@@ -750,6 +785,7 @@ public partial class App : Application
 			GetService<MpvCompositionVideo>().Dispose();
 			// 1.11 (silo, S7; the review's Minor 3): Silo's events socket gets its normal close with the app (bounded, 3 s)
 			await GetService<Core.Services.SiloLive>().CloseAsync();
+			await GetService<Core.Social.Inbox.FriendInbox>().DisposeAsync(); // 1.21 (friend inbox): its socket's close, and what was read is kept
 			await Host.StopAsync();
 			GetService<Core.Services.SiloArtKeeper>().Dispose(); // 1.11 (silo, S9): the saved pictures' list written (at most 2 s)
 			log.LogInformation("[close] the app's services: stopped after {Ms} ms", s_closing.ElapsedMilliseconds);

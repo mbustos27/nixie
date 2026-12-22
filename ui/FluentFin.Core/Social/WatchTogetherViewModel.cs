@@ -3,6 +3,7 @@ using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using FluentFin.Core.Social.Inbox;
 
 namespace FluentFin.Core.Social;
 
@@ -22,15 +23,79 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 
 	private readonly WatchTogetherSession _session;
 	private readonly SocialStore _store;
+	private readonly FriendInbox? _inbox;
+	private string? _friendsInvite;
 
-	public WatchTogetherViewModel(WatchTogetherSession session, SocialStore store)
+	public WatchTogetherViewModel(WatchTogetherSession session, SocialStore store, FriendInbox? inbox = null)
 	{
 		_session = session;
 		_store = store;
+		_inbox = inbox;
+		Friends = InboxRecipient.All(inbox);
+		SendTo = Friends.FirstOrDefault();
 		Address = LocalAddress() ?? "";
 		Port = DefaultPort.ToString();
 		_session.Changed += OnChanged;
+		if (_inbox is not null)
+		{
+			_inbox.Changed += OnInbox;
+			TakeFromInbox();
+		}
 	}
+
+	// ---- 1.21 (friend inbox): the codes go to a friend and come from one without a chat between
+
+	/// <summary>Who an invite or an answer can be sent to.</summary>
+	public IReadOnlyList<InboxRecipient> Friends { get; }
+
+	[ObservableProperty]
+	public partial InboxRecipient? SendTo { get; set; }
+
+	/// <summary>"Sam sent you an invite.", over the box it was put in.</summary>
+	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(HasFromInbox))]
+	public partial string FromInbox { get; set; } = "";
+
+	public bool HasFromInbox => FromInbox.Length > 0;
+
+	/// <summary>Something to send, and somebody to send it to.</summary>
+	public bool CanSendToFriend => Friends.Count > 0 && (HasInvite || HasAnswer);
+
+	private void OnInbox() => OnScreen(TakeFromInbox);
+
+	/// <summary>A code that came is only filled in: Join and Connect stay the user's.</summary>
+	private void TakeFromInbox()
+	{
+		if (AwaitingAnswer)
+		{
+			if (string.IsNullOrWhiteSpace(AnswerText) && _inbox?.WaitingAnswer is { WatchCode: { } answer } from)
+			{
+				AnswerText = answer;
+				FromInbox = $"{from.From.Name} sent this answer. Press Connect.";
+			}
+		}
+		else if (CanStart && string.IsNullOrWhiteSpace(JoinText) && _inbox?.WaitingInvite is { WatchCode: { } invite } sender)
+		{
+			JoinText = _friendsInvite = invite; // sealed by an added friend's key, so Join asks nothing more; any other text in the box is asked about
+			FromInbox = $"{sender.From.Name} sent this invite. Press Join to watch with them.";
+			SendTo = Friends.FirstOrDefault(f => f.Address.Id == sender.From.Id) ?? SendTo; // the answer goes back to them
+		}
+	}
+
+	[RelayCommand]
+	private void SendToFriend()
+	{
+		if (_inbox is not null && SendTo is { } to && CanSendToFriend)
+		{
+			Sent = _inbox.SendWatch(to.Address, HasAnswer ? AnswerCode : InviteCode);
+		}
+	}
+
+	/// <summary>What came of the last send.</summary>
+	[ObservableProperty]
+	public partial string Sent { get; set; } = "";
+
+	// ---- end 1.21
 
 	/// <summary>Set by the screen: runs a change on its thread (the party's events come from a socket's).</summary>
 	public Action<Action>? Post { get; set; }
@@ -149,6 +214,7 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 		OnPropertyChanged(nameof(HasWarning));
 		OnPropertyChanged(nameof(InviteNote));
 		OnPropertyChanged(nameof(CanTakeAnswer));
+		OnPropertyChanged(nameof(CanSendToFriend));
 	}
 
 	/// <summary>1.20: an invite for a direct link: nothing to type, nothing to forward. The friend sends an answer back, which is pasted next.</summary>
@@ -171,7 +237,9 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 		Notice = error ?? "";
 		if (error is null)
 		{
+			_inbox?.WatchDone(AnswerText);
 			AnswerText = "";
+			FromInbox = "";
 		}
 
 		Refresh();
@@ -261,12 +329,16 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 	}
 
 	[RelayCommand]
-	private void CancelJoin() => JoinQuestion = "";
+	private void CancelJoin()
+	{
+		_inbox?.WatchDone(JoinText);
+		JoinQuestion = "";
+	}
 
 	/// <summary>What to ask before joining this invite; null when an added friend's key signed it, or when it is no invite or has run out (joining says so without connecting).</summary>
 	private string? UnknownHost(string code)
 	{
-		if (WatchInvite.TryParse(code) is not { } invite || invite.IsExpired(DateTimeOffset.UtcNow) || invite.TrustedBy(_store.Friends()) is not null)
+		if (code.Trim() == _friendsInvite || WatchInvite.TryParse(code) is not { } invite || invite.IsExpired(DateTimeOffset.UtcNow) || invite.TrustedBy(_store.Friends()) is not null)
 		{
 			return null;
 		}
@@ -277,6 +349,8 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 
 	private async Task JoinNow()
 	{
+		_inbox?.WatchDone(JoinText);
+		FromInbox = "";
 		using var me = _store.Identity(FriendsViewModel.DefaultName);
 		var error = await _session.JoinAsync(JoinText.Trim(), me.Name, myFriends: _store.Friends());
 		Notice = error ?? "";
@@ -290,6 +364,8 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 		Notice = "";
 		JoinQuestion = "";
 		AnswerText = "";
+		Sent = "";
+		FromInbox = "";
 		Refresh();
 	}
 
@@ -311,5 +387,12 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 		}
 	}
 
-	public void Dispose() => _session.Changed -= OnChanged;
+	public void Dispose()
+	{
+		_session.Changed -= OnChanged;
+		if (_inbox is not null)
+		{
+			_inbox.Changed -= OnInbox;
+		}
+	}
 }

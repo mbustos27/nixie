@@ -143,6 +143,48 @@
                 TextWrapping="WrapWholeWords" />
         </StackPanel>
 
+        <!--  1.21 (friend inbox): the invite or the answer above, sent sealed to a friend who has the inbox on too  -->
+        <StackPanel
+            x:Name="SendToFriendPanel"
+            Spacing="8"
+            Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.CanSendToFriend), Mode=OneWay}">
+            <TextBlock Style="{ThemeResource BodyStrongTextBlockStyle}" Text="Or send it through the friend inbox" />
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <ComboBox
+                    x:Name="SendToBox"
+                    MinHeight="40"
+                    HorizontalAlignment="Stretch"
+                    AutomationProperties.Name="Friend to send it to"
+                    ItemsSource="{x:Bind ViewModel.Friends}"
+                    SelectedItem="{x:Bind ViewModel.SendTo, Mode=TwoWay}" />
+                <Button
+                    x:Name="SendToFriendButton"
+                    Grid.Column="1"
+                    MinHeight="40"
+                    AutomationProperties.Name="Send it to this friend"
+                    Command="{x:Bind ViewModel.SendToFriendCommand}"
+                    Content="Send" />
+            </Grid>
+            <TextBlock
+                x:Name="SentText"
+                AutomationProperties.LiveSetting="Polite"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Text="{x:Bind ViewModel.Sent, Mode=OneWay}"
+                TextWrapping="WrapWholeWords" />
+        </StackPanel>
+
+        <!--  1.21 (friend inbox): who sent the code that is filled in; nothing is joined by itself  -->
+        <TextBlock
+            x:Name="FromInboxText"
+            AutomationProperties.LiveSetting="Polite"
+            Text="{x:Bind ViewModel.FromInbox, Mode=OneWay}"
+            TextWrapping="WrapWholeWords"
+            Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.HasFromInbox), Mode=OneWay}" />
+
         <StackPanel Spacing="8" Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.CanStart), Mode=OneWay}">
             <TextBlock Style="{ThemeResource BodyStrongTextBlockStyle}" Text="Join one" />
             <Grid ColumnSpacing="8">
